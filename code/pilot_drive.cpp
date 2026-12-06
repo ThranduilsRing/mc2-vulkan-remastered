@@ -343,6 +343,38 @@ void drawOwnPanel(ImDrawList* dl, const HudLayout& L, const BattleMech* m, float
 	text(ImVec2(r.x + r.w * 0.5f + 6.0f * u, r.y + r.h - fs - 3.0f * u), IM_COL32(180, 200, 185, 220), "L REAR R");
 }
 
+// Top-centre compass strip: heading ticks (every 15 deg, a letter on the cardinals; +y is north, +x east) over +-90 degrees of the torso heading,
+// a marker for the locked target (red, larger), and one for each other mover within the strip (enemies red, friendlies green).
+void drawCompass(ImDrawList* dl, const HudLayout& L, BattleMech* me, glm::vec2 heading, GameObjectPtr lock, float fs, ImU32 shadow) {
+	const HudRect& r = L.compass;
+	const float u = L.u, span = 90.0f;
+	dl->AddRectFilled(ImVec2(r.x, r.y), ImVec2(r.x + r.w, r.y + r.h), IM_COL32(0, 0, 0, 110));
+	const float hdg = std::atan2(heading.x, heading.y) * 57.29577951f;   // degrees clockwise from north
+	auto text = [&](ImVec2 p, ImU32 c, const char* s) { dl->AddText(ImGui::GetFont(), fs, ImVec2(p.x + 1, p.y + 1), shadow, s); dl->AddText(ImGui::GetFont(), fs, p, c, s); };
+	for (int ang = 0; ang < 360; ang += 15) {
+		float rel = static_cast<float>(ang) - hdg, fx = 0.0f;
+		while (rel > 180.0f) rel -= 360.0f;
+		while (rel < -180.0f) rel += 360.0f;
+		if (!compassX(rel, span, fx)) continue;
+		const float x = r.x + fx * r.w;
+		const bool card = ang % 90 == 0, mid = ang % 45 == 0;
+		dl->AddLine(ImVec2(x, r.y + r.h), ImVec2(x, r.y + r.h - (card ? 14.0f : mid ? 10.0f : 6.0f) * u), IM_COL32(190, 225, 200, 220), 1.5f * u);
+		if (card) { const char* nm = ang == 0 ? "N" : ang == 90 ? "E" : ang == 180 ? "S" : "W"; text(ImVec2(x - 4.0f * u, r.y + 2.0f * u), IM_COL32(255, 255, 255, 245), nm); }
+	}
+	dl->AddTriangleFilled(ImVec2(r.x + r.w * 0.5f - 5.0f * u, r.y - 2.0f * u), ImVec2(r.x + r.w * 0.5f + 5.0f * u, r.y - 2.0f * u), ImVec2(r.x + r.w * 0.5f, r.y + 7.0f * u), IM_COL32(255, 255, 255, 230));
+	const glm::vec3 mp = me->getPosition();
+	for (long i = 0, n = ObjectManager->getNumMovers(); i < n; ++i) {
+		MoverPtr o = ObjectManager->getMover(i);
+		if (!o || o == me || o->isDestroyed()) continue;
+		float fx = 0.0f;
+		if (!compassX(relBearingDeg(o->getPosition().x - mp.x, o->getPosition().y - mp.y, heading.x, heading.y), span, fx)) continue;
+		const bool foe = o->isEnemy(me->getTeam()), locked = (o == lock);
+		const float x = r.x + fx * r.w, s = (locked ? 8.0f : 5.0f) * u, y = r.y + r.h - 4.0f * u;
+		const ImU32 c = locked ? IM_COL32(255, 70, 60, 255) : foe ? IM_COL32(235, 110, 90, 230) : IM_COL32(110, 220, 130, 230);
+		dl->AddTriangleFilled(ImVec2(x - s, y - 2.0f * s), ImVec2(x + s, y - 2.0f * s), ImVec2(x, y), c);
+	}
+}
+
 }  // namespace
 
 int forcedSection() { return g.section; }
@@ -693,6 +725,8 @@ void drawHud() {
 		GameObjectPtr shown = g.lockTarget ? g.lockTarget : g.aimTarget;
 		HudLayout Lo = L; Lo.ownDoll.x += vp->Pos.x; Lo.ownDoll.y += vp->Pos.y;
 		drawOwnPanel(dl, Lo, g.mech, fs, shadow);
+		HudLayout Lc = L; Lc.compass.x += vp->Pos.x; Lc.compass.y += vp->Pos.y;
+		drawCompass(dl, Lc, g.mech, torsoHeading(g.mech), g.lockTarget, fs, shadow);
 		drawTargetPanel(dl, Lp, shown, g.lockTarget ? g.lockMeters : g.aimMeters, g.lockTarget != nullptr, fs, shadow);
 	}
 	if (g.aimTarget && g.aimTarget != g.lockTarget) bracketOf(g.aimTarget, IM_COL32(255, 200, 60, 240), "", g.aimMeters);
