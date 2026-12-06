@@ -591,6 +591,16 @@ bool parseArgs(int argc, char** argv, Options& o) {
         else if (a == "--mech") { if (!value(o.mech)) return false; }
         else if (a == "--mech-mode") { if (!number(o.mechMode, 0, 2)) return false; }
         else if (a == "--no-eye") o.noEye = true;
+        else if (a == "--env") {   // NAME=VALUE for the engine's gates (e.g. MC2_SHADOW_DEBUG_MODE=6), set before anything reads them
+            std::string v; if (!value(v)) return false;
+            const auto eq = v.find('=');
+            if (eq == std::string::npos) return false;
+#ifdef _WIN32
+            _putenv_s(v.substr(0, eq).c_str(), v.c_str() + eq + 1);
+#else
+            setenv(v.substr(0, eq).c_str(), v.c_str() + eq + 1, 1);
+#endif
+        }
         else if (a == "--fog-extent") { std::string v; if (!value(v)) return false; o.fogExtent = std::strtof(v.c_str(), nullptr); }
         else if (a == "--debug-view") { std::string v; if (!value(v)) return false; o.debugView = int(std::strtol(v.c_str(), nullptr, 10)); }
         else if (a == "--preset") { if (!value(o.preset) || !toy_scene::findPreset(o.preset)) return false; o.presetGiven = true; }
