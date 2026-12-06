@@ -20,6 +20,7 @@
 #include "../GameOS/gameos/gos_visual_capture.h"
 #include <imgui.h>
 #include <algorithm>
+#include <chrono>
 
 namespace mc2::pilot {
 namespace {
@@ -206,6 +207,23 @@ View view() { return g.view; }
 
 void sampleFrameInput() {
 	if (!enabled() || !userInput) return;
+	{   // frame cost per view: wall time between render frames, averaged over 120-frame windows
+		static auto s_prev = std::chrono::steady_clock::now();
+		static int s_key = -2, s_n = 0;
+		static double s_sum = 0.0, s_max = 0.0;
+		const auto now = std::chrono::steady_clock::now();
+		const double ms = std::chrono::duration<double, std::milli>(now - s_prev).count();
+		s_prev = now;
+		const int key = g.mech ? static_cast<int>(g.view) : -1;
+		if (key != s_key) { s_key = key; s_n = 0; s_sum = s_max = 0.0; }
+		else if (++s_n > 10) {
+			s_sum += ms; s_max = std::max(s_max, ms);
+			if (s_n == 130) {
+				mc2::fmt::print_out("[PILOT v1] event=perf view={} frames=120 avg_ms={:.2f} max_ms={:.2f}\n", key < 0 ? "tactical-unpossessed" : key == 0 ? "tactical-possessed" : key == 1 ? "chase" : "cockpit", s_sum / 120.0, s_max);
+				s_n = 10; s_sum = s_max = 0.0;
+			}
+		}
+	}
 	const bool toggleKey = userInput->getKeyDown(KEY_F8);
 	const bool viewKey = userInput->getKeyDown(KEY_F7);
 	if (toggleKey && !g.prevToggleKey) g.wantToggle = true;
