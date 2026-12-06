@@ -55,7 +55,7 @@ private:
 
 	long lastSlider[kPageRows] = {};	// last slider position the dialog applied (the page slider is re-set to the snapped notch)
 	int highlightedRow = 5;			// page row (slot) the pointer or the keyboard last touched: outlined, and described by the help line
-	int hoverOption = -1;			// AI option under the pointer (0..2 behaviour box, 0..3 open list entry): the help line describes it instead
+	int hoverOption = -1;			// AI option under the pointer (0..2 a behaviour box, 9 the difficulty header, 10..13 an open list entry): the help line describes it
 	int focusRow = -1;				// slider rule the left/right keys move
 	long techLevel = 1;				// the TechBrain level the drop-down shows (kept while Original/Magic is picked); Veteran first
 	int aiHold = 0;					// frames after an AI pick that the rows under the closed list stay hidden, so the same click cannot also hit them
