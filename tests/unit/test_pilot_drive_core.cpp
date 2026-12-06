@@ -105,3 +105,28 @@ TEST_CASE("pilot jump goal follows the heading, stops at the aim, and backs off 
 	auto none = [](float, float) { return false; };
 	CHECK_FALSE(pickJumpGoal(0, 0, 1, 0, 100, -1, 20, none, gx, gy));
 }
+
+TEST_CASE("pilot numpad throttle steps set the setting and ride in the journal word") {
+	for (int n = 0; n < 10; ++n) CHECK(throttleStepOf(opSetThrottle(n)) == n);
+	CHECK(throttleStepOf(0) == -1);                      // no op = no step
+	CHECK(throttleStepOf(0x7FFu) == -1);                 // weapon-group ops (bits 0-10) never read as a step
+	CHECK(throttleForStep(0) == 0.0f);
+	CHECK(throttleForStep(9) == doctest::Approx(1.0f));
+	State s; Chassis c; Input in;
+	in.setThrottle = throttleForStep(3);
+	step(s, in, c, kDt);
+	CHECK(s.throttle == doctest::Approx(1.0f / 3.0f));
+	in.setThrottle = -1.0f; in.fullStop = true;          // full stop still wins when a step is not pressed
+	step(s, in, c, kDt);
+	CHECK(s.throttle == 0.0f);
+}
+
+TEST_CASE("pilot target speed follows the gait the throttle selects") {
+	CHECK(targetSpeedMps(0.0f, true, 5.0f, 10.0f) == 0.0f);
+	CHECK(targetSpeedMps(0.5f, true, 5.0f, 10.0f) == doctest::Approx(5.0f));   // top of the walk
+	CHECK(targetSpeedMps(0.25f, true, 5.0f, 10.0f) == doctest::Approx(5.0f * (kMinWalkPct + (100.0f - kMinWalkPct) * 0.5f) / 100.0f));
+	CHECK(targetSpeedMps(0.9f, true, 5.0f, 10.0f) == doctest::Approx(10.0f));  // a run
+	CHECK(targetSpeedMps(0.9f, false, 5.0f, 5.0f) == doctest::Approx(5.0f));
+	CHECK(targetSpeedMps(-0.5f, true, 5.0f, 10.0f) == doctest::Approx(-5.0f));
+	CHECK(mpsToKph(10.0f) == doctest::Approx(36.0f));
+}

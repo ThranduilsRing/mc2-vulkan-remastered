@@ -311,6 +311,13 @@ void sampleFrameInput() {
 		for (int q = 0; q < kNumGroups; ++q)
 			if (now[3 + q] && !s_prev[3 + q]) g.pendingOps |= shift ? opToggleChain(q) : opToggleMember(q);
 		for (int i = 0; i < 8; ++i) s_prev[i] = now[i];
+		// Numpad 0-9 set the throttle (the last press of the tick wins).
+		static bool s_prevPad[10] = {};
+		for (int n = 0; n < 10; ++n) {
+			const bool d = userInput->getKeyDown(static_cast<gosEnum_KeyIndex>(KEY_NUMPAD0 + n));
+			if (d && !s_prevPad[n]) g.pendingOps = (g.pendingOps & ~(0xFu << 11)) | opSetThrottle(n);
+			s_prevPad[n] = d;
+		}
 	}
 	in.jump = userInput->getKeyDown(KEY_J);
 	g.held = in;
@@ -416,6 +423,7 @@ DriveOut driveStep(float turnRate, float torsoLimit, float torsoRate, float tors
 	g.torsoLimitDeg = torsoLimit;
 	g.state.torsoDeg = torsoDeg;   // the model's own torso angle is the truth; the core integrates from it
 	Input in = g.cur.held;
+	if (const int step = throttleStepOf(g.cur.wops); step >= 0) in.setThrottle = throttleForStep(step);
 	if (g.view == View::Tactical) { in = Input{}; in.fullStop = true; }   // the tactical camera owns the keyboard: the mech holds a full stop
 	in.mouseX = clamp01(-g.cur.mouseAccX * kMouseTwistGain);
 	g.pitchNorm = clamp01(g.pitchNorm - g.cur.mouseAccY * kMousePitchGain);
@@ -543,8 +551,16 @@ void drawHud() {
 	};
 	char val[48];
 	const float spd = g.mech->getSpeed();
-	std::snprintf(val, sizeof(val), "%.0f km/h", spd * 3.6f);
-	bar(by, g.state.throttle, IM_COL32(60, 180, 255, 210), "THROTTLE", val);
+	std::snprintf(val, sizeof(val), "%.0f km/h", mpsToKph(spd));
+	bar(by, std::fabs(g.state.throttle), IM_COL32(60, 180, 255, 210), g.state.throttle < 0.0f ? "REVERSE" : "THROTTLE", val);
+	{   // target speed the throttle asks for, and the top speed tick on the bar
+		const float runMps = g.mech->calcMaxSpeed();
+		const float walkMps = g.mech->getAppearance() ? g.mech->getAppearance()->getVelocityOfGesture(GestureWalk) * g.mech->engineSpeedScale() : runMps;
+		const float tgt = targetSpeedMps(g.state.throttle, g.mech->canRun(), walkMps, runMps);
+		char tv[64];
+		std::snprintf(tv, sizeof(tv), "TARGET %.0f   MAX %.0f km/h", mpsToKph(tgt), mpsToKph(runMps));
+		text(ImVec2(bx + 6.0f * u, by - 20.0f * u), IM_COL32(170, 220, 255, 235), tv);
+	}
 	const int cap = g.mech->heatState.capacity > 0 ? g.mech->heatState.capacity : mc2::heat::capacityMilli(30, 0);
 	const float hf = static_cast<float>(g.heatMilli) / static_cast<float>(cap);
 	std::snprintf(val, sizeof(val), "%.0f%%", hf * 100.0f);
@@ -600,7 +616,7 @@ void drawHud() {
 	const char* lines[9]; int n = 0;
 	lines[n++] = "F8  release the mech        F7  change view";
 	if (full) {
-		lines[n++] = "W / S  throttle      A / D  turn      X  full stop";
+		lines[n++] = "W / S  throttle (holds)    Numpad 0-9  set throttle    A / D  turn    X  full stop";
 		lines[n++] = "Mouse or Q / E  twist the torso and aim";
 		lines[n++] = "Left / right / middle button  fire groups 1 / 2 / 3     G  group 4";
 		lines[n++] = "[ ]  pick weapon    1-4  weapon in/out of group    Shift+1-4  chain fire    Home  stock groups";
