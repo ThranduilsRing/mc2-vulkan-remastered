@@ -514,6 +514,9 @@ class BattleMech : public Mover {
 
 		virtual void updateMovement (void);
 
+		// Pilot mode (pilot_drive.h): true when this mech is the possessed one and its control settings were filled from the pilot input.
+		bool updatePilotMovement (void);
+
 		virtual void netUpdateMovement (void);
 
 		virtual long calcCV (bool calcMax = false);

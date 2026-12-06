@@ -1,0 +1,103 @@
+// Pilot mode control mapping: MW-style held throttle, leg turn and torso twist turned into the per-tick values the mover
+// control interface already takes (control.settings.mech: throttle %, gestureGoal, rotate, rotateTorso).
+// WHAT: pure float logic, no engine types, so the throttle state machine, twist limits and turn caps are unit-tested offline.
+// WHY: the possessed mech must feed the SAME interface the AI path fills (mech_move.cpp setControlSettings), never fork the sim.
+// Deterministic by construction: plain float add/mul/clamp on the sim tick length, no clocks, no rand, no trig.
+#pragma once
+
+#include <algorithm>
+#include <cmath>
+#include <cstdint>
+
+namespace mc2::pilot {
+
+// MECH_STATE_* values (mclib/mech3d.h); mirrored here so the core links without the engine.
+inline constexpr int kGestureStanding = 1, kGestureWalking = 2, kGestureRunning = 3, kGestureReverse = 4;
+
+// Throttle setting runs -kMaxReverse..1. 0 is stop; up to kWalkTop is a walk, above it a run (when the chassis can run).
+inline constexpr float kMaxReverse = 0.5f;
+inline constexpr float kWalkTop = 0.5f;
+inline constexpr float kThrottleRatePerSec = 0.5f;   // holding the key sweeps the whole range in 3 s
+inline constexpr float kMinWalkPct = 35.0f;          // MC2's own walking floor (mech_move.cpp minThrottle)
+
+struct Chassis {
+	float turnRateDegPerSec = 40.0f;      // tonnageTurnRate[tonnage]
+	float torsoYawLimitDeg = 90.0f;       // dynamics.max.mech.torsoYaw
+	float torsoYawRateDegPerSec = 90.0f;  // dynamics.max.mech.torsoYawRate
+	float aimPitchLimitDeg = 25.0f;       // reticle elevation limit; MC2 models have no torso pitch, only the aim ray moves
+	bool canRun = true;
+};
+
+// One tick of pilot input. Held values are -1..1; mouse is the pointer offset from the window centre, -1..1.
+struct Input {
+	float throttleKey = 0.0f;   // +1 W held, -1 S held
+	bool fullStop = false;      // X
+	bool fullThrottle = false;  // Shift+W / script
+	float turn = 0.0f;          // +1 turns left
+	float twistKey = 0.0f;      // keyboard twist (+1 left), for scripted runs
+	float mouseX = 0.0f;        // torso twist rate
+	float mouseY = 0.0f;        // aim pitch target (+1 = up)
+	std::uint8_t fireGroups = 0;  // bit0..2 groups 1..3
+	bool alpha = false;
+	bool jump = false;
+};
+
+struct State {
+	float throttle = 0.0f;   // -kMaxReverse..1
+	float aimPitchDeg = 0.0f;
+	float torsoDeg = 0.0f;   // torso yaw relative to the legs, mirrors BattleMech::torsoRotation
+};
+
+struct Output {
+	int gesture = kGestureStanding;
+	float throttlePct = 0.0f;   // 0..100, the control.settings.mech.throttle scale
+	float rotate = 0.0f;        // leg yaw this tick, degrees (+ = the same sign the AI path uses)
+	float rotateTorso = 0.0f;   // torso yaw this tick, degrees, relative to the legs
+};
+
+inline float clampf(float v, float lo, float hi) { return std::min(std::max(v, lo), hi); }
+
+// Gesture + throttle% for a throttle setting (the AI's gait choice: walk below the run threshold, run above).
+inline void gaitFor(float setting, bool canRun, int& gesture, float& pct) {
+	if (setting > 0.0f) {
+		if (setting > kWalkTop && canRun) { gesture = kGestureRunning; pct = 100.0f; return; }
+		const float f = clampf(setting / kWalkTop, 0.0f, 1.0f);
+		gesture = kGestureWalking; pct = kMinWalkPct + (100.0f - kMinWalkPct) * f; return;
+	}
+	if (setting < 0.0f) {
+		const float f = clampf(-setting / kMaxReverse, 0.0f, 1.0f);
+		gesture = kGestureReverse; pct = kMinWalkPct + (100.0f - kMinWalkPct) * f; return;
+	}
+	gesture = kGestureStanding; pct = 0.0f;
+}
+
+// Advance one sim tick of dt seconds. The torso keeps its WORLD heading while the legs turn (MW4): the leg turn is
+// subtracted from the torso's relative angle, then the twist input is applied, everything clamped to the chassis limits.
+inline Output step(State& s, const Input& in, const Chassis& c, float dt) {
+	Output o;
+	if (in.fullStop) s.throttle = 0.0f;
+	else if (in.fullThrottle) s.throttle = 1.0f;
+	else {
+		const float before = s.throttle;
+		s.throttle = clampf(s.throttle + in.throttleKey * kThrottleRatePerSec * dt, -kMaxReverse, 1.0f);
+		// Crossing zero stops there, as a real throttle detent would: forward and reverse need a second press.
+		if (before != 0.0f && ((before > 0.0f) != (s.throttle > 0.0f)) && s.throttle != 0.0f && in.throttleKey != 0.0f)
+			s.throttle = 0.0f;
+	}
+	gaitFor(s.throttle, c.canRun, o.gesture, o.throttlePct);
+
+	const float turnCap = c.turnRateDegPerSec * dt;
+	o.rotate = clampf(in.turn, -1.0f, 1.0f) * turnCap;
+	// Turning while standing still is a pivot: the gait stays STANDING and the legs rotate in place.
+
+	const float twist = clampf(in.twistKey + in.mouseX, -1.0f, 1.0f) * c.torsoYawRateDegPerSec * dt;
+	float target = s.torsoDeg - o.rotate + twist;          // world-heading hold: legs turned, torso counter-turns
+	target = clampf(target, -c.torsoYawLimitDeg, c.torsoYawLimitDeg);
+	o.rotateTorso = target - s.torsoDeg;
+	s.torsoDeg = target;
+
+	s.aimPitchDeg = clampf(in.mouseY, -1.0f, 1.0f) * c.aimPitchLimitDeg;
+	return o;
+}
+
+}  // namespace mc2::pilot
