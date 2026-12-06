@@ -82,6 +82,26 @@ inline uint32_t PackPoolLightType(uint32_t type, float ax, float ay, float az,
          | (q(v, -1.0f, 1.0f) << 16) | (c << 24);
 }
 
+// The 8-bit aim above steps ~0.7 deg, which made a sweeping beam jump. The rounding residual of both octahedral components,
+// 10 bits each, rides in a coned record's _pad1 as (u10 * 1024 + v10) / 2^22 (< 0.25: never reads as the mover flag);
+// light_pool_attenuation.hglsl lpa_spotAimFine adds it back (lockstep).
+inline float PackAimResidual(float ax, float ay, float az) {
+    const float l1 = (ax < 0 ? -ax : ax) + (ay < 0 ? -ay : ay) + (az < 0 ? -az : az);
+    float u = l1 > 0.0f ? ax / l1 : 0.0f, v = l1 > 0.0f ? ay / l1 : 0.0f;
+    if (az < 0.0f) {
+        const float ou = u, ov = v;
+        u = (1.0f - (ov < 0 ? -ov : ov)) * (ou >= 0.0f ? 1.0f : -1.0f);
+        v = (1.0f - (ou < 0 ? -ou : ou)) * (ov >= 0.0f ? 1.0f : -1.0f);
+    }
+    const auto residual10 = [](float x) {
+        const float t = (x + 1.0f) * 0.5f * 255.0f;
+        float r = t - static_cast<float>(static_cast<int>(t + 0.5f));
+        r = r < -0.5f ? -0.5f : (r > 0.5f ? 0.5f : r);
+        return static_cast<uint32_t>((r + 0.5f) * 1023.0f + 0.5f);
+    };
+    return static_cast<float>(residual10(u) * 1024u + residual10(v)) * (1.0f / 4194304.0f);
+}
+
 // Stock runway fixtures have zero placement yaw even on crossing strips.
 // Prefer the axis supported by a row of neighbours within four fixture spacings;
 // the closer fixture across the 85wu runway width alone cannot choose the axis.
