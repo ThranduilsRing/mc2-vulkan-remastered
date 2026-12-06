@@ -1,4 +1,3 @@
-	if (s_menuOpen) { g.mouseAccX = g.mouseAccY = 0.0f; return; }   // the in-mission menu owns keys and mouse: no steering, no fire
 // Pilot mode glue: see pilot_drive.h. Control mapping lives in pilot_drive_core.h.
 #include "pilot_drive.h"
 #include "pilot_drive_core.h"
@@ -517,6 +516,7 @@ void validateSession() {
 void sampleFrameInput() {
 	validateSession();
 	if (!enabled() || !userInput) return;
+	if (s_menuOpen) { g.mouseAccX = g.mouseAccY = 0.0f; return; }   // the in-mission menu owns keys and mouse: no steering, no fire
 	{   // frame cost per view: wall time between render frames, averaged over 120-frame windows
 		static auto s_prev = std::chrono::steady_clock::now();
 		static int s_key = -2, s_n = 0;
