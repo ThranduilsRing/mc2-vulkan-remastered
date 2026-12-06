@@ -29,6 +29,7 @@ LoadScreen.cpp			: Implementation of the LoadScreen component.
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
+#include <vector>
 #include "loading_detail.h"
 #include "../GameOS/gameos/load_status.h"
 #include "texture_assets.h"
@@ -96,7 +97,7 @@ static std::string loadingDetail()
 }
 
 static bool renderMenuFontText( aText& label, int boxX, int boxY, int boxWidth, std::string_view text,
-                                std::string_view detail )
+                                std::string_view detail, float panelBottomPx )
 {
 	const std::string string( text );
 	if ( !GuiRuntime::IsReadyForUiText() )
@@ -118,16 +119,38 @@ static bool renderMenuFontText( aText& label, int boxX, int boxY, int boxWidth, 
 	const float detailWidth = w;
 	const float detailX = x;
 	const float detailY = y + h;
-	std::size_t begin = 0, index = 0;
-	for ( ; begin < detail.size(); ++begin, ++index )
+	std::vector<std::string> lines;
+	for ( std::size_t begin = 0; begin <= detail.size(); )
 	{
 		const std::size_t end = detail.find( '\n', begin );
-		const std::string part( detail.substr( begin, end == std::string::npos ? end : end - begin ) );
-		GuiRuntime::DrawUiText( detailX, detailY + static_cast<float>( index ) * line, detailWidth, line, part.c_str(),
-		                        ( color & 0x00ffffff ) | 0xc0000000, detailSize, align, "Agency Regular" );
+		lines.emplace_back( detail.substr( begin, end == std::string::npos ? end : end - begin ) );
 		if ( end == std::string::npos )
 			break;
-		begin = end;
+		begin = end + 1;
+	}
+	// The black panel ends below the label: only the lines that fit are drawn. The first line (phase) and the step status (last, when set)
+	// always stay; the stats between them give way from the bottom, and a status wider than the panel is elided, never clipped.
+	const bool hasStatus = !s_shownStatus.empty() && lines.size() > 1;
+	const std::size_t fit = panelBottomPx > detailY ? static_cast<std::size_t>( ( panelBottomPx - detailY ) / line ) : 0;
+	if ( fit > 0 && lines.size() > fit )
+	{
+		const std::string status = hasStatus ? lines.back() : std::string();
+		lines.resize( fit - ( hasStatus ? 1 : 0 ) );
+		if ( hasStatus )
+			lines.push_back( status );
+	}
+	if ( hasStatus )
+	{
+		const std::size_t maxChars = std::max<std::size_t>( 8, static_cast<std::size_t>( detailWidth / ( detailSize * 0.52f ) ) );
+		if ( lines.back().size() > maxChars )
+			lines.back() = lines.back().substr( 0, maxChars - 3 ) + "...";
+	}
+	const std::uint32_t bright = 0xffe6eef6, stat = 0xffb4c4d4;   // legible on the black panel (the label keeps its authored colour)
+	for ( std::size_t index = 0; index < lines.size(); ++index )
+	{
+		const bool headline = index == 0 || ( hasStatus && index + 1 == lines.size() );
+		GuiRuntime::DrawUiText( detailX, detailY + static_cast<float>( index ) * line, detailWidth, line, lines[index].c_str(),
+		                        headline ? bright : stat, detailSize, align, "Agency Regular" );
 	}
 	return true;
 }
@@ -608,7 +631,11 @@ void LoadScreen::init(FitIniFile& file, DWORD neverFlush)
 	s_loadingScreen = this;
 	graphics::set_loading_draw([] {
 		gos_SetUiCanvasActive(true);
-		if (s_loadingScreen) s_loadingScreen->render(0, 0);
+		// The screen LoadScreenWrapper::render draws: the 800-wide enter layout until the resolution switch, then the fitted exit
+		// layout. s_loadingScreen is only the last one initialised (the exit screen once changeRes ran): the wrong layout while the
+		// logical screen is still 800 wide.
+		LoadScreen* screen = Environment.screenWidth == 800 ? LoadScreenWrapper::enterScreen.get() : LoadScreenWrapper::exitScreen.get();
+		if (screen) screen->render(0, 0);
 	});
 	
 
@@ -743,7 +770,11 @@ void LoadScreen::render( int x, int y )
 	                          std::max(0, Environment.screenWidth - boxWidth));
 	const int lineHeight = static_cast<int>(text.font.height()) + 2;
 	const int boxY = std::min(static_cast<int>(text.y()), Environment.screenHeight - 2 * lineHeight);
-	if (!renderMenuFontText(text, boxX, boxY, boxWidth, label, phase.empty() ? std::string() : loadingDetail())) {
+	// The art's black panel runs about 3.3 label heights below the label's top.
+	float panelSx = 1.f, panelSy = 1.f, panelOx = 0.f, panelOy = 0.f;
+	aObject::getCanvasTransform(panelSx, panelSy, panelOx, panelOy);
+	const float panelBottomPx = (boxY + text.height() * 3.3f) * panelSy + panelOy;
+	if (!renderMenuFontText(text, boxX, boxY, boxWidth, label, phase.empty() ? std::string() : loadingDetail(), panelBottomPx)) {
 		text.font.render(label.c_str(), boxX, boxY, boxWidth, lineHeight, text.getColor(), false, text.alignment);
 		if (!phase.empty()) {
 			const auto stage = graphics::loading_label(phase);
