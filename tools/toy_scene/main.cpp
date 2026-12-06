@@ -1021,15 +1021,20 @@ int main(int argc, char** argv) {
             mechBatcher.flush();
         }
         toyCamera.publish(*preset, glm::vec3(camera.target[0], camera.target[1], camera.target[2]), glm::vec3(view.eye[0], view.eye[1], view.eye[2]));
+        if (frameOne) std::printf("toy_scene step %s\n", "published");
         mc2::VkSceneRenderer::beginFrame();   // clears the legacy submission queue the lamp glow is queued into
         {
             mc2::tgl::ViewUniforms glowView;
             glowView.worldToClip = glm::transpose(vp);   // legacy row-vector convention over render-space shapes
             glowView.cameraValid = true; glowView.perspective = true; glowView.night = preset->night; glowView.nightFactor = preset->nightFactor;
+        if (frameOne) std::printf("toy_scene step %s\n", "submissions-cleared");
             gos_GetViewport(&glowView.viewMulX, &glowView.viewMulY, &glowView.viewAddX, &glowView.viewAddY);
+        if (frameOne) std::printf("toy_scene step %s\n", "viewport");
             lamps.update(glowView, preset->night, preset->nightFactor, options.glow, frameOne || g_mc2RenderFrame == unsigned(options.captureAt));
         }
+        if (frameOne) std::printf("toy_scene step lamps-updated\n");
         gos_terrain_lighting::PackAndDispatch();
+        if (frameOne) std::printf("toy_scene step packed\n");
         for (const auto& instance : casters) batcher.submitCachedInstance(instance);
         auto* post = getGosPostProcess();
         post->setMapHalfExtent(gHalf);   // the patch is the map: fog and out-of-bounds shading key off its edge
