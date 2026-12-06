@@ -49,6 +49,8 @@ struct Session {
 	Input held;              // sampled this frame, consumed by the sim ticks that follow
 	TickInput cur;           // what THIS sim tick consumes: live input, or the replay journal row
 	bool wantToggle = false, wantView = false;
+	int wantSwitch = 0;         // Tab +1 / Shift+Tab -1 pending for the next tick
+	long noMechUntil = 0;       // F8 found no own mech: say so until this tick
 	bool prevJump = false, jumpPending = false;
 	bool collided = false;      // the sim stopped the mech at an impassable cell this tick
 	bool blocked = false;       // stopped by something: throttle dropped, legs stand, HUD says BLOCKED until the pilot lets go of W or turns
@@ -95,16 +97,39 @@ Session g;
 
 float axis(bool plus, bool minus) { return (plus ? 1.0f : 0.0f) - (minus ? 1.0f : 0.0f); }
 
-BattleMech* pickLanceMech() {
-	if (!ObjectManager || !Team::home) return nullptr;
-	for (int i = 0; i < ObjectManager->numMechs; ++i) {
+// The player's own commandable mechs, in object-manager order, as the pure chooser's candidates (allied AI shares the home team but not the commander).
+int gatherCands(MechCand* c, int cap, BattleMech** mechs) {
+	int n = 0;
+	if (!ObjectManager || !Team::home || !Commander::home) return 0;
+	for (int i = 0; i < ObjectManager->numMechs && n < cap; ++i) {
 		BattleMech* m = ObjectManager->getMech(i);
-		if (m && m->getTeamId() == Team::home->getId() && !m->isDisabled() && !m->isDestroyed() && m->getPilot())
-			return m;
+		if (!m || m->getTeamId() != Team::home->getId()) continue;
+		MechCand& k = c[n];
+		k.id = m->getPartId();
+		k.own = m->getCommanderId() == Commander::home->getId() && m->getPilot();
+		k.selected = m->getSelected();
+		k.alive = !m->isDestroyed();
+		k.disabled = m->isDisabled();
+		mechs[n++] = m;
 	}
+	return n;
+}
+
+BattleMech* pickLanceMech() {
+	MechCand c[128]; BattleMech* mechs[128];
+	const int n = gatherCands(c, 128, mechs);
+	const int id = pickInitialMech(c, n);
+	for (int i = 0; i < n; ++i) if (c[i].id == id && id >= 0) return mechs[i];
 	return nullptr;
 }
 
+BattleMech* pickSwitchTarget(const BattleMech* cur, int dir) {
+	MechCand c[128]; BattleMech* mechs[128];
+	const int n = gatherCands(c, 128, mechs);
+	const int id = pickSwitchMech(c, n, cur ? const_cast<BattleMech*>(cur)->getPartId() : -1, dir);
+	for (int i = 0; i < n; ++i) if (id >= 0 && c[i].id == id) return mechs[i];
+	return nullptr;
+}
 
 constexpr float kMuzzleMeters = 6.0f;      // weapons fire from about torso height toward the ray's impact point
 constexpr float kMechSphereMeters = 7.0f;  // MC2 has no per-part collision: a mover is hit as a sphere of about its size
@@ -448,6 +473,12 @@ void sampleFrameInput() {
 	const bool viewKey = userInput->getKeyDown(KEY_F7);
 	if (toggleKey && !g.prevToggleKey) g.wantToggle = true;
 	if (viewKey && !g.prevViewKey) g.wantView = true;
+	{   // Tab / Shift+Tab: the next / previous own mech, only while a pilot view owns the keyboard
+		static bool s_tabPrev = false;
+		const bool tabNow = userInput->getKeyDown(KEY_TAB);
+		if (tabNow && !s_tabPrev && g.mech && g.view != View::Tactical) g.wantSwitch = userInput->shift() ? -1 : 1;
+		s_tabPrev = tabNow;
+	}
 	g.prevToggleKey = toggleKey;
 	g.prevViewKey = viewKey;
 
@@ -505,15 +536,27 @@ void sampleFrameInput() {
 	g.held = in;
 }
 
+void possess(BattleMech* m) {
+	g.mech = m;
+	g.possessTick = g.tick;
+	g.state = State{};
+	g.lockId = 0; g.lockTarget = nullptr;
+	loadGroups(m);
+	g.camValid = false;
+	g.view = View::Chase;
+	mc2::fmt::print_out("[PILOT v1] tick={} event=possess part={} jets={} canRun={} maxMps={:.2f} walkMps={:.2f} runMps={:.2f} wupm={:.2f}\n", g.tick, m->getPartId(), m->canJump() ? 1 : 0, m->canRun() ? 1 : 0, m->calcMaxSpeed(),
+		m->getAppearance() ? m->getAppearance()->getVelocityOfGesture(GestureWalk) : -1.0f, m->getAppearance() ? m->getAppearance()->getVelocityOfGesture(GestureRun) : -1.0f, worldUnitsPerMeter);
+}
+
 void simTickBegin() {
 	if (!enabled()) return;
 	++g.tick;
 	{   // The tick's whole pilot input in one value: live (journaled while a replay records) or read back from the journal.
 		TickInput t;
-		t.held = g.held; t.mouseAccX = g.mouseAccX; t.mouseAccY = g.mouseAccY; t.toggle = g.wantToggle; t.view = g.wantView;
+		t.held = g.held; t.mouseAccX = g.mouseAccX; t.mouseAccY = g.mouseAccY; t.toggle = g.wantToggle; t.view = g.wantView; t.sw = g.wantSwitch;
 		t.wops = (g.mech && g.view != View::Tactical) ? g.pendingOps : 0u;   // weapon edits only count while a pilot view is up
 		g.pendingOps = 0;
-		g.mouseAccX = g.mouseAccY = 0.0f; g.wantToggle = g.wantView = false;
+		g.mouseAccX = g.mouseAccY = 0.0f; g.wantToggle = g.wantView = false; g.wantSwitch = 0;
 		if (!mc2::replay::playing()) {
 			g.assistMode = clampAimAssist(mc2::options::current().pilotAimAssist);
 			if (!mc2::replay::active()) g.assistJournaled = -1;
@@ -544,15 +587,21 @@ void simTickBegin() {
 			g.mech = nullptr;
 			g.view = View::Tactical;
 		} else if (BattleMech* m = pickLanceMech()) {
-			g.mech = m;
-			g.possessTick = g.tick;
-			g.state = State{};
-			g.lockId = 0; g.lockTarget = nullptr;
-			loadGroups(m);
-			g.camValid = false;
-			g.view = View::Chase;
-			mc2::fmt::print_out("[PILOT v1] tick={} event=possess part={} jets={} canRun={} maxMps={:.2f} walkMps={:.2f} runMps={:.2f} wupm={:.2f}\n", g.tick, m->getPartId(), m->canJump() ? 1 : 0, m->canRun() ? 1 : 0, m->calcMaxSpeed(),
-				m->getAppearance() ? m->getAppearance()->getVelocityOfGesture(GestureWalk) : -1.0f, m->getAppearance() ? m->getAppearance()->getVelocityOfGesture(GestureRun) : -1.0f, worldUnitsPerMeter);
+			possess(m);
+		} else {
+			g.noMechUntil = g.tick + 150;
+			mc2::fmt::print_out("[PILOT v1] tick={} event=nomech\n", g.tick);
+		}
+	}
+	if (g.cur.sw && g.mech && g.view != View::Tactical) {   // Tab: leave this mech to the AI (stop order: it stands and fights on its own) and take the next one
+		if (BattleMech* m = pickSwitchTarget(g.mech, g.cur.sw)) {
+			mc2::fmt::print_out("[PILOT v1] tick={} event=switch from={} to={}\n", g.tick, g.mech->getPartId(), m->getPartId());
+			g.mech->getPilot()->orderStop(false, true);
+			saveGroups(g.mech);
+			g.mech->setDrawBars(true); g.mech->setDrawBrackets(true); g.mech->setDrawText(true);
+			const View keep = g.view;
+			possess(m);
+			g.view = keep;
 		}
 	}
 	if (g.relMech && g.relTicks > 0 && (--g.relTicks % 25) == 0)
@@ -732,10 +781,10 @@ void drawHud(GameTacMap* radarSource) {
 	if (enabled() && !g.mech && ImGui::GetCurrentContext()) {   // pilot mode took: say so until a mech is possessed (first minute of the session)
 		static double s_first = -1.0;
 		if (s_first < 0.0) s_first = ImGui::GetTime();
-		if (ImGui::GetTime() - s_first < 60.0) {
+		if (ImGui::GetTime() - s_first < 60.0 || g.noMechUntil > g.tick) {
 			const ImGuiViewport* v = ImGui::GetMainViewport();
 			const float fz = 18.0f * v->Size.y / 1080.0f;
-			const char* msg = "Pilot mode on: select a mech and press F8";
+			const char* msg = (g.noMechUntil > g.tick) ? "No mech to pilot" : "Pilot mode on: select a mech and press F8";
 			const ImVec2 sz = ImGui::GetFont()->CalcTextSizeA(fz, 1e9f, 0.0f, msg);
 			const ImVec2 p(v->Pos.x + (v->Size.x - sz.x) * 0.5f, v->Pos.y + v->Size.y * 0.08f);
 			ImDrawList* nd = ImGui::GetForegroundDrawList();
@@ -937,7 +986,7 @@ void drawHud(GameTacMap* radarSource) {
 	const bool jets = g.mech->canJump();
 	const char* lines[10]; int n = 0;
 	lines[n++] = "W / S   throttle up / down (S reverses)";
-	lines[n++] = "A / D   turn legs      X  full stop"; lines[n++] = "Mouse or Q / E   twist torso, aim   C  centre"; lines[n++] = "F8  release     F7  view     H  all hints";
+	lines[n++] = "A / D   turn legs      X  full stop"; lines[n++] = "Mouse or Q / E   twist torso, aim   C  centre"; lines[n++] = "F8  release   Tab  next mech   F7  view   H  hints";
 	if (full) {
 		lines[n++] = "Numpad 0-9   set throttle";
 		lines[n++] = "T / R / Y / U   lock target";

@@ -88,3 +88,28 @@ TEST_CASE("pilot journal carries the aim assist mode, and an assist-only row is 
 	TickInput old;   // a row recorded before the option: bits 6-7 clear, no assist change
 	CHECK(decodeTick(encodeTick(old))->assist == 0);
 }
+
+TEST_CASE("pilot mech chooser: F8 takes the selected own mech, never an ally") {
+	MechCand c[4] = {{1, false, false}, {2, true, false}, {3, true, true}, {4, true, false}};   // 1 = allied AI on the home team
+	CHECK(pickInitialMech(c, 4) == 3);                       // the selected own mech wins
+	c[2].selected = false;
+	CHECK(pickInitialMech(c, 4) == 2);                       // else the first own one: the ally at index 0 is skipped
+	c[1].disabled = true; c[2].alive = false;
+	CHECK(pickInitialMech(c, 4) == 4);
+	c[3].alive = false;
+	CHECK(pickInitialMech(c, 4) == -1);                      // "No mech to pilot"
+	c[0].selected = true;                                    // a selected ally does not qualify
+	CHECK(pickInitialMech(c, 4) == -1);
+}
+
+TEST_CASE("pilot mech chooser: Tab and Shift+Tab walk the own mechs") {
+	MechCand c[5] = {{1, true}, {2, false}, {3, true}, {4, true, false, false}, {5, true}};   // 2 = ally, 4 = dead
+	CHECK(pickSwitchMech(c, 5, 1, 1) == 3);
+	CHECK(pickSwitchMech(c, 5, 3, 1) == 5);                  // the dead mech is skipped
+	CHECK(pickSwitchMech(c, 5, 5, 1) == 1);                  // wraps
+	CHECK(pickSwitchMech(c, 5, 1, -1) == 5);
+	CHECK(pickSwitchMech(c, 5, 5, -1) == 3);
+	c[0].alive = false; c[4].disabled = true;                // cur (3) is the only one left
+	CHECK(pickSwitchMech(c, 5, 3, 1) == -1);
+	CHECK(pickSwitchMech(c, 5, 99, 1) == 3);                 // not piloting an eligible mech: first
+}
