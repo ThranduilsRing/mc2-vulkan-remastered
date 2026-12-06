@@ -31,6 +31,10 @@ if [ "$MODE" = clicks ]; then
   send "hudclick button 11" 4
   shot _paused_by_click
   send toggle_pause 2
+elif [ "$MODE" = late ]; then
+  send "camera 2453.3 -1984" 5
+  send "select lance" 2
+  shot _hud_late
 else
   send toggle_pause 3
   shot _pause
