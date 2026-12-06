@@ -523,7 +523,7 @@ void drawHud() {
 		text(ImVec2(c.x - 44.0f * u, c.y + r + arm + 4.0f * u), bad, g.shutdown ? "SHUTDOWN" : "CANNOT BEAR");
 	}
 	{   // torso-vs-legs indicator: the legs point up, the torso needle swings by the twist angle (limit ticks at the chassis limit)
-		const ImVec2 ic(vp->Pos.x + W * 0.5f, vp->Pos.y + H - 90.0f * u);
+		const ImVec2 ic(vp->Pos.x + W * 0.5f, vp->Pos.y + H - 300.0f * u);   // above the radar slot
 		const float ir = 38.0f * u, lim = glm::radians(g.torsoLimitDeg), tw = glm::radians(g.state.torsoDeg);
 		dl->AddCircleFilled(ic, ir + 3.0f * u, IM_COL32(0, 0, 0, 120), 28);
 		dl->AddCircle(ic, ir, IM_COL32(120, 160, 130, 200), 28, 1.5f * u);
@@ -555,12 +555,14 @@ void drawHud() {
 		text(ImVec2(c.x + r + 6.0f * u, c.y - 8.0f * u), IM_COL32(150, 255, 170, 230), buf);
 	}
 	// Readouts, bottom-left: speed, throttle bar, heat bar, armour.
-	const float bx = vp->Pos.x + 40.0f * u, by = vp->Pos.y + H - 190.0f * u, bw = 300.0f * u, bh = 20.0f * u;
+	const float bw = 250.0f * u, bh = 20.0f * u, bx = vp->Pos.x + W * 0.5f - bw - 150.0f * u, by = vp->Pos.y + H - 110.0f * u;   // speed block: left of the (future) bottom-centre radar, as in the owner's layout reference
+	const float hx = vp->Pos.x + W * 0.5f + 150.0f * u;   // heat / armour block: right of it
+	float barX = bx;
 	auto bar = [&](float y, float frac, ImU32 cc, const char* label, const char* val) {
-		dl->AddRectFilled(ImVec2(bx - 2, y - 2), ImVec2(bx + bw + 2, y + bh + 2), IM_COL32(0, 0, 0, 150));
-		dl->AddRectFilled(ImVec2(bx, y), ImVec2(bx + bw * std::clamp(frac, 0.0f, 1.0f), y + bh), cc);
-		text(ImVec2(bx + 6.0f * u, y + 2.0f * u), IM_COL32(255, 255, 255, 245), label);
-		text(ImVec2(bx + bw - 96.0f * u, y + 2.0f * u), IM_COL32(255, 255, 255, 245), val);
+		dl->AddRectFilled(ImVec2(barX - 2, y - 2), ImVec2(barX + bw + 2, y + bh + 2), IM_COL32(0, 0, 0, 150));
+		dl->AddRectFilled(ImVec2(barX, y), ImVec2(barX + bw * std::clamp(frac, 0.0f, 1.0f), y + bh), cc);
+		text(ImVec2(barX + 6.0f * u, y + 2.0f * u), IM_COL32(255, 255, 255, 245), label);
+		text(ImVec2(barX + bw - 96.0f * u, y + 2.0f * u), IM_COL32(255, 255, 255, 245), val);
 	};
 	char val[48];
 	const float spd = g.mech->getSpeed();
@@ -577,23 +579,24 @@ void drawHud() {
 	const int cap = g.mech->heatState.capacity > 0 ? g.mech->heatState.capacity : mc2::heat::capacityMilli(30, 0);
 	const float hf = static_cast<float>(g.heatMilli) / static_cast<float>(cap);
 	std::snprintf(val, sizeof(val), "%.0f%%", hf * 100.0f);
-	bar(by + 30.0f * u, hf, hf > 0.8f ? IM_COL32(255, 80, 50, 220) : IM_COL32(255, 170, 40, 210), g.shutdown ? "HEAT  SHUTDOWN" : "HEAT", val);
+	barX = hx;
+	bar(by, hf, hf > 0.8f ? IM_COL32(255, 80, 50, 220) : IM_COL32(255, 170, 40, 210), g.shutdown ? "HEAT  SHUTDOWN" : "HEAT", val);
 	float armor = 0.0f, armorMax = 0.0f;
 	for (int i = 0; i < NUM_MECH_ARMOR_LOCATIONS; ++i) { armor += g.mech->armor[i].curArmor; armorMax += g.mech->armor[i].maxArmor; }
 	std::snprintf(val, sizeof(val), "%.0f%%", armorMax > 0.0f ? 100.0f * armor / armorMax : 0.0f);
-	bar(by + 60.0f * u, armorMax > 0.0f ? armor / armorMax : 0.0f, IM_COL32(120, 220, 120, 200), "ARMOR", val);
-	if (!g.shutdown && hf > 0.8f) text(ImVec2(bx + bw + 14.0f * u, by + 30.0f * u), IM_COL32(255, 80, 50, 240), "HEAT WARNING");
+	bar(by + 30.0f * u, armorMax > 0.0f ? armor / armorMax : 0.0f, IM_COL32(120, 220, 120, 200), "ARMOR", val);
+	if (!g.shutdown && hf > 0.8f) text(ImVec2(hx, by - 20.0f * u), IM_COL32(255, 80, 50, 240), "HEAT WARNING");
 	const char* vn = g.view == View::Cockpit ? "COCKPIT" : "CHASE";
-	text(ImVec2(bx, by + 90.0f * u), IM_COL32(150, 255, 170, 230), vn);
+	text(ImVec2(bx, by + 30.0f * u), IM_COL32(150, 255, 170, 230), vn);
 	// Weapon list, right side: per weapon the group marks (1-4, C = chain), name, ammo, recycle bar, and whether it reaches the reticle point.
 	{
 		const int nw = g.groups.n;
-		const float rowH = fs + 6.0f * u, pw = 360.0f * u, ph = rowH * (nw + 1) + 10.0f * u;
-		const float wx = vp->Pos.x + W - pw - 40.0f * u, wy = vp->Pos.y + H * 0.5f - ph * 0.5f;
+		const float rowH = fs + 6.0f * u, pw = 400.0f * u, ph = rowH * (nw + 1) + 10.0f * u;
+		const float wx = vp->Pos.x + W - pw - 40.0f * u, wy = vp->Pos.y + H - 40.0f * u - ph;   // bottom right, as in the owner's layout reference
 		dl->AddRectFilled(ImVec2(wx - 8.0f * u, wy - 6.0f * u), ImVec2(wx + pw + 8.0f * u, wy + ph), IM_COL32(0, 0, 0, 140));
 		char hdr[64];
-		std::snprintf(hdr, sizeof(hdr), "WEAPONS   chain: %s%s%s%s", (g.groups.chain & 1) ? "1 " : "", (g.groups.chain & 2) ? "2 " : "", (g.groups.chain & 4) ? "3 " : "", (g.groups.chain & 8) ? "4" : "");
-		if (!g.groups.chain) std::snprintf(hdr, sizeof(hdr), "WEAPONS   [ ] select   1-4 groups");
+		std::snprintf(hdr, sizeof(hdr), "AMMO  RANGE  WEAPON        COOLDOWN   GROUP   chain:%s%s%s%s", (g.groups.chain & 1) ? "1 " : "", (g.groups.chain & 2) ? "2 " : "", (g.groups.chain & 4) ? "3 " : "", (g.groups.chain & 8) ? "4" : "");
+		if (!g.groups.chain) std::snprintf(hdr, sizeof(hdr), "AMMO  RANGE  WEAPON        COOLDOWN   GROUP");
 		text(ImVec2(wx, wy), IM_COL32(150, 255, 170, 230), hdr);
 		for (int i = 0; i < nw; ++i) {
 			const long w = g.mech->numOther + i;
@@ -613,15 +616,24 @@ void drawHud() {
 			char ammo[16];
 			if (shots >= 0 && shots < 9999) std::snprintf(ammo, sizeof(ammo), "%ld", shots); else std::snprintf(ammo, sizeof(ammo), "--");
 			const ImU32 tc = dead ? IM_COL32(150, 90, 90, 220) : reach ? IM_COL32(210, 255, 215, 240) : IM_COL32(200, 160, 120, 220);
-			text(ImVec2(wx, y), tc, marks);
+			{   // group matrix: cells 1-4, a member's cell is lit
+				for (int q = 0; q < kNumGroups; ++q) {
+					const float cx = wx + 322.0f * u + q * 18.0f * u;
+					const bool in = (g.groups.mask[i] & (1u << q)) != 0;
+					dl->AddRectFilled(ImVec2(cx, y + 2.0f * u), ImVec2(cx + 15.0f * u, y + rowH - 5.0f * u), in ? IM_COL32(230, 200, 70, 230) : IM_COL32(0, 0, 0, 140));
+					char dg[2] = {static_cast<char>('1' + q), 0};
+					text(ImVec2(cx + 3.0f * u, y), in ? IM_COL32(20, 20, 20, 255) : IM_COL32(150, 170, 150, 200), dg);
+				}
+			}
 			char nm[24];
 			std::snprintf(nm, sizeof(nm), "%.14s", mc.getName());
-			text(ImVec2(wx + 70.0f * u, y), tc, nm);
-			text(ImVec2(wx + 190.0f * u, y), tc, ammo);
-			const float bx0 = wx + 250.0f * u, bw0 = 80.0f * u;
+			text(ImVec2(wx + 100.0f * u, y), tc, nm);
+			text(ImVec2(wx, y), tc, ammo);
+			{ char rg[16]; std::snprintf(rg, sizeof(rg), "%d", static_cast<int>(WeaponRanges[mc.getWeaponRange()][1])); text(ImVec2(wx + 50.0f * u, y), tc, rg); }
+			const float bx0 = wx + 224.0f * u, bw0 = 70.0f * u;
 			dl->AddRectFilled(ImVec2(bx0, y + 3.0f * u), ImVec2(bx0 + bw0, y + rowH - 6.0f * u), IM_COL32(0, 0, 0, 160));
 			dl->AddRectFilled(ImVec2(bx0, y + 3.0f * u), ImVec2(bx0 + bw0 * ready, y + rowH - 6.0f * u), ready >= 1.0f ? IM_COL32(90, 230, 120, 220) : IM_COL32(240, 190, 60, 220));
-			if (!reach && !dead) text(ImVec2(bx0 + bw0 + 4.0f * u, y), IM_COL32(255, 120, 90, 230), "R");
+			if (!reach && !dead) text(ImVec2(wx - 14.0f * u, y), IM_COL32(255, 120, 90, 230), "X");   // X = reticle point out of range
 		}
 	}
 	// Control hints, bottom-right: the whole list for the first 25 s of a possession, then one reminder line.
@@ -639,7 +651,7 @@ void drawHud() {
 	} else if (jets) lines[n++] = "J  jump jets";
 	float tw = 0.0f;
 	for (int i = 0; i < n; ++i) tw = std::max(tw, ImGui::GetFont()->CalcTextSizeA(fs, 1.0e6f, 0.0f, lines[i]).x);
-	const float lh = fs + 4.0f * u, px = vp->Pos.x + W - tw - 40.0f * u, py = vp->Pos.y + H - 40.0f * u - lh * n;
+	const float lh = fs + 4.0f * u, px = vp->Pos.x + 40.0f * u, py = vp->Pos.y + H * 0.4f;   // left middle (the owner's layout reference keeps objectives there)
 	dl->AddRectFilled(ImVec2(px - 10.0f * u, py - 8.0f * u), ImVec2(px + tw + 10.0f * u, py + lh * n + 4.0f * u), IM_COL32(0, 0, 0, full ? 140 : 90));
 	for (int i = 0; i < n; ++i) text(ImVec2(px, py + lh * i), IM_COL32(200, 235, 205, full ? 235 : 190), lines[i]);
 }
