@@ -361,6 +361,8 @@ long Camera::update (void)
 	}
 	
 	updateGoalPosition(newPosition);
+	if (inMovieMode && land)
+		newPosition.z = mc2cam::scriptedFocusZ(newPosition.z, std::max(land->getTerrainElevation(newPosition), Terrain::waterElevation));
 	updateGoalRotation();
 	{
 		// Dev log of the scripted cinematic camera (MC2_DIAG_TAGS=INTRO_CAM): one line per frame while a mission script holds movie mode.
