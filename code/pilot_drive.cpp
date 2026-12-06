@@ -16,6 +16,7 @@
 #include "heat_model.h"
 #include "../GameOS/gameos/debug_renderer.h"
 #include "mech.h"
+#include "mech3d.h"
 #include "mech_internal.h"
 #include "objmgr.h"
 #include "team.h"
@@ -154,6 +155,15 @@ glm::vec3 cockpitEye(BattleMech* m) {
 		if (std::isfinite(n.x) && std::isfinite(n.y) && std::isfinite(n.z) && glm::length(glm::vec2(n.x - e.x, n.y - e.y)) < 40.0f * worldUnitsPerMeter && n.z > e.z - 6.0f * worldUnitsPerMeter) e = n;
 	}
 	return e;
+}
+
+// The gesture's full-stride speed (the appearance type's end velocity, scaled by the engine), or `fallback` when the type has none.
+float gestureTopSpeed(BattleMech* m, unsigned long gesture, float fallback) {
+	auto* app = m ? m->getAppearance() : nullptr;
+	auto* type = app ? dynamic_cast<Mech3DAppearanceType*>(app->getAppearanceType()) : nullptr;
+	if (!type) return fallback;
+	const float v = std::max(type->getEndVel(static_cast<long>(gesture)), type->getStartVel(static_cast<long>(gesture))) * m->engineSpeedScale();
+	return v > 0.0f ? v : fallback;
 }
 
 // An enemy the player's side currently holds on sensors: the same contactView.blip test the radar and the minimap blips use. Targeting,
@@ -563,13 +573,13 @@ void sampleFrameInput() {
 		for (int i = 0; i < 4; ++i) s_prevT[i] = nowT[i];
 	}
 	in.jump = userInput->getKeyDown(KEY_J);
-	{ static bool s_hPrev = false; const bool hNow = userInput->getKeyDown(KEY_H); if (hNow && !s_hPrev) g.hintsUntil = g.tick + 1800; s_hPrev = hNow; }   // UI only: not sim state, not journaled
+	{ static bool s_hPrev = false; const bool hNow = userInput->getKeyDown(KEY_H); if (hNow && !s_hPrev) g.hintsUntil = (g.tick < g.hintsUntil) ? 0 : g.tick + 1200; s_hPrev = hNow; }   // UI only: not sim state, not journaled
 	g.held = in;
 }
 
 void possess(BattleMech* m) {
 	g.mech = m;
-	g.possessTick = g.tick;
+	g.possessTick = g.tick; g.hintsUntil = g.tick + 600;   // 20 s of hints
 	g.sentGoal = -2;
 	g.state = State{};
 	g.lockId = 0; g.lockTarget = nullptr;
@@ -958,8 +968,9 @@ void drawHud(GameTacMap* radarSource) {
 	if (g.blocked) text(ImVec2(bx + bw + 12.0f * u, by + 2.0f * u), IM_COL32(255, 90, 60, 250), "BLOCKED");
 	bar(by, std::fabs(g.state.throttle), IM_COL32(60, 180, 255, 210), g.state.throttle < 0.0f ? "REVERSE" : "THROTTLE", val);
 	{   // target speed the throttle asks for, and the top speed tick on the bar
-		const float runMps = g.mech->calcMaxSpeed();
-		const float walkMps = g.mech->getAppearance() ? g.mech->getAppearance()->getVelocityOfGesture(GestureWalk) * g.mech->engineSpeedScale() : runMps;
+		// The appearance's velocity of a gesture ramps with the animation frame (zero while standing), so the top speeds come from the type's end velocities.
+		const float runMps = gestureTopSpeed(g.mech, GestureRun, g.mech->calcMaxSpeed());
+		const float walkMps = gestureTopSpeed(g.mech, GestureWalk, runMps);
 		const float tgt = targetSpeedMps(g.state.throttle, g.mech->canRun(), walkMps, runMps);
 		char tv[64];
 		std::snprintf(tv, sizeof(tv), "TARGET %.0f   MAX %.0f km/h", mpsToKph(tgt), mpsToKph(runMps));
@@ -1031,24 +1042,34 @@ void drawHud(GameTacMap* radarSource) {
 		}
 	}
 	// Control hints, bottom-right: the whole list for the first 25 s of a possession, then one reminder line.
-	const bool full = g.tick - g.possessTick < 1800 || g.tick < g.hintsUntil;   // 60 s after possessing, and 60 s after each press of H
-	const bool jets = g.mech->canJump();
-	const char* lines[10]; int n = 0;
-	lines[n++] = "W / S   throttle up / down (S reverses)";
-	lines[n++] = "A / D   turn legs      X  full stop"; lines[n++] = "Mouse or Q / E   twist torso, aim   C  centre"; lines[n++] = "F8  release   Tab  next mech   F7  view   H  hints";
+	// Compact list: one key per line in a small font, at the left edge under the lance roster, never wider than 22% of the screen. It shows for
+	// 20 s after possessing and until H is pressed again (H toggles); never over the centre of the screen.
+	const bool full = g.tick < g.hintsUntil;
 	if (full) {
-		lines[n++] = "Numpad 0-9   set throttle";
-		lines[n++] = "T / R / Y / U   lock target";
-		lines[n++] = "LMB / RMB / MMB  groups 1 / 2 / 3   G  4";
-		lines[n++] = "[ ] pick weapon   1-4  in/out of group";
-		lines[n++] = "Shift+1-4  chain   Home  stock   F  alpha";
-		if (jets) lines[n++] = "J  jump jets";
-	} else if (jets) lines[n++] = "J  jump jets";
-	float tw = 0.0f;
-	for (int i = 0; i < n; ++i) tw = std::max(tw, ImGui::GetFont()->CalcTextSizeA(fs, 1.0e6f, 0.0f, lines[i]).x);
-	const float lh = fs + 4.0f * u, px = vp->Pos.x + 40.0f * u, py = vp->Pos.y + H * 0.4f;   // left middle (the owner's layout reference keeps objectives there)
-	dl->AddRectFilled(ImVec2(px - 10.0f * u, py - 8.0f * u), ImVec2(px + tw + 10.0f * u, py + lh * n + 4.0f * u), IM_COL32(0, 0, 0, full ? 140 : 90));
-	for (int i = 0; i < n; ++i) text(ImVec2(px, py + lh * i), IM_COL32(200, 235, 205, full ? 235 : 190), lines[i]);
+		const bool jets = g.mech->canJump();
+		const char* lines[20]; int n = 0;
+		lines[n++] = "W / S   throttle";       lines[n++] = "A / D   turn legs";      lines[n++] = "Mouse   aim, twist";
+		lines[n++] = "Q / E   twist torso";    lines[n++] = "C   centre torso";       lines[n++] = "X   full stop";
+		lines[n++] = "Num 0-9   set throttle"; lines[n++] = "T R Y U   lock target";  lines[n++] = "LMB RMB MMB G   groups";
+		lines[n++] = "[ ]   pick weapon";      lines[n++] = "1-4   in/out of group"; lines[n++] = "F   alpha strike";
+		lines[n++] = "Tab   next mech";        lines[n++] = "F7   view";              lines[n++] = "F8   release";
+		if (jets) lines[n++] = "J   jump jets";
+		lines[n++] = "H   hide hints";
+		const float maxW = std::max(40.0f * u, W * 0.22f - 20.0f * u);
+		float fh = fs * 0.78f, tw = 0.0f;
+		for (int pass = 0; pass < 4; ++pass) {
+			tw = 0.0f;
+			for (int i = 0; i < n; ++i) tw = std::max(tw, ImGui::GetFont()->CalcTextSizeA(fh, 1.0e6f, 0.0f, lines[i]).x);
+			if (tw <= maxW) break;
+			fh *= maxW / tw * 0.98f;
+		}
+		const float lh = fh + 2.0f * u, px = vp->Pos.x + L.roster.x + 8.0f * u, py = vp->Pos.y + L.roster.y + L.roster.h + 14.0f * u;
+		dl->AddRectFilled(ImVec2(px - 8.0f * u, py - 6.0f * u), ImVec2(px + tw + 8.0f * u, py + lh * n + 4.0f * u), IM_COL32(0, 0, 0, 120));
+		for (int i = 0; i < n; ++i) {
+			dl->AddText(ImGui::GetFont(), fh, ImVec2(px + 1, py + lh * i + 1), shadow, lines[i]);
+			dl->AddText(ImGui::GetFont(), fh, ImVec2(px, py + lh * i), IM_COL32(200, 235, 205, 235), lines[i]);
+		}
+	}
 }
 
 }  // namespace mc2::pilot
