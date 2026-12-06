@@ -33,6 +33,7 @@ struct Input {
 	float throttleKey = 0.0f;   // +1 W held, -1 S held
 	bool fullStop = false;      // X
 	bool fullThrottle = false;  // Shift+W / script
+	float setThrottle = -1.0f;  // >= 0: jump the throttle setting to this (numpad steps); negative = none
 	float turn = 0.0f;          // +1 turns left
 	float twistKey = 0.0f;      // keyboard twist (+1 left), for scripted runs
 	float mouseX = 0.0f;        // torso twist rate
@@ -76,6 +77,7 @@ inline void gaitFor(float setting, bool canRun, int& gesture, float& pct) {
 inline Output step(State& s, const Input& in, const Chassis& c, float dt) {
 	Output o;
 	if (in.fullStop) s.throttle = 0.0f;
+	else if (in.setThrottle >= 0.0f) s.throttle = clampf(in.setThrottle, 0.0f, 1.0f);
 	else if (in.fullThrottle) s.throttle = 1.0f;
 	else {
 		const float before = s.throttle;
@@ -99,6 +101,24 @@ inline Output step(State& s, const Input& in, const Chassis& c, float dt) {
 	s.aimPitchDeg = clampf(in.mouseY, -1.0f, 1.0f) * c.aimPitchLimitDeg;
 	return o;
 }
+
+// Numpad throttle steps travel in the per-tick journal word (bits 11..14 of the pilot ops, above the weapon-group ops): step 0..9 is stored as
+// step+1 so zero means none. Step 0 is a stop, step 9 full throttle.
+inline constexpr std::uint32_t opSetThrottle(int step) { return static_cast<std::uint32_t>(step + 1) << 11; }
+inline int throttleStepOf(std::uint32_t ops) { return static_cast<int>((ops >> 11) & 0xFu) - 1; }
+inline float throttleForStep(int step) { return clampf(static_cast<float>(step) / 9.0f, 0.0f, 1.0f); }
+
+// Speed the throttle setting asks for, signed (negative = reverse), from the chassis' walk and run speeds (m/s). Gait rules as gaitFor:
+// a walk scales with the throttle percent, a run is the run speed.
+inline float targetSpeedMps(float setting, bool canRun, float walkMps, float runMps) {
+	int g; float pct;
+	gaitFor(setting, canRun, g, pct);
+	if (g == kGestureRunning) return runMps;
+	if (g == kGestureWalking) return walkMps * pct / 100.0f;
+	if (g == kGestureReverse) return -walkMps * pct / 100.0f;
+	return 0.0f;
+}
+inline float mpsToKph(float mps) { return mps * 3.6f; }   // sim velocities are meters per second (mech_update.cpp)
 
 // Jump goal for the pilot's jump key: along the torso heading (hx,hy unit), as far as the reticle ray when it is nearer than the
 // jump range, at least minWU away. The distance shrinks by a tenth until the cell is passable; false when nothing in reach is.

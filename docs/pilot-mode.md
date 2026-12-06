@@ -31,3 +31,8 @@ that weapon's range.
 | Shift + 1 - 4 | toggle chain fire for the group: one weapon per press, the next one in list order each time; held, one per 0.2 s |
 | Home | restore the stock grouping |
 A mech keeps its grouping for the rest of the mission across hand-back and re-possession (not across a save or load).
+
+## Speed
+The throttle bar shows the current speed in km/h (sim velocity is metres per second), the speed the throttle setting asks for
+(`TARGET`) and the chassis top speed (`MAX`). A reverse setting reads `REVERSE`. Target speed uses the same gait rule as the mover:
+a walk scales with the throttle percent, above half throttle the mech runs at its run speed.
