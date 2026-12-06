@@ -2,6 +2,7 @@
 #include "gos_particle_bridge_internal.h"
 #include "vulkan_vfx_geometry.h"
 #include "beam_vfx.h"
+#include <cstdlib>
 #include "../../mclib/fx/fx_render.h"
 #include "mc2fmt.h"
 #include "mlr/mlrtexturepool.hpp"
@@ -68,7 +69,8 @@ void appendRibbon(std::vector<mc2::fx::RenderVertex>& vertices, std::vector<VfxP
     if (beam && numVerts == mc2::beam_vfx::kVerts) {
         const auto* mvp = gos_GetTerrainMVPMat4();
         auto* pp = getGosPostProcess();
-        if (mvp && pp)   // keep each cross-section at least a few pixels wide: thinner ones widen and fade (no aliasing, no shimmer)
+        static const bool s_noClamp = std::getenv("MC2_BEAMDBG") != nullptr;
+        if (mvp && pp && !s_noClamp)   // keep each cross-section at least a few pixels wide: thinner ones widen and fade (no aliasing, no shimmer)
             for (unsigned pair = 0; pair < numVerts / 2; ++pair) {
                 auto& a = vertices[base + pair * 2];
                 auto& b = vertices[base + pair * 2 + 1];
@@ -76,8 +78,8 @@ void appendRibbon(std::vector<mc2::fx::RenderVertex>& vertices, std::vector<VfxP
                                                             static_cast<float>(pp->getHeight()), mc2::beam_vfx::kMinBeamPx);
                 a.color[3] *= f;
                 b.color[3] *= f;
-                static unsigned s_dbg = 0;
-                if (s_dbg < 64) {
+                static unsigned s_dbg = 0, s_cnt = 0;
+                if (s_dbg < 120 && (s_cnt++ % 24) == 0) {
                     ++s_dbg;
                     mc2::fmt::print_err("[BEAMDBG] pair={:d} f={:.3f} a=({:.1f},{:.1f},{:.1f}) b=({:.1f},{:.1f},{:.1f}) col=({:.2f},{:.2f},{:.2f},{:.2f}) uvx={:.1f}\n",
                         mc2::fmt::as_u32(pair), f, a.position[0], a.position[1], a.position[2], b.position[0], b.position[1], b.position[2],
