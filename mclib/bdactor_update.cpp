@@ -92,6 +92,7 @@ void BldgAppearance::updateFrameEffects()
 			mc2::math::buildRotation(lightToWorldMatrix, mc2::math::Euler(0.0f,0.0f,0.0f));
 			pointLight->SetLightToWorld(&lightToWorldMatrix);
 			pointLight->SetPosition(&position);
+			bool coilLit = false;
 			// LOCAL-LIGHTS-5: a building with a self-lit spinning leaf (the power
 			// generator's Coil) throws its light from that leaf, swept around with it.
 			if (const int litLeaf = mc2_cone_glow::SelfLitLeaf(bldgShape); litLeaf >= 0)
@@ -100,13 +101,20 @@ void BldgAppearance::updateFrameEffects()
 				if (mc2_cone_glow::SelfLitLeafPose(bldgShape, litLeaf, c, axis))
 				{
 					glm::vec3 orbit = c + glm::vec3(axis.x, axis.y, 0.0f) * 30.0f;
-					orbit.z = position.z;
+					// The lamp hangs at the Coil's height aimed down in a wide cone: a lit pool on the
+					// ground and the walls around it, with a shadow tile like the street lamps.
+					orbit.z = c.z;
 					pointLight->SetPosition(&orbit);
+					pointLight->spotDir = glm::vec3(0.0f, 0.0f, -1.0f);
+					pointLight->spotCosOuter = 0.09f;
+					pointLight->SetFalloffDistances(0.0f, 130.0f);
+					coilLit = true;
 				}
 			}
 			// LIGHTS-R3: occupancy spill, not a stage light -- several of these overlap in a
 			// base centre (owner: "too bright in the middle compared to the ambient").
-			const float buildingLightIntensity = appearType->stockTerrainLamp
+			// The Coil's lamp is a real light (street-lamp family), not occupancy spill.
+			const float buildingLightIntensity = coilLit ? 0.6f : appearType->stockTerrainLamp
 				? std::min(appearType->terrainLightIntensity * 1.5f, 0.15f) : appearType->terrainLightIntensity;
 			pointLight->SetIntensity(buildingLightIntensity * eye->getNightFactor() *
                 visualTuning_environment().buildingSpillIntensityScale);
