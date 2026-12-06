@@ -968,7 +968,8 @@ void frame() {
 static mc2::load::Step prewarmStep(std::string_view family) {
     using mc2::load::Step;
     if(family=="shadows" || family=="shadow_bake") return Step::Shadows;
-    if(family=="terrain" || family=="sky" || family=="water") return Step::Terrain;
+    if(family=="sky") return Step::Sky;
+    if(family=="terrain" || family=="water") return Step::Terrain;
     return Step::Models;
 }
 void prewarm(int width,int height) {
