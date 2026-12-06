@@ -32,7 +32,7 @@ float4 concreteTap(int2 tile, int2 texel, int plane, int lod, int side) {
 // pixel coverage even in divergent tile branches.
 float4 concreteSample(float2 uv, int2 tile, int plane, float2 dx, float2 dy) {
     int lod = max(int(log2(float(texSize2D(u_cementArt).x) / 16.0)), 0);
-    int side = texSize2D(u_cementArt).x;
+    int side = max(texSize2D(u_cementArt).x >> lod, 1);   // GLSL textureSize(tex, lod): the LOD size, not level 0
     float2 p = uv * float(side) - 0.5;
     int2 t = int2(floor(p));
     float2 f = frac(p);
