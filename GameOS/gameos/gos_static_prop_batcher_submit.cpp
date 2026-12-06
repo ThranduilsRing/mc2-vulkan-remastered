@@ -506,11 +506,12 @@ bool GpuStaticPropBatcher::submitMultiShape(TG_MultiShape* multi,
             s_counters.skipped_children++;
             continue;
         }
-        { // TEMP-HIDE-HOUSING probe
+        { // TEMP-LEAFLIST probe
             bool hasCoil=false;
             for (int j = 0; j < n; ++j) { auto& r2 = multi->listOfShapes[j]; if (r2.node && r2.node->myType && r2.node->myType->GetNodeType()==SHAPE_NODE) { const char* id2 = const_cast<TG_TypeNode*>(r2.node->myType)->getNodeId(); if (id2 && !strncmp(id2,"Coil",4)) hasCoil=true; } }
-            const char* id3 = const_cast<TG_TypeNode*>(child->myType)->getNodeId();
-            if (hasCoil && !(id3 && !strncmp(id3,"Coil",4))) { s_counters.skipped_children++; continue; }
+            static bool s_once=false;
+            if (hasCoil && !s_once) { s_once=true; for (int j = 0; j < n; ++j) { auto& r2 = multi->listOfShapes[j]; if (!r2.node || !r2.node->myType) continue; const char* id2 = const_cast<TG_TypeNode*>(r2.node->myType)->getNodeId(); const TG_TypeShape* t2 = static_cast<const TG_TypeShape*>(r2.node->myType); bool sh = r2.node->myType->GetNodeType()==SHAPE_NODE; mc2::fmt::print_err("[COILLEAF] j={:d} id={} shape={:d} tris={:d} alphaTest={:d} proc={:d}
+", mc2::fmt::as_i32(j), mc2::fmt::safe(id2?id2:"?"), mc2::fmt::as_i32(sh), mc2::fmt::as_u32(sh?t2->numTypeTriangles:0), mc2::fmt::as_i32(sh&&t2->alphaTestOn), mc2::fmt::as_i32(r2.processMe)); } }
         }
         // A leaf whose type was never registered cannot be drawn from the immutable per-type VBO: skip it.
         {
