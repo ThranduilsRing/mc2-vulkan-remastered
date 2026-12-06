@@ -306,11 +306,12 @@ const char* validate(const Entry& e) {
     if (stagesSeen & VK_SHADER_STAGE_COMPUTE_BIT) return "stage_mix";
     if (e.has & H_RENDER) {
         for (auto f : e.formats) {
+            if (f == VK_FORMAT_UNDEFINED) continue;   // an unused colour slot
             VkFormatProperties fp{}; vkGetPhysicalDeviceFormatProperties(d.phys, f, &fp);
             if (!(fp.optimalTilingFeatures & VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT)) return "color_format";
         }
         for (auto& at : e.attachments) if (at.blendEnable) {
-            for (auto f : e.formats) { VkFormatProperties fp{}; vkGetPhysicalDeviceFormatProperties(d.phys, f, &fp); if (!(fp.optimalTilingFeatures & VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BLEND_BIT)) return "blend_format"; }
+            for (auto f : e.formats) { if (f == VK_FORMAT_UNDEFINED) continue; VkFormatProperties fp{}; vkGetPhysicalDeviceFormatProperties(d.phys, f, &fp); if (!(fp.optimalTilingFeatures & VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BLEND_BIT)) return "blend_format"; }
             for (VkBlendFactor f : {at.srcColorBlendFactor, at.dstColorBlendFactor, at.srcAlphaBlendFactor, at.dstAlphaBlendFactor})
                 if (f >= VK_BLEND_FACTOR_SRC1_COLOR && f <= VK_BLEND_FACTOR_ONE_MINUS_SRC1_ALPHA) return "dual_source_blend";
         }
