@@ -221,7 +221,7 @@ inline glm::vec3 rocketAt(const SalvoInput& in, int i, float q) {
     const glm::vec3 u = glm::cross(r, d);
     const glm::vec3 lift = in.current - (in.launch + chord * p);   // the arc / visual-target correction at the centre
     const float qc = std::clamp(q, 0.0f, 1.0f);
-    const float radius = std::clamp(0.05f * clen, 8.0f, 34.0f) * (0.45f + 0.55f * hash01(in.seed * 131u + i * 7u + 1u));
+    const float radius = std::clamp(0.03f * clen, 5.0f, 18.0f) * (0.45f + 0.55f * hash01(in.seed * 131u + i * 7u + 1u));
     const float env = std::min(1.0f, qc * 6.0f) * (1.0f - qc);          // spread out of the launcher, converge on the target
     const float ang = 6.2831853f * (static_cast<float>(i) / static_cast<float>(std::max(in.count, 1)) + hash01(in.seed * 17u))
                     + qc * 6.2831853f * 1.5f;

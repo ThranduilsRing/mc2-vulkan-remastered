@@ -291,7 +291,7 @@ void WeaponBolt::drawPacket (const mc2::render_view::FxPacket& view, const mc2::
 						glm::vec3 side = glm::cross(seg, cam - pts[k]);
 						if (glm::length(side) < 1e-4f) { havePrev = false; continue; }
 						side = glm::normalize(side);
-						const float w = 1.8f + 1.3f * k;
+						const float w = 0.7f + 0.5f * k;
 						const float al = 0.62f * std::pow(1.0f - static_cast<float>(k) / (kS + 1), 1.4f);
 						const auto va = addVertex(pts[k] - side * w, 0.84f, 0.83f, 0.80f, al);
 						const auto vb = addVertex(pts[k] + side * w, 0.84f, 0.83f, 0.80f, al);
@@ -351,8 +351,8 @@ void WeaponBolt::drawPacket (const mc2::render_view::FxPacket& view, const mc2::
 						}
 						tri(centre, prev, first);
 					};
-					glow(26.0f * flick, 18.0f, 1.0f, 0.47f, 0.16f);
-					glow(11.0f * flick, 8.0f, 1.0f, 0.92f, 0.67f);
+					glow(7.5f * flick, 5.0f, 1.0f, 0.47f, 0.16f);
+					glow(3.2f * flick, 2.2f, 1.0f, 0.92f, 0.67f);
 				}
 				submit(2);
 			}
