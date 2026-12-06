@@ -452,7 +452,7 @@ void WeaponBolt::drawPacket (const mc2::render_view::FxPacket& view, const mc2::
 				if (mesh.numVerts)
 					gos_tube_ribbon_enqueue(&mesh.position[0][0], &mesh.color[0][0], &mesh.uv[0][0], mesh.numVerts, mesh.index, mesh.numIndices, 0,
 						mc2::beam_vfx::blendWord(mc2::beam_vfx::packPayload(mc2::ppc_arcs::kProfileCore, 0.0f, 0.0f, 0.0f)));
-				mc2::ppc_arcs::buildArcs(mesh, head, tail, 0.55f * len, 3.5f * len, 0.09f * len, 0.35f * len, 1u, rgb);
+				mc2::ppc_arcs::buildArcs(mesh, head, tail, 0.5f * len, 3.5f * len, 0.2f * len, 0.3f * len, 1u, rgb);
 				if (mesh.numVerts)
 					gos_tube_ribbon_enqueue(&mesh.position[0][0], &mesh.color[0][0], &mesh.uv[0][0], mesh.numVerts, mesh.index, mesh.numIndices, 0,
 						mc2::beam_vfx::blendWord(mc2::beam_vfx::packPayload(mc2::ppc_arcs::kProfileArc, 0.0f, 0.0f, 0.0f)));
