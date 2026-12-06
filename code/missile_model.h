@@ -4,7 +4,7 @@
 #include "../mclib/dstd.h"
 
 namespace mc2::missile_model {
-struct Loaded { Mesh mesh; DWORD texture = 0xffffffff; bool ok = false; };
+struct Loaded { Mesh mesh; bool ok = false; };
 // Main thread only (call from extract). nullptr when the stock model is missing: the caller keeps the classic look.
 const Loaded* load(Kind kind);
 // Player option (options.cfg MissileModels; MC2_OPTIONS_OVERRIDE="MissileModels=0" for dev).
