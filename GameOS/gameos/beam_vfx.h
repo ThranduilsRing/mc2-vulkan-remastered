@@ -159,7 +159,7 @@ inline void buildFlecks(FleckMesh& m, const float edge[2][2][2][3], const float 
     float dir[3];
     for (int a = 0; a < 3; ++a) { dir[a] = (c1[a] - c0[a]) / len; s0[a] /= w0; s1[a] /= w1; }
     const float width = 0.5f * (w0 + w1);
-    const unsigned count = std::min<unsigned>(kMaxFlecks, std::max<unsigned>(8u, static_cast<unsigned>(len / (3.0f * width))));
+    const unsigned count = std::min<unsigned>(kMaxFlecks, std::max<unsigned>(8u, static_cast<unsigned>(len / (1.2f * width))));
     const uint32_t step = static_cast<uint32_t>(ph * 48.0f);
     unsigned n = 0, k = 0;
     for (unsigned i = 0; i < count; ++i) {
@@ -172,7 +172,7 @@ inline void buildFlecks(FleckMesh& m, const float edge[2][2][2][3], const float 
         const bool off = fleckHash(h + 4u) < 0.45f;
         const float lat = (fleckHash(h + 5u) - 0.5f) * (off ? 3.2f : 0.5f) * width;
         const float ang = 6.2831853f * fleckHash(h + 6u), ca = std::cos(ang), sa = std::sin(ang);
-        const float size = width * (0.35f + 0.5f * fleckHash(h + 7u));   // half-size across
+        const float size = width * (0.15f + 0.3f * fleckHash(h + 7u));   // half-size across
         const float half = size * (1.2f + 1.6f * fleckHash(h + 8u));      // half-length along (slight streak)
         float ctr[3], rgb[3];
         for (int a = 0; a < 3; ++a) {
