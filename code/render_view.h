@@ -61,6 +61,7 @@ struct BoltDraw {
     uint8_t boltAlpha = 0, edgeAlpha = 0;
     bool isBeam = false;
     bool energyLight = false;
+    bool ppcArcs = false;   // PPC / ER PPC (effects.csv ppc_trail): the dev look adds lightning arcs (GameOS/gameos/ppc_arcs.h)
     float lightRemaining = 0;
     float impactLightRemaining = 0;
 };

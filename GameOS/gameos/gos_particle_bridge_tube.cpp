@@ -75,10 +75,10 @@ void appendRibbon(std::vector<mc2::fx::RenderVertex>& vertices, std::vector<VfxP
                   (mode == 3 ? 1024u : 0u) | (untextured ? VfxGeometryUntextured : 0u);
         vertices.push_back(v);
     }
-    if (beam && numVerts == mc2::beam_vfx::kVerts) {
+    if (beam && (numVerts & 1u) == 0) {
         // The caller hands over MC2 world positions; the island's native-vertex shader expects render space and converts back itself
         // (its mc2ToRender is a swizzle that is its own inverse), so the section clamp works in MC2 world and the swap comes last.
-        if (beamDevFlags() & 2048u)   // candidate look: widen each cross-section about its centre (the shader narrows the core back)
+        if ((beamDevFlags() & 2048u) && ((static_cast<unsigned>(blend) >> 10) & 7u) < 5u)   // candidate look: widen each cross-section about its centre (the shader narrows the core back)
             for (unsigned pair = 0; pair < numVerts / 2; ++pair) {
                 auto& a = vertices[base + pair * 2];
                 auto& b = vertices[base + pair * 2 + 1];

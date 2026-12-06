@@ -6,12 +6,14 @@
 #include "cmponent.h"
 #include "../GameOS/gameos/beam_lights.h"
 #include "../GameOS/gameos/beam_vfx.h"
+#include "../GameOS/gameos/ppc_arcs.h"
 #include "../GameOS/gameos/gos_particle_bridge.h"
 #include "../GameOS/gameos/vulkan_vfx_island.h"
 #include "../Gates/render_options.h"
 #include "beam_clip.h"
 #include "mc2fmt.h"
 #include "../mclib/particles/spec_library.h"
+#include <cstdlib>
 #include <unordered_set>
 #include <string>
 
@@ -132,6 +134,7 @@ void WeaponBolt::extractFxPacket (mc2::render_view::RenderList& list)
 		view.bolt.laserVertices[i] = laserVertices[i];
 		view.bolt.laserSide[i] = laserSide[i];
 	}
+	view.bolt.ppcArcs = gpu_trail_kind == mc2::particles::GpuTrailKind::PpcBolt;
 	view.bolt.startUV = startUV;
 	view.bolt.uvRepeat = type->uvRepeat;
 	view.bolt.unitLength = type->unitLength;
@@ -435,6 +438,25 @@ void WeaponBolt::drawPacket (const mc2::render_view::FxPacket& view, const mc2::
 	 
 			if (!MLRVertexLimitReached)
 				gosEffect->Draw(&drawInfo);
+
+			// Dev look (MC2_PPC_DEV=1): blue-white HDR core and lightning arcs around the bolt, from its own head/tail (no history).
+			static const bool ppcDev = [] { const char* e = std::getenv("MC2_PPC_DEV"); return e && std::atoi(e) != 0; }();
+			if (ppcDev && rvType->ppcArcs && mc2_vk_vfx_island_enabled())
+			{
+				static mc2::ppc_arcs::Mesh mesh;
+				const float head[3] = {laserPosition.x, laserPosition.y, laserPosition.z};
+				const float tail[3] = {laserVertices[2].x, laserVertices[2].y, laserVertices[2].z};
+				const float rgb[3] = {((rvType->middleRGB >> 16) & 255) / 255.0f, ((rvType->middleRGB >> 8) & 255) / 255.0f, (rvType->middleRGB & 255) / 255.0f};
+				const float len = glm::length(laserPosition - laserVertices[2]);
+				mc2::ppc_arcs::buildCore(mesh, head, tail, 0.4f * len, 3.0f * len, rgb);
+				if (mesh.numVerts)
+					gos_tube_ribbon_enqueue(&mesh.position[0][0], &mesh.color[0][0], &mesh.uv[0][0], mesh.numVerts, mesh.index, mesh.numIndices, 0,
+						mc2::beam_vfx::blendWord(mc2::beam_vfx::packPayload(mc2::ppc_arcs::kProfileCore, 0.0f, 0.0f, 0.0f)));
+				mc2::ppc_arcs::buildArcs(mesh, head, tail, 0.3f * len, 3.5f * len, 0.05f * len, 0.5f * len, 1u, rgb);
+				if (mesh.numVerts)
+					gos_tube_ribbon_enqueue(&mesh.position[0][0], &mesh.color[0][0], &mesh.uv[0][0], mesh.numVerts, mesh.index, mesh.numIndices, 0,
+						mc2::beam_vfx::blendWord(mc2::beam_vfx::packPayload(mc2::ppc_arcs::kProfileArc, 0.0f, 0.0f, 0.0f)));
+			}
 		}
 		
 		if (muzzleEffect && !(beamFxMask() & 1u))
