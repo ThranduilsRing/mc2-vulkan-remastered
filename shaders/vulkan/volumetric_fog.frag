@@ -24,6 +24,8 @@ const float kBeamFalloff = 1.6;
 const float kBeamCore = 0.4;
 const float kBeamWiden = 1.3;
 const float kBeamFade = 8.0;
+// Searchlight lens radius (spotlight.ase L_SpotBattery octagon): the shaft is lens-wide at the lamp (owner 12-05).
+const float kLensRadius = 5.6;
 // The per-pixel integral carries more of a mech lamp's light than the -1 froxel average did (1.65x at 144534):
 // this keeps the mech-lamp glow at its -1 level.
 const float kMechLampScale = 0.45;
@@ -51,7 +53,7 @@ vec3 lampInScatter(PoolLight light, vec3 origin, vec3 ray, float tMax, vec2 pixe
     float hi = min(-b + sqrt(disc), tMax);
     if (hi <= lo) return vec3(0.0);
 
-    vec3 aim = lpa_spotAim(packed);
+    vec3 aim = lpa_spotAimFine(packed, light._plPad1);
     float packedCos = float(packed >> 24u) / 255.0;
     bool mechLamp = (packed & 8u) != 0u;
     float coreAngle = 0.0, edge;
@@ -63,17 +65,28 @@ vec3 lampInScatter(PoolLight light, vec3 origin, vec3 ray, float tMax, vec2 pixe
         edge = cos(coreAngle * 2.0);
     }
 
+    // Lens fill: a truncated cone, lens-wide at the lamp and unchanged at its reach. Its apex is virtual, lensBack
+    // behind the lamp; the lamp (reach sphere, shadow, range) stays at light.position and nothing behind the lens plane lights.
+    float lensBack = 0.0;
+    if (!mechLamp) {
+        float k = max(tan(coreAngle) - kLensRadius / reach, 0.02);
+        lensBack = kLensRadius / k;
+        coreAngle = atan(k);
+        edge = cos(coreAngle * 2.0);
+    }
+    vec3 coneOffset = offset + aim * lensBack;
     // Clip the span to the forward cone: points inside satisfy a*t*t + 2*bq*t + c >= 0 in front of the apex.
     float edge2 = edge * edge;
-    float axisOffset = dot(aim, offset);
+    float axisOffset = dot(aim, coneOffset);
     float axisRay = dot(aim, ray);
+    float planeOffset = dot(aim, offset);
     if (abs(axisRay) > 1e-6) {
-        float apex = -axisOffset / axisRay;
+        float apex = -planeOffset / axisRay;
         if (axisRay > 0.0) lo = max(lo, apex); else hi = min(hi, apex);
-    } else if (axisOffset <= 0.0) return vec3(0.0);
+    } else if (planeOffset <= 0.0) return vec3(0.0);
     float a = axisRay * axisRay - edge2;
-    float bq = axisOffset * axisRay - edge2 * b;
-    float c = axisOffset * axisOffset - edge2 * dot(offset, offset);
+    float bq = axisOffset * axisRay - edge2 * dot(coneOffset, ray);
+    float c = axisOffset * axisOffset - edge2 * dot(coneOffset, coneOffset);
     if (abs(a) < 1e-6) {
         if (bq > 0.0) lo = max(lo, -0.5 * c / bq);
         else if (bq < 0.0) hi = min(hi, -0.5 * c / bq);
@@ -109,7 +122,8 @@ vec3 lampInScatter(PoolLight light, vec3 origin, vec3 ray, float tMax, vec2 pixe
         vec3 delta = offset + t * ray;
         float len = max(length(delta), 1e-3);
         vec3 fromLamp = delta / len;
-        float cosAxis = dot(aim, fromLamp);
+        vec3 coneDelta = coneOffset + t * ray;
+        float cosAxis = dot(aim, coneDelta / max(length(coneDelta), 1e-3));
         float range = len / reach;
         float profile;
         if (mechLamp) {

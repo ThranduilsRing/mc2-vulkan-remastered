@@ -30,10 +30,11 @@ def uploads(zip_dir: Path) -> dict[str, int]:
 
 
 def guide_texts(zip_dir: Path) -> dict[str, str]:
-    part1 = zip_dir / "mc2-base-pt1.zip"
-    if not part1.is_file():
+    """The guides ride in the last base part, with the other files that still change."""
+    parts = sorted(zip_dir.glob("mc2-base-pt*.zip"), key=lambda p: int(p.stem.rsplit("pt", 1)[1]))
+    if not parts:
         return {}
-    with zipfile.ZipFile(part1) as package:
+    with zipfile.ZipFile(parts[-1]) as package:
         return {name: package.read(name).decode("utf-8") for name in GUIDES if name in package.namelist()}
 
 
@@ -84,7 +85,7 @@ def check(zip_dir: Path, notes: list[Path], refer: list[Path], hashes: bool = Tr
     guides = guide_texts(zip_dir)
     for name in GUIDES:
         if name not in guides:
-            problems.append(f"mc2-base-pt1.zip does not carry {name}")
+            problems.append(f"the last base part does not carry {name}")
         else:
             problems += check_doc(name, guides[name], files, must_list=True)
     for path in notes:

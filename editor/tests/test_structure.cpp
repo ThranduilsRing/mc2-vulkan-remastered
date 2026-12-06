@@ -366,7 +366,7 @@ TEST_CASE("document/panel readers and invalid commands reject once without mutat
     }
     auto doc = document(); CommandHistory history(doc); const auto id = doc.entities()[2].id;
     REQUIRE(history.setTeam(id, 2)); REQUIRE(history.undo());
-    const auto revision = doc.revision(), cost = history.bytesUsed();
+    const auto revision = doc.revision(); const auto cost = history.bytesUsed();
     CHECK_FALSE(history.setTeam(id, 8)); CHECK_FALSE(history.setTeam(EntityId{999}, 0));
     CHECK_FALSE(history.setBrainMode(id, "Alien")); CHECK_FALSE(history.setLegacyBrain(id, "bad\"reference"));
     CHECK_FALSE(history.setBrainMode(doc.entities()[0].id, "Hybrid"));
@@ -529,7 +529,7 @@ TEST_CASE("document/malformed commander groups reject deletion atomically")
         auto loaded = MissionDocument::decode(input, pak(), "bad-group", {}); REQUIRE(loaded);
         CommandHistory history(*loaded);
         REQUIRE(history.transform(loaded->entities()[2].id, {{1, 2, 3}, 4})); REQUIRE(history.undo());
-        const auto revision = loaded->revision(), used = history.bytesUsed();
+        const auto revision = loaded->revision(); const auto used = history.bytesUsed();
         const auto rejected = history.erase(loaded->entities()[2].id); REQUIRE_FALSE(rejected);
         CHECK(rejected.error().reason == "malformed_group_mates");
         CHECK(loaded->fitBytes() == input); CHECK(bytes(*loaded) == pak());
@@ -588,7 +588,7 @@ TEST_CASE("document/rejected structural commands are atomic and bounded")
     auto doc = document(); CommandHistory history(doc);
     const auto id = doc.entities()[0].id, unitId = doc.entities()[2].id;
     REQUIRE(history.transform(id, {{1, 2, 3}, 45})); REQUIRE(history.undo());
-    const auto revision = doc.revision(), used = history.bytesUsed();
+    const auto revision = doc.revision(); const auto used = history.bytesUsed();
     CHECK_FALSE(history.transform(id, {{std::numeric_limits<double>::quiet_NaN(), 0, 0}, 0}));
     CHECK_FALSE(history.transform(id, {{0, 0, 0}, 1e100}));
     CHECK_FALSE(history.transform(EntityId{99999}, {})); CHECK_FALSE(history.erase(EntityId{99999}));

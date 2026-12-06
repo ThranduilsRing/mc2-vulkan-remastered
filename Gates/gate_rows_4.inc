@@ -41,6 +41,7 @@ G("MC2_UI_SCRIPT", String, "", "GuiRuntime", "", "Shared ImGui exercise script p
 G("MC2_UNIT_DEFINITION_SOURCE", Enum, "legacy", "code", "", "", passthrough | tokens("legacy|generated") | verified),
 // history: docs/gate-history.md#MC2_UNIT_PROFILE_DATA
 L(Lead0, "MC2_UNIT_PROFILE_DATA", Bool, false, "unclassified", "", "UNIT-PROFILE-ARC: data-driven unit+equipment definition source (code/unitprofile.cpp).", passthrough | registry(Feature, "MC2_FEATURE_UNIT_PROFILE_DATA", -1, false) | verified),
+G("MC2_USER_DIR", String, "", "code", "", "Absolute folder replacing the per-user root (.mechcommander2): saves, caches, crash data. For isolated test profiles; MC2_SAVE_DIR wins for saves.", reread | passthrough | verified),
 G("MC2_VEGETATION_ATLAS", String, "", "gameos", "", "Allow env-var override at runtime too.", passthrough | verified),
 // Owner 11-23: vegetation cards default OFF (=1 turns them on); the code stays.
 L(Lead0, "MC2_VEGETATION_CARDS", Bool, false, "gameos", "", "", passthrough | verified),

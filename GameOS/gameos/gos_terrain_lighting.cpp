@@ -737,7 +737,8 @@ void PackAndDispatch() {
             // LOCAL-LIGHTS-2: a coned light is a building lamp, never a mover -- the
             // slot tags can be stale (mc2_10: the S_TurretControl lamps' slots read
             // as Mech), which dimmed them 4x, shrank them and denied them a shadow tile.
-            gl._pad1           = (!coned && moverLights.contains(tl)) ? 1.0f : 0.0f;
+            gl._pad1           = coned ? PackAimResidual(tl->spotDir.x, tl->spotDir.y, tl->spotDir.z)
+                                       : (moverLights.contains(tl) ? 1.0f : 0.0f);
             gl.intensity       = tl->intensity;
             if (eye->isNight && coned && tl->moverLamp &&
                 mc2_spotlight_diag::is_e_slot(eye, i) == mc2_spotlight_diag::Mech) {

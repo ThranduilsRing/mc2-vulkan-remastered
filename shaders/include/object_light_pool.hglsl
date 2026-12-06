@@ -30,7 +30,7 @@ void olp_addPoolLight(int i, vec3 worldPosMC2, int poolSoft, float moverDim,
     bool  mover = poolLights[i]._plPad1 > 0.5;
     float nearD = poolLights[i].closeDistance;
     float len, falloff;
-    if (!lpa_evaluate(worldPosMC2, poolLights[i].position, poolLights[i].lightType,
+    if (!lpa_evaluate(worldPosMC2, poolLights[i].position, poolLights[i].lightType, poolLights[i]._plPad1,
                       mover, moverScale, poolSoft, nearD, poolLights[i].farDistance,
                       poolLights[i].oneOverDistance, len, falloff)) return;
     if (!mover && g_olpNormal != vec3(0.0))

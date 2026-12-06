@@ -33,8 +33,7 @@ PowerShell). Extract all of them, base game first, into one NEW, EMPTY folder; m
 replacement when prompted. Never extract over an older install (0.1, a test build or a mod folder).
 
 The game-data parts contain stock assets under the accompanying Microsoft
-license terms, including non-commercial restrictions. The maintainer must
-confirm redistribution rights before publishing them.
+license terms (see EULA.txt), including non-commercial restrictions.
 
 ## Run
 
