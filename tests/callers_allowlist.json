@@ -339,5 +339,6 @@
   "tools/mc2fx/dist/mc2fx-preview.py": "Interactive owner authoring entry point, also invoked by its thin Windows batch wrapper.",
   "tools/mc2weapon_gui/dist/mc2weapon-gui.py": "Interactive owner authoring entry point, also invoked by its thin Windows batch wrapper.",
   "tools/icon/make_mc2_icon.py": "Operator-run generator of res/icons/mc2.ico and the source PNGs (takes the stock art dir as its argument); the committed outputs are what the build uses.",
-  "tools/mc2texcook/cook_beach_sand.py": "Operator-run deterministic cook of the beach sand detail layer (beach_sand_normal.ktx2); the cooked file ships through deploy_payload TERRAIN_LAYER_PAYLOAD."
+  "tools/mc2texcook/cook_beach_sand.py": "Operator-run deterministic cook of the beach sand detail layer (beach_sand_normal.ktx2); the cooked file ships through deploy_payload TERRAIN_LAYER_PAYLOAD.",
+  "scripts/test_linux_clean_install.py": "Release-cut check run by scripts/build_release.sh (a shell caller the py-caller scan cannot see): extracts the zips and tarball on the build box and starts the game."
 }
