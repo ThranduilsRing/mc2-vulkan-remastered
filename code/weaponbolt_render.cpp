@@ -103,6 +103,11 @@ void WeaponBolt::extractFxPacket (mc2::render_view::RenderList& list)
 	view.bolt.mcTextureHandle = mcTextureHandle;
 	view.flags |= mc2::render_view::BoltGeometry;
 
+	{ static int s_n = 0; if (s_n < 12) { ++s_n; const int mid = weaponShot.masterId;
+		std::fprintf(stderr, "[MISSILE_MODEL] extract master=%d name=%s missile=%d target=%d beam=%d enabled=%d
+", mid,
+			(mid >= 0 && mid < MasterComponent::numComponents) ? MasterComponent::masterList[mid].getName() : "-", missile ? 1 : 0,
+			targetPosition ? 1 : 0, type->isBeam ? 1 : 0, mc2::missile_model::enabled() ? 1 : 0); } }
 	// Render-only salvo look: one stock missile model per rocket, derived from this bolt (see missile_model_core.h).
 	// The model loads here (main thread); an unknown launcher or a missing model keeps the classic bolt.
 	if (missile && targetPosition && !type->isBeam && mc2::missile_model::enabled() &&
