@@ -302,6 +302,7 @@ void simTickBegin() {
 		mc2::fmt::print_out("[PILOT v1] tick={} event=view view={}\n", g.tick, g.view == View::Chase ? "chase" : g.view == View::Cockpit ? "cockpit" : "tactical");
 	}
 	if (g.mech && g.view != View::Tactical) {
+		g.mech->setDrawBars(false); g.mech->setDrawBrackets(false); g.mech->setDrawText(false);   // the HUD replaces the tactical selection bar and brackets
 		const Aim aim = traceAim(g.mech, 1500.0f);
 		g.aimValid = aim.valid; g.aimPoint = aim.point; g.aimTarget = aim.target; g.aimMeters = aim.meters;
 		if (g.tick % 25 == 0) {
