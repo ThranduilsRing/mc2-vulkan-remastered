@@ -191,7 +191,7 @@ vec4 beamColor() {
         col += bp.halo * (gG * 0.9 + tail * 0.4) * mix(0.5, 1.5, nn);                     // wide saturated glow, flickering with the grain
         col += mix(bp.halo, vec3(1.0), 0.6) * sp * (ghH + 0.5 * gG) * 3.0;                // bright sparkle flecks
         vec3 white = mix(v_color.rgb, vec3(1.0), 0.7) * 3.0 * gw * mix(0.65, 1.35, nn);     // thin white-hot core
-        float a = clamp(bp.acoef.x * gcH + bp.acoef.y * ghH * body * 0.8 + gw + sp * 0.5 + 0.12 * gG, 0.0, 1.0);
+        float a = clamp(bp.acoef.x * gcH + bp.acoef.y * ghH * body * 0.8 + gw + sp * 0.5 * (ghH + 0.5 * gG) + 0.12 * gG, 0.0, 1.0);
         c = vec4(col * v_color.rgb * f + white * f, a * f);
     }
     return beamFog(c);
