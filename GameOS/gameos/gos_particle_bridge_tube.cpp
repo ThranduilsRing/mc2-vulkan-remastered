@@ -87,6 +87,16 @@ void appendRibbon(std::vector<mc2::fx::RenderVertex>& vertices, std::vector<VfxP
                 }
             }
     }
+    if (beam && numVerts == mc2::beam_vfx::kVerts) {   // TEMP diagnostic: full vertex dump of the first beams
+        static unsigned s_v = 0;
+        if (s_v < 3 && (s_v++ >= 0)) {
+            for (unsigned i = 0; i < numVerts; ++i) {
+                const auto& v = vertices[base + i];
+                mc2::fmt::print_err("[BEAMDBG] plan vtx{:d} p=({:.1f},{:.1f},{:.1f}) c=({:.2f},{:.2f},{:.2f},{:.2f}) uv=({:.2f},{:.2f})\n", mc2::fmt::as_u32(i),
+                    v.position[0], v.position[1], v.position[2], v.color[0], v.color[1], v.color[2], v.color[3], v.uv[0], v.uv[1]);
+            }
+        }
+    }
     for (unsigned n = 0; n < numIndices; ++n) elementIndices.push_back(base + indices[n]);
     draws.push_back(draw);
 }
