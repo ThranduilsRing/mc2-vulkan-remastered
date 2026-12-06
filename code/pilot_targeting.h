@@ -106,4 +106,17 @@ inline int pickSwitchMech(const MechCand* c, int n, int cur, int dir) {
 }
 
 
+
+// Distance along a unit-direction ray at which it first enters a sphere, or -1 for a miss or a sphere behind the eye. The reticle ray uses it
+// for every mech, building and turret, then keeps the nearest hit (terrain included), so a hangar in front of an enemy blocks the aim.
+inline float raySphereHit(const float eye[3], const float dir[3], const float c[3], float r) {
+	const float ox = c[0] - eye[0], oy = c[1] - eye[1], oz = c[2] - eye[2];
+	const float tc = ox * dir[0] + oy * dir[1] + oz * dir[2];
+	if (tc <= 0.0f) return -1.0f;
+	const float d2 = ox * ox + oy * oy + oz * oz - tc * tc;
+	if (d2 > r * r) return -1.0f;
+	const float th = tc - std::sqrt(r * r - d2);
+	return th > 0.0f ? th : -1.0f;
+}
+
 }  // namespace mc2::pilot

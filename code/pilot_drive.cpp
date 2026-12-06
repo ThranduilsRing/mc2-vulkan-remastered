@@ -136,7 +136,7 @@ BattleMech* pickSwitchTarget(const BattleMech* cur, int dir) {
 constexpr float kMuzzleMeters = 6.0f;      // weapons fire from about torso height toward the ray's impact point
 constexpr float kMechSphereMeters = 7.0f;  // MC2 has no per-part collision: a mover is hit as a sphere of about its size
 
-struct Aim { bool valid = false; glm::vec3 point{0.0f}; GameObjectPtr target = nullptr; float meters = 0.0f; float heightFrac = 0.5f; bool lockOnly = false; };
+struct Aim { bool valid = false; glm::vec3 point{0.0f}; GameObjectPtr target = nullptr; float meters = 0.0f; float heightFrac = 0.5f; bool lockOnly = false; bool structureBlock = false; };
 
 // World xy heading of the torso (the pilot's aim yaw) as a unit vector.
 glm::vec2 torsoHeading(const BattleMech* m) {
@@ -221,8 +221,24 @@ Aim traceAim(BattleMech* m, float maxMeters) {
 		const float th = tc - std::sqrt(r * r - d2);
 		if (th > 0.0f && th < tBest) { tBest = th; hit = o; hitCenter = o->getPosition(); }
 	}
+	// Buildings and turrets (hangars, towers, bunkers): they block the ray; one that is not ours is also the target, so a shot at it goes through
+	// the sim's own fire path and damages it by the stock rules.
+	auto structure = [&](GameObjectPtr o) {
+		if (!o || o->isDestroyed()) return;
+		const float r = std::max(o->getExtentRadius(), 4.0f * wupm);
+		const glm::vec3 p = o->getPosition();
+		const float e[3] = {eye.x, eye.y, eye.z}, d[3] = {dir.x, dir.y, dir.z}, c[3] = {p.x, p.y, p.z + r * 0.5f};
+		const float th = raySphereHit(e, d, c, r);
+		if (th <= 0.0f || th >= tBest) return;
+		tBest = th; hitCenter = p;
+		const bool ours = m->getTeam() && o->getTeam() == m->getTeam();
+		hit = ours ? nullptr : o;
+		a.structureBlock = ours;
+	};
+	for (long i = 0, n = ObjectManager->getNumBuildings(); i < n; ++i) structure(ObjectManager->getBuilding(i));
+	for (long i = 0, n = ObjectManager->getNumTurrets(); i < n; ++i) structure(ObjectManager->getTurret(i));
 	a.point = eye + dir * tBest;
-	a.valid = ground_hit || hit;
+	a.valid = ground_hit || hit || a.structureBlock;
 	a.target = hit;
 	a.meters = glm::length(a.point - mp) / wupm;
 	if (hit) a.heightFrac = glm::clamp((a.point.z - hitCenter.z) / (2.0f * kMechSphereMeters * wupm * 0.85f + 1e-3f), 0.0f, 1.0f);
