@@ -2,9 +2,11 @@
 #include "pilot_drive.h"
 #include "pilot_drive_core.h"
 #include "pilot_journal.h"
+#include "pilot_weapon_groups.h"
 #include "command_replay.h"
 
 #include <cmath>
+#include <unordered_map>
 
 #include "gamecam.h"
 #include "mover.h"
@@ -68,6 +70,12 @@ struct Session {
 	int relTicks = 0;
 	bool recenter = false;           // the tactical camera returns over the mech, not where the park pose left it
 	glm::vec3 recenterPos{0.0f};
+	// Weapon groups: the possessed mech's set, the sets of every mech possessed this mission (keyed by part id), the edit ops
+	// sampled since the last sim tick, and the group buttons held last tick (a chain group fires on a fresh press).
+	GroupSet groups;
+	std::unordered_map<int, GroupSet> savedGroups;
+	std::uint32_t pendingOps = 0;
+	std::uint8_t prevFire = 0;
 };
 Session g;
 
@@ -176,6 +184,17 @@ int groupOf(BattleMech* m, long w) {
 	}
 }
 
+// Group set for a mech about to be possessed: its saved set from earlier in the mission when the loadout is unchanged, else the stock grouping.
+void loadGroups(BattleMech* m) {
+	std::uint8_t kinds[kMaxWeapons];
+	const int n = static_cast<int>(std::min<long>(m->numWeapons, kMaxWeapons));
+	for (int i = 0; i < n; ++i) kinds[i] = static_cast<std::uint8_t>(groupOf(m, m->numOther + i));
+	const auto it = g.savedGroups.find(m->getPartId());
+	g.groups = (it != g.savedGroups.end() && sameLoadout(it->second, kinds, n)) ? it->second : makeGroupSet(kinds, n);
+	g.prevFire = 0;
+}
+void saveGroups(const BattleMech* m) { if (m) g.savedGroups[const_cast<BattleMech*>(m)->getPartId()] = g.groups; }
+
 // Fire what the held group buttons ask for at the current aim point; heat is charged per shot, shutdown at capacity.
 void fireHeld(BattleMech* m, const Aim& aim) {
 	const int cap = m->heatState.capacity > 0 ? m->heatState.capacity : mc2::heat::capacityMilli(30, 0);
@@ -188,22 +207,41 @@ void fireHeld(BattleMech* m, const Aim& aim) {
 	g.aimBears = true;
 	if (!g.cur.held.alpha && !g.cur.held.fireGroups) return;
 	if (g.shutdown) { g.aimBears = false; return; }
-	for (long w = m->numOther; w < m->numOther + m->numWeapons; ++w) {
-		const int grp = groupOf(m, w);
-		if (!g.cur.held.alpha && !(g.cur.held.fireGroups & (1u << grp))) continue;
-		if (!m->weaponInRange(w, aim.meters, MapCellDiagonal)) { g.aimBears = false; continue; }   // reticle shows the group cannot bear
+	// One weapon through the same sim fire path every shot of the possessed mech uses; false when the sim refused (recycling etc.).
+	auto tryFire = [&](int i, int grp) -> bool {
+		const long w = m->numOther + i;
+		if (!m->weaponInRange(w, aim.meters, MapCellDiagonal)) { g.aimBears = false; return false; }   // reticle shows the group cannot bear
 		float dmg = 0.0f;
 		glm::vec3 pt = aim.point;
 		g.section = aim.target ? (aim.heightFrac > 0.62f ? MECH_HIT_SECTION_TOP : aim.heightFrac < 0.33f ? MECH_HIT_SECTION_BOTTOM : MECH_HIT_SECTION_MIDDLE) : -1;
 		const long rc = m->fireWeapon(aim.target, scenarioTime, w, 0, -1, &pt, dmg);
 		g.section = -1;
-		if (rc != 0 && g.tick % 30 == 0) mc2::fmt::print_out("[PILOT v1] tick={} event=nofire grp={} w={} rc={}\n", g.tick, grp + 1, w, rc);
-		if (rc == 0) {
-			g.heatMilli += mc2::heat::weaponCost(m->getWeaponHeat(w));
-			g.lastFireTick = g.tick;
-			mc2::fmt::print_out("[PILOT v1] tick={} event=fire grp={} w={} target={} dist={:.0f}m frac={:.2f} sect={} dmg={:.1f} heat={}/{}\n", g.tick, grp + 1, w,
-				aim.target ? aim.target->getPartId() : 0, aim.meters, aim.heightFrac, aim.target ? (aim.heightFrac > 0.62f ? 0 : aim.heightFrac < 0.33f ? 2 : 1) : -1, dmg, g.heatMilli, cap);
+		if (rc != 0) {
+			if (g.tick % 30 == 0) mc2::fmt::print_out("[PILOT v1] tick={} event=nofire grp={} w={} rc={}\n", g.tick, grp, w, rc);
+			return false;
 		}
+		g.heatMilli += mc2::heat::weaponCost(m->getWeaponHeat(w));
+		g.lastFireTick = g.tick;
+		mc2::fmt::print_out("[PILOT v1] tick={} event=fire grp={} w={} target={} dist={:.0f}m frac={:.2f} sect={} dmg={:.1f} heat={}/{}\n", g.tick, grp, w,
+			aim.target ? aim.target->getPartId() : 0, aim.meters, aim.heightFrac, aim.target ? (aim.heightFrac > 0.62f ? 0 : aim.heightFrac < 0.33f ? 2 : 1) : -1, dmg, g.heatMilli, cap);
+		return true;
+	};
+	int list[kMaxWeapons];
+	const int nList = groupFireList(g.groups, g.cur.held.fireGroups, g.cur.held.alpha, list);
+	for (int k = 0; k < nList; ++k) {
+		int grp = 0;   // lowest held group the weapon belongs to (0 = alpha only), for the log
+		for (int q = 0; q < kNumGroups; ++q) if ((g.groups.mask[list[k]] & (1u << q)) && (g.cur.held.fireGroups & (1u << q))) { grp = q + 1; break; }
+		tryFire(list[k], grp);
+	}
+	// Chain groups: one weapon per press, then one per kChainDelayTicks while held, cycling through the members.
+	for (int q = 0; q < kNumGroups; ++q) {
+		if (!(g.cur.held.fireGroups & g.groups.chain & (1u << q))) continue;
+		const bool fresh = !(g.prevFire & (1u << q));
+		if (!chainDue(g.groups, q, g.tick, fresh)) continue;
+		int cand[kMaxWeapons];
+		const int nc = chainCandidates(g.groups, q, cand);
+		for (int k = 0; k < nc; ++k)
+			if (tryFire(cand[k], q + 1)) { chainFired(g.groups, q, cand[k], g.tick); break; }
 	}
 }
 
@@ -259,7 +297,21 @@ void sampleFrameInput() {
 	if (userInput->getMouseLeftButtonState() == MC2_MOUSE_DOWN || userInput->getKeyDown(KEY_SPACE)) in.fireGroups |= 1;
 	if (userInput->getMouseRightButtonState() == MC2_MOUSE_DOWN || userInput->getKeyDown(KEY_V)) in.fireGroups |= 2;
 	if (userInput->isMiddleClick() || userInput->getKeyDown(KEY_B)) in.fireGroups |= 4;
+	if (userInput->getKeyDown(KEY_G)) in.fireGroups |= 8;
 	in.alpha = userInput->getKeyDown(KEY_F);
+	{   // Weapon-list edits (edge-triggered, OR-ed until a sim tick consumes them): [ ] move the highlight, 1-4 put the highlighted weapon in / out
+		// of that group, Shift+1-4 toggle chain fire for the group, Home restores the stock grouping.
+		static bool s_prev[8] = {};
+		const bool now[8] = {userInput->getKeyDown(KEY_LBRACKET), userInput->getKeyDown(KEY_RBRACKET), userInput->getKeyDown(KEY_HOME),
+			userInput->getKeyDown(KEY_1), userInput->getKeyDown(KEY_2), userInput->getKeyDown(KEY_3), userInput->getKeyDown(KEY_4), false};
+		const bool shift = userInput->shift();
+		if (now[0] && !s_prev[0]) g.pendingOps |= kOpHighlightPrev;
+		if (now[1] && !s_prev[1]) g.pendingOps |= kOpHighlightNext;
+		if (now[2] && !s_prev[2]) g.pendingOps |= kOpResetDefaults;
+		for (int q = 0; q < kNumGroups; ++q)
+			if (now[3 + q] && !s_prev[3 + q]) g.pendingOps |= shift ? opToggleChain(q) : opToggleMember(q);
+		for (int i = 0; i < 8; ++i) s_prev[i] = now[i];
+	}
 	in.jump = userInput->getKeyDown(KEY_J);
 	g.held = in;
 }
@@ -270,6 +322,8 @@ void simTickBegin() {
 	{   // The tick's whole pilot input in one value: live (journaled while a replay records) or read back from the journal.
 		TickInput t;
 		t.held = g.held; t.mouseAccX = g.mouseAccX; t.mouseAccY = g.mouseAccY; t.toggle = g.wantToggle; t.view = g.wantView;
+		t.wops = (g.mech && g.view != View::Tactical) ? g.pendingOps : 0u;   // weapon edits only count while a pilot view is up
+		g.pendingOps = 0;
 		g.mouseAccX = g.mouseAccY = 0.0f; g.wantToggle = g.wantView = false;
 		if (mc2::replay::playing()) {
 			const auto row = mc2::replay::pilotPlayback(static_cast<std::uint64_t>(g.tick));
@@ -281,6 +335,7 @@ void simTickBegin() {
 	}
 	if (g.mech && (g.mech->isDestroyed() || g.mech->isDisabled())) {
 		mc2::fmt::print_out("[PILOT v1] tick={} event=lost reason=mech_down\n", g.tick);
+		saveGroups(g.mech);
 		g.mech = nullptr;
 		g.view = View::Tactical;
 	}
@@ -289,6 +344,7 @@ void simTickBegin() {
 			// Hand back: the AI takes the mech again with a stop order (it keeps its own targets and the rest of its brain).
 			g.mech->getPilot()->orderStop(false, true);
 			mc2::fmt::print_out("[PILOT v1] tick={} event=release\n", g.tick);
+			saveGroups(g.mech);
 			g.relMech = g.mech; g.relTicks = 200; g.recenter = true; g.recenterPos = g.mech->getPosition();
 			g.mech = nullptr;
 			g.view = View::Tactical;
@@ -296,6 +352,7 @@ void simTickBegin() {
 			g.mech = m;
 			g.possessTick = g.tick;
 			g.state = State{};
+			loadGroups(m);
 			g.camValid = false;
 			g.view = View::Chase;
 			mc2::fmt::print_out("[PILOT v1] tick={} event=possess part={} jets={}\n", g.tick, m->getPartId(), m->canJump() ? 1 : 0);
@@ -324,7 +381,9 @@ void simTickBegin() {
 				}
 				mc2::fmt::print_out("[PILOT v1] aim valid={} target={} dist={:.0f}m frac={:.2f} pitch={:.1f} enemies={} nearest={:.0f}m\n", aim.valid, aim.target ? aim.target->getPartId() : 0, aim.meters, aim.heightFrac, g.state.aimPitchDeg, enemies, nearest);
 			}
+		applyOps(g.groups, g.cur.wops);
 		if (aim.valid) fireHeld(g.mech, aim);
+		g.prevFire = g.cur.held.fireGroups;
 	}
 	if (g.mech)
 		mc2::fmt::print_out("[PILOT v1] tick={} pos={:.1f},{:.1f} rot={:.1f} torso={:.1f} thr={:.2f}\n", g.tick,
@@ -496,15 +555,55 @@ void drawHud() {
 	bar(by + 60.0f * u, armorMax > 0.0f ? armor / armorMax : 0.0f, IM_COL32(120, 220, 120, 200), "ARMOR", val);
 	const char* vn = g.view == View::Cockpit ? "COCKPIT" : "CHASE";
 	text(ImVec2(bx, by + 90.0f * u), IM_COL32(150, 255, 170, 230), vn);
+	// Weapon list, right side: per weapon the group marks (1-4, C = chain), name, ammo, recycle bar, and whether it reaches the reticle point.
+	{
+		const int nw = g.groups.n;
+		const float rowH = fs + 6.0f * u, pw = 360.0f * u, ph = rowH * (nw + 1) + 10.0f * u;
+		const float wx = vp->Pos.x + W - pw - 40.0f * u, wy = vp->Pos.y + H * 0.5f - ph * 0.5f;
+		dl->AddRectFilled(ImVec2(wx - 8.0f * u, wy - 6.0f * u), ImVec2(wx + pw + 8.0f * u, wy + ph), IM_COL32(0, 0, 0, 140));
+		char hdr[64];
+		std::snprintf(hdr, sizeof(hdr), "WEAPONS   chain: %s%s%s%s", (g.groups.chain & 1) ? "1 " : "", (g.groups.chain & 2) ? "2 " : "", (g.groups.chain & 4) ? "3 " : "", (g.groups.chain & 8) ? "4" : "");
+		if (!g.groups.chain) std::snprintf(hdr, sizeof(hdr), "WEAPONS   [ ] select   1-4 groups");
+		text(ImVec2(wx, wy), IM_COL32(150, 255, 170, 230), hdr);
+		for (int i = 0; i < nw; ++i) {
+			const long w = g.mech->numOther + i;
+			const float y = wy + rowH * (i + 1);
+			const bool hl = i == g.groups.highlight;
+			if (hl) dl->AddRectFilled(ImVec2(wx - 4.0f * u, y - 1.0f * u), ImVec2(wx + pw + 4.0f * u, y + rowH - 3.0f * u), IM_COL32(60, 110, 70, 150));
+			char marks[8];
+			for (int q = 0; q < kNumGroups; ++q) marks[q] = (g.groups.mask[i] & (1u << q)) ? static_cast<char>('1' + q) : '.';
+			marks[kNumGroups] = 0;
+			MasterComponent& mc = MasterComponent::masterList[g.mech->inventory[w].masterID];
+			const bool dead = g.mech->inventory[w].disabled || !g.mech->inventory[w].health;
+			const bool reach = g.aimValid && g.mech->weaponInRange(w, g.aimMeters, MapCellDiagonal);
+			const float rt = mc.getWeaponRecycleTime() > 0.0f ? mc.getWeaponRecycleTime() : 1.0f;
+			const float left = g.mech->inventory[w].readyTime - scenarioTime;
+			const float ready = dead ? 0.0f : left <= 0.0f ? 1.0f : std::clamp(1.0f - left / rt, 0.0f, 1.0f);
+			const long shots = g.mech->getWeaponShots(w);
+			char ammo[16];
+			if (shots >= 0 && shots < 9999) std::snprintf(ammo, sizeof(ammo), "%ld", shots); else std::snprintf(ammo, sizeof(ammo), "--");
+			const ImU32 tc = dead ? IM_COL32(150, 90, 90, 220) : reach ? IM_COL32(210, 255, 215, 240) : IM_COL32(200, 160, 120, 220);
+			text(ImVec2(wx, y), tc, marks);
+			char nm[24];
+			std::snprintf(nm, sizeof(nm), "%.14s", mc.getName());
+			text(ImVec2(wx + 70.0f * u, y), tc, nm);
+			text(ImVec2(wx + 190.0f * u, y), tc, ammo);
+			const float bx0 = wx + 250.0f * u, bw0 = 80.0f * u;
+			dl->AddRectFilled(ImVec2(bx0, y + 3.0f * u), ImVec2(bx0 + bw0, y + rowH - 6.0f * u), IM_COL32(0, 0, 0, 160));
+			dl->AddRectFilled(ImVec2(bx0, y + 3.0f * u), ImVec2(bx0 + bw0 * ready, y + rowH - 6.0f * u), ready >= 1.0f ? IM_COL32(90, 230, 120, 220) : IM_COL32(240, 190, 60, 220));
+			if (!reach && !dead) text(ImVec2(bx0 + bw0 + 4.0f * u, y), IM_COL32(255, 120, 90, 230), "R");
+		}
+	}
 	// Control hints, bottom-right: the whole list for the first 25 s of a possession, then one reminder line.
 	const bool full = g.tick - g.possessTick < 750;
 	const bool jets = g.mech->canJump();
-	const char* lines[8]; int n = 0;
+	const char* lines[9]; int n = 0;
 	lines[n++] = "F8  release the mech        F7  change view";
 	if (full) {
 		lines[n++] = "W / S  throttle      A / D  turn      X  full stop";
 		lines[n++] = "Mouse or Q / E  twist the torso and aim";
-		lines[n++] = "Left / right / middle button  fire groups 1 / 2 / 3";
+		lines[n++] = "Left / right / middle button  fire groups 1 / 2 / 3     G  group 4";
+		lines[n++] = "[ ]  pick weapon    1-4  weapon in/out of group    Shift+1-4  chain fire    Home  stock groups";
 		lines[n++] = "F  alpha strike (all weapons)";
 		if (jets) lines[n++] = "J  jump jets";
 	} else if (jets) lines[n++] = "J  jump jets";

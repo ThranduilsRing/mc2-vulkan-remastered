@@ -1,0 +1,33 @@
+# Pilot mode (direct piloting of a player mech)
+
+Enable: option `PilotMode` (Display tab row) or dev env `MC2_PILOT_MODE=1`. With it off nothing below exists and replays are unchanged.
+Only the possessed mech is driven; it uses the same mover control interface and the same weapon fire path as an AI mech
+(range, recycle, heat, ammo rules are the sim's own). All pilot input is journaled per sim tick (`P <tick> <payload>` rows).
+
+## Controls (while possessed in the chase or cockpit view; the tactical command hotkeys are quiet there)
+| Key | Action |
+|---|---|
+| F8 | possess the first lance mech / hand it back to the AI |
+| F7 | cycle chase, cockpit, tactical view |
+| W / S | raise / lower the throttle (the setting HOLDS when the key is released); S past zero reverses |
+| Shift+W | full throttle |
+| X | full stop |
+| Numpad 0-9 | set the throttle to 0, 11 ... 100 percent in one press |
+| A / D | turn the legs |
+| Mouse, or Q / E | twist the torso, aim up and down |
+| Left / right / middle mouse button (Space / V / B) | fire weapon group 1 / 2 / 3 |
+| G | fire weapon group 4 |
+| F | alpha strike, every weapon |
+| J | jump jets (mechs that have them) |
+
+## Weapon groups
+Default: group 1 energy, group 2 ballistic, group 3 missiles, group 4 empty. The weapon list (right side) shows each weapon's group
+marks (a dot is an empty slot), name, ammo (`--` is unlimited), recycle bar (green = ready) and an `R` when the reticle point is out of
+that weapon's range.
+| Key | Action |
+|---|---|
+| `[` / `]` | move the list highlight |
+| 1 - 4 | put the highlighted weapon in / take it out of that group (a weapon can be in several groups) |
+| Shift + 1 - 4 | toggle chain fire for the group: one weapon per press, the next one in list order each time; held, one per 0.2 s |
+| Home | restore the stock grouping |
+A mech keeps its grouping for the rest of the mission across hand-back and re-possession (not across a save or load).
