@@ -167,8 +167,7 @@ std::expected<sim::OrderReceipt, sim::OrderError> submit(sim::TacticalOrderQueue
 }
 void journalPilot(std::uint64_t tick, std::string_view payload) {
     if (!session.record.is_open() || session.failed) return;
-    session.record << "P " << tick << ' ' << payload << '
-' << std::flush;
+    session.record << "P " << tick << ' ' << payload << '\n' << std::flush;
 }
 std::optional<std::string> pilotPlayback(std::uint64_t tick) {
     const auto row = session.pilotRows.find(tick);
