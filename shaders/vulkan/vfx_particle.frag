@@ -112,9 +112,17 @@ vec4 beamColor() {
     float gc = exp(-(x * x) / (bp.sigma.x * bp.sigma.x)), gh = exp(-(x * x) / (bp.sigma.y * bp.sigma.y));
     // The ribbon edge is a hard cut in the sprite; fade it out instead of leaving a line.
     float window = 1.0 - smoothstep(0.40, 0.5, abs(d));
+    // Candidate look (MC2_BEAM_DEV look bit, flag bit 11): tighter halo, thin white-hot HDR core so bloom picks the beam up.
+    const bool hot = (v_flags & 2048u) != 0u;
+    if (hot) gh = exp(-(x * x) / (bp.sigma.y * bp.sigma.y * 0.55));
     vec3 rgb = clamp(bp.core * gc + bp.halo * gh, 0.0, 1.0);
     float a = clamp(bp.acoef.x * gc + bp.acoef.y * gh, 0.0, 1.0);
     float f = smoothstep(0.0, 1.0, v_color.a) * amp * window * 1.15;   // measured: the sprite beam carries ~15% more energy
+    if (hot) {
+        float gw = exp(-(x * x) / (bp.sigma.x * bp.sigma.x * 0.25));
+        rgb += vec3(3.0) * gw;
+        a = clamp(a + gw, 0.0, 1.0);
+    }
     float ramp = mix(kBeamEdgeAlpha, 1.0, clamp(v_uv.y, 0.0, 1.0));
     vec4 c = vec4(rgb * v_color.rgb * f, a * ramp * f);
     // Radiance is lost to fog extinction; the beam adds no fog coverage of its own.

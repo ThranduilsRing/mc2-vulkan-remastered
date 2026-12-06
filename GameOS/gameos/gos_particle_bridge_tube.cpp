@@ -7,8 +7,18 @@
 #include "mlr/mlrtexturepool.hpp"
 #include "mlr/mlrtexture.hpp"
 #include <algorithm>
+#include <cstdlib>
 
 namespace {
+// Dev-only A/B switches for the procedural beam (MC2_BEAM_DEV = depth mode 0..3, +4 for the candidate look); unset = shipped look.
+uint32_t beamDevFlags() {
+    static const uint32_t flags = [] {
+        const char* e = std::getenv("MC2_BEAM_DEV");
+        const unsigned v = e ? static_cast<unsigned>(std::atoi(e)) : 0u;
+        return ((v & 1u) ? 64u : 0u) | ((v & 2u) ? 256u : 0u) | ((v & 4u) ? 2048u : 0u);
+    }();
+    return flags;
+}
 struct RibbonRecord {
     size_t floatAt, indexAt;   // into ribbonFloats / ribbonIndices
     unsigned numVerts, numIndices;
@@ -54,7 +64,7 @@ void appendRibbon(std::vector<mc2::fx::RenderVertex>& vertices, std::vector<VfxP
         std::copy_n(colors + i * 4, 4, v.color);
         std::copy_n(uvs + i * 2, 2, v.uv);
         if (beam) {
-            v.flags = VfxGeometryTube | VfxGeometryUntextured | 512u | mc2::beam_vfx::vertexFlags(blend);
+            v.flags = VfxGeometryTube | VfxGeometryUntextured | 512u | mc2::beam_vfx::vertexFlags(blend) | beamDevFlags();
             vertices.push_back(v);
             continue;
         }
