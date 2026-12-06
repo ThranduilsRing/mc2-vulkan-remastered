@@ -112,6 +112,7 @@ void BldgAppearance::updateFrameEffects()
 					pointLight->spotDir = glm::vec3(0.0f, 0.0f, -1.0f);
 					pointLight->spotCosOuter = 0.09f;
 					pointLight->SetFalloffDistances(0.0f, 130.0f);
+					pointLight->lightType = TG_LIGHT_POINT;   // a lamp, like the street lamps (not a terrain-vertex light)
 					coilLit = true;
 					static unsigned long s_coilDiag = 0;
 					if ((++s_coilDiag % 40) == 0)
