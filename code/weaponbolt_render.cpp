@@ -7,6 +7,9 @@
 #include "../GameOS/gameos/beam_lights.h"
 #include "../GameOS/gameos/beam_vfx.h"
 #include "../GameOS/gameos/ppc_arcs.h"
+#include <array>
+#include <cstdio>
+#include <cstdlib>
 #include "../GameOS/gameos/gos_particle_bridge.h"
 #include "../GameOS/gameos/vulkan_vfx_island.h"
 #include "../Gates/render_options.h"
@@ -449,11 +452,17 @@ void WeaponBolt::drawPacket (const mc2::render_view::FxPacket& view, const mc2::
 				const float tail[3] = {laserVertices[2].x, laserVertices[2].y, laserVertices[2].z};
 				const float rgb[3] = {((rvType->middleRGB >> 16) & 255) / 255.0f, ((rvType->middleRGB >> 8) & 255) / 255.0f, (rvType->middleRGB & 255) / 255.0f};
 				const float len = glm::length(laserPosition - laserVertices[2]);
-				mc2::ppc_arcs::buildCore(mesh, head, tail, 0.4f * len, 3.0f * len, rgb);
+				// Dev tuning MC2_PPC_TUNE="coreW,arcRadius,arcW,trail" as fractions of the bolt length (defaults below).
+				static const std::array<float, 4> tune = [] {
+					std::array<float, 4> t = {0.09f, 0.09f, 0.035f, 2.0f};
+					if (const char* e = std::getenv("MC2_PPC_TUNE")) std::sscanf(e, "%f,%f,%f,%f", &t[0], &t[1], &t[2], &t[3]);
+					return t;
+				}();
+				mc2::ppc_arcs::buildCore(mesh, head, tail, tune[0] * len, tune[3] * len, rgb);
 				if (mesh.numVerts)
 					gos_tube_ribbon_enqueue(&mesh.position[0][0], &mesh.color[0][0], &mesh.uv[0][0], mesh.numVerts, mesh.index, mesh.numIndices, 0,
 						mc2::beam_vfx::blendWord(mc2::beam_vfx::packPayload(mc2::ppc_arcs::kProfileCore, 0.0f, 0.0f, 0.0f)));
-				mc2::ppc_arcs::buildArcs(mesh, head, tail, 0.5f * len, 3.5f * len, 0.2f * len, 0.3f * len, 1u, rgb);
+				mc2::ppc_arcs::buildArcs(mesh, head, tail, tune[1] * len, tune[3] * 1.1f * len, tune[2] * len, 0.3f * len, 1u, rgb);
 				if (mesh.numVerts)
 					gos_tube_ribbon_enqueue(&mesh.position[0][0], &mesh.color[0][0], &mesh.uv[0][0], mesh.numVerts, mesh.index, mesh.numIndices, 0,
 						mc2::beam_vfx::blendWord(mc2::beam_vfx::packPayload(mc2::ppc_arcs::kProfileArc, 0.0f, 0.0f, 0.0f)));

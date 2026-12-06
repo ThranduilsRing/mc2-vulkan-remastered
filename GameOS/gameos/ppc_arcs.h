@@ -12,7 +12,7 @@ namespace mc2::ppc_arcs {
 inline constexpr unsigned kProfileArc = 5, kProfileCore = 6;
 inline constexpr unsigned kArcs = 9, kPoints = 24;
 inline constexpr unsigned kArcVerts = kArcs * kPoints * 2, kArcIndices = kArcs * (kPoints - 1) * 6;
-inline constexpr unsigned kCoreVerts = 24, kCoreIndices = 54;   // two crossed ribbons x three sections (nose, head, trail end)
+inline constexpr unsigned kCoreVerts = 24, kCoreIndices = 54;   // two three ribbons x four sections (nose, head, body, trail end)
 
 struct Mesh {
     float position[kArcVerts][3];
