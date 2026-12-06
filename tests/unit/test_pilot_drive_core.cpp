@@ -130,3 +130,17 @@ TEST_CASE("pilot target speed follows the gait the throttle selects") {
 	CHECK(targetSpeedMps(-0.5f, true, 5.0f, 10.0f) == doctest::Approx(-5.0f));
 	CHECK(mpsToKph(10.0f) == doctest::Approx(36.0f));
 }
+
+TEST_CASE("pilot centre torso swings back at the twist rate and overrides twist input") {
+	State s; Chassis c; Input in;
+	s.torsoDeg = 60.0f;
+	in.centerTorso = true; in.twistKey = 1.0f;   // twist input is ignored while centring
+	step(s, in, c, kDt);
+	CHECK(s.torsoDeg == doctest::Approx(60.0f - c.torsoYawRateDegPerSec * kDt));
+	for (int i = 0; i < 60; ++i) step(s, in, c, kDt);
+	CHECK(s.torsoDeg == doctest::Approx(0.0f));   // lands on the legs' heading, no overshoot
+	s.torsoDeg = -10.0f;
+	step(s, in, c, kDt);
+	CHECK(s.torsoDeg == doctest::Approx(-7.0f));
+	CHECK(kOpCenterTorso == (1u << 15));
+}

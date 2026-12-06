@@ -33,6 +33,7 @@ struct Input {
 	float throttleKey = 0.0f;   // +1 W held, -1 S held
 	bool fullStop = false;      // X
 	bool fullThrottle = false;  // Shift+W / script
+	bool centerTorso = false;   // C: the torso swings back to the legs' heading at the twist rate
 	float setThrottle = -1.0f;  // >= 0: jump the throttle setting to this (numpad steps); negative = none
 	float turn = 0.0f;          // +1 turns left
 	float twistKey = 0.0f;      // keyboard twist (+1 left), for scripted runs
@@ -92,7 +93,8 @@ inline Output step(State& s, const Input& in, const Chassis& c, float dt) {
 	o.rotate = clampf(in.turn, -1.0f, 1.0f) * turnCap;
 	// Turning while standing still is a pivot: the gait stays STANDING and the legs rotate in place.
 
-	const float twist = clampf(in.twistKey + in.mouseX, -1.0f, 1.0f) * c.torsoYawRateDegPerSec * dt;
+	float twist = clampf(in.twistKey + in.mouseX, -1.0f, 1.0f) * c.torsoYawRateDegPerSec * dt;
+	if (in.centerTorso) { const float maxStep = c.torsoYawRateDegPerSec * dt; twist = clampf(-s.torsoDeg, -maxStep, maxStep); }   // centring overrides twist input
 	float target = s.torsoDeg + twist;                     // the torso rides with the legs; only twist input moves it relative to them
 	target = clampf(target, -c.torsoYawLimitDeg, c.torsoYawLimitDeg);
 	o.rotateTorso = target - s.torsoDeg;
@@ -106,6 +108,7 @@ inline Output step(State& s, const Input& in, const Chassis& c, float dt) {
 // step+1 so zero means none. Step 0 is a stop, step 9 full throttle.
 inline constexpr std::uint32_t opSetThrottle(int step) { return static_cast<std::uint32_t>(step + 1) << 11; }
 inline int throttleStepOf(std::uint32_t ops) { return static_cast<int>((ops >> 11) & 0xFu) - 1; }
+inline constexpr std::uint32_t kOpCenterTorso = 1u << 15;   // journal bit: centre-torso held this tick (bits 0-10 groups, 11-14 throttle step)
 inline float throttleForStep(int step) { return clampf(static_cast<float>(step) / 9.0f, 0.0f, 1.0f); }
 
 // Speed the throttle setting asks for, signed (negative = reverse), from the chassis' walk and run speeds (m/s). Gait rules as gaitFor:

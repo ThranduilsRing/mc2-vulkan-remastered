@@ -36,3 +36,7 @@ A mech keeps its grouping for the rest of the mission across hand-back and re-po
 The throttle bar shows the current speed in km/h (sim velocity is metres per second), the speed the throttle setting asks for
 (`TARGET`) and the chassis top speed (`MAX`). A reverse setting reads `REVERSE`. Target speed uses the same gait rule as the mover:
 a walk scales with the throttle percent, above half throttle the mech runs at its run speed.
+
+## Torso, heat
+C (held) swings the torso back to the legs' heading at the twist rate. The dial at the bottom centre shows the legs heading (blue, up), the
+torso needle and the chassis twist limits (amber ticks); `TORSO +n` is the twist in degrees. The heat bar prints `HEAT WARNING` above 80 percent.
