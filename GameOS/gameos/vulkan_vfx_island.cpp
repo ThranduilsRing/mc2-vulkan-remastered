@@ -419,7 +419,7 @@ mc2vk::OwnedPipeline make_pipeline(VfxIsland* s, int w, int h, bool additive, bo
 
 // The non-indexed pipeline set draws only when native indexed geometry is present or a call exceeds the page table, so a descriptor-indexed device
 // builds each member on its first draw instead of at mission load.
-mc2vk::OwnedPipeline& plain_pipe(VfxIsland* s, int additive) {
+mc2vk::OwnedPipeline& plain_pipe(VfxIsland* s, uint32_t additive) {
     mc2vk::OwnedPipeline& p = additive == VFX_ADD_ONE_ONE ? s->oneOnePipe : additive == VFX_ADD_SRC_ALPHA ? s->addPipe :
         additive == 4 ? s->oneAlphaPipe : additive == 5 ? s->oneInvAlphaPipe : additive == 3 ? s->opaquePipe : s->alphaPipe;
     if (!p) {
@@ -430,7 +430,7 @@ mc2vk::OwnedPipeline& plain_pipe(VfxIsland* s, int additive) {
     return p;
 }
 bool ensure_plain_pipes(VfxIsland* s) {
-    for (const int a : {0, VFX_ADD_SRC_ALPHA, VFX_ADD_ONE_ONE, 3, 4, 5}) if (!plain_pipe(s, a)) return false;
+    for (const uint32_t a : {0u, 1u, 2u, 3u, 4u, 5u}) if (!plain_pipe(s, a)) return false;
     return true;
 }
 
