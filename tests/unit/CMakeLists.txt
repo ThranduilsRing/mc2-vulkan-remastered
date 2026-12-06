@@ -95,6 +95,7 @@ add_executable(mc2_tests
     test_commander_team.cpp # COMMANDER-TEAM: commanderPartTeam fallback (first part wins, team 0, non-home team, no parts)
     test_pilot_kill_result.cpp
     test_soft_splash.cpp
+    test_display_fit.cpp   # DISPLAY-FIT: resolutions the display cannot show are hidden; saved-size startup fallback
     test_cursor_map.cpp    # CURSOR-SCALE-1: logical 2D space -> ImGui display mapping of the software cursor
     test_visual_capture_live_settle.cpp  # CAPTURE-LIVE-CLOCK: pose -> run N sim-s -> pause sequencing
     ${MC2_WORKTREE_ROOT}/3rdparty/imgui/imgui.cpp
@@ -125,7 +126,9 @@ add_executable(mc2_tests
     test_spawn_tree_clear.cpp
     test_quality_presets.cpp
     test_graphics_panel_model.cpp
+    test_auto_quality.cpp
     test_campaign_menu.cpp
+    test_save_dir.cpp
     test_campaign_preview.cpp
     test_rendercore.cpp     # RENDERCORE-UNIT-TESTS-1: GL-free substrate invariants
     test_frame_arena.cpp    # FRAME-ARENA-1: FrameArena typed L2 allocator invariants
@@ -267,6 +270,7 @@ add_executable(mc2_tests
     test_path_permutations.cpp  # META-FIX design E: canonical-key permutation matrix (issue #8 family)
     test_csvfile.cpp        # MINIMAL-VIABLE-HARNESS-2: real csvfile.cpp (Buildings.csv-shaped)
     test_prewarm.cpp
+    test_deferred_steps.cpp # startup: deferred logistics-screen build (sliced behind the movie, finished at every entry point)
     test_memorystream.cpp   # Stuff::MemoryStream::ReadBytes bounds check (truncated mod .fx)
     test_objective_text.cpp # objective text reader/writer + boolean flag table (step 4 B1.1)
     test_score_sort_ties.cpp    # step 4 B2.4: the CRT qsort tie table recorded from the old SortList (golden/sortlist_ties.h) against the new rule
@@ -358,6 +362,7 @@ add_executable(mc2_tests
     test_ktx_parse.cpp  # the KTX2 container parser every sidecar texture goes through (bounds on hostile files)
     ${MC2_WORKTREE_ROOT}/RenderCore/KtxLoader.cpp
     ${MC2_WORKTREE_ROOT}/RenderCore/KtxBasis.cpp
+    ${MC2_WORKTREE_ROOT}/mclib/ktx2_legacy.cpp  # legacy TGA/PNG rebuild from packed (lossless or BC) KTX2
 
     # MINIMAL-VIABLE-HARNESS-1: malloc-backed heap + GameOS-global shim.
     # Replaces heap.cpp (won't compile standalone -- see

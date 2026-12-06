@@ -327,6 +327,7 @@ void gosRenderer::drawQuads(gos_VERTEX* vertices, int count) {
         call.canvasExempt = (s_hud_canvas_exempt_mode < 0)
             ? s_hud_scale_exempt : (s_hud_canvas_exempt_mode != 0);
         call.fullDrawable = s_hud_canvas_exempt_mode == gos_HudQuadFullDrawable;
+        call.postOffsetFx = g_hudPostOffsetFx; call.postOffsetFy = g_hudPostOffsetFy;
         hudBatch_.push_back(std::move(call));
         return;
     }

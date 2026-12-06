@@ -23,6 +23,9 @@ inline constexpr const char* kDirtSandSource = "data/terrain_layers/dirt_sand_no
 // Layer 6 (MAT_LAYER_FOREST) is the optional under-forest ground (tools/mc2texcook/cook_forest_floor.py): `out` may hold a 7th slot,
 // loaded through load(6, true) only; when absent or rejected by the array the array keeps its six layers (the shader checks the depth).
 inline constexpr const char* kForestFloorSource = "data/terrain_layers/forest_floor_normal.tga";  // loads its .ktx2 sidecar
+// Layer 7 (MAT_LAYER_SAND) is the optional beach sand (tools/mc2texcook/cook_beach_sand.py): RGB = normal, A = grain luma. It stacks on the
+// forest layer (the array is contiguous), so it is only taken when layer 6 loaded; absent -> the shader keeps the dirt relief on the beach.
+inline constexpr const char* kBeachSandSource = "data/terrain_layers/beach_sand_normal.tga";  // loads its .ktx2 sidecar
 inline constexpr std::size_t kRequiredNormalLayers = 6;
 template<class Layer, class Load, class Accept>
 bool loadCookedNormals(std::span<Layer> out, bool grassModded, bool dirtModded, Load load, Accept accept) {
@@ -41,6 +44,12 @@ bool loadCookedNormals(std::span<Layer> out, bool grassModded, bool dirtModded, 
         auto layer = load(static_cast<int>(kRequiredNormalLayers), true);
         if (layer) { out[kRequiredNormalLayers] = std::move(*layer); forest = true; }
     }
+    bool beach = false;
+    if (forest && out.size() > kRequiredNormalLayers + 1) {
+        auto layer = load(static_cast<int>(kRequiredNormalLayers + 1), true);
+        if (layer) { out[kRequiredNormalLayers + 1] = std::move(*layer); beach = true; }
+    }
+    if (beach && accept(std::span<const Layer>(out.data(), kRequiredNormalLayers + 2))) return true;
     if (forest && accept(std::span<const Layer>(out.data(), kRequiredNormalLayers + 1))) return true;
     if (accept(std::span<const Layer>(out.data(), required))) return true;
     if (!alt) return false;

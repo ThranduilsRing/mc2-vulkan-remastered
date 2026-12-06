@@ -13,7 +13,6 @@ import hashlib
 import json
 import os
 from pathlib import Path
-import re
 import sys
 import zipfile
 
@@ -84,7 +83,7 @@ def selected_files(source):
             continue
         is_pack = rel.startswith('paks/') and rel.endswith(('.mc2pak', 'pack-manifest.json'))
         if ((not is_pack and package.excluded(rel)) or package.bt2018_extractor_only(rel)
-                or guard.terrain_experiment(rel.casefold())):
+                or guard.terrain_experiment(rel.casefold()) or guard.tree_payload(rel.casefold())):
             continue
         if packable(rel) and rel.lower() in packed:
             continue
@@ -101,26 +100,6 @@ def selected_files(source):
             raise ValueError(f'duplicate payload paths: {previous[0]}, {rel}')
         aliases[rel.casefold()] = (rel, path)
         files.append((rel, path))
-    tree_cache = source / 'cache/content-model'
-    receipt = tree_cache / 'trees-cook.json'
-    if receipt.is_file():
-        cooked = json.loads(receipt.read_text(encoding='utf-8'))['by_glb']
-        for rel, path in tuple(files):
-            if not rel.startswith('data/model_overrides/') or path.suffix != '.glb':
-                continue
-            row = cooked.get(owned[rel]['sha256'] if rel in owned else package.sha256(path))
-            if row is None:
-                continue
-            name = row['path']
-            if not re.fullmatch(r'model-[0-9a-f]{16}\.mci', name):
-                raise ValueError(f'invalid tree recipe name: {name}')
-            recipe = package.safe_path(tree_cache, name)
-            if recipe.stat().st_size != row['bytes'] or package.sha256(recipe) != row['sha256']:
-                raise ValueError(f'tree recipe hash mismatch: {name}')
-            target = f'data/model_overrides/cooked/{name}'
-            if target.casefold() not in aliases:
-                aliases[target.casefold()] = (target, recipe)
-                files.append((target, recipe))
     files.extend((f'credits/{destination}', path) for path, destination, _ in credits)
     return sorted(files), sorted(mods), notes, owned
 

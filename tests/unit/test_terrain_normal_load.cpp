@@ -104,3 +104,31 @@ TEST_CASE("TerrainNormalLoad/forest floor is an optional seventh layer") {
     REQUIRE(run(true, false, out, accepted));          // the array rejects seven: six layers
     CHECK(accepted == std::vector<size_t>{7, 6});
 }
+
+TEST_CASE("TerrainNormalLoad/beach sand is an optional eighth layer stacked on the forest floor") {
+    static constexpr int kForest = 200, kBeach = 300;
+    const auto run = [](bool forestPresent, bool beachPresent, bool acceptEight, std::array<int, 8>& out, std::vector<size_t>& accepted) {
+        return mc2::terrain::loadCookedNormals(std::span<int>(out), true, true,
+            [&](int mat, bool alt) -> std::optional<int> {
+                if (mat == 6) return alt && forestPresent ? std::optional<int>(kForest) : std::nullopt;
+                if (mat == 7) return alt && beachPresent ? std::optional<int>(kBeach) : std::nullopt;
+                return mat;
+            },
+            [&](std::span<const int> layers) { accepted.push_back(layers.size()); return acceptEight || layers.size() < 8; });
+    };
+    std::array<int, 8> out{};
+    std::vector<size_t> accepted;
+    REQUIRE(run(true, true, true, out, accepted));
+    CHECK(accepted == std::vector<size_t>{8});
+    CHECK(out[6] == kForest);
+    CHECK(out[7] == kBeach);
+    accepted.clear();
+    REQUIRE(run(true, false, true, out, accepted));    // no sand sidecar: seven layers
+    CHECK(accepted == std::vector<size_t>{7});
+    accepted.clear();
+    REQUIRE(run(false, true, true, out, accepted));    // sand without the forest layer under it is never taken
+    CHECK(accepted == std::vector<size_t>{6});
+    accepted.clear();
+    REQUIRE(run(true, true, false, out, accepted));    // the array rejects eight: seven layers
+    CHECK(accepted == std::vector<size_t>{8, 7});
+}

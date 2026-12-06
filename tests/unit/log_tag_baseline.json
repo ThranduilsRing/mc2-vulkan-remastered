@@ -699,6 +699,24 @@
    "count": 1
   },
   {
+   "tag": "AUTO_QUALITY",
+   "ver": 1,
+   "stream": "stderr",
+   "keys": [
+    "gpu",
+    "device_type",
+    "vram_mib",
+    "unified",
+    "rt",
+    "source",
+    "tier",
+    "preset",
+    "render_scale",
+    "why"
+   ],
+   "count": 1
+  },
+  {
    "tag": "BEACON_DIAG",
    "ver": 1,
    "stream": "stderr",
@@ -7947,7 +7965,7 @@
    "ver": -1,
    "stream": "stdout",
    "keys": [],
-   "count": 1
+   "count": 2
   },
   {
    "tag": "PAK",
@@ -7985,6 +8003,7 @@
    "ver": 1,
    "stream": "stdout",
    "keys": [
+    "scope",
     "pak_opens",
     "pak_bytes_in",
     "pak_bytes_out",
@@ -7993,7 +8012,10 @@
     "fst_opens",
     "fst_bytes_in",
     "fst_bytes_out",
-    "fst_read_ms"
+    "fst_read_ms",
+    "digest_misses",
+    "digest_bytes",
+    "digest_miss_ms"
    ],
    "count": 1
   },
@@ -9314,7 +9336,7 @@
    "ver": -1,
    "stream": "stdout",
    "keys": [],
-   "count": 2
+   "count": 3
   },
   {
    "tag": "RESOLUTION",
@@ -10984,6 +11006,13 @@
    "count": 1
   },
   {
+   "tag": "STARTUP_ZONE",
+   "ver": -1,
+   "stream": "stdout",
+   "keys": [],
+   "count": 1
+  },
+  {
    "tag": "STATIC_CASTER_MOVE",
    "ver": -1,
    "stream": "stderr",
@@ -12405,7 +12434,7 @@
    "ver": 1,
    "stream": "stderr",
    "keys": [],
-   "count": 6
+   "count": 7
   },
   {
    "tag": "VISUAL_CAPTURE",
@@ -12423,6 +12452,17 @@
    "stream": "stderr",
    "keys": [
     "src"
+   ],
+   "count": 1
+  },
+  {
+   "tag": "VISUAL_CAPTURE",
+   "ver": 1,
+   "stream": "stderr",
+   "keys": [
+    "start_frame",
+    "captures",
+    "dir"
    ],
    "count": 1
   },
@@ -12531,6 +12571,13 @@
   {
    "tag": "VISUAL_HEIGHT",
    "ver": 1,
+   "stream": "stderr",
+   "keys": [],
+   "count": 1
+  },
+  {
+   "tag": "VISUAL_HEIGHT",
+   "ver": 1,
    "stream": "stdout",
    "keys": [
     "V"
@@ -12612,6 +12659,35 @@
     "path",
     "read",
     "want"
+   ],
+   "count": 1
+  },
+  {
+   "tag": "VK_BG_PIPE",
+   "ver": 1,
+   "stream": "stderr",
+   "keys": [
+    "dropped",
+    "user",
+    "seed"
+   ],
+   "count": 1
+  },
+  {
+   "tag": "VK_BG_PIPE",
+   "ver": 1,
+   "stream": "stderr",
+   "keys": [
+    "when",
+    "workers",
+    "dropped",
+    "manifest",
+    "compiled",
+    "failed",
+    "claimed_by_main",
+    "waited_on_worker",
+    "worker_ms",
+    "wait_ms"
    ],
    "count": 1
   },
@@ -13199,8 +13275,9 @@
    "keys": [
     "status",
     "reason",
-    "file_build",
-    "exe_build",
+    "file_def",
+    "exe_def",
+    "spv_modules",
     "swept"
    ],
    "count": 1
@@ -13258,6 +13335,35 @@
     "pipelines",
     "ms",
     "size"
+   ],
+   "count": 1
+  },
+  {
+   "tag": "VK_PIPE_BINDS",
+   "ver": 1,
+   "stream": "stderr",
+   "keys": [
+    "seq",
+    "name",
+    "binds",
+    "first_frame"
+   ],
+   "count": 1
+  },
+  {
+   "tag": "VK_PIPE_FB",
+   "ver": 1,
+   "stream": "stderr",
+   "keys": [
+    "seq",
+    "kind",
+    "name",
+    "ms",
+    "hit",
+    "valid",
+    "stages_ms",
+    "phase",
+    "frame"
    ],
    "count": 1
   },
@@ -13823,7 +13929,10 @@
     "pending_retire_bytes",
     "tlas_bytes",
     "instance_bytes",
-    "scratch_bytes"
+    "scratch_bytes",
+    "live_props",
+    "live_sway",
+    "live_no_blas"
    ],
    "count": 1
   },

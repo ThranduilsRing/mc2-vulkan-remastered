@@ -514,6 +514,17 @@ def _modmission_env_guard(e, deploy_dir: Path, caller_env: dict) -> tuple[bool, 
                     print(f"[runner] [ENV-GUARD] resolved imported campaign {selected} for {e.stem}", file=sys.stderr)
             except (OSError, ValueError, KeyError, TypeError):
                 return False, {}, f"[runner] [ENV-GUARD] invalid imported campaign receipt: {receipt}"
+        elif not (deploy_dir / "mods" / e.mod).is_dir() and (imported / f"data/missions/{e.stem}.fit").is_file():
+            # A release install ships campaigns under their content IDs without import receipts, so the catalog's dev
+            # folder name (cfv2_* -> MCO-ClanEagle) is absent there; the caller's mod that carries this FIT stands in.
+            try:
+                metadata = json.loads((imported / "mod.json").read_text())
+                if metadata["id"] == selected:
+                    from dataclasses import replace
+                    e = replace(e, mod=selected, deps=",".join(metadata.get("dependencies", [])))
+                    print(f"[runner] [ENV-GUARD] resolved released campaign {selected} for {e.stem}", file=sys.stderr)
+            except (OSError, ValueError, KeyError, TypeError):
+                pass  # G2 below reports the missing catalog mod
 
     env_overrides: dict = {}
     # G1: auto-set MC2_ACTIVE_MOD

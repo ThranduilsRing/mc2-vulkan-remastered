@@ -49,7 +49,7 @@
         {
           "array_stride": null,
           "matrix_stride": null,
-          "name": "sunMoverMask",
+          "name": "sunMoversPresent",
           "offset": 12,
           "type": "uint"
         },

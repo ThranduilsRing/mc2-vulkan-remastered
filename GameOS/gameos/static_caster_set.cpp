@@ -284,6 +284,14 @@ void StaticCasterSet::appendMoverLeaves(std::vector<GpuStaticPropInstance>& leav
         if (!moverPropFeed().contains(movers_[i].owner,frame)) GpuStaticPropRegistry::getRecipeShadowLeaves(movers_[i].recipeIndex,leaves);
 }
 
+void StaticCasterSet::appendBuildingLeaves(std::vector<GpuStaticPropInstance>& leaves) const {
+    for (uint32_t i : resolveOrder()) {
+        const StaticCasterEntry& e = entries_[i];
+        if ((e.kind == CasterKind::Building || e.kind == CasterKind::Gate) && !casterHiddenByDebugView(e))
+            GpuStaticPropRegistry::getRecipeShadowLeaves(e.recipeIndex, leaves);
+    }
+}
+
 uint64_t StaticCasterSet::resolve(std::vector<GpuStaticPropInstance>& leaves, bool wantHash, bool applyDebugView) const {
     leaves.clear();
     uint64_t h = fnv1a(nullptr, 0);

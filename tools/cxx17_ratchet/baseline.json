@@ -49,24 +49,24 @@
   "GameOS": {
    "LG01": 0,
    "LG02": 1,
-   "LG03": 64,
+   "LG03": 63,
    "LG04": 5,
    "LG05": 80,
-   "LG06": 128,
+   "LG06": 127,
    "LG07": 0,
-   "LG08": 5,
+   "LG08": 4,
    "LG09": 6,
    "LG10": 9,
-   "LG11": 31,
-   "LG12a": 24,
+   "LG11": 25,
+   "LG12a": 18,
    "LG12b": 12,
-   "LG13": 19,
+   "LG13": 12,
    "LG14": 41,
    "LG15": 0,
    "LG16": 3,
    "LG17": 59,
    "LG18": 14,
-   "LG19": 1,
+   "LG19": 0,
    "LG20": 5
   },
   "GuiRuntime": {
@@ -80,7 +80,7 @@
    "LG08": 0,
    "LG09": 0,
    "LG10": 2,
-   "LG11": 2,
+   "LG11": 0,
    "LG12a": 0,
    "LG12b": 0,
    "LG13": 0,
@@ -143,13 +143,13 @@
    "LG02": 0,
    "LG03": 164,
    "LG04": 15,
-   "LG05": 122,
-   "LG06": 72,
+   "LG05": 120,
+   "LG06": 73,
    "LG07": 2,
    "LG08": 3,
    "LG09": 3,
    "LG10": 23,
-   "LG11": 35,
+   "LG11": 18,
    "LG12a": 25,
    "LG12b": 33,
    "LG13": 0,
@@ -157,7 +157,7 @@
    "LG15": 0,
    "LG16": 2,
    "LG17": 38,
-   "LG18": 11,
+   "LG18": 10,
    "LG19": 0,
    "LG20": 1
   },
@@ -189,13 +189,13 @@
    "LG02": 0,
    "LG03": 306,
    "LG04": 12,
-   "LG05": 102,
-   "LG06": 57,
+   "LG05": 100,
+   "LG06": 60,
    "LG07": 2,
-   "LG08": 9,
+   "LG08": 10,
    "LG09": 2,
-   "LG10": 9,
-   "LG11": 52,
+   "LG10": 7,
+   "LG11": 36,
    "LG12a": 35,
    "LG12b": 6,
    "LG13": 15,
@@ -203,7 +203,7 @@
    "LG15": 0,
    "LG16": 9,
    "LG17": 59,
-   "LG18": 14,
+   "LG18": 11,
    "LG19": 0,
    "LG20": 8
   },
@@ -300,8 +300,8 @@
   "GameAdapters/vegetation_population_cache.h": {},
   "GameOS/gameos/MC2Strings.cpp": {
    "LG05": 2,
-   "LG06": 7,
-   "LG11": 13,
+   "LG06": 6,
+   "LG11": 9,
    "LG12b": 2
   },
   "GameOS/gameos/MC2Strings.h": {},
@@ -319,9 +319,7 @@
   "GameOS/gameos/beam_lights.h": {},
   "GameOS/gameos/cement_layers.h": {},
   "GameOS/gameos/cloud_threshold_band.h": {},
-  "GameOS/gameos/cook_cache.cpp": {
-   "LG11": 1
-  },
+  "GameOS/gameos/cook_cache.cpp": {},
   "GameOS/gameos/cook_cache.h": {},
   "GameOS/gameos/crash_content.h": {},
   "GameOS/gameos/crash_session_sentinel.h": {},
@@ -331,9 +329,7 @@
   },
   "GameOS/gameos/debug_renderer.cpp": {},
   "GameOS/gameos/debug_renderer.h": {},
-  "GameOS/gameos/debug_state_dump.cpp": {
-   "LG11": 1
-  },
+  "GameOS/gameos/debug_state_dump.cpp": {},
   "GameOS/gameos/debug_state_dump.h": {},
   "GameOS/gameos/deferred_submit_batch.h": {},
   "GameOS/gameos/diagnostic_trace.cpp": {
@@ -358,7 +354,7 @@
   },
   "GameOS/gameos/gameos_debugging.cpp": {
    "LG06": 4,
-   "LG12a": 4,
+   "LG12a": 2,
    "LG12b": 1
   },
   "GameOS/gameos/gameos_entry.cpp": {},
@@ -434,7 +430,8 @@
    "LG03": 4
   },
   "GameOS/gameos/gameos_sound.cpp": {
-   "LG03": 4
+   "LG03": 3,
+   "LG17": 1
   },
   "GameOS/gameos/gameosmain.cpp": {
    "LG04": 1,
@@ -452,9 +449,6 @@
   "GameOS/gameos/gos_crashpad.cpp": {},
   "GameOS/gameos/gos_crashpad.h": {},
   "GameOS/gameos/gos_cull_freeze.h": {},
-  "GameOS/gameos/gos_dev_shell.cpp": {
-   "LG06": 1
-  },
   "GameOS/gameos/gos_dev_shell.h": {
    "LG02": 1
   },
@@ -552,9 +546,7 @@
   "GameOS/gameos/gos_static_prop_batcher_seam.cpp": {
    "LG05": 6
   },
-  "GameOS/gameos/gos_static_prop_batcher_shadow.cpp": {
-   "LG08": 1
-  },
+  "GameOS/gameos/gos_static_prop_batcher_shadow.cpp": {},
   "GameOS/gameos/gos_static_prop_batcher_state.cpp": {},
   "GameOS/gameos/gos_static_prop_batcher_submit.cpp": {},
   "GameOS/gameos/gos_static_prop_depth_layers.h": {},
@@ -625,8 +617,7 @@
    "LG05": 1,
    "LG06": 1,
    "LG11": 1,
-   "LG17": 1,
-   "LG19": 1
+   "LG17": 1
   },
   "GameOS/gameos/gos_visual_capture.h": {},
   "GameOS/gameos/gos_visual_diff.cpp": {},
@@ -649,7 +640,9 @@
   },
   "GameOS/gameos/gpu_driven_common.cpp": {},
   "GameOS/gameos/gpu_driven_common.h": {},
-  "GameOS/gameos/gpu_memory_report.cpp": {},
+  "GameOS/gameos/gpu_memory_report.cpp": {
+   "LG06": 1
+  },
   "GameOS/gameos/gpu_memory_report.h": {},
   "GameOS/gameos/height_sig.h": {},
   "GameOS/gameos/hitch_stats.h": {},
@@ -718,7 +711,6 @@
   },
   "GameOS/gameos/render_snapshot.cpp": {},
   "GameOS/gameos/render_snapshot.h": {},
-  "GameOS/gameos/runtime_bridge.cpp": {},
   "GameOS/gameos/runtime_bridge.h": {},
   "GameOS/gameos/runtime_bridge_protocol.cpp": {},
   "GameOS/gameos/runtime_bridge_protocol.h": {},
@@ -768,7 +760,7 @@
   "GameOS/gameos/ui_texture.h": {},
   "GameOS/gameos/user_cache_sweep.h": {},
   "GameOS/gameos/utils/Image.cpp": {
-   "LG17": 5
+   "LG17": 4
   },
   "GameOS/gameos/utils/Image.h": {
    "LG14": 1,
@@ -780,9 +772,7 @@
    "LG11": 3
   },
   "GameOS/gameos/utils/file_utils.h": {},
-  "GameOS/gameos/utils/mc2log.cpp": {
-   "LG12a": 2
-  },
+  "GameOS/gameos/utils/mc2log.cpp": {},
   "GameOS/gameos/utils/mc2log.h": {},
   "GameOS/gameos/utils/stream.cpp": {
    "LG03": 2,
@@ -944,7 +934,6 @@
    "LG06": 3
   },
   "GameOS/gameos/vulkan_context.h": {},
-  "GameOS/gameos/vulkan_fsr_provider.cpp": {},
   "GameOS/gameos/vulkan_ground_lighting.h": {},
   "GameOS/gameos/vulkan_impact_decals.cpp": {},
   "GameOS/gameos/vulkan_impact_decals.h": {},
@@ -1061,23 +1050,18 @@
   },
   "GameOS/include/gameos_music_cache.h": {},
   "GameOS/include/gameos_resource.hpp": {},
-  "GameOS/include/mc2_debug_out.h": {
-   "LG12a": 2
-  },
+  "GameOS/include/mc2_debug_out.h": {},
   "GameOS/include/mc2_diag_verbose.h": {},
   "GameOS/include/mc2_dialog.h": {},
   "GameOS/include/mc2_verify.h": {
    "LG06": 1
   },
   "GameOS/include/memorymanager.hpp": {},
-  "GameOS/include/mfcplatform.hpp": {},
   "GameOS/include/platform.hpp": {},
   "GameOS/include/platform_basetsd.h": {},
   "GameOS/include/platform_eh.h": {},
   "GameOS/include/platform_intrinsics.h": {},
-  "GameOS/include/platform_io.h": {
-   "LG13": 7
-  },
+  "GameOS/include/platform_io.h": {},
   "GameOS/include/platform_mbstring.h": {},
   "GameOS/include/platform_mmsystem.h": {},
   "GameOS/include/platform_stdlib.h": {
@@ -1089,9 +1073,6 @@
   },
   "GameOS/include/platform_tchar.h": {
    "LG06": 1
-  },
-  "GameOS/include/platform_winbase.h": {
-   "LG13": 1
   },
   "GameOS/include/platform_windef.h": {
    "LG09": 3,
@@ -1132,6 +1113,9 @@
   "GameOS/src/platform_winbase.cpp": {
    "LG03": 4
   },
+  "GameOS/src/platform_winbase.h": {
+   "LG13": 1
+  },
   "GameOS/src/platform_winnls.cpp": {},
   "GameOS/src/platform_winuser.cpp": {
    "LG12a": 1
@@ -1155,8 +1139,7 @@
   "GuiRuntime/GraphicsOptionsWindow_terrain.cpp": {},
   "GuiRuntime/GraphicsPanelModel.h": {},
   "GuiRuntime/GuiRuntime.cpp": {
-   "LG05": 1,
-   "LG11": 1
+   "LG05": 1
   },
   "GuiRuntime/GuiRuntime.h": {
    "LG05": 1,
@@ -1174,9 +1157,7 @@
    "LG10": 1
   },
   "GuiRuntime/GuiWindowPolicy.h": {},
-  "GuiRuntime/PlayerFrontEnd.cpp": {
-   "LG11": 1
-  },
+  "GuiRuntime/PlayerFrontEnd.cpp": {},
   "GuiRuntime/PlayerFrontEnd.h": {},
   "GuiRuntime/PlayerSettings.h": {
    "LG06": 1,
@@ -1611,7 +1592,6 @@
   "code/game_editor_input.h": {},
   "code/game_rules.h": {},
   "code/gamecam.cpp": {
-   "LG11": 2,
    "LG17": 2
   },
   "code/gamecam.h": {},
@@ -1753,8 +1733,7 @@
    "LG17": 1
   },
   "code/logisticsdata.cpp": {
-   "LG03": 2,
-   "LG11": 1
+   "LG03": 2
   },
   "code/logisticsdata.h": {
    "LG05": 2
@@ -1779,7 +1758,8 @@
    "LG05": 5
   },
   "code/logisticsdialog.cpp": {
-   "LG11": 7
+   "LG06": 1,
+   "LG11": 1
   },
   "code/logisticsdialog.h": {},
   "code/logisticserrors.h": {},
@@ -1822,7 +1802,6 @@
   "code/mainmenu.cpp": {
    "LG03": 7,
    "LG05": 1,
-   "LG11": 1,
    "LG12a": 1,
    "LG12b": 1
   },
@@ -1831,10 +1810,6 @@
    "LG11": 1
   },
   "code/mc2movie.h": {},
-  "code/mc2video.cpp": {
-   "LG05": 2,
-   "LG18": 1
-  },
   "code/mc2video.h": {},
   "code/mech.cpp": {},
   "code/mech.h": {
@@ -2010,9 +1985,7 @@
    "LG05": 2,
    "LG10": 1
   },
-  "code/missiongui_uicmd.cpp": {
-   "LG11": 1
-  },
+  "code/missiongui_uicmd.cpp": {},
   "code/missiongui_uicmd_fixture.cpp": {
    "LG10": 1
   },
@@ -2081,8 +2054,7 @@
   "code/mphostgame.h": {},
   "code/mploadmap.cpp": {
    "LG03": 3,
-   "LG05": 1,
-   "LG11": 2
+   "LG05": 1
   },
   "code/mploadmap.h": {},
   "code/mpparameterscreen.cpp": {
@@ -2097,8 +2069,7 @@
    "LG12b": 2
   },
   "code/mpprefs.cpp": {
-   "LG05": 1,
-   "LG11": 2
+   "LG05": 1
   },
   "code/mpprefs.h": {},
   "code/mpsetuparea.cpp": {
@@ -2107,7 +2078,6 @@
   "code/mpsetuparea.h": {},
   "code/mpstats.cpp": {
    "LG05": 1,
-   "LG11": 1,
    "LG12b": 4,
    "LG18": 1
   },
@@ -2234,7 +2204,7 @@
   },
   "code/salvagemecharea.h": {},
   "code/save_archive.cpp": {
-   "LG11": 2
+   "LG11": 1
   },
   "code/save_archive.h": {
    "LG07": 2
@@ -2616,6 +2586,9 @@
   },
   "mclib/color.cpp": {},
   "mclib/color.h": {},
+  "mclib/compat_assets_cache.h": {
+   "LG06": 3
+  },
   "mclib/cone_beam_links.h": {},
   "mclib/cone_glow.cpp": {
    "LG05": 3,
@@ -3151,9 +3124,7 @@
    "LG11": 1
   },
   "mclib/model_override_registry.h": {},
-  "mclib/mouse.cpp": {
-   "LG18": 3
-  },
+  "mclib/mouse.cpp": {},
   "mclib/move.cpp": {
    "LG12a": 2,
    "LG17": 1
@@ -3213,6 +3184,7 @@
    "LG17": 1
   },
   "mclib/object_packet_identity.h": {},
+  "mclib/object_texture_tier.h": {},
   "mclib/objectappearance.h": {},
   "mclib/objstatus.h": {
    "LG14": 1
@@ -3476,17 +3448,16 @@
   "mclib/utilities.h": {},
   "mclib/vertex.h": {},
   "mclib/vfs.cpp": {
-   "LG05": 2,
    "LG06": 11,
-   "LG10": 2,
-   "LG11": 22
+   "LG11": 8
   },
   "mclib/vfs.h": {
    "LG06": 2
   },
   "mclib/vfs_index.cpp": {
    "LG06": 7,
-   "LG11": 8
+   "LG08": 1,
+   "LG11": 6
   },
   "mclib/vfs_internal.h": {},
   "mclib/vfx.h": {
@@ -3545,7 +3516,7 @@
    "LG20": 1
   }
  },
- "head": "cce823e96",
+ "head": "6193f1fd3",
  "idioms": {
   "LG01": "NULL",
   "LG02": "typedef",

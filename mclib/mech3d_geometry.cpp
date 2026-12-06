@@ -483,6 +483,58 @@ void Mech3DAppearance::updateGeometry (void)
 				}
 			}
 
+		}
+
+		// D-gpu-pose-instrument: AnimPose stage — animation pose state setters
+		// (setAnimation, SetFrameNum, SetNodeRotation × N) on body + shadow
+		// shapes, plus the shadow-shape transform conditional. Per-stage
+		// attribution for the trimodal Mech3D.UpdateGeometry histogram.
+		{ ZoneScopedN("Mech3D.UpdateGeometry.AnimPose");
+		if (mc2wreck::animate(status == OBJECT_STATUS_DESTROYED,
+			mechShape->GetMultiType() != mechType->mechShape[currentLOD].get()))
+		{
+			mechType->setAnimation(mechShape,unitAnim().currentGestureId);
+			mechShape->SetFrameNum(unitAnim().currentFrame);
+
+			if (mechShadowShape && !stripShadowState)
+			{
+				mechType->setAnimation(mechShadowShape,unitAnim().currentGestureId);
+				mechShadowShape->SetFrameNum(unitAnim().currentFrame);
+			}
+		}
+	
+		glm::quat torsoRot;
+		torsoRot = mc2::math::quatFromEulerSim(mc2::math::Euler(0.0f,(unitAnim().torsoRotation * DEGREES_TO_RADS),0.0f));
+		if (rotationalNodeIndex == -1)
+	   		rotationalNodeIndex = mechShape->SetNodeRotation("joint_torso",&torsoRot);
+
+		mechShape->SetNodeRotation(rotationalNodeIndex,&torsoRot);
+ 	
+		if (mechShadowShape)
+			mechShape->SetUseShadow(false);
+			
+		if (mechShadowShape && useShadows && !stripShadowState)
+		{
+			if (rotationalNodeIndex == -1)
+	   			rotationalNodeIndex = mechShadowShape->SetNodeRotation("joint_torso",&torsoRot);
+
+			mechShadowShape->SetNodeRotation(rotationalNodeIndex,&torsoRot);
+
+ 			mechShadowShape->SetNodeRotation("joint_torso",&torsoRot);
+		}
+		} // end AnimPose zone
+
+		// D-gpu-pose-instrument: BodyXform stage — body's SetLightList +
+		// TransformMultiShape* dispatch. The dominant per-mech work; will be
+		// further broken down by zones inside TransformMultiShape itself.
+		{ ZoneScopedN("Mech3D.UpdateGeometry.BodyXform");
+		// The GPU mech batcher reads the node matrices only (vertex transform and lighting run in its shaders).
+		mechShape->TransformMultiShape_HierarchyOnly(&xlatPosition, &qRotation);
+		} // end BodyXform zone
+		// Mover lamps ride the node matrices the body was just transformed with: read before this transform they trail the drawn mech by a frame,
+		// and the lamp's light and shadow (the atlas casters redraw with the mech) would move out of step (owner 12-05: shadows move before the light).
+		if (mechShape)
+		{
 			// T1.7: per-frame in-place update. UNCONDITIONAL once registered
 			// (C-r2 C2: lights stay allocated across day/night; toggle active).
 			// active gate matches anubis verbatim (C-r1 C5): visible && (sensorLevel
@@ -591,53 +643,6 @@ void Mech3DAppearance::updateGeometry (void)
 						/*ownerIsMover=*/true);
 			}
 		}
-
-		// D-gpu-pose-instrument: AnimPose stage — animation pose state setters
-		// (setAnimation, SetFrameNum, SetNodeRotation × N) on body + shadow
-		// shapes, plus the shadow-shape transform conditional. Per-stage
-		// attribution for the trimodal Mech3D.UpdateGeometry histogram.
-		{ ZoneScopedN("Mech3D.UpdateGeometry.AnimPose");
-		if (mc2wreck::animate(status == OBJECT_STATUS_DESTROYED,
-			mechShape->GetMultiType() != mechType->mechShape[currentLOD].get()))
-		{
-			mechType->setAnimation(mechShape,unitAnim().currentGestureId);
-			mechShape->SetFrameNum(unitAnim().currentFrame);
-
-			if (mechShadowShape && !stripShadowState)
-			{
-				mechType->setAnimation(mechShadowShape,unitAnim().currentGestureId);
-				mechShadowShape->SetFrameNum(unitAnim().currentFrame);
-			}
-		}
-	
-		glm::quat torsoRot;
-		torsoRot = mc2::math::quatFromEulerSim(mc2::math::Euler(0.0f,(unitAnim().torsoRotation * DEGREES_TO_RADS),0.0f));
-		if (rotationalNodeIndex == -1)
-	   		rotationalNodeIndex = mechShape->SetNodeRotation("joint_torso",&torsoRot);
-
-		mechShape->SetNodeRotation(rotationalNodeIndex,&torsoRot);
- 	
-		if (mechShadowShape)
-			mechShape->SetUseShadow(false);
-			
-		if (mechShadowShape && useShadows && !stripShadowState)
-		{
-			if (rotationalNodeIndex == -1)
-	   			rotationalNodeIndex = mechShadowShape->SetNodeRotation("joint_torso",&torsoRot);
-
-			mechShadowShape->SetNodeRotation(rotationalNodeIndex,&torsoRot);
-
- 			mechShadowShape->SetNodeRotation("joint_torso",&torsoRot);
-		}
-		} // end AnimPose zone
-
-		// D-gpu-pose-instrument: BodyXform stage — body's SetLightList +
-		// TransformMultiShape* dispatch. The dominant per-mech work; will be
-		// further broken down by zones inside TransformMultiShape itself.
-		{ ZoneScopedN("Mech3D.UpdateGeometry.BodyXform");
-		// The GPU mech batcher reads the node matrices only (vertex transform and lighting run in its shaders).
-		mechShape->TransformMultiShape_HierarchyOnly(&xlatPosition, &qRotation);
-		} // end BodyXform zone
 		// glide-runtime-1: stock mechs have no contact curve, so measure their planted feet directly.
 		const long gesture = unitAnim().currentGestureId;
 		if (!imported && (gesture == 4 || gesture == 7 || gesture == 9) && mechType->numFootNodes >= 2 &&

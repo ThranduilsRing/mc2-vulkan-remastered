@@ -760,7 +760,7 @@ void parse_seq_cfg() {
     if (g_seq.n < 1 || sscanf(head.c_str(), "%f,%f,%f,%f,%f", &g_seq.a[0], &g_seq.a[1], &g_seq.a[2], &g_seq.a[3], &g_seq.a[4]) != 5) return;
     if (sscanf(tail.c_str(), "%f,%f,%f,%f,%f", &g_seq.b[0], &g_seq.b[1], &g_seq.b[2], &g_seq.b[3], &g_seq.b[4]) != 5) return;
     g_seq.enabled = true;
-    mc2::fmt::print_err("[VISUAL_CAPTURE v1] sequence armed start_frame={:d} captures={:d} dir={}\n", mc2::fmt::as_i32(g_seq.startFrame), mc2::fmt::as_i32(g_seq.n + 1), mc2::fmt::safe(g_cap.dir));
+    if (mc2_diag::tagRequested("VISUAL_CAPTURE")) mc2::fmt::print_err("[VISUAL_CAPTURE v1] sequence armed start_frame={:d} captures={:d} dir={}\n", mc2::fmt::as_i32(g_seq.startFrame), mc2::fmt::as_i32(g_seq.n + 1), mc2::fmt::safe(g_cap.dir));
 }
 
 bool seq_active() {
@@ -855,7 +855,7 @@ void onPostRenderFrame(unsigned int frame, int sceneW, int sceneH) {
     if (seqActive) {
         if (g_vkReq.pending) {
             if (++g_vkReq.heldFrames >= kMaxCaptureHold) {
-                mc2::fmt::print_err("[VISUAL_CAPTURE v1] WARN no present readback for {} after {:d} frames -- capture dropped\n", g_vkReq.png.c_str(), mc2::fmt::as_u32(kMaxCaptureHold));
+                if (mc2_diag::tagRequested("VISUAL_CAPTURE")) mc2::fmt::print_err("[VISUAL_CAPTURE v1] WARN no present readback for {} after {:d} frames -- capture dropped\n", g_vkReq.png.c_str(), mc2::fmt::as_u32(kMaxCaptureHold));
                 g_vkReq.pending = false;
             }
         } else if (static_cast<long>(frame) >= g_seq.startFrame + 2) {   // the park tick sets the first pose at startFrame; its image is the one after

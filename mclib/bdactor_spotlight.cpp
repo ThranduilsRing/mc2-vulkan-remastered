@@ -17,6 +17,12 @@ void BldgAppearance::updateSearchlight()
     if (status == OBJECT_STATUS_NORMAL && !forceLightsOut) {
         const float dt = std::clamp(frameLength, 0.0f, 0.1f);
         searchlightTime_ += dt;
+        // Proof captures (the harness clock) freeze the presentation clock, which left every beam at its rest pose
+        // (level, facing north). There the lamp takes the pose live play holds at the harness time: on its sweep, or
+        // on its mech. Live play, and day captures, are unchanged.
+        const bool harnessClock = SmokeMode::fixedTimestepEnabled() && eye && eye->isNight;
+        if (harnessClock)
+            searchlightTime_ = std::max(searchlightTime_, static_cast<float>(SmokeMode::fixedClockSeconds()));
         const float phase = position.x * 0.013f + position.y * 0.007f;
         float yaw = 65.0f * std::sin(searchlightTime_ * 0.12f + phase);
         float pitch = 18.0f + 4.0f * std::sin(searchlightTime_ * 0.09f + phase);
@@ -45,11 +51,16 @@ void BldgAppearance::updateSearchlight()
                     -10.0f, 55.0f);
             }
         }
-        searchlightYaw_ = mc2::searchlight::approachAngle(searchlightYaw_, yaw, 18.0f, dt);
-        searchlightPitch_ = mc2::searchlight::approachAngle(searchlightPitch_, pitch, 10.0f, dt);
+        if (harnessClock) {
+            searchlightYaw_ = yaw;
+            searchlightPitch_ = pitch;
+        } else {
+            searchlightYaw_ = mc2::searchlight::approachAngle(searchlightYaw_, yaw, 18.0f, dt);
+            searchlightPitch_ = mc2::searchlight::approachAngle(searchlightPitch_, pitch, 10.0f, dt);
+        }
     }
-    auto yaw = mc2::math::quatFromEuler(mc2::math::Euler(0, searchlightYaw_ * DEGREES_TO_RADS, 0));
-    auto pitch = mc2::math::quatFromEuler(mc2::math::Euler(searchlightPitch_ * DEGREES_TO_RADS, 0, 0));
+    auto yaw = mc2::math::quatFromEuler(mc2::math::Euler(0, (searchlightYaw_ + 180.0f) * DEGREES_TO_RADS, 0));
+    auto pitch = mc2::math::quatFromEuler(mc2::math::Euler(-searchlightPitch_ * DEGREES_TO_RADS, 0, 0));
     bldgShape->SetNodeRotation(yawNode, &yaw);
     bldgShape->SetNodeRotation(pitchNode, &pitch);
     auto root = mc2::math::quatFromEuler(mc2::math::Euler(0, rotation * DEGREES_TO_RADS, 0));

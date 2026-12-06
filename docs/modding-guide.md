@@ -345,13 +345,14 @@ generated-definition overlay/ADD paths. Start here:
 - **`docs/modding-weapons.md`** — annotated `equipmentdef.fit` field reference
   (every block/token, the `FireExecutor`/`RangeBucket` vocabularies, the
   facts-JSON schema, and the `EQV_*` validator codes).
-- **`.claude/ADD-PATH-RECON-1.md`** — the design recon behind the ADD paths
-  (S1 enable wire, S2 equipment ADD, S4 variant ADD, S5 chassis-add future work).
+- **`examples/mods/README.md`** — the worked example mods for the ADD paths
+  (S1 enable wire, S2 equipment ADD, S4 variant ADD).
 
 ### Env-gate quick table
 
 All default OFF → unset = byte-identical stock. Activate a mod with EITHER the
-launcher / `MC2_ACTIVE_MOD=<id>` OR `MC2_MOD_DEPS=<abs path>` (alternatives).
+in-game Campaigns & mods picker / `MC2_ACTIVE_MOD=<id>` OR `MC2_MOD_DEPS=<abs path>`
+(alternatives). The standalone launcher is retired.
 
 | goal | gates |
 |---|---|
@@ -365,10 +366,14 @@ Validate any mod offline before launching: `mc2_modlint --manifest`,
 
 ---
 
-## 10. Example mods (shipped in `mods/`)
+## 10. Example mods (shipped in `examples/mods/`)
 
-The install ships four real, working mods — read them as living examples of
-the `mod.json` mod system:
+The release ships five small worked example mods under `examples/mods/`
+(`sample_equipment`, `sample_variant`, `sample_new_variant`, `core_unlocks`,
+`sample_bad_mod`), outside the active `mods/` folder so they cannot alter stock
+missions; `examples/mods/README.md` says what each proves. The source tree also
+carries four real, working mods under `mods/` (not shipped in the release zips) —
+read them as living examples of the `mod.json` mod system:
 
 - **`mods/magic-ballistic-weapons/`** — gameplay data mod: rebalanced
   ballistic weapons + new equipment (double heat sinks, Clan SRMs) via
@@ -384,7 +389,7 @@ the `mod.json` mod system:
   sidecar — no C++, no `mc2.fx` rebuild. Companion to
   [modding-effects.md](modding-effects.md).
 
-Activate any of them from the launcher's mod picker (or
+Activate any of them from the in-game Campaigns & mods picker (or
 `MC2_ACTIVE_MOD=<id>`). For building your own, see section 9 above and
 `examples/mods/README.md`.
 

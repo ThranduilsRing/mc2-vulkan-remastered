@@ -4,7 +4,16 @@
 // rotation + random offset, variance-preserving blend (the paper's contrast-preserving form, constant mean per channel).
 // Sampled with textureGrad and the rotated original derivatives, so the footprint (mip) matches the untiled lookup. Normal maps: tangent
 // xy (rg) is rotated back by each tap's rotation before blending.
-float2 hexHash(float2 p) { return frac(sin(float2(dot(p, float2(127.1, 311.7)), dot(p, float2(269.5, 183.3)))) * 43758.5453); }
+// Per-vertex random offset from an exact integer hash (release hexHash fix: the old frac(sin(dot)) seamed across cell edges).
+float2 hexHash(float2 p) {
+    uint2 q = uint2(int2(p) + int2(65536));
+    q = q * 1664525u + 1013904223u;
+    q.x += q.y * 1664525u; q.y += q.x * 1664525u;
+    q ^= q >> 16u;
+    q.x += q.y * 1664525u; q.y += q.x * 1664525u;
+    q ^= q >> 16u;
+    return float2(q >> 8u) * (1.0 / 16777216.0);
+}
 static const float HEX_CELL = 1.7;   // hex cell width in texture repeats (paper: ~0.29): bigger cells keep more of each scan's own structure intact
 static const float HEX_K = 3.4641016 / HEX_CELL;
 float2 hexCen(float2 v) { return float2(v.x + 0.5 * v.y, v.y / 1.15470054) / HEX_K; }

@@ -48,8 +48,7 @@ Last researched: 2026-07-16 (issue-fix batch, branch `claude/github-issue-fixes-
    additive `data/` files (see below).
 5. **Release zips** are packaged from the deployed install + `mc2srcdata` by
    [`scripts/build_release.sh`](../scripts/build_release.sh)
-   (`mc2-gamedata.zip` = `data/` + `*.fst`; upscale overlays and movies ship
-   as separate optional zips; `mods/` is not packaged).
+   (`mc2-base-ptN.zip` = engine + `data/` + paks + art + movies, filled to <2 GiB parts; `mods/` is not packaged).
 
 ## The `mc2_patch.exe` question — answered at the content level
 
@@ -108,7 +107,8 @@ equivalent at every marker checked above.
   `tgl_4x_gpu_archive.zip`). Additive sidecars only.
 
 **Shipped in releases, all additive (new files — no stock file replaced):**
-- Engine-repo `data/`: `defs/` (UI defs), `materials/`, `model_overrides/`,
+- Engine-repo `data/`: `defs/` (UI defs), `materials/`, `model_overrides/` (an empty
+  `models.json` only: no tree models ship, owner 12-05),
   `hdr/`, `cdag/`, `terrain_materials.json`, `visual_tuning.json`,
   `vegetation/` — modern-engine data that has no stock counterpart.
 - TechBrain exports: loose `data/missions/*_ai.fit` + declarative
@@ -323,3 +323,13 @@ git -C mc2srcdata log --stat origin/master..HEAD ; git -C mc2srcdata status
   folder of a local install, which is not part of the distributed zips).
 - **alariq's original import source** (retail CD vs 2006 free release) is
   undocumented upstream.
+
+### SHORELINE-SAND-1 — beach sand detail layer (2026-12-06)
+
+`data/terrain_layers/beach_sand_normal.ktx2` (detail-normal array layer 7, `MAT_LAYER_SAND`) is cooked by
+`tools/mc2texcook/cook_beach_sand.py` from Poly Haven `sand_01` (normal and diffuse, 2k), CC0 1.0 Universal, no individual
+creator named in the local source. RGB is the GL tangent normal (sand grain at 4 repeats plus soft procedural wind ripples), A is
+the high-passed luma of the sand_01 diffuse (grain only: the sand hue comes from the shader constant `SAND_HUE`, the mean of
+that diffuse, and the light and shade from the map's own colormap). No MC2 stock art is used: the stock set has no beach or sand
+texture, only the six ground normals. Cooked output kept at `G:/mc2-release-inputs/shoreline-sand/` with its sha256 in
+`tools/cooked_outputs.json`.

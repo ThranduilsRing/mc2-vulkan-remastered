@@ -20,6 +20,7 @@
 #include "../GameOS/gameos/ui_texture.h"
 #include "Gates/gate.h"
 #include "Gates/render_options.h"
+#include "model_override_registry.h"
 #include "ui_chrome_sheets.h"
 #include "mc2fmt.h"
 #include "mc2str.h"
@@ -298,7 +299,7 @@ static bool txmLoadCooked(mc2::czstring source, mc2::czstring sidecar, bool pref
     // Base-game files are exempt: their mtimes come from the install copy, not from editing.
     const char* sourceMod = LookupModOwner(source);
     const char* cookedMod = LookupModOwner(sidecar);
-    if (!cookedMod && !mc2::options::current().updatedTrees) {
+    if (!cookedMod && !updatedTreesActive()) {
         const std::string_view path(sidecar);
         const auto atlas = path.substr(path.find_last_of("/\\") + 1);
         using mc2::str::iequals;

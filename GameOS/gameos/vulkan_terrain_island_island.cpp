@@ -728,9 +728,10 @@ bool init_island(TerrainIsland* s, int w, int h) {
         const int32_t csmDebugSpec = std::atoi(mc2::gate::str<"MC2_SHADOW_DEBUG_MODE">().c_str());
         TerrainPipelineRecipe recipe{s->device, s->vert.get(), s->frag.get(), s->playout.get(),
             s->colorRes->format, s->normalRes->format, s->depthRes->format, csmDebugSpec};
-        s->pipe = build_terrain_pipeline(recipe);
-        if (!s->pipe) { vlog("vkCreateGraphicsPipelines failed."); setFallback("pipeline_failed"); return false; }
-        if (setLayouts[1]) {
+        // The reflection island records only planarPipe (no RT sun, no skirt); the main island never records planarPipe.
+        if (!s->planar) s->pipe = build_terrain_pipeline(recipe);
+        if (!s->planar && !s->pipe) { vlog("vkCreateGraphicsPipelines failed."); setFallback("pipeline_failed"); return false; }
+        if (setLayouts[1] && !s->planar) {
             if (slang) s->sunFrag = load_spv(s->device, spv_dir() + "terrain_tier1_baked_rt.frag.spv");
             if (!s->sunFrag) s->sunFrag = load_spv(s->device, spv_dir() + "terrain_tier1_rt.frag.spv");
             if (!s->sunFrag) return false;
@@ -740,26 +741,24 @@ bool init_island(TerrainIsland* s, int w, int h) {
             if (!s->sunPipe) return false;
         }
         recipe.planar = true;
-        s->planarPipe = build_terrain_pipeline(recipe);
-        if (!s->planarPipe) { vlog("vkCreateGraphicsPipelines (planar) failed."); setFallback("pipeline_failed"); return false; }
-        mc2vk::nameObject(s->device, s->pipe.get(), "terrain.pipe");
+        if (s->planar) s->planarPipe = build_terrain_pipeline(recipe);
+        if (s->planar && !s->planarPipe) { vlog("vkCreateGraphicsPipelines (planar) failed."); setFallback("pipeline_failed"); return false; }
+        if (!s->planar) mc2vk::nameObject(s->device, s->pipe.get(), "terrain.pipe");
 
         // VK-TERRAIN-SKIRT (rung 4): second pipeline, same layout/renderpass/raster/
         // depth/blend state as above -- only the shader modules + vertex-input state
         // differ (2 attributes: ivec2 localOffset + int isSkirtFlag, mirrors GL's
         // skirt VAO glVertexAttribIPointer calls, gos_terrain_lod_chunk.cpp:1744-1748).
         s->skirtVert = load_spv(s->device, spv_dir() + "terrain_tier1_skirt.vert.spv");
-        if (slang) s->skirtFrag = load_spv(s->device, spv_dir() + "terrain_tier1_baked.frag.spv");
-        if (!s->skirtFrag) s->skirtFrag = load_spv(s->device, spv_dir() + "terrain_tier1_skirt.frag.spv");
-        if (!s->skirtVert || !s->skirtFrag) {
+        if (!s->skirtVert) {
             setFallback("spv_load_failed"); return false;
         }
 
-        recipe.vert = s->skirtVert.get(); recipe.frag = s->skirtFrag.get();
+        recipe.vert = s->skirtVert.get(); recipe.frag = s->frag.get();   // the skirt fragment program is the main patch's (one source, byte-identical SPIR-V)
         recipe.planar = false; recipe.skirt = true;
-        s->skirtPipe = build_terrain_pipeline(recipe);
-        if (!s->skirtPipe) { vlog("vkCreateGraphicsPipelines (skirt) failed."); setFallback("pipeline_failed"); return false; }
-        mc2vk::nameObject(s->device, s->skirtPipe.get(), "terrain.skirtPipe");
+        if (!s->planar) s->skirtPipe = build_terrain_pipeline(recipe);
+        if (!s->planar && !s->skirtPipe) { vlog("vkCreateGraphicsPipelines (skirt) failed."); setFallback("pipeline_failed"); return false; }
+        if (!s->planar) mc2vk::nameObject(s->device, s->skirtPipe.get(), "terrain.skirtPipe");
     }
 
     s->inited = true;

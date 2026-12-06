@@ -669,7 +669,7 @@ long TerrainColorMap::init (char *fileName)
 				biome.readIdString("DetailNormal", detailPath, sizeof(detailPath));
 			auto authoredNormal = detailPath[0] ? mc2::textures::loadCookedSidecar(detailPath)
 				: decltype(mc2::textures::loadCookedSidecar(detailPath)){};
-			std::vector<RenderCore::KtxImage> cooked(7);
+			std::vector<RenderCore::KtxImage> cooked(8);
 			FullPathFileName grassPath, dirtPath;
 			grassPath.init(texturePath, normalNames[1], ".tga");
 			dirtPath.init(texturePath, normalNames[2], ".tga");
@@ -679,7 +679,7 @@ long TerrainColorMap::init (char *fileName)
 					if (mat == 0 && authoredNormal) return authoredNormal;
 					FullPathFileName nmPath;
 					nmPath.init(texturePath, normalNames[mat], ".tga");
-					auto layer = mc2::textures::loadCookedSidecar(alt ? (mat == 6 ? mc2::terrain::kForestFloorSource : mat == 1 ? mc2::terrain::kGrassTurfSource : mc2::terrain::kDirtSandSource) : static_cast<const char*>(nmPath));
+					auto layer = mc2::textures::loadCookedSidecar(alt ? (mat == 7 ? mc2::terrain::kBeachSandSource : mat == 6 ? mc2::terrain::kForestFloorSource : mat == 1 ? mc2::terrain::kGrassTurfSource : mc2::terrain::kDirtSandSource) : static_cast<const char*>(nmPath));
 					if (mat == 1) turf = alt && layer.has_value();
 					if (mat == 2) sand = alt && layer.has_value();
 					return layer;
@@ -696,7 +696,7 @@ long TerrainColorMap::init (char *fileName)
 				bool baked = false;
 				FullPathFileName rockPath;
 				rockPath.init(texturePath, normalNames[0], ".tga");
-				if (usedCooked && turf && sand && !authoredNormal && fields->materialNormals().layers == 7 && !LookupModOwner(rockPath)) {
+				if (usedCooked && turf && sand && !authoredNormal && fields->materialNormals().layers >= 7 && !LookupModOwner(rockPath)) {
 					static const char* const kBaked[10] = {"grass_L", "dirt_L", "rock_L", "forest_L", "grass_D", "dirt_D", "rock_D", "forest_D", "grass_F", "dirt_F"};
 					std::vector<RenderCore::KtxImage> layers;
 					for (const char* name : kBaked) {

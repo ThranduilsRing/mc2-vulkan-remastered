@@ -96,8 +96,9 @@ bool ktxLoadRgba8(const char* path, KtxImage& out);
 // Returns false (and leaves outRgba untouched) on any precondition failure.
 // GL-free, allocation only via the supplied vector, no global state.
 // Stored BC1 RGB/RGBA, BC3, BC5 UNORM (linear RG, B=0), or BC7. Keeps encoded colour bytes.
+// `layer` picks one layer of an array image (each mip stores its layers back to back).
 bool ktxDecodeBlocksToRgba8(const KtxImage& img, int level, std::vector<uint8_t>& outRgba,
-                          int* outW = nullptr, int* outH = nullptr);
+                          int* outW = nullptr, int* outH = nullptr, uint32_t layer = 0);
 bool ktxDecodeBc7ToRgba8(const KtxImage& img, int level,
                          std::vector<uint8_t>& outRgba,
                          int* outW = nullptr, int* outH = nullptr);

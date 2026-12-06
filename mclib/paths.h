@@ -14,7 +14,7 @@
 //---------------------------------------------------------------------------
 // static Globals
 
-extern char savePath[256];
+extern char savePath[1280];
 extern char saveTempPath[];
 extern char terrainPath[];
 extern char palettePath[];

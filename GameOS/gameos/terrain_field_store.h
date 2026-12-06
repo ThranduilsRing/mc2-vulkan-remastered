@@ -56,6 +56,9 @@ public:
     bool setCementWords(const uint32_t* words, int count);
     bool setVisualHeight(const float* fine, int side, const float* mipMaxes, int mipFloats);
     void clearVisualHeight();   // mission change: a missing or rejected bake must not leave the previous one
+    // Lifts shallow isolated sub-water pits of the stored visual height above the plane (see fillShallowPonds); the plane is only
+    // known once the mission's water block is read, after the bake was stored. Returns the vertices lifted.
+    size_t liftShallowPonds(float waterElev);
 
     // A (quadCountX + 1) x (quadCountY + 1) row-major block at (originX, originY). Rejected (with a log line) unless it fits
     // the stored map of the same side.

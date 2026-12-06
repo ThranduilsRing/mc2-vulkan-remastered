@@ -106,6 +106,8 @@ public:
     	int bitDepth;
     };
 
+    int desktopW = 0, desktopH = 0;   // desktop size of the window's display when the list was built (0 = unknown)
+
     OptionsGraphics();
 
 	void init(long xOffset, long yOffset);

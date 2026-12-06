@@ -296,6 +296,8 @@ S040 | data/hdr/DaySkyHDRI063B_LICENSE.txt -> 0
   ambientCG DaySkyHDRI063B, CC0 1.0 Universal; no individual named.
 S041 | tools/mc2texcook/cook_concrete_detail.py -> 0
   Poly Haven painted_concrete_02 and clean_asphalt normal/roughness/AO detail, CC0. Stock MC2 albedo retained. No individual creator named in local source.
+S041b | tools/mc2texcook/cook_beach_sand.py -> 0
+  Poly Haven sand_01 normal and diffuse grain (beach sand detail layer), CC0 1.0 Universal. No individual creator named in local source.
 S045 | 3rdparty/assimp/contrib/clipper/License.txt -> 0
   No individual named in this licence/notice (organisations and generic licence examples are not people).
 S046 | 3rdparty/assimp/contrib/earcut-hpp/LICENSE -> 0
@@ -420,3 +422,29 @@ Not vendored: NuGet-restored with exact pins and packages.lock.json by the optio
 Magic Brain Library (mods/magic-brain-1.45)
 FixABL 1.45 corebrain by Magic. Redistributed with attribution by permission
 from Magic (MCO author), Discord, 2026-11-15. Original source header retained.
+
+GLSL Studies / Sweeping Searchlight
+The two-lobe light profile in shaders/vulkan/volumetric_fog.frag is adapted
+from https://github.com/gokayfem/glsl-studies/blob/main/volumes/lib/07_sweeping_searchlight.glsl
+
+MIT License
+
+Copyright (c) 2026 Gökay Aydoğan
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.

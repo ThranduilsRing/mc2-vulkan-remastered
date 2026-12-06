@@ -10,6 +10,10 @@ static float mv_detailTexelGM = 0.0;
 // GROUND-AO-1: cooked source AO of the grass turf (its normal-texel B channel), weighted by the tap weights; _W = 0 where no layer carries one.
 static float3 mv_cavityNormal = float3(0.0); // Unfaded slopes, used only by the material AO proxy.
 static float mv_srcAoSum = 0.0, mv_srcAoW = 0.0;
+// SHORELINE-SAND-1: share of the natural ground that is beach sand here, 0 when the sand layer is absent (set in main()).
+// mv_detailNormal swaps that share of the ground taps for the sand layer and reports its grain luma in mv_sandGrain.
+static float mv_sandW = 0.0;
+static float mv_sandGrain = 0.0;
 static float mv_forestMix = 0.0;   // 0..1 tree-canopy density at this pixel (forest-floor share of grass+dirt; set in main())
 float mv_detailFade(float texelsPerPixel) {
     return 1.0 - smoothstep(DF_L0, DF_L1, log2(max(texelsPerPixel, 1e-6)));
@@ -40,6 +44,9 @@ float3 mv_detailNormal(float4 w, float snowWeight, float2 worldXY, float macroNz
     float forestRock = smoothstep(0.75, 0.95, macroNz);
     float wForest = mv_forestMix * (w.y + w.z + w.x * forestRock);
     w.x *= 1.0 - mv_forestMix * forestRock; w.y *= 1.0 - mv_forestMix; w.z *= 1.0 - mv_forestMix;
+    // The beach takes its share of the natural ground from every class (the weights are renormalised by sharing, not summing).
+    const float wSand = mv_sandW;
+    w.xyz *= 1.0 - wSand; wForest *= 1.0 - wSand;
     float2 uv = worldXY * (uT.detailTiling / MATV_WU_PER_TILE);
     float2 uvRock     = uv * (MATV_TILING.x / 3.0);
     float2 uvGrass    = uv * MATV_TILING.y;
@@ -151,6 +158,22 @@ float3 mv_detailNormal(float4 w, float snowWeight, float2 worldXY, float macroNz
                : u_matNormalArray.SampleGrad(float3(uvDirt, float(MAT_LAYER_DIRT)), uvDx * MATV_TILING.z, uvDy * MATV_TILING.z);
         dN += w.z * MATV_NORMAL_BOOST.z * fwDirt * dfDirt * mv_detailDecode(s.rgb);
         mv_cavityNormal += w.z * MATV_NORMAL_BOOST.z * mv_detailDecode(s.rgb);
+    }
+    // Beach sand: its own fine grain tap (hex-untiled) plus one large rotated tap so the lattice never repeats along a long shore.
+    if (wSand > 0.01 && (fwDirt != 0.0 || needAo) && (dfDirt > 0.0 || needAo)) {
+        float4 s = (atsDirt > 0.01 && fwDirt > 0.4)
+               ? mv_sampleAntiTileArr(MAT_LAYER_SAND, uvDirt, atsDirt, uvDx * MATV_TILING.z, uvDy * MATV_TILING.z, fwDirt)
+               : u_matNormalArray.SampleGrad(float3(uvDirt, float(MAT_LAYER_SAND)), uvDx * MATV_TILING.z, uvDy * MATV_TILING.z);
+        dN += wSand * MATV_NORMAL_BOOST.z * fwDirt * dfDirt * mv_detailDecode(s.rgb);
+        mv_cavityNormal += wSand * MATV_NORMAL_BOOST.z * mv_detailDecode(s.rgb);
+        mv_sandGrain = (s.a - 0.5) * fwDirt * dfDirt;
+        if (dfDirtMac > 0.0) {
+            const float2x2 kSandMacroUnit = glsl_mat2(0.8, -0.6, 0.6, 0.8);
+            const float2x2 kSandMacroRot = kSandMacroUnit * 0.37;
+            float2 sm = mv_detailDecode(hexTileGrad(u_matNormalArray, float(MAT_LAYER_SAND), mul(kSandMacroRot, uvDirt),
+                                      mul(kSandMacroRot, uvDx * MATV_TILING.z), mul(kSandMacroRot, uvDy * MATV_TILING.z), 1.0, true, float4(0.5)).rgb).xy;
+            dN.xy += wSand * MATV_NORMAL_BOOST.z * 0.5 * dfDirtMac * mul(transpose(kSandMacroUnit), sm);
+        }
     }
     if (w.w > 0.01 && (fwConcrete != 0.0 || needAo) && (dfConcrete > 0.0 || needAo)) {
         float4 s = (atsConc > 0.01 && fwConcrete > 0.4)

@@ -2286,6 +2286,17 @@ void  gos_HudInverseMousePoint(float& x, float& y);
 // canvas differs from the full surface. Killswitch MC2_UI_ASPECT_ANCHOR=0.
 void __stdcall gos_SetUiCanvasActive(bool on);
 bool gos_IsUiCanvasActive();
+// Edge-scroll: size of each window edge strip the OS cursor cannot reach because the window hangs off its display
+// (windowed 4096x2160 on a narrower monitor), as a fraction of the window width (left/right) or height (top/bottom);
+// callers scale by the logical screenWidth/Height. Zero when fully on-screen.
+void gos_GetEdgePanInsets(float* left, float* right, float* top, float* bottom);
+// The part of the window the player can see (window clipped to its display), as window fractions; 0,0,1,1 when it
+// fits. Cached; the SDL event loop calls gos_InvalidateVisibleRect on move/resize/display change.
+void gos_GetVisibleRectFractions(float* left, float* top, float* right, float* bottom);
+void gos_InvalidateVisibleRect();
+// Post-canvas offset (full-surface fractions) added to HUD draws recorded while set; the video panel uses it to sit in
+// the corner of the visible area. Reset to 0,0 after the draws.
+void __stdcall gos_SetHudPostOffset(float fx, float fy);
 bool __stdcall gos_ComputeUiCanvasBox(int w, int h, int* ox, int* oy, int* obw, int* obh);
 
 // UI-ASPECT-ANCHOR-1, in-mission HUD variant. mission.cpp asserts
@@ -3122,6 +3133,9 @@ size_t __stdcall gos_GetMachineInformation( MachineInfo mi, int Param1=0, int Pa
 int gos_GetWindowDisplayIndex();
 int gos_GetNumDisplayModes(int DisplayIndex);
 bool gos_GetDisplayModeByIndex(int DisplayIndex, int ModeIndex, int* XRes, int* YRes, int* BitDepth);
+// Desktop mode size of a display, for hiding resolutions it cannot show. False when unknown or when the run is a harness/offscreen
+// run (the display there is not the one being tested), so nothing is clamped.
+bool gos_GetDesktopDisplaySize(int DisplayIndex, int* Width, int* Height);
 
 //
 //

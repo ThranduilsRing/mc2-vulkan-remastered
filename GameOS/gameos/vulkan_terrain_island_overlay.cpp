@@ -211,9 +211,9 @@ bool ovl_init(TerrainIsland* s, OvlState* o, int w, int h) {
         const char* vn[2] = {"terrain_overlay_tier1.vert.spv", "terrain_decal_tier1.vert.spv"};
         const char* fn[2] = {"terrain_overlay_tier1.frag.spv", "terrain_decal_tier1.frag.spv"};
         for (int k = 0; k < 2; ++k) {
-            o->vert[k] = load_spv(s->device, spv_dir() + vn[k]);
+            if (k == 0) o->vert[0] = load_spv(s->device, spv_dir() + vn[0]);   // decal and overlay vertex programs are byte-identical: one module
             o->frag[k] = load_spv(s->device, spv_dir() + fn[k]);
-            if (!o->vert[k] || !o->frag[k]) return false;
+            if (!o->vert[0] || !o->frag[k]) return false;
         }
         VkDescriptorSetLayout sets[3] = { s->dsl.get(), o->texDsl.get(), s->sunSets[0].setLayout() };
         const bool hasSun = sets[2] != VK_NULL_HANDLE;
@@ -286,7 +286,7 @@ bool ovl_init(TerrainIsland* s, OvlState* o, int w, int h) {
             cb.attachmentCount = 2; cb.pAttachments = cba;
             VkPipelineShaderStageCreateInfo stages[2]{};
             stages[0].sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
-            stages[0].stage = VK_SHADER_STAGE_VERTEX_BIT; stages[0].module = o->vert[k & 1].get(); stages[0].pName = "main";
+            stages[0].stage = VK_SHADER_STAGE_VERTEX_BIT; stages[0].module = o->vert[0].get(); stages[0].pName = "main";
             stages[1].sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
             stages[1].stage = VK_SHADER_STAGE_FRAGMENT_BIT; stages[1].module = sunVariant ? o->sunFrag[k & 1].get() : o->frag[k].get(); stages[1].pName = "main";
             VkGraphicsPipelineCreateInfo gp{};

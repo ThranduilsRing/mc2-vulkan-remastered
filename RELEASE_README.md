@@ -23,17 +23,17 @@ plus bundled MC2X and MCO community campaigns. See the
 
 ## Install
 
-Download all @ZIP_COUNT@ archives. Allow about @FREE_GB@ GB free while unpacking
+Download all @ZIP_COUNT@ archives and `SHA256SUMS.txt`. Allow about @FREE_GB@ GB free while unpacking
 (@DOWNLOAD_GB@ GB of downloads and @INSTALLED_GB@ GB installed).
 
 @ZIP_LIST@
 
-Extract them in the order listed into the same new folder. Merge folders and
-allow replacement when prompted.
+Verify every download against `SHA256SUMS.txt` (`Get-FileHash .\mc2-*.zip -Algorithm SHA256` in
+PowerShell). Extract all of them, base game first, into one NEW, EMPTY folder; merge folders and allow
+replacement when prompted. Never extract over an older install (0.1, a test build or a mod folder).
 
-The game-data zip contains stock assets under the accompanying Microsoft
-license terms, including non-commercial restrictions. The maintainer must
-confirm redistribution rights before publishing it.
+The game-data parts contain stock assets under the accompanying Microsoft
+license terms (see EULA.txt), including non-commercial restrictions.
 
 ## Run
 
@@ -123,7 +123,7 @@ been dropped; see the release notes of each release for the fixed list):
 **Black screen / immediate crash:** update your graphics driver and inspect
 `stderr.log` for `[VK_PROFILE]` and `[RENDER_BACKEND] FATAL`. All required Vulkan
 features must be available; there is no OpenGL fallback. Check that the required
-game-data zip and `shaders/vulkan/*.spv` were extracted into the install folder.
+base-game zips and `shaders/vulkan/*.spv` were extracted into the install folder.
 
 **Black terrain on an imported campaign:** that campaign is missing its
 colormaps — re-import it with the CLI from its original install.

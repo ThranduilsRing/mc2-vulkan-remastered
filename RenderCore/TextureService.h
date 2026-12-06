@@ -89,6 +89,9 @@ inline uint32_t imageHeaderWidth(std::span<const uint8_t> b) {
     const auto at = [&](size_t i) { return static_cast<uint32_t>(b[i]); };
     if (b[0] == 0xAB && b[1] == 'K' && b[2] == 'T' && b[3] == 'X') return at(20) | at(21) << 8 | at(22) << 16 | at(23) << 24;
     if (b[0] == 0x89 && b[1] == 'P' && b[2] == 'N' && b[3] == 'G') return at(16) << 24 | at(17) << 16 | at(18) << 8 | at(19);
+    // OpenEXR (magic 76 2F 31 01) has no width at offset 12: read as a TGA it gave a bogus 14963 px for the 4K sky, so the "wider" EXR
+    // source beat the shipped .ktx2 sidecar (TEX_STALE_COOK) at every startup. Unknown width = 0 = never wider.
+    if (b[0] == 0x76 && b[1] == 0x2F && b[2] == 0x31 && b[3] == 0x01) return 0;
     return at(12) | at(13) << 8;
 }
 // An unstamped loose sidecar is stale only when its source is newer AND wider: an install copy can make any mtime newer.

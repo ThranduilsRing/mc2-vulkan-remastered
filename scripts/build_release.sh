@@ -6,13 +6,12 @@
 # instead of 4× upscaled). The packaging step had been done manually and the
 # overlay was forgotten. This script codifies the recipe so it cannot regress.
 #
-# Output: zips in release_assets/ — engine, gamedata (no loose burnins,
-# no .BIK), art, movies. The April 4x burn-in overlay is no longer
-# shipped (owner 12-04: never loaded, the .burnin.jpg colormap wins; the
-# stock-res burnins inside stock.mc2pak remain the fallback). Movies (data/movies/*.BIK,
-# ~100 MB) ship in their own zip so end users can skip them — gameplay
-# works without intro cinematics, and bundling them into gamedata.zip
-# would needlessly inflate the must-download path.
+# Output: zips in release_assets/ plus SHA256SUMS.txt. The base game (engine, gamedata, art, movies and every pak) is
+# filled into the fewest mc2-base-ptN.zip parts that each stay under GitHub's 2 GiB asset cap (scripts/release_packer.py,
+# 1.95 GiB target); the community campaigns are filled into mc2-campaigns-ptN.zip the same way. The April 4x burn-in
+# overlay is no longer shipped (owner 12-04: never loaded, the .burnin.jpg colormap wins; the stock-res burnins inside
+# stock.mc2pak remain the fallback). INSTALL.txt and RELEASE_README.md are rendered from the real parts and ride in
+# mc2-base-pt1.zip; scripts/check_release_docs.py fails the cut if any document names a file the output lacks.
 #
 # Inputs:
 #   $DEPLOY  — full deployed install (mc2.exe + data/ + *.fst). Default:
@@ -20,7 +19,7 @@
 #   $SRCDATA — mc2srcdata tree. Default: A:/Games/mc2-srcdata
 #   $OUTDIR  — where zips land. Default: <repo>/release_assets
 #
-# Re-running is safe: zips are rewritten in place.
+# Re-running is safe: the set is cut beside $OUTDIR and replaces it only after every guard passes.
 
 set -euo pipefail
 
@@ -52,19 +51,44 @@ SRCDATA="${SRCDATA:-A:/Games/mc2-srcdata}"
 OUTDIR="${OUTDIR:-$REPO/release_assets}"
 RELEASE_PAKS="${RELEASE_PAKS:-A:/Games/mc2-opengl/mc2-win64-v0.4/paks}"
 SEVENZIP="${SEVENZIP:-/c/Program Files/7-Zip/7z.exe}"
+# MC2_RELEASE_PRIOR_ZIPS=<dir of the previous release's zips> cuts INCREMENTALLY (owner 12-05: no re-encode, no full rebuild):
+# $DEPLOY then only supplies this build's mc2.exe, crashpad_handler.exe and shaders/; the previous release's data, art, movies,
+# engine files and campaigns are reused, RELEASE_PAKS supplies the recooked loose/stock paks plus pack-manifest.json, and the
+# only campaign change is scripts/release_incremental.py's content-warning repair. MC2_OMNI_OBJECTS = the Omnitech data/objects
+# dir (optional; a campaign that needs a chassis table the stock base lacks takes it from there).
+PRIOR_ZIPS="${MC2_RELEASE_PRIOR_ZIPS:-}"
 # MC2_RELEASE_BASE_ONLY=1 cuts the base zips without importing or packaging any campaign (size work on the base payload).
-if [ "${MC2_RELEASE_BASE_ONLY:-0}" != "1" ]; then
+if [ "${MC2_RELEASE_BASE_ONLY:-0}" != "1" ] && [ -z "$PRIOR_ZIPS" ]; then
     : "${MC2_CAMPAIGN_SOURCES:?Set MC2_CAMPAIGN_SOURCES to the prepared source directory in docs/release-campaigns.md}"
 fi
 
 [ -d "$DEPLOY" ]   || { echo "DEPLOY not found: $DEPLOY"; exit 1; }
-[ -f "$DEPLOY/mission.fst" ] || { echo "DEPLOY is missing stock mission.fst for Magic Enhanced AI"; exit 1; }
-[ -d "$SRCDATA" ]  || { echo "SRCDATA not found: $SRCDATA"; exit 1; }
+if [ -n "$PRIOR_ZIPS" ]; then
+    [ -d "$PRIOR_ZIPS" ] || { echo "MC2_RELEASE_PRIOR_ZIPS not found: $PRIOR_ZIPS"; exit 1; }
+    # Fail closed before any work: a cut without the Omnitech object tables silently yields a different campaigns zip.
+    py -3.14 "$REPO/scripts/release_incremental.py" require-omni ${MC2_OMNI_OBJECTS:+--omni "$MC2_OMNI_OBJECTS"}
+    [ -f "$RELEASE_PAKS/pack-manifest.json" ] || { echo "RELEASE_PAKS needs the recook's pack-manifest.json: $RELEASE_PAKS"; exit 1; }
+    for need in mc2.exe crashpad_handler.exe shaders/vulkan; do
+        [ -e "$DEPLOY/$need" ] || { echo "DEPLOY is missing $need (incremental cut: DEPLOY supplies the build output)"; exit 1; }
+    done
+else
+    [ -f "$DEPLOY/mission.fst" ] || { echo "DEPLOY is missing stock mission.fst for Magic Enhanced AI"; exit 1; }
+    [ -d "$SRCDATA" ]  || { echo "SRCDATA not found: $SRCDATA"; exit 1; }
+fi
 [ -x "$SEVENZIP" ] || { echo "7z not at: $SEVENZIP"; exit 1; }
 [ -f "$RELEASE_PAKS/stock.mc2pak" ] && [ -f "$RELEASE_PAKS/loose.mc2pak" ] || {
     echo "RELEASE_PAKS must contain stock.mc2pak and loose.mc2pak: $RELEASE_PAKS"
     exit 1
 }
+LANE_DIR=""
+if [ -n "$PRIOR_ZIPS" ]; then
+    # The release lane is the previous release unpacked with this build laid over it; every later step packages it as a normal DEPLOY.
+    LANE_DIR="$(mktemp -d)"
+    CAMP_DIR="$LANE_DIR/campaigns"
+    py -3.14 "$REPO/scripts/release_incremental.py" lane --prior "$PRIOR_ZIPS" --engine "$DEPLOY" \
+        --lane "$LANE_DIR/lane" --camp "$CAMP_DIR"
+    DEPLOY="$LANE_DIR/lane"
+fi
 if [ -f "$DEPLOY/paks/loose.mc2pak" ]; then
     echo "DEPLOY contains packed overrides. Stage the unpacked release inputs before cutting zips."
     exit 1
@@ -147,31 +171,38 @@ disk_guard() {   # $1=path  $2=need-gb  $3=label
     fi
     return 0
 }
-disk_guard "$OUTDIR"          20 "release re-cut (5 zips)"
+# The whole zip set is cut into a fresh sibling directory and promoted over $FINAL_OUTDIR only after every guard has passed:
+# a failed re-cut leaves the previous release set untouched, and zips of a part this cut does not make (art) cannot survive.
+FINAL_OUTDIR="$OUTDIR"
+CUT_DIR="$FINAL_OUTDIR.cut"
+OUTDIR="$CUT_DIR"
+rm -rf "$CUT_DIR"
+# The previous set stays until promotion, so both sets share the volume for a while.
+disk_guard "$FINAL_OUTDIR"    40 "release re-cut (old set kept beside the new one)"
 disk_guard "${TMPDIR:-/tmp}"   8 "release staging tree (mktemp -d)"
 
 mkdir -p "$OUTDIR"
 
-z() {
-    # Every independently downloaded asset carries the distribution terms.
-    cp "$REPO/license.txt" "$REPO/EULA.txt" "$REPO/LICENSES.md" \
-       "$REPO/THIRD_PARTY_NOTICES.md" .
-    # licenses/ holds the full licence text of every third-party DLL the game ships (LGPL, zlib, FTL...).
-    rm -rf licenses && cp -r "$REPO/licenses" .
-    if [ "$2" = "." ]; then
-        "$SEVENZIP" a -tzip -mx=1 -mmt=on -bso0 -bsp0 "$@"
-    else
-        "$SEVENZIP" a -tzip -mx=1 -mmt=on -bso0 -bsp0 "$@" \
-            license.txt EULA.txt LICENSES.md THIRD_PARTY_NOTICES.md licenses
-    fi
+promote_release_set() {   # $1=fresh cut dir  $2=release dir: replace the old set with the new one
+    local new="$1" final="$2" f
+    mkdir -p "$final"
+    for f in "$final"/*.zip; do
+        [ -e "$f" ] && [ ! -e "$new/${f##*/}" ] && rm -f "$f"
+    done
+    rm -rf "$final/import-logs" "$final/release_install_manifest.csv" "$final/release_install_report.json"
+    for f in "$new"/*; do
+        [ -e "$f" ] && mv -f "$f" "$final/"
+    done
+    rmdir "$new"
 }
 
 # Stage a clean tree we can shape, so we can exclude stock-resolution burnins
 # from gamedata without touching the deployed install.
 STAGE="$(mktemp -d)"
-trap 'rm -rf "$STAGE"' EXIT
+trap 'rm -rf "$STAGE" "$CUT_DIR" ${LANE_DIR:+"$LANE_DIR"}' EXIT   # a cut that fails before promotion leaves nothing behind
 
 py -3 - "$REPO" "$DEPLOY" "$STAGE/engine" <<'PY'
+import os
 import shutil
 import sys
 from pathlib import Path
@@ -181,6 +212,14 @@ sys.path.insert(0, str(repo / 'scripts'))
 from deploy_payload import magic_brain_payload
 
 profile = magic_brain_payload(repo, deploy)
+if os.environ.get('MC2_RELEASE_PRIOR_ZIPS'):
+    # An incremental cut has no stock mission.fst to regenerate the warrior brains from: the previous release's generated
+    # warriors stay, and the repo's tracked profile files (mod.json, corebrain.abx) are laid over them.
+    have = {relative for _, relative, _ in profile}
+    prior = deploy / 'mods/magic-brain-1.45'
+    profile += [(str(p), 'mods/magic-brain-1.45/' + p.relative_to(prior).as_posix(), 'support')
+                for p in sorted(prior.rglob('*')) if p.is_file()
+                and 'mods/magic-brain-1.45/' + p.relative_to(prior).as_posix() not in have]
 required = {'mods/magic-brain-1.45/mod.json', 'mods/magic-brain-1.45/data/missions/corebrain.abx'}
 paths = {relative for _, relative, _ in profile}
 if not required <= paths or not any('/warriors/' in path for path in paths):
@@ -205,13 +244,20 @@ for pack, needed in (('magic-ballistic-weapons', 'data/objects/compbas.csv'), ('
 shutil.copyfile(repo / 'THIRD_PARTY_NOTICES.txt', engine / 'THIRD_PARTY_NOTICES.txt')
 PY
 
-# ---------- mc2-gamedata.zip ----------
+# ---------- gamedata (packed into mc2-base-ptN.zip) ----------
 # Everything in DEPLOY/data/ except loose burnin .tga (never shipped; stock.mc2pak carries the stock-res fallback)
-# and movies/*.BIK (now in mc2-movies.zip). Root FSTs are import inputs;
+# and movies/*.BIK (now in the mc2-base-ptN.zip parts). Root FSTs are import inputs;
 # their verified stock pak is the only archive representation shipped.
 echo "[gamedata] staging"
 mkdir -p "$STAGE/gamedata"
 cp -r "$DEPLOY/data" "$STAGE/gamedata/"
+# Owner 12-05: no high-poly tree models and no vegetation population in the release. Every model_overrides tree dir
+# (island_tree_*, broadleaf-*, ...) and cooked/*.mci recipe goes; models.json stays as an EMPTY list so the engine
+# keeps its stock trees. The runtime caches (cache/veg-population *.vpb, cache/content-model) are never copied.
+rm -rf "$STAGE/gamedata/data/model_overrides" "$STAGE/gamedata/cache"
+mkdir -p "$STAGE/gamedata/data/model_overrides"
+printf '{"overrides": []}\n' > "$STAGE/gamedata/data/model_overrides/models.json"
+find "$STAGE/gamedata" -name '*.vpb' -type f -delete
 # The local Gaea terrain experiment is not part of the release mission catalog.
 rm -rf "$STAGE/gamedata/data/missions/gaea_peaks_01.beauty"
 rm -f "$STAGE/gamedata/data/missions/gaea_peaks_01.fit" "$STAGE/gamedata/data/missions/gaea_peaks_01.pak" \
@@ -222,11 +268,14 @@ find "$STAGE/gamedata/data/movies" -maxdepth 1 -iname "*.bik" -delete 2>/dev/nul
 # water never samples them). Rules live in tools/assets/pack_assets.py runtime_cache_rule; campaign zips apply the same
 # rule in tools/import_campaign.py write_release_campaigns.
 py -3.14 -c "import sys; sys.path.insert(0, sys.argv[1]); from assets.pack_assets import prune_runtime_cache; prune_runtime_cache(sys.argv[2], 'gamedata: ')" "$REPO/tools" "$STAGE/gamedata"
-cp "$DEPLOY"/*.fst "$STAGE/gamedata/"
+[ -n "$PRIOR_ZIPS" ] || cp "$DEPLOY"/*.fst "$STAGE/gamedata/"
 cp "$DEPLOY"/{mc2.exe,system.cfg} "$STAGE/gamedata/"
 # The campaigns import in parallel worker installs (tools/release_import.py; MC2_RELEASE_IMPORT_JOBS, 1 = the serial
 # importer) and are then packaged by import_campaign.release_campaigns unchanged.
-if [ "${MC2_RELEASE_BASE_ONLY:-0}" = "1" ]; then
+if [ -n "$PRIOR_ZIPS" ]; then
+    py -3.14 "$REPO/scripts/release_incremental.py" content --lane "$DEPLOY" --camp "$CAMP_DIR" --paks "$RELEASE_PAKS" \
+        --stage "$STAGE" --out "$OUTDIR" ${MC2_OMNI_OBJECTS:+--omni "$MC2_OMNI_OBJECTS"}
+elif [ "${MC2_RELEASE_BASE_ONLY:-0}" = "1" ]; then
     RELEASE_PAKS="$RELEASE_PAKS" RELEASE_BURNINS="$SRCDATA/textures/burnin_4x" RELEASE_MOVIES="$DEPLOY/data/movies" \
         py -3.14 "$REPO/tools/release_import.py" --base-only \
         --deploy "$STAGE/gamedata" --release-zip-dir "$OUTDIR"
@@ -235,32 +284,17 @@ else
         py -3.14 "$REPO/tools/release_import.py" "$MC2_CAMPAIGN_SOURCES" \
         --deploy "$STAGE/gamedata" --release-zip-dir "$OUTDIR"
 fi
-rm -f "$OUTDIR"/mc2-paks-pt*.zip
-part=0
-for pak in "$STAGE/gamedata/paks/"*.mc2pak; do
-    case "${pak##*/}" in shared-*) continue ;; esac
-    part=$((part + 1))
-    files=("paks/${pak##*/}")
-    if [ "$part" -eq 1 ]; then files+=(paks/pack-manifest.json); fi
-    ( cd "$STAGE/gamedata" && z "$OUTDIR/mc2-paks-pt$part.zip" "${files[@]}" ) >/dev/null
-done
-rm -f "$OUTDIR/mc2-gamedata.zip"
-rm -f "$OUTDIR/mc2-gamedata-pt2.zip"
-( cd "$STAGE/gamedata" && z "$OUTDIR/mc2-gamedata-pt2.zip" data/model_overrides ) >/dev/null
-# data/textures is split out so mc2-gamedata.zip stays under GitHub's 2 GiB asset cap. data/hdr does not ship
-# (owner 12-04; pack_assets.is_release_excluded_sky drops it from the stage and the paks).
-rm -f "$OUTDIR/mc2-gamedata-pt3.zip" "$OUTDIR/mc2-gamedata-pt4.zip"
+# The paks, gamedata data/, art, movies and engine trees are packed together into mc2-base-ptN.zip below.
+# data/hdr does not ship (owner 12-04; pack_assets.is_release_excluded_sky drops it from the stage and the paks).
 if [ -d "$STAGE/gamedata/data/hdr" ] && [ -n "$(ls -A "$STAGE/gamedata/data/hdr")" ]; then
     echo "[gamedata] FAIL: data/hdr survived the release pack"; exit 1
 fi
-( cd "$STAGE/gamedata" && z "$OUTDIR/mc2-gamedata-pt3.zip" data/textures ) >/dev/null
-( cd "$STAGE/gamedata" && z "$OUTDIR/mc2-gamedata.zip" data '-xr!model_overrides' '-x!data/hdr' '-x!data/textures' ) >/dev/null
-# Sanity: gamedata zip must NOT contain loose burnin tgas or .BIK movies.
-if "$SEVENZIP" l "$OUTDIR/mc2-gamedata.zip" | grep -q "\.burnin\.tga"; then
-    echo "[gamedata] FAIL — burnin.tga leaked into gamedata.zip"; exit 1
+# Sanity: the staged gamedata must NOT carry loose burnin tgas or .BIK movies.
+if find "$STAGE/gamedata/data" -iname "*.burnin.tga" -print -quit | grep -q .; then
+    echo "[gamedata] FAIL - burnin.tga leaked into the gamedata stage"; exit 1
 fi
-if "$SEVENZIP" l "$OUTDIR/mc2-gamedata.zip" | grep -qi "\.bik"; then
-    echo "[gamedata] FAIL — .BIK leaked into gamedata.zip"; exit 1
+if find "$STAGE/gamedata/data" -iname "*.bik" -print -quit | grep -q .; then
+    echo "[gamedata] FAIL - .BIK leaked into the gamedata stage"; exit 1
 fi
 # Sanity (BEAUTY-SIDECAR-INSTALL-GATE-1, 2026-07-30): terrain-beautify sidecars
 # under data/missions/<stem>.beauty/ must survive the staging copy. This is the
@@ -275,22 +309,21 @@ fi
 # This assertion still earns its place: it compares COUNTS, so a partial copy
 # cannot pass by shipping one token .beauty file.
 src_beauty=$(find "$DEPLOY/data/missions" -mindepth 2 -path "*.beauty/*" ! -path "*/gaea_peaks_01.beauty/*" ! -ipath '*/missions/*.beauty/visual_height_16x.r32' ! -iname '*.bak-bilinear' -type f 2>/dev/null | wc -l)
-zip_beauty=$("$SEVENZIP" l "$OUTDIR/mc2-gamedata.zip" | grep -c "\.beauty[\\/]" || true)
+zip_beauty=$(find "$STAGE/gamedata/data/missions" -mindepth 2 -path "*.beauty/*" -type f 2>/dev/null | wc -l)
 if [ "$src_beauty" -gt 0 ] && [ "$zip_beauty" -lt "$src_beauty" ]; then
     echo "[gamedata] FAIL — beauty sidecars dropped by staging:"
     echo "           $DEPLOY/data/missions has $src_beauty file(s) under *.beauty/,"
-    echo "           mc2-gamedata.zip has $zip_beauty. The engine reads these from"
+    echo "           the staged gamedata has $zip_beauty. The engine reads these from"
     echo "           data/missions/<stem>.beauty/ and fails SILENTLY when absent."
     echo "           Check the 'cp -r \$DEPLOY/data' above and free space on \$STAGE"
     echo "           (\$STAGE is a mktemp -d, i.e. the SYSTEM temp drive, not \$OUTDIR)."
     exit 1
 fi
 echo "[gamedata] beauty sidecars: $zip_beauty file(s) (source has $src_beauty)"
-echo "[gamedata] $(ls -lh "$OUTDIR/mc2-gamedata.zip" | awk '{print $5}')"
 
-# ---------- mc2-movies.zip ----------
+# ---------- movies (packed into mc2-base-ptN.zip) ----------
 # Operation intro and unit briefing cinematics. Source: $DEPLOY/data/movies/*.BIK.
-# Sidecar WAVs (cinema1..5.wav) ride in mc2-gamedata.zip alongside data/sound/
+# Sidecar WAVs (cinema1..5.wav) ride in the base parts alongside data/sound/
 # — that ladder is what makes the Operation intros audible in our FFmpeg path.
 echo "[movies] staging"
 mkdir -p "$STAGE/movies/data/movies"
@@ -301,24 +334,20 @@ if [ "${#biks[@]}" -eq 0 ]; then
     echo "[movies] FAIL — no .BIK in $DEPLOY/data/movies/"; exit 1
 fi
 for f in "${biks[@]}"; do cp -f "$f" "$STAGE/movies/data/movies/"; done
-rm -f "$OUTDIR/mc2-movies.zip"
 py -3 "$REPO/scripts/release_asset_guard.py" "$STAGE/movies"
-( cd "$STAGE/movies" && z "$OUTDIR/mc2-movies.zip" data ) >/dev/null
-echo "[movies] $(ls -lh "$OUTDIR/mc2-movies.zip" | awk '{print $5}') (${#biks[@]} BIK files)"
+echo "[movies] ${#biks[@]} BIK files staged"
 
-# ---------- mc2-art.zip ----------
-if [ -d "$SRCDATA/art_4x_gpu" ]; then
+# ---------- art (packed into mc2-base-ptN.zip) ----------
+if [ -z "$PRIOR_ZIPS" ] && [ -d "$SRCDATA/art_4x_gpu" ]; then
     mkdir -p "$STAGE/art/data"
     cp -r "$SRCDATA/art_4x_gpu" "$STAGE/art/data/art"
-    rm -f "$OUTDIR/mc2-art.zip"
     py -3 "$REPO/scripts/release_asset_guard.py" "$STAGE/art"
-    ( cd "$STAGE/art" && z "$OUTDIR/mc2-art.zip" data ) >/dev/null
 fi
 
-# ---------- mc2-remastered-engine.zip ----------
+# ---------- engine (packed into mc2-base-ptN.zip) ----------
 # mc2.exe + shaders/ + runtime DLLs at the install root + assets/ (font data)
 # + *.cfg prefs files at the install root.
-# Excludes data/ and FSTs (those live in mc2-gamedata.zip).
+# Excludes data/ and FSTs (those live in the gamedata stage).
 #
 # assets/ carries .d3f + .glyph font data needed by the gos_font.cpp D3F
 # loader (introduced 2026-04-25 by alexbeav). v0.1.1.zip shipped these
@@ -343,6 +372,12 @@ cp -r "$DEPLOY/shaders" "$STAGE/engine/"
 if ! find "$STAGE/engine/shaders/vulkan" -name '*.spv' -type f -size +0c -print -quit | grep -q .; then
     echo "[engine] FAIL: missing baked Vulkan SPIR-V"; exit 1
 fi
+if find "$STAGE/engine/shaders/vulkan" -name '*.spv' -type f -size 0c -print -quit | grep -q .; then
+    echo "[engine] FAIL: an empty baked .spv"; exit 1
+fi
+# The build's shader list rides in the engine part: the release gate and the Linux cut compare against it, so one
+# surviving .spv cannot stand in for the set.
+(cd "$STAGE/engine/shaders/vulkan" && sha256sum -- *.spv) > "$STAGE/engine/shaders/vulkan/SPV-MANIFEST.txt"
 # The in-game campaign importer's file set lives in one list so the closure test and the packager cannot drift.
 git -C "$REPO" archive HEAD $(grep -v '^#' "$REPO/scripts/release_importer_files.txt") | tar -x -C "$STAGE/engine"
 cp "$REPO/CREDITS.txt" "$STAGE/engine/"
@@ -387,50 +422,43 @@ for cfg in minprefs.cfg orgprefs.cfg prefs.cfg system.cfg; do
     cp "$DEPLOY/$cfg" "$STAGE/engine/"
 done
 cp "$REPO/res/hiprefs.cfg" "$STAGE/engine/"
-rm -f "$OUTDIR/mc2-remastered-engine.zip"
 py -3 "$REPO/scripts/release_asset_guard.py" "$STAGE/engine"
-( cd "$STAGE/engine" && z "$OUTDIR/mc2-remastered-engine.zip" . ) >/dev/null
-py -3 - "$REPO" "$OUTDIR" "$STAGE/engine" <<'PY'
+py -3 - "$REPO" "$STAGE/engine" <<'PY'
 import sys
 from pathlib import Path
 
-repo, archives, output = map(Path, sys.argv[1:])
+repo, output = map(Path, sys.argv[1:])
 sys.path.insert(0, str(repo / 'scripts'))
-from test_release_zip_install import verify_exe_imports, write_install_guide
+from test_release_zip_install import verify_exe_imports
 
 failures = verify_exe_imports(output)
 if failures:
     sys.exit('\n'.join(failures))
-write_install_guide(archives, repo / 'INSTALL.txt', output / 'INSTALL.txt')
-write_install_guide(archives, repo / 'RELEASE_README.md', output / 'RELEASE_README.md')
 PY
-( cd "$STAGE/engine" && "$SEVENZIP" a -tzip -mx=1 -bso0 -bsp0 "$OUTDIR/mc2-remastered-engine.zip" INSTALL.txt RELEASE_README.md )
-# Sanity: engine zip must contain the factory preference files.
+# Sanity: the staged engine must contain the factory preference files.
 for required_cfg in hiprefs.cfg minprefs.cfg orgprefs.cfg prefs.cfg system.cfg; do
-    if ! "$SEVENZIP" l "$OUTDIR/mc2-remastered-engine.zip" | grep -q " $required_cfg\$"; then
-        echo "[engine] FAIL — $required_cfg missing from engine.zip (sniffer-loop regression)"; exit 1
+    if [ ! -f "$STAGE/engine/$required_cfg" ]; then
+        echo "[engine] FAIL - $required_cfg missing from the engine stage (sniffer-loop regression)"; exit 1
     fi
 done
-# Sanity: editor binary + launcher must ship in the engine zip (2026-05-25
-# editor+game shared install). Skip if DEPLOY doesn't have the editor yet
-# (allows running this script against a game-only install during dev).
+# Sanity: editor binary + launcher must ship (2026-05-25 editor+game shared install). Skip if DEPLOY doesn't have the
+# editor yet (allows running this script against a game-only install during dev).
 if [ -f "$DEPLOY/Mission Editor.exe" ]; then
     for required_editor in "Mission Editor.exe" "run-editor.bat"; do
-        if ! "$SEVENZIP" l "$OUTDIR/mc2-remastered-engine.zip" | grep -q " $required_editor\$"; then
-            echo "[engine] FAIL — '$required_editor' missing from engine.zip"; exit 1
+        if [ ! -f "$STAGE/engine/$required_editor" ]; then
+            echo "[engine] FAIL - '$required_editor' missing from the engine stage"; exit 1
         fi
     done
 fi
-# Sanity: gamedata zip must carry the editor's Buildings.csv (v0.1.1 stock;
-# required by the editor (EditorInterface*.cpp)). Optional -- absent from game-only
-# installs, but if it was in DEPLOY it must land in the zip.
-if [ -f "$DEPLOY/data/art/Buildings.csv" ]; then
-    if ! "$SEVENZIP" l "$OUTDIR/mc2-gamedata.zip" | grep -q "Buildings\.csv\$"; then
-        echo "[gamedata] FAIL — Buildings.csv missing from gamedata.zip (editor regression)"; exit 1
-    fi
+# Sanity: the gamedata must carry the editor's Buildings.csv (v0.1.1 stock; required by the editor (EditorInterface*.cpp)).
+if [ -f "$DEPLOY/data/art/Buildings.csv" ] && [ ! -f "$STAGE/gamedata/data/art/Buildings.csv" ]; then
+    echo "[gamedata] FAIL - Buildings.csv missing from the gamedata stage (editor regression)"; exit 1
 fi
-echo "[engine] $(ls -lh "$OUTDIR/mc2-remastered-engine.zip" | awk '{print $5}')"
 
+# ---------- pack: the base game into the fewest <2 GiB parts, then the player guides and checksums ----------
+echo "[pack] filling mc2-base-ptN.zip"
+py -3 "$REPO/scripts/release_packer.py" base --stage "$STAGE" --out "$OUTDIR"
+py -3 "$REPO/scripts/release_packer.py" guides --out "$OUTDIR"
 for archive in "$OUTDIR"/*.zip; do
     bytes=$(wc -c < "$archive")
     if [ "$bytes" -ge 2147483648 ]; then
@@ -441,11 +469,48 @@ for archive in "$OUTDIR"/*.zip; do
     echo "[release] guard PASS ${archive##*/} ($bytes bytes)"
 done
 
+py -3 "$REPO/scripts/release_packer.py" sums --out "$OUTDIR"
+py -3 "$REPO/scripts/check_release_docs.py" --zip-dir "$OUTDIR"
+# MC2_EXPECT_STABLE_SUMS=<sha256sum-format file> pins the engine-independent zips (e.g. the uploaded draft's SHA256SUMS.txt);
+# a drift stops the cut before it replaces the output.
+if [ -n "${MC2_EXPECT_STABLE_SUMS:-}" ]; then
+    py -3.14 "$REPO/scripts/release_incremental.py" check --out "$OUTDIR" --expect-stable-sums "$MC2_EXPECT_STABLE_SUMS"
+fi
+promote_release_set "$CUT_DIR" "$FINAL_OUTDIR"
+OUTDIR="$FINAL_OUTDIR"
+
+# A tarball's player guide is a template in the repo (the data step is filled in when the tarball is cut), so the
+# upload check reads the rendered copy from inside the tarball: every file name it uses must be a real upload.
+refer_tarball_guide() {  # tarball guide-name
+    local scratch
+    scratch=$(mktemp -d)
+    tar --force-local -xzf "$1" -C "$scratch" "$2"
+    local status=0
+    py -3 "$REPO/scripts/check_release_docs.py" --zip-dir "$OUTDIR" --refer "$(cygpath -m "$scratch" 2>/dev/null || echo "$scratch")/$2" || status=$?
+    rm -rf "$scratch"
+    return $status
+}
+
 # Linux x86-64 tarball from the same zips (shared paks and campaigns); LINUX_INSTALL is a Linux install holding
-# mc2, crashpad_handler and shaders/vulkan. The tarball lands in $OUTDIR/linux so it never mixes with the Windows zips.
+# mc2, crashpad_handler and shaders/vulkan. The tarball lands in $OUTDIR with the zips.
 if [ -n "${LINUX_INSTALL:-}" ]; then
     py -3 "$REPO/scripts/build_release_linux.py" --zip-dir "$OUTDIR" --linux-install "$LINUX_INSTALL" \
-        --out "$OUTDIR/linux" ${LINUX_EDITOR:+--editor "$LINUX_EDITOR"}
+        --out "$OUTDIR" ${LINUX_EDITOR:+--editor "$LINUX_EDITOR"}
+    # The tarball is an upload beside the zips: SHA256SUMS.txt lists it and INSTALL-LINUX.txt may only name real files.
+    py -3 "$REPO/scripts/release_packer.py" sums --out "$OUTDIR"
+    refer_tarball_guide "$OUTDIR/mc2-linux-x86_64.tar.gz" INSTALL-LINUX.txt
+    # A tarball that cannot start from the zips must not ship: extract the base zips and the tarball into an empty folder
+    # the way INSTALL-LINUX.txt says, then reach the main menu and a mission frame (runs on the build box; fails closed).
+    py -3 "$REPO/scripts/test_linux_clean_install.py" --zip-dir "$OUTDIR" --box
+fi
+
+# EXPERIMENTAL macOS Apple Silicon tarball from the same zips. MACOS_RUNTIME is the output of
+# `build_release_macos.py bundle` run on the Mac (mc2, crashpad_handler, lib/*.dylib, vulkan/, shaders/vulkan), copied
+# here: the bundle step needs otool and codesign, the package step does not. The tarball lands in $OUTDIR with the zips.
+if [ -n "${MACOS_RUNTIME:-}" ]; then
+    py -3 "$REPO/scripts/build_release_macos.py" package --zip-dir "$OUTDIR" --runtime "$MACOS_RUNTIME" --out "$OUTDIR"
+    py -3 "$REPO/scripts/release_packer.py" sums --out "$OUTDIR"
+    refer_tarball_guide "$OUTDIR/mc2-macos-arm64-experimental.tar.gz" INSTALL-MACOS.txt
 fi
 
 echo

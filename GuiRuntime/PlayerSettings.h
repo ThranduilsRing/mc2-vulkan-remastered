@@ -217,6 +217,7 @@ inline bool splitCampaignKey(std::string_view key, std::string& mod, std::string
 }
 struct ModCampaigns {
     std::string id, name, kind, problem;
+    std::string unavailable;   // why a campaign whose declared content packs are not all installed cannot start; empty when complete
     std::map<std::string, CampaignInfo> campaigns;
     std::vector<std::string> missions;   // playable mission FIT stems ([MissionSettings]) of a pack with no campaign FIT
     std::string tag, group, author;
@@ -231,6 +232,24 @@ inline bool isMc2xCampaign(const std::vector<ModCampaigns>& mods, std::string_vi
 inline std::string loadingLogoPath(bool mc2x, bool wolfmanArt, std::string_view packLogo) {
     if (mc2x && wolfmanArt) return "data/art/mc2x_loadlogo.tga";
     return std::string(packLogo);
+}
+
+// A release campaign declares the packs it needs in .release-packs (its own mod*.mc2pak beside it, shared and sound packs under
+// <install>/paks). A partial install (a missing campaign ZIP part) lacks some of them: the campaign must show as unavailable.
+inline std::string missingDeclaredPacks(const std::filesystem::path& modDir, std::filesystem::path modsRoot) {
+    namespace fs = std::filesystem;
+    if (!modsRoot.has_filename()) modsRoot = modsRoot.parent_path();
+    const auto installRoot = modsRoot.parent_path();
+    std::ifstream list(modDir / ".release-packs");
+    std::vector<std::string> missing;
+    for (std::string name; list >> name; ) {
+        if (!name.ends_with(".mc2pak")) continue;
+        std::error_code ec;
+        if (!fs::is_regular_file(name.starts_with("paks/") ? installRoot / name : modDir / name, ec)) missing.push_back(name);
+    }
+    if (missing.empty()) return {};
+    return "missing content pack " + missing.front() + (missing.size() > 1 ? " and " + std::to_string(missing.size() - 1) + " more" : std::string()) +
+           "; install the remaining campaign ZIP parts";
 }
 
 // Reads mods/<id>/mod.json, data/campaign/*.fit and data/missions/*.fit. Plain folders only; FST archives are the importer's job.
@@ -256,6 +275,7 @@ inline std::vector<ModCampaigns> scanModCampaigns(const std::filesystem::path& m
         bool archives = false;
         for (fs::directory_iterator i(dir, ec), end; !ec && i != end; i.increment(ec)) archives |= i->path().extension() == ".fst";
         mod.problem = packProblem(json.is_discarded() ? nlohmann::json(1) : json, manifestExists, fs::is_directory(dir / "data", ec), archives, id);
+        mod.unavailable = missingDeclaredPacks(dir, modsRoot);
         for (fs::directory_iterator i(dir / "data" / "campaign", ec), end; !ec && i != end; i.increment(ec)) {
             const auto ext = i->path().extension().string();
             if (ext != ".fit" && ext != ".FIT") continue;
@@ -324,6 +344,7 @@ struct MenuCampaign {
     std::size_t hash = 0, size = 0;
     int missions = 0;
     bool manifest = false;
+    std::string unavailable;   // non-empty: listed but cannot start; the reason
 };
 // The Omnitech FIT misspells its MW2 campaign ("MechWarriror2Mercs"); the list and the importer write MechWarrior 2 Mercenaries.
 inline std::string campaignSpelling(std::string title) {
@@ -363,8 +384,9 @@ inline std::vector<MenuCampaign> modCampaignEntries(const std::vector<ModCampaig
                 if (suffix != std::string::npos) title.resize(suffix);
             }
             if (title == "Metropolitan" || title == "Test Mission Collection") title = "Metropolitan - " + mod.name.substr(0, mod.name.find(" ("));
-            result.push_back({campaignKey(mod.id, fit), campaignSpelling(mod.tag.empty() ? title : "[" + mod.tag + "] " + title), mod.group, mod.author,
-                              info.hash, info.size, info.missions, mod.manifest});
+            result.push_back({campaignKey(mod.id, fit), campaignSpelling(mod.tag.empty() ? title : "[" + mod.tag + "] " + title) +
+                              (mod.unavailable.empty() ? "" : " (unavailable: missing content pack)"), mod.group, mod.author,
+                              info.hash, info.size, info.missions, mod.manifest, mod.unavailable});
         }
     }
     // One campaign installed from several folders (the raw Omnitech folder and its import) is one row: the import's, the edition the game

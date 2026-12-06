@@ -30,6 +30,7 @@ void mc2::VkSceneRenderer::renderListsDynamicShadowPass (RenderSubmissions& subm
 			std::memcpy(rows,&camera,sizeof(rows)); // Camera::projectModernClipGL uses these four explicit rows
 			float sun[3]; gos_GetTerrainLightDir(&sun[0],&sun[1],&sun[2]);
 			static std::vector<GpuStaticPropInstance> movers;
+			static std::vector<GpuStaticPropInstance> buildingLeaves;
 			{ ZoneScopedN("DSP.RegistryPrepare");
 			static std::vector<GpuStaticPropInstance> registryMovers;
 			static std::vector<GpuStaticPropInstance> coldCasters;
@@ -45,6 +46,11 @@ void mc2::VkSceneRenderer::renderListsDynamicShadowPass (RenderSubmissions& subm
 				if (!maskReady) {
 					set.resolve(coldCasters);
 					registryMovers.insert(registryMovers.end(),coldCasters.begin(),coldCasters.end());
+					buildingLeaves.clear();
+				} else {
+					// Static buildings self-shadow through the live map like animated ones; the baked mask alone does not reach them.
+					buildingLeaves.clear();
+					set.appendBuildingLeaves(buildingLeaves);
 				}
 				registryGeneration=generation; casterVersion=set.version(); casterDelta=set.deltaVersion();
 				registryMaskReady=maskReady;
@@ -54,7 +60,7 @@ void mc2::VkSceneRenderer::renderListsDynamicShadowPass (RenderSubmissions& subm
 			set.appendMoverLeaves(movers,g_mc2FrameCounter.load(std::memory_order_relaxed));
 			mc2shadow::moverPropFeed().append(movers,g_mc2FrameCounter.load(std::memory_order_relaxed)); }
 			}
-			{ ZoneScopedN("DSP.RunMovers"); mc2_vk_shadow_island_run_movers(rows,sun,movers.data(),static_cast<unsigned int>(movers.size())); }
+			{ ZoneScopedN("DSP.RunMovers"); mc2_vk_shadow_island_run_movers(rows,sun,movers.data(),static_cast<unsigned int>(movers.size()),buildingLeaves.data(),static_cast<unsigned int>(buildingLeaves.size())); }
 		}
 		{ ZoneScopedN("DSP.SubmitFrame"); mc2_vk_shadow_island_submit_frame(); }
 		g_numShadowShapes.store(0,std::memory_order_relaxed);

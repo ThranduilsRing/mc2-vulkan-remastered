@@ -307,6 +307,8 @@ void process_events( void ) {
         const bool displayChange = (event.type >= SDL_EVENT_DISPLAY_FIRST && event.type <= SDL_EVENT_DISPLAY_LAST) ||
             event.type == SDL_EVENT_WINDOW_MOVED || event.type == SDL_EVENT_WINDOW_DISPLAY_CHANGED;
         if (displayChange) mc2vk::notifyDisplayChanged();
+        if (displayChange || event.type == SDL_EVENT_WINDOW_RESIZED || event.type == SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED)
+            gos_InvalidateVisibleRect();
 #endif
 #ifdef MC2_IMGUI
         if (g_imguiInitialized) {
@@ -728,6 +730,9 @@ namespace {
 
 extern "C" void mission_phase_begin()
 {
+    if (SmokeMode::state().enabled)
+        if (const int hold = mc2::gate::get<"MC2_SMOKE_MISSION_HOLD_SECS">(); hold > 0) SDL_Delay(static_cast<Uint32>(hold) * 1000u);
+    mc2::vfs::reportPakIo("before_mission");   // everything since process start (startup, menus, earlier loads)
     mc2::vfs::resetPakIo();
     if (!graphics::loading_phase().empty())   // a load that returned early (a multiplayer drop) never reached mission_phase_report
         graphics::end_loading_events();
@@ -853,6 +858,12 @@ int gameos_main(int argc, char** argv)
 
 #ifndef PLATFORM_WINDOWS
     const auto xdgRoot = [](std::string_view value, std::string_view fallback) {
+        // MC2_USER_DIR (see GetUserDataDirectory) keeps config, cache and state together under one isolated root.
+        if (const std::string userRoot = mc2::gate::str<"MC2_USER_DIR">(); std::filesystem::path(userRoot).is_absolute()) {
+            std::string leaf = std::filesystem::path(fallback).filename().string();
+            if (!leaf.empty() && leaf.front() == '.') leaf.erase(0, 1);
+            return std::filesystem::path(userRoot) / leaf / "mechcommander2";
+        }
         std::filesystem::path root(value);
         if (!root.is_absolute()) {
             const char* home = std::getenv("HOME");
@@ -1045,8 +1056,15 @@ int gameos_main(int argc, char** argv)
     // main-menu widgets via aObject::init which queries the manifest for
     // the chrome-flag opt-in. Late init = manifest empty at widget load.
     AssetScale::init("data/art/asset_sizes.csv");
+    // Engine init is a synchronous load on the window thread: open it as a load so the window keeps pumping (no "not responding"
+    // ghost) until the first frame is presented (gameosmain_frame.cpp closes it there).
+    if (!headless) { graphics::begin_loading_events(); graphics::loading_events_phase("startup_engine_init"); }
     try { Environment.InitializeGameEngine(); }
     catch (const mc2::net::SessionStopped&) { g_exit = true; }
+    if (!headless) {
+        if (graphics::loading_phase().empty()) graphics::begin_loading_events();   // the main menu's begin() closes a load it finds open
+        graphics::loading_events_phase("startup_first_frame");
+    }
     startup_phase("engine_init_done");
 
 	timing::init();

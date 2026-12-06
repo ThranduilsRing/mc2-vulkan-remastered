@@ -1,0 +1,33 @@
+// Windows resources shared by mc2.exe and mc2_asset_viewer.exe: the MC2 icon (lowest id, so Explorer, the taskbar and
+// the window pick it) and the version block. CMake is filled in by mc2_add_win32_resources (cmake/Mc2WinResources.cmake).
+#include <winver.h>
+
+
+1 ICON "@MC2_RC_ICON@"
+
+VS_VERSION_INFO VERSIONINFO
+ FILEVERSION @MC2_RC_VER_COMMA@
+ PRODUCTVERSION @MC2_RC_VER_COMMA@
+ FILEFLAGSMASK VS_FFI_FILEFLAGSMASK
+ FILEFLAGS 0
+ FILEOS VOS_NT_WINDOWS32
+ FILETYPE VFT_APP
+ FILESUBTYPE VFT2_UNKNOWN
+BEGIN
+    BLOCK "StringFileInfo"
+    BEGIN
+        BLOCK "040904B0"
+        BEGIN
+            VALUE "ProductName", "MechCommander 2 Vulkan Remaster"
+            VALUE "FileDescription", "@MC2_RC_FILE_DESC@"
+            VALUE "FileVersion", "@MC2_RC_VER_STR@"
+            VALUE "ProductVersion", "@MC2_RC_VER_STR@"
+            VALUE "InternalName", "@MC2_RC_ORIG_NAME@"
+            VALUE "OriginalFilename", "@MC2_RC_ORIG_NAME@"
+        END
+    END
+    BLOCK "VarFileInfo"
+    BEGIN
+        VALUE "Translation", 0x0409, 0x04B0
+    END
+END

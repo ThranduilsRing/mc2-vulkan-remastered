@@ -10,7 +10,7 @@
 
 namespace mc2::gate::detail {
 
-inline constexpr std::size_t kGateCount = 410;
+inline constexpr std::size_t kGateCount = 415;
 
 inline constexpr IndexEntry kIndex[kGateCount] = {
     {"MC2_ABL_ARG_GUARD", Kind::Bool, Rule::Lead1, {}},
@@ -25,6 +25,8 @@ inline constexpr IndexEntry kIndex[kGateCount] = {
     {"MC2_APPEAR_AUDIT", Kind::Bool, Rule::Lead0, {}},
     {"MC2_ASSET_SCALE_TRACE", Kind::Bool, Rule::Lead1, {}},
     {"MC2_ASSIMP_MECH_IMPORT", Kind::Bool, Rule::Lead0Kill, {}},
+    {"MC2_BG_PIPELINE_COMPILE", Kind::Bool, Rule::Lead0Kill, {}},
+    {"MC2_BG_PIPELINE_TEST_NO_RT", Kind::Bool, Rule::Std, {}},
     {"MC2_BLDG_TYPE_ANIM_STATIC_ELIGIBLE", Kind::Bool, Rule::Lead0Kill, {}},
     {"MC2_BOOKMARK_SAVE_DIR", Kind::String, Rule::Std, {}},
     {"MC2_BOOT_INFO", Kind::Int, Rule::Prefix, {}},
@@ -226,6 +228,7 @@ inline constexpr IndexEntry kIndex[kGateCount] = {
     {"MC2_OS_CURSOR", Kind::Bool, Rule::Presence, {}},
     {"MC2_OVERLAY_TILE_HIRES", Kind::String, Rule::Std, {}},
     {"MC2_PAK", Kind::Bool, Rule::Lead0Kill, {}},
+    {"MC2_PIPELINE_CACHE_DISCARD", Kind::Bool, Rule::Std, {}},
     {"MC2_PLAYTEST_EXE", Kind::String, Rule::Std, {}},
     {"MC2_PLAY_MISSION", Kind::Bool, Rule::Std, {}},
     {"MC2_PLAY_MISSION_GOTO", Kind::String, Rule::Std, {}},
@@ -286,6 +289,7 @@ inline constexpr IndexEntry kIndex[kGateCount] = {
     {"MC2_SMOKE_ACTIVE", Kind::Bool, Rule::Lead0, {}},
     {"MC2_SMOKE_FIXED_TIMESTEP", Kind::Bool, Rule::Presence, {}},
     {"MC2_SMOKE_FREEZE_ANIM", Kind::Bool, Rule::Lead0, {}},
+    {"MC2_SMOKE_MISSION_HOLD_SECS", Kind::Int, Rule::Prefix, {}},
     {"MC2_SMOKE_MODE", Kind::Bool, Rule::Presence, {}},
     {"MC2_SMOKE_SEED", Kind::String, Rule::Std, {}},
     {"MC2_SNAPSHOT_MECH_EXTRACT", Kind::Bool, Rule::Lead0, {}},
@@ -353,6 +357,7 @@ inline constexpr IndexEntry kIndex[kGateCount] = {
     {"MC2_UI_SCRIPT", Kind::String, Rule::Std, {}},
     {"MC2_UNIT_DEFINITION_SOURCE", Kind::Enum, Rule::Std, "legacy|generated"},
     {"MC2_UNIT_PROFILE_DATA", Kind::Bool, Rule::Lead0, {}},
+    {"MC2_USER_DIR", Kind::String, Rule::Std, {}},
     {"MC2_VEGETATION_ATLAS", Kind::String, Rule::Std, {}},
     {"MC2_VEGETATION_CARDS", Kind::Bool, Rule::Lead0, {}},
     {"MC2_VEGETATION_DENSITY", Kind::Int, Rule::Prefix, {}},

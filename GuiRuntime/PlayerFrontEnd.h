@@ -22,7 +22,7 @@ void requestCampaignStart(std::string fit);
 std::string takeCampaignStart();
 
 // New Campaign menu: every installed campaign (stock + each mod), not only the mounted layer's.
-struct CampaignMenuEntry { std::string key, text, group, author; };
+struct CampaignMenuEntry { std::string key, text, group, author, unavailable; };
 std::vector<CampaignMenuEntry> otherModCampaigns();   // all installed campaigns with manifest labels and families; key = "<mod>::<fit>"
 std::future<std::vector<CampaignMenuEntry>> scanPackMissions();
 inline constexpr std::string_view kStockNoModKey = "::campaign";   // stock campaign with no mod layer mounted
@@ -59,6 +59,8 @@ ModLayers sessionLayers();                             // the layers this sessio
 bool mountLayers(const ModLayers& layers);
 // A otherModCampaigns() key (or "::campaign" = stock with no mod layer) -> the layers its campaign runs under and its campaign FIT.
 bool campaignLayers(std::string_view key, ModLayers& layers, std::string& fit);
+// Player-readable reason the last campaignLayers refusal gave (an installed campaign whose declared packs are missing); empty otherwise.
+const std::string& campaignRefusal();
 // One Game List row: a campaign key, a stock key or a family header; `text` is what the row shows.
 struct CampaignListRow { std::string key, text; };
 constexpr std::string_view kGroupRow = "group:";   // a family header's key: every campaign key carries "::", so it never collides

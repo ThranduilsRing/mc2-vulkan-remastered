@@ -28,16 +28,21 @@ bool MissionInterfaceManager::moveCameraAround( bool lineOfSight, bool passable,
 	// same-config visual-diff determinism.
 	if (!cameraClicked && !isPaused() && !VisualDiff::isCaptureEnabled() && !SmokeMode::state().enabled) // sebi: only scoll if not paused
 	{
-		if ( mouseX <= (screenScrollLeft))
+		// A window wider than its display leaves edge strips the cursor cannot reach: the scroll zone starts at the reachable edge.
+		float padL, padR, padU, padD;
+		gos_GetEdgePanInsets(&padL, &padR, &padU, &padD);
+		padL *= Environment.screenWidth; padR *= Environment.screenWidth;
+		padU *= Environment.screenHeight; padD *= Environment.screenHeight;
+		if ( mouseX <= (screenScrollLeft + padL))
 			scrollLeft();
 
-		if ((mouseX >= (Environment.screenWidth - screenScrollRight)) )
+		if ((mouseX >= (Environment.screenWidth - screenScrollRight - padR)) )
 			scrollRight();
 
-		if ( (mouseY <= (screenScrollUp) && mouseY >= -screenScrollUp ) )
+		if ( (mouseY <= (screenScrollUp + padU) && mouseY >= -screenScrollUp ) )
 			scrollUp();
 
-		if ( (mouseY >= (Environment.screenHeight - screenScrollDown) ) )
+		if ( (mouseY >= (Environment.screenHeight - screenScrollDown - padD) ) )
 			scrollDown();
 	}
 

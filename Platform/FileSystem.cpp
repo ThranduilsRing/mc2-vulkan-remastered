@@ -4,8 +4,11 @@
 // gos_SaveDataToRegistry and gos_GetUserDataDirectory; the gos_* entry points forward here. No behaviour change.
 #include "FileSystem.hpp"
 #include "Memory.hpp"
+#include "SaveDir.hpp"
 
 #include "gameos.hpp"
+#include "Gates/gate.h"
+#include "Gates/gate_cold.h"   // str<>()
 #include "mc2fmt.h"
 #include "utils/mc2log.h"
 
@@ -159,10 +162,43 @@ void SaveDataToRegistry(const char* keyName, void* pData, std::uint32_t szData)
     // TODO:
 }
 
+static std::string g_userDataFailure;
+const char* UserDataDirectoryFailure() { return g_userDataFailure.c_str(); }
+
+// MC2_USER_DIR (absolute path) replaces the whole per-user root: saves, caches, crash database and every other per-user file
+// hang off it. WHAT: isolated profiles for release/install testing and portable installs. WHY: the Windows root comes from
+// SHGetKnownFolderPath, which ignores a USERPROFILE override, so a test could otherwise only run against the real profile.
+// An unset/empty value means the normal profile; a relative or uncreatable one falls back to it with one log line.
+static bool UserDirOverride(std::span<char> user_dir)
+{
+    const std::string dir = mc2::gate::str<"MC2_USER_DIR">();
+    if (dir.empty())
+        return false;
+    static bool warned = false;
+    const auto reject = [&](const char* why) {
+        if (!warned)
+            MC2_LOG(Core, Debug, "MC2_USER_DIR={} ignored: {}; using the default user folder", mc2::fmt::safe(dir.c_str()), why);
+        warned = true;
+        return false;
+    };
+    if (!Utf8Path(dir).is_absolute())
+        return reject("not an absolute path");
+    std::error_code error;
+    if (!EnsureDirectoryUtf8(dir, error))
+        return reject("cannot be created");
+    if (dir.size() >= user_dir.size())
+        return reject("path too long");
+    memcpy(user_dir.data(), dir.c_str(), dir.size() + 1);
+    return true;
+}
+
 bool GetUserDataDirectory(std::span<char> user_dir)
 {
+    g_userDataFailure.clear();
     if (user_dir.empty())
         return false;
+    if (UserDirOverride(user_dir))
+        return true;
 #ifndef PLATFORM_WINDOWS
     const char* data = getenv("XDG_DATA_HOME");
     const char* home = getenv("HOME");
@@ -185,15 +221,19 @@ bool GetUserDataDirectory(std::span<char> user_dir)
     const size_t len = user_dir.size();
 	const int cfg_dir_size = 1024;
     char cfg_dir[cfg_dir_size] = {0};
+#ifndef PLATFORM_WINDOWS
     struct stat st;
+#endif
 
 	PWSTR homeDir = nullptr;
 	const HRESULT result = SHGetKnownFolderPath(FOLDERID_Profile, 0, nullptr, &homeDir);
 	const bool converted = SUCCEEDED(result) && homeDir &&
 		mc2::platform::ProfilePathToUtf8(homeDir, cfg_dir);
 	CoTaskMemFree(homeDir);
-	if (!converted)
+	if (!converted) {
+		g_userDataFailure = "Your Windows profile folder path could not be read or is too long for MechCommander 2 (limit 1023 bytes).";
 		return false;
+	}
 
     // 1 + 1 =  for \0 and /
     const size_t confDirBytes = strlen(cfg_dir) + strlen(g_user_config_dir) + 1 + 1;
@@ -202,17 +242,23 @@ bool GetUserDataDirectory(std::span<char> user_dir)
     mc2::fmt::to_buf_n(mc2_conf_dir, confDirBytes, "{}/{}", cfg_dir, g_user_config_dir);
 
     // if directory does not exist create it
-    if(-1 == stat(mc2_conf_dir, &st)) {
-        if(-1 == _mkdir(mc2_conf_dir)) {
-            MC2_LOG(Core, Debug, "stat: {}", mc2::fmt::safe(strerror(errno)));
+    // Wide filesystem calls: a narrow _mkdir/stat turns UTF-8 into mojibake on Windows 10 before 1903.
+    {
+        std::error_code createError;
+        if (!EnsureDirectoryUtf8(mc2_conf_dir, createError)) {
+            MC2_LOG(Core, Debug, "user data directory {}: {}", mc2::fmt::safe(mc2_conf_dir), mc2::fmt::safe(createError.message().c_str()));
+            g_userDataFailure = std::string("The folder for your saves and settings could not be created:\n\n") + mc2_conf_dir +
+                "\n\n" + createError.message();
             mc2_conf_dirOwner.reset();
             return false;
         }
     }
 
     size_t conf_len = strlen(mc2_conf_dir);
-    if (conf_len >= len)
+    if (conf_len >= len) {
+        g_userDataFailure = std::string("The folder for your saves and settings has a path that is too long:\n\n") + mc2_conf_dir;
         return false;
+    }
 
     strncpy(user_dir.data(), mc2_conf_dir, conf_len);
     user_dir[conf_len] = '\0';

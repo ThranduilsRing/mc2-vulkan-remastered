@@ -5,8 +5,10 @@
 
 #include "doctest.h"
 #include "mod_cache_sig.h"
+#include "compat_assets_cache.h"
 
 #include <string>
+#include <vector>
 
 TEST_CASE("mod-cache-sig: parse/format round-trip") {
     ModCacheSignature sig;
@@ -62,4 +64,48 @@ TEST_CASE("mod-cache-sig: match rule -- any component change invalidates") {
 
     b = a; b.fileCount = 11; b.maxMtime = 1001;
     CHECK(!modCacheSignatureMatches(a, b));
+}
+
+// The compat-assets scan result (mclib/compat_assets_cache.h): reused only for the same layers, in the same order, unchanged.
+TEST_CASE("compat-assets cache: round-trip for the same layers") {
+    const std::vector<CompatAssetsLayer> layers{{"compat-core", {18782, 1796442274411146000ULL}}, {"mco-compat", {900, 7}}};
+    CompatAssets assets;
+    assets.models = {"data/tgl/atlas.ini", "data/tgl/atlasleftarm.tgl", "data/tgl/atlas_walk.agl"};
+    assets.textures = {"atlas01.tga", "atlas02.tga"};
+    const auto text = formatCompatAssetsCache(layers, assets);
+    const auto back = parseCompatAssetsCache(text, layers);
+    REQUIRE(back.has_value());
+    CHECK(back->models == assets.models);
+    CHECK(back->textures == assets.textures);
+
+    const auto empty = parseCompatAssetsCache(formatCompatAssetsCache(layers, {}), layers);
+    REQUIRE(empty.has_value());
+    CHECK(empty->models.empty());
+    CHECK(empty->textures.empty());
+}
+
+TEST_CASE("compat-assets cache: any layer change, reorder or damage means a rescan") {
+    const std::vector<CompatAssetsLayer> layers{{"compat-core", {10, 1000}}, {"mco-compat", {5, 900}}};
+    CompatAssets assets;
+    assets.models = {"data/tgl/atlas.ini"};
+    assets.textures = {"atlas01.tga"};
+    const auto text = formatCompatAssetsCache(layers, assets);
+
+    auto changed = layers;
+    changed[1].sig.maxMtime = 901;   // one file in the second layer edited
+    CHECK_FALSE(parseCompatAssetsCache(text, changed));
+    changed = layers;
+    changed[0].sig.fileCount = 11;   // a file added to the first
+    CHECK_FALSE(parseCompatAssetsCache(text, changed));
+    CHECK_FALSE(parseCompatAssetsCache(text, {layers[1], layers[0]}));
+    CHECK_FALSE(parseCompatAssetsCache(text, {layers[0]}));
+    CHECK_FALSE(parseCompatAssetsCache(text, {layers[0], layers[1], {"mc2x-compat", {1, 1}}}));
+
+    CHECK_FALSE(parseCompatAssetsCache("", layers));
+    CHECK_FALSE(parseCompatAssetsCache("MC2COMPATASSETS 0\n" + text.substr(text.find('\n') + 1), layers));
+    CHECK_FALSE(parseCompatAssetsCache(text.substr(0, text.size() - 5), layers));   // truncated mid-list
+    CHECK_FALSE(parseCompatAssetsCache(text + "extra\n", layers));
+    auto miscounted = text;
+    miscounted.replace(miscounted.find("models 1"), 8, "models 2");
+    CHECK_FALSE(parseCompatAssetsCache(miscounted, layers));
 }

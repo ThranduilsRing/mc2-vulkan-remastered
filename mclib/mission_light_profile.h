@@ -31,6 +31,15 @@ inline float moverNightFade(float darkness, float moonLum, float ambientLum)
     // half its darkening on screen (measured mc2_10: predicted 31% -> seen 18%).
     return 0.5f * std::clamp(darkness, 0.0f, 1.0f) * std::clamp(ambientShare, 0.35f, 0.65f);
 }
+// The ONE night moon-shadow strength (owner 12-05: "bare minimum moon shadows, a faint hint, not a dark shape"): the share of the
+// day shadow darkness every directional sun/moon shadow keeps at full night (terrain, props, mechs, vehicles, trees, water; ray-traced
+// and raster alike). Evening missions blend from the full day shadow toward it with the night factor.
+inline constexpr float kNightMoonShadowStrength = 0.20f;
+// The fade (0 = full day shadow, 1 = none) of a sun shadow at night factor `night01` (0 day .. 1 full night).
+inline float moonShadowFade(float night01, float strength = kNightMoonShadowStrength)
+{
+    return (1.0f - std::clamp(strength, 0.0f, 1.0f)) * std::clamp(night01, 0.0f, 1.0f);
+}
 // Receiver floor of a sun shadow with day floor `dayFloor` under that fade (mirrors mover_shadow.glsl moverShadowFloor).
 inline float moverShadowFloor(float dayFloor, float fade) { return dayFloor + (1.0f - dayFloor) * fade; }
 

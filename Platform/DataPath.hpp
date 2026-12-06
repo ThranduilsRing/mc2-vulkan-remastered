@@ -53,7 +53,7 @@ std::string ResolveDataPath(std::string_view path);
 std::FILE* OpenData(const char* path, const char* mode = "rb");
 std::ifstream OpenDataStream(const std::filesystem::path& path, std::ios::openmode mode = std::ios::in);
 
-// Stock files the game cannot start without, relative to `root`, that are absent (empty = complete).
+// Stock files or content sources the game cannot start without, relative to `root`, that are absent (empty = complete).
 // Names are matched case-insensitively on POSIX.
 std::vector<std::string> MissingStockFiles(const std::filesystem::path& root);
 // One readable message naming the install folder and the missing files.

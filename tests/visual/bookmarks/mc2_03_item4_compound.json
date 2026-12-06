@@ -1,0 +1,75 @@
+{
+  "schema_v": 1,
+  "mission": "mc2_03",
+  "_note": "fog-shadow-fix-2 item 4: the mc2_03 base compound (HQ + radar tower, middle lookout tower type 28, turrets, walls; cluster ~(-1700,-1250) from the mission pak object list). Low-angle poses like the owner's screenshots.",
+  "bookmarks": [
+    {
+      "name": "item4_wide_s",
+      "pos": [
+        -1700.0,
+        -1250.0,
+        190.0
+      ],
+      "rot": 167.5,
+      "proj": 20.0,
+      "alt": 900.0,
+      "covers": [
+        "mc2_03 base compound",
+        "HQ",
+        "radar tower",
+        "turrets"
+      ]
+    },
+    {
+      "name": "item4_wide_n",
+      "pos": [
+        -1700.0,
+        -1250.0,
+        190.0
+      ],
+      "rot": 347.5,
+      "proj": 20.0,
+      "alt": 900.0,
+      "covers": [
+        "mc2_03 base compound",
+        "HQ",
+        "radar tower",
+        "turrets"
+      ]
+    },
+    {
+      "name": "item4_close_s",
+      "pos": [
+        -1700.0,
+        -1250.0,
+        190.0
+      ],
+      "rot": 167.5,
+      "proj": 24.0,
+      "alt": 500.0,
+      "covers": [
+        "mc2_03 base compound",
+        "HQ",
+        "radar tower",
+        "turrets"
+      ]
+    },
+    {
+      "name": "item4_close_e",
+      "pos": [
+        -1700.0,
+        -1250.0,
+        190.0
+      ],
+      "rot": 77.5,
+      "proj": 24.0,
+      "alt": 500.0,
+      "covers": [
+        "mc2_03 base compound",
+        "HQ",
+        "radar tower",
+        "turrets"
+      ]
+    }
+  ]
+}

@@ -551,6 +551,13 @@ TERRAIN_LAYER_PAYLOAD = [
     "data/terrain_layers/grass_turf_normal.ktx2",     # GRASS-GROUND-NORMAL (cook_grass_turf.py), detail-normal layer 1
     "data/terrain_layers/dirt_sand_normal.ktx2",       # TERRAIN-NORMAL-UNIFORM (cook_dirt_sand.py), detail-normal layer 2
     "data/terrain_layers/forest_floor_normal.ktx2",    # TERRAIN-NORMAL-UNIFORM (cook_forest_floor.py), optional detail-normal layer 6
+    "data/terrain_layers/beach_sand_normal.ktx2",      # SHORELINE-SAND-1 (cook_beach_sand.py), optional detail-normal layer 7 (needs layer 6)
+    # TERRAIN-BAKE: baked ground detail (tools/mc2texcook/bake_terrain_detail.py); all ten or none, source set G:/mc2-release-inputs/terrain-detail-bake-r3/baked
+    "data/terrain_layers/baked/grass_L.ktx2", "data/terrain_layers/baked/dirt_L.ktx2",
+    "data/terrain_layers/baked/rock_L.ktx2", "data/terrain_layers/baked/forest_L.ktx2",
+    "data/terrain_layers/baked/grass_D.ktx2", "data/terrain_layers/baked/dirt_D.ktx2",
+    "data/terrain_layers/baked/rock_D.ktx2", "data/terrain_layers/baked/forest_D.ktx2",
+    "data/terrain_layers/baked/grass_F.ktx2", "data/terrain_layers/baked/dirt_F.ktx2",
 ]
 
 # The two concrete/road detail KTX2s are generated, not tracked (about 1.4 MB each): cooked on demand at deploy time when absent.
@@ -846,6 +853,15 @@ def backfill_pilot_portraits(src_root, target):
 
 def ensure_forest_floor(src_root, cooker=subprocess.run):
     _ensure_cooked_normal(src_root, FOREST_FLOOR_COOK, FOREST_FLOOR_REL, "forest floor normal", cooker, FOREST_FLOOR_SRC)
+
+
+# SHORELINE-SAND-1: the beach sand layer (detail-normal array layer 7: normal + grain luma) from CC0 Poly Haven sand_01, same ground dir as the grass turf.
+BEACH_SAND_COOK = "tools/mc2texcook/cook_beach_sand.py"
+BEACH_SAND_REL = "data/terrain_layers/beach_sand_normal.ktx2"
+
+
+def ensure_beach_sand(src_root, cooker=subprocess.run):
+    _ensure_cooked_normal(src_root, BEACH_SAND_COOK, BEACH_SAND_REL, "beach sand normal", cooker)
 
 # EXAMPLE-MODS-1: worked example checkbox mods, source-tracked under
 # examples/mods/. Ship to <target>/mods/<id>/ so the launcher enumerates them
@@ -2075,6 +2091,7 @@ def enumerate_payload(src_root, build_dir, exe_name, pdb_name,
     ensure_grass_turf(src_root)
     ensure_dirt_sand(src_root)
     ensure_forest_floor(src_root)
+    ensure_beach_sand(src_root)
     for rel in TERRAIN_LAYER_PAYLOAD:
         p = os.path.join(src_root, rel)
         if not os.path.isfile(p):

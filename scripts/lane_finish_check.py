@@ -185,14 +185,20 @@ def baseline_check(root, base, kind, ids):
         return old, tree, str(saved)
 
 
-def check(root=ROOT):
+def default_base(root):
+    """The branch lanes merge into: lane_merge.merge_target is the one place that names it."""
+    from lane_merge import merge_target
+    return merge_target(str(root))
+
+
+def check(root=ROOT, base_ref=None):
     def git(*args):
         return console_child.run_console(subprocess.check_output, ['git', '-C', str(root), *args], text=True).strip()
     tip = git('rev-parse', 'HEAD')
     if git('status', '--porcelain', '--untracked-files=no'):
         print('lane_finish_check: NEW: commit tracked changes before checking the final tip')
         return 1
-    base = git('merge-base', tip, 'claude/play-1113')
+    base = git('merge-base', tip, base_ref or default_base(root))
     proof = Path(PROOF_ROOT) / root.name / 'finish' / tip
     rows = []
     started = time.monotonic()
@@ -229,4 +235,8 @@ def check(root=ROOT):
 
 
 if __name__ == '__main__':
-    raise SystemExit(check())
+    import argparse
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--base', help='branch or commit whose merge-base with HEAD decides which failures are inherited '
+                                       '(default: the merge target lane_merge names)')
+    raise SystemExit(check(base_ref=parser.parse_args().base))

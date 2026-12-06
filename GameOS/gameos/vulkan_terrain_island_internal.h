@@ -220,7 +220,6 @@ struct TerrainIsland : mc2vk::IslandState {
     // which reuses the same terrain program + GL state, just a different VAO/attribs.
     mc2vk::OwnedPipeline        skirtPipe;
     mc2vk::OwnedShaderModule    skirtVert;
-    mc2vk::OwnedShaderModule    skirtFrag;
 
     // VK-owned snapshot of the GL height SSBO (binding 23 -> here binding 1).
     mc2vk::OwnedBuffer      heightBuf;

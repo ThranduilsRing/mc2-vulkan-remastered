@@ -67,7 +67,7 @@ per-axis `--all` audit modes and standalone capstone command no longer exist.
 - docs/render-backend-seams/gpu-buffer-owner-recon-1.md (archived 2026-10-11, E:/mc2-archive-2026-10/docs/cull-wave1-docs-2026-10-11.tar.gz) + `gpu-buffer-wrapper-design-1.md` — buffer-lifetime master inventory + `GpuRingBuffer<N>` design (extend, don't duplicate)
 - `docs/render-backend-seams/vulkan-readiness-audit-1.md` — prior readiness audit (the % baseline this arc moves)
 - `docs/render-backend-seams/opengl-correctness-ledger-1.md` — GLSTATE/texunit correctness ledger
-- `docs/engine-standalone-seams.md` — EngineView/ViewUniforms/PipelineRegistry/RenderResourceRegistry seams
+- `docs/archive/engine-standalone-seams.md` — EngineView/ViewUniforms/PipelineRegistry/RenderResourceRegistry seams
 - `docs/superpowers/specs/2026-05-22-renderworld-boundary-spec.md` — SSBO slots 8-20, M1-M6 (FULL)
 - `docs/superpowers/specs/2026-04-26-render-contract-{registry,f3-mrt}-design.md` — GBuffer1 contract design
 - `docs/superpowers/specs/2026-06-04-trackv-render-contract-checklist.md` — all-dimension compliance checklist
@@ -111,7 +111,7 @@ A DAG keyed off either enum today is wrong: `RenderPassId` omits the entire post
 
 The original "fastest sane sequence" assumed several already-done slices. Corrected:
 
-1. **RENDER-CONTRACT-INDEX-1** ← *this doc* (DONE 2026-06-22). Also folded: RENDERPASS-ENUM-RECON-1 (below) and the RenderWorld/API-spine modern-vs-legacy routing (now in `docs/engine-standalone-seams.md` + `docs/render-contract.md`).
+1. **RENDER-CONTRACT-INDEX-1** ← *this doc* (DONE 2026-06-22). Also folded: RENDERPASS-ENUM-RECON-1 (below) and the RenderWorld/API-spine modern-vs-legacy routing (now in `docs/archive/engine-standalone-seams.md` + `docs/render-contract.md`).
 2. **SHADER-SAMPLER-BINDING-MANIFEST-1** -- RETIRED with the GL renderer; see `sampler-unit-occupancy.md`.
 3. **RENDER-PASS-DAG-CONTRACT-1** — widen `RenderPassId` to cover the 10 orphans (append-only before `_SentinelLast`, update table + static_assert same commit); add `PassIdentity→RenderPassId` mapping fn (keep PassIdentity — 10 live callsites); add load/store + layout + `dependsOn[]` fields to `RenderPassContract`; emit ordered `kFramePassOrder[]` with the shadow-before-geometry edge; cross-ref (don't merge yet) `PassStateContract` blend/depth/MRT.
 4. **GPU-UPDATE-BUFFER-COUNTER-1** — measurement-only, reuse `g_mc2HitchAccum`, gate `MC2_GPUBUF_COUNTER`, HUD pilot. Byte-identical output; tier1 5/5 is the gate.

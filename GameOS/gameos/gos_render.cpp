@@ -1,9 +1,11 @@
 #include "Platform/Memory.hpp"
 #include "gos_render.h"
+#include "window_mode.h"
 #include "loading_pump_meter.h"
 #include "load_scope.h"
 #include "gos_smoke.h"
 #include "mc2fmt.h"
+#include "utils/Image.h"
 
 #ifdef PLATFORM_WINDOWS
 #include "Platform/win32/NativeWindow.hpp"
@@ -516,7 +518,10 @@ RenderWindow* create_window(const char* pwinname, int width, int height, bool wi
             if (windowed)
                 winFlags |= SDL_WINDOW_RESIZABLE;
         }
-        SDL_SetHintWithPriority(SDL_HINT_WINDOW_ACTIVATE_WHEN_SHOWN, "0", SDL_HINT_OVERRIDE);
+        // A player launch is activated like any application; only an unattended
+        // run is shown without taking the foreground from the user's work.
+        SDL_SetHintWithPriority(SDL_HINT_WINDOW_ACTIVATE_WHEN_SHOWN,
+            (gos_UnattendedRunRequested() || gos_NoUserPresentRequested()) ? "0" : "1", SDL_HINT_OVERRIDE);
 
         // NOFOCUS-HARDEN-1: geometry correct AT CREATION, not repaired after.
         // HIDDEN + explicit offscreen origin means the HWND is never mapped to
@@ -536,6 +541,20 @@ RenderWindow* create_window(const char* pwinname, int width, int height, bool wi
         }
         window = SDL_CreateWindow(pwinname ? pwinname : "--", width, height, winFlags | SDL_WINDOW_HIDDEN)
         ; if (window) SDL_SetWindowPosition(window, winX, winY);
+#ifndef PLATFORM_WINDOWS
+        // Windows takes the icon from mc2.exe's resource (res/mc2.rc.in); the Linux tarball ships icons/mc2.png beside the binary.
+        if (window) {
+            Image icon;
+            const std::string iconPath = std::string(SDL_GetBasePath() ? SDL_GetBasePath() : "") + "icons/mc2.png";
+            if (icon.loadPNG(iconPath.c_str()) && icon.getFormat() == FORMAT_RGBA8) {
+                if (SDL_Surface* surface = SDL_CreateSurfaceFrom(icon.getWidth(), icon.getHeight(), SDL_PIXELFORMAT_RGBA32,
+                                                                 icon.getPixels(), icon.getWidth() * 4)) {
+                    SDL_SetWindowIcon(window, surface);   // SDL copies the pixels
+                    SDL_DestroySurface(surface);
+                }
+            }
+        }
+#endif
 
         // ISSUE-49 verification diag (existing MC2_RES_DIAG gate): one boot
         // line proving whether the OS window carries the resizable flag.
@@ -650,7 +669,8 @@ bool set_window_fullscreen(RenderWindowHandle rw_handle, bool fullscreen)
         fullscreen = false;
     }
 
-    g_fullscreen_pending = fullscreen && !mc2::platform::WindowOwnsForeground(rw->window_);
+    g_fullscreen_pending = should_defer_fullscreen(fullscreen, mc2::platform::WindowOwnsForeground(rw->window_),
+        gos_UnattendedRunRequested() || gos_NoUserPresentRequested());
     if (g_fullscreen_pending)
         return true;
 

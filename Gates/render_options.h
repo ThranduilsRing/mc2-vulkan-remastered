@@ -45,7 +45,8 @@ struct RenderOptions {
     int shadowQuality = 2; // 0 Potato, 1 Medium, 2 High
     bool rtSunShadows = true; // near-field opaque prop sun contacts; raster fallback
     bool rtTreeShadows = true;
-    int baseQuality = 2;   // 0 Potato, 1 Low, 2 Medium/High; bandwidth/ALU budget
+    bool rtLampShadows = true; // night lamps without a shadow-map tile cast ray-traced shadows (needs rtSunShadows)
+    int baseQuality = 2;  // 0 Potato, 1 Low, 2 Medium/High; bandwidth/ALU budget
     bool shorelineLegacySuppress = true;    // suppress the legacy shoreline post pass
     int waterReflections = 2; // 0 Off, 1 Sky only, 2 Half-res; spatial, no history
     int reflectionQuality = 3; // 0 sky only, 1 Low and 2 Medium baked reflection, 3 High live full-res planar
@@ -97,7 +98,7 @@ struct RenderOptions {
     bool propSpecularAA = true;
     // Scene resolution relative to the output (0.5..1), upscaled spatially with a native-resolution HUD. 1 = native; the Low preset renders below
     // native so an integrated GPU keeps its frame rate. Applies after a restart.
-    float renderScale = 1.0f;
+    float renderScale = 1.0f;   // macOS default scale stays 1.0 until the owner decides
     bool operator==(const RenderOptions&) const = default;
 };
 
@@ -133,6 +134,7 @@ inline constexpr Option kOptions[] = {
     detail::longOpt ("ShadowQuality", &RenderOptions::shadowQuality, 0, 2),
     detail::boolOpt ("RtSunShadows", &RenderOptions::rtSunShadows),
     detail::boolOpt ("RtTreeShadows", &RenderOptions::rtTreeShadows),
+    detail::boolOpt ("RtLampShadows", &RenderOptions::rtLampShadows),
     detail::longOpt ("BaseQuality", &RenderOptions::baseQuality, 0, 2),
     detail::longOpt ("WaterReflections", &RenderOptions::waterReflections, 0, 2),
     detail::longOpt ("ReflectionQuality", &RenderOptions::reflectionQuality, 0, 3),
@@ -279,6 +281,8 @@ struct Reject {
 // MC2_OPTIONS_OVERRIDE grammar: "Key=Value,Key=Value" with the options.cfg key names (any case). Used by the smoke matrices and capture drivers to run
 // one setting differently without editing the install's options.cfg. Returns the number of accepted entries; each rejected entry (unknown
 // key, garbage, out of range) is appended to `rejects` and changes nothing.
+// AutoQuality=1 is not a setting: it asks a harness run (which normally keeps its explicit options) to also run the automatic graphics pick.
+inline bool g_autoQualityForced = false;
 inline int applyOverrides(RenderOptions& o, std::string_view spec, std::vector<Reject>& rejects,
                           long* gameRulesAI = nullptr) {
     int accepted = 0;
@@ -290,6 +294,11 @@ inline int applyOverrides(RenderOptions& o, std::string_view spec, std::vector<R
         const std::size_t eq = item.find('=');
         const std::string_view key = detail::trim(item.substr(0, eq));
         const std::string_view val = (eq == std::string_view::npos) ? std::string_view{} : item.substr(eq + 1);
+        if (detail::equalsNoCase(key, "AutoQuality")) {
+            g_autoQualityForced = detail::trim(val) == "1";
+            ++accepted;
+            continue;
+        }
         if (detail::equalsNoCase(key, "GameRulesAI")) {
             const auto value = detail::trim(val);
             long ai = 0;
@@ -374,14 +383,39 @@ inline bool buildingArtArgument(std::string_view argument) {
 
 inline std::string g_activeOverrides;
 inline long g_quickstartAI = 0;
+
+// The graphics card the renderer picked, published once by the Vulkan device init (known=false before it, and in tools with no device).
+// type is the VkPhysicalDeviceType value: 0 other, 1 integrated, 2 discrete, 3 virtual, 4 CPU/software.
+struct DeviceInfo {
+    bool known = false;
+    std::string name;
+    int type = 0;
+    unsigned long long vramBytes = 0;   // device-local memory
+    bool unifiedMemory = false;         // integrated/software device, or one heap shared with the host
+    bool rayQuery = false;              // inline ray queries usable (what every RT option needs)
+};
+inline DeviceInfo g_device;
+inline bool rtSupported(const DeviceInfo& d = g_device) { return !d.known || d.rayQuery; }
+// Ray-traced options need ray queries: without them they are forced off in everything the game reads, at every launch. The saved value is
+// never edited by this (the options screen restores it on save), so moving the install to an RT card brings the player's choice back.
+inline void clampToDevice(RenderOptions& o, const DeviceInfo& d = g_device) {
+    if (!rtSupported(d)) { o.rtSunShadows = false; o.rtTreeShadows = false; }
+}
 inline void publish(const RenderOptions& o) {
     auto effective = o;
     std::vector<Reject> rejects;
     applyOverrides(effective, g_activeOverrides, rejects);
+    clampToDevice(effective);
     if (g_buildingArtCommandLine >= 0) effective.remasteredBuildings = g_buildingArtCommandLine != 0;
     if (g_published && !(g_current == effective)) g_publishChanged = true;
     g_current = effective;
     g_published = true;
+}
+// Called once the device is picked: records it and applies the device limits to what is already published (no stale-reader noise).
+inline void setDevice(DeviceInfo d) {
+    d.known = true;
+    g_device = std::move(d);
+    clampToDevice(g_current);
 }
 inline int  earlyReads() { return g_earlyReads; }
 inline bool publishChangedValues() { return g_publishChanged; }

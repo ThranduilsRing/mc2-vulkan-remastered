@@ -19,6 +19,7 @@ MissionBegin:
 #include"aanim.h"
 #include"abl.h"
 #include <memory>
+#include "deferred_steps.h"
 #include <string>
 
 class LogisticsScreen;
@@ -123,6 +124,20 @@ class MissionBegin
 
 		void						setUpMultiplayerLogisticsScreens();
 		void						buildScreens();
+
+		// Startup: the logistics screens (mission selection .. load screen) are not needed by the intro movie or the main menu, so
+		// begin() may leave them pending and the splash frames build one per frame behind the movie. Every other entry point calls
+		// ensureScreens() first, which finishes whatever is left synchronously (a no-op once built).
+		static constexpr int			kScreenBuildSteps = 7;
+		bool						buildScreenStep( int step );	// false: a layout file failed to open, the build stops (as the one-shot did)
+		void						finishScreens();
+		mc2::DeferredSteps			screenBuild;
+		int							splashFramesSeen = 0;
+	public:
+		// Build every pending logistics screen now (see above). Cheap when nothing is pending.
+		void						ensureScreens();
+		bool						screensAreDeferred() const { return screenBuild.pending(); }
+	private:
 
 		//-----------------------------------------------
 		// Tutorial Data

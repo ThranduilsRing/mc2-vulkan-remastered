@@ -12,7 +12,7 @@
 1	GameOS/gameos/vulkan_water_island_images.cpp
 1	Gates/render_options_cfg.h
 3	GuiRuntime/PlayerFrontEnd.cpp
-4	GuiRuntime/PlayerSettings.h
+5	GuiRuntime/PlayerSettings.h
 2	GuiRuntime/TuneMode.cpp
 2	GuiRuntime/UiScript.cpp
 3	Platform/posix/System.cpp

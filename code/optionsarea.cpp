@@ -9,10 +9,14 @@ OptionsArea.cpp			: Implementation of the OptionsArea component.
 \*************************************************************************************************/
 
 #include"optionsarea.h"
+#include "RenderCore/DisplayFit.h"
+#include <vector>
 #include "Gates/gate.h"
+#include "model_override_registry.h"
 #include "Gates/gate_cold.h"   // str<>()
 #include "../GuiRuntime/GuiRuntime.h"
 #include "../GuiRuntime/PlayerFrontEnd.h"
+#include "../GuiRuntime/AutoQuality.h"
 #include"prefs.h"
 #include"inifile.h"
 #include"userinput.h"
@@ -450,10 +454,14 @@ void OptionsGraphics::init(long xOffset, long yOffset)
     // so every WxH showed up ~4x in the combo. Keep the first occurrence of
     // each WxHxbpp (SDL lists highest refresh first); numResolutionModes ends
     // up as the UNIQUE count and stays in sync with the combo indices.
+    // Hide sizes the display cannot show (a DCI 4096x2160 mode on a 3840x2160 desktop). Filtered when the screen opens.
+    int deskW = 0, deskH = 0;
+    if ( !gos_GetDesktopDisplaySize(displayIndex, &deskW, &deskH) ) deskW = deskH = 0;
     int unique = 0;
     for ( int i = 0; i < num_modes; i++ ) {
         ResModes m;
         gos_GetDisplayModeByIndex(displayIndex, i, &m.xRes, &m.yRes, &m.bitDepth);
+        if ( !mc2::displayfit::fits(m.xRes, m.yRes, deskW, deskH) ) continue;
         bool dup = false;
         for ( int j = 0; j < unique; j++ ) {
             if ( resolutionModes[j].xRes == m.xRes &&
@@ -468,6 +476,7 @@ void OptionsGraphics::init(long xOffset, long yOffset)
         ++unique;
     }
     numResolutionModes = unique;
+    desktopW = deskW; desktopH = deskH;
 
     /*
 	for ( int i = IDS_RESOLUTION0; i < IDS_RESOLUTION9 + 1; i++ )
@@ -714,7 +723,9 @@ void OptionsGraphics::drawPanel()
 		}
 		else
 		{
-			const gp::Preset active = gp::detectPreset(opts, toggles);
+			namespace aq = mc2::options::autoquality;
+			const aq::Shown shown = aq::shownPreset(opts, toggles, mc2::options::g_device);
+			const gp::Preset active = shown.preset;
 			ImGui::AlignTextToFramePadding();
 			ImGui::TextUnformatted("PRESETS");
 			const float bw = 62.f * kx;
@@ -730,9 +741,21 @@ void OptionsGraphics::drawPanel()
 					changed = true;
 				}
 				ImGui::PopStyleColor(2);
-				if (ImGui::IsItemHovered())
+				if (ImGui::IsItemHovered() && on && i == 3 && shown.textureAuto)
+					help = "Ultra with texture quality on Auto, which picks the highest texture level that fits this card's video memory.";
+				else if (ImGui::IsItemHovered())
 					help = i < 4 ? "Sets every quality and effect option below at once. Resolution, frame rate and display choices are not changed."
 					             : "Shown when your options do not match a preset exactly.";
+			}
+			// An automatic choice says so until the player saves a setting from this screen.
+			if (aq::g_chosen.active && active == aq::g_chosen.pick.preset)
+			{
+				ImGui::SameLine(0.f, 6.f * kx);
+				ImGui::AlignTextToFramePadding();
+				ImGui::TextColored(amberDim, "chosen for your card");
+				if (ImGui::IsItemHovered())
+					help = shown.textureAuto ? "Ultra (textures: Auto), chosen for your graphics card. Pick any preset or change a row to make your own choice."
+					                         : "Chosen for your graphics card. Pick any preset or change a row to make your own choice.";
 			}
 			pageButton();
 		}
@@ -826,11 +849,22 @@ void OptionsGraphics::drawPanel()
 					const gp::Row& row = gp::kRows[i];
 					if (static_cast<int>(row.section) != sec)
 						continue;
+					if (std::string_view(row.key) == "UpdatedTrees" && !ModelOverrideRegistry::instance().hasTreeModels())
+						continue;   // no tree models installed: the option would change nothing
 					beginRow(row.label, row.help);
 					if (row.ctl == gp::Ctl::Check)
 					{
 						bool v = gp::rowValue(row, opts, toggles) != 0;
+						const bool unsupported = gp::rowNeedsRayTracing(row) && !mc2::options::rtSupported();
+						if (unsupported) ImGui::BeginDisabled();
 						if (ImGui::Checkbox("##v", &v)) { gp::setRowValue(row, opts, toggles, v ? 1 : 0); changed = true; }
+						if (unsupported)
+						{
+							ImGui::EndDisabled();
+							ImGui::SameLine();
+							ImGui::TextColored(amberDim, "not supported by this graphics card");
+							if (ImGui::IsItemHovered() || ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) help = "Not supported by this graphics card.";
+						}
 					}
 					else if (row.ctl == gp::Ctl::Choice)
 					{
@@ -1025,6 +1059,17 @@ void OptionsGraphics::reset(const CPrefs& newPrefs)
         }
     }
 
+    if(index==-1 && desktopW > 0) {
+        // The saved size is not offered here (bigger than the display): show the size the game actually runs at.
+        std::vector<mc2::displayfit::Mode> offered;
+        for(int i=0;i<numResolutionModes;++i) offered.push_back({resolutionModes[i].xRes, resolutionModes[i].yRes, resolutionModes[i].bitDepth});
+        const auto pick = mc2::displayfit::chooseStartup(newPrefs.resolutionX, newPrefs.resolutionY, offered, desktopW, desktopH);
+        for(int i=0;i<numResolutionModes;++i)
+            if(resolutionModes[i].xRes == pick.w && resolutionModes[i].yRes == pick.h && resolutionModes[i].bitDepth == newPrefs.bitDepth) { index = i; break; }
+        if(index==-1)
+            for(int i=0;i<numResolutionModes;++i)
+                if(resolutionModes[i].xRes == pick.w && resolutionModes[i].yRes == pick.h) { index = i; break; }
+    }
     resolutionList.SelectItem(index==-1 ? 0 : index);
 
     /*

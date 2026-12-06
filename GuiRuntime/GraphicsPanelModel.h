@@ -52,6 +52,7 @@ inline constexpr Row kRows[] = {
     {Section::Quality, "Shadow quality", "Resolution and range of sun shadows. Applies after a restart.", Ctl::Choice, "ShadowQuality", nullptr, &RenderOptions::shadowQuality, nullptr, nullptr, 0, 3, {"Low", "Medium", "High"}},
     {Section::Quality, "Ray-traced sun shadows", "Sharp contact shadows under nearby props. Falls back to raster shadows on hardware without ray tracing.", Ctl::Check, "RtSunShadows", &RenderOptions::rtSunShadows},
     {Section::Quality, "Ray-traced tree shadows", "Nearby tree shadows follow moving leaves. Uses ray-traced sun shadows when supported.", Ctl::Check, "RtTreeShadows", &RenderOptions::rtTreeShadows},
+    {Section::Quality, "Ray-traced lamp shadows", "At night, buildings, props and mechs block street, pole and building lamps. Uses ray-traced sun shadows when supported.", Ctl::Check, "RtLampShadows", &RenderOptions::rtLampShadows},
     {Section::Quality, "Rendering budget", "How much memory bandwidth and shader work the scene may use.", Ctl::Choice, "BaseQuality", nullptr, &RenderOptions::baseQuality, nullptr, nullptr, 0, 3, {"Potato", "Low", "Normal"}},
     {Section::Quality, "Anti-aliasing", "SMAA is the default and has no motion smear. FSR native AA is temporal and may trail on fast movers.", Ctl::Choice, "SpatialAA", nullptr, &RenderOptions::spatialAA, nullptr, nullptr, 0, 5, {"Off", "SMAA", "FXAA", "CMAA2", "FSR native AA"}},
     {Section::Quality, "Sharpening", "Contrast-adaptive sharpening of the final image.", Ctl::Check, "PostCAS", &RenderOptions::postCas},
@@ -136,6 +137,9 @@ inline Preset detectPreset(const RenderOptions& r, const Toggles& t) {
     }
     return Preset::Custom;
 }
+
+// The ray-traced rows: forced off (and shown disabled) on a card without ray queries.
+inline bool rowNeedsRayTracing(const Row& row) { return row.rb == &RenderOptions::rtSunShadows || row.rb == &RenderOptions::rtTreeShadows; }
 
 // Value access for one row, as an int (bool rows 0/1). Sliders use the float member directly.
 inline int rowValue(const Row& row, const RenderOptions& r, const Toggles& t) {

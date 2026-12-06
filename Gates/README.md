@@ -3,7 +3,7 @@
 The typed gate table: every `MC2_*` environment variable the engine reads is a row in `gate_table.cpp`, and code reads it by registered name.
 
 - Read: `gate::get<"MC2_X">()` (`gate.h`); a name that is not in the table does not compile.
-- Regenerate the derived files and check the table: `py -3 tools/gate_gen.py` / `py -3 tools/gate_gen.py --check`.
+- Regenerate the derived files and check the table: `py -3 tools/gate_gen.py --sync-verified`, then `py -3 tools/gate_gen.py --check`.
 
 ## Setting a gate from a test driver or tool
 

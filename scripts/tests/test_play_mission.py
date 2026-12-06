@@ -217,3 +217,15 @@ def test_scripted_move_progressed_then_killed_passes(monkeypatch):
     rows = [(0, *_SPAWN, 0, 0, 0), (4, -6000.0, -1900.0, 0, 3, 60), (8, -5800.0, -1700.0, 0, 7, 60),
             (10, -5800.0, -1700.0, 4, -1, 0)]
     assert driver.check_waypoints(_mover_log(rows), "t", "stock", 1200)
+
+
+def test_scripted_move_guard_units_that_die_holding_pass_but_others_do_not(monkeypatch):
+    """mc2_17 guards hold their post until the retreat order; the same death on any other unit is still a stall."""
+    guard = [(0, *_SPAWN, 0, 0, 0), (6, *_SPAWN, 0, 0, 0), (9, *_SPAWN, 4, -1, 0)]
+    row = (33, "Highlander (guard)", *_SPAWN, -5312, -1216)
+    monkeypatch.setitem(driver.ISSUE_10_WAYPOINTS, "t", [row])
+    assert not driver.check_waypoints(_mover_log(guard), "t", "stock", 1200)
+    monkeypatch.setitem(driver.HOLDING_GUARD_PARTS, "t", (33,))
+    assert driver.check_waypoints(_mover_log(guard), "t", "stock", 1200)
+    survivor = guard[:2]  # a guard still alive at the deadline never reached its waypoint
+    assert not driver.check_waypoints(_mover_log(survivor), "t", "stock", 1200)

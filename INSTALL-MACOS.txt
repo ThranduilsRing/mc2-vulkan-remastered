@@ -1,5 +1,9 @@
-MechCommander 2 - Remastered (Vulkan), macOS Apple Silicon beta
-===============================================================
+MechCommander 2 - Remastered (Vulkan), macOS Apple Silicon: EXPERIMENTAL
+========================================================================
+
+EXPERIMENTAL: this Mac build is an unsupported preview. It runs, but expect rough edges
+(unsigned, no .app bundle, performance depends on the Mac). Please report what you find.
+
 
 REQUIREMENTS
 ------------
