@@ -83,7 +83,8 @@ TEST_CASE("ppc arcs: indices in range, arcs deterministic per travelled slice, c
     CHECK(c.numVerts == kCoreVerts);
     CHECK(c.color[0][3] == 0.0f);
     CHECK(c.color[2][3] == 1.0f);
-    CHECK(c.color[4][3] == 0.0f);
+    CHECK(c.color[4][3] == doctest::Approx(0.9f));
+    CHECK(c.color[6][3] == 0.0f);   // trail end
     const float same[3] = {1, 2, 3};
     buildArcs(c, same, same, 1, 1, 1, 1, 0u, rgb);
     CHECK(c.numVerts == 0);   // degenerate bolt draws nothing
