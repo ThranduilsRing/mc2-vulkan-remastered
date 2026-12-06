@@ -50,6 +50,11 @@ struct Session {
 	TickInput cur;           // what THIS sim tick consumes: live input, or the replay journal row
 	bool wantToggle = false, wantView = false;
 	bool prevJump = false, jumpPending = false;
+	bool collided = false;      // the sim stopped the mech at an impassable cell this tick
+	bool blocked = false;       // stopped by something: throttle dropped, legs stand, HUD says BLOCKED until the pilot lets go of W or turns
+	int stalled = 0;            // consecutive ticks wanting to move without translating
+	int lastGesture = 0;
+	long hintsUntil = 0;        // H brings the full hint list back until this tick
 	long possessTick = 0;   // sim tick of the last possession: the full control hints show for its first seconds
 	bool prevToggleKey = false, prevViewKey = false;
 	long tick = 0;
@@ -494,6 +499,7 @@ void sampleFrameInput() {
 		for (int i = 0; i < 4; ++i) s_prevT[i] = nowT[i];
 	}
 	in.jump = userInput->getKeyDown(KEY_J);
+	{ static bool s_hPrev = false; const bool hNow = userInput->getKeyDown(KEY_H); if (hNow && !s_hPrev) g.hintsUntil = g.tick + 1800; s_hPrev = hNow; }   // UI only: not sim state, not journaled
 	g.held = in;
 }
 
@@ -543,7 +549,8 @@ void simTickBegin() {
 			loadGroups(m);
 			g.camValid = false;
 			g.view = View::Chase;
-			mc2::fmt::print_out("[PILOT v1] tick={} event=possess part={} jets={}\n", g.tick, m->getPartId(), m->canJump() ? 1 : 0);
+			mc2::fmt::print_out("[PILOT v1] tick={} event=possess part={} jets={} canRun={} maxMps={:.2f} walkMps={:.2f} runMps={:.2f} wupm={:.2f}\n", g.tick, m->getPartId(), m->canJump() ? 1 : 0, m->canRun() ? 1 : 0, m->calcMaxSpeed(),
+				m->getAppearance() ? m->getAppearance()->getVelocityOfGesture(GestureWalk) : -1.0f, m->getAppearance() ? m->getAppearance()->getVelocityOfGesture(GestureRun) : -1.0f, worldUnitsPerMeter);
 		}
 	}
 	if (g.relMech && g.relTicks > 0 && (--g.relTicks % 25) == 0)
@@ -603,9 +610,14 @@ void simTickBegin() {
 		g.prevFire = g.cur.held.fireGroups;
 	}
 	if (g.mech)
-		mc2::fmt::print_out("[PILOT v1] tick={} pos={:.1f},{:.1f} rot={:.1f} torso={:.1f} thr={:.2f}\n", g.tick,
-			g.mech->getPosition().x, g.mech->getPosition().y, g.mech->getRotation(), g.state.torsoDeg, g.state.throttle);
+		mc2::fmt::print_out("[PILOT v1] tick={} pos={:.1f},{:.1f} rot={:.1f} torso={:.1f} thr={:.2f} spd={:.2f} gest={} blk={}\n", g.tick,
+			g.mech->getPosition().x, g.mech->getPosition().y, g.mech->getRotation(), g.state.torsoDeg, g.state.throttle, actualMps(g.mech, 1.0f / 30.0f), g.lastGesture, g.blocked ? 1 : 0);
 }
+
+// Ground speed in metres per second: the mover's velocity is world units per sim frame.
+float actualMps(BattleMech* m, float dt) { return m ? glm::length(m->getVelocity()) / (std::max(dt, 1.0e-4f) * worldUnitsPerMeter) : 0.0f; }
+
+void noteBlocked(const BattleMech* m) { if (isPossessed(m)) g.collided = true; }
 
 bool takeJumpRequest(const BattleMech* m) {
 	if (!isPossessed(m) || !g.jumpPending) return false;
@@ -640,8 +652,22 @@ DriveOut driveStep(float turnRate, float torsoLimit, float torsoRate, float tors
 	g.pitchNorm = clamp01(g.pitchNorm - g.cur.mouseAccY * kMousePitchGain);
 	in.mouseY = g.pitchNorm;
 	if (g.shutdown) { in.fullStop = true; in.fullThrottle = false; in.throttleKey = 0.0f; }   // a shut-down mech coasts to a halt
+	{   // Blocked: the sim's collision stop, or no translation for a while although the throttle asks for it. Drop the setting and stand.
+		const bool wants = g.state.throttle != 0.0f && !g.shutdown && g.view != View::Tactical;
+		const bool stuck = stallStep(g.stalled, wants, actualMps(g.mech, dt));
+		if (g.collided || stuck) {
+			if (!g.blocked) mc2::fmt::print_out("[PILOT v1] tick={} event=blocked reason={} thr={:.2f}\n", g.tick, g.collided ? "collision" : "stall", g.state.throttle);
+			g.blocked = true; g.state.throttle = 0.0f; g.stalled = 0;
+		}
+		g.collided = false;
+		if (g.blocked) {
+			if ((in.throttleKey <= 0.0f && !in.fullThrottle) || in.setThrottle >= 0.0f || in.turn != 0.0f || in.fullStop) { g.blocked = false; g.state.throttle = 0.0f; }
+			else { in.throttleKey = 0.0f; in.fullThrottle = false; in.setThrottle = -1.0f; }
+		}
+	}
 	const Output o = step(g.state, in, c, dt);
-	return {o.gesture, o.throttlePct, o.rotate, o.rotateTorso};
+	g.lastGesture = o.gesture;
+	return {gestureFor(o.gesture, g.blocked), o.throttlePct, o.rotate, o.rotateTorso};
 }
 
 void updateCamera(GameCamera& cam) {
@@ -827,8 +853,9 @@ void drawHud(GameTacMap* radarSource) {
 		text(ImVec2(barX + bw - 96.0f * u, y + 2.0f * u), IM_COL32(255, 255, 255, 245), val);
 	};
 	char val[48];
-	const float spd = g.mech->getSpeed();
+	const float spd = actualMps(g.mech, 1.0f / 30.0f);   // m/s (the sim runs at 30 Hz)
 	std::snprintf(val, sizeof(val), "%.0f km/h", mpsToKph(spd));
+	if (g.blocked) text(ImVec2(bx + bw + 12.0f * u, by + 2.0f * u), IM_COL32(255, 90, 60, 250), "BLOCKED");
 	bar(by, std::fabs(g.state.throttle), IM_COL32(60, 180, 255, 210), g.state.throttle < 0.0f ? "REVERSE" : "THROTTLE", val);
 	{   // target speed the throttle asks for, and the top speed tick on the bar
 		const float runMps = g.mech->calcMaxSpeed();
@@ -850,7 +877,7 @@ void drawHud(GameTacMap* radarSource) {
 	if (!g.shutdown && hf > 0.8f) text(ImVec2(hx, by - 20.0f * u), IM_COL32(255, 80, 50, 240), "HEAT WARNING");
 	{   // Jump jets: the sim has no fuel or recharge model (a hop is allowed whenever the mech can jump and is not already in the air), so the gauge shows availability only.
 		const bool jets = g.mech->canJump(), air = g.mech->inJump;
-		text(ImVec2(hx, by + 60.0f * u), !jets ? IM_COL32(120, 130, 120, 200) : air ? IM_COL32(240, 170, 50, 240) : IM_COL32(90, 240, 120, 240), !jets ? "JUMP  NO JETS" : air ? "JUMP  IN FLIGHT" : "JUMP  READY  (J)");
+		text(ImVec2(bx + 90.0f * u, by + 30.0f * u), !jets ? IM_COL32(120, 130, 120, 200) : air ? IM_COL32(240, 170, 50, 240) : IM_COL32(90, 240, 120, 240), !jets ? "JUMP  NO JETS" : air ? "JUMP  IN FLIGHT" : "JUMP  READY  (J)");
 	}
 	const char* vn = g.view == View::Cockpit ? "COCKPIT" : "CHASE";
 	text(ImVec2(bx, by + 30.0f * u), IM_COL32(150, 255, 170, 230), vn);
@@ -904,17 +931,17 @@ void drawHud(GameTacMap* radarSource) {
 		}
 	}
 	// Control hints, bottom-right: the whole list for the first 25 s of a possession, then one reminder line.
-	const bool full = g.tick - g.possessTick < 750;
+	const bool full = g.tick - g.possessTick < 1800 || g.tick < g.hintsUntil;   // 60 s after possessing, and 60 s after each press of H
 	const bool jets = g.mech->canJump();
 	const char* lines[10]; int n = 0;
-	lines[n++] = "W / S  throttle up / down, reverse    A / D  turn legs left / right    mouse  twist + aim    X  stop    C  centre torso";
-	lines[n++] = "F8  release the mech        F7  change view";
+	lines[n++] = "W / S   throttle up / down (S reverses)";
+	lines[n++] = "A / D   turn legs      X  full stop"; lines[n++] = "Mouse or Q / E   twist torso, aim   C  centre"; lines[n++] = "F8  release     F7  view     H  all hints";
 	if (full) {
-		lines[n++] = "W holds the throttle (S past zero reverses)    Numpad 0-9  set throttle    A / D turn standing or moving";
-		lines[n++] = "Mouse or Q / E  twist the torso and aim";
-		lines[n++] = "Left / right / middle button  fire groups 1 / 2 / 3     G  group 4";
-		lines[n++] = "[ ]  pick weapon    1-4  weapon in/out of group    Shift+1-4  chain fire    Home  stock groups";
-		lines[n++] = "F  alpha strike (all weapons)     C  centre torso (hold)";
+		lines[n++] = "Numpad 0-9   set throttle";
+		lines[n++] = "T / R / Y / U   lock target";
+		lines[n++] = "LMB / RMB / MMB  groups 1 / 2 / 3   G  4";
+		lines[n++] = "[ ] pick weapon   1-4  in/out of group";
+		lines[n++] = "Shift+1-4  chain   Home  stock   F  alpha";
 		if (jets) lines[n++] = "J  jump jets";
 	} else if (jets) lines[n++] = "J  jump jets";
 	float tw = 0.0f;

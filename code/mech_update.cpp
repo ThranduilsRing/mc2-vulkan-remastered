@@ -254,6 +254,7 @@ long BattleMech::update (void)
 				newPosition = position;
 				vel = glm::vec3(0.0f);
 				setVelocity(vel);
+				mc2::pilot::noteBlocked(this);
 			}
 			if ((getMoveType() == MOVETYPE_AIR) &&
 				(newPosition.z < MapData::waterDepth))

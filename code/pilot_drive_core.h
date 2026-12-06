@@ -133,6 +133,16 @@ inline float targetSpeedMps(float setting, bool canRun, float walkMps, float run
 	if (g == kGestureReverse) return -walkMps * pct / 100.0f;
 	return 0.0f;
 }
+// A mech that wants to move but has not translated is stuck (fence, building, impassable cell, steep slope): after kStallTicks sim ticks
+// below kStallMps it counts as blocked, so the animation and the throttle setting stop instead of running on the spot.
+inline constexpr int kStallTicks = 75;
+inline constexpr float kStallMps = 0.3f;
+inline bool stallStep(int& stalled, bool wantsMove, float actualMps) {
+	if (!wantsMove || actualMps >= kStallMps) { stalled = 0; return false; }
+	return ++stalled >= kStallTicks;
+}
+// The gait the legs may play: what the throttle asks for unless the mech is blocked, then it stands.
+inline int gestureFor(int wanted, bool blocked) { return blocked ? kGestureStanding : wanted; }
 inline float mpsToKph(float mps) { return mps * 3.6f; }   // sim velocities are meters per second (mech_update.cpp)
 
 // Jump goal for the pilot's jump key: along the torso heading (hx,hy unit), as far as the reticle ray when it is nearer than the
