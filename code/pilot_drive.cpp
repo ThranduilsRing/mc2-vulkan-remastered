@@ -328,6 +328,21 @@ void drawTargetPanel(ImDrawList* dl, const HudLayout& L, GameObjectPtr t, float 
 	text(ImVec2(r.x + r.w * 0.5f + 6.0f * u, r.y + r.h - fs - 3.0f * u), IM_COL32(180, 200, 185, 220), "L REAR R");
 }
 
+// Bottom-left own-mech panel: the name above, then the same front and rear dolls as the target panel.
+void drawOwnPanel(ImDrawList* dl, const HudLayout& L, const BattleMech* m, float fs, ImU32 shadow) {
+	const HudRect& r = L.ownDoll;
+	const float u = L.u;
+	dl->AddRectFilled(ImVec2(r.x, r.y), ImVec2(r.x + r.w, r.y + r.h), IM_COL32(0, 0, 0, 120));
+	auto text = [&](ImVec2 p, ImU32 c, const char* s) { dl->AddText(ImGui::GetFont(), fs, ImVec2(p.x + 1, p.y + 1), shadow, s); dl->AddText(ImGui::GetFont(), fs, p, c, s); };
+	char buf[128];
+	text(ImVec2(r.x + 8.0f * u, r.y + 4.0f * u), IM_COL32(150, 255, 170, 240), mechTitle(const_cast<BattleMech*>(m), buf, sizeof buf));
+	const float top = r.y + fs + 12.0f * u, h = r.h - (top - r.y) - 20.0f * u, w = r.w * 0.5f - 14.0f * u;
+	drawDoll(dl, {r.x + 8.0f * u, top, w, h}, m, false, u);
+	drawDoll(dl, {r.x + r.w * 0.5f + 6.0f * u, top, w, h}, m, true, u);
+	text(ImVec2(r.x + 8.0f * u, r.y + r.h - fs - 3.0f * u), IM_COL32(180, 200, 185, 220), "R FRONT L");
+	text(ImVec2(r.x + r.w * 0.5f + 6.0f * u, r.y + r.h - fs - 3.0f * u), IM_COL32(180, 200, 185, 220), "L REAR R");
+}
+
 }  // namespace
 
 int forcedSection() { return g.section; }
@@ -676,6 +691,8 @@ void drawHud() {
 		HudLayout Lp = L;
 		Lp.targetInfo.x += vp->Pos.x; Lp.targetInfo.y += vp->Pos.y;
 		GameObjectPtr shown = g.lockTarget ? g.lockTarget : g.aimTarget;
+		HudLayout Lo = L; Lo.ownDoll.x += vp->Pos.x; Lo.ownDoll.y += vp->Pos.y;
+		drawOwnPanel(dl, Lo, g.mech, fs, shadow);
 		drawTargetPanel(dl, Lp, shown, g.lockTarget ? g.lockMeters : g.aimMeters, g.lockTarget != nullptr, fs, shadow);
 	}
 	if (g.aimTarget && g.aimTarget != g.lockTarget) bracketOf(g.aimTarget, IM_COL32(255, 200, 60, 240), "", g.aimMeters);
