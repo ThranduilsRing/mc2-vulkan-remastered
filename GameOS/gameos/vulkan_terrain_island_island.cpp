@@ -717,9 +717,10 @@ bool init_island(TerrainIsland* s, int w, int h) {
         const int32_t csmDebugSpec = std::atoi(mc2::gate::str<"MC2_SHADOW_DEBUG_MODE">().c_str());
         TerrainPipelineRecipe recipe{s->device, s->vert.get(), s->frag.get(), s->playout.get(),
             s->colorRes->format, s->normalRes->format, s->depthRes->format, csmDebugSpec};
-        s->pipe = build_terrain_pipeline(recipe);
-        if (!s->pipe) { vlog("vkCreateGraphicsPipelines failed."); setFallback("pipeline_failed"); return false; }
-        if (setLayouts[1]) {
+        // The reflection island records only planarPipe (no RT sun, no skirt); the main island never records planarPipe.
+        if (!s->planar) s->pipe = build_terrain_pipeline(recipe);
+        if (!s->planar && !s->pipe) { vlog("vkCreateGraphicsPipelines failed."); setFallback("pipeline_failed"); return false; }
+        if (setLayouts[1] && !s->planar) {
             s->sunFrag = load_spv(s->device, spv_dir() + "terrain_tier1_rt.frag.spv");
             if (!s->sunFrag) return false;
             auto sunRecipe = recipe;
@@ -728,9 +729,9 @@ bool init_island(TerrainIsland* s, int w, int h) {
             if (!s->sunPipe) return false;
         }
         recipe.planar = true;
-        s->planarPipe = build_terrain_pipeline(recipe);
-        if (!s->planarPipe) { vlog("vkCreateGraphicsPipelines (planar) failed."); setFallback("pipeline_failed"); return false; }
-        mc2vk::nameObject(s->device, s->pipe.get(), "terrain.pipe");
+        if (s->planar) s->planarPipe = build_terrain_pipeline(recipe);
+        if (s->planar && !s->planarPipe) { vlog("vkCreateGraphicsPipelines (planar) failed."); setFallback("pipeline_failed"); return false; }
+        if (!s->planar) mc2vk::nameObject(s->device, s->pipe.get(), "terrain.pipe");
 
         // VK-TERRAIN-SKIRT (rung 4): second pipeline, same layout/renderpass/raster/
         // depth/blend state as above -- only the shader modules + vertex-input state
@@ -744,9 +745,9 @@ bool init_island(TerrainIsland* s, int w, int h) {
 
         recipe.vert = s->skirtVert.get(); recipe.frag = s->skirtFrag.get();
         recipe.planar = false; recipe.skirt = true;
-        s->skirtPipe = build_terrain_pipeline(recipe);
-        if (!s->skirtPipe) { vlog("vkCreateGraphicsPipelines (skirt) failed."); setFallback("pipeline_failed"); return false; }
-        mc2vk::nameObject(s->device, s->skirtPipe.get(), "terrain.skirtPipe");
+        if (!s->planar) s->skirtPipe = build_terrain_pipeline(recipe);
+        if (!s->planar && !s->skirtPipe) { vlog("vkCreateGraphicsPipelines (skirt) failed."); setFallback("pipeline_failed"); return false; }
+        if (!s->planar) mc2vk::nameObject(s->device, s->skirtPipe.get(), "terrain.skirtPipe");
     }
 
     s->inited = true;
