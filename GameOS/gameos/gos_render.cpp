@@ -1,5 +1,6 @@
 #include "Platform/Memory.hpp"
 #include "gos_render.h"
+#include "window_mode.h"
 #include "loading_pump_meter.h"
 #include "load_scope.h"
 #include "gos_smoke.h"
@@ -517,7 +518,10 @@ RenderWindow* create_window(const char* pwinname, int width, int height, bool wi
             if (windowed)
                 winFlags |= SDL_WINDOW_RESIZABLE;
         }
-        SDL_SetHintWithPriority(SDL_HINT_WINDOW_ACTIVATE_WHEN_SHOWN, "0", SDL_HINT_OVERRIDE);
+        // A player launch is activated like any application; only an unattended
+        // run is shown without taking the foreground from the user's work.
+        SDL_SetHintWithPriority(SDL_HINT_WINDOW_ACTIVATE_WHEN_SHOWN,
+            (gos_UnattendedRunRequested() || gos_NoUserPresentRequested()) ? "0" : "1", SDL_HINT_OVERRIDE);
 
         // NOFOCUS-HARDEN-1: geometry correct AT CREATION, not repaired after.
         // HIDDEN + explicit offscreen origin means the HWND is never mapped to
@@ -665,7 +669,8 @@ bool set_window_fullscreen(RenderWindowHandle rw_handle, bool fullscreen)
         fullscreen = false;
     }
 
-    g_fullscreen_pending = fullscreen && !mc2::platform::WindowOwnsForeground(rw->window_);
+    g_fullscreen_pending = should_defer_fullscreen(fullscreen, mc2::platform::WindowOwnsForeground(rw->window_),
+        gos_UnattendedRunRequested() || gos_NoUserPresentRequested());
     if (g_fullscreen_pending)
         return true;
 
