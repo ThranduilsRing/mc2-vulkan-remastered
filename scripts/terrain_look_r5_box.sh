@@ -47,6 +47,10 @@ if [ "${MODE:-proof}" = proof ]; then   # one row per STEP/ARM: gpu rows are cap
       cap mc2_01 terrain_bake_cement_mc01 $arm cem01 1920x1080 --env-declare MC2_VEGETATION_CARDS=0
       cap mc2_10 terrain_bake_cement_mc10 $arm cem10 1920x1080 --env-declare MC2_VEGETATION_CARDS=0
     done;;
+  shoreab)   # shoreline old vs Slang no-bake
+    setbaked nobake
+    cap mc2_01 mc2_01_shoreline nobake shore 1920x1080 --env-declare MC2_VEGETATION_CARDS=0
+    cap mc2_01 mc2_01_shoreline old shore 1920x1080 --env-declare MC2_VEGETATION_CARDS=0;;
   dbgcem)   # cement debug views 15 (pureConcrete,cementHit,useCement) and 16 (word valid,transition,ownAlpha), Slang no-bake
     setbaked nobake
     for m in 15 16; do
