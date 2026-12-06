@@ -170,7 +170,7 @@ float gestureTopSpeed(BattleMech* m, unsigned long gesture, float fallback) {
 
 // An enemy the player's side currently holds on sensors: the same contactView.blip test the radar and the minimap blips use. Targeting,
 // the lock, the reticle bracket and the compass markers consider no other enemy, so the HUD never reveals what the tactical view hides.
-bool detectedEnemy(const MoverPtr& o, const BattleMech* me) { return o && me && o->isEnemy(me->getTeam()) && o->contactView.blip; }
+bool detectedEnemy(const MoverPtr& o, const BattleMech* me) { return o && me && o->isEnemy(const_cast<BattleMech*>(me)->getTeam()) && o->contactView.blip; }
 
 // The reticle ray: from the chase eye through the view axis (pitch of the chase rig plus the pilot's aim pitch), marched against the
 // terrain height field and the enemy movers (sphere test). The result is the point the reticle shows and the shots are sent to.
@@ -592,7 +592,7 @@ void sampleFrameInput() {
 		for (int i = 0; i < 4; ++i) s_prevT[i] = nowT[i];
 	}
 	in.jump = userInput->getKeyDown(KEY_J);
-	{ static bool s_hPrev = false; const bool hNow = userInput->getKeyDown(KEY_P) || userInput->getKeyDown(KEY_H);   // P toggles the hint list (H stays as an alias) if (hNow && !s_hPrev) g.hintsUntil = (g.tick < g.hintsUntil) ? 0 : g.tick + 1200; s_hPrev = hNow; }   // UI only: not sim state, not journaled
+	{ static bool s_hPrev = false; const bool hNow = userInput->getKeyDown(KEY_P) || userInput->getKeyDown(KEY_H); /* P toggles the hint list, H is an alias */ if (hNow && !s_hPrev) g.hintsUntil = (g.tick < g.hintsUntil) ? 0 : g.tick + 1200; s_hPrev = hNow; }   // UI only: not sim state, not journaled
 	g.held = in;
 }
 
