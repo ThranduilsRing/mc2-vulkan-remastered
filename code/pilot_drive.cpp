@@ -32,7 +32,7 @@ constexpr float kMouseTwistGain = 60.0f;       // full torso-twist rate for ~1.7
 constexpr float kMousePitchGain = 2.0f;        // a half-window sweep moves the aim pitch across its whole range
 float clamp01(float v) { return v < -1.0f ? -1.0f : v > 1.0f ? 1.0f : v; }
 constexpr float kYawFollow = 0.12f;            // per-frame fraction of the yaw error the chase camera closes
-constexpr float kCockpitRange = 12.0f;          // world units from the cockpit eye to the camera focus (above Camera::AltitudeMinimum)
+constexpr float kCockpitRange = 400.0f;         // world units from the cockpit eye to the camera focus; long, because the engine's terrain-floor clamp re-points the view at the focus from a lifted eye (a 12-unit range looked straight down)
 constexpr float kCockpitEyeHeightMeters = 6.5f; // rough head height; replaced by the "cockpit" node when it resolves
 
 struct Session {
@@ -58,6 +58,10 @@ struct Session {
 	GameObjectPtr aimTarget = nullptr;          // what the reticle ray struck last tick (HUD bracket + range)
 	float aimMeters = 0.0f;
 	float torsoLimitDeg = 0.0f;
+	BattleMech* relMech = nullptr;   // the mech just handed back: its first ticks under AI are logged
+	int relTicks = 0;
+	bool recenter = false;           // the tactical camera returns over the mech, not where the park pose left it
+	glm::vec3 recenterPos{0.0f};
 };
 Session g;
 
@@ -266,6 +270,7 @@ void simTickBegin() {
 			// Hand back: the AI takes the mech again with a stop order (it keeps its own targets and the rest of its brain).
 			g.mech->getPilot()->orderStop(false, true);
 			mc2::fmt::print_out("[PILOT v1] tick={} event=release\n", g.tick);
+			g.relMech = g.mech; g.relTicks = 200; g.recenter = true; g.recenterPos = g.mech->getPosition();
 			g.mech = nullptr;
 			g.view = View::Tactical;
 		} else if (BattleMech* m = pickLanceMech()) {
@@ -276,9 +281,12 @@ void simTickBegin() {
 			mc2::fmt::print_out("[PILOT v1] tick={} event=possess part={}\n", g.tick, m->getPartId());
 		}
 	}
+	if (g.relMech && g.relTicks > 0 && (--g.relTicks % 25) == 0)
+		mc2::fmt::print_out("[PILOT v1] tick={} event=after_release pos={:.1f},{:.1f} speed={:.2f}\n", g.tick, g.relMech->getPosition().x, g.relMech->getPosition().y, g.relMech->getSpeed());
 	if (g.wantView) {
 		g.wantView = false;
 		if (g.mech) g.view = (g.view == View::Chase) ? View::Cockpit : (g.view == View::Cockpit) ? View::Tactical : View::Chase;
+		if (g.mech && g.view == View::Tactical) { g.recenter = true; g.recenterPos = g.mech->getPosition(); }
 		g.camValid = false;
 		mc2::fmt::print_out("[PILOT v1] tick={} event=view view={}\n", g.tick, g.view == View::Chase ? "chase" : g.view == View::Cockpit ? "cockpit" : "tactical");
 	}
@@ -324,6 +332,7 @@ DriveOut driveStep(float turnRate, float torsoLimit, float torsoRate, float tors
 
 void updateCamera(GameCamera& cam) {
 	gos::visual_capture::gameOwnsCamera = g.mech && g.view != View::Tactical;
+	if (g.recenter && (!g.mech || g.view == View::Tactical)) { cam.setPosition(g.recenterPos, false); g.recenter = false; }   // back to the tactical view over the mech
 	if (!g.mech || g.view == View::Tactical) return;
 	const float wupm = worldUnitsPerMeter;
 	// The engine's perspective camera sits `range` (cameraAltitude) from its focus point along the
