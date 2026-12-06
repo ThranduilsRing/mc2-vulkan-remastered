@@ -113,8 +113,37 @@ float grainNoise(vec2 q, float freq) {
     return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
 }
 
+// Radiance is lost to fog extinction; the beam adds no fog coverage of its own.
+vec4 beamFog(vec4 c) {
+    vec2 ndc = gl_FragCoord.xy * vec2(U.camRight.w, U.camUp.w) - 1.0;
+    return c * (1.0 - mc2WorldFog(v_worldPos, ndc).a);
+}
+
+// PPC look (GameOS/gameos/ppc_arcs.h; profile 5 = lightning arc, 6 = bolt core/glow). uv.x = world distance behind the head, uv.y across,
+// colour.a = end fade, colour.rgb = the bolt's tint. HDR emission with a white-hot centre; ONE / 1-SRC_ALPHA like the lasers.
+vec4 ppcColor(uint pid) {
+    float d = v_uv.y - 0.5;
+    float window = 1.0 - smoothstep(0.38, 0.5, abs(d));
+    float crackle = 0.55 + 0.9 * grainNoise(vec2(v_uv.x * 0.6, float(pid) * 3.0), 1.0);
+    vec3 tint = v_color.rgb, white = vec3(0.82, 0.93, 1.0);
+    vec3 rgb; float a;
+    if (pid == 5u) {
+        float c = exp(-(d * d) / (0.05 * 0.05)), g = exp(-(d * d) / (0.2 * 0.2));
+        rgb = white * c * 3.5 + tint * g * 1.4;
+        a = clamp(c * 0.8 + g * 0.3, 0.0, 1.0);
+        rgb *= crackle;
+    } else {
+        float c = exp(-(d * d) / (0.06 * 0.06)), m = exp(-(d * d) / (0.13 * 0.13)), g = exp(-(d * d) / (0.28 * 0.28));
+        rgb = white * c * 4.0 + tint * m * 2.2 * crackle + tint * g * 1.1;
+        a = clamp(c * 0.9 + m * 0.35 + g * 0.2, 0.0, 1.0);
+    }
+    float f = v_color.a * window;
+    return beamFog(vec4(rgb * f, a * f));
+}
+
 vec4 beamColor() {
     uint pid = (v_flags >> 13u) & 7u;
+    if (pid >= 5u) return ppcColor(pid);
     BeamProfile bp = kBeamProfiles[clamp(pid, 1u, 4u) - 1u];
     float d = v_uv.y - 0.5, scale = 1.0, amp = 1.0;
     if (pid == 2u) {
@@ -165,10 +194,7 @@ vec4 beamColor() {
         float a = clamp(bp.acoef.x * gcH + bp.acoef.y * ghH * body * 0.8 + gw + sp * 0.5 + 0.12 * gG, 0.0, 1.0);
         c = vec4(col * v_color.rgb * f + white * f, a * f);
     }
-    // Radiance is lost to fog extinction; the beam adds no fog coverage of its own.
-    vec2 ndc = gl_FragCoord.xy * vec2(U.camRight.w, U.camUp.w) - 1.0;
-    float ext = 1.0 - mc2WorldFog(v_worldPos, ndc).a;
-    return c * ext;
+    return beamFog(c);
 }
 
 void main() {

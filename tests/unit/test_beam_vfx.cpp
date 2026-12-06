@@ -62,3 +62,29 @@ TEST_CASE("thin ribbons widen to the minimum and fade; wide ones are untouched")
     float z0[3] = {0.0f, 0.0f, 0.0f}, z1[3] = {0.0f, 0.0f, 0.0f};      // edge-on: carried by the crossed ribbon
     CHECK(clampSection(z0, z1, mvp, 1920, 1080, 6.0f) == 0.0f);
 }
+
+#include "../../GameOS/gameos/ppc_arcs.h"
+
+TEST_CASE("ppc arcs: indices in range, arcs deterministic per travelled slice, core fades at both ends") {
+    using namespace mc2::ppc_arcs;
+    const float head[3] = {100, 50, 20}, tail[3] = {60, 50, 20}, rgb[3] = {0.2f, 0.4f, 1.0f};
+    static Mesh a, b;
+    buildArcs(a, head, tail, 12, 140, 2, 20, 1u, rgb);
+    buildArcs(b, head, tail, 12, 140, 2, 20, 1u, rgb);
+    CHECK(a.numVerts == kArcVerts);
+    CHECK(a.numIndices == kArcIndices);
+    for (unsigned i = 0; i < a.numIndices; ++i) CHECK(a.index[i] < a.numVerts);
+    for (unsigned i = 0; i < a.numVerts; ++i) CHECK(a.position[i][0] == b.position[i][0]);
+    const float head2[3] = {101, 50, 20};   // same jitter slice (step 20): the arcs only translate, no re-roll
+    static Mesh c;
+    buildArcs(c, head2, tail, 12, 140, 2, 20, 1u, rgb);
+    CHECK(c.position[5][1] == doctest::Approx(a.position[5][1]).epsilon(0.5));
+    buildCore(c, head, tail, 16, 120, rgb);
+    CHECK(c.numVerts == kCoreVerts);
+    CHECK(c.color[0][3] == 0.0f);
+    CHECK(c.color[2][3] == 1.0f);
+    CHECK(c.color[4][3] == 0.0f);
+    const float same[3] = {1, 2, 3};
+    buildArcs(c, same, same, 1, 1, 1, 1, 0u, rgb);
+    CHECK(c.numVerts == 0);   // degenerate bolt draws nothing
+}
