@@ -1,5 +1,6 @@
 // MissionInterfaceManager: the VTOL, old-style and area-of-effect control styles, waypoint paths and the click-driven update overload.
 // Declared in the class headers; shared names in missiongui_shared_internal.h.
+#include "pilot_drive.h"
 #include "missiongui_shared_internal.h"
 #include "imgui.h"
 #include "unit_animation_tick.h"
@@ -1447,6 +1448,9 @@ int MissionInterfaceManager::update( bool leftClickedClick, bool rightClickedCli
 
 	for ( ; i < last; i++ )
 	{
+		// Pilot view owns the letter keys (W/A/S/D/E...), so MC2's command hotkeys stay quiet.
+		if (mc2::pilot::view() != mc2::pilot::View::Tactical)
+			continue;
 		// Reserved command slots have no action. Polling their zero key emits
 		// synchronous PAUSE diagnostics three times per frame.
 		if (!commands[i].function && !commands[i].releaseFunction)
