@@ -136,6 +136,7 @@ extern "C" void gos_tube_ribbon_flush_deferred() {
         appendRibbon(vertices, draws, pos, pos + static_cast<size_t>(r.numVerts) * 3, pos + static_cast<size_t>(r.numVerts) * 7,
             r.numVerts, ribbonIndices.data() + r.indexAt, r.numIndices, entryIt->texture, r.mlrHandle == 0, r.blendMode);
     } }
+    { static unsigned s_s = 0; if (s_s++ < 20) mc2::fmt::print_err("[BEAMDBG] flush ribbons={:d} verts={:d} idx={:d} draws={:d} enabled={:d} pp={:d} mvp={:d}\n", mc2::fmt::as_u32(ribbons.size()), mc2::fmt::as_u32(vertices.size()), mc2::fmt::as_u32(elementIndices.size()), mc2::fmt::as_u32(draws.size()), mc2::fmt::as_u32(mc2_vk_vfx_island_enabled()), mc2::fmt::as_u32(getGosPostProcess() != nullptr), mc2::fmt::as_u32(gos_GetTerrainMVPMat4() != nullptr)); }
     submit(vertices, draws);
     ribbons.clear(); ribbonFloats.clear(); ribbonIndices.clear();
 }
