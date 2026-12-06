@@ -120,6 +120,16 @@ void main() {
                 gl_Position.z = lifted.z / lifted.w * gl_Position.w;
             }
         }
+        if (((v_flags >> 13u) & 7u) == 7u) {
+            // Energy fleck (beam_vfx.h buildFlecks): every vertex is the fleck centre and uv its signed corner times a size factor.
+            // Expand it into a camera-facing quad (round from any camera direction) of the payload's world half-size (1/16 unit
+            // steps, flag bits 16..23), never narrower than kMinFleckPx on screen at any resolution.
+            const float kMinFleckPx = 3.0;
+            vec2 corner = sign(v_uv);
+            vec2 extent = vec2(U.worldToClipGL[0][0], U.worldToClipGL[1][1]) * (float((v_flags >> 16u) & 255u) * 0.0625 * abs(v_uv.x)) / gl_Position.w;
+            gl_Position.xy += corner * max(extent, 2.0 * kMinFleckPx * vec2(U.camRight.w, U.camUp.w)) * gl_Position.w;
+            v_uv = corner;
+        }
         return;
     }
     // Native mesh/ribbon vertices share the 64-byte frame-ring stride.

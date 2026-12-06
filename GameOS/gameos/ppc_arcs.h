@@ -1,5 +1,5 @@
 #pragma once
-// Procedural PPC look (dev switch MC2_PPC_DEV): a blue-white HDR core/glow ribbon pair along the bolt plus a few jagged lightning arcs
+// Procedural PPC look (ProceduralBeams option): a blue-white HDR core/glow ribbon pair along the bolt plus a few jagged lightning arcs
 // that wrap the bolt and trail behind it. Pure geometry from the bolt's own head/tail and a travelled-distance hash: no history, no
 // time uniform, no sim state. Drawn through gos_tube_ribbon_enqueue with the beam flag and profile 5 (arcs) / 6 (core), shaded by
 // beamColor() in vfx_particle.frag. Positions are MC2 world, like the laser ribbons. doctest: tests/unit/test_beam_vfx.cpp.
