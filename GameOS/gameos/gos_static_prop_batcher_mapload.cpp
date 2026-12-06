@@ -252,13 +252,11 @@ void GpuStaticPropBatcher::registerType(TG_TypeShape* typeShape, TG_TypeMultiSha
 
     // Stock self-lit card (every vertex 0xffffffff); imported overrides default to that too, so they are excluded.
     const bool selfLitTwoSided = mc2_prop::isSelfLitTwoSidedCard(
-        typeShape->importedMesh, std::span<const TG_TypeVertex>(typeShape->listOfTypeVertices, typeShape->numTypeVertices));
-    if (typeShape->getNodeId() && _strnicmp(typeShape->getNodeId(), "Coil", 4) == 0)
-        fprintf(stderr, "[COIL_DIAG v1] registerType Coil imported=%d verts=%u tris=%u v0=%08x card=%d\n", int(typeShape->importedMesh), unsigned(typeShape->numTypeVertices), unsigned(numTris), unsigned(typeShape->numTypeVertices ? typeShape->listOfTypeVertices[0].aRGBLight : 0u), int(selfLitTwoSided));
+        typeShape->importedMesh && !mc2_prop::isCoilNodeName(typeShape->getNodeId()),
+        std::span<const TG_TypeVertex>(typeShape->listOfTypeVertices, typeShape->numTypeVertices));
     if (selfLitTwoSided) {
         static uint32_t s_doubledTypes = 0, s_doubledTris = 0;
         s_doubledTris += numTris;
-        fprintf(stderr, "[COIL_DIAG v1] card type registered tris=%u\n", numTris);
         MC2_DIAGFE(stderr, "[STATIC_PROP] self-lit two-sided types=%u tris=%u\n", ++s_doubledTypes, s_doubledTris);
     }
 
@@ -607,7 +605,7 @@ void GpuStaticPropBatcher::registerMultiShape(TG_TypeMultiShape* multiShape, boo
         if (!shape->numTypeTriangles || !shape->listOfTypeTriangles || !shape->listOfTypeVertices) continue;
         auto decode = [prepared, i, shape] {
             ZoneScopedN("props.prefetchMeshBlob");
-            const bool selfLit = mc2_prop::isSelfLitTwoSidedCard(shape->importedMesh,
+            const bool selfLit = mc2_prop::isSelfLitTwoSidedCard(shape->importedMesh && !mc2_prop::isCoilNodeName(shape->getNodeId()),
                 std::span<const TG_TypeVertex>(shape->listOfTypeVertices, shape->numTypeVertices));
             Prepared result;
             auto& [blobKey, cached] = result;

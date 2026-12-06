@@ -641,7 +641,6 @@ long BldgAppearance::update (bool animate)
 	float oldFrame = unitAnim().currentFrame;
 	if (unitAnim().bdAnimationState >= 0) appearType->setAnimation(bldgShape, unitAnim().bdAnimationState);
 	bldgShape->SetFrameNum(unitAnim().currentFrame);
-	{ static int s_coilDiag = 0; const int cl = mc2_cone_glow::SelfLitLeaf(bldgShape); if (cl >= 0 && (s_coilDiag++ % 20) == 0) { glm::vec3 cc, ax; const bool ps = mc2_cone_glow::SelfLitLeafPose(bldgShape, cl, cc, ax); mc2::fmt::print_err("[COIL_DIAG v1] state={:d} frame={:.2f} rate={:.2f} numFrames={:d} posed={:d} axis=({:.2f},{:.2f},{:.2f}) inView={:d}\n", mc2::fmt::as_i32(unitAnim().bdAnimationState), unitAnim().currentFrame, unitAnim().bdFrameRate, mc2::fmt::as_i32(unitAnim().bdAnimationState >= 0 ? appearType->getNumFrames(unitAnim().bdAnimationState) : -1), mc2::fmt::as_i32(ps ? 1 : 0), ax.x, ax.y, ax.z, mc2::fmt::as_i32(inView ? 1 : 0)); } }
 
 	// Under the GPU static-prop path we need listOfColors / shapeToWorld
 	// fresh every frame regardless of inView so the batcher can safely
