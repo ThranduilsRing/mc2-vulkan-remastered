@@ -1449,7 +1449,7 @@ int MissionInterfaceManager::update( bool leftClickedClick, bool rightClickedCli
 	for ( ; i < last; i++ )
 	{
 		// Pilot view owns the letter keys (W/A/S/D/E...), so MC2's command hotkeys stay quiet.
-		if (mc2::pilot::view() != mc2::pilot::View::Tactical)
+		if (!mc2::pilot::commandKeyPasses((commands[i].key & 0x0000000ff) == KEY_ESCAPE))
 			continue;
 		// Reserved command slots have no action. Polling their zero key emits
 		// synchronous PAUSE diagnostics three times per frame.

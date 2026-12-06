@@ -299,6 +299,7 @@ void MissionInterfaceManager::update (void)
 	}
 	else
 	{
+		mc2::pilot::setMenuOpen(isPaused() && !isPausedWithoutMenu());
 		drawGUIOn = toggledGUI && !mc2::pilot::hidesGui();   // pilot view hides the tactical GUI and command bar
 		userInput->mouseOn();
 	}
