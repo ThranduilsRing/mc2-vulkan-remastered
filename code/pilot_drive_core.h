@@ -142,6 +142,8 @@ inline bool stallStep(int& stalled, bool wantsMove, float actualMps) {
 	return ++stalled >= kStallTicks;
 }
 // The gait the legs may play: what the throttle asks for unless the mech is blocked, then it stands.
+// A pilot session is stale when its mech vanished from the object list or the mission clock went backwards (new mission / load).
+inline bool sessionStale(bool haveMech, bool mechInList, float timeNow, float timeBefore) { return (haveMech && !mechInList) || timeNow + 0.5f < timeBefore; }
 inline int gestureFor(int wanted, bool blocked) { return blocked ? kGestureStanding : wanted; }
 inline float mpsToKph(float mps) { return mps * 3.6f; }   // sim velocities are meters per second (mech_update.cpp)
 
