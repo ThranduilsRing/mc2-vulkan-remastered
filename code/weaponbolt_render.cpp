@@ -112,8 +112,7 @@ void WeaponBolt::extractFxPacket (mc2::render_view::RenderList& list)
 		const auto kind = mc2::missile_model::kindForComponentName(master.getName());
 		if (kind != mc2::missile_model::Kind::None && mc2::missile_model::load(kind))
 		{
-			const float perRocket = master.getWeaponDamage();
-			const long count = perRocket > 0.0f ? std::lround(weaponShot.damage / perRocket) : 1;
+			const long count = mc2::missile_model::rocketCountForName(master.getName());
 			view.missileKind = static_cast<int8_t>(kind);
 			view.missileCount = static_cast<uint8_t>(std::clamp<long>(count, 1, mc2::missile_model::kMaxRockets));
 			view.flags |= mc2::render_view::MissileModels;

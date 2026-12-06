@@ -4,11 +4,28 @@
 
 namespace mm = mc2::missile_model;
 
-TEST_CASE("missile model: exact stock launcher names map, unknown mod weapons stay classic") {
+TEST_CASE("missile model: launcher names map to a stock model family and the real rack size") {
     CHECK(mm::kindForComponentName("LRM5 Rack") == mm::Kind::Lrm);
+    CHECK(mm::kindForComponentName("LRM20 Rack") == mm::Kind::Lrm);
+    CHECK(mm::kindForComponentName("Clan LRM5 Rack") == mm::Kind::ClanLrm);
+    CHECK(mm::kindForComponentName("MRM Rack") == mm::Kind::Lrm);
+    CHECK(mm::kindForComponentName("Swarm LRM Rack") == mm::Kind::SwarmLrm);
+    CHECK(mm::kindForComponentName("SRM Pack") == mm::Kind::Srm);
+    CHECK(mm::kindForComponentName("Clan SRM6") == mm::Kind::Srm);
     CHECK(mm::kindForComponentName("clan streak srm2 pack") == mm::Kind::ClanStreak);
-    CHECK(mm::kindForComponentName("Thunderbolt Missile") == mm::Kind::Thunderbolt);
-    CHECK(mm::kindForComponentName("Hellfire LRM Rack") == mm::Kind::None);
+    CHECK(mm::kindForComponentName("Clan Streak SRM6 Pack") == mm::Kind::ClanStreak);
+    CHECK(mm::kindForComponentName("Heavy Thunderbolt") == mm::Kind::Thunderbolt);
+    CHECK(mm::kindForComponentName("Large Laser") == mm::Kind::None);
+    CHECK(mm::rocketCountForName("LRM5 Rack") == 5);
+    CHECK(mm::rocketCountForName("LRM10 Rack") == 10);
+    CHECK(mm::rocketCountForName("LRM20 Rack") == 20);
+    CHECK(mm::rocketCountForName("SRM2 Pack") == 2);
+    CHECK(mm::rocketCountForName("Clan Streak SRM6 Pack") == 6);
+    CHECK(mm::rocketCountForName("LRM Rack") == 5);
+    CHECK(mm::rocketCountForName("SRM Pack") == 2);
+    CHECK(mm::rocketCountForName("MRM Rack") == 10);
+    CHECK(mm::rocketCountForName("Thunderbolt Missile") == 1);
+    CHECK(mm::rocketCountForName("Swarm LRM Rack") == 5);
 }
 
 TEST_CASE("missile model: ASE cut keeps the wanted welded components, centred, scaled") {

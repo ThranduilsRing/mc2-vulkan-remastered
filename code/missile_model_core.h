@@ -41,11 +41,38 @@ inline bool iequals(std::string_view a, std::string_view b) {
         if (std::tolower(static_cast<unsigned char>(a[i])) != std::tolower(static_cast<unsigned char>(b[i]))) return false;
     return true;
 }
-// Exact launcher names only: a mod weapon with an unknown name stays on the classic look.
+// Launcher family from the data name (compbas.csv column 3, not localised): stock names map exactly, mod racks (LRM10/20, MRM,
+// SRM6, Clan variants) reuse the nearest stock model. Unknown names stay on the classic look.
+inline std::string lowerNoSpace(std::string_view name) {
+    std::string s;
+    for (char c : name) if (c != ' ') s += static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    return s;
+}
 inline Kind kindForComponentName(std::string_view name) {
-    for (int i = 0; i < static_cast<int>(Kind::Count); ++i)
-        if (iequals(name, kModels[i].componentName)) return static_cast<Kind>(i);
+    const std::string s = lowerNoSpace(name);
+    const auto has = [&](const char* w) { return s.find(w) != std::string::npos; };
+    const bool clan = s.rfind("clan", 0) == 0;
+    if (has("thunder")) return Kind::Thunderbolt;
+    if (has("swarm")) return Kind::SwarmLrm;
+    if (has("lrm") || has("mrm")) return clan ? Kind::ClanLrm : Kind::Lrm;
+    if (has("streak")) return clan ? Kind::ClanStreak : Kind::Streak;
+    if (has("srm")) return Kind::Srm;
     return Kind::None;
+}
+// Real rack size shown per salvo: the number in the name (LRM10 -> 10), else the canon default for the family.
+inline int rocketCountForName(std::string_view name) {
+    const std::string s = lowerNoSpace(name);
+    for (size_t i = 0; i < s.size(); ++i)
+        if (std::isdigit(static_cast<unsigned char>(s[i]))) {
+            int v = 0;
+            for (; i < s.size() && std::isdigit(static_cast<unsigned char>(s[i])) && v < 1000; ++i) v = v * 10 + (s[i] - '0');
+            return std::clamp(v, 1, 20);
+        }
+    const auto has = [&](const char* w) { return s.find(w) != std::string::npos; };
+    if (has("thunder")) return 1;
+    if (has("mrm")) return 10;
+    if (has("lrm")) return 5;
+    return 2;   // SRM / Streak packs
 }
 
 struct MeshVertex { glm::vec3 pos; glm::vec3 nrm; glm::vec2 uv; glm::vec3 albedo{1.0f}; };
