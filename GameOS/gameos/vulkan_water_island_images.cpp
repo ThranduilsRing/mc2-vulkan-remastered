@@ -280,6 +280,7 @@ bool init_reflection(WaterIsland* s) {
         vlog("WATER_REFLECT high-only resources retired (below High): live=0");
     }
     // Prewarm can run before water presence is known; dry maps need no depth.
+    if (s->mapHasWater && live && !s->maskCoverage && !create_mask_coverage(s)) return false;
     if (!s->mapHasWater || !live || s->planarDepthImage) return true;
     image.extent = full;
     // Coverage must not alias the reflection sampler bound by the water draw.

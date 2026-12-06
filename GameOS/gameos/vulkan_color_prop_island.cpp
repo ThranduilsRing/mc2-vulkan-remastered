@@ -1336,6 +1336,7 @@ bool init_island(ColorPropIsland* s, int w, int h) {
         gp.layout = s->playout.get(); gp.renderPass = VK_NULL_HANDLE; gp.subpass = 0;
         // opaque = FS discards compiled out (kOpaqueOnly) so early Z runs; dbl = cull none + back-face lighting (kTwoSided).
         auto makePipe = [&](mc2vk::OwnedPipeline& dst, std::string_view name, bool opaque, bool dbl, bool depthOnly = false, int sunIdx = -1) {
+            if (s->imageSource) return true;   // the reflection island records only the planar set below; the main set is the main island's
             rs.cullMode = dbl ? VK_CULL_MODE_NONE : VK_CULL_MODE_BACK_BIT;
             specData[2] = opaque ? 1 : 0; specData[3] = dbl ? 1 : 0; specData[4] = depthOnly ? 1 : 0;
             if (!mc2vk::create(dst, s->device, [&](VkPipeline* h) { return mc2vk::infra::graphics(s->device, VK_NULL_HANDLE, 1, &gp, nullptr, h); })) {
@@ -1399,6 +1400,7 @@ bool init_island(ColorPropIsland* s, int w, int h) {
         cba[0].dstAlphaBlendFactor = VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA;
         ds.depthCompareOp = VK_COMPARE_OP_GREATER; // masked dry pixels have depth 1.0
         auto makePlanar = [&](mc2vk::OwnedPipeline& dst, bool opaque, bool dbl) {
+            if (!s->imageSource) return true;   // the main island never records the planar (reflection) set
             rs.cullMode = dbl ? VK_CULL_MODE_NONE : VK_CULL_MODE_BACK_BIT;
             planarData[2] = opaque ? 1 : 0; planarData[4] = dbl ? 1 : 0;
             return mc2vk::create(dst, s->device, [&](VkPipeline* h) { return mc2vk::infra::graphics(s->device, VK_NULL_HANDLE, 1, &gp, nullptr, h); });

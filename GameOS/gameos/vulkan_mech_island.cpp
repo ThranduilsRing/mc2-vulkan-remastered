@@ -210,6 +210,7 @@ struct MechIsland : mc2vk::IslandState {
     mc2vk::OwnedPipeline previewPipe, previewDepthPipe, backdropPipe;
     mc2vk::OwnedShaderModule backdropVert, backdropFrag;
     bool previewReady = false;
+    bool previewTried = false;   // create_preview_pipes ran (once per island; a failure keeps the CPU mech draw)
 
     ~MechIsland() override { gpuTimer.destroy(); }
 };
@@ -330,6 +331,99 @@ MechRunPC resolve_run(MechIsland* s, const Mc2MechDrawRun& run, uint32_t par) {
     const auto albedo = resolve(run.slot0Tex), ao = resolve(run.aoTex), normal = resolve(run.normalTex);
     if (run.slot0Tex) s->materialReady = true;
     return {run.materialFlags, 0, 0, albedo | (ao << 16), normal};
+}
+
+// Mech-lab panel variants: the world mech layout and state against the lab's dynamic-rendering preview targets (RGBA8 colour + normal, D32 depth).
+// Built on the first lab frame; every other mission never draws them.
+bool create_preview_pipes(MechIsland* s) {
+    s->previewTried = true;
+    s->previewFrag = mc2vk::OwnedShaderModule(s->device, load_spv(s->device, spv_dir() + "mech_preview.frag.spv"));
+    if (!s->previewFrag) { vlog("mech-lab preview variant unavailable (mech_preview.frag.spv) -- lab keeps the CPU mech draw."); return false; }
+    VkVertexInputBindingDescription vib{};
+    vib.binding = 0; vib.stride = mc2_mech_vertex_stride(); vib.inputRate = VK_VERTEX_INPUT_RATE_VERTEX;
+    VkVertexInputAttributeDescription via[7]{};
+    via[0].location = 0; via[0].binding = 0; via[0].format = VK_FORMAT_R32G32B32_SFLOAT; via[0].offset = 0;
+    via[1].location = 1; via[1].binding = 0; via[1].format = VK_FORMAT_R16G16_SNORM;     via[1].offset = 12;
+    via[2].location = 2; via[2].binding = 0; via[2].format = VK_FORMAT_R32G32_SFLOAT;    via[2].offset = 16;
+    via[3].location = 3; via[3].binding = 0; via[3].format = VK_FORMAT_R8G8B8A8_UINT;    via[3].offset = 24;
+    via[4].location = 4; via[4].binding = 0; via[4].format = VK_FORMAT_R8G8B8A8_UNORM;   via[4].offset = 28;
+    via[5].location = 5; via[5].binding = 0; via[5].format = VK_FORMAT_R16G16_SNORM;     via[5].offset = 32;
+    via[6].location = 6; via[6].binding = 0; via[6].format = VK_FORMAT_R32_UINT;         via[6].offset = 36;
+    const VkVertexInputAttributeDescription depthVia[]{via[0], via[2], via[3], via[4]};
+    VkPipelineVertexInputStateCreateInfo vin{};
+    vin.sType = VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO;
+    vin.vertexBindingDescriptionCount = 1; vin.pVertexBindingDescriptions = &vib;
+    vin.vertexAttributeDescriptionCount = 7; vin.pVertexAttributeDescriptions = via;
+    VkPipelineInputAssemblyStateCreateInfo ia{};
+    ia.sType = VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO;
+    ia.topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
+    VkPipelineViewportStateCreateInfo vps{};
+    vps.sType = VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_STATE_CREATE_INFO;
+    vps.viewportCount = 1; vps.scissorCount = 1;
+    VkPipelineRasterizationStateCreateInfo rs{};
+    rs.sType = VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO;
+    rs.polygonMode = VK_POLYGON_MODE_FILL; rs.cullMode = VK_CULL_MODE_NONE;
+    rs.frontFace = VK_FRONT_FACE_COUNTER_CLOCKWISE; rs.lineWidth = 1.0f;
+    VkPipelineMultisampleStateCreateInfo ms{};
+    ms.sType = VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO;
+    ms.rasterizationSamples = VK_SAMPLE_COUNT_1_BIT;
+    VkPipelineDepthStencilStateCreateInfo ds{};
+    ds.sType = VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO;
+    ds.depthTestEnable = VK_TRUE; ds.depthWriteEnable = VK_FALSE; ds.depthCompareOp = VK_COMPARE_OP_EQUAL;
+    VkPipelineColorBlendAttachmentState cba[3]{};
+    for (auto& e : cba) {
+        e.blendEnable = VK_FALSE;
+        e.colorWriteMask = VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT | VK_COLOR_COMPONENT_B_BIT | VK_COLOR_COMPONENT_A_BIT;
+    }
+    VkPipelineColorBlendStateCreateInfo cb{};
+    cb.sType = VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO;
+    cb.attachmentCount = 2; cb.pAttachments = cba;   // preview targets have colour + normal only
+    VkDynamicState dyn[2] = { VK_DYNAMIC_STATE_VIEWPORT, VK_DYNAMIC_STATE_SCISSOR };
+    VkPipelineDynamicStateCreateInfo dsci{};
+    dsci.sType = VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO;
+    dsci.dynamicStateCount = 2; dsci.pDynamicStates = dyn;
+    VkPipelineShaderStageCreateInfo stages[2]{};
+    stages[0].sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
+    stages[0].stage = VK_SHADER_STAGE_VERTEX_BIT; stages[0].module = s->vert.get(); stages[0].pName = "main";
+    stages[1].sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
+    stages[1].stage = VK_SHADER_STAGE_FRAGMENT_BIT; stages[1].module = s->previewFrag.get(); stages[1].pName = "main";
+    const VkPipelineRenderingCreateInfo previewRendering = mc2vk::dynrender::pipelineInfo(2, s->previewFmts, VK_FORMAT_D32_SFLOAT);
+    VkGraphicsPipelineCreateInfo gp{};
+    gp.sType = VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO;
+    gp.stageCount = 2; gp.pStages = stages;
+    gp.pVertexInputState = &vin; gp.pInputAssemblyState = &ia;
+    gp.pViewportState = &vps; gp.pRasterizationState = &rs;
+    gp.pMultisampleState = &ms; gp.pDepthStencilState = &ds; gp.pColorBlendState = &cb;
+    gp.pDynamicState = &dsci; gp.pNext = &previewRendering;
+    gp.layout = s->playout.get(); gp.renderPass = VK_NULL_HANDLE; gp.subpass = 0;
+    bool ok = true;
+    ok = ok && mc2vk::create(s->previewPipe, s->device, [&](VkPipeline* h) { return mc2vk::infra::graphics(s->device, VK_NULL_HANDLE, 1, &gp, nullptr, h); });
+    vin.vertexAttributeDescriptionCount = 4; vin.pVertexAttributeDescriptions = depthVia;
+    stages[0].module = s->depthVert.get(); stages[1].module = s->depthFrag.get();
+    for (auto& attachment : cba) attachment.colorWriteMask = 0;
+    ds.depthWriteEnable = VK_TRUE; ds.depthCompareOp = VK_COMPARE_OP_GREATER_OR_EQUAL;
+    ok = ok && mc2vk::create(s->previewDepthPipe, s->device, [&](VkPipeline* h) { return mc2vk::infra::graphics(s->device, VK_NULL_HANDLE, 1, &gp, nullptr, h); });
+    // Panel backdrop: fullscreen triangle over the panel viewport, alpha-blended into colour 0 only, no depth.
+    s->backdropVert = mc2vk::OwnedShaderModule(s->device, load_spv(s->device, spv_dir() + "mech_backdrop.vert.spv"));
+    s->backdropFrag = mc2vk::OwnedShaderModule(s->device, load_spv(s->device, spv_dir() + "mech_backdrop.frag.spv"));
+    if (s->backdropVert && s->backdropFrag) {
+        stages[0].module = s->backdropVert.get(); stages[1].module = s->backdropFrag.get();
+        vin.vertexBindingDescriptionCount = 0; vin.vertexAttributeDescriptionCount = 0;
+        ds.depthTestEnable = VK_FALSE; ds.depthWriteEnable = VK_FALSE;
+        cba[0].colorWriteMask = VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT | VK_COLOR_COMPONENT_B_BIT | VK_COLOR_COMPONENT_A_BIT;
+        cba[0].blendEnable = VK_TRUE;
+        cba[0].srcColorBlendFactor = VK_BLEND_FACTOR_SRC_ALPHA; cba[0].dstColorBlendFactor = VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA;
+        cba[0].colorBlendOp = VK_BLEND_OP_ADD;
+        cba[0].srcAlphaBlendFactor = VK_BLEND_FACTOR_ONE; cba[0].dstAlphaBlendFactor = VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA;
+        cba[0].alphaBlendOp = VK_BLEND_OP_ADD;
+        cba[1].colorWriteMask = 0;
+        mc2vk::create(s->backdropPipe, s->device, [&](VkPipeline* h) { return mc2vk::infra::graphics(s->device, VK_NULL_HANDLE, 1, &gp, nullptr, h); });
+        if (s->backdropPipe) mc2vk::nameObject(s->device, s->backdropPipe.get(), "mech.preview.backdrop");
+    }
+    s->previewReady = ok;
+    if (ok) { mc2vk::nameObject(s->device, s->previewPipe.get(), "mech.preview"); mc2vk::nameObject(s->device, s->previewDepthPipe.get(), "mech.preview.depth"); }
+    else vlog("mech-lab preview variant unavailable (pipeline) -- lab keeps the CPU mech draw.");
+    return ok;
 }
 
 bool init_island(MechIsland* s, int w, int h) {
@@ -563,45 +657,7 @@ bool init_island(MechIsland* s, int w, int h) {
         }
         mc2vk::nameObject(s->device, s->pipe.get(), "mech.pipe");
         cb.attachmentCount = 2;   // preview render pass has colour + normal only
-
-        // Mech-lab panel variants: same layout/state against the preview render pass (RGBA8 color + normal, D32 depth).
-        s->previewReady = false;
-        s->previewFrag = mc2vk::OwnedShaderModule(s->device, load_spv(s->device, spv_dir() + "mech_preview.frag.spv"));
-        if (s->previewFrag) {
-            // Colour: LOADs the legacy preview pass's output (left SHADER_READ_ONLY for the UI); the normal output is unused by the panel; depth is
-            // private to this pass (reverse-Z clear 0). Recorded with dynamic rendering: record_mech_preview does the layout moves.
-            const VkPipelineRenderingCreateInfo previewRendering = mc2vk::dynrender::pipelineInfo(2, s->previewFmts, VK_FORMAT_D32_SFLOAT);
-            bool ok = true;
-            gp.pNext = &previewRendering; gp.renderPass = VK_NULL_HANDLE;
-            // Color variant first (current state = color/EQUAL), then the depth prepass variant.
-            stages[1].module = s->previewFrag.get();
-            ok = ok && mc2vk::create(s->previewPipe, s->device, [&](VkPipeline* h) { return mc2vk::infra::graphics(s->device, VK_NULL_HANDLE, 1, &gp, nullptr, h); });
-            vin.vertexAttributeDescriptionCount = 4; vin.pVertexAttributeDescriptions = depthVia;
-            stages[0].module = s->depthVert.get(); stages[1].module = s->depthFrag.get();
-            for (auto& attachment : cba) attachment.colorWriteMask = 0;
-            ds.depthWriteEnable = VK_TRUE; ds.depthCompareOp = VK_COMPARE_OP_GREATER_OR_EQUAL;
-            ok = ok && mc2vk::create(s->previewDepthPipe, s->device, [&](VkPipeline* h) { return mc2vk::infra::graphics(s->device, VK_NULL_HANDLE, 1, &gp, nullptr, h); });
-            // Panel backdrop: fullscreen triangle over the panel viewport, alpha-blended into colour 0 only, no depth.
-            s->backdropVert = mc2vk::OwnedShaderModule(s->device, load_spv(s->device, spv_dir() + "mech_backdrop.vert.spv"));
-            s->backdropFrag = mc2vk::OwnedShaderModule(s->device, load_spv(s->device, spv_dir() + "mech_backdrop.frag.spv"));
-            if (s->backdropVert && s->backdropFrag) {
-                stages[0].module = s->backdropVert.get(); stages[1].module = s->backdropFrag.get();
-                vin.vertexBindingDescriptionCount = 0; vin.vertexAttributeDescriptionCount = 0;
-                ds.depthTestEnable = VK_FALSE; ds.depthWriteEnable = VK_FALSE;
-                cba[0].colorWriteMask = VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT | VK_COLOR_COMPONENT_B_BIT | VK_COLOR_COMPONENT_A_BIT;
-                cba[0].blendEnable = VK_TRUE;
-                cba[0].srcColorBlendFactor = VK_BLEND_FACTOR_SRC_ALPHA; cba[0].dstColorBlendFactor = VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA;
-                cba[0].colorBlendOp = VK_BLEND_OP_ADD;
-                cba[0].srcAlphaBlendFactor = VK_BLEND_FACTOR_ONE; cba[0].dstAlphaBlendFactor = VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA;
-                cba[0].alphaBlendOp = VK_BLEND_OP_ADD;
-                cba[1].colorWriteMask = 0;
-                mc2vk::create(s->backdropPipe, s->device, [&](VkPipeline* h) { return mc2vk::infra::graphics(s->device, VK_NULL_HANDLE, 1, &gp, nullptr, h); });
-                if (s->backdropPipe) mc2vk::nameObject(s->device, s->backdropPipe.get(), "mech.preview.backdrop");
-            }
-            s->previewReady = ok;
-            if (ok) { mc2vk::nameObject(s->device, s->previewPipe.get(), "mech.preview"); mc2vk::nameObject(s->device, s->previewDepthPipe.get(), "mech.preview.depth"); }
-        }
-        if (!s->previewReady) vlog("mech-lab preview variant unavailable (mech_preview.frag.spv / pipeline) -- lab keeps the CPU mech draw.");
+        // Mech-lab panel variants are built on the first lab frame (create_preview_pipes): the lab is the only user.
     }
 
     s->inited = true;
@@ -1301,6 +1357,7 @@ static int mech_preview_flush_impl(void* colorView, void* normalView, void* dept
     }
     MechIsland* s = parkedIsland();
     if (s->disabled || !s->inited) return previewSkip("island_disabled");
+    if (!s->previewReady && !s->previewTried) create_preview_pipes(s);
     if (!s->previewReady) return previewFail("preview_variant_missing");
     if (!upload_geometry_once(s) || !ensure_dummy_scheme(s)) return previewSkip("geometry_upload");
 
