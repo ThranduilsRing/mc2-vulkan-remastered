@@ -567,8 +567,7 @@ int SelfLitLeaf(TG_MultiShape* shape)
         const bool coil = id && S_stricmp(id, "Coil") == 0;
         static std::set<const TG_TypeShape*> s_seen;
         if (s_seen.insert(ts).second)
-            mc2::fmt::print_err("[SELFLIT_LEAF v1] node={} coil={:d}
-", mc2::fmt::safe(id ? id : "?"), mc2::fmt::as_i32(coil ? 1 : 0));
+            mc2::fmt::print_err("[SELFLIT_LEAF v1] node={} coil={:d}\n", mc2::fmt::safe(id ? id : "?"), mc2::fmt::as_i32(coil ? 1 : 0));
         if (coil) return i;
     }
     return -1;
