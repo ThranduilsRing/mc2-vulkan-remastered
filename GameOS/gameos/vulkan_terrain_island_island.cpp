@@ -738,12 +738,11 @@ bool init_island(TerrainIsland* s, int w, int h) {
         // differ (2 attributes: ivec2 localOffset + int isSkirtFlag, mirrors GL's
         // skirt VAO glVertexAttribIPointer calls, gos_terrain_lod_chunk.cpp:1744-1748).
         s->skirtVert = load_spv(s->device, spv_dir() + "terrain_tier1_skirt.vert.spv");
-        s->skirtFrag = load_spv(s->device, spv_dir() + "terrain_tier1_skirt.frag.spv");
-        if (!s->skirtVert || !s->skirtFrag) {
+        if (!s->skirtVert) {
             setFallback("spv_load_failed"); return false;
         }
 
-        recipe.vert = s->skirtVert.get(); recipe.frag = s->skirtFrag.get();
+        recipe.vert = s->skirtVert.get(); recipe.frag = s->frag.get();   // the skirt fragment program is the main patch's (one source, byte-identical SPIR-V)
         recipe.planar = false; recipe.skirt = true;
         if (!s->planar) s->skirtPipe = build_terrain_pipeline(recipe);
         if (!s->planar && !s->skirtPipe) { vlog("vkCreateGraphicsPipelines (skirt) failed."); setFallback("pipeline_failed"); return false; }
