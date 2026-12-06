@@ -101,8 +101,7 @@ inline void build(Geometry& g, const float edge[2][2][2][3], const float startRg
 // GL world-to-clip the island uses; positions are MC2 world. Returns the energy factor (1 = untouched).
 inline float clampSection(float* e0, float* e1, const float* mvp, float widthPx, float heightPx, float minPx) {
     auto clip = [&](const float* p, float out[4]) {
-        const float x = -p[0], y = p[2], z = p[1];   // MC2 world -> render
-        for (int r = 0; r < 4; ++r) out[r] = mvp[r] * x + mvp[4 + r] * y + mvp[8 + r] * z + mvp[12 + r];
+        for (int r = 0; r < 4; ++r) out[r] = mvp[r] * p[0] + mvp[4 + r] * p[1] + mvp[8 + r] * p[2] + mvp[12 + r];   // the terrain MVP takes MC2 world
     };
     float c0[4], c1[4];
     clip(e0, c0);

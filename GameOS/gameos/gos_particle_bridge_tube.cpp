@@ -2,7 +2,6 @@
 #include "gos_particle_bridge_internal.h"
 #include "vulkan_vfx_geometry.h"
 #include "beam_vfx.h"
-#include <cstdlib>
 #include "../../mclib/fx/fx_render.h"
 #include "mc2fmt.h"
 #include "mlr/mlrtexturepool.hpp"
@@ -67,10 +66,11 @@ void appendRibbon(std::vector<mc2::fx::RenderVertex>& vertices, std::vector<VfxP
         vertices.push_back(v);
     }
     if (beam && numVerts == mc2::beam_vfx::kVerts) {
+        // The caller hands over MC2 world positions; the island's native-vertex shader expects render space and converts back itself
+        // (its mc2ToRender is a swizzle that is its own inverse), so the section clamp works in MC2 world and the swap comes last.
         const auto* mvp = gos_GetTerrainMVPMat4();
         auto* pp = getGosPostProcess();
-        static const bool s_noClamp = std::getenv("MC2_BEAMDBG") != nullptr;
-        if (mvp && pp && !s_noClamp)   // keep each cross-section at least a few pixels wide: thinner ones widen and fade (no aliasing, no shimmer)
+        if (mvp && pp)   // keep each cross-section at least a few pixels wide: thinner ones widen and fade (no aliasing, no shimmer)
             for (unsigned pair = 0; pair < numVerts / 2; ++pair) {
                 auto& a = vertices[base + pair * 2];
                 auto& b = vertices[base + pair * 2 + 1];
@@ -78,23 +78,11 @@ void appendRibbon(std::vector<mc2::fx::RenderVertex>& vertices, std::vector<VfxP
                                                             static_cast<float>(pp->getHeight()), mc2::beam_vfx::kMinBeamPx);
                 a.color[3] *= f;
                 b.color[3] *= f;
-                static unsigned s_dbg = 0, s_cnt = 0;
-                if (s_dbg < 120 && (s_cnt++ % 24) == 0) {
-                    ++s_dbg;
-                    mc2::fmt::print_err("[BEAMDBG] pair={:d} f={:.3f} a=({:.1f},{:.1f},{:.1f}) b=({:.1f},{:.1f},{:.1f}) col=({:.2f},{:.2f},{:.2f},{:.2f}) uvx={:.1f}\n",
-                        mc2::fmt::as_u32(pair), f, a.position[0], a.position[1], a.position[2], b.position[0], b.position[1], b.position[2],
-                        a.color[0], a.color[1], a.color[2], a.color[3], a.uv[0]);
-                }
             }
-    }
-    if (beam && numVerts == mc2::beam_vfx::kVerts) {   // TEMP diagnostic: full vertex dump of the first beams
-        static unsigned s_v = 0;
-        if (s_v < 3 && (s_v++ >= 0)) {
-            for (unsigned i = 0; i < numVerts; ++i) {
-                const auto& v = vertices[base + i];
-                mc2::fmt::print_err("[BEAMDBG] plan vtx{:d} p=({:.1f},{:.1f},{:.1f}) c=({:.2f},{:.2f},{:.2f},{:.2f}) uv=({:.2f},{:.2f})\n", mc2::fmt::as_u32(i),
-                    v.position[0], v.position[1], v.position[2], v.color[0], v.color[1], v.color[2], v.color[3], v.uv[0], v.uv[1]);
-            }
+        for (unsigned i = 0; i < numVerts; ++i) {
+            auto& v = vertices[base + i];
+            const float x = v.position[0], y = v.position[1], z = v.position[2];
+            v.position[0] = -x; v.position[1] = z; v.position[2] = y;
         }
     }
     for (unsigned n = 0; n < numIndices; ++n) elementIndices.push_back(base + indices[n]);
@@ -146,7 +134,6 @@ extern "C" void gos_tube_ribbon_flush_deferred() {
         appendRibbon(vertices, draws, pos, pos + static_cast<size_t>(r.numVerts) * 3, pos + static_cast<size_t>(r.numVerts) * 7,
             r.numVerts, ribbonIndices.data() + r.indexAt, r.numIndices, entryIt->texture, r.mlrHandle == 0, r.blendMode);
     } }
-    { static unsigned s_s = 0; if (s_s++ < 20) mc2::fmt::print_err("[BEAMDBG] flush ribbons={:d} verts={:d} idx={:d} draws={:d} enabled={:d} pp={:d} mvp={:d}\n", mc2::fmt::as_u32(ribbons.size()), mc2::fmt::as_u32(vertices.size()), mc2::fmt::as_u32(elementIndices.size()), mc2::fmt::as_u32(draws.size()), mc2::fmt::as_u32(mc2_vk_vfx_island_enabled()), mc2::fmt::as_u32(getGosPostProcess() != nullptr), mc2::fmt::as_u32(gos_GetTerrainMVPMat4() != nullptr)); }
     submit(vertices, draws);
     ribbons.clear(); ribbonFloats.clear(); ribbonIndices.clear();
 }
