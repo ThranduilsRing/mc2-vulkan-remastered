@@ -404,7 +404,12 @@ void __stdcall gos_KeyboardFlush()
 }
 
 ////////////////////////////////////////////////////////////////////////////////
+static int s_testLeftButton = -1;
+void gos_TestSetLeftButton(int gosKeyStatus) { s_testLeftButton = gosKeyStatus; }
+
 gosEnum_KeyStatus __stdcall gos_GetKeyStatus(gosEnum_KeyIndex index)
 {
+    if (s_testLeftButton >= 0 && index == KEY_LMOUSE)
+        return static_cast<gosEnum_KeyStatus>(s_testLeftButton);
     return static_cast<gosEnum_KeyStatus>(mc2::platform::GetKeyStatus(static_cast<int>(index)));
 }
