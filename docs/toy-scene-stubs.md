@@ -20,3 +20,9 @@ One-line picture from a build directory with stock data: `./mc2_toy_scene --capt
 Box: `py -3 tools/box_run.py --gpu auto -- toy:night:low` (row `toy:<preset>[:<camera>]`; the PNG lands in the run's report directory).
 
 Shader hot reload: `--reload Water|Terrain --reload-at N` (implies `--tune`; the in-game tune panel also reloads). It needs `glslangValidator` on PATH and the GLSL next to the exe (`shaders/vulkan`).
+
+## Look scenes (toy-scene-3)
+
+Box row `scene:<patch|nightlamp|shoreline|detail>[:<camera|->[:<day|dusk|night|->[:<extra args, + for spaces>]]]`, e.g. `scene:nightlamp:lamp-low:night`, `scene:shoreline:shore-grazing:day:--phase+0`, `scene:detail:detail-grazing:day:--debug-view+10`. Bookmarks: lamp-low/grazing/pulled/top/mech, shore-low/grazing/mid/high, detail-near/mid/grazing/far. Options: `--time S` (scene clock), `--phase P` (shoreline swash step), `--yaw-rate`, `--no-glow`, `--mech auto|<name>`, `--mech-mode 0|1|2`, `--debug-view N`, `--fog-extent N` (0 = fog off), `--env NAME=VALUE`, `--no-eye` (crashes with a mech; do not use).
+The scenes register a ToyCamera as the mission `eye` so the light pool, lamp shadows and tint producers run as in a mission; lamps register through the mission's own building/mover lamp paths and queue the cone glow, drawn by `VkSceneRenderer::renderLegacyGlow()`.
+Known differences: box installs have no paks, props bind 1x1 placeholder textures (cyan), the colormap is synthetic, no field-store sidecars, no planar reflections, the RT lamp visibility path is not in this base, and on the box the day terrain renders much darker than the same ground in a mission (open, see lane report).
