@@ -76,6 +76,13 @@ void appendRibbon(std::vector<mc2::fx::RenderVertex>& vertices, std::vector<VfxP
                                                             static_cast<float>(pp->getHeight()), mc2::beam_vfx::kMinBeamPx);
                 a.color[3] *= f;
                 b.color[3] *= f;
+                static unsigned s_dbg = 0;
+                if (s_dbg < 64) {
+                    ++s_dbg;
+                    mc2::fmt::print_err("[BEAMDBG] pair={:d} f={:.3f} a=({:.1f},{:.1f},{:.1f}) b=({:.1f},{:.1f},{:.1f}) col=({:.2f},{:.2f},{:.2f},{:.2f}) uvx={:.1f}\n",
+                        mc2::fmt::as_u32(pair), f, a.position[0], a.position[1], a.position[2], b.position[0], b.position[1], b.position[2],
+                        a.color[0], a.color[1], a.color[2], a.color[3], a.uv[0]);
+                }
             }
     }
     for (unsigned n = 0; n < numIndices; ++n) elementIndices.push_back(base + indices[n]);
