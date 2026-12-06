@@ -847,6 +847,7 @@ bool VulkanContext::init(bool wantPresent) {
         q.pNext = &q11;
         vkGetPhysicalDeviceFeatures2(phys_, &q);
         enableFeatures.features.shaderInt16 = q.features.shaderInt16;
+        enableFeatures.features.shaderInt64 = q.features.shaderInt64;   // the Slang terrain sun-VBO load builds a pointer from the device address (Int64 capability)
         en11.storageBuffer16BitAccess = q11.storageBuffer16BitAccess;
         en11.uniformAndStorageBuffer16BitAccess = q11.uniformAndStorageBuffer16BitAccess;
         en12.shaderFloat16 = q12.shaderFloat16;
