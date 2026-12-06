@@ -1,6 +1,8 @@
 // WeaponBolt: bolt rendering and the VK VFX immediate-draw gates it reads.
 // Declared in the class headers; shared names in weaponbolt_internal.h.
 #include <cmath>  // before any other include: which sqrt/pow overload a call binds must not depend on include order
+#include <algorithm>
+#include <cstdio>
 #include "weaponbolt_internal.h"
 #include "../RenderCore/axis_convert.h"
 #include "cmponent.h"
@@ -8,6 +10,7 @@
 #include "beam_clip.h"
 #include "missile_model.h"
 #include "../GameOS/gameos/gos_particle_bridge.h"
+extern "C" { extern int g_mmDiagMissile; }   // TEMP diag
 
 
 // VK-FIELD-VFX-2 (2026-07-11): under the field VK umbrella the DEFAULT bolt path
@@ -226,6 +229,7 @@ void WeaponBolt::drawPacket (const mc2::render_view::FxPacket& view, const mc2::
 					return static_cast<unsigned short>(pos.size() / 3 - 1);
 				};
 				const auto room = [&](size_t verts) { return pos.size() / 3 + verts < 60000; };
+				size_t mmDiagVerts[3] = {};   // TEMP diag
 				const auto tri = [&](unsigned short a, unsigned short b, unsigned short c) { idx.insert(idx.end(), {a, b, c}); };
 				// Island blend recipes: 0 alpha, 2 additive (ONE/ONE), 3 opaque with depth write.
 				const auto submit = [&](int blend) {
@@ -278,7 +282,7 @@ void WeaponBolt::drawPacket (const mc2::render_view::FxPacket& view, const mc2::
 						havePrev = true;
 					}
 				}
-				submit(0);
+				mmDiagVerts[0] = pos.size() / 3; submit(0);
 
 				// 2) the rocket bodies: stock texture albedo and their own form shading baked into vertex colours (the island adds
 				//    the scene light, shadows and fog). Opaque with depth write; back faces and sub-pixel bodies are skipped.
@@ -309,7 +313,7 @@ void WeaponBolt::drawPacket (const mc2::render_view::FxPacket& view, const mc2::
 						tri(ids[0], ids[1], ids[2]);
 					}
 				}
-				submit(3);
+				mmDiagVerts[1] = pos.size() / 3; submit(3);
 
 				// 3) exhaust flare at each nozzle: a camera-facing disc about the rocket's diameter, a white-orange core inside an
 				//    orange rim that falls to zero (three rings), stretched back along the exhaust. Additive, so it feeds bloom.
@@ -351,8 +355,8 @@ void WeaponBolt::drawPacket (const mc2::render_view::FxPacket& view, const mc2::
 						tri(prev[ring], first[ring], first[ring + 1]); tri(prev[ring], first[ring + 1], prev[ring + 1]);
 					}
 				}
-				submit(2);
-				{ static int c = 0; if (c++ < 14) std::fprintf(stderr, "[MMDIAG] draw n=%d flight=%.2f len=%.2f dia=%.2f scale=%.3f\n", n, in.flight, loaded->mesh.length, loaded->mesh.diameter, mm::diagScale()); }
+				mmDiagVerts[2] = pos.size() / 3; submit(2);
+				if (n > 0 && g_mmDiagMissile < 40) { ++g_mmDiagMissile; const glm::vec2 c0 = clipOf(rockets[0].pos), c1 = clipOf(rockets[0].pos + rockets[0].dir * half); std::fprintf(stderr, "[MMDIAG] draw n=%d flight=%.2f len=%.2f dia=%.2f tris=%zu verts=%zu,%zu,%zu r0=(%.1f,%.1f,%.1f) clip0=(%.3f,%.3f) px=%.1f scale=%.3f\n", n, in.flight, loaded->mesh.length, loaded->mesh.diameter, loaded->mesh.tris.size() / 3, mmDiagVerts[0], mmDiagVerts[1], mmDiagVerts[2], rockets[0].pos.x, rockets[0].pos.y, rockets[0].pos.z, c0.x, c0.y, glm::length(c1 - c0) * std::fabs(eye->viewMulY), mm::diagScale()); }
 			}
 		}
 
