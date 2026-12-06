@@ -77,7 +77,7 @@ inline int rocketCountForName(std::string_view name) {
 
 struct MeshVertex { glm::vec3 pos; glm::vec3 nrm; glm::vec2 uv; glm::vec3 albedo{1.0f}; };
 // Triangle soup, three vertices per face, centred on the rocket, nose along -X (the authored axis), scaled to world units.
-struct Mesh { std::vector<MeshVertex> tris; float length = 0.0f; };
+struct Mesh { std::vector<MeshVertex> tris; float length = 0.0f; float diameter = 0.0f; };
 
 // Parses the first mesh of a 3ds-max ASE and keeps the faces of the listed connected components (vertices welded by position).
 inline Mesh buildMesh(std::string_view ase, const std::array<int, 4>& wanted, float scale) {
@@ -146,6 +146,7 @@ inline Mesh buildMesh(std::string_view ase, const std::array<int, 4>& wanted, fl
         out.tris.push_back({(V[F[fi][k]] - centre) * scale, N[fi * 3 + k], {t.x, 1.0f - t.y}});
     }
     out.length = (hi.x - lo.x) * scale;
+    out.diameter = std::max(hi.y - lo.y, hi.z - lo.z) * scale;
     return out;
 }
 
@@ -189,6 +190,8 @@ inline void bakeAlbedo(Mesh& m, const Image& im) { for (auto& v : m.tris) v.albe
 // ---- salvo geometry (MC2 world: x, y ground, z up) ----
 inline constexpr int kMaxRockets = 24;
 inline constexpr int kSmokeSamples = 8;
+inline constexpr float kRippleSeconds = 0.065f;   // one rocket leaves the launcher every 65 ms (owner 2026-12-06: 40-80 ms)
+inline constexpr float kSmokeSeconds = 1.25f;     // a rocket's smoke is gone this long after it passed
 
 struct SalvoInput {
     uint32_t seed = 0;            // bolt watch id
@@ -196,8 +199,10 @@ struct SalvoInput {
     glm::vec3 target{0.0f};       // resolved aim point
     glm::vec3 current{0.0f};      // the bolt's drawn position (centre of the salvo)
     int count = 1;                // visual rocket count
+    float flight = 0.0f;          // seconds the bolt flies launch->target; 0 = every rocket leaves with it
 };
-struct Rocket { glm::vec3 pos{0.0f}; glm::vec3 dir{1.0f, 0.0f, 0.0f}; float launched = 0.0f; int index = 0; };
+// flight: the rocket's own flight seconds (later rockets fly faster so the salvo lands together); age: seconds since it left.
+struct Rocket { glm::vec3 pos{0.0f}; glm::vec3 dir{1.0f, 0.0f, 0.0f}; float launched = 0.0f; float flight = 0.0f; float age = 0.0f; int index = 0; };
 
 inline uint32_t hash32(uint32_t x) { x ^= x >> 16; x *= 0x7feb352dU; x ^= x >> 15; x *= 0x846ca68bU; x ^= x >> 16; return x; }
 inline float hash01(uint32_t x) { return static_cast<float>(hash32(x) & 0xFFFFFF) / 16777216.0f; }
@@ -210,33 +215,39 @@ inline float salvoProgress(const SalvoInput& in) {
     return std::clamp(glm::length(glm::vec2(in.current.x - in.launch.x, in.current.y - in.launch.y)) / len, 0.0f, 1.0f);
 }
 
+// Ripple fire: the bolt fraction between two rockets leaving the launcher. The last rocket still leaves with time to fly.
+inline float rippleStep(const SalvoInput& in, int n) {
+    if (in.flight <= 0.0f || n < 2) return 0.0f;
+    return std::min(kRippleSeconds / in.flight, 0.7f / static_cast<float>(n - 1));
+}
+
 // Position of rocket i when it has flown fraction q of the chord (q < 0: not yet launched).
 inline glm::vec3 rocketAt(const SalvoInput& in, int i, float q) {
-    const float p = salvoProgress(in);
     const glm::vec3 chord = in.target - in.launch;
     const float clen = std::max(glm::length(chord), 1.0f);
     const glm::vec3 d = chord / clen;
     glm::vec3 r = glm::cross(d, glm::vec3(0.0f, 0.0f, 1.0f));
     r = glm::length(r) < 1e-4f ? glm::vec3(1.0f, 0.0f, 0.0f) : glm::normalize(r);
     const glm::vec3 u = glm::cross(r, d);
-    const glm::vec3 lift = in.current - (in.launch + chord * p);   // the arc / visual-target correction at the centre
+    const glm::vec3 lift = in.current - (in.launch + chord * salvoProgress(in));   // the arc / visual-target correction at the centre
     const float qc = std::clamp(q, 0.0f, 1.0f);
     const float radius = std::clamp(0.03f * clen, 5.0f, 18.0f) * (0.45f + 0.55f * hash01(in.seed * 131u + i * 7u + 1u));
     const float env = std::min(1.0f, qc * 6.0f) * (1.0f - qc);          // spread out of the launcher, converge on the target
-    const float ang = 6.2831853f * (static_cast<float>(i) / static_cast<float>(std::max(in.count, 1)) + hash01(in.seed * 17u))
-                    + qc * 6.2831853f * 1.5f;
+    const float ang = 6.2831853f * (static_cast<float>(i) / static_cast<float>(std::max(in.count, 1)) + hash01(in.seed * 17u));
     return in.launch + chord * q + lift + (r * std::cos(ang) + u * std::sin(ang)) * (radius * env);
 }
 
-// Fills out[] with the launched rockets (staggered; all converge on the centre at arrival). Returns the count.
+// Fills out[] with the rockets that have left the launcher. Ripple fire is presentation only: rocket i leaves at bolt fraction
+// i * step and lands with the bolt, so the salvo's last rocket arrives with the stock impact. Returns the count.
 inline int salvoRockets(const SalvoInput& in, Rocket* out, int maxOut) {
     const int n = std::clamp(in.count, 1, std::min(kMaxRockets, maxOut));
     const float p = salvoProgress(in);
+    const float step = rippleStep(in, n);
     int w = 0;
     for (int i = 0; i < n; ++i) {
-        const float stagger = (0.012f * static_cast<float>(i) + 0.01f * hash01(in.seed * 31u + i)) * (1.0f - p);
-        const float q = p - stagger;
-        if (q < 0.0f) continue;
+        const float start = step * static_cast<float>(i);
+        const float q = (p - start) / std::max(1.0f - start, 1e-4f);
+        if (q <= 0.0f) continue;
         Rocket& r = out[w++];
         r.pos = rocketAt(in, i, q);
         const glm::vec3 ahead = rocketAt(in, i, std::min(q + 0.004f, 1.0f)) - r.pos;
@@ -244,6 +255,8 @@ inline int salvoRockets(const SalvoInput& in, Rocket* out, int maxOut) {
         const glm::vec3 d = glm::length(ahead) > 1e-3f ? ahead : chord;
         r.dir = glm::length(d) > 1e-6f ? glm::normalize(d) : glm::vec3(1.0f, 0.0f, 0.0f);
         r.launched = q;
+        r.flight = in.flight * (1.0f - start);
+        r.age = q * r.flight;
         r.index = i;
     }
     return w;
