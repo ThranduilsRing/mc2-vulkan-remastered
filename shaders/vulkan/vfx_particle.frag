@@ -141,8 +141,18 @@ vec4 ppcColor(uint pid) {
     return beamFog(vec4(rgb * f, a * f));
 }
 
+// Energy fleck (profile 7, GameOS/gameos/beam_vfx.h buildFlecks): a small soft HDR particle, white-hot centre in the profile tint.
+vec4 fleckColor() {
+    float d = (v_uv.y - 0.5) * 2.0, l = (v_uv.x - 0.5) * 2.0;
+    float core = exp(-(d * d * 7.0 + l * l * 2.2)), halo = exp(-(d * d * 2.2 + l * l * 0.9));
+    vec3 rgb = mix(v_color.rgb, vec3(1.0), 0.65) * core * 7.0 + v_color.rgb * halo * 1.4;
+    float a = clamp(core * 0.9 + halo * 0.3, 0.0, 1.0);
+    return beamFog(vec4(rgb * v_color.a, a * v_color.a));
+}
+
 vec4 beamColor() {
     uint pid = (v_flags >> 13u) & 7u;
+    if (pid == 7u) return fleckColor();
     if (pid >= 5u) return ppcColor(pid);
     BeamProfile bp = kBeamProfiles[clamp(pid, 1u, 4u) - 1u];
     float d = v_uv.y - 0.5, scale = 1.0, amp = 1.0;
@@ -185,7 +195,7 @@ vec4 beamColor() {
         float live = 1.0 - smoothstep(0.35, 0.9, footprint);   // under ~2 px a cell fades to its mean instead of shimmering
         float nz = mix(0.5, grainNoise(gq, 1.0) * 0.6 + grainNoise(gq + 11.0, 2.0) * 0.4, live);
         float nn = smoothstep(0.3, 0.7, nz);
-        float sp = live * smoothstep(0.6, 0.85, grainNoise(gq + 23.0, 2.0));
+        float sp = 0.0;   // flecks are real particles now (profile 7)
         float body = mix(0.1, 2.7, nn);
         vec3 col = bp.core * gcH + bp.halo * ghH * body;                                  // coloured body, grain-modulated
         col += bp.halo * (gG * 0.9 + tail * 0.4) * mix(0.5, 1.5, nn);                     // wide saturated glow, flickering with the grain

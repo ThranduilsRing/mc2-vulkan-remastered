@@ -126,4 +126,78 @@ inline float clampSection(float* e0, float* e1, const float* mvp, float widthPx,
     return px / minPx;
 }
 
+// Candidate look energy particles (MC2_BEAM_DEV look bit): small soft HDR flecks strung along the beam segment, drawn as profile 7 through
+// the same ribbon path. Stateless: positions come from a hash of (fleck index, seed) and slide along the beam with the sim's scroll phase
+// `ph` (0..1, integer multiples only so the 1 -> 0 wrap is seamless); brightness re-rolls in steps of the phase. Each fleck is two crossed
+// quads (the beam's two ribbon planes) so it never goes edge-on. uv.x runs along the fleck, uv.y across; colour = profile tint, a = energy.
+inline constexpr unsigned kMaxFlecks = 64, kFleckVerts = kMaxFlecks * 8, kFleckIndices = kMaxFlecks * 12;
+struct FleckMesh {
+    float position[kFleckVerts][3];
+    float color[kFleckVerts][4];
+    float uv[kFleckVerts][2];
+    unsigned short index[kFleckIndices];
+    unsigned numVerts = 0, numIndices = 0;
+};
+inline float fleckHash(uint32_t x) {
+    x ^= x >> 16; x *= 0x7feb352dU; x ^= x >> 15; x *= 0x846ca68bU; x ^= x >> 16;
+    return static_cast<float>(x & 0xffffffu) * (1.0f / 16777216.0f);
+}
+inline void buildFlecks(FleckMesh& m, const float edge[2][2][2][3], const float startRgb[3], const float endRgb[3], float ph, uint32_t seed) {
+    m.numVerts = m.numIndices = 0;
+    float c0[3], c1[3], s0[3], s1[3], len = 0, w0 = 0, w1 = 0;
+    for (int a = 0; a < 3; ++a) {
+        c0[a] = 0.25f * (edge[0][0][0][a] + edge[0][0][1][a] + edge[1][0][0][a] + edge[1][0][1][a]);
+        c1[a] = 0.25f * (edge[0][1][0][a] + edge[0][1][1][a] + edge[1][1][0][a] + edge[1][1][1][a]);
+        s0[a] = edge[0][0][1][a] - edge[0][0][0][a];
+        s1[a] = edge[1][0][1][a] - edge[1][0][0][a];
+        len += (c1[a] - c0[a]) * (c1[a] - c0[a]);
+        w0 += s0[a] * s0[a];
+        w1 += s1[a] * s1[a];
+    }
+    len = std::sqrt(len); w0 = std::sqrt(w0); w1 = std::sqrt(w1);
+    if (!(len > 1.0f) || !(w0 > 1e-4f) || !(w1 > 1e-4f) || !std::isfinite(len)) return;
+    float dir[3];
+    for (int a = 0; a < 3; ++a) { dir[a] = (c1[a] - c0[a]) / len; s0[a] /= w0; s1[a] /= w1; }
+    const float width = 0.5f * (w0 + w1);
+    const unsigned count = std::min<unsigned>(kMaxFlecks, std::max<unsigned>(8u, static_cast<unsigned>(len / (3.0f * width))));
+    const uint32_t step = static_cast<uint32_t>(ph * 48.0f);
+    unsigned n = 0, k = 0;
+    for (unsigned i = 0; i < count; ++i) {
+        const uint32_t h = seed * 2654435761u + i * 40503u;
+        const float speed = 1.0f + static_cast<float>(i % 3u);
+        float t = fleckHash(h + 1u) + speed * ph;
+        t -= std::floor(t);
+        const float flick = fleckHash(h * 31u + step * 7919u);
+        const float energy = (0.35f + 0.65f * flick) * (0.5f + fleckHash(h + 3u));
+        const bool off = fleckHash(h + 4u) < 0.45f;
+        const float lat = (fleckHash(h + 5u) - 0.5f) * (off ? 3.2f : 0.5f) * width;
+        const float ang = 6.2831853f * fleckHash(h + 6u), ca = std::cos(ang), sa = std::sin(ang);
+        const float size = width * (0.35f + 0.5f * fleckHash(h + 7u));   // half-size across
+        const float half = size * (1.2f + 1.6f * fleckHash(h + 8u));      // half-length along (slight streak)
+        float ctr[3], rgb[3];
+        for (int a = 0; a < 3; ++a) {
+            ctr[a] = c0[a] + dir[a] * (t * len) + (s0[a] * ca + s1[a] * sa) * lat;
+            rgb[a] = startRgb[a] + (endRgb[a] - startRgb[a]) * t;
+        }
+        for (unsigned q = 0; q < 2; ++q) {
+            const float* side = q ? s1 : s0;
+            for (unsigned sec = 0; sec < 2; ++sec)
+                for (unsigned e = 0; e < 2; ++e, ++n) {
+                    for (int a = 0; a < 3; ++a) {
+                        m.position[n][a] = ctr[a] + dir[a] * (sec ? half : -half) + side[a] * size * (e ? 1.0f : -1.0f);
+                        m.color[n][a] = rgb[a];
+                    }
+                    m.color[n][3] = energy;
+                    m.uv[n][0] = static_cast<float>(sec);
+                    m.uv[n][1] = e ? 0.999999f : 0.0f;
+                }
+            const unsigned short a = static_cast<unsigned short>(n - 4);
+            const unsigned short quad[6] = {a, static_cast<unsigned short>(a + 2), static_cast<unsigned short>(a + 3), a, static_cast<unsigned short>(a + 1), static_cast<unsigned short>(a + 3)};
+            for (unsigned short qi : quad) m.index[k++] = qi;
+        }
+    }
+    m.numVerts = n;
+    m.numIndices = k;
+}
+
 }  // namespace mc2::beam_vfx

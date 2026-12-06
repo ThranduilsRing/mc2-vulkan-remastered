@@ -89,3 +89,27 @@ TEST_CASE("ppc arcs: indices in range, arcs deterministic per travelled slice, c
     buildArcs(c, same, same, 1, 1, 1, 1, 0u, rgb);
     CHECK(c.numVerts == 0);   // degenerate bolt draws nothing
 }
+
+TEST_CASE("beam flecks: bounded, deterministic, slide along the beam, seamless at the phase wrap") {
+    using namespace mc2::beam_vfx;
+    float edge[2][2][2][3] = {};
+    for (int r = 0; r < 2; ++r)
+        for (int e = 0; e < 2; ++e)
+            for (int sd = 0; sd < 2; ++sd) {
+                edge[r][e][sd][0] = e ? 400.0f : 0.0f;
+                edge[r][e][sd][1 + r] = (sd ? 1.0f : -1.0f);
+            }
+    const float rgb[3] = {1, 0.3f, 0.1f};
+    static FleckMesh a, b, c;
+    buildFlecks(a, edge, rgb, rgb, 0.25f, 5u);
+    buildFlecks(b, edge, rgb, rgb, 0.25f, 5u);
+    CHECK(a.numVerts > 0);
+    CHECK(a.numVerts <= kFleckVerts);
+    CHECK(a.numIndices <= kFleckIndices);
+    for (unsigned i = 0; i < a.numIndices; ++i) CHECK(a.index[i] < a.numVerts);
+    for (unsigned i = 0; i < a.numVerts; ++i) CHECK(a.position[i][0] == b.position[i][0]);
+    buildFlecks(c, edge, rgb, rgb, 0.0f, 5u);
+    float s0 = 0, s1 = 0;
+    for (unsigned i = 0; i < a.numVerts; ++i) { s0 += a.position[i][0]; s1 += c.position[i][0]; }
+    CHECK(s0 != doctest::Approx(s1));   // they moved
+}

@@ -90,7 +90,7 @@ void appendRibbon(std::vector<mc2::fx::RenderVertex>& vertices, std::vector<VfxP
             }
         const auto* mvp = gos_GetTerrainMVPMat4();
         auto* pp = getGosPostProcess();
-        if (mvp && pp)   // keep each cross-section at least a few pixels wide: thinner ones widen and fade (no aliasing, no shimmer)
+        if (mvp && pp && ((static_cast<unsigned>(blend) >> 10) & 7u) != 7u)   // (flecks keep their size) keep each cross-section at least a few pixels wide: thinner ones widen and fade (no aliasing, no shimmer)
             for (unsigned pair = 0; pair < numVerts / 2; ++pair) {
                 auto& a = vertices[base + pair * 2];
                 auto& b = vertices[base + pair * 2 + 1];
