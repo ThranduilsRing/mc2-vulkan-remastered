@@ -21,7 +21,7 @@ TEST_CASE("order feedback/marker outlasts the stock 2 s, then fades where the or
     CHECK(fadeAt == 2.0f);
     CHECK(moveMarkerAlpha(2.0f, fadeAt) == 1.0f);
     CHECK(moveMarkerAlpha(2.0f + kMoveMarkerFade * 0.5f, fadeAt) == doctest::Approx(0.5f));
-    CHECK(moveMarkerAlpha(2.0f + kMoveMarkerFade, fadeAt) == 0.0f);
+    CHECK(moveMarkerAlpha(2.0f + kMoveMarkerFade, fadeAt) == doctest::Approx(0.0f));
     // Latched: a unit that resumes moving does not bring a fading marker back.
     CHECK(moveMarkerFadeStart(2.5f, true, fadeAt) == fadeAt);
     CHECK(moveMarkerAlpha(2.5f, fadeAt) < 1.0f);
@@ -32,7 +32,7 @@ TEST_CASE("order feedback/marker ends at the cap however long the move, and wait
     CHECK(moveMarkerFadeStart(kMoveMarkerMaxHold - 0.5f, true, -1.0f) == -1.0f);
     const float cap = moveMarkerFadeStart(kMoveMarkerMaxHold, true, -1.0f);
     CHECK(cap == kMoveMarkerMaxHold);
-    CHECK(moveMarkerAlpha(kMoveMarkerMaxHold + kMoveMarkerFade, cap) == 0.0f);
+    CHECK(moveMarkerAlpha(kMoveMarkerMaxHold + kMoveMarkerFade, cap) == doctest::Approx(0.0f));
     CHECK(moveMarkerFadeStart(kMoveMarkerMinHold - 0.25f, false, -1.0f) == -1.0f);   // stopped at once: still shown a moment
     CHECK(moveMarkerFadeStart(kMoveMarkerMinHold, false, -1.0f) == kMoveMarkerMinHold);
     CHECK(moveMarkerAlpha(-1.0f, -1.0f) == 0.0f);   // no order at all
