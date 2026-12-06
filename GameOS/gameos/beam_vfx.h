@@ -51,9 +51,9 @@ inline constexpr unsigned kSections = 4, kVerts = 16, kIndices = 36;
 
 // Candidate look tube (MC2_BEAM_DEV bit 2): the beam's two flat ribbons give way to one solid round tube. kTubeRibbons diameter
 // ribbons, evenly turned around the axis (the PPC tube's construction, ppc_arcs.h), leave no flat side from any camera direction;
-// each is kTubeSpan tube radii half-wide and is shaded in vfx_particle.frag (opaque hot-white core, coloured sheath, additive glow).
+// each is kTubeSpan tube radii half-wide and is shaded in vfx_particle.frag (opaque hot-white core and coloured sheath, additive halo).
 inline constexpr unsigned kTubeRibbons = 4;
-inline constexpr float kTubeSpan = 1.6f;      // must equal kTubeSpan in vfx_particle.frag
+inline constexpr float kTubeSpan = 2.6f;      // must equal kTubeSpan in vfx_particle.frag (the halo fades to zero at the ribbon edge)
 inline constexpr float kTubeRadius = 2.0f;    // tube radius in beam half-widths
 inline constexpr unsigned kTubeVerts = kTubeRibbons * kSections * 2, kTubeIndices = kTubeRibbons * 18;
 struct Tube {
@@ -226,7 +226,8 @@ inline void tubeShares(float* share, const float* position, unsigned numVerts, c
 // and vfx_particle.vert expands it into a camera-facing round sprite, so it never reads as a diamond seen edge-on. The quad's
 // world half-size and the beam profile ride in `payload`. `radius` is the tube radius.
 inline constexpr unsigned kMaxFlecks = 128, kFleckVerts = kMaxFlecks * 4, kFleckIndices = kMaxFlecks * 6;
-inline constexpr float kFleckSize = 0.8f;   // quad half-size in tube radii
+inline constexpr float kFleckSize = 0.55f;  // quad half-size in tube radii
+inline constexpr float kFleckLat = 0.85f;   // sparks sit within this many tube radii of the axis (inside the inner beam)
 struct FleckMesh {
     float position[kFleckVerts][3];
     float color[kFleckVerts][4];
@@ -255,8 +256,8 @@ inline void buildFlecks(FleckMesh& m, const float edge[2][2][2][3], const float 
         float t = fleckHash(h + 1u) + (1.0f + static_cast<float>(i % 3u)) * ph;   // three speeds along the beam
         t -= std::floor(t);
         const float flick = fleckHash(h * 31u + step * 7919u);
-        const float energy = (0.35f + 0.65f * flick) * (0.5f + fleckHash(h + 3u));
-        const float lat = (fleckHash(h + 5u) - 0.5f) * 2.6f * radius, ang = 6.2831853f * fleckHash(h + 6u);
+        const float energy = 0.6f * (0.35f + 0.65f * flick) * (0.5f + fleckHash(h + 3u));
+        const float lat = (fleckHash(h + 5u) - 0.5f) * 2.0f * kFleckLat * radius, ang = 6.2831853f * fleckHash(h + 6u);
         const float scale = 0.7f + 0.7f * fleckHash(h + 7u);   // slight size variation
         float ctr[3], rgb[3];
         for (int a = 0; a < 3; ++a) {

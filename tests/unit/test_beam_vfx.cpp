@@ -156,8 +156,9 @@ TEST_CASE("beam flecks: bounded, deterministic, slide along the beam, one camera
         CHECK(a.position[i][0] == b.position[i][0]);
         CHECK(a.position[i][0] == a.position[i ^ 1u][0]);   // a spark's four vertices share its centre
         CHECK(std::abs(std::abs(a.uv[i][0]) - std::abs(a.uv[i][1])) < 1e-6f);   // signed corner times one size factor
-        CHECK(a.position[i][0] >= 0.0f && a.position[i][0] < 400.0f);
-        CHECK(std::abs(a.position[i][1]) <= 2.6f);          // at most 1.3 tube radii across the beam
+        CHECK(a.position[i][0] >= 0.0f);
+        CHECK(a.position[i][0] < 400.0f);
+        CHECK(std::abs(a.position[i][1]) <= 1.7f);          // at most kFleckLat tube radii across the beam
     }
     buildFlecks(c, edge, rgb, rgb, 0.0f, 5u, 2.0f);
     float s0 = 0, s1 = 0;
