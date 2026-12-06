@@ -3,8 +3,50 @@
   "mission": "mc2_04",
   "_note": "Low-angle views of one base building at three camera altitudes (self-shadow must not change with zoom).",
   "bookmarks": [
-    {"name": "zoom_near", "pos": [-2627.0, 2118.5, 147.0248], "rot": 137.125, "proj": 20.0, "alt": 350.0},
-    {"name": "zoom_mid", "pos": [-2627.0, 2118.5, 147.0248], "rot": 137.125, "proj": 20.0, "alt": 700.0},
-    {"name": "zoom_far", "pos": [-2627.0, 2118.5, 147.0248], "rot": 137.125, "proj": 20.0, "alt": 1100.0}
+    {
+      "name": "zoom_near",
+      "pos": [
+        -2627.0,
+        2118.5,
+        147.0248
+      ],
+      "rot": 137.125,
+      "proj": 20.0,
+      "alt": 350.0,
+      "covers": [
+        "mc2_04 base building",
+        "building self-shadow"
+      ]
+    },
+    {
+      "name": "zoom_mid",
+      "pos": [
+        -2627.0,
+        2118.5,
+        147.0248
+      ],
+      "rot": 137.125,
+      "proj": 20.0,
+      "alt": 700.0,
+      "covers": [
+        "mc2_04 base building",
+        "building self-shadow"
+      ]
+    },
+    {
+      "name": "zoom_far",
+      "pos": [
+        -2627.0,
+        2118.5,
+        147.0248
+      ],
+      "rot": 137.125,
+      "proj": 20.0,
+      "alt": 1100.0,
+      "covers": [
+        "mc2_04 base building",
+        "building self-shadow"
+      ]
+    }
   ]
 }

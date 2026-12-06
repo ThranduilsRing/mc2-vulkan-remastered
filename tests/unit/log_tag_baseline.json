@@ -699,6 +699,24 @@
    "count": 1
   },
   {
+   "tag": "AUTO_QUALITY",
+   "ver": 1,
+   "stream": "stderr",
+   "keys": [
+    "gpu",
+    "device_type",
+    "vram_mib",
+    "unified",
+    "rt",
+    "source",
+    "tier",
+    "preset",
+    "render_scale",
+    "why"
+   ],
+   "count": 1
+  },
+  {
    "tag": "BEACON_DIAG",
    "ver": 1,
    "stream": "stderr",
@@ -9314,7 +9332,7 @@
    "ver": -1,
    "stream": "stdout",
    "keys": [],
-   "count": 2
+   "count": 3
   },
   {
    "tag": "RESOLUTION",
@@ -12412,7 +12430,7 @@
    "ver": 1,
    "stream": "stderr",
    "keys": [],
-   "count": 6
+   "count": 7
   },
   {
    "tag": "VISUAL_CAPTURE",
@@ -12430,6 +12448,17 @@
    "stream": "stderr",
    "keys": [
     "src"
+   ],
+   "count": 1
+  },
+  {
+   "tag": "VISUAL_CAPTURE",
+   "ver": 1,
+   "stream": "stderr",
+   "keys": [
+    "start_frame",
+    "captures",
+    "dir"
    ],
    "count": 1
   },
@@ -13838,7 +13867,10 @@
     "pending_retire_bytes",
     "tlas_bytes",
     "instance_bytes",
-    "scratch_bytes"
+    "scratch_bytes",
+    "live_props",
+    "live_sway",
+    "live_no_blas"
    ],
    "count": 1
   },

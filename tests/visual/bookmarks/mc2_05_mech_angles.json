@@ -1,1 +1,127 @@
-{"schema_v": 1, "mission": "mc2_05", "_note": "mech lamp angle sweep", "bookmarks": [{"name": "el90", "pos": [6410.0181, -5617.7993, 241.5898], "rot": -127, "proj": 90.0, "alt": 300.0}, {"name": "el45", "pos": [6410.0181, -5617.7993, 241.5898], "rot": -127, "proj": 45.0, "alt": 300.0}, {"name": "el20", "pos": [6410.0181, -5617.7993, 241.5898], "rot": -127, "proj": 20.0, "alt": 300.0}, {"name": "el10", "pos": [6410.0181, -5617.7993, 241.5898], "rot": -127, "proj": 10.0, "alt": 300.0}, {"name": "az0_10", "pos": [6410.0181, -5617.7993, 241.5898], "rot": -127, "proj": 10.0, "alt": 300.0}, {"name": "az1_10", "pos": [6410.0181, -5617.7993, 241.5898], "rot": -37, "proj": 10.0, "alt": 300.0}, {"name": "az2_10", "pos": [6410.0181, -5617.7993, 241.5898], "rot": 53, "proj": 10.0, "alt": 300.0}, {"name": "az3_10", "pos": [6410.0181, -5617.7993, 241.5898], "rot": 143, "proj": 10.0, "alt": 300.0}]}
+{
+  "schema_v": 1,
+  "mission": "mc2_05",
+  "_note": "night-lights-fix-1 mech-lamp angle sweep on mc2_05 night: elevation 90..10 deg and four azimuths around a mech, to prove the lamp light has no angle-dependent dot pattern.",
+  "bookmarks": [
+    {
+      "name": "el90",
+      "pos": [
+        6410.0181,
+        -5617.7993,
+        241.5898
+      ],
+      "rot": -127,
+      "proj": 90.0,
+      "alt": 300.0,
+      "covers": [
+        "mech",
+        "mech lamp"
+      ]
+    },
+    {
+      "name": "el45",
+      "pos": [
+        6410.0181,
+        -5617.7993,
+        241.5898
+      ],
+      "rot": -127,
+      "proj": 45.0,
+      "alt": 300.0,
+      "covers": [
+        "mech",
+        "mech lamp"
+      ]
+    },
+    {
+      "name": "el20",
+      "pos": [
+        6410.0181,
+        -5617.7993,
+        241.5898
+      ],
+      "rot": -127,
+      "proj": 20.0,
+      "alt": 300.0,
+      "covers": [
+        "mech",
+        "mech lamp"
+      ]
+    },
+    {
+      "name": "el10",
+      "pos": [
+        6410.0181,
+        -5617.7993,
+        241.5898
+      ],
+      "rot": -127,
+      "proj": 10.0,
+      "alt": 300.0,
+      "covers": [
+        "mech",
+        "mech lamp"
+      ]
+    },
+    {
+      "name": "az0_10",
+      "pos": [
+        6410.0181,
+        -5617.7993,
+        241.5898
+      ],
+      "rot": -127,
+      "proj": 10.0,
+      "alt": 300.0,
+      "covers": [
+        "mech",
+        "mech lamp"
+      ]
+    },
+    {
+      "name": "az1_10",
+      "pos": [
+        6410.0181,
+        -5617.7993,
+        241.5898
+      ],
+      "rot": -37,
+      "proj": 10.0,
+      "alt": 300.0,
+      "covers": [
+        "mech",
+        "mech lamp"
+      ]
+    },
+    {
+      "name": "az2_10",
+      "pos": [
+        6410.0181,
+        -5617.7993,
+        241.5898
+      ],
+      "rot": 53,
+      "proj": 10.0,
+      "alt": 300.0,
+      "covers": [
+        "mech",
+        "mech lamp"
+      ]
+    },
+    {
+      "name": "az3_10",
+      "pos": [
+        6410.0181,
+        -5617.7993,
+        241.5898
+      ],
+      "rot": 143,
+      "proj": 10.0,
+      "alt": 300.0,
+      "covers": [
+        "mech",
+        "mech lamp"
+      ]
+    }
+  ]
+}
