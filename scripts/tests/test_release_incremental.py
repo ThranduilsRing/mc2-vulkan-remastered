@@ -138,12 +138,15 @@ def test_the_verifier_demands_the_sand_layer_with_its_sha_when_the_engine_uses_i
     assert not [p for p in release.verify_tree(tmp_path) if "sand layer" in p]
 
 
-def test_the_loading_screen_remaster_is_pinned_staged_sha_checked_and_verified(tmp_path):
+def test_the_interface_remaster_sets_are_pinned_staged_sha_checked_and_verified(tmp_path):
     import hashlib
     import release_packer as packer
     import test_release_zip_install as release
+    loading, menu = packer.ui_remaster_pins(("loading",)), packer.ui_remaster_pins(("menu",))
+    assert len(loading) == 105 and all(rel.startswith("data/art/mcl_load") for rel in loading)
+    assert sorted(menu) == ["data/art/mcl_splashscreen_frame_1.tga", "data/art/mcl_splashscreen_frame_2.tga"]
     pins = packer.ui_remaster_pins()
-    assert len(pins) == 105 and all(rel.startswith("data/art/mcl_load") for rel in pins)
+    assert len(pins) == 107 and not set(loading) & set(menu)
     data = {rel: rel.encode() for rel in list(pins)[:2]}
     small = {rel: hashlib.sha256(b).hexdigest() for rel, b in data.items()}
     src, stage = tmp_path / "src", tmp_path / "stage"
@@ -167,7 +170,7 @@ def test_the_loading_screen_remaster_is_pinned_staged_sha_checked_and_verified(t
         assert "does not exist" in str(exc)
     (tmp_path / "empty-install").mkdir()
     problems = release.verify_tree(tmp_path / "empty-install")
-    assert any("remaster art missing (105 files" in p for p in problems)
+    assert any("remaster art missing (107 files" in p for p in problems)
 
 
 def hashlib_sha(data: bytes) -> str:
