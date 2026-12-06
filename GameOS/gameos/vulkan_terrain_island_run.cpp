@@ -987,22 +987,14 @@ bool prepareTerrain(std::unique_ptr<mc2vk::IslandState>& state, Target& target, 
 // loading, mech bay) or when it declines before recording, and every later island LOADs: without this the composite would show the previous frame.
 // `g_sceneClearedRenderFrame` holds the render frame (plus one) of the last clear, so a frame the terrain pass already cleared is not cleared twice.
 // Callers: the frame start when the last frame had no terrain, and the point right after the terrain flush (before any prop / mech draw).
-extern "C" int mc2_vk_scene_clear(int w, int h) {
-    if (w <= 0 || h <= 0) return 0;
-    if (g_sceneClearedRenderFrame == g_mc2RenderFrame + 1u) return 1;
-    if (!ensure_island_ready(w, h)) return 0;
-    TerrainIsland* s = parkedIsland();
-    if (!s || s->disabled || !s->inited) return 0;
-
-    mc2vk::VulkanContext& cctx = mc2vk::getOrCreateEngineVulkanContext();
-    const uint32_t par = cctx.frameContext().slot;
-    if (!vk_island_util::waitStrike(s->waitStrikes, s->disabled, cctx.wait(s->clearSubmitted[par], 5000000000ull, "scene clear slot"), "VK_TERRAIN_ISLAND")) { setFallback("clear_slot_timeout"); vlog("[VK_TERRAIN_ISLAND] LOUD: scene clear slot wait timed out (5 s); skipping this frame, will retry next frame."); return 0; }
-    VkCommandBuffer cb = s->cbuf[mc2vk::kMaxFramesInFlight + par];
-    vkResetCommandPool(s->device, s->slotPool[mc2vk::kMaxFramesInFlight + par].get(), 0);
+// Records the clear of the shared scene (object-id zero, then the scene pass with no draws) into `cb`, ended. The terrain island and the
+// pre-island path below share it.
+static bool record_scene_clear(mc2vk::VulkanContext& cctx, VkCommandBuffer cb, int w, int h, const VkImageResource* colorRes,
+                               const VkImageResource* normalRes, const VkImageResource* depthRes) {
     VkCommandBufferBeginInfo bi{};
     bi.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO;
     bi.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
-    if (vkBeginCommandBuffer(cb, &bi) != VK_SUCCESS) { setFallback("clear_record_failed"); s->disabled = true; return 0; }
+    if (vkBeginCommandBuffer(cb, &bi) != VK_SUCCESS) return false;
 
     // OBJECT-ID-1: the terrain island is the first owner of the shared scene images, so it zeroes the object-id image
     // (0 = invalid handle = background) once per frame; the prop island then writes real handles over it (LOAD pass).
@@ -1023,10 +1015,78 @@ extern "C" int mc2_vk_scene_clear(int w, int h) {
     }
 
     MC2_VK_GPU_SCOPE(gpuScope, cb, "VKIsl.SceneClear");
-    terrain_begin_scene_pass(s, cctx, cb, w, h);
+    terrain_begin_scene_pass(cctx, cb, w, h, g_prefixClearColor, colorRes->view.get(), normalRes->view.get(), depthRes->view.get(), depthRes->format);
     mc2vk::dynrender::end(cctx, cb);
     gpuScope.end();
-    if (vkEndCommandBuffer(cb) != VK_SUCCESS) { setFallback("clear_record_failed"); s->disabled = true; return 0; }
+    return vkEndCommandBuffer(cb) == VK_SUCCESS;
+}
+
+// The scene clear for a frame with no terrain before the terrain island exists (the intro movie and the main menu). It needs only the shared
+// scene images and a command buffer, so the island, whose birth compiles every terrain pipeline (seconds on a cold pipeline cache), waits
+// for the first terrain frame instead of delaying the first thing the player sees.
+static int pre_island_scene_clear(int w, int h) {
+    struct PreIslandClear : mc2vk::IslandState {
+        mc2vk::OwnedCommandPool pool[mc2vk::kMaxFramesInFlight];
+        VkCommandBuffer cb[mc2vk::kMaxFramesInFlight]{};
+        mc2vk::GpuTicket submitted[mc2vk::kMaxFramesInFlight];
+        int waitStrikes = 0;
+        bool disabled = false, built = false;
+    };
+    if (!mc2vk::ensureEngineVulkanContext()) return 0;
+    mc2vk::VulkanContext& cctx = mc2vk::getOrCreateEngineVulkanContext();
+    // Parked in the context's slot, not a static: the context destroys it (after a device idle) ahead of the device, so the pools are
+    // freed cleanly at shutdown and validation sees no leaked command pool.
+    auto& slot = cctx.islandSlot(mc2vk::IslandSlot::PreIslandClear);
+    if (!slot) slot = std::make_unique<PreIslandClear>();
+    PreIslandClear& e = static_cast<PreIslandClear&>(*slot);
+    if (e.disabled) return 0;
+    if (!cctx.valid()) return 0;
+    const VkImageResource* colorRes = mc2SharedSceneColorGetResource(MC2_SHARED_SCENE_COLOR0);
+    const VkImageResource* normalRes = mc2SharedSceneColorGetResource(MC2_SHARED_SCENE_NORMAL);
+    const VkImageResource* depthRes = mc2SharedSceneDepthGetResource();
+    if (!colorRes || !normalRes || !depthRes) return 0;
+    const VkDevice device = cctx.device();
+    if (!e.built) {
+        VkCommandPoolCreateInfo pci{};
+        pci.sType = VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO;
+        pci.queueFamilyIndex = cctx.graphicsFamily();
+        for (uint32_t i = 0; i < mc2vk::kMaxFramesInFlight; ++i) {
+            if (!mc2vk::create(e.pool[i], device, [&](auto* h) { return vkCreateCommandPool(device, &pci, nullptr, h); })) { e.disabled = true; return 0; }
+            VkCommandBufferAllocateInfo cai{};
+            cai.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO;
+            cai.commandPool = e.pool[i].get(); cai.level = VK_COMMAND_BUFFER_LEVEL_PRIMARY; cai.commandBufferCount = 1;
+            if (vkAllocateCommandBuffers(device, &cai, &e.cb[i]) != VK_SUCCESS) { e.disabled = true; return 0; }
+        }
+        e.built = true;
+    }
+    const uint32_t par = cctx.frameContext().slot;
+    bool noDisable = false;   // the pre-island path never disables the scene; a stuck slot just skips this frame
+    if (!vk_island_util::waitStrike(e.waitStrikes, noDisable, cctx.wait(e.submitted[par], 5000000000ull, "pre-island scene clear slot"), "VK_PRE_ISLAND_CLEAR")) return 0;
+    vkResetCommandPool(device, e.pool[par].get(), 0);
+    if (!record_scene_clear(cctx, e.cb[par], w, h, colorRes, normalRes, depthRes)) { e.disabled = true; return 0; }
+    VkSubmitInfo si{};
+    si.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO;
+    si.commandBufferCount = 1; si.pCommandBuffers = &e.cb[par];
+    if (mc2vk::submitGraphics(si, VK_NULL_HANDLE) != VK_SUCCESS) { e.disabled = true; return 0; }
+    e.submitted[par] = cctx.tracker().now();
+    g_sceneClearedRenderFrame = g_mc2RenderFrame + 1u;
+    return 1;
+}
+
+extern "C" int mc2_vk_scene_clear(int w, int h) {
+    if (w <= 0 || h <= 0) return 0;
+    if (g_sceneClearedRenderFrame == g_mc2RenderFrame + 1u) return 1;
+    if (!islandSlot()) return pre_island_scene_clear(w, h);
+    if (!ensure_island_ready(w, h)) return 0;
+    TerrainIsland* s = parkedIsland();
+    if (!s || s->disabled || !s->inited) return 0;
+
+    mc2vk::VulkanContext& cctx = mc2vk::getOrCreateEngineVulkanContext();
+    const uint32_t par = cctx.frameContext().slot;
+    if (!vk_island_util::waitStrike(s->waitStrikes, s->disabled, cctx.wait(s->clearSubmitted[par], 5000000000ull, "scene clear slot"), "VK_TERRAIN_ISLAND")) { setFallback("clear_slot_timeout"); vlog("[VK_TERRAIN_ISLAND] LOUD: scene clear slot wait timed out (5 s); skipping this frame, will retry next frame."); return 0; }
+    VkCommandBuffer cb = s->cbuf[mc2vk::kMaxFramesInFlight + par];
+    vkResetCommandPool(s->device, s->slotPool[mc2vk::kMaxFramesInFlight + par].get(), 0);
+    if (!record_scene_clear(cctx, cb, w, h, s->colorRes, s->normalRes, s->depthRes)) { setFallback("clear_record_failed"); s->disabled = true; return 0; }
     VkSubmitInfo si{};
     si.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO;
     si.commandBufferCount = 1; si.pCommandBuffers = &cb;

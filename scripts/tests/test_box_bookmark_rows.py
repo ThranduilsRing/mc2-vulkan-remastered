@@ -1,0 +1,34 @@
+"""box_run row grammar for owner bookmark FILES, resolution and sequences (no box, no ssh)."""
+import base64
+import json
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "tools"))
+sys.path.insert(0, str(ROOT / "scripts"))
+import box_run  # noqa: E402
+import run_frame_sequence as rfs  # noqa: E402
+
+
+def test_bookmark_file_is_shipped_and_named_by_stem(tmp_path):
+    f = tmp_path / "mc2_05_saved_1.json"
+    f.write_text('{"mission":"mc2_05"}')
+    rows = box_run.expand_bookmark_rows([f"capture:mc2_05:{f}@4096x2160", f"seq:mc2_05:{f.as_posix()}:12:30,5,5", "smoke-lite"])
+    bm = [r for r in rows if r.startswith("bm:")]
+    assert len(bm) == 1 and base64.b64decode(bm[0].split("=", 1)[1]) == b'{"mission":"mc2_05"}'
+    assert rows[1:] == ["capture:mc2_05:owner_mc2_05_saved_1@4096x2160", "seq:mc2_05:owner_mc2_05_saved_1:12:30,5,5", "smoke-lite"]
+
+
+def test_stems_and_ab_pass_through_and_ab_files_are_shipped(tmp_path):
+    f = tmp_path / "n.json"
+    f.write_text("{}")
+    assert box_run.expand_bookmark_rows(["capture:mc2_01:mc2_01_saved_205644", "ab:abc123"]) == ["capture:mc2_01:mc2_01_saved_205644", "ab:abc123"]
+    rows = box_run.expand_bookmark_rows([f"ab:abc123={f},mc2_01_saved_205644@1920x1080"])
+    assert rows[-1] == "ab:abc123=owner_n,mc2_01_saved_205644@1920x1080" and rows[0].startswith("bm:owner_n=")
+
+
+def test_pan_spec_round_trips_the_park_grammar():
+    spec = rfs.pan_spec({"pos": [1, 2, 3], "rot": 10, "proj": 50, "alt": 900}, 30, 40, (5, -5), 300)
+    head, tail = spec.split("@300>")
+    assert head == "1.0000,2.0000,10.0000,50.0000,900.0000" and tail == "6.0000,-3.0000,50.0000,50.0000,900.0000+30"

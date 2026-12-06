@@ -85,7 +85,9 @@ bool ensureImguiVulkan(EnginePresentVk::Impl& s) {
     info.PipelineCache = mc2vk::infra::cacheHandle();
     info.AllocateMemory = [](VkDevice device, const VkMemoryAllocateInfo* ai, const VkAllocationCallbacks* allocator, VkDeviceMemory* memory, const char* name) {
         mc2vk::infra::Admission admission(ai->allocationSize,name);
-        if(!admission) return VK_ERROR_OUT_OF_DEVICE_MEMORY;
+        // ImGui memory (font atlas, per-frame geometry, upload staging) is a few MiB and is the only way the UI draws: a residency
+        // refusal must not leave the font texture id 0 for the run. Allocated untracked then; only a real allocation failure fails.
+        if(!admission) return vkAllocateMemory(device,ai,allocator,memory);
         const auto result=vkAllocateMemory(device,ai,allocator,memory);
         if(result==VK_SUCCESS) {
             admission.commit(reinterpret_cast<uint64_t>(*memory),name,true);
@@ -264,7 +266,10 @@ bool recordPendingImgui(EnginePresentVk::Impl& s, VkCommandBuffer cb) {
         uint32_t skipped = 0;
         for (int n = 0; n < drawData->CmdListsCount; ++n) {
             for (ImDrawCmd& c : drawData->CmdLists[n]->CmdBuffer) {
-                if (c.UserCallback || c.ElemCount == 0 || c.GetTexID() == fontTex)
+                // A null fontTex means the backend font upload was refused (VRAM admission) or not done yet: its commands carry id 0,
+                // which must not pass as "already a descriptor set" (the backend would bind a null set and draw with set 0 unbound).
+                // They fall through to the resolve below, which has no VK image for 0 and clips them out until the font retries.
+                if (c.UserCallback || c.ElemCount == 0 || (fontTex != 0 && c.GetTexID() == fontTex))
                     continue;
                 saved.push_back({&c, c.TextureId, c.ClipRect});
                 const ImTextureID set = imguiTexResolve(s, cb, static_cast<uint64_t>(c.GetTexID()));

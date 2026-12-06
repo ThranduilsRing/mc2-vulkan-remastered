@@ -197,6 +197,7 @@ def test_release_requires_baked_shaders(tmp_path, monkeypatch):
     (tmp_path / "data/missions").mkdir()
     (tmp_path / "shaders/test.vert").touch()
     (tmp_path / "shaders/test.frag").touch()
+    monkeypatch.setattr(release.release_packer, "engine_uses_sand_layer", lambda: False)   # the sand layer check has its own tests
     assert release.verify_tree(tmp_path) == [
         "shaders/vulkan/SPV-MANIFEST.txt missing: the build's shader list is unknown"]
     (tmp_path / "shaders/vulkan").mkdir()

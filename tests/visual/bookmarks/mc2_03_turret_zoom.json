@@ -1,0 +1,67 @@
+{
+  "schema_v": 1,
+  "mission": "mc2_03",
+  "_note": "fog-shadow-fix-3: the mc2_03 compound turret ground shadow at three zooms (owner stair-step crop). Turrets at (-1728,-1453) and (-1770,-1045); low-angle like item4_close_s.",
+  "bookmarks": [
+    {
+      "name": "turret_near",
+      "pos": [
+        -1728.0,
+        -1453.0,
+        190.0
+      ],
+      "rot": 167.5,
+      "proj": 24.0,
+      "alt": 250.0,
+      "covers": [
+        "mc2_03 compound turret",
+        "turret ground shadow"
+      ]
+    },
+    {
+      "name": "turret_mid",
+      "pos": [
+        -1728.0,
+        -1453.0,
+        190.0
+      ],
+      "rot": 167.5,
+      "proj": 24.0,
+      "alt": 500.0,
+      "covers": [
+        "mc2_03 compound turret",
+        "turret ground shadow"
+      ]
+    },
+    {
+      "name": "turret_far",
+      "pos": [
+        -1728.0,
+        -1453.0,
+        190.0
+      ],
+      "rot": 167.5,
+      "proj": 24.0,
+      "alt": 900.0,
+      "covers": [
+        "mc2_03 compound turret",
+        "turret ground shadow"
+      ]
+    },
+    {
+      "name": "turret2_mid",
+      "pos": [
+        -1770.0,
+        -1045.0,
+        190.0
+      ],
+      "rot": 77.5,
+      "proj": 24.0,
+      "alt": 500.0,
+      "covers": [
+        "mc2_03 compound turret",
+        "turret ground shadow"
+      ]
+    }
+  ]
+}

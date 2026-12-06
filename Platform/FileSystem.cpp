@@ -7,6 +7,8 @@
 #include "SaveDir.hpp"
 
 #include "gameos.hpp"
+#include "Gates/gate.h"
+#include "Gates/gate_cold.h"   // str<>()
 #include "mc2fmt.h"
 #include "utils/mc2log.h"
 
@@ -163,11 +165,40 @@ void SaveDataToRegistry(const char* keyName, void* pData, std::uint32_t szData)
 static std::string g_userDataFailure;
 const char* UserDataDirectoryFailure() { return g_userDataFailure.c_str(); }
 
+// MC2_USER_DIR (absolute path) replaces the whole per-user root: saves, caches, crash database and every other per-user file
+// hang off it. WHAT: isolated profiles for release/install testing and portable installs. WHY: the Windows root comes from
+// SHGetKnownFolderPath, which ignores a USERPROFILE override, so a test could otherwise only run against the real profile.
+// An unset/empty value means the normal profile; a relative or uncreatable one falls back to it with one log line.
+static bool UserDirOverride(std::span<char> user_dir)
+{
+    const std::string dir = mc2::gate::str<"MC2_USER_DIR">();
+    if (dir.empty())
+        return false;
+    static bool warned = false;
+    const auto reject = [&](const char* why) {
+        if (!warned)
+            MC2_LOG(Core, Debug, "MC2_USER_DIR={} ignored: {}; using the default user folder", mc2::fmt::safe(dir.c_str()), why);
+        warned = true;
+        return false;
+    };
+    if (!Utf8Path(dir).is_absolute())
+        return reject("not an absolute path");
+    std::error_code error;
+    if (!EnsureDirectoryUtf8(dir, error))
+        return reject("cannot be created");
+    if (dir.size() >= user_dir.size())
+        return reject("path too long");
+    memcpy(user_dir.data(), dir.c_str(), dir.size() + 1);
+    return true;
+}
+
 bool GetUserDataDirectory(std::span<char> user_dir)
 {
     g_userDataFailure.clear();
     if (user_dir.empty())
         return false;
+    if (UserDirOverride(user_dir))
+        return true;
 #ifndef PLATFORM_WINDOWS
     const char* data = getenv("XDG_DATA_HOME");
     const char* home = getenv("HOME");

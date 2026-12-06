@@ -151,7 +151,7 @@ TEST_CASE("placement/marker transform delete and renumber have exact atomic hist
     const auto* radius = resized->find("NavMarker" + std::to_string(baseCount + 1), "radius");
     REQUIRE(radius); CHECK(radius->value == Value{768.0});
     REQUIRE(history.undo());
-    const auto revision = doc->revision(), budget = history.bytesUsed();
+    const auto revision = doc->revision(); const auto budget = history.bytesUsed();
     CHECK_FALSE(history.transform(*one, value.transform));
     auto invalid = value.transform; invalid.rotation = std::numeric_limits<double>::infinity();
     CHECK_FALSE(history.transform(*one, invalid));
@@ -214,7 +214,7 @@ TEST_CASE("placement/marker transform delete and renumber have exact atomic hist
     const auto reserved = guarded.insertBuilding(extra); REQUIRE(reserved); REQUIRE(guarded.undo());
     const auto before = guardedDocument->fitBytes();
     const auto beforePak = std::vector<std::byte>(guardedDocument->pakBytes().begin(), guardedDocument->pakBytes().end());
-    const auto guardedRevision = guardedDocument->revision(), guardedBudget = guarded.bytesUsed();
+    const auto guardedRevision = guardedDocument->revision(); const auto guardedBudget = guarded.bytesUsed();
     const auto modified = guardedDocument->modified();
     value.markerRadius.reset();
     for (const auto position : {moved.position, value.transform.position}) {
