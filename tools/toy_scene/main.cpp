@@ -888,15 +888,8 @@ int main(int argc, char** argv) {
     std::printf("toy_scene colormap=%s side=%d\n", burnin ?"mc2_01.burnin.jpg crop" : "synthetic", colorSide);
     if (sceneKind == toy_scene::SceneKind::Detail) paintDetailBands(colormap, 64);
     // The mission keeps its colormap atlas in the terrain field store and the island cooks the surface and material weights from it
-    // (without that the ground classifies as rock and renders dark). The atlas holds the sRGB-authored colour as linear RGBA8.
-    {
-        std::vector<uint8_t> linear(colormap);
-        for (size_t k = 0; k < linear.size(); ++k) if ((k & 3) != 3) {
-            const float v = colormap[k] / 255.f;
-            linear[k] = uint8_t(std::lround(255.f * (v <= .04045f ? v / 12.92f : std::pow((v + .055f) / 1.055f, 2.4f))));
-        }
-        if (auto* fields = gos_TerrainFieldStore()) fields->setColormapAtlas(linear, colorSide, colorSide, mc2terrain::ColormapAtlas::kRgba8);
-    }
+    // (without that the ground classifies as rock and renders dark). The atlas is the sRGB-authored bytes, as the mission stores them.
+    if (auto* fields = gos_TerrainFieldStore()) fields->setColormapAtlas(colormap, colorSide, colorSide, mc2terrain::ColormapAtlas::kRgba8);
     gos_terrain_lighting::mission_init(gSide * gSide, 256);
     toy_scene::OrbitCamera camera;
     toy_scene::parseCameraSpec(options.camera, camera);
@@ -1181,6 +1174,11 @@ int main(int argc, char** argv) {
             break;
         }
         if (options.glow && preset->night) mc2::VkSceneRenderer::renderLegacyGlow();   // the lamps' cone glow (additive light shafts)
+        if (options.glow && preset->night && g_mc2RenderFrame == unsigned(options.captureAt)) {
+            size_t queued = 0, flushed = 0;
+            mc2_cone_glow::LastFlush(queued, flushed);
+            std::printf("toy_scene cone glow: queued_tris=%zu flushed_tris=%zu turn=%ld clock_turn=%d\n", queued, flushed, turn, int(mc2::render_view::clock().turn));
+        }
         mc2_color_prop_island_end_frame();
         post->endScene();
         GuiRuntime::Render();

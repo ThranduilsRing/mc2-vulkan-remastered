@@ -163,6 +163,8 @@ void QueueBeaconGlow(mc2::tgl::ViewUniforms view, TG_MultiShape* shape, float ni
 // Submit all queued cone triangles into the MC2_ISSPOTLGT vertex batch.
 // Called once per frame from legacy texture manager::renderLists() (top).
 void FlushFrame();
+// Triangles the last FlushFrame found queued and the number it handed to the additive batch (0 when its turn/active guard dropped them).
+void LastFlush(size_t& queued, size_t& flushed);
 
 // GHOST-LIGHT-VISIBILITY-1 (mover fairness rule). True when the player is
 // actually being shown this mover's MODEL, i.e. when emitting its light/cone

@@ -1152,8 +1152,12 @@ void QueueSearchlightGlow(mc2::tgl::ViewUniforms view, TG_MultiShape* shape, lon
     }
 }
 
+static size_t s_lastQueued = 0, s_lastFlushed = 0;
+void LastFlush(size_t& queued, size_t& flushed) { queued = s_lastQueued; flushed = s_lastFlushed; }
+
 void FlushFrame()
 {
+    s_lastQueued = s_tris.size(); s_lastFlushed = 0;
     if (s_tris.empty()) return;
     // Only flush the queue built THIS frame; a stale queue (renderLists
     // skipped a frame) is dropped by the turn guard in QueueConeGlow.
@@ -1162,6 +1166,7 @@ void FlushFrame()
     {
         for (auto & tri : s_tris)
             mc2::renderSubmissions().addVertices(0xffffffff, tri.v, MC2_ISSPOTLGT);
+        s_lastFlushed = s_tris.size();
     }
     s_tris.clear();
 }
