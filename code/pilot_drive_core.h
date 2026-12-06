@@ -180,13 +180,13 @@ inline bool pickJumpGoal(float px, float py, float hx, float hy, float rangeWU, 
 template <class Passable>
 inline bool slideStep(float px, float py, float vx, float vy, Passable&& passable, float& nx, float& ny) {
 	if (passable(px + vx, py + vy)) { nx = px + vx; ny = py + vy; return true; }
-	static const float kAng[3] = {0.5235988f, 1.0471976f, 1.5707963f};
-	for (float a : kAng) {
-		const float ca = std::cos(a), sa = std::sin(a), k = std::cos(a);
+	// 30 and 60 degrees to either side as constants (no trig in the sim); the 90-degree turn makes no ground, so it is a stop.
+	static const float kCos[2] = {0.8660254f, 0.5f}, kSin[2] = {0.5f, 0.8660254f};
+	for (int i = 0; i < 2; ++i) {
+		const float ca = kCos[i], k = kCos[i];
 		for (int side = 1; side >= -1; side -= 2) {
-			const float s = sa * static_cast<float>(side);
+			const float s = kSin[i] * static_cast<float>(side);
 			const float dx = (vx * ca - vy * s) * k, dy = (vx * s + vy * ca) * k;
-			if (k < 0.1f) continue;   // a step that makes (almost) no ground is a stop, not a slide
 			if (passable(px + dx, py + dy)) { nx = px + dx; ny = py + dy; return true; }
 		}
 	}
