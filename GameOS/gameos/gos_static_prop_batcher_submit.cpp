@@ -497,7 +497,6 @@ bool GpuStaticPropBatcher::submitMultiShape(TG_MultiShape* multi,
     // CPU path would also skip (helpers, untransformed, daytime spotlights).
     for (int i = 0; i < n; ++i) {
         TG_ShapeRec& rec = multi->listOfShapes[i];
-        if (rec.node && rec.node->myType && rec.node->myType->getNodeId() && _strnicmp(rec.node->myType->getNodeId(), "Coil", 4) == 0) { static int s_cd = 0; if ((s_cd++ % 120) == 0) fprintf(stderr, "[COIL_DIAG v1] submit leaf %d processMe=%d type=%d\n", i, int(rec.processMe), int(s_typeIndex.find(static_cast<const TG_TypeShape*>(rec.node->myType)->stableId()) != s_typeIndex.end())); }
         if (!rec.processMe || !rec.node) { s_counters.skipped_children++; continue; }
         TG_Shape* child = rec.node.get();
         if (!child->myType) { s_counters.skipped_children++; continue; }
