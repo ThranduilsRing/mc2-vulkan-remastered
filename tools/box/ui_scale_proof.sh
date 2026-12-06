@@ -7,12 +7,13 @@ cd "$I" || exit 2
 CMD=$OUT/ui_$TAG.txt; : > "$CMD"; rm -f "$CMD.ack"; mkdir -p "$OUT/shots" dev_shell_out
 send() { echo "$1" >> "$CMD"; sleep "${2:-2}"; }
 shot() { send "screenshot $TAG$1" 3; mv -f "dev_shell_out/$TAG$1.tga" "$OUT/shots/" 2>/dev/null; }
-env MC2_WIDTH=$W MC2_HEIGHT=$H MC2_DEV_SHELL=1 MC2_UI_COMMAND_FILE="$CMD" MC2_OPTIONS_OVERRIDE=UiScale=$S MC2_SMOKE_FIXED_TIMESTEP=1 \
+env MC2_WIDTH=$W MC2_HEIGHT=$H MC2_DEV_SHELL=1 MC2_UI_COMMAND_FILE="$CMD" MC2_OPTIONS_OVERRIDE=UiScale=$S MC2_SMOKE_FIXED_TIMESTEP=1 MC2_DEV=1 MC2_SMOKE_MODE=1 MC2_NO_CURSOR_GRAB=1 \
     setsid xvfb-run -a -s "-screen 0 ${DW}x${DH}x24" ./mc2 --profile stock --mission mc2_01 --duration 400 > "$OUT/game_$TAG.log" 2>&1 &
 G=$!
 for i in $(seq 1 90); do   # the channel is only polled in a live mission: the first ack is the mission-live signal
   echo mission_status >> "$CMD"; sleep 2
   [ -s "$CMD.ack" ] && break
+  kill -0 $G 2>/dev/null || break
 done
 [ -s "$CMD.ack" ] || { echo "ui_scale_proof: mission never went live"; kill -- -$G; exit 3; }
 send skip_intro 3
