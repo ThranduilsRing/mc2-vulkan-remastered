@@ -18,6 +18,8 @@
 #include "../GameOS/gameos/utils/mc2log.h"
 #include "Gates/gate.h"
 #include "../GameOS/gameos/gos_visual_capture.h"
+#include <imgui.h>
+#include <algorithm>
 
 namespace mc2::pilot {
 namespace {
@@ -29,6 +31,7 @@ constexpr float kMouseTwistGain = 60.0f;       // full torso-twist rate for ~1.7
 constexpr float kMousePitchGain = 2.0f;        // a half-window sweep moves the aim pitch across its whole range
 float clamp01(float v) { return v < -1.0f ? -1.0f : v > 1.0f ? 1.0f : v; }
 constexpr float kYawFollow = 0.12f;            // per-frame fraction of the yaw error the chase camera closes
+constexpr float kCockpitRange = 12.0f;          // world units from the cockpit eye to the camera focus (above Camera::AltitudeMinimum)
 constexpr float kCockpitEyeHeightMeters = 6.5f; // rough head height; replaced by the "cockpit" node when it resolves
 
 struct Session {
@@ -51,6 +54,9 @@ struct Session {
 	long lastFireTick = -1000;
 	float mouseAccX = 0.0f, mouseAccY = 0.0f;   // pointer travel (fraction of the window) since the last sim tick
 	float pitchNorm = 0.0f;                     // aim pitch, -1..1 of the chassis limit
+	GameObjectPtr aimTarget = nullptr;          // what the reticle ray struck last tick (HUD bracket + range)
+	float aimMeters = 0.0f;
+	float torsoLimitDeg = 0.0f;
 };
 Session g;
 
@@ -80,6 +86,17 @@ glm::vec2 torsoHeading(const BattleMech* m) {
 	return {std::sin(r), -std::cos(r)};
 }
 
+// The first-person eye: the mech's "cockpit" node, else a rough head height above the legs.
+glm::vec3 cockpitEye(BattleMech* m) {
+	glm::vec3 e = m->getPosition();
+	e.z += kCockpitEyeHeightMeters * worldUnitsPerMeter;
+	if (m->getAppearance()) {
+		const glm::vec3 n = m->getAppearance()->getNodeNamePosition("cockpit");
+		if (std::isfinite(n.x) && std::isfinite(n.y) && std::isfinite(n.z) && glm::length(glm::vec2(n.x - e.x, n.y - e.y)) < 40.0f * worldUnitsPerMeter && n.z > e.z - 6.0f * worldUnitsPerMeter) e = n;
+	}
+	return e;
+}
+
 // The reticle ray: from the chase eye through the view axis (pitch of the chase rig plus the pilot's aim pitch), marched against the
 // terrain height field and the enemy movers (sphere test). The result is the point the reticle shows and the shots are sent to.
 Aim traceAim(BattleMech* m, float maxMeters) {
@@ -89,7 +106,11 @@ Aim traceAim(BattleMech* m, float maxMeters) {
 	const glm::vec2 h = torsoHeading(m);
 	const float ground = mp.z;
 	glm::vec3 eye(mp.x - h.x * kChaseBackMeters * wupm, mp.y - h.y * kChaseBackMeters * wupm, ground + kChaseEyeMeters * wupm);
-	const float pitch = -glm::atan(kChaseEyeMeters, kChaseBackMeters + kChaseAheadMeters) + glm::radians(g.state.aimPitchDeg);
+	float pitch = -glm::atan(kChaseEyeMeters, kChaseBackMeters + kChaseAheadMeters) + glm::radians(g.state.aimPitchDeg);
+	if (g.view == View::Cockpit) {
+		eye = cockpitEye(m);
+		pitch = glm::radians(g.state.aimPitchDeg);
+	}
 	const glm::vec3 dir(h.x * std::cos(pitch), h.y * std::cos(pitch), std::sin(pitch));
 	float tBest = maxMeters * wupm;
 	GameObjectPtr hit = nullptr;
@@ -165,6 +186,7 @@ void fireHeld(BattleMech* m, const Aim& aim) {
 		g.section = aim.target ? (aim.heightFrac > 0.62f ? MECH_HIT_SECTION_TOP : aim.heightFrac < 0.33f ? MECH_HIT_SECTION_BOTTOM : MECH_HIT_SECTION_MIDDLE) : -1;
 		const long rc = m->fireWeapon(aim.target, scenarioTime, w, 0, -1, &pt, dmg);
 		g.section = -1;
+		if (rc != 0 && g.tick % 30 == 0) mc2::fmt::print_out("[PILOT v1] tick={} event=nofire grp={} w={} rc={}\n", g.tick, grp + 1, w, rc);
 		if (rc == 0) {
 			g.heatMilli += mc2::heat::weaponCost(m->getWeaponHeat(w));
 			g.lastFireTick = g.tick;
@@ -179,6 +201,7 @@ void fireHeld(BattleMech* m, const Aim& aim) {
 int forcedSection() { return g.section; }
 bool enabled() { return mc2::gate::get<"MC2_PILOT_MODE">(); }
 bool isPossessed(const BattleMech* m) { return m && m == g.mech; }
+bool hidesGui() { return g.mech && g.view != View::Tactical; }
 View view() { return g.view; }
 
 void sampleFrameInput() {
@@ -237,11 +260,13 @@ void simTickBegin() {
 	}
 	if (g.wantView) {
 		g.wantView = false;
-		if (g.mech) g.view = (g.view == View::Chase) ? View::Cockpit : View::Chase;
+		if (g.mech) g.view = (g.view == View::Chase) ? View::Cockpit : (g.view == View::Cockpit) ? View::Tactical : View::Chase;
+		g.camValid = false;
+		mc2::fmt::print_out("[PILOT v1] tick={} event=view view={}\n", g.tick, g.view == View::Chase ? "chase" : g.view == View::Cockpit ? "cockpit" : "tactical");
 	}
 	if (g.mech && g.view != View::Tactical) {
 		const Aim aim = traceAim(g.mech, 1500.0f);
-		g.aimValid = aim.valid; g.aimPoint = aim.point;
+		g.aimValid = aim.valid; g.aimPoint = aim.point; g.aimTarget = aim.target; g.aimMeters = aim.meters;
 		if (g.tick % 25 == 0) mc2::fmt::print_out("[PILOT v1] aim valid={} target={} dist={:.0f}m frac={:.2f}\n", aim.valid, aim.target ? aim.target->getPartId() : 0, aim.meters, aim.heightFrac);
 		if (aim.valid) fireHeld(g.mech, aim);
 	}
@@ -256,8 +281,10 @@ DriveOut driveStep(float turnRate, float torsoLimit, float torsoRate, float tors
 	c.torsoYawLimitDeg = torsoLimit;
 	c.torsoYawRateDegPerSec = torsoRate;
 	c.canRun = canRun;
+	g.torsoLimitDeg = torsoLimit;
 	g.state.torsoDeg = torsoDeg;   // the model's own torso angle is the truth; the core integrates from it
 	Input in = g.held;
+	if (g.view == View::Tactical) { in = Input{}; in.fullStop = true; }   // the tactical camera owns the keyboard: the mech holds a full stop
 	in.mouseX = clamp01(-g.mouseAccX * kMouseTwistGain);
 	g.pitchNorm = clamp01(g.pitchNorm - g.mouseAccY * kMousePitchGain);
 	in.mouseY = g.pitchNorm;
@@ -278,14 +305,16 @@ void updateCamera(GameCamera& cam) {
 	const glm::vec3 mp = g.mech->getPosition();
 	const glm::vec3 fv = g.mech->getRotationVector();   // legs heading in world xy
 	const float legsYaw = glm::degrees(std::atan2(fv.x, -fv.y));
-	const float target = legsYaw + g.mech->torsoRotation;   // measured with projectZ: azimuth L looks along the legs heading L   // the camera follows the torso heading
+	const float target = legsYaw + g.mech->torsoRotation;   // measured with projectZ: azimuth L looks along the legs heading L; the camera follows the torso heading
 	if (!g.camValid) { g.camYaw = target; g.camValid = true; }
 	const float d = std::fmod(target - g.camYaw + 540.0f, 360.0f) - 180.0f;
-	g.camYaw += d * kYawFollow;
+	g.camYaw += (g.view == View::Cockpit ? 1.0f : kYawFollow) * d;   // the cockpit looks exactly where the torso points
 	const float yawRad = glm::radians(g.camYaw);
 	const glm::vec2 look(std::sin(yawRad), -std::cos(yawRad));   // world heading the camera looks along
 	glm::vec3 rot;   // x projection angle, y azimuth, z range to focus (the setRotation contract)
 	glm::vec3 focus = mp;
+	float pinZ = 0.0f;
+	bool pin = false;
 	if (g.view == View::Chase) {
 		const float horiz = (kChaseBackMeters + kChaseAheadMeters) * wupm;
 		const float eyeH = kChaseEyeMeters * wupm;
@@ -294,35 +323,96 @@ void updateCamera(GameCamera& cam) {
 		focus.x += look.x * kChaseAheadMeters * wupm;
 		focus.y += look.y * kChaseAheadMeters * wupm;
 	} else {
-		rot.x = g.state.aimPitchDeg;
-		rot.z = kCockpitEyeHeightMeters * wupm;
+		// First person: the eye is the cockpit node; the focus sits kCockpitRange in front of it along the view axis.
+		const glm::vec3 e = cockpitEye(g.mech);
+		const float p = glm::radians(g.state.aimPitchDeg);
+		rot.x = -g.state.aimPitchDeg;
+		rot.z = kCockpitRange;
+		focus.x = e.x + look.x * kCockpitRange * std::cos(p);
+		focus.y = e.y + look.y * kCockpitRange * std::cos(p);
+		pinZ = e.z + kCockpitRange * std::sin(p);
+		pin = true;
 	}
 	rot.y = g.camYaw;
-	if (g.aimValid) {   // the reticle: a ring on the impact point (green bears, red cannot), drawn in the debug overlay
-		const glm::vec3 p = g.aimPoint;
-		const uint32_t col = g.aimBears ? 0x40FF40FFu : 0xFF4040FFu;
-		DebugRenderer::drawRingWorld({p.x, p.z, p.y}, 2.0f * wupm, 24, col);
-		DebugRenderer::drawLineWorld({p.x, p.z, p.y}, {p.x, p.z + 6.0f * wupm, p.y}, col);
-	}
-	static glm::vec3 s_lastFocus{0.0f};
-	if (g.tick % 25 == 0) mc2::fmt::print_out("[PILOT v1] focus set={:.0f},{:.0f} engine had={:.0f},{:.0f} mech={:.0f},{:.0f}\n", s_lastFocus.x, s_lastFocus.y, cam.getPosition().x, cam.getPosition().y, mp.x, mp.y);
-	s_lastFocus = focus;
 	cam.setPosition(focus, false);
+	if (pin) cam.overrideFocusZ(pinZ);
 	cam.setRotation(rot);
 	cam.freezeScriptedCameraForCapture();
-	static long s_last = -100;
-	if (g.tick - s_last >= 25) {
-		s_last = g.tick;
+}
+
+// Screen-space pilot HUD (ImGui foreground list): reticle with a cannot-bear state, target bracket + range, speed/throttle, heat, armour.
+void drawHud() {
+	if (!enabled() || !g.mech || g.view == View::Tactical || !ImGui::GetCurrentContext() || !eye) return;
+	ImDrawList* dl = ImGui::GetForegroundDrawList();
+	const ImGuiViewport* vp = ImGui::GetMainViewport();
+	const float W = vp->Size.x, H = vp->Size.y;
+	const float sx = W / static_cast<float>(std::max<long>(Environment.screenWidth, 1)), sy = H / static_cast<float>(std::max<long>(Environment.screenHeight, 1));
+	const float u = H / 1080.0f;   // HUD scale: authored at 1080p
+	const ImU32 ok = IM_COL32(90, 255, 120, 235), bad = IM_COL32(255, 70, 60, 235), dim = IM_COL32(90, 255, 120, 150), shadow = IM_COL32(0, 0, 0, 170);
+	const ImU32 col = g.aimBears ? ok : bad;
+	auto toScreen = [&](glm::vec3 w, ImVec2& out) {
 		Stuff::Vector4D sc{};
-		glm::vec3 pt = mp;
-		const bool ok = cam.projectZ(pt, sc);
-		Stuff::Vector4D sa{}, sb{};
-		glm::vec3 pa = mp + glm::vec3(fv.x, fv.y, 0.0f) * 200.0f, pb = mp - glm::vec3(fv.x, fv.y, 0.0f) * 200.0f;
-		cam.projectZ(pa, sa); cam.projectZ(pb, sb);
-		mc2::fmt::print_out("[PILOT v1] ahead200 x={:.0f} y={:.0f} behind200 x={:.0f} y={:.0f} fv={:.2f},{:.2f}\n", sa.x, sa.y, sb.x, sb.y, fv.x, fv.y);
-		mc2::fmt::print_out("[PILOT v1] mechscreen ok={} x={:.0f} y={:.0f} z={:.2f} w={:.2f} eyeAlt={:.0f}\n", ok, sc.x, sc.y, sc.z, sc.w, cam.getCameraAltitude());
-		mc2::fmt::print_out("[PILOT v1] cam yaw={:.1f} legs={:.1f} torso={:.1f} pitch={:.1f} range={:.0f} wupm={:.2f}\n", g.camYaw, legsYaw, g.mech->torsoRotation, rot.x, rot.z, wupm);
+		if (!eye->projectZ(w, sc)) return false;
+		out = ImVec2(vp->Pos.x + sc.x * sx, vp->Pos.y + sc.y * sy);
+		return true;
+	};
+	// Reticle: where the shots go (the ray's impact point), so it sits on whatever the mech would hit.
+	ImVec2 c(vp->Pos.x + W * 0.5f, vp->Pos.y + H * 0.5f);
+	if (g.aimValid) toScreen(g.aimPoint, c);
+	const float r = 14.0f * u, gap = 5.0f * u, arm = 12.0f * u;
+	auto line2 = [&](ImVec2 a, ImVec2 b, ImU32 cc, float th) { dl->AddLine(ImVec2(a.x + 1, a.y + 1), ImVec2(b.x + 1, b.y + 1), shadow, th + 1.0f); dl->AddLine(a, b, cc, th); };
+	dl->AddCircle(ImVec2(c.x + 1, c.y + 1), r, shadow, 28, 3.0f * u);
+	dl->AddCircle(c, r, col, 28, 2.0f * u);
+	line2({c.x - r - arm, c.y}, {c.x - r + gap * 0.0f, c.y}, col, 2.0f * u);
+	line2({c.x + r, c.y}, {c.x + r + arm, c.y}, col, 2.0f * u);
+	line2({c.x, c.y + r}, {c.x, c.y + r + arm}, col, 2.0f * u);
+	if (!g.aimBears) {   // cannot bear: a slash across the ring and a label
+		line2({c.x - r * 0.7f, c.y - r * 0.7f}, {c.x + r * 0.7f, c.y + r * 0.7f}, bad, 3.0f * u);
+		dl->AddText(ImVec2(c.x - 40.0f * u, c.y + r + arm + 4.0f * u), bad, g.shutdown ? "SHUTDOWN" : "CANNOT BEAR");
 	}
+	if (g.torsoLimitDeg > 1.0f && std::fabs(g.state.torsoDeg) >= g.torsoLimitDeg - 1.0f)
+		dl->AddText(ImVec2(c.x - 44.0f * u, c.y - r - arm - 22.0f * u), IM_COL32(255, 200, 60, 240), "TWIST LIMIT");
+	// Target bracket + range for what the reticle ray strikes.
+	if (g.aimTarget) {
+		const glm::vec3 tp = g.aimTarget->getPosition();
+		ImVec2 foot, head;
+		glm::vec3 hp = tp; hp.z += 2.0f * kMechSphereMeters * worldUnitsPerMeter * 0.85f;
+		if (toScreen(tp, foot) && toScreen(hp, head)) {
+			const float hh = std::max(std::fabs(foot.y - head.y), 18.0f * u), hw = hh * 0.55f, cx = foot.x, top = std::min(foot.y, head.y), bot = top + hh, k = hh * 0.22f;
+			const ImU32 tc = IM_COL32(255, 200, 60, 240);
+			auto corner = [&](float x, float y, float dx, float dy) { line2({x, y}, {x + dx * k, y}, tc, 2.0f * u); line2({x, y}, {x, y + dy * k}, tc, 2.0f * u); };
+			corner(cx - hw, top, 1, 1); corner(cx + hw, top, -1, 1); corner(cx - hw, bot, 1, -1); corner(cx + hw, bot, -1, -1);
+			char buf[96];
+			std::snprintf(buf, sizeof(buf), "%s  %.0f m", g.aimTarget->getName() ? g.aimTarget->getName() : "TARGET", g.aimMeters);
+			dl->AddText(ImVec2(cx - hw, bot + 4.0f * u), tc, buf);
+		}
+	} else if (g.aimValid) {
+		char buf[32];
+		std::snprintf(buf, sizeof(buf), "%.0f m", g.aimMeters);
+		dl->AddText(ImVec2(c.x + r + 6.0f * u, c.y - 8.0f * u), dim, buf);
+	}
+	// Readouts, bottom-left: speed, throttle bar, heat bar, armour.
+	const float bx = vp->Pos.x + 40.0f * u, by = vp->Pos.y + H - 150.0f * u, bw = 260.0f * u, bh = 14.0f * u;
+	auto bar = [&](float y, float frac, ImU32 cc, const char* label, const char* val) {
+		dl->AddRectFilled(ImVec2(bx - 2, y - 2), ImVec2(bx + bw + 2, y + bh + 2), IM_COL32(0, 0, 0, 150));
+		dl->AddRectFilled(ImVec2(bx, y), ImVec2(bx + bw * std::clamp(frac, 0.0f, 1.0f), y + bh), cc);
+		dl->AddText(ImVec2(bx + 6.0f * u, y - 1.0f), IM_COL32(255, 255, 255, 240), label);
+		dl->AddText(ImVec2(bx + bw - 90.0f * u, y - 1.0f), IM_COL32(255, 255, 255, 240), val);
+	};
+	char val[48];
+	const float spd = g.mech->getSpeed();
+	std::snprintf(val, sizeof(val), "%.0f km/h", spd * 3.6f);
+	bar(by, g.state.throttle, IM_COL32(60, 180, 255, 210), "THROTTLE", val);
+	const int cap = g.mech->heatState.capacity > 0 ? g.mech->heatState.capacity : mc2::heat::capacityMilli(30, 0);
+	const float hf = static_cast<float>(g.heatMilli) / static_cast<float>(cap);
+	std::snprintf(val, sizeof(val), "%.0f%%", hf * 100.0f);
+	bar(by + 26.0f * u, hf, hf > 0.8f ? IM_COL32(255, 80, 50, 220) : IM_COL32(255, 170, 40, 210), g.shutdown ? "HEAT  SHUTDOWN" : "HEAT", val);
+	float armor = 0.0f, armorMax = 0.0f;
+	for (int i = 0; i < NUM_MECH_ARMOR_LOCATIONS; ++i) { armor += g.mech->armor[i].curArmor; armorMax += g.mech->armor[i].maxArmor; }
+	std::snprintf(val, sizeof(val), "%.0f%%", armorMax > 0.0f ? 100.0f * armor / armorMax : 0.0f);
+	bar(by + 52.0f * u, armorMax > 0.0f ? armor / armorMax : 0.0f, IM_COL32(120, 220, 120, 200), "ARMOR", val);
+	const char* vn = g.view == View::Cockpit ? "COCKPIT" : "CHASE";
+	dl->AddText(ImVec2(bx, by + 80.0f * u), dim, vn);
 }
 
 }  // namespace mc2::pilot

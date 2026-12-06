@@ -1,3 +1,4 @@
+#include "pilot_drive.h"
 #include "render_view.h"
 #include "hover_name.h"
 //--------------------------------------------------------------------------------------
@@ -552,6 +553,7 @@ void MissionInterfaceManager::drawVTOL (void)
 //--------------------------------------------------------------------------------------
 void MissionInterfaceManager::render (void)
 {
+	mc2::pilot::drawHud();
 	if (drawGUIOn)
 	{
 		//-------------------------
