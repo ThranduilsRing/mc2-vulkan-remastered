@@ -118,7 +118,7 @@ void BldgAppearance::updateFrameEffects()
 			// LIGHTS-R3: occupancy spill, not a stage light -- several of these overlap in a
 			// base centre (owner: "too bright in the middle compared to the ambient").
 			// The Coil's lamp is a real light (street-lamp family), not occupancy spill.
-			const float buildingLightIntensity = coilLit ? 1.5f : appearType->stockTerrainLamp
+			const float buildingLightIntensity = coilLit ? 4.0f : appearType->stockTerrainLamp
 				? std::min(appearType->terrainLightIntensity * 1.5f, 0.15f) : appearType->terrainLightIntensity;
 			pointLight->SetIntensity(buildingLightIntensity * eye->getNightFactor() *
                 visualTuning_environment().buildingSpillIntensityScale);
