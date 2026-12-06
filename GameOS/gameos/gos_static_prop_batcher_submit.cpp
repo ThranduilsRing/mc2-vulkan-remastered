@@ -38,7 +38,7 @@ bool GpuStaticPropBatcher::submit(TG_Shape* shape,
     auto it = s_typeIndex.find(typeShape->stableId());
     if (it == s_typeIndex.end()) {
         if (!s_failedTypes[typeShape->stableId()]) {
-            mc2::fmt::print_err("[GPUPROPS] unregistered type {:016X} for shapeType {:016X} -- caller must CPU-fallback\n", mc2::fmt::as_u64(typeShape ? typeShape->stableId().value : 0), mc2::fmt::as_u64(typeShape ? typeShape->stableId().value : 0));
+            mc2::fmt::print_err("[GPUPROPS] unregistered type {:016X} node={} -- caller must CPU-fallback\n", mc2::fmt::as_u64(typeShape ? typeShape->stableId().value : 0), mc2::fmt::safe(typeShape && typeShape->getNodeId() ? typeShape->getNodeId() : "?"));
             s_failedTypes[typeShape->stableId()] = true;
         }
         return false;  // Layer B: caller calls shape->Render() on false.

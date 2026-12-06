@@ -198,7 +198,7 @@ void GpuStaticPropBatcher::registerType(TG_TypeShape* typeShape, TG_TypeMultiSha
     if (s_geometryFinalized) {
         // Layer B: register-after-finalize is a bug in the map-load walk.
         if (!s_failedTypes[typeShape->stableId()]) {
-            mc2::fmt::print_err("[GPUPROPS] late registerType for {:016X} -- CPU-fallback for this type\n", mc2::fmt::as_u64(typeShape ? typeShape->stableId().value : 0));
+            mc2::fmt::print_err("[GPUPROPS] late registerType for {:016X} node={} -- CPU-fallback for this type\n", mc2::fmt::as_u64(typeShape ? typeShape->stableId().value : 0), mc2::fmt::safe(typeShape && typeShape->getNodeId() ? typeShape->getNodeId() : "?"));
             s_failedTypes[typeShape->stableId()] = true;
         }
         if (s_gpuPropsTrace) ++g_regLateDrop[g_lightProbeSetupPath & 3];
