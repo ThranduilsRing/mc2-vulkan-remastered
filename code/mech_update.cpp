@@ -5,6 +5,7 @@
 #include "math/sim_math.h"
 #include "mech_internal.h"
 #include "pilot_drive.h"
+#include "pilot_drive_core.h"
 #include "radar_filter.h"
 #include "water_wake.h"
 #include "hover_name.h"
@@ -251,10 +252,26 @@ long BattleMech::update (void)
 			// Free steering does not go through the path planner that keeps AI mechs off blocked cells: stop at the cell edge.
 			if (mc2::pilot::isPossessed(this) && !GameMap->getPassable(newPosition))
 			{
-				newPosition = position;
-				vel = glm::vec3(0.0f);
-				setVelocity(vel);
-				mc2::pilot::noteBlocked(this);
+				// Slide along the blocked cells (the map marks more around buildings than their visible footprint) before giving up.
+				float sx = position.x, sy = position.y;
+				glm::vec3 probe = newPosition;
+				const bool slid = mc2::pilot::slideStep(position.x, position.y, vel.x, vel.y,
+					[&](float x, float y) { probe.x = x; probe.y = y; probe.z = TerrainRuntime::groundElevation(probe); return GameMap->getPassable(probe); }, sx, sy);
+				if (slid)
+				{
+					newPosition = glm::vec3(sx, sy, 0.0f);
+					newPosition.z = TerrainRuntime::groundElevation(newPosition);
+					vel = newPosition - position;
+					setVelocity(vel);
+					mc2::pilot::noteSlid(this);
+				}
+				else
+				{
+					newPosition = position;
+					vel = glm::vec3(0.0f);
+					setVelocity(vel);
+					mc2::pilot::noteBlocked(this);
+				}
 			}
 			if ((getMoveType() == MOVETYPE_AIR) &&
 				(newPosition.z < MapData::waterDepth))

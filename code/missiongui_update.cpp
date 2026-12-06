@@ -301,7 +301,15 @@ void MissionInterfaceManager::update (void)
 	{
 		mc2::pilot::setMenuOpen(isPaused() && !isPausedWithoutMenu());
 		drawGUIOn = toggledGUI && !mc2::pilot::hidesGui();   // pilot view hides the tactical GUI and command bar
-		userInput->mouseOn();
+		if (!mc2::pilot::stockMouseReaches())
+		{
+			// The pilot owns the pointer: no stock cursor (the reticle is the pointer) and no click, drag box, double click or wheel reaches the order / selection code below.
+			userInput->mouseOff();
+			if (userInput->dropPointerEvents())
+				mc2::pilot::noteStockMouseDropped();
+		}
+		else
+			userInput->mouseOn();
 	}
 	
 	if (animationRunning)

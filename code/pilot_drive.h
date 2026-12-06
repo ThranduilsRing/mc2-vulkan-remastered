@@ -24,8 +24,11 @@ bool possessing();                    // a mech is under pilot control right now
 void setMenuOpen(bool open);       // the in-mission menu (pause) is open: the pilot yields keys, mouse and screen
 bool menuOpen();
 bool commandKeyPasses(bool isEscape);   // a stock command-table key reaches the tactical handler: always in tactical view, only Esc (the menu) in a pilot view, everything while the menu is open
+void noteStockMouseDropped();      // the stock GUI was denied a pointer event this frame (trace only)
+bool stockMouseReaches();           // false while the pilot view owns the pointer
 bool hidesGui();                   // pilot view owns the screen: the tactical GUI and command bar are hidden
 void drawHud(GameTacMap* radarSource = nullptr);                       // screen-space reticle, target bracket and readouts (call from the mission GUI render)
+void noteSlid(const BattleMech* m);      // the sim bent this tick's step along blocked ground (trace only)
 void noteBlocked(const BattleMech* m);   // the sim refused this tick's step of the possessed mech (impassable cell): it stops and says BLOCKED
 bool takeJumpRequest(const BattleMech* m);   // the jump key went down this tick for the possessed mech (consumed on read)
 bool pickJump(BattleMech* m, float& goalX, float& goalY);   // goal cell for that jump, from the torso heading, the reticle distance and passability
