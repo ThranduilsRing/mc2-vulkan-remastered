@@ -1018,8 +1018,7 @@ long BattleMech::calcHitLocation (GameObjectPtr attacker, long weaponIndex, long
 		locationRoll -= MechHitLocationTable[startEntry + armorLocation];
 	}
 	if (attackSource == ATTACKSOURCE_WEAPONFIRE && mc2::pilot::forcedSection() >= 0)
-		mc2::fmt::print_out("[PILOT v1] event=hit part={} section={} arc={} loc={}
-", getPartId(), section, arc, armorLocation);
+		mc2::fmt::print_out("[PILOT v1] event=hit part={} section={} arc={} loc={}\n", getPartId(), section, arc, armorLocation);
 	return(armorLocation);
 }
 
