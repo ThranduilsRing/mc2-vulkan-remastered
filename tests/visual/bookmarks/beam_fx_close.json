@@ -6,13 +6,13 @@
   {
    "name": "beam_fx_close",
    "pos": [
-    -700,
-    2450,
+    -760,
+    2480,
     0.0
    ],
-   "rot": 100,
-   "proj": 22,
-   "alt": 160,
+   "rot": 150,
+   "proj": 25,
+   "alt": 150,
    "covers": [
     "beam",
     "tube_fx"

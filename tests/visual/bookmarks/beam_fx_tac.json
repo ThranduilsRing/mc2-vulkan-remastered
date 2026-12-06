@@ -7,12 +7,12 @@
    "name": "beam_fx_tac",
    "pos": [
     -760,
-    2400,
+    2480,
     0.0
    ],
    "rot": 160,
-   "proj": 40,
-   "alt": 550,
+   "proj": 45,
+   "alt": 600,
    "covers": [
     "beam",
     "tube_fx"
