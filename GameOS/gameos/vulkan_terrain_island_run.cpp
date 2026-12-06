@@ -355,6 +355,18 @@ void fill_frame_ubo(TerrainIsland* s, const Mc2TerrainTier1Feed& feed,
     u.shoreFieldIsSdf = feed.shoreFieldIsSdf;
     u.shoreFieldBoundsX = feed.shoreFieldBounds[0]; u.shoreFieldBoundsY = feed.shoreFieldBounds[1];
     u.shoreFieldBoundsW = feed.shoreFieldBounds[2]; u.shoreFieldBoundsH = feed.shoreFieldBounds[3];
+    {   // One line per 240th terrain frame UBO: every lighting input of the terrain pass, to diff a mission against the toy scene.
+        static unsigned s_dumpCount = 0;
+        if (++s_dumpCount == 20 || s_dumpCount % 240 == 100) {
+            mc2::fmt::print_err("[TERRAIN_LIGHT_DUMP v1] n={:d} light={:d} shadows={:d} shadowReady={:d} detail={:d} detailReady={:d} concrete={:d} lowCost={:d} colormapReady={:d} groundAo={:.3f}/{:.3f}/{:.3f} lodFade={:d} dayGate={:.3f} flat=({:.3f},{:.3f},{:.3f}) tintRock=({:.3f},{:.3f},{:.3f}) tintGrass=({:.3f},{:.3f},{:.3f}) tintStrength={:.3f} veg={:d} mottle={:d} authored={:.0f} dir=({:.3f},{:.3f},{:.3f}) pool={:d}\n",
+                mc2::fmt::as_u64(s_dumpCount), mc2::fmt::as_i32(u.lightingEnabled), mc2::fmt::as_i32(u.enableShadows), mc2::fmt::as_i32(s->shadowReady ? 1 : 0),
+                mc2::fmt::as_i32(u.detailEnabled), mc2::fmt::as_i32(u.detailReady), mc2::fmt::as_i32(u.concreteDetail), mc2::fmt::as_i32(mc2::options::lowCost() ? 1 : 0),
+                mc2::fmt::as_i32(u.colormapReady), u.groundAoShape, u.groundAoMaterial, u.groundAoSource, mc2::fmt::as_i32(u.lodFadeEnabled), u.ambientDayGate,
+                u.missionFlatR, u.missionFlatG, u.missionFlatB, u.tintRock[0], u.tintRock[1], u.tintRock[2], u.tintGrass[0], u.tintGrass[1], u.tintGrass[2],
+                u.tintStrengthScale, mc2::fmt::as_i32(u.vegetationEnabled), mc2::fmt::as_i32(u.groundMottleOn), u.reserved220,
+                feed.terrainLightDir[0], feed.terrainLightDir[1], feed.terrainLightDir[2], mc2::fmt::as_i32(u.numPoolLights));
+        }
+    }
 }
 
 // GPU-FRONTIER-1: pure command recording for the terrain pass. Mesh lookups, the distance sort and the dynamic offsets are prepared by
