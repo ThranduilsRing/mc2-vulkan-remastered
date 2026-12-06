@@ -27,6 +27,7 @@
 #include "GuiRuntime/GuiRuntime.h"
 #include "GuiRuntime/TuneMode.h"
 #include "gos_terrain_lighting.h"
+#include "terrain_field_store.h"
 #include "gos_terrain_lod_chunk_internal.h"
 #include "vk_render_infra.h"
 #include "utils/terrain_daylight.h"
@@ -693,11 +694,10 @@ int main(int argc, char** argv) {
             [&](std::span<const RenderCore::KtxImage> layers) { return fields->setMaterialNormals(layers); });
         if (!cookedNormals) fields->setMaterialNormals({});
     }
-    std::printf("[SPLATTING] cooked detail normals: %s
-", cookedNormals ? "cooked sidecars" : "absent, flat detail normals");
+    std::printf("[SPLATTING] cooked detail normals: %s\n", cookedNormals ? "cooked sidecars" : "absent, flat detail normals");
     // The lamp mech: the stock model with a SpotLight_ leaf (auto), or the one named; the patch scene keeps the Atlas.
-    TG_TypeMultiShape atlasType;
-    TG_AnimateShape atlasWalk;
+    std::unique_ptr<TG_TypeMultiShape> atlasType;
+    std::unique_ptr<TG_AnimateShape> atlasWalk;
     std::unique_ptr<TG_MultiShape> atlas;
     std::string mechName;
     DWORD atlasTexture = 0xffffffffu;
@@ -716,14 +716,14 @@ int main(int argc, char** argv) {
         };
         for (const char* name : candidates) {
             if (requested != "auto" && requested != name) continue;
-            TG_TypeMultiShape type;
-            TG_AnimateShape walk;
-            if (type.LoadBinaryCopy((std::string("data/tgl/") + name + ".tgl").c_str()) != 0) continue;
-            std::unique_ptr<TG_MultiShape> probe(type.CreateFrom());
+            auto type = std::make_unique<TG_TypeMultiShape>();
+            auto walk = std::make_unique<TG_AnimateShape>();
+            if (type->LoadBinaryCopy((std::string("data/tgl/") + name + ".tgl").c_str()) != 0) continue;
+            std::unique_ptr<TG_MultiShape> probe(type->CreateFrom());
             const bool lamp = probe && hasLamp(probe.get());
             std::printf("toy_scene mech_candidate=%s lamp_leaf=%d\n", name, lamp ? 1 : 0);
             if (requested == "auto" && !lamp) continue;
-            if (walk.LoadBinaryCopy((std::string("data/tgl/") + name + "walk.agl").c_str()) != 0 || walk.GetNumFrames() <= 0) continue;
+            if (walk->LoadBinaryCopy((std::string("data/tgl/") + name + "walk.agl").c_str()) != 0 || walk->GetNumFrames() <= 0) continue;
             probe.reset();
             atlasType = std::move(type);
             atlasWalk = std::move(walk);
@@ -731,13 +731,13 @@ int main(int argc, char** argv) {
             break;
         }
         if (!mechName.empty()) {
-            atlas.reset(atlasType.CreateFrom());
-            atlasWalk.SetAnimationState(atlas.get());
+            atlas.reset(atlasType->CreateFrom());
+            atlasWalk->SetAnimationState(atlas.get());
             char name[256]{};
-            atlasType.GetTextureName(0, name, sizeof(name));
+            atlasType->GetTextureName(0, name, sizeof(name));
             const auto path = (std::filesystem::path("data/tgl/128") / name).generic_string();
             atlasTexture = mc2::textures::load(path.c_str(), gos_Texture_Solid, gosHint_DontShrink);
-            mechBatcher.registerVehicleType(&atlasType);
+            mechBatcher.registerVehicleType(atlasType.get());
             mechBatcher.finalizeGeometry();
         }
     }
@@ -976,8 +976,8 @@ int main(int argc, char** argv) {
         bool mechSubmitted = false;
         const bool frameOne = g_mc2RenderFrame == 1;
         if (atlas) {
-            const float frameRate = atlasWalk.GetFrameRate();
-            const long frame = options.mechMode == 0 ? 0 : static_cast<long>(elapsed * frameRate) % atlasWalk.GetNumFrames();
+            const float frameRate = atlasWalk->GetFrameRate();
+            const long frame = options.mechMode == 0 ? 0 : static_cast<long>(elapsed * frameRate) % atlasWalk->GetNumFrames();
             atlas->SetFrameNum(static_cast<float>(frame));
             const auto pose = [&](float rotY) {
                 glm::vec3 position = mc2ToRender(mechAt);
