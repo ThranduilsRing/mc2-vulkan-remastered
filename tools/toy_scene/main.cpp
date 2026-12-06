@@ -597,6 +597,7 @@ struct Options {
     float yawRate = 0.f;    // degrees per second the camera orbits with the clock (motion sequences)
     bool glow = true;       // queue the lamp cone glow (the mission's light shaft)
     std::string mech = "auto";   // mech model with a lamp: a stock name, or auto = the first stock mech that has a SpotLight_ leaf
+    std::string mission = "mc2_01";   // the mission whose tuning profile the scene runs under (--mission NAME; "toy_scene" = no profile)
     float fogExtent = -1.f;   // map half extent the fog/out-of-bounds passes see; <0 = the patch edge, 0 = fog off
     bool noEye = false;       // bisect: leave the mission camera global null (as the first toy did)
     int debugView = -2;     // terrain debug view (gos_SetTerrainDebugMode: 2 raw colormap, 4 material weights, 10 height normal); -2 = leave
@@ -629,6 +630,7 @@ bool parseArgs(int argc, char** argv, Options& o) {
         else if (a == "--sweep") { std::string v; if (!value(v)) return false; o.sweep = std::strtof(v.c_str(), nullptr); }
         else if (a == "--sequence") { if (!number(o.sequence, 1, 600)) return false; }
         else if (a == "--seq-dt") { std::string v; if (!value(v)) return false; o.seqDt = std::strtof(v.c_str(), nullptr); }
+        else if (a == "--mission") { if (!value(o.mission)) return false; }
         else if (a == "--tag") { std::string v; if (!value(v)) return false; }   // names a run (distinct output files); no effect on the picture
         else if (a == "--no-glow") o.glow = false;
         else if (a == "--mech") { if (!value(o.mech)) return false; }
@@ -712,7 +714,7 @@ int main(int argc, char** argv) {
     auto& present = mc2vk::getOrCreateEnginePresentVk();
     if (!context.valid() || !present.valid() || !getGosPostProcess()) return 1;
     const double deviceMs = msSince(start);
-    visualTuning_applyProfile("toy_scene");
+    visualTuning_applyProfile(options.mission.c_str());   // the per-mission lighting/tuning profile a mission load applies
     context.beginFrame();
     StockArchives archives;
     const auto* sceneInfo = toy_scene::findScene(options.scene);
@@ -927,7 +929,7 @@ int main(int argc, char** argv) {
         // One scene clock drives the mech walk, the mech loop, the water and the orbit: fixed by --time, else frame / 60. No wall clock,
         // so two runs of the same command render the same pixels.
         const float elapsed = options.sequence > 0
-            ? std::max(options.time, 0.f) + float(std::max<int>(0, int(g_mc2RenderFrame) - options.captureAt)) * options.seqDt
+            ? std::max(options.time, 0.f) + float(std::max<int>(0, int(g_mc2RenderFrame) + 1 - options.captureAt)) * options.seqDt
             : options.time >= 0.f ? options.time : float(g_mc2RenderFrame) / 60.f;
         SDL_Event event;
         while (SDL_PollEvent(&event)) {
