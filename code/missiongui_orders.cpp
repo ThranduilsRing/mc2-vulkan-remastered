@@ -1262,7 +1262,6 @@ void MissionInterfaceManager::showMoveOrderFeedback (const glm::vec3& pos)
 	moveOrderMarkerUntil = mc2::render_view::clock().scenarioTime + 2.0f;
 	if (mc2_diag::tagRequested("MOVE_MARKER"))
 		mc2::fmt::print_out("[MOVE_MARKER] order pos={},{},{} until={}\n", pos.x, pos.y, pos.z, moveOrderMarkerUntil);
-	}
 }
 
 // Main thread, once per frame after the HUD rows: hold the Enhanced marker while any unit that carries the order still moves.
