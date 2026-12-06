@@ -652,6 +652,13 @@ void possess(BattleMech* m) {
 	{ const int pc = std::clamp(mc2::options::current().pilotCamera, 0, 2); g.view = pc == 2 ? View::Cockpit : View::Chase; g.shoulder = pc == 1; g.shoulderSide = 1.0f; }   // the option picks the first view
 	mc2::fmt::print_out("[PILOT v1] tick={} event=possess part={} jets={} canRun={} maxMps={:.2f} walkMps={:.2f} runMps={:.2f} wupm={:.2f}\n", g.tick, m->getPartId(), m->canJump() ? 1 : 0, m->canRun() ? 1 : 0, m->calcMaxSpeed(),
 		m->getAppearance() ? m->getAppearance()->getVelocityOfGesture(GestureWalk) : -1.0f, m->getAppearance() ? m->getAppearance()->getVelocityOfGesture(GestureRun) : -1.0f, worldUnitsPerMeter);
+	for (long i = 0; i < m->numWeapons; ++i) {   // ammo trace: what the weapon table shows against what the sim holds
+		const long w = m->numOther + i;
+		MasterComponent& mc = MasterComponent::masterList[m->inventory[w].masterID];
+		const int ai = static_cast<int>(m->inventory[w].ammoIndex);
+		mc2::fmt::print_out("[PILOT v1] event=ammo_dbg w={} name={} ammoType={} shots={} ammoIdx={} cur={} max={}\n", w, mc.getName() ? mc.getName() : "?", static_cast<int>(mc.getWeaponAmmoType()), m->getWeaponShots(w), static_cast<int>(m->inventory[w].ammoIndex),
+			(ai >= 0 && ai < MAX_AMMO_TYPES) ? static_cast<int>(m->ammoTypeTotal[ai].curAmount) : -1, (ai >= 0 && ai < MAX_AMMO_TYPES) ? static_cast<int>(m->ammoTypeTotal[ai].maxAmount) : -1);
+	}
 }
 
 // The option was switched off while a mech is possessed: the AI takes the mech back with a stop order and the tactical screen returns.
@@ -1136,7 +1143,7 @@ void drawHud(GameTacMap* radarSource) {
 	{
 		const int nw = g.groups.n;
 		const float rowH = fs + 6.0f * u, pw = 400.0f * u, ph = rowH * (nw + 1) + 10.0f * u;
-		const float wx = org.x + Wv - pw - 40.0f * u, wy = org.y + Hv - 40.0f * u - ph;   // bottom right, as in the owner's layout reference
+		const float wx = org.x + Wv - pw - std::max(40.0f * u, 0.025f * Wv), wy = org.y + Hv - 40.0f * u - ph;   // bottom right, as in the owner's layout reference
 		dl->AddRectFilled(ImVec2(wx - 8.0f * u, wy - 6.0f * u), ImVec2(wx + pw + 8.0f * u, wy + ph), IM_COL32(0, 0, 0, 140));
 		text(ImVec2(wx, wy - rowH - 8.0f * u), IM_COL32(255, 215, 90, 235), aimAssistTag(g.assistMode));
 		char hdr[64];
