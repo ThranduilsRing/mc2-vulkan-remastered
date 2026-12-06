@@ -87,6 +87,24 @@ bool __stdcall gos_ComputeUiCanvasBox(int w, int h, int* ox, int* oy, int* obw, 
     return computeUiCanvas16x9(w, h, ox, oy, obw, obh);
 }
 
+// The mission HUD canvas on the part of the window the player can see: the one source for the box, the scale fit and the option panel.
+static mc2::HudCanvasRect hudCanvasBoxOnVisible(int w, int h)
+{
+    float vl = 0.0f, vt = 0.0f, vr = 1.0f, vb = 1.0f;
+    gos_GetVisibleRectFractions(&vl, &vt, &vr, &vb);
+    return mc2::hudCanvasRect(w, h, vl, vr);
+}
+
+// Largest scale the bottom block can draw at before it leaves the visible span (centred on the canvas).
+static float hudFitForScreen(int w, int h)
+{
+    float vl = 0.0f, vt = 0.0f, vr = 1.0f, vb = 1.0f;
+    gos_GetVisibleRectFractions(&vl, &vt, &vr, &vb);
+    const mc2::HudCanvasRect r = mc2::hudCanvasRect(w, h, vl, vr);
+    return mc2::hudFitSpan(vl * static_cast<float>(w), vr * static_cast<float>(w),
+                           static_cast<float>(r.x) + 0.5f * static_cast<float>(r.w), static_cast<float>(r.w));
+}
+
 // In-mission variant: active while the mission HUD asserts (mission.cpp sets
 // gos_SetHudCanvasActive alongside gos_SetHudScaleActive). Kept separate from
 // gos_ComputeUiCanvasBox on purpose — the mouse normalize must NOT go
@@ -104,15 +122,12 @@ bool __stdcall gos_ComputeHudCanvasBox(int w, int h, int* ox, int* oy, int* obw,
         if (obh) *obh = h;
         return false;
     }
-    int cw, ch;
-    const bool fitted = computeUiCanvas16x9(w, h, nullptr, nullptr, &cw, &ch);
-    // The minimap, roster and command buttons form one continuous dock, bottom-anchored and
-    // horizontally centred: anchoring it at x=0 left a 21:9 HUD ending at ~70% of the width.
-    if (ox) *ox = (w - cw) / 2;
-    if (oy) *oy = h - ch;
-    if (obw) *obw = cw;
-    if (obh) *obh = ch;
-    return fitted;
+    const mc2::HudCanvasRect r = hudCanvasBoxOnVisible(w, h);
+    if (ox) *ox = r.x;
+    if (oy) *oy = r.y;
+    if (obw) *obw = r.w;
+    if (obh) *obh = r.h;
+    return r.w != w || r.h != h;
 }
 
 // HUD scale — clamped to [0.5, 1.0]. 1.0 disables the transform entirely.
@@ -126,10 +141,35 @@ float gos_GetHudScale() { return s_hud_scale; }
 
 // Scale the bottom HUD block is drawn and hit-tested at: the dev scale times the player's UiScale step, held to the screen width.
 float gos_GetHudScaleEffective() {
-    const float requested = s_hud_scale * mc2::hudUiScaleFactor(mc2::options::current().uiScale);
+    return mc2::hudUiStepScale(mc2::options::current().uiScale, s_hud_scale,
+                               hudFitForScreen(Environment.drawableWidth, Environment.drawableHeight));
+}
+
+// Percent (100 = the shipped look) an option step draws at on this screen, for the options panel.
+int gos_GetUiScaleStepPercent(int option) {
+    return mc2::hudScalePercent(mc2::hudUiStepScale(option, mc2::kHudBaseScale,
+                                hudFitForScreen(Environment.drawableWidth, Environment.drawableHeight)));
+}
+
+// Forward of gos_HudInverseMousePoint: an authored logical point to where the HUD draws it, as fractions of the drawable.
+void gos_HudForwardFraction(float& x, float& y) {
+    const float sw = static_cast<float>(gosRendererLogicalWidth());
+    const float sh = static_cast<float>(gosRendererLogicalHeight());
+    if (sw <= 0.0f || sh <= 0.0f) return;
+    const float scale = gos_GetHudScaleEffective();
+    if (s_hud_scale_active && mc2::hudScaleActive(scale) && y >= sh * 0.60f) {
+        x = mc2::hudAnchorForward(x, sw * 0.5f, scale);
+        y = mc2::hudAnchorForward(y, sh, scale);
+    }
     int bx = 0, by = 0, bw = 0, bh = 0;
-    gos_ComputeHudCanvasBox(Environment.drawableWidth, Environment.drawableHeight, &bx, &by, &bw, &bh);
-    return mc2::hudFitScale(requested, static_cast<float>(Environment.drawableWidth), static_cast<float>(bw));
+    if (gos_ComputeHudCanvasBox(Environment.drawableWidth, Environment.drawableHeight, &bx, &by, &bw, &bh)) {
+        const float dw = static_cast<float>(Environment.drawableWidth);
+        const float dh = static_cast<float>(Environment.drawableHeight);
+        x = x * (static_cast<float>(bw) / dw) + sw * (static_cast<float>(bx) / dw);
+        y = y * (static_cast<float>(bh) / dh) + sh * (static_cast<float>(by) / dh);
+    }
+    x /= sw;
+    y /= sh;
 }
 
 void gos_SetHudScaleActive(bool on) { s_hud_scale_active = on; }

@@ -43,21 +43,32 @@ inline float hudCanvasInverse(float v, float lg, float dr, float b, float bs) {
     return f > 0.0f ? (v - lg * (b / dr)) / f : v;
 }
 
-// ---- Player option UiScale (0 75%, 1 100%, 2 125%, 3 150%) -------------------------------------------------------
-// The bottom HUD block is drawn about the bottom-centre of the screen; 100% is the shipped look (kHudBaseScale),
-// the other steps multiply it. Draw (flushHUDBatch) and hit-test (gos_HudInverseMousePoint) both go through these.
+// ---- Player option UiScale (0 75%, 1 100%, 2 Large, 3 Largest) ---------------------------------------------------
+// The bottom HUD block is drawn about the bottom-centre of the canvas; 100% is the shipped look (kHudBaseScale).
+// Largest is the biggest block that stays on the visible part of the screen, capped at 150%; Large is 125% or, where
+// less fits, halfway between 100% and Largest, so no two steps share a size. Draw (flushHUDBatch) and hit-test
+// (gos_HudInverseMousePoint) both go through these.
 inline constexpr float kHudBaseScale = 0.92f;
 
-inline float hudUiScaleFactor(int option) {
-    static constexpr float kFactors[] = {0.75f, 1.0f, 1.25f, 1.5f};
-    return option >= 0 && option < 4 ? kFactors[option] : 1.0f;
+// Largest scale at which a block of width boxW centred at boxCentre stays inside the visible span [spanL, spanR].
+inline float hudFitSpan(float spanL, float spanR, float boxCentre, float boxW) {
+    const float half = std::min(boxCentre - spanL, spanR - boxCentre);
+    return (boxW > 0.0f && half * 2.0f > boxW) ? half * 2.0f / boxW : 1.0f;
 }
 
-// The block spans the HUD canvas box, so it may grow until it fills the drawable width; beyond that it would leave the screen.
-inline float hudFitScale(float requested, float drawableW, float boxW) {
-    const float fit = (boxW > 0.0f && drawableW > boxW) ? drawableW / boxW : 1.0f;
-    return requested > fit ? fit : requested;
+// The scale an option step draws at: base is the 100% scale, fit the largest scale the screen holds.
+inline float hudUiStepScale(int option, float base, float fit) {
+    const float largest = std::max(base, std::min(1.5f * base, fit));
+    switch (option) {
+    case 0: return 0.75f * base;
+    case 2: return std::min(1.25f * base, 0.5f * (base + largest));
+    case 3: return largest;
+    default: return base;
+    }
 }
+
+// A scale as the percent the player sees (100 = the shipped look).
+inline int hudScalePercent(float scale) { return static_cast<int>(scale / kHudBaseScale * 100.0f + 0.5f); }
 
 // Scale about an anchor (the bottom-centre of the screen) and its inverse.
 inline float hudAnchorForward(float v, float anchor, float s) { return anchor + (v - anchor) * s; }
