@@ -11,8 +11,10 @@ import sys
 
 import pytest
 
-REPO = pathlib.Path(__file__).resolve().parent.parent
+REPO = pathlib.Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO / "tools"))
+sys.path.insert(0, str(REPO / "scripts"))
+import console_child  # noqa: E402
 import make_pipeline_seed as mps  # noqa: E402
 
 FIX = pathlib.Path("G:/mc2-proofs/update-012-a")
@@ -85,7 +87,7 @@ def test_cli_exits_nonzero_on_mismatch(tmp_path):
     exe, sh = fake_install(tmp_path)
     mf = tmp_path / "m.bin"
     mf.write_bytes(manifest(real_def(sh) ^ 1))
-    r = subprocess.run([sys.executable, str(REPO / "tools" / "make_pipeline_seed.py"), "--manifest", str(mf), "--exe", str(exe),
+    r = console_child.run_console(subprocess.run, [sys.executable, str(REPO / "tools" / "make_pipeline_seed.py"), "--manifest", str(mf), "--exe", str(exe),
                         "--shaders", str(sh), "--install", str(sh)], capture_output=True, text=True)
     assert r.returncode != 0 and "does not match" in r.stderr
 

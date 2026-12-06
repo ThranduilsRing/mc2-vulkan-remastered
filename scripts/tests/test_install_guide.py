@@ -6,7 +6,7 @@ import zipfile
 
 import pytest
 
-REPO = pathlib.Path(__file__).resolve().parent.parent
+REPO = pathlib.Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO / "scripts"))
 import check_release_docs  # noqa: E402
 import test_release_zip_install as rz  # noqa: E402
