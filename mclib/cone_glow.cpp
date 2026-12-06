@@ -10,6 +10,7 @@
 // Screen-transform math mirrors MultiTransformShape (tgl.cpp:1918-1950) and the
 // z-range triangle rejection mirrors TG_Shape::Render (tgl.cpp:3303-3308).
 
+#include <set>
 #include "mc2_czstring.h"
 #include <algorithm>
 #include "cone_glow.h"
@@ -559,7 +560,16 @@ int SelfLitLeaf(TG_MultiShape* shape)
         if (!v || n < 3) continue;
         bool all = true;
         for (int k = 0; k < n && all; ++k) all = v[k].aRGBLight == 0xffffffffu;
-        if (all) return i;
+        if (!all) continue;
+        // Only the leaf named Coil (the power generators') is the emitter: any other building with an
+        // all-white child (a vertex-colour accident) keeps its stock occupancy light.
+        const char* id = rec->node->getNodeId();
+        const bool coil = id && S_stricmp(id, "Coil") == 0;
+        static std::set<const TG_TypeShape*> s_seen;
+        if (s_seen.insert(ts).second)
+            mc2::fmt::print_err("[SELFLIT_LEAF v1] node={} coil={:d}
+", mc2::fmt::safe(id ? id : "?"), mc2::fmt::as_i32(coil ? 1 : 0));
+        if (coil) return i;
     }
     return -1;
 }
