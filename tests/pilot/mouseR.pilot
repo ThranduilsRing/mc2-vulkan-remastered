@@ -1,0 +1,51 @@
+# A strip: mouse right 20 frames; the view and torso turn right.
+wait 330
+keydown F8
+wait 2
+keyup F8
+wait 20
+move 300 300
+wait 5
+move 300 300
+wait 30
+move 308 300
+wait 1
+move 316 300
+wait 1
+move 324 300
+wait 1
+move 332 300
+wait 1
+move 340 300
+wait 1
+move 348 300
+wait 1
+move 356 300
+wait 1
+move 364 300
+wait 1
+move 372 300
+wait 1
+move 380 300
+wait 1
+move 388 300
+wait 1
+move 396 300
+wait 1
+move 404 300
+wait 1
+move 412 300
+wait 1
+move 420 300
+wait 1
+move 428 300
+wait 1
+move 436 300
+wait 1
+move 444 300
+wait 1
+move 452 300
+wait 1
+move 460 300
+wait 1
+wait 60
