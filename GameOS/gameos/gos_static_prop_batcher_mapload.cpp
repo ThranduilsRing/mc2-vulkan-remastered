@@ -257,6 +257,7 @@ void GpuStaticPropBatcher::registerType(TG_TypeShape* typeShape, TG_TypeMultiSha
     if (selfLitTwoSided) {
         static uint32_t s_doubledTypes = 0, s_doubledTris = 0;
         s_doubledTris += numTris;
+        mc2::fmt::print_err("[SELFLIT_CARD v1] registered node={} tris={:d} cached={:d}\n", mc2::fmt::safe(typeShape->getNodeId() ? typeShape->getNodeId() : "?"), mc2::fmt::as_u32(numTris), mc2::fmt::as_i32(cached ? 1 : 0));
         MC2_DIAGFE(stderr, "[STATIC_PROP] self-lit two-sided types=%u tris=%u\n", ++s_doubledTypes, s_doubledTris);
     }
 
