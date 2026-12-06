@@ -71,8 +71,8 @@ inline void gaitFor(float setting, bool canRun, int& gesture, float& pct) {
 	gesture = kGestureStanding; pct = 0.0f;
 }
 
-// Advance one sim tick of dt seconds. The torso keeps its WORLD heading while the legs turn (MW4): the leg turn is
-// subtracted from the torso's relative angle, then the twist input is applied, everything clamped to the chassis limits.
+// Advance one sim tick of dt seconds. The torso rides with the legs (the chase camera follows the torso, so A/D steer the view);
+// twist input moves it relative to the legs, clamped to the chassis limits.
 inline Output step(State& s, const Input& in, const Chassis& c, float dt) {
 	Output o;
 	if (in.fullStop) s.throttle = 0.0f;
@@ -91,7 +91,7 @@ inline Output step(State& s, const Input& in, const Chassis& c, float dt) {
 	// Turning while standing still is a pivot: the gait stays STANDING and the legs rotate in place.
 
 	const float twist = clampf(in.twistKey + in.mouseX, -1.0f, 1.0f) * c.torsoYawRateDegPerSec * dt;
-	float target = s.torsoDeg - o.rotate + twist;          // world-heading hold: legs turned, torso counter-turns
+	float target = s.torsoDeg + twist;                     // the torso rides with the legs; only twist input moves it relative to them
 	target = clampf(target, -c.torsoYawLimitDeg, c.torsoYawLimitDeg);
 	o.rotateTorso = target - s.torsoDeg;
 	s.torsoDeg = target;

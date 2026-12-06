@@ -200,7 +200,8 @@ void sampleFrameInput() {
 	// that never moved, must not read as a held twist). Right = twist right, up = aim up.
 	static float s_prevX = -1.0f, s_prevY = -1.0f;
 	const float nx = userInput->normMouseX(), ny = userInput->normMouseY();
-	if (s_prevX >= 0.0f) { g.mouseAccX += nx - s_prevX; g.mouseAccY += ny - s_prevY; }
+	// A pointer that jumps (window focus, first placement) is not a drag: only small per-frame travel counts.
+	if (s_prevX >= 0.0f && std::fabs(nx - s_prevX) < 0.2f && std::fabs(ny - s_prevY) < 0.2f) { g.mouseAccX += nx - s_prevX; g.mouseAccY += ny - s_prevY; }
 	s_prevX = nx; s_prevY = ny;
 	// Weapon groups: LMB / RMB / MMB, mirrored on Space / V / B for scripted runs; F is the alpha strike.
 	if (userInput->getMouseLeftButtonState() == MC2_MOUSE_DOWN || userInput->getKeyDown(KEY_SPACE)) in.fireGroups |= 1;
@@ -276,12 +277,12 @@ void updateCamera(GameCamera& cam) {
 	const glm::vec3 mp = g.mech->getPosition();
 	const glm::vec3 fv = g.mech->getRotationVector();   // legs heading in world xy
 	const float legsYaw = glm::degrees(std::atan2(fv.x, -fv.y));
-	const float target = legsYaw + g.mech->torsoRotation;   // the camera follows the torso heading
+	const float target = legsYaw + 180.0f + g.mech->torsoRotation;   // measured: camera azimuth L+180 looks along the legs heading L   // the camera follows the torso heading
 	if (!g.camValid) { g.camYaw = target; g.camValid = true; }
 	const float d = std::fmod(target - g.camYaw + 540.0f, 360.0f) - 180.0f;
 	g.camYaw += d * kYawFollow;
 	const float yawRad = glm::radians(g.camYaw);
-	const glm::vec2 look(std::sin(yawRad), -std::cos(yawRad));   // world heading the camera looks along
+	const glm::vec2 look(-std::sin(yawRad), std::cos(yawRad));   // world heading the camera looks along
 	glm::vec3 rot;   // x projection angle, y azimuth, z range to focus (the setRotation contract)
 	glm::vec3 focus = mp;
 	if (g.view == View::Chase) {
