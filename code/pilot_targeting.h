@@ -16,6 +16,7 @@ inline constexpr std::uint32_t kOpTargetNext = 1u << 17;
 inline constexpr std::uint32_t kOpTargetPrev = 1u << 18;
 inline constexpr std::uint32_t kOpTargetReticle = 1u << 19;
 inline constexpr std::uint32_t kOpTargetClear = 1u << 20;
+inline constexpr std::uint32_t kOpShoulderSwap = 1u << 21;   // swap the over-the-shoulder side (journaled: the side moves the aim ray)
 inline constexpr std::uint32_t kTargetOpsMask = 0x1Fu << 16;
 
 // Piloted-fire aim assist (the "Pilot aim assist" option; the values are journaled as mode+1 in the tick row's flag bits 6-7, so a third

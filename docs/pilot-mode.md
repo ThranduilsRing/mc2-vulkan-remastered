@@ -13,6 +13,7 @@ Only the possessed mech is driven; it uses the same mover control interface and 
 | Mouse | torso twist and aim, independent of the legs; X full stop; C centre torso |
 | F8 | possess the first lance mech / hand it back to the AI |
 | F7 | cycle chase, cockpit, tactical view |
+| Z | swap the over-the-shoulder side (option "Pilot camera" picks Centered, Over shoulder or Cockpit on taking a mech) |
 | Shift+W | full throttle |
 | X | full stop |
 | Numpad 0-9 | set the throttle to 0, 11 ... 100 percent in one press |
