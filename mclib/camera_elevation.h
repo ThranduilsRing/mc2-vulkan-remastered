@@ -23,6 +23,12 @@ inline float floorLift(float clearance, float band) {
         : (band - clearance) * (band - clearance) / (4.0f * band);
 }
 
+// A scripted cinematic goal z was authored against the stock terrain; a focus below the ground it is over would aim the
+// shot into the hillside, so a movie-mode focus never sinks beneath the terrain.
+inline float scriptedFocusZ(float scriptedZ, float groundZ) {
+    return std::max(scriptedZ, groundZ);
+}
+
 // The far-zoom scale approaches zero; a stalled frame must not fling the camera.
 inline float panStep(float increment, float scale, float dt, float baseFrameLength) {
     return increment / std::max(scale, 0.1f) * std::clamp(dt, 0.0f, 0.05f) / baseFrameLength;
