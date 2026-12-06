@@ -10,6 +10,7 @@ single-threaded at full quality).
 """
 import argparse
 import hashlib
+import json
 import sys
 import tempfile
 import time
@@ -38,10 +39,22 @@ def pyramid(img):
     return lv
 
 
+def apply_gain(level, g):
+    """Scale the stored slope (R, G about 0.5) by g; AO and height untouched."""
+    out = level.astype(np.float32)
+    out[..., :2] = np.clip(0.5 * 255.0 + (out[..., :2] - 127.5) * g, 0, 255)
+    return np.round(out).astype(np.uint8)
+
+
 def levels_for(raw, name):
     top = read_rgba(raw / f"{name}.png")
     if not name.endswith("_L") and (raw / f"{name}_nat.png").is_file():
-        return [top] + pyramid(read_rgba(raw / f"{name}_nat.png"))
+        lv = [top] + pyramid(read_rgba(raw / f"{name}_nat.png"))
+        gj = raw / f"{name}_gain.json"
+        if gj.is_file():   # D only: restore the slope energy lost by splitting the bands (bake_terrain_detail.d_energy_gains)
+            g = json.loads(gj.read_text())
+            lv = [apply_gain(l, g[min(max(i - 1, 0), len(g) - 1)]) for i, l in enumerate(lv)]
+        return lv
     return pyramid(top)
 
 

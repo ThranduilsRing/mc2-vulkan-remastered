@@ -250,6 +250,23 @@ def make_F(name, cfg, src, size, seed):
     return out
 
 
+def d_energy_gains(src, levels=7, cap=1.5):
+    """Per native mip: the gain on D's slope that restores the source's slope energy once L (independent of D) supplies the low band.
+
+    The source's low and high band are correlated; L's hex-untiled low band is not, so L + D alone loses the cross term (5% rms at
+    mip 0, 12% at mip 4 for dirt). Level k of the native chain (D array mip k+1; mip 0 uses level 0)."""
+    d = source_d(src)
+    lo = blur_wrap(d, SIGMA_L)
+    hi = d - lo
+    rms = lambda x: float(np.sqrt((x[..., :2] ** 2).mean()))
+    gains = []
+    for k in range(levels):
+        f, l, h = rms(d), rms(lo), rms(hi)
+        gains.append(min(cap, math.sqrt(max(f * f - l * l, 0.0)) / max(h, 1e-6)))
+        d, lo, hi = (cv2.resize(x, (x.shape[1] // 2, x.shape[0] // 2), interpolation=cv2.INTER_AREA) for x in (d, lo, hi))
+    return gains
+
+
 def encode_rgba8(comp, rng=RANGE):
     """Stored texel: R = 0.5 + d.x/(2*RANGE); G = 0.5 - d.y/(2*RANGE); B = AO; A = height."""
     out = np.empty(comp.shape, np.uint8)
@@ -301,6 +318,8 @@ def main():
                 if not lname.endswith("_L"):   # the native-resolution band: encode_baked_levels.py builds D's mips 1.. from it (not from the upsample)
                     nat = fn(name, cfg, src, 0, seed)
                     cv2.imwrite(str(out / f"{lname}_nat.png"), encode_rgba8(nat, RANGE_D)[..., [2, 1, 0, 3]])
+                if lname.endswith("_D"):
+                    (out / f"{lname}_gain.json").write_text(json.dumps(d_energy_gains(src)))
             else:
                 data = write_ktx2_bc7(out / f"{lname}.ktx2", rgba8)
                 stats["sha256"] = hashlib.sha256(data).hexdigest()
