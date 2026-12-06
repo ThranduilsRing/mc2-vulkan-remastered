@@ -964,6 +964,13 @@ void frame() {
     // Persistence can retrieve driver data, hash and flush to disk. Keep it at
     // load completion and ordered shutdown, outside the gameplay frame path.
 }
+// The loading-screen step a resource family's prewarm stands for.
+static mc2::load::Step prewarmStep(std::string_view family) {
+    using mc2::load::Step;
+    if(family=="shadows" || family=="shadow_bake") return Step::Shadows;
+    if(family=="terrain" || family=="sky" || family=="water") return Step::Terrain;
+    return Step::Models;
+}
 void prewarm(int width,int height) {
     if(width<=0 || height<=0 || !getOrCreateEngineVulkanContext().valid()) return;
     auto& s=state(); const auto begin=std::chrono::steady_clock::now(); const uint64_t before=s.creations;
@@ -974,6 +981,7 @@ void prewarm(int width,int height) {
         ::graphics::pump_loading_events();
         const auto started=std::chrono::steady_clock::now();
         mc2::load::Scope loadScope(mc2::load::entry(family));   // family names are literals
+        mc2::load::StatusScope status(prewarmStep(family));
         const int ready=prepare(width,height);
         if (mc2::gate::get<"MC2_DIAG_VERBOSE">()) std::fprintf(stderr,"[VK_LOAD_RESOURCE v1] family=%.*s ready=%d ms=%.3f\n",static_cast<int>(family.size()),family.data(),ready,
             std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-started).count());
@@ -992,7 +1000,7 @@ void prewarm(int width,int height) {
     ready+=mc2_vk_impact_decals_prewarm(width,height);
     if(auto* post=getGosPostProcess()) { post->prewarmVkFog(); post->prewarmVkScreenFx(); post->prewarmVkHzb(); }
     ready+=getOrCreateEnginePresentVk().prewarmPipelines() ? 1 : 0;
-    { MC2_LOAD_SCOPE("finishLoading"); getOrCreateEngineVulkanContext().textures().finishLoading(); }
+    { MC2_LOAD_SCOPE("finishLoading"); mc2::load::StatusScope status(mc2::load::Step::Textures); getOrCreateEngineVulkanContext().textures().finishLoading(); }
     warm("shadow_bake",mc2_vk_shadow_island_load_bake);   // F1: after every family, so the bake inputs (prop geometry, alpha array) are resident
     saveCache();
     (void)ledgerJson();  // Fresh driver counters for crashes before the first periodic snapshot.

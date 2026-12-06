@@ -219,7 +219,8 @@ void import_colormap(TerrainIsland* s, const Mc2TerrainTier1Feed& feed) {
         std::optional<mc2terrain::PackedSurfaceAsset> packed;
         {
             MC2_LOAD_SCOPE("io.terrain.packedSurface");
-            packed = mc2terrain::loadCachedPackedSurface(cacheDir, key, input.srgb);
+            // A multi-second cache read: the loading screen keeps presenting while a worker does it.
+            graphics::loading_work([&] { packed = mc2terrain::loadCachedPackedSurface(cacheDir, key, input.srgb); });
         }
         auto cooked = packed ? std::optional<mc2terrain::SurfaceAsset>{std::move(packed->materials)} :
             std::optional<mc2terrain::SurfaceAsset>{};
