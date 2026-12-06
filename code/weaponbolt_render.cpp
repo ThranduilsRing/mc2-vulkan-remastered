@@ -436,12 +436,13 @@ void WeaponBolt::drawPacket (const mc2::render_view::FxPacket& view, const mc2::
 			
  			drawInfo.m_parentToWorld = &localResult;
 	 
-			if (!MLRVertexLimitReached)
+			static const bool ppcDev = [] { const char* e = std::getenv("MC2_PPC_DEV"); return e && std::atoi(e) != 0; }();
+			const bool ppcOwn = ppcDev && rvType->ppcArcs && mc2_vk_vfx_island_enabled();   // dev look replaces the stock tube trail
+			if (!MLRVertexLimitReached && !ppcOwn)
 				gosEffect->Draw(&drawInfo);
 
 			// Dev look (MC2_PPC_DEV=1): blue-white HDR core and lightning arcs around the bolt, from its own head/tail (no history).
-			static const bool ppcDev = [] { const char* e = std::getenv("MC2_PPC_DEV"); return e && std::atoi(e) != 0; }();
-			if (ppcDev && rvType->ppcArcs && mc2_vk_vfx_island_enabled())
+			if (ppcOwn)
 			{
 				static mc2::ppc_arcs::Mesh mesh;
 				const float head[3] = {laserPosition.x, laserPosition.y, laserPosition.z};
