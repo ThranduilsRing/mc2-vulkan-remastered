@@ -545,18 +545,6 @@ void presentationPose(GameObject* object, glm::vec3& pos, float& rot)
 }
 }
 
-// The drawn position/heading of a mover, for the pilot camera: it must ride the same interpolated pose as the mech it follows,
-// or the camera steps at the tick rate while the mech glides.
-bool mc2::presentedMoverPose(GameObject* object, glm::vec3& pos, float& rot)
-{
-	const long handle = object->getHandle();
-	if (handle < 0 || static_cast<size_t>(handle) >= s_interpPose.size()) return false;
-	const InterpPose& prev = s_interpPose[handle];
-	if (prev.stamp != s_interpStamp) return false;
-	blendPose(prev, pos, rot);
-	return true;
-}
-
 void GameObjectManager::snapshotMoverPoses()
 {
 	if (s_interpPose.size() < static_cast<size_t>(getMaxObjects()) + 1)
