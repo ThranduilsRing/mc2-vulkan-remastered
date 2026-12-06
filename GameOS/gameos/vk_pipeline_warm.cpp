@@ -410,7 +410,7 @@ void workerMain() {
     }
 }
 bool loadManifest(Pool& p, const std::filesystem::path& file, std::vector<std::unique_ptr<Entry>>& out, uint64_t& capsHash) {
-    std::ifstream in(file, std::ios::binary | std::ios::ate); if (!in) return false;
+    std::ifstream in(file, std::ios::binary | std::ios::ate); if (!in) return false; // data-path-seam: own cache/seed manifest file, not game data
     const auto size = static_cast<size_t>(in.tellg()); if (size < 24 || size > (256u << 20)) return false;
     std::vector<uint8_t> buf(size); in.seekg(0); in.read(reinterpret_cast<char*>(buf.data()), static_cast<std::streamsize>(size)); if (!in) return false;
     Ar a{false, &buf}; uint32_t magic = 0, ver = 0, nShaders = 0, nEntries = 0; uint64_t build = 0;
