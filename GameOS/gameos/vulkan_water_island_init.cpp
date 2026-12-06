@@ -14,6 +14,72 @@ int g_waterInitReachedBuild = 0;
 
 // One-time init: borrow the shared device, build the exportable color seam,
 // gbuffer1 + depth images, recipe/thin/UBO buffers, render pass, pipeline.
+// Coverage pass of the High live planar reflection (rasterises the water surface into the mask image). Built with the live reflection resources:
+// the pipeline is unused when the reflection setting is below High or the map has no water.
+bool create_mask_coverage(WaterIsland* s) {
+    VkPipelineVertexInputStateCreateInfo vin{};
+    vin.sType = VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO;
+    VkPipelineInputAssemblyStateCreateInfo ia{};
+    ia.sType = VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO;
+    ia.topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
+    VkPipelineRasterizationStateCreateInfo rs{};
+    rs.sType = VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO;
+    VkPhysicalDeviceFeatures waterFeatures{};
+    vkGetPhysicalDeviceFeatures(s->phys, &waterFeatures);
+    rs.depthClampEnable = waterFeatures.depthClamp;
+    rs.polygonMode = VK_POLYGON_MODE_FILL; rs.cullMode = VK_CULL_MODE_NONE;
+    rs.frontFace = VK_FRONT_FACE_COUNTER_CLOCKWISE; rs.lineWidth = 1.0f;
+    VkPipelineMultisampleStateCreateInfo ms{};
+    ms.sType = VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO;
+    ms.rasterizationSamples = VK_SAMPLE_COUNT_1_BIT;
+    VkPipelineDepthStencilStateCreateInfo ds{};
+    ds.sType = VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO;
+    ds.depthTestEnable = VK_TRUE;
+    ds.depthWriteEnable = VK_FALSE;
+    ds.depthCompareOp = VK_COMPARE_OP_GREATER;
+    VkPipelineColorBlendAttachmentState cba[2]{};
+    cba[0].blendEnable = VK_FALSE;
+    cba[0].srcColorBlendFactor = VK_BLEND_FACTOR_ONE;
+    cba[0].dstColorBlendFactor = VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA;
+    cba[0].colorBlendOp = VK_BLEND_OP_ADD;
+    cba[0].srcAlphaBlendFactor = VK_BLEND_FACTOR_SRC_ALPHA;
+    cba[0].dstAlphaBlendFactor = VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA;
+    cba[0].alphaBlendOp = VK_BLEND_OP_ADD;
+    cba[0].colorWriteMask = VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT | VK_COLOR_COMPONENT_B_BIT | VK_COLOR_COMPONENT_A_BIT;
+    cba[1].blendEnable = VK_FALSE; cba[1].colorWriteMask = 0;
+    VkPipelineColorBlendStateCreateInfo cb{};
+    cb.sType = VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO;
+    cb.attachmentCount = 2; cb.pAttachments = cba;
+    VkPipelineViewportStateCreateInfo vps{};
+    vps.sType = VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_STATE_CREATE_INFO;
+    vps.viewportCount = 1; vps.scissorCount = 1;
+    VkPipelineShaderStageCreateInfo stages[2]{};
+    stages[0].sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
+    stages[0].stage = VK_SHADER_STAGE_VERTEX_BIT; stages[0].module = s->vert.get(); stages[0].pName = "main";
+    stages[1].sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
+    stages[1].stage = VK_SHADER_STAGE_FRAGMENT_BIT; stages[1].module = s->frag.get(); stages[1].pName = "main";
+    const int32_t coverage = 1;
+    const VkSpecializationMapEntry entry{11, 0, sizeof(coverage)};
+    const VkSpecializationInfo spec{1, &entry, sizeof(coverage), &coverage};
+    stages[1].pSpecializationInfo = &spec;
+    const VkDynamicState dynamicStates[] = {VK_DYNAMIC_STATE_VIEWPORT, VK_DYNAMIC_STATE_SCISSOR};
+    VkPipelineDynamicStateCreateInfo dyns{VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO};
+    dyns.dynamicStateCount = 2; dyns.pDynamicStates = dynamicStates;
+    const VkFormat maskFormats[2]{VK_FORMAT_R16G16B16A16_SFLOAT, VK_FORMAT_UNDEFINED};
+    const auto maskRendering = mc2vk::dynrender::pipelineInfo(2, maskFormats, s->sceneDepthFmt);
+    VkGraphicsPipelineCreateInfo gp{};
+    gp.sType = VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO;
+    gp.stageCount = 2; gp.pStages = stages;
+    gp.pVertexInputState = &vin; gp.pInputAssemblyState = &ia;
+    gp.pDynamicState = &dyns;
+    gp.pViewportState = &vps; gp.pRasterizationState = &rs;
+    gp.pMultisampleState = &ms; gp.pDepthStencilState = &ds; gp.pColorBlendState = &cb;
+    gp.layout = s->playout.get(); gp.renderPass = VK_NULL_HANDLE; gp.subpass = 0;
+    gp.pNext = &maskRendering;
+    return mc2vk::create(s->maskCoverage, s->device, [&](VkPipeline* h) { return mc2vk::infra::graphics(s->device, VK_NULL_HANDLE, 1, &gp, nullptr, h); });
+}
+
+
 bool init_island(WaterIsland* s, int w, int h) {
     s->w = w; s->h = h; s->sceneGen = mc2SharedSceneColorGeneration();
     s->lowQuality = mc2::options::current().baseQuality < 2;
@@ -299,16 +365,7 @@ bool init_island(WaterIsland* s, int w, int h) {
             }
             stages[0].pSpecializationInfo = nullptr;
         }
-        const int32_t coverage = 1;
-        const VkSpecializationMapEntry entry{11, 0, sizeof(coverage)};
-        const VkSpecializationInfo spec{1, &entry, sizeof(coverage), &coverage};
-        stages[1].pSpecializationInfo = &spec;
-        const VkFormat maskFormats[2]{VK_FORMAT_R16G16B16A16_SFLOAT, VK_FORMAT_UNDEFINED};
-        const auto maskRendering = mc2vk::dynrender::pipelineInfo(2, maskFormats, s->sceneDepthFmt);
-        gp.pNext = &maskRendering;
-        ds.depthWriteEnable = VK_FALSE;
-        cba[0].blendEnable = VK_FALSE; cba[1].colorWriteMask = 0;
-        if (!mc2vk::create(s->maskCoverage, s->device, [&](VkPipeline* h) { return mc2vk::infra::graphics(s->device, VK_NULL_HANDLE, 1, &gp, nullptr, h); })) return false;
+        // maskCoverage (live-reflection coverage mask) is built by create_mask_coverage when the live reflection resources are.
     }
 
     // ---- Command pool + 2 command buffers (per parity) + fence. ----
