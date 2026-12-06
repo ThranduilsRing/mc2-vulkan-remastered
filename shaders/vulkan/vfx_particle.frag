@@ -94,8 +94,9 @@ const BeamProfile kBeamProfiles[4] = BeamProfile[](
     BeamProfile(vec3(1.0, 0.0, 1.0),   vec3(0.0, 1.0, 0.0),    vec2(0.00, 1.00), vec2(0.09, 0.15)),   // 02 pulse, green glow
     BeamProfile(vec3(0.71, 0.70, 0.0), vec3(0.27, 0.28, 1.09), vec2(0.26, 0.80), vec2(0.11, 0.28)),   // 03 blue glow
     BeamProfile(vec3(0.0, 0.46, 0.60), vec3(1.23, 0.52, 0.14), vec2(0.01, 1.01), vec2(0.08, 0.24)));  // 04 orange glow
-const float kTubeSpan = 1.6;    // = mc2::beam_vfx::kTubeSpan: candidate-look tube ribbons are this many tube radii half-wide
-const float kCoreRadius = 0.34; // candidate-look hot-white core cylinder, in tube radii
+const float kTubeSpan = 2.6;    // = mc2::beam_vfx::kTubeSpan: candidate-look tube ribbons are this many tube radii half-wide (the halo reaches their edge)
+const float kCoreRadius = 0.46; // candidate-look hot-white core, in tube radii; the saturated sheath fills the rest of the inner beam (r < 1)
+const float kHaloSigma = 1.05;  // candidate-look halo: gaussian falloff sigma in tube radii
 const float kBeamEdgeAlpha = 63.0 / 255.0;   // the stock EdgeAlpha / BoltAlpha ramp across the ribbon (0x3f .. 0xff)
 
 // Candidate look grain (MC2_BEAM_DEV look bit): value noise on (distance along the beam, position across it). The pattern scrolls with the
@@ -183,26 +184,38 @@ vec4 beamColor() {
         float a = clamp(bp.acoef.x * gc + bp.acoef.y * gh, 0.0, 1.0);
         c = vec4(rgb * v_color.rgb * f, a * ramp * f);
     } else {
-        // Candidate look (MC2_BEAM_DEV look bit, flag bit 11): one solid round tube (beam_vfx.h buildTube) instead of the flat sprite
-        // ribbon. r = distance from the beam axis in tube radii (the ribbon is kTubeSpan radii half-wide); colour.a is this ribbon's
-        // share of the cross-section, width-weighted by the bridge so the shares sum to 1, and the ribbons crossed around the axis
-        // compose as one tube of one brightness from any camera direction: an opaque hot-white core cylinder, a coloured sheath
-        // with cylindrical falloff, and an additive glow that reaches zero at the ribbon edge. Values above 1 are intended (HDR
-        // emission); there is no bloom pass in the Vulkan chain, so the glow is authored here.
+        // Candidate look (MC2_BEAM_DEV look bit, flag bit 11): one solid round beam (beam_vfx.h buildTube) instead of the flat sprite
+        // ribbon: an opaque inner beam with a hot-white core and a saturated sheath shaded like a cylinder (dark limb), and a wide
+        // additive halo of the same colour with a gaussian falloff to zero at the ribbon edge. r = distance from the beam axis in
+        // tube radii (the ribbon is kTubeSpan radii half-wide); colour.a is this ribbon's share of the cross-section, width-weighted
+        // by the bridge so the shares sum to 1, and the coverage compounds over the ribbons turned around the axis, so the inner
+        // beam is one tube of one brightness and width from any camera direction. A fine energy shimmer travels along it with the
+        // sim's scroll phase (stateless) and the whole beam flickers slightly. Values above 1 are intended (HDR emission); there is
+        // no bloom pass in the Vulkan chain, so the halo is authored here.
         const float w = v_color.a;
-        float r = abs(2.0 * v_uv.y - 1.0) * kTubeSpan, aa = kTubeSpan * fwidth(v_uv.y), bulb = 1.0;
+        float r = abs(2.0 * v_uv.y - 1.0) * kTubeSpan, aa = min(kTubeSpan * fwidth(v_uv.y), 0.45);
+        float period = float(max((v_flags >> 24u) & 255u, 1u));
+        float phase = float((v_flags >> 16u) & 255u) * (1.0 / 256.0);
+        float along = v_uv.x / period * kGrainCells - phase * kGrainWrap;
+        float live = 1.0 - smoothstep(0.35, 0.9, fwidth(along));   // under ~2 px a cell fades to its mean instead of sparkling
+        float nz = mix(0.5, grainNoise(vec2(along, 2.0), 3.0), live);
+        float flick = 0.94 + 0.12 * grainHash(vec2(floor(phase * 32.0), 11.0));
+        float surge = 1.0;
         if (pid == 2u) {
-            // Pulse: one brighter bulb travels the tube with the sim's startUV.
-            float period = float(max((v_flags >> 24u) & 255u, 1u));
-            float q = fract(float((v_flags >> 16u) & 255u) * (1.0 / 256.0) + v_uv.x / period);
-            float b = (q - 0.75) / 0.14;
-            bulb = 1.0 + 0.8 * exp(-b * b);
+            // Pulse: a short bright segment travels the tube with the sim's startUV over a dimmer beam.
+            float q = fract(phase + v_uv.x / period), b = (q - 0.75) / 0.14;
+            surge = 0.55 + exp(-b * b);
         }
         float core = 1.0 - smoothstep(kCoreRadius - aa, kCoreRadius + aa, r);
         float cyl = sqrt(max(1.0 - r * r, 0.0));
-        vec3 col = bp.halo * v_color.rgb * ((cyl * 1.5 + 0.5) * bulb + exp(-(r * r) / (1.25 * 1.25)) * (1.0 - smoothstep(0.7, 1.0, r / kTubeSpan)));
-        vec3 white = mix(vec3(1.0), bp.halo * v_color.rgb, 0.12) * 1.1;
-        c = vec4(col * w * (1.0 - core) + white * core, (clamp(cyl * 1.1, 0.0, 1.0) * 0.8 * w) * (1.0 - core) + core);
+        float body = 1.0 - smoothstep(1.0 - aa, 1.0 + aa, r);
+        vec3 tint = bp.halo * v_color.rgb;
+        vec3 sheath = tint * (0.45 + 1.1 * cyl + 0.8 * exp(-(r * r) / 0.5)) * surge * (0.75 + 0.5 * nz);
+        vec3 col = sheath * (1.0 - core) + mix(vec3(1.0), tint, 0.12) * 1.1 * core;
+        float halo = exp(-(r * r) / (kHaloSigma * kHaloSigma)) * (1.0 - smoothstep(0.7 * kTubeSpan, kTubeSpan, r));
+        vec3 add = tint * halo * surge * (0.9 + 0.7 * nz);
+        float cov = 1.0 - exp2(clamp(4.0 * w, 0.0, 1.0) * log2(max(1.0 - body, 1e-4)));
+        c = vec4((col * body + add) * w * flick, cov);
     }
     return beamFog(c);
 }
