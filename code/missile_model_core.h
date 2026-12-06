@@ -48,7 +48,7 @@ inline Kind kindForComponentName(std::string_view name) {
     return Kind::None;
 }
 
-struct MeshVertex { glm::vec3 pos; glm::vec3 nrm; glm::vec2 uv; };
+struct MeshVertex { glm::vec3 pos; glm::vec3 nrm; glm::vec2 uv; glm::vec3 albedo{1.0f}; };
 // Triangle soup, three vertices per face, centred on the rocket, nose along -X (the authored axis), scaled to world units.
 struct Mesh { std::vector<MeshVertex> tris; float length = 0.0f; };
 
@@ -121,6 +121,43 @@ inline Mesh buildMesh(std::string_view ase, const std::array<int, 4>& wanted, fl
     out.length = (hi.x - lo.x) * scale;
     return out;
 }
+
+// Stock texture decoded on the CPU (top-down rows, RGB 0..1): the island path takes vertex colours, so the 64x64 art is baked per vertex.
+struct Image { int w = 0, h = 0; std::vector<glm::vec3> px; };
+inline Image decodeTga(std::string_view d) {
+    Image im;
+    const auto* b = reinterpret_cast<const uint8_t*>(d.data());
+    if (d.size() < 18) return im;
+    const int idLen = b[0], cmapType = b[1], type = b[2], w = b[12] | (b[13] << 8), h = b[14] | (b[15] << 8), bpp = b[16], desc = b[17];
+    if (cmapType != 0 || (type != 2 && type != 10) || (bpp != 24 && bpp != 32) || w <= 0 || h <= 0 || w > 4096 || h > 4096) return im;
+    const int bytes = bpp / 8; size_t at = 18 + static_cast<size_t>(idLen);
+    std::vector<uint8_t> raw(static_cast<size_t>(w) * h * bytes);
+    if (type == 2) { if (d.size() < at + raw.size()) return im; std::memcpy(raw.data(), b + at, raw.size()); }
+    else for (size_t o = 0; o < raw.size();) {
+        if (at >= d.size()) return im;
+        const int hdr = b[at++], n = (hdr & 127) + 1;
+        for (int i = 0; i < n && o < raw.size(); ++i) {
+            if ((hdr & 128) ? (i == 0) : true) { if (at + bytes > d.size()) return im; std::memcpy(&raw[o], b + at, bytes); at += bytes; }
+            else std::memcpy(&raw[o], &raw[o - bytes], bytes);
+            o += bytes;
+        }
+    }
+    im.w = w; im.h = h; im.px.resize(static_cast<size_t>(w) * h);
+    for (int y = 0; y < h; ++y) {
+        const int srcRow = (desc & 0x20) ? y : h - 1 - y;     // bit 5 set: rows already top-down
+        for (int x = 0; x < w; ++x) { const uint8_t* p = &raw[(static_cast<size_t>(srcRow) * w + x) * bytes]; im.px[static_cast<size_t>(y) * w + x] = {p[2] / 255.0f, p[1] / 255.0f, p[0] / 255.0f}; }
+    }
+    return im;
+}
+inline glm::vec3 sampleImage(const Image& im, glm::vec2 uv) {
+    if (im.px.empty()) return glm::vec3(1.0f);
+    const float fx = std::clamp(uv.x - std::floor(uv.x), 0.0f, 1.0f) * (im.w - 1), fy = std::clamp(uv.y - std::floor(uv.y), 0.0f, 1.0f) * (im.h - 1);
+    const int x0 = static_cast<int>(fx), y0 = static_cast<int>(fy), x1 = std::min(x0 + 1, im.w - 1), y1 = std::min(y0 + 1, im.h - 1);
+    const float tx = fx - x0, ty = fy - y0;
+    const auto at = [&](int x, int y) { return im.px[static_cast<size_t>(y) * im.w + x]; };
+    return glm::mix(glm::mix(at(x0, y0), at(x1, y0), tx), glm::mix(at(x0, y1), at(x1, y1), tx), ty);
+}
+inline void bakeAlbedo(Mesh& m, const Image& im) { for (auto& v : m.tris) v.albedo = sampleImage(im, v.uv); }
 
 // ---- salvo geometry (MC2 world: x, y ground, z up) ----
 inline constexpr int kMaxRockets = 24;

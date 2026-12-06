@@ -4,7 +4,6 @@
 #include "../mclib/file.h"
 #include "../mclib/paths.h"
 #include "../mclib/fullpathfilename.h"
-#include "../GameOS/include/gameos.hpp"
 
 namespace mc2::missile_model {
 
@@ -38,8 +37,7 @@ const Loaded* load(Kind kind)
 			slots[k].mesh = buildMesh(std::string_view(ase.data(), ase.size()), d.components, d.scale);
 			if (!slots[k].mesh.tris.empty())
 			{
-				slots[k].texture = gos_NewTextureFromMemory(gos_Texture_Solid, ".tga", reinterpret_cast<BYTE*>(tga.data()),
-					static_cast<DWORD>(tga.size()), 0);
+				bakeAlbedo(slots[k].mesh, decodeTga(std::string_view(tga.data(), tga.size())));
 				slots[k].ok = true;
 			}
 		}
