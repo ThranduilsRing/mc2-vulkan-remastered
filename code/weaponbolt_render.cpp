@@ -5,6 +5,10 @@
 #include "../RenderCore/axis_convert.h"
 #include "cmponent.h"
 #include "../GameOS/gameos/beam_lights.h"
+#include "../GameOS/gameos/beam_vfx.h"
+#include "../GameOS/gameos/gos_particle_bridge.h"
+#include "../GameOS/gameos/vulkan_vfx_island.h"
+#include "../Gates/render_options.h"
 #include "beam_clip.h"
 
 
@@ -87,6 +91,11 @@ void WeaponBolt::extractFxPacket (mc2::render_view::RenderList& list)
 	view.bolt.boltAlpha = type->boltAlpha;
 	view.bolt.edgeAlpha = type->edgeAlpha;
 	view.bolt.isBeam = type->isBeam;
+	if (type->isBeam)	// stock sprites draw as a procedural beam in the VFX island; mod sprites keep the classic textured ribbon
+	{
+		const unsigned profile = mc2::beam_vfx::profileForTexture(type->textureName.get());
+		view.bolt.beamPayload = profile ? mc2::beam_vfx::packPayload(profile, startUV, type->unitLength, type->uvRepeat) : 0u;
+	}
 	const int masterId = weaponShot.masterId;
 	view.bolt.energyLight = type->isBeam ||
 		(masterId >= 0 && masterId < MasterComponent::numComponents &&
@@ -240,6 +249,31 @@ void WeaponBolt::drawPacket (const mc2::render_view::FxPacket& view, const mc2::
                 drawTriangle({a, b, d}, true);
             };
 
+			const bool procedural = rvType->beamPayload != 0 && mc2::options::current().proceduralBeams && mc2_vk_vfx_island_enabled();
+			if (procedural)
+			{
+				// Resolution-independent beam: the VFX island draws it at swapchain resolution, depth-tested, with the
+				// cross-section evaluated in vfx_particle.frag (see beam_vfx.h).
+				const auto rgb = [](uint32_t c, float* out) {
+					out[0] = ((c >> 16) & 255) / 255.0f; out[1] = ((c >> 8) & 255) / 255.0f; out[2] = (c & 255) / 255.0f; };
+				float edge[2][2][2][3], startRgb[3], endRgb[3];
+				const glm::vec3* ribbons[2] = {laserVertices, laserSide};
+				for (int r = 0; r < 2; ++r)
+					for (int e = 0; e < 4; ++e)	// ribbon[0],[1] = start edges, [2],[3] = end edges
+					{
+						const glm::vec3& p = ribbons[r][e];
+						float* out = edge[r][e / 2][e % 2];
+						out[0] = p.x; out[1] = p.y; out[2] = p.z;
+					}
+				rgb(rvType->midEdgeRGB, startRgb);
+				rgb(rvType->middleRGB, endRgb);
+				static mc2::beam_vfx::Geometry geometry;
+				mc2::beam_vfx::build(geometry, edge, startRgb, endRgb);
+				gos_tube_ribbon_enqueue(&geometry.position[0][0], &geometry.color[0][0], &geometry.uv[0][0], mc2::beam_vfx::kVerts,
+					geometry.index, mc2::beam_vfx::kIndices, 0, mc2::beam_vfx::blendWord(rvType->beamPayload));
+			}
+			else
+			{
 			if (useImmediate)
 			{
 				gos_SetRenderState( gos_State_Texture, 0 );
@@ -299,6 +333,7 @@ void WeaponBolt::drawPacket (const mc2::render_view::FxPacket& view, const mc2::
             }
             drawBeam(laserVertices);
             drawBeam(laserSide);
+			}
 
 
 			if (gosEffect)
