@@ -146,8 +146,8 @@ vec4 ppcColor(uint pid) {
 // Energy fleck (profile 7, GameOS/gameos/beam_vfx.h buildFlecks): a small soft HDR particle, white-hot centre in the profile tint.
 vec4 fleckColor() {
     float d = (v_uv.y - 0.5) * 2.0, l = (v_uv.x - 0.5) * 2.0;
-    float core = exp(-(d * d * 7.0 + l * l * 2.2)), halo = exp(-(d * d * 2.2 + l * l * 0.9));
-    vec3 rgb = mix(v_color.rgb, vec3(1.0), 0.65) * core * 7.0 + v_color.rgb * halo * 1.4;
+    float core = exp(-(d * d * 12.0 + l * l * 4.0)), halo = exp(-(d * d * 5.0 + l * l * 2.5));
+    vec3 rgb = mix(v_color.rgb, vec3(1.0), 0.4) * core * 4.0 + v_color.rgb * halo * 1.2;
     float a = clamp(core * 0.9 + halo * 0.3, 0.0, 1.0);
     return beamFog(vec4(rgb * v_color.a, a * v_color.a));
 }
