@@ -1,0 +1,22 @@
+{
+ "schema_v": 1,
+ "mission": "mc2_05",
+ "_note": "beam-fx-upres-1: NIGHT combat framing on mc2_05 east compound (3133,-1788); use with tests/visual/beam_fx_combat_commands_mc2_05.txt MC2_TEST_SPAWN=1",
+ "bookmarks": [
+  {
+   "name": "beam_fx_n_low",
+   "pos": [
+    3133,
+    -1788,
+    0.0
+   ],
+   "rot": 160,
+   "proj": 15,
+   "alt": 300,
+   "covers": [
+    "beam",
+    "tube_fx"
+   ]
+  }
+ ]
+}
