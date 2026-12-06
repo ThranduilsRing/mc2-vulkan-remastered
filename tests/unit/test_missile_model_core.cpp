@@ -1,0 +1,49 @@
+// Missile salvo presentation core: launcher-name mapping, ASE component cut, deterministic render-only rocket poses.
+#include "doctest.h"
+#include "missile_model_core.h"
+
+namespace mm = mc2::missile_model;
+
+TEST_CASE("missile model: exact stock launcher names map, unknown mod weapons stay classic") {
+    CHECK(mm::kindForComponentName("LRM5 Rack") == mm::Kind::Lrm);
+    CHECK(mm::kindForComponentName("clan streak srm2 pack") == mm::Kind::ClanStreak);
+    CHECK(mm::kindForComponentName("Thunderbolt Missile") == mm::Kind::Thunderbolt);
+    CHECK(mm::kindForComponentName("Hellfire LRM Rack") == mm::Kind::None);
+}
+
+TEST_CASE("missile model: ASE cut keeps the wanted welded components, centred, scaled") {
+    // Two detached pieces (4 faces vs 1 face): component 0 is the larger one.
+    std::string ase =
+        "*MESH_VERTEX 0 0 0 0\n*MESH_VERTEX 1 10 0 0\n*MESH_VERTEX 2 0 4 0\n*MESH_VERTEX 3 0 0 4\n"
+        "*MESH_VERTEX 4 50 0 0\n*MESH_VERTEX 5 51 0 0\n*MESH_VERTEX 6 50 1 0\n";
+    const int faces[5][3] = {{0, 1, 2}, {0, 1, 3}, {0, 2, 3}, {1, 2, 3}, {4, 5, 6}};
+    for (int i = 0; i < 5; ++i)
+        ase += "*MESH_FACE " + std::to_string(i) + ": A: " + std::to_string(faces[i][0]) + " B: " + std::to_string(faces[i][1]) +
+               " C: " + std::to_string(faces[i][2]) + "\n";
+    for (int i = 0; i < 7; ++i) ase += "*MESH_TVERT " + std::to_string(i) + " 0.25 0.75 0\n";
+    for (int i = 0; i < 5; ++i) ase += "*MESH_TFACE " + std::to_string(i) + " 0 1 2\n";
+    for (int i = 0; i < 15; ++i) ase += "*MESH_VERTEXNORMAL 0 0 0 1\n";
+    const auto big = mm::buildMesh(ase, {0, -1, -1, -1}, 2.0f);
+    CHECK(big.tris.size() == 12);
+    CHECK(big.length == doctest::Approx(20.0f));
+    CHECK(big.tris[0].uv.y == doctest::Approx(0.25f));      // ASE v is bottom-up
+    const auto all = mm::buildMesh(ase, {-1, -1, -1, -1}, 1.0f);
+    CHECK(all.tris.size() == 15);
+    CHECK(mm::buildMesh("garbage", {-1, -1, -1, -1}, 1.0f).tris.empty());
+}
+
+TEST_CASE("missile model: salvo poses are a pure function of the bolt, stagger in, converge on the target") {
+    mm::SalvoInput in; in.seed = 1234; in.launch = {0, 0, 10}; in.target = {600, 0, 10}; in.count = 5;
+    in.current = {300, 0, 10};
+    mm::Rocket a[mm::kMaxRockets], b[mm::kMaxRockets];
+    const int na = mm::salvoRockets(in, a, mm::kMaxRockets), nb = mm::salvoRockets(in, b, mm::kMaxRockets);
+    CHECK(na == 5); CHECK(na == nb);
+    for (int i = 0; i < na; ++i) { CHECK(a[i].pos == b[i].pos); CHECK(a[i].dir == b[i].dir); }
+    in.current = {3, 0, 10};                                   // just launched: later rockets are still in the launcher
+    CHECK(mm::salvoRockets(in, a, mm::kMaxRockets) < 5);
+    in.current = in.target;                                    // arrival: every rocket sits on the target
+    const int nz = mm::salvoRockets(in, a, mm::kMaxRockets);
+    CHECK(nz == 5);
+    for (int i = 0; i < nz; ++i) CHECK(glm::length(a[i].pos - in.target) < 0.5f);
+    CHECK(std::abs(glm::length(a[0].dir) - 1.0f) < 1e-4f);
+}
