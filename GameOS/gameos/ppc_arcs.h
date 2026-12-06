@@ -12,7 +12,7 @@ namespace mc2::ppc_arcs {
 inline constexpr unsigned kProfileArc = 5, kProfileCore = 6;
 inline constexpr unsigned kArcs = 9, kPoints = 24;
 inline constexpr unsigned kArcVerts = kArcs * kPoints * 2, kArcIndices = kArcs * (kPoints - 1) * 6;
-inline constexpr unsigned kCoreVerts = 12, kCoreIndices = 24;   // two crossed ribbons x three sections (nose, head, trail end)
+inline constexpr unsigned kCoreVerts = 24, kCoreIndices = 54;   // two crossed ribbons x three sections (nose, head, trail end)
 
 struct Mesh {
     float position[kArcVerts][3];
@@ -52,12 +52,16 @@ inline void buildCore(Mesh& m, const float head[3], const float tail[3], float w
     m.numVerts = m.numIndices = 0;
     Frame f;
     if (!makeFrame(f, head, tail)) return;
-    const float at[3] = {-0.15f * f.len, 0.0f, trail};     // distance behind the head
-    const float alpha[3] = {0.0f, 1.0f, 0.0f};
+    // Three ribbons 60 degrees apart so the tube has no flat side from any camera direction; constant width and alpha along the
+    // body with a short fade at the nose and a long soft fade at the tail (no wedge).
+    const float at[4] = {-0.15f * f.len, 0.05f * f.len, 0.7f * trail, trail};
+    const float alpha[4] = {0.0f, 1.0f, 0.9f, 0.0f};
     unsigned n = 0;
-    for (unsigned r = 0; r < 2; ++r) {
-        const float* side = r ? f.w : f.u;
-        for (unsigned s = 0; s < 3; ++s)
+    for (unsigned r = 0; r < 3; ++r) {
+        const float ang = 3.14159265f * static_cast<float>(r) / 3.0f, ca = std::cos(ang), sa = std::sin(ang);
+        float side[3];
+        for (int a = 0; a < 3; ++a) side[a] = f.u[a] * ca + f.w[a] * sa;
+        for (unsigned s = 0; s < 4; ++s)
             for (unsigned e = 0; e < 2; ++e, ++n) {
                 for (int a = 0; a < 3; ++a) {
                     m.position[n][a] = head[a] - f.dir[a] * at[s] + side[a] * width * (e ? 0.5f : -0.5f);
@@ -69,9 +73,9 @@ inline void buildCore(Mesh& m, const float head[3], const float tail[3], float w
             }
     }
     unsigned k = 0;
-    for (unsigned r = 0; r < 2; ++r)
-        for (unsigned s = 0; s < 2; ++s) {
-            const unsigned short a = static_cast<unsigned short>(r * 6 + s * 2);
+    for (unsigned r = 0; r < 3; ++r)
+        for (unsigned s = 0; s < 3; ++s) {
+            const unsigned short a = static_cast<unsigned short>(r * 8 + s * 2);
             const unsigned short quad[6] = {a, static_cast<unsigned short>(a + 2), static_cast<unsigned short>(a + 3), a, static_cast<unsigned short>(a + 1), static_cast<unsigned short>(a + 3)};
             for (unsigned short q : quad) m.index[k++] = q;
         }
