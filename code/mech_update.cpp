@@ -625,7 +625,9 @@ void BattleMech::applyAppearancePush (void)
 		else
 			homeRelations = 1;
 	}
-	appearance->setObjectParameters(position, rotation, TacticalOverview::maskWorldBars(drawFlags), getTeamId(), homeRelations);
+	unsigned long shownFlags = TacticalOverview::maskWorldBars(drawFlags);
+	if (mc2::pilot::isPossessed(this) && mc2::pilot::hidesGui()) shownFlags &= ~static_cast<unsigned long>(DRAW_BARS | DRAW_BRACKETS);   // the pilot's own mech wears the HUD, not the tactical bar
+	appearance->setObjectParameters(position, rotation, shownFlags, getTeamId(), homeRelations);
 
 	if (getMoveType() == MOVETYPE_AIR)
 		appearance->setMoverParameters(torsoRotation,0.0f,0.0f,true);
