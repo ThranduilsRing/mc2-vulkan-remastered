@@ -1248,9 +1248,9 @@ void MainMenu::render()
 	gos_SetUiCanvasActive( !introMovie );
     if (ImGui::GetCurrentContext()) ImGui::GetIO().MouseDrawCursor = true;
     // Dev capture: MC2_SCREENSHOT_AT_FRAME=-6 + MC2_SCREENSHOT_PATH=<stem> saves <stem>.menu1/.menu2/.menu3.tga on the
-    // 8th, 20th and 45th frame the main menu renders after the intro movie (the global frame counter only starts at mission load),
-    // then quits (run_smoke.py --menu-shot waits for the process to exit).
-    if (!introMovie && mc2::gate::get<"MC2_SCREENSHOT_AT_FRAME">() == -6) {
+    // 8th, 20th and 45th frame the main menu renders once its splash animation is done (the global frame counter only starts at
+    // mission load; shots before that are the flat fade-in), then quits (run_smoke.py --menu-shot waits for the process to exit).
+    if (!introMovie && mc2::gate::get<"MC2_SCREENSHOT_AT_FRAME">() == -6 && (intro.allAnimObjectsDone() || introOver)) {
         static int menuFrames = 0;
         ++menuFrames;
         if (menuFrames == 8 || menuFrames == 20 || menuFrames == 45) {
