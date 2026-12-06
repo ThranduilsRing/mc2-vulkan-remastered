@@ -49,18 +49,45 @@ TEST_CASE("missile model: ASE cut keeps the wanted welded components, centred, s
     CHECK(mm::buildMesh("garbage", {-1, -1, -1, -1}, 1.0f).tris.empty());
 }
 
-TEST_CASE("missile model: salvo poses are a pure function of the bolt, stagger in, converge on the target") {
+TEST_CASE("missile model: salvo poses are a pure function of the bolt, ripple out of the launcher, land with the bolt") {
     mm::SalvoInput in; in.seed = 1234; in.launch = {0, 0, 10}; in.target = {600, 0, 10}; in.count = 5;
-    in.current = {300, 0, 10};
+    in.flight = 4.0f; in.current = {300, 0, 10};
     mm::Rocket a[mm::kMaxRockets], b[mm::kMaxRockets];
     const int na = mm::salvoRockets(in, a, mm::kMaxRockets), nb = mm::salvoRockets(in, b, mm::kMaxRockets);
     CHECK(na == 5); CHECK(na == nb);
     for (int i = 0; i < na; ++i) { CHECK(a[i].pos == b[i].pos); CHECK(a[i].dir == b[i].dir); }
-    in.current = {3, 0, 10};                                   // just launched: later rockets are still in the launcher
-    CHECK(mm::salvoRockets(in, a, mm::kMaxRockets) < 5);
+    in.current = {3, 0, 10};                                   // just launched: only the first rocket has left the tube
+    CHECK(mm::salvoRockets(in, a, mm::kMaxRockets) == 1);
     in.current = in.target;                                    // arrival: every rocket sits on the target
     const int nz = mm::salvoRockets(in, a, mm::kMaxRockets);
     CHECK(nz == 5);
     for (int i = 0; i < nz; ++i) CHECK(glm::length(a[i].pos - in.target) < 0.5f);
     CHECK(std::abs(glm::length(a[0].dir) - 1.0f) < 1e-4f);
+}
+
+TEST_CASE("missile model: ripple fire spaces the launches and the last rocket lands with the bolt") {
+    mm::SalvoInput in; in.seed = 7; in.launch = {0, 0, 10}; in.target = {600, 0, 10}; in.count = 20; in.flight = 4.0f;
+    const float step = mm::rippleStep(in, 20);
+    CHECK(std::abs(step * in.flight - mm::kRippleSeconds) < 1e-5f);                 // one rocket every 65 ms ...
+    CHECK(std::abs(step * 19.0f * in.flight - 1.235f) < 1e-4f);                      // ... an LRM20 empties in about 1.2 s
+    int launched[40] = {};
+    mm::Rocket r[mm::kMaxRockets];
+    for (int k = 0; k <= 400; ++k) {
+        in.current = {600.0f * k / 400.0f, 0, 10};
+        const int n = mm::salvoRockets(in, r, mm::kMaxRockets);
+        CHECK(n <= 20);
+        ++launched[n];
+        for (int i = 0; i < n; ++i) {
+            const float q = (mm::salvoProgress(in) - step * r[i].index) / (1.0f - step * r[i].index);
+            CHECK(std::abs(r[i].launched - q) < 1e-6f);                              // each rocket lands at bolt fraction 1
+            CHECK(std::abs(r[i].flight - in.flight * (1.0f - step * r[i].index)) < 1e-5f);
+        }
+    }
+    CHECK(launched[0] == 0); CHECK(launched[1] > 0); CHECK(launched[20] > 0);
+    in.flight = 0.5f;                                                                // a close shot: the ripple compresses
+    CHECK(mm::rippleStep(in, 20) * 19.0f <= 0.7f + 1e-6f);
+    in.flight = 0.0f;
+    CHECK(mm::rippleStep(in, 20) == 0.0f);
+    in.current = {3, 0, 10};
+    CHECK(mm::salvoRockets(in, r, mm::kMaxRockets) == 20);                           // no flight time: the salvo leaves together
 }

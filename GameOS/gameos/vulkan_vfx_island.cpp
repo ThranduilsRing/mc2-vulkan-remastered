@@ -822,6 +822,7 @@ static int run_vfx(
             if ((flags & VfxGeometryTube) != 0u) ++tubeDraws;
         }
     }
+    { static int c = 0; if (c++ < 40) std::fprintf(stderr, "[MMDIAG] run_vfx verts=%u idx=%u draws=%u items=%zu nativeIdx=%d disabled=%d reason=%s\n", particleCount, indexCount, drawCount, items.size(), nativeIdx ? 1 : 0, s->disabled ? 1 : 0, g_health.fallbackReason); }
     // Table writes happen only after this slot's previous submission retired. Fill
     // every descriptor; devices need neither partially-bound nor update-after-bind.
     bool indexed = s->indexed && !items.empty() && !nativeIdx;
@@ -903,6 +904,7 @@ static int run_vfx(
         const uint32_t expansion = d.atlasColumns == kVfxGeometryAtlas ? 1u : 6u;
         recDraws.push_back({want, indexed ? VK_NULL_HANDLE : *groupPage[gi], push, nativeIdx ? pd.count : pd.count * expansion, nativeIdx ? pd.start : pd.start * expansion});
     }
+    { static int c = 0; if (c++ < 40) { unsigned long nullPipes = 0; for (const auto& rd : recDraws) if (!rd.pipe) ++nullPipes; std::fprintf(stderr, "[MMDIAG] run_vfx plan rec=%zu tubes=%lu nullPipes=%lu\n", recDraws.size(), tubeDraws, nullPipes); } }
     if (recDraws.empty()) return 0;   // nothing drawable this frame: nothing is recorded or submitted
     const unsigned long groupsDrawn = static_cast<unsigned long>(recDraws.size());
 

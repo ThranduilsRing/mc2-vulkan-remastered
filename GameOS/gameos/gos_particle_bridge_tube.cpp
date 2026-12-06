@@ -6,6 +6,7 @@
 #include "mlr/mlrtexturepool.hpp"
 #include "mlr/mlrtexture.hpp"
 #include <algorithm>
+#include <cstdio>
 
 namespace {
 struct RibbonRecord {
@@ -108,5 +109,6 @@ extern "C" void gos_tube_ribbon_flush_deferred() {
             r.numVerts, ribbonIndices.data() + r.indexAt, r.numIndices, entryIt->texture, r.mlrHandle == 0, r.blendMode);
     } }
     submit(vertices, draws);
+    { static int c = 0; if (c++ < 30) std::fprintf(stderr, "[MMDIAG] ribbon flush ribbons=%zu verts=%zu draws=%zu mvp=%d\n", ribbons.size(), vertices.size(), draws.size(), gos_GetTerrainMVPMat4() != nullptr); }
     ribbons.clear(); ribbonFloats.clear(); ribbonIndices.clear();
 }

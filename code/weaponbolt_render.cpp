@@ -113,6 +113,8 @@ void WeaponBolt::extractFxPacket (mc2::render_view::RenderList& list)
 		if (kind != mc2::missile_model::Kind::None && mc2::missile_model::load(kind))
 		{
 			const long count = mc2::missile_model::rocketCountForName(master.getName());
+			// A missile bolt travels at twice the type's velocity: its flight time paces the ripple fire.
+			view.missileFlight = std::clamp(glm::length(view.aux[1] - position) / std::max(2.0f * type->velocity, 1.0f), 0.3f, 20.0f);
 			view.missileKind = static_cast<int8_t>(kind);
 			view.missileCount = static_cast<uint8_t>(std::clamp<long>(count, 1, mc2::missile_model::kMaxRockets));
 			view.flags |= mc2::render_view::MissileModels;
@@ -205,16 +207,16 @@ void WeaponBolt::drawPacket (const mc2::render_view::FxPacket& view, const mc2::
 				mm::SalvoInput in;
 				in.seed = view.watchId; in.launch = position; in.target = view.aux[1]; in.current = laserPosition;
 				in.count = view.missileCount;
+				in.flight = view.missileFlight;
 				mm::Rocket rockets[mm::kMaxRockets];
 				const int n = mm::salvoRockets(in, rockets, mm::kMaxRockets);
-				glm::vec3 camRender = eye->getCameraOrigin(), cam;
-				renderToMc2(cam, camRender);
+				glm::vec3 cam;
+				renderToMc2(cam, eye->getCameraOrigin());
 				const glm::vec3 sun = eye->sunDirection();
 				const glm::vec3 key = glm::normalize(glm::vec3(sun.x, sun.y, std::max(std::fabs(sun.z), 0.5f)));
-				const float chordLen = std::max(glm::length(in.target - in.launch), 1.0f);
 				const glm::vec3 up(0.0f, 0.0f, 1.0f);
 
-				// Rocket geometry is built in MC2 world space, then drawn as screen triangles per blend recipe.
+				// World-space triangles for the depth-tested VFX island (gos_tube_ribbon_enqueue: MC2 world positions, float rgba).
 				static std::vector<float> pos, col, uvs;
 				static std::vector<unsigned short> idx;
 				const auto addVertex = [&](const glm::vec3& p, float r, float g, float b, float a) {
@@ -224,71 +226,68 @@ void WeaponBolt::drawPacket (const mc2::render_view::FxPacket& view, const mc2::
 					return static_cast<unsigned short>(pos.size() / 3 - 1);
 				};
 				const auto room = [&](size_t verts) { return pos.size() / 3 + verts < 60000; };
-				// Immediate triangles (the path the classic bolt uses): one render-state set per blend recipe (0 alpha, 2 additive, 3 opaque).
+				const auto tri = [&](unsigned short a, unsigned short b, unsigned short c) { idx.insert(idx.end(), {a, b, c}); };
+				// Island blend recipes: 0 alpha, 2 additive (ONE/ONE), 3 opaque with depth write.
 				const auto submit = [&](int blend) {
 					if (!idx.empty())
-					{
-						gos_SetRenderState(gos_State_Texture, 0);
-						gos_SetRenderState(gos_State_AlphaMode, blend == 3 ? gos_Alpha_OneZero : (blend == 2 ? gos_Alpha_OneOne : gos_Alpha_AlphaInvAlpha));
-						gos_SetRenderState(gos_State_ShadeMode, gos_ShadeGouraud);
-						gos_SetRenderState(gos_State_MonoEnable, 0);
-						gos_SetRenderState(gos_State_Perspective, 1);
-						gos_SetRenderState(gos_State_Clipping, 2);
-						gos_SetRenderState(gos_State_AlphaTest, 0);
-						gos_SetRenderState(gos_State_Specular, 0);
-						gos_SetRenderState(gos_State_Dither, 1);
-						gos_SetRenderState(gos_State_TextureMapBlend, gos_BlendModulateAlpha);
-						gos_SetRenderState(gos_State_Filter, gos_FilterBiLinear);
-						gos_SetRenderState(gos_State_TextureAddress, gos_TextureClamp);
-						const auto packed = [&](unsigned short i) {
-							const auto u8 = [](float f) { return static_cast<DWORD>(std::clamp(f, 0.0f, 1.0f) * 255.0f + 0.5f); };
-							const float* c = &col[i * 4u];
-							return (u8(c[3]) << 24) | (u8(c[0]) << 16) | (u8(c[1]) << 8) | u8(c[2]);
-						};
-						for (size_t t = 0; t + 2 < idx.size(); t += 3)
-						{
-							std::array<mc2::beam::Vertex, 3> v;
-							for (int k = 0; k < 3; ++k)
-							{
-								const unsigned short i = idx[t + k];
-								v[k] = vertex(glm::vec3(pos[i * 3u], pos[i * 3u + 1], pos[i * 3u + 2]), 0, 0, packed(i));
-							}
-							drawTriangle(v, false);
-						}
-					}
+						gos_tube_ribbon_enqueue(pos.data(), col.data(), uvs.data(), static_cast<unsigned>(pos.size() / 3),
+						                        idx.data(), static_cast<unsigned>(idx.size()), 0, blend);
 					pos.clear(); col.clear(); uvs.clear(); idx.clear();
 				};
-				const auto tri = [&](unsigned short a, unsigned short b, unsigned short c) { idx.insert(idx.end(), {a, b, c}); };
+				// Clip-space xy of a world point: a body shorter than a few pixels is not drawn.
+				const auto clipOf = [&](const glm::vec3& world) {
+					glm::vec3 render;
+					mc2ToRender(render, world);
+					Stuff::Vector4D clip;
+					clip.MultiplyPoint(render, eye->getWorldToClip());
+					clip.w = std::max(clip.w, 1e-3f);
+					return glm::vec2(clip.x / clip.w, clip.y / clip.w);
+				};
 
-				// 1) smoke ribbon per rocket: its own earlier path positions, no stored history (alpha blend)
-				const float stepFraction = 11.0f / chordLen;
+				// 1) smoke ribbon per rocket: its own earlier path, no stored history. Five vertices across with zero alpha at the
+				//    edges give soft sides; thin at the nozzle, widening and fading to nothing kSmokeSeconds behind the rocket.
 				constexpr int kS = mm::kSmokeSamples;
-				for (int r = 0; r < n && room(2 * (kS + 1)); ++r)
+				constexpr float kAcross[5] = {-1.0f, -0.45f, 0.0f, 0.45f, 1.0f};
+				for (int r = 0; r < n && room(5 * (kS + 1)); ++r)
 				{
-					glm::vec3 pts[kS + 1];
-					for (int k = 0; k <= kS; ++k)
-						pts[k] = mm::smokeAt(in, rockets[r].index, rockets[r].launched, k + 2, stepFraction);
-					unsigned short prevA = 0, prevB = 0; bool havePrev = false;
+					const float vary = mm::hash01(in.seed * 977u + rockets[r].index);
+					const float seconds = mm::kSmokeSeconds * (0.8f + 0.4f * vary);
+					const float stepFraction = (seconds / kS) / std::max(rockets[r].flight, 0.1f);
+					unsigned short prev[5] = {};
+					bool havePrev = false;
 					for (int k = 0; k <= kS; ++k)
 					{
-						const glm::vec3 seg = pts[std::max(k - 1, 0)] - pts[std::min(k + 1, kS)];
-						glm::vec3 side = glm::cross(seg, cam - pts[k]);
+						const float q = rockets[r].launched - stepFraction * static_cast<float>(k);
+						if (q < 0.0f) break;		// not flown yet: the trail ends in the launcher
+						const glm::vec3 pt = mm::smokeAt(in, rockets[r].index, rockets[r].launched, k, stepFraction);
+						const glm::vec3 seg = mm::rocketAt(in, rockets[r].index, std::min(q + 0.004f, 1.0f)) -
+						                     mm::rocketAt(in, rockets[r].index, std::max(q - 0.004f, 0.0f));
+						glm::vec3 side = glm::cross(seg, cam - pt);
 						if (glm::length(side) < 1e-4f) { havePrev = false; continue; }
 						side = glm::normalize(side);
-						const float w = 0.7f + 0.5f * k;
-						const float al = 0.62f * std::pow(1.0f - static_cast<float>(k) / (kS + 1), 1.4f);
-						const auto va = addVertex(pts[k] - side * w, 0.84f, 0.83f, 0.80f, al);
-						const auto vb = addVertex(pts[k] + side * w, 0.84f, 0.83f, 0.80f, al);
-						if (havePrev) { tri(prevA, prevB, va); tri(prevB, vb, va); }
-						prevA = va; prevB = vb; havePrev = true;
+						const float t = static_cast<float>(k) / kS;
+						const float w = loaded->mesh.diameter * (0.6f + 4.5f * t) * (0.85f + 0.3f * mm::hash01(in.seed * 53u + rockets[r].index));
+						const float al = 0.6f * std::pow(1.0f - t, 1.6f) * (0.85f + 0.3f * vary);
+						unsigned short cur[5];
+						for (int a = 0; a < 5; ++a)
+							cur[a] = addVertex(pt + side * (w * kAcross[a]), 0.84f, 0.83f, 0.81f,
+							                    al * (a == 0 || a == 4 ? 0.0f : (a == 2 ? 1.0f : 0.8f)));
+						if (havePrev)
+							for (int a = 0; a + 1 < 5; ++a) { tri(prev[a], prev[a + 1], cur[a]); tri(prev[a + 1], cur[a + 1], cur[a]); }
+						for (int a = 0; a < 5; ++a) prev[a] = cur[a];
+						havePrev = true;
 					}
 				}
 				submit(0);
 
-				// 2) the rocket meshes: stock texture albedo baked into vertex colours, lit by the scene sun (opaque, depth write)
+				// 2) the rocket bodies: stock texture albedo and their own form shading baked into vertex colours (the island adds
+				//    the scene light, shadows and fog). Opaque with depth write; back faces and sub-pixel bodies are skipped.
+				const float half = loaded->mesh.length * 0.5f;
 				for (int r = 0; r < n && room(loaded->mesh.tris.size()); ++r)
 				{
 					const glm::vec3 f = rockets[r].dir;
+					if (glm::length(clipOf(rockets[r].pos + f * half) - clipOf(rockets[r].pos - f * half)) * std::fabs(eye->viewMulY) < 3.0f)
+						continue;
 					glm::vec3 rr = glm::cross(f, up);
 					rr = glm::length(rr) < 1e-4f ? glm::vec3(1.0f, 0.0f, 0.0f) : glm::normalize(rr);
 					const glm::vec3 uu = glm::cross(rr, f);
@@ -304,7 +303,7 @@ void WeaponBolt::drawPacket (const mc2::render_view::FxPacket& view, const mc2::
 						for (int k = 0; k < 3; ++k)
 						{
 							const glm::vec3 nw = glm::normalize(toDir(tv[k].nrm) + glm::vec3(1e-6f));
-							const float lit = std::min(1.0f, 0.42f + 0.62f * std::max(0.0f, glm::dot(nw, key)));
+							const float lit = 0.62f + 0.5f * std::max(0.0f, glm::dot(nw, key));
 							ids[k] = addVertex(toWorld(tv[k].pos), tv[k].albedo.r * lit, tv[k].albedo.g * lit, tv[k].albedo.b * lit, 1.0f);
 						}
 						tri(ids[0], ids[1], ids[2]);
@@ -312,33 +311,48 @@ void WeaponBolt::drawPacket (const mc2::render_view::FxPacket& view, const mc2::
 				}
 				submit(3);
 
-				// 3) exhaust glow at each tail: additive fan, bright core inside a warm halo (feeds bloom)
-				for (int r = 0; r < n && room(24); ++r)
+				// 3) exhaust flare at each nozzle: a camera-facing disc about the rocket's diameter, a white-orange core inside an
+				//    orange rim that falls to zero (three rings), stretched back along the exhaust. Additive, so it feeds bloom.
+				constexpr int kSeg = 16;
+				for (int r = 0; r < n && room(1 + 3 * kSeg); ++r)
 				{
-					const glm::vec3 tail = rockets[r].pos - rockets[r].dir * (loaded->mesh.length * 0.5f);
+					const glm::vec3 tail = rockets[r].pos - rockets[r].dir * (loaded->mesh.length * 0.6f);
 					const glm::vec3 toCam = glm::normalize(cam - tail + glm::vec3(1e-4f));
-					glm::vec3 right = glm::cross(toCam, up);
-					right = glm::length(right) < 1e-4f ? glm::vec3(1.0f, 0.0f, 0.0f) : glm::normalize(right);
-					const glm::vec3 upv = glm::cross(right, toCam);
-					const float flick = 0.85f + 0.3f * mm::hash01(in.seed * 977u + rockets[r].index);
-					const glm::vec3 behind = -rockets[r].dir;
-					const auto glow = [&](float radius, float stretch, float cr, float cg, float cb) {
-						constexpr int kSeg = 10;
-						const auto centre = addVertex(tail + behind * stretch, cr, cg, cb, 1.0f);
-						unsigned short first = 0, prev = 0;
-						for (int sgm = 0; sgm < kSeg; ++sgm)
+					glm::vec3 along = rockets[r].dir - toCam * glm::dot(rockets[r].dir, toCam);
+					along = glm::length(along) < 1e-4f ? glm::vec3(0.0f, 0.0f, 1.0f) : glm::normalize(along);
+					const glm::vec3 right = glm::cross(toCam, along);
+					const float d = loaded->mesh.diameter * (0.85f + 0.3f * mm::hash01(in.seed * 977u + rockets[r].index * 3u));
+					const float radius[3] = {0.55f * d, 1.1f * d, 1.8f * d};
+					const float back[3] = {0.8f, 1.3f, 1.8f};
+					const float cr[3] = {1.6f, 0.9f, 0.0f}, cg[3] = {1.0f, 0.42f, 0.0f}, cb[3] = {0.55f, 0.10f, 0.0f};
+					const auto centre = addVertex(tail, 2.6f, 2.3f, 1.7f, 1.0f);
+					unsigned short first[3] = {}, prev[3] = {};
+					for (int sgm = 0; sgm < kSeg; ++sgm)
+					{
+						const float a = 6.2831853f * static_cast<float>(sgm) / kSeg;
+						unsigned short cur[3];
+						for (int ring = 0; ring < 3; ++ring)
+							cur[ring] = addVertex(tail + right * (std::cos(a) * radius[ring]) +
+							                      along * ((std::sin(a) * 0.5f - 0.5f) * radius[ring] * back[ring]), cr[ring], cg[ring], cb[ring], 1.0f);
+						if (sgm == 0) for (int ring = 0; ring < 3; ++ring) first[ring] = cur[ring];
+						else
 						{
-							const float a = 6.2831853f * static_cast<float>(sgm) / kSeg;
-							const auto cur = addVertex(tail + (right * std::cos(a) + upv * std::sin(a)) * radius, 0.0f, 0.0f, 0.0f, 1.0f);
-							if (sgm == 0) first = cur; else tri(centre, prev, cur);
-							prev = cur;
+							tri(centre, prev[0], cur[0]);
+							for (int ring = 0; ring + 1 < 3; ++ring)
+							{
+								tri(prev[ring], cur[ring], cur[ring + 1]); tri(prev[ring], cur[ring + 1], prev[ring + 1]);
+							}
 						}
-						tri(centre, prev, first);
-					};
-					glow(7.5f * flick, 5.0f, 1.0f, 0.47f, 0.16f);
-					glow(3.2f * flick, 2.2f, 1.0f, 0.92f, 0.67f);
+						for (int ring = 0; ring < 3; ++ring) prev[ring] = cur[ring];
+					}
+					tri(centre, prev[0], first[0]);
+					for (int ring = 0; ring + 1 < 3; ++ring)
+					{
+						tri(prev[ring], first[ring], first[ring + 1]); tri(prev[ring], first[ring + 1], prev[ring + 1]);
+					}
 				}
 				submit(2);
+				{ static int c = 0; if (c++ < 14) std::fprintf(stderr, "[MMDIAG] draw n=%d flight=%.2f len=%.2f dia=%.2f scale=%.3f\n", n, in.flight, loaded->mesh.length, loaded->mesh.diameter, mm::diagScale()); }
 			}
 		}
 
