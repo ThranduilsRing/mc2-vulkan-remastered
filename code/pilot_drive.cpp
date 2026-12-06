@@ -2,6 +2,8 @@
 #include "pilot_drive.h"
 #include "pilot_drive_core.h"
 
+#include <cmath>
+
 #include "gamecam.h"
 #include "mech.h"
 #include "mech_internal.h"
@@ -16,8 +18,10 @@
 namespace mc2::pilot {
 namespace {
 
-constexpr float kChaseHeightMeters = 9.0f;     // eye height above the mech's feet for the chase camera
-constexpr float kChaseBackMeters = 26.0f;      // distance behind the torso
+constexpr float kChaseEyeMeters = 12.0f;       // chase eye height above the ground at the focus
+constexpr float kChaseBackMeters = 30.0f;      // eye distance behind the mech
+constexpr float kChaseAheadMeters = 40.0f;     // focus point distance in front of the mech
+constexpr float kYawFollow = 0.12f;            // per-frame fraction of the yaw error the chase camera closes
 constexpr float kCockpitEyeHeightMeters = 6.5f; // rough head height; replaced by the "cockpit" node when it resolves
 
 struct Session {
@@ -28,6 +32,8 @@ struct Session {
 	bool wantToggle = false, wantView = false;
 	bool prevToggleKey = false, prevViewKey = false;
 	long tick = 0;
+	float camYaw = 0.0f;
+	bool camValid = false;
 };
 Session g;
 
@@ -97,6 +103,7 @@ void simTickBegin() {
 		} else if (BattleMech* m = pickLanceMech()) {
 			g.mech = m;
 			g.state = State{};
+			g.camValid = false;
 			g.view = View::Chase;
 			mc2::fmt::print_out("[PILOT v1] tick={} event=possess part={}\n", g.tick, m->getPartId());
 		}
@@ -125,22 +132,42 @@ void updateCamera(GameCamera& cam) {
 	gos::visual_capture::gameOwnsCamera = g.mech && g.view != View::Tactical;
 	if (!g.mech || g.view == View::Tactical) return;
 	const float wupm = worldUnitsPerMeter;
-	glm::vec3 pivot = g.mech->getPosition();
-	// The camera follows the torso heading: legs rotation plus the torso's own twist.
-	const float yaw = g.mech->getRotation() + g.mech->torsoRotation;
-	glm::vec3 rot;   // x projection angle, y azimuth, z altitude (the setRotation contract)
-	rot.y = yaw;
+	// The engine's perspective camera sits `range` (cameraAltitude) from its focus point along the
+	// view axis, `projectionAngle` below horizontal; the focus height is the terrain at the focus xy.
+	// So the chase rig is solved for the eye: kChaseBack behind the mech, kChaseEye high, looking at a
+	// ground point kChaseAhead in front of the mech (a shallow pitch, the mech low in the frame).
+	const glm::vec3 mp = g.mech->getPosition();
+	const glm::vec3 fv = g.mech->getRotationVector();   // legs heading in world xy
+	const float legsYaw = glm::degrees(std::atan2(fv.x, -fv.y));
+	const float target = legsYaw + g.mech->torsoRotation;   // the camera follows the torso heading
+	if (!g.camValid) { g.camYaw = target; g.camValid = true; }
+	const float d = std::fmod(target - g.camYaw + 540.0f, 360.0f) - 180.0f;
+	g.camYaw += d * kYawFollow;
+	const float yawRad = glm::radians(g.camYaw);
+	const glm::vec2 look(std::sin(yawRad), -std::cos(yawRad));   // world heading the camera looks along
+	glm::vec3 rot;   // x projection angle, y azimuth, z range to focus (the setRotation contract)
+	glm::vec3 focus = mp;
 	if (g.view == View::Chase) {
-		const float h = kChaseHeightMeters * wupm, back = kChaseBackMeters * wupm;
-		rot.x = glm::degrees(std::atan2(h, back));
-		rot.z = h;
+		const float horiz = (kChaseBackMeters + kChaseAheadMeters) * wupm;
+		const float eyeH = kChaseEyeMeters * wupm;
+		rot.x = glm::degrees(std::atan2(eyeH, horiz));
+		rot.z = std::sqrt(horiz * horiz + eyeH * eyeH);
+		focus.x += look.x * kChaseAheadMeters * wupm;
+		focus.y += look.y * kChaseAheadMeters * wupm;
 	} else {
 		rot.x = g.state.aimPitchDeg;
 		rot.z = kCockpitEyeHeightMeters * wupm;
 	}
-	cam.setPosition(pivot, false);
+	rot.y = g.camYaw;
+	cam.setPosition(focus, false);
 	cam.setRotation(rot);
 	cam.freezeScriptedCameraForCapture();
+	static long s_last = -100;
+	if (g.tick - s_last >= 25) {
+		s_last = g.tick;
+		mc2::fmt::print_out("[PILOT v1] cam yaw={:.1f} legs={:.1f} torso={:.1f} pitch={:.1f} range={:.0f} wupm={:.2f}
+", g.camYaw, legsYaw, g.mech->torsoRotation, rot.x, rot.z, wupm);
+	}
 }
 
 }  // namespace mc2::pilot
