@@ -124,8 +124,8 @@ vec4 beamColor() {
 }
 
 void main() {
-    if ((v_flags & 8u) != 0u) { o_color = vec4(0.0, 1.0, 1.0, 1.0); o_normal = vec4(0.0); return; }   // TEMP diagnostic: all tubes cyan
     if ((v_flags & 4096u) != 0u) { o_color = vec4(1.0, 0.0, 1.0, 1.0); o_normal = vec4(0.0); return; }   // TEMP diagnostic
+    if ((v_flags & 8u) != 0u) { o_color = vec4(0.0, 1.0, 1.0, 1.0); o_normal = vec4(0.0); return; }   // TEMP diagnostic: all other tubes cyan
     // Swept tubes advance U per profile beyond 1.0. Clamp only when authored:
     // clamping a repeating trail stretches its edge texel into a flat sheet.
     // Bit 4 carries the tube's MLR texture-address policy; meshes keep clamp.
