@@ -319,7 +319,7 @@ void main() {
             rgb = propAddWindowEmission(rgb, propDecodeColor(materialAlbedo) * uEnv.nightState.z);
     }
     // Self-lit card: the albedo itself is the light (marker set by the vertex shader), whatever the material pass did.
-    if (haveAlbedo && vMaterialSeed.r > 1.5) rgb = materialAlbedo * 1.5;
+    if (haveAlbedo && vMaterialSeed.r > 1.5) rgb = vec3(8.0, 0.0, 8.0); // TEMP-PROBE
     if (treeMaterial) {
         bool foliage = uPacket.packetAlphaTest != 0;
         float baseBlend = clamp((1.0 - vTree.y) * 2.5, 0.0, 1.0);   // root plate / flare: see color_prop_tier1.vert
