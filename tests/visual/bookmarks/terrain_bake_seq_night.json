@@ -1,0 +1,14 @@
+{
+ "schema_v": 1,
+ "mission": "mc2_10",
+ "_note": "terrain-slang-bake-5 night camera-move start pose (so1_open_lo)",
+ "bookmarks": [
+  {
+   "name": "seq_night_open_lo",
+   "pos": [-2880.0, 2752.0, 0.0],
+   "rot": 60.0,
+   "proj": 15.0,
+   "alt": 1500.0
+  }
+ ]
+}
