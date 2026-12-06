@@ -58,6 +58,8 @@ def read_manifest(path):
     magic, ver, build, caps, n_shaders, n_entries = struct.unpack_from('<IIQQII', data, 0)
     if magic != MAGIC or ver != VERSION:
         raise ValueError('not a version-%d recipe manifest' % VERSION)
+    if n_entries == 0 or len(data) <= 32:
+        raise ValueError('recipe manifest has no recipes (empty or truncated after the header): record a longer run')
     return data, build, n_shaders, n_entries
 
 
