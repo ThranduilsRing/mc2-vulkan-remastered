@@ -337,6 +337,7 @@ void init(VkDevice device, VkPhysicalDevice physical, uint32_t extKey) {
     }
     if (mc2::gate::get<"MC2_DIAG_VERBOSE">()) mc2::fmt::print_err("[VK_BREADCRUMBS v1] sink={} cpu_ring=256 {}\n",mc2::fmt::safe(s.markerMap?"AMD_buffer_marker":s.checkpoints?"NV_checkpoints":"CPU"),mc2::fmt::safe(s.packages));
 }
+static void warmReport(const char* when);
 void saveCache() { auto& s=state(); { std::lock_guard lock(s.mutex); saveLocked(s); } warmReport("save"); mc2vk::warm::save(); }
 VkPipelineCache cacheHandle() { return state().cache; }
 void dumpPipelineBinds();
