@@ -202,7 +202,9 @@
     "tools/overlay_upscale/overlay_tile_upscale_x16.py": "Manual offline art cook: runs only the realesrgan-ncnn-vulkan upscaler (path from --ncnn / MC2_REALESRGAN_EXE); never the game or a visible window.",
     "tools/mc2fx/dist/mc2fx-console.py": "Owner interactive gosFX shell; retains the console.",
     "tools/mc2fx/dist/mc2fx-preview.py": "Owner interactive gosFX previewer; never an unattended game run.",
-    "tools/mc2weapon_gui/dist/mc2weapon-gui.py": "Owner interactive weapon editor; never an unattended game run."
+    "tools/mc2weapon_gui/dist/mc2weapon-gui.py": "Owner interactive weapon editor; never an unattended game run.",
+    "scripts/build_release_macos.py": "macOS-only release bundler: runs otool, install_name_tool and codesign to completion on a Mac; never the game, no Windows window.",
+    "scripts/test_linux_clean_install.py": "Linux-only clean-install check: unzips the release and runs ./run-mc2 headless under xvfb-run on the box (ssh/scp from the operator shell); never a Windows desktop window."
   },
   "input_injection": {
     "scripts/game_auto.py": "synthetic-input driver; keys, chords and clicks gated by keys_allowed()/allow_foreground()",

@@ -6,8 +6,12 @@ QUICK START
 
 1) Download all @BASE_COUNT@ base zips (required), any campaign zips you want (optional) and
    SHA256SUMS.txt into one folder, and check them.
-   Allow about @FREE_GB@ GB free while unpacking (@DOWNLOAD_GB@ GB of downloads
-   and @INSTALLED_GB@ GB installed).
+   Disk space: with every zip, allow about @FREE_GB@ GB free while unpacking
+   (@DOWNLOAD_GB@ GB of zips plus @INSTALLED_GB@ GB extracted). The base game alone
+   needs about @BASE_FREE_GB@ GB (@BASE_DOWNLOAD_GB@ GB of zips plus @BASE_INSTALLED_GB@ GB extracted).
+   After extracting you can delete the zips; the installed game is the
+   extracted size. Saves, logs and the shader caches built on first
+   launch take a little more.
 
 @ZIP_LIST@
 
@@ -29,10 +33,16 @@ QUICK START
    - Explorer: right-click each zip, Extract All, pick the folder; allow
      replacement ("Replace the files in the destination") when asked: every zip
      carries the same licence files.
-   - PowerShell (run once per zip, base game first; -Force is required, without
-     it the second zip stops with "already exists"):
+   - PowerShell (run once per zip, base game first). Add -Force: it lets a
+     later zip overwrite the licence files that every zip carries. Without it,
+     Expand-Archive stops with an error at the first file that already exists.
 
          Expand-Archive .\mc2-base-pt1.zip -DestinationPath C:\Games\MC2-Remastered -Force
+
+   Do not start the game until every zip has finished extracting. A game
+   started on a half-extracted folder can fail to load or build its caches
+   from missing files; if that happens, finish extracting (replace when
+   asked) and start it again.
 
    This guide (INSTALL.txt) and RELEASE_README.md are inside the last base zip;
    the same install steps are on the release page.
@@ -68,10 +78,11 @@ SMARTSCREEN / "WINDOWS PROTECTED YOUR PC"
 -----------------------------------------
 
 The .exe files are not code-signed. Windows SmartScreen will warn
-the first time you launch them. To run anyway:
+the first time you launch them. To run anyway, in this order:
 
-   - Click "More info" in the blue popup.
-   - Click "Run anyway".
+   1. Click "More info" in the blue popup. (The popup has no "Run anyway"
+      button until you do.)
+   2. Click "Run anyway", which now appears at the bottom of the popup.
 
 You only need to do this once per file.
 
@@ -115,7 +126,7 @@ KNOWN ISSUES IN THIS BETA
 - Some small static props pop in and out near tile boundaries.
 - Editor logs a "Failed loading editores.dll" warning and a
   warriors-mission name assert on startup; both are pre-existing
-  warnings, not fatal — the editor functions normally.
+  warnings, not fatal; the editor functions normally.
 - Shadow stutter on large camera jumps; pans smoothly.
 
 See RELEASE_README.md for the full list and GitHub-issue triage.
