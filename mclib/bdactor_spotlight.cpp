@@ -59,8 +59,8 @@ void BldgAppearance::updateSearchlight()
             searchlightPitch_ = mc2::searchlight::approachAngle(searchlightPitch_, pitch, 10.0f, dt);
         }
     }
-    auto yaw = mc2::math::quatFromEuler(mc2::math::Euler(0, searchlightYaw_ * DEGREES_TO_RADS, 0));
-    auto pitch = mc2::math::quatFromEuler(mc2::math::Euler(searchlightPitch_ * DEGREES_TO_RADS, 0, 0));
+    auto yaw = mc2::math::quatFromEuler(mc2::math::Euler(0, (searchlightYaw_ + 180.0f) * DEGREES_TO_RADS, 0));
+    auto pitch = mc2::math::quatFromEuler(mc2::math::Euler(-searchlightPitch_ * DEGREES_TO_RADS, 0, 0));
     bldgShape->SetNodeRotation(yawNode, &yaw);
     bldgShape->SetNodeRotation(pitchNode, &pitch);
     auto root = mc2::math::quatFromEuler(mc2::math::Euler(0, rotation * DEGREES_TO_RADS, 0));
