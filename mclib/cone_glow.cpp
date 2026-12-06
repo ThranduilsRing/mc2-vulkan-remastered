@@ -1099,12 +1099,17 @@ void QueueBeaconGlow(mc2::tgl::ViewUniforms view, TG_MultiShape* shape, float ni
     }
 }
 
+static const glm::vec3 kSearchlightLensCentre(0.1f, 1.54f, -9.58f);
+static constexpr float kSearchlightLensRadius = 5.6f;
+
 std::optional<NodeBeam> GetSearchlightBeam(TG_MultiShape* shape, long nodeId)
 {
     const TG_ShapeRec* rec = shape ? shape->GetShapeRec(static_cast<int>(nodeId)) : nullptr;
     if (!rec || !rec->node || !rec->processMe) return std::nullopt;
-    const auto origin = mc2::math::transformPoint(glm::vec3(0, 0, -8), rec->shapeToWorld);
-    const auto tip = mc2::math::transformPoint(glm::vec3(0, 0, -408), rec->shapeToWorld);
+    // The lamp sits at the lens centre (spotlight.ase L_SpotBattery octagon: lens plane local z = -9.58,
+    // centre y = 1.54, radius ~5.6); the axis stays local -Z. The ground pool and shadows use this point.
+    const auto origin = mc2::math::transformPoint(kSearchlightLensCentre, rec->shapeToWorld);
+    const auto tip = mc2::math::transformPoint(kSearchlightLensCentre + glm::vec3(0, 0, -400), rec->shapeToWorld);
     const auto axis = mc2ToRender(tip - origin);
     if (glm::length(axis) < 1.0f) return std::nullopt;
     return NodeBeam{mc2ToRender(origin), glm::normalize(axis), 400.0f, 0.990268f}; // 8 degrees
@@ -1126,8 +1131,11 @@ void QueueSearchlightGlow(mc2::tgl::ViewUniforms view, TG_MultiShape* shape, lon
             for (int corner = 0; corner < 4; ++corner) {
                 const float t = (band + (corner >= 2 ? 1.0f : 0.0f)) / 8.0f;
                 const float angle = (side + (corner == 1 || corner == 2 ? 1.0f : 0.0f)) * 6.2831853f / 12.0f;
-                const float radius = 2.0f + t * 56.0f;
-                const glm::vec3 local(radius * std::cos(angle), radius * std::sin(angle), -(8.0f + t * 400.0f));
+                // Truncated cone: lens-wide at the lens plane, nothing behind it.
+                const float radius = kSearchlightLensRadius + t * (58.0f - kSearchlightLensRadius);
+                const glm::vec3 local(kSearchlightLensCentre.x + radius * std::cos(angle),
+                                      kSearchlightLensCentre.y + radius * std::sin(angle),
+                                      kSearchlightLensCentre.z - t * 398.4f);
                 Stuff::Vector4D xf; xf.MultiplyPoint(local, clip);
                 const float rhw = view.perspective && xf.w != 0.0f ? 1.0f / xf.w : 1.0f;
                 auto& dst = v[corner];
