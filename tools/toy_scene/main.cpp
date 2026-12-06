@@ -38,6 +38,7 @@
 #include "mclib/spotlight_diag.h"
 #include "mclib/terrain_normal_load.h"
 #include "mclib/vk_scene_renderer.h"
+#include "mclib/render_submissions.h"
 #include <glm/gtc/type_ptr.hpp>
 #include <span>
 #include "RenderCore/axis_convert.h"
@@ -678,6 +679,7 @@ int main(int argc, char** argv) {
                 synthetic ? "synthetic" : (stockTerrain ? "mc2_01" : "flat preview"), water.elevation, gSide, gSide, gStep);
     mc2::textures::startSources();
     mc2::VkSceneRenderer::start();   // the legacy submission queues the lamp cone glow draws into
+    mc2::renderSubmissions().startVertices();   // the vertex store those triangles are filled into
     // The mission's detail-normal array (mat0-5 + forest + beach sand sidecars), loaded by the mission's own loader template into the
     // terrain field store. Without it the terrain shader falls back to flat normals and no sand layer.
     bool cookedNormals = false;
