@@ -94,6 +94,7 @@ const BeamProfile kBeamProfiles[4] = BeamProfile[](
     BeamProfile(vec3(1.0, 0.0, 1.0),   vec3(0.0, 1.0, 0.0),    vec2(0.00, 1.00), vec2(0.09, 0.15)),   // 02 pulse, green glow
     BeamProfile(vec3(0.71, 0.70, 0.0), vec3(0.27, 0.28, 1.09), vec2(0.26, 0.80), vec2(0.11, 0.28)),   // 03 blue glow
     BeamProfile(vec3(0.0, 0.46, 0.60), vec3(1.23, 0.52, 0.14), vec2(0.01, 1.01), vec2(0.08, 0.24)));  // 04 orange glow
+const float kLookWidth = 6.0;   // = mc2::beam_vfx::kLookWidth: candidate-look ribbons are this much wider than the beam
 const float kBeamEdgeAlpha = 63.0 / 255.0;   // the stock EdgeAlpha / BoltAlpha ramp across the ribbon (0x3f .. 0xff)
 
 // Candidate look grain (MC2_BEAM_DEV look bit): value noise on (distance along the beam, position across it). The pattern scrolls with the
@@ -128,32 +129,42 @@ vec4 beamColor() {
     float gc = exp(-(x * x) / (bp.sigma.x * bp.sigma.x)), gh = exp(-(x * x) / (bp.sigma.y * bp.sigma.y));
     // The ribbon edge is a hard cut in the sprite; fade it out instead of leaving a line.
     float window = 1.0 - smoothstep(0.40, 0.5, abs(d));
-    // Candidate look (MC2_BEAM_DEV look bit, flag bit 11): tighter halo, thin white-hot HDR core so bloom picks the beam up.
     const bool hot = (v_flags & 2048u) != 0u;
-    if (hot) gh = exp(-(x * x) / (bp.sigma.y * bp.sigma.y * 0.55));
-    vec3 rgb = clamp(bp.core * gc + bp.halo * gh, 0.0, 1.0);
-    float a = clamp(bp.acoef.x * gc + bp.acoef.y * gh, 0.0, 1.0);
+    float ramp = mix(kBeamEdgeAlpha, 1.0, clamp(v_uv.y, 0.0, 1.0));
     float f = smoothstep(0.0, 1.0, v_color.a) * amp * window * 1.15;   // measured: the sprite beam carries ~15% more energy
-    if (hot) {
-        float gw = exp(-(x * x) / (bp.sigma.x * bp.sigma.x * 0.25));
-        rgb += vec3(3.0) * gw;
-        a = clamp(a + gw, 0.0, 1.0);
-        // Turbulent energy grain in the halo plus sparkle specks, scrolling along the beam; faded to its mean where a cell is under ~2 px.
+    vec4 c;
+    if (!hot) {
+        vec3 rgb = clamp(bp.core * gc + bp.halo * gh, 0.0, 1.0);
+        float a = clamp(bp.acoef.x * gc + bp.acoef.y * gh, 0.0, 1.0);
+        c = vec4(rgb * v_color.rgb * f, a * ramp * f);
+    } else {
+        // Candidate look (MC2_BEAM_DEV look bit, flag bit 11). The ribbon is kLookWidth times wider than the beam (beam_vfx.h, same
+        // constant): xo is the position across the original beam body, x across the whole ribbon, which carries a wide saturated glow.
+        // Values above 1 are intended (HDR emission); there is no bloom pass in the Vulkan chain, so the glow is authored here.
+        const float K = kLookWidth;
+        float xo = x * K;
+        float gcH = exp(-(xo * xo) / (bp.sigma.x * bp.sigma.x));
+        float ghH = exp(-(xo * xo) / (bp.sigma.y * bp.sigma.y * 0.55));
+        float gw = exp(-(xo * xo) / (bp.sigma.x * bp.sigma.x * 0.25));
+        float gG = exp(-(x * x) / (0.15 * 0.15)), tail = exp(-abs(x) / 0.09);
+        // Chunky energy grain: cells about half a beam width across, scrolling along the beam with the sim's phase.
         float period = float(max((v_flags >> 24u) & 255u, 1u));
         float phase = float((v_flags >> 16u) & 255u) * (1.0 / 256.0);
         float along = v_uv.x / period * kGrainCells - phase * kGrainWrap;
-        vec2 gq = vec2(along, (v_uv.y - 0.5) * kGrainAcross + 7.0 * float(pid));
+        vec2 gq = vec2(along, (v_uv.y - 0.5) * K * 2.0 + 7.0 * float(pid));
         float footprint = max(fwidth(along), fwidth(gq.y));
-        float live = 1.0 - smoothstep(0.35, 0.9, footprint);
-        float n = mix(0.5, grainNoise(gq, 1.0) * 0.6 + grainNoise(gq + 11.0, 2.0) * 0.4, live);
-        float sp = live * smoothstep(0.80, 0.97, grainNoise(gq + 23.0, 2.0));
-        float halo = 0.35 + 1.35 * n;
-        rgb = clamp(bp.core * gc + bp.halo * gh * halo, 0.0, 4.0) + vec3(3.0) * gw
-            + mix(bp.halo, vec3(1.0), 0.55) * sp * gh * 2.5;
-        a = clamp(a * mix(1.0, halo, 0.6) + sp * 0.5, 0.0, 1.0);
+        float live = 1.0 - smoothstep(0.35, 0.9, footprint);   // under ~2 px a cell fades to its mean instead of shimmering
+        float nz = mix(0.5, grainNoise(gq, 1.0) * 0.6 + grainNoise(gq + 11.0, 2.0) * 0.4, live);
+        float nn = smoothstep(0.2, 0.85, nz);
+        float sp = live * smoothstep(0.78, 0.96, grainNoise(gq + 23.0, 2.0));
+        float body = mix(0.25, 1.9, nn);
+        vec3 col = bp.core * gcH + bp.halo * ghH * body;                                  // coloured body, grain-modulated
+        col += bp.halo * (gG * 0.9 + tail * 0.4) * mix(0.5, 1.5, nn);                     // wide saturated glow, flickering with the grain
+        col += mix(bp.halo, vec3(1.0), 0.6) * sp * (ghH + 0.5 * gG) * 3.0;                // bright sparkle flecks
+        vec3 white = mix(v_color.rgb, vec3(1.0), 0.7) * 3.0 * gw * mix(0.65, 1.35, nn);     // thin white-hot core
+        float a = clamp(bp.acoef.x * gcH + bp.acoef.y * ghH * body * 0.8 + gw + sp * 0.5 + 0.12 * gG, 0.0, 1.0);
+        c = vec4(col * v_color.rgb * f + white * f, a * f);
     }
-    float ramp = mix(kBeamEdgeAlpha, 1.0, clamp(v_uv.y, 0.0, 1.0));
-    vec4 c = vec4(rgb * v_color.rgb * f, a * ramp * f);
     // Radiance is lost to fog extinction; the beam adds no fog coverage of its own.
     vec2 ndc = gl_FragCoord.xy * vec2(U.camRight.w, U.camUp.w) - 1.0;
     float ext = 1.0 - mc2WorldFog(v_worldPos, ndc).a;
