@@ -31,6 +31,7 @@ MainMenu.cpp			: Implementation of the MainMenu component.
 #include"prefs.h"
 #include "Gates/gate.h"
 #include "Gates/gate_cold.h"   // str<>()
+#include "gos_screenshot.h"
 #include "mc2fmt.h"
 #include "../GuiRuntime/PlayerFrontEnd.h"
 #include "../GuiRuntime/GuiRuntime.h"
@@ -1239,6 +1240,17 @@ void MainMenu::render()
 {
 	gos_SetUiCanvasActive( !introMovie );
     if (ImGui::GetCurrentContext()) ImGui::GetIO().MouseDrawCursor = true;
+    // Dev capture: MC2_SCREENSHOT_AT_FRAME=-6 + MC2_SCREENSHOT_PATH=<stem> saves <stem>.menu1.tga and <stem>.menu2.tga on the
+    // 40th and 100th frame the finished main menu is on screen (the global frame counter only starts counting at mission load).
+    if (!introMovie && bDrawBackground && (intro.allAnimObjectsDone() || introOver) &&
+        mc2::gate::get<"MC2_SCREENSHOT_AT_FRAME">() == -6) {
+        static int menuFrames = 0;
+        ++menuFrames;
+        if (menuFrames == 40 || menuFrames == 100) {
+            const auto path = mc2::gate::str<"MC2_SCREENSHOT_PATH">() + (menuFrames == 40 ? ".menu1.tga" : ".menu2.tga");
+            gos::screenshot::request(path.c_str());
+        }
+    }
     if (!introMovie && !bOptions && !bDrawMechlopedia && !coopOpen)
         // Owner 11-15: the community/credits panel appears only once the real menu
         // does, i.e. after the splash logo animation (render() returns early until then).
