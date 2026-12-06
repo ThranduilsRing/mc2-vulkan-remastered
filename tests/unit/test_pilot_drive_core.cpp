@@ -56,11 +56,12 @@ TEST_CASE("pilot torso twist stays inside the limits") {
 	CHECK(s.torsoDeg == doctest::Approx(-60.0f));
 }
 
-TEST_CASE("pilot torso keeps its world heading while the legs turn") {
+TEST_CASE("pilot torso rides with the legs while turning") {
 	State t; Chassis c; Input in; in.turn = 1.0f;
 	const Output o = step(t, in, c, kDt);
-	CHECK(t.torsoDeg == doctest::Approx(-o.rotate));
-	CHECK(o.rotateTorso == doctest::Approx(-o.rotate));
+	CHECK(o.rotate > 0.0f);
+	CHECK(t.torsoDeg == doctest::Approx(0.0f));
+	CHECK(o.rotateTorso == doctest::Approx(0.0f));
 }
 
 TEST_CASE("pilot aim pitch follows the pointer within its limit") {
