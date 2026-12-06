@@ -42,3 +42,12 @@ a walk scales with the throttle percent, above half throttle the mech runs at it
 ## Torso, heat
 C (held) swings the torso back to the legs' heading at the twist rate. The dial at the bottom centre shows the legs heading (blue, up), the
 torso needle and the chassis twist limits (amber ticks); `TORSO +n` is the twist in degrees. The heat bar prints `HEAT WARNING` above 80 percent.
+
+## Targeting
+| Key | Action |
+|---|---|
+| T / Shift+T | lock the next / previous enemy by range (wraps) |
+| R | lock the nearest enemy |
+| Y | lock the enemy under the reticle |
+| U | clear the lock |
+The lock is the sim's own current target for the possessed pilot (`setCurrentTarget`). A shot whose reticle ray strikes a mover is aimed (always hits, section from the impact height); a shot with the ray on terrain at a locked target is fired at the lock with the stock to-hit roll (no new hit model), and range is measured to the lock. The lock keys travel in the per-tick journal (bits 16-20 of the pilot ops) and each change logs `[PILOT v1] event=target`. A red bracket marks the lock in the world; the top-right panel shows the locked (else reticle) target's name, variant, range and a front/rear damage doll (armour per location, then structure: green, yellow, orange, red = armour gone, dark = destroyed).

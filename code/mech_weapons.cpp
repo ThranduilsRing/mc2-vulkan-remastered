@@ -179,7 +179,7 @@ long BattleMech::fireWeapon (GameObjectPtr target, float targetTime, long weapon
 	long range;
 	long attackChance = static_cast<long>(calcAttackChance(target, aimLocation, targetTime, weaponIndex, 0.0, &range, targetPoint));
 	long hitRoll = RandomNumber(100);
-	if (target && mc2::pilot::isPossessed(this)) { attackChance = 100; hitRoll = 0; }   // pilot-aimed: the ray decided the hit, no to-hit roll
+	if (target && mc2::pilot::isPossessed(this) && mc2::pilot::forcedSection() >= 0) { attackChance = 100; hitRoll = 0; }   // pilot-aimed: the ray struck the target, no to-hit roll (a lock-only shot takes the stock roll)
 	if (target)
 	{
 		if (target->getTeamId() == TEAM2) {
