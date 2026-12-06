@@ -26,6 +26,8 @@
 #define MISSIONGUI_H
 #include <memory>
 #include <span>
+#include <vector>
+namespace mc2::render_view { struct HudSnapshot; }
 #include "order_menu.h"
 //--------------------------------------------------------------------------------------
 // Include Files
@@ -163,6 +165,12 @@ public:
 		//vTol
 		std::unique_ptr<BldgAppearance> moveOrderMarker;
 		float moveOrderMarkerUntil = 0.0f;
+		// Enhanced move-order marker. Main thread only; the draw reads the copy in the HUD snapshot.
+		bool						moveOrderEnhanced = false;
+		glm::vec3				moveOrderPoint{};
+		float						moveOrderTime = -1.0f;	// scenarioTime of the last order; negative: none
+		float						moveOrderFadeAt = -1.0f;	// age at which the fade began; negative: still holding
+		std::vector<MoverPtr>		moveOrderUnits;
 		glm::vec3				vPos[MAX_TEAMS];		// vehicle position
 		std::unique_ptr<BldgAppearance>				vTol[MAX_TEAMS] = {};	// B7o.5: owned drop-ship VTOL / Karnov per team
 		bool						paintingVtol[MAX_TEAMS];
@@ -219,6 +227,12 @@ public:
 		
 		virtual void update (void);
 		virtual void drawVTOL (void);
+		// Move-order feedback at `pos` (doMove and the dev channel's `order move`): Classic shows the stock spinner, Enhanced
+		// records the point for the marker below.
+		void showMoveOrderFeedback (const glm::vec3& pos);
+		// Enhanced marker: main-thread half (once per frame, with the HUD rows) and draw-thread half.
+		void extractMoveOrderMarker (mc2::render_view::HudSnapshot& hud);
+		void drawMoveOrderMarker (void);
 		void extractHudSnapshot();
 		virtual void render (void);
 						

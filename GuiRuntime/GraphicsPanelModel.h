@@ -47,6 +47,8 @@ inline constexpr Row kRows[] = {
     {Section::Display, "Remastered buildings", "On uses the bundled remastered building art. Off keeps the classic art.", Ctl::Check, "RemasteredBuildings", &RenderOptions::remasteredBuildings},
     {Section::Display, "Updated Trees", "Use the updated tree models and textures. Applies on mission load.", Ctl::Check, "UpdatedTrees", &RenderOptions::updatedTrees},
     {Section::Display, "Pilot videos", "Show the pilot video clips in the force group bar.", Ctl::Check, "PilotVideos", nullptr, nullptr, nullptr, &Toggles::pilotVideos},
+    {Section::Display, "Move marker", "Feedback at the point of a move order. Enhanced is larger, outlined and fades out. Classic is the original spinner.", Ctl::Choice, "MoveMarker", nullptr, &RenderOptions::moveMarker, nullptr, nullptr, 0, 2, {"Classic", "Enhanced"}},
+    {Section::Display, "Pilot health bar", "A second, thinner bar under a mech's health bar for the pilot, so a wounded pilot reads apart from a damaged mech.", Ctl::Check, "PilotHealthBar", &RenderOptions::pilotHealthBar},
     // Quality
     {Section::Quality, "Texture quality", "Road, runway and cement tile resolution and overlay detail. Applies to the next mission loaded. Auto picks by video memory.", Ctl::Choice, "TextureQuality", nullptr, &RenderOptions::textureQuality, nullptr, nullptr, -1, 5, {"Auto", "Low", "Medium", "High", "Ultra"}},
     {Section::Quality, "Shadow quality", "Resolution and range of sun shadows. Applies after a restart.", Ctl::Choice, "ShadowQuality", nullptr, &RenderOptions::shadowQuality, nullptr, nullptr, 0, 3, {"Low", "Medium", "High"}},

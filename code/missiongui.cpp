@@ -429,6 +429,9 @@ void MissionInterfaceManager::destroy (void)
 	if (orderMenu.isOpen()) orderMenuLogLine("close reason=teardown");
 	orderMenu = {};
 	moveOrderMarker.reset();
+	moveOrderEnhanced = false;   // the unit pointers belong to the mission that just ended
+	moveOrderTime = -1.0f;
+	moveOrderUnits.clear();
 	releaseMissionSupportPreloads();
 	// [IFACE_PERF v1] flush the partial cost-split window at mission teardown
 	// so runs shorter than 900 frames still emit numbers. No-op when gate OFF.
@@ -480,6 +483,7 @@ void MissionInterfaceManager::extractHudSnapshot()
         helpTextHeaderID = helpTextID = g_hoverTipNameID;
     }
     controlGui.extractHudSnapshot();
+    extractMoveOrderMarker(mc2::render_view::stagingHud());
     auto& rows = mc2::render_view::stagingHud().vtols;
     rows.clear();
     for (int i = 0; i < MAX_TEAMS; ++i)
@@ -490,13 +494,14 @@ void MissionInterfaceManager::extractHudSnapshot()
 
 void MissionInterfaceManager::drawVTOL (void)
 {
-	if (moveOrderMarker && mc2::render_view::clock().scenarioTime < moveOrderMarkerUntil) {
+	if (!moveOrderEnhanced && moveOrderMarker && mc2::render_view::clock().scenarioTime < moveOrderMarkerUntil) {
 		moveOrderMarker->recalcBounds();
 		moveOrderMarker->update();
 		if (mc2_diag::tagRequested("MOVE_MARKER"))
 			mc2::fmt::print_out("[MOVE_MARKER] draw visible={} rotation={} time={}\n", moveOrderMarker->canBeSeen(), moveOrderMarker->rotation, mc2::render_view::clock().scenarioTime);
 		moveOrderMarker->render();
 	}
+	if (moveOrderEnhanced) drawMoveOrderMarker();
 	for (const auto& row : mc2::render_view::hud().vtols)
 	{
 		if (row.appearance)
