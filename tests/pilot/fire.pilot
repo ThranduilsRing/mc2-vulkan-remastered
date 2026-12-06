@@ -1,0 +1,23 @@
+# Stage 2: possess, walk, stop, fire group 1 (Space), group 2 (V), alpha strike (F). Frames are render frames.
+wait 330
+keydown F8
+wait 2
+keyup F8
+wait 20
+keydown W
+wait 100
+keyup W
+keydown X
+wait 3
+keyup X
+wait 60
+keydown SPACE
+wait 120
+keyup SPACE
+keydown V
+wait 60
+keyup V
+keydown F
+wait 6
+keyup F
+wait 200
