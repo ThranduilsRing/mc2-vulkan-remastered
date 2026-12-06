@@ -57,6 +57,18 @@ struct Output {
 	float rotateTorso = 0.0f;   // torso yaw this tick, degrees, relative to the legs
 };
 
+// The movement keys as sampled: W forward, S slow down then reverse, A turn legs left, D turn legs right, X full stop, Shift+W full throttle.
+// WHAT: the keyboard-to-command mapping in one pure place. WHY: it is unit-tested and the same mapping feeds the live sampler and the journal.
+struct MoveKeys { bool w = false, a = false, s = false, d = false, x = false, shift = false; };
+inline Input inputFromMoveKeys(const MoveKeys& k) {
+	Input in;
+	in.throttleKey = (k.w ? 1.0f : 0.0f) - (k.s ? 1.0f : 0.0f);
+	in.fullStop = k.x;
+	in.fullThrottle = k.w && k.shift;
+	in.turn = (k.a ? 1.0f : 0.0f) - (k.d ? 1.0f : 0.0f);   // +1 is left
+	return in;
+}
+
 inline float clampf(float v, float lo, float hi) { return std::min(std::max(v, lo), hi); }
 
 // Gesture + throttle% for a throttle setting (the AI's gait choice: walk below the run threshold, run above).
