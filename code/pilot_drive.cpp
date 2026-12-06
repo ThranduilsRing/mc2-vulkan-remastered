@@ -1159,7 +1159,7 @@ void drawHud(GameTacMap* radarSource) {
 	const bool full = g.tick < g.hintsUntil;
 	if (full) {
 		const bool jets = g.mech->canJump();
-		const char* lines[20]; int n = 0;
+		const char* lines[24]; int n = 0;
 		lines[n++] = "W / S   throttle";       lines[n++] = "A / D   turn legs";      lines[n++] = "Mouse   aim, twist";
 		lines[n++] = "Q / E   twist torso";    lines[n++] = "C   centre torso";       lines[n++] = "X   full stop";
 		lines[n++] = "Num 0-9   set throttle"; lines[n++] = "T R Y U   lock target";  lines[n++] = "LMB RMB MMB G   groups";
