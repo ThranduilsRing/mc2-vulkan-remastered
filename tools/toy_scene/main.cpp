@@ -889,7 +889,7 @@ int main(int argc, char** argv) {
     if (sceneKind == toy_scene::SceneKind::Detail) paintDetailBands(colormap, 64);
     // The mission keeps its colormap atlas in the terrain field store and the island cooks the surface and material weights from it
     // (without that the ground classifies as rock and renders dark). The atlas is the sRGB-authored bytes, as the mission stores them.
-    if (auto* fields = gos_TerrainFieldStore()) fields->setColormapAtlas(colormap, colorSide, colorSide, mc2terrain::ColormapAtlas::kRgba8);
+    if (auto* fields = gos_TerrainFieldStore()) fields->setColormapAtlas(colormap, colorSide, colorSide, mc2terrain::ColormapAtlas::kRgba8Srgb);   // the mission's cooked colormap is BC7 sRGB: same colour space here
     gos_terrain_lighting::mission_init(gSide * gSide, 256);
     toy_scene::OrbitCamera camera;
     toy_scene::parseCameraSpec(options.camera, camera);
