@@ -867,6 +867,9 @@ void mc2::beam_lights::appendFrameLights() {
     // Night-only look gain (tuning key beamNightLightScale; dev env MC2_BEAM_NIGHT_LIGHT overrides it for look ladders). Day keeps 1.
     static const float devGain = [] { const char* e = std::getenv("MC2_BEAM_NIGHT_LIGHT"); return e ? static_cast<float>(std::atof(e)) : -1.0f; }();
     const float nightGain = !eye->isNight ? 1.0f : (devGain >= 0.0f ? devGain : visualTuning_environment().legacyTuning.at("beamNightLightScale"));
+    // Dev look ladder: MC2_BEAM_LIGHT_RADIUS scales the beam light radius and sample spacing at night (1 = original).
+    static const float devRadius = [] { const char* e = std::getenv("MC2_BEAM_LIGHT_RADIUS"); return e ? static_cast<float>(std::atof(e)) : 1.0f; }();
+    const float nightRadius = eye->isNight ? std::clamp(devRadius, 0.2f, 2.0f) : 1.0f;
     for (const auto& fx : mc2::render_view::list().fx) {
         if (fx.kind != mc2::render_view::FxPacket::Kind::Bolt ||
             !fx.has(mc2::render_view::Visible) || !fx.has(mc2::render_view::BoltGeometry) ||
@@ -877,10 +880,10 @@ void mc2::beam_lights::appendFrameLights() {
         const uint32_t rgb = fx.bolt.middleRGB ? fx.bolt.middleRGB :
             (fx.bolt.frontRGB ? fx.bolt.frontRGB : 0x80bfffu);
         beams.add({{start.x, start.y, start.z}, {end.x, end.y, end.z},
-                   rgb, fx.bolt.lightRemaining, false, nightGain}, visible);
+                   rgb, fx.bolt.lightRemaining, false, nightGain, nightRadius}, visible);
         const auto& hit = fx.aux[1];
         beams.add({{hit.x, hit.y, hit.z}, {hit.x, hit.y, hit.z},
-                   rgb, fx.bolt.impactLightRemaining, true, nightGain}, visible);
+                   rgb, fx.bolt.impactLightRemaining, true, nightGain, nightRadius}, visible);
     }
     uint32_t count = s_lastNumLights;
     const uint32_t cap = std::min(s_maxLights, gos_terrain_lighting::kObjectPoolLights);
