@@ -67,6 +67,8 @@ EXCLUDE = {
     # Assembles release zips and launches a game smoke: needs artifacts + a
     # user-present session, never part of an offline contracts row.
     "scripts/test_release_zip_install.py",
+    # A command-line release check (needs --zip-dir and the build box), not a pytest module.
+    "scripts/test_linux_clean_install.py",
 }
 
 PYTEST = [sys.executable, "-B", "-m", "pytest", "-q", "-p", "no:cacheprovider",
