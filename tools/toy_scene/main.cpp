@@ -735,6 +735,7 @@ int main(int argc, char** argv) {
     }
     std::printf("toy_scene scene=%s terrain=%s water_elevation=%.2f patch=%dx%d step=%.0f\n", options.scene.c_str(),
                 synthetic ? "synthetic" : (stockTerrain ? "mc2_01" : "flat preview"), water.elevation, gSide, gSide, gStep);
+    std::printf("toy_scene mission_patch map_side=%d first_vertex=%d,%d height_datum=%.3f\n", gMapSide, gFirstX, gFirstY, heightDatum);
     // The mission's map side, so the play area the shared lighting reads covers the patch (zero would make everything out of bounds).
     Terrain::worldUnitsMapSide = 2.0f * (gHalf + 2.0f * 128.0f + 64.0f);
     mc2::textures::startSources();
@@ -882,8 +883,7 @@ int main(int argc, char** argv) {
         auto crop = loadBurninCrop(bs);
         if (!crop.empty()) { colormap = std::move(crop); colorSide = bs; burnin = true; }
     }
-    std::printf("toy_scene colormap=%s side=%d
-", burnin ? "mc2_01.burnin.jpg crop" : "synthetic", colorSide);
+    std::printf("toy_scene colormap=%s side=%d\n", burnin ?"mc2_01.burnin.jpg crop" : "synthetic", colorSide);
     if (sceneKind == toy_scene::SceneKind::Detail) paintDetailBands(colormap, 64);
     // The mission keeps its colormap atlas in the terrain field store and the island cooks the surface and material weights from it
     // (without that the ground classifies as rock and renders dark). The atlas holds the sRGB-authored colour as linear RGBA8.
@@ -1019,7 +1019,7 @@ int main(int argc, char** argv) {
             }
             rebuild = false;
         }
-        if (options.sweep != 0.f && props.size() > 2 && props[2].loaded && propCasters.size() > 2) {   // the field searchlight turns about its post
+        if (options.sweep != 0.f && props[2].loaded && propCasters.size() > 2) {   // the field searchlight turns about its post
             auto& prop = props[2];
             glm::vec3 position = mc2ToRender(prop.position);
             glm::quat rotation = glm::angleAxis(glm::radians(options.sweep) * elapsed, glm::vec3(0, 1, 0));
@@ -1134,14 +1134,6 @@ int main(int argc, char** argv) {
             lamps.update(glowView, preset->night, preset->nightFactor, options.glow, frameOne || g_mc2RenderFrame == unsigned(options.captureAt));
         }
         if (frameOne) std::printf("toy_scene step lamps-updated\n");
-        if (options.glow && preset->night && g_mc2RenderFrame == unsigned(options.captureAt)) {   // what the cone glow queued for the additive batch
-            mc2_cone_glow::FlushFrame();
-            auto& subs = mc2::renderSubmissions();
-            long glowNodes = 0, glowVerts = 0;
-            for (long n = 0; n < subs.nextAvailableVertexNode; ++n)
-                if (subs.masterVertexNodes[n].flags & MC2_ISSPOTLGT) { ++glowNodes; glowVerts += subs.masterVertexNodes[n].currentVertex - subs.masterVertexNodes[n].vertices; }
-            std::printf("toy_scene cone glow batch: active=%d nodes=%ld verts=%ld turn=%ld\n", subs.active() ? 1 : 0, glowNodes, glowVerts, turn);
-        }
         gos_terrain_lighting::PackAndDispatch();
         if (frameOne) std::printf("toy_scene step packed\n");
         for (const auto& instance : casters) batcher.submitCachedInstance(instance);
@@ -1149,7 +1141,7 @@ int main(int argc, char** argv) {
         post->setMapHalfExtent(options.fogExtent >= 0.f ? options.fogExtent : gHalf);   // the patch is the map: fog and out-of-bounds shading key off its edge
         post->beginScene();
         mc2_vk_shadow_island_run_movers(&vpRows[0][0], &lightDir.x, casters.data(),
-                                       static_cast<unsigned int>(casters.size()));
+                                       static_cast<unsigned int>(casters.size()), nullptr, 0);   // every caster is fed as a mover leaf; no static building leaves
         mc2_vk_shadow_island_submit_frame();
         const Mc2TerrainTier1Patch patch{0, 0, gSide - 1, gSide - 1, 1};
         Mc2TerrainTier1Feed terrain{};
@@ -1199,8 +1191,7 @@ int main(int argc, char** argv) {
             std::string name = options.capture;
             if (name.size() > 4 && name.compare(name.size() - 4, 4, ".png") == 0) name.resize(name.size() - 4);
             const bool saved = writePngFromPpm(options.screenshot, name + suffix);
-            std::printf("toy_scene sequence frame=%d scene_clock=%.3f %s
-", k, elapsed, saved ? "saved" : "MISSING");
+            std::printf("toy_scene sequence frame=%d scene_clock=%.3f %s\n", k, elapsed, saved ? "saved" : "MISSING");
         }
         if (g_mc2RenderFrame == 1) {
             std::printf("toy_scene startup_scene_ms=%.3f scene_ready=true device_ms=%.0f assets_ms=%.0f\n", msSince(start), deviceMs, assetsMs);
