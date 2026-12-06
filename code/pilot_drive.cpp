@@ -661,8 +661,8 @@ void simTickBegin() {
 		g.prevFire = g.cur.held.fireGroups;
 	}
 	if (g.mech)
-		mc2::fmt::print_out("[PILOT v1] tick={} pos={:.1f},{:.1f} rot={:.1f} torso={:.1f} thr={:.2f} spd={:.2f} gest={} blk={}\n", g.tick,
-			g.mech->getPosition().x, g.mech->getPosition().y, g.mech->getRotation(), g.state.torsoDeg, g.state.throttle, actualMps(g.mech, 1.0f / 30.0f), g.lastGesture, g.blocked ? 1 : 0);
+		mc2::fmt::print_out("[PILOT v1] tick={} pos={:.1f},{:.1f} rot={:.1f} torso={:.1f} thr={:.2f} spd={:.2f} gest={} blk={} vmag={:.2f} cg={} cgoal={}\n", g.tick,
+			g.mech->getPosition().x, g.mech->getPosition().y, g.mech->getRotation(), g.state.torsoDeg, g.state.throttle, actualMps(g.mech, 1.0f / 30.0f), g.lastGesture, g.blocked ? 1 : 0, g.mech->getAppearance()->getVelocityMagnitude(), g.mech->getAppearance()->getCurrentGestureId(), g.mech->getAppearance()->getCurrentGestureGoal());
 }
 
 // Ground speed in metres per second: the mover's velocity is world units per sim frame.
