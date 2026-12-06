@@ -90,7 +90,51 @@ TEST_CASE("ppc arcs: indices in range, arcs deterministic per travelled slice, c
     CHECK(c.numVerts == 0);   // degenerate bolt draws nothing
 }
 
-TEST_CASE("beam flecks: bounded, deterministic, slide along the beam, seamless at the phase wrap") {
+TEST_CASE("beam tube: four ribbons turned around the axis, tapered far end, cross-section shared by projected width") {
+    using namespace mc2::beam_vfx;
+    float edge[2][2][2][3] = {};
+    for (int r = 0; r < 2; ++r)
+        for (int e = 0; e < 2; ++e)
+            for (int sd = 0; sd < 2; ++sd) {   // beam along +x, horizontal ribbon in y, vertical ribbon in z, half width 1
+                edge[r][e][sd][0] = e ? 400.0f : 0.0f;
+                edge[r][e][sd][1 + r] = (sd ? 1.0f : -1.0f);
+            }
+    const float a[3] = {1, 1, 1}, b[3] = {1, 0, 0};
+    static Tube t;
+    buildTube(t, edge, a, b, 3.0f);
+    CHECK(t.numVerts == kTubeVerts);
+    CHECK(t.numIndices == kTubeIndices);
+    for (unsigned i = 0; i < t.numIndices; ++i) CHECK(t.index[i] < t.numVerts);
+    CHECK(t.position[0][1] == doctest::Approx(-3.0f));
+    CHECK(t.position[1][1] == doctest::Approx(3.0f));       // ribbon 0: horizontal, full radius
+    CHECK(t.position[8][1] == doctest::Approx(-2.12132f));   // ribbon 1: turned 45 degrees around the axis
+    CHECK(t.position[8][2] == doctest::Approx(-2.12132f));
+    CHECK(t.position[16][1] == doctest::Approx(0.0f));
+    CHECK(t.position[16][2] == doctest::Approx(-3.0f));     // ribbon 2: vertical
+    CHECK(t.position[6][0] == doctest::Approx(400.0f));
+    CHECK(t.position[6][1] == doctest::Approx(0.0f));
+    CHECK(t.position[6][2] == doctest::Approx(0.0f));       // far end tapers to the axis
+    CHECK(t.color[6][1] == doctest::Approx(0.0f));          // end tint reached at the end
+    buildTube(t, edge, a, b, 0.0f);
+    CHECK(t.numVerts == 0);                                // degenerate tube draws nothing
+    buildTube(t, edge, a, b, 3.0f);
+    float mvp[16] = {};   // viewed along z: clip = (0.01 x, 0.01 y, z); the horizontal ribbon is face-on, the vertical one edge-on
+    mvp[0] = 0.01f; mvp[5] = 0.01f; mvp[10] = 1.0f; mvp[15] = 1.0f;
+    float position[kTubeVerts * 3], share[kTubeVerts / 2];
+    for (unsigned i = 0; i < kTubeVerts; ++i)
+        for (int k = 0; k < 3; ++k) position[i * 3 + k] = t.position[i][k];
+    std::fill_n(share, kTubeVerts / 2, 1.0f);
+    tubeShares(share, position, kTubeVerts, mvp, 1920, 1080);
+    for (unsigned s = 0; s + 1 < kSections; ++s) {
+        CHECK(share[s] + share[kSections + s] + share[2 * kSections + s] + share[3 * kSections + s] == doctest::Approx(1.0f));
+        CHECK(share[s] == doctest::Approx(0.5f));                  // face-on: its projected width squared over the section's
+        CHECK(share[kSections + s] == doctest::Approx(0.25f));     // the two 45-degree ribbons
+        CHECK(share[2 * kSections + s] == doctest::Approx(0.0f));  // edge-on: draws nothing
+    }
+    CHECK(share[3] == doctest::Approx(0.25f));                    // the zero-width tip: an even share
+}
+
+TEST_CASE("beam flecks: bounded, deterministic, slide along the beam, one camera-facing quad per spark") {
     using namespace mc2::beam_vfx;
     float edge[2][2][2][3] = {};
     for (int r = 0; r < 2; ++r)
@@ -101,15 +145,26 @@ TEST_CASE("beam flecks: bounded, deterministic, slide along the beam, seamless a
             }
     const float rgb[3] = {1, 0.3f, 0.1f};
     static FleckMesh a, b, c;
-    buildFlecks(a, edge, rgb, rgb, 0.25f, 5u);
-    buildFlecks(b, edge, rgb, rgb, 0.25f, 5u);
+    buildFlecks(a, edge, rgb, rgb, 0.25f, 5u, 2.0f);
+    buildFlecks(b, edge, rgb, rgb, 0.25f, 5u, 2.0f);
     CHECK(a.numVerts > 0);
+    CHECK(a.numVerts % 4 == 0);
     CHECK(a.numVerts <= kFleckVerts);
-    CHECK(a.numIndices <= kFleckIndices);
+    CHECK(a.numIndices == a.numVerts / 4 * 6);
     for (unsigned i = 0; i < a.numIndices; ++i) CHECK(a.index[i] < a.numVerts);
-    for (unsigned i = 0; i < a.numVerts; ++i) CHECK(a.position[i][0] == b.position[i][0]);
-    buildFlecks(c, edge, rgb, rgb, 0.0f, 5u);
+    for (unsigned i = 0; i < a.numVerts; ++i) {
+        CHECK(a.position[i][0] == b.position[i][0]);
+        CHECK(a.position[i][0] == a.position[i ^ 1u][0]);   // a spark's four vertices share its centre
+        CHECK(std::abs(std::abs(a.uv[i][0]) - std::abs(a.uv[i][1])) < 1e-6f);   // signed corner times one size factor
+        CHECK(a.position[i][0] >= 0.0f && a.position[i][0] < 400.0f);
+        CHECK(std::abs(a.position[i][1]) <= 2.6f);          // at most 1.3 tube radii across the beam
+    }
+    buildFlecks(c, edge, rgb, rgb, 0.0f, 5u, 2.0f);
     float s0 = 0, s1 = 0;
     for (unsigned i = 0; i < a.numVerts; ++i) { s0 += a.position[i][0]; s1 += c.position[i][0]; }
     CHECK(s0 != doctest::Approx(s1));   // they moved
+    const uint32_t flags = vertexFlags(blendWord(fleckPayload(2.4375f, 4u)));
+    CHECK(((flags >> 13) & 7u) == 7u);
+    CHECK(((flags >> 16) & 255u) == 39u);   // quad half-size in 1/16 world units
+    CHECK(((flags >> 24) & 7u) == 4u);      // the beam's profile id
 }

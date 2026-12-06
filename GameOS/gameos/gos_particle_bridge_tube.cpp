@@ -78,18 +78,18 @@ void appendRibbon(std::vector<mc2::fx::RenderVertex>& vertices, std::vector<VfxP
     if (beam && (numVerts & 1u) == 0) {
         // The caller hands over MC2 world positions; the island's native-vertex shader expects render space and converts back itself
         // (its mc2ToRender is a swizzle that is its own inverse), so the section clamp works in MC2 world and the swap comes last.
-        if ((beamDevFlags() & 2048u) && ((static_cast<unsigned>(blend) >> 10) & 7u) < 5u)   // candidate look: widen each cross-section about its centre (the shader narrows the core back)
-            for (unsigned pair = 0; pair < numVerts / 2; ++pair) {
-                auto& a = vertices[base + pair * 2];
-                auto& b = vertices[base + pair * 2 + 1];
-                for (int k = 0; k < 3; ++k) {
-                    const float mid = 0.5f * (a.position[k] + b.position[k]), h = 0.5f * (b.position[k] - a.position[k]) * mc2::beam_vfx::kLookWidth;
-                    a.position[k] = mid - h;
-                    b.position[k] = mid + h;
-                }
-            }
         const auto* mvp = gos_GetTerrainMVPMat4();
         auto* pp = getGosPostProcess();
+        if (beamDevFlags() & 2048u && ((static_cast<unsigned>(blend) >> 10) & 7u) < 5u) {   // candidate look: the tube's ribbons share each cross-section by projected width
+            float position[mc2::beam_vfx::kTubeVerts * 3], share[mc2::beam_vfx::kTubeVerts / 2];
+            std::fill_n(share, mc2::beam_vfx::kTubeVerts / 2, 1.0f);
+            if (mvp && pp) {
+                for (unsigned i = 0; i < numVerts && i < mc2::beam_vfx::kTubeVerts; ++i) std::copy_n(vertices[base + i].position, 3, position + i * 3);
+                mc2::beam_vfx::tubeShares(share, position, numVerts, mvp, static_cast<float>(pp->getWidth()), static_cast<float>(pp->getHeight()));
+            }
+            for (unsigned pair = 0; pair < numVerts / 2 && pair < mc2::beam_vfx::kTubeVerts / 2; ++pair)
+                vertices[base + pair * 2 + 1].color[3] = vertices[base + pair * 2].color[3] = share[pair];
+        }
         if (mvp && pp && ((static_cast<unsigned>(blend) >> 10) & 7u) != 7u)   // (flecks keep their size) keep each cross-section at least a few pixels wide: thinner ones widen and fade (no aliasing, no shimmer)
             for (unsigned pair = 0; pair < numVerts / 2; ++pair) {
                 auto& a = vertices[base + pair * 2];

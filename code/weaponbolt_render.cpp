@@ -326,20 +326,32 @@ void WeaponBolt::drawPacket (const mc2::render_view::FxPacket& view, const mc2::
 					}
 				rgb(rvType->midEdgeRGB, startRgb);
 				rgb(rvType->middleRGB, endRgb);
-				static mc2::beam_vfx::Geometry geometry;
-				mc2::beam_vfx::build(geometry, edge, startRgb, endRgb);
-				gos_tube_ribbon_enqueue(&geometry.position[0][0], &geometry.color[0][0], &geometry.uv[0][0], mc2::beam_vfx::kVerts,
-					geometry.index, mc2::beam_vfx::kIndices, 0, mc2::beam_vfx::blendWord(rvType->beamPayload));
+				// Dev ladder MC2_BEAM_TUBE=<tube radius in beam half-widths> for the candidate look; unset = beam_vfx::kTubeRadius.
 				static const bool lookDev = [] { const char* e = std::getenv("MC2_BEAM_DEV"); return e && (std::atoi(e) & 4) != 0; }();
-				if (lookDev && !(beamFxMask() & 8u))
+				static const float tubeScale = [] { const char* e = std::getenv("MC2_BEAM_TUBE"); const float v = e ? std::atof(e) : 0.0f; return v > 0.0f ? v : mc2::beam_vfx::kTubeRadius; }();
+				const float radius = 0.5f * glm::length(laserVertices[1] - laserVertices[0]) * tubeScale;
+				static mc2::beam_vfx::Tube tube;
+				static mc2::beam_vfx::FleckMesh flecks;
+				mc2::beam_vfx::buildTube(tube, edge, startRgb, endRgb, radius);
+				if (!lookDev || !tube.numVerts)
 				{
-					static mc2::beam_vfx::FleckMesh flecks;
+					// Shipped look: two flat ribbons carrying the stock sprite's cross-section.
+					static mc2::beam_vfx::Geometry geometry;
+					mc2::beam_vfx::build(geometry, edge, startRgb, endRgb);
+					gos_tube_ribbon_enqueue(&geometry.position[0][0], &geometry.color[0][0], &geometry.uv[0][0], mc2::beam_vfx::kVerts,
+						geometry.index, mc2::beam_vfx::kIndices, 0, mc2::beam_vfx::blendWord(rvType->beamPayload));
+				}
+				else   // candidate look: one solid round tube plus the energy flecks under it
+					gos_tube_ribbon_enqueue(&tube.position[0][0], &tube.color[0][0], &tube.uv[0][0], tube.numVerts, tube.index, tube.numIndices, 0,
+						mc2::beam_vfx::blendWord(rvType->beamPayload));
+				if (lookDev && tube.numVerts && !(beamFxMask() & 8u))
+				{
 					const float ph = static_cast<float>((rvType->beamPayload >> 3) & 255u) * (1.0f / 256.0f);
 					const uint32_t seed = static_cast<uint32_t>(static_cast<int32_t>(edge[0][0][0][0] / 24.0f)) * 73856093u ^ static_cast<uint32_t>(static_cast<int32_t>(edge[0][0][0][1] / 24.0f)) * 19349663u ^ (rvType->beamPayload & 7u);
-					mc2::beam_vfx::buildFlecks(flecks, edge, startRgb, endRgb, ph, seed);
+					mc2::beam_vfx::buildFlecks(flecks, edge, startRgb, endRgb, ph, seed, radius);
 					if (flecks.numVerts)
 						gos_tube_ribbon_enqueue(&flecks.position[0][0], &flecks.color[0][0], &flecks.uv[0][0], flecks.numVerts, flecks.index, flecks.numIndices, 0,
-							mc2::beam_vfx::blendWord(mc2::beam_vfx::packPayload(7u, 0.0f, 0.0f, 0.0f)));
+							mc2::beam_vfx::blendWord(mc2::beam_vfx::fleckPayload(mc2::beam_vfx::kFleckSize * radius, rvType->beamPayload & 7u)));
 				}
 			}
 			else
@@ -450,12 +462,11 @@ void WeaponBolt::drawPacket (const mc2::render_view::FxPacket& view, const mc2::
 			
  			drawInfo.m_parentToWorld = &localResult;
 	 
-			static const bool ppcDev = [] { const char* e = std::getenv("MC2_PPC_DEV"); return e && std::atoi(e) != 0; }();
-			const bool ppcOwn = ppcDev && rvType->ppcArcs && mc2_vk_vfx_island_enabled();   // dev look replaces the stock tube trail
+			const bool ppcOwn = rvType->ppcArcs && mc2::options::current().proceduralBeams && mc2_vk_vfx_island_enabled();   // the procedural-beams option: the accepted tube replaces the stock tube trail
 			if (!MLRVertexLimitReached && !ppcOwn)
 				gosEffect->Draw(&drawInfo);
 
-			// Dev look (MC2_PPC_DEV=1): blue-white HDR core and lightning arcs around the bolt, from its own head/tail (no history).
+			// Procedural PPC (ProceduralBeams option): blue-white HDR core and lightning arcs around the bolt, from its own head/tail (no history).
 			if (ppcOwn)
 			{
 				static mc2::ppc_arcs::Mesh mesh;
