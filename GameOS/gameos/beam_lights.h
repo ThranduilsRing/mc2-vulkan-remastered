@@ -18,6 +18,7 @@ struct Segment {
     uint32_t rgb = 0;
     float remaining = 0;
     bool impact = false;
+    float gain = 1.0f;   // look multiplier on the radiance, applied at night only by the caller (1 = original strength)
 };
 
 class Pool {
@@ -52,7 +53,7 @@ public:
             light.farDistance = beam.impact ? 85.0f : 70.0f;
             light.oneOverDistance = 1.0f / (light.farDistance - light.closeDistance);
             // Fold radiance into color, allowing max-channel merging without whiteout.
-            const float strength = (beam.impact ? 0.30f : 0.12f) * fade * share;
+            const float strength = (beam.impact ? 0.30f : 0.12f) * fade * share * beam.gain;
             for (unsigned a = 0; a < 3; ++a)
                 light.color[a] = ((beam.rgb >> (16 - 8 * a)) & 255u) / 255.0f * strength;
             light.intensity = 1.0f;
