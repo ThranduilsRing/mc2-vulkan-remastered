@@ -29,9 +29,9 @@ if [ "${MODE:-proof}" = proof ]; then   # one row per STEP/ARM: gpu rows are cap
   case ${STEP:-stills} in
   stills)
     setbaked $arm
-    cap mc2_10 shade_once_1_mc2_10 $arm night 3840x2160 --env-declare MC2_VEGETATION_CARDS=0
-    cap mc2_01 mc2_01_shoreline $arm shore 3840x2160 --env-declare MC2_VEGETATION_CARDS=0
-    cap a_0_1 terrain_bake_look_a01 $arm cliff 3840x2160 --env-declare MC2_VEGETATION_CARDS=0;;
+    cap mc2_10 shade_once_1_mc2_10 $arm night 2560x1440 --env-declare MC2_VEGETATION_CARDS=0
+    cap mc2_01 mc2_01_shoreline $arm shore 2560x1440 --env-declare MC2_VEGETATION_CARDS=0
+    cap a_0_1 terrain_bake_look_a01 $arm cliff 2560x1440 --env-declare MC2_VEGETATION_CARDS=0;;
   pans)
     setbaked $arm
     seqcap a_0_1 terrain_bake_seq_low $arm low
