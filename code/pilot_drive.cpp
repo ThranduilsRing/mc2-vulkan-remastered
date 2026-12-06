@@ -242,6 +242,7 @@ void simTickBegin() {
 	if (g.mech && g.view != View::Tactical) {
 		const Aim aim = traceAim(g.mech, 1500.0f);
 		g.aimValid = aim.valid; g.aimPoint = aim.point;
+		if (g.tick % 25 == 0) mc2::fmt::print_out("[PILOT v1] aim valid={} target={} dist={:.0f}m frac={:.2f}\n", aim.valid, aim.target ? aim.target->getPartId() : 0, aim.meters, aim.heightFrac);
 		if (aim.valid) fireHeld(g.mech, aim);
 	}
 	if (g.mech)
@@ -303,6 +304,9 @@ void updateCamera(GameCamera& cam) {
 		DebugRenderer::drawRingWorld({p.x, p.z, p.y}, 2.0f * wupm, 24, col);
 		DebugRenderer::drawLineWorld({p.x, p.z, p.y}, {p.x, p.z + 6.0f * wupm, p.y}, col);
 	}
+	static glm::vec3 s_lastFocus{0.0f};
+	if (g.tick % 25 == 0) mc2::fmt::print_out("[PILOT v1] focus set={:.0f},{:.0f} engine had={:.0f},{:.0f} mech={:.0f},{:.0f}\n", s_lastFocus.x, s_lastFocus.y, cam.getPosition().x, cam.getPosition().y, mp.x, mp.y);
+	s_lastFocus = focus;
 	cam.setPosition(focus, false);
 	cam.setRotation(rot);
 	cam.freezeScriptedCameraForCapture();
