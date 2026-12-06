@@ -136,18 +136,19 @@ public void accumulateBaked<M : IBakedMaterial>(inout BakedAcc acc, BakedCommon 
         float2 s = decodeSlope(t, kRange);
         acc.dN += (p.weight * p.boost * fadeL) * s;
         acc.cav += (p.weight * p.boost) * s;
-        if (M.hasAo())
-        {
-            acc.aoSum += p.weight * t.z;
-            acc.aoW += p.weight;
-        }
     }
     float fadeD = fadeBase;
     if (fadeD > 0.0 || c.needAo)
     {
-        float2 g = decodeSlope(gBaked.SampleGrad(float3(uvM, (float)M.layerD()), dxM, dyM), kRangeD);
+        float4 td = gBaked.SampleGrad(float3(uvM, (float)M.layerD()), dxM, dyM);
+        float2 g = decodeSlope(td, kRangeD);
         acc.dN += (p.weight * p.boost * fadeD) * g;
         acc.cav += (p.weight * p.boost) * g;
+        if (M.hasAo())   // source AO lives in D (native resolution); L's low band blurs the turf's dark pits away
+        {
+            acc.aoSum += p.weight * td.z;
+            acc.aoW += p.weight;
+        }
     }
     if (M.hasFine())
     {
