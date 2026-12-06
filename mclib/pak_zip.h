@@ -15,6 +15,7 @@ namespace mc2::vfs {
 struct PakIo {
     std::atomic<uint64_t> pakOpens{0}, bytesIn{0}, bytesOut{0}, decodeNs{0}, crcNs{0};
     std::atomic<uint64_t> fstOpens{0}, fstIn{0}, fstOut{0}, fstNs{0};
+    std::atomic<uint64_t> digestMisses{0}, digestMissNs{0}, digestBytes{0};   // contentDigest memo misses: read + decode + hash of the whole member
 };
 extern PakIo pakIo;
 inline uint64_t ioNow() {
@@ -22,7 +23,7 @@ inline uint64_t ioNow() {
         std::chrono::steady_clock::now().time_since_epoch()).count());
 }
 void resetPakIo();
-void reportPakIo();
+void reportPakIo(const char* scope = "mission");   // scope=startup is printed when the first mission load begins (startup + menus), then the counters reset
 class PakZip {
 public:
     struct Entry {

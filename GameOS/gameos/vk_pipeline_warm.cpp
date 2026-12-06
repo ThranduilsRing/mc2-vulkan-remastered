@@ -1,0 +1,545 @@
+#define NOMINMAX
+#include "vk_pipeline_warm.h"
+#include <algorithm>
+#include <atomic>
+#include <chrono>
+#include <condition_variable>
+#include <cstdio>
+#include <cstring>
+#include <fstream>
+#include <map>
+#include <mutex>
+#include <thread>
+#include <unordered_map>
+#ifdef __linux__
+#include <sched.h>
+#endif
+#ifdef _WIN32
+#include <windows.h>
+#undef min
+#undef max
+#endif
+
+namespace mc2vk::warm {
+namespace {
+// ---- byte archive: one symmetric routine both writes and reads ----
+struct Ar {
+    bool writing; std::vector<uint8_t>* buf; size_t pos = 0; bool bad = false;
+    void raw(void* p, size_t n) {
+        if (writing) { const auto* b = static_cast<const uint8_t*>(p); buf->insert(buf->end(), b, b + n); return; }
+        if (bad || pos + n > buf->size()) { bad = true; std::memset(p, 0, n); return; }
+        std::memcpy(p, buf->data() + pos, n); pos += n;
+    }
+    template<class T> void pod(T& v) { raw(&v, sizeof v); }
+    template<class T> void vec(std::vector<T>& v) {
+        uint32_t n = static_cast<uint32_t>(v.size()); pod(n);
+        if (!writing) { if (n > (1u << 22)) { bad = true; n = 0; } v.assign(n, T{}); }
+        if (n) raw(v.data(), n * sizeof(T));
+    }
+};
+uint64_t fnv(const void* p, size_t n, uint64_t h = 1469598103934665603ull) {
+    const auto* b = static_cast<const uint8_t*>(p); for (size_t i = 0; i < n; ++i) { h ^= b[i]; h *= 1099511628211ull; } return h;
+}
+
+// ---- layouts described by content ----
+struct SetLayoutDesc {
+    VkDescriptorSetLayoutCreateFlags flags = 0; uint32_t hasBf = 0;
+    std::vector<VkDescriptorSetLayoutBinding> bindings; std::vector<VkDescriptorBindingFlags> bf;
+    void ser(Ar& a) { a.pod(flags); a.pod(hasBf); a.vec(bindings); a.vec(bf); }
+};
+struct LayoutDesc {
+    VkPipelineLayoutCreateFlags flags = 0; std::vector<SetLayoutDesc> sets; std::vector<VkPushConstantRange> push;
+    void ser(Ar& a) {
+        a.pod(flags); a.vec(push);
+        uint32_t n = static_cast<uint32_t>(sets.size()); a.pod(n);
+        if (!a.writing) { if (n > 32) { a.bad = true; n = 0; } sets.assign(n, SetLayoutDesc{}); }
+        for (auto& s : sets) s.ser(a);
+    }
+};
+struct LayoutTables {
+    std::mutex m; std::unordered_map<VkDescriptorSetLayout, SetLayoutDesc> sets; std::unordered_map<VkPipelineLayout, LayoutDesc> layouts;
+};
+LayoutTables& tables() { static auto* t = new LayoutTables; return *t; }
+PFN_vkCreateDescriptorSetLayout origCreateSet = nullptr; PFN_vkDestroyDescriptorSetLayout origDestroySet = nullptr;
+PFN_vkCreatePipelineLayout origCreateLayout = nullptr; PFN_vkDestroyPipelineLayout origDestroyLayout = nullptr;
+VKAPI_ATTR VkResult VKAPI_CALL hookCreateSet(VkDevice d, const VkDescriptorSetLayoutCreateInfo* ci, const VkAllocationCallbacks* al, VkDescriptorSetLayout* out) {
+    const VkResult r = origCreateSet(d, ci, al, out);
+    if (r != VK_SUCCESS) return r;
+    SetLayoutDesc desc; bool ok = true; desc.flags = ci->flags;
+    if (ci->bindingCount) desc.bindings.assign(ci->pBindings, ci->pBindings + ci->bindingCount);
+    for (auto& b : desc.bindings) { if (b.pImmutableSamplers) ok = false; b.pImmutableSamplers = nullptr; }
+    for (const auto* p = static_cast<const VkBaseInStructure*>(ci->pNext); p; p = p->pNext) {
+        if (p->sType == VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_BINDING_FLAGS_CREATE_INFO) {
+            const auto* f = reinterpret_cast<const VkDescriptorSetLayoutBindingFlagsCreateInfo*>(p);
+            desc.hasBf = 1; if (f->bindingCount) desc.bf.assign(f->pBindingFlags, f->pBindingFlags + f->bindingCount);
+        } else ok = false;
+    }
+    auto& t = tables(); std::lock_guard l(t.m);
+    if (ok) t.sets[*out] = std::move(desc); else t.sets.erase(*out);
+    return r;
+}
+VKAPI_ATTR void VKAPI_CALL hookDestroySet(VkDevice d, VkDescriptorSetLayout h, const VkAllocationCallbacks* al) {
+    { auto& t = tables(); std::lock_guard l(t.m); t.sets.erase(h); }
+    origDestroySet(d, h, al);
+}
+VKAPI_ATTR VkResult VKAPI_CALL hookCreateLayout(VkDevice d, const VkPipelineLayoutCreateInfo* ci, const VkAllocationCallbacks* al, VkPipelineLayout* out) {
+    const VkResult r = origCreateLayout(d, ci, al, out);
+    if (r != VK_SUCCESS) return r;
+    LayoutDesc desc; bool ok = ci->pNext == nullptr; desc.flags = ci->flags;
+    if (ci->pushConstantRangeCount) desc.push.assign(ci->pPushConstantRanges, ci->pPushConstantRanges + ci->pushConstantRangeCount);
+    auto& t = tables(); std::lock_guard l(t.m);
+    for (uint32_t i = 0; ok && i < ci->setLayoutCount; ++i) {
+        const auto it = t.sets.find(ci->pSetLayouts[i]);
+        if (it == t.sets.end()) ok = false; else desc.sets.push_back(it->second);
+    }
+    if (ok) t.layouts[*out] = std::move(desc); else t.layouts.erase(*out);
+    return r;
+}
+VKAPI_ATTR void VKAPI_CALL hookDestroyLayout(VkDevice d, VkPipelineLayout h, const VkAllocationCallbacks* al) {
+    { auto& t = tables(); std::lock_guard l(t.m); t.layouts.erase(h); }
+    origDestroyLayout(d, h, al);
+}
+
+struct StageDesc {
+    uint32_t stage = 0, flags = 0; uint64_t hash = 0; std::vector<VkSpecializationMapEntry> map; std::vector<uint8_t> data;
+    void ser(Ar& a) { a.pod(stage); a.pod(flags); a.pod(hash); a.vec(map); a.vec(data); }
+};
+enum : uint32_t { H_VI = 1, H_IA = 2, H_TESS = 4, H_VP = 8, H_RS = 16, H_MS = 32, H_DS = 64, H_BLEND = 128, H_DYN = 256, H_RENDER = 512 };
+}  // namespace
+
+// Pointer members of the Vulkan structs are always nulled here; the replay re-wires them from the vectors.
+struct Entry {
+    bool compute = false; uint32_t flags = 0, has = 0;
+    LayoutDesc layout; std::vector<StageDesc> stages;
+    VkPipelineVertexInputStateCreateInfo vi{}; std::vector<VkVertexInputBindingDescription> vib; std::vector<VkVertexInputAttributeDescription> via;
+    VkPipelineInputAssemblyStateCreateInfo ia{}; VkPipelineTessellationStateCreateInfo tess{};
+    VkPipelineViewportStateCreateInfo vp{}; std::vector<VkViewport> viewports; std::vector<VkRect2D> scissors;
+    VkPipelineRasterizationStateCreateInfo rs{}; VkPipelineMultisampleStateCreateInfo ms{}; std::vector<uint32_t> sampleMask;
+    VkPipelineDepthStencilStateCreateInfo ds{};
+    VkPipelineColorBlendStateCreateInfo blend{}; std::vector<VkPipelineColorBlendAttachmentState> attachments;
+    VkPipelineDynamicStateCreateInfo dyn{}; std::vector<VkDynamicState> dynamics;
+    VkPipelineRenderingCreateInfo rendering{}; std::vector<VkFormat> formats;
+    uint64_t prio = UINT64_MAX;   // first-bind sequence of the run that wrote it; unbound pipelines sort last
+    uint64_t key = 0;
+    void ser(Ar& a) {
+        a.pod(compute); a.pod(flags); a.pod(has); layout.ser(a);
+        uint32_t n = static_cast<uint32_t>(stages.size()); a.pod(n);
+        if (!a.writing) { if (n > 8) { a.bad = true; n = 0; } stages.assign(n, StageDesc{}); }
+        for (auto& s : stages) s.ser(a);
+        a.pod(vi); a.vec(vib); a.vec(via); a.pod(ia); a.pod(tess); a.pod(vp); a.vec(viewports); a.vec(scissors);
+        a.pod(rs); a.pod(ms); a.vec(sampleMask); a.pod(ds); a.pod(blend); a.vec(attachments); a.pod(dyn); a.vec(dynamics); a.pod(rendering); a.vec(formats);
+    }
+    void finish() { std::vector<uint8_t> b; Ar a{true, &b}; ser(a); key = fnv(b.data(), b.size()); }
+};
+void EntryDeleter::operator()(Entry* e) const { delete e; }
+uint64_t keyOf(const Entry& e) { return e.key; }
+
+namespace {
+struct Capture {
+    const ShaderFn& shaders; Entry& e; bool ok = true;
+    void stage(const VkPipelineShaderStageCreateInfo& s) {
+        StageDesc d; d.stage = s.stage; d.flags = s.flags;
+        if (s.pNext || !s.pName || std::strcmp(s.pName, "main")) ok = false;
+        const uint32_t* code = nullptr; size_t words = 0;
+        if (!shaders(s.module, d.hash, code, words)) { ok = false; }
+        if (const auto* si = s.pSpecializationInfo) {
+            d.map.assign(si->pMapEntries, si->pMapEntries + si->mapEntryCount);
+            d.data.assign(static_cast<const uint8_t*>(si->pData), static_cast<const uint8_t*>(si->pData) + si->dataSize);
+        }
+        e.stages.push_back(std::move(d));
+    }
+    void layout(VkPipelineLayout l) {
+        auto& t = tables(); std::lock_guard g(t.m); const auto it = t.layouts.find(l);
+        if (it == t.layouts.end()) ok = false; else e.layout = it->second;
+    }
+};
+// Shader blobs: content hash -> words, shared by the session and the manifest.
+struct ShaderStore { std::mutex m; std::unordered_map<uint64_t, std::shared_ptr<const std::vector<uint32_t>>> byHash; };
+ShaderStore& store() { static auto* s = new ShaderStore; return *s; }
+ShaderFn recording(const ShaderFn& inner) {
+    return [&inner](VkShaderModule m, uint64_t& h, const uint32_t*& code, size_t& words) {
+        if (!inner(m, h, code, words)) return false;
+        auto& s = store(); std::lock_guard l(s.m);
+        if (!s.byHash.count(h)) s.byHash[h] = std::make_shared<const std::vector<uint32_t>>(code, code + words);
+        return true;
+    };
+}
+}  // namespace
+
+EntryPtr captureGraphics(const VkGraphicsPipelineCreateInfo& in, const ShaderFn& shaders) {
+    EntryPtr p(new Entry); Entry& e = *p; const ShaderFn rec = recording(shaders); Capture c{rec, e};
+    if (in.renderPass || (in.flags & VK_PIPELINE_CREATE_DERIVATIVE_BIT) || in.basePipelineHandle) return nullptr;
+    e.flags = in.flags;
+    for (uint32_t i = 0; i < in.stageCount; ++i) c.stage(in.pStages[i]);
+    c.layout(in.layout);
+    if (in.pNext) {
+        const auto* base = static_cast<const VkBaseInStructure*>(in.pNext);
+        if (base->sType == VK_STRUCTURE_TYPE_PIPELINE_RENDERING_CREATE_INFO && !base->pNext) {
+            e.rendering = *static_cast<const VkPipelineRenderingCreateInfo*>(in.pNext); e.has |= H_RENDER;
+            if (e.rendering.colorAttachmentCount) e.formats.assign(e.rendering.pColorAttachmentFormats, e.rendering.pColorAttachmentFormats + e.rendering.colorAttachmentCount);
+            e.rendering.pColorAttachmentFormats = nullptr;
+        } else return nullptr;
+    }
+    if (in.pVertexInputState) { e.vi = *in.pVertexInputState; e.has |= H_VI; if (e.vi.pNext) return nullptr;
+        if (e.vi.vertexBindingDescriptionCount) e.vib.assign(e.vi.pVertexBindingDescriptions, e.vi.pVertexBindingDescriptions + e.vi.vertexBindingDescriptionCount);
+        if (e.vi.vertexAttributeDescriptionCount) e.via.assign(e.vi.pVertexAttributeDescriptions, e.vi.pVertexAttributeDescriptions + e.vi.vertexAttributeDescriptionCount);
+        e.vi.pVertexBindingDescriptions = nullptr; e.vi.pVertexAttributeDescriptions = nullptr; }
+    if (in.pInputAssemblyState) { e.ia = *in.pInputAssemblyState; e.has |= H_IA; if (e.ia.pNext) return nullptr; }
+    if (in.pTessellationState) { e.tess = *in.pTessellationState; e.has |= H_TESS; if (e.tess.pNext) return nullptr; }
+    if (in.pViewportState) { e.vp = *in.pViewportState; e.has |= H_VP; if (e.vp.pNext) return nullptr;
+        if (e.vp.pViewports) e.viewports.assign(e.vp.pViewports, e.vp.pViewports + e.vp.viewportCount);
+        if (e.vp.pScissors) e.scissors.assign(e.vp.pScissors, e.vp.pScissors + e.vp.scissorCount);
+        e.vp.pViewports = nullptr; e.vp.pScissors = nullptr; }
+    if (in.pRasterizationState) { e.rs = *in.pRasterizationState; e.has |= H_RS; if (e.rs.pNext) return nullptr; }
+    if (in.pMultisampleState) { e.ms = *in.pMultisampleState; e.has |= H_MS; if (e.ms.pNext) return nullptr;
+        if (e.ms.pSampleMask) e.sampleMask.assign(e.ms.pSampleMask, e.ms.pSampleMask + (static_cast<uint32_t>(e.ms.rasterizationSamples) + 31) / 32);
+        e.ms.pSampleMask = nullptr; }
+    if (in.pDepthStencilState) { e.ds = *in.pDepthStencilState; e.has |= H_DS; if (e.ds.pNext) return nullptr; }
+    if (in.pColorBlendState) { e.blend = *in.pColorBlendState; e.has |= H_BLEND; if (e.blend.pNext) return nullptr;
+        if (e.blend.attachmentCount) e.attachments.assign(e.blend.pAttachments, e.blend.pAttachments + e.blend.attachmentCount);
+        e.blend.pAttachments = nullptr; }
+    if (in.pDynamicState) { e.dyn = *in.pDynamicState; e.has |= H_DYN; if (e.dyn.pNext) return nullptr;
+        if (e.dyn.dynamicStateCount) e.dynamics.assign(e.dyn.pDynamicStates, e.dyn.pDynamicStates + e.dyn.dynamicStateCount);
+        e.dyn.pDynamicStates = nullptr; }
+    if (!c.ok) return nullptr;
+    e.finish(); return p;
+}
+EntryPtr captureCompute(const VkComputePipelineCreateInfo& in, const ShaderFn& shaders) {
+    EntryPtr p(new Entry); Entry& e = *p; const ShaderFn rec = recording(shaders); Capture c{rec, e};
+    if ((in.flags & VK_PIPELINE_CREATE_DERIVATIVE_BIT) || in.basePipelineHandle || in.pNext) return nullptr;
+    e.compute = true; e.flags = in.flags; c.stage(in.stage); c.layout(in.layout);
+    if (!c.ok) return nullptr;
+    e.finish(); return p;
+}
+
+namespace {
+// ---- session + manifest + workers ----
+struct Job { std::unique_ptr<Entry> e; int state = 0; };   // 0 pending, 1 in flight, 2 done or claimed by the main thread
+struct Pool {
+    std::mutex m; std::condition_variable cv;
+    VkDevice dev = VK_NULL_HANDLE; VkPipelineCache cache = VK_NULL_HANDLE;
+    std::filesystem::path path; uint64_t buildId = 0; bool running = false, stopping = false;
+    std::vector<Job> jobs; std::unordered_map<uint64_t, size_t> byKey; size_t next = 0;
+    std::vector<std::thread> threads; Stats st;
+    // This run: key -> entry, with the order pipelines were first bound.
+    std::map<uint64_t, std::unique_ptr<Entry>> session; uint64_t bindSeq = 0; bool changed = false;
+};
+Pool& pool() { static auto* p = new Pool; return *p; }
+constexpr uint32_t kMagic = 0x57324D43;
+constexpr uint32_t kVersion = 2;
+
+// ---- device validation: a recipe is replayed only when everything it names exists and is enabled on this device ----
+struct Device {
+    VkPhysicalDevice phys = VK_NULL_HANDLE; DeviceCaps caps; uint64_t capsHash = 0; bool set = false;
+    uint32_t maxPush = 128, maxSets = 4, maxPerStageSampled = 16, maxPerStageSampledUab = 0;
+    VkSubgroupFeatureFlags subgroupOps = 0; VkShaderStageFlags subgroupStages = 0;
+};
+Device& device() { static auto* d = new Device; return *d; }
+struct SpvReq { std::vector<uint32_t> caps; std::vector<std::string> exts; };
+SpvReq scanSpv(const std::vector<uint32_t>& w) {
+    SpvReq r; size_t i = 5;
+    while (i < w.size()) {
+        const uint32_t op = w[i] & 0xffff, n = w[i] >> 16; if (!n || i + n > w.size()) break;
+        if (op == 17) r.caps.push_back(w[i + 1]);
+        else if (op == 10) r.exts.emplace_back(reinterpret_cast<const char*>(&w[i + 1]), strnlen(reinterpret_cast<const char*>(&w[i + 1]), (n - 1) * 4));
+        else if (op == 14) break;   // OpMemoryModel ends the capability header
+        i += n;
+    }
+    return r;
+}
+// nullptr when the device can run the recipe, else the reason (fail closed: anything not recognised is a reason).
+const char* validate(const Entry& e) {
+    const Device& d = device(); const DeviceCaps& c = d.caps;
+    if (e.flags != 0) return "pipeline_flags";
+    if (e.has & H_TESS) return "tessellation";
+    VkShaderStageFlags stagesSeen = 0;
+    for (auto& st : e.stages) {
+        if (st.stage != VK_SHADER_STAGE_VERTEX_BIT && st.stage != VK_SHADER_STAGE_FRAGMENT_BIT && st.stage != VK_SHADER_STAGE_COMPUTE_BIT) return "stage";
+        stagesSeen |= st.stage;
+        std::shared_ptr<const std::vector<uint32_t>> code;
+        { auto& s = store(); std::lock_guard l(s.m); const auto it = s.byHash.find(st.hash); if (it == s.byHash.end()) return "missing_spirv"; code = it->second; }
+        const SpvReq rq = scanSpv(*code);
+        for (const uint32_t cap : rq.caps) switch (cap) {
+            case 1: case 49: case 50: break;   // Shader, ImageQuery, DerivativeControl
+            case 61: if (!(d.subgroupOps & VK_SUBGROUP_FEATURE_BASIC_BIT) || !(d.subgroupStages & st.stage)) return "spv_subgroup"; break;
+            case 63: if (!(d.subgroupOps & VK_SUBGROUP_FEATURE_ARITHMETIC_BIT) || !(d.subgroupStages & st.stage)) return "spv_subgroup"; break;
+            case 64: if (!(d.subgroupOps & VK_SUBGROUP_FEATURE_BALLOT_BIT) || !(d.subgroupStages & st.stage)) return "spv_subgroup"; break;
+            case 4427: if (!c.drawParameters) return "spv_draw_parameters"; break;
+            case 4472: if (!c.rayQuery) return "spv_ray_query"; break;
+            case 5301: case 5302: case 5307: if (!c.runtimeDescriptorArray || !c.sampledImageNonUniform) return "spv_descriptor_indexing"; break;
+            case 5347: if (!c.bufferDeviceAddress) return "spv_buffer_device_address"; break;
+            default: return "spv_capability";
+        }
+        for (auto& x : rq.exts) {
+            if (x == "SPV_KHR_storage_buffer_storage_class") continue;
+            if (x == "SPV_KHR_ray_query") { if (!c.rayQuery) return "spv_ray_query"; continue; }
+            if (x == "SPV_KHR_physical_storage_buffer") { if (!c.bufferDeviceAddress) return "spv_buffer_device_address"; continue; }
+            if (x == "SPV_KHR_shader_draw_parameters") { if (!c.drawParameters) return "spv_draw_parameters"; continue; }
+            if (x == "SPV_EXT_descriptor_indexing") { if (!c.runtimeDescriptorArray) return "spv_descriptor_indexing"; continue; }
+            return "spv_extension";
+        }
+    }
+    if (e.layout.flags != 0) return "layout_flags";
+    if (e.layout.sets.size() > d.maxSets) return "layout_sets";
+    for (auto& r : e.layout.push) if (r.offset + r.size > d.maxPush) return "layout_push";
+    for (auto& s : e.layout.sets) {
+        if (s.flags & ~VK_DESCRIPTOR_SET_LAYOUT_CREATE_UPDATE_AFTER_BIND_POOL_BIT) return "set_flags";
+        if ((s.flags & VK_DESCRIPTOR_SET_LAYOUT_CREATE_UPDATE_AFTER_BIND_POOL_BIT) && !c.updateAfterBindSampled) return "set_update_after_bind";
+        bool anyFlags = false;
+        for (auto f : s.bf) {
+            if (f & ~(VK_DESCRIPTOR_BINDING_UPDATE_AFTER_BIND_BIT | VK_DESCRIPTOR_BINDING_UPDATE_UNUSED_WHILE_PENDING_BIT | VK_DESCRIPTOR_BINDING_PARTIALLY_BOUND_BIT | VK_DESCRIPTOR_BINDING_VARIABLE_DESCRIPTOR_COUNT_BIT)) return "binding_flags";
+            if (f) anyFlags = true;
+            if ((f & VK_DESCRIPTOR_BINDING_UPDATE_AFTER_BIND_BIT) && !c.updateAfterBindSampled) return "binding_update_after_bind";
+            if ((f & VK_DESCRIPTOR_BINDING_PARTIALLY_BOUND_BIT) && !c.partiallyBound) return "binding_partially_bound";
+            if ((f & VK_DESCRIPTOR_BINDING_VARIABLE_DESCRIPTOR_COUNT_BIT) && !c.runtimeDescriptorArray) return "binding_variable_count";
+        }
+        for (auto& b : s.bindings) {
+            if (b.descriptorType == VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR) { if (!c.rayQuery) return "descriptor_accel_struct"; }
+            else if (static_cast<uint32_t>(b.descriptorType) > static_cast<uint32_t>(VK_DESCRIPTOR_TYPE_INPUT_ATTACHMENT)) return "descriptor_type";
+            if (b.descriptorCount > 1) {
+                const uint32_t limit = anyFlags ? d.maxPerStageSampledUab : d.maxPerStageSampled;
+                if (b.descriptorCount > std::max(limit, 1u)) return "descriptor_count";
+            }
+        }
+    }
+    if (e.compute) return nullptr;
+    if (stagesSeen & VK_SHADER_STAGE_COMPUTE_BIT) return "stage_mix";
+    if (e.has & H_RENDER) {
+        for (auto f : e.formats) {
+            if (f == VK_FORMAT_UNDEFINED) continue;   // an unused colour slot
+            VkFormatProperties fp{}; vkGetPhysicalDeviceFormatProperties(d.phys, f, &fp);
+            if (!(fp.optimalTilingFeatures & VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT)) return "color_format";
+        }
+        for (size_t ai = 0; ai < e.attachments.size(); ++ai) if (const auto& at = e.attachments[ai]; at.blendEnable) {
+            // Attachment ai blends into colour format ai (an attachment past the format list or on an unused slot blends nothing).
+            const VkFormat bf = ai < e.formats.size() ? e.formats[ai] : VK_FORMAT_UNDEFINED;
+            if (bf != VK_FORMAT_UNDEFINED) { VkFormatProperties fp{}; vkGetPhysicalDeviceFormatProperties(d.phys, bf, &fp); if (!(fp.optimalTilingFeatures & VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BLEND_BIT)) return "blend_format"; }
+            for (VkBlendFactor f : {at.srcColorBlendFactor, at.dstColorBlendFactor, at.srcAlphaBlendFactor, at.dstAlphaBlendFactor})
+                if (f >= VK_BLEND_FACTOR_SRC1_COLOR && f <= VK_BLEND_FACTOR_ONE_MINUS_SRC1_ALPHA) return "dual_source_blend";
+        }
+        for (const VkFormat f : {e.rendering.depthAttachmentFormat, e.rendering.stencilAttachmentFormat}) if (f != VK_FORMAT_UNDEFINED) {
+            VkFormatProperties fp{}; vkGetPhysicalDeviceFormatProperties(d.phys, f, &fp);
+            if (!(fp.optimalTilingFeatures & VK_FORMAT_FEATURE_DEPTH_STENCIL_ATTACHMENT_BIT)) return "depth_format";
+        }
+        if (e.rendering.viewMask) return "multiview";
+    }
+    for (auto& a : e.via) { VkFormatProperties fp{}; vkGetPhysicalDeviceFormatProperties(d.phys, a.format, &fp); if (!(fp.bufferFeatures & VK_FORMAT_FEATURE_VERTEX_BUFFER_BIT)) return "vertex_format"; }
+    if ((e.has & H_RS) && e.rs.depthClampEnable && !c.depthClamp) return "depth_clamp";
+    if ((e.has & H_RS) && e.rs.polygonMode != VK_POLYGON_MODE_FILL && !c.fillModeNonSolid) return "polygon_mode";
+    if ((e.has & H_RS) && e.rs.lineWidth != 1.0f) return "line_width";
+    if ((e.has & H_DS) && e.ds.depthBoundsTestEnable) return "depth_bounds";
+    if ((e.has & H_MS) && (e.ms.rasterizationSamples != VK_SAMPLE_COUNT_1_BIT || e.ms.sampleShadingEnable || e.ms.alphaToOneEnable)) return "multisample";
+    if (e.has & H_BLEND) {
+        if (e.blend.logicOpEnable) return "logic_op";
+        for (size_t i = 1; i < e.attachments.size(); ++i) if (std::memcmp(&e.attachments[i], &e.attachments[0], sizeof e.attachments[0]) && !c.independentBlend) return "independent_blend";
+    }
+    return nullptr;
+}
+
+bool replay(Pool& p, const Entry& e) {
+    std::vector<VkShaderModule> modules; std::vector<VkDescriptorSetLayout> sets; VkPipelineLayout pl = VK_NULL_HANDLE; VkPipeline pipe = VK_NULL_HANDLE; bool ok = true;
+    std::vector<std::shared_ptr<const std::vector<uint32_t>>> codes;
+    {   auto& s = store(); std::lock_guard l(s.m);
+        for (auto& st : e.stages) { const auto it = s.byHash.find(st.hash); if (it == s.byHash.end()) ok = false; else codes.push_back(it->second); } }
+    std::vector<VkPipelineShaderStageCreateInfo> stages(e.stages.size()); std::vector<VkSpecializationInfo> specs(e.stages.size());
+    for (size_t i = 0; ok && i < e.stages.size(); ++i) {
+        VkShaderModuleCreateInfo ci{VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO}; ci.codeSize = codes[i]->size() * 4; ci.pCode = codes[i]->data();
+        VkShaderModule m = VK_NULL_HANDLE; if (vkCreateShaderModule(p.dev, &ci, nullptr, &m) != VK_SUCCESS) { ok = false; break; }
+        modules.push_back(m);
+        auto& d = e.stages[i]; stages[i] = {VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO}; stages[i].flags = d.flags; stages[i].stage = static_cast<VkShaderStageFlagBits>(d.stage);
+        stages[i].module = m; stages[i].pName = "main";
+        if (!d.map.empty()) { specs[i] = {static_cast<uint32_t>(d.map.size()), d.map.data(), d.data.size(), d.data.data()}; stages[i].pSpecializationInfo = &specs[i]; }
+    }
+    for (size_t i = 0; ok && i < e.layout.sets.size(); ++i) {
+        auto& sd = e.layout.sets[i];
+        VkDescriptorSetLayoutBindingFlagsCreateInfo bfi{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_BINDING_FLAGS_CREATE_INFO}; bfi.bindingCount = static_cast<uint32_t>(sd.bf.size()); bfi.pBindingFlags = sd.bf.data();
+        VkDescriptorSetLayoutCreateInfo ci{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO}; ci.flags = sd.flags; ci.bindingCount = static_cast<uint32_t>(sd.bindings.size()); ci.pBindings = sd.bindings.data();
+        if (sd.hasBf) ci.pNext = &bfi;
+        VkDescriptorSetLayout l = VK_NULL_HANDLE; if (origCreateSet(p.dev, &ci, nullptr, &l) != VK_SUCCESS) { ok = false; break; } sets.push_back(l);
+    }
+    if (ok) {
+        VkPipelineLayoutCreateInfo ci{VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO}; ci.flags = e.layout.flags; ci.setLayoutCount = static_cast<uint32_t>(sets.size()); ci.pSetLayouts = sets.data();
+        ci.pushConstantRangeCount = static_cast<uint32_t>(e.layout.push.size()); ci.pPushConstantRanges = e.layout.push.data();
+        ok = origCreateLayout(p.dev, &ci, nullptr, &pl) == VK_SUCCESS;
+    }
+    if (ok && e.compute) {
+        VkComputePipelineCreateInfo ci{VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO}; ci.flags = e.flags; ci.stage = stages[0]; ci.layout = pl;
+        ok = vkCreateComputePipelines(p.dev, p.cache, 1, &ci, nullptr, &pipe) == VK_SUCCESS;
+    } else if (ok) {
+        // Local copies: the stored structs get their pointers wired here.
+        auto vi = e.vi; auto vp = e.vp; auto ms = e.ms; auto blend = e.blend; auto dyn = e.dyn; auto rendering = e.rendering;
+        vi.pVertexBindingDescriptions = e.vib.data(); vi.pVertexAttributeDescriptions = e.via.data();
+        vp.pViewports = e.viewports.empty() ? nullptr : e.viewports.data(); vp.pScissors = e.scissors.empty() ? nullptr : e.scissors.data();
+        ms.pSampleMask = e.sampleMask.empty() ? nullptr : e.sampleMask.data(); blend.pAttachments = e.attachments.data(); dyn.pDynamicStates = e.dynamics.data();
+        rendering.pColorAttachmentFormats = e.formats.data();
+        VkGraphicsPipelineCreateInfo g{VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO}; g.flags = e.flags; g.stageCount = static_cast<uint32_t>(stages.size()); g.pStages = stages.data(); g.layout = pl;
+        if (e.has & H_RENDER) g.pNext = &rendering;
+        if (e.has & H_VI) g.pVertexInputState = &vi;
+        if (e.has & H_IA) g.pInputAssemblyState = &e.ia;
+        if (e.has & H_TESS) g.pTessellationState = &e.tess;
+        if (e.has & H_VP) g.pViewportState = &vp;
+        if (e.has & H_RS) g.pRasterizationState = &e.rs;
+        if (e.has & H_MS) g.pMultisampleState = &ms;
+        if (e.has & H_DS) g.pDepthStencilState = &e.ds;
+        if (e.has & H_BLEND) g.pColorBlendState = &blend;
+        if (e.has & H_DYN) g.pDynamicState = &dyn;
+        ok = vkCreateGraphicsPipelines(p.dev, p.cache, 1, &g, nullptr, &pipe) == VK_SUCCESS;
+    }
+    if (pipe) vkDestroyPipeline(p.dev, pipe, nullptr);
+    if (pl) origDestroyLayout(p.dev, pl, nullptr);
+    for (auto l : sets) origDestroySet(p.dev, l, nullptr);
+    for (auto m : modules) vkDestroyShaderModule(p.dev, m, nullptr);
+    return ok;
+}
+void workerMain() {
+    Pool& p = pool();
+#ifdef _WIN32
+    SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL);   // on a few-core CPU the main thread's loading work wins
+#endif
+    for (;;) {
+        Job* job = nullptr;
+        {   std::unique_lock l(p.m);
+            while (!p.stopping && p.next < p.jobs.size() && p.jobs[p.next].state != 0) ++p.next;
+            if (p.stopping || p.next >= p.jobs.size()) return;
+            job = &p.jobs[p.next++]; job->state = 1; }
+        const auto t0 = std::chrono::steady_clock::now();
+        const bool ok = replay(p, *job->e);
+        const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+        {   std::lock_guard l(p.m); job->state = 2; ++(ok ? p.st.compiled : p.st.failed); p.st.workerMs += ms; }
+        p.cv.notify_all();
+    }
+}
+bool loadManifest(Pool& p, const std::filesystem::path& file, std::vector<std::unique_ptr<Entry>>& out, uint64_t& capsHash) {
+    std::ifstream in(file, std::ios::binary | std::ios::ate); if (!in) return false; // data-path-seam: own cache/seed manifest file, not game data
+    const auto size = static_cast<size_t>(in.tellg()); if (size < 24 || size > (256u << 20)) return false;
+    std::vector<uint8_t> buf(size); in.seekg(0); in.read(reinterpret_cast<char*>(buf.data()), static_cast<std::streamsize>(size)); if (!in) return false;
+    Ar a{false, &buf}; uint32_t magic = 0, ver = 0, nShaders = 0, nEntries = 0; uint64_t build = 0;
+    a.pod(magic); a.pod(ver); a.pod(build); a.pod(capsHash); a.pod(nShaders); a.pod(nEntries);
+    if (a.bad || magic != kMagic || ver != kVersion || build != p.buildId || nShaders > (1u << 16) || nEntries > (1u << 16)) return false;
+    auto& s = store(); std::lock_guard l(s.m);
+    for (uint32_t i = 0; i < nShaders && !a.bad; ++i) {
+        uint64_t h = 0; std::vector<uint32_t> code; a.pod(h); a.vec(code);
+        if (!a.bad && !s.byHash.count(h)) s.byHash[h] = std::make_shared<const std::vector<uint32_t>>(std::move(code));
+    }
+    for (uint32_t i = 0; i < nEntries && !a.bad; ++i) {
+        auto e = std::make_unique<Entry>(); e->ser(a); a.pod(e->prio);
+        if (!a.bad) { e->finish(); out.push_back(std::move(e)); }
+    }
+    return !a.bad;
+}
+}  // namespace
+
+void installHooks() {
+    if (origCreateSet) return;
+    origCreateSet = vkCreateDescriptorSetLayout; origDestroySet = vkDestroyDescriptorSetLayout; origCreateLayout = vkCreatePipelineLayout; origDestroyLayout = vkDestroyPipelineLayout;
+    if (!origCreateSet || !origDestroySet || !origCreateLayout || !origDestroyLayout) { origCreateSet = nullptr; return; }
+    vkCreateDescriptorSetLayout = hookCreateSet; vkDestroyDescriptorSetLayout = hookDestroySet; vkCreatePipelineLayout = hookCreateLayout; vkDestroyPipelineLayout = hookDestroyLayout;
+}
+
+void claim(uint64_t key) {
+    Pool& p = pool(); std::unique_lock l(p.m);
+    const auto it = p.byKey.find(key); if (it == p.byKey.end()) return;
+    Job& j = p.jobs[it->second];
+    if (j.state == 0) { j.state = 2; ++p.st.claimedByMain; return; }
+    if (j.state == 1) {
+        const auto t0 = std::chrono::steady_clock::now();
+        p.cv.wait(l, [&] { return j.state != 1; });
+        ++p.st.waitedOnWorker; p.st.waitMs += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+    }
+}
+void created(EntryPtr entry) {
+    if (!entry) return;
+    Pool& p = pool(); std::lock_guard l(p.m);
+    const uint64_t key = entry->key; if (p.session.count(key)) return;
+    entry->prio = UINT64_MAX; p.session[key] = std::unique_ptr<Entry>(entry.release());
+    if (!p.byKey.count(key)) p.changed = true;   // a pipeline the manifest lacks
+}
+void firstBound(uint64_t key) {
+    Pool& p = pool(); std::lock_guard l(p.m);
+    const auto it = p.session.find(key); if (it == p.session.end() || it->second->prio != UINT64_MAX) return;
+    it->second->prio = ++p.bindSeq;
+}
+Stats stats() { Pool& p = pool(); std::lock_guard l(p.m); Stats s = p.st; s.manifest = static_cast<uint32_t>(p.jobs.size()); return s; }
+
+// Cores this process may run on (affinity-aware: a pinned or containerised run sees only its own).
+static unsigned usableCores() {
+#ifdef __linux__
+    cpu_set_t set; CPU_ZERO(&set);
+    if (sched_getaffinity(0, sizeof set, &set) == 0) return static_cast<unsigned>(CPU_COUNT(&set));
+#endif
+    return std::max(1u, std::thread::hardware_concurrency());
+}
+void setDeviceCaps(VkPhysicalDevice physical, const DeviceCaps& caps) {
+    Device& d = device(); d.phys = physical; d.caps = caps; d.set = true;
+    VkPhysicalDeviceSubgroupProperties sg{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SUBGROUP_PROPERTIES};
+    VkPhysicalDeviceVulkan12Properties p12{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_PROPERTIES}; p12.pNext = &sg;
+    VkPhysicalDeviceProperties2 p2{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2}; p2.pNext = &p12;
+    vkGetPhysicalDeviceProperties2(physical, &p2);
+    d.maxPush = p2.properties.limits.maxPushConstantsSize; d.maxSets = p2.properties.limits.maxBoundDescriptorSets;
+    d.maxPerStageSampled = p2.properties.limits.maxPerStageDescriptorSampledImages; d.maxPerStageSampledUab = p12.maxPerStageDescriptorUpdateAfterBindSampledImages;
+    d.subgroupOps = sg.supportedOperations; d.subgroupStages = sg.supportedStages;
+    uint64_t h = fnv(&p2.properties.vendorID, sizeof(uint32_t)); h = fnv(&p2.properties.deviceID, sizeof(uint32_t), h); h = fnv(&p2.properties.driverVersion, sizeof(uint32_t), h);
+    h = fnv(&p2.properties.apiVersion, sizeof(uint32_t), h); h = fnv(&caps, sizeof caps, h); d.capsHash = h;
+}
+void start(VkDevice device_, VkPipelineCache cache, const std::filesystem::path& manifest, const std::filesystem::path& seed, uint64_t buildId, bool enabled) {
+    Pool& p = pool();
+    { std::lock_guard l(p.m); p.dev = device_; p.cache = cache; p.path = manifest; p.buildId = buildId; p.running = true; p.stopping = false; }
+    if (!origCreateSet || !device().set) return;
+    // A recipe recorded by this same device and configuration is trusted; anything else must pass validate().
+    std::vector<std::unique_ptr<Entry>> loaded; uint32_t fromUser = 0, fromSeed = 0, dropped = 0; std::map<std::string, uint32_t> reasons;
+    for (int pass = 0; pass < 2; ++pass) {
+        std::vector<std::unique_ptr<Entry>> raw; uint64_t capsHash = 0;
+        if (!loadManifest(p, pass ? seed : manifest, raw, capsHash)) continue;
+        const bool trusted = capsHash == device().capsHash;
+        for (auto& e : raw) {
+            if (!trusted) if (const char* why = validate(*e)) { ++dropped; ++reasons[why]; continue; }
+            (pass ? fromSeed : fromUser) += 1; loaded.push_back(std::move(e));
+        }
+    }
+    if (dropped) { std::string r; for (auto& [k, v] : reasons) r += (r.empty() ? "" : ",") + k + ":" + std::to_string(v);
+        std::fprintf(stderr, "[VK_BG_PIPE v1] dropped=%u (recipe not runnable on this device: %s) user=%u seed=%u\n", dropped, r.c_str(), fromUser, fromSeed); }
+    std::stable_sort(loaded.begin(), loaded.end(), [](const auto& a, const auto& b) { return a->prio < b->prio; });
+    {   std::lock_guard l(p.m); p.st.dropped = dropped;
+        for (auto& e : loaded) { if (p.byKey.count(e->key)) continue; p.byKey[e->key] = p.jobs.size(); p.jobs.push_back(Job{std::move(e), 0}); } }
+    // Workers leave two cores to the game; with two or fewer cores the warm-up stays off so loading is never slower.
+    const unsigned cores = usableCores(), n = cores > 2 ? std::min(4u, cores - 2) : 0u;
+    if (!enabled || p.jobs.empty() || !n) return;
+    p.st.workers = n;
+    for (unsigned i = 0; i < n; ++i) p.threads.emplace_back(workerMain);
+}
+void stop() {
+    Pool& p = pool();
+    { std::lock_guard l(p.m); p.stopping = true; }
+    p.cv.notify_all();
+    for (auto& t : p.threads) if (t.joinable()) t.join();
+    p.threads.clear();
+}
+void save() {
+    Pool& p = pool(); std::lock_guard l(p.m);
+    if (!p.running || !p.changed || p.path.empty() || p.session.empty()) return;
+    // Merge: this run's pipelines in first-bind order, then manifest entries this run never created (kept, lower priority).
+    std::vector<const Entry*> order;
+    for (auto& [k, e] : p.session) order.push_back(e.get());
+    std::stable_sort(order.begin(), order.end(), [](const Entry* a, const Entry* b) { return a->prio < b->prio; });
+    for (auto& j : p.jobs) if (!p.session.count(j.e->key)) order.push_back(j.e.get());
+    std::vector<uint8_t> out; Ar a{true, &out};
+    uint32_t magic = kMagic, ver = kVersion, nShaders = 0, nEntries = static_cast<uint32_t>(order.size()); uint64_t build = p.buildId;
+    std::map<uint64_t, std::shared_ptr<const std::vector<uint32_t>>> used;
+    {   auto& s = store(); std::lock_guard sl(s.m);
+        for (const Entry* e : order) for (auto& st : e->stages) { const auto it = s.byHash.find(st.hash); if (it != s.byHash.end()) used[st.hash] = it->second; } }
+    nShaders = static_cast<uint32_t>(used.size());
+    uint64_t capsHash = device().capsHash;
+    a.pod(magic); a.pod(ver); a.pod(build); a.pod(capsHash); a.pod(nShaders); a.pod(nEntries);
+    for (auto& [h, code] : used) { uint64_t hh = h; std::vector<uint32_t> c(*code); a.pod(hh); a.vec(c); }
+    for (const Entry* e : order) { Entry copy = *e; uint64_t prio = e->prio; copy.ser(a); a.pod(prio); }
+    const auto tmp = std::filesystem::path(p.path).concat(".tmp");
+    { std::ofstream f(tmp, std::ios::binary | std::ios::trunc); if (!f) return; f.write(reinterpret_cast<const char*>(out.data()), static_cast<std::streamsize>(out.size())); if (!f) return; }
+    std::error_code ec; std::filesystem::rename(tmp, p.path, ec);
+    if (ec) { std::filesystem::remove(p.path, ec); std::filesystem::rename(tmp, p.path, ec); }
+    if (!ec) p.changed = false;
+}
+std::vector<uint8_t> serializeForTest(const Entry& e) { std::vector<uint8_t> b; Ar a{true, &b}; Entry c = e; c.ser(a); return b; }
+EntryPtr deserializeForTest(const std::vector<uint8_t>& b) {
+    EntryPtr e(new Entry); std::vector<uint8_t> copy = b; Ar a{false, &copy}; e->ser(a); if (a.bad) return nullptr; e->finish(); return e;
+}
+}  // namespace mc2vk::warm

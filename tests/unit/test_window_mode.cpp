@@ -15,3 +15,16 @@ TEST_CASE("window_mode: briefing canvas and focus cycle retain fullscreen") {
     CHECK_FALSE(graphics::requested_fullscreen(fullscreen, false, false));
     CHECK(graphics::requested_fullscreen(fullscreen, true, false));
 }
+
+TEST_CASE("window_mode: only an unattended run defers full screen") {
+    using graphics::should_defer_fullscreen;
+    for (bool fg : {false, true}) {
+        // A player launch applies full screen at once, focused or not.
+        CHECK_FALSE(should_defer_fullscreen(true, fg, false));
+        CHECK_FALSE(should_defer_fullscreen(false, fg, false));
+        // No request: nothing to defer.
+        CHECK_FALSE(should_defer_fullscreen(false, fg, true));
+    }
+    CHECK(should_defer_fullscreen(true, false, true));
+    CHECK_FALSE(should_defer_fullscreen(true, true, true));
+}

@@ -274,5 +274,6 @@ Aetrion, Tyberius44 and VossieWulf - MC2X community contributions
 == Special thanks ==
 
 Sarna.net and its contributors - Weapon descriptions (https://www.sarna.net/)
+Poly Haven sand_01 (CC0 1.0) - beach sand detail normal and grain (https://polyhaven.com/a/sand_01)
 
 Free forever.

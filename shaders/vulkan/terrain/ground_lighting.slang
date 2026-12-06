@@ -16,19 +16,12 @@ float3 composeGroundLighting(float3 baseColor, float3 ambient, float3 direct, fl
 static float g_groundAoMul = 1.0;
 float3 shadeGround(float3 baseColor, float3 N, float normalLight, float shadow,
                  float flatLitShare, float3 worldPos, float3 macroNormal, bool resolveNormal, float normalLod) {
-        float3 lit = composeGroundLighting(baseColor, float3(0), float3(normalLight), shadow, float3(0));
-        // LOCAL-LIGHTS-4: the mission's night scale of the prelit ground (1.0 by day);
-        // the local light pools below are added at full strength.
-        // Cached burnins need the mission profile; live-lit cement already
-        // received it through missionFlatLight. Applying it twice blacks pads.
-        lit *= lerp(uEnv.sceneLight.x * uEnv.sceneLight.yzw, float3(1.0), flatLitShare);   // .yzw: the sun keys' live/authored flat-light ratio (1 without keys)
-        lit *= g_groundAoMul;
-
         // VK-PARITY-TERRAIN-2: NIGHT-LIGHT-POOLS-1..4 / LIGHT-CLUSTER-PERF-1 /
         // MOVER-CONTACT-SHADOW-1 — the SAME shared body GL runs (terrain_lod_chunk.frag
         // :2056-2066), ADDITIVE after the shadow multiply. Cone spill / LIGHT-REALISM
         // reshape is baked into the pool by the shared CPU producer.
         float moverContact = 0.0;
+        float3 poolAdd = float3(0.0);
         if (GROUND_POOL_ENABLED && uT.numPoolLights > 0) {
             float3 pool = tlp_terrainPoolLight(worldPos, uT.numPoolLights,
                                         uT.lightGridDim, float2(uT.lightGridMinX, uT.lightGridMinY),
@@ -38,8 +31,14 @@ float3 shadeGround(float3 baseColor, float3 N, float normalLight, float shadow,
                                         GROUND_MOVER_CONTACT, moverContact, N, macroNormal, resolveNormal, normalLod);
             // Burnin darkness is baked illumination, not lamp reflectance. A shared
             // modest night response keeps pools continuous across road/tile seams.
-            lit += pool * (uEnv.sceneLight.x < 1.0 ? float3(0.3) : float3(1.0));
+            poolAdd = pool * (uEnv.sceneLight.x < 1.0 ? float3(0.3) : float3(1.0));
         }
+        // Lamp light fills the moon/sun shadow it lands in (owner 12-05, searchlight); outside the lamp's light the shadow is untouched.
+        float lampFill = uEnv.sceneLight.x < 1.0 ? clamp(dot(poolAdd, float3(0.2126, 0.7152, 0.0722)) * 6.0, 0.0, 1.0) : 0.0;
+        float3 lit = composeGroundLighting(baseColor, float3(0), float3(normalLight), lerp(shadow, 1.0, lampFill), float3(0));
+        lit *= lerp(uEnv.sceneLight.x * uEnv.sceneLight.yzw, float3(1.0), flatLitShare);   // .yzw: the sun keys' live/authored flat-light ratio (1 without keys)
+        lit *= g_groundAoMul;
+        lit += poolAdd;
         // The burnin already contains mission ambient; no second ambient floor.
 
         // MOVER-CONTACT-SHADOW-1 (terrain_lod_chunk.frag:2287-2288): contact-AO on the

@@ -113,7 +113,22 @@ def source(path, entries):
     with path.open('rb') as f:
         header = f.read(8 + len(entries) * 266)
     return dict(name=key(path.name), size=path.stat().st_size,
-                toc_hash=fast_hash(header), entries=len(entries))
+                toc_hash=fast_hash(header), entries=len(entries), sha256=file_sha256(path))
+
+def file_sha256(path):
+    h = hashlib.sha256()
+    with path.open('rb') as f:
+        while block := f.read(1 << 22):
+            h.update(block)
+    return h.hexdigest()
+
+def source_matches(recorded, path, entries):
+    """Whether the manifest's `recorded` source is this FST. The full-file digest decides when the pak recorded one (the toc hash
+    alone cannot tell two FSTs with the same table apart); a pak cut before the digest existed is held to the table fields."""
+    current = source(path, entries)
+    if not recorded or 'sha256' not in recorded:
+        current.pop('sha256')
+    return recorded == current
 
 def info(name, method, source_name=''):
     i = zipfile.ZipInfo(name, (1980, 1, 1, 0, 0, 0))
@@ -222,7 +237,7 @@ def verify(path, install=None):
             seen = {'mc2pak.json'}
             for p in archive_paths(install):
                 entries = fst_entries(p)
-                if sources.get(key(p.name)) != source(p, entries):
+                if not source_matches(sources.get(key(p.name)), p, entries):
                     raise ValueError(f'source changed: {p.name}')
                 for e in entries:
                     name = key(e[3])

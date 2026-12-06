@@ -1,0 +1,270 @@
+#!/usr/bin/env python3
+"""Incremental release cut: start from the previous release's zips instead of rebuilding the content.
+
+Owner 12-05: "just pull the recooked textures in. why are we rebuilding the whole damn thing". Nothing the previous
+release already carries is imported, cooked or re-encoded again; build_release.sh (MC2_RELEASE_PRIOR_ZIPS) calls
+
+  release_incremental.py lane    --prior DIR --engine DIR --lane DIR --camp DIR
+        the "release lane" the cut packages: the previous base content with this build's mc2.exe, crashpad_handler.exe and
+        shaders laid over it, plus the previous campaigns unpacked into --camp
+  release_incremental.py content --lane DIR --camp DIR --paks DIR --stage DIR --out DIR [--omni DIR]
+        puts the recooked paks into the stage, repairs the campaign content warnings in --camp and packs the campaign parts
+
+Everything is still packed, guarded and documented by release_packer.py, release_asset_guard.py and check_release_docs.py.
+"""
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import os
+import shutil
+import sys
+import tempfile
+import zipfile
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(REPO / "scripts"))
+sys.path.insert(0, str(REPO / "tools"))
+import release_packer  # noqa: E402
+
+# Generated for every cut from the real parts, or supplied by the new paks.
+SKIP_BASE = {"install.txt", "release_readme.md", "paks/loose.mc2pak", "paks/stock.mc2pak", "paks/pack-manifest.json"}
+CATALOGUE = "mods/.release-campaigns.json"
+PAK_FILES = ("loose.mc2pak", "stock.mc2pak")
+
+
+def is_campaign_zip(path: Path) -> bool:
+    return path.name.startswith("mc2-campaigns-")
+
+
+def tree_payload(name: str) -> bool:
+    """Same rule as release_asset_guard.tree_payload: the previous release's tree models are dropped, never repacked."""
+    import release_asset_guard
+    return release_asset_guard.tree_payload(name)
+
+
+def extract(archive: Path, dest: Path, skip) -> int:
+    count = 0
+    with zipfile.ZipFile(archive) as package:
+        for member in package.infolist():
+            if member.is_dir() or skip(member.filename):
+                continue
+            target = dest / member.filename
+            target.parent.mkdir(parents=True, exist_ok=True)
+            with package.open(member) as source, open(target, "wb") as sink:
+                shutil.copyfileobj(source, sink, 1 << 20)
+            count += 1
+    return count
+
+
+def sha256(path: Path) -> str:
+    digest = hashlib.sha256()
+    with open(path, "rb") as source:
+        for chunk in iter(lambda: source.read(1 << 20), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def cmd_lane(args) -> int:
+    zips = sorted(args.prior.glob("*.zip"))
+    if not zips:
+        raise SystemExit(f"[incremental] no zips in {args.prior}")
+    for path in (args.lane, args.camp):
+        shutil.rmtree(path, ignore_errors=True)
+        path.mkdir(parents=True)
+    for archive in zips:
+        if is_campaign_zip(archive):
+            n = extract(archive, args.camp, lambda name: False)
+        else:
+            def skip(name: str) -> bool:
+                key = name.casefold()
+                return key in SKIP_BASE or tree_payload(name)
+            n = extract(archive, args.lane, skip)
+        print(f"[incremental] {archive.name}: {n} files", flush=True)
+    # This build's engine over the previous one. Only these three are build output; the DLLs, configs, editor and assets
+    # carry over unchanged from the previous release.
+    for name in ("mc2.exe", "crashpad_handler.exe"):
+        shutil.copyfile(args.engine / name, args.lane / name)
+    shaders = args.lane / "shaders"
+    shutil.rmtree(shaders, ignore_errors=True)
+    shutil.copytree(args.engine / "shaders", shaders)
+    if (args.engine / "Mission Editor.exe").is_file():
+        shutil.copyfile(args.engine / "Mission Editor.exe", args.lane / "Mission Editor.exe")
+    models = args.lane / "data/model_overrides"
+    models.mkdir(parents=True, exist_ok=True)
+    print(f"[incremental] lane {args.lane} campaigns {args.camp}")
+    return 0
+
+
+def stage_paks(lane: Path, paks: Path, stage: Path) -> None:
+    out = stage / "gamedata/paks"
+    out.mkdir(parents=True, exist_ok=True)
+    manifest = json.loads((paks / "pack-manifest.json").read_text(encoding="utf-8"))
+    for name in PAK_FILES:
+        source = paks / name
+        unit = manifest["units"][f"paks/{name}"]
+        if source.stat().st_size != unit["bytes"] or sha256(source) != unit["sha256"]:
+            raise SystemExit(f"[incremental] FAIL: {source} does not match pack-manifest.json")
+        shutil.copyfile(source, out / name)
+    shutil.copyfile(paks / "pack-manifest.json", out / "pack-manifest.json")
+    sound = lane / "paks/sound.mc2pak"
+    if not sound.is_file():
+        raise SystemExit(f"[incremental] FAIL: no sound.mc2pak in the previous release ({sound})")
+    shutil.copyfile(sound, out / "sound.mc2pak")
+    print("[incremental] paks staged and verified against pack-manifest.json", flush=True)
+
+
+def stage_late_data(stage: Path, late_dir: Path) -> None:
+    """Add the data files that land after the inputs froze (the sand layer) to the staged base data, sha-verified.
+    Missing is fatal when this engine uses the layer: the shore would fall back to dirt."""
+    for rel, expected in release_packer.LATE_DATA.items():
+        source = late_dir / Path(rel).name
+        if not source.is_file():
+            if release_packer.engine_uses_sand_layer():
+                raise SystemExit(f"[incremental] FAIL: this engine uses {rel} but {source} does not exist")
+            print(f"[incremental] late data {rel}: not staged (the engine does not use it and {source} is absent)")
+            continue
+        if sha256(source) != expected:
+            raise SystemExit(f"[incremental] FAIL: {source} is not the accepted {rel} (sha256 {expected})")
+        target = stage / "gamedata" / rel
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(source, target)
+        print(f"[incremental] late data staged and verified: {rel}", flush=True)
+
+
+def repair_campaigns(camp: Path, stage: Path, omni: Path | None) -> dict[str, dict]:
+    """Run the importer's own repair (tools/campaign_content_check.py) over the unpacked campaigns, then re-check them all."""
+    import campaign_content_check as check
+
+    mods = camp / "mods"
+    base = stage / "gamedata/data/objects"
+    pak = check.stock_pak_reader(base)
+    report = {}
+    for mod_dir in sorted(mods.iterdir()):
+        manifest_path = mod_dir / "mod.json"
+        if not (mod_dir / "data/missions").is_dir() or not manifest_path.is_file():
+            continue
+        layers = [d / "data/objects" for d in check.layer_dirs(mods, mod_dir.name)] + [base]
+
+        def find(name, layers=layers):
+            hit = next((p for p in (d / name for d in layers) if p.is_file()), None)
+            return hit.read_bytes() if hit else (pak(name) if pak else None)
+
+        missing, orphans = check.check_mod(mods, mod_dir.name, base)
+        if not (missing or orphans):
+            continue
+        result = check.repair_campaign(mod_dir, find, omni)
+        report[mod_dir.name] = result
+        print(f"[incremental] repaired {mod_dir.name}: pulled={result['pulled']} clamped={len(result['clamped'])} "
+              f"ammo={len(result['ammo'])}", flush=True)
+    problems = 0
+    for mod_dir in sorted(mods.iterdir()):
+        if (mod_dir / "data/missions").is_dir():
+            missing, orphans = check.check_mod(mods, mod_dir.name, base)
+            problems += len(missing) + len(orphans)
+            if missing or orphans:
+                print(f"[incremental] FAIL: {mod_dir.name} still has missing={missing} orphans={orphans}")
+    if problems:
+        raise SystemExit(f"[incremental] FAIL: {problems} content warnings remain after the repair")
+    print("[incremental] campaign_content_check: 0 warnings over every bundled campaign", flush=True)
+    return report
+
+
+def pack_campaigns(camp: Path, out: Path) -> list[Path]:
+    """The campaign parts, from the unpacked previous release plus the repairs; the catalogue is rewritten for the new part count."""
+    catalogue = json.loads((camp / CATALOGUE).read_text(encoding="utf-8"))
+    entries = [release_packer.Entry(p.relative_to(camp).as_posix(), p)
+               for p in sorted(camp.rglob("*")) if p.is_file() and p.relative_to(camp).as_posix() != CATALOGUE]
+    out.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix=".campaign-zips-", dir=out) as temp:
+        written, _ = release_packer.write_parts(entries, Path(temp), "mc2-campaigns", release_packer.notice_entries())
+        catalogue["parts"] = len(written)
+        with zipfile.ZipFile(Path(temp) / "mc2-campaigns-pt1.zip", "a") as first:
+            first.writestr(release_packer.fixed_info(CATALOGUE), json.dumps(catalogue))
+        for path in sorted(Path(temp).glob("*.zip")):
+            if path.stat().st_size >= release_packer.GITHUB_ASSET_LIMIT:
+                raise SystemExit(f"[incremental] FAIL: {path.name} exceeds 2 GiB")
+            path.replace(out / path.name)
+    for path in out.glob("mc2-campaigns-pt*.zip"):
+        number = path.stem.removeprefix("mc2-campaigns-pt")
+        if number.isdigit() and int(number) > len(written):
+            path.unlink()
+    return sorted(out.glob("mc2-campaigns-pt*.zip"))
+
+
+# Chassis tables the Omnitech campaigns pull from the Omnitech base (the release repair needs every one of them).
+OMNI_REQUIRED = ("atlas", "bushwacker", "catapult", "cyclops", "enfield", "jaegermech", "laohu", "madcat", "ryoken",
+                 "shadowcat", "vulture")
+
+
+def require_omni(omni: Path | None) -> None:
+    """Fail closed: without the Omnitech object tables the repair silently builds a different campaigns zip."""
+    if not omni or not Path(omni).is_dir():
+        raise SystemExit(
+            "[incremental] FAIL: MC2_OMNI_OBJECTS must name the Omnitech data/objects directory "
+            f"(e.g. G:/mc2-assets-src/campaign-sources/MechCommanderOmnitech/data/objects); got {str(omni) or 'nothing'}. "
+            "Without it the campaign zips differ from the install-tested set.")
+    missing = [n for n in OMNI_REQUIRED if not (Path(omni) / f"{n}.csv").is_file()]
+    if missing:
+        raise SystemExit(f"[incremental] FAIL: {omni} lacks the Omnitech chassis tables {', '.join(m + '.csv' for m in missing)}")
+
+
+def check_expected_sums(out: Path, expected: Path) -> list[str]:
+    """Names in the pin file (sha256sum format) that this cut's SHA256SUMS.txt lists with a different hash."""
+    def read(path: Path) -> dict[str, str]:
+        rows = (line.split(None, 1) for line in path.read_text(encoding="utf-8").splitlines() if line.strip())
+        return {name.strip().lstrip("*"): sha.lower() for sha, name in rows}
+    want, have = read(expected), read(out / "SHA256SUMS.txt")
+    return [f"{n}: pinned {want[n][:12]}, cut {have[n][:12]}" for n in sorted(want) if n in have and want[n] != have[n]]
+
+
+def cmd_check(args) -> int:
+    if args.expect_stable_sums:
+        drift = check_expected_sums(args.out, args.expect_stable_sums)
+        if drift:
+            raise SystemExit("[incremental] FAIL: engine-independent zips drifted from the pinned sums:\n  " + "\n  ".join(drift))
+        print("[incremental] pinned sums match", flush=True)
+    return 0
+
+
+def cmd_content(args) -> int:
+    require_omni(args.omni)
+    stage_paks(args.lane, args.paks, args.stage)
+    stage_late_data(args.stage, Path(os.environ.get("MC2_RELEASE_LATE_DIR", release_packer.LATE_DATA_DIR)))
+    repair_campaigns(args.camp, args.stage, args.omni)
+    for path in pack_campaigns(args.camp, args.out):
+        print(f"[incremental] {path.name} {path.stat().st_size}", flush=True)
+    return 0
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = parser.add_subparsers(dest="cmd", required=True)
+    lane = sub.add_parser("lane")
+    lane.add_argument("--prior", type=Path, required=True)
+    lane.add_argument("--engine", type=Path, required=True)
+    lane.add_argument("--lane", type=Path, required=True)
+    lane.add_argument("--camp", type=Path, required=True)
+    content = sub.add_parser("content")
+    content.add_argument("--lane", type=Path, required=True)
+    content.add_argument("--camp", type=Path, required=True)
+    content.add_argument("--paks", type=Path, required=True)
+    content.add_argument("--stage", type=Path, required=True)
+    content.add_argument("--out", type=Path, required=True)
+    content.add_argument("--omni", type=Path)
+    omni = sub.add_parser("require-omni")
+    omni.add_argument("--omni", type=Path)
+    check = sub.add_parser("check")
+    check.add_argument("--out", type=Path, required=True)
+    check.add_argument("--expect-stable-sums", type=Path)
+    args = parser.parse_args()
+    if args.cmd == "require-omni":
+        require_omni(args.omni)
+        return 0
+    return {"lane": cmd_lane, "content": cmd_content, "check": cmd_check}[args.cmd](args)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -23,9 +23,9 @@
 | **Terrain — masks/overlays** | `data/textures/{tier}mask/` (126×4), `{tier}Overlays/` (475×4) | indirect cement atlas `GameOS/gameos/gos_terrain_indirect_dispatch.cpp:302` | 64²→256² | Yes | indirect overlay packer | `mapdata.cpp`/`quad.cpp` |
 | **Terrain — heightmap** | runtime GL tex (R32F) rebuilt from quad verts; src `mc2srcdata/terrain/*.tga` | `gos_terrain_height_tex.cpp:38` | mission grid (≈128²/256²) | n/a (procedural) | terrain vert shader (sampler unit 11) | `terrain.cpp`/`quad.cpp` (mission `.pak`) |
 | **Static prop — geometry** (buildings ~2760, trees ~65, turrets ~111) | src `mc2srcdata/tgl/*.ase` (2,947); compiled `.tgl` → **`tgl.fst`** (33 MB) | `mclib/msl_load.cpp:365 LoadTGMultiShapeFromASE`; `bdactor.cpp:217/3391` | verts/tris in `.tgl` (`TG_TypeVertex` 28B `tgl.h:35`; `TG_TypeTriangle` 64B `tgl.h:121`) | n/a (geometry) | **`GpuStaticPropBatcher`** (`gos_static_prop_batcher.cpp:143`) | `BldgAppearanceType`/`TreeAppearanceType` (`bdactor.cpp`) |
-| **Static prop — textures** | deploy `data/tgl/{128,256,512,1024}/*.ktx2` (BC7) | `gos_static_prop_batcher.cpp:830/2435` (path) → `RenderCore/KtxLoader` | 128 base; **256/512/1024 tiers** (cook 2026-06-02) | **Yes** (src 512/1024 in `mc2-tgl.zip`) | GpuStaticPropBatcher | BldgAppearance |
+| **Static prop — textures** | deploy `data/tgl/{32,64,128}/*.ktx2` (the release ships tiers 32/64/128; tree atlases in 256/512/1024 are excluded, `tools/assets/pack_assets.py:1639-1645`) | `gos_static_prop_batcher.cpp:830/2435` (path) → `RenderCore/KtxLoader` | 128 base; 32/64/128 shipped tiers | **Yes** (no `mc2-tgl.zip` is produced; `scripts/build_release.sh` packs engine, gamedata, art and movies only) | GpuStaticPropBatcher | BldgAppearance |
 | **Mech — geometry** (13 src) | `mc2srcdata/tgl/*.ini`+`.ase`; only madcat deployed | `mclib/mech3d.cpp:239-387 init`; `gos_mech_batcher`; `GameAdapters/MechRenderAdapter.cpp:48` | verts via ASE `NUM_VERTEX` (`tgl.cpp:886`); 3 LODs, 25 anims | partial (4× archives) | `mech3d.cpp` (engine appearance) + `gos_mech_batcher` | `code/mech.cpp` BattleMech (game AI) |
-| **Mech — GLB import (Flea)** | rc1 `data/tgl/Flea.glb` + `Flea.mcasset.json`; src `mc2srcdata/tgl/flea.ase` | `mclib/msl.cpp LoadFromFile` → `[Import] Source=Flea` in mech ini; `mech3d.cpp` LOD0 override; opt-in switch `MC2_ASSIMP_MECH_IMPORT=1` (mech class only, default **OFF** — `mclib/mech3d.cpp` ~379-386, deliberately disabled; see note below) | GLB LOD0 (Assimp import); texture `data/tgl/128/fireantrgb.ktx2` (BC7, 512×512, AI-upscaled) | Yes (AI-upscaled src) | `mech3d.cpp` via `TG_TypeMultiShape` Assimp path | `code/mech.cpp` BattleMech |
+| **Mech — GLB import (Flea)** | rc1 `data/tgl/Flea.glb` + `Flea.mcasset.json`; src `mc2srcdata/tgl/flea.ase` | `mclib/msl.cpp LoadFromFile` → `[Import] Source=Flea` in mech ini; `mech3d.cpp` LOD0 override; switch `MC2_ASSIMP_MECH_IMPORT` (mech class only; gate-table default ON, kill switch `=0`; loose `[Import]` blocks are still honoured only with an explicit `=1` or a mod that declares the `imported_mechs` capability — `mclib/mech3d_type.cpp:77-85`; see note below) | GLB LOD0 (Assimp import); texture `data/tgl/128/fireantrgb.ktx2` (BC7, 512×512, AI-upscaled) | Yes (AI-upscaled src) | `mech3d.cpp` via `TG_TypeMultiShape` Assimp path | `code/mech.cpp` BattleMech |
 | **Building — GLB import (HangarGLB)** | rc1 `data/tgl/HangarGLB.glb` + `HangarGLB.mcasset.json`; src `mc2srcdata/tgl/hangar.ase` | `bdactor.cpp` `[Import] Source=HangarGLB`; LOD0 probe; positive load confirmed mc2_01 via ASSIMP_TRACE; kill switch `MC2_ASSIMP_IMPORT=0` | GLB LOD0; texture `data/tgl/128/a_hangar.ktx2` | No | `GpuStaticPropBatcher` / `BldgAppearanceType` | `bdactor.cpp BldgAppearanceType` |
 | **Mech — textures** | `mc2srcdata/textures/*.txm` (paint-hash) → `data/tgl/{tier}/*.ktx2` | `mech3d.cpp:1941 resetPaintScheme` → `txmmgr.cpp` | 128–1024 bucket; 27-bit paint instance | Yes (`art_4x_gpu`/BC7) | `txmmgr.cpp`; `RenderCore::MechVisualState` | BattleMech |
 | **Vehicles** (7 src) | `mc2srcdata/tgl/*.ini`+`.ase`, `objects/*.fit`; **not deployed in v0.4** | `mclib/gvactor.cpp:151 GVAppearanceType::init` (mirrors mech) | 3 LODs, 10 anims | — | `GVAppearance` (`gvactor.cpp`) | `code/gvehicl.cpp GroundVehicle` |
@@ -42,7 +42,7 @@
 
 **Non-mech GLB probe (bdactor/genactor/gvactor):** as of merge `fdb7c470`, `bdactor.cpp`, `genactor.cpp`, and `gvactor.cpp` all support `[Import] Source=<stem>` in the actor `.ini` to override LOD0 with a GLB loaded via Assimp. Only LOD0 is replaced; LOD1/LOD2 fall back to the legacy `.tgl` path. Kill switch: `MC2_ASSIMP_IMPORT=0` (`mclib/msl.cpp` ~452-458 — governs non-mech asset classes only, default **ON**). HangarGLB is the first production building to use this path.
 
-**Mech GLB import gate is separate and default-OFF:** unlike the non-mech classes above, mech geometry import (`mclib/mech3d.cpp` ~379-386) requires explicitly setting `MC2_ASSIMP_MECH_IMPORT=1` to opt in — it does NOT share the `MC2_ASSIMP_IMPORT` switch and is NOT on by default. This is deliberate: the only shipped opt-in mech (Flea, via `flea.ini` `[Import] Source="Flea"`) points at a broken Z-up GLB that renders the Fire Ant tipped 90deg, so mech `[Import]` blocks are ignored unless the gate is explicitly armed.
+**Mech GLB import has its own gate:** unlike the non-mech classes above, mech geometry import (`mclib/mech3d_type.cpp:77-85`) is controlled by `MC2_ASSIMP_MECH_IMPORT` (gate-table default ON, `=0` kills it) and does NOT share the `MC2_ASSIMP_IMPORT` switch. Validated imported-mech packages (match-data) always load; a loose `[Import]` block is honoured only with an explicit `MC2_ASSIMP_MECH_IMPORT=1` or a mod that declares the `imported_mechs` capability. This is deliberate: the only shipped opt-in mech (Flea, via `flea.ini` `[Import] Source="Flea"`) points at a broken Z-up GLB that renders the Fire Ant tipped 90deg, so mech `[Import]` blocks are ignored unless the gate is explicitly armed.
 
 **Mesh import does not cover animations.** The `[Import]`/`LoadFromFile` paths above only replace static geometry (LOD0 mesh); skeletal animation is a separate system. See [docs/modding-animations.md](modding-animations.md) for how to author/import animations.
 
@@ -121,10 +121,10 @@ Notes:
 - `tools/mc2texcook/mc2texcook.py` — single-file; presets albedo(sRGB), normal/orm/mask/emissive(UNORM).
 - `tools/mc2texcook/batch_cook.py` — batch tree cook (`--src --dst --preset --bc7 [--no-mips]`); cooks at **native** source res (no resize).
 - `tools/mc2texcook/cook_pbr_maps.py` — PBR material pack cook (albedo sRGB + normal UNORM + ORM UNORM → BC7 KTX2); target layout `gameassets/materials/<MaterialName>/`. Used for CorrugatedSteel006A.
-- `tools/mc2texcook/cook_tgl_tiers.py` — **multi-resolution tier cook** from the release `mc2-tgl.zip` → BC7 KTX2 into `data/tgl/{256,512,1024}`. Caps the longest edge per tier; **never upscales** (a 512 source in the 1024 tier stays 512). Example:
+- `tools/mc2texcook/cook_tgl_tiers.py` — **multi-resolution tier cook** (historical; the release no longer ships a `mc2-tgl.zip` or the 256/512/1024 tree tiers, only 32/64/128) from a tgl texture zip → BC7 KTX2 into `data/tgl/<tier>`. Caps the longest edge per tier; **never upscales** (a 512 source in the 1024 tier stays 512). Example:
   ```
   py -3 tools/mc2texcook/cook_tgl_tiers.py \
-      --zip <path-to>/mc2-tgl.zip \
+      --zip <path-to>/<tgl-textures>.zip \
       --deploy <install-dir>/data/tgl --tiers 256,512,1024 [--test]
   ```
 
@@ -141,7 +141,7 @@ resolution ladder; only tiers present on disk are offered.
 | Set | Upscaled sources | Cooked tiers deployed |
 |---|---|---|
 | Terrain colormaps | ✅ 4× burn-ins (release zips) | ✅ BC7 atlas (108→27 MB) |
-| **Static-prop tgl textures** | ✅ 512/1024 in `mc2-tgl.zip` | 128 base; **256/512/1024 cooked 2026-06-02** |
+| **Static-prop tgl textures** | 512/1024 upscales exist only in the dev archive (no `mc2-tgl.zip` ships) | 128 base; shipped tiers 32/64/128 |
 | Mech textures | ✅ 4× archives | partial (bucketed 128–1024) |
 | **Flea.glb mech** | AI-upscaled (`fireantrgb.ktx2`) from release_assets zip | ✅ BC7 512×512 deployed rc1 `data/tgl/128/` |
 | **HangarGLB.glb building** | Source `hangar.ase` | ✅ `a_hangar.ktx2` BC7 deployed rc1 `data/tgl/128/` |
@@ -152,8 +152,8 @@ resolution ladder; only tiers present on disk are offered.
 | VFX / fonts / heightmap / movies / audio | n/a | n/a |
 
 **Originals are 128².** Deployed `tgl/128` cooks were made from the 128 originals;
-the 512/1024 `.tga` in the release zips are prior **upscale results** (packaged into
-`mc2-tgl.zip`, not loose in the working tree).
+the 512/1024 `.tga` in the dev archive are prior **upscale results** (the release
+no longer packages them; there is no `mc2-tgl.zip`).
 
 ### Decision: in-game static-prop normal mapping SHELVED (2026-06-02)
 

@@ -1,6 +1,8 @@
 #include "../../GameOS/include/steady_ticks.h"
 #include "doctest.h"
 #include "platform_windows.h"
+#include <array>
+#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <type_traits>
@@ -9,6 +11,47 @@
 
 TEST_CASE("platform/user directory rejects an empty span") {
     CHECK_FALSE(mc2::platform::GetUserDataDirectory({}));
+}
+
+// Trigger: Platform/FileSystem.cpp GetUserDataDirectory / UserDirOverride, Gates MC2_USER_DIR.
+TEST_CASE("platform/MC2_USER_DIR replaces the per-user root, or falls back to the default") {
+    namespace fs = std::filesystem;
+    const auto setUserDir = [](const char* v) {
+#ifdef _WIN32
+        _putenv_s("MC2_USER_DIR", v);
+#else
+        setenv("MC2_USER_DIR", v, 1);
+#endif
+    };
+    const auto userDir = [] {
+        std::array<char, 1024> buf{};
+        REQUIRE(mc2::platform::GetUserDataDirectory(buf));
+        return std::string(buf.data());
+    };
+    setUserDir("");
+    const std::string normal = userDir();   // unset/empty: the profile-derived folder
+    const fs::path base = fs::temp_directory_path() / "mc2_user_dir_fixture";
+    fs::remove_all(base);
+    SUBCASE("set: that folder is used and created") {
+        const std::string want = (base / "profile").string();
+        setUserDir(want.c_str());
+        CHECK(userDir() == want);
+        CHECK(fs::is_directory(base / "profile"));
+    }
+    SUBCASE("relative path is ignored") {
+        setUserDir("relative/dir");
+        CHECK(userDir() == normal);
+        CHECK_FALSE(fs::exists("relative/dir"));
+    }
+    SUBCASE("uncreatable (a file in the way) falls back to the default") {
+        fs::create_directories(base);
+        std::ofstream(base / "blocker") << "x";
+        const std::string bad = (base / "blocker" / "sub").string();
+        setUserDir(bad.c_str());
+        CHECK(userDir() == normal);
+    }
+    setUserDir("");
+    fs::remove_all(base);
 }
 
 static_assert(std::is_same_v<PINT_PTR, INT_PTR*>);
@@ -139,6 +182,46 @@ TEST_CASE("platform/file handles and atomic replacement preserve bytes")
     CHECK(std::string(bytes, count) == "hello");
     REQUIRE(ReadFile(file.value, bytes, sizeof(bytes), &count, nullptr));
     CHECK(count == 0);
+}
+
+// The VFS and mod-index walks read type, size and time from ListDirectory instead of one QueryPath per entry: the listing has to
+// report exactly what the glob + per-path query did (same names, order, types, sizes and times), with or without a trailing slash.
+TEST_CASE("platform/ListDirectory matches GlobLooseFiles plus QueryPath per entry")
+{
+    namespace fs = std::filesystem;
+    const auto dir = fs::temp_directory_path() / ("mc2-listdir-" + std::to_string(GetCurrentProcessId()));
+    fs::create_directories(dir / "Sub dir" / "deeper");
+    struct Cleanup { fs::path dir; ~Cleanup() { std::error_code ec; fs::remove_all(dir, ec); } } cleanup{dir};
+    { std::ofstream out(dir / "b.txt", std::ios::binary); out << "abc"; }
+    { std::ofstream out(dir / "A.dat", std::ios::binary); }
+    { std::ofstream out(dir / ".modindex-cache", std::ios::binary); out << "x"; }
+    { std::ofstream out(dir / fs::path(u8"münze.fit"), std::ios::binary); out << std::string(70000, 'z'); }
+    { std::ofstream out(dir / "Sub dir" / "inner.tgl", std::ios::binary); out << "12345"; }
+
+    const std::string base = dir.string() + "/";
+    for (const std::string& query : {base, dir.string()}) {
+        const auto listed = mc2::platform::ListDirectory(query.c_str());
+        const auto names = mc2::platform::GlobLooseFiles(base.c_str(), "*");
+        REQUIRE(listed.size() == names.size());
+        REQUIRE(listed.size() == 5);
+        for (size_t i = 0; i < names.size(); ++i) {
+            CAPTURE(names[i]);
+            CHECK(listed[i].name == names[i]);
+            mc2::platform::PathInfo info{};
+            REQUIRE(mc2::platform::QueryPath((base + names[i]).c_str(), &info));
+            CHECK(listed[i].info.type == info.type);
+            CHECK(listed[i].info.size == info.size);
+            CHECK(listed[i].info.modified == info.modified);
+        }
+    }
+    const auto listed = mc2::platform::ListDirectory(base.c_str());
+    const auto sub = std::find_if(listed.begin(), listed.end(), [](const auto& e) { return e.name == "Sub dir"; });
+    REQUIRE(sub != listed.end());
+    CHECK(sub->info.type == mc2::platform::PathType::Directory);
+    const auto big = std::find_if(listed.begin(), listed.end(), [](const auto& e) { return e.name.ends_with("nze.fit"); });
+    REQUIRE(big != listed.end());
+    CHECK(big->info.size == 70000);
+    CHECK(mc2::platform::ListDirectory((base + "missing/").c_str()).empty());
 }
 
 TEST_CASE("platform/S_strcmp and S_strncmp order both ways (vehicle-chassis false positive)")

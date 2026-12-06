@@ -305,3 +305,44 @@ def test_tracked_repository_is_clean():
             with path.open("rb") as stream:
                 violations.extend(guard._inspect(name, stream))
     assert not violations, "Tracked asset hits (do not delete or binary-allowlist):\n" + "\n".join(violations)
+
+
+def test_stock_pak_executable_is_pinned_to_stock_pak_and_hash(tmp_path, monkeypatch):
+    import hashlib
+    payload = b"synthetic stock tool"
+    member = "data/missions/warriors/tool.exe"
+    monkeypatch.setattr(guard, "STOCK_PAK_EXECUTABLES", {member: hashlib.sha256(payload).hexdigest()})
+    pack = tmp_path / "p.mc2pak"
+    outer = tmp_path / "release.zip"
+    for pak_path, body, rejected in (
+        ("paks/stock.mc2pak", payload, False),
+        ("paks/stock.mc2pak", b"different bytes", True),
+        ("paks/loose.mc2pak", payload, True),
+        ("mods/example/stock.mc2pak", payload, True),
+    ):
+        with zipfile.ZipFile(pack, "w") as archive:
+            archive.writestr("mc2pak.json", "{}")
+            archive.writestr(member, body)
+        with zipfile.ZipFile(outer, "w") as archive:
+            archive.write(pack, pak_path)
+        violations = guard.scan(outer)
+        assert any("unapproved executable" in v for v in violations) == rejected, (pak_path, violations)
+
+
+@pytest.mark.parametrize("name", [
+    "data/model_overrides/island_tree_02/lod0.glb", "data/model_overrides/cooked/model-0123456789abcdef.mci",
+    "cache/content-model/trees-cook.json", "cache/veg-population/veg-1.vpb", "data/x/veg-1.vpb"])
+def test_tree_models_caches_and_vegetation_blobs_are_rejected(tmp_path, name):
+    archive = tmp_path / "a.zip"
+    with zipfile.ZipFile(archive, "w") as out:
+        out.writestr(name, b"payload")
+    assert any("not shipped" in item for item in guard.scan(archive)), name
+    assert_rejected(tmp_path / "tree", name)
+
+
+def test_empty_model_override_list_and_mod_glbs_are_allowed(tmp_path):
+    archive = tmp_path / "a.zip"
+    with zipfile.ZipFile(archive, "w") as out:
+        out.writestr("data/model_overrides/models.json", b'{"overrides": []}\n')
+        out.writestr("mods/some-campaign/data/model_overrides/mech.glb", b"x")
+    assert not [item for item in guard.scan(archive) if "not shipped" in item]

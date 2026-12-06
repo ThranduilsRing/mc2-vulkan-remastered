@@ -213,6 +213,7 @@ constexpr std::string_view kPlayerEnv[] = {
     "MC2_PROJECTILE_SPEED_MULT",
     "MC2_UNIT_DEFINITION_SOURCE",
     "MC2_UNIT_PROFILE_DATA",
+    "MC2_USER_DIR",   // isolated profile for release testing / portable installs: must work in a player-style run
     "MC2_WIDTH",
     "MC2_WINDOWED",
 };

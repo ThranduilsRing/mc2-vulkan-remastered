@@ -30,10 +30,12 @@
 #include "Gates/gate_cold.h"
 #include "Gates/gate_name.h"
 
+#include <atomic>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <string>
+#include <thread>
 
 #ifdef _WIN32
 #include <direct.h>   // _mkdir / _rmdir
@@ -224,6 +226,82 @@ TEST_CASE("active mod override wins over loose base data (mods/ resolution order
 
 	// cleanup
 	removeLooseTree();
+	removeModTree();
+	_putenv_s(kEnvRebuildCache, "");
+}
+
+TEST_CASE("a mod mount publishes its layer set in one step: one index invalidation per mount")
+{
+	// A worker's lookup during a mount must see the previous layer set, never a half-built one: the mount builds off to the side
+	// and swaps under the index lock, so the merged index is invalidated exactly once (it was invalidated before and after).
+	_putenv_s(kEnvRebuildCache, "1");
+	buildModTree();
+	setActiveMod(kModId);
+	const auto before = mc2::vfs::generation();
+	InitModSearchPaths(kModsRoot);
+	CHECK(mc2::vfs::generation() == before + 1);
+	REQUIRE(LookupModOwner(kRelDataPath) != nullptr);
+	CHECK(strcmp(LookupModOwner(kRelDataPath), kModId) == 0);
+
+	setActiveMod(nullptr);
+	const auto stock = mc2::vfs::generation();
+	InitModSearchPaths(kModsRoot);
+	CHECK(mc2::vfs::generation() == stock + 1);
+	CHECK(LookupModOwner(kRelDataPath) == nullptr);
+
+	removeModTree();
+	_putenv_s(kEnvRebuildCache, "");
+}
+
+TEST_CASE("a worker's lookups stay consistent while the main thread remounts mod layers")
+{
+	// A loader worker resolves through the merged index and the mod-layer accessors while the main thread switches layers: every
+	// answer comes from one whole layer set (the mod's file or none), and each mount still invalidates the index exactly once.
+	_putenv_s(kEnvRebuildCache, "1");
+	buildModTree();
+	setActiveMod(nullptr);
+	InitModSearchPaths(kModsRoot);
+
+	std::atomic<bool> stop{false};
+	std::atomic<int> lookups{0}, torn{0};
+	std::thread worker([&] {
+		while (!stop.load()) {
+			const auto chain = mc2::vfs::candidates(mc2::vfs::key(kRelDataPath));
+			if (!chain.empty() && chain[0].provider == mc2::vfs::Provider::Mod && chain[0].mountName != kModId) torn.fetch_add(1);
+			const char *owner = LookupModOwner(kRelDataPath);
+			const std::string ownerCopy = owner ? owner : "";
+			if (!ownerCopy.empty() && ownerCopy != kModId) torn.fetch_add(1);
+			const auto source = ResolveModFileSource(kRelDataPath);
+			if (source.path && source.path->find(kModId) == std::string::npos) torn.fetch_add(1);
+			const char *absolute = LookupModAbsolutePath(kRelDataPath);
+			if (absolute && !std::string(absolute).ends_with("entry.txt")) torn.fetch_add(1);
+			(void)LookupModPriority(kRelDataPath);
+			(void)ModOwnerHasCapability(kRelDataPath, "equipment_add");
+			lookups.fetch_add(1);
+		}
+	});
+	constexpr int kMounts = 12;
+	// The worker's own index rebuilds bump the generation too: each mount advances it by at least one, and with one invalidation
+	// per mount the worker rebuilds at most once per mount (plus once for the layer set already published).
+	bool eachMountBumps = true;
+	const auto start = mc2::vfs::generation();
+	for (int i = 0; i < kMounts; ++i) {
+		setActiveMod(i % 2 == 0 ? kModId : nullptr);
+		const auto before = mc2::vfs::generation();
+		InitModSearchPaths(kModsRoot);
+		eachMountBumps = eachMountBumps && mc2::vfs::generation() >= before + 1;
+	}
+	stop.store(true);
+	worker.join();
+	const auto total = mc2::vfs::generation() - start;
+
+	CHECK(eachMountBumps);
+	CHECK(total >= static_cast<uint64_t>(kMounts));
+	CHECK(total <= static_cast<uint64_t>(2 * kMounts + 1));
+	CHECK(lookups.load() > 0);
+	CHECK(torn.load() == 0);
+	setActiveMod(nullptr);
+	InitModSearchPaths(kModsRoot);
 	removeModTree();
 	_putenv_s(kEnvRebuildCache, "");
 }

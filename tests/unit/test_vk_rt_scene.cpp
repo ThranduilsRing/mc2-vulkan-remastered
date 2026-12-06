@@ -67,6 +67,42 @@ TEST_CASE("rt scene: sun consumer coexists with selftest and excludes unsafe cas
     CHECK(sunPropEligible(records[1].flags, true));
 }
 
+TEST_CASE("rt scene: a live rigid leaf is traced once its type holds a BLAS, else the raster map casts it") {
+    // fog-shadow-fix-3: the turret's live-only types never reached the static snapshot, so they had no BLAS and cast only into the
+    // coarse raster map. Each such type is asked for once; until it is built (or if it is refused) the raster map keeps casting it.
+    CHECK(liveLeafTraceable(0, true));
+    CHECK(liveLeafTraceable(1, true));
+    CHECK_FALSE(liveLeafTraceable(0, false));      // no BLAS yet: raster
+    CHECK_FALSE(liveLeafTraceable(4, true));       // alpha-tested sway leaf: raster, like the static sun set
+    CHECK(liveTypeWanted(0, false, false));        // the first sighting of a live-only type asks for its BLAS
+    CHECK_FALSE(liveTypeWanted(0, false, true));   // asked once per map: a refused build is not retried every frame
+    CHECK_FALSE(liveTypeWanted(0, true, false));   // already built
+    CHECK_FALSE(liveTypeWanted(4, false, false));  // a sway leaf never enters the movers TLAS
+    // Every leaf is either traced or raster-cast: the two rules never both refuse a non-sway leaf that holds a BLAS.
+    for (uint32_t flags : {0u, 1u, 2u, 4u, 5u})
+        for (bool blas : {false, true}) {
+            const bool traced = liveLeafTraceable(flags, blas);
+            CHECK(traced == (blas && (flags & 4u) == 0));
+        }
+}
+
+TEST_CASE("rt scene: live props are their own movers-TLAS mask so the sun gives them the penumbra ring and mechs one hard ray") {
+    // rt_sun_shadow.glsl traces mask 0x02 with one ray (mechs, owner 11-28) and mask 0x20 with the 16-ray ring (a turret's soft edge,
+    // like the static props); the fog's hard ray uses 0x22.
+    CHECK(kMaskMover == 0x02);
+    CHECK(kMaskLiveProp == 0x20);
+    CHECK((kMaskLiveProp & (kMaskStatic | kMaskMover | kMaskSunProp | kMaskCutout | kMaskTree)) == 0);
+    // sunMoversPresent: bit 1 mechs, bit 2 live props; each ray kind skips its traversal when its set is empty.
+    CHECK(sunMoversPresentBits(false, true, 3, 3) == 0u);                                   // no TLAS: nothing to trace
+    CHECK(sunMoversPresentBits(true, true, 0, 0) == (kSunMoversMech | kSunMoversLiveProp)); // a dirty TLAS may hold either
+    CHECK(sunMoversPresentBits(true, false, 2, 0) == kSunMoversMech);
+    CHECK(sunMoversPresentBits(true, false, 0, 5) == kSunMoversLiveProp);
+    CHECK(sunMoversPresentBits(true, false, 1, 1) == (kSunMoversMech | kSunMoversLiveProp));
+    CHECK(sunMoversPresentBits(true, false, 0, 0) == 0u);
+    CHECK(sunMoversPresentBits(true, false, 1, 0, true) == (kSunMoversMech | kSunMoversNight));   // night: mechs are skipped by the mech-class ray
+    CHECK(sunMoversPresentBits(true, false, 0, 0, true) == 0u);                                    // night alone never turns the traversal on
+}
+
 TEST_CASE("rt scene: the alpha-cut set is its own instance mask, disjoint from the opaque prop set") {
     CHECK(kMaskSunProp == 0x04);
     CHECK(kMaskCutout == 0x08);

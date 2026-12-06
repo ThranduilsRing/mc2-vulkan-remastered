@@ -6,6 +6,10 @@
 #include "../../GuiRuntime/PlayerFrontEnd.h"
 #include "Gates/gate_cold.h"   // str<>()
 #include "Gates/render_options_publish.h"
+#include "RenderCore/DisplayFit.h"
+#include "gos_render.h"
+#include <SDL3/SDL.h>
+#include <vector>
 
 
 // Set the DPI policy before SDL starts the video subsystem, which applies it to the process.
@@ -219,6 +223,31 @@ void initResolutionFromConfig() {
 
                 if (foundW > 0) Environment.screenWidth  = foundW;
                 if (foundH > 0) Environment.screenHeight = foundH;
+
+                // A saved size the display cannot show (4096x2160 on a 3840x2160 desktop) runs at the largest size that fits.
+                // options.cfg is left alone; only the options screen's Save writes it. The window opens on the primary display.
+                if (!gos_UnattendedRunRequested() && !SmokeMode::state().enabled && !SmokeMode::state().headless &&
+                    SDL_InitSubSystem(SDL_INIT_VIDEO))
+                {
+                    const SDL_DisplayMode* dm = SDL_GetDesktopDisplayMode(SDL_GetPrimaryDisplay());
+                    if (dm && dm->w > 0 && dm->h > 0)
+                    {
+                        std::vector<mc2::displayfit::Mode> offered;
+                        int nModes = 0;
+                        SDL_DisplayMode** modes = SDL_GetFullscreenDisplayModes(SDL_GetPrimaryDisplay(), &nModes);
+                        for (int i = 0; modes && i < nModes; ++i) offered.push_back({ modes[i]->w, modes[i]->h, 0 });
+                        SDL_free(modes);
+                        const auto pick = mc2::displayfit::chooseStartup(Environment.screenWidth, Environment.screenHeight, offered, dm->w, dm->h);
+                        if (pick.fellBack)
+                        {
+                            mc2::fmt::print_out("[RESOLUTION] saved {:d}x{:d} is not available on this display ({:d}x{:d}); running {:d}x{:d} (options.cfg unchanged)\n",
+                                mc2::fmt::as_i32(Environment.screenWidth), mc2::fmt::as_i32(Environment.screenHeight),
+                                mc2::fmt::as_i32(dm->w), mc2::fmt::as_i32(dm->h), mc2::fmt::as_i32(pick.w), mc2::fmt::as_i32(pick.h));
+                            Environment.screenWidth = pick.w;
+                            Environment.screenHeight = pick.h;
+                        }
+                    }
+                }
                 if (foundFS)    Environment.fullScreen   = fullscreenVal ? 1 : 0;
 
                 mc2::fmt::print_out("[RESOLUTION] Pre-window: {:d}x{:d} fullscreen={:d} (from options.cfg)\n", mc2::fmt::as_i32(Environment.screenWidth), mc2::fmt::as_i32(Environment.screenHeight), mc2::fmt::as_i32(Environment.fullScreen));

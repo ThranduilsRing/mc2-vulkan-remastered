@@ -1,0 +1,11 @@
+{
+  "schema_v": 1,
+  "mission": "mc2_10",
+  "_note": "largest shallow-pond lift spots (shore-blotch-1): the lift must not change shoreline or water here",
+  "bookmarks": [
+    {"name": "pond_a_top", "pos": [6755, -7013, 140], "rot": 0.0, "proj": 80.0, "alt": 500.0, "covers": ["water", "shoreline"]},
+    {"name": "pond_a_low", "pos": [6755, -7013, 140], "rot": -90.0, "proj": 18.0, "alt": 260.0, "covers": ["water", "shoreline"]},
+    {"name": "pond_b_top", "pos": [3355, -3216, 140], "rot": 0.0, "proj": 80.0, "alt": 500.0, "covers": ["water", "shoreline"]},
+    {"name": "pond_b_low", "pos": [3355, -3216, 140], "rot": -90.0, "proj": 18.0, "alt": 260.0, "covers": ["water", "shoreline"]}
+  ]
+}

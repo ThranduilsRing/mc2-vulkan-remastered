@@ -215,7 +215,7 @@ bool ktxLoadRgba8(const char* path, KtxImage& out)
 
 bool ktxDecodeBlocksToRgba8(const KtxImage& img, int level,
                          std::vector<uint8_t>& outRgba,
-                         int* outW, int* outH)
+                         int* outW, int* outH, uint32_t layer)
 {
     const bool bc1 = img.vkFormat >= 131 && img.vkFormat <= 134;
     const bool bc3 = img.vkFormat == 137 || img.vkFormat == 138;
@@ -229,7 +229,7 @@ bool ktxDecodeBlocksToRgba8(const KtxImage& img, int level,
     const uint32_t h = std::max(1u, static_cast<uint32_t>(img.height) >> level);
     const uint32_t blocksWide = (w + 3u) / 4u, blocksHigh = (h + 3u) / 4u;
     const uint64_t levelBytes = static_cast<uint64_t>(blocksWide) * blocksHigh * bs;
-    const uint64_t levelOffset = img.mipByteOffsets[level];
+    const uint64_t levelOffset = img.mipByteOffsets[level] + static_cast<uint64_t>(layer) * levelBytes;
     if (levelOffset > img.pixels.size() || levelBytes > img.pixels.size() - levelOffset) return false;
     const uint8_t* src = img.pixels.data() + levelOffset;
 

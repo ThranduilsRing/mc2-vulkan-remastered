@@ -673,7 +673,7 @@ void BldgAppearanceType::setAnimation (TG_MultiShapePtr shape, DWORD animationNu
 void TreeAppearanceType::init (mc2::czstring fileName)
 {
     ZoneScopedN("terrainObjects.treeType");
-	updatedTrees = mc2::options::current().updatedTrees;
+	updatedTrees = updatedTreesActive();
 	loadInstanceObserved = false;
 	textureBindings.clear();
 	AppearanceType::init(fileName);

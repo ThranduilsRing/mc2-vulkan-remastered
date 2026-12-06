@@ -76,3 +76,22 @@ TEST_CASE("ravine weathering: only blocked cells move, passable cell centres kee
     CHECK(worstPassable < 0.5f);
     CHECK(maxMoved > 30.0f);   // the staircase inside the blocked band really is reshaped
 }
+
+TEST_CASE("visual smooth: a shallow isolated pond is lifted, the sea and a deep lake stay")
+{
+    const int V = 40;
+    const float water = 350.0f;
+    std::vector<float> h(static_cast<size_t>(V) * V, 380.0f);
+    auto at = [&](int x, int y) -> float& { return h[static_cast<size_t>(x) + static_cast<size_t>(y) * V]; };
+    for (int y = 0; y < V; ++y) at(0, y) = at(1, y) = 300.0f;   // sea touching the grid edge
+    at(20, 20) = 348.0f;                                          // the mc2_01 beach: one vertex 2 wu under the plane
+    at(20, 21) = 350.0f;
+    for (int y = 30; y < 34; ++y) for (int x = 30; x < 34; ++x) at(x, y) = 200.0f;   // 16 vertices but 150 wu deep: a real lake
+    const std::vector<float> before = h;
+    CHECK(mc2terrain::fillShallowPonds(h, V, water) > 0);
+    CHECK(at(20, 20) > water);
+    CHECK(at(20, 21) > water);
+    CHECK(at(0, 5) == before[static_cast<size_t>(0) + 5u * V]);
+    CHECK(at(31, 31) == 200.0f);
+    CHECK(at(10, 10) == 380.0f);
+}

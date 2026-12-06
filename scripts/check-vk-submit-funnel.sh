@@ -17,7 +17,7 @@ from vk_ownership_ledger import blank
 calls = re.compile(r'\b(?:vkCreate\w*Pipelines\w*|vkCmdBindPipeline)\s*\(')
 errors = []
 for path in Path("GameOS/gameos").rglob("*"):
-    if path.suffix not in {".cpp", ".h"} or path == Path("GameOS/gameos/vk_render_infra.cpp"):
+    if path.suffix not in {".cpp", ".h"} or path in (Path("GameOS/gameos/vk_render_infra.cpp"), Path("GameOS/gameos/vk_pipeline_warm.cpp")):
         continue
     text = path.read_text(encoding="utf-8")
     if not calls.search(text):

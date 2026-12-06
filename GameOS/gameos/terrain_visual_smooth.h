@@ -238,4 +238,53 @@ inline std::optional<std::vector<float>> buildSmoothedVisualHeight(const float* 
     return h;
 }
 
+// A beach basin that dips a hair below the water plane without joining the sea (mc2_01 airfield beach: one vertex 2 wu under
+// the plane) draws as a faceted water sliver, a cut-out in the shore foam and a stray foam wedge on dry sand. The sea is
+// every below-water component that touches the grid edge or spans more than kPondMaxVerts vertices; a smaller, shallow
+// component is a cook artefact, not a lake, so it and its 8-neighbours are lifted to just above the plane.
+// RENDER-ONLY: the gameplay height is never touched. Returns the number of vertices lifted.
+inline size_t fillShallowPonds(std::vector<float>& h, int V, float waterElev)
+{
+    constexpr size_t kPondMaxVerts = 16;
+    constexpr float kPondMaxDepth = 8.0f;
+    if (V < 3 || h.size() != static_cast<size_t>(V) * V) return 0;
+    const float lift = waterElev + 1.0f;
+    std::vector<unsigned char> seen(h.size(), 0);
+    std::vector<size_t> comp, stack;
+    size_t lifted = 0;
+    for (size_t start = 0; start < h.size(); ++start) {
+        if (seen[start] || !(h[start] < waterElev)) continue;
+        comp.clear(); stack.assign(1, start); seen[start] = 1;
+        bool big = false;
+        float minH = h[start];
+        while (!stack.empty()) {
+            const size_t i = stack.back(); stack.pop_back();
+            if (comp.size() <= kPondMaxVerts) comp.push_back(i); else big = true;
+            const int x = static_cast<int>(i % V), y = static_cast<int>(i / V);
+            big = big || x == 0 || y == 0 || x == V - 1 || y == V - 1;
+            minH = std::min(minH, h[i]);
+            for (int dy = -1; dy <= 1; ++dy)
+                for (int dx = -1; dx <= 1; ++dx) {
+                    const int nx = x + dx, ny = y + dy;
+                    if ((dx == 0 && dy == 0) || nx < 0 || ny < 0 || nx >= V || ny >= V) continue;
+                    const size_t j = static_cast<size_t>(nx) + static_cast<size_t>(ny) * V;
+                    if (seen[j] || !(h[j] < waterElev)) continue;
+                    seen[j] = 1; stack.push_back(j);
+                }
+        }
+        if (big || comp.size() > kPondMaxVerts || waterElev - minH > kPondMaxDepth) continue;
+        for (const size_t i : comp) {
+            const int x = static_cast<int>(i % V), y = static_cast<int>(i / V);
+            for (int dy = -1; dy <= 1; ++dy)
+                for (int dx = -1; dx <= 1; ++dx) {
+                    const int nx = x + dx, ny = y + dy;
+                    if (nx < 0 || ny < 0 || nx >= V || ny >= V) continue;
+                    float& v = h[static_cast<size_t>(nx) + static_cast<size_t>(ny) * V];
+                    if (std::exchange(v, std::max(v, lift)) < lift) ++lifted;
+                }
+        }
+    }
+    return lifted;
+}
+
 } // namespace mc2terrain

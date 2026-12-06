@@ -557,8 +557,12 @@ void ControlGui::renderVideoImGui()
 	const float lh = Environment.screenHeight > 0 ? static_cast<float>(Environment.screenHeight) : 600.0f;
 	const float sx = static_cast<float>(bw) / lw;
 	const float sy = static_cast<float>(bh) / lh;
-	auto AX = [&]( float ax ){ return bx + ax * sx; };
-	auto AY = [&]( float ay ){ return by + ay * sy; };
+	// Frame chrome and movie share the corner shift so they stay registered.
+	const mc2::CornerShift cs = videoPanelCornerShift();
+	const float shiftX = cs.fx * static_cast<float>(Environment.drawableWidth);
+	const float shiftY = cs.fy * static_cast<float>(Environment.drawableHeight);
+	auto AX = [&]( float ax ){ return bx + ax * sx + shiftX; };
+	auto AY = [&]( float ay ){ return by + ay * sy + shiftY; };
 
 	ImGui::SetNextWindowPos( ImVec2( static_cast<float>(bx), static_cast<float>(by) ) );
 	ImGui::SetNextWindowSize( ImVec2( static_cast<float>(bw), static_cast<float>(bh) ) );

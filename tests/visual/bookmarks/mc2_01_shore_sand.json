@@ -1,0 +1,11 @@
+{
+  "schema_v": 1,
+  "mission": "mc2_01",
+  "_note": "SHORELINE-SAND-1 proof poses on the mc2_01 airfield beach: owner crop view, whole-beach pull-back, low angle along the shore, low angle across it.",
+  "bookmarks": [
+    {"name": "sand_owner_top", "pos": [2650.0, -200.0, 410.9], "rot": 0.0, "proj": 80.0, "alt": 500.0, "covers": ["shoreline", "sand"]},
+    {"name": "sand_pullback", "pos": [2700.0, -280.0, 410.9], "rot": 0.0, "proj": 45.0, "alt": 1100.0, "covers": ["shoreline", "sand"]},
+    {"name": "sand_low_along", "pos": [2700.0, -250.0, 410.9], "rot": -90.0, "proj": 18.0, "alt": 260.0, "covers": ["shoreline", "sand"]},
+    {"name": "sand_low_across", "pos": [2700.0, -250.0, 410.9], "rot": 0.0, "proj": 14.0, "alt": 200.0, "covers": ["shoreline", "sand"]}
+  ]
+}

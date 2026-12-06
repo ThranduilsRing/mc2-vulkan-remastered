@@ -468,6 +468,16 @@ static void updateAndRenderFormationLine( Camera* eye )
 
 extern const char* extractMoverHudStatus(Mover* mover);
 
+mc2::CornerShift ControlGui::videoPanelCornerShift()
+{
+	int bx = 0, by = 0, bw = Environment.drawableWidth, bh = Environment.drawableHeight;
+	gos_ComputeHudCanvasBox( Environment.drawableWidth, Environment.drawableHeight, &bx, &by, &bw, &bh );
+	mc2::VisibleFractions vis{ 0.0f, 0.0f, 1.0f, 1.0f };
+	gos_GetVisibleRectFractions( &vis.left, &vis.top, &vis.right, &vis.bottom );
+	return mc2::videoPanelCornerShift( vis, static_cast<float>(bx), static_cast<float>(by), static_cast<float>(bw),
+		static_cast<float>(bh), static_cast<float>(Environment.drawableWidth), static_cast<float>(Environment.drawableHeight) );
+}
+
 void ControlGui::extractHudSnapshot()
 {
     latchResults();   // the last draw finished and no tick is in flight: resultsDone on the worker reads this
@@ -764,9 +774,13 @@ void ControlGui::render( bool bPaused )
 			renderVideoImGui();
 		else
 		{
+			// Frame and video quad move together to the top-right corner of the visible area.
+			const mc2::CornerShift cs = videoPanelCornerShift();
+			gos_SetHudPostOffset( cs.fx, cs.fy );
 			for ( int i = 0; i < videoInfoCount; i++ )
 				videoInfos[i].render();
 			bMovie->render();
+			gos_SetHudPostOffset( 0.0f, 0.0f );
 		}
 	}
 

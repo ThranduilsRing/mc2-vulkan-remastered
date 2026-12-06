@@ -25,7 +25,6 @@ sys.path.insert(0, str(REPO / "scripts"))
 import release_asset_guard  # noqa: E402
 import test_release_zip_install as zip_install  # noqa: E402
 
-ENGINE_ZIP = "mc2-remastered-engine.zip"
 ENGINE_TARBALL = "mc2-linux-x86_64.tar.gz"
 BUNDLE_TARBALL = "mc2-linux-x86_64-bundle.tar.gz"
 # Windows-only engine zip members: binaries, runtime DLLs, launchers and the Windows player guides.
@@ -36,9 +35,29 @@ EDITOR_LAUNCHER = '#!/bin/sh\nset -eu\ncd -- "$(dirname -- "$0")"\nexec "./Missi
 MIN_ELF = b"\x7fELF"
 
 
+SPV_MANIFEST = "shaders/vulkan/SPV-MANIFEST.txt"
+STOCK_PAK = "paks/stock.mc2pak"
+
+
 def is_elf(path: Path) -> bool:
+    """An x86-64 Linux executable: ELF magic, class 64, little-endian, e_machine EM_X86_64."""
     with path.open("rb") as stream:
-        return stream.read(4) == MIN_ELF
+        head = stream.read(20)
+    return len(head) == 20 and head[:4] == MIN_ELF and head[4] == 2 and head[5] == 1 and head[18:20] == b"\x3e\x00"
+
+
+def lf_bytes(data: bytes) -> bytes:
+    """Shell scripts and notes ship with LF endings whatever host cuts the tarball."""
+    return data.replace(b"\r\n", b"\n")
+
+
+def expected_shaders(zip_dir: Path) -> list[str]:
+    """The .spv names the build produced, from the manifest release zips carry; a missing manifest fails closed."""
+    for archive in sorted(zip_dir.glob("*.zip")):
+        with zipfile.ZipFile(archive) as package:
+            if SPV_MANIFEST in package.namelist():
+                return sorted(zip_install.parse_spv_manifest(package.read(SPV_MANIFEST).decode("utf-8")))
+    raise SystemExit(f"[linux-release] no {SPV_MANIFEST} in the release zips in {zip_dir}")
 
 
 def copy_zip(archive: Path, stage: Path, skip) -> int:
@@ -59,13 +78,30 @@ def copy_zip(archive: Path, stage: Path, skip) -> int:
     return count
 
 
+def is_data(name: str) -> bool:
+    """Game data that Windows and Linux share; the default Magic packs under mods/ ship with the engine."""
+    return name.startswith(("data/", "paks/", "art/")) or (name.startswith("mods/") and not name.startswith("mods/magic-"))
+
+
+def zip_names(archive: Path) -> list[str]:
+    with zipfile.ZipFile(archive) as package:
+        return [m.filename.replace("\\", "/") for m in package.infolist() if not m.is_dir()]
+
+
+def data_zips(zip_dir: Path) -> list[Path]:
+    """Every zip that carries shared data, in the Windows install order (known names first, any other layout after)."""
+    known = {name: index for index, (name, _, _) in enumerate(zip_install.archive_order(zip_dir))}
+    zips = [z for z in zip_dir.glob("*.zip") if any(is_data(n) for n in zip_names(z))]
+    return sorted(zips, key=lambda z: (known.get(z.name, len(known)), z.name))
+
+
 def engine_skip(name: str) -> bool:
     # shaders ship from the Linux install so they stay with their executable
     return (name.lower().endswith(WINDOWS_ONLY_SUFFIXES) or name in WINDOWS_ONLY_NAMES
             or name.startswith("shaders/"))
 
 
-def stage_linux_files(stage: Path, install: Path, editor: Path | None) -> None:
+def stage_linux_files(stage: Path, install: Path, editor: Path | None, shaders: list[str]) -> None:
     import shutil
     for name in ("mc2", "crashpad_handler"):
         source = install / name
@@ -73,27 +109,46 @@ def stage_linux_files(stage: Path, install: Path, editor: Path | None) -> None:
             raise SystemExit(f"[linux-release] missing or non-ELF {source}")
         shutil.copyfile(source, stage / name)
     spirv = sorted((install / "shaders" / "vulkan").glob("*.spv"))
-    if not spirv or any(item.stat().st_size == 0 for item in spirv):
-        raise SystemExit(f"[linux-release] missing baked Vulkan SPIR-V in {install / 'shaders' / 'vulkan'}")
+    have = {item.name for item in spirv}
+    absent = [name for name in shaders if name not in have]
+    empty = [item.name for item in spirv if item.stat().st_size == 0]
+    if not spirv or absent or empty:
+        raise SystemExit(f"[linux-release] Linux SPIR-V in {install / 'shaders' / 'vulkan'} is incomplete: "
+                         f"{len(absent)} missing ({', '.join(absent[:5])}), {len(empty)} empty ({', '.join(empty[:5])})")
     (stage / "shaders" / "vulkan").mkdir(parents=True, exist_ok=True)
     for item in spirv:
         shutil.copyfile(item, stage / "shaders" / "vulkan" / item.name)
-    shutil.copyfile(REPO / "scripts" / "run-mc2-linux.sh", stage / "run-mc2")
+    (stage / "run-mc2").write_bytes(lf_bytes((REPO / "scripts" / "run-mc2-linux.sh").read_bytes()))
     for name in ("CREDITS.txt", "EULA.txt", "license.txt", "LICENSES.md", "THIRD_PARTY_NOTICES.md", "THIRD_PARTY_NOTICES.txt"):
         shutil.copyfile(REPO / name, stage / name)
     shutil.copytree(REPO / "licenses", stage / "licenses", dirs_exist_ok=True)
+    (stage / "icons").mkdir(exist_ok=True)   # the engine sets the window icon from icons/mc2.png (gos_render.cpp)
+    shutil.copyfile(REPO / "res" / "icons" / "mc2.png", stage / "icons" / "mc2.png")
     if editor:
         shutil.copyfile(editor, stage / "Mission Editor Shell")
-        (stage / "run-editor").write_text(EDITOR_LAUNCHER, encoding="utf-8")
+        (stage / "run-editor").write_bytes(lf_bytes(EDITOR_LAUNCHER.encode("utf-8")))
 
 
 def write_install_notes(stage: Path, zip_dir: Path, bundled: bool) -> None:
-    order = [name for name, _, _ in zip_install.archive_order(zip_dir) if name != ENGINE_ZIP and (zip_dir / name).is_file()]
-    data = "\n".join(f"   unzip -o {name}" for name in order) if order else "   (no data archives were found next to this build)"
-    template = (REPO / "INSTALL-LINUX.txt").read_text(encoding="utf-8")
+    order = [z.name for z in data_zips(zip_dir)]
+    # A release zip may also carry Windows binaries; the Linux install keeps only the shared data from it.
+    def unzip(name: str) -> str:
+        return f"   unzip -o {name} 'data/*' 'paks/*' 'mods/*' 'art/*'"
+
+    base = [name for name in order if "campaigns" not in name]
+    optional = [name for name in order if "campaigns" in name]
+    data = "\n".join(map(unzip, base)) if order else "   (no data archives were found next to this build)"
+    if optional:   # the community campaigns are optional downloads, as in the Windows release
+        data += ("\n\n   Optional: the community campaigns. Download and extract them too if you want them:\n"
+                 + "\n".join(map(unzip, optional)))
+    data += "\n\n   Check each download first:  sha256sum -c SHA256SUMS.txt --ignore-missing"
+    template = (REPO / "INSTALL-LINUX.txt").read_bytes().decode("utf-8")
     where = ("This tarball already contains the game data; skip step 2." if bundled else
-             "Extract the shared data archives, in this order, into the same folder:\n" + data)
-    (stage / "INSTALL-LINUX.txt").write_text(template.replace("@DATA_STEP@", where), encoding="utf-8")
+             "Extract the shared data archives, in this order, into the same folder (change the zip names to where you\n"
+             "   saved them, e.g. ~/Downloads/mc2-base-pt1.zip; the campaign zips are optional):\n" + data +
+             "\n\n   unzip prints \"caution: filename not matched\" for a pattern a part does not contain (and exits with 11)."
+             "\n   That is normal; the files that do match are still extracted.")
+    (stage / "INSTALL-LINUX.txt").write_bytes(lf_bytes(template.replace("@DATA_STEP@", where).encode("utf-8")))
 
 
 def tar_stage(stage: Path, out: Path) -> list[tuple[str, int, str]]:
@@ -131,25 +186,30 @@ def main() -> int:
     parser.add_argument("--bundle-data", action="store_true", help="also unpack every shared data zip (a self-contained install)")
     args = parser.parse_args()
 
-    engine = args.zip_dir / ENGINE_ZIP
-    if not engine.is_file():
-        raise SystemExit(f"[linux-release] missing {engine}")
+    zips = sorted(args.zip_dir.glob("*.zip"))
+    if not any("mc2.exe" in zip_names(z) for z in zips):
+        raise SystemExit(f"[linux-release] no release zip with the engine (mc2.exe) in {args.zip_dir}")
+    if args.bundle_data and not data_zips(args.zip_dir):
+        raise SystemExit(f"[linux-release] --bundle-data found no data zips in {args.zip_dir}; refusing a bundle without the game data")
+    shaders = expected_shaders(args.zip_dir)
     args.out.mkdir(parents=True, exist_ok=True)
     name = BUNDLE_TARBALL if args.bundle_data else ENGINE_TARBALL
     with tempfile.TemporaryDirectory(prefix="mc2-linux-release-") as scratch:
         stage = Path(scratch)
-        copy_zip(engine, stage, engine_skip)
-        stage_linux_files(stage, args.linux_install, args.editor)
+        for archive in zips:   # engine-owned members of every zip, whatever the zip layout
+            copy_zip(archive, stage, lambda n: engine_skip(n) or is_data(n))
+        stage_linux_files(stage, args.linux_install, args.editor, shaders)
         if args.bundle_data:
-            for archive, _, _ in zip_install.archive_order(args.zip_dir):
-                if archive != ENGINE_ZIP and (args.zip_dir / archive).is_file():
-                    copy_zip(args.zip_dir / archive, stage, lambda _name: False)
+            for archive in data_zips(args.zip_dir):
+                copy_zip(archive, stage, lambda n: not is_data(n))
         write_install_notes(stage, args.zip_dir, args.bundle_data)
         rows = tar_stage(stage, args.out / name)
     tarball = args.out / name
     manifest = args.out / (name + ".manifest.txt")
     manifest.write_text("".join(f"{digest}  {size:>12}  {path}\n" for path, size, digest in rows), encoding="utf-8")
     violations = release_asset_guard.scan(tarball, extra_executables=())
+    if args.bundle_data and STOCK_PAK not in {path for path, _, _ in rows}:
+        violations.append(f"{STOCK_PAK}: a data-included bundle must carry the stock pak")
     for violation in violations:
         print(f"[linux-release] guard: {violation}")
     if violations:

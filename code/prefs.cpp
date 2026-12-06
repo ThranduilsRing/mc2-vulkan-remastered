@@ -17,6 +17,7 @@
 #include "Gates/gate_cold.h"
 #include "Gates/render_options_publish.h"
 #include "../GuiRuntime/PlayerFrontEnd.h"
+#include "../GuiRuntime/AutoQuality.h"
 #include "logisticsdata.h"
 
 extern void gos_SetPostFxOptions(int casEnabled, float casSharpness, int tonemapMode);   // GameOS/gameos/gos_postprocess.cpp
@@ -60,9 +61,17 @@ int CPrefs::applyPrefs(bool applyRes) {
 		}
 		mc2::options::publish(effective);
         PlayerFrontEnd::saveRenderOptions = [](const mc2::options::RenderOptions& options) {
+            namespace aq = mc2::options::autoquality;
             const auto previous = prefs.render;
+            const auto previousLoaded = prefs.loadedValues_;
             prefs.render = options;
-            if (!prefs.save()) { prefs.render = previous; return false; }
+            // Ray tracing the card cannot do is forced off in what the game reads, never in the file: keep the saved choice for an RT card.
+            if (!mc2::options::rtSupported()) { prefs.render.rtSunShadows = previous.rtSunShadows; prefs.render.rtTreeShadows = previous.rtTreeShadows; }
+            // The first save from the options screen writes every graphics key, so an automatic choice becomes the player's saved choice.
+            if (aq::g_chosen.active)
+                std::erase_if(prefs.loadedValues_, [](const auto& v) { return mc2::options::find(v.key) != nullptr; });
+            if (!prefs.save()) { prefs.render = previous; prefs.loadedValues_ = previousLoaded; return false; }
+            aq::g_chosen = {};
             return true;
         };
         PlayerFrontEnd::saveContentSettings = [](const std::vector<std::pair<std::string, std::string>>& values) {

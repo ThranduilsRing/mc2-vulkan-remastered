@@ -1,0 +1,20 @@
+# Windows icon + VERSIONINFO for the shipped exes (res/mc2.rc.in). WIN32 only; Linux/macOS builds never see this.
+# The version is project(mc2 VERSION x.y.z) in the top-level CMakeLists.txt: bump it there for a release.
+if(WIN32)
+    enable_language(RC)
+endif()
+
+function(mc2_add_win32_resources target description original_name)
+    if(NOT WIN32)
+        return()
+    endif()
+    string(REPLACE "." "," MC2_RC_VER_COMMA "${PROJECT_VERSION_MAJOR}.${PROJECT_VERSION_MINOR}.${PROJECT_VERSION_PATCH}.0")
+    set(MC2_RC_VER_STR "${PROJECT_VERSION}.0")
+    set(MC2_RC_FILE_DESC "${description}")
+    set(MC2_RC_ORIG_NAME "${original_name}")
+    set(MC2_RC_ICON "${CMAKE_SOURCE_DIR}/res/icons/mc2.ico")
+    set(_rc "${CMAKE_BINARY_DIR}/generated/${target}_res.rc")
+    configure_file("${CMAKE_SOURCE_DIR}/res/mc2.rc.in" "${_rc}" @ONLY)
+    target_sources(${target} PRIVATE "${_rc}")
+    set_source_files_properties("${_rc}" PROPERTIES OBJECT_DEPENDS "${MC2_RC_ICON}")
+endfunction()

@@ -19,6 +19,7 @@
 #include "mc2fmt.h"
 #include "tune_mode_state.h"
 #include "RenderCore/CursorMap.h"
+#include "RenderCore/EdgePanReach.h"
 
 // The one SDL window (owned by gos_render). Used to normalize the raw mouse by
 // the SAME coordinate space SDL delivers mouse-motion events in (window points),
@@ -223,6 +224,53 @@ static mc2::CursorMap mouseCanvasMap(int winW, int winH)
     }
 
     return mc2::makeCursorMap(1.0f, 1.0f, bx, by, bw, bh, dw, dh, winW, winH);
+}
+
+void gos_GetEdgePanInsets(float* left, float* right, float* top, float* bottom)
+{
+    float in[4] = {0, 0, 0, 0};
+    if (g_sdl_window) {
+        int wx = 0, wy = 0, ww = 0, wh = 0;
+        SDL_Rect d{};
+        SDL_GetWindowPosition(g_sdl_window, &wx, &wy);
+        SDL_GetWindowSize(g_sdl_window, &ww, &wh);
+        if (ww > 0 && wh > 0 && SDL_GetDisplayBounds(SDL_GetDisplayForWindow(g_sdl_window), &d)) {
+            const auto e = mc2::edgePanInsets(wx, wy, ww, wh, d.x, d.y, d.w, d.h);
+            // Fractions of the window, so this layer never reads the logical canvas size (res-aspect contract RULE B).
+            in[0] = e.left / ww; in[1] = e.right / ww; in[2] = e.top / wh; in[3] = e.bottom / wh;
+        }
+    }
+    if (left) *left = in[0];
+    if (right) *right = in[1];
+    if (top) *top = in[2];
+    if (bottom) *bottom = in[3];
+}
+
+// The visible-area query only changes when the window moves, resizes or changes display; the event loop marks it stale.
+static bool s_visibleStale = true;
+static float s_visible[4] = {0, 0, 1, 1};
+void gos_InvalidateVisibleRect() { s_visibleStale = true; }
+
+void gos_GetVisibleRectFractions(float* left, float* top, float* right, float* bottom)
+{
+    if (s_visibleStale) {
+        s_visible[0] = 0; s_visible[1] = 0; s_visible[2] = 1; s_visible[3] = 1;
+        if (g_sdl_window) {
+            int wx = 0, wy = 0, ww = 0, wh = 0;
+            SDL_Rect d{};
+            SDL_GetWindowPosition(g_sdl_window, &wx, &wy);
+            SDL_GetWindowSize(g_sdl_window, &ww, &wh);
+            if (ww > 0 && wh > 0 && SDL_GetDisplayBounds(SDL_GetDisplayForWindow(g_sdl_window), &d)) {
+                const auto v = mc2::visibleWindowFractions(wx, wy, ww, wh, d.x, d.y, d.w, d.h);
+                s_visible[0] = v.left; s_visible[1] = v.top; s_visible[2] = v.right; s_visible[3] = v.bottom;
+            }
+        }
+        s_visibleStale = false;
+    }
+    if (left) *left = s_visible[0];
+    if (top) *top = s_visible[1];
+    if (right) *right = s_visible[2];
+    if (bottom) *bottom = s_visible[3];
 }
 
 void __stdcall gos_GetMouseInfo( float* pXPosition, float* pYPosition, int* pXDelta, int* pYDelta, int* pWheelDelta, DWORD* pButtonsPressed )

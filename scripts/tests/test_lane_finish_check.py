@@ -54,6 +54,7 @@ def test_parametrized_ids_with_spaces_parse():
 
 @pytest.mark.parametrize('new', [False, True])
 def test_contract_subrows_use_base_receipt(tmp_path, monkeypatch, new):
+    monkeypatch.setattr(finish, 'default_base', lambda root: 'claude/stage-test')
     base, tip = 'b' * 40, 'a' * 40
     monkeypatch.setattr(finish, 'RECEIPTS', tmp_path / 'receipts')
     monkeypatch.setattr(finish, 'PROOF_ROOT', str(tmp_path))
@@ -190,6 +191,7 @@ def test_baseline_repairs_partial_config_with_assigned_dependencies(tmp_path, mo
 
 @pytest.mark.parametrize('new', [False, True])
 def test_finish_runs_every_target_and_only_new_fails(tmp_path, monkeypatch, new):
+    monkeypatch.setattr(finish, 'default_base', lambda root: 'claude/stage-test')
     sha = 'a' * 40
     monkeypatch.setattr(finish, 'RECEIPTS', tmp_path / 'receipts')
     monkeypatch.setattr(finish, 'PROOF_ROOT', str(tmp_path / 'proofs'))
@@ -281,3 +283,24 @@ def test_gate_reuses_pass_without_resume_and_rejects_changed_inputs(tmp_path, mo
         assert state.reusable(name, command, {})
         signature[0] = 'changed-runtime-input'
         assert not state.reusable(name, command, {})
+
+
+@pytest.mark.parametrize('explicit', [None, 'claude/other-base'])
+def test_inherited_base_is_the_argument_or_the_merge_target_not_a_hardcoded_branch(tmp_path, monkeypatch, explicit):
+    sha = 'a' * 40
+    monkeypatch.setattr(finish, 'RECEIPTS', tmp_path / 'receipts')
+    monkeypatch.setattr(finish, 'PROOF_ROOT', str(tmp_path / 'proofs'))
+    monkeypatch.setattr(finish, 'default_base', lambda root: 'claude/stage-test')
+    asked = []
+    monkeypatch.setattr(finish.subprocess, 'check_output', lambda c, **k:
+                        '' if 'status' in c else (asked.append(c[-1]) or sha) if 'merge-base' in c else sha)
+    monkeypatch.setattr(finish, 'run', lambda root, command, log: (0, ''))
+    assert finish.check(tmp_path, base_ref=explicit) == 0
+    assert asked == [explicit or 'claude/stage-test']
+    assert 'play-1113' not in Path(finish.__file__).read_text()
+
+
+def test_default_base_is_lane_merges_merge_target(tmp_path, monkeypatch):
+    import lane_merge
+    monkeypatch.setattr(lane_merge, 'merge_target', lambda root, base=None: 'target-sha')
+    assert finish.default_base(tmp_path) == 'target-sha'

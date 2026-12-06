@@ -940,6 +940,9 @@ bool Terrain::load( FitIniFile* fitFile )
 	gosASSERT( result == NO_ERR );
 	waterElevation = mapData->waterDepth;
 	gos_SetWaterElevation(waterElevation);
+	if (auto* fields = gos_TerrainFieldStore())   // the visual height was stored before this plane was known
+		if (const size_t lifted = fields->liftShallowPonds(waterElevation); lifted && mc2_diag::tagRequested("VISUAL_HEIGHT"))
+			mc2::fmt::print_err("[VISUAL_HEIGHT v1] lifted {:d} vertices of shallow isolated ponds above the water plane\n", mc2::fmt::as_size(lifted));
 	result = fitFile->readIdFloat( "Frequency", waterFreq );
 	gosASSERT( result == NO_ERR );
 	result = fitFile->readIdFloat( "Ampliture", waterAmplitude );

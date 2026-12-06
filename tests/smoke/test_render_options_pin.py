@@ -21,8 +21,9 @@ def values(**changes):
 
 def test_table_has_the_engines_options_with_their_defaults():
     t = {o.key: o for o in rop.table()}
-    assert len(t) == 48
+    assert len(t) == 49
     assert t["RtTreeShadows"].default is True
+    assert t["RtLampShadows"].default is True
     assert t["UpdatedTrees"].default is False
     assert t["CameraView"].default == 2 and (t["CameraView"].lo, t["CameraView"].hi) == (0, 2)
     assert t["HdrOutput"].default == 0 and (t["HdrOutput"].lo, t["HdrOutput"].hi) == (0, 1)
@@ -46,7 +47,7 @@ def test_table_has_the_engines_options_with_their_defaults():
 
 
 @pytest.mark.parametrize(("system", "machine", "scale"), [
-    ("darwin", "arm64", 0.70), ("darwin", "x86_64", 1.0), ("win32", "AMD64", 1.0),
+    ("darwin", "arm64", 1.0), ("darwin", "x86_64", 1.0), ("win32", "AMD64", 1.0),
 ])
 def test_render_scale_default_matches_engine_platform(monkeypatch, system, machine, scale):
     monkeypatch.setattr(rop.sys, "platform", system)

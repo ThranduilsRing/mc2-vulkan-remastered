@@ -43,6 +43,8 @@ bool GpuStaticPropBatcher::buildTextureArrays(StaticPropFinalizeFrame& f) {
         DWORD  nodeIdx;   // legacy texture manager node index for KTX2 sidecar lookup
         std::shared_ptr<const std::vector<uint8_t>> rgba;
         bool tree = false;
+        // The cooked BC7 chain the layer came from, set only when it needs no per-texel edit: no clear texel, authored mips present.
+        std::shared_ptr<const std::vector<uint8_t>> blocks;
     };
 
     static uint32_t s_albedoKeySerial = 0;
@@ -124,8 +126,18 @@ bool GpuStaticPropBatcher::buildTextureArrays(StaticPropFinalizeFrame& f) {
 
                 const auto texels = gos_GetTextureTexels(gosHandle);
                 auto rgba = texels.bytes;
-                if (rgba && (texels.vkFormat == mc2tex::kVkFormatBc7Unorm || texels.vkFormat == mc2tex::kVkFormatBc7Srgb))
+                std::shared_ptr<const std::vector<uint8_t>> blocks;
+                if (rgba && (texels.vkFormat == mc2tex::kVkFormatBc7Unorm || texels.vkFormat == mc2tex::kVkFormatBc7Srgb)) {
+                    uint32_t chain = 1;
+                    for (uint32_t w = texels.width, h = texels.height; w > 1 || h > 1; w >>= (w > 1 ? 1u : 0u), h >>= (h > 1 ? 1u : 0u)) ++chain;
+                    if (texels.vkFormat == mc2tex::kVkFormatBc7Unorm && texels.mipCount == chain &&
+                        rgba->size() == mc2tex::bc7ChainBytes(texels.width, texels.height, chain))
+                        blocks = rgba;
                     rgba = std::make_shared<const std::vector<uint8_t>>(mc2tex::decodeBc7(*rgba, texels.width, texels.height));
+                    if (blocks)
+                        for (size_t i = 3; i < rgba->size(); i += 4)
+                            if ((*rgba)[i] < 128) { blocks.reset(); break; }
+                }
 
             int W = texels.status == GosTexels::Status::Ready && rgba &&
                 rgba->size() == static_cast<size_t>(texels.width) * texels.height * 4 ? static_cast<int>(texels.width) : 0;
@@ -172,7 +184,8 @@ bool GpuStaticPropBatcher::buildTextureArrays(StaticPropFinalizeFrame& f) {
             // v3.8 mixed-size: append unique with its actual W,H.
             // Array allocation uses max(W,H) across all uniques.
             const int32_t layer = static_cast<int32_t>(uniques.size());
-            uniques.push_back({sourceHandle, W, H, nodeIdx, std::move(rgba), type.treeCanopy[1] > 0.0f});
+            const bool treeLayer = type.treeCanopy[1] > 0.0f;
+            uniques.push_back({sourceHandle, W, H, nodeIdx, std::move(rgba), treeLayer, treeLayer ? nullptr : std::move(blocks)});
             sourceToLayer[sourceHandle] = layer;
             layerForPacket[globalPktIdx] = layer;
             if (layerForType[typeID] < 0) layerForType[typeID] = layer; // VK-P11: first-valid wins
@@ -229,12 +242,16 @@ bool GpuStaticPropBatcher::buildTextureArrays(StaticPropFinalizeFrame& f) {
         cpuArray.height = static_cast<uint32_t>(maxH);
         cpuArray.layers = static_cast<uint32_t>(members.size());
         cpuArray.vkFormat = mc2tex::kVkFormatRgba8Unorm;
+        // An opaque bucket of cooked BC7 layers has no edit to make, so it goes to the GPU as the cooked blocks (a quarter of the
+        // RGBA8 bytes, the authored mips). The alpha-ON group and any layer with a clear texel keep the RGBA8 edit passes.
+        bool nativeBlocks = group == 0u;
+        for (size_t k : members) nativeBlocks = nativeBlocks && uniques[k].blocks;
         // Include every input byte, padding dimensions, alpha policy and foliage tone.
         // Bump the producer when the glass/cutout/mip algorithms change.
         uint64_t arrayKey;
         { ZoneScopedN("props.textureArrayKey");
           std::vector<uint8_t> fields;
-          for (uint32_t v : {1u, uint32_t{group}, cpuArray.width, cpuArray.height, cpuArray.layers, std::bit_cast<uint32_t>(kTreeFoliageTone)})
+          for (uint32_t v : {nativeBlocks ? 2u : 1u, uint32_t{group}, cpuArray.width, cpuArray.height, cpuArray.layers, std::bit_cast<uint32_t>(kTreeFoliageTone)})
               mc2cache::putLE(fields, v, 4);
           arrayKey = mc2::content::fastHash(fields);
           for (size_t k : members) {
@@ -242,14 +259,26 @@ bool GpuStaticPropBatcher::buildTextureArrays(StaticPropFinalizeFrame& f) {
               for (uint32_t v : {static_cast<uint32_t>(uniques[k].w), static_cast<uint32_t>(uniques[k].h), static_cast<uint32_t>(uniques[k].tree)})
                   mc2cache::putLE(fields, v, 4);
               arrayKey = mc2::content::fastHash(fields, arrayKey);
-              arrayKey = mc2::content::fastHash(*uniques[k].rgba, arrayKey);
+              arrayKey = mc2::content::fastHash(nativeBlocks ? *uniques[k].blocks : *uniques[k].rgba, arrayKey);
           }
         }
         constexpr mc2cache::CacheKind arrayKind{"albedo-", ".pta", 128, 256ull << 20};
+        if (nativeBlocks) cpuArray.vkFormat = mc2tex::kVkFormatBc7Unorm;
         { ZoneScopedN("props.textureArrayRead");
           if (auto bytes = mc2cache::readEntry("cache/prop-mesh", arrayKind, arrayKey);
               bytes && mc2tex::decodeTextureArray(arrayKey, *bytes, cpuArray)) continue;
         }
+        if (nativeBlocks) {
+            ZoneScopedN("props.textureArrayBakeBlocks");
+            std::vector<mc2tex::Bc7Chain> chains;
+            for (size_t k : members) chains.push_back({static_cast<uint32_t>(uniques[k].w), static_cast<uint32_t>(uniques[k].h), uniques[k].blocks.get()});
+            if (!mc2tex::buildBc7ArrayFromChains(cpuArray, chains)) {
+                MC2_DIAGFE(stderr, "[COALESCE v1] event=disarmed reason=bc7_array_failed group=off bucket=%u\n", b);
+                coalesceRollbackTexBuild(newlyPinnedThisBuild); albedoKey_ = {};
+                s_coalesceLayoutReady = false; s_coalesceEnabled = false; s_coalesceArmed = false;
+                return true;
+            }
+        } else
         { ZoneScopedN("props.textureArrayBake");
         const size_t layerBytes0 = static_cast<size_t>(maxW) * static_cast<size_t>(maxH) * 4u;
         std::vector<std::vector<uint8_t>> layerTexels(members.size(), std::vector<uint8_t>(layerBytes0, 0));

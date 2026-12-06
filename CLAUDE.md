@@ -53,6 +53,6 @@ py -3 -B -m pytest scripts/tests/ -q -p no:cacheprovider -n auto   # full suite,
 
 ## Code rules
 
-- C++23 (`MC2_CXX_STANDARD=23`, MSVC `/std:c++latest`), RelWithDebInfo. Full relink after class-layout changes.
+- C++23 (`MC2_CXX_STANDARD=23`, MSVC `/std:c++23preview`), RelWithDebInfo. Full relink after class-layout changes.
 - Tracy zones: 100ns floor, none in per-element hot loops.
 - No emoji in code or logs.

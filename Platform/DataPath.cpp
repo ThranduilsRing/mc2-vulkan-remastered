@@ -19,6 +19,11 @@ std::string FoldAscii(std::string_view s)
         if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
     return out;
 }
+#ifdef PLATFORM_WINDOWS
+constexpr bool kStatIsCaseExact = false;
+#else
+constexpr bool kStatIsCaseExact = true;
+#endif
 } // namespace
 
 const CaseIndex::Dir* CaseIndex::Lookup(const fs::path& dir, Refresh refresh)
@@ -67,7 +72,9 @@ std::string CaseIndex::Resolve(std::string_view input)
     for (const auto& part : path.relative_path()) {
         const std::string name = part.string();
         if (lost || name.empty() || name == "." || name == "..") { result /= part; continue; }
-        if (fs::exists(result / part, ec)) { result /= part; continue; } // exact spelling wins
+        // Exact spelling wins by stat, but only where stat is case-exact: NTFS answers for any casing, so there the cached listing
+        // supplies the on-disk spelling and Resolve returns the same canonical path on every platform.
+        if (kStatIsCaseExact && fs::exists(result / part, ec)) { result /= part; continue; }
         const auto* names = Names(result, name, Refresh::Never);
         // A cached hit must still exist, a cached miss must still be a miss.
         if (names && names->size() == 1 && !fs::exists(result / names->front(), ec))
@@ -115,19 +122,21 @@ std::ifstream OpenDataStream(const fs::path& path, std::ios::openmode mode)
 
 std::vector<std::string> MissingStockFiles(const fs::path& root)
 {
-    static constexpr const char* kFiles[] = {
-        "system.cfg", "mission.fst", "tgl.fst", "textures.fst", "misc.fst", "effect.fst", "insignia.fst",
-    };
+    static constexpr const char* kFsts[] = {"mission.fst", "tgl.fst", "textures.fst", "misc.fst", "effect.fst", "insignia.fst"};
     CaseIndex index; // fresh each call: this runs once, before anything else could have cached a listing
     std::vector<std::string> missing;
     std::error_code ec;
-    for (const char* name : kFiles) {
-        const fs::path found = index.Resolve((root / name).generic_string());
-        if (!fs::is_regular_file(found, ec)) missing.emplace_back(name);
-    }
+    const auto present = [&](const char* name) { return fs::is_regular_file(index.Resolve((root / name).generic_string()), ec); };
+    if (!present("system.cfg")) missing.emplace_back("system.cfg");
+    // The stock content is served by paks/stock.mc2pak (the release ships no FSTs); a classic install with every FST also starts.
+    const bool stockPak = present("paks/stock.mc2pak");
+    bool allFsts = true;
+    for (const char* name : kFsts) allFsts = allFsts && present(name);
+    if (!stockPak && !allFsts) missing.emplace_back("paks/stock.mc2pak (the stock game content; or the stock mission.fst, tgl.fst, textures.fst, misc.fst, effect.fst and insignia.fst)");
+    // Building and tree textures: loose under data/tgl/128, or inside the loose-data pak.
     const fs::path tgl = index.Resolve((root / "data/tgl/128").generic_string());
-    if (!fs::is_directory(tgl, ec) || fs::directory_iterator(tgl, ec) == fs::directory_iterator())
-        missing.emplace_back("data/tgl/128/ (building and tree textures)");
+    const bool tglLoose = fs::is_directory(tgl, ec) && fs::directory_iterator(tgl, ec) != fs::directory_iterator();
+    if (!tglLoose && !present("paks/loose.mc2pak")) missing.emplace_back("data/tgl/128/ (building and tree textures)");
     return missing;
 }
 
@@ -139,9 +148,9 @@ std::string StockMissingMessage(const fs::path& root, const std::vector<std::str
     text += (ec ? root : absolute).lexically_normal().string();
     text += "\n\nMissing:\n";
     for (const std::string& name : missing) text += "  " + name + "\n";
-    text += "\nThe engine runs on top of a stock MechCommander 2 install. Copy these files from your "
-            "MechCommander 2 game folder into the folder above (names are matched without regard to "
-            "upper/lower case), or run the game from a folder that already contains them.";
+    text += "\nThe game data is incomplete. Extract every game data zip of the release (mc2-base-pt1.zip and mc2-base-pt2.zip, "
+            "on top of the engine files) into the folder above, or run the game from a folder that already contains them. "
+            "File names are matched without regard to upper/lower case.";
     return text;
 }
 

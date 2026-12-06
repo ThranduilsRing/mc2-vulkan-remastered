@@ -1,0 +1,29 @@
+# Source files that define Vulkan pipeline state (create-infos, formats, layouts). Their content is hashed into MC2_PIPELINE_SRC_HASH,
+# which keys the on-disk pipeline cache with the SPIR-V set. tests/unit-free check: scripts/tests/test_pipeline_definition_sources.py keeps this list complete.
+GameOS/gameos/engine_present_vk.cpp
+GameOS/gameos/vk_compute_pipeline.cpp
+GameOS/gameos/vk_depth_caster_pipeline.cpp
+GameOS/gameos/vk_depth_caster_pipeline.h
+GameOS/gameos/vk_dynamic_rendering.h
+GameOS/gameos/vk_pipeline_warm.cpp
+GameOS/gameos/vk_render_infra.cpp
+GameOS/gameos/vk_render_infra.h
+GameOS/gameos/vk_rt_scene.cpp
+GameOS/gameos/vk_rt_selftest.cpp
+GameOS/gameos/vulkan_color_prop_island.cpp
+GameOS/gameos/vulkan_impact_decals.cpp
+GameOS/gameos/vulkan_legacy_shape_island.cpp
+GameOS/gameos/vulkan_mech_island.cpp
+GameOS/gameos/vulkan_motion_vectors.cpp
+GameOS/gameos/vulkan_post_fog_native.cpp
+GameOS/gameos/vulkan_post_hzb_native.cpp
+GameOS/gameos/vulkan_post_screenfx_native.cpp
+GameOS/gameos/vulkan_shadow_island_live.cpp
+GameOS/gameos/vulkan_sky_island.cpp
+GameOS/gameos/vulkan_spatial_aa.cpp
+GameOS/gameos/vulkan_terrain_island_island.cpp
+GameOS/gameos/vulkan_terrain_island_overlay.cpp
+GameOS/gameos/vulkan_vfx_island.cpp
+GameOS/gameos/vulkan_water_island_images.cpp
+GameOS/gameos/vulkan_water_island_init.cpp
+GameOS/gameos/vulkan_water_reflect_bake.cpp
