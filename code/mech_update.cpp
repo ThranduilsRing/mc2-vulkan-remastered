@@ -329,6 +329,7 @@ long BattleMech::update (void)
 			bool brake = true;
 			if (path && path->numSteps && (path->curStep < path->numSteps))
 				brake = false;
+			if (mc2::pilot::isPossessed(this) && !mc2::pilot::holdsBrake(this)) brake = false;
 			appearance->setBrake(brake);
 			if ((pilot->getCurrentTarget()) || (pilot->getCurTacOrder()->code == TACTICAL_ORDER_ATTACK_OBJECT) || (pilot->getCurTacOrder()->code == TACTICAL_ORDER_ATTACK_POINT))
 				appearance->setCombatMode(true);

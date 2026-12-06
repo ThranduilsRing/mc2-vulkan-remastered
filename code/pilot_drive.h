@@ -17,6 +17,7 @@ bool enabled();                       // MC2_PILOT_MODE
 void sampleFrameInput();              // once per render frame: held keys + pointer into the pending input
 void simTickBegin();                  // once per sim tick, before the movers update: applies possess/release/view requests
 bool isPossessed(const BattleMech* m);
+bool holdsBrake(const BattleMech* m);   // the appearance brake: on for every mech but a possessed one that is under throttle
 View view();
 unsigned long maskDrawFlags(const BattleMech* m, unsigned long drawFlags);   // the possessed mech wears no tactical bar, brackets or name in pilot views (hover and selection set them every frame)
 bool hidesGui();                      // pilot view owns the screen: the tactical GUI and command bar are hidden

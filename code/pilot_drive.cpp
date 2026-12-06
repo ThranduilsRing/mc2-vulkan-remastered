@@ -447,6 +447,7 @@ float actualMps(BattleMech* m, float dt);
 int forcedSection() { return g.section; }
 bool enabled() { return mc2::gate::get<"MC2_PILOT_MODE">() || mc2::options::current().pilotMode; }
 bool isPossessed(const BattleMech* m) { return m && m == g.mech; }
+bool holdsBrake(const BattleMech* m) { return !isPossessed(m) || g.blocked || (g.state.throttle == 0.0f && g.cur.held.turn == 0.0f); }   // no path steps: the stock brake would pull a walking pilot mech back to stand every tick
 bool hidesGui() { return g.mech && g.view != View::Tactical; }
 View view() { return g.view; }
 unsigned long maskDrawFlags(const BattleMech* m, unsigned long f) { return (isPossessed(m) && hidesGui()) ? (f & ~0x07ul) : f; }   // DRAW_BARS | DRAW_TEXT | DRAW_BRACKETS (mclib/appear.h)
@@ -743,7 +744,7 @@ DriveOut driveStep(float turnRate, float torsoLimit, float torsoRate, float tors
 	const Output o = step(g.state, in, c, dt);
 	g.lastGesture = o.gesture;
 	const int goal = gestureFor(o.gesture, g.blocked);
-	const int send = (goal == g.sentGoal) ? -1 : goal;   // the AI path only issues a gesture goal on a change; re-issuing it every tick restarts the stand/walk transition (half-speed stutter)
+	const int send = goal;   // re-issued every tick: the brake (mech_update.cpp) was what dropped the gait to stand, see holdsBrake
 	g.sentGoal = goal;
 	return {send, o.throttlePct, o.rotate, o.rotateTorso};
 }
