@@ -1478,7 +1478,7 @@ TEST_CASE("render option keys are unique and findable") {
     CHECK(mo::find("NotAnOption") == nullptr);
     CHECK(mo::find("cpuphongretire") == mo::find("CpuPhongRetire"));   // keys are case-insensitive like options.cfg
     CHECK(mo::find("PostCAS") != mo::find("PostCASSharpness"));
-    CHECK(mo::kOptionCount == 50);
+    CHECK(mo::kOptionCount == 51);
 }
 TEST_CASE("Pilot mode option defaults off and an old options.cfg without the key keeps it off") {
     namespace mo = mc2::options;
@@ -1488,6 +1488,13 @@ TEST_CASE("Pilot mode option defaults off and an old options.cfg without the key
     CHECK_FALSE(loaded.pilotMode);
     CHECK(mo::cfg::loadFromText(loaded, "[MechCommander2]\nb PilotMode = TRUE\n") == 1);
     CHECK(loaded.pilotMode);
+}
+TEST_CASE("Pilot aim assist option defaults to Off and loads Lock assist") {
+    namespace mo = mc2::options;
+    mo::RenderOptions loaded{};
+    CHECK(loaded.pilotAimAssist == 0);
+    CHECK(mo::cfg::loadFromText(loaded, "[MechCommander2]\nl PilotAimAssist = 1\n") == 1);
+    CHECK(loaded.pilotAimAssist == 1);
 }
 
 

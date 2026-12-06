@@ -2,6 +2,7 @@
 #include "pilot_hud_layout.h"
 #include "pilot_journal.h"
 #include "pilot_weapon_groups.h"
+#include <string>
 #include "doctest.h"
 
 using namespace mc2::pilot;
@@ -62,4 +63,28 @@ TEST_CASE("pilot HUD layout scales with the window height") {
 	CHECK(a.targetInfo.x + a.targetInfo.w <= 1920.0f);
 	CHECK(a.ownDoll.y + a.ownDoll.h <= 1080.0f);
 	CHECK(a.radar.x + a.radar.w * 0.5f == doctest::Approx(960.0f));
+}
+
+TEST_CASE("pilot aim assist: Off never falls back to the lock, Lock assist does only when the ray strikes nothing") {
+	CHECK_FALSE(aimFallsBackToLock(kAimAssistOff, false, true));
+	CHECK_FALSE(aimFallsBackToLock(kAimAssistOff, true, true));
+	CHECK(aimFallsBackToLock(kAimAssistLock, false, true));
+	CHECK_FALSE(aimFallsBackToLock(kAimAssistLock, true, true));    // the ray struck a unit: that shot is already aimed
+	CHECK_FALSE(aimFallsBackToLock(kAimAssistLock, false, false));  // nothing locked
+	CHECK_FALSE(aimFallsBackToLock(7, false, true));                // unknown (future) values act as Off
+	CHECK(clampAimAssist(-1) == kAimAssistOff);
+	CHECK(std::string(aimAssistTag(0)) != std::string(aimAssistTag(1)));
+}
+
+TEST_CASE("pilot journal carries the aim assist mode, and an assist-only row is not idle") {
+	TickInput t;
+	CHECK(isIdle(t));
+	t.assist = 2;   // Lock assist
+	CHECK_FALSE(isIdle(t));
+	const auto d = decodeTick(encodeTick(t));
+	REQUIRE(d.has_value());
+	CHECK(d->assist == 2);
+	CHECK(encodeTick(*d) == encodeTick(t));
+	TickInput old;   // a row recorded before the option: bits 6-7 clear, no assist change
+	CHECK(decodeTick(encodeTick(old))->assist == 0);
 }

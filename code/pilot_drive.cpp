@@ -77,6 +77,8 @@ struct Session {
 	GroupSet groups;
 	std::unordered_map<int, GroupSet> savedGroups;
 	std::uint32_t pendingOps = 0;
+	int assistMode = 0;       // aim assist in force this tick: the option live, the journal row under replay
+	int assistJournaled = -1; // last mode written to the journal this recording (-1 = none yet)
 	std::uint8_t prevFire = 0;
 	// Target lock: the part id of the locked enemy (0 = none), resolved to the object each sim tick, with its range and the keys edge-held for the sampler.
 	int lockId = 0;
@@ -504,11 +506,17 @@ void simTickBegin() {
 		t.wops = (g.mech && g.view != View::Tactical) ? g.pendingOps : 0u;   // weapon edits only count while a pilot view is up
 		g.pendingOps = 0;
 		g.mouseAccX = g.mouseAccY = 0.0f; g.wantToggle = g.wantView = false;
+		if (!mc2::replay::playing()) {
+			g.assistMode = clampAimAssist(mc2::options::current().pilotAimAssist);
+			if (!mc2::replay::active()) g.assistJournaled = -1;
+			else if (g.assistJournaled != g.assistMode) { t.assist = g.assistMode + 1; g.assistJournaled = g.assistMode; }
+		}
 		if (mc2::replay::playing()) {
 			const auto row = mc2::replay::pilotPlayback(static_cast<std::uint64_t>(g.tick));
 			t = (row ? decodeTick(*row) : std::optional<TickInput>(TickInput{})).value_or(TickInput{});
 		} else if (mc2::replay::active() && !isIdle(t)) mc2::replay::journalPilot(static_cast<std::uint64_t>(g.tick), encodeTick(t));
 		g.cur = t;
+		if (t.assist) { g.assistMode = clampAimAssist(t.assist - 1); mc2::fmt::print_out("[PILOT v1] tick={} event=assist mode={}\n", g.tick, g.assistMode); }
 		g.jumpPending = t.held.jump && !g.prevJump;   // a press, not a hold: one hop per press
 		g.prevJump = t.held.jump;
 	}
@@ -590,7 +598,7 @@ void simTickBegin() {
 			}
 		}
 		Aim shot = aim;
-		if (!shot.target && g.lockTarget) { shot.target = g.lockTarget; shot.meters = g.lockMeters; shot.lockOnly = true; shot.valid = true; }
+		if (!shot.target && aimFallsBackToLock(g.assistMode, false, g.lockTarget != nullptr)) { shot.target = g.lockTarget; shot.meters = g.lockMeters; shot.lockOnly = true; shot.valid = true; }
 		if (shot.valid) fireHeld(g.mech, shot);
 		g.prevFire = g.cur.held.fireGroups;
 	}
@@ -693,6 +701,20 @@ void updateCamera(GameCamera& cam) {
 
 // Screen-space pilot HUD (ImGui foreground list): reticle with a cannot-bear state, target bracket + range, speed/throttle, heat, armour.
 void drawHud(GameTacMap* radarSource) {
+	if (enabled() && !g.mech && ImGui::GetCurrentContext()) {   // pilot mode took: say so until a mech is possessed (first minute of the session)
+		static double s_first = -1.0;
+		if (s_first < 0.0) s_first = ImGui::GetTime();
+		if (ImGui::GetTime() - s_first < 60.0) {
+			const ImGuiViewport* v = ImGui::GetMainViewport();
+			const float fz = 18.0f * v->Size.y / 1080.0f;
+			const char* msg = "Pilot mode on: select a mech and press F8";
+			const ImVec2 sz = ImGui::GetFont()->CalcTextSizeA(fz, 1e9f, 0.0f, msg);
+			const ImVec2 p(v->Pos.x + (v->Size.x - sz.x) * 0.5f, v->Pos.y + v->Size.y * 0.08f);
+			ImDrawList* nd = ImGui::GetForegroundDrawList();
+			nd->AddText(ImGui::GetFont(), fz, ImVec2(p.x + 1, p.y + 1), IM_COL32(0, 0, 0, 200), msg);
+			nd->AddText(ImGui::GetFont(), fz, p, IM_COL32(120, 255, 140, 240), msg);
+		}
+	}
 	if (!enabled() || !g.mech || g.view == View::Tactical || !ImGui::GetCurrentContext() || !eye) return;
 	ImDrawList* dl = ImGui::GetForegroundDrawList();
 	const ImGuiViewport* vp = ImGui::GetMainViewport();
@@ -838,6 +860,7 @@ void drawHud(GameTacMap* radarSource) {
 		const float rowH = fs + 6.0f * u, pw = 400.0f * u, ph = rowH * (nw + 1) + 10.0f * u;
 		const float wx = vp->Pos.x + W - pw - 40.0f * u, wy = vp->Pos.y + H - 40.0f * u - ph;   // bottom right, as in the owner's layout reference
 		dl->AddRectFilled(ImVec2(wx - 8.0f * u, wy - 6.0f * u), ImVec2(wx + pw + 8.0f * u, wy + ph), IM_COL32(0, 0, 0, 140));
+		text(ImVec2(wx, wy - rowH - 8.0f * u), IM_COL32(255, 215, 90, 235), aimAssistTag(g.assistMode));
 		char hdr[64];
 		std::snprintf(hdr, sizeof(hdr), "AMMO  RANGE  WEAPON        COOLDOWN   GROUP   chain:%s%s%s%s", (g.groups.chain & 1) ? "1 " : "", (g.groups.chain & 2) ? "2 " : "", (g.groups.chain & 4) ? "3 " : "", (g.groups.chain & 8) ? "4" : "");
 		if (!g.groups.chain) std::snprintf(hdr, sizeof(hdr), "AMMO  RANGE  WEAPON        COOLDOWN   GROUP");
