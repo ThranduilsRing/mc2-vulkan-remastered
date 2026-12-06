@@ -105,23 +105,20 @@ void BldgAppearance::updateFrameEffects()
 					const bool posed = mc2_cone_glow::SelfLitLeafPose(bldgShape, litLeaf, c, axis);
 					if (posed)
 					{
-						lamp = c + glm::vec3(axis.x, axis.y, 0.0f) * 30.0f;
+						lamp = c + glm::vec3(axis.x, axis.y, 0.0f) * 12.0f;
 						lamp.z = std::max(c.z, position.z) + 14.0f;   // the leaf origin sits at ground level
 					}
 					pointLight->SetPosition(&lamp);
 					pointLight->spotDir = glm::vec3(0.0f, 0.0f, -1.0f);
-					pointLight->spotCosOuter = 0.09f;
-					pointLight->SetFalloffDistances(0.0f, 130.0f);
+					pointLight->spotCosOuter = 0.4f;
+					pointLight->SetFalloffDistances(0.0f, 150.0f);
 					pointLight->lightType = TG_LIGHT_POINT;   // a lamp, like the street lamps (not a terrain-vertex light)
 					coilLit = true;
-					static unsigned long s_coilDiag = 0;
-					if ((++s_coilDiag % 40) == 0)
-						mc2::fmt::print_err("[COIL_LAMP v1] leaf={:d} posed={:d} lamp=({:.1f},{:.1f},{:.1f}) night={:.2f} slot={:d} active={:d} owner={:d} inten={:.3f} far={:.0f} type={:d}\n", mc2::fmt::as_i32(litLeaf), mc2::fmt::as_i32(posed ? 1 : 0), lamp.x, lamp.y, lamp.z, eye->getNightFactor(), mc2::fmt::as_i32(static_cast<long>(lightId)), mc2::fmt::as_i32(pointLight->active ? 1 : 0), mc2::fmt::as_i32(pointLight->ownerEnabled), pointLight->intensity, pointLight->farDistance, mc2::fmt::as_i32(static_cast<long>(pointLight->lightType)));
 			}
 			// LIGHTS-R3: occupancy spill, not a stage light -- several of these overlap in a
 			// base centre (owner: "too bright in the middle compared to the ambient").
 			// The Coil's lamp is a real light (street-lamp family), not occupancy spill.
-			const float buildingLightIntensity = coilLit ? 0.6f : appearType->stockTerrainLamp
+			const float buildingLightIntensity = coilLit ? 1.2f : appearType->stockTerrainLamp
 				? std::min(appearType->terrainLightIntensity * 1.5f, 0.15f) : appearType->terrainLightIntensity;
 			pointLight->SetIntensity(buildingLightIntensity * eye->getNightFactor() *
                 visualTuning_environment().buildingSpillIntensityScale);
