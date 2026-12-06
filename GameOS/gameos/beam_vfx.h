@@ -68,10 +68,11 @@ inline void build(Geometry& g, const float edge[2][2][2][3], const float startRg
     }
     len = std::sqrt(len);
     width = std::sqrt(width);
-    // Soft caps: about one beam width at each end, never more than half the beam.
+    // Soft end cap: about one beam width, never more than half the beam. The muzzle end is nearly hard (the flash covers it, and the
+    // sprite beam it replaces starts at full strength there).
     const float cap = std::min(std::max(width, 1e-3f), 0.5f * len);
-    const float at[kSections] = {0.0f, cap, len - cap, len};
-    const float fade[kSections] = {0.0f, 1.0f, 1.0f, 0.0f};
+    const float at[kSections] = {0.0f, 0.1f * cap, len - cap, len};
+    const float fade[kSections] = {1.0f, 1.0f, 1.0f, 0.0f};
     for (unsigned r = 0; r < 2; ++r)
         for (unsigned s = 0; s < kSections; ++s) {
             const float t = len > 1e-4f ? at[s] / len : 0.0f;
