@@ -171,7 +171,7 @@ shared data zips into one self-contained tarball. It drops the Windows binaries,
 DLLs and guides, writes `INSTALL-LINUX.txt` and a sha256 manifest, and runs
 `release_asset_guard.py` on the finished tarball, which also rejects any ELF image
 other than `mc2`, `crashpad_handler` and `Mission Editor Shell`. `build_release.sh`
-calls it when `LINUX_INSTALL` is set and writes to `$OUTDIR/linux`.
+calls it when `LINUX_INSTALL` is set and writes to `$OUTDIR` (beside the zips).
 
 Options and ImGui settings are stored under `$XDG_CONFIG_HOME/mechcommander2` (default
 `~/.config/mechcommander2`). Saves are under
