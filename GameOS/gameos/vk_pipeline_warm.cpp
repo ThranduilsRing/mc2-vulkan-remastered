@@ -11,6 +11,11 @@
 #include <mutex>
 #include <thread>
 #include <unordered_map>
+#ifdef _WIN32
+#include <windows.h>
+#undef min
+#undef max
+#endif
 
 namespace mc2vk::warm {
 namespace {
@@ -277,6 +282,9 @@ bool replay(Pool& p, const Entry& e) {
 }
 void workerMain() {
     Pool& p = pool();
+#ifdef _WIN32
+    SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL);   // on a few-core CPU the main thread's loading work wins
+#endif
     for (;;) {
         Job* job = nullptr;
         {   std::unique_lock l(p.m);
