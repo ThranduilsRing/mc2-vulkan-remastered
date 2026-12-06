@@ -264,7 +264,6 @@ void main() {
     // Self-lit card (the power generator's Coil): an emitter, full bright day and night, unlit by sun, ambient or night dimming.
     if (startV == 0xfcffffffu) {
         vMaterialSeed = vec3(2.0);   // marker read by the fragment shader
-        gl_Position.y += 0.4 * gl_Position.w;   // TEMP-PROBE
         vMaterialSun = vec3(0);
         vArgb = vec3(1.5);
         vBackArgb = vec3(1.5);
