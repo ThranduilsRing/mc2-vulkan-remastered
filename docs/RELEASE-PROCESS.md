@@ -97,6 +97,26 @@ release" — never listed as shipped until re-verified against the merged tree.
 Steps 4 and 8 (tag push, publish) are user-gated — agents prepare, the
 maintainer pulls the trigger.
 
+### Incremental cut (a patch release from the previous zips; about 9 minutes)
+
+Step 5 without re-encoding anything: the previous release's zips supply data, art, movies and campaigns; the
+deploy supplies only this build's `mc2.exe`, `crashpad_handler.exe` and `shaders/vulkan`.
+
+```
+DEPLOY=<install holding the release build> \
+MC2_RELEASE_PRIOR_ZIPS=G:/mc2-releases/vulkan-0.1 \
+RELEASE_PAKS=G:/mc2-release-inputs/vulkan-0.1.1/paks \
+MC2_OMNI_OBJECTS=G:/mc2-assets-src/campaign-sources/MechCommanderOmnitech/data/objects \
+OUTDIR=G:/mc2-releases/vulkan-0.1.1 TMPDIR=<scratch drive with 30 GB free> \
+bash scripts/build_release.sh
+```
+
+`MC2_OMNI_OBJECTS` is required in practice: without it the campaign repair cannot pull the Omnitech chassis tables
+(atlas, bushwacker, ...) and `mc2-campaigns-pt2.zip` differs from the install-tested bytes (35 object files missing,
+14 clan-wars missions clamped differently). The sand layer is staged from `G:/mc2-release-inputs/shoreline-sand`
+(`MC2_RELEASE_LATE_DIR` overrides). Only `mc2-base-pt2.zip` (and the Linux tarball) change with the engine; the other
+three zips are byte-identical across engine commits, so compare their SHA256 to the previous cut.
+
 ## 3a. Per-release Tracy perf baseline
 
 Every release gets a Tracy baseline so later releases can be regression-checked
