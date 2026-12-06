@@ -25,12 +25,12 @@ enum class Kind : int8_t { None = -1, Lrm, ClanLrm, SwarmLrm, Srm, Streak, ClanS
 // ties by first appearance; -1 terminated, empty = the whole model), scaled so the rocket length matches the bolt's length intent.
 struct ModelDesc { const char* componentName; const char* aseBase; const char* texBase; std::array<int, 4> components; float scale; };
 inline constexpr ModelDesc kModels[] = {
-    {"LRM5 Rack",              "mcl_mc_lrmrack",           "mcl_mc_lrmrack",           {1, 6, 7, -1},  2.0f},
-    {"Clan LRM5 Rack",         "mcl_mc_clanlrmrack",       "mcl_mc_clanlrmrack",       {1, 6, 18, -1}, 2.0f},
-    {"Swarm LRM5 Rack",        "mcl_mc_swarmlrmrack",      "mcl_mc_swarmlrmrack",      {1, 6, 13, -1}, 2.0f},
-    {"SRM2 Pack",              "mcl_mc_srmpack",           "mcl_mc_srmpack",           {0, 3, -1, -1}, 1.9f},
-    {"Streak SRM2 Pack",       "mcl_mc_streaksrmpack",     "mcl_mc_streaksrmpack",     {0, 3, -1, -1}, 1.9f},
-    {"Clan Streak SRM2 Pack",  "mcl_mc_clanstreaksrmpack", "mcl_mc_clanstreaksrmpack", {0, 3, -1, -1}, 1.9f},
+    {"LRM5 Rack",              "mcl_mc_lrmrack",           "mcl_mc_lrmrack",           {-1, -1, -1, -1},  2.0f},
+    {"Clan LRM5 Rack",         "mcl_mc_clanlrmrack",       "mcl_mc_clanlrmrack",       {-1, -1, -1, -1}, 2.0f},
+    {"Swarm LRM5 Rack",        "mcl_mc_swarmlrmrack",      "mcl_mc_swarmlrmrack",      {-1, -1, -1, -1}, 2.0f},
+    {"SRM2 Pack",              "mcl_mc_srmpack",           "mcl_mc_srmpack",           {-1, -1, -1, -1}, 1.9f},
+    {"Streak SRM2 Pack",       "mcl_mc_streaksrmpack",     "mcl_mc_streaksrmpack",     {-1, -1, -1, -1}, 1.9f},
+    {"Clan Streak SRM2 Pack",  "mcl_mc_clanstreaksrmpack", "mcl_mc_clanstreaksrmpack", {-1, -1, -1, -1}, 1.9f},
     {"Thunderbolt Missile",    "mcl_mc_thunderboltmissile","mcl_mc_thunderboltmissile",{-1, -1, -1, -1}, 1.0f},
 };
 static_assert(sizeof(kModels) / sizeof(kModels[0]) == static_cast<size_t>(Kind::Count));

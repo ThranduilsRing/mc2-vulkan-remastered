@@ -9,6 +9,9 @@ namespace mc2::missile_model {
 
 bool enabled() { return mc2::options::current().missileModels; }
 
+// Trimmed stock missile meshes shipped in the repo (the stock .ase sources are not in an install; tgl.fst holds only compiled .tgl).
+static const char* const kMeshDir = "data\\missile_models\\";
+
 static bool readAll(const char* dir, const char* base, const char* ext, std::vector<char>& out)
 {
 	FullPathFileName path;
@@ -32,7 +35,7 @@ const Loaded* load(Kind kind)
 		tried[k] = true;
 		const ModelDesc& d = kModels[k];
 		std::vector<char> ase, tga;
-		if (readAll(tglPath, d.aseBase, ".ase", ase) && readAll(artPath, d.texBase, ".tga", tga))
+		if (readAll(kMeshDir, d.aseBase, ".ase", ase) && readAll(artPath, d.texBase, ".tga", tga))
 		{
 			slots[k].mesh = buildMesh(std::string_view(ase.data(), ase.size()), d.components, d.scale);
 			if (!slots[k].mesh.tris.empty())
