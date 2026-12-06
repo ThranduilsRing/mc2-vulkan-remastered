@@ -278,12 +278,12 @@ void updateCamera(GameCamera& cam) {
 	const glm::vec3 mp = g.mech->getPosition();
 	const glm::vec3 fv = g.mech->getRotationVector();   // legs heading in world xy
 	const float legsYaw = glm::degrees(std::atan2(fv.x, -fv.y));
-	const float target = legsYaw + 180.0f + g.mech->torsoRotation;   // measured: camera azimuth L+180 looks along the legs heading L   // the camera follows the torso heading
+	const float target = legsYaw + g.mech->torsoRotation;   // measured with projectZ: azimuth L looks along the legs heading L   // the camera follows the torso heading
 	if (!g.camValid) { g.camYaw = target; g.camValid = true; }
 	const float d = std::fmod(target - g.camYaw + 540.0f, 360.0f) - 180.0f;
 	g.camYaw += d * kYawFollow;
 	const float yawRad = glm::radians(g.camYaw);
-	const glm::vec2 look(-std::sin(yawRad), std::cos(yawRad));   // world heading the camera looks along
+	const glm::vec2 look(std::sin(yawRad), -std::cos(yawRad));   // world heading the camera looks along
 	glm::vec3 rot;   // x projection angle, y azimuth, z range to focus (the setRotation contract)
 	glm::vec3 focus = mp;
 	if (g.view == View::Chase) {
