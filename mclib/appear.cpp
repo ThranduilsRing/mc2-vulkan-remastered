@@ -40,6 +40,7 @@
 #include <gameos.hpp>
 #include "gos_visual_capture.h"       // VISUAL-CAPTURE-CLEAN-1
 #include "gos_postprocess.h"   // VK-GL-LOST-DRAWS tags
+#include "Gates/render_options.h"   // PilotHealthBar: the pilot bar is a player option
 
 extern bool useFog;
 
@@ -564,6 +565,24 @@ void Appearance::drawBars (void)
 	newElement.draw();
 	
 	DrawBox(vertices[0].x,vertices[0].y,(leftX + trueWidth + 1.0),vertices[2].y);
+
+	// Pilot bar under the mech bar: that bar mixes armour, weapons and pilot wounds into one length
+	// (BattleMech::getTotalEffectiveness), so a wounded pilot and a wrecked chassis read the same. This one is the pilot alone.
+	if (pilotStatus >= 0.0f && mc2::options::current().pilotHealthBar)
+	{
+		const float pilotTop = vertices[2].y + 2.0f * eye->getScaleFactor();
+		const float pilotHeight = std::max(3.0f, trueHeight * 0.75f);
+		gos_VERTEX pilot[4] = {vertices[0], vertices[1], vertices[2], vertices[3]};
+		for (auto& v : pilot) v.argb = SB_PILOT | 0xff000000;
+		pilot[0].x = pilot[3].x = leftX - 1.0;
+		pilot[1].x = pilot[2].x = leftX - 1.0 + (trueWidth + 2.0f) * std::clamp(pilotStatus, 0.0f, 1.0f);
+		pilot[0].y = pilot[1].y = pilotTop;
+		pilot[2].y = pilot[3].y = pilotTop + pilotHeight;
+		PolygonQuadElement pilotElement;
+		pilotElement.init(pilot);
+		pilotElement.draw();
+		DrawBox(pilot[0].x, pilotTop, leftX + trueWidth + 1.0, pilotTop + pilotHeight);
+	}
 
 	DWORD fogColor = eye->currentLighting().fogColor;
 

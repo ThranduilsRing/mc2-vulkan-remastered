@@ -28,6 +28,8 @@ MechIcon.cpp			: Implementation of the MechIcon component.
 #include"gamesound.h"
 #include"platform_windows.h"
 #include "Gates/gate.h"
+#include "Gates/render_options.h"   // PilotHealthBar: the pilot bar is a player option
+#include <algorithm>
 #include "package_chassis.h"
 #include <map>
 #include <memory>
@@ -893,6 +895,9 @@ void ForceGroupIcon::render()
 		drawDeathEffect();
 	}
 
+	// drawn last, so no icon covers it
+	drawPilotBar( row.pilotHealth );
+
 
 }
 
@@ -1157,6 +1162,23 @@ void VehicleIcon::update()
 		}
 		damage[i] = newDamage[i];
 	}
+}
+
+// Pilot bar directly under the mech bar: same left edge and width, half the height. The mech bar mixes armour, weapons and
+// pilot wounds into one length (BattleMech::getTotalEffectiveness), so this one is the pilot alone.
+void ForceGroupIcon::drawPilotBar( float pilotStatus )
+{
+	if ( pilotStatus < 0.0f || !mc2::options::current().pilotHealthBar )
+		return;
+
+	const GUI_RECT& slot = healthBar[locationIndex];
+	const int left = static_cast<int>( slot.left ), right = static_cast<int>( slot.right );
+	const int height = std::max( 2, static_cast<int>( slot.bottom - slot.top ) / 2 );
+	const int top = static_cast<int>( slot.bottom ) + 1;
+	GUI_RECT bar = { left, top, right, top + height };
+	GUI_RECT fill = { left, top, left + static_cast<int>( (right - left) * std::clamp( pilotStatus, 0.0f, 1.0f ) ), top + height };
+	drawRect( fill, SB_PILOT );
+	drawEmptyRect( bar, SB_PILOT, SB_PILOT & 0x7f7f7f );
 }
 
 void ForceGroupIcon::drawBar( float barStatus )

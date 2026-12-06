@@ -200,6 +200,7 @@ public:
 		
 		float						barStatus;		//Status Bar Length.
 		DWORD						barColor;		//Status Bar Color.
+		float						pilotStatus;	//Pilot Bar Length. Negative: no pilot bar.
 	
 	//Member Functions
 	//-----------------
@@ -224,6 +225,7 @@ public:
 			lowerRight.x = lowerRight.y = lowerRight.z = lowerRight.w = -999.0f;
 			barStatus = 1.0;
 			barColor = 0x0;
+			pilotStatus = -1.0f;
 
 			visible = seen = false;
 		}
@@ -246,6 +248,7 @@ public:
 			lowerRight.x = lowerRight.y = lowerRight.z = lowerRight.w = -999.0f;
 			barStatus = 1.0;
 			barColor = 0x0;
+			pilotStatus = -1.0f;
 
 			visible = seen = false;
 		}
@@ -481,10 +484,16 @@ public:
 			barStatus = std::min(barStatus, 1.0f);
 		}
 
-		virtual void setBarColor (DWORD clr)
-		{
-			barColor = clr;
-		}
+	virtual void setBarColor (DWORD clr)
+	{
+		barColor = clr;
+	}
+
+	// Pilot bar length 0..1 for drawBars; negative hides it (objects without a pilot never set it).
+	virtual void setPilotStatus (float stat)
+	{
+		pilotStatus = stat;
+	}
 
 		virtual bool getInTransition (void)
 		{

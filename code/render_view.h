@@ -80,6 +80,7 @@ struct RenderView {
     uint32_t flags = 0;
     uint32_t barColor = 0;
     float barStatus = 0.0f;
+    float pilotStatus = -1.0f; // pilot bar length 0..1; negative: the object shows no pilot bar
     float value[2]{};          // artillery: time to impact
     int32_t nameId = 0;        // appearance object-name id, or the sensor text id (Mode::SensorText)
     uint8_t objClass = 0;
@@ -129,6 +130,7 @@ struct HudMover {
     glm::vec3 position{};
     std::string name, pilotName;
     float health = 0, sensorRange = 0;
+    float pilotHealth = -1.0f;   // pilot bar length 0..1; negative: no pilot bar
     uint16_t groups = 0;
     bool active = false, friendly = false, own = false, neutral = false;
     bool selected = false, onGui = false, shutdown = false, canJump = false;
@@ -163,9 +165,12 @@ struct HudSnapshot {
     long resourcePoints = 0;
     long rpCbills = 0;      // what the unspent RP become at a win (0: the campaign has no such rule)
     float timeLimit = 0;
+    glm::vec3 moveOrderPoint{};  // Enhanced move marker: the ordered terrain point
+    float moveOrderAlpha = 0.0f; // Enhanced move marker: 0 = nothing to draw
     void clear() {   // keeps vector capacity (recycled frames)
         movers.clear(); roster.clear(); sensors.clear(); coverage.clear(); objectives.clear(); blips.clear(); vtols.clear();
         home = ended = won = false; objectiveStatus = objectiveCount = 0; resourcePoints = rpCbills = 0; timeLimit = 0;
+        moveOrderAlpha = 0.0f;
     }
     const HudMover& mover(const GameObject* object) const {
         for (const auto& row : movers) if (row.object == object) return row;
