@@ -111,7 +111,7 @@ vec4 beamColor() {
     float x = d / scale;
     float gc = exp(-(x * x) / (bp.sigma.x * bp.sigma.x)), gh = exp(-(x * x) / (bp.sigma.y * bp.sigma.y));
     // The ribbon edge is a hard cut in the sprite; fade it out instead of leaving a line.
-    float window = smoothstep(0.5, 0.40, abs(d));
+    float window = 1.0 - smoothstep(0.40, 0.5, abs(d));
     vec3 rgb = clamp(bp.core * gc + bp.halo * gh, 0.0, 1.0);
     float a = clamp(bp.acoef.x * gc + bp.acoef.y * gh, 0.0, 1.0);
     float f = smoothstep(0.0, 1.0, v_color.a) * amp * window;
