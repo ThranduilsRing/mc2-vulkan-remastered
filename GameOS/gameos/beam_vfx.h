@@ -48,8 +48,8 @@ inline uint32_t vertexFlags(int blendWord) {
 // Two crossed ribbons x four cross-sections (start, start cap, end cap, end), two edge vertices each.
 // Candidate look (MC2_BEAM_DEV bit 2): the ribbon is this many times wider than the beam so the shader can draw a wide glow around it.
 // Must equal kLookWidth in vfx_particle.frag.
-inline constexpr float kLookWidth = 6.0f;
-inline constexpr float kMinBeamPx = 6.0f;   // thinnest ribbon cross-section on screen: the bright core stays above ~1 px
+inline constexpr float kLookWidth = 3.0f;
+inline constexpr float kMinBeamPx = 8.0f;   // thinnest ribbon cross-section on screen: the bright core stays above ~1 px
 inline constexpr unsigned kSections = 4, kVerts = 16, kIndices = 36;
 
 struct Geometry {
