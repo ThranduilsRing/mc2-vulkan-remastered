@@ -730,6 +730,7 @@ namespace {
 
 extern "C" void mission_phase_begin()
 {
+    mc2::vfs::reportPakIo("before_mission");   // everything since process start (startup, menus, earlier loads)
     mc2::vfs::resetPakIo();
     if (!graphics::loading_phase().empty())   // a load that returned early (a multiplayer drop) never reached mission_phase_report
         graphics::end_loading_events();

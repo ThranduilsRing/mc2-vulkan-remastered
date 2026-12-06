@@ -703,12 +703,14 @@ uint64_t contentDigest(std::string_view path, bool verify)
 					if (memoStamp.size == pstamp.size && memoStamp.mtime == pstamp.mtime) return memoDigest;
 				}
 			}
+			const auto missBegin = ioNow();
 			File input;
 			if (input.open(std::string(path).c_str()) != NO_ERR) return 0;
 			std::vector<uint8_t> bytes(input.fileSize());
 			if (input.read(bytes.data(), static_cast<long>(bytes.size())) != static_cast<long>(bytes.size())) return 0;
 			uint64_t digest = mc2::content::fastHash(bytes);
 			if (!digest) digest = 1;
+			++pakIo.digestMisses; pakIo.digestBytes += bytes.size(); pakIo.digestMissNs += ioNow() - missBegin;
 			std::lock_guard<std::mutex> dl(g_digestMutex);
 			g_digestMemo[pakMemoKey] = {pstamp, digest};
 			g_digestDirty = true;
@@ -748,6 +750,7 @@ uint64_t contentDigest(std::string_view path, bool verify)
 		}
 	}
 	// Miss: hash the content once.
+	const auto looseMissBegin = ioNow();
 	uint64_t digest = 14695981039346656037ull;
 	std::vector<uint8_t> chunk(64 * 1024);
 	if (fst) {
@@ -777,6 +780,7 @@ uint64_t contentDigest(std::string_view path, bool verify)
 	const auto finalTime = std::filesystem::last_write_time(fst ? archive : physical, stampError);
 	if (stampError || static_cast<int64_t>(finalTime.time_since_epoch().count()) != stamp.mtime) return 0;
 	if (!digest) digest = 1;
+	++pakIo.digestMisses; pakIo.digestBytes += stamp.size; pakIo.digestMissNs += ioNow() - looseMissBegin;
 	std::lock_guard<std::mutex> dl(g_digestMutex);
 	g_digestMemo[memoKey] = {stamp, digest};
 	g_digestDirty = true;
