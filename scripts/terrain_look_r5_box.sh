@@ -43,7 +43,7 @@ if [ "${MODE:-proof}" = proof ]; then   # one row per STEP/ARM: gpu rows are cap
     grep -a -c -i "error\|warn\|fail" "$O/fallback_nobake.log" "$O/fallback_old.log" > "$O/fallback_logcounts.txt";;
   esac
 else
-  for r in $(seq 1 ${REPS:-3}); do for arm in old new; do
+  for r in ${RS:-1}; do for arm in old new; do
     setbaked $arm
     cap mc2_01 shade_once_1_mc2_01 $arm so1d_r$r 1920x1080 --env-declare MC2_VK_GPU_TIMESTAMPS=1 --env-declare MC2_DIAG_TAGS=VK_GPU_TRIS
     cap mc2_10 shade_once_1_mc2_10 $arm so1n_r$r 1920x1080 --env-declare MC2_VK_GPU_TIMESTAMPS=1 --env-declare MC2_DIAG_TAGS=VK_GPU_TRIS
