@@ -8,6 +8,7 @@
 #include "logisticsmissioninfo.h"
 #undef private
 #include "game_rules.h"
+#include "../../gui/dropdown_hit_test.h"
 #include "Gates/gate.h"
 #include "Gates/gate_cold.h"
 #include "inifile.h"
@@ -343,8 +344,9 @@ TEST_CASE("game rules: the published snapshot defaults and republishes") {
     CHECK(current() == GameRules{});
 }
 
-// Dialog contract (code/gamerulesdialog.cpp): the page supplies one value button per visible rule, and DEFAULTS / BATTLETECH PRESET
-// are plain assignments that the cfg text must round trip. Every rule's default option is identifiable as "MC2 Default" in the dialog.
+// Dialog contract (code/gamerulesdialog.cpp): the page supplies one value button per row of kRuleOfRow (every visible rule, the AI level,
+// ammunition); the AI level list opens directly under its header and over the value buttons below it; DEFAULTS / BATTLETECH PRESET are
+// plain assignments that the cfg text must round trip. Every rule's default option is identifiable as "MC2 Default" in the dialog.
 TEST_CASE("game rules: dialog page rows equal the descriptor table presets round trip the default option says MC2 Default") {
     std::ifstream in(std::string(MC2_REPO_ROOT) + "/data/defs/ui/packages/default/game/mcl_gamerules.fit", std::ios::binary);
     REQUIRE(in.good());
@@ -354,9 +356,28 @@ TEST_CASE("game rules: dialog page rows equal the descriptor table presets round
     const std::string needle = "key = \"game.mcl_gamerules.button.row";
     std::size_t buttons = 0;
     for (std::size_t at = page.find(needle); at != std::string::npos; at = page.find(needle, at + 1)) ++buttons;
-    const auto visibleRules = std::count_if(std::begin(kRules), std::end(kRules),
-        [](const Rule& rule) { return rule.key != "PurchaseVehicles"; });
-    CHECK(buttons == static_cast<std::size_t>(visibleRules));
+    CHECK(buttons == kRowCount);
+    // The page rect ("rect = x,y,w,h") of the element whose key ends in `key`.
+    struct Rect { int x, y, w, h; } ;
+    auto rect = [&](const char* key) {
+        const std::size_t k = page.find(std::string("key = \"game.mcl_gamerules.") + key + "\"");
+        REQUIRE(k != std::string::npos);
+        const std::size_t r = page.find("rect = \"", k);
+        REQUIRE(r != std::string::npos);
+        Rect out{0, 0, 0, 0};
+        REQUIRE(sscanf(page.c_str() + r + 8, "%d,%d,%d,%d", &out.x, &out.y, &out.w, &out.h) == 4);
+        return out;
+    };
+    const Rect header = rect("button.row10"), first = rect("button.ai_opt0"), last = rect("button.ai_opt3");
+    CHECK(ruleOfRow(kDifficultySlot) == kRuleCount);         // row 10's value button is the level list's header
+    CHECK(header.y + header.h == first.y);                   // the list opens directly under its header...
+    CHECK(first.x == header.x);
+    CHECK(first.w == header.w);                              // ...is as wide...
+    const Rect list{first.x, first.y, last.x + last.w - first.x, last.y + last.h - first.y};
+    CHECK(mc2::dropdown::covers(true, list, rect("button.row11")));   // ...and over the value buttons of the rows below it
+    CHECK(mc2::dropdown::covers(true, list, rect("button.row12")));
+    CHECK(mc2::dropdown::covers(true, list, rect("button.row13")));
+    CHECK(ruleOfRow(kAmmoSlot) == kRuleCount);
 
     for (const GameRules& preset : {GameRules{}, battleTechPreset(), newCampaignDefaults()}) {
         std::string text;
@@ -800,4 +821,129 @@ TEST_CASE("game rules: every rule value has player help") {
             INFO(r.key, " value ", v);
             CHECK_FALSE(mc2::rules::ruleDescription(r, v).empty());
         }
+}
+
+// Player 12-06: the rows behind the open AI level list highlighted while a level was picked. One rule for both drop-downs
+// (the defs GuiCombo popup and this list): the open list owns the pointer over everything it covers.
+TEST_CASE("game rules: an open drop-down owns the pointer over the controls it covers") {
+    struct Rect { float x, y, w, h; };
+    const Rect list{440, 392, 230, 112};                     // the AI DIFFICULTY list: four 28 px entries under its header
+    const Rect header{440, 360, 230, 32};
+    const Rect covered[]{Rect{440, 396, 230, 32}, Rect{440, 432, 230, 32}, Rect{440, 468, 230, 32}};   // the rows below it
+    SUBCASE("a pointer inside the list is over the list, never over the button beneath") {
+        for (const Rect& r : covered) {
+            CHECK(mc2::dropdown::overList(true, list, r.x + 10, r.y + 10));
+            CHECK(mc2::dropdown::covers(true, list, r));
+            CHECK_FALSE(mc2::dropdown::covers(false, list, r));   // closed: every row is itself again
+        }
+        CHECK(mc2::dropdown::overList(true, list, list.x, list.y));                  // the top and left edges belong to it
+        CHECK_FALSE(mc2::dropdown::overList(true, list, list.x, list.y + list.h));   // the bottom edge does not
+        CHECK_FALSE(mc2::dropdown::overList(true, list, header.x + 5, header.y + 5));   // its header is not the list
+    }
+    SUBCASE("a closed list covers nothing, wherever the pointer is") {
+        CHECK_FALSE(mc2::dropdown::overList(false, list, 550, 450));
+        CHECK_FALSE(mc2::dropdown::covers(false, list, covered[0]));
+    }
+    SUBCASE("the label cell of a covered row and a control that only touches an edge are not covered") {
+        CHECK_FALSE(mc2::dropdown::covers(true, list, Rect{130, 396, 290, 25}));
+        CHECK_FALSE(mc2::dropdown::covers(true, list, Rect{440, 504, 230, 32}));
+        CHECK_FALSE(mc2::dropdown::covers(true, list, Rect{670, 392, 100, 32}));
+    }
+}
+
+TEST_CASE("game rules: the page gives every rule one row, the AI level its own row under AI, and ammunition the last row") {
+    using namespace mc2::rules;
+    CHECK(kRowCount == 14);
+    std::set<std::size_t> shown;
+    for (std::size_t row = 0; row < kRowCount; ++row) {
+        const std::size_t rule = ruleOfRow(row);
+        if (rule == kRuleCount) continue;
+        CHECK(kRules[rule].key != "PurchaseVehicles");   // it lives on the MODS panel
+        CHECK(shown.insert(rule).second);                // no rule twice
+        CHECK(rowOfRule(rule) == row);
+    }
+    CHECK(shown.size() == kRuleCount - 1);               // every other rule is on the page
+    CHECK(ruleOfRow(kDifficultySlot) == kRuleCount);
+    CHECK(ruleOfRow(kAmmoSlot) == kRuleCount);
+    CHECK(kAmmoSlot == kRowCount - 1);
+    CHECK(rowOfRule(kRuleCount) == kRowCount);
+    // AI behaviour and its difficulty read as one control with two parts: the rows are neighbours.
+    std::size_t ai = kRuleCount;
+    for (std::size_t i = 0; i < kRuleCount; ++i) if (kRules[i].key == "AI") ai = i;
+    REQUIRE(ai < kRuleCount);
+    CHECK(rowOfRule(ai) + 1 == kDifficultySlot);
+}
+
+TEST_CASE("game rules: the AI relabel is display only: every stored value loads the same from options.cfg and the save block") {
+    using namespace mc2::rules;
+    // Six values, six different names; "Stock" names one thing (the easiest TechBrain level), never the behaviour.
+    std::set<std::string> names;
+    for (long stored = 0; stored <= 5; ++stored) {
+        GameRules g;
+        g.ai = stored;
+        CHECK(aiFromChoice(aiMode(stored), aiTechLevel(stored)) == stored);   // (behaviour, level) and the one number agree
+        names.insert(std::string(aiLabel(stored)));
+        // An older build wrote the same key and number under the old names.
+        std::string text;
+        for (const CfgEntry& e : cfgEntries(g)) text += std::string(1, e.type) + " " + e.key + " = " + e.text + "\n";
+        GameRules fromCfg;
+        loadCfgText(fromCfg, text);
+        CHECK(fromCfg == g);
+        loadCfgText(fromCfg, "l GameRulesAI = " + std::to_string(stored) + "\n");
+        CHECK(fromCfg.ai == stored);
+        const std::string path = "gamerules_relabel_" + std::to_string(stored) + ".fit";
+        {
+            FitIniFile out;
+            REQUIRE(out.create(path.c_str()) == NO_ERR);
+            writeFit(out, g, true);
+            out.close();
+            FitIniFile in;
+            REQUIRE(in.open(path.c_str()) == NO_ERR);
+            CHECK(readFit(in).ai == stored);
+            CHECK(fitHasAi(in));
+            in.close();
+        }
+        std::remove(path.c_str());
+    }
+    CHECK(names.size() == 6);
+    CHECK(names.count("Original") == 1);
+    int stockNames = 0;
+    for (const std::string& n : names) stockNames += n.find("Stock") != std::string::npos;
+    CHECK(stockNames == 1);
+    // Each option's help names that option, and the original game's default says so.
+    const char* const behaviours[] = {"ORIGINAL", "MAGIC", "TECHBRAIN"};
+    for (long b = 0; b < 3; ++b)
+        CHECK(aiBehaviourHelp(b, true).substr(0, std::string_view(behaviours[b]).size()) == behaviours[b]);
+    CHECK(aiBehaviourHelp(1, false) != aiBehaviourHelp(1, true));   // Magic without its installed profile says so
+    for (long l = 0; l < kTechBrainLevels; ++l) {
+        std::string name(kTechBrainLevelLabels[l]);
+        for (char& c : name) c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
+        CHECK(aiLevelHelp(l).substr(0, name.size()) == name);
+        CHECK(std::string_view(ruleDescription(*mc2::rules::find("AI"), l + kTechBrainFirst)) == aiLevelHelp(l));
+    }
+    CHECK(std::string_view(ruleDescription(*mc2::rules::find("AI"), 0)) == aiBehaviourHelp(0, true));
+    CHECK(aiBehaviourHelp(0, true).find("default") != std::string_view::npos);
+    CHECK_FALSE(kAiNoLevelHelp.empty());
+    CHECK_FALSE(kAiDifficultyHelp.empty());
+}
+
+TEST_CASE("game rules: AMMUNITION is the UnlimitedAmmo preference, and options.cfg round trips both of its values") {
+    using namespace mc2::options;
+    // The row edits no rule: no rule key is the preference's, so no save or GameRules cfg line carries it.
+    bool prefKeyInRules = false;
+    for (const auto& e : cfgEntries(GameRules{})) prefKeyInRules |= e.key == "UnlimitedAmmo";
+    CHECK_FALSE(prefKeyInRules);
+    for (const bool unlimited : {true, false}) {
+        Preferences p;
+        p.useUnlimitedAmmo = unlimited;
+        const std::string text = rewritePreferences("", {}, preferenceSnapshot(p, RenderOptions{}));
+        CHECK(text.find(unlimited ? "UnlimitedAmmo = TRUE" : "UnlimitedAmmo = FALSE") != std::string::npos);
+        Preferences back;
+        FitIniFile file;
+        REQUIRE(file.open(text.data(), static_cast<int>(text.size())) == NO_ERR);
+        loadPreferences(file, back);
+        file.close();
+        CHECK(back.useUnlimitedAmmo == unlimited);
+    }
+    CHECK(Preferences{}.useUnlimitedAmmo);   // the original game's default: unlimited
 }
