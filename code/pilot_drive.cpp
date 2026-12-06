@@ -10,6 +10,7 @@
 #include "../mclib/userinput.h"
 #include "../GameOS/gameos/utils/mc2log.h"
 #include "Gates/gate.h"
+#include "../GameOS/gameos/gos_visual_capture.h"
 
 namespace mc2::pilot {
 namespace {
@@ -112,6 +113,7 @@ DriveOut driveStep(float turnRate, float torsoLimit, float torsoRate, float tors
 }
 
 void updateCamera(GameCamera& cam) {
+	gos::visual_capture::gameOwnsCamera = g.mech && g.view != View::Tactical;
 	if (!g.mech || g.view == View::Tactical) return;
 	const float wupm = worldUnitsPerMeter;
 	glm::vec3 pivot = g.mech->getPosition();

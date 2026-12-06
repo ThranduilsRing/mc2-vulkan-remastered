@@ -770,7 +770,7 @@ bool seq_active() {
 }
 
 void seq_set_pose(int k) {
-    if (!eye) return;
+    if (!eye || gos::visual_capture::gameOwnsCamera) return;
     const float t = g_seq.n > 0 ? static_cast<float>(k) / static_cast<float>(g_seq.n) : 0.0f;
     float v[5];
     for (int i = 0; i < 5; ++i) v[i] = g_seq.a[i] + (g_seq.b[i] - g_seq.a[i]) * t;
@@ -783,6 +783,8 @@ void seq_set_pose(int k) {
 }  // namespace
 
 namespace gos { namespace visual_capture {
+
+bool gameOwnsCamera = false;
 
 bool active() {
     // Parse env once (cached). Unset path is a single int + 2 pointer checks,
