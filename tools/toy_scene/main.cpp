@@ -90,6 +90,7 @@ int gSide = 9;
 float gStep = 128.f;
 float gHalf = (9 - 1) * 128.f * .5f;
 using PatchHeights = std::array<float, kMaxSide * kMaxSide>;
+int gMapSide = 0, gFirstX = 0, gFirstY = 0;   // the mission map's vertex side and the patch's first vertex
 bool loadTerrainPatch(PatchHeights& heights, float& heightDatum) {
     PacketFile mission;
     if (mission.open("data/missions/mc2_01.pak") != NO_ERR || mission.seekPacket(0) != NO_ERR)
@@ -103,6 +104,7 @@ bool loadTerrainPatch(PatchHeights& heights, float& heightDatum) {
     std::vector<PostcompVertex> vertices(count);
     if (mission.readPacket(0, reinterpret_cast<unsigned char*>(vertices.data())) != bytes) return false;
     const int firstX = centerX - gSide / 2, firstY = centerY - gSide / 2;
+    gMapSide = side; gFirstX = firstX; gFirstY = firstY;
     heightDatum = vertices[centerY * side + centerX].elevation;
     for (int y = 0; y < gSide; ++y)
         for (int x = 0; x < gSide; ++x)
@@ -280,6 +282,39 @@ float groundAt(const PatchHeights& heights, float x, float y) {
     const float tx = fx - ix, ty = fy - iy;
     const auto h = [&](int xx, int yy) { return heights[yy * gSide + xx]; };
     return (h(ix, iy) * (1 - tx) + h(ix + 1, iy) * tx) * (1 - ty) + (h(ix, iy + 1) * (1 - tx) + h(ix + 1, iy + 1) * tx) * ty;
+}
+
+// The mission's own burn-in colormap (the stock mc2_01.burnin.jpg, read through the same decoder and file system as a mission load),
+// cropped to the patch at native resolution (at most 512 texels a side). Empty when the file is absent: the caller keeps the synthetic map.
+extern "C" unsigned char* BurninJpeg_DecodeRGB(const unsigned char* data, int dataLen, int* outW, int* outH);
+extern "C" void BurninJpeg_FreePixels(unsigned char* px);
+std::vector<uint8_t> loadBurninCrop(int& side) {
+    side = 0;
+    if (gMapSide <= 0) return {};
+    File file;
+    if (file.open("data/textures/mc2_01.burnin.jpg") != NO_ERR) return {};
+    const long size = file.fileSize();
+    if (size <= 0 || size > 256L * 1024 * 1024) return {};
+    std::vector<unsigned char> bytes(size);
+    if (file.read(bytes.data(), size) != size) return {};
+    file.close();
+    int w = 0, h = 0;
+    unsigned char* rgb = BurninJpeg_DecodeRGB(bytes.data(), int(size), &w, &h);
+    if (!rgb || w <= 0 || w != h) { if (rgb) BurninJpeg_FreePixels(rgb); return {}; }
+    // Texel of vertex (i, j): the colormap spans the map's vertices, north at the top (the mission's own mapping).
+    const double perVertex = double(w) / gMapSide;
+    const int x0 = int(gFirstX * perVertex), y0 = int(gFirstY * perVertex);
+    const int span = int((gSide - 1) * perVertex);
+    side = std::min(512, span);
+    std::vector<uint8_t> rgba(size_t(side) * side * 4);
+    for (int j = 0; j < side; ++j) for (int i = 0; i < side; ++i) {
+        const int sx = std::clamp(x0 + int((i + .5) * span / side), 0, w - 1), sy = std::clamp(y0 + int((j + .5) * span / side), 0, h - 1);
+        const unsigned char* src = rgb + (size_t(sy) * w + sx) * 3;
+        uint8_t* px = &rgba[(size_t(j) * side + i) * 4];
+        px[0] = src[0]; px[1] = src[1]; px[2] = src[2]; px[3] = 255;
+    }
+    BurninJpeg_FreePixels(rgb);
+    return rgba;
 }
 
 // Terrain base colour from height above the water line: sand, grass, dirt, rock. Stands in for the mission colormap.
@@ -554,7 +589,7 @@ struct Options {
     std::string scene = "patch";
     bool cameraGiven = false, presetGiven = false;
     float time = -1.f;      // fixed scene clock in seconds (mech loop, walk cycle, water, wave phase); < 0 = frame / 60
-    int phase = -1;         // shoreline wave phase step 0..7 (a fixed point of the swash cycle); < 0 = follow the clock
+    float phase = -1.f;     // shoreline wave phase as a fraction of one swash cycle (0, 0.25, 0.5, 0.75 ...); < 0 = follow the clock
     float yawRate = 0.f;    // degrees per second the camera orbits with the clock (motion sequences)
     bool glow = true;       // queue the lamp cone glow (the mission's light shaft)
     std::string mech = "auto";   // mech model with a lamp: a stock name, or auto = the first stock mech that has a SpotLight_ leaf
@@ -585,7 +620,7 @@ bool parseArgs(int argc, char** argv, Options& o) {
         else if (a == "--capture") { if (!value(o.capture)) return false; }
         else if (a == "--scene") { if (!value(o.scene) || !toy_scene::findScene(o.scene)) return false; }
         else if (a == "--time") { std::string v; if (!value(v)) return false; o.time = std::strtof(v.c_str(), nullptr); }
-        else if (a == "--phase") { if (!number(o.phase, 0, 7)) return false; }
+        else if (a == "--phase") { std::string v; if (!value(v)) return false; char* end = nullptr; o.phase = std::strtof(v.c_str(), &end); if (*end || !(o.phase >= 0.f && o.phase <= 1.f)) return false; }
         else if (a == "--yaw-rate") { std::string v; if (!value(v)) return false; o.yawRate = std::strtof(v.c_str(), nullptr); }
         else if (a == "--no-glow") o.glow = false;
         else if (a == "--mech") { if (!value(o.mech)) return false; }
@@ -637,7 +672,7 @@ int main(int argc, char** argv) {
     if (!parseArgs(argc, argv, options)) {
         std::fprintf(stderr,
             "Usage: mc2_toy_scene [--capture out.png] [--scene patch|nightlamp|shoreline|detail] [--frames N] [--capture-at N] "
-            "[--preset day|dusk|night] [--camera <bookmark>|yaw,elev,dist] [--time S] [--phase 0..7] [--yaw-rate DEG_PER_S] "
+            "[--preset day|dusk|night] [--camera <bookmark>|yaw,elev,dist] [--time S] [--phase 0..1 (fraction of a swash cycle)] [--yaw-rate DEG_PER_S] "
             "[--mech auto|<name>] [--mech-mode 0|1|2] [--no-glow] [--debug-view N] [--no-ui|--ui] [--tune] [--reload Terrain|Water --reload-at N] "
             "[--headless --frames N --screenshot file.ppm]\n");
         return 2;
@@ -830,7 +865,16 @@ int main(int argc, char** argv) {
     // Colormap: height bands for the mission patch; the detail scene lays the four ground classes side by side with hard edges so the
     // class seams of the detail normals are visible; the other synthetic scenes use the height bands against a datum under the ground.
     const float colorDatum = water.recipes.empty() ? (synthetic ? -8.f : -1e9f) : water.elevation;
-    auto colormap = makeColormap(heights, colorDatum, 64);
+    int colorSide = 64;
+    auto colormap = makeColormap(heights, colorDatum, colorSide);
+    bool burnin = false;
+    if (sceneKind == toy_scene::SceneKind::Patch) {
+        int bs = 0;
+        auto crop = loadBurninCrop(bs);
+        if (!crop.empty()) { colormap = std::move(crop); colorSide = bs; burnin = true; }
+    }
+    std::printf("toy_scene colormap=%s side=%d
+", burnin ? "mc2_01.burnin.jpg crop" : "synthetic", colorSide);
     if (sceneKind == toy_scene::SceneKind::Detail) paintDetailBands(colormap, 64);
     // The mission keeps its colormap atlas in the terrain field store and the island cooks the surface and material weights from it
     // (without that the ground classifies as rock and renders dark). The atlas holds the sRGB-authored colour as linear RGBA8.
@@ -840,7 +884,7 @@ int main(int argc, char** argv) {
             const float v = colormap[k] / 255.f;
             linear[k] = uint8_t(std::lround(255.f * (v <= .04045f ? v / 12.92f : std::pow((v + .055f) / 1.055f, 2.4f))));
         }
-        if (auto* fields = gos_TerrainFieldStore()) fields->setColormapAtlas(linear, 64, 64, mc2terrain::ColormapAtlas::kRgba8);
+        if (auto* fields = gos_TerrainFieldStore()) fields->setColormapAtlas(linear, colorSide, colorSide, mc2terrain::ColormapAtlas::kRgba8);
     }
     gos_terrain_lighting::mission_init(gSide * gSide, 256);
     toy_scene::OrbitCamera camera;
@@ -969,7 +1013,7 @@ int main(int argc, char** argv) {
             mechAt = glm::vec3(pose.x, pose.y, groundAt(heights, pose.x, pose.y));
             mechHeading = pose.heading;
         }
-        const float waterClock = options.phase >= 0 ? toy_scene::wavePhaseSeconds(options.phase, 8, swashSpeed) : elapsed;
+        const float waterClock = options.phase >= 0 ? toy_scene::wavePhaseFraction(options.phase, swashSpeed) : elapsed;
         if (options.yawRate != 0.f) camera.yaw = yawBase + options.yawRate * 0.01745329252f * elapsed;
         if (followMech) camera.target = {{mechAt.x, mechAt.y, mechAt.z + 12.f}};
         const auto view = camera.view();

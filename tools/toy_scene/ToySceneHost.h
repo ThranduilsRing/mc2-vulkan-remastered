@@ -131,6 +131,12 @@ inline float wavePhaseSeconds(int step, int steps, float swashSpeed) {
     return period * float(((step % n) + n) % n) / float(n);
 }
 
+// The same clock from a fraction of one swash cycle (0, 0.25, 0.5, 0.75; 1 wraps to 0).
+inline float wavePhaseFraction(float fraction, float swashSpeed) {
+    const float period = swashSpeed > 1e-4f ? 6.28318530718f / swashSpeed : 6.0f;
+    return period * (fraction - std::floor(fraction));
+}
+
 // Lighting presets are the inputs a mission's camera publishes: sun pitch/yaw in degrees, sun and ambient bytes, night state.
 struct LightPreset {
     const char* name;
