@@ -219,6 +219,10 @@ void WeaponBolt::drawPacket (const mc2::render_view::FxPacket& view, const mc2::
 				const glm::vec3 key = glm::normalize(glm::vec3(sun.x, sun.y, std::max(std::fabs(sun.z), 0.5f)));
 				const float chordLen = std::max(glm::length(in.target - in.launch), 1.0f);
 				const glm::vec3 up(0.0f, 0.0f, 1.0f);
+				{ static int s_d = 0; if (s_d < 40 && n > 0) { ++s_d;
+					std::fprintf(stderr, "[MISSILE_MODEL] draw n=%d p=%.3f chord=%.0f r0=(%.0f %.0f %.0f) cam=(%.0f %.0f %.0f) len=%.1f tris=%zu\n", n,
+						mm::salvoProgress(in), chordLen, rockets[0].pos.x, rockets[0].pos.y, rockets[0].pos.z, cam.x, cam.y, cam.z,
+						loaded->mesh.length, loaded->mesh.tris.size() / 3); fflush(stderr); } }
 
 				// The VFX island takes MC2-world triangles (depth tested, fogged): one enqueue per blend recipe.
 				static std::vector<float> pos, col, uvs;
