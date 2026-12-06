@@ -94,7 +94,7 @@ const BeamProfile kBeamProfiles[4] = BeamProfile[](
     BeamProfile(vec3(1.0, 0.0, 1.0),   vec3(0.0, 1.0, 0.0),    vec2(0.00, 1.00), vec2(0.09, 0.15)),   // 02 pulse, green glow
     BeamProfile(vec3(0.71, 0.70, 0.0), vec3(0.27, 0.28, 1.09), vec2(0.26, 0.80), vec2(0.11, 0.28)),   // 03 blue glow
     BeamProfile(vec3(0.0, 0.46, 0.60), vec3(1.23, 0.52, 0.14), vec2(0.01, 1.01), vec2(0.08, 0.24)));  // 04 orange glow
-const float kLookWidth = 6.0;   // = mc2::beam_vfx::kLookWidth: candidate-look ribbons are this much wider than the beam
+const float kLookWidth = 3.0;   // = mc2::beam_vfx::kLookWidth: candidate-look ribbons are this much wider than the beam
 const float kBeamEdgeAlpha = 63.0 / 255.0;   // the stock EdgeAlpha / BoltAlpha ramp across the ribbon (0x3f .. 0xff)
 
 // Candidate look grain (MC2_BEAM_DEV look bit): value noise on (distance along the beam, position across it). The pattern scrolls with the
@@ -180,12 +180,12 @@ vec4 beamColor() {
         float period = float(max((v_flags >> 24u) & 255u, 1u));
         float phase = float((v_flags >> 16u) & 255u) * (1.0 / 256.0);
         float along = v_uv.x / period * kGrainCells - phase * kGrainWrap;
-        vec2 gq = vec2(along * 0.65, ((v_uv.y - 0.5) * K * 2.0) * 0.7 + 7.0 * float(pid));
+        vec2 gq = vec2(along * 1.3, ((v_uv.y - 0.5) * K * 2.0) * 1.5 + 7.0 * float(pid));
         float footprint = max(fwidth(along), fwidth(gq.y));
         float live = 1.0 - smoothstep(0.35, 0.9, footprint);   // under ~2 px a cell fades to its mean instead of shimmering
         float nz = mix(0.5, grainNoise(gq, 1.0) * 0.6 + grainNoise(gq + 11.0, 2.0) * 0.4, live);
         float nn = smoothstep(0.3, 0.7, nz);
-        float sp = live * smoothstep(0.68, 0.9, grainNoise(gq + 23.0, 2.0));
+        float sp = live * smoothstep(0.6, 0.85, grainNoise(gq + 23.0, 2.0));
         float body = mix(0.1, 2.7, nn);
         vec3 col = bp.core * gcH + bp.halo * ghH * body;                                  // coloured body, grain-modulated
         col += bp.halo * (gG * 0.9 + tail * 0.4) * mix(0.5, 1.5, nn);                     // wide saturated glow, flickering with the grain
