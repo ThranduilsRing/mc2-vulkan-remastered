@@ -559,6 +559,7 @@ struct Options {
     bool glow = true;       // queue the lamp cone glow (the mission's light shaft)
     std::string mech = "auto";   // mech model with a lamp: a stock name, or auto = the first stock mech that has a SpotLight_ leaf
     float fogExtent = -1.f;   // map half extent the fog/out-of-bounds passes see; <0 = the patch edge, 0 = fog off
+    bool noEye = false;       // bisect: leave the mission camera global null (as the first toy did)
     int debugView = -2;     // terrain debug view (gos_SetTerrainDebugMode: 2 raw colormap, 4 material weights, 10 height normal); -2 = leave
     int mechMode = 2;       // 0 stand, 1 walk in place, 2 walk the loop around the pole lamp (night-lamp scene)
     std::string reload;   // shader group to recompile after the scene is up
@@ -589,6 +590,7 @@ bool parseArgs(int argc, char** argv, Options& o) {
         else if (a == "--no-glow") o.glow = false;
         else if (a == "--mech") { if (!value(o.mech)) return false; }
         else if (a == "--mech-mode") { if (!number(o.mechMode, 0, 2)) return false; }
+        else if (a == "--no-eye") o.noEye = true;
         else if (a == "--fog-extent") { std::string v; if (!value(v)) return false; o.fogExtent = std::strtof(v.c_str(), nullptr); }
         else if (a == "--debug-view") { std::string v; if (!value(v)) return false; o.debugView = int(std::strtol(v.c_str(), nullptr, 10)); }
         else if (a == "--preset") { if (!value(o.preset) || !toy_scene::findPreset(o.preset)) return false; o.presetGiven = true; }
@@ -835,7 +837,7 @@ int main(int argc, char** argv) {
     Lighting lighting;
     ToyCamera toyCamera;
     toyCamera.setup();
-    eye = &toyCamera;
+    eye = options.noEye ? nullptr : &toyCamera;
     LampRig lamps;
     // A model without a SpotLight_ leaf gets one beam authored by the scene (reported in the log), so the pool path is still exercised.
     mc2_cone_glow::NodeBeam poleBeam{props[3].position + glm::vec3(0, 0, 22.f), glm::vec3(0, 0, -1), 110.f, 0.5f};
