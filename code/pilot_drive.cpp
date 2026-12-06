@@ -4,6 +4,7 @@
 
 #include "gamecam.h"
 #include "mech.h"
+#include "mech_internal.h"
 #include "objmgr.h"
 #include "team.h"
 #include "mc2fmt.h"
