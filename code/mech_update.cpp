@@ -977,6 +977,8 @@ long BattleMech::calcHitLocation (GameObjectPtr attacker, long weaponIndex, long
 	long armorLocation = -1;
 
 	long section = MechHitSectionTable[attackSource];
+	if (attackSource == ATTACKSOURCE_WEAPONFIRE && mc2::pilot::forcedSection() >= 0)
+		section = mc2::pilot::forcedSection();   // pilot-aimed shot: the section comes from the ray's impact height
 
 	float entryAngle = 0.0;
 	if (attacker)

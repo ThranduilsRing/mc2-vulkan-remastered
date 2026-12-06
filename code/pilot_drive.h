@@ -17,6 +17,7 @@ void sampleFrameInput();              // once per render frame: held keys + poin
 void simTickBegin();                  // once per sim tick, before the movers update: applies possess/release/view requests
 bool isPossessed(const BattleMech* m);
 View view();
+int forcedSection();                  // MECH_HIT_SECT*: the section a pilot shot strikes (from the ray's impact height), -1 outside a pilot shot
 
 struct DriveOut { int gesture; float throttlePct, rotate, rotateTorso; };
 // Sim side, called from BattleMech::updateMovement for the possessed mech only.
