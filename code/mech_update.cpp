@@ -656,7 +656,7 @@ void BattleMech::applyAppearancePush (void)
 		// on edge mechs -- sanitizeMechVisual01() maps any non-finite to 0.
 		vs.damage01 = RenderCore::sanitizeMechVisual01(1.0f - getStatusRating());
 		uint32_t flags = 0u;
-		if (getSelected())  flags |= RenderCore::kMechVisualFlag_Selected;
+		if (getSelected() && !(mc2::pilot::isPossessed(this) && mc2::pilot::hidesGui()))  flags |= RenderCore::kMechVisualFlag_Selected;   // the pilot view draws its own HUD, not the selection bar and brackets
 		const long st = getStatus();
 		if (st == OBJECT_STATUS_SHUTDOWN)  flags |= RenderCore::kMechVisualFlag_Shutdown;
 		if (st == OBJECT_STATUS_DISABLED)  flags |= RenderCore::kMechVisualFlag_Disabled;
