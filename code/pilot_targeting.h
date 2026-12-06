@@ -119,4 +119,27 @@ inline float raySphereHit(const float eye[3], const float dir[3], const float c[
 	return th > 0.0f ? th : -1.0f;
 }
 
+// Missile lock (LRM family, Streak SRM): the reticle held on a detected, in-range target for kLockDwellTicks acquires it; it persists while that
+// target stays detected, in range and within kLockKeepDeg of the reticle ray, else it drops and acquisition starts over.
+// WHAT: a pure per-sim-tick state machine. WHY: replays must reproduce the lock from sim state alone (it is not journaled), and the rule is tunable in one place.
+constexpr int kLockDwellTicks = 15;       // 0.5 s at the 30 Hz sim
+constexpr float kLockKeepDeg = 5.0f;
+struct MissileLock { std::uint32_t id = 0; int dwell = 0; bool locked = false; };
+struct LockSample {
+	std::uint32_t reticleId = 0;       // detected target the reticle ray strikes and the missiles can reach (0 = none)
+	bool heldValid = false;            // the locked target still exists, detected and in range
+	float heldAngleDeg = 0.0f;         // angle between the reticle ray and the direction to the locked target
+};
+inline MissileLock lockStep(MissileLock s, const LockSample& in) {
+	if (s.locked) {
+		if (in.heldValid && in.heldAngleDeg <= kLockKeepDeg) return s;
+		s = MissileLock{};   // dropped: acquisition restarts from the next tick
+		return s;
+	}
+	if (in.reticleId == 0) return MissileLock{};
+	if (s.id != in.reticleId) { s.id = in.reticleId; s.dwell = 0; }
+	if (++s.dwell >= kLockDwellTicks) s.locked = true;
+	return s;
+}
+
 }  // namespace mc2::pilot
