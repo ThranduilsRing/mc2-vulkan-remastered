@@ -51,6 +51,7 @@ struct Session {
 	bool wantToggle = false, wantView = false;
 	int wantSwitch = 0;         // Tab +1 / Shift+Tab -1 pending for the next tick
 	long noMechUntil = 0;       // F8 found no own mech: say so until this tick
+	int sentGoal = -2;          // last gesture goal handed to the mech (-2 = none yet)
 	bool prevJump = false, jumpPending = false;
 	bool collided = false;      // the sim stopped the mech at an impassable cell this tick
 	bool blocked = false;       // stopped by something: throttle dropped, legs stand, HUD says BLOCKED until the pilot lets go of W or turns
@@ -539,6 +540,7 @@ void sampleFrameInput() {
 void possess(BattleMech* m) {
 	g.mech = m;
 	g.possessTick = g.tick;
+	g.sentGoal = -2;
 	g.state = State{};
 	g.lockId = 0; g.lockTarget = nullptr;
 	loadGroups(m);
@@ -718,7 +720,10 @@ DriveOut driveStep(float turnRate, float torsoLimit, float torsoRate, float tors
 	}
 	const Output o = step(g.state, in, c, dt);
 	g.lastGesture = o.gesture;
-	return {gestureFor(o.gesture, g.blocked), o.throttlePct, o.rotate, o.rotateTorso};
+	const int goal = gestureFor(o.gesture, g.blocked);
+	const int send = (goal == g.sentGoal) ? -1 : goal;   // the AI path only issues a gesture goal on a change; re-issuing it every tick restarts the stand/walk transition (half-speed stutter)
+	g.sentGoal = goal;
+	return {send, o.throttlePct, o.rotate, o.rotateTorso};
 }
 
 void updateCamera(GameCamera& cam) {
