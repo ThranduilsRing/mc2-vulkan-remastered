@@ -83,6 +83,8 @@ def run(args, label: str, extra: dict[str, str], expect: str) -> dict:
     executable = args.install / ("mc2.exe" if sys.platform == "win32" else "mc2")
     command = [sys.executable, str(ROOT / "scripts/run_smoke.py"), "--exe", str(executable),
                "--mission", args.mission, "--duration", str(args.duration), "--keep-logs"]
+    if args.duration > 30:
+        command.append("--sim-determinism")   # the harness's 60 s window for long determinism pairs
     result = subprocess.run(command, cwd=ROOT, env=env, capture_output=True, text=True,
                             errors="replace", **console_child.child_kwargs(redirected=True))
     (output / "runner.log").write_text(result.stdout + result.stderr, encoding="utf-8")
@@ -141,7 +143,7 @@ def main() -> int:
         if args.replay.exists():
             parser.error("recording already exists")
         env = {"MC2_COMMAND_REPLAY_RECORD": str(args.replay), "MC2_COMMAND_REPLAY_TICKS": str(args.ticks),
-               "MC2_FPS_CAP": "30"}
+               "MC2_FPS_CAP": "60" if args.pilot_script else "30"}
         script = args.out / "commands.txt"
         script.write_text("".join(line.strip() + "\n" for line in script_text.splitlines()
                                   if line.strip() and not line.lstrip().startswith("#")),
