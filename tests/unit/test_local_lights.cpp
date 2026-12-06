@@ -51,6 +51,35 @@ TEST_CASE("PackPoolLightType round-trips through the shader decode") {
     CHECK(mc2localshadow::kMoverLampBit == gos_terrain_lighting::kPoolMoverLampBit);
 }
 
+TEST_CASE("the aim residual refines the packed aim to a fraction of a degree and never reads as a mover") {
+    // lpa_spotAimFine, mirrored.
+    const auto fine = [](uint32_t p, float res, float out[3]) {
+        const uint32_t n = static_cast<uint32_t>(res * 4194304.0f + 0.5f);
+        const float u = (static_cast<float>((p >> 8) & 255u) + static_cast<float>(n >> 10) / 1023.0f - 0.5f) * (2.0f / 255.0f) - 1.0f;
+        const float v = (static_cast<float>((p >> 16) & 255u) + static_cast<float>(n & 1023u) / 1023.0f - 0.5f) * (2.0f / 255.0f) - 1.0f;
+        float x = u, y = v, z = 1.0f - std::fabs(u) - std::fabs(v);
+        if (z < 0.0f) { const float ox = x; x = (1.0f - std::fabs(y)) * (x >= 0 ? 1.0f : -1.0f); y = (1.0f - std::fabs(ox)) * (y >= 0 ? 1.0f : -1.0f); }
+        const float l = std::sqrt(x * x + y * y + z * z);
+        out[0] = x / l; out[1] = y / l; out[2] = z / l;
+    };
+    // A sweep: the decoded aim follows the true aim within 0.05 deg at every step (the packed byte alone steps ~0.7 deg).
+    float worstFine = 0.0f, worstCoarse = 0.0f;
+    for (int i = 0; i < 2000; ++i) {
+        const float yaw = 0.000314159f * static_cast<float>(i), pitch = -0.3f - 0.07f * std::sin(yaw * 3.0f);
+        const float in[3] = {std::cos(pitch) * std::sin(yaw), std::cos(pitch) * std::cos(yaw), std::sin(pitch)};
+        const uint32_t p = PackPoolLightType(1u, in[0], in[1], in[2], 0.8f, 0u);
+        const float res = gos_terrain_lighting::PackAimResidual(in[0], in[1], in[2]);
+        CHECK(res < 0.25f);
+        float f[3], c[3];
+        fine(p, res, f);
+        mc2localshadow::decodeAim(p, c);
+        worstFine = std::fmax(worstFine, angleDeg(in, f));
+        worstCoarse = std::fmax(worstCoarse, angleDeg(in, c));
+    }
+    CHECK(worstFine < 0.05f);
+    CHECK(worstCoarse > worstFine);
+}
+
 TEST_CASE("selectTiles keeps static lamps in their tile and never bakes mover lamps") {
     for (auto& t : mc2localshadow::g_tiles) t = mc2localshadow::Tile{};
     std::vector<GpuTerrainLight> lights{lamp(0, 0, 0, 0, -1, false), lamp(50, 0, 0, 0, -1, false), lamp(20, 20, 1, 0, -0.2f, true)};

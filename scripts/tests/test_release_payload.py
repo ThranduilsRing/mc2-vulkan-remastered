@@ -179,7 +179,8 @@ def test_player_guides_match_packager_zip_list(tmp_path):
     for name in ("INSTALL.txt", "RELEASE_README.md"):
         output = tmp_path / name
         release.write_install_guide(tmp_path, release.REPO_ROOT / name, output)
-        listed = re.findall(r"mc2-[\w-]+\.zip", output.read_text(encoding="utf-8"))
+        guide_text = re.sub(r"(?m)^.*Expand-Archive.*$", "", output.read_text(encoding="utf-8"))   # the PowerShell example names one zip again
+        listed = re.findall(r"mc2-[\w-]+\.zip", guide_text)
         assert set(listed) == packed
         assert len(listed) == len(packed)
 
@@ -197,6 +198,7 @@ def test_release_requires_baked_shaders(tmp_path, monkeypatch):
     (tmp_path / "data/missions").mkdir()
     (tmp_path / "shaders/test.vert").touch()
     (tmp_path / "shaders/test.frag").touch()
+    monkeypatch.setattr(release.release_packer, "engine_uses_sand_layer", lambda: False)   # the sand layer check has its own tests
     assert release.verify_tree(tmp_path) == [
         "shaders/vulkan/SPV-MANIFEST.txt missing: the build's shader list is unknown"]
     (tmp_path / "shaders/vulkan").mkdir()

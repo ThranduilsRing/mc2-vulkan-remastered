@@ -54,6 +54,17 @@ vec3 lpa_spotAim(uint packed)
 {
     return lpa_octDecode(vec2(float((packed >> 8) & 255u), float((packed >> 16) & 255u)) * (2.0 / 255.0) - 1.0);
 }
+// The 8-bit octahedral aim above steps ~0.7 deg: a sweeping searchlight's shaft and pool then moved in visible jumps (owner 12-05).
+// A coned record's otherwise unused mover-flag float (_plPad1) carries the rounding residual of both components, 10 bits each
+// (gos_terrain_lighting.h PackAimResidual; lockstep): (u10 * 1024 + v10) / 2^22, always < 0.25 so it never reads as a mover.
+// lpa_localShadow keeps the quantised aim: the atlas tiles are baked from it.
+vec3 lpa_spotAimFine(uint packed, float res)
+{
+    uint n = uint(res * 4194304.0 + 0.5);
+    vec2 r = vec2(float(n >> 10), float(n & 1023u)) * (1.0 / 1023.0) - 0.5;
+    vec2 q = vec2(float((packed >> 8) & 255u), float((packed >> 16) & 255u)) + r;
+    return lpa_octDecode(q * (2.0 / 255.0) - 1.0);
+}
 // LOCAL-LIGHTS-3: attenuation of a coned light, replacing the omni pool ramp. Angular:
 // measured in ANGLE (not cosine, whose flat top read as a disc with a thin blurred
 // rim), a squared smooth roll-off from the axis to the outer half-angle. Distance:
@@ -66,12 +77,12 @@ float lpa_acos01(float x)
     x = clamp(x, 0.0, 1.0);
     return sqrt(1.0 - x) * (1.5707288 + x * (-0.2121144 + x * (0.0742610 - 0.0187293 * x)));
 }
-float lpa_spotCone(vec3 delta, uint packed, float len, float farD, float omniFalloff)
+float lpa_spotCone(vec3 delta, uint packed, float aimRes, float len, float farD, float omniFalloff)
 {
     uint c = packed >> 24;
     if (c == 0u) return omniFalloff;
     float outer = lpa_acos01(float(c) * (1.0 / 255.0));
-    float cd = dot(delta, lpa_spotAim(packed)) / max(len, 1e-3);
+    float cd = dot(delta, lpa_spotAimFine(packed, aimRes)) / max(len, 1e-3);
     float t = clamp(1.0 - lpa_acos01(cd) / max(outer, 1e-3), 0.0, 1.0);
     float angular = t * t * (3.0 - 2.0 * t) * t;
     float d0 = 0.35 * farD;
@@ -136,13 +147,13 @@ float lpa_rtLampVisibility(vec3 wp, vec3 lightPos, float len, uint packed);
 #endif
 // Shared incident local light: radial fade, spot cone and local visibility.
 // Material response and mover/contact composition remain with the receiver.
-bool lpa_evaluate(vec3 wp, vec3 lightPos, uint packed, bool mover,
+bool lpa_evaluate(vec3 wp, vec3 lightPos, uint packed, float aimRes, bool mover,
                   float moverScale, int soft, inout float nearD,
                   float farD, float ooD, out float len, out float falloff)
 {
     vec3 delta = wp - lightPos;
     if (!lpa_falloff(delta, mover, moverScale, soft, nearD, farD, ooD, len, falloff)) return false;
-    falloff = lpa_spotCone(delta, packed, len, farD, falloff);
+    falloff = lpa_spotCone(delta, packed, aimRes, len, farD, falloff);
     if (falloff <= 0.0) return false;
     // A lamp is LIGHT (owner 12-05): what blocks it only removes this lamp's own added light, and only where that light is
     // visible. The occlusion fades out with the lamp's own falloff, so a weakly lit stretch of ground never shows a shadow

@@ -132,11 +132,22 @@ def stage_linux_files(stage: Path, install: Path, editor: Path | None, shaders: 
 def write_install_notes(stage: Path, zip_dir: Path, bundled: bool) -> None:
     order = [z.name for z in data_zips(zip_dir)]
     # A release zip may also carry Windows binaries; the Linux install keeps only the shared data from it.
-    data = ("\n".join(f"   unzip -o {name} 'data/*' 'paks/*' 'mods/*' 'art/*'" for name in order)
-            if order else "   (no data archives were found next to this build)")
+    def unzip(name: str) -> str:
+        return f"   unzip -o {name} 'data/*' 'paks/*' 'mods/*' 'art/*'"
+
+    base = [name for name in order if "campaigns" not in name]
+    optional = [name for name in order if "campaigns" in name]
+    data = "\n".join(map(unzip, base)) if order else "   (no data archives were found next to this build)"
+    if optional:   # the community campaigns are optional downloads, as in the Windows release
+        data += ("\n\n   Optional: the community campaigns. Download and extract them too if you want them:\n"
+                 + "\n".join(map(unzip, optional)))
+    data += "\n\n   Check each download first:  sha256sum -c SHA256SUMS.txt --ignore-missing"
     template = (REPO / "INSTALL-LINUX.txt").read_bytes().decode("utf-8")
     where = ("This tarball already contains the game data; skip step 2." if bundled else
-             "Extract the shared data archives, in this order, into the same folder:\n" + data)
+             "Extract the shared data archives, in this order, into the same folder (change the zip names to where you\n"
+             "   saved them, e.g. ~/Downloads/mc2-base-pt1.zip; the campaign zips are optional):\n" + data +
+             "\n\n   unzip prints \"caution: filename not matched\" for a pattern a part does not contain (and exits with 11)."
+             "\n   That is normal; the files that do match are still extracted.")
     (stage / "INSTALL-LINUX.txt").write_bytes(lf_bytes(template.replace("@DATA_STEP@", where).encode("utf-8")))
 
 
