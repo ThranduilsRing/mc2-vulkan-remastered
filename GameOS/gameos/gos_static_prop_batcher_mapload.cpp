@@ -253,6 +253,8 @@ void GpuStaticPropBatcher::registerType(TG_TypeShape* typeShape, TG_TypeMultiSha
     // Stock self-lit card (every vertex 0xffffffff); imported overrides default to that too, so they are excluded.
     const bool selfLitTwoSided = mc2_prop::isSelfLitTwoSidedCard(
         typeShape->importedMesh, std::span<const TG_TypeVertex>(typeShape->listOfTypeVertices, typeShape->numTypeVertices));
+    if (typeShape->getNodeId() && _strnicmp(typeShape->getNodeId(), "Coil", 4) == 0)
+        fprintf(stderr, "[COIL_DIAG v1] registerType Coil imported=%d verts=%u tris=%u v0=%08x card=%d\n", int(typeShape->importedMesh), unsigned(typeShape->numTypeVertices), unsigned(numTris), unsigned(typeShape->numTypeVertices ? typeShape->listOfTypeVertices[0].aRGBLight : 0u), int(selfLitTwoSided));
     if (selfLitTwoSided) {
         static uint32_t s_doubledTypes = 0, s_doubledTris = 0;
         s_doubledTris += numTris;
