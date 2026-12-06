@@ -99,6 +99,7 @@ struct RenderOptions {
     // Scene resolution relative to the output (0.5..1), upscaled spatially with a native-resolution HUD. 1 = native; the Low preset renders below
     // native so an integrated GPU keeps its frame rate. Applies after a restart.
     float renderScale = 1.0f;   // macOS default scale stays 1.0 until the owner decides
+    bool proceduralBeams = true; // laser beams drawn as resolution-independent profiles in the VFX pass; off = the classic sprite ribbon
     bool operator==(const RenderOptions&) const = default;
 };
 
@@ -125,6 +126,7 @@ inline constexpr Option kOptions[] = {
     detail::longOpt ("BackgroundMode", &RenderOptions::backgroundMode, 0, 1),
     detail::boolOpt ("RemasteredBuildings",           &RenderOptions::remasteredBuildings),
     detail::boolOpt ("PostCAS",                       &RenderOptions::postCas),
+    detail::boolOpt ("ProceduralBeams",               &RenderOptions::proceduralBeams),
     detail::floatOpt("PostCASSharpness",              &RenderOptions::postCasSharpness, 0.0, 1.0),
     detail::longOpt ("TonemapMode",                   &RenderOptions::tonemapMode, 0, 3),
     detail::longOpt ("HdrOutput",                     &RenderOptions::hdrOutput, 0, 1),

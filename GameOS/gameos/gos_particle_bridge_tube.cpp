@@ -1,6 +1,7 @@
 // Native ribbon submission; the queue preserves the post-renderLists drain order.
 #include "gos_particle_bridge_internal.h"
 #include "vulkan_vfx_geometry.h"
+#include "beam_vfx.h"
 #include "../../mclib/fx/fx_render.h"
 #include "mc2fmt.h"
 #include "mlr/mlrtexturepool.hpp"
@@ -35,6 +36,7 @@ void appendRibbon(std::vector<mc2::fx::RenderVertex>& vertices, std::vector<VfxP
     // Low byte: Vulkan blend recipe; bit 8: authored UV clamp.
     const unsigned mode = static_cast<unsigned>(blend) & 255u;
     if (mode > 5) return;
+    const bool beam = (blend & mc2::beam_vfx::kBeamBlendBit) != 0;   // procedural laser: payload rides in the vertex flags
     if (groupLogEnabled()) {
         static bool seen[6]{};
         if (!seen[mode]) {
@@ -51,12 +53,30 @@ void appendRibbon(std::vector<mc2::fx::RenderVertex>& vertices, std::vector<VfxP
         std::copy_n(positions + i * 3, 3, v.position);
         std::copy_n(colors + i * 4, 4, v.color);
         std::copy_n(uvs + i * 2, 2, v.uv);
+        if (beam) {
+            v.flags = VfxGeometryTube | VfxGeometryUntextured | 512u | mc2::beam_vfx::vertexFlags(blend);
+            vertices.push_back(v);
+            continue;
+        }
         constexpr uint32_t clampUv = 16u; // vfx_particle.frag geometry UV policy
         v.flags = VfxGeometryTube | (additive ? VfxGeometryOneOne : 0u) |
                   ((blend & 256) != 0 ? clampUv : 0u) |
                   (mode == 4 || mode == 5 ? 512u : 0u) |
                   (mode == 3 ? 1024u : 0u) | (untextured ? VfxGeometryUntextured : 0u);
         vertices.push_back(v);
+    }
+    if (beam && numVerts == mc2::beam_vfx::kVerts) {
+        const auto* mvp = gos_GetTerrainMVPMat4();
+        auto* pp = getGosPostProcess();
+        if (mvp && pp)   // keep each cross-section at least a few pixels wide: thinner ones widen and fade (no aliasing, no shimmer)
+            for (unsigned pair = 0; pair < numVerts / 2; ++pair) {
+                auto& a = vertices[base + pair * 2];
+                auto& b = vertices[base + pair * 2 + 1];
+                const float f = mc2::beam_vfx::clampSection(a.position, b.position, mvp, static_cast<float>(pp->getWidth()),
+                                                            static_cast<float>(pp->getHeight()), mc2::beam_vfx::kMinBeamPx);
+                a.color[3] *= f;
+                b.color[3] *= f;
+            }
     }
     for (unsigned n = 0; n < numIndices; ++n) elementIndices.push_back(base + indices[n]);
     draws.push_back(draw);

@@ -82,10 +82,56 @@ vec4 fogEffect(vec4 c) {
     return c;
 }
 
+
+// Procedural laser (flag bit 12, GameOS/gameos/beam_vfx.h): the stock fx_laser01..04 sprites are a glow whose cross-section is
+// a bright core inside a wide halo; the pulse sprite (02) adds a travelling bulb. The profiles below are fitted to those sprites
+// (core/halo gaussians per channel) so each weapon keeps its colour and proportion, but nothing is sampled: any resolution is sharp.
+// uv.x = world distance from the muzzle, uv.y = 0..1 across the ribbon, colour.rgb = the muzzle-to-target tint, colour.a = end-cap and
+// thin-ribbon energy. Same blend as the original sprite draw (ONE, ONE_MINUS_SRC_ALPHA).
+struct BeamProfile { vec3 core; vec3 halo; vec2 acoef; vec2 sigma; };
+const BeamProfile kBeamProfiles[4] = BeamProfile[](
+    BeamProfile(vec3(0.0, 0.65, 0.65), vec3(1.03, 0.33, 0.33), vec2(0.26, 0.80), vec2(0.11, 0.28)),   // 01 red glow
+    BeamProfile(vec3(1.0, 0.0, 1.0),   vec3(0.0, 1.0, 0.0),    vec2(0.00, 1.00), vec2(0.09, 0.15)),   // 02 pulse, green glow
+    BeamProfile(vec3(0.71, 0.70, 0.0), vec3(0.27, 0.28, 1.09), vec2(0.26, 0.80), vec2(0.11, 0.28)),   // 03 blue glow
+    BeamProfile(vec3(0.0, 0.46, 0.60), vec3(1.23, 0.52, 0.14), vec2(0.01, 1.01), vec2(0.08, 0.24)));  // 04 orange glow
+const float kBeamEdgeAlpha = 63.0 / 255.0;   // the stock EdgeAlpha / BoltAlpha ramp across the ribbon (0x3f .. 0xff)
+
+vec4 beamColor() {
+    uint pid = (v_flags >> 13u) & 7u;
+    BeamProfile bp = kBeamProfiles[clamp(pid, 1u, 4u) - 1u];
+    float d = v_uv.y - 0.5, scale = 1.0, amp = 1.0;
+    if (pid == 2u) {
+        // Pulse: one period = thin line, a bulb at 3/4, a dim notch, back to the line. Phase scrolls with the sim's startUV.
+        float period = float(max((v_flags >> 24u) & 255u, 1u));
+        float q = fract(float((v_flags >> 16u) & 255u) * (1.0 / 256.0) + v_uv.x / period);
+        float b = (q - 0.75) / 0.14, n = (q - 0.875) / 0.05;
+        scale = 1.0 + exp(-b * b);
+        amp = 1.0 - 0.45 * exp(-n * n);
+    }
+    float x = d / scale;
+    float gc = exp(-(x * x) / (bp.sigma.x * bp.sigma.x)), gh = exp(-(x * x) / (bp.sigma.y * bp.sigma.y));
+    // The ribbon edge is a hard cut in the sprite; fade it out instead of leaving a line.
+    float window = smoothstep(0.5, 0.40, abs(d));
+    vec3 rgb = clamp(bp.core * gc + bp.halo * gh, 0.0, 1.0);
+    float a = clamp(bp.acoef.x * gc + bp.acoef.y * gh, 0.0, 1.0);
+    float f = smoothstep(0.0, 1.0, v_color.a) * amp * window;
+    float ramp = mix(kBeamEdgeAlpha, 1.0, clamp(v_uv.y, 0.0, 1.0));
+    vec4 c = vec4(rgb * v_color.rgb * f, a * ramp * f);
+    // Radiance is lost to fog extinction; the beam adds no fog coverage of its own.
+    vec2 ndc = gl_FragCoord.xy * vec2(U.camRight.w, U.camUp.w) - 1.0;
+    float ext = 1.0 - mc2WorldFog(v_worldPos, ndc).a;
+    return c * ext;
+}
+
 void main() {
     // Swept tubes advance U per profile beyond 1.0. Clamp only when authored:
     // clamping a repeating trail stretches its edge texel into a flat sheet.
     // Bit 4 carries the tube's MLR texture-address policy; meshes keep clamp.
+    if ((v_flags & 4096u) != 0u) {
+        o_color = VFX_OUT(beamColor());
+        o_normal = vec4(0.0);
+        return;
+    }
     vec2 uv = v_uv;
     if ((v_flags & 16u) != 0u) {
         vec2 edge = 0.5 / vec2(textureSize(uAtlas, 0));
