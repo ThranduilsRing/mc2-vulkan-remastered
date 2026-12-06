@@ -106,7 +106,7 @@ void BldgAppearance::updateFrameEffects()
 					if (posed)
 					{
 						lamp = c + glm::vec3(axis.x, axis.y, 0.0f) * 30.0f;
-						lamp.z = c.z;
+						lamp.z = std::max(c.z, position.z) + 14.0f;   // the leaf origin sits at ground level
 					}
 					pointLight->SetPosition(&lamp);
 					pointLight->spotDir = glm::vec3(0.0f, 0.0f, -1.0f);
