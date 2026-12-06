@@ -25,6 +25,9 @@ namespace {
 constexpr float kChaseEyeMeters = 12.0f;       // chase eye height above the ground at the focus
 constexpr float kChaseBackMeters = 30.0f;      // eye distance behind the mech
 constexpr float kChaseAheadMeters = 40.0f;     // focus point distance in front of the mech
+constexpr float kMouseTwistGain = 60.0f;       // full torso-twist rate for ~1.7% of the window travelled in one tick
+constexpr float kMousePitchGain = 2.0f;        // a half-window sweep moves the aim pitch across its whole range
+float clamp01(float v) { return v < -1.0f ? -1.0f : v > 1.0f ? 1.0f : v; }
 constexpr float kYawFollow = 0.12f;            // per-frame fraction of the yaw error the chase camera closes
 constexpr float kCockpitEyeHeightMeters = 6.5f; // rough head height; replaced by the "cockpit" node when it resolves
 
@@ -46,6 +49,8 @@ struct Session {
 	glm::vec3 aimPoint{0.0f};
 	bool aimBears = true;
 	long lastFireTick = -1000;
+	float mouseAccX = 0.0f, mouseAccY = 0.0f;   // pointer travel (fraction of the window) since the last sim tick
+	float pitchNorm = 0.0f;                     // aim pitch, -1..1 of the chassis limit
 };
 Session g;
 
@@ -191,17 +196,12 @@ void sampleFrameInput() {
 	in.fullThrottle = userInput->getKeyDown(KEY_W) && userInput->shift();
 	in.turn = axis(userInput->getKeyDown(KEY_A), userInput->getKeyDown(KEY_D));
 	in.twistKey = axis(userInput->getKeyDown(KEY_Q), userInput->getKeyDown(KEY_E));
-	// Pointer offset from the window centre, -1..1 (normMouse is 0..1 across the window).
-	// A pointer that never moved (headless, or parked at 0,0) must not read as a full-deflection twist: the mouse counts only
-	// after it has moved from where it was first seen.
-	static float s_firstX = -1.0f, s_firstY = -1.0f;
-	static bool s_mouseLive = false;
-	if (s_firstX < 0.0f) { s_firstX = userInput->normMouseX(); s_firstY = userInput->normMouseY(); }
-	if (userInput->normMouseX() != s_firstX || userInput->normMouseY() != s_firstY) s_mouseLive = true;
-	if (s_mouseLive) {
-		in.mouseX = -(userInput->normMouseX() - 0.5f) * 2.0f;   // pointer right = twist right
-		in.mouseY = -(userInput->normMouseY() - 0.5f) * 2.0f;
-	}
+	// Mouse: RELATIVE movement since the last frame, accumulated until a sim tick consumes it (a pointer parked at an edge, or one
+	// that never moved, must not read as a held twist). Right = twist right, up = aim up.
+	static float s_prevX = -1.0f, s_prevY = -1.0f;
+	const float nx = userInput->normMouseX(), ny = userInput->normMouseY();
+	if (s_prevX >= 0.0f) { g.mouseAccX += nx - s_prevX; g.mouseAccY += ny - s_prevY; }
+	s_prevX = nx; s_prevY = ny;
 	// Weapon groups: LMB / RMB / MMB, mirrored on Space / V / B for scripted runs; F is the alpha strike.
 	if (userInput->getMouseLeftButtonState() == MC2_MOUSE_DOWN || userInput->getKeyDown(KEY_SPACE)) in.fireGroups |= 1;
 	if (userInput->getMouseRightButtonState() == MC2_MOUSE_DOWN || userInput->getKeyDown(KEY_V)) in.fireGroups |= 2;
@@ -256,6 +256,10 @@ DriveOut driveStep(float turnRate, float torsoLimit, float torsoRate, float tors
 	c.canRun = canRun;
 	g.state.torsoDeg = torsoDeg;   // the model's own torso angle is the truth; the core integrates from it
 	Input in = g.held;
+	in.mouseX = clamp01(-g.mouseAccX * kMouseTwistGain);
+	g.pitchNorm = clamp01(g.pitchNorm - g.mouseAccY * kMousePitchGain);
+	in.mouseY = g.pitchNorm;
+	g.mouseAccX = g.mouseAccY = 0.0f;
 	if (g.shutdown) { in.fullStop = true; in.fullThrottle = false; in.throttleKey = 0.0f; }   // a shut-down mech coasts to a halt
 	const Output o = step(g.state, in, c, dt);
 	return {o.gesture, o.throttlePct, o.rotate, o.rotateTorso};
