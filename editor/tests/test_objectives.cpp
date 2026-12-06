@@ -613,7 +613,7 @@ TEST_CASE("objectives/scalar prefixes follow game ignore and unsafe-read behavio
             CHECK(logs[0].find("ignored by the game") != std::string::npos);
             return;
         }
-        logs.clear(); const auto revision = doc->revision(), memory = history.bytesUsed();
+        logs.clear(); const auto revision = doc->revision(); const auto memory = history.bytesUsed();
         const auto failed = history.replace(std::move(input), packet(), "wrong-prefix", log);
         REQUIRE_FALSE(failed); CHECK(failed.error().field == "Objective0/" + std::string(field));
         CHECK(logs.size() == 1); CHECK(doc->fitBytes() == fixture()); CHECK_FALSE(doc->modified());
@@ -1329,7 +1329,7 @@ TEST_CASE("objectives/oversize copy and colliding orphan headers reject without 
         const auto id = doc->objectives()[0].section;
         const auto title = doc->find("MissionSettings", "MissionName")->id;
         REQUIRE(history.setText(title, "Retained redo", "Mission name")); REQUIRE(history.undo());
-        const auto revision = doc->revision(), used = history.bytesUsed();
+        const auto revision = doc->revision(); const auto used = history.bytesUsed();
         auto copied = history.copyObjective(id); REQUIRE_FALSE(copied);
         CHECK(copied.error().reason == (oversized ? "file_size_limit" : "invalid_or_duplicate_block"));
         CHECK(logs.size() == 1); CHECK(doc->fitBytes() == original); CHECK_FALSE(doc->modified());
@@ -1977,9 +1977,9 @@ TEST_CASE("objectives/refused resolve logs once and preserves bytes revision dir
             REQUIRE(control.copyObjective(objective)); REQUIRE(control.undo());
         }
         const auto fit = doc->fitBytes(); const std::vector<std::byte> pak(doc->pakBytes().begin(), doc->pakBytes().end());
-        const auto revision = doc->revision(), cost = history.bytesUsed(); const auto dirty = doc->modified();
+        const auto revision = doc->revision(); const auto cost = history.bytesUsed(); const auto dirty = doc->modified();
         const auto carried = reference(*doc);
-        const auto undo = history.canUndo(), redo = history.canRedo();
+        const auto undo = history.canUndo(); const auto redo = history.canRedo();
         CHECK_FALSE(history.resolveObjectiveEntry(shape == 6 ? NodeId{99999} : entry,
             EntityId{shape == 7 ? 99999U : shape == 1 ? 1U : 2U}));
         REQUIRE(logs.size() == 1); CHECK(logs[0].find(shape == 5 ? "history_budget" : "rejected=1") != std::string::npos);

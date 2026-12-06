@@ -75,11 +75,6 @@ TEST_CASE("graphics panel/presets map to values in range and shipped defaults ma
     mo::RenderOptions def; gp::Toggles dt;
     mo::RenderOptions high; gp::Toggles ht;
     gp::applyPreset(gp::Preset::High, high, ht);
-#if defined(__APPLE__) && defined(__aarch64__)
-    CHECK(gp::detectPreset(def, dt) == gp::Preset::Custom);
-    CHECK(def.renderScale < high.renderScale);
-    def.renderScale = high.renderScale;
-#endif
     CHECK(gp::detectPreset(def, dt) == gp::Preset::High);
     CHECK(high == def);
 }
