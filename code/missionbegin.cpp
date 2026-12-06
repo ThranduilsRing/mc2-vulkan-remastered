@@ -627,6 +627,8 @@ void MissionBegin::buildScreens()
 // One screen per step, built straight into its grid slot. Order and per-screen setup are the one-shot build's.
 bool MissionBegin::buildScreenStep( int step )
 {
+	// A slow step on a cold or busy machine holds the frame counter still behind the opening movie: that is loading, not a hang.
+	const graphics::HangLoadScope screenBuildLoad;
 	char path[256];
 	FitIniFile file;
 	const auto openLayout = [&]( const char* name ) {
