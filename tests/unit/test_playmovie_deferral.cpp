@@ -198,3 +198,21 @@ TEST_CASE("VideoQuad/fullscreen fits the drawable at the source aspect")
         }
     }
 }
+
+TEST_CASE("videoAudioClaim: the mixer's one video PCM stream goes to the movie that just opened")
+{
+    using enum VideoAudioClaim;
+    // nobody holds it
+    CHECK(videoAudioClaim(false, false, false, true) == Begin);
+    CHECK(videoAudioClaim(false, false, false, false) == Begin);
+    // the session already holds it
+    CHECK(videoAudioClaim(true, false, false, true) == AlreadyOwns);
+    CHECK(videoAudioClaim(true, true, true, false) == AlreadyOwns);
+    // a session that is not starting never pulls it from another movie (the operation movie over a vidcom keeps its sound)
+    CHECK(videoAudioClaim(false, true, false, false) == Blocked);
+    CHECK(videoAudioClaim(false, true, true, false) == Blocked);
+    // the operation movie opens over the mission-select vidcom, which presented no frame: the vidcom may resume later
+    CHECK(videoAudioClaim(false, true, false, true) == TakeOverResume);
+    // the owner is mid-clip and cannot be resynchronised: it finishes on the wall clock
+    CHECK(videoAudioClaim(false, true, true, true) == TakeOverStall);
+}
