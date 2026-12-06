@@ -294,7 +294,8 @@ const char* validate(const Entry& e) {
             if ((f & VK_DESCRIPTOR_BINDING_VARIABLE_DESCRIPTOR_COUNT_BIT) && !c.runtimeDescriptorArray) return "binding_variable_count";
         }
         for (auto& b : s.bindings) {
-            if (static_cast<uint32_t>(b.descriptorType) > static_cast<uint32_t>(VK_DESCRIPTOR_TYPE_INPUT_ATTACHMENT)) return "descriptor_type";
+            if (b.descriptorType == VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR) { if (!c.rayQuery) return "descriptor_accel_struct"; }
+            else if (static_cast<uint32_t>(b.descriptorType) > static_cast<uint32_t>(VK_DESCRIPTOR_TYPE_INPUT_ATTACHMENT)) return "descriptor_type";
             if (b.descriptorCount > 1) {
                 const uint32_t limit = anyFlags ? d.maxPerStageSampledUab : d.maxPerStageSampled;
                 if (b.descriptorCount > std::max(limit, 1u)) return "descriptor_count";
