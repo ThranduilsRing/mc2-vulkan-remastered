@@ -849,7 +849,7 @@ PUEUE = "/workspace/toolchains/pueue/pueue"   # queue: see box-game-runs.md "Que
 # copy-back: only *.tsv, *.json and the last 200 lines of each log (the full logs stay on the box)
 BACK = ("set -euo pipefail; cd {out}; mkdir -p .tails; for f in *.log; do if [ -f \"$f\" ]; then tail -n 200 \"$f\" > .tails/$f; fi; done; "
         "find . -type f \\( -name '*.tsv' -o -name '*.json' -o -name '*.png' -o -name '*.jpg' "
-        "-o -name '*.nsys-rep' -o -path './nvprof_*/gpu_passes.txt' -o -path './.tails/*' \\) | tar cf - -T -")
+        "-o -name '*_capture.log' -o -name '*.nsys-rep' -o -path './nvprof_*/gpu_passes.txt' -o -path './.tails/*' \\) | tar cf - -T -")
 
 # The ordered tar deltas are immutable once published. ctime also catches files
 # copied with their original timestamps (such as smoke reports).
@@ -866,7 +866,7 @@ checkpoint() (
     fi
   done
   find . -type f -cnewer "$job/mark" \( -name '*.tsv' -o -name '*.json' -o -name '*.png' -o -name '*.jpg' \
-    -o -name '*.nsys-rep' -o -path './nvprof_*/gpu_passes.txt' -o -path './.tails/*' \) -print0 |
+    -o -name '*_capture.log' -o -name '*.nsys-rep' -o -path './nvprof_*/gpu_passes.txt' -o -path './.tails/*' \) -print0 |
     tar cf "$job/$part.tmp" --null -T -
   mv "$job/$part.tmp" "$job/$part.tar"
   mv "$job/next-mark" "$job/mark"
