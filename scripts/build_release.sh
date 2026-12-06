@@ -23,6 +23,29 @@
 
 set -euo pipefail
 
+if [ "${1:-}" = "-h" ] || [ "${1:-}" = "--help" ]; then
+    cat <<'HELP'
+build_release.sh: package the release zips from a staged install (configuration is by environment, see the header of this file).
+
+Pipeline seed (Windows cut; REQUIRED, the cut fails without one of the two):
+  MC2_RELEASE_SEED_MANIFEST=<pipeline_recipes.bin>  a manifest recorded by THIS build's exe. The cut recomputes the staged exe's
+                            pipeline fingerprint (exe_def), refuses a manifest from any other build, and ships it as
+                            shaders/vulkan/pipeline_recipes.seed so the first mission load does not wait on a driver-cold compile.
+  MC2_RELEASE_NO_SEED=1     explicit opt-out: ship without a seed (and drop any stale seed from the install).
+
+Recording the manifest (once per candidate exe, on a Windows PC with a GPU that has ray tracing; the seed is only for the exe it
+was recorded with, so redo it after any shader or pipeline-source change):
+  1. Stage the candidate install exactly as it will ship (mc2.exe + shaders/vulkan) and use a fresh, empty user dir.
+  2. MC2_USER_DIR=<empty dir> MC2_DIAG_VERBOSE=1 mc2.exe --profile stock --mission mc2_01 --duration 40 2> run1.log
+     MC2_USER_DIR=<same dir>   MC2_DIAG_VERBOSE=1 mc2.exe --profile stock --mission mc2_10 --duration 40 2> run2.log
+     (mc2_01 is a dry map, mc2_10 has water; the manifest accumulates across both runs; smoke mode needs MC2_SMOKE_MODE=1 MC2_DEV=1)
+  3. The manifest is <user dir>/cache/mechcommander2/cache/vulkan/pipeline_recipes.bin; point MC2_RELEASE_SEED_MANIFEST at it.
+Details and the offline check: tools/make_pipeline_seed.py.
+HELP
+    exit 0
+fi
+
+
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
 if [ "$(uname -s)" = Darwin ]; then
     : "${DEPLOY:?Set DEPLOY to the staged macOS install}"
@@ -62,6 +85,16 @@ if [ "${MC2_RELEASE_BASE_ONLY:-0}" != "1" ] && [ -z "$PRIOR_ZIPS" ]; then
     : "${MC2_CAMPAIGN_SOURCES:?Set MC2_CAMPAIGN_SOURCES to the prepared source directory in docs/release-campaigns.md}"
 fi
 
+# Pipeline seed (see --help): a Windows cut either brings a manifest recorded by this exe or says explicitly that it ships none.
+SEED_MANIFEST="${MC2_RELEASE_SEED_MANIFEST:-}"
+if [ "${MC2_RELEASE_NO_SEED:-0}" = "1" ]; then
+    echo "[seed] MC2_RELEASE_NO_SEED=1: this cut ships WITHOUT a pipeline seed (first mission load compiles cold)"
+    SEED_MANIFEST=""
+elif [ -z "$SEED_MANIFEST" ]; then
+    echo "[seed] FAIL: set MC2_RELEASE_SEED_MANIFEST=<pipeline_recipes.bin recorded by this exe> or MC2_RELEASE_NO_SEED=1 (see --help)"; exit 1
+elif [ ! -f "$SEED_MANIFEST" ]; then
+    echo "[seed] FAIL: MC2_RELEASE_SEED_MANIFEST not found: $SEED_MANIFEST"; exit 1
+fi
 [ -d "$DEPLOY" ]   || { echo "DEPLOY not found: $DEPLOY"; exit 1; }
 if [ -n "$PRIOR_ZIPS" ]; then
     [ -d "$PRIOR_ZIPS" ] || { echo "MC2_RELEASE_PRIOR_ZIPS not found: $PRIOR_ZIPS"; exit 1; }
@@ -378,6 +411,11 @@ fi
 # The build's shader list rides in the engine part: the release gate and the Linux cut compare against it, so one
 # surviving .spv cannot stand in for the set.
 (cd "$STAGE/engine/shaders/vulkan" && sha256sum -- *.spv) > "$STAGE/engine/shaders/vulkan/SPV-MANIFEST.txt"
+# Pipeline seed: ships beside the shaders, tied to this exe. A manifest from another build fails the cut (it would be ignored at runtime).
+rm -f "$STAGE/engine/shaders/vulkan/pipeline_recipes.seed"
+if [ -n "$SEED_MANIFEST" ]; then
+    py -3 "$REPO/tools/make_pipeline_seed.py" --manifest "$SEED_MANIFEST" --exe "$STAGE/engine/mc2.exe"         --shaders "$STAGE/engine/shaders/vulkan" --force-validate --install "$STAGE/engine/shaders/vulkan"         || { echo "[seed] FAIL: the manifest does not belong to this mc2.exe; record a new one (see --help)"; exit 1; }
+fi
 # The in-game campaign importer's file set lives in one list so the closure test and the packager cannot drift.
 git -C "$REPO" archive HEAD $(grep -v '^#' "$REPO/scripts/release_importer_files.txt") | tar -x -C "$STAGE/engine"
 cp "$REPO/CREDITS.txt" "$STAGE/engine/"

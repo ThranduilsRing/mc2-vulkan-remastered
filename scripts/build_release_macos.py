@@ -88,6 +88,7 @@ def copy_zip(archive: Path, stage: Path, skip) -> int:
 # ---------------------------------------------------------------------------------------------- bundle (Mac only)
 
 def run(*cmd: str) -> str:
+    # background-launch: allow macOS-only bundler (otool/install_name_tool/codesign); no Windows console or game is involved
     return subprocess.run(cmd, check=True, capture_output=True, text=True).stdout
 
 
