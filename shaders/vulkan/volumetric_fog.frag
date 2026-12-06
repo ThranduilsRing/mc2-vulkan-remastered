@@ -51,7 +51,7 @@ vec3 lampInScatter(PoolLight light, vec3 origin, vec3 ray, float tMax, vec2 pixe
     float hi = min(-b + sqrt(disc), tMax);
     if (hi <= lo) return vec3(0.0);
 
-    vec3 aim = lpa_spotAim(packed);
+    vec3 aim = lpa_spotAimFine(packed, light._plPad1);
     float packedCos = float(packed >> 24u) / 255.0;
     bool mechLamp = (packed & 8u) != 0u;
     float coreAngle = 0.0, edge;

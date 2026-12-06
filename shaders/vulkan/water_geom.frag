@@ -573,7 +573,7 @@ vec3 waterPoolLights(vec3 wp, vec3 N, vec3 V, float alpha2, out vec3 spec){
         bool  mover = poolLights[i]._plPad1 > 0.5;
         float nearD = poolLights[i].closeDistance;
         float len, falloff;
-        if (!lpa_evaluate(wp, poolLights[i].position, poolLights[i].lightType,
+        if (!lpa_evaluate(wp, poolLights[i].position, poolLights[i].lightType, poolLights[i]._plPad1,
                           mover, uT.lightPoolMoverScale, uT.lightPoolSoft, nearD,
                           poolLights[i].farDistance, poolLights[i].oneOverDistance, len, falloff)) continue;
         vec3 plCol = poolLights[i].color * poolLights[i].intensity;
