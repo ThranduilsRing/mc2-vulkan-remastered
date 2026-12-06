@@ -93,6 +93,9 @@ struct Session {
 	std::uint8_t prevFire = 0;
 	// Target lock: the part id of the locked enemy (0 = none), resolved to the object each sim tick, with its range and the keys edge-held for the sampler.
 	int lockId = 0;
+	MissileLock mlock;                          // LRM / Streak lock: reticle dwell state (derived from the sim each tick, never journaled)
+	GameObjectPtr mlockTarget = nullptr;
+	long noLockTick = -1000;                    // last tick a lock-required weapon was asked to fire without a lock (HUD flash)
 	GameObjectPtr lockTarget = nullptr;
 	float lockMeters = 0.0f;
 	std::uint32_t lockOps = 0;
@@ -138,7 +141,26 @@ BattleMech* pickSwitchTarget(const BattleMech* cur, int dir) {
 constexpr float kMuzzleMeters = 6.0f;      // weapons fire from about torso height toward the ray's impact point
 constexpr float kMechSphereMeters = 7.0f;  // MC2 has no per-part collision: a mover is hit as a sphere of about its size
 
-struct Aim { bool valid = false; glm::vec3 point{0.0f}; GameObjectPtr target = nullptr; float meters = 0.0f; float heightFrac = 0.5f; bool lockOnly = false; bool structureBlock = false; };
+struct Aim { bool valid = false; glm::vec3 point{0.0f}; GameObjectPtr target = nullptr; float meters = 0.0f; float heightFrac = 0.5f; bool lockOnly = false; bool structureBlock = false; glm::vec3 eye{0.0f}, dir{0.0f}; };
+
+// Missiles that need a lock, read from the component data (never the name): the LRM family and Streak SRM. Plain SRM dumb-fires.
+bool lockRequired(BattleMech* m, long w) {
+	MasterComponent& mc = MasterComponent::masterList[m->inventory[w].masterID];
+	if (mc.getForm() != COMPONENT_FORM_WEAPON_MISSILE) return false;
+	const WeaponAmmoType at = mc.getWeaponAmmoType();
+	return at == WEAPON_AMMO_LRM || at == WEAPON_AMMO_ST || mc.getWeaponStreak();
+}
+// Longest reach in meters of the mech's working weapons (only lock-required ones when `lockOnly`), 0 when it has none.
+float longestRangeM(BattleMech* m, bool lockOnly) {
+	float best = 0.0f;
+	for (long i = 0; i < m->numWeapons; ++i) {
+		const long w = m->numOther + i;
+		if (m->inventory[w].disabled || !m->inventory[w].health) continue;
+		if (lockOnly && !lockRequired(m, w)) continue;
+		best = std::max(best, WeaponRanges[MasterComponent::masterList[m->inventory[w].masterID].getWeaponRange()][1]);
+	}
+	return best;
+}
 
 // World xy heading of the torso (the pilot's aim yaw) as a unit vector.
 glm::vec2 torsoHeading(const BattleMech* m) {
@@ -240,8 +262,11 @@ Aim traceAim(BattleMech* m, float maxMeters) {
 	};
 	for (long i = 0, n = ObjectManager->getNumBuildings(); i < n; ++i) structure(ObjectManager->getBuilding(i));
 	for (long i = 0, n = ObjectManager->getNumTurrets(); i < n; ++i) structure(ObjectManager->getTurret(i));
+	// Force fire: a ray that strikes nothing (open sky) still names a point, at the reach of the longest weapon, so shots fly where the reticle points.
+	if (!ground_hit && !hit && !a.structureBlock) tBest = std::min(tBest, std::max(longestRangeM(m, false), 50.0f) * wupm);
+	a.eye = eye; a.dir = dir;
 	a.point = eye + dir * tBest;
-	a.valid = ground_hit || hit || a.structureBlock;
+	a.valid = true;
 	a.target = hit;
 	a.meters = glm::length(a.point - mp) / wupm;
 	if (hit) a.heightFrac = glm::clamp((a.point.z - hitCenter.z) / (2.0f * kMechSphereMeters * wupm * 0.85f + 1e-3f), 0.0f, 1.0f);
@@ -283,11 +308,14 @@ void fireHeld(BattleMech* m, const Aim& aim) {
 	// One weapon through the same sim fire path every shot of the possessed mech uses; false when the sim refused (recycling etc.).
 	auto tryFire = [&](int i, int grp) -> bool {
 		const long w = m->numOther + i;
-		if (!m->weaponInRange(w, aim.meters, MapCellDiagonal)) { g.aimBears = false; return false; }   // reticle shows the group cannot bear
+		const bool needLock = lockRequired(m, w);
+		if (needLock && !g.mlock.locked) { g.noLockTick = g.tick; return false; }   // LRM / Streak: no lock, no shot
+		if (!m->weaponInRange(w, needLock && g.mlockTarget ? glm::length(g.mlockTarget->getPosition() - m->getPosition()) / worldUnitsPerMeter : aim.meters, MapCellDiagonal)) { g.aimBears = false; return false; }   // reticle shows the group cannot bear
 		float dmg = 0.0f;
 		glm::vec3 pt = aim.point;
 		g.section = (aim.target && !aim.lockOnly) ? (aim.heightFrac > 0.62f ? MECH_HIT_SECTION_TOP : aim.heightFrac < 0.33f ? MECH_HIT_SECTION_BOTTOM : MECH_HIT_SECTION_MIDDLE) : -1;
-		const long rc = m->fireWeapon(aim.target, scenarioTime, w, 0, -1, aim.lockOnly ? nullptr : &pt, dmg);   // lock-only: the stock to-hit roll against the locked target
+		const long rc = needLock ? m->fireWeapon(g.mlockTarget, scenarioTime, w, 0, -1, nullptr, dmg)   // a locked missile homes on its target by the stock rules
+			: m->fireWeapon(aim.target, scenarioTime, w, 0, -1, aim.lockOnly ? nullptr : &pt, dmg);   // lock-only: the stock to-hit roll against the locked target
 		g.section = -1;
 		if (rc != 0) {
 			if (g.tick % 30 == 0) mc2::fmt::print_out("[PILOT v1] tick={} event=nofire grp={} w={} rc={}\n", g.tick, grp, w, rc);
@@ -606,7 +634,7 @@ void possess(BattleMech* m) {
 	g.possessTick = g.tick; g.hintsUntil = g.tick + 600;   // 20 s of hints
 	g.sentGoal = -2;
 	g.state = State{};
-	g.lockId = 0; g.lockTarget = nullptr;
+	g.lockId = 0; g.lockTarget = nullptr; g.mlock = MissileLock{}; g.mlockTarget = nullptr;
 	loadGroups(m);
 	g.camValid = false;
 	g.view = View::Chase; g.shoulder = true;
@@ -732,6 +760,32 @@ void simTickBegin() {
 				if (g.mech->getPilot()) g.mech->getPilot()->setCurrentTarget(g.lockTarget);
 				mc2::fmt::print_out("[PILOT v1] tick={} event=target id={} dist={:.0f}m\n", g.tick, g.lockId, g.lockMeters);
 			}
+		}
+		{   // Missile lock (LRM / Streak): reticle dwell on a detected, in-range target; see lockStep. Pure function of sim state.
+			const float reach = longestRangeM(g.mech, true);
+			LockSample ls;
+			if (reach > 0.0f) {
+				if (aim.target && !aim.lockOnly && aim.meters <= reach) ls.reticleId = static_cast<std::uint32_t>(aim.target->getPartId());
+				if (g.mlock.locked) {
+					GameObjectPtr o = g.mlockTarget;
+					if (o && !o->isDestroyed()) {
+						const bool isMover = o->isMover();
+						const bool seen = !isMover || detectedEnemy(static_cast<MoverPtr>(o), g.mech);
+						const glm::vec3 toT = o->getPosition() + glm::vec3(0.0f, 0.0f, kMechSphereMeters * worldUnitsPerMeter * 0.85f) - aim.eye;
+						const float len = glm::length(toT);
+						const float dm = glm::length(o->getPosition() - g.mech->getPosition()) / worldUnitsPerMeter;
+						if (seen && dm <= reach && len > 1e-3f) {
+							ls.heldValid = true;
+							ls.heldAngleDeg = glm::degrees(std::acos(glm::clamp(glm::dot(toT / len, aim.dir), -1.0f, 1.0f)));
+						}
+					}
+				}
+			}
+			const bool wasLocked = g.mlock.locked;
+			g.mlock = lockStep(g.mlock, ls);
+			if (g.mlock.locked && !wasLocked) g.mlockTarget = aim.target;
+			if (!g.mlock.locked) g.mlockTarget = nullptr;
+			if (g.mlock.locked != wasLocked) mc2::fmt::print_out("[PILOT v1] tick={} event=mlock locked={} id={}\n", g.tick, g.mlock.locked ? 1 : 0, g.mlock.id);
 		}
 		Aim shot = aim;
 		if (!shot.target && aimFallsBackToLock(g.assistMode, false, g.lockTarget != nullptr)) { shot.target = g.lockTarget; shot.meters = g.lockMeters; shot.lockOnly = true; shot.valid = true; }
@@ -907,6 +961,16 @@ void drawHud(GameTacMap* radarSource) {
 	line2({c.x - r - arm, c.y}, {c.x - r + gap * 0.0f, c.y}, col, 2.0f * u);
 	line2({c.x + r, c.y}, {c.x + r + arm, c.y}, col, 2.0f * u);
 	line2({c.x, c.y + r}, {c.x, c.y + r + arm}, col, 2.0f * u);
+	if (g.mlock.locked) {   // missile lock held: a solid outer ring and a LOCK tag
+		const ImU32 lk = IM_COL32(255, 70, 60, 250);
+		dl->AddCircle(c, r + 8.0f * u, lk, 32, 3.0f * u);
+		text(ImVec2(c.x - 14.0f * u, c.y - r - 30.0f * u), lk, "LOCK");
+	} else if (g.mlock.dwell > 0) {   // acquiring: an arc that closes over the 0.5 s dwell
+		const float fr = std::clamp(static_cast<float>(g.mlock.dwell) / static_cast<float>(kLockDwellTicks), 0.0f, 1.0f);
+		dl->PathArcTo(c, r + 8.0f * u, -1.5707963f, -1.5707963f + 6.2831853f * fr, 32);
+		dl->PathStroke(IM_COL32(255, 190, 60, 240), 0, 3.0f * u);
+	}
+	if (g.tick - g.noLockTick < 20) text(ImVec2(c.x - 30.0f * u, c.y + r + arm + 20.0f * u), IM_COL32(255, 190, 60, 240), "NO LOCK");
 	if (!g.aimBears) {   // cannot bear: a slash across the ring and a label
 		line2({c.x - r * 0.7f, c.y - r * 0.7f}, {c.x + r * 0.7f, c.y + r * 0.7f}, bad, 3.0f * u);
 		text(ImVec2(c.x - 44.0f * u, c.y + r + arm + 4.0f * u), bad, g.shutdown ? "SHUTDOWN" : "CANNOT BEAR");
@@ -1068,6 +1132,10 @@ void drawHud(GameTacMap* radarSource) {
 			const float bx0 = wx + 224.0f * u, bw0 = 70.0f * u;
 			dl->AddRectFilled(ImVec2(bx0, y + 3.0f * u), ImVec2(bx0 + bw0, y + rowH - 6.0f * u), IM_COL32(0, 0, 0, 160));
 			dl->AddRectFilled(ImVec2(bx0, y + 3.0f * u), ImVec2(bx0 + bw0 * ready, y + rowH - 6.0f * u), ready >= 1.0f ? IM_COL32(90, 230, 120, 220) : IM_COL32(240, 190, 60, 220));
+			if (!dead && !g.mlock.locked && lockRequired(g.mech, w)) {   // LRM / Streak: dimmed until the reticle has a lock
+				dl->AddRectFilled(ImVec2(wx - 4.0f * u, y - 1.0f * u), ImVec2(wx + pw + 4.0f * u, y + rowH - 3.0f * u), IM_COL32(0, 0, 0, 120));
+				text(ImVec2(wx + 150.0f * u, y), IM_COL32(255, 190, 60, 240), "NO LOCK");
+			}
 			if (!reach && !dead) text(ImVec2(wx - 14.0f * u, y), IM_COL32(255, 120, 90, 230), "X");   // X = reticle point out of range
 		}
 	}
