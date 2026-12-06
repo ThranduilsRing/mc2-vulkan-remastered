@@ -1236,19 +1236,28 @@ void MainMenu::renderPlanetBackground(LogisticsScreen& scene)
 		scene.animObjects[i].move(-driftX, -driftY);
 }
 
+// Last menu shot written (or failed): log it and quit the way the Exit prompt does.
+static void menuShotLastDone(mc2::czstring, bool ok, int w, int h)
+{
+	mc2::fmt::print_out("[MENU_SHOT] done ok={} {}x{}\n", ok, w, h);
+	gos_TerminateApplication();
+}
+
 void MainMenu::render()
 {
 	gos_SetUiCanvasActive( !introMovie );
     if (ImGui::GetCurrentContext()) ImGui::GetIO().MouseDrawCursor = true;
-    // Dev capture: MC2_SCREENSHOT_AT_FRAME=-6 + MC2_SCREENSHOT_PATH=<stem> saves <stem>.menu1.tga and <stem>.menu2.tga on the
-    // 8th, 20th and 45th frame the main menu renders after the intro movie (the global frame counter only starts at mission load).
+    // Dev capture: MC2_SCREENSHOT_AT_FRAME=-6 + MC2_SCREENSHOT_PATH=<stem> saves <stem>.menu1/.menu2/.menu3.tga on the
+    // 8th, 20th and 45th frame the main menu renders after the intro movie (the global frame counter only starts at mission load),
+    // then quits (run_smoke.py --menu-shot waits for the process to exit).
     if (!introMovie && mc2::gate::get<"MC2_SCREENSHOT_AT_FRAME">() == -6) {
         static int menuFrames = 0;
         ++menuFrames;
         if (menuFrames == 8 || menuFrames == 20 || menuFrames == 45) {
             const int n = menuFrames == 8 ? 1 : menuFrames == 20 ? 2 : 3;
             const auto path = mc2::gate::str<"MC2_SCREENSHOT_PATH">() + ".menu" + std::to_string(n) + ".tga";
-            const bool ok = gos::screenshot::request(path.c_str());
+            // The last shot ends the run through the normal quit path; the callback fires once the present readback wrote the file.
+            const bool ok = gos::screenshot::request(path.c_str(), n == 3 ? &menuShotLastDone : nullptr);
             mc2::fmt::print_out("[MENU_SHOT] frame={} ok={} background={} introDone={}\n", menuFrames, ok, bDrawBackground,
                 intro.allAnimObjectsDone() || introOver);
         }
