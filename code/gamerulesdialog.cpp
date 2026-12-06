@@ -294,7 +294,10 @@ void GameRulesDialog::refreshAi()
 		const std::string name = "ai_opt" + std::to_string( l );
 		setDefsElementText( aiKey( name ), upper( mc2::rules::kTechBrainLevelLabels[l] ) );
 		setDefsElementTextColor( aiKey( name ), l == techLevel ? sel : norm );
+		// A hidden button still hit-tests: closed, the entries must not take the pointer (a click where an entry sits picked a level
+		// and also hit the row's own button beneath, player 12-06).
 		setDefsElementVisible( aiKey( name ), aiOpen );
+		setDefsElementDisabled( aiKey( name ), !aiOpen );
 	}
 	// The open list is modal: every value button it draws over is hidden and, as a hidden button still hit-tests, disabled while it is
 	// open, and for aiHold frames after a pick so the same click cannot also hit the row beneath (player 12-06: rows behind the list
@@ -528,6 +531,7 @@ void GameRulesDialog::update()
 	userInput->mouseOn();
 	userInput->setMouseCursor( mState_NORMAL );
 	if ( aiHold > 0 && --aiHold == 0 ) refreshAi();
+	const bool listWasOpen = aiOpen;	// before the page's buttons: the click that opens the list is no outside click
 	LogisticsScreen::update();
 	modsPanel.update();
 	const auto mouse = ImGui::GetIO().MousePos;
@@ -561,7 +565,7 @@ void GameRulesDialog::update()
     const Area listArea{lx, ly, lw, lh};
     const bool inList = listUp && mc2::dropdown::overList(true, listArea, mouse.x, mouse.y);
     const bool onHeader = getDefsElementScreenRect(rowKey("button", kDifficultySlot), bx, by, bw, bh) && mc2::dropdown::contains(Area{bx, by, bw, bh}, mouse.x, mouse.y);
-    if (listUp && !inList && !onHeader && userInput->isLeftClick()) { aiOpen = false; refreshAi(); }
+    if (listUp && mc2::dropdown::outsideClick(listWasOpen, listArea, onHeader, mouse.x, mouse.y) && userInput->isLeftClick()) { aiOpen = false; refreshAi(); }
     if (inList) { highlightedRow = static_cast<int>(kDifficultySlot); showFocus = false; }
     for (std::size_t slot = 0; slot < kPageRows && !inList; ++slot) {
         const auto ri = ruleOfSlot(slot);

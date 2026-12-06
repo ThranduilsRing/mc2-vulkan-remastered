@@ -849,6 +849,12 @@ TEST_CASE("game rules: an open drop-down owns the pointer over the controls it c
         CHECK_FALSE(mc2::dropdown::covers(true, list, Rect{440, 504, 230, 32}));
         CHECK_FALSE(mc2::dropdown::covers(true, list, Rect{670, 392, 100, 32}));
     }
+    SUBCASE("a click outside closes the open list, except the click that opened it") {
+        CHECK(mc2::dropdown::outsideClick(true, list, false, 150, 470));                      // parked away from an open list
+        CHECK_FALSE(mc2::dropdown::outsideClick(true, list, false, list.x + 5, list.y + 5)); // inside it: that is a pick
+        CHECK_FALSE(mc2::dropdown::outsideClick(true, list, true, header.x + 5, header.y + 5));   // its header toggles it itself
+        CHECK_FALSE(mc2::dropdown::outsideClick(false, list, false, 550, 340));              // the TECHBRAIN box click that opened it
+    }
 }
 
 TEST_CASE("game rules: the page gives every rule one row, the AI level its own row under AI, and ammunition the last row") {
@@ -915,13 +921,15 @@ TEST_CASE("game rules: the AI relabel is display only: every stored value loads 
     for (long b = 0; b < 3; ++b)
         CHECK(aiBehaviourHelp(b, true).substr(0, std::string_view(behaviours[b]).size()) == behaviours[b]);
     CHECK(aiBehaviourHelp(1, false) != aiBehaviourHelp(1, true));   // Magic without its installed profile says so
+    const auto aiRule = mc2::rules::find("AI");
+    REQUIRE(aiRule.has_value());
     for (long l = 0; l < kTechBrainLevels; ++l) {
         std::string name(kTechBrainLevelLabels[l]);
         for (char& c : name) c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
         CHECK(aiLevelHelp(l).substr(0, name.size()) == name);
-        CHECK(std::string_view(ruleDescription(*mc2::rules::find("AI"), l + kTechBrainFirst)) == aiLevelHelp(l));
+        CHECK(std::string_view(ruleDescription(kRules[*aiRule], l + kTechBrainFirst)) == aiLevelHelp(l));
     }
-    CHECK(std::string_view(ruleDescription(*mc2::rules::find("AI"), 0)) == aiBehaviourHelp(0, true));
+    CHECK(std::string_view(ruleDescription(kRules[*aiRule], 0)) == aiBehaviourHelp(0, true));
     CHECK(aiBehaviourHelp(0, true).find("default") != std::string_view::npos);
     CHECK_FALSE(kAiNoLevelHelp.empty());
     CHECK_FALSE(kAiDifficultyHelp.empty());

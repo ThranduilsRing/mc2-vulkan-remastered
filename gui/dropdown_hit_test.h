@@ -22,4 +22,11 @@ bool covers(bool open, const Rect& list, const Rect& control) {
     return open && control.x < list.x + list.w && list.x < control.x + control.w && control.y < list.y + list.h && list.y < control.y + control.h;
 }
 
+// The click at (x, y) lands outside a list that was open before this frame's clicks, so it closes the list. The click that opened the
+// list is not one: on the same frame it also sits outside (the Game Rules level list opened and closed again on one click, 12-06).
+template <class Rect>
+bool outsideClick(bool openBeforeThisFrame, const Rect& list, bool onHeader, float x, float y) {
+    return openBeforeThisFrame && !onHeader && !overList(true, list, x, y);
+}
+
 }  // namespace mc2::dropdown
