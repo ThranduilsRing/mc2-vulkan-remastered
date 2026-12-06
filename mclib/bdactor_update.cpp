@@ -113,12 +113,13 @@ void BldgAppearance::updateFrameEffects()
 				pointLight->spotCosOuter = 0.02f;
 				pointLight->SetFalloffDistances(0.0f, 150.0f);
 				pointLight->lightType = TG_LIGHT_POINT;   // a lamp, like the street lamps (not a terrain-vertex light)
+				pointLight->SetaRGB(0xffd0e8ff);   // blue-white; stock 0x99cccc is too dim at the 1.0 intensity ceiling
 				coilLit = true;
 			}
 			// LIGHTS-R3: occupancy spill, not a stage light -- several of these overlap in a
 			// base centre (owner: "too bright in the middle compared to the ambient").
 			// The Coil's lamp is a real light (street-lamp family), not occupancy spill.
-			const float buildingLightIntensity = coilLit ? 4.0f : appearType->stockTerrainLamp
+			const float buildingLightIntensity = coilLit ? 1.0f : appearType->stockTerrainLamp
 				? std::min(appearType->terrainLightIntensity * 1.5f, 0.15f) : appearType->terrainLightIntensity;
 			pointLight->SetIntensity(buildingLightIntensity * eye->getNightFactor() *
                 visualTuning_environment().buildingSpillIntensityScale);
