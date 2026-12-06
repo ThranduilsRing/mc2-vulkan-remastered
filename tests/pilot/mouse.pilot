@@ -1,0 +1,39 @@
+# Mouse X sign check: possess, prime, move the pointer RIGHT in steps; capture window 400+.
+wait 330
+keydown F8
+wait 2
+keyup F8
+wait 10
+move 300 300
+wait 5
+move 300 300
+wait 50
+move 310 300
+wait 1
+move 320 300
+wait 1
+move 330 300
+wait 1
+move 340 300
+wait 1
+move 350 300
+wait 1
+move 360 300
+wait 1
+move 370 300
+wait 1
+move 380 300
+wait 1
+move 390 300
+wait 1
+move 400 300
+wait 1
+move 410 300
+wait 1
+move 420 300
+wait 1
+move 430 300
+wait 1
+move 440 300
+wait 1
+wait 60

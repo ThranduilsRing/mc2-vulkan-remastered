@@ -176,3 +176,17 @@ TEST_CASE("pilot S slows to zero before reverse") {
 	for (int i = 0; i < 600; ++i) { step(s, inputFromMoveKeys(k), c, 1.0f / 60.0f); if (s.throttle == 0.0f) sawZero = true; if (s.throttle < 0.0f) reversed = true; }
 	CHECK(sawZero); CHECK(reversed);
 }
+
+TEST_CASE("pilot gait follows the actual ground speed: a mech that wants to move but does not translate is blocked and stands") {
+	int stalled = 0;
+	for (int i = 0; i < kStallTicks - 1; ++i) CHECK_FALSE(stallStep(stalled, true, 0.0f));   // starting up is not a stall
+	CHECK(stallStep(stalled, true, 0.0f));
+	stalled = 10;
+	CHECK_FALSE(stallStep(stalled, true, 2.0f));      // moving: the counter resets
+	CHECK(stalled == 0);
+	for (int i = 0; i < 3 * kStallTicks; ++i) CHECK_FALSE(stallStep(stalled, false, 0.0f));   // not asking to move (turning in place, standing)
+	CHECK(gestureFor(kGestureRunning, true) == kGestureStanding);
+	CHECK(gestureFor(kGestureWalking, true) == kGestureStanding);
+	CHECK(gestureFor(kGestureReverse, true) == kGestureStanding);
+	CHECK(gestureFor(kGestureRunning, false) == kGestureRunning);
+}
