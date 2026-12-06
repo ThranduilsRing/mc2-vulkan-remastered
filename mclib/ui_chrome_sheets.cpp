@@ -126,8 +126,24 @@ bool clearMenuMatte(std::string_view path, Pixels& px) {
     // opaque chrome whatever their colour: black hazard stripes and vents must not be keyed out as "matte". Plate and well
     // areas are authored translucent (alpha ~0.85), so the value key still opens them.
     constexpr int kSolidAlpha = 250;
-    const bool hiresAlpha = k > 1 && px.channels == 4;
-    const auto solidAt = [&](size_t i) { return hiresAlpha && px.data[i * 4 + 3] >= kSolidAlpha; };
+    const bool hiresMenu = menu && k > 1 && px.channels == 4;
+    const bool hiresAlpha = (key == "mcl_mm_1" || key == "mcl_mm_3" || key == "mcl_mm_12") && k > 1 && px.channels == 4;
+    // Open the title and outer-frame mattes; retain the hazard stripes' black paint.
+    const auto isOpening = [&](int X, int Y) {
+        return dialog || frame || key == "mcl_mm_5" || key == "mcl_mm_12" ||
+            (key == "mcl_mm_1" && ((X >= 125 && Y < 100) || (X >= 130 && Y >= 112 && Y < 181) ||
+                                      (X >= 124 && X < 144 && Y >= 214))) ||
+            (key == "mcl_mm_2" && (Y < 94 || (Y >= 116 && Y < 210))) ||
+            (key == "mcl_mm_3" && ((X < 114 && Y < 200) || (X < 57 && X + Y < 255) ||
+                                       (X >= 57 && X < 114 && Y < 232 && X + 110 > Y) ||
+                                       (X >= 171 && Y < 178)));
+    };
+    // Only the sheets that hold hazard blocks (mm_1, mm_3; mm_2 is the plate and its dark lip) are protected, and only outside the value-keyed openings: inside an opening the plate
+    // and void texels are meant to open, whatever their authored alpha.
+    const auto solidAt = [&](size_t i) {
+        return hiresAlpha && px.data[i * 4 + 3] >= kSolidAlpha &&
+               !isOpening(static_cast<int>(i % px.w) / k, static_cast<int>(i / px.w) / k);
+    };
     for (int y = 0; y < px.h; ++y) for (int x = 0; x < px.w; ++x) {
         const int X = x / k, Y = y / k;
         const size_t i = static_cast<size_t>(y) * px.w + x, src = i * px.channels, dst = i * 4;
@@ -153,15 +169,8 @@ bool clearMenuMatte(std::string_view path, Pixels& px) {
         // Retain the dialog button wells; the surrounding cable voids remain open.
         const bool well = dialog && ((key.ends_with("_3") && X >= 50 && X < 178 && Y >= 118 && Y < 236) ||
                                      (key == "mcl_dialog_onebutton_4" && X < 99 && Y < 118));
-        // Open the title and outer-frame mattes; retain the hazard stripes' black paint.
-        const bool opening = dialog || frame || key == "mcl_mm_5" || key == "mcl_mm_12" ||
-            (key == "mcl_mm_1" && ((X >= 125 && Y < 100) || (X >= 130 && Y >= 112 && Y < 181) ||
-                                      (X >= 124 && X < 144 && Y >= 214))) ||
-            (key == "mcl_mm_2" && (Y < 94 || (Y >= 116 && Y < 210))) ||
-            (key == "mcl_mm_3" && ((X < 114 && Y < 200) || (X < 57 && X + Y < 255) ||
-                                       (X >= 57 && X < 114 && Y < 232 && X + 110 > Y) ||
-                                       (X >= 171 && Y < 178)));
-        const int coverage = well || !opening || solidAt(i) ? 255 : std::clamp((value - 4) * 255 / 12, 0, 255);
+        const bool opening = isOpening(X, Y);
+        const int coverage = well || !opening ? 255 : std::clamp((value - 4) * 255 / 12, 0, 255);
         rgba[dst + 3] = static_cast<uint8_t>((px.channels == 4 ? px.data[src + 3] : 255) * coverage / 255);
     }
     // Only exterior-connected matte is empty space. Enclosed black paint (hazard
@@ -228,7 +237,7 @@ bool clearMenuMatte(std::string_view path, Pixels& px) {
             grown = std::move(next);
         }
     }
-    if (hiresAlpha) {
+    if (hiresMenu) {
         // The widget PNGs hold the colour premultiplied over black; the draw blends straight alpha, so undo it on the
         // translucent silhouette edge (else a dark fringe rings every piece).
         for (size_t i = 0; i < rgba.size() / 4; ++i) {
