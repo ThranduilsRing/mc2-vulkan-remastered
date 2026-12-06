@@ -182,11 +182,9 @@ std::shared_ptr<const Bytes> uiChromeSheetBytes(mc2::czstring path, std::string_
         if (ui_chrome::composeSheet(hi, loader, packed, &err)) {
             packedOk = true;
             if (firstTime("hires:" + key))
-                mc2::fmt::print_out("[UI_CHROME v1] sheet {} re-packed at {}x from the hires widget set
-", key.c_str(), hi.hires);
+                mc2::fmt::print_out("[UI_CHROME v1] sheet {} re-packed at {}x from the hires widget set\n", key.c_str(), hi.hires);
         } else if (firstTime("hiresfail:" + key))
-            mc2::fmt::print_out("[UI_CHROME v1] sheet {} hires set incomplete ({}): using the 1x widgets
-", key.c_str(), err.c_str());
+            mc2::fmt::print_out("[UI_CHROME v1] sheet {} hires set incomplete ({}): using the 1x widgets\n", key.c_str(), err.c_str());
     }
     if (!packedOk && !ui_chrome::composeSheet(*sheet, loader, packed, &err)) {
         if (firstTime("fail:" + key))
