@@ -216,7 +216,7 @@ void WeaponBolt::drawPacket (const mc2::render_view::FxPacket& view, const mc2::
 				in.count = view.missileCount;
 				mm::Rocket rockets[mm::kMaxRockets];
 				const int n = mm::salvoRockets(in, rockets, mm::kMaxRockets);
-				glm::vec3 camRender = eye->cameraOriginGL(), cam;
+				glm::vec3 camRender = eye->getCameraOrigin(), cam;
 				renderToMc2(cam, camRender);
 				const glm::vec3 sun = eye->sunDirection();
 				const glm::vec3 key = glm::normalize(glm::vec3(sun.x, sun.y, std::max(std::fabs(sun.z), 0.5f)));
