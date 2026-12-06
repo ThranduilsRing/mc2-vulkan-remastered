@@ -333,6 +333,8 @@ void loading_work(const std::function<void()>& work) {
         mc2vk::present_thread::detail::workPumping(work, pump_loading_events);
     else work();
 }
+// The editor never opens a game-load phase (its loads are not the game's staged mission load), so shared code that asks sees idle.
+std::string_view loading_phase() { return {}; }
 
 
 void set_verbose(bool is_verbose)
