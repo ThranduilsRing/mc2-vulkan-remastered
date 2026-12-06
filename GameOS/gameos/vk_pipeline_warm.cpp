@@ -493,8 +493,7 @@ void start(VkDevice device_, VkPipelineCache cache, const std::filesystem::path&
         }
     }
     if (dropped) { std::string r; for (auto& [k, v] : reasons) r += (r.empty() ? "" : ",") + k + ":" + std::to_string(v);
-        std::fprintf(stderr, "[VK_BG_PIPE v1] dropped=%u (recipe not runnable on this device: %s) user=%u seed=%u
-", dropped, r.c_str(), fromUser, fromSeed); }
+        std::fprintf(stderr, "[VK_BG_PIPE v1] dropped=%u (recipe not runnable on this device: %s) user=%u seed=%u\n", dropped, r.c_str(), fromUser, fromSeed); }
     std::stable_sort(loaded.begin(), loaded.end(), [](const auto& a, const auto& b) { return a->prio < b->prio; });
     {   std::lock_guard l(p.m); p.st.dropped = dropped;
         for (auto& e : loaded) { if (p.byKey.count(e->key)) continue; p.byKey[e->key] = p.jobs.size(); p.jobs.push_back(Job{std::move(e), 0}); } }
