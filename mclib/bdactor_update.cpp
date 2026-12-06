@@ -97,23 +97,23 @@ void BldgAppearance::updateFrameEffects()
 			// generator's Coil) throws its light from that leaf, swept around with it.
 			if (const int litLeaf = mc2_cone_glow::SelfLitLeaf(bldgShape); litLeaf >= 0)
 			{
-				glm::vec3 c, axis;
-					// The lamp hangs at the Coil's height aimed down in a wide cone: a lit pool on the
-					// ground and the walls around it, with a shadow tile like the street lamps. Until the
-					// leaf has been posed it hangs above the building origin.
-					glm::vec3 lamp = position + glm::vec3(0.0f, 0.0f, 14.0f);
-					const bool posed = mc2_cone_glow::SelfLitLeafPose(bldgShape, litLeaf, c, axis);
-					if (posed)
-					{
-						lamp = c;
-						lamp.z = std::max(c.z, position.z) + 22.0f;   // the leaf origin sits at ground level
-					}
-					pointLight->SetPosition(&lamp);
-					pointLight->spotDir = glm::vec3(0.0f, 0.0f, -1.0f);
-					pointLight->spotCosOuter = 0.02f;
-					pointLight->SetFalloffDistances(0.0f, 150.0f);
-					pointLight->lightType = TG_LIGHT_POINT;   // a lamp, like the street lamps (not a terrain-vertex light)
-					coilLit = true;
+				glm::vec3 c, axisUnused;
+				// The lamp hangs at the Coil's height aimed down in a wide cone: a lit pool on the
+				// ground and the walls around it, with a shadow tile like the street lamps. Until the
+				// leaf has been posed it hangs above the building origin.
+				glm::vec3 lamp = position + glm::vec3(0.0f, 0.0f, 22.0f);
+				const bool posed = mc2_cone_glow::SelfLitLeafPose(bldgShape, litLeaf, c, axisUnused);
+				if (posed)
+				{
+					lamp = c;
+					lamp.z = std::max(c.z, position.z) + 22.0f;   // the leaf origin sits at ground level
+				}
+				pointLight->SetPosition(&lamp);
+				pointLight->spotDir = glm::vec3(0.0f, 0.0f, -1.0f);
+				pointLight->spotCosOuter = 0.02f;
+				pointLight->SetFalloffDistances(0.0f, 150.0f);
+				pointLight->lightType = TG_LIGHT_POINT;   // a lamp, like the street lamps (not a terrain-vertex light)
+				coilLit = true;
 			}
 			// LIGHTS-R3: occupancy spill, not a stage light -- several of these overlap in a
 			// base centre (owner: "too bright in the middle compared to the ambient").
