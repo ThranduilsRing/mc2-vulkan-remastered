@@ -88,6 +88,7 @@ struct Session {
 	GroupSet groups;
 	std::unordered_map<int, GroupSet> savedGroups;
 	std::uint32_t pendingOps = 0;
+	float shoulderSide = 1.0f;                  // +1 right shoulder, -1 left (Z swaps)
 	int assistMode = 0;       // aim assist in force this tick: the option live, the journal row under replay
 	int assistJournaled = -1; // last mode written to the journal this recording (-1 = none yet)
 	std::uint8_t prevFire = 0;
@@ -203,7 +204,7 @@ Aim traceAim(BattleMech* m, float maxMeters) {
 	const glm::vec2 h = torsoHeading(m);
 	const float ground = mp.z;
 	glm::vec3 eye(mp.x - h.x * kChaseBackMeters * wupm, mp.y - h.y * kChaseBackMeters * wupm, ground + kChaseEyeMeters * wupm);
-	if (g.view == View::Chase && g.shoulder) { eye.x += h.y * kShoulderMeters * wupm; eye.y -= h.x * kShoulderMeters * wupm; }   // the same shift the camera takes: the ray runs through the reticle
+	if (g.view == View::Chase && g.shoulder) { eye.x += h.y * kShoulderMeters * g.shoulderSide * wupm; eye.y -= h.x * kShoulderMeters * g.shoulderSide * wupm; }   // the same shift the camera takes: the ray runs through the reticle
 	float pitch = -glm::atan(kChaseEyeMeters, kChaseBackMeters + kChaseAheadMeters) + glm::radians(g.state.aimPitchDeg);
 	if (g.view == View::Cockpit) {
 		eye = cockpitEye(m);
@@ -622,6 +623,10 @@ void sampleFrameInput() {
 		if (nowT[1] && !s_prevT[1]) g.pendingOps |= kOpTargetNearest;
 		if (nowT[2] && !s_prevT[2]) g.pendingOps |= kOpTargetReticle;
 		if (nowT[3] && !s_prevT[3]) g.pendingOps |= kOpTargetClear;
+		static bool s_prevZ = false;
+		const bool zNow = userInput->getKeyDown(KEY_Z);
+		if (zNow && !s_prevZ && g.mech && g.view != View::Tactical) g.pendingOps |= kOpShoulderSwap;
+		s_prevZ = zNow;
 		for (int i = 0; i < 4; ++i) s_prevT[i] = nowT[i];
 	}
 	in.jump = userInput->getKeyDown(KEY_J);
@@ -637,7 +642,7 @@ void possess(BattleMech* m) {
 	g.lockId = 0; g.lockTarget = nullptr; g.mlock = MissileLock{}; g.mlockTarget = nullptr;
 	loadGroups(m);
 	g.camValid = false;
-	g.view = View::Chase; g.shoulder = true;
+	{ const int pc = std::clamp(mc2::options::current().pilotCamera, 0, 2); g.view = pc == 2 ? View::Cockpit : View::Chase; g.shoulder = pc == 1; g.shoulderSide = 1.0f; }   // the option picks the first view
 	mc2::fmt::print_out("[PILOT v1] tick={} event=possess part={} jets={} canRun={} maxMps={:.2f} walkMps={:.2f} runMps={:.2f} wupm={:.2f}\n", g.tick, m->getPartId(), m->canJump() ? 1 : 0, m->canRun() ? 1 : 0, m->calcMaxSpeed(),
 		m->getAppearance() ? m->getAppearance()->getVelocityOfGesture(GestureWalk) : -1.0f, m->getAppearance() ? m->getAppearance()->getVelocityOfGesture(GestureRun) : -1.0f, worldUnitsPerMeter);
 }
@@ -734,6 +739,7 @@ void simTickBegin() {
 				mc2::fmt::print_out("[PILOT v1] aim valid={} target={} dist={:.0f}m frac={:.2f} pitch={:.1f} enemies={} nearest={:.0f}m\n", aim.valid, aim.target ? aim.target->getPartId() : 0, aim.meters, aim.heightFrac, g.state.aimPitchDeg, enemies, nearest);
 			}
 		applyOps(g.groups, g.cur.wops);
+		if (g.cur.wops & kOpShoulderSwap) g.shoulderSide = -g.shoulderSide;
 		{   // Target lock: a pure function of the live enemies and this tick's journaled ops; the sim's own current target follows it.
 			TargetCand cand[256]; int nc = 0;
 			const glm::vec3 mp = g.mech->getPosition();
@@ -825,6 +831,7 @@ DriveOut driveStep(float turnRate, float torsoLimit, float torsoRate, float tors
 	c.torsoYawLimitDeg = torsoLimit;
 	c.torsoYawRateDegPerSec = torsoRate;
 	c.canRun = canRun;
+	c.aimPitchDownDeg = g.view == View::Cockpit ? 35.0f : 45.0f;   // the chase rig gets a bit more downward aim
 	g.torsoLimitDeg = torsoLimit;
 	g.state.torsoDeg = torsoDeg;   // the model's own torso angle is the truth; the core integrates from it
 	Input in = g.cur.held;
@@ -859,6 +866,13 @@ DriveOut driveStep(float turnRate, float torsoLimit, float torsoRate, float tors
 void updateCamera(GameCamera& cam) {
 	validateSession();
 	gos::visual_capture::gameOwnsCamera = g.mech && g.view != View::Tactical;
+	{   // the pilot views look up to 45 deg above the horizon; the stock tactical camera stops at its own limit, restored on leaving
+		static float s_stockMinPersp = Camera::MIN_PERSPECTIVE;
+		static bool s_widened = false;
+		const bool want = g.mech && g.view != View::Tactical;
+		if (want && !s_widened) { s_stockMinPersp = Camera::MIN_PERSPECTIVE; Camera::MIN_PERSPECTIVE = std::min(Camera::MIN_PERSPECTIVE, -50.0f); s_widened = true; }
+		else if (!want && s_widened) { Camera::MIN_PERSPECTIVE = s_stockMinPersp; s_widened = false; }
+	}
 	if (g.recenter && (!g.mech || g.view == View::Tactical)) { cam.setPosition(g.recenterPos, false); g.recenter = false; }   // back to the tactical view over the mech
 	if (!g.mech || g.view == View::Tactical) return;
 	const float wupm = worldUnitsPerMeter;
@@ -890,7 +904,7 @@ void updateCamera(GameCamera& cam) {
 		rot.z = std::sqrt(horiz * horiz + eyeH * eyeH);
 		focus.x += look.x * kChaseAheadMeters * wupm;
 		focus.y += look.y * kChaseAheadMeters * wupm;
-		if (g.shoulder) { focus.x += look.y * kShoulderMeters * wupm; focus.y -= look.x * kShoulderMeters * wupm; }
+		if (g.shoulder) { focus.x += look.y * kShoulderMeters * g.shoulderSide * wupm; focus.y -= look.x * kShoulderMeters * g.shoulderSide * wupm; }
 	} else {
 		// First person: the eye is the cockpit node; the focus sits kCockpitRange in front of it along the view axis.
 		const glm::vec3 e = cockpitEye(g.mech);
@@ -1150,7 +1164,7 @@ void drawHud(GameTacMap* radarSource) {
 		lines[n++] = "Q / E   twist torso";    lines[n++] = "C   centre torso";       lines[n++] = "X   full stop";
 		lines[n++] = "Num 0-9   set throttle"; lines[n++] = "T R Y U   lock target";  lines[n++] = "LMB RMB MMB G   groups";
 		lines[n++] = "[ ]   pick weapon";      lines[n++] = "1-4   in/out of group"; lines[n++] = "F   alpha strike";
-		lines[n++] = "Tab   next mech";        lines[n++] = "F7   view";              lines[n++] = "F8   release";
+		lines[n++] = "Tab   next mech";        lines[n++] = "F7   view";   lines[n++] = "Z   swap shoulder";              lines[n++] = "F8   release";
 		if (jets) lines[n++] = "J   jump jets";
 		lines[n++] = "P   hide hints";
 		const float maxW = std::max(40.0f * u, Wv * 0.22f - 20.0f * u);

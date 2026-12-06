@@ -24,7 +24,8 @@ struct Chassis {
 	float turnRateDegPerSec = 40.0f;      // tonnageTurnRate[tonnage]
 	float torsoYawLimitDeg = 90.0f;       // dynamics.max.mech.torsoYaw
 	float torsoYawRateDegPerSec = 90.0f;  // dynamics.max.mech.torsoYawRate
-	float aimPitchLimitDeg = 25.0f;       // reticle elevation limit; MC2 models have no torso pitch, only the aim ray moves
+	float aimPitchUpDeg = 45.0f;          // reticle elevation limit up; MC2 models have no torso pitch, only the aim ray moves
+	float aimPitchDownDeg = 35.0f;        // and down (cockpit; the chase view is given more because its rig already looks down)
 	bool canRun = true;
 };
 
@@ -116,7 +117,7 @@ inline Output step(State& s, const Input& in, const Chassis& c, float dt) {
 	o.rotateTorso = target - s.torsoDeg;
 	s.torsoDeg = target;
 
-	s.aimPitchDeg = clampf(in.mouseY, -1.0f, 1.0f) * c.aimPitchLimitDeg;
+	{ const float pn = clampf(in.mouseY, -1.0f, 1.0f); s.aimPitchDeg = pn >= 0.0f ? pn * c.aimPitchUpDeg : pn * c.aimPitchDownDeg; }
 	return o;
 }
 

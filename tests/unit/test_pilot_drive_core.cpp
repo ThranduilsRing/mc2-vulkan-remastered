@@ -73,8 +73,10 @@ TEST_CASE("pilot aim heading stays put while the legs turn, until the twist limi
 
 TEST_CASE("pilot aim pitch follows the pointer within its limit") {
 	State s; Chassis c; Input in; in.mouseY = 0.5f; step(s, in, c, kDt);
-	CHECK(s.aimPitchDeg == doctest::Approx(12.5f));
-	in.mouseY = 9.0f; step(s, in, c, kDt); CHECK(s.aimPitchDeg == doctest::Approx(c.aimPitchLimitDeg));
+	CHECK(s.aimPitchDeg == doctest::Approx(22.5f));
+	in.mouseY = 9.0f; step(s, in, c, kDt); CHECK(s.aimPitchDeg == doctest::Approx(45.0f));   // up to +45
+	in.mouseY = -9.0f; step(s, in, c, kDt); CHECK(s.aimPitchDeg == doctest::Approx(-35.0f));   // down to -35 in the cockpit
+	c.aimPitchDownDeg = 45.0f; step(s, in, c, kDt); CHECK(s.aimPitchDeg == doctest::Approx(-45.0f));   // chase looks further down
 }
 
 TEST_CASE("pilot step is deterministic") {
