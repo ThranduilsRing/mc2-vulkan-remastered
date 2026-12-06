@@ -222,9 +222,10 @@ extern "C" int mc2_vk_water_island_prewarm(int w,int h) {
     if (![&] { MC2_LOAD_SCOPE("water.pipelines"); return s->native->prewarmPipelines(ctx); }()) return 0;
     if (![&] { MC2_LOAD_SCOPE("water.native"); return prepareNative(s, ctx); }()) return 0;
     vlog("[VK_WATER_MISSION v1] recipes=%u cpu_recipes=%u", g_health.recipeCount, WaterStream::GetRecipeCount());
-    if (![&] { MC2_LOAD_SCOPE("water.planarProps"); return mc2::waterplanar::prewarmProps(s->planarProps, w, h); }()) return 0;
-    // The live planar terrain island is otherwise created inside the first drawn frame; its lazy creation stays the fallback.
+    // The live planar islands are otherwise created inside the first drawn frame (prepareProps/prepareTerrain create them on first need, e.g. after a
+    // reflection-quality switch); dry maps and Off/Low/baked reflections never record them, so they are not compiled at load.
     if (s->mapHasWater && reflect_live_active()) {
+        if (![&] { MC2_LOAD_SCOPE("water.planarProps"); return mc2::waterplanar::prewarmProps(s->planarProps, w, h); }()) return 0;
         MC2_LOAD_SCOPE("water.planarTerrain"); (void)mc2::waterplanar::prewarmTerrain(s->planarTerrain, w, h);
     }
     MC2_LOAD_SCOPE("water.warmDispatch");
