@@ -15,15 +15,27 @@ QUICK START
 
        Get-FileHash .\mc2-*.zip -Algorithm SHA256
 
-   Every hash must equal its line in SHA256SUMS.txt; download any zip that
+   Every hash must have the same letters and digits as its line in
+   SHA256SUMS.txt (upper or lower case does not matter: PowerShell prints
+   capitals, SHA256SUMS.txt uses small letters); download any zip that
    differs again. A partly downloaded zip is the usual cause of "archive
    is damaged" errors.
 
    Create a NEW, EMPTY folder (see step 2 for where) and extract every zip
    into it, in the order listed: the @BASE_COUNT@ base-game zip(s) first, then the optional
-   campaign zips. Merge folders and allow replacement when prompted. Never
-   extract over an older install (0.1, a test build or a mod folder); keep it
-   and use a new folder.
+   campaign zips. Never extract over an older install (0.1, a test build or a
+   mod folder); keep it and use a new folder.
+
+   - Explorer: right-click each zip, Extract All, pick the folder; allow
+     replacement ("Replace the files in the destination") when asked: every zip
+     carries the same licence files.
+   - PowerShell (run once per zip, base game first; -Force is required, without
+     it the second zip stops with "already exists"):
+
+         Expand-Archive .\mc2-base-pt1.zip -DestinationPath C:\Games\MC2-Remastered -Force
+
+   This guide (INSTALL.txt) and RELEASE_README.md are inside the last base zip;
+   the same install steps are on the release page.
 
 2) Do NOT install under "C:\Program Files\" or any folder that
    requires Administrator to write to. The game and editor write

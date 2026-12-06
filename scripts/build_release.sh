@@ -65,6 +65,8 @@ fi
 [ -d "$DEPLOY" ]   || { echo "DEPLOY not found: $DEPLOY"; exit 1; }
 if [ -n "$PRIOR_ZIPS" ]; then
     [ -d "$PRIOR_ZIPS" ] || { echo "MC2_RELEASE_PRIOR_ZIPS not found: $PRIOR_ZIPS"; exit 1; }
+    # Fail closed before any work: a cut without the Omnitech object tables silently yields a different campaigns zip.
+    py -3.14 "$REPO/scripts/release_incremental.py" require-omni ${MC2_OMNI_OBJECTS:+--omni "$MC2_OMNI_OBJECTS"}
     [ -f "$RELEASE_PAKS/pack-manifest.json" ] || { echo "RELEASE_PAKS needs the recook's pack-manifest.json: $RELEASE_PAKS"; exit 1; }
     for need in mc2.exe crashpad_handler.exe shaders/vulkan; do
         [ -e "$DEPLOY/$need" ] || { echo "DEPLOY is missing $need (incremental cut: DEPLOY supplies the build output)"; exit 1; }
@@ -469,6 +471,11 @@ done
 
 py -3 "$REPO/scripts/release_packer.py" sums --out "$OUTDIR"
 py -3 "$REPO/scripts/check_release_docs.py" --zip-dir "$OUTDIR"
+# MC2_EXPECT_STABLE_SUMS=<sha256sum-format file> pins the engine-independent zips (e.g. the uploaded draft's SHA256SUMS.txt);
+# a drift stops the cut before it replaces the output.
+if [ -n "${MC2_EXPECT_STABLE_SUMS:-}" ]; then
+    py -3.14 "$REPO/scripts/release_incremental.py" check --out "$OUTDIR" --expect-stable-sums "$MC2_EXPECT_STABLE_SUMS"
+fi
 promote_release_set "$CUT_DIR" "$FINAL_OUTDIR"
 OUTDIR="$FINAL_OUTDIR"
 
