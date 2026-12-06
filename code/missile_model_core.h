@@ -149,7 +149,7 @@ inline Mesh buildMesh(std::string_view ase, const std::array<int, 4>& wanted, fl
     return out;
 }
 
-// Stock texture decoded on the CPU (top-down rows, RGB 0..1): the island path takes vertex colours, so the 64x64 art is baked per vertex.
+// Stock texture decoded on the CPU (top-down rows, RGB 0..1): the immediate triangle path takes vertex colours, so the 64x64 art is baked per vertex.
 struct Image { int w = 0, h = 0; std::vector<glm::vec3> px; };
 inline Image decodeTga(std::string_view d) {
     Image im;

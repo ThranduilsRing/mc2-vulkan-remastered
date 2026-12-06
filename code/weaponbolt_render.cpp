@@ -103,12 +103,6 @@ void WeaponBolt::extractFxPacket (mc2::render_view::RenderList& list)
 	view.bolt.mcTextureHandle = mcTextureHandle;
 	view.flags |= mc2::render_view::BoltGeometry;
 
-	{ static int s_n = 0; if (s_n < 12) { ++s_n; const int mid = weaponShot.masterId;
-		const char* nm = (mid >= 0 && mid < MasterComponent::numComponents) ? MasterComponent::masterList[mid].getName() : "-";
-		const auto k = mc2::missile_model::kindForComponentName(nm);
-		std::fprintf(stderr, "[MISSILE_MODEL] extract master=%d name=%s missile=%d target=%d beam=%d enabled=%d kind=%d load=%d\n", mid, nm,
-			missile ? 1 : 0, targetPosition ? 1 : 0, type->isBeam ? 1 : 0, mc2::missile_model::enabled() ? 1 : 0, int(k),
-			k != mc2::missile_model::Kind::None ? (mc2::missile_model::load(k) ? 1 : 0) : -1); fflush(stderr); } }
 	// Render-only salvo look: one stock missile model per rocket, derived from this bolt (see missile_model_core.h).
 	// The model loads here (main thread); an unknown launcher or a missing model keeps the classic bolt.
 	if (missile && targetPosition && !type->isBeam && mc2::missile_model::enabled() &&
@@ -200,9 +194,6 @@ void WeaponBolt::drawPacket (const mc2::render_view::FxPacket& view, const mc2::
 		    }
 		};
 
-		{ static int s_e = 0; if (s_e < 30 && view.missileKind >= 0) { ++s_e;
-			std::fprintf(stderr, "[MISSILE_MODEL] pre-draw flag=%d hit=%d kind=%d count=%d\n", view.has(mc2::render_view::MissileModels) ? 1 : 0,
-				hitTarget ? 1 : 0, int(view.missileKind), int(view.missileCount)); fflush(stderr); } }
 		bool modelsDrawn = false;
 		if (view.has(mc2::render_view::MissileModels) && !hitTarget)
 		{
@@ -222,15 +213,8 @@ void WeaponBolt::drawPacket (const mc2::render_view::FxPacket& view, const mc2::
 				const glm::vec3 key = glm::normalize(glm::vec3(sun.x, sun.y, std::max(std::fabs(sun.z), 0.5f)));
 				const float chordLen = std::max(glm::length(in.target - in.launch), 1.0f);
 				const glm::vec3 up(0.0f, 0.0f, 1.0f);
-				{ static int s_c = 0; if (s_c < 3) { ++s_c; const auto a = eye->getPosition(), b = eye->getCameraOrigin(), c = eye->cameraOriginGL();
-					std::fprintf(stderr, "[MISSILE_MODEL] cam getPosition=(%.0f %.0f %.0f) getCameraOrigin=(%.0f %.0f %.0f) originGL=(%.0f %.0f %.0f)\n",
-						a.x, a.y, a.z, b.x, b.y, b.z, c.x, c.y, c.z); fflush(stderr); } }
-				{ static int s_d = 0; if (s_d < 40) { ++s_d;
-					std::fprintf(stderr, "[MISSILE_MODEL] draw n=%d p=%.3f chord=%.0f r0=(%.0f %.0f %.0f) cam=(%.0f %.0f %.0f) len=%.1f tris=%zu\n", n,
-						mm::salvoProgress(in), chordLen, rockets[0].pos.x, rockets[0].pos.y, rockets[0].pos.z, cam.x, cam.y, cam.z,
-						loaded->mesh.length, loaded->mesh.tris.size() / 3); fflush(stderr); } }
 
-				// The VFX island takes MC2-world triangles (depth tested, fogged): one enqueue per blend recipe.
+				// Rocket geometry is built in MC2 world space, then drawn as screen triangles per blend recipe.
 				static std::vector<float> pos, col, uvs;
 				static std::vector<unsigned short> idx;
 				const auto addVertex = [&](const glm::vec3& p, float r, float g, float b, float a) {
