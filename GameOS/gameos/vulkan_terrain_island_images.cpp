@@ -189,7 +189,7 @@ void import_colormap(TerrainIsland* s, const Mc2TerrainTier1Feed& feed) {
     if (auto* fields = gos_TerrainFieldStore(); fields && fields->colormapAtlas().version == feed.colormapVersion) {
         const auto& atlas = fields->colormapAtlas();
         mc2terrain::SurfaceCookInput input;
-        input.srgb = atlas.vkFormat == mc2terrain::ColormapAtlas::kBc7Srgb;
+        input.srgb = atlas.vkFormat == mc2terrain::ColormapAtlas::kBc7Srgb || atlas.vkFormat == mc2terrain::ColormapAtlas::kRgba8Srgb;
         input.colorWidth = static_cast<uint32_t>(atlas.width); input.colorHeight = static_cast<uint32_t>(atlas.height);
         input.topLeftX = feed.atlasTopLeftX; input.topLeftY = feed.atlasTopLeftY;
         input.worldSpan = feed.atlasOneOverWorldUnits > 0 ? 1.0f / feed.atlasOneOverWorldUnits : 0;
