@@ -232,7 +232,7 @@ def make_D(name, cfg, src, size, seed):
     d = source_d(src)
     out = d - blur_wrap(d, SIGMA_L)
     out[..., 2] = d[..., 2]    # source AO at native resolution (the L band's AO is blurred: it lost the turf's dark pits)
-    if size != out.shape[0]:   # the baked array shares one size across layers; cubic keeps the band's grain at the native density
+    if size and size != out.shape[0]:   # size 0 = native; the baked array shares one size across layers; cubic keeps the band's grain at the native density
         out = cv2.resize(out, (size, size), interpolation=cv2.INTER_CUBIC)
     if not cfg["ao"]:
         out[..., 2] = 1.0
@@ -288,6 +288,9 @@ def main():
                 cv2.imwrite(str(out / f"{lname}_preview.png"), prev[..., ::-1])
             if a.raw:
                 cv2.imwrite(str(out / f"{lname}.png"), rgba8[..., [2, 1, 0, 3]])
+                if lname.endswith("_D"):   # the native-resolution band: encode_baked_levels.py builds D's mips 1.. from it (not from the upsample)
+                    nat = fn(name, cfg, src, 0, seed)
+                    cv2.imwrite(str(out / f"{lname}_nat.png"), encode_rgba8(nat, RANGE_D)[..., [2, 1, 0, 3]])
             else:
                 data = write_ktx2_bc7(out / f"{lname}.ktx2", rgba8)
                 stats["sha256"] = hashlib.sha256(data).hexdigest()
