@@ -723,7 +723,7 @@ void updateCamera(GameCamera& cam) {
 	cam.freezeScriptedCameraForCapture();
 	{   // per-frame camera trace for the smoothness proof
 		static long s_frame = 0;
-		mc2::fmt::print_out("[PILOTCAM v1] f={} focus={:.4f},{:.4f},{:.4f} rot={:.4f},{:.4f},{:.4f} mech={:.4f},{:.4f}\n", ++s_frame, focus.x, focus.y, focus.z, rot.x, rot.y, rot.z, mp.x, mp.y);
+		mc2::fmt::print_out("[PILOTCAM v1] f={} focus={:.4f},{:.4f},{:.4f} rot={:.4f},{:.4f},{:.4f} mech={:.4f},{:.4f} z_drawn={:.4f} z_sim={:.4f} z_eye={:.4f}\n", ++s_frame, focus.x, focus.y, focus.z, rot.x, rot.y, rot.z, mp.x, mp.y, mp.z, g.mech->getPosition().z, cockpitEye(g.mech).z);
 	}
 }
 
