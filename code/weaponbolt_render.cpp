@@ -330,6 +330,17 @@ void WeaponBolt::drawPacket (const mc2::render_view::FxPacket& view, const mc2::
 				mc2::beam_vfx::build(geometry, edge, startRgb, endRgb);
 				gos_tube_ribbon_enqueue(&geometry.position[0][0], &geometry.color[0][0], &geometry.uv[0][0], mc2::beam_vfx::kVerts,
 					geometry.index, mc2::beam_vfx::kIndices, 0, mc2::beam_vfx::blendWord(rvType->beamPayload));
+				static const bool lookDev = [] { const char* e = std::getenv("MC2_BEAM_DEV"); return e && (std::atoi(e) & 4) != 0; }();
+				if (lookDev && !(beamFxMask() & 8u))
+				{
+					static mc2::beam_vfx::FleckMesh flecks;
+					const float ph = static_cast<float>((rvType->beamPayload >> 3) & 255u) * (1.0f / 256.0f);
+					const uint32_t seed = static_cast<uint32_t>(static_cast<int32_t>(edge[0][0][0][0] / 24.0f)) * 73856093u ^ static_cast<uint32_t>(static_cast<int32_t>(edge[0][0][0][1] / 24.0f)) * 19349663u ^ (rvType->beamPayload & 7u);
+					mc2::beam_vfx::buildFlecks(flecks, edge, startRgb, endRgb, ph, seed);
+					if (flecks.numVerts)
+						gos_tube_ribbon_enqueue(&flecks.position[0][0], &flecks.color[0][0], &flecks.uv[0][0], flecks.numVerts, flecks.index, flecks.numIndices, 0,
+							mc2::beam_vfx::blendWord(mc2::beam_vfx::packPayload(7u, 0.0f, 0.0f, 0.0f)));
+				}
 			}
 			else
 			{
