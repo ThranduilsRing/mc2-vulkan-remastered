@@ -1,0 +1,26 @@
+# Stage 3 hand-back: possess, walk, reverse, full stop, walk into rough terrain, then F8 release; the mech must resume under AI orders.
+wait 330
+keydown F8
+wait 2
+keyup F8
+wait 20
+keydown W
+wait 120
+keyup W
+keydown S
+wait 100
+keyup S
+keydown X
+wait 3
+keyup X
+wait 40
+keydown W
+keydown D
+wait 200
+keyup D
+wait 300
+keyup W
+keydown F8
+wait 2
+keyup F8
+wait 300

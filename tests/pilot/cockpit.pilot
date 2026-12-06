@@ -1,0 +1,31 @@
+# Stage 3 cockpit: possess, walk, F7 to cockpit, walk and twist, fire, F7 to tactical, F7 back to chase.
+wait 330
+keydown F8
+wait 2
+keyup F8
+wait 20
+move 400 222
+keydown W
+wait 100
+keyup W
+keydown F7
+wait 2
+keyup F7
+wait 20
+keydown W
+wait 150
+keyup W
+keydown Q
+wait 60
+keyup Q
+keydown SPACE
+wait 120
+keyup SPACE
+keydown F7
+wait 2
+keyup F7
+wait 100
+keydown F7
+wait 2
+keyup F7
+wait 60
