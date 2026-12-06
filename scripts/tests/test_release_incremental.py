@@ -138,6 +138,38 @@ def test_the_verifier_demands_the_sand_layer_with_its_sha_when_the_engine_uses_i
     assert not [p for p in release.verify_tree(tmp_path) if "sand layer" in p]
 
 
+def test_the_loading_screen_remaster_is_pinned_staged_sha_checked_and_verified(tmp_path):
+    import hashlib
+    import release_packer as packer
+    import test_release_zip_install as release
+    pins = packer.ui_remaster_pins()
+    assert len(pins) == 105 and all(rel.startswith("data/art/mcl_load") for rel in pins)
+    data = {rel: rel.encode() for rel in list(pins)[:2]}
+    small = {rel: hashlib.sha256(b).hexdigest() for rel, b in data.items()}
+    src, stage = tmp_path / "src", tmp_path / "stage"
+    src.mkdir()
+    for rel, b in data.items():
+        (src / Path(rel).name).write_bytes(b)
+    assert packer.stage_ui_remaster(stage, src, small) == 2
+    assert (stage / "gamedata" / next(iter(data))).read_bytes() == next(iter(data.values()))
+    (src / Path(next(iter(data))).name).write_bytes(b"other")
+    for bad, text in ((None, "not the accepted"),):
+        try:
+            packer.stage_ui_remaster(tmp_path / "stage2", src, small)
+            raise AssertionError("a changed remaster file must fail the cut")
+        except SystemExit as exc:
+            assert text in str(exc)
+    (src / Path(next(iter(data))).name).unlink()
+    try:
+        packer.stage_ui_remaster(tmp_path / "stage3", src, small)
+        raise AssertionError("a missing remaster file must fail the cut")
+    except SystemExit as exc:
+        assert "does not exist" in str(exc)
+    (tmp_path / "empty-install").mkdir()
+    problems = release.verify_tree(tmp_path / "empty-install")
+    assert any("remaster art missing (105 files" in p for p in problems)
+
+
 def hashlib_sha(data: bytes) -> str:
     import hashlib
     return hashlib.sha256(data).hexdigest()

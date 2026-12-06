@@ -42,6 +42,10 @@ SAND_SHA256 = "20e6d023f3b477b79c8599bb71c548f06b645e8636bc7f3a44c0785f4ea6be51"
 LATE_DATA = {SAND_LAYER: SAND_SHA256}
 LATE_DATA_DIR = "G:/mc2-release-inputs/shoreline-sand"   # MC2_RELEASE_LATE_DIR overrides; files are found by basename
 REPO = Path(__file__).resolve().parents[1]
+# Loading-screen remaster (the project owner's 4x interface art): 105 loose TGAs shipped in data/art. UI art stays RGBA8 (the
+# BC cook skips data/art, tools/assets/bc_cook.py) and the loader reads a loose exact-4x TGA as a 4x-sharp tile.
+UI_REMASTER_DIR = "G:/mc2-release-inputs/ui-remaster-4x/loading"   # MC2_RELEASE_UI_DIR overrides; the files are found by basename
+UI_REMASTER_PINS = Path(__file__).resolve().parent / "release-ui-remaster-loading.sha256"   # the accepted files, pinned in the repo
 NOTICE_FILES = ("license.txt", "EULA.txt", "LICENSES.md", "THIRD_PARTY_NOTICES.md")
 
 
@@ -130,6 +134,37 @@ def is_volatile(name: str, flagged: tuple[str, ...] = ()) -> bool:
     lowered = name.casefold()
     return (not lowered.startswith(STABLE_ROOTS)
             or any(fnmatch.fnmatchcase(lowered, pattern.casefold()) for pattern in flagged))
+
+
+def ui_remaster_pins(pins: Path = UI_REMASTER_PINS) -> dict[str, str]:
+    """{install path: sha256} of the accepted loading-screen art, read from the pin file ("<sha256>  <name>" lines)."""
+    found = {}
+    for line in pins.read_text(encoding="utf-8").splitlines():
+        if line.strip():
+            digest, name = line.split(None, 1)
+            found[f"data/art/{name.strip()}"] = digest.lower()
+    return found
+
+
+def stage_ui_remaster(stage: Path, source: Path, pins: dict[str, str] | None = None) -> int:
+    """Copy the pinned loading-screen art into the staged base data (gamedata/data/art), sha-verified against the repo pin.
+    A missing or different file is fatal: the base install must carry exactly the accepted remaster. Returns the file count."""
+    import hashlib
+    import shutil
+    pins = ui_remaster_pins() if pins is None else pins
+    for rel, expected in sorted(pins.items()):
+        file = Path(source) / Path(rel).name
+        if not file.is_file():
+            raise SystemExit(f"[ui-remaster] FAIL: {file} does not exist (loading-screen art is a base release input)")
+        if hashlib.sha256(file.read_bytes()).hexdigest() != expected:
+            raise SystemExit(f"[ui-remaster] FAIL: {file} is not the accepted {rel} (sha256 {expected})")
+        if (Path(stage) / "art" / rel).exists():
+            raise SystemExit(f"[ui-remaster] FAIL: {rel} is already staged by the art tree; one owner per file")
+        target = Path(stage) / "gamedata" / rel
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(file, target)
+    print(f"[ui-remaster] {len(pins)} loading-screen files staged and verified", flush=True)
+    return len(pins)
 
 
 def engine_uses_sand_layer(repo: Path = REPO) -> bool:
