@@ -3,6 +3,8 @@
 #include "pilot_drive_core.h"
 #include "pilot_journal.h"
 #include "pilot_weapon_groups.h"
+#include "pilot_targeting.h"
+#include "pilot_hud_layout.h"
 #include "command_replay.h"
 
 #include <cmath>
@@ -76,6 +78,11 @@ struct Session {
 	std::unordered_map<int, GroupSet> savedGroups;
 	std::uint32_t pendingOps = 0;
 	std::uint8_t prevFire = 0;
+	// Target lock: the part id of the locked enemy (0 = none), resolved to the object each sim tick, with its range and the keys edge-held for the sampler.
+	int lockId = 0;
+	GameObjectPtr lockTarget = nullptr;
+	float lockMeters = 0.0f;
+	std::uint32_t lockOps = 0;
 };
 Session g;
 
@@ -95,7 +102,7 @@ BattleMech* pickLanceMech() {
 constexpr float kMuzzleMeters = 6.0f;      // weapons fire from about torso height toward the ray's impact point
 constexpr float kMechSphereMeters = 7.0f;  // MC2 has no per-part collision: a mover is hit as a sphere of about its size
 
-struct Aim { bool valid = false; glm::vec3 point{0.0f}; GameObjectPtr target = nullptr; float meters = 0.0f; float heightFrac = 0.5f; };
+struct Aim { bool valid = false; glm::vec3 point{0.0f}; GameObjectPtr target = nullptr; float meters = 0.0f; float heightFrac = 0.5f; bool lockOnly = false; };
 
 // World xy heading of the torso (the pilot's aim yaw) as a unit vector.
 glm::vec2 torsoHeading(const BattleMech* m) {
@@ -213,8 +220,8 @@ void fireHeld(BattleMech* m, const Aim& aim) {
 		if (!m->weaponInRange(w, aim.meters, MapCellDiagonal)) { g.aimBears = false; return false; }   // reticle shows the group cannot bear
 		float dmg = 0.0f;
 		glm::vec3 pt = aim.point;
-		g.section = aim.target ? (aim.heightFrac > 0.62f ? MECH_HIT_SECTION_TOP : aim.heightFrac < 0.33f ? MECH_HIT_SECTION_BOTTOM : MECH_HIT_SECTION_MIDDLE) : -1;
-		const long rc = m->fireWeapon(aim.target, scenarioTime, w, 0, -1, &pt, dmg);
+		g.section = (aim.target && !aim.lockOnly) ? (aim.heightFrac > 0.62f ? MECH_HIT_SECTION_TOP : aim.heightFrac < 0.33f ? MECH_HIT_SECTION_BOTTOM : MECH_HIT_SECTION_MIDDLE) : -1;
+		const long rc = m->fireWeapon(aim.target, scenarioTime, w, 0, -1, aim.lockOnly ? nullptr : &pt, dmg);   // lock-only: the stock to-hit roll against the locked target
 		g.section = -1;
 		if (rc != 0) {
 			if (g.tick % 30 == 0) mc2::fmt::print_out("[PILOT v1] tick={} event=nofire grp={} w={} rc={}\n", g.tick, grp, w, rc);
@@ -243,6 +250,82 @@ void fireHeld(BattleMech* m, const Aim& aim) {
 		for (int k = 0; k < nc; ++k)
 			if (tryFire(cand[k], q + 1)) { chainFired(g.groups, q, cand[k], g.tick); break; }
 	}
+}
+
+// ---- Paper dolls ----
+ImU32 dollColor(DollLevel l, int alpha) {
+	switch (l) {
+		case DollLevel::Full: return IM_COL32(90, 215, 120, alpha);
+		case DollLevel::Scratched: return IM_COL32(200, 215, 70, alpha);
+		case DollLevel::Damaged: return IM_COL32(240, 150, 45, alpha);
+		case DollLevel::Critical: return IM_COL32(235, 55, 45, alpha);
+		default: return IM_COL32(70, 70, 75, alpha);
+	}
+}
+
+// One body cell's level from the per-location armour and internal structure (the same arrays the tactical UI totals).
+DollLevel cellLevel(const BattleMech* m, int armorLoc, int bodyLoc) {
+	const auto& a = m->armor[armorLoc];
+	const auto& b = m->body[bodyLoc];
+	return dollLevel(static_cast<float>(a.curArmor), static_cast<float>(a.maxArmor), static_cast<float>(b.curInternalStructure), static_cast<float>(b.maxInternalStructure));
+}
+
+// A front or rear damage doll in r. Seen from the front the mech's right side is on the viewer's left; seen from behind it swaps.
+// The torso cells read the rear armour from behind.
+void drawDoll(ImDrawList* dl, const HudRect& r, const BattleMech* m, bool rear, float u) {
+	struct Cell { float x, y, w, h; int armor, body; };
+	const int lA = rear ? MECH_ARMOR_LOCATION_LARM : MECH_ARMOR_LOCATION_RARM, rA = rear ? MECH_ARMOR_LOCATION_RARM : MECH_ARMOR_LOCATION_LARM;
+	const int lB = rear ? MECH_BODY_LOCATION_LARM : MECH_BODY_LOCATION_RARM, rB = rear ? MECH_BODY_LOCATION_RARM : MECH_BODY_LOCATION_LARM;
+	const int lLegA = rear ? MECH_ARMOR_LOCATION_LLEG : MECH_ARMOR_LOCATION_RLEG, rLegA = rear ? MECH_ARMOR_LOCATION_RLEG : MECH_ARMOR_LOCATION_LLEG;
+	const int lLegB = rear ? MECH_BODY_LOCATION_LLEG : MECH_BODY_LOCATION_RLEG, rLegB = rear ? MECH_BODY_LOCATION_RLEG : MECH_BODY_LOCATION_LLEG;
+	const int lTA = rear ? MECH_ARMOR_LOCATION_RLTORSO : MECH_ARMOR_LOCATION_RTORSO, rTA = rear ? MECH_ARMOR_LOCATION_RRTORSO : MECH_ARMOR_LOCATION_LTORSO;
+	const int lTB = rear ? MECH_BODY_LOCATION_LTORSO : MECH_BODY_LOCATION_RTORSO, rTB = rear ? MECH_BODY_LOCATION_RTORSO : MECH_BODY_LOCATION_LTORSO;
+	const Cell cells[] = {
+		{0.42f, 0.00f, 0.16f, 0.14f, MECH_ARMOR_LOCATION_HEAD, MECH_BODY_LOCATION_HEAD},
+		{0.36f, 0.16f, 0.28f, 0.34f, rear ? MECH_ARMOR_LOCATION_RCTORSO : MECH_ARMOR_LOCATION_CTORSO, MECH_BODY_LOCATION_CTORSO},
+		{0.19f, 0.20f, 0.16f, 0.30f, lTA, lTB},
+		{0.65f, 0.20f, 0.16f, 0.30f, rTA, rTB},
+		{0.02f, 0.18f, 0.15f, 0.40f, lA, lB},
+		{0.83f, 0.18f, 0.15f, 0.40f, rA, rB},
+		{0.30f, 0.54f, 0.18f, 0.46f, lLegA, lLegB},
+		{0.52f, 0.54f, 0.18f, 0.46f, rLegA, rLegB},
+	};
+	for (const Cell& c : cells) {
+		const ImVec2 a(r.x + c.x * r.w, r.y + c.y * r.h), b(a.x + c.w * r.w, a.y + c.h * r.h);
+		const DollLevel lv = cellLevel(m, c.armor, c.body);
+		if (lv == DollLevel::Destroyed) { dl->AddRect(a, b, IM_COL32(150, 60, 55, 200), 0.0f, 0, 1.5f * u); continue; }
+		dl->AddRectFilled(a, b, dollColor(lv, 215));
+		dl->AddRect(a, b, IM_COL32(0, 0, 0, 220), 0.0f, 0, 1.0f * u);
+	}
+}
+
+// Mech names for the info panels: the long name and the variant.
+const char* mechTitle(GameObjectPtr o, char* buf, size_t n) {
+	if (BattleMech* bm = dynamic_cast<BattleMech*>(o)) {
+		std::snprintf(buf, n, "%s  %s", bm->getIfaceName() ? bm->getIfaceName() : "MECH", bm->getVariantName() ? bm->getVariantName() : "");
+		return buf;
+	}
+	return o && o->getName() ? o->getName() : "TARGET";
+}
+
+// Top-right target panel: name and variant, range, and front + rear dolls of the locked (else reticle) target.
+void drawTargetPanel(ImDrawList* dl, const HudLayout& L, GameObjectPtr t, float meters, bool locked, float fs, ImU32 shadow) {
+	const HudRect& r = L.targetInfo;
+	const float u = L.u;
+	dl->AddRectFilled(ImVec2(r.x, r.y), ImVec2(r.x + r.w, r.y + r.h), IM_COL32(0, 0, 0, 120));
+	auto text = [&](ImVec2 p, ImU32 c, const char* s) { dl->AddText(ImGui::GetFont(), fs, ImVec2(p.x + 1, p.y + 1), shadow, s); dl->AddText(ImGui::GetFont(), fs, p, c, s); };
+	if (!t) { text(ImVec2(r.x + 8.0f * u, r.y + 6.0f * u), IM_COL32(150, 170, 150, 200), "NO TARGET   (T next, R nearest)"); return; }
+	char buf[128];
+	text(ImVec2(r.x + 8.0f * u, r.y + 4.0f * u), locked ? IM_COL32(255, 120, 100, 245) : IM_COL32(255, 200, 60, 240), mechTitle(t, buf, sizeof buf));
+	std::snprintf(buf, sizeof buf, "%s  RANGE %.0f m", locked ? "LOCKED" : "RETICLE", meters);
+	text(ImVec2(r.x + 8.0f * u, r.y + 4.0f * u + fs + 2.0f * u), IM_COL32(220, 235, 225, 240), buf);
+	const BattleMech* bm = dynamic_cast<BattleMech*>(t);
+	if (!bm) return;
+	const float top = r.y + 2.0f * fs + 12.0f * u, h = r.h - (top - r.y) - 20.0f * u, w = r.w * 0.5f - 14.0f * u;
+	drawDoll(dl, {r.x + 8.0f * u, top, w, h}, bm, false, u);
+	drawDoll(dl, {r.x + r.w * 0.5f + 6.0f * u, top, w, h}, bm, true, u);
+	text(ImVec2(r.x + 8.0f * u, r.y + r.h - fs - 3.0f * u), IM_COL32(180, 200, 185, 220), "R FRONT L");
+	text(ImVec2(r.x + r.w * 0.5f + 6.0f * u, r.y + r.h - fs - 3.0f * u), IM_COL32(180, 200, 185, 220), "L REAR R");
 }
 
 }  // namespace
@@ -319,6 +402,16 @@ void sampleFrameInput() {
 			s_prevPad[n] = d;
 		}
 	}
+	{   // Target keys (edge-triggered, journaled with the weapon ops): T next, Shift+T previous, R nearest, Y under the reticle, U clear.
+		static bool s_prevT[4] = {};
+		const bool nowT[4] = {userInput->getKeyDown(KEY_T), userInput->getKeyDown(KEY_R), userInput->getKeyDown(KEY_Y), userInput->getKeyDown(KEY_U)};
+		const bool shift = userInput->shift();
+		if (nowT[0] && !s_prevT[0]) g.pendingOps |= shift ? kOpTargetPrev : kOpTargetNext;
+		if (nowT[1] && !s_prevT[1]) g.pendingOps |= kOpTargetNearest;
+		if (nowT[2] && !s_prevT[2]) g.pendingOps |= kOpTargetReticle;
+		if (nowT[3] && !s_prevT[3]) g.pendingOps |= kOpTargetClear;
+		for (int i = 0; i < 4; ++i) s_prevT[i] = nowT[i];
+	}
 	in.jump = userInput->getKeyDown(KEY_J);
 	g.held = in;
 }
@@ -359,6 +452,7 @@ void simTickBegin() {
 			g.mech = m;
 			g.possessTick = g.tick;
 			g.state = State{};
+			g.lockId = 0; g.lockTarget = nullptr;
 			loadGroups(m);
 			g.camValid = false;
 			g.view = View::Chase;
@@ -389,7 +483,36 @@ void simTickBegin() {
 				mc2::fmt::print_out("[PILOT v1] aim valid={} target={} dist={:.0f}m frac={:.2f} pitch={:.1f} enemies={} nearest={:.0f}m\n", aim.valid, aim.target ? aim.target->getPartId() : 0, aim.meters, aim.heightFrac, g.state.aimPitchDeg, enemies, nearest);
 			}
 		applyOps(g.groups, g.cur.wops);
-		if (aim.valid) fireHeld(g.mech, aim);
+		{   // Target lock: a pure function of the live enemies and this tick's journaled ops; the sim's own current target follows it.
+			TargetCand cand[256]; int nc = 0;
+			const glm::vec3 mp = g.mech->getPosition();
+			for (long i = 0, n = ObjectManager->getNumMovers(); i < n && nc < 256; ++i) {
+				MoverPtr o = ObjectManager->getMover(i);
+				if (!o || o == g.mech || o->isDestroyed() || !o->isEnemy(g.mech->getTeam())) continue;
+				cand[nc].id = o->getPartId();
+				cand[nc].distM = glm::length(glm::vec2(o->getPosition().x - mp.x, o->getPosition().y - mp.y)) / worldUnitsPerMeter;
+				++nc;
+			}
+			const int before = g.lockId;
+			g.lockId = pickTarget(g.cur.wops & kTargetOpsMask, cand, nc, g.lockId, aim.target ? aim.target->getPartId() : 0);
+			g.lockTarget = nullptr; g.lockMeters = 0.0f;
+			if (g.lockId)
+				for (long i = 0, n = ObjectManager->getNumMovers(); i < n; ++i) {
+					MoverPtr o = ObjectManager->getMover(i);
+					if (o && o->getPartId() == g.lockId) {
+						g.lockTarget = o;
+						g.lockMeters = glm::length(glm::vec2(o->getPosition().x - mp.x, o->getPosition().y - mp.y)) / worldUnitsPerMeter;
+						break;
+					}
+				}
+			if (g.lockId != before) {
+				if (g.mech->getPilot()) g.mech->getPilot()->setCurrentTarget(g.lockTarget);
+				mc2::fmt::print_out("[PILOT v1] tick={} event=target id={} dist={:.0f}m\n", g.tick, g.lockId, g.lockMeters);
+			}
+		}
+		Aim shot = aim;
+		if (!shot.target && g.lockTarget) { shot.target = g.lockTarget; shot.meters = g.lockMeters; shot.lockOnly = true; shot.valid = true; }
+		if (shot.valid) fireHeld(g.mech, shot);
 		g.prevFire = g.cur.held.fireGroups;
 	}
 	if (g.mech)
@@ -534,20 +657,29 @@ void drawHud() {
 	}
 	if (g.torsoLimitDeg > 1.0f && std::fabs(g.state.torsoDeg) >= g.torsoLimitDeg - 1.0f)
 		text(ImVec2(c.x - 44.0f * u, c.y - r - arm - 24.0f * u), IM_COL32(255, 200, 60, 240), "TWIST LIMIT");
-	// Target bracket + range for what the reticle ray strikes.
-	if (g.aimTarget) {
-		const glm::vec3 tp = g.aimTarget->getPosition();
+	// World-space brackets: the locked target (red, with a LOCK tag) and what the reticle ray strikes (yellow).
+	auto bracketOf = [&](GameObjectPtr o, ImU32 tc, const char* tag, float meters) {
+		const glm::vec3 tp = o->getPosition();
 		ImVec2 foot, head;
 		glm::vec3 hp = tp; hp.z += 2.0f * kMechSphereMeters * worldUnitsPerMeter * 0.85f;
-		if (toScreen(tp, foot) && toScreen(hp, head)) {
-			const float hh = std::max(std::fabs(foot.y - head.y), 18.0f * u), hw = hh * 0.55f, cx = foot.x, top = std::min(foot.y, head.y), bot = top + hh, k = hh * 0.22f;
-			const ImU32 tc = IM_COL32(255, 200, 60, 240);
-			auto corner = [&](float x, float y, float dx, float dy) { line2({x, y}, {x + dx * k, y}, tc, 2.0f * u); line2({x, y}, {x, y + dy * k}, tc, 2.0f * u); };
-			corner(cx - hw, top, 1, 1); corner(cx + hw, top, -1, 1); corner(cx - hw, bot, 1, -1); corner(cx + hw, bot, -1, -1);
-			char buf[96];
-			std::snprintf(buf, sizeof(buf), "%s  %.0f m", g.aimTarget->getName() ? g.aimTarget->getName() : "TARGET", g.aimMeters);
-			text(ImVec2(cx - hw, bot + 4.0f * u), tc, buf);
-		}
+		if (!toScreen(tp, foot) || !toScreen(hp, head)) return;
+		const float hh = std::max(std::fabs(foot.y - head.y), 18.0f * u), hw = hh * 0.55f, cx = foot.x, top = std::min(foot.y, head.y), bot = top + hh, k = hh * 0.22f;
+		auto corner = [&](float x, float y, float dx, float dy) { line2({x, y}, {x + dx * k, y}, tc, 2.0f * u); line2({x, y}, {x, y + dy * k}, tc, 2.0f * u); };
+		corner(cx - hw, top, 1, 1); corner(cx + hw, top, -1, 1); corner(cx - hw, bot, 1, -1); corner(cx + hw, bot, -1, -1);
+		char buf[96];
+		std::snprintf(buf, sizeof(buf), "%s%s  %.0f m", tag, o->getName() ? o->getName() : "TARGET", meters);
+		text(ImVec2(cx - hw, bot + 4.0f * u), tc, buf);
+	};
+	if (g.lockTarget) bracketOf(g.lockTarget, IM_COL32(255, 70, 60, 245), "LOCK ", g.lockMeters);
+	{   // top-right target panel
+		const HudLayout L = makeHudLayout(W, H);
+		HudLayout Lp = L;
+		Lp.targetInfo.x += vp->Pos.x; Lp.targetInfo.y += vp->Pos.y;
+		GameObjectPtr shown = g.lockTarget ? g.lockTarget : g.aimTarget;
+		drawTargetPanel(dl, Lp, shown, g.lockTarget ? g.lockMeters : g.aimMeters, g.lockTarget != nullptr, fs, shadow);
+	}
+	if (g.aimTarget && g.aimTarget != g.lockTarget) bracketOf(g.aimTarget, IM_COL32(255, 200, 60, 240), "", g.aimMeters);
+	else if (g.aimTarget) {
 	} else if (g.aimValid) {
 		char buf[32];
 		std::snprintf(buf, sizeof(buf), "%.0f m", g.aimMeters);
