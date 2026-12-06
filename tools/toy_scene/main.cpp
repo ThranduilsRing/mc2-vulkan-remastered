@@ -610,6 +610,7 @@ struct Options {
     std::string mech = "auto";   // mech model with a lamp: a stock name, or auto = the first stock mech that has a SpotLight_ leaf
     std::string mission = "mc2_01";   // the mission whose tuning profile the scene runs under (--mission NAME; "toy_scene" = no profile)
     float fogExtent = -1.f;   // map half extent the fog/out-of-bounds passes see; <0 = the patch edge, 0 = fog off
+    bool atlasUnorm = false;  // bisect: store the colormap atlas as linear-sampled RGBA8 (kRgba8) instead of sRGB
     bool noEye = false;       // bisect: leave the mission camera global null (as the first toy did)
     int debugView = -2;     // terrain debug view (gos_SetTerrainDebugMode: 2 raw colormap, 4 material weights, 10 height normal); -2 = leave
     int mechMode = 2;       // 0 stand, 1 walk in place, 2 walk the loop around the pole lamp (night-lamp scene)
@@ -647,6 +648,7 @@ bool parseArgs(int argc, char** argv, Options& o) {
         else if (a == "--mech") { if (!value(o.mech)) return false; }
         else if (a == "--mech-mode") { if (!number(o.mechMode, 0, 2)) return false; }
         else if (a == "--no-eye") o.noEye = true;
+        else if (a == "--atlas-unorm") o.atlasUnorm = true;
         else if (a == "--env") {   // NAME=VALUE for the engine's gates (e.g. MC2_SHADOW_DEBUG_MODE=6), set before anything reads them
             std::string v; if (!value(v)) return false;
             const auto eq = v.find('=');
@@ -915,7 +917,7 @@ int main(int argc, char** argv) {
     if (sceneKind == toy_scene::SceneKind::Detail) paintDetailBands(colormap, 64);
     // The mission keeps its colormap atlas in the terrain field store and the island cooks the surface and material weights from it
     // (without that the ground classifies as rock and renders dark). The atlas is the sRGB-authored bytes, as the mission stores them.
-    if (auto* fields = gos_TerrainFieldStore()) fields->setColormapAtlas(colormap, colorSide, colorSide, mc2terrain::ColormapAtlas::kRgba8Srgb);   // the mission's cooked colormap is BC7 sRGB: same colour space here
+    if (auto* fields = gos_TerrainFieldStore()) fields->setColormapAtlas(colormap, colorSide, colorSide, options.atlasUnorm ? mc2terrain::ColormapAtlas::kRgba8 : mc2terrain::ColormapAtlas::kRgba8Srgb);   // the mission's cooked colormap is BC7 sRGB: same colour space here
     gos_terrain_lighting::mission_init(gSide * gSide, 256);
     toy_scene::OrbitCamera camera;
     toy_scene::parseCameraSpec(options.camera, camera);
