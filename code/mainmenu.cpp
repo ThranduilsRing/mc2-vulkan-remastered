@@ -1241,14 +1241,16 @@ void MainMenu::render()
 	gos_SetUiCanvasActive( !introMovie );
     if (ImGui::GetCurrentContext()) ImGui::GetIO().MouseDrawCursor = true;
     // Dev capture: MC2_SCREENSHOT_AT_FRAME=-6 + MC2_SCREENSHOT_PATH=<stem> saves <stem>.menu1.tga and <stem>.menu2.tga on the
-    // 40th and 100th frame the finished main menu is on screen (the global frame counter only starts counting at mission load).
-    if (!introMovie && bDrawBackground && (intro.allAnimObjectsDone() || introOver) &&
-        mc2::gate::get<"MC2_SCREENSHOT_AT_FRAME">() == -6) {
+    // 8th, 20th and 45th frame the main menu renders after the intro movie (the global frame counter only starts at mission load).
+    if (!introMovie && mc2::gate::get<"MC2_SCREENSHOT_AT_FRAME">() == -6) {
         static int menuFrames = 0;
         ++menuFrames;
-        if (menuFrames == 40 || menuFrames == 100) {
-            const auto path = mc2::gate::str<"MC2_SCREENSHOT_PATH">() + (menuFrames == 40 ? ".menu1.tga" : ".menu2.tga");
-            gos::screenshot::request(path.c_str());
+        if (menuFrames == 8 || menuFrames == 20 || menuFrames == 45) {
+            const int n = menuFrames == 8 ? 1 : menuFrames == 20 ? 2 : 3;
+            const auto path = mc2::gate::str<"MC2_SCREENSHOT_PATH">() + ".menu" + std::to_string(n) + ".tga";
+            const bool ok = gos::screenshot::request(path.c_str());
+            mc2::fmt::print_out("[MENU_SHOT] frame={} ok={} background={} introDone={}\n", menuFrames, ok, bDrawBackground,
+                intro.allAnimObjectsDone() || introOver);
         }
     }
     if (!introMovie && !bOptions && !bDrawMechlopedia && !coopOpen)
