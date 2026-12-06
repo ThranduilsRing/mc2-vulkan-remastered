@@ -52,7 +52,7 @@ MATERIALS = {
     "rock":   dict(src="textures/mat0_normal.ktx2",             macro=None,              ao=False, fine=False),
     "forest": dict(src="terrain_layers/forest_floor_normal.ktx2", macro=None,            ao=False, fine=False),
 }
-LAYER_ORDER = ["grass_L", "dirt_L", "rock_L", "forest_L", "grass_D", "dirt_D", "rock_D", "forest_D"]
+LAYER_ORDER = ["grass_L", "dirt_L", "rock_L", "forest_L", "grass_D", "dirt_D", "rock_D", "forest_D", "grass_F", "dirt_F"]
 
 
 def read_ktx2_l0(path):
@@ -240,6 +240,16 @@ def make_D(name, cfg, src, size, seed):
     return out
 
 
+def make_F(name, cfg, src, size, seed):
+    """Full band at the source's native resolution: the rotated fine tap keeps the source's low band, as the old shader's fine tap did."""
+    out = source_d(src)
+    if size and size != out.shape[0]:
+        out = cv2.resize(out, (size, size), interpolation=cv2.INTER_CUBIC)
+    out[..., 2] = 1.0
+    out[..., 3] = 0.0
+    return out
+
+
 def encode_rgba8(comp, rng=RANGE):
     """Stored texel: R = 0.5 + d.x/(2*RANGE); G = 0.5 - d.y/(2*RANGE); B = AO; A = height."""
     out = np.empty(comp.shape, np.uint8)
@@ -275,12 +285,12 @@ def main():
     for name, cfg in MATERIALS.items():
         src = read_ktx2_l0(Path(a.data) / cfg["src"])
         seed = int(hashlib.sha1(name.encode()).hexdigest()[:8], 16)
-        jobs = [(f"{name}_L", make_L), (f"{name}_D", make_D)]
+        jobs = [(f"{name}_L", make_L), (f"{name}_D", make_D)] + ([(f"{name}_F", make_F)] if cfg["fine"] else [])
         for lname, fn in jobs:
             if only and lname not in only:
                 continue
             comp = fn(name, cfg, src, a.size, seed)
-            rgba8 = encode_rgba8(comp, RANGE_D if lname.endswith("_D") else RANGE)
+            rgba8 = encode_rgba8(comp, RANGE if lname.endswith("_L") else RANGE_D)
             stats = {"d_xy_p999": float(np.percentile(np.abs(comp[..., 0:2]), 99.9)), "d_xy_rms": float(np.sqrt((comp[..., 0:2] ** 2).mean()))}
             if a.preview:
                 prev = cv2.resize(rgba8[..., :3], (1024, 1024), interpolation=cv2.INTER_AREA)
@@ -288,7 +298,7 @@ def main():
                 cv2.imwrite(str(out / f"{lname}_preview.png"), prev[..., ::-1])
             if a.raw:
                 cv2.imwrite(str(out / f"{lname}.png"), rgba8[..., [2, 1, 0, 3]])
-                if lname.endswith("_D"):   # the native-resolution band: encode_baked_levels.py builds D's mips 1.. from it (not from the upsample)
+                if not lname.endswith("_L"):   # the native-resolution band: encode_baked_levels.py builds D's mips 1.. from it (not from the upsample)
                     nat = fn(name, cfg, src, 0, seed)
                     cv2.imwrite(str(out / f"{lname}_nat.png"), encode_rgba8(nat, RANGE_D)[..., [2, 1, 0, 3]])
             else:

@@ -23,6 +23,8 @@ static const int kLayerGrassD = 4;
 static const int kLayerDirtD = 5;
 static const int kLayerRockD = 6;
 static const int kLayerForestD = 7;
+static const int kLayerGrassF = 8;   // full-band source (its low band kept) for the rotated fine tap; grass and dirt only
+static const int kLayerDirtF = 9;
 
 static const float kRange = 2.0;    // stored slope range of L (+-kRange); must match the baker's RANGE
 static const float kRangeD = 1.0;   // stored slope range of D; must match the baker's RANGE_D
@@ -55,7 +57,8 @@ public interface IBakedMaterial
 {
     static int layerL();
     static int layerD();
-    static bool hasFine();       // second D tap in the rotated 4.3x domain
+    static bool hasFine();       // second tap in the rotated 4.3x domain
+    static int layerF();         // that tap's layer (full band: the old shader's fine tap carried the source's low band too)
     static float fadeScale();    // the composite fades with its largest-scale tap (macro 0.29x / 0.31x), others 1
     static bool hasAo();         // B channel is source AO that feeds the material AO proxy
 }
@@ -65,6 +68,7 @@ public struct RockMaterial : IBakedMaterial
     public static int layerL() { return kLayerRockL; }
     public static int layerD() { return kLayerRockD; }
     public static bool hasFine() { return false; }
+    public static int layerF() { return kLayerRockD; }
     public static float fadeScale() { return 1.0; }
     public static bool hasAo() { return false; }
 }
@@ -73,6 +77,7 @@ public struct GrassMaterial : IBakedMaterial
     public static int layerL() { return kLayerGrassL; }
     public static int layerD() { return kLayerGrassD; }
     public static bool hasFine() { return true; }
+    public static int layerF() { return kLayerGrassF; }
     public static float fadeScale() { return 0.29; }
     public static bool hasAo() { return true; }
 }
@@ -81,6 +86,7 @@ public struct DirtMaterial : IBakedMaterial
     public static int layerL() { return kLayerDirtL; }
     public static int layerD() { return kLayerDirtD; }
     public static bool hasFine() { return true; }
+    public static int layerF() { return kLayerDirtF; }
     public static float fadeScale() { return 0.31; }
     public static bool hasAo() { return false; }
 }
@@ -89,6 +95,7 @@ public struct ForestMaterial : IBakedMaterial
     public static int layerL() { return kLayerForestL; }
     public static int layerD() { return kLayerForestD; }
     public static bool hasFine() { return false; }
+    public static int layerF() { return kLayerForestD; }
     public static float fadeScale() { return 1.0; }
     public static bool hasAo() { return false; }
 }
@@ -158,7 +165,7 @@ public void accumulateBaked<M : IBakedMaterial>(inout BakedAcc acc, BakedCommon 
         if (fineFade > 0.0 || c.needAo)
         {
             float2x2 rot = float2x2(0.6, -0.8, 0.8, 0.6) * kFineScale;   // rows (0.6,-0.8), (0.8,0.6)
-            float2 g = decodeSlope(gBaked.SampleGrad(float3(mul(rot, uvM), (float)M.layerD()), mul(rot, dxM), mul(rot, dyM)), kRangeD);
+            float2 g = decodeSlope(gBaked.SampleGrad(float3(mul(rot, uvM), (float)M.layerF()), mul(rot, dxM), mul(rot, dyM)), kRangeD);
             float2 gBack = float2(0.6 * g.x + 0.8 * g.y, -0.8 * g.x + 0.6 * g.y);
             acc.dN += (p.weight * p.boost * kFineWeight * fineFade) * gBack;
             acc.cav += (p.weight * p.boost * kFineWeight) * gBack;

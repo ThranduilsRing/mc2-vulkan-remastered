@@ -22,7 +22,7 @@ import numpy as np
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from tools.content_pipeline import texcook  # noqa: E402
 
-LAYERS = ["grass_L", "dirt_L", "rock_L", "forest_L", "grass_D", "dirt_D", "rock_D", "forest_D"]
+LAYERS = ["grass_L", "dirt_L", "rock_L", "forest_L", "grass_D", "dirt_D", "rock_D", "forest_D", "grass_F", "dirt_F"]
 STRIP_ROWS = 128
 
 
@@ -40,7 +40,7 @@ def pyramid(img):
 
 def levels_for(raw, name):
     top = read_rgba(raw / f"{name}.png")
-    if name.endswith("_D") and (raw / f"{name}_nat.png").is_file():
+    if not name.endswith("_L") and (raw / f"{name}_nat.png").is_file():
         return [top] + pyramid(read_rgba(raw / f"{name}_nat.png"))
     return pyramid(top)
 
