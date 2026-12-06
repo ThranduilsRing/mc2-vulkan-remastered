@@ -60,6 +60,7 @@ def main() -> int:
     ap.add_argument("--start-frame", type=int, default=300, help="render frame the sequence starts at (the mission is live by then)")
     ap.add_argument("--size", default="", help="WxH (default: the pinned 1920x1080)")
     ap.add_argument("--classic-assets", action="store_true")
+    ap.add_argument("--declare", action="append", default=[], metavar="KEY=VALUE", help="extra declared env (a combat fixture: MC2_TEST_SPAWN, MC2_UI_COMMAND_FILE)")
     ap.add_argument("--budget", type=int, default=240, help="seconds allowed after the mission starts")
     a = ap.parse_args()
 
@@ -69,6 +70,7 @@ def main() -> int:
     dx, dy = (float(v) for v in a.dpos.split(","))
     spec = pan_spec(marks[0], a.frames, a.drot, (dx, dy), a.start_frame)
     declared = {"MC2_CAMERA_PARK": spec}
+    declared.update(item.split("=", 1) for item in a.declare)
     if a.size:
         w, h = render_resolution.parse(a.size)
         declared.update(render_resolution.size_env(w, h))
