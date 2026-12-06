@@ -240,10 +240,38 @@ void WeaponBolt::drawPacket (const mc2::render_view::FxPacket& view, const mc2::
 					return static_cast<unsigned short>(pos.size() / 3 - 1);
 				};
 				const auto room = [&](size_t verts) { return pos.size() / 3 + verts < 60000; };
+				// Immediate triangles (the path the classic bolt uses): one render-state set per blend recipe (0 alpha, 2 additive, 3 opaque).
 				const auto submit = [&](int blend) {
 					if (!idx.empty())
-						gos_tube_ribbon_enqueue(pos.data(), col.data(), uvs.data(), static_cast<unsigned>(pos.size() / 3),
-						                        idx.data(), static_cast<unsigned>(idx.size()), 0, blend);
+					{
+						gos_SetRenderState(gos_State_Texture, 0);
+						gos_SetRenderState(gos_State_AlphaMode, blend == 3 ? gos_Alpha_OneZero : (blend == 2 ? gos_Alpha_OneOne : gos_Alpha_AlphaInvAlpha));
+						gos_SetRenderState(gos_State_ShadeMode, gos_ShadeGouraud);
+						gos_SetRenderState(gos_State_MonoEnable, 0);
+						gos_SetRenderState(gos_State_Perspective, 1);
+						gos_SetRenderState(gos_State_Clipping, 2);
+						gos_SetRenderState(gos_State_AlphaTest, 0);
+						gos_SetRenderState(gos_State_Specular, 0);
+						gos_SetRenderState(gos_State_Dither, 1);
+						gos_SetRenderState(gos_State_TextureMapBlend, gos_BlendModulateAlpha);
+						gos_SetRenderState(gos_State_Filter, gos_FilterBiLinear);
+						gos_SetRenderState(gos_State_TextureAddress, gos_TextureClamp);
+						const auto packed = [&](unsigned short i) {
+							const auto u8 = [](float f) { return static_cast<DWORD>(std::clamp(f, 0.0f, 1.0f) * 255.0f + 0.5f); };
+							const float* c = &col[i * 4u];
+							return (u8(c[3]) << 24) | (u8(c[0]) << 16) | (u8(c[1]) << 8) | u8(c[2]);
+						};
+						for (size_t t = 0; t + 2 < idx.size(); t += 3)
+						{
+							std::array<mc2::beam::Vertex, 3> v;
+							for (int k = 0; k < 3; ++k)
+							{
+								const unsigned short i = idx[t + k];
+								v[k] = vertex(glm::vec3(pos[i * 3u], pos[i * 3u + 1], pos[i * 3u + 2]), 0, 0, packed(i));
+							}
+							drawTriangle(v, false);
+						}
+					}
 					pos.clear(); col.clear(); uvs.clear(); idx.clear();
 				};
 				const auto tri = [&](unsigned short a, unsigned short b, unsigned short c) { idx.insert(idx.end(), {a, b, c}); };
@@ -327,18 +355,6 @@ void WeaponBolt::drawPacket (const mc2::render_view::FxPacket& view, const mc2::
 					glow(11.0f * flick, 8.0f, 1.0f, 0.92f, 0.67f);
 				}
 				submit(2);
-				if (n > 0)	// TEMP DIAG: test quads, three blend modes at three heights (remove)
-				{
-					const int modes[3] = {0, 2, 3};
-					for (int m = 0; m < 3; ++m)
-					{
-						const glm::vec3 c = rockets[0].pos + glm::vec3(0, 0, 40.0f + 90.0f * m);
-						const auto a0 = addVertex(c + glm::vec3(-40, -40, 0), 1, 0, 0, 1), a1 = addVertex(c + glm::vec3(40, -40, 0), 1, 0, 0, 1),
-							a2 = addVertex(c + glm::vec3(40, 40, 0), 1, 0, 0, 1), a3 = addVertex(c + glm::vec3(-40, 40, 0), 1, 0, 0, 1);
-						tri(a0, a1, a2); tri(a0, a2, a3); tri(a0, a2, a1); tri(a0, a3, a2);
-						submit(modes[m]);
-					}
-				}
 			}
 		}
 
