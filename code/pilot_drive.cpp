@@ -344,8 +344,7 @@ bool pickJump(BattleMech* m, float& gx, float& gy) {
 	const float range = m->getJumpRange();
 	const bool ok = pickJumpGoal(m->getPosition().x, m->getPosition().y, h.x, h.y, range, g.aimValid ? g.aimMeters * wupm : -1.0f, 8.0f * wupm,
 		[&](float x, float y) { return GameMap->getPassable(glm::vec3(x, y, land->getTerrainElevation(glm::vec3(x, y, 0.0f)))); }, gx, gy);
-	mc2::fmt::print_out("[PILOT v1] tick={} event=jump ok={} range={:.0f}m goal={:.1f},{:.1f}
-", g.tick, ok, range / wupm, gx, gy);
+	mc2::fmt::print_out("[PILOT v1] tick={} event=jump ok={} range={:.0f}m goal={:.1f},{:.1f}\n", g.tick, ok, range / wupm, gx, gy);
 	return ok;
 }
 
@@ -417,8 +416,7 @@ void updateCamera(GameCamera& cam) {
 	cam.freezeScriptedCameraForCapture();
 	{   // per-frame camera trace for the smoothness proof
 		static long s_frame = 0;
-		mc2::fmt::print_out("[PILOTCAM v1] f={} focus={:.4f},{:.4f},{:.4f} rot={:.4f},{:.4f},{:.4f} mech={:.4f},{:.4f}
-", ++s_frame, focus.x, focus.y, focus.z, rot.x, rot.y, rot.z, mp.x, mp.y);
+		mc2::fmt::print_out("[PILOTCAM v1] f={} focus={:.4f},{:.4f},{:.4f} rot={:.4f},{:.4f},{:.4f} mech={:.4f},{:.4f}\n", ++s_frame, focus.x, focus.y, focus.z, rot.x, rot.y, rot.z, mp.x, mp.y);
 	}
 }
 
