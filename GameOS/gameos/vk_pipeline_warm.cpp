@@ -11,6 +11,9 @@
 #include <mutex>
 #include <thread>
 #include <unordered_map>
+#ifdef __linux__
+#include <sched.h>
+#endif
 #ifdef _WIN32
 #include <windows.h>
 #undef min
@@ -223,7 +226,111 @@ struct Pool {
 };
 Pool& pool() { static auto* p = new Pool; return *p; }
 constexpr uint32_t kMagic = 0x57324D43;
-constexpr uint32_t kVersion = 1;
+constexpr uint32_t kVersion = 2;
+
+// ---- device validation: a recipe is replayed only when everything it names exists and is enabled on this device ----
+struct Device {
+    VkPhysicalDevice phys = VK_NULL_HANDLE; DeviceCaps caps; uint64_t capsHash = 0; bool set = false;
+    uint32_t maxPush = 128, maxSets = 4, maxPerStageSampled = 16, maxPerStageSampledUab = 0;
+    VkSubgroupFeatureFlags subgroupOps = 0; VkShaderStageFlags subgroupStages = 0;
+};
+Device& device() { static auto* d = new Device; return *d; }
+struct SpvReq { std::vector<uint32_t> caps; std::vector<std::string> exts; };
+SpvReq scanSpv(const std::vector<uint32_t>& w) {
+    SpvReq r; size_t i = 5;
+    while (i < w.size()) {
+        const uint32_t op = w[i] & 0xffff, n = w[i] >> 16; if (!n || i + n > w.size()) break;
+        if (op == 17) r.caps.push_back(w[i + 1]);
+        else if (op == 10) r.exts.emplace_back(reinterpret_cast<const char*>(&w[i + 1]), strnlen(reinterpret_cast<const char*>(&w[i + 1]), (n - 1) * 4));
+        else if (op == 14) break;   // OpMemoryModel ends the capability header
+        i += n;
+    }
+    return r;
+}
+// nullptr when the device can run the recipe, else the reason (fail closed: anything not recognised is a reason).
+const char* validate(const Entry& e) {
+    const Device& d = device(); const DeviceCaps& c = d.caps;
+    if (e.flags != 0) return "pipeline_flags";
+    if (e.has & H_TESS) return "tessellation";
+    VkShaderStageFlags stagesSeen = 0;
+    for (auto& st : e.stages) {
+        if (st.stage != VK_SHADER_STAGE_VERTEX_BIT && st.stage != VK_SHADER_STAGE_FRAGMENT_BIT && st.stage != VK_SHADER_STAGE_COMPUTE_BIT) return "stage";
+        stagesSeen |= st.stage;
+        std::shared_ptr<const std::vector<uint32_t>> code;
+        { auto& s = store(); std::lock_guard l(s.m); const auto it = s.byHash.find(st.hash); if (it == s.byHash.end()) return "missing_spirv"; code = it->second; }
+        const SpvReq rq = scanSpv(*code);
+        for (const uint32_t cap : rq.caps) switch (cap) {
+            case 1: case 49: case 50: break;   // Shader, ImageQuery, DerivativeControl
+            case 61: if (!(d.subgroupOps & VK_SUBGROUP_FEATURE_BASIC_BIT) || !(d.subgroupStages & st.stage)) return "spv_subgroup"; break;
+            case 63: if (!(d.subgroupOps & VK_SUBGROUP_FEATURE_ARITHMETIC_BIT) || !(d.subgroupStages & st.stage)) return "spv_subgroup"; break;
+            case 64: if (!(d.subgroupOps & VK_SUBGROUP_FEATURE_BALLOT_BIT) || !(d.subgroupStages & st.stage)) return "spv_subgroup"; break;
+            case 4427: if (!c.drawParameters) return "spv_draw_parameters"; break;
+            case 4472: if (!c.rayQuery) return "spv_ray_query"; break;
+            case 5301: case 5302: case 5307: if (!c.runtimeDescriptorArray || !c.sampledImageNonUniform) return "spv_descriptor_indexing"; break;
+            case 5347: if (!c.bufferDeviceAddress) return "spv_buffer_device_address"; break;
+            default: return "spv_capability";
+        }
+        for (auto& x : rq.exts) {
+            if (x == "SPV_KHR_storage_buffer_storage_class") continue;
+            if (x == "SPV_KHR_ray_query") { if (!c.rayQuery) return "spv_ray_query"; continue; }
+            if (x == "SPV_KHR_physical_storage_buffer") { if (!c.bufferDeviceAddress) return "spv_buffer_device_address"; continue; }
+            if (x == "SPV_KHR_shader_draw_parameters") { if (!c.drawParameters) return "spv_draw_parameters"; continue; }
+            if (x == "SPV_EXT_descriptor_indexing") { if (!c.runtimeDescriptorArray) return "spv_descriptor_indexing"; continue; }
+            return "spv_extension";
+        }
+    }
+    if (e.layout.flags != 0) return "layout_flags";
+    if (e.layout.sets.size() > d.maxSets) return "layout_sets";
+    for (auto& r : e.layout.push) if (r.offset + r.size > d.maxPush) return "layout_push";
+    for (auto& s : e.layout.sets) {
+        if (s.flags & ~VK_DESCRIPTOR_SET_LAYOUT_CREATE_UPDATE_AFTER_BIND_POOL_BIT) return "set_flags";
+        if ((s.flags & VK_DESCRIPTOR_SET_LAYOUT_CREATE_UPDATE_AFTER_BIND_POOL_BIT) && !c.updateAfterBindSampled) return "set_update_after_bind";
+        bool anyFlags = false;
+        for (auto f : s.bf) {
+            if (f & ~(VK_DESCRIPTOR_BINDING_UPDATE_AFTER_BIND_BIT | VK_DESCRIPTOR_BINDING_UPDATE_UNUSED_WHILE_PENDING_BIT | VK_DESCRIPTOR_BINDING_PARTIALLY_BOUND_BIT | VK_DESCRIPTOR_BINDING_VARIABLE_DESCRIPTOR_COUNT_BIT)) return "binding_flags";
+            if (f) anyFlags = true;
+            if ((f & VK_DESCRIPTOR_BINDING_UPDATE_AFTER_BIND_BIT) && !c.updateAfterBindSampled) return "binding_update_after_bind";
+            if ((f & VK_DESCRIPTOR_BINDING_PARTIALLY_BOUND_BIT) && !c.partiallyBound) return "binding_partially_bound";
+            if ((f & VK_DESCRIPTOR_BINDING_VARIABLE_DESCRIPTOR_COUNT_BIT) && !c.runtimeDescriptorArray) return "binding_variable_count";
+        }
+        for (auto& b : s.bindings) {
+            if (static_cast<uint32_t>(b.descriptorType) > static_cast<uint32_t>(VK_DESCRIPTOR_TYPE_INPUT_ATTACHMENT)) return "descriptor_type";
+            if (b.descriptorCount > 1) {
+                const uint32_t limit = anyFlags ? d.maxPerStageSampledUab : d.maxPerStageSampled;
+                if (b.descriptorCount > std::max(limit, 1u)) return "descriptor_count";
+            }
+        }
+    }
+    if (e.compute) return nullptr;
+    if (stagesSeen & VK_SHADER_STAGE_COMPUTE_BIT) return "stage_mix";
+    if (e.has & H_RENDER) {
+        for (auto f : e.formats) {
+            VkFormatProperties fp{}; vkGetPhysicalDeviceFormatProperties(d.phys, f, &fp);
+            if (!(fp.optimalTilingFeatures & VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT)) return "color_format";
+        }
+        for (auto& at : e.attachments) if (at.blendEnable) {
+            for (auto f : e.formats) { VkFormatProperties fp{}; vkGetPhysicalDeviceFormatProperties(d.phys, f, &fp); if (!(fp.optimalTilingFeatures & VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BLEND_BIT)) return "blend_format"; }
+            for (VkBlendFactor f : {at.srcColorBlendFactor, at.dstColorBlendFactor, at.srcAlphaBlendFactor, at.dstAlphaBlendFactor})
+                if (f >= VK_BLEND_FACTOR_SRC1_COLOR && f <= VK_BLEND_FACTOR_ONE_MINUS_SRC1_ALPHA) return "dual_source_blend";
+        }
+        for (const VkFormat f : {e.rendering.depthAttachmentFormat, e.rendering.stencilAttachmentFormat}) if (f != VK_FORMAT_UNDEFINED) {
+            VkFormatProperties fp{}; vkGetPhysicalDeviceFormatProperties(d.phys, f, &fp);
+            if (!(fp.optimalTilingFeatures & VK_FORMAT_FEATURE_DEPTH_STENCIL_ATTACHMENT_BIT)) return "depth_format";
+        }
+        if (e.rendering.viewMask) return "multiview";
+    }
+    for (auto& a : e.via) { VkFormatProperties fp{}; vkGetPhysicalDeviceFormatProperties(d.phys, a.format, &fp); if (!(fp.bufferFeatures & VK_FORMAT_FEATURE_VERTEX_BUFFER_BIT)) return "vertex_format"; }
+    if ((e.has & H_RS) && e.rs.depthClampEnable && !c.depthClamp) return "depth_clamp";
+    if ((e.has & H_RS) && e.rs.polygonMode != VK_POLYGON_MODE_FILL && !c.fillModeNonSolid) return "polygon_mode";
+    if ((e.has & H_RS) && e.rs.lineWidth != 1.0f) return "line_width";
+    if ((e.has & H_DS) && e.ds.depthBoundsTestEnable) return "depth_bounds";
+    if ((e.has & H_MS) && (e.ms.rasterizationSamples != VK_SAMPLE_COUNT_1_BIT || e.ms.sampleShadingEnable || e.ms.alphaToOneEnable)) return "multisample";
+    if (e.has & H_BLEND) {
+        if (e.blend.logicOpEnable) return "logic_op";
+        for (size_t i = 1; i < e.attachments.size(); ++i) if (std::memcmp(&e.attachments[i], &e.attachments[0], sizeof e.attachments[0]) && !c.independentBlend) return "independent_blend";
+    }
+    return nullptr;
+}
 
 bool replay(Pool& p, const Entry& e) {
     std::vector<VkShaderModule> modules; std::vector<VkDescriptorSetLayout> sets; VkPipelineLayout pl = VK_NULL_HANDLE; VkPipeline pipe = VK_NULL_HANDLE; bool ok = true;
@@ -298,12 +405,12 @@ void workerMain() {
         p.cv.notify_all();
     }
 }
-bool loadManifest(Pool& p, std::vector<std::unique_ptr<Entry>>& out) {
-    std::ifstream in(p.path, std::ios::binary | std::ios::ate); if (!in) return false;
+bool loadManifest(Pool& p, const std::filesystem::path& file, std::vector<std::unique_ptr<Entry>>& out, uint64_t& capsHash) {
+    std::ifstream in(file, std::ios::binary | std::ios::ate); if (!in) return false;
     const auto size = static_cast<size_t>(in.tellg()); if (size < 24 || size > (256u << 20)) return false;
     std::vector<uint8_t> buf(size); in.seekg(0); in.read(reinterpret_cast<char*>(buf.data()), static_cast<std::streamsize>(size)); if (!in) return false;
     Ar a{false, &buf}; uint32_t magic = 0, ver = 0, nShaders = 0, nEntries = 0; uint64_t build = 0;
-    a.pod(magic); a.pod(ver); a.pod(build); a.pod(nShaders); a.pod(nEntries);
+    a.pod(magic); a.pod(ver); a.pod(build); a.pod(capsHash); a.pod(nShaders); a.pod(nEntries);
     if (a.bad || magic != kMagic || ver != kVersion || build != p.buildId || nShaders > (1u << 16) || nEntries > (1u << 16)) return false;
     auto& s = store(); std::lock_guard l(s.m);
     for (uint32_t i = 0; i < nShaders && !a.bad; ++i) {
@@ -350,18 +457,51 @@ void firstBound(uint64_t key) {
 }
 Stats stats() { Pool& p = pool(); std::lock_guard l(p.m); Stats s = p.st; s.manifest = static_cast<uint32_t>(p.jobs.size()); return s; }
 
-void start(VkDevice device, VkPipelineCache cache, const std::filesystem::path& manifest, uint64_t buildId, bool enabled) {
+// Cores this process may run on (affinity-aware: a pinned or containerised run sees only its own).
+static unsigned usableCores() {
+#ifdef __linux__
+    cpu_set_t set; CPU_ZERO(&set);
+    if (sched_getaffinity(0, sizeof set, &set) == 0) return static_cast<unsigned>(CPU_COUNT(&set));
+#endif
+    return std::max(1u, std::thread::hardware_concurrency());
+}
+void setDeviceCaps(VkPhysicalDevice physical, const DeviceCaps& caps) {
+    Device& d = device(); d.phys = physical; d.caps = caps; d.set = true;
+    VkPhysicalDeviceSubgroupProperties sg{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SUBGROUP_PROPERTIES};
+    VkPhysicalDeviceVulkan12Properties p12{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_PROPERTIES}; p12.pNext = &sg;
+    VkPhysicalDeviceProperties2 p2{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2}; p2.pNext = &p12;
+    vkGetPhysicalDeviceProperties2(physical, &p2);
+    d.maxPush = p2.properties.limits.maxPushConstantsSize; d.maxSets = p2.properties.limits.maxBoundDescriptorSets;
+    d.maxPerStageSampled = p2.properties.limits.maxPerStageDescriptorSampledImages; d.maxPerStageSampledUab = p12.maxPerStageDescriptorUpdateAfterBindSampledImages;
+    d.subgroupOps = sg.supportedOperations; d.subgroupStages = sg.supportedStages;
+    uint64_t h = fnv(&p2.properties.vendorID, sizeof(uint32_t)); h = fnv(&p2.properties.deviceID, sizeof(uint32_t), h); h = fnv(&p2.properties.driverVersion, sizeof(uint32_t), h);
+    h = fnv(&p2.properties.apiVersion, sizeof(uint32_t), h); h = fnv(&caps, sizeof caps, h); d.capsHash = h;
+}
+void start(VkDevice device_, VkPipelineCache cache, const std::filesystem::path& manifest, const std::filesystem::path& seed, uint64_t buildId, bool enabled) {
     Pool& p = pool();
-    { std::lock_guard l(p.m); p.dev = device; p.cache = cache; p.path = manifest; p.buildId = buildId; p.running = true; p.stopping = false; }
-    if (!origCreateSet) return;
-    std::vector<std::unique_ptr<Entry>> loaded;
-    loadManifest(p, loaded);
+    { std::lock_guard l(p.m); p.dev = device_; p.cache = cache; p.path = manifest; p.buildId = buildId; p.running = true; p.stopping = false; }
+    if (!origCreateSet || !device().set) return;
+    // A recipe recorded by this same device and configuration is trusted; anything else must pass validate().
+    std::vector<std::unique_ptr<Entry>> loaded; uint32_t fromUser = 0, fromSeed = 0, dropped = 0; std::map<std::string, uint32_t> reasons;
+    for (int pass = 0; pass < 2; ++pass) {
+        std::vector<std::unique_ptr<Entry>> raw; uint64_t capsHash = 0;
+        if (!loadManifest(p, pass ? seed : manifest, raw, capsHash)) continue;
+        const bool trusted = capsHash == device().capsHash;
+        for (auto& e : raw) {
+            if (!trusted) if (const char* why = validate(*e)) { ++dropped; ++reasons[why]; continue; }
+            (pass ? fromSeed : fromUser) += 1; loaded.push_back(std::move(e));
+        }
+    }
+    if (dropped) { std::string r; for (auto& [k, v] : reasons) r += (r.empty() ? "" : ",") + k + ":" + std::to_string(v);
+        std::fprintf(stderr, "[VK_BG_PIPE v1] dropped=%u (recipe not runnable on this device: %s) user=%u seed=%u
+", dropped, r.c_str(), fromUser, fromSeed); }
     std::stable_sort(loaded.begin(), loaded.end(), [](const auto& a, const auto& b) { return a->prio < b->prio; });
-    {   std::lock_guard l(p.m);
+    {   std::lock_guard l(p.m); p.st.dropped = dropped;
         for (auto& e : loaded) { if (p.byKey.count(e->key)) continue; p.byKey[e->key] = p.jobs.size(); p.jobs.push_back(Job{std::move(e), 0}); } }
-    if (!enabled || p.jobs.empty()) return;
-    const unsigned hc = std::max(1u, std::thread::hardware_concurrency());
-    const unsigned n = std::max(1u, std::min(4u, hc / 3));
+    // Workers leave two cores to the game; with two or fewer cores the warm-up stays off so loading is never slower.
+    const unsigned cores = usableCores(), n = cores > 2 ? std::min(4u, cores - 2) : 0u;
+    if (!enabled || p.jobs.empty() || !n) return;
+    p.st.workers = n;
     for (unsigned i = 0; i < n; ++i) p.threads.emplace_back(workerMain);
 }
 void stop() {
@@ -385,7 +525,8 @@ void save() {
     {   auto& s = store(); std::lock_guard sl(s.m);
         for (const Entry* e : order) for (auto& st : e->stages) { const auto it = s.byHash.find(st.hash); if (it != s.byHash.end()) used[st.hash] = it->second; } }
     nShaders = static_cast<uint32_t>(used.size());
-    a.pod(magic); a.pod(ver); a.pod(build); a.pod(nShaders); a.pod(nEntries);
+    uint64_t capsHash = device().capsHash;
+    a.pod(magic); a.pod(ver); a.pod(build); a.pod(capsHash); a.pod(nShaders); a.pod(nEntries);
     for (auto& [h, code] : used) { uint64_t hh = h; std::vector<uint32_t> c(*code); a.pod(hh); a.vec(c); }
     for (const Entry* e : order) { Entry copy = *e; uint64_t prio = e->prio; copy.ser(a); a.pod(prio); }
     const auto tmp = std::filesystem::path(p.path).concat(".tmp");
