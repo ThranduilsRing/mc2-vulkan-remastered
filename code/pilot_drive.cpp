@@ -455,7 +455,8 @@ int forcedSection() { return g.section; }
 bool enabled() { return mc2::gate::get<"MC2_PILOT_MODE">() || mc2::options::current().pilotMode; }
 bool isPossessed(const BattleMech* m) { return m && m == g.mech; }
 bool holdsBrake(const BattleMech* m) { return !isPossessed(m) || g.blocked || (g.state.throttle == 0.0f && g.cur.held.turn == 0.0f); }   // no path steps: the stock brake would pull a walking pilot mech back to stand every tick
-bool hidesGui() { return g.mech && g.view != View::Tactical; }
+bool hidesGui() { return g.mech && g.view != View::Tactical && enabled(); }
+bool possessing() { return g.mech && enabled(); }
 View view() { return g.view; }
 unsigned long maskDrawFlags(const BattleMech* m, unsigned long f) { return (isPossessed(m) && hidesGui()) ? (f & ~0x07ul) : f; }   // DRAW_BARS | DRAW_TEXT | DRAW_BRACKETS (mclib/appear.h)
 
@@ -579,8 +580,19 @@ void possess(BattleMech* m) {
 		m->getAppearance() ? m->getAppearance()->getVelocityOfGesture(GestureWalk) : -1.0f, m->getAppearance() ? m->getAppearance()->getVelocityOfGesture(GestureRun) : -1.0f, worldUnitsPerMeter);
 }
 
+// The option was switched off while a mech is possessed: the AI takes the mech back with a stop order and the tactical screen returns.
+void releaseWhenDisabled() {
+	if (!g.mech) return;
+	validateSession();
+	if (!g.mech) return;
+	if (g.mech->getPilot()) g.mech->getPilot()->orderStop(false, true);
+	g.mech->setDrawBars(true); g.mech->setDrawBrackets(true); g.mech->setDrawText(true);
+	mc2::fmt::print_out("[PILOT v1] tick={} event=release reason=option_off\n", g.tick);
+	g = Session{};
+}
+
 void simTickBegin() {
-	if (!enabled()) return;
+	if (!enabled()) { releaseWhenDisabled(); return; }
 	validateSession();
 	++g.tick;
 	{   // The tick's whole pilot input in one value: live (journaled while a replay records) or read back from the journal.

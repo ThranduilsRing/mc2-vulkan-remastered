@@ -433,7 +433,7 @@ void __stdcall DoGameLogic()
 				extern bool g_sensorViewOn;
 				static bool s_f7Was = false;
 				bool f7Down = userInput->getKeyDown(KEY_F7);
-				if (f7Down && !mc2::pilot::enabled() && !s_f7Was)
+				if (f7Down && !mc2::pilot::possessing() && !s_f7Was)   // F7 belongs to the pilot view cycle only while a mech is possessed
 					g_sensorViewOn = !g_sensorViewOn;
 				s_f7Was = f7Down;
 			}
