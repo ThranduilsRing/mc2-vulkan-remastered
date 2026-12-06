@@ -26,6 +26,8 @@ EntryPtr captureCompute(const VkComputePipelineCreateInfo& info, const ShaderFn&
 uint64_t keyOf(const Entry&);
 // Called before the main thread compiles `key`: blocks only while a worker is compiling that very pipeline; a pending one is claimed so no worker repeats it.
 void claim(uint64_t key);
+// Called every ~25 ms while claim() waits on a worker, with no lock held, so a loading screen keeps presenting through the wait.
+void setWaitPump(void (*pump)());
 // The pipeline now exists (creation order records criticality for the manifest).
 void created(EntryPtr entry);
 // First bind of the pipeline with this key: the bind order is the priority order of the next run.

@@ -7,6 +7,7 @@
 #include "vk_upscalers.h"
 #include "diagnostic_trace.h"
 #include "load_scope.h"
+#include "load_status.h"
 #include "engine_present_vk.h"
 #include "vk_owned.h"
 #include "vk_pipeline_warm.h"
@@ -311,6 +312,7 @@ void init(VkDevice device, VkPhysicalDevice physical, uint32_t extKey) {
     if(vkCreatePipelineCache(device,&ci,nullptr,&s.cache)!=VK_SUCCESS) { ci.initialDataSize=0; ci.pInitialData=nullptr; status="driver_rejected"; vkCreatePipelineCache(device,&ci,nullptr,&s.cache); }
     if (mc2::gate::get<"MC2_DIAG_VERBOSE">()) mc2::fmt::print_err("[VK_PIPELINE_CACHE v1] status={} initial_bytes={:d} {}\n",mc2::fmt::safe(status),mc2::fmt::as_size(data.size()),mc2::fmt::safe(s.driver));
     // Background warm-up: replay last run's pipelines into the cache while the intro and menu run (the manifest is written at shutdown).
+    mc2vk::warm::setWaitPump(&::graphics::loading_live_tick);   // a claim that waits on a worker keeps the loading screen presenting
     {   // The seed ships beside the SPIR-V (tools/make_pipeline_seed.py writes it at release time); the user manifest wins where both name a pipeline.
         const std::filesystem::path seed=std::filesystem::path(mc2::gate::str<"MC2_VULKAN_SPV_DIR">())/"pipeline_recipes.seed";
         mc2vk::warm::start(device,s.cache,cacheDir/"pipeline_recipes.bin",seed,s.identity.buildId,mc2::gate::get<"MC2_BG_PIPELINE_COMPILE">());
@@ -805,6 +807,8 @@ static const mc2vk::warm::ShaderFn& warmShaderLookup() {
         hash=it->second.hash; code=it->second.code.data(); words=it->second.code.size(); return true; };
     return fn;
 }
+// The "N / total" the loading screen shows while shaders compile: the total is the recipe manifest (what earlier runs built), unknown (0) on a first-ever run.
+static uint32_t shaderTotal(uint32_t done) { const uint32_t m=mc2vk::warm::stats().manifest; return m ? (std::max)(m,done) : 0; }
 VkResult graphics(VkDevice dev,VkPipelineCache,uint32_t n,const VkGraphicsPipelineCreateInfo* info,const VkAllocationCallbacks* allocator,VkPipeline* out,uint64_t frame) {
     if (frame == UINT64_MAX) frame = getOrCreateEngineVulkanContext().tracker().frameNo();
     auto& s=state(); std::unique_lock lock(s.mutex); const auto begin=std::chrono::steady_clock::now();
@@ -826,7 +830,9 @@ VkResult graphics(VkDevice dev,VkPipelineCache,uint32_t n,const VkGraphicsPipeli
     info=updated.data();
     // The driver compile (the slow part) runs outside the infra mutex so binds and lookups on other threads never wait behind it; the pipeline cache is internally synchronized.
     const VkPipelineCache cache=s.cache; ++s.compiling;
+    const uint32_t shadersDone=static_cast<uint32_t>(s.creations+n);
     lock.unlock();
+    mc2::load::StatusScope shaderStatus(mc2::load::Step::Shaders,shadersDone,shaderTotal(shadersDone));
     for(auto& w:warmEntries) if(w) mc2vk::warm::claim(mc2vk::warm::keyOf(*w));
     VkResult result;
     ::graphics::loading_work([&] { result=vkCreateGraphicsPipelines(dev,cache,n,info,allocator,out); });
@@ -853,7 +859,9 @@ VkResult compute(VkDevice dev,VkPipelineCache,uint32_t n,const VkComputePipeline
     }
     info=updated.data();
     const VkPipelineCache cache=s.cache; ++s.compiling;
+    const uint32_t shadersDone=static_cast<uint32_t>(s.creations+n);
     lock.unlock();   // compile outside the infra mutex, as in graphics()
+    mc2::load::StatusScope shaderStatus(mc2::load::Step::Shaders,shadersDone,shaderTotal(shadersDone));
     for(auto& w:warmEntries) if(w) mc2vk::warm::claim(mc2vk::warm::keyOf(*w));
     VkResult result;
     ::graphics::loading_work([&] { result=vkCreateComputePipelines(dev,cache,n,info,allocator,out); });

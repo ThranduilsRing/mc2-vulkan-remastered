@@ -30,6 +30,7 @@ LoadScreen.cpp			: Implementation of the LoadScreen component.
 #include <cstdio>
 #include <cstdlib>
 #include "loading_detail.h"
+#include "../GameOS/gameos/load_status.h"
 #include "texture_assets.h"
 #include "Gates/render_options.h"
 #include "../GuiRuntime/GuiRuntime.h"
@@ -58,6 +59,9 @@ static std::string loadingDetail()
 {
 	mc2::loaddetail::Info info;
 	info.stage = graphics::loading_label( graphics::loading_phase() );
+	static mc2::load::StatusDwell statusDwell;
+	const std::string status = statusDwell.show( graphics::loading_phase(), mc2::platform::TicksMilliseconds() );
+	info.status = status;
 	info.hasProgress = loadProgress > 0.f && loadProgress < 100.f;
 	info.progress = loadProgress;
 	mc2::platform::QuerySystemRam( info.ramUsed, info.ramTotal );

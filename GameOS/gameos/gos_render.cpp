@@ -3,6 +3,7 @@
 #include "window_mode.h"
 #include "loading_pump_meter.h"
 #include "load_scope.h"
+#include "load_status.h"
 #include "gos_smoke.h"
 #include "mc2fmt.h"
 #include "utils/Image.h"
@@ -140,10 +141,19 @@ void loading_work(const std::function<void()>& work)
         work();
         return;
     }
-    mc2vk::present_thread::detail::workPumping(work, [] {
-        s_lastLoadPumpMs.store(SDL_GetTicks(), std::memory_order_relaxed);   // the load work is still running
-        mc2vk::present_thread::pumpWindowMessages();
-    });
+    mc2vk::present_thread::detail::workPumping(work, loading_live_tick);
+}
+
+static LoadPresentStats s_loadPresents;
+void note_loading_present() { s_loadPresents.presented(SDL_GetTicks(), s_loadPumps.phase); }
+
+void loading_live_tick()
+{
+    if (SDL_GetCurrentThreadID() != g_window_thread || s_loadPumps.phase.empty()) return;
+    s_lastLoadPumpMs.store(SDL_GetTicks(), std::memory_order_relaxed);   // the load work is still running
+    mc2vk::present_thread::pumpWindowMessages();
+    // The wait's own thread keeps the screen alive: redraw_loading_screen caps its rate and refuses to nest inside a frame.
+    if (!SmokeMode::state().headless && mc2::gate::get<"MC2_LOADING_LIVE">()) redraw_loading_screen();
 }
 
 std::string_view loading_phase() { return s_loadPumps.phase; }
@@ -152,6 +162,8 @@ void begin_loading_events()
 {
     mc2::load::checkpoint = pump_loading_events;
     s_loadPumps.begin(SDL_GetTicks());   // a mission load holds the hang dump off through its checkpoints (s_lastLoadPumpMs), not g_openLoads
+    s_loadPresents.begin(SDL_GetTicks());
+    mc2::load::setStatus(mc2::load::Step::None);
 }
 
 void loading_events_phase(std::string_view phase) {
@@ -164,6 +176,10 @@ void end_loading_events()
     pump_loading_events();
     mc2::fmt::print_out("[LOAD_PUMP] max_gap_ms={} phase={}\n", s_loadPumps.maxGap,
         s_loadPumps.maxPhase.empty() ? "no_window" : s_loadPumps.maxPhase);
+    s_loadPresents.end(SDL_GetTicks());
+    mc2::fmt::print_out("[LOAD_PRESENT v1] live={} presents={} max_gap_ms={} phase={}\n", mc2::gate::get<"MC2_LOADING_LIVE">() ? 1 : 0,
+        s_loadPresents.count, s_loadPresents.maxGap, s_loadPresents.maxPhase.empty() ? "none" : s_loadPresents.maxPhase);
+    mc2::load::setStatus(mc2::load::Step::None);
     s_loadPumps.phase = {};
 }
 

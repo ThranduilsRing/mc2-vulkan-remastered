@@ -108,6 +108,18 @@ struct LoadingPumpStats {
         lastPump = now;
     }
 };
+// Loading-screen presents: the longest wall-clock gap between two presented frames inside one mission load (the "window looks frozen" number).
+struct LoadPresentStats {
+    Uint64 last = 0, maxGap = 0, count = 0;
+    std::string_view phase, maxPhase;
+    void begin(Uint64 now) { last = now; maxGap = count = 0; phase = maxPhase = "mission_load_start"; }
+    void presented(Uint64 now, std::string_view currentPhase) {
+        if (!last) return;
+        if (now - last > maxGap) { maxGap = now - last; maxPhase = phase; }   // the gap belongs to the phase it started in
+        last = now; phase = currentPhase; ++count;
+    }
+    void end(Uint64 now) { if (last) presented(now, phase); last = 0; }
+};
 // Loads that keep the frame counter still on purpose (a mission load, a quick load in a running mission): while one is open the hang
 // dump is held off. Header-only so the editor shell, which replaces gos_render.cpp, links.
 inline std::atomic<int> g_openLoads{0};
@@ -124,6 +136,11 @@ void end_loading_events();
 void loading_work(const std::function<void()>& work);
 void set_loading_draw(void (*draw)());
 void redraw_loading_screen();
+// One service slice for a main-thread wait inside a load (a driver compile, a worker claim): pumps OS messages and, unless
+// MC2_LOADING_LIVE=0, redraws the loading screen so it keeps presenting. No-op off the window thread or outside a mission load.
+void loading_live_tick();
+// Records one loading-screen present for the max-gap log.
+void note_loading_present();
 std::string_view loading_phase();
 constexpr unsigned loading_dots(Uint64 milliseconds) { return (milliseconds * 3 / 1000) % 4; }
 constexpr std::string_view loading_label(std::string_view phase) {

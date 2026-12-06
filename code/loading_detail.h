@@ -9,6 +9,7 @@ namespace mc2::loaddetail {
 
 struct Info {
     std::string_view stage;                      // display label of the load phase; empty = none
+    std::string_view status;                     // player-language line for the step in progress (mc2::load::statusText); empty = none
     std::string_view preset = "Custom";
     bool hasProgress = false;                    // the coarse 0..100 load percent is known
     float progress = 0.f;
@@ -57,6 +58,7 @@ inline std::string format(const Info& i) {
     }
     out += "Preset " + std::string(i.preset) + "\nQuality " + pick(i.quality, kQuality) + "  Shadows " + pick(i.shadows, kShadows) +
            "  Textures " + pick(i.textures, kTextures) + "  AA " + pick(i.antiAliasing, kAntiAliasing);
+    if (!i.status.empty()) out += "\n" + std::string(i.status);   // last, so nothing above moves when it appears
     return out;
 }
 } // namespace mc2::loaddetail

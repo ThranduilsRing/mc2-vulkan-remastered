@@ -328,6 +328,8 @@ void pump_loading_events() {
 }
 void pump_window_events() { pump_loading_events(); }   // the wait pump: the editor has no hang watchdog to keep counting
 void note_window_pumped() {}   // the editor has no MAIN_STALL watchdog; MFC owns the message pump
+void loading_live_tick() { pump_loading_events(); }   // the editor shell has no loading screen to redraw
+void note_loading_present() {}
 void loading_work(const std::function<void()>& work) {
     if (mc2::load::checkpoint)
         mc2vk::present_thread::detail::workPumping(work, pump_loading_events);
