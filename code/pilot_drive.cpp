@@ -1088,7 +1088,8 @@ void drawHud(GameTacMap* radarSource) {
 			if (tw <= maxW) break;
 			fh *= maxW / tw * 0.98f;
 		}
-		const float lh = fh + 2.0f * u, px = org.x + L.roster.x + 8.0f * u, py = org.y + L.roster.y + L.roster.h + 14.0f * u;
+		const HudRect rost = makeHudLayout(Wv, Hv).roster;
+		const float lh = fh + 2.0f * u, px = org.x + rost.x + 8.0f * u, py = org.y + rost.y + rost.h + 14.0f * u;
 		dl->AddRectFilled(ImVec2(px - 8.0f * u, py - 6.0f * u), ImVec2(px + tw + 8.0f * u, py + lh * n + 4.0f * u), IM_COL32(0, 0, 0, 120));
 		for (int i = 0; i < n; ++i) {
 			dl->AddText(ImGui::GetFont(), fh, ImVec2(px + 1, py + lh * i + 1), shadow, lines[i]);
