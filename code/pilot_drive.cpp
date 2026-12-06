@@ -876,7 +876,12 @@ void drawHud(GameTacMap* radarSource) {
 	const ImGuiViewport* vp = ImGui::GetMainViewport();
 	const float W = vp->Size.x, H = vp->Size.y;
 	const float sx = W / static_cast<float>(std::max<long>(Environment.screenWidth, 1)), sy = H / static_cast<float>(std::max<long>(Environment.screenHeight, 1));
-	const float u = H / 1080.0f;   // HUD scale: authored at 1080p
+	// Every HUD rectangle is laid out in the part of the window the player can see (the window clipped to its display), like the video panel.
+	float visL = 0.0f, visT = 0.0f, visR = 1.0f, visB = 1.0f;
+	gos_GetVisibleRectFractions(&visL, &visT, &visR, &visB);
+	const ImVec2 org(vp->Pos.x + visL * W, vp->Pos.y + visT * H);
+	const float Wv = std::max(1.0f, (visR - visL) * W), Hv = std::max(1.0f, (visB - visT) * H);
+	const float u = Hv / 1080.0f;   // HUD scale: authored at 1080p
 	const ImU32 ok = IM_COL32(90, 255, 120, 235), bad = IM_COL32(255, 70, 60, 235), shadow = IM_COL32(0, 0, 0, 170);
 	const ImU32 col = g.aimBears ? ok : bad;
 	const float fs = 15.0f * u;   // text size scales with the window height like the rest of the HUD (the default font is 13 px)
@@ -922,7 +927,7 @@ void drawHud(GameTacMap* radarSource) {
 		}
 	}
 	{   // torso-vs-legs indicator: the legs point up, the torso needle swings by the twist angle (limit ticks at the chassis limit)
-		const ImVec2 ic(vp->Pos.x + W * 0.5f, vp->Pos.y + H - 300.0f * u);   // above the radar slot
+		const ImVec2 ic(org.x + Wv * 0.5f, org.y + Hv - 300.0f * u);   // above the radar slot
 		const float ir = 38.0f * u, lim = glm::radians(g.torsoLimitDeg), tw = glm::radians(g.state.torsoDeg);
 		dl->AddCircleFilled(ic, ir + 3.0f * u, IM_COL32(0, 0, 0, 120), 28);
 		dl->AddCircle(ic, ir, IM_COL32(120, 160, 130, 200), 28, 1.5f * u);
@@ -949,19 +954,19 @@ void drawHud(GameTacMap* radarSource) {
 	};
 	if (g.lockTarget) bracketOf(g.lockTarget, IM_COL32(255, 70, 60, 245), "LOCK ", g.lockMeters);
 	if (radarSource) {   // bottom-centre radar: the tactical map rotated heading-up with a view cone (the torso heading is up, the cone is the aim arc)
-		const HudRect& rr = makeHudLayout(W, H).radar;
-		radarSource->drawPilotRadar(dl, vp->Pos.x + rr.x, vp->Pos.y + rr.y, rr.w, g.mech->getPosition(), torsoHeading(g.mech), 600.0f, 35.0f);
+		const HudRect& rr = makeHudLayout(Wv, Hv).radar;
+		radarSource->drawPilotRadar(dl, org.x + rr.x, org.y + rr.y, rr.w, g.mech->getPosition(), torsoHeading(g.mech), 600.0f, 35.0f);
 	}
 	{   // top-right target panel
-		const HudLayout L = makeHudLayout(W, H);
+		const HudLayout L = makeHudLayout(Wv, Hv);
 		HudLayout Lp = L;
-		Lp.targetInfo.x += vp->Pos.x; Lp.targetInfo.y += vp->Pos.y;
+		Lp.targetInfo.x += org.x; Lp.targetInfo.y += org.y;
 		GameObjectPtr shown = g.lockTarget ? g.lockTarget : g.aimTarget;
-		HudLayout Lo = L; Lo.ownDoll.x += vp->Pos.x; Lo.ownDoll.y += vp->Pos.y;
+		HudLayout Lo = L; Lo.ownDoll.x += org.x; Lo.ownDoll.y += org.y;
 		drawOwnPanel(dl, Lo, g.mech, fs, shadow);
-		HudLayout Lr = L; Lr.roster.x += vp->Pos.x; Lr.roster.y += vp->Pos.y;
+		HudLayout Lr = L; Lr.roster.x += org.x; Lr.roster.y += org.y;
 		drawRoster(dl, Lr, g.mech, fs, shadow);
-		HudLayout Lc = L; Lc.compass.x += vp->Pos.x; Lc.compass.y += vp->Pos.y;
+		HudLayout Lc = L; Lc.compass.x += org.x; Lc.compass.y += org.y;
 		drawCompass(dl, Lc, g.mech, torsoHeading(g.mech), g.lockTarget, fs, shadow);
 		drawTargetPanel(dl, Lp, shown, g.lockTarget ? g.lockMeters : g.aimMeters, g.lockTarget != nullptr, fs, shadow);
 	}
@@ -973,8 +978,8 @@ void drawHud(GameTacMap* radarSource) {
 		text(ImVec2(c.x + r + 6.0f * u, c.y - 8.0f * u), IM_COL32(150, 255, 170, 230), buf);
 	}
 	// Readouts, bottom-left: speed, throttle bar, heat bar, armour.
-	const float bw = 250.0f * u, bh = 20.0f * u, bx = vp->Pos.x + W * 0.5f - bw - 150.0f * u, by = vp->Pos.y + H - 110.0f * u;   // speed block: left of the (future) bottom-centre radar, as in the owner's layout reference
-	const float hx = vp->Pos.x + W * 0.5f + 150.0f * u;   // heat / armour block: right of it
+	const float bw = 250.0f * u, bh = 20.0f * u, bx = org.x + Wv * 0.5f - bw - 150.0f * u, by = org.y + Hv - 110.0f * u;   // speed block: left of the (future) bottom-centre radar, as in the owner's layout reference
+	const float hx = org.x + Wv * 0.5f + 150.0f * u;   // heat / armour block: right of it
 	float barX = bx;
 	auto bar = [&](float y, float frac, ImU32 cc, const char* label, const char* val) {
 		dl->AddRectFilled(ImVec2(barX - 2, y - 2), ImVec2(barX + bw + 2, y + bh + 2), IM_COL32(0, 0, 0, 150));
@@ -1016,7 +1021,7 @@ void drawHud(GameTacMap* radarSource) {
 	{
 		const int nw = g.groups.n;
 		const float rowH = fs + 6.0f * u, pw = 400.0f * u, ph = rowH * (nw + 1) + 10.0f * u;
-		const float wx = vp->Pos.x + W - pw - 40.0f * u, wy = vp->Pos.y + H - 40.0f * u - ph;   // bottom right, as in the owner's layout reference
+		const float wx = org.x + Wv - pw - 40.0f * u, wy = org.y + Hv - 40.0f * u - ph;   // bottom right, as in the owner's layout reference
 		dl->AddRectFilled(ImVec2(wx - 8.0f * u, wy - 6.0f * u), ImVec2(wx + pw + 8.0f * u, wy + ph), IM_COL32(0, 0, 0, 140));
 		text(ImVec2(wx, wy - rowH - 8.0f * u), IM_COL32(255, 215, 90, 235), aimAssistTag(g.assistMode));
 		char hdr[64];
@@ -1075,7 +1080,7 @@ void drawHud(GameTacMap* radarSource) {
 		lines[n++] = "Tab   next mech";        lines[n++] = "F7   view";              lines[n++] = "F8   release";
 		if (jets) lines[n++] = "J   jump jets";
 		lines[n++] = "H   hide hints";
-		const float maxW = std::max(40.0f * u, W * 0.22f - 20.0f * u);
+		const float maxW = std::max(40.0f * u, Wv * 0.22f - 20.0f * u);
 		float fh = fs * 0.78f, tw = 0.0f;
 		for (int pass = 0; pass < 4; ++pass) {
 			tw = 0.0f;
@@ -1083,7 +1088,7 @@ void drawHud(GameTacMap* radarSource) {
 			if (tw <= maxW) break;
 			fh *= maxW / tw * 0.98f;
 		}
-		const float lh = fh + 2.0f * u, px = vp->Pos.x + L.roster.x + 8.0f * u, py = vp->Pos.y + L.roster.y + L.roster.h + 14.0f * u;
+		const float lh = fh + 2.0f * u, px = org.x + L.roster.x + 8.0f * u, py = org.y + L.roster.y + L.roster.h + 14.0f * u;
 		dl->AddRectFilled(ImVec2(px - 8.0f * u, py - 6.0f * u), ImVec2(px + tw + 8.0f * u, py + lh * n + 4.0f * u), IM_COL32(0, 0, 0, 120));
 		for (int i = 0; i < n; ++i) {
 			dl->AddText(ImGui::GetFont(), fh, ImVec2(px + 1, py + lh * i + 1), shadow, lines[i]);
