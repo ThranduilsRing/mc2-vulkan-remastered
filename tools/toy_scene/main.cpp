@@ -697,6 +697,16 @@ int main(int argc, char** argv) {
         offscreen.emplace("1");
         noCursor.emplace("1");
     }
+    if (headless) {   // the capture harness's pins: fixed render clock, fixed seeds (a toy run is a proof, two runs must agree); an explicit --env wins
+        const char* const pins[][2] = {{"MC2_SMOKE_MODE", "1"}, {"MC2_SMOKE_FIXED_TIMESTEP", "1"}, {"MC2_SMOKE_SEED", "0xC0FFEE"}, {"MC2_DETERMINISTIC_RNG", "1"}};
+        for (const auto& pin : pins) {
+#ifdef _WIN32
+            if (!std::getenv(pin[0])) _putenv_s(pin[0], pin[1]);
+#else
+            setenv(pin[0], pin[1], 0);
+#endif
+        }
+    }
     const auto captureFrame = std::to_string(options.captureAt);
     if (screenshot) {
         dumpPath.emplace(screenshot);
