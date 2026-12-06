@@ -313,7 +313,7 @@ void GameRulesDialog::refreshAi()
 }
 
 // The screen rect the open level list covers: from the top of its first entry to the bottom of its last.
-bool GameRulesDialog::listRect( float& x, float& y, float& w, float& h ) const
+bool GameRulesDialog::listRect( float& x, float& y, float& w, float& h )
 {
 	float ex, ey, ew, eh;
 	if ( !getDefsElementScreenRect( aiKey( kAiKeys[3] ), x, y, w, h ) || !getDefsElementScreenRect( aiKey( kAiKeys[3 + mc2::rules::kTechBrainLevels - 1] ), ex, ey, ew, eh ) ) return false;
