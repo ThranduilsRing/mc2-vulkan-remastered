@@ -311,7 +311,10 @@ void init(VkDevice device, VkPhysicalDevice physical, uint32_t extKey) {
     if(vkCreatePipelineCache(device,&ci,nullptr,&s.cache)!=VK_SUCCESS) { ci.initialDataSize=0; ci.pInitialData=nullptr; status="driver_rejected"; vkCreatePipelineCache(device,&ci,nullptr,&s.cache); }
     if (mc2::gate::get<"MC2_DIAG_VERBOSE">()) mc2::fmt::print_err("[VK_PIPELINE_CACHE v1] status={} initial_bytes={:d} {}\n",mc2::fmt::safe(status),mc2::fmt::as_size(data.size()),mc2::fmt::safe(s.driver));
     // Background warm-up: replay last run's pipelines into the cache while the intro and menu run (the manifest is written at shutdown).
-    mc2vk::warm::start(device,s.cache,cacheDir/"pipeline_recipes.bin",s.identity.buildId,mc2::gate::get<"MC2_BG_PIPELINE_COMPILE">());
+    {   // The seed ships beside the SPIR-V (tools/make_pipeline_seed.py writes it at release time); the user manifest wins where both name a pipeline.
+        const std::filesystem::path seed=std::filesystem::path(mc2::gate::str<"MC2_VULKAN_SPV_DIR">())/"pipeline_recipes.seed";
+        mc2vk::warm::start(device,s.cache,cacheDir/"pipeline_recipes.bin",seed,s.identity.buildId,mc2::gate::get<"MC2_BG_PIPELINE_COMPILE">());
+    }
     bool amd=false;
     for(auto& e:extensions) {
         if(!std::strcmp(e.extensionName,VK_NV_DEVICE_DIAGNOSTIC_CHECKPOINTS_EXTENSION_NAME)) s.checkpoints=vkCmdSetCheckpointNV!=nullptr;
@@ -344,7 +347,7 @@ void dumpPipelineBinds();
 static void warmReport(const char* when) {
     if(!mc2::gate::get<"MC2_DIAG_VERBOSE">()) return;
     const auto w=mc2vk::warm::stats();
-    mc2::fmt::print_err("[VK_BG_PIPE v1] when={} manifest={:d} compiled={:d} failed={:d} claimed_by_main={:d} waited_on_worker={:d} worker_ms={:.1f} wait_ms={:.1f}\n",mc2::fmt::safe(when),mc2::fmt::as_u32(w.manifest),mc2::fmt::as_u32(w.compiled),mc2::fmt::as_u32(w.failed),mc2::fmt::as_u32(w.claimedByMain),mc2::fmt::as_u32(w.waitedOnWorker),w.workerMs,w.waitMs);
+    mc2::fmt::print_err("[VK_BG_PIPE v1] when={} workers={:d} dropped={:d} manifest={:d} compiled={:d} failed={:d} claimed_by_main={:d} waited_on_worker={:d} worker_ms={:.1f} wait_ms={:.1f}\n",mc2::fmt::safe(when),mc2::fmt::as_u32(w.workers),mc2::fmt::as_u32(w.dropped),mc2::fmt::as_u32(w.manifest),mc2::fmt::as_u32(w.compiled),mc2::fmt::as_u32(w.failed),mc2::fmt::as_u32(w.claimedByMain),mc2::fmt::as_u32(w.waitedOnWorker),w.workerMs,w.waitMs);
 }
 void shutdown() { dumpPipelineBinds(); auto& s=state();
     mc2vk::warm::stop(); warmReport("shutdown"); mc2vk::warm::save();   // workers joined before the cache and device go

@@ -31,12 +31,21 @@ void created(EntryPtr entry);
 // First bind of the pipeline with this key: the bind order is the priority order of the next run.
 void firstBound(uint64_t key);
 
-// Loads `manifest` (ignored when its build id differs) and starts the workers. `buildId` is the pipeline definition fingerprint.
-void start(VkDevice device, VkPipelineCache cache, const std::filesystem::path& manifest, uint64_t buildId, bool enabled);
-void save();   // merge this run's pipelines into the manifest when the set changed
+// The device features this run enabled, as far as a recipe can depend on them. A recipe recorded on another GPU or configuration (the seed
+// shipped with the install, or a user manifest from before an RT or driver change) is replayed only when every requirement it names holds here.
+struct DeviceCaps {
+    bool drawParameters = false, rayQuery = false, runtimeDescriptorArray = false, sampledImageNonUniform = false, bufferDeviceAddress = false,
+         partiallyBound = false, updateAfterBindSampled = false, depthClamp = false, fillModeNonSolid = false, independentBlend = false;
+};
+void setDeviceCaps(VkPhysicalDevice physical, const DeviceCaps& caps);   // once, after the device exists and before start()
+
+// Loads the user manifest and the shipped seed (each ignored when its build id differs), drops every recipe this device cannot run, and starts the
+// workers (none on <= 2 usable cores). `buildId` is the pipeline definition fingerprint.
+void start(VkDevice device, VkPipelineCache cache, const std::filesystem::path& manifest, const std::filesystem::path& seed, uint64_t buildId, bool enabled);
+void save();   // merge this run's pipelines into the user manifest when the set changed
 void stop();   // joins the workers; call before the pipeline cache and device go away
 // Counters for the diagnostic row.
-struct Stats { uint32_t manifest = 0, compiled = 0, claimedByMain = 0, waitedOnWorker = 0, failed = 0; double workerMs = 0, waitMs = 0; };
+struct Stats { uint32_t manifest = 0, compiled = 0, claimedByMain = 0, waitedOnWorker = 0, failed = 0, dropped = 0, workers = 0; double workerMs = 0, waitMs = 0; };
 Stats stats();
 // Test hooks: serialise one entry to bytes and read it back (round-trip check); returns the key.
 std::vector<uint8_t> serializeForTest(const Entry&);
