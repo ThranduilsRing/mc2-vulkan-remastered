@@ -72,6 +72,8 @@ inline Input inputFromMoveKeys(const MoveKeys& k) {
 
 // WHAT: who owns the keyboard, mouse and screen. WHY: the in-mission menu (Esc) must work while piloting; while it is open the pilot keys, mouse and weapon fire go quiet and the tactical GUI (which draws the menu) shows.
 inline bool pilotOwnsScreen(bool hasMech, bool pilotViewActive, bool menuOpen) { return hasMech && pilotViewActive && !menuOpen; }
+// The stock mission GUI (orders, selection, drag box, double click, right click) sees the mouse only when the pilot view does not own the screen; the pilot reads the raw button states for weapon groups.
+inline bool stockMouseReachesGui(bool pilotOwnsScreenNow) { return !pilotOwnsScreenNow; }
 inline bool commandKeyPassesInPilotView(bool tacticalView, bool menuOpen, bool isEscape) { return tacticalView || menuOpen || isEscape; }
 
 inline float clampf(float v, float lo, float hi) { return std::min(std::max(v, lo), hi); }
@@ -166,6 +168,27 @@ inline bool pickJumpGoal(float px, float py, float hx, float hy, float rangeWU, 
 	for (int i = 0; i < 12 && d >= minWU; ++i, d *= 0.9f) {
 		gx = px + hx * d; gy = py + hy * d;
 		if (passable(gx, gy)) return true;
+	}
+	return false;
+}
+
+// WHAT: one free-steering step that slides along blocked ground instead of sticking. The straight step is tried first; when its cell is not passable
+// the step is turned away from the heading by 30, 60 and 90 degrees to either side (shortened by the cosine, so it never makes more ground than the
+// pilot asked for and never goes backwards). Returns true with the new position when any of them is passable; false = fully boxed in.
+// WHY: the stock map marks cells around buildings impassable beyond the visible footprint; the AI paths around them, a pilot has no path, and
+// stopping dead at the cell edge read as "hung with nothing in the way".
+template <class Passable>
+inline bool slideStep(float px, float py, float vx, float vy, Passable&& passable, float& nx, float& ny) {
+	if (passable(px + vx, py + vy)) { nx = px + vx; ny = py + vy; return true; }
+	static const float kAng[3] = {0.5235988f, 1.0471976f, 1.5707963f};
+	for (float a : kAng) {
+		const float ca = std::cos(a), sa = std::sin(a), k = std::cos(a);
+		for (int side = 1; side >= -1; side -= 2) {
+			const float s = sa * static_cast<float>(side);
+			const float dx = (vx * ca - vy * s) * k, dy = (vx * s + vy * ca) * k;
+			if (k < 0.1f) continue;   // a step that makes (almost) no ground is a stop, not a slide
+			if (passable(px + dx, py + dy)) { nx = px + dx; ny = py + dy; return true; }
+		}
 	}
 	return false;
 }

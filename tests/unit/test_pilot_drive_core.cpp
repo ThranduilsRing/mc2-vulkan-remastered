@@ -206,6 +206,29 @@ TEST_CASE("pilot session goes stale when its mech is gone or a new mission start
 	CHECK_FALSE(sessionStale(false, false, 10.0f, 9.0f));
 }
 
+TEST_CASE("slideStep slides along a wall and only stops when boxed in") {
+	auto wallEast = [](float x, float) { return x < 10.0f; };           // impassable for x >= 10
+	float nx = 0, ny = 0;
+	CHECK(slideStep(9.0f, 0.0f, 0.5f, 0.0f, wallEast, nx, ny));        // straight step still fits
+	CHECK(nx == doctest::Approx(9.5f));
+	CHECK(slideStep(9.9f, 0.0f, 0.5f, 0.5f, wallEast, nx, ny));        // diagonal into the wall: slides north-ish, keeps x below 10
+	CHECK(nx < 10.0f);
+	CHECK(ny > 0.0f);
+	CHECK_FALSE(slideStep(9.9f, 0.0f, 0.5f, 0.0f, wallEast, nx, ny));   // head-on into the wall: no slide makes ground, so it is a (reported) stop
+	CHECK(slideStep(9.9f, 0.0f, 0.5f, 0.2f, wallEast, nx, ny));         // a shallow angle still slides
+	auto box = [](float, float) { return false; };
+	CHECK_FALSE(slideStep(0.0f, 0.0f, 1.0f, 0.0f, box, nx, ny));        // boxed in
+	auto onlyBack = [](float x, float) { return x < 0.0f; };
+	CHECK_FALSE(slideStep(0.0f, 0.0f, 1.0f, 0.0f, onlyBack, nx, ny));   // never backwards
+}
+
+TEST_CASE("pilot view keeps mouse events from the stock order code") {
+	CHECK_FALSE(stockMouseReachesGui(pilotOwnsScreen(true, true, false)));   // possessed in a pilot view: no click, drag box or order
+	CHECK(stockMouseReachesGui(pilotOwnsScreen(true, true, true)));          // menu open: the menu gets the mouse
+	CHECK(stockMouseReachesGui(pilotOwnsScreen(true, false, false)));        // tactical view: orders as stock
+	CHECK(stockMouseReachesGui(pilotOwnsScreen(false, true, false)));        // nothing possessed
+}
+
 TEST_CASE("pilot yields screen and keys to the in-mission menu") {
 	CHECK(pilotOwnsScreen(true, true, false));
 	CHECK_FALSE(pilotOwnsScreen(true, true, true));     // menu open: the tactical GUI draws it

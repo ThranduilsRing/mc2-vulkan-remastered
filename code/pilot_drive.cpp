@@ -78,6 +78,7 @@ struct Session {
 	float pitchNorm = 0.0f;                     // aim pitch, -1..1 of the chassis limit
 	GameObjectPtr aimTarget = nullptr;          // what the reticle ray struck last tick (HUD bracket + range)
 	float aimMeters = 0.0f;
+	float liftSmooth = 0.0f;                    // chase camera rise over a jump (world units), eased
 	float torsoLimitDeg = 0.0f;
 	BattleMech* relMech = nullptr;   // the mech just handed back: its first ticks under AI are logged
 	int relTicks = 0;
@@ -518,6 +519,9 @@ void setMenuOpen(bool open) { s_menuOpen = open; }
 bool menuOpen() { return s_menuOpen; }
 bool commandKeyPasses(bool isEscape) { return commandKeyPassesInPilotView(g.view == View::Tactical || !g.mech, s_menuOpen, isEscape); }
 bool hidesGui() { return pilotOwnsScreen(g.mech != nullptr, g.view != View::Tactical && enabled(), s_menuOpen); }
+void noteStockMouseDropped() { static long s_n = 0; mc2::fmt::print_out("[PILOT v1] event=stock_mouse_dropped n={} tick={}
+", ++s_n, g.tick); }
+bool stockMouseReaches() { return stockMouseReachesGui(hidesGui()); }
 bool possessing() { return g.mech && enabled(); }
 View view() { return g.view; }
 unsigned long maskDrawFlags(const BattleMech* m, unsigned long f) { return (isPossessed(m) && hidesGui()) ? (f & ~0x07ul) : f; }   // DRAW_BARS | DRAW_TEXT | DRAW_BRACKETS (mclib/appear.h)
@@ -588,6 +592,10 @@ void sampleFrameInput() {
 	// A pointer that jumps (window focus, first placement) is not a drag: only small per-frame travel counts.
 	if (s_prevX >= 0.0f && std::fabs(nx - s_prevX) < 0.2f && std::fabs(ny - s_prevY) < 0.2f) { g.mouseAccX += nx - s_prevX; g.mouseAccY += ny - s_prevY; }
 	s_prevX = nx; s_prevY = ny;
+	if (g.mech && g.view != View::Tactical && (std::fabs(nx - 0.5f) > 0.25f || std::fabs(ny - 0.5f) > 0.25f)) {   // the pointer is hidden and only its travel counts: bring it back to the middle before it parks at a window edge
+		userInput->setMousePos(0.5f * userInput->logicalW(), 0.5f * userInput->logicalH());   // a no-op under automation (cursor control suppressed)
+		s_prevX = s_prevY = 0.5f;
+	}
 	// Weapon groups: LMB / RMB / MMB, mirrored on Space / V / B for scripted runs; F is the alpha strike.
 	if (userInput->getMouseLeftButtonState() == MC2_MOUSE_DOWN || userInput->getKeyDown(KEY_SPACE)) in.fireGroups |= 1;
 	if (userInput->getMouseRightButtonState() == MC2_MOUSE_DOWN || userInput->getKeyDown(KEY_V)) in.fireGroups |= 2;
@@ -806,6 +814,8 @@ void simTickBegin() {
 // Ground speed in metres per second: the mover's velocity is world units per sim frame.
 float actualMps(BattleMech* m, float dt) { return m ? glm::length(m->getVelocity()) / (std::max(dt, 1.0e-4f) * worldUnitsPerMeter) : 0.0f; }
 
+void noteSlid(const BattleMech* m) { if (isPossessed(m)) { static long s_n = 0; if (++s_n % 10 == 1) mc2::fmt::print_out("[PILOT v1] tick={} event=slid n={}
+", g.tick, s_n); } }
 void noteBlocked(const BattleMech* m) { if (isPossessed(m)) g.collided = true; }
 
 bool takeJumpRequest(const BattleMech* m) {
@@ -898,7 +908,15 @@ void updateCamera(GameCamera& cam) {
 	bool pin = false;
 	if (g.view == View::Chase) {
 		const float horiz = (kChaseBackMeters + kChaseAheadMeters) * wupm;
-		const float lift = std::max(0.0f, mp.z - land->getTerrainElevation(mp));   // a jumping mech climbs out of the frame: the eye rises with it
+		// A jumping mech climbs out of the frame, so the eye rises with it. The stock jump keeps the mech's position at ground level and flies the arc
+		// in the animation (root node height), so the lift is read from the cockpit node above its standing height, only while the jump plays.
+		float liftTarget = std::max(0.0f, mp.z - land->getTerrainElevation(mp));
+		if (auto* ap = g.mech->getAppearance(); ap && (ap->isInJump() || ap->isJumpAirborne())) {
+			const glm::vec3 n = ap->getNodeNamePosition("cockpit");
+			if (std::isfinite(n.z)) liftTarget = std::max(liftTarget, n.z - (land->getTerrainElevation(mp) + kCockpitEyeHeightMeters * wupm));
+		}
+		g.liftSmooth += 0.35f * (liftTarget - g.liftSmooth);   // no lag that loses the mech, no pop on take-off or landing
+		const float lift = std::max(0.0f, g.liftSmooth);
 		const float eyeH = kChaseEyeMeters * wupm + lift;
 		rot.x = glm::degrees(std::atan2(eyeH, horiz)) - g.state.aimPitchDeg;
 		rot.z = std::sqrt(horiz * horiz + eyeH * eyeH);
@@ -923,7 +941,7 @@ void updateCamera(GameCamera& cam) {
 	cam.freezeScriptedCameraForCapture();
 	{   // per-frame camera trace for the smoothness proof
 		static long s_frame = 0;
-		mc2::fmt::print_out("[PILOTCAM v1] f={} focus={:.4f},{:.4f},{:.4f} rot={:.4f},{:.4f},{:.4f} mech={:.4f},{:.4f} z_drawn={:.4f} z_sim={:.4f} z_eye={:.4f}\n", ++s_frame, focus.x, focus.y, focus.z, rot.x, rot.y, rot.z, mp.x, mp.y, mp.z, g.mech->getPosition().z, cockpitEye(g.mech).z);
+		mc2::fmt::print_out("[PILOTCAM v1] f={} focus={:.4f},{:.4f},{:.4f} rot={:.4f},{:.4f},{:.4f} mech={:.4f},{:.4f} z_drawn={:.4f} z_sim={:.4f} z_eye={:.4f} lift={:.4f} jump={}\n", ++s_frame, focus.x, focus.y, focus.z, rot.x, rot.y, rot.z, mp.x, mp.y, mp.z, g.mech->getPosition().z, cockpitEye(g.mech).z, g.liftSmooth, (g.mech->getAppearance() && g.mech->getAppearance()->isInJump()) ? 1 : 0);
 	}
 }
 
@@ -968,6 +986,22 @@ void drawHud(GameTacMap* radarSource) {
 	// Reticle: where the shots go (the ray's impact point), so it sits on whatever the mech would hit.
 	ImVec2 c(vp->Pos.x + W * 0.5f, vp->Pos.y + H * 0.5f);
 	if (g.aimValid) toScreen(g.aimPoint, c);
+	if (mc2::gate::get<"MC2_DEV">() && userInput) {   // dev proof (F9 toggles): magenta cross = the raw pointer, yellow cross = screen centre (camera axis); reticle position is logged next to them
+		static bool s_on = false, s_prev = false;
+		const bool k = userInput->getKeyDown(KEY_F9);
+		if (k && !s_prev) s_on = !s_on;
+		s_prev = k;
+		if (s_on) {
+			const ImVec2 m(vp->Pos.x + userInput->normMouseX() * W, vp->Pos.y + userInput->normMouseY() * H);
+			const ImVec2 ctr(vp->Pos.x + W * 0.5f, vp->Pos.y + H * 0.5f);
+			auto cross = [&](ImVec2 p, ImU32 cc) { dl->AddLine(ImVec2(p.x - 18, p.y), ImVec2(p.x + 18, p.y), cc, 2.0f); dl->AddLine(ImVec2(p.x, p.y - 18), ImVec2(p.x, p.y + 18), cc, 2.0f); };
+			cross(m, IM_COL32(255, 0, 255, 255));
+			cross(ctr, IM_COL32(255, 255, 0, 255));
+			static long s_n = 0;
+			if (++s_n % 20 == 0)
+				mc2::fmt::print_out("[PILOT v1] event=reticle_dbg view={} W={:.0f} H={:.0f} ret={:.1f},{:.1f} mouse={:.1f},{:.1f} axis={:.1f},{:.1f} aimValid={} aimM={:.1f}\n", static_cast<int>(g.view), W, H, c.x - vp->Pos.x, c.y - vp->Pos.y, m.x - vp->Pos.x, m.y - vp->Pos.y, ctr.x - vp->Pos.x, ctr.y - vp->Pos.y, g.aimValid ? 1 : 0, g.aimMeters);
+		}
+	}
 	const float r = 14.0f * u, gap = 5.0f * u, arm = 12.0f * u;
 	auto line2 = [&](ImVec2 a, ImVec2 b, ImU32 cc, float th) { dl->AddLine(ImVec2(a.x + 1, a.y + 1), ImVec2(b.x + 1, b.y + 1), shadow, th + 1.0f); dl->AddLine(a, b, cc, th); };
 	dl->AddCircle(ImVec2(c.x + 1, c.y + 1), r, shadow, 28, 3.0f * u);
@@ -1058,7 +1092,7 @@ void drawHud(GameTacMap* radarSource) {
 	} else if (g.aimValid) {
 		char buf[32];
 		std::snprintf(buf, sizeof(buf), "%.0f m", g.aimMeters);
-		text(ImVec2(c.x + r + 6.0f * u, c.y - 8.0f * u), IM_COL32(150, 255, 170, 230), buf);
+		text(ImVec2(c.x + 50.0f * u, c.y + 27.0f * u), IM_COL32(150, 255, 170, 230), buf);   // below-right of the group pips (which end at c.x + 45u, c.y + 23u), clear of the ring and the NO LOCK / CANNOT BEAR labels
 	}
 	// Readouts, bottom-left: speed, throttle bar, heat bar, armour.
 	const float bw = 250.0f * u, bh = 20.0f * u, bx = org.x + Wv * 0.5f - bw - 150.0f * u, by = org.y + Hv - 110.0f * u;   // speed block: left of the (future) bottom-centre radar, as in the owner's layout reference
