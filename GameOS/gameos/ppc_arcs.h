@@ -10,7 +10,7 @@
 namespace mc2::ppc_arcs {
 
 inline constexpr unsigned kProfileArc = 5, kProfileCore = 6;
-inline constexpr unsigned kArcs = 5, kPoints = 14;
+inline constexpr unsigned kArcs = 9, kPoints = 16;
 inline constexpr unsigned kArcVerts = kArcs * kPoints * 2, kArcIndices = kArcs * (kPoints - 1) * 6;
 inline constexpr unsigned kCoreVerts = 12, kCoreIndices = 24;   // two crossed ribbons x three sections (nose, head, trail end)
 
