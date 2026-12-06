@@ -10,6 +10,7 @@ REQUIREMENTS
 - Host libraries: the Vulkan loader, FFmpeg 6 shared libraries (avformat, avcodec,
   avutil, swscale, swresample), libc++ and libc++abi, libunwind, libatomic and libcurl.
   SDL3 is built into the game; nothing else is needed.
+- unzip, to unpack the game-data zips (the same zips the Windows release uses).
 
 INSTALL
 -------

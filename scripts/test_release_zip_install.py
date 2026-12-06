@@ -54,6 +54,7 @@ import manifest_schema  # noqa: E402  (S12 unified identity block)
 import console_child  # noqa: E402  (stdio-inheriting children keep their output; scripts/console_child.py)
 import release_asset_guard  # noqa: E402
 import pe_icon  # noqa: E402
+import release_packer  # noqa: E402
 from deploy_payload import _pe_imports  # noqa: E402
 import exe_fingerprint  # noqa: E402
 from resolve_campaign_config import resolve_one  # noqa: E402
@@ -306,9 +307,10 @@ def parse_spv_manifest(text: str) -> dict[str, str]:
     """{shader name: sha256} from the build's SPIR-V manifest (one "<sha256>  <name>" line per .spv)."""
     rows = {}
     for line in text.splitlines():
-        digest, _, name = line.strip().partition("  ")
-        if name:
-            rows[name] = digest
+        # sha256sum writes "<sha>  <name>" in text mode and "<sha> *<name>" in binary mode (the default under Git Bash on Windows)
+        match = re.fullmatch(r"([0-9a-fA-F]{64}) [ *](.+)", line.strip())
+        if match:
+            rows[match[2]] = match[1]
     return rows
 
 
@@ -339,6 +341,11 @@ def missing_parts(zip_dir: Path) -> list[str]:
     return [name for name in names if name.endswith(".zip") and not (zip_dir / name).is_file()]
 
 
+def sha256_file(path: Path) -> str:
+    with path.open("rb") as stream:
+        return hashlib.file_digest(stream, "sha256").hexdigest()
+
+
 def verify_tree(install: Path) -> list[str]:
     """Return list of failure strings (empty = pass)."""
     failures: list[str] = release_asset_guard.scan(install)
@@ -365,6 +372,13 @@ def verify_tree(install: Path) -> list[str]:
             failures.append(f"unreviewed DLL: {dll.name}")
     failures.extend(verify_exe_imports(install))
     failures.extend(verify_exe_icons(install))
+
+    if release_packer.engine_uses_sand_layer():
+        sand = install / release_packer.SAND_LAYER
+        if not sand.is_file():
+            failures.append(f"sand layer missing: {release_packer.SAND_LAYER} (the accepted beach falls back to dirt)")
+        elif sha256_file(sand) != release_packer.SAND_SHA256:
+            failures.append(f"sand layer differs from the accepted file: {release_packer.SAND_LAYER}")
 
     for fname in REQUIRED_FILES:
         if not (install / fname).is_file():
@@ -510,7 +524,7 @@ def verify_packs(install: Path) -> list[str]:
     try:
         manifest = json.loads((install / "paks/pack-manifest.json").read_text(encoding="utf-8"))
         units = manifest["units"]
-        failures.extend(f"Missing loose asset {rel}" for rel in manifest["loose"]
+        failures.extend(f"Missing loose asset {rel}" for rel in manifest.get("loose", [])
                         if not (install / rel).is_file())
         if not {"paks/loose.mc2pak", "paks/stock.mc2pak"} <= units.keys():
             failures.append("Missing loose or stock pack in release pack-manifest.json")
@@ -519,7 +533,7 @@ def verify_packs(install: Path) -> list[str]:
         for rel, record in units.items():
             path = install / rel
             if not path.is_file():
-                failures.extend(f"Missing packed asset {rel}:{name}" for name in record["members"])
+                failures.extend(f"Missing packed asset {rel}:{name}" for name in record.get("members", []))
                 continue
             with zipfile.ZipFile(path) as archive:
                 names = {name.replace("\\", "/").lower()
@@ -527,11 +541,13 @@ def verify_packs(install: Path) -> list[str]:
                 if rel == "paks/stock.mc2pak":
                     names |= {name[:-5] for name in names
                               if name.endswith((".tga.ktx2", ".png.ktx2", ".jpg.ktx2"))}
-            failures.extend(f"Missing packed asset {rel}:{name}" for name in record["members"]
+            failures.extend(f"Missing packed asset {rel}:{name}" for name in record.get("members", [])
                             if name.replace("\\", "/").lower() not in names)
             with path.open("rb") as stream:
                 if hashlib.file_digest(stream, "sha256").hexdigest() != record["sha256"]:
                     failures.append(f"Pack hash differs from deploy manifest: {rel}")
+            if "bytes" in record and path.stat().st_size != record["bytes"]:
+                failures.append(f"Pack size differs from deploy manifest: {rel}")
     except (OSError, ValueError, KeyError, TypeError, zipfile.BadZipFile) as exc:
         failures.append(f"Invalid release pack manifest or pack: {exc}")
     return failures
@@ -729,6 +745,7 @@ def main() -> None:
     # ------------------------------------------------------------------
     # 2. Extract into a temp directory.
     # ------------------------------------------------------------------
+    out_dir.mkdir(parents=True, exist_ok=True)   # the base-only smoke writes its logs here before the full install does
     if campaign_parts and not missing_required:
         check_base_only(zip_dir, base_zips, out_dir, args)   # the optional parts are absent for a base-only player
     tmp_root = Path(tempfile.mkdtemp(prefix="mc2_release_test_"))
@@ -800,7 +817,7 @@ def main() -> None:
         rc = max(rc, run_smoke(exe, out_dir, "--lite", args.duration))
         catalogue = (json.loads((tmp_root / "mods/.release-campaigns.json").read_text(encoding="utf-8"))
                      if campaign_parts else {"campaigns": []})
-        for title in (("Carver V (MC2X, R08)", "Carver V (Omnitech,") if campaign_parts else ()):
+        for title in (("Carver V (MC2X, R08)", "Carver V (Omnitech,", "Exodus (MC2,", "Magic Expansion (MC2,") if campaign_parts else ()):
             campaign = next((row for row in catalogue["campaigns"] if row["title"].startswith(title)), None)
             if campaign is None:
                 log(f"FAIL: campaign smoke target missing: {title}")
