@@ -128,13 +128,13 @@ vec4 ppcColor(uint pid) {
     vec3 tint = v_color.rgb, white = vec3(0.82, 0.93, 1.0);
     vec3 rgb; float a;
     if (pid == 5u) {
-        float c = exp(-(d * d) / (0.05 * 0.05)), g = exp(-(d * d) / (0.2 * 0.2));
-        rgb = white * c * 3.5 + tint * g * 1.4;
+        float c = exp(-(d * d) / (0.09 * 0.09)), g = exp(-(d * d) / (0.3 * 0.3));
+        rgb = white * c * 5.0 + vec3(0.25, 0.85, 1.0) * g * 2.6;
         a = clamp(c * 0.8 + g * 0.3, 0.0, 1.0);
         rgb *= crackle;
     } else {
         float c = exp(-(d * d) / (0.06 * 0.06)), m = exp(-(d * d) / (0.13 * 0.13)), g = exp(-(d * d) / (0.28 * 0.28));
-        rgb = white * c * 4.0 + tint * m * 2.2 * crackle + tint * g * 1.1;
+        rgb = white * c * 2.2 + tint * m * 4.0 * crackle + tint * g * 1.8;
         a = clamp(c * 0.9 + m * 0.35 + g * 0.2, 0.0, 1.0);
     }
     float f = v_color.a * window;

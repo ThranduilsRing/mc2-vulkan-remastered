@@ -10,7 +10,7 @@
 namespace mc2::ppc_arcs {
 
 inline constexpr unsigned kProfileArc = 5, kProfileCore = 6;
-inline constexpr unsigned kArcs = 9, kPoints = 16;
+inline constexpr unsigned kArcs = 9, kPoints = 24;
 inline constexpr unsigned kArcVerts = kArcs * kPoints * 2, kArcIndices = kArcs * (kPoints - 1) * 6;
 inline constexpr unsigned kCoreVerts = 12, kCoreIndices = 24;   // two crossed ribbons x three sections (nose, head, trail end)
 
@@ -95,12 +95,12 @@ inline void buildArcs(Mesh& m, const float head[3], const float tail[3], float r
         const uint32_t h0 = seed * 7919u + arc * 104729u;
         const float turns = 0.8f + 1.4f * hash01(h0 + 1u);
         const float theta0 = kTwoPi * (static_cast<float>(arc) / kArcs + 0.1f * hash01(h0 + 2u));
-        const float reach = 0.55f + 0.45f * hash01(h0 + 3u);   // how far back this arc trails
+        const float reach = 0.85f + 0.15f * hash01(h0 + 3u);   // how far back this arc trails
         const unsigned base = n;
         for (unsigned i = 0; i < kPoints; ++i) {
             const float s = static_cast<float>(i) / (kPoints - 1);
             const float sr = s * reach;
-            const float env = std::min(1.0f, 0.12f + 3.0f * sr) * (1.0f - 0.35f * sr);
+            const float env = std::min(1.0f, 0.45f + 3.0f * sr) * (1.0f - 0.12f * sr);
             const uint32_t hp = h0 * 31u + i * 2654435761u + slice * 40503u;
             const float jr = 0.45f + 1.1f * hash01(hp), ja = (hash01(hp + 17u) - 0.5f) * 2.2f;   // radial and angular jag
             const float theta = theta0 + kTwoPi * turns * sr + ja;
@@ -108,7 +108,7 @@ inline void buildArcs(Mesh& m, const float head[3], const float tail[3], float r
             const float ct = std::cos(theta) * r, st = std::sin(theta) * r;
             const float along = trail * sr;
             const float* side = (arc & 1u) ? f.w : f.u;
-            const float fade = (1.0f - s) * std::min(1.0f, 4.0f * s + 0.35f);
+            const float fade = (1.0f - 0.6f * s) * std::min(1.0f, 4.0f * s + 0.6f);
             for (unsigned e = 0; e < 2; ++e, ++n) {
                 for (int a = 0; a < 3; ++a) {
                     m.position[n][a] = head[a] - f.dir[a] * along + f.u[a] * ct + f.w[a] * st + side[a] * ribbonWidth * (e ? 0.5f : -0.5f);
