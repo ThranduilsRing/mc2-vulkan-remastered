@@ -8003,6 +8003,7 @@
    "ver": 1,
    "stream": "stdout",
    "keys": [
+    "scope",
     "pak_opens",
     "pak_bytes_in",
     "pak_bytes_out",
@@ -8011,7 +8012,10 @@
     "fst_opens",
     "fst_bytes_in",
     "fst_bytes_out",
-    "fst_read_ms"
+    "fst_read_ms",
+    "digest_misses",
+    "digest_bytes",
+    "digest_miss_ms"
    ],
    "count": 1
   },
@@ -12659,6 +12663,35 @@
    "count": 1
   },
   {
+   "tag": "VK_BG_PIPE",
+   "ver": 1,
+   "stream": "stderr",
+   "keys": [
+    "dropped",
+    "user",
+    "seed"
+   ],
+   "count": 1
+  },
+  {
+   "tag": "VK_BG_PIPE",
+   "ver": 1,
+   "stream": "stderr",
+   "keys": [
+    "when",
+    "workers",
+    "dropped",
+    "manifest",
+    "compiled",
+    "failed",
+    "claimed_by_main",
+    "waited_on_worker",
+    "worker_ms",
+    "wait_ms"
+   ],
+   "count": 1
+  },
+  {
    "tag": "VK_BREADCRUMBS",
    "ver": 1,
    "stream": "stderr",
@@ -13302,6 +13335,35 @@
     "pipelines",
     "ms",
     "size"
+   ],
+   "count": 1
+  },
+  {
+   "tag": "VK_PIPE_BINDS",
+   "ver": 1,
+   "stream": "stderr",
+   "keys": [
+    "seq",
+    "name",
+    "binds",
+    "first_frame"
+   ],
+   "count": 1
+  },
+  {
+   "tag": "VK_PIPE_FB",
+   "ver": 1,
+   "stream": "stderr",
+   "keys": [
+    "seq",
+    "kind",
+    "name",
+    "ms",
+    "hit",
+    "valid",
+    "stages_ms",
+    "phase",
+    "frame"
    ],
    "count": 1
   },

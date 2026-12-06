@@ -5,6 +5,7 @@ GameOS/gameos/vk_compute_pipeline.cpp
 GameOS/gameos/vk_depth_caster_pipeline.cpp
 GameOS/gameos/vk_depth_caster_pipeline.h
 GameOS/gameos/vk_dynamic_rendering.h
+GameOS/gameos/vk_pipeline_warm.cpp
 GameOS/gameos/vk_render_infra.cpp
 GameOS/gameos/vk_render_infra.h
 GameOS/gameos/vk_rt_scene.cpp
