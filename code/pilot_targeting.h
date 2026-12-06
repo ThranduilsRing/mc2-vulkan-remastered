@@ -18,6 +18,14 @@ inline constexpr std::uint32_t kOpTargetReticle = 1u << 19;
 inline constexpr std::uint32_t kOpTargetClear = 1u << 20;
 inline constexpr std::uint32_t kTargetOpsMask = 0x1Fu << 16;
 
+// Piloted-fire aim assist (the "Pilot aim assist" option; the values are journaled as mode+1 in the tick row's flag bits 6-7, so a third
+// value fits). 0 Off = pure manual aim: only a ray that strikes a unit connects. 1 Lock assist = a shot whose ray strikes nothing goes
+// at the locked target with the stock to-hit roll. Values this build does not know act as Off.
+inline constexpr int kAimAssistOff = 0, kAimAssistLock = 1, kAimAssistModes = 2;
+inline int clampAimAssist(int m) { return (m >= 0 && m < kAimAssistModes) ? m : kAimAssistOff; }
+inline bool aimFallsBackToLock(int mode, bool rayStruckUnit, bool haveLock) { return clampAimAssist(mode) == kAimAssistLock && !rayStruckUnit && haveLock; }
+inline const char* aimAssistTag(int mode) { return clampAimAssist(mode) == kAimAssistLock ? "FIRE: LOCK ASSIST" : "FIRE: MANUAL AIM"; }
+
 struct TargetCand { int id = 0; float distM = 0.0f; };
 
 inline bool candBefore(const TargetCand& a, const TargetCand& b) { return a.distM != b.distM ? a.distM < b.distM : a.id < b.id; }

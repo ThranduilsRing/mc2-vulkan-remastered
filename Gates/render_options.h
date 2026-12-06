@@ -29,6 +29,7 @@ struct RenderOptions {
     int cursorSize = 0; // mouse cursor scale: 0 1x, 1 1.5x, 2 2x, 3 3x
     bool remasteredBuildings = false; // bundled building art (default OFF = Classic, owner 2026-11-13); Classic leaves campaign/mod assets intact
     bool updatedTrees = false;
+    int pilotAimAssist = 0; // piloted fire: 0 Off (pure manual aim, default), 1 Lock assist (a shot whose ray strikes nothing goes at the locked target); 2 reserved
     bool pilotMode = false; // MW-style pilot mode (F8 possesses a lance mech); default OFF until the owner ships it; env MC2_PILOT_MODE=1 still forces it on
     bool stockOverlayConcrete = false; // concrete look: false = new detail layers + terrain-matched overlay cement (default), true = stock overlay splotches
     // Post-process look.
@@ -154,6 +155,7 @@ inline constexpr Option kOptions[] = {
     detail::boolOpt ("VfxLitParticles",               &RenderOptions::vfxLitParticles),
     detail::longOpt ("ImpactDecals",                  &RenderOptions::impactDecals, 0, 2),
     detail::boolOpt ("PilotMode",                     &RenderOptions::pilotMode),
+    detail::longOpt ("PilotAimAssist",                &RenderOptions::pilotAimAssist, 0, 2),
     detail::boolOpt ("StockOverlayConcrete",          &RenderOptions::stockOverlayConcrete),
     detail::longOpt ("TextureQuality",                &RenderOptions::textureQuality, -1, 3),
     detail::boolOpt ("MechLabLocations",              &RenderOptions::mechLabLocations),
