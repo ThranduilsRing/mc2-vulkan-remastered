@@ -544,7 +544,7 @@ void sampleFrameInput() {
 
 	MoveKeys mk;
 	mk.w = userInput->getKeyDown(KEY_W); mk.a = userInput->getKeyDown(KEY_A); mk.s = userInput->getKeyDown(KEY_S);
-	mk.d = userInput->getKeyDown(KEY_D); mk.x = userInput->getKeyDown(KEY_X); mk.shift = userInput->shift();
+	mk.d = userInput->getKeyDown(KEY_D); mk.x = userInput->getKeyDown(KEY_X) || userInput->getKeyDown(KEY_BACK);   // Backspace is a second full-stop key (journaled with X) mk.shift = userInput->shift();
 	Input in = inputFromMoveKeys(mk);
 	in.twistKey = axis(userInput->getKeyDown(KEY_Q), userInput->getKeyDown(KEY_E));
 	// Mouse: RELATIVE movement since the last frame, accumulated until a sim tick consumes it (a pointer parked at an edge, or one
@@ -592,7 +592,7 @@ void sampleFrameInput() {
 		for (int i = 0; i < 4; ++i) s_prevT[i] = nowT[i];
 	}
 	in.jump = userInput->getKeyDown(KEY_J);
-	{ static bool s_hPrev = false; const bool hNow = userInput->getKeyDown(KEY_H); if (hNow && !s_hPrev) g.hintsUntil = (g.tick < g.hintsUntil) ? 0 : g.tick + 1200; s_hPrev = hNow; }   // UI only: not sim state, not journaled
+	{ static bool s_hPrev = false; const bool hNow = userInput->getKeyDown(KEY_P) || userInput->getKeyDown(KEY_H);   // P toggles the hint list (H stays as an alias) if (hNow && !s_hPrev) g.hintsUntil = (g.tick < g.hintsUntil) ? 0 : g.tick + 1200; s_hPrev = hNow; }   // UI only: not sim state, not journaled
 	g.held = in;
 }
 
@@ -1079,7 +1079,7 @@ void drawHud(GameTacMap* radarSource) {
 		lines[n++] = "[ ]   pick weapon";      lines[n++] = "1-4   in/out of group"; lines[n++] = "F   alpha strike";
 		lines[n++] = "Tab   next mech";        lines[n++] = "F7   view";              lines[n++] = "F8   release";
 		if (jets) lines[n++] = "J   jump jets";
-		lines[n++] = "H   hide hints";
+		lines[n++] = "P   hide hints";
 		const float maxW = std::max(40.0f * u, Wv * 0.22f - 20.0f * u);
 		float fh = fs * 0.78f, tw = 0.0f;
 		for (int pass = 0; pass < 4; ++pass) {
