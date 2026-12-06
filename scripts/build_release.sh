@@ -33,14 +33,13 @@ Pipeline seed (Windows cut; REQUIRED, the cut fails without one of the two):
                             shaders/vulkan/pipeline_recipes.seed so the first mission load does not wait on a driver-cold compile.
   MC2_RELEASE_NO_SEED=1     explicit opt-out: ship without a seed (and drop any stale seed from the install).
 
-Recording the manifest (once per candidate exe, on a Windows PC with a GPU that has ray tracing; the seed is only for the exe it
-was recorded with, so redo it after any shader or pipeline-source change):
-  1. Stage the candidate install exactly as it will ship (mc2.exe + shaders/vulkan) and use a fresh, empty user dir.
-  2. MC2_USER_DIR=<empty dir> MC2_DIAG_VERBOSE=1 mc2.exe --profile stock --mission mc2_01 --duration 40 2> run1.log
-     MC2_USER_DIR=<same dir>   MC2_DIAG_VERBOSE=1 mc2.exe --profile stock --mission mc2_10 --duration 40 2> run2.log
-     (mc2_01 is a dry map, mc2_10 has water; the manifest accumulates across both runs; smoke mode needs MC2_SMOKE_MODE=1 MC2_DEV=1)
-  3. The manifest is <user dir>/cache/mechcommander2/cache/vulkan/pipeline_recipes.bin; point MC2_RELEASE_SEED_MANIFEST at it.
-Details and the offline check: tools/make_pipeline_seed.py.
+Mission Editor (Windows cut; always built here):
+  The supported editor is inside mc2.exe (mc2.exe --editor). The cut builds the small launcher for it (target mc2_editor_launcher via
+  scripts/ninja_build.py in this repo's build64-ninja tree) from the release commit and stages it as "Mission Editor.exe" (the game icon and
+  the project version resource); run-editor.bat starts the same thing. The legacy standalone editor (EditRel) is no longer shipped. The cut
+  fails unless the staged "Mission Editor.exe" is that launcher with a clean fingerprint equal to mc2.exe's (scripts/check_release_editor.py).
+  MC2_RELEASE_STALE_EDITOR_OK=1  emergency opt-out: skip the build and the check and ship whatever "Mission Editor.exe" the install holds
+                                 (the cut prints a warning; never use it for a normal release).
 HELP
     exit 0
 fi
@@ -137,6 +136,18 @@ from test_release_zip_install import verify_binary_head
 
 sys.exit(verify_binary_head(exe))
 PY
+
+# ---------------------------------------------------------------------------
+# The Mission Editor ships with every cut freshly built (owner 2026-12-06: "it should always be current"); it used to be a stale copy
+# carried in $DEPLOY. Built from $REPO's HEAD, the same commit verify_binary_head just required of mc2.exe.
+if [ "${MC2_RELEASE_STALE_EDITOR_OK:-0}" = "1" ]; then
+    echo "[editor] WARNING: MC2_RELEASE_STALE_EDITOR_OK=1 -- shipping the Mission Editor already in $DEPLOY, NOT rebuilt, NOT checked"
+else
+    echo "[editor] building the editor launcher at $(git -C "$REPO" rev-parse --short=12 HEAD)"
+    (cd "$REPO" && py -3 scripts/ninja_build.py mc2_editor_launcher) || { echo "[editor] FAIL: the editor launcher did not build (MC2_RELEASE_STALE_EDITOR_OK=1 is the emergency opt-out)"; exit 1; }
+    cp "$REPO/build64-ninja/out/tools/editor_launcher/Mission Editor Launcher.exe" "$DEPLOY/Mission Editor.exe" || { echo "[editor] FAIL: built editor not found"; exit 1; }
+    py -3 "$REPO/scripts/check_release_editor.py" "$DEPLOY" || exit 1
+fi
 
 # ---------------------------------------------------------------------------
 # BEAUTY-SIDECAR-INSTALL-GATE-1 (2026-07-30 uninstalled-cook audit)
@@ -430,7 +441,7 @@ if [ -f "$DEPLOY/Mission Editor.exe" ]; then
 fi
 cp "$DEPLOY/crashpad_handler.exe" "$STAGE/engine/"
 if [ -f "$STAGE/engine/Mission Editor.exe" ]; then
-    printf '%s\r\n' '@echo off' 'cd /d "%~dp0" || exit /b 1' '"Mission Editor.exe" %* 2>editor-stderr.log' > "$STAGE/engine/run-editor.bat"
+    printf '%s\r\n' '@echo off' 'cd /d "%~dp0" || exit /b 1' '"mc2.exe" --editor %* 2>editor-stderr.log' > "$STAGE/engine/run-editor.bat"
 fi
 # Example mods (documented in the modding guide + STARTER-GUIDE): shipped from
 # the REPO tree (canonical, reviewed content) — NOT from the deploy's mods/

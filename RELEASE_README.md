@@ -72,10 +72,9 @@ activated from the picker's Game Rules screen, not by sitting in `mods/`.
 
 > Mission Editor and UI Editor by [@Methuselas](https://github.com/Methuselas)
 
-`Mission Editor.exe` ships alongside `mc2.exe`. Launch with `run-editor.bat`
-(it must run with CWD set to the install folder). The editor runs on the same
-GPU-driven rendering pipeline as the game and can open any campaign mission.
-Treat as preview — save support and asset-import polish are still in progress.
+The editor is built into the game. `Mission Editor.exe` (and `run-editor.bat`) in the install folder start it by running
+`mc2.exe --editor`; both must stay beside `mc2.exe`. The editor runs on the same GPU-driven rendering pipeline as the game and can
+open any campaign mission. Treat as preview: save support and asset-import polish are still in progress.
 
 ## Toggles (in-game)
 
@@ -135,8 +134,8 @@ resolution-sensitive and must stay at their original sizes.
 **No sound:** SDL3_mixer requires audio to be available at startup. Check that
 your default audio device is active before launching.
 
-**Editor won't launch:** `Mission Editor.exe` must run with CWD set to the
-install folder. Always launch via `run-editor.bat`.
+**Editor won't launch:** `Mission Editor.exe` only starts `mc2.exe --editor` from its own folder; keep it beside `mc2.exe`.
+If nothing happens, run `run-editor.bat` and attach `editor-stderr.log`.
 
 **Stale after an update:** close the game fully before re-installing (a
 running `mc2.exe` can't be overwritten).
