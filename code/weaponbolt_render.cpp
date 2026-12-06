@@ -465,7 +465,7 @@ void WeaponBolt::drawPacket (const mc2::render_view::FxPacket& view, const mc2::
 				const float len = glm::length(laserPosition - laserVertices[2]);
 				// Dev tuning MC2_PPC_TUNE="coreW/arcRadius/arcW/trail" as fractions of the bolt length (defaults below).
 				static const std::array<float, 4> tune = [] {
-					std::array<float, 4> t = {0.09f, 0.09f, 0.035f, 2.0f};
+					std::array<float, 4> t = {0.08f, 0.055f, 0.04f, 2.0f};
 					if (const char* e = std::getenv("MC2_PPC_TUNE")) std::sscanf(e, "%f/%f/%f/%f", &t[0], &t[1], &t[2], &t[3]);
 					return t;
 				}();
