@@ -65,8 +65,16 @@ void sampleFrameInput() {
 	in.turn = axis(userInput->getKeyDown(KEY_A), userInput->getKeyDown(KEY_D));
 	in.twistKey = axis(userInput->getKeyDown(KEY_Q), userInput->getKeyDown(KEY_E));
 	// Pointer offset from the window centre, -1..1 (normMouse is 0..1 across the window).
-	in.mouseX = (userInput->normMouseX() - 0.5f) * 2.0f;
-	in.mouseY = -(userInput->normMouseY() - 0.5f) * 2.0f;
+	// A pointer that never moved (headless, or parked at 0,0) must not read as a full-deflection twist: the mouse counts only
+	// after it has moved from where it was first seen.
+	static float s_firstX = -1.0f, s_firstY = -1.0f;
+	static bool s_mouseLive = false;
+	if (s_firstX < 0.0f) { s_firstX = userInput->normMouseX(); s_firstY = userInput->normMouseY(); }
+	if (userInput->normMouseX() != s_firstX || userInput->normMouseY() != s_firstY) s_mouseLive = true;
+	if (s_mouseLive) {
+		in.mouseX = -(userInput->normMouseX() - 0.5f) * 2.0f;   // pointer right = twist right
+		in.mouseY = -(userInput->normMouseY() - 0.5f) * 2.0f;
+	}
 	g.held = in;
 }
 
