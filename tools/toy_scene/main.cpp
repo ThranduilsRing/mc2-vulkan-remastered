@@ -37,6 +37,7 @@
 #include "mclib/cone_glow.h"
 #include "mclib/spotlight_diag.h"
 #include "mclib/terrain_normal_load.h"
+#include "mclib/terrain.h"
 #include "mclib/vk_scene_renderer.h"
 #include "mclib/render_submissions.h"
 #include <glm/gtc/type_ptr.hpp>
@@ -677,6 +678,8 @@ int main(int argc, char** argv) {
     }
     std::printf("toy_scene scene=%s terrain=%s water_elevation=%.2f patch=%dx%d step=%.0f\n", options.scene.c_str(),
                 synthetic ? "synthetic" : (stockTerrain ? "mc2_01" : "flat preview"), water.elevation, gSide, gSide, gStep);
+    // The mission's map side, so the play area the shared lighting reads covers the patch (zero would make everything out of bounds).
+    Terrain::worldUnitsMapSide = 2.0f * (gHalf + 2.0f * 128.0f + 64.0f);
     mc2::textures::startSources();
     mc2::VkSceneRenderer::start();   // the legacy submission queues the lamp cone glow draws into
     mc2::renderSubmissions().startVertices();   // the vertex store those triangles are filled into
