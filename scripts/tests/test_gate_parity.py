@@ -28,7 +28,7 @@ import sim_determinism as sd  # noqa: E402
 from visual_verify import ab  # noqa: E402
 
 
-@pytest.mark.parametrize("path,needed", [("editor/EditorObjectMgr_render.cpp", True),
+@pytest.mark.parametrize("path,needed", [("editor/EditorObjectMgr_render.cpp", True), ("GameOS/gameos/vk_render_infra.cpp", True),
     ("Platform/win32/FsrProvider.cpp", False), ("mclib/bdactor.h", False),
     ("CMakeLists.txt", False), ("cmake/Flags.cmake", False), ("docs/known_issues.md", False),
     ("code/logistics.cpp", False)])
