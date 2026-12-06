@@ -327,6 +327,14 @@ void WeaponBolt::drawPacket (const mc2::render_view::FxPacket& view, const mc2::
 					glow(11.0f * flick, 8.0f, 1.0f, 0.92f, 0.67f);
 				}
 				submit(2);
+				if (n > 0)	// TEMP DIAG: unmistakable test quad at the first rocket (remove)
+				{
+					const glm::vec3 c = rockets[0].pos;
+					const auto a0 = addVertex(c + glm::vec3(-40, -40, 0), 1, 0, 0, 1), a1 = addVertex(c + glm::vec3(40, -40, 0), 1, 0, 0, 1),
+						a2 = addVertex(c + glm::vec3(40, 40, 0), 1, 0, 0, 1), a3 = addVertex(c + glm::vec3(-40, 40, 0), 1, 0, 0, 1);
+					tri(a0, a1, a2); tri(a0, a2, a3);
+					submit(2);
+				}
 			}
 		}
 
