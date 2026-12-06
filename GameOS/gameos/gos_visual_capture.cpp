@@ -771,6 +771,7 @@ bool seq_active() {
 
 void seq_set_pose(int k) {
     if (!eye || gos::visual_capture::gameOwnsCamera) return;
+    if (g_seq.a[4] <= 0.0f) return;   // altitude 0 = record the frames and leave the camera to the game (pilot hand-back checks)
     const float t = g_seq.n > 0 ? static_cast<float>(k) / static_cast<float>(g_seq.n) : 0.0f;
     float v[5];
     for (int i = 0; i < 5; ++i) v[i] = g_seq.a[i] + (g_seq.b[i] - g_seq.a[i]) * t;
@@ -1080,7 +1081,7 @@ void cameraParkTick(unsigned int frame)
         buf[sizeof(buf) - 1] = 0;
         if (char* at = strchr(buf, '@')) { s_parkFrame = atol(at + 1); *at = 0; }
         int n = sscanf(buf, "%f,%f,%f,%f,%f", &pv[0], &pv[1], &pv[2], &pv[3], &pv[4]);
-        if (n < 5) s_park = nullptr;  // malformed -> off
+        if (n < 5 || pv[4] <= 0.0f) s_park = nullptr;  // malformed, or altitude 0 (leave the camera to the game) -> off
     }
     if (s_park && !s_parked && static_cast<long>(frame) >= s_parkFrame) {
         s_parked = true;
