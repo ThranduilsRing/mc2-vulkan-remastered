@@ -65,6 +65,7 @@ Invalid values: clamped to safe range where applicable.
 | `aoStrength` | float | ≥0 | — | SSAO darkening strength (same gating) |
 | `aoBias` | float | ≥0 | — | SSAO depth bias (same gating) |
 | `mechSpecularStrength` | float | 0–4 | `MC2_MECH_SPECULAR_STRENGTH` | Mech Blinn specular strength (gate `MC2_MECH_SPECULAR_V1`, default-ON) |
+| `beamNightLightScale` | float | 0–4 | `MC2_BEAM_NIGHT_LIGHT` (dev) | Night-only multiplier on the terrain light cast along laser beams (1 = original, default 1.5; day is unchanged) |
 | `vfxLitStrength` | float | 0–1 | — | Per-mission lit-smoke strength (gate `MC2_VFX_LIT_PARTICLES` still controls whether lighting is applied at all) |
 | `terrainClassGrassGmRLo` | float | — | — | Terrain grass classifier: green-minus-red lower threshold |
 | `terrainClassGrassGmRHi` | float | — | — | Terrain grass classifier: green-minus-red upper threshold |
