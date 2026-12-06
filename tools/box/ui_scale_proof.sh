@@ -21,11 +21,12 @@ send "select lance" 2
 send "freeze_movers on" 2
 shot _hud
 if [ "$MODE" = clicks ]; then
-  for c in "button 5" "button 5 r 3" "button 5 l 3" "button 11 t 3" "minimap 0" "minimap 0 t 3" "roster 0" "roster 0 l 3"; do
+  for c in "button 5" "button 5 r 8" "button 5 l 8" "button 11 t 8" "minimap 0" "minimap 0 t 8" "roster 0" "roster 0 l 8"; do
     send "select lance" 1
     send "hudclick $c" 4
   done
   send "hudclick button 11" 4   # the SAVE button toggles pause
+  send "" 3
   shot _paused_by_click
   send toggle_pause 2
 else
@@ -33,6 +34,8 @@ else
   shot _pause
 fi
 sleep 1; kill -- -$G 2>/dev/null; wait $G 2>/dev/null
+# the harness copies back png/json/tsv only
+for f in "$OUT"/shots/*.tga; do [ -f "$f" ] && { python3 -c "import sys;from PIL import Image;Image.open(sys.argv[1]).save(sys.argv[2])" "$f" "${f%.tga}.png" 2>/dev/null || ffmpeg -loglevel error -y -i "$f" "${f%.tga}.png"; rm -f "$f"; }; done
 cp -f "$CMD.ack" "$OUT/ack_$TAG.txt" 2>/dev/null
 grep -a "UISCALE\|HUDSCALE\|hud_roundtrip\|hud_canvas" "$OUT/game_$TAG.log" | head -40
 ls "$OUT/shots" | grep -c "^$TAG"
