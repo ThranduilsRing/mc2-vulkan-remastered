@@ -24,19 +24,24 @@ seqcap() {   # seqcap <mission> <bookmark stem> <arm> <tag>
   python3 scripts/run_frame_sequence.py --mission $1 --bookmarks tests/visual/bookmarks/$2.json --exe "$I/mc2" --classic-assets \
     --frames 30 --drot 40 --size 1920x1080 $x --out-dir "$O/seq_$4_$3" > "$O/seq_$4_$3.log" 2>&1 || { echo "seq $4 $3 failed"; rc=1; }
 }
-if [ "${MODE:-proof}" = proof ]; then
-  for arm in old new; do
+if [ "${MODE:-proof}" = proof ]; then   # one row per STEP/ARM: gpu rows are capped at 30 min each
+  arm=${ARM:-new}
+  case ${STEP:-stills} in
+  stills)
     setbaked $arm
     cap mc2_10 shade_once_1_mc2_10 $arm night 3840x2160 --env-declare MC2_VEGETATION_CARDS=0
     cap mc2_01 mc2_01_shoreline $arm shore 3840x2160 --env-declare MC2_VEGETATION_CARDS=0
-    cap a_0_1 terrain_bake_look_a01 $arm cliff 3840x2160 --env-declare MC2_VEGETATION_CARDS=0
+    cap a_0_1 terrain_bake_look_a01 $arm cliff 3840x2160 --env-declare MC2_VEGETATION_CARDS=0;;
+  pans)
+    setbaked $arm
     seqcap a_0_1 terrain_bake_seq_low $arm low
-    seqcap mc2_10 terrain_bake_seq_night $arm night
-  done
-  setbaked nobake   # fallback: Slang shader, no baked set on the install
-  cap mc2_01 terrain_bake_look_mc01 nobake fallback 1920x1080 --env-declare MC2_VEGETATION_CARDS=0
-  cap mc2_01 terrain_bake_look_mc01 old fallback 1920x1080 --env-declare MC2_VEGETATION_CARDS=0
-  grep -a -c -i "error\|warn\|fail" "$O/fallback_nobake.log" "$O/fallback_old.log" "$O/night_new.log" > "$O/fallback_logcounts.txt"
+    seqcap mc2_10 terrain_bake_seq_night $arm night;;
+  fallback)   # Slang shader, no baked set on the install, vs the GLSL old arm
+    setbaked nobake
+    cap mc2_01 terrain_bake_look_mc01 nobake fallback 1920x1080 --env-declare MC2_VEGETATION_CARDS=0
+    cap mc2_01 terrain_bake_look_mc01 old fallback 1920x1080 --env-declare MC2_VEGETATION_CARDS=0
+    grep -a -c -i "error\|warn\|fail" "$O/fallback_nobake.log" "$O/fallback_old.log" > "$O/fallback_logcounts.txt";;
+  esac
 else
   for r in $(seq 1 ${REPS:-3}); do for arm in old new; do
     setbaked $arm
