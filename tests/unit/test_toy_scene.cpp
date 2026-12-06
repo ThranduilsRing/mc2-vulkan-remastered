@@ -92,4 +92,7 @@ TEST_CASE("mech loop keeps its radius, heads along the tangent, and wave phase s
     CHECK(wavePhaseSeconds(4, 8, 1.0f) == doctest::Approx(3.14159265f));
     CHECK(wavePhaseSeconds(8, 8, 1.0f) == doctest::Approx(0.f));   // steps wrap
     CHECK(wavePhaseSeconds(-1, 8, 1.0f) == wavePhaseSeconds(7, 8, 1.0f));
+    CHECK(wavePhaseFraction(0.5f, 1.0f) == doctest::Approx(3.14159265f));
+    CHECK(wavePhaseFraction(0.25f, 1.0f) == doctest::Approx(1.5707963f));
+    CHECK(wavePhaseFraction(1.0f, 1.0f) == doctest::Approx(0.f));
 }
