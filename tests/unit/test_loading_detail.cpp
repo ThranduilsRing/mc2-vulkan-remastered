@@ -30,6 +30,7 @@ TEST_CASE("load status: text per step, counts only where known, step changes dwe
     CHECK(statusText({Step::Shaders, 37, 108}) == "Preparing shaders for your graphics card (first time only)  37 / 108");
     CHECK(statusText({Step::Textures, 5, 0}) == "Loading textures");
     CHECK(statusText({Step::Shadows, 9, 4}) == "Preparing shadows  4 / 4");   // a count never reads past its total
+    CHECK(statusText({Step::Sky, 0, 0}) == "Loading sky");
     CHECK(stepForPhase("terrain_objects_ready") == Step::Textures);
     CHECK(stepForPhase("render_prewarm_ready") == Step::None);
 

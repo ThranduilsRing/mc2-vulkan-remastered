@@ -13,7 +13,7 @@
 
 namespace mc2::load {
 
-enum class Step : std::uint8_t { None, Shaders, Textures, Terrain, Shadows, Models, Count };
+enum class Step : std::uint8_t { None, Shaders, Textures, Terrain, Shadows, Models, Sky, Count };
 
 struct StatusSnapshot {
     Step step = Step::None;
@@ -60,6 +60,7 @@ inline std::string statusText(const StatusSnapshot& s) {
         case Step::Terrain: base = "Building terrain"; break;
         case Step::Shadows: base = "Preparing shadows"; break;
         case Step::Models: base = "Preparing models"; break;
+        case Step::Sky: base = "Loading sky"; break;
         default: return {};
     }
     std::string out = base;

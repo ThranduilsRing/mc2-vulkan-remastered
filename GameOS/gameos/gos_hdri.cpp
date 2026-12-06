@@ -26,6 +26,7 @@
 #include "Gates/render_options.h"
 #include "mc2fmt.h"
 #include "sim_overlap.h"
+#include "gos_render.h"   // graphics::pump_loading_events
 #include "prewarm.h"
 #include <tracy/Tracy.hpp>
 
@@ -241,7 +242,7 @@ bool decodeHdriSource(mc2::czstring path, float* sunAz, bool* sunValid, HdriCpuI
             if (sunValid) *sunValid = valid;
         };
     });
-    mc2::prewarm::finish(job);
+    mc2::prewarm::finish(job, graphics::pump_loading_events);   // the 16K sky decode is about a second: the loading screen keeps presenting
     MC2_DIAGFE(stderr, "[HDRI_SKY v1] decoded=%d path=%s\n", ready, path ? path : "");
     return ready;
 }

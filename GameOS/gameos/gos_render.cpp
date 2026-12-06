@@ -145,7 +145,17 @@ void loading_work(const std::function<void()>& work)
 }
 
 static LoadPresentStats s_loadPresents;
-void note_loading_present() { s_loadPresents.presented(SDL_GetTicks(), s_loadPumps.phase); }
+void note_loading_present()
+{
+    const Uint64 now = SDL_GetTicks();
+    const Uint64 gap = s_loadPresents.last ? now - s_loadPresents.last : 0;
+    if (gap >= 1000)   // what the screen was blocked on: the longest own-time load scope that ended inside the gap
+        mc2::fmt::print_out("[LOAD_GAP v1] gap_ms={} phase={} longest_scope={} scope_ms={}\n", gap, s_loadPumps.phase,
+            mc2::load::g_gapCulprit.name.empty() ? std::string_view("none") : mc2::load::g_gapCulprit.name, mc2::load::g_gapCulprit.ns / 1000000);
+    mc2::load::g_gapCulprit = {};
+    mc2::load::g_lastPresentNs = mc2::load::clockNs();
+    s_loadPresents.presented(now, s_loadPumps.phase);
+}
 
 void loading_live_tick()
 {
@@ -158,9 +168,17 @@ void loading_live_tick()
 
 std::string_view loading_phase() { return s_loadPumps.phase; }
 
+// The scope/file-open checkpoint: events only. A scope can end inside the GPU submit lock (waitIdle's gpuwait scope), where a redraw
+// would deadlock on it, so only the explicit pump_loading_events() call sites between steps may redraw.
+static void loading_scope_checkpoint()
+{
+    s_lastLoadPumpMs.store(SDL_GetTicks(), std::memory_order_relaxed);
+    pump_window_events();
+}
+
 void begin_loading_events()
 {
-    mc2::load::checkpoint = pump_loading_events;
+    mc2::load::checkpoint = loading_scope_checkpoint;
     s_loadPumps.begin(SDL_GetTicks());   // a mission load holds the hang dump off through its checkpoints (s_lastLoadPumpMs), not g_openLoads
     s_loadPresents.begin(SDL_GetTicks());
     mc2::load::setStatus(mc2::load::Step::None);
@@ -187,6 +205,10 @@ void pump_loading_events()
 {
     s_lastLoadPumpMs.store(SDL_GetTicks(), std::memory_order_relaxed);
     pump_window_events();
+    // Every load checkpoint (each load scope's end and the explicit pumps between steps) also keeps the loading screen presenting; the redraw
+    // caps its own rate, so a dense run of checkpoints costs nothing.
+    if (SDL_GetCurrentThreadID() == g_window_thread && !s_loadPumps.phase.empty() && !SmokeMode::state().headless && mc2::gate::get<"MC2_LOADING_LIVE">())
+        redraw_loading_screen();
 }
 
 void pump_window_events()
