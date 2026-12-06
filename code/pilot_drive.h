@@ -23,6 +23,7 @@ unsigned long maskDrawFlags(const BattleMech* m, unsigned long drawFlags);   // 
 bool possessing();                    // a mech is under pilot control right now (the option on and a mech taken)
 void setMenuOpen(bool open);       // the in-mission menu (pause) is open: the pilot yields keys, mouse and screen
 bool menuOpen();
+bool commandKeyPasses(bool isEscape);   // a stock command-table key reaches the tactical handler: all in tactical view, only Esc (the menu) in a pilot view, all while the menu is open
 bool commandKeyPasses(bool isEscape);   // a stock command-table key reaches the tactical handler: always in tactical view, only Esc (the menu) in a pilot view, everything while the menu is open
 bool hidesGui();                   // pilot view owns the screen: the tactical GUI and command bar are hidden
 void drawHud(GameTacMap* radarSource = nullptr);                       // screen-space reticle, target bracket and readouts (call from the mission GUI render)
