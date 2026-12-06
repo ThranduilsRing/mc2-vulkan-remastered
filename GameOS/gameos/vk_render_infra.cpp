@@ -335,7 +335,8 @@ void init(VkDevice device, VkPhysicalDevice physical, uint32_t extKey) {
 }
 void saveCache() { auto& s=state(); std::lock_guard lock(s.mutex); saveLocked(s); }
 VkPipelineCache cacheHandle() { return state().cache; }
-void shutdown() { auto& s=state();
+void dumpPipelineBinds();
+void shutdown() { dumpPipelineBinds(); auto& s=state();
     {   // a worker may still be inside vkCreate*Pipelines with s.cache: the cache goes only once every compile returned
         std::unique_lock lock(s.mutex); s.compileIdle.wait(lock,[&]{ return s.compiling==0; });
         saveLocked(s); if(s.cache) vkDestroyPipelineCache(s.dev,s.cache,nullptr); s.cache=VK_NULL_HANDLE;
@@ -540,6 +541,7 @@ struct Recipe {
     // Specialization constants per stage (kept for the Wireframe twin: the fill pipeline's constants, re-wired by wire()).
     std::vector<std::vector<VkSpecializationMapEntry>> specMaps; std::vector<std::vector<unsigned char>> specBytes; std::vector<VkSpecializationInfo> specs;
     VkPipeline line=VK_NULL_HANDLE;   // Wireframe twin (scene debug view), built lazily by wireframeTwin()
+    std::string diagName; uint64_t binds=0, firstBindFrame=0;   // MC2_DIAG_VERBOSE bind counter (name = shader paths)
     bool wireLogged=false, wireFailed=false;   // MC2_DIAG_VERBOSE report once per pipeline; a failed line pipeline is not retried
     uint64_t hash=0;
     void stage(VkPipelineShaderStageCreateInfo info) {
@@ -771,13 +773,13 @@ struct CreationFeedback {
         chain[i]={VK_STRUCTURE_TYPE_PIPELINE_CREATION_FEEDBACK_CREATE_INFO,ci.pNext,&pipeline[i],count,stages[i].data()};
         ci.pNext=&chain[i];
     }
-    void report(const char* kind,uint32_t n,uint64_t frame) const {
+    void report(const char* kind,uint32_t n,uint64_t frame,uint64_t baseToken) const {
         const std::string loading(::graphics::loading_phase());
         const char* phase=loading.empty()?::graphics::current_main_phase():loading.c_str();
         for(uint32_t i=0;i<n;++i) {
             const bool valid=(pipeline[i].flags&VK_PIPELINE_CREATION_FEEDBACK_VALID_BIT)!=0, hit=(pipeline[i].flags&VK_PIPELINE_CREATION_FEEDBACK_APPLICATION_PIPELINE_CACHE_HIT_BIT)!=0;
             std::string perStage; for(const auto& f:stages[i]) { char t[24]; std::snprintf(t,sizeof t,"%s%.2f",perStage.empty()?"":",",f.duration/1e6); perStage+=t; }
-            std::fprintf(stderr,"[VK_PIPE_FB v1] kind=%s name=%s ms=%.3f hit=%d valid=%d stages_ms=%s phase=%s frame=%llu\n",kind,names[i].c_str(),pipeline[i].duration/1e6,hit?1:0,valid?1:0,
+            std::fprintf(stderr,"[VK_PIPE_FB v1] seq=%llu kind=%s name=%s ms=%.3f hit=%d valid=%d stages_ms=%s phase=%s frame=%llu\n",static_cast<unsigned long long>(baseToken+1+i),kind,names[i].c_str(),pipeline[i].duration/1e6,hit?1:0,valid?1:0,
                 perStage.c_str(),phase,static_cast<unsigned long long>(frame));
         }
     }
@@ -804,10 +806,10 @@ VkResult graphics(VkDevice dev,VkPipelineCache,uint32_t n,const VkGraphicsPipeli
     VkResult result;
     ::graphics::loading_work([&] { result=vkCreateGraphicsPipelines(dev,cache,n,info,allocator,out); });
     lock.lock(); if(--s.compiling==0) s.compileIdle.notify_all();
-    if(feedback) { feedback->report("graphics",n,frame); for(uint32_t i=0;i<n;++i) updated[i].pNext=callerNext[i]; }   // the recipe below captures the caller's chain, not the feedback struct
+    if(feedback) { feedback->report("graphics",n,frame,nextPipelineToken); for(uint32_t i=0;i<n;++i) updated[i].pNext=callerNext[i]; }   // the recipe below captures the caller's chain, not the feedback struct
     if(result!=VK_SUCCESS) { for(uint32_t i=0;i<n;++i) if(out[i]) { vkDestroyPipeline(dev,out[i],allocator); out[i]=VK_NULL_HANDLE; } }
     const double ms=std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-begin).count(); s.creationMs+=ms; s.creations+=n; s.dirty=true; mc2_hitch2::stats().pipelineCreates.fetch_add(n,std::memory_order_relaxed);
-    for(uint32_t i=0;i<n;++i) if(out[i]) { auto r=std::make_unique<Recipe>(); r->original=out[i]; r->capture(info[i]); breadcrumb("pipeline","graphics",r->hash,VK_NULL_HANDLE,frame); const uint64_t token=++nextPipelineToken; pipelineTokens()[out[i]]=token; recipes()[token]=std::move(r); }
+    for(uint32_t i=0;i<n;++i) if(out[i]) { auto r=std::make_unique<Recipe>(); r->original=out[i]; if(feedback) r->diagName=feedback->names[i]; r->capture(info[i]); breadcrumb("pipeline","graphics",r->hash,VK_NULL_HANDLE,frame); const uint64_t token=++nextPipelineToken; pipelineTokens()[out[i]]=token; recipes()[token]=std::move(r); }
     if (mc2::gate::get<"MC2_DIAG_VERBOSE">()) mc2::fmt::print_err("[VK_PIPELINE_CREATE v1] kind=graphics count={:d} ms={:.3f} frame={:d}\n",mc2::fmt::as_u32(n),ms,mc2::fmt::as_u64(frame));
     return result;
 }
@@ -827,10 +829,10 @@ VkResult compute(VkDevice dev,VkPipelineCache,uint32_t n,const VkComputePipeline
     VkResult result;
     ::graphics::loading_work([&] { result=vkCreateComputePipelines(dev,cache,n,info,allocator,out); });
     lock.lock(); if(--s.compiling==0) s.compileIdle.notify_all();
-    if(feedback) { feedback->report("compute",n,frame); for(uint32_t i=0;i<n;++i) updated[i].pNext=callerNext[i]; }
+    if(feedback) { feedback->report("compute",n,frame,nextPipelineToken); for(uint32_t i=0;i<n;++i) updated[i].pNext=callerNext[i]; }
     if(result!=VK_SUCCESS) { for(uint32_t i=0;i<n;++i) if(out[i]) { vkDestroyPipeline(dev,out[i],allocator); out[i]=VK_NULL_HANDLE; } }
     const double ms=std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-begin).count(); s.creationMs+=ms; s.creations+=n; s.dirty=true; mc2_hitch2::stats().pipelineCreates.fetch_add(n,std::memory_order_relaxed);
-    for(uint32_t i=0;i<n;++i) if(out[i]) { auto r=std::make_unique<Recipe>(); r->original=out[i]; r->isCompute=true; r->c=info[i]; r->stage(info[i].stage); if(info[i].pNext) r->reloadable=false; breadcrumb("pipeline","compute",r->hash,VK_NULL_HANDLE,frame); const uint64_t token=++nextPipelineToken; pipelineTokens()[out[i]]=token; recipes()[token]=std::move(r); }
+    for(uint32_t i=0;i<n;++i) if(out[i]) { auto r=std::make_unique<Recipe>(); r->original=out[i]; if(feedback) r->diagName=feedback->names[i]; r->isCompute=true; r->c=info[i]; r->stage(info[i].stage); if(info[i].pNext) r->reloadable=false; breadcrumb("pipeline","compute",r->hash,VK_NULL_HANDLE,frame); const uint64_t token=++nextPipelineToken; pipelineTokens()[out[i]]=token; recipes()[token]=std::move(r); }
     if (mc2::gate::get<"MC2_DIAG_VERBOSE">()) mc2::fmt::print_err("[VK_PIPELINE_CREATE v1] kind=compute count={:d} ms={:.3f} frame={:d}\n",mc2::fmt::as_u32(n),ms,mc2::fmt::as_u64(frame)); return result;
 }
 void setSceneViewport(VkCommandBuffer cb, uint32_t w, uint32_t h) {
@@ -843,7 +845,7 @@ void bind(VkCommandBuffer cb,VkPipelineBindPoint point,VkPipeline pipeline) {
     // Scene debug view Wireframe: a scene pipeline binds its line-fill twin (built from the recipe on first use).
     const VkPipeline bound = point==VK_PIPELINE_BIND_POINT_GRAPHICS && RenderCore::sceneDebugView().mode==RenderCore::ViewMode::Wireframe ? wireframeTwin(pipeline) : pipeline;
     auto& s=state(); std::lock_guard lock(s.mutex); auto it=pipelineTokens().find(pipeline);
-    if(it!=pipelineTokens().end()) { const auto& [handle,token]=*it; breadcrumb("bind","pipeline",recipes().at(token)->hash); }
+    if(it!=pipelineTokens().end()) { const auto& [handle,token]=*it; auto& rec=*recipes().at(token); breadcrumb("bind","pipeline",rec.hash); if(!rec.binds++) rec.firstBindFrame=g_mc2RenderFrame; }
     vkCmdBindPipeline(cb,point,bound);
 }
 VkPipeline wireframeTwin(VkPipeline fill) {
@@ -882,8 +884,15 @@ VkPipeline currentPipeline(uint64_t token) {
     if(it==recipes().end()) return VK_NULL_HANDLE;
     const auto& [key,recipe]=*it; return recipe->original;
 }
+// MC2_DIAG_VERBOSE: one [VK_PIPE_BINDS v1] row per pipeline at destruction/shutdown (seq joins the [VK_PIPE_FB v1] creation row).
+static void dumpBindRow(uint64_t seq,const Recipe& r) {
+    if(!mc2::gate::get<"MC2_DIAG_VERBOSE">()) return;
+    std::fprintf(stderr,"[VK_PIPE_BINDS v1] seq=%llu name=%s binds=%llu first_frame=%u\n",static_cast<unsigned long long>(seq),r.diagName.empty()?"?":r.diagName.c_str(),static_cast<unsigned long long>(r.binds),r.firstBindFrame);
+}
+void dumpPipelineBinds() { std::lock_guard lock(state().mutex); for(const auto& [token,r]:recipes()) dumpBindRow(token,*r); }
 void destroyOwnedPipeline(uint64_t token) {
     auto& s=state(); std::lock_guard lock(s.mutex); auto it=recipes().find(token); if(it==recipes().end()) return;
+    dumpBindRow(token,*it->second);
     const auto& [key,recipe]=*it; const auto pipeline=recipe->original;
     if(recipe->line) getOrCreateEngineVulkanContext().retire(RetiredPipeline(s.dev,recipe->line));   // Wireframe twin: a frame may still bind it
     pipelineTokens().erase(pipeline); recipes().erase(it); vkDestroyPipeline(s.dev,pipeline,nullptr);
