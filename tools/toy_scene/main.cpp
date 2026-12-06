@@ -35,6 +35,7 @@
 #include "mclib/camera.h"
 #include "mclib/mover_lamps.h"
 #include "mclib/cone_glow.h"
+#include "code/render_view.h"
 #include "mclib/spotlight_diag.h"
 #include "mclib/terrain_normal_load.h"
 #include "mclib/terrain.h"
@@ -927,6 +928,7 @@ int main(int argc, char** argv) {
         if (headless && msSince(start) > 60000) { std::fprintf(stderr, "toy_scene FAIL: %s (frame %u)\n", "if (headless && msSince(start) > 60000", g_mc2RenderFrame); ok = false; break; }
         ++g_mc2RenderFrame;
         ++turn;
+        mc2::render_view::stagingClock().turn = static_cast<int32_t>(turn);   // the clock the cone glow flush compares its queue against
         GuiRuntime::NewFrame();
         if (options.ui) {
             ImGui::SetNextWindowPos(ImVec2(16, 16), ImGuiCond_FirstUseEver);
@@ -1106,6 +1108,14 @@ int main(int argc, char** argv) {
             lamps.update(glowView, preset->night, preset->nightFactor, options.glow, frameOne || g_mc2RenderFrame == unsigned(options.captureAt));
         }
         if (frameOne) std::printf("toy_scene step lamps-updated\n");
+        if (options.glow && preset->night && g_mc2RenderFrame == unsigned(options.captureAt)) {   // what the cone glow queued for the additive batch
+            mc2_cone_glow::FlushFrame();
+            auto& subs = mc2::renderSubmissions();
+            long glowNodes = 0, glowVerts = 0;
+            for (long n = 0; n < subs.nextAvailableVertexNode; ++n)
+                if (subs.masterVertexNodes[n].flags & MC2_ISSPOTLGT) { ++glowNodes; glowVerts += subs.masterVertexNodes[n].currentVertex - subs.masterVertexNodes[n].vertices; }
+            std::printf("toy_scene cone glow batch: active=%d nodes=%ld verts=%ld turn=%ld\n", subs.active() ? 1 : 0, glowNodes, glowVerts, turn);
+        }
         gos_terrain_lighting::PackAndDispatch();
         if (frameOne) std::printf("toy_scene step packed\n");
         for (const auto& instance : casters) batcher.submitCachedInstance(instance);
