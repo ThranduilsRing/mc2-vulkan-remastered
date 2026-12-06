@@ -255,6 +255,7 @@ class ControlGui
 		void	toggleDefaultSpeed( );
 		void	toggleJump( );
 		bool	getJump( );
+		bool	probeRect( const char* kind, int index, long out[4] );   // dev channel: authored rect of a HUD element (button|minimap|roster)
 		bool	getWalk( );
 		bool	getRun( );
 		void	toggleGuard( );
