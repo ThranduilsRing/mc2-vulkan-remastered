@@ -267,7 +267,17 @@ void simTickBegin() {
 	if (g.mech && g.view != View::Tactical) {
 		const Aim aim = traceAim(g.mech, 1500.0f);
 		g.aimValid = aim.valid; g.aimPoint = aim.point; g.aimTarget = aim.target; g.aimMeters = aim.meters;
-		if (g.tick % 25 == 0) mc2::fmt::print_out("[PILOT v1] aim valid={} target={} dist={:.0f}m frac={:.2f}\n", aim.valid, aim.target ? aim.target->getPartId() : 0, aim.meters, aim.heightFrac);
+		if (g.tick % 25 == 0) {
+				float nearest = -1.0f; int enemies = 0;
+				for (long i = 0, n = ObjectManager->getNumMovers(); i < n; ++i) {
+					MoverPtr o = ObjectManager->getMover(i);
+					if (!o || o == g.mech || o->isDestroyed() || !o->isEnemy(g.mech->getTeam())) continue;
+					++enemies;
+					const float dm = glm::length(glm::vec2(o->getPosition().x - g.mech->getPosition().x, o->getPosition().y - g.mech->getPosition().y)) / worldUnitsPerMeter;
+					if (nearest < 0.0f || dm < nearest) nearest = dm;
+				}
+				mc2::fmt::print_out("[PILOT v1] aim valid={} target={} dist={:.0f}m frac={:.2f} pitch={:.1f} enemies={} nearest={:.0f}m\n", aim.valid, aim.target ? aim.target->getPartId() : 0, aim.meters, aim.heightFrac, g.state.aimPitchDeg, enemies, nearest);
+			}
 		if (aim.valid) fireHeld(g.mech, aim);
 	}
 	if (g.mech)
