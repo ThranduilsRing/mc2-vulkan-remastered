@@ -615,6 +615,7 @@ bool parseArgs(int argc, char** argv, Options& o) {
 }
 
 int main(int argc, char** argv) {
+    std::setvbuf(stdout, nullptr, _IOLBF, 0);   // a crash must not eat the diagnostics
     const auto start = std::chrono::steady_clock::now();
     Options options;
     if (!parseArgs(argc, argv, options)) {
@@ -850,7 +851,7 @@ int main(int argc, char** argv) {
             if (event.type == SDL_EVENT_QUIT || event.type == SDL_EVENT_WINDOW_CLOSE_REQUESTED) running = false;
         }
         if (!running) break;
-        if (headless && msSince(start) > 60000) { ok = false; break; }
+        if (headless && msSince(start) > 60000) { std::fprintf(stderr, "toy_scene FAIL: %s (frame %u)\n", "if (headless && msSince(start) > 60000", g_mc2RenderFrame); ok = false; break; }
         ++g_mc2RenderFrame;
         ++turn;
         GuiRuntime::NewFrame();
@@ -1058,10 +1059,10 @@ int main(int argc, char** argv) {
                         terrain.shorelineOn ? 1 : 0, terrain.shorelineWaterElev, terrain.shorelineTime, terrain.shorelineStrength,
                         terrain.shorelineFoamStrength, terrain.shorelineWetRun, terrain.shorelineFoamRun, terrain.shorelineEdgeJitter);
         if (options.debugView != -2) gos_SetTerrainDebugMode(float(options.debugView));
-        if (!mc2_vk_terrain_island_run_feed(1280, 720, &terrain)) { ok = false; break; }
+        if (!mc2_vk_terrain_island_run_feed(1280, 720, &terrain)) { std::fprintf(stderr, "toy_scene FAIL: %s (frame %u)\n", "if (!mc2_vk_terrain_island_run_feed(1280, 720, &terrain)", g_mc2RenderFrame); ok = false; break; }
         post->markTerrainDrawn();
-        if (!mc2_vk_color_prop_island_run(1280, 720)) { ok = false; break; }
-        if (mechSubmitted && !mc2_vk_mech_island_run(1280, 720)) { ok = false; break; }
+        if (!mc2_vk_color_prop_island_run(1280, 720)) { std::fprintf(stderr, "toy_scene FAIL: %s (frame %u)\n", "if (!mc2_vk_color_prop_island_run(1280, 720)", g_mc2RenderFrame); ok = false; break; }
+        if (mechSubmitted && !mc2_vk_mech_island_run(1280, 720)) { std::fprintf(stderr, "toy_scene FAIL: %s (frame %u)\n", "if (mechSubmitted && !mc2_vk_mech_island_run(1280, 720)", g_mc2RenderFrame); ok = false; break; }
         if (!water.recipes.empty() && !water.draw(vpMc2, glm::vec3(view.eye[0], view.eye[1], view.eye[2]), lightDir, waterClock)) {
             std::fprintf(stderr, "toy_scene water pass failed\n");
             ok = false;
@@ -1072,7 +1073,7 @@ int main(int argc, char** argv) {
         post->endScene();
         GuiRuntime::Render();
         present.setCaptureFrame(g_mc2RenderFrame, 0);
-        if (!present.presentFrame(1280, 720, screenshot != nullptr)) { ok = false; break; }
+        if (!present.presentFrame(1280, 720, screenshot != nullptr)) { std::fprintf(stderr, "toy_scene FAIL: %s (frame %u)\n", "if (!present.presentFrame(1280, 720, screenshot != nullptr)", g_mc2RenderFrame); ok = false; break; }
         if (g_mc2RenderFrame == 1) {
             std::printf("toy_scene startup_scene_ms=%.3f scene_ready=true device_ms=%.0f assets_ms=%.0f\n", msSince(start), deviceMs, assetsMs);
             std::fflush(stdout);
