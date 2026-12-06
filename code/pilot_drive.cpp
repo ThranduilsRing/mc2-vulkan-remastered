@@ -451,7 +451,28 @@ bool hidesGui() { return g.mech && g.view != View::Tactical; }
 View view() { return g.view; }
 unsigned long maskDrawFlags(const BattleMech* m, unsigned long f) { return (isPossessed(m) && hidesGui()) ? (f & ~0x07ul) : f; }   // DRAW_BARS | DRAW_TEXT | DRAW_BRACKETS (mclib/appear.h)
 
+// The session holds raw object pointers across frames. A new mission, a load, or a removed mech leaves them dangling, so every entry point
+// first drops them when the mech is no longer in the object manager's list or the mission clock went backwards (a new mission started).
+void validateSession() {
+	static float s_lastTime = 0.0f;
+	bool inList = false;
+	const bool relInList = [&] {
+		if (!g.relMech) return true;
+		for (int i = 0; ObjectManager && i < ObjectManager->numMechs; ++i) if (ObjectManager->getMech(i) == g.relMech) return true;
+		return false;
+	}();
+	if (g.mech) for (int i = 0; ObjectManager && i < ObjectManager->numMechs; ++i) if (ObjectManager->getMech(i) == g.mech) { inList = true; break; }
+	const bool stale = sessionStale(g.mech != nullptr, inList, scenarioTime, s_lastTime) || !relInList;
+	s_lastTime = scenarioTime;
+	if (!stale) return;
+	mc2::fmt::print_out("[PILOT v1] tick={} event=session_reset\n", g.tick);
+	const long keepTick = g.tick;
+	g = Session{};
+	g.tick = keepTick;
+}
+
 void sampleFrameInput() {
+	validateSession();
 	if (!enabled() || !userInput) return;
 	{   // frame cost per view: wall time between render frames, averaged over 120-frame windows
 		static auto s_prev = std::chrono::steady_clock::now();
@@ -552,6 +573,7 @@ void possess(BattleMech* m) {
 
 void simTickBegin() {
 	if (!enabled()) return;
+	validateSession();
 	++g.tick;
 	{   // The tick's whole pilot input in one value: live (journaled while a replay records) or read back from the journal.
 		TickInput t;
@@ -727,6 +749,7 @@ DriveOut driveStep(float turnRate, float torsoLimit, float torsoRate, float tors
 }
 
 void updateCamera(GameCamera& cam) {
+	validateSession();
 	gos::visual_capture::gameOwnsCamera = g.mech && g.view != View::Tactical;
 	if (g.recenter && (!g.mech || g.view == View::Tactical)) { cam.setPosition(g.recenterPos, false); g.recenter = false; }   // back to the tactical view over the mech
 	if (!g.mech || g.view == View::Tactical) return;
@@ -783,6 +806,7 @@ void updateCamera(GameCamera& cam) {
 
 // Screen-space pilot HUD (ImGui foreground list): reticle with a cannot-bear state, target bracket + range, speed/throttle, heat, armour.
 void drawHud(GameTacMap* radarSource) {
+	validateSession();
 	if (enabled() && !g.mech && ImGui::GetCurrentContext()) {   // pilot mode took: say so until a mech is possessed (first minute of the session)
 		static double s_first = -1.0;
 		if (s_first < 0.0) s_first = ImGui::GetTime();

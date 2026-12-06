@@ -190,3 +190,10 @@ TEST_CASE("pilot gait follows the actual ground speed: a mech that wants to move
 	CHECK(gestureFor(kGestureReverse, true) == kGestureStanding);
 	CHECK(gestureFor(kGestureRunning, false) == kGestureRunning);
 }
+
+TEST_CASE("pilot session goes stale when its mech is gone or a new mission starts") {
+	CHECK_FALSE(sessionStale(true, true, 10.0f, 9.0f));
+	CHECK(sessionStale(true, false, 10.0f, 9.0f));      // the mech was removed
+	CHECK(sessionStale(false, false, 1.0f, 300.0f));    // mission clock restarted: a new mission or a load
+	CHECK_FALSE(sessionStale(false, false, 10.0f, 9.0f));
+}
