@@ -6,6 +6,8 @@ data/art/ui/<sheet>/ (manifest.json). A sheet that lists "hires": 4 is re-packed
 every one of those files exists, else from the 1x widgets. This tool produces the x4 files: for each manifest widget it takes the
 same padded box as tools/ui_art_split.py, scaled by 4, from the 4x sheet, and composites it over black exactly as the 1x widgets
 were made (the stock RGB is premultiplied by alpha; the engine re-derives the matte from the value in clearMenuMatte).
+The 4x sheets also carry their own alpha (clean silhouettes, translucent plates), so the PNGs are RGBA: RGB as above, A = the source alpha.
+clearMenuMatte treats texels with alpha >= 250 as solid chrome (black hazard stripes stay opaque) and keeps the value key for the translucent plates.
 
   py -3 tools/ui_menu_hires_cut.py --sheets <dir with mcl_mm_N.tga at 4x> --out <dir> [--check-against <stock sheet dir>]
 
@@ -47,20 +49,21 @@ def cut(sheets_dir: str, out_dir: str, manifest_path: str = os.path.join(UI, "ma
         if big.size != (sw * K, shh * K):
             raise SystemExit(f"{key}: sheet is {big.size}, want {(sw * K, shh * K)} (exact {K}x)")
         rgb = over_black(big)
+        alpha = np.asarray(big.convert("RGBA"))[..., 3]
         for name, ent in sorted(sh["widgets"].items()):
             x, y, w, h = ent["rect"]
             x0, y0, x1, y1 = padded(x, y, w, h, sw, shh, pad)
-            crop = rgb[y0 * K:y1 * K, x0 * K:x1 * K]
+            crop = np.dstack([rgb[y0 * K:y1 * K, x0 * K:x1 * K], alpha[y0 * K:y1 * K, x0 * K:x1 * K]])
             os.makedirs(out_dir, exist_ok=True)
             path = os.path.join(out_dir, name + ".png")
-            Image.fromarray(crop, "RGB").save(path, format="PNG", optimize=False, compress_level=9)
+            Image.fromarray(crop, "RGBA").save(path, format="PNG", optimize=False, compress_level=9)
             written.append((key, name, path))
     return written
 
 
 def check(written, stock_dir=None):
     for key, name, path in written:
-        new = Image.open(path)
+        new = Image.open(path).convert("RGB")
         old = Image.open(os.path.join(UI, key, name + ".png")).convert("RGB")
         down = np.asarray(new.resize(old.size, Image.BOX)).astype(int)
         diff = np.abs(down - np.asarray(old).astype(int)).mean()

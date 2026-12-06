@@ -179,6 +179,7 @@ std::shared_ptr<const Bytes> uiChromeSheetBytes(mc2::czstring path, std::string_
         ui_chrome::Sheet hi = *sheet;
         hi.scale = hi.hires;
         hi.hiresSet = true;
+        hi.rgba = true;   // the hires widgets carry the source alpha (see clearMenuMatte)
         if (ui_chrome::composeSheet(hi, loader, packed, &err)) {
             packedOk = true;
             if (firstTime("hires:" + key))
