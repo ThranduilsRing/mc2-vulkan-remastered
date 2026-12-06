@@ -10,7 +10,7 @@
 
 namespace mc2::gate::detail {
 
-inline constexpr std::size_t kGateCount = 412;
+inline constexpr std::size_t kGateCount = 413;
 
 inline constexpr IndexEntry kIndex[kGateCount] = {
     {"MC2_ABL_ARG_GUARD", Kind::Bool, Rule::Lead1, {}},
@@ -288,6 +288,7 @@ inline constexpr IndexEntry kIndex[kGateCount] = {
     {"MC2_SMOKE_ACTIVE", Kind::Bool, Rule::Lead0, {}},
     {"MC2_SMOKE_FIXED_TIMESTEP", Kind::Bool, Rule::Presence, {}},
     {"MC2_SMOKE_FREEZE_ANIM", Kind::Bool, Rule::Lead0, {}},
+    {"MC2_SMOKE_MISSION_HOLD_SECS", Kind::Int, Rule::Prefix, {}},
     {"MC2_SMOKE_MODE", Kind::Bool, Rule::Presence, {}},
     {"MC2_SMOKE_SEED", Kind::String, Rule::Std, {}},
     {"MC2_SNAPSHOT_MECH_EXTRACT", Kind::Bool, Rule::Lead0, {}},
