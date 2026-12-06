@@ -80,7 +80,9 @@ inline Step stepForPhase(std::string_view phase) {
     if (phase == "terrain_ready" || phase == "mission_support_ready" || phase == "actor_spawn_ready" || phase == "texture_prewarm_ready")
         return Step::Models;
     if (phase == "terrain_objects_ready") return Step::Textures;
-    if (phase == "gpu_finalize_ready") return Step::Shaders;
+    // The shader step is claimed only by a pipeline that is really being created (with its count): a warm load's cache hits must not
+    // read "first time only".
+    if (phase == "gpu_finalize_ready") return Step::Models;
     return Step::None;
 }
 
