@@ -552,7 +552,8 @@ for row in "${ROWS[@]}"; do
     screen:*)    sc=${row#screen:}; cmd="python3 scripts/screen_shot.py --screen $sc --exe $I/mc2 --out-dir $(fresh $OUT/$name)" ;;
     bm:*)        bmn=${row#bm:}; bmb=${bmn#*=}; bmn=${bmn%%=*}; cmd="mkdir -p tests/visual/bookmarks && printf %s '$bmb' | base64 -d > tests/visual/bookmarks/$bmn.json" ;;   # an owner bookmark file shipped from the PC with the row
     capture:*)   rw=""; rr=${row}; case $rr in *@*x*) w=${rr##*@}; rr=${rr%@*}; rw="--env-declare MC2_WIDTH=${w%x*} --env-declare MC2_HEIGHT=${w#*x}";; esac
-                 IFS=: read -r _ m b <<< "$rr"; cmd="python3 scripts/run_visual_capture.py --mission $m --bookmarks tests/visual/bookmarks/$b.json --exe $I/mc2 --classic-assets $rw --out-dir $(fresh $OUT/$name)" ;;
+                 IFS=: read -r _ m b cev <<< "$rr"; for kv in ${cev//+/ }; do rw="$rw --env-declare $kv"; done   # optional 4th field NAME=VALUE[+NAME=VALUE]
+                 cmd="python3 scripts/run_visual_capture.py --mission $m --bookmarks tests/visual/bookmarks/$b.json --exe $I/mc2 --classic-assets $rw --out-dir $(fresh $OUT/$name)" ;;
     seq:*)       rw=""; rr=${row}; case $rr in *@*x*) w=${rr##*@}; rr=${rr%@*}; rw="--size $w";; esac
                  IFS=: read -r _ m b sn sp <<< "$rr"; sq="--frames ${sn:-30}"; [ -z "$sp" ] || sq="$sq --drot ${sp%%,*}"; case $sp in *,*) sq="$sq --dpos ${sp#*,}";; esac
                  cmd="python3 scripts/run_frame_sequence.py --mission $m --bookmarks tests/visual/bookmarks/$b.json --exe $I/mc2 --classic-assets $sq $rw --out-dir $(fresh $OUT/$name)" ;;
