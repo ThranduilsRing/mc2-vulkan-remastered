@@ -47,6 +47,13 @@ if [ "${MODE:-proof}" = proof ]; then   # one row per STEP/ARM: gpu rows are cap
       cap mc2_01 terrain_bake_cement_mc01 $arm cem01 1920x1080 --env-declare MC2_VEGETATION_CARDS=0
       cap mc2_10 terrain_bake_cement_mc10 $arm cem10 1920x1080 --env-declare MC2_VEGETATION_CARDS=0
     done;;
+  full)   # merge-B proof: one arm (ARM=old|nobake|new) over airport, runway, shoreline, grass/dirt look, cliff
+    setbaked $arm
+    cap mc2_01 terrain_bake_cement_mc01 $arm cem01 1920x1080 --env-declare MC2_VEGETATION_CARDS=0
+    cap mc2_10 terrain_bake_cement_mc10 $arm cem10 1920x1080 --env-declare MC2_VEGETATION_CARDS=0
+    cap mc2_01 mc2_01_shoreline $arm shore 1920x1080 --env-declare MC2_VEGETATION_CARDS=0
+    cap mc2_01 terrain_bake_look_mc01 $arm look01 1920x1080 --env-declare MC2_VEGETATION_CARDS=0
+    cap a_0_1 terrain_bake_look_a01 $arm cliff 1920x1080 --env-declare MC2_VEGETATION_CARDS=0;;
   shoreab)   # shoreline old vs Slang no-bake
     setbaked nobake
     cap mc2_01 mc2_01_shoreline nobake shore 1920x1080 --env-declare MC2_VEGETATION_CARDS=0
