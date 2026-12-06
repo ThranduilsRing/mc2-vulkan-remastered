@@ -38,11 +38,11 @@ TEST_CASE("beam geometry: soft caps, tint gradient, indices in range") {
     const float a[3] = {1, 1, 1}, b[3] = {1, 0, 0};
     Geometry g{};
     build(g, edge, a, b);
-    CHECK(g.color[0][3] == 0.0f);
+    CHECK(g.color[0][3] == 1.0f);
     CHECK(g.color[2][3] == 1.0f);
     CHECK(g.color[4][3] == 1.0f);
     CHECK(g.color[6][3] == 0.0f);
-    CHECK(g.uv[2][0] == doctest::Approx(4.0f));     // the cap is one beam width long
+    CHECK(g.uv[2][0] == doctest::Approx(0.4f));     // the muzzle cap is a tenth of a beam width
     CHECK(g.uv[6][0] == doctest::Approx(100.0f));
     CHECK(g.color[6][1] == doctest::Approx(0.0f));  // end tint reached at the end
     CHECK(g.uv[1][1] > 0.99f);
