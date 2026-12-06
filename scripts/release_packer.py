@@ -138,8 +138,10 @@ def engine_uses_sand_layer(repo: Path = REPO) -> bool:
     if forced in ("0", "1"):
         return forced == "1"
     import subprocess
-    found = subprocess.run(["git", "-C", str(repo), "grep", "-q", "-I", "beach_sand_normal", "HEAD", "--",
-                            ".", ":!scripts", ":!tests", ":!docs", ":!.claude"], capture_output=True)
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    import console_child
+    found = console_child.run_console(subprocess.run, ["git", "-C", str(repo), "grep", "-q", "-I", "beach_sand_normal", "HEAD", "--",
+                                                       ".", ":!scripts", ":!tests", ":!docs", ":!.claude"], capture_output=True)
     return found.returncode == 0
 
 

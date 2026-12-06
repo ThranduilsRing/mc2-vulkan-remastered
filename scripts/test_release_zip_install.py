@@ -119,6 +119,15 @@ def write_install_guide(zip_dir: Path, template: Path, output: Path) -> None:
                              for member in package.infolist() if not member.is_dir())
     download_gb = sum(download.values()) / 1e9
     installed_gb = sum(installed.values()) / 1e9
+    # The base game alone (what a player without the optional campaigns needs): its zips and the files they extract.
+    base_installed = {}
+    for archive in archives:
+        if archive.name not in optional_names:
+            with zipfile.ZipFile(archive) as package:
+                base_installed.update((member.filename.casefold(), member.file_size)
+                                      for member in package.infolist() if not member.is_dir())
+    base_download_gb = sum(size for name, size in download.items() if name not in optional_names) / 1e9
+    base_installed_gb = sum(base_installed.values()) / 1e9
     tokens = {
         '@ZIP_COUNT@': str(len(archives)),
         '@ZIP_LIST@': '\n'.join(
@@ -130,10 +139,17 @@ def write_install_guide(zip_dir: Path, template: Path, output: Path) -> None:
         '@DOWNLOAD_GB@': f'{download_gb:.1f}',
         '@INSTALLED_GB@': f'{installed_gb:.1f}',
         '@FREE_GB@': str(math.ceil(download_gb + installed_gb)),
+        '@BASE_FREE_GB@': str(math.ceil(base_download_gb + base_installed_gb)),
+        '@BASE_DOWNLOAD_GB@': f'{base_download_gb:.1f}',
+        '@BASE_INSTALLED_GB@': f'{base_installed_gb:.1f}',
     }
     guide = template.read_text(encoding='utf-8')
     for token, value in tokens.items():
         guide = guide.replace(token, value)
+    if template.name == 'INSTALL.txt':
+        bad = sorted({c for c in guide if ord(c) > 126 or (ord(c) < 32 and c not in '\r\n\t')})
+        if bad:
+            raise ValueError(f'INSTALL.txt must be plain ASCII (Notepad on older Windows shows other characters as garbage); found {bad!r}')
     output.write_text(guide, encoding='utf-8')
 
 # ---------------------------------------------------------------------------
