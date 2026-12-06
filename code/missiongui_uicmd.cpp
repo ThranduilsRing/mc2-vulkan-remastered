@@ -15,7 +15,7 @@
 
 // `drag <fx0> <fy0> <fx1> <fy1>` (fractions of the drawable): a scripted left-button drag fed through the real
 // doDrag path (synthetic raw mouse + button status), one step per frame. Dev/test channel only.
-namespace { struct UwDragScript { int step = 0; float x0 = 0, y0 = 0, x1 = 0, y1 = 0; } g_uwDrag; }
+namespace { struct UwDragScript { int step = 0; float x0 = 0, y0 = 0, x1 = 0, y1 = 0; char tag[48] = "uwdrag"; } g_uwDrag; }
 
 extern std::atomic<uint32_t> g_mc2FrameCounter;
 
@@ -161,6 +161,8 @@ void MissionInterfaceManager::processUiCommandChannel()
 		gos_TestSetRawMouse(mx * dw, my * dh);
 		const int status = (s <= 2) ? KEY_FREE : (s == 3) ? KEY_PRESSED : (s <= 12) ? KEY_HELD : (s == 13) ? KEY_RELEASED : KEY_FREE;
 		gos_TestSetLeftButton(status);
+		if (s == 9) gos_dev_shell::scheduleScreenshot((std::string(g_uwDrag.tag) + "_mid").c_str());
+		if (s == 16) gos_dev_shell::scheduleScreenshot((std::string(g_uwDrag.tag) + "_post").c_str());
 		if (s == 9 || s == 13 || s == 15) {
 			Stuff::Vector4D ds; glm::vec3 o = dragStart;
 			eye->projectForScreenXY(o, ds);
@@ -168,7 +170,7 @@ void MissionInterfaceManager::processUiCommandChannel()
 				mc2::fmt::as_i32(s), mc2::fmt::as_i32(Environment.drawableWidth), mc2::fmt::as_i32(Environment.drawableHeight),
 				g_uwDrag.x0 * dw, g_uwDrag.y0 * dh, mx * dw, my * dh, mc2::fmt::as_i32(isDragging ? 1 : 0), ds.x, ds.y, dragEnd.x, dragEnd.y);
 		}
-		if (s == 15) {
+		if (s == 17) {
 			int sel = 0, tot = 0;
 			for (long i = 0; i < ObjectManager->getNumMovers(); i++) {
 				GameObjectPtr m = ObjectManager->getMover(i);
@@ -504,7 +506,7 @@ bool MissionInterfaceManager::uiCmdWorld(UiCmdCtx& c)
 	else if (line.compare(0, 5, "drag ") == 0) {
 		float a = 0, b = 0, c2 = 0, d = 0;
 		if (std::sscanf(line.c_str() + 5, "%f %f %f %f", &a, &b, &c2, &d) != 4) { note = "drag <fx0> <fy0> <fx1> <fy1>"; }
-		else { g_uwDrag.x0 = a; g_uwDrag.y0 = b; g_uwDrag.x1 = c2; g_uwDrag.y1 = d; g_uwDrag.step = 1; result = "ok"; }
+		else { g_uwDrag.x0 = a; g_uwDrag.y0 = b; g_uwDrag.x1 = c2; g_uwDrag.y1 = d; g_uwDrag.step = 1; result = "ok"; const char* tg = std::strrchr(line.c_str(), 0x20); if (tg && tg[1] && !std::strchr(tg + 1, 0x2e) && std::isalpha(static_cast<unsigned char>(tg[1]))) std::snprintf(g_uwDrag.tag, sizeof g_uwDrag.tag, "%s", tg + 1); }
 	}
 	else if (line.compare(0, 6, "hover ") == 0) {
 		// hover <partId>: park the raw cursor on that object (hover tooltip proof).
