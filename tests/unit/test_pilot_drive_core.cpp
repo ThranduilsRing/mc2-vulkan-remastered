@@ -93,3 +93,15 @@ TEST_CASE("pilot tick journal encodes and decodes every field bit-exact") {
 	CHECK_FALSE(decodeTick("zz"));
 	CHECK(encodeTick(*decodeTick(encodeTick(t))) == encodeTick(t));
 }
+
+TEST_CASE("pilot jump goal follows the heading, stops at the aim, and backs off water") {
+	float gx = 0, gy = 0;
+	auto all = [](float, float) { return true; };
+	CHECK(pickJumpGoal(0, 0, 0, 1, 100, -1, 20, all, gx, gy)); CHECK(gx == 0.0f); CHECK(gy == doctest::Approx(100));   // no aim: full range
+	CHECK(pickJumpGoal(0, 0, 1, 0, 100, 60, 20, all, gx, gy)); CHECK(gx == doctest::Approx(60));                        // aim nearer than range
+	CHECK(pickJumpGoal(0, 0, 1, 0, 100, 5, 20, all, gx, gy)); CHECK(gx == doctest::Approx(20));                         // never under the minimum hop
+	auto dry = [](float x, float) { return x < 70.0f; };
+	CHECK(pickJumpGoal(0, 0, 1, 0, 100, -1, 20, dry, gx, gy)); CHECK(gx < 70.0f); CHECK(gx > 50.0f);                   // water ahead: shorter hop
+	auto none = [](float, float) { return false; };
+	CHECK_FALSE(pickJumpGoal(0, 0, 1, 0, 100, -1, 20, none, gx, gy));
+}

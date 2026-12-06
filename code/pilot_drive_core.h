@@ -100,4 +100,18 @@ inline Output step(State& s, const Input& in, const Chassis& c, float dt) {
 	return o;
 }
 
+// Jump goal for the pilot's jump key: along the torso heading (hx,hy unit), as far as the reticle ray when it is nearer than the
+// jump range, at least minWU away. The distance shrinks by a tenth until the cell is passable; false when nothing in reach is.
+template <class Passable>
+inline bool pickJumpGoal(float px, float py, float hx, float hy, float rangeWU, float aimDistWU, float minWU, Passable passable, float& gx, float& gy) {
+	float d = rangeWU;
+	if (aimDistWU >= 0.0f && aimDistWU < d) d = aimDistWU;
+	if (d < minWU) d = std::min(minWU, rangeWU);
+	for (int i = 0; i < 12 && d >= minWU; ++i, d *= 0.9f) {
+		gx = px + hx * d; gy = py + hy * d;
+		if (passable(gx, gy)) return true;
+	}
+	return false;
+}
+
 }  // namespace mc2::pilot

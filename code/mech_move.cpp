@@ -758,6 +758,18 @@ bool BattleMech::updatePilotMovement (void) {
 
 	pilot->pausePath();
 	DistanceToWaypoint = 9999.0;
+	if (mc2::pilot::takeJumpRequest(this) && canJump() && !inJump) {
+		float gx = 0.0f, gy = 0.0f;
+		if (mc2::pilot::pickJump(this, gx, gy)) {   // the stock jump: updateJump() flies it and handles the landing
+			jumpGoal = glm::vec3(gx, gy, land->getTerrainElevation(glm::vec3(gx, gy, 0.0f)));
+			appearance->setJumpParameters(jumpGoal);
+			control.settings.mech.gestureGoal = 6;
+			control.settings.mech.throttle = 100;
+			control.settings.mech.rotate = 0.0f;
+			inJump = true;
+			return true;
+		}
+	}
 	const long ton = tonnage >= 110.0f ? 109 : (tonnage >= 0.0f ? static_cast<long>(tonnage) : 0);
 	const mc2::pilot::DriveOut out = mc2::pilot::driveStep(tonnageTurnRate[ton], static_cast<float>(dynamics.max.mech.torsoYaw),
 		static_cast<float>(dynamics.max.mech.torsoYawRate), -torsoRotation, canRun(), frameLength);   // the core's +1 is left, the model's torsoRotation is the opposite sign

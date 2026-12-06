@@ -6,6 +6,7 @@
 #include "objmgr_walk_ns.h"
 #include "../mclib/sim_overlap.h"
 #include "impact_presentation.h"
+#include "pilot_drive.h"
 
 
 //---------------------------------------------------------------------------
@@ -770,7 +771,7 @@ void GameObjectManager::updateAppearancesOnly( bool terrain, bool movers, bool o
 					presentationPose(mechs[i], pos, rot); }
 					{
 					int teamID = mechs[i]->getTeamId();
-					mechs[i]->getAppearance()->setObjectParameters(pos,rot,mechs[i]->drawFlags,teamID,Team::getRelation(teamID, Team::home->getId())); }
+					mechs[i]->getAppearance()->setObjectParameters(pos,rot,mc2::pilot::maskDrawFlags(mechs[i], mechs[i]->drawFlags),teamID,Team::getRelation(teamID, Team::home->getId())); }
 					{
 					inView = mechs[i]->getAppearance()->recalcBounds();
                     if (inView) ++moversInView; else ++moversOffscreen;

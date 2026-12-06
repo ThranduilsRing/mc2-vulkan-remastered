@@ -1478,8 +1478,18 @@ TEST_CASE("render option keys are unique and findable") {
     CHECK(mo::find("NotAnOption") == nullptr);
     CHECK(mo::find("cpuphongretire") == mo::find("CpuPhongRetire"));   // keys are case-insensitive like options.cfg
     CHECK(mo::find("PostCAS") != mo::find("PostCASSharpness"));
-    CHECK(mo::kOptionCount == 49);
+    CHECK(mo::kOptionCount == 50);
 }
+TEST_CASE("Pilot mode option defaults off and an old options.cfg without the key keeps it off") {
+    namespace mo = mc2::options;
+    mo::RenderOptions loaded{};
+    CHECK_FALSE(loaded.pilotMode);
+    CHECK(mo::cfg::loadFromText(loaded, "[MechCommander2]\nb RtSunShadows = TRUE\n") == 1);
+    CHECK_FALSE(loaded.pilotMode);
+    CHECK(mo::cfg::loadFromText(loaded, "[MechCommander2]\nb PilotMode = TRUE\n") == 1);
+    CHECK(loaded.pilotMode);
+}
+
 
 TEST_CASE("RT sun shadows default on and the player can persist Off") {
     namespace mo = mc2::options;
