@@ -171,7 +171,8 @@ PLAYER_PATH_GLOBS = ("code/mainmenu*", "code/mc2movie*", "code/loadscreen*", "co
 
 
 #: Diffs that can break the Mission Editor build (nightly otherwise): its sources, shared engine headers, the platform layer and CMake.
-EDITOR_BUILD_GLOBS = ("editor/*",)
+# gameos_editor compiles most of GameOS/gameos (minus gos_render.cpp), so a new cross-file reference there breaks EditRel's link (be97f8ad3).
+EDITOR_BUILD_GLOBS = ("editor/*", "gameos/gameos/*", "platform/*", "rendercore/*", "guiruntime/*", "editorbridge/*", "cmakelists.txt", "cmake/*")
 
 
 def editor_build_required(paths):
