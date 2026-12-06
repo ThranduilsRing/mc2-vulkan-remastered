@@ -393,7 +393,8 @@ void updateCamera(GameCamera& cam) {
 	bool pin = false;
 	if (g.view == View::Chase) {
 		const float horiz = (kChaseBackMeters + kChaseAheadMeters) * wupm;
-		const float eyeH = kChaseEyeMeters * wupm;
+		const float lift = std::max(0.0f, mp.z - land->getTerrainElevation(mp));   // a jumping mech climbs out of the frame: the eye rises with it
+		const float eyeH = kChaseEyeMeters * wupm + lift;
 		rot.x = glm::degrees(std::atan2(eyeH, horiz)) - g.state.aimPitchDeg;
 		rot.z = std::sqrt(horiz * horiz + eyeH * eyeH);
 		focus.x += look.x * kChaseAheadMeters * wupm;
