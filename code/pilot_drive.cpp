@@ -723,6 +723,26 @@ void drawHud() {
 		line2({c.x - r * 0.7f, c.y - r * 0.7f}, {c.x + r * 0.7f, c.y + r * 0.7f}, bad, 3.0f * u);
 		text(ImVec2(c.x - 44.0f * u, c.y + r + arm + 4.0f * u), bad, g.shutdown ? "SHUTDOWN" : "CANNOT BEAR");
 	}
+	{   // range ticks round the ring, and a ready pip per weapon group (lit = every member recycled and working, amber = recycling, dim = empty group)
+		for (int k = 0; k < 12; ++k) {
+			const float an = k * 0.5235988f, c0 = std::cos(an), s0 = std::sin(an), len = (k % 3 == 0) ? 7.0f : 4.0f;
+			dl->AddLine(ImVec2(c.x + c0 * (r + 2.0f * u), c.y + s0 * (r + 2.0f * u)), ImVec2(c.x + c0 * (r + 2.0f * u + len * u), c.y + s0 * (r + 2.0f * u + len * u)), col, 1.5f * u);
+		}
+		for (int q = 0; q < kNumGroups; ++q) {
+			int members = 0, ready = 0;
+			for (int i = 0; i < g.groups.n; ++i) {
+				if (!(g.groups.mask[i] & (1u << q))) continue;
+				++members;
+				const long w = g.mech->numOther + i;
+				if (g.mech->inventory[w].disabled || !g.mech->inventory[w].health) continue;
+				if (g.mech->inventory[w].readyTime - scenarioTime <= 0.0f) ++ready;
+			}
+			const ImU32 pc = members == 0 ? IM_COL32(60, 70, 62, 160) : ready == members ? IM_COL32(90, 240, 120, 245) : IM_COL32(240, 170, 50, 235);
+			const ImVec2 p0(c.x + r + arm + 10.0f * u, c.y - 22.0f * u + q * 12.0f * u);
+			dl->AddRectFilled(p0, ImVec2(p0.x + 9.0f * u, p0.y + 9.0f * u), pc);
+			dl->AddRect(p0, ImVec2(p0.x + 9.0f * u, p0.y + 9.0f * u), IM_COL32(0, 0, 0, 220), 0.0f, 0, 1.0f * u);
+		}
+	}
 	{   // torso-vs-legs indicator: the legs point up, the torso needle swings by the twist angle (limit ticks at the chassis limit)
 		const ImVec2 ic(vp->Pos.x + W * 0.5f, vp->Pos.y + H - 300.0f * u);   // above the radar slot
 		const float ir = 38.0f * u, lim = glm::radians(g.torsoLimitDeg), tw = glm::radians(g.state.torsoDeg);
@@ -802,6 +822,10 @@ void drawHud() {
 	std::snprintf(val, sizeof(val), "%.0f%%", armorMax > 0.0f ? 100.0f * armor / armorMax : 0.0f);
 	bar(by + 30.0f * u, armorMax > 0.0f ? armor / armorMax : 0.0f, IM_COL32(120, 220, 120, 200), "ARMOR", val);
 	if (!g.shutdown && hf > 0.8f) text(ImVec2(hx, by - 20.0f * u), IM_COL32(255, 80, 50, 240), "HEAT WARNING");
+	{   // Jump jets: the sim has no fuel or recharge model (a hop is allowed whenever the mech can jump and is not already in the air), so the gauge shows availability only.
+		const bool jets = g.mech->canJump(), air = g.mech->inJump;
+		text(ImVec2(hx, by + 60.0f * u), !jets ? IM_COL32(120, 130, 120, 200) : air ? IM_COL32(240, 170, 50, 240) : IM_COL32(90, 240, 120, 240), !jets ? "JUMP  NO JETS" : air ? "JUMP  IN FLIGHT" : "JUMP  READY  (J)");
+	}
 	const char* vn = g.view == View::Cockpit ? "COCKPIT" : "CHASE";
 	text(ImVec2(bx, by + 30.0f * u), IM_COL32(150, 255, 170, 230), vn);
 	// Weapon list, right side: per weapon the group marks (1-4, C = chain), name, ammo, recycle bar, and whether it reaches the reticle point.
