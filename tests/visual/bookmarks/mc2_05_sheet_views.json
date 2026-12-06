@@ -1,0 +1,71 @@
+{
+  "schema_v": 1,
+  "mission": "mc2_05",
+  "_note": "night-lights-fix-1 sheet views: owner bookmark, owner low angle, searchlight site low, mechs low",
+  "bookmarks": [
+    {
+      "name": "owner",
+      "pos": [
+        442.513,
+        82.7969,
+        241.5765
+      ],
+      "rot": -145.25,
+      "proj": 57.3438,
+      "alt": 3276.478,
+      "covers": [
+        "night lights",
+        "mechs",
+        "searchlight site"
+      ]
+    },
+    {
+      "name": "owner_low",
+      "pos": [
+        442.513,
+        82.7969,
+        241.5765
+      ],
+      "rot": -145.25,
+      "proj": 8.0,
+      "alt": 900.0,
+      "covers": [
+        "night lights",
+        "mechs",
+        "searchlight site"
+      ]
+    },
+    {
+      "name": "low_searchlight_site",
+      "pos": [
+        4958.4277,
+        -3623.5823,
+        242.7574
+      ],
+      "rot": -151.9577,
+      "proj": 6,
+      "alt": 1000,
+      "covers": [
+        "night lights",
+        "mechs",
+        "searchlight site"
+      ]
+    },
+    {
+      "name": "low_mechs",
+      "pos": [
+        6410.0181,
+        -5617.7993,
+        241.5898
+      ],
+      "rot": -127,
+      "proj": 3.5,
+      "alt": 378.4261,
+      "covers": [
+        "night lights",
+        "mechs",
+        "searchlight site"
+      ]
+    }
+  ]
+}

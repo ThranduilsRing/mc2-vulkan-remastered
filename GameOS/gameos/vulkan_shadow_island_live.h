@@ -200,7 +200,8 @@ int mc2_color_prop_island_get_light_feed(Mc2ColorPropLightFeed* out);
 int mc2_vk_shadow_island_enabled();
 // Fit and record one D16 map from current-frame mover bounds.
 void mc2_vk_shadow_island_run_movers(const float cameraRows[16], const float sun[3],
-                                    const void* instances, unsigned int instanceCount);
+                                    const void* instances, unsigned int instanceCount,
+                                    const void* buildingLeaves, unsigned int buildingCount);
 // Submit recorded bake and mover work on the engine queue before receivers.
 void mc2_vk_shadow_island_submit_frame();
 // Current-frame D16 mover image; the debug array view aliases that image.

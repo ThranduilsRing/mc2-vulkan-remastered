@@ -51,6 +51,35 @@ TEST_CASE("PackPoolLightType round-trips through the shader decode") {
     CHECK(mc2localshadow::kMoverLampBit == gos_terrain_lighting::kPoolMoverLampBit);
 }
 
+TEST_CASE("the aim residual refines the packed aim to a fraction of a degree and never reads as a mover") {
+    // lpa_spotAimFine, mirrored.
+    const auto fine = [](uint32_t p, float res, float out[3]) {
+        const uint32_t n = static_cast<uint32_t>(res * 4194304.0f + 0.5f);
+        const float u = (static_cast<float>((p >> 8) & 255u) + static_cast<float>(n >> 10) / 1023.0f - 0.5f) * (2.0f / 255.0f) - 1.0f;
+        const float v = (static_cast<float>((p >> 16) & 255u) + static_cast<float>(n & 1023u) / 1023.0f - 0.5f) * (2.0f / 255.0f) - 1.0f;
+        float x = u, y = v, z = 1.0f - std::fabs(u) - std::fabs(v);
+        if (z < 0.0f) { const float ox = x; x = (1.0f - std::fabs(y)) * (x >= 0 ? 1.0f : -1.0f); y = (1.0f - std::fabs(ox)) * (y >= 0 ? 1.0f : -1.0f); }
+        const float l = std::sqrt(x * x + y * y + z * z);
+        out[0] = x / l; out[1] = y / l; out[2] = z / l;
+    };
+    // A sweep: the decoded aim follows the true aim within 0.05 deg at every step (the packed byte alone steps ~0.7 deg).
+    float worstFine = 0.0f, worstCoarse = 0.0f;
+    for (int i = 0; i < 2000; ++i) {
+        const float yaw = 0.000314159f * static_cast<float>(i), pitch = -0.3f - 0.07f * std::sin(yaw * 3.0f);
+        const float in[3] = {std::cos(pitch) * std::sin(yaw), std::cos(pitch) * std::cos(yaw), std::sin(pitch)};
+        const uint32_t p = PackPoolLightType(1u, in[0], in[1], in[2], 0.8f, 0u);
+        const float res = gos_terrain_lighting::PackAimResidual(in[0], in[1], in[2]);
+        CHECK(res < 0.25f);
+        float f[3], c[3];
+        fine(p, res, f);
+        mc2localshadow::decodeAim(p, c);
+        worstFine = std::fmax(worstFine, angleDeg(in, f));
+        worstCoarse = std::fmax(worstCoarse, angleDeg(in, c));
+    }
+    CHECK(worstFine < 0.05f);
+    CHECK(worstCoarse > worstFine);
+}
+
 TEST_CASE("selectTiles keeps static lamps in their tile and never bakes mover lamps") {
     for (auto& t : mc2localshadow::g_tiles) t = mc2localshadow::Tile{};
     std::vector<GpuTerrainLight> lights{lamp(0, 0, 0, 0, -1, false), lamp(50, 0, 0, 0, -1, false), lamp(20, 20, 1, 0, -0.2f, true)};
@@ -70,6 +99,44 @@ TEST_CASE("selectTiles keeps static lamps in their tile and never bakes mover la
     CHECK(mc2localshadow::g_tiles[moverTile].mover == 1u);
     CHECK(moverTile != tile[0]);
     CHECK(moverTile != tile[1]);
+}
+
+TEST_CASE("selectTiles gives building lamps a fair share against nearer mech lamps and keeps a mech lamp in its tile") {
+    using mc2localshadow::kTiles;
+    using mc2localshadow::kMaxMoverTiles;
+    const auto tileOf = [](const GpuTerrainLight& l) { return static_cast<int>((l.lightType >> 4) & 15u) - 1; };
+    const auto count = [&](const std::vector<GpuTerrainLight>& ls, bool mover) {
+        uint32_t n = 0;
+        for (const auto& l : ls)
+            if (tileOf(l) >= 0 && ((l.lightType & mc2localshadow::kMoverLampBit) != 0u) == mover) ++n;
+        return n;
+    };
+    // Eight mech lamps near the camera, eight building lamps farther out: each class holds half the atlas.
+    for (auto& t : mc2localshadow::g_tiles) t = mc2localshadow::Tile{};
+    std::vector<GpuTerrainLight> lights;
+    for (int i = 0; i < 8; ++i) lights.push_back(lamp(static_cast<float>(i * 20), 10, 0, 0, -1, true));
+    for (int i = 0; i < 8; ++i) lights.push_back(lamp(static_cast<float>(i * 100), 400, 0, 0, -1, false));
+    mc2localshadow::selectTiles(std::span(lights), 0.0f, 0.0f, true);
+    CHECK(count(lights, true) == kMaxMoverTiles);
+    CHECK(count(lights, false) == kTiles - kMaxMoverTiles);
+    for (int i = 0; i < 8; ++i) CHECK((tileOf(lights[i]) >= 0) == (i < static_cast<int>(kMaxMoverTiles)));   // the nearest mech lamps win
+
+    // Next frame the mech lamps walked a little and the list order changed: each keeps the tile it held.
+    std::vector<GpuTerrainLight> next;
+    for (int i = 7; i >= 0; --i) next.push_back(lamp(static_cast<float>(i * 20) + 0.7f, 10.4f, 0, 0, -1, true));
+    for (int i = 0; i < 8; ++i) next.push_back(lamp(static_cast<float>(i * 100), 400, 0, 0, -1, false));
+    mc2localshadow::selectTiles(std::span(next), 0.0f, 0.0f, true);
+    for (int i = 0; i < static_cast<int>(kMaxMoverTiles); ++i) CHECK(tileOf(next[7 - i]) == tileOf(lights[i]));
+    for (int i = 8; i < 16; ++i) CHECK(tileOf(next[i]) == tileOf(lights[i]));
+
+    // Too few building lamps near: the mech lamps take the tiles the building lamps leave free.
+    for (auto& t : mc2localshadow::g_tiles) t = mc2localshadow::Tile{};
+    std::vector<GpuTerrainLight> few;
+    for (int i = 0; i < 8; ++i) few.push_back(lamp(static_cast<float>(i * 20), 10, 0, 0, -1, true));
+    for (int i = 0; i < 2; ++i) few.push_back(lamp(static_cast<float>(i * 100), 400, 0, 0, -1, false));
+    mc2localshadow::selectTiles(std::span(few), 0.0f, 0.0f, true);
+    CHECK(count(few, false) == 2u);
+    CHECK(count(few, true) == kTiles - 2u);
 }
 
 TEST_CASE("selectTiles caps at kTiles nearest and clears when disabled") {
@@ -244,4 +311,14 @@ TEST_CASE("mover night shadow keeps a readable floor and leaves the day alone") 
     CHECK(moverNightFade(1.0f, 1.0f, 0.0f) == doctest::Approx(0.175f));
     CHECK(moverNightFade(1.0f, 0.0f, 0.0f) == doctest::Approx(0.25f));
     CHECK(moverNightFade(2.0f, 0.0f, 1.0f) == doctest::Approx(0.325f));
+}
+
+TEST_CASE("night moon shadow keeps only the named faint share of the day darkness") {
+    using namespace mc2_mission_light;
+    // Full night: the day floor 0.4 (60% darkening) keeps kNightMoonShadowStrength of it, for statics and movers alike.
+    const float floorNight = moverShadowFloor(0.4f, moonShadowFade(1.0f));
+    CHECK(1.0f - floorNight == doctest::Approx(0.6f * kNightMoonShadowStrength));
+    CHECK(kNightMoonShadowStrength <= 0.35f);                    // a faint hint, never a dark shape
+    CHECK(moonShadowFade(0.0f) == 0.0f);                          // day: the full shadow
+    CHECK(moonShadowFade(0.5f, 0.2f) == doctest::Approx(0.4f));   // evening blends linearly
 }

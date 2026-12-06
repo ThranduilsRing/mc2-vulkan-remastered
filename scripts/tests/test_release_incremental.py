@@ -1,0 +1,143 @@
+"""The incremental release cut: previous zips in, this build's engine over them, no tree models, campaigns repacked."""
+from __future__ import annotations
+
+import json
+import sys
+import zipfile
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "scripts"))
+
+import release_incremental as inc  # noqa: E402
+
+
+def make_zip(path: Path, files: dict[str, bytes]) -> None:
+    with zipfile.ZipFile(path, "w") as archive:
+        for name, data in files.items():
+            archive.writestr(name, data)
+
+
+def test_lane_keeps_previous_content_swaps_the_build_and_drops_trees_and_generated_files(tmp_path):
+    prior, engine = tmp_path / "prior", tmp_path / "engine"
+    prior.mkdir()
+    (engine / "shaders/vulkan").mkdir(parents=True)
+    (engine / "mc2.exe").write_bytes(b"new")
+    (engine / "crashpad_handler.exe").write_bytes(b"new-crash")
+    (engine / "shaders/vulkan/a.spv").write_bytes(b"new-spv")
+    make_zip(prior / "mc2-base-pt1.zip", {
+        "mc2.exe": b"old", "shaders/vulkan/old.spv": b"x", "data/missions/mc2_01.fit": b"fit",
+        "data/model_overrides/models.json": b"{}", "data/model_overrides/tree/tree.glb": b"glb",
+        "INSTALL.txt": b"old guide", "paks/loose.mc2pak": b"old pak", "paks/sound.mc2pak": b"sound"})
+    make_zip(prior / "mc2-campaigns-pt1.zip", {"mods/c/mod.json": b"{}", "mods/.release-campaigns.json": b"{}"})
+    inc.cmd_lane(type("A", (), {"prior": prior, "engine": engine, "lane": tmp_path / "lane", "camp": tmp_path / "camp"}))
+    lane = tmp_path / "lane"
+    assert (lane / "mc2.exe").read_bytes() == b"new"
+    assert (lane / "crashpad_handler.exe").read_bytes() == b"new-crash"
+    assert sorted(p.name for p in (lane / "shaders/vulkan").iterdir()) == ["a.spv"]
+    assert (lane / "data/missions/mc2_01.fit").is_file() and (lane / "paks/sound.mc2pak").is_file()
+    assert not (lane / "data/model_overrides/tree").exists()
+    assert not (lane / "INSTALL.txt").exists() and not (lane / "paks/loose.mc2pak").exists()
+    assert (tmp_path / "camp/mods/c/mod.json").is_file()
+
+
+def test_pack_campaigns_rewrites_the_catalogue_for_the_new_part_count(tmp_path):
+    camp = tmp_path / "camp"
+    (camp / "mods/c").mkdir(parents=True)
+    (camp / "mods/c/mod.json").write_text("{}")
+    (camp / "mods/.release-campaigns.json").write_text(json.dumps({"parts": 3, "campaigns": [], "packs": {}}))
+    paths = inc.pack_campaigns(camp, tmp_path / "out")
+    assert [p.name for p in paths] == ["mc2-campaigns-pt1.zip"]
+    with zipfile.ZipFile(paths[0]) as archive:
+        assert json.loads(archive.read(inc.CATALOGUE))["parts"] == 1
+        assert archive.namelist().count(inc.CATALOGUE) == 1
+
+
+def test_spv_manifest_parses_text_and_binary_mode_sha256sum_lines():
+    import test_release_zip_install as release
+    digest = "ab" * 32
+    text = f"{digest}  a.comp.spv\n{digest} *b.frag.spv\n"
+    assert release.parse_spv_manifest(text) == {"a.comp.spv": digest, "b.frag.spv": digest}
+
+
+def test_linux_install_notes_name_real_zips_pass_the_docs_check_and_mark_campaigns_optional(tmp_path):
+    import build_release_linux as linux
+    import check_release_docs as docs
+    out, stage = tmp_path / "zips", tmp_path / "stage"
+    out.mkdir()
+    stage.mkdir()
+    make_zip(out / "mc2-base-pt1.zip", {"data/a.txt": b"a", "mc2.exe": b"x"})
+    make_zip(out / "mc2-campaigns-pt1.zip", {"mods/c/mod.json": b"{}"})
+    linux.write_install_notes(stage, out, bundled=False)
+    text = (stage / "INSTALL-LINUX.txt").read_text(encoding="utf-8")
+    assert "@DATA_STEP@" not in text and "Optional" in text and "sha256sum -c" in text
+    assert docs.check_doc("INSTALL-LINUX.txt", text, docs.uploads(out), must_list=False) == []
+    # the repo template itself carries a token: it must never be the document the cut checks
+    template = (ROOT / "INSTALL-LINUX.txt").read_text(encoding="utf-8")
+    assert docs.check_doc("t", template, docs.uploads(out), must_list=False) == ["t: unrendered template token"]
+
+
+def test_verify_packs_accepts_the_recook_manifest_schema_with_no_loose_list_or_member_lists(tmp_path):
+    import hashlib
+    import test_release_zip_install as release
+    (tmp_path / "paks").mkdir()
+    (tmp_path / "mods").mkdir()
+    units = {}
+    for name in ("loose", "stock"):
+        path = tmp_path / "paks" / f"{name}.mc2pak"
+        make_zip(path, {"mc2pak.json": b"{}", "data/a.txt": b"a"})
+        units[f"paks/{name}.mc2pak"] = {"sha256": hashlib.sha256(path.read_bytes()).hexdigest(),
+                                        "bytes": path.stat().st_size, "files": 1}
+    (tmp_path / "paks/pack-manifest.json").write_text(json.dumps({"schema": "mc2-pack-manifest/2", "units": units}))
+    (tmp_path / "mods/.release-campaigns.json").write_text(json.dumps({"packs": {}, "campaigns": []}))
+    assert release.verify_packs(tmp_path) == []
+    units["paks/stock.mc2pak"]["bytes"] += 1
+    (tmp_path / "paks/pack-manifest.json").write_text(json.dumps({"units": units}))
+    assert release.verify_packs(tmp_path) == ["Pack size differs from deploy manifest: paks/stock.mc2pak"]
+
+
+def test_the_sand_layer_is_staged_sha_checked_and_required_only_when_the_engine_uses_it(tmp_path, monkeypatch):
+    import release_packer as packer
+    data = b"sand"
+    monkeypatch.setitem(packer.LATE_DATA, packer.SAND_LAYER, hashlib_sha(data))
+    late, stage = tmp_path / "late", tmp_path / "stage"
+    late.mkdir()
+    monkeypatch.setenv("MC2_RELEASE_SAND", "0")
+    inc.stage_late_data(stage, late)                                    # absent and unused: fine
+    assert not (stage / "gamedata" / packer.SAND_LAYER).exists()
+    monkeypatch.setenv("MC2_RELEASE_SAND", "1")
+    try:
+        inc.stage_late_data(stage, late)
+        raise AssertionError("a missing sand layer must fail when the engine uses it")
+    except SystemExit as exc:
+        assert "does not exist" in str(exc)
+    (late / "beach_sand_normal.ktx2").write_bytes(b"other")
+    try:
+        inc.stage_late_data(stage, late)
+        raise AssertionError("a wrong sand layer must fail")
+    except SystemExit as exc:
+        assert "not the accepted" in str(exc)
+    (late / "beach_sand_normal.ktx2").write_bytes(data)
+    inc.stage_late_data(stage, late)
+    assert (stage / "gamedata" / packer.SAND_LAYER).read_bytes() == data
+    assert packer.is_volatile(packer.SAND_LAYER) is False   # data/ is stable by default...
+    assert packer.is_volatile(packer.SAND_LAYER, tuple(packer.LATE_DATA))   # ...and pack_base flags it volatile
+
+
+def test_the_verifier_demands_the_sand_layer_with_its_sha_when_the_engine_uses_it(tmp_path, monkeypatch):
+    import release_packer as packer
+    import test_release_zip_install as release
+    monkeypatch.setenv("MC2_RELEASE_SAND", "1")
+    problems = [p for p in release.verify_tree(tmp_path) if "sand layer" in p]
+    assert problems and "missing" in problems[0]
+    target = tmp_path / packer.SAND_LAYER
+    target.parent.mkdir(parents=True)
+    target.write_bytes(b"wrong")
+    assert any("differs" in p for p in release.verify_tree(tmp_path) if "sand layer" in p)
+    monkeypatch.setenv("MC2_RELEASE_SAND", "0")
+    assert not [p for p in release.verify_tree(tmp_path) if "sand layer" in p]
+
+
+def hashlib_sha(data: bytes) -> str:
+    import hashlib
+    return hashlib.sha256(data).hexdigest()

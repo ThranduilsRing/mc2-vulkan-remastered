@@ -60,6 +60,7 @@
 #include "vk_vegetation_ground.h"
 #include "vk_rt_descriptors.h"
 #include "vk_rt_scene.h"
+#include "gos_terrain_lighting.h"
 #include "terrain_field_store.h"
 #include "vulkan_post_chain.h"
 
@@ -151,6 +152,57 @@ constexpr float kValleyNoiseScale = 900.0f;   // bank size (wu)
 constexpr float kValleyRelief = 90.0f;        // rolling of the lit top (wu)
 constexpr float kValleySoftTop = 60.0f;       // density ramp under the top (wu)
 
+// std140 POD of shaders/vulkan/include/fog_froxel.glsl FroxelParams.
+constexpr uint32_t kMaxShaftLights = 32;
+struct FroxelParams {
+    float invViewProj[16];
+    int32_t grid[4];
+    float medium[4];
+    int32_t shaft[4];                      // x = lights in shaftLights
+    uint32_t shaftLights[kMaxShaftLights];  // uvec4[8]
+};
+static_assert(sizeof(FroxelParams) == 240, "FroxelParams std140 offsets drifted");
+constexpr VkExtent3D kFroxelExtent{96, 54, 25};
+
+// The coned pool lights whose reach meets the view, nearest first: the composite integrates each one along every
+// pixel's ray, so the list is culled here to the four side planes of the frustum (column-major viewProj, world MC2
+// frame) and capped. Omni lights have no beam and are left to the receivers.
+uint32_t pickShaftLights(const float viewProj[16], const float eye[3], uint32_t out[kMaxShaftLights]) {
+    uint32_t count = 0;
+    const auto* pool = gos_terrain_lighting::GetLightPoolCpu(&count);
+    if (!pool) return 0;
+    float planes[4][4];
+    for (int p = 0; p < 4; ++p) {
+        const int row = p / 2;
+        const float sign = (p % 2) ? -1.0f : 1.0f;
+        float len = 0.0f;
+        for (int c = 0; c < 4; ++c) {
+            planes[p][c] = viewProj[c * 4 + 3] + sign * viewProj[c * 4 + row];
+            if (c < 3) len += planes[p][c] * planes[p][c];
+        }
+        len = std::sqrt(std::max(len, 1e-12f));
+        for (float& v : planes[p]) v /= len;
+    }
+    struct Cand { float d; uint32_t index; };
+    static std::vector<Cand> cands;   // render thread only; kept to avoid a per-frame allocation
+    cands.clear();
+    for (uint32_t i = 0; i < count; ++i) {
+        const auto& L = pool[i];
+        if ((L.lightType & 0xFu) == 0u || (L.lightType >> 24) == 0u || L.intensity <= 0.0f || L.farDistance <= 0.0f) continue;
+        bool inside = true;
+        for (const auto& pl : planes)
+            if (pl[0] * L.position[0] + pl[1] * L.position[1] + pl[2] * L.position[2] + pl[3] < -L.farDistance) { inside = false; break; }
+        if (!inside) continue;
+        const float dx = L.position[0] - eye[0], dy = L.position[1] - eye[1], dz = L.position[2] - eye[2];
+        cands.push_back({std::max(std::sqrt(dx * dx + dy * dy + dz * dz) - L.farDistance, 0.0f), i});
+    }
+    const size_t keep = std::min<size_t>(cands.size(), kMaxShaftLights);
+    std::partial_sort(cands.begin(), cands.begin() + keep, cands.end(),
+                      [](const Cand& a, const Cand& b) { return a.d < b.d; });
+    for (size_t k = 0; k < keep; ++k) out[k] = cands[k].index;
+    return static_cast<uint32_t>(keep);
+}
+
 } // namespace
 
 // Persistent state. Lazy init at the fog site; torn down by destroyFBOs (resize)
@@ -179,6 +231,10 @@ struct gosPostProcess::VkPostFogNative {
         VkCommandBuffer cbuf = VK_NULL_HANDLE;
         mc2vk::OwnedCommandPool cpool;   // per-frame-slot pool: vkResetCommandPool instead of per-cb reset
         mc2vk::OwnedBuffer edgeUbo, oobUbo, valleyUbo;
+        VkDescriptorSet froxelSet = VK_NULL_HANDLE;
+        mc2vk::OwnedBuffer froxelUbo;
+        mc2vk::OwnedImage froxels;
+        mc2vk::OwnedImageView froxelView;
         uint64_t ticket = 0;
     } frames[mc2vk::kMaxFramesInFlight];
 
@@ -196,6 +252,8 @@ struct gosPostProcess::VkPostFogNative {
     mc2vk::OwnedPipeline   oobPipe;
     mc2vk::OwnedShaderModule valleyFrag, valleySunFrag;
     mc2vk::OwnedPipeline   valleyPipe, valleySunPipe;
+    mc2vk::OwnedSampler froxelSampler;
+    mc2vk::OwnedPipeline froxelCompute, froxelComposite;
     mc2veg::GroundLighting groundLighting;   // set 1 of the valley fog: the terrain's frame UBO and live environment
     // VALLEY-FOG (ground-fog-4): the loaded mission's fog floor (TerrainFieldStore::fogFloor), re-uploaded when the height
     // field's version changes.
@@ -353,42 +411,70 @@ bool build_state(gosPostProcess::VkPostFogNative* s, int w, int h) {
     }
 
     // Descriptor layout / pool / 3 sets (subgraph interface: 0=sampler, 1=UBO, frag). VALLEY-FOG (ground-fog-4) adds
-    // 2 = the fog-floor SSBO and 3 = the terrain static-shadow mask copy; the edge/oob shaders read neither.
+    // 2 = the fog-floor SSBO and 3 = the terrain static-shadow mask copy.
+    // The froxel set uses binding 4 to write the grid and binding 5 to sample it.
     {
-        VkDescriptorSetLayoutBinding binds[5]{};
+        VkDescriptorSetLayoutBinding binds[7]{};
         binds[0].binding = 0; binds[0].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
         binds[0].descriptorCount = 1; binds[0].stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
         binds[1].binding = 1; binds[1].descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
-        binds[1].descriptorCount = 1; binds[1].stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
+        binds[1].descriptorCount = 1; binds[1].stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT | VK_SHADER_STAGE_COMPUTE_BIT;
         binds[2] = {2, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr};
         binds[3] = {3, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr};
-        binds[4] = {25, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr};
+        binds[4] = {4, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 1, VK_SHADER_STAGE_COMPUTE_BIT, nullptr};
+        binds[5] = {5, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr};
+        binds[6] = {25, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr};   // the valley fog's RT sun cache copy
         VkDescriptorSetLayoutCreateInfo lci{};
         lci.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO;
-        lci.bindingCount = 5; lci.pBindings = binds;
+        lci.bindingCount = 7; lci.pBindings = binds;
         if (!mc2vk::create(s->dsl, s->device, [&](VkDescriptorSetLayout* h) { r = vkCreateDescriptorSetLayout(s->device, &lci, nullptr, h); return r; })) {
             vlog("vkCreateDescriptorSetLayout failed (%d).", static_cast<int>(r)); return false;
         }
-        VkDescriptorPoolSize sizes[3]{};
-        sizes[0].type = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER; sizes[0].descriptorCount = 6 * mc2vk::kMaxFramesInFlight;
-        sizes[1].type = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;         sizes[1].descriptorCount = 6 * mc2vk::kMaxFramesInFlight;
-        sizes[2].type = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;         sizes[2].descriptorCount = 3 * mc2vk::kMaxFramesInFlight;
+        VkDescriptorPoolSize sizes[] = {
+            {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 12 * mc2vk::kMaxFramesInFlight},
+            {VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 8 * mc2vk::kMaxFramesInFlight},
+            {VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 4 * mc2vk::kMaxFramesInFlight},
+            {VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 4 * mc2vk::kMaxFramesInFlight},
+        };
         VkDescriptorPoolCreateInfo pci{};
         pci.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO;
-        pci.maxSets = 3 * mc2vk::kMaxFramesInFlight; pci.poolSizeCount = 3; pci.pPoolSizes = sizes;
+        pci.maxSets = 4 * mc2vk::kMaxFramesInFlight; pci.poolSizeCount = 4; pci.pPoolSizes = sizes;
         if (!mc2vk::create(s->pool, s->device, [&](VkDescriptorPool* h) { r = vkCreateDescriptorPool(s->device, &pci, nullptr, h); return r; })) {
             vlog("vkCreateDescriptorPool failed (%d).", static_cast<int>(r)); return false;
         }
     }
+    VkSamplerCreateInfo sampler{VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO};
+    sampler.magFilter = sampler.minFilter = VK_FILTER_LINEAR;
+    sampler.addressModeU = sampler.addressModeV = sampler.addressModeW = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
+    if (!mc2vk::create(s->froxelSampler, s->device, [&](VkSampler* h) { return vkCreateSampler(s->device, &sampler, nullptr, h); })) return false;
     for (auto& frame : s->frames) {
-        VkDescriptorSetLayout layouts[3] = { s->dsl.get(), s->dsl.get(), s->dsl.get() };
-        VkDescriptorSet setsOut[3] = { VK_NULL_HANDLE, VK_NULL_HANDLE, VK_NULL_HANDLE };
+        const auto dsl = s->dsl.get();
+        VkDescriptorSetLayout layouts[] = {dsl, dsl, dsl, dsl};
+        VkDescriptorSet setsOut[4]{};
         VkDescriptorSetAllocateInfo dsai{};
         dsai.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO;
-        dsai.descriptorPool = s->pool.get(); dsai.descriptorSetCount = 3; dsai.pSetLayouts = layouts;
+        dsai.descriptorPool = s->pool.get(); dsai.descriptorSetCount = 4; dsai.pSetLayouts = layouts;
         r = MC2_VK_ALLOC_SETS(s->device, &dsai, setsOut);
         if (r != VK_SUCCESS) { vlog("vkAllocateDescriptorSets failed (%d).", static_cast<int>(r)); return false; }
         frame.edgeSet = setsOut[0]; frame.oobSet = setsOut[1]; frame.valleySet = setsOut[2];
+        frame.froxelSet = setsOut[3];
+        if (!make_buffer(s, sizeof(FroxelParams), VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT, frame.froxelUbo, "postfog.froxelUbo")) return false;
+        VkImageCreateInfo image{VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO};
+        image.imageType = VK_IMAGE_TYPE_3D;
+        image.extent = kFroxelExtent;
+        image.format = VK_FORMAT_R16G16B16A16_SFLOAT;
+        image.mipLevels = image.arrayLayers = 1;
+        image.samples = VK_SAMPLE_COUNT_1_BIT;
+        image.usage = VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
+        VmaAllocationCreateInfo allocation{};
+        allocation.usage = VMA_MEMORY_USAGE_AUTO_PREFER_DEVICE;
+        if (!frame.froxels.create(s->allocator, s->device, image, allocation, "postfog.froxels")) return false;
+        VkImageViewCreateInfo view{VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO};
+        view.image = frame.froxels.get();
+        view.viewType = VK_IMAGE_VIEW_TYPE_3D;
+        view.format = image.format;
+        view.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
+        if (!mc2vk::create(frame.froxelView, s->device, [&](VkImageView* h) { return vkCreateImageView(s->device, &view, nullptr, h); })) return false;
 
         VkDescriptorImageInfo imgInfo{};
         imgInfo.sampler = s->depthSampler.get();
@@ -397,7 +483,7 @@ bool build_state(gosPostProcess::VkPostFogNative* s, int w, int h) {
         VkDescriptorBufferInfo edgeUboInfo{ frame.edgeUbo.get(), 0, VK_WHOLE_SIZE };
         VkDescriptorBufferInfo oobUboInfo { frame.oobUbo.get(), 0, VK_WHOLE_SIZE };
         VkDescriptorBufferInfo valleyUboInfo { frame.valleyUbo.get(), 0, VK_WHOLE_SIZE };
-        VkWriteDescriptorSet writes[6]{};
+        VkWriteDescriptorSet writes[10]{};
         writes[0].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
         writes[0].dstSet = frame.edgeSet; writes[0].dstBinding = 0; writes[0].descriptorCount = 1;
         writes[0].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
@@ -420,7 +506,17 @@ bool build_state(gosPostProcess::VkPostFogNative* s, int w, int h) {
         writes[4].pBufferInfo = &valleyUboInfo;
         writes[5] = writes[0];
         writes[5].dstSet = frame.valleySet;
-        vkUpdateDescriptorSets(s->device, 6, writes, 0, nullptr);
+        writes[6] = writes[0];
+        writes[6].dstSet = frame.froxelSet;
+        const VkDescriptorBufferInfo froxelUboInfo{frame.froxelUbo.get(), 0, VK_WHOLE_SIZE};
+        writes[7] = writes[1];
+        writes[7].dstSet = frame.froxelSet;
+        writes[7].pBufferInfo = &froxelUboInfo;
+        const VkDescriptorImageInfo storage{VK_NULL_HANDLE, frame.froxelView.get(), VK_IMAGE_LAYOUT_GENERAL};
+        const VkDescriptorImageInfo sampled{s->froxelSampler.get(), frame.froxelView.get(), VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
+        writes[8] = {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, frame.froxelSet, 4, 0, 1, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, &storage};
+        writes[9] = {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, frame.froxelSet, 5, 0, 1, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, &sampled};
+        vkUpdateDescriptorSets(s->device, 10, writes, 0, nullptr);
     }
 
     // Pipelines over one fullscreen-triangle vertex shader (edge_fog.vert) — fixed-function state IDENTICAL to the subgraph's
@@ -436,8 +532,8 @@ bool build_state(gosPostProcess::VkPostFogNative* s, int w, int h) {
         }
         VkPipelineLayoutCreateInfo plci{};
         plci.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
-        // Set 1 (the terrain's lighting subset) is bound by the valley fog draw only.
-        if (!s->groundLighting.init(s->device, true)) { setFallback("ground_lighting_init_failed"); return false; }
+        // Set 1 shares the terrain lighting inputs between valley fog and froxel injection; set 2 (RT sun) only the valley fog draw.
+        if (!s->groundLighting.init(s->device, true, true)) { setFallback("ground_lighting_init_failed"); return false; }
         VkDescriptorSetLayout setLayouts[3] = { s->dsl.get(), s->groundLighting.layout(), VK_NULL_HANDLE };
         plci.setLayoutCount = 2; plci.pSetLayouts = setLayouts;
         auto& context = mc2vk::getOrCreateEngineVulkanContext();
@@ -515,6 +611,16 @@ bool build_state(gosPostProcess::VkPostFogNative* s, int w, int h) {
             s->valleySunFrag = mc2vk::OwnedShaderModule(s->device, load_spv(s->device, spv_dir() + "valley_fog_rt.frag.spv"));
             if (!s->valleySunFrag || !make_pipeline(s->edgeVert.get(), s->valleySunFrag.get(), s->valleySunPipe, "postfog.valleySunPipe")) return false;
         }
+        const mc2vk::OwnedShaderModule inject(s->device, load_spv(s->device, spv_dir() + "volumetric_fog.comp.spv"));
+        const mc2vk::OwnedShaderModule composite(s->device, load_spv(s->device, spv_dir() + "volumetric_fog.frag.spv"));
+        if (!inject || !composite) { setFallback("froxel_spv_load_failed"); return false; }
+        VkComputePipelineCreateInfo compute{VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO};
+        compute.layout = s->playout.get();
+        compute.stage = {VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, nullptr, 0,
+                         VK_SHADER_STAGE_COMPUTE_BIT, inject.get(), "main", nullptr};
+        if (!mc2vk::create(s->froxelCompute, s->device, [&](VkPipeline* h) { return mc2vk::infra::compute(s->device, VK_NULL_HANDLE, 1, &compute, nullptr, h); })) return false;
+        cba.srcColorBlendFactor = VK_BLEND_FACTOR_ONE;
+        if (!make_pipeline(s->edgeVert.get(), composite.get(), s->froxelComposite, "postfog.froxelComposite")) return false;
     }
 
     {
@@ -645,16 +751,20 @@ void gosPostProcess::fillWorldFogParams(EdgeFogParams& p) const {
 bool gosPostProcess::runVkPostFogNative()
 {
     ZoneScopedN("VKIsl.Post.Fog");
-    if (mc2::options::lowCost()) return true;
     if (!RenderCore::sceneCategoryVisible(RenderCore::kSceneFogPost)) return true;   // scene debug view: fog hidden
     // VALLEY-FOG (ground-fog-4): banks on missions keyed with a thickness (visual_tuning valleyFogThickness), scaled by the
     // player's ValleyFog option. The pass reads the terrain's lighting set, published once the terrain drew this frame.
     const int valleyOption = std::clamp(mc2::options::current().valleyFog, 0, 2);
-    const bool valleyWanted = sceneHasTerrain_ && valleyFogThickness_ > 0.0f && valleyOption > 0;
-    auto fog=RenderCore::vulkan::selectFogPasses(sceneHasTerrain_,edgeFogEnabled_,fogOobEnabled_,mapHalfExtent_,valleyWanted);
-    const auto ground = valleyWanted ? mc2_vk_ground_lighting_frame() : std::nullopt;
+    const bool legacyFog = !mc2::options::lowCost();
+    const bool valleyWanted = legacyFog && sceneHasTerrain_ && valleyFogThickness_ > 0.0f && valleyOption > 0;
+    auto fog=RenderCore::vulkan::selectFogPasses(sceneHasTerrain_,legacyFog && edgeFogEnabled_,legacyFog && fogOobEnabled_,mapHalfExtent_,valleyWanted);
+    const auto& env = visualTuning_environment();
+    const bool froxelWanted = sceneHasTerrain_ && env.lighting.night &&
+        env.legacyTuning.at("nightFogDensity") > 0.0f;
+    const auto ground = (valleyWanted || froxelWanted) ? mc2_vk_ground_lighting_frame() : std::nullopt;
+    const bool useFroxels = froxelWanted && ground.has_value();
     fog.valley = fog.valley && ground.has_value();
-    if (!fog.edge && !fog.oob && !fog.valley) return false;
+    if (!fog.edge && !fog.oob && !fog.valley && !useFroxels) return false;
     // The GL fog passes' stencil sky-exclusion (SKYBOX-FOG-EXCLUDE-1) has no VK port, but
     // with the horizon clamp both fog passes are exactly zero above fogHorizonFadeEnd
     // (5 deg), the only elevations the exclusion would touch, so native fog runs without
@@ -727,6 +837,8 @@ bool gosPostProcess::runVkPostFogNative()
         }
     }
     bool useValleySun = false;
+    const auto slot = mc2vk::getOrCreateEngineVulkanContext().frameContext().slot;
+    if (fog.valley || useFroxels) s->groundLighting.copy(s->device, slot, *ground);
     if (fog.valley) {
         ValleyFogParams p{};
         std::memcpy(p.invViewProj, inverseViewProj_, sizeof(p.invViewProj));
@@ -751,7 +863,6 @@ bool gosPostProcess::runVkPostFogNative()
                 std::memcpy(m, &p, sizeof(p));
                 frame.valleyUbo.unmap();
             }
-            s->groundLighting.copy(s->device, mc2vk::getOrCreateEngineVulkanContext().frameContext().slot, *ground);
             // The terrain's static-shadow mask into this slot's set (the slot's previous use has completed above).
             VkCopyDescriptorSet maskCopy{VK_STRUCTURE_TYPE_COPY_DESCRIPTOR_SET};
             maskCopy.srcSet = ground->set; maskCopy.srcBinding = 17;
@@ -769,6 +880,27 @@ bool gosPostProcess::runVkPostFogNative()
         }
     }
 
+    FroxelParams froxel{};
+    if (useFroxels) {
+        std::memcpy(froxel.invViewProj, inverseViewProj_, sizeof(froxel.invViewProj));
+        froxel.grid[0] = kFroxelExtent.width;
+        froxel.grid[1] = kFroxelExtent.height;
+        froxel.grid[2] = kFroxelExtent.depth;
+        froxel.grid[3] = 10400;
+        froxel.medium[0] = env.legacyTuning.at("nightFogDensity");
+        froxel.medium[1] = env.legacyTuning.at("nightFogAnisotropy");
+        froxel.medium[2] = env.legacyTuning.at("nightFogShaftIntensity");
+        // The eye: the near plane (reverse-Z depth 1) at the view centre.
+        const float* iv = inverseViewProj_;
+        const float eyeW = iv[11] + iv[15];
+        const float eye[3] = {(iv[8] + iv[12]) / eyeW, (iv[9] + iv[13]) / eyeW, (iv[10] + iv[14]) / eyeW};
+        froxel.shaft[0] = static_cast<int32_t>(pickShaftLights(viewProj_, eye, froxel.shaftLights));
+        if (void* mapped = frame.froxelUbo.map()) {
+            std::memcpy(mapped, &froxel, sizeof(froxel));
+            frame.froxelUbo.unmap();
+        }
+    }
+
     // ---- Shared resource ownership (VK-RUNG8 item-4: direct-chain only). Native fog
     // engages only when upstream left the shared GBuffer Vulkan-owned; otherwise decline
     // to the GL fog pass (native-or-decline). No GL<->VK semaphore handoff. ----
@@ -779,9 +911,44 @@ bool gosPostProcess::runVkPostFogNative()
     if (!cb) { setFallback("record_failed"); s->disabled = true; return false; }
     mc2vk::postchain::addTicket(&frame.ticket);
 
+    if (useFroxels) {
+        auto& chain = mc2vk::postchain::chain();
+        if (chain.rpOpen) {
+            vkCmdEndRenderPass(cb);
+            chain.rpOpen = false;
+        }
+        MC2_VK_GPU_SCOPE(injectScope, cb, "VKIsl.Post.FroxelInject");
+        // Terrain/light-list/shadow writes normally feed fragment receivers.
+        VkMemoryBarrier lighting{VK_STRUCTURE_TYPE_MEMORY_BARRIER};
+        lighting.srcAccessMask = VK_ACCESS_MEMORY_WRITE_BIT;
+        lighting.dstAccessMask = VK_ACCESS_SHADER_READ_BIT;
+        vkCmdPipelineBarrier(cb, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
+                             0, 1, &lighting, 0, nullptr, 0, nullptr);
+        const auto image = frame.froxels.get();
+        mc2vk::postchain::imageBarrier(cb, image, VK_IMAGE_ASPECT_COLOR_BIT,
+            VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_GENERAL, 0, VK_ACCESS_SHADER_WRITE_BIT,
+            VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT);
+        mc2vk::infra::bind(cb, VK_PIPELINE_BIND_POINT_COMPUTE, s->froxelCompute.get());
+        const VkDescriptorSet sets[] = {frame.froxelSet, s->groundLighting.set(slot)};
+        vkCmdBindDescriptorSets(cb, VK_PIPELINE_BIND_POINT_COMPUTE, s->playout.get(), 0, 2, sets, 4, ground->offsets.data());
+        vkCmdDispatch(cb, (froxel.grid[0] + 7) / 8, (froxel.grid[1] + 7) / 8, 1);
+        mc2vk::postchain::imageBarrier(cb, image, VK_IMAGE_ASPECT_COLOR_BIT,
+            VK_IMAGE_LAYOUT_GENERAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+            VK_ACCESS_SHADER_WRITE_BIT, VK_ACCESS_SHADER_READ_BIT,
+            VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT);
+    }
+
     // Fog blends over the shadowed scene inside the chain's render pass; depth is already in the sampleable layout (read once for the chain).
     mc2vk::postchain::beginPass(s->rpass.get(), s->fb.get(), static_cast<uint32_t>(s->width), static_cast<uint32_t>(s->height));
     MC2_VK_GPU_SCOPE(gpuScope, cb, "VKIsl.Post.Fog");
+    if (useFroxels) {
+        MC2_VK_GPU_SCOPE(compositeScope, cb, "VKIsl.Post.FroxelComposite");
+        mc2vk::infra::bind(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, s->froxelComposite.get());
+        // Set 1: the pool lights, their shadow atlas and the terrain heights for the per-pixel in-scatter.
+        const VkDescriptorSet sets[] = {frame.froxelSet, s->groundLighting.set(slot)};
+        vkCmdBindDescriptorSets(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, s->playout.get(), 0, 2, sets, 4, ground->offsets.data());
+        vkCmdDraw(cb, 3, 1, 0, 0);
+    }
     const auto fogDraws = fog.record([&](RenderCore::vulkan::PostprocessSubPassId pass) {
         if (pass==RenderCore::vulkan::PostprocessSubPassId::ValleyFog) {
             MC2_VK_GPU_SCOPE(valleyScope, cb, "VKIsl.Post.ValleyFog");

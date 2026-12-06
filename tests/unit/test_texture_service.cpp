@@ -361,6 +361,10 @@ TEST_CASE("TextureService: an unstamped sidecar is stale only under a newer and 
     CHECK(staleUnstampedCook(true, 512, 128));
     CHECK_FALSE(staleUnstampedCook(true, 128, 128));   // an install copy touched the mtime only
     CHECK_FALSE(staleUnstampedCook(false, 512, 128));
+    // OpenEXR has no width at offset 12 (read as a TGA it was 14963 px): unknown, so the 4K sky never beats its sidecar.
+    uint8_t exr[24] = {0x76, 0x2F, 0x31, 0x01, 0x02, 0x00, 0x00, 0x00, 0x63, 0x68, 0x61, 0x6E, 0x73, 0x3A, 0x33};
+    CHECK(imageHeaderWidth(exr) == 0);
+    CHECK_FALSE(staleUnstampedCook(true, imageHeaderWidth(exr), 4096));
 }
 
 TEST_CASE("TextureService: provider precedence and cooked cache versions") {

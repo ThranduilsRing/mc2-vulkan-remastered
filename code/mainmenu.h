@@ -66,6 +66,7 @@ class MainMenu: public LogisticsScreen
 
 		void setDrawBackground( bool bDrawBackground );
 		void skipIntro();
+		bool introPlaying() const { return introMovie != nullptr; }	// the opening movie is still queued or playing
 
 		// True while this menu fully covers whatever logistics screen sits
 		// behind it (intro movie playing, or steady-state splash menu with

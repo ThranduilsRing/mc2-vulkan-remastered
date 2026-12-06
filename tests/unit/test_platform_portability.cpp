@@ -1,6 +1,8 @@
 #include "../../GameOS/include/steady_ticks.h"
 #include "doctest.h"
 #include "platform_windows.h"
+#include <array>
+#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <type_traits>
@@ -9,6 +11,47 @@
 
 TEST_CASE("platform/user directory rejects an empty span") {
     CHECK_FALSE(mc2::platform::GetUserDataDirectory({}));
+}
+
+// Trigger: Platform/FileSystem.cpp GetUserDataDirectory / UserDirOverride, Gates MC2_USER_DIR.
+TEST_CASE("platform/MC2_USER_DIR replaces the per-user root, or falls back to the default") {
+    namespace fs = std::filesystem;
+    const auto setUserDir = [](const char* v) {
+#ifdef _WIN32
+        _putenv_s("MC2_USER_DIR", v);
+#else
+        setenv("MC2_USER_DIR", v, 1);
+#endif
+    };
+    const auto userDir = [] {
+        std::array<char, 1024> buf{};
+        REQUIRE(mc2::platform::GetUserDataDirectory(buf));
+        return std::string(buf.data());
+    };
+    setUserDir("");
+    const std::string normal = userDir();   // unset/empty: the profile-derived folder
+    const fs::path base = fs::temp_directory_path() / "mc2_user_dir_fixture";
+    fs::remove_all(base);
+    SUBCASE("set: that folder is used and created") {
+        const std::string want = (base / "profile").string();
+        setUserDir(want.c_str());
+        CHECK(userDir() == want);
+        CHECK(fs::is_directory(base / "profile"));
+    }
+    SUBCASE("relative path is ignored") {
+        setUserDir("relative/dir");
+        CHECK(userDir() == normal);
+        CHECK_FALSE(fs::exists("relative/dir"));
+    }
+    SUBCASE("uncreatable (a file in the way) falls back to the default") {
+        fs::create_directories(base);
+        std::ofstream(base / "blocker") << "x";
+        const std::string bad = (base / "blocker" / "sub").string();
+        setUserDir(bad.c_str());
+        CHECK(userDir() == normal);
+    }
+    setUserDir("");
+    fs::remove_all(base);
 }
 
 static_assert(std::is_same_v<PINT_PTR, INT_PTR*>);

@@ -1103,8 +1103,8 @@ std::optional<NodeBeam> GetSearchlightBeam(TG_MultiShape* shape, long nodeId)
 {
     const TG_ShapeRec* rec = shape ? shape->GetShapeRec(static_cast<int>(nodeId)) : nullptr;
     if (!rec || !rec->node || !rec->processMe) return std::nullopt;
-    const auto origin = mc2::math::transformPoint(glm::vec3(0, 0, 8), rec->shapeToWorld);
-    const auto tip = mc2::math::transformPoint(glm::vec3(0, 0, 408), rec->shapeToWorld);
+    const auto origin = mc2::math::transformPoint(glm::vec3(0, 0, -8), rec->shapeToWorld);
+    const auto tip = mc2::math::transformPoint(glm::vec3(0, 0, -408), rec->shapeToWorld);
     const auto axis = mc2ToRender(tip - origin);
     if (glm::length(axis) < 1.0f) return std::nullopt;
     return NodeBeam{mc2ToRender(origin), glm::normalize(axis), 400.0f, 0.990268f}; // 8 degrees
@@ -1127,7 +1127,7 @@ void QueueSearchlightGlow(mc2::tgl::ViewUniforms view, TG_MultiShape* shape, lon
                 const float t = (band + (corner >= 2 ? 1.0f : 0.0f)) / 8.0f;
                 const float angle = (side + (corner == 1 || corner == 2 ? 1.0f : 0.0f)) * 6.2831853f / 12.0f;
                 const float radius = 2.0f + t * 56.0f;
-                const glm::vec3 local(radius * std::cos(angle), radius * std::sin(angle), 8.0f + t * 400.0f);
+                const glm::vec3 local(radius * std::cos(angle), radius * std::sin(angle), -(8.0f + t * 400.0f));
                 Stuff::Vector4D xf; xf.MultiplyPoint(local, clip);
                 const float rhw = view.perspective && xf.w != 0.0f ? 1.0f / xf.w : 1.0f;
                 auto& dst = v[corner];
