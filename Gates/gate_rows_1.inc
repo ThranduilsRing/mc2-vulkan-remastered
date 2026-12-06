@@ -135,6 +135,7 @@ P("MC2_LIGHT_REALISM_POOL_SPILL", Float, 2.2, "terrain", "", "", passthrough | c
 // history: docs/gate-history.md#MC2_LIGHT_ROW_PURE_VERIFY
 // history: docs/gate-history.md#MC2_LINKUP_TRACE
 // history: docs/gate-history.md#MC2_LOAD_RACE_DELAY_ATLAS
+L(Lead0Kill, "MC2_LOADING_LIVE", Bool, true, "gameos", "2027-03-31", "Kill switch: =0 stops the loading screen redrawing while the main thread waits on a driver pipeline compile or a pipeline worker (it then presents only at load checkpoints, as before) and hides the step status line's live updates.", passthrough | verified),
 // history: docs/gate-history.md#MC2_LOAD_RACE_PROBE_FRAMES
 G("MC2_LOAD_RACE_PROBE_FRAMES", String, "", "gameos", "", "gameosmain.cpp: overrides the comma-separated list of frame numbers at which the mission-load residency-race one-shot diagnostics probe fires (see...", registry(Trace, "MC2_TRACE_LOAD_RACE_PROBE_FRAMES", -1, false) | verified),
 P("MC2_LOAD_RACE_VERDICT_FRAME", Int, 0, "gameos", "", "", verified),  // default not derivable from the tree
