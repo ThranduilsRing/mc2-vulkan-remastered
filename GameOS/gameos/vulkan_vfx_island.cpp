@@ -45,6 +45,9 @@
 #include "vfx_draw_plan.h"
 #include "vfx_native_batch.h"
 #include "../../mclib/fx/fx_render.h"
+#include "mc2fmt.h"
+#include <cstdlib>
+#include <string_view>
 #include "vk_desc_write_cache.h"
 #include "vulkan_mover_shadow.h"
 #include "vulkan_shadow_island_live.h"
@@ -348,6 +351,8 @@ mc2vk::OwnedPipeline make_pipeline(VfxIsland* s, int w, int h, bool additive, bo
     VkPipelineDepthStencilStateCreateInfo ds{};
     ds.sType = VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO;
     ds.depthTestEnable = VK_TRUE;
+    static const char* const s_dbgDepth = std::getenv("MC2_BEAMDBG2");   // TEMP diagnostic
+    if (tubeMode == 5 && s_dbgDepth && std::string_view(s_dbgDepth) == "off") ds.depthTestEnable = VK_FALSE;
     // Vegetation cores establish depth before shading; fractional edges blend afterwards without depth writes.
     ds.depthWriteEnable = ((vegetation && depthOnly) || (!vegetation && tubeMode == 3)) ? VK_TRUE : VK_FALSE;
     ds.depthCompareOp = vegetation && !fringe ? (depthOnly ? VK_COMPARE_OP_GREATER : VK_COMPARE_OP_EQUAL) : VK_COMPARE_OP_GREATER_OR_EQUAL;
@@ -361,6 +366,7 @@ mc2vk::OwnedPipeline make_pipeline(VfxIsland* s, int w, int h, bool additive, bo
     cba[0].colorBlendOp = VK_BLEND_OP_ADD;
     cba[0].srcAlphaBlendFactor = oneOne ? VK_BLEND_FACTOR_ONE : VK_BLEND_FACTOR_SRC_ALPHA;
     cba[0].dstAlphaBlendFactor = additive ? VK_BLEND_FACTOR_ONE : VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA;
+    if (tubeMode == 5 && s_dbgDepth && std::string_view(s_dbgDepth) == "flip") ds.depthCompareOp = VK_COMPARE_OP_LESS_OR_EQUAL;
     if (tubeMode == 4 || tubeMode == 5) {
         cba[0].srcColorBlendFactor = cba[0].srcAlphaBlendFactor = VK_BLEND_FACTOR_ONE;
         cba[0].dstColorBlendFactor = cba[0].dstAlphaBlendFactor =
@@ -892,6 +898,17 @@ static int run_vfx(
         if (indexed) want = s->indexedPipes[mc2vfx::plan_pipe(d.additive)].get();
         const VfxGroupPush push{ {d.u0, d.v0}, {d.us, d.vs}, d.atlasColumns, d.additive };
         const uint32_t expansion = d.atlasColumns == kVfxGeometryAtlas ? 1u : 6u;
+        if (nativeIdx && d.additive == 5) {   // TEMP diagnostic
+            static unsigned s_n = 0;
+            const auto* rv = static_cast<const mc2::fx::RenderVertex*>(particles);
+            if (s_n++ < 60 && d.count) {
+                const auto& v0 = rv[indices[d.start]];
+                mc2::fmt::print_err("[BEAMDBG] plan gi={:d} count={:d} start={:d} idx0={:d} flags0={:d} pos0=({:.1f},{:.1f},{:.1f}) col0a={:.2f} indexed={:d} oneInv={:d} atlas={:d} pushBlend={:d} pipeNonNull={:d}\n",
+                    mc2::fmt::as_u32(gi), mc2::fmt::as_u32(d.count), mc2::fmt::as_u32(d.start), mc2::fmt::as_u32(indices[d.start]),
+                    mc2::fmt::as_u32(v0.flags), v0.position[0], v0.position[1], v0.position[2], v0.color[3], mc2::fmt::as_u32(indexed),
+                    mc2::fmt::as_u32(want == s->oneInvAlphaPipe.get()), mc2::fmt::as_u32(d.atlasColumns), mc2::fmt::as_u32(push.blendMode), mc2::fmt::as_u32(want != VK_NULL_HANDLE));
+            }
+        }
         recDraws.push_back({want, indexed ? VK_NULL_HANDLE : *groupPage[gi], push, nativeIdx ? pd.count : pd.count * expansion, nativeIdx ? pd.start : pd.start * expansion});
     }
     if (recDraws.empty()) return 0;   // nothing drawable this frame: nothing is recorded or submitted
