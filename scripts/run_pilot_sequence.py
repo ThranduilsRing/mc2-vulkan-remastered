@@ -35,6 +35,7 @@ def main() -> int:
     ap.add_argument("--size", default="")
     ap.add_argument("--classic-assets", action="store_true")
     ap.add_argument("--run-seconds", type=float, default=0.0, help="keep the game running this long after the mission starts even when the PNGs are done (events keep logging)")
+    ap.add_argument("--keep-camera", action="store_true", help="altitude 0 in the park string: the capture never writes the camera pose (hand-back checks)")
     ap.add_argument("--budget", type=int, default=240)
     ap.add_argument("--env", action="append", default=[], help="extra KEY=VAL declared into the engine env")
     a = ap.parse_args()
@@ -46,7 +47,8 @@ def main() -> int:
     script = out / "pilot.script"
     script.write_text(a.script.read_text(encoding="utf-8"), encoding="utf-8")
     # The park string only arms the sequence (start frame + count); the pose in it is never applied while a mech is possessed.
-    spec = f"0,0,0,30,500@{a.start_frame}>0,0,0,30,500+{a.frames}"
+    alt = 0 if a.keep_camera else 500
+    spec = f"0,0,0,30,{alt}@{a.start_frame}>0,0,0,30,{alt}+{a.frames}"
     declared = {"MC2_CAMERA_PARK": spec, "MC2_PILOT_MODE": "1", "MC2_INPUT_SCRIPT": str(script)}
     for kv in a.env:
         k, _, v = kv.partition("=")
