@@ -553,7 +553,7 @@ void MissionInterfaceManager::drawVTOL (void)
 //--------------------------------------------------------------------------------------
 void MissionInterfaceManager::render (void)
 {
-	mc2::pilot::drawHud();
+	mc2::pilot::drawHud(&controlGui.tacMap);
 	if (drawGUIOn)
 	{
 		//-------------------------

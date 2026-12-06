@@ -692,7 +692,7 @@ void updateCamera(GameCamera& cam) {
 }
 
 // Screen-space pilot HUD (ImGui foreground list): reticle with a cannot-bear state, target bracket + range, speed/throttle, heat, armour.
-void drawHud() {
+void drawHud(GameTacMap* radarSource) {
 	if (!enabled() || !g.mech || g.view == View::Tactical || !ImGui::GetCurrentContext() || !eye) return;
 	ImDrawList* dl = ImGui::GetForegroundDrawList();
 	const ImGuiViewport* vp = ImGui::GetMainViewport();
@@ -770,6 +770,10 @@ void drawHud() {
 		text(ImVec2(cx - hw, bot + 4.0f * u), tc, buf);
 	};
 	if (g.lockTarget) bracketOf(g.lockTarget, IM_COL32(255, 70, 60, 245), "LOCK ", g.lockMeters);
+	if (radarSource) {   // bottom-centre radar: the tactical map rotated heading-up with a view cone (the torso heading is up, the cone is the aim arc)
+		const HudRect& rr = makeHudLayout(W, H).radar;
+		radarSource->drawPilotRadar(dl, vp->Pos.x + rr.x, vp->Pos.y + rr.y, rr.w, g.mech->getPosition(), torsoHeading(g.mech), 600.0f, 35.0f);
+	}
 	{   // top-right target panel
 		const HudLayout L = makeHudLayout(W, H);
 		HudLayout Lp = L;
