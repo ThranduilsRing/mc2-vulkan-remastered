@@ -96,6 +96,22 @@ const BeamProfile kBeamProfiles[4] = BeamProfile[](
     BeamProfile(vec3(0.0, 0.46, 0.60), vec3(1.23, 0.52, 0.14), vec2(0.01, 1.01), vec2(0.08, 0.24)));  // 04 orange glow
 const float kBeamEdgeAlpha = 63.0 / 255.0;   // the stock EdgeAlpha / BoltAlpha ramp across the ribbon (0x3f .. 0xff)
 
+// Candidate look grain (MC2_BEAM_DEV look bit): value noise on (distance along the beam, position across it). The pattern scrolls with the
+// sim's beam phase (startUV, carried in the vertex flags), so it travels along the beam with no history and no time uniform:
+// kGrainCells cells per scroll period, hash lattice of kGrainCells * kGrainSpeed cells, so the phase wrapping 1 -> 0 shifts the field by
+// exactly the lattice length and does not pop.
+const float kGrainCells = 8.0, kGrainSpeed = 7.0, kGrainWrap = kGrainCells * kGrainSpeed, kGrainAcross = 6.0;
+float grainHash(vec2 p) { p = fract(p * vec2(0.1031, 0.1030)); p += dot(p, p.yx + 33.33); return fract((p.x + p.y) * p.x); }
+float grainNoise(vec2 q, float freq) {
+    q *= freq;
+    vec2 i = floor(q), f = fract(q);
+    f = f * f * (3.0 - 2.0 * f);
+    float w = kGrainWrap * freq;
+    float a = grainHash(vec2(mod(i.x, w), i.y)), b = grainHash(vec2(mod(i.x + 1.0, w), i.y));
+    float c = grainHash(vec2(mod(i.x, w), i.y + 1.0)), d = grainHash(vec2(mod(i.x + 1.0, w), i.y + 1.0));
+    return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
+}
+
 vec4 beamColor() {
     uint pid = (v_flags >> 13u) & 7u;
     BeamProfile bp = kBeamProfiles[clamp(pid, 1u, 4u) - 1u];
@@ -122,6 +138,19 @@ vec4 beamColor() {
         float gw = exp(-(x * x) / (bp.sigma.x * bp.sigma.x * 0.25));
         rgb += vec3(3.0) * gw;
         a = clamp(a + gw, 0.0, 1.0);
+        // Turbulent energy grain in the halo plus sparkle specks, scrolling along the beam; faded to its mean where a cell is under ~2 px.
+        float period = float(max((v_flags >> 24u) & 255u, 1u));
+        float phase = float((v_flags >> 16u) & 255u) * (1.0 / 256.0);
+        float along = v_uv.x / period * kGrainCells - phase * kGrainWrap;
+        vec2 gq = vec2(along, (v_uv.y - 0.5) * kGrainAcross + 7.0 * float(pid));
+        float footprint = max(fwidth(along), fwidth(gq.y));
+        float live = 1.0 - smoothstep(0.35, 0.9, footprint);
+        float n = mix(0.5, grainNoise(gq, 1.0) * 0.6 + grainNoise(gq + 11.0, 2.0) * 0.4, live);
+        float sp = live * smoothstep(0.80, 0.97, grainNoise(gq + 23.0, 2.0));
+        float halo = 0.35 + 1.35 * n;
+        rgb = clamp(bp.core * gc + bp.halo * gh * halo, 0.0, 4.0) + vec3(3.0) * gw
+            + mix(bp.halo, vec3(1.0), 0.55) * sp * gh * 2.5;
+        a = clamp(a * mix(1.0, halo, 0.6) + sp * 0.5, 0.0, 1.0);
     }
     float ramp = mix(kBeamEdgeAlpha, 1.0, clamp(v_uv.y, 0.0, 1.0));
     vec4 c = vec4(rgb * v_color.rgb * f, a * ramp * f);
