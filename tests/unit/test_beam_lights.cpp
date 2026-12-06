@@ -49,5 +49,5 @@ TEST_CASE("beam lights fade out with lifetime and impact is short brighter and a
     CHECK(expired.count == 0);
     Pool faded;
     faded.add({{0, 0, 0}, {100, 0, 0}, 0x0000ff, 0.08f, false}, visible);
-    CHECK(faded.lights[0].color[2] == doctest::Approx(0.06));
+    CHECK(faded.lights[0].color[2] == doctest::Approx(0.12 * 0.5 * 25.0 / 55.0));   // 100 units: 4 samples 25 apart
 }

@@ -68,6 +68,7 @@ inline constexpr Row kRows[] = {
     {Section::Effects, "Ground ambient occlusion", "Darkens ambient light in hollows and ground crevices. Never affects direct sun.", Ctl::Check, "GroundAo", &RenderOptions::groundAo},
     {Section::Effects, "Impact decals", "Scorch marks from weapon impacts. Low keeps fewer and no unit scars.", Ctl::Choice, "ImpactDecals", nullptr, &RenderOptions::impactDecals, nullptr, nullptr, 0, 3, {"Off", "Low", "Full"}},
     {Section::Effects, "Soft particles", "Smoke and dust fade where they meet the scene.", Ctl::Check, "VfxSoftParticles", &RenderOptions::vfxSoftParticles},
+    {Section::Effects, "Procedural laser beams", "Laser beams drawn sharp at your display resolution, hidden behind terrain and buildings. Off uses the original sprite beams.", Ctl::Check, "ProceduralBeams", &RenderOptions::proceduralBeams},
     {Section::Effects, "Lit particles", "Smoke and dust take the scene lighting.", Ctl::Check, "VfxLitParticles", &RenderOptions::vfxLitParticles},
     {Section::Display, "Concrete: stock look", "On uses the original overlay splotches. Off uses the new detailed concrete.", Ctl::Check, "StockOverlayConcrete", &RenderOptions::stockOverlayConcrete},
     {Section::Effects, "Object shadows", "Mechs, vehicles and buildings cast shadows.", Ctl::Check, "Shadows", nullptr, nullptr, nullptr, &Toggles::objectShadows},

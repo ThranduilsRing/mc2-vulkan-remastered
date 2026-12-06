@@ -126,7 +126,6 @@ inline constexpr Option kOptions[] = {
     detail::longOpt ("BackgroundMode", &RenderOptions::backgroundMode, 0, 1),
     detail::boolOpt ("RemasteredBuildings",           &RenderOptions::remasteredBuildings),
     detail::boolOpt ("PostCAS",                       &RenderOptions::postCas),
-    detail::boolOpt ("ProceduralBeams",               &RenderOptions::proceduralBeams),
     detail::floatOpt("PostCASSharpness",              &RenderOptions::postCasSharpness, 0.0, 1.0),
     detail::longOpt ("TonemapMode",                   &RenderOptions::tonemapMode, 0, 3),
     detail::longOpt ("HdrOutput",                     &RenderOptions::hdrOutput, 0, 1),
@@ -171,6 +170,7 @@ inline constexpr Option kOptions[] = {
     detail::boolOpt ("PropSpecularAA",                &RenderOptions::propSpecularAA),
     detail::floatOpt("RenderScale",                   &RenderOptions::renderScale, 0.5, 1.0),
     detail::boolOpt ("UpdatedTrees",                  &RenderOptions::updatedTrees),
+    detail::boolOpt ("ProceduralBeams",               &RenderOptions::proceduralBeams),
 };
 
 inline constexpr std::size_t kOptionCount = sizeof(kOptions) / sizeof(kOptions[0]);
