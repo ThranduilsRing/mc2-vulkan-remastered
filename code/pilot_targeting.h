@@ -76,4 +76,34 @@ inline float relBearingDeg(float dx, float dy, float hx, float hy) {
 	return -std::atan2(cross, dot) * 57.29577951308232f;
 }
 
+// Which mech F8 possesses and which Tab/Shift+Tab switches to. Only the player's own commandable mechs qualify: allied AI mechs share the
+// home team but belong to another commander. The order is the object manager's, so the choice is deterministic.
+struct MechCand { int id = 0; bool own = false; bool selected = false; bool alive = true; bool disabled = false; };
+inline bool mechEligible(const MechCand& c) { return c.own && c.alive && !c.disabled; }
+
+// F8: the selected own mech, else the first eligible one; -1 when there is none ("No mech to pilot").
+inline int pickInitialMech(const MechCand* c, int n) {
+	int first = -1;
+	for (int i = 0; i < n; ++i) {
+		if (!mechEligible(c[i])) continue;
+		if (c[i].selected) return c[i].id;
+		if (first < 0) first = c[i].id;
+	}
+	return first;
+}
+
+// Tab (dir +1) / Shift+Tab (dir -1): the next eligible own mech after cur, wrapping; -1 when no other mech qualifies.
+inline int pickSwitchMech(const MechCand* c, int n, int cur, int dir) {
+	int at = -1, count = 0;
+	for (int i = 0; i < n; ++i) { if (!mechEligible(c[i]) && c[i].id != cur) continue; if (c[i].id == cur) at = count; ++count; }
+	if (count == 0) return -1;
+	int want = (at < 0) ? (dir > 0 ? 0 : count - 1) : ((at + (dir > 0 ? 1 : count - 1)) % count);
+	for (int i = 0, k = 0; i < n; ++i) {
+		if (!mechEligible(c[i]) && c[i].id != cur) continue;
+		if (k++ == want) return c[i].id == cur ? -1 : c[i].id;
+	}
+	return -1;
+}
+
+
 }  // namespace mc2::pilot

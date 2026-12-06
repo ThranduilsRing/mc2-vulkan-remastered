@@ -80,7 +80,7 @@ TEST_CASE("pilot step is deterministic") {
 TEST_CASE("pilot tick journal encodes and decodes every field bit-exact") {
 	TickInput t;
 	t.held.throttleKey = 1.0f; t.held.turn = -1.0f; t.held.twistKey = 0.3333333f; t.held.fullStop = true; t.held.alpha = true;
-	t.held.fireGroups = 5; t.mouseAccX = -0.0123457f; t.mouseAccY = 0.0456789f; t.toggle = true; t.view = true;
+	t.held.fireGroups = 5; t.mouseAccX = -0.0123457f; t.mouseAccY = 0.0456789f; t.toggle = true; t.view = true; t.sw = -1;
 	CHECK_FALSE(isIdle(t));
 	const auto d = decodeTick(encodeTick(t));
 	REQUIRE(d);
@@ -88,7 +88,7 @@ TEST_CASE("pilot tick journal encodes and decodes every field bit-exact") {
 	CHECK(d->held.fullStop); CHECK(d->held.alpha); CHECK_FALSE(d->held.fullThrottle); CHECK_FALSE(d->held.jump);
 	CHECK(d->held.fireGroups == 5);
 	CHECK(d->mouseAccX == t.mouseAccX); CHECK(d->mouseAccY == t.mouseAccY);
-	CHECK(d->toggle); CHECK(d->view);
+	CHECK(d->toggle); CHECK(d->view); CHECK(d->sw == -1);
 	CHECK(isIdle(TickInput{}));
 	CHECK_FALSE(decodeTick("zz"));
 	CHECK(encodeTick(*decodeTick(encodeTick(t))) == encodeTick(t));
