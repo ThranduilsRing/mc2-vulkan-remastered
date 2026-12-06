@@ -409,7 +409,7 @@ void gosRenderer::flushHUDBatch()
             }
         }
     }
-    const float scale = s_hud_scale;
+    const float scale = gos_GetHudScaleEffective();
     // HUD-SCALE-SPACE-1 diagnostic: which coordinate space are the batched HUD
     // verts in vs the band test (width_/height_ = real drawable)? One line per
     // 300 flushes under MC2_LOG_PREVIEW.
@@ -433,7 +433,7 @@ void gosRenderer::flushHUDBatch()
             }
         }
     }
-    if (s_hud_scale_active && scale < 0.999f) {
+    if (s_hud_scale_active && mc2::hudScaleActive(scale)) {
         // HUD-SCALE-SPACE-1: band + anchor must live in the SAME space as the
         // batched verts. ControlGui lays the HUD out in Environment.screenWidth/
         // Height space (real-res on stock nifty, the 800x600 logical canvas
@@ -455,8 +455,8 @@ void gosRenderer::flushHUDBatch()
             if (cy < bottomBand) { ++skippedBand; continue; }
             ++scaled;
             for (gos_VERTEX& v : call.vertices) {
-                v.x = ax + (v.x - ax) * scale;
-                v.y = ay + (v.y - ay) * scale;
+                v.x = mc2::hudAnchorForward(v.x, ax, scale);
+                v.y = mc2::hudAnchorForward(v.y, ay, scale);
             }
         }
         if (mc2::gate::get<"MC2_LOG_PREVIEW">()) {

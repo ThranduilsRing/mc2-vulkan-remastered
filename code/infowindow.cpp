@@ -35,6 +35,7 @@ InfoWindow.cpp			: Implementation of the InfoWindow component.
 #include "mc2fmt.h"
 #include "unit_display_name.h"
 #include "cmponent.h"
+#include "RenderCore/HudCanvasRemap.h"
 
 // HUD component text: the abbreviation slot, or the master list's name when a mod left the slot a placeholder.
 static void loadComponentAbbr( long masterID, char* buf, int cap )
@@ -441,8 +442,8 @@ void InfoWindow::renderImGui()
 	const float lw = ( Environment.screenWidth  > 0 ) ? static_cast<float>(Environment.screenWidth)  : 800.0f;
 	const float lh = ( Environment.screenHeight > 0 ) ? static_cast<float>(Environment.screenHeight) : 600.0f;
 	// same activation condition as flushHUDBatch (scale < 0.999 gate included)
-	const float hud = ( gos_GetHudScaleActive() && gos_GetHudScale() < 0.999f )
-		? gos_GetHudScale() : 1.0f;
+	const float hud = ( gos_GetHudScaleActive() && mc2::hudScaleActive( gos_GetHudScaleEffective() ) )
+		? gos_GetHudScaleEffective() : 1.0f;
 	const float cx = static_cast<float>(bw) / lw;   // canvas remap scale (transform 2)
 	const float cy = static_cast<float>(bh) / lh;
 	const float sx = cx * hud;         // effective authored-px -> device-px scale

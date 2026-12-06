@@ -10,6 +10,8 @@
 #include <cstdlib>
 #include "Gates/gate.h"
 #include "tune_mode_state.h"
+#include "Gates/render_options.h"
+#include "../../RenderCore/HudCanvasRemap.h"
 
 float  s_hud_scale = 0.92f;  // RAlt+5 cycles
 bool   s_hud_scale_active = false;  // gated: only shrink during mission
@@ -122,6 +124,14 @@ void gos_SetHudScale(float s) {
 }
 float gos_GetHudScale() { return s_hud_scale; }
 
+// Scale the bottom HUD block is drawn and hit-tested at: the dev scale times the player's UiScale step, held to the screen width.
+float gos_GetHudScaleEffective() {
+    const float requested = s_hud_scale * mc2::hudUiScaleFactor(mc2::options::current().uiScale);
+    int bx = 0, by = 0, bw = 0, bh = 0;
+    gos_ComputeHudCanvasBox(Environment.drawableWidth, Environment.drawableHeight, &bx, &by, &bw, &bh);
+    return mc2::hudFitScale(requested, static_cast<float>(Environment.drawableWidth), static_cast<float>(bw));
+}
+
 void gos_SetHudScaleActive(bool on) { s_hud_scale_active = on; }
 bool gos_GetHudScaleActive()        { return s_hud_scale_active; }
 
@@ -153,17 +163,13 @@ void gos_HudInverseMousePoint(float& x, float& y) {
     }
     // Inverse of the single-anchor bottom-center HUD transform. Must stay in
     // sync with gosRenderer::flushHUDBatch() above.
-    const float scale = s_hud_scale;
-    if (!s_hud_scale_active || scale > 0.999f || gosRendererLogicalWidth() <= 0) return;
+    const float scale = gos_GetHudScaleEffective();
+    if (!s_hud_scale_active || !mc2::hudScaleActive(scale) || gosRendererLogicalWidth() <= 0) return;
     const float sw = static_cast<float>(gosRendererLogicalWidth());
     const float sh = static_cast<float>(gosRendererLogicalHeight());
-    const float bottomBand = sh * 0.60f;
-    const float renderedBandTop = sh + (bottomBand - sh) * scale;
-    if (y < renderedBandTop) return;
-    const float ax = sw * 0.5f;
-    const float ay = sh;
-    x = ax + (x - ax) / scale;
-    y = ay + (y - ay) / scale;
+    if (y < mc2::hudRenderedBandTop(sh, scale)) return;
+    x = mc2::hudAnchorInverse(x, sw * 0.5f, scale);
+    y = mc2::hudAnchorInverse(y, sh, scale);
 }
 
 

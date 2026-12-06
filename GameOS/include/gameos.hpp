@@ -2260,6 +2260,7 @@ bool gos_GetTerrainDrawEnabled();
 // Mouse-input hit-testing is inverse-transformed via gos_HudInverseMousePoint().
 void  gos_SetHudScale(float s);
 float gos_GetHudScale();
+float gos_GetHudScaleEffective();   // dev scale x player UiScale, held to the screen width
 void  gos_SetHudScaleActive(bool on);
 bool  gos_GetHudScaleActive();
 
