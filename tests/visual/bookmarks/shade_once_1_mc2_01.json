@@ -1,0 +1,175 @@
+{
+ "schema_v": 1,
+ "mission": "mc2_01",
+ "_note": "SHADE-ONCE-1 overdraw views: hi 70, mid 40, lo 15 degrees",
+ "bookmarks": [
+  {
+   "name": "so1_open_hi",
+   "pos": [
+    4200.0,
+    -3600.0,
+    0.0
+   ],
+   "rot": 30.0,
+   "proj": 70.0,
+   "alt": 700.0,
+   "covers": [
+    "shade-once-1 overdraw view"
+   ]
+  },
+  {
+   "name": "so1_open_mid",
+   "pos": [
+    4200.0,
+    -3600.0,
+    0.0
+   ],
+   "rot": 30.0,
+   "proj": 40.0,
+   "alt": 700.0,
+   "covers": [
+    "shade-once-1 overdraw view"
+   ]
+  },
+  {
+   "name": "so1_open_lo",
+   "pos": [
+    4200.0,
+    -3600.0,
+    0.0
+   ],
+   "rot": 30.0,
+   "proj": 15.0,
+   "alt": 700.0,
+   "covers": [
+    "shade-once-1 overdraw view"
+   ]
+  },
+  {
+   "name": "so1_trees_hi",
+   "pos": [
+    2453.333,
+    -1984.0,
+    411.1892
+   ],
+   "rot": -176.75,
+   "proj": 70.0,
+   "alt": 1200.0,
+   "covers": [
+    "shade-once-1 overdraw view"
+   ]
+  },
+  {
+   "name": "so1_trees_mid",
+   "pos": [
+    2453.333,
+    -1984.0,
+    411.1892
+   ],
+   "rot": -176.75,
+   "proj": 40.0,
+   "alt": 1200.0,
+   "covers": [
+    "shade-once-1 overdraw view"
+   ]
+  },
+  {
+   "name": "so1_trees_lo",
+   "pos": [
+    2453.333,
+    -1984.0,
+    411.1892
+   ],
+   "rot": -176.75,
+   "proj": 15.0,
+   "alt": 1200.0,
+   "covers": [
+    "shade-once-1 overdraw view"
+   ]
+  },
+  {
+   "name": "so1_airport_hi",
+   "pos": [
+    3571.0,
+    -872.0,
+    0.0
+   ],
+   "rot": -135.0,
+   "proj": 70.0,
+   "alt": 600.0,
+   "covers": [
+    "shade-once-1 overdraw view"
+   ]
+  },
+  {
+   "name": "so1_airport_mid",
+   "pos": [
+    3571.0,
+    -872.0,
+    0.0
+   ],
+   "rot": -135.0,
+   "proj": 40.0,
+   "alt": 600.0,
+   "covers": [
+    "shade-once-1 overdraw view"
+   ]
+  },
+  {
+   "name": "so1_airport_lo",
+   "pos": [
+    3571.0,
+    -872.0,
+    0.0
+   ],
+   "rot": -135.0,
+   "proj": 15.0,
+   "alt": 600.0,
+   "covers": [
+    "shade-once-1 overdraw view"
+   ]
+  },
+  {
+   "name": "so1_shore_hi",
+   "pos": [
+    192.0,
+    3904.0,
+    0.0
+   ],
+   "rot": 45.0,
+   "proj": 70.0,
+   "alt": 850.0,
+   "covers": [
+    "shade-once-1 overdraw view"
+   ]
+  },
+  {
+   "name": "so1_shore_mid",
+   "pos": [
+    192.0,
+    3904.0,
+    0.0
+   ],
+   "rot": 45.0,
+   "proj": 40.0,
+   "alt": 850.0,
+   "covers": [
+    "shade-once-1 overdraw view"
+   ]
+  },
+  {
+   "name": "so1_shore_lo",
+   "pos": [
+    192.0,
+    3904.0,
+    0.0
+   ],
+   "rot": 45.0,
+   "proj": 15.0,
+   "alt": 850.0,
+   "covers": [
+    "shade-once-1 overdraw view"
+   ]
+  }
+ ]
+}

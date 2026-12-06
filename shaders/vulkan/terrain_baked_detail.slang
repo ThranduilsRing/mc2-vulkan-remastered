@@ -27,6 +27,7 @@ static const int kLayerForestD = 7;
 static const float kRange = 2.0;    // stored slope range of L (+-kRange); must match the baker's RANGE
 static const float kRangeD = 1.0;   // stored slope range of D; must match the baker's RANGE_D
 static const float kPL = 8.0;       // L period in material tiles
+static const float kBaseShare = 0.5;   // share of L's slope energy that is the base tap's low band (rest: the 0.29x macro tap)
 static const float kFineScale = 4.3;
 static const float kFineWeight = 0.8;
 static const float kDfL0 = 2.0;     // detail fade (log2 texels per pixel of the 2048 source array at tiling 1), as terrain_detail_normal.glsl
@@ -125,7 +126,10 @@ public void accumulateBaked<M : IBakedMaterial>(inout BakedAcc acc, BakedCommon 
     float2 dxM = c.uvDx * p.tiling;
     float2 dyM = c.uvDy * p.tiling;
     float fs = M.fadeScale();
-    float fadeL = detailFade(c.texelGM * p.tiling * fs) * footprintFade(uvWidth, p.tiling * fs);
+    float fadeBase = detailFade(c.texelGM * p.tiling) * footprintFade(uvWidth, p.tiling);
+    // L = base low band + 0.6 x macro. The old shader faded the base tap at tiling 1 and the macro tap at its own (fs) scale; the
+    // two are fused in L, so fade by their slope-energy shares (about half each for grass and dirt: low band rms 0.106 vs 0.6 x 0.172).
+    float fadeL = fs < 1.0 ? lerp(detailFade(c.texelGM * p.tiling * fs) * footprintFade(uvWidth, p.tiling * fs), fadeBase, kBaseShare) : fadeBase;
     if (fadeL > 0.0 || c.needAo)
     {
         float4 t = gBaked.SampleGrad(float3(uvM / kPL, (float)M.layerL()), dxM / kPL, dyM / kPL);
@@ -138,7 +142,7 @@ public void accumulateBaked<M : IBakedMaterial>(inout BakedAcc acc, BakedCommon 
             acc.aoW += p.weight;
         }
     }
-    float fadeD = detailFade(c.texelGM * p.tiling) * footprintFade(uvWidth, p.tiling);
+    float fadeD = fadeBase;
     if (fadeD > 0.0 || c.needAo)
     {
         float2 g = decodeSlope(gBaked.SampleGrad(float3(uvM, (float)M.layerD()), dxM, dyM), kRangeD);

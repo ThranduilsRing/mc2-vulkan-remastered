@@ -1,0 +1,18 @@
+{
+ "schema_v": 1,
+ "mission": "a_0_1",
+ "_note": "terrain-slang-bake-2 camera-move pair start pose",
+ "bookmarks": [
+  {
+   "name": "close_68_1068",
+   "pos": [
+    68.8,
+    -1068.8,
+    0.0
+   ],
+   "rot": 0.0,
+   "proj": 40.0,
+   "alt": 150.0
+  }
+ ]
+}

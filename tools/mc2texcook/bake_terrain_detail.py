@@ -40,7 +40,7 @@ sys.path.insert(0, str(HERE.parents[1]))
 
 RANGE_D = 1.0         # D layers: +-RANGE_D (the source normals are 8 bit over +-1)
 SIGMA_L = 10.0         # source texels: L/D band split
-SIGMA_MACRO = 4.0
+SIGMA_MACRO = 0.8      # anti-alias only: the macro tap keeps its source detail (a 4.0 blur at 2048 dropped half its slope energy = the dark blotches)
 RANGE = 2.0            # stored slope range: +-RANGE (the shader multiplies the decoded value by this)
 BLEND_POW = 3.0        # the shader's cube blend weight; kept for the same look
 P_L = 8.0              # L period in material tiles
@@ -231,6 +231,8 @@ def make_D(name, cfg, src, size, seed):
     """High band at the source's native resolution."""
     d = source_d(src)
     out = d - blur_wrap(d, SIGMA_L)
+    if size != out.shape[0]:   # the baked array shares one size across layers; cubic keeps the band's grain at the native density
+        out = cv2.resize(out, (size, size), interpolation=cv2.INTER_CUBIC)
     out[..., 2] = 1.0
     out[..., 3] = 0.0
     return out
@@ -259,7 +261,7 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--data", required=True, help="data dir holding textures/ and terrain_layers/ (the source detail normals)")
     ap.add_argument("--out", required=True)
-    ap.add_argument("--size", type=int, default=2048)
+    ap.add_argument("--size", type=int, default=4096)   # L must resolve the 0.29x macro tap (594 texels/tile): 8 tiles x 512 = 4096
     ap.add_argument("--only", default="")
     ap.add_argument("--preview", action="store_true", help="also write 1024 px PNG previews (normal view)")
     ap.add_argument("--raw", action="store_true", help="write RGBA8 PNG at full size instead of BC7 (inspection)")
