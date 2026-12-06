@@ -33,6 +33,7 @@ TEST_CASE("load status: text per step, counts only where known, step changes dwe
     CHECK(statusText({Step::Sky, 0, 0}) == "Loading sky");
     CHECK(stepForPhase("terrain_objects_ready") == Step::Textures);
     CHECK(stepForPhase("render_prewarm_ready") == Step::None);
+    CHECK(stepForPhase("gpu_finalize_ready") == Step::Models);   // never "shaders (first time only)" without a real compile
 
     StatusDwell dwell;
     setStatus(Step::None);
