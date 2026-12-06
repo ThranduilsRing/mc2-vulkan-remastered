@@ -5,6 +5,7 @@
 #include "gos_host_vk.h"
 #include "gos_postprocess.h"
 #include "gos_mech_batcher.h"
+#include "gos_smoke.h"
 #include "gos_static_prop_batcher.h"
 #include "mclib/prop_light_contract.h"
 #include "vulkan_context.h"
@@ -706,6 +707,7 @@ int main(int argc, char** argv) {
             setenv(pin[0], pin[1], 0);
 #endif
         }
+        SmokeMode::parseArgs(argc, argv);   // latch the pins: without it the render clock stays SDL_GetTicks (cloud shadows scroll in real time) and two runs never agree
     }
     const auto captureFrame = std::to_string(options.captureAt);
     if (screenshot) {
