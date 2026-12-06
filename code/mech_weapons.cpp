@@ -1,5 +1,6 @@
 // BattleMech: fireGateTrace, fireWeapon and handleWeaponFire (kept together: the order-gate contract reads both).
 // Declared in the class headers; shared names in mech_internal.h.
+#include "pilot_drive.h"
 #include "mc2_czstring.h"
 #include "mech_internal.h"
 #include "Gates/gate.h"
@@ -178,6 +179,7 @@ long BattleMech::fireWeapon (GameObjectPtr target, float targetTime, long weapon
 	long range;
 	long attackChance = static_cast<long>(calcAttackChance(target, aimLocation, targetTime, weaponIndex, 0.0, &range, targetPoint));
 	long hitRoll = RandomNumber(100);
+	if (target && mc2::pilot::isPossessed(this)) { attackChance = 100; hitRoll = 0; }   // pilot-aimed: the ray decided the hit, no to-hit roll
 	if (target)
 	{
 		if (target->getTeamId() == TEAM2) {
