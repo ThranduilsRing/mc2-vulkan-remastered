@@ -1,0 +1,44 @@
+#pragma once
+// Background pipeline warm-up. WHAT: a worker pool that replays the pipelines a previous run created (the "recipe manifest": full
+// create state, layouts and SPIR-V) into the VkPipelineCache while the game sits in the intro and menu, in the order the game first
+// bound them. WHY: a driver-cold first mission load spends tens of seconds compiling ~110 pipelines on the main thread; replayed
+// early on other threads, the mission-load creations are cache hits.
+#include <volk.h>
+#include <cstdint>
+#include <filesystem>
+#include <functional>
+#include <memory>
+#include <vector>
+
+namespace mc2vk::warm {
+// Everything a replay needs for one pipeline; opaque to callers.
+struct Entry;
+struct EntryDeleter { void operator()(Entry*) const; };
+using EntryPtr = std::unique_ptr<Entry, EntryDeleter>;
+// Resolves a live shader module to {content hash, SPIR-V words}; false when the module is not registered with the infra layer.
+using ShaderFn = std::function<bool(VkShaderModule, uint64_t& hash, const uint32_t*& code, size_t& words)>;
+
+// Wraps vkCreate/DestroyDescriptorSetLayout and vkCreate/DestroyPipelineLayout so layouts can be described by content. Call once after volkLoadDevice.
+void installHooks();
+// Describe a pipeline about to be created. Null when it cannot be replayed (render pass, unknown pNext, immutable samplers, unregistered module).
+EntryPtr captureGraphics(const VkGraphicsPipelineCreateInfo& info, const ShaderFn& shaders);
+EntryPtr captureCompute(const VkComputePipelineCreateInfo& info, const ShaderFn& shaders);
+uint64_t keyOf(const Entry&);
+// Called before the main thread compiles `key`: blocks only while a worker is compiling that very pipeline; a pending one is claimed so no worker repeats it.
+void claim(uint64_t key);
+// The pipeline now exists (creation order records criticality for the manifest).
+void created(EntryPtr entry);
+// First bind of the pipeline with this key: the bind order is the priority order of the next run.
+void firstBound(uint64_t key);
+
+// Loads `manifest` (ignored when its build id differs) and starts the workers. `buildId` is the pipeline definition fingerprint.
+void start(VkDevice device, VkPipelineCache cache, const std::filesystem::path& manifest, uint64_t buildId, bool enabled);
+void save();   // merge this run's pipelines into the manifest when the set changed
+void stop();   // joins the workers; call before the pipeline cache and device go away
+// Counters for the diagnostic row.
+struct Stats { uint32_t manifest = 0, compiled = 0, claimedByMain = 0, waitedOnWorker = 0, failed = 0; double workerMs = 0, waitMs = 0; };
+Stats stats();
+// Test hooks: serialise one entry to bytes and read it back (round-trip check); returns the key.
+std::vector<uint8_t> serializeForTest(const Entry&);
+EntryPtr deserializeForTest(const std::vector<uint8_t>&);
+}

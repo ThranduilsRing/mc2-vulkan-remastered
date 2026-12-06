@@ -1,0 +1,393 @@
+#define NOMINMAX
+#include "vk_pipeline_warm.h"
+#include <algorithm>
+#include <atomic>
+#include <chrono>
+#include <condition_variable>
+#include <cstdio>
+#include <cstring>
+#include <fstream>
+#include <map>
+#include <mutex>
+#include <thread>
+#include <unordered_map>
+
+namespace mc2vk::warm {
+namespace {
+// ---- byte archive: one symmetric routine both writes and reads ----
+struct Ar {
+    bool writing; std::vector<uint8_t>* buf; size_t pos = 0; bool bad = false;
+    void raw(void* p, size_t n) {
+        if (writing) { const auto* b = static_cast<const uint8_t*>(p); buf->insert(buf->end(), b, b + n); return; }
+        if (bad || pos + n > buf->size()) { bad = true; std::memset(p, 0, n); return; }
+        std::memcpy(p, buf->data() + pos, n); pos += n;
+    }
+    template<class T> void pod(T& v) { raw(&v, sizeof v); }
+    template<class T> void vec(std::vector<T>& v) {
+        uint32_t n = static_cast<uint32_t>(v.size()); pod(n);
+        if (!writing) { if (n > (1u << 22)) { bad = true; n = 0; } v.assign(n, T{}); }
+        if (n) raw(v.data(), n * sizeof(T));
+    }
+};
+uint64_t fnv(const void* p, size_t n, uint64_t h = 1469598103934665603ull) {
+    const auto* b = static_cast<const uint8_t*>(p); for (size_t i = 0; i < n; ++i) { h ^= b[i]; h *= 1099511628211ull; } return h;
+}
+
+// ---- layouts described by content ----
+struct SetLayoutDesc {
+    VkDescriptorSetLayoutCreateFlags flags = 0; uint32_t hasBf = 0;
+    std::vector<VkDescriptorSetLayoutBinding> bindings; std::vector<VkDescriptorBindingFlags> bf;
+    void ser(Ar& a) { a.pod(flags); a.pod(hasBf); a.vec(bindings); a.vec(bf); }
+};
+struct LayoutDesc {
+    VkPipelineLayoutCreateFlags flags = 0; std::vector<SetLayoutDesc> sets; std::vector<VkPushConstantRange> push;
+    void ser(Ar& a) {
+        a.pod(flags); a.vec(push);
+        uint32_t n = static_cast<uint32_t>(sets.size()); a.pod(n);
+        if (!a.writing) { if (n > 32) { a.bad = true; n = 0; } sets.assign(n, SetLayoutDesc{}); }
+        for (auto& s : sets) s.ser(a);
+    }
+};
+struct LayoutTables {
+    std::mutex m; std::unordered_map<VkDescriptorSetLayout, SetLayoutDesc> sets; std::unordered_map<VkPipelineLayout, LayoutDesc> layouts;
+};
+LayoutTables& tables() { static auto* t = new LayoutTables; return *t; }
+PFN_vkCreateDescriptorSetLayout origCreateSet = nullptr; PFN_vkDestroyDescriptorSetLayout origDestroySet = nullptr;
+PFN_vkCreatePipelineLayout origCreateLayout = nullptr; PFN_vkDestroyPipelineLayout origDestroyLayout = nullptr;
+VKAPI_ATTR VkResult VKAPI_CALL hookCreateSet(VkDevice d, const VkDescriptorSetLayoutCreateInfo* ci, const VkAllocationCallbacks* al, VkDescriptorSetLayout* out) {
+    const VkResult r = origCreateSet(d, ci, al, out);
+    if (r != VK_SUCCESS) return r;
+    SetLayoutDesc desc; bool ok = true; desc.flags = ci->flags;
+    if (ci->bindingCount) desc.bindings.assign(ci->pBindings, ci->pBindings + ci->bindingCount);
+    for (auto& b : desc.bindings) { if (b.pImmutableSamplers) ok = false; b.pImmutableSamplers = nullptr; }
+    for (const auto* p = static_cast<const VkBaseInStructure*>(ci->pNext); p; p = p->pNext) {
+        if (p->sType == VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_BINDING_FLAGS_CREATE_INFO) {
+            const auto* f = reinterpret_cast<const VkDescriptorSetLayoutBindingFlagsCreateInfo*>(p);
+            desc.hasBf = 1; if (f->bindingCount) desc.bf.assign(f->pBindingFlags, f->pBindingFlags + f->bindingCount);
+        } else ok = false;
+    }
+    auto& t = tables(); std::lock_guard l(t.m);
+    if (ok) t.sets[*out] = std::move(desc); else t.sets.erase(*out);
+    return r;
+}
+VKAPI_ATTR void VKAPI_CALL hookDestroySet(VkDevice d, VkDescriptorSetLayout h, const VkAllocationCallbacks* al) {
+    { auto& t = tables(); std::lock_guard l(t.m); t.sets.erase(h); }
+    origDestroySet(d, h, al);
+}
+VKAPI_ATTR VkResult VKAPI_CALL hookCreateLayout(VkDevice d, const VkPipelineLayoutCreateInfo* ci, const VkAllocationCallbacks* al, VkPipelineLayout* out) {
+    const VkResult r = origCreateLayout(d, ci, al, out);
+    if (r != VK_SUCCESS) return r;
+    LayoutDesc desc; bool ok = ci->pNext == nullptr; desc.flags = ci->flags;
+    if (ci->pushConstantRangeCount) desc.push.assign(ci->pPushConstantRanges, ci->pPushConstantRanges + ci->pushConstantRangeCount);
+    auto& t = tables(); std::lock_guard l(t.m);
+    for (uint32_t i = 0; ok && i < ci->setLayoutCount; ++i) {
+        const auto it = t.sets.find(ci->pSetLayouts[i]);
+        if (it == t.sets.end()) ok = false; else desc.sets.push_back(it->second);
+    }
+    if (ok) t.layouts[*out] = std::move(desc); else t.layouts.erase(*out);
+    return r;
+}
+VKAPI_ATTR void VKAPI_CALL hookDestroyLayout(VkDevice d, VkPipelineLayout h, const VkAllocationCallbacks* al) {
+    { auto& t = tables(); std::lock_guard l(t.m); t.layouts.erase(h); }
+    origDestroyLayout(d, h, al);
+}
+
+struct StageDesc {
+    uint32_t stage = 0, flags = 0; uint64_t hash = 0; std::vector<VkSpecializationMapEntry> map; std::vector<uint8_t> data;
+    void ser(Ar& a) { a.pod(stage); a.pod(flags); a.pod(hash); a.vec(map); a.vec(data); }
+};
+enum : uint32_t { H_VI = 1, H_IA = 2, H_TESS = 4, H_VP = 8, H_RS = 16, H_MS = 32, H_DS = 64, H_BLEND = 128, H_DYN = 256, H_RENDER = 512 };
+}  // namespace
+
+// Pointer members of the Vulkan structs are always nulled here; the replay re-wires them from the vectors.
+struct Entry {
+    bool compute = false; uint32_t flags = 0, has = 0;
+    LayoutDesc layout; std::vector<StageDesc> stages;
+    VkPipelineVertexInputStateCreateInfo vi{}; std::vector<VkVertexInputBindingDescription> vib; std::vector<VkVertexInputAttributeDescription> via;
+    VkPipelineInputAssemblyStateCreateInfo ia{}; VkPipelineTessellationStateCreateInfo tess{};
+    VkPipelineViewportStateCreateInfo vp{}; std::vector<VkViewport> viewports; std::vector<VkRect2D> scissors;
+    VkPipelineRasterizationStateCreateInfo rs{}; VkPipelineMultisampleStateCreateInfo ms{}; std::vector<uint32_t> sampleMask;
+    VkPipelineDepthStencilStateCreateInfo ds{};
+    VkPipelineColorBlendStateCreateInfo blend{}; std::vector<VkPipelineColorBlendAttachmentState> attachments;
+    VkPipelineDynamicStateCreateInfo dyn{}; std::vector<VkDynamicState> dynamics;
+    VkPipelineRenderingCreateInfo rendering{}; std::vector<VkFormat> formats;
+    uint64_t prio = UINT64_MAX;   // first-bind sequence of the run that wrote it; unbound pipelines sort last
+    uint64_t key = 0;
+    void ser(Ar& a) {
+        a.pod(compute); a.pod(flags); a.pod(has); layout.ser(a);
+        uint32_t n = static_cast<uint32_t>(stages.size()); a.pod(n);
+        if (!a.writing) { if (n > 8) { a.bad = true; n = 0; } stages.assign(n, StageDesc{}); }
+        for (auto& s : stages) s.ser(a);
+        a.pod(vi); a.vec(vib); a.vec(via); a.pod(ia); a.pod(tess); a.pod(vp); a.vec(viewports); a.vec(scissors);
+        a.pod(rs); a.pod(ms); a.vec(sampleMask); a.pod(ds); a.pod(blend); a.vec(attachments); a.pod(dyn); a.vec(dynamics); a.pod(rendering); a.vec(formats);
+    }
+    void finish() { std::vector<uint8_t> b; Ar a{true, &b}; ser(a); key = fnv(b.data(), b.size()); }
+};
+void EntryDeleter::operator()(Entry* e) const { delete e; }
+uint64_t keyOf(const Entry& e) { return e.key; }
+
+namespace {
+struct Capture {
+    const ShaderFn& shaders; Entry& e; bool ok = true;
+    void stage(const VkPipelineShaderStageCreateInfo& s) {
+        StageDesc d; d.stage = s.stage; d.flags = s.flags;
+        if (s.pNext || !s.pName || std::strcmp(s.pName, "main")) ok = false;
+        const uint32_t* code = nullptr; size_t words = 0;
+        if (!shaders(s.module, d.hash, code, words)) { ok = false; }
+        if (const auto* si = s.pSpecializationInfo) {
+            d.map.assign(si->pMapEntries, si->pMapEntries + si->mapEntryCount);
+            d.data.assign(static_cast<const uint8_t*>(si->pData), static_cast<const uint8_t*>(si->pData) + si->dataSize);
+        }
+        e.stages.push_back(std::move(d));
+    }
+    void layout(VkPipelineLayout l) {
+        auto& t = tables(); std::lock_guard g(t.m); const auto it = t.layouts.find(l);
+        if (it == t.layouts.end()) ok = false; else e.layout = it->second;
+    }
+};
+// Shader blobs: content hash -> words, shared by the session and the manifest.
+struct ShaderStore { std::mutex m; std::unordered_map<uint64_t, std::shared_ptr<const std::vector<uint32_t>>> byHash; };
+ShaderStore& store() { static auto* s = new ShaderStore; return *s; }
+ShaderFn recording(const ShaderFn& inner) {
+    return [&inner](VkShaderModule m, uint64_t& h, const uint32_t*& code, size_t& words) {
+        if (!inner(m, h, code, words)) return false;
+        auto& s = store(); std::lock_guard l(s.m);
+        if (!s.byHash.count(h)) s.byHash[h] = std::make_shared<const std::vector<uint32_t>>(code, code + words);
+        return true;
+    };
+}
+}  // namespace
+
+EntryPtr captureGraphics(const VkGraphicsPipelineCreateInfo& in, const ShaderFn& shaders) {
+    EntryPtr p(new Entry); Entry& e = *p; const ShaderFn rec = recording(shaders); Capture c{rec, e};
+    if (in.renderPass || (in.flags & VK_PIPELINE_CREATE_DERIVATIVE_BIT) || in.basePipelineHandle) return nullptr;
+    e.flags = in.flags;
+    for (uint32_t i = 0; i < in.stageCount; ++i) c.stage(in.pStages[i]);
+    c.layout(in.layout);
+    if (in.pNext) {
+        const auto* base = static_cast<const VkBaseInStructure*>(in.pNext);
+        if (base->sType == VK_STRUCTURE_TYPE_PIPELINE_RENDERING_CREATE_INFO && !base->pNext) {
+            e.rendering = *static_cast<const VkPipelineRenderingCreateInfo*>(in.pNext); e.has |= H_RENDER;
+            if (e.rendering.colorAttachmentCount) e.formats.assign(e.rendering.pColorAttachmentFormats, e.rendering.pColorAttachmentFormats + e.rendering.colorAttachmentCount);
+            e.rendering.pColorAttachmentFormats = nullptr;
+        } else return nullptr;
+    }
+    if (in.pVertexInputState) { e.vi = *in.pVertexInputState; e.has |= H_VI; if (e.vi.pNext) return nullptr;
+        if (e.vi.vertexBindingDescriptionCount) e.vib.assign(e.vi.pVertexBindingDescriptions, e.vi.pVertexBindingDescriptions + e.vi.vertexBindingDescriptionCount);
+        if (e.vi.vertexAttributeDescriptionCount) e.via.assign(e.vi.pVertexAttributeDescriptions, e.vi.pVertexAttributeDescriptions + e.vi.vertexAttributeDescriptionCount);
+        e.vi.pVertexBindingDescriptions = nullptr; e.vi.pVertexAttributeDescriptions = nullptr; }
+    if (in.pInputAssemblyState) { e.ia = *in.pInputAssemblyState; e.has |= H_IA; if (e.ia.pNext) return nullptr; }
+    if (in.pTessellationState) { e.tess = *in.pTessellationState; e.has |= H_TESS; if (e.tess.pNext) return nullptr; }
+    if (in.pViewportState) { e.vp = *in.pViewportState; e.has |= H_VP; if (e.vp.pNext) return nullptr;
+        if (e.vp.pViewports) e.viewports.assign(e.vp.pViewports, e.vp.pViewports + e.vp.viewportCount);
+        if (e.vp.pScissors) e.scissors.assign(e.vp.pScissors, e.vp.pScissors + e.vp.scissorCount);
+        e.vp.pViewports = nullptr; e.vp.pScissors = nullptr; }
+    if (in.pRasterizationState) { e.rs = *in.pRasterizationState; e.has |= H_RS; if (e.rs.pNext) return nullptr; }
+    if (in.pMultisampleState) { e.ms = *in.pMultisampleState; e.has |= H_MS; if (e.ms.pNext) return nullptr;
+        if (e.ms.pSampleMask) e.sampleMask.assign(e.ms.pSampleMask, e.ms.pSampleMask + (static_cast<uint32_t>(e.ms.rasterizationSamples) + 31) / 32);
+        e.ms.pSampleMask = nullptr; }
+    if (in.pDepthStencilState) { e.ds = *in.pDepthStencilState; e.has |= H_DS; if (e.ds.pNext) return nullptr; }
+    if (in.pColorBlendState) { e.blend = *in.pColorBlendState; e.has |= H_BLEND; if (e.blend.pNext) return nullptr;
+        if (e.blend.attachmentCount) e.attachments.assign(e.blend.pAttachments, e.blend.pAttachments + e.blend.attachmentCount);
+        e.blend.pAttachments = nullptr; }
+    if (in.pDynamicState) { e.dyn = *in.pDynamicState; e.has |= H_DYN; if (e.dyn.pNext) return nullptr;
+        if (e.dyn.dynamicStateCount) e.dynamics.assign(e.dyn.pDynamicStates, e.dyn.pDynamicStates + e.dyn.dynamicStateCount);
+        e.dyn.pDynamicStates = nullptr; }
+    if (!c.ok) return nullptr;
+    e.finish(); return p;
+}
+EntryPtr captureCompute(const VkComputePipelineCreateInfo& in, const ShaderFn& shaders) {
+    EntryPtr p(new Entry); Entry& e = *p; const ShaderFn rec = recording(shaders); Capture c{rec, e};
+    if ((in.flags & VK_PIPELINE_CREATE_DERIVATIVE_BIT) || in.basePipelineHandle || in.pNext) return nullptr;
+    e.compute = true; e.flags = in.flags; c.stage(in.stage); c.layout(in.layout);
+    if (!c.ok) return nullptr;
+    e.finish(); return p;
+}
+
+namespace {
+// ---- session + manifest + workers ----
+struct Job { std::unique_ptr<Entry> e; int state = 0; };   // 0 pending, 1 in flight, 2 done or claimed by the main thread
+struct Pool {
+    std::mutex m; std::condition_variable cv;
+    VkDevice dev = VK_NULL_HANDLE; VkPipelineCache cache = VK_NULL_HANDLE;
+    std::filesystem::path path; uint64_t buildId = 0; bool running = false, stopping = false;
+    std::vector<Job> jobs; std::unordered_map<uint64_t, size_t> byKey; size_t next = 0;
+    std::vector<std::thread> threads; Stats st;
+    // This run: key -> entry, with the order pipelines were first bound.
+    std::map<uint64_t, std::unique_ptr<Entry>> session; uint64_t bindSeq = 0; bool changed = false;
+};
+Pool& pool() { static auto* p = new Pool; return *p; }
+constexpr uint32_t kMagic = 0x57324D43;
+constexpr uint32_t kVersion = 1;
+
+bool replay(Pool& p, const Entry& e) {
+    std::vector<VkShaderModule> modules; std::vector<VkDescriptorSetLayout> sets; VkPipelineLayout pl = VK_NULL_HANDLE; VkPipeline pipe = VK_NULL_HANDLE; bool ok = true;
+    std::vector<std::shared_ptr<const std::vector<uint32_t>>> codes;
+    {   auto& s = store(); std::lock_guard l(s.m);
+        for (auto& st : e.stages) { const auto it = s.byHash.find(st.hash); if (it == s.byHash.end()) ok = false; else codes.push_back(it->second); } }
+    std::vector<VkPipelineShaderStageCreateInfo> stages(e.stages.size()); std::vector<VkSpecializationInfo> specs(e.stages.size());
+    for (size_t i = 0; ok && i < e.stages.size(); ++i) {
+        VkShaderModuleCreateInfo ci{VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO}; ci.codeSize = codes[i]->size() * 4; ci.pCode = codes[i]->data();
+        VkShaderModule m = VK_NULL_HANDLE; if (vkCreateShaderModule(p.dev, &ci, nullptr, &m) != VK_SUCCESS) { ok = false; break; }
+        modules.push_back(m);
+        auto& d = e.stages[i]; stages[i] = {VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO}; stages[i].flags = d.flags; stages[i].stage = static_cast<VkShaderStageFlagBits>(d.stage);
+        stages[i].module = m; stages[i].pName = "main";
+        if (!d.map.empty()) { specs[i] = {static_cast<uint32_t>(d.map.size()), d.map.data(), d.data.size(), d.data.data()}; stages[i].pSpecializationInfo = &specs[i]; }
+    }
+    for (size_t i = 0; ok && i < e.layout.sets.size(); ++i) {
+        auto& sd = e.layout.sets[i];
+        VkDescriptorSetLayoutBindingFlagsCreateInfo bfi{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_BINDING_FLAGS_CREATE_INFO}; bfi.bindingCount = static_cast<uint32_t>(sd.bf.size()); bfi.pBindingFlags = sd.bf.data();
+        VkDescriptorSetLayoutCreateInfo ci{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO}; ci.flags = sd.flags; ci.bindingCount = static_cast<uint32_t>(sd.bindings.size()); ci.pBindings = sd.bindings.data();
+        if (sd.hasBf) ci.pNext = &bfi;
+        VkDescriptorSetLayout l = VK_NULL_HANDLE; if (origCreateSet(p.dev, &ci, nullptr, &l) != VK_SUCCESS) { ok = false; break; } sets.push_back(l);
+    }
+    if (ok) {
+        VkPipelineLayoutCreateInfo ci{VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO}; ci.flags = e.layout.flags; ci.setLayoutCount = static_cast<uint32_t>(sets.size()); ci.pSetLayouts = sets.data();
+        ci.pushConstantRangeCount = static_cast<uint32_t>(e.layout.push.size()); ci.pPushConstantRanges = e.layout.push.data();
+        ok = origCreateLayout(p.dev, &ci, nullptr, &pl) == VK_SUCCESS;
+    }
+    if (ok && e.compute) {
+        VkComputePipelineCreateInfo ci{VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO}; ci.flags = e.flags; ci.stage = stages[0]; ci.layout = pl;
+        ok = vkCreateComputePipelines(p.dev, p.cache, 1, &ci, nullptr, &pipe) == VK_SUCCESS;
+    } else if (ok) {
+        // Local copies: the stored structs get their pointers wired here.
+        auto vi = e.vi; auto vp = e.vp; auto ms = e.ms; auto blend = e.blend; auto dyn = e.dyn; auto rendering = e.rendering;
+        vi.pVertexBindingDescriptions = e.vib.data(); vi.pVertexAttributeDescriptions = e.via.data();
+        vp.pViewports = e.viewports.empty() ? nullptr : e.viewports.data(); vp.pScissors = e.scissors.empty() ? nullptr : e.scissors.data();
+        ms.pSampleMask = e.sampleMask.empty() ? nullptr : e.sampleMask.data(); blend.pAttachments = e.attachments.data(); dyn.pDynamicStates = e.dynamics.data();
+        rendering.pColorAttachmentFormats = e.formats.data();
+        VkGraphicsPipelineCreateInfo g{VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO}; g.flags = e.flags; g.stageCount = static_cast<uint32_t>(stages.size()); g.pStages = stages.data(); g.layout = pl;
+        if (e.has & H_RENDER) g.pNext = &rendering;
+        if (e.has & H_VI) g.pVertexInputState = &vi;
+        if (e.has & H_IA) g.pInputAssemblyState = &e.ia;
+        if (e.has & H_TESS) g.pTessellationState = &e.tess;
+        if (e.has & H_VP) g.pViewportState = &vp;
+        if (e.has & H_RS) g.pRasterizationState = &e.rs;
+        if (e.has & H_MS) g.pMultisampleState = &ms;
+        if (e.has & H_DS) g.pDepthStencilState = &e.ds;
+        if (e.has & H_BLEND) g.pColorBlendState = &blend;
+        if (e.has & H_DYN) g.pDynamicState = &dyn;
+        ok = vkCreateGraphicsPipelines(p.dev, p.cache, 1, &g, nullptr, &pipe) == VK_SUCCESS;
+    }
+    if (pipe) vkDestroyPipeline(p.dev, pipe, nullptr);
+    if (pl) origDestroyLayout(p.dev, pl, nullptr);
+    for (auto l : sets) origDestroySet(p.dev, l, nullptr);
+    for (auto m : modules) vkDestroyShaderModule(p.dev, m, nullptr);
+    return ok;
+}
+void workerMain() {
+    Pool& p = pool();
+    for (;;) {
+        Job* job = nullptr;
+        {   std::unique_lock l(p.m);
+            while (!p.stopping && p.next < p.jobs.size() && p.jobs[p.next].state != 0) ++p.next;
+            if (p.stopping || p.next >= p.jobs.size()) return;
+            job = &p.jobs[p.next++]; job->state = 1; }
+        const auto t0 = std::chrono::steady_clock::now();
+        const bool ok = replay(p, *job->e);
+        const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+        {   std::lock_guard l(p.m); job->state = 2; ++(ok ? p.st.compiled : p.st.failed); p.st.workerMs += ms; }
+        p.cv.notify_all();
+    }
+}
+bool loadManifest(Pool& p, std::vector<std::unique_ptr<Entry>>& out) {
+    std::ifstream in(p.path, std::ios::binary | std::ios::ate); if (!in) return false;
+    const auto size = static_cast<size_t>(in.tellg()); if (size < 24 || size > (256u << 20)) return false;
+    std::vector<uint8_t> buf(size); in.seekg(0); in.read(reinterpret_cast<char*>(buf.data()), static_cast<std::streamsize>(size)); if (!in) return false;
+    Ar a{false, &buf}; uint32_t magic = 0, ver = 0, nShaders = 0, nEntries = 0; uint64_t build = 0;
+    a.pod(magic); a.pod(ver); a.pod(build); a.pod(nShaders); a.pod(nEntries);
+    if (a.bad || magic != kMagic || ver != kVersion || build != p.buildId || nShaders > (1u << 16) || nEntries > (1u << 16)) return false;
+    auto& s = store(); std::lock_guard l(s.m);
+    for (uint32_t i = 0; i < nShaders && !a.bad; ++i) {
+        uint64_t h = 0; std::vector<uint32_t> code; a.pod(h); a.vec(code);
+        if (!a.bad && !s.byHash.count(h)) s.byHash[h] = std::make_shared<const std::vector<uint32_t>>(std::move(code));
+    }
+    for (uint32_t i = 0; i < nEntries && !a.bad; ++i) {
+        auto e = std::make_unique<Entry>(); e->ser(a); a.pod(e->prio);
+        if (!a.bad) { e->finish(); out.push_back(std::move(e)); }
+    }
+    return !a.bad;
+}
+}  // namespace
+
+void installHooks() {
+    if (origCreateSet) return;
+    origCreateSet = vkCreateDescriptorSetLayout; origDestroySet = vkDestroyDescriptorSetLayout; origCreateLayout = vkCreatePipelineLayout; origDestroyLayout = vkDestroyPipelineLayout;
+    if (!origCreateSet || !origDestroySet || !origCreateLayout || !origDestroyLayout) { origCreateSet = nullptr; return; }
+    vkCreateDescriptorSetLayout = hookCreateSet; vkDestroyDescriptorSetLayout = hookDestroySet; vkCreatePipelineLayout = hookCreateLayout; vkDestroyPipelineLayout = hookDestroyLayout;
+}
+
+void claim(uint64_t key) {
+    Pool& p = pool(); std::unique_lock l(p.m);
+    const auto it = p.byKey.find(key); if (it == p.byKey.end()) return;
+    Job& j = p.jobs[it->second];
+    if (j.state == 0) { j.state = 2; ++p.st.claimedByMain; return; }
+    if (j.state == 1) {
+        const auto t0 = std::chrono::steady_clock::now();
+        p.cv.wait(l, [&] { return j.state != 1; });
+        ++p.st.waitedOnWorker; p.st.waitMs += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+    }
+}
+void created(EntryPtr entry) {
+    if (!entry) return;
+    Pool& p = pool(); std::lock_guard l(p.m);
+    const uint64_t key = entry->key; if (p.session.count(key)) return;
+    entry->prio = UINT64_MAX; p.session[key] = std::unique_ptr<Entry>(entry.release());
+    if (!p.byKey.count(key)) p.changed = true;   // a pipeline the manifest lacks
+}
+void firstBound(uint64_t key) {
+    Pool& p = pool(); std::lock_guard l(p.m);
+    const auto it = p.session.find(key); if (it == p.session.end() || it->second->prio != UINT64_MAX) return;
+    it->second->prio = ++p.bindSeq;
+}
+Stats stats() { Pool& p = pool(); std::lock_guard l(p.m); Stats s = p.st; s.manifest = static_cast<uint32_t>(p.jobs.size()); return s; }
+
+void start(VkDevice device, VkPipelineCache cache, const std::filesystem::path& manifest, uint64_t buildId, bool enabled) {
+    Pool& p = pool();
+    { std::lock_guard l(p.m); p.dev = device; p.cache = cache; p.path = manifest; p.buildId = buildId; p.running = true; p.stopping = false; }
+    if (!origCreateSet) return;
+    std::vector<std::unique_ptr<Entry>> loaded;
+    loadManifest(p, loaded);
+    std::stable_sort(loaded.begin(), loaded.end(), [](const auto& a, const auto& b) { return a->prio < b->prio; });
+    {   std::lock_guard l(p.m);
+        for (auto& e : loaded) { if (p.byKey.count(e->key)) continue; p.byKey[e->key] = p.jobs.size(); p.jobs.push_back(Job{std::move(e), 0}); } }
+    if (!enabled || p.jobs.empty()) return;
+    const unsigned hc = std::max(1u, std::thread::hardware_concurrency());
+    const unsigned n = std::max(1u, std::min(4u, hc / 3));
+    for (unsigned i = 0; i < n; ++i) p.threads.emplace_back(workerMain);
+}
+void stop() {
+    Pool& p = pool();
+    { std::lock_guard l(p.m); p.stopping = true; }
+    p.cv.notify_all();
+    for (auto& t : p.threads) if (t.joinable()) t.join();
+    p.threads.clear();
+}
+void save() {
+    Pool& p = pool(); std::lock_guard l(p.m);
+    if (!p.running || !p.changed || p.path.empty() || p.session.empty()) return;
+    // Merge: this run's pipelines in first-bind order, then manifest entries this run never created (kept, lower priority).
+    std::vector<const Entry*> order;
+    for (auto& [k, e] : p.session) order.push_back(e.get());
+    std::stable_sort(order.begin(), order.end(), [](const Entry* a, const Entry* b) { return a->prio < b->prio; });
+    for (auto& j : p.jobs) if (!p.session.count(j.e->key)) order.push_back(j.e.get());
+    std::vector<uint8_t> out; Ar a{true, &out};
+    uint32_t magic = kMagic, ver = kVersion, nShaders = 0, nEntries = static_cast<uint32_t>(order.size()); uint64_t build = p.buildId;
+    std::map<uint64_t, std::shared_ptr<const std::vector<uint32_t>>> used;
+    {   auto& s = store(); std::lock_guard sl(s.m);
+        for (const Entry* e : order) for (auto& st : e->stages) { const auto it = s.byHash.find(st.hash); if (it != s.byHash.end()) used[st.hash] = it->second; } }
+    nShaders = static_cast<uint32_t>(used.size());
+    a.pod(magic); a.pod(ver); a.pod(build); a.pod(nShaders); a.pod(nEntries);
+    for (auto& [h, code] : used) { uint64_t hh = h; std::vector<uint32_t> c(*code); a.pod(hh); a.vec(c); }
+    for (const Entry* e : order) { Entry copy = *e; uint64_t prio = e->prio; copy.ser(a); a.pod(prio); }
+    const auto tmp = std::filesystem::path(p.path).concat(".tmp");
+    { std::ofstream f(tmp, std::ios::binary | std::ios::trunc); if (!f) return; f.write(reinterpret_cast<const char*>(out.data()), static_cast<std::streamsize>(out.size())); if (!f) return; }
+    std::error_code ec; std::filesystem::rename(tmp, p.path, ec);
+    if (ec) { std::filesystem::remove(p.path, ec); std::filesystem::rename(tmp, p.path, ec); }
+    if (!ec) p.changed = false;
+}
+std::vector<uint8_t> serializeForTest(const Entry& e) { std::vector<uint8_t> b; Ar a{true, &b}; Entry c = e; c.ser(a); return b; }
+EntryPtr deserializeForTest(const std::vector<uint8_t>& b) {
+    EntryPtr e(new Entry); std::vector<uint8_t> copy = b; Ar a{false, &copy}; e->ser(a); if (a.bad) return nullptr; e->finish(); return e;
+}
+}  // namespace mc2vk::warm
