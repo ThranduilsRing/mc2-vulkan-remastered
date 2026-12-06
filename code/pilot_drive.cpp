@@ -156,6 +156,10 @@ glm::vec3 cockpitEye(BattleMech* m) {
 	return e;
 }
 
+// An enemy the player's side currently holds on sensors: the same contactView.blip test the radar and the minimap blips use. Targeting,
+// the lock, the reticle bracket and the compass markers consider no other enemy, so the HUD never reveals what the tactical view hides.
+bool detectedEnemy(const MoverPtr& o, const BattleMech* me) { return o && me && o->isEnemy(me->getTeam()) && o->contactView.blip; }
+
 // The reticle ray: from the chase eye through the view axis (pitch of the chase rig plus the pilot's aim pitch), marched against the
 // terrain height field and the enemy movers (sphere test). The result is the point the reticle shows and the shots are sent to.
 Aim traceAim(BattleMech* m, float maxMeters) {
@@ -195,7 +199,7 @@ Aim traceAim(BattleMech* m, float maxMeters) {
 	// Enemy movers in front of the terrain hit.
 	for (long i = 0, n = ObjectManager->getNumMovers(); i < n; ++i) {
 		MoverPtr o = ObjectManager->getMover(i);
-		if (!o || o == m || o->isDestroyed() || o->isDisabled() || !o->isEnemy(m->getTeam())) continue;
+		if (!o || o == m || o->isDestroyed() || o->isDisabled() || !detectedEnemy(o, m)) continue;
 		const float r = kMechSphereMeters * wupm;
 		glm::vec3 c = o->getPosition();
 		c.z += r * 0.85f;
@@ -345,7 +349,9 @@ const char* mechTitle(GameObjectPtr o, char* buf, size_t n) {
 void drawTargetPanel(ImDrawList* dl, const HudLayout& L, GameObjectPtr t, float meters, bool locked, float fs, ImU32 shadow) {
 	const HudRect& r = L.targetInfo;
 	const float u = L.u;
-	dl->AddRectFilled(ImVec2(r.x, r.y), ImVec2(r.x + r.w, r.y + r.h), IM_COL32(0, 0, 0, 120));
+	// A target that is not a mech has no damage doll: its panel shrinks to the name and range lines.
+	const float shownH = (!t || dynamic_cast<BattleMech*>(t)) ? r.h : 2.0f * fs + 10.0f * u;
+	dl->AddRectFilled(ImVec2(r.x, r.y), ImVec2(r.x + r.w, r.y + shownH), IM_COL32(0, 0, 0, 120));
 	auto text = [&](ImVec2 p, ImU32 c, const char* s) { dl->AddText(ImGui::GetFont(), fs, ImVec2(p.x + 1, p.y + 1), shadow, s); dl->AddText(ImGui::GetFont(), fs, p, c, s); };
 	if (!t) { text(ImVec2(r.x + 8.0f * u, r.y + 6.0f * u), IM_COL32(150, 170, 150, 200), "NO TARGET   (T next, R nearest)"); return; }
 	char buf[128];
@@ -399,6 +405,7 @@ void drawCompass(ImDrawList* dl, const HudLayout& L, BattleMech* me, glm::vec2 h
 	for (long i = 0, n = ObjectManager->getNumMovers(); i < n; ++i) {
 		MoverPtr o = ObjectManager->getMover(i);
 		if (!o || o == me || o->isDestroyed()) continue;
+		if (o->isEnemy(me->getTeam()) && !detectedEnemy(o, me)) continue;   // an undetected enemy has no marker
 		float fx = 0.0f;
 		if (!compassX(relBearingDeg(o->getPosition().x - mp.x, o->getPosition().y - mp.y, heading.x, heading.y), span, fx)) continue;
 		const bool foe = o->isEnemy(me->getTeam()), locked = (o == lock);
@@ -658,7 +665,7 @@ void simTickBegin() {
 			const glm::vec3 mp = g.mech->getPosition();
 			for (long i = 0, n = ObjectManager->getNumMovers(); i < n && nc < 256; ++i) {
 				MoverPtr o = ObjectManager->getMover(i);
-				if (!o || o == g.mech || o->isDestroyed() || !o->isEnemy(g.mech->getTeam())) continue;
+				if (!o || o == g.mech || o->isDestroyed() || !detectedEnemy(o, g.mech)) continue;   // an enemy that drops off sensors leaves the set: pickTarget clears its lock
 				cand[nc].id = o->getPartId();
 				cand[nc].distM = glm::length(glm::vec2(o->getPosition().x - mp.x, o->getPosition().y - mp.y)) / worldUnitsPerMeter;
 				++nc;
