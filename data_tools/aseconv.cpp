@@ -48,8 +48,6 @@ IProviderEngine * armProvider = NULL;
 
 HWND		appWnd = NULL;
 
-extern const char* MechAnimationNames[MaxGestures];
-
 // NS3: ObjectTextureSize defined in mclib/bdactor.cpp (engine boundary).
 // NS3: reloadBounds defined in mclib/bdactor.cpp (engine boundary).
 // NS3: theClipper defined in mclib/bdactor.cpp (engine boundary).
