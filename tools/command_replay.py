@@ -83,6 +83,8 @@ def run(args, label: str, extra: dict[str, str], expect: str) -> dict:
     executable = args.install / ("mc2.exe" if sys.platform == "win32" else "mc2")
     command = [sys.executable, str(ROOT / "scripts/run_smoke.py"), "--exe", str(executable),
                "--mission", args.mission, "--duration", str(args.duration), "--keep-logs"]
+    if args.sim_speed:
+        command += ["--sim-speed", str(args.sim_speed)]
     if args.duration > 30:
         command.append("--sim-determinism")   # the harness's 60 s window for long determinism pairs
     result = subprocess.run(command, cwd=ROOT, env=env, capture_output=True, text=True,
@@ -118,6 +120,7 @@ def main() -> int:
     parser.add_argument("--duration", type=int, default=30)
     parser.add_argument("--out", type=Path)
     parser.add_argument("--commands", type=Path, help="existing UI command channel script for the recording")
+    parser.add_argument("--sim-speed", type=int, choices=(1, 2, 3, 4), help="MC2_SIM_SPEED: N sim ticks per drawn frame (fits long recordings in the smoke window)")
     parser.add_argument("--pilot-script", type=Path, help="MC2_INPUT_SCRIPT of a pilot-mode session to record (keys and mouse are journaled per tick; playback uses no input)")
     args = parser.parse_args()
     if args.mode == "play" and args.commands:
@@ -143,7 +146,7 @@ def main() -> int:
         if args.replay.exists():
             parser.error("recording already exists")
         env = {"MC2_COMMAND_REPLAY_RECORD": str(args.replay), "MC2_COMMAND_REPLAY_TICKS": str(args.ticks),
-               "MC2_FPS_CAP": "60" if args.pilot_script else "30"}
+               "MC2_FPS_CAP": "30"}
         script = args.out / "commands.txt"
         script.write_text("".join(line.strip() + "\n" for line in script_text.splitlines()
                                   if line.strip() and not line.lstrip().startswith("#")),
