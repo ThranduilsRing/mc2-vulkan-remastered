@@ -875,6 +875,53 @@ void GameTacMap::drawBlip( const glm::vec3& pos, long color, int type )
 	gos_DrawQuads( triangle, 4 );
 }
 
+void GameTacMap::drawPilotRadar( ImDrawList* dl, float x, float y, float size, const glm::vec3& centre, glm::vec2 heading, float rangeMeters, float coneHalfDeg )
+{
+	const float R = rangeMeters * worldUnitsPerMeter;
+	if ( R <= 0.0f || size <= 0.0f || bmpWidth <= 0 || bmpHeight <= 0 || !land ) return;
+	const glm::vec2 fwd = heading, rgt( heading.y, -heading.x );   // x east, y north: the right of a heading
+	dl->AddRectFilled( ImVec2( x, y ), ImVec2( x + size, y + size ), IM_COL32( 0, 0, 0, 170 ) );
+	const uint64_t mapTex = gos_GetUiTextureId( textureHandle );
+	if ( mapTex )
+	{
+		// The same UV window the minimap draws (renderImGui); each screen corner maps through worldToTacMap so the map rotates with the heading.
+		const float u0 = 2.f / static_cast<float>(bmpWidth), v0 = 2.f / static_cast<float>(bmpWidth);
+		const float u1 = 128.f / static_cast<float>(bmpWidth), v1 = 128.f / static_cast<float>(bmpHeight);
+		auto uv = [&]( float lx, float ly ) {
+			glm::vec3 w( centre.x + rgt.x * lx + fwd.x * ly, centre.y + rgt.y * lx + fwd.y * ly, centre.z );
+			gos_VERTEX t;
+			TacMap::worldToTacMap( w, 0, 0, 4096, 4096, t );
+			return ImVec2( u0 + t.x / 4096.0f * ( u1 - u0 ), v0 + t.y / 4096.0f * ( v1 - v0 ) );
+		};
+		dl->AddImageQuad( static_cast<ImTextureID>(static_cast<intptr_t>(mapTex)), ImVec2( x, y ), ImVec2( x + size, y ), ImVec2( x + size, y + size ), ImVec2( x, y + size ),
+			uv( -R, R ), uv( R, R ), uv( R, -R ), uv( -R, -R ), IM_COL32( 255, 255, 255, 235 ) );
+	}
+	dl->PushClipRect( ImVec2( x, y ), ImVec2( x + size, y + size ), true );
+	const ImVec2 mid( x + size * 0.5f, y + size * 0.5f );
+	const float cone = coneHalfDeg * 0.017453292f, reach = size * 0.5f;
+	dl->AddTriangleFilled( mid, ImVec2( mid.x - std::sin( cone ) * reach * 1.4f, mid.y - std::cos( cone ) * reach * 1.4f ), ImVec2( mid.x + std::sin( cone ) * reach * 1.4f, mid.y - std::cos( cone ) * reach * 1.4f ), IM_COL32( 255, 255, 255, 40 ) );
+	dl->AddLine( mid, ImVec2( mid.x - std::sin( cone ) * reach * 1.4f, mid.y - std::cos( cone ) * reach * 1.4f ), IM_COL32( 255, 255, 255, 140 ), 1.0f );
+	dl->AddLine( mid, ImVec2( mid.x + std::sin( cone ) * reach * 1.4f, mid.y - std::cos( cone ) * reach * 1.4f ), IM_COL32( 255, 255, 255, 140 ), 1.0f );
+	if ( ObjectManager && Team::home )
+		for ( long i = 0, n = ObjectManager->getNumMovers(); i < n; ++i )
+		{
+			MoverPtr m = ObjectManager->getMover( i );
+			if ( !m || m->isDestroyed() ) continue;
+			const bool ours = m->getTeamId() == Team::home->id;
+			if ( !ours && !m->contactView.blip ) continue;   // an enemy shows only while a sensor holds it
+			const float dx = m->getPosition().x - centre.x, dy = m->getPosition().y - centre.y;
+			const float lx = dx * rgt.x + dy * rgt.y, ly = dx * fwd.x + dy * fwd.y;
+			if ( std::fabs( lx ) > R || std::fabs( ly ) > R ) continue;
+			const ImVec2 p( mid.x + lx / R * reach, mid.y - ly / R * reach );
+			const float s = size * 0.025f + 1.5f;
+			dl->AddRectFilled( ImVec2( p.x - s, p.y - s ), ImVec2( p.x + s, p.y + s ), ours ? IM_COL32( 90, 240, 120, 255 ) : IM_COL32( 255, 60, 50, 255 ) );
+		}
+	dl->PopClipRect();
+	const float a = size * 0.045f;
+	dl->AddTriangleFilled( ImVec2( mid.x, mid.y - a * 1.4f ), ImVec2( mid.x - a, mid.y + a ), ImVec2( mid.x + a, mid.y + a ), IM_COL32( 255, 255, 255, 255 ) );
+	dl->AddRect( ImVec2( x, y ), ImVec2( x + size, y + size ), IM_COL32( 160, 220, 175, 230 ), 0.0f, 0, 2.0f );
+}
+
 void GameTacMap::setPos( const GUI_RECT& newPos )
 {
 	left = newPos.left;

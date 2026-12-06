@@ -7,6 +7,7 @@
 
 class BattleMech;
 class GameCamera;
+class GameTacMap;
 
 namespace mc2::pilot {
 
@@ -19,7 +20,7 @@ bool isPossessed(const BattleMech* m);
 View view();
 unsigned long maskDrawFlags(const BattleMech* m, unsigned long drawFlags);   // the possessed mech wears no tactical bar, brackets or name in pilot views (hover and selection set them every frame)
 bool hidesGui();                      // pilot view owns the screen: the tactical GUI and command bar are hidden
-void drawHud();                       // screen-space reticle, target bracket and readouts (call from the mission GUI render)
+void drawHud(GameTacMap* radarSource = nullptr);                       // screen-space reticle, target bracket and readouts (call from the mission GUI render)
 bool takeJumpRequest(const BattleMech* m);   // the jump key went down this tick for the possessed mech (consumed on read)
 bool pickJump(BattleMech* m, float& goalX, float& goalY);   // goal cell for that jump, from the torso heading, the reticle distance and passability
 int forcedSection();                  // MECH_HIT_SECT*: the section a pilot shot strikes (from the ray's impact height), -1 outside a pilot shot
