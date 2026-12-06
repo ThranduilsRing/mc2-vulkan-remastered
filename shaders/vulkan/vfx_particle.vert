@@ -108,8 +108,9 @@ void main() {
         // further along still hide the beam.
         if ((v_flags & 4096u) != 0u) {
             float pull = 48.0 * (1.0 - smoothstep(0.0, 120.0, v_uv.x));
-            vec3 liftedWorld = v_worldPos - normalize(cross(U.camRight.xyz, U.camUp.xyz)) * pull;
-            vec4 lifted = U.worldToClipGL * vec4(liftedWorld, 1.0);
+            vec3 toCam = normalize(cross(U.camRight.xyz, U.camUp.xyz));
+            vec4 lifted = U.worldToClipGL * vec4(v_worldPos - toCam * pull, 1.0);
+            if (lifted.w > gl_Position.w) lifted = U.worldToClipGL * vec4(v_worldPos + toCam * pull, 1.0);   // pick the direction that approaches the camera
             gl_Position.z = lifted.z / lifted.w * gl_Position.w;
         }
         return;
