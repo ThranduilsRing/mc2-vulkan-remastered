@@ -231,9 +231,11 @@ def make_D(name, cfg, src, size, seed):
     """High band at the source's native resolution."""
     d = source_d(src)
     out = d - blur_wrap(d, SIGMA_L)
+    out[..., 2] = d[..., 2]    # source AO at native resolution (the L band's AO is blurred: it lost the turf's dark pits)
     if size != out.shape[0]:   # the baked array shares one size across layers; cubic keeps the band's grain at the native density
         out = cv2.resize(out, (size, size), interpolation=cv2.INTER_CUBIC)
-    out[..., 2] = 1.0
+    if not cfg["ao"]:
+        out[..., 2] = 1.0
     out[..., 3] = 0.0
     return out
 
