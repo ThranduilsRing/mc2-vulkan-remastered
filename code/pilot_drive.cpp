@@ -377,7 +377,7 @@ void updateCamera(GameCamera& cam) {
 	// ground point kChaseAhead in front of the mech (a shallow pitch, the mech low in the frame).
 	glm::vec3 mp = g.mech->getPosition();
 	float legsRot = g.mech->getRotation();
-	mc2::presentedMoverPose(g.mech, mp, legsRot);   // ride the pose the mech is drawn at, not the latest tick's (30 Hz steps at a higher frame rate)
+	if (auto* oa = static_cast<ObjectAppearance*>(g.mech->getAppearance())) { mp = oa->position; legsRot = oa->rotation; }   // the pose the mech was drawn at last frame (tick-interpolated), not the latest tick's: at a frame rate above the tick rate the latter steps
 	glm::vec3 fv(0.0f, -1.0f, 0.0f);
 	Rotate(fv, -legsRot);   // legs heading in world xy, as GameObject::getRotationVector
 	const float legsYaw = glm::degrees(std::atan2(fv.x, -fv.y));
