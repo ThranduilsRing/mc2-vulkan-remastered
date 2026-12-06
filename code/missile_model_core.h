@@ -1,0 +1,192 @@
+// Missile salvo presentation core: which stock mech-lab model flies for which launcher, how its mesh is cut out of that model,
+// and where each rocket of a salvo is. Pure and render-only: nothing here touches simulation state.
+// WHY: a salvo is ONE WeaponBolt (damage scales by rocket count); the player-visible rockets are derived from the bolt's id,
+// path and rocket count so replays and determinism are untouched and no sim objects are added.
+#pragma once
+
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <cstdint>
+#include <cstdio>
+#include <cstdlib>
+#include <cctype>
+#include <cstring>
+#include <string>
+#include <string_view>
+#include <vector>
+#include "../mclib/math/glm_config.h"
+
+namespace mc2::missile_model {
+
+enum class Kind : int8_t { None = -1, Lrm, ClanLrm, SwarmLrm, Srm, Streak, ClanStreak, Thunderbolt, Count };
+
+// Stock model for a launcher: the stock shipped mech-lab component .ase, cut by connected component (ids ordered by face count,
+// ties by first appearance; -1 terminated, empty = the whole model), scaled so the rocket length matches the bolt's length intent.
+struct ModelDesc { const char* componentName; const char* aseBase; const char* texBase; std::array<int, 4> components; float scale; };
+inline constexpr ModelDesc kModels[] = {
+    {"LRM5 Rack",              "mcl_mc_lrmrack",           "mcl_mc_lrmrack",           {1, 6, 7, -1},  2.0f},
+    {"Clan LRM5 Rack",         "mcl_mc_clanlrmrack",       "mcl_mc_clanlrmrack",       {1, 6, 18, -1}, 2.0f},
+    {"Swarm LRM5 Rack",        "mcl_mc_swarmlrmrack",      "mcl_mc_swarmlrmrack",      {1, 6, 13, -1}, 2.0f},
+    {"SRM2 Pack",              "mcl_mc_srmpack",           "mcl_mc_srmpack",           {0, 3, -1, -1}, 1.9f},
+    {"Streak SRM2 Pack",       "mcl_mc_streaksrmpack",     "mcl_mc_streaksrmpack",     {0, 3, -1, -1}, 1.9f},
+    {"Clan Streak SRM2 Pack",  "mcl_mc_clanstreaksrmpack", "mcl_mc_clanstreaksrmpack", {0, 3, -1, -1}, 1.9f},
+    {"Thunderbolt Missile",    "mcl_mc_thunderboltmissile","mcl_mc_thunderboltmissile",{-1, -1, -1, -1}, 1.0f},
+};
+static_assert(sizeof(kModels) / sizeof(kModels[0]) == static_cast<size_t>(Kind::Count));
+
+inline bool iequals(std::string_view a, std::string_view b) {
+    if (a.size() != b.size()) return false;
+    for (size_t i = 0; i < a.size(); ++i)
+        if (std::tolower(static_cast<unsigned char>(a[i])) != std::tolower(static_cast<unsigned char>(b[i]))) return false;
+    return true;
+}
+// Exact launcher names only: a mod weapon with an unknown name stays on the classic look.
+inline Kind kindForComponentName(std::string_view name) {
+    for (int i = 0; i < static_cast<int>(Kind::Count); ++i)
+        if (iequals(name, kModels[i].componentName)) return static_cast<Kind>(i);
+    return Kind::None;
+}
+
+struct MeshVertex { glm::vec3 pos; glm::vec3 nrm; glm::vec2 uv; };
+// Triangle soup, three vertices per face, centred on the rocket, nose along -X (the authored axis), scaled to world units.
+struct Mesh { std::vector<MeshVertex> tris; float length = 0.0f; };
+
+// Parses the first mesh of a 3ds-max ASE and keeps the faces of the listed connected components (vertices welded by position).
+inline Mesh buildMesh(std::string_view ase, const std::array<int, 4>& wanted, float scale) {
+    std::vector<glm::vec3> V, N; std::vector<glm::vec3> TV; std::vector<std::array<int, 3>> F, TF;
+    size_t pos = 0;
+    while (pos < ase.size()) {
+        size_t e = ase.find('\n', pos); if (e == std::string_view::npos) e = ase.size();
+        std::string line(ase.substr(pos, e - pos)); pos = e + 1;
+        const char* s = line.c_str(); while (*s == ' ' || *s == '\t') ++s;
+        int i = 0, a = 0, b = 0, c = 0; float x = 0, y = 0, z = 0;
+        const auto is = [&](const char* tag) { const size_t n = std::strlen(tag); return std::strncmp(s, tag, n) == 0 && std::isspace(static_cast<unsigned char>(s[n])); };
+        if (is("*MESH_VERTEX")) {
+            if (std::sscanf(s + 12, "%d %f %f %f", &i, &x, &y, &z) == 4) V.push_back({x, y, z});
+        } else if (is("*MESH_FACE")) {
+            if (std::sscanf(s + 10, "%d: A: %d B: %d C: %d", &i, &a, &b, &c) == 4) F.push_back({a, b, c});
+        } else if (is("*MESH_TVERT")) {
+            if (std::sscanf(s + 11, "%d %f %f %f", &i, &x, &y, &z) == 4) TV.push_back({x, y, z});
+        } else if (is("*MESH_TFACE")) {
+            if (std::sscanf(s + 11, "%d %d %d %d", &i, &a, &b, &c) == 4) TF.push_back({a, b, c});
+        } else if (is("*MESH_VERTEXNORMAL")) {
+            if (std::sscanf(s + 18, "%d %f %f %f", &i, &x, &y, &z) == 4) N.push_back({x, y, z});
+        }
+    }
+    Mesh out;
+    if (V.empty() || F.empty() || TF.size() != F.size() || N.size() != F.size() * 3) return out;
+    const int nV = static_cast<int>(V.size());
+    std::vector<int> rep(nV);
+    {   // weld by position (millimetre grid), as the analysis that fixed the component ids did
+        std::vector<std::pair<std::array<long, 3>, int>> keys; keys.reserve(nV);
+        for (int v = 0; v < nV; ++v)
+            keys.push_back({{std::lround(V[v].x * 1000.0f), std::lround(V[v].y * 1000.0f), std::lround(V[v].z * 1000.0f)}, v});
+        std::stable_sort(keys.begin(), keys.end(), [](auto& l, auto& r) { return l.first < r.first; });
+        for (size_t k = 0; k < keys.size();) {
+            size_t m = k; int first = keys[k].second;
+            while (m < keys.size() && keys[m].first == keys[k].first) first = std::min(first, keys[m++].second);
+            for (size_t j = k; j < m; ++j) rep[keys[j].second] = first;
+            k = m;
+        }
+    }
+    std::vector<int> parent(nV); for (int i = 0; i < nV; ++i) parent[i] = i;
+    auto find = [&](int a) { while (parent[a] != a) { parent[a] = parent[parent[a]]; a = parent[a]; } return a; };
+    for (auto& f : F) for (int k = 0; k < 2; ++k) {
+        if (f[0] < 0 || f[1] < 0 || f[2] < 0 || f[0] >= nV || f[1] >= nV || f[2] >= nV) return out;
+        parent[find(rep[f[k]])] = find(rep[f[k + 1]]);
+    }
+    std::vector<int> rootOrder; std::vector<std::vector<int>> groups;
+    for (int fi = 0; fi < static_cast<int>(F.size()); ++fi) {
+        const int r = find(rep[F[fi][0]]);
+        auto it = std::find(rootOrder.begin(), rootOrder.end(), r);
+        size_t g = static_cast<size_t>(it - rootOrder.begin());
+        if (it == rootOrder.end()) { rootOrder.push_back(r); groups.emplace_back(); }
+        groups[g].push_back(fi);
+    }
+    std::vector<int> order(groups.size()); for (size_t i = 0; i < order.size(); ++i) order[i] = static_cast<int>(i);
+    std::stable_sort(order.begin(), order.end(), [&](int l, int r) { return groups[l].size() > groups[r].size(); });
+    std::vector<int> faces;
+    if (wanted[0] < 0) { for (int fi = 0; fi < static_cast<int>(F.size()); ++fi) faces.push_back(fi); }
+    else for (int w : wanted) if (w >= 0 && w < static_cast<int>(order.size())) for (int fi : groups[order[w]]) faces.push_back(fi);
+    if (faces.empty()) return out;
+    glm::vec3 lo(1e30f), hi(-1e30f);
+    for (int fi : faces) for (int k = 0; k < 3; ++k) { lo = glm::min(lo, V[F[fi][k]]); hi = glm::max(hi, V[F[fi][k]]); }
+    const glm::vec3 centre = (lo + hi) * 0.5f;
+    for (int fi : faces) for (int k = 0; k < 3; ++k) {
+        const int ti = TF[fi][k];
+        const glm::vec3 t = (ti >= 0 && ti < static_cast<int>(TV.size())) ? TV[ti] : glm::vec3(0.0f);
+        out.tris.push_back({(V[F[fi][k]] - centre) * scale, N[fi * 3 + k], {t.x, 1.0f - t.y}});
+    }
+    out.length = (hi.x - lo.x) * scale;
+    return out;
+}
+
+// ---- salvo geometry (MC2 world: x, y ground, z up) ----
+inline constexpr int kMaxRockets = 24;
+inline constexpr int kSmokeSamples = 8;
+
+struct SalvoInput {
+    uint32_t seed = 0;            // bolt watch id
+    glm::vec3 launch{0.0f};       // bolt sim position (launcher hard point)
+    glm::vec3 target{0.0f};       // resolved aim point
+    glm::vec3 current{0.0f};      // the bolt's drawn position (centre of the salvo)
+    int count = 1;                // visual rocket count
+};
+struct Rocket { glm::vec3 pos{0.0f}; glm::vec3 dir{1.0f, 0.0f, 0.0f}; float launched = 0.0f; int index = 0; };
+
+inline uint32_t hash32(uint32_t x) { x ^= x >> 16; x *= 0x7feb352dU; x ^= x >> 15; x *= 0x846ca68bU; x ^= x >> 16; return x; }
+inline float hash01(uint32_t x) { return static_cast<float>(hash32(x) & 0xFFFFFF) / 16777216.0f; }
+
+// Flight fraction of the salvo centre along launch->target (ground distance, like missilePresentationPosition).
+inline float salvoProgress(const SalvoInput& in) {
+    const glm::vec2 chord(in.target.x - in.launch.x, in.target.y - in.launch.y);
+    const float len = glm::length(chord);
+    if (len < 0.001f) return 1.0f;
+    return std::clamp(glm::length(glm::vec2(in.current.x - in.launch.x, in.current.y - in.launch.y)) / len, 0.0f, 1.0f);
+}
+
+// Position of rocket i when it has flown fraction q of the chord (q < 0: not yet launched).
+inline glm::vec3 rocketAt(const SalvoInput& in, int i, float q) {
+    const float p = salvoProgress(in);
+    const glm::vec3 chord = in.target - in.launch;
+    const float clen = std::max(glm::length(chord), 1.0f);
+    const glm::vec3 d = chord / clen;
+    glm::vec3 r = glm::cross(d, glm::vec3(0.0f, 0.0f, 1.0f));
+    r = glm::length(r) < 1e-4f ? glm::vec3(1.0f, 0.0f, 0.0f) : glm::normalize(r);
+    const glm::vec3 u = glm::cross(r, d);
+    const glm::vec3 lift = in.current - (in.launch + chord * p);   // the arc / visual-target correction at the centre
+    const float qc = std::clamp(q, 0.0f, 1.0f);
+    const float radius = std::clamp(0.05f * clen, 8.0f, 34.0f) * (0.45f + 0.55f * hash01(in.seed * 131u + i * 7u + 1u));
+    const float env = std::min(1.0f, qc * 6.0f) * (1.0f - qc);          // spread out of the launcher, converge on the target
+    const float ang = 6.2831853f * (static_cast<float>(i) / static_cast<float>(std::max(in.count, 1)) + hash01(in.seed * 17u))
+                    + qc * 6.2831853f * 1.5f;
+    return in.launch + chord * q + lift + (r * std::cos(ang) + u * std::sin(ang)) * (radius * env);
+}
+
+// Fills out[] with the launched rockets (staggered; all converge on the centre at arrival). Returns the count.
+inline int salvoRockets(const SalvoInput& in, Rocket* out, int maxOut) {
+    const int n = std::clamp(in.count, 1, std::min(kMaxRockets, maxOut));
+    const float p = salvoProgress(in);
+    int w = 0;
+    for (int i = 0; i < n; ++i) {
+        const float stagger = (0.012f * static_cast<float>(i) + 0.01f * hash01(in.seed * 31u + i)) * (1.0f - p);
+        const float q = p - stagger;
+        if (q < 0.0f) continue;
+        Rocket& r = out[w++];
+        r.pos = rocketAt(in, i, q);
+        const glm::vec3 ahead = rocketAt(in, i, std::min(q + 0.004f, 1.0f)) - r.pos;
+        const glm::vec3 chord = in.target - in.launch;
+        const glm::vec3 d = glm::length(ahead) > 1e-3f ? ahead : chord;
+        r.dir = glm::length(d) > 1e-6f ? glm::normalize(d) : glm::vec3(1.0f, 0.0f, 0.0f);
+        r.launched = q;
+        r.index = i;
+    }
+    return w;
+}
+// Position kStep of the way back down rocket i's own path (the smoke trail), without any stored history.
+inline glm::vec3 smokeAt(const SalvoInput& in, int i, float qHead, int k, float stepFraction) {
+    return rocketAt(in, i, std::max(qHead - stepFraction * static_cast<float>(k), 0.0f));
+}
+
+}  // namespace mc2::missile_model

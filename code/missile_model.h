@@ -1,0 +1,12 @@
+// Stock missile models for salvo presentation: loads the stock mech-lab component .ase + .tga once and hands out the cut mesh.
+#pragma once
+#include "missile_model_core.h"
+#include "../mclib/dstd.h"
+
+namespace mc2::missile_model {
+struct Loaded { Mesh mesh; DWORD texture = 0xffffffff; bool ok = false; };
+// Main thread only (call from extract). nullptr when the stock model is missing: the caller keeps the classic look.
+const Loaded* load(Kind kind);
+// Player option (options.cfg MissileModels; MC2_OPTIONS_OVERRIDE="MissileModels=0" for dev).
+bool enabled();
+}

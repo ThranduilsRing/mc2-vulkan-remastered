@@ -46,7 +46,8 @@ inline constexpr uint32_t Timer = 1u << 4;         // artillery: draw the countd
 inline constexpr uint32_t SeenAtExtract = 1u << 5; // artillery: appearance->canBeSeen() when windowsVisible was stamped
 inline constexpr uint32_t BoltGeometry = 1u << 6; // owns copied native beam/laser draw inputs
 inline constexpr uint32_t BombRun = 1u << 7;      // artillery: the bomber run had started at extract
-inline constexpr uint32_t NoTimerText = 1u << 8;  // artillery: sensor strike, the countdown text stays empty
+inline constexpr uint32_t MissileModels = 1u << 9; // bolts: draw the salvo as stock missile models (missileKind/missileCount)
+inline constexpr uint32_t NoTimerText = 1u << 8; // artillery: sensor strike, the countdown text stays empty
 
 // What a mover's render() decided from the sim (contact status vs home, team, isOnGui, status).
 enum class Mode : uint8_t { None, Full, Sensor, SensorText, Fade, Own };
@@ -104,6 +105,8 @@ struct FxPacket {
     uint32_t flags = 0;
     uint32_t watchId = 0;
     Kind kind = Kind::Bolt;
+    int8_t missileKind = -1;   // Bolt: mc2::missile_model::Kind, -1 = classic look
+    uint8_t missileCount = 0;  // Bolt: visual rocket count
     bool has(uint32_t f) const { return (flags & f) != 0; }
     bool executed(int i) const { return effects[i] && has(EffectLive0 << i); }
 };
