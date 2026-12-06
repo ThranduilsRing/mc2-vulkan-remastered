@@ -280,11 +280,10 @@ void sampleFrameInput() {
 	g.prevToggleKey = toggleKey;
 	g.prevViewKey = viewKey;
 
-	Input in;
-	in.throttleKey = axis(userInput->getKeyDown(KEY_W), userInput->getKeyDown(KEY_S));
-	in.fullStop = userInput->getKeyDown(KEY_X);
-	in.fullThrottle = userInput->getKeyDown(KEY_W) && userInput->shift();
-	in.turn = axis(userInput->getKeyDown(KEY_A), userInput->getKeyDown(KEY_D));
+	MoveKeys mk;
+	mk.w = userInput->getKeyDown(KEY_W); mk.a = userInput->getKeyDown(KEY_A); mk.s = userInput->getKeyDown(KEY_S);
+	mk.d = userInput->getKeyDown(KEY_D); mk.x = userInput->getKeyDown(KEY_X); mk.shift = userInput->shift();
+	Input in = inputFromMoveKeys(mk);
 	in.twistKey = axis(userInput->getKeyDown(KEY_Q), userInput->getKeyDown(KEY_E));
 	// Mouse: RELATIVE movement since the last frame, accumulated until a sim tick consumes it (a pointer parked at an edge, or one
 	// that never moved, must not read as a held twist). Right = twist right, up = aim up.
@@ -639,10 +638,11 @@ void drawHud() {
 	// Control hints, bottom-right: the whole list for the first 25 s of a possession, then one reminder line.
 	const bool full = g.tick - g.possessTick < 750;
 	const bool jets = g.mech->canJump();
-	const char* lines[9]; int n = 0;
+	const char* lines[10]; int n = 0;
+	lines[n++] = "W / S  throttle up / down, reverse    A / D  turn legs left / right    mouse  twist + aim    X  stop    C  centre torso";
 	lines[n++] = "F8  release the mech        F7  change view";
 	if (full) {
-		lines[n++] = "W / S  throttle (holds)    Numpad 0-9  set throttle    A / D  turn    X  full stop";
+		lines[n++] = "W holds the throttle (S past zero reverses)    Numpad 0-9  set throttle    A / D turn standing or moving";
 		lines[n++] = "Mouse or Q / E  twist the torso and aim";
 		lines[n++] = "Left / right / middle button  fire groups 1 / 2 / 3     G  group 4";
 		lines[n++] = "[ ]  pick weapon    1-4  weapon in/out of group    Shift+1-4  chain fire    Home  stock groups";

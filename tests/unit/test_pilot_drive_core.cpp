@@ -144,3 +144,35 @@ TEST_CASE("pilot centre torso swings back at the twist rate and overrides twist 
 	CHECK(s.torsoDeg == doctest::Approx(-7.0f));
 	CHECK(kOpCenterTorso == (1u << 15));
 }
+
+TEST_CASE("pilot WASD keys map to throttle, turn and stop") {
+	MoveKeys k; k.w = true;
+	CHECK(inputFromMoveKeys(k).throttleKey == 1.0f);
+	k = MoveKeys{}; k.s = true; CHECK(inputFromMoveKeys(k).throttleKey == -1.0f);
+	k = MoveKeys{}; k.w = true; k.s = true; CHECK(inputFromMoveKeys(k).throttleKey == 0.0f);
+	k = MoveKeys{}; k.a = true; CHECK(inputFromMoveKeys(k).turn == 1.0f);
+	k = MoveKeys{}; k.d = true; CHECK(inputFromMoveKeys(k).turn == -1.0f);
+	k = MoveKeys{}; k.a = true; k.d = true; CHECK(inputFromMoveKeys(k).turn == 0.0f);
+	k = MoveKeys{}; k.x = true; CHECK(inputFromMoveKeys(k).fullStop);
+	k = MoveKeys{}; k.w = true; k.shift = true; CHECK(inputFromMoveKeys(k).fullThrottle);
+	k = MoveKeys{}; k.shift = true; CHECK_FALSE(inputFromMoveKeys(k).fullThrottle);
+}
+
+TEST_CASE("pilot A/D pivot in place (standing gait) and turn while moving") {
+	State s; Chassis c; MoveKeys k; k.a = true;
+	Output o = step(s, inputFromMoveKeys(k), c, 1.0f / 60.0f);
+	CHECK(o.gesture == kGestureStanding); CHECK(o.rotate > 0.0f);
+	k = MoveKeys{}; k.w = true;
+	for (int i = 0; i < 90; ++i) step(s, inputFromMoveKeys(k), c, 1.0f / 60.0f);
+	k = MoveKeys{}; k.d = true; o = step(s, inputFromMoveKeys(k), c, 1.0f / 60.0f);
+	CHECK(o.gesture != kGestureStanding); CHECK(o.rotate < 0.0f);
+}
+
+TEST_CASE("pilot S slows to zero before reverse") {
+	State s; Chassis c; MoveKeys k; k.w = true;
+	for (int i = 0; i < 60; ++i) step(s, inputFromMoveKeys(k), c, 1.0f / 60.0f);
+	CHECK(s.throttle > 0.0f);
+	k = MoveKeys{}; k.s = true; bool sawZero = false, reversed = false;
+	for (int i = 0; i < 600; ++i) { step(s, inputFromMoveKeys(k), c, 1.0f / 60.0f); if (s.throttle == 0.0f) sawZero = true; if (s.throttle < 0.0f) reversed = true; }
+	CHECK(sawZero); CHECK(reversed);
+}

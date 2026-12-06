@@ -7,13 +7,15 @@ Only the possessed mech is driven; it uses the same mover control interface and 
 ## Controls (while possessed in the chase or cockpit view; the tactical command hotkeys are quiet there)
 | Key | Action |
 |---|---|
+| W | throttle up (hold; the setting HOLDS when released): forward |
+| S | throttle down, then (a second press past zero) reverse |
+| A / D | turn the legs left / right: pivots in place when standing (the sim yaws legs regardless of gait), turns on the move while walking |
+| Mouse | torso twist and aim, independent of the legs; X full stop; C centre torso |
 | F8 | possess the first lance mech / hand it back to the AI |
 | F7 | cycle chase, cockpit, tactical view |
-| W / S | raise / lower the throttle (the setting HOLDS when the key is released); S past zero reverses |
 | Shift+W | full throttle |
 | X | full stop |
 | Numpad 0-9 | set the throttle to 0, 11 ... 100 percent in one press |
-| A / D | turn the legs |
 | Mouse, or Q / E | twist the torso, aim up and down |
 | Left / right / middle mouse button (Space / V / B) | fire weapon group 1 / 2 / 3 |
 | G | fire weapon group 4 |
