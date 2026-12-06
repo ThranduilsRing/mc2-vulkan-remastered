@@ -771,15 +771,15 @@ bool BattleMech::updatePilotMovement (void) {
 		}
 	}
 	const long ton = tonnage >= 110.0f ? 109 : (tonnage >= 0.0f ? static_cast<long>(tonnage) : 0);
-	const mc2::pilot::DriveOut out = mc2::pilot::driveStep(tonnageTurnRate[ton], static_cast<float>(dynamics.max.mech.torsoYaw),
-		static_cast<float>(dynamics.max.mech.torsoYawRate), -torsoRotation, canRun(), frameLength);   // the core's +1 is left, the model's torsoRotation is the opposite sign
+	const mc2::pilot::DriveOut out = mc2::pilot::driveStep(mc2::pilot::chassisTurnRate(tonnage), static_cast<float>(dynamics.max.mech.torsoYaw),
+		static_cast<float>(dynamics.max.mech.torsoYawRate), torsoRotation, canRun(), frameLength);   // core +left; the camera yaw is -legsRotation + torsoRotation, so both inputs map to it with the signs below
 
 	// rotate is signed like the AI path's (positive turns toward the right of the heading); the core's +1 is "turn left".
-	NewRotation = -out.rotate;
+	NewRotation = out.rotate;
 	control.settings.mech.gestureGoal = out.gesture;
 	control.settings.mech.throttle = static_cast<char>(out.throttlePct);
 	control.settings.mech.rotate = NewRotation;
-	control.settings.mech.rotateTorso = -out.rotateTorso;
+	control.settings.mech.rotateTorso = out.rotateTorso;
 	return true;
 }
 

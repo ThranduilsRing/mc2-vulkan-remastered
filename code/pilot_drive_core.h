@@ -101,7 +101,7 @@ inline Output step(State& s, const Input& in, const Chassis& c, float dt) {
 	}
 	gaitFor(s.throttle, c.canRun, o.gesture, o.throttlePct);
 
-	const float turnCap = c.turnRateDegPerSec * dt;
+	const float turnCap = c.turnRateDegPerSec * (1.0f - 0.4f * clampf(s.throttle < 0.0f ? -s.throttle : s.throttle, 0.0f, 1.0f)) * dt;
 	o.rotate = clampf(in.turn, -1.0f, 1.0f) * turnCap;
 	// Turning while standing still is a pivot: the gait stays STANDING and the legs rotate in place.
 
@@ -144,6 +144,10 @@ inline bool stallStep(int& stalled, bool wantsMove, float actualMps) {
 // The gait the legs may play: what the throttle asks for unless the mech is blocked, then it stands.
 // A pilot session is stale when its mech vanished from the object list or the mission clock went backwards (new mission / load).
 inline bool sessionStale(bool haveMech, bool mechInList, float timeNow, float timeBefore) { return (haveMech && !mechInList) || timeNow + 0.5f < timeBefore; }
+// MW-style leg turn rate in deg/s: lighter chassis turn faster, the pilot turns slower at speed. The stock tonnageTurnRate table is a flat 720
+// deg/s for every tonnage (a cap that never binds), so there is no per-chassis sim rate to reuse. kPilotTurnScale is the one tunable.
+inline constexpr float kPilotTurnScale = 1.0f;
+inline float chassisTurnRate(float tonnage) { return kPilotTurnScale * clampf(140.0f - 0.9f * tonnage, 45.0f, 120.0f); }
 inline int gestureFor(int wanted, bool blocked) { return blocked ? kGestureStanding : wanted; }
 inline float mpsToKph(float mps) { return mps * 3.6f; }   // sim velocities are meters per second (mech_update.cpp)
 
