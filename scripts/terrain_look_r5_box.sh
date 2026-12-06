@@ -41,6 +41,12 @@ if [ "${MODE:-proof}" = proof ]; then   # one row per STEP/ARM: gpu rows are cap
     cap mc2_01 terrain_bake_look_mc01 nobake fallback 1920x1080 --env-declare MC2_VEGETATION_CARDS=0
     cap mc2_01 terrain_bake_look_mc01 old fallback 1920x1080 --env-declare MC2_VEGETATION_CARDS=0
     grep -a -c -i "error\|warn\|fail" "$O/fallback_nobake.log" "$O/fallback_old.log" > "$O/fallback_logcounts.txt";;
+  cement)   # airport apron/runway: old (GLSL) vs Slang no-bake vs Slang + baked
+    for arm in old nobake new; do
+      setbaked $arm
+      cap mc2_01 terrain_bake_cement_mc01 $arm cem01 1920x1080 --env-declare MC2_VEGETATION_CARDS=0
+      cap mc2_10 terrain_bake_cement_mc10 $arm cem10 1920x1080 --env-declare MC2_VEGETATION_CARDS=0
+    done;;
   esac
 else
   for r in ${RS:-1}; do for arm in old new; do
