@@ -87,7 +87,7 @@ def main() -> int:
                 proc.kill()
     pngs = sorted(out.glob("seq_*.png"))
     ev = [l for l in log.read_text(encoding="utf-8", errors="replace").splitlines() if "[PILOT v1]" in l]
-    (out / "pilot_events.txt").write_text(chr(10).join(ev) + chr(10), encoding="utf-8")
+    (out / "pilot_events.json").write_text(json.dumps(ev, indent=0), encoding="utf-8")
     diffs = frame_diffs(pngs) if pngs else []
     summary = {"mission": a.mission, "script": a.script.name, "wall_s": round(time.time() - t0, 1), "pngs": len(pngs),
                "wanted": a.frames + 1, "complete": done and len(pngs) >= a.frames + 1, "frames": diffs}
