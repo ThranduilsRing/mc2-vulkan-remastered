@@ -256,6 +256,7 @@ void GpuStaticPropBatcher::registerType(TG_TypeShape* typeShape, TG_TypeMultiSha
     if (selfLitTwoSided) {
         static uint32_t s_doubledTypes = 0, s_doubledTris = 0;
         s_doubledTris += numTris;
+        fprintf(stderr, "[COIL_DIAG v1] card type registered tris=%u\n", numTris);
         MC2_DIAGFE(stderr, "[STATIC_PROP] self-lit two-sided types=%u tris=%u\n", ++s_doubledTypes, s_doubledTris);
     }
 
