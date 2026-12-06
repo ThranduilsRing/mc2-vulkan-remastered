@@ -1,0 +1,22 @@
+{
+ "schema_v": 1,
+ "mission": "mc2_24",
+ "_note": "beam-fx-upres-1: combat framing near the mc2_24 fortress; use with MC2_UI_COMMAND_FILE=tests/visual/beam_fx_combat_commands.txt MC2_TEST_SPAWN=1",
+ "bookmarks": [
+  {
+   "name": "beam_fx_low",
+   "pos": [
+    -760,
+    2480,
+    0.0
+   ],
+   "rot": 160,
+   "proj": 15,
+   "alt": 300,
+   "covers": [
+    "beam",
+    "tube_fx"
+   ]
+  }
+ ]
+}
