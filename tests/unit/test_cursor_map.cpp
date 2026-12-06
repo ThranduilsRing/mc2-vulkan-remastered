@@ -149,12 +149,12 @@ TEST_CASE("edge pan: an off-screen parked window has no unreachable strips") {
 
 // ---- visible area of the window + video panel corner anchor ----
 namespace {
-// HUD canvas box as gos_ComputeHudCanvasBox gives it: bottom-left 16:9 block, full width when narrower.
+// HUD canvas box as gos_ComputeHudCanvasBox gives it: bottom, horizontally centred 16:9 block, full width when narrower.
 struct Box { float x, y, w, h; };
 Box hudBox(float w, float h) {
     float cw = h * 16.0f / 9.0f, ch = h;
     if (cw > w) { cw = w; ch = w * 9.0f / 16.0f; }
-    return { 0.0f, h - ch, cw, ch };
+    return { std::floor((w - cw) * 0.5f), h - ch, cw, ch };
 }
 // Right edge of a panel authored 7 px inside the canvas right edge, after the corner shift, in surface pixels.
 float panelRight(float surfW, float surfH, const mc2::VisibleFractions& v) {
@@ -203,4 +203,34 @@ TEST_CASE("video panel corner: 4096x2160 on a 3840x2160 display") {
     CHECK(panelRight(4096, 2160, centred) == doctest::Approx(3968.0f - 7.0f));   // visible right edge is 3968
     const auto left = mc2::visibleWindowFractions(0, 0, 4096, 2160, 0, 0, 3840, 2160);
     CHECK(panelRight(4096, 2160, left) == doctest::Approx(3840.0f - 7.0f));
+}
+
+// ---- drag-select box vs the mission HUD canvas (ultrawide) ----
+#include "RenderCore/HudCanvasRemap.h"
+TEST_CASE("hud canvas: a full-space overlay keeps raw mouse pixels at 4:3, 16:9, 21:9, 32:9") {
+    const float dims[][2] = { {1600, 1200}, {2560, 1440}, {3440, 1440}, {2560, 1080}, {3840, 1600}, {5120, 1440} };
+    for (const auto& d : dims) {
+        const Box b = hudBox(d[0], d[1]);
+        const float mouseX = d[0] * 0.75f;
+        // chrome (not exempt) follows the canvas; for wider-than-16:9 it moves left of the cursor
+        const float chromeX = mc2::hudCanvasRemapX(mouseX, d[0], d[0], b.x, b.w);
+        const bool wide = d[0] * 9.0f > d[1] * 16.0f * 1.001f;
+        if (wide) CHECK(chromeX < mouseX - 1.0f); else CHECK(chromeX == doctest::Approx(mouseX));
+        // an exempt call (the drag-select box) is not remapped at any aspect
+        CHECK(mc2::hudCallStaysFullSpace(true, true, false));
+        CHECK_FALSE(mc2::hudCallStaysFullSpace(true, false, false));
+        CHECK(mc2::hudCallStaysFullSpace(false, false, true));
+        CHECK_FALSE(mc2::hudCallStaysFullSpace(false, true, false)); // menu canvas remaps everything
+    }
+}
+
+TEST_CASE("hud canvas: wider than 16:9 is centred, equal flanks, inside the surface") {
+    const float dims[][2] = { {3440, 1440}, {2560, 1080}, {3840, 1600}, {5120, 1440}, {2560, 1440}, {1600, 1200} };
+    for (const auto& d : dims) {
+        const Box b = hudBox(d[0], d[1]);
+        const float right = d[0] - (b.x + b.w);
+        CHECK(std::fabs(right - b.x) <= 1.0f);
+        CHECK(b.x >= 0.0f);
+        CHECK(b.x + b.w <= d[0] + 0.01f);
+    }
 }
