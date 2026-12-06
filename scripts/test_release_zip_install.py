@@ -388,9 +388,9 @@ def verify_tree(install: Path) -> list[str]:
         elif sha256_file(art) != expected:
             differing.append(rel)
     if missing:
-        failures.append(f"loading-screen remaster art missing ({len(missing)} files, e.g. {missing[0]})")
+        failures.append(f"interface remaster art missing ({len(missing)} files, e.g. {missing[0]})")
     if differing:
-        failures.append(f"loading-screen remaster art differs from the accepted files ({len(differing)}, e.g. {differing[0]})")
+        failures.append(f"interface remaster art differs from the accepted files ({len(differing)}, e.g. {differing[0]})")
 
     for fname in REQUIRED_FILES:
         if not (install / fname).is_file():

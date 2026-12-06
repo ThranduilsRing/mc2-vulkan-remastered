@@ -233,7 +233,7 @@ def cmd_content(args) -> int:
     require_omni(args.omni)
     stage_paks(args.lane, args.paks, args.stage)
     stage_late_data(args.stage, Path(os.environ.get("MC2_RELEASE_LATE_DIR", release_packer.LATE_DATA_DIR)))
-    release_packer.stage_ui_remaster(args.stage, Path(os.environ.get("MC2_RELEASE_UI_DIR", release_packer.UI_REMASTER_DIR)))
+    release_packer.stage_ui_remaster_sets(args.stage)
     repair_campaigns(args.camp, args.stage, args.omni)
     for path in pack_campaigns(args.camp, args.out):
         print(f"[incremental] {path.name} {path.stat().st_size}", flush=True)
