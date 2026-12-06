@@ -310,8 +310,10 @@ const char* validate(const Entry& e) {
             VkFormatProperties fp{}; vkGetPhysicalDeviceFormatProperties(d.phys, f, &fp);
             if (!(fp.optimalTilingFeatures & VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT)) return "color_format";
         }
-        for (auto& at : e.attachments) if (at.blendEnable) {
-            for (auto f : e.formats) { if (f == VK_FORMAT_UNDEFINED) continue; VkFormatProperties fp{}; vkGetPhysicalDeviceFormatProperties(d.phys, f, &fp); if (!(fp.optimalTilingFeatures & VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BLEND_BIT)) return "blend_format"; }
+        for (size_t ai = 0; ai < e.attachments.size(); ++ai) if (const auto& at = e.attachments[ai]; at.blendEnable) {
+            // Attachment ai blends into colour format ai (an attachment past the format list or on an unused slot blends nothing).
+            const VkFormat bf = ai < e.formats.size() ? e.formats[ai] : VK_FORMAT_UNDEFINED;
+            if (bf != VK_FORMAT_UNDEFINED) { VkFormatProperties fp{}; vkGetPhysicalDeviceFormatProperties(d.phys, bf, &fp); if (!(fp.optimalTilingFeatures & VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BLEND_BIT)) return "blend_format"; }
             for (VkBlendFactor f : {at.srcColorBlendFactor, at.dstColorBlendFactor, at.srcAlphaBlendFactor, at.dstAlphaBlendFactor})
                 if (f >= VK_BLEND_FACTOR_SRC1_COLOR && f <= VK_BLEND_FACTOR_ONE_MINUS_SRC1_ALPHA) return "dual_source_blend";
         }
