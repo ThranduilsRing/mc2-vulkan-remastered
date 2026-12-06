@@ -828,7 +828,7 @@ static int run_vfx(
         }
     }
     if (g_mmDiagMissile > 0) { static int c = 0; if (c++ < 40) { std::fprintf(stderr, "[MMDIAG] run_vfx verts=%u idx=%u draws=%u items=%zu skip=%d,%d,%d,%d pages=%zu\n", particleCount, indexCount, drawCount, items.size(), g_mmSkip[0], g_mmSkip[1], g_mmSkip[2], g_mmSkip[3], s->pages.size());
-        int shown = 0; for (const auto& it : items) { if (shown++ >= 10) break; const auto& d = draws[it.tag]; std::fprintf(stderr, "[MMDIAG]   item cnt=%u start=%u tex=%u add=%u atlas=%u\n", it.count, it.start, d.texture, d.additive, d.atlasColumns); } } }
+        int shown = 0; for (const auto& it : items) { if (shown++ >= 10) break; const auto& d = draws[it.tag]; std::fprintf(stderr, "[MMDIAG]   item cnt=%u start=%u tex=%u add=%u atlas=%u\n", it.count, it.src, d.texture, d.additive, d.atlasColumns); } } }
     for (auto& k : g_mmSkip) k = 0;
     // Table writes happen only after this slot's previous submission retired. Fill
     // every descriptor; devices need neither partially-bound nor update-after-bind.

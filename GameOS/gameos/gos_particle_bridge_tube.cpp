@@ -7,6 +7,9 @@
 #include "mlr/mlrtexture.hpp"
 #include <algorithm>
 #include <cstdio>
+extern "C" { int g_mmDiagMissile = 0; }   // TEMP diag
+extern "C" int mc2_mm_diag_batch_open();  // TEMP diag
+int g_mmReject = 0, g_mmBatchOpen = -1;    // TEMP diag
 
 namespace {
 struct RibbonRecord {
@@ -23,9 +26,6 @@ std::vector<uint32_t> elementIndices;
 std::vector<VfxParticleDraw> draws;
 struct ResolvedTexture { unsigned mlrHandle, texture; };
 std::vector<ResolvedTexture> resolved;
-extern "C" { int g_mmDiagMissile = 0; }   // TEMP diag
-extern "C" int mc2_mm_diag_batch_open();  // TEMP diag
-int g_mmReject = 0, g_mmBatchOpen = -1;    // TEMP diag
 
 void appendRibbon(std::vector<mc2::fx::RenderVertex>& vertices, std::vector<VfxParticleDraw>& draws,
                   const float* positions, const float* colors, const float* uvs, unsigned numVerts,
