@@ -329,6 +329,7 @@ long BldgAppearance::render (long depthFixup)
 		if (!submittedToGpu)
 		{
 			MC2_LEGACY_SITE("building_cpu_fallback");
+			{ static int s_cpuDiag = 0; if (mc2_cone_glow::SelfLitLeaf(bldgShape) >= 0 && (s_cpuDiag++ % 60) == 0) mc2::fmt::print_err("[COIL_DIAG v1] generator drawn by CPU fallback n={:d}\n", mc2::fmt::as_i32(s_cpuDiag)); }
 			if (appearType->spinMe)
 				bldgShape->Render(eye->getViewUniforms(),false,0.00001f);
 			else if (!depthFixup)
