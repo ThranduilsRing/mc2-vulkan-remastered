@@ -92,6 +92,7 @@ int gSide = 9;
 float gStep = 128.f;
 float gHalf = (9 - 1) * 128.f * .5f;
 using PatchHeights = std::array<float, kMaxSide * kMaxSide>;
+int gCenterX = 72, gCenterY = 33;   // the mission vertex the patch is centred on (--center X,Y); the default is the shoreline spot
 int gMapSide = 0, gFirstX = 0, gFirstY = 0;   // the mission map's vertex side and the patch's first vertex
 bool loadTerrainPatch(PatchHeights& heights, float& heightDatum) {
     PacketFile mission;
@@ -101,8 +102,8 @@ bool loadTerrainPatch(PatchHeights& heights, float& heightDatum) {
     if (bytes <= 0 || bytes % sizeof(PostcompVertex) != 0) return false;
     const int count = bytes / sizeof(PostcompVertex);
     const int side = static_cast<int>(std::sqrt(count));
-    constexpr int centerX = 72, centerY = 33; // shoreline in mc2_01
-    if (side <= centerX + gSide / 2 || side > 2048 || side * side != count) return false;
+    const int centerX = gCenterX, centerY = gCenterY;
+    if (centerX < gSide / 2 || centerY < gSide / 2 || side <= centerY + gSide / 2 || side <= centerX + gSide / 2 || side > 2048 || side * side != count) return false;
     std::vector<PostcompVertex> vertices(count);
     if (mission.readPacket(0, reinterpret_cast<unsigned char*>(vertices.data())) != bytes) return false;
     const int firstX = centerX - gSide / 2, firstY = centerY - gSide / 2;
@@ -655,6 +656,10 @@ bool parseArgs(int argc, char** argv, Options& o) {
 #else
             setenv(v.substr(0, eq).c_str(), v.c_str() + eq + 1, 1);
 #endif
+        }
+        else if (a == "--center") {   // mission vertex column,row the patch is centred on (the stock map is 100 x 100)
+            std::string v; if (!value(v)) return false;
+            if (std::sscanf(v.c_str(), "%d,%d", &gCenterX, &gCenterY) != 2) return false;
         }
         else if (a == "--fog-extent") { std::string v; if (!value(v)) return false; o.fogExtent = std::strtof(v.c_str(), nullptr); }
         else if (a == "--debug-view") { std::string v; if (!value(v)) return false; o.debugView = int(std::strtol(v.c_str(), nullptr, 10)); }
