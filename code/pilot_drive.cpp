@@ -316,6 +316,10 @@ void updateCamera(GameCamera& cam) {
 		Stuff::Vector4D sc{};
 		glm::vec3 pt = mp;
 		const bool ok = cam.projectZ(pt, sc);
+		Stuff::Vector4D sa{}, sb{};
+		glm::vec3 pa = mp + glm::vec3(fv.x, fv.y, 0.0f) * 200.0f, pb = mp - glm::vec3(fv.x, fv.y, 0.0f) * 200.0f;
+		cam.projectZ(pa, sa); cam.projectZ(pb, sb);
+		mc2::fmt::print_out("[PILOT v1] ahead200 x={:.0f} y={:.0f} behind200 x={:.0f} y={:.0f} fv={:.2f},{:.2f}\n", sa.x, sa.y, sb.x, sb.y, fv.x, fv.y);
 		mc2::fmt::print_out("[PILOT v1] mechscreen ok={} x={:.0f} y={:.0f} z={:.2f} w={:.2f} eyeAlt={:.0f}\n", ok, sc.x, sc.y, sc.z, sc.w, cam.getCameraAltitude());
 		mc2::fmt::print_out("[PILOT v1] cam yaw={:.1f} legs={:.1f} torso={:.1f} pitch={:.1f} range={:.0f} wupm={:.2f}\n", g.camYaw, legsYaw, g.mech->torsoRotation, rot.x, rot.z, wupm);
 	}
