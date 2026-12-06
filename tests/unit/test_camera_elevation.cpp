@@ -106,3 +106,8 @@ TEST_CASE("CameraElevation/zoom across a ridge keeps eye height monotonic and pi
     for (float c = -2 * band; c < 2 * band; c += 0.25f)
         CHECK(std::fabs(mc2cam::floorLift(c + 0.25f, band) - mc2cam::floorLift(c, band)) <= 0.25f * 1.0001f);
 }
+
+TEST_CASE("scripted cinematic focus never sinks below the terrain") {
+    CHECK(mc2cam::scriptedFocusZ(256.0f, 398.0f) == 398.0f);
+    CHECK(mc2cam::scriptedFocusZ(451.0f, 397.0f) == 451.0f);
+}
