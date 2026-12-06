@@ -161,7 +161,8 @@ std::shared_ptr<const Bytes> uiChromeSheetBytes(mc2::czstring path, std::string_
     std::string err;
     auto loader = [](const ui_chrome::Sheet& s, const ui_chrome::Widget& w, ui_chrome::Pixels& px) {
         File wf;
-        const std::string wp = std::format("data/art/ui/{}/{}.png", s.key, w.name);
+        const std::string wp = s.hiresSet ? std::format("data/art/ui/{}/x{}/{}.png", s.key, s.scale, w.name)
+                                          : std::format("data/art/ui/{}/{}.png", s.key, w.name);
         if (wf.open(wp.c_str()) != NO_ERR) return false;
         const auto wb = readBytes(wf);
         if (!wb) return false;
@@ -172,7 +173,21 @@ std::shared_ptr<const Bytes> uiChromeSheetBytes(mc2::czstring path, std::string_
         px.data = std::move(dec->pixels);
         return true;
     };
-    if (!ui_chrome::composeSheet(*sheet, loader, packed, &err)) {
+    // A sheet with a "hires" widget set uses it only when every file is there; any gap falls back to the 1x widgets.
+    bool packedOk = false;
+    if (sheet->hires > 1) {
+        ui_chrome::Sheet hi = *sheet;
+        hi.scale = hi.hires;
+        hi.hiresSet = true;
+        hi.rgba = true;   // the hires widgets carry the source alpha (see clearMenuMatte)
+        if (ui_chrome::composeSheet(hi, loader, packed, &err)) {
+            packedOk = true;
+            if (firstTime("hires:" + key))
+                mc2::fmt::print_out("[UI_CHROME v1] sheet {} re-packed at {}x from the hires widget set\n", key.c_str(), hi.hires);
+        } else if (firstTime("hiresfail:" + key))
+            mc2::fmt::print_out("[UI_CHROME v1] sheet {} hires set incomplete ({}): using the 1x widgets\n", key.c_str(), err.c_str());
+    }
+    if (!packedOk && !ui_chrome::composeSheet(*sheet, loader, packed, &err)) {
         if (firstTime("fail:" + key))
             mc2::fmt::print_out("[UI_CHROME v1] sheet {} not re-packed ({}): loading it as authored\n", key.c_str(), err.c_str());
         return {};

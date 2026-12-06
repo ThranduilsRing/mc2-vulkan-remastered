@@ -52,6 +52,7 @@
   "scripts/smoke_lib/playpath_checks.py": "Library imported by scripts/run_player_path.py (play-path gate verdict checks) through the smoke_lib package.",
   "scripts/smoke_lib/paths.py":"Shared write destinations imported through smoke_lib.paths by deploy, gate, lane and proof tooling; library, not an executable.",
   "scripts/smoke_lib/keep_awake.py": "Library imported by scripts/run_smoke.py (display-required execution state for the run) through the smoke_lib package.",
+  "scripts/smoke_lib/menu_shot.py": "Library imported by scripts/run_smoke.py (--menu-shot) through the smoke_lib package.",
   "scripts/smoke_lib/via_menu.py": "Library imported by scripts/run_smoke.py (--via-menu) and tools/tracy_capture_compare.py through the smoke_lib package.",
   "scripts/sweep_campaign.py": "Existing script at 97949f0f5 with no resolved executable caller; retained pending coordinator cull review. This exception does not certify live use.",
   "scripts/test_audit_site/sitecustomize.py": "Loaded by the python interpreter itself (site import) from PYTHONPATH when scripts/module_test_cache.py runs a test module; no command names it.",
