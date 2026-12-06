@@ -1,0 +1,55 @@
+// Pilot input journal: the per-sim-tick pilot input as one text token string, for the command-replay file.
+// WHAT: everything the pilot sim path consumes in one tick (held keys, the pointer travel since the last tick, the possess/release
+// and view requests), encoded bit-exact. Pure, no engine types, so it is unit-tested offline.
+// WHY: pilot input is sampled per render frame but acted on per sim tick; a replay must feed the sim the same per-tick values
+// without the keyboard, so the recording stores them (replay row "P <tick> <payload>").
+#pragma once
+
+#include "pilot_drive_core.h"
+
+#include <cstdint>
+#include <cstdio>
+#include <cstring>
+#include <optional>
+#include <string>
+#include <string_view>
+
+namespace mc2::pilot {
+
+struct TickInput {
+	Input held;                       // keys; mouseX/mouseY are unused (the pointer travel below is the mouse)
+	float mouseAccX = 0.0f, mouseAccY = 0.0f;
+	bool toggle = false, view = false;   // possess/release and view-cycle requests taken this tick
+};
+
+inline bool isIdle(const TickInput& t) {
+	const Input& h = t.held;
+	return h.throttleKey == 0.0f && !h.fullStop && !h.fullThrottle && h.turn == 0.0f && h.twistKey == 0.0f && h.fireGroups == 0 &&
+		!h.alpha && !h.jump && t.mouseAccX == 0.0f && t.mouseAccY == 0.0f && !t.toggle && !t.view;
+}
+
+inline std::string encodeTick(const TickInput& t) {
+	auto bits = [](float f) { std::uint32_t u; std::memcpy(&u, &f, 4); return u; };
+	const Input& h = t.held;
+	const unsigned flags = (h.fullStop ? 1u : 0u) | (h.fullThrottle ? 2u : 0u) | (h.alpha ? 4u : 0u) | (h.jump ? 8u : 0u) | (t.toggle ? 16u : 0u) | (t.view ? 32u : 0u);
+	char buf[128];
+	std::snprintf(buf, sizeof buf, "%x %x %x %x %x %x %x", flags, static_cast<unsigned>(h.fireGroups), bits(h.throttleKey), bits(h.turn),
+		bits(h.twistKey), bits(t.mouseAccX), bits(t.mouseAccY));
+	return buf;
+}
+
+inline std::optional<TickInput> decodeTick(std::string_view text) {
+	unsigned v[7] = {};
+	const std::string s(text);
+	if (std::sscanf(s.c_str(), "%x %x %x %x %x %x %x", &v[0], &v[1], &v[2], &v[3], &v[4], &v[5], &v[6]) != 7) return std::nullopt;
+	auto flt = [](unsigned u) { float f; std::memcpy(&f, &u, 4); return f; };
+	TickInput t;
+	t.held.fullStop = v[0] & 1u; t.held.fullThrottle = v[0] & 2u; t.held.alpha = v[0] & 4u; t.held.jump = v[0] & 8u;
+	t.toggle = v[0] & 16u; t.view = v[0] & 32u;
+	t.held.fireGroups = static_cast<std::uint8_t>(v[1]);
+	t.held.throttleKey = flt(v[2]); t.held.turn = flt(v[3]); t.held.twistKey = flt(v[4]);
+	t.mouseAccX = flt(v[5]); t.mouseAccY = flt(v[6]);
+	return t;
+}
+
+}  // namespace mc2::pilot

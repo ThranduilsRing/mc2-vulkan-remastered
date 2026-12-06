@@ -1,5 +1,6 @@
-// Trigger paths: code/pilot_drive_core.h.
+// Trigger paths: code/pilot_drive_core.h, code/pilot_journal.h.
 #include "pilot_drive_core.h"
+#include "pilot_journal.h"
 #include "doctest.h"
 
 using namespace mc2::pilot;
@@ -74,4 +75,21 @@ TEST_CASE("pilot step is deterministic") {
 	auto run = [] { State s; Chassis c; Input in; in.throttleKey = 1; in.turn = 0.3f; in.mouseX = 0.2f; float acc = 0;
 		for (int i = 0; i < 500; ++i) { acc += step(s, in, c, kDt).rotateTorso + s.throttle; } return acc; };
 	CHECK(run() == run());
+}
+
+TEST_CASE("pilot tick journal encodes and decodes every field bit-exact") {
+	TickInput t;
+	t.held.throttleKey = 1.0f; t.held.turn = -1.0f; t.held.twistKey = 0.3333333f; t.held.fullStop = true; t.held.alpha = true;
+	t.held.fireGroups = 5; t.mouseAccX = -0.0123457f; t.mouseAccY = 0.0456789f; t.toggle = true; t.view = true;
+	CHECK_FALSE(isIdle(t));
+	const auto d = decodeTick(encodeTick(t));
+	REQUIRE(d);
+	CHECK(d->held.throttleKey == t.held.throttleKey); CHECK(d->held.turn == t.held.turn); CHECK(d->held.twistKey == t.held.twistKey);
+	CHECK(d->held.fullStop); CHECK(d->held.alpha); CHECK_FALSE(d->held.fullThrottle); CHECK_FALSE(d->held.jump);
+	CHECK(d->held.fireGroups == 5);
+	CHECK(d->mouseAccX == t.mouseAccX); CHECK(d->mouseAccY == t.mouseAccY);
+	CHECK(d->toggle); CHECK(d->view);
+	CHECK(isIdle(TickInput{}));
+	CHECK_FALSE(decodeTick("zz"));
+	CHECK(encodeTick(*decodeTick(encodeTick(t))) == encodeTick(t));
 }
