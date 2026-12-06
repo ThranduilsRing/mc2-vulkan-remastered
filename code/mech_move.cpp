@@ -3,6 +3,7 @@
 #include "mech_internal.h"
 #include "mc2fmt.h"
 #include "mc2_diag_verbose.h"
+#include "pilot_drive.h"
 
 
 
@@ -639,8 +640,12 @@ void BattleMech::setNextMovePath (char& newThrottleSetting, long& newGestureStat
 	}
 }
 
-void BattleMech::updateTorso (float newRotatePerSec) 
+void BattleMech::updateTorso (float newRotatePerSec)
 {
+	// The pilot owns the torso: the AI's aim-at-target and recentre-to-fire-arc logic would fight the twist input.
+	if (mc2::pilot::isPossessed(this))
+		return;
+
 	float torsoRelFacing = 0.0;
 	GameObjectPtr target = pilot->getCurrentTarget();
 	rotateValues[0] = target ? relFacingTo(target->getPosition()) : 0.0;
@@ -742,6 +747,28 @@ void BattleMech::startShutDown (void)
 	startUpThisFrame = false;
 	setStatus(OBJECT_STATUS_SHUTDOWN);
 	sensorSystem->setShutdown(true);
+}
+
+// The possessed mech's control settings come from the pilot's held input instead of the path follower; everything after
+// (velocity from the gesture, terrain height, dynamics clamps) is the stock code that runs for every mech.
+bool BattleMech::updatePilotMovement (void) {
+
+	if (!mc2::pilot::isPossessed(this))
+		return false;
+
+	pilot->pausePath();
+	DistanceToWaypoint = 9999.0;
+	const long ton = tonnage >= 110.0f ? 109 : (tonnage >= 0.0f ? static_cast<long>(tonnage) : 0);
+	const mc2::pilot::DriveOut out = mc2::pilot::driveStep(tonnageTurnRate[ton], static_cast<float>(dynamics.max.mech.torsoYaw),
+		static_cast<float>(dynamics.max.mech.torsoYawRate), torsoRotation, canRun(), frameLength);
+
+	// rotate is signed like the AI path's (positive turns toward the right of the heading); the core's +1 is "turn left".
+	NewRotation = -out.rotate;
+	control.settings.mech.gestureGoal = out.gesture;
+	control.settings.mech.throttle = static_cast<char>(out.throttlePct);
+	control.settings.mech.rotate = NewRotation;
+	control.settings.mech.rotateTorso = -out.rotateTorso;
+	return true;
 }
 
 void BattleMech::updateMovement (void) {
@@ -849,6 +876,9 @@ void BattleMech::updateMovement (void) {
 		return;
 
 	if (pivotTo())
+		return;
+
+	if (updatePilotMovement())
 		return;
 
 	float newRotate = 0.0;

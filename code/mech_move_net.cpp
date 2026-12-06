@@ -1,6 +1,7 @@
 // BattleMech: network movement updates, crash avoidance, AI/network/player control and dynamics.
 // Declared in the class headers; shared names in mech_internal.h.
 #include "mech_internal.h"
+#include "pilot_drive.h"
 
 
 
@@ -442,7 +443,8 @@ void BattleMech::updateAIControl (void) {
 		updateDamageTakenRate();
 
 		if (!isDisabled() && pilot->alive() && !pilot->hasEjected()) {
-			if (getTeamId() > -1)
+			// The possessed mech takes its orders from the pilot, not the brain: no target picking, no autonomous fire.
+			if (getTeamId() > -1 && !mc2::pilot::isPossessed(this))
 				pilot->mainDecisionTree();
 			updateMovement();
 			}

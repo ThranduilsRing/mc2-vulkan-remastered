@@ -1,4 +1,5 @@
 #include "Platform/NativeFile.hpp"
+#include "pilot_drive.h"
 #include "../GameOS/gameos/hitch_stats.h"
 #include "../GameOS/gameos/tune_mode_state.h"
 #include "footprints.h"
@@ -1208,6 +1209,8 @@ void GameCamera::prepareCompass()
 
 long GameCamera::update (void)
 {
+	mc2::pilot::updateCamera(*this);   // pilot mode pins the camera to the possessed mech; a no-op unless MC2_PILOT_MODE is on and a mech is possessed
+
 	// BOOKMARK-SAVE-BUTTON-1 test hook: MC2_BOOKMARK_SAVE_TEST=1 triggers one
 	// bookmark save shortly after mission load (headless round-trip proof for
 	// the "Save Camera Bookmark" button path; same helper, no UI needed).

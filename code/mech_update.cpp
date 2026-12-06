@@ -4,6 +4,7 @@
 #include <cmath>  // before any other include: which sqrt/pow overload a call binds must not depend on include order
 #include "math/sim_math.h"
 #include "mech_internal.h"
+#include "pilot_drive.h"
 #include "radar_filter.h"
 #include "water_wake.h"
 #include "hover_name.h"
@@ -247,6 +248,13 @@ long BattleMech::update (void)
 	
 			newPosition = position + vel;
 			newPosition.z = TerrainRuntime::groundElevation(newPosition);
+			// Free steering does not go through the path planner that keeps AI mechs off blocked cells: stop at the cell edge.
+			if (mc2::pilot::isPossessed(this) && !GameMap->getPassable(newPosition))
+			{
+				newPosition = position;
+				vel = glm::vec3(0.0f);
+				setVelocity(vel);
+			}
 			if ((getMoveType() == MOVETYPE_AIR) &&
 				(newPosition.z < MapData::waterDepth))
 				newPosition.z = MapData::waterDepth;

@@ -1,0 +1,28 @@
+// Pilot mode: one friendly mech driven directly (MechWarrior-style) through the SAME mover control interface the AI uses.
+// WHAT: possession state, input sampling, and the view mode (tactical / chase / cockpit). The control mapping itself is
+// pilot_drive_core.h (pure, unit-tested).
+// WHY: the north star is swapping between MC2 tactical play and cockpit play inside one simulation. Everything here is inert
+// unless the dev gate MC2_PILOT_MODE is on, so the stock sim path is untouched.
+#pragma once
+
+class BattleMech;
+class GameCamera;
+
+namespace mc2::pilot {
+
+enum class View { Tactical, Chase, Cockpit };
+
+bool enabled();                       // MC2_PILOT_MODE
+void sampleFrameInput();              // once per render frame: held keys + pointer into the pending input
+void simTickBegin();                  // once per sim tick, before the movers update: applies possess/release/view requests
+bool isPossessed(const BattleMech* m);
+View view();
+
+struct DriveOut { int gesture; float throttlePct, rotate, rotateTorso; };
+// Sim side, called from BattleMech::updateMovement for the possessed mech only.
+DriveOut driveStep(float turnRateDegPerSec, float torsoYawLimitDeg, float torsoYawRateDegPerSec, float torsoDeg, bool canRun, float dt);
+
+// Presentation side, called at the top of GameCamera::update: pins the camera to the possessed mech for the chase / cockpit view.
+void updateCamera(GameCamera& cam);
+
+}  // namespace mc2::pilot
