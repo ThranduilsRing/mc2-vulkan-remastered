@@ -182,7 +182,7 @@ struct _RemovedMoverRec {
 
 #include "object_manager_save_data.h"
 
-namespace mc2 { bool presentedMoverPose(const GameObject* object, glm::vec3& pos, float& rot); }   // the drawn (tick-interpolated) pose; false before the first snapshot
+namespace mc2 { bool presentedMoverPose(GameObject* object, glm::vec3& pos, float& rot); }   // the drawn (tick-interpolated) pose; false before the first snapshot
 
 class GameObjectManager {
 	mc2::StaticResidentSet staticResident;
