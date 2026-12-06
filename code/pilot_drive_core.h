@@ -69,6 +69,10 @@ inline Input inputFromMoveKeys(const MoveKeys& k) {
 	return in;
 }
 
+// WHAT: who owns the keyboard, mouse and screen. WHY: the in-mission menu (Esc) must work while piloting; while it is open the pilot keys, mouse and weapon fire go quiet and the tactical GUI (which draws the menu) shows.
+inline bool pilotOwnsScreen(bool hasMech, bool pilotViewActive, bool menuOpen) { return hasMech && pilotViewActive && !menuOpen; }
+inline bool commandKeyPassesInPilotView(bool tacticalView, bool menuOpen, bool isEscape) { return tacticalView || menuOpen || isEscape; }
+
 inline float clampf(float v, float lo, float hi) { return std::min(std::max(v, lo), hi); }
 
 // Gesture + throttle% for a throttle setting (the AI's gait choice: walk below the run threshold, run above).

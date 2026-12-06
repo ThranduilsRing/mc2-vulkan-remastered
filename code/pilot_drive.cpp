@@ -1,3 +1,4 @@
+	if (s_menuOpen) { g.mouseAccX = g.mouseAccY = 0.0f; return; }   // the in-mission menu owns keys and mouse: no steering, no fire
 // Pilot mode glue: see pilot_drive.h. Control mapping lives in pilot_drive_core.h.
 #include "pilot_drive.h"
 #include "pilot_drive_core.h"
@@ -484,7 +485,11 @@ int forcedSection() { return g.section; }
 bool enabled() { return mc2::gate::get<"MC2_PILOT_MODE">() || mc2::options::current().pilotMode; }
 bool isPossessed(const BattleMech* m) { return m && m == g.mech; }
 bool holdsBrake(const BattleMech* m) { return !isPossessed(m) || g.blocked || (g.state.throttle == 0.0f && g.cur.held.turn == 0.0f); }   // no path steps: the stock brake would pull a walking pilot mech back to stand every tick
-bool hidesGui() { return g.mech && g.view != View::Tactical && enabled(); }
+static bool s_menuOpen = false;
+void setMenuOpen(bool open) { s_menuOpen = open; }
+bool menuOpen() { return s_menuOpen; }
+bool commandKeyPasses(bool isEscape) { return commandKeyPassesInPilotView(g.view == View::Tactical || !g.mech, s_menuOpen, isEscape); }
+bool hidesGui() { return pilotOwnsScreen(g.mech != nullptr, g.view != View::Tactical && enabled(), s_menuOpen); }
 bool possessing() { return g.mech && enabled(); }
 View view() { return g.view; }
 unsigned long maskDrawFlags(const BattleMech* m, unsigned long f) { return (isPossessed(m) && hidesGui()) ? (f & ~0x07ul) : f; }   // DRAW_BARS | DRAW_TEXT | DRAW_BRACKETS (mclib/appear.h)

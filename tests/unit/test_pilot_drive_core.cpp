@@ -203,3 +203,13 @@ TEST_CASE("pilot session goes stale when its mech is gone or a new mission start
 	CHECK(sessionStale(false, false, 1.0f, 300.0f));    // mission clock restarted: a new mission or a load
 	CHECK_FALSE(sessionStale(false, false, 10.0f, 9.0f));
 }
+
+TEST_CASE("pilot yields screen and keys to the in-mission menu") {
+	CHECK(pilotOwnsScreen(true, true, false));
+	CHECK_FALSE(pilotOwnsScreen(true, true, true));     // menu open: the tactical GUI draws it
+	CHECK_FALSE(pilotOwnsScreen(false, true, false));
+	CHECK(commandKeyPassesInPilotView(true, false, false));    // tactical view: every key
+	CHECK_FALSE(commandKeyPassesInPilotView(false, false, false));   // pilot view: letters stay pilot's
+	CHECK(commandKeyPassesInPilotView(false, false, true));    // Esc opens the menu
+	CHECK(commandKeyPassesInPilotView(false, true, false));    // menu open: all keys reach the menu
+}
