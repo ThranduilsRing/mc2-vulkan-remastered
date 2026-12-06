@@ -40,7 +40,7 @@ sys.path.insert(0, str(HERE.parents[1]))
 
 RANGE_D = 1.0         # D layers: +-RANGE_D (the source normals are 8 bit over +-1)
 SIGMA_L = 10.0         # source texels: L/D band split
-SIGMA_MACRO = 0.8      # anti-alias only: the macro tap keeps its source detail (a 4.0 blur at 2048 dropped half its slope energy = the dark blotches)
+SIGMA_MACRO = 0.5      # anti-alias only: bilinear at ~1.1 source texels per L texel; 0.8 lost 14% of the dirt macro slope energy (measured), 0.5 less
 RANGE = 2.0            # stored slope range: +-RANGE (the shader multiplies the decoded value by this)
 BLEND_POW = 3.0        # the shader's cube blend weight; kept for the same look
 P_L = 8.0              # L period in material tiles
