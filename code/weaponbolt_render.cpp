@@ -10,6 +10,57 @@
 #include "../GameOS/gameos/vulkan_vfx_island.h"
 #include "../Gates/render_options.h"
 #include "beam_clip.h"
+#include "mc2fmt.h"
+#include "../mclib/particles/spec_library.h"
+#include <unordered_set>
+#include <string>
+
+namespace {
+// Dev only (default off). MC2_BEAM_LOG=1 logs every drawn beam (owner, target, endpoints, attached effects and the spec tree of
+// the muzzle/hit effects). MC2_BEAM_FXMASK skips effect draws to attribute a streak: bit0 muzzle, bit1 beam effect, bit2 hit.
+bool beamLogOn() { static const bool on = std::getenv("MC2_BEAM_LOG") != nullptr; return on; }
+unsigned beamFxMask() { static const unsigned m = [] { const char* e = std::getenv("MC2_BEAM_FXMASK"); return e ? static_cast<unsigned>(std::atoi(e)) : 0u; }(); return m; }
+const char* specName(gosFX::Effect::Specification* spec) { const char* n = spec ? static_cast<const char*>(spec->m_name) : nullptr; return n ? n : "?"; }
+void dumpSpec(gosFX::Effect::Specification* spec, int depth)
+{
+	if (!spec || depth > 3) return;
+	const std::string pad(static_cast<size_t>(depth) * 2, ' ');
+	mc2::fmt::print_err("[BEAMLOG]  {}spec '{}' class={} events={}\n", pad, specName(spec), static_cast<int>(spec->GetClassID()), spec->m_events.size());
+	for (const auto& ev : spec->m_events)
+	{
+		auto* child = mc2::particles::SpecLibrary::Instance()->At(ev->m_effectID);
+		const glm::mat4& m = ev->m_localToParent;
+		mc2::fmt::print_err("[BEAMLOG]  {}  event t={:.3f} flags={:#x} -> '{}' class={} offset=({:.2f},{:.2f},{:.2f}) xAxis=({:.2f},{:.2f},{:.2f})\n", pad,
+			ev->m_time, ev->m_flags, specName(child), child ? static_cast<int>(child->GetClassID()) : -1, m[3][0], m[3][1], m[3][2], m[0][0], m[0][1], m[0][2]);
+		dumpSpec(child, depth + 1);
+	}
+}
+void logBeamPacket(GameObjectWatchID ownerWID, GameObjectWatchID targetWID, int masterId, const mc2::render_view::FxPacket& v, gosFX::Effect* const fx[5])
+{
+	static const char* const label[5] = {"beamFx", "muzzleFx", "hitFx", "missFx", "waterMissFx"};
+	static std::unordered_set<std::string> dumped;
+	GameObjectPtr owner = ObjectManager->getByWatchID(ownerWID);
+	GameObjectPtr target = ObjectManager->getByWatchID(targetWID);
+	const glm::vec3 op = owner ? owner->getPosition() : glm::vec3(0.0f);
+	const glm::vec3 tp = target ? target->getPosition() : glm::vec3(0.0f);
+	mc2::fmt::print_err("[BEAMLOG] beam owner='{}' ownerRot={:.1f} ownerPos=({:.1f},{:.1f},{:.1f}) target='{}' targetPos=({:.1f},{:.1f},{:.1f}) heading={:.1f}\n",
+		owner && owner->getName() ? owner->getName() : "?", owner ? owner->getRotation() : 0.0f, op.x, op.y, op.z,
+		target && target->getName() ? target->getName() : "(none)", tp.x, tp.y, tp.z, v.value[0]);
+	mc2::fmt::print_err("[BEAMLOG]   start=({:.1f},{:.1f},{:.1f}) tip=({:.1f},{:.1f},{:.1f}) hotSpot=({:.1f},{:.1f},{:.1f}) rawTarget=({:.1f},{:.1f},{:.1f}) hit={} masterId={}\n",
+		v.position.x, v.position.y, v.position.z, v.aux[0].x, v.aux[0].y, v.aux[0].z, v.aux[1].x, v.aux[1].y, v.aux[1].z, v.aux[2].x, v.aux[2].y, v.aux[2].z,
+		v.has(mc2::render_view::HitTarget) ? 1 : 0, masterId);
+	for (int r = 0; r < 4; r++)
+		mc2::fmt::print_err("[BEAMLOG]   ribbonA[{}]=({:.1f},{:.1f},{:.1f}) ribbonB[{}]=({:.1f},{:.1f},{:.1f})\n", r, v.bolt.laserVertices[r].x, v.bolt.laserVertices[r].y, v.bolt.laserVertices[r].z,
+			r, v.bolt.laserSide[r].x, v.bolt.laserSide[r].y, v.bolt.laserSide[r].z);
+	for (int i = 0; i < 5; i++)
+	{
+		if (!fx[i]) continue;
+		auto* spec = fx[i]->GetSpecification();
+		mc2::fmt::print_err("[BEAMLOG]   {}='{}' live={}\n", label[i], specName(spec), v.has(mc2::render_view::EffectLive0 << i) ? 1 : 0);
+		if (dumped.insert(specName(spec)).second) dumpSpec(spec, 0);
+	}
+}
+}
 
 
 // VK-FIELD-VFX-2 (2026-07-11): under the field VK umbrella the DEFAULT bolt path
@@ -109,6 +160,8 @@ void WeaponBolt::extractFxPacket (mc2::render_view::RenderList& list)
 	view.bolt.gosTextureHandle = gosTextureHandle;
 	view.bolt.mcTextureHandle = mcTextureHandle;
 	view.flags |= mc2::render_view::BoltGeometry;
+	if (type->isBeam && beamLogOn())
+		logBeamPacket(ownerWID, targetWID, masterId, view, fx);
 }
 
 void WeaponBolt::drawPacket (const mc2::render_view::FxPacket& view, const mc2::render_view::RenderList& list)
@@ -336,7 +389,7 @@ void WeaponBolt::drawPacket (const mc2::render_view::FxPacket& view, const mc2::
 			}
 
 
-			if (gosEffect)
+			if (gosEffect && !(beamFxMask() & 2u))
 			{
 				glm::vec3 actualPosition;
 				glm::vec3 hotSpot = view.aux[1];
@@ -384,7 +437,7 @@ void WeaponBolt::drawPacket (const mc2::render_view::FxPacket& view, const mc2::
 				gosEffect->Draw(&drawInfo);
 		}
 		
-		if (muzzleEffect)
+		if (muzzleEffect && !(beamFxMask() & 1u))
 		{
 			glm::vec3 mPosition;
 			mc2ToRender(mPosition, position);
@@ -407,7 +460,7 @@ void WeaponBolt::drawPacket (const mc2::render_view::FxPacket& view, const mc2::
 				muzzleEffect->Draw(&drawInfo);
 		}
 
-		if (hitEffect && hitTarget && view.executed(2))
+		if (hitEffect && hitTarget && view.executed(2) && !(beamFxMask() & 4u))
 		{
 			glm::vec3 hotSpot = view.aux[1];
 
