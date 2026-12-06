@@ -4,6 +4,7 @@
 #include "mc2fmt.h"
 #include "mc2_diag_verbose.h"
 #include "pilot_drive.h"
+#include "pilot_drive_core.h"
 
 
 
