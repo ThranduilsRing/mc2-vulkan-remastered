@@ -115,8 +115,7 @@ void BldgAppearance::updateFrameEffects()
 					coilLit = true;
 					static unsigned long s_coilDiag = 0;
 					if ((s_coilDiag++ % 300) == 0)
-						mc2::fmt::print_err("[COIL_LAMP v1] leaf={:d} posed={:d} lamp=({:.1f},{:.1f},{:.1f}) night={:.2f}
-", mc2::fmt::as_i32(litLeaf), mc2::fmt::as_i32(posed ? 1 : 0), lamp.x, lamp.y, lamp.z, eye->getNightFactor());
+						mc2::fmt::print_err("[COIL_LAMP v1] leaf={:d} posed={:d} lamp=({:.1f},{:.1f},{:.1f}) night={:.2f}\n", mc2::fmt::as_i32(litLeaf), mc2::fmt::as_i32(posed ? 1 : 0), lamp.x, lamp.y, lamp.z, eye->getNightFactor());
 			}
 			// LIGHTS-R3: occupancy spill, not a stage light -- several of these overlap in a
 			// base centre (owner: "too bright in the middle compared to the ambient").
