@@ -30,6 +30,7 @@ LoadScreen.cpp			: Implementation of the LoadScreen component.
 #include <cstdio>
 #include <cstdlib>
 #include "loading_detail.h"
+#include "../GameOS/gameos/load_status.h"
 #include "texture_assets.h"
 #include "Gates/render_options.h"
 #include "../GuiRuntime/GuiRuntime.h"
@@ -54,10 +55,16 @@ static std::unique_ptr<char[]> s_progressBackgroundBuf, s_progressTextureBuf, s_
 
 
 
+static std::string s_shownStatus;   // the status line of the last drawn detail block (the capture option below keys on it)
+
 static std::string loadingDetail()
 {
 	mc2::loaddetail::Info info;
 	info.stage = graphics::loading_label( graphics::loading_phase() );
+	static mc2::load::StatusDwell statusDwell;
+	s_shownStatus = statusDwell.show( graphics::loading_phase(), mc2::platform::TicksMilliseconds() );
+	const std::string status = s_shownStatus;
+	info.status = status;
 	info.hasProgress = loadProgress > 0.f && loadProgress < 100.f;
 	info.progress = loadProgress;
 	mc2::platform::QuerySystemRam( info.ramUsed, info.ramTotal );
@@ -736,10 +743,14 @@ void LoadScreen::render( int x, int y )
 	if (!phase.empty()) {
 		// Reuse the existing multi-frame loading capture option; captures are actual presented frames.
 		if (mc2::gate::get<"MC2_SCREENSHOT_AT_FRAME">() == -5) {
+			// One frame per distinct status line (plus the first two), so a long load is sampled where its text changes.
 			static Uint64 lastShot = 0;
 			static unsigned shot = 0;
+			static std::string lastStatus;
 			const auto now = mc2::platform::TicksMilliseconds();
-			if (shot < 5 && now - lastShot >= 350) {
+			const std::string step = s_shownStatus.substr(0, s_shownStatus.find("  "));   // the text without its "n / total" count
+			if (shot < 16 && now - lastShot >= 350 && (shot < 2 || step != lastStatus)) {
+				lastStatus = step;
 				const auto path = mc2::gate::str<"MC2_SCREENSHOT_PATH">() + ".loading" + std::to_string(++shot) + ".tga";
 				if (gos::screenshot::request(path.c_str())) lastShot = now;
 			}

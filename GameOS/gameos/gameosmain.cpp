@@ -5,6 +5,7 @@
 #include "../../code/game_editor.h"
 #include "../../code/net/user_paths.h"
 #include "load_scope.h"
+#include "load_status.h"
 #include "diagnostic_trace.h"
 #include "mclib/pak_zip.h"
 #include "loading_pump_meter.h"
@@ -671,6 +672,8 @@ void graphics::redraw_loading_screen()
     static bool drawing = false;
     const auto now = SDL_GetTicks();
     if (drawing || now - lastDraw < 100) return;
+    // A wait inside a renderer frame (a pipeline built mid-draw) must not start a second frame on top of it.
+    if (mc2::load::g_rendererFrameDepth.load(std::memory_order_relaxed) > 0) return;
     lastDraw = now;
     drawing = true;
     // Only explicit safe checkpoints enter here: no world update, input or resource-loading callback.
@@ -693,6 +696,7 @@ void graphics::redraw_loading_screen()
     // The present owns a frame boundary; retain the ordinary host clocks and handle retirement.
     gos::host::advanceFrameCounter();
     gos::host::presentOrSwap(g_loadingWindow, g_mc2RenderFrame);
+    graphics::note_loading_present();
     mc2vk::present_thread::waitSealed();
     gos::host::retirePresentHandles(g_mc2RenderFrame);
     if (resumeUiFrame) GuiRuntime::NewFrame();
