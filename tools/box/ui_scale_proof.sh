@@ -25,8 +25,10 @@ if [ "$MODE" = clicks ]; then
     send "select lance" 1
     send "hudclick $c" 4
   done
-  send "hudclick button 11" 4   # the SAVE button toggles pause
-  send "" 3
+  send "camera 2453.3 -1984" 5
+  send "select lance" 2
+  shot _hud_late
+  send "hudclick button 11" 4
   shot _paused_by_click
   send toggle_pause 2
 else
