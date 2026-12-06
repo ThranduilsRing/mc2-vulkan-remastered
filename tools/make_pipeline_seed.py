@@ -23,6 +23,7 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('--manifest', required=True, type=pathlib.Path)
     ap.add_argument('--log', required=True, type=pathlib.Path, help='stderr of the recording run (has the [VK_PIPECACHE] exe_def= line)')
+    ap.add_argument('--force-validate', action='store_true', help='clear the recorded device hash so every recipe is validated on every device (a seed is shipped like this)')
     ap.add_argument('--install', required=True, type=pathlib.Path, help='<install>/shaders/vulkan')
     a = ap.parse_args()
     data = a.manifest.read_bytes()
@@ -37,6 +38,8 @@ def main():
     if not a.install.is_dir():
         sys.exit('install shader dir not found: %s' % a.install)
     out = a.install / 'pipeline_recipes.seed'
+    if a.force_validate:
+        data = data[:16] + struct.pack('<Q', 0) + data[24:]
     out.write_bytes(data)
     print('seed written: %s (%d entries, %d shaders, %d bytes, build %016x)' % (out, n_entries, n_shaders, len(data), build))
 

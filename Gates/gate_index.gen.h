@@ -10,7 +10,7 @@
 
 namespace mc2::gate::detail {
 
-inline constexpr std::size_t kGateCount = 413;
+inline constexpr std::size_t kGateCount = 414;
 
 inline constexpr IndexEntry kIndex[kGateCount] = {
     {"MC2_ABL_ARG_GUARD", Kind::Bool, Rule::Lead1, {}},
@@ -26,6 +26,7 @@ inline constexpr IndexEntry kIndex[kGateCount] = {
     {"MC2_ASSET_SCALE_TRACE", Kind::Bool, Rule::Lead1, {}},
     {"MC2_ASSIMP_MECH_IMPORT", Kind::Bool, Rule::Lead0Kill, {}},
     {"MC2_BG_PIPELINE_COMPILE", Kind::Bool, Rule::Lead0Kill, {}},
+    {"MC2_BG_PIPELINE_TEST_NO_RT", Kind::Bool, Rule::Std, {}},
     {"MC2_BLDG_TYPE_ANIM_STATIC_ELIGIBLE", Kind::Bool, Rule::Lead0Kill, {}},
     {"MC2_BOOKMARK_SAVE_DIR", Kind::String, Rule::Std, {}},
     {"MC2_BOOT_INFO", Kind::Int, Rule::Prefix, {}},
