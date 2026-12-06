@@ -591,6 +591,9 @@ struct Options {
     bool cameraGiven = false, presetGiven = false;
     float time = -1.f;      // fixed scene clock in seconds (mech loop, walk cycle, water, wave phase); < 0 = frame / 60
     float phase = -1.f;     // shoreline wave phase as a fraction of one swash cycle (0, 0.25, 0.5, 0.75 ...); < 0 = follow the clock
+    float sweep = 0.f;      // degrees per second the field searchlight turns about its post (the beam, pool and glow follow)
+    int sequence = 0;       // > 0: save this many consecutive frames from --capture-at as <capture>_NNNN.png
+    float seqDt = 0.05f;    // scene seconds between sequence frames
     float yawRate = 0.f;    // degrees per second the camera orbits with the clock (motion sequences)
     bool glow = true;       // queue the lamp cone glow (the mission's light shaft)
     std::string mech = "auto";   // mech model with a lamp: a stock name, or auto = the first stock mech that has a SpotLight_ leaf
@@ -623,6 +626,10 @@ bool parseArgs(int argc, char** argv, Options& o) {
         else if (a == "--time") { std::string v; if (!value(v)) return false; o.time = std::strtof(v.c_str(), nullptr); }
         else if (a == "--phase") { std::string v; if (!value(v)) return false; char* end = nullptr; o.phase = std::strtof(v.c_str(), &end); if (*end || !(o.phase >= 0.f && o.phase <= 1.f)) return false; }
         else if (a == "--yaw-rate") { std::string v; if (!value(v)) return false; o.yawRate = std::strtof(v.c_str(), nullptr); }
+        else if (a == "--sweep") { std::string v; if (!value(v)) return false; o.sweep = std::strtof(v.c_str(), nullptr); }
+        else if (a == "--sequence") { if (!number(o.sequence, 1, 600)) return false; }
+        else if (a == "--seq-dt") { std::string v; if (!value(v)) return false; o.seqDt = std::strtof(v.c_str(), nullptr); }
+        else if (a == "--tag") { std::string v; if (!value(v)) return false; }   // names a run (distinct output files); no effect on the picture
         else if (a == "--no-glow") o.glow = false;
         else if (a == "--mech") { if (!value(o.mech)) return false; }
         else if (a == "--mech-mode") { if (!number(o.mechMode, 0, 2)) return false; }
@@ -657,7 +664,7 @@ bool parseArgs(int argc, char** argv, Options& o) {
         o.ui = false;
         o.screenshot = o.capture + ".ppm";
         if (!o.frames) o.frames = o.captureAt + 2;
-        o.frames = std::max(o.frames, o.captureAt + 1);
+        o.frames = std::max(o.frames, o.captureAt + 1 + (o.sequence > 0 ? o.sequence + 1 : 0));
     } else if (!o.screenshot.empty() && !o.frames) {
         o.captureAt = 3;
         o.frames = 12;
@@ -691,7 +698,7 @@ int main(int argc, char** argv) {
     const auto captureFrame = std::to_string(options.captureAt);
     if (screenshot) {
         dumpPath.emplace(screenshot);
-        dumpFrame.emplace(captureFrame.c_str());
+        if (options.sequence <= 0) dumpFrame.emplace(captureFrame.c_str());   // a sequence takes every frame: the dump is rewritten each present
     }
     if (!SDL_Init(SDL_INIT_VIDEO)) return 1;
     Environment.screenWidth = 1280; Environment.screenHeight = 720;
@@ -832,6 +839,7 @@ int main(int argc, char** argv) {
                 sphereSpot.x, sphereSpot.y, sphereSpot.z);
     std::unique_ptr<TG_TypeMultiShape> mesh;
     std::vector<GpuStaticPropInstance> casters;
+    std::vector<std::pair<size_t, size_t>> propCasters;   // per prop: first caster index and count (the swept prop rewrites its own)
     ModelOverrideRecord material;
     material.overrideClass = "staticprop";
     material.manifestDir = ".";
@@ -918,7 +926,9 @@ int main(int argc, char** argv) {
     while (running) {
         // One scene clock drives the mech walk, the mech loop, the water and the orbit: fixed by --time, else frame / 60. No wall clock,
         // so two runs of the same command render the same pixels.
-        const float elapsed = options.time >= 0.f ? options.time : float(g_mc2RenderFrame) / 60.f;
+        const float elapsed = options.sequence > 0
+            ? std::max(options.time, 0.f) + float(std::max<int>(0, int(g_mc2RenderFrame) - options.captureAt)) * options.seqDt
+            : options.time >= 0.f ? options.time : float(g_mc2RenderFrame) / 60.f;
         SDL_Event event;
         while (SDL_PollEvent(&event)) {
             ImGui_ImplSDL3_ProcessEvent(&event);
@@ -987,12 +997,14 @@ int main(int argc, char** argv) {
             for (auto& prop : props) if (prop.loaded) batcher.registerMultiShape(&prop.type, false, nullptr, true);
             batcher.finalizeGeometry();
             casters.assign(1, {});
+            propCasters.clear();
             auto& preview = casters.front();
             for (int i = 0; i < 4; ++i) preview.modelMatrix[i * 5] = 1;
             const glm::vec3 sphereRender = mc2ToRender(sphereSpot + glm::vec3(0, 0, plane ? 1.f : 0.f));
             preview.modelMatrix[3] = sphereRender.x; preview.modelMatrix[7] = sphereRender.y; preview.modelMatrix[11] = sphereRender.z;
             preview.actorTint = mc2::prop_light::kNeutral | 0xffffu;
             for (auto& prop : props) {
+                propCasters.emplace_back(casters.size(), 0);   // one entry per prop, loaded or not, so it indexes like props
                 if (!prop.loaded) continue;
                 glm::vec3 position = mc2ToRender(prop.position);
                 glm::quat rotation(1, 0, 0, 0);
@@ -1002,10 +1014,24 @@ int main(int argc, char** argv) {
                     GpuStaticPropInstance instance{};
                     if (leaf->node && prop.type.GetTypeNode(i)->GetNodeType() == SHAPE_NODE &&
                         batcher.buildRecipeFromShape(leaf->node.get(), leaf->shapeToWorld, 0, 0, 0, &instance))
-                        casters.push_back(instance);
+                        { casters.push_back(instance); ++propCasters.back().second; }
                 }
             }
             rebuild = false;
+        }
+        if (options.sweep != 0.f && props.size() > 2 && props[2].loaded && propCasters.size() > 2) {   // the field searchlight turns about its post
+            auto& prop = props[2];
+            glm::vec3 position = mc2ToRender(prop.position);
+            glm::quat rotation = glm::angleAxis(glm::radians(options.sweep) * elapsed, glm::vec3(0, 1, 0));
+            prop.shape->TransformMultiShape_HierarchyOnly(&position, &rotation);
+            size_t slot = propCasters[2].first;
+            for (int i = 0; i < prop.shape->GetNumShapes() && slot < casters.size(); ++i) {
+                const auto* leaf = prop.shape->GetShapeRec(i);
+                GpuStaticPropInstance instance{};
+                if (leaf->node && prop.type.GetTypeNode(i)->GetNodeType() == SHAPE_NODE &&
+                    batcher.buildRecipeFromShape(leaf->node.get(), leaf->shapeToWorld, 0, 0, 0, &instance))
+                    casters[slot++] = instance;
+            }
         }
         // The lamp mech's pose: stands, walks in place, or loops around the pole lamp; the camera may follow it.
         glm::vec3 mechAt = mechSpot;
@@ -1166,6 +1192,16 @@ int main(int argc, char** argv) {
         GuiRuntime::Render();
         present.setCaptureFrame(g_mc2RenderFrame, 0);
         if (!present.presentFrame(1280, 720, screenshot != nullptr)) { std::fprintf(stderr, "toy_scene FAIL: %s (frame %u)\n", "if (!present.presentFrame(1280, 720, screenshot != nullptr)", g_mc2RenderFrame); ok = false; break; }
+        if (options.sequence > 0 && !options.capture.empty() && g_mc2RenderFrame >= unsigned(options.captureAt) &&
+            g_mc2RenderFrame < unsigned(options.captureAt + options.sequence)) {
+            const int k = int(g_mc2RenderFrame) - options.captureAt;
+            char suffix[24]; std::snprintf(suffix, sizeof(suffix), "_%04d.png", k);
+            std::string name = options.capture;
+            if (name.size() > 4 && name.compare(name.size() - 4, 4, ".png") == 0) name.resize(name.size() - 4);
+            const bool saved = writePngFromPpm(options.screenshot, name + suffix);
+            std::printf("toy_scene sequence frame=%d scene_clock=%.3f %s
+", k, elapsed, saved ? "saved" : "MISSING");
+        }
         if (g_mc2RenderFrame == 1) {
             std::printf("toy_scene startup_scene_ms=%.3f scene_ready=true device_ms=%.0f assets_ms=%.0f\n", msSince(start), deviceMs, assetsMs);
             std::fflush(stdout);
