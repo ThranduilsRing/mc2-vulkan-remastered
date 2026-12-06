@@ -124,3 +124,28 @@ TEST_CASE("pilot aim ray hits the nearest sphere, so a building in front of an e
 	CHECK(raySphereHit(eye, dir, side, 20.0f) < 0.0f);       // beside the ray: a miss
 	CHECK(raySphereHit(eye, dir, behind, 20.0f) < 0.0f);     // behind the eye
 }
+
+TEST_CASE("missile lock: dwell on the reticle target, keep within the cone, drop otherwise") {
+	MissileLock s; LockSample on; on.reticleId = 7; on.heldValid = true;
+	for (int i = 0; i < kLockDwellTicks - 1; ++i) { s = lockStep(s, on); CHECK_FALSE(s.locked); }
+	s = lockStep(s, on);
+	CHECK(s.locked); CHECK(s.id == 7u);
+	on.reticleId = 0; on.heldAngleDeg = 4.9f;               // reticle wandered, still inside the cone
+	CHECK(lockStep(s, on).locked);
+	on.heldAngleDeg = 5.5f;                                  // outside the cone: dropped
+	CHECK_FALSE(lockStep(s, on).locked);
+	on.heldAngleDeg = 0.0f; on.heldValid = false;            // lost detection / out of range: dropped
+	CHECK(lockStep(s, on).id == 0u);
+}
+
+TEST_CASE("missile lock: leaving the target resets the dwell, a new target restarts it") {
+	MissileLock s; LockSample a; a.reticleId = 3;
+	for (int i = 0; i < 10; ++i) s = lockStep(s, a);
+	a.reticleId = 0; s = lockStep(s, a);
+	CHECK(s.dwell == 0);
+	a.reticleId = 3;
+	for (int i = 0; i < kLockDwellTicks - 1; ++i) s = lockStep(s, a);
+	CHECK_FALSE(s.locked);
+	a.reticleId = 4; s = lockStep(s, a);
+	CHECK(s.id == 4u); CHECK(s.dwell == 1);
+}
