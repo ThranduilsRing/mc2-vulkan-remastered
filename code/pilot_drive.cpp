@@ -395,8 +395,10 @@ void drawHud() {
 	const float W = vp->Size.x, H = vp->Size.y;
 	const float sx = W / static_cast<float>(std::max<long>(Environment.screenWidth, 1)), sy = H / static_cast<float>(std::max<long>(Environment.screenHeight, 1));
 	const float u = H / 1080.0f;   // HUD scale: authored at 1080p
-	const ImU32 ok = IM_COL32(90, 255, 120, 235), bad = IM_COL32(255, 70, 60, 235), dim = IM_COL32(90, 255, 120, 150), shadow = IM_COL32(0, 0, 0, 170);
+	const ImU32 ok = IM_COL32(90, 255, 120, 235), bad = IM_COL32(255, 70, 60, 235), shadow = IM_COL32(0, 0, 0, 170);
 	const ImU32 col = g.aimBears ? ok : bad;
+	const float fs = 15.0f * u;   // text size scales with the window height like the rest of the HUD (the default font is 13 px)
+	auto text = [&](ImVec2 p, ImU32 cc, const char* s) { dl->AddText(ImGui::GetFont(), fs, ImVec2(p.x + 1, p.y + 1), shadow, s); dl->AddText(ImGui::GetFont(), fs, p, cc, s); };
 	auto toScreen = [&](glm::vec3 w, ImVec2& out) {
 		Stuff::Vector4D sc{};
 		if (!eye->projectZ(w, sc)) return false;
@@ -415,10 +417,10 @@ void drawHud() {
 	line2({c.x, c.y + r}, {c.x, c.y + r + arm}, col, 2.0f * u);
 	if (!g.aimBears) {   // cannot bear: a slash across the ring and a label
 		line2({c.x - r * 0.7f, c.y - r * 0.7f}, {c.x + r * 0.7f, c.y + r * 0.7f}, bad, 3.0f * u);
-		dl->AddText(ImVec2(c.x - 40.0f * u, c.y + r + arm + 4.0f * u), bad, g.shutdown ? "SHUTDOWN" : "CANNOT BEAR");
+		text(ImVec2(c.x - 44.0f * u, c.y + r + arm + 4.0f * u), bad, g.shutdown ? "SHUTDOWN" : "CANNOT BEAR");
 	}
 	if (g.torsoLimitDeg > 1.0f && std::fabs(g.state.torsoDeg) >= g.torsoLimitDeg - 1.0f)
-		dl->AddText(ImVec2(c.x - 44.0f * u, c.y - r - arm - 22.0f * u), IM_COL32(255, 200, 60, 240), "TWIST LIMIT");
+		text(ImVec2(c.x - 44.0f * u, c.y - r - arm - 24.0f * u), IM_COL32(255, 200, 60, 240), "TWIST LIMIT");
 	// Target bracket + range for what the reticle ray strikes.
 	if (g.aimTarget) {
 		const glm::vec3 tp = g.aimTarget->getPosition();
@@ -431,20 +433,20 @@ void drawHud() {
 			corner(cx - hw, top, 1, 1); corner(cx + hw, top, -1, 1); corner(cx - hw, bot, 1, -1); corner(cx + hw, bot, -1, -1);
 			char buf[96];
 			std::snprintf(buf, sizeof(buf), "%s  %.0f m", g.aimTarget->getName() ? g.aimTarget->getName() : "TARGET", g.aimMeters);
-			dl->AddText(ImVec2(cx - hw, bot + 4.0f * u), tc, buf);
+			text(ImVec2(cx - hw, bot + 4.0f * u), tc, buf);
 		}
 	} else if (g.aimValid) {
 		char buf[32];
 		std::snprintf(buf, sizeof(buf), "%.0f m", g.aimMeters);
-		dl->AddText(ImVec2(c.x + r + 6.0f * u, c.y - 8.0f * u), dim, buf);
+		text(ImVec2(c.x + r + 6.0f * u, c.y - 8.0f * u), IM_COL32(150, 255, 170, 230), buf);
 	}
 	// Readouts, bottom-left: speed, throttle bar, heat bar, armour.
-	const float bx = vp->Pos.x + 40.0f * u, by = vp->Pos.y + H - 150.0f * u, bw = 260.0f * u, bh = 14.0f * u;
+	const float bx = vp->Pos.x + 40.0f * u, by = vp->Pos.y + H - 190.0f * u, bw = 300.0f * u, bh = 20.0f * u;
 	auto bar = [&](float y, float frac, ImU32 cc, const char* label, const char* val) {
 		dl->AddRectFilled(ImVec2(bx - 2, y - 2), ImVec2(bx + bw + 2, y + bh + 2), IM_COL32(0, 0, 0, 150));
 		dl->AddRectFilled(ImVec2(bx, y), ImVec2(bx + bw * std::clamp(frac, 0.0f, 1.0f), y + bh), cc);
-		dl->AddText(ImVec2(bx + 6.0f * u, y - 1.0f), IM_COL32(255, 255, 255, 240), label);
-		dl->AddText(ImVec2(bx + bw - 90.0f * u, y - 1.0f), IM_COL32(255, 255, 255, 240), val);
+		text(ImVec2(bx + 6.0f * u, y + 2.0f * u), IM_COL32(255, 255, 255, 245), label);
+		text(ImVec2(bx + bw - 96.0f * u, y + 2.0f * u), IM_COL32(255, 255, 255, 245), val);
 	};
 	char val[48];
 	const float spd = g.mech->getSpeed();
@@ -453,13 +455,13 @@ void drawHud() {
 	const int cap = g.mech->heatState.capacity > 0 ? g.mech->heatState.capacity : mc2::heat::capacityMilli(30, 0);
 	const float hf = static_cast<float>(g.heatMilli) / static_cast<float>(cap);
 	std::snprintf(val, sizeof(val), "%.0f%%", hf * 100.0f);
-	bar(by + 26.0f * u, hf, hf > 0.8f ? IM_COL32(255, 80, 50, 220) : IM_COL32(255, 170, 40, 210), g.shutdown ? "HEAT  SHUTDOWN" : "HEAT", val);
+	bar(by + 30.0f * u, hf, hf > 0.8f ? IM_COL32(255, 80, 50, 220) : IM_COL32(255, 170, 40, 210), g.shutdown ? "HEAT  SHUTDOWN" : "HEAT", val);
 	float armor = 0.0f, armorMax = 0.0f;
 	for (int i = 0; i < NUM_MECH_ARMOR_LOCATIONS; ++i) { armor += g.mech->armor[i].curArmor; armorMax += g.mech->armor[i].maxArmor; }
 	std::snprintf(val, sizeof(val), "%.0f%%", armorMax > 0.0f ? 100.0f * armor / armorMax : 0.0f);
-	bar(by + 52.0f * u, armorMax > 0.0f ? armor / armorMax : 0.0f, IM_COL32(120, 220, 120, 200), "ARMOR", val);
+	bar(by + 60.0f * u, armorMax > 0.0f ? armor / armorMax : 0.0f, IM_COL32(120, 220, 120, 200), "ARMOR", val);
 	const char* vn = g.view == View::Cockpit ? "COCKPIT" : "CHASE";
-	dl->AddText(ImVec2(bx, by + 80.0f * u), dim, vn);
+	text(ImVec2(bx, by + 90.0f * u), IM_COL32(150, 255, 170, 230), vn);
 }
 
 }  // namespace mc2::pilot
