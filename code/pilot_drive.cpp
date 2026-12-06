@@ -304,8 +304,7 @@ void updateCamera(GameCamera& cam) {
 	static long s_last = -100;
 	if (g.tick - s_last >= 25) {
 		s_last = g.tick;
-		mc2::fmt::print_out("[PILOT v1] cam yaw={:.1f} legs={:.1f} torso={:.1f} pitch={:.1f} range={:.0f} wupm={:.2f}
-", g.camYaw, legsYaw, g.mech->torsoRotation, rot.x, rot.z, wupm);
+		mc2::fmt::print_out("[PILOT v1] cam yaw={:.1f} legs={:.1f} torso={:.1f} pitch={:.1f} range={:.0f} wupm={:.2f}\n", g.camYaw, legsYaw, g.mech->torsoRotation, rot.x, rot.z, wupm);
 	}
 }
 
