@@ -138,6 +138,49 @@ def test_the_verifier_demands_the_sand_layer_with_its_sha_when_the_engine_uses_i
     assert not [p for p in release.verify_tree(tmp_path) if "sand layer" in p]
 
 
+def test_the_interface_remaster_sets_are_pinned_staged_sha_checked_and_verified(tmp_path):
+    import hashlib
+    import release_packer as packer
+    import test_release_zip_install as release
+    loading, menu = packer.ui_remaster_pins(("loading",)), packer.ui_remaster_pins(("menu",))
+    assert len(loading) == 105 and all(rel.startswith("data/art/mcl_load") for rel in loading)
+    frames = ["data/art/mcl_splashscreen_frame_1.tga", "data/art/mcl_splashscreen_frame_2.tga"]
+    assert [rel for rel in sorted(menu) if "/x4/" not in rel] == frames
+    # The 4x main-menu widget set: exactly one pinned x4 file per widget of every manifest sheet that lists "hires": 4 (an incomplete set
+    # makes the engine fall back to the 1x widgets for the whole sheet), and basenames are unique because the input folder is flat.
+    import json
+    manifest = json.loads((Path(__file__).resolve().parents[2] / "data/art/ui/manifest.json").read_text(encoding="utf-8"))["sheets"]
+    want = {f"data/art/ui/{key}/x4/{name}.png" for key, sheet in manifest.items() if sheet.get("hires") == 4 for name in sheet["widgets"]}
+    assert want and {rel for rel in menu if "/x4/" in rel} == want
+    assert len({Path(rel).name for rel in menu}) == len(menu)
+    pins = packer.ui_remaster_pins()
+    assert len(pins) == 105 + len(menu) and not set(loading) & set(menu)
+    data = {rel: rel.encode() for rel in list(pins)[:2]}
+    small = {rel: hashlib.sha256(b).hexdigest() for rel, b in data.items()}
+    src, stage = tmp_path / "src", tmp_path / "stage"
+    src.mkdir()
+    for rel, b in data.items():
+        (src / Path(rel).name).write_bytes(b)
+    assert packer.stage_ui_remaster(stage, src, small) == 2
+    assert (stage / "gamedata" / next(iter(data))).read_bytes() == next(iter(data.values()))
+    (src / Path(next(iter(data))).name).write_bytes(b"other")
+    for bad, text in ((None, "not the accepted"),):
+        try:
+            packer.stage_ui_remaster(tmp_path / "stage2", src, small)
+            raise AssertionError("a changed remaster file must fail the cut")
+        except SystemExit as exc:
+            assert text in str(exc)
+    (src / Path(next(iter(data))).name).unlink()
+    try:
+        packer.stage_ui_remaster(tmp_path / "stage3", src, small)
+        raise AssertionError("a missing remaster file must fail the cut")
+    except SystemExit as exc:
+        assert "does not exist" in str(exc)
+    (tmp_path / "empty-install").mkdir()
+    problems = release.verify_tree(tmp_path / "empty-install")
+    assert any(f"remaster art missing ({len(pins)} files" in p for p in problems)
+
+
 def hashlib_sha(data: bytes) -> str:
     import hashlib
     return hashlib.sha256(data).hexdigest()

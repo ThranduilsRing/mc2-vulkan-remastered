@@ -388,6 +388,13 @@ if [ -z "$PRIOR_ZIPS" ] && [ -d "$SRCDATA/art_4x_gpu" ]; then
     py -3 "$REPO/scripts/release_asset_guard.py" "$STAGE/art"
 fi
 
+# ---------- interface remaster (loose data/art TGAs in mc2-base-ptN.zip) ----------
+# Owner-made 4x tiles from G:/mc2-release-inputs/ui-remaster-4x/<set> (loading, menu; MC2_RELEASE_UI_DIR overrides the root), sha-pinned in
+# scripts/release-ui-remaster-<set>.sha256. The incremental cut stages them in release_incremental.py content.
+if [ -z "$PRIOR_ZIPS" ]; then
+    py -3 -c "import sys, os, pathlib; sys.path.insert(0, sys.argv[1]); import release_packer as p; p.stage_ui_remaster_sets(pathlib.Path(sys.argv[2]))" "$REPO/scripts" "$STAGE"
+fi
+
 # ---------- engine (packed into mc2-base-ptN.zip) ----------
 # mc2.exe + shaders/ + runtime DLLs at the install root + assets/ (font data)
 # + *.cfg prefs files at the install root.

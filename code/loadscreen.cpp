@@ -226,6 +226,7 @@ void LoadScreenWrapper::changeRes()
     const char* const str_resolutions[] = { "_640", "_1024",    "_1280",    "_1600",    "_1920"};
     bool b_search_for_best_resolution = true;
     int suitable_res = 0;
+    int legacyRes = -1;   // what the picker chose before the wider-than-every-layout fix, for the log line
 
     for(int i=0;i<sizeof(resolutions)/sizeof(resolutions[0]);++i) {
         if(prefs.resolutionX == resolutions[i]) {
@@ -245,8 +246,17 @@ void LoadScreenWrapper::changeRes()
                 suitable_res = i;
             }
         }
+        // A screen wider than every layout (2560, 3440, 3840...) matches nothing above: it takes the largest layout, not
+        // index 0 (the 640 one, stretched 4-6x).
+        if(min_pos_dist == 10000) {
+            legacyRes = suitable_res;
+            suitable_res = static_cast<int>(sizeof(resolutions)/sizeof(resolutions[0])) - 1;
+        }
     }
     Appendix = str_resolutions[suitable_res];
+    if(legacyRes < 0) legacyRes = suitable_res;
+    mc2::fmt::print_out("[LOADSCREEN] prefs={} screen={}x{} native={} layout={} (pre-fix picker: {})\n", prefs.resolutionX,
+        Environment.screenWidth, Environment.screenHeight, !b_search_for_best_resolution, Appendix, str_resolutions[legacyRes]);
     //
 
 	char fileName[256];

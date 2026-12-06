@@ -72,6 +72,8 @@ struct Sheet {
     bool rgba = false;      // false: RGB sheet (uncovered texels become the FF00FF key)
     int pad = 0;            // each widget file carries this many authored neighbour texels around its rect (bilinear taps at the rect edge)
     int scale = 1;          // texel density: size, rects and pad stay in 1x (FIT) units; widget files and the composed sheet are `scale` times larger
+    int hires = 1;          // optional higher-density widget set: when > 1 and every widget has a file at data/art/ui/<key>/x<hires>/<name>.png, the sheet is re-packed at that density (same rects and FIT units, as `scale` > 1); a gap falls back to the 1x widgets
+    bool hiresSet = false;  // set by the loader on a copy: widget files come from the x<scale> folder
     std::vector<Widget> widgets;
 };
 
@@ -128,6 +130,7 @@ inline uint32_t menuTintCarrier(uint32_t argb) {
 
 
 // Remove the baked matte only from stock main-menu/dialog chrome, preserving button wells.
+// The 1x authored coordinates scale with the sheet: a 1024 px sheet is the 4x of the 256 px one.
 bool clearMenuMatte(std::string_view path, Pixels& px);
 
 // Pastes every widget at its rect. All-or-nothing: one missing or wrong-sized widget fails the whole sheet.

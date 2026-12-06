@@ -9,6 +9,7 @@ Examples:
   python scripts/run_smoke.py --tier resolution --deploy lane2    # weekly: one mission at 1920x1080 and 3840x2160
   python scripts/run_smoke.py --mission mc2_01 --mission mc2_24
   python scripts/run_smoke.py --menu-canary
+  python scripts/run_smoke.py --menu-shot --exe G:/mc2-installs/<install>/mc2.exe --gpu 2070 --resolution 2560x1440   # main-menu capture
 
 WARNING: --with-menu-canary and --kill-existing are both DANGEROUS in normal
 use (kill-existing can kill a concurrent mc2.exe and produce a false
@@ -656,6 +657,14 @@ def main():
     ap.add_argument("--via-menu", action="store_true",
                     help="start the game as a player does: boot, main menu, campaign, mission (the real front end, MC2_BOOT_TO_BAY; no --mission, no smoke mode). "
                          "Reports time-to-menu, mission-load ms and the first-60-frame stats in summary.json. Stock campaign mission 1 (mc2_01); one run. See smoke_lib/via_menu.py")
+    ap.add_argument("--menu-shot", action="store_true",
+                    help="capture the MAIN MENU: boot to the menu (no mission, no MC2_BOOT_TO_BAY), the game saves 3 frames of it "
+                         "(MC2_SCREENSHOT_AT_FRAME=-6: the 8th, 20th and 45th menu render) and quits itself; the harness waits for the process to exit. "
+                         "Needs --exe; honours --gpu, --resolution, MC2_USER_DIR and MC2_ACTIVE_MOD. Shots: <artifact dir>/menu.menu1/2/3.tga, summary.json. "
+                         "--duration is the timeout (default 120, cap 300). See smoke_lib/menu_shot.py")
+    ap.add_argument("--resolution", default=None, metavar="WxH",
+                    help="with --menu-shot: drawable size (MC2_WIDTH/MC2_HEIGHT); default 1920x1080")
+    ap.add_argument("--menu-intro", action="store_true", help="with --menu-shot: play the intro movie (skipped by default)")
     ap.add_argument("--skip-intro", action="store_true", help="with --via-menu: skip the intro movie and front-end videos (MC2_MENU_CANARY_SKIP_INTRO); they play by default")
     ap.add_argument("--via-bay", metavar="MISSION", default="",
                     help="with --via-menu: boot that mission's logistics at the mech bay and walk bay -> pilot ready -> launch (e.g. mc2_03; "
@@ -853,9 +862,24 @@ def main():
               "full --tier tier1 before milestones.", file=sys.stderr)
 
     # Front-end runs include videos/loading; ordinary and determinism caps stay 30/60 s.
-    duration_cap = 60 if args.sim_determinism else (VIA_MENU_TIMEOUT_S if args.via_menu else 30)
+    duration_cap = 60 if args.sim_determinism else (VIA_MENU_TIMEOUT_S if (args.via_menu or args.menu_shot) else 30)
     if args.via_menu and args.duration is None:
         args.duration = duration_cap
+    if args.menu_shot:
+        from smoke_lib import menu_shot as _ms
+        if args.tier or args.mission or args.lite or args.via_menu or args.menu_canary or args.with_menu_canary:
+            ap.error("--menu-shot boots to the main menu once; it cannot be combined with --tier/--mission/--lite/--via-menu/--menu-canary")
+        if not args.exe:
+            ap.error("--menu-shot requires --exe <install>/mc2.exe")
+        try:
+            args.resolution = _ms.render_resolution.parse(args.resolution) if args.resolution else (
+                _ms.render_resolution.PINNED_WIDTH, _ms.render_resolution.PINNED_HEIGHT)
+        except ValueError as exc:
+            ap.error(str(exc))
+        if args.duration is None:
+            args.duration = _ms.DEFAULT_TIMEOUT_S
+    elif args.resolution or args.menu_intro:
+        ap.error("--resolution/--menu-intro apply to --menu-shot only")
     # Mission test runs explicitly request a simulation budget in minutes.
     # Keep longer wall budgets confined to this headless developer fixture.
     if args.headless and os.environ.get("MC2_PLAY_MISSION") == "1":
@@ -1391,6 +1415,15 @@ def main():
         print(f"[runner] --cold-cache: evicting {_inst} from the file cache", flush=True)
         cold_result = _cold.make_cold(_inst, evict_roots=[Path("C:/Windows"), Path("C:/Program Files"), Path("C:/Program Files (x86)")]).as_dict()
         print(f"[runner] cold-cache: {json.dumps(cold_result)}", flush=True)
+    if args.menu_shot:
+        timestamp = dt.datetime.now().strftime("%Y-%m-%dT%H-%M-%S-%f") + f"-{os.getpid()}"
+        artifact_dir = ARTIFACT_ROOT / timestamp
+        summary = _ms.run_menu_shot(Path(args.exe), artifact_dir, args.resolution[0], args.resolution[1],
+                                    timeout_s=float(args.duration), skip_intro=not args.menu_intro)
+        (artifact_dir / "summary.json").write_text(json.dumps(summary, indent=2), encoding="utf-8")
+        print(f"[menu-shot] {summary['result'].upper()} {summary['reason']} {summary['width']}x{summary['height']} "
+              f"shots={len(summary['shots'])} wall_s={summary['wall_s']} mod={summary['active_mod'] or '-'} artifacts={artifact_dir}", flush=True)
+        sys.exit(0 if summary["result"] == "pass" else 1)
     if args.via_menu:
         if args.tier or args.mission or args.lite or args.menu_canary or args.with_menu_canary:
             ap.error("--via-menu runs the stock campaign front end once; it cannot be combined with --tier/--mission/--lite/--menu-canary")

@@ -49,6 +49,8 @@ bool parseManifest(std::string_view json, Manifest& out, std::string* err) {
         if (s.pad < 0 || s.pad > 16) return fail("sheet " + it.key() + ": bad pad");
         s.scale = js.value("scale", 1);
         if (s.scale < 1 || s.scale > 8) return fail("sheet " + it.key() + ": bad scale");
+        s.hires = js.value("hires", 1);
+        if (s.hires < 1 || s.hires > 8) return fail("sheet " + it.key() + ": bad hires");
         if (s.w <= 0 || s.h <= 0 || s.w > 8192 || s.h > 8192) return fail("sheet " + it.key() + ": bad dimensions");
         std::set<std::string> names;
         if (js.contains("widgets") && js["widgets"].is_object()) {
@@ -90,6 +92,7 @@ std::string manifestToJson(const Manifest& m) {
         js["mode"] = s.rgba ? "RGBA" : "RGB";
         if (s.pad) js["pad"] = s.pad;
         if (s.scale != 1) js["scale"] = s.scale;
+        if (s.hires != 1) js["hires"] = s.hires;
         nlohmann::json ws = nlohmann::json::object();
         for (const auto& w : s.widgets) {
             nlohmann::json jw;
@@ -117,12 +120,37 @@ bool clearMenuMatte(std::string_view path, Pixels& px) {
     const bool saveList = key.size() == 8 && key.starts_with("mcl_sm_") && key[7] >= '1' && key[7] <= '4';
     if ((!menu && !dialog && !frame && !saveList) || px.w <= 0 || px.h <= 0 || (px.channels != 3 && px.channels != 4)) return false;
     std::vector<uint8_t> rgba(static_cast<size_t>(px.w) * px.h * 4);
+    // The coordinates below are authored in the 1x 256-texel sheet; a 4x (or any whole multiple) sheet scales them by k.
+    const int k = px.w >= 256 && px.w % 256 == 0 ? px.w / 256 : 1;
+    // A remastered (4x) widget set carries the source art's own alpha. Texels it marks solid (alpha >= kSolidAlpha) are
+    // opaque chrome whatever their colour: black hazard stripes and vents must not be keyed out as "matte". Plate and well
+    // areas are authored translucent (alpha ~0.85), so the value key still opens them.
+    constexpr int kSolidAlpha = 250;
+    const bool hiresMenu = menu && k > 1 && px.channels == 4;
+    const bool hiresAlpha = (key == "mcl_mm_1" || key == "mcl_mm_3" || key == "mcl_mm_12") && k > 1 && px.channels == 4;
+    // Open the title and outer-frame mattes; retain the hazard stripes' black paint.
+    const auto isOpening = [&](int X, int Y) {
+        return dialog || frame || key == "mcl_mm_5" || key == "mcl_mm_12" ||
+            (key == "mcl_mm_1" && ((X >= 125 && Y < 100) || (X >= 130 && Y >= 112 && Y < 181) ||
+                                      (X >= 124 && X < 144 && Y >= 214))) ||
+            (key == "mcl_mm_2" && (Y < 94 || (Y >= 116 && Y < 210))) ||
+            (key == "mcl_mm_3" && ((X < 114 && Y < 200) || (X < 57 && X + Y < 255) ||
+                                       (X >= 57 && X < 114 && Y < 232 && X + 110 > Y) ||
+                                       (X >= 171 && Y < 178)));
+    };
+    // Only the sheets that hold hazard blocks (mm_1, mm_3; mm_2 is the plate and its dark lip) are protected, and only outside the value-keyed openings: inside an opening the plate
+    // and void texels are meant to open, whatever their authored alpha.
+    const auto solidAt = [&](size_t i) {
+        return hiresAlpha && px.data[i * 4 + 3] >= kSolidAlpha &&
+               !isOpening(static_cast<int>(i % px.w) / k, static_cast<int>(i / px.w) / k);
+    };
     for (int y = 0; y < px.h; ++y) for (int x = 0; x < px.w; ++x) {
+        const int X = x / k, Y = y / k;
         const size_t i = static_cast<size_t>(y) * px.w + x, src = i * px.channels, dst = i * 4;
         std::copy_n(px.data.data() + src, 3, rgba.data() + dst);
         // The three stock button rows include opaque black wells and white
         // brackets. Their FIT animation supplies the tint; keep the source paint.
-        if (key == "mcl_mm_12" && y < 96) {
+        if (key == "mcl_mm_12" && Y < 96) {
             rgba[dst + 3] = px.channels == 4 ? px.data[src + 3] : 255;
             continue;
         }
@@ -131,24 +159,17 @@ bool clearMenuMatte(std::string_view path, Pixels& px) {
             auto paint = (static_cast<uint32_t>(rgba[dst]) << 16) |
                          (static_cast<uint32_t>(rgba[dst + 1]) << 8) | rgba[dst + 2];
             if (key == "mcl_mm_12") paint = menuTintCarrier(paint);
-            const bool title = (key == "mcl_mm_1" && x >= 125 && y < 100) ||
-                               (key == "mcl_mm_2" && (y < 94 || (y >= 116 && y < 210)));
+            const bool title = (key == "mcl_mm_1" && X >= 125 && Y < 100) ||
+                               (key == "mcl_mm_2" && (Y < 94 || (Y >= 116 && Y < 210)));
             if (!title) paint = menuYellow(paint); // Only the logo retains its authored gold gradient.
             rgba[dst] = static_cast<uint8_t>(paint >> 16);
             rgba[dst + 1] = static_cast<uint8_t>(paint >> 8);
             rgba[dst + 2] = static_cast<uint8_t>(paint);
         }
         // Retain the dialog button wells; the surrounding cable voids remain open.
-        const bool well = dialog && ((key.ends_with("_3") && x >= 50 && x < 178 && y >= 118 && y < 236) ||
-                                     (key == "mcl_dialog_onebutton_4" && x < 99 && y < 118));
-        // Open the title and outer-frame mattes; retain the hazard stripes' black paint.
-        const bool opening = dialog || frame || key == "mcl_mm_5" || key == "mcl_mm_12" ||
-            (key == "mcl_mm_1" && ((x >= 125 && y < 100) || (x >= 130 && y >= 112 && y < 181) ||
-                                      (x >= 124 && x < 144 && y >= 214))) ||
-            (key == "mcl_mm_2" && (y < 94 || (y >= 116 && y < 210))) ||
-            (key == "mcl_mm_3" && ((x < 114 && y < 200) || (x < 57 && x + y < 255) ||
-                                       (x >= 57 && x < 114 && y < 232 && x + 110 > y) ||
-                                       (x >= 171 && y < 178)));
+        const bool well = dialog && ((key.ends_with("_3") && X >= 50 && X < 178 && Y >= 118 && Y < 236) ||
+                                     (key == "mcl_dialog_onebutton_4" && X < 99 && Y < 118));
+        const bool opening = isOpening(X, Y);
         const int coverage = well || !opening ? 255 : std::clamp((value - 4) * 255 / 12, 0, 255);
         rgba[dst + 3] = static_cast<uint8_t>((px.channels == 4 ? px.data[src + 3] : 255) * coverage / 255);
     }
@@ -180,11 +201,11 @@ bool clearMenuMatte(std::string_view path, Pixels& px) {
         // Dark pixels (< 16) within two pixels of that matte ramp out so no black fringe is left.
         const size_t w = static_cast<size_t>(px.w), h = static_cast<size_t>(px.h);
         const auto srcValue = [&](size_t i) { return std::max({px.data[i * px.channels], px.data[i * px.channels + 1], px.data[i * px.channels + 2]}); };
-        const auto skip = [&](size_t i) { return key == "mcl_mm_12" && i / w < 96; };
+        const auto skip = [&](size_t i) { return key == "mcl_mm_12" && i / w < static_cast<size_t>(96 * k); };
         std::vector<bool> clear(w * h, false);
         pending.clear();
         const auto seed = [&](size_t i) {
-            if (!clear[i] && !skip(i) && (srcValue(i) < 4 || rgba[i * 4 + 3] == 0)) { clear[i] = true; pending.push_back(i); }
+            if (!clear[i] && !skip(i) && !solidAt(i) && (srcValue(i) < 4 || rgba[i * 4 + 3] == 0)) { clear[i] = true; pending.push_back(i); }
         };
         for (size_t x = 0; x < w; ++x) { seed(x); seed((h - 1) * w + x); }
         for (size_t y = 0; y < h; ++y) { seed(y * w); seed(y * w + w - 1); }
@@ -197,11 +218,11 @@ bool clearMenuMatte(std::string_view path, Pixels& px) {
         }
         std::vector<bool> grown = clear;
         for (size_t i = 0; i < clear.size(); ++i) if (clear[i]) rgba[i * 4 + 3] = 0;
-        for (int pass = 0; pass < 2; ++pass) {
+        for (int pass = 0; pass < 2 * k; ++pass) {
             std::vector<bool> next = grown;
             for (size_t y = 0; y < h; ++y) for (size_t x = 0; x < w; ++x) {
                 const size_t i = y * w + x;
-                if (grown[i] || skip(i) || srcValue(i) >= 16) continue;
+                if (grown[i] || skip(i) || solidAt(i) || srcValue(i) >= 16) continue;
                 bool touches = false;
                 for (int dy = -1; dy <= 1 && !touches; ++dy) for (int dx = -1; dx <= 1; ++dx) {
                     const long nx = static_cast<long>(x) + dx, ny = static_cast<long>(y) + dy;
@@ -214,6 +235,15 @@ bool clearMenuMatte(std::string_view path, Pixels& px) {
                 rgba[i * 4 + 3] = static_cast<uint8_t>(std::min<int>(rgba[i * 4 + 3], ramp));
             }
             grown = std::move(next);
+        }
+    }
+    if (hiresMenu) {
+        // The widget PNGs hold the colour premultiplied over black; the draw blends straight alpha, so undo it on the
+        // translucent silhouette edge (else a dark fringe rings every piece).
+        for (size_t i = 0; i < rgba.size() / 4; ++i) {
+            const int a = px.data[i * 4 + 3];
+            if (a == 0 || a >= kSolidAlpha || rgba[i * 4 + 3] == 0) continue;
+            for (int c = 0; c < 3; ++c) rgba[i * 4 + c] = static_cast<uint8_t>(std::min(255, rgba[i * 4 + c] * 255 / a));
         }
     }
     px.channels = 4;

@@ -42,6 +42,12 @@ SAND_SHA256 = "20e6d023f3b477b79c8599bb71c548f06b645e8636bc7f3a44c0785f4ea6be51"
 LATE_DATA = {SAND_LAYER: SAND_SHA256}
 LATE_DATA_DIR = "G:/mc2-release-inputs/shoreline-sand"   # MC2_RELEASE_LATE_DIR overrides; files are found by basename
 REPO = Path(__file__).resolve().parents[1]
+# Interface remaster (the project owner's 4x art): loose TGAs shipped in data/art, one input folder + one pin file per set. UI art stays RGBA8
+# (the BC cook skips data/art, tools/assets/bc_cook.py) and the loader reads a loose exact-4x TGA as a 4x-sharp tile. Sets: "loading" (the
+# loading-screen tiles) and "menu" (the main-menu splash frame; the mcl_mm_* sheets are not loadable loose in the base, see the menu SOURCE.txt).
+UI_REMASTER_SETS = ("loading", "menu")
+UI_REMASTER_ROOT = "G:/mc2-release-inputs/ui-remaster-4x"   # <root>/<set>/; MC2_RELEASE_UI_DIR overrides the root; files are found by basename
+UI_REMASTER_PIN_DIR = Path(__file__).resolve().parent        # release-ui-remaster-<set>.sha256: the accepted files, pinned in the repo
 NOTICE_FILES = ("license.txt", "EULA.txt", "LICENSES.md", "THIRD_PARTY_NOTICES.md")
 
 
@@ -130,6 +136,48 @@ def is_volatile(name: str, flagged: tuple[str, ...] = ()) -> bool:
     lowered = name.casefold()
     return (not lowered.startswith(STABLE_ROOTS)
             or any(fnmatch.fnmatchcase(lowered, pattern.casefold()) for pattern in flagged))
+
+
+def ui_remaster_pins(sets: tuple[str, ...] | None = None, pin_dir: Path = UI_REMASTER_PIN_DIR) -> dict[str, str]:
+    """{install path: sha256} of the accepted remaster art of the named sets (default: all), read from the pin files ("<sha256>  <name>" lines).
+    One owner per file: a name pinned by two sets is an error."""
+    found: dict[str, str] = {}
+    for name in sets or UI_REMASTER_SETS:
+        for line in (Path(pin_dir) / f"release-ui-remaster-{name}.sha256").read_text(encoding="utf-8").splitlines():
+            if line.strip():
+                digest, file = line.split(None, 1)
+                rel = f"data/art/{file.strip()}"
+                if rel in found:
+                    raise SystemExit(f"[ui-remaster] FAIL: {rel} is pinned by two sets")
+                found[rel] = digest.lower()
+    return found
+
+
+def stage_ui_remaster_sets(stage: Path, root: Path | None = None) -> int:
+    """Stage every remaster set from <root>/<set>/ (root default: MC2_RELEASE_UI_DIR or UI_REMASTER_ROOT). Returns the file count."""
+    root = Path(root or os.environ.get("MC2_RELEASE_UI_DIR", UI_REMASTER_ROOT))
+    return sum(stage_ui_remaster(stage, root / name, ui_remaster_pins((name,)), name) for name in UI_REMASTER_SETS)
+
+
+def stage_ui_remaster(stage: Path, source: Path, pins: dict[str, str] | None = None, label: str = "loading") -> int:
+    """Copy the pinned remaster art into the staged base data (gamedata/data/art), sha-verified against the repo pin.
+    A missing or different file is fatal: the base install must carry exactly the accepted remaster. Returns the file count."""
+    import hashlib
+    import shutil
+    pins = ui_remaster_pins((label,)) if pins is None else pins
+    for rel, expected in sorted(pins.items()):
+        file = Path(source) / Path(rel).name
+        if not file.is_file():
+            raise SystemExit(f"[ui-remaster] FAIL: {file} does not exist (remaster art is a base release input)")
+        if hashlib.sha256(file.read_bytes()).hexdigest() != expected:
+            raise SystemExit(f"[ui-remaster] FAIL: {file} is not the accepted {rel} (sha256 {expected})")
+        if (Path(stage) / "art" / rel).exists():
+            raise SystemExit(f"[ui-remaster] FAIL: {rel} is already staged by the art tree; one owner per file")
+        target = Path(stage) / "gamedata" / rel
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(file, target)
+    print(f"[ui-remaster] {len(pins)} {label} files staged and verified", flush=True)
+    return len(pins)
 
 
 def engine_uses_sand_layer(repo: Path = REPO) -> bool:
