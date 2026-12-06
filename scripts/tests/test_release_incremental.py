@@ -141,3 +141,29 @@ def test_the_verifier_demands_the_sand_layer_with_its_sha_when_the_engine_uses_i
 def hashlib_sha(data: bytes) -> str:
     import hashlib
     return hashlib.sha256(data).hexdigest()
+
+
+def test_omni_tables_are_required_or_the_cut_fails_closed(tmp_path):
+    import pytest
+    with pytest.raises(SystemExit, match="MC2_OMNI_OBJECTS"):
+        inc.require_omni(None)
+    with pytest.raises(SystemExit, match="MC2_OMNI_OBJECTS"):
+        inc.require_omni(tmp_path / "absent")
+    omni = tmp_path / "objects"
+    omni.mkdir()
+    with pytest.raises(SystemExit, match="lacks the Omnitech chassis tables"):
+        inc.require_omni(omni)
+    for name in inc.OMNI_REQUIRED:
+        (omni / f"{name}.csv").write_text("x")
+    inc.require_omni(omni)
+
+
+def test_pinned_sums_report_drift_and_ignore_unpinned_names(tmp_path):
+    out = tmp_path / "out"
+    out.mkdir()
+    (out / "SHA256SUMS.txt").write_text("aa11 *mc2-base-pt1.zip\nbb22 *mc2-base-pt2.zip\ncc33 *mc2-campaigns-pt1.zip\n")
+    pin = tmp_path / "pin.txt"
+    pin.write_text("AA11 *mc2-base-pt1.zip\ndd44 *mc2-campaigns-pt1.zip\n")
+    assert inc.check_expected_sums(out, pin) == ["mc2-campaigns-pt1.zip: pinned dd44, cut cc33"]
+    pin.write_text("aa11 *mc2-base-pt1.zip\n")
+    assert inc.check_expected_sums(out, pin) == []

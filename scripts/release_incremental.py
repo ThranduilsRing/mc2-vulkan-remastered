@@ -194,7 +194,43 @@ def pack_campaigns(camp: Path, out: Path) -> list[Path]:
     return sorted(out.glob("mc2-campaigns-pt*.zip"))
 
 
+# Chassis tables the Omnitech campaigns pull from the Omnitech base (the release repair needs every one of them).
+OMNI_REQUIRED = ("atlas", "bushwacker", "catapult", "cyclops", "enfield", "jaegermech", "laohu", "madcat", "ryoken",
+                 "shadowcat", "vulture")
+
+
+def require_omni(omni: Path | None) -> None:
+    """Fail closed: without the Omnitech object tables the repair silently builds a different campaigns zip."""
+    if not omni or not Path(omni).is_dir():
+        raise SystemExit(
+            "[incremental] FAIL: MC2_OMNI_OBJECTS must name the Omnitech data/objects directory "
+            f"(e.g. G:/mc2-assets-src/campaign-sources/MechCommanderOmnitech/data/objects); got {str(omni) or 'nothing'}. "
+            "Without it the campaign zips differ from the install-tested set.")
+    missing = [n for n in OMNI_REQUIRED if not (Path(omni) / f"{n}.csv").is_file()]
+    if missing:
+        raise SystemExit(f"[incremental] FAIL: {omni} lacks the Omnitech chassis tables {', '.join(m + '.csv' for m in missing)}")
+
+
+def check_expected_sums(out: Path, expected: Path) -> list[str]:
+    """Names in the pin file (sha256sum format) that this cut's SHA256SUMS.txt lists with a different hash."""
+    def read(path: Path) -> dict[str, str]:
+        rows = (line.split(None, 1) for line in path.read_text(encoding="utf-8").splitlines() if line.strip())
+        return {name.strip().lstrip("*"): sha.lower() for sha, name in rows}
+    want, have = read(expected), read(out / "SHA256SUMS.txt")
+    return [f"{n}: pinned {want[n][:12]}, cut {have[n][:12]}" for n in sorted(want) if n in have and want[n] != have[n]]
+
+
+def cmd_check(args) -> int:
+    if args.expect_stable_sums:
+        drift = check_expected_sums(args.out, args.expect_stable_sums)
+        if drift:
+            raise SystemExit("[incremental] FAIL: engine-independent zips drifted from the pinned sums:\n  " + "\n  ".join(drift))
+        print("[incremental] pinned sums match", flush=True)
+    return 0
+
+
 def cmd_content(args) -> int:
+    require_omni(args.omni)
     stage_paks(args.lane, args.paks, args.stage)
     stage_late_data(args.stage, Path(os.environ.get("MC2_RELEASE_LATE_DIR", release_packer.LATE_DATA_DIR)))
     repair_campaigns(args.camp, args.stage, args.omni)
@@ -218,8 +254,16 @@ def main() -> int:
     content.add_argument("--stage", type=Path, required=True)
     content.add_argument("--out", type=Path, required=True)
     content.add_argument("--omni", type=Path)
+    omni = sub.add_parser("require-omni")
+    omni.add_argument("--omni", type=Path)
+    check = sub.add_parser("check")
+    check.add_argument("--out", type=Path, required=True)
+    check.add_argument("--expect-stable-sums", type=Path)
     args = parser.parse_args()
-    return cmd_lane(args) if args.cmd == "lane" else cmd_content(args)
+    if args.cmd == "require-omni":
+        require_omni(args.omni)
+        return 0
+    return {"lane": cmd_lane, "content": cmd_content, "check": cmd_check}[args.cmd](args)
 
 
 if __name__ == "__main__":
