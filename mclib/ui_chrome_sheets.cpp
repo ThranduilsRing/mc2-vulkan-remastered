@@ -122,6 +122,12 @@ bool clearMenuMatte(std::string_view path, Pixels& px) {
     std::vector<uint8_t> rgba(static_cast<size_t>(px.w) * px.h * 4);
     // The coordinates below are authored in the 1x 256-texel sheet; a 4x (or any whole multiple) sheet scales them by k.
     const int k = px.w >= 256 && px.w % 256 == 0 ? px.w / 256 : 1;
+    // A remastered (4x) widget set carries the source art's own alpha. Texels it marks solid (alpha >= kSolidAlpha) are
+    // opaque chrome whatever their colour: black hazard stripes and vents must not be keyed out as "matte". Plate and well
+    // areas are authored translucent (alpha ~0.85), so the value key still opens them.
+    constexpr int kSolidAlpha = 250;
+    const bool hiresAlpha = k > 1 && px.channels == 4;
+    const auto solidAt = [&](size_t i) { return hiresAlpha && px.data[i * 4 + 3] >= kSolidAlpha; };
     for (int y = 0; y < px.h; ++y) for (int x = 0; x < px.w; ++x) {
         const int X = x / k, Y = y / k;
         const size_t i = static_cast<size_t>(y) * px.w + x, src = i * px.channels, dst = i * 4;
@@ -155,7 +161,7 @@ bool clearMenuMatte(std::string_view path, Pixels& px) {
             (key == "mcl_mm_3" && ((X < 114 && Y < 200) || (X < 57 && X + Y < 255) ||
                                        (X >= 57 && X < 114 && Y < 232 && X + 110 > Y) ||
                                        (X >= 171 && Y < 178)));
-        const int coverage = well || !opening ? 255 : std::clamp((value - 4) * 255 / 12, 0, 255);
+        const int coverage = well || !opening || solidAt(i) ? 255 : std::clamp((value - 4) * 255 / 12, 0, 255);
         rgba[dst + 3] = static_cast<uint8_t>((px.channels == 4 ? px.data[src + 3] : 255) * coverage / 255);
     }
     // Only exterior-connected matte is empty space. Enclosed black paint (hazard
@@ -190,7 +196,7 @@ bool clearMenuMatte(std::string_view path, Pixels& px) {
         std::vector<bool> clear(w * h, false);
         pending.clear();
         const auto seed = [&](size_t i) {
-            if (!clear[i] && !skip(i) && (srcValue(i) < 4 || rgba[i * 4 + 3] == 0)) { clear[i] = true; pending.push_back(i); }
+            if (!clear[i] && !skip(i) && !solidAt(i) && (srcValue(i) < 4 || rgba[i * 4 + 3] == 0)) { clear[i] = true; pending.push_back(i); }
         };
         for (size_t x = 0; x < w; ++x) { seed(x); seed((h - 1) * w + x); }
         for (size_t y = 0; y < h; ++y) { seed(y * w); seed(y * w + w - 1); }
@@ -207,7 +213,7 @@ bool clearMenuMatte(std::string_view path, Pixels& px) {
             std::vector<bool> next = grown;
             for (size_t y = 0; y < h; ++y) for (size_t x = 0; x < w; ++x) {
                 const size_t i = y * w + x;
-                if (grown[i] || skip(i) || srcValue(i) >= 16) continue;
+                if (grown[i] || skip(i) || solidAt(i) || srcValue(i) >= 16) continue;
                 bool touches = false;
                 for (int dy = -1; dy <= 1 && !touches; ++dy) for (int dx = -1; dx <= 1; ++dx) {
                     const long nx = static_cast<long>(x) + dx, ny = static_cast<long>(y) + dy;
@@ -220,6 +226,15 @@ bool clearMenuMatte(std::string_view path, Pixels& px) {
                 rgba[i * 4 + 3] = static_cast<uint8_t>(std::min<int>(rgba[i * 4 + 3], ramp));
             }
             grown = std::move(next);
+        }
+    }
+    if (hiresAlpha) {
+        // The widget PNGs hold the colour premultiplied over black; the draw blends straight alpha, so undo it on the
+        // translucent silhouette edge (else a dark fringe rings every piece).
+        for (size_t i = 0; i < rgba.size() / 4; ++i) {
+            const int a = px.data[i * 4 + 3];
+            if (a == 0 || a >= kSolidAlpha || rgba[i * 4 + 3] == 0) continue;
+            for (int c = 0; c < 3; ++c) rgba[i * 4 + c] = static_cast<uint8_t>(std::min(255, rgba[i * 4 + c] * 255 / a));
         }
     }
     px.channels = 4;

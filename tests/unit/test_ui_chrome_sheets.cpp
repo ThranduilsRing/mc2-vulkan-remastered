@@ -438,6 +438,36 @@ TEST_CASE("ui_chrome hires: the menu matte coordinates scale with a 4x sheet") {
     CHECK(one.data[(40 * 256 + 40) * 4 + 3] == 0);
 }
 
+TEST_CASE("ui_chrome hires alpha: source-solid black stays opaque, translucent plate still opens, edge is unpremultiplied") {
+    constexpr int K = 4, N = 256 * K;
+    // RGBA sheet as the hires widget set composes it: colour premultiplied over black, alpha = the source art's alpha.
+    auto sheet = [&](uint8_t a) { Pixels p = solid(N, N, 4, 0); for (size_t i = 3; i < p.data.size(); i += 4) p.data[i] = a; return p; };
+    auto at = [&](const Pixels& p, int x, int y, int c) { return p.data[(size_t(y * K) * N + x * K) * 4 + c]; };
+    // Black hazard-stripe texels (value 0, alpha 255) joined to the transparent exterior must not be keyed out.
+    Pixels p = sheet(0);
+    for (int y = 30 * K; y < 70 * K; ++y) for (int x = 120 * K; x < 160 * K; ++x) p.data[(size_t(y) * N + x) * 4 + 3] = 255;
+    REQUIRE(clearMenuMatte("mcl_mm_3.png", p));
+    CHECK(at(p, 140, 50, 3) == 255);     // solid black stripe stays opaque
+    CHECK(at(p, 100, 50, 3) == 0);       // exterior (authored alpha 0) stays empty
+    // The authored-translucent title plate (alpha ~0.85, value 0) is still the opening the value key makes.
+    p = sheet(214);
+    REQUIRE(clearMenuMatte("mcl_mm_2.png", p));
+    CHECK(at(p, 40, 40, 3) == 0);
+    // Silhouette edge: alpha 128 over premultiplied colour 64 comes out as straight colour 127 at alpha 128.
+    p = sheet(255);
+    for (int c = 0; c < 3; ++c) p.data[(size_t(50 * K) * N + 140 * K) * 4 + c] = 64;
+    p.data[(size_t(50 * K) * N + 140 * K) * 4 + 3] = 128;
+    REQUIRE(clearMenuMatte("mcl_mm_3.png", p));
+    CHECK(at(p, 140, 50, 3) == 128);
+    CHECK(at(p, 140, 50, 0) >= 120);
+    CHECK(at(p, 140, 50, 0) <= 130);
+    // 1x sheets keep the old value key (no authored-alpha path below scale 2).
+    Pixels one = solid(256, 256, 4, 0);
+    for (size_t i = 3; i < one.data.size(); i += 4) one.data[i] = 255;
+    REQUIRE(clearMenuMatte("mcl_mm_2.png", one));
+    CHECK(one.data[(40 * 256 + 40) * 4 + 3] == 0);
+}
+
 TEST_CASE("ui_chrome hires: manifest field round-trips and is validated; the 4x widget set composes at scale 4") {
     Sheet s = makeSheet(true);
     s.pad = 1;
