@@ -22,14 +22,16 @@ struct HudLayout {
 inline HudLayout makeHudLayout(float w, float h) {
 	HudLayout l;
 	const float u = h / 1080.0f, m = 30.0f * u;
+	// Side inset: a window can reach past what the player sees (frame, display edge), so the left / right panels keep a title-safe 2.5% of the width clear.
+	const float ms = m > 0.025f * w ? m : 0.025f * w;
 	l.u = u;
-	l.targetInfo = {w - m - 330.0f * u, 24.0f * u, 330.0f * u, 215.0f * u};
-	l.ownDoll = {m, h - m - 215.0f * u, 330.0f * u, 215.0f * u};
+	l.targetInfo = {w - ms - 330.0f * u, 24.0f * u, 330.0f * u, 215.0f * u};
+	l.ownDoll = {ms, h - m - 215.0f * u, 330.0f * u, 215.0f * u};
 	l.compass = {w * 0.5f - 320.0f * u, 18.0f * u, 640.0f * u, 38.0f * u};
-	l.roster = {m, 24.0f * u, 340.0f * u, 130.0f * u};
+	l.roster = {ms, 24.0f * u, 340.0f * u, 130.0f * u};
 	l.radar = {w * 0.5f - 95.0f * u, h - m - 190.0f * u, 190.0f * u, 190.0f * u};
-	l.weaponTable = {w - m - 408.0f * u, h - 40.0f * u, 408.0f * u, 0.0f};   // bottom-anchored: the height follows the weapon count
-	l.hints = {40.0f * u, h * 0.4f, 0.0f, 0.0f};
+	l.weaponTable = {w - ms - 408.0f * u, h - 40.0f * u, 408.0f * u, 0.0f};   // bottom-anchored: the height follows the weapon count
+	l.hints = {(40.0f * u > ms ? 40.0f * u : ms), h * 0.4f, 0.0f, 0.0f};
 	return l;
 }
 
