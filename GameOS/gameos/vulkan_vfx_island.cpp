@@ -417,6 +417,23 @@ mc2vk::OwnedPipeline make_pipeline(VfxIsland* s, int w, int h, bool additive, bo
     return pipe;
 }
 
+// The non-indexed pipeline set draws only when native indexed geometry is present or a call exceeds the page table, so a descriptor-indexed device
+// builds each member on its first draw instead of at mission load.
+mc2vk::OwnedPipeline& plain_pipe(VfxIsland* s, int additive) {
+    mc2vk::OwnedPipeline& p = additive == VFX_ADD_ONE_ONE ? s->oneOnePipe : additive == VFX_ADD_SRC_ALPHA ? s->addPipe :
+        additive == 4 ? s->oneAlphaPipe : additive == 5 ? s->oneInvAlphaPipe : additive == 3 ? s->opaquePipe : s->alphaPipe;
+    if (!p) {
+        const bool add = &p == &s->addPipe || &p == &s->oneOnePipe;
+        const unsigned mode = &p == &s->oneAlphaPipe ? 4u : &p == &s->oneInvAlphaPipe ? 5u : &p == &s->opaquePipe ? 3u : 0u;
+        p = make_pipeline(s, s->w, s->h, add, &p == &s->oneOnePipe, false, mode);
+    }
+    return p;
+}
+bool ensure_plain_pipes(VfxIsland* s) {
+    for (const int a : {0, VFX_ADD_SRC_ALPHA, VFX_ADD_ONE_ONE, 3, 4, 5}) if (!plain_pipe(s, a)) return false;
+    return true;
+}
+
 bool init_island(VfxIsland* s, int w, int h) {
     s->w = w; s->h = h; s->sceneGen = mc2SharedSceneColorGeneration();
     ++g_health.attempted;
@@ -570,20 +587,14 @@ bool init_island(VfxIsland* s, int w, int h) {
                 if (!s->vegetationSunPipe || !s->vegetationSunFringePipe) { setFallback("pipeline_create_failed"); return false; }
             }
         }
-        s->alphaPipe = make_pipeline(s, w, h, /*additive=*/false);
-        s->addPipe   = make_pipeline(s, w, h, /*additive=*/true);
-        s->oneOnePipe = make_pipeline(s, w, h, /*additive=*/true, /*oneOne=*/true);
-        s->oneAlphaPipe = make_pipeline(s, w, h, false, false, false, 4);
-        s->oneInvAlphaPipe = make_pipeline(s, w, h, false, false, false, 5);
-        s->opaquePipe = make_pipeline(s, w, h, false, false, false, 3);
-        if (!s->alphaPipe || !s->addPipe || !s->oneOnePipe ||
-            !s->oneAlphaPipe || !s->oneInvAlphaPipe || !s->opaquePipe || (GosVegetation::isEnabled() && (!s->vegetationPipe || !s->vegetationDepthPipe || !s->vegetationFringePipe))) { setFallback("pipeline_create_failed"); return false; }
+        if (GosVegetation::isEnabled() && (!s->vegetationPipe || !s->vegetationDepthPipe || !s->vegetationFringePipe)) { setFallback("pipeline_create_failed"); return false; }
 
         VkPhysicalDeviceProperties props{};
         vkGetPhysicalDeviceProperties(s->phys, &props);
         s->indexed = mc2vk::profile::featureEnabled(ctx.profile(), "shaderSampledImageArrayNonUniformIndexing") &&
             props.limits.maxPerStageDescriptorSamplers >= kSpritePagesPerPool + 7 &&
             props.limits.maxPerStageDescriptorSampledImages >= kSpritePagesPerPool + 7;
+        if (!s->indexed && !ensure_plain_pipes(s)) { setFallback("pipeline_create_failed"); return false; }   // the non-indexed set draws every call here
         if (s->indexed) {
             s->indexedVert = mc2vk::OwnedShaderModule(s->device, load_spv(s->device, spv_dir() + "vfx_indexed.vert.spv"));
             s->indexedFrag = mc2vk::OwnedShaderModule(s->device, load_spv(s->device, spv_dir() + "vfx_indexed.frag.spv"));
@@ -885,10 +896,8 @@ static int run_vfx(
     for (const mc2vfx::PlanDraw& pd : plan) {
         const uint32_t gi = items[pd.item].tag;
         const VfxParticleDraw& d = draws[gi];
-        VkPipeline want = d.additive == VFX_ADD_ONE_ONE ? s->oneOnePipe.get() : d.additive == VFX_ADD_SRC_ALPHA ? s->addPipe.get() : s->alphaPipe.get();
-        if (d.additive == 4) want = s->oneAlphaPipe.get();
-        else if (d.additive == 5) want = s->oneInvAlphaPipe.get();
-        else if (d.additive == 3) want = s->opaquePipe.get();
+        VkPipeline want = indexed ? VK_NULL_HANDLE : plain_pipe(s, d.additive).get();
+        if (!indexed && want == VK_NULL_HANDLE) { setFallback("pipeline_create_failed"); return 0; }
         if (indexed) want = s->indexedPipes[mc2vfx::plan_pipe(d.additive)].get();
         const VfxGroupPush push{ {d.u0, d.v0}, {d.us, d.vs}, d.atlasColumns, d.additive };
         const uint32_t expansion = d.atlasColumns == kVfxGeometryAtlas ? 1u : 6u;
