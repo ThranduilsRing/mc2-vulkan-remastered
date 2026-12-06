@@ -374,6 +374,7 @@ void main() {
     // The overlay-sidecar composite (GL :626-642) is STILL DEFERRED (not fed here).
     // TS_useCement==0 (gate off / atlas or words not ready) -> whole block skipped ->
     // colormap base only, byte-identical to the colormap-only frame.
+    uint dbgCw = 0u;
     float3 seabedBase = base;   // colormap look before any cement/road override
     if (TS_useCement != 0) {
         // CEMENT-MIP-EDGE-1: the road "outline". Derivatives come from the CONTINUOUS tile UV in uniform
@@ -387,6 +388,7 @@ void main() {
         int  ctX = clamp(int(floor((v_worldPos.x + uT.halfMap) / 128.0)), 0, uT.mapSide - 1);
         int  ctY = clamp(int(floor((uT.halfMap - v_worldPos.y) / 128.0)), 0, uT.mapSide - 1);
         uint cw  = uC_cementWordsF[ctX + ctY * uT.mapSide];
+        dbgCw = cw;
         if ((cw & 0x80000000u) != 0u) {
             uint cLayerIdx    = cw & 0xFFFFu;
             bool isTransition = (cw & 0x40000000u) != 0u;
@@ -491,6 +493,8 @@ void main() {
         cementHit = cementHit || roadCoverage > 0.5;
     }
 
+    if (kCsmDebugMode == 15) { fragColor = float4(pureConcrete, cementHit ? 1.0 : 0.0, TS_useCement != 0 ? 1.0 : 0.0, 1.0); GBuffer1 = float4(0.5,0.5,1.0,1.0); return; }
+    if (kCsmDebugMode == 16) { fragColor = float4(float(dbgCw >> 31u), float((dbgCw >> 30u) & 1u), float((dbgCw >> 23u) & 1u), 1.0); GBuffer1 = float4(0.5,0.5,1.0,1.0); return; }
     // ★VK-TERRAIN-LIGHTING compose. Mirrors terrain_lod_chunk.frag:889-928 (the NdotL
     // relief band + baked static sun shadow, cement flat-lit). Terrain
     // normal is the flat-up (0,0,1) the GBuffer1 encodes and GL's calcShadow uses as
