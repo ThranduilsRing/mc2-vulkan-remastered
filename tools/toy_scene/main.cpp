@@ -304,9 +304,11 @@ std::vector<uint8_t> loadBurninCrop(int& side) {
     unsigned char* rgb = BurninJpeg_DecodeRGB(bytes.data(), int(size), &w, &h);
     if (!rgb || w <= 0 || w != h) { if (rgb) BurninJpeg_FreePixels(rgb); return {}; }
     // Texel of vertex (i, j): the colormap spans the map's vertices, north at the top (the mission's own mapping).
+    // The engine's atlas spans side*worldUnitsPerVertex from -half (u = (x+half)/span); vertex i sits at (i-half)*step, so u = i/side.
     const double perVertex = double(w) / gMapSide;
-    const int x0 = int(gFirstX * perVertex), y0 = int(gFirstY * perVertex);
-    const int span = int((gSide - 1) * perVertex);
+    const int x0 = int(std::lround(gFirstX * perVertex)), y0 = int(std::lround(gFirstY * perVertex));
+    const int span = int(std::lround((gSide - 1) * perVertex));
+    std::printf("toy_scene burnin_crop w=%d x0=%d y0=%d span=%d\n", w, x0, y0, span);
     side = std::min(512, span);
     std::vector<uint8_t> rgba(size_t(side) * side * 4);
     for (int j = 0; j < side; ++j) for (int i = 0; i < side; ++i) {
@@ -345,6 +347,11 @@ struct Lighting {
         mc2::lighting::LightingState state;
         state.pitch = preset.pitch; state.yaw = preset.yaw;
         mc2::lighting::sunDirFromAngles(state.pitch, state.yaw, state.sunDir);
+        if (preset.explicitDir) for (int c = 0; c < 3; ++c) state.sunDir[c] = preset.dir[c];
+        {   // the shader and the shadow pass expect a unit direction
+            const float len = std::sqrt(state.sunDir[0] * state.sunDir[0] + state.sunDir[1] * state.sunDir[1] + state.sunDir[2] * state.sunDir[2]);
+            if (len > 1e-6f) for (float& c : state.sunDir) c /= len;
+        }
         gos_SetTerrainLightDir(state.sunDir[0], state.sunDir[1], state.sunDir[2]);
         RenderCore::LegacyMissionLighting in;
         in.cameraDirection = {state.sunDir[0], state.sunDir[1], state.sunDir[2]};
@@ -356,6 +363,7 @@ struct Lighting {
             in.ambientColor[c] = preset.ambient[c] / 255.f;
             in.flatLight[c] = std::min(1.f, (preset.sun[c] * flatIntensity + preset.ambient[c]) / 255.f);
         }
+        if (preset.explicitDir) for (int c = 0; c < 3; ++c) in.flatLight[c] = preset.flat[c];
         in.sunZ = flatIntensity;
         in.authoredPitch = preset.pitch;
         in.night = preset.night;
@@ -385,6 +393,7 @@ struct ToyCamera : Camera {
         lightPitch = p.pitch; lightYaw = p.yaw;
         float d[3];
         mc2::lighting::sunDirFromAngles(p.pitch, p.yaw, d);
+        if (p.explicitDir) for (int c = 0; c < 3; ++c) d[c] = p.dir[c];
         lightDirection = glm::vec3(d[0], d[1], d[2]);
         lightRed = p.sun[0]; lightGreen = p.sun[1]; lightBlue = p.sun[2];
         ambientRed = p.ambient[0]; ambientGreen = p.ambient[1]; ambientBlue = p.ambient[2];

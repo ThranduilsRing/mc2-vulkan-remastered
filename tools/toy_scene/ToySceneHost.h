@@ -144,11 +144,16 @@ struct LightPreset {
     unsigned char sun[3], ambient[3];
     bool night;
     float nightFactor;
+    bool explicitDir = false;   // equivalence preset: the mission's own sun direction and flat light, not derived from pitch/yaw
+    float dir[3] = {0, 0, 1};
+    float flat[3] = {1, 1, 1};
 };
 inline constexpr LightPreset kPresets[] = {
     {"day", 52.0f, 35.0f, {255, 244, 224}, {62, 70, 86}, false, 0.0f},
     {"dusk", 27.0f, 120.0f, {255, 170, 110}, {40, 44, 66}, false, 0.0f},
     {"night", 40.0f, 200.0f, {34, 44, 84}, {14, 18, 34}, true, 1.0f},
+    // mc2_01 as the mission publishes it (TERRAIN_LIGHT_DUMP): unit sun direction and flat light, for toy-vs-mission equivalence runs.
+    {"mc2_01", 52.0f, 35.0f, {255, 250, 240}, {60, 65, 75}, false, 0.0f, true, {0.444f, 0.658f, 0.608f}, {0.884f, 0.884f, 0.865f}},
 };
 
 inline const LightPreset* findPreset(std::string_view name) {
