@@ -4269,6 +4269,7 @@
   },
   "mcl_mm_1": {
    "file": "MCL_MM_1.png",
+   "hires": 4,
    "mode": "RGB",
    "pad": 1,
    "rects": 2,
@@ -4306,6 +4307,7 @@
   },
   "mcl_mm_12": {
    "file": "MCL_MM_12.png",
+   "hires": 4,
    "mode": "RGB",
    "pad": 1,
    "rects": 7,
@@ -4442,6 +4444,7 @@
   },
   "mcl_mm_2": {
    "file": "MCL_MM_2.png",
+   "hires": 4,
    "mode": "RGB",
    "pad": 1,
    "rects": 2,
@@ -4479,6 +4482,7 @@
   },
   "mcl_mm_3": {
    "file": "MCL_MM_3.png",
+   "hires": 4,
    "mode": "RGB",
    "pad": 1,
    "rects": 8,
