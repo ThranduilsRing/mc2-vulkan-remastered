@@ -519,8 +519,7 @@ void setMenuOpen(bool open) { s_menuOpen = open; }
 bool menuOpen() { return s_menuOpen; }
 bool commandKeyPasses(bool isEscape) { return commandKeyPassesInPilotView(g.view == View::Tactical || !g.mech, s_menuOpen, isEscape); }
 bool hidesGui() { return pilotOwnsScreen(g.mech != nullptr, g.view != View::Tactical && enabled(), s_menuOpen); }
-void noteStockMouseDropped() { static long s_n = 0; mc2::fmt::print_out("[PILOT v1] event=stock_mouse_dropped n={} tick={}
-", ++s_n, g.tick); }
+void noteStockMouseDropped() { static long s_n = 0; mc2::fmt::print_out("[PILOT v1] event=stock_mouse_dropped n={} tick={}\n", ++s_n, g.tick); }
 bool stockMouseReaches() { return stockMouseReachesGui(hidesGui()); }
 bool possessing() { return g.mech && enabled(); }
 View view() { return g.view; }
@@ -814,8 +813,7 @@ void simTickBegin() {
 // Ground speed in metres per second: the mover's velocity is world units per sim frame.
 float actualMps(BattleMech* m, float dt) { return m ? glm::length(m->getVelocity()) / (std::max(dt, 1.0e-4f) * worldUnitsPerMeter) : 0.0f; }
 
-void noteSlid(const BattleMech* m) { if (isPossessed(m)) { static long s_n = 0; if (++s_n % 10 == 1) mc2::fmt::print_out("[PILOT v1] tick={} event=slid n={}
-", g.tick, s_n); } }
+void noteSlid(const BattleMech* m) { if (isPossessed(m)) { static long s_n = 0; if (++s_n % 10 == 1) mc2::fmt::print_out("[PILOT v1] tick={} event=slid n={}\n", g.tick, s_n); } }
 void noteBlocked(const BattleMech* m) { if (isPossessed(m)) g.collided = true; }
 
 bool takeJumpRequest(const BattleMech* m) {
