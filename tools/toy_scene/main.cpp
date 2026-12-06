@@ -832,6 +832,16 @@ int main(int argc, char** argv) {
     const float colorDatum = water.recipes.empty() ? (synthetic ? -8.f : -1e9f) : water.elevation;
     auto colormap = makeColormap(heights, colorDatum, 64);
     if (sceneKind == toy_scene::SceneKind::Detail) paintDetailBands(colormap, 64);
+    // The mission keeps its colormap atlas in the terrain field store and the island cooks the surface and material weights from it
+    // (without that the ground classifies as rock and renders dark). The atlas holds the sRGB-authored colour as linear RGBA8.
+    {
+        std::vector<uint8_t> linear(colormap);
+        for (size_t k = 0; k < linear.size(); ++k) if ((k & 3) != 3) {
+            const float v = colormap[k] / 255.f;
+            linear[k] = uint8_t(std::lround(255.f * (v <= .04045f ? v / 12.92f : std::pow((v + .055f) / 1.055f, 2.4f))));
+        }
+        if (auto* fields = gos_TerrainFieldStore()) fields->setColormapAtlas(linear, 64, 64, mc2terrain::ColormapAtlas::kRgba8);
+    }
     gos_terrain_lighting::mission_init(gSide * gSide, 256);
     toy_scene::OrbitCamera camera;
     toy_scene::parseCameraSpec(options.camera, camera);
@@ -1067,8 +1077,12 @@ int main(int argc, char** argv) {
         terrain.patches = &patch; terrain.patchCount = 1;
         terrain.mapSide = gSide; terrain.halfMap = gHalf;
         terrain.heightCpu = heights.data(); terrain.heightBytes = size_t(gSide) * gSide * sizeof(float); terrain.heightVersion = 1;
-        terrain.colormapBytes = colormap.data(); terrain.colormapByteCount = colormap.size();
-        terrain.colormapWidth = terrain.colormapHeight = 64; terrain.colormapVkFormat = 37; terrain.colormapVersion = 1;
+        if (auto* fields = gos_TerrainFieldStore()) {
+            const auto& atlas = fields->colormapAtlas();
+            terrain.colormapBytes = atlas.bytes.data(); terrain.colormapByteCount = atlas.bytes.size();
+            terrain.colormapWidth = atlas.width; terrain.colormapHeight = atlas.height;
+            terrain.colormapVkFormat = atlas.vkFormat; terrain.colormapVersion = atlas.version;
+        }
         terrain.atlasTopLeftX = -gHalf; terrain.atlasTopLeftY = gHalf;
         terrain.atlasOneOverWorldUnits = .5f / terrain.halfMap;
         std::memcpy(terrain.worldToClipGL, &vpMc2, sizeof(terrain.worldToClipGL));
