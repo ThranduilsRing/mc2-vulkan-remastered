@@ -107,12 +107,12 @@ void main() {
         // units get a depth-only pull toward the camera (screen position unchanged), fading to none: terrain and buildings
         // further along still hide the beam.
         if ((v_flags & 4096u) != 0u) {
-            // Dev depth modes (MC2_BEAM_DEV, flag bits 6/8): 0 default, 1 no pull, 2 constant pull, 3 always on top (the old sprite beam).
+            // Dev depth modes (MC2_BEAM_DEV, flag bits 6/8): 0 default (300u pull held 600u then fading out by 1200u so a lamp head or hull near the muzzle cannot cut the beam, far terrain still hides it), 1 no pull, 2 constant pull, 3 always on top (the old sprite beam).
             uint dev = ((v_flags >> 6u) & 1u) | (((v_flags >> 8u) & 1u) << 1u);
             if (dev == 3u) {
                 gl_Position.z = gl_Position.w;
             } else if (dev != 1u) {
-                float pull = dev == 2u ? 300.0 : 300.0 * (1.0 - smoothstep(0.0, 250.0, v_uv.x));
+                float pull = dev == 2u ? 300.0 : 300.0 * (1.0 - smoothstep(600.0, 1200.0, v_uv.x));
                 vec3 toCam = normalize(cross(U.camRight.xyz, U.camUp.xyz));
                 vec4 lifted = U.worldToClipGL * vec4(v_worldPos - toCam * pull, 1.0);
                 if (lifted.w > gl_Position.w) lifted = U.worldToClipGL * vec4(v_worldPos + toCam * pull, 1.0);   // pick the direction that approaches the camera
