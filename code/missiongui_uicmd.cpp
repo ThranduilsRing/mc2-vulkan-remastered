@@ -33,6 +33,8 @@ struct ExplosionProbe {
 // one command per line:
 //   toggle_pause          - MissionInterfaceManager::togglePause() (same as
 //                           the MC2_BOOT_PAUSED fixture / ESC key)
+//   at +<frames> <command> - run <command> that many render frames after the
+//                           poll that consumed the line (staging without a driver)
 //   press pause.<BTN>     - PauseWindow::handleClick(BTN), BTN one of
 //                           OBJECTIVES|SAVE|LOAD|OPTIONS|RESTART|EXIT|RETURN
 //                           (same path the ImGui InvisibleButtons take)
@@ -137,6 +139,8 @@ struct ExplosionProbe {
 //                                    "may be zero in smoke missions" comment.
 //   spawn <clone|vehicle|infantry|objNum> <x> <y> [team] [variant] - addMover
 //   teleport <partId> <x> <y>      - Mover::setTeleportPosition engine hook
+//   wound <partId> <0..6> | hurt <partId> <damage>
+//                                  - pilot wounds / the debug-key damage shot (health bar captures)
 // Every consumed line is acknowledged by appending "[f=<frame>] <line> -> ok|
 // unknown|blocked (reason)" to <path>.ack, so a driving agent can confirm the
 // engine actually saw each command AND gate on an exact frame number. Lets
@@ -162,7 +166,14 @@ void MissionInterfaceManager::processUiCommandChannel()
 	if (!s_path || !s_path[0])
 		return;
 
-	if (mc2::platform::LoosePathSize(s_path) <= 0)
+	// at +<frames> <command>: run <command> that many render frames from the poll that consumed it, so one script written
+	// before launch can stage a scenario (pose, wait, order, wait, shot) with no driver process.
+	static std::vector<std::pair<uint32_t, std::string>> scheduled;
+	const auto now = g_mc2FrameCounter.load(std::memory_order_relaxed);
+	std::vector<std::string> due;   // what runs this poll: scheduled lines that fell due, then the fresh ones
+	for (auto it = scheduled.begin(); it != scheduled.end();)
+		if (now >= it->first) { due.push_back(it->second); it = scheduled.erase(it); } else ++it;
+	if (mc2::platform::LoosePathSize(s_path) <= 0 && due.empty())
 		return;
 
 	// Consume: read everything, then truncate so the driver appends fresh
@@ -194,13 +205,21 @@ void MissionInterfaceManager::processUiCommandChannel()
 				lines.push_back(line);
 		}
 	}
-	if (lines.empty())
+	for (const auto & line : lines) {
+		unsigned in = 0;
+		char rest[512] = {0};
+		if (sscanf(line.c_str(), "at +%u %511[^\n]", &in, rest) == 2 && in > 0)
+			scheduled.emplace_back(now + in, rest);
+		else
+			due.push_back(line);
+	}
+	if (due.empty())
 		return;
 
 	const std::string ackPath = std::string(s_path) + ".ack";
 	FILE* ack = fopen(ackPath.c_str(), "ab");
 
-	for (const auto & line : lines) {
+	for (const auto & line : due) {
 		UiCmdCtx c{line};
 		// Groups run in the original verb-chain order: prefix matches are order-sensitive
 		// ("order move " before "order ", "list buildings" before "list").
@@ -535,6 +554,7 @@ bool MissionInterfaceManager::uiCmdWorld(UiCmdCtx& c)
 				tacOrder.moveParams.wayPath.mode[0] = walk ? TRAVEL_MODE_SLOW : TRAVEL_MODE_FAST;
 				tacOrder.pack(nullptr, nullptr);
 				handleOrders(tacOrder);   // same dispatcher doMove() calls
+				showMoveOrderFeedback(pos);   // and the same marker at the ordered point
 				result = "ok";
 				char b[96];
 				mc2::fmt::to_buf(b, "{:d} unit(s) -> ({:.1f},{:.1f}) {}", mc2::fmt::as_i32(sel), x, y, mc2::fmt::safe(walk ? "walk" : "run"));
