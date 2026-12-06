@@ -51,3 +51,14 @@ TEST_CASE("beam lights fade out with lifetime and impact is short brighter and a
     faded.add({{0, 0, 0}, {100, 0, 0}, 0x0000ff, 0.08f, false}, visible);
     CHECK(faded.lights[0].color[2] == doctest::Approx(0.12 * 0.5 * 25.0 / 55.0));   // 100 units: 4 samples 25 apart
 }
+
+TEST_CASE("beam light gain scales radiance only and defaults to the original strength") {
+    Pool base, boosted;
+    base.add({{0, 0, 20}, {220, 0, 20}, 0xff0000, 1, false}, visible);
+    boosted.add({{0, 0, 20}, {220, 0, 20}, 0xff0000, 1, false, 1.5f}, visible);
+    REQUIRE(base.count == boosted.count);
+    for (unsigned i = 0; i < base.count; ++i) {
+        CHECK(boosted.lights[i].color[0] == doctest::Approx(base.lights[i].color[0] * 1.5f));
+        CHECK(boosted.lights[i].farDistance == base.lights[i].farDistance);
+    }
+}
