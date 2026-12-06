@@ -536,8 +536,7 @@ bool MissionInterfaceManager::uiCmdWorld(UiCmdCtx& c)
 			const glm::vec3 cp = eye ? eye->getPosition() : glm::vec3(0.0f);
 			int sel = 0;
 			for (long i = 0; i < ObjectManager->getNumMovers(); i++) { GameObjectPtr m = ObjectManager->getMover(i); if (m && m->getCommanderId() == Commander::home->getId() && m->getSelected()) sel++; }
-			mc2::fmt::print(stderr, "[UISCALE] hudclick {} {:d} authored=({:d},{:d},{:d},{:d}) drawn=({:.1f},{:.1f})-({:.1f},{:.1f}) px target=({:.1f},{:.1f}) scale={:.3f} before: jump={:d} run={:d} guard={:d} paused={:d} selected={:d} cam=({:.1f},{:.1f})
-",
+			mc2::fmt::print(stderr, "[UISCALE] hudclick {} {:d} authored=({:d},{:d},{:d},{:d}) drawn=({:.1f},{:.1f})-({:.1f},{:.1f}) px target=({:.1f},{:.1f}) scale={:.3f} before: jump={:d} run={:d} guard={:d} paused={:d} selected={:d} cam=({:.1f},{:.1f})\n",
 				mc2::fmt::safe(kind), mc2::fmt::as_i32(idx), mc2::fmt::as_i32(r[0]), mc2::fmt::as_i32(r[1]), mc2::fmt::as_i32(r[2]), mc2::fmt::as_i32(r[3]), x0 * dw, y0 * dh, x1 * dw, y1 * dh, tx * dw, ty * dh, gos_GetHudScaleEffective(),
 				mc2::fmt::as_i32(controlGui.getJump() ? 1 : 0), mc2::fmt::as_i32(controlGui.getRun() ? 1 : 0), mc2::fmt::as_i32(controlGui.getGuard() ? 1 : 0), mc2::fmt::as_i32(isPaused() ? 1 : 0), mc2::fmt::as_i32(sel), cp.x, cp.y);
 			result = "ok";

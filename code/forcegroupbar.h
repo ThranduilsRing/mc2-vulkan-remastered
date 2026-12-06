@@ -69,6 +69,7 @@ class ForceGroupBar
 		// units for the registration round-trip rule I4. Both are pure
 		// walks over icons[0..iconCount) — no state change.
 		bool   hasMover( const Mover* pMover ) const;
+		bool   iconRect( int index, long out[4] ) const;   // dev channel: authored selection rect of icon slot index
 		Mover* getIconMover( int index ) const;
 
 		bool setPilotVideo( const char* pVideo, MechWarrior* pPilot );

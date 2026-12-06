@@ -427,9 +427,7 @@ bool ControlGui::probeRect( const char* kind, int index, long out[4] )
 	}
 	if ( k == "roster" && index >= 0 && index < 17 )
 	{
-		const auto& r = ForceGroupIcon::selectionRect[index];
-		out[0] = r.left; out[1] = r.top; out[2] = r.right; out[3] = r.bottom;
-		return true;
+		return forceGroupBar.iconRect( index, out );
 	}
 	return false;
 }
