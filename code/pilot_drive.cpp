@@ -19,6 +19,7 @@
 #include "../mclib/userinput.h"
 #include "../GameOS/gameos/utils/mc2log.h"
 #include "Gates/gate.h"
+#include "Gates/render_options.h"
 #include "../GameOS/gameos/gos_visual_capture.h"
 #include <imgui.h>
 #include <algorithm>
@@ -44,6 +45,8 @@ struct Session {
 	Input held;              // sampled this frame, consumed by the sim ticks that follow
 	TickInput cur;           // what THIS sim tick consumes: live input, or the replay journal row
 	bool wantToggle = false, wantView = false;
+	bool prevJump = false, jumpPending = false;
+	long possessTick = 0;   // sim tick of the last possession: the full control hints show for its first seconds
 	bool prevToggleKey = false, prevViewKey = false;
 	long tick = 0;
 	float camYaw = 0.0f;
@@ -207,10 +210,11 @@ void fireHeld(BattleMech* m, const Aim& aim) {
 }  // namespace
 
 int forcedSection() { return g.section; }
-bool enabled() { return mc2::gate::get<"MC2_PILOT_MODE">(); }
+bool enabled() { return mc2::gate::get<"MC2_PILOT_MODE">() || mc2::options::current().pilotMode; }
 bool isPossessed(const BattleMech* m) { return m && m == g.mech; }
 bool hidesGui() { return g.mech && g.view != View::Tactical; }
 View view() { return g.view; }
+unsigned long maskDrawFlags(const BattleMech* m, unsigned long f) { return (isPossessed(m) && hidesGui()) ? (f & ~0x07ul) : f; }   // DRAW_BARS | DRAW_TEXT | DRAW_BRACKETS (mclib/appear.h)
 
 void sampleFrameInput() {
 	if (!enabled() || !userInput) return;
@@ -256,6 +260,7 @@ void sampleFrameInput() {
 	if (userInput->getMouseRightButtonState() == MC2_MOUSE_DOWN || userInput->getKeyDown(KEY_V)) in.fireGroups |= 2;
 	if (userInput->isMiddleClick() || userInput->getKeyDown(KEY_B)) in.fireGroups |= 4;
 	in.alpha = userInput->getKeyDown(KEY_F);
+	in.jump = userInput->getKeyDown(KEY_J);
 	g.held = in;
 }
 
@@ -271,6 +276,8 @@ void simTickBegin() {
 			t = (row ? decodeTick(*row) : std::optional<TickInput>(TickInput{})).value_or(TickInput{});
 		} else if (mc2::replay::active() && !isIdle(t)) mc2::replay::journalPilot(static_cast<std::uint64_t>(g.tick), encodeTick(t));
 		g.cur = t;
+		g.jumpPending = t.held.jump && !g.prevJump;   // a press, not a hold: one hop per press
+		g.prevJump = t.held.jump;
 	}
 	if (g.mech && (g.mech->isDestroyed() || g.mech->isDisabled())) {
 		mc2::fmt::print_out("[PILOT v1] tick={} event=lost reason=mech_down\n", g.tick);
@@ -287,6 +294,7 @@ void simTickBegin() {
 			g.view = View::Tactical;
 		} else if (BattleMech* m = pickLanceMech()) {
 			g.mech = m;
+			g.possessTick = g.tick;
 			g.state = State{};
 			g.camValid = false;
 			g.view = View::Chase;
@@ -321,6 +329,24 @@ void simTickBegin() {
 	if (g.mech)
 		mc2::fmt::print_out("[PILOT v1] tick={} pos={:.1f},{:.1f} rot={:.1f} torso={:.1f} thr={:.2f}\n", g.tick,
 			g.mech->getPosition().x, g.mech->getPosition().y, g.mech->getRotation(), g.state.torsoDeg, g.state.throttle);
+}
+
+bool takeJumpRequest(const BattleMech* m) {
+	if (!isPossessed(m) || !g.jumpPending) return false;
+	g.jumpPending = false;
+	return true;
+}
+
+bool pickJump(BattleMech* m, float& gx, float& gy) {
+	if (g.shutdown) return false;   // no jump jets on a heat shutdown
+	const glm::vec2 h = torsoHeading(m);
+	const float wupm = worldUnitsPerMeter;
+	const float range = m->getJumpRange();
+	const bool ok = pickJumpGoal(m->getPosition().x, m->getPosition().y, h.x, h.y, range, g.aimValid ? g.aimMeters * wupm : -1.0f, 8.0f * wupm,
+		[&](float x, float y) { return GameMap->getPassable(glm::vec3(x, y, land->getTerrainElevation(glm::vec3(x, y, 0.0f)))); }, gx, gy);
+	mc2::fmt::print_out("[PILOT v1] tick={} event=jump ok={} range={:.0f}m goal={:.1f},{:.1f}
+", g.tick, ok, range / wupm, gx, gy);
+	return ok;
 }
 
 DriveOut driveStep(float turnRate, float torsoLimit, float torsoRate, float torsoDeg, bool canRun, float dt) {
@@ -463,6 +489,23 @@ void drawHud() {
 	bar(by + 60.0f * u, armorMax > 0.0f ? armor / armorMax : 0.0f, IM_COL32(120, 220, 120, 200), "ARMOR", val);
 	const char* vn = g.view == View::Cockpit ? "COCKPIT" : "CHASE";
 	text(ImVec2(bx, by + 90.0f * u), IM_COL32(150, 255, 170, 230), vn);
+	// Control hints, bottom-right: the whole list for the first 25 s of a possession, then one reminder line.
+	const bool full = g.tick - g.possessTick < 750;
+	const bool jets = g.mech->canJump();
+	const char* lines[8]; int n = 0;
+	lines[n++] = "F8  release the mech        F7  change view";
+	if (full) {
+		lines[n++] = "W / S  throttle      A / D  turn      X  full stop";
+		lines[n++] = "Mouse or Q / E  twist the torso and aim";
+		lines[n++] = "Left / right / middle button  fire groups 1 / 2 / 3";
+		lines[n++] = "F  alpha strike (all weapons)";
+		if (jets) lines[n++] = "J  jump jets";
+	} else if (jets) lines[n++] = "J  jump jets";
+	float tw = 0.0f;
+	for (int i = 0; i < n; ++i) tw = std::max(tw, ImGui::GetFont()->CalcTextSizeA(fs, 1.0e6f, 0.0f, lines[i]).x);
+	const float lh = fs + 4.0f * u, px = vp->Pos.x + W - tw - 40.0f * u, py = vp->Pos.y + H - 40.0f * u - lh * n;
+	dl->AddRectFilled(ImVec2(px - 10.0f * u, py - 8.0f * u), ImVec2(px + tw + 10.0f * u, py + lh * n + 4.0f * u), IM_COL32(0, 0, 0, full ? 140 : 90));
+	for (int i = 0; i < n; ++i) text(ImVec2(px, py + lh * i), IM_COL32(200, 235, 205, full ? 235 : 190), lines[i]);
 }
 
 }  // namespace mc2::pilot
