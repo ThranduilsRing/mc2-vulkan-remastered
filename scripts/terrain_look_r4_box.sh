@@ -16,12 +16,15 @@ cap() {   # cap <mission> <bookmark stem> <arm> <tag> [extra env-declare...]
   grep -a "baked ground detail\|cooked detail normals" "$O/${tag}_$arm.log" | head -2
   grep -a -h 'VK_GPU_TRIS v1\] pose=so1\|VK_GPU_PASSES v1\] frame.*pose=so1' "$O/${tag}_$arm"/*capture.log 2>/dev/null | awk "$AWK" > "$O/${tag}_$arm.perf"
 }
-for arm in old new; do
+for arm in ${ARMS:-old new}; do
   cap a_0_1 terrain_bake_look_a01 $arm look_a_0_1 --env-declare MC2_VEGETATION_CARDS=0
   cap mc2_01 terrain_bake_look_mc01 $arm look_mc2_01 --env-declare MC2_VEGETATION_CARDS=0
 done
-for r in 1 2; do for arm in old new; do
+for r in 1 2; do [ -n "${NOPERF:-}" ] && break; for arm in old new; do
   cap mc2_01 shade_once_1_mc2_01 $arm so1_mc2_01_r$r --env-declare MC2_VK_GPU_TIMESTAMPS=1 --env-declare MC2_DIAG_TAGS=VK_GPU_TRIS
   cap mc2_10 shade_once_1_mc2_10 $arm so1_mc2_10_r$r --env-declare MC2_VK_GPU_TIMESTAMPS=1 --env-declare MC2_DIAG_TAGS=VK_GPU_TRIS
 done; done
+if [ -n "${DBG7:-}" ]; then for arm in ${ARMS:-old new}; do   # N.L debug view on the a_0_1 poses
+  cap a_0_1 terrain_bake_look_a01 $arm dbg7 --env-declare MC2_VEGETATION_CARDS=0 --env-declare MC2_SHADOW_DEBUG_MODE=7
+done; fi
 exit $rc

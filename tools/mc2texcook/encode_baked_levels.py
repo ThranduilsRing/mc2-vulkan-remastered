@@ -46,7 +46,7 @@ def apply_gain(level, g):
     return np.round(out).astype(np.uint8)
 
 
-def levels_for(raw, name):
+def levels_for(raw, name, extra=1.0):
     top = read_rgba(raw / f"{name}.png")
     if not name.endswith("_L") and (raw / f"{name}_nat.png").is_file():
         lv = [top] + pyramid(read_rgba(raw / f"{name}_nat.png"))
@@ -54,6 +54,8 @@ def levels_for(raw, name):
         if gj.is_file():   # D only: restore the slope energy lost by splitting the bands (bake_terrain_detail.d_energy_gains)
             g = json.loads(gj.read_text())
             lv = [apply_gain(l, g[min(max(i - 1, 0), len(g) - 1)]) for i, l in enumerate(lv)]
+        if extra != 1.0:   # measured residual on the final frames (fine luminance bands -12..-20% vs the old taps)
+            lv = [apply_gain(l, extra) for l in lv]
         return lv
     return pyramid(top)
 
@@ -77,12 +79,13 @@ def main():
     ap.add_argument("names", nargs="*")
     ap.add_argument("--workers", type=int, default=8)
     ap.add_argument("--quick", action="store_true")
+    ap.add_argument("--extra-gain", type=float, default=1.0, help="extra slope gain on D and F layers")
     a = ap.parse_args()
     raw, out = Path(a.raw), Path(a.out)
     out.mkdir(parents=True, exist_ok=True)
     for name in a.names or LAYERS:
         t0 = time.time()
-        lv = levels_for(raw, name)
+        lv = levels_for(raw, name, a.extra_gain)
         with tempfile.TemporaryDirectory(prefix="mc2bake-") as td, ThreadPoolExecutor(a.workers) as pool:
             tmp = Path(td)
             for k, level in enumerate(lv):
