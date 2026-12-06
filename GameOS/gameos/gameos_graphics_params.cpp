@@ -104,8 +104,9 @@ bool __stdcall gos_ComputeHudCanvasBox(int w, int h, int* ox, int* oy, int* obw,
     }
     int cw, ch;
     const bool fitted = computeUiCanvas16x9(w, h, nullptr, nullptr, &cw, &ch);
-    // The minimap, roster and command buttons form one continuous dock.
-    if (ox) *ox = 0;
+    // The minimap, roster and command buttons form one continuous dock, bottom-anchored and
+    // horizontally centred: anchoring it at x=0 left a 21:9 HUD ending at ~70% of the width.
+    if (ox) *ox = (w - cw) / 2;
     if (oy) *oy = h - ch;
     if (obw) *obw = cw;
     if (obh) *obh = ch;

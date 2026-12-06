@@ -185,6 +185,8 @@ bool gos_CursorCaptureForbidden(SDL_Window* window, const char** reason)
 // MC2_VK_PICK_PROBE test hook: inject a synthetic raw SDL mouse point (window-
 // points space) so the pick probe can drive the exact production normalize path.
 namespace input { void setMouseInfoRaw(float x, float y); }
+static int s_testLeftButton = -1;   // gos_TestSetLeftButton: forced left button status, -1 = real
+static int s_testLeftButtonForMouseInfo() { return s_testLeftButton; }
 void gos_TestSetRawMouse(float winPtX, float winPtY)
 {
     input::setMouseInfoRaw(winPtX, winPtY);
@@ -352,6 +354,11 @@ void __stdcall gos_GetMouseInfo( float* pXPosition, float* pYPosition, int* pXDe
             down |= mi->button_state_[i] == input::KS_HELD;
             bs |= down ? (1<<i) : 0;
         }
+        if (s_testLeftButtonForMouseInfo() >= 0)   // scripted click: HUD buttons read this, not gos_GetKeyStatus
+        {
+            const int t = s_testLeftButtonForMouseInfo();
+            bs = (bs & ~1u) | ((t == KEY_PRESSED || t == KEY_HELD) ? 1u : 0u);
+        }
         *pButtonsPressed = bs;
     }
 }
@@ -404,7 +411,11 @@ void __stdcall gos_KeyboardFlush()
 }
 
 ////////////////////////////////////////////////////////////////////////////////
+void gos_TestSetLeftButton(int gosKeyStatus) { s_testLeftButton = gosKeyStatus; }
+
 gosEnum_KeyStatus __stdcall gos_GetKeyStatus(gosEnum_KeyIndex index)
 {
+    if (s_testLeftButton >= 0 && index == KEY_LMOUSE)
+        return static_cast<gosEnum_KeyStatus>(s_testLeftButton);
     return static_cast<gosEnum_KeyStatus>(mc2::platform::GetKeyStatus(static_cast<int>(index)));
 }
