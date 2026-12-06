@@ -1049,7 +1049,7 @@ int main(int argc, char** argv) {
         mc2_terrain_tier1_fill_shared_params(&terrain, nullptr);   // lighting, tints, shadows, light pool: the game's producers
         terrain.patches = &patch; terrain.patchCount = 1;
         terrain.mapSide = gSide; terrain.halfMap = gHalf;
-        terrain.heightCpu = heights.data(); terrain.heightBytes = sizeof(heights); terrain.heightVersion = 1;
+        terrain.heightCpu = heights.data(); terrain.heightBytes = size_t(gSide) * gSide * sizeof(float); terrain.heightVersion = 1;
         terrain.colormapBytes = colormap.data(); terrain.colormapByteCount = colormap.size();
         terrain.colormapWidth = terrain.colormapHeight = 64; terrain.colormapVkFormat = 37; terrain.colormapVersion = 1;
         terrain.atlasTopLeftX = -gHalf; terrain.atlasTopLeftY = gHalf;
