@@ -447,6 +447,9 @@ add_subdirectory("./ui_editor" "./out/ui_editor" EXCLUDE_FROM_ALL)
 if(WIN32 AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tools/asset_viewer/CMakeLists.txt")
     add_subdirectory("./tools/asset_viewer" "./out/tools/asset_viewer")
 endif()
+if(WIN32)
+    add_subdirectory("./tools/editor_launcher" "./out/tools/editor_launcher")   # the shipped "Mission Editor.exe"
+endif()
 # mc2fx — standalone gosFX .fx blob inspector (opt-in; curated game-free target).
 if(ENABLE_MC2FX AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tools/mc2fx/CMakeLists.txt")
     add_subdirectory("./tools/mc2fx" "./out/tools/mc2fx")
