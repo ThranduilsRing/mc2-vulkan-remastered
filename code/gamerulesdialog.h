@@ -48,7 +48,7 @@ private:
 	void refreshRows();
 	void refreshAi();
 	std::string rowHelp() const;
-	bool listRect(float& x, float& y, float& w, float& h) const;
+	bool listRect(float& x, float& y, float& w, float& h);
 	void cycleRow( std::size_t row );
 	void pollSliders();
 	void moveFocus( int dir );
