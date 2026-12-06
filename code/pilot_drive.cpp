@@ -312,6 +312,7 @@ void sampleFrameInput() {
 			if (now[3 + q] && !s_prev[3 + q]) g.pendingOps |= shift ? opToggleChain(q) : opToggleMember(q);
 		for (int i = 0; i < 8; ++i) s_prev[i] = now[i];
 		// Numpad 0-9 set the throttle (the last press of the tick wins).
+		if (userInput->getKeyDown(KEY_C)) g.pendingOps |= kOpCenterTorso; else g.pendingOps &= ~kOpCenterTorso;   // held, not an edge
 		static bool s_prevPad[10] = {};
 		for (int n = 0; n < 10; ++n) {
 			const bool d = userInput->getKeyDown(static_cast<gosEnum_KeyIndex>(KEY_NUMPAD0 + n));
@@ -423,6 +424,7 @@ DriveOut driveStep(float turnRate, float torsoLimit, float torsoRate, float tors
 	g.torsoLimitDeg = torsoLimit;
 	g.state.torsoDeg = torsoDeg;   // the model's own torso angle is the truth; the core integrates from it
 	Input in = g.cur.held;
+	in.centerTorso = (g.cur.wops & kOpCenterTorso) != 0;
 	if (const int step = throttleStepOf(g.cur.wops); step >= 0) in.setThrottle = throttleForStep(step);
 	if (g.view == View::Tactical) { in = Input{}; in.fullStop = true; }   // the tactical camera owns the keyboard: the mech holds a full stop
 	in.mouseX = clamp01(-g.cur.mouseAccX * kMouseTwistGain);
@@ -520,6 +522,17 @@ void drawHud() {
 		line2({c.x - r * 0.7f, c.y - r * 0.7f}, {c.x + r * 0.7f, c.y + r * 0.7f}, bad, 3.0f * u);
 		text(ImVec2(c.x - 44.0f * u, c.y + r + arm + 4.0f * u), bad, g.shutdown ? "SHUTDOWN" : "CANNOT BEAR");
 	}
+	{   // torso-vs-legs indicator: the legs point up, the torso needle swings by the twist angle (limit ticks at the chassis limit)
+		const ImVec2 ic(vp->Pos.x + W * 0.5f, vp->Pos.y + H - 90.0f * u);
+		const float ir = 38.0f * u, lim = glm::radians(g.torsoLimitDeg), tw = glm::radians(g.state.torsoDeg);
+		dl->AddCircleFilled(ic, ir + 3.0f * u, IM_COL32(0, 0, 0, 120), 28);
+		dl->AddCircle(ic, ir, IM_COL32(120, 160, 130, 200), 28, 1.5f * u);
+		line2({ic.x, ic.y + ir * 0.35f}, {ic.x, ic.y - ir}, IM_COL32(120, 190, 255, 230), 3.0f * u);   // legs heading
+		for (int sgn = -1; sgn <= 1; sgn += 2) line2({ic.x + std::sin(sgn * lim) * ir * 0.8f, ic.y - std::cos(sgn * lim) * ir * 0.8f}, {ic.x + std::sin(sgn * lim) * ir, ic.y - std::cos(sgn * lim) * ir}, IM_COL32(255, 200, 60, 220), 2.0f * u);
+		line2(ic, {ic.x + std::sin(-tw) * ir * 0.9f, ic.y - std::cos(-tw) * ir * 0.9f}, col, 2.5f * u);   // torso heading (twist left = needle left)
+		char tb[24]; std::snprintf(tb, sizeof(tb), "TORSO %+.0f", g.state.torsoDeg);
+		text(ImVec2(ic.x - 34.0f * u, ic.y + ir + 6.0f * u), IM_COL32(200, 235, 205, 235), tb);
+	}
 	if (g.torsoLimitDeg > 1.0f && std::fabs(g.state.torsoDeg) >= g.torsoLimitDeg - 1.0f)
 		text(ImVec2(c.x - 44.0f * u, c.y - r - arm - 24.0f * u), IM_COL32(255, 200, 60, 240), "TWIST LIMIT");
 	// Target bracket + range for what the reticle ray strikes.
@@ -569,6 +582,7 @@ void drawHud() {
 	for (int i = 0; i < NUM_MECH_ARMOR_LOCATIONS; ++i) { armor += g.mech->armor[i].curArmor; armorMax += g.mech->armor[i].maxArmor; }
 	std::snprintf(val, sizeof(val), "%.0f%%", armorMax > 0.0f ? 100.0f * armor / armorMax : 0.0f);
 	bar(by + 60.0f * u, armorMax > 0.0f ? armor / armorMax : 0.0f, IM_COL32(120, 220, 120, 200), "ARMOR", val);
+	if (!g.shutdown && hf > 0.8f) text(ImVec2(bx + bw + 14.0f * u, by + 30.0f * u), IM_COL32(255, 80, 50, 240), "HEAT WARNING");
 	const char* vn = g.view == View::Cockpit ? "COCKPIT" : "CHASE";
 	text(ImVec2(bx, by + 90.0f * u), IM_COL32(150, 255, 170, 230), vn);
 	// Weapon list, right side: per weapon the group marks (1-4, C = chain), name, ammo, recycle bar, and whether it reaches the reticle point.
@@ -620,7 +634,7 @@ void drawHud() {
 		lines[n++] = "Mouse or Q / E  twist the torso and aim";
 		lines[n++] = "Left / right / middle button  fire groups 1 / 2 / 3     G  group 4";
 		lines[n++] = "[ ]  pick weapon    1-4  weapon in/out of group    Shift+1-4  chain fire    Home  stock groups";
-		lines[n++] = "F  alpha strike (all weapons)";
+		lines[n++] = "F  alpha strike (all weapons)     C  centre torso (hold)";
 		if (jets) lines[n++] = "J  jump jets";
 	} else if (jets) lines[n++] = "J  jump jets";
 	float tw = 0.0f;
