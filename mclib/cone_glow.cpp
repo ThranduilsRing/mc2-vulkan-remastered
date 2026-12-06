@@ -563,7 +563,7 @@ int SelfLitLeaf(TG_MultiShape* shape)
         if (!all) continue;
         // Only the leaf named Coil (the power generators') is the emitter: any other building with an
         // all-white child (a vertex-colour accident) keeps its stock occupancy light.
-        const char* id = rec->node->getNodeId();
+        const char* id = const_cast<TG_TypeShape*>(ts)->getNodeId();
         const bool coil = id && S_stricmp(id, "Coil") == 0;
         static std::set<const TG_TypeShape*> s_seen;
         if (s_seen.insert(ts).second)
