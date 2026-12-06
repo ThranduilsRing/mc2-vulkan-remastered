@@ -327,13 +327,17 @@ void WeaponBolt::drawPacket (const mc2::render_view::FxPacket& view, const mc2::
 					glow(11.0f * flick, 8.0f, 1.0f, 0.92f, 0.67f);
 				}
 				submit(2);
-				if (n > 0)	// TEMP DIAG: unmistakable test quad at the first rocket (remove)
+				if (n > 0)	// TEMP DIAG: test quads, three blend modes at three heights (remove)
 				{
-					const glm::vec3 c = rockets[0].pos;
-					const auto a0 = addVertex(c + glm::vec3(-40, -40, 0), 1, 0, 0, 1), a1 = addVertex(c + glm::vec3(40, -40, 0), 1, 0, 0, 1),
-						a2 = addVertex(c + glm::vec3(40, 40, 0), 1, 0, 0, 1), a3 = addVertex(c + glm::vec3(-40, 40, 0), 1, 0, 0, 1);
-					tri(a0, a1, a2); tri(a0, a2, a3);
-					submit(2);
+					const int modes[3] = {0, 2, 3};
+					for (int m = 0; m < 3; ++m)
+					{
+						const glm::vec3 c = rockets[0].pos + glm::vec3(0, 0, 40.0f + 90.0f * m);
+						const auto a0 = addVertex(c + glm::vec3(-40, -40, 0), 1, 0, 0, 1), a1 = addVertex(c + glm::vec3(40, -40, 0), 1, 0, 0, 1),
+							a2 = addVertex(c + glm::vec3(40, 40, 0), 1, 0, 0, 1), a3 = addVertex(c + glm::vec3(-40, 40, 0), 1, 0, 0, 1);
+						tri(a0, a1, a2); tri(a0, a2, a3); tri(a0, a2, a1); tri(a0, a3, a2);
+						submit(modes[m]);
+					}
 				}
 			}
 		}
