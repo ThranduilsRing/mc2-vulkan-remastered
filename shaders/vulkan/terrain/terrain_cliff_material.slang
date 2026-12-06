@@ -112,7 +112,7 @@ float crTerrainCliff(float2 xy) {
     float2 f = smoothstep(float2(0.0), float2(1.0), frac(q));
     // The gradient texture has a one-vertex border. Gather the four raw
     // flags so the transition retains its smoothstep weights.
-    float4 cliff = u_macroGradient.Gather((floor(q) + 2.0) / float(uT.mapSide + 2), 3);
+    float4 cliff = u_macroGradient.GatherAlpha((floor(q) + 2.0) / float(uT.mapSide + 2));   // GLSL textureGather(.., 3): Slang's Gather(uv, 3) would be an offset on the RED channel
     return lerp(lerp(cliff.w, cliff.z, f.x), lerp(cliff.x, cliff.y, f.x), f.y);
 }
 #define CN_TS uT.normalSlopePeriod
