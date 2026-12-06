@@ -756,6 +756,7 @@ void main() {
             float aoAll = clamp(lerp(1.0, aoShape, uT.groundAoShape), 0.0, 1.0) * clamp(lerp(1.0, aoMat, uT.groundAoMaterial), 0.0, 1.0);
             g_groundAoMul = lerp(1.0, aoAll, 1.0 - cliffSun * shadow);
         }
+        if (kCsmDebugMode == 14) { fragColor = float4(float3(g_groundAoMul), 1.0); GBuffer1 = float4(0.5,0.5,1.0,1.0); return; }   // ground AO multiplier
         lit = shadeGround(baseColor, N, normalLight, shadow, pureConcrete, v_worldPos, macroN, resolveLampNormal, lampLod);
         lit = max(lit + cdSpec * shadow, float3(0.0));
 
