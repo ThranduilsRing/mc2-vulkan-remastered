@@ -36,6 +36,7 @@ namespace {
 constexpr float kChaseEyeMeters = 12.0f;       // chase eye height above the ground at the focus
 constexpr float kChaseBackMeters = 30.0f;      // eye distance behind the mech
 constexpr float kChaseAheadMeters = 40.0f;     // focus point distance in front of the mech
+constexpr float kShoulderMeters = 7.0f;        // over-the-shoulder rig: eye and focus shifted this far to the mech's right, so the mech is out of the reticle
 constexpr float kMouseTwistGain = 60.0f;       // full torso-twist rate for ~1.7% of the window travelled in one tick
 constexpr float kMousePitchGain = 2.0f;        // a half-window sweep moves the aim pitch across its whole range
 float clamp01(float v) { return v < -1.0f ? -1.0f : v > 1.0f ? 1.0f : v; }
@@ -59,6 +60,7 @@ struct Session {
 	int stalled = 0;            // consecutive ticks wanting to move without translating
 	int lastGesture = 0;
 	long hintsUntil = 0;        // H brings the full hint list back until this tick
+	bool shoulder = true;       // chase view over the right shoulder (F7: shoulder, centred chase, cockpit, tactical)
 	long possessTick = 0;   // sim tick of the last possession: the full control hints show for its first seconds
 	bool prevToggleKey = false, prevViewKey = false;
 	long tick = 0;
@@ -179,6 +181,7 @@ Aim traceAim(BattleMech* m, float maxMeters) {
 	const glm::vec2 h = torsoHeading(m);
 	const float ground = mp.z;
 	glm::vec3 eye(mp.x - h.x * kChaseBackMeters * wupm, mp.y - h.y * kChaseBackMeters * wupm, ground + kChaseEyeMeters * wupm);
+	if (g.view == View::Chase && g.shoulder) { eye.x += h.y * kShoulderMeters * wupm; eye.y -= h.x * kShoulderMeters * wupm; }   // the same shift the camera takes: the ray runs through the reticle
 	float pitch = -glm::atan(kChaseEyeMeters, kChaseBackMeters + kChaseAheadMeters) + glm::radians(g.state.aimPitchDeg);
 	if (g.view == View::Cockpit) {
 		eye = cockpitEye(m);
@@ -601,7 +604,7 @@ void possess(BattleMech* m) {
 	g.lockId = 0; g.lockTarget = nullptr;
 	loadGroups(m);
 	g.camValid = false;
-	g.view = View::Chase;
+	g.view = View::Chase; g.shoulder = true;
 	mc2::fmt::print_out("[PILOT v1] tick={} event=possess part={} jets={} canRun={} maxMps={:.2f} walkMps={:.2f} runMps={:.2f} wupm={:.2f}\n", g.tick, m->getPartId(), m->canJump() ? 1 : 0, m->canRun() ? 1 : 0, m->calcMaxSpeed(),
 		m->getAppearance() ? m->getAppearance()->getVelocityOfGesture(GestureWalk) : -1.0f, m->getAppearance() ? m->getAppearance()->getVelocityOfGesture(GestureRun) : -1.0f, worldUnitsPerMeter);
 }
@@ -677,7 +680,7 @@ void simTickBegin() {
 	if (g.relMech && g.relTicks > 0 && (--g.relTicks % 25) == 0)
 		mc2::fmt::print_out("[PILOT v1] tick={} event=after_release pos={:.1f},{:.1f} speed={:.2f}\n", g.tick, g.relMech->getPosition().x, g.relMech->getPosition().y, g.relMech->getSpeed());
 	if (g.cur.view) {
-		if (g.mech) g.view = (g.view == View::Chase) ? View::Cockpit : (g.view == View::Cockpit) ? View::Tactical : View::Chase;
+		if (g.mech) if (g.view == View::Chase && g.shoulder) g.shoulder = false; else if (g.view == View::Tactical) { g.view = View::Chase; g.shoulder = true; } else g.view = (g.view == View::Chase) ? View::Cockpit : View::Tactical;
 		if (g.mech && g.view == View::Tactical) { g.recenter = true; g.recenterPos = g.mech->getPosition(); }
 		g.camValid = false;
 		mc2::fmt::print_out("[PILOT v1] tick={} event=view view={}\n", g.tick, g.view == View::Chase ? "chase" : g.view == View::Cockpit ? "cockpit" : "tactical");
@@ -828,6 +831,7 @@ void updateCamera(GameCamera& cam) {
 		rot.z = std::sqrt(horiz * horiz + eyeH * eyeH);
 		focus.x += look.x * kChaseAheadMeters * wupm;
 		focus.y += look.y * kChaseAheadMeters * wupm;
+		if (g.shoulder) { focus.x += look.y * kShoulderMeters * wupm; focus.y -= look.x * kShoulderMeters * wupm; }
 	} else {
 		// First person: the eye is the cockpit node; the focus sits kCockpitRange in front of it along the view axis.
 		const glm::vec3 e = cockpitEye(g.mech);
