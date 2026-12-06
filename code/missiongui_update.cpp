@@ -1,3 +1,4 @@
+#include "pilot_drive.h"
 #include "../GameOS/gameos/hitch_stats.h"
 // MissionInterfaceManager: the per-frame update() and the hover/target pick (updateTarget).
 // Declared in the class headers; shared names in missiongui_shared_internal.h.
@@ -298,7 +299,7 @@ void MissionInterfaceManager::update (void)
 	}
 	else
 	{
-		drawGUIOn = toggledGUI;
+		drawGUIOn = toggledGUI && !mc2::pilot::hidesGui();   // pilot view hides the tactical GUI and command bar
 		userInput->mouseOn();
 	}
 	
