@@ -47,8 +47,8 @@ TEST_CASE("ui scale: draw then inverse round-trips and hit points match draw poi
             // A button authored at x 436..562 of the 800-wide layout: band scale about bottom-centre, then canvas remap.
             for (const float ax : {436.0f, 499.0f, 562.0f}) {
                 const float scaled = mc2::hudAnchorForward(ax, lw * 0.5f, eff);
-                const float drawn = mc2::hudCanvasRemapX(scaled, lw, dw, float(bx), float(bw));
-                const float back = mc2::hudAnchorInverse(mc2::hudCanvasUnmapX(drawn, lw, dw, float(bx), float(bw)), lw * 0.5f, eff);
+                const float drawn = mc2::hudCanvasRemap(scaled, lw, dw, float(bx), float(bw));
+                const float back = mc2::hudAnchorInverse(mc2::hudCanvasInverse(drawn, lw, dw, float(bx), float(bw)), lw * 0.5f, eff);
                 CHECK(back == doctest::Approx(ax).epsilon(1e-4));
             }
             const float sh = 600.0f;

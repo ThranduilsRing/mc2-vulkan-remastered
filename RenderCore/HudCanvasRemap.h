@@ -43,11 +43,6 @@ inline float hudCanvasInverse(float v, float lg, float dr, float b, float bs) {
     return f > 0.0f ? (v - lg * (b / dr)) / f : v;
 }
 
-// Inverse of hudCanvasRemapX for a point already remapped: full-drawable logical x back to the authored canvas x.
-inline float hudCanvasUnmapX(float x, float lw, float dw, float bx, float bw) {
-    return bw > 0.0f ? (x - lw * (bx / dw)) / (bw / dw) : x;
-}
-
 // ---- Player option UiScale (0 75%, 1 100%, 2 125%, 3 150%) -------------------------------------------------------
 // The bottom HUD block is drawn about the bottom-centre of the screen; 100% is the shipped look (kHudBaseScale),
 // the other steps multiply it. Draw (flushHUDBatch) and hit-test (gos_HudInverseMousePoint) both go through these.
