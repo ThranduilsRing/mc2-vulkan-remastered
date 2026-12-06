@@ -1,0 +1,8 @@
+{
+  "schema_v": 1,
+  "mission": "mc2_15",
+  "_note": "generator-coil-1: day close-up of a stock power generator Coil, low angle",
+  "bookmarks": [
+    {"name": "gen_coil_low", "pos": [277, 4672, 131], "rot": -145.25, "proj": 14.0, "alt": 300.0, "covers": ["generator", "coil"]}
+  ]
+}
