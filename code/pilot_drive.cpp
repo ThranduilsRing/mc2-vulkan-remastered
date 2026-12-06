@@ -298,7 +298,7 @@ void simTickBegin() {
 			g.state = State{};
 			g.camValid = false;
 			g.view = View::Chase;
-			mc2::fmt::print_out("[PILOT v1] tick={} event=possess part={}\n", g.tick, m->getPartId());
+			mc2::fmt::print_out("[PILOT v1] tick={} event=possess part={} jets={}\n", g.tick, m->getPartId(), m->canJump() ? 1 : 0);
 		}
 	}
 	if (g.relMech && g.relTicks > 0 && (--g.relTicks % 25) == 0)
@@ -376,8 +376,11 @@ void updateCamera(GameCamera& cam) {
 	// view axis, `projectionAngle` below horizontal; the focus height is the terrain at the focus xy.
 	// So the chase rig is solved for the eye: kChaseBack behind the mech, kChaseEye high, looking at a
 	// ground point kChaseAhead in front of the mech (a shallow pitch, the mech low in the frame).
-	const glm::vec3 mp = g.mech->getPosition();
-	const glm::vec3 fv = g.mech->getRotationVector();   // legs heading in world xy
+	glm::vec3 mp = g.mech->getPosition();
+	float legsRot = g.mech->getRotation();
+	mc2::presentedMoverPose(g.mech, mp, legsRot);   // ride the pose the mech is drawn at, not the latest tick's (30 Hz steps at a higher frame rate)
+	glm::vec3 fv(0.0f, -1.0f, 0.0f);
+	Rotate(fv, -legsRot);   // legs heading in world xy, as GameObject::getRotationVector
 	const float legsYaw = glm::degrees(std::atan2(fv.x, -fv.y));
 	const float target = legsYaw + g.mech->torsoRotation;   // measured with projectZ: azimuth L looks along the legs heading L; the camera follows the torso heading
 	if (!g.camValid) { g.camYaw = target; g.camValid = true; }
@@ -412,6 +415,11 @@ void updateCamera(GameCamera& cam) {
 	if (pin) cam.overrideFocusZ(pinZ);
 	cam.setRotation(rot);
 	cam.freezeScriptedCameraForCapture();
+	{   // per-frame camera trace for the smoothness proof
+		static long s_frame = 0;
+		mc2::fmt::print_out("[PILOTCAM v1] f={} focus={:.4f},{:.4f},{:.4f} rot={:.4f},{:.4f},{:.4f} mech={:.4f},{:.4f}
+", ++s_frame, focus.x, focus.y, focus.z, rot.x, rot.y, rot.z, mp.x, mp.y);
+	}
 }
 
 // Screen-space pilot HUD (ImGui foreground list): reticle with a cannot-bear state, target bracket + range, speed/throttle, heat, armour.
