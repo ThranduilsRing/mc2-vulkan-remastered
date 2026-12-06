@@ -805,6 +805,13 @@ static int run_vfx(
     for (uint32_t gi = 0; gi < drawCount; ++gi) {
         const VfxParticleDraw& d = draws[gi];
         if (d.count == 0) continue;
+        if (nativeIdx && d.additive == 5) {   // TEMP diagnostic
+            static unsigned s_m = 0;
+            if (s_m++ < 40)
+                mc2::fmt::print_err("[BEAMDBG] item gi={:d} start={:d} count={:d} indexCount={:d} particleCount={:d} page={:d} atlas={:d} tex={:d}\n",
+                    mc2::fmt::as_u32(gi), mc2::fmt::as_u32(d.start), mc2::fmt::as_u32(d.count), mc2::fmt::as_u32(indexCount),
+                    mc2::fmt::as_u32(particleCount), mc2::fmt::as_u32(groupPage[gi].has_value()), mc2::fmt::as_u32(d.atlasColumns), mc2::fmt::as_u32(d.texture));
+        }
         if (static_cast<uint64_t>(d.start) + d.count > (nativeIdx ? indexCount : particleCount)) continue;
         if (nativeIdx && (d.atlasColumns != kVfxCompactGeometryAtlas ||
             std::any_of(indices + d.start, indices + d.start + d.count, [=](auto i) { return i >= particleCount; }))) continue;
@@ -1016,6 +1023,7 @@ extern "C" void mc2_vk_vfx_native_batch_begin() { g_nativeBatch.begin(); }
 extern "C" int mc2_vk_vfx_native_batch_end() {
     if (!g_nativeBatch.open) return 0;
     g_nativeBatch.open = false;
+    { static unsigned s_b = 0; if (s_b++ < 20) mc2::fmt::print_err("[BEAMDBG] batch_end draws={:d} verts={:d} idx={:d} mvp={:d}\n", mc2::fmt::as_u32(g_nativeBatch.draws.size()), mc2::fmt::as_u32(g_nativeBatch.vertices.size()), mc2::fmt::as_u32(g_nativeBatch.indices.size()), mc2::fmt::as_u32(g_nativeBatch.hasMvp)); }
     if (g_nativeBatch.draws.empty() || !g_nativeBatch.hasMvp) return 0;
     return run_vfx(g_nativeBatch.vertices.data(), static_cast<uint32_t>(g_nativeBatch.vertices.size()), g_nativeBatch.draws.data(),
                    static_cast<uint32_t>(g_nativeBatch.draws.size()), g_nativeBatch.mvp, g_nativeBatch.hasCam ? g_nativeBatch.camRight : nullptr,
