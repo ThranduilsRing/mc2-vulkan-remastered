@@ -113,3 +113,14 @@ TEST_CASE("pilot mech chooser: Tab and Shift+Tab walk the own mechs") {
 	CHECK(pickSwitchMech(c, 5, 3, 1) == -1);
 	CHECK(pickSwitchMech(c, 5, 99, 1) == 3);                 // not piloting an eligible mech: first
 }
+
+TEST_CASE("pilot aim ray hits the nearest sphere, so a building in front of an enemy blocks it") {
+	const float eye[3] = {0, 0, 0}, dir[3] = {0, 1, 0};
+	const float hangar[3] = {0, 50, 0}, mech[3] = {0, 120, 0}, side[3] = {40, 50, 0}, behind[3] = {0, -30, 0};
+	const float th = raySphereHit(eye, dir, hangar, 20.0f), tm = raySphereHit(eye, dir, mech, 10.0f);
+	CHECK(th == doctest::Approx(30.0f));
+	CHECK(tm == doctest::Approx(110.0f));
+	CHECK(th < tm);                                          // the hangar is struck first
+	CHECK(raySphereHit(eye, dir, side, 20.0f) < 0.0f);       // beside the ray: a miss
+	CHECK(raySphereHit(eye, dir, behind, 20.0f) < 0.0f);     // behind the eye
+}
