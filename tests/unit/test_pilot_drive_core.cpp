@@ -57,12 +57,18 @@ TEST_CASE("pilot torso twist stays inside the limits") {
 	CHECK(s.torsoDeg == doctest::Approx(-60.0f));
 }
 
-TEST_CASE("pilot torso rides with the legs while turning") {
-	State t; Chassis c; Input in; in.turn = 1.0f;
-	const Output o = step(t, in, c, kDt);
-	CHECK(o.rotate > 0.0f);
-	CHECK(t.torsoDeg == doctest::Approx(0.0f));
-	CHECK(o.rotateTorso == doctest::Approx(0.0f));
+TEST_CASE("pilot aim heading stays put while the legs turn, until the twist limit drags it") {
+	State t; Chassis c; c.torsoYawLimitDeg = 30.0f; c.turnRateDegPerSec = 60.0f; Input in; in.turn = 1.0f;
+	float legs = 0.0f;   // world leg heading, +left
+	for (int i = 0; i < 10; ++i) {   // 10 ticks = 20 deg of leg turn: inside the limit
+		const Output o = step(t, in, c, kDt);
+		legs += o.rotate;
+		CHECK(legs + t.torsoDeg == doctest::Approx(0.0f).epsilon(1e-4));   // world aim heading unchanged
+	}
+	CHECK(legs > 15.0f);
+	for (int i = 0; i < 30; ++i) { const Output o = step(t, in, c, kDt); legs += o.rotate; }
+	CHECK(t.torsoDeg == doctest::Approx(-30.0f));   // at the limit
+	CHECK(legs + t.torsoDeg > 0.0f);                // the aim heading now moves with the legs
 }
 
 TEST_CASE("pilot aim pitch follows the pointer within its limit") {

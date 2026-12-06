@@ -107,7 +107,7 @@ inline Output step(State& s, const Input& in, const Chassis& c, float dt) {
 
 	float twist = clampf(in.twistKey + in.mouseX, -1.0f, 1.0f) * c.torsoYawRateDegPerSec * dt;
 	if (in.centerTorso) { const float maxStep = c.torsoYawRateDegPerSec * dt; twist = clampf(-s.torsoDeg, -maxStep, maxStep); }   // centring overrides twist input
-	float target = s.torsoDeg + twist;                     // the torso rides with the legs; only twist input moves it relative to them
+	float target = s.torsoDeg + twist - o.rotate;          // the aim heading is the mouse's alone: the legs swing under the torso, so a leg turn is cancelled in the relative torso angle (until the twist limit drags the aim along)
 	target = clampf(target, -c.torsoYawLimitDeg, c.torsoYawLimitDeg);
 	o.rotateTorso = target - s.torsoDeg;
 	s.torsoDeg = target;
