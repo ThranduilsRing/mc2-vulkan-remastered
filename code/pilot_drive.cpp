@@ -416,6 +416,8 @@ void drawRoster(ImDrawList* dl, const HudLayout& L, const BattleMech* me, float 
 
 }  // namespace
 
+float actualMps(BattleMech* m, float dt);
+
 int forcedSection() { return g.section; }
 bool enabled() { return mc2::gate::get<"MC2_PILOT_MODE">() || mc2::options::current().pilotMode; }
 bool isPossessed(const BattleMech* m) { return m && m == g.mech; }
