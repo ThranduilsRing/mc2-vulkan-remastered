@@ -125,17 +125,19 @@ vec4 ppcColor(uint pid) {
     float d = v_uv.y - 0.5;
     float window = 1.0 - smoothstep(0.38, 0.5, abs(d));
     float crackle = 0.55 + 0.9 * grainNoise(vec2(v_uv.x * 0.6, float(pid) * 3.0), 1.0);
-    vec3 tint = v_color.rgb, white = vec3(0.82, 0.93, 1.0);
+    vec3 blue = vec3(0.12, 0.42, 1.0), cyan = vec3(0.35, 0.9, 1.0), white = vec3(0.8, 0.95, 1.0);
     vec3 rgb; float a;
     if (pid == 5u) {
-        float c = exp(-(d * d) / (0.09 * 0.09)), g = exp(-(d * d) / (0.3 * 0.3));
-        rgb = white * c * 5.0 + vec3(0.25, 0.85, 1.0) * g * 2.6;
-        a = clamp(c * 0.8 + g * 0.3, 0.0, 1.0);
-        rgb *= crackle;
+        // thin bright jagged arc: white-cyan hairline in a short cyan halo
+        float c = exp(-(d * d) / (0.07 * 0.07)), g = exp(-(d * d) / (0.22 * 0.22));
+        rgb = (white * c * 2.2 + cyan * g * 0.9) * crackle;
+        a = clamp(c * 0.6 + g * 0.25, 0.0, 1.0);
     } else {
-        float c = exp(-(d * d) / (0.06 * 0.06)), m = exp(-(d * d) / (0.13 * 0.13)), g = exp(-(d * d) / (0.28 * 0.28));
-        rgb = white * c * 2.2 + tint * m * 4.0 * crackle + tint * g * 1.8;
-        a = clamp(c * 0.9 + m * 0.35 + g * 0.2, 0.0, 1.0);
+        // round tube: blue body with soft cylindrical falloff, a modest pale core line, no blown-out white
+        float cyl = sqrt(max(1.0 - (d * d) / (0.42 * 0.42), 0.0));
+        float c = exp(-(d * d) / (0.05 * 0.05)), g = exp(-(d * d) / (0.3 * 0.3));
+        rgb = blue * cyl * 3.0 * (0.8 + 0.4 * crackle) + cyan * g * 1.0 + white * c * 1.2;
+        a = clamp(cyl * 0.8 + c * 0.4, 0.0, 1.0);
     }
     float f = v_color.a * window;
     return beamFog(vec4(rgb * f, a * f));
