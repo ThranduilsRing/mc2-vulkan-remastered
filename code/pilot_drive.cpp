@@ -375,6 +375,38 @@ void drawCompass(ImDrawList* dl, const HudLayout& L, BattleMech* me, glm::vec2 h
 	}
 }
 
+// Top-left lance roster: one row per mech of the player's team: possession mark, mech name, pilot, a health bar, and a state tag.
+void drawRoster(ImDrawList* dl, const HudLayout& L, const BattleMech* me, float fs, ImU32 shadow) {
+	const HudRect& r = L.roster;
+	const float u = L.u, rowH = fs + 6.0f * u;
+	auto text = [&](ImVec2 p, ImU32 c, const char* s) { dl->AddText(ImGui::GetFont(), fs, ImVec2(p.x + 1, p.y + 1), shadow, s); dl->AddText(ImGui::GetFont(), fs, p, c, s); };
+	int row = 0;
+	for (int i = 0; i < ObjectManager->numMechs && row < 8; ++i) {
+		BattleMech* m = ObjectManager->getMech(i);
+		if (!m || !Team::home || m->getTeamId() != Team::home->getId()) continue;
+		const float y = r.y + row * rowH;
+		float cur = 0.0f, mx = 0.0f;
+		for (int a = 0; a < NUM_MECH_ARMOR_LOCATIONS; ++a) { cur += m->armor[a].curArmor; mx += static_cast<float>(m->armor[a].maxArmor); }
+		for (int b = 0; b < NUM_BODY_LOCATIONS; ++b) { cur += m->body[b].curInternalStructure; mx += static_cast<float>(m->body[b].maxInternalStructure); }
+		const float hf = mx > 0.0f ? std::clamp(cur / mx, 0.0f, 1.0f) : 0.0f;
+		MechWarriorPtr pl = m->getPilot();
+		const bool ejected = pl && pl->hasEjected(), dead = m->isDestroyed(), down = m->isDisabled();
+		const ImU32 tc = (dead || ejected) ? IM_COL32(150, 90, 90, 230) : (m == me) ? IM_COL32(150, 255, 170, 245) : IM_COL32(220, 235, 225, 235);
+		dl->AddRectFilled(ImVec2(r.x - 6.0f * u, y - 1.0f * u), ImVec2(r.x + r.w, y + rowH - 3.0f * u), IM_COL32(0, 0, 0, 105));
+		char buf[64];
+		std::snprintf(buf, sizeof buf, "%s%.10s", m == me ? "> " : "  ", m->getVariantName() ? m->getVariantName() : "MECH");
+		text(ImVec2(r.x, y), tc, buf);
+		std::snprintf(buf, sizeof buf, "%.14s", pl && pl->getName() ? pl->getName() : "");
+		text(ImVec2(r.x + 100.0f * u, y), tc, buf);
+		const float bx = r.x + 215.0f * u, bw = 60.0f * u;
+		dl->AddRectFilled(ImVec2(bx, y + 4.0f * u), ImVec2(bx + bw, y + rowH - 7.0f * u), IM_COL32(0, 0, 0, 170));
+		dl->AddRectFilled(ImVec2(bx, y + 4.0f * u), ImVec2(bx + bw * hf, y + rowH - 7.0f * u), hf > 0.6f ? IM_COL32(90, 215, 120, 230) : hf > 0.3f ? IM_COL32(240, 170, 50, 230) : IM_COL32(235, 55, 45, 230));
+		const char* st = dead ? "DEAD" : ejected ? "EJECTED" : down ? "DOWN" : "";
+		text(ImVec2(bx + bw + 6.0f * u, y), IM_COL32(255, 120, 100, 235), st);
+		++row;
+	}
+}
+
 }  // namespace
 
 int forcedSection() { return g.section; }
@@ -725,6 +757,8 @@ void drawHud() {
 		GameObjectPtr shown = g.lockTarget ? g.lockTarget : g.aimTarget;
 		HudLayout Lo = L; Lo.ownDoll.x += vp->Pos.x; Lo.ownDoll.y += vp->Pos.y;
 		drawOwnPanel(dl, Lo, g.mech, fs, shadow);
+		HudLayout Lr = L; Lr.roster.x += vp->Pos.x; Lr.roster.y += vp->Pos.y;
+		drawRoster(dl, Lr, g.mech, fs, shadow);
 		HudLayout Lc = L; Lc.compass.x += vp->Pos.x; Lc.compass.y += vp->Pos.y;
 		drawCompass(dl, Lc, g.mech, torsoHeading(g.mech), g.lockTarget, fs, shadow);
 		drawTargetPanel(dl, Lp, shown, g.lockTarget ? g.lockMeters : g.aimMeters, g.lockTarget != nullptr, fs, shadow);
