@@ -34,6 +34,7 @@ def main() -> int:
     ap.add_argument("--bookmarks", type=Path, default=Path("tests/visual/bookmarks/mc2_01.json"), help="only needed by the env builder")
     ap.add_argument("--size", default="")
     ap.add_argument("--classic-assets", action="store_true")
+    ap.add_argument("--run-seconds", type=float, default=0.0, help="keep the game running this long after the mission starts even when the PNGs are done (events keep logging)")
     ap.add_argument("--budget", type=int, default=240)
     ap.add_argument("--env", action="append", default=[], help="extra KEY=VAL declared into the engine env")
     a = ap.parse_args()
@@ -74,7 +75,7 @@ def main() -> int:
         while time.time() < deadline and proc.poll() is None:
             if ready is None and rvc._mission_started(log):
                 ready, deadline = time.time(), time.time() + a.budget
-            if len(list(out.glob("seq_*.png"))) >= a.frames + 1:
+            if len(list(out.glob("seq_*.png"))) >= a.frames + 1 and (ready is not None and time.time() - ready >= a.run_seconds):
                 time.sleep(2)
                 done = True
                 break
