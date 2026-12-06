@@ -999,6 +999,7 @@ bool VulkanContext::init(bool wantPresent) {
         dc.sampledImageNonUniform = en12.shaderSampledImageArrayNonUniformIndexing; dc.bufferDeviceAddress = en12.bufferDeviceAddress;
         dc.partiallyBound = en12.descriptorBindingPartiallyBound; dc.updateAfterBindSampled = en12.descriptorBindingSampledImageUpdateAfterBind;
         dc.depthClamp = enableFeatures.features.depthClamp; dc.fillModeNonSolid = enableFeatures.features.fillModeNonSolid; dc.independentBlend = enableFeatures.features.independentBlend;
+        if (mc2::gate::get<"MC2_BG_PIPELINE_TEST_NO_RT">()) dc.rayQuery = false;   // test hook: judge recipes as on a device without ray query
         mc2vk::warm::setDeviceCaps(phys_, dc);
     }
     if (mc2_diag::tagRequested("VK_EXT")) extSelfTest(device_, phys_, extSel_);

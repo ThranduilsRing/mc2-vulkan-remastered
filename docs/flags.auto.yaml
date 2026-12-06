@@ -3,9 +3,9 @@
 # Where each gate is read, what the smoke runner forwards and what tier1_env_vars.md says are not here: ask
 # tools/repo_intel (env_var, gate_status), which scan the sources.
 generator_version: "3.0.0"
-gate_count: 413
+gate_count: 414
 registry_entry_count: 120
-verified_count: 399
+verified_count: 400
 flags:
   - name: MC2_ABL_ARG_GUARD
     kind: Bool
@@ -109,6 +109,14 @@ flags:
     owner: gameos
     retire_by: 2027-03-31
     doc: "Kill switch: =0 stops the background workers that replay last run's pipelines into the Vulkan pipeline cache at startup (mission load then compiles inline)."
+    smoke_passthrough: true
+    verified: true
+  - name: MC2_BG_PIPELINE_TEST_NO_RT
+    kind: Bool
+    default: false
+    rule: Std
+    owner: gameos
+    doc: "Test hook: the pipeline warm-up judges recipes as on a device without ray query (RT recipes are dropped, nothing else changes)."
     smoke_passthrough: true
     verified: true
   - name: MC2_BLDG_TYPE_ANIM_STATIC_ELIGIBLE
