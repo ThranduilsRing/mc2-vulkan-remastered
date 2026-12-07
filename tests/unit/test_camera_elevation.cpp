@@ -115,10 +115,16 @@ TEST_CASE("scripted cinematic focus never sinks below the terrain") {
 TEST_CASE("CameraElevation/scripted cut opens on the altitude the shot holds; a held shot is not a cut") {
     using mc2cam::ViewPose;
     const ViewPose held{-5249.0f, -1456.0f, 10.0f, -138.4f}, other{-5144.0f, -1881.6f, 10.0f, -167.6f};
+    CHECK(mc2cam::movesView(other, held));
+    CHECK_FALSE(mc2cam::movesView(held, held));
+    CHECK_FALSE(mc2cam::movesView({0, 0, 0, 20.0f}, {0.5f, 0, 0, 20.0f}));          // tracking drift is not a cut
+    CHECK(mc2cam::movesView({0, 0, 0, 20.0f}, {0, 2.0f, 0, 20.0f}));                 // a focus move alone is
+    CHECK_FALSE(mc2cam::movesView({0, 0, 0, 20.0f}, {0, 0, 0, -340.0f}));            // yaw compares on the circle
+    CHECK(mc2cam::movesView({0, 0, 0, 20.0f}, {0, 0, 0.02f, 20.0f}));
     for (float desired : {600.0f, 300.0f, 1500.0f}) {
-        // The cut: inside the movie a new view after a settled shot, with any scripted altitude and momentum.
+        // The cut: a new view after a settled shot, with any scripted altitude and momentum.
         float velocity = 100.0f;
-        float altitude = mc2cam::scriptedAltitude(60.0f, desired, velocity, other, held, true);
+        float altitude = mc2cam::scriptedAltitude(60.0f, desired, velocity, mc2cam::movesView(other, held));
         CHECK(altitude == desired);
         CHECK(velocity == 0.0f);
         for (int frame = 0; frame < 30; ++frame) {
@@ -127,14 +133,10 @@ TEST_CASE("CameraElevation/scripted cut opens on the altitude the shot holds; a 
             CHECK(altitude == doctest::Approx(previous).epsilon(0.00001));
         }
     }
-    // Not a cut: the same pose again (a shot the script re-applies every frame) and the pose that opens the movie, set before
-    // movie mode. Both keep their scripted altitude and momentum.
+    // Not a cut: the same pose again (a shot the script re-applies every frame) keeps its scripted altitude and momentum.
     float velocity = 100.0f;
-    CHECK(mc2cam::scriptedAltitude(1200.0f, 600.0f, velocity, held, held, true) == 1200.0f);
-    CHECK(mc2cam::scriptedAltitude(1200.0f, 600.0f, velocity, other, held, false) == 1200.0f);
+    CHECK(mc2cam::scriptedAltitude(1200.0f, 600.0f, velocity, mc2cam::movesView(held, held)) == 1200.0f);
     CHECK(velocity == 100.0f);
-    CHECK_FALSE(mc2cam::movesView({0, 0, 0, 20.0f}, {0, 0, 0, -340.0f}));   // yaw compares on the circle
-    CHECK(mc2cam::movesView({0, 0, 0, 20.0f}, {0, 0, 0, 21.0f}));
     // An input zoom (no scripted set) still eases: its first step is partial.
     float altitude = 1500.0f, zoomVelocity = 0;
     const float next = mc2cam::easeElevation(altitude, 600.0f, zoomVelocity, 1.0f / 30, 60, 6000);

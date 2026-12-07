@@ -314,7 +314,7 @@ class Camera
 		float                   altitudeVelocity = 0.0f, altitudeLast = 0.0f;
 		float                   pitchGoal = 0.0f, pitchVelocity = 0.0f, pitchLast = 0.0f;
 		bool                    pitchActive = false;
-		mc2cam::ViewPose        viewedPose = {};	// the pose the last update() rendered: a scripted set that moves the view off it is a cut
+		bool                    scriptedFocusMoved = false;	// a scripted setPosition moved the focus in the current command batch
 
 		// [MOUSE-ANCHORED-ZOOM-1 v2] eased zoom-anchor state (see beginZoomAnchor / update()).
 		bool					zoomAnchorActive = false;
@@ -1758,14 +1758,23 @@ class Camera
 			newScaleFactor = 1.0f - ((cameraAltitude - AltitudeMinimum) / testMax);
 		}
 		
-		// A scripted SetCameraRotation. setRotation keeps writing the altitude the capture and editor restores rely on. Inside a
-		// movie a set that moves the view is a cut and opens on the altitude it holds (mc2cam::scriptedAltitude); the pose that
-		// opens the movie is set before SetMovieMode runs and is not a cut (a script may re-apply it as a held shot).
+		// A scripted SetCameraPosition / SetCameraRotation. A set that changes the focus or the rotation from what the camera has is
+		// a cut, and a cut is not a zoom: it opens on the altitude it holds (mc2cam::scriptedAltitude). setRotation itself keeps
+		// writing the altitude the capture and editor restores rely on; re-applying the pose (a held shot) changes nothing.
+		void setScriptedPosition (glm::vec3 pos)
+		{
+			scriptedFocusMoved = mc2cam::movesView({pos.x, pos.y, projectionAngle, cameraRotation},
+				{position.x, position.y, projectionAngle, cameraRotation});
+			setPosition(pos, false);
+		}
+
 		void setScriptedRotation (glm::vec3 rot)
 		{
+			const bool cut = scriptedFocusMoved || mc2cam::movesView({position.x, position.y, rot.x, rot.y},
+				{position.x, position.y, projectionAngle, cameraRotation});
+			scriptedFocusMoved = false;
 			setRotation(rot);
-			cameraAltitude = mc2cam::scriptedAltitude(cameraAltitude, cameraAltitudeDesired, altitudeVelocity,
-				{position.x, position.y, projectionAngle, cameraRotation}, viewedPose, inMovieMode);
+			cameraAltitude = mc2cam::scriptedAltitude(cameraAltitude, cameraAltitudeDesired, altitudeVelocity, cut);
 		}
 
 		// VK-FIRST-BOOKMARK-POSE-1 (ported for CAMERA-PARK-1): neutralize every

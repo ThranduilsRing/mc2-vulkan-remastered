@@ -285,7 +285,7 @@ void execSetCameraPosition(void) {
 	result.z = camPos[2];
 	
  	if (eye)
-		eyeDefer([=] { if (eye) eye->setPosition(result,false); });
+		eyeDefer([=] { if (eye) eye->setScriptedPosition(result); });
 }
 
 void execSetCameraGoalPosition (void) {
