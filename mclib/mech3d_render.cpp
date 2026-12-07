@@ -908,10 +908,8 @@ long Mech3DAppearance::render (long depthFixup)
 					glm::quat effectRot;
 					effectRot = mc2::math::quatFromEuler(mc2::math::Euler(JUMP_PITCH * DEGREES_TO_RADS,rotation * DEGREES_TO_RADS,0.0f));
 					localToWorld = mc2::math::multiply(gosFX::Effect_Against_Motion, effectRot);
-					// Pilot views draw the jet flame a tad smaller (1 elsewhere). The scale goes on the rotation-only matrix: this codebase multiplies row
-					// vectors (mclib/math/mc2_xform.h), so a scale on the composed matrix (glm::scale) also scaled the node's world position and the
-					// flame was drawn hundreds of metres from the mech.
-					localToWorld = glm::scale(localToWorld, glm::vec3(g_pilotJumpFlameScale));
+					// Scale the flame before attaching it to the node so its world position is preserved.
+					localToWorld = mc2::math::scaleColumns(localToWorld, glm::vec3(g_pilotJumpFlameScale));
 					localResult = localToWorld * shapeOrigin;
 					static bool s_jetLogged = false;   // one line per run: which gosFX classes the jet flame is made of
 					if (!s_jetLogged && g_pilotJumpFlameScale != 1.0f) {
