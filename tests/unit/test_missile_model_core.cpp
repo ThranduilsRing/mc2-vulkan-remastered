@@ -83,7 +83,7 @@ TEST_CASE("missile model: ripple fire spaces the launches and the last rocket la
             CHECK(std::abs(r[i].flight - in.flight * (1.0f - step * r[i].index)) < 1e-5f);
         }
     }
-    CHECK(launched[0] == 0); CHECK(launched[1] > 0); CHECK(launched[20] > 0);
+    CHECK(launched[0] == 1);   // the launch instant: the bolt is still in the launcher CHECK(launched[1] > 0); CHECK(launched[20] > 0);
     in.flight = 0.5f;                                                                // a close shot: the ripple compresses
     CHECK(mm::rippleStep(in, 20) * 19.0f <= 0.7f + 1e-6f);
     in.flight = 0.0f;

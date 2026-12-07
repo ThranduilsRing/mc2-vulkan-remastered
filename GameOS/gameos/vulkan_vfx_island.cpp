@@ -143,7 +143,7 @@ constexpr uint32_t kSpritePagesPerPool = 64;   // sprite pages per pool of the d
 // Give each call its own command buffer and descriptors: sharing the last slot makes
 // the fourth call wait for the third call's same-frame GPU submission to retire.
 constexpr uint32_t kVfxCallsPerFrame = 4;
-int g_mmNoDepth = 0;   // TEMP diag
+int g_mmNoDepth = std::getenv("MC2_MMDIAG_NODEPTH") ? 1 : 0;   // TEMP diag
 constexpr uint32_t kVfxSlots = mc2vk::kMaxFramesInFlight * kVfxCallsPerFrame;
 
 // Sprite pages borrow generation identities from shared residency. Only descriptor pairs live here; they stay until mission unload
@@ -595,7 +595,7 @@ bool init_island(VfxIsland* s, int w, int h) {
         s->indexed = mc2vk::profile::featureEnabled(ctx.profile(), "shaderSampledImageArrayNonUniformIndexing") &&
             props.limits.maxPerStageDescriptorSamplers >= kSpritePagesPerPool + 7 &&
             props.limits.maxPerStageDescriptorSampledImages >= kSpritePagesPerPool + 7;
-        if (!s->indexed && !ensure_plain_pipes(s)) { setFallback("pipeline_create_failed"); return false; }   // the non-indexed set draws every call here
+        if ((!s->indexed || std::getenv("MC2_MMDIAG_EAGER")) && !ensure_plain_pipes(s)) { setFallback("pipeline_create_failed"); return false; }   // TEMP diag knob
         if (s->indexed) {
             s->indexedVert = mc2vk::OwnedShaderModule(s->device, load_spv(s->device, spv_dir() + "vfx_indexed.vert.spv"));
             s->indexedFrag = mc2vk::OwnedShaderModule(s->device, load_spv(s->device, spv_dir() + "vfx_indexed.frag.spv"));

@@ -233,6 +233,8 @@ void WeaponBolt::drawPacket (const mc2::render_view::FxPacket& view, const mc2::
 				const auto tri = [&](unsigned short a, unsigned short b, unsigned short c) { idx.insert(idx.end(), {a, b, c}); };
 				// Island blend recipes: 0 alpha, 2 additive (ONE/ONE), 3 opaque with depth write.
 				const auto submit = [&](int blend) {
+					static const bool mmAlpha = std::getenv("MC2_MMDIAG_ALPHA") != nullptr;   // TEMP diag
+					if (mmAlpha) blend = blend == 0 ? 0 : 1;
 					if (!idx.empty())
 						gos_tube_ribbon_enqueue(pos.data(), col.data(), uvs.data(), static_cast<unsigned>(pos.size() / 3),
 						                        idx.data(), static_cast<unsigned>(idx.size()), 0, blend);
