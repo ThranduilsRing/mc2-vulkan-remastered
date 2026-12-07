@@ -602,6 +602,8 @@ long Camera::update (void)
 		}
 	}
 
+	scriptedFocusMoved = false;
+
 	return NO_ERR;
 }
 
