@@ -65,7 +65,21 @@ def geometry(source, target, prefix, edge_limit, cache_dir):
     for accessor in doc["accessors"]:
         accessor["bufferView"] = views[accessor["bufferView"]]
     write_glb(target, doc, packed)
-    return files
+    def image_path(texture):
+        return doc["images"][doc["textures"][texture["index"]]["source"]]["uri"]
+
+    slots = []
+    for i, material in enumerate(doc["materials"]):
+        mask = material.get("alphaMode") == "MASK"
+        slot = dict(slot=i, reviewed=True, doubleSided=material.get("doubleSided", False),
+                    alphaMode="MASK" if mask else "OPAQUE", alphaCutoff=material.get("alphaCutoff", .5),
+                    roughness=.84, albedo=image_path(material["pbrMetallicRoughness"]["baseColorTexture"]))
+        slot["class"] = "dielectric" if mask else "wood"
+        if "normalTexture" in material:
+            normal = material["normalTexture"]
+            slot.update(normal=image_path(normal), normalStrength=normal.get("scale", 1))
+        slots.append(slot)
+    return files, slots
 
 
 def cook(sources, output, cache_dir=None):
@@ -75,6 +89,7 @@ def cook(sources, output, cache_dir=None):
     output.mkdir(parents=True, exist_ok=True)
     variants = {}
     totals = {}
+    models = []
     for source in sorted(map(Path, sources)):
         measured = budget.verify(source)
         species, seed = (measured["preset"][key] for key in ("species", "seed"))
@@ -88,7 +103,9 @@ def cook(sources, output, cache_dir=None):
                 raise ValueError(f"{variant} LOD{tier}: {triangles} triangles exceed the tier budget")
             stem = f"tm_{variant}_l{tier}"
             mesh = output / f"{stem}.glb"
-            entries = geometry(source / f"lod{tier}.glb", mesh, stem, EDGES[tier], cache_dir)
+            entries, slots = geometry(source / f"lod{tier}.glb", mesh, stem, EDGES[tier], cache_dir)
+            models.append(dict(type="model", replaces=f"tree:{variant}_l{tier}", renderOnly=True,
+                               fallback="stock", source=mesh.name, materials=dict(version=2, slots=slots)))
             for path, meta in [*entries, (mesh, {"triangles": triangles})]:
                 data = path.read_bytes()
                 files[path.name] = dict(meta, bytes=len(data), sha256=hashlib.sha256(data).hexdigest())
@@ -96,13 +113,17 @@ def cook(sources, output, cache_dir=None):
         totals[species] = totals.get(species, 0) + sum(row["bytes"] for row in files.values())
         if totals[species] > SPECIES_BYTES:
             raise ValueError(f"{species}: {totals[species]} bytes exceed {SPECIES_BYTES}")
-    record = {"schema_version": 1, "variants": variants, "asset_bytes": sum(totals.values())}
+    models_bytes = (json.dumps({"overrides": models}, sort_keys=True, indent=2) + "\n").encode()
+    record = {"schema_version": 1, "variants": variants, "asset_bytes": sum(totals.values()),
+              "models_sha256": hashlib.sha256(models_bytes).hexdigest()}
     document = (json.dumps(record, indent=2, sort_keys=True) + "\n").encode("utf-8")
-    if record["asset_bytes"] + len(document) >= PACK_BYTES:
+    if record["asset_bytes"] + len(document) + len(models_bytes) >= PACK_BYTES:
         raise ValueError(f"Tree pack exceeds {PACK_BYTES} bytes")
     (output / "manifest.json").write_bytes(document)
+    (output / "models.json").write_bytes(models_bytes)
     hashes = {name: row["sha256"] for variant in variants.values() for name, row in variant["files"].items()}
     hashes["manifest.json"] = hashlib.sha256(document).hexdigest()
+    hashes["models.json"] = record["models_sha256"]
     (output / "SHA256SUMS").write_bytes("".join(f"{sha}  {name}\n" for name, sha in sorted(hashes.items())).encode())
     return record
 

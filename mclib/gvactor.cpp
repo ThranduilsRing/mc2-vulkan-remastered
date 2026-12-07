@@ -28,7 +28,7 @@
 #include <unordered_map>
 #include "vfs.h"
 
-void LoadOverrideRenderShapeTextures(TG_TypeMultiShape* shape);
+void LoadOverrideRenderShapeTextures(TG_TypeMultiShape* shape, const char* cookedRoot);
 
 static bool textureOrKtxSidecarExists(mc2::czstring tgaPath);
 
@@ -221,7 +221,7 @@ void GVAppearanceType::init (mc2::czstring fileName)
 					&& shape->GetNumShapes() > 0;
 			} catch (...) { complete = false; }
 			if (complete) {
-				LoadOverrideRenderShapeTextures(shape.get());
+				LoadOverrideRenderShapeTextures(shape.get(), nullptr);
 				renderLods[i] = std::move(shape);
 				renderLodDistance[i] = i == 0 ? 0 : ov->lods[i-1].distance;
 			}

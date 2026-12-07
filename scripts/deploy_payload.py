@@ -2022,6 +2022,19 @@ def enumerate_payload(src_root, build_dir, exe_name, pdb_name,
             fail(f"game data payload missing in source: {p}")
         items.append((p, rel, "support"))
 
+    # Optional locally cooked tree art. Keep it out of the stock data and seed.
+    if tree_pack := os.environ.get("MC2_TREE_MAKER_PACK"):
+        pack = Path(tree_pack)
+        manifest = json.loads((pack / "manifest.json").read_text(encoding="utf-8"))
+        assets = {name: row["sha256"] for v in manifest["variants"].values() for name, row in v["files"].items()}
+        assets["models.json"] = manifest["models_sha256"]
+        for name, digest in sorted(assets.items()):
+            if Path(name).name != name or sha256_file(pack / name) != digest:
+                fail(f"tree maker payload hash or path mismatch: {name}")
+            items.append((str(pack / name), f"data/tree_maker/{name}", "support"))
+        items.append((str(pack / "manifest.json"), "data/tree_maker/manifest.json", "support"))
+        items.append((os.path.join(src_root, "data/tree_maker/mapping.json"), "data/tree_maker/mapping.json", "support"))
+
     for path in sorted((Path(src_root) / "data/art").glob("mc2_component_*.tga")):
         items.append((str(path), path.relative_to(src_root).as_posix(), "support"))
     # MENU-PLANET-MODERN-1: main-menu backdrop (hi-res tiles + the fit that places them).
