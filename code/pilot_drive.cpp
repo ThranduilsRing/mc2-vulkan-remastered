@@ -1079,7 +1079,7 @@ static std::vector<camera::Blocker> chaseBlockers(camera::Vec3 anchor, float wup
 	const float reach = camera::kArmLengthM + 2.0f * kMechSphereMeters;
 	static camera::Vec3 s_loggedAt{1.0e9f, 0.0f, 0.0f};
 	const bool log = std::fabs(anchor.x - s_loggedAt.x) > 30.0f || std::fabs(anchor.y - s_loggedAt.y) > 30.0f;
-	auto near = [&](const glm::vec3& p, float rM) {
+	auto inReach = [&](const glm::vec3& p, float rM) {
 		const float dx = p.x / wupm - anchor.x, dy = p.y / wupm - anchor.y;
 		return dx * dx + dy * dy < (reach + rM) * (reach + rM);
 	};
@@ -1087,7 +1087,7 @@ static std::vector<camera::Blocker> chaseBlockers(camera::Vec3 anchor, float wup
 		if (!o || o->isDestroyed()) return;
 		const glm::vec3 p = o->getPosition();
 		const float r = std::clamp(o->getExtentRadius(), 2.0f * wupm, 60.0f * wupm) / wupm;
-		if (!near(p, r)) return;
+		if (!inReach(p, r)) return;
 		auto* ba = dynamic_cast<BldgAppearance*>(o->getAppearance());
 		const float top = ba ? (ba->getTopZ() - p.z) / wupm : 0.0f;
 		if (top > 1.0f) bs.push_back({{p.x / wupm, p.y / wupm, p.z / wupm}, r, top});
@@ -1103,7 +1103,7 @@ static std::vector<camera::Blocker> chaseBlockers(camera::Vec3 anchor, float wup
 		float top = 0.0f, radius = 0.0f;
 		if (cls == TREE || cls == TREEBUILDING) treeBoundsM(o, top, radius);
 		if (top <= 0.0f || radius <= 0.0f) { structure(o); continue; }
-		if (!near(p, radius)) continue;
+		if (!inReach(p, radius)) continue;
 		const float x = p.x / wupm, y = p.y / wupm, z = p.z / wupm, leafy = std::clamp(0.5f * radius, 2.5f, 0.4f * top);
 		bs.push_back({{x, y, z}, 1.0f, top - leafy});                                                 // trunk
 		bs.push_back({{x, y, z + top - leafy}, radius, leafy});                                        // leafy top
