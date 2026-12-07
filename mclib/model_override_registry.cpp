@@ -346,7 +346,7 @@ std::array<const ModelOverrideRecord*, 4> ModelOverrideRegistry::resolveTreeMake
             try {
                 mapping = json::parse(file).get<decltype(mapping)>();
             } catch (const json::exception& error) {
-                mc2::fmt::print_err("[TREE_MAKER] mapping rejected: {}\n", error.what());
+                mc2::fmt::print_err("[MODOVERRIDE] tree maker mapping rejected: {}\n", mc2::fmt::safe(error.what()));
             }
         }
     };
@@ -356,8 +356,10 @@ std::array<const ModelOverrideRecord*, 4> ModelOverrideRegistry::resolveTreeMake
     auto it = pack.mapping.find(name);
     if (it == pack.mapping.end()) it = pack.mapping.find(mesh);
     if (it == pack.mapping.end()) it = pack.mapping.find("*");
-    if (it == pack.mapping.end() || it->second.empty()) return {};
-    const std::string prefix = it->second + "_";
+    if (it == pack.mapping.end()) return {};
+    const auto& [mappedName, species] = *it;
+    if (species.empty()) return {};
+    const std::string prefix = species + "_";
     std::vector<std::string_view> variants;
     for (const auto& r : pack.models.records_) {
         const std::string_view key = r.appearanceName;

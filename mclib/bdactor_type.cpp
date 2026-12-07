@@ -100,7 +100,8 @@ static bool importOverrideRenderShape(const ModelOverrideRecord& ov, std::string
 		                                      /*bakeNodeTransforms=*/true);
 		if (r == 0 && shape->GetNumShapes() > 0)
 		{
-			LoadOverrideRenderShapeTextures(shape, ov.manifestDir == "data/tree_maker" ? ov.manifestDir.c_str() : nullptr);
+			const std::string_view root = ov.manifestDir;
+			LoadOverrideRenderShapeTextures(shape, root == "data/tree_maker" ? root : std::string_view{});
 			return true;
 		}
 		mc2::fmt::print_err("[MODOVERRIDE] staticProp '{}' {}: import failed ({}), using stock render\n",
@@ -826,7 +827,8 @@ void TreeAppearanceType::init (mc2::czstring fileName)
 					renderLodDistance[lod] = 400.0f * static_cast<float>(lod);
 				}
 				treeRenderShapeLodCount = static_cast<long>(shapes.size());
-				mc2::fmt::print_err("[TREE_MAKER] {} -> {} (four LODs)\n", treeBaseName, maker[0]->appearanceName);
+				if (mc2_diag::tagRequested("TREE_MAKER"))
+					mc2::fmt::print_err("[TREE_MAKER] {} -> {} (four LODs)\n", treeBaseName, maker[0]->appearanceName);
 			}
 		}
 		if (!treeRenderShapeLodCount && ov)
