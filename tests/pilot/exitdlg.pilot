@@ -15,7 +15,7 @@ key Escape
 wait 20
 move 703 248
 wait 12
-click 703 248
+uicmd press pause.EXIT
 wait 50
 move 372 346
 wait 15
