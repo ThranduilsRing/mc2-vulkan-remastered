@@ -32,7 +32,7 @@ import release_packer  # noqa: E402
 # Generated for every cut from the real parts, or supplied by the new paks.
 SKIP_BASE = {"install.txt", "release_readme.md", "paks/loose.mc2pak", "paks/stock.mc2pak", "paks/pack-manifest.json"}
 CATALOGUE = "mods/.release-campaigns.json"
-REPO_DATA_OVERLAY = ("data/defs/ui/packages/default/game/mcl_gamerules.fit",)
+REPO_DATA_ROOTS = ("data/",)   # repo-tracked trees the full cut ships verbatim; the previous zips carry their old copy
 PAK_FILES = ("loose.mc2pak", "stock.mc2pak")
 
 
@@ -68,6 +68,35 @@ def sha256(path: Path) -> str:
     return digest.hexdigest()
 
 
+def repo_data_changes(repo: Path, prior_commit: str) -> tuple[list[str], list[str]]:
+    """(changed-or-added, deleted) repo paths under REPO_DATA_ROOTS between prior_commit and HEAD (renames count as delete + add)."""
+    import subprocess
+    out = subprocess.run(["git", "-C", str(repo), "diff", "--name-status", "--no-renames", "-z", f"{prior_commit}..HEAD", "--",
+                          *[root.rstrip("/") for root in REPO_DATA_ROOTS]],
+                         check=True, capture_output=True).stdout.decode("utf-8").split("\0")
+    changed, deleted = [], []
+    for status, name in zip(out[0::2], out[1::2]):
+        (deleted if status.startswith("D") else changed).append(name)
+    return sorted(changed), sorted(deleted)
+
+
+def overlay_repo_data(lane: Path, repo: Path, changed: list[str], deleted: list[str]) -> None:
+    for name in changed:
+        source = repo / name
+        if not source.is_file():
+            raise SystemExit(f"[incremental] FAIL: {name} changed since the previous release but is missing from the worktree")
+        target = lane / name
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(source, target)
+    for name in deleted:
+        (lane / name).unlink(missing_ok=True)
+    print(f"[incremental] repo data overlaid on the previous release: {len(changed)} changed, {len(deleted)} deleted", flush=True)
+    for name in changed:
+        print(f"[incremental]   overlay {name}", flush=True)
+    for name in deleted:
+        print(f"[incremental]   removed {name}", flush=True)
+
+
 def cmd_lane(args) -> int:
     zips = sorted(args.prior.glob("*.zip"))
     if not zips:
@@ -93,12 +122,10 @@ def cmd_lane(args) -> int:
     shutil.copytree(args.engine / "shaders", shaders)
     if (args.engine / "Mission Editor.exe").is_file():
         shutil.copyfile(args.engine / "Mission Editor.exe", args.lane / "Mission Editor.exe")
-    # Data files that change between patch releases and are tracked in the repo: the previous zips carry the old copy, so the
-    # release commit's copy goes over it (an unlisted changed file would silently ship stale).
-    for name in REPO_DATA_OVERLAY:
-        target = args.lane / name
-        target.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copyfile(REPO / name, target)
+    # Every repo data file changed since the previous release commit goes over the previous zips' copy (a changed file left out
+    # would silently ship stale); a file deleted since then is removed from the lane.
+    changed, deleted = repo_data_changes(REPO, args.prior_commit)
+    overlay_repo_data(args.lane, REPO, changed, deleted)
     models = args.lane / "data/model_overrides"
     models.mkdir(parents=True, exist_ok=True)
     print(f"[incremental] lane {args.lane} campaigns {args.camp}")
@@ -255,6 +282,7 @@ def main() -> int:
     lane.add_argument("--engine", type=Path, required=True)
     lane.add_argument("--lane", type=Path, required=True)
     lane.add_argument("--camp", type=Path, required=True)
+    lane.add_argument("--prior-commit", required=True, help="repo commit the previous release was cut from (data changed since it is overlaid)")
     content = sub.add_parser("content")
     content.add_argument("--lane", type=Path, required=True)
     content.add_argument("--camp", type=Path, required=True)
