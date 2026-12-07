@@ -1,0 +1,28 @@
+# Lock proof: possess at the mission 1 start; one enemy clone 30 m ahead on the aim ray (tests/pilot/lock_commands.txt).
+# B = missile group (Streak SRM, lock required), SPACE = group 1 (Large Laser + MG, no lock needed).
+wait 330
+keydown F8
+wait 2
+keyup F8
+wait 20
+# before the lock (dwell started at possess): laser fires, Streak refused (NO LOCK)
+keydown B
+keydown SPACE
+wait 6
+keyup B
+keyup SPACE
+wait 40
+# locked by now: Streak fires with the lock
+keydown B
+wait 6
+keyup B
+wait 40
+# reticle leaves the target: lock must drop
+move 400 300
+wait 2
+move 560 300
+wait 40
+keydown B
+wait 6
+keyup B
+wait 60
