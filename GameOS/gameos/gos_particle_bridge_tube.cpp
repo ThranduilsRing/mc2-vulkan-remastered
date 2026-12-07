@@ -116,6 +116,9 @@ extern "C" void gos_tube_ribbon_flush_deferred() {
     if (g_mmDiagMissile > 0) { static int c = 0; if (c++ < 40) { size_t mr = 0, mv = 0, other = 0; int bl[6] = {}; for (const auto& r : ribbons) { if (r.mlrHandle == 0 && r.numVerts >= 20) { ++mr; mv += r.numVerts; ++bl[std::clamp(r.blendMode, 0, 5)]; } else ++other; }
         std::fprintf(stderr, "[MMDIAG] flush ribbons=%zu missileRecs=%zu missileVerts=%zu other=%zu blends=%d,%d,%d,%d,%d,%d outVerts=%zu outDraws=%zu mvp=%d pp=%d batchOpen=%d reject=%d\n",
             ribbons.size(), mr, mv, other, bl[0], bl[1], bl[2], bl[3], bl[4], bl[5], vertices.size(), draws.size(), gos_GetTerrainMVPMat4() != nullptr, getGosPostProcess() != nullptr, g_mmBatchOpen, g_mmReject);
-        std::fprintf(stderr, "[MMDIAG]   recs:"); for (size_t i = 0; i < ribbons.size() && i < 10; ++i) std::fprintf(stderr, " (v=%u i=%u h=%u b=%d)", ribbons[i].numVerts, ribbons[i].numIndices, ribbons[i].mlrHandle, ribbons[i].blendMode); std::fprintf(stderr, "\n"); } }
+        std::fprintf(stderr, "[MMDIAG]   recs:"); for (size_t i = 0; i < ribbons.size() && i < 10; ++i) std::fprintf(stderr, " (v=%u i=%u h=%u b=%d)", ribbons[i].numVerts, ribbons[i].numIndices, ribbons[i].mlrHandle, ribbons[i].blendMode); std::fprintf(stderr, "\n"); }
+        for (const auto& r : ribbons) if (r.mlrHandle == 0 && r.numVerts >= 20) { const float* v = ribbonFloats.data() + r.floatAt; const float* m = gos_GetTerrainMVPMat4();
+            if (m) { float rd[4] = {-v[0], v[2], v[1], 1.0f}, cl[4] = {}; for (int i = 0; i < 4; ++i) for (int j = 0; j < 4; ++j) cl[i] += m[j * 4 + i] * rd[j];
+                std::fprintf(stderr, "[MMDIAG]   cpu clip of first missile vertex (%.1f,%.1f,%.1f): x/w=%.4f y/w=%.4f z/w=%.5f w=%.1f\n", v[0], v[1], v[2], cl[0] / cl[3], cl[1] / cl[3], cl[2] / cl[3], cl[3]); } break; } }
     ribbons.clear(); ribbonFloats.clear(); ribbonIndices.clear();
 }
