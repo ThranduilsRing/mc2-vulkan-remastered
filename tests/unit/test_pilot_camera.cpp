@@ -6,11 +6,11 @@ using namespace mc2::pilot;
 using camera::Vec3;
 static constexpr float kEps = 1.0e-3f;
 
-TEST_CASE("pilot chase rig at neutral aim is the walking rig: 30 m behind, 12 m up, pitch atan(12/70)") {
+TEST_CASE("pilot chase rig at neutral aim is the walking rig: 30 m behind the mech, pitch atan(12/70)") {
 	const camera::Rig r = camera::chaseRig({0.0f, 0.0f, 0.0f}, 0.0f, 0.0f, 0.0f, 0.0f);   // yaw 0 looks along -y
 	CHECK(r.eye.x == doctest::Approx(0.0f).epsilon(kEps));
 	CHECK(r.eye.y == doctest::Approx(30.0f).epsilon(kEps));
-	CHECK(r.eye.z == doctest::Approx(12.0f).epsilon(kEps));
+	CHECK(r.eye.z == doctest::Approx(camera::kAnchorHeightM + 5.1429f).epsilon(kEps));   // 30 * tan(9.7276 deg) over the framing point
 	CHECK(r.pitchDeg == doctest::Approx(9.7276f).epsilon(kEps));
 	CHECK(r.forward.z < 0.0f);   // looking down
 }
@@ -54,13 +54,12 @@ TEST_CASE("pilot spring arm: a blocked line pulls the eye in short of the blocke
 	const camera::Blocker sphere{{0.0f, 20.0f, 0.0f}, 5.0f, 0.0f};
 	const camera::Blocker none{{50.0f, 0.0f, 0.0f}, 3.0f, 0.0f};
 	const camera::Blocker behind{{0.0f, -3.0f, 0.0f}, 2.0f, 0.0f};
-	auto flat = [](float, float, float) { return false; };
-	const camera::Arm clear = camera::springArm(a, u, 30.0f, 8.0f, 1.5f, &none, 1, flat, 1.0f);
+	const camera::Arm clear = camera::springArm(a, u, 30.0f, 8.0f, 1.5f, &none, 1);
 	CHECK(clear.distance == doctest::Approx(30.0f));
 	CHECK_FALSE(clear.pulled);
 	CHECK_FALSE(clear.blocked);
 	camera::Blocker bs[3] = {sphere, none, behind};
-	const camera::Arm arm = camera::springArm(a, u, 30.0f, 8.0f, 1.5f, bs, 3, flat, 1.0f);
+	const camera::Arm arm = camera::springArm(a, u, 30.0f, 8.0f, 1.5f, bs, 3);
 	CHECK(arm.distance == doctest::Approx(13.5f));   // enters the sphere at 15 m, stops 1.5 m short
 	CHECK(arm.pulled);
 	CHECK_FALSE(arm.blocked);
@@ -69,30 +68,36 @@ TEST_CASE("pilot spring arm: a blocked line pulls the eye in short of the blocke
 
 TEST_CASE("pilot spring arm: never nearer than the minimum distance; the eye is still blocked when the mech stands in it") {
 	const Vec3 a{0, 0, 0}, u{0, 1, 0};
-	auto flat = [](float, float, float) { return false; };
 	const camera::Blocker onMech{{0.0f, 5.0f, 0.0f}, 4.0f, 0.0f};          // entry 1 m from the anchor
-	const camera::Arm arm = camera::springArm(a, u, 30.0f, 8.0f, 1.5f, &onMech, 1, flat, 1.0f);
+	const camera::Arm arm = camera::springArm(a, u, 30.0f, 8.0f, 1.5f, &onMech, 1);
 	CHECK(arm.distance == doctest::Approx(8.0f));
 	CHECK(arm.pulled);
 	CHECK(arm.blocked);
 	const camera::Blocker around{{0.0f, 0.0f, 0.0f}, 10.0f, 0.0f};         // the anchor is inside it: pulling in cannot help, so it is not the arm's
-	const camera::Arm ign = camera::springArm(a, u, 30.0f, 8.0f, 1.5f, &around, 1, flat, 1.0f);
+	const camera::Arm ign = camera::springArm(a, u, 30.0f, 8.0f, 1.5f, &around, 1);
 	CHECK(ign.distance == doctest::Approx(30.0f));
 	CHECK(camera::entryDistance(a, u, around) == doctest::Approx(-1.0f));
 }
 
-TEST_CASE("pilot spring arm: terrain on the line pulls the eye in to the last clear sample") {
-	const Vec3 a{0, 0, 0}, u{0, 1, 0};
-	const camera::Blocker none{{50.0f, 0.0f, 0.0f}, 3.0f, 0.0f};
-	auto ridge = [](float, float y, float) { return y > 20.0f; };   // the ground rises past 20 m
-	const camera::Arm arm = camera::springArm(a, u, 30.0f, 8.0f, 1.5f, &none, 1, ridge, 1.0f);
-	CHECK(arm.distance == doctest::Approx(20.0f));
-	CHECK(arm.pulled);
-	CHECK_FALSE(arm.blocked);
-	auto cliff = [](float, float y, float) { return y > 2.0f; };
-	const camera::Arm stuck = camera::springArm(a, u, 30.0f, 8.0f, 1.5f, &none, 1, cliff, 1.0f);
-	CHECK(stuck.distance == doctest::Approx(8.0f));
-	CHECK(stuck.blocked);
+TEST_CASE("pilot rig under the engine's floor lift: the view turns in pitch by the angle the mech dropped, so the mech keeps its place") {
+	for (float lift : {0.0f, 1.2f, 11.0f})
+		for (float aim : {30.0f, 0.0f, -40.0f}) {
+			const camera::Rig r = camera::chaseRig({100.0f, -50.0f, 7.0f}, 123.0f, aim, 0.0f, 7.0f);
+			for (float d : {camera::len(camera::sub(r.eye, r.slot)), 8.0f}) {
+				const camera::Rig e = camera::liftedRig(r, d, lift);
+				const Vec3 toSlot = camera::sub(r.slot, e.eye), was = camera::sub(r.slot, camera::withArm(r, d).eye);
+				const float horiz = std::sqrt(toSlot.x * toSlot.x + toSlot.y * toSlot.y);
+				const float under = camera::deg(std::atan2(e.eye.z - r.slot.z, horiz)), before = camera::deg(std::atan2(e.eye.z - lift - r.slot.z, horiz));
+				CHECK(e.eye.z == doctest::Approx(r.slot.z - was.z + lift).epsilon(kEps));                              // the eye sits where the engine put it
+				CHECK(e.pitchDeg == doctest::Approx(r.pitchDeg + under - before).epsilon(1.0e-2f));                     // the slot's angle under the horizon is what the view turns by
+				CHECK(std::fabs(e.forward.x * r.forward.y - e.forward.y * r.forward.x) < 1.0e-4f);                      // only the pitch turns: the heading is the rig's
+				CHECK(camera::len(camera::sub(e.focus, e.eye)) == doctest::Approx(camera::kFocusAheadM).epsilon(kEps));
+			}
+		}
+	const camera::Rig r = camera::chaseRig({0.0f, 0.0f, 0.0f}, 0.0f, 0.0f, 0.0f, 0.0f);
+	const camera::Rig e = camera::liftedRig(r, camera::len(camera::sub(r.eye, r.slot)), 0.0f);
+	CHECK(e.forward.z == doctest::Approx(r.forward.z).epsilon(kEps));   // no lift: the rig's own view
+	CHECK(e.eye.z == doctest::Approx(r.eye.z).epsilon(kEps));
 }
 
 TEST_CASE("pilot blockers: upright cylinders (trunks, canopies) are entered exactly") {
