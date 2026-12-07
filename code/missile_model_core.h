@@ -198,7 +198,8 @@ struct SalvoInput {
     glm::vec3 launch{0.0f};       // bolt sim position (launcher hard point)
     glm::vec3 target{0.0f};       // resolved aim point
     glm::vec3 current{0.0f};      // the bolt's drawn position (centre of the salvo)
-    int count = 1;                // visual rocket count
+    int count = 1;                // rockets in the whole salvo
+    int first = 0;                // index of this bolt's first rocket (the bolts of one salvo ripple as one)
     float flight = 0.0f;          // seconds the bolt flies launch->target; 0 = every rocket leaves with it
 };
 // flight: the rocket's own flight seconds (later rockets fly faster so the salvo lands together); age: seconds since it left.
@@ -240,11 +241,14 @@ inline glm::vec3 rocketAt(const SalvoInput& in, int i, float q) {
 // Fills out[] with the rockets that have left the launcher. Ripple fire is presentation only: rocket i leaves at bolt fraction
 // i * step and lands with the bolt, so the salvo's last rocket arrives with the stock impact. Returns the count.
 inline int salvoRockets(const SalvoInput& in, Rocket* out, int maxOut) {
-    const int n = std::clamp(in.count, 1, std::min(kMaxRockets, maxOut));
+    const int total = std::clamp(in.count, 1, kMaxRockets);
+    const int first = std::clamp(in.first, 0, total - 1);
+    const int n = std::clamp(total - first, 1, std::min(kMaxRockets, maxOut));
     const float p = salvoProgress(in);
-    const float step = rippleStep(in, n);
+    const float step = rippleStep(in, total);
     int w = 0;
-    for (int i = 0; i < n; ++i) {
+    for (int k = 0; k < n; ++k) {
+        const int i = first + k;
         const float start = step * static_cast<float>(i);
         const float q = (p - start) / std::max(1.0f - start, 1e-4f);
         if (q <= 0.0f) continue;
