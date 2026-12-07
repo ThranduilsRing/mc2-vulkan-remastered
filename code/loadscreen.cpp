@@ -56,7 +56,7 @@ static std::unique_ptr<char[]> s_progressBackgroundBuf, s_progressTextureBuf, s_
 
 
 
-static std::string s_shownStatus;   // the status line of the last drawn detail block (the capture option below keys on it)
+static std::string s_shownStatus;   // the status line of the last drawn detail block
 
 static std::string loadingDetail()
 {
@@ -155,6 +155,7 @@ static bool renderMenuFontText( aText& label, int boxX, int boxY, int boxWidth, 
 	return true;
 }
 static LoadScreen* s_loadingScreen = nullptr;
+static bool s_captureClosedDoors = false;
 
 std::unique_ptr<LoadScreen> LoadScreenWrapper::enterScreen = nullptr;
 std::unique_ptr<LoadScreen> LoadScreenWrapper::exitScreen = nullptr;
@@ -470,13 +471,13 @@ void LoadScreen::changeRes( FitIniFile& outFile )
 void LoadScreenWrapper::begin()
 {
 	waitForResChange = 0;
+	s_captureClosedDoors = false;
+	graphics::set_loading_draw(nullptr);
 	bFirstTime = true;
 
 	enterScreen->begin();
-	// Present the loading UI before preferences, ABL teardown and mission setup can block.
+	// Track the load while ordinary frames animate the doors closed.
 	graphics::begin_loading_events();
-	graphics::redraw_loading_screen();
-	mc2::fmt::print_out("[LAUNCH_UI] loading_presented_ms={}\n", mc2::platform::TicksMilliseconds());
 }
 
 void LoadScreenWrapper::update()
@@ -500,6 +501,11 @@ void LoadScreenWrapper::update()
 			rendersHeld = 0;
 			status = READYTOLOAD;
 			waitForResChange = 0;
+			s_loadingScreen = Environment.screenWidth == 800 ? enterScreen.get() : exitScreen.get();
+			graphics::set_loading_draw([] {
+				gos_SetUiCanvasActive(true);
+				s_loadingScreen->render(0, 0);
+			});
 		}
 	}
 	else
@@ -512,6 +518,7 @@ void LoadScreenWrapper::update()
 			if ( status == READYTOLOAD )
 			{
 				waitForResChange = 1;
+				s_captureClosedDoors = true;
 				changeRes();
 				status = RUNNING;
 			}
@@ -637,15 +644,6 @@ void LoadScreen::init(FitIniFile& file, DWORD neverFlush)
 
 	// Stock keeps the "LOADING" text in AnimObject18; MCO ships it as Text0 and has no AnimObjects.
 	text.init( &file, NO_ERR == file.seekBlock( "AnimObject18" ) ? "AnimObject18" : "Text0" );
-	s_loadingScreen = this;
-	graphics::set_loading_draw([] {
-		gos_SetUiCanvasActive(true);
-		// The screen LoadScreenWrapper::render draws: the 800-wide enter layout until the resolution switch, then the fitted exit
-		// layout. s_loadingScreen is only the last one initialised (the exit screen once changeRes ran): the wrong layout while the
-		// logical screen is still 800 wide.
-		LoadScreen* screen = Environment.screenWidth == 800 ? LoadScreenWrapper::enterScreen.get() : LoadScreenWrapper::exitScreen.get();
-		if (screen) screen->render(0, 0);
-	});
 	
 
 	if ( animObjectsCount )
@@ -790,21 +788,10 @@ void LoadScreen::render( int x, int y )
 			text.font.render(stage.data(), boxX, boxY + lineHeight, boxWidth, lineHeight, text.getColor(), false, text.alignment);
 		}
 	}
-	if (!phase.empty()) {
-		// Reuse the existing multi-frame loading capture option; captures are actual presented frames.
-		if (mc2::gate::get<"MC2_SCREENSHOT_AT_FRAME">() == -5) {
-			// One frame per distinct status line (plus the first two), so a long load is sampled where its text changes.
-			static Uint64 lastShot = 0;
-			static unsigned shot = 0;
-			static std::string lastStatus;
-			const auto now = mc2::platform::TicksMilliseconds();
-			const std::string step = s_shownStatus.substr(0, s_shownStatus.find("  "));   // the text without its "n / total" count
-			if (shot < 16 && now - lastShot >= 350 && (shot < 2 || step != lastStatus)) {
-				lastStatus = step;
-				const auto path = mc2::gate::str<"MC2_SCREENSHOT_PATH">() + ".loading" + std::to_string(++shot) + ".tga";
-				if (gos::screenshot::request(path.c_str())) lastShot = now;
-			}
-		}
+	if (s_captureClosedDoors && !phase.empty() && mc2::gate::get<"MC2_SCREENSHOT_AT_FRAME">() == -5) {
+		static unsigned shot = 0;
+		const auto path = mc2::gate::str<"MC2_SCREENSHOT_PATH">() + ".loading" + std::to_string(shot + 1) + ".tga";
+		if (gos::screenshot::request(path.c_str())) ++shot;
 	}
 	text.move( -x - curX, -y - curY);
 }
