@@ -34,13 +34,17 @@
 #include "../GameOS/gameos/gos_visual_capture.h"
 #include <imgui.h>
 #include <algorithm>
+#include <iterator>
 #include <string>
 #include <vector>
 #include "terrobj.h"
+#include "terrain_dirty_queue.h"
 #include <chrono>
 
 extern float g_pilotJumpFlameScale;   // mclib/mech3d_render.cpp
 extern bool g_pilotLiftJumpCull;   // mclib/mech3d_render.cpp
+extern const void* g_pilotHiddenTrees[32];   // mclib/bdactor_render.cpp: the TreeAppearance pointers the draw skips this frame
+extern int g_pilotHiddenTreeCount;
 
 namespace mc2::pilot {
 static void logHuts();
@@ -1144,6 +1148,48 @@ static std::vector<camera::Blocker> chaseBlockers(camera::Vec3 anchor, float wup
 	return bs;
 }
 
+// Foliage fade (pilot views only): a tree whose crown holds the eye or lies on the eye-to-mech line is not drawn, so the mech stays visible in or under foliage.
+// The static-world residency would keep drawing a settled tree, so every tree that enters or leaves the hidden set is re-marked dirty (it is visited again).
+static void updateFoliageFade(bool active, camera::Vec3 eyeM, camera::Vec3 targetM, float wupm) {
+	static std::vector<long> s_hiddenHandles;
+	std::vector<long> now;
+	const void* ptrs[32];
+	int n = 0;
+	if (active && ObjectManager) {
+		for (long i = 0, cnt = ObjectManager->getNumTerrainObjects(); i < cnt && n < 32; ++i) {
+			TerrainObject* o = ObjectManager->getTerrainObject(i);
+			if (!o || o->isDestroyed()) continue;
+			const ObjectClass cls = o->getObjectClass();
+			if (cls != TREE && cls != TREEBUILDING) continue;
+			const glm::vec3 p = o->getPosition();
+			const float px = p.x / wupm, py = p.y / wupm;
+			const float abx = targetM.x - eyeM.x, aby = targetM.y - eyeM.y, ab2 = abx * abx + aby * aby;   // cheap reject: xy distance to the line's segment
+			const float t = ab2 > 1e-4f ? std::clamp(((px - eyeM.x) * abx + (py - eyeM.y) * aby) / ab2, 0.0f, 1.0f) : 0.0f;
+			const float dx = px - (eyeM.x + t * abx), dy = py - (eyeM.y + t * aby);
+			if (dx * dx + dy * dy > 30.0f * 30.0f) continue;
+			float top = 0.0f, radius = 0.0f;
+			treeBoundsM(o, top, radius);
+			if (top <= 0.0f || radius <= 0.0f) continue;
+			const camera::Crown crown{{px, py, p.z / wupm}, radius, p.z / wupm + 0.3f * top, p.z / wupm + top};
+			if (!camera::segmentTouchesCrown(eyeM, targetM, crown, 1.0f)) continue;
+			now.push_back(o->getHandle());
+			TreeAppearance* ta = dynamic_cast<TreeAppearance*>(o->getAppearance());
+			if (!ta) continue;
+			ptrs[n++] = ta;
+		}
+	}
+	std::sort(now.begin(), now.end());
+	if (now != s_hiddenHandles) {
+		std::vector<long> diff;
+		std::set_symmetric_difference(now.begin(), now.end(), s_hiddenHandles.begin(), s_hiddenHandles.end(), std::back_inserter(diff));
+		for (long h : diff) mc2::terrainDirtyQueue().mark(h);
+		mc2::fmt::print_out("[PILOTCAM v1] foliage hidden={} (was {}) eye={:.1f},{:.1f},{:.1f}\n", now.size(), s_hiddenHandles.size(), eyeM.x, eyeM.y, eyeM.z);
+		s_hiddenHandles = now;
+	}
+	for (int i = 0; i < n; ++i) g_pilotHiddenTrees[i] = ptrs[i];
+	g_pilotHiddenTreeCount = n;
+}
+
 void updateCamera(GameCamera& cam) {
 	validateSession();
 	gos::visual_capture::gameOwnsCamera = g.mech && g.view != View::Tactical;
@@ -1157,7 +1203,7 @@ void updateCamera(GameCamera& cam) {
 		else if (!want && s_widened) { Camera::MIN_PERSPECTIVE = s_stockMinPersp; s_widened = false; }
 	}
 	if (g.recenter && (!g.mech || g.view == View::Tactical)) { cam.setPosition(g.recenterPos, false); g.recenter = false; }   // back to the tactical view over the mech
-	if (!g.mech || g.view == View::Tactical) return;
+	if (!g.mech || g.view == View::Tactical) { updateFoliageFade(false, {}, {}, 1.0f); return; }
 	const float wupm = worldUnitsPerMeter;
 	// The engine's perspective camera sits `range` (cameraAltitude) from its focus point along the
 	// view axis, `projectionAngle` below horizontal; the focus height is the terrain at the focus xy.
@@ -1235,6 +1281,12 @@ void updateCamera(GameCamera& cam) {
 	cam.setPosition(focus, false);
 	if (pin) cam.overrideFocusZ(pinZ);
 	cam.setRotation(rot);
+	{
+		const glm::vec3 eyeW = g.view == View::Chase ? g.camEye : cockpitEye(g.mech);
+		const camera::Vec3 eyeM{eyeW.x / wupm, eyeW.y / wupm, eyeW.z / wupm};
+		const camera::Vec3 mechM{mp.x / wupm, mp.y / wupm, mp.z / wupm + 6.0f};
+		updateFoliageFade(true, eyeM, g.view == View::Chase ? mechM : eyeM, wupm);
+	}
 	cam.freezeScriptedCameraForCapture();
 	{   // per-frame camera trace for the smoothness proof; pose fields: the tick's own heading/twist against the presented (drawn) ones
 		static long s_frame = 0;
