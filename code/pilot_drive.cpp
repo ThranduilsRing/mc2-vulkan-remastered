@@ -84,6 +84,7 @@ struct Session {
 	float pitchNorm = 0.0f;                     // aim pitch, -1..1 of the chassis limit
 	GameObjectPtr aimTarget = nullptr;          // what the reticle ray struck last tick (HUD bracket + range)
 	float aimMeters = 0.0f;
+	float floorRatio = 1.0f, lastFormulaRise = 0.0f;   // how much higher than the plain rig the engine's terrain-floor clamp holds the eye on the ground; the jump keeps that framing
 	float liftSmooth = 0.0f;                    // chase camera rise over a jump (world units), eased
 	float torsoLimitDeg = 0.0f;
 	BattleMech* relMech = nullptr;   // the mech just handed back: its first ticks under AI are logged
@@ -1008,11 +1009,17 @@ void updateCamera(GameCamera& cam) {
 			const glm::vec3 n = ap->getNodeNamePosition("cockpit");
 			if (std::isfinite(n.z)) liftTarget = std::max(liftTarget, n.z - (land->getTerrainElevation(mp) + kCockpitEyeHeightMeters * wupm));
 		}
+		if (g.liftSmooth < 0.5f && g.lastFormulaRise > 1.0f) {   // on the ground: measure the eye rise the engine really gave last frame against the rig's own
+			const float engineRise = cam.getCameraOrigin().y - cam.getCameraShiftZ();
+			g.floorRatio += 0.15f * (std::clamp(engineRise / g.lastFormulaRise, 1.0f, 3.0f) - g.floorRatio);
+		}
 		g.liftSmooth += 0.8f * (liftTarget - g.liftSmooth);   // follows the arc closely: any lag shows as the mech sliding up the frame
 		const float lift = std::max(0.0f, g.liftSmooth);
 		const float eyeH = kChaseEyeMeters * wupm;   // the walking rig; the whole rig (eye AND focus) rises by `lift`, so the mech keeps its walking screen position through a jump
 		rot.x = glm::degrees(std::atan2(eyeH, horiz)) - g.state.aimPitchDeg;
 		rot.z = std::sqrt(horiz * horiz + eyeH * eyeH);
+		g.lastFormulaRise = rot.z * std::sin(glm::radians(rot.x));
+		if (lift > 0.5f) rot.x = glm::degrees(std::asin(std::clamp(std::sin(glm::radians(rot.x)) * g.floorRatio, -0.99f, 0.99f)));   // airborne the floor clamp is idle: raise the pitch by the same ratio so the mech keeps its walking screen position
 		focus.x += look.x * kChaseAheadMeters * wupm;
 		focus.y += look.y * kChaseAheadMeters * wupm;
 		if (g.shoulder) { focus.x += look.y * kShoulderMeters * g.shoulderSide * wupm; focus.y -= look.x * kShoulderMeters * g.shoulderSide * wupm; }
