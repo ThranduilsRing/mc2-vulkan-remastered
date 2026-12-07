@@ -1,27 +1,13 @@
-# mech-pilot-21: options screen from the pilot HUD: Esc opens the in-mission menu, then OPTIONS is pressed through the command channel every 25 frames until the menu is up.
+# mech-pilot-21: options screen from the pilot HUD: the in-mission menu (toggle_pause), then OPTIONS through the command channel.
 wait 330
 keydown F8
 wait 2
 keyup F8
-wait 30
-key Escape
 wait 20
+wait 20
+uicmd toggle_pause
+wait 60
 uicmd press pause.OPTIONS
-wait 25
+wait 120
 uicmd press pause.OPTIONS
-wait 25
-uicmd press pause.OPTIONS
-wait 25
-uicmd press pause.OPTIONS
-wait 25
-uicmd press pause.OPTIONS
-wait 25
-uicmd press pause.OPTIONS
-wait 25
-uicmd press pause.OPTIONS
-wait 25
-uicmd press pause.OPTIONS
-wait 25
-wait 150
-key Escape
 wait 60
