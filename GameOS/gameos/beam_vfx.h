@@ -11,7 +11,7 @@
 
 namespace mc2::beam_vfx {
 
-// Profile ids mirror the table in vfx_particle.frag (beamProfile). 0 = not one of the stock sprites: the caller keeps
+// Profile ids mirror the tint table in vfx_particle.frag (kBeamTint). 0 = not one of the stock sprites: the caller keeps
 // the classic textured beam for mod-supplied sprites.
 inline unsigned profileForTexture(const char* name) {
     if (!name) return 0;
@@ -28,33 +28,41 @@ inline unsigned profileForTexture(const char* name) {
     return 0;
 }
 
-// Vertex flag layout (RenderVertex::flags): bit 12 beam, 13..15 profile, 16..23 scroll phase (1/256 period), 24..31 period in world units.
+// Vertex flag layout (RenderVertex::flags): bit 12 beam, 13..15 profile, 16..23 scroll phase (1/256 period), 24..31 period in world units,
+// 10..11 energy-grain cell count code.
 inline constexpr uint32_t kBeamFlag = 4096u;
 inline constexpr int kBeamBlendBit = 512;   // gos_tube_ribbon_enqueue blendMode: bit 9 = beam, payload from bit 10, low byte = blend recipe 5 (ONE, 1-SRC_ALPHA)
 
-inline uint32_t packPayload(unsigned profile, float startUV, float unitLength, float uvRepeat) {
+// `tubeRadius` = the laser tube's inner-beam radius in world units (0 = no tube: PPC, or nothing to grain).
+inline uint32_t packPayload(unsigned profile, float startUV, float unitLength, float uvRepeat, float tubeRadius = 0.0f) {
     const float phase = startUV - std::floor(startUV);
     const unsigned ph = std::min(255u, static_cast<unsigned>(phase * 256.0f));
     float period = (uvRepeat > 0.0f && unitLength > 0.0f) ? unitLength / uvRepeat : 255.0f;
     const unsigned per = static_cast<unsigned>(std::clamp(std::lround(period), 1l, 255l));
-    return (profile & 7u) | (ph << 3) | (per << 11);
+    // Energy grain: 16 << code specks to a scroll period, the power of two nearest to one speck per tube radius.
+    unsigned code = 0;
+    if (tubeRadius > 1e-3f && std::isfinite(period))
+        code = static_cast<unsigned>(std::clamp(std::lround(std::log2(period / (16.0f * tubeRadius))), 0l, 3l));
+    return (profile & 7u) | (ph << 3) | (per << 11) | (code << 19);
 }
 inline int blendWord(uint32_t payload) { return 5 | kBeamBlendBit | static_cast<int>(payload << 10); }
 inline uint32_t vertexFlags(int blendWord) {
     const uint32_t payload = static_cast<uint32_t>(blendWord) >> 10;
-    return kBeamFlag | ((payload & 7u) << 13) | (((payload >> 3) & 255u) << 16) | (((payload >> 11) & 255u) << 24);
+    return kBeamFlag | ((payload & 7u) << 13) | (((payload >> 3) & 255u) << 16) | (((payload >> 11) & 255u) << 24) |
+        (((payload >> 19) & 3u) << 10);
 }
 
-// Two crossed ribbons x four cross-sections (start, start cap, end cap, end), two edge vertices each.
-inline constexpr float kMinBeamPx = 8.0f;   // thinnest ribbon cross-section on screen: the bright core stays above ~1 px
-inline constexpr unsigned kSections = 4, kVerts = 16, kIndices = 36;
+// Four cross-sections (start, body, taper, tip), two edge vertices each.
+inline constexpr float kMinBeamPx = 8.0f;   // thinnest PPC ribbon cross-section on screen: the bright core stays above ~1 px
+inline constexpr unsigned kSections = 4;
 
-// Candidate look tube (MC2_BEAM_DEV bit 2): the beam's two flat ribbons give way to one solid round beam. kTubeRibbons diameter
-// ribbons, evenly turned around the axis (the PPC tube's construction, ppc_arcs.h), leave no flat side from any camera direction;
-// each is kTubeSpan tube radii half-wide and is shaded in vfx_particle.frag (opaque hot-white core and coloured sheath, additive halo).
+// Laser tube: one solid round beam. kTubeRibbons diameter ribbons, evenly turned around the axis (the PPC tube's construction,
+// ppc_arcs.h), leave no flat side from any camera direction; each is kTubeSpan tube radii half-wide and is shaded in
+// vfx_particle.frag (hot-white core, coloured sheath, energy grain, additive halo).
 inline constexpr unsigned kTubeRibbons = 4;
 inline constexpr float kTubeSpan = 2.6f;      // must equal kTubeSpan in vfx_particle.frag (the halo fades to zero at the ribbon edge)
-inline constexpr float kTubeRadius = 1.25f;   // inner-beam radius in beam half-widths (its diameter is 1.25x the stock beam)
+inline constexpr float kTubeRadius = 0.3f;    // inner-beam radius in stock beam half-widths: the MW5 reference beam is under 1% of a mech's height
+inline constexpr float kMinTubePx = 6.4f;     // thinnest tube ribbon face-on on screen (full width): the inner beam stays ~2.5 px wide at any resolution
 inline constexpr unsigned kTubeVerts = kTubeRibbons * kSections * 2, kTubeIndices = kTubeRibbons * 18;
 struct Tube {
     float position[kTubeVerts][3];
@@ -63,54 +71,6 @@ struct Tube {
     unsigned short index[kTubeIndices];
     unsigned numVerts = 0, numIndices = 0;
 };
-
-struct Geometry {
-    float position[kVerts][3];
-    float color[kVerts][4];
-    float uv[kVerts][2];
-    unsigned short index[kIndices];
-};
-
-// edge[ribbon][section 0 = start, 1 = end][side]; positions in MC2 world. Colours are 0..1 tints (start, end).
-inline void build(Geometry& g, const float edge[2][2][2][3], const float startRgb[3], const float endRgb[3]) {
-    float len = 0, width = 0;
-    for (int a = 0; a < 3; ++a) {
-        const float c0 = 0.25f * (edge[0][0][0][a] + edge[0][0][1][a] + edge[1][0][0][a] + edge[1][0][1][a]);
-        const float c1 = 0.25f * (edge[0][1][0][a] + edge[0][1][1][a] + edge[1][1][0][a] + edge[1][1][1][a]);
-        len += (c1 - c0) * (c1 - c0);
-        const float w = edge[0][0][1][a] - edge[0][0][0][a];
-        width += w * w;
-    }
-    len = std::sqrt(len);
-    width = std::sqrt(width);
-    // Soft end cap: about one beam width, never more than half the beam. The muzzle end is nearly hard (the flash covers it, and the
-    // sprite beam it replaces starts at full strength there).
-    const float cap = std::min(std::max(width, 1e-3f), 0.5f * len);
-    const float at[kSections] = {0.0f, 0.1f * cap, len - cap, len};
-    const float fade[kSections] = {1.0f, 1.0f, 1.0f, 0.0f};
-    for (unsigned r = 0; r < 2; ++r)
-        for (unsigned s = 0; s < kSections; ++s) {
-            const float t = len > 1e-4f ? at[s] / len : 0.0f;
-            for (unsigned side = 0; side < 2; ++side) {
-                const unsigned i = r * 8 + s * 2 + side;
-                for (int a = 0; a < 3; ++a) {
-                    const float p0 = edge[r][0][side][a], p1 = edge[r][1][side][a];
-                    g.position[i][a] = p0 + (p1 - p0) * t;
-                    g.color[i][a] = startRgb[a] + (endRgb[a] - startRgb[a]) * t;
-                }
-                g.color[i][3] = fade[s];
-                g.uv[i][0] = at[s];
-                g.uv[i][1] = side ? 0.999999f : 0.0f;
-            }
-        }
-    unsigned n = 0;
-    for (unsigned r = 0; r < 2; ++r)
-        for (unsigned s = 0; s + 1 < kSections; ++s) {
-            const unsigned short a = static_cast<unsigned short>(r * 8 + s * 2), b = a + 1, c = a + 2, d = a + 3;
-            const unsigned short quad[6] = {a, c, d, a, b, d};
-            for (unsigned short q : quad) g.index[n++] = q;
-        }
-}
 
 // Width in pixels of the cross-section e0..e1 on screen (`mvp` is the column-major GL world-to-clip the island uses, positions
 // MC2 world); -1 when an end is behind the near plane.
@@ -167,7 +127,7 @@ inline bool beamFrame(float c0[3], float c1[3], float d[3], float u[3], float w[
     return true;
 }
 
-// Candidate-look tube, `radius` world units: the opaque inner beam is one radius; each ribbon is kTubeSpan radii half-wide and the
+// Laser tube, `radius` world units: the opaque inner beam is one radius; each ribbon is kTubeSpan radii half-wide and the
 // shader draws the halo out to its edge. The muzzle end is hard (the flash covers it); the far end tapers to the axis over one tube
 // radius. Colours are the 0..1 tints (start, end); colour.a is 1 until the bridge marks each ribbon's foreshortening (tubeForeshorten).
 inline void buildTube(Tube& t, const float edge[2][2][2][3], const float startRgb[3], const float endRgb[3], float radius) {
@@ -204,27 +164,42 @@ inline void buildTube(Tube& t, const float edge[2][2][2][3], const float startRg
     t.numIndices = k;
 }
 
-// Candidate-look tube, before the island's axis swizzle: each cross-section's colour.a becomes its ribbon's foreshortening, the
+// Laser tube, before the island's axis swizzle: each cross-section's colour.a becomes its ribbon's foreshortening, the
 // projected width of the cross-section over the width it has face-on (1 face-on, 0 edge-on). The ribbons are evenly turned around the
-// axis, so their squared projected widths sum to a constant and no camera data is needed (`position` = the record's MC2 world
-// positions; `mvp` and the viewport as in clampSection). The ribbons depth-test against each other, so one of them survives per
-// pixel; the shader places every ribbon's profile by the true distance from the axis and the beam keeps one width from any view.
-inline void tubeForeshorten(float* out, const float* position, unsigned numVerts, const float* mvp, float widthPx, float heightPx) {
+// axis, so their squared projected widths sum to a constant and no camera data is needed (`mvp` and the viewport as in clampSection).
+// The ribbons depth-test against each other, so one of them survives per pixel; the shader places every ribbon's profile by the true
+// distance from the axis and the beam keeps one width from any view. A cross-section narrower than kMinTubePx face-on (a distant beam)
+// is widened about the axis to that width, so the beam stays a crisp line instead of dropping out under the rasterizer; `position`
+// (the record's MC2 world positions) is updated in place. There is no energy channel for the widening: a distant beam keeps its
+// brightness.
+inline void tubeForeshorten(float* out, float* position, unsigned numVerts, const float* mvp, float widthPx, float heightPx) {
     static_assert(kTubeRibbons % 2 == 0);
     if (numVerts != kTubeVerts) return;
     for (unsigned s = 0; s < kSections; ++s) {
         float norm = 0;
+        bool clipped = false;
         for (unsigned r = 0; r < kTubeRibbons; ++r) {
             const unsigned i = r * kSections + s;
-            out[i] = std::max(0.0f, sectionPx(position + i * 6, position + i * 6 + 3, mvp, widthPx, heightPx));
+            out[i] = sectionPx(position + i * 6, position + i * 6 + 3, mvp, widthPx, heightPx);
+            clipped = clipped || out[i] < 0.0f;
+            out[i] = std::max(0.0f, out[i]);
             norm += out[i] * out[i];
         }
         norm = std::sqrt(2.0f * norm / static_cast<float>(kTubeRibbons));
+        if (!clipped && norm > 1e-3f && norm < kMinTubePx)
+            for (unsigned r = 0; r < kTubeRibbons; ++r)
+                for (int a = 0; a < 3; ++a) {
+                    float* v0 = position + (r * kSections * 2 + s * 2) * 3 + a;
+                    float* v1 = v0 + 3;
+                    const float mid = 0.5f * (*v0 + *v1), h = 0.5f * (*v1 - *v0) * (kMinTubePx / norm);
+                    *v0 = mid - h;
+                    *v1 = mid + h;
+                }
         for (unsigned r = 0; r < kTubeRibbons; ++r) out[r * kSections + s] = norm > 1e-6f ? std::clamp(out[r * kSections + s] / norm, 0.0f, 1.0f) : 1.0f;
     }
 }
 
-// Candidate look energy flecks (MC2_BEAM_DEV bit 2): small soft HDR sparks strung along the tube, secondary detail under it.
+// Laser energy flecks: small soft HDR sparks strung along the tube, secondary detail over the shader's grain.
 // Stateless: positions come from a hash of (fleck index, seed) and slide along the beam with the sim's scroll phase `ph` (0..1,
 // integer multiples only so the 1 -> 0 wrap is seamless); brightness re-rolls in steps of the phase. Each fleck is one quad whose
 // four vertices all carry the centre position, the tint and the energy (colour.a); uv is the signed corner times a size factor,

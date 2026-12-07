@@ -10,12 +10,12 @@
 #include <cstdlib>
 
 namespace {
-// Dev-only A/B switches for the procedural beam (MC2_BEAM_DEV = depth mode 0..3, +4 for the candidate look); unset = shipped look.
+// Dev-only A/B switches for the procedural beam's depth pull (MC2_BEAM_DEV = depth mode 0..3); unset = the shipped mode.
 uint32_t beamDevFlags() {
     static const uint32_t flags = [] {
         const char* e = std::getenv("MC2_BEAM_DEV");
         const unsigned v = e ? static_cast<unsigned>(std::atoi(e)) : 0u;
-        return ((v & 1u) ? 64u : 0u) | ((v & 2u) ? 256u : 0u) | ((v & 4u) ? 2048u : 0u);
+        return ((v & 1u) ? 64u : 0u) | ((v & 2u) ? 256u : 0u);
     }();
     return flags;
 }
@@ -80,16 +80,19 @@ void appendRibbon(std::vector<mc2::fx::RenderVertex>& vertices, std::vector<VfxP
         // (its mc2ToRender is a swizzle that is its own inverse), so the section clamp works in MC2 world and the swap comes last.
         const auto* mvp = gos_GetTerrainMVPMat4();
         auto* pp = getGosPostProcess();
-        const bool tubeLook = (beamDevFlags() & 2048u) && ((static_cast<unsigned>(blend) >> 10) & 7u) < 5u;   // candidate look: laser tube ribbons
+        const bool tubeLook = ((static_cast<unsigned>(blend) >> 10) & 7u) < 5u;   // laser tube ribbons (profiles 1..4); PPC and flecks clamp below
         if (tubeLook && mvp && pp) {
             // Each ribbon's colour.a is its foreshortening (beam_vfx.h tubeForeshorten): the ribbons depth-test against each other, so the
-            // shader places every one of them by the true distance from the axis and fades those under ~1.5 px itself (no section clamp).
+            // shader places every one of them by the true distance from the axis and fades those under ~1.5 px itself (no section clamp);
+            // a cross-section under kMinTubePx face-on comes back widened about the axis.
             float position[mc2::beam_vfx::kTubeVerts * 3], foreshorten[mc2::beam_vfx::kTubeVerts / 2];
             std::fill_n(foreshorten, mc2::beam_vfx::kTubeVerts / 2, 1.0f);
             for (unsigned i = 0; i < numVerts && i < mc2::beam_vfx::kTubeVerts; ++i) std::copy_n(vertices[base + i].position, 3, position + i * 3);
             mc2::beam_vfx::tubeForeshorten(foreshorten, position, numVerts, mvp, static_cast<float>(pp->getWidth()), static_cast<float>(pp->getHeight()));
-            for (unsigned pair = 0; pair < numVerts / 2 && pair < mc2::beam_vfx::kTubeVerts / 2; ++pair)
-                vertices[base + pair * 2 + 1].color[3] = vertices[base + pair * 2].color[3] = foreshorten[pair];
+            for (unsigned i = 0; i < numVerts && i < mc2::beam_vfx::kTubeVerts; ++i) {
+                std::copy_n(position + i * 3, 3, vertices[base + i].position);
+                vertices[base + i].color[3] = foreshorten[i / 2];
+            }
         }
         if (mvp && pp && !tubeLook && ((static_cast<unsigned>(blend) >> 10) & 7u) != 7u)   // (flecks keep their size) keep each cross-section at least a few pixels wide: thinner ones widen and fade (no aliasing, no shimmer)
             for (unsigned pair = 0; pair < numVerts / 2; ++pair) {

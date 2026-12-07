@@ -51,9 +51,10 @@ void logBeamPacket(GameObjectWatchID ownerWID, GameObjectWatchID targetWID, int 
 	mc2::fmt::print_err("[BEAMLOG] beam owner='{}' ownerRot={:.1f} ownerPos=({:.1f},{:.1f},{:.1f}) target='{}' targetPos=({:.1f},{:.1f},{:.1f}) heading={:.1f}\n",
 		owner && owner->getName() ? owner->getName() : "?", owner ? owner->getRotation() : 0.0f, op.x, op.y, op.z,
 		target && target->getName() ? target->getName() : "(none)", tp.x, tp.y, tp.z, v.value[0]);
-	mc2::fmt::print_err("[BEAMLOG]   start=({:.1f},{:.1f},{:.1f}) tip=({:.1f},{:.1f},{:.1f}) hotSpot=({:.1f},{:.1f},{:.1f}) rawTarget=({:.1f},{:.1f},{:.1f}) hit={} masterId={}\n",
+	mc2::fmt::print_err("[BEAMLOG]   start=({:.1f},{:.1f},{:.1f}) tip=({:.1f},{:.1f},{:.1f}) hotSpot=({:.1f},{:.1f},{:.1f}) rawTarget=({:.1f},{:.1f},{:.1f}) hit={} masterId={} unitLength={:.2f} uvRepeat={:.2f} halfWidth={:.3f}\n",
 		v.position.x, v.position.y, v.position.z, v.aux[0].x, v.aux[0].y, v.aux[0].z, v.aux[1].x, v.aux[1].y, v.aux[1].z, v.aux[2].x, v.aux[2].y, v.aux[2].z,
-		v.has(mc2::render_view::HitTarget) ? 1 : 0, masterId);
+		v.has(mc2::render_view::HitTarget) ? 1 : 0, masterId, static_cast<double>(v.bolt.unitLength), static_cast<double>(v.bolt.uvRepeat),
+		static_cast<double>(0.5f * glm::length(v.bolt.laserVertices[1] - v.bolt.laserVertices[0])));
 	for (int r = 0; r < 4; r++)
 		mc2::fmt::print_err("[BEAMLOG]   ribbonA[{}]=({:.1f},{:.1f},{:.1f}) ribbonB[{}]=({:.1f},{:.1f},{:.1f})\n", r, v.bolt.laserVertices[r].x, v.bolt.laserVertices[r].y, v.bolt.laserVertices[r].z,
 			r, v.bolt.laserSide[r].x, v.bolt.laserSide[r].y, v.bolt.laserSide[r].z);
@@ -148,10 +149,11 @@ void WeaponBolt::extractFxPacket (mc2::render_view::RenderList& list)
 	view.bolt.boltAlpha = type->boltAlpha;
 	view.bolt.edgeAlpha = type->edgeAlpha;
 	view.bolt.isBeam = type->isBeam;
-	if (type->isBeam)	// stock sprites draw as a procedural beam in the VFX island; mod sprites keep the classic textured ribbon
+	if (type->isBeam)	// stock sprites draw as a procedural tube in the VFX island; mod sprites keep the classic textured ribbon
 	{
 		const unsigned profile = mc2::beam_vfx::profileForTexture(type->textureName.get());
-		view.bolt.beamPayload = profile ? mc2::beam_vfx::packPayload(profile, startUV, type->unitLength, type->uvRepeat) : 0u;
+		view.bolt.beamPayload = profile ? mc2::beam_vfx::packPayload(profile, startUV, type->unitLength, type->uvRepeat,
+			0.5f * glm::length(view.bolt.laserVertices[1] - view.bolt.laserVertices[0]) * mc2::beam_vfx::kTubeRadius) : 0u;
 	}
 	const int masterId = weaponShot.masterId;
 	view.bolt.energyLight = type->isBeam ||
@@ -326,25 +328,17 @@ void WeaponBolt::drawPacket (const mc2::render_view::FxPacket& view, const mc2::
 					}
 				rgb(rvType->midEdgeRGB, startRgb);
 				rgb(rvType->middleRGB, endRgb);
-				// Dev ladder MC2_BEAM_TUBE=<tube radius in beam half-widths> for the candidate look; unset = beam_vfx::kTubeRadius.
-				static const bool lookDev = [] { const char* e = std::getenv("MC2_BEAM_DEV"); return e && (std::atoi(e) & 4) != 0; }();
+				// Dev ladder MC2_BEAM_TUBE=<tube radius in beam half-widths>; unset = beam_vfx::kTubeRadius.
 				static const float tubeScale = [] { const char* e = std::getenv("MC2_BEAM_TUBE"); const float v = e ? std::atof(e) : 0.0f; return v > 0.0f ? v : mc2::beam_vfx::kTubeRadius; }();
 				const float radius = 0.5f * glm::length(laserVertices[1] - laserVertices[0]) * tubeScale;
+				// One solid round tube plus the energy flecks over it
 				static mc2::beam_vfx::Tube tube;
 				static mc2::beam_vfx::FleckMesh flecks;
 				mc2::beam_vfx::buildTube(tube, edge, startRgb, endRgb, radius);
-				if (!lookDev || !tube.numVerts)
-				{
-					// Shipped look: two flat ribbons carrying the stock sprite's cross-section.
-					static mc2::beam_vfx::Geometry geometry;
-					mc2::beam_vfx::build(geometry, edge, startRgb, endRgb);
-					gos_tube_ribbon_enqueue(&geometry.position[0][0], &geometry.color[0][0], &geometry.uv[0][0], mc2::beam_vfx::kVerts,
-						geometry.index, mc2::beam_vfx::kIndices, 0, mc2::beam_vfx::blendWord(rvType->beamPayload));
-				}
-				else   // candidate look: one solid round tube plus the energy flecks under it
+				if (tube.numVerts)
 					gos_tube_ribbon_enqueue(&tube.position[0][0], &tube.color[0][0], &tube.uv[0][0], tube.numVerts, tube.index, tube.numIndices, 0,
 						mc2::beam_vfx::blendWord(rvType->beamPayload));
-				if (lookDev && tube.numVerts && !(beamFxMask() & 8u))
+				if (tube.numVerts && !(beamFxMask() & 8u))
 				{
 					const float ph = static_cast<float>((rvType->beamPayload >> 3) & 255u) * (1.0f / 256.0f);
 					const uint32_t seed = static_cast<uint32_t>(static_cast<int32_t>(edge[0][0][0][0] / 24.0f)) * 73856093u ^ static_cast<uint32_t>(static_cast<int32_t>(edge[0][0][0][1] / 24.0f)) * 19349663u ^ (rvType->beamPayload & 7u);
