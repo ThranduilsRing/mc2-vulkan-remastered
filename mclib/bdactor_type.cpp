@@ -822,7 +822,27 @@ void TreeAppearanceType::init (mc2::czstring fileName)
 				shapes[lod]->SetFilter(true);
 			}
 			if (shapes.back()) {
+				const float stockHeight = treeShape[0]->maxBox.y - treeShape[0]->minBox.y;
+				const float cookedHeight = shapes[0]->maxBox.y - shapes[0]->minBox.y;
+				const float scale = stockHeight > 0.0f && cookedHeight > 0.0f ? stockHeight / cookedHeight : 1.0f;
 				for (size_t lod = 0; lod < shapes.size(); ++lod) {
+					// Scale the complete LOD chain about the placement pivot.
+					auto& shape = *shapes[lod];
+					for (long i = 0; i < shape.GetNumShapes(); ++i) {
+						auto* node = shape.GetTypeNode(i);
+						const std::string name = node->getNodeId(), parent = node->getParentId();
+						node->InitContentNode(name, parent, node->GetNodeCenter() * scale,
+						                      node->GetRelativeNodeCenter() * scale);
+						if (node->GetNodeType() == SHAPE_NODE) {
+							auto* mesh = static_cast<TG_TypeShape*>(node);
+							auto* vertices = mesh->GetTypeVerticesMutable();
+							for (int vertex = 0; vertex < mesh->GetNumTypeVertices(); ++vertex)
+								vertices[vertex].position *= scale;
+						}
+					}
+					shape.minBox *= scale;
+					shape.maxBox *= scale;
+					shape.extentRadius *= scale;
 					treeRenderShape[lod] = std::move(shapes[lod]);
 					treeMakerMaterials[lod] = maker[lod];
 					renderLodDistance[lod] = 400.0f * static_cast<float>(lod);
@@ -830,7 +850,7 @@ void TreeAppearanceType::init (mc2::czstring fileName)
 				treeRenderShapeLodCount = static_cast<long>(shapes.size());
 				if (mc2_diag::tagRequested("TREE_MAKER"))
 					mc2::fmt::print_err("[TREE_MAKER] {} -> {} stock_height={} remastered_height={} remastered_base={}\n",
-						treeBaseName, maker[0]->appearanceName, treeShape[0]->maxBox.y - treeShape[0]->minBox.y,
+						treeBaseName, maker[0]->appearanceName, stockHeight,
 						treeRenderShape[0]->maxBox.y - treeRenderShape[0]->minBox.y, treeRenderShape[0]->minBox.y);
 			}
 		}
