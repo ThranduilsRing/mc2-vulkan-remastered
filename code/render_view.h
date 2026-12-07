@@ -108,6 +108,7 @@ struct FxPacket {
     int8_t missileKind = -1;   // Bolt: mc2::missile_model::Kind, -1 = classic look
     uint8_t missileCount = 0;  // Bolt: visual rocket count
     float missileFlight = 0.0f; // Bolt: seconds the salvo's bolt flies launch->target (ripple-fire timing)
+    float missileLanded = 0.0f;  // Bolt: seconds since a missile salvo's rockets hit (0 in flight); its trail keeps fading
     bool has(uint32_t f) const { return (flags & f) != 0; }
     bool executed(int i) const { return effects[i] && has(EffectLive0 << i); }
 };
