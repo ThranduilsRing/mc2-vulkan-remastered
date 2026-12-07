@@ -142,6 +142,7 @@ protected:
 		static DWORD ForceGroupColors[11];
 
 		void drawBar( float barStatus );
+		void drawPilotPips( float pilotWounds );
 		static void setIconVariables();
 
 
