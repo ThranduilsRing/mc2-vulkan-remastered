@@ -902,9 +902,12 @@ void simTickBegin() {
 		if (shot.valid) fireHeld(g.mech, shot);
 		g.prevFire = g.cur.held.fireGroups;
 	}
-	if (g.mech)
-		mc2::fmt::print_out("[PILOT v1] tick={} pos={:.1f},{:.1f} rot={:.1f} torso={:.1f} thr={:.2f} spd={:.2f} gest={} blk={} vmag={:.2f} cg={} cgoal={}\n", g.tick,
-			g.mech->getPosition().x, g.mech->getPosition().y, g.mech->getRotation(), g.state.torsoDeg, g.state.throttle, actualMps(g.mech, 1.0f / 30.0f), g.lastGesture, g.blocked ? 1 : 0, g.mech->getAppearance()->getVelocityMagnitude(), g.mech->getAppearance()->getCurrentGestureId(), g.mech->getAppearance()->getCurrentGestureGoal());
+	if (g.mech) {
+		const mc2::sim::UnitAnimState& sa = *g.mech->getAppearance()->simulationAnimation();
+		mc2::fmt::print_out("[PILOT v1] tick={} pos={:.1f},{:.1f} rot={:.1f} torso={:.1f} thr={:.2f} spd={:.2f} gest={} blk={} vmag={:.2f} cg={} cgoal={} turn={:.0f} cf={:.2f} rev={}\n", g.tick,
+			g.mech->getPosition().x, g.mech->getPosition().y, g.mech->getRotation(), g.state.torsoDeg, g.state.throttle, actualMps(g.mech, 1.0f / 30.0f), g.lastGesture, g.blocked ? 1 : 0, g.mech->getAppearance()->getVelocityMagnitude(), g.mech->getAppearance()->getCurrentGestureId(), g.mech->getAppearance()->getCurrentGestureGoal(),
+			g.cur.held.turn, sa.currentFrame, sa.inReverse ? 1 : 0);
+	}
 }
 
 // Ground speed in metres per second: the mover's velocity is world units per sim frame.
@@ -1066,7 +1069,9 @@ void updateCamera(GameCamera& cam) {
 	// ground point kChaseAhead in front of the mech (a shallow pitch, the mech low in the frame).
 	glm::vec3 mp = g.mech->getPosition();
 	float legsRot = g.mech->getRotation();
-	if (auto* oa = static_cast<ObjectAppearance*>(g.mech->getAppearance())) { mp = oa->position; legsRot = oa->rotation; }   // the pose the mech was drawn at last frame (tick-interpolated), not the latest tick's: at a frame rate above the tick rate the latter steps
+	auto* oa = static_cast<const ObjectAppearance*>(g.mech->getAppearance());
+	const mc2::sim::UnitAnimState* drawn = oa ? &oa->presentedAnimation() : nullptr;   // what the mech was drawn as last frame (tick-interpolated): legs rotation, torso twist, gesture frame
+	if (oa) { mp = oa->position; legsRot = oa->rotation; }   // the pose the mech was drawn at last frame (tick-interpolated), not the latest tick's: at a frame rate above the tick rate the latter steps
 	glm::vec3 fv(0.0f, -1.0f, 0.0f);
 	Rotate(fv, -legsRot);   // legs heading in world xy, as GameObject::getRotationVector
 	const float legsYaw = glm::degrees(std::atan2(fv.x, -fv.y));
@@ -1120,9 +1125,12 @@ void updateCamera(GameCamera& cam) {
 	if (pin) cam.overrideFocusZ(pinZ);
 	cam.setRotation(rot);
 	cam.freezeScriptedCameraForCapture();
-	{   // per-frame camera trace for the smoothness proof
+	{   // per-frame camera trace for the smoothness proof; pose fields: the tick's own heading/twist against the presented (drawn) ones
 		static long s_frame = 0;
-		mc2::fmt::print_out("[PILOTCAM v1] f={} focus={:.4f},{:.4f},{:.4f} rot={:.4f},{:.4f},{:.4f} mech={:.4f},{:.4f} z_drawn={:.4f} z_sim={:.4f} z_eye={:.4f} lift={:.4f} jump={}\n", ++s_frame, focus.x, focus.y, focus.z, rot.x, rot.y, rot.z, mp.x, mp.y, mp.z, g.mech->getPosition().z, cockpitEye(g.mech).z, g.liftSmooth, (g.mech->getAppearance() && g.mech->getAppearance()->isInJump()) ? 1 : 0);
+		const mc2::sim::UnitAnimState& sim = *g.mech->getAppearance()->simulationAnimation();
+		mc2::fmt::print_out("[PILOTCAM v1] f={} tick={} alpha={:.3f} turn={:.0f} goal={} clip={} rot_sim={:.3f} rot_drawn={:.3f} torso_sim={:.3f} torso_drawn={:.3f} aim_sim={:.3f} aim_drawn={:.3f} cf_sim={:.2f} cf_drawn={:.2f} rev={} cam={:.3f} focus={:.4f},{:.4f},{:.4f} rot={:.4f},{:.4f},{:.4f} mech={:.4f},{:.4f} z_drawn={:.4f} z_sim={:.4f} z_eye={:.4f} lift={:.4f} jump={}\n", ++s_frame, g.tick, ObjectManager->presentationAlpha(), g.cur.held.turn, g.lastGesture, static_cast<long>(sim.currentGestureId),
+			g.mech->getRotation(), legsRot, g.mech->torsoRotation, drawn ? drawn->torsoRotation : 0.0f, legsYaw + g.mech->torsoRotation, legsYaw + (drawn ? drawn->torsoRotation : 0.0f), sim.currentFrame, drawn ? drawn->currentFrame : 0.0f, sim.inReverse ? 1 : 0, g.camYaw,
+			focus.x, focus.y, focus.z, rot.x, rot.y, rot.z, mp.x, mp.y, mp.z, g.mech->getPosition().z, cockpitEye(g.mech).z, g.liftSmooth, (g.mech->getAppearance() && g.mech->getAppearance()->isInJump()) ? 1 : 0);
 	}
 }
 

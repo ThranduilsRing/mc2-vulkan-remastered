@@ -1,0 +1,40 @@
+# Lock effort at 120 virtual fps (the box row passes --env MC2_FPS_CAP=120 and --commands tests/pilot/lock17_commands.txt):
+# two enemy clones start 70 m and 120 m ahead and close in. B (missile group) is HELD from before the first lock, so every
+# salvo fires on the tick its lock completes. Then the reticle is slewed about 15 deg right (five pointer steps, one per tick
+# at the full twist rate), held there past the grace period, and brought back; B is held again.
+wait 1320
+keydown F8
+wait 8
+keyup F8
+wait 80
+move 300 300
+wait 20
+move 300 300
+keydown B
+wait 1200
+keyup B
+wait 60
+move 320 300
+wait 4
+move 340 300
+wait 4
+move 360 300
+wait 4
+move 380 300
+wait 4
+move 400 300
+wait 160
+move 380 300
+wait 4
+move 360 300
+wait 4
+move 340 300
+wait 4
+move 320 300
+wait 4
+move 300 300
+wait 60
+keydown B
+wait 240
+keyup B
+wait 60

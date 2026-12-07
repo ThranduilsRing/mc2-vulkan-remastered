@@ -1,0 +1,19 @@
+# Reverse-walk trace at 120 virtual fps (the box row passes --env MC2_FPS_CAP=120): possess, walk 1 s, then S held 20 s:
+# throttle 0.5 -> 0 (detent) -> reverse 0.5, then 15 s and more of reverse walking. [PILOT v1] logs the sim gesture frame
+# every tick (cg, cf, rev) and [PILOTCAM v1] the presented frame every rendered frame (cf_drawn).
+wait 1320
+keydown F8
+wait 8
+keyup F8
+wait 80
+move 300 300
+wait 20
+move 300 300
+wait 120
+keydown W
+wait 120
+keyup W
+keydown S
+wait 2400
+keyup S
+wait 120
