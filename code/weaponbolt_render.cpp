@@ -10,7 +10,6 @@
 #include "missile_model.h"
 #include "../GameOS/gameos/gos_particle_bridge.h"
 #include "../mclib/terrain.h"
-#include "mc2fmt.h"
 
 
 // VK-FIELD-VFX-2 (2026-07-11): under the field VK umbrella the DEFAULT bolt path
@@ -263,11 +262,6 @@ void WeaponBolt::drawPacket (const mc2::render_view::FxPacket& view, const mc2::
 					return mc2::beam::screenPosition(c, eye->getUsePerspective(), {eye->viewMulX, eye->viewMulY}, {eye->viewAddX, eye->viewAddY});
 				};
 
-				// TEMP(missile-models-5 tuning): MC2_TMP_TRAIL="radius,alpha,life,core,streak" scales the knobs; removed with the diag.
-				static float knob[5] = {1.0f, 1.0f, 1.0f, 1.0f, 1.0f};
-				static bool knobRead = false;
-				if (!knobRead) { knobRead = true; if (const char* e = std::getenv("MC2_TMP_TRAIL")) std::sscanf(e, "%f,%f,%f,%f,%f", &knob[0], &knob[1], &knob[2], &knob[3], &knob[4]); }
-				mm::tmpRadius = knob[0]; mm::tmpLife = knob[2];
 
 				// Every bolt of one salvo (same rack, hard point and aim point) would draw the same rockets: only the first of them in
 				// list order draws, so nothing is emitted or overdrawn twice; drawingBolts shares the puff budget between the salvos.
@@ -287,12 +281,11 @@ void WeaponBolt::drawPacket (const mc2::render_view::FxPacket& view, const mc2::
 					++drawingBolts;
 					mine = mine || (&a == &view);
 				}
-				int emitted = 0, drawn = 0;
 				// Seconds since the salvo hit: its trail keeps fading while the bolt lives on.
 				const float landed = view.missileLanded;
 				const float d = loaded->mesh.diameter, len = loaded->mesh.length;
-				// Puffs this bolt may draw per rocket: the frame budget over the bolts that draw a salvo.
-				const int perRocket = std::max(3000 / std::max(drawingBolts * std::max(n, 1), 1), 8);
+				// Puffs this bolt may draw per rocket: a frame budget of 6000 over the bolts that draw a salvo.
+				const int perRocket = std::max(6000 / std::max(drawingBolts * std::max(n, 1), 1), 6);
 				if (mine)
 				{
 
@@ -383,7 +376,7 @@ void WeaponBolt::drawPacket (const mc2::render_view::FxPacket& view, const mc2::
 						for (int r = 0; r < n && room(1 + 4 * kSeg + 30); ++r)
 						{
 							const glm::vec3 tail = rockets[r].pos - rockets[r].dir * (len * 0.5f);
-							const float flicker = knob[4] * (0.85f + 0.3f * mm::hash01(in.seed * 977u + rockets[r].index * 3u));
+							const float flicker = (0.85f + 0.3f * mm::hash01(in.seed * 977u + rockets[r].index * 3u));
 							streak(tail, rockets[r].dir, 2.2f * len, 0.5f * d, orange * flicker, 1.6f);
 							streak(tail, rockets[r].dir, 1.1f * len, 0.2f * d, hot * flicker, 1.2f);
 							glowDisc(tail, 0.26f * d, 0.62f * d, hot * flicker, orange * flicker);
@@ -415,29 +408,29 @@ void WeaponBolt::drawPacket (const mc2::render_view::FxPacket& view, const mc2::
 								glm::vec3 side = glm::cross(rockets[r].dir, cam - pt);
 								if (glm::length(side) < 1e-4f) break;
 								side = glm::normalize(side) * (d * (0.45f - 0.15f * t));
-								const float al = 0.5f * knob[3] * (1.0f - t);
+								const float al = 0.8f * (1.0f - t);
 								unsigned short cur[5];
 								for (int a = 0; a < 5; ++a)
-									cur[a] = addVertex(pt + side * kAcross[a], 0.95f, 0.95f, 0.96f, al * kEdge[a]);
+									cur[a] = addVertex(pt + side * kAcross[a], 1.2f, 1.2f, 1.22f, al * kEdge[a]);
 								if (k > 0)
 									for (int a = 0; a + 1 < 5; ++a) { tri(ribbonPrev[a], ribbonPrev[a + 1], cur[a]); tri(ribbonPrev[a + 1], cur[a + 1], cur[a]); }
 								for (int a = 0; a < 5; ++a) ribbonPrev[a] = cur[a];
 							}
 					// A puff never cuts a hard line into the terrain: it floats just above it and is gone once its centre is a radius under.
-					const auto grounded = [&](const mm::Puff& p, glm::vec3& c, float& g) {
+					const auto grounded = [&](float radius, glm::vec3& c, float& g) {
 						g = land ? land->getTerrainElevation(c) : 0.0f;
-						const float fade = std::clamp((c.z - g) / p.radius + 1.0f, 0.0f, 1.0f);
-						c.z = std::max(c.z, g + 0.55f * p.radius);
+						const float fade = std::clamp((c.z - g) / radius + 1.0f, 0.0f, 1.0f);
+						c.z = std::max(c.z, g + 0.55f * radius);
 						return fade;
 					};
 					// Camera-facing soft disc: alpha falls to zero at the rim, and a sphere-shaped light term (sun side bright, far side dark)
 					// gives the puff volume from a low angle. Nine vertices, eight triangles.
-					const auto puffDisc = [&](const mm::Puff& p) {
+					const auto puffDisc = [&](const mm::Puff& p, float widen) {
+						const float radius = p.radius * widen;
 						glm::vec3 c = p.pos + p.drift;
 						float g = 0.0f;
-						const float fade = grounded(p, c, g);
-						++emitted;
-						const float alpha = 0.55f * knob[1] * p.alpha * fade;
+						const float fade = grounded(radius, c, g);
+						const float alpha = 0.8f * p.alpha * fade;
 						const glm::vec3 toCam = cam - c;
 						const float dist = glm::length(toCam);
 						if (dist < 1e-3f || alpha <= 0.004f) return;
@@ -447,38 +440,34 @@ void WeaponBolt::drawPacket (const mc2::render_view::FxPacket& view, const mc2::
 						const glm::vec3 upv = glm::cross(v, right);
 						if (!room(9)) return;
 						const glm::vec2 l(glm::dot(key, right), glm::dot(key, upv));
-						const glm::vec3 tint = glm::mix(glm::vec3(0.95f, 0.95f, 0.96f), glm::vec3(1.0f, 0.80f, 0.55f), p.warm * 0.8f);
-						const auto shade = [&](float nl) { return tint * (0.62f + 0.45f * std::max(0.0f, nl)); };
+						const glm::vec3 tint = glm::mix(glm::vec3(1.25f, 1.25f, 1.27f), glm::vec3(1.4f, 0.9f, 0.55f), p.warm * 0.8f);
+						const auto shade = [&](float nl) { return tint * (0.80f + 0.35f * std::max(0.0f, nl)); };
 						const glm::vec3 cc = shade(glm::dot(key, v));
 						const auto centre = addVertex(c, cc.x, cc.y, cc.z, alpha);
 						unsigned short first = 0, prev = 0;
 						for (int s = 0; s < kSeg; ++s)
 						{
 							const glm::vec3 col = shade(kPuffXY[s][0] * l.x + kPuffXY[s][1] * l.y);
-							const unsigned short cur = addVertex(c + (right * kPuffXY[s][0] + upv * kPuffXY[s][1]) * p.radius, col.x, col.y, col.z, 0.0f);
+							const unsigned short cur = addVertex(c + (right * kPuffXY[s][0] + upv * kPuffXY[s][1]) * radius, col.x, col.y, col.z, 0.0f);
 							if (s == 0) first = cur; else tri(centre, prev, cur);
 							prev = cur;
 						}
 						tri(centre, prev, first);
-						++drawn;
 					};
 					mm::Puff puffs[3 + mm::kMaxPuffs];
 					for (int r = 0; r < n; ++r)
 					{
 						const int m = landed ? 0 : mm::muzzlePuffs(in, rockets[r], rockets[r].age, d, puffs, 3);
-						const int t = mm::trailPuffs(in, rockets[r], rockets[r].age + landed, d, puffs + m, mm::kMaxPuffs);
-						const int keep = std::min(t, perRocket);             // over budget: the oldest, faintest puffs go
-						for (int k = m + keep - 1; k >= m; --k) puffDisc(puffs[k]);   // oldest kept first
-						for (int k = 0; k < m; ++k) puffDisc(puffs[k]);
+						const float age = rockets[r].age + landed;
+						int t = mm::trailPuffs(in, rockets[r], age, d, 1, puffs + m, mm::kMaxPuffs);
+						const int stride = std::max((t + perRocket - 1) / perRocket, 1);   // over budget: every stride-th puff, that much wider
+						if (stride > 1) t = mm::trailPuffs(in, rockets[r], age, d, stride, puffs + m, mm::kMaxPuffs);
+						const float widen = 1.0f + 0.5f * static_cast<float>(stride - 1);
+						for (int k = m + t - 1; k >= m; --k) puffDisc(puffs[k], widen);   // oldest first
+						for (int k = 0; k < m; ++k) puffDisc(puffs[k], 1.0f);
 					}
 					submit(0);
 
-					{
-						static int diag = 0;
-						const float lg = land ? land->getTerrainElevation(in.launch) : 0.0f;
-												if (diag++ < 1500) mc2::fmt::print_err("[TRAILDIAG] seed={:d} count={:d} n={:d} flight={:.2f} landed={:.2f} bolts={:d} emitted={:d} drawn={:d}\n",
-							static_cast<int>(in.seed), in.count, n, static_cast<double>(in.flight), static_cast<double>(landed), drawingBolts, emitted, drawn);
-					}
 				}
 			}
 		}
