@@ -114,11 +114,11 @@ TEST_CASE("scripted cinematic focus never sinks below the terrain") {
 
 TEST_CASE("CameraElevation/scripted cut opens on the altitude the shot holds; a held shot is not a cut") {
     using mc2cam::ViewPose;
-    const ViewPose held{-5249.0f, -1456.0f, 10.0f, -138.4f};
+    const ViewPose held{-5249.0f, -1456.0f, 10.0f, -138.4f}, other{-5144.0f, -1881.6f, 10.0f, -167.6f};
     for (float desired : {600.0f, 300.0f, 1500.0f}) {
-        // The cut: a new view after a settled shot, with any scripted altitude and momentum.
+        // The cut: inside the movie a new view after a settled shot, with any scripted altitude and momentum.
         float velocity = 100.0f;
-        float altitude = mc2cam::scriptedAltitude(60.0f, desired, velocity, {-5144.0f, -1881.6f, 10.0f, -167.6f}, held);
+        float altitude = mc2cam::scriptedAltitude(60.0f, desired, velocity, other, held, true);
         CHECK(altitude == desired);
         CHECK(velocity == 0.0f);
         for (int frame = 0; frame < 30; ++frame) {
@@ -127,9 +127,11 @@ TEST_CASE("CameraElevation/scripted cut opens on the altitude the shot holds; a 
             CHECK(altitude == doctest::Approx(previous).epsilon(0.00001));
         }
     }
-    // The same pose again (a shot the script re-applies every frame) is not a cut: altitude and momentum are left alone.
+    // Not a cut: the same pose again (a shot the script re-applies every frame) and the pose that opens the movie, set before
+    // movie mode. Both keep their scripted altitude and momentum.
     float velocity = 100.0f;
-    CHECK(mc2cam::scriptedAltitude(1200.0f, 600.0f, velocity, held, held) == 1200.0f);
+    CHECK(mc2cam::scriptedAltitude(1200.0f, 600.0f, velocity, held, held, true) == 1200.0f);
+    CHECK(mc2cam::scriptedAltitude(1200.0f, 600.0f, velocity, other, held, false) == 1200.0f);
     CHECK(velocity == 100.0f);
     CHECK_FALSE(mc2cam::movesView({0, 0, 0, 20.0f}, {0, 0, 0, -340.0f}));   // yaw compares on the circle
     CHECK(mc2cam::movesView({0, 0, 0, 20.0f}, {0, 0, 0, 21.0f}));

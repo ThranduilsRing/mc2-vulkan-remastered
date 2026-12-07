@@ -38,11 +38,12 @@ inline bool movesView(const ViewPose& a, const ViewPose& b) {
         || std::fabs(a.pitch - b.pitch) > 0.01f || std::fabs(std::remainder(a.yaw - b.yaw, 360.0f)) > 0.01f;
 }
 
-// A scripted hard-set that moves the view is a cut, and a cut is not a zoom: the altitude ease never runs across it. The shot
-// opens on the altitude it holds (the ease target) with no momentum, so its first frame already has the final framing (stock never
-// eased cameraAltitude). A held shot (the same pose again) keeps the altitude it was given. Returns the altitude to render.
-inline float scriptedAltitude(float scripted, float desired, float& velocity, const ViewPose& set, const ViewPose& viewed) {
-    if (!movesView(set, viewed)) return scripted;
+// Inside a movie, a scripted hard-set that moves the view is a cut, and a cut is not a zoom: the altitude ease never runs
+// across it. The shot opens on the altitude it holds (the ease target) with no momentum, so its first frame already has the final
+// framing (stock never eased cameraAltitude). The pose that opens the movie (set before movie mode) and a held shot (the same
+// pose again) keep the altitude they were given. Returns the altitude to render.
+inline float scriptedAltitude(float scripted, float desired, float& velocity, const ViewPose& set, const ViewPose& viewed, bool inMovie) {
+    if (!inMovie || !movesView(set, viewed)) return scripted;
     velocity = 0.0f;
     return desired;
 }
