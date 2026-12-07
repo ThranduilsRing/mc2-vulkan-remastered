@@ -11,6 +11,7 @@ from PIL import Image
 TOOL = Path(__file__).resolve().parents[2] / "tools" / "blender_pipeline" / "tree_maker"
 sys.path.insert(0, str(TOOL))
 import budget  # noqa: E402
+import cook  # noqa: E402
 import textures  # noqa: E402
 
 
@@ -69,6 +70,27 @@ def package(tmp_path):
     manifest = budget.inspect_package(tmp_path, cfg)
     (tmp_path / "manifest.json").write_text(json.dumps(manifest))
     return tmp_path, cfg, manifest
+
+
+@pytest.mark.skipif(not cook.texcook.TEXCONV.is_file(), reason="texconv unavailable")
+def test_cooked_tree_is_reproducible(package, tmp_path_factory, monkeypatch):
+    source, _, _ = package
+    cache = tmp_path_factory.mktemp("tree-cache")
+    first = tmp_path_factory.mktemp("tree-first")
+    second = tmp_path_factory.mktemp("tree-second")
+    measured = cook.cook([source], first, cache)
+    assert cook.cook([source], second, cache) == measured
+    assert (first / "SHA256SUMS").read_bytes() == (second / "SHA256SUMS").read_bytes()
+    mesh = next(first.glob("*_l0.glb"))
+    doc, binary = cook.read_glb(mesh)
+    [image] = doc["images"]
+    assert b"\x89PNG" not in binary
+    fmt, width, height, levels = cook.texcook.read_ktx2((first / image["uri"]).read_bytes())
+    assert (fmt, width, height, len(levels)) == (cook.texcook.VK_BC7_SRGB, 32, 32, 6)
+    assert [len(level) for level in levels] == [1024, 256, 64, 16, 16, 16]
+    monkeypatch.setattr(cook, "SPECIES_BYTES", 1)
+    with pytest.raises(ValueError, match="bytes exceed"):
+        cook.cook([source], tmp_path_factory.mktemp("tree-over-budget"), cache)
 
 
 def test_measured_manifest(package):
