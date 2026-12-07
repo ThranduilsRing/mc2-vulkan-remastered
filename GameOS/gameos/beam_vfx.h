@@ -209,7 +209,7 @@ inline void tubeForeshorten(float* out, float* position, unsigned numVerts, cons
 // With `mvp` and the viewport (as in clampSection) the count follows the screen too: about kFleckSpacing radii between grains,
 // never closer than kFleckSpacingPx px, and the energy drops with whatever overlap is left (the grains are additive; a column of
 // them stacked on a distant or end-on beam would blow out to white).
-inline constexpr unsigned kMaxFlecks = 768, kFleckVerts = kMaxFlecks * 4, kFleckIndices = kMaxFlecks * 6;
+inline constexpr unsigned kMaxFlecks = 768, kFleckChunk = 128, kFleckVerts = kMaxFlecks * 4, kFleckIndices = kMaxFlecks * 6;   // drawn per kFleckChunk grains
 inline constexpr float kFleckSize = 0.75f;      // quad half-size in tube radii (a grain is three quarters of the inner beam's width)
 inline constexpr float kFleckLat = 1.1f;        // grains sit inside the inner beam, this many radii from the axis at most
 inline constexpr float kFleckSpacing = 1.0f;    // radii between grains along the beam
@@ -274,8 +274,10 @@ inline void buildFlecks(FleckMesh& m, const float edge[2][2][2][3], const float 
             m.uv[n][0] = corner[e][0] * scale;
             m.uv[n][1] = corner[e][1] * (1.0f + t * len * (1.0f / 256.0f));
         }
-        const unsigned short quad[6] = {static_cast<unsigned short>(n - 4), static_cast<unsigned short>(n - 2), static_cast<unsigned short>(n - 1),
-            static_cast<unsigned short>(n - 4), static_cast<unsigned short>(n - 3), static_cast<unsigned short>(n - 1)};
+        // Indices are local to the grain's chunk of kFleckChunk grains: the mesh is drawn one chunk per draw (the size the flecks
+        // always shipped at; a 3072-vertex grain draw mostly did not reach the screen on the box).
+        const unsigned short o = static_cast<unsigned short>((n - 4) % (kFleckChunk * 4));
+        const unsigned short quad[6] = {o, static_cast<unsigned short>(o + 2), static_cast<unsigned short>(o + 3), o, static_cast<unsigned short>(o + 1), static_cast<unsigned short>(o + 3)};
         for (unsigned short q : quad) m.index[k++] = q;
     }
     m.numVerts = n;

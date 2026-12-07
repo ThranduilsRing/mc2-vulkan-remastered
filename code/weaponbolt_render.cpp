@@ -347,8 +347,11 @@ void WeaponBolt::drawPacket (const mc2::render_view::FxPacket& view, const mc2::
 						fleckPost ? static_cast<float>(fleckPost->getWidth()) : 0.0f, fleckPost ? static_cast<float>(fleckPost->getHeight()) : 0.0f,
 						(rvType->beamPayload & 7u) == 2u);
 					if (flecks.numVerts)
-						gos_tube_ribbon_enqueue(&flecks.position[0][0], &flecks.color[0][0], &flecks.uv[0][0], flecks.numVerts, flecks.index, flecks.numIndices, 0,
-							mc2::beam_vfx::blendWord(mc2::beam_vfx::fleckPayload(mc2::beam_vfx::kFleckSize * radius, rvType->beamPayload & 7u)));
+						for (unsigned at = 0; at < flecks.numVerts; at += mc2::beam_vfx::kFleckChunk * 4u) {
+							const unsigned n = std::min(mc2::beam_vfx::kFleckChunk * 4u, flecks.numVerts - at);
+							gos_tube_ribbon_enqueue(&flecks.position[at][0], &flecks.color[at][0], &flecks.uv[at][0], n, flecks.index + at / 4u * 6u, n / 4u * 6u, 0,
+								mc2::beam_vfx::blendWord(mc2::beam_vfx::fleckPayload(mc2::beam_vfx::kFleckSize * radius, rvType->beamPayload & 7u)));
+						}
 				}
 			}
 			else
