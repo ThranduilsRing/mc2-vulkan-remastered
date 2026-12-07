@@ -28,7 +28,8 @@ MechIcon.cpp			: Implementation of the MechIcon component.
 #include"gamesound.h"
 #include"platform_windows.h"
 #include "Gates/gate.h"
-#include "Gates/render_options.h"   // PilotHealthBar: the pilot bar is a player option
+#include "Gates/render_options.h"   // PilotHealthBar: the pilot pips are a player option
+#include "order_feedback.h"
 #include <algorithm>
 #include "package_chassis.h"
 #include <map>
@@ -896,7 +897,7 @@ void ForceGroupIcon::render()
 	}
 
 	// drawn last, so no icon covers it
-	drawPilotBar( row.pilotHealth );
+	drawPilotPips( row.pilotWounds );
 
 
 }
@@ -1164,22 +1165,32 @@ void VehicleIcon::update()
 	}
 }
 
-// Pilot bar under the pilot portrait (owner: "Under the pilot"): along the portrait's bottom edge, as wide as the portrait.
-// The mech bar mixes armour, weapons and pilot wounds into one length (BattleMech::getTotalEffectiveness), so this one is
-// the pilot alone. The portrait frame sits on the card's bottom edge, so the bar lies over the portrait's lowest rows.
-void ForceGroupIcon::drawPilotBar( float pilotStatus )
+// Six pilot health pips in one row directly above the portrait, as wide as the portrait (owner mockup 12-07): the strip between
+// the name bar and the portrait frame, on the mech bar's rows, so the mech bar at the left and the pips never overlap. The mech
+// bar mixes armour, weapons and pilot wounds into one length (BattleMech::getTotalEffectiveness), so these are the pilot alone.
+// A lost point leaves an empty pip with a faint outline, so the count of six stays readable.
+void ForceGroupIcon::drawPilotPips( float pilotWounds )
 {
-	if ( pilotStatus < 0.0f || !mc2::options::current().pilotHealthBar )
+	if ( pilotWounds < 0.0f || !mc2::options::current().pilotHealthBar )
 		return;
 
+	namespace fb = mc2::feedback;
 	const float* portrait = pilotLocation[locationIndex];
-	const GUI_RECT& mechBar = healthBar[locationIndex];
-	const int height = std::max( 2, static_cast<int>( mechBar.bottom - mechBar.top ) / 2 );
-	const int bottom = static_cast<int>( portrait[3] );
-	GUI_RECT bar = { static_cast<int>( portrait[0] ), bottom - height, static_cast<int>( portrait[2] ), bottom };
-	GUI_RECT fill = { bar.left, bar.top, bar.left + static_cast<int>( (bar.right - bar.left) * std::clamp( pilotStatus, 0.0f, 1.0f ) ), bar.bottom };
-	drawRect( fill, SB_PILOT );
-	drawEmptyRect( bar, SB_PILOT, SB_PILOT & 0x7f7f7f );
+	const int left = static_cast<int>( portrait[0] );
+	const int width = static_cast<int>( portrait[2] ) - left;
+	const int gap = std::max( 1, static_cast<int>( width * 0.04f ) );
+	const int pipWidth = ( width - ( fb::kPilotPips - 1 ) * gap ) / fb::kPilotPips;
+	GUI_RECT pip = { left + width - ( fb::kPilotPips * pipWidth + ( fb::kPilotPips - 1 ) * gap ), healthBar[locationIndex].top, 0,
+		             pilotRect[locationIndex].top };
+	const int lit = fb::pilotPipsLit( pilotWounds );
+	const DWORD colour = fb::pilotPipColour( lit );
+	for ( int i = 0; i < fb::kPilotPips; ++i, pip.left += pipWidth + gap )
+	{
+		pip.right = pip.left + pipWidth;
+		if ( i < lit )
+			drawRect( pip, colour );
+		drawEmptyRect( pip, i < lit ? colour : fb::kPipEmpty, i < lit ? colour & 0x7f7f7f : fb::kPipEmpty );
+	}
 }
 
 void ForceGroupIcon::drawBar( float barStatus )

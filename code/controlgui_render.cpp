@@ -527,7 +527,7 @@ void ControlGui::extractHudSnapshot()
         if (auto* pilot = m->getPilot()) {
             row.pilot = pilot; row.pilotName = pilot->getName();
             // Mechs only: their bar folds pilot wounds into one length (BattleMech::getTotalEffectiveness).
-            if (m->getObjectClass() == BATTLEMECH) row.pilotHealth = mc2::feedback::pilotBar(pilot->getWounds());
+            if (m->getObjectClass() == BATTLEMECH) row.pilotWounds = pilot->getWounds();
             row.messagePlaying = pilot->getMessagePlaying();
             pilot->extractHudPaths(row);
             row.orderStatus = extractMoverHudStatus(m);

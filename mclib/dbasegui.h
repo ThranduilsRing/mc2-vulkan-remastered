@@ -86,7 +86,6 @@ inline constexpr auto SB_YELLOW = ((0x00) + (0xff<<8) + (0xff<<16) + (0x6f<<24))
 inline constexpr auto SB_RED = ((0x00) + (0x00<<8) + (0xff<<16) + (0x6f<<24));
 inline constexpr auto SB_GREEN = ((0x00) + (0xff<<8) + (0x00<<16) + (0x6f<<24));
 inline constexpr auto SB_BLUE = ((0xff) + (0x00<<8) + (0x00<<16) + (0x6f<<24));
-inline constexpr auto SB_PILOT = ((0xff) + (0x8b<<8) + (0xbe<<16) + (0xff<<24));	// pilot health bar: apart from green/yellow/red/orange/blue
 inline constexpr auto SB_ORANGE = ((0x00) + (0x7f<<8) + (0xff<<16) + (0x6f<<24));
 inline constexpr auto SB_WHITE = ((0xff) + (0xff<<8) + (0xff<<16) + (0x6f<<24));
 inline constexpr auto SB_GRAY = ((0x3f) + (0x3f<<8) + (0x3f<<16) + (0x6f<<24));
