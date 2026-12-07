@@ -1,0 +1,385 @@
+# Pilot steering at 120 virtual fps (MC2_FPS_CAP=120): possess, W held, the aim sweeps 90 deg right over 1 s, holds 1 s,
+# sweeps 180 deg left over 2 s, holds 2 s, then A held 1 s and D held 1 s (lean in Mouse steering, leg turn in Keys steering).
+wait 160
+keydown F8
+wait 8
+keyup F8
+wait 80
+move 330 300
+wait 20
+move 330 300
+wait 40
+keydown W
+wait 240
+move 332 300
+wait 1
+move 333 300
+wait 1
+move 335 300
+wait 1
+move 337 300
+wait 1
+move 338 300
+wait 1
+move 340 300
+wait 1
+move 342 300
+wait 1
+move 343 300
+wait 1
+move 345 300
+wait 1
+move 347 300
+wait 1
+move 348 300
+wait 1
+move 350 300
+wait 1
+move 352 300
+wait 1
+move 353 300
+wait 1
+move 355 300
+wait 1
+move 357 300
+wait 1
+move 358 300
+wait 1
+move 360 300
+wait 1
+move 362 300
+wait 1
+move 363 300
+wait 1
+move 365 300
+wait 1
+move 367 300
+wait 1
+move 368 300
+wait 1
+move 370 300
+wait 1
+move 372 300
+wait 1
+move 373 300
+wait 1
+move 375 300
+wait 1
+move 377 300
+wait 1
+move 378 300
+wait 1
+move 380 300
+wait 1
+move 382 300
+wait 1
+move 383 300
+wait 1
+move 385 300
+wait 1
+move 387 300
+wait 1
+move 388 300
+wait 1
+move 390 300
+wait 1
+move 392 300
+wait 1
+move 393 300
+wait 1
+move 395 300
+wait 1
+move 397 300
+wait 1
+move 398 300
+wait 1
+move 400 300
+wait 1
+move 402 300
+wait 1
+move 403 300
+wait 1
+move 405 300
+wait 1
+move 407 300
+wait 1
+move 408 300
+wait 1
+move 410 300
+wait 1
+move 412 300
+wait 1
+move 413 300
+wait 1
+move 415 300
+wait 1
+move 417 300
+wait 1
+move 418 300
+wait 1
+move 420 300
+wait 1
+move 422 300
+wait 1
+move 423 300
+wait 1
+move 425 300
+wait 1
+move 427 300
+wait 1
+move 428 300
+wait 1
+move 430 300
+wait 1
+wait 120
+move 428 300
+wait 1
+move 427 300
+wait 1
+move 425 300
+wait 1
+move 423 300
+wait 1
+move 422 300
+wait 1
+move 420 300
+wait 1
+move 418 300
+wait 1
+move 417 300
+wait 1
+move 415 300
+wait 1
+move 413 300
+wait 1
+move 412 300
+wait 1
+move 410 300
+wait 1
+move 408 300
+wait 1
+move 407 300
+wait 1
+move 405 300
+wait 1
+move 403 300
+wait 1
+move 402 300
+wait 1
+move 400 300
+wait 1
+move 398 300
+wait 1
+move 397 300
+wait 1
+move 395 300
+wait 1
+move 393 300
+wait 1
+move 392 300
+wait 1
+move 390 300
+wait 1
+move 388 300
+wait 1
+move 387 300
+wait 1
+move 385 300
+wait 1
+move 383 300
+wait 1
+move 382 300
+wait 1
+move 380 300
+wait 1
+move 378 300
+wait 1
+move 377 300
+wait 1
+move 375 300
+wait 1
+move 373 300
+wait 1
+move 372 300
+wait 1
+move 370 300
+wait 1
+move 368 300
+wait 1
+move 367 300
+wait 1
+move 365 300
+wait 1
+move 363 300
+wait 1
+move 362 300
+wait 1
+move 360 300
+wait 1
+move 358 300
+wait 1
+move 357 300
+wait 1
+move 355 300
+wait 1
+move 353 300
+wait 1
+move 352 300
+wait 1
+move 350 300
+wait 1
+move 348 300
+wait 1
+move 347 300
+wait 1
+move 345 300
+wait 1
+move 343 300
+wait 1
+move 342 300
+wait 1
+move 340 300
+wait 1
+move 338 300
+wait 1
+move 337 300
+wait 1
+move 335 300
+wait 1
+move 333 300
+wait 1
+move 332 300
+wait 1
+move 330 300
+wait 1
+move 328 300
+wait 1
+move 327 300
+wait 1
+move 325 300
+wait 1
+move 323 300
+wait 1
+move 322 300
+wait 1
+move 320 300
+wait 1
+move 318 300
+wait 1
+move 317 300
+wait 1
+move 315 300
+wait 1
+move 313 300
+wait 1
+move 312 300
+wait 1
+move 310 300
+wait 1
+move 308 300
+wait 1
+move 307 300
+wait 1
+move 305 300
+wait 1
+move 303 300
+wait 1
+move 302 300
+wait 1
+move 300 300
+wait 1
+move 298 300
+wait 1
+move 297 300
+wait 1
+move 295 300
+wait 1
+move 293 300
+wait 1
+move 292 300
+wait 1
+move 290 300
+wait 1
+move 288 300
+wait 1
+move 287 300
+wait 1
+move 285 300
+wait 1
+move 283 300
+wait 1
+move 282 300
+wait 1
+move 280 300
+wait 1
+move 278 300
+wait 1
+move 277 300
+wait 1
+move 275 300
+wait 1
+move 273 300
+wait 1
+move 272 300
+wait 1
+move 270 300
+wait 1
+move 268 300
+wait 1
+move 267 300
+wait 1
+move 265 300
+wait 1
+move 263 300
+wait 1
+move 262 300
+wait 1
+move 260 300
+wait 1
+move 258 300
+wait 1
+move 257 300
+wait 1
+move 255 300
+wait 1
+move 253 300
+wait 1
+move 252 300
+wait 1
+move 250 300
+wait 1
+move 248 300
+wait 1
+move 247 300
+wait 1
+move 245 300
+wait 1
+move 243 300
+wait 1
+move 242 300
+wait 1
+move 240 300
+wait 1
+move 238 300
+wait 1
+move 237 300
+wait 1
+move 235 300
+wait 1
+move 233 300
+wait 1
+move 232 300
+wait 1
+move 230 300
+wait 1
+wait 240
+keydown A
+wait 120
+keyup A
+wait 120
+keydown D
+wait 120
+keyup D
+wait 120
+keyup W
+wait 60

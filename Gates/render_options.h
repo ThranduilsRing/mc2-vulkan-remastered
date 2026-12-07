@@ -33,6 +33,7 @@ struct RenderOptions {
     bool updatedTrees = false;
     int pilotAimAssist = 0; // piloted fire: 0 Off (pure manual aim, default), 1 Lock assist (a shot whose ray strikes nothing goes at the locked target); 2 reserved (widen this range and the panel row to add it)
     int pilotCamera = 1; // piloted view on taking a mech: 0 Centered chase, 1 Over the shoulder (default), 2 Cockpit
+    int pilotSteering = 0; // piloted leg steering: 0 Mouse (default: the legs turn toward the reticle under throttle), 1 Keys (A/D turn the legs)
     bool pilotMode = false; // MW-style pilot mode (F8 possesses a lance mech); default OFF until the owner ships it; env MC2_PILOT_MODE=1 still forces it on
     bool stockOverlayConcrete = false; // concrete look: false = new detail layers + terrain-matched overlay cement (default), true = stock overlay splotches
     // Post-process look.
@@ -165,6 +166,7 @@ inline constexpr Option kOptions[] = {
     detail::longOpt ("PilotAimAssist",                &RenderOptions::pilotAimAssist, 0, 1),
     detail::longOpt ("PilotCamera",                   &RenderOptions::pilotCamera, 0, 2),
     detail::boolOpt ("MissileModels",                 &RenderOptions::missileModels),
+    detail::longOpt ("PilotSteering",                 &RenderOptions::pilotSteering, 0, 1),
     detail::boolOpt ("StockOverlayConcrete",          &RenderOptions::stockOverlayConcrete),
     detail::longOpt ("TextureQuality",                &RenderOptions::textureQuality, -1, 3),
     detail::boolOpt ("MechLabLocations",              &RenderOptions::mechLabLocations),
