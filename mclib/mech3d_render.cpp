@@ -6,6 +6,7 @@
 #include <utility>
 #include <atomic>
 #include <string>
+#include "../3rdparty/glm/glm/gtc/matrix_transform.hpp"
 #include "utils/mc2log.h"
 // Mech3DAppearance: bounds recalculation, render and renderShadows, with the MLR draw / light-row / FX-count counters they feed.
 // Declared in the class headers; shared names in mech3d_internal.h.
