@@ -1168,7 +1168,7 @@ void VehicleIcon::update()
 // Six pilot health pips in one row directly above the portrait, as wide as the portrait (owner mockup 12-07): the strip between
 // the name bar and the portrait frame, on the mech bar's rows, so the mech bar at the left and the pips never overlap. The mech
 // bar mixes armour, weapons and pilot wounds into one length (BattleMech::getTotalEffectiveness), so these are the pilot alone.
-// A lost point leaves an empty pip with a faint outline, so the count of six stays readable.
+// A lost point leaves a dim pip, so the count of six stays readable. Every pip is the same fill rect, so spacing is even.
 void ForceGroupIcon::drawPilotPips( float pilotWounds )
 {
 	if ( pilotWounds < 0.0f || !mc2::options::current().pilotHealthBar )
@@ -1178,7 +1178,7 @@ void ForceGroupIcon::drawPilotPips( float pilotWounds )
 	const float* portrait = pilotLocation[locationIndex];
 	const int left = static_cast<int>( portrait[0] );
 	const int width = static_cast<int>( portrait[2] ) - left;
-	const int gap = std::max( 1, static_cast<int>( width * 0.04f ) );
+	const int gap = std::max( 2, static_cast<int>( width * 0.06f ) );
 	const int pipWidth = ( width - ( fb::kPilotPips - 1 ) * gap ) / fb::kPilotPips;
 	GUI_RECT pip = { left + width - ( fb::kPilotPips * pipWidth + ( fb::kPilotPips - 1 ) * gap ), healthBar[locationIndex].top, 0,
 		             pilotRect[locationIndex].top };
@@ -1187,9 +1187,7 @@ void ForceGroupIcon::drawPilotPips( float pilotWounds )
 	for ( int i = 0; i < fb::kPilotPips; ++i, pip.left += pipWidth + gap )
 	{
 		pip.right = pip.left + pipWidth;
-		if ( i < lit )
-			drawRect( pip, colour );
-		drawEmptyRect( pip, i < lit ? colour : fb::kPipEmpty, i < lit ? colour & 0x7f7f7f : fb::kPipEmpty );
+		drawRect( pip, i < lit ? colour : fb::kPipEmpty );   // fill only: an outline draws one pixel past the fill and made the gaps uneven
 	}
 }
 
