@@ -1,0 +1,12 @@
+{
+ "schema_v": 1,
+ "mission": "mc2_03",
+ "_note": "glass-windows-3: low oblique views of three building clusters (sites from mc2_03_building_faces.json).",
+ "bookmarks": [
+  {"name": "gw3_industrial_a", "pos": [566.0, 2041.0, 0.0], "rot": 199.0, "proj": 12.0, "alt": 330.0, "covers": ["static_prop_glass"]},
+  {"name": "gw3_industrial_b", "pos": [566.0, 2041.0, 0.0], "rot": 19.0, "proj": 12.0, "alt": 330.0, "covers": ["static_prop_glass"]},
+  {"name": "gw3_civstore_a", "pos": [-1072.0, 1248.0, 0.0], "rot": 199.0, "proj": 12.0, "alt": 330.0, "covers": ["static_prop_glass"]},
+  {"name": "gw3_sam_a", "pos": [-3710.0, 3995.0, 0.0], "rot": 199.0, "proj": 12.0, "alt": 330.0, "covers": ["static_prop_glass"]},
+  {"name": "gw3_sam_b", "pos": [-3710.0, 3995.0, 0.0], "rot": 19.0, "proj": 12.0, "alt": 330.0, "covers": ["static_prop_glass"]}
+ ]
+}
