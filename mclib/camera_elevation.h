@@ -32,18 +32,18 @@ inline float scriptedFocusZ(float scriptedZ, float groundZ) {
 // Where the camera looks: the ground focus and the two rotation angles.
 struct ViewPose { float focusX, focusY, pitch, yaw; };
 
-// True when the two poses differ by more than a script re-applying the pose it holds (no motion, angles to a hundredth of a degree).
+// True when the two poses differ by more than a script re-applying the pose the camera already has (no motion beyond tracking
+// drift, angles to a hundredth of a degree).
 inline bool movesView(const ViewPose& a, const ViewPose& b) {
     return std::fabs(a.focusX - b.focusX) > 1.0f || std::fabs(a.focusY - b.focusY) > 1.0f
         || std::fabs(a.pitch - b.pitch) > 0.01f || std::fabs(std::remainder(a.yaw - b.yaw, 360.0f)) > 0.01f;
 }
 
-// Inside a movie, a scripted hard-set that moves the view is a cut, and a cut is not a zoom: the altitude ease never runs
-// across it. The shot opens on the altitude it holds (the ease target) with no momentum, so its first frame already has the final
-// framing (stock never eased cameraAltitude). The pose that opens the movie (set before movie mode) and a held shot (the same
-// pose again) keep the altitude they were given. Returns the altitude to render.
-inline float scriptedAltitude(float scripted, float desired, float& velocity, const ViewPose& set, const ViewPose& viewed, bool inMovie) {
-    if (!inMovie || !movesView(set, viewed)) return scripted;
+// A scripted hard-set that changes the view is a cut, and a cut is not a zoom: the altitude ease never runs across it. The shot
+// opens on the altitude it holds (the ease target) with no momentum, so its first frame already has the final framing (stock never
+// eased cameraAltitude). A held shot (the same pose again) keeps the altitude it was given. Returns the altitude to render.
+inline float scriptedAltitude(float scripted, float desired, float& velocity, bool cut) {
+    if (!cut) return scripted;
     velocity = 0.0f;
     return desired;
 }

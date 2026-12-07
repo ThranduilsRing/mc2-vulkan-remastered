@@ -602,7 +602,7 @@ long Camera::update (void)
 		}
 	}
 
-	viewedPose = {position.x, position.y, projectionAngle, cameraRotation};
+	scriptedFocusMoved = false;
 
 	return NO_ERR;
 }
