@@ -102,18 +102,18 @@ TEST_CASE("Preferences/building art persists and command line overrides only the
     g_publishChanged = oldChanged;
 }
 }
-TEST_CASE("Preferences/updated trees defaults on (Remastered) and persists both values") {
+TEST_CASE("Preferences/updated trees defaults off and persists both values") {
     using namespace mc2::options;
     const auto* option = find("UpdatedTrees");
     REQUIRE(option);
     std::string text = "FITini\n[MechCommander2]\nFITend\n";
     RenderOptions loaded;
     cfg::loadFromText(loaded, text);
-    CHECK(loaded.updatedTrees);
-    text = cfg::set(text, *option, "false");
-    cfg::loadFromText(loaded, text);
     CHECK_FALSE(loaded.updatedTrees);
     text = cfg::set(text, *option, "true");
+    cfg::loadFromText(loaded, text);
+    CHECK(loaded.updatedTrees);
+    text = cfg::set(text, *option, "false");
     cfg::loadFromText(loaded, text);
     CHECK_FALSE(loaded.updatedTrees);
 }
