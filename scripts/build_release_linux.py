@@ -111,8 +111,11 @@ def stage_linux_files(stage: Path, install: Path, editor: Path | None, shaders: 
         if source.stat().st_size > MAX_ELF_BYTES:   # the box's RelWithDebInfo build is ~350 MB with debug info
             raise SystemExit(f"[linux-release] {source} is {source.stat().st_size} bytes: strip the debug info first "
                              f"(strip --strip-debug; keep the .debug file for crash symbols)")
+        if any(lib in source.read_bytes() for lib in (b"libc++.so", b"libc++abi.so", b"libunwind.so")):
+            raise SystemExit(f"[linux-release] {source} links LLVM's libc++/libunwind dynamically; a stock Ubuntu "
+                             f"24.04 cannot run it (the build must link them statically, see CMakeLists.txt)")
         shutil.copyfile(source, stage / name)
-    spirv = sorted((install / "shaders" / "vulkan").glob("*.spv"))
+    spirv =sorted((install / "shaders" / "vulkan").glob("*.spv"))
     have = {item.name for item in spirv}
     absent = [name for name in shaders if name not in have]
     empty = [item.name for item in spirv if item.stat().st_size == 0]
