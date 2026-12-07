@@ -33,6 +33,7 @@ LoadScreen.cpp			: Implementation of the LoadScreen component.
 #include "loading_detail.h"
 #include "../GameOS/gameos/load_status.h"
 #include "texture_assets.h"
+#include "texture_decode.h"
 #include "Gates/render_options.h"
 #include "../GuiRuntime/GuiRuntime.h"
 #include "../GuiRuntime/PlayerFrontEnd.h"
@@ -155,6 +156,7 @@ static bool renderMenuFontText( aText& label, int boxX, int boxY, int boxWidth, 
 	return true;
 }
 static LoadScreen* s_loadingScreen = nullptr;
+static bool s_captureClosedDoors = false;
 
 std::unique_ptr<LoadScreen> LoadScreenWrapper::enterScreen = nullptr;
 std::unique_ptr<LoadScreen> LoadScreenWrapper::exitScreen = nullptr;
@@ -470,6 +472,7 @@ void LoadScreen::changeRes( FitIniFile& outFile )
 void LoadScreenWrapper::begin()
 {
 	waitForResChange = 0;
+	s_captureClosedDoors = false;
 	bFirstTime = true;
 
 	enterScreen->begin();
@@ -512,6 +515,7 @@ void LoadScreenWrapper::update()
 			if ( status == READYTOLOAD )
 			{
 				waitForResChange = 1;
+				s_captureClosedDoors = true;
 				changeRes();
 				status = RUNNING;
 			}
@@ -790,20 +794,26 @@ void LoadScreen::render( int x, int y )
 			text.font.render(stage.data(), boxX, boxY + lineHeight, boxWidth, lineHeight, text.getColor(), false, text.alignment);
 		}
 	}
-	if (!phase.empty()) {
+	if (!phase.empty() || (s_captureClosedDoors && loadProgress < 99.f)) {
 		// Reuse the existing multi-frame loading capture option; captures are actual presented frames.
 		if (mc2::gate::get<"MC2_SCREENSHOT_AT_FRAME">() == -5) {
-			// One frame per distinct status line (plus the first two), so a long load is sampled where its text changes.
-			static Uint64 lastShot = 0;
 			static unsigned shot = 0;
-			static std::string lastStatus;
-			const auto now = mc2::platform::TicksMilliseconds();
-			const std::string step = s_shownStatus.substr(0, s_shownStatus.find("  "));   // the text without its "n / total" count
-			if (shot < 16 && now - lastShot >= 350 && (shot < 2 || step != lastStatus)) {
-				lastStatus = step;
-				const auto path = mc2::gate::str<"MC2_SCREENSHOT_PATH">() + ".loading" + std::to_string(++shot) + ".tga";
-				if (gos::screenshot::request(path.c_str())) lastShot = now;
-			}
+			const auto path = mc2::gate::str<"MC2_SCREENSHOT_PATH">() + ".loading" + std::to_string(++shot) + ".tga";
+			const bool queued = gos::screenshot::request(path.c_str());
+			int bx = 0, by = 0, bw = 0, bh = 0;
+			gos_ComputeUiCanvasBox(Environment.drawableWidth, Environment.drawableHeight, &bx, &by, &bw, &bh);
+			mc2::fmt::print_out("[LSDIAG] shot={} queued={} phase={} screen={}x{} drawable={}x{} canvas={},{},{},{} object={},{},{},{} hudScaleActive={} hudScale={} textureEpoch={}\n",
+				shot, queued, phase, Environment.screenWidth, Environment.screenHeight, Environment.drawableWidth, Environment.drawableHeight,
+				bx, by, bw, bh, panelSx, panelSy, panelOx, panelOy, gos_GetHudScaleActive(), gos_GetHudScaleEffective(), gos_GetTextureGeneration());
+			const auto logTexture = [](DWORD asset) {
+				const DWORD id = mc2::textures::sourceId(asset);
+				const auto texels = gos_GetTextureTexels(id);
+				mc2::fmt::print_out("[LSDIAG] asset={} id={} loaded={} size={}x{} content={}\n",
+					asset, id, static_cast<int>(texels.status), texels.width, texels.height, reinterpret_cast<uintptr_t>(texels.bytes.get()));
+			};
+			for (int i = 0; i < animObjectsCount; ++i) logTexture(animObjects[i].getTextureHandle());
+			for (int i = 0; i < staticCount; ++i) logTexture(statics[i].getTextureHandle());
+			if (campaignLogo.getTextureHandle()) logTexture(campaignLogo.getTextureHandle());
 		}
 	}
 	text.move( -x - curX, -y - curY);
