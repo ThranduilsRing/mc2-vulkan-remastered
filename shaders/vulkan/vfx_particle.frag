@@ -112,18 +112,23 @@ float grainNoise(vec2 q, float freq) {
     return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
 }
 
-// Energy grain: one hot speck per lattice cell, jittered inside its cell so it never crosses a cell edge (some cells stay
-// empty, specks vary in size). A scroll period holds `cells` specks along the beam (flag bits 10..11 pick 16, 32, 64 or 128: about
-// one speck per tube radius) and a cell is kGrainRow radii tall. The lattice closes over one period, so the phase wrapping 1 -> 0
-// shifts it by exactly its length: the stream travels muzzle to target and never pops. Under ~2 px per cell the specks fade to
-// their mean instead of boiling.
-const float kGrainRow = 0.35, kGrainMean = 0.1;
-float grainSpeck(vec2 cell, float cells) {
-    vec2 ci = floor(cell), cf = fract(cell);
-    ci.x = mod(ci.x, cells);
-    vec2 d = (cf - (vec2(grainHash(ci + 0.37), grainHash(ci + 5.13)) * 0.4 + 0.3)) / (0.3 * (0.6 + 0.6 * grainHash(ci + 13.3)));
-    float speck = smoothstep(0.3, 0.97, grainHash(ci + 9.71)) * exp(-2.5 * dot(d, d));
-    return mix(kGrainMean, speck, 1.0 - smoothstep(0.4, 0.95, fwidth(cell.x)));
+// Crisp sparkle grains: one sharp-edged pebble per lattice cell (some cells stay empty; grains vary in size and brightness and
+// keep clear of the cell edges, so neighbours leave a gap). `c` = (along the beam in cells, across in rows of `row` tube radii),
+// `cellsL` cells to a scroll period, `px` = screen px per cell along and per row across: the edge is half a pixel wide. The
+// lattice closes over one period, so the phase wrapping 1 -> 0 shifts it by exactly its length: the stream travels muzzle to
+// target and never pops.
+const float kGrainRow = 0.75, kGrainMinPx = 3.2, kGrainMean = 0.26, kGrainFloor = 0.4, kGrainGain = 1.8;
+float grainCrisp(vec2 c, float cellsL, vec2 px) {
+    vec2 e = vec2(c.x, c.y + 0.5);
+    vec2 ci = floor(e), cf = fract(e);
+    ci.x = mod(ci.x, cellsL);
+    vec4 h = vec4(grainHash(ci + 0.37), grainHash(ci + 5.13), grainHash(ci + 13.3), grainHash(ci + 9.71));
+    vec2 ext = vec2(0.26 + 0.07 * h.x, 0.26 + 0.07 * h.y);   // half-extents in cells
+    vec2 d = (cf - (0.5 + vec2(h.z - 0.5, h.w - 0.5) * vec2(0.2, 0.1))) / ext;   // unit ellipse, inside the cell
+    float rim = 1.0 + 0.2 * sin(3.0 * atan(d.y, d.x + 1e-6) + 6.2831853 * h.z);   // three lobes: a pebble, not a bead
+    float aa = 0.5 / min(ext.x * px.x, ext.y * px.y);
+    float lit = step(0.08, grainHash(ci + 21.7)) * (0.7 + 0.6 * grainHash(ci + 3.3));
+    return (1.0 - smoothstep(rim - aa, rim + aa, length(d))) * lit;
 }
 
 // Radiance is lost to fog extinction; the beam adds no fog coverage of its own.
@@ -180,14 +185,21 @@ vec4 beamColor() {
     // shimmer travel along it with the sim's scroll phase (stateless) and the whole beam flickers slightly. Values above 1 are
     // intended (HDR emission); there is no bloom pass in the Vulkan chain, so the halo is authored here.
     const float w = v_color.a;
-    float across = fwidth(v_uv.y), r = abs(2.0 * v_uv.y - 1.0) * kTubeSpan * w, aa = min(kTubeSpan * w * across, 0.45);
+    float across = fwidth(v_uv.y), rs = (2.0 * v_uv.y - 1.0) * kTubeSpan * w, r = abs(rs), aa = min(kTubeSpan * w * across, 0.45);
     float fade = smoothstep(0.0, 1.5, 1.0 / max(across, 1e-6));   // a ribbon under ~1.5 px wide fades instead of sparkling
     float period = float(max((v_flags >> 24u) & 255u, 1u));
     float phase = float((v_flags >> 16u) & 255u) * (1.0 / 256.0);
-    // Energy grain: dense fine specks over the whole body, hottest in the core.
+    // Crisp energy grains over the whole body, hottest in the core. The lattice is 16 << code cells to a period (about one tube
+    // radius each), coarsened by a power of two along the beam so a cell keeps kGrainMinPx on screen instead of dropping under
+    // the pixel, and rows of `row` tube radii: a thin beam is one row of grains wide, a wide one a band. Under ~1 px per cell the
+    // grains fade to their mean; the dim body under them keeps the line.
     float cells = float(16u << ((v_flags >> 10u) & 3u));
-    vec2 cell = vec2(v_uv.x / period * cells - phase * cells, (2.0 * v_uv.y - 1.0) * kTubeSpan * w / kGrainRow + 16.0);
-    float speck = 0.8 * grainSpeck(cell, cells) + 0.5 * grainSpeck(vec2(cell.x * 3.0, cell.y * 1.25 + 0.5), cells * 3.0);   // two lattices: no beaded row
+    float perPx = fwidth(v_uv.x) / period;
+    float cellsL = cells / exp2(clamp(ceil(log2(kGrainMinPx / max(perPx * cells, 1e-6))), 0.0, log2(cells)));
+    float row = max(kGrainRow, 4.6 / max(across * kTubeSpan * w, 1e-4));
+    vec2 px = vec2(perPx * cellsL, row * across * kTubeSpan * w);
+    float speck = mix(kGrainMean, grainCrisp(vec2(v_uv.x / period * cellsL - phase * cellsL, rs / row), cellsL, px),
+        1.0 - smoothstep(0.5, 0.95, 1.0 / max(px.x, 1e-4)));
     // Energy shimmer: broad soft brightness waves travel along the beam with the sim's scroll phase (stateless, wraps seamlessly).
     // Deliberately low in frequency; under ~2 px per cell the pattern fades to its mean instead of sparkling.
     float along = v_uv.x / period * kGrainCells - phase * kGrainWrap;
@@ -205,8 +217,9 @@ vec4 beamColor() {
     float body = 1.0 - smoothstep(1.0 - aa, 1.0 + aa, r);
     vec3 tint = kBeamTint[clamp(pid, 1u, 4u) - 1u] * v_color.rgb;
     vec3 sheath = tint * (0.3 + 0.65 * cyl + 0.4 * exp(-(r * r) / 0.5)) * surge * (0.88 + 0.24 * nz);
-    vec3 col = sheath * (1.0 - core) + mix(vec3(1.0), tint, 0.12) * 0.7 * core;
-    col += (tint * 1.8 + 1.0) * 2.6 * speck * exp(-(r * r) * 1.2);
+    // The grains carry the body's brightness (white-hot core, coloured sheath); between them the same profile stays dim, so the
+    // beam reads as one line of separate bright grains with small gaps.
+    vec3 col = (sheath * (1.0 - core) + mix(vec3(1.0), tint, 0.12) * 0.7 * core) * (kGrainFloor + kGrainGain * speck);
     float halo = exp(-(r * r) / (kHaloSigma * kHaloSigma)) * (1.0 - smoothstep(0.7 * kTubeSpan, kTubeSpan, r));
     vec3 add = tint * halo * surge * (1.0 + 0.5 * nz);
     return beamFog(vec4((col * body + add) * fade * flick, body * fade));
