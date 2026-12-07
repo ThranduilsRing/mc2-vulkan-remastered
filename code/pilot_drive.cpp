@@ -107,6 +107,9 @@ struct Session {
 	float shoulderSide = 1.0f;                  // +1 right shoulder, -1 left (Z swaps)
 	int assistMode = 0;       // aim assist in force this tick: the option live, the journal row under replay
 	int assistJournaled = -1; // last mode written to the journal this recording (-1 = none yet)
+	int steerMode = 1;        // leg steering in force this tick: 0 Mouse, 1 Keys. The option live, the journal row under replay (Keys until a row says otherwise: recordings made before the option)
+	int steerJournaled = -1;  // last steering mode written to the journal this recording (-1 = none yet)
+	bool turnedLegs = false;  // the legs were commanded to turn this tick (the stock brake must not hold them still)
 	std::uint8_t prevFire = 0;
 	// Target lock: the part id of the locked enemy (0 = none), resolved to the object each sim tick, with its range and the keys edge-held for the sampler.
 	int lockId = 0;
@@ -585,7 +588,7 @@ float actualMps(BattleMech* m, float dt);
 int forcedSection() { return g.section; }
 bool enabled() { return mc2::gate::get<"MC2_PILOT_MODE">() || mc2::options::current().pilotMode; }
 bool isPossessed(const BattleMech* m) { return m && m == g.mech; }
-bool holdsBrake(const BattleMech* m) { return !isPossessed(m) || g.blocked || (g.state.throttle == 0.0f && g.cur.held.turn == 0.0f); }   // no path steps: the stock brake would pull a walking pilot mech back to stand every tick
+bool holdsBrake(const BattleMech* m) { return !isPossessed(m) || g.blocked || (g.state.throttle == 0.0f && g.cur.held.turn == 0.0f && !g.turnedLegs); }   // no path steps: the stock brake would pull a walking pilot mech back to stand every tick
 static bool s_menuOpen = false;
 void setMenuOpen(bool open) { s_menuOpen = open; }
 bool menuOpen() { return s_menuOpen; }
@@ -770,12 +773,16 @@ void simTickBegin() {
 			g.assistMode = clampAimAssist(mc2::options::current().pilotAimAssist);
 			if (!mc2::replay::active()) g.assistJournaled = -1;
 			else if (g.assistJournaled != g.assistMode) { t.assist = g.assistMode + 1; g.assistJournaled = g.assistMode; }
+			g.steerMode = std::clamp(mc2::options::current().pilotSteering, 0, 1);
+			if (!mc2::replay::active()) g.steerJournaled = -1;
+			else if (g.steerJournaled != g.steerMode) { t.steer = g.steerMode + 1; g.steerJournaled = g.steerMode; }
 		}
 		if (mc2::replay::playing()) {
 			const auto row = mc2::replay::pilotPlayback(static_cast<std::uint64_t>(g.tick));
 			t = (row ? decodeTick(*row) : std::optional<TickInput>(TickInput{})).value_or(TickInput{});
 		} else if (mc2::replay::active() && !isIdle(t)) mc2::replay::journalPilot(static_cast<std::uint64_t>(g.tick), encodeTick(t));
 		g.cur = t;
+		if (t.steer) { g.steerMode = std::clamp(t.steer - 1, 0, 1); mc2::fmt::print_out("[PILOT v1] tick={} event=steer mode={}\n", g.tick, g.steerMode); }
 		if (t.assist) { g.assistMode = clampAimAssist(t.assist - 1); mc2::fmt::print_out("[PILOT v1] tick={} event=assist mode={}\n", g.tick, g.assistMode); }
 		g.jumpPending = t.held.jump && !g.prevJump;   // a press, not a hold: one hop per press
 		g.prevJump = t.held.jump;
@@ -1048,6 +1055,7 @@ DriveOut driveStep(float turnRate, float torsoLimit, float torsoRate, float tors
 	in.centerTorso = (g.cur.wops & kOpCenterTorso) != 0;
 	if (const int step = throttleStepOf(g.cur.wops); step >= 0) in.setThrottle = throttleForStep(step);
 	if (g.view == View::Tactical) { in = Input{}; in.fullStop = true; }   // the tactical camera owns the keyboard: the mech holds a full stop
+	in.steerByMouse = g.steerMode == 0 && g.view != View::Tactical;
 	in.mouseX = clamp01(-g.cur.mouseAccX * kMouseTwistGain);
 	g.pitchNorm = clamp01(g.pitchNorm - g.cur.mouseAccY * kMousePitchGain);
 	in.mouseY = g.pitchNorm;
@@ -1067,6 +1075,7 @@ DriveOut driveStep(float turnRate, float torsoLimit, float torsoRate, float tors
 	}
 	const Output o = step(g.state, in, c, dt);
 	g.lastGesture = o.gesture;
+	g.turnedLegs = o.rotate != 0.0f;
 	const int goal = gestureFor(o.gesture, g.blocked);
 	const int send = goal;   // re-issued every tick: the brake (mech_update.cpp) was what dropped the gait to stand, see holdsBrake
 	g.sentGoal = goal;
@@ -1501,7 +1510,7 @@ void drawHud(GameTacMap* radarSource) {
 	if (full) {
 		const bool jets = g.mech->canJump();
 		const char* lines[24]; int n = 0;
-		lines[n++] = "W / S   throttle";       lines[n++] = "A / D   turn legs";      lines[n++] = "Mouse   aim, twist";
+		lines[n++] = "W / S   throttle";       lines[n++] = g.steerMode == 0 ? "A / D   lean legs off aim" : "A / D   turn legs";      lines[n++] = "Mouse   aim, twist";
 		lines[n++] = "Q / E   twist torso";    lines[n++] = "C   centre torso";       lines[n++] = "X   full stop";
 		lines[n++] = "Num 0-9   set throttle"; lines[n++] = "T R Y U   lock target";  lines[n++] = "LMB RMB MMB G   groups";
 		lines[n++] = "[ ]   pick weapon";      lines[n++] = "1-4   in/out of group"; lines[n++] = "F   alpha strike";
