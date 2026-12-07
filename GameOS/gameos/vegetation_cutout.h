@@ -208,7 +208,11 @@ inline size_t fillEnclosedGlassHoles(std::span<uint8_t> rgba, uint32_t width, ui
             const size_t area = flood(x, y, mine);
             const size_t boxArea = static_cast<size_t>(box[2] - box[0] + 1) * (box[3] - box[1] + 1);
             if (area < minArea || area * 10 < boxArea * 8) continue;
-            if (std::min(box[2] - box[0], box[3] - box[1]) + 1 < minSide) continue;   // slits and bars are not panes
+            // Bars and long slits are not panes. A short window slot (a 2-texel-high strip at most 8x as long as it is high, the
+            // ribbon windows of the control building and tower) is glass: the enclosed-in-a-wall ring test below still applies.
+            const uint32_t shortSide = std::min(box[2] - box[0], box[3] - box[1]) + 1;
+            const uint32_t longSide = std::max(box[2] - box[0], box[3] - box[1]) + 1;
+            if (shortSide < minSide && (shortSide < 2 || longSide > 8 * shortSide)) continue;
             // Glass sits in a wall: the ring around the hole must be mostly opaque. An opening in a frame, grating or fence panel
             // (surround mostly clear) is meant to be open and stays cut. Neighbouring windows in a grid may share the ring.
             const int64_t pad = std::clamp<int64_t>((box[2] - box[0] + 1) / 4, 2, 64);

@@ -251,7 +251,7 @@ bool GpuStaticPropBatcher::buildTextureArrays(StaticPropFinalizeFrame& f) {
         uint64_t arrayKey;
         { ZoneScopedN("props.textureArrayKey");
           std::vector<uint8_t> fields;
-          for (uint32_t v : {nativeBlocks ? 2u : 1u, uint32_t{group}, cpuArray.width, cpuArray.height, cpuArray.layers, std::bit_cast<uint32_t>(kTreeFoliageTone)})
+          for (uint32_t v : {nativeBlocks ? 2u : 3u, uint32_t{group}, cpuArray.width, cpuArray.height, cpuArray.layers, std::bit_cast<uint32_t>(kTreeFoliageTone)})
               mc2cache::putLE(fields, v, 4);
           arrayKey = mc2::content::fastHash(fields);
           for (size_t k : members) {
