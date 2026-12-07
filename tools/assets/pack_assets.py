@@ -472,7 +472,7 @@ def packable(rel):
     stays loose because native-path readers (mission beauty sidecars .r32/.png, mod manifests and mod content, json/fit/csv tuning,
     string and UI catalogs) cannot see a pack member: packing them silently dropped them (A/B of 11-29, [VISUAL_*] NOT FOUND)."""
     low = rel.lower()
-    if not low.startswith('data/') or low.startswith(('data/missions/', 'data/model_overrides/')):  # native readers: beauty sidecars, tree detail ktx2
+    if not low.startswith('data/') or low.startswith(('data/missions/', 'data/model_overrides/', 'data/tree_maker/')):
         return False
     ext = os.path.splitext(low)[1]
     return ext in PACK_IMAGES or (ext in ('.glb', '.gltf') and '/tgl/' in low) or (ext == '.ttf' and low.startswith('data/fonts/ui/'))
