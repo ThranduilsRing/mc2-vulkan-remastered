@@ -37,6 +37,7 @@
 #endif
 
 #include<gosfx/gosfxheaders.hpp>
+#include <array>
 #include <vector>  // T1.4: BldgAppearance::spotlightLights_/spotlightSlotIds_/spotlightNodeIds_
 //**************************************************************************************
 #include "dstd.h"  // NO_ERR
@@ -586,7 +587,14 @@ class TreeAppearanceType : public AppearanceType
 		// no override. treeRenderShapeLodCount = number of populated LODs.
 		std::unique_ptr<TG_TypeMultiShape> treeRenderShape[MAX_TREE_RENDER_LODS];
 		float						renderLodDistance[MAX_TREE_RENDER_LODS];   // authored switch distance per render LOD (batcher distance LOD)
-		const ModelOverrideRecord* treeMakerMaterials[4]{};
+        struct TreeMakerChain {
+            std::array<std::unique_ptr<TG_TypeMultiShape>, 4> shapes;
+            std::array<const ModelOverrideRecord*, 4> materials;
+            unsigned weight;
+        };
+        std::vector<TreeMakerChain> treeMakerChains;
+        uint32_t treeMakerMeshHash = 0;
+        const TreeMakerChain* chooseTreeMaker(const glm::vec3& position) const;
 		long						treeRenderShapeLodCount;
 		bool						updatedTrees = false;
 
@@ -675,6 +683,13 @@ class TreeAppearance : public ObjectAppearance
 	public:
 
 		TreeAppearanceType*							appearType;
+        const TreeAppearanceType::TreeMakerChain* treeMakerChain = nullptr;
+        bool treeMakerPlacementChosen = false;
+        TG_TypeMultiShape* getTreeRenderShape(long lod) const {
+            if (treeMakerChain)
+                return treeMakerChain->shapes[std::clamp(lod, 0L, 3L)].get();
+            return appearType->getTreeRenderShape(lod);
+        }
 		std::unique_ptr<TG_MultiShape> treeShapeOwner_;
 		TG_MultiShapePtr							treeShape; // borrowed render view
 		long										simStatus_ = 0;   // tick copy of the status; the draw swap is deferred to presentation

@@ -16,6 +16,8 @@ void TreeAppearance::init (AppearanceTypePtr tree, GameObjectPtr obj)
     MC2_LOAD_SCOPE("sim.tree.init");
 	Appearance::init(tree,obj);
 	appearType = static_cast<TreeAppearanceType *>(tree);
+    treeMakerChain = appearType && !appearType->treeMakerChains.empty() ? &appearType->treeMakerChains.front() : nullptr;
+    treeMakerPlacementChosen = false;
 
 	shapeMin.x = shapeMin.y = -25;
 	shapeMax.x = shapeMax.y = 50;
@@ -63,7 +65,7 @@ void TreeAppearance::init (AppearanceTypePtr tree, GameObjectPtr obj)
 		// MODEL-OVERRIDE dual-shape: build the per-instance RENDER shape from the
 		// render accessor (override if present, else stock). Collision (markTerrain/
 		// markLOS) rebuilds this member from stock treeShape[lod] when needed.
-		treeShapeOwner_.reset(appearType->getTreeRenderShape(0)->CreateFrom());
+		treeShapeOwner_.reset(getTreeRenderShape(0)->CreateFrom());
 		markTerrainPresentationDirty();
 		treeShape = treeShapeOwner_.get();
 		}
@@ -72,7 +74,7 @@ void TreeAppearance::init (AppearanceTypePtr tree, GameObjectPtr obj)
 		static auto* texturesRest = mc2::load::entry("tree.textures.further");
 		// Tree-maker materials were bound from the cooked pack at type load.
 		// Keep those bindings so the static registry can use the shared type.
-		if (!appearType->treeMakerMaterials[0])
+		if (!treeMakerChain)
 		{
 		mc2::load::Scope scope(first ? texturesFirst : texturesRest);
 		appearType->textureBindings.apply(*treeShape, [](mc2::czstring txmName, bool alpha) {
@@ -217,7 +219,7 @@ void TreeAppearance::setObjStatus (long oStatus)
 
 				// MODEL-OVERRIDE dual-shape: restore per-instance RENDER shape
 				// via the render accessor (override if present, else stock).
-				treeShapeOwner_.reset(appearType->getTreeRenderShape(0)->CreateFrom());
+				treeShapeOwner_.reset(getTreeRenderShape(0)->CreateFrom());
 				markTerrainPresentationDirty();
 				treeShape = treeShapeOwner_.get();
 				beenInView = false;
@@ -225,8 +227,8 @@ void TreeAppearance::setObjStatus (long oStatus)
 
 		}
 
-		if (treeShape && !(appearType->treeMakerMaterials[0] &&
-		                   treeShape->GetMultiType() == appearType->getTreeRenderShape(0)))
+		if (treeShape && !(treeMakerChain &&
+		                   treeShape->GetMultiType() == getTreeRenderShape(0)))
 		{
 			for (long i=0;i<treeShape->GetNumTextures();i++)
 			{
@@ -274,6 +276,20 @@ void TreeAppearance::setObjectParameters (const glm::vec3 &pos, float Rot, long 
 
 	if (position != pos) markTerrainPresentationDirty();
 	position = pos;
+    if (treeMakerChain && !treeMakerPlacementChosen) {
+        treeMakerPlacementChosen = true;
+        const auto* chosen = appearType->chooseTreeMaker(pos);
+        if (chosen != treeMakerChain) {
+            const bool intactShape = treeShape && treeShape->GetMultiType() == getTreeRenderShape(0);
+            treeMakerChain = chosen;
+            if (intactShape) {
+                invalidateStaticRegistration();
+                treeShapeOwner_.reset(getTreeRenderShape(0)->CreateFrom());
+                treeShape = treeShapeOwner_.get();
+            }
+        }
+        OBBRadius = std::max(OBBRadius, getTreeRenderShape(0)->extentRadius);
+    }
 
 	selected = sel;
 
@@ -477,7 +493,7 @@ long TreeAppearance::update (bool animate)
 				// [LIGHTSLOT v1] Task 0 cardinality gate (diagnostic only).
 				mc2_lightslot_trace::recordInstance(
 					appearType,
-					appearType && appearType->treeRenderShapeLodCount > 0,
+					appearType && (treeMakerChain || appearType->treeRenderShapeLodCount > 0),
 					staticReg[activeLOD].lightDataIndex);
 			}
 			{
@@ -542,7 +558,7 @@ long TreeAppearance::update (bool animate)
 			// above is gated by !needsFullBakeNextFrame).
 			mc2_lightslot_trace::recordInstance(
 				appearType,
-				appearType && appearType->treeRenderShapeLodCount > 0,
+				appearType && (treeMakerChain || appearType->treeRenderShapeLodCount > 0),
 				staticReg[activeLOD].lightDataIndex);
 			needsFullBakeNextFrame = false;
 		}
@@ -727,7 +743,7 @@ void TreeAppearance::selectActiveLOD()
 		_camP.z =  eye->getCameraOrigin().y;
 		glm::vec3 _d; _d = position - _camP;
 		const float _dist = glm::length(_d);
-		if (!appearType->updatedTrees && !appearType->treeRenderShape[0]) {
+		if (!appearType->updatedTrees && !treeMakerChain && !appearType->treeRenderShape[0]) {
 			_wantLOD = 0;
 			for (int lod = 1; lod <= _maxAvailLOD; ++lod)
 				if (staticReg[lod].registered && _dist > appearType->lodDistance[lod])

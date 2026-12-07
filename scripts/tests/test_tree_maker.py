@@ -16,6 +16,28 @@ import cook  # noqa: E402
 import textures  # noqa: E402
 
 
+def test_stock_mapping_preserves_tree_families():
+    path = TOOL.parents[2] / "data" / "tree_maker" / "mapping.json"
+    mapping = json.loads(path.read_text(encoding="utf-8"))
+    families = [
+        ({"conifer", "fir", "open_pine", "redwood"},
+         "fir spruce pine1 pine2 pine3 pine1dead pine2dead pine3dead pineclump pinetree "
+         "smallpinetree mediumsizepinetree redwood1 redwood2 redwood3 redwood1dead redwood2dead redwood3dead"),
+        ({"palm"}, "alienpalmtree alienpalmtree2 palm palm1 palm2 palms palmtree1"),
+        ({"jungle_shrub"}, "junglebush1 junglebush2"),
+        ({"broadleaf", "willow"},
+         "birch1 birch2 birch3 birch1dead birch2dead birch3dead birchclump1 birchclump1dead "
+         "oak1 oak2 oak3 oak1dead oak2dead oak3dead oakclump maple maple2 maple3 maple1dead "
+         "maple2dead maple3dead jungletree1 jungletree2 tc1_1 tc1_2 tc1_3 tc1_4 tc2_1 tc2_2 "
+         "deadwillowtree deadwillowtree2 willowdead1 willowdead2 willowdead3 "
+         "willowgrassytree willowtree willowtree2 willowtree3"),
+        ({""}, "cattails cattails2 dummytree volcanocrater"),
+    ]
+    assert set(mapping) == {name for _, names in families for name in names.split()}
+    for species, names in families:
+        assert all(mapping[name] in species for name in names.split())
+
+
 def preset():
     return json.loads((TOOL / "presets" / "broadleaf.json").read_text())
 

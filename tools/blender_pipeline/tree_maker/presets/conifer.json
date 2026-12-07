@@ -13,17 +13,17 @@
   },
   "leaf_card_set": {
     "color": [
-      50,
-      100,
-      76
+      36,
+      40,
+      34
     ],
     "scale": 1.12
   },
   "bark_material": {
     "color": [
-      126,
-      91,
-      70
+      84,
+      77,
+      66
     ]
   },
   "target_triangles": [
