@@ -39,6 +39,7 @@ import struct
 import subprocess
 import sys
 import tempfile
+import time
 import zipfile
 from pathlib import Path
 
@@ -547,6 +548,38 @@ def first_launch_problem(user_dir: Path, trace: str) -> str | None:
     return None
 
 
+def first_launch_menu(exe: Path, trace_path: Path, base_env: dict, timeout_s: float = 150.0) -> str | None:
+    """Boot the installed game the way a player's first launch does (no smoke mode), parked off-screen on the RTX 2070 SUPER,
+    wait for [MENU_READY v1], end it, and check the log and the written preferences. Returns a problem text or None."""
+    from smoke_lib import host_lease, nofocus
+    if (exe.parent / "options.cfg").exists():
+        return "release contains personal options.cfg instead of factory first-run defaults"
+    env = {k: v for k, v in base_env.items() if k != "MC2_SMOKE_MODE"}
+    env.update(MC2_WINDOW_OFFSCREEN="1", MC2_LOG="1", MC2_VK_DEVICE="2070")
+    host_lease.ensure_held("release-first-launch")
+    try:
+        with trace_path.open("w", encoding="utf-8", errors="replace") as sink, nofocus.spawn(
+            [str(exe)], cwd=str(exe.parent), env=env, stdout=sink, stderr=subprocess.STDOUT,
+        ) as proc:
+            deadline = time.monotonic() + timeout_s
+            try:
+                while proc.poll() is None and time.monotonic() < deadline:
+                    if MENU_READY in trace_path.read_text(encoding="utf-8", errors="replace"):
+                        break
+                    time.sleep(0.5)
+            finally:
+                if proc.poll() is None:
+                    proc.terminate()
+                    try:
+                        proc.wait(timeout=15)
+                    except subprocess.TimeoutExpired:
+                        proc.kill()
+                        proc.wait()
+    finally:
+        host_lease.release()
+    return first_launch_problem(exe.parent, trace_path.read_text(encoding="utf-8", errors="replace"))
+
+
 def verify_packs(install: Path) -> list[str]:
     failures = []
     try:
@@ -614,6 +647,12 @@ def run_smoke(exe: Path, output: Path, mode: str, duration: int, campaign=None, 
         cmd.extend(("--duration", str(duration)))
     if campaign:
         cmd.extend(("--allow-any-mission", "--duration", str(duration)))
+    if first_run and mode == "--via-menu" and not campaign:
+        # The via-menu run boots straight into the mech bay (MC2_BOOT_TO_BAY) and never lets the main menu settle, so its log
+        # cannot hold [MENU_READY v1]. The factory first launch (options.cfg absent) is a plain boot that stays on the menu.
+        if problem := first_launch_menu(exe, artifacts / "first_launch.log", env):
+            log(f"FAIL: {problem}")
+            return 1
     log(f"smoke: {' '.join(cmd)}")
     result = subprocess.run(cmd, env=env, **console_child.child_kwargs())
     logs = sorted(artifacts.glob("*/*.log"))
@@ -636,9 +675,6 @@ def run_smoke(exe: Path, output: Path, mode: str, duration: int, campaign=None, 
         policy = "[BRAIN_POLICY] mission=mc2_01 policy=legacy reason=player-smarter-magic-1.45"
         if not any(line.endswith(policy) for line in menu_trace.splitlines()):
             log("FAIL: the first stock mission did not activate the Magic Enhanced profile")
-            return 1
-        if first_run and (problem := first_launch_problem(exe.parent, menu_trace)):
-            log(f"FAIL: {problem}")
             return 1
         rows = json.loads((exe.parent / "mods/.release-campaigns.json").read_text(encoding="utf-8"))["campaigns"]             if bundled_campaigns else []
         discovered = {line.partition("[release-campaign] ")[2].strip()
