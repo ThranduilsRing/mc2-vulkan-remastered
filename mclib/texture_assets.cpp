@@ -409,7 +409,9 @@ DWORD load(mc2::czstring path, gos_TextureFormat format, DWORD hints, DWORD vari
     }
     auto& store=sourceStore();
     { ZoneScopedN("TextureSource.Load.Find");
-      if (auto source=store.find(path,variant)) return store.retain(source) ? source->asset : kInvalidAsset; }
+      if (auto source=store.find(path,variant)) {
+          if (store.retain(source)) return source->asset;
+          mc2::fmt::print_out("[BMTMP] load retain-refused variant={:d} name={}\n",mc2::fmt::as_u32(variant),path); return kInvalidAsset; } }
     if (variant!=0) {
         // A per-instance unique copy (destroy swaps, first spawn of a type) of a resident texture reuses its bytes: no file open.
         const auto want=(format==gos_Texture_Alpha && Environment.Renderer==3) ? gos_Texture_Keyed : format;
@@ -470,7 +472,7 @@ DWORD load(mc2::czstring path, gos_TextureFormat format, DWORD hints, DWORD vari
         tryReadTgaLogicalSize(file,path,source->uvScale,source->logicalWidth,source->logicalHeight);
         source->width=source->logicalWidth*source->uvScale; source->height=source->logicalHeight*source->uvScale;
         source->bytes=readBytes(file);
-        if (!source->bytes) return kInvalidAsset;
+        if (!source->bytes) { mc2::fmt::print_out("[BMTMP] load no-bytes variant={:d} name={}\n",mc2::fmt::as_u32(variant),path); return kInvalidAsset; }
         const auto* mod=LookupModOwner(path);
         if (auto packed=uiChromeSheetBytes(path,mod ? mod : "")) source->bytes=std::move(packed);
         if (!mod && (strstr(path, "mcl_mm_") || strstr(path, "MCL_MM_") ||
@@ -492,6 +494,7 @@ DWORD load(mc2::czstring path, gos_TextureFormat format, DWORD hints, DWORD vari
     const DWORD asset=[&] { ZoneScopedN("TextureSource.Publish"); MC2_LOAD_SCOPE("TextureSource.Publish");
         source->bytes=store.internBytes(source->key.source,source->bytes);
         return store.publish(std::move(source)); }();
+    if (asset==kInvalidAsset) mc2::fmt::print_out("[BMTMP] load publish-refused variant={:d} name={}\n",mc2::fmt::as_u32(variant),path);
     if (mc2::tick::collecting() || mc2::overlap::onSimWorker()) store.requestCreate(asset);
     return asset;
 }
@@ -517,6 +520,10 @@ void prewarmCpuTextures() {
 DWORD sourceId(DWORD asset) {
     if (mc2::tick::collecting() || mc2::overlap::onSimWorker()) {
         if (auto* store=sourcesIfReady()) store->requestCreate(asset);
+        static unsigned bmpDeferred=0;
+        const char* bmpName=name(asset);
+        if (bmpName && strstr(bmpName,"tgl/") && bmpDeferred++ < 400)
+            mc2::fmt::print_out("[BMTMP] sourceId deferred asset={:d} simWorker={:d}\n",mc2::fmt::as_u32(asset),mc2::fmt::as_i32(mc2::overlap::onSimWorker()?1:0));
         return 0;
     }
     mc2::overlap::assertMainThread("textures::sourceId");
