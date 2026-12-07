@@ -27,6 +27,7 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO / "scripts"))
 sys.path.insert(0, str(REPO / "tools"))
+import console_child  # noqa: E402
 import release_packer  # noqa: E402
 
 # Generated for every cut from the real parts, or supplied by the new paks.
@@ -71,9 +72,9 @@ def sha256(path: Path) -> str:
 def repo_data_changes(repo: Path, prior_commit: str) -> tuple[list[str], list[str]]:
     """(changed-or-added, deleted) repo paths under REPO_DATA_ROOTS between prior_commit and HEAD (renames count as delete + add)."""
     import subprocess
-    out = subprocess.run(["git", "-C", str(repo), "diff", "--name-status", "--no-renames", "-z", f"{prior_commit}..HEAD", "--",
-                          *[root.rstrip("/") for root in REPO_DATA_ROOTS]],
-                         check=True, capture_output=True).stdout.decode("utf-8").split("\0")
+    out = console_child.run_console(subprocess.check_output,
+        ["git", "-C", str(repo), "diff", "--name-status", "--no-renames", "-z", f"{prior_commit}..HEAD", "--",
+         *[root.rstrip("/") for root in REPO_DATA_ROOTS]]).decode("utf-8").split("\0")
     changed, deleted = [], []
     for status, name in zip(out[0::2], out[1::2]):
         (deleted if status.startswith("D") else changed).append(name)
@@ -237,7 +238,7 @@ def require_omni(omni: Path | None) -> None:
     """Fail closed: without the Omnitech object tables the repair silently builds a different campaigns zip."""
     if not omni or not Path(omni).is_dir():
         raise SystemExit(
-            "[incremental] FAIL: MC2_OMNI_OBJECTS must name the Omnitech data/objects directory "
+            "[incremental] FAIL: MC2_OMNI_OBJECTS must name the Omnitech data/objects directory "  # drive-path: ok operator example in error text
             f"(e.g. G:/mc2-assets-src/campaign-sources/MechCommanderOmnitech/data/objects); got {str(omni) or 'nothing'}. "
             "Without it the campaign zips differ from the install-tested set.")
     missing = [n for n in OMNI_REQUIRED if not (Path(omni) / f"{n}.csv").is_file()]

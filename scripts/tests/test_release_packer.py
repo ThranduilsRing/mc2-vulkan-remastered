@@ -186,6 +186,42 @@ def test_the_verifier_orders_and_validates_the_new_layout(tmp_path):
         ("mc2-base-pt10.zip", True, "mc2-base-pt10"), ("mc2-campaigns-pt1.zip", False, "mc2-campaigns-pt1")]
 
 
+@pytest.mark.parametrize("defect", [None, "missing", "empty", "stale", "wrong-exe"])
+def test_release_symbols_match_the_staged_build_and_stay_beside_the_zips(tmp_path, defect):
+    build, engine, out, crashes = [tmp_path / name for name in ("build", "engine", "zip-set", "crashes")]
+    engine.mkdir()
+    out.mkdir()
+    binaries = ("mc2.exe", "out/editor/Mission Editor.exe", "out/tools/editor_launcher/Mission Editor Launcher.exe")
+    expected = {"mc2.exe": b"game"}
+    for name in binaries:
+        exe = build / name
+        exe.parent.mkdir(parents=True, exist_ok=True)
+        exe.write_bytes(b"game" if name == "mc2.exe" else b"editor")
+        pdb = exe.with_suffix(".pdb")
+        expected[pdb.name] = name.encode()
+        if defect == "missing" and name == "mc2.exe":
+            continue
+        pdb.write_bytes(b"" if defect == "empty" and name == "mc2.exe" else expected[pdb.name])
+        if defect == "stale" and name == "mc2.exe":
+            old = exe.stat().st_mtime - 60
+            os.utime(pdb, (old, old))
+    (engine / "mc2.exe").write_bytes(b"other build" if defect == "wrong-exe" else b"game")
+    (engine / "Mission Editor.exe").write_bytes(b"editor")
+    folders = [crashes / "release-zip-set-12345678", tmp_path / "zip-set-symbols"]
+    if defect:
+        with pytest.raises(ValueError, match="PDB|staged executable"):
+            packer.archive_symbols(engine, build, out, crashes, "123456789abc")
+        assert not any(folder.exists() for folder in folders)
+    else:
+        packer.archive_symbols(engine, build, out, crashes, "123456789abc")
+        for folder in folders:
+            assert {p.name: p.read_bytes() for p in folder.iterdir() if p.suffix != ".txt"} == expected
+            assert set((folder / "SHA256SUMS.txt").read_text().splitlines()) == {
+                f"{hashlib.sha256(data).hexdigest()} *{name}" for name, data in expected.items()
+            }
+    assert list(out.iterdir()) == []
+
+
 def test_sums_name_every_zip_in_sha256sum_format(tmp_path):
     out = _release_dir(tmp_path)
     lines = packer.write_sums(out).read_text().splitlines()

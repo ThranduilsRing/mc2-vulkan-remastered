@@ -5,9 +5,11 @@
 // unless the dev gate MC2_PILOT_MODE is on, so the stock sim path is untouched.
 #pragma once
 
+#include <array>
+#include <optional>
+
 class BattleMech;
 class GameObject;
-class GameCamera;
 class GameTacMap;
 
 namespace mc2::pilot {
@@ -33,14 +35,11 @@ void noteSlid(const BattleMech* m, float wantedX, float wantedY);      // the si
 void noteBlocked(const BattleMech* m, float wantedX, float wantedY);   // the sim refused this tick's step of the possessed mech (impassable cell): it stops and says BLOCKED
 bool suppressCollisionTurn(const BattleMech* m, const GameObject* collider, float turnAround);   // true: the stock tree/terrain-object deflection must not turn the possessed mech (logged)
 bool takeJumpRequest(const BattleMech* m);   // the jump key went down this tick for the possessed mech (consumed on read)
-bool pickJump(BattleMech* m, float& goalX, float& goalY);   // goal cell for that jump, from the torso heading, the reticle distance and passability
+std::optional<std::array<float, 2>> pickJump(BattleMech* m);   // goal cell for that jump, from the torso heading, the reticle distance and passability
 int forcedSection();                  // MECH_HIT_SECT*: the section a pilot shot strikes (from the ray's impact height), -1 outside a pilot shot
 
 struct DriveOut { int gesture; float throttlePct, rotate, rotateTorso; };
 // Sim side, called from BattleMech::updateMovement for the possessed mech only.
 DriveOut driveStep(float turnRateDegPerSec, float torsoYawLimitDeg, float torsoYawRateDegPerSec, float torsoDeg, bool canRun, float dt);
-
-// Presentation side, called at the top of GameCamera::update: pins the camera to the possessed mech for the chase / cockpit view.
-void updateCamera(GameCamera& cam);
 
 }  // namespace mc2::pilot

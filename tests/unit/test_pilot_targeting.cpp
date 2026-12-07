@@ -9,24 +9,24 @@ using namespace mc2::pilot;
 
 TEST_CASE("pilot targeting nearest next previous clear") {
 	TargetCand c[3] = {{7, 300.0f}, {3, 100.0f}, {9, 200.0f}};   // order by range: 3, 9, 7
-	CHECK(pickTarget(kOpTargetNearest, c, 3, 0, 0) == 3);
-	CHECK(pickTarget(kOpTargetNext, c, 3, 0, 0) == 3);        // no lock: next = the nearest
-	CHECK(pickTarget(kOpTargetNext, c, 3, 3, 0) == 9);
-	CHECK(pickTarget(kOpTargetNext, c, 3, 7, 0) == 3);        // wraps
-	CHECK(pickTarget(kOpTargetPrev, c, 3, 3, 0) == 7);        // wraps back
-	CHECK(pickTarget(kOpTargetPrev, c, 3, 9, 0) == 3);
-	CHECK(pickTarget(kOpTargetClear, c, 3, 9, 0) == 0);
-	CHECK(pickTarget(0, c, 3, 9, 0) == 9);                    // no op: the lock holds
-	CHECK(pickTarget(0, c, 3, 42, 0) == 0);                   // a lock that is no longer a candidate drops
+	CHECK(pickTarget(kOpTargetNearest, {}, 0) == 3);
+	CHECK(pickTarget(kOpTargetNext, {}, 0) == 3);        // no lock: next = the nearest
+	CHECK(pickTarget(kOpTargetNext, c, 3, 0) == 9);
+	CHECK(pickTarget(kOpTargetNext, c, 7, 0) == 3);        // wraps
+	CHECK(pickTarget(kOpTargetPrev, c, 3, 0) == 7);        // wraps back
+	CHECK(pickTarget(kOpTargetPrev, c, 9, 0) == 3);
+	CHECK(pickTarget(kOpTargetClear, c, 9, 0) == 0);
+	CHECK(pickTarget(0, c, 9, 0) == 9);                    // no op: the lock holds
+	CHECK(pickTarget(0, c, 42, 0) == 0);                   // a lock that is no longer a candidate drops
 }
 
 TEST_CASE("pilot targeting under the reticle and ties") {
 	TargetCand c[3] = {{7, 100.0f}, {3, 100.0f}, {9, 200.0f}};
-	CHECK(pickTarget(kOpTargetNearest, c, 3, 0, 0) == 3);     // equal range: lower id first
-	CHECK(pickTarget(kOpTargetReticle, c, 3, 3, 9) == 9);
-	CHECK(pickTarget(kOpTargetReticle, c, 3, 3, 0) == 3);     // nothing under the reticle keeps the lock
-	CHECK(pickTarget(kOpTargetReticle, c, 3, 3, 55) == 3);    // not a candidate (friendly, dead)
-	CHECK(pickTarget(kOpTargetNearest, c, 0, 5, 0) == 0);     // no enemies
+	CHECK(pickTarget(kOpTargetNearest, {}, 0) == 3);     // equal range: lower id first
+	CHECK(pickTarget(kOpTargetReticle, c, 3, 9) == 9);
+	CHECK(pickTarget(kOpTargetReticle, c, 3, 0) == 3);     // nothing under the reticle keeps the lock
+	CHECK(pickTarget(kOpTargetReticle, c, 3, 55) == 3);    // not a candidate (friendly, dead)
+	CHECK(pickTarget(kOpTargetNearest, {}, 5, 0) == 0);     // no enemies
 }
 
 TEST_CASE("pilot target ops survive the journal row") {
@@ -108,27 +108,27 @@ TEST_CASE("pilot journal carries the aim assist mode, and an assist-only row is 
 
 TEST_CASE("pilot mech chooser: F8 takes the selected own mech, never an ally") {
 	MechCand c[4] = {{1, false, false}, {2, true, false}, {3, true, true}, {4, true, false}};   // 1 = allied AI on the home team
-	CHECK(pickInitialMech(c, 4) == 3);                       // the selected own mech wins
+	CHECK(pickInitialMech(c) == 3);                       // the selected own mech wins
 	c[2].selected = false;
-	CHECK(pickInitialMech(c, 4) == 2);                       // else the first own one: the ally at index 0 is skipped
+	CHECK(pickInitialMech(c) == 2);                       // else the first own one: the ally at index 0 is skipped
 	c[1].disabled = true; c[2].alive = false;
-	CHECK(pickInitialMech(c, 4) == 4);
+	CHECK(pickInitialMech(c) == 4);
 	c[3].alive = false;
-	CHECK(pickInitialMech(c, 4) == -1);                      // "No mech to pilot"
+	CHECK(!pickInitialMech(c).has_value());                      // "No mech to pilot"
 	c[0].selected = true;                                    // a selected ally does not qualify
-	CHECK(pickInitialMech(c, 4) == -1);
+	CHECK(!pickInitialMech(c).has_value());
 }
 
 TEST_CASE("pilot mech chooser: Tab and Shift+Tab walk the own mechs") {
 	MechCand c[5] = {{1, true}, {2, false}, {3, true}, {4, true, false, false}, {5, true}};   // 2 = ally, 4 = dead
-	CHECK(pickSwitchMech(c, 5, 1, 1) == 3);
-	CHECK(pickSwitchMech(c, 5, 3, 1) == 5);                  // the dead mech is skipped
-	CHECK(pickSwitchMech(c, 5, 5, 1) == 1);                  // wraps
-	CHECK(pickSwitchMech(c, 5, 1, -1) == 5);
-	CHECK(pickSwitchMech(c, 5, 5, -1) == 3);
+	CHECK(pickSwitchMech(c, 1, 1) == 3);
+	CHECK(pickSwitchMech(c, 3, 1) == 5);                  // the dead mech is skipped
+	CHECK(pickSwitchMech(c, 5, 1) == 1);                  // wraps
+	CHECK(pickSwitchMech(c, 1, -1) == 5);
+	CHECK(pickSwitchMech(c, 5, -1) == 3);
 	c[0].alive = false; c[4].disabled = true;                // cur (3) is the only one left
-	CHECK(pickSwitchMech(c, 5, 3, 1) == -1);
-	CHECK(pickSwitchMech(c, 5, 99, 1) == 3);                 // not piloting an eligible mech: first
+	CHECK(!pickSwitchMech(c, 3, 1).has_value());
+	CHECK(pickSwitchMech(c, 99, 1) == 3);                 // not piloting an eligible mech: first
 }
 
 TEST_CASE("pilot aim ray hits the nearest sphere, so a building in front of an enemy blocks it") {

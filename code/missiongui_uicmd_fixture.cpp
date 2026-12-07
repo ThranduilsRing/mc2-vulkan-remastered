@@ -961,7 +961,9 @@ bool MissionInterfaceManager::uiCmdFixture(UiCmdCtx& c)
 				if (!m || m->getCommanderId() == homeCmdr || dynamic_cast<BattleMech*>(m)) continue;
 				const glm::vec3 d = m->getPosition() - firstM->getPosition();
 				const float dd = d.x * d.x + d.y * d.y;
-				if (dd < bestD) { bestD = dd; best = m; }
+				if (!(dd < bestD)) continue;
+				bestD = dd;
+				best = m;
 			}
 			if (!best) { result = "blocked"; note = "no enemy non-mech mover"; }
 			else {
@@ -1008,7 +1010,7 @@ bool MissionInterfaceManager::uiCmdFixture(UiCmdCtx& c)
 					MoverPtr m = ObjectManager->getMover(i);
 					BattleMech* bm = m ? dynamic_cast<BattleMech*>(m) : nullptr;
 					if (!bm || (bm->getCommanderId() == homeCmdr) != wantPlayer) continue;
-					for (const char* p = locs; *p;) {
+					for (const auto* p = locs; *p;) {
 						char* end = nullptr;
 						const long loc = strtol(p, &end, 10);
 						if (end == p) break;

@@ -6,6 +6,8 @@
 #pragma once
 
 #include <algorithm>
+#include <array>
+#include <optional>
 #include <cmath>
 #include <cstdint>
 
@@ -76,7 +78,7 @@ inline bool pilotOwnsScreen(bool hasMech, bool pilotViewActive, bool menuOpen) {
 inline bool stockMouseReachesGui(bool pilotOwnsScreenNow) { return !pilotOwnsScreenNow; }
 inline bool commandKeyPassesInPilotView(bool tacticalView, bool menuOpen, bool isEscape) { return tacticalView || menuOpen || isEscape; }
 
-inline float clampf(float v, float lo, float hi) { return std::min(std::max(v, lo), hi); }
+inline float clampf(float v, float lo, float hi) { return std::clamp(v, lo, hi); }
 
 // Gesture + throttle% for a throttle setting (the AI's gait choice: walk below the run threshold, run above).
 inline void gaitFor(float setting, bool canRun, int& gesture, float& pct) {
@@ -159,17 +161,17 @@ inline int gestureFor(int wanted, bool blocked) { return blocked ? kGestureStand
 inline float mpsToKph(float mps) { return mps * 3.6f; }   // sim velocities are meters per second (mech_update.cpp)
 
 // Jump goal for the pilot's jump key: along the torso heading (hx,hy unit), as far as the reticle ray when it is nearer than the
-// jump range, at least minWU away. The distance shrinks by a tenth until the cell is passable; false when nothing in reach is.
+// jump range, at least minWU away. The distance shrinks by a tenth until the cell is passable. An empty result means no cell was reachable.
 template <class Passable>
-inline bool pickJumpGoal(float px, float py, float hx, float hy, float rangeWU, float aimDistWU, float minWU, Passable passable, float& gx, float& gy) {
+inline std::optional<std::array<float, 2>> pickJumpGoal(float px, float py, float hx, float hy, float rangeWU, float aimDistWU, float minWU, Passable passable) {
 	float d = rangeWU;
 	if (aimDistWU >= 0.0f && aimDistWU < d) d = aimDistWU;
 	if (d < minWU) d = std::min(minWU, rangeWU);
 	for (int i = 0; i < 12 && d >= minWU; ++i, d *= 0.9f) {
-		gx = px + hx * d; gy = py + hy * d;
-		if (passable(gx, gy)) return true;
+		const float gx = px + hx * d, gy = py + hy * d;
+		if (passable(gx, gy)) return std::array{gx, gy};
 	}
-	return false;
+	return std::nullopt;
 }
 
 // WHAT: one free-steering step that slides along blocked ground instead of sticking. The straight step is tried first; when its cell is not passable
