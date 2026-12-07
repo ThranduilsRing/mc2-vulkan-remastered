@@ -115,6 +115,9 @@ void main() {
                 float pull = dev == 2u ? 300.0 : 300.0 * (1.0 - smoothstep(600.0, 1200.0, v_uv.x));
                 if (((v_flags >> 13u) & 7u) >= 5u) pull = 12.0;   // PPC arcs/core fly free of the shooter: only a small lift off the ground and tube
                 if (((v_flags >> 13u) & 7u) == 7u) pull = 300.0 * (1.0 - smoothstep(600.0, 1200.0, (abs(v_uv.y) - 1.0) * 256.0)) + 8.0 * float((v_flags >> 16u) & 255u) * 0.0625;   // energy grains: the tube's pull at their distance from the muzzle (uv.y carries it), a little more so they draw over the tube
+                // Laser tube and grains never lift more than half their view depth: a point nearer than the pull landed behind the camera and
+                // its lifted depth was garbage, which the tube's long triangles survived and a grain (its own small quad) did not.
+                if (((v_flags >> 13u) & 7u) < 5u || ((v_flags >> 13u) & 7u) == 7u) pull = min(pull, 0.5 * gl_Position.w);
                 vec3 toCam = normalize(cross(U.camRight.xyz, U.camUp.xyz));
                 vec4 lifted = U.worldToClipGL * vec4(v_worldPos - toCam * pull, 1.0);
                 if (lifted.w > gl_Position.w) lifted = U.worldToClipGL * vec4(v_worldPos + toCam * pull, 1.0);   // pick the direction that approaches the camera
