@@ -1049,7 +1049,7 @@ void updateCamera(GameCamera& cam) {
 	validateSession();
 	gos::visual_capture::gameOwnsCamera = g.mech && g.view != View::Tactical;
 	g_pilotLiftJumpCull = g.mech && g.view != View::Tactical;
-	g_pilotJumpFlameScale = (g.mech && g.view != View::Tactical) ? 0.7f : 1.0f;
+	g_pilotJumpFlameScale = 1.0f;   // held at stock size: scaling the flame's draw transform made the jet flame vanish in pilot views (owner wants it "a tad smaller"; needs another route)
 	{   // the pilot views look up to 45 deg above the horizon; the stock tactical camera stops at its own limit, restored on leaving
 		static float s_stockMinPersp = Camera::MIN_PERSPECTIVE;
 		static bool s_widened = false;
