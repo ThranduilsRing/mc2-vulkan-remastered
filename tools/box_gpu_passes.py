@@ -130,7 +130,7 @@ def run_pose(install, out, mission, duration, skip=SKIP_WINDOWS, ref_commit=None
     if prefix and p.returncode:
         print("\n".join(p.stdout.splitlines()[-25:]), file=sys.stderr)
     log = collect_logs(d, t0)
-    (d / "gpu_lines.txt").write_text(chr(10).join(l for l in log.splitlines() if "[VK_GPU_PASSES" in l or "[VK_GPU_TRIS" in l or "[VK_DEVICE]" in l or "[CAMERA_PARK" in l) + chr(10), encoding="utf-8")
+    (d / "gpu_lines.tsv").write_text(chr(10).join(l for l in log.splitlines() if "[VK_GPU_PASSES" in l or "[VK_GPU_TRIS" in l or "[VK_DEVICE]" in l or "[CAMERA_PARK" in l) + chr(10), encoding="utf-8")
     if pose:
         _, _, gpu_uuid = env["MC2_VK_DEVICE"].partition("@")
         if gpu_uuid and not re.search(rf"\[VK_DEVICE\] .*\buuid={re.escape(gpu_uuid)}\s", log, re.IGNORECASE):
