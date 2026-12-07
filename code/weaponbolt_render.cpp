@@ -488,6 +488,7 @@ void WeaponBolt::drawPacket (const mc2::render_view::FxPacket& view, const mc2::
 					}
 				}
 			}
+		}
 
 		if (modelsDrawn)
 		{
