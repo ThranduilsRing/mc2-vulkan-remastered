@@ -195,14 +195,22 @@ inline bool slideStep(float px, float py, float vx, float vy, Passable&& passabl
 	const float len = std::sqrt(vx * vx + vy * vy);
 	if (len > 1.0e-6f) {
 		const float fx = vx / len, fy = vy / len;
-		for (int side = 1; side >= -1; side -= 2) {
-			const float lx = -fy * static_cast<float>(side), ly = fx * static_cast<float>(side);
-			const float sx = px + lx * len * 0.6f, sy = py + ly * len * 0.6f;
-			if (!passable(sx, sy)) continue;
-			for (int k = 1; k <= 3; ++k) {
+		// The side with the nearest opening wins (up to eight cells, ties to the left). Taking whichever side opens inside a fixed reach at this very step flipped the
+		// choice every tick when an opening sat on the reach boundary, and the mech shuffled in place beside a hut with its throttle held.
+		int openAt[2] = {0, 0};   // [0] left (side +1), [1] right (side -1): the first lateral cell count with open ground ahead, 0 = none
+		for (int si = 0; si < 2; ++si) {
+			const float sd = si == 0 ? 1.0f : -1.0f;
+			const float lx = -fy * sd, ly = fx * sd;
+			if (!passable(px + lx * len * 0.6f, py + ly * len * 0.6f)) continue;
+			for (int k = 1; k <= 8; ++k) {
 				if (passable(px + lx * cell * static_cast<float>(k), py + ly * cell * static_cast<float>(k)) &&
-				    passable(px + lx * cell * static_cast<float>(k) + fx * cell * 0.75f, py + ly * cell * static_cast<float>(k) + fy * cell * 0.75f)) { nx = sx; ny = sy; return true; }
+				    passable(px + lx * cell * static_cast<float>(k) + fx * cell * 0.75f, py + ly * cell * static_cast<float>(k) + fy * cell * 0.75f)) { openAt[si] = k; break; }
 			}
+		}
+		if (openAt[0] != 0 || openAt[1] != 0) {
+			const float sd = (openAt[1] == 0 || (openAt[0] != 0 && openAt[0] <= openAt[1])) ? 1.0f : -1.0f;
+			nx = px + (-fy * sd) * len * 0.6f; ny = py + (fx * sd) * len * 0.6f;
+			return true;
 		}
 	}
 	return false;

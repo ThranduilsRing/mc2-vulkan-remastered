@@ -229,6 +229,21 @@ TEST_CASE("slideStep slides along a wall and only stops when boxed in") {
 	CHECK_FALSE(slideStep(15.0f, 0.45f, 0.0f, 0.5f, longWall, nx, ny, 10.0f));
 }
 
+TEST_CASE("slideStep keeps one side along a block: no shuffle when the near opening is on the reach boundary") {
+	// Hut 2 cells (20 units) wide at x in [0,20) blocked above y=0; beyond it west the ground opens only at x < -29.5 (just past three cells from x=0.5, cell 10), east at x >= 20.
+	// Walking +y head-on at the hut's west corner used to flip sides every tick; the mech has to leave the block and make ground north.
+	auto world = [](float x, float y) { return !((x >= 0.0f && x < 20.0f && y >= 0.0f) || (x < 0.0f && x > -29.5f && y >= 0.0f)); };
+	float x = 0.5f, y = -0.1f, steps = 0.0f; bool through = false;
+	for (int i = 0; i < 200 && !through; ++i) {
+		float nx = 0.0f, ny = 0.0f;
+		if (!slideStep(x, y, 0.0f, 0.5f, world, nx, ny, 10.0f)) break;   // a stop is a failure here: both sides open within eight cells
+		x = nx; y = ny; steps += 1.0f;
+		through = y > 3.0f;
+	}
+	CHECK(through);
+	CHECK(steps < 150.0f);
+}
+
 TEST_CASE("pilot view keeps mouse events from the stock order code") {
 	CHECK_FALSE(stockMouseReachesGui(pilotOwnsScreen(true, true, false)));   // possessed in a pilot view: no click, drag box or order
 	CHECK(stockMouseReachesGui(pilotOwnsScreen(true, true, true)));          // menu open: the menu gets the mouse
