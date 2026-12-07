@@ -26,6 +26,7 @@ def test_live_parent_is_not_gone():
 
 
 def test_dead_watched_process_is_gone_and_logged_once():
+    pytest.importorskip("psutil")
     p = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                          **console_child.child_kwargs(redirected=True))
     lines = []
@@ -38,6 +39,7 @@ def test_dead_watched_process_is_gone_and_logged_once():
 
 
 def test_reused_pid_counts_as_gone():
+    pytest.importorskip("psutil")
     w = parent_watchdog.ParentWatch(pid=os.getpid(), log=lambda m: None)
     w.created -= 100.0                                   # the remembered parent started long before this pid's process
     assert w.gone()

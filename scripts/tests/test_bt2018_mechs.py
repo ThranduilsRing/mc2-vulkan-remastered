@@ -556,6 +556,7 @@ def test_hud_icons_use_only_the_exact_region_palette():
 
 
 def test_muzzle_sockets_sit_on_geometry_not_joint_centres(marauder_recipe):
+    pytest.importorskip("pygltflib")
     from tools.bt2018_mechs import sockets as SK
     import numpy as np
     joints = {"weapon_leftarm": "j_LForearm", "weapon_leftarm2": "j_LForearm",
