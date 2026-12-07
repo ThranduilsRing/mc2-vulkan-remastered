@@ -202,10 +202,11 @@ void WeaponBolt::drawPacket (const mc2::render_view::FxPacket& view, const mc2::
 		bool modelsDrawn = false;
 		if (view.has(mc2::render_view::MissileModels) && !hitTarget)
 		{
-			const auto* loaded = mc2::missile_model::load(static_cast<mc2::missile_model::Kind>(view.missileKind));
+			const auto loaded = mc2::missile_model::load(static_cast<mc2::missile_model::Kind>(view.missileKind));
 			if (loaded)
 			{
 				namespace mm = mc2::missile_model;
+				const mm::Loaded& model = loaded->get();
 				modelsDrawn = true;
 				mm::SalvoInput in;
 				in.seed = view.watchId; in.launch = position; in.target = view.aux[1]; in.current = laserPosition;
@@ -283,7 +284,7 @@ void WeaponBolt::drawPacket (const mc2::render_view::FxPacket& view, const mc2::
 				}
 				// Seconds since the salvo hit: its trail keeps fading while the bolt lives on.
 				const float landed = view.missileLanded;
-				const float d = loaded->mesh.diameter, len = loaded->mesh.length;
+				const float d = model.mesh.diameter, len = model.mesh.length;
 				// Puffs this bolt may draw per rocket: a frame budget of 6000 over the bolts that draw a salvo.
 				const int perRocket = std::max(6000 / std::max(drawingBolts * std::max(n, 1), 1), 6);
 				if (mine)
@@ -293,7 +294,7 @@ void WeaponBolt::drawPacket (const mc2::render_view::FxPacket& view, const mc2::
 					//    the scene light, shadows and fog). Opaque with depth write; back faces and sub-pixel bodies are skipped.
 					const float half = len * 0.5f;
 					if (!landed)
-						for (int r = 0; r < n && room(loaded->mesh.tris.size()); ++r)
+						for (int r = 0; r < n && room(model.mesh.tris.size()); ++r)
 						{
 							const glm::vec3 f = rockets[r].dir;
 							if (glm::length(pixelOf(rockets[r].pos + f * half) - pixelOf(rockets[r].pos - f * half)) < 3.0f)
@@ -303,9 +304,9 @@ void WeaponBolt::drawPacket (const mc2::render_view::FxPacket& view, const mc2::
 							const glm::vec3 uu = glm::cross(rr, f);
 							const auto toWorld = [&](const glm::vec3& l) { return rockets[r].pos + f * -l.x + rr * l.y + uu * l.z; };
 							const auto toDir = [&](const glm::vec3& l) { return f * -l.x + rr * l.y + uu * l.z; };
-							for (size_t t = 0; t + 2 < loaded->mesh.tris.size(); t += 3)
+							for (size_t t = 0; t + 2 < model.mesh.tris.size(); t += 3)
 							{
-								const auto* tv = &loaded->mesh.tris[t];
+								const auto* tv = &model.mesh.tris[t];
 								const glm::vec3 fn = toDir(tv[0].nrm + tv[1].nrm + tv[2].nrm);
 								const glm::vec3 centre = toWorld((tv[0].pos + tv[1].pos + tv[2].pos) * (1.0f / 3.0f));
 								if (glm::dot(fn, cam - centre) < 0.0f) continue;
@@ -430,7 +431,7 @@ void WeaponBolt::drawPacket (const mc2::render_view::FxPacket& view, const mc2::
 						glm::vec3 c = p.pos + p.drift;
 						float g = 0.0f;
 						const float fade = grounded(radius, c, g);
-						const float alpha = 0.6f * p.alpha * fade;
+						const float alpha = 0.55f * p.alpha * fade;
 						const glm::vec3 toCam = cam - c;
 						const float dist = glm::length(toCam);
 						if (dist < 1e-3f || alpha <= 0.004f) return;
