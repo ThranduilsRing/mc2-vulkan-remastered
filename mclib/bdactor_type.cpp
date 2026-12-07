@@ -96,12 +96,13 @@ static bool importOverrideRenderShape(const ModelOverrideRecord& ov, std::string
 	// Guard the importer: Assimp may throw (DeadlyImportError); collapse any throw to stock.
 	try
 	{
+		const std::string_view root = ov.manifestDir;
+		const bool treeMaker = root == "data/tree_maker";
 		const long r = ImportGeometryFromFile(overridePath, shape, /*autoGround=*/false, !ov.materials.empty(),
-		                                      /*bakeNodeTransforms=*/true);
+		                                      /*bakeNodeTransforms=*/true, /*positiveYUp=*/treeMaker);
 		if (r == 0 && shape->GetNumShapes() > 0)
 		{
-			const std::string_view root = ov.manifestDir;
-			LoadOverrideRenderShapeTextures(shape, root == "data/tree_maker" ? root : std::string_view{});
+			LoadOverrideRenderShapeTextures(shape, treeMaker ? root : std::string_view{});
 			return true;
 		}
 		mc2::fmt::print_err("[MODOVERRIDE] staticProp '{}' {}: import failed ({}), using stock render\n",
@@ -828,7 +829,9 @@ void TreeAppearanceType::init (mc2::czstring fileName)
 				}
 				treeRenderShapeLodCount = static_cast<long>(shapes.size());
 				if (mc2_diag::tagRequested("TREE_MAKER"))
-					mc2::fmt::print_err("[TREE_MAKER] {} -> {} (four LODs)\n", treeBaseName, maker[0]->appearanceName);
+					mc2::fmt::print_err("[TREE_MAKER] {} -> {} stock_height={} remastered_height={} remastered_base={}\n",
+						treeBaseName, maker[0]->appearanceName, treeShape[0]->maxBox.y - treeShape[0]->minBox.y,
+						treeRenderShape[0]->maxBox.y - treeRenderShape[0]->minBox.y, treeRenderShape[0]->minBox.y);
 			}
 		}
 		if (!treeRenderShapeLodCount && ov)
