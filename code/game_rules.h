@@ -189,7 +189,7 @@ inline constexpr std::size_t kRuleCount = sizeof(kRules) / sizeof(kRules[0]);
 // The Game Rules page's rows, top to bottom: kRules indices, except two rows that are not a stored rule of their own: the AI rule's TechBrain
 // level, kept right under AI (player 12-06: "Stock" the behaviour and "Stock Enhanced" the level read as one control), and the UnlimitedAmmo
 // player preference (the AMMUNITION row). PurchaseVehicles lives on the MODS panel. Row count and order are pinned by tests/unit.
-enum : int { kDifficultyRow = -1, kAmmoRow = -2 };
+inline constexpr int kDifficultyRow = -1, kAmmoRow = -2;   // kRuleOfRow entries of the two rows that are not a stored rule
 inline constexpr int kRuleOfRow[] = {0, 1, 2, 3, 4, 5, 6, 7, 8, 10, kDifficultyRow, 11, 12, kAmmoRow};
 inline constexpr std::size_t kRowCount = sizeof(kRuleOfRow) / sizeof(kRuleOfRow[0]);
 inline constexpr std::size_t kDifficultySlot = 10, kAmmoSlot = 13;   // indices into kRuleOfRow
