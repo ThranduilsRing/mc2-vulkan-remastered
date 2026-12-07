@@ -845,7 +845,7 @@ void TreeAppearanceType::init (mc2::czstring fileName)
 					shape.minBox *= scale;
 					shape.maxBox *= scale;
 					shape.extentRadius *= scale;
-					renderLodDistance[lod] = 300.0f * static_cast<float>(lod);
+					renderLodDistance[lod] = 400.0f * static_cast<float>(lod);
 				}
 				if (mc2_diag::tagRequested("TREE_MAKER"))
 					mc2::fmt::print_err("[TREE_MAKER] {} -> {} stock_height={} remastered_height={} remastered_base={}\n",
