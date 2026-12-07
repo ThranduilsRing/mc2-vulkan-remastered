@@ -1,0 +1,28 @@
+# mech-pilot-18: the exit confirm dialog over the pilot HUD. Possess, walk, Esc (in-mission menu), click EXIT GAME: the YES/NO dialog
+# comes up (captured: no reticle, lock ring or range text over it), the pointer hovers NO, a click on NO closes it, Esc closes the menu,
+# the pilot HUD returns. Script pointer coordinates are 800x600 window fractions; the 16:9 HUD canvas puts authored x 728 at 485 here.
+wait 330
+keydown F8
+wait 2
+keyup F8
+wait 20
+move 400 300
+wait 5
+keydown W
+wait 30
+key Escape
+wait 20
+move 485 262
+wait 10
+click 485 262
+wait 50
+move 220 396
+wait 15
+move 201 396
+wait 15
+click 201 396
+wait 20
+key Escape
+wait 60
+keyup W
+wait 20
