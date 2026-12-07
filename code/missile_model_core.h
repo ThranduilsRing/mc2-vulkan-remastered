@@ -193,8 +193,6 @@ inline constexpr int kMaxPuffs = 127;             // the puffs one rocket leaves
 inline constexpr float kRippleSeconds = 0.065f;   // one rocket leaves the launcher every 65 ms (owner 2026-12-06: 40-80 ms)
 inline constexpr float kSmokeSeconds = 2.0f;      // a puff is gone this long after the rocket passed it
 inline constexpr float kMuzzleSeconds = 0.3f;     // a rocket's launch bloom lasts this long after it left the rack
-// TEMP(missile-models-5 tuning): scale the puff radius and lifetime; the draw sets them from MC2_TMP_TRAIL.
-inline float tmpRadius = 1.0f, tmpLife = 1.0f;
 // Ages along a rocket's own flight (seconds) at which it leaves a smoke puff: 3.5 m apart at the nozzle, then two puff
 // radii apart (a missile flies about 500 m/s), so a trail is a rope of about 75 puffs per second of flight at any range.
 inline constexpr float kPuffAge[kMaxPuffs + 1] = {
@@ -293,22 +291,23 @@ inline int salvoRockets(const SalvoInput& in, Rocket* out, int maxOut) {
 // and left there. Its age (seconds since the rocket passed) sets size, fade and drift, so the trail is a pure function of the bolt.
 struct Puff { glm::vec3 pos{0.0f}; glm::vec3 drift{0.0f}; float radius = 0.0f; float alpha = 0.0f; float warm = 0.0f; };
 
-// The puffs behind a rocket of age seconds (its own flight time, plus the time since it landed): newest first, at most maxOut.
-inline int trailPuffs(const SalvoInput& in, const Rocket& r, float age, float diameter, Puff* out, int maxOut) {
+// The puffs behind a rocket of age seconds (its own flight time, plus the time since it landed): newest first, every
+// stride-th of them, at most maxOut.
+inline int trailPuffs(const SalvoInput& in, const Rocket& r, float age, float diameter, int stride, Puff* out, int maxOut) {
     if (r.flight <= 0.0f || age < 0.0f) return 0;
     const float flown = std::min(age, r.flight);
     int j = 0;
     while (kPuffAge[j + 1] <= flown) ++j;            // the newest puff already born
     int n = 0;
-    for (; j >= 0 && n < maxOut; --j) {
+    for (; j >= 0 && n < maxOut; j -= stride) {
         const float since = age - kPuffAge[j];
-        if (since >= kSmokeSeconds * tmpLife) break;
+        if (since >= kSmokeSeconds) break;
         const uint32_t k = in.seed * 7919u + static_cast<uint32_t>(r.index) * 613u + static_cast<uint32_t>(j) * 31u;
         const glm::vec3 h(hash01(k), hash01(k + 104729u), hash01(k + 1299709u));
         Puff& p = out[n++];
         p.pos = rocketAt(in, r.index, kPuffAge[j] / r.flight);
-        p.radius = puffRadius(since, diameter) * (0.85f + 0.3f * h.x) * tmpRadius;
-        p.alpha = std::pow(1.0f - since / (kSmokeSeconds * tmpLife), 1.5f);
+        p.radius = puffRadius(since, diameter) * (0.85f + 0.3f * h.x);
+        p.alpha = std::pow(1.0f - since / kSmokeSeconds, 1.5f);
         p.warm = std::max(0.0f, 1.0f - since / 0.15f);
         p.drift = glm::vec3(1.0f - 2.0f * h.y, 1.0f - 2.0f * h.z, 0.55f) * since;
     }

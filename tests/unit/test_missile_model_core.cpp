@@ -109,15 +109,16 @@ TEST_CASE("missile model: the smoke trail is stateless: each puff is born where 
     mm::Rocket r[mm::kMaxRockets]; mm::Puff p[mm::kMaxPuffs], q[mm::kMaxPuffs];
     mm::salvoRockets(in, r, mm::kMaxRockets);
     const auto bornBy = [](float t) { int c = 0; while (mm::kPuffAge[c] <= t) ++c; return c; };
-    const int a = mm::trailPuffs(in, r[0], 1.0f, 1.4f, p, mm::kMaxPuffs), b = mm::trailPuffs(in, r[0], 1.2f, 1.4f, q, mm::kMaxPuffs);
+    const int a = mm::trailPuffs(in, r[0], 1.0f, 1.4f, 1, p, mm::kMaxPuffs), b = mm::trailPuffs(in, r[0], 1.2f, 1.4f, 1, q, mm::kMaxPuffs);
     CHECK(a == bornBy(1.0f)); CHECK(b == bornBy(1.2f)); CHECK(a > 20);   // newest first, one per entry of the table
     for (int k = 0; k < a; ++k) {
         CHECK(q[k + (b - a)].pos == p[k].pos);                    // left where the rocket passed it
         CHECK(q[k + (b - a)].radius >= p[k].radius); CHECK(q[k + (b - a)].alpha < p[k].alpha);
     }
     CHECK(p[0].warm > 0.5f); CHECK(p[a - 1].warm == 0.0f);  // warm at the exhaust, grey-white further back
-    CHECK(mm::trailPuffs(in, r[0], r[0].flight + mm::kSmokeSeconds + 0.05f, 1.4f, p, mm::kMaxPuffs) == 0);   // gone: the salvo landed 2 s ago
-    CHECK(mm::trailPuffs(in, r[0], 2.6f, 1.4f, p, 8) == 8);                                       // never more than asked
+    CHECK(mm::trailPuffs(in, r[0], r[0].flight + mm::kSmokeSeconds + 0.05f, 1.4f, 1, p, mm::kMaxPuffs) == 0);   // gone: the salvo landed 2 s ago
+    CHECK(mm::trailPuffs(in, r[0], 2.6f, 1.4f, 1, p, 8) == 8);                                       // never more than asked
+    CHECK(mm::trailPuffs(in, r[0], 1.2f, 1.4f, 3, p, mm::kMaxPuffs) == (bornBy(1.2f) + 2) / 3);   // a tight budget keeps every third puff
     CHECK(mm::muzzlePuffs(in, r[0], mm::kMuzzleSeconds, 1.4f, p, 3) == 0);
     CHECK(mm::muzzlePuffs(in, r[0], 0.0f, 1.4f, p, 3) == 3);
     CHECK(mm::muzzlePuffs(in, r[0], 0.15f, 1.4f, p, 3) == 3); CHECK(p[0].radius > 0.9f * 1.4f);                // the launch bloom grows as it fades
