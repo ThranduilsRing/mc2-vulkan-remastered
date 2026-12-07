@@ -514,6 +514,38 @@ TEST_CASE("building glass: a 13x2 ribbon-window slot fills only for a listed win
     CHECK(fillEnclosedGlassHoles(other, N, N, N, N) == 0u);
 }
 
+TEST_CASE("building glass: small 8-texel panes (8x2 tower slots, 4x2 and 4x3 city-block windows) fill only for a listed window texture") {
+    using namespace mc2::vegetation;
+    const uint32_t N = 128;
+    const auto makeWall = [&] {
+        std::vector<uint8_t> wall(N * N * 4, 255);
+        const auto clear = [&](uint32_t x0, uint32_t y0, uint32_t x1, uint32_t y1) {
+            for (uint32_t y = y0; y < y1; ++y)
+                for (uint32_t x = x0; x < x1; ++x) wall[(y * N + x) * 4 + 3] = 0;
+        };
+        clear(3, 75, 11, 77);     // 8x2 slot (a_genericmilitary tower)
+        clear(30, 20, 34, 22);    // 4x2 pane
+        clear(50, 20, 54, 23);    // 4x3 pane
+        clear(70, 20, 72, 22);    // 2x2: 4 texels, below the small-pane floor
+        clear(90, 20, 91, 28);    // 1x8: a crack, not a pane
+        return wall;
+    };
+    CHECK(isWindowSlotTexture("a_cityblock2storya.tga"));
+    CHECK(isWindowSlotTexture("a_cityblock8storyax.tga"));
+    CHECK(isWindowSlotTexture("a_quonset.tga"));
+    CHECK_FALSE(isWindowSlotTexture("a_bandittower.tga"));     // truss gaps, not panes
+    CHECK_FALSE(isWindowSlotTexture("a_relaystation.tga"));
+    CHECK_FALSE(isWindowSlotTexture("a_prison.tga"));
+    CHECK_FALSE(isWindowSlotTexture("a_cityblock2storyadam.tga"));
+    auto listed = makeWall();
+    CHECK(fillEnclosedGlassHoles(listed, N, N, N, N, true) == 16u + 8u + 12u);
+    CHECK(listed[(75 * N + 5) * 4 + 3] == 255);
+    CHECK(listed[(20 * N + 70) * 4 + 3] == 0);
+    CHECK(listed[(22 * N + 90) * 4 + 3] == 0);
+    auto other = makeWall();
+    CHECK(fillEnclosedGlassHoles(other, N, N, N, N, false) == 0u);
+}
+
 TEST_CASE("building glass: an opening in a thin frame (grating, gate) stays cut") {
     using namespace mc2::vegetation;
     const uint32_t N = 128;
