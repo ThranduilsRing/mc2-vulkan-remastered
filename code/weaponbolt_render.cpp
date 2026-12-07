@@ -2,7 +2,6 @@
 // Declared in the class headers; shared names in weaponbolt_internal.h.
 #include <cmath>  // before any other include: which sqrt/pow overload a call binds must not depend on include order
 #include <algorithm>
-#include <cstdio>
 #include "weaponbolt_internal.h"
 #include "../RenderCore/axis_convert.h"
 #include "cmponent.h"
@@ -10,7 +9,6 @@
 #include "beam_clip.h"
 #include "missile_model.h"
 #include "../GameOS/gameos/gos_particle_bridge.h"
-extern "C" { extern int g_mmDiagMissile; }   // TEMP diag
 
 
 // VK-FIELD-VFX-2 (2026-07-11): under the field VK umbrella the DEFAULT bolt path
@@ -244,12 +242,9 @@ void WeaponBolt::drawPacket (const mc2::render_view::FxPacket& view, const mc2::
 					return static_cast<unsigned short>(pos.size() / 3 - 1);
 				};
 				const auto room = [&](size_t verts) { return pos.size() / 3 + verts < 60000; };
-				size_t mmDiagVerts[3] = {};   // TEMP diag
 				const auto tri = [&](unsigned short a, unsigned short b, unsigned short c) { idx.insert(idx.end(), {a, b, c}); };
 				// Island blend recipes: 0 alpha, 2 additive (ONE/ONE), 3 opaque with depth write.
 				const auto submit = [&](int blend) {
-					static const bool mmAlpha = std::getenv("MC2_MMDIAG_ALPHA") != nullptr;   // TEMP diag
-					if (mmAlpha) blend = blend == 0 ? 0 : 1;
 					if (!idx.empty())
 						gos_tube_ribbon_enqueue(pos.data(), col.data(), uvs.data(), static_cast<unsigned>(pos.size() / 3),
 						                        idx.data(), static_cast<unsigned>(idx.size()), 0, blend);
@@ -265,16 +260,18 @@ void WeaponBolt::drawPacket (const mc2::render_view::FxPacket& view, const mc2::
 					return mc2::beam::screenPosition(c, eye->getUsePerspective(), {eye->viewMulX, eye->viewMulY}, {eye->viewAddX, eye->viewAddY});
 				};
 
-				// 1) smoke ribbon per rocket: its own earlier path, no stored history. Five vertices across with zero alpha at the
+				// 1) smoke ribbon per rocket: its own earlier path, no stored history. Seven vertices across with zero alpha at the
 				//    edges give soft sides; thin at the nozzle, widening and fading to nothing kSmokeSeconds behind the rocket.
 				constexpr int kS = mm::kSmokeSamples;
-				constexpr float kAcross[5] = {-1.0f, -0.45f, 0.0f, 0.45f, 1.0f};
-				for (int r = 0; r < n && room(5 * (kS + 1)); ++r)
+				constexpr int kW = 7;
+				constexpr float kAcross[kW] = {-1.0f, -0.72f, -0.4f, 0.0f, 0.4f, 0.72f, 1.0f};
+				constexpr float kEdge[kW] = {0.0f, 0.3f, 0.75f, 1.0f, 0.75f, 0.3f, 0.0f};
+				for (int r = 0; r < n && room(kW * (kS + 1)); ++r)
 				{
 					const float vary = mm::hash01(in.seed * 977u + rockets[r].index);
 					const float seconds = mm::kSmokeSeconds * (0.8f + 0.4f * vary);
 					const float stepFraction = (seconds / kS) / std::max(rockets[r].flight, 0.1f);
-					unsigned short prev[5] = {};
+					unsigned short prev[kW] = {};
 					bool havePrev = false;
 					for (int k = 0; k <= kS; ++k)
 					{
@@ -287,19 +284,19 @@ void WeaponBolt::drawPacket (const mc2::render_view::FxPacket& view, const mc2::
 						if (glm::length(side) < 1e-4f) { havePrev = false; continue; }
 						side = glm::normalize(side);
 						const float t = static_cast<float>(k) / kS;
-						const float w = loaded->mesh.diameter * (0.6f + 4.5f * t) * (0.85f + 0.3f * mm::hash01(in.seed * 53u + rockets[r].index));
-						const float al = 0.6f * std::pow(1.0f - t, 1.6f) * (0.85f + 0.3f * vary);
-						unsigned short cur[5];
-						for (int a = 0; a < 5; ++a)
-							cur[a] = addVertex(pt + side * (w * kAcross[a]), 0.84f, 0.83f, 0.81f,
-							                    al * (a == 0 || a == 4 ? 0.0f : (a == 2 ? 1.0f : 0.8f)));
+						const float w = loaded->mesh.diameter * (0.5f + 0.9f * t) * (0.85f + 0.3f * mm::hash01(in.seed * 53u + rockets[r].index));
+						const float al = 0.26f * std::pow(1.0f - t, 1.4f) * (0.85f + 0.3f * vary);
+						unsigned short cur[kW];
+						for (int a = 0; a < kW; ++a)
+							cur[a] = addVertex(pt + side * (w * kAcross[a]), 0.70f, 0.70f, 0.72f,
+							                    al * kEdge[a]);
 						if (havePrev)
-							for (int a = 0; a + 1 < 5; ++a) { tri(prev[a], prev[a + 1], cur[a]); tri(prev[a + 1], cur[a + 1], cur[a]); }
-						for (int a = 0; a < 5; ++a) prev[a] = cur[a];
+							for (int a = 0; a + 1 < kW; ++a) { tri(prev[a], prev[a + 1], cur[a]); tri(prev[a + 1], cur[a + 1], cur[a]); }
+						for (int a = 0; a < kW; ++a) prev[a] = cur[a];
 						havePrev = true;
 					}
 				}
-				mmDiagVerts[0] = pos.size() / 3; submit(0);
+				submit(0);
 
 				// 2) the rocket bodies: stock texture albedo and their own form shading baked into vertex colours (the island adds
 				//    the scene light, shadows and fog). Opaque with depth write; back faces and sub-pixel bodies are skipped.
@@ -330,7 +327,7 @@ void WeaponBolt::drawPacket (const mc2::render_view::FxPacket& view, const mc2::
 						tri(ids[0], ids[1], ids[2]);
 					}
 				}
-				mmDiagVerts[1] = pos.size() / 3; submit(3);
+				submit(3);
 
 				// 3) exhaust flare at each nozzle: a camera-facing disc about the rocket's diameter, a white-orange core inside an
 				//    orange rim that falls to zero (three rings), stretched back along the exhaust. Additive, so it feeds bloom.
@@ -343,10 +340,10 @@ void WeaponBolt::drawPacket (const mc2::render_view::FxPacket& view, const mc2::
 					along = glm::length(along) < 1e-4f ? glm::vec3(0.0f, 0.0f, 1.0f) : glm::normalize(along);
 					const glm::vec3 right = glm::cross(toCam, along);
 					const float d = loaded->mesh.diameter * (0.85f + 0.3f * mm::hash01(in.seed * 977u + rockets[r].index * 3u));
-					const float radius[3] = {0.55f * d, 1.1f * d, 1.8f * d};
+					const float radius[3] = {0.35f * d, 0.6f * d, 0.9f * d};
 					const float back[3] = {0.8f, 1.3f, 1.8f};
 					const float cr[3] = {1.6f, 0.9f, 0.0f}, cg[3] = {1.0f, 0.42f, 0.0f}, cb[3] = {0.55f, 0.10f, 0.0f};
-					const auto centre = addVertex(tail, 2.6f, 2.3f, 1.7f, 1.0f);
+					const auto centre = addVertex(tail, 1.7f, 1.35f, 0.9f, 1.0f);
 					unsigned short first[3] = {}, prev[3] = {};
 					for (int sgm = 0; sgm < kSeg; ++sgm)
 					{
@@ -372,8 +369,7 @@ void WeaponBolt::drawPacket (const mc2::render_view::FxPacket& view, const mc2::
 						tri(prev[ring], first[ring], first[ring + 1]); tri(prev[ring], first[ring + 1], prev[ring + 1]);
 					}
 				}
-				mmDiagVerts[2] = pos.size() / 3; submit(2);
-				if (n > 0 && g_mmDiagMissile < 40) { ++g_mmDiagMissile; const glm::vec2 c0 = pixelOf(rockets[0].pos), c1 = pixelOf(rockets[0].pos + rockets[0].dir * half); std::fprintf(stderr, "[MMDIAG] draw n=%d flight=%.2f len=%.2f dia=%.2f tris=%zu verts=%zu,%zu,%zu r0=(%.1f,%.1f,%.1f) px0=(%.0f,%.0f) px=%.1f scale=%.3f\n", n, in.flight, loaded->mesh.length, loaded->mesh.diameter, loaded->mesh.tris.size() / 3, mmDiagVerts[0], mmDiagVerts[1], mmDiagVerts[2], rockets[0].pos.x, rockets[0].pos.y, rockets[0].pos.z, c0.x, c0.y, glm::length(c1 - c0), mm::diagScale()); }
+				submit(2);
 			}
 		}
 
