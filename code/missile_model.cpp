@@ -15,7 +15,7 @@ bool enabled() { return mc2::options::current().missileModels; }
 static const char* const kMeshDir = "data\\missile_models\\";
 
 // The authored mech-lab rack models are many times a flying rocket's size: a rocket reads at the size of one launcher tube.
-static constexpr float kRocketScale = 0.093f;
+static constexpr float kRocketScale = 0.084f;   // owner 12-07: "a tad too big ... adjust down 10%" (was 0.093)
 
 // A file's bytes; nullopt when it is missing, empty or short.
 static std::optional<std::vector<char>> readAll(mc2::czstring dir, mc2::czstring base, mc2::czstring ext)
