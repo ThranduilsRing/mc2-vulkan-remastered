@@ -38,7 +38,6 @@ Mission Editor (Windows cut; always built here):
   scripts/ninja_build.py in this repo's build64-ninja tree) from the release commit and stages it as "Mission Editor.exe" (the game icon and
   the project version resource); run-editor.bat starts the same thing. The legacy standalone editor (EditRel) is no longer shipped. The cut
   fails unless the staged "Mission Editor.exe" is that launcher with a clean fingerprint equal to mc2.exe's (scripts/check_release_editor.py).
-  MC2_RELEASE_STALE_EDITOR_OK=1  emergency opt-out: skip the build and the check and ship whatever "Mission Editor.exe" the install holds
                                  (the cut prints a warning; never use it for a normal release).
 HELP
     exit 0
@@ -140,14 +139,10 @@ PY
 # ---------------------------------------------------------------------------
 # The Mission Editor ships with every cut freshly built (owner 2026-12-06: "it should always be current"); it used to be a stale copy
 # carried in $DEPLOY. Built from $REPO's HEAD, the same commit verify_binary_head just required of mc2.exe.
-if [ "${MC2_RELEASE_STALE_EDITOR_OK:-0}" = "1" ]; then
-    echo "[editor] WARNING: MC2_RELEASE_STALE_EDITOR_OK=1 -- shipping the Mission Editor already in $DEPLOY, NOT rebuilt, NOT checked"
-else
-    echo "[editor] building the editor launcher at $(git -C "$REPO" rev-parse --short=12 HEAD)"
-    (cd "$REPO" && py -3 scripts/ninja_build.py mc2_editor_launcher) || { echo "[editor] FAIL: the editor launcher did not build (MC2_RELEASE_STALE_EDITOR_OK=1 is the emergency opt-out)"; exit 1; }
-    cp "$REPO/build64-ninja/out/tools/editor_launcher/Mission Editor Launcher.exe" "$DEPLOY/Mission Editor.exe" || { echo "[editor] FAIL: built editor not found"; exit 1; }
-    py -3 "$REPO/scripts/check_release_editor.py" "$DEPLOY" || exit 1
-fi
+echo "[editor] building the editor launcher and standalone editor at $(git -C "$REPO" rev-parse --short=12 HEAD)"
+(cd "$REPO" && py -3 scripts/ninja_build.py mc2_editor_launcher EditRel)
+cp "$REPO/build64-ninja/out/tools/editor_launcher/Mission Editor Launcher.exe" "$DEPLOY/Mission Editor.exe"
+py -3 "$REPO/scripts/check_release_editor.py" "$DEPLOY"
 
 # ---------------------------------------------------------------------------
 # BEAUTY-SIDECAR-INSTALL-GATE-1 (2026-07-30 uninstalled-cook audit)
@@ -532,6 +527,21 @@ py -3 "$REPO/scripts/check_release_docs.py" --zip-dir "$OUTDIR"
 if [ -n "${MC2_EXPECT_STABLE_SUMS:-}" ]; then
     py -3.14 "$REPO/scripts/release_incremental.py" check --out "$OUTDIR" --expect-stable-sums "$MC2_EXPECT_STABLE_SUMS"
 fi
+py -3 - "$REPO" "$STAGE/engine" "$FINAL_OUTDIR" <<'PY'
+import sys
+from pathlib import Path
+
+repo, engine, output = map(Path, sys.argv[1:])
+sys.path.insert(0, str(repo / "scripts"))
+from release_packer import archive_symbols
+from test_release_zip_install import exe_fingerprint
+
+try:
+    archive_symbols(engine, repo / "build64-ninja", output, Path("G:/mc2-crashes"),
+                    exe_fingerprint.extract(engine / "mc2.exe")["sha"])
+except (OSError, ValueError) as exc:
+    sys.exit(f"[symbols] FAIL: {exc}")
+PY
 promote_release_set "$CUT_DIR" "$FINAL_OUTDIR"
 OUTDIR="$FINAL_OUTDIR"
 

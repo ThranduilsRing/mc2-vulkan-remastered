@@ -1,0 +1,2 @@
+select name BUSHWACKER
+infwatch 45 solo

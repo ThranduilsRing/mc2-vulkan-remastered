@@ -1,0 +1,223 @@
+// Pilot mode control mapping: MW-style held throttle, leg turn and torso twist turned into the per-tick values the mover
+// control interface already takes (control.settings.mech: throttle %, gestureGoal, rotate, rotateTorso).
+// WHAT: pure float logic, no engine types, so the throttle state machine, twist limits and turn caps are unit-tested offline.
+// WHY: the possessed mech must feed the SAME interface the AI path fills (mech_move.cpp setControlSettings), never fork the sim.
+// Deterministic by construction: plain float add/mul/clamp on the sim tick length, no clocks, no rand, no trig.
+#pragma once
+
+#include <algorithm>
+#include <array>
+#include <optional>
+#include <cmath>
+#include <cstdint>
+
+namespace mc2::pilot {
+
+// MECH_STATE_* values (mclib/mech3d.h); mirrored here so the core links without the engine.
+inline constexpr int kGestureStanding = 1, kGestureWalking = 2, kGestureRunning = 3, kGestureReverse = 4;
+
+// Throttle setting runs -kMaxReverse..1. 0 is stop; up to kWalkTop is a walk, above it a run (when the chassis can run).
+inline constexpr float kMaxReverse = 0.5f;
+inline constexpr float kWalkTop = 0.5f;
+inline constexpr float kThrottleRatePerSec = 0.5f;   // holding the key sweeps the whole range in 3 s
+inline constexpr float kMinWalkPct = 35.0f;          // MC2's own walking floor (mech_move.cpp minThrottle)
+
+struct Chassis {
+	float turnRateDegPerSec = 40.0f;      // tonnageTurnRate[tonnage]
+	float torsoYawLimitDeg = 90.0f;       // dynamics.max.mech.torsoYaw
+	float torsoYawRateDegPerSec = 90.0f;  // dynamics.max.mech.torsoYawRate
+	float aimPitchUpDeg = 45.0f;          // reticle elevation limit up; MC2 models have no torso pitch, only the aim ray moves
+	float aimPitchDownDeg = 35.0f;        // and down (cockpit; the chase view is given more because its rig already looks down)
+	bool canRun = true;
+};
+
+// One tick of pilot input. Held values are -1..1; mouse is the pointer offset from the window centre, -1..1.
+struct Input {
+	float throttleKey = 0.0f;   // +1 W held, -1 S held
+	bool fullStop = false;      // X
+	bool fullThrottle = false;  // Shift+W / script
+	bool centerTorso = false;   // C: the torso swings back to the legs' heading at the twist rate
+	float setThrottle = -1.0f;  // >= 0: jump the throttle setting to this (numpad steps); negative = none
+	float turn = 0.0f;          // +1 turns left
+	float twistKey = 0.0f;      // keyboard twist (+1 left), for scripted runs
+	float mouseX = 0.0f;        // torso twist rate
+	float mouseY = 0.0f;        // aim pitch target (+1 = up)
+	std::uint8_t fireGroups = 0;  // bit0..2 groups 1..3
+	bool alpha = false;
+	bool jump = false;
+};
+
+struct State {
+	float throttle = 0.0f;   // -kMaxReverse..1
+	float aimPitchDeg = 0.0f;
+	float torsoDeg = 0.0f;   // torso yaw relative to the legs, mirrors BattleMech::torsoRotation
+};
+
+struct Output {
+	int gesture = kGestureStanding;
+	float throttlePct = 0.0f;   // 0..100, the control.settings.mech.throttle scale
+	float rotate = 0.0f;        // leg yaw this tick, degrees (+ = the same sign the AI path uses)
+	float rotateTorso = 0.0f;   // torso yaw this tick, degrees, relative to the legs
+};
+
+// The movement keys as sampled: W forward, S slow down then reverse, A turn legs left, D turn legs right, X full stop, Shift+W full throttle.
+// WHAT: the keyboard-to-command mapping in one pure place. WHY: it is unit-tested and the same mapping feeds the live sampler and the journal.
+struct MoveKeys { bool w = false, a = false, s = false, d = false, x = false, shift = false; };
+inline Input inputFromMoveKeys(const MoveKeys& k) {
+	Input in;
+	in.throttleKey = (k.w ? 1.0f : 0.0f) - (k.s ? 1.0f : 0.0f);
+	in.fullStop = k.x;
+	in.fullThrottle = k.w && k.shift;
+	in.turn = (k.a ? 1.0f : 0.0f) - (k.d ? 1.0f : 0.0f);   // +1 is left
+	return in;
+}
+
+// WHAT: who owns the keyboard, mouse and screen. WHY: the in-mission menu (Esc) must work while piloting; while it is open the pilot keys, mouse and weapon fire go quiet and the tactical GUI (which draws the menu) shows.
+inline bool pilotOwnsScreen(bool hasMech, bool pilotViewActive, bool menuOpen) { return hasMech && pilotViewActive && !menuOpen; }
+// The stock mission GUI (orders, selection, drag box, double click, right click) sees the mouse only when the pilot view does not own the screen; the pilot reads the raw button states for weapon groups.
+inline bool stockMouseReachesGui(bool pilotOwnsScreenNow) { return !pilotOwnsScreenNow; }
+inline bool commandKeyPassesInPilotView(bool tacticalView, bool menuOpen, bool isEscape) { return tacticalView || menuOpen || isEscape; }
+
+inline float clampf(float v, float lo, float hi) { return std::clamp(v, lo, hi); }
+
+// Gesture + throttle% for a throttle setting (the AI's gait choice: walk below the run threshold, run above).
+inline void gaitFor(float setting, bool canRun, int& gesture, float& pct) {
+	if (setting > 0.0f) {
+		if (setting > kWalkTop && canRun) { gesture = kGestureRunning; pct = 100.0f; return; }
+		const float f = clampf(setting / kWalkTop, 0.0f, 1.0f);
+		gesture = kGestureWalking; pct = kMinWalkPct + (100.0f - kMinWalkPct) * f; return;
+	}
+	if (setting < 0.0f) {
+		const float f = clampf(-setting / kMaxReverse, 0.0f, 1.0f);
+		gesture = kGestureReverse; pct = kMinWalkPct + (100.0f - kMinWalkPct) * f; return;
+	}
+	gesture = kGestureStanding; pct = 0.0f;
+}
+
+// Advance one sim tick of dt seconds. The torso rides with the legs (the chase camera follows the torso, so A/D steer the view);
+// twist input moves it relative to the legs, clamped to the chassis limits.
+inline Output step(State& s, const Input& in, const Chassis& c, float dt) {
+	Output o;
+	if (in.fullStop) s.throttle = 0.0f;
+	else if (in.setThrottle >= 0.0f) s.throttle = clampf(in.setThrottle, 0.0f, 1.0f);
+	else if (in.fullThrottle) s.throttle = 1.0f;
+	else {
+		const float before = s.throttle;
+		s.throttle = clampf(s.throttle + in.throttleKey * kThrottleRatePerSec * dt, -kMaxReverse, 1.0f);
+		// Crossing zero stops there, as a real throttle detent would: forward and reverse need a second press.
+		if (before != 0.0f && ((before > 0.0f) != (s.throttle > 0.0f)) && s.throttle != 0.0f && in.throttleKey != 0.0f)
+			s.throttle = 0.0f;
+	}
+	gaitFor(s.throttle, c.canRun, o.gesture, o.throttlePct);
+
+	const float turnCap = c.turnRateDegPerSec * (1.0f - 0.4f * clampf(s.throttle < 0.0f ? -s.throttle : s.throttle, 0.0f, 1.0f)) * dt;
+	o.rotate = clampf(in.turn, -1.0f, 1.0f) * turnCap;
+	// Turning while standing still is a pivot: the gait stays STANDING and the legs rotate in place.
+
+	float twist = clampf(in.twistKey + in.mouseX, -1.0f, 1.0f) * c.torsoYawRateDegPerSec * dt;
+	if (in.centerTorso) { const float maxStep = c.torsoYawRateDegPerSec * dt; twist = clampf(-s.torsoDeg, -maxStep, maxStep); }   // centring overrides twist input
+	float target = s.torsoDeg + twist - o.rotate;          // the aim heading is the mouse's alone: the legs swing under the torso, so a leg turn is cancelled in the relative torso angle (until the twist limit drags the aim along)
+	target = clampf(target, -c.torsoYawLimitDeg, c.torsoYawLimitDeg);
+	o.rotateTorso = target - s.torsoDeg;
+	s.torsoDeg = target;
+
+	{ const float pn = clampf(in.mouseY, -1.0f, 1.0f); s.aimPitchDeg = pn >= 0.0f ? pn * c.aimPitchUpDeg : pn * c.aimPitchDownDeg; }
+	return o;
+}
+
+// Numpad throttle steps travel in the per-tick journal word (bits 11..14 of the pilot ops, above the weapon-group ops): step 0..9 is stored as
+// step+1 so zero means none. Step 0 is a stop, step 9 full throttle.
+inline constexpr std::uint32_t opSetThrottle(int step) { return static_cast<std::uint32_t>(step + 1) << 11; }
+inline int throttleStepOf(std::uint32_t ops) { return static_cast<int>((ops >> 11) & 0xFu) - 1; }
+inline constexpr std::uint32_t kOpCenterTorso = 1u << 15;   // journal bit: centre-torso held this tick (bits 0-10 groups, 11-14 throttle step)
+inline float throttleForStep(int step) { return clampf(static_cast<float>(step) / 9.0f, 0.0f, 1.0f); }
+
+// Speed the throttle setting asks for, signed (negative = reverse), from the chassis' walk and run speeds (m/s). Gait rules as gaitFor:
+// a walk scales with the throttle percent, a run is the run speed.
+inline float targetSpeedMps(float setting, bool canRun, float walkMps, float runMps) {
+	int g; float pct;
+	gaitFor(setting, canRun, g, pct);
+	if (g == kGestureRunning) return runMps;
+	if (g == kGestureWalking) return walkMps * pct / 100.0f;
+	if (g == kGestureReverse) return -walkMps * pct / 100.0f;
+	return 0.0f;
+}
+// A mech that wants to move but has not translated is stuck (fence, building, impassable cell, steep slope): after kStallTicks sim ticks
+// below kStallMps it counts as blocked, so the animation and the throttle setting stop instead of running on the spot.
+inline constexpr int kStallTicks = 75;
+inline constexpr float kStallMps = 0.3f;
+inline bool stallStep(int& stalled, bool wantsMove, float actualMps) {
+	if (!wantsMove || actualMps >= kStallMps) { stalled = 0; return false; }
+	return ++stalled >= kStallTicks;
+}
+// The gait the legs may play: what the throttle asks for unless the mech is blocked, then it stands.
+// A pilot session is stale when its mech vanished from the object list or the mission clock went backwards (new mission / load).
+inline bool sessionStale(bool haveMech, bool mechInList, float timeNow, float timeBefore) { return (haveMech && !mechInList) || timeNow + 0.5f < timeBefore; }
+// MW-style leg turn rate in deg/s: lighter chassis turn faster, the pilot turns slower at speed. The stock tonnageTurnRate table is a flat 720
+// deg/s for every tonnage (a cap that never binds), so there is no per-chassis sim rate to reuse. kPilotTurnScale is the one tunable.
+inline constexpr float kPilotTurnScale = 1.0f;
+inline float chassisTurnRate(float tonnage) { return kPilotTurnScale * clampf(140.0f - 0.9f * tonnage, 45.0f, 120.0f); }
+inline int gestureFor(int wanted, bool blocked) { return blocked ? kGestureStanding : wanted; }
+inline float mpsToKph(float mps) { return mps * 3.6f; }   // sim velocities are meters per second (mech_update.cpp)
+
+// Jump goal for the pilot's jump key: along the torso heading (hx,hy unit), as far as the reticle ray when it is nearer than the
+// jump range, at least minWU away. The distance shrinks by a tenth until the cell is passable. An empty result means no cell was reachable.
+template <class Passable>
+inline std::optional<std::array<float, 2>> pickJumpGoal(float px, float py, float hx, float hy, float rangeWU, float aimDistWU, float minWU, Passable passable) {
+	float d = rangeWU;
+	if (aimDistWU >= 0.0f && aimDistWU < d) d = aimDistWU;
+	if (d < minWU) d = std::min(minWU, rangeWU);
+	for (int i = 0; i < 12 && d >= minWU; ++i, d *= 0.9f) {
+		const float gx = px + hx * d, gy = py + hy * d;
+		if (passable(gx, gy)) return std::array{gx, gy};
+	}
+	return std::nullopt;
+}
+
+// WHAT: one free-steering step that slides along blocked ground instead of sticking. The straight step is tried first; when its cell is not passable
+// the step is turned away from the heading by 30, 60 and 90 degrees to either side (shortened by the cosine, so it never makes more ground than the
+// pilot asked for and never goes backwards). Returns true with the new position when any of them is passable; false = fully boxed in.
+// WHY: the stock map marks cells around buildings impassable beyond the visible footprint; the AI paths around them, a pilot has no path, and
+// stopping dead at the cell edge read as "hung with nothing in the way".
+template <class Passable>
+inline bool slideStep(float px, float py, float vx, float vy, Passable&& passable, float& nx, float& ny, float cell = 42.6666667f) {
+	if (passable(px + vx, py + vy)) { nx = px + vx; ny = py + vy; return true; }
+	// 30 and 60 degrees to either side as constants (no trig in the sim); the 90-degree turn makes no ground, so it is a stop.
+	static const float kCos[2] = {0.8660254f, 0.5f}, kSin[2] = {0.5f, 0.8660254f};
+	for (int i = 0; i < 2; ++i) {
+		const float ca = kCos[i], k = kCos[i];
+		for (int side = 1; side >= -1; side -= 2) {
+			const float s = kSin[i] * static_cast<float>(side);
+			const float dx = (vx * ca - vy * s) * k, dy = (vx * s + vy * ca) * k;
+			if (passable(px + dx, py + dy)) { nx = px + dx; ny = py + dy; return true; }
+		}
+	}
+	// Head-on at a blocked cell edge no angled step can leave the cell (the step is a tenth of a cell), so a hut corner or a map block wider than its mesh hung the
+	// mech. Slide sideways along the edge when, within three cells that way, the ground ahead opens up again; a flat wall with nothing ahead stays a stop.
+	const float len = std::sqrt(vx * vx + vy * vy);
+	if (len > 1.0e-6f) {
+		const float fx = vx / len, fy = vy / len;
+		// Openings are searched up to eight cells each way and the left one is taken unless the right one is clearly nearer. Taking whichever side opens inside a fixed
+		// reach at this very step flipped the choice every tick when an opening sat on the reach boundary, and the mech shuffled in place beside a hut with its throttle held.
+		int openAt[2] = {0, 0};   // [0] left (side +1), [1] right (side -1): the first lateral cell count with open ground ahead, 0 = none
+		for (int si = 0; si < 2; ++si) {
+			const float sd = si == 0 ? 1.0f : -1.0f;
+			const float lx = -fy * sd, ly = fx * sd;
+			if (!passable(px + lx * len * 0.6f, py + ly * len * 0.6f)) continue;
+			for (int k = 1; k <= 8; ++k) {
+				if (passable(px + lx * cell * static_cast<float>(k), py + ly * cell * static_cast<float>(k)) &&
+				    passable(px + lx * cell * static_cast<float>(k) + fx * cell * 0.75f, py + ly * cell * static_cast<float>(k) + fy * cell * 0.75f)) { openAt[si] = k; break; }
+			}
+		}
+		if (openAt[0] != 0 || openAt[1] != 0) {
+			// Left unless the right opening is at least three cells nearer: the two counts swap by a cell on a few units of travel, a plain "nearest wins" flipped sides
+			// every tick (box row, hut at (2368,-917)), a margin keeps the side the mech started.
+			const float sd = (openAt[1] != 0 && (openAt[0] == 0 || openAt[0] - openAt[1] >= 3)) ? -1.0f : 1.0f;
+			nx = px + (-fy * sd) * len * 0.6f; ny = py + (fx * sd) * len * 0.6f;
+			return true;
+		}
+	}
+	return false;
+}
+
+}  // namespace mc2::pilot

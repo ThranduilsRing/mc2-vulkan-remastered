@@ -1,0 +1,41 @@
+# Replay-journal session at the real 30 Hz tick (record at 30 fps, replay at 144 fps): possess, walk, jump, turn, mouse twist and pitch, fire, view cycle, release.
+wait 165
+keydown F8
+wait 1
+keyup F8
+wait 10
+keydown W
+wait 60
+keydown J
+wait 2
+keyup J
+wait 90
+keydown A
+wait 30
+keyup A
+move 400 300
+wait 1
+move 430 290
+wait 1
+move 455 270
+wait 20
+keydown N
+wait 45
+keyup N
+keydown D
+wait 25
+keyup D
+keydown F7
+wait 2
+keyup F7
+wait 60
+keydown F7
+wait 2
+keyup F7
+wait 60
+keyup W
+wait 20
+keydown F8
+wait 1
+keyup F8
+wait 30

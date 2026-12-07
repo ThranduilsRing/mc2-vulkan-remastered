@@ -20,6 +20,7 @@ class Camera;
 CLASS DESCRIPTION
 gameTacMap:
 **************************************************************************************************/
+struct ImDrawList;
 class GameTacMap: public TacMap
 {
 	public:
@@ -48,6 +49,10 @@ class GameTacMap: public TacMap
 	bool renderImGui();
 
 	bool animate (long objectiveId, long nFlashes);
+
+	// Pilot-mode radar: a square window of the tactical map texture centred on `centre`, rotated so `heading` (world unit vector) is up,
+	// covering +-rangeMeters, with the same contact rule as the minimap blips, a view cone and the own mech at the centre.
+	void drawPilotRadar( ImDrawList* dl, float x, float y, float size, const glm::vec3& centre, glm::vec2 heading, float rangeMeters, float coneHalfDeg );
 
 	// if the world coords do not lie on the map, they will be changed.
 	void worldToTacMap( glm::vec3& world, gos_VERTEX& tac );	

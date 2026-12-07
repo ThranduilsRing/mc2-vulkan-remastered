@@ -1,0 +1,4 @@
+select name BUSHWACKER
+spawn clone 2531 -1780 1
+setarmor enemy 2,4,9 0.3
+setarmor enemy 6 0.5

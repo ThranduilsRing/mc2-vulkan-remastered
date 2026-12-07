@@ -1,0 +1,18 @@
+# Walk forward, then hold A while walking; legs turn slowly, no jitter.
+wait 330
+keydown F8
+wait 2
+keyup F8
+wait 20
+move 300 300
+wait 5
+move 300 300
+wait 30
+keydown W
+wait 90
+keydown A
+wait 60
+keyup A
+wait 40
+keyup W
+wait 30

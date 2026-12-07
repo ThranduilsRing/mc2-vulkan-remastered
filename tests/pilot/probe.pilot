@@ -1,0 +1,5 @@
+wait 330
+keydown F8
+wait 2
+keyup F8
+wait 300

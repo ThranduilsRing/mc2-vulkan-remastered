@@ -58,6 +58,10 @@ bool cleanFrame();
 // frame from gameosmain.cpp. Default OFF = one static pointer check.
 void cameraParkTick(unsigned int frame);
 
+// Set by the game while it drives the camera itself (pilot mode): the frame-sequence capture then records the frames
+// without overwriting the camera pose with its pan.
+extern bool gameOwnsCamera;
+
 // VK-VISUAL-CAPTURE-1: Vulkan readback seam. The GL scene FBO is not what is shown, so
 // capture_to() does not glReadPixels; it queues a one-shot request here
 // (sidecar written immediately, PNG deferred). gameosmain.cpp forces the VK

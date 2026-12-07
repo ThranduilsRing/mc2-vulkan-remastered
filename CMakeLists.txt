@@ -501,6 +501,7 @@ set(SOURCES
     "code/mech_loadout.cpp"
     "code/mech_move.cpp"
     "code/mech_move_net.cpp"
+    "code/pilot_drive.cpp"
     "code/mech_type.cpp"
     "code/mech_update.cpp"
     "code/mech_weapons.cpp"

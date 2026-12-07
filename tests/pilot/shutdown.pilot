@@ -1,0 +1,14 @@
+# Heat shutdown with the reticle's cannot-bear state: possess, aim at the enemy, hold alpha strikes.
+wait 330
+keydown F8
+wait 2
+keyup F8
+wait 20
+move 400 300
+wait 5
+move 400 222
+wait 20
+keydown F
+wait 700
+keyup F
+wait 60

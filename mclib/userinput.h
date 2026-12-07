@@ -542,6 +542,19 @@ class UserInput
 			leftClick = false;
 		}
 
+		// Drop every pointer EVENT (clicks, drags, double clicks, button releases, wheel) but keep the button STATES: the pilot view reads those
+		// to fire weapon groups, and the stock order / selection code must see nothing. Returns true when an event was dropped.
+		bool dropPointerEvents (void) {
+			const bool any = leftClick || rightClick || leftDoubleClick || rightDoubleClick
+				|| leftMouseDrag || rightMouseDrag || wasLeftMouseDrag || wasRightMouseDrag || leftMouseJustUp || rightMouseJustUp || mouseWheelDelta != 0;
+			leftClick = rightClick = false;   // the middle click stays: the pilot reads it for weapon group 3
+			leftDoubleClick = rightDoubleClick = false;
+			leftMouseDrag = rightMouseDrag = wasLeftMouseDrag = wasRightMouseDrag = false;
+			leftMouseJustUp = rightMouseJustUp = false;
+			mouseWheelDelta = 0;
+			return any;
+		}
+
 		bool isRightClick (void) {
 			return(rightClick);
 		}

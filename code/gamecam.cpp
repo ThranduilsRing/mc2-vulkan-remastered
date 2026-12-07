@@ -25,6 +25,9 @@
 #include"tex_resolve_table.h"
 #endif
 
+// Pilot presentation hook, called from the camera update.
+namespace mc2::pilot { void updateCamera(GameCamera& cam); }
+
 #ifndef OBJMGR_H
 #include"objmgr.h"
 #endif
@@ -1208,6 +1211,8 @@ void GameCamera::prepareCompass()
 
 long GameCamera::update (void)
 {
+	mc2::pilot::updateCamera(*this);   // pilot mode pins the camera to the possessed mech; a no-op unless MC2_PILOT_MODE is on and a mech is possessed
+
 	// BOOKMARK-SAVE-BUTTON-1 test hook: MC2_BOOKMARK_SAVE_TEST=1 triggers one
 	// bookmark save shortly after mission load (headless round-trip proof for
 	// the "Save Camera Bookmark" button path; same helper, no UI needed).

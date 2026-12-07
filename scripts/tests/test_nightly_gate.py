@@ -143,7 +143,9 @@ def test_built_argv_parses_under_merge_gates_own_parser(monkeypatch):
     assert why is None
     tail = plan["cmd"][plan["cmd"].index(next(c for c in plan["cmd"] if c.endswith("merge_gate.py"))) + 1:]
     args = merge_gate.build_parser().parse_args(tail)
-    assert args.nightly and args.isolated_verdict and args.base == "c" * 40 and args.window == 138 and args.stages == plan["names"]
+    assert args.nightly and args.isolated_verdict and args.base == "c" * 40 and args.window == "138" and args.stages == plan["names"]
+    tail[tail.index("--window") + 1] = "1118a"
+    assert merge_gate.build_parser().parse_args(tail).window == "1118a"
 
 
 def test_a_held_host_lease_runs_the_cpu_rows_only():

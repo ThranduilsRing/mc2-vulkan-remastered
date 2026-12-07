@@ -189,6 +189,8 @@ void MissionInterfaceManager::processUiCommandChannel()
 			g_uwDrag.step = 0;
 		}
 	}
+    void mc2InfantryWatchTick();
+    mc2InfantryWatchTick();
 	if (explosionProbe.frame && g_mc2FrameCounter.load(std::memory_order_relaxed) >= explosionProbe.frame) {
 		if (ObjectManager && land) {
 			glm::vec3 p(explosionProbe.x, explosionProbe.y, 0.0f);

@@ -1,6 +1,8 @@
 #pragma once
 #include "tactical_order_queue.h"
 #include <array>
+#include <optional>
+#include <string>
 #include <string_view>
 
 namespace mc2::replay {
@@ -20,5 +22,9 @@ void failRecording(std::string_view reason);
 std::expected<sim::OrderReceipt, sim::OrderError> submit(sim::TacticalOrderQueue&,
     sim::OrderEnvelope, const sim::OrderAdmissionValidator&);
 void pump(sim::TacticalOrderQueue&, const sim::OrderAdmissionValidator&);
+// Pilot-mode input journal ("P <tick> <payload>" rows): the per-tick input the sim consumed, written while recording and
+// read back while playing. A tick with no row had idle input.
+void journalPilot(std::uint64_t tick, std::string_view payload);
+std::optional<std::string> pilotPlayback(std::uint64_t tick);
 void hashes(std::uint64_t tick, const std::array<std::uint64_t, 5>& values);
 }

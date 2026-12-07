@@ -1,0 +1,3 @@
+spawn clone 2531 -1780 1
+spawn clone 2640 -1790 1
+list enemy

@@ -1,3 +1,4 @@
+#include "pilot_drive.h"
 #include "icon_registry.h"
 #include "vk_scene_renderer.h"
 #include <atomic>
@@ -432,7 +433,7 @@ void __stdcall DoGameLogic()
 				extern bool g_sensorViewOn;
 				static bool s_f7Was = false;
 				bool f7Down = userInput->getKeyDown(KEY_F7);
-				if (f7Down && !s_f7Was)
+				if (f7Down && !mc2::pilot::possessing() && !s_f7Was)   // F7 belongs to the pilot view cycle only while a mech is possessed
 					g_sensorViewOn = !g_sensorViewOn;
 				s_f7Was = f7Down;
 			}
@@ -441,7 +442,7 @@ void __stdcall DoGameLogic()
 				extern bool g_weaponViewOn;
 				static bool s_f8Was = false;
 				bool f8Down = userInput->getKeyDown(KEY_F8);
-				if (f8Down && !s_f8Was)
+				if (f8Down && !mc2::pilot::enabled() && !s_f8Was)
 					g_weaponViewOn = !g_weaponViewOn;
 				s_f8Was = f8Down;
 			}

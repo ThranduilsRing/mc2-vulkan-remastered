@@ -1,6 +1,7 @@
 """Negative control for the shared compile cache: an object whose compile was replayed from a cache entry filled by a DIFFERENT
 (since deleted) checkout must still rebuild when a header of THIS checkout changes. Real ninja, a fake cl, the real launcher."""
 import os
+import shutil
 import subprocess
 import sys
 import textwrap
@@ -15,6 +16,7 @@ import console_child
 import configure_ninja as cn
 
 DEAD_ROOT = "E:/mc2-archive-2099-01/builds/gone-lane"  # matches the archived-build pattern; never exists
+NINJA = shutil.which("ninja") or (cn.NINJA if os.path.isfile(cn.NINJA) else None)
 
 FAKE_CL = textwrap.dedent('''
     import sys
@@ -52,20 +54,20 @@ def test_remap_system_headers_not_hijacked(tmp_path, monkeypatch):
     (own / "code" / "x.h").write_text("x")
     sdk = "C:/Windows Kits/10/Include/ucrt"
     monkeypatch.setenv("INCLUDE", sdk.replace("/", "\\") + ";C:/MSVC/include")
-    incs = [str(own / "compat")]
-    assert cl.remap(sdk + "/time.h", str(own), incs) == sdk + "/time.h"
-    assert cl.remap("C:/MSVC/include/ios", str(own), incs) == "C:/MSVC/include/ios"
-    assert Path(cl.remap("E:/mc2-wt/foreign/code/x.h", str(own), incs)) == own / "code" / "x.h"
-    assert cl.remap("E:/mc2-wt/foreign/ios", str(own), incs) == "E:/mc2-wt/foreign/ios"  # a dir is not a header
+    outside = cl.outside_dirs(str(own), [str(own / "compat")])
+    assert cl.remap(sdk + "/time.h", str(own), [], outside) == sdk + "/time.h"
+    assert cl.remap("C:/MSVC/include/ios", str(own), [], outside) == "C:/MSVC/include/ios"
+    assert Path(cl.remap("E:/mc2-wt/foreign/code/x.h", str(own), [], outside)) == own / "code" / "x.h"
+    assert cl.remap("E:/mc2-wt/foreign/ios", str(own), [], outside) == "E:/mc2-wt/foreign/ios"
     calls = []
     real = os.path.isfile
     monkeypatch.setattr(os.path, "isfile", lambda p: calls.append(p) or real(p))
     monkeypatch.setattr(os.path, "exists", lambda p: calls.append(p) or True)
-    assert cl.remap(sdk + "/um/deep/Psapi.h", str(own), incs) == sdk + "/um/deep/Psapi.h"
-    assert len(calls) <= 5
+    assert cl.remap(sdk + "/um/deep/Psapi.h", str(own), [], outside) == sdk + "/um/deep/Psapi.h"
+    assert len(calls) == 0
 
 
-@pytest.mark.skipif(not os.path.exists(cn.NINJA), reason="ninja.exe not installed")
+@pytest.mark.skipif(NINJA is None, reason="Ninja is required to replay the cached dependency")
 def test_header_edit_rebuilds_after_cache_replay_from_deleted_tree(tmp_path):
     own = tmp_path / "treeB"
     (own / "mclib").mkdir(parents=True)
@@ -78,7 +80,7 @@ def test_header_edit_rebuilds_after_cache_replay_from_deleted_tree(tmp_path):
         py=py, launcher=cl.__file__.replace("\\", "/"), own=str(own).replace("\\", "/"), fake=str(fake).replace("\\", "/")))
 
     def ninja(*args):
-        r = subprocess.run([cn.NINJA, "-C", str(own), *args], capture_output=True, text=True,  # background-launch: allow ninja on a temp tree, windowless
+        r = subprocess.run([NINJA, "-C", str(own), *args], capture_output=True, text=True,  # background-launch: allow ninja on a temp tree, windowless
                            **console_child.child_kwargs(redirected=True))
         assert r.returncode == 0, r.stdout + r.stderr
         return r.stdout

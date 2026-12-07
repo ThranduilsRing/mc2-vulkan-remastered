@@ -3,9 +3,9 @@
 # Where each gate is read, what the smoke runner forwards and what tier1_env_vars.md says are not here: ask
 # tools/repo_intel (env_var, gate_status), which scan the sources.
 generator_version: "3.0.0"
-gate_count: 415
+gate_count: 416
 registry_entry_count: 120
-verified_count: 401
+verified_count: 403
 flags:
   - name: MC2_ABL_ARG_GUARD
     kind: Bool
@@ -591,6 +591,7 @@ flags:
     owner: gate
     doc: "Developer mode: lets the shell and launcher_env.json change non-player gates (a player run ignores them; see enableEnvPolicy in gate_cold.h)."
     smoke_passthrough: true
+    verified: true
   - name: MC2_DEV_SHELL
     kind: Bool
     default: false
@@ -1725,6 +1726,14 @@ flags:
     owner: code
     retire_by: 2026-12-31
     doc: "Temporary kill-switch: MC2_PAK=0 forces the FST archives (no pak mount). Default ON. Remove at M5."
+    smoke_passthrough: true
+    verified: true
+  - name: MC2_PILOT_MODE
+    kind: Bool
+    default: false
+    rule: Std
+    owner: code
+    doc: "MECH-PILOT-1 dev toggle: ON enables the MW-style pilot mode hotkeys (possess a lance mech, chase/cockpit view); OFF is byte-identical to stock."
     smoke_passthrough: true
     verified: true
   - name: MC2_PIPELINE_CACHE_DISCARD

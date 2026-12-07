@@ -1,0 +1,18 @@
+# Stage 1 drive: possess at frame ~330, throttle up 2 s, turn right 1.5 s, hold, full stop. Frames are render frames.
+wait 330
+keydown F8
+wait 2
+keyup F8
+wait 20
+keydown W
+wait 60
+keyup W
+wait 120
+keydown D
+wait 45
+keyup D
+wait 120
+keydown X
+wait 3
+keyup X
+wait 600

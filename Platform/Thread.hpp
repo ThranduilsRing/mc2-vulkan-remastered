@@ -8,6 +8,7 @@ void JoinThread(void* thread);
 void DetachThread(void* thread);
 void GuardThreadStack();
 void BackgroundThread();
+void BelowNormalThreadPriority();
 void LowestThreadPriority();
 std::uint32_t CurrentThreadId();
 bool DebuggerAttached();
