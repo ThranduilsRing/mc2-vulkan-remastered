@@ -145,7 +145,8 @@ running `mc2.exe` can't be overwritten).
 - **Original game**: Microsoft / FASA Interactive (2001)
 - **OpenGL port, Linux support, and engine bug fixes**: [alariq/mc2](https://github.com/alariq/mc2) — without this there is no remaster
 - **D3F font loader, multi-monitor mouse grab, SDL window-event dispatch fix, FMV reference**: [Alexbeav](https://github.com/Alexbeav) — code cherry-picked from [MechCommander2-Restoration-Project](https://github.com/Alexbeav/MechCommander2-Restoration-Project)
-- **Mission Editor and UI Editor**: [@Methuselas](https://github.com/Methuselas)
+- **TechBrain AI, the UI, Mission Editor and UI Editor**: [@Methuselas](https://github.com/Methuselas)
+- **Play-test feedback and bug reports**: /u/Night_Thastus — thank you for the excellent feedback
 - **Community Creators**: [MechCommander Omnitech by magic](https://www.moddb.com/mods/mechcommander-omnitech) and [MC2X by Wolfman](https://mc2x.net/)
 - **Visual remaster + Mission Editor bring-up**: ThranduilsRing
 - **Development**: [Claude Code](https://claude.ai/code) (Anthropic)
