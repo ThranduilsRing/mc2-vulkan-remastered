@@ -2,6 +2,8 @@
 // Declared in the class headers; shared names in weaponbolt_internal.h.
 #include <cmath>  // before any other include: which sqrt/pow overload a call binds must not depend on include order
 #include <algorithm>
+#include <cstdio>
+#include <cstdlib>
 #include "weaponbolt_internal.h"
 #include "../RenderCore/axis_convert.h"
 #include "cmponent.h"
@@ -111,7 +113,7 @@ void WeaponBolt::extractFxPacket (mc2::render_view::RenderList& list)
 		masterId < MasterComponent::numComponents)
 	{
 		auto& master = MasterComponent::masterList[masterId];
-		const auto kind = mc2::missile_model::kindForComponentName(master.getName());
+		const auto kind = mc2::missile_model::kindForMissileWeapon(master.getName());
 		if (kind != mc2::missile_model::Kind::None && mc2::missile_model::load(kind))
 		{
 			const long count = mc2::missile_model::rocketCountForName(master.getName());
@@ -236,12 +238,12 @@ void WeaponBolt::drawPacket (const mc2::render_view::FxPacket& view, const mc2::
 				// with height and north swapped, kilometres above the terrain, and the whole salvo is drawn off-screen.
 				static std::vector<float> pos, col, uvs;
 				static std::vector<unsigned short> idx;
-				const auto addVertex = [&](const glm::vec3& p, float r, float g, float b, float a) {
+				const auto addVertex = [&](const glm::vec3& p, float r, float g, float b, float a, float u = 0.0f, float v = 0.0f) {
 					glm::vec3 render;
 					mc2ToRender(render, p);
 					pos.insert(pos.end(), {render.x, render.y, render.z});
 					col.insert(col.end(), {r, g, b, a});
-					uvs.insert(uvs.end(), {0.0f, 0.0f});
+					uvs.insert(uvs.end(), {u, v});
 					return static_cast<unsigned short>(pos.size() / 3 - 1);
 				};
 				const auto room = [&](size_t verts) { return pos.size() / 3 + verts < 60000; };
@@ -285,6 +287,11 @@ void WeaponBolt::drawPacket (const mc2::render_view::FxPacket& view, const mc2::
 				// Seconds since the salvo hit: its trail keeps fading while the bolt lives on.
 				const float landed = view.missileLanded;
 				const float d = model.mesh.diameter, len = model.mesh.length;
+					// Class presentation (missile_model_core.h kStyles): the smoke's width and lifetime scale with the weapon class.
+					const mm::Style& style = mm::styleFor(static_cast<mm::Kind>(view.missileKind));
+					const float trailD = d * style.trailWidth;
+					// Salvo smoke default: lighter than the first cut so a volley's trails stay readable and buildings show through.
+					constexpr float kPuffAlpha = 0.38f, kSmokeLifeScale = 0.85f;
 				// Puffs this bolt may draw per rocket: a frame budget of 6000 over the bolts that draw a salvo.
 				const int perRocket = std::max(6000 / std::max(drawingBolts * std::max(n, 1), 1), 6);
 				if (mine)
@@ -374,13 +381,16 @@ void WeaponBolt::drawPacket (const mc2::render_view::FxPacket& view, const mc2::
 					};
 					const glm::vec3 hot(2.4f, 2.2f, 1.9f), orange(1.6f, 0.55f, 0.09f);
 					if (!landed)
-						for (int r = 0; r < n && room(1 + 4 * kSeg + 30); ++r)
+						for (int r = 0; r < n && room(2 * (1 + 4 * kSeg) + 30); ++r)
 						{
 							const glm::vec3 tail = rockets[r].pos - rockets[r].dir * (len * 0.5f);
 							const float flicker = (0.85f + 0.3f * mm::hash01(in.seed * 977u + rockets[r].index * 3u));
 							streak(tail, rockets[r].dir, 2.4f * len, 0.5f * d, orange * flicker, 1.6f);
 							streak(tail, rockets[r].dir, 1.6f * len, 0.3f * d, hot * flicker, 1.2f);
 							glowDisc(tail, 0.26f * d, 0.62f * d, hot * flicker, orange * flicker);
+								// The exhaust lights the young smoke around the nozzle: a dim wide warm halo (additive, so it is only visible
+								// where the scene is dark; over bright day smoke it vanishes).
+								glowDisc(tail, 0.5f * d, 2.6f * d, orange * (0.16f * flicker), orange * (0.08f * flicker));
 							const float a = rockets[r].age;
 							if (a < 0.09f)
 							{
@@ -425,13 +435,15 @@ void WeaponBolt::drawPacket (const mc2::render_view::FxPacket& view, const mc2::
 						return fade;
 					};
 					// Camera-facing soft disc: alpha falls to zero at the rim, and a sphere-shaped light term (sun side bright, far side dark)
-					// and a bumpy rim give the puff volume from a low angle. Nine vertices, eight triangles.
+					// and a bumpy rim give the puff volume from a low angle. Nine vertices, eight triangles. The disc is an ellipse stretched
+					// along the wind (its drift on screen) at constant area, and carries local coordinates plus a per-puff seed in its uvs:
+					// up close the fragment shader erodes the alpha with noise so the silhouette is torn (vfx_particle.frag, bit 2048).
 					const auto puffDisc = [&](const mm::Puff& p, float widen) {
 						const float radius = p.radius * widen;
 						glm::vec3 c = p.pos + p.drift;
 						float g = 0.0f;
 						const float fade = grounded(radius, c, g);
-						const float alpha = 0.55f * p.alpha * fade;
+						const float alpha = kPuffAlpha * p.alpha * fade;
 						const glm::vec3 toCam = cam - c;
 						const float dist = glm::length(toCam);
 						if (dist < 1e-3f || alpha <= 0.004f) return;
@@ -440,17 +452,26 @@ void WeaponBolt::drawPacket (const mc2::render_view::FxPacket& view, const mc2::
 						right = glm::length(right) < 1e-3f ? glm::vec3(1.0f, 0.0f, 0.0f) : glm::normalize(right);
 						const glm::vec3 upv = glm::cross(v, right);
 						if (!room(9)) return;
+						const float age01 = 1.0f - std::pow(std::max(p.alpha, 0.0f), 1.0f / 1.5f);   // since / smoke seconds
+						const glm::vec2 wind(glm::dot(p.drift, right), glm::dot(p.drift, upv));
+						const float theta = (glm::length(wind) > 1e-3f ? std::atan2(wind.y, wind.x) : 6.2831853f * mm::hash01(p.id * 5u + 1u)) +
+							0.6f * (mm::hash01(p.id * 13u + 5u) - 0.5f);
+						const float stretch = std::sqrt(1.0f + 0.45f * age01 * (0.5f + mm::hash01(p.id * 17u + 9u)));
+						const float ct = std::cos(theta), st = std::sin(theta);
+						const glm::vec3 major = (right * ct + upv * st) * stretch, minor = (right * -st + upv * ct) / stretch;
 						const glm::vec2 l(glm::dot(key, right), glm::dot(key, upv));
 						const glm::vec3 tint = glm::mix(glm::vec3(1.25f, 1.25f, 1.27f), glm::vec3(1.3f, 0.98f, 0.75f), p.warm * 0.8f) * (0.9f + 0.2f * mm::hash01(p.id * 7u + 3u));
 						const auto shade = [&](float nl) { return tint * (0.60f + 0.32f * std::max(0.0f, nl)); };
 						const glm::vec3 cc = shade(glm::dot(key, v));
-						const auto centre = addVertex(c, cc.x, cc.y, cc.z, alpha);
+						const float seedU = 4.0f * static_cast<float>(p.id & 63u), seedV = 4.0f * static_cast<float>((p.id >> 6) & 63u);
+						const auto centre = addVertex(c, cc.x, cc.y, cc.z, alpha, seedU, seedV);
 						unsigned short first = 0, prev = 0;
 						for (int s = 0; s < kSeg; ++s)
 						{
-							const glm::vec3 col = shade(kPuffXY[s][0] * l.x + kPuffXY[s][1] * l.y);
+							const float X = kPuffXY[s][0], Y = kPuffXY[s][1];
+							const glm::vec3 col = shade((X * ct - Y * st) * l.x + (X * st + Y * ct) * l.y);
 							const float lump = 1.0f + 0.3f * (2.0f * mm::hash01(p.id * 31u + static_cast<unsigned>(s)) - 1.0f);
-							const unsigned short cur = addVertex(c + (right * kPuffXY[s][0] + upv * kPuffXY[s][1]) * (radius * lump), col.x, col.y, col.z, 0.0f);
+							const unsigned short cur = addVertex(c + (major * X + minor * Y) * (radius * lump), col.x, col.y, col.z, 0.0f, seedU + X * lump, seedV + Y * lump);
 							if (s == 0) first = cur; else tri(centre, prev, cur);
 							prev = cur;
 						}
@@ -459,16 +480,16 @@ void WeaponBolt::drawPacket (const mc2::render_view::FxPacket& view, const mc2::
 					mm::Puff puffs[3 + mm::kMaxPuffs];
 					for (int r = 0; r < n; ++r)
 					{
-						const int m = landed ? 0 : mm::muzzlePuffs(in, rockets[r], rockets[r].age, d, puffs, 3);
+						const int m = landed ? 0 : mm::muzzlePuffs(in, rockets[r], rockets[r].age, trailD, puffs, 3);
 						const float age = rockets[r].age + landed;
-						int t = mm::trailPuffs(in, rockets[r], age, d, 1, puffs + m, mm::kMaxPuffs);
+						int t = mm::trailPuffs(in, rockets[r], age, trailD, 1, puffs + m, mm::kMaxPuffs, style.smokeSeconds * kSmokeLifeScale);
 						const int stride = std::max((t + perRocket - 1) / perRocket, 1);   // over budget: every stride-th puff, that much wider
-						if (stride > 1) t = mm::trailPuffs(in, rockets[r], age, d, stride, puffs + m, mm::kMaxPuffs);
+						if (stride > 1) t = mm::trailPuffs(in, rockets[r], age, trailD, stride, puffs + m, mm::kMaxPuffs, style.smokeSeconds * kSmokeLifeScale);
 						const float widen = 1.0f + 0.5f * static_cast<float>(stride - 1);
 						for (int k = m + t - 1; k >= m; --k) puffDisc(puffs[k], widen);   // oldest first
 						for (int k = 0; k < m; ++k) puffDisc(puffs[k], 1.0f);
 					}
-					submit(0);
+					submit(0 | 2048);   // 2048: smoke puffs (the shader erodes their edge up close)
 
 				}
 			}
