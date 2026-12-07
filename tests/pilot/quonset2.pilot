@@ -1,0 +1,27 @@
+# Original hang spot (owner: mech hung around the quonsets on mission 1): teleport 512 to (2494,-1250) facing +y (tests/pilot/quonset2_commands.txt),
+# then drive through (2494,-1109) and around the Rusty Quonset at (2538.7,-1088): straight, then a right arc, a left arc, a full reversal and a second pass at a different heading.
+wait 330
+keydown F8
+wait 2
+keyup F8
+wait 10
+keydown W
+wait 360
+keydown D
+wait 45
+keyup D
+wait 200
+keydown A
+wait 90
+keyup A
+wait 200
+keydown A
+wait 90
+keyup A
+wait 260
+keydown D
+wait 130
+keyup D
+wait 300
+keyup W
+wait 30
