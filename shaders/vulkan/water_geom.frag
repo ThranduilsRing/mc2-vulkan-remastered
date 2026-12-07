@@ -254,12 +254,13 @@ vec4 bakedReflection(vec3 origin, vec3 ray) {
 // ---- glsl-studies ports (MIT, shaders/PROVENANCE): constants and maths verbatim, lengths rescaled to world units ----
 // liquids 12 deep-water swell: one study unit is kSwellScale world units; the study clock runs at kSwellClock.
 const float kSwellScale = 14.0, kSwellClock = 0.4, kSwellGain = 0.30;
-float gsElevation(vec2 p, float t) {
+// w = per-train weights (main swell, its 2nd harmonic, long cross swell, the two short trains): 1 = resolved, 0 = faded out by the pixel footprint.
+float gsElevation(vec2 p, float t, vec4 w) {
     float a = 0.72 * p.y + 0.28 * p.x - 0.91 * t + 0.32 * sin(0.19 * p.y - 0.23 * p.x);
     float b = 0.46 * p.y - 0.34 * p.x - 0.72 * t;
     float group = 0.84 + 0.17 * cos(0.12 * p.y + 0.11 * p.x - 0.20 * t);
-    return group * (0.58 * sin(a) - 0.091 * cos(2.0 * a)) + 0.24 * sin(b)
-         + 0.11 * sin(1.23 * p.y + 0.39 * p.x - 1.16 * t + 1.1 * sin(b)) + 0.047 * sin(1.67 * p.x - 0.54 * p.y - 1.39 * t);
+    return group * (0.58 * w.x * sin(a) - 0.091 * w.y * cos(2.0 * a)) + 0.24 * w.z * sin(b)
+         + 0.11 * w.w * sin(1.23 * p.y + 0.39 * p.x - 1.16 * t + 1.1 * sin(b)) + 0.047 * w.w * sin(1.67 * p.x - 0.54 * p.y - 1.39 * t);
 }
 float gsSmallWaves(vec2 p, float t, float fineKeep) {
     vec2 q = p + vec2(0.13 * sin(0.91 * p.y + 0.52 * t), 0.11 * sin(1.23 * p.x));
@@ -267,17 +268,21 @@ float gsSmallWaves(vec2 p, float t, float fineKeep) {
     float fine = gs_noise2(q * vec2(12.4, 17.2) + vec2(0.85 * t, -1.9 * t));
     return 0.045 * primary + 0.009 * fine * fineKeep;
 }
-// Slope of the swell plus the capillary layer; the central-difference step is the pixel footprint and the small waves
+// Slope of the swell plus the capillary layer; the central-difference step is the pixel footprint (capped) and the small waves
 // are damped with the study's exp(-0.023 dist) (dist in study units) and by the pixel size (no shimmer at grazing).
+// Each swell train fades out as the pixel footprint approaches its wavelength: at a grazing view one pixel row spans several
+// wavelengths, so an unfiltered train aliased into dark horizontal lines (stronger on Metal / KosmicKrisp than on Windows).
 vec2 gsSwellSlope(vec2 wp, float time, float footprint, float viewDist) {
     float t = time * kSwellClock + 7.38;
     vec2 p = wp / kSwellScale;
     float px = max(footprint / kSwellScale, 0.004);
-    vec2 e = vec2(px, 0.0);
-    vec2 slope = vec2(gsElevation(p + e, t) - gsElevation(p - e, t), gsElevation(p + e.yx, t) - gsElevation(p - e.yx, t)) / (2.0 * px);
+    vec4 k = vec4(0.77, 1.55, 0.57, 1.7);   // wavenumber of each train in study units
+    vec4 w = 1.0 - smoothstep(0.35, 1.0, k * px);
+    vec2 e = vec2(min(px, 0.6), 0.0);
+    vec2 slope = vec2(gsElevation(p + e, t, w) - gsElevation(p - e, t, w), gsElevation(p + e.yx, t, w) - gsElevation(p - e.yx, t, w)) / (2.0 * e.x);
     float keep1 = 1.0 - smoothstep(0.12, 0.30, px * 6.8), keep2 = 1.0 - smoothstep(0.12, 0.30, px * 17.2);
     vec2 rough = vec2(gsSmallWaves(p + e, t, keep2) - gsSmallWaves(p - e, t, keep2),
-                      gsSmallWaves(p + e.yx, t, keep2) - gsSmallWaves(p - e.yx, t, keep2)) / (2.0 * px);
+                      gsSmallWaves(p + e.yx, t, keep2) - gsSmallWaves(p - e.yx, t, keep2)) / (2.0 * e.x);
     return kSwellGain * (slope + rough * keep1 * exp(-0.023 * viewDist / kSwellScale));
 }
 // liquids 04 rivulet (flow ripples, bank meniscus) and 15 river riffle (flow bands, bow ridge and wake behind obstacles).
