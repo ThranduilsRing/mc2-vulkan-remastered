@@ -159,7 +159,8 @@ class EditorData
 		// mapSizeIndex matches MapSizeToCellSide() indices (0->60 cells..6->1020 cells).
 		// biome is informational only (already baked into the generator output);
 		// terrain index 0 is used so initTerrainFromTGA skips the colormap fallback.
-		static bool generateFromDialogParams( int mapSizeIndex, const char* biome );
+		static bool generateFromDialogParams( int mapSizeIndex, const char* biome, int terrain = 0 );
+		static const std::string& terrainGenerationScratch();
 		// Amplify terrain relief: scale every vertex elevation about the mean by
 		// `factor` (>1 exaggerates hills + deepens basins; keeps the heightmap shape).
 		static bool amplifyTerrain( float factor );

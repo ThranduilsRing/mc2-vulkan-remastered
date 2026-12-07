@@ -35,7 +35,7 @@ Python (not .sh) to match sibling conventions: scripts/ is python-dominated
 Windows file-lock probing, all stdlib here.
 
 NO engine code. NO run_smoke verdict-path involvement by default.
---warm-pipelines explicitly runs the separate rendering cache warmer after lease release. tier1 not required
+--warm-after explicitly runs the separate rendering cache warmer after lease release. tier1 not required
 (scripts-only, zero runtime change).
 """
 
@@ -1354,6 +1354,7 @@ def check_hardlink_isolation(items, target):
 ASIDE_RECEIPT = ".deploy-asides.json"
 _ASIDE_RE = re.compile(r"\.old-\d+(-\d+)?$")
 _ASIDE_COUNTER = itertools.count(1)
+_ASIDE_LOCK = threading.Lock()
 _ASIDE_TARGET = [None]  # the install this process is deploying into; set once its folder lease is held
 
 
@@ -1385,7 +1386,8 @@ def _write_aside_receipt(target_dir, paths):
 def record_aside(aside, target_dir=None):
     """Remember a held aside in the install's receipt so a later deploy deletes it."""
     root = target_dir or _ASIDE_TARGET[0] or os.path.dirname(aside)
-    _write_aside_receipt(root, _read_aside_receipt(root) + [os.path.abspath(aside)])
+    with _ASIDE_LOCK:
+        _write_aside_receipt(root, _read_aside_receipt(root) + [os.path.abspath(aside)])
 
 
 def sweep_asides(target_dir):
@@ -1423,6 +1425,8 @@ def replace_file(src, dst):
         if not shared:
             raise
         aside = f"{dst}.old-{os.getpid()}-{next(_ASIDE_COUNTER)}"
+        while os.path.lexists(aside):
+            aside = f"{dst}.old-{os.getpid()}-{next(_ASIDE_COUNTER)}"
         try:
             os.replace(dst, aside)
         except OSError as e:
@@ -2923,12 +2927,7 @@ def is_v04_game_publish(target, exe_name):
     return same_dir and os.path.basename(str(exe_name)).casefold() in ("mc2", "mc2.exe")
 
 
-# DEPLOY-TARGET-GUARD: deploy ONLY to one of the canonical deploy folders. Each full
-# install is ~5GB; spinning up a per-lane/per-experiment deploy folder (e.g.
-# mc2-<lane>-test) bloats A:/Games/mc2-opengl by tens of GB. Deploy is REFUSED to any
-# target not in this set unless --allow-new-target is passed (deliberate new install /
-# release cut). The folders below are the shared dev deploy targets -- pick a free one
-# (md5-verify after; a sibling may hold the lease).
+# Legacy shared targets accepted without --allow-new-target.
 DEPLOY_ALLOWLIST = {
     "mc2-win64-v0.4",
     "mc2-win64-lane2",
@@ -2941,6 +2940,13 @@ def refuse_golden_target(target):
     if target and any(p.name.casefold() in {"mc2-win64-v0.4c", "mc2-win64-0.4c"}
                       for p in (Path(target), *Path(target).parents, Path(target).resolve(), *Path(target).resolve().parents)):
         fail(f"golden install is never a deploy target: {target}")
+
+
+def require_allowed_target(target, allow_new_target):
+    if not allow_new_target and os.path.basename(os.path.normpath(target)) not in DEPLOY_ALLOWLIST:
+        fail(f"deploy target '{target}' requires --allow-new-target.\n"
+             "  Lane installs belong under G:/mc2-installs/<branch>.\n"
+             "  Only the orchestrator deploys to owner-test-* installs.")
 
 
 def implicit_target_refusal(src_root, explicit_target):
@@ -3482,7 +3488,7 @@ def main():
                          "instead of enumerating a local build; sha256-verified, no build needed. Pair with --payload-head.")
     ap.add_argument("--payload-head", metavar="SHA", default=None,
                     help="with --from-payload: the candidate head the exe must fingerprint as (default: --source-root HEAD)")
-    ap.add_argument("--warm-pipelines", action="store_true",
+    ap.add_argument("--warm-after", "--warm-pipelines", action="store_true",
                     help="explicitly render missions after deploy to warm this build's Vulkan cache")
     ap.add_argument("--quiet", action="store_true",
                     help="print only verdicts, failures/warnings, artifact paths and the DEPLOY_FINGERPRINT lines; "
@@ -3587,18 +3593,7 @@ def main():
         if refusal:
             fail(refusal)
 
-    # DEPLOY-TARGET-GUARD: force deploys to the canonical deploy folders; never create
-    # or deploy into per-lane ~5GB installs that bloat A:/Games/mc2-opengl.
-    if not args.allow_new_target:
-        base = os.path.basename(os.path.normpath(target))
-        if base not in DEPLOY_ALLOWLIST:
-            fail(f"deploy target '{target}'\n"
-                 f"  basename '{base}' is NOT a canonical deploy folder.\n"
-                 f"  Deploy ONLY to: {sorted(DEPLOY_ALLOWLIST)}\n"
-                 f"  (under A:/Games/mc2-opengl). Each full install is ~5GB -- do NOT spin "
-                 f"up per-lane/per-experiment deploy folders; pick a FREE canonical folder "
-                 f"and md5-verify after.\n"
-                 f"  If you REALLY need a new install (release cut), pass --allow-new-target.")
+    require_allowed_target(target, args.allow_new_target)
 
     bootstrap = args.bootstrap_from
     if bootstrap and not args.allow_new_target:
@@ -3652,10 +3647,12 @@ def main():
             release_folder_lease(target)
 
     if not args.shaders_only:
-        log(f'pipeline cache is now cold for the replaced exe; run: py -3 tools/pipeline_warm.py "{target}"')
-        if args.warm_pipelines:
+        if args.warm_after:
+            log("Pipeline cache: warming with --warm-after.")
             subprocess.run([sys.executable, "-B", os.path.join(src_root, "tools", "pipeline_warm.py"), target],
                            cwd=src_root, check=True, **console_child.child_kwargs(redirected=False))
+        else:
+            log("Pipeline cache: warming skipped (use --warm-after to opt in).")
 
 
 def rebuild_command():
@@ -3879,20 +3876,11 @@ def prepare_seed_delta(items, target, full_verify=False, allow_legacy=False):
         fd, tmp = tempfile.mkstemp(prefix=dst.name + '.private-', dir=dst.parent)
         os.close(fd)
         tmp = Path(tmp)
-        backup = tmp.with_name(tmp.name + '.shared')
         try:
             shutil.copy2(dst, tmp)
-            os.link(dst, backup)
-            try:
-                unlink_for_replace(dst)
-                os.replace(tmp, dst)
-            except OSError:
-                if not dst.exists():
-                    os.rename(backup, dst)
-                raise
+            replace_file(tmp, dst)
         finally:
             unlink_for_replace(tmp)
-            unlink_for_replace(backup)
         return None
 
     # Per-file stat/hash/copy is IO latency bound; four workers (JOBS-sized) overlap it. Distinct files, distinct temps.
