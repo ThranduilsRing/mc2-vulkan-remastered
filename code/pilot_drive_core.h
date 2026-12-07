@@ -178,7 +178,7 @@ inline bool pickJumpGoal(float px, float py, float hx, float hy, float rangeWU, 
 // WHY: the stock map marks cells around buildings impassable beyond the visible footprint; the AI paths around them, a pilot has no path, and
 // stopping dead at the cell edge read as "hung with nothing in the way".
 template <class Passable>
-inline bool slideStep(float px, float py, float vx, float vy, Passable&& passable, float& nx, float& ny) {
+inline bool slideStep(float px, float py, float vx, float vy, Passable&& passable, float& nx, float& ny, float cell = 42.6666667f) {
 	if (passable(px + vx, py + vy)) { nx = px + vx; ny = py + vy; return true; }
 	// 30 and 60 degrees to either side as constants (no trig in the sim); the 90-degree turn makes no ground, so it is a stop.
 	static const float kCos[2] = {0.8660254f, 0.5f}, kSin[2] = {0.5f, 0.8660254f};
@@ -188,6 +188,21 @@ inline bool slideStep(float px, float py, float vx, float vy, Passable&& passabl
 			const float s = kSin[i] * static_cast<float>(side);
 			const float dx = (vx * ca - vy * s) * k, dy = (vx * s + vy * ca) * k;
 			if (passable(px + dx, py + dy)) { nx = px + dx; ny = py + dy; return true; }
+		}
+	}
+	// Head-on at a blocked cell edge no angled step can leave the cell (the step is a tenth of a cell), so a hut corner or a map block wider than its mesh hung the
+	// mech. Slide sideways along the edge when, within three cells that way, the ground ahead opens up again; a flat wall with nothing ahead stays a stop.
+	const float len = std::sqrt(vx * vx + vy * vy);
+	if (len > 1.0e-6f) {
+		const float fx = vx / len, fy = vy / len;
+		for (int side = 1; side >= -1; side -= 2) {
+			const float lx = -fy * static_cast<float>(side), ly = fx * static_cast<float>(side);
+			const float sx = px + lx * len * 0.6f, sy = py + ly * len * 0.6f;
+			if (!passable(sx, sy)) continue;
+			for (int k = 1; k <= 3; ++k) {
+				if (passable(px + lx * cell * static_cast<float>(k), py + ly * cell * static_cast<float>(k)) &&
+				    passable(px + lx * cell * static_cast<float>(k) + fx * cell * 0.75f, py + ly * cell * static_cast<float>(k) + fy * cell * 0.75f)) { nx = sx; ny = sy; return true; }
+			}
 		}
 	}
 	return false;
