@@ -601,6 +601,56 @@ def cook_concrete_detail(src_root, out, two_k, cooker):
         cook_failed("concrete detail cook failed rc=%s: %s" % (r.returncode, (r.stdout + r.stderr).strip()[-300:]))
 
 
+# TERRAIN-BAKE: the ten baked ground-detail KTX2s (tools/mc2texcook/bake_terrain_detail.py, a long bake) are not tracked: a clean tree gets them
+# from the pinned release set, each file checked against tools/mc2texcook/baked_detail_set.sha256. Absent source = soft WARN (the engine then
+# logs "baked ground detail: off (old taps)" and the terrain looks as before).
+BAKED_DETAIL_SRC = "G:/mc2-release-inputs/terrain-detail-bake-r3/baked"
+BAKED_DETAIL_PINS = "tools/mc2texcook/baked_detail_set.sha256"
+BAKED_DETAIL_DIR = "data/terrain_layers/baked"
+
+
+def baked_detail_pins(src_root):
+    pins = {}
+    with open(os.path.join(src_root, BAKED_DETAIL_PINS), encoding="utf-8") as f:
+        for line in f:
+            parts = line.split()
+            if len(parts) == 2:
+                pins[parts[1].lstrip("*")] = parts[0].lower()
+    return pins
+
+
+def _file_sha256(path):
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        for chunk in iter(lambda: f.read(1 << 20), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def ensure_baked_detail(src_root, set_src=BAKED_DETAIL_SRC):
+    """Copy data/terrain_layers/baked/*.ktx2 from the pinned set when missing or stale. Returns the names it copied; soft when the set is absent."""
+    pins = baked_detail_pins(src_root)
+    out = os.path.join(src_root, BAKED_DETAIL_DIR)
+    copied = []
+    for name, want in sorted(pins.items()):
+        dst = os.path.join(out, name)
+        if os.path.isfile(dst) and _file_sha256(dst) == want:
+            continue
+        src = os.path.join(set_src, name)
+        if not os.path.isfile(src):
+            log(f"[DEPLOY] WARN: baked ground detail {name} absent and no pinned set at {set_src}: this install keeps the old detail taps")
+            return copied
+        if _file_sha256(src) != want:
+            cook_failed(f"baked ground detail {src} does not match {BAKED_DETAIL_PINS}")
+            return copied
+        os.makedirs(out, exist_ok=True)
+        shutil.copyfile(src, dst)
+        copied.append(name)
+    if copied:
+        log(f"baked ground detail: copied {len(copied)} KTX2s from {set_src}")
+    return copied
+
+
 # TERRAIN-CLIFF-ROCK: the cliff rock pair is generated too (CC0 Poly Haven sets; licences in tools/mc2texcook/cliff_rock_provenance.json).
 CLIFF_ROCK_COOK = "tools/mc2texcook/cook_cliff_rock.py"
 CLIFF_ROCK_SRC = "C:/Users/Joe/Downloads/GameAsset/Terrain"
@@ -2088,6 +2138,7 @@ def enumerate_payload(src_root, build_dir, exe_name, pdb_name,
         p = os.path.join(src_root, rel)
         if os.path.isfile(p):
             items.append((p, rel, "support"))
+    ensure_baked_detail(src_root)
     ensure_grass_turf(src_root)
     ensure_dirt_sand(src_root)
     ensure_forest_floor(src_root)
