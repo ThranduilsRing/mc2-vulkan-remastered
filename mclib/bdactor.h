@@ -586,6 +586,7 @@ class TreeAppearanceType : public AppearanceType
 		// no override. treeRenderShapeLodCount = number of populated LODs.
 		std::unique_ptr<TG_TypeMultiShape> treeRenderShape[MAX_TREE_RENDER_LODS];
 		float						renderLodDistance[MAX_TREE_RENDER_LODS];   // authored switch distance per render LOD (batcher distance LOD)
+		const ModelOverrideRecord* treeMakerMaterials[4]{};
 		long						treeRenderShapeLodCount;
 		bool						updatedTrees = false;
 

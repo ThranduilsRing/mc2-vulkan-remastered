@@ -10,6 +10,7 @@
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
+#include <map>
 #include <memory>
 #include <mutex>
 #include <utility>
@@ -331,6 +332,51 @@ const ModelOverrideRecord* ModelOverrideRegistry::resolve(mc2::czstring override
             return &r;
         }
     return nullptr;
+}
+
+std::array<const ModelOverrideRecord*, 4> ModelOverrideRegistry::resolveTreeMaker(mc2::czstring appearance, mc2::czstring shape) {
+    if (!mc2::options::current().updatedTrees) return {};
+    struct Pack {
+        ModelOverrideRegistry models;
+        std::map<std::string, std::string> mapping;
+        Pack() {
+            constexpr std::string_view root = "data/tree_maker";
+            if (!models.loadFromFile("data/tree_maker/models.json", root)) return;
+            auto file = mc2::platform::OpenDataStream("data/tree_maker/mapping.json");
+            try {
+                mapping = json::parse(file).get<decltype(mapping)>();
+            } catch (const json::exception& error) {
+                mc2::fmt::print_err("[TREE_MAKER] mapping rejected: {}\n", error.what());
+            }
+        }
+    };
+    static const Pack pack;
+    const std::string name = normalizeKey(appearance);
+    const std::string mesh = normalizeKey(shape);
+    auto it = pack.mapping.find(name);
+    if (it == pack.mapping.end()) it = pack.mapping.find(mesh);
+    if (it == pack.mapping.end()) it = pack.mapping.find("*");
+    if (it == pack.mapping.end() || it->second.empty()) return {};
+    const std::string prefix = it->second + "_";
+    std::vector<std::string_view> variants;
+    for (const auto& r : pack.models.records_) {
+        const std::string_view key = r.appearanceName;
+        if (key.starts_with(prefix) && key.ends_with("_l0"))
+            variants.push_back(key.substr(0, key.size() - 1));
+    }
+    if (variants.empty()) return {};
+    // Assign a stable seed by stock shape, independent of object load order.
+    uint32_t seed = 0;
+    for (unsigned char c : mesh) seed = seed * 31u + c;
+    std::string key(variants[seed % variants.size()]);
+    std::array<const ModelOverrideRecord*, 4> levels{};
+    for (size_t lod = 0; lod < levels.size(); ++lod) {
+        key.push_back(static_cast<char>('0' + lod));
+        levels[lod] = pack.models.resolve("tree", key.c_str());
+        key.pop_back();
+        if (!levels[lod]) return {};
+    }
+    return levels;
 }
 
 const ModelOverrideRecord* ModelOverrideRegistry::resolveBuilding(mc2::czstring shapeName) const {

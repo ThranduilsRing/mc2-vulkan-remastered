@@ -171,7 +171,7 @@ void loadBuildingImportSourceWithSidecarAxis(TG_TypeMultiShape* shape, mc2::czst
 // gosTextureHandle=0xFFFFFFFF. The batcher then sees W<=0 and falls back to a
 // borrowed (wrong) layer. Resolve them here, on the type render multishape,
 // immediately after a successful override import — mirrors the stock loaders.
-void LoadOverrideRenderShapeTextures(TG_TypeMultiShape* rs)
+void LoadOverrideRenderShapeTextures(TG_TypeMultiShape* rs, const char* cookedRoot)
 {
 	if (!rs || !mc2::textures::ready())
 		return;
@@ -186,7 +186,8 @@ void LoadOverrideRenderShapeTextures(TG_TypeMultiShape* rs)
 		}
 
 		char texturePath[1024];
-		mc2::fmt::to_buf(texturePath, "{}{:d}" PATH_SEPARATOR "", mc2::fmt::safe(tglPath), mc2::fmt::as_i32(ObjectTextureSize));
+		if (cookedRoot) mc2::fmt::to_buf(texturePath, "{}" PATH_SEPARATOR "", cookedRoot);
+		else mc2::fmt::to_buf(texturePath, "{}{:d}" PATH_SEPARATOR "", mc2::fmt::safe(tglPath), mc2::fmt::as_i32(ObjectTextureSize));
 
 		FullPathFileName textureName;
 		textureName.init(texturePath, txmName, "");
@@ -198,7 +199,7 @@ void LoadOverrideRenderShapeTextures(TG_TypeMultiShape* rs)
 			DWORD gosTextureHandle = mc2::textures::load(
 				textureName,
 				alpha ? gos_Texture_Alpha : gos_Texture_Solid,
-				gosHint_DisableMipmap | gosHint_DontShrink);
+				cookedRoot ? gosHint_DontShrink : gosHint_DisableMipmap | gosHint_DontShrink);
 			gosASSERT(gosTextureHandle != 0xffffffff);
 			rs->SetTextureHandle(i, gosTextureHandle);
 			rs->SetTextureAlpha(i, alpha);
