@@ -32,6 +32,7 @@ import release_packer  # noqa: E402
 # Generated for every cut from the real parts, or supplied by the new paks.
 SKIP_BASE = {"install.txt", "release_readme.md", "paks/loose.mc2pak", "paks/stock.mc2pak", "paks/pack-manifest.json"}
 CATALOGUE = "mods/.release-campaigns.json"
+REPO_DATA_OVERLAY = ("data/defs/ui/packages/default/game/mcl_gamerules.fit",)
 PAK_FILES = ("loose.mc2pak", "stock.mc2pak")
 
 
@@ -92,6 +93,12 @@ def cmd_lane(args) -> int:
     shutil.copytree(args.engine / "shaders", shaders)
     if (args.engine / "Mission Editor.exe").is_file():
         shutil.copyfile(args.engine / "Mission Editor.exe", args.lane / "Mission Editor.exe")
+    # Data files that change between patch releases and are tracked in the repo: the previous zips carry the old copy, so the
+    # release commit's copy goes over it (an unlisted changed file would silently ship stale).
+    for name in REPO_DATA_OVERLAY:
+        target = args.lane / name
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(REPO / name, target)
     models = args.lane / "data/model_overrides"
     models.mkdir(parents=True, exist_ok=True)
     print(f"[incremental] lane {args.lane} campaigns {args.camp}")
