@@ -23,7 +23,9 @@ plus bundled MC2X and MCO community campaigns. See the
 
 ## Install
 
-Download all @ZIP_COUNT@ archives and `SHA256SUMS.txt`. Allow about @FREE_GB@ GB free while unpacking
+Download all @BASE_COUNT@ base archives (required), the campaign archives if you want the community campaigns
+(optional), and `SHA256SUMS.txt`. The base game needs about @BASE_FREE_GB@ GB free while unpacking
+(@BASE_DOWNLOAD_GB@ GB of downloads and @BASE_INSTALLED_GB@ GB installed); with every archive, about @FREE_GB@ GB
 (@DOWNLOAD_GB@ GB of downloads and @INSTALLED_GB@ GB installed).
 
 @ZIP_LIST@
