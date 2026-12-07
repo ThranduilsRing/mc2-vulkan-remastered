@@ -109,6 +109,8 @@ namespace {
 	// path guaranteed to run), not from a discardable anon-namespace static.
 }
 
+bool g_pilotLiftJumpCull = false;   // set by pilot mode (code/pilot_drive.cpp) while a pilot view is active
+
 bool Mech3DAppearance::recalcBounds (void)
 {
 	// DEGRADE-DON'T-CRASH: no base shape (partial import) -> treat as not in
@@ -121,6 +123,13 @@ bool Mech3DAppearance::recalcBounds (void)
 
 	Stuff::Vector4D tempPos;
 	bool wasInView = inView;
+	// Pilot chase camera: a mech in a jump flies its arc in the animation root, far above its ground position, and the camera frames it there. The field-of-view
+	// admission would test the ground point and cull the airborne mech from the frame, so while a pilot view is active the cull point rises with the arc.
+	glm::vec3 cullPos = position;
+	if (g_pilotLiftJumpCull && (isInJump() || isJumpAirborne())) {
+		const glm::vec3 n = getNodeNamePosition("cockpit");
+		if (std::isfinite(n.z) && n.z > cullPos.z) cullPos.z = n.z;
+	}
 	setVisibilityGatesFromLegacy(false);
 	float eyeDistance = 0.0f;
 
@@ -128,14 +137,14 @@ bool Mech3DAppearance::recalcBounds (void)
 	{
 		//ALWAYS need to do this or select is YAYA
 		// [PROJECTZ:ScreenXYOracle id=mech3d_screen_pos]
-		eye->projectForScreenXY(position,screenPos);
+		eye->projectForScreenXY(cullPos,screenPos);
 		
 		if (eye->usePerspective)
 		{
 			glm::vec3 Distance;
 			glm::vec3 objPosition;
 			glm::vec3 eyePosition(eye->getCameraOrigin());
-			mc2ToRender(objPosition, position);
+			mc2ToRender(objPosition, cullPos);
 	
 			Distance = objPosition - eyePosition;
 			eyeDistance = glm::length(Distance);
@@ -160,7 +169,7 @@ bool Mech3DAppearance::recalcBounds (void)
 				glm::vec3 Distance;
 				glm::vec3 objPosition;
 				glm::vec3 eyePosition(eye->getCameraOrigin());
-				mc2ToRender(objPosition, position);
+				mc2ToRender(objPosition, cullPos);
 		
 				Distance = objPosition - eyePosition;
 				Distance = glm::normalize(Distance);

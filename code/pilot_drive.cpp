@@ -33,6 +33,8 @@
 #include "terrobj.h"
 #include <chrono>
 
+extern bool g_pilotLiftJumpCull;   // mclib/mech3d_render.cpp
+
 namespace mc2::pilot {
 static void logHuts();
 namespace {
@@ -966,6 +968,7 @@ DriveOut driveStep(float turnRate, float torsoLimit, float torsoRate, float tors
 void updateCamera(GameCamera& cam) {
 	validateSession();
 	gos::visual_capture::gameOwnsCamera = g.mech && g.view != View::Tactical;
+	g_pilotLiftJumpCull = g.mech && g.view != View::Tactical;
 	{   // the pilot views look up to 45 deg above the horizon; the stock tactical camera stops at its own limit, restored on leaving
 		static float s_stockMinPersp = Camera::MIN_PERSPECTIVE;
 		static bool s_widened = false;
