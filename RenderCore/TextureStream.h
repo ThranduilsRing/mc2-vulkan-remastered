@@ -2,7 +2,6 @@
 #pragma once
 #include "TextureService.h"
 #include <condition_variable>
-#include <cstdio>
 #include <deque>
 #include <thread>
 
@@ -104,10 +103,6 @@ void publishTextureUploads(TextureService& service, TextureDescriptorTable& tabl
                 if (!slot) break;
                 resident.image=std::move(upload.image);
                 resident.descriptor=slot;
-            } else {
-                static unsigned bmpDrops=0;
-                if (bmpDrops++ < 300) std::fprintf(stderr,"[BMTMP] publish-drop handle=%u live=%d ver=%u/%u\n",upload.handle.raw(),service.isLive(upload.handle)?1:0,
-                    resident.contentVersion,upload.contentVersion);
             }
         }
         budget.complete(upload.bytes);
