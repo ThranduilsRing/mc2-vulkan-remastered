@@ -2,7 +2,7 @@
 #include "camera_elevation.h"
 #include <cstdio>
 
-// Trigger paths: camera_elevation.h, camera_input.cpp, missiongui_orders.cpp.
+// Trigger paths: camera_elevation.h, camera_input.cpp, missiongui_orders.cpp, code/ablmc2_camera.cpp (the scripted cut).
 TEST_CASE("CameraElevation/wheel notches retain monotonic intermediate altitudes") {
     for (float bound : {60.0f, 6000.0f}) for (float speed : {1.0f, 2.0f}) {
         float reference = 0;
@@ -110,4 +110,32 @@ TEST_CASE("CameraElevation/zoom across a ridge keeps eye height monotonic and pi
 TEST_CASE("scripted cinematic focus never sinks below the terrain") {
     CHECK(mc2cam::scriptedFocusZ(256.0f, 398.0f) == 398.0f);
     CHECK(mc2cam::scriptedFocusZ(451.0f, 397.0f) == 451.0f);
+}
+
+TEST_CASE("CameraElevation/scripted cut opens on the altitude the shot holds; a held shot is not a cut") {
+    using mc2cam::ViewPose;
+    const ViewPose held{-5249.0f, -1456.0f, 10.0f, -138.4f};
+    for (float desired : {600.0f, 300.0f, 1500.0f}) {
+        // The cut: a new view after a settled shot, with any scripted altitude and momentum.
+        float velocity = 100.0f;
+        float altitude = mc2cam::scriptedAltitude(60.0f, desired, velocity, {-5144.0f, -1881.6f, 10.0f, -167.6f}, held);
+        CHECK(altitude == desired);
+        CHECK(velocity == 0.0f);
+        for (int frame = 0; frame < 30; ++frame) {
+            const float previous = altitude;
+            altitude = mc2cam::easeElevation(altitude, desired, velocity, 1.0f / 30, 60, 6000);
+            CHECK(altitude == doctest::Approx(previous).epsilon(0.00001));
+        }
+    }
+    // The same pose again (a shot the script re-applies every frame) is not a cut: altitude and momentum are left alone.
+    float velocity = 100.0f;
+    CHECK(mc2cam::scriptedAltitude(1200.0f, 600.0f, velocity, held, held) == 1200.0f);
+    CHECK(velocity == 100.0f);
+    CHECK_FALSE(mc2cam::movesView({0, 0, 0, 20.0f}, {0, 0, 0, -340.0f}));   // yaw compares on the circle
+    CHECK(mc2cam::movesView({0, 0, 0, 20.0f}, {0, 0, 0, 21.0f}));
+    // An input zoom (no scripted set) still eases: its first step is partial.
+    float altitude = 1500.0f, zoomVelocity = 0;
+    const float next = mc2cam::easeElevation(altitude, 600.0f, zoomVelocity, 1.0f / 30, 60, 6000);
+    CHECK(next < altitude);
+    CHECK(next > 600.0f);
 }

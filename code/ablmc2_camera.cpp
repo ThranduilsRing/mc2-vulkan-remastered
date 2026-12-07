@@ -366,7 +366,7 @@ void execSetCameraRotation (void) {
 	result.z = camRot[2];
  	
 	if (eye)
-		eyeDefer([=] { if (eye) eye->setRotation(result); });
+		eyeDefer([=] { if (eye) eye->setScriptedRotation(result); });
 }
 
 void execSetCameraGoalRotation (void) {

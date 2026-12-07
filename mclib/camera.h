@@ -35,6 +35,7 @@ namespace RenderCore { struct LegacyMissionLighting; }
 #include "Gates/gate.h"
 #include "Gates/render_options.h"
 #include "spotlight_diag.h"
+#include "camera_elevation.h"
 
 #ifndef TGL_H
 #include"tgl.h"
@@ -313,6 +314,7 @@ class Camera
 		float                   altitudeVelocity = 0.0f, altitudeLast = 0.0f;
 		float                   pitchGoal = 0.0f, pitchVelocity = 0.0f, pitchLast = 0.0f;
 		bool                    pitchActive = false;
+		mc2cam::ViewPose        viewedPose = {};	// the pose the last update() rendered: a scripted set that moves the view off it is a cut
 
 		// [MOUSE-ANCHORED-ZOOM-1 v2] eased zoom-anchor state (see beginZoomAnchor / update()).
 		bool					zoomAnchorActive = false;
@@ -1756,6 +1758,15 @@ class Camera
 			newScaleFactor = 1.0f - ((cameraAltitude - AltitudeMinimum) / testMax);
 		}
 		
+		// A scripted SetCameraRotation (the ABL cut). setRotation keeps writing the altitude the capture and editor restores
+		// rely on; the cut then opens on the altitude it holds (mc2cam::scriptedAltitude). Runs after the scripted setPosition.
+		void setScriptedRotation (glm::vec3 rot)
+		{
+			setRotation(rot);
+			cameraAltitude = mc2cam::scriptedAltitude(cameraAltitude, cameraAltitudeDesired, altitudeVelocity,
+				{position.x, position.y, projectionAngle, cameraRotation}, viewedPose);
+		}
+
 		// VK-FIRST-BOOKMARK-POSE-1 (ported for CAMERA-PARK-1): neutralize every
 		// scripted camera-override source so a hard-set pose survives the NEXT
 		// Camera::update() byte-unchanged. Camera::update() re-asserts the
