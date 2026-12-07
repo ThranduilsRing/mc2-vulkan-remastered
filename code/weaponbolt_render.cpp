@@ -328,10 +328,8 @@ void WeaponBolt::drawPacket (const mc2::render_view::FxPacket& view, const mc2::
 					}
 				rgb(rvType->midEdgeRGB, startRgb);
 				rgb(rvType->middleRGB, endRgb);
-				// Dev ladder MC2_BEAM_TUBE=<tube radius in beam half-widths>; unset = beam_vfx::kTubeRadius.
-				static const float tubeScale = [] { const char* e = std::getenv("MC2_BEAM_TUBE"); const float v = e ? std::atof(e) : 0.0f; return v > 0.0f ? v : mc2::beam_vfx::kTubeRadius; }();
-				const float radius = 0.5f * glm::length(laserVertices[1] - laserVertices[0]) * tubeScale;
 				// One solid round tube plus the energy flecks over it
+				const float radius = 0.5f * glm::length(laserVertices[1] - laserVertices[0]) * mc2::beam_vfx::kTubeRadius;
 				static mc2::beam_vfx::Tube tube;
 				static mc2::beam_vfx::FleckMesh flecks;
 				mc2::beam_vfx::buildTube(tube, edge, startRgb, endRgb, radius);
