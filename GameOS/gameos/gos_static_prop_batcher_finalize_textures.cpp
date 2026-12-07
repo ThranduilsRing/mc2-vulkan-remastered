@@ -251,7 +251,7 @@ bool GpuStaticPropBatcher::buildTextureArrays(StaticPropFinalizeFrame& f) {
         uint64_t arrayKey;
         { ZoneScopedN("props.textureArrayKey");
           std::vector<uint8_t> fields;
-          for (uint32_t v : {nativeBlocks ? 2u : 3u, uint32_t{group}, cpuArray.width, cpuArray.height, cpuArray.layers, std::bit_cast<uint32_t>(kTreeFoliageTone)})
+          for (uint32_t v : {nativeBlocks ? 2u : 4u, uint32_t{group}, cpuArray.width, cpuArray.height, cpuArray.layers, std::bit_cast<uint32_t>(kTreeFoliageTone)})
               mc2cache::putLE(fields, v, 4);
           arrayKey = mc2::content::fastHash(fields);
           for (size_t k : members) {
@@ -306,8 +306,10 @@ bool GpuStaticPropBatcher::buildTextureArrays(StaticPropFinalizeFrame& f) {
             for (size_t i = 3; i < layerTexels[k].size() && !anyClear; i += 4) anyClear = layerTexels[k][i] < 128;
             if (!anyClear || !mc2::vegetation::isSolidCutout(layerTexels[k], cpuArray.width, cpuArray.height,
                                                              static_cast<uint32_t>(std::min(u.w, u.h)))) continue;
+            const char* texName = u.nodeIdx != 0xFFFFFFFFu && mc2::textures::ready() ? mc2::textures::name(u.nodeIdx) : nullptr;
             const size_t n = mc2::vegetation::fillEnclosedGlassHoles(layerTexels[k], cpuArray.width, cpuArray.height,
-                                                                     static_cast<uint32_t>(u.w), static_cast<uint32_t>(u.h));
+                                                                     static_cast<uint32_t>(u.w), static_cast<uint32_t>(u.h),
+                                                                     texName && mc2::vegetation::isWindowSlotTexture(texName));
             if (n && mc2_diag::tagRequested("PROP_GLASS")) mc2::fmt::print_err("[PROP_GLASS v1] group={} layer={:d} texels={:d}\n", group == 0u ? "off" : "on", mc2::fmt::as_i32(plan.layer[members[k]]), mc2::fmt::as_u64(n));
         }
         std::vector<float> keepCoverage(members.size(), -1.0f);
