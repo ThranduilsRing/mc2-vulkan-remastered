@@ -1,0 +1,11 @@
+{
+ "schema_v": 1,
+ "mission": "mc2_10",
+ "_note": "glass-windows-3: NIGHT low oblique views of two building clusters (sites from mc2_10_building_faces.json).",
+ "bookmarks": [
+  {"name": "gw3_compound_night_a", "pos": [-2371.0, 2890.0, 0.0], "rot": 253.75, "proj": 12.0, "alt": 330.0, "covers": ["static_prop_glass"]},
+  {"name": "gw3_compound_night_b", "pos": [-2371.0, 2890.0, 0.0], "rot": 73.75, "proj": 12.0, "alt": 330.0, "covers": ["static_prop_glass"]},
+  {"name": "gw3_settlement_night_a", "pos": [-4866.0, 184.0, 0.0], "rot": 253.75, "proj": 12.0, "alt": 330.0, "covers": ["static_prop_glass"]},
+  {"name": "gw3_settlement_night_b", "pos": [-4866.0, 184.0, 0.0], "rot": 73.75, "proj": 12.0, "alt": 330.0, "covers": ["static_prop_glass"]}
+ ]
+}
