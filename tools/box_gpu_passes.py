@@ -129,6 +129,7 @@ def run_pose(install, out, mission, duration, skip=SKIP_WINDOWS, ref_commit=None
     p = subprocess.run(cmd, env=env, cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace",
                        **console_child.child_kwargs(redirected=True))
     (d / "run_smoke.out").write_text(p.stdout, encoding="utf-8")
+    (d / "run_smoke_tail.tsv").write_text(chr(10).join(p.stdout.splitlines()[-60:]) + chr(10), encoding="utf-8")
     if prefix and p.returncode:
         print("\n".join(p.stdout.splitlines()[-25:]), file=sys.stderr)
     log = collect_logs(d, t0)
