@@ -49,6 +49,7 @@
   "scripts/run_tool_capture.py": "Operator entry point: the launch-and-screenshot runner for the Vulkan viewport tools (asset_viewer, mc2fx_preview, mc2weapon_gui); run by hand and by agents, no script calls it.",
   "scripts/run-unit-tests.sh": "Existing script at 97949f0f5 with no resolved executable caller; retained pending coordinator cull review. This exception does not certify live use.",
   "scripts/smoke_lib/baselines.py": "Sol game-slots helper (claude/game-slots 5f22725c0); caller wiring or board row owed by the Sol track.",
+  "scripts/run_pilot_sequence.py": "Manual pilot fixture runner for deterministic controller inputs and event receipts.",
   "scripts/smoke_lib/cold_cache.py": "Library imported by scripts/run_smoke.py (--cold-cache) through the smoke_lib package.",
   "scripts/smoke_lib/crash_evidence.py": "Sol game-slots helper (claude/game-slots 5f22725c0); caller wiring or board row owed by the Sol track.",
   "scripts/smoke_lib/playpath_checks.py": "Library imported by scripts/run_player_path.py (play-path gate verdict checks) through the smoke_lib package.",

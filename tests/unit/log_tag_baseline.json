@@ -5262,6 +5262,74 @@
    "count": 1
   },
   {
+   "tag": "INFWATCH",
+   "ver": -1,
+   "stream": "stdout",
+   "keys": [
+    "enemy",
+    "name",
+    "class",
+    "fireRange",
+    "visualRange",
+    "attackRadius",
+    "shots0"
+   ],
+   "count": 1
+  },
+  {
+   "tag": "INFWATCH",
+   "ver": -1,
+   "stream": "stdout",
+   "keys": [
+    "frame",
+    "enemy"
+   ],
+   "count": 1
+  },
+  {
+   "tag": "INFWATCH",
+   "ver": -1,
+   "stream": "stdout",
+   "keys": [
+    "frame",
+    "enemy",
+    "name",
+    "hp",
+    "order",
+    "curTarget",
+    "attackTarget",
+    "lastTarget",
+    "wstat",
+    "weapons",
+    "nearestHomeM",
+    "homeArmorLost",
+    "mechs"
+   ],
+   "count": 1
+  },
+  {
+   "tag": "INFWATCH",
+   "ver": -1,
+   "stream": "stdout",
+   "keys": [
+    "frame",
+    "enemy",
+    "weapon",
+    "target",
+    "dist"
+   ],
+   "count": 1
+  },
+  {
+   "tag": "INFWATCH",
+   "ver": -1,
+   "stream": "stdout",
+   "keys": [
+    "weapons"
+   ],
+   "count": 1
+  },
+  {
    "tag": "INPUT_SCRIPT",
    "ver": 1,
    "stream": "stdout",
@@ -5428,15 +5496,6 @@
    "stream": "stdout",
    "keys": [
     "click_ms"
-   ],
-   "count": 1
-  },
-  {
-   "tag": "LAUNCH_UI",
-   "ver": -1,
-   "stream": "stdout",
-   "keys": [
-    "loading_presented_ms"
    ],
    "count": 1
   },
@@ -8433,6 +8492,473 @@
     "ray",
     "legacy",
     "dist"
+   ],
+   "count": 1
+  },
+  {
+   "tag": "PILOT",
+   "ver": 1,
+   "stream": "stdout",
+   "keys": [],
+   "count": 1
+  },
+  {
+   "tag": "PILOT",
+   "ver": 1,
+   "stream": "stdout",
+   "keys": [
+    "event",
+    "n",
+    "tick"
+   ],
+   "count": 1
+  },
+  {
+   "tag": "PILOT",
+   "ver": 1,
+   "stream": "stdout",
+   "keys": [
+    "event",
+    "part",
+    "section",
+    "arc",
+    "loc"
+   ],
+   "count": 1
+  },
+  {
+   "tag": "PILOT",
+   "ver": 1,
+   "stream": "stdout",
+   "keys": [
+    "event",
+    "view",
+    "W",
+    "H",
+    "ret",
+    "mouse",
+    "axis",
+    "aimValid",
+    "aimM"
+   ],
+   "count": 1
+  },
+  {
+   "tag": "PILOT",
+   "ver": 1,
+   "stream": "stdout",
+   "keys": [
+    "event",
+    "view",
+    "frames",
+    "avg_ms",
+    "max_ms"
+   ],
+   "count": 1
+  },
+  {
+   "tag": "PILOT",
+   "ver": 1,
+   "stream": "stdout",
+   "keys": [
+    "event",
+    "w",
+    "name",
+    "ammoType",
+    "shots",
+    "ammoIdx",
+    "cur",
+    "max"
+   ],
+   "count": 1
+  },
+  {
+   "tag": "PILOT",
+   "ver": 1,
+   "stream": "stdout",
+   "keys": [
+    "name",
+    "pos",
+    "extentRadius"
+   ],
+   "count": 1
+  },
+  {
+   "tag": "PILOT",
+   "ver": 1,
+   "stream": "stdout",
+   "keys": [
+    "name",
+    "pos",
+    "extentRadius",
+    "dist_from_mech"
+   ],
+   "count": 1
+  },
+  {
+   "tag": "PILOT",
+   "ver": 1,
+   "stream": "stdout",
+   "keys": [
+    "scale",
+    "class"
+   ],
+   "count": 1
+  },
+  {
+   "tag": "PILOT",
+   "ver": 1,
+   "stream": "stdout",
+   "keys": [
+    "tick",
+    "event"
+   ],
+   "count": 3
+  },
+  {
+   "tag": "PILOT",
+   "ver": 1,
+   "stream": "stdout",
+   "keys": [
+    "tick",
+    "event",
+    "after"
+   ],
+   "count": 1
+  },
+  {
+   "tag": "PILOT",
+   "ver": 1,
+   "stream": "stdout",
+   "keys": [
+    "tick",
+    "event",
+    "collider",
+    "class",
+    "pos",
+    "extentRadius",
+    "dist",
+    "mech_extent",
+    "turn_would_be"
+   ],
+   "count": 1
+  },
+  {
+   "tag": "PILOT",
+   "ver": 1,
+   "stream": "stdout",
+   "keys": [
+    "tick",
+    "event",
+    "from",
+    "to"
+   ],
+   "count": 1
+  },
+  {
+   "tag": "PILOT",
+   "ver": 1,
+   "stream": "stdout",
+   "keys": [
+    "tick",
+    "event",
+    "grp",
+    "w"
+   ],
+   "count": 1
+  },
+  {
+   "tag": "PILOT",
+   "ver": 1,
+   "stream": "stdout",
+   "keys": [
+    "tick",
+    "event",
+    "grp",
+    "w",
+    "rc"
+   ],
+   "count": 1
+  },
+  {
+   "tag": "PILOT",
+   "ver": 1,
+   "stream": "stdout",
+   "keys": [
+    "tick",
+    "event",
+    "heat"
+   ],
+   "count": 2
+  },
+  {
+   "tag": "PILOT",
+   "ver": 1,
+   "stream": "stdout",
+   "keys": [
+    "tick",
+    "event",
+    "id",
+    "dist"
+   ],
+   "count": 1
+  },
+  {
+   "tag": "PILOT",
+   "ver": 1,
+   "stream": "stdout",
+   "keys": [
+    "tick",
+    "event",
+    "locked",
+    "id"
+   ],
+   "count": 1
+  },
+  {
+   "tag": "PILOT",
+   "ver": 1,
+   "stream": "stdout",
+   "keys": [
+    "tick",
+    "event",
+    "mode"
+   ],
+   "count": 1
+  },
+  {
+   "tag": "PILOT",
+   "ver": 1,
+   "stream": "stdout",
+   "keys": [
+    "tick",
+    "event",
+    "n"
+   ],
+   "count": 1
+  },
+  {
+   "tag": "PILOT",
+   "ver": 1,
+   "stream": "stdout",
+   "keys": [
+    "tick",
+    "event",
+    "needlock",
+    "locked",
+    "grp",
+    "w",
+    "target",
+    "dist",
+    "frac",
+    "sect",
+    "dmg",
+    "heat"
+   ],
+   "count": 1
+  },
+  {
+   "tag": "PILOT",
+   "ver": 1,
+   "stream": "stdout",
+   "keys": [
+    "tick",
+    "event",
+    "ok",
+    "range",
+    "goal"
+   ],
+   "count": 1
+  },
+  {
+   "tag": "PILOT",
+   "ver": 1,
+   "stream": "stdout",
+   "keys": [
+    "tick",
+    "event",
+    "order"
+   ],
+   "count": 2
+  },
+  {
+   "tag": "PILOT",
+   "ver": 1,
+   "stream": "stdout",
+   "keys": [
+    "tick",
+    "event",
+    "order",
+    "mechs",
+    "point"
+   ],
+   "count": 1
+  },
+  {
+   "tag": "PILOT",
+   "ver": 1,
+   "stream": "stdout",
+   "keys": [
+    "tick",
+    "event",
+    "part",
+    "jets",
+    "canRun",
+    "maxMps",
+    "walkMps",
+    "runMps",
+    "wupm"
+   ],
+   "count": 1
+  },
+  {
+   "tag": "PILOT",
+   "ver": 1,
+   "stream": "stdout",
+   "keys": [
+    "tick",
+    "event",
+    "pos",
+    "speed"
+   ],
+   "count": 1
+  },
+  {
+   "tag": "PILOT",
+   "ver": 1,
+   "stream": "stdout",
+   "keys": [
+    "tick",
+    "event",
+    "reason"
+   ],
+   "count": 2
+  },
+  {
+   "tag": "PILOT",
+   "ver": 1,
+   "stream": "stdout",
+   "keys": [
+    "tick",
+    "event",
+    "reason",
+    "thr"
+   ],
+   "count": 1
+  },
+  {
+   "tag": "PILOT",
+   "ver": 1,
+   "stream": "stdout",
+   "keys": [
+    "tick",
+    "event",
+    "reticle",
+    "reach"
+   ],
+   "count": 1
+  },
+  {
+   "tag": "PILOT",
+   "ver": 1,
+   "stream": "stdout",
+   "keys": [
+    "tick",
+    "event",
+    "view"
+   ],
+   "count": 1
+  },
+  {
+   "tag": "PILOT",
+   "ver": 1,
+   "stream": "stdout",
+   "keys": [
+    "tick",
+    "event",
+    "why",
+    "mech_cell",
+    "want_cell",
+    "want_passable",
+    "pos"
+   ],
+   "count": 1
+  },
+  {
+   "tag": "PILOT",
+   "ver": 1,
+   "stream": "stdout",
+   "keys": [
+    "tick",
+    "id",
+    "pos",
+    "dist"
+   ],
+   "count": 1
+  },
+  {
+   "tag": "PILOT",
+   "ver": 1,
+   "stream": "stdout",
+   "keys": [
+    "tick",
+    "pos",
+    "rot",
+    "torso",
+    "thr",
+    "spd",
+    "gest",
+    "blk",
+    "vmag",
+    "cg",
+    "cgoal"
+   ],
+   "count": 1
+  },
+  {
+   "tag": "PILOT",
+   "ver": 1,
+   "stream": "stdout",
+   "keys": [
+    "valid",
+    "target",
+    "dist",
+    "frac",
+    "pitch",
+    "enemies",
+    "nearest"
+   ],
+   "count": 1
+  },
+  {
+   "tag": "PILOTCAM",
+   "ver": 1,
+   "stream": "stdout",
+   "keys": [
+    "f",
+    "focus",
+    "rot",
+    "mech",
+    "z_drawn",
+    "z_sim",
+    "z_eye",
+    "lift",
+    "jump"
+   ],
+   "count": 1
+  },
+  {
+   "tag": "PILOTCAM",
+   "ver": 1,
+   "stream": "stdout",
+   "keys": [
+    "mech_node_ok",
+    "fx",
+    "fy",
+    "node_z",
+    "eye_phys",
+    "shiftZ",
+    "jump"
    ],
    "count": 1
   },
@@ -15096,6 +15622,7 @@
   "HEARTBEAT",
   "HITCH",
   "HOST_INFRA_ROWS",
+  "INFWATCH",
   "INPUT_SCRIPT",
   "INSTR",
   "ISO_DEPLOY",
@@ -15119,6 +15646,8 @@
   "PERF_COUNTERS",
   "PERF_COUNTER_WARN",
   "PERF_WINDOW",
+  "PILOT",
+  "PILOTCAM",
   "PLAYER_PATH",
   "PLAYER_PILOT",
   "PRESENT_THREAD",
