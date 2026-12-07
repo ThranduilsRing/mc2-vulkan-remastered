@@ -1,0 +1,29 @@
+# mech-pilot-19: standing under the palm 'Demo' (1344,-1941): teleport (commands) 14 m from its centre, look down to the limit so the chase eye rises into the crown, hold, back to level.
+wait 30
+keydown F8
+wait 2
+keyup F8
+wait 400
+move 400 150
+wait 5
+move 400 150
+wait 60
+move 400 200
+wait 1
+move 400 250
+wait 1
+move 400 300
+wait 1
+move 400 350
+wait 1
+move 400 400
+wait 1
+move 400 450
+wait 1
+wait 90
+move 400 400
+wait 1
+move 400 350
+wait 1
+move 400 300
+wait 90

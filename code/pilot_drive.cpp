@@ -123,6 +123,9 @@ struct Session {
 	LanceOrder lanceMode = LanceOrder::None;    // the last cockpit lance order, shown as the roster tag
 	long lanceSentTick = -1000;                 // follow: the tick the lance was last sent to the pilot, and where the pilot stood then
 	glm::vec3 lanceSentPos{0.0f};
+	long orderMsgTick = -1000;                  // the tick of the last lance order the pilot gave: the HUD confirms it for a few seconds
+	LanceOrder orderMsgOrder = LanceOrder::None;
+	int orderMsgSent = 0;                       // mechs that took it; -1 = refused (no reticle point / no lock)
 };
 Session g;
 
@@ -387,11 +390,11 @@ void issueLanceOrder(LanceOrder o, const Aim& aim, bool repeat) {
 	glm::vec3 centre = pp;
 	GameObjectPtr tgt = nullptr;
 	if (o == LanceOrder::Move) {
-		if (!aim.valid) { mc2::fmt::print_out("[PILOT v1] tick={} event=lance order=move refused (no reticle point)\n", g.tick); return; }
+		if (!aim.valid) { mc2::fmt::print_out("[PILOT v1] tick={} event=lance order=move refused (no reticle point)\n", g.tick); g.orderMsgTick = g.tick; g.orderMsgOrder = o; g.orderMsgSent = -1; return; }
 		centre = aim.point;
 	} else if (o == LanceOrder::Attack) {
 		tgt = g.lockTarget ? g.lockTarget : aim.target;
-		if (!tgt || tgt->isDestroyed()) { mc2::fmt::print_out("[PILOT v1] tick={} event=lance order=attack refused (no lock)\n", g.tick); return; }
+		if (!tgt || tgt->isDestroyed()) { mc2::fmt::print_out("[PILOT v1] tick={} event=lance order=attack refused (no lock)\n", g.tick); g.orderMsgTick = g.tick; g.orderMsgOrder = o; g.orderMsgSent = -1; return; }
 	}
 	int sent = 0;
 	for (int i = 0; i < n; ++i) {
@@ -423,6 +426,7 @@ void issueLanceOrder(LanceOrder o, const Aim& aim, bool repeat) {
 	}
 	if (!repeat || sent == 0) mc2::fmt::print_out("[PILOT v1] tick={} event=lance order={} mechs={} point={:.0f},{:.0f}\n", g.tick, lanceOrderTag(o), sent, centre.x, centre.y);
 	g.lanceSentTick = g.tick; g.lanceSentPos = pp;
+	if (!repeat) { g.orderMsgTick = g.tick; g.orderMsgOrder = o; g.orderMsgSent = sent; }
 }
 
 // ---- Damage icons ----
@@ -434,6 +438,7 @@ struct DollIcon {
 	BattleMech* mech = nullptr;
 };
 DollIcon s_ownIcon, s_tgtIcon;
+DollIcon s_rosterIcon[8];   // one private icon per roster row (the lancemates' stock mech icons)
 
 void dropIcon(DollIcon& d) {
 	if (d.icon) d.icon->detachUnit();   // the mech may already be gone: the icon must not look at it again
@@ -567,13 +572,15 @@ void drawRoster(ImDrawList* dl, const HudLayout& L, const BattleMech* me, float 
 		MechWarriorPtr pl = m->getPilot();
 		const bool ejected = pl && pl->hasEjected(), dead = m->isDestroyed(), down = m->isDisabled();
 		const ImU32 tc = (dead || ejected) ? IM_COL32(150, 90, 90, 230) : (m == me) ? IM_COL32(150, 255, 170, 245) : IM_COL32(220, 235, 225, 235);
-		dl->AddRectFilled(ImVec2(r.x - 6.0f * u, y - 1.0f * u), ImVec2(r.x + r.w, y + rowH - 3.0f * u), IM_COL32(0, 0, 0, 105));
+		dl->AddRectFilled(ImVec2(r.x - 6.0f * u, y - 1.0f * u), ImVec2(r.x + r.w + rowH, y + rowH - 3.0f * u), IM_COL32(0, 0, 0, 105));
+		const float iconH = rowH - 2.0f * u, iconW = iconH * (32.0f / 38.0f), tx = r.x + iconW + 4.0f * u;   // the stock mech icon (front view) leads each row
+		drawDoll(dl, {r.x - 4.0f * u, y, iconW, iconH}, iconFor(s_rosterIcon[row], m), false);
 		char buf[64];
 		std::snprintf(buf, sizeof buf, "%s%.10s", m == me ? "> " : "  ", m->getVariantName() ? m->getVariantName() : "MECH");
-		text(ImVec2(r.x, y), tc, buf);
+		text(ImVec2(tx, y), tc, buf);
 		std::snprintf(buf, sizeof buf, "%.14s", pl && pl->getName() ? pl->getName() : "");
-		text(ImVec2(r.x + 100.0f * u, y), tc, buf);
-		const float bx = r.x + 215.0f * u, bw = 60.0f * u;
+		text(ImVec2(tx + 100.0f * u, y), tc, buf);
+		const float bx = tx + 215.0f * u, bw = 60.0f * u;
 		dl->AddRectFilled(ImVec2(bx, y + 4.0f * u), ImVec2(bx + bw, y + rowH - 7.0f * u), IM_COL32(0, 0, 0, 170));
 		dl->AddRectFilled(ImVec2(bx, y + 4.0f * u), ImVec2(bx + bw * hf, y + rowH - 7.0f * u), hf > 0.6f ? IM_COL32(90, 215, 120, 230) : hf > 0.3f ? IM_COL32(240, 170, 50, 230) : IM_COL32(235, 55, 45, 230));
 		const char* st = dead ? "DEAD" : ejected ? "EJECTED" : down ? "DOWN" : (m != me && g.lanceMode != LanceOrder::None) ? lanceOrderTag(g.lanceMode) : "";
@@ -625,7 +632,7 @@ void validateSession() {
 	if (!stale) return;
 	mc2::fmt::print_out("[PILOT v1] tick={} event=session_reset\n", g.tick);
 	const long keepTick = g.tick;
-	dropIcon(s_ownIcon); dropIcon(s_tgtIcon);
+	dropIcon(s_ownIcon); dropIcon(s_tgtIcon); for (DollIcon& ri : s_rosterIcon) dropIcon(ri);
 	g = Session{};
 	g.tick = keepTick;
 }
@@ -764,7 +771,7 @@ void releaseWhenDisabled() {
 	if (g.mech->getPilot()) g.mech->getPilot()->orderStop(false, true);
 	g.mech->setDrawBars(true); g.mech->setDrawBrackets(true); g.mech->setDrawText(true);
 	mc2::fmt::print_out("[PILOT v1] tick={} event=release reason=option_off\n", g.tick);
-	dropIcon(s_ownIcon); dropIcon(s_tgtIcon);
+	dropIcon(s_ownIcon); dropIcon(s_tgtIcon); for (DollIcon& ri : s_rosterIcon) dropIcon(ri);
 	g = Session{};
 }
 
@@ -1453,6 +1460,18 @@ void drawHud(GameTacMap* radarSource) {
 		HudLayout Lc = L; Lc.compass.x += org.x; Lc.compass.y += org.y;
 		drawCompass(dl, Lc, g.mech, torsoHeading(g.mech), g.lockTarget, fs, shadow);
 		drawTargetPanel(dl, Lp, shown, g.lockTarget ? g.lockMeters : g.aimMeters, g.lockTarget != nullptr, fs, shadow);
+		if (g.tick - g.orderMsgTick < 90 && g.orderMsgOrder != LanceOrder::None) {   // the lance order just given, confirmed for 3 s under the compass
+			char msg[96];
+			const char* what = g.orderMsgOrder == LanceOrder::Follow ? "FOLLOW ME" : g.orderMsgOrder == LanceOrder::Move ? "MOVE TO RETICLE" : g.orderMsgOrder == LanceOrder::Attack ? "ATTACK MY LOCK" : "HOLD POSITION";
+			if (g.orderMsgSent < 0) std::snprintf(msg, sizeof msg, "LANCE: %s - REFUSED (%s)", what, g.orderMsgOrder == LanceOrder::Attack ? "no lock" : "no reticle point");
+			else std::snprintf(msg, sizeof msg, "LANCE: %s  (%d mech%s)", what, g.orderMsgSent, g.orderMsgSent == 1 ? "" : "s");
+			const float mfs = fs * 1.15f;
+			const ImVec2 sz = ImGui::GetFont()->CalcTextSizeA(mfs, 1e9f, 0.0f, msg);
+			const ImVec2 p(Lc.compass.x + (Lc.compass.w - sz.x) * 0.5f, Lc.compass.y + Lc.compass.h + 8.0f * u);
+			dl->AddRectFilled(ImVec2(p.x - 8.0f * u, p.y - 3.0f * u), ImVec2(p.x + sz.x + 8.0f * u, p.y + sz.y + 3.0f * u), IM_COL32(0, 0, 0, 140));
+			dl->AddText(ImGui::GetFont(), mfs, ImVec2(p.x + 1, p.y + 1), shadow, msg);
+			dl->AddText(ImGui::GetFont(), mfs, p, g.orderMsgSent < 0 ? IM_COL32(255, 130, 100, 245) : IM_COL32(150, 255, 170, 245), msg);
+		}
 	}
 	if (g.aimTarget && g.aimTarget != g.lockTarget) bracketOf(g.aimTarget, IM_COL32(255, 200, 60, 240), "", g.aimMeters);
 	else if (g.aimTarget) {

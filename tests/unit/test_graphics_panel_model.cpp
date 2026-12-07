@@ -147,3 +147,19 @@ TEST_CASE("graphics panel/ADVANCED DEFAULT resets only the advanced rows") {
     CHECK(r.texMipBias == d.texMipBias); CHECK(r.propSpecularAA == d.propSpecularAA); CHECK(r.tonemapMode == d.tonemapMode);
     CHECK(gp::detectPreset(r, t) == gp::Preset::Low);   // the main page's preset is untouched
 }
+
+TEST_CASE("graphics panel/Pilot camera row: Display section, three views, default over the shoulder, persisted") {
+    const gp::Row* found = nullptr;
+    for (const auto& row : gp::kRows) if (std::strcmp(row.key, "PilotCamera") == 0) found = &row;
+    REQUIRE(found != nullptr);
+    CHECK(found->section == gp::Section::Display);
+    CHECK(found->ri == &mo::RenderOptions::pilotCamera);
+    CHECK(found->count == 3);
+    mo::RenderOptions fresh{};
+    CHECK(fresh.pilotCamera == 1);   // Over shoulder
+    mo::RenderOptions loaded{};
+    CHECK(mo::cfg::loadFromText(loaded, "[MechCommander2]\nl PilotCamera = 2\n") == 1);
+    CHECK(loaded.pilotCamera == 2);  // a saved Cockpit choice comes back
+    CHECK(mo::cfg::loadFromText(loaded, "[MechCommander2]\nl PilotCamera = 0\n") == 1);
+    CHECK(loaded.pilotCamera == 0);
+}
