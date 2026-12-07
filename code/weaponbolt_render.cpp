@@ -209,7 +209,18 @@ void WeaponBolt::drawPacket (const mc2::render_view::FxPacket& view, const mc2::
 				modelsDrawn = true;
 				mm::SalvoInput in;
 				in.seed = view.watchId; in.launch = position; in.target = view.aux[1]; in.current = laserPosition;
-				in.count = view.missileCount;
+				// One salvo is several bolts fired together: they ripple as one, in watch id order.
+				int siblings = 0, before = 0;
+				for (const auto& other : list.fx)
+					if (other.kind == mc2::render_view::FxPacket::Kind::Bolt && other.has(mc2::render_view::MissileModels) &&
+						other.missileKind == view.missileKind && other.aux[2] == view.aux[2])
+					{
+						++siblings;
+						if (other.watchId < view.watchId) before += other.missileCount;
+					}
+				in.count = std::min(siblings, mm::kMaxRockets) * std::max<int>(view.missileCount, 1);
+				in.count = std::min(in.count, mm::kMaxRockets);
+				in.first = std::min(before, in.count - 1);
 				in.flight = view.missileFlight;
 				mm::Rocket rockets[mm::kMaxRockets];
 				const int n = mm::salvoRockets(in, rockets, mm::kMaxRockets);
@@ -219,11 +230,15 @@ void WeaponBolt::drawPacket (const mc2::render_view::FxPacket& view, const mc2::
 				const glm::vec3 key = glm::normalize(glm::vec3(sun.x, sun.y, std::max(std::fabs(sun.z), 0.5f)));
 				const glm::vec3 up(0.0f, 0.0f, 1.0f);
 
-				// World-space triangles for the depth-tested VFX island (gos_tube_ribbon_enqueue: MC2 world positions, float rgba).
+				// Triangles for the depth-tested VFX island, in RENDER space. The island's compact path swaps MC2 to render itself and
+				// then applies the terrain MVP (the mesh bridge and gosFX packets feed it render space too): MC2 world positions arrive
+				// with height and north swapped, kilometres above the terrain, and the whole salvo is drawn off-screen.
 				static std::vector<float> pos, col, uvs;
 				static std::vector<unsigned short> idx;
 				const auto addVertex = [&](const glm::vec3& p, float r, float g, float b, float a) {
-					pos.insert(pos.end(), {p.x, p.y, p.z});
+					glm::vec3 render;
+					mc2ToRender(render, p);
+					pos.insert(pos.end(), {render.x, render.y, render.z});
 					col.insert(col.end(), {r, g, b, a});
 					uvs.insert(uvs.end(), {0.0f, 0.0f});
 					return static_cast<unsigned short>(pos.size() / 3 - 1);
@@ -240,14 +255,14 @@ void WeaponBolt::drawPacket (const mc2::render_view::FxPacket& view, const mc2::
 						                        idx.data(), static_cast<unsigned>(idx.size()), 0, blend);
 					pos.clear(); col.clear(); uvs.clear(); idx.clear();
 				};
-				// Clip-space xy of a world point: a body shorter than a few pixels is not drawn.
-				const auto clipOf = [&](const glm::vec3& world) {
+				// Screen pixel of a world point, through the camera the classic bolt uses: a body shorter than a few pixels is not drawn.
+				const auto pixelOf = [&](const glm::vec3& world) {
 					glm::vec3 render;
 					mc2ToRender(render, world);
 					Stuff::Vector4D clip;
 					clip.MultiplyPoint(render, eye->getWorldToClip());
-					clip.w = std::max(clip.w, 1e-3f);
-					return glm::vec2(clip.x / clip.w, clip.y / clip.w);
+					const auto c = mc2::beam::cameraClip({clip.x, clip.y, clip.z, clip.w}, eye->getUsePerspective());
+					return mc2::beam::screenPosition(c, eye->getUsePerspective(), {eye->viewMulX, eye->viewMulY}, {eye->viewAddX, eye->viewAddY});
 				};
 
 				// 1) smoke ribbon per rocket: its own earlier path, no stored history. Five vertices across with zero alpha at the
@@ -292,7 +307,7 @@ void WeaponBolt::drawPacket (const mc2::render_view::FxPacket& view, const mc2::
 				for (int r = 0; r < n && room(loaded->mesh.tris.size()); ++r)
 				{
 					const glm::vec3 f = rockets[r].dir;
-					if (glm::length(clipOf(rockets[r].pos + f * half) - clipOf(rockets[r].pos - f * half)) * std::fabs(eye->viewMulY) < 3.0f)
+					if (glm::length(pixelOf(rockets[r].pos + f * half) - pixelOf(rockets[r].pos - f * half)) < 3.0f)
 						continue;
 					glm::vec3 rr = glm::cross(f, up);
 					rr = glm::length(rr) < 1e-4f ? glm::vec3(1.0f, 0.0f, 0.0f) : glm::normalize(rr);
@@ -358,7 +373,7 @@ void WeaponBolt::drawPacket (const mc2::render_view::FxPacket& view, const mc2::
 					}
 				}
 				mmDiagVerts[2] = pos.size() / 3; submit(2);
-				if (n > 0 && g_mmDiagMissile < 40) { ++g_mmDiagMissile; const glm::vec2 c0 = clipOf(rockets[0].pos), c1 = clipOf(rockets[0].pos + rockets[0].dir * half); std::fprintf(stderr, "[MMDIAG] draw n=%d flight=%.2f len=%.2f dia=%.2f tris=%zu verts=%zu,%zu,%zu r0=(%.1f,%.1f,%.1f) clip0=(%.3f,%.3f) px=%.1f scale=%.3f\n", n, in.flight, loaded->mesh.length, loaded->mesh.diameter, loaded->mesh.tris.size() / 3, mmDiagVerts[0], mmDiagVerts[1], mmDiagVerts[2], rockets[0].pos.x, rockets[0].pos.y, rockets[0].pos.z, c0.x, c0.y, glm::length(c1 - c0) * std::fabs(eye->viewMulY), mm::diagScale()); }
+				if (n > 0 && g_mmDiagMissile < 40) { ++g_mmDiagMissile; const glm::vec2 c0 = pixelOf(rockets[0].pos), c1 = pixelOf(rockets[0].pos + rockets[0].dir * half); std::fprintf(stderr, "[MMDIAG] draw n=%d flight=%.2f len=%.2f dia=%.2f tris=%zu verts=%zu,%zu,%zu r0=(%.1f,%.1f,%.1f) px0=(%.0f,%.0f) px=%.1f scale=%.3f\n", n, in.flight, loaded->mesh.length, loaded->mesh.diameter, loaded->mesh.tris.size() / 3, mmDiagVerts[0], mmDiagVerts[1], mmDiagVerts[2], rockets[0].pos.x, rockets[0].pos.y, rockets[0].pos.z, c0.x, c0.y, glm::length(c1 - c0), mm::diagScale()); }
 			}
 		}
 
