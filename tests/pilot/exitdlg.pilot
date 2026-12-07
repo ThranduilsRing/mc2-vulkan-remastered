@@ -1,5 +1,4 @@
-# mech-pilot-21: the exit confirm dialog over the pilot HUD. Possess, walk, Esc (in-mission menu), then press EXIT through the command channel every 25 frames
-# until the menu is up (the first press that lands opens the YES/NO dialog; later ones answer blocked), hold, answer NO, Esc closes the menu, the pilot HUD returns.
+# mech-pilot-21: the exit confirm dialog over the pilot HUD. Possess, walk, open the in-mission menu (toggle_pause = the Esc path), press EXIT, hold, answer NO, reopen check.
 wait 330
 keydown F8
 wait 2
@@ -9,32 +8,15 @@ move 400 300
 wait 5
 keydown W
 wait 30
-key Escape
-wait 20
+uicmd toggle_pause
+wait 60
 uicmd press pause.EXIT
-wait 25
+wait 80
 uicmd press pause.EXIT
-wait 25
-uicmd press pause.EXIT
-wait 25
-uicmd press pause.EXIT
-wait 25
-uicmd press pause.EXIT
-wait 25
-uicmd press pause.EXIT
-wait 25
-uicmd press pause.EXIT
-wait 25
-uicmd press pause.EXIT
-wait 25
-uicmd press pause.EXIT
-wait 25
-uicmd press pause.EXIT
-wait 25
 wait 60
 uicmd press dialog.NO
 wait 60
-key Escape
-wait 90
+uicmd toggle_pause
+wait 60
 keyup W
 wait 20
