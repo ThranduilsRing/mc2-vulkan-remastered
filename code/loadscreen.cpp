@@ -155,6 +155,8 @@ static bool renderMenuFontText( aText& label, int boxX, int boxY, int boxWidth, 
 	return true;
 }
 static LoadScreen* s_loadingScreen = nullptr;
+#include <format>
+static bool g_lsdiagLive = false;   // LSDIAG (temporary)
 
 std::unique_ptr<LoadScreen> LoadScreenWrapper::enterScreen = nullptr;
 std::unique_ptr<LoadScreen> LoadScreenWrapper::exitScreen = nullptr;
@@ -635,7 +637,7 @@ void LoadScreen::init(FitIniFile& file, DWORD neverFlush)
 		// layout. s_loadingScreen is only the last one initialised (the exit screen once changeRes ran): the wrong layout while the
 		// logical screen is still 800 wide.
 		LoadScreen* screen = Environment.screenWidth == 800 ? LoadScreenWrapper::enterScreen.get() : LoadScreenWrapper::exitScreen.get();
-		if (screen) screen->render(0, 0);
+		g_lsdiagLive = true; if (screen) screen->render(0, 0); g_lsdiagLive = false;
 	});
 	
 
@@ -782,6 +784,34 @@ void LoadScreen::render( int x, int y )
 		}
 	}
 	if (!phase.empty()) {
+		{	// LSDIAG (temporary)
+			float csx = 1.f, csy = 1.f, cox = 0.f, coy = 0.f;
+			aObject::getCanvasTransform(csx, csy, cox, coy);
+			std::string sig = std::format("which={} live={} env={}x{} canvas={:.3f},{:.3f},{:.1f},{:.1f} anims={} statics={}",
+				this == LoadScreenWrapper::enterScreen.get() ? "enter" : this == LoadScreenWrapper::exitScreen.get() ? "exit" : "other",
+				g_lsdiagLive ? 1 : 0, Environment.screenWidth, Environment.screenHeight, csx, csy, cox, coy, animObjectsCount, staticCount);
+			auto one = [&](const char* kind, long i, aObject& o, float t, float dx, float dy) {
+				DWORD lw = 0, lh = 0;
+				const bool ok = o.getTextureHandle() && mc2::textures::logicalSize(o.getTextureHandle(), lw, lh);
+				float u0 = 0, v0 = 0, u1 = 0, v1 = 0;
+				o.getUVs(u0, v0, u1, v1);
+				sig += std::format("\n  {}{} xywh={},{},{},{} t={:.2f} d={:.0f},{:.0f} tex={} log={}x{}({}) uvs={} dec={} uv={:.3f},{:.3f},{:.3f},{:.3f} show={}", kind, i,
+					static_cast<long>(o.x()), static_cast<long>(o.y()), static_cast<long>(o.width()), static_cast<long>(o.height()), t, dx, dy,
+					static_cast<unsigned long>(o.getTextureHandle()), lw, lh, ok ? 1 : 0,
+					o.getTextureHandle() ? mc2::textures::uvScale(o.getTextureHandle()) : 0, o.getTextureHandle() && mc2::textures::isDecoded(o.getTextureHandle()) ? 1 : 0,
+					u0, v0, u1, v1, o.isShowing() ? 1 : 0);
+			};
+			for (long i = 0; i < animObjectsCount; i++)
+				one("A", i, animObjects[i], animObjects[i].animInfo.getCurrentTime(), animObjects[i].animInfo.getXDelta(), animObjects[i].animInfo.getYDelta());
+			for (long i = 0; i < staticCount; i++) one("S", i, statics[i], 0.f, 0.f, 0.f);
+			static std::string lastSig;
+			static unsigned frames = 0;
+			++frames;
+			if (sig != lastSig) {
+				lastSig = sig;
+				mc2::fmt::print_out("[LSDIAG] frame={} ms={} phase={} {}\n", frames, mc2::platform::TicksMilliseconds(), phase, sig);
+			}
+		}
 		// Reuse the existing multi-frame loading capture option; captures are actual presented frames.
 		if (mc2::gate::get<"MC2_SCREENSHOT_AT_FRAME">() == -5) {
 			// One frame per distinct status line (plus the first two), so a long load is sampled where its text changes.
