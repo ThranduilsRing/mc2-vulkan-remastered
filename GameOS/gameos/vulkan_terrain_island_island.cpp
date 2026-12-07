@@ -701,9 +701,14 @@ bool init_island(TerrainIsland* s, int w, int h) {
     // from the GL terrain contract (== prop tier1 pipeline). ----
     {
         s->vert = load_spv(s->device, spv_dir() + "terrain_tier1.vert.spv");
-        // TERRAIN-BAKE: the Slang terrain shaders (baked ground detail) are the default; MC2_TERRAIN_SLANG=0, or a missing/unloadable
-        // module, keeps the old GLSL shaders (which still read the old detail taps).
+        // TERRAIN-BAKE: the Slang terrain shaders (baked ground detail) are the default; MC2_TERRAIN_SLANG=0, a device without shaderInt64 (the
+        // Slang sun-VBO load needs it), or a missing/unloadable module keeps the old GLSL shaders (which still read the old detail taps).
+        // A missing baked set needs no pipeline switch: the Slang shader then runs the same old taps (UBO bakedDetail 0).
         bool slang = mc2::gate::get<"MC2_TERRAIN_SLANG">();
+        if (slang && !mc2vk::getOrCreateEngineVulkanContext().shaderInt64Enabled()) {
+            vlog("VK-TERRAIN-BAKE: the device lacks shaderInt64; keeping the GLSL terrain shaders.");
+            slang = false;
+        }
         if (slang) s->frag = load_spv(s->device, spv_dir() + "terrain_tier1_baked.frag.spv");
         if (!s->frag) { slang = false; s->frag = load_spv(s->device, spv_dir() + "terrain_tier1.frag.spv"); }
         if (!s->vert || !s->frag) { setFallback("spv_load_failed"); return false; }
