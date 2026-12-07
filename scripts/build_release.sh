@@ -117,7 +117,7 @@ if [ -n "$PRIOR_ZIPS" ]; then
     LANE_DIR="$(mktemp -d)"
     CAMP_DIR="$LANE_DIR/campaigns"
     py -3.14 "$REPO/scripts/release_incremental.py" lane --prior "$PRIOR_ZIPS" --engine "$DEPLOY" \
-        --lane "$LANE_DIR/lane" --camp "$CAMP_DIR"
+        --lane "$LANE_DIR/lane" --camp "$CAMP_DIR" --prior-commit "${MC2_RELEASE_PRIOR_COMMIT:?set MC2_RELEASE_PRIOR_COMMIT to the commit the previous release was cut from}"
     DEPLOY="$LANE_DIR/lane"
 fi
 if [ -f "$DEPLOY/paks/loose.mc2pak" ]; then
