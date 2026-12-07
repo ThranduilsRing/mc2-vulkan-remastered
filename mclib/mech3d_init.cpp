@@ -761,6 +761,15 @@ void Mech3DAppearance::setPaintScheme (void)
 	{
 		TEXTUREPTR textureData;
 		gos_LockTexture(gosHandle, 0, 0, &textureData);
+		{
+			const DWORD* bmp = textureData.pTexture;
+			const long long bmpN = static_cast<long long>(textureData.Width) * static_cast<long long>(textureData.Height);
+			fprintf(stderr, "[BMTMP] paint-in mech=%s gos=%u %ldx%ld px0=%08x pxm=%08x\n",
+				(mechType && mechType->name) ? mechType->name : "<null>", static_cast<unsigned>(gosHandle),
+				static_cast<long>(textureData.Width), static_cast<long>(textureData.Height),
+				(bmp && bmpN > 0) ? static_cast<unsigned>(bmp[0]) : 0xdeadbeefu,
+				(bmp && bmpN > 0) ? static_cast<unsigned>(bmp[bmpN / 2]) : 0xdeadbeefu);
+		}
 
 		// ENCYCLO-3D-2 diagnostic: is the locked readback real pixels or zeros?
 		// A zeroed lock buffer here means the paint pass writes black back up.
@@ -868,8 +877,15 @@ void Mech3DAppearance::setPaintScheme (void)
 			}
 		}
 
+		fprintf(stderr, "[BMTMP] paint-out mech=%s gos=%u px0=%08x\n",
+			(mechType && mechType->name) ? mechType->name : "<null>", static_cast<unsigned>(gosHandle),
+			(textureData.pTexture && textureData.Width > 0 && textureData.Height > 0) ? static_cast<unsigned>(textureData.pTexture[0]) : 0xdeadbeefu);
 		gos_UnLockTexture(gosHandle);
 	}
+	else
+		fprintf(stderr, "[BMTMP] paint-skip mech=%s asset=%u gos=%u\n",
+			(mechType && mechType->name) ? mechType->name : "<null>",
+			static_cast<unsigned>(mechShape->GetTextureHandle(0)), static_cast<unsigned>(gosHandle));
 }	
 
 DWORD bgrTorgb (DWORD frontRGB)
@@ -1017,7 +1033,8 @@ void Mech3DAppearance::resetPaintScheme (DWORD red, DWORD green, DWORD blue)
 	// KTX2-INFRA-1: accept a BC7 .ktx2 sidecar when the .tga is absent (homogeneous
 	// imported-mech textures ship as .ktx2 only; txmmgr KTX_PRIMARY decodes it). Was
 	// fileExists(textureName) — that skipped -> black mech for .ktx2-only deploys.
-	if (textureOrKtxSidecarExists(textureName))
+	const bool bmTmpExists = textureOrKtxSidecarExists(textureName);
+	if (bmTmpExists)
 	{
 		// gosHint_MipmapFilter0: opt this texture into GL mipmap+trilinear
 		// via gosTexture::createHardwareTexture. Full mip chain is
@@ -1055,6 +1072,9 @@ void Mech3DAppearance::resetPaintScheme (DWORD red, DWORD green, DWORD blue)
 			psRed = red;
 			psGreen = green;
 			psBlue = blue;
+			fprintf(stderr, "[BMTMP] reset mech=%s txm=%s tex=%s exists=%d lod=%ld handle=%u paint=%u inst=1\n",
+				(mechType && mechType->name) ? mechType->name : "<null>", txmName, textureName, bmTmpExists ? 1 : 0,
+				static_cast<long>(currentLOD), static_cast<unsigned>(localTextureHandle), static_cast<unsigned>(paintInstance));
 			return;
 		}
 	}
@@ -1068,5 +1088,8 @@ void Mech3DAppearance::resetPaintScheme (DWORD red, DWORD green, DWORD blue)
 			rightArm->SetTextureHandle(0,0xffffffff);
 	}
 	
+	fprintf(stderr, "[BMTMP] reset mech=%s txm=%s tex=%s exists=%d lod=%ld handle=%u paint=%u inst=0\n",
+		(mechType && mechType->name) ? mechType->name : "<null>", txmName, textureName, bmTmpExists ? 1 : 0,
+		static_cast<long>(currentLOD), static_cast<unsigned>(localTextureHandle), static_cast<unsigned>(paintInstance));
 	setPaintScheme(red,green,blue);
 }

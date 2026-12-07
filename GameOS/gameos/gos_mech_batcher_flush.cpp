@@ -486,6 +486,15 @@ void gpuMechPrewarmTextureSlot(uint32_t slot) {
     if (const DWORD handle = mc2::textures::sourceId(slot)) gos_GetMaterialTextureId(handle);
 }
 
+static void bmTmpRun(uint32_t slot, DWORD handle, uint64_t id) {
+    static std::unordered_map<uint32_t, std::pair<DWORD, uint64_t>> last;
+    auto& prev = last[slot];
+    if (prev.first != handle || prev.second != id) {
+        prev = {handle, id};
+        fprintf(stderr, "[BMTMP] run slot=%u gos=%u id=%llu\n", static_cast<unsigned>(slot), static_cast<unsigned>(handle), static_cast<unsigned long long>(id));
+    }
+}
+
 // One run per draw call, with the LIVE slot-0 paint texture (and the per-type AO / normal maps) resolved this frame.
 void MechFlushFrame::collectRuns() {
     static MechRunCache<DrawCall> cache;
@@ -495,7 +504,9 @@ void MechFlushFrame::collectRuns() {
         const uint64_t inputs = (static_cast<uint64_t>(s_vkMechGeomGen) << 1) | (mc2::textures::ready() ? 1u : 0u);
         changed = cache.update(std::span<const DrawCall>(drawCalls), inputs, [](uint32_t slot) {
             const DWORD handle = slot != UINT32_MAX && mc2::textures::ready() ? mc2::textures::sourceId(slot) : 0u;
-            return gos_GetMaterialTextureId(handle);
+            const uint64_t id = gos_GetMaterialTextureId(handle);
+            bmTmpRun(slot, handle, id);
+            return id;
         });
     }
     if (!changed && !s_vkMechRunSnapshot.empty()) {
