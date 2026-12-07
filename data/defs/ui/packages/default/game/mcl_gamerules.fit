@@ -1,4 +1,5 @@
-// Game Rules dialog page (hand-authored, defs-only: no legacy FIT). Rows 0..10 are filled at runtime from the
+// Game Rules dialog page (hand-authored, defs-only: no legacy FIT). Rows are filled at runtime by code/gamerulesdialog.cpp from
+// mc2::rules::kRuleOfRow (code/game_rules.h: the descriptor rules, the AI level under AI, the AMMUNITION preference); this file holds the frame.
 // mc2::rules::kRules descriptor table by code/gamerulesdialog.cpp (labels, values and visibility); this file only holds the frame.
 
 GuiPage {
@@ -1007,6 +1008,100 @@ GuiButton {
     legacyAnimateText = false
 }
 
+// Rows 12 and 13 (defs-only additions, player 12-06): row 12 is the last descriptor rule (Combat Movement), row 13 the AMMUNITION row
+// that edits the UnlimitedAmmo preference. Neither is ever a slider, so they have no slider / value element.
+GuiText {
+    key = "game.mcl_gamerules.text.row12"
+    pageKey = "game.mcl_gamerules"
+    role = "text"
+    layer = "text"
+    rect = "130,432,290,32"
+    controlRect = "130,432,290,32"
+    textRect = "130,439,290,25"
+    visibleText = "RULE 12"
+    font = "Agency Regular"
+    fontSize = 17
+    textAlign = "left"
+    textAnchor = "left"
+    wrapText = false
+    colorArgb = "0xffc66600"
+    legacyColor = 0
+    outline = "FALSE"
+}
+
+GuiButton {
+    key = "game.mcl_gamerules.button.row12"
+    pageKey = "game.mcl_gamerules"
+    role = "button"
+    layer = "control"
+    rect = "440,432,230,32"
+    controlRect = "440,432,230,32"
+    hitRect = "440,432,230,32"
+    textRect = "440,432,230,32"
+    visibleText = "-"
+    legacyId = 112
+    font = "Agency Regular"
+    fontSize = 17
+    textAlign = "center"
+    textAnchor = "center"
+    wrapText = false
+    normalTextColorArgb = "0xff5C96C2"
+    colorArgb = "0xff5C96C2"
+    pressedTextColorArgb = "0xffffffff"
+    highlightTextColorArgb = "0xffffffff"
+    disabledTextColorArgb = "0xff373737"
+    fillColorArgb = "0xff101c28"
+    borderColorArgb = "0xff005392"
+    legacyAnimateBmp = false
+    legacyAnimateText = false
+}
+
+GuiText {
+    key = "game.mcl_gamerules.text.row13"
+    pageKey = "game.mcl_gamerules"
+    role = "text"
+    layer = "text"
+    rect = "130,468,290,32"
+    controlRect = "130,468,290,32"
+    textRect = "130,475,290,25"
+    visibleText = "RULE 13"
+    font = "Agency Regular"
+    fontSize = 17
+    textAlign = "left"
+    textAnchor = "left"
+    wrapText = false
+    colorArgb = "0xffc66600"
+    legacyColor = 0
+    outline = "FALSE"
+}
+
+GuiButton {
+    key = "game.mcl_gamerules.button.row13"
+    pageKey = "game.mcl_gamerules"
+    role = "button"
+    layer = "control"
+    rect = "440,468,230,32"
+    controlRect = "440,468,230,32"
+    hitRect = "440,468,230,32"
+    textRect = "440,468,230,32"
+    visibleText = "-"
+    legacyId = 113
+    font = "Agency Regular"
+    fontSize = 17
+    textAlign = "center"
+    textAnchor = "center"
+    wrapText = false
+    normalTextColorArgb = "0xff5C96C2"
+    colorArgb = "0xff5C96C2"
+    pressedTextColorArgb = "0xffffffff"
+    highlightTextColorArgb = "0xffffffff"
+    disabledTextColorArgb = "0xff373737"
+    fillColorArgb = "0xff101c28"
+    borderColorArgb = "0xff005392"
+    legacyAnimateBmp = false
+    legacyAnimateText = false
+}
+
 GuiText {
     key = "game.mcl_gamerules.text.description"
     pageKey = "game.mcl_gamerules"
@@ -1029,10 +1124,10 @@ GuiButton {
     pageKey = "game.mcl_gamerules"
     role = "button"
     layer = "control"
-    rect = "300,324,60,32"
-    controlRect = "300,324,60,32"
-    hitRect = "300,324,60,32"
-    textRect = "300,324,60,32"
+    rect = "270,324,110,32"
+    controlRect = "270,324,110,32"
+    hitRect = "270,324,110,32"
+    textRect = "270,324,110,32"
     visibleText = "-"
     legacyId = 120
     font = "Agency Regular"
@@ -1056,10 +1151,10 @@ GuiButton {
     pageKey = "game.mcl_gamerules"
     role = "button"
     layer = "control"
-    rect = "364,324,60,32"
-    controlRect = "364,324,60,32"
-    hitRect = "364,324,60,32"
-    textRect = "364,324,60,32"
+    rect = "386,324,70,32"
+    controlRect = "386,324,70,32"
+    hitRect = "386,324,70,32"
+    textRect = "386,324,70,32"
     visibleText = "-"
     legacyId = 121
     font = "Agency Regular"
@@ -1083,10 +1178,10 @@ GuiButton {
     pageKey = "game.mcl_gamerules"
     role = "button"
     layer = "control"
-    rect = "428,324,242,32"
-    controlRect = "428,324,242,32"
-    hitRect = "428,324,242,32"
-    textRect = "428,324,242,32"
+    rect = "462,324,208,32"
+    controlRect = "462,324,208,32"
+    hitRect = "462,324,208,32"
+    textRect = "462,324,208,32"
     visibleText = "-"
     legacyId = 122
     font = "Agency Regular"
@@ -1110,10 +1205,10 @@ GuiButton {
     pageKey = "game.mcl_gamerules"
     role = "button"
     layer = "control"
-    rect = "428,356,242,28"
-    controlRect = "428,356,242,28"
-    hitRect = "428,356,242,28"
-    textRect = "428,356,242,28"
+    rect = "440,392,230,28"
+    controlRect = "440,392,230,28"
+    hitRect = "440,392,230,28"
+    textRect = "440,392,230,28"
     visibleText = "-"
     legacyId = 123
     font = "Agency Regular"
@@ -1137,10 +1232,10 @@ GuiButton {
     pageKey = "game.mcl_gamerules"
     role = "button"
     layer = "control"
-    rect = "428,384,242,28"
-    controlRect = "428,384,242,28"
-    hitRect = "428,384,242,28"
-    textRect = "428,384,242,28"
+    rect = "440,420,230,28"
+    controlRect = "440,420,230,28"
+    hitRect = "440,420,230,28"
+    textRect = "440,420,230,28"
     visibleText = "-"
     legacyId = 124
     font = "Agency Regular"
@@ -1164,10 +1259,10 @@ GuiButton {
     pageKey = "game.mcl_gamerules"
     role = "button"
     layer = "control"
-    rect = "428,412,242,28"
-    controlRect = "428,412,242,28"
-    hitRect = "428,412,242,28"
-    textRect = "428,412,242,28"
+    rect = "440,448,230,28"
+    controlRect = "440,448,230,28"
+    hitRect = "440,448,230,28"
+    textRect = "440,448,230,28"
     visibleText = "-"
     legacyId = 125
     font = "Agency Regular"
@@ -1191,10 +1286,10 @@ GuiButton {
     pageKey = "game.mcl_gamerules"
     role = "button"
     layer = "control"
-    rect = "428,440,242,28"
-    controlRect = "428,440,242,28"
-    hitRect = "428,440,242,28"
-    textRect = "428,440,242,28"
+    rect = "440,476,230,28"
+    controlRect = "440,476,230,28"
+    hitRect = "440,476,230,28"
+    textRect = "440,476,230,28"
     visibleText = "-"
     legacyId = 126
     font = "Agency Regular"

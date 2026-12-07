@@ -30,7 +30,7 @@ def test_lane_keeps_previous_content_swaps_the_build_and_drops_trees_and_generat
         "data/model_overrides/models.json": b"{}", "data/model_overrides/tree/tree.glb": b"glb",
         "INSTALL.txt": b"old guide", "paks/loose.mc2pak": b"old pak", "paks/sound.mc2pak": b"sound"})
     make_zip(prior / "mc2-campaigns-pt1.zip", {"mods/c/mod.json": b"{}", "mods/.release-campaigns.json": b"{}"})
-    inc.cmd_lane(type("A", (), {"prior": prior, "engine": engine, "lane": tmp_path / "lane", "camp": tmp_path / "camp"}))
+    inc.cmd_lane(type("A", (), {"prior": prior, "engine": engine, "lane": tmp_path / "lane", "camp": tmp_path / "camp", "prior_commit": "HEAD"}))
     lane = tmp_path / "lane"
     assert (lane / "mc2.exe").read_bytes() == b"new"
     assert (lane / "crashpad_handler.exe").read_bytes() == b"new-crash"
@@ -210,3 +210,39 @@ def test_pinned_sums_report_drift_and_ignore_unpinned_names(tmp_path):
     assert inc.check_expected_sums(out, pin) == ["mc2-campaigns-pt1.zip: pinned dd44, cut cc33"]
     pin.write_text("aa11 *mc2-base-pt1.zip\n")
     assert inc.check_expected_sums(out, pin) == []
+
+
+def test_repo_data_changed_since_the_previous_release_is_overlaid_unchanged_is_not_deleted_is_removed(tmp_path):
+    import subprocess
+    repo, lane = tmp_path / "repo", tmp_path / "lane"
+
+    def git(*args):
+        subprocess.run(["git", "-C", str(repo), "-c", "user.name=t", "-c", "user.email=t@t", *args], check=True, capture_output=True)
+
+    (repo / "data/ui").mkdir(parents=True)
+    for name, text in (("changed.fit", "old"), ("same.fit", "same"), ("gone.fit", "gone")):
+        (repo / "data/ui" / name).write_text(text)
+    git("init", "-q")
+    git("add", "-A")
+    git("commit", "-q", "-m", "prior")
+    prior = subprocess.run(["git", "-C", str(repo), "rev-parse", "HEAD"], check=True, capture_output=True, text=True).stdout.strip()
+    (repo / "data/ui/changed.fit").write_text("new")
+    (repo / "data/ui/added.fit").write_text("added")
+    (repo / "data/ui/gone.fit").unlink()
+    git("add", "-A")
+    git("commit", "-q", "-m", "release")
+    (lane / "data/ui").mkdir(parents=True)
+    for name, text in (("changed.fit", "old"), ("same.fit", "prior-copy"), ("gone.fit", "gone")):
+        (lane / "data/ui" / name).write_text(text)
+    changed, deleted = inc.repo_data_changes(repo, prior)
+    assert changed == ["data/ui/added.fit", "data/ui/changed.fit"] and deleted == ["data/ui/gone.fit"]
+    inc.overlay_repo_data(lane, repo, changed, deleted)
+    assert (lane / "data/ui/changed.fit").read_text() == "new" and (lane / "data/ui/added.fit").read_text() == "added"
+    assert (lane / "data/ui/same.fit").read_text() == "prior-copy"
+    assert not (lane / "data/ui/gone.fit").exists()
+
+
+def test_an_overlaid_file_missing_from_the_worktree_fails_the_cut(tmp_path):
+    import pytest
+    with pytest.raises(SystemExit):
+        inc.overlay_repo_data(tmp_path / "lane", tmp_path / "repo", ["data/x.fit"], [])
