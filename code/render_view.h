@@ -58,9 +58,11 @@ struct BoltDraw {
     float startUV = 0, uvRepeat = 0, unitLength = 0;
     uint32_t frontRGB = 0, middleRGB = 0, backRGB = 0, midEdgeRGB = 0;
     uint32_t gosTextureHandle = 0xffffffff, mcTextureHandle = 0xffffffff;
+    uint32_t beamPayload = 0;   // beam_vfx.h: procedural-beam profile/phase/period; 0 = classic textured ribbon
     uint8_t boltAlpha = 0, edgeAlpha = 0;
     bool isBeam = false;
     bool energyLight = false;
+    bool ppcArcs = false;   // PPC / ER PPC (effects.csv ppc_trail): the dev look adds lightning arcs (GameOS/gameos/ppc_arcs.h)
     float lightRemaining = 0;
     float impactLightRemaining = 0;
 };

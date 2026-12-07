@@ -183,6 +183,7 @@ add_executable(mc2_tests
     test_frame_ring.cpp  # the Vulkan frame ring offset arithmetic: slots, alignment, growth sizing (offline)
     test_record_pools.cpp  # parallel command recording lanes: per-thread pools, canonical merge order, slot restart (offline)
     test_vfx_draw_plan.cpp  # VFX island draw packing: equal-state merge, additive runs sorted, alpha order kept
+    test_beam_vfx.cpp  # procedural laser beam: sprite-name profile ids, flag packing, soft-cap geometry, thin-ribbon widening
     test_readback.cpp  # the Vulkan readback ring: ticket, tag and generation checks, wrong-tag negative control (offline)
     test_light_pool_culling.cpp
     test_cpu_run_cache.cpp
