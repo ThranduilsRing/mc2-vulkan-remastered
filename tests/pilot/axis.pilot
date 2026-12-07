@@ -1,0 +1,39 @@
+# Sign/rate check: possess, hold D (legs turn right) 30 frames, then move the pointer right in steps (torso should turn right too).
+wait 330
+keydown F8
+wait 2
+keyup F8
+wait 20
+move 300 300
+wait 5
+move 300 300
+wait 30
+keydown D
+wait 30
+keyup D
+wait 40
+move 310 300
+wait 1
+move 320 300
+wait 1
+move 330 300
+wait 1
+move 340 300
+wait 1
+move 350 300
+wait 1
+move 360 300
+wait 1
+move 370 300
+wait 1
+move 380 300
+wait 1
+move 390 300
+wait 1
+move 400 300
+wait 1
+move 410 300
+wait 1
+move 420 300
+wait 1
+wait 60

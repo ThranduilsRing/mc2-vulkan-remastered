@@ -9,6 +9,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts"))
 
+import console_child  # noqa: E402
 import release_incremental as inc  # noqa: E402
 
 
@@ -217,7 +218,8 @@ def test_repo_data_changed_since_the_previous_release_is_overlaid_unchanged_is_n
     repo, lane = tmp_path / "repo", tmp_path / "lane"
 
     def git(*args):
-        subprocess.run(["git", "-C", str(repo), "-c", "user.name=t", "-c", "user.email=t@t", *args], check=True, capture_output=True)
+        return console_child.run_console(subprocess.check_output,
+            ["git", "-C", str(repo), "-c", "user.name=t", "-c", "user.email=t@t", *args])
 
     (repo / "data/ui").mkdir(parents=True)
     for name, text in (("changed.fit", "old"), ("same.fit", "same"), ("gone.fit", "gone")):
@@ -225,7 +227,7 @@ def test_repo_data_changed_since_the_previous_release_is_overlaid_unchanged_is_n
     git("init", "-q")
     git("add", "-A")
     git("commit", "-q", "-m", "prior")
-    prior = subprocess.run(["git", "-C", str(repo), "rev-parse", "HEAD"], check=True, capture_output=True, text=True).stdout.strip()
+    prior = git("rev-parse", "HEAD").decode("ascii").strip()
     (repo / "data/ui/changed.fit").write_text("new")
     (repo / "data/ui/added.fit").write_text("added")
     (repo / "data/ui/gone.fit").unlink()

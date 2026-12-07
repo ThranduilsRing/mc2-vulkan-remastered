@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <atomic>
 #include "command_replay.h"
+#include "pilot_drive.h"
 #include "net/runtime.h"
 // Mission: the per-frame Mission::update with its MC2_MISSION_SPLIT timing, mover bridge, soak hooks and coherence audit.
 #include "runtime_observation_scope.h"
@@ -1190,6 +1191,7 @@ bool Mission::updatePass(bool tickMode, bool runFrame, bool runSim, bool advance
 	{
 		frameLen();
 		updateDevHotkeys();
+		mc2::pilot::sampleFrameInput();
 	}
 	if (runSim)
 	{
@@ -1218,6 +1220,7 @@ bool Mission::updatePass(bool tickMode, bool runFrame, bool runSim, bool advance
 	if (runSim)
 	{
 		simLength();
+		mc2::pilot::simTickBegin();
 		updateObjectManager();
 		updateSimSystems();
 

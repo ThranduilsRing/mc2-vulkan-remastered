@@ -1,0 +1,46 @@
+# Pitch range: possess, centered chase (F7), look far down, look far up, then cockpit (F7) far down and far up.
+wait 330
+keydown F8
+wait 2
+keyup F8
+wait 20
+move 400 300
+wait 5
+keydown F7
+wait 2
+keyup F7
+wait 10
+move 400 400
+wait 3
+move 400 560
+wait 3
+move 400 700
+wait 40
+move 400 500
+wait 3
+move 400 300
+wait 3
+move 400 100
+wait 3
+move 400 0
+wait 40
+keydown F7
+wait 2
+keyup F7
+wait 10
+move 400 100
+wait 3
+move 400 300
+wait 3
+move 400 500
+wait 3
+move 400 700
+wait 40
+move 400 500
+wait 3
+move 400 300
+wait 3
+move 400 100
+wait 3
+move 400 0
+wait 60

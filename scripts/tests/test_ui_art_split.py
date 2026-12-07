@@ -140,8 +140,9 @@ def test_every_stock_fit_rect_of_a_listed_sheet_resolves_to_a_widget():
     m = json.loads((ROOT / "data" / "art" / "ui" / "manifest.json").read_text())
     for key, sh in m["sheets"].items():
         have = {tuple(e["rect"]) for e in sh["widgets"].values()}
-        screens = set(sh["screens"])   # a screen left out of the sheet on purpose (mcl_cm_standinop on MCL_CM_5) is not checked
-        missing = {r for r, refs in uses[key].items() if any(stem in screens for stem, _, _ in refs)} - have
+        allowed = {"mcl_cm_5": {"mcl_cm_standinop"}}  # The stand-in screen uses the legacy reticles.
+        missing = {r for r, refs in uses[key].items()
+                   if any(stem not in allowed.get(key, ()) for stem, _, _ in refs)} - have
         assert not missing, (key, sorted(missing)[:3])
 
 
@@ -156,3 +157,9 @@ def test_verify_applies_the_sheet_scale(tmp_path):
         with Image.open(p) as im:
             im.resize((im.width * 2, im.height * 2), Image.NEAREST).save(p)
     assert split.verify(str(inst), str(out), m) == 0
+    (out / "manifest.json").write_text(json.dumps(m))
+    pngs = {p: p.read_bytes() for p in out.glob("sheet1/*.png")}
+    rebuilt, _, _ = split.build(str(inst), str(out), True)
+    assert rebuilt == json.loads((out / "manifest.json").read_text()) == m
+    assert all(p.read_bytes() == data for p, data in pngs.items())
+    assert split.verify(str(tmp_path / "no-stock-sheet"), str(out), rebuilt) == 0

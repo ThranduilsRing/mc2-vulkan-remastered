@@ -1,0 +1,13 @@
+wait 330
+keydown F8
+wait 2
+keyup F8
+wait 20
+move 400 300
+wait 5
+move 400 280
+wait 10
+keydown R
+wait 2
+keyup R
+wait 100

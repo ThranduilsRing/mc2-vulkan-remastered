@@ -1679,11 +1679,11 @@ def archive_prior_verdict(proof):
     return target
 
 
-def write_verdict(paths, *, head, branch, verdict, steps, skipped, artifacts, timings, cleanup_errors, tier=0):
+def write_verdict(paths, *, head, branch, verdict, steps, skipped, artifacts, timings, cleanup_errors, tier=0, window=None):
     """The durable structured verdict (schema 1). Written atomically; written BEFORE cleanup and again after it with the same verdict."""
     reasons = {n: e["MC2_GATE_SKIP_REASON"] for n, _, e in steps if e.get("MC2_GATE_SKIP_REASON")}
     reasons.update({n: r["status"][len("SKIP: "):] for n, r in ROW_RESULTS.items() if r["status"].startswith("SKIP: ")})
-    data = dict(schema=1, head=head, branch=branch, tier=tier, verdict=verdict, complete=verdict == "PASS",
+    data = dict(schema=1, head=head, branch=branch, window=window, tier=tier, verdict=verdict, complete=verdict == "PASS",
                 wall_s=round(timings.get("wall", 0.0), 1),
                 host_lease_wait_s=round(timings.get("host_lease_wait", 0.0), 1),
                 stage_reasons={n: e.get("MC2_GATE_REASON", "scheduled tier") for n, _, e in steps},
@@ -2523,19 +2523,11 @@ class Tee:
         self.log.flush()
 
 
-def window_arg(text):
-    """argparse type: a window name like 138f -> 138 (leading digits)."""
-    m = re.match(r"\d+", text or "")
-    if not m:
-        raise argparse.ArgumentTypeError(f"window {text!r} has no leading digits (use 138 or 138f)")
-    return int(m.group())
-
-
 def build_parser():
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--base", help="pre-window ancestor commit (required unless a verified window records it)")
     ap.add_argument("--preflight", action="store_true", help="offline input checks only; no leases, copies or launches")
-    ap.add_argument("--window", type=window_arg, help="merge-window name (138 or 138f; the leading digits are the number)")
+    ap.add_argument("--window", help="merge-window name (e.g. 1118a or rel-012-b)")
     ap.add_argument("--full", action="store_true", help="all domains; orchestrator runs at least daily")
     ap.add_argument("--nightly", action="store_true", help="implies --full; adds determinism (all maps), saveload (all maps) and player-path to the per-merge set")
     ap.add_argument("--weekly", action="store_true", help="implies --nightly; adds mods and video-decode")
@@ -2543,10 +2535,11 @@ def build_parser():
     ap.add_argument("--clean-output", action="store_true", help="with --preflight --resume, remove only failed determinism output; preserve receipts and passing evidence")
     ap.add_argument("--farm-determinism", action=argparse.BooleanOptionalAction, default=False, help="offer determinism to the farm (default OFF; --no-farm-determinism keeps it local); an unreachable farm or a job no live worker claims within the probe window runs on this PC, and each row logs its host")
     ap.add_argument("--publish", action="store_true", help="after viewing the montage: deploy the verified build to v0.4 (needs a complete green gate for HEAD)")
-    ap.add_argument("--keep-candidate", action="store_true", help="leave the deployed candidate (with MechCommanderOmnitech + mco-compat mods) at G:/mc2-installs/merge-gate-candidate for campaign walks; --publish or --drop-candidate removes it")  # drive-path: ok PC path in user-facing help
+    candidate = ap.add_mutually_exclusive_group()
+    candidate.add_argument("--keep-candidate", action="store_true", help="leave the deployed candidate (with MechCommanderOmnitech + mco-compat mods) at G:/mc2-installs/merge-gate-candidate for campaign walks; --publish or --drop-candidate removes it")  # drive-path: ok PC path in user-facing help
     ap.add_argument("--drop-candidate", action="store_true", help="remove the kept candidate install and exit")
     ap.add_argument("--declared-view", action="append", default=[], help="NAME[=maxMAD]: bookmark whose pixels are expected to change; flagged only above maxMAD (default 0.5) and still needs a numeric row")
-    ap.add_argument("--install", type=Path, help="explicit lane-owned G:/mc2-installs target for a real rehearsal")  # drive-path: ok PC path in user-facing help
+    candidate.add_argument("--install", type=Path, help="explicit lane-owned G:/mc2-installs target for a real rehearsal (retained in place)")  # drive-path: ok PC path in user-facing help
     ap.add_argument("--dry-run", action="store_true", help="print commands only; no builds, deploys, or game launches")
     ap.add_argument("--capture-before-runs", type=int, default=1,
                     help="pre-deploy capture sweeps; extra runs are compared with the first to measure noise")
@@ -2687,7 +2680,9 @@ def main(argv=None):
         # Revoke first, then execute (p31): a crash before the final verdict must not leave an older green publishable.
         record_isolated_verdict(head, "RUNNING")
     match = re.search(r'merge-?(\d+)(?:\D|$)', str(proof))
-    window_number = args.window or (int(match[1]) if match else None)
+    window_name = args.window or (match[1] if match else None)
+    leading_digits = re.match(r"\d+", window_name or "")
+    window_number = int(leading_digits[0]) if leading_digits else None
     window = {}
     try:
         window = json.loads((ROOT / "build64-ninja/merge-window.json").read_text())
@@ -2799,7 +2794,7 @@ def main(argv=None):
                 execute_gate = execute_window
                 if args.install:
                     scheduling["install"] = args.install
-                if args.keep_candidate and not args.install:
+                if args.keep_candidate:
                     scheduling["keep_candidate"] = True
                 exe = ROOT / "build64-ninja/mc2.exe"
                 artifacts = dict(exe=str(exe), exe_sha256=gate_reuse._file_sha(exe) if exe.is_file() else None,
@@ -2817,7 +2812,7 @@ def main(argv=None):
                     if not args.dry_run:
                         write_verdict(verdict_paths, head=head, branch=git("branch", "--show-current"), verdict=v, steps=steps,
                                       skipped=s, artifacts=artifacts, timings=TIMINGS, cleanup_errors=CLEANUP_ERRORS,
-                                      tier=2 if args.weekly else 1 if args.nightly else 0)
+                                      tier=2 if args.weekly else 1 if args.nightly else 0, window=window_name)
                     return v
                 if execute_gate is execute_window:
                     scheduling["on_result"] = durable

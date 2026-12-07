@@ -1,4 +1,5 @@
 """Execute both production static allocation paths with a returning fatal callback."""
+import shutil
 import subprocess
 from pathlib import Path
 
@@ -10,6 +11,7 @@ ROOT = Path(__file__).resolve().parents[2]
 
 
 @pytest.mark.parametrize('method', ['init', 'read'])
+@pytest.mark.skipif(shutil.which("clang++") is None, reason="the C++ probe requires clang++")
 def test_static_allocation_refusal_never_reads_null(tmp_path, method):
     source = (ROOT / 'mclib/ablenv.cpp').read_text()
     start = source.index('long ABLModule::init' if method == 'init' else 'void ABLModule::read')
@@ -89,6 +91,7 @@ int main() {
     assert result.returncode == 0, result.stderr
 
 
+@pytest.mark.skipif(shutil.which("clang++") is None, reason="the C++ probe requires clang++")
 def test_returning_fatal_callback_always_unwinds(tmp_path):
     source = (ROOT / 'mclib/ablerr.cpp').read_text()
     start = source.index('void ABL_Fatal (')

@@ -10,6 +10,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 
 from scripts import deploy_payload as dp  # noqa: E402
+import seed_parity  # noqa: E402
 
 
 def fake_install(root: Path) -> Path:
@@ -19,6 +20,45 @@ def fake_install(root: Path) -> Path:
         p.parent.mkdir(parents=True, exist_ok=True)
         p.write_bytes(b"x")
     return root
+
+
+@pytest.mark.parametrize("flag", [[], ["--warm-after"]])
+def test_warm_after_opt_in_runs_after_lease_release(tmp_path, monkeypatch, capsys, flag):
+    events = []
+    monkeypatch.setattr(sys, "argv", ["deploy_payload.py", str(tmp_path), "--allow-new-target",
+                                     "--source-root", str(tmp_path), *flag])
+    monkeypatch.setattr(dp, "sweep_deploy_packs", lambda: None)
+    monkeypatch.setattr(dp, "check_locks", lambda *args: None)
+    monkeypatch.setattr(dp, "take_folder_lease", lambda *args: True)
+    monkeypatch.setattr(dp, "release_folder_lease", lambda *args: events.append("release"))
+    monkeypatch.setattr(dp, "run_deploy", lambda *args: events.append("deploy"))
+    monkeypatch.setattr(seed_parity, "after_v04_deploy", lambda *args: None)
+
+    def warm(command, **kwargs):
+        assert Path(command[-2]).name == "pipeline_warm.py"
+        assert Path(command[-1]) == tmp_path
+        assert kwargs["check"]
+        events.append("warm")
+
+    monkeypatch.setattr(dp.subprocess, "run", warm)
+    dp.main()
+    assert events == ["deploy", "release"] + (["warm"] if flag else [])
+    lines = [line for line in capsys.readouterr().out.splitlines() if "Pipeline cache:" in line]
+    assert len(lines) == 1 and ("skipped" in lines[0]) == (not flag)
+
+
+@pytest.mark.parametrize("name,message", [
+    ("owner-test-fake", "Only the orchestrator"),
+    ("mc2-win64-v0.4c", "golden install is never a deploy target"),
+])
+def test_protected_targets_refused_without_allow_new_target(tmp_path, monkeypatch, capsys, name, message):
+    target = tmp_path / name
+    target.mkdir()
+    monkeypatch.setattr(sys, "argv", ["deploy_payload.py", str(target), "--source-root", str(tmp_path)])
+    monkeypatch.setattr(dp, "sweep_deploy_packs", lambda: None)
+    with pytest.raises(SystemExit):
+        dp.main()
+    assert message in capsys.readouterr().err
 
 
 def test_bootstrap_copies_base_once(tmp_path):

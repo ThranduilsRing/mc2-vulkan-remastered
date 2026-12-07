@@ -888,8 +888,9 @@ TEST_CASE("block array fallback: a device without BC gets every layer of every m
             image.pixels.insert(image.pixels.end(), b.begin(), b.end());
         }
     }
-    RenderCore::KtxImage out;
-    REQUIRE(mc2tex::decodeBlockArrayToRgba8(image, 2, out));
+    const auto decoded = mc2tex::decodeBlockArrayToRgba8(image, 2);
+    REQUIRE(decoded.has_value());
+    const auto& out = *decoded;
     CHECK(out.vkFormat == 37);
     CHECK(out.mipByteOffsets == std::vector<size_t>{0, 4u * 4u * 4u * 2u});
     CHECK(out.pixels.size() == 4u * 4u * 4u * 2u + 2u * 2u * 4u * 2u);
@@ -898,9 +899,9 @@ TEST_CASE("block array fallback: a device without BC gets every layer of every m
     CHECK((out.pixels[layer1] < 40 && out.pixels[layer1 + 2] > 200));        // layer 1, mip 0: blue
     CHECK((out.pixels[mip1] > 200 && out.pixels[mip1 + 2] < 40));            // layer 0, mip 1
     CHECK((out.pixels[mip1layer1] < 40 && out.pixels[mip1layer1 + 2] > 200));  // layer 1, mip 1
-    CHECK_FALSE(mc2tex::decodeBlockArrayToRgba8(image, 3, out));              // blocks do not cover a third layer
+    CHECK_FALSE(mc2tex::decodeBlockArrayToRgba8(image, 3).has_value());        // blocks do not cover a third layer
     image.vkFormat = 143;
-    CHECK_FALSE(mc2tex::decodeBlockArrayToRgba8(image, 2, out));              // BC6H has no RGBA8 form
+    CHECK_FALSE(mc2tex::decodeBlockArrayToRgba8(image, 2).has_value());        // BC6H has no RGBA8 form
 }
 
 TEST_CASE("BC7 array from cooked chains: authored mips go through, members sit upper-left, nothing is decoded") {
