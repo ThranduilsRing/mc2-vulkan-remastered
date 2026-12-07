@@ -80,4 +80,9 @@ inline float hudRenderedBandTop(float sh, float s) { return sh + (sh * 0.60f - s
 // True when the scale changes anything (1.0 leaves the HUD untouched).
 inline bool hudScaleActive(float s) { return s < 0.999f || s > 1.001f; }
 
+// Loading can still draw the front end after the mission has enabled HUD scaling.
+inline bool hudFrameUsesMissionScale(bool missionHud, bool frontEnd, float scale) {
+    return missionHud && !frontEnd && hudScaleActive(scale);
+}
+
 } // namespace mc2
