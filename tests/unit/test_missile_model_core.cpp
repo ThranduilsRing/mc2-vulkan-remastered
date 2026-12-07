@@ -103,3 +103,21 @@ TEST_CASE("missile model: the bolts of one salvo ripple as one") {
     CHECK(mm::salvoRockets(in, r, mm::kMaxRockets) == 1); CHECK(glm::length(r[0].pos - in.target) < 0.5f);
     in.first = 9; CHECK(mm::salvoRockets(in, r, mm::kMaxRockets) == 1);   // a stale index cannot run past the salvo
 }
+
+TEST_CASE("missile model: the smoke trail is stateless: each puff is born where the rocket passed, stays there, widens and fades") {
+    mm::SalvoInput in; in.seed = 3; in.launch = {0, 0, 10}; in.target = {600, 0, 10}; in.count = 5; in.flight = 4.0f; in.current = {300, 0, 10};
+    mm::Rocket r[mm::kMaxRockets]; mm::Puff p[mm::kMaxPuffs], q[mm::kMaxPuffs];
+    mm::salvoRockets(in, r, mm::kMaxRockets);
+    const int a = mm::trailPuffs(in, r[0], 1.0f, 1.4f, p, mm::kMaxPuffs), b = mm::trailPuffs(in, r[0], 1.2f, 1.4f, q, mm::kMaxPuffs);
+    CHECK(a == 29); CHECK(b == a + 6);                      // newest first: one every kPuffSeconds
+    for (int k = 0; k < a; ++k) {
+        CHECK(q[k + 6].pos == p[k].pos);                    // left where the rocket passed it
+        CHECK(q[k + 6].radius >= p[k].radius); CHECK(q[k + 6].alpha < p[k].alpha);
+    }
+    CHECK(p[0].warm > 0.5f); CHECK(p[a - 1].warm == 0.0f);  // warm at the exhaust, grey-white further back
+    CHECK(mm::trailPuffs(in, r[0], r[0].flight + mm::kSmokeSeconds + 0.05f, 1.4f, p, mm::kMaxPuffs) == 0);   // gone: the salvo landed 2 s ago
+    CHECK(mm::trailPuffs(in, r[0], r[0].flight + 1.0f, 1.4f, p, 8) == 8);                                       // never more than asked
+    CHECK(mm::muzzlePuffs(in, r[0], mm::kMuzzleSeconds, 1.4f, p, 3) == 0);
+    CHECK(mm::muzzlePuffs(in, r[0], 0.0f, 1.4f, p, 3) == 3);
+    CHECK(mm::muzzlePuffs(in, r[0], 0.15f, 1.4f, p, 3) == 3); CHECK(p[0].radius > 0.9f * 1.4f);                // the launch bloom grows as it fades
+}

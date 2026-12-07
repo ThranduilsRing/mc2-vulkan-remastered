@@ -189,9 +189,13 @@ inline void bakeAlbedo(Mesh& m, const Image& im) { for (auto& v : m.tris) v.albe
 
 // ---- salvo geometry (MC2 world: x, y ground, z up) ----
 inline constexpr int kMaxRockets = 24;
-inline constexpr int kSmokeSamples = 8;
+inline constexpr int kMaxPuffs = 64;              // a trail never holds more than kSmokeSeconds / kPuffSeconds + 1 puffs
 inline constexpr float kRippleSeconds = 0.065f;   // one rocket leaves the launcher every 65 ms (owner 2026-12-06: 40-80 ms)
-inline constexpr float kSmokeSeconds = 1.25f;     // a rocket's smoke is gone this long after it passed
+inline constexpr float kSmokeSeconds = 2.0f;      // a puff is gone this long after the rocket passed it
+inline constexpr float kPuffSeconds = 0.035f;     // one puff every this many seconds of a rocket's own flight
+inline constexpr float kMuzzleSeconds = 0.3f;     // a rocket's launch bloom lasts this long after it left the rack
+// TEMP(missile-models-5 tuning): scale the puff spacing, radius and lifetime; the draw sets them from MC2_TMP_TRAIL.
+inline float tmpStep = 1.0f, tmpRadius = 1.0f, tmpLife = 1.0f;
 
 struct SalvoInput {
     uint32_t seed = 0;            // bolt watch id
@@ -235,7 +239,9 @@ inline glm::vec3 rocketAt(const SalvoInput& in, int i, float q) {
     const float radius = std::clamp(0.03f * clen, 5.0f, 18.0f) * (0.45f + 0.55f * hash01(in.seed * 131u + i * 7u + 1u));
     const float env = std::min(1.0f, qc * 6.0f) * (1.0f - qc);          // spread out of the launcher, converge on the target
     const float ang = 6.2831853f * (static_cast<float>(i) / static_cast<float>(std::max(in.count, 1)) + hash01(in.seed * 17u));
-    return in.launch + chord * q + lift + (r * std::cos(ang) + u * std::sin(ang)) * (radius * env);
+    // A slight weave per rocket, zero at both ends: a volley's trails are not parallel ruler lines.
+    const float weave = (1.6f * std::sin(7.0f * qc + 6.2831853f * hash01(in.seed * 29u + i * 13u))) * env;
+    return in.launch + chord * q + lift + (r * std::cos(ang) + u * std::sin(ang)) * (radius * env) + (u * 0.6f + r * 0.8f) * weave;
 }
 
 // Fills out[] with the rockets that have left the launcher. Ripple fire is presentation only: rocket i leaves at bolt fraction
@@ -265,9 +271,44 @@ inline int salvoRockets(const SalvoInput& in, Rocket* out, int maxOut) {
     }
     return w;
 }
-// Position kStep of the way back down rocket i's own path (the smoke trail), without any stored history.
-inline glm::vec3 smokeAt(const SalvoInput& in, int i, float qHead, int k, float stepFraction) {
-    return rocketAt(in, i, std::max(qHead - stepFraction * static_cast<float>(k), 0.0f));
+// Smoke trail without a stored history: one puff every kPuffSeconds of a rocket's own flight, born where the rocket was
+// and left there. Its age (seconds since the rocket passed) sets size, fade and drift, so the trail is a pure function of the bolt.
+struct Puff { glm::vec3 pos{0.0f}; glm::vec3 drift{0.0f}; float radius = 0.0f; float alpha = 0.0f; float warm = 0.0f; };
+
+// The puffs behind a rocket of age seconds (its own flight time, plus the time since it landed): newest first, at most maxOut.
+inline int trailPuffs(const SalvoInput& in, const Rocket& r, float age, float diameter, Puff* out, int maxOut) {
+    if (r.flight <= 0.0f || age < 0.0f) return 0;
+    int n = 0;
+    for (int j = static_cast<int>(std::min(age, r.flight) / (kPuffSeconds * tmpStep)); j >= 0 && n < maxOut; --j) {
+        const float born = kPuffSeconds * tmpStep * static_cast<float>(j), since = age - born;
+        if (since >= kSmokeSeconds * tmpLife) break;
+        const uint32_t k = in.seed * 7919u + static_cast<uint32_t>(r.index) * 613u + static_cast<uint32_t>(j) * 31u;
+        const glm::vec3 h(hash01(k), hash01(k + 104729u), hash01(k + 1299709u));
+        Puff& p = out[n++];
+        p.pos = rocketAt(in, r.index, born / r.flight);
+        p.radius = diameter * (0.6f + 2.2f * (1.0f - std::exp(-1.2f * since))) * (0.8f + 0.4f * h.x) * tmpRadius;
+        p.alpha = std::pow(1.0f - since / (kSmokeSeconds * tmpLife), 1.5f);
+        p.warm = std::max(0.0f, 1.0f - since / 0.15f);
+        p.drift = glm::vec3(1.0f - 2.0f * h.y, 1.0f - 2.0f * h.z, 0.55f) * since;
+    }
+    return n;
+}
+
+// Launch bloom: three smoke puffs around the rack mouth while the rocket is younger than kMuzzleSeconds.
+inline int muzzlePuffs(const SalvoInput& in, const Rocket& r, float age, float diameter, Puff* out, int maxOut) {
+    if (age < 0.0f || age >= kMuzzleSeconds) return 0;
+    int n = 0;
+    for (int j = 0; j < 3 && n < maxOut; ++j) {
+        const uint32_t k = in.seed * 31u + static_cast<uint32_t>(r.index) * 613u + static_cast<uint32_t>(j) * 7919u;
+        const glm::vec3 h(hash01(k), hash01(k + 7u), hash01(k + 13u));
+        Puff& p = out[n++];
+        p.pos = in.launch + glm::vec3(h.x - 0.5f, h.y - 0.5f, (h.z - 0.5f) * 0.5f) * diameter;
+        p.radius = diameter * (0.9f + 4.0f * age / kMuzzleSeconds) * (0.8f + 0.4f * h.x);
+        p.alpha = 1.0f - age / kMuzzleSeconds;
+        p.warm = std::max(0.0f, 1.0f - age / 0.08f);
+        p.drift = glm::vec3(h.y - 0.5f, h.z - 0.5f, 0.6f) * (3.0f * age) + r.dir * (6.0f * age);
+    }
+    return n;
 }
 
 }  // namespace mc2::missile_model
