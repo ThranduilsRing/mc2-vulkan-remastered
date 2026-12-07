@@ -1,0 +1,41 @@
+{
+  "species": "palm",
+  "form": "palm",
+  "seed": 72031,
+  "trunk": {
+    "height": 9.8,
+    "radius": 0.3,
+    "lean": 0.13
+  },
+  "branches": {
+    "count": 22,
+    "spread": 3.95
+  },
+  "leaf_card_set": {
+    "color": [
+      84,
+      135,
+      65
+    ],
+    "scale": 1.13
+  },
+  "bark_material": {
+    "color": [
+      150,
+      123,
+      91
+    ]
+  },
+  "target_triangles": [
+    16000,
+    4000,
+    1000,
+    4
+  ],
+  "texture_sizes": {
+    "bark": 1024,
+    "leaf": 1024,
+    "far": 256
+  },
+  "max_bytes": 10485760
+}
