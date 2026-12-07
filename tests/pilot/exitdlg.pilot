@@ -1,7 +1,4 @@
-# mech-pilot-18: the exit confirm dialog over the pilot HUD. Possess, walk, Esc (in-mission menu), click EXIT GAME: the YES/NO dialog
-# comes up (captured: no reticle, lock ring or range text over it), the pointer hovers NO, a click on NO closes it, Esc closes the menu,
-# the pilot HUD returns. Script pointer coordinates are 800x600 window fractions. The legacy panel is drawn at about 0.77 scale and
-# offset from its authored layout: at 1280x720 EXIT GAME is drawn at x 1046..1205, y 289..308 px = (654..753, 241..257) here.
+# mech-pilot-21: the exit confirm dialog over the pilot HUD. Possess, walk (the intro movie mode blocks the menu until about frame 450), open the in-mission menu (toggle_pause = the Esc path), press EXIT, hold, answer NO.
 wait 330
 keydown F8
 wait 2
@@ -10,18 +7,14 @@ wait 20
 move 400 300
 wait 5
 keydown W
-wait 30
-key Escape
-wait 20
-move 703 248
-wait 12
-click 703 248
-wait 50
-move 372 346
-wait 15
-click 372 346
-wait 20
-key Escape
+wait 500
+uicmd toggle_pause
+wait 60
+uicmd press pause.EXIT
+wait 80
+uicmd press dialog.NO
+wait 60
+uicmd toggle_pause
 wait 60
 keyup W
 wait 20

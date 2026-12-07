@@ -1,0 +1,30 @@
+# mech-pilot-19: Space = jump (key press, no J), hints list (P hides, P shows again), group 1 on N. Frames are render frames.
+wait 330
+keydown F8
+wait 2
+keyup F8
+wait 40
+move 400 300
+wait 5
+move 400 280
+wait 10
+keydown W
+wait 60
+keydown Space
+wait 3
+keyup Space
+wait 200
+keydown N
+wait 60
+keyup N
+wait 20
+keydown P
+wait 3
+keyup P
+wait 40
+keydown P
+wait 3
+keyup P
+wait 60
+keyup W
+wait 20

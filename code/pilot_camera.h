@@ -125,4 +125,20 @@ inline Arm springArm(Vec3 a, Vec3 u, float nominal, float minimum, float margin,
 	return arm;
 }
 
+// Foliage fade: a tree's leafy crown as an upright cylinder (foot xy, radius, z range in metres). The pilot view hides a whole tree while the line from
+// the eye to the mech (or the eye alone) runs through its crown, so a mech standing in or under foliage stays visible.
+struct Crown { Vec3 foot; float radius = 0.0f; float z0 = 0.0f; float z1 = 0.0f; };
+inline bool pointInCrown(Vec3 p, const Crown& c, float margin) {
+	const float dx = p.x - c.foot.x, dy = p.y - c.foot.y, r = c.radius + margin;
+	return dx * dx + dy * dy <= r * r && p.z >= c.z0 - margin && p.z <= c.z1 + margin;
+}
+inline bool segmentTouchesCrown(Vec3 a, Vec3 b, const Crown& c, float margin) {
+	const Vec3 d = sub(b, a);
+	const float L = len(d);
+	const int steps = static_cast<int>(clampf(L / 0.5f, 1.0f, 240.0f));
+	for (int i = 0; i <= steps; ++i)
+		if (pointInCrown(add(a, mul(d, static_cast<float>(i) / static_cast<float>(steps))), c, margin)) return true;
+	return false;
+}
+
 }
