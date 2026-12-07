@@ -454,5 +454,7 @@ void main() {
     // on the feed; it is not required for class correctness and is NOT done here.
     // Trees handle their own shadow, but must occlude ground HUD separately from terrain (1.0).
     oGBuffer1 = vec4(normalize(treeMaterial ? mc2ToRender(outputNormalStuff) : outputNormalStuff) * 0.5 + 0.5, treeMaterial ? 0.96875 : alphaTestClass ? 0.1875 : 0.25);
+    // A self-lit card is a light source: it takes no screen shadow (the generator's Coil turns inside its own housing's shadow).
+    if (haveAlbedo && vMaterialSeed.r > 1.5) oGBuffer1.a = 0.96875;
     oObjectId = uint(uPacket.objectId);
 }
