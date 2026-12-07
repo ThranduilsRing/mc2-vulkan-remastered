@@ -1,0 +1,13 @@
+{
+ "schema_v": 1,
+ "mission": "mc2_01",
+ "_note": "glass-windows-3: low oblique close views of the control building + tower (a_genericmilitary small slots; scan found the building ~300 units west of the hangar focus) and a pulled-back view.",
+ "bookmarks": [
+  {"name": "gw3_tower_a", "pos": [2900.0, -346.0, 0.0], "rot": -135.0, "proj": 8.0, "alt": 170.0, "covers": ["static_prop_glass"]},
+  {"name": "gw3_tower_b", "pos": [2830.0, -400.0, 0.0], "rot": -135.0, "proj": 8.0, "alt": 170.0, "covers": ["static_prop_glass"]},
+  {"name": "gw3_tower_c", "pos": [2900.0, -346.0, 0.0], "rot": -110.0, "proj": 8.0, "alt": 170.0, "covers": ["static_prop_glass"]},
+  {"name": "gw3_tower_d", "pos": [2830.0, -300.0, 0.0], "rot": -160.0, "proj": 8.0, "alt": 170.0, "covers": ["static_prop_glass"]},
+  {"name": "gw3_mid_a", "pos": [2950.0, -346.0, 0.0], "rot": -135.0, "proj": 10.0, "alt": 420.0, "covers": ["static_prop_glass"]},
+  {"name": "gw3_pulled_back", "pos": [3000.0, -346.0, 0.0], "rot": -135.0, "proj": 14.0, "alt": 1600.0, "covers": ["static_prop_glass"]}
+ ]
+}
