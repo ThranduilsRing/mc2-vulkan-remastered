@@ -9,8 +9,8 @@ using namespace mc2::pilot;
 
 TEST_CASE("pilot targeting nearest next previous clear") {
 	TargetCand c[3] = {{7, 300.0f}, {3, 100.0f}, {9, 200.0f}};   // order by range: 3, 9, 7
-	CHECK(pickTarget(kOpTargetNearest, {}, 0) == 3);
-	CHECK(pickTarget(kOpTargetNext, {}, 0) == 3);        // no lock: next = the nearest
+	CHECK(pickTarget(kOpTargetNearest, c, 0, 0) == 3);
+	CHECK(pickTarget(kOpTargetNext, c, 0, 0) == 3);        // no lock: next = the nearest
 	CHECK(pickTarget(kOpTargetNext, c, 3, 0) == 9);
 	CHECK(pickTarget(kOpTargetNext, c, 7, 0) == 3);        // wraps
 	CHECK(pickTarget(kOpTargetPrev, c, 3, 0) == 7);        // wraps back
@@ -22,7 +22,7 @@ TEST_CASE("pilot targeting nearest next previous clear") {
 
 TEST_CASE("pilot targeting under the reticle and ties") {
 	TargetCand c[3] = {{7, 100.0f}, {3, 100.0f}, {9, 200.0f}};
-	CHECK(pickTarget(kOpTargetNearest, {}, 0) == 3);     // equal range: lower id first
+	CHECK(pickTarget(kOpTargetNearest, c, 0, 0) == 3);     // equal range: lower id first
 	CHECK(pickTarget(kOpTargetReticle, c, 3, 9) == 9);
 	CHECK(pickTarget(kOpTargetReticle, c, 3, 0) == 3);     // nothing under the reticle keeps the lock
 	CHECK(pickTarget(kOpTargetReticle, c, 3, 55) == 3);    // not a candidate (friendly, dead)
