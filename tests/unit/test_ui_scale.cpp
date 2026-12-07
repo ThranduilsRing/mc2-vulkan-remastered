@@ -83,3 +83,10 @@ TEST_CASE("ui scale: only a non-unit scale changes the HUD") {
     CHECK_FALSE(mc2::hudScaleActive(1.0f));
     CHECK(mc2::hudScaleActive(1.15f));
 }
+
+TEST_CASE("ui scale: loading doors keep their geometry after the mission enables HUD scaling") {
+    CHECK_FALSE(mc2::hudFrameUsesMissionScale(true, true, 0.92f));
+    CHECK(mc2::hudFrameUsesMissionScale(true, false, 0.92f));
+    CHECK_FALSE(mc2::hudFrameUsesMissionScale(false, false, 0.92f));
+    CHECK_FALSE(mc2::hudFrameUsesMissionScale(true, false, 1.0f));
+}

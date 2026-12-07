@@ -244,8 +244,10 @@ void GuiRuntime::NotifyResize(int framebufferW, int framebufferH,
     const float fbW = static_cast<float>(framebufferW > 0 ? framebufferW : 1);
     const float fbH = static_cast<float>(framebufferH > 0 ? framebufferH : 1);
 
-    const float wW = static_cast<float>(windowW > 0 ? windowW : framebufferW);
-    const float wH = static_cast<float>(windowH > 0 ? windowH : framebufferH);
+    // Game UI draws in drawable pixels. The legacy logical canvas can
+    // change mid-frame without changing that draw list's coordinate space.
+    const float wW = s_editorMode && windowW > 0 ? static_cast<float>(windowW) : fbW;
+    const float wH = s_editorMode && windowH > 0 ? static_cast<float>(windowH) : fbH;
 
     io.DisplaySize = ImVec2(wW, wH);
 
