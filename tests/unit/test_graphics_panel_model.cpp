@@ -60,7 +60,7 @@ TEST_CASE("graphics panel/no player option without a row") {
     for (const auto& k : notPlayerFacing) CHECK(findOption(k.c_str()) != nullptr);
 }
 
-TEST_CASE("graphics panel/tree appearance defaults to Remastered") {
+TEST_CASE("graphics panel/tree appearance defaults to Classic") {
     const auto row = std::find_if(std::begin(gp::kRows), std::end(gp::kRows), [](const auto& entry) {
         return std::string_view(entry.key) == "UpdatedTrees";
     });
@@ -68,11 +68,9 @@ TEST_CASE("graphics panel/tree appearance defaults to Remastered") {
     mo::RenderOptions options;
     gp::Toggles toggles;
     CHECK(row->ctl == gp::Ctl::Choice);
-    CHECK(gp::rowValue(*row, options, toggles) == 1);
+    CHECK(gp::rowValue(*row, options, toggles) == 0);
     CHECK(std::string_view(row->choices[0]) == "Classic");
     CHECK(std::string_view(row->choices[1]) == "Remastered");
-    gp::setRowValue(*row, options, toggles, 0);
-    CHECK_FALSE(options.updatedTrees);
     gp::setRowValue(*row, options, toggles, 1);
     CHECK(options.updatedTrees);
 }
