@@ -340,8 +340,8 @@ void WeaponBolt::drawPacket (const mc2::render_view::FxPacket& view, const mc2::
 					along = glm::length(along) < 1e-4f ? glm::vec3(0.0f, 0.0f, 1.0f) : glm::normalize(along);
 					const glm::vec3 right = glm::cross(toCam, along);
 					const float d = loaded->mesh.diameter * (0.85f + 0.3f * mm::hash01(in.seed * 977u + rockets[r].index * 3u));
-					const float radius[3] = {0.35f * d, 0.6f * d, 0.9f * d};
-					const float back[3] = {0.8f, 1.3f, 1.8f};
+					const float radius[3] = {0.25f * d, 0.45f * d, 0.7f * d};
+					const float back[3] = {0.5f, 0.9f, 1.3f};
 					const float cr[3] = {1.6f, 0.9f, 0.0f}, cg[3] = {1.0f, 0.42f, 0.0f}, cb[3] = {0.55f, 0.10f, 0.0f};
 					const auto centre = addVertex(tail, 1.7f, 1.35f, 0.9f, 1.0f);
 					unsigned short first[3] = {}, prev[3] = {};
