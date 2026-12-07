@@ -501,7 +501,6 @@ void MissionInterfaceManager::drawVTOL (void)
 			mc2::fmt::print_out("[MOVE_MARKER] draw visible={} rotation={} time={}\n", moveOrderMarker->canBeSeen(), moveOrderMarker->rotation, mc2::render_view::clock().scenarioTime);
 		moveOrderMarker->render();
 	}
-	if (moveOrderEnhanced) drawMoveOrderMarker();
 	for (const auto& row : mc2::render_view::hud().vtols)
 	{
 		if (row.appearance)
@@ -715,6 +714,7 @@ void MissionInterfaceManager::render (void)
 	}
 
 	gos_SetRenderState( gos_State_IsHUD, 1 );
+	if (moveOrderEnhanced) drawMoveOrderMarker();   // world feedback: over the scene, under the chrome
 	{ controlGui.render( isPaused() && !isPausedWithoutMenu() ); }
 	gos_SetRenderState( gos_State_IsHUD, 0 );
 
