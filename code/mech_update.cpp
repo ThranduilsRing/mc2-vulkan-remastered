@@ -264,14 +264,14 @@ long BattleMech::update (void)
 					newPosition.z = TerrainRuntime::groundElevation(newPosition);
 					vel = newPosition - position;
 					setVelocity(vel);
-					mc2::pilot::noteSlid(this, wantedPosition);
+					mc2::pilot::noteSlid(this, wantedPosition.x, wantedPosition.y);
 				}
 				else
 				{
 					newPosition = position;
 					vel = glm::vec3(0.0f);
 					setVelocity(vel);
-					mc2::pilot::noteBlocked(this, wantedPosition);
+					mc2::pilot::noteBlocked(this, wantedPosition.x, wantedPosition.y);
 				}
 			}
 			if ((getMoveType() == MOVETYPE_AIR) &&
