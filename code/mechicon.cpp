@@ -1164,19 +1164,20 @@ void VehicleIcon::update()
 	}
 }
 
-// Pilot bar directly under the mech bar: same left edge and width, half the height. The mech bar mixes armour, weapons and
-// pilot wounds into one length (BattleMech::getTotalEffectiveness), so this one is the pilot alone.
+// Pilot bar under the pilot portrait (owner: "Under the pilot"): along the portrait's bottom edge, as wide as the portrait.
+// The mech bar mixes armour, weapons and pilot wounds into one length (BattleMech::getTotalEffectiveness), so this one is
+// the pilot alone. The portrait frame sits on the card's bottom edge, so the bar lies over the portrait's lowest rows.
 void ForceGroupIcon::drawPilotBar( float pilotStatus )
 {
 	if ( pilotStatus < 0.0f || !mc2::options::current().pilotHealthBar )
 		return;
 
-	const GUI_RECT& slot = healthBar[locationIndex];
-	const int left = static_cast<int>( slot.left ), right = static_cast<int>( slot.right );
-	const int height = std::max( 2, static_cast<int>( slot.bottom - slot.top ) / 2 );
-	const int top = static_cast<int>( slot.bottom ) + 1;
-	GUI_RECT bar = { left, top, right, top + height };
-	GUI_RECT fill = { left, top, left + static_cast<int>( (right - left) * std::clamp( pilotStatus, 0.0f, 1.0f ) ), top + height };
+	const float* portrait = pilotLocation[locationIndex];
+	const GUI_RECT& mechBar = healthBar[locationIndex];
+	const int height = std::max( 2, static_cast<int>( mechBar.bottom - mechBar.top ) / 2 );
+	const int bottom = static_cast<int>( portrait[3] );
+	GUI_RECT bar = { static_cast<int>( portrait[0] ), bottom - height, static_cast<int>( portrait[2] ), bottom };
+	GUI_RECT fill = { bar.left, bar.top, bar.left + static_cast<int>( (bar.right - bar.left) * std::clamp( pilotStatus, 0.0f, 1.0f ) ), bar.bottom };
 	drawRect( fill, SB_PILOT );
 	drawEmptyRect( bar, SB_PILOT, SB_PILOT & 0x7f7f7f );
 }

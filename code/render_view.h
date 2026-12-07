@@ -80,7 +80,6 @@ struct RenderView {
     uint32_t flags = 0;
     uint32_t barColor = 0;
     float barStatus = 0.0f;
-    float pilotStatus = -1.0f; // pilot bar length 0..1; negative: the object shows no pilot bar
     float value[2]{};          // artillery: time to impact
     int32_t nameId = 0;        // appearance object-name id, or the sensor text id (Mode::SensorText)
     uint8_t objClass = 0;
