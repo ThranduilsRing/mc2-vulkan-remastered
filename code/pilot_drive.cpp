@@ -846,19 +846,20 @@ static void logHuts() {
 // within a few cells of it, and an ASCII map of the passable grid around the wanted cell (M mech, X wanted cell, B blocked inside an object's mesh footprint,
 // # blocked with no object footprint over it, . passable, o object footprint cell that is passable).
 // WHY: the owner got "hung" beside the quonset huts with no visible blocker; this shows whether the map blocks more cells than the mesh covers.
-static void dumpBlocker(const BattleMech* m, const glm::vec3& wanted, const char* why) {
+static void dumpBlocker(const BattleMech* cm, const glm::vec3& wanted, const char* why) {
+	BattleMech* m = const_cast<BattleMech*>(cm);
 	int mr = 0, mc = 0, wr = 0, wc = 0;
 	land->worldToCell(m->getPosition(), mr, mc);
 	land->worldToCell(wanted, wr, wc);
 	mc2::fmt::print_out("[PILOT v1] tick={} event=blockdump why={} mech_cell={},{} want_cell={},{} want_passable={} pos={:.1f},{:.1f}\n", g.tick, why, mr, mc, wr, wc, GameMap->getPassable(wr, wc) ? 1 : 0, m->getPosition().x, m->getPosition().y);
 	struct Fp { int r0, c0, r1, c1; };
-	std::vector<Fp> near;
+	std::vector<Fp> nearFps;
 	auto scan = [&](TerrainObject* o) {
 		if (!o) return;
 		const int r0 = o->cellFootprint[0], c0 = o->cellFootprint[1], r1 = o->cellFootprint[2], c1 = o->cellFootprint[3];
 		if (r1 < 0 || r1 < r0 || c1 < c0) return;
 		if (wr < r0 - 4 || wr > r1 + 4 || wc < c0 - 4 || wc > c1 + 4) return;
-		near.push_back({r0, c0, r1, c1});
+		nearFps.push_back({r0, c0, r1, c1});
 		const glm::vec3 p = o->getPosition();
 		const float cellM = Terrain::worldUnitsPerCell / worldUnitsPerMeter;
 		mc2::fmt::print_out("[PILOT v1]   object name={} pos={:.1f},{:.1f} mesh_cells rows {}-{} cols {}-{} ({}x{} cells = {:.1f}x{:.1f} m) extentRadius={:.1f}m dist_from_mech={:.1f}m\n", o->getName() ? o->getName() : "?", p.x, p.y, r0, r1, c0, c1,
@@ -870,7 +871,7 @@ static void dumpBlocker(const BattleMech* m, const glm::vec3& wanted, const char
 		std::string line;
 		for (int c = wc - 12; c <= wc + 12; ++c) {
 			bool inFp = false;
-			for (const Fp& f : near) if (r >= f.r0 && r <= f.r1 && c >= f.c0 && c <= f.c1) inFp = true;
+			for (const Fp& f : nearFps) if (r >= f.r0 && r <= f.r1 && c >= f.c0 && c <= f.c1) inFp = true;
 			const bool pass = GameMap->getPassable(r, c);
 			line += (r == mr && c == mc) ? 'M' : (r == wr && c == wc) ? 'X' : pass ? (inFp ? 'o' : '.') : (inFp ? 'B' : '#');
 		}
