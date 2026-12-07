@@ -220,6 +220,13 @@ TEST_CASE("slideStep slides along a wall and only stops when boxed in") {
 	CHECK_FALSE(slideStep(0.0f, 0.0f, 1.0f, 0.0f, box, nx, ny));        // boxed in
 	auto onlyBack = [](float x, float) { return x < 0.0f; };
 	CHECK_FALSE(slideStep(0.0f, 0.0f, 1.0f, 0.0f, onlyBack, nx, ny));   // never backwards
+	// A block wider than the mesh: forward cells x in [10,20) are blocked above y=0.5, ground beside it is free. Head-on at the edge, only the sideways escape leaves the cell.
+	auto corner = [](float x, float y) { return !(x >= 10.0f && x < 20.0f && y >= 0.5f); };
+	CHECK(slideStep(15.0f, 0.45f, 0.0f, 0.5f, corner, nx, ny, 10.0f));   // standing at the edge, moving +y into the block: no angled step leaves it, the sideways slide does
+	CHECK(ny == doctest::Approx(0.45f));                    // no ground made forward, only sideways
+	CHECK(nx != doctest::Approx(15.0f));
+	auto longWall = [](float, float y) { return y < 0.5f; };              // blocked ahead for every x: no sideways escape, a stop
+	CHECK_FALSE(slideStep(15.0f, 0.45f, 0.0f, 0.5f, longWall, nx, ny, 10.0f));
 }
 
 TEST_CASE("pilot view keeps mouse events from the stock order code") {
