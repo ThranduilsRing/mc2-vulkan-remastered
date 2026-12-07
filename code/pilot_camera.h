@@ -28,24 +28,36 @@ constexpr float kArmLengthM = 30.4376f;    // eye to anchor along the view axis 
 constexpr float kNeutralPitchDeg = 9.7276f;
 constexpr float kPitchMinDeg = -25.0f;     // camera pitch range (deg below horizontal): 25 deg up ...
 constexpr float kPitchMaxDeg = 50.0f;      // ... to 50 deg down, short of any top-down view
-constexpr float kFocusAheadM = 10.0f;      // the engine centres the focus this far beyond the mech along the view axis
+constexpr float kFocusAheadM = 71.0345f;    // sqrt(70^2 + 12^2): the walking rig's eye-to-focus distance, kept as the engine's camera range so its scale factor does not move with the arm
 constexpr float kMinEyeDistanceM = 8.0f;   // spring arm minimum: the eye stays clear of the own mech and its near plane
 constexpr float kEyeMarginM = 1.5f;        // the eye stops this far short of a blocker
 
-struct Rig { Vec3 anchor, eye, focus, forward; float pitchDeg = 0.0f; };
+struct Rig { Vec3 anchor, slot, eye, focus, forward; float pitchDeg = 0.0f; };
 
 // The chase rig for a mech at `ground` (metres), camera yaw `yawDeg` (MC2 convention: the view runs along (sin, -cos)), aim pitch
 // `aimPitchDeg` (+ up), `liftM` over the standing pose (a jump) and `shoulderM` (signed: the axis passes this far beside the cockpit).
+// slot: the point over the mech the view axis is aimed beside; the spring arm runs from it to the nominal eye.
 inline Rig chaseRig(Vec3 ground, float yawDeg, float aimPitchDeg, float liftM, float shoulderM) {
 	const float p = rad(clampf(kNeutralPitchDeg - aimPitchDeg, kPitchMinDeg, kPitchMaxDeg));
 	const float y = rad(yawDeg), cp = std::cos(p);
 	Rig r;
 	r.forward = Vec3{std::sin(y) * cp, -std::cos(y) * cp, -std::sin(p)};
 	r.pitchDeg = deg(p);
-	r.anchor = Vec3{ground.x - std::cos(y) * shoulderM, ground.y - std::sin(y) * shoulderM, ground.z + kAnchorHeightM + liftM};
+	r.slot = Vec3{ground.x, ground.y, ground.z + kAnchorHeightM + liftM};
+	r.anchor = add(r.slot, Vec3{-std::cos(y) * shoulderM, -std::sin(y) * shoulderM, 0.0f});
 	r.eye = sub(r.anchor, mul(r.forward, kArmLengthM));
-	r.focus = add(r.anchor, mul(r.forward, kFocusAheadM));
+	r.focus = add(r.eye, mul(r.forward, kFocusAheadM));
 	return r;
+}
+
+// The same view with the eye `distance` from the slot along the slot-to-eye line: the eye slides toward the mech, so the mech keeps its
+// screen position at every arm length (the view direction and the camera range do not change).
+inline Rig withArm(const Rig& r, float distance) {
+	Rig e = r;
+	const Vec3 toEye = sub(r.eye, r.slot);
+	e.eye = add(r.slot, mul(toEye, distance / len(toEye)));
+	e.focus = add(e.eye, mul(r.forward, kFocusAheadM));
+	return e;
 }
 
 // h == 0: a sphere (centre c, radius r); h > 0: an upright cylinder (base centre c, radius r, height h).

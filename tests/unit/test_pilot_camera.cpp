@@ -27,19 +27,25 @@ TEST_CASE("pilot chase rig pitch stays in the pilot range at both aim limits") {
 	}
 }
 
-TEST_CASE("pilot chase rig keeps the mech in its frame slot at every aim and through a jump") {
+TEST_CASE("pilot chase rig keeps the mech in its frame slot at every aim, at every arm length and through a jump") {
 	for (float lift : {0.0f, 25.0f})
 		for (float aim = -45.0f; aim <= 45.0f; aim += 15.0f) {
 			const camera::Rig r = camera::chaseRig({100.0f, -50.0f, 7.0f}, 123.0f, aim, lift, 7.0f);
-			const float cy = camera::rad(123.0f);
-			const Vec3 mech = camera::add(r.anchor, {7.0f * std::cos(cy), 7.0f * std::sin(cy), 0.0f});   // the cockpit: the shoulder offset back off the axis
-			const Vec3 toMech = camera::sub(mech, r.eye);
+			const Vec3 toMech = camera::sub(r.slot, r.eye);
 			CHECK(camera::len(toMech) == doctest::Approx(31.235f).epsilon(kEps));                            // the mech never leaves its slot relative to the eye ...
 			const float off = camera::deg(std::acos(camera::dot(toMech, r.forward) / camera::len(toMech)));
 			CHECK(off == doctest::Approx(12.96f).epsilon(1.0e-3f));                                      // ... 13 deg beside the axis (the shoulder offset), the same at every pitch
 			CHECK(camera::dot(camera::sub(r.anchor, r.eye), r.forward) == doctest::Approx(camera::kArmLengthM).epsilon(1.0e-3f));   // the anchor itself sits on the view axis
-			CHECK(camera::len(camera::sub(r.focus, r.anchor)) == doctest::Approx(camera::kFocusAheadM).epsilon(kEps));   // focus, mech and eye on one axis
-			CHECK(r.anchor.z == doctest::Approx(7.0f + camera::kAnchorHeightM + lift).epsilon(kEps));                       // the jump lifts the whole rig
+			CHECK(camera::len(camera::sub(r.focus, r.eye)) == doctest::Approx(camera::kFocusAheadM).epsilon(kEps));   // the walking rig's camera range: it never moves with the arm
+			CHECK(r.slot.z == doctest::Approx(7.0f + camera::kAnchorHeightM + lift).epsilon(kEps));                      // the jump lifts the whole rig
+			for (float d : {8.0f, 17.5f}) {   // the arm pulled in: the eye slides toward the mech, the view does not turn
+				const camera::Rig e = camera::withArm(r, d);
+				const Vec3 pulled = camera::sub(e.slot, e.eye);
+				CHECK(camera::len(pulled) == doctest::Approx(d).epsilon(kEps));
+				CHECK(camera::deg(std::acos(camera::dot(pulled, e.forward) / camera::len(pulled))) == doctest::Approx(off).epsilon(1.0e-3f));
+				CHECK(e.pitchDeg == r.pitchDeg);
+				CHECK(camera::len(camera::sub(e.focus, e.eye)) == doctest::Approx(camera::kFocusAheadM).epsilon(kEps));
+			}
 		}
 }
 
