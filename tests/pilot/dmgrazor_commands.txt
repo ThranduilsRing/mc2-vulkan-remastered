@@ -1,3 +1,4 @@
+select name RAZORBACK
 setarmor player 4 0.3
 setarmor player 7 0.55
 setarmor player 8 0.1

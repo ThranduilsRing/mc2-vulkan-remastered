@@ -166,10 +166,10 @@ void mc2InfantryWatchTick() {
         const glm::vec3 d = h->getPosition() - m->getPosition();
         nearest = std::min(nearest, std::sqrt(d.x * d.x + d.y * d.y));
     }
-    mc2::fmt::print_out("[INFWATCH] frame={} enemy={} hp={:.2f} order={} curTarget={} attackTarget={} weapons={} nearestHomeM={:.0f} homeArmorLost={}\n",
-        s_infWatch.frame, s_infWatch.inf, o->getDamage(), p ? static_cast<int>(p->getCurTacOrder()->code) : -1,
+    mc2::fmt::print_out("[INFWATCH] frame={} enemy={} name={} hp={:.2f} order={} curTarget={} attackTarget={} weapons={} nearestHomeM={:.0f} homeArmorLost={}\n",
+        s_infWatch.frame, s_infWatch.inf, mc2::fmt::safe(o->getName() ? o->getName() : "?"), o->getDamage(), p ? static_cast<int>(p->getCurTacOrder()->code) : -1,
         cur ? static_cast<long>(cur->getPartId()) : -1L, atk ? static_cast<long>(atk->getPartId()) : -1L, static_cast<int>(m->numWeapons),
-        nearest * 0.0f + nearest / worldUnitsPerMeter, s_infWatch.armor0 - homeArmorSum(homeCmdr));
+        nearest / worldUnitsPerMeter, s_infWatch.armor0 - homeArmorSum(homeCmdr));
 }
 
 void mc2EquipmentProbeTick() {
@@ -942,7 +942,7 @@ bool MissionInterfaceManager::uiCmdFixture(UiCmdCtx& c)
 				}
 				s_infWatch = InfWatch{true, static_cast<long>(best->getPartId()), 0, homeArmorSum(homeCmdr)};
 				result = "ok";
-				char b[120]; mc2::fmt::to_buf(b, "infwatch enemy={:d} class={} homeMechs={:d}", mc2::fmt::as_i32(best->getPartId()), mc2::fmt::safe(getObjectClassName(best->getObjectClass())), mc2::fmt::as_i32(k)); note = b;
+				char b[200]; mc2::fmt::to_buf(b, "infwatch enemy={:d} name={} class={} homeMechs={:d}", mc2::fmt::as_i32(best->getPartId()), mc2::fmt::safe(best->getName() ? best->getName() : "?"), mc2::fmt::safe(getObjectClassName(best->getObjectClass())), mc2::fmt::as_i32(k)); note = b;
 			}
 		}
 	}

@@ -1,1 +1,5 @@
-wait 520
+wait 340
+click 158 422 l
+wait 120
+mark info
+wait 120
