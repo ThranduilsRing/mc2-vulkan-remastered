@@ -25,6 +25,8 @@ Only the possessed mech is driven; it uses the same mover control interface and 
 | F1 / F2 / F3 / F4 | lance orders: follow me / move to the reticle point / attack the locked target (else the one under the reticle) / hold. The roster tags the lance FOLLOW, MOVING, ATTACK or HOLD. Orders are journaled with the weapon ops. |
 
 ## Weapon groups
+Missile lock (LRM family, Streak SRM; plain SRM dumb-fires): keep the reticle on a detected enemy in range for half a second to lock. A target within 6 degrees of the reticle ray starts the dwell, the lock holds while it stays within 16 degrees, and survives 1.25 s outside that cone (owner 12-07: "the LRMs take a lot of effort to fire"; the cones were 3 / 10 degrees and the grace 0.75 s; the half-second dwell is the owner's number and is unchanged). Constants: code/pilot_targeting.h.
+
 Default: group 1 energy, group 2 ballistic, group 3 missiles, group 4 empty. The weapon list (right side) shows each weapon's group
 marks (a dot is an empty slot), name, ammo (`--` is unlimited), recycle bar (green = ready) and an `R` when the reticle point is out of
 that weapon's range.
