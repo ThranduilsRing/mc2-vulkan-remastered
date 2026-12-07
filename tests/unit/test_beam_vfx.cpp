@@ -24,14 +24,14 @@ TEST_CASE("beam payload survives the blend word and vertex flags") {
     CHECK((flags >> 24) == 28u);
     CHECK((blendWord(payload) & 255) == 5);
     CHECK(((packPayload(1, -0.5f, 100.0f, 15.0f) >> 3) & 255u) == 128u);   // negative scroll wraps to a positive phase
-    // Energy grain: one speck per tube radius, to the nearer power of two; none without a tube (PPC).
+    // Energy grain: two specks per tube radius, to the nearer power of two; none without a tube (PPC).
     CHECK(((packPayload(1, 0.0f, 20.0f, 1.0f, 1.0f) >> 19) & 3u) == 0u);    // 20 radii to a period: 16 cells
-    CHECK(((packPayload(1, 0.0f, 40.0f, 1.0f, 1.0f) >> 19) & 3u) == 1u);    // 40: 32 cells
-    CHECK(((packPayload(1, 0.0f, 16.0f, 1.0f, 0.5f) >> 19) & 3u) == 1u);    // period 16 over a 0.5 radius: 32 cells
-    CHECK(((packPayload(1, 0.0f, 64.0f, 1.0f, 0.5f) >> 19) & 3u) == 3u);    // 128 radii to a period: 128 cells
+    CHECK(((packPayload(1, 0.0f, 80.0f, 1.0f, 1.0f) >> 19) & 3u) == 1u);    // 80: 32 cells
+    CHECK(((packPayload(1, 0.0f, 32.0f, 1.0f, 0.5f) >> 19) & 3u) == 1u);    // period 32 over a 0.5 radius: 32 cells
+    CHECK(((packPayload(1, 0.0f, 128.0f, 1.0f, 0.5f) >> 19) & 3u) == 3u);   // 256 radii to a period: 128 cells
     CHECK(((packPayload(1, 0.0f, 1.0f, 1.0f, 1.0f) >> 19) & 3u) == 0u);     // never below 16
     CHECK(((packPayload(6, 0.0f, 0.0f, 0.0f) >> 19) & 3u) == 0u);
-    CHECK(((vertexFlags(blendWord(packPayload(1, 0.0f, 40.0f, 1.0f, 1.0f))) >> 10) & 3u) == 1u);   // code rides flag bits 10..11
+    CHECK(((vertexFlags(blendWord(packPayload(1, 0.0f, 80.0f, 1.0f, 1.0f))) >> 10) & 3u) == 1u);   // code rides flag bits 10..11
 }
 
 TEST_CASE("thin ribbons widen to the minimum and fade; wide ones are untouched") {
