@@ -83,8 +83,8 @@ def run(args, label: str, extra: dict[str, str], expect: str) -> dict:
     executable = args.install / ("mc2.exe" if sys.platform == "win32" else "mc2")
     command = [sys.executable, str(ROOT / "scripts/run_smoke.py"), "--exe", str(executable),
                "--mission", args.mission, "--duration", str(args.duration), "--keep-logs"]
-    if args.sim_speed:
-        command += ["--sim-speed", str(args.sim_speed)]
+    if sim_speed := getattr(args, "sim_speed", None):
+        command += ["--sim-speed", str(sim_speed)]
     if args.duration > 30:
         command.append("--sim-determinism")   # the harness's 60 s window for long determinism pairs
     result = subprocess.run(command, cwd=ROOT, env=env, capture_output=True, text=True,
