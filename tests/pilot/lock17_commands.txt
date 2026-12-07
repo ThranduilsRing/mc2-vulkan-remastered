@@ -1,4 +1,6 @@
-spawn clone 2423 -1599 1
-spawn clone 2600 -1500 1
+spawn clone 2454 -1745 1
+spawn clone 2346 -1741 1
 list enemy
 list player
+unit 513
+unit 514

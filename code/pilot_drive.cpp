@@ -868,34 +868,49 @@ void simTickBegin() {
 				mc2::fmt::print_out("[PILOT v1] tick={} event=target id={} dist={:.0f}m\n", g.tick, g.lockId, g.lockMeters);
 			}
 		}
-		{   // Missile lock (LRM / Streak): reticle dwell on a detected, in-range target; see lockStep. Pure function of sim state.
+		{   // Missile lock (LRM / Streak): reticle dwell on a detected, in-range target, then a wide hold cone and a grace period; see lockStep. Pure function of sim state.
 			const float reach = longestRangeM(g.mech, true);
 			LockSample ls;
+			GameObjectPtr acquired = nullptr;   // what a lock completed on this tick (the reticle's target, or the nearest in-cone candidate)
 			if (reach > 0.0f) {
-				if (aim.target && !aim.lockOnly && aim.meters <= reach) ls.reticleId = static_cast<std::uint32_t>(aim.target->getPartId());
+				const glm::vec3 own = g.mech->getPosition();
+				const glm::vec3 up(0.0f, 0.0f, kMechSphereMeters * worldUnitsPerMeter * 0.85f);
+				const auto angleTo = [&](const GameObjectPtr& o) {
+					const glm::vec3 toT = o->getPosition() + up - aim.eye;
+					const float len = glm::length(toT);
+					return len > 1.0e-3f ? glm::degrees(std::acos(glm::clamp(glm::dot(toT / len, aim.dir), -1.0f, 1.0f))) : 180.0f;
+				};
+				const auto inReach = [&](const GameObjectPtr& o) { return glm::length(o->getPosition() - own) / worldUnitsPerMeter <= reach; };
 				if (g.mlock.locked) {
-					GameObjectPtr o = g.mlockTarget;
+					const GameObjectPtr o = g.mlockTarget;
 					if (o && !o->isDestroyed()) {
-						const bool isMover = o->isMover();
-						const bool seen = !isMover || detectedEnemy(static_cast<MoverPtr>(o), g.mech);
-						const glm::vec3 toT = o->getPosition() + glm::vec3(0.0f, 0.0f, kMechSphereMeters * worldUnitsPerMeter * 0.85f) - aim.eye;
-						const float len = glm::length(toT);
-						const float dm = glm::length(o->getPosition() - g.mech->getPosition()) / worldUnitsPerMeter;
-						if (seen && dm <= reach && len > 1e-3f) {
-							ls.heldValid = true;
-							ls.heldAngleDeg = glm::degrees(std::acos(glm::clamp(glm::dot(toT / len, aim.dir), -1.0f, 1.0f)));
-						}
+						ls.targetExists = true;
+						const bool seen = !o->isMover() || detectedEnemy(static_cast<MoverPtr>(o), g.mech);
+						if (seen && inReach(o)) { ls.heldValid = true; ls.heldAngleDeg = angleTo(o); }
 					}
+				} else if (aim.target && !aim.lockOnly && aim.meters <= reach) { ls.reticleId = static_cast<std::uint32_t>(aim.target->getPartId()); ls.targetExists = true; }
+				else {   // nothing under the reticle: the nearest detected enemy inside the acquire cone, with nothing of the ray's in front of it
+					const float rayLen = glm::length(aim.point - aim.eye) + 2.0f * kMechSphereMeters * worldUnitsPerMeter;
+					float bestAng = kLockAcquireDeg;
+					for (long i = 0, n = ObjectManager->getNumMovers(); i < n; ++i) {
+						MoverPtr o = ObjectManager->getMover(i);
+						if (!o || o == g.mech || o->isDestroyed() || o->isDisabled() || !detectedEnemy(o, g.mech) || !inReach(o)) continue;
+						const float ang = angleTo(o);
+						if (ang >= bestAng || glm::length(o->getPosition() - aim.eye) > rayLen) continue;
+						bestAng = ang; acquired = o;
+					}
+					if (acquired) { ls.reticleId = static_cast<std::uint32_t>(acquired->getPartId()); ls.targetExists = true; }
 				}
 			}
 			const bool wasLocked = g.mlock.locked;
 			const long dwellBefore = static_cast<long>(g.mlock.dwell);
 			g.mlock = lockStep(g.mlock, ls);
-			if (g.mlock.locked && !wasLocked) g.mlockTarget = aim.target;
+			if (g.mlock.locked && !wasLocked) g.mlockTarget = acquired ? acquired : aim.target;
 			if (!g.mlock.locked) g.mlockTarget = nullptr;
 			if (dwellBefore == 0 && g.mlock.dwell > 0) mc2::fmt::print_out("[PILOT v1] tick={} event=mlock_dwell_start reticle={} reach={:.0f}m\n", g.tick, ls.reticleId, reach);
 			if (dwellBefore > 0 && g.mlock.dwell == 0 && !g.mlock.locked) mc2::fmt::print_out("[PILOT v1] tick={} event=mlock_dwell_lost after={} ticks\n", g.tick, dwellBefore);
-			if (g.mlock.locked != wasLocked) mc2::fmt::print_out("[PILOT v1] tick={} event=mlock locked={} id={}\n", g.tick, g.mlock.locked ? 1 : 0, g.mlock.id);
+			if (g.mlock.locked != wasLocked) mc2::fmt::print_out("[PILOT v1] tick={} event=mlock locked={} id={} reason={}\n", g.tick, g.mlock.locked ? 1 : 0, g.mlock.id,
+				g.mlock.locked ? "dwell" : (!ls.targetExists ? "destroyed" : (!ls.heldValid ? "undetected-or-out-of-range" : "reticle-left")));
 		}
 		Aim shot = aim;
 		if (!shot.target && aimFallsBackToLock(g.assistMode, false, g.lockTarget != nullptr)) { shot.target = g.lockTarget; shot.meters = g.lockMeters; shot.lockOnly = true; shot.valid = true; }
@@ -1075,7 +1090,7 @@ void updateCamera(GameCamera& cam) {
 	glm::vec3 fv(0.0f, -1.0f, 0.0f);
 	Rotate(fv, -legsRot);   // legs heading in world xy, as GameObject::getRotationVector
 	const float legsYaw = glm::degrees(std::atan2(fv.x, -fv.y));
-	const float target = legsYaw + g.mech->torsoRotation;   // measured with projectZ: azimuth L looks along the legs heading L; the camera follows the torso heading
+	const float target = legsYaw + (drawn ? drawn->torsoRotation : g.mech->torsoRotation);   // the torso heading AS DRAWN: the tick's own twist against the blended legs sawtoothed by the leg turn every tick of a pivot; measured with projectZ: azimuth L looks along the legs heading L; the camera follows the torso heading
 	if (!g.camValid) { g.camYaw = target; g.camValid = true; }
 	const float d = std::fmod(target - g.camYaw + 540.0f, 360.0f) - 180.0f;
 	g.camYaw += (g.view == View::Cockpit ? 1.0f : kYawFollow) * d;   // the cockpit looks exactly where the torso points
@@ -1128,7 +1143,7 @@ void updateCamera(GameCamera& cam) {
 	{   // per-frame camera trace for the smoothness proof; pose fields: the tick's own heading/twist against the presented (drawn) ones
 		static long s_frame = 0;
 		const mc2::sim::UnitAnimState& sim = *g.mech->getAppearance()->simulationAnimation();
-		mc2::fmt::print_out("[PILOTCAM v1] f={} tick={} alpha={:.3f} turn={:.0f} goal={} clip={} rot_sim={:.3f} rot_drawn={:.3f} torso_sim={:.3f} torso_drawn={:.3f} aim_sim={:.3f} aim_drawn={:.3f} cf_sim={:.2f} cf_drawn={:.2f} rev={} cam={:.3f} focus={:.4f},{:.4f},{:.4f} rot={:.4f},{:.4f},{:.4f} mech={:.4f},{:.4f} z_drawn={:.4f} z_sim={:.4f} z_eye={:.4f} lift={:.4f} jump={}\n", ++s_frame, g.tick, ObjectManager->presentationAlpha(), g.cur.held.turn, g.lastGesture, static_cast<long>(sim.currentGestureId),
+		mc2::fmt::print_out("[PILOTCAM v1] f={} tick={} turn={:.0f} goal={} clip={} rot_sim={:.3f} rot_drawn={:.3f} torso_sim={:.3f} torso_drawn={:.3f} aim_sim={:.3f} aim_drawn={:.3f} cf_sim={:.2f} cf_drawn={:.2f} rev={} cam={:.3f} focus={:.4f},{:.4f},{:.4f} rot={:.4f},{:.4f},{:.4f} mech={:.4f},{:.4f} z_drawn={:.4f} z_sim={:.4f} z_eye={:.4f} lift={:.4f} jump={}\n", ++s_frame, g.tick, g.cur.held.turn, g.lastGesture, static_cast<long>(sim.currentGestureId),
 			g.mech->getRotation(), legsRot, g.mech->torsoRotation, drawn ? drawn->torsoRotation : 0.0f, legsYaw + g.mech->torsoRotation, legsYaw + (drawn ? drawn->torsoRotation : 0.0f), sim.currentFrame, drawn ? drawn->currentFrame : 0.0f, sim.inReverse ? 1 : 0, g.camYaw,
 			focus.x, focus.y, focus.z, rot.x, rot.y, rot.z, mp.x, mp.y, mp.z, g.mech->getPosition().z, cockpitEye(g.mech).z, g.liftSmooth, (g.mech->getAppearance() && g.mech->getAppearance()->isInJump()) ? 1 : 0);
 	}

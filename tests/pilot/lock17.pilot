@@ -1,18 +1,37 @@
-# Lock effort at 120 virtual fps (the box row passes --env MC2_FPS_CAP=120 and --commands tests/pilot/lock17_commands.txt):
-# two enemy clones start 70 m (on the aim ray) and 90 m (20 deg right) ahead of the possessed mech and close in. B (missile
-# group) is HELD from before the first lock, so every salvo fires on the tick its lock completes. Then the reticle is slewed
-# about 15 deg (five pointer steps, one per tick at the full twist rate), held there past the grace period, and brought back.
+# Lock effort at 120 virtual fps (the box row passes --env MC2_FPS_CAP=120 and --commands tests/pilot/lock17_commands.txt).
+# Two enemy clones stand 40 m dead ahead of the aim ray and 25 deg off it (spawned AI holds its ground and fires back); the
+# relative motion is the pilot's: B (missile group) is HELD from before the first lock, so every salvo fires on the tick its
+# lock completes; the reticle is then slewed about 15 deg (five pointer steps, one per tick at the full twist rate) and brought
+# back after 0.33 s (inside the grace period), then slewed off again for 1 s (past it) and brought back.
 wait 160
 keydown F8
 wait 8
 keyup F8
-wait 80
+wait 60
 move 300 300
 wait 20
 move 300 300
 keydown B
-wait 1200
-keyup B
+wait 300
+move 320 300
+wait 4
+move 340 300
+wait 4
+move 360 300
+wait 4
+move 380 300
+wait 4
+move 400 300
+wait 40
+move 380 300
+wait 4
+move 360 300
+wait 4
+move 340 300
+wait 4
+move 320 300
+wait 4
+move 300 300
 wait 60
 move 320 300
 wait 4
@@ -23,7 +42,7 @@ wait 4
 move 380 300
 wait 4
 move 400 300
-wait 160
+wait 120
 move 380 300
 wait 4
 move 360 300
@@ -33,8 +52,6 @@ wait 4
 move 320 300
 wait 4
 move 300 300
-wait 60
-keydown B
-wait 240
+wait 300
 keyup B
 wait 60

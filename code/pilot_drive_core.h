@@ -78,6 +78,21 @@ inline bool commandKeyPassesInPilotView(bool tacticalView, bool menuOpen, bool i
 
 inline float clampf(float v, float lo, float hi) { return std::min(std::max(v, lo), hi); }
 
+// Angles in degrees. The shortest signed way from `from` to `to` (wrap-safe past 180), and the point `t` of the way along it.
+// WHAT: the pose blend between two sim ticks. WHY: a mover is drawn between its tick-start and tick-end pose; legs and torso
+// twist must blend alike or the drawn torso heading sawtooths by the leg turn on every tick (the pilot pivot jitter).
+inline float angleDeltaDeg(float to, float from) {
+	float d = std::fmod(to - from, 360.0f);
+	if (d > 180.0f) d -= 360.0f;
+	else if (d < -180.0f) d += 360.0f;
+	return d;
+}
+inline float lerpAngleDeg(float from, float to, float t) { return from + angleDeltaDeg(to, from) * t; }
+// Whether the animation frame of one clip blends from the tick-start frame to the tick-end frame. Forward clips blend upward. A
+// reversed clip blends downward; at its loop wrap (frame 0 back to the last frame) the two ends are one step apart in cycle time
+// but a whole cycle apart in frame numbers, so a blend would sweep the whole cycle through one tick: that tick presents its own frame.
+inline bool framesBlend(float from, float to, bool inReverse) { return inReverse ? to < from : to >= from; }
+
 // Gesture + throttle% for a throttle setting (the AI's gait choice: walk below the run threshold, run above).
 inline void gaitFor(float setting, bool canRun, int& gesture, float& pct) {
 	if (setting > 0.0f) {
