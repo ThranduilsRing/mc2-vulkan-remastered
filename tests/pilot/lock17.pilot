@@ -1,56 +1,31 @@
-# Lock effort (default 30 virtual fps, one frame = one tick; the box row passes --commands tests/pilot/lock17_commands.txt):
-# two enemy clones 30 m ahead, as tests/pilot/lock3.pilot. B (missile group) is HELD from before the first lock, so every salvo
-# fires on the tick its lock completes. The reticle is then slewed 15 deg (five pointer steps = five ticks at the full twist
-# rate) and brought back after 0.33 s (inside the grace period), then slewed off again for 1.3 s (past it) and brought back.
+# Lock effort (default 30 virtual fps, one frame = one tick; the box row passes --commands tests/pilot/lock17_commands.txt).
+# Two enemy clones 30 m ahead, as tests/pilot/lock3.pilot: the aim ray strikes one at the possess, the lock completes 0.5 s
+# later. B (missile group) is HELD from then on, so every salvo fires on the tick its lock completes. The reticle is then
+# slewed 24 deg off (two pointer steps of 16 px = two ticks at the full twist rate) and brought back after 0.33 s (inside the
+# grace period), then slewed off again for 1.3 s (past it) and brought back. Pointer moves stay on y = 0: a vertical move
+# would change the aim pitch.
 wait 330
 keydown F8
 wait 2
 keyup F8
 wait 60
-move 300 300
-wait 5
-move 300 300
 keydown B
 wait 150
-move 320 300
+move 16 0
 wait 2
-move 340 300
-wait 2
-move 360 300
-wait 2
-move 380 300
-wait 2
-move 400 300
+move 32 0
 wait 10
-move 380 300
+move 16 0
 wait 2
-move 360 300
-wait 2
-move 340 300
-wait 2
-move 320 300
-wait 2
-move 300 300
+move 0 0
 wait 30
-move 320 300
+move 16 0
 wait 2
-move 340 300
-wait 2
-move 360 300
-wait 2
-move 380 300
-wait 2
-move 400 300
+move 32 0
 wait 40
-move 380 300
+move 16 0
 wait 2
-move 360 300
-wait 2
-move 340 300
-wait 2
-move 320 300
-wait 2
-move 300 300
+move 0 0
 wait 90
 keyup B
 wait 30
