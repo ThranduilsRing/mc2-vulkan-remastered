@@ -181,13 +181,13 @@ TEST_CASE("beam grains: one per radius along the beam, thinned and dimmed to the
     CHECK(a.numVerts == 200u * 4u);   // 400 units at kFleckSpacing radii of 2
     float top = 0.0f;
     for (unsigned i = 0; i < a.numVerts; ++i) top = std::max(top, a.color[i][3]);
-    float mvp[16] = {};   // viewed along z: clip = (0.01 x, 0.01 y, z): the beam is 3840 px long on 1920, a grain 24 px wide
-    mvp[0] = 0.01f; mvp[5] = 0.01f; mvp[10] = 1.0f; mvp[15] = 1.0f;
+    float mvp[16] = {};   // viewed along z: clip = (0.01 x, 0.02 y, z): the beam is 3840 px long on 1920, a grain 32 px tall
+    mvp[0] = 0.01f; mvp[5] = 0.02f; mvp[10] = 1.0f; mvp[15] = 1.0f;
     buildFlecks(b, edge, rgb, rgb, 0.25f, 5u, 2.0f, mvp, 1920.0f, 1080.0f);
     CHECK(b.numVerts == a.numVerts);
     float dim = 0.0f;
     for (unsigned i = 0; i < b.numVerts; ++i) dim = std::max(dim, b.color[i][3]);
-    CHECK(dim < top);   // grains 19 px apart and 24 px wide lose the overlapping share
+    CHECK(dim < top);   // grains 19 px apart and 32 px wide lose the overlapping share
     mvp[0] = 0.0001f; mvp[5] = 0.0001f;   // the same beam 38 px long: one grain per kFleckSpacingPx, never fewer than 16
     buildFlecks(c, edge, rgb, rgb, 0.25f, 5u, 2.0f, mvp, 1920.0f, 1080.0f);
     CHECK(c.numVerts == 16u * 4u);

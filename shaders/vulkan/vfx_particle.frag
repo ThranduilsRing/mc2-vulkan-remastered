@@ -152,9 +152,11 @@ vec4 fleckColor() {
     vec3 tint = p == 0u ? v_color.rgb : kBeamTint[p - 1u] * v_color.rgb;
     float aa = 0.75 * fwidth(r);   // the edge stays about one pixel wide at any resolution
     float disc = 1.0 - smoothstep(0.88 - aa, 0.88 + aa, r);
-    float hot = 1.0 - smoothstep(0.12, 0.6, r);
+    // The white-hot middle only where the grain has the pixels for it (a grain of a few px stays in the weapon colour).
+    float hotW = clamp(1.0 / (5.0 * max(fwidth(r), 1e-4)), 0.3, 1.0);
+    float hot = 1.0 - smoothstep(0.2 * hotW, 0.75 * hotW, r);
     float glow = exp(-q * 2.2) * (1.0 - smoothstep(0.7, 1.0, q));
-    vec3 rgb = mix(tint, vec3(1.0), hot * hot) * disc * 2.6 + tint * glow * 0.5;
+    vec3 rgb = mix(tint * 1.6, vec3(5.0), hot * hot) * disc + tint * glow * 0.5;
     float a = clamp(disc * 0.85 + glow * 0.15, 0.0, 1.0);
     return beamFog(vec4(rgb * v_color.a, a * v_color.a));
 }

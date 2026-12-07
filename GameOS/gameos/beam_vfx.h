@@ -210,7 +210,7 @@ inline void tubeForeshorten(float* out, float* position, unsigned numVerts, cons
 // never closer than kFleckSpacingPx px, and the energy drops with whatever overlap is left (the grains are additive; a column of
 // them stacked on a distant or end-on beam would blow out to white).
 inline constexpr unsigned kMaxFlecks = 768, kFleckVerts = kMaxFlecks * 4, kFleckIndices = kMaxFlecks * 6;
-inline constexpr float kFleckSize = 0.62f;      // quad half-size in tube radii
+inline constexpr float kFleckSize = 0.75f;      // quad half-size in tube radii (a grain is three quarters of the inner beam's width)
 inline constexpr float kFleckLat = 1.1f;        // grains sit inside the inner beam, this many radii from the axis at most
 inline constexpr float kFleckSpacing = 1.0f;    // radii between grains along the beam
 inline constexpr float kFleckSpacingPx = 2.5f;  // px between grains once the beam is thinner on screen
@@ -234,7 +234,7 @@ inline void buildFlecks(FleckMesh& m, const float edge[2][2][2][3], const float 
     m.numVerts = m.numIndices = 0;
     float c0[3], c1[3], d[3], u[3], w[3], len;
     if (!beamFrame(c0, c1, d, u, w, len, edge) || !(radius > 1e-3f) || !std::isfinite(radius)) return;
-    float alongPx = 0.0f, grainPx = 2.0f;
+    float alongPx = 0.0f, grainPx = 3.0f;
     if (mvp && widthPx > 0.0f && heightPx > 0.0f) {
         const float side[3] = {c0[0] + u[0], c0[1] + u[1], c0[2] + u[2]};
         const float l = sectionPx(c0, c1, mvp, widthPx, heightPx);
@@ -246,7 +246,7 @@ inline void buildFlecks(FleckMesh& m, const float edge[2][2][2][3], const float 
     float spacing = kFleckSpacing * radius;
     if (alongPx > 0.0f && spacing * alongPx < kFleckSpacingPx) spacing = kFleckSpacingPx / alongPx;
     const unsigned count = std::min(kMaxFlecks, std::max(16u, static_cast<unsigned>(std::min(len / spacing, 1e9f))));
-    const float cover = alongPx > 0.0f ? std::min(1.0f, (len * alongPx / static_cast<float>(count)) / std::max(grainPx, 2.0f)) : 1.0f;
+    const float cover = alongPx > 0.0f ? std::min(1.0f, (len * alongPx / static_cast<float>(count)) / std::max(grainPx, 3.0f)) : 1.0f;
     const uint32_t step = static_cast<uint32_t>(ph * 48.0f);
     const float corner[4][2] = {{-1, -1}, {1, -1}, {-1, 1}, {1, 1}};
     unsigned n = 0, k = 0;
@@ -255,7 +255,7 @@ inline void buildFlecks(FleckMesh& m, const float edge[2][2][2][3], const float 
         float t = fleckHash(h + 1u) + (1.0f + static_cast<float>(i % 3u)) * ph;   // three speeds along the beam
         t -= std::floor(t);
         const float flick = fleckHash(h * 31u + step * 7919u);
-        float energy = cover * (0.45f + 0.75f * flick) * (0.55f + 0.6f * fleckHash(h + 3u));
+        float energy = cover * (0.6f + 0.7f * flick) * (0.6f + 0.5f * fleckHash(h + 3u));
         if (pulse) {
             const float q = t + ph - std::floor(t + ph), b = (q - 0.75f) / 0.14f;   // the shader's bright segment on a dimmer beam
             energy *= 0.5f + std::exp(-b * b);
