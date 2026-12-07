@@ -154,8 +154,7 @@ void mc2InfantryWatchTick() {
     if (!s_infWatch.on || !ObjectManager) return;
     if (++s_infWatch.frame % 30) return;
     GameObjectPtr o = ObjectManager->findByPartId(s_infWatch.inf);
-    if (!o || !o->isMover()) { mc2::fmt::print_out("[INFWATCH] frame={} enemy={} gone
-", s_infWatch.frame, s_infWatch.inf); s_infWatch.on = false; return; }
+    if (!o || !o->isMover()) { mc2::fmt::print_out("[INFWATCH] frame={} enemy={} gone\n", s_infWatch.frame, s_infWatch.inf); s_infWatch.on = false; return; }
     MoverPtr m = static_cast<MoverPtr>(o);
     MechWarriorPtr p = m->getPilot();
     const long homeCmdr = Commander::home ? Commander::home->getId() : -1;
@@ -167,8 +166,7 @@ void mc2InfantryWatchTick() {
         const glm::vec3 d = h->getPosition() - m->getPosition();
         nearest = std::min(nearest, std::sqrt(d.x * d.x + d.y * d.y));
     }
-    mc2::fmt::print_out("[INFWATCH] frame={} enemy={} hp={:.2f} order={} curTarget={} attackTarget={} weapons={} nearestHomeM={:.0f} homeArmorLost={}
-",
+    mc2::fmt::print_out("[INFWATCH] frame={} enemy={} hp={:.2f} order={} curTarget={} attackTarget={} weapons={} nearestHomeM={:.0f} homeArmorLost={}\n",
         s_infWatch.frame, s_infWatch.inf, o->getDamage(), p ? static_cast<int>(p->getCurTacOrder()->code) : -1,
         cur ? static_cast<long>(cur->getPartId()) : -1L, atk ? static_cast<long>(atk->getPartId()) : -1L, static_cast<int>(m->numWeapons),
         nearest * 0.0f + nearest / worldUnitsPerMeter, s_infWatch.armor0 - homeArmorSum(homeCmdr));
