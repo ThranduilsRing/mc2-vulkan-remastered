@@ -878,17 +878,17 @@ static void dumpBlocker(const BattleMech* m, const glm::vec3& wanted, const char
 	}
 }
 
-void noteSlid(const BattleMech* m, const glm::vec3& wanted) {
+void noteSlid(const BattleMech* m, float wantedX, float wantedY) {
 	if (!isPossessed(m)) return;
 	static long s_n = 0;
 	if (++s_n % 10 == 1) mc2::fmt::print_out("[PILOT v1] tick={} event=slid n={}\n", g.tick, s_n);
 	static long s_dumps = 0;
-	if (s_n % 40 == 1 && s_dumps < 12) { ++s_dumps; dumpBlocker(m, wanted, "slide"); }
+	if (s_n % 40 == 1 && s_dumps < 12) { ++s_dumps; dumpBlocker(m, glm::vec3(wantedX, wantedY, 0.0f), "slide"); }
 }
-void noteBlocked(const BattleMech* m, const glm::vec3& wanted) {
+void noteBlocked(const BattleMech* m, float wantedX, float wantedY) {
 	if (!isPossessed(m)) return;
 	static long s_dumps = 0;
-	if (!g.collided && !g.blocked && s_dumps < 12) { ++s_dumps; dumpBlocker(m, wanted, "blocked"); }
+	if (!g.collided && !g.blocked && s_dumps < 12) { ++s_dumps; dumpBlocker(m, glm::vec3(wantedX, wantedY, 0.0f), "blocked"); }
 	g.collided = true;
 }
 

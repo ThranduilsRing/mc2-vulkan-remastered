@@ -5,7 +5,6 @@
 // unless the dev gate MC2_PILOT_MODE is on, so the stock sim path is untouched.
 #pragma once
 
-#include <glm/vec3.hpp>
 class BattleMech;
 class GameCamera;
 class GameTacMap;
@@ -29,8 +28,8 @@ void noteStockMouseDropped();      // the stock GUI was denied a pointer event t
 bool stockMouseReaches();           // false while the pilot view owns the pointer
 bool hidesGui();                   // pilot view owns the screen: the tactical GUI and command bar are hidden
 void drawHud(GameTacMap* radarSource = nullptr);                       // screen-space reticle, target bracket and readouts (call from the mission GUI render)
-void noteSlid(const BattleMech* m, const glm::vec3& wanted);      // the sim bent this tick's step along blocked ground (trace only)
-void noteBlocked(const BattleMech* m, const glm::vec3& wanted);   // the sim refused this tick's step of the possessed mech (impassable cell): it stops and says BLOCKED
+void noteSlid(const BattleMech* m, float wantedX, float wantedY);      // the sim bent this tick's step along blocked ground (trace only)
+void noteBlocked(const BattleMech* m, float wantedX, float wantedY);   // the sim refused this tick's step of the possessed mech (impassable cell): it stops and says BLOCKED
 bool takeJumpRequest(const BattleMech* m);   // the jump key went down this tick for the possessed mech (consumed on read)
 bool pickJump(BattleMech* m, float& goalX, float& goalY);   // goal cell for that jump, from the torso heading, the reticle distance and passability
 int forcedSection();                  // MECH_HIT_SECT*: the section a pilot shot strikes (from the ray's impact height), -1 outside a pilot shot
