@@ -133,6 +133,47 @@ void mc2EquipmentProbeEvent(std::string_view event, unsigned long target) {
         target == equipmentTarget->getWatchID(false)) ++equipmentIntercepts;
 }
 
+// Test-only (MC2_TEST_SPAWN=1): infwatch <metres>. Puts every home mech <metres> west of the nearest enemy non-mech mover (infantry), then every
+// 30 frames logs what that enemy targets and how much armour the home mechs have lost. The same row runs with pilot mode on and off.
+namespace {
+struct InfWatch { bool on = false; long inf = -1; long frame = 0; long armor0 = 0; };
+InfWatch s_infWatch;
+long homeArmorSum(long homeCmdr) {
+    long sum = 0;
+    for (long i = 0; ObjectManager && i < ObjectManager->getNumMovers(); ++i) {
+        MoverPtr m = ObjectManager->getMover(i);
+        BattleMech* bm = m ? dynamic_cast<BattleMech*>(m) : nullptr;
+        if (!bm || bm->getCommanderId() != homeCmdr) continue;
+        for (int a = 0; a < bm->numArmorLocations; ++a) sum += static_cast<long>(bm->armor[a].curArmor);
+    }
+    return sum;
+}
+}
+
+void mc2InfantryWatchTick() {
+    if (!s_infWatch.on || !ObjectManager) return;
+    if (++s_infWatch.frame % 30) return;
+    GameObjectPtr o = ObjectManager->findByPartId(s_infWatch.inf);
+    if (!o || !o->isMover()) { mc2::fmt::print_out("[INFWATCH] frame={} enemy={} gone
+", s_infWatch.frame, s_infWatch.inf); s_infWatch.on = false; return; }
+    MoverPtr m = static_cast<MoverPtr>(o);
+    MechWarriorPtr p = m->getPilot();
+    const long homeCmdr = Commander::home ? Commander::home->getId() : -1;
+    GameObjectPtr cur = p ? p->getCurrentTarget() : nullptr, atk = p ? p->getAttackTarget() : nullptr;
+    float nearest = 1e9f;
+    for (long i = 0; i < ObjectManager->getNumMovers(); ++i) {
+        MoverPtr h = ObjectManager->getMover(i);
+        if (!h || h->getCommanderId() != homeCmdr) continue;
+        const glm::vec3 d = h->getPosition() - m->getPosition();
+        nearest = std::min(nearest, std::sqrt(d.x * d.x + d.y * d.y));
+    }
+    mc2::fmt::print_out("[INFWATCH] frame={} enemy={} hp={:.2f} order={} curTarget={} attackTarget={} weapons={} nearestHomeM={:.0f} homeArmorLost={}
+",
+        s_infWatch.frame, s_infWatch.inf, o->getDamage(), p ? static_cast<int>(p->getCurTacOrder()->code) : -1,
+        cur ? static_cast<long>(cur->getPartId()) : -1L, atk ? static_cast<long>(atk->getPartId()) : -1L, static_cast<int>(m->numWeapons),
+        nearest * 0.0f + nearest / worldUnitsPerMeter, s_infWatch.armor0 - homeArmorSum(homeCmdr));
+}
+
 void mc2EquipmentProbeTick() {
     if (equipmentQueue.empty() || !equipmentSource || !equipmentTarget) return;
     auto& job = equipmentQueue.front();
@@ -867,6 +908,70 @@ bool MissionInterfaceManager::uiCmdFixture(UiCmdCtx& c)
 					result = "ok";
 					char b[80]; mc2::fmt::to_buf(b, "teleport {:d} -> ({:.1f},{:.1f})", mc2::fmt::as_i32(pid), x, y); note = b;
 				}
+			}
+		}
+	}
+	//---------------------------------------------------------------------
+	// Test-only (MC2_TEST_SPAWN=1): setarmor <player|enemy> <loc[,loc...]> <fraction>
+	// Sets the current armour of those armour locations (MECH_ARMOR_LOCATION_* numbers) of every mech of that side to
+	// fraction of its maximum, so a damage display can be shown without waiting for a fight.
+	else if (line.compare(0, 9, "infwatch ") == 0) {
+		if (!mc2::gate::get<"MC2_TEST_SPAWN">() || !ObjectManager) { result = "blocked"; note = "needs MC2_TEST_SPAWN=1"; }
+		else {
+			const float metres = static_cast<float>(atof(line.c_str() + 9));
+			const long homeCmdr = Commander::home ? Commander::home->getId() : -1;
+			MoverPtr first = nullptr;
+			for (long i = 0; i < ObjectManager->getNumMovers() && !first; ++i) { MoverPtr m = ObjectManager->getMover(i); if (m && m->getCommanderId() == homeCmdr && dynamic_cast<BattleMech*>(m)) first = m; }
+			MoverPtr best = nullptr; float bestD = 1e18f;
+			for (long i = 0; first && i < ObjectManager->getNumMovers(); ++i) {
+				MoverPtr m = ObjectManager->getMover(i);
+				if (!m || m->getCommanderId() == homeCmdr || dynamic_cast<BattleMech*>(m)) continue;
+				const glm::vec3 d = m->getPosition() - first->getPosition();
+				const float dd = d.x * d.x + d.y * d.y;
+				if (dd < bestD) { bestD = dd; best = m; }
+			}
+			if (!best) { result = "blocked"; note = "no enemy non-mech mover"; }
+			else {
+				int k = 0;
+				for (long i = 0; i < ObjectManager->getNumMovers(); ++i) {
+					MoverPtr m = ObjectManager->getMover(i);
+					if (!m || m->getCommanderId() != homeCmdr || !dynamic_cast<BattleMech*>(m)) continue;
+					glm::vec3 pos = best->getPosition();
+					pos.x -= (metres + 12.0f * k) * worldUnitsPerMeter;
+					if (land) pos.z = land->getTerrainElevation(pos);
+					m->setTeleportPosition(pos);
+					++k;
+				}
+				s_infWatch = InfWatch{true, static_cast<long>(best->getPartId()), 0, homeArmorSum(homeCmdr)};
+				result = "ok";
+				char b[120]; mc2::fmt::to_buf(b, "infwatch enemy={:d} class={} homeMechs={:d}", mc2::fmt::as_i32(best->getPartId()), mc2::fmt::safe(getObjectClassName(best->getObjectClass())), mc2::fmt::as_i32(k)); note = b;
+			}
+		}
+	}
+	else if (line.compare(0, 9, "setarmor ") == 0) {
+		if (!mc2::gate::get<"MC2_TEST_SPAWN">()) { result = "blocked"; note = "needs MC2_TEST_SPAWN=1"; }
+		else {
+			char side[16] = {0}, locs[64] = {0}; float frac = 0.0f;
+			if (sscanf(line.c_str() + 9, "%15s %63s %f", side, locs, &frac) != 3 || !ObjectManager) { note = "setarmor <player|enemy> <loc,loc...> <fraction>"; }
+			else {
+				const long homeCmdr = Commander::home ? Commander::home->getId() : -1;
+				const bool wantPlayer = std::string_view(side) == "player";
+				long hit = 0;
+				for (long i = 0; i < ObjectManager->getNumMovers(); i++) {
+					MoverPtr m = ObjectManager->getMover(i);
+					BattleMech* bm = m ? dynamic_cast<BattleMech*>(m) : nullptr;
+					if (!bm || (bm->getCommanderId() == homeCmdr) != wantPlayer) continue;
+					for (const char* p = locs; *p;) {
+						char* end = nullptr;
+						const long loc = strtol(p, &end, 10);
+						if (end == p) break;
+						if (loc >= 0 && loc < NUM_MECH_ARMOR_LOCATIONS) bm->armor[loc].curArmor = static_cast<decltype(bm->armor[loc].curArmor)>(bm->armor[loc].maxArmor * frac);
+						p = (*end == ',') ? end + 1 : end;
+					}
+					++hit;
+				}
+				result = "ok";
+				char b[64]; mc2::fmt::to_buf(b, "setarmor {} mechs", mc2::fmt::as_i32(hit)); note = b;
 			}
 		}
 	}
