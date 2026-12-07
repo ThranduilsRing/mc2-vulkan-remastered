@@ -43,6 +43,7 @@ extern uint32_t g_mc2RenderFrame;   // mclib/tgl.cpp
 #include <mutex>
 #include <optional>
 #include <string_view>
+#include <span>
 #include <unordered_map>
 #include <unordered_set>
 #include <vector>
@@ -342,14 +343,14 @@ void init(VkDevice device, VkPhysicalDevice physical, uint32_t extKey) {
     }
     if (mc2::gate::get<"MC2_DIAG_VERBOSE">()) mc2::fmt::print_err("[VK_BREADCRUMBS v1] sink={} cpu_ring=256 {}\n",mc2::fmt::safe(s.markerMap?"AMD_buffer_marker":s.checkpoints?"NV_checkpoints":"CPU"),mc2::fmt::safe(s.packages));
 }
-static void warmReport(const char* when);
+static void warmReport(std::string_view when);
 void saveCache() { auto& s=state(); { std::lock_guard lock(s.mutex); saveLocked(s); } warmReport("save"); mc2vk::warm::save(); }
 VkPipelineCache cacheHandle() { return state().cache; }
 void dumpPipelineBinds();
-static void warmReport(const char* when) {
+static void warmReport(std::string_view when) {
     if(!mc2::gate::get<"MC2_DIAG_VERBOSE">()) return;
     const auto w=mc2vk::warm::stats();
-    mc2::fmt::print_err("[VK_BG_PIPE v1] when={} workers={:d} dropped={:d} manifest={:d} compiled={:d} failed={:d} claimed_by_main={:d} waited_on_worker={:d} worker_ms={:.1f} wait_ms={:.1f}\n",mc2::fmt::safe(when),mc2::fmt::as_u32(w.workers),mc2::fmt::as_u32(w.dropped),mc2::fmt::as_u32(w.manifest),mc2::fmt::as_u32(w.compiled),mc2::fmt::as_u32(w.failed),mc2::fmt::as_u32(w.claimedByMain),mc2::fmt::as_u32(w.waitedOnWorker),w.workerMs,w.waitMs);
+    mc2::fmt::print_err("[VK_BG_PIPE v1] when={} workers={:d} dropped={:d} manifest={:d} compiled={:d} failed={:d} claimed_by_main={:d} waited_on_worker={:d} worker_ms={:.1f} wait_ms={:.1f}\n",when,mc2::fmt::as_u32(w.workers),mc2::fmt::as_u32(w.dropped),mc2::fmt::as_u32(w.manifest),mc2::fmt::as_u32(w.compiled),mc2::fmt::as_u32(w.failed),mc2::fmt::as_u32(w.claimedByMain),mc2::fmt::as_u32(w.waitedOnWorker),w.workerMs,w.waitMs);
 }
 void shutdown() { dumpPipelineBinds(); auto& s=state();
     mc2vk::warm::stop(); warmReport("shutdown"); mc2vk::warm::save();   // workers joined before the cache and device go
@@ -783,19 +784,21 @@ struct CreationFeedback {
     std::vector<VkPipelineCreationFeedbackCreateInfo> chain; std::vector<std::string> names;
     explicit CreationFeedback(uint32_t n) : pipeline(n), stages(n), chain(n), names(n) {}
     // pNext of the create info is chained to the feedback struct; the caller's copy of the create info array carries it.
-    template<class CI> void add(uint32_t i, CI& ci, const VkPipelineShaderStageCreateInfo* st, uint32_t count) {
+    template<class CI> void add(uint32_t i, CI& ci, std::span<const VkPipelineShaderStageCreateInfo> st) {
+        const auto count = static_cast<uint32_t>(st.size());
         auto& s=state(); stages[i].assign(count,VkPipelineCreationFeedback{});
         for(uint32_t k=0;k<count;++k) { const auto f=s.shaders.find(st[k].module); if(k) names[i]+="+"; names[i]+=f!=s.shaders.end()?f->second.path:"?"; }
         chain[i]={VK_STRUCTURE_TYPE_PIPELINE_CREATION_FEEDBACK_CREATE_INFO,ci.pNext,&pipeline[i],count,stages[i].data()};
         ci.pNext=&chain[i];
     }
-    void report(const char* kind,uint32_t n,uint64_t frame,uint64_t baseToken) const {
+    void report(std::string_view kind,uint32_t n,uint64_t frame,uint64_t baseToken) const {
         const std::string loading(::graphics::loading_phase());
         const char* phase=loading.empty()?::graphics::current_main_phase():loading.c_str();
         for(uint32_t i=0;i<n;++i) {
             const bool valid=(pipeline[i].flags&VK_PIPELINE_CREATION_FEEDBACK_VALID_BIT)!=0, hit=(pipeline[i].flags&VK_PIPELINE_CREATION_FEEDBACK_APPLICATION_PIPELINE_CACHE_HIT_BIT)!=0;
             std::string perStage; for(const auto& f:stages[i]) { char t[24]; std::snprintf(t,sizeof t,"%s%.2f",perStage.empty()?"":",",f.duration/1e6); perStage+=t; }
-            std::fprintf(stderr,"[VK_PIPE_FB v1] seq=%llu kind=%s name=%s ms=%.3f hit=%d valid=%d stages_ms=%s phase=%s frame=%llu\n",static_cast<unsigned long long>(baseToken+1+i),kind,names[i].c_str(),pipeline[i].duration/1e6,hit?1:0,valid?1:0,
+            // CreationFeedback is only constructed by the MC2_DIAG_VERBOSE paths below.
+            std::fprintf(stderr,"[VK_PIPE_FB v1] seq=%llu kind=%.*s name=%s ms=%.3f hit=%d valid=%d stages_ms=%s phase=%s frame=%llu\n",static_cast<unsigned long long>(baseToken+1+i),static_cast<int>(kind.size()),kind.data(),names[i].c_str(),pipeline[i].duration/1e6,hit?1:0,valid?1:0,
                 perStage.c_str(),phase,static_cast<unsigned long long>(frame));
         }
     }
@@ -825,7 +828,7 @@ VkResult graphics(VkDevice dev,VkPipelineCache,uint32_t n,const VkGraphicsPipeli
     std::optional<CreationFeedback> feedback; std::vector<const void*> callerNext(n);
     if(s.creationFeedback && mc2::gate::get<"MC2_DIAG_VERBOSE">()) {
         feedback.emplace(n);
-        for(uint32_t i=0;i<n;++i) { callerNext[i]=updated[i].pNext; feedback->add(i,updated[i],stages[i].data(),static_cast<uint32_t>(stages[i].size())); }
+        for(uint32_t i=0;i<n;++i) { callerNext[i]=updated[i].pNext; feedback->add(i,updated[i],stages[i]); }
     }
     info=updated.data();
     // The driver compile (the slow part) runs outside the infra mutex so binds and lookups on other threads never wait behind it; the pipeline cache is internally synchronized.
@@ -855,7 +858,7 @@ VkResult compute(VkDevice dev,VkPipelineCache,uint32_t n,const VkComputePipeline
     std::optional<CreationFeedback> feedback; std::vector<const void*> callerNext(n);
     if(s.creationFeedback && mc2::gate::get<"MC2_DIAG_VERBOSE">()) {
         feedback.emplace(n);
-        for(uint32_t i=0;i<n;++i) { callerNext[i]=updated[i].pNext; feedback->add(i,updated[i],&updated[i].stage,1); }
+        for(uint32_t i=0;i<n;++i) { callerNext[i]=updated[i].pNext; feedback->add(i,updated[i],{&updated[i].stage, 1}); }
     }
     info=updated.data();
     const VkPipelineCache cache=s.cache; ++s.compiling;

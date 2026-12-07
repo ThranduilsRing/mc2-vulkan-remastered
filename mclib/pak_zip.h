@@ -23,7 +23,7 @@ inline uint64_t ioNow() {
         std::chrono::steady_clock::now().time_since_epoch()).count());
 }
 void resetPakIo();
-void reportPakIo(const char* scope = "mission");   // scope=startup is printed when the first mission load begins (startup + menus), then the counters reset
+void reportPakIo(std::string_view scope = "mission");   // scope=startup is printed when the first mission load begins (startup + menus), then the counters reset
 class PakZip {
 public:
     struct Entry {

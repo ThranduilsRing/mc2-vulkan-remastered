@@ -6,6 +6,7 @@ from pathlib import Path
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import console_child  # noqa: E402
 from smoke_lib import menu_shot  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -79,5 +80,8 @@ def test_failures(tmp_path, result, shots, size, reason):
     (["--menu-shot", "--exe", "x", "--duration", "301"], 2, "cap of 300s"),
 ])
 def test_argument_handling(extra, rc, msg):
-    r = subprocess.run([sys.executable, str(ROOT / "scripts/run_smoke.py"), "--no-lease", *extra], capture_output=True, text=True, timeout=60)
+    r = subprocess.run(
+        [sys.executable, str(ROOT / "scripts/run_smoke.py"), "--no-lease", *extra],
+        capture_output=True, text=True, timeout=60, **console_child.child_kwargs(redirected=True),
+    )
     assert r.returncode == rc and msg in r.stderr

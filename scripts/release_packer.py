@@ -40,13 +40,13 @@ VOLATILE_ENV = "MC2_RELEASE_VOLATILE"   # comma separated globs of late data fil
 SAND_LAYER = "data/terrain_layers/beach_sand_normal.ktx2"
 SAND_SHA256 = "20e6d023f3b477b79c8599bb71c548f06b645e8636bc7f3a44c0785f4ea6be51"
 LATE_DATA = {SAND_LAYER: SAND_SHA256}
-LATE_DATA_DIR = "G:/mc2-release-inputs/shoreline-sand"   # MC2_RELEASE_LATE_DIR overrides; files are found by basename
+LATE_DATA_DIR = "G:/mc2-release-inputs/shoreline-sand"  # drive-path: ok release host default, overridden by MC2_RELEASE_LATE_DIR
 REPO = Path(__file__).resolve().parents[1]
 # Interface remaster (the project owner's 4x art): loose TGAs shipped in data/art, one input folder + one pin file per set. UI art stays RGBA8
 # (the BC cook skips data/art, tools/assets/bc_cook.py) and the loader reads a loose exact-4x TGA as a 4x-sharp tile. Sets: "loading" (the
 # loading-screen tiles) and "menu" (the main-menu splash frame; the mcl_mm_* sheets are not loadable loose in the base, see the menu SOURCE.txt).
 UI_REMASTER_SETS = ("loading", "menu")
-UI_REMASTER_ROOT = "G:/mc2-release-inputs/ui-remaster-4x"   # <root>/<set>/; MC2_RELEASE_UI_DIR overrides the root; files are found by basename
+UI_REMASTER_ROOT = "G:/mc2-release-inputs/ui-remaster-4x"  # drive-path: ok release host default, overridden by MC2_RELEASE_UI_DIR
 UI_REMASTER_PIN_DIR = Path(__file__).resolve().parent        # release-ui-remaster-<set>.sha256: the accepted files, pinned in the repo
 NOTICE_FILES = ("license.txt", "EULA.txt", "LICENSES.md", "THIRD_PARTY_NOTICES.md")
 
