@@ -4,10 +4,41 @@ import hashlib
 import re
 import sys
 import zipfile
+from contextlib import contextmanager
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import test_release_zip_install as release
+
+
+def test_first_launch_stays_at_the_menu(tmp_path, monkeypatch):
+    from smoke_lib import host_lease, nofocus
+
+    @contextmanager
+    def spawn(command, *, env, stdout, **kwargs):
+        assert command == [str(tmp_path / "mc2.exe")]
+        assert not {"MC2_BOOT_TO_BAY", "MC2_BOOT_TO_MISSION", "MC2_SMOKE_MODE"} & env.keys()
+        stdout.write(f"[BUILD_FINGERPRINT v1]\n{release.MENU_READY}\n")
+        (tmp_path / "options.cfg").write_bytes(b"UseNonWeaponEffects= TRUE\n")
+        yield type("Proc", (), {"poll": lambda self: 0})()
+
+    (tmp_path / "hiprefs.cfg").write_bytes(b"UseNonWeaponEffects= FALSE\n")
+    monkeypatch.setattr(host_lease, "ensure_held", lambda stage: None)
+    monkeypatch.setattr(host_lease, "release", lambda: None)
+    monkeypatch.setattr(nofocus, "spawn", spawn)
+    env = dict(MC2_BOOT_TO_BAY="1", MC2_BOOT_TO_MISSION="mc2_01", MC2_SMOKE_MODE="1")
+    assert release.first_launch_menu(tmp_path / "mc2.exe", tmp_path / "launch.log", env) is None
+
+
+@pytest.mark.parametrize("menu_rc,lite_rc", [(1, 0), (0, 3)])
+def test_stock_lite_reports_its_own_exit_code(tmp_path, monkeypatch, capsys, menu_rc, lite_rc):
+    _, args = _base_only_world(tmp_path, monkeypatch)
+    codes = {"--via-menu": menu_rc, "--lite": lite_rc}
+    monkeypatch.setattr(release, "run_smoke", lambda exe, out, mode, duration, **kw: codes[mode])
+    assert release.run_stock_smokes(tmp_path / "mc2.exe", tmp_path, args, bundled_campaigns=False) == (menu_rc or lite_rc)
+    log = capsys.readouterr().out
+    assert f"--via-menu smoke exited {menu_rc}" in log
+    assert f"--lite smoke exited {lite_rc}" in log
 
 
 def test_first_launch_requires_ready_menu_and_normalized_factory_prefs(tmp_path):
@@ -282,7 +313,8 @@ def test_build_release_cuts_into_a_fresh_dir_and_promotes_after_the_last_guard()
     assert script.index('OUTDIR="$CUT_DIR"') < script.index("release_packer.py\" base")
     guard = script.index("release_asset_guard.py\" \"$archive\"")
     docs_check = script.index("check_release_docs.py\" --zip-dir")
-    assert guard < script.index("release_packer.py\" sums") < docs_check < script.index("promote_release_set \"$CUT_DIR\"")
+    assert guard < script.index("release_packer.py\" sums") < docs_check
+    assert docs_check < script.index("    archive_symbols(engine") < script.index("promote_release_set \"$CUT_DIR\"")
     assert "promote_release_set \"$CUT_DIR\" \"$FINAL_OUTDIR\"" in script
     windows_trap = script.rsplit("trap ", 1)[1].split("\n", 1)[0]   # the last trap: the macOS branch above has its own
     assert "$CUT_DIR" in windows_trap

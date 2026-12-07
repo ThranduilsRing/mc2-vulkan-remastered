@@ -336,17 +336,47 @@ def append_guides(out_dir: Path, repo: Path = REPO) -> None:
         pristine.unlink()
 
 
+def file_sha256(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as source:
+        for chunk in iter(lambda: source.read(1 << 20), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
 def write_sums(out_dir: Path) -> Path:
     lines = []
     for path in sorted([*out_dir.glob("*.zip"), *out_dir.glob("*.tar.gz")]):
-        digest = hashlib.sha256()
-        with open(path, "rb") as source:
-            for chunk in iter(lambda: source.read(1 << 20), b""):
-                digest.update(chunk)
-        lines.append(f"{digest.hexdigest()} *{path.name}\n")
+        lines.append(f"{file_sha256(path)} *{path.name}\n")
     target = out_dir / "SHA256SUMS.txt"
     target.write_text("".join(lines), encoding="utf-8", newline="\n")
     return target
+
+
+def archive_symbols(engine: Path, build: Path, out: Path, crashes: Path, sha: str) -> None:
+    out = out.resolve()
+    game = build / "mc2.exe"
+    launcher = build / "out/tools/editor_launcher/Mission Editor Launcher.exe"
+    editor = build / "out/editor/Mission Editor.exe"
+    files = [engine / "mc2.exe"]
+    for exe, staged in ((game, files[0]), (launcher, engine / "Mission Editor.exe"), (editor, None)):
+        pdb = exe.with_suffix(".pdb")
+        if not pdb.is_file() or not pdb.stat().st_size:
+            raise ValueError(f"missing or empty PDB: {pdb}")
+        # Linker outputs are written together. Compare the original pair, since staging changes mtimes.
+        if abs(pdb.stat().st_mtime - exe.stat().st_mtime) > 10:
+            raise ValueError(f"PDB timestamp does not match {exe}: {pdb}")
+        if staged is not None and file_sha256(exe) != file_sha256(staged):
+            raise ValueError(f"staged executable {staged} does not match symbol build {exe}")
+        files.append(pdb)
+    for folder in (crashes / f"release-{out.name}-{sha[:8]}", out.with_name(out.name + "-symbols")):
+        folder.mkdir(parents=True, exist_ok=True)
+        lines = []
+        for source in files:
+            copied = Path(shutil.copy2(source, folder))
+            lines.append(f"{file_sha256(copied)} *{copied.name}\n")
+        (folder / "SHA256SUMS.txt").write_text("".join(lines), encoding="utf-8", newline="\n")
+        print(f"[symbols] archived {folder}")
 
 
 def main() -> int:
