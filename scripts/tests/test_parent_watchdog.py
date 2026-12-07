@@ -5,6 +5,8 @@ import sys
 import time
 from pathlib import Path
 
+import pytest
+
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts"))
 import console_child  # noqa: E402
@@ -42,6 +44,7 @@ def test_reused_pid_counts_as_gone():
 
 
 def test_dev_shell_watcher_exits_when_its_parent_dies(tmp_path):
+    psutil = pytest.importorskip("psutil")
     (tmp_path / "shaders").mkdir()
     pidfile, out = tmp_path / "watch.pid", tmp_path / "watch.out"
     # The middle process starts the watcher, waits until it is polling, records its pid, and exits: the watcher's parent is then gone.
@@ -58,6 +61,5 @@ def test_dev_shell_watcher_exits_when_its_parent_dies(tmp_path):
                         **console_child.child_kwargs(redirected=True)).returncode
     pid = int(pidfile.read_text())
     assert rc == 0, "watch.py was not polling while its parent lived:\n" + out.read_text()
-    import psutil
     assert _wait(lambda: not psutil.pid_exists(pid)), f"watch.py pid {pid} kept polling after its parent exited"
     assert "parent pid" in out.read_text()

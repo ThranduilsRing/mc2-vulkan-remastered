@@ -563,7 +563,8 @@ def first_launch_menu(exe: Path, trace_path: Path, base_env: dict, timeout_s: fl
     from smoke_lib import host_lease, nofocus
     if (exe.parent / "options.cfg").exists():
         return "release contains personal options.cfg instead of factory first-run defaults"
-    env = {k: v for k, v in base_env.items() if k != "MC2_SMOKE_MODE"}
+    env = {k: v for k, v in base_env.items()
+           if k not in {"MC2_SMOKE_MODE", "MC2_BOOT_TO_BAY", "MC2_BOOT_TO_MISSION"}}
     env.update(MC2_WINDOW_OFFSCREEN="1", MC2_LOG="1", MC2_VK_DEVICE="2070")
     host_lease.ensure_held("release-first-launch")
     try:
@@ -701,6 +702,15 @@ def run_smoke(exe: Path, output: Path, mode: str, duration: int, campaign=None, 
 # Main
 # ---------------------------------------------------------------------------
 
+def run_stock_smokes(exe: Path, output: Path, args, *, bundled_campaigns: bool) -> int:
+    menu_rc = run_smoke(exe, output, "--via-menu", args.duration, first_run=args.first_run,
+                        bundled_campaigns=bundled_campaigns)
+    log(f"--via-menu smoke exited {menu_rc}")
+    lite_rc = run_smoke(exe, output, "--lite", args.duration)
+    log(f"--lite smoke exited {lite_rc}")
+    return menu_rc or lite_rc
+
+
 def check_base_only(zip_dir: Path, base_zips: list[tuple[str, bool, str]], out_dir: Path, args) -> None:
     """The base game must install and play by itself: only the campaign parts are optional downloads (the stock data,
     sound, art and movies all live in the base parts).
@@ -722,9 +732,7 @@ def check_base_only(zip_dir: Path, base_zips: list[tuple[str, bool, str]], out_d
             fail(f"base-only install: {len(failures)} tree verification failure(s) — see above")
         if args.no_smoke:
             return
-        rc = run_smoke(root / "mc2.exe", out_dir, "--via-menu", args.duration, first_run=args.first_run,
-                       bundled_campaigns=False)
-        rc = max(rc, run_smoke(root / "mc2.exe", out_dir, "--lite", args.duration))
+        rc = run_stock_smokes(root / "mc2.exe", out_dir, args, bundled_campaigns=False)
         if any(p.is_file() for p in (root / "crashes").rglob("*")):
             log("FAIL: base-only crash artifacts present")
             rc = 1
@@ -885,9 +893,7 @@ def main() -> None:
         if not exe.is_file():
             fail("mc2.exe not found in assembled install (should have been caught by verify)")
 
-        rc = run_smoke(exe, out_dir, "--via-menu", args.duration, first_run=args.first_run,
-                       bundled_campaigns=bool(campaign_parts))
-        rc = max(rc, run_smoke(exe, out_dir, "--lite", args.duration))
+        rc = run_stock_smokes(exe, out_dir, args, bundled_campaigns=bool(campaign_parts))
         catalogue = (json.loads((tmp_root / "mods/.release-campaigns.json").read_text(encoding="utf-8"))
                      if campaign_parts else {"campaigns": []})
         for title in (("Carver V (MC2X, R08)", "Carver V (Omnitech,", "Exodus (MC2,", "Magic Expansion (MC2,") if campaign_parts else ()):
