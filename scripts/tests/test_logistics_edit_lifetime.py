@@ -1,6 +1,7 @@
 """Run production inventory retirement bodies against lifetime-checking fake mechs."""
 import os
 from pathlib import Path
+import shutil
 import subprocess
 
 import pytest
@@ -146,6 +147,7 @@ int main() {
 
 
 @pytest.mark.parametrize("negative", [False, True], ids=["fixed", "pre-fix-stale-write"])
+@pytest.mark.skipif(shutil.which("clang++") is None, reason="the C++ probe requires clang++")
 def test_inventory_retirement_ends_edit_before_delete(tmp_path, negative):
     source = tmp_path / "edit_lifetime.cpp"
     source.write_text(probe(negative))

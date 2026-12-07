@@ -17,6 +17,9 @@ def test_merge_triggers_use_the_existing_table():
                 & cc.affected_rows(root, ["docs/merge-queue-v2.md"]))
     assert "vk_shaders_compile" in cc.affected_rows(root, ["shaders/vulkan/mech.vert"])
     assert "contracts_cache" in cc.affected_rows(root, [".gitignore"])
+    assert "campaign_marker" in cc.affected_rows(root, ["tools/gen_campaign_marker.py"])
+    assert "campaign_marker" in cc.affected_rows(root, ["data/art/ui/mcl_cm_5/marker.png"])
+    assert "campaign_marker" not in cc.affected_rows(root, ["data/art/ui/mcl_cm_4/marker.png"])
     assert merge_gate.laptop_sim_rows(["docs/mc2_10-notes.md"]) == []
     assert len(merge_gate.laptop_sim_rows(["code/mission_update.cpp"])) == 2
     modules = ["tools/terrain_beautify/test_cook.py", "tests/terrain_gen/test_generate.py",

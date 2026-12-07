@@ -7,6 +7,8 @@ import numpy as np
 import pytest
 from PIL import Image
 
+pytest.importorskip("pygltflib", reason="the MW5 texture cooker imports the shared glTF cooker")
+
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from tools.mw5_mechs import bake_albedo as A, cook_textures as C, build_pack as P, build_glb as B
 from scripts.tests.test_mw5_mechs import fixture  # noqa: F401
