@@ -5,11 +5,14 @@ This catches partial publication without a GPU, a game install, or a driver cras
 """
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts"))
+import pytest
+
 import console_child
 from smoke_lib import nofocus
 
@@ -28,6 +31,7 @@ def test_tree_shadow_and_lighting_keep_the_gameplay_recipe():
         assert all("kSunOff" not in line for line in words)
 
 
+@pytest.mark.skipif(shutil.which("clang++") is None, reason="the C++ probe requires clang++")
 def test_cache_load_wait_respects_deadline_and_preserves_future(tmp_path):
     # Trigger: vulkan_shadow_bake.h and vulkan_shadow_island_live.cpp load barrier.
     header = (ROOT / "GameOS/gameos/vulkan_shadow_bake.h").read_text()
@@ -168,6 +172,7 @@ int main() {
 '''
 
 
+@pytest.mark.skipif(shutil.which("clang++") is None, reason="the C++ probe requires clang++")
 def test_incremental_initialization_rolls_back_and_retries(tmp_path):
     source = tmp_path / "shadow_init.cpp"
     source.write_text(probe_source((ROOT / "GameOS/gameos/vulkan_shadow_bake.cpp").read_text()))
@@ -180,6 +185,7 @@ def test_incremental_initialization_rolls_back_and_retries(tmp_path):
     assert result.returncode == 0, result.stderr
 
 
+@pytest.mark.skipif(shutil.which("clang++") is None, reason="the C++ probe requires clang++")
 def test_products_and_transients_publish_atomically(tmp_path):
     engine = (ROOT / 'GameOS/gameos/vulkan_shadow_bake.cpp').read_text()
     methods = []
@@ -342,6 +348,7 @@ int main() {
     assert result.returncode == 0, result.stderr
     result = nofocus.run([str(exe)], capture_output=True, text=True)
     assert result.returncode == 0, result.stderr
+@pytest.mark.skipif(shutil.which("clang++") is None, reason="the C++ probe requires clang++")
 def test_object_rebakes_bound_height_builds_and_refresh_edits(tmp_path):
     # Trigger: vulkan_shadow_bake.cpp; execute production refresh and success paths.
     engine = (ROOT / "GameOS/gameos/vulkan_shadow_bake.cpp").read_text()
@@ -392,6 +399,7 @@ int main() {
     assert result.returncode == 0, result.stderr
 
 
+@pytest.mark.skipif(shutil.which("clang++") is None, reason="the C++ probe requires clang++")
 def test_planar_images_share_residents_without_reimport(tmp_path):
     # Trigger: terrain island run/internal and color prop island; execute borrowing paths.
     terrain = (ROOT / 'GameOS/gameos/vulkan_terrain_island_run.cpp').read_text()

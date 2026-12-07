@@ -166,9 +166,18 @@ def build(install, out_dir, write):
     art_dir = os.path.join(data, "art", "gui")
     uses = collect(os.path.join(data, "defs", "ui"))
     manifest = {"version": 1, "generator": "tools/ui_art_split.py", "sheets": {}}
+    manifest_path = os.path.join(out_dir, "manifest.json")
+    if os.path.isfile(manifest_path):
+        with open(manifest_path, encoding="utf-8") as f:
+            existing = json.load(f)
+        # Scaled widgets are authored separately and cannot be regenerated from the stock sheet.
+        manifest["sheets"].update((key, sheet) for key, sheet in existing["sheets"].items()
+                                  if sheet.get("scale", 1) != 1)
     files = {}
     skipped = []
     for key in sorted(uses):
+        if key in manifest["sheets"]:
+            continue
         if EXCLUDE_SHEETS.match(key):
             skipped.append((key, "excluded"))
             continue
@@ -223,7 +232,7 @@ def build(install, out_dir, write):
             p = os.path.join(out_dir, rel)
             os.makedirs(os.path.dirname(p), exist_ok=True)
             crop.save(p, format="PNG", optimize=False, compress_level=9)
-        with open(os.path.join(out_dir, "manifest.json"), "w", newline="\n") as f:
+        with open(manifest_path, "w", encoding="utf-8", newline="\n") as f:
             json.dump(manifest, f, indent=1, sort_keys=True)
             f.write("\n")
     return manifest, files, skipped
@@ -231,16 +240,20 @@ def build(install, out_dir, write):
 
 def verify(install, out_dir, manifest):
     """Re-pack every widget file onto a magenta canvas and compare, with the source sheet, every texel a bilinear tap
-    at a rect edge can read: the rect plus the `pad` ring around it (clamped to the sheet). Returns the differing count."""
+    at a rect edge can read: the rect plus the `pad` ring around it (clamped to the sheet).
+    For separately authored scaled sheets, verify the dimensions declared by the runtime manifest."""
     art_dir = os.path.join(install, "data", "art", "gui")
     bad = 0
     for key, sh in manifest["sheets"].items():
         pad = sh.get("pad", 0)
         k = sh.get("scale", 1)   # mclib/ui_chrome_sheets.cpp composeSheet: widget files are `scale` x the 1x padded box
-        src = Image.open(find_sheet(art_dir, key)).convert("RGBA")
-        W, H = src.size
-        canvas = Image.new("RGBA", src.size, (255, 0, 255, 255))
-        cov = Image.new("L", src.size, 0)
+        if k == 1:
+            src = Image.open(find_sheet(art_dir, key)).convert("RGBA")
+            W, H = src.size
+            canvas = Image.new("RGBA", src.size, (255, 0, 255, 255))
+            cov = Image.new("L", src.size, 0)
+        else:
+            W, H = sh["size"]
         for name, ent in sh["widgets"].items():
             x, y, w, h = ent["rect"]
             box = padded_box(x, y, x + w, y + h, W, H, pad)
@@ -248,10 +261,11 @@ def verify(install, out_dir, manifest):
             if img.size != ((box[2] - box[0]) * k, (box[3] - box[1]) * k):
                 bad += 1
                 continue
-            if k != 1:
-                continue   # scaled art is cooked at k x density (tools/gen_campaign_marker.py), not a crop of the 1x sheet: size is the contract
-            canvas.paste(img, (box[0], box[1]))
-            cov.paste(255, box)
+            if k == 1:
+                canvas.paste(img, (box[0], box[1]))
+                cov.paste(255, box)
+        if k != 1:
+            continue
         a, b, m = src.load(), canvas.load(), cov.load()
         for yy in range(H):
             for xx in range(W):
