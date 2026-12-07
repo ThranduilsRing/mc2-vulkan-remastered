@@ -24,9 +24,9 @@ keydown F7
 wait 2
 keyup F7
 wait 20
-keydown SPACE
+keydown N
 wait 30
-keyup SPACE
+keyup N
 keydown W
 wait 100
 keyup W

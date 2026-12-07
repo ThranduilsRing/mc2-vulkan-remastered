@@ -18,10 +18,11 @@ Only the possessed mech is driven; it uses the same mover control interface and 
 | X | full stop |
 | Numpad 0-9 | set the throttle to 0, 11 ... 100 percent in one press |
 | Mouse, or Q / E | twist the torso, aim up and down |
-| Left / right / middle mouse button (Space / V / B) | fire weapon group 1 / 2 / 3 |
+| Left / right / middle mouse button (N / V / B) | fire weapon group 1 / 2 / 3 |
 | G | fire weapon group 4 |
 | F | alpha strike, every weapon |
-| J | jump jets (mechs that have them) |
+| Space (J alias) | jump jets (mechs that have them) |
+| F1 / F2 / F3 / F4 | lance orders: follow me / move to the reticle point / attack the locked target (else the one under the reticle) / hold. The roster tags the lance FOLLOW, MOVING, ATTACK or HOLD. Orders are journaled with the weapon ops. |
 
 ## Weapon groups
 Default: group 1 energy, group 2 ballistic, group 3 missiles, group 4 empty. The weapon list (right side) shows each weapon's group

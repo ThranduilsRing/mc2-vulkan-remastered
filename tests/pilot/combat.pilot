@@ -9,9 +9,9 @@ move 400 300
 wait 5
 move 400 222
 wait 20
-keydown SPACE
+keydown N
 wait 240
-keyup SPACE
+keyup N
 wait 10
 keydown V
 wait 120

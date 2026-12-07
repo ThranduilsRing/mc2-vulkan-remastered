@@ -23,5 +23,5 @@ keydown D
 wait 25
 keyup D
 wait 30
-keydown SPACE
+keydown N
 wait 400
