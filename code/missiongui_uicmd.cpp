@@ -546,6 +546,9 @@ bool MissionInterfaceManager::uiCmdWorld(UiCmdCtx& c)
 			if (!sel) {
 				result = "blocked"; note = "no player unit selected (use select)";
 			} else {
+				// As in the UI: "run" presses the speed modifier for this one order, so the order marker takes the run art.
+				if (!walk && controlGui.getWalk())
+					controlGui.toggleDefaultSpeed();
 				LocationNode path; path.location = pos; path.run = !walk; path.next = nullptr;
 				TacticalOrder tacOrder;
 				tacOrder.init(ORDER_ORIGIN_PLAYER, TACTICAL_ORDER_MOVETO_POINT, false);

@@ -1,4 +1,7 @@
 #include "icon_registry.h"
+#include <cstring>
+#include "Gates/render_options.h"
+#include "order_feedback.h"
 // MechWarrior: tac-order calculation, goal manager, save/load and the data copy.
 // Declared in the class headers; shared names in warrior_internal.h.
 #include "mc2_czstring.h"
@@ -23,6 +26,9 @@ std::unique_ptr<BldgAppearance> MechWarrior::getWayPointMarker( const glm::vec3&
 	// Waypoints are cosmetic; a pilot is not a simulation-owned GameObject.
 	appearance->init(static_cast<BldgAppearanceType*>(buildingAppearanceType));
 	appearance->setIsHudElement();
+	// The run and jump markers (arrow with a bar on top) are stock size x the player's CursorSize scale; the walk arrow is stock.
+	if (std::strcmp(name, "WalkWayPoint") != 0)
+		appearance->scale(mc2::feedback::waypointMarkerScale(true, mc2::options::current().cursorSize));
 
 	appearance->setObjectParameters( (const_cast<glm::vec3&>(pos)), 0, 1, 0, 0);
 	appearance->recalcBounds();
