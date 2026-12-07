@@ -114,7 +114,7 @@ void main() {
             } else if (dev != 1u) {
                 float pull = dev == 2u ? 300.0 : 300.0 * (1.0 - smoothstep(600.0, 1200.0, v_uv.x));
                 if (((v_flags >> 13u) & 7u) >= 5u) pull = 12.0;   // PPC arcs/core fly free of the shooter: only a small lift off the ground and tube
-                if (((v_flags >> 13u) & 7u) == 7u) pull += 8.0 * float((v_flags >> 16u) & 255u) * 0.0625;   // energy sparks: ahead of the laser's tube ribbons (payload half-size in the period byte)
+                if (((v_flags >> 13u) & 7u) == 7u) pull = 300.0 * (1.0 - smoothstep(600.0, 1200.0, (abs(v_uv.y) - 1.0) * 256.0)) + 8.0 * float((v_flags >> 16u) & 255u) * 0.0625;   // energy grains: the tube's pull at their distance from the muzzle (uv.y carries it), a little more so they draw over the tube
                 vec3 toCam = normalize(cross(U.camRight.xyz, U.camUp.xyz));
                 vec4 lifted = U.worldToClipGL * vec4(v_worldPos - toCam * pull, 1.0);
                 if (lifted.w > gl_Position.w) lifted = U.worldToClipGL * vec4(v_worldPos + toCam * pull, 1.0);   // pick the direction that approaches the camera
@@ -122,7 +122,8 @@ void main() {
             }
         }
         if (((v_flags >> 13u) & 7u) == 7u) {
-            // Energy fleck (beam_vfx.h buildFlecks): every vertex is the fleck centre and uv its signed corner times a size factor.
+            // Energy fleck (beam_vfx.h buildFlecks): every vertex is the fleck centre and uv.x its signed corner times a size factor
+            // (uv.y is the corner and the grain's distance from the muzzle, read by the depth pull above).
             // Expand it into a camera-facing quad (round from any camera direction) of the payload's world half-size (1/16 unit
             // steps, flag bits 16..23), never narrower than kMinFleckPx on screen at any resolution (a spark, not a blob: the
             // tube itself is only a few pixels wide).

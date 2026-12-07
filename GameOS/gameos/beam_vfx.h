@@ -203,9 +203,9 @@ inline void tubeForeshorten(float* out, float* position, unsigned numVerts, cons
 // both draw the laser from a particle system; see G:/mc2-proofs/beam-fx-upres-1/mw5-beam-study.md).
 // Stateless: positions come from a hash of (grain index, seed) and slide along the beam with the sim's scroll phase `ph` (0..1,
 // integer multiples only so the 1 -> 0 wrap is seamless); brightness re-rolls in steps of the phase. Each grain is one quad whose
-// four vertices all carry the centre position, the tint and the energy (colour.a); uv is the signed corner times a size factor,
-// and vfx_particle.vert expands it into a camera-facing round sprite, so it never reads as a diamond seen edge-on. The quad's
-// world half-size and the beam profile ride in `payload`. `radius` is the tube radius.
+// four vertices all carry the centre position, the tint and the energy (colour.a); uv is the signed corner times a size factor in x
+// and the signed corner y times (1 + distance from the muzzle / 256) in y, and vfx_particle.vert expands it into a camera-facing
+// round sprite, so it never reads as a diamond seen edge-on. The quad's world half-size and the beam profile ride in `payload`.
 // With `mvp` and the viewport (as in clampSection) the count follows the screen too: about kFleckSpacing radii between grains,
 // never closer than kFleckSpacingPx px, and the energy drops with whatever overlap is left (the grains are additive; a column of
 // them stacked on a distant or end-on beam would blow out to white).
@@ -272,7 +272,7 @@ inline void buildFlecks(FleckMesh& m, const float edge[2][2][2][3], const float 
             for (int a = 0; a < 3; ++a) { m.position[n][a] = ctr[a]; m.color[n][a] = rgb[a]; }
             m.color[n][3] = energy;
             m.uv[n][0] = corner[e][0] * scale;
-            m.uv[n][1] = corner[e][1] * scale;
+            m.uv[n][1] = corner[e][1] * (1.0f + t * len * (1.0f / 256.0f));
         }
         const unsigned short quad[6] = {static_cast<unsigned short>(n - 4), static_cast<unsigned short>(n - 2), static_cast<unsigned short>(n - 1),
             static_cast<unsigned short>(n - 4), static_cast<unsigned short>(n - 3), static_cast<unsigned short>(n - 1)};
