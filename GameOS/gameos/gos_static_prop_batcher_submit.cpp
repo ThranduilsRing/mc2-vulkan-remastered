@@ -506,13 +506,6 @@ bool GpuStaticPropBatcher::submitMultiShape(TG_MultiShape* multi,
             s_counters.skipped_children++;
             continue;
         }
-        { // TEMP-LEAFCYCLE probe
-            bool hasCoil=false;
-            for (int j = 0; j < n; ++j) { auto& r2 = multi->listOfShapes[j]; if (r2.node && r2.node->myType && r2.node->myType->GetNodeType()==SHAPE_NODE) { const char* id2 = const_cast<TG_TypeNode*>(r2.node->myType)->getNodeId(); if (id2 && !strncmp(id2,"Coil",4)) hasCoil=true; } }
-            const char* id3 = const_cast<TG_TypeNode*>(child->myType)->getNodeId();
-            const int ph = int((g_mc2FrameCounter.load(std::memory_order_relaxed) / 2) % uint64_t(n + 1));
-            if (hasCoil && ph == i && !(id3 && !strncmp(id3,"Coil",4))) { s_counters.skipped_children++; continue; }
-        }
         // A leaf whose type was never registered cannot be drawn from the immutable per-type VBO: skip it.
         {
             const TG_TypeShape* ts = static_cast<const TG_TypeShape*>(child->myType);
