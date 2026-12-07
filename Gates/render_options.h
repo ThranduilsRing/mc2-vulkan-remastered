@@ -77,6 +77,9 @@ struct RenderOptions {
     // 2 full (256 decals).
     int impactDecals = 2;
 
+    // Missile salvos fly as one real missile model per rocket (stock mech-lab component mesh) with exhaust glow and smoke; false = the classic single bolt.
+    bool missileModels = true;
+
     // Texture quality tier (docs/texture-tiers-overlay-pbr-design.md): -1 Auto (by device VRAM, resolved by textureTier()), 0 Low (stock
     // resolution), 1 Medium, 2 High, 3 Ultra.
     int textureQuality = -1;
@@ -159,6 +162,7 @@ inline constexpr Option kOptions[] = {
     detail::boolOpt ("PilotMode",                     &RenderOptions::pilotMode),
     detail::longOpt ("PilotAimAssist",                &RenderOptions::pilotAimAssist, 0, 1),
     detail::longOpt ("PilotCamera",                   &RenderOptions::pilotCamera, 0, 2),
+    detail::boolOpt ("MissileModels",                 &RenderOptions::missileModels),
     detail::boolOpt ("StockOverlayConcrete",          &RenderOptions::stockOverlayConcrete),
     detail::longOpt ("TextureQuality",                &RenderOptions::textureQuality, -1, 3),
     detail::boolOpt ("MechLabLocations",              &RenderOptions::mechLabLocations),

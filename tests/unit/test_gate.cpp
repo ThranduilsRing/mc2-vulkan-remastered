@@ -1478,7 +1478,7 @@ TEST_CASE("render option keys are unique and findable") {
     CHECK(mo::find("NotAnOption") == nullptr);
     CHECK(mo::find("cpuphongretire") == mo::find("CpuPhongRetire"));   // keys are case-insensitive like options.cfg
     CHECK(mo::find("PostCAS") != mo::find("PostCASSharpness"));
-    CHECK(mo::kOptionCount == 53);
+    CHECK(mo::kOptionCount == 54);
 }
 TEST_CASE("Pilot mode option defaults off and an old options.cfg without the key keeps it off") {
     namespace mo = mc2::options;

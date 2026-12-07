@@ -1,0 +1,22 @@
+{
+ "schema_v": 1,
+ "mission": "mc2_24",
+ "_note": "missile-models-1 round 6: ground-level camera south of the west pillbox looking north at the launchers behind it (a trail passing behind a building); dolly +y with --dpos 0,45 over 12 frames; use with the missile_fx combat commands",
+ "bookmarks": [
+  {
+   "name": "missile_fx_bld",
+   "pos": [
+    -1034,
+    2285,
+    0.0
+   ],
+   "rot": 180,
+   "proj": 15,
+   "alt": 160,
+   "covers": [
+    "missile",
+    "tube_fx"
+   ]
+  }
+ ]
+}
