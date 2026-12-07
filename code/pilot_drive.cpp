@@ -16,6 +16,8 @@
 #include "heat_model.h"
 #include "../GameOS/gameos/debug_renderer.h"
 #include "mech.h"
+#include "mechicon.h"
+#include <memory>
 #include "mech3d.h"
 #include "mech_internal.h"
 #include "objmgr.h"
@@ -408,51 +410,48 @@ void issueLanceOrder(LanceOrder o, const Aim& aim, bool repeat) {
 	g.lanceSentTick = g.tick; g.lanceSentPos = pp;
 }
 
-// ---- Paper dolls ----
-ImU32 dollColor(DollLevel l, int alpha) {
-	switch (l) {
-		case DollLevel::Full: return IM_COL32(90, 215, 120, alpha);
-		case DollLevel::Scratched: return IM_COL32(200, 215, 70, alpha);
-		case DollLevel::Damaged: return IM_COL32(240, 150, 45, alpha);
-		case DollLevel::Critical: return IM_COL32(235, 55, 45, alpha);
-		default: return IM_COL32(70, 70, 75, alpha);
-	}
+// ---- Damage icons ----
+// The stock mech damage icons (MechIcon, the same art and per-location recolour the tactical info panel draws): a front view and a rear
+// view per chassis. Each panel owns a private MechIcon so the recolour never touches a roster slot's texture, and the icon exists for
+// any mech, roster or not, so the target panel uses the same path.
+struct DollIcon {
+	std::unique_ptr<MechIcon> icon;
+	BattleMech* mech = nullptr;
+};
+DollIcon s_ownIcon, s_tgtIcon;
+
+void dropIcon(DollIcon& d) {
+	if (d.icon) d.icon->detachUnit();   // the mech may already be gone: the icon must not look at it again
+	d.icon.reset();
+	d.mech = nullptr;
 }
 
-// One body cell's level from the per-location armour and internal structure (the same arrays the tactical UI totals).
-DollLevel cellLevel(const BattleMech* m, int armorLoc, int bodyLoc) {
-	const auto& a = m->armor[armorLoc];
-	const auto& b = m->body[bodyLoc];
-	return dollLevel(static_cast<float>(a.curArmor), static_cast<float>(a.maxArmor), static_cast<float>(b.curInternalStructure), static_cast<float>(b.maxInternalStructure));
+MechIcon* iconFor(DollIcon& d, BattleMech* m) {
+	if (d.mech != m) {
+		dropIcon(d);
+		if (m) {
+			auto ic = std::make_unique<MechIcon>();
+			ic->setLocationIndex(16);
+			if (ic->init(m)) { ic->setDrawBack(true); d.icon = std::move(ic); }
+			else ic->detachUnit();
+			d.mech = m;
+		}
+	}
+	if (d.icon) d.icon->update();
+	return d.icon.get();
 }
 
-// A front or rear damage doll in r. Seen from the front the mech's right side is on the viewer's left; seen from behind it swaps.
-// The torso cells read the rear armour from behind.
-void drawDoll(ImDrawList* dl, const HudRect& r, const BattleMech* m, bool rear, float u) {
-	struct Cell { float x, y, w, h; int armor, body; };
-	const int lA = rear ? MECH_ARMOR_LOCATION_LARM : MECH_ARMOR_LOCATION_RARM, rA = rear ? MECH_ARMOR_LOCATION_RARM : MECH_ARMOR_LOCATION_LARM;
-	const int lB = rear ? MECH_BODY_LOCATION_LARM : MECH_BODY_LOCATION_RARM, rB = rear ? MECH_BODY_LOCATION_RARM : MECH_BODY_LOCATION_LARM;
-	const int lLegA = rear ? MECH_ARMOR_LOCATION_LLEG : MECH_ARMOR_LOCATION_RLEG, rLegA = rear ? MECH_ARMOR_LOCATION_RLEG : MECH_ARMOR_LOCATION_LLEG;
-	const int lLegB = rear ? MECH_BODY_LOCATION_LLEG : MECH_BODY_LOCATION_RLEG, rLegB = rear ? MECH_BODY_LOCATION_RLEG : MECH_BODY_LOCATION_LLEG;
-	const int lTA = rear ? MECH_ARMOR_LOCATION_RLTORSO : MECH_ARMOR_LOCATION_RTORSO, rTA = rear ? MECH_ARMOR_LOCATION_RRTORSO : MECH_ARMOR_LOCATION_LTORSO;
-	const int lTB = rear ? MECH_BODY_LOCATION_LTORSO : MECH_BODY_LOCATION_RTORSO, rTB = rear ? MECH_BODY_LOCATION_RTORSO : MECH_BODY_LOCATION_LTORSO;
-	const Cell cells[] = {
-		{0.42f, 0.00f, 0.16f, 0.14f, MECH_ARMOR_LOCATION_HEAD, MECH_BODY_LOCATION_HEAD},
-		{0.36f, 0.16f, 0.28f, 0.34f, rear ? MECH_ARMOR_LOCATION_RCTORSO : MECH_ARMOR_LOCATION_CTORSO, MECH_BODY_LOCATION_CTORSO},
-		{0.19f, 0.20f, 0.16f, 0.30f, lTA, lTB},
-		{0.65f, 0.20f, 0.16f, 0.30f, rTA, rTB},
-		{0.02f, 0.18f, 0.15f, 0.40f, lA, lB},
-		{0.83f, 0.18f, 0.15f, 0.40f, rA, rB},
-		{0.30f, 0.54f, 0.18f, 0.46f, lLegA, lLegB},
-		{0.52f, 0.54f, 0.18f, 0.46f, rLegA, rLegB},
-	};
-	for (const Cell& c : cells) {
-		const ImVec2 a(r.x + c.x * r.w, r.y + c.y * r.h), b(a.x + c.w * r.w, a.y + c.h * r.h);
-		const DollLevel lv = cellLevel(m, c.armor, c.body);
-		if (lv == DollLevel::Destroyed) { dl->AddRect(a, b, IM_COL32(150, 60, 55, 200), 0.0f, 0, 1.5f * u); continue; }
-		dl->AddRectFilled(a, b, dollColor(lv, 215));
-		dl->AddRect(a, b, IM_COL32(0, 0, 0, 220), 0.0f, 0, 1.0f * u);
-	}
+// The front (rear = false) or rear icon, fitted inside r keeping the icon's aspect and centred.
+void drawDoll(ImDrawList* dl, const HudRect& r, MechIcon* icon, bool rear) {
+	if (!icon) return;
+	uint64_t tex = 0;
+	float u0, v0, u1, v1;
+	if (!(rear ? icon->getUnitIconBackTexUV(tex, u0, v0, u1, v1) : icon->getUnitIconTexUV(tex, u0, v0, u1, v1))) return;
+	const float aspect = 32.0f / 38.0f;
+	float w = r.h * aspect, h = r.h;
+	if (w > r.w) { w = r.w; h = w / aspect; }
+	const float x = r.x + (r.w - w) * 0.5f, y = r.y + (r.h - h) * 0.5f;
+	dl->AddImage(static_cast<ImTextureID>(static_cast<intptr_t>(tex)), ImVec2(x, y), ImVec2(x + w, y + h), ImVec2(u0, v0), ImVec2(u1, v1));
 }
 
 // Mech names for the info panels: the long name and the variant.
@@ -480,10 +479,11 @@ void drawTargetPanel(ImDrawList* dl, const HudLayout& L, GameObjectPtr t, float 
 	const BattleMech* bm = dynamic_cast<BattleMech*>(t);
 	if (!bm) return;
 	const float top = r.y + 2.0f * fs + 12.0f * u, h = r.h - (top - r.y) - 20.0f * u, w = r.w * 0.5f - 14.0f * u;
-	drawDoll(dl, {r.x + 8.0f * u, top, w, h}, bm, false, u);
-	drawDoll(dl, {r.x + r.w * 0.5f + 6.0f * u, top, w, h}, bm, true, u);
-	text(ImVec2(r.x + 8.0f * u, r.y + r.h - fs - 3.0f * u), IM_COL32(180, 200, 185, 220), "R FRONT L");
-	text(ImVec2(r.x + r.w * 0.5f + 6.0f * u, r.y + r.h - fs - 3.0f * u), IM_COL32(180, 200, 185, 220), "L REAR R");
+	MechIcon* ic = iconFor(s_tgtIcon, const_cast<BattleMech*>(bm));
+	drawDoll(dl, {r.x + 8.0f * u, top, w, h}, ic, false);
+	drawDoll(dl, {r.x + r.w * 0.5f + 6.0f * u, top, w, h}, ic, true);
+	text(ImVec2(r.x + 8.0f * u, r.y + r.h - fs - 3.0f * u), IM_COL32(180, 200, 185, 220), "FRONT");
+	text(ImVec2(r.x + r.w * 0.5f + 6.0f * u, r.y + r.h - fs - 3.0f * u), IM_COL32(180, 200, 185, 220), "REAR");
 }
 
 // Bottom-left own-mech panel: the name above, then the same front and rear dolls as the target panel.
@@ -495,10 +495,11 @@ void drawOwnPanel(ImDrawList* dl, const HudLayout& L, const BattleMech* m, float
 	char buf[128];
 	text(ImVec2(r.x + 8.0f * u, r.y + 4.0f * u), IM_COL32(150, 255, 170, 240), mechTitle(const_cast<BattleMech*>(m), buf, sizeof buf));
 	const float top = r.y + fs + 12.0f * u, h = r.h - (top - r.y) - 20.0f * u, w = r.w * 0.5f - 14.0f * u;
-	drawDoll(dl, {r.x + 8.0f * u, top, w, h}, m, false, u);
-	drawDoll(dl, {r.x + r.w * 0.5f + 6.0f * u, top, w, h}, m, true, u);
-	text(ImVec2(r.x + 8.0f * u, r.y + r.h - fs - 3.0f * u), IM_COL32(180, 200, 185, 220), "R FRONT L");
-	text(ImVec2(r.x + r.w * 0.5f + 6.0f * u, r.y + r.h - fs - 3.0f * u), IM_COL32(180, 200, 185, 220), "L REAR R");
+	MechIcon* ic = iconFor(s_ownIcon, const_cast<BattleMech*>(m));
+	drawDoll(dl, {r.x + 8.0f * u, top, w, h}, ic, false);
+	drawDoll(dl, {r.x + r.w * 0.5f + 6.0f * u, top, w, h}, ic, true);
+	text(ImVec2(r.x + 8.0f * u, r.y + r.h - fs - 3.0f * u), IM_COL32(180, 200, 185, 220), "FRONT");
+	text(ImVec2(r.x + r.w * 0.5f + 6.0f * u, r.y + r.h - fs - 3.0f * u), IM_COL32(180, 200, 185, 220), "REAR");
 }
 
 // Top-centre compass strip: heading ticks (every 15 deg, a letter on the cardinals; +y is north, +x east) over +-90 degrees of the torso heading,
@@ -601,6 +602,7 @@ void validateSession() {
 	if (!stale) return;
 	mc2::fmt::print_out("[PILOT v1] tick={} event=session_reset\n", g.tick);
 	const long keepTick = g.tick;
+	dropIcon(s_ownIcon); dropIcon(s_tgtIcon);
 	g = Session{};
 	g.tick = keepTick;
 }
@@ -739,6 +741,7 @@ void releaseWhenDisabled() {
 	if (g.mech->getPilot()) g.mech->getPilot()->orderStop(false, true);
 	g.mech->setDrawBars(true); g.mech->setDrawBrackets(true); g.mech->setDrawText(true);
 	mc2::fmt::print_out("[PILOT v1] tick={} event=release reason=option_off\n", g.tick);
+	dropIcon(s_ownIcon); dropIcon(s_tgtIcon);
 	g = Session{};
 }
 
