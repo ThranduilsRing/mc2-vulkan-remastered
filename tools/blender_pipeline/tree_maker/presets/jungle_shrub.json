@@ -1,0 +1,12 @@
+{
+  "species": "jungle_shrub",
+  "form": "broadleaf",
+  "seed": 61251,
+  "trunk": { "height": 2.6, "radius": 0.14, "lean": 0.09 },
+  "branches": { "count": 11, "spread": 1.65 },
+  "leaf_card_set": { "color": [68, 115, 45], "scale": 1.3 },
+  "bark_material": { "color": [101, 90, 64] },
+  "target_triangles": [10000, 3000, 900, 4],
+  "texture_sizes": { "bark": 512, "leaf": 512, "far": 256 },
+  "max_bytes": 10485760
+}

@@ -1,0 +1,12 @@
+{
+  "species": "redwood",
+  "form": "pine",
+  "seed": 50831,
+  "trunk": { "height": 16.8, "radius": 0.49, "lean": 0.018 },
+  "branches": { "count": 21, "spread": 3.25 },
+  "leaf_card_set": { "color": [66, 99, 52], "scale": 0.88 },
+  "bark_material": { "color": [124, 81, 57] },
+  "target_triangles": [10000, 3000, 900, 4],
+  "texture_sizes": { "bark": 512, "leaf": 512, "far": 256 },
+  "max_bytes": 10485760
+}
