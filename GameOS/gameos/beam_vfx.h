@@ -29,21 +29,17 @@ inline unsigned profileForTexture(const char* name) {
 }
 
 // Vertex flag layout (RenderVertex::flags): bit 12 beam, 13..15 profile, 16..23 scroll phase (1/256 period), 24..31 period in world units,
-// 10..11 energy-grain cell count code.
+// 10..11 the beam's seed (0..3, beamSeed).
 inline constexpr uint32_t kBeamFlag = 4096u;
 inline constexpr int kBeamBlendBit = 512;   // gos_tube_ribbon_enqueue blendMode: bit 9 = beam, payload from bit 10, low byte = blend recipe 5 (ONE, 1-SRC_ALPHA)
 
-// `tubeRadius` = the laser tube's inner-beam radius in world units (0 = no tube: PPC, or nothing to grain).
-inline uint32_t packPayload(unsigned profile, float startUV, float unitLength, float uvRepeat, float tubeRadius = 0.0f) {
+// `seed` picks the slice of the shader's turbulence the beam reads (beamSeed; 0 for the PPC).
+inline uint32_t packPayload(unsigned profile, float startUV, float unitLength, float uvRepeat, uint32_t seed = 0u) {
     const float phase = startUV - std::floor(startUV);
     const unsigned ph = std::min(255u, static_cast<unsigned>(phase * 256.0f));
-    float period = (uvRepeat > 0.0f && unitLength > 0.0f) ? unitLength / uvRepeat : 255.0f;
+    const float period = (uvRepeat > 0.0f && unitLength > 0.0f) ? unitLength / uvRepeat : 255.0f;
     const unsigned per = static_cast<unsigned>(std::clamp(std::lround(period), 1l, 255l));
-    // Bits 19..20 sized the shader's own grain before the grains became quads (buildFlecks); nothing reads them now, the layout stays.
-    unsigned code = 0;
-    if (tubeRadius > 1e-3f && std::isfinite(period))
-        code = static_cast<unsigned>(std::clamp(std::lround(std::log2(period / (16.0f * tubeRadius))), 0l, 3l));
-    return (profile & 7u) | (ph << 3) | (per << 11) | (code << 19);
+    return (profile & 7u) | (ph << 3) | (per << 11) | ((seed & 3u) << 19);
 }
 inline int blendWord(uint32_t payload) { return 5 | kBeamBlendBit | static_cast<int>(payload << 10); }
 inline uint32_t vertexFlags(int blendWord) {
@@ -58,7 +54,7 @@ inline constexpr unsigned kSections = 4;
 
 // Laser tube: one solid round beam. kTubeRibbons diameter ribbons, evenly turned around the axis (the PPC tube's construction,
 // ppc_arcs.h), leave no flat side from any camera direction; each is kTubeSpan tube radii half-wide and is shaded in
-// vfx_particle.frag (hot-white core, coloured sheath, energy grain, additive halo).
+// vfx_particle.frag (a narrow bright line with white-hot lumps in the weapon colour, additive halo).
 inline constexpr unsigned kTubeRibbons = 4;
 inline constexpr float kTubeSpan = 2.6f;      // must equal kTubeSpan in vfx_particle.frag (the halo fades to zero at the ribbon edge)
 inline constexpr float kTubeRadius = 0.3f;    // inner-beam radius in stock beam half-widths: the MW5 reference beam is under 1% of a mech's height
@@ -199,88 +195,11 @@ inline void tubeForeshorten(float* out, float* position, unsigned numVerts, cons
     }
 }
 
-// Laser energy grains: the beam's body. Bright small HDR grains packed along the tube over its dim continuous core (MW5 and BT2018
-// both draw the laser from a particle system; see G:/mc2-proofs/beam-fx-upres-1/mw5-beam-study.md).
-// Stateless: positions come from a hash of (grain index, seed) and slide along the beam with the sim's scroll phase `ph` (0..1,
-// integer multiples only so the 1 -> 0 wrap is seamless); brightness re-rolls in steps of the phase. Each grain is one quad whose
-// four vertices all carry the centre position, the tint and the energy (colour.a); uv is the signed corner times a size factor in x
-// and the signed corner y times (1 + distance from the muzzle / 256) in y, and vfx_particle.vert expands it into a camera-facing
-// round sprite, so it never reads as a diamond seen edge-on. The quad's world half-size and the beam profile ride in `payload`.
-// With `mvp` and the viewport (as in clampSection) the count follows the screen too: about kFleckSpacing radii between grains,
-// never closer than kFleckSpacingPx px, and the energy drops with whatever overlap is left (the grains are additive; a column of
-// them stacked on a distant or end-on beam would blow out to white).
-inline constexpr unsigned kMaxFlecks = 768, kFleckChunk = 128, kFleckVerts = kMaxFlecks * 4, kFleckIndices = kMaxFlecks * 6;   // drawn per kFleckChunk grains
-inline constexpr float kFleckSize = 0.75f;      // quad half-size in tube radii (a grain is three quarters of the inner beam's width)
-inline constexpr float kFleckLat = 1.1f;        // grains sit inside the inner beam, this many radii from the axis at most
-inline constexpr float kFleckSpacing = 1.0f;    // radii between grains along the beam
-inline constexpr float kFleckSpacingPx = 2.5f;  // px between grains once the beam is thinner on screen
-struct FleckMesh {
-    float position[kFleckVerts][3];
-    float color[kFleckVerts][4];
-    float uv[kFleckVerts][2];
-    unsigned short index[kFleckIndices];
-    unsigned numVerts = 0, numIndices = 0;
-};
-// Profile 7 (fleck) with the quad's world half-size in 1/16 units (bits 3..10) and the beam's profile id (bits 11..13).
-inline uint32_t fleckPayload(float halfSize, unsigned profile) {
-    return 7u | (static_cast<uint32_t>(std::clamp(std::lround(halfSize * 16.0f), 1l, 255l)) << 3) | ((profile & 7u) << 11);
-}
-inline float fleckHash(uint32_t x) {
-    x ^= x >> 16; x *= 0x7feb352dU; x ^= x >> 15; x *= 0x846ca68bU; x ^= x >> 16;
-    return static_cast<float>(x & 0xffffffu) * (1.0f / 16777216.0f);
-}
-inline void buildFlecks(FleckMesh& m, const float edge[2][2][2][3], const float startRgb[3], const float endRgb[3], float ph, uint32_t seed, float radius,
-    const float* mvp = nullptr, float widthPx = 0.0f, float heightPx = 0.0f, bool pulse = false) {
-    m.numVerts = m.numIndices = 0;
-    float c0[3], c1[3], d[3], u[3], w[3], len;
-    if (!beamFrame(c0, c1, d, u, w, len, edge) || !(radius > 1e-3f) || !std::isfinite(radius)) return;
-    float alongPx = 0.0f, grainPx = 3.0f;
-    if (mvp && widthPx > 0.0f && heightPx > 0.0f) {
-        const float side[3] = {c0[0] + u[0], c0[1] + u[1], c0[2] + u[2]};
-        const float l = sectionPx(c0, c1, mvp, widthPx, heightPx);
-        if (l > 0.0f) {
-            alongPx = l / len;
-            grainPx = (2.0f * kFleckSize * radius) * std::max(sectionPx(c0, side, mvp, widthPx, heightPx), 0.0f);
-        }
-    }
-    float spacing = kFleckSpacing * radius;
-    if (alongPx > 0.0f && spacing * alongPx < kFleckSpacingPx) spacing = kFleckSpacingPx / alongPx;
-    const unsigned count = std::min(kMaxFlecks, std::max(16u, static_cast<unsigned>(std::min(len / spacing, 1e9f))));
-    const float cover = alongPx > 0.0f ? std::min(1.0f, (len * alongPx / static_cast<float>(count)) / std::max(grainPx, 3.0f)) : 1.0f;
-    const uint32_t step = static_cast<uint32_t>(ph * 48.0f);
-    const float corner[4][2] = {{-1, -1}, {1, -1}, {-1, 1}, {1, 1}};
-    unsigned n = 0, k = 0;
-    for (unsigned i = 0; i < count; ++i) {
-        const uint32_t h = seed * 2654435761u + i * 40503u;
-        float t = fleckHash(h + 1u) + (1.0f + static_cast<float>(i % 3u)) * ph;   // three speeds along the beam
-        t -= std::floor(t);
-        const float flick = fleckHash(h * 31u + step * 7919u);
-        float energy = cover * (0.6f + 0.7f * flick) * (0.6f + 0.5f * fleckHash(h + 3u));
-        if (pulse) {
-            const float q = t + ph - std::floor(t + ph), b = (q - 0.75f) / 0.14f;   // the shader's bright segment on a dimmer beam
-            energy *= 0.5f + std::exp(-b * b);
-        }
-        if (fleckHash(h + 9u) < 0.08f) energy *= 0.2f;   // dark slots: thin seams between the lumps, as in the MW5 reference
-        const float lat = (fleckHash(h + 5u) + fleckHash(h + 10u) - 1.0f) * kFleckLat * radius, ang = 6.2831853f * fleckHash(h + 6u);
-        const float scale = 0.6f + 0.9f * fleckHash(h + 7u);   // size variation
-        float ctr[3], rgb[3];
-        for (int a = 0; a < 3; ++a) {
-            ctr[a] = c0[a] + d[a] * (t * len) + (u[a] * std::cos(ang) + w[a] * std::sin(ang)) * lat;
-            rgb[a] = startRgb[a] + (endRgb[a] - startRgb[a]) * t;
-        }
-        for (unsigned e = 0; e < 4; ++e, ++n) {
-            for (int a = 0; a < 3; ++a) { m.position[n][a] = ctr[a]; m.color[n][a] = rgb[a]; }
-            m.color[n][3] = energy;
-            m.uv[n][0] = corner[e][0] * scale;
-            m.uv[n][1] = corner[e][1] * (1.0f + t * len * (1.0f / 256.0f));
-        }
-        // Indices are local to the grain's chunk of kFleckChunk grains: the mesh is drawn one chunk per draw (the size the flecks
-        // always shipped at; a 3072-vertex grain draw mostly did not reach the screen on the box).
-        const unsigned short o = static_cast<unsigned short>((n - 4) % (kFleckChunk * 4));
-        const unsigned short quad[6] = {o, static_cast<unsigned short>(o + 2), static_cast<unsigned short>(o + 3), o, static_cast<unsigned short>(o + 1), static_cast<unsigned short>(o + 3)};
-        for (unsigned short q : quad) m.index[k++] = q;
-    }
-    m.numVerts = n;
-    m.numIndices = k;
+// Two bits per beam from its muzzle position (2-unit cells): vfx_particle.frag reads its turbulence from that slice, so beams
+// fired in the same frame from different hardpoints do not show the same lumps at the same distances.
+inline uint32_t beamSeed(const float* muzzle) {
+    const auto cell = [](float v) { return static_cast<uint32_t>(static_cast<int32_t>(v * 0.5f)); };
+    const uint32_t h = cell(muzzle[0]) * 73856093u ^ cell(muzzle[1]) * 19349663u ^ cell(muzzle[2]) * 83492791u;
+    return (h ^ (h >> 13) ^ (h >> 25)) & 3u;
 }
 }  // namespace mc2::beam_vfx

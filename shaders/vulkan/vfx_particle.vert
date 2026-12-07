@@ -114,28 +114,14 @@ void main() {
             } else if (dev != 1u) {
                 float pull = dev == 2u ? 300.0 : 300.0 * (1.0 - smoothstep(600.0, 1200.0, v_uv.x));
                 if (((v_flags >> 13u) & 7u) >= 5u) pull = 12.0;   // PPC arcs/core fly free of the shooter: only a small lift off the ground and tube
-                if (((v_flags >> 13u) & 7u) == 7u) pull = 300.0 * (1.0 - smoothstep(600.0, 1200.0, (abs(v_uv.y) - 1.0) * 256.0));   // energy grains: the tube's pull at their distance from the muzzle (uv.y carries it)
-                // Laser tube and grains never lift more than half their view depth: a point nearer than the pull landed behind the camera and
-                // its lifted depth was garbage, which the tube's long triangles survived and a grain (its own small quad) did not.
-                if (((v_flags >> 13u) & 7u) < 5u || ((v_flags >> 13u) & 7u) == 7u) pull = min(pull, 0.5 * gl_Position.w);
-                if (((v_flags >> 13u) & 7u) == 7u) pull += 8.0 * float((v_flags >> 16u) & 255u) * 0.0625;   // grains go on top: their quad half-size again, ahead of the tube's nearest face
+                // The laser tube never lifts more than half its view depth: a point nearer than the pull lands behind the camera and
+                // its lifted depth is garbage.
+                if (((v_flags >> 13u) & 7u) < 5u) pull = min(pull, 0.5 * gl_Position.w);
                 vec3 toCam = normalize(cross(U.camRight.xyz, U.camUp.xyz));
                 vec4 lifted = U.worldToClipGL * vec4(v_worldPos - toCam * pull, 1.0);
                 if (lifted.w > gl_Position.w) lifted = U.worldToClipGL * vec4(v_worldPos + toCam * pull, 1.0);   // pick the direction that approaches the camera
                 gl_Position.z = lifted.z / lifted.w * gl_Position.w;
             }
-        }
-        if (((v_flags >> 13u) & 7u) == 7u) {
-            // Energy fleck (beam_vfx.h buildFlecks): every vertex is the fleck centre and uv.x its signed corner times a size factor
-            // (uv.y is the corner and the grain's distance from the muzzle, read by the depth pull above).
-            // Expand it into a camera-facing quad (round from any camera direction) of the payload's world half-size (1/16 unit
-            // steps, flag bits 16..23), never narrower than kMinFleckPx on screen at any resolution (a spark, not a blob: the
-            // tube itself is only a few pixels wide).
-            const float kMinFleckPx = 1.5;
-            vec2 corner = sign(v_uv);
-            vec2 extent = vec2(U.worldToClipGL[0][0], U.worldToClipGL[1][1]) * (float((v_flags >> 16u) & 255u) * 0.0625 * abs(v_uv.x)) / gl_Position.w;
-            gl_Position.xy += corner * max(extent, 2.0 * kMinFleckPx * vec2(U.camRight.w, U.camUp.w)) * gl_Position.w;
-            v_uv = corner;
         }
         return;
     }

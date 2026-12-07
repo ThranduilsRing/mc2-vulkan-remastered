@@ -80,7 +80,7 @@ void appendRibbon(std::vector<mc2::fx::RenderVertex>& vertices, std::vector<VfxP
         // (its mc2ToRender is a swizzle that is its own inverse), so the section clamp works in MC2 world and the swap comes last.
         const auto* mvp = gos_GetTerrainMVPMat4();
         auto* pp = getGosPostProcess();
-        const bool tubeLook = ((static_cast<unsigned>(blend) >> 10) & 7u) < 5u;   // laser tube ribbons (profiles 1..4); PPC and flecks clamp below
+        const bool tubeLook = ((static_cast<unsigned>(blend) >> 10) & 7u) < 5u;   // laser tube ribbons (profiles 1..4); PPC ribbons clamp below
         if (tubeLook && mvp && pp) {
             // Each ribbon's colour.a is its foreshortening (beam_vfx.h tubeForeshorten): the ribbons depth-test against each other, so the
             // shader places every one of them by the true distance from the axis and fades those under ~1.5 px itself (no section clamp);
@@ -94,7 +94,7 @@ void appendRibbon(std::vector<mc2::fx::RenderVertex>& vertices, std::vector<VfxP
                 vertices[base + i].color[3] = foreshorten[i / 2];
             }
         }
-        if (mvp && pp && !tubeLook && ((static_cast<unsigned>(blend) >> 10) & 7u) != 7u)   // (flecks keep their size) keep each cross-section at least a few pixels wide: thinner ones widen and fade (no aliasing, no shimmer)
+        if (mvp && pp && !tubeLook)   // PPC: keep each cross-section at least a few pixels wide: thinner ones widen and fade (no aliasing, no shimmer)
             for (unsigned pair = 0; pair < numVerts / 2; ++pair) {
                 auto& a = vertices[base + pair * 2];
                 auto& b = vertices[base + pair * 2 + 1];
