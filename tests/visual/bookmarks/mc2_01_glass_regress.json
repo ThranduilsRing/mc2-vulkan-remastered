@@ -1,0 +1,12 @@
+{
+ "schema_v": 1,
+ "mission": "mc2_01",
+ "_note": "glass-regress-1: low oblique views of the mc2_01 control building + hangar (owner screenshot 12-06 view direction), plus hangar rear and pulled back.",
+ "bookmarks": [
+  {"name": "ctrl_low_a", "pos": [3174.0, -346.0, 0.0], "rot": -135.0, "proj": 9.0, "alt": 450.0, "covers": ["static_prop_glass"]},
+  {"name": "ctrl_low_b", "pos": [3174.0, -346.0, 0.0], "rot": -160.0, "proj": 9.0, "alt": 450.0, "covers": ["static_prop_glass"]},
+  {"name": "ctrl_low_c", "pos": [3174.0, -346.0, 0.0], "rot": -110.0, "proj": 9.0, "alt": 450.0, "covers": ["static_prop_glass"]},
+  {"name": "hangar_rear_low", "pos": [3174.0, -346.0, 0.0], "rot": 45.0, "proj": 10.0, "alt": 450.0, "covers": ["static_prop_glass"]},
+  {"name": "pulled_back", "pos": [3174.0, -346.0, 0.0], "rot": -135.0, "proj": 14.0, "alt": 1600.0, "covers": ["static_prop_glass"]}
+ ]
+}
