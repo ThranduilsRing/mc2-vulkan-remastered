@@ -544,8 +544,10 @@ void presentationPose(GameObject* object, glm::vec3& pos, float& rot)
 		// torso heading sawtoothed by the leg turn on every tick while the legs swept smoothly.
 		if (mc2::pilot::framesBlend(prev.previousAnimation.currentFrame, animation.currentFrame, animation.inReverse))
 			animation.currentFrame = prev.previousAnimation.currentFrame + (animation.currentFrame - prev.previousAnimation.currentFrame) * s_presentationAlpha;
-		animation.torsoRotation = mc2::pilot::lerpAngleDeg(prev.previousAnimation.torsoRotation, animation.torsoRotation, s_presentationAlpha);
 	}
+	// The torso blends on a gesture change too: a leg turn that starts from rest changes the gesture (stand to walk) on the same tick the legs begin to turn, and the torso's
+	// counter-rotation then stepped by a whole tick of leg turn in one frame.
+	animation.torsoRotation = mc2::pilot::lerpAngleDeg(prev.previousAnimation.torsoRotation, animation.torsoRotation, s_presentationAlpha);
 	blendPose(prev, pos, rot);
 }
 }
