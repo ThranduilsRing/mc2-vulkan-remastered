@@ -115,7 +115,7 @@ uint beamHash(uvec3 v) {
     v.x += v.y * v.z; v.y += v.z * v.x; v.z += v.x * v.y;
     v ^= v >> 16u;
     v.x += v.y * v.z; v.y += v.z * v.x; v.z += v.x * v.y;
-    return v;
+    return v.x;
 }
 // Gradient noise, about [-0.65, 0.65]. The lattice repeats every (mask + 1) cells along x; mask = ~0u never repeats.
 float beamNoise(vec3 p, uint mask) {
