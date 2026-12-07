@@ -315,7 +315,7 @@ void fireHeld(BattleMech* m, const Aim& aim) {
 	auto tryFire = [&](int i, int grp) -> bool {
 		const long w = m->numOther + i;
 		const bool needLock = lockRequired(m, w);
-		if (needLock && !g.mlock.locked) { g.noLockTick = g.tick; return false; }   // LRM / Streak: no lock, no shot
+		if (needLock && !g.mlock.locked) { if (g.tick - g.noLockTick >= 20) mc2::fmt::print_out("[PILOT v1] tick={} event=nolock grp={} w={} (lock-required weapon, no lock: refused)\n", g.tick, grp, w); g.noLockTick = g.tick; return false; }   // LRM / Streak: no lock, no shot
 		if (!m->weaponInRange(w, needLock && g.mlockTarget ? glm::length(g.mlockTarget->getPosition() - m->getPosition()) / worldUnitsPerMeter : aim.meters, MapCellDiagonal)) { g.aimBears = false; return false; }   // reticle shows the group cannot bear
 		float dmg = 0.0f;
 		glm::vec3 pt = aim.point;
@@ -329,7 +329,7 @@ void fireHeld(BattleMech* m, const Aim& aim) {
 		}
 		g.heatMilli += mc2::heat::weaponCost(m->getWeaponHeat(w));
 		g.lastFireTick = g.tick;
-		mc2::fmt::print_out("[PILOT v1] tick={} event=fire grp={} w={} target={} dist={:.0f}m frac={:.2f} sect={} dmg={:.1f} heat={}/{}\n", g.tick, grp, w,
+		mc2::fmt::print_out("[PILOT v1] tick={} event=fire needlock={} locked={} grp={} w={} target={} dist={:.0f}m frac={:.2f} sect={} dmg={:.1f} heat={}/{}\n", g.tick, needLock ? 1 : 0, g.mlock.locked ? 1 : 0, grp, w,
 			aim.target ? aim.target->getPartId() : 0, aim.meters, aim.heightFrac, aim.target ? (aim.heightFrac > 0.62f ? 0 : aim.heightFrac < 0.33f ? 2 : 1) : -1, dmg, g.heatMilli, cap);
 		return true;
 	};
@@ -807,9 +807,12 @@ void simTickBegin() {
 				}
 			}
 			const bool wasLocked = g.mlock.locked;
+			const long dwellBefore = static_cast<long>(g.mlock.dwell);
 			g.mlock = lockStep(g.mlock, ls);
 			if (g.mlock.locked && !wasLocked) g.mlockTarget = aim.target;
 			if (!g.mlock.locked) g.mlockTarget = nullptr;
+			if (dwellBefore == 0 && g.mlock.dwell > 0) mc2::fmt::print_out("[PILOT v1] tick={} event=mlock_dwell_start reticle={} reach={:.0f}m\n", g.tick, ls.reticleId, reach);
+			if (dwellBefore > 0 && g.mlock.dwell == 0 && !g.mlock.locked) mc2::fmt::print_out("[PILOT v1] tick={} event=mlock_dwell_lost after={} ticks\n", g.tick, dwellBefore);
 			if (g.mlock.locked != wasLocked) mc2::fmt::print_out("[PILOT v1] tick={} event=mlock locked={} id={}\n", g.tick, g.mlock.locked ? 1 : 0, g.mlock.id);
 		}
 		Aim shot = aim;
