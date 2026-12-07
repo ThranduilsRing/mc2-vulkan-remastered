@@ -8,7 +8,7 @@
 #include "camera_elevation.h"
 #include "sim_speed.h"
 #include "Gates/gate.h"
-#include "Gates/render_options.h"   // MoveMarker: Classic or Enhanced
+#include "Gates/render_options.h"   // CursorSize scales the move marker
 #include "order_feedback.h"
 #include "called_shot_floor.h"
 #include "game_rules.h"
@@ -1229,28 +1229,9 @@ void MissionInterfaceManager::doMove(const glm::vec3& pos)
 	controlGui.setDefaultSpeed();
 }
 
-// Feedback at the point of a move order. Classic keeps the stock spinning waypoint art for 2 s. Enhanced records the point and
-// the units that carry the order instead; the HUD snapshot holds it until they arrive (or a few seconds) and fades it out.
+// Feedback at the point of a move order: the stock spinning waypoint art for 2 s, at stock size x the player's CursorSize scale.
 void MissionInterfaceManager::showMoveOrderFeedback (const glm::vec3& pos)
 {
-	moveOrderEnhanced = mc2::options::current().moveMarker != 0;
-	if (moveOrderEnhanced) {
-		moveOrderPoint = pos;
-		moveOrderTime = scenarioTime;
-		moveOrderFadeAt = -1.0f;
-		moveOrderUnits.clear();
-		Team* pTeam = Team::home;
-		const long homeCmdr = Commander::home ? Commander::home->getId() : -1;
-		for (long i = 0; pTeam && i < pTeam->getRosterSize(); i++) {
-			auto* m = static_cast<Mover*>(pTeam->getMover(i));
-			if (m && m->isSelected() && commanderIdIs(m->getCommander(), homeCmdr))
-				moveOrderUnits.push_back(m);
-		}
-		if (mc2_diag::tagRequested("MOVE_MARKER"))
-			mc2::fmt::print_out("[MOVE_MARKER] enhanced order pos={},{},{} time={} units={}\n", pos.x, pos.y, pos.z, scenarioTime, mc2::fmt::as_i32(static_cast<int>(moveOrderUnits.size())));
-		return;
-	}
-	// Reuse the stock spinning waypoint art for ordinary move-click feedback.
 	if (!moveOrderMarker) {
 		auto* type = appearanceTypeList->getAppearance(BLDG_TYPE << 24,
 			controlGui.getWalk() ? "WalkWayPoint" : "RunWayPoint");
@@ -1259,100 +1240,11 @@ void MissionInterfaceManager::showMoveOrderFeedback (const glm::vec3& pos)
 		moveOrderMarker->setIsHudElement();
 	}
 	moveOrderMarker->setObjectParameters(pos, moveOrderMarker->rotation, false, 0, 0);
+	const float scale = mc2::feedback::moveMarkerScale(mc2::options::current().cursorSize);
+	moveOrderMarker->scale(scale);
 	moveOrderMarkerUntil = mc2::render_view::clock().scenarioTime + 2.0f;
 	if (mc2_diag::tagRequested("MOVE_MARKER"))
-		mc2::fmt::print_out("[MOVE_MARKER] order pos={},{},{} until={}\n", pos.x, pos.y, pos.z, moveOrderMarkerUntil);
-}
-
-// Main thread, once per frame after the HUD rows: hold the Enhanced marker while any unit that carries the order still moves.
-void MissionInterfaceManager::extractMoveOrderMarker (mc2::render_view::HudSnapshot& hud)
-{
-	if (moveOrderTime < 0.0f)
-		return;
-
-	bool moving = false;
-	for (const auto* unit : moveOrderUnits)
-		for (const auto& row : hud.movers)
-			if (row.object == unit && row.moving)
-				moving = true;
-
-	const float age = scenarioTime - moveOrderTime;
-	moveOrderFadeAt = mc2::feedback::moveMarkerFadeStart(age, moving, moveOrderFadeAt);
-	hud.moveOrderPoint = moveOrderPoint;
-	hud.moveOrderAlpha = mc2::feedback::moveMarkerAlpha(age, moveOrderFadeAt);
-	if (hud.moveOrderAlpha <= 0.0f) {
-		moveOrderTime = -1.0f;   // drops the unit pointers with the marker
-		moveOrderUnits.clear();
-	}
-}
-
-// Draw thread, in the mission's HUD pass ahead of the ControlGui chrome. A screen-facing orange triangle with a dark outline,
-// tip on the ordered terrain point: it reads from the low camera angles as well as from above, and on bright ground as on dark.
-// Sized from the screen height (the HUD has no UI scale).
-void MissionInterfaceManager::drawMoveOrderMarker (void)
-{
-	if (!moveOrderEnhanced || !eye)
-		return;
-
-	const auto& hud = mc2::render_view::hud();
-	if (hud.moveOrderAlpha <= 0.0f)
-		return;
-
-	// The GL clip matrix the mechs are rendered with (the force-bar icons' route): the legacy projectZ lags it while the camera
-	// swoops, and its bool only says whether the point landed inside the screen rect.
-	const glm::vec3 point = hud.moveOrderPoint;
-	const ModernClipResult r = eye->projectModernClipGL( point );
-	if ( !r.admit || r.clip.w <= 0.05f )
-		return;   // behind the near plane or outside the frustum
-	float vmx, vmy, vax, vay;
-	gos_GetViewport( &vmx, &vmy, &vax, &vay );
-	const float screenX = vax + ( r.clip.x / r.clip.w * 0.5f + 0.5f ) * vmx;
-	const float screenY = vay + ( 1.0f - ( r.clip.y / r.clip.w * 0.5f + 0.5f ) ) * vmy;
-
-	// Larger than the stock spinner at play zoom (measured about 42 by 50 px at altitude 420 in 1080p), and the same at any zoom.
-	const float scale = std::clamp(Environment.screenHeight / 1080.0f, 0.5f, 4.0f);
-	const float halfWidth = 26.0f * scale, height = 38.0f * scale, outline = 3.0f * scale;
-	// The outline is the same triangle grown about its centre by one outline width (inradius r -> r + outline).
-	const float slant = std::sqrt(halfWidth * halfWidth + height * height);
-	const float inradius = halfWidth * height / (halfWidth + slant);
-	const float grow = (inradius + outline) / inradius;
-	const float centreY = screenY - height * 2.0f / 3.0f;
-	const glm::vec2 tip(screenX, screenY);
-	const glm::vec2 left(screenX - halfWidth, screenY - height), right(screenX + halfWidth, screenY - height);
-	const glm::vec2 centre(screenX, centreY);
-
-	const auto alpha = static_cast<unsigned long>(hud.moveOrderAlpha * 255.0f);
-	const unsigned long face = (alpha << 24) | (SB_ORANGE & 0xffffff);
-	const glm::vec2 corners[3] = {left, tip, right};
-	gos_VERTEX v[6];
-	for (auto& vertex : v) {
-		vertex.z = 0.0f; vertex.rhw = 0.5f; vertex.u = vertex.v = 0.0f; vertex.frgb = 0;
-	}
-	for (int i = 0; i < 3; ++i) {
-		v[i].x = centre.x + (corners[i].x - centre.x) * grow;      // outline: black
-		v[i].y = centre.y + (corners[i].y - centre.y) * grow;
-		v[i].argb = alpha << 24;
-		v[i + 3].x = corners[i].x;                                // face: the stock orange
-		v[i + 3].y = corners[i].y;
-		v[i + 3].argb = face;
-	}
-
-	if (mc2_diag::tagRequested("MOVE_MARKER"))
-		mc2::fmt::print_out("[MOVE_MARKER] draw x={:.0f} y={:.0f} alpha={:.2f} time={:.2f}\n", screenX, screenY, hud.moveOrderAlpha,
-			mc2::render_view::clock().scenarioTime);
-
-	// A world overlay in drawable pixels (the hover-name box's route): no bottom-band shrink, no canvas remap.
-	const bool previousScaleExempt = gos_GetHudScaleExempt();
-	const int previousCanvasMode = gos_GetHudCanvasExemptMode();
-	gos_SetHudScaleExempt( true );
-	gos_SetHudCanvasExemptMode( 1 );
-	gos_SetRenderState( gos_State_Texture, 0 );
-	gos_SetRenderState( gos_State_ZWrite, 0 );
-	gos_SetRenderState( gos_State_ZCompare, 0 );
-	gos_SetRenderState( gos_State_AlphaMode, gos_Alpha_AlphaInvAlpha );   // the fade is vertex alpha
-	gos_DrawTriangles( v, 6 );
-	gos_SetHudCanvasExemptMode( previousCanvasMode );
-	gos_SetHudScaleExempt( previousScaleExempt );
+		mc2::fmt::print_out("[MOVE_MARKER] order pos={},{},{} until={} scale={:.2f}\n", pos.x, pos.y, pos.z, moveOrderMarkerUntil, scale);
 }
 
 bool MissionInterfaceManager::makePatrolPath()

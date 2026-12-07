@@ -26,7 +26,6 @@ struct RenderOptions {
     int vsync = 2; // 0 Off (tears), 1 On (FIFO), 2 Fast (MAILBOX, uncapped without tearing: the default)
     int backgroundMode = 0; // a window that is not visible (minimized/hidden/cloaked) skips presents; 0 keep running, 1 also pause the mission when unfocused
     int cameraView = 2; // 0 Stock, 1 Closer, 2 Wide
-    int moveMarker = 1; // move-order feedback at the clicked point: 0 Classic (the 2 s stock spinner), 1 Enhanced (larger, outlined, fades out)
     bool pilotHealthBar = true; // second, thinner bar under a mech's bar for the pilot's health
     int cursorSize = 0; // mouse cursor scale: 0 1x, 1 1.5x, 2 2x, 3 3x
     bool remasteredBuildings = false; // bundled building art (default OFF = Classic, owner 2026-11-13); Classic leaves campaign/mod assets intact
@@ -162,7 +161,6 @@ inline constexpr Option kOptions[] = {
     detail::longOpt ("AtmosphereQuality",             &RenderOptions::atmosphereQuality, 0, 2),
     detail::longOpt ("ValleyFog",                     &RenderOptions::valleyFog, 0, 2),
     detail::longOpt ("CameraView",                    &RenderOptions::cameraView, 0, 2),
-    detail::longOpt ("MoveMarker",                    &RenderOptions::moveMarker, 0, 1),
     detail::boolOpt ("PilotHealthBar",                &RenderOptions::pilotHealthBar),
     detail::boolOpt ("GroundAo",                      &RenderOptions::groundAo),
     detail::longOpt ("CursorSize",                    &RenderOptions::cursorSize, 0, 3),

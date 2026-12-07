@@ -429,9 +429,6 @@ void MissionInterfaceManager::destroy (void)
 	if (orderMenu.isOpen()) orderMenuLogLine("close reason=teardown");
 	orderMenu = {};
 	moveOrderMarker.reset();
-	moveOrderEnhanced = false;   // the unit pointers belong to the mission that just ended
-	moveOrderTime = -1.0f;
-	moveOrderUnits.clear();
 	releaseMissionSupportPreloads();
 	// [IFACE_PERF v1] flush the partial cost-split window at mission teardown
 	// so runs shorter than 900 frames still emit numbers. No-op when gate OFF.
@@ -483,7 +480,6 @@ void MissionInterfaceManager::extractHudSnapshot()
         helpTextHeaderID = helpTextID = g_hoverTipNameID;
     }
     controlGui.extractHudSnapshot();
-    extractMoveOrderMarker(mc2::render_view::stagingHud());
     auto& rows = mc2::render_view::stagingHud().vtols;
     rows.clear();
     for (int i = 0; i < MAX_TEAMS; ++i)
@@ -494,7 +490,7 @@ void MissionInterfaceManager::extractHudSnapshot()
 
 void MissionInterfaceManager::drawVTOL (void)
 {
-	if (!moveOrderEnhanced && moveOrderMarker && mc2::render_view::clock().scenarioTime < moveOrderMarkerUntil) {
+	if (moveOrderMarker && mc2::render_view::clock().scenarioTime < moveOrderMarkerUntil) {
 		moveOrderMarker->recalcBounds();
 		moveOrderMarker->update();
 		if (mc2_diag::tagRequested("MOVE_MARKER"))
@@ -714,7 +710,6 @@ void MissionInterfaceManager::render (void)
 	}
 
 	gos_SetRenderState( gos_State_IsHUD, 1 );
-	if (moveOrderEnhanced) drawMoveOrderMarker();   // world feedback: over the scene, under the chrome
 	{ controlGui.render( isPaused() && !isPausedWithoutMenu() ); }
 	gos_SetRenderState( gos_State_IsHUD, 0 );
 

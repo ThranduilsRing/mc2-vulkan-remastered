@@ -165,12 +165,9 @@ struct HudSnapshot {
     long resourcePoints = 0;
     long rpCbills = 0;      // what the unspent RP become at a win (0: the campaign has no such rule)
     float timeLimit = 0;
-    glm::vec3 moveOrderPoint{};  // Enhanced move marker: the ordered terrain point
-    float moveOrderAlpha = 0.0f; // Enhanced move marker: 0 = nothing to draw
     void clear() {   // keeps vector capacity (recycled frames)
         movers.clear(); roster.clear(); sensors.clear(); coverage.clear(); objectives.clear(); blips.clear(); vtols.clear();
         home = ended = won = false; objectiveStatus = objectiveCount = 0; resourcePoints = rpCbills = 0; timeLimit = 0;
-        moveOrderAlpha = 0.0f;
     }
     const HudMover& mover(const GameObject* object) const {
         for (const auto& row : movers) if (row.object == object) return row;
