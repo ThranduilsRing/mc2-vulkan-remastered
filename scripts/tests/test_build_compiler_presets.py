@@ -309,7 +309,7 @@ def test_vcvars_preserves_quoted_paths_repo_cwd_and_failure_code(monkeypatch):
     assert run.call_args.kwargs["shell"] is True
 
 
-def test_cache_launcher_rewrites_replayed_include_paths(tmp_path, monkeypatch):
+def test_cache_launcher_rewrites_replayed_include_paths(tmp_path, monkeypatch, capsys):
     """A cache hit replays the first checkout's /showIncludes lines; the launcher maps them onto this checkout."""
     sys.path.insert(0, str(ROOT / "scripts"))
     import cc_launcher as cl
@@ -319,11 +319,15 @@ def test_cache_launcher_rewrites_replayed_include_paths(tmp_path, monkeypatch):
         (base / "mclib" / "a.h").write_text("x")
     (own / "bld" / "generated").mkdir(parents=True)
     (own / "bld" / "generated" / "fp.h").write_text("x")
-    monkeypatch.delenv("SCCACHE_BASEDIRS", raising=False)
-    incs = cl.include_dirs(["/nologo", f"-I{own / 'bld' / 'generated'}", "/I", str(own / "mclib")])
-    assert Path(cl.remap(str(other / "mclib" / "a.h"), str(own), incs)) == own / "mclib" / "a.h"
-    assert Path(cl.remap(str(other / "oldbld" / "generated" / "fp.h"), str(own), incs)) == own / "bld" / "generated" / "fp.h"
-    assert cl.remap("C:/Program Files/sdk/x.h", str(own), incs) == "C:/Program Files/sdk/x.h"
+    replayed = [other / "mclib/a.h", other / "oldbld/generated/fp.h", other / "unrelated/a.h"]
+    output = b"".join(cl.PREFIX + b" " + p.as_posix().encode() + b"\n" for p in replayed)
+    monkeypatch.chdir(own / "bld")
+    monkeypatch.setattr(sys, "argv", ["cc_launcher.py", str(own), "sccache", "cl",
+                                      "-Igenerated", "/I", str(own / "mclib")])
+    monkeypatch.setattr(cl.subprocess, "run", lambda *a, **k: SimpleNamespace(stdout=output, returncode=0))
+    assert cl.main() == 0
+    paths = [Path(line.split("file:", 1)[1].strip()) for line in capsys.readouterr().out.splitlines()]
+    assert paths == [own / "mclib/a.h", own / "bld/generated/fp.h", replayed[-1]]
 
 
 def test_external_build_root_reaches_every_output_without_moving_sources(monkeypatch, tmp_path):
