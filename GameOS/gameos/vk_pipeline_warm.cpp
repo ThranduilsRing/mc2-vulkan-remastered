@@ -436,14 +436,22 @@ void installHooks() {
     vkCreateDescriptorSetLayout = hookCreateSet; vkDestroyDescriptorSetLayout = hookDestroySet; vkCreatePipelineLayout = hookCreateLayout; vkDestroyPipelineLayout = hookDestroyLayout;
 }
 
+static std::atomic<void (*)()> g_waitPump{nullptr};
+void setWaitPump(void (*pump)()) { g_waitPump.store(pump, std::memory_order_release); }
+
 void claim(uint64_t key) {
     Pool& p = pool(); std::unique_lock l(p.m);
     const auto it = p.byKey.find(key); if (it == p.byKey.end()) return;
-    Job& j = p.jobs[it->second];
+    Job& j = p.jobs[it->second];   // the job list is fixed once start() returns, so the reference outlives the unlocked pumps below
     if (j.state == 0) { j.state = 2; ++p.st.claimedByMain; return; }
     if (j.state == 1) {
         const auto t0 = std::chrono::steady_clock::now();
-        p.cv.wait(l, [&] { return j.state != 1; });
+        const auto pump = g_waitPump.load(std::memory_order_acquire);
+        if (!pump) p.cv.wait(l, [&] { return j.state != 1; });
+        else while (j.state == 1) {
+            if (p.cv.wait_for(l, std::chrono::milliseconds(25), [&] { return j.state != 1; })) break;
+            l.unlock(); pump(); l.lock();   // the pump may redraw the loading screen, which can create pipelines and claim again
+        }
         ++p.st.waitedOnWorker; p.st.waitMs += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
     }
 }

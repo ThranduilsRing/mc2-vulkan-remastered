@@ -1305,8 +1305,8 @@ GuiRect {
     uiPackage = "default"
     rectModel = "legacy_imgui.modern_rect_v1"
     controlRect = "562,117,208,86"
-    legacyColor = 0xFF43311C
-    outline = "TRUE"
+    legacyColor = 0x00000000
+    outline = "FALSE"
     filled = false
     fillColorArgb = "0x00000000"
     borderColorArgb = "0x00000000"

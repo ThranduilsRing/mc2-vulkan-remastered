@@ -1373,6 +1373,15 @@ flags:
     range: {lo: 0.25, hi: 4, style: clamp}
     smoke_passthrough: true
     verified: true
+  - name: MC2_LOADING_LIVE
+    kind: Bool
+    default: true
+    rule: Lead0Kill
+    owner: gameos
+    retire_by: 2027-03-31
+    doc: "Kill switch: =0 stops the loading screen redrawing while the main thread waits on a pipeline compile (it presents only at load checkpoints, as before)."
+    smoke_passthrough: true
+    verified: true
   - name: MC2_LOAD_RACE_PROBE_FRAMES
     kind: String
     default: ""

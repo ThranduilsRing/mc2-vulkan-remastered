@@ -515,6 +515,13 @@ bool ForceGroupBar::hasMover (const Mover* pMover) const {
 	return false;
 }
 
+bool ForceGroupBar::iconRect( int index, long out[4] ) const {
+	if ( index < 0 || index >= 17 ) return false;
+	const auto& r = ForceGroupIcon::selectionRect[index];
+	out[0] = r.left; out[1] = r.top; out[2] = r.right; out[3] = r.bottom;
+	return true;
+}
+
 Mover* ForceGroupBar::getIconMover (int index) const {
 
 	if (index < 0 || index >= iconCount || !icons[index])

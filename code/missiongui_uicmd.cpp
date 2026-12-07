@@ -13,6 +13,10 @@
 #include "command_replay.h"
 #include "net/runtime.h"
 
+// `drag <fx0> <fy0> <fx1> <fy1>` (fractions of the drawable): a scripted left-button drag fed through the real
+// doDrag path (synthetic raw mouse + button status), one step per frame. Dev/test channel only.
+namespace { struct UwDragScript { int step = 0; float x0 = 0, y0 = 0, x1 = 0, y1 = 0; char tag[48] = "uwdrag"; bool report = false; } g_uwDrag; }
+
 extern std::atomic<uint32_t> g_mc2FrameCounter;
 
 namespace {
@@ -149,6 +153,42 @@ void MissionInterfaceManager::processUiCommandChannel()
 	extern std::atomic<uint32_t> g_mc2FrameCounter;
     void mc2EquipmentProbeTick();
     mc2EquipmentProbeTick();
+	if (g_uwDrag.step > 0) {
+		const int s = g_uwDrag.step++;
+		const float dw = static_cast<float>(Environment.drawableWidth), dh = static_cast<float>(Environment.drawableHeight);
+		const float mx = (s <= 4 ? g_uwDrag.x0 : s == 5 ? (g_uwDrag.x0 + g_uwDrag.x1) * 0.5f : g_uwDrag.x1);
+		const float my = (s <= 4 ? g_uwDrag.y0 : s == 5 ? (g_uwDrag.y0 + g_uwDrag.y1) * 0.5f : g_uwDrag.y1);
+		gos_TestSetRawMouse(mx * dw, my * dh);
+		const int status = (s <= 2) ? KEY_FREE : (s == 3) ? KEY_PRESSED : (s <= 12) ? KEY_HELD : (s == 13) ? KEY_RELEASED : KEY_FREE;
+		gos_TestSetLeftButton(status);
+		if (s == 9) gos_dev_shell::scheduleScreenshot((std::string(g_uwDrag.tag) + "_mid").c_str());
+		if (s == 16) gos_dev_shell::scheduleScreenshot((std::string(g_uwDrag.tag) + "_post").c_str());
+		if (s == 9 || s == 13 || s == 15) {
+			Stuff::Vector4D ds; glm::vec3 o = dragStart;
+			eye->projectForScreenXY(o, ds);
+			mc2::fmt::print(stderr, "[UWDRAG] step={:d} drawable={:d}x{:d} injected_start=({:.1f},{:.1f}) injected_cur=({:.1f},{:.1f}) isDragging={:d} drawn_corner0=({:.1f},{:.1f}) dragEnd=({:.1f},{:.1f})\n",
+				mc2::fmt::as_i32(s), mc2::fmt::as_i32(Environment.drawableWidth), mc2::fmt::as_i32(Environment.drawableHeight),
+				g_uwDrag.x0 * dw, g_uwDrag.y0 * dh, mx * dw, my * dh, mc2::fmt::as_i32(isDragging ? 1 : 0), ds.x, ds.y, dragEnd.x, dragEnd.y);
+		}
+		if (s == 17 && g_uwDrag.report) {
+			g_uwDrag.report = false;
+			const glm::vec3 cp = eye ? eye->getPosition() : glm::vec3(0.0f);
+			int sel = 0;
+			for (long i = 0; i < ObjectManager->getNumMovers(); i++) { GameObjectPtr m = ObjectManager->getMover(i); if (m && m->getCommanderId() == Commander::home->getId() && m->getSelected()) sel++; }
+			mc2::fmt::print(stderr, "[UISCALE] after: jump={:d} run={:d} guard={:d} paused={:d} selected={:d} cam=({:.1f},{:.1f})\n", mc2::fmt::as_i32(controlGui.getJump() ? 1 : 0), mc2::fmt::as_i32(controlGui.getRun() ? 1 : 0), mc2::fmt::as_i32(controlGui.getGuard() ? 1 : 0), mc2::fmt::as_i32(isPaused() ? 1 : 0), mc2::fmt::as_i32(sel), cp.x, cp.y);
+		}
+		if (s == 17) {
+			int sel = 0, tot = 0;
+			for (long i = 0; i < ObjectManager->getNumMovers(); i++) {
+				GameObjectPtr m = ObjectManager->getMover(i);
+				if (!m || m->getCommanderId() != Commander::home->getId()) continue;
+				tot++; sel += m->getSelected() ? 1 : 0;
+			}
+			mc2::fmt::print(stderr, "[UWDRAG] done selected={:d} of home movers={:d}\n", mc2::fmt::as_i32(sel), mc2::fmt::as_i32(tot));
+			gos_TestSetLeftButton(-1);
+			g_uwDrag.step = 0;
+		}
+	}
 	if (explosionProbe.frame && g_mc2FrameCounter.load(std::memory_order_relaxed) >= explosionProbe.frame) {
 		if (ObjectManager && land) {
 			glm::vec3 p(explosionProbe.x, explosionProbe.y, 0.0f);
@@ -469,6 +509,38 @@ bool MissionInterfaceManager::uiCmdWorld(UiCmdCtx& c)
 		std::sscanf(line.c_str() + 6, "%f %f", &x, &y);
 		gos_TestSetRawMouse(x * Environment.drawableWidth / Environment.screenWidth, y * Environment.drawableHeight / Environment.screenHeight);
 		result = "ok";
+	}
+	else if (line.compare(0, 5, "drag ") == 0) {
+		float a = 0, b = 0, c2 = 0, d = 0;
+		if (std::sscanf(line.c_str() + 5, "%f %f %f %f", &a, &b, &c2, &d) != 4) { note = "drag <fx0> <fy0> <fx1> <fy1>"; }
+		else { g_uwDrag.x0 = a; g_uwDrag.y0 = b; g_uwDrag.x1 = c2; g_uwDrag.y1 = d; g_uwDrag.step = 1; result = "ok"; const char* tg = std::strrchr(line.c_str(), 0x20); if (tg && tg[1] && !std::strchr(tg + 1, 0x2e) && std::isalpha(static_cast<unsigned char>(tg[1]))) std::snprintf(g_uwDrag.tag, sizeof g_uwDrag.tag, "%s", tg + 1); }
+	}
+	else if (line.compare(0, 9, "hudclick ") == 0) {
+		// hudclick <button|minimap|roster> <idx> [l|r|t|b <px>]: click the middle of that HUD element where it is DRAWN
+		// (or <px> drawable pixels outside the named edge), through the real mouse path; logs state before and after.
+		char kind[16] = {}, side[4] = {}; int idx = 0; float px = 0;
+		const int nf = std::sscanf(line.c_str() + 9, "%15s %d %3s %f", kind, &idx, side, &px);
+		long r[4] = {};
+		if (nf < 2 || !controlGui.probeRect(kind, idx, r)) { note = "hudclick <button|minimap|roster> <idx> [l|r|t|b <px>]"; }
+		else {
+			float x0 = static_cast<float>(r[0]), y0 = static_cast<float>(r[1]), x1 = static_cast<float>(r[2]), y1 = static_cast<float>(r[3]);
+			gos_HudForwardFraction(x0, y0); gos_HudForwardFraction(x1, y1);
+			const float dw = static_cast<float>(Environment.drawableWidth), dh = static_cast<float>(Environment.drawableHeight);
+			float tx = 0.5f * (x0 + x1), ty = 0.5f * (y0 + y1);
+			if (nf >= 4) {
+				if (side[0] == 'l') tx = x0 - px / dw; else if (side[0] == 'r') tx = x1 + px / dw;
+				else if (side[0] == 't') ty = y0 - px / dh; else ty = y1 + px / dh;
+			}
+			g_uwDrag.x0 = g_uwDrag.x1 = tx; g_uwDrag.y0 = g_uwDrag.y1 = ty; g_uwDrag.step = 1; g_uwDrag.report = true;
+			std::snprintf(g_uwDrag.tag, sizeof g_uwDrag.tag, "hc_%s%d%s", kind, idx, nf >= 4 ? side : "");
+			const glm::vec3 cp = eye ? eye->getPosition() : glm::vec3(0.0f);
+			int sel = 0;
+			for (long i = 0; i < ObjectManager->getNumMovers(); i++) { GameObjectPtr m = ObjectManager->getMover(i); if (m && m->getCommanderId() == Commander::home->getId() && m->getSelected()) sel++; }
+			mc2::fmt::print(stderr, "[UISCALE] hudclick {} {:d} authored=({:d},{:d},{:d},{:d}) drawn=({:.1f},{:.1f})-({:.1f},{:.1f}) px target=({:.1f},{:.1f}) scale={:.3f} before: jump={:d} run={:d} guard={:d} paused={:d} selected={:d} cam=({:.1f},{:.1f})\n",
+				mc2::fmt::safe(kind), mc2::fmt::as_i32(idx), mc2::fmt::as_i32(r[0]), mc2::fmt::as_i32(r[1]), mc2::fmt::as_i32(r[2]), mc2::fmt::as_i32(r[3]), x0 * dw, y0 * dh, x1 * dw, y1 * dh, tx * dw, ty * dh, gos_GetHudScaleEffective(),
+				mc2::fmt::as_i32(controlGui.getJump() ? 1 : 0), mc2::fmt::as_i32(controlGui.getRun() ? 1 : 0), mc2::fmt::as_i32(controlGui.getGuard() ? 1 : 0), mc2::fmt::as_i32(isPaused() ? 1 : 0), mc2::fmt::as_i32(sel), cp.x, cp.y);
+			result = "ok";
+		}
 	}
 	else if (line.compare(0, 6, "hover ") == 0) {
 		// hover <partId>: park the raw cursor on that object (hover tooltip proof).

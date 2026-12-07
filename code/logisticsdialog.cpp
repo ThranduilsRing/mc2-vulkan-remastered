@@ -1685,8 +1685,9 @@ int	LogisticsSaveDialog::handleMessage( unsigned long what, unsigned long who )
 LogisticsVariantDialog::LogisticsVariantDialog(  )
 : templateItem( IDS_DIALOG_LB_FONT )
 {
-	if ( !s_instance )
-		s_instance = this;
+	// The mech lab makes a new dialog for every logistics session: instance()
+	// must follow the live one, never a dialog that was already destroyed.
+	s_instance = this;
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -1694,6 +1695,8 @@ LogisticsVariantDialog::LogisticsVariantDialog(  )
 LogisticsVariantDialog::~LogisticsVariantDialog()
 {
 	gameListBox.destroy();
+	if ( s_instance == this )
+		s_instance = nullptr;
 }
 
 // The variant name lives in the v2 page edit box when the page has one (the
@@ -1823,7 +1826,7 @@ void LogisticsVariantDialog::initTranscript()
 		if (mc2::platform::IsLooseFile((std::string("data" PATH_SEPARATOR "multiplayer" PATH_SEPARATOR "transcripts" PATH_SEPARATOR) + leaf).c_str()) && S_stricmp( leaf, "transcript.txt" ) != 0 )
 		{
 			auto pEntry = std::make_unique<aAnimTextListItem>(IDS_DIALOG_LIST_FONT);
-			*pEntry = s_instance->templateItem;
+			*pEntry = templateItem;
 			pEntry->setText( leaf );
 			pEntry->setColor( edits[0].getColor() );
 			gameListBox.AddItem( pEntry.release() );
@@ -1852,7 +1855,7 @@ void LogisticsVariantDialog::initVariantList()
 		{
 			auto entry = std::make_unique<aAnimTextListItem>(IDS_DIALOG_LIST_FONT);
 			aAnimTextListItem* pEntry = entry.get();
-			*pEntry = s_instance->templateItem;
+			*pEntry = templateItem;
 			pEntry->setText( pNames[i] );
 			pEntry->setColor( edits[0].getColor() );
 			gameListBox.AddItem( entry.release() );
