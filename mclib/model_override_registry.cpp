@@ -346,7 +346,7 @@ std::array<const ModelOverrideRecord*, 4> ModelOverrideRegistry::resolveTreeMake
             try {
                 mapping = json::parse(file).get<decltype(mapping)>();
             } catch (const json::exception& error) {
-                mc2::fmt::print_err("[MODOVERRIDE] tree maker mapping rejected: {}\n", mc2::fmt::safe(error.what()));
+                logDrop(error.what(), "tree maker mapping");
             }
         }
     };
