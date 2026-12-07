@@ -2,6 +2,7 @@
 from pathlib import Path
 import hashlib
 import re
+import subprocess
 import sys
 import zipfile
 from contextlib import contextmanager
@@ -9,6 +10,39 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import test_release_zip_install as release
+
+
+@pytest.mark.parametrize(("descendant", "changed", "accepted"), [
+    (True, b"scripts/test_release_zip_install.py\0scripts/tests/test_release_payload.py\0", True),
+    (False, b"scripts/test_release_zip_install.py\0", False),
+    (True, b"scripts/release_incremental.py\0", False),
+    (True, b"scripts/run-mc2-linux.sh\0", False),
+    (True, b"tests/unit/test_game_rules.cpp\0", False),
+    (True, b"scripts/tests/test_payload.py\0data/prefs.cfg\0", False),
+    (True, b"shaders/vulkan/water.frag\0scripts/tests/test_water.py\0", False),
+])
+def test_binary_head_exception_only_allows_descendant_verifier_edits(
+    monkeypatch, descendant, changed, accepted
+):
+    sha, head = "a" * 12, "b" * 40
+    monkeypatch.setattr(release.exe_fingerprint, "extract",
+                        lambda exe: {"present": True, "dirty": False, "sha": sha})
+    calls = []
+
+    def git_output(launch, argv, **kwargs):
+        calls.append(argv)
+        if argv == ["git", "rev-parse", "HEAD"]:
+            return head
+        if argv == ["git", "merge-base", "--is-ancestor", sha, head]:
+            if not descendant:
+                raise subprocess.CalledProcessError(1, argv)
+            return b""
+        assert argv == ["git", "diff", "--no-renames", "--name-only", "-z", sha, head, "--"]
+        return changed
+
+    monkeypatch.setattr(release.console_child, "run_console", git_output)
+    assert (release.verify_binary_head(Path("mc2.exe")) is None) == accepted
+    assert len(calls) == (3 if descendant else 2)
 
 
 def test_first_launch_stays_at_the_menu(tmp_path, monkeypatch):

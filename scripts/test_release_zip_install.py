@@ -247,13 +247,19 @@ def verify_binary_head(exe: Path) -> str | None:
     if not fingerprint.get("present") or fingerprint.get("dirty") or len(sha) < 12:
         return f"Release executable must be built from clean HEAD {head}; found {sha}"
     if not head.startswith(sha):
-        # Later commits that touch only release tooling and tests cannot change the executable that was cut.
+        # Only verifier and Python test edits can follow the cut without invalidating it.
         try:
+            console_child.run_console(subprocess.check_output,
+                ["git", "merge-base", "--is-ancestor", sha, head], cwd=REPO_ROOT)
             changed = console_child.run_console(subprocess.check_output,
-                ["git", "diff", "--name-only", sha, head], cwd=REPO_ROOT, text=True).split()
+                ["git", "diff", "--no-renames", "--name-only", "-z", sha, head, "--"], cwd=REPO_ROOT)
         except subprocess.CalledProcessError:
-            changed = None
-        if not changed or not all(name.startswith(("scripts/", "tests/")) for name in changed):
+            changed = b""
+        if not changed or not all(
+            name == b"scripts/test_release_zip_install.py"
+            or re.fullmatch(rb"scripts/tests/test_[^/]+\.py", name)
+            for name in changed.removesuffix(b"\0").split(b"\0")
+        ):
             return f"Release executable must be built from clean HEAD {head}; found {sha}"
     return None
 
