@@ -6765,6 +6765,13 @@
    "count": 1
   },
   {
+   "tag": "MECH_TEXTURE",
+   "ver": 1,
+   "stream": "log",
+   "keys": [],
+   "count": 1
+  },
+  {
    "tag": "MECH_WRECK",
    "ver": -1,
    "stream": "stdout",
