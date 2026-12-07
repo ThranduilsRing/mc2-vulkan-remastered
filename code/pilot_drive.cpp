@@ -1055,13 +1055,18 @@ DriveOut driveStep(float turnRate, float torsoLimit, float torsoRate, float tors
 }
 
 // ---- chase eye placement (updateCamera's helpers; the decisions themselves are code/pilot_camera.h) ----
-// True where an eye is under the engine's terrain floor (world units): the highest visual terrain within 32 units of it (the engine's own
-// samples, mclib/camera_matrix.cpp setCameraOrigin) plus the camera's minimum altitude and the arm's margin.
-static bool chaseEyeFloorBlocked(float x, float y, float z) {
+// The terrain floor height under an eye (world units): the highest visual terrain within 32 units of it, the engine's own samples
+// (mclib/camera_matrix.cpp setCameraOrigin).
+static float chaseEyeFloor(float x, float y, float z) {
 	float highest = Terrain::waterElevation;
 	for (int dy = -32; dy <= 32; dy += 32)
 		for (int dx = -32; dx <= 32; dx += 32) highest = std::max(highest, TerrainRuntime::sampleVisualHeight(glm::vec3(x + static_cast<float>(dx), y + static_cast<float>(dy), z)));
-	return z < highest + std::max(Camera::AltitudeMinimum, 10.0f) + camera::kEyeMarginM * worldUnitsPerMeter;
+	return highest;
+}
+
+// True where an eye is under the engine's terrain floor plus the arm's margin.
+static bool chaseEyeFloorBlocked(float x, float y, float z) {
+	return z < chaseEyeFloor(x, y, z) + std::max(Camera::AltitudeMinimum, 10.0f) + camera::kEyeMarginM * worldUnitsPerMeter;
 }
 
 // A tree's height and crown radius in metres from its shape's box (shape space: y up, the foot at the origin); both 0 when there is no box.
@@ -1095,6 +1100,7 @@ static std::vector<camera::Blocker> chaseBlockers(camera::Vec3 anchor, float wup
 		const float top = ba ? (ba->getTopZ() - p.z) / wupm : 0.0f;
 		if (top > 1.0f) bs.push_back({{p.x / wupm, p.y / wupm, p.z / wupm}, r, top});
 		else bs.push_back({{p.x / wupm, p.y / wupm, p.z / wupm + r * 0.5f}, r, 0.0f});
+		if (log) mc2::fmt::print_out("[PILOTCAM v1] structure name={} pos={:.0f},{:.0f},{:.0f} extent={:.1f}m top={:.1f}m\n", o->getName() ? o->getName() : "?", p.x, p.y, p.z, o->getExtentRadius() / wupm, top);
 	};
 	for (long i = 0, n = ObjectManager->getNumBuildings(); i < n; ++i) structure(ObjectManager->getBuilding(i));
 	for (long i = 0, n = ObjectManager->getNumTurrets(); i < n; ++i) structure(ObjectManager->getTurret(i));
@@ -1171,6 +1177,19 @@ void updateCamera(GameCamera& cam) {
 		const float nominal = camera::len(toEye);
 		g.camArm = camera::springArm(rig.slot, camera::mul(toEye, 1.0f / nominal), nominal, camera::kMinEyeDistanceM, camera::kEyeMarginM, blockers.data(), static_cast<int>(blockers.size()), onFloor, 1.0f);
 		const camera::Rig placed = camera::withArm(rig, g.camArm.distance);
+		{   // proof trace: what the arm meets here (every blocker's entry along the line, the floor under the line), once per new place
+			static camera::Vec3 s_loggedSlot{1.0e9f, 0.0f, 0.0f};
+			if (std::fabs(rig.slot.x - s_loggedSlot.x) > 30.0f || std::fabs(rig.slot.y - s_loggedSlot.y) > 30.0f) {
+				s_loggedSlot = rig.slot;
+				const camera::Vec3 u = camera::mul(toEye, 1.0f / nominal);
+				for (const camera::Blocker& b : blockers)
+					mc2::fmt::print_out("[PILOTCAM v1] blocker c={:.1f},{:.1f},{:.1f} r={:.1f} h={:.1f} entry={:.1f}\n", b.c.x, b.c.y, b.c.z, b.r, b.h, camera::entryDistance(rig.slot, u, b));
+				for (float s = 1.0f; s <= nominal; s += 5.0f) {
+					const camera::Vec3 q = camera::add(rig.slot, camera::mul(u, s));
+					mc2::fmt::print_out("[PILOTCAM v1] armtrace s={:.0f} z={:.1f} floor={:.1f}\n", s, q.z * wupm, chaseEyeFloor(q.x * wupm, q.y * wupm, q.z * wupm));
+				}
+			}
+		}
 		g.camEye = glm::vec3(placed.eye.x * wupm, placed.eye.y * wupm, placed.eye.z * wupm);
 		focus = glm::vec3(placed.focus.x * wupm, placed.focus.y * wupm, placed.focus.z * wupm);
 		pinZ = focus.z;
