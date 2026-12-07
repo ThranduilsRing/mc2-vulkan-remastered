@@ -1,0 +1,170 @@
+// Pilot target lock selection and damage-doll classification (pure, no engine types, unit-tested offline).
+// WHAT: which enemy the possessed mech has locked after a target key (nearest, next, previous, under the reticle, clear), and how a body
+// location's armour and structure read as one damage level for the paper doll.
+// WHY: the lock must be a deterministic function of the sim state and the journaled key ops so replays reproduce it; the doll colours
+// come from the same per-location armour/structure the tactical UI sums, never a separate damage model.
+#pragma once
+
+#include <algorithm>
+#include <cmath>
+#include <cstdint>
+
+namespace mc2::pilot {
+
+inline constexpr std::uint32_t kOpTargetNearest = 1u << 16;
+inline constexpr std::uint32_t kOpTargetNext = 1u << 17;
+inline constexpr std::uint32_t kOpTargetPrev = 1u << 18;
+inline constexpr std::uint32_t kOpTargetReticle = 1u << 19;
+inline constexpr std::uint32_t kOpTargetClear = 1u << 20;
+inline constexpr std::uint32_t kOpShoulderSwap = 1u << 21;   // swap the over-the-shoulder side (journaled: the side moves the aim ray)
+inline constexpr std::uint32_t kTargetOpsMask = 0x1Fu << 16;
+
+// Lance orders from the cockpit (F1 follow me, F2 move to the reticle point, F3 attack the lock, F4 hold). Journaled with the weapon ops so a replay
+// reissues them on the same tick.
+inline constexpr std::uint32_t kOpLanceFollow = 1u << 22;
+inline constexpr std::uint32_t kOpLanceMove = 1u << 23;
+inline constexpr std::uint32_t kOpLanceAttack = 1u << 24;
+inline constexpr std::uint32_t kOpLanceHold = 1u << 25;
+inline constexpr std::uint32_t kLanceOpsMask = 0xFu << 22;
+enum class LanceOrder : std::uint8_t { None, Follow, Move, Attack, Hold };
+// The order the tick's ops ask for; with two keys in one tick the later key (F4 over F1) wins.
+inline LanceOrder lanceOrderOf(std::uint32_t ops) {
+	if (ops & kOpLanceHold) return LanceOrder::Hold;
+	if (ops & kOpLanceAttack) return LanceOrder::Attack;
+	if (ops & kOpLanceMove) return LanceOrder::Move;
+	if (ops & kOpLanceFollow) return LanceOrder::Follow;
+	return LanceOrder::None;
+}
+inline const char* lanceOrderTag(LanceOrder o) {
+	switch (o) { case LanceOrder::Follow: return "FOLLOW"; case LanceOrder::Move: return "MOVING"; case LanceOrder::Attack: return "ATTACK"; case LanceOrder::Hold: return "HOLD"; default: return ""; }
+}
+// Follow: the lance is re-sent to the pilot's position when kFollowReissueTicks have passed since the last send and the pilot has moved kFollowReissueMeters.
+inline constexpr int kFollowReissueTicks = 60;
+inline constexpr float kFollowReissueMeters = 15.0f;
+inline bool followDue(long ticksSince, float movedMeters) { return ticksSince >= kFollowReissueTicks && movedMeters >= kFollowReissueMeters; }
+
+// Piloted-fire aim assist (the "Pilot aim assist" option; the values are journaled as mode+1 in the tick row's flag bits 6-7, so a third
+// value fits). 0 Off = pure manual aim: only a ray that strikes a unit connects. 1 Lock assist = a shot whose ray strikes nothing goes
+// at the locked target with the stock to-hit roll. Values this build does not know act as Off.
+inline constexpr int kAimAssistOff = 0, kAimAssistLock = 1, kAimAssistModes = 2;
+inline int clampAimAssist(int m) { return (m >= 0 && m < kAimAssistModes) ? m : kAimAssistOff; }
+inline bool aimFallsBackToLock(int mode, bool rayStruckUnit, bool haveLock) { return clampAimAssist(mode) == kAimAssistLock && !rayStruckUnit && haveLock; }
+inline const char* aimAssistTag(int mode) { return clampAimAssist(mode) == kAimAssistLock ? "FIRE: LOCK ASSIST" : "FIRE: MANUAL AIM"; }
+
+struct TargetCand { int id = 0; float distM = 0.0f; };
+
+inline bool candBefore(const TargetCand& a, const TargetCand& b) { return a.distM != b.distM ? a.distM < b.distM : a.id < b.id; }
+
+// The new lock (0 = none) after this tick's ops. Candidates are the live enemies; they are ordered by range, then id, so the cycle
+// order is stable. A lock whose mech is no longer a candidate (dead, gone) drops first. Ops apply in the order clear, nearest, next,
+// previous, reticle.
+inline int pickTarget(std::uint32_t ops, TargetCand* c, int n, int lockedId, int reticleId) {
+	std::sort(c, c + n, candBefore);
+	int at = -1;
+	for (int i = 0; i < n; ++i) if (c[i].id == lockedId) { at = i; break; }
+	if (at < 0) lockedId = 0;
+	if (ops & kOpTargetClear) { lockedId = 0; at = -1; }
+	if (n <= 0) return 0;
+	if (ops & kOpTargetNearest) { lockedId = c[0].id; at = 0; }
+	if (ops & kOpTargetNext) { at = at < 0 ? 0 : (at + 1) % n; lockedId = c[at].id; }
+	if (ops & kOpTargetPrev) { at = at < 0 ? n - 1 : (at + n - 1) % n; lockedId = c[at].id; }
+	if ((ops & kOpTargetReticle) && reticleId != 0)
+		for (int i = 0; i < n; ++i) if (c[i].id == reticleId) { lockedId = reticleId; break; }
+	return lockedId;
+}
+
+// One doll cell: the armour and the internal structure of a body location, as fractions 0..1 of their maximum.
+enum class DollLevel : std::uint8_t { Full, Scratched, Damaged, Critical, Destroyed };
+
+// Armour carries the level while any is left (>75 percent full, >40 scratched... below damaged); once it is gone the location reads
+// critical, and with the structure gone as well it is destroyed. A location with no maximum armour (none fitted) reads by structure.
+inline DollLevel dollLevel(float armorCur, float armorMax, float structCur, float structMax) {
+	if (structMax > 0.0f && structCur <= 0.0f) return DollLevel::Destroyed;
+	if (armorMax > 0.0f) {
+		const float f = armorCur / armorMax;
+		if (f > 0.75f) return DollLevel::Full;
+		if (f > 0.40f) return DollLevel::Scratched;
+		if (f > 0.0f) return DollLevel::Damaged;
+		return DollLevel::Critical;
+	}
+	if (structMax > 0.0f) {
+		const float f = structCur / structMax;
+		return f > 0.75f ? DollLevel::Full : f > 0.4f ? DollLevel::Scratched : f > 0.0f ? DollLevel::Damaged : DollLevel::Destroyed;
+	}
+	return DollLevel::Full;
+}
+
+// Heading of a target relative to the possessed mech's torso (degrees, +right, -180..180), from world offsets and the torso unit heading.
+inline float relBearingDeg(float dx, float dy, float hx, float hy) {
+	const float cross = hx * dy - hy * dx, dot = hx * dx + hy * dy;
+	// atan2 of (right component, forward component); world +y forward for h=(0,1) => right is +x, so right = -cross
+	return -std::atan2(cross, dot) * 57.29577951308232f;
+}
+
+// Which mech F8 possesses and which Tab/Shift+Tab switches to. Only the player's own commandable mechs qualify: allied AI mechs share the
+// home team but belong to another commander. The order is the object manager's, so the choice is deterministic.
+struct MechCand { int id = 0; bool own = false; bool selected = false; bool alive = true; bool disabled = false; };
+inline bool mechEligible(const MechCand& c) { return c.own && c.alive && !c.disabled; }
+
+// F8: the selected own mech, else the first eligible one; -1 when there is none ("No mech to pilot").
+inline int pickInitialMech(const MechCand* c, int n) {
+	int first = -1;
+	for (int i = 0; i < n; ++i) {
+		if (!mechEligible(c[i])) continue;
+		if (c[i].selected) return c[i].id;
+		if (first < 0) first = c[i].id;
+	}
+	return first;
+}
+
+// Tab (dir +1) / Shift+Tab (dir -1): the next eligible own mech after cur, wrapping; -1 when no other mech qualifies.
+inline int pickSwitchMech(const MechCand* c, int n, int cur, int dir) {
+	int at = -1, count = 0;
+	for (int i = 0; i < n; ++i) { if (!mechEligible(c[i]) && c[i].id != cur) continue; if (c[i].id == cur) at = count; ++count; }
+	if (count == 0) return -1;
+	int want = (at < 0) ? (dir > 0 ? 0 : count - 1) : ((at + (dir > 0 ? 1 : count - 1)) % count);
+	for (int i = 0, k = 0; i < n; ++i) {
+		if (!mechEligible(c[i]) && c[i].id != cur) continue;
+		if (k++ == want) return c[i].id == cur ? -1 : c[i].id;
+	}
+	return -1;
+}
+
+
+
+// Distance along a unit-direction ray at which it first enters a sphere, or -1 for a miss or a sphere behind the eye. The reticle ray uses it
+// for every mech, building and turret, then keeps the nearest hit (terrain included), so a hangar in front of an enemy blocks the aim.
+inline float raySphereHit(const float eye[3], const float dir[3], const float c[3], float r) {
+	const float ox = c[0] - eye[0], oy = c[1] - eye[1], oz = c[2] - eye[2];
+	const float tc = ox * dir[0] + oy * dir[1] + oz * dir[2];
+	if (tc <= 0.0f) return -1.0f;
+	const float d2 = ox * ox + oy * oy + oz * oz - tc * tc;
+	if (d2 > r * r) return -1.0f;
+	const float th = tc - std::sqrt(r * r - d2);
+	return th > 0.0f ? th : -1.0f;
+}
+
+// Missile lock (LRM family, Streak SRM): the reticle held on a detected, in-range target for kLockDwellTicks acquires it; it persists while that
+// target stays detected, in range and within kLockKeepDeg of the reticle ray, else it drops and acquisition starts over.
+// WHAT: a pure per-sim-tick state machine. WHY: replays must reproduce the lock from sim state alone (it is not journaled), and the rule is tunable in one place.
+constexpr int kLockDwellTicks = 15;       // 0.5 s at the 30 Hz sim
+constexpr float kLockKeepDeg = 5.0f;
+struct MissileLock { std::uint32_t id = 0; int dwell = 0; bool locked = false; };
+struct LockSample {
+	std::uint32_t reticleId = 0;       // detected target the reticle ray strikes and the missiles can reach (0 = none)
+	bool heldValid = false;            // the locked target still exists, detected and in range
+	float heldAngleDeg = 0.0f;         // angle between the reticle ray and the direction to the locked target
+};
+inline MissileLock lockStep(MissileLock s, const LockSample& in) {
+	if (s.locked) {
+		if (in.heldValid && in.heldAngleDeg <= kLockKeepDeg) return s;
+		s = MissileLock{};   // dropped: acquisition restarts from the next tick
+		return s;
+	}
+	if (in.reticleId == 0) return MissileLock{};
+	if (s.id != in.reticleId) { s.id = in.reticleId; s.dwell = 0; }
+	if (++s.dwell >= kLockDwellTicks) s.locked = true;
+	return s;
+}
+
+}  // namespace mc2::pilot

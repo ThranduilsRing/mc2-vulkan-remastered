@@ -1,0 +1,23 @@
+# Possess, walk, open the in-mission menu with Esc (pilot keys and mouse go quiet, menu draws), move the pointer, Esc again: the walk resumes.
+wait 330
+keydown F8
+wait 2
+keyup F8
+wait 20
+move 300 300
+wait 5
+move 300 300
+wait 30
+keydown W
+wait 70
+key Escape
+wait 6
+move 400 400
+wait 5
+move 700 450
+wait 5
+wait 10
+key Escape
+wait 60
+keyup W
+wait 20

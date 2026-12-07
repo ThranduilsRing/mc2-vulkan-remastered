@@ -8,6 +8,7 @@
 #include <stdexcept>
 #include <cstdio>
 #include <charconv>
+#include <unordered_map>
 #include "sim_rng_state.h"
 #include "sim_code_identity.h"
 
@@ -24,6 +25,7 @@ struct Session {
     bool playback = false, failed = false, complete = false;
     std::vector<Command> commands;
     std::vector<Checkpoint> checkpoints;
+    std::unordered_map<std::uint64_t, std::string> pilotRows;
     std::size_t nextHash = 0;
     std::size_t recordedCommands = 0, recordedHashes = 0;
 };
@@ -110,6 +112,13 @@ void begin(std::string_view mission, std::uint32_t seed) {
             if (!row) throw std::runtime_error("truncated replay command");
             command.envelope = decode(bytes);
             session.commands.push_back(std::move(command));
+        } else if (kind == 'P') {
+            std::uint64_t tick = 0;
+            std::string payload;
+            row >> tick;
+            std::getline(row >> std::ws, payload);
+            if (!row && payload.empty()) throw std::runtime_error("truncated pilot journal row");
+            session.pilotRows[tick] = payload;
         } else if (kind == 'H') {
             Checkpoint checkpoint{};
             row >> checkpoint.tick >> std::hex;
@@ -155,6 +164,15 @@ std::expected<sim::OrderReceipt, sim::OrderError> submit(sim::TacticalOrderQueue
         ++session.recordedCommands;
     }
     return result;
+}
+void journalPilot(std::uint64_t tick, std::string_view payload) {
+    if (!session.record.is_open() || session.failed) return;
+    session.record << "P " << tick << ' ' << payload << '\n' << std::flush;
+}
+std::optional<std::string> pilotPlayback(std::uint64_t tick) {
+    const auto row = session.pilotRows.find(tick);
+    if (row == session.pilotRows.end()) return std::nullopt;
+    return row->second;
 }
 void pump(sim::TacticalOrderQueue& queue, const sim::OrderAdmissionValidator& validator) {
     if (!playing()) return;

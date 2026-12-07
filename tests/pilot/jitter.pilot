@@ -1,0 +1,24 @@
+# Jitter trace: possess, stand 200 frames in cockpit view, then walk 200 frames, then stand in chase.
+wait 330
+keydown F8
+wait 2
+keyup F8
+wait 20
+move 400 300
+wait 5
+keydown F7
+wait 2
+keyup F7
+wait 200
+keydown W
+wait 200
+keyup W
+wait 100
+keydown F7
+wait 2
+keyup F7
+wait 100
+keydown W
+wait 150
+keyup W
+wait 60

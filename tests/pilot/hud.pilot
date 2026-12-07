@@ -1,0 +1,27 @@
+# HUD check (chase): possess, prime the pointer, lock the nearest enemy, walk, turn left then right, fire group 1.
+# The capture window starts at render frame 560. Enemies come from tests/pilot/enemy_commands.txt (MC2_UI_COMMAND_FILE).
+wait 330
+keydown F8
+wait 2
+keyup F8
+wait 10
+move 400 300
+wait 5
+move 400 280
+wait 10
+keydown R
+wait 2
+keyup R
+wait 10
+keydown W
+wait 60
+keydown A
+wait 25
+keyup A
+wait 40
+keydown D
+wait 25
+keyup D
+wait 30
+keydown N
+wait 400

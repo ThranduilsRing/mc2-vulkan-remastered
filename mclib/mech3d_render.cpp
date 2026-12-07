@@ -5,6 +5,8 @@
 #include <cmath>  // before any other include: which sqrt/pow overload a call binds must not depend on include order
 #include <utility>
 #include <atomic>
+#include <string>
+#include "../3rdparty/glm/glm/gtc/matrix_transform.hpp"
 #include "utils/mc2log.h"
 // Mech3DAppearance: bounds recalculation, render and renderShadows, with the MLR draw / light-row / FX-count counters they feed.
 // Declared in the class headers; shared names in mech3d_internal.h.
@@ -109,6 +111,9 @@ namespace {
 	// path guaranteed to run), not from a discardable anon-namespace static.
 }
 
+float g_pilotJumpFlameScale = 1.0f;   // jump-jet flame size: pilot mode sets it below 1 while a pilot view is active
+bool g_pilotLiftJumpCull = false;   // set by pilot mode (code/pilot_drive.cpp) while a pilot view is active
+
 bool Mech3DAppearance::recalcBounds (void)
 {
 	// DEGRADE-DON'T-CRASH: no base shape (partial import) -> treat as not in
@@ -121,6 +126,13 @@ bool Mech3DAppearance::recalcBounds (void)
 
 	Stuff::Vector4D tempPos;
 	bool wasInView = inView;
+	// Pilot chase camera: a mech in a jump flies its arc in the animation root, far above its ground position, and the camera frames it there. The field-of-view
+	// admission would test the ground point and cull the airborne mech from the frame, so while a pilot view is active the cull point rises with the arc.
+	glm::vec3 cullPos = position;
+	if (g_pilotLiftJumpCull && (isInJump() || isJumpAirborne())) {
+		const glm::vec3 n = getNodeNamePosition("cockpit");
+		if (std::isfinite(n.z) && n.z > cullPos.z) cullPos.z = n.z;
+	}
 	setVisibilityGatesFromLegacy(false);
 	float eyeDistance = 0.0f;
 
@@ -128,14 +140,14 @@ bool Mech3DAppearance::recalcBounds (void)
 	{
 		//ALWAYS need to do this or select is YAYA
 		// [PROJECTZ:ScreenXYOracle id=mech3d_screen_pos]
-		eye->projectForScreenXY(position,screenPos);
+		eye->projectForScreenXY(cullPos,screenPos);
 		
 		if (eye->usePerspective)
 		{
 			glm::vec3 Distance;
 			glm::vec3 objPosition;
 			glm::vec3 eyePosition(eye->getCameraOrigin());
-			mc2ToRender(objPosition, position);
+			mc2ToRender(objPosition, cullPos);
 	
 			Distance = objPosition - eyePosition;
 			eyeDistance = glm::length(Distance);
@@ -160,7 +172,7 @@ bool Mech3DAppearance::recalcBounds (void)
 				glm::vec3 Distance;
 				glm::vec3 objPosition;
 				glm::vec3 eyePosition(eye->getCameraOrigin());
-				mc2ToRender(objPosition, position);
+				mc2ToRender(objPosition, cullPos);
 		
 				Distance = objPosition - eyePosition;
 				Distance = glm::normalize(Distance);
@@ -896,9 +908,22 @@ long Mech3DAppearance::render (long depthFixup)
 					glm::quat effectRot;
 					effectRot = mc2::math::quatFromEuler(mc2::math::Euler(JUMP_PITCH * DEGREES_TO_RADS,rotation * DEGREES_TO_RADS,0.0f));
 					localToWorld = mc2::math::multiply(gosFX::Effect_Against_Motion, effectRot);
+					// Pilot views draw the jet flame a tad smaller (1 elsewhere). The scale goes on the rotation-only matrix: this codebase multiplies row
+					// vectors (mclib/math/mc2_xform.h), so a scale on the composed matrix (glm::scale) also scaled the node's world position and the
+					// flame was drawn hundreds of metres from the mech.
+					localToWorld = glm::scale(localToWorld, glm::vec3(g_pilotJumpFlameScale));
 					localResult = localToWorld * shapeOrigin;
-					
- 					drawInfo.m_parentToWorld = &localResult;
+					static bool s_jetLogged = false;   // one line per run: which gosFX classes the jet flame is made of
+					if (!s_jetLogged && g_pilotJumpFlameScale != 1.0f) {
+						s_jetLogged = true;
+						std::string chain;
+						for (auto* c = jumpJetEffect->GetClassData(); c && chain.size() < 200; c = c->GetParentClass()) {
+							if (!chain.empty()) chain += "<-";
+							chain += c->GetClassName();
+						}
+						mc2::fmt::print_out("[PILOT v1] jetfx scale={} class={}\n", static_cast<double>(g_pilotJumpFlameScale), chain);
+					}
+					drawInfo.m_parentToWorld = &localResult;
 					if (!MLRVertexLimitReached)
 						jumpJetEffect->Draw(&drawInfo); if (s_fxCountLog) fxCountTick(FX_JUMP);
 				}

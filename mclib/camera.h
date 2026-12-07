@@ -1282,6 +1282,8 @@ class Camera
 		}
 
 		float getCameraShiftZ (void) { return cameraShiftZ; }
+		// Pilot cockpit view: the focus height is normally the terrain under the focus; a first-person eye needs it pinned.
+		void overrideFocusZ (float z) { cameraShiftZ = goalPositionZ = position.z = z; }
 
 		void updateDaylight (bool bInitialize = false);
 		
