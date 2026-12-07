@@ -140,10 +140,10 @@ float beamOctave(vec3 p, uint mask, float cellPx) {
 float beamTurbulence(float alongM, float across, float slice, float scrollPhase, float cellsPerPx) {
     vec3 q = vec3(alongM / kLumpCellM - scrollPhase * float(kLumpPeriod), across, slice);
     vec3 slowP = vec3(alongM / kSlowCellM + 7.3, across * 0.5, slice + 11.0);
-    float cp = cellsPerPx;
-    return (0.45 * beamOctave(q, kLumpPeriod - 1u, cp) + 0.75 * beamOctave(q * 2.0 + 3.1, kLumpPeriod * 2u - 1u, cp * 0.5) +
-            1.0 * beamOctave(q * 4.0 + 6.2, kLumpPeriod * 4u - 1u, cp * 0.25) + 0.9 * beamOctave(q * 8.0 + 9.3, kLumpPeriod * 8u - 1u, cp * 0.125) +
-            0.30 * beamOctave(slowP, ~0u, cp * 8.0) + 0.35 * beamOctave(slowP * 2.0 + 5.7, ~0u, cp * 4.0)) /
+    float cellPx = 1.0 / max(cellsPerPx, 1e-6);   // pixels per cell of the first lump octave
+    return (0.45 * beamOctave(q, kLumpPeriod - 1u, cellPx) + 0.75 * beamOctave(q * 2.0 + 3.1, kLumpPeriod * 2u - 1u, cellPx * 0.5) +
+            1.0 * beamOctave(q * 4.0 + 6.2, kLumpPeriod * 4u - 1u, cellPx * 0.25) + 0.9 * beamOctave(q * 8.0 + 9.3, kLumpPeriod * 8u - 1u, cellPx * 0.125) +
+            0.30 * beamOctave(slowP, ~0u, cellPx * 8.0) + 0.35 * beamOctave(slowP * 2.0 + 5.7, ~0u, cellPx * 4.0)) /
            ((kLumpWeight + kSlowWeight) * kNoiseMean);
 }
 
