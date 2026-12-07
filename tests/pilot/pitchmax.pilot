@@ -1,0 +1,31 @@
+# mech-pilot-18 repro of the owner 06-21 recording (mouse pitch to the downward limit and back, chase view):
+# possessed early, teleport 512 to (1287,-1840) facing +y, so the chase eye (30 m behind) sits in the palm pair at (1287,-1990);
+# then the pointer travels down inside the recentre band (aim pitch to its lower limit), holds ~3 s, comes back to the middle.
+# Pointer travel only counts inside 150..450 of the 600-line window: outside it the sampler re-centres and drops the jump.
+wait 30
+keydown F8
+wait 2
+keyup F8
+wait 400
+move 400 150
+wait 5
+move 400 150
+wait 10
+move 400 200
+wait 1
+move 400 250
+wait 1
+move 400 300
+wait 1
+move 400 350
+wait 1
+move 400 400
+wait 1
+move 400 450
+wait 60
+move 400 400
+wait 1
+move 400 350
+wait 1
+move 400 300
+wait 80
