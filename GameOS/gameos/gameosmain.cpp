@@ -665,9 +665,14 @@ static void (*g_loadingDraw)() = nullptr;
 
 void graphics::set_loading_draw(void (*draw)()) { g_loadingDraw = draw; }
 
+// OFF for this release: the loading screen stays on its last ordinary frame (doors closed) for the whole blocking load. Re-presented
+// frames drew the closed doors correctly for a few frames, then with shifted, shrunken lower and side panels and black bands
+// (the enter screen's door textures are dropped by the pre-mission texture toss; keeping them alive only delayed the break).
+static const bool kLoadingRepresent = false;
+
 void graphics::redraw_loading_screen()
 {
-    if (!g_loadingWindow || !g_loadingDraw || loading_phase().empty()) return;
+    if (!kLoadingRepresent || !g_loadingWindow || !g_loadingDraw || loading_phase().empty()) return;
     static Uint64 lastDraw = 0;
     static bool drawing = false;
     const auto now = SDL_GetTicks();

@@ -203,9 +203,7 @@ LoadScreenWrapper::~LoadScreenWrapper()
 
 void LoadScreenWrapper::init( FitIniFile& file )
 {
-	// 0x2 = keep these textures across the pre-mission texture toss (as the exit screen does): while the logical screen stays 800 wide
-	// the enter screen is what every loading frame draws, and tossed door tiles came back as other art partway through the load.
-	enterScreen->init( file, 0x2 );
+	enterScreen->init( file );
 
 //	changeRes();
 	bFirstTime = 0;
