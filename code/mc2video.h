@@ -30,6 +30,23 @@ private:
     unsigned remaining = 128;
 };
 
+// The mixer has ONE video PCM stream and a movie that cannot get it plays silent.
+// What a session wanting the stream does about the one holding it. steal = the
+// session is just starting (the movie the player is watching now takes the stream);
+// otherwise it only claims a stream nobody holds.
+enum class VideoAudioClaim : unsigned char { AlreadyOwns, Begin, TakeOverResume, TakeOverStall, Blocked };
+// TakeOverResume: the owner has presented no frame (a mission-select vidcom begun
+// under the operation movie), so it may take the stream back later, both at zero.
+// TakeOverStall: the owner is mid-clip and finishes on the wall clock.
+constexpr VideoAudioClaim videoAudioClaim(bool ownerIsSelf, bool otherOwner,
+                                          bool ownerPresented, bool steal)
+{
+    if (ownerIsSelf) return VideoAudioClaim::AlreadyOwns;
+    if (!otherOwner) return VideoAudioClaim::Begin;
+    if (!steal) return VideoAudioClaim::Blocked;
+    return ownerPresented ? VideoAudioClaim::TakeOverStall : VideoAudioClaim::TakeOverResume;
+};
+
 // A decoder receipt retains its initiating action across asynchronous updates.
 struct VideoObjectiveReceipt {
     unsigned long long cause = 0;

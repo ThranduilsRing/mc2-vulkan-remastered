@@ -408,3 +408,96 @@ TEST_CASE("ui_chrome shipped credits are grouped without source ids") {
         "MechCommander Omnitech (MCO)", "MC2X", "Contributors to MCO and MC2X", "Special thanks"};
     CHECK(titles == expected);
 }
+
+TEST_CASE("ui_chrome hires: the menu matte coordinates scale with a 4x sheet") {
+    // The same layout as the 1x case above, painted at 4x: the openings and the preserved stripe paint land on the scaled spots.
+    constexpr int K = 4, N = 256 * K;
+    auto block = [&](Pixels& p, int cx, int cy) {   // stripe paint (value 8), 7 px at 1x
+        for (int dy = -3 * K; dy <= 3 * K; ++dy) for (int dx = -3 * K; dx <= 3 * K; ++dx)
+            for (int c = 0; c < 3; ++c) p.data[(size_t(cy + dy) * N + cx + dx) * 3 + c] = 8;
+    };
+    auto alpha = [&](const Pixels& p, int x, int y) { return p.data[(size_t(y * K) * N + x * K) * 4 + 3]; };
+    Pixels p = solid(N, N, 3, 0);
+    block(p, 80 * K, 210 * K); block(p, 40 * K, 40 * K);
+    p.data[(size_t(140 * K) * N + 170 * K) * 3] = 64;
+    REQUIRE(clearMenuMatte("data/art/gui/mcl_mm_1.png", p));
+    CHECK(alpha(p, 160, 140) == 0);      // cable void opens
+    CHECK(alpha(p, 170, 140) == 255);    // cable paint stays
+    CHECK(alpha(p, 80, 210) == 255);     // hazard-stripe paint stays
+    CHECK(alpha(p, 40, 40) == 255);
+    CHECK(alpha(p, 140, 40) == 0);       // title plate matte opens
+    p = solid(N, N, 3, 0);
+    block(p, 140 * K, 50 * K); block(p, 40 * K, 245 * K);
+    REQUIRE(clearMenuMatte("mcl_mm_3.png", p));
+    CHECK(alpha(p, 20, 100) == 0);
+    CHECK(alpha(p, 140, 50) == 255);
+    CHECK(alpha(p, 40, 245) == 255);
+    // a 1x sheet keeps its authored behaviour (scale 1)
+    Pixels one = solid(256, 256, 3, 0);
+    REQUIRE(clearMenuMatte("mcl_mm_2.png", one));
+    CHECK(one.data[(40 * 256 + 40) * 4 + 3] == 0);
+}
+
+TEST_CASE("ui_chrome hires alpha: source-solid black stays opaque, translucent plate still opens, edge is unpremultiplied") {
+    constexpr int K = 4, N = 256 * K;
+    // RGBA sheet as the hires widget set composes it: colour premultiplied over black, alpha = the source art's alpha.
+    auto sheet = [&](uint8_t a) { Pixels p = solid(N, N, 4, 0); for (size_t i = 3; i < p.data.size(); i += 4) p.data[i] = a; return p; };
+    auto at = [&](const Pixels& p, int x, int y, int c) { return p.data[(size_t(y * K) * N + x * K) * 4 + c]; };
+    // Black hazard-stripe texels (value 0, alpha 255) joined to the transparent exterior must not be keyed out.
+    Pixels p = sheet(0);
+    for (int y = 30 * K; y < 70 * K; ++y) for (int x = 120 * K; x < 160 * K; ++x) p.data[(size_t(y) * N + x) * 4 + 3] = 255;
+    REQUIRE(clearMenuMatte("mcl_mm_3.png", p));
+    CHECK(at(p, 140, 50, 3) == 255);     // solid black stripe stays opaque
+    CHECK(at(p, 100, 50, 3) == 0);       // exterior (authored alpha 0) stays empty
+    // The authored-translucent title plate (alpha ~0.85, value 0) is still the opening the value key makes.
+    p = sheet(214);
+    REQUIRE(clearMenuMatte("mcl_mm_2.png", p));
+    CHECK(at(p, 40, 40, 3) == 0);
+    // Silhouette edge: alpha 128 over premultiplied colour 64 comes out as straight colour 127 at alpha 128.
+    p = sheet(255);
+    for (int c = 0; c < 3; ++c) p.data[(size_t(50 * K) * N + 140 * K) * 4 + c] = 64;
+    p.data[(size_t(50 * K) * N + 140 * K) * 4 + 3] = 128;
+    REQUIRE(clearMenuMatte("mcl_mm_3.png", p));
+    CHECK(at(p, 140, 50, 3) == 128);
+    CHECK(at(p, 140, 50, 0) >= 120);
+    CHECK(at(p, 140, 50, 0) <= 130);
+    // 1x sheets keep the old value key (no authored-alpha path below scale 2).
+    Pixels one = solid(256, 256, 4, 0);
+    for (size_t i = 3; i < one.data.size(); i += 4) one.data[i] = 255;
+    REQUIRE(clearMenuMatte("mcl_mm_2.png", one));
+    CHECK(one.data[(40 * 256 + 40) * 4 + 3] == 0);
+}
+
+TEST_CASE("ui_chrome hires: manifest field round-trips and is validated; the 4x widget set composes at scale 4") {
+    Sheet s = makeSheet(true);
+    s.pad = 1;
+    s.hires = 4;
+    Manifest m;
+    m.sheets.emplace(s.key, s);
+    Manifest back;
+    REQUIRE(parseManifest(manifestToJson(m), back));
+    CHECK(back.sheets.at("demo").hires == 4);
+    CHECK(back.sheets.at("demo").scale == 1);
+    CHECK_FALSE(parseManifest(R"({"version":1,"sheets":{"s":{"size":[4,4],"hires":9}}})", back));
+    // The loader composes a copy with scale = hires: 4x widget files land at 4x rects/UVs; the 1x set still composes on the original.
+    Sheet hi = s;
+    hi.scale = hi.hires;
+    hi.hiresSet = true;
+    Pixels out;
+    REQUIRE(composeSheet(hi, [](const Sheet& sh, const Widget& w, Pixels& px) {
+        const PaddedRect pr = paddedRect(sh, w);
+        px = solid((pr.x1 - pr.x0) * sh.scale, (pr.y1 - pr.y0) * sh.scale, 4, w.name == "a" ? 10 : 20);
+        return true;
+    }, out));
+    CHECK(out.w == s.w * 4);
+    CHECK(out.h == s.h * 4);
+    // fallback: a missing hires file fails the hires compose whole, and the 1x set composes
+    CHECK_FALSE(composeSheet(hi, [](const Sheet&, const Widget& w, Pixels&) { return w.name != "b"; }, out));
+    CHECK(out.w == 0);
+    REQUIRE(composeSheet(s, [](const Sheet& sh, const Widget& w, Pixels& px) {
+        const PaddedRect pr = paddedRect(sh, w);
+        px = solid(pr.x1 - pr.x0, pr.y1 - pr.y0, 4, 7);
+        return true;
+    }, out));
+    CHECK(out.w == s.w);
+}

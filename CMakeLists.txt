@@ -7,7 +7,7 @@ if(CMAKE_VERSION VERSION_LESS 3.25)
 endif()
 cmake_policy(SET CMP0079 NEW)
 include(cmake/Mc2Vcpkg.cmake)
-project(mc2 VERSION 0.1.1)
+project(mc2 VERSION 0.1.2)
 include(cmake/Mc2WinResources.cmake)  # enable_language(RC) on Windows + mc2_add_win32_resources()
 
 # Shared compile cache: scripts/configure_ninja.py turns it ON by default (opt out: --no-compile-cache); the option itself defaults OFF.
@@ -446,6 +446,9 @@ include(cmake/Mc2NarrowingErrors.cmake)  # per-target /we for narrowing codes; a
 add_subdirectory("./ui_editor" "./out/ui_editor" EXCLUDE_FROM_ALL)
 if(WIN32 AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tools/asset_viewer/CMakeLists.txt")
     add_subdirectory("./tools/asset_viewer" "./out/tools/asset_viewer")
+endif()
+if(WIN32)
+    add_subdirectory("./tools/editor_launcher" "./out/tools/editor_launcher")   # the shipped "Mission Editor.exe"
 endif()
 # mc2fx — standalone gosFX .fx blob inspector (opt-in; curated game-free target).
 if(ENABLE_MC2FX AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tools/mc2fx/CMakeLists.txt")

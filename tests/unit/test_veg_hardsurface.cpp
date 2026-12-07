@@ -484,6 +484,36 @@ TEST_CASE("building glass: an enclosed rectangular window fills opaque dark, a s
     CHECK(wall[(100 * N + 70) * 4 + 3] == 0);
 }
 
+TEST_CASE("building glass: a 13x2 ribbon-window slot fills only for a listed window texture; a long bar and a 1-texel crack stay cut") {
+    using namespace mc2::vegetation;
+    const uint32_t N = 128;
+    const auto makeWall = [&] {
+        std::vector<uint8_t> wall(N * N * 4, 255);
+        const auto clear = [&](uint32_t x0, uint32_t y0, uint32_t x1, uint32_t y1) {
+            for (uint32_t y = y0; y < y1; ++y)
+                for (uint32_t x = x0; x < x1; ++x) wall[(y * N + x) * 4 + 3] = 0;
+        };
+        for (uint32_t i = 0; i < 6; ++i) clear(27 + i * 17, 64, 40 + i * 17, 66);   // a_genericmilitary: six 13x2 slots in a row
+        clear(20, 100, 60, 102);   // 40x2 bar: more than 8x as long as it is high
+        clear(20, 110, 32, 111);   // 12x1 crack
+        return wall;
+    };
+    CHECK(isWindowSlotTexture("data/tgl/128/A_GenericMilitary.tga"));
+    CHECK(isWindowSlotTexture("a_genericmilitaryx.tga"));
+    CHECK_FALSE(isWindowSlotTexture("data/tgl/128/a_hangardam.tga"));
+    CHECK_FALSE(isWindowSlotTexture("a_genericmilitarydam.tga"));
+    CHECK(std::is_sorted(std::begin(kWindowSlotTextures), std::end(kWindowSlotTextures)));
+    auto listed = makeWall();
+    CHECK(fillEnclosedGlassHoles(listed, N, N, N, N, true) == 6u * 13u * 2u);
+    CHECK(listed[(64 * N + 30) * 4 + 3] == 255);
+    CHECK(listed[(64 * N + 30) * 4] < 16);
+    CHECK(listed[(100 * N + 30) * 4 + 3] == 0);
+    CHECK(listed[(110 * N + 25) * 4 + 3] == 0);
+    auto other = makeWall();   // same texels under a non-listed name: the old rule, nothing fills
+    CHECK(fillEnclosedGlassHoles(other, N, N, N, N, false) == 0u);
+    CHECK(fillEnclosedGlassHoles(other, N, N, N, N) == 0u);
+}
+
 TEST_CASE("building glass: an opening in a thin frame (grating, gate) stays cut") {
     using namespace mc2::vegetation;
     const uint32_t N = 128;

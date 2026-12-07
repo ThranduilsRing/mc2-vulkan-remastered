@@ -7,6 +7,7 @@
 #include "mainmenu.h"
 #include "imgui.h"
 #include "../GuiRuntime/GuiRuntime.h"
+#include "../gui/dropdown_hit_test.h"
 #include <algorithm>
 #include <cctype>
 #include <string>
@@ -14,11 +15,13 @@
 #include "platform_windows.h"
 #include "abutton.h"
 #include "inifile.h"
+#include "prefs.h"
 #include "gamesound.h"
 #include "sounds.h"
 #include "utils/mc2log.h"
 
 std::unique_ptr<GameRulesDialog> GameRulesDialog::s_instance = nullptr;
+extern CPrefs prefs;
 
 namespace {
 constexpr unsigned long kRowBase = 100;     // value button of row i sends 100 + i
@@ -35,6 +38,7 @@ std::string rowKey( std::string_view kind, std::size_t row ) { return std::strin
 // "PilotSkillWeight" -> "PILOT SKILL WEIGHT", "CBillMultiplier" -> "C BILL MULTIPLIER".
 std::string labelFor( std::string_view key )
 {
+	if ( key == "AI" ) return "AI BEHAVIOUR";	// its other half is the AI DIFFICULTY row below
 	std::string out;
 	for ( std::size_t i = 0; i < key.size(); ++i )
 	{
@@ -122,21 +126,16 @@ std::string includedPack(std::size_t i, std::string_view selection) {
     }
     return {};
 }
-// PurchaseVehicles stays a kRules entry (options.cfg and the save block persist it) but lives on the MODS panel; the rules page skips it.
-bool ruleOnRulesPage( std::size_t rule ) { return mc2::rules::kRules[rule].key != "PurchaseVehicles"; }
-std::size_t ruleOfSlot( std::size_t slot )
-{
-	std::size_t n = 0;
-	for ( std::size_t i = 0; i < mc2::rules::kRuleCount; ++i )
-		if ( ruleOnRulesPage( i ) && n++ == slot ) return i;
-	return mc2::rules::kRuleCount;
-}
-std::size_t slotOfRule( std::size_t rule )
-{
-	std::size_t n = 0;
-	for ( std::size_t i = 0; i < rule; ++i ) n += ruleOnRulesPage( i ) ? 1 : 0;
-	return n;
-}
+// The page's rows (kRuleOfRow, game_rules.h): kRules indices, the AI rule's TechBrain level right under AI and the UnlimitedAmmo player
+// preference. PurchaseVehicles stays a kRules entry (options.cfg and the save block persist it) but lives on the MODS panel.
+constexpr std::size_t kDifficultySlot = mc2::rules::kDifficultySlot, kAmmoSlot = mc2::rules::kAmmoSlot, kRows = mc2::rules::kRowCount;
+static_assert( kRows == GameRulesDialog::kPageRows, "mcl_gamerules.fit supplies one row slot per kRuleOfRow entry" );
+std::size_t ruleOfSlot( std::size_t slot ) { return mc2::rules::ruleOfRow( slot ); }
+std::size_t slotOfRule( std::size_t rule ) { return mc2::rules::rowOfRule( rule ); }
+std::size_t aiSlot() { for ( std::size_t i = 0; i < mc2::rules::kRuleCount; ++i ) if ( mc2::rules::kRules[i].key == "AI" ) return slotOfRule( i ); return kRows; }
+// hoverOption: 0..2 an AI behaviour box, kHeaderOption the difficulty header, 10..13 an entry of the open level list.
+constexpr int kHeaderOption = 9;
+struct Area { float x, y, w, h; };
 constexpr unsigned int kActiveColor = 0xffc66600, kGreyColor = 0xff6b6b6b, kActiveValueColor = 0xff5C96C2;
 std::string modsTitle = "MODS";
 std::string campaignBase;   // the running campaign's own compat base: the other compat row is locked off
@@ -149,12 +148,12 @@ GameRulesDialog::~GameRulesDialog() = default;
 bool GameRulesDialog::init()
 {
 	if ( s_instance ) return true;
-	const std::size_t visibleRules = slotOfRule( mc2::rules::kRuleCount );
-	if ( visibleRules > kPageRows )
-	{
-		MC2_LOG( Ui, Error, "[GAME_RULES] the descriptor table has {} visible rules but mcl_gamerules.fit has {} rows; dialog disabled", visibleRules, kPageRows );
-		return false;
-	}
+	for ( std::size_t i = 0; i < mc2::rules::kRuleCount; ++i )
+		if ( mc2::rules::kRules[i].key != "PurchaseVehicles" && slotOfRule( i ) == kRows )
+		{
+			MC2_LOG( Ui, Error, "[GAME_RULES] rule {} has no row among the {} rows of mcl_gamerules.fit; dialog disabled", mc2::rules::kRules[i].key.data(), kPageRows );
+			return false;
+		}
 	auto d = std::make_unique<GameRulesDialog>();
 	FullPathFileName backgroundPath;
 	backgroundPath.init(artPath, "mcl_sp", ".fit");
@@ -173,6 +172,7 @@ bool GameRulesDialog::init()
 	d->modsPanel.setDefsElementVisible("game.mcl_gamerules.button.accept", false);
 	d->modsPanel.setDefsElementVisible("game.mcl_gamerules.button.back", false);
 	d->setDefsElementVisible("game.mcl_gamerules.text.description", true);
+	d->setDefsElementText( rowKey( "text", kDifficultySlot ), "AI DIFFICULTY" );	// a fixed label: refreshRows never writes this row
 	for ( const char* k : kAiKeys ) { d->setDefsElementVisible( aiKey( k ), false ); d->modsPanel.setDefsElementVisible( aiKey( k ), false ); }
 	s_instance = std::move( d );
 	return true;
@@ -190,6 +190,9 @@ void GameRulesDialog::begin( const mc2::rules::GameRules& start, bool campaignSt
 	modsPanel.moveTo(kMountX + kModsX, kMountY);
 	modOffset = highlightedMod = 0;
 	modsDrag = false;
+	aiOpen = false;
+	aiHold = 0;
+	ammoUnlimited = prefs.useUnlimitedAmmo;
 	// The compatibility base is picked from the campaign's manifest; shown read-only (upper case: see the value buttons).
 	std::string base = PlayerFrontEnd::activeBase();
 	campaignBase = PlayerFrontEnd::activeModId().empty() ? std::string{} : base;
@@ -210,6 +213,20 @@ void GameRulesDialog::refreshRows()
 	{
 		const std::size_t ri = ruleOfSlot( i );
 		const bool used = ri < mc2::rules::kRuleCount;
+		if ( i == kAmmoSlot )	// not a rule: the UnlimitedAmmo preference, on this screen so the base game's ammo option is findable (player 12-06)
+		{
+			std::string vt = ammoUnlimited ? "Unlimited" : "Limited";
+			for ( char& c : vt ) c = static_cast<char>( std::toupper( static_cast<unsigned char>( c ) ) );
+			setDefsElementText( rowKey( "text", i ), "AMMUNITION" );
+			setDefsElementText( rowKey( "button", i ), vt );
+			setDefsElementTextColor( rowKey( "text", i ), kActiveColor );
+			setDefsElementTextColor( rowKey( "button", i ), kActiveValueColor );
+			setDefsElementDisabled( rowKey( "button", i ), false );
+			setDefsElementVisible( rowKey( "button", i ), true );
+			continue;
+		}
+		if ( i == kDifficultySlot )	// its label is fixed (init); its value button is the level list's header, filled by refreshAi()
+			continue;
 		setDefsElementVisible( rowKey( "text", i ), used );
 		const bool slider = used && mc2::rules::isSlider( mc2::rules::kRules[ri] );
 		if ( !used )
@@ -231,7 +248,7 @@ void GameRulesDialog::refreshRows()
 		if ( !slider )	// setting text reveals an element, so a slider row's value button is never given any
 		{
 			// Upper case, like the labels: Agency's lower-case 'u' glyph renders a stray superscript ("est") over the letter.
-			std::string vt = r.key == "AI" && working.ai == 1 && !mc2::brainpolicy::profileInstalled() ? "Magic Enhanced (profile not installed: plays Stock)" : valueText( working, r );
+			std::string vt = valueText( working, r );
 			for ( char& c : vt ) c = static_cast<char>( std::toupper( static_cast<unsigned char>( c ) ) );
 			setDefsElementText( rowKey( "button", i ), vt );
 			setDefsElementTextColor( rowKey( "button", i ), active ? kActiveValueColor : kGreyColor );
@@ -244,18 +261,19 @@ void GameRulesDialog::refreshRows()
 	refreshAi();
 }
 
-// The AI rule as three boxes, Stock | Magic | TechBrain: the third reads "TECHBRAIN: <level>" and is the level drop-down. The stored value is the one
-// GameRules::ai number (game_rules.h aiMode/aiTechLevel/aiFromChoice).
+// The AI rule as two rows. AI BEHAVIOUR is three boxes, Original | Magic | TechBrain. AI DIFFICULTY is the TechBrain level drop-down: the
+// row's value button is its header and ai_opt0..3 the entries, opened over the value buttons of the rows below. The stored value is the one
+// GameRules::ai number (game_rules.h aiMode/aiTechLevel/aiFromChoice), so nothing saved changes.
 void GameRulesDialog::refreshAi()
 {
-	std::size_t ai = kPageRows;
-	for ( std::size_t i = 0; i < mc2::rules::kRuleCount; ++i ) if ( mc2::rules::kRules[i].key == "AI" ) ai = slotOfRule( i );
+	const std::size_t ai = aiSlot();
 	const mc2::rules::AiMode mode = mc2::rules::aiMode( working.ai );
 	if ( mode == mc2::rules::AiMode::TechBrain ) techLevel = mc2::rules::aiTechLevel( working.ai );
 	const bool magicOk = mc2::brainpolicy::profileInstalled();
 	const bool tech = mode == mc2::rules::AiMode::TechBrain;
 	if ( !tech ) aiOpen = false;
 	setDefsElementVisible( rowKey( "button", ai ), false );
+	setDefsElementDisabled( rowKey( "button", ai ), true );	// the three boxes are this row's control; the hidden button still hit-tests under them
 	const unsigned int sel = 0xffffffff, norm = kActiveValueColor;
 	auto box = [&]( const char* name, const std::string& text, bool selected, bool enabled ) {
 		setDefsElementText( aiKey( name ), text );
@@ -263,23 +281,68 @@ void GameRulesDialog::refreshAi()
 		setDefsElementDisabled( aiKey( name ), !enabled );
 		setDefsElementVisible( aiKey( name ), true );
 	};
-	box( "ai_stock", "STOCK", mode == mc2::rules::AiMode::Stock, true );
+	box( "ai_stock", "ORIGINAL", mode == mc2::rules::AiMode::Stock, true );
 	box( "ai_magic", "MAGIC", mode == mc2::rules::AiMode::Magic, magicOk || mode == mc2::rules::AiMode::Magic );
-	box( "ai_tech", "TECHBRAIN: " + upper( mc2::rules::kTechBrainLevelLabels[techLevel] ), tech, true );
+	box( "ai_tech", "TECHBRAIN", tech, true );
+	// The header shows the level, or a greyed note while Original or Magic is picked (the level is kept for when TechBrain is picked again).
+	setDefsElementText( rowKey( "button", kDifficultySlot ), tech ? upper( mc2::rules::kTechBrainLevelLabels[techLevel] ) : "ONLY WITH TECHBRAIN" );
+	setDefsElementTextColor( rowKey( "text", kDifficultySlot ), tech ? kActiveColor : kGreyColor );
+	setDefsElementTextColor( rowKey( "button", kDifficultySlot ), tech ? norm : kGreyColor );
+	setDefsElementDisabled( rowKey( "button", kDifficultySlot ), !tech );
+	setDefsElementVisible( rowKey( "button", kDifficultySlot ), true );
 	for ( long l = 0; l < mc2::rules::kTechBrainLevels; ++l )
 	{
 		const std::string name = "ai_opt" + std::to_string( l );
 		setDefsElementText( aiKey( name ), upper( mc2::rules::kTechBrainLevelLabels[l] ) );
 		setDefsElementTextColor( aiKey( name ), l == techLevel ? sel : norm );
+		// A hidden button still hit-tests: closed, the entries must not take the pointer (a click where an entry sits picked a level
+		// and also hit the row's own button beneath, player 12-06).
 		setDefsElementVisible( aiKey( name ), aiOpen );
+		setDefsElementDisabled( aiKey( name ), !aiOpen );
 	}
-	// The open list covers the value button below it.
-	if ( ai + 1 < kPageRows )
+	// The open list is modal: every value button it draws over is hidden and, as a hidden button still hit-tests, disabled while it is
+	// open, and for aiHold frames after a pick so the same click cannot also hit the row beneath (player 12-06: rows behind the list
+	// took the pointer).
+	const bool covered = aiOpen || aiHold > 0;
+	float x, y, w, h;
+	if ( !listRect( x, y, w, h ) ) return;
+	const Area list{x, y, w, h};
+	for ( std::size_t s = 0; s < kPageRows; ++s )
 	{
-		const bool covered = aiOpen || aiHold > 0;	// a hidden button still hit-tests, so it is also disabled while covered
-		setDefsElementVisible( rowKey( "button", ai + 1 ), !covered && ruleOfSlot( ai + 1 ) < mc2::rules::kRuleCount );
-		setDefsElementDisabled( rowKey( "button", ai + 1 ), covered );
+		if ( ( ruleOfSlot( s ) >= mc2::rules::kRuleCount && s != kAmmoSlot ) || s == ai || !getDefsElementScreenRect( rowKey( "button", s ), x, y, w, h ) ) continue;
+		if ( !mc2::dropdown::covers( true, list, Area{x, y, w, h} ) ) continue;
+		setDefsElementVisible( rowKey( "button", s ), !covered );
+		setDefsElementDisabled( rowKey( "button", s ), covered );
 	}
+}
+
+// The screen rect the open level list covers: from the top of its first entry to the bottom of its last.
+bool GameRulesDialog::listRect( float& x, float& y, float& w, float& h )
+{
+	float ex, ey, ew, eh;
+	if ( !getDefsElementScreenRect( aiKey( kAiKeys[3] ), x, y, w, h ) || !getDefsElementScreenRect( aiKey( kAiKeys[3 + mc2::rules::kTechBrainLevels - 1] ), ex, ey, ew, eh ) ) return false;
+	h = ey + eh - y;
+	return ey >= y && h > 0.0f;
+}
+
+// The help line: the highlighted row's current choice. Over an AI option (a behaviour box, the difficulty header, an open list entry) it
+// describes that option instead, so the same line is the option's tooltip.
+std::string GameRulesDialog::rowHelp() const
+{
+	if ( hoverOption >= 0 && hoverOption < 3 ) return std::string( mc2::rules::aiBehaviourHelp( hoverOption, mc2::brainpolicy::profileInstalled() ) );
+	if ( hoverOption == kHeaderOption ) return std::string( mc2::rules::kAiDifficultyHelp );
+	if ( highlightedRow == static_cast<int>( kDifficultySlot ) )
+	{
+		if ( mc2::rules::aiMode( working.ai ) != mc2::rules::AiMode::TechBrain ) return std::string( mc2::rules::kAiNoLevelHelp );
+		return std::string( mc2::rules::aiLevelHelp( hoverOption >= 10 ? hoverOption - 10 : techLevel ) );
+	}
+	if ( highlightedRow == static_cast<int>( kAmmoSlot ) )
+		return ammoUnlimited ? "AMMUNITION UNLIMITED - weapons never run out of ammo. This is the original game's default."
+			: "AMMUNITION LIMITED - weapons use up the ammo loaded in the Mech Lab and can run dry in battle, as in the original game's option.";
+	const std::size_t ri = ruleOfSlot( highlightedRow < 0 ? 0 : static_cast<std::size_t>( highlightedRow ) );
+	if ( ri >= mc2::rules::kRuleCount ) return {};
+	const mc2::rules::Rule& r = mc2::rules::kRules[ri];
+	return ( ruleActive( r.key ) ? std::string{} : std::string( "Not active yet. " ) ) + mc2::rules::ruleDescription( r, mc2::rules::getLong( working, r ) );
 }
 
 int GameRulesDialog::ModsPanel::handleMessage(unsigned long message, unsigned long who)
@@ -367,13 +430,14 @@ void GameRulesDialog::cycleRow( std::size_t row )
 int GameRulesDialog::handleMessage( unsigned long, unsigned long who )
 {
 	if ( bDone ) return 0;
-	if ( who >= kAiStock && who < kAiOption + mc2::rules::kTechBrainLevels )
+	const bool header = who == kRowBase + kDifficultySlot;	// the AI DIFFICULTY list's own header: opens or closes it
+	if ( who >= kAiStock && who < kAiOption + mc2::rules::kTechBrainLevels || header )
 	{
 		using mc2::rules::AiMode;
-		if ( who == kAiTech )	// selects TechBrain and opens (or closes) the level list
+		if ( who == kAiTech || header )	// the TechBrain box selects TechBrain and opens the level list; the header toggles the list
 		{
 			const bool wasTech = mc2::rules::aiMode( working.ai ) == AiMode::TechBrain;
-			working.ai = mc2::rules::aiFromChoice( AiMode::TechBrain, techLevel );
+			if ( who == kAiTech ) working.ai = mc2::rules::aiFromChoice( AiMode::TechBrain, techLevel );
 			aiOpen = wasTech ? !aiOpen : true;
 		}
 		else
@@ -391,8 +455,10 @@ int GameRulesDialog::handleMessage( unsigned long, unsigned long who )
 	aiOpen = false;
 	if ( who >= kRowBase && who < kRowBase + kPageRows )
 	{
-		const std::size_t ri = ruleOfSlot( who - kRowBase );
-		if ( ri < mc2::rules::kRuleCount && !mc2::rules::isSlider( mc2::rules::kRules[ri] ) ) cycleRow( ri );
+		const std::size_t slot = who - kRowBase;
+		const std::size_t ri = ruleOfSlot( slot );
+		if ( slot == kAmmoSlot ) ammoUnlimited = !ammoUnlimited;
+		else if ( ri < mc2::rules::kRuleCount && !mc2::rules::isSlider( mc2::rules::kRules[ri] ) ) cycleRow( ri );
 	}
 	else if ( who == kDefaults )
 	{
@@ -413,6 +479,8 @@ int GameRulesDialog::handleMessage( unsigned long, unsigned long who )
 			if ( mc2::mods::selected(working.mods, addon.id) && !mc2::mods::conflict(addon, addons, working.mods).empty() ) return 0;
 		// Mark an explicit empty choice so the next campaign does not substitute its defaults.
 		if ( working.mods.empty() ) working.mods = "-";
+		// AMMUNITION is a preference, not a rule: it applies on ACCEPT only, like the rows, and is saved with the options.
+		if ( ammoUnlimited != prefs.useUnlimitedAmmo ) { prefs.useUnlimitedAmmo = ammoUnlimited; (void)prefs.save(); }
 		status = YES;
 		bDone = true;
 	}
@@ -464,6 +532,7 @@ void GameRulesDialog::update()
 	userInput->mouseOn();
 	userInput->setMouseCursor( mState_NORMAL );
 	if ( aiHold > 0 && --aiHold == 0 ) refreshAi();
+	const bool listWasOpen = aiOpen;	// before the page's buttons: the click that opens the list is no outside click
 	LogisticsScreen::update();
 	modsPanel.update();
 	const auto mouse = ImGui::GetIO().MousePos;
@@ -490,14 +559,32 @@ void GameRulesDialog::update()
 			refreshMods();
 		}
 	}
-    for (std::size_t slot = 0; slot < kPageRows; ++slot) {
+    // The open level list is modal (player 12-06: the rows behind it lit up while a level was picked). A click anywhere but the list
+    // and its header closes it; inside it the pointer highlights the hovered entry only, never a row the list covers.
+    float lx = 0, ly = 0, lw = 0, lh = 0, bx = 0, by = 0, bw = 0, bh = 0;
+    const bool listUp = aiOpen && listRect(lx, ly, lw, lh);
+    const Area listArea{lx, ly, lw, lh};
+    const bool inList = listUp && mc2::dropdown::overList(true, listArea, mouse.x, mouse.y);
+    const bool onHeader = getDefsElementScreenRect(rowKey("button", kDifficultySlot), bx, by, bw, bh) && mc2::dropdown::contains(Area{bx, by, bw, bh}, mouse.x, mouse.y);
+    if (listUp && mc2::dropdown::outsideClick(listWasOpen, listArea, onHeader, mouse.x, mouse.y) && userInput->isLeftClick()) { aiOpen = false; refreshAi(); }
+    if (inList) { highlightedRow = static_cast<int>(kDifficultySlot); showFocus = false; }
+    for (std::size_t slot = 0; slot < kPageRows && !inList; ++slot) {
         const auto ri = ruleOfSlot(slot);
         float x, y, w, h;
-        if (ri < mc2::rules::kRuleCount && getDefsElementScreenRect(rowKey("text", slot), x, y, w, h) && mouse.x >= x && mouse.x <= x + 540 * w / 290 && mouse.y >= y && mouse.y <= y + h) { highlightedRule = static_cast<int>(ri); showFocus = false; }
+        if ((ri >= mc2::rules::kRuleCount && slot != kAmmoSlot) || !getDefsElementScreenRect(rowKey("text", slot), x, y, w, h)) continue;
+        const Area band{x, y, 540 * w / 290, h};
+        if (listUp && mc2::dropdown::covers(true, listArea, band)) continue;   // under the open list: no highlight, no help switch
+        if (mc2::dropdown::contains(band, mouse.x, mouse.y)) { highlightedRow = static_cast<int>(slot); showFocus = false; }
     }
-    if (showFocus && focusRow >= 0) highlightedRule = focusRow;
-    const auto& helpRule = mc2::rules::kRules[highlightedRule];
-    setDefsElementText("game.mcl_gamerules.text.description", (ruleActive(helpRule.key) ? std::string{} : std::string("Not active yet. ")) + mc2::rules::ruleDescription(helpRule, mc2::rules::getLong(working, helpRule)));
+    // The AI option under the pointer, if any: the help line describes that option instead of the row's current choice.
+    hoverOption = -1;
+    for (int b = 0; b < 3; ++b)
+        if (getDefsElementScreenRect(aiKey(kAiKeys[b]), bx, by, bw, bh) && mc2::dropdown::contains(Area{bx, by, bw, bh}, mouse.x, mouse.y)) { hoverOption = b; highlightedRow = static_cast<int>(aiSlot()); showFocus = false; }
+    if (onHeader && mc2::rules::aiMode(working.ai) == mc2::rules::AiMode::TechBrain) { hoverOption = kHeaderOption; highlightedRow = static_cast<int>(kDifficultySlot); showFocus = false; }
+    for (long l = 0; inList && l < mc2::rules::kTechBrainLevels; ++l)
+        if (getDefsElementScreenRect(aiKey(kAiKeys[3 + l]), bx, by, bw, bh) && mc2::dropdown::contains(Area{bx, by, bw, bh}, mouse.x, mouse.y)) hoverOption = 10 + static_cast<int>(l);
+    if (showFocus && focusRow >= 0) highlightedRow = static_cast<int>(slotOfRule(static_cast<std::size_t>(focusRow)));
+    setDefsElementText("game.mcl_gamerules.text.description", rowHelp());
 	pollSliders();
 	if ( focusRow >= 0 )
 	{
@@ -539,21 +626,23 @@ void GameRulesDialog::render()
 		drawDefsRect( x + frac * ( w - thumbW ) + ( thumbW - tickW ) * 0.5f, y - h * 0.22f, tickW, h * 0.3f, 0xffc66600, true );
 		if ( showFocus && static_cast<int>( i ) == focusRow ) drawDefsRect( x - 2.0f, y - 2.0f, w + 4.0f, h + 4.0f, 0xff5C96C2, false );
 	}
-	// Selected AI box: a tinted fill and outline over the button; the TechBrain box always carries the drop-down arrow.
+	// Selected AI box: a tinted fill and outline over the button; the difficulty header always carries the drop-down arrow, and the open
+	// list one outline around its entries, drawn here so both sit above the page.
 	{
 		const mc2::rules::AiMode mode = mc2::rules::aiMode( working.ai );
 		const char* const names[] = { "ai_stock", "ai_magic", "ai_tech" };
 		float x, y, w, h;
 		const int sel = static_cast<int>( mode );
 		if ( getDefsElementScreenRect( aiKey( names[sel] ), x, y, w, h ) ) { drawDefsRect( x, y, w, h, 0x405C96C2, true ); drawDefsRect( x, y, w, h, 0xffc66600, false ); }
-		if ( getDefsElementScreenRect( aiKey( "ai_tech" ), x, y, w, h ) )
+		if ( mode == mc2::rules::AiMode::TechBrain && getDefsElementScreenRect( rowKey( "button", kDifficultySlot ), x, y, w, h ) )
 		{
 			const float aw = h * 0.40f, ah = h * 0.06f, cx = x + w - h * 0.45f, cy = y + h * 0.42f;
 			for ( int k = 0; k < 5; ++k ) drawDefsRect( cx - aw * 0.5f * ( 1.0f - k * 0.2f ), cy + k * ah, aw * ( 1.0f - k * 0.2f ), ah, 0xffffffff, true );
 		}
+		if ( aiOpen && listRect( x, y, w, h ) ) drawDefsRect( x, y, w, h, kActiveColor, false );
 	}
-    float hx, hy, hw, hh;
-    if (getDefsElementScreenRect(rowKey("text", slotOfRule(highlightedRule)), hx, hy, hw, hh))
+    float hx = 0, hy = 0, hw = 0, hh = 0;
+    if (highlightedRow >= 0 && highlightedRow < static_cast<int>(kPageRows) && getDefsElementScreenRect(rowKey("text", static_cast<std::size_t>(highlightedRow)), hx, hy, hw, hh))
         drawDefsRect(hx - 2, hy, 540 * hw / 290, hh, kActiveValueColor, false);
 	gos_SetHudScaleExempt( false );
 	modsPanel.render(0, 0);

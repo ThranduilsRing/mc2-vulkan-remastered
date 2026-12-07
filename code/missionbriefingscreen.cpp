@@ -265,6 +265,7 @@ void MissionBriefingScreen::render(int xOffset, int yOffset )
 
 void MissionBriefingScreen::update()
 {
+	const bool tourRunning = !bClicked; // any click below halts the tour: this is its state before this frame's click
 
 	if ( MPlayer || LogisticsData::instance->isSingleMission() )
 	{
@@ -381,7 +382,10 @@ void MissionBriefingScreen::update()
 				objectiveButtons[ID]->setColor( 0xffffffff );
 		}
 
+		if ( restartTour )
+			selItem = -1;
 		selItem++;
+		restartTour = false;
 
 		// wrap if necessary
 		if ( selItem >= missionListBox.GetItemCount() )
@@ -403,6 +407,9 @@ void MissionBriefingScreen::update()
 		}
 
 		missionListBox.SelectItem( selItem );
+
+		if ( mc2_diag::tagRequested( "BRIEFING" ) ) MC2_LOG(Ui, Info, "[BRIEFING] tour item={:d} objective={:d}", mc2::fmt::as_i32( selItem ),
+			mc2::fmt::as_i32( selItem != -1 ? missionListBox.GetItem( selItem )->getID() : -1 ));
 
 
 		if ( selItem != -1 )
@@ -443,8 +450,15 @@ void MissionBriefingScreen::update()
 		ChatWindow::instance()->update();
 	 }
 
-
-
+	// The vidcom buttons only leave a request (LogisticsScreen::update above): PLAY runs the tour again from the first
+	// objective at once, STOP halts it, PAUSE halts a running tour and resumes a halted one.
+	if ( tourRequest )
+	{
+		bClicked = tourRequest == MN_MSG_STOP || ( tourRequest == MN_MSG_PAUSE && tourRunning );
+		restartTour = tourRequest == MN_MSG_PLAY;
+		runTime = restartTour ? 3.0f : 0.0f;
+		tourRequest = 0;
+	}
 
 }
 
@@ -1093,11 +1107,14 @@ int MissionBriefingScreen::handleMessage( unsigned long msg, unsigned long who )
 		break;
 
 	case MN_MSG_PLAY:
+		tourRequest = MN_MSG_PLAY;
 		break;
 	case MN_MSG_STOP:
+		tourRequest = MN_MSG_STOP;
 		break;
 
 	case MN_MSG_PAUSE:
+		tourRequest = MN_MSG_PAUSE;
 		break;
 
 	case MB_MSG_MAINMENU:

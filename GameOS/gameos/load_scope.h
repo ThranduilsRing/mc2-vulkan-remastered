@@ -80,6 +80,10 @@ inline void bytes(Kind k, uint64_t n) {
     if (g_active.load() && k != Kind::count) g_bytes[static_cast<int>(k)] += static_cast<int64_t>(n);
 }
 class Scope;
+// The longest scope (own time, children excluded) that ended on the owner thread since the last loading present: names what held a present gap.
+struct GapCulprit { std::string_view name; int64_t ns = 0; };
+inline GapCulprit g_gapCulprit;
+inline int64_t g_lastPresentNs = 0;   // clockNs() of the last loading present
 inline thread_local Scope* g_parent = nullptr;
 class Scope {
     Entry* entry_ = nullptr;
@@ -106,6 +110,10 @@ public:
             entry_->ns += elapsed; ++entry_->calls;
             entry_->exclusive[worker_] += exclusive; ++entry_->exclusiveCalls[worker_];
             g_kinds[worker_][static_cast<int>(kind(entry_->name))] += exclusive; --g_open;
+            if (!worker_) {   // only the part inside the open gap counts: a scope that began before the last present is clipped to it
+                const int64_t inGap = (std::min)(exclusive, now - (std::max)(start_, g_lastPresentNs));
+                if (inGap > g_gapCulprit.ns) g_gapCulprit = {entry_->name, inGap};
+            }
             if (parent_ && parent_->generation_ == generation_) parent_->children_ += elapsed;
         }
         entry_ = nullptr;

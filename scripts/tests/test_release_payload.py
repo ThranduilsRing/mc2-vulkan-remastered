@@ -92,7 +92,7 @@ def test_install_guide_lists_split_archives_and_counts_overlays_once(tmp_path):
     text = guide.read_text(encoding='utf-8')
     assert 'all 2 base zips (required), any campaign zips you want (optional)' in text
     assert 'mc2-base-pt2.zip' in text
-    assert '0.1 GB installed' in text
+    assert '0.1 GB extracted' in text
     assert '@ZIP_LIST@' not in text
 
 
@@ -199,6 +199,7 @@ def test_release_requires_baked_shaders(tmp_path, monkeypatch):
     (tmp_path / "shaders/test.vert").touch()
     (tmp_path / "shaders/test.frag").touch()
     monkeypatch.setattr(release.release_packer, "engine_uses_sand_layer", lambda: False)   # the sand layer check has its own tests
+    monkeypatch.setattr(release.release_packer, "ui_remaster_pins", lambda: {})   # so does the loading-screen remaster
     assert release.verify_tree(tmp_path) == [
         "shaders/vulkan/SPV-MANIFEST.txt missing: the build's shader list is unknown"]
     (tmp_path / "shaders/vulkan").mkdir()

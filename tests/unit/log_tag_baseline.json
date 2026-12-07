@@ -2158,6 +2158,16 @@
    "count": 1
   },
   {
+   "tag": "BRIEFING",
+   "ver": -1,
+   "stream": "log",
+   "keys": [
+    "item",
+    "objective"
+   ],
+   "count": 1
+  },
+  {
    "tag": "BUILD_FINGERPRINT",
    "ver": 1,
    "stream": "stdout",
@@ -5344,6 +5354,25 @@
    "count": 1
   },
   {
+   "tag": "INTRO_CAM",
+   "ver": 1,
+   "stream": "stderr",
+   "keys": [
+    "turn",
+    "focus",
+    "goal",
+    "goalPosT",
+    "pitch",
+    "yaw",
+    "goalRotT",
+    "alt",
+    "fov",
+    "ground",
+    "simElev"
+   ],
+   "count": 1
+  },
+  {
    "tag": "INTRO_MOVIE",
    "ver": -1,
    "stream": "stdout",
@@ -5903,6 +5932,30 @@
    "count": 1
   },
   {
+   "tag": "LOADSCREEN",
+   "ver": -1,
+   "stream": "stdout",
+   "keys": [
+    "prefs",
+    "screen",
+    "native",
+    "layout"
+   ],
+   "count": 1
+  },
+  {
+   "tag": "LOAD_GAP",
+   "ver": 1,
+   "stream": "stdout",
+   "keys": [
+    "gap_ms",
+    "phase",
+    "longest_scope",
+    "scope_ms"
+   ],
+   "count": 1
+  },
+  {
    "tag": "LOAD_LAPS",
    "ver": 1,
    "stream": "stderr",
@@ -5981,6 +6034,18 @@
    "stream": "buffer",
    "keys": [
     "total"
+   ],
+   "count": 1
+  },
+  {
+   "tag": "LOAD_PRESENT",
+   "ver": 1,
+   "stream": "stdout",
+   "keys": [
+    "live",
+    "presents",
+    "max_gap_ms",
+    "phase"
    ],
    "count": 1
   },
@@ -6678,6 +6743,27 @@
    "keys": [
     "animation_complete",
     "buttons_drawn"
+   ],
+   "count": 1
+  },
+  {
+   "tag": "MENU_SHOT",
+   "ver": -1,
+   "stream": "stdout",
+   "keys": [
+    "frame",
+    "ok",
+    "background",
+    "introDone"
+   ],
+   "count": 1
+  },
+  {
+   "tag": "MENU_SHOT",
+   "ver": -1,
+   "stream": "stdout",
+   "keys": [
+    "ok"
    ],
    "count": 1
   },
@@ -11926,11 +12012,43 @@
    "count": 1
   },
   {
+   "tag": "UISCALE",
+   "ver": -1,
+   "stream": "stderr",
+   "keys": [
+    "authored",
+    "drawn",
+    "target",
+    "scale",
+    "jump",
+    "run",
+    "guard",
+    "paused",
+    "selected",
+    "cam"
+   ],
+   "count": 1
+  },
+  {
+   "tag": "UISCALE",
+   "ver": -1,
+   "stream": "stderr",
+   "keys": [
+    "jump",
+    "run",
+    "guard",
+    "paused",
+    "selected",
+    "cam"
+   ],
+   "count": 1
+  },
+  {
    "tag": "UI_CHROME",
    "ver": 1,
    "stream": "stdout",
    "keys": [],
-   "count": 4
+   "count": 6
   },
   {
    "tag": "UI_DEFS",
@@ -11978,6 +12096,31 @@
     "files",
     "bytes",
     "families"
+   ],
+   "count": 1
+  },
+  {
+   "tag": "UWDRAG",
+   "ver": -1,
+   "stream": "stderr",
+   "keys": [
+    "selected",
+    "movers"
+   ],
+   "count": 1
+  },
+  {
+   "tag": "UWDRAG",
+   "ver": -1,
+   "stream": "stderr",
+   "keys": [
+    "step",
+    "drawable",
+    "injected_start",
+    "injected_cur",
+    "isDragging",
+    "drawn_corner0",
+    "dragEnd"
    ],
    "count": 1
   },
@@ -14961,6 +15104,7 @@
   "LOAD_SPLIT",
   "LOGISTICS_START",
   "MARAUDER",
+  "MENU_SHOT",
   "MISSION",
   "MISSION_OBJECTIVES",
   "MISSION_VERDICT",

@@ -13,6 +13,7 @@
 #include "vk_texture_residency.h"
 #include "engine_present_vk.h"
 #include "present_thread.h"
+#include "load_status.h"
 #include <cstdio>
 #include "utils/mc2log.h"
 
@@ -345,12 +346,14 @@ void gos_RendererBeginFrame() {
     gosASSERT(g_gos_renderer);
     // Both hosts must admit legacy quads before world and selection overlays.
     g_disable_quads = false;
+    mc2::load::g_rendererFrameDepth.fetch_add(1, std::memory_order_relaxed);
     { g_gos_renderer->beginFrame(); }
 }
 
 void gos_RendererEndFrame() {
     gosASSERT(g_gos_renderer);
     { g_gos_renderer->endFrame(); }
+    if (mc2::load::g_rendererFrameDepth.load(std::memory_order_relaxed) > 0) mc2::load::g_rendererFrameDepth.fetch_sub(1, std::memory_order_relaxed);
     // [B1 C16] gosFX heap + child counter tick; env-gated; no-op when OFF.
     ::gosFX::DiagFrameTick();
 }

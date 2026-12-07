@@ -328,11 +328,15 @@ void pump_loading_events() {
 }
 void pump_window_events() { pump_loading_events(); }   // the wait pump: the editor has no hang watchdog to keep counting
 void note_window_pumped() {}   // the editor has no MAIN_STALL watchdog; MFC owns the message pump
+void loading_live_tick() { pump_loading_events(); }   // the editor shell has no loading screen to redraw
+void note_loading_present() {}
 void loading_work(const std::function<void()>& work) {
     if (mc2::load::checkpoint)
         mc2vk::present_thread::detail::workPumping(work, pump_loading_events);
     else work();
 }
+// The editor never opens a game-load phase (its loads are not the game's staged mission load), so shared code that asks sees idle.
+std::string_view loading_phase() { return {}; }
 
 
 void set_verbose(bool is_verbose)

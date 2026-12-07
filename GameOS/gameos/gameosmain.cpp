@@ -5,6 +5,7 @@
 #include "../../code/game_editor.h"
 #include "../../code/net/user_paths.h"
 #include "load_scope.h"
+#include "load_status.h"
 #include "diagnostic_trace.h"
 #include "mclib/pak_zip.h"
 #include "loading_pump_meter.h"
@@ -664,13 +665,17 @@ static void (*g_loadingDraw)() = nullptr;
 
 void graphics::set_loading_draw(void (*draw)()) { g_loadingDraw = draw; }
 
+static const bool kLoadingRepresent = true;
+
 void graphics::redraw_loading_screen()
 {
-    if (!g_loadingWindow || !g_loadingDraw || loading_phase().empty()) return;
+    if (!kLoadingRepresent || !g_loadingWindow || !g_loadingDraw || loading_phase().empty()) return;
     static Uint64 lastDraw = 0;
     static bool drawing = false;
     const auto now = SDL_GetTicks();
     if (drawing || now - lastDraw < 100) return;
+    // A wait inside a renderer frame (a pipeline built mid-draw) must not start a second frame on top of it.
+    if (mc2::load::g_rendererFrameDepth.load(std::memory_order_relaxed) > 0) return;
     lastDraw = now;
     drawing = true;
     // Only explicit safe checkpoints enter here: no world update, input or resource-loading callback.
@@ -693,6 +698,7 @@ void graphics::redraw_loading_screen()
     // The present owns a frame boundary; retain the ordinary host clocks and handle retirement.
     gos::host::advanceFrameCounter();
     gos::host::presentOrSwap(g_loadingWindow, g_mc2RenderFrame);
+    graphics::note_loading_present();
     mc2vk::present_thread::waitSealed();
     gos::host::retirePresentHandles(g_mc2RenderFrame);
     if (resumeUiFrame) GuiRuntime::NewFrame();
@@ -776,6 +782,7 @@ extern "C" void mission_phase_report()
 {
     mc2::vfs::reportPakIo();
     graphics::end_loading_events();
+    graphics::set_loading_draw(nullptr);
     if (g_sdl_window)
         graphics::apply_os_cursor_policy("mission_ready", !g_focus_lost);
     g_missionTraceFrames = 0;

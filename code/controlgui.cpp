@@ -11,6 +11,7 @@ controlGui.cpp			: Implementation of the controlGui component.
 #include "../mclib/texture_assets.h"
 #include "../GameOS/gameos/utils/mc2log.h"
 #include "mc2fmt.h"
+#include <string_view>
 
 
 // ---- MISSION-INTERFACE-PERF-1 (MC2_IFACE_COST_SPLIT / MC2_MIF_SPLIT) ----
@@ -409,6 +410,26 @@ void ControlGui::toggleJump( )
 bool ControlGui::getJump( )
 {
 	return curOrder == JUMP;
+}
+bool ControlGui::probeRect( const char* kind, int index, long out[4] )
+{
+	const std::string_view k = kind ? kind : "";
+	if ( k == "button" && index >= 0 && index < LAST_COMMAND )
+	{
+		const auto& l = buttons[index].location;
+		out[0] = l[0].x; out[1] = l[0].y; out[2] = l[2].x; out[3] = l[1].y;
+		return true;
+	}
+	if ( k == "minimap" )
+	{
+		out[0] = rectInfos[0].rect.left; out[1] = rectInfos[0].rect.top; out[2] = rectInfos[0].rect.right; out[3] = rectInfos[0].rect.bottom;
+		return true;
+	}
+	if ( k == "roster" && index >= 0 && index < 17 )
+	{
+		return forceGroupBar.iconRect( index, out );
+	}
+	return false;
 }
 void ControlGui::toggleDefaultSpeed( )
 {
