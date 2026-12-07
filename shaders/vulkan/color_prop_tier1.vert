@@ -261,6 +261,10 @@ void main() {
     vLodBlend = inst.fogRGB.w;
     vLodOrigin = mc2ToRender(origin);
     vMaterialSeed = seed;
+    // Set before the self-lit early return: the fragment shader reads both for every prop (team paint, fog-of-war tint), and left
+    // unwritten they tinted the Coil a different colour (dark, white, red) at each angle of its spin.
+    vMaterialFlags = inst.flags;
+    vTeam = floatBitsToUint(inst.fogRGB.xyz);
     // Self-lit card (the power generator's Coil): an emitter, full bright day and night, unlit by sun, ambient or night dimming.
     if (startV == 0xfcffffffu) {
         vMaterialSeed = vec3(2.0);   // marker read by the fragment shader
@@ -270,8 +274,6 @@ void main() {
         return;
     }
     vMaterialSun = vec3(0);
-    vMaterialFlags = inst.flags;
-    vTeam = floatBitsToUint(inst.fogRGB.xyz);
     if ((inst.flags & kFlagIsWindow) != 0u) {
         vArgb = surfaceEncodeSrgb(surfaceDecodeSrgb(seed) + surfaceDecodeSrgb(inst.aRGBHighlight.rgb));
         vBackArgb = vArgb;
