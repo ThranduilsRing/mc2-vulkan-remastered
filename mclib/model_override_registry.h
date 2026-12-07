@@ -93,7 +93,12 @@ public:
     // The condition chosen for an appearance in a mission ("" = pristine, the default).
     std::string selectedCondition(std::string_view mission, std::string_view appearanceName) const;
     const ModelOverrideRecord* resolve(mc2::czstring overrideClass, mc2::czstring appearanceName) const;
-    static std::array<const ModelOverrideRecord*, 4> resolveTreeMaker(mc2::czstring appearance, mc2::czstring shape);
+    struct TreeMakerVariant {
+        std::array<const ModelOverrideRecord*, 4> levels{};
+        unsigned weight;
+    };
+    static std::vector<TreeMakerVariant> resolveTreeMaker(mc2::czstring appearance, mc2::czstring shape,
+                                                         std::string_view mission);
     // A building object's record: its staticProp record, else the tree record of the same shape name (mod pines and
     // broadleafs are buildings that reuse the stock tree shapes).
     const ModelOverrideRecord* resolveBuilding(mc2::czstring shapeName) const;

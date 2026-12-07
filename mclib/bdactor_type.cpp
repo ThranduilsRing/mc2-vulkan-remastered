@@ -9,6 +9,7 @@
 #include "gos_static_prop_batcher.h"
 #include <string_view>
 #include "stock_lamp_definition.h"
+#include <bit>
 #include "loose_asset_priority.h"
 #include <zlib.h>
 #include <unordered_map>
@@ -807,10 +808,11 @@ void TreeAppearanceType::init (mc2::czstring fileName)
 			mc2::fmt::print_err("[MODOVERRIDE_TRACE] tree '{}'\n", mc2::fmt::safe(treeBaseName));
 		const ModelOverrideRecord* ov =
 			ModelOverrideRegistry::instance().resolve("tree", treeBaseName);
-		const auto maker = (!ov || ov->manifestDir == "data/model_overrides")
-			? ModelOverrideRegistry::resolveTreeMaker(fileName, treeBaseName)
-			: std::array<const ModelOverrideRecord*, 4>{};
-		if (maker[0]) {
+		const auto variants = (!ov || ov->manifestDir == "data/model_overrides")
+			? ModelOverrideRegistry::resolveTreeMaker(fileName, treeBaseName, missionName)
+			: std::vector<ModelOverrideRegistry::TreeMakerVariant>{};
+        for (const auto& variant : variants) {
+            const auto& maker = variant.levels;
 			std::array<std::unique_ptr<TG_TypeMultiShape>, 4> shapes;
 			for (size_t lod = 0; lod < shapes.size(); ++lod) {
 				shapes[lod] = std::make_unique<TG_TypeMultiShape>();
@@ -843,18 +845,19 @@ void TreeAppearanceType::init (mc2::czstring fileName)
 					shape.minBox *= scale;
 					shape.maxBox *= scale;
 					shape.extentRadius *= scale;
-					treeRenderShape[lod] = std::move(shapes[lod]);
-					treeMakerMaterials[lod] = maker[lod];
 					renderLodDistance[lod] = 400.0f * static_cast<float>(lod);
 				}
-				treeRenderShapeLodCount = static_cast<long>(shapes.size());
 				if (mc2_diag::tagRequested("TREE_MAKER"))
 					mc2::fmt::print_err("[TREE_MAKER] {} -> {} stock_height={} remastered_height={} remastered_base={}\n",
 						treeBaseName, maker[0]->appearanceName, stockHeight,
-						treeRenderShape[0]->maxBox.y - treeRenderShape[0]->minBox.y, treeRenderShape[0]->minBox.y);
+						shapes[0]->maxBox.y - shapes[0]->minBox.y, shapes[0]->minBox.y);
+                treeMakerChains.push_back({std::move(shapes), maker, variant.weight});
 			}
 		}
-		if (!treeRenderShapeLodCount && ov)
+        treeMakerMeshHash = 2166136261u;
+        for (unsigned char c : std::string_view(treeBaseName))
+            treeMakerMeshHash = (treeMakerMeshHash ^ c) * 16777619u;
+		if (treeMakerChains.empty() && ov)
 		{
             const std::string conditionName = ModelOverrideRegistry::instance().selectedCondition(missionName, treeBaseName);
             const auto* condition = ov->condition(conditionName);
@@ -926,13 +929,43 @@ void TreeAppearanceType::init (mc2::czstring fileName)
 
 }
 
+const TreeAppearanceType::TreeMakerChain* TreeAppearanceType::chooseTreeMaker(const glm::vec3& position) const
+{
+    if (treeMakerChains.empty()) return nullptr;
+    uint32_t hash = treeMakerMeshHash;
+    for (float coordinate : {position.x, position.y})
+        hash = (hash ^ std::bit_cast<uint32_t>(coordinate)) * 16777619u;
+    hash ^= hash >> 16;
+    hash *= 0x7feb352du;
+    hash ^= hash >> 15;
+    unsigned total = 0;
+    for (const auto& chain : treeMakerChains) total += chain.weight;
+    unsigned roll = hash % total;
+    for (const auto& chain : treeMakerChains) {
+        if (roll < chain.weight) return &chain;
+        roll -= chain.weight;
+    }
+    return &treeMakerChains.back();
+}
+
 void TreeAppearanceType::registerRenderShapes()
 {
+    if (!treeMakerChains.empty()) {
+        for (const auto& chain : treeMakerChains) {
+            std::array<TG_TypeMultiShape*, 4> shapes{};
+            for (size_t lod = 0; lod < shapes.size(); ++lod) {
+                shapes[lod] = chain.shapes[lod].get();
+                GpuStaticPropBatcher::instance().registerMultiShape(shapes[lod], true, chain.materials[lod], true);
+            }
+            GpuStaticPropBatcher::instance().registerLodGroup(shapes, renderLodDistance, true);
+        }
+        GpuStaticPropBatcher::instance().registerMultiShape(treeDmgShape.get(), false, nullptr, true);
+        return;
+    }
     const bool overridden = treeRenderShapeLodCount > 0;
     const long count = overridden ? treeRenderShapeLodCount : MAX_LODS;
     for (long lod = 0; lod < count; ++lod) {
-        const auto* material = treeMakerMaterials[0] ? treeMakerMaterials[lod] : propMaterialSource;
-        GpuStaticPropBatcher::instance().registerMultiShape(getTreeRenderShape(lod), overridden, overridden ? material : nullptr, true);
+        GpuStaticPropBatcher::instance().registerMultiShape(getTreeRenderShape(lod), overridden, overridden ? propMaterialSource : nullptr, true);
     }
     if (overridden && treeRenderShapeLodCount > 1) {
         // The batcher re-types each instance to the LOD its main-camera distance selects; instances stay registered as LOD0.
@@ -966,7 +999,7 @@ void TreeAppearanceType::destroy (void)
 		treeRenderShapeElem.reset();
 	}
 	treeRenderShapeLodCount = 0;
-	std::fill(std::begin(treeMakerMaterials), std::end(treeMakerMaterials), nullptr);
+    treeMakerChains.clear();
 
 	treeDmgShape.reset();
 	

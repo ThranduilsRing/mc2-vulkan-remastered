@@ -110,9 +110,11 @@ def make(config, lod, mats):
                 anchors.append((tip2, axis, .78))
             anchors.append((tip, axis, 1.))
         elif form == "pine":
-            z = .18+.76*t
+            crown_base = {"fir": .06, "open_pine": .48}.get(config["species"], .18)
+            z = crown_base+(.94-crown_base)*t
             base = spine(z)
-            length = spread*(1.-.93*t)*jitter
+            taper = (1.-.93*t) if config["species"] != "open_pine" else (.30+.70*math.sin(math.pi*t))*(1.-.75*t)
+            length = spread*taper*jitter
             middle = base+axis*(length*.58)-UP*h*(.027*(1-t))
             tip = base+axis*length+UP*h*.012
             tube(wood, [base, middle, tip], [radius*(.31-.19*t), radius*.105, radius*.021], [5, 3, 0][lod])

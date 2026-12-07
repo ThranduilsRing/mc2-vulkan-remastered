@@ -149,7 +149,25 @@ def build(cfg, out, scratch):
                                  tex/f"{group}_albedo_{size}.png", tex/f"{group}_normal_{size}.png", group == "leaf"))
         export(out/f"lod{lod}.glb", geometry.make(cfg, lod, mats))
     reset()
-    low, high = bounds(load(out/"lod0.glb"))
+    objects = load(out/"lod0.glb")
+    low, high = bounds(objects)
+    # The game lights the far cards. Bake only the visible albedo and coverage.
+    for mat in {mat for ob in objects for mat in ob.data.materials}:
+        tree = mat.node_tree
+        shader = next(node for node in tree.nodes if node.type == "BSDF_PRINCIPLED")
+        output = next(node for node in tree.nodes if node.type == "OUTPUT_MATERIAL")
+        emission = tree.nodes.new("ShaderNodeEmission")
+        tree.links.new(shader.inputs["Base Color"].links[0].from_socket, emission.inputs["Color"])
+        alpha = shader.inputs["Alpha"]
+        surface = emission.outputs[0]
+        if alpha.is_linked:
+            mix = tree.nodes.new("ShaderNodeMixShader")
+            transparent = tree.nodes.new("ShaderNodeBsdfTransparent")
+            tree.links.new(alpha.links[0].from_socket, mix.inputs[0])
+            tree.links.new(transparent.outputs[0], mix.inputs[1])
+            tree.links.new(surface, mix.inputs[2])
+            surface = mix.outputs[0]
+        tree.links.new(surface, output.inputs["Surface"])
     center = (high+low)*.5
     # Both horizontal card views must fit the same square projection.
     e = high-low
