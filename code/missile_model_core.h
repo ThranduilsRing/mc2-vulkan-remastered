@@ -19,7 +19,7 @@
 
 namespace mc2::missile_model {
 
-enum class Kind : int8_t { None = -1, Lrm, ClanLrm, SwarmLrm, Srm, Streak, ClanStreak, Thunderbolt, Count };
+enum class Kind : int8_t { None = -1, Lrm, ClanLrm, SwarmLrm, Srm, Streak, ClanStreak, Thunderbolt, Arrow, Count };
 
 // Stock model for a launcher: the stock shipped mech-lab component .ase, cut by connected component (ids ordered by face count,
 // ties by first appearance; -1 terminated, empty = the whole model), scaled so the rocket length matches the bolt's length intent.
@@ -28,10 +28,11 @@ inline constexpr ModelDesc kModels[] = {
     {"LRM5 Rack",              "mcl_mc_lrmrack",           "mcl_mc_lrmrack",           {-1, -1, -1, -1},  2.0f},
     {"Clan LRM5 Rack",         "mcl_mc_clanlrmrack",       "mcl_mc_clanlrmrack",       {-1, -1, -1, -1}, 2.0f},
     {"Swarm LRM5 Rack",        "mcl_mc_swarmlrmrack",      "mcl_mc_swarmlrmrack",      {-1, -1, -1, -1}, 2.0f},
-    {"SRM2 Pack",              "mcl_mc_srmpack",           "mcl_mc_srmpack",           {-1, -1, -1, -1}, 1.9f},
-    {"Streak SRM2 Pack",       "mcl_mc_streaksrmpack",     "mcl_mc_streaksrmpack",     {-1, -1, -1, -1}, 1.9f},
-    {"Clan Streak SRM2 Pack",  "mcl_mc_clanstreaksrmpack", "mcl_mc_clanstreaksrmpack", {-1, -1, -1, -1}, 1.9f},
-    {"Thunderbolt Missile",    "mcl_mc_thunderboltmissile","mcl_mc_thunderboltmissile",{-1, -1, -1, -1}, 1.0f},
+    {"SRM2 Pack",              "mcl_mc_srmpack",           "mcl_mc_srmpack",           {-1, -1, -1, -1}, 2.0f},
+    {"Streak SRM2 Pack",       "mcl_mc_streaksrmpack",     "mcl_mc_streaksrmpack",     {-1, -1, -1, -1}, 2.4f},
+    {"Clan Streak SRM2 Pack",  "mcl_mc_clanstreaksrmpack", "mcl_mc_clanstreaksrmpack", {-1, -1, -1, -1}, 2.4f},
+    {"Thunderbolt Missile",    "mcl_mc_thunderboltmissile","mcl_mc_thunderboltmissile",{-1, -1, -1, -1}, 1.5f},
+    {"Arrow IV",               "mcl_mc_thunderboltmissile","mcl_mc_thunderboltmissile",{-1, -1, -1, -1}, 2.2f},
 };
 static_assert(sizeof(kModels) / sizeof(kModels[0]) == static_cast<size_t>(Kind::Count));
 
@@ -51,15 +52,26 @@ inline std::string lowerNoSpace(std::string_view name) {
 inline Kind kindForComponentName(std::string_view name) {
     const std::string s = lowerNoSpace(name);
     const auto has = [&](std::string_view w) { return s.find(w) != std::string::npos; };
-    const bool clan = s.rfind("clan", 0) == 0;
+    // Clan stock names start "Clan "; the short mod names start "C " ("C SR Missile/6", "C ST-SR Missile/6").
+    const bool clan = s.rfind("clan", 0) == 0 || (name.size() > 1 && (name[0] == 'C' || name[0] == 'c') && name[1] == ' ');
+    if (has("arrow") || has("artillery")) return Kind::Arrow;
     if (has("thunder")) return Kind::Thunderbolt;
     if (has("swarm")) return Kind::SwarmLrm;
     if (has("lrm") || has("mrm")) return clan ? Kind::ClanLrm : Kind::Lrm;
-    if (has("streak")) return clan ? Kind::ClanStreak : Kind::Streak;
+    if (has("streak") || has("st-sr")) return clan ? Kind::ClanStreak : Kind::Streak;
     if (has("srm")) return Kind::Srm;
     return Kind::None;
 }
 // Real rack size shown per salvo: the number in the name (LRM10 -> 10), else the canon default for the family.
+// The launcher family for a weapon of MISSILE form: every missile weapon gets a model. A name this table does not know flies as
+// an SRM pack; only an anti-missile defence (it shoots missiles down, it is not one) keeps the classic look.
+inline Kind kindForMissileWeapon(std::string_view name) {
+    const Kind k = kindForComponentName(name);
+    if (k != Kind::None) return k;
+    const std::string s = lowerNoSpace(name);
+    if (s.find("anti") != std::string::npos || s.find("ams") != std::string::npos) return Kind::None;
+    return Kind::Srm;
+}
 inline int rocketCountForName(std::string_view name) {
     const std::string s = lowerNoSpace(name);
     for (size_t i = 0; i < s.size(); ++i)
@@ -69,7 +81,7 @@ inline int rocketCountForName(std::string_view name) {
             return std::clamp(v, 1, 20);
         }
     const auto has = [&](std::string_view w) { return s.find(w) != std::string::npos; };
-    if (has("thunder")) return 1;
+    if (has("thunder") || has("arrow") || has("artillery")) return 1;
     if (has("mrm")) return 10;
     if (has("lrm")) return 5;
     return 2;   // SRM / Streak packs
@@ -146,7 +158,7 @@ inline Mesh buildMesh(std::string_view ase, const std::array<int, 4>& wanted, fl
         out.tris.push_back({(V[F[fi][k]] - centre) * scale, N[fi * 3 + k], {t.x, 1.0f - t.y}});
     }
     out.length = (hi.x - lo.x) * scale;
-    out.diameter = std::max(hi.y - lo.y, hi.z - lo.z) * scale;
+    out.diameter = std::min(hi.y - lo.y, hi.z - lo.z) * scale;   // the body: a Thunderbolt's fins span far wider than its tube
     return out;
 }
 
@@ -213,6 +225,23 @@ inline constexpr float kPuffAge[kMaxPuffs + 1] = {
     1.8194f, 1.8339f, 1.8484f, 1.8629f, 1.8775f, 1.8920f, 1.9065f, 1.9211f, 1.9356f, 1.9502f, 1.9647f, 1.9793f,
     1.9938f, 2.0084f, 2.0230f, 2.0375f, 2.0521f, 2.0667f, 2.0813f, 2.0959f, 2.1105f, 1e9f
 };
+// Birth age of puff j: the table, then the last spacing, so a flight longer than the table still leaves a trail.
+inline float puffAgeAt(int j) { return j < kMaxPuffs ? kPuffAge[j] : kPuffAge[kMaxPuffs - 1] + 0.0146f * static_cast<float>(j - (kMaxPuffs - 1)); }
+// Per-class presentation: trail length, trail width (times the rocket body diameter) and extra lingering.
+struct Style { float smokeSeconds; float trailWidth; };
+inline constexpr Style kStyles[] = {
+    {kSmokeSeconds, 1.00f},          // Lrm: the accepted look (rounds 5 and 6)
+    {kSmokeSeconds, 1.00f},          // ClanLrm
+    {kSmokeSeconds, 1.00f},          // SwarmLrm
+    {1.05f, 1.10f},                  // Srm: short range, slightly fatter, shorter trail
+    {1.05f, 1.10f},                  // Streak
+    {1.05f, 1.10f},                  // ClanStreak
+    {2.00f, 1.35f},                  // Thunderbolt: one large missile, heavier trail
+    {2.40f, 1.60f},                  // Arrow: one large artillery missile, the heaviest trail
+};
+static_assert(sizeof(kStyles) / sizeof(kStyles[0]) == static_cast<size_t>(Kind::Count));
+inline const Style& styleFor(Kind k) { return kStyles[std::clamp(static_cast<int>(k), 0, static_cast<int>(Kind::Count) - 1)]; }
+
 // Puff radius: two rocket diameters across where it is born, eight across (LRM) two seconds later.
 inline float puffRadius(float since, float diameter) {
     return diameter * (1.0f + 3.2f * (1.0f - std::exp(-since / 0.45f)));
@@ -298,22 +327,22 @@ struct Puff { glm::vec3 pos{0.0f}; glm::vec3 drift{0.0f}; float radius = 0.0f; f
 
 // The puffs behind a rocket of age seconds (its own flight time, plus the time since it landed): newest first, every
 // stride-th of them, at most maxOut.
-inline int trailPuffs(const SalvoInput& in, const Rocket& r, float age, float diameter, int stride, Puff* out, int maxOut) {
+inline int trailPuffs(const SalvoInput& in, const Rocket& r, float age, float diameter, int stride, Puff* out, int maxOut, float smoke = kSmokeSeconds) {
     if (r.flight <= 0.0f || age < 0.0f) return 0;
     const float flown = std::min(age, r.flight);
     int j = 0;
-    while (kPuffAge[j + 1] <= flown) ++j;            // the newest puff already born
+    while (puffAgeAt(j + 1) <= flown) ++j;            // the newest puff already born
     int n = 0;
     for (; j >= 0 && n < maxOut; j -= stride) {
-        const float since = age - kPuffAge[j];
-        if (since >= kSmokeSeconds) break;
+        const float since = age - puffAgeAt(j);
+        if (since >= smoke) break;
         const uint32_t k = in.seed * 7919u + static_cast<uint32_t>(r.index) * 613u + static_cast<uint32_t>(j) * 31u;
         const uint32_t g = in.seed * 7919u + static_cast<uint32_t>(r.index) * 613u + static_cast<uint32_t>(j / 5) * 131u;   // five puffs in a row billow together
         const glm::vec3 h(hash01(k), hash01(g + 104729u), hash01(g + 1299709u));
         Puff& p = out[n++];
-        p.pos = rocketAt(in, r.index, kPuffAge[j] / r.flight);
+        p.pos = rocketAt(in, r.index, puffAgeAt(j) / r.flight);
         p.radius = puffRadius(since, diameter) * (0.8f + 0.4f * hash01(g)) * (0.92f + 0.16f * h.x);
-        p.alpha = std::pow(1.0f - since / kSmokeSeconds, 1.5f);
+        p.alpha = std::pow(1.0f - since / smoke, 1.5f);
         // Lit warm only in the flare's reach: under ripple fire every point of the path is passed again every 65 ms, so a
         // longer warm zone paints the whole trail orange.
         p.warm = std::max(0.0f, 1.0f - since / 0.03f);
