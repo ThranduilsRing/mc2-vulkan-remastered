@@ -62,6 +62,11 @@ def test_first_launch_stays_at_the_menu(tmp_path, monkeypatch):
         def __exit__(self, *args):
             pass
 
+        def terminate(self):
+            pytest.fail("fake game already exited")
+
+        kill = terminate
+
     def popen(command, *, env, stdout, **kwargs):
         assert command == [str(exe)]
         assert not {"MC2_BOOT_TO_BAY", "MC2_BOOT_TO_MISSION", "MC2_SMOKE_MODE"} & env.keys()

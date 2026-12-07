@@ -97,8 +97,6 @@ def release_junk(name: str) -> bool:
 
 
 def _path_reason(name: str) -> str | None:
-    if release_junk(name):
-        return "release backup or metadata"
     parts = PurePosixPath(name).parts
     if any(part in {"mc2conversions", "battletech_2018_dump", "_bin",
                     "umodelexport", "mw5_extract", "mw5-ref"} for part in parts):
@@ -138,6 +136,8 @@ LEGACY_NAMES = _legacy_names()
 def _inspect(name: str, stream, *, reject_archives: bool = False) -> list[str]:
     """Bounded reads; overlap catches signatures split across chunk boundaries."""
     name = PurePosixPath(name.replace("\\", "/")).as_posix().lower()
+    if reject_archives and release_junk(name):
+        return [f"{name}: release backup or metadata"]
     if reject_archives and terrain_experiment(name):
         return [f"{name}: local terrain experiment omitted from release"]
     candidate = _text_exception(name)
@@ -266,6 +266,8 @@ def _stock_pak_executable(pak_name, logical, pack, entry) -> bool:
 def _scan_file(name, stream):
     if not name.lower().endswith(".mc2pak"):
         return _inspect(name, stream, reject_archives=True)
+    if release_junk(name):
+        return [f"{name}: release backup or metadata"]
     if isinstance(stream, zipfile.ZipExtFile):
         # ZIP directories and aliases require random access. Backward seeks on
         # a compressed outer member replay its decompression from the start.
