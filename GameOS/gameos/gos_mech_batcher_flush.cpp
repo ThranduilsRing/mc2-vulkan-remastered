@@ -533,7 +533,7 @@ void MechFlushFrame::collectRuns() {
         const auto drawn = mechRunInstances(run.slot0Tex, dc.texHandle, run.instanceCount);
         if (drawn != run.instanceCount) {
             static std::vector<uint32_t> reported;
-            if (std::find(reported.begin(), reported.end(), dc.texHandle) == reported.end()) {
+            if (mc2_diag::tagRequested("MECH_TEXTURE") && std::find(reported.begin(), reported.end(), dc.texHandle) == reported.end()) {
                 reported.push_back(dc.texHandle);
                 MC2_LOG(Render, Warn, "[MECH_TEXTURE v1] paint texture of asset {:d} is not on the GPU yet; the mech is drawn once its upload completes", mc2::fmt::as_u32(dc.texHandle));
             }
