@@ -1,7 +1,7 @@
 # mech-pilot-18: the exit confirm dialog over the pilot HUD. Possess, walk, Esc (in-mission menu), click EXIT GAME: the YES/NO dialog
 # comes up (captured: no reticle, lock ring or range text over it), the pointer hovers NO, a click on NO closes it, Esc closes the menu,
-# the pilot HUD returns. Script pointer coordinates are 800x600 window fractions; at 16:9 every legacy canvas box is the full surface
-# (MC2_FORCE_43 off, computeUiCanvas16x9 identity), so they are the authored coordinates: EXIT GAME slot (664..792, 251..273), NO (237..365, 367..426).
+# the pilot HUD returns. Script pointer coordinates are 800x600 window fractions. The legacy panel is drawn at about 0.77 scale and
+# offset from its authored layout: at 1280x720 EXIT GAME is drawn at x 1046..1205, y 289..308 px = (654..753, 241..257) here.
 wait 330
 keydown F8
 wait 2
@@ -13,17 +13,13 @@ keydown W
 wait 30
 key Escape
 wait 20
-move 485 262
+move 703 248
 wait 12
-move 728 262
-wait 12
-click 728 262
+click 703 248
 wait 50
-move 320 396
+move 372 346
 wait 15
-move 301 396
-wait 15
-click 301 396
+click 372 346
 wait 20
 key Escape
 wait 60
