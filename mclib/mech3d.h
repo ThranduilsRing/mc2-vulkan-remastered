@@ -28,6 +28,8 @@
 
 #include "mc2_czstring.h"
 #include "texture_assets.h"
+#include <glm/gtc/matrix_transform.hpp>
+extern float g_pilotJumpFlameScale;   // mclib/mech3d_render.cpp
 #include"vis_semantics.h"   // VISIBILITY-SEMANTICS-1
 #include "../GameOS/gameos/mover_hidden_keys.h"
 #include "sim_overlap.h"

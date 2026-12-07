@@ -109,6 +109,7 @@ namespace {
 	// path guaranteed to run), not from a discardable anon-namespace static.
 }
 
+float g_pilotJumpFlameScale = 1.0f;   // jump-jet flame size: pilot mode sets it below 1 while a pilot view is active
 bool g_pilotLiftJumpCull = false;   // set by pilot mode (code/pilot_drive.cpp) while a pilot view is active
 
 bool Mech3DAppearance::recalcBounds (void)
@@ -906,6 +907,7 @@ long Mech3DAppearance::render (long depthFixup)
 					effectRot = mc2::math::quatFromEuler(mc2::math::Euler(JUMP_PITCH * DEGREES_TO_RADS,rotation * DEGREES_TO_RADS,0.0f));
 					localToWorld = mc2::math::multiply(gosFX::Effect_Against_Motion, effectRot);
 					localResult = localToWorld * shapeOrigin;
+					localResult = glm::scale(localResult, glm::vec3(g_pilotJumpFlameScale));   // pilot views draw the jet flame a tad smaller (1 elsewhere)
 					
  					drawInfo.m_parentToWorld = &localResult;
 					if (!MLRVertexLimitReached)
