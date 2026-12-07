@@ -589,6 +589,14 @@ bool holdsBrake(const BattleMech* m) { return !isPossessed(m) || g.blocked || (g
 static bool s_menuOpen = false;
 void setMenuOpen(bool open) { s_menuOpen = open; }
 bool menuOpen() { return s_menuOpen; }
+// Trace only: where the pointer is in the menu / confirm dialog and which button it is over (the scripted-click proof reads these).
+void noteMenuPointer(const char* what, float mx, float my, int hit, float x0, float y0, float x1, float y1) {
+	static int s_lastHit = -99, s_lastBx = -1, s_lastBy = -1;
+	const int bx = static_cast<int>(mx) / 8, by = static_cast<int>(my) / 8;
+	if (hit == s_lastHit && bx == s_lastBx && by == s_lastBy) return;
+	s_lastHit = hit; s_lastBx = bx; s_lastBy = by;
+	mc2::fmt::print_out("[PILOT v1] tick={} event=menu_pointer what={} x={:.0f} y={:.0f} hit={} rect={:.0f},{:.0f},{:.0f},{:.0f}\n", g.tick, what, mx, my, hit, x0, y0, x1, y1);
+}
 bool commandKeyPasses(bool isEscape) { return commandKeyPassesInPilotView(g.view == View::Tactical || !g.mech, s_menuOpen, isEscape); }
 bool hidesGui() { return pilotOwnsScreen(g.mech != nullptr, g.view != View::Tactical && enabled(), s_menuOpen); }
 void noteStockMouseDropped() { static long s_n = 0; mc2::fmt::print_out("[PILOT v1] event=stock_mouse_dropped n={} tick={}\n", ++s_n, g.tick); }

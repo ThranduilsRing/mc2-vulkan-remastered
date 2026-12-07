@@ -182,6 +182,16 @@ struct ScriptPlayer {
             const std::string p = line.substr(line.find(' ') + 1);
             gos::screenshot::request(p.c_str());
         }
+        else if (v == "uicmd" && n >= 2) {   // append one line to the UI command channel file (MC2_UI_COMMAND_FILE) at this script frame: the channel verbs run in script time
+            const std::string chan = mc2::gate::str<"MC2_UI_COMMAND_FILE">();
+            if (!chan.empty()) {
+                if (FILE* o = fopen(chan.c_str(), "ab")) {   // path-audit: loose-only (env-supplied fixture channel, not game data)
+                    const std::string text = line.substr(line.find(' ') + 1) + '\n';
+                    fwrite(text.data(), 1, text.size(), o);
+                    fclose(o);
+                }
+            }
+        }
         else if (v == "sdlcheck") runSDLAcceptance();
         else if (v != "mark")
             mc2::fmt::print_out("[INPUT_SCRIPT v1] frame={:d} unknown command\n", mc2::fmt::as_i32(static_cast<int>(frame)));
