@@ -435,7 +435,7 @@ def _clear_modindex_cache(mod_dir):
 
 # Marker filenames any importer tool may have written (unified, but accept both
 # for back-compat with mco-compat dirs built before the unification).
-_MARKER_NAMES = ("mc2x_import_report.json", "mco_compat_report.json")
+_MARKER_NAMES = (".import-owner.json", "mc2x_import_report.json", "mco_compat_report.json")
 # generated_by values that mean "this folder is OWNED by our importer suite".
 _OWNED_BY = ("import_tool", "build_mco_compat", "transfer_mc2x_campaign", "mc2x_import")
 
@@ -456,7 +456,8 @@ def _read_marker_fp(deploy, mod_id):
 
 def _write_import_marker(mod_dir, payload):
     os.makedirs(mod_dir, exist_ok=True)
-    with open(os.path.join(mod_dir, "mc2x_import_report.json"), "w", encoding="utf-8") as f:
+    name = ".import-owner.json" if os.path.basename(mod_dir) == "mco-compat" else "mc2x_import_report.json"
+    with open(os.path.join(mod_dir, name), "w", encoding="utf-8") as f:
         json.dump(payload, f, indent=2)
 
 

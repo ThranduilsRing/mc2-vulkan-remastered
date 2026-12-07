@@ -19,7 +19,7 @@
 * EditorData::MapSizeToCellSide() / MapSizeToVertexSide() for all conversions.
 *
 * Recipe JSON is written to terrain_gen_out/genmap_recipe.json.
-* Preview PNG is loaded from terrain_gen_out/genmap.preview.png into a service
+* Preview PNG is loaded from the terrain generation scratch directory into a service
 * texture and displayed via ImGui::Image.
 *
 * DATE: 2026-06-05
@@ -304,7 +304,7 @@ static bool WriteRecipeFile(const std::string& json) {
 // stdio buffers until exit.  preview=true adds --preview (fast, ~2-3s).
 static std::string BuildTerrainGenCmd(bool preview) {
     const char* recipeArg = "terrain_gen_out\\genmap_recipe.json";
-    const char* outArg    = "terrain_gen_out";
+    const char* outArg    = EditorData::terrainGenerationScratch().c_str();
     char cmd[1024];
     snprintf(cmd, sizeof(cmd),
         "py -3 -u tools\\terrain_gen\\terrain_gen.py \"%s\" --out \"%s\"%s%s",
@@ -347,9 +347,9 @@ static void FreePreviewTexture() {
 }
 
 // The generator output is a new source version each time it changes.
-static void LoadPreviewPNG() {
+static void LoadPreviewPNG(const char* path) {
     FreePreviewTexture();
-    s_state.previewTexture = loadEditorTexture("terrain_gen_out/genmap.preview.png");
+    s_state.previewTexture = loadEditorTexture(path);
     if (!s_state.previewTexture.get().isValid()) {
         snprintf(s_state.statusMsg, sizeof(s_state.statusMsg), "Preview: failed to load generator output");
         return;
@@ -895,7 +895,7 @@ bool MapGeneratorDialog::ApplyPendingGenerate() {
     // Load the generated foliage sidecar so trees/rocks show immediately. Load is
     // failure-tolerant (missing/empty -> 0 instances, no crash); force-visible.
     if (s_state.generateFoliage) {
-        if (FoliageRender::Load("terrain_gen_out\\genmap.foliage.json")) {
+        if (FoliageRender::Load((EditorData::terrainGenerationScratch() + "\\genmap.foliage.json").c_str())) {
             if (!FoliageRender::Visible())
                 FoliageRender::Toggle();
         }
@@ -924,7 +924,7 @@ void MapGeneratorDialog::ExecutePreview() {
     spec.name        = "Preview terrain";
     spec.commandLine = BuildTerrainGenCmd(/*preview=*/true);
     spec.onSuccessMainThread = [](const EditorTaskRunner::TaskResult&) {
-        LoadPreviewPNG();   // main thread: publishes service image, sets statusMsg
+        LoadPreviewPNG((EditorData::terrainGenerationScratch() + "\\genmap.preview.png").c_str());
     };
     spec.onFailureMainThread = [](const EditorTaskRunner::TaskResult& r) {
         snprintf(s_state.statusMsg, sizeof(s_state.statusMsg),
@@ -942,10 +942,10 @@ void MapGeneratorDialog::ExecutePreview() {
 // the MAIN thread (generateFromDialogParams touches GL/editor state).  Outputs are
 // applied ONLY when the subprocess exits 0 -- cancel/failure leaves the map untouched.
 //
-// TODO(phase1-atomicity): the generator writes directly into terrain_gen_out/.
+// TODO(phase1-atomicity): the generator writes directly into the session scratch directory.
 // A cancel mid-write can leave partial files there, but they are never APPLIED (no
 // success callback), and the next successful run overwrites them.  A future pass
-// should generate into a temp dir and atomic-rename into terrain_gen_out/ on success.
+// should stage each run and publish its outputs together on success.
 void MapGeneratorDialog::ExecuteGenerate() {
     if (EditorTaskRunner::HasActiveTasks()) {
         snprintf(s_state.statusMsg, sizeof(s_state.statusMsg),
@@ -1007,7 +1007,7 @@ void MapGeneratorDialog::ExecuteImport() {
     // exactly --size^2, so these must match.
     const int sideN = EditorData::MapSizeToVertexSide(s_state.mapSizeIndex);
 
-    // --flat-out drops genmap.* directly in terrain_gen_out\ (no <name>/ subdir),
+    // --flat-out drops genmap.* directly in the session scratch directory,
     // exactly where EditorData::generateFromDialogParams reads them.
     char cmd[2048];
     int n = snprintf(cmd, sizeof(cmd),
@@ -1019,9 +1019,9 @@ void MapGeneratorDialog::ExecuteImport() {
             "--color-file \"%s\" ", s_state.importColorPath);
     }
     snprintf(cmd + n, sizeof(cmd) - n,
-        "--name genmap --out terrain_gen_out --flat-out "
+        "--name genmap --out \"%s\" --flat-out "
         "--size %d --biome %s --max-elev %.1f",
-        sideN, k_biomeKeys[s_state.biomeIndex], (double)s_state.maxElevation);
+        EditorData::terrainGenerationScratch().c_str(), sideN, k_biomeKeys[s_state.biomeIndex], (double)s_state.maxElevation);
 
     // Snapshot params NOW so later slider changes can't alter this run's apply
     // (identical to ExecuteGenerate -- import applies via the same path).
@@ -1035,7 +1035,7 @@ void MapGeneratorDialog::ExecuteImport() {
         // Same as Generate: signal readiness; update() drives
         // eye->reset() -> ApplyPendingGenerate() -> setPos. Also refresh the
         // thumbnail from the genmap.preview.png the importer wrote.
-        LoadPreviewPNG();
+        LoadPreviewPNG((EditorData::terrainGenerationScratch() + "\\genmap.preview.png").c_str());
         s_generateReady = true;
     };
     spec.onFailureMainThread = [](const EditorTaskRunner::TaskResult& r) {
@@ -1053,7 +1053,7 @@ void MapGeneratorDialog::ExecuteImport() {
 
 // Load a pre-baked flat preset produced by tools/terrain_gen/gen_presets.py.
 // Copies {biome}_{sizeN}/genmap.elev.r32 and genmap.burnin.tga into
-// terrain_gen_out/ (where generateFromDialogParams expects them) then calls
+// the session scratch directory (where generateFromDialogParams expects them) then calls
 // generateFromDialogParams() -- no Python invocation.
 void MapGeneratorDialog::ExecuteLoadPreset() {
     const char* biomeKey = k_biomeKeys[s_state.biomeIndex];
@@ -1080,40 +1080,38 @@ void MapGeneratorDialog::ExecuteLoadPreset() {
     }
 
     // Ensure output directory exists
-    CreateDirectoryA("terrain_gen_out", nullptr);
+    const auto& scratch = EditorData::terrainGenerationScratch();
+    CreateDirectoryA(scratch.c_str(), nullptr);
 
     // Atomic copy: write both files to .tmp names first, then rename when both succeed.
-    // This guarantees terrain_gen_out/ never holds a mixed old+new terrain pair.
-    const char* dstElev   = "terrain_gen_out\\genmap.elev.r32";
-    const char* dstBurnin = "terrain_gen_out\\genmap.burnin.tga";
-    const char* tmpElev   = "terrain_gen_out\\genmap.elev.r32.tmp";
-    const char* tmpBurnin = "terrain_gen_out\\genmap.burnin.tga.tmp";
+    const std::string dstElev = scratch + "\\genmap.elev.r32";
+    const std::string dstBurnin = scratch + "\\genmap.burnin.tga";
+    const std::string tmpElev = dstElev + ".tmp";
+    const std::string tmpBurnin = dstBurnin + ".tmp";
 
-    DeleteFileA(tmpElev);   // clear any stale temps from a prior interrupted copy
-    DeleteFileA(tmpBurnin);
+    DeleteFileA(tmpElev.c_str());   // clear any stale temps from a prior interrupted copy
+    DeleteFileA(tmpBurnin.c_str());
 
-    bool ok = CopyFileA(srcElev,   tmpElev,   FALSE)
-           && CopyFileA(srcBurnin, tmpBurnin, FALSE);
+    bool ok = CopyFileA(srcElev, tmpElev.c_str(), FALSE)
+           && CopyFileA(srcBurnin, tmpBurnin.c_str(), FALSE);
 
     if (!ok) {
-        DeleteFileA(tmpElev);
-        DeleteFileA(tmpBurnin);
+        DeleteFileA(tmpElev.c_str());
+        DeleteFileA(tmpBurnin.c_str());
         snprintf(s_state.statusMsg, sizeof(s_state.statusMsg),
             "Failed to copy preset files from %s", srcDir);
         return;
     }
 
     // Both temp files written successfully — commit by replacing the live files.
-    SetFileAttributesA(dstElev,   FILE_ATTRIBUTE_NORMAL);
-    SetFileAttributesA(dstBurnin, FILE_ATTRIBUTE_NORMAL);
-    MoveFileExA(tmpElev,   dstElev,   MOVEFILE_REPLACE_EXISTING);
-    MoveFileExA(tmpBurnin, dstBurnin, MOVEFILE_REPLACE_EXISTING);
+    SetFileAttributesA(dstElev.c_str(), FILE_ATTRIBUTE_NORMAL);
+    SetFileAttributesA(dstBurnin.c_str(), FILE_ATTRIBUTE_NORMAL);
+    MoveFileExA(tmpElev.c_str(), dstElev.c_str(), MOVEFILE_REPLACE_EXISTING);
+    MoveFileExA(tmpBurnin.c_str(), dstBurnin.c_str(), MOVEFILE_REPLACE_EXISTING);
 
     // Preview is optional; don't fail if absent
     if (GetFileAttributesA(srcPreview) != INVALID_FILE_ATTRIBUTES) {
-        SetFileAttributesA("terrain_gen_out\\genmap.preview.png", FILE_ATTRIBUTE_NORMAL);
-        CopyFileA(srcPreview, "terrain_gen_out\\genmap.preview.png", FALSE);
-        LoadPreviewPNG();
+        LoadPreviewPNG(srcPreview);
     }
 
     // Hand off to editor (same path as ExecuteGenerate, no Python needed)
