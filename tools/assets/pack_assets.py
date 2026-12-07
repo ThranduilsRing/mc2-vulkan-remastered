@@ -538,12 +538,12 @@ def prune_runtime_cache(root, label=''):
     print(f"[release] {label}dropped runtime-cache files (owner 12-04): {totals}", flush=True)
     return totals
 
-def prune_backups(root, rules=None, label=''):
+def prune_backups(root, rules=None, label='', *, keep=()):
     """Delete backup files under root, except any whose name another small text file in root references (kept and reported).
     rules, when given, accumulates deleted bytes per rule."""
     root = Path(root)
     found = [(p, rel, backup_rule(rel)) for p, rel in walk(root)]
-    found = [f for f in found if f[2]]
+    found = [f for f in found if f[2] and f[1].casefold() not in keep]
     if not found:
         return 0
     names = {p.name.lower() for p, _, _ in found}
@@ -652,11 +652,14 @@ def pack_release_parts(root, pakrel, unit, files):
 
 def pack_shared_release_data(root, mods):
     """Store cross-campaign twins once, mounted at each original mod's priority."""
+    from release_asset_guard import release_junk
+
     by_name = {}
     for mod in mods:
         by_key = {}
         for source, rel in walk(mod):
-            if not rel.lower().startswith("data/missions/") and release_packable(rel):
+            if (not rel.lower().startswith("data/missions/") and release_packable(rel)
+                    and not release_junk(f"mods/{mod.name}/{rel}")):
                 by_key.setdefault(release_key(rel), []).append((source, rel))
         for entries in by_key.values():
             if len(entries) == 1:

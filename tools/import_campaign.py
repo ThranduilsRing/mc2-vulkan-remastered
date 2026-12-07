@@ -768,7 +768,10 @@ def write_release_campaigns(deploy, output, manifests, fits, expected, campaign_
         for path, rel in walk(mod):
             if rel.lower().startswith("data/"):
                 print(f"[campaign-before] {mod.name} {path.stat().st_size} {rel}")
-        prune_backups(mod, {}, f"{mod.name}: ")
+        prefix = f"mods/{mod.name.casefold()}/"
+        keep = {name.removeprefix(prefix) for name, reason in release_asset_guard.BACKUP_ALLOWLIST.items()
+                if name.startswith(prefix) and reason}
+        prune_backups(mod, {}, f"{mod.name}: ", keep=keep)
         prune_runtime_cache(mod, f"{mod.name}: ")
     burnin_overlay = os.environ.get("RELEASE_BURNINS")
     movie_overlay = os.environ.get("RELEASE_MOVIES")
