@@ -340,6 +340,7 @@ def test_emitters_are_deterministic(tables, marauder_recipe):
 
 
 def _tiny_glb(path: Path, bind_quat, key_quats):
+    pytest.importorskip("pygltflib")
     from pygltflib import GLTF2, Scene, Node, Animation, AnimationSampler, AnimationChannel, \
         AnimationChannelTarget, Accessor, BufferView, Buffer
     times = struct.pack("<%df" % len(key_quats), *[float(i) for i in range(len(key_quats))])
@@ -412,6 +413,7 @@ def test_native_clip_baker_decodes_streamed_dense_and_constant_curves():
 
 
 def test_partial_own_clips_preserve_the_existing_retarget_per_missing_state(tmp_path):
+    pytest.importorskip("pygltflib")
     from pygltflib import GLTF2
     import numpy as np
     from bt2018_retarget_clips import retarget_file, accessor_view
@@ -452,6 +454,7 @@ def test_baked_clip_buffer_views_stay_inside_the_binary_chunk(tmp_path):
 
 
 def test_native_decoder_uses_avatar_paths_and_rotation_only(tmp_path):
+    pytest.importorskip("pygltflib")
     from tools.bt2018_import import bake_clips as B
     from pygltflib import GLTF2
     tt = {"m_Name": "crab_idle", "m_MuscleClip": {"m_StartTime": 0.0, "m_StopTime": 0.1,
@@ -673,7 +676,7 @@ def test_hud_icons_have_stock_tone_mix_and_no_outline_ring():
 
 
 def _glb(tmp_path, names, view_len=4):
-    import pygltflib
+    pygltflib = pytest.importorskip("pygltflib")
     g = pygltflib.GLTF2(nodes=[pygltflib.Node(name=n) for n in names],
                         buffers=[pygltflib.Buffer(byteLength=4)],
                         bufferViews=[pygltflib.BufferView(buffer=0, byteOffset=0, byteLength=view_len)])
