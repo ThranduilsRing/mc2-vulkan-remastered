@@ -2,6 +2,7 @@
 # (its vidcom NODE_10 opens with audio and holds the mixer's one video PCM stream), then the operation's pre-video CINEMA2 is handed
 # out (event=pre_video site=campaign_start) and plays over it. CINEMA2 must get sound; once skipped, the vidcom must take the stream
 # back. The intro canary stays unset on purpose: with it, a boot-to-bay run skips every full-screen video (reason=boot_to_bay).
+# The opening movie (MSFT) is left to play out: a SPACE held across its skip was still down when CINEMA2 opened and skipped that too.
 # Audio device: the SDL dummy driver (the box has no speakers: the log lines are the evidence).
 # env: MC2_BOOT_TO_BAY=campaign MC2_BOOT_TO_MISSION=mc2_10 MC2_BOOT_TO_SCREEN=campaign_missions   (NO MC2_MENU_CANARY_SKIP_INTRO)
 #! timeout 480
@@ -17,8 +18,6 @@
 #! forbid (?i)audio stalled
 #! nonblank cinema
 #! nonblank vidcom
-wait 150
-key SPACE
 await (?i)\[VIDEO\] audio samples submitted: path=\S*cinema2 240
 wait 300
 shot {out}/cinema.tga
