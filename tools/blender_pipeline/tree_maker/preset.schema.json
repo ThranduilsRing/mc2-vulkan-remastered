@@ -1,0 +1,188 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Tree maker preset",
+  "type": "object",
+  "properties": {
+    "species": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_]{0,39}$"
+    },
+    "form": {
+      "enum": [
+        "broadleaf",
+        "pine",
+        "palm"
+      ]
+    },
+    "seed": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 2147483647
+    },
+    "trunk": {
+      "type": "object",
+      "properties": {
+        "height": {
+          "type": "number",
+          "minimum": 1,
+          "maximum": 60
+        },
+        "radius": {
+          "type": "number",
+          "minimum": 0.03,
+          "maximum": 4
+        },
+        "lean": {
+          "type": "number",
+          "minimum": -0.5,
+          "maximum": 0.5
+        }
+      },
+      "required": [
+        "height",
+        "radius",
+        "lean"
+      ],
+      "additionalProperties": false
+    },
+    "branches": {
+      "type": "object",
+      "properties": {
+        "count": {
+          "type": "integer",
+          "minimum": 3,
+          "maximum": 128
+        },
+        "spread": {
+          "type": "number",
+          "minimum": 0.1,
+          "maximum": 25
+        }
+      },
+      "required": [
+        "count",
+        "spread"
+      ],
+      "additionalProperties": false
+    },
+    "leaf_card_set": {
+      "type": "object",
+      "properties": {
+        "color": {
+          "type": "array",
+          "minItems": 3,
+          "maxItems": 3,
+          "items": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 255
+          }
+        },
+        "scale": {
+          "type": "number",
+          "minimum": 0.25,
+          "maximum": 3
+        }
+      },
+      "required": [
+        "color",
+        "scale"
+      ],
+      "additionalProperties": false
+    },
+    "bark_material": {
+      "type": "object",
+      "properties": {
+        "color": {
+          "type": "array",
+          "minItems": 3,
+          "maxItems": 3,
+          "items": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 255
+          }
+        }
+      },
+      "required": [
+        "color"
+      ],
+      "additionalProperties": false
+    },
+    "target_triangles": {
+      "type": "array",
+      "minItems": 4,
+      "maxItems": 4,
+      "items": {
+        "type": "integer",
+        "minimum": 4,
+        "maximum": 200000
+      }
+    },
+    "texture_sizes": {
+      "type": "object",
+      "properties": {
+        "bark": {
+          "enum": [
+            32,
+            64,
+            128,
+            256,
+            512,
+            1024,
+            2048
+          ],
+          "type": "integer"
+        },
+        "leaf": {
+          "enum": [
+            32,
+            64,
+            128,
+            256,
+            512,
+            1024,
+            2048
+          ],
+          "type": "integer"
+        },
+        "far": {
+          "enum": [
+            32,
+            64,
+            128,
+            256,
+            512,
+            1024,
+            2048
+          ],
+          "type": "integer"
+        }
+      },
+      "required": [
+        "bark",
+        "leaf",
+        "far"
+      ],
+      "additionalProperties": false
+    },
+    "max_bytes": {
+      "type": "integer",
+      "minimum": 1024,
+      "maximum": 268435456
+    }
+  },
+  "required": [
+    "species",
+    "form",
+    "seed",
+    "trunk",
+    "branches",
+    "leaf_card_set",
+    "bark_material",
+    "target_triangles",
+    "texture_sizes",
+    "max_bytes"
+  ],
+  "additionalProperties": false
+}

@@ -25,10 +25,11 @@
 #include <filesystem>
 #include <mutex>
 #include <string>
+#include <string_view>
 #include <unordered_map>
 #include "vfs.h"
 
-void LoadOverrideRenderShapeTextures(TG_TypeMultiShape* shape);
+void LoadOverrideRenderShapeTextures(TG_TypeMultiShape* shape, std::string_view cookedRoot);
 
 static bool textureOrKtxSidecarExists(mc2::czstring tgaPath);
 
@@ -221,7 +222,7 @@ void GVAppearanceType::init (mc2::czstring fileName)
 					&& shape->GetNumShapes() > 0;
 			} catch (...) { complete = false; }
 			if (complete) {
-				LoadOverrideRenderShapeTextures(shape.get());
+				LoadOverrideRenderShapeTextures(shape.get(), {});
 				renderLods[i] = std::move(shape);
 				renderLodDistance[i] = i == 0 ? 0 : ov->lods[i-1].distance;
 			}

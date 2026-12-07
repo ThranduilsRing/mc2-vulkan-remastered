@@ -145,6 +145,12 @@ void GpuStaticPropBatcher::clearPersistentStatic() {
     s_persistentStaticGen = 0xFFFFFFFFFFFFFFFFull;  // invalid until the rebuild sets it
 }
 
+// A type's local vertex bounds never change while its geometry is registered, but every range append used to rescan all of the
+// type's vertices (up to kOverlapMaxVerts) just to separate a handful of overlapping placements: tens of milliseconds per rebuild
+// on a forest of multi-leaf trees. The bounds are scanned once per (type, geometry) and reused.
+struct TypeLocalBounds { const void* src = nullptr; uint32_t vertices = 0; float lo[3] = {}, hi[3] = {}; };
+static std::vector<TypeLocalBounds> s_typeLocalBounds;
+
 // Append a contiguous run of recipes (one registry range) into the persistent
 // static store, grouped by typeID. Called ONLY on a dirty generation (rare), so
 // per-element push_back is fine. Actor tint is stored verbatim with the recipe.
@@ -168,15 +174,25 @@ void GpuStaticPropBatcher::appendPersistentStaticRange(const GpuStaticPropInstan
         float lo[3] = {}, hi[3] = {};
         bool bounded = false;
         if (src && src->numTypeVertices <= kOverlapMaxVerts && store.size() + (j - i) >= 2 && store.size() + (j - i) <= kOverlapMaxPlacements)
-            for (uint32_t v = 0; v < src->numTypeVertices; ++v) {
-                const auto& p = src->listOfTypeVertices[v].position;
-                const float q[3] = {p.x, p.y, p.z};
-                for (int a = 0; a < 3; ++a) {
-                    lo[a] = bounded ? std::min(lo[a], q[a]) : q[a];
-                    hi[a] = bounded ? std::max(hi[a], q[a]) : q[a];
+        {
+            if (typeID >= s_typeLocalBounds.size()) s_typeLocalBounds.resize(typeID + 1u);
+            TypeLocalBounds& e = s_typeLocalBounds[typeID];
+            if (e.src != src || e.vertices != src->numTypeVertices) {
+                e = TypeLocalBounds{src, src->numTypeVertices, {}, {}};
+                for (uint32_t v = 0; v < src->numTypeVertices; ++v) {
+                    const auto& p = src->listOfTypeVertices[v].position;
+                    const float q[3] = {p.x, p.y, p.z};
+                    for (int a = 0; a < 3; ++a) {
+                        e.lo[a] = v ? std::min(e.lo[a], q[a]) : q[a];
+                        e.hi[a] = v ? std::max(e.hi[a], q[a]) : q[a];
+                    }
                 }
+            }
+            if (e.vertices) {
+                for (int a = 0; a < 3; ++a) { lo[a] = e.lo[a]; hi[a] = e.hi[a]; }
                 bounded = true;
             }
+        }
         for (uint32_t k = i; k < j; ++k) {
             store.push_back(arr[k]);
             if (bounded) mc2_prop::separateOverlappingPlacement(std::span<GpuStaticPropInstance>(store), lo, hi, kOverlapScaleStep);

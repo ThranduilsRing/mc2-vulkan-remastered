@@ -46,7 +46,7 @@ inline constexpr Row kRows[] = {
     {Section::Display, "UI scale", "Size of the bottom HUD, objectives and info window in a mission. Applies at once. Large and Largest are as big as fits the screen (up to 125% and 150%); the percent each gives on this screen is shown beside it.", Ctl::Choice, "UiScale", nullptr, &RenderOptions::uiScale, nullptr, nullptr, 0, 4, {"75%", "100%", "Large", "Largest"}},
     {Section::Display, "Cursor size", "Size of the mouse cursor. Applies at once.", Ctl::Choice, "CursorSize", nullptr, &RenderOptions::cursorSize, nullptr, nullptr, 0, 4, {"1x", "1.5x", "2x", "3x"}},
     {Section::Display, "Remastered buildings", "On uses the bundled remastered building art. Off keeps the classic art.", Ctl::Check, "RemasteredBuildings", &RenderOptions::remasteredBuildings},
-    {Section::Display, "Updated Trees", "Use the updated tree models and textures. Applies on mission load.", Ctl::Check, "UpdatedTrees", &RenderOptions::updatedTrees},
+    {Section::Display, "Trees", "Tree models and textures. Applies on mission load.", Ctl::Choice, "UpdatedTrees", &RenderOptions::updatedTrees, nullptr, nullptr, nullptr, 0, 2, {"Classic", "Remastered"}},
     {Section::Display, "Pilot videos", "Show the pilot video clips in the force group bar.", Ctl::Check, "PilotVideos", nullptr, nullptr, nullptr, &Toggles::pilotVideos},
     {Section::Display, "Pilot health bar", "Six pips above the pilot's portrait on the unit card, one per pilot health point: green, yellow at 4, red at 2.", Ctl::Check, "PilotHealthBar", &RenderOptions::pilotHealthBar},
     // Quality

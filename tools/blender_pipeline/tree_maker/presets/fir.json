@@ -1,0 +1,41 @@
+{
+  "species": "fir",
+  "form": "pine",
+  "seed": 27137,
+  "trunk": {
+    "height": 15.0,
+    "radius": 0.38,
+    "lean": 0.018
+  },
+  "branches": {
+    "count": 92,
+    "spread": 3.4
+  },
+  "leaf_card_set": {
+    "color": [
+      39,
+      43,
+      37
+    ],
+    "scale": 1.15
+  },
+  "bark_material": {
+    "color": [
+      84,
+      77,
+      66
+    ]
+  },
+  "target_triangles": [
+    16000,
+    4000,
+    1000,
+    4
+  ],
+  "texture_sizes": {
+    "bark": 1024,
+    "leaf": 1024,
+    "far": 256
+  },
+  "max_bytes": 10485760
+}
