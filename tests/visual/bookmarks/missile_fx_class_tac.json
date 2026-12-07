@@ -1,0 +1,22 @@
+{
+ "schema_v": 1,
+ "mission": "mc2_24",
+ "_note": "missile-models-7: class sheet, tactical camera over the same column; use with missile_fx_class_commands.txt",
+ "bookmarks": [
+  {
+   "name": "missile_fx_class_tac",
+   "pos": [
+    -640,
+    2100,
+    0.0
+   ],
+   "rot": 270,
+   "proj": 60,
+   "alt": 450,
+   "covers": [
+    "missile",
+    "tube_fx"
+   ]
+  }
+ ]
+}
