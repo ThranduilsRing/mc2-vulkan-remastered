@@ -53,7 +53,7 @@ TEST_CASE("graphics panel/no player option without a row") {
     const std::set<std::string> notPlayerFacing = {
         "HdrPeakNits", "WaterReflections", "ShorelineLegacySuppress", "CpuPhongRetire", "StaticPropAmbient",
         "StaticPropIblSh", "StaticPropIblSunRotate", "StaticPropIblSunRotateFloor", "StaticPropPbr", "SunAxisFix", "SunElevationFix",
-        "MechLabLocations", "MechBayExperimental"};
+        "MechLabLocations", "MechBayExperimental", "MissileModels"};
     std::set<std::string> rowKeys;
     for (const auto& row : gp::kRows) rowKeys.insert(row.key);
     for (const auto& o : mo::kOptions) CHECK((rowKeys.count(o.key) == 1 || notPlayerFacing.count(o.key) == 1));

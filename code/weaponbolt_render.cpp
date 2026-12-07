@@ -1,11 +1,15 @@
 // WeaponBolt: bolt rendering and the VK VFX immediate-draw gates it reads.
 // Declared in the class headers; shared names in weaponbolt_internal.h.
 #include <cmath>  // before any other include: which sqrt/pow overload a call binds must not depend on include order
+#include <algorithm>
 #include "weaponbolt_internal.h"
 #include "../RenderCore/axis_convert.h"
 #include "cmponent.h"
 #include "../GameOS/gameos/beam_lights.h"
 #include "beam_clip.h"
+#include "missile_model.h"
+#include "../GameOS/gameos/gos_particle_bridge.h"
+#include "../mclib/terrain.h"
 
 
 // VK-FIELD-VFX-2 (2026-07-11): under the field VK umbrella the DEFAULT bolt path
@@ -100,6 +104,25 @@ void WeaponBolt::extractFxPacket (mc2::render_view::RenderList& list)
 	view.bolt.gosTextureHandle = gosTextureHandle;
 	view.bolt.mcTextureHandle = mcTextureHandle;
 	view.flags |= mc2::render_view::BoltGeometry;
+
+	// Render-only salvo look: one stock missile model per rocket, derived from this bolt (see missile_model_core.h).
+	// The model loads here (main thread); an unknown launcher or a missing model keeps the classic bolt.
+	if (missile && targetPosition && !type->isBeam && mc2::missile_model::enabled() &&
+		masterId < MasterComponent::numComponents)
+	{
+		auto& master = MasterComponent::masterList[masterId];
+		const auto kind = mc2::missile_model::kindForComponentName(master.getName());
+		if (kind != mc2::missile_model::Kind::None && mc2::missile_model::load(kind))
+		{
+			const long count = mc2::missile_model::rocketCountForName(master.getName());
+			// A missile bolt travels at twice the type's velocity: its flight time paces the ripple fire.
+			view.missileFlight = std::clamp(glm::length(view.aux[1] - position) / std::max(2.0f * type->velocity, 1.0f), 0.3f, 20.0f);
+			view.missileLanded = hitTarget ? std::max(type->afterHitTime - hitLeft, 0.0f) : 0.0f;
+			view.missileKind = static_cast<int8_t>(kind);
+			view.missileCount = static_cast<uint8_t>(std::clamp<long>(count, 1, mc2::missile_model::kMaxRockets));
+			view.flags |= mc2::render_view::MissileModels;
+		}
+	}
 }
 
 void WeaponBolt::drawPacket (const mc2::render_view::FxPacket& view, const mc2::render_view::RenderList& list)
@@ -176,7 +199,285 @@ void WeaponBolt::drawPacket (const mc2::render_view::FxPacket& view, const mc2::
 		    }
 		};
 
-		if (!gosEffect && !hitTarget && !rvType->isBeam)
+		bool modelsDrawn = false;
+		if (view.has(mc2::render_view::MissileModels) && !hitTarget)
+		{
+			const auto loaded = mc2::missile_model::load(static_cast<mc2::missile_model::Kind>(view.missileKind));
+			if (loaded)
+			{
+				namespace mm = mc2::missile_model;
+				const mm::Loaded& model = loaded->get();
+				modelsDrawn = true;
+				mm::SalvoInput in;
+				in.seed = view.watchId; in.launch = position; in.target = view.aux[1]; in.current = laserPosition;
+				// One salvo is several bolts fired together: they ripple as one, in watch id order.
+				int siblings = 0, before = 0;
+				for (const auto& other : list.fx)
+					if (other.kind == mc2::render_view::FxPacket::Kind::Bolt && other.has(mc2::render_view::MissileModels) &&
+						other.missileKind == view.missileKind && other.aux[2] == view.aux[2])
+					{
+						++siblings;
+						if (other.watchId < view.watchId) before += other.missileCount;
+					}
+				in.count = std::min(siblings, mm::kMaxRockets) * std::max<int>(view.missileCount, 1);
+				in.count = std::min(in.count, mm::kMaxRockets);
+				in.first = std::min(before, in.count - 1);
+				in.flight = view.missileFlight;
+				mm::Rocket rockets[mm::kMaxRockets];
+				const int n = mm::salvoRockets(in, rockets, mm::kMaxRockets);
+				glm::vec3 cam;
+				renderToMc2(cam, eye->getCameraOrigin());
+				const glm::vec3 sun = eye->sunDirection();
+				const glm::vec3 key = glm::normalize(glm::vec3(sun.x, sun.y, std::max(std::fabs(sun.z), 0.5f)));
+				const glm::vec3 up(0.0f, 0.0f, 1.0f);
+
+				// Triangles for the depth-tested VFX island, in RENDER space. The island's compact path swaps MC2 to render itself and
+				// then applies the terrain MVP (the mesh bridge and gosFX packets feed it render space too): MC2 world positions arrive
+				// with height and north swapped, kilometres above the terrain, and the whole salvo is drawn off-screen.
+				static std::vector<float> pos, col, uvs;
+				static std::vector<unsigned short> idx;
+				const auto addVertex = [&](const glm::vec3& p, float r, float g, float b, float a) {
+					glm::vec3 render;
+					mc2ToRender(render, p);
+					pos.insert(pos.end(), {render.x, render.y, render.z});
+					col.insert(col.end(), {r, g, b, a});
+					uvs.insert(uvs.end(), {0.0f, 0.0f});
+					return static_cast<unsigned short>(pos.size() / 3 - 1);
+				};
+				const auto room = [&](size_t verts) { return pos.size() / 3 + verts < 60000; };
+				const auto tri = [&](unsigned short a, unsigned short b, unsigned short c) { idx.insert(idx.end(), {a, b, c}); };
+				// Island blend recipes: 0 alpha, 2 additive (ONE/ONE), 3 opaque with depth write.
+				const auto submit = [&](int blend) {
+					if (!idx.empty())
+						gos_tube_ribbon_enqueue(pos.data(), col.data(), uvs.data(), static_cast<unsigned>(pos.size() / 3),
+						                        idx.data(), static_cast<unsigned>(idx.size()), 0, blend);
+					pos.clear(); col.clear(); uvs.clear(); idx.clear();
+				};
+				// Screen pixel of a world point, through the camera the classic bolt uses: a body shorter than a few pixels is not drawn.
+				const auto pixelOf = [&](const glm::vec3& world) {
+					glm::vec3 render;
+					mc2ToRender(render, world);
+					Stuff::Vector4D clip;
+					clip.MultiplyPoint(render, eye->getWorldToClip());
+					const auto c = mc2::beam::cameraClip({clip.x, clip.y, clip.z, clip.w}, eye->getUsePerspective());
+					return mc2::beam::screenPosition(c, eye->getUsePerspective(), {eye->viewMulX, eye->viewMulY}, {eye->viewAddX, eye->viewAddY});
+				};
+
+
+				// Every bolt of one salvo (same rack, hard point and aim point) would draw the same rockets: only the first of them in
+				// list order draws, so nothing is emitted or overdrawn twice; drawingBolts shares the puff budget between the salvos.
+				int drawingBolts = 0;
+				bool mine = false;
+				const auto sameSalvo = [&](const mc2::render_view::FxPacket& a, const mc2::render_view::FxPacket& b) {
+					return b.kind == mc2::render_view::FxPacket::Kind::Bolt && b.has(mc2::render_view::MissileModels) &&
+					       b.missileKind == a.missileKind && b.missileCount == a.missileCount && b.position == a.position && b.aux[2] == a.aux[2];
+				};
+				for (size_t i = 0; i < list.fx.size(); ++i)
+				{
+					const auto& a = list.fx[i];
+					if (a.kind != mc2::render_view::FxPacket::Kind::Bolt || !a.has(mc2::render_view::MissileModels)) continue;
+					bool first = true;
+					for (size_t k = 0; k < i && first; ++k) first = !sameSalvo(a, list.fx[k]);
+					if (!first) continue;
+					++drawingBolts;
+					mine = mine || (&a == &view);
+				}
+				// Seconds since the salvo hit: its trail keeps fading while the bolt lives on.
+				const float landed = view.missileLanded;
+				const float d = model.mesh.diameter, len = model.mesh.length;
+				// Puffs this bolt may draw per rocket: a frame budget of 6000 over the bolts that draw a salvo.
+				const int perRocket = std::max(6000 / std::max(drawingBolts * std::max(n, 1), 1), 6);
+				if (mine)
+				{
+
+					// 1) the rocket bodies: stock texture albedo and their own form shading baked into vertex colours (the island adds
+					//    the scene light, shadows and fog). Opaque with depth write; back faces and sub-pixel bodies are skipped.
+					const float half = len * 0.5f;
+					if (!landed)
+						for (int r = 0; r < n && room(model.mesh.tris.size()); ++r)
+						{
+							const glm::vec3 f = rockets[r].dir;
+							if (glm::length(pixelOf(rockets[r].pos + f * half) - pixelOf(rockets[r].pos - f * half)) < 3.0f)
+								continue;
+							glm::vec3 rr = glm::cross(f, up);
+							rr = glm::length(rr) < 1e-4f ? glm::vec3(1.0f, 0.0f, 0.0f) : glm::normalize(rr);
+							const glm::vec3 uu = glm::cross(rr, f);
+							const auto toWorld = [&](const glm::vec3& l) { return rockets[r].pos + f * -l.x + rr * l.y + uu * l.z; };
+							const auto toDir = [&](const glm::vec3& l) { return f * -l.x + rr * l.y + uu * l.z; };
+							for (size_t t = 0; t + 2 < model.mesh.tris.size(); t += 3)
+							{
+								const auto* tv = &model.mesh.tris[t];
+								const glm::vec3 fn = toDir(tv[0].nrm + tv[1].nrm + tv[2].nrm);
+								const glm::vec3 centre = toWorld((tv[0].pos + tv[1].pos + tv[2].pos) * (1.0f / 3.0f));
+								if (glm::dot(fn, cam - centre) < 0.0f) continue;
+								unsigned short ids[3];
+								for (int k = 0; k < 3; ++k)
+								{
+									const glm::vec3 nw = glm::normalize(toDir(tv[k].nrm) + glm::vec3(1e-6f));
+									const float lit = 0.62f + 0.5f * std::max(0.0f, glm::dot(nw, key));
+									ids[k] = addVertex(toWorld(tv[k].pos), tv[k].albedo.r * lit, tv[k].albedo.g * lit, tv[k].albedo.b * lit, 1.0f);
+								}
+								tri(ids[0], ids[1], ids[2]);
+							}
+						}
+					submit(3);
+
+					// 2) exhaust: a white-hot core in an orange glow no wider than the rocket, and a short streak back along the flight. Additive
+					//    (it feeds bloom), so it fades by colour. A rocket younger than 0.09 s adds a muzzle bloom at the rack mouth.
+					constexpr int kSeg = 8;
+					constexpr float kPuffXY[kSeg][2] = {{1.0f, 0.0f}, {0.70710678f, 0.70710678f}, {0.0f, 1.0f}, {-0.70710678f, 0.70710678f},
+						{-1.0f, 0.0f}, {-0.70710678f, -0.70710678f}, {0.0f, -1.0f}, {0.70710678f, -0.70710678f}};
+					// A camera-facing ring pair: a bright disc of radius r0 that falls to nothing at r1.
+					const auto glowDisc = [&](const glm::vec3& p, float r0, float r1, const glm::vec3& core, const glm::vec3& rim) {
+						const glm::vec3 toCam = glm::normalize(cam - p + glm::vec3(1e-4f));
+						glm::vec3 right = glm::cross(up, toCam);
+						right = glm::length(right) < 1e-3f ? glm::vec3(1.0f, 0.0f, 0.0f) : glm::normalize(right);
+						const glm::vec3 upv = glm::cross(toCam, right);
+						const auto centre = addVertex(p, core.x, core.y, core.z, 1.0f);
+						unsigned short first[2] = {}, prev[2] = {};
+						for (int s = 0; s < kSeg; ++s)
+						{
+							const glm::vec3 o = right * kPuffXY[s][0] + upv * kPuffXY[s][1];
+							const unsigned short cur[2] = {addVertex(p + o * r0, rim.x, rim.y, rim.z, 1.0f), addVertex(p + o * r1, 0.0f, 0.0f, 0.0f, 1.0f)};
+							if (s == 0) { first[0] = cur[0]; first[1] = cur[1]; }
+							else
+							{
+								tri(centre, prev[0], cur[0]);
+								tri(prev[0], cur[0], cur[1]); tri(prev[0], cur[1], prev[1]);
+							}
+							prev[0] = cur[0]; prev[1] = cur[1];
+						}
+						tri(centre, prev[0], first[0]);
+						tri(prev[0], first[0], first[1]); tri(prev[0], first[1], prev[1]);
+					};
+					// A tapered streak from the nozzle back along the exhaust: bright at the nozzle, black (nothing) at the tail and edges.
+					const auto streak = [&](const glm::vec3& nozzle, const glm::vec3& dir, float length, float halfWidth, const glm::vec3& colour, float falloff) {
+						unsigned short prev[3] = {};
+						for (int s = 0; s <= 4; ++s)
+						{
+							const float t = 0.25f * static_cast<float>(s);
+							const glm::vec3 p = nozzle - dir * (length * t);
+							glm::vec3 side = glm::cross(dir, cam - p);
+							if (glm::length(side) < 1e-3f) break;
+							side = glm::normalize(side) * (halfWidth * (1.0f - t));
+							const glm::vec3 c = colour * std::pow(1.0f - t, falloff);
+							unsigned short cur[3];
+							for (int a = 0; a < 3; ++a)
+								cur[a] = addVertex(p + side * static_cast<float>(a - 1), a == 1 ? c.x : 0.0f, a == 1 ? c.y : 0.0f, a == 1 ? c.z : 0.0f, 1.0f);
+							if (s > 0)
+							{
+								tri(prev[0], prev[1], cur[0]); tri(prev[1], cur[1], cur[0]);
+								tri(prev[1], prev[2], cur[1]); tri(prev[1], cur[2], cur[1]);
+							}
+							for (int a = 0; a < 3; ++a) prev[a] = cur[a];
+						}
+					};
+					const glm::vec3 hot(2.4f, 2.2f, 1.9f), orange(1.6f, 0.55f, 0.09f);
+					if (!landed)
+						for (int r = 0; r < n && room(1 + 4 * kSeg + 30); ++r)
+						{
+							const glm::vec3 tail = rockets[r].pos - rockets[r].dir * (len * 0.5f);
+							const float flicker = (0.85f + 0.3f * mm::hash01(in.seed * 977u + rockets[r].index * 3u));
+							streak(tail, rockets[r].dir, 2.4f * len, 0.5f * d, orange * flicker, 1.6f);
+							streak(tail, rockets[r].dir, 1.6f * len, 0.3f * d, hot * flicker, 1.2f);
+							glowDisc(tail, 0.26f * d, 0.62f * d, hot * flicker, orange * flicker);
+							const float a = rockets[r].age;
+							if (a < 0.09f)
+							{
+								const float f = 1.0f - a / 0.09f;
+								const glm::vec3 mouth = mm::rocketAt(in, rockets[r].index, 0.0f) + rockets[r].dir * (1.5f * d);
+								glowDisc(mouth, d * (1.3f + 1.6f * a / 0.09f), d * (2.6f + 3.2f * a / 0.09f), hot * f, orange * f);
+							}
+						}
+					submit(2);
+
+					// 3) smoke trail, no stored history: a thin bright white ribbon over the first 0.06 s of each rocket's own flight, under a
+					//    rope of soft puffs (missile_model_core.h) born where the rocket passed and left there: two rocket diameters across at
+					//    the nozzle, widening, drifting and fading out over kSmokeSeconds; three more puffs bloom at the rack mouth at launch.
+					constexpr int kC = 3;
+					constexpr float kAcross[5] = {-1.0f, -0.5f, 0.0f, 0.5f, 1.0f};
+					constexpr float kEdge[5] = {0.0f, 0.6f, 1.0f, 0.6f, 0.0f};
+					unsigned short ribbonPrev[5] = {};
+					if (!landed)
+						for (int r = 0; r < n && room(5 * (kC + 1)); ++r)
+							for (int k = 0; k <= kC; ++k)
+							{
+								const float t = static_cast<float>(k) / kC;
+								const float q = rockets[r].launched - (0.06f * t) / std::max(rockets[r].flight, 0.1f);
+								if (q < 0.0f) break;
+								const glm::vec3 pt = mm::rocketAt(in, rockets[r].index, q);
+								glm::vec3 side = glm::cross(rockets[r].dir, cam - pt);
+								if (glm::length(side) < 1e-4f) break;
+								side = glm::normalize(side) * (d * (0.45f - 0.15f * t));
+								const float al = 0.8f * (1.0f - t);
+								unsigned short cur[5];
+								for (int a = 0; a < 5; ++a)
+									cur[a] = addVertex(pt + side * kAcross[a], 1.2f, 1.2f, 1.22f, al * kEdge[a]);
+								if (k > 0)
+									for (int a = 0; a + 1 < 5; ++a) { tri(ribbonPrev[a], ribbonPrev[a + 1], cur[a]); tri(ribbonPrev[a + 1], cur[a + 1], cur[a]); }
+								for (int a = 0; a < 5; ++a) ribbonPrev[a] = cur[a];
+							}
+					// A puff never cuts a hard line into the terrain: it floats just above it and is gone once its centre is a radius under.
+					const auto grounded = [&](float radius, glm::vec3& c, float& g) {
+						g = land ? land->getTerrainElevation(c) : 0.0f;
+						const float fade = std::clamp((c.z - g) / radius + 1.0f, 0.0f, 1.0f);
+						c.z = std::max(c.z, g + 0.55f * radius);
+						return fade;
+					};
+					// Camera-facing soft disc: alpha falls to zero at the rim, and a sphere-shaped light term (sun side bright, far side dark)
+					// and a bumpy rim give the puff volume from a low angle. Nine vertices, eight triangles.
+					const auto puffDisc = [&](const mm::Puff& p, float widen) {
+						const float radius = p.radius * widen;
+						glm::vec3 c = p.pos + p.drift;
+						float g = 0.0f;
+						const float fade = grounded(radius, c, g);
+						const float alpha = 0.55f * p.alpha * fade;
+						const glm::vec3 toCam = cam - c;
+						const float dist = glm::length(toCam);
+						if (dist < 1e-3f || alpha <= 0.004f) return;
+						const glm::vec3 v = toCam / dist;
+						glm::vec3 right = glm::cross(up, v);
+						right = glm::length(right) < 1e-3f ? glm::vec3(1.0f, 0.0f, 0.0f) : glm::normalize(right);
+						const glm::vec3 upv = glm::cross(v, right);
+						if (!room(9)) return;
+						const glm::vec2 l(glm::dot(key, right), glm::dot(key, upv));
+						const glm::vec3 tint = glm::mix(glm::vec3(1.25f, 1.25f, 1.27f), glm::vec3(1.3f, 0.98f, 0.75f), p.warm * 0.8f) * (0.9f + 0.2f * mm::hash01(p.id * 7u + 3u));
+						const auto shade = [&](float nl) { return tint * (0.60f + 0.32f * std::max(0.0f, nl)); };
+						const glm::vec3 cc = shade(glm::dot(key, v));
+						const auto centre = addVertex(c, cc.x, cc.y, cc.z, alpha);
+						unsigned short first = 0, prev = 0;
+						for (int s = 0; s < kSeg; ++s)
+						{
+							const glm::vec3 col = shade(kPuffXY[s][0] * l.x + kPuffXY[s][1] * l.y);
+							const float lump = 1.0f + 0.3f * (2.0f * mm::hash01(p.id * 31u + static_cast<unsigned>(s)) - 1.0f);
+							const unsigned short cur = addVertex(c + (right * kPuffXY[s][0] + upv * kPuffXY[s][1]) * (radius * lump), col.x, col.y, col.z, 0.0f);
+							if (s == 0) first = cur; else tri(centre, prev, cur);
+							prev = cur;
+						}
+						tri(centre, prev, first);
+					};
+					mm::Puff puffs[3 + mm::kMaxPuffs];
+					for (int r = 0; r < n; ++r)
+					{
+						const int m = landed ? 0 : mm::muzzlePuffs(in, rockets[r], rockets[r].age, d, puffs, 3);
+						const float age = rockets[r].age + landed;
+						int t = mm::trailPuffs(in, rockets[r], age, d, 1, puffs + m, mm::kMaxPuffs);
+						const int stride = std::max((t + perRocket - 1) / perRocket, 1);   // over budget: every stride-th puff, that much wider
+						if (stride > 1) t = mm::trailPuffs(in, rockets[r], age, d, stride, puffs + m, mm::kMaxPuffs);
+						const float widen = 1.0f + 0.5f * static_cast<float>(stride - 1);
+						for (int k = m + t - 1; k >= m; --k) puffDisc(puffs[k], widen);   // oldest first
+						for (int k = 0; k < m; ++k) puffDisc(puffs[k], 1.0f);
+					}
+					submit(0);
+
+				}
+			}
+		}
+
+		if (modelsDrawn)
+		{
+		}
+		else if (!gosEffect && !hitTarget && !rvType->isBeam)
 		{
 			// A tip behind the eye can divide to a pixel inside the viewport.
 			const DWORD edge = rvType->edgeAlpha << 24;
