@@ -1,13 +1,27 @@
-# mech-pilot-19: standing under the palm 'Demo' (1344,-1941): teleport (commands) 14 m from its centre, look down to the limit so the chase eye rises into the crown, hold, back to level.
+# mech-pilot-21: standing under the palm Demo (world units 1344,-1941): teleport (commands) 14 wu = 2.8 m from its trunk, look down to the limit so the chase eye
+# rises over the crown, capture the same pose with the foliage fade OFF (uicmd pilot_fade off), then ON, then OFF/ON again at a level pitch.
 wait 30
 keydown F8
 wait 2
 keyup F8
-wait 400
+wait 100
+move 400 450
+wait 5
+move 400 400
+wait 1
+move 400 350
+wait 1
+move 400 300
+wait 1
+move 400 250
+wait 1
+move 400 200
+wait 1
 move 400 150
+wait 1
 wait 5
 move 400 150
-wait 60
+wait 5
 move 400 200
 wait 1
 move 400 250
@@ -20,10 +34,23 @@ move 400 400
 wait 1
 move 400 450
 wait 1
-wait 90
+wait 310
+uicmd pilot_fade off
+wait 55
+uicmd pilot_fade on
+wait 55
 move 400 400
-wait 1
+wait 5
 move 400 350
 wait 1
 move 400 300
-wait 90
+wait 1
+move 400 250
+wait 1
+move 400 220
+wait 1
+wait 40
+uicmd pilot_fade off
+wait 45
+uicmd pilot_fade on
+wait 60

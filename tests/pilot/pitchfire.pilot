@@ -71,3 +71,32 @@ keydown F
 wait 6
 keyup F
 wait 120
+# Back up from the down extreme (-45) to -25 (66 px) and fire, then on to 0 (+66 px more... 84 px) and fire: the bolt event logs the beam end against the reticle point.
+move 400 450
+wait 1
+move 400 417
+wait 1
+move 400 384
+wait 40
+keydown N
+wait 50
+keyup N
+wait 20
+keydown F
+wait 6
+keyup F
+wait 90
+move 400 350
+wait 1
+move 400 316
+wait 1
+move 400 300
+wait 40
+keydown N
+wait 50
+keyup N
+wait 20
+keydown F
+wait 6
+keyup F
+wait 120

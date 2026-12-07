@@ -610,6 +610,18 @@ void noteMenuPointer(const char* what, float mx, float my, int hit, float x0, fl
 }
 bool commandKeyPasses(bool isEscape) { return commandKeyPassesInPilotView(g.view == View::Tactical || !g.mech, s_menuOpen, isEscape); }
 bool hidesGui() { return pilotOwnsScreen(g.mech != nullptr, g.view != View::Tactical && enabled(), s_menuOpen); }
+static bool g_foliageFadeOn = true;
+void setFoliageFade(bool on) { g_foliageFadeOn = on; }
+void noteBolt(const GameObject* owner, float mx, float my, float mz, float tx, float ty, float tz) {
+	if (!g.mech || owner != static_cast<const GameObject*>(g.mech)) return;
+	const float w = worldUnitsPerMeter;
+	const glm::vec3 mp = g.mech->getPosition();
+	const glm::vec3 end(tx, ty, tz);
+	mc2::fmt::print_out("[PILOT v1] tick={} event=bolt muzzle_m={:.1f},{:.1f},{:.1f} end_m={:.1f},{:.1f},{:.1f} aim_m={:.1f},{:.1f},{:.1f} end_vs_aim_m={:.2f} pitch={:.1f}
+", g.tick,
+		(mx - mp.x) / w, (my - mp.y) / w, (mz - mp.z) / w, (tx - mp.x) / w, (ty - mp.y) / w, (tz - mp.z) / w,
+		(g.aimPoint.x - mp.x) / w, (g.aimPoint.y - mp.y) / w, (g.aimPoint.z - mp.z) / w, glm::length(end - g.aimPoint) / w, g.state.aimPitchDeg);
+}
 void noteStockMouseDropped() { static long s_n = 0; mc2::fmt::print_out("[PILOT v1] event=stock_mouse_dropped n={} tick={}\n", ++s_n, g.tick); }
 bool stockMouseReaches() { return stockMouseReachesGui(hidesGui()); }
 bool possessing() { return g.mech && enabled(); }
@@ -1110,6 +1122,7 @@ static void treeBoundsM(TerrainObject* o, float& top, float& radius) {
 	const glm::vec3 lo = ta->treeShape->GetMinBox(), hi = ta->treeShape->GetMaxBox(), c = ta->treeShape->GetRootNodeCenter();
 	top = hi.y - lo.y;
 	radius = std::max(std::max(std::fabs(lo.x), std::fabs(hi.x)), std::max(std::fabs(lo.z), std::fabs(hi.z))) + std::max(std::fabs(c.x), std::fabs(c.z));
+	top /= worldUnitsPerMeter; radius /= worldUnitsPerMeter;   // the shape box is in world units
 }
 
 // What the chase eye must not enter within reach of the anchor (metres): a building as an upright cylinder of its extent up to its top
@@ -1162,7 +1175,7 @@ static void updateFoliageFade(bool active, camera::Vec3 eyeM, camera::Vec3 targe
 	std::vector<long> now;
 	const void* ptrs[32];
 	int n = 0;
-	if (active && ObjectManager) {
+	if (active && g_foliageFadeOn && ObjectManager) {
 		for (long i = 0, cnt = ObjectManager->getNumTerrainObjects(); i < cnt && n < 32; ++i) {
 			TerrainObject* o = ObjectManager->getTerrainObject(i);
 			if (!o || o->isDestroyed()) continue;
