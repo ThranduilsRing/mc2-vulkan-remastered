@@ -43,7 +43,10 @@ std::optional<std::reference_wrapper<const Loaded>> load(Kind kind)
 		tried[k] = true;
 		const ModelDesc& d = kModels[k];
 		const auto ase = readAll(kMeshDir, d.aseBase, ".ase");
-		const auto tga = readAll(artPath, d.texBase, ".tga");
+		// The stock texture ships beside the mesh: the same-named art in data/art is a mech-lab icon that installs and mods replace
+		// (a seeded install's 256 px icons turned every rocket body black); the art path stays as the fallback.
+		auto tga = readAll(kMeshDir, d.texBase, ".tga");
+		if (!tga) tga = readAll(artPath, d.texBase, ".tga");
 		if (ase && tga)
 		{
 			slots[k].mesh = buildMesh(std::string_view(ase->data(), ase->size()), d.components, d.scale * kRocketScale);
