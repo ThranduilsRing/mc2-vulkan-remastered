@@ -11,6 +11,7 @@
 #include "mech_run_cache.h"
 #include "gos_profiler.h"
 #include "vk_render_infra.h"
+#include "vulkan_context.h"
 #include "vk_texture_residency.h"
 #include "../../RenderCore/TextureService.h"
 #include "utils/mc2log.h"
