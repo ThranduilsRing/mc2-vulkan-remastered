@@ -394,15 +394,7 @@ void GpuStaticPropBatcher::registerType(TG_TypeShape* typeShape, TG_TypeMultiSha
         pkt.textureSlot   = runTextureIdx;
         // alphaTestOn captures shape-level alpha test (trees, via SetAlphaTest).
         // textureAlpha per-slot is resolved at draw time (after bdactor.cpp init completes).
-        // The power generator's housing cuts its slot windows out of the texture alpha, but its type is not flagged
-        // alpha-test, so the windows drew opaque and hid the spinning Coil behind them.
-        bool coilHousing = false;
-        if (multiShape && !mc2_prop::isCoilNodeName(typeShape->getNodeId()))
-            for (long k = 0; k < multiShape->GetNumShapes() && !coilHousing; ++k) {
-                auto* sib = multiShape->GetTypeNode(k);
-                coilHousing = sib && sib->GetNodeType() == SHAPE_NODE && mc2_prop::isCoilNodeName(sib->getNodeId());
-            }
-        pkt.materialFlags = (typeShape->alphaTestOn || coilHousing) ? STATIC_PROP_FLAG_ALPHA_TEST : 0;
+        pkt.materialFlags = typeShape->alphaTestOn ? STATIC_PROP_FLAG_ALPHA_TEST : 0;
         pkt.owningTypeID  = newTypeID;
         s_packets.push_back(pkt);
         ++packetCountForThisType;
