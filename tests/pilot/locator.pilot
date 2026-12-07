@@ -1,0 +1,2 @@
+# mech-pilot-18: no possession; the UI command file parks the tactical camera (one top-down locator pose), frames are captured from the park.
+wait 900
