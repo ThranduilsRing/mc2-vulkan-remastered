@@ -2260,6 +2260,9 @@ bool gos_GetTerrainDrawEnabled();
 // Mouse-input hit-testing is inverse-transformed via gos_HudInverseMousePoint().
 void  gos_SetHudScale(float s);
 float gos_GetHudScale();
+float gos_GetHudScaleEffective();   // dev scale x player UiScale, held to the visible screen width
+int   gos_GetUiScaleStepPercent(int option);   // the percent an option step draws at on this screen (100 = shipped look)
+void  gos_HudForwardFraction(float& x, float& y);   // authored HUD point to its drawn place, as fractions of the drawable
 void  gos_SetHudScaleActive(bool on);
 bool  gos_GetHudScaleActive();
 

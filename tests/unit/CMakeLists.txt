@@ -97,6 +97,7 @@ add_executable(mc2_tests
     test_soft_splash.cpp
     test_display_fit.cpp   # DISPLAY-FIT: resolutions the display cannot show are hidden; saved-size startup fallback
     test_cursor_map.cpp    # CURSOR-SCALE-1: logical 2D space -> ImGui display mapping of the software cursor
+    test_ui_scale.cpp      # UI-SCALE-1: HUD scale transform, inverse and screen-width clamp
     test_visual_capture_live_settle.cpp  # CAPTURE-LIVE-CLOCK: pose -> run N sim-s -> pause sequencing
     ${MC2_WORKTREE_ROOT}/3rdparty/imgui/imgui.cpp
     ${MC2_WORKTREE_ROOT}/3rdparty/imgui/imgui_draw.cpp

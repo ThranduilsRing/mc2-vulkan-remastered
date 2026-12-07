@@ -1,0 +1,85 @@
+// UI-SCALE-1: the HUD scale transform and its inverse (draw and mouse hit-test share them).
+#include "doctest.h"
+#include "RenderCore/HudCanvasRemap.h"
+#include "Gates/render_options.h"
+#include <array>
+#include <cmath>
+
+namespace {
+struct Screen { int dw, dh; float vl, vr; };   // surface and the visible fractions of its width
+// The scale an option step draws at on a screen, through the same canvas and fit code the engine uses.
+float stepScale(const Screen& s, int step) {
+    const mc2::HudCanvasRect r = mc2::hudCanvasRect(s.dw, s.dh, s.vl, s.vr);
+    const float fit = mc2::hudFitSpan(s.vl * float(s.dw), s.vr * float(s.dw), float(r.x) + 0.5f * float(r.w), float(r.w));
+    return mc2::hudUiStepScale(step, mc2::kHudBaseScale, fit);
+}
+constexpr std::array<Screen, 6> kScreens{{{1600, 1200, 0, 1}, {1920, 1080, 0, 1}, {2560, 1440, 0, 1}, {3440, 1440, 0, 1}, {5120, 1440, 0, 1},
+                                         {3440, 1440, 0.0f, 1920.0f / 3440.0f}}};   // a 3440 window on a 1920-wide display
+}
+
+TEST_CASE("ui scale: the stored default and the shipped look") {
+    CHECK(mc2::options::RenderOptions{}.uiScale == 1);   // an options.cfg without the key reads 100%
+    for (const auto s : kScreens) CHECK(stepScale(s, 1) == doctest::Approx(0.92f));   // 100% is the shipped scale everywhere
+}
+
+TEST_CASE("ui scale: the block stays inside the visible span at every step") {
+    for (const auto s : kScreens) {
+        const mc2::HudCanvasRect r = mc2::hudCanvasRect(s.dw, s.dh, s.vl, s.vr);
+        const float centre = float(r.x) + 0.5f * float(r.w);
+        for (int step = 0; step < 4; ++step) {
+            const float w = stepScale(s, step) * float(r.w);
+            // The block is wider than its 16:9 canvas only when the scale exceeds 1, and then it must still fit the visible span.
+            const float half = std::min(centre - s.vl * float(s.dw), s.vr * float(s.dw) - centre);
+            if (stepScale(s, step) > 1.0f) CHECK(w <= 2.0f * half + 0.5f);
+        }
+    }
+}
+
+TEST_CASE("ui scale: steps are honest, increasing, and never silently equal") {
+    for (const auto s : kScreens) {
+        const float a = stepScale(s, 0), b = stepScale(s, 1), c = stepScale(s, 2), d = stepScale(s, 3);
+        CHECK(a < b);
+        CHECK(b < c);   // Large is always bigger than 100%
+        CHECK(c < d);   // and Largest is always bigger than Large
+        CHECK(d <= 1.5f * mc2::kHudBaseScale + 1e-4f);
+        CHECK(c <= 1.25f * mc2::kHudBaseScale + 1e-4f);
+    }
+    // Where there is room the steps are the advertised 75/100/125/150%.
+    CHECK(mc2::hudScalePercent(stepScale({5120, 1440, 0, 1}, 0)) == 75);
+    CHECK(mc2::hudScalePercent(stepScale({5120, 1440, 0, 1}, 2)) == 125);
+    CHECK(mc2::hudScalePercent(stepScale({5120, 1440, 0, 1}, 3)) == 150);
+    // 16:9 holds the block to the screen width: about 109% at most (the percent the panel shows).
+    CHECK(mc2::hudScalePercent(stepScale({2560, 1440, 0, 1}, 3)) == 109);
+    CHECK(mc2::hudScalePercent(stepScale({2560, 1440, 0, 1}, 2)) == 104);
+}
+
+TEST_CASE("ui scale: a window wider than its display fits the visible span, not the whole window") {
+    const Screen whole{3440, 1440, 0, 1}, clipped{3440, 1440, 0.0f, 1920.0f / 3440.0f};
+    CHECK(stepScale(clipped, 3) < stepScale(whole, 3));
+    CHECK(stepScale(clipped, 3) <= 1.0f);   // a 1920-wide visible span holds the 16:9 block at most at 100% of the canvas
+}
+
+TEST_CASE("ui scale: draw then inverse round-trips") {
+    for (const auto s : kScreens) {
+        const mc2::HudCanvasRect r = mc2::hudCanvasRect(s.dw, s.dh, s.vl, s.vr);
+        const float lw = 800.0f, dw = float(s.dw);
+        for (int step = 0; step < 4; ++step) {
+            const float eff = stepScale(s, step);
+            // A button authored at x 436..562 of the 800-wide layout: band scale about bottom-centre, then canvas remap.
+            for (const float ax : {436.0f, 499.0f, 562.0f}) {
+                const float scaled = mc2::hudAnchorForward(ax, lw * 0.5f, eff);
+                const float drawn = mc2::hudCanvasRemap(scaled, lw, dw, float(r.x), float(r.w));
+                const float back = mc2::hudAnchorInverse(mc2::hudCanvasInverse(drawn, lw, dw, float(r.x), float(r.w)), lw * 0.5f, eff);
+                CHECK(back == doctest::Approx(ax).epsilon(1e-4));
+            }
+            const float sh = 600.0f;
+            CHECK(mc2::hudRenderedBandTop(sh, eff) == doctest::Approx(sh - 0.4f * sh * eff));
+        }
+    }
+}
+
+TEST_CASE("ui scale: only a non-unit scale changes the HUD") {
+    CHECK(mc2::hudScaleActive(0.92f));
+    CHECK_FALSE(mc2::hudScaleActive(1.0f));
+    CHECK(mc2::hudScaleActive(1.15f));
+}
