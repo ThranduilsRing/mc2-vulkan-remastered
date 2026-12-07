@@ -117,7 +117,7 @@ float grainNoise(vec2 q, float freq) {
 // `cellsL` cells to a scroll period, `px` = screen px per cell along and per row across: the edge is 0.8 px wide. The lattice
 // closes over one period, so the phase wrapping 1 -> 0 shifts it by exactly its length: the stream travels muzzle to target and
 // never pops.
-const float kGrainRow = 0.4, kGrainWide = 6.0, kGrainMinPx = 3.2, kGrainMean = 0.4, kGrainFloor = 0.4, kGrainGain = 1.5, kGrainHot = 1.2;
+const float kGrainRow = 0.5, kGrainWide = 6.0, kGrainMinPx = 3.2, kGrainMean = 0.4, kGrainFloor = 0.4, kGrainGain = 1.5, kGrainHot = 1.2;
 float grainCrisp(vec2 c, float cellsL, vec2 px) {
     vec2 e = vec2(c.x, c.y + 0.5);
     vec2 ci = floor(e), cf = fract(e);
@@ -194,11 +194,13 @@ vec4 beamColor() {
     // A beam a few px wide is one row of grains that span it whole; a wide one is a band of kGrainRow radii rows with grains
     // about as long as they are tall. Under ~1 px per cell the grains fade to their mean; the dim body under them keeps the line.
     float cells = float(16u << ((v_flags >> 10u) & 3u));
-    float perPx = fwidth(v_uv.x) / period, pxRadius = across * kTubeSpan * w;   // screen px per scroll period, per tube radius
-    float band = smoothstep(6.0, 10.0, pxRadius), row = max(kGrainRow, kGrainMinPx / max(pxRadius, 1e-4));
+    // fwidth(v_uv.x) is world units per px along the beam, fwidth(v_uv.y) uv per px across the ribbon: invert both for screen px.
+    float basePx = period / (max(fwidth(v_uv.x), 1e-6) * cells);                       // screen px per lattice cell along the beam
+    float pxRadius = 1.0 / (2.0 * kTubeSpan * max(w, 1e-3) * max(across, 1e-6));      // screen px per tube radius
+    float band = smoothstep(6.0, 10.0, pxRadius), row = max(kGrainRow, kGrainMinPx / max(pxRadius, 1e-3));
     float target = max(kGrainMinPx, 0.8 * band * row * pxRadius);
-    float cellsL = cells / exp2(clamp(ceil(log2(target / max(perPx * cells, 1e-6))), -1.0, log2(cells)));
-    float bead = v_uv.x / period * cellsL - phase * cellsL, cellPx = perPx * cellsL;
+    float cellsL = cells / exp2(clamp(ceil(log2(target / basePx)), -1.0, log2(cells)));
+    float bead = v_uv.x / period * cellsL - phase * cellsL, cellPx = basePx * cells / cellsL;
     float crisp = mix(grainCrisp(vec2(bead, rs / kGrainWide), cellsL, vec2(cellPx, kGrainWide * pxRadius)),
         grainCrisp(vec2(bead, rs / row), cellsL, vec2(cellPx, row * pxRadius)), band);
     float resolved = 1.0 - smoothstep(0.5, 0.95, 1.0 / max(cellPx, 1e-4));
