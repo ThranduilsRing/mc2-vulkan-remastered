@@ -39,7 +39,7 @@ inline uint32_t packPayload(unsigned profile, float startUV, float unitLength, f
     const unsigned ph = std::min(255u, static_cast<unsigned>(phase * 256.0f));
     float period = (uvRepeat > 0.0f && unitLength > 0.0f) ? unitLength / uvRepeat : 255.0f;
     const unsigned per = static_cast<unsigned>(std::clamp(std::lround(period), 1l, 255l));
-    // Energy grain: 16 << code specks to a scroll period, the power of two nearest to one speck per tube radius.
+    // Bits 19..20 sized the shader's own grain before the grains became quads (buildFlecks); nothing reads them now, the layout stays.
     unsigned code = 0;
     if (tubeRadius > 1e-3f && std::isfinite(period))
         code = static_cast<unsigned>(std::clamp(std::lround(std::log2(period / (16.0f * tubeRadius))), 0l, 3l));
@@ -199,15 +199,21 @@ inline void tubeForeshorten(float* out, float* position, unsigned numVerts, cons
     }
 }
 
-// Laser energy flecks: small soft HDR sparks strung along the tube, secondary detail over the shader's grain.
-// Stateless: positions come from a hash of (fleck index, seed) and slide along the beam with the sim's scroll phase `ph` (0..1,
-// integer multiples only so the 1 -> 0 wrap is seamless); brightness re-rolls in steps of the phase. Each fleck is one quad whose
+// Laser energy grains: the beam's body. Bright small HDR grains packed along the tube over its dim continuous core (MW5 and BT2018
+// both draw the laser from a particle system; see G:/mc2-proofs/beam-fx-upres-1/mw5-beam-study.md).
+// Stateless: positions come from a hash of (grain index, seed) and slide along the beam with the sim's scroll phase `ph` (0..1,
+// integer multiples only so the 1 -> 0 wrap is seamless); brightness re-rolls in steps of the phase. Each grain is one quad whose
 // four vertices all carry the centre position, the tint and the energy (colour.a); uv is the signed corner times a size factor,
 // and vfx_particle.vert expands it into a camera-facing round sprite, so it never reads as a diamond seen edge-on. The quad's
 // world half-size and the beam profile ride in `payload`. `radius` is the tube radius.
-inline constexpr unsigned kMaxFlecks = 128, kFleckVerts = kMaxFlecks * 4, kFleckIndices = kMaxFlecks * 6;
-inline constexpr float kFleckSize = 0.55f;  // quad half-size in tube radii
-inline constexpr float kFleckLat = 1.25f;   // sparks straddle the inner beam's edge, this many radii from the axis at most
+// With `mvp` and the viewport (as in clampSection) the count follows the screen too: about kFleckSpacing radii between grains,
+// never closer than kFleckSpacingPx px, and the energy drops with whatever overlap is left (the grains are additive; a column of
+// them stacked on a distant or end-on beam would blow out to white).
+inline constexpr unsigned kMaxFlecks = 768, kFleckVerts = kMaxFlecks * 4, kFleckIndices = kMaxFlecks * 6;
+inline constexpr float kFleckSize = 0.62f;      // quad half-size in tube radii
+inline constexpr float kFleckLat = 1.1f;        // grains sit inside the inner beam, this many radii from the axis at most
+inline constexpr float kFleckSpacing = 1.0f;    // radii between grains along the beam
+inline constexpr float kFleckSpacingPx = 2.5f;  // px between grains once the beam is thinner on screen
 struct FleckMesh {
     float position[kFleckVerts][3];
     float color[kFleckVerts][4];
@@ -223,11 +229,24 @@ inline float fleckHash(uint32_t x) {
     x ^= x >> 16; x *= 0x7feb352dU; x ^= x >> 15; x *= 0x846ca68bU; x ^= x >> 16;
     return static_cast<float>(x & 0xffffffu) * (1.0f / 16777216.0f);
 }
-inline void buildFlecks(FleckMesh& m, const float edge[2][2][2][3], const float startRgb[3], const float endRgb[3], float ph, uint32_t seed, float radius) {
+inline void buildFlecks(FleckMesh& m, const float edge[2][2][2][3], const float startRgb[3], const float endRgb[3], float ph, uint32_t seed, float radius,
+    const float* mvp = nullptr, float widthPx = 0.0f, float heightPx = 0.0f, bool pulse = false) {
     m.numVerts = m.numIndices = 0;
     float c0[3], c1[3], d[3], u[3], w[3], len;
     if (!beamFrame(c0, c1, d, u, w, len, edge) || !(radius > 1e-3f) || !std::isfinite(radius)) return;
-    const unsigned count = std::min(kMaxFlecks, std::max(16u, static_cast<unsigned>(len / (0.8f * radius))));
+    float alongPx = 0.0f, grainPx = 2.0f;
+    if (mvp && widthPx > 0.0f && heightPx > 0.0f) {
+        const float side[3] = {c0[0] + u[0], c0[1] + u[1], c0[2] + u[2]};
+        const float l = sectionPx(c0, c1, mvp, widthPx, heightPx);
+        if (l > 0.0f) {
+            alongPx = l / len;
+            grainPx = (2.0f * kFleckSize * radius) * std::max(sectionPx(c0, side, mvp, widthPx, heightPx), 0.0f);
+        }
+    }
+    float spacing = kFleckSpacing * radius;
+    if (alongPx > 0.0f && spacing * alongPx < kFleckSpacingPx) spacing = kFleckSpacingPx / alongPx;
+    const unsigned count = std::min(kMaxFlecks, std::max(16u, static_cast<unsigned>(std::min(len / spacing, 1e9f))));
+    const float cover = alongPx > 0.0f ? std::min(1.0f, (len * alongPx / static_cast<float>(count)) / std::max(grainPx, 2.0f)) : 1.0f;
     const uint32_t step = static_cast<uint32_t>(ph * 48.0f);
     const float corner[4][2] = {{-1, -1}, {1, -1}, {-1, 1}, {1, 1}};
     unsigned n = 0, k = 0;
@@ -236,9 +255,14 @@ inline void buildFlecks(FleckMesh& m, const float edge[2][2][2][3], const float 
         float t = fleckHash(h + 1u) + (1.0f + static_cast<float>(i % 3u)) * ph;   // three speeds along the beam
         t -= std::floor(t);
         const float flick = fleckHash(h * 31u + step * 7919u);
-        const float energy = 0.6f * (0.35f + 0.65f * flick) * (0.5f + fleckHash(h + 3u));
-        const float lat = (fleckHash(h + 5u) - 0.5f) * 2.0f * kFleckLat * radius, ang = 6.2831853f * fleckHash(h + 6u);
-        const float scale = 0.7f + 0.7f * fleckHash(h + 7u);   // slight size variation
+        float energy = cover * (0.45f + 0.75f * flick) * (0.55f + 0.6f * fleckHash(h + 3u));
+        if (pulse) {
+            const float q = t + ph - std::floor(t + ph), b = (q - 0.75f) / 0.14f;   // the shader's bright segment on a dimmer beam
+            energy *= 0.5f + std::exp(-b * b);
+        }
+        if (fleckHash(h + 9u) < 0.08f) energy *= 0.2f;   // dark slots: thin seams between the lumps, as in the MW5 reference
+        const float lat = (fleckHash(h + 5u) + fleckHash(h + 10u) - 1.0f) * kFleckLat * radius, ang = 6.2831853f * fleckHash(h + 6u);
+        const float scale = 0.6f + 0.9f * fleckHash(h + 7u);   // size variation
         float ctr[3], rgb[3];
         for (int a = 0; a < 3; ++a) {
             ctr[a] = c0[a] + d[a] * (t * len) + (u[a] * std::cos(ang) + w[a] * std::sin(ang)) * lat;

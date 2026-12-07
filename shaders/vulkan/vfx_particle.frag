@@ -95,6 +95,7 @@ const vec3 kBeamTint[4] = vec3[](
 const float kTubeSpan = 2.6;    // = mc2::beam_vfx::kTubeSpan: laser tube ribbons are this many tube radii half-wide (the halo reaches their edge)
 const float kCoreRadius = 0.34; // hot-white core, in tube radii; the saturated sheath fills the rest of the inner beam (r < 1)
 const float kHaloSigma = 1.05;  // halo: gaussian falloff sigma in tube radii
+const float kBodyLevel = 0.6;   // the continuous core runs at this share of its full brightness: the energy grains over it are the lumps
 
 // Broad shimmer waves and the PPC crackle: value noise on (distance along the beam, position across it). The laser pattern scrolls
 // with the sim's beam phase (startUV, carried in the vertex flags), so it travels along the beam with no history and no time uniform:
@@ -110,25 +111,6 @@ float grainNoise(vec2 q, float freq) {
     float a = grainHash(vec2(mod(i.x, w), i.y)), b = grainHash(vec2(mod(i.x + 1.0, w), i.y));
     float c = grainHash(vec2(mod(i.x, w), i.y + 1.0)), d = grainHash(vec2(mod(i.x + 1.0, w), i.y + 1.0));
     return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
-}
-
-// Crisp sparkle grains: one sharp-edged pebble per lattice cell (some cells stay empty; grains vary in size and brightness and
-// keep clear of the cell edges, so neighbours leave a gap). `c` = (along the beam in cells, across in rows of `row` tube radii),
-// `cellsL` cells to a scroll period, `px` = screen px per cell along and per row across: the edge is 0.8 px wide. The lattice
-// closes over one period, so the phase wrapping 1 -> 0 shifts it by exactly its length: the stream travels muzzle to target and
-// never pops.
-const float kGrainRow = 0.5, kGrainWide = 6.0, kGrainMinPx = 3.2, kGrainMean = 0.4, kGrainFloor = 0.4, kGrainGain = 1.5, kGrainHot = 1.2;
-float grainCrisp(vec2 c, float cellsL, vec2 px) {
-    vec2 e = vec2(c.x, c.y + 0.5);
-    vec2 ci = floor(e), cf = fract(e);
-    ci.x = mod(ci.x, cellsL);
-    vec4 h = vec4(grainHash(ci + 0.37), grainHash(ci + 5.13), grainHash(ci + 13.3), grainHash(ci + 9.71));
-    vec2 ext = vec2(0.26 + 0.07 * h.x, 0.26 + 0.07 * h.y);   // half-extents in cells
-    vec2 d = (cf - (0.5 + vec2(h.z - 0.5, h.w - 0.5) * vec2(0.2, 0.1))) / ext;   // unit ellipse, inside the cell
-    float rim = 1.0 + 0.2 * sin(3.0 * atan(d.y, d.x + 1e-6) + 6.2831853 * h.z);   // three lobes: a pebble, not a bead
-    float aa = 0.4 / min(ext.x * px.x, ext.y * px.y);
-    float lit = step(0.08, grainHash(ci + 21.7)) * (0.7 + 0.6 * grainHash(ci + 3.3));
-    return (1.0 - smoothstep(rim - aa, rim + aa, length(d))) * lit;
 }
 
 // Radiance is lost to fog extinction; the beam adds no fog coverage of its own.
@@ -161,15 +143,19 @@ vec4 ppcColor(uint pid) {
     return beamFog(vec4(rgb * f, a * f));
 }
 
-// Energy fleck (profile 7, GameOS/gameos/beam_vfx.h buildFlecks): a round soft HDR spark with its own small glow, white-hot centre
-// in the beam's tint (profile id in the period byte). The vertex shader expanded it camera-facing: v_uv = unit corner.
+// Energy grain (profile 7, GameOS/gameos/beam_vfx.h buildFlecks): a round grain with a hard edge, white-hot over its middle and
+// the beam's tint at the rim (profile id in the period byte), in a small glow of the same tint: the lumps of the MW5 reference.
+// The vertex shader expanded it camera-facing: v_uv = unit corner.
 vec4 fleckColor() {
-    float q = dot(v_uv, v_uv);   // 0 at the centre, 1 at the middle of each quad edge
+    float q = dot(v_uv, v_uv), r = sqrt(q);   // 0 at the centre, 1 at the middle of each quad edge
     uint p = clamp((v_flags >> 24u) & 7u, 0u, 4u);
     vec3 tint = p == 0u ? v_color.rgb : kBeamTint[p - 1u] * v_color.rgb;
-    float core = exp(-q * 24.0), glow = exp(-q * 4.5) * (1.0 - smoothstep(0.6, 1.0, q));
-    vec3 rgb = mix(tint, vec3(1.0), 0.75) * core * 3.0 + tint * glow * 1.1;
-    float a = clamp(core * 0.9 + glow * 0.35, 0.0, 1.0);
+    float aa = 0.75 * fwidth(r);   // the edge stays about one pixel wide at any resolution
+    float disc = 1.0 - smoothstep(0.88 - aa, 0.88 + aa, r);
+    float hot = 1.0 - smoothstep(0.12, 0.6, r);
+    float glow = exp(-q * 2.2) * (1.0 - smoothstep(0.7, 1.0, q));
+    vec3 rgb = mix(tint, vec3(1.0), hot * hot) * disc * 2.6 + tint * glow * 0.5;
+    float a = clamp(disc * 0.85 + glow * 0.15, 0.0, 1.0);
     return beamFog(vec4(rgb * v_color.a, a * v_color.a));
 }
 
@@ -178,32 +164,19 @@ vec4 beamColor() {
     if (pid == 7u) return fleckColor();
     if (pid >= 5u) return ppcColor(pid);
     // One solid round beam (beam_vfx.h buildTube): an opaque inner beam with a hot-white core and a saturated sheath shaded like a
-    // cylinder (dark limb), packed with energy grain, and a wide additive halo of the same colour with a gaussian falloff to zero at
-    // the ribbon edge. r = true distance from the beam axis in inner-beam radii: the ribbon is kTubeSpan radii half-wide face-on and
-    // colour.a is its foreshortening (projected over face-on width), so every ribbon turned around the axis draws the same profile
-    // wherever the depth test keeps it, and the beam has one width and one look from any camera direction. The grain and the broad
-    // shimmer travel along it with the sim's scroll phase (stateless) and the whole beam flickers slightly. Values above 1 are
-    // intended (HDR emission); there is no bloom pass in the Vulkan chain, so the halo is authored here.
+    // cylinder (dark limb), and a wide additive halo of the same colour with a gaussian falloff to zero at the ribbon edge; the
+    // energy grains (profile 7, buildFlecks) are drawn over it and are the beam's body. r = true distance from the beam axis in
+    // inner-beam radii: the ribbon is kTubeSpan radii half-wide face-on and colour.a is its foreshortening (projected over
+    // face-on width), so every ribbon turned around the axis draws the same profile wherever the depth test keeps it, and the
+    // beam has one width and one look from any camera direction. The broad shimmer travels along it with the sim's scroll phase
+    // (stateless) and the whole beam flickers slightly. Values above 1 are intended (HDR emission); there is no bloom pass in
+    // the Vulkan chain, so the halo is authored here.
     const float w = v_color.a;
     float across = fwidth(v_uv.y), rs = (2.0 * v_uv.y - 1.0) * kTubeSpan * w, r = abs(rs), aa = min(kTubeSpan * w * across, 0.45);
     float fade = smoothstep(0.0, 1.5, 1.0 / max(across, 1e-6));   // a ribbon under ~1.5 px wide fades instead of sparkling
+    // The body is one smooth, dim line: the sparkle is the energy grains (profile 7 quads over it), nothing is patterned here.
     float period = float(max((v_flags >> 24u) & 255u, 1u));
     float phase = float((v_flags >> 16u) & 255u) * (1.0 / 256.0);
-    // Crisp energy grains over the whole body. The lattice is 16 << code cells to a period (about one tube radius each), split
-    // or coarsened by powers of two along the beam so a cell keeps kGrainMinPx on screen instead of dropping under the pixel.
-    // A beam a few px wide is one row of grains that span it whole; a wide one is a band of kGrainRow radii rows with grains
-    // about as long as they are tall. Under ~1 px per cell the grains fade to their mean; the dim body under them keeps the line.
-    float cells = float(16u << ((v_flags >> 10u) & 3u));
-    // fwidth(v_uv.x) is world units per px along the beam, fwidth(v_uv.y) uv per px across the ribbon: invert both for screen px.
-    float basePx = period / (max(fwidth(v_uv.x), 1e-6) * cells);                       // screen px per lattice cell along the beam
-    float pxRadius = 1.0 / (2.0 * kTubeSpan * max(w, 1e-3) * max(across, 1e-6));      // screen px per tube radius
-    float band = smoothstep(6.0, 10.0, pxRadius), row = max(kGrainRow, kGrainMinPx / max(pxRadius, 1e-3));
-    float target = max(kGrainMinPx, 0.8 * band * row * pxRadius);
-    float cellsL = cells / exp2(clamp(ceil(log2(target / basePx)), -1.0, log2(cells)));
-    float bead = v_uv.x / period * cellsL - phase * cellsL, cellPx = basePx * cells / cellsL;
-    float crisp = mix(grainCrisp(vec2(bead, rs / kGrainWide), cellsL, vec2(cellPx, kGrainWide * pxRadius)),
-        grainCrisp(vec2(bead, rs / row), cellsL, vec2(cellPx, row * pxRadius)), band);
-    float resolved = 1.0 - smoothstep(0.5, 0.95, 1.0 / max(cellPx, 1e-4));
     // Energy shimmer: broad soft brightness waves travel along the beam with the sim's scroll phase (stateless, wraps seamlessly).
     // Deliberately low in frequency; under ~2 px per cell the pattern fades to its mean instead of sparkling.
     float along = v_uv.x / period * kGrainCells - phase * kGrainWrap;
@@ -221,14 +194,10 @@ vec4 beamColor() {
     float body = 1.0 - smoothstep(1.0 - aa, 1.0 + aa, r);
     vec3 tint = kBeamTint[clamp(pid, 1u, 4u) - 1u] * v_color.rgb;
     vec3 sheath = tint * (0.3 + 0.65 * cyl + 0.4 * exp(-(r * r) / 0.5)) * surge * (0.88 + 0.24 * nz);
-    // The grains carry the body's brightness and the halo's; between them both stay dim, so the beam reads as one line of
-    // separate grains with small gaps. Each grain is white-hot at the centre and takes the weapon colour toward the edge. The
-    // halo outside the beam is untouched.
-    float grain = kGrainFloor + kGrainGain * mix(kGrainMean, crisp, resolved);
-    vec3 col = (sheath * (1.0 - core) + mix(vec3(1.0), tint, 0.12) * 0.7 * core) * grain
-        + kGrainHot * (surge * crisp * resolved * exp(-(r * r) / 0.45));
+    // Dim under the grains so they read as the lumps over it; the halo outside the beam is untouched.
+    vec3 col = (sheath * (1.0 - core) + mix(vec3(1.0), tint, 0.12) * 0.7 * core) * kBodyLevel;
     float halo = exp(-(r * r) / (kHaloSigma * kHaloSigma)) * (1.0 - smoothstep(0.7 * kTubeSpan, kTubeSpan, r));
-    vec3 add = tint * halo * surge * (1.0 + 0.5 * nz) * mix(1.0, grain, body);
+    vec3 add = tint * halo * surge * (1.0 + 0.5 * nz) * mix(1.0, kBodyLevel, body);
     return beamFog(vec4((col * body + add) * fade * flick, body * fade));
 }
 
