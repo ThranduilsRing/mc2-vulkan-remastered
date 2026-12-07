@@ -49,12 +49,12 @@ inline uint32_t vertexFlags(int blendWord) {
 inline constexpr float kMinBeamPx = 8.0f;   // thinnest ribbon cross-section on screen: the bright core stays above ~1 px
 inline constexpr unsigned kSections = 4, kVerts = 16, kIndices = 36;
 
-// Candidate look tube (MC2_BEAM_DEV bit 2): the beam's two flat ribbons give way to one solid round tube. kTubeRibbons diameter
+// Candidate look tube (MC2_BEAM_DEV bit 2): the beam's two flat ribbons give way to one solid round beam. kTubeRibbons diameter
 // ribbons, evenly turned around the axis (the PPC tube's construction, ppc_arcs.h), leave no flat side from any camera direction;
 // each is kTubeSpan tube radii half-wide and is shaded in vfx_particle.frag (opaque hot-white core and coloured sheath, additive halo).
 inline constexpr unsigned kTubeRibbons = 4;
 inline constexpr float kTubeSpan = 2.6f;      // must equal kTubeSpan in vfx_particle.frag (the halo fades to zero at the ribbon edge)
-inline constexpr float kTubeRadius = 2.0f;    // tube radius in beam half-widths
+inline constexpr float kTubeRadius = 1.25f;   // inner-beam radius in beam half-widths (its diameter is 1.25x the stock beam)
 inline constexpr unsigned kTubeVerts = kTubeRibbons * kSections * 2, kTubeIndices = kTubeRibbons * 18;
 struct Tube {
     float position[kTubeVerts][3];
@@ -167,8 +167,9 @@ inline bool beamFrame(float c0[3], float c1[3], float d[3], float u[3], float w[
     return true;
 }
 
-// Candidate-look tube, `radius` world units. The muzzle end is hard (the flash covers it); the far end tapers to the axis over one
-// tube radius. Colours are the 0..1 tints (start, end); colour.a is 1 until the bridge shares out each cross-section (tubeShares).
+// Candidate-look tube, `radius` world units: the opaque inner beam is one radius; each ribbon is kTubeSpan radii half-wide and the
+// shader draws the halo out to its edge. The muzzle end is hard (the flash covers it); the far end tapers to the axis over one tube
+// radius. Colours are the 0..1 tints (start, end); colour.a is 1 until the bridge marks each ribbon's foreshortening (tubeForeshorten).
 inline void buildTube(Tube& t, const float edge[2][2][2][3], const float startRgb[3], const float endRgb[3], float radius) {
     t.numVerts = t.numIndices = 0;
     float c0[3], c1[3], d[3], u[3], w[3], len;
@@ -184,7 +185,7 @@ inline void buildTube(Tube& t, const float edge[2][2][2][3], const float startRg
         for (unsigned s = 0; s < kSections; ++s)
             for (unsigned e = 0; e < 2; ++e, ++n) {
                 for (int a = 0; a < 3; ++a) {
-                    t.position[n][a] = c0[a] + d[a] * at[s] + side[a] * radius * taper[s] * (e ? 1.0f : -1.0f);
+                    t.position[n][a] = c0[a] + d[a] * at[s] + side[a] * radius * kTubeSpan * taper[s] * (e ? 1.0f : -1.0f);
                     t.color[n][a] = startRgb[a] + (endRgb[a] - startRgb[a]) * (at[s] / len);
                 }
                 t.color[n][3] = 1.0f;
@@ -203,19 +204,23 @@ inline void buildTube(Tube& t, const float edge[2][2][2][3], const float startRg
     t.numIndices = k;
 }
 
-// Candidate-look tube, before the island's axis swizzle: the ribbons of each cross-section share it by squared projected width
-// (`position` = the record's MC2 world positions; `mvp` and the viewport as in clampSection), so the set crossed around the axis
-// composes as one tube of one brightness from any camera direction: colour.a becomes the ribbon's share, summing to 1 per section.
-inline void tubeShares(float* share, const float* position, unsigned numVerts, const float* mvp, float widthPx, float heightPx) {
+// Candidate-look tube, before the island's axis swizzle: each cross-section's colour.a becomes its ribbon's foreshortening, the
+// projected width of the cross-section over the width it has face-on (1 face-on, 0 edge-on). The ribbons are evenly turned around the
+// axis, so their squared projected widths sum to a constant and no camera data is needed (`position` = the record's MC2 world
+// positions; `mvp` and the viewport as in clampSection). The ribbons depth-test against each other, so one of them survives per
+// pixel; the shader places every ribbon's profile by the true distance from the axis and the beam keeps one width from any view.
+inline void tubeForeshorten(float* out, const float* position, unsigned numVerts, const float* mvp, float widthPx, float heightPx) {
+    static_assert(kTubeRibbons % 2 == 0);
     if (numVerts != kTubeVerts) return;
     for (unsigned s = 0; s < kSections; ++s) {
         float norm = 0;
         for (unsigned r = 0; r < kTubeRibbons; ++r) {
             const unsigned i = r * kSections + s;
-            share[i] = std::max(0.0f, sectionPx(position + i * 6, position + i * 6 + 3, mvp, widthPx, heightPx));
-            norm += share[i] * share[i];
+            out[i] = std::max(0.0f, sectionPx(position + i * 6, position + i * 6 + 3, mvp, widthPx, heightPx));
+            norm += out[i] * out[i];
         }
-        for (unsigned r = 0; r < kTubeRibbons; ++r) share[r * kSections + s] = norm > 1e-8f ? share[r * kSections + s] * share[r * kSections + s] / norm : 1.0f / kTubeRibbons;
+        norm = std::sqrt(2.0f * norm / static_cast<float>(kTubeRibbons));
+        for (unsigned r = 0; r < kTubeRibbons; ++r) out[r * kSections + s] = norm > 1e-6f ? std::clamp(out[r * kSections + s] / norm, 0.0f, 1.0f) : 1.0f;
     }
 }
 
@@ -227,7 +232,7 @@ inline void tubeShares(float* share, const float* position, unsigned numVerts, c
 // world half-size and the beam profile ride in `payload`. `radius` is the tube radius.
 inline constexpr unsigned kMaxFlecks = 128, kFleckVerts = kMaxFlecks * 4, kFleckIndices = kMaxFlecks * 6;
 inline constexpr float kFleckSize = 0.55f;  // quad half-size in tube radii
-inline constexpr float kFleckLat = 0.85f;   // sparks sit within this many tube radii of the axis (inside the inner beam)
+inline constexpr float kFleckLat = 1.25f;   // sparks straddle the inner beam's edge, this many radii from the axis at most
 struct FleckMesh {
     float position[kFleckVerts][3];
     float color[kFleckVerts][4];

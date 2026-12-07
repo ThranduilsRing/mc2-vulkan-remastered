@@ -186,14 +186,15 @@ vec4 beamColor() {
     } else {
         // Candidate look (MC2_BEAM_DEV look bit, flag bit 11): one solid round beam (beam_vfx.h buildTube) instead of the flat sprite
         // ribbon: an opaque inner beam with a hot-white core and a saturated sheath shaded like a cylinder (dark limb), and a wide
-        // additive halo of the same colour with a gaussian falloff to zero at the ribbon edge. r = distance from the beam axis in
-        // tube radii (the ribbon is kTubeSpan radii half-wide); colour.a is this ribbon's share of the cross-section, width-weighted
-        // by the bridge so the shares sum to 1, and the coverage compounds over the ribbons turned around the axis, so the inner
-        // beam is one tube of one brightness and width from any camera direction. A fine energy shimmer travels along it with the
-        // sim's scroll phase (stateless) and the whole beam flickers slightly. Values above 1 are intended (HDR emission); there is
-        // no bloom pass in the Vulkan chain, so the halo is authored here.
+        // additive halo of the same colour with a gaussian falloff to zero at the ribbon edge. r = true distance from the beam axis
+        // in inner-beam radii: the ribbon is kTubeSpan radii half-wide face-on and colour.a is its foreshortening (projected over
+        // face-on width), so every ribbon turned around the axis draws the same profile wherever the depth test keeps it, and the
+        // beam has one width and one look from any camera direction. A fine energy shimmer travels along it with the sim's scroll
+        // phase (stateless) and the whole beam flickers slightly. Values above 1 are intended (HDR emission); there is no bloom
+        // pass in the Vulkan chain, so the halo is authored here.
         const float w = v_color.a;
-        float r = abs(2.0 * v_uv.y - 1.0) * kTubeSpan, aa = min(kTubeSpan * fwidth(v_uv.y), 0.45);
+        float across = fwidth(v_uv.y), r = abs(2.0 * v_uv.y - 1.0) * kTubeSpan * w, aa = min(kTubeSpan * w * across, 0.45);
+        float fade = smoothstep(0.0, 1.5, 1.0 / max(across, 1e-6));   // a ribbon under ~1.5 px wide fades instead of sparkling
         float period = float(max((v_flags >> 24u) & 255u, 1u));
         float phase = float((v_flags >> 16u) & 255u) * (1.0 / 256.0);
         float along = v_uv.x / period * kGrainCells - phase * kGrainWrap;
@@ -214,8 +215,7 @@ vec4 beamColor() {
         vec3 col = sheath * (1.0 - core) + mix(vec3(1.0), tint, 0.12) * 1.1 * core;
         float halo = exp(-(r * r) / (kHaloSigma * kHaloSigma)) * (1.0 - smoothstep(0.7 * kTubeSpan, kTubeSpan, r));
         vec3 add = tint * halo * surge * (0.9 + 0.7 * nz);
-        float cov = 1.0 - exp2(clamp(4.0 * w, 0.0, 1.0) * log2(max(1.0 - body, 1e-4)));
-        c = vec4((col * body + add) * w * flick, cov);
+        c = vec4((col * body + add) * fade * flick, body * fade);
     }
     return beamFog(c);
 }
