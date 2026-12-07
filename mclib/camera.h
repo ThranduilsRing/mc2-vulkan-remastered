@@ -1758,13 +1758,14 @@ class Camera
 			newScaleFactor = 1.0f - ((cameraAltitude - AltitudeMinimum) / testMax);
 		}
 		
-		// A scripted SetCameraRotation (the ABL cut). setRotation keeps writing the altitude the capture and editor restores
-		// rely on; the cut then opens on the altitude it holds (mc2cam::scriptedAltitude). Runs after the scripted setPosition.
+		// A scripted SetCameraRotation. setRotation keeps writing the altitude the capture and editor restores rely on. Inside a
+		// movie a set that moves the view is a cut and opens on the altitude it holds (mc2cam::scriptedAltitude); the pose that
+		// opens the movie is set before SetMovieMode runs and is not a cut (a script may re-apply it as a held shot).
 		void setScriptedRotation (glm::vec3 rot)
 		{
 			setRotation(rot);
 			cameraAltitude = mc2cam::scriptedAltitude(cameraAltitude, cameraAltitudeDesired, altitudeVelocity,
-				{position.x, position.y, projectionAngle, cameraRotation}, viewedPose);
+				{position.x, position.y, projectionAngle, cameraRotation}, viewedPose, inMovieMode);
 		}
 
 		// VK-FIRST-BOOKMARK-POSE-1 (ported for CAMERA-PARK-1): neutralize every
