@@ -10,7 +10,6 @@
 #include "tacticaloverview.h"
 #include "appearance_rng.h"
 #include "Gates/gate.h"
-#include "order_feedback.h"
 #include "mc2fmt.h"
 #include "../GameOS/gameos/diagnostic_trace.h"
 #include "gos_profiler.h"
@@ -18,12 +17,6 @@
 // MC2_GPU_CULL_LIFECYCLE=1 routes AI canBeSeen() combat gates to GPU-lagged visibility (same env var as objmgr.cpp).
 // Read at static-init like the other readers, before any in-main env application.
 static const bool s_gpuCullLifecycle = false;
-
-// Length of the pilot bar under a mech's health bar; negative when the mech has no pilot to show.
-static float pilotBarStatus (BattleMech* mech)
-{
-	return mech->getPilot() ? mc2::feedback::pilotBar(mech->getPilot()->getWounds()) : -1.0f;
-}
 
 
 constexpr int GestureGoalFallenBackward = 8;
@@ -702,7 +695,6 @@ void BattleMech::applyAppearancePush (void)
 
 	appearance->setBarColor(color);
 	appearance->setBarStatus(barStatus);
-	appearance->setPilotStatus(pilotBarStatus(this));
 }
 
 // G7b K3: the old render() split at the render extract. Contact status, team, effectiveness, tonnage, isOnGui and the
@@ -755,7 +747,6 @@ void BattleMech::extractRenderView (mc2::render_view::RenderView& view)
 			view.mode = Mode::Full;
 			view.barColor = color;
 			view.barStatus = getTotalEffectiveness();
-		view.pilotStatus = pilotBarStatus(this);
 			view.nameId = displayDescID;
 		}
 		else if ((cStat == CONTACT_SENSOR_QUALITY_1) || (cStat == CONTACT_SENSOR_QUALITY_2))
@@ -792,7 +783,6 @@ void BattleMech::extractRenderView (mc2::render_view::RenderView& view)
 		view.mode = Mode::Own;
 		view.barColor = color;
 		view.barStatus = getTotalEffectiveness();
-		view.pilotStatus = pilotBarStatus(this);
 		view.nameId = displayDescID;
 		if (attackRange == FIRERANGE_CURRENT && !isDisabled())
 			view.flags |= mc2::render_view::FireIcon;
@@ -813,7 +803,6 @@ void BattleMech::renderView (const mc2::render_view::RenderView& view)
 		case Mode::Full:
 			appearance->setBarColor(view.barColor);
 			appearance->setBarStatus(view.barStatus);
-			appearance->setPilotStatus(view.pilotStatus);
 			appearance->setObjectNameId(view.nameId);
 			appearance->setVisibility(true,true);
 			appearance->render();
@@ -844,7 +833,6 @@ void BattleMech::renderView (const mc2::render_view::RenderView& view)
 		{
 			appearance->setBarColor(view.barColor);
 			appearance->setBarStatus(view.barStatus);
-			appearance->setPilotStatus(view.pilotStatus);
 			appearance->setObjectNameId(view.nameId);
 			appearance->setVisibility(true,true);
 			appearance->setSensorLevel(0);
