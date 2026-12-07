@@ -1169,7 +1169,7 @@ void updateCamera(GameCamera& cam) {
 		const std::vector<camera::Blocker> blockers = chaseBlockers(rig.slot, wupm);
 		const camera::Vec3 toEye = camera::sub(rig.eye, rig.slot);
 		const float nominal = camera::len(toEye);
-		g.camArm = camera::springArm(rig.slot, camera::mul(toEye, 1.0f / nominal), nominal, camera::kMinEyeDistanceM, camera::kEyeMarginM, blockers.data(), static_cast<int>(blockers.size()));
+		g.camArm = camera::springArm(rig.slot, camera::mul(toEye, 1.0f / nominal), nominal, camera::kMinEyeDistanceM, camera::kEyeMarginM, blockers);
 		{   // proof trace: the blockers the arm meets here and where the line enters them, once per new place
 			static camera::Vec3 s_loggedSlot{1.0e9f, 0.0f, 0.0f};
 			if (std::fabs(rig.slot.x - s_loggedSlot.x) > 30.0f || std::fabs(rig.slot.y - s_loggedSlot.y) > 30.0f) {
