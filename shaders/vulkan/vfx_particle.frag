@@ -114,10 +114,10 @@ float grainNoise(vec2 q, float freq) {
 
 // Crisp sparkle grains: one sharp-edged pebble per lattice cell (some cells stay empty; grains vary in size and brightness and
 // keep clear of the cell edges, so neighbours leave a gap). `c` = (along the beam in cells, across in rows of `row` tube radii),
-// `cellsL` cells to a scroll period, `px` = screen px per cell along and per row across: the edge is half a pixel wide. The
-// lattice closes over one period, so the phase wrapping 1 -> 0 shifts it by exactly its length: the stream travels muzzle to
-// target and never pops.
-const float kGrainRow = 0.75, kGrainMinPx = 3.2, kGrainMean = 0.26, kGrainFloor = 0.4, kGrainGain = 1.8;
+// `cellsL` cells to a scroll period, `px` = screen px per cell along and per row across: the edge is 0.8 px wide. The lattice
+// closes over one period, so the phase wrapping 1 -> 0 shifts it by exactly its length: the stream travels muzzle to target and
+// never pops.
+const float kGrainRow = 0.75, kGrainWide = 6.0, kGrainMinPx = 3.2, kGrainMean = 0.54, kGrainFloor = 0.4, kGrainGain = 1.5;
 float grainCrisp(vec2 c, float cellsL, vec2 px) {
     vec2 e = vec2(c.x, c.y + 0.5);
     vec2 ci = floor(e), cf = fract(e);
@@ -126,7 +126,7 @@ float grainCrisp(vec2 c, float cellsL, vec2 px) {
     vec2 ext = vec2(0.26 + 0.07 * h.x, 0.26 + 0.07 * h.y);   // half-extents in cells
     vec2 d = (cf - (0.5 + vec2(h.z - 0.5, h.w - 0.5) * vec2(0.2, 0.1))) / ext;   // unit ellipse, inside the cell
     float rim = 1.0 + 0.2 * sin(3.0 * atan(d.y, d.x + 1e-6) + 6.2831853 * h.z);   // three lobes: a pebble, not a bead
-    float aa = 0.5 / min(ext.x * px.x, ext.y * px.y);
+    float aa = 0.4 / min(ext.x * px.x, ext.y * px.y);
     float lit = step(0.08, grainHash(ci + 21.7)) * (0.7 + 0.6 * grainHash(ci + 3.3));
     return (1.0 - smoothstep(rim - aa, rim + aa, length(d))) * lit;
 }
@@ -191,15 +191,15 @@ vec4 beamColor() {
     float phase = float((v_flags >> 16u) & 255u) * (1.0 / 256.0);
     // Crisp energy grains over the whole body, hottest in the core. The lattice is 16 << code cells to a period (about one tube
     // radius each), coarsened by a power of two along the beam so a cell keeps kGrainMinPx on screen instead of dropping under
-    // the pixel, and rows of `row` tube radii: a thin beam is one row of grains wide, a wide one a band. Under ~1 px per cell the
-    // grains fade to their mean; the dim body under them keeps the line.
+    // the pixel. A beam a few px wide is one row of grains that span it whole; a wide one is a band of kGrainRow radii rows.
+    // Under ~1 px per cell the grains fade to their mean; the dim body under them keeps the line.
     float cells = float(16u << ((v_flags >> 10u) & 3u));
-    float perPx = fwidth(v_uv.x) / period;
+    float perPx = fwidth(v_uv.x) / period, pxRadius = across * kTubeSpan * w;   // screen px per scroll period, per tube radius
     float cellsL = cells / exp2(clamp(ceil(log2(kGrainMinPx / max(perPx * cells, 1e-6))), 0.0, log2(cells)));
-    float row = max(kGrainRow, 4.6 / max(across * kTubeSpan * w, 1e-4));
-    vec2 px = vec2(perPx * cellsL, row * across * kTubeSpan * w);
-    float speck = mix(kGrainMean, grainCrisp(vec2(v_uv.x / period * cellsL - phase * cellsL, rs / row), cellsL, px),
-        1.0 - smoothstep(0.5, 0.95, 1.0 / max(px.x, 1e-4)));
+    float bead = v_uv.x / period * cellsL - phase * cellsL, cellPx = perPx * cellsL;
+    float speck = mix(grainCrisp(vec2(bead, rs / kGrainWide), cellsL, vec2(cellPx, kGrainWide * pxRadius)),
+        grainCrisp(vec2(bead, rs / kGrainRow), cellsL, vec2(cellPx, kGrainRow * pxRadius)), smoothstep(6.0, 10.0, pxRadius));
+    speck = mix(kGrainMean, speck, 1.0 - smoothstep(0.5, 0.95, 1.0 / max(cellPx, 1e-4)));
     // Energy shimmer: broad soft brightness waves travel along the beam with the sim's scroll phase (stateless, wraps seamlessly).
     // Deliberately low in frequency; under ~2 px per cell the pattern fades to its mean instead of sparkling.
     float along = v_uv.x / period * kGrainCells - phase * kGrainWrap;
@@ -217,11 +217,12 @@ vec4 beamColor() {
     float body = 1.0 - smoothstep(1.0 - aa, 1.0 + aa, r);
     vec3 tint = kBeamTint[clamp(pid, 1u, 4u) - 1u] * v_color.rgb;
     vec3 sheath = tint * (0.3 + 0.65 * cyl + 0.4 * exp(-(r * r) / 0.5)) * surge * (0.88 + 0.24 * nz);
-    // The grains carry the body's brightness (white-hot core, coloured sheath); between them the same profile stays dim, so the
-    // beam reads as one line of separate bright grains with small gaps.
-    vec3 col = (sheath * (1.0 - core) + mix(vec3(1.0), tint, 0.12) * 0.7 * core) * (kGrainFloor + kGrainGain * speck);
+    // The grains carry the body's brightness (white-hot core, coloured sheath) and the halo's; between them both stay dim, so
+    // the beam reads as one line of separate bright grains with small gaps. The halo outside the beam is untouched.
+    float grain = kGrainFloor + kGrainGain * speck;
+    vec3 col = (sheath * (1.0 - core) + mix(vec3(1.0), tint, 0.12) * 0.7 * core) * grain;
     float halo = exp(-(r * r) / (kHaloSigma * kHaloSigma)) * (1.0 - smoothstep(0.7 * kTubeSpan, kTubeSpan, r));
-    vec3 add = tint * halo * surge * (1.0 + 0.5 * nz);
+    vec3 add = tint * halo * surge * (1.0 + 0.5 * nz) * mix(1.0, grain, body);
     return beamFog(vec4((col * body + add) * fade * flick, body * fade));
 }
 
