@@ -151,26 +151,34 @@ inline float raySphereHit(const float eye[3], const float dir[3], const float c[
 	return th > 0.0f ? th : -1.0f;
 }
 
-// Missile lock (LRM family, Streak SRM): the reticle held on a detected, in-range target for kLockDwellTicks acquires it; it persists while that
-// target stays detected, in range and within kLockKeepDeg of the reticle ray, else it drops and acquisition starts over.
+// Missile lock (LRM family, Streak SRM): a detected, in-range target inside kLockAcquireDeg of the reticle ray (or struck by
+// it) held for kLockDwellTicks acquires; off the target the dwell fades instead of resetting. A lock holds while its target stays
+// within kLockHoldDeg of the ray, wider than the acquire cone, and survives kLockGraceTicks off target (reticle pushed off, a
+// moment undetected, briefly out of range) before it drops; a destroyed target drops it at once.
 // WHAT: a pure per-sim-tick state machine. WHY: replays must reproduce the lock from sim state alone (it is not journaled), and the rule is tunable in one place.
-constexpr int kLockDwellTicks = 15;       // 0.5 s at the 30 Hz sim
-constexpr float kLockKeepDeg = 5.0f;
-struct MissileLock { std::uint32_t id = 0; int dwell = 0; bool locked = false; };
+constexpr int kLockDwellTicks = 15;       // 0.5 s at the 30 Hz sim (the owner's number)
+constexpr int kLockDwellDecay = 1;        // ticks of dwell progress lost per tick without a target
+constexpr float kLockAcquireDeg = 3.0f;   // a detected, in-range target this close to the reticle ray starts the dwell
+constexpr float kLockHoldDeg = 10.0f;     // the lock is kept while the target stays this close to the ray
+constexpr int kLockGraceTicks = 23;       // 0.75 s outside the hold cone before a lock drops
+struct MissileLock { std::uint32_t id = 0; int dwell = 0; bool locked = false; int grace = 0; };
 struct LockSample {
-	std::uint32_t reticleId = 0;       // detected target the reticle ray strikes and the missiles can reach (0 = none)
-	bool heldValid = false;            // the locked target still exists, detected and in range
+	std::uint32_t reticleId = 0;       // detected, in-range target the reticle ray strikes or that sits inside the acquire cone (0 = none)
+	bool targetExists = false;         // the lock's target still exists and is not destroyed
+	bool heldValid = false;            // the locked target is detected and in range
 	float heldAngleDeg = 0.0f;         // angle between the reticle ray and the direction to the locked target
 };
 inline MissileLock lockStep(MissileLock s, const LockSample& in) {
 	if (s.locked) {
-		if (in.heldValid && in.heldAngleDeg <= kLockKeepDeg) return s;
-		s = MissileLock{};   // dropped: acquisition restarts from the next tick
+		if (!in.targetExists) return MissileLock{};
+		if (in.heldValid && in.heldAngleDeg <= kLockHoldDeg) { s.grace = 0; return s; }
+		if (++s.grace > kLockGraceTicks) return MissileLock{};   // dropped: acquisition restarts from the next tick
 		return s;
 	}
-	if (in.reticleId == 0) return MissileLock{};
+	if (in.reticleId == 0) { s.dwell = std::max(0, s.dwell - kLockDwellDecay); return s; }
 	if (s.id != in.reticleId) { s.id = in.reticleId; s.dwell = 0; }
-	if (++s.dwell >= kLockDwellTicks) s.locked = true;
+	s.dwell = std::min(s.dwell + 1, kLockDwellTicks);
+	if (s.dwell >= kLockDwellTicks) { s.locked = true; s.grace = 0; }
 	return s;
 }
 

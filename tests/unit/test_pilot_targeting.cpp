@@ -142,27 +142,37 @@ TEST_CASE("pilot aim ray hits the nearest sphere, so a building in front of an e
 	CHECK(raySphereHit(eye, dir, behind, 20.0f) < 0.0f);     // behind the eye
 }
 
-TEST_CASE("missile lock: dwell on the reticle target, keep within the cone, drop otherwise") {
-	MissileLock s; LockSample on; on.reticleId = 7; on.heldValid = true;
+TEST_CASE("missile lock: dwell on the reticle target, hold in the wide cone, survive a grace period, drop when destroyed") {
+	MissileLock s; LockSample on; on.reticleId = 7; on.targetExists = true; on.heldValid = true;
 	for (int i = 0; i < kLockDwellTicks - 1; ++i) { s = lockStep(s, on); CHECK_FALSE(s.locked); }
 	s = lockStep(s, on);
 	CHECK(s.locked); CHECK(s.id == 7u);
-	on.reticleId = 0; on.heldAngleDeg = 4.9f;               // reticle wandered, still inside the cone
+	on.reticleId = 0; on.heldAngleDeg = 9.9f;               // reticle wandered: still inside the hold cone, which is wider than the acquire cone
 	CHECK(lockStep(s, on).locked);
-	on.heldAngleDeg = 5.5f;                                  // outside the cone: dropped
+	CHECK(kLockHoldDeg > kLockAcquireDeg);
+	on.heldAngleDeg = 14.0f;                                  // outside the cone: kept through the grace period, then dropped
+	for (int i = 0; i < kLockGraceTicks; ++i) { s = lockStep(s, on); CHECK(s.locked); }
 	CHECK_FALSE(lockStep(s, on).locked);
-	on.heldAngleDeg = 0.0f; on.heldValid = false;            // lost detection / out of range: dropped
-	CHECK(lockStep(s, on).id == 0u);
+	s = MissileLock{}; s.locked = true; s.id = 7u;           // back on target inside the grace period: the lock holds and the grace starts over
+	on.heldAngleDeg = 30.0f;
+	for (int i = 0; i < kLockGraceTicks - 2; ++i) s = lockStep(s, on);
+	on.heldAngleDeg = 0.0f; s = lockStep(s, on);
+	CHECK(s.locked); CHECK(s.grace == 0);
+	s = MissileLock{}; s.locked = true; s.id = 7u; on.heldValid = false;   // undetected / out of range: the same grace, then dropped
+	for (int i = 0; i < kLockGraceTicks; ++i) s = lockStep(s, on);
+	CHECK_FALSE(lockStep(s, on).locked);
+	s = MissileLock{}; s.locked = true; s.id = 7u; on.heldValid = true; on.targetExists = false;
+	CHECK(lockStep(s, on).id == 0u);                         // destroyed: dropped at once
 }
 
-TEST_CASE("missile lock: leaving the target resets the dwell, a new target restarts it") {
+TEST_CASE("missile lock: leaving the target fades the dwell, a new target restarts it") {
 	MissileLock s; LockSample a; a.reticleId = 3;
 	for (int i = 0; i < 10; ++i) s = lockStep(s, a);
 	a.reticleId = 0; s = lockStep(s, a);
-	CHECK(s.dwell == 0);
+	CHECK(s.dwell == 10 - kLockDwellDecay);                 // a slip costs its ticks of progress, not the whole dwell
 	a.reticleId = 3;
-	for (int i = 0; i < kLockDwellTicks - 1; ++i) s = lockStep(s, a);
-	CHECK_FALSE(s.locked);
-	a.reticleId = 4; s = lockStep(s, a);
+	for (int i = 0; i < kLockDwellTicks - 9; ++i) s = lockStep(s, a);
+	CHECK(s.locked);
+	s = MissileLock{}; a.reticleId = 4; s = lockStep(s, a);
 	CHECK(s.id == 4u); CHECK(s.dwell == 1);
 }
