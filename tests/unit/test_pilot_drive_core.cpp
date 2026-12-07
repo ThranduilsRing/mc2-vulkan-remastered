@@ -57,7 +57,7 @@ TEST_CASE("pilot pivot: the presented torso heading stays on the aim while the l
 		if (a < 1.0f) CHECK((legs - 4.0f) != doctest::Approx(10.0f));   // the tick's own twist on the blended legs: off by (1 - a) * 4
 	}
 	CHECK(angleDeltaDeg(170.0f, -170.0f) == doctest::Approx(-20.0f));
-	CHECK(lerpAngleDeg(350.0f, 10.0f, 0.5f) == doctest::Approx(0.0f));
+	CHECK(lerpAngleDeg(350.0f, 10.0f, 0.5f) == doctest::Approx(360.0f));   // 20 deg the short way round; not normalized, callers sum it
 }
 
 TEST_CASE("presentation blends a reversed clip downward and never across its loop wrap") {
