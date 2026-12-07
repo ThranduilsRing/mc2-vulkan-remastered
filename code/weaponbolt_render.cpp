@@ -378,7 +378,7 @@ void WeaponBolt::drawPacket (const mc2::render_view::FxPacket& view, const mc2::
 							const glm::vec3 tail = rockets[r].pos - rockets[r].dir * (len * 0.5f);
 							const float flicker = (0.85f + 0.3f * mm::hash01(in.seed * 977u + rockets[r].index * 3u));
 							streak(tail, rockets[r].dir, 2.4f * len, 0.5f * d, orange * flicker, 1.6f);
-							streak(tail, rockets[r].dir, 1.4f * len, 0.25f * d, hot * flicker, 1.2f);
+							streak(tail, rockets[r].dir, 1.6f * len, 0.3f * d, hot * flicker, 1.2f);
 							glowDisc(tail, 0.26f * d, 0.62f * d, hot * flicker, orange * flicker);
 							const float a = rockets[r].age;
 							if (a < 0.09f)
@@ -448,7 +448,7 @@ void WeaponBolt::drawPacket (const mc2::render_view::FxPacket& view, const mc2::
 						for (int s = 0; s < kSeg; ++s)
 						{
 							const glm::vec3 col = shade(kPuffXY[s][0] * l.x + kPuffXY[s][1] * l.y);
-							const float lump = 1.0f + 0.22f * (2.0f * mm::hash01(p.id * 31u + static_cast<unsigned>(s)) - 1.0f);
+							const float lump = 1.0f + 0.3f * (2.0f * mm::hash01(p.id * 31u + static_cast<unsigned>(s)) - 1.0f);
 							const unsigned short cur = addVertex(c + (right * kPuffXY[s][0] + upv * kPuffXY[s][1]) * (radius * lump), col.x, col.y, col.z, 0.0f);
 							if (s == 0) first = cur; else tri(centre, prev, cur);
 							prev = cur;
