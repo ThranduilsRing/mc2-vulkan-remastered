@@ -110,3 +110,13 @@ TEST_CASE("pilot blockers: upright cylinders (trunks, canopies) are entered exac
 	const camera::Blocker trunk{{0.0f, 20.0f, 0.0f}, 1.0f, 12.0f};
 	CHECK(camera::entryDistance(a, {0.0f, 1.0f, 0.0f}, trunk) == doctest::Approx(19.0f));
 }
+
+TEST_CASE("pilot foliage fade: a crown on the eye-to-mech line is hit, one beside it or behind the eye is not") {
+	const camera::Crown crown{{0.0f, 10.0f, 0.0f}, 4.0f, 6.0f, 14.0f};   // a tree 10 m north of the origin, crown 6..14 m high
+	CHECK(camera::segmentTouchesCrown({0.0f, 30.0f, 10.0f}, {0.0f, 0.0f, 6.0f}, crown, 0.5f));      // eye behind the tree, mech in front of it: line goes through the crown
+	CHECK(camera::segmentTouchesCrown({0.0f, 10.0f, 9.0f}, {0.0f, 10.0f, 9.0f}, crown, 0.5f));      // the eye itself inside the crown
+	CHECK(camera::segmentTouchesCrown({20.0f, 10.0f, 9.0f}, {2.0f, 10.0f, 9.0f}, crown, 0.5f));     // mech standing inside the crown, eye outside
+	CHECK_FALSE(camera::segmentTouchesCrown({0.0f, 30.0f, 10.0f}, {0.0f, 20.0f, 6.0f}, crown, 0.5f));  // the line ends before the tree
+	CHECK_FALSE(camera::segmentTouchesCrown({20.0f, 30.0f, 10.0f}, {20.0f, 0.0f, 6.0f}, crown, 0.5f)); // passes 20 m to the side
+	CHECK_FALSE(camera::segmentTouchesCrown({0.0f, 30.0f, 3.0f}, {0.0f, 0.0f, 3.0f}, crown, 0.5f));   // runs under the crown, through the trunk height only
+}
