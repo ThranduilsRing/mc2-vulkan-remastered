@@ -160,16 +160,19 @@ void mc2InfantryWatchTick() {
     const long homeCmdr = Commander::home ? Commander::home->getId() : -1;
     GameObjectPtr cur = p ? p->getCurrentTarget() : nullptr, atk = p ? p->getAttackTarget() : nullptr;
     float nearest = 1e9f;
+    std::string perMech;
     for (long i = 0; i < ObjectManager->getNumMovers(); ++i) {
         MoverPtr h = ObjectManager->getMover(i);
         if (!h || h->getCommanderId() != homeCmdr) continue;
         const glm::vec3 d = h->getPosition() - m->getPosition();
-        nearest = std::min(nearest, std::sqrt(d.x * d.x + d.y * d.y));
+        const float dm = std::sqrt(d.x * d.x + d.y * d.y) / worldUnitsPerMeter;
+        nearest = std::min(nearest, dm * worldUnitsPerMeter);
+        perMech += std::format(" {}:{:.0f}m", static_cast<long>(h->getPartId()), dm);
     }
-    mc2::fmt::print_out("[INFWATCH] frame={} enemy={} name={} hp={:.2f} order={} curTarget={} attackTarget={} weapons={} nearestHomeM={:.0f} homeArmorLost={}\n",
+    mc2::fmt::print_out("[INFWATCH] frame={} enemy={} name={} hp={:.2f} order={} curTarget={} attackTarget={} weapons={} nearestHomeM={:.0f} homeArmorLost={} mechs={}\n",
         s_infWatch.frame, s_infWatch.inf, mc2::fmt::safe(o->getName() ? o->getName() : "?"), o->getDamage(), p ? static_cast<int>(p->getCurTacOrder()->code) : -1,
         cur ? static_cast<long>(cur->getPartId()) : -1L, atk ? static_cast<long>(atk->getPartId()) : -1L, static_cast<int>(m->numWeapons),
-        nearest / worldUnitsPerMeter, s_infWatch.armor0 - homeArmorSum(homeCmdr));
+        nearest / worldUnitsPerMeter, s_infWatch.armor0 - homeArmorSum(homeCmdr), perMech);
 }
 
 void mc2EquipmentProbeTick() {
@@ -917,6 +920,7 @@ bool MissionInterfaceManager::uiCmdFixture(UiCmdCtx& c)
 		if (!mc2::gate::get<"MC2_TEST_SPAWN">() || !ObjectManager) { result = "blocked"; note = "needs MC2_TEST_SPAWN=1"; }
 		else {
 			const float metres = static_cast<float>(atof(line.c_str() + 9));
+			const bool solo = line.find("solo") != std::string::npos;   // only the first home mech goes near; the others are parked 4 km away
 			const long homeCmdr = Commander::home ? Commander::home->getId() : -1;
 			MoverPtr first = nullptr;
 			for (long i = 0; i < ObjectManager->getNumMovers() && !first; ++i) { MoverPtr m = ObjectManager->getMover(i); if (m && m->getCommanderId() == homeCmdr && dynamic_cast<BattleMech*>(m)) first = m; }
@@ -935,7 +939,7 @@ bool MissionInterfaceManager::uiCmdFixture(UiCmdCtx& c)
 					MoverPtr m = ObjectManager->getMover(i);
 					if (!m || m->getCommanderId() != homeCmdr || !dynamic_cast<BattleMech*>(m)) continue;
 					glm::vec3 pos = best->getPosition();
-					pos.x -= (metres + 12.0f * k) * worldUnitsPerMeter;
+					pos.x -= ((solo && k > 0) ? 4000.0f + 12.0f * k : metres + 12.0f * k) * worldUnitsPerMeter;
 					if (land) pos.z = land->getTerrainElevation(pos);
 					m->setTeleportPosition(pos);
 					++k;
