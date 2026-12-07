@@ -108,7 +108,7 @@ uint64_t TextureResidency::legacyUiId(uint32_t gosHandle, uint32_t width, uint32
         const unsigned state = (e.texture ? 1u : 0u) | (e.pending ? 2u : 0u) | ((e.pending && ready(e.pending.get())) ? 4u : 0u)
                              | ((e.source.lock() == bytes) ? 8u : 0u);
         unsigned& prev = last[key];
-        if (prev != state) { prev = state; std::fprintf(stderr, "[BMTMP] ui gos=%u %ux%u mip=%d state=%u\n", gosHandle, width, height, mipmaps ? 1 : 0, state); }
+        if (prev != state) { prev = state; std::fprintf(stderr, "[BMTMP] ui f=%llu gos=%u %ux%u mip=%d state=%u\n", static_cast<unsigned long long>(ctx_.tracker().frameNo()), gosHandle, width, height, mipmaps ? 1 : 0, state); }
     }
     return RenderCore::uiTextureId(e.texture ? e.texture.get() : e.pending.get());
 }
