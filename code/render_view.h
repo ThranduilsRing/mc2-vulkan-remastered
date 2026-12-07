@@ -136,6 +136,7 @@ struct HudMover {
     glm::vec3 position{};
     std::string name, pilotName;
     float health = 0, sensorRange = 0;
+    float pilotWounds = -1.0f;   // pilot wounds 0..6 (the roster card's health pips); negative: no pips
     uint16_t groups = 0;
     bool active = false, friendly = false, own = false, neutral = false;
     bool selected = false, onGui = false, shutdown = false, canJump = false;

@@ -163,6 +163,7 @@ public:
 		//vTol
 		std::unique_ptr<BldgAppearance> moveOrderMarker;
 		float moveOrderMarkerUntil = 0.0f;
+		bool moveOrderMarkerBarArt = false;   // the marker took the run art (arrow with a bar on top), not the walk arrow
 		glm::vec3				vPos[MAX_TEAMS];		// vehicle position
 		std::unique_ptr<BldgAppearance>				vTol[MAX_TEAMS] = {};	// B7o.5: owned drop-ship VTOL / Karnov per team
 		bool						paintingVtol[MAX_TEAMS];
@@ -219,7 +220,9 @@ public:
 		
 		virtual void update (void);
 		virtual void drawVTOL (void);
-		void extractHudSnapshot();
+	// Move-order feedback at `pos` (doMove and the dev channel's `order move`): the stock spinner at the player's CursorSize.
+	void showMoveOrderFeedback (const glm::vec3& pos);
+	void extractHudSnapshot();
 		virtual void render (void);
 						
 		void	initMechs(){ controlGui.initMechs(); }	
