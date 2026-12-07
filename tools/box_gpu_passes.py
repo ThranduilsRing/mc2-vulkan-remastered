@@ -113,7 +113,7 @@ def run_pose(install, out, mission, duration, skip=SKIP_WINDOWS, ref_commit=None
     t0 = time.time() - 1
     env = dict(os.environ, MC2_SMOKE_ARTIFACT_ROOT=str(d))
     if pose:
-        env.update(MC2_CAMERA_PARK=pose)
+        env.update(MC2_CAMERA_PARK=pose, MC2_DIAG_TAGS="VK_GPU_TRIS,CONFIG,DEVICE")
         if os.name == "nt":
             env["MC2_VK_DEVICE"] = "2070"
         else:
@@ -130,6 +130,7 @@ def run_pose(install, out, mission, duration, skip=SKIP_WINDOWS, ref_commit=None
     if prefix and p.returncode:
         print("\n".join(p.stdout.splitlines()[-25:]), file=sys.stderr)
     log = collect_logs(d, t0)
+    (d / "gpu_lines.txt").write_text(chr(10).join(l for l in log.splitlines() if "[VK_GPU_PASSES" in l or "[VK_GPU_TRIS" in l or "[VK_DEVICE]" in l or "[CAMERA_PARK" in l) + chr(10), encoding="utf-8")
     if pose:
         _, _, gpu_uuid = env["MC2_VK_DEVICE"].partition("@")
         if gpu_uuid and not re.search(rf"\[VK_DEVICE\] .*\buuid={re.escape(gpu_uuid)}\s", log, re.IGNORECASE):
@@ -231,7 +232,10 @@ def do_run(a):
     out.mkdir(parents=True, exist_ok=True)
     owner = a.poses == "owner4k"
     result = {"version": 1, "floor": a.floor, "skip_windows": a.skip_windows, "duration_s": a.duration, "parked": owner, "poses": []}
+    custom = [(m, l, p) for m, _, rest in (x.partition("=") for x in a.pose) for l, _, p in [rest.partition("=")]] if a.pose else []
     for mission, label, *pose in (OWNER_POSES if owner else POSES):
+        if custom:
+            break
         context = None
         if owner:
             rc, scopes = run_parked(a.install, out / a.name, mission, label, pose[0], a.duration, a.skip_windows)
@@ -248,6 +252,10 @@ def do_run(a):
                                 "context": context,
                                 "scopes": {k: stats(v, a.floor) for k, v in scopes.items()},
                                 "samples": scopes})
+    for mission, label, park in custom:   # --pose mission=label=x,y,rot,proj,alt@frame (1080p, 4 GPU-TRIS tags on)
+        rc, scopes = run_pose(a.install, out / a.name / label, mission, a.duration, a.skip_windows, a.ref_commit, pose=park)
+        result["poses"].append({"mission": mission, "label": label, "rc": rc, "context": None,
+                                "scopes": {k: stats(v, a.floor) for k, v in scopes.items()}, "samples": scopes})
     (out / f"{a.name}.json").write_text(json.dumps(result, indent=1), encoding="utf-8")
     text = table(result)
     if a.baseline:
@@ -317,6 +325,7 @@ def main(argv=None):
     r.add_argument("--floor", type=int, default=FLOOR)
     r.add_argument("--ref-commit", help="commit the exe was built from when it is not worktree HEAD")
     r.add_argument("--skip-windows", type=int, default=SKIP_WINDOWS)
+    r.add_argument("--pose", action="append", help="custom parked pose mission=label=x,y,rot,proj,alt@frame (repeatable; replaces the fixed poses)")
     r.add_argument("--poses", choices=("box", "owner4k"), default="box", help="owner4k = the owner's parked 4K poses (PC/XTX)")
     r.add_argument("--baseline", help="owner4k: stored baseline json of this machine; WARN above +10%% span, a missing one is stored")
     n = sub.add_parser("nvprof", help="fixed-pose NVIDIA Vulkan capture with Nsight Systems")
