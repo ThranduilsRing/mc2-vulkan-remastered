@@ -1152,6 +1152,9 @@ endif()
 # (distro libc++ 18 lacks symbols the build uses). Last in the link line so every C++ archive above resolves
 # against them; --exclude-libs keeps their symbols out of the dynamic table so Mesa/driver libstdc++ is unaffected.
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CMAKE_CXX_COMPILER_ID STREQUAL "Clang" AND CMAKE_CXX_FLAGS MATCHES "stdlib=libc[+][+]")
+    cmake_policy(SET CMP0079 NEW)   # crashpad_handler is created in the sentry-native subdirectory
     target_link_options(mc2 PRIVATE -nostdlib++ -Wl,--exclude-libs,ALL)
     target_link_libraries(mc2 -Wl,-Bstatic c++ c++abi unwind -Wl,-Bdynamic)
+    target_link_options(crashpad_handler PRIVATE -nostdlib++ -Wl,--exclude-libs,ALL)
+    target_link_libraries(crashpad_handler PRIVATE -Wl,-Bstatic c++ c++abi unwind -Wl,-Bdynamic)
 endif()
