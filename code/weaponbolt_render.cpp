@@ -377,8 +377,8 @@ void WeaponBolt::drawPacket (const mc2::render_view::FxPacket& view, const mc2::
 						{
 							const glm::vec3 tail = rockets[r].pos - rockets[r].dir * (len * 0.5f);
 							const float flicker = (0.85f + 0.3f * mm::hash01(in.seed * 977u + rockets[r].index * 3u));
-							streak(tail, rockets[r].dir, 2.2f * len, 0.5f * d, orange * flicker, 1.6f);
-							streak(tail, rockets[r].dir, 1.1f * len, 0.2f * d, hot * flicker, 1.2f);
+							streak(tail, rockets[r].dir, 2.4f * len, 0.5f * d, orange * flicker, 1.6f);
+							streak(tail, rockets[r].dir, 1.4f * len, 0.25f * d, hot * flicker, 1.2f);
 							glowDisc(tail, 0.26f * d, 0.62f * d, hot * flicker, orange * flicker);
 							const float a = rockets[r].age;
 							if (a < 0.09f)
@@ -424,13 +424,13 @@ void WeaponBolt::drawPacket (const mc2::render_view::FxPacket& view, const mc2::
 						return fade;
 					};
 					// Camera-facing soft disc: alpha falls to zero at the rim, and a sphere-shaped light term (sun side bright, far side dark)
-					// gives the puff volume from a low angle. Nine vertices, eight triangles.
+					// and a bumpy rim give the puff volume from a low angle. Nine vertices, eight triangles.
 					const auto puffDisc = [&](const mm::Puff& p, float widen) {
 						const float radius = p.radius * widen;
 						glm::vec3 c = p.pos + p.drift;
 						float g = 0.0f;
 						const float fade = grounded(radius, c, g);
-						const float alpha = 0.8f * p.alpha * fade;
+						const float alpha = 0.6f * p.alpha * fade;
 						const glm::vec3 toCam = cam - c;
 						const float dist = glm::length(toCam);
 						if (dist < 1e-3f || alpha <= 0.004f) return;
@@ -440,15 +440,16 @@ void WeaponBolt::drawPacket (const mc2::render_view::FxPacket& view, const mc2::
 						const glm::vec3 upv = glm::cross(v, right);
 						if (!room(9)) return;
 						const glm::vec2 l(glm::dot(key, right), glm::dot(key, upv));
-						const glm::vec3 tint = glm::mix(glm::vec3(1.25f, 1.25f, 1.27f), glm::vec3(1.4f, 0.9f, 0.55f), p.warm * 0.8f);
-						const auto shade = [&](float nl) { return tint * (0.80f + 0.35f * std::max(0.0f, nl)); };
+						const glm::vec3 tint = glm::mix(glm::vec3(1.25f, 1.25f, 1.27f), glm::vec3(1.3f, 0.98f, 0.75f), p.warm * 0.8f) * (0.9f + 0.2f * mm::hash01(p.id * 7u + 3u));
+						const auto shade = [&](float nl) { return tint * (0.60f + 0.32f * std::max(0.0f, nl)); };
 						const glm::vec3 cc = shade(glm::dot(key, v));
 						const auto centre = addVertex(c, cc.x, cc.y, cc.z, alpha);
 						unsigned short first = 0, prev = 0;
 						for (int s = 0; s < kSeg; ++s)
 						{
 							const glm::vec3 col = shade(kPuffXY[s][0] * l.x + kPuffXY[s][1] * l.y);
-							const unsigned short cur = addVertex(c + (right * kPuffXY[s][0] + upv * kPuffXY[s][1]) * radius, col.x, col.y, col.z, 0.0f);
+							const float lump = 1.0f + 0.22f * (2.0f * mm::hash01(p.id * 31u + static_cast<unsigned>(s)) - 1.0f);
+							const unsigned short cur = addVertex(c + (right * kPuffXY[s][0] + upv * kPuffXY[s][1]) * (radius * lump), col.x, col.y, col.z, 0.0f);
 							if (s == 0) first = cur; else tri(centre, prev, cur);
 							prev = cur;
 						}

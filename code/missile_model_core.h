@@ -189,28 +189,33 @@ inline void bakeAlbedo(Mesh& m, const Image& im) { for (auto& v : m.tris) v.albe
 
 // ---- salvo geometry (MC2 world: x, y ground, z up) ----
 inline constexpr int kMaxRockets = 24;
-inline constexpr int kMaxPuffs = 127;             // the puffs one rocket leaves in 2.1 s of flight (then a sentinel)
+inline constexpr int kMaxPuffs = 189;             // the puffs one rocket leaves in 2.1 s of flight (then a sentinel)
 inline constexpr float kRippleSeconds = 0.065f;   // one rocket leaves the launcher every 65 ms (owner 2026-12-06: 40-80 ms)
 inline constexpr float kSmokeSeconds = 2.0f;      // a puff is gone this long after the rocket passed it
 inline constexpr float kMuzzleSeconds = 0.3f;     // a rocket's launch bloom lasts this long after it left the rack
-// Ages along a rocket's own flight (seconds) at which it leaves a smoke puff: 3.5 m apart at the nozzle, then two puff
-// radii apart (a missile flies about 500 m/s), so a trail is a rope of about 75 puffs per second of flight at any range.
+// Ages along a rocket's own flight (seconds) at which it leaves a smoke puff: every 1.25 puff radii (3 ms at the nozzle;
+// a missile flies about 500 m/s), so the puffs overlap into one rope instead of a line of beads.
 inline constexpr float kPuffAge[kMaxPuffs + 1] = {
-    0.0000f, 0.0070f, 0.0140f, 0.0210f, 0.0280f, 0.0351f, 0.0425f, 0.0502f, 0.0580f, 0.0662f, 0.0745f, 0.0832f,
-    0.0921f, 0.1012f, 0.1106f, 0.1203f, 0.1303f, 0.1405f, 0.1509f, 0.1617f, 0.1727f, 0.1839f, 0.1955f, 0.2073f,
-    0.2193f, 0.2316f, 0.2442f, 0.2570f, 0.2700f, 0.2833f, 0.2969f, 0.3107f, 0.3247f, 0.3390f, 0.3534f, 0.3681f,
-    0.3831f, 0.3982f, 0.4135f, 0.4291f, 0.4448f, 0.4608f, 0.4769f, 0.4932f, 0.5096f, 0.5263f, 0.5431f, 0.5601f,
-    0.5772f, 0.5945f, 0.6119f, 0.6295f, 0.6472f, 0.6650f, 0.6830f, 0.7011f, 0.7193f, 0.7376f, 0.7560f, 0.7745f,
-    0.7931f, 0.8118f, 0.8306f, 0.8495f, 0.8685f, 0.8876f, 0.9067f, 0.9259f, 0.9452f, 0.9646f, 0.9840f, 1.0034f,
-    1.0230f, 1.0426f, 1.0622f, 1.0819f, 1.1017f, 1.1215f, 1.1413f, 1.1612f, 1.1811f, 1.2011f, 1.2211f, 1.2411f,
-    1.2611f, 1.2812f, 1.3014f, 1.3215f, 1.3417f, 1.3619f, 1.3822f, 1.4024f, 1.4227f, 1.4430f, 1.4633f, 1.4837f,
-    1.5040f, 1.5244f, 1.5448f, 1.5652f, 1.5857f, 1.6061f, 1.6266f, 1.6470f, 1.6675f, 1.6880f, 1.7085f, 1.7290f,
-    1.7496f, 1.7701f, 1.7906f, 1.8112f, 1.8318f, 1.8523f, 1.8729f, 1.8935f, 1.9141f, 1.9347f, 1.9553f, 1.9759f,
-    1.9965f, 2.0171f, 2.0378f, 2.0584f, 2.0790f, 2.0997f, 2.1203f, 1e9f
+    0.0000f, 0.0035f, 0.0071f, 0.0108f, 0.0145f, 0.0184f, 0.0223f, 0.0264f, 0.0305f, 0.0347f, 0.0391f, 0.0435f,
+    0.0480f, 0.0527f, 0.0574f, 0.0623f, 0.0672f, 0.0723f, 0.0774f, 0.0827f, 0.0881f, 0.0936f, 0.0992f, 0.1049f,
+    0.1107f, 0.1166f, 0.1227f, 0.1289f, 0.1352f, 0.1416f, 0.1481f, 0.1547f, 0.1615f, 0.1684f, 0.1754f, 0.1825f,
+    0.1897f, 0.1971f, 0.2045f, 0.2121f, 0.2198f, 0.2277f, 0.2356f, 0.2437f, 0.2519f, 0.2602f, 0.2686f, 0.2771f,
+    0.2858f, 0.2945f, 0.3034f, 0.3124f, 0.3215f, 0.3307f, 0.3401f, 0.3495f, 0.3590f, 0.3687f, 0.3785f, 0.3883f,
+    0.3983f, 0.4084f, 0.4186f, 0.4288f, 0.4392f, 0.4497f, 0.4603f, 0.4710f, 0.4817f, 0.4926f, 0.5035f, 0.5146f,
+    0.5257f, 0.5369f, 0.5482f, 0.5596f, 0.5711f, 0.5826f, 0.5943f, 0.6060f, 0.6178f, 0.6296f, 0.6416f, 0.6536f,
+    0.6657f, 0.6778f, 0.6900f, 0.7023f, 0.7147f, 0.7271f, 0.7395f, 0.7521f, 0.7647f, 0.7773f, 0.7900f, 0.8028f,
+    0.8156f, 0.8285f, 0.8414f, 0.8544f, 0.8674f, 0.8805f, 0.8936f, 0.9068f, 0.9200f, 0.9332f, 0.9465f, 0.9598f,
+    0.9732f, 0.9866f, 1.0001f, 1.0136f, 1.0271f, 1.0406f, 1.0542f, 1.0679f, 1.0815f, 1.0952f, 1.1089f, 1.1227f,
+    1.1364f, 1.1502f, 1.1641f, 1.1779f, 1.1918f, 1.2057f, 1.2196f, 1.2336f, 1.2476f, 1.2616f, 1.2756f, 1.2896f,
+    1.3037f, 1.3178f, 1.3319f, 1.3460f, 1.3601f, 1.3743f, 1.3885f, 1.4027f, 1.4169f, 1.4311f, 1.4453f, 1.4596f,
+    1.4738f, 1.4881f, 1.5024f, 1.5167f, 1.5310f, 1.5453f, 1.5597f, 1.5740f, 1.5884f, 1.6028f, 1.6171f, 1.6315f,
+    1.6459f, 1.6603f, 1.6748f, 1.6892f, 1.7036f, 1.7181f, 1.7325f, 1.7470f, 1.7615f, 1.7759f, 1.7904f, 1.8049f,
+    1.8194f, 1.8339f, 1.8484f, 1.8629f, 1.8775f, 1.8920f, 1.9065f, 1.9211f, 1.9356f, 1.9502f, 1.9647f, 1.9793f,
+    1.9938f, 2.0084f, 2.0230f, 2.0375f, 2.0521f, 2.0667f, 2.0813f, 2.0959f, 2.1105f, 1e9f
 };
-// Puff radius: about two rocket diameters across where it is born, four times that (LRM) two seconds later.
+// Puff radius: two rocket diameters across where it is born, eight across (LRM) two seconds later.
 inline float puffRadius(float since, float diameter) {
-    return diameter * (1.1f + 2.6f * (1.0f - std::exp(-since / 0.4f)));
+    return diameter * (1.0f + 3.2f * (1.0f - std::exp(-since / 0.45f)));
 }
 
 struct SalvoInput {
@@ -287,9 +292,9 @@ inline int salvoRockets(const SalvoInput& in, Rocket* out, int maxOut) {
     }
     return w;
 }
-// Smoke trail without a stored history: one puff every kPuffSeconds of a rocket's own flight, born where the rocket was
-// and left there. Its age (seconds since the rocket passed) sets size, fade and drift, so the trail is a pure function of the bolt.
-struct Puff { glm::vec3 pos{0.0f}; glm::vec3 drift{0.0f}; float radius = 0.0f; float alpha = 0.0f; float warm = 0.0f; };
+// Smoke trail without a stored history: one puff per entry of kPuffAge along a rocket's own flight, born where the rocket
+// was and left there. Its age (seconds since the rocket passed) sets size, fade and drift, so the trail is a pure function of the bolt.
+struct Puff { glm::vec3 pos{0.0f}; glm::vec3 drift{0.0f}; float radius = 0.0f; float alpha = 0.0f; float warm = 0.0f; uint32_t id = 0u; };
 
 // The puffs behind a rocket of age seconds (its own flight time, plus the time since it landed): newest first, every
 // stride-th of them, at most maxOut.
@@ -303,12 +308,16 @@ inline int trailPuffs(const SalvoInput& in, const Rocket& r, float age, float di
         const float since = age - kPuffAge[j];
         if (since >= kSmokeSeconds) break;
         const uint32_t k = in.seed * 7919u + static_cast<uint32_t>(r.index) * 613u + static_cast<uint32_t>(j) * 31u;
-        const glm::vec3 h(hash01(k), hash01(k + 104729u), hash01(k + 1299709u));
+        const uint32_t g = in.seed * 7919u + static_cast<uint32_t>(r.index) * 613u + static_cast<uint32_t>(j / 5) * 131u;   // five puffs in a row billow together
+        const glm::vec3 h(hash01(k), hash01(g + 104729u), hash01(g + 1299709u));
         Puff& p = out[n++];
         p.pos = rocketAt(in, r.index, kPuffAge[j] / r.flight);
-        p.radius = puffRadius(since, diameter) * (0.85f + 0.3f * h.x);
+        p.radius = puffRadius(since, diameter) * (0.8f + 0.4f * hash01(g)) * (0.92f + 0.16f * h.x);
         p.alpha = std::pow(1.0f - since / kSmokeSeconds, 1.5f);
-        p.warm = std::max(0.0f, 1.0f - since / 0.15f);
+        // Lit warm only in the flare's reach: under ripple fire every point of the path is passed again every 65 ms, so a
+        // longer warm zone paints the whole trail orange.
+        p.warm = std::max(0.0f, 1.0f - since / 0.03f);
+        p.id = k;
         p.drift = glm::vec3(1.0f - 2.0f * h.y, 1.0f - 2.0f * h.z, 0.55f) * since;
     }
     return n;
@@ -326,6 +335,7 @@ inline int muzzlePuffs(const SalvoInput& in, const Rocket& r, float age, float d
         p.radius = diameter * (0.9f + 4.0f * age / kMuzzleSeconds) * (0.8f + 0.4f * h.x);
         p.alpha = 1.0f - age / kMuzzleSeconds;
         p.warm = std::max(0.0f, 1.0f - age / 0.08f);
+        p.id = k;
         p.drift = glm::vec3(h.y - 0.5f, h.z - 0.5f, 0.6f) * (3.0f * age) + r.dir * (6.0f * age);
     }
     return n;
