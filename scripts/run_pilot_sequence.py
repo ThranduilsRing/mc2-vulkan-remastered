@@ -36,6 +36,8 @@ def main() -> int:
     ap.add_argument("--classic-assets", action="store_true")
     ap.add_argument("--run-seconds", type=float, default=0.0, help="keep the game running this long after the mission starts even when the PNGs are done (events keep logging)")
     ap.add_argument("--keep-camera", action="store_true", help="altitude 0 in the park string: the capture never writes the camera pose (hand-back checks)")
+    ap.add_argument("--commands", type=Path, help="UI command-channel lines (spawn/teleport/list...) written to MC2_UI_COMMAND_FILE --commands-delay seconds after the first mission frame; MC2_TEST_SPAWN=1 is declared; the .ack lands in pilot_events.json")
+    ap.add_argument("--commands-delay", type=float, default=4.0)
     ap.add_argument("--budget", type=int, default=240)
     ap.add_argument("--env", action="append", default=[], help="extra KEY=VAL declared into the engine env")
     a = ap.parse_args()
@@ -56,6 +58,11 @@ def main() -> int:
     if a.size:
         w, h = render_resolution.parse(a.size)
         declared.update(render_resolution.size_env(w, h))
+    cmdfile = out / "ui_commands.txt"
+    if a.commands:
+        cmdfile.write_text("", encoding="utf-8")
+        (out / "ui_commands.txt.ack").unlink(missing_ok=True)
+        declared.update({"MC2_UI_COMMAND_FILE": str(cmdfile), "MC2_TEST_SPAWN": "1"})
     exe = a.exe.resolve()
     if not rvc.guard_exe(exe):
         raise SystemExit(f"[pilotseq] exe guard refused {exe}")
@@ -70,6 +77,7 @@ def main() -> int:
     print(f"[pilotseq] mission={a.mission} frames={a.frames + 1} script={a.script}")
     t0 = time.time()
     done = False
+    cmds_sent = False
     with open(log, "w", encoding="utf-8", errors="replace") as fp:
         proc = nofocus.spawn(argv, stdout=fp, stderr=subprocess.STDOUT, cwd=str(exe.parent), env=env, small_window=False)
         rvc._ACTIVE.append(proc)
@@ -77,6 +85,9 @@ def main() -> int:
         while time.time() < deadline and proc.poll() is None:
             if ready is None and rvc._mission_started(log):
                 ready, deadline = time.time(), time.time() + a.budget
+            if a.commands and ready is not None and not cmds_sent and time.time() - ready >= a.commands_delay:
+                cmdfile.write_text(a.commands.read_text(encoding="utf-8"), encoding="utf-8")
+                cmds_sent = True
             if len(list(out.glob("seq_*.png"))) >= a.frames + 1 and (ready is not None and time.time() - ready >= a.run_seconds):
                 time.sleep(2)
                 done = True
@@ -90,6 +101,9 @@ def main() -> int:
                 proc.kill()
     pngs = sorted(out.glob("seq_*.png"))
     ev = [l for l in log.read_text(encoding="utf-8", errors="replace").splitlines() if "[PILOT v1]" in l or "[PILOTCAM v1]" in l]
+    ack = out / "ui_commands.txt.ack"
+    if a.commands and ack.exists():
+        ev += ["[UICMD ack] " + l for l in ack.read_text(encoding="utf-8", errors="replace").splitlines()]
     (out / "pilot_events.json").write_text(json.dumps(ev, indent=0), encoding="utf-8")
     diffs = frame_diffs(pngs) if pngs else []
     summary = {"mission": a.mission, "script": a.script.name, "wall_s": round(time.time() - t0, 1), "pngs": len(pngs),

@@ -1,0 +1,11 @@
+# Lock proof, step 1: possess at the mission 1 start (2496,-1941, facing +y) with three enemy clones spawned 150-240 m ahead (tests/pilot/lock_commands.txt).
+# Stand still, let the log show aim/target ids and detection, then tap the missile group (B) to see the NO LOCK/needlock lines.
+wait 330
+keydown F8
+wait 2
+keyup F8
+wait 300
+keydown B
+wait 3
+keyup B
+wait 300
