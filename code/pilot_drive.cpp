@@ -617,8 +617,7 @@ void noteBolt(const GameObject* owner, float mx, float my, float mz, float tx, f
 	const float w = worldUnitsPerMeter;
 	const glm::vec3 mp = g.mech->getPosition();
 	const glm::vec3 end(tx, ty, tz);
-	mc2::fmt::print_out("[PILOT v1] tick={} event=bolt muzzle_m={:.1f},{:.1f},{:.1f} end_m={:.1f},{:.1f},{:.1f} aim_m={:.1f},{:.1f},{:.1f} end_vs_aim_m={:.2f} pitch={:.1f}
-", g.tick,
+	mc2::fmt::print_out("[PILOT v1] tick={} event=bolt muzzle_m={:.1f},{:.1f},{:.1f} end_m={:.1f},{:.1f},{:.1f} aim_m={:.1f},{:.1f},{:.1f} end_vs_aim_m={:.2f} pitch={:.1f}\n", g.tick,
 		(mx - mp.x) / w, (my - mp.y) / w, (mz - mp.z) / w, (tx - mp.x) / w, (ty - mp.y) / w, (tz - mp.z) / w,
 		(g.aimPoint.x - mp.x) / w, (g.aimPoint.y - mp.y) / w, (g.aimPoint.z - mp.z) / w, glm::length(end - g.aimPoint) / w, g.state.aimPitchDeg);
 }
