@@ -1,2358 +1,1066 @@
 # Standing mouse steering at 120 virtual fps: possess, three small wiggles (about 9 deg each way, legs must not turn), then a long look
-# (the aim leaves the torso twist range and the legs turn in place), then back.
+# left of about 170 deg (the aim leaves the torso twist range and the legs turn in place), then back.
 wait 160
 keydown F8
 wait 8
 keyup F8
 wait 80
-move 300 300
+move 500 300
 wait 20
-move 300 300
+move 500 300
 wait 40
-move 308 300
+move 501 300
 wait 1
-move 316 300
+move 502 300
 wait 1
-move 324 300
+move 502 300
 wait 1
-move 332 300
+move 503 300
 wait 1
-move 340 300
+move 504 300
 wait 1
-move 348 300
+move 505 300
 wait 1
-move 356 300
+move 506 300
 wait 1
-move 364 300
+move 507 300
 wait 1
-move 372 300
+move 507 300
 wait 1
-move 380 300
+move 508 300
 wait 1
-move 388 300
+move 509 300
 wait 1
-move 396 300
+move 510 300
 wait 1
-move 388 300
+move 509 300
 wait 1
-move 380 300
+move 508 300
 wait 1
-move 372 300
+move 507 300
 wait 1
-move 364 300
+move 507 300
 wait 1
-move 356 300
+move 506 300
 wait 1
-move 348 300
+move 505 300
 wait 1
-move 340 300
+move 504 300
 wait 1
-move 332 300
+move 503 300
 wait 1
-move 324 300
+move 502 300
 wait 1
-move 316 300
+move 502 300
 wait 1
-move 308 300
+move 501 300
 wait 1
-move 300 300
+move 500 300
 wait 1
-move 308 300
+move 501 300
 wait 1
-move 316 300
+move 502 300
 wait 1
-move 324 300
+move 502 300
 wait 1
-move 332 300
+move 503 300
 wait 1
-move 340 300
+move 504 300
 wait 1
-move 348 300
+move 505 300
 wait 1
-move 356 300
+move 506 300
 wait 1
-move 364 300
+move 507 300
 wait 1
-move 372 300
+move 507 300
 wait 1
-move 380 300
+move 508 300
 wait 1
-move 388 300
+move 509 300
 wait 1
-move 396 300
+move 510 300
 wait 1
-move 388 300
+move 509 300
 wait 1
-move 380 300
+move 508 300
 wait 1
-move 372 300
+move 507 300
 wait 1
-move 364 300
+move 507 300
 wait 1
-move 356 300
+move 506 300
 wait 1
-move 348 300
+move 505 300
 wait 1
-move 340 300
+move 504 300
 wait 1
-move 332 300
+move 503 300
 wait 1
-move 324 300
+move 502 300
 wait 1
-move 316 300
+move 502 300
 wait 1
-move 308 300
+move 501 300
 wait 1
-move 300 300
+move 500 300
 wait 1
-move 308 300
+move 501 300
 wait 1
-move 316 300
+move 502 300
 wait 1
-move 324 300
+move 502 300
 wait 1
-move 332 300
+move 503 300
 wait 1
-move 340 300
+move 504 300
 wait 1
-move 348 300
+move 505 300
 wait 1
-move 356 300
+move 506 300
 wait 1
-move 364 300
+move 507 300
 wait 1
-move 372 300
+move 507 300
 wait 1
-move 380 300
+move 508 300
 wait 1
-move 388 300
+move 509 300
 wait 1
-move 396 300
+move 510 300
 wait 1
-move 388 300
+move 509 300
 wait 1
-move 380 300
+move 508 300
 wait 1
-move 372 300
+move 507 300
 wait 1
-move 364 300
+move 507 300
 wait 1
-move 356 300
+move 506 300
 wait 1
-move 348 300
+move 505 300
 wait 1
-move 340 300
+move 504 300
 wait 1
-move 332 300
+move 503 300
 wait 1
-move 324 300
+move 502 300
 wait 1
-move 316 300
+move 502 300
 wait 1
-move 308 300
+move 501 300
 wait 1
-move 300 300
+move 500 300
 wait 1
 wait 120
-move 292 300
+move 499 300
 wait 1
-move 284 300
+move 498 300
 wait 1
-move 276 300
+move 498 300
 wait 1
-move 268 300
+move 497 300
 wait 1
-move 260 300
+move 496 300
 wait 1
-move 252 300
+move 495 300
 wait 1
-move 244 300
+move 494 300
 wait 1
-move 236 300
+move 493 300
 wait 1
-move 228 300
-wait 1
-move 220 300
-wait 1
-move 580 300
-wait 1
-move 572 300
-wait 1
-move 564 300
-wait 1
-move 556 300
-wait 1
-move 548 300
-wait 1
-move 540 300
-wait 1
-move 532 300
-wait 1
-move 524 300
-wait 1
-move 516 300
-wait 1
-move 508 300
-wait 1
-move 500 300
+move 493 300
 wait 1
 move 492 300
 wait 1
+move 491 300
+wait 1
+move 490 300
+wait 1
+move 489 300
+wait 1
+move 488 300
+wait 1
+move 488 300
+wait 1
+move 487 300
+wait 1
+move 486 300
+wait 1
+move 485 300
+wait 1
 move 484 300
+wait 1
+move 483 300
+wait 1
+move 483 300
+wait 1
+move 482 300
+wait 1
+move 481 300
+wait 1
+move 480 300
+wait 1
+move 479 300
+wait 1
+move 478 300
+wait 1
+move 478 300
+wait 1
+move 477 300
 wait 1
 move 476 300
 wait 1
+move 475 300
+wait 1
+move 474 300
+wait 1
+move 473 300
+wait 1
+move 473 300
+wait 1
+move 472 300
+wait 1
+move 471 300
+wait 1
+move 470 300
+wait 1
+move 469 300
+wait 1
 move 468 300
+wait 1
+move 468 300
+wait 1
+move 467 300
+wait 1
+move 466 300
+wait 1
+move 465 300
+wait 1
+move 464 300
+wait 1
+move 463 300
+wait 1
+move 463 300
+wait 1
+move 462 300
+wait 1
+move 461 300
 wait 1
 move 460 300
 wait 1
+move 459 300
+wait 1
+move 458 300
+wait 1
+move 458 300
+wait 1
+move 457 300
+wait 1
+move 456 300
+wait 1
+move 455 300
+wait 1
+move 454 300
+wait 1
+move 453 300
+wait 1
+move 453 300
+wait 1
 move 452 300
+wait 1
+move 451 300
+wait 1
+move 450 300
+wait 1
+move 449 300
+wait 1
+move 448 300
+wait 1
+move 448 300
+wait 1
+move 447 300
+wait 1
+move 446 300
+wait 1
+move 445 300
 wait 1
 move 444 300
 wait 1
+move 443 300
+wait 1
+move 443 300
+wait 1
+move 442 300
+wait 1
+move 441 300
+wait 1
+move 440 300
+wait 1
+move 439 300
+wait 1
+move 438 300
+wait 1
+move 438 300
+wait 1
+move 437 300
+wait 1
 move 436 300
+wait 1
+move 435 300
+wait 1
+move 434 300
+wait 1
+move 433 300
+wait 1
+move 433 300
+wait 1
+move 432 300
+wait 1
+move 431 300
+wait 1
+move 430 300
+wait 1
+move 429 300
 wait 1
 move 428 300
 wait 1
+move 428 300
+wait 1
+move 427 300
+wait 1
+move 426 300
+wait 1
+move 425 300
+wait 1
+move 424 300
+wait 1
+move 423 300
+wait 1
+move 423 300
+wait 1
+move 422 300
+wait 1
+move 421 300
+wait 1
 move 420 300
+wait 1
+move 419 300
+wait 1
+move 418 300
+wait 1
+move 418 300
+wait 1
+move 417 300
+wait 1
+move 416 300
+wait 1
+move 415 300
+wait 1
+move 414 300
+wait 1
+move 413 300
+wait 1
+move 413 300
 wait 1
 move 412 300
 wait 1
+move 411 300
+wait 1
+move 410 300
+wait 1
+move 409 300
+wait 1
+move 408 300
+wait 1
+move 408 300
+wait 1
+move 407 300
+wait 1
+move 406 300
+wait 1
+move 405 300
+wait 1
 move 404 300
+wait 1
+move 403 300
+wait 1
+move 403 300
+wait 1
+move 402 300
+wait 1
+move 401 300
+wait 1
+move 400 300
+wait 1
+move 399 300
+wait 1
+move 398 300
+wait 1
+move 398 300
+wait 1
+move 397 300
 wait 1
 move 396 300
 wait 1
+move 395 300
+wait 1
+move 394 300
+wait 1
+move 393 300
+wait 1
+move 393 300
+wait 1
+move 392 300
+wait 1
+move 391 300
+wait 1
+move 390 300
+wait 1
+move 389 300
+wait 1
 move 388 300
+wait 1
+move 388 300
+wait 1
+move 387 300
+wait 1
+move 386 300
+wait 1
+move 385 300
+wait 1
+move 384 300
+wait 1
+move 383 300
+wait 1
+move 383 300
+wait 1
+move 382 300
+wait 1
+move 381 300
 wait 1
 move 380 300
 wait 1
+move 379 300
+wait 1
+move 378 300
+wait 1
+move 378 300
+wait 1
+move 377 300
+wait 1
+move 376 300
+wait 1
+move 375 300
+wait 1
+move 374 300
+wait 1
+move 373 300
+wait 1
+move 373 300
+wait 1
 move 372 300
+wait 1
+move 371 300
+wait 1
+move 370 300
+wait 1
+move 369 300
+wait 1
+move 368 300
+wait 1
+move 368 300
+wait 1
+move 367 300
+wait 1
+move 366 300
+wait 1
+move 365 300
 wait 1
 move 364 300
 wait 1
+move 363 300
+wait 1
+move 363 300
+wait 1
+move 362 300
+wait 1
+move 361 300
+wait 1
+move 360 300
+wait 1
+move 359 300
+wait 1
+move 358 300
+wait 1
+move 358 300
+wait 1
+move 357 300
+wait 1
 move 356 300
+wait 1
+move 355 300
+wait 1
+move 354 300
+wait 1
+move 353 300
+wait 1
+move 353 300
+wait 1
+move 352 300
+wait 1
+move 351 300
+wait 1
+move 350 300
+wait 1
+move 349 300
 wait 1
 move 348 300
 wait 1
+move 348 300
+wait 1
+move 347 300
+wait 1
+move 346 300
+wait 1
+move 345 300
+wait 1
+move 344 300
+wait 1
+move 343 300
+wait 1
+move 343 300
+wait 1
+move 342 300
+wait 1
+move 341 300
+wait 1
 move 340 300
+wait 1
+move 339 300
+wait 1
+move 338 300
+wait 1
+move 338 300
+wait 1
+move 337 300
+wait 1
+move 336 300
+wait 1
+move 335 300
+wait 1
+move 334 300
+wait 1
+move 333 300
+wait 1
+move 333 300
 wait 1
 move 332 300
 wait 1
+move 331 300
+wait 1
+move 330 300
+wait 1
+move 329 300
+wait 1
+move 328 300
+wait 1
+move 328 300
+wait 1
+move 327 300
+wait 1
+move 326 300
+wait 1
+move 325 300
+wait 1
 move 324 300
+wait 1
+move 323 300
+wait 1
+move 323 300
+wait 1
+move 322 300
+wait 1
+move 321 300
+wait 1
+move 320 300
+wait 1
+move 319 300
+wait 1
+move 318 300
+wait 1
+move 318 300
+wait 1
+move 317 300
 wait 1
 move 316 300
 wait 1
-move 308 300
+move 315 300
 wait 1
-move 300 300
+move 314 300
 wait 1
-move 292 300
+move 313 300
 wait 1
-move 284 300
+move 313 300
 wait 1
-move 276 300
+move 312 300
 wait 1
-move 268 300
+move 311 300
 wait 1
-move 260 300
+wait 240
+move 312 300
 wait 1
-move 252 300
+move 313 300
 wait 1
-move 244 300
+move 313 300
 wait 1
-move 236 300
+move 314 300
 wait 1
-move 228 300
+move 315 300
 wait 1
-move 220 300
+move 316 300
 wait 1
-move 580 300
+move 317 300
 wait 1
-move 572 300
+move 318 300
 wait 1
-move 564 300
+move 318 300
 wait 1
-move 556 300
+move 319 300
 wait 1
-move 548 300
+move 320 300
 wait 1
-move 540 300
+move 321 300
 wait 1
-move 532 300
+move 322 300
 wait 1
-move 524 300
+move 323 300
 wait 1
-move 516 300
+move 323 300
 wait 1
-move 508 300
+move 324 300
 wait 1
-move 500 300
+move 325 300
+wait 1
+move 326 300
+wait 1
+move 327 300
+wait 1
+move 328 300
+wait 1
+move 328 300
+wait 1
+move 329 300
+wait 1
+move 330 300
+wait 1
+move 331 300
+wait 1
+move 332 300
+wait 1
+move 333 300
+wait 1
+move 333 300
+wait 1
+move 334 300
+wait 1
+move 335 300
+wait 1
+move 336 300
+wait 1
+move 337 300
+wait 1
+move 338 300
+wait 1
+move 338 300
+wait 1
+move 339 300
+wait 1
+move 340 300
+wait 1
+move 341 300
+wait 1
+move 342 300
+wait 1
+move 343 300
+wait 1
+move 343 300
+wait 1
+move 344 300
+wait 1
+move 345 300
+wait 1
+move 346 300
+wait 1
+move 347 300
+wait 1
+move 348 300
+wait 1
+move 348 300
+wait 1
+move 349 300
+wait 1
+move 350 300
+wait 1
+move 351 300
+wait 1
+move 352 300
+wait 1
+move 353 300
+wait 1
+move 353 300
+wait 1
+move 354 300
+wait 1
+move 355 300
+wait 1
+move 356 300
+wait 1
+move 357 300
+wait 1
+move 358 300
+wait 1
+move 358 300
+wait 1
+move 359 300
+wait 1
+move 360 300
+wait 1
+move 361 300
+wait 1
+move 362 300
+wait 1
+move 363 300
+wait 1
+move 363 300
+wait 1
+move 364 300
+wait 1
+move 365 300
+wait 1
+move 366 300
+wait 1
+move 367 300
+wait 1
+move 368 300
+wait 1
+move 368 300
+wait 1
+move 369 300
+wait 1
+move 370 300
+wait 1
+move 371 300
+wait 1
+move 372 300
+wait 1
+move 373 300
+wait 1
+move 373 300
+wait 1
+move 374 300
+wait 1
+move 375 300
+wait 1
+move 376 300
+wait 1
+move 377 300
+wait 1
+move 378 300
+wait 1
+move 378 300
+wait 1
+move 379 300
+wait 1
+move 380 300
+wait 1
+move 381 300
+wait 1
+move 382 300
+wait 1
+move 383 300
+wait 1
+move 383 300
+wait 1
+move 384 300
+wait 1
+move 385 300
+wait 1
+move 386 300
+wait 1
+move 387 300
+wait 1
+move 388 300
+wait 1
+move 388 300
+wait 1
+move 389 300
+wait 1
+move 390 300
+wait 1
+move 391 300
+wait 1
+move 392 300
+wait 1
+move 393 300
+wait 1
+move 393 300
+wait 1
+move 394 300
+wait 1
+move 395 300
+wait 1
+move 396 300
+wait 1
+move 397 300
+wait 1
+move 398 300
+wait 1
+move 398 300
+wait 1
+move 399 300
+wait 1
+move 400 300
+wait 1
+move 401 300
+wait 1
+move 402 300
+wait 1
+move 403 300
+wait 1
+move 403 300
+wait 1
+move 404 300
+wait 1
+move 405 300
+wait 1
+move 406 300
+wait 1
+move 407 300
+wait 1
+move 408 300
+wait 1
+move 408 300
+wait 1
+move 409 300
+wait 1
+move 410 300
+wait 1
+move 411 300
+wait 1
+move 412 300
+wait 1
+move 413 300
+wait 1
+move 413 300
+wait 1
+move 414 300
+wait 1
+move 415 300
+wait 1
+move 416 300
+wait 1
+move 417 300
+wait 1
+move 418 300
+wait 1
+move 418 300
+wait 1
+move 419 300
+wait 1
+move 420 300
+wait 1
+move 421 300
+wait 1
+move 422 300
+wait 1
+move 423 300
+wait 1
+move 423 300
+wait 1
+move 424 300
+wait 1
+move 425 300
+wait 1
+move 426 300
+wait 1
+move 427 300
+wait 1
+move 428 300
+wait 1
+move 428 300
+wait 1
+move 429 300
+wait 1
+move 430 300
+wait 1
+move 431 300
+wait 1
+move 432 300
+wait 1
+move 433 300
+wait 1
+move 433 300
+wait 1
+move 434 300
+wait 1
+move 435 300
+wait 1
+move 436 300
+wait 1
+move 437 300
+wait 1
+move 438 300
+wait 1
+move 438 300
+wait 1
+move 439 300
+wait 1
+move 440 300
+wait 1
+move 441 300
+wait 1
+move 442 300
+wait 1
+move 443 300
+wait 1
+move 443 300
+wait 1
+move 444 300
+wait 1
+move 445 300
+wait 1
+move 446 300
+wait 1
+move 447 300
+wait 1
+move 448 300
+wait 1
+move 448 300
+wait 1
+move 449 300
+wait 1
+move 450 300
+wait 1
+move 451 300
+wait 1
+move 452 300
+wait 1
+move 453 300
+wait 1
+move 453 300
+wait 1
+move 454 300
+wait 1
+move 455 300
+wait 1
+move 456 300
+wait 1
+move 457 300
+wait 1
+move 458 300
+wait 1
+move 458 300
+wait 1
+move 459 300
+wait 1
+move 460 300
+wait 1
+move 461 300
+wait 1
+move 462 300
+wait 1
+move 463 300
+wait 1
+move 463 300
+wait 1
+move 464 300
+wait 1
+move 465 300
+wait 1
+move 466 300
+wait 1
+move 467 300
+wait 1
+move 468 300
+wait 1
+move 468 300
+wait 1
+move 469 300
+wait 1
+move 470 300
+wait 1
+move 471 300
+wait 1
+move 472 300
+wait 1
+move 473 300
+wait 1
+move 473 300
+wait 1
+move 474 300
+wait 1
+move 475 300
+wait 1
+move 476 300
+wait 1
+move 477 300
+wait 1
+move 478 300
+wait 1
+move 478 300
+wait 1
+move 479 300
+wait 1
+move 480 300
+wait 1
+move 481 300
+wait 1
+move 482 300
+wait 1
+move 483 300
+wait 1
+move 483 300
+wait 1
+move 484 300
+wait 1
+move 485 300
+wait 1
+move 486 300
+wait 1
+move 487 300
+wait 1
+move 488 300
+wait 1
+move 488 300
+wait 1
+move 489 300
+wait 1
+move 490 300
+wait 1
+move 491 300
 wait 1
 move 492 300
 wait 1
-move 484 300
+move 493 300
 wait 1
-move 476 300
+move 493 300
 wait 1
-move 468 300
+move 494 300
 wait 1
-move 460 300
+move 495 300
 wait 1
-move 452 300
+move 496 300
 wait 1
-move 444 300
+move 497 300
 wait 1
-move 436 300
+move 498 300
 wait 1
-move 428 300
+move 498 300
 wait 1
-move 420 300
-wait 1
-move 412 300
-wait 1
-move 404 300
-wait 1
-move 396 300
-wait 1
-move 388 300
-wait 1
-move 380 300
-wait 1
-move 372 300
-wait 1
-move 364 300
-wait 1
-move 356 300
-wait 1
-move 348 300
-wait 1
-move 340 300
-wait 1
-move 332 300
-wait 1
-move 324 300
-wait 1
-move 316 300
-wait 1
-move 308 300
-wait 1
-move 300 300
-wait 1
-move 292 300
-wait 1
-move 284 300
-wait 1
-move 276 300
-wait 1
-move 268 300
-wait 1
-move 260 300
-wait 1
-move 252 300
-wait 1
-move 244 300
-wait 1
-move 236 300
-wait 1
-move 228 300
-wait 1
-move 220 300
-wait 1
-move 580 300
-wait 1
-move 572 300
-wait 1
-move 564 300
-wait 1
-move 556 300
-wait 1
-move 548 300
-wait 1
-move 540 300
-wait 1
-move 532 300
-wait 1
-move 524 300
-wait 1
-move 516 300
-wait 1
-move 508 300
+move 499 300
 wait 1
 move 500 300
-wait 1
-move 492 300
-wait 1
-move 484 300
-wait 1
-move 476 300
-wait 1
-move 468 300
-wait 1
-move 460 300
-wait 1
-move 452 300
-wait 1
-move 444 300
-wait 1
-move 436 300
-wait 1
-move 428 300
-wait 1
-move 420 300
-wait 1
-move 412 300
-wait 1
-move 404 300
-wait 1
-move 396 300
-wait 1
-move 388 300
-wait 1
-move 380 300
-wait 1
-move 372 300
-wait 1
-move 364 300
-wait 1
-move 356 300
-wait 1
-move 348 300
-wait 1
-move 340 300
-wait 1
-move 332 300
-wait 1
-move 324 300
-wait 1
-move 316 300
-wait 1
-move 308 300
-wait 1
-move 300 300
-wait 1
-move 292 300
-wait 1
-move 284 300
-wait 1
-move 276 300
-wait 1
-move 268 300
-wait 1
-move 260 300
-wait 1
-move 252 300
-wait 1
-move 244 300
-wait 1
-move 236 300
-wait 1
-move 228 300
-wait 1
-move 220 300
-wait 1
-move 580 300
-wait 1
-move 572 300
-wait 1
-move 564 300
-wait 1
-move 556 300
-wait 1
-move 548 300
-wait 1
-move 540 300
-wait 1
-move 532 300
-wait 1
-move 524 300
-wait 1
-move 516 300
-wait 1
-move 508 300
-wait 1
-move 500 300
-wait 1
-move 492 300
-wait 1
-move 484 300
-wait 1
-move 476 300
-wait 1
-move 468 300
-wait 1
-move 460 300
-wait 1
-move 452 300
-wait 1
-move 444 300
-wait 1
-move 436 300
-wait 1
-move 428 300
-wait 1
-move 420 300
-wait 1
-move 412 300
-wait 1
-move 404 300
-wait 1
-move 396 300
-wait 1
-move 388 300
-wait 1
-move 380 300
-wait 1
-move 372 300
-wait 1
-move 364 300
-wait 1
-move 356 300
-wait 1
-move 348 300
-wait 1
-move 340 300
-wait 1
-move 332 300
-wait 1
-move 324 300
-wait 1
-move 316 300
-wait 1
-move 308 300
-wait 1
-move 300 300
-wait 1
-move 292 300
-wait 1
-move 284 300
-wait 1
-move 276 300
-wait 1
-move 268 300
-wait 1
-move 260 300
-wait 1
-move 252 300
-wait 1
-move 244 300
-wait 1
-move 236 300
-wait 1
-move 228 300
-wait 1
-move 220 300
-wait 1
-move 580 300
-wait 1
-move 572 300
-wait 1
-move 564 300
-wait 1
-move 556 300
-wait 1
-move 548 300
-wait 1
-move 540 300
-wait 1
-move 532 300
-wait 1
-move 524 300
-wait 1
-move 516 300
-wait 1
-move 508 300
-wait 1
-move 500 300
-wait 1
-move 492 300
-wait 1
-move 484 300
-wait 1
-move 476 300
-wait 1
-move 468 300
-wait 1
-move 460 300
-wait 1
-move 452 300
-wait 1
-move 444 300
-wait 1
-move 436 300
-wait 1
-move 428 300
-wait 1
-move 420 300
-wait 1
-move 412 300
-wait 1
-move 404 300
-wait 1
-move 396 300
-wait 1
-move 388 300
-wait 1
-move 380 300
-wait 1
-move 372 300
-wait 1
-move 364 300
-wait 1
-move 356 300
-wait 1
-move 348 300
-wait 1
-move 340 300
-wait 1
-move 332 300
-wait 1
-move 324 300
-wait 1
-move 316 300
-wait 1
-move 308 300
-wait 1
-move 300 300
-wait 1
-move 292 300
-wait 1
-move 284 300
-wait 1
-move 276 300
-wait 1
-move 268 300
-wait 1
-move 260 300
-wait 1
-move 252 300
-wait 1
-move 244 300
-wait 1
-move 236 300
-wait 1
-move 228 300
-wait 1
-move 220 300
-wait 1
-move 580 300
-wait 1
-move 572 300
-wait 1
-move 564 300
-wait 1
-move 556 300
-wait 1
-move 548 300
-wait 1
-move 540 300
-wait 1
-move 532 300
-wait 1
-move 524 300
-wait 1
-move 516 300
-wait 1
-move 508 300
-wait 1
-move 500 300
-wait 1
-move 492 300
-wait 1
-move 484 300
-wait 1
-move 476 300
-wait 1
-move 468 300
-wait 1
-move 460 300
-wait 1
-move 452 300
-wait 1
-move 444 300
-wait 1
-move 436 300
-wait 1
-move 428 300
-wait 1
-move 420 300
-wait 1
-move 412 300
-wait 1
-move 404 300
-wait 1
-move 396 300
-wait 1
-move 388 300
-wait 1
-move 380 300
-wait 1
-move 372 300
-wait 1
-move 364 300
-wait 1
-move 356 300
-wait 1
-move 348 300
-wait 1
-move 340 300
-wait 1
-move 332 300
-wait 1
-move 324 300
-wait 1
-move 316 300
-wait 1
-move 308 300
-wait 1
-move 300 300
-wait 1
-move 292 300
-wait 1
-move 284 300
-wait 1
-move 276 300
-wait 1
-move 268 300
-wait 1
-move 260 300
-wait 1
-move 252 300
-wait 1
-move 244 300
-wait 1
-move 236 300
-wait 1
-move 228 300
-wait 1
-move 220 300
-wait 1
-move 580 300
-wait 1
-move 572 300
-wait 1
-move 564 300
-wait 1
-move 556 300
-wait 1
-move 548 300
-wait 1
-move 540 300
-wait 1
-move 532 300
-wait 1
-move 524 300
-wait 1
-move 516 300
-wait 1
-move 508 300
-wait 1
-move 500 300
-wait 1
-move 492 300
-wait 1
-move 484 300
-wait 1
-move 476 300
-wait 1
-move 468 300
-wait 1
-move 460 300
-wait 1
-move 452 300
-wait 1
-move 444 300
-wait 1
-move 436 300
-wait 1
-move 428 300
-wait 1
-move 420 300
-wait 1
-move 412 300
-wait 1
-move 404 300
-wait 1
-move 396 300
-wait 1
-move 388 300
-wait 1
-move 380 300
-wait 1
-move 372 300
-wait 1
-move 364 300
-wait 1
-move 356 300
-wait 1
-move 348 300
-wait 1
-move 340 300
-wait 1
-move 332 300
-wait 1
-move 324 300
-wait 1
-move 316 300
-wait 1
-move 308 300
-wait 1
-move 300 300
-wait 1
-move 292 300
-wait 1
-move 284 300
-wait 1
-move 276 300
-wait 1
-move 268 300
-wait 1
-move 260 300
-wait 1
-move 252 300
-wait 1
-move 244 300
-wait 1
-move 236 300
-wait 1
-move 228 300
-wait 1
-move 220 300
-wait 1
-move 580 300
-wait 1
-move 572 300
-wait 1
-move 564 300
-wait 1
-move 556 300
-wait 1
-move 548 300
-wait 1
-move 540 300
-wait 1
-move 532 300
-wait 1
-move 524 300
-wait 1
-move 516 300
-wait 1
-move 508 300
-wait 1
-move 500 300
-wait 1
-move 492 300
-wait 1
-move 484 300
-wait 1
-move 476 300
-wait 1
-move 468 300
-wait 1
-move 460 300
-wait 1
-move 452 300
-wait 1
-move 444 300
-wait 1
-move 436 300
-wait 1
-move 428 300
-wait 1
-move 420 300
-wait 1
-move 412 300
-wait 1
-move 404 300
-wait 1
-move 396 300
-wait 1
-move 388 300
-wait 1
-move 380 300
-wait 1
-move 372 300
-wait 1
-move 364 300
-wait 1
-move 356 300
-wait 1
-move 348 300
-wait 1
-move 340 300
-wait 1
-move 332 300
-wait 1
-move 324 300
-wait 1
-move 316 300
-wait 1
-move 308 300
-wait 1
-move 300 300
-wait 1
-move 292 300
-wait 1
-move 284 300
-wait 1
-move 276 300
-wait 1
-move 268 300
-wait 1
-move 260 300
-wait 1
-move 252 300
-wait 1
-move 244 300
-wait 1
-move 236 300
-wait 1
-move 228 300
-wait 1
-move 220 300
-wait 1
-move 580 300
-wait 1
-move 572 300
-wait 1
-move 564 300
-wait 1
-move 556 300
-wait 1
-move 548 300
-wait 1
-move 540 300
-wait 1
-move 532 300
-wait 1
-move 524 300
-wait 1
-move 516 300
-wait 1
-move 508 300
-wait 1
-move 500 300
-wait 1
-move 492 300
-wait 1
-move 484 300
-wait 1
-move 476 300
-wait 1
-move 468 300
-wait 1
-move 460 300
-wait 1
-move 452 300
-wait 1
-move 444 300
-wait 1
-move 436 300
-wait 1
-move 428 300
-wait 1
-move 420 300
-wait 1
-move 412 300
-wait 1
-move 404 300
-wait 1
-move 396 300
-wait 1
-move 388 300
-wait 1
-move 380 300
-wait 1
-move 372 300
-wait 1
-move 364 300
-wait 1
-move 356 300
-wait 1
-move 348 300
-wait 1
-move 340 300
-wait 1
-move 332 300
-wait 1
-move 324 300
-wait 1
-move 316 300
-wait 1
-move 308 300
-wait 1
-move 300 300
-wait 1
-move 292 300
-wait 1
-move 284 300
-wait 1
-move 276 300
-wait 1
-move 268 300
-wait 1
-move 260 300
-wait 1
-move 252 300
-wait 1
-move 244 300
-wait 1
-move 236 300
-wait 1
-move 228 300
-wait 1
-move 220 300
-wait 1
-move 580 300
-wait 1
-move 572 300
-wait 1
-move 564 300
-wait 1
-move 556 300
-wait 1
-move 548 300
-wait 1
-move 540 300
-wait 1
-move 532 300
-wait 1
-move 524 300
-wait 1
-move 516 300
-wait 1
-move 508 300
-wait 1
-move 500 300
-wait 1
-move 492 300
-wait 1
-move 484 300
-wait 1
-move 476 300
-wait 1
-move 468 300
-wait 1
-move 460 300
-wait 1
-move 452 300
-wait 1
-move 444 300
-wait 1
-move 436 300
-wait 1
-move 428 300
-wait 1
-move 420 300
-wait 1
-move 412 300
-wait 1
-move 404 300
-wait 1
-move 396 300
-wait 1
-move 388 300
-wait 1
-move 380 300
-wait 1
-move 372 300
-wait 1
-move 364 300
-wait 1
-move 356 300
-wait 1
-move 348 300
-wait 1
-move 340 300
-wait 1
-move 332 300
-wait 1
-move 324 300
-wait 1
-move 316 300
-wait 1
-move 308 300
-wait 1
-move 300 300
-wait 1
-move 292 300
-wait 1
-move 284 300
-wait 1
-move 276 300
-wait 1
-move 268 300
-wait 1
-move 260 300
-wait 1
-move 252 300
-wait 1
-move 244 300
-wait 1
-move 236 300
-wait 1
-move 228 300
-wait 1
-move 220 300
-wait 1
-move 580 300
-wait 1
-move 572 300
-wait 1
-move 564 300
-wait 1
-move 556 300
-wait 1
-move 548 300
-wait 1
-move 540 300
-wait 1
-move 532 300
-wait 1
-move 524 300
-wait 1
-move 516 300
-wait 1
-move 508 300
-wait 1
-move 500 300
-wait 1
-move 492 300
-wait 1
-move 484 300
-wait 1
-move 476 300
-wait 1
-move 468 300
-wait 1
-move 460 300
-wait 1
-move 452 300
-wait 1
-move 444 300
-wait 1
-move 436 300
-wait 1
-move 428 300
-wait 1
-move 420 300
-wait 1
-move 412 300
-wait 1
-move 404 300
-wait 1
-move 396 300
-wait 1
-move 388 300
-wait 1
-move 380 300
-wait 1
-move 372 300
-wait 1
-move 364 300
-wait 1
-move 356 300
-wait 1
-move 348 300
-wait 1
-move 340 300
-wait 1
-move 332 300
-wait 1
-move 324 300
-wait 1
-move 316 300
-wait 1
-move 308 300
-wait 1
-move 300 300
-wait 1
-move 292 300
-wait 1
-move 284 300
-wait 1
-move 276 300
-wait 1
-move 268 300
-wait 1
-move 260 300
-wait 1
-move 252 300
-wait 1
-move 244 300
-wait 1
-move 236 300
-wait 1
-move 228 300
-wait 1
-move 220 300
-wait 1
-move 580 300
-wait 1
-move 572 300
-wait 1
-move 564 300
-wait 1
-move 556 300
-wait 1
-move 548 300
-wait 1
-move 540 300
-wait 1
-move 532 300
-wait 1
-move 524 300
-wait 1
-move 516 300
-wait 1
-move 508 300
-wait 1
-move 500 300
-wait 1
-move 492 300
-wait 1
-move 484 300
-wait 1
-move 476 300
-wait 1
-move 468 300
-wait 1
-move 460 300
-wait 1
-move 452 300
-wait 1
-move 444 300
-wait 1
-move 436 300
-wait 1
-move 428 300
-wait 1
-move 420 300
-wait 1
-move 412 300
-wait 1
-move 404 300
-wait 1
-move 396 300
-wait 1
-move 388 300
-wait 1
-move 380 300
-wait 1
-move 372 300
-wait 1
-move 364 300
-wait 1
-move 356 300
-wait 1
-move 348 300
-wait 1
-move 340 300
-wait 1
-move 332 300
-wait 1
-move 324 300
-wait 1
-move 316 300
-wait 1
-move 308 300
-wait 1
-move 300 300
-wait 1
-move 292 300
-wait 1
-move 284 300
-wait 1
-move 276 300
-wait 1
-move 268 300
-wait 1
-move 260 300
-wait 1
-move 252 300
-wait 1
-move 244 300
-wait 1
-move 236 300
-wait 1
-move 228 300
-wait 1
-move 220 300
-wait 1
-move 580 300
-wait 1
-move 572 300
-wait 1
-move 564 300
-wait 1
-move 556 300
-wait 1
-move 548 300
-wait 1
-move 540 300
-wait 1
-move 532 300
-wait 1
-move 524 300
-wait 1
-move 516 300
-wait 1
-move 508 300
-wait 1
-move 500 300
-wait 1
-move 492 300
-wait 1
-move 484 300
-wait 1
-move 476 300
-wait 1
-move 468 300
-wait 1
-move 460 300
-wait 1
-move 452 300
-wait 1
-move 444 300
-wait 1
-move 436 300
-wait 1
-move 428 300
-wait 1
-move 420 300
-wait 1
-move 412 300
-wait 1
-move 404 300
-wait 1
-move 396 300
-wait 1
-move 388 300
-wait 1
-move 380 300
-wait 1
-move 372 300
-wait 1
-move 364 300
-wait 1
-move 356 300
-wait 1
-move 348 300
-wait 1
-move 340 300
-wait 1
-move 332 300
-wait 1
-move 324 300
-wait 1
-move 316 300
-wait 1
-move 308 300
-wait 1
-move 300 300
-wait 1
-move 292 300
-wait 1
-move 284 300
-wait 1
-move 276 300
-wait 1
-move 268 300
-wait 1
-move 260 300
-wait 1
-move 252 300
-wait 1
-move 244 300
-wait 1
-move 236 300
-wait 1
-move 228 300
-wait 1
-move 220 300
-wait 1
-move 580 300
-wait 1
-move 572 300
-wait 1
-move 564 300
-wait 1
-move 556 300
-wait 1
-move 548 300
-wait 1
-move 540 300
-wait 1
-move 532 300
-wait 1
-move 524 300
-wait 1
-move 516 300
-wait 1
-move 508 300
-wait 1
-move 500 300
-wait 1
-move 492 300
-wait 1
-move 484 300
-wait 1
-move 476 300
-wait 1
-move 468 300
-wait 1
-move 460 300
-wait 1
-move 452 300
-wait 1
-move 444 300
-wait 1
-move 436 300
-wait 1
-move 428 300
-wait 1
-move 420 300
-wait 1
-move 412 300
-wait 1
-move 404 300
-wait 1
-move 396 300
-wait 1
-move 388 300
-wait 1
-move 380 300
-wait 1
-move 372 300
-wait 1
-move 364 300
-wait 1
-move 356 300
-wait 1
-move 348 300
-wait 1
-move 340 300
-wait 1
-move 332 300
-wait 1
-move 324 300
-wait 1
-move 316 300
-wait 1
-move 308 300
-wait 1
-move 300 300
-wait 1
-move 292 300
-wait 1
-move 284 300
-wait 1
-move 276 300
-wait 1
-move 268 300
-wait 1
-move 260 300
-wait 1
-move 252 300
-wait 1
-move 244 300
-wait 1
-move 236 300
-wait 1
-move 228 300
-wait 1
-move 220 300
-wait 1
-move 580 300
-wait 1
-move 572 300
-wait 1
-move 564 300
-wait 1
-move 556 300
-wait 1
-move 548 300
-wait 1
-move 540 300
-wait 1
-move 532 300
-wait 1
-move 524 300
-wait 1
-move 516 300
-wait 1
-move 508 300
-wait 1
-move 500 300
-wait 1
-move 492 300
-wait 1
-move 484 300
-wait 1
-move 476 300
-wait 1
-move 468 300
-wait 1
-move 460 300
-wait 1
-move 452 300
-wait 1
-move 444 300
-wait 1
-move 436 300
-wait 1
-move 428 300
-wait 1
-move 420 300
-wait 1
-move 412 300
-wait 1
-move 404 300
-wait 1
-move 396 300
-wait 1
-move 388 300
-wait 1
-move 380 300
-wait 1
-move 372 300
-wait 1
-move 364 300
-wait 1
-move 356 300
-wait 1
-move 348 300
-wait 1
-move 340 300
-wait 1
-move 332 300
-wait 1
-move 324 300
-wait 1
-move 316 300
-wait 1
-move 308 300
-wait 1
-move 300 300
-wait 1
-move 292 300
-wait 1
-move 284 300
-wait 1
-move 276 300
-wait 1
-move 268 300
-wait 1
-move 260 300
-wait 1
-move 252 300
-wait 1
-move 244 300
-wait 1
-move 236 300
-wait 1
-move 228 300
-wait 1
-move 220 300
-wait 1
-wait 360
-move 228 300
-wait 1
-move 236 300
-wait 1
-move 244 300
-wait 1
-move 252 300
-wait 1
-move 260 300
-wait 1
-move 268 300
-wait 1
-move 276 300
-wait 1
-move 284 300
-wait 1
-move 292 300
-wait 1
-move 300 300
-wait 1
-move 308 300
-wait 1
-move 316 300
-wait 1
-move 324 300
-wait 1
-move 332 300
-wait 1
-move 340 300
-wait 1
-move 348 300
-wait 1
-move 356 300
-wait 1
-move 364 300
-wait 1
-move 372 300
-wait 1
-move 380 300
-wait 1
-move 388 300
-wait 1
-move 396 300
-wait 1
-move 404 300
-wait 1
-move 412 300
-wait 1
-move 420 300
-wait 1
-move 428 300
-wait 1
-move 436 300
-wait 1
-move 444 300
-wait 1
-move 452 300
-wait 1
-move 460 300
-wait 1
-move 468 300
-wait 1
-move 476 300
-wait 1
-move 484 300
-wait 1
-move 492 300
-wait 1
-move 500 300
-wait 1
-move 508 300
-wait 1
-move 516 300
-wait 1
-move 524 300
-wait 1
-move 532 300
-wait 1
-move 540 300
-wait 1
-move 548 300
-wait 1
-move 556 300
-wait 1
-move 564 300
-wait 1
-move 572 300
-wait 1
-move 580 300
-wait 1
-move 220 300
-wait 1
-move 228 300
-wait 1
-move 236 300
-wait 1
-move 244 300
-wait 1
-move 252 300
-wait 1
-move 260 300
-wait 1
-move 268 300
-wait 1
-move 276 300
-wait 1
-move 284 300
-wait 1
-move 292 300
-wait 1
-move 300 300
-wait 1
-move 308 300
-wait 1
-move 316 300
-wait 1
-move 324 300
-wait 1
-move 332 300
-wait 1
-move 340 300
-wait 1
-move 348 300
-wait 1
-move 356 300
-wait 1
-move 364 300
-wait 1
-move 372 300
-wait 1
-move 380 300
-wait 1
-move 388 300
-wait 1
-move 396 300
-wait 1
-move 404 300
-wait 1
-move 412 300
-wait 1
-move 420 300
-wait 1
-move 428 300
-wait 1
-move 436 300
-wait 1
-move 444 300
-wait 1
-move 452 300
-wait 1
-move 460 300
-wait 1
-move 468 300
-wait 1
-move 476 300
-wait 1
-move 484 300
-wait 1
-move 492 300
-wait 1
-move 500 300
-wait 1
-move 508 300
-wait 1
-move 516 300
-wait 1
-move 524 300
-wait 1
-move 532 300
-wait 1
-move 540 300
-wait 1
-move 548 300
-wait 1
-move 556 300
-wait 1
-move 564 300
-wait 1
-move 572 300
-wait 1
-move 580 300
-wait 1
-move 220 300
-wait 1
-move 228 300
-wait 1
-move 236 300
-wait 1
-move 244 300
-wait 1
-move 252 300
-wait 1
-move 260 300
-wait 1
-move 268 300
-wait 1
-move 276 300
-wait 1
-move 284 300
-wait 1
-move 292 300
-wait 1
-move 300 300
-wait 1
-move 308 300
-wait 1
-move 316 300
-wait 1
-move 324 300
-wait 1
-move 332 300
-wait 1
-move 340 300
-wait 1
-move 348 300
-wait 1
-move 356 300
-wait 1
-move 364 300
-wait 1
-move 372 300
-wait 1
-move 380 300
-wait 1
-move 388 300
-wait 1
-move 396 300
-wait 1
-move 404 300
-wait 1
-move 412 300
-wait 1
-move 420 300
-wait 1
-move 428 300
-wait 1
-move 436 300
-wait 1
-move 444 300
-wait 1
-move 452 300
-wait 1
-move 460 300
-wait 1
-move 468 300
-wait 1
-move 476 300
-wait 1
-move 484 300
-wait 1
-move 492 300
-wait 1
-move 500 300
-wait 1
-move 508 300
-wait 1
-move 516 300
-wait 1
-move 524 300
-wait 1
-move 532 300
-wait 1
-move 540 300
-wait 1
-move 548 300
-wait 1
-move 556 300
-wait 1
-move 564 300
-wait 1
-move 572 300
-wait 1
-move 580 300
-wait 1
-move 220 300
-wait 1
-move 228 300
-wait 1
-move 236 300
-wait 1
-move 244 300
-wait 1
-move 252 300
-wait 1
-move 260 300
-wait 1
-move 268 300
-wait 1
-move 276 300
-wait 1
-move 284 300
-wait 1
-move 292 300
-wait 1
-move 300 300
-wait 1
-move 308 300
-wait 1
-move 316 300
-wait 1
-move 324 300
-wait 1
-move 332 300
-wait 1
-move 340 300
-wait 1
-move 348 300
-wait 1
-move 356 300
-wait 1
-move 364 300
-wait 1
-move 372 300
-wait 1
-move 380 300
-wait 1
-move 388 300
-wait 1
-move 396 300
-wait 1
-move 404 300
-wait 1
-move 412 300
-wait 1
-move 420 300
-wait 1
-move 428 300
-wait 1
-move 436 300
-wait 1
-move 444 300
-wait 1
-move 452 300
-wait 1
-move 460 300
-wait 1
-move 468 300
-wait 1
-move 476 300
-wait 1
-move 484 300
-wait 1
-move 492 300
-wait 1
-move 500 300
-wait 1
-move 508 300
-wait 1
-move 516 300
-wait 1
-move 524 300
-wait 1
-move 532 300
-wait 1
-move 540 300
-wait 1
-move 548 300
-wait 1
-move 556 300
-wait 1
-move 564 300
-wait 1
-move 572 300
-wait 1
-move 580 300
-wait 1
-move 220 300
-wait 1
-move 228 300
-wait 1
-move 236 300
-wait 1
-move 244 300
-wait 1
-move 252 300
-wait 1
-move 260 300
-wait 1
-move 268 300
-wait 1
-move 276 300
-wait 1
-move 284 300
-wait 1
-move 292 300
-wait 1
-move 300 300
-wait 1
-move 308 300
-wait 1
-move 316 300
-wait 1
-move 324 300
-wait 1
-move 332 300
-wait 1
-move 340 300
-wait 1
-move 348 300
-wait 1
-move 356 300
-wait 1
-move 364 300
-wait 1
-move 372 300
-wait 1
-move 380 300
-wait 1
-move 388 300
-wait 1
-move 396 300
-wait 1
-move 404 300
-wait 1
-move 412 300
-wait 1
-move 420 300
-wait 1
-move 428 300
-wait 1
-move 436 300
-wait 1
-move 444 300
-wait 1
-move 452 300
-wait 1
-move 460 300
-wait 1
-move 468 300
-wait 1
-move 476 300
-wait 1
-move 484 300
-wait 1
-move 492 300
-wait 1
-move 500 300
-wait 1
-move 508 300
-wait 1
-move 516 300
-wait 1
-move 524 300
-wait 1
-move 532 300
-wait 1
-move 540 300
-wait 1
-move 548 300
-wait 1
-move 556 300
-wait 1
-move 564 300
-wait 1
-move 572 300
-wait 1
-move 580 300
-wait 1
-move 220 300
-wait 1
-move 228 300
-wait 1
-move 236 300
-wait 1
-move 244 300
-wait 1
-move 252 300
-wait 1
-move 260 300
-wait 1
-move 268 300
-wait 1
-move 276 300
-wait 1
-move 284 300
-wait 1
-move 292 300
-wait 1
-move 300 300
-wait 1
-move 308 300
-wait 1
-move 316 300
-wait 1
-move 324 300
-wait 1
-move 332 300
-wait 1
-move 340 300
-wait 1
-move 348 300
-wait 1
-move 356 300
-wait 1
-move 364 300
-wait 1
-move 372 300
-wait 1
-move 380 300
-wait 1
-move 388 300
-wait 1
-move 396 300
-wait 1
-move 404 300
-wait 1
-move 412 300
-wait 1
-move 420 300
-wait 1
-move 428 300
-wait 1
-move 436 300
-wait 1
-move 444 300
-wait 1
-move 452 300
-wait 1
-move 460 300
-wait 1
-move 468 300
-wait 1
-move 476 300
-wait 1
-move 484 300
-wait 1
-move 492 300
-wait 1
-move 500 300
-wait 1
-move 508 300
-wait 1
-move 516 300
-wait 1
-move 524 300
-wait 1
-move 532 300
-wait 1
-move 540 300
-wait 1
-move 548 300
-wait 1
-move 556 300
-wait 1
-move 564 300
-wait 1
-move 572 300
-wait 1
-move 580 300
-wait 1
-move 220 300
-wait 1
-move 228 300
-wait 1
-move 236 300
-wait 1
-move 244 300
-wait 1
-move 252 300
-wait 1
-move 260 300
-wait 1
-move 268 300
-wait 1
-move 276 300
-wait 1
-move 284 300
-wait 1
-move 292 300
-wait 1
-move 300 300
-wait 1
-move 308 300
-wait 1
-move 316 300
-wait 1
-move 324 300
-wait 1
-move 332 300
-wait 1
-move 340 300
-wait 1
-move 348 300
-wait 1
-move 356 300
-wait 1
-move 364 300
-wait 1
-move 372 300
-wait 1
-move 380 300
-wait 1
-move 388 300
-wait 1
-move 396 300
-wait 1
-move 404 300
-wait 1
-move 412 300
-wait 1
-move 420 300
-wait 1
-move 428 300
-wait 1
-move 436 300
-wait 1
-move 444 300
-wait 1
-move 452 300
-wait 1
-move 460 300
-wait 1
-move 468 300
-wait 1
-move 476 300
-wait 1
-move 484 300
-wait 1
-move 492 300
-wait 1
-move 500 300
-wait 1
-move 508 300
-wait 1
-move 516 300
-wait 1
-move 524 300
-wait 1
-move 532 300
-wait 1
-move 540 300
-wait 1
-move 548 300
-wait 1
-move 556 300
-wait 1
-move 564 300
-wait 1
-move 572 300
-wait 1
-move 580 300
-wait 1
-move 220 300
-wait 1
-move 228 300
-wait 1
-move 236 300
-wait 1
-move 244 300
-wait 1
-move 252 300
-wait 1
-move 260 300
-wait 1
-move 268 300
-wait 1
-move 276 300
-wait 1
-move 284 300
-wait 1
-move 292 300
-wait 1
-move 300 300
-wait 1
-move 308 300
-wait 1
-move 316 300
-wait 1
-move 324 300
-wait 1
-move 332 300
-wait 1
-move 340 300
-wait 1
-move 348 300
-wait 1
-move 356 300
-wait 1
-move 364 300
-wait 1
-move 372 300
-wait 1
-move 380 300
-wait 1
-move 388 300
-wait 1
-move 396 300
-wait 1
-move 404 300
-wait 1
-move 412 300
-wait 1
-move 420 300
-wait 1
-move 428 300
-wait 1
-move 436 300
-wait 1
-move 444 300
-wait 1
-move 452 300
-wait 1
-move 460 300
-wait 1
-move 468 300
-wait 1
-move 476 300
-wait 1
-move 484 300
-wait 1
-move 492 300
-wait 1
-move 500 300
-wait 1
-move 508 300
-wait 1
-move 516 300
-wait 1
-move 524 300
-wait 1
-move 532 300
-wait 1
-move 540 300
-wait 1
-move 548 300
-wait 1
-move 556 300
-wait 1
-move 564 300
-wait 1
-move 572 300
-wait 1
-move 580 300
-wait 1
-move 220 300
-wait 1
-move 228 300
-wait 1
-move 236 300
-wait 1
-move 244 300
-wait 1
-move 252 300
-wait 1
-move 260 300
-wait 1
-move 268 300
-wait 1
-move 276 300
-wait 1
-move 284 300
-wait 1
-move 292 300
-wait 1
-move 300 300
-wait 1
-move 308 300
-wait 1
-move 316 300
-wait 1
-move 324 300
-wait 1
-move 332 300
-wait 1
-move 340 300
-wait 1
-move 348 300
-wait 1
-move 356 300
-wait 1
-move 364 300
-wait 1
-move 372 300
-wait 1
-move 380 300
-wait 1
-move 388 300
-wait 1
-move 396 300
-wait 1
-move 404 300
-wait 1
-move 412 300
-wait 1
-move 420 300
-wait 1
-move 428 300
-wait 1
-move 436 300
-wait 1
-move 444 300
-wait 1
-move 452 300
-wait 1
-move 460 300
-wait 1
-move 468 300
-wait 1
-move 476 300
 wait 1
 wait 240
