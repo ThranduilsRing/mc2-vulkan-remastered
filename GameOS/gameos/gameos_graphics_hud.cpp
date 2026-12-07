@@ -433,7 +433,7 @@ void gosRenderer::flushHUDBatch()
             }
         }
     }
-    if (s_hud_scale_active && mc2::hudScaleActive(scale)) {
+    if (mc2::hudFrameUsesMissionScale(s_hud_scale_active, s_uiCanvasLatch, scale)) {
         // HUD-SCALE-SPACE-1: band + anchor must live in the SAME space as the
         // batched verts. ControlGui lays the HUD out in Environment.screenWidth/
         // Height space (real-res on stock nifty, the 800x600 logical canvas

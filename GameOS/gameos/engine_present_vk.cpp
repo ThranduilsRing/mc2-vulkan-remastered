@@ -1686,9 +1686,6 @@ uint32_t recordPendingHudColorProof(EnginePresentVk::Impl& s, VkCommandBuffer cb
     const float hudExW = s.hudCanvasW ? static_cast<float>(s.hudCanvasW) : static_cast<float>(s.imgW);
     const float hudExH = s.hudCanvasH ? static_cast<float>(s.hudCanvasH) : static_cast<float>(s.imgH);
     const float extent[2] = {hudExW, hudExH};
-    if (mc2::gate::get<"MC2_SCREENSHOT_AT_FRAME">() == -5 && gos::screenshot::pending())
-        std::fprintf(stderr, "[LSDIAG] viewport=0,0,%u,%u scissor=0,0,%u,%u hudExtent=%.0fx%.0f\n",
-            s.imgW, s.imgH, s.imgW, s.imgH, hudExW, hudExH);
     vkCmdPushConstants(cb, s.hudColorLayout.get(), VK_SHADER_STAGE_VERTEX_BIT, 0, sizeof(extent), extent);
     VkDeviceSize offset = 0;
     VkPipeline boundPipe = VK_NULL_HANDLE;
