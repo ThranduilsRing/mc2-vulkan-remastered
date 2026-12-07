@@ -165,3 +165,30 @@ TEST_CASE("beam flecks: bounded, deterministic, slide along the beam, one camera
     CHECK(((flags >> 16) & 255u) == 39u);   // quad half-size in 1/16 world units
     CHECK(((flags >> 24) & 7u) == 4u);      // the beam's profile id
 }
+
+TEST_CASE("beam grains: one per radius along the beam, thinned and dimmed to the screen so they never stack") {
+    using namespace mc2::beam_vfx;
+    float edge[2][2][2][3] = {};
+    for (int r = 0; r < 2; ++r)
+        for (int e = 0; e < 2; ++e)
+            for (int sd = 0; sd < 2; ++sd) {
+                edge[r][e][sd][0] = e ? 400.0f : 0.0f;
+                edge[r][e][sd][1 + r] = (sd ? 1.0f : -1.0f);
+            }
+    const float rgb[3] = {1, 0.3f, 0.1f};
+    static FleckMesh a, b, c;
+    buildFlecks(a, edge, rgb, rgb, 0.25f, 5u, 2.0f);
+    CHECK(a.numVerts == 200u * 4u);   // 400 units at kFleckSpacing radii of 2
+    float top = 0.0f;
+    for (unsigned i = 0; i < a.numVerts; ++i) top = std::max(top, a.color[i][3]);
+    float mvp[16] = {};   // viewed along z: clip = (0.01 x, 0.01 y, z): the beam is 3840 px long on 1920, a grain 24 px wide
+    mvp[0] = 0.01f; mvp[5] = 0.01f; mvp[10] = 1.0f; mvp[15] = 1.0f;
+    buildFlecks(b, edge, rgb, rgb, 0.25f, 5u, 2.0f, mvp, 1920.0f, 1080.0f);
+    CHECK(b.numVerts == a.numVerts);
+    float dim = 0.0f;
+    for (unsigned i = 0; i < b.numVerts; ++i) dim = std::max(dim, b.color[i][3]);
+    CHECK(dim < top);   // grains 19 px apart and 24 px wide lose the overlapping share
+    mvp[0] = 0.0001f; mvp[5] = 0.0001f;   // the same beam 38 px long: one grain per kFleckSpacingPx, never fewer than 16
+    buildFlecks(c, edge, rgb, rgb, 0.25f, 5u, 2.0f, mvp, 1920.0f, 1080.0f);
+    CHECK(c.numVerts == 16u * 4u);
+}

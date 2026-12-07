@@ -328,7 +328,7 @@ void WeaponBolt::drawPacket (const mc2::render_view::FxPacket& view, const mc2::
 					}
 				rgb(rvType->midEdgeRGB, startRgb);
 				rgb(rvType->middleRGB, endRgb);
-				// One solid round tube plus the energy flecks over it
+				// One solid round tube (the dim continuous core) plus the energy grains over it: the beam's body
 				const float radius = 0.5f * glm::length(laserVertices[1] - laserVertices[0]) * mc2::beam_vfx::kTubeRadius;
 				static mc2::beam_vfx::Tube tube;
 				static mc2::beam_vfx::FleckMesh flecks;
@@ -339,8 +339,11 @@ void WeaponBolt::drawPacket (const mc2::render_view::FxPacket& view, const mc2::
 				if (tube.numVerts && !(beamFxMask() & 8u))
 				{
 					const float ph = static_cast<float>((rvType->beamPayload >> 3) & 255u) * (1.0f / 256.0f);
-					const uint32_t seed = static_cast<uint32_t>(static_cast<int32_t>(edge[0][0][0][0] / 24.0f)) * 73856093u ^ static_cast<uint32_t>(static_cast<int32_t>(edge[0][0][0][1] / 24.0f)) * 19349663u ^ (rvType->beamPayload & 7u);
-					mc2::beam_vfx::buildFlecks(flecks, edge, startRgb, endRgb, ph, seed, radius);
+					const uint32_t seed = static_cast<uint32_t>(static_cast<int32_t>(edge[0][0][0][0] / 24.0f)) * 73856093u ^ static_cast<uint32_t>(static_cast<int32_t>(edge[0][0][0][1] / 24.0f)) * 19349663u ^ (rvType->beamPayload & 7u) * 83492791u;
+					const auto* fleckPost = getGosPostProcess();
+					mc2::beam_vfx::buildFlecks(flecks, edge, startRgb, endRgb, ph, seed, radius, gos_GetTerrainMVPMat4(),
+						fleckPost ? static_cast<float>(fleckPost->getWidth()) : 0.0f, fleckPost ? static_cast<float>(fleckPost->getHeight()) : 0.0f,
+						(rvType->beamPayload & 7u) == 2u);
 					if (flecks.numVerts)
 						gos_tube_ribbon_enqueue(&flecks.position[0][0], &flecks.color[0][0], &flecks.uv[0][0], flecks.numVerts, flecks.index, flecks.numIndices, 0,
 							mc2::beam_vfx::blendWord(mc2::beam_vfx::fleckPayload(mc2::beam_vfx::kFleckSize * radius, rvType->beamPayload & 7u)));
