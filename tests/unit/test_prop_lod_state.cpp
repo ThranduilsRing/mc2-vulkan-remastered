@@ -215,6 +215,35 @@ TEST_CASE_FIXTURE(PropLodLifecycle, "prop_lod_seams: mission teardown clears hys
     CHECK(s_lodState.dense(bind().indices[0]) == 0);
 }
 
+TEST_CASE_FIXTURE(PropLodLifecycle, "prop_lod_seams: overlap separation repeats across rebuilds and follows a replaced type source") {
+    // Every visible-set change clears and re-appends the store; the type's vertex bounds are reused, never rescanned,
+    // so a rebuild must reproduce the same layered scales, and a replaced source must be rescanned.
+    TG_TypeVertexStub small[2] = {{{-1, -1, -1}}, {{1, 1, 1}}};
+    TG_TypeVertexStub large[2] = {{{-50, -50, -50}}, {{50, 50, 50}}};
+    TG_TypeShape smallShape, largeShape;
+    smallShape.numTypeVertices = 2; smallShape.listOfTypeVertices = small;
+    largeShape.numTypeVertices = 2; largeShape.listOfTypeVertices = large;
+    const auto placed = [](float x) {
+        GpuStaticPropInstance p{};
+        p.modelMatrix[0] = p.modelMatrix[5] = p.modelMatrix[10] = 1.0f;
+        p.modelMatrix[3] = x;
+        return p;
+    };
+    const auto scaleAfterAppend = [&](const TG_TypeShape& source, float x) {
+        s_types[0].source = &source;
+        batcher.clearPersistentStatic();
+        append({placed(0.0f)});
+        append({placed(x)});
+        return s_persistentStaticStore[0][1].modelMatrix[0];
+    };
+    CHECK(scaleAfterAppend(smallShape, 0.5f) == doctest::Approx(1.0f + kOverlapScaleStep));
+    CHECK(scaleAfterAppend(smallShape, 0.5f) == doctest::Approx(1.0f + kOverlapScaleStep));
+    CHECK(scaleAfterAppend(smallShape, 10.0f) == 1.0f);              // apart: untouched
+    CHECK(scaleAfterAppend(largeShape, 10.0f) == doctest::Approx(1.0f + kOverlapScaleStep));  // new source: bounds rescanned
+    CHECK(scaleAfterAppend(smallShape, 10.0f) == 1.0f);
+    s_types[0].source = nullptr;
+}
+
 TEST_CASE("prop_lod_state: dense bindings survive growth and invalidate on erase or reload") {
     PropLodStateMap state;
     PropLodSlots slots;

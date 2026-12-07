@@ -43,6 +43,7 @@ class TG_TypeMultiShape;
 // hierarchy, node TRS and mesh instancing survive. Off for mechs, whose node
 // translations are animation pivots.
 long ImportGeometryFromFile(mc2::czstring path, TG_TypeMultiShape* out, bool autoGround = true,
-                            bool authoredColors = false, bool bakeNodeTransforms = false);
+                            bool authoredColors = false, bool bakeNodeTransforms = false,
+                            bool positiveYUp = false);
 
 #endif // ENABLE_ASSIMP_IMPORTER

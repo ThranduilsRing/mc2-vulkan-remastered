@@ -1,0 +1,48 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Tree maker measured manifest",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "preset", "lods", "textures", "asset_bytes"],
+  "properties": {
+    "schema_version": {"const": 1},
+    "preset": {"$ref": "preset.schema.json"},
+    "asset_bytes": {"type": "integer", "minimum": 1},
+    "lods": {
+      "type": "array", "minItems": 4, "maxItems": 4,
+      "items": {
+        "type": "object", "additionalProperties": false,
+        "required": ["path", "sha256", "bytes", "budget", "triangles", "embedded_textures"],
+        "properties": {
+          "path": {"type": "string", "pattern": "^lod[0-3]\\.glb$"},
+          "sha256": {"$ref": "#/$defs/hash"},
+          "bytes": {"$ref": "#/$defs/positive"},
+          "budget": {"$ref": "#/$defs/positive"},
+          "triangles": {"$ref": "#/$defs/positive"},
+          "embedded_textures": {
+            "type": "array", "minItems": 1,
+            "items": {"type": "array", "minItems": 2, "maxItems": 2, "items": {"$ref": "#/$defs/positive"}}
+          }
+        }
+      }
+    },
+    "textures": {
+      "type": "array",
+      "items": {
+        "type": "object", "additionalProperties": false,
+        "required": ["path", "sha256", "bytes", "width", "height"],
+        "properties": {
+          "path": {"type": "string", "pattern": "^textures/[a-z0-9_]+\\.png$"},
+          "sha256": {"$ref": "#/$defs/hash"},
+          "bytes": {"$ref": "#/$defs/positive"},
+          "width": {"$ref": "#/$defs/positive"},
+          "height": {"$ref": "#/$defs/positive"}
+        }
+      }
+    }
+  },
+  "$defs": {
+    "hash": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "positive": {"type": "integer", "minimum": 1}
+  }
+}
