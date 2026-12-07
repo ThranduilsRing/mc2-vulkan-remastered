@@ -55,26 +55,23 @@ def outside_dirs(own, incs, environ=None):
     return tuple(n + os.sep for n in (norm(d) for d in cands) if not (n + os.sep).startswith(own_n))
 
 
-def remap(path, own, incs, outside=None):
+def remap(path, own, own_incs, outside=()):
     """path: one replayed include path (str). Returns the path in this checkout, or path unchanged when none is found.
 
     A path under a directory this compile searches outside the checkout (INCLUDE env, foreign -I) is a system/SDK header and
     is returned unchanged without any search. Otherwise root-agnostic: the longest trailing part (>= 2 components) that is a
-    FILE under the checkout root; this command line's own -I directories under the checkout also match a file (any length,
+    FILE under the checkout root; this command line's -I directories under the build tree also match a file (any length,
     for generated headers)."""
     path = path.replace("\\", "/")
     own_n = norm(own) + os.sep
     n = norm(path)
     if n.startswith(own_n):
         return path
-    if outside is None:
-        outside = outside_dirs(own, incs)
     if any(n.startswith(d) for d in outside):
         return path
     parts = [p for p in path.split("/") if p]
     if len(parts) > 1 and path[1:2] == ":":
         parts = parts[1:]
-    own_incs = [d for d in incs if (norm(d) + os.sep).startswith(own_n)]
     for i in range(len(parts)):
         sub = os.sep.join(parts[i:])
         if len(parts) - i >= 2:
@@ -88,7 +85,7 @@ def remap(path, own, incs, outside=None):
     return path
 
 
-def rewrite_output(out, own, incs, outside):
+def rewrite_output(out, own, own_incs, outside):
     """(rewritten stdout bytes, True when a replayed include path is another checkout's and has no counterpart here)."""
     foreign = False
     if PREFIX in out:
@@ -102,7 +99,7 @@ def rewrite_output(out, own, incs, outside):
                     path = stripped.decode(INCLUDE_ENCODING)
                 except UnicodeDecodeError:
                     continue
-                new = remap(path, own, incs, outside)
+                new = remap(path, own, own_incs, outside)
                 if deps_guard.is_foreign(new, own):   # still another checkout's path: no counterpart here
                     foreign = True
                 if new != path:
@@ -116,12 +113,14 @@ def main():
     own, sccache, cmd = sys.argv[1], sys.argv[2], sys.argv[3:]
     incs = include_dirs(cmd)
     outside = outside_dirs(own, incs)
+    build = norm(os.getcwd()) + os.sep
+    own_incs = [d for d in map(os.path.abspath, incs) if (norm(d) + os.sep).startswith(build)]
     proc = subprocess.run([sccache] + cmd, stdout=subprocess.PIPE, **console_child.child_kwargs(redirected=True))
-    out, foreign = rewrite_output(proc.stdout, own, incs, outside)
+    out, foreign = rewrite_output(proc.stdout, own, own_incs, outside)
     if foreign:   # fail closed: a stored entry names another checkout's header that does not exist here; recompile and overwrite it
         proc = subprocess.run([sccache] + cmd, stdout=subprocess.PIPE, env=dict(os.environ, SCCACHE_RECACHE="1"),
                               **console_child.child_kwargs(redirected=True))
-        out, _ = rewrite_output(proc.stdout, own, incs, outside)
+        out, _ = rewrite_output(proc.stdout, own, own_incs, outside)
     sys.stdout.buffer.write(out)
     sys.stdout.buffer.flush()
     return proc.returncode

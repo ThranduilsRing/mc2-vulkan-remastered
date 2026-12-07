@@ -7,7 +7,6 @@ built every cut. It embeds the game's MC2FP1 build fingerprint (cmake/GenerateBu
 so "the launcher, built from the same commit" is a byte-level read, no launch needed.
 
   check_release_editor.py <deploy dir>            exit 0 when the editor is present, clean and at mc2.exe's commit
-Escape hatch (emergencies only, the cut warns loudly): MC2_RELEASE_STALE_EDITOR_OK=1 in build_release.sh skips the build and this check.
 """
 import sys
 from pathlib import Path

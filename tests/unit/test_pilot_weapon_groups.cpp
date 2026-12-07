@@ -8,7 +8,7 @@ using namespace mc2::pilot;
 
 namespace {
 // Two lasers, one autocannon, one missile rack.
-GroupSet loadout() { const std::uint8_t k[4] = {kEnergy, kEnergy, kBallistic, kMissile}; return makeGroupSet(k, 4); }
+GroupSet loadout() { const std::uint8_t k[4] = {kEnergy, kEnergy, kBallistic, kMissile}; return makeGroupSet(k); }
 std::vector<int> fireList(const GroupSet& s, std::uint8_t held, bool alpha) { int o[kMaxWeapons]; const int n = groupFireList(s, held, alpha, o); return std::vector<int>(o, o + n); }
 }
 
@@ -68,12 +68,12 @@ TEST_CASE("pilot chain delay: a held group waits, a fresh press does not") {
 TEST_CASE("pilot groups: loadout match and the weapon cap") {
 	GroupSet s = loadout();
 	const std::uint8_t same[4] = {kEnergy, kEnergy, kBallistic, kMissile}, diff[4] = {kEnergy, kEnergy, kEnergy, kMissile};
-	CHECK(sameLoadout(s, same, 4));
-	CHECK_FALSE(sameLoadout(s, diff, 4));
-	CHECK_FALSE(sameLoadout(s, same, 3));
+	CHECK(sameLoadout(s, same));
+	CHECK_FALSE(sameLoadout(s, diff));
+	CHECK_FALSE(sameLoadout(s, {same, 3}));
 	std::uint8_t many[40] = {};
-	CHECK(makeGroupSet(many, 40).n == kMaxWeapons);
-	GroupSet empty = makeGroupSet(many, 0);
+	CHECK(makeGroupSet(many).n == kMaxWeapons);
+	GroupSet empty = makeGroupSet({});
 	applyOps(empty, kOpHighlightNext | opToggleMember(0));   // no weapons: ops are inert
 	CHECK(empty.n == 0);
 }

@@ -103,15 +103,18 @@ TEST_CASE("pilot tick journal encodes and decodes every field bit-exact") {
 }
 
 TEST_CASE("pilot jump goal follows the heading, stops at the aim, and backs off water") {
-	float gx = 0, gy = 0;
 	auto all = [](float, float) { return true; };
-	CHECK(pickJumpGoal(0, 0, 0, 1, 100, -1, 20, all, gx, gy)); CHECK(gx == 0.0f); CHECK(gy == doctest::Approx(100));   // no aim: full range
-	CHECK(pickJumpGoal(0, 0, 1, 0, 100, 60, 20, all, gx, gy)); CHECK(gx == doctest::Approx(60));                        // aim nearer than range
-	CHECK(pickJumpGoal(0, 0, 1, 0, 100, 5, 20, all, gx, gy)); CHECK(gx == doctest::Approx(20));                         // never under the minimum hop
+	const auto full = pickJumpGoal(0, 0, 0, 1, 100, -1, 20, all);
+	REQUIRE(full); CHECK((*full)[0] == 0.0f); CHECK((*full)[1] == doctest::Approx(100));   // no aim: full range
+	const auto aimed = pickJumpGoal(0, 0, 1, 0, 100, 60, 20, all);
+	REQUIRE(aimed); CHECK((*aimed)[0] == doctest::Approx(60));                        // aim nearer than range
+	const auto minimum = pickJumpGoal(0, 0, 1, 0, 100, 5, 20, all);
+	REQUIRE(minimum); CHECK((*minimum)[0] == doctest::Approx(20));                         // never under the minimum hop
 	auto dry = [](float x, float) { return x < 70.0f; };
-	CHECK(pickJumpGoal(0, 0, 1, 0, 100, -1, 20, dry, gx, gy)); CHECK(gx < 70.0f); CHECK(gx > 50.0f);                   // water ahead: shorter hop
+	const auto shorter = pickJumpGoal(0, 0, 1, 0, 100, -1, 20, dry);
+	REQUIRE(shorter); CHECK((*shorter)[0] < 70.0f); CHECK((*shorter)[0] > 50.0f);                   // water ahead: shorter hop
 	auto none = [](float, float) { return false; };
-	CHECK_FALSE(pickJumpGoal(0, 0, 1, 0, 100, -1, 20, none, gx, gy));
+	CHECK_FALSE(pickJumpGoal(0, 0, 1, 0, 100, -1, 20, none).has_value());
 }
 
 TEST_CASE("pilot numpad throttle steps set the setting and ride in the journal word") {

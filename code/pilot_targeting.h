@@ -5,6 +5,9 @@
 // come from the same per-location armour/structure the tactical UI sums, never a separate damage model.
 #pragma once
 
+#include <optional>
+#include <span>
+
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
@@ -58,8 +61,9 @@ inline bool candBefore(const TargetCand& a, const TargetCand& b) { return a.dist
 // The new lock (0 = none) after this tick's ops. Candidates are the live enemies; they are ordered by range, then id, so the cycle
 // order is stable. A lock whose mech is no longer a candidate (dead, gone) drops first. Ops apply in the order clear, nearest, next,
 // previous, reticle.
-inline int pickTarget(std::uint32_t ops, TargetCand* c, int n, int lockedId, int reticleId) {
-	std::sort(c, c + n, candBefore);
+inline int pickTarget(std::uint32_t ops, std::span<TargetCand> c, int lockedId, int reticleId) {
+	std::sort(c.begin(), c.end(), candBefore);
+	const int n = static_cast<int>(c.size());
 	int at = -1;
 	for (int i = 0; i < n; ++i) if (c[i].id == lockedId) { at = i; break; }
 	if (at < 0) lockedId = 0;
@@ -106,28 +110,31 @@ inline float relBearingDeg(float dx, float dy, float hx, float hy) {
 struct MechCand { int id = 0; bool own = false; bool selected = false; bool alive = true; bool disabled = false; };
 inline bool mechEligible(const MechCand& c) { return c.own && c.alive && !c.disabled; }
 
-// F8: the selected own mech, else the first eligible one; -1 when there is none ("No mech to pilot").
-inline int pickInitialMech(const MechCand* c, int n) {
-	int first = -1;
-	for (int i = 0; i < n; ++i) {
-		if (!mechEligible(c[i])) continue;
-		if (c[i].selected) return c[i].id;
-		if (first < 0) first = c[i].id;
+// F8: the selected own mech, else the first eligible one, or no result ("No mech to pilot").
+inline std::optional<int> pickInitialMech(std::span<const MechCand> c) {
+	std::optional<int> first;
+	for (const auto& candidate : c) {
+		if (!mechEligible(candidate)) continue;
+		if (candidate.selected) return candidate.id;
+		if (!first) first = candidate.id;
 	}
 	return first;
 }
 
-// Tab (dir +1) / Shift+Tab (dir -1): the next eligible own mech after cur, wrapping; -1 when no other mech qualifies.
-inline int pickSwitchMech(const MechCand* c, int n, int cur, int dir) {
+// Tab (dir +1) / Shift+Tab (dir -1): the next eligible own mech after cur, wrapping, or no result if no other mech qualifies.
+inline std::optional<int> pickSwitchMech(std::span<const MechCand> c, int cur, int dir) {
+	const int n = static_cast<int>(c.size());
 	int at = -1, count = 0;
 	for (int i = 0; i < n; ++i) { if (!mechEligible(c[i]) && c[i].id != cur) continue; if (c[i].id == cur) at = count; ++count; }
-	if (count == 0) return -1;
+	if (count == 0) return std::nullopt;
 	int want = (at < 0) ? (dir > 0 ? 0 : count - 1) : ((at + (dir > 0 ? 1 : count - 1)) % count);
 	for (int i = 0, k = 0; i < n; ++i) {
 		if (!mechEligible(c[i]) && c[i].id != cur) continue;
-		if (k++ == want) return c[i].id == cur ? -1 : c[i].id;
+		if (k++ != want) continue;
+		if (c[i].id != cur) return c[i].id;
+		break;
 	}
-	return -1;
+	return std::nullopt;
 }
 
 

@@ -108,6 +108,7 @@ std::uint32_t CurrentThreadId() { return pthread_mach_thread_np(pthread_self());
 void BackgroundThread() { setpriority(PRIO_PROCESS, static_cast<id_t>(syscall(SYS_gettid)), 19); }
 std::uint32_t CurrentThreadId() { return static_cast<std::uint32_t>(syscall(SYS_gettid)); }
 #endif
+void BelowNormalThreadPriority() {} // This priority adjustment is Windows-only.
 void LowestThreadPriority() { BackgroundThread(); }
 bool DebuggerAttached() { return false; }
 ProcessMemory QueryProcessMemory() {

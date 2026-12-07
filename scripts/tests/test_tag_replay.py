@@ -364,7 +364,7 @@ def test_capture_stage_refuses_missing_duplicate_png(monkeypatch, tmp_path, book
 
 
 def test_unknown_counts_are_not_zero(monkeypatch):
-    import psutil
+    psutil = pytest.importorskip("psutil")
     monkeypatch.setattr(psutil, "process_iter", lambda *a: (_ for _ in ()).throw(OSError("unavailable")))
     monkeypatch.delenv("MC2_REPLAY_JOB_DIR", raising=False)
     monkeypatch.setattr(replay.host_lease, "status", lambda: (_ for _ in ()).throw(OSError("unavailable")))
@@ -409,7 +409,7 @@ def test_tracy_top_ten_use_same_run_structured_self_time(monkeypatch, tmp_path):
 
 
 def test_private_lease_does_not_claim_no_other_games(monkeypatch):
-    import psutil
+    psutil = pytest.importorskip("psutil")
     monkeypatch.setattr(replay.host_lease, "status", lambda: {"slots": [], "engines": [], "private": True, "path": "fixture"})
     monkeypatch.setattr(psutil, "process_iter", lambda *a: [SimpleNamespace(info={"pid": 123, "name": "mc2.exe", "exe": "other/mc2.exe"})])
     result = replay.host_snapshot()

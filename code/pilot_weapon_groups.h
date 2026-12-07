@@ -4,6 +4,9 @@
 // decides WHICH weapon indices the pilot code offers to it each tick. Deterministic: edits arrive as journaled bit ops, no clocks.
 #pragma once
 
+#include <algorithm>
+#include <span>
+
 #include <cstdint>
 
 namespace mc2::pilot {
@@ -40,17 +43,17 @@ inline void resetDefaults(GroupSet& s) {
 	s.highlight = 0;
 }
 
-inline GroupSet makeGroupSet(const std::uint8_t* kinds, int count) {
+inline GroupSet makeGroupSet(std::span<const std::uint8_t> kinds) {
 	GroupSet s;
-	s.n = count < 0 ? 0 : count > kMaxWeapons ? kMaxWeapons : count;
+	s.n = static_cast<int>(std::min(kinds.size(), static_cast<std::size_t>(kMaxWeapons)));
 	for (int i = 0; i < s.n; ++i) s.kind[i] = kinds[i];
 	resetDefaults(s);
 	return s;
 }
 
 // A saved set is only reused for the loadout it was built for.
-inline bool sameLoadout(const GroupSet& s, const std::uint8_t* kinds, int count) {
-	const int c = count > kMaxWeapons ? kMaxWeapons : count;
+inline bool sameLoadout(const GroupSet& s, std::span<const std::uint8_t> kinds) {
+	const int c = static_cast<int>(std::min(kinds.size(), static_cast<std::size_t>(kMaxWeapons)));
 	if (s.n != c) return false;
 	for (int i = 0; i < c; ++i) if (s.kind[i] != kinds[i]) return false;
 	return true;

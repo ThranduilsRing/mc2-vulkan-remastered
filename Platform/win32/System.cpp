@@ -100,6 +100,7 @@ void JoinThread(void* t) { if (t) SDL_WaitThread(static_cast<SDL_Thread*>(t), nu
 void DetachThread(void* t) { if (t) SDL_DetachThread(static_cast<SDL_Thread*>(t)); }
 void GuardThreadStack() { ULONG reserve = 64 * 1024; SetThreadStackGuarantee(&reserve); }
 void BackgroundThread() { SetThreadPriority(GetCurrentThread(), THREAD_MODE_BACKGROUND_BEGIN); }
+void BelowNormalThreadPriority() { SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL); }
 void LowestThreadPriority() { SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_LOWEST); }
 std::uint32_t CurrentThreadId() { return static_cast<std::uint32_t>(SDL_GetCurrentThreadID()); }
 bool DebuggerAttached() { return IsDebuggerPresent() != FALSE; }

@@ -114,7 +114,7 @@ def test_owner_affinity_requires_explicit_exclusive_batch(monkeypatch, opt_in, t
 @pytest.mark.parametrize("platform,cores,owner", [("nt", [0, 1, 2, 3], False), ("posix", [26, 27], False),
                                                 ("nt", list(range(16)), True)])
 def test_post_load_starts_recorder_after_pose_and_writes_row(harness, monkeypatch, platform, cores, owner):
-    import psutil
+    psutil = pytest.importorskip("psutil")
     h = harness
     monkeypatch.setenv("MC2_NO_CPU_PIN", "1" if owner else "0")
     monkeypatch.delenv("MC2_FRAME_JOBS_WORKERS", raising=False)
@@ -174,7 +174,7 @@ def test_post_load_starts_recorder_after_pose_and_writes_row(harness, monkeypatc
 def test_post_load_never_connects_to_an_exited_game(harness, monkeypatch):
     # Trigger: tools/tracy_capture_compare.py. The old 25 s smoke could expire
     # during the first draw; a successful recorder handshake is not gameplay.
-    import psutil
+    psutil = pytest.importorskip("psutil")
     h = harness
     monkeypatch.setattr(psutil, "Process", lambda _: Mock(cpu_affinity=lambda *cpus: [26, 27]))
     monkeypatch.setattr(capture, "owner_capture_mode", lambda: False)
@@ -409,7 +409,7 @@ def test_via_menu_between_poll_readiness_uses_trace(harness, monkeypatch):
 
 @pytest.mark.parametrize("fast", [False, True])
 def test_via_menu_never_observes_psutil(harness, monkeypatch, fast):
-    import psutil
+    psutil = pytest.importorskip("psutil")
     process = Mock(side_effect=psutil.AccessDenied())
     connections = Mock(side_effect=psutil.AccessDenied())
     monkeypatch.setattr(psutil, "Process", process)

@@ -172,7 +172,8 @@ void journalPilot(std::uint64_t tick, std::string_view payload) {
 std::optional<std::string> pilotPlayback(std::uint64_t tick) {
     const auto row = session.pilotRows.find(tick);
     if (row == session.pilotRows.end()) return std::nullopt;
-    return row->second;
+    const auto& [recordedTick, payload] = *row;
+    return payload;
 }
 void pump(sim::TacticalOrderQueue& queue, const sim::OrderAdmissionValidator& validator) {
     if (!playing()) return;

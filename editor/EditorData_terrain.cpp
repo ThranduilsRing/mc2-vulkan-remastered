@@ -1131,10 +1131,11 @@ bool EditorData::generateMission( int mapSize, int terrain, unsigned long seed )
 
 	const char* mapName = "genmap";
 
-	CreateDirectory( "terrain_gen_out", nullptr );
+	const auto& scratch = terrainGenerationScratch();
+	CreateDirectory( scratch.c_str(), nullptr );
 
 	char recipePath[512];
-	sprintf( recipePath, "terrain_gen_out\\%s.recipe.json", mapName );
+	snprintf( recipePath, sizeof(recipePath), "%s\\%s.recipe.json", scratch.c_str(), mapName );
 	FILE* rf = fopen( recipePath, "wb" );
 	if ( !rf )
 	{
@@ -1147,31 +1148,27 @@ bool EditorData::generateMission( int mapSize, int terrain, unsigned long seed )
 
 	// Blocking run of the python generator in tools\terrain_gen\ (CWD is the deploy root).
 	char cmd[1024];
-	sprintf( cmd, "py -3 tools\\terrain_gen\\terrain_gen.py \"%s\" --out terrain_gen_out", recipePath );
+	snprintf( cmd, sizeof(cmd), "py -3 tools\\terrain_gen\\terrain_gen.py \"%s\" --out \"%s\"", recipePath, scratch.c_str() );
 	EditorDataTrace( "generateMission: N=%d biome=%s seed=%lu cmd=%s", N, biome, seed, cmd );
-	int rc = EditorTaskRunner::RunBlockingHidden( cmd, "terrain_gen_out\\terrain_gen.log" );
+	int rc = EditorTaskRunner::RunBlockingHidden( cmd, (scratch + "\\terrain_gen.log").c_str() );
 	EditorDataTrace( "generateMission: generator rc=%d", rc );
 	if ( rc != 0 )
 	{
-		if (!g_cliSuppressModals) AfxMessageBox( "Terrain generator failed (output: terrain_gen_out\\terrain_gen.log).\n\nNeeds Python 3 on PATH with numpy, Pillow and opensimplex installed\n(pip install -r tools\\terrain_gen\\requirements.txt)." );
+		if (!g_cliSuppressModals) AfxMessageBox( "Terrain generator failed. See terrain_gen.log in the terrain scratch directory.\n\nNeeds Python 3 on PATH with numpy, Pillow and opensimplex installed\n(pip install -r tools\\terrain_gen\\requirements.txt)." );
 		return false;
 	}
 
-	// Place the burnin colormap where terrtxm2 looks (data\textures\<name>.burnin.tga).
-	char srcBurnin[512], dstBurnin[512];
-	mc2::fmt::to_buf(srcBurnin, "terrain_gen_out\\{}.burnin.tga", mc2::fmt::safe(mapName));
-	mc2::fmt::to_buf(dstBurnin, "{}{}.burnin.tga", mc2::fmt::safe(texturePath), mc2::fmt::safe(mapName));
-	SetFileAttributes( dstBurnin, FILE_ATTRIBUTE_NORMAL );
-	if ( !CopyFile( srcBurnin, dstBurnin, FALSE ) )
-		EditorDataTrace( "generateMission: WARNING CopyFile burnin %s -> %s failed", srcBurnin, dstBurnin );
-
-	strcpy( s_genColormapName, mapName );
-	sprintf( s_genElevPath, "terrain_gen_out\\%s.elev.r32", mapName );
-
-	return initTerrainFromTGA( mapSize, 0, 0, terrain );
+	return generateFromDialogParams( mapSize, biome, terrain );
 }
 
-bool EditorData::generateFromDialogParams( int mapSizeIndex, const char* biome )
+const std::string& EditorData::terrainGenerationScratch()
+{
+	static const std::string path = (std::filesystem::temp_directory_path() /
+		("mc2-terrain-" + std::to_string(GetCurrentProcessId()))).string();
+	return path;
+}
+
+bool EditorData::generateFromDialogParams( int mapSizeIndex, const char* biome, int terrain )
 {
 	// The MapGeneratorDialog has already written the recipe JSON and run the
 	// python generator; we only need to stage the burnin + hand off to
@@ -1182,7 +1179,7 @@ bool EditorData::generateFromDialogParams( int mapSizeIndex, const char* biome )
 
 	// Copy the burnin colormap to where terrtxm2 looks (data\textures\<name>.burnin.tga).
 	char srcBurnin[512], dstBurnin[512];
-	mc2::fmt::to_buf(srcBurnin, "terrain_gen_out\\{}.burnin.tga", mc2::fmt::safe(mapName));
+	snprintf( srcBurnin, sizeof(srcBurnin), "%s\\%s.burnin.tga", terrainGenerationScratch().c_str(), mapName );
 	mc2::fmt::to_buf(dstBurnin, "{}{}.burnin.tga", mc2::fmt::safe(texturePath), mc2::fmt::safe(mapName));
 	SetFileAttributes( dstBurnin, FILE_ATTRIBUTE_NORMAL );
 	if ( !CopyFile( srcBurnin, dstBurnin, FALSE ) )
@@ -1191,9 +1188,9 @@ bool EditorData::generateFromDialogParams( int mapSizeIndex, const char* biome )
 	// Hand off to initTerrainFromTGA: use the burnin colormap + apply the heightmap.
 	// terrain=0 with s_genColormapName set makes initTerrainFromTGA use the burnin path.
 	strcpy( s_genColormapName, mapName );
-	sprintf( s_genElevPath, "terrain_gen_out\\%s.elev.r32", mapName );
+	snprintf( s_genElevPath, sizeof(s_genElevPath), "%s\\%s.elev.r32", terrainGenerationScratch().c_str(), mapName );
 
-	return initTerrainFromTGA( mapSizeIndex, 0, 0, 0 );
+	return initTerrainFromTGA( mapSizeIndex, 0, 0, terrain );
 }
 
 bool EditorData::initTerrainFromTGA( int mapSize, int min, int max, int terrain )

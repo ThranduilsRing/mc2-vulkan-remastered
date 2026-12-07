@@ -874,7 +874,7 @@ void OptionsGraphics::drawPanel()
 						const auto choiceText = [&](int c) {
 							static char buf[4][40];
 							if (!uiScaleRow || c < 2) return row.choices[c];
-							snprintf(buf[c], sizeof buf[c], "%s - %d%% here", row.choices[c], gos_GetUiScaleStepPercent(c));
+							mc2::fmt::to_buf(buf[c], "{} - {}% here", mc2::fmt::safe(row.choices[c]), gos_GetUiScaleStepPercent(c));
 							return static_cast<const char*>(buf[c]);
 						};
 						if (comboOpen("##v", choiceText(idx)))

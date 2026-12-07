@@ -1,5 +1,4 @@
 #include "Platform/NativeFile.hpp"
-#include "pilot_drive.h"
 #include "../GameOS/gameos/hitch_stats.h"
 #include "../GameOS/gameos/tune_mode_state.h"
 #include "footprints.h"
@@ -25,6 +24,9 @@
 #include"../RenderCore/FramePackets.h"
 #include"tex_resolve_table.h"
 #endif
+
+// Pilot presentation hook, called from the camera update.
+namespace mc2::pilot { void updateCamera(GameCamera& cam); }
 
 #ifndef OBJMGR_H
 #include"objmgr.h"

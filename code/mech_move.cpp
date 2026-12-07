@@ -760,8 +760,8 @@ bool BattleMech::updatePilotMovement (void) {
 	pilot->pausePath();
 	DistanceToWaypoint = 9999.0;
 	if (mc2::pilot::takeJumpRequest(this) && canJump() && !inJump) {
-		float gx = 0.0f, gy = 0.0f;
-		if (mc2::pilot::pickJump(this, gx, gy)) {   // the stock jump: updateJump() flies it and handles the landing
+		if (const auto goal = mc2::pilot::pickJump(this)) {   // the stock jump: updateJump() flies it and handles the landing
+			const auto [gx, gy] = *goal;
 			jumpGoal = glm::vec3(gx, gy, land->getTerrainElevation(glm::vec3(gx, gy, 0.0f)));
 			appearance->setJumpParameters(jumpGoal);
 			control.settings.mech.gestureGoal = 6;
