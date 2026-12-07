@@ -16,6 +16,7 @@ inline Vec3 add(Vec3 a, Vec3 b) { return {a.x + b.x, a.y + b.y, a.z + b.z}; }
 inline Vec3 sub(Vec3 a, Vec3 b) { return {a.x - b.x, a.y - b.y, a.z - b.z}; }
 inline Vec3 mul(Vec3 a, float s) { return {a.x * s, a.y * s, a.z * s}; }
 inline float dot(Vec3 a, Vec3 b) { return a.x * b.x + a.y * b.y + a.z * b.z; }
+inline float len(Vec3 a) { return std::sqrt(dot(a, a)); }
 inline float clampf(float v, float lo, float hi) { return std::max(lo, std::min(hi, v)); }
 inline float deg(float r) { return r * 180.0f / 3.14159265f; }
 inline float rad(float d) { return d * 3.14159265f / 180.0f; }
