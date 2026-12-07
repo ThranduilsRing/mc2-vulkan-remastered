@@ -4,8 +4,8 @@
 # Coordinates are 800x600 canvas pixels (mcl_mn play button rect 330,370, 32x32; the click that halts the tour lands on
 # the mission map, 107,93, 256x256).
 # env: MC2_BOOT_TO_BAY=campaign MC2_BOOT_TO_MISSION=mc2_02 MC2_BOOT_TO_SCREEN=briefing MC2_MENU_CANARY_SKIP_INTRO=1 MC2_DIAG_TAGS=BRIEFING,LOGISTICS
+# (the boot names the mission: no front-end log line carries it on this screen, so result.json's env and the capture are the record)
 #! timeout 420
-#! expect (?i)\[MISSION_SELECT\] marker=\d+ mission=mc2_02
 #! expect (?s)\[BRIEFING\] tour item=(\d+) objective=(-?\d+).*?cmd=click 150 130(?:(?!tour item=).)*cmd=click 346 386.*?\[BRIEFING\] tour item=\1 objective=\2
 #! expect (?s)cmd=click 346 386.*?\[BRIEFING\] tour item=(\d+) objective=-?\d+.*?\[BRIEFING\] tour item=(?!\1\b)\d+ objective=
 #! nonblank tour
