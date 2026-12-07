@@ -283,6 +283,22 @@ GAME_LOOSE_ART_TREES = ["data/textures/vehicle_pbr", "data/textures/256Overlays"
 # Repo-shipped imported structure (TERRAIN-CLIFF-MESH-DRESSING-P0): data/tgl is enumerated
 # file-by-file, not copied wholesale, so these reach an install only through this list.
 # Building/prop replacements ship as mounted content packages (tools/content_pipeline), not here.
+# The owner-accepted cooked tree pack (tree-maker-2 pack-v2). Remastered trees are the default option, but they draw only when the pack
+# is installed, and a plain deploy used to prune it; so the pack ships by default whenever this folder exists.
+DEFAULT_TREE_MAKER_PACK = "G:/mc2-release-inputs/tree-maker-2/pack-v2"
+
+
+def tree_maker_pack_dir(src_root):
+    """The cooked tree pack to ship, or "" for none. MC2_TREE_MAKER_PACK overrides the default folder; the values "0", "off" and "none"
+    ship no pack. The default applies only when its manifest exists and the source tree carries data/tree_maker/mapping.json."""
+    env = os.environ.get("MC2_TREE_MAKER_PACK")
+    if env is not None and env.strip():
+        return "" if env.strip().lower() in ("0", "off", "none") else env
+    if (Path(DEFAULT_TREE_MAKER_PACK) / "manifest.json").is_file() and (Path(src_root) / "data/tree_maker/mapping.json").is_file():
+        return DEFAULT_TREE_MAKER_PACK
+    return ""
+
+
 IMPORTED_STRUCTURE_PAYLOAD = [
     "data/tgl/spotlight.ini",
     "data/tgl/marblecliff.ini",
@@ -2023,7 +2039,7 @@ def enumerate_payload(src_root, build_dir, exe_name, pdb_name,
         items.append((p, rel, "support"))
 
     # Optional locally cooked tree art. Keep it out of the stock data and seed.
-    if tree_pack := os.environ.get("MC2_TREE_MAKER_PACK"):
+    if tree_pack := tree_maker_pack_dir(src_root):
         pack = Path(tree_pack)
         manifest = json.loads((pack / "manifest.json").read_text(encoding="utf-8"))
         assets = {name: row["sha256"] for v in manifest["variants"].values() for name, row in v["files"].items()}
