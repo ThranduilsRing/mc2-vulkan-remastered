@@ -45,6 +45,7 @@ def test_dirty_editor_is_refused(tmp_path):
     assert any("dirty" in p for p in cre.problems(stage(tmp_path, editor_dirty=1)))
 
 
-def test_release_script_builds_and_checks_the_editor_with_an_opt_out():
+def test_release_script_always_builds_and_checks_the_editor():
     s = (REPO / "scripts" / "build_release.sh").read_text()
-    assert "ninja_build.py mc2_editor_launcher" in s and "check_release_editor.py" in s and "MC2_RELEASE_STALE_EDITOR_OK" in s
+    assert s.index("ninja_build.py mc2_editor_launcher EditRel") < s.index('check_release_editor.py" "$DEPLOY"')
+    assert "MC2_RELEASE_STALE_EDITOR_OK" not in s
