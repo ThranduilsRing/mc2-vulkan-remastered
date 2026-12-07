@@ -1151,7 +1151,7 @@ endif()
 # Linux release: link LLVM's libc++, libc++abi and libunwind into mc2 so the tarball runs on stock Ubuntu 24.04
 # (distro libc++ 18 lacks symbols the build uses). Last in the link line so every C++ archive above resolves
 # against them; --exclude-libs keeps their symbols out of the dynamic table so Mesa/driver libstdc++ is unaffected.
-if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CMAKE_CXX_COMPILER_ID STREQUAL "Clang" AND CMAKE_CXX_FLAGS MATCHES "stdlib=libc\+\+")
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CMAKE_CXX_COMPILER_ID STREQUAL "Clang" AND CMAKE_CXX_FLAGS MATCHES "stdlib=libc[+][+]")
     target_link_options(mc2 PRIVATE -nostdlib++ -Wl,--exclude-libs,ALL)
     target_link_libraries(mc2 -Wl,-Bstatic c++ c++abi unwind -Wl,-Bdynamic)
 endif()
