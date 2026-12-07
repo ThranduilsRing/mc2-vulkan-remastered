@@ -1,0 +1,105 @@
+#pragma once
+// Pilot camera rig and eye placement, pure and unit-tested (tests/unit/test_pilot_camera.cpp). All lengths in metres, z up.
+// WHAT: the chase rig orbits the MECH. Eye, mech and focus keep the same relative pose at every aim pitch (the pitch itself stays in a
+// pilot range), so the mech keeps its walking screen position and the view is never top-down. The eye is then placed by a spring arm:
+// when the line from the mech to the nominal eye meets terrain, a building or a tree, the eye is pulled in along that line, never closer
+// than a minimum distance (no near-plane clipping through the own mech).
+// WHY: owner 2026-12-07 ("camera shenanigans"): the old rig pivoted on the ground 40 m ahead, so aiming down swung the eye up over the
+// mech (near top-down view, mech out of frame) and nothing kept the eye out of a palm canopy.
+#include <algorithm>
+#include <cmath>
+
+namespace mc2::pilot::camera {
+
+struct Vec3 { float x = 0.0f, y = 0.0f, z = 0.0f; };
+inline Vec3 add(Vec3 a, Vec3 b) { return {a.x + b.x, a.y + b.y, a.z + b.z}; }
+inline Vec3 sub(Vec3 a, Vec3 b) { return {a.x - b.x, a.y - b.y, a.z - b.z}; }
+inline Vec3 mul(Vec3 a, float s) { return {a.x * s, a.y * s, a.z * s}; }
+inline float dot(Vec3 a, Vec3 b) { return a.x * b.x + a.y * b.y + a.z * b.z; }
+inline float clampf(float v, float lo, float hi) { return std::max(lo, std::min(hi, v)); }
+inline float deg(float r) { return r * 180.0f / 3.14159265f; }
+inline float rad(float d) { return d * 3.14159265f / 180.0f; }
+
+constexpr float kChaseBackM = 30.0f;       // eye behind the mech at neutral aim
+constexpr float kChaseEyeM = 12.0f;        // eye height at neutral aim; with a focus 40 m ahead that is the walking rig's pitch
+constexpr float kAnchorHeightM = 6.8571f;  // the point the rig orbits: about the cockpit (12 - 30 * tan(9.7276 deg))
+constexpr float kArmLengthM = 30.4376f;    // eye to anchor along the view axis (30 / cos(9.7276 deg))
+constexpr float kNeutralPitchDeg = 9.7276f;
+constexpr float kPitchMinDeg = -25.0f;     // camera pitch range (deg below horizontal): 25 deg up ...
+constexpr float kPitchMaxDeg = 50.0f;      // ... to 50 deg down, short of any top-down view
+constexpr float kFocusAheadM = 10.0f;      // the engine centres the focus this far beyond the mech along the view axis
+constexpr float kMinEyeDistanceM = 8.0f;   // spring arm minimum: the eye stays clear of the own mech and its near plane
+constexpr float kEyeMarginM = 1.5f;        // the eye stops this far short of a blocker
+
+struct Rig { Vec3 anchor, eye, focus, forward; float pitchDeg = 0.0f; };
+
+// The chase rig for a mech at `ground` (metres), camera yaw `yawDeg` (MC2 convention: the view runs along (sin, -cos)), aim pitch
+// `aimPitchDeg` (+ up), `liftM` over the standing pose (a jump) and `shoulderM` (signed: the axis passes this far beside the cockpit).
+inline Rig chaseRig(Vec3 ground, float yawDeg, float aimPitchDeg, float liftM, float shoulderM) {
+	const float p = rad(clampf(kNeutralPitchDeg - aimPitchDeg, kPitchMinDeg, kPitchMaxDeg));
+	const float y = rad(yawDeg), cp = std::cos(p);
+	Rig r;
+	r.forward = Vec3{std::sin(y) * cp, -std::cos(y) * cp, -std::sin(p)};
+	r.pitchDeg = deg(p);
+	r.anchor = Vec3{ground.x - std::cos(y) * shoulderM, ground.y - std::sin(y) * shoulderM, ground.z + kAnchorHeightM + liftM};
+	r.eye = sub(r.anchor, mul(r.forward, kArmLengthM));
+	r.focus = add(r.anchor, mul(r.forward, kFocusAheadM));
+	return r;
+}
+
+// h == 0: a sphere (centre c, radius r); h > 0: an upright cylinder (base centre c, radius r, height h).
+struct Blocker { Vec3 c; float r = 0.0f; float h = 0.0f; };
+
+// Where the line a + u*t (u unit) first enters the blocker, or -1 when it does not or when `a` is inside it (pulling in toward `a`
+// cannot leave such a blocker, so it is not the arm's business).
+inline float entryDistance(Vec3 a, Vec3 u, const Blocker& b) {
+	if (b.h <= 0.0f) {
+		const Vec3 oc = sub(a, b.c);
+		const float bq = dot(oc, u), cq = dot(oc, oc) - b.r * b.r;
+		if (cq < 0.0f) return -1.0f;
+		const float disc = bq * bq - cq;
+		return disc < 0.0f ? -1.0f : -bq - std::sqrt(disc);
+	}
+	const float ex = a.x - b.c.x, ey = a.y - b.c.y, h2 = u.x * u.x + u.y * u.y;
+	const float cq = ex * ex + ey * ey - b.r * b.r;
+	float col0, col1;   // the upright column's entry and exit along the line
+	if (h2 < 1.0e-12f) { if (cq < 0.0f) { col0 = 0.0f; col1 = 1.0e9f; } else return -1.0f; }   // a vertical line: forever inside, or never
+	else {
+		const float bq = ex * u.x + ey * u.y, disc = bq * bq - h2 * cq;
+		if (disc < 0.0f) return -1.0f;
+		const float s = std::sqrt(disc);
+		col0 = (-bq - s) / h2;
+		col1 = (-bq + s) / h2;
+	}
+	float za, zb;   // the slab's entry and exit, either order
+	if (std::fabs(u.z) < 1.0e-6f) {
+		if (a.z < b.c.z || a.z > b.c.z + b.h) return -1.0f;
+		za = -1.0e9f; zb = 1.0e9f;
+	} else { za = (b.c.z - a.z) / u.z; zb = (b.c.z + b.h - a.z) / u.z; }
+	const float lo = std::max(col0, std::min(za, zb));
+	const float hi = std::min(col1, std::max(za, zb));
+	if (hi < 0.0f || lo > hi || lo <= 0.0f) return -1.0f;
+	return lo;
+}
+
+struct Arm { float distance = 0.0f; bool pulled = false; bool blocked = false; };
+
+// The eye distance from `a` along `u` (unit): the largest clear distance up to `nominal`, never below `minimum`. `floor(x, y, z)` says
+// the terrain there would lift an eye (metres); the terrain is marched in `step` steps, the blockers are solved exactly.
+// pulled: the eye is nearer than nominal; blocked: the placed eye is still inside something (the mech itself stands in it).
+template<class Floor>
+inline Arm springArm(Vec3 a, Vec3 u, float nominal, float minimum, float margin, const Blocker* bs, int n, Floor floor, float step) {
+	float d = nominal;
+	for (int i = 0; i < n; ++i) { const float t = entryDistance(a, u, bs[i]); if (t >= 0.0f) d = std::min(d, t - margin); }
+	for (float s = step; s < d; s += step)
+		if (floor(a.x + u.x * s, a.y + u.y * s, a.z + u.z * s)) { d = s - step; break; }
+	Arm arm;
+	arm.pulled = d < nominal;
+	arm.distance = clampf(d, minimum, nominal);
+	const Vec3 e = add(a, mul(u, arm.distance));
+	arm.blocked = floor(e.x, e.y, e.z);
+	for (int i = 0; i < n && !arm.blocked; ++i) { const float t = entryDistance(a, u, bs[i]); arm.blocked = t >= 0.0f && t < arm.distance; }
+	return arm;
+}
+
+}
