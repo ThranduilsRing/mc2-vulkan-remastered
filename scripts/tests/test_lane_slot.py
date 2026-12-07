@@ -1,6 +1,7 @@
 """lane_slot slot selection / release and the fixed sccache base-dir list."""
 import os
 import sys
+from pathlib import Path
 
 import pytest
 
@@ -13,6 +14,39 @@ import lane_slot  # noqa: E402
 
 def info(n, exists=True, clean=True, claimed=False, merged=True, branch=None):
     return {"path": lane_slot.SLOT_PATHS[n - 1], "exists": exists, "clean": clean, "claimed": claimed, "merged": merged, "branch": branch}
+
+
+@pytest.mark.parametrize("damaged", ["HEAD", "refs/heads/broken"])
+def test_status_and_doctor_report_corrupt_linked_worktree(tmp_path, monkeypatch, capsys, damaged):
+    repo, broken = tmp_path / "repo", tmp_path / "broken"
+    repo.mkdir()
+
+    def git(root, *args):
+        rc, out, err = lane_slot.git(str(root), *args)
+        assert rc == 0, err
+        return out
+
+    git(repo, "init", "-b", "healthy")
+    git(repo, "-c", "user.name=Test", "-c", "user.email=test@example.invalid",
+        "commit", "--allow-empty", "-m", "initial")
+    git(repo, "worktree", "add", "-b", "broken", str(broken))
+    broken_meta = Path(git(broken, "rev-parse", "--absolute-git-dir"))
+    last = (broken_meta / "logs/HEAD").read_text().splitlines()[-1]
+    corrupt = broken_meta / damaged if damaged == "HEAD" else repo / ".git" / damaged
+    corrupt.write_bytes(bytes(41))
+    monkeypatch.setattr(lane_slot, "MAIN_ROOT", str(repo))
+    monkeypatch.setattr(lane_slot, "known_slots", lambda: [str(broken), str(repo)])
+    monkeypatch.setattr(lane_slot, "claims", dict)
+    monkeypatch.setattr(lane_slot, "strip_stale_excludes", lambda: None)
+
+    if damaged == "HEAD":
+        assert lane_slot.main(["status"]) == 0
+        status = capsys.readouterr().out
+        assert f"BROKEN  {broken}" in status and "healthy" in status
+    assert lane_slot.main(["doctor"]) == 0
+    report = capsys.readouterr().out
+    assert f"BROKEN  {broken.as_posix()}" in report and last in report
+    assert f"BROKEN  {repo.as_posix()}" not in report and corrupt.read_bytes() == bytes(41)
 
 
 def test_picks_first_free_skipping_dirty_claimed_unmerged():
