@@ -4,6 +4,7 @@
 #include <optional>
 #include <string_view>
 #include "missiongui_internal.h"
+#include "pilot_drive.h"
 #include "mech_internal.h"
 #include "terrobj.h"
 #include "bldng.h"
@@ -158,8 +159,11 @@ void mc2InfantryWatchTick() {
     MoverPtr m = static_cast<MoverPtr>(o);
     MechWarriorPtr p = m->getPilot();
     const long homeCmdr = Commander::home ? Commander::home->getId() : -1;
-    GameObjectPtr cur = p ? p->getCurrentTarget() : nullptr, atk = p ? p->getAttackTarget() : nullptr;
+    GameObjectPtr cur = p ? p->getCurrentTarget() : nullptr, atk = p ? p->getAttackTarget() : nullptr, last = p ? p->getLastTarget() : nullptr;
+    int ws[MAX_WEAPONS_PER_MOVER] = {};
+    const long wstat = p && p->getVehicle() && p->getVehicle()->numWeapons <= MAX_WEAPONS_PER_MOVER ? p->getWeaponsStatus(ws) : -99;
     float nearest = 1e9f;
+    const long infTeam = m->getTeam() ? m->getTeamId() : -1;
     std::string perMech;
     for (long i = 0; i < ObjectManager->getNumMovers(); ++i) {
         MoverPtr h = ObjectManager->getMover(i);
@@ -167,12 +171,29 @@ void mc2InfantryWatchTick() {
         const glm::vec3 d = h->getPosition() - m->getPosition();
         const float dm = std::sqrt(d.x * d.x + d.y * d.y) / worldUnitsPerMeter;
         nearest = std::min(nearest, dm * worldUnitsPerMeter);
-        perMech += std::format(" {}:{:.0f}m", static_cast<long>(h->getPartId()), dm);
+        // What the fire trigger (calcWeaponsStatus) tests per weapon: the range window with the cell buffer, then the facing.
+        int rng = 0, lock = 0;
+        for (long w = 0; w < m->numWeapons; ++w) {
+            const long wi = m->numOther + w;
+            rng += m->weaponInRange(wi, dm, MapCellDiagonal) ? 1 : 0;
+            const float rel = m->weaponLocked(wi, h->getPosition());
+            lock += (rel >= -m->getFireArc() && rel <= m->getFireArc()) ? 1 : 0;
+        }
+        perMech += std::format(" {}:{:.0f}m/cs{}/los{}/rng{}/lock{}", static_cast<long>(h->getPartId()), dm, infTeam >= 0 ? h->getContactStatus(infTeam, true) : -1L,
+            m->lineOfSight(h) ? 1 : 0, rng, lock);
     }
-    mc2::fmt::print_out("[INFWATCH] frame={} enemy={} name={} hp={:.2f} order={} curTarget={} attackTarget={} weapons={} nearestHomeM={:.0f} homeArmorLost={} mechs={}\n",
+    mc2::fmt::print_out("[INFWATCH] frame={} enemy={} name={} hp={:.2f} order={} curTarget={} attackTarget={} lastTarget={} wstat={} weapons={} nearestHomeM={:.0f} homeArmorLost={} mechs={}\n",
         s_infWatch.frame, s_infWatch.inf, mc2::fmt::safe(o->getName() ? o->getName() : "?"), o->getDamage(), p ? static_cast<int>(p->getCurTacOrder()->code) : -1,
-        cur ? static_cast<long>(cur->getPartId()) : -1L, atk ? static_cast<long>(atk->getPartId()) : -1L, static_cast<int>(m->numWeapons),
+        cur ? static_cast<long>(cur->getPartId()) : -1L, atk ? static_cast<long>(atk->getPartId()) : -1L, last ? static_cast<long>(last->getPartId()) : -1L,
+        wstat, static_cast<int>(m->numWeapons),
         nearest / worldUnitsPerMeter, s_infWatch.armor0 - homeArmorSum(homeCmdr), perMech);
+}
+
+// A watched enemy's weapon fire (called from GroundVehicle::fireWeapon), so a row can count shots.
+void mc2InfantryWatchShot(Mover& shooter, long weaponIndex, GameObjectPtr target) {
+    if (!s_infWatch.on || shooter.getPartId() != s_infWatch.inf) return;
+    mc2::fmt::print_out("[INFWATCH] shot frame={} enemy={} weapon={} target={} dist={:.0f}\n", s_infWatch.frame, s_infWatch.inf, weaponIndex,
+        target ? static_cast<long>(target->getPartId()) : -1L, target ? shooter.distanceFrom(target->getPosition()) : -1.0f);
 }
 
 void mc2EquipmentProbeTick() {
@@ -920,31 +941,55 @@ bool MissionInterfaceManager::uiCmdFixture(UiCmdCtx& c)
 		if (!mc2::gate::get<"MC2_TEST_SPAWN">() || !ObjectManager) { result = "blocked"; note = "needs MC2_TEST_SPAWN=1"; }
 		else {
 			const float metres = static_cast<float>(atof(line.c_str() + 9));
-			const bool solo = line.find("solo") != std::string::npos;   // only the first home mech goes near; the others are parked 4 km away
+			const bool solo = line.find("solo") != std::string::npos;   // only one home mech goes near; the others stay where they stand
 			const long homeCmdr = Commander::home ? Commander::home->getId() : -1;
-			MoverPtr first = nullptr;
-			for (long i = 0; i < ObjectManager->getNumMovers() && !first; ++i) { MoverPtr m = ObjectManager->getMover(i); if (m && m->getCommanderId() == homeCmdr && dynamic_cast<BattleMech*>(m)) first = m; }
+			// The mech that goes near: the one under pilot control, else the selected one, else the first (the same mech pilot mode's F8 takes).
+			BattleMech* first = nullptr, *owned = nullptr;
+			for (long i = 0; i < ObjectManager->getNumMovers(); ++i) {
+				MoverPtr m = ObjectManager->getMover(i);
+				BattleMech* bm = (m && m->getCommanderId() == homeCmdr) ? dynamic_cast<BattleMech*>(m) : nullptr;
+				if (!bm) continue;
+				if (mc2::pilot::isPossessed(bm)) { owned = bm; break; }
+				if (!owned && m->getSelected()) owned = bm;
+				if (!first) first = bm;
+			}
+			if (!owned) owned = first;
+			MoverPtr firstM = owned;
 			MoverPtr best = nullptr; float bestD = 1e18f;
-			for (long i = 0; first && i < ObjectManager->getNumMovers(); ++i) {
+			for (long i = 0; firstM && i < ObjectManager->getNumMovers(); ++i) {
 				MoverPtr m = ObjectManager->getMover(i);
 				if (!m || m->getCommanderId() == homeCmdr || dynamic_cast<BattleMech*>(m)) continue;
-				const glm::vec3 d = m->getPosition() - first->getPosition();
+				const glm::vec3 d = m->getPosition() - firstM->getPosition();
 				const float dd = d.x * d.x + d.y * d.y;
 				if (dd < bestD) { bestD = dd; best = m; }
 			}
 			if (!best) { result = "blocked"; note = "no enemy non-mech mover"; }
 			else {
-				int k = 0;
-				for (long i = 0; i < ObjectManager->getNumMovers(); ++i) {
-					MoverPtr m = ObjectManager->getMover(i);
-					if (!m || m->getCommanderId() != homeCmdr || !dynamic_cast<BattleMech*>(m)) continue;
+				const auto park = [&](MoverPtr m, int k) {
 					glm::vec3 pos = best->getPosition();
-					pos.x -= ((solo && k > 0) ? 4000.0f + 12.0f * k : metres + 12.0f * k) * worldUnitsPerMeter;
+					pos.x -= (metres + 12.0f * k) * worldUnitsPerMeter;
 					if (land) pos.z = land->getTerrainElevation(pos);
 					m->setTeleportPosition(pos);
-					++k;
-				}
+				};
+				int k = 0;
+				park(owned, k++);
+				if (!solo) for (long i = 0; i < ObjectManager->getNumMovers(); ++i) { MoverPtr m = ObjectManager->getMover(i); if (m && m != owned && m->getCommanderId() == homeCmdr && dynamic_cast<BattleMech*>(m)) park(m, k++); }
 				s_infWatch = InfWatch{true, static_cast<long>(best->getPartId()), 0, homeArmorSum(homeCmdr)};
+				{   // the enemy's reach, logged once: each weapon's table window and the fire ranges its brain's trigger (calcWeaponsStatus) tests against
+					extern float WeaponRanges[NUM_WEAPON_RANGE_TYPES][2];
+					std::string w;
+					for (long i = 0; i < best->numWeapons; ++i) {
+						MasterComponent& mc = MasterComponent::masterList[best->inventory[best->numOther + i].masterID];
+						const long rc = mc.getWeaponRange();
+						w += std::format(" [{} {}..{}m]", mc.getName() ? mc.getName() : "?", WeaponRanges[rc][0], WeaponRanges[rc][1]);
+					}
+					MechWarriorPtr pw = best->getPilot();
+					mc2::fmt::print_out("[INFWATCH] enemy={} name={} class={} fireRange={}..{}m visualRange={}m attackRadius={}m shots0={}\n", best->getPartId(),
+						mc2::fmt::safe(best->getName() ? best->getName() : "?"), mc2::fmt::safe(getObjectClassName(best->getObjectClass())),
+						static_cast<double>(best->getMinFireRange()), static_cast<double>(best->getMaxFireRange()), static_cast<double>(best->getVisualRange()),
+						static_cast<double>(pw ? pw->getAttackRadius() : -1.0f), best->numWeapons > 0 ? best->getWeaponShots(best->numOther) : -1L);
+					mc2::fmt::print_out("[INFWATCH] weapons={}:{}\n", static_cast<int>(best->numWeapons), w);
+				}
 				result = "ok";
 				char b[200]; mc2::fmt::to_buf(b, "infwatch enemy={:d} name={} class={} homeMechs={:d}", mc2::fmt::as_i32(best->getPartId()), mc2::fmt::safe(best->getName() ? best->getName() : "?"), mc2::fmt::safe(getObjectClassName(best->getObjectClass())), mc2::fmt::as_i32(k)); note = b;
 			}

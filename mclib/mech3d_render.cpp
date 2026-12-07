@@ -5,6 +5,8 @@
 #include <cmath>  // before any other include: which sqrt/pow overload a call binds must not depend on include order
 #include <utility>
 #include <atomic>
+#include <string>
+#include "../3rdparty/glm/glm/gtc/matrix_transform.hpp"
 #include "utils/mc2log.h"
 // Mech3DAppearance: bounds recalculation, render and renderShadows, with the MLR draw / light-row / FX-count counters they feed.
 // Declared in the class headers; shared names in mech3d_internal.h.
@@ -906,9 +908,22 @@ long Mech3DAppearance::render (long depthFixup)
 					glm::quat effectRot;
 					effectRot = mc2::math::quatFromEuler(mc2::math::Euler(JUMP_PITCH * DEGREES_TO_RADS,rotation * DEGREES_TO_RADS,0.0f));
 					localToWorld = mc2::math::multiply(gosFX::Effect_Against_Motion, effectRot);
+					// Pilot views draw the jet flame a tad smaller (1 elsewhere). The scale goes on the rotation-only matrix: this codebase multiplies row
+					// vectors (mclib/math/mc2_xform.h), so a scale on the composed matrix (glm::scale) also scaled the node's world position and the
+					// flame was drawn hundreds of metres from the mech.
+					localToWorld = glm::scale(localToWorld, glm::vec3(g_pilotJumpFlameScale));
 					localResult = localToWorld * shapeOrigin;
-					
- 					drawInfo.m_parentToWorld = &localResult;
+					static bool s_jetLogged = false;   // one line per run: which gosFX classes the jet flame is made of
+					if (!s_jetLogged && g_pilotJumpFlameScale != 1.0f) {
+						s_jetLogged = true;
+						std::string chain;
+						for (auto* c = jumpJetEffect->GetClassData(); c && chain.size() < 200; c = c->GetParentClass()) {
+							if (!chain.empty()) chain += "<-";
+							chain += c->GetClassName();
+						}
+						mc2::fmt::print_out("[PILOT v1] jetfx scale={} class={}\n", static_cast<double>(g_pilotJumpFlameScale), chain);
+					}
+					drawInfo.m_parentToWorld = &localResult;
 					if (!MLRVertexLimitReached)
 						jumpJetEffect->Draw(&drawInfo); if (s_fxCountLog) fxCountTick(FX_JUMP);
 				}
