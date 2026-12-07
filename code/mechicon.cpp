@@ -1183,14 +1183,14 @@ void ForceGroupIcon::drawPilotPips( float pilotWounds )
 	if ( g_pilotPipVariant >= 1 )
 	{
 		// The row spans the portrait; the flush lays the pips out in final device pixels (equal width and gap).
-		const float* portrait = pilotLocation[locationIndex];
+		const GUI_RECT& frame = pilotRect[locationIndex];   // the portrait's visible frame lines, left to right inclusive
 		const int lit = fb::pilotPipsLit( pilotWounds );
 		const bool backed = g_pilotPipVariant >= 2;
 		gos_VERTEX v[4];
 		memset( v, 0, sizeof( v ) );
 		v[0].rhw = v[1].rhw = v[2].rhw = v[3].rhw = 1.0f;
-		v[0].x = v[1].x = portrait[0];
-		v[2].x = v[3].x = portrait[2];
+		v[0].x = v[1].x = static_cast<float>( frame.left );
+		v[2].x = v[3].x = static_cast<float>( frame.right + 1 );
 		v[0].y = v[3].y = healthBar[locationIndex].top;
 		v[1].y = v[2].y = pilotRect[locationIndex].top;
 		gos_SetRenderState( gos_State_Texture, 0 );

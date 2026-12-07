@@ -718,6 +718,14 @@ void gosRenderer::flushHUDBatch()
                 out.u = v.u; out.v = v.v;
                 draw.vertices.push_back(out);
             }
+            if (draw.hudAtlas && draw.kind == static_cast<uint32_t>(kHudQuadBatch) && mc2_diag::tagRequested("HUD_FRAME_RECTS")) {
+                static int s_rectDumps = 0;
+                if (s_rectDumps++ < 1)
+                    for (size_t q = 0; q + 3 < draw.vertices.size(); q += 4)
+                        mc2::fmt::print_err("[HUD_FRAME_RECT] q={:d} x=[{:.3f},{:.3f}] y=[{:.3f},{:.3f}] u=[{:.5f},{:.5f}] v=[{:.5f},{:.5f}] tex={:d}x{:d}\n", mc2::fmt::as_i32(static_cast<int>(q / 4)),
+                            draw.vertices[q].x, draw.vertices[q + 2].x, draw.vertices[q].y, draw.vertices[q + 2].y, draw.vertices[q].u, draw.vertices[q + 2].u,
+                            draw.vertices[q].v, draw.vertices[q + 2].v, mc2::fmt::as_i32(static_cast<int>(draw.textureWidth)), mc2::fmt::as_i32(static_cast<int>(draw.textureHeight)));
+            }
             // VK-FIELD-VFX-3: per-draw self-decline instead of the all-or-nothing veto.
             // The VK tail renderer (recordPendingHudColorProof) ALREADY skips each draw
             // it cannot represent (no texture mirror / unsupported kind) individually
