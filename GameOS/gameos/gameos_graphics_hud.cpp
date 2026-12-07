@@ -526,6 +526,47 @@ void gosRenderer::flushHUDBatch()
         for (gos_VERTEX& v : call.vertices) { v.x += ox; v.y += oy; }
     }
 
+    // Segmented bars (pilot pips): the 4 vertices are the bar's span after every transform above; lay the segments out in
+    // whole device pixels and write them back as quads in logical space (device / sx).
+    for (HudDrawCall& call : hudBatch_) {
+        if (call.segments.count <= 0 || call.vertices.size() != 4) continue;
+        const float sx = static_cast<float>(Environment.drawableWidth) / static_cast<float>(width_);
+        const float sy = static_cast<float>(Environment.drawableHeight) / static_cast<float>(height_);
+        if (!(sx > 0.0f) || !(sy > 0.0f)) continue;
+        float l = call.vertices[0].x, r = l, t = call.vertices[0].y, b = t;
+        for (const gos_VERTEX& v : call.vertices) { l = std::min(l, v.x); r = std::max(r, v.x); t = std::min(t, v.y); b = std::max(b, v.y); }
+        const int L = static_cast<int>(std::lround(l * sx)), R = static_cast<int>(std::lround(r * sx));
+        const int B = static_cast<int>(std::lround(b * sy));
+        const mc2::HudSegmentSpec spec = call.segments;
+        const int drawH = static_cast<int>(Environment.drawableHeight);
+        const bool backed = spec.variant >= 2;
+        // 4.5 px at 1080p scaling with the screen; the taller variant is 1.6x
+        const int h = std::max(3, static_cast<int>(std::lround(drawH * 0.0042 * (spec.variant >= 3 ? 1.6 : 1.0))));
+        const int inset = backed ? 1 : 0;
+        const mc2::HudSegmentLayout lay = mc2::hudSegmentLayout(L + inset, R - inset, spec.count);
+        const gos_VERTEX proto = call.vertices[0];
+        std::vector<gos_VERTEX> out;
+        auto addRect = [&](int x0, int y0, int x1, int y1, unsigned argb) {
+            if ((argb >> 24) == 0) return;
+            gos_VERTEX q[4] = { proto, proto, proto, proto };
+            const float fx0 = x0 / sx, fx1 = x1 / sx, fy0 = y0 / sy, fy1 = y1 / sy;
+            q[0].x = fx0; q[0].y = fy0; q[1].x = fx0; q[1].y = fy1; q[2].x = fx1; q[2].y = fy1; q[3].x = fx1; q[3].y = fy0;
+            for (gos_VERTEX& v : q) v.argb = argb;
+            out.insert(out.end(), q, q + 4);
+        };
+        const int bottom = B - inset, top = bottom - h;
+        if (backed) addRect(L, top - 1, R, B, spec.backColor);
+        for (int i = 0; i < spec.count; ++i) {
+            const int x = lay.x0 + i * (lay.width + lay.gap);
+            addRect(x, top, x + lay.width, bottom, i < spec.lit ? spec.litColor : spec.emptyColor);
+        }
+        static int s_pipLogs = 0;
+        if (s_pipLogs++ < 12)
+            mc2::fmt::print_err("[PIPS] drawable={:d}x{:d} span=[{:d},{:d}) w={:d} gap={:d} leftover={:d} h={:d} bottom={:d} x0={:d}\n", mc2::fmt::as_i32(static_cast<int>(Environment.drawableWidth)), mc2::fmt::as_i32(drawH), mc2::fmt::as_i32(L), mc2::fmt::as_i32(R), mc2::fmt::as_i32(lay.width), mc2::fmt::as_i32(lay.gap), mc2::fmt::as_i32(lay.leftover), mc2::fmt::as_i32(h), mc2::fmt::as_i32(B), mc2::fmt::as_i32(lay.x0));
+        call.vertices = std::move(out);
+        call.segments = {};
+    }
+
     // META-FIX design D (MC2_RES_ASSERT) chokepoint (iii): HUD canvas
     // consistency. (a) the canvas box lies inside the drawable; (b) the
     // forward HUD remap — hud-scale bottom-band shrink THEN canvas, composed

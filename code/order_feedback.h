@@ -23,6 +23,13 @@ inline constexpr std::uint32_t kPipGreen = 0xff22b14c;
 inline constexpr std::uint32_t kPipYellow = 0xffffd400;
 inline constexpr std::uint32_t kPipRed = 0xffe5261f;
 inline constexpr std::uint32_t kPipEmpty = 0x80606060;   // faint outline of a lost pip
+// Pip look, one constant to pick (the `pipvariant N` dev verb overrides it at runtime for the captures):
+//   0 the old row laid out in authored units (uneven at most scales), 1 pips edge to edge on the portrait, no backing,
+//   2 as 1 inside a 1 px dark backing so the gaps read as separators, 3 as 2 but taller (a segmented bar).
+// 1-3 are laid out in whole device pixels by the HUD flush (gos_SetHudSegmentBar).
+inline constexpr int kPilotPipVariant = 2;
+inline constexpr std::uint32_t kPipBacking = 0xff0a0e12;
+inline constexpr std::uint32_t kPipEmptySolid = 0xff3a4046;
 inline std::uint32_t pilotPipColour( int lit )
 {
 	if ( lit >= 5 )

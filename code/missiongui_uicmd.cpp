@@ -563,6 +563,16 @@ bool MissionInterfaceManager::uiCmdWorld(UiCmdCtx& c)
 			result = "ok";
 		}
 	}
+	else if (line.compare(0, 11, "pipvariant ") == 0) {
+		extern int g_pilotPipVariant;
+		g_pilotPipVariant = std::atoi(line.c_str() + 11);
+		result = "ok";
+	}
+	else if (line.compare(0, 9, "pipwounds") == 0) {
+		extern float g_pilotPipWoundsOverride;
+		g_pilotPipWoundsOverride = static_cast<float>(std::atof(line.c_str() + 9));   // "pipwounds -1" restores the real value
+		result = "ok";
+	}
 	else if (line.compare(0, 6, "hover ") == 0) {
 		// hover <partId>: park the raw cursor on that object (hover tooltip proof).
 		GameObjectPtr obj = ObjectManager->findByPartId(strtol(line.c_str() + 6, nullptr, 10));

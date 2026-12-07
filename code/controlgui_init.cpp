@@ -249,6 +249,10 @@ void ControlGui::bakeFrame()
 			return s.handle == info.textureHandle;
 		});
 		const size_t s = static_cast<size_t>(source - sources.begin());
+		if (mc2_diag::tagRequested("HUD_FRAME_RECTS"))
+			mc2::fmt::print_err("[HUD_FRAME_RECT] piece={} tex={}x{} x=[{:.3f},{:.3f}] y=[{:.3f},{:.3f}] u=[{:.4f},{:.4f}] v=[{:.4f},{:.4f}]\n", i,
+				source->image->width, source->image->height, info.location[0].x, info.location[2].x, info.location[0].y, info.location[2].y,
+				info.location[0].u, info.location[2].u, info.location[0].v, info.location[2].v);
 		for (auto v : info.location) {
 			// Whole source images preserve the original texel centers exactly.
 			v.u = (v.u * source->image->width + (s % cells) * tile) / edge;
