@@ -102,20 +102,7 @@ uint64_t TextureResidency::legacyUiId(uint32_t gosHandle, uint32_t width, uint32
         if (displaySpace && format==VK_FORMAT_BC7_SRGB_BLOCK) format=VK_FORMAT_BC7_UNORM_BLOCK;
         e.pending=acquirePixels(width,height,format,bytes->data(),count,mipmaps,1,false,levels); e.source=bytes;
     }
-    {
-        static std::unordered_map<uint64_t, unsigned> last;
-        const uint64_t key = gosHandle | (static_cast<uint64_t>(displaySpace | (mipmaps<<1))<<32);
-        const unsigned state = (e.texture ? 1u : 0u) | (e.pending ? 2u : 0u) | ((e.pending && ready(e.pending.get())) ? 4u : 0u)
-                             | ((e.source.lock() == bytes) ? 8u : 0u);
-        unsigned& prev = last[key];
-        if (prev != state) { prev = state; std::fprintf(stderr, "[BMTMP] ui f=%llu gos=%u %ux%u mip=%d state=%u\n", static_cast<unsigned long long>(ctx_.tracker().frameNo()), gosHandle, width, height, mipmaps ? 1 : 0, state); }
-    }
     return RenderCore::uiTextureId(e.texture ? e.texture.get() : e.pending.get());
-}
-
-static void bmTmpRefuse(const char* why, uint32_t w, uint32_t h, size_t count) {
-    static unsigned n=0;
-    if (n++ < 300) std::fprintf(stderr, "[BMTMP] acquire-refused why=%s %ux%u count=%zu\n", why, w, h, count);
 }
 
 bool TextureResidency::init() {
@@ -342,12 +329,6 @@ void TextureResidency::pump() {
     } }
     { ZoneScopedN("TextureResidency.TakeDecoded"); for (auto& result : worker_.take()) {
         auto it=residents_.find(result.handle.raw());
-        if (!result.image || !service_.isLive(result.handle) || it==residents_.end() || (it!=residents_.end() && result.contentVersion!=it->second.contentVersion)) {
-            static unsigned bmpDrops=0;
-            if (bmpDrops++ < 300) std::fprintf(stderr, "[BMTMP] decoded-drop handle=%u image=%d live=%d resident=%d ver=%u/%u\n",
-                result.handle.raw(), result.image ? 1 : 0, service_.isLive(result.handle) ? 1 : 0, it!=residents_.end() ? 1 : 0,
-                result.contentVersion, it!=residents_.end() ? it->second.contentVersion : 99999u);
-        }
         if (!result.image || !service_.isLive(result.handle) || it==residents_.end()) continue;
         const auto& [raw,resident]=*it;
         if (result.contentVersion!=resident.contentVersion) continue;
@@ -440,12 +421,12 @@ ResidentTextureRef TextureResidency::acquireLegacy(uint32_t width,uint32_t heigh
 }
 ResidentTextureRef TextureResidency::acquirePixels(uint32_t width,uint32_t height,VkFormat format,const void* bytes,size_t count,
                                                    bool mipmaps,uint32_t layers,bool arrayView,uint32_t mipCount) {
-    if (!bytes || !width || !height || width>RenderCore::kKtxMaxEdge || height>RenderCore::kKtxMaxEdge || !layers || layers>4096) { bmTmpRefuse("args",width,height,count); return {}; }
+    if (!bytes || !width || !height || width>RenderCore::kKtxMaxEdge || height>RenderCore::kKtxMaxEdge || !layers || layers>4096) return {};
     const bool compressed=format>=131 && format<=146;
     const bool bc7Chain=mipCount>1 && layers==1 && (format==VK_FORMAT_BC7_UNORM_BLOCK || format==VK_FORMAT_BC7_SRGB_BLOCK);
     const size_t expected=bc7Chain ? mc2tex::bc7ChainBytes(width,height,mipCount) :
         (compressed ? static_cast<size_t>((width+3)/4)*((height+3)/4)*(format<=134?8u:16u) : static_cast<size_t>(width)*height*(format==VK_FORMAT_R8_UNORM ? 1u : format==VK_FORMAT_R32G32B32A32_SFLOAT ? 16u : (format==VK_FORMAT_R16G16B16A16_SFLOAT || format==VK_FORMAT_R32G32_SFLOAT) ? 8u : 4u))*layers;
-    if (count!=expected) { bmTmpRefuse("count",width,height,count); return {}; }
+    if (count!=expected) return {};
     RenderCore::TextureKey key;
     key.source=RenderCore::legacyCpuTextureSource(width,height,layers,arrayView,RenderCore::textureContentHash(static_cast<const uint8_t*>(bytes),count));
     key.format=static_cast<uint32_t>(format); key.hints=mipmaps ? gosHint_MipmapFilter0 : 0;
@@ -468,10 +449,10 @@ ResidentTextureRef TextureResidency::acquirePixels(uint32_t width,uint32_t heigh
         // First-use mech materials enter here during shadow packing. Keep their
         // spatial mip work on the existing decode worker, like cooked textures.
         auto handle=service_.acquire(key,RenderCore::kNoTextureNode,{width,height,width,height});
-        if (!handle.isValid()) { bmTmpRefuse("handle",width,height,count); return {}; }
+        if (!handle.isValid()) return {};
         if (residents_.contains(handle.raw())) return ResidentTextureRef(*this,handle,arrayView);
         const auto slot=table_->reserve(handle);
-        if (!slot) { service_.release(handle); bmTmpRefuse("table-full",width,height,count); return {}; }
+        if (!slot) { service_.release(handle); return {}; }
         residents_.emplace(handle.raw(),Resident{{},slot,true,layers,arrayView});
         const auto version=service_.contentVersion(handle);
         residents_.at(handle.raw()).contentVersion=version;

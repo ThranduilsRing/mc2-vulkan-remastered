@@ -27,6 +27,16 @@ TEST_CASE("cpu_run_cache: grid invalidates every packed light field and lifecycl
     CHECK_FALSE(cache.update({}));
 }
 
+TEST_CASE("cpu_run_cache: a run whose paint texture is still uploading draws nothing until it is resident") {
+    // FIRST-USE-MECH-TEXTURE: a chassis that first appears after mission load (reinforcements, dropship) used to be
+    // drawn black for the frames between its first texture request and the published upload.
+    CHECK(mechRunInstances(0u, 1028u, 3u) == 0u);                                   // first use this frame: pending
+    CHECK(mechRunInstances(0u, 1028u, 1u) == 0u);
+    CHECK(mechRunInstances(6077692569994658801ull, 1028u, 3u) == 3u);                // published: the mech draws textured
+    CHECK(mechRunInstances(0u, 0u, 1u) == 1u);                                       // no texture at all: legacy behaviour unchanged
+    CHECK(mechRunInstances(0u, UINT32_MAX, 2u) == 2u);
+}
+
 TEST_CASE("cpu_run_cache: mech runs retain live texture and packet invalidation") {
     struct Call {
         uint32_t packet, texHandle, aoTexHandle, normalTexHandle, base, count;
