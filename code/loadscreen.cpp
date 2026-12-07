@@ -490,8 +490,17 @@ void LoadScreenWrapper::update()
 
 	if ( waitForResChange ) // waiting one more render to force 
 	{
-		status = READYTOLOAD;
-		waitForResChange = 0;
+		// Two renders, not one: the frame of the update that applied the preferences and built the exit screen comes out without
+		// its canvas offset and label, and with no re-present during the load the last frame shown stays up for all of it.
+		static int rendersHeld = 0;
+		if ( ++rendersHeld < 2 )
+			status = RUNNING;
+		else
+		{
+			rendersHeld = 0;
+			status = READYTOLOAD;
+			waitForResChange = 0;
+		}
 	}
 	else
 	{
