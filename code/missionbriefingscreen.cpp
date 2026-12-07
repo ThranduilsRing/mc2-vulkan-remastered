@@ -265,16 +265,7 @@ void MissionBriefingScreen::render(int xOffset, int yOffset )
 
 void MissionBriefingScreen::update()
 {
-	// A vidcom button only leaves a request: every click halts the tour (bClicked below, set before the button's
-	// message arrives), so it is applied here, on the next frame. PLAY runs the tour again from the first objective
-	// at once, STOP halts it, PAUSE toggles it.
-	if ( tourRequest )
-	{
-		bClicked = tourRequest == MN_MSG_STOP || ( tourRequest == MN_MSG_PAUSE && !bClicked );
-		restartTour = tourRequest == MN_MSG_PLAY;
-		runTime = restartTour ? 3.0f : 0.0f;
-		tourRequest = 0;
-	}
+	const bool tourRunning = !bClicked; // any click below halts the tour: this is its state before this frame's click
 
 	if ( MPlayer || LogisticsData::instance->isSingleMission() )
 	{
@@ -459,8 +450,15 @@ void MissionBriefingScreen::update()
 		ChatWindow::instance()->update();
 	 }
 
-
-
+	// The vidcom buttons only leave a request (LogisticsScreen::update above): PLAY runs the tour again from the first
+	// objective at once, STOP halts it, PAUSE halts a running tour and resumes a halted one.
+	if ( tourRequest )
+	{
+		bClicked = tourRequest == MN_MSG_STOP || ( tourRequest == MN_MSG_PAUSE && tourRunning );
+		restartTour = tourRequest == MN_MSG_PLAY;
+		runTime = restartTour ? 3.0f : 0.0f;
+		tourRequest = 0;
+	}
 
 }
 

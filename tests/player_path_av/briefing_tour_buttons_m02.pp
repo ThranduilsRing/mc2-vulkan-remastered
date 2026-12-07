@@ -18,7 +18,7 @@ shot {out}/stopped.tga
 wait 600
 shot {out}/stopped_held.tga
 click 346 435
-await (?i)\[BRIEFING\] tour item= 120
+await (?i)\[BRIEFING\] tour item=\d 120
 wait 30
 shot {out}/resumed.tga
 click 346 435
