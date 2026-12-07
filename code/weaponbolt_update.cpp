@@ -14,6 +14,7 @@
 #include "diagnostic_trace.h"
 #include "tick_commit.h"
 #include "missile_light_policy.h"
+#include "pilot_drive.h"
 
 //---------------------------------------------------------------------------
 // PPC de-curve + direct-fire speed (env-gated, default-off). "Direct-fire" =
@@ -140,6 +141,7 @@ long WeaponBolt::update (void)
 		float distance = laserVelocity.x * laserVelocity.x + laserVelocity.y * laserVelocity.y;
 		distanceToTarget = distance;
 		halfDistanceToTarget = distance / 2.0f;
+		mc2::pilot::noteBolt(ObjectManager->getByWatchID(ownerWID), ownerPosition.x, ownerPosition.y, ownerPosition.z, targetPos.x, targetPos.y, targetPos.z);
 		
 		goalHeight = (static_cast<WeaponBoltTypePtr>(getObjectType()))->arcHeight;
 		goalHeight *= 10.0f;

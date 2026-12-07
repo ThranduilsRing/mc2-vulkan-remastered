@@ -11,6 +11,7 @@
 #include "carnage.h"
 #include "weaponfx.h"
 #include "command_replay.h"
+#include "pilot_drive.h"
 #include "net/runtime.h"
 
 extern std::atomic<uint32_t> g_mc2FrameCounter;
@@ -259,6 +260,10 @@ bool MissionInterfaceManager::uiCmdBasic(UiCmdCtx& c)
 			result = "ok";
 			note = "damage-free explosion scheduled";
 		}
+	}
+	else if (line == "pilot_fade on" || line == "pilot_fade off") {   // proof fixture: the pilot views' foliage fade on or off, for before|after captures
+		mc2::pilot::setFoliageFade(line == "pilot_fade on");
+		result = "ok";
 	}
 	else if (line == "toggle_pause") {
 		if (eye && eye->inMovieMode) {
