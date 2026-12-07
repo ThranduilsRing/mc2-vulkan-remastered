@@ -20,6 +20,7 @@ PauseWindow.cpp			: Implementation of the PauseWindow component.
 #include"logisticsdata.h"
 #include"multplyr.h"
 #include"gameos.hpp"        // PAUSE-IMGUI-SLICE-1: gos_ComputeHudCanvasBox + Environment; gos_GetGLTextureName
+#include"abutton.h"
 #include"pilot_drive.h"
 #include"mc2fmt.h"
 #include"imgui.h"           // PAUSE-IMGUI-SLICE-1: ImGui pause page
