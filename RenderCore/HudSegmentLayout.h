@@ -34,7 +34,10 @@ inline HudSegmentLayout hudSegmentLayout(int left, int right, int n) {
         const int w = (span - (n - 1) * g) / n;
         if (w < 1) break;
         const int rest = span - (n - 1) * g - w * n;
-        const bool better = rest < bestLeft || (rest == bestLeft && std::abs(g - preferred) < std::abs(bestGap - preferred));
+        // up to 2 spare pixels still leave both ends within a pixel of the span (1 left, 1 right): among those prefer the gap
+        // nearest the preferred one; with none that close, the least spare.
+        const bool good = rest <= 2, bestGood = bestLeft <= 2;
+        const bool better = (good && !bestGood) || (good == bestGood && (good ? std::abs(g - preferred) < std::abs(bestGap - preferred) : rest < bestLeft));
         if (better) { bestLeft = rest; bestGap = g; }
     }
     out.gap = bestGap;

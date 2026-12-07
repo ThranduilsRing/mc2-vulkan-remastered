@@ -50,6 +50,6 @@ sleep 1; kill -- -$G 2>/dev/null; wait $G 2>/dev/null
 # the harness copies back png/json/tsv only
 for f in "$OUT"/shots/*.tga; do [ -f "$f" ] && { python3 -c "import sys;from PIL import Image;Image.open(sys.argv[1]).save(sys.argv[2])" "$f" "${f%.tga}.png" 2>/dev/null || ffmpeg -loglevel error -y -i "$f" "${f%.tga}.png"; rm -f "$f"; }; done
 cp -f "$CMD.ack" "$OUT/ack_$TAG.txt" 2>/dev/null
-grep -a "UISCALE\|HUDSCALE\|hud_roundtrip\|hud_canvas\|\[PIPS\]\|HUD_FRAME_RECT" "$OUT/game_$TAG.log" | head -300
+grep -a "UISCALE\|HUDSCALE\|hud_roundtrip\|hud_canvas\|\[PIPS\]\|HUD_FRAME_RECT" "$OUT/game_$TAG.log" | head -300 | tee "$OUT/diag_$TAG.tsv"
 ls "$OUT/shots" | grep -c "^$TAG"
 [ "$(ls "$OUT/shots" | grep -c "^$TAG")" -ge 2 ]
