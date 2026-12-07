@@ -1,0 +1,27 @@
+# Turn-jitter trace at 120 virtual fps (the box row passes --env MC2_FPS_CAP=120, so one wait unit is 1/120 s):
+# possess, pivot right 3 s in place, left 2 s, then turn right while walking. [PILOTCAM v1] logs the tick's heading and
+# twist against the presented ones every rendered frame.
+wait 1320
+keydown F8
+wait 8
+keyup F8
+wait 80
+move 300 300
+wait 20
+move 300 300
+wait 120
+keydown D
+wait 360
+keyup D
+wait 120
+keydown A
+wait 240
+keyup A
+wait 120
+keydown W
+wait 240
+keydown D
+wait 240
+keyup D
+keyup W
+wait 120

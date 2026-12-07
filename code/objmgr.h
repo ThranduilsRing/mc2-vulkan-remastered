@@ -545,6 +545,7 @@ class GameObjectManager {
         std::vector<uint8_t> saveAnimationState();
         bool restoreAnimationState(const std::vector<uint8_t>& bytes, uint32_t sectionVersion = 5);
 		void setPresentationAlpha( float alpha );
+		float presentationAlpha() const;   // 0..1: how far the presented pose sits between the previous and the latest tick
 
 		GameObjectPtr get (GameObjectHandle handle);
 		mc2::world::EntityId entityId(GameObjectHandle handle) const { return entities.id(handle); }

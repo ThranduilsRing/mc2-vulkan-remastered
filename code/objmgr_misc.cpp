@@ -587,6 +587,11 @@ void GameObjectManager::setPresentationAlpha( float alpha )
 	s_presentationAlpha = alpha;
 }
 
+float GameObjectManager::presentationAlpha() const
+{
+	return s_presentationAlpha;
+}
+
 void GameObjectManager::updateAppearancesOnly( bool terrain, bool movers, bool other)
 {
 	const bool countVisits = mc2_diag::tagRequested("TURRET_SETTLE");

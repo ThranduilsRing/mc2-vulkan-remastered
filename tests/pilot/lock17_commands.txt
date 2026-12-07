@@ -1,0 +1,4 @@
+spawn clone 2531 -1980 1
+spawn clone 2681 -2130 1
+list enemy
+list player
