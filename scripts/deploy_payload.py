@@ -2945,7 +2945,7 @@ def refuse_golden_target(target):
 def require_allowed_target(target, allow_new_target):
     if not allow_new_target and os.path.basename(os.path.normpath(target)) not in DEPLOY_ALLOWLIST:
         fail(f"deploy target '{target}' requires --allow-new-target.\n"
-             "  Lane installs belong under G:/mc2-installs/<branch>.\n"
+             f"  Lane installs belong under {INSTALL_ROOT}/<branch>.\n"
              "  Only the orchestrator deploys to owner-test-* installs.")
 
 
