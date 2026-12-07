@@ -17,6 +17,7 @@ TRIANGLES = (20_000, 5_000, 1_000, 4)
 EDGES = (1024, 512, 256, 256)
 SPECIES_BYTES = 10 * 1024**2
 PACK_BYTES = 150_000_000
+WORLD_UNITS_PER_METER = 5.01  # mclib/terrain.cpp
 
 
 def geometry(source, target, prefix, edge_limit, cache_dir):
@@ -64,6 +65,9 @@ def geometry(source, target, prefix, edge_limit, cache_dir):
         packed.extend(binary[start:start + view["byteLength"]])
     for accessor in doc["accessors"]:
         accessor["bufferView"] = views[accessor["bufferView"]]
+    for scene in doc["scenes"]:
+        scene["nodes"], children = [len(doc["nodes"])], scene["nodes"]
+        doc["nodes"].append({"name": "TreeMakerUnits", "scale": [WORLD_UNITS_PER_METER] * 3, "children": children})
     write_glb(target, doc, packed)
     def image_path(texture):
         return doc["images"][doc["textures"][texture["index"]]["source"]]["uri"]

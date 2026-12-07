@@ -86,6 +86,8 @@ def test_cooked_tree_is_reproducible(package, tmp_path_factory, monkeypatch):
     doc, binary = cook.read_glb(mesh)
     [image] = doc["images"]
     assert b"\x89PNG" not in binary
+    [scene_root] = doc["scenes"][0]["nodes"]
+    assert doc["nodes"][scene_root]["scale"] == [5.01] * 3
     fmt, width, height, levels = cook.texcook.read_ktx2((first / image["uri"]).read_bytes())
     assert (fmt, width, height, len(levels)) == (cook.texcook.VK_BC7_SRGB, 32, 32, 6)
     assert [len(level) for level in levels] == [1024, 256, 64, 16, 16, 16]
