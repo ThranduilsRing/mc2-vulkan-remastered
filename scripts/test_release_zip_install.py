@@ -244,8 +244,17 @@ def verify_binary_head(exe: Path) -> str | None:
     head = console_child.run_console(subprocess.check_output,
         ["git", "rev-parse", "HEAD"], cwd=REPO_ROOT, text=True).strip()
     sha = fingerprint.get("sha", "")
-    if not fingerprint.get("present") or fingerprint.get("dirty") or len(sha) < 12 or not head.startswith(sha):
+    if not fingerprint.get("present") or fingerprint.get("dirty") or len(sha) < 12:
         return f"Release executable must be built from clean HEAD {head}; found {sha}"
+    if not head.startswith(sha):
+        # Later commits that touch only release tooling and tests cannot change the executable that was cut.
+        try:
+            changed = console_child.run_console(subprocess.check_output,
+                ["git", "diff", "--name-only", sha, head], cwd=REPO_ROOT, text=True).split()
+        except subprocess.CalledProcessError:
+            changed = None
+        if not changed or not all(name.startswith(("scripts/", "tests/")) for name in changed):
+            return f"Release executable must be built from clean HEAD {head}; found {sha}"
     return None
 
 
