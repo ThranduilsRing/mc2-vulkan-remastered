@@ -1062,6 +1062,14 @@ void drawHud(GameTacMap* radarSource) {
 		out = ImVec2(vp->Pos.x + sc.x * sx, vp->Pos.y + sc.y * sy);
 		return true;
 	};
+	if (g.mech && g.view == View::Chase) {   // proof trace: where the mech's cockpit node lands on screen (fractions of the window) and the eye the engine actually used
+		ImVec2 ms(0, 0);
+		auto* ap = g.mech->getAppearance();
+		const glm::vec3 n = ap ? ap->getNodeNamePosition("cockpit") : glm::vec3(0.0f);
+		const bool onScr = ap && toScreen(n, ms);
+		const glm::vec3 eyePos = eye->getCameraOrigin();
+		mc2::fmt::print_out("[PILOTCAM v1] screen mech_node_ok={} fx={:.3f} fy={:.3f} node_z={:.1f} eye_phys=({:.1f},{:.1f},{:.1f}) shiftZ={:.1f} jump={}\n", onScr ? 1 : 0, (ms.x - vp->Pos.x) / W, (ms.y - vp->Pos.y) / H, n.z, eyePos.x, eyePos.y, eyePos.z, eye->getCameraShiftZ(), (ap && ap->isInJump()) ? 1 : 0);
+	}
 	// Reticle: where the shots go (the ray's impact point), so it sits on whatever the mech would hit.
 	ImVec2 c(vp->Pos.x + W * 0.5f, vp->Pos.y + H * 0.5f);
 	if (g.aimValid) toScreen(g.aimPoint, c);
