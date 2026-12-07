@@ -39,10 +39,10 @@ inline uint32_t packPayload(unsigned profile, float startUV, float unitLength, f
     const unsigned ph = std::min(255u, static_cast<unsigned>(phase * 256.0f));
     float period = (uvRepeat > 0.0f && unitLength > 0.0f) ? unitLength / uvRepeat : 255.0f;
     const unsigned per = static_cast<unsigned>(std::clamp(std::lround(period), 1l, 255l));
-    // Energy grain: 16 << code specks to a scroll period, the power of two nearest to two specks per tube radius.
+    // Energy grain: 16 << code specks to a scroll period, the power of two nearest to one speck per tube radius.
     unsigned code = 0;
     if (tubeRadius > 1e-3f && std::isfinite(period))
-        code = static_cast<unsigned>(std::clamp(std::lround(std::log2(period / (8.0f * tubeRadius))), 0l, 3l));
+        code = static_cast<unsigned>(std::clamp(std::lround(std::log2(period / (16.0f * tubeRadius))), 0l, 3l));
     return (profile & 7u) | (ph << 3) | (per << 11) | (code << 19);
 }
 inline int blendWord(uint32_t payload) { return 5 | kBeamBlendBit | static_cast<int>(payload << 10); }

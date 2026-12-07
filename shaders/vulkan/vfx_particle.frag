@@ -114,7 +114,7 @@ float grainNoise(vec2 q, float freq) {
 
 // Energy grain: one hot speck per lattice cell, jittered inside its cell so it never crosses a cell edge (some cells stay
 // empty, specks vary in size). A scroll period holds `cells` specks along the beam (flag bits 10..11 pick 16, 32, 64 or 128: about
-// two specks per tube radius) and a cell is kGrainRow radii tall. The lattice closes over one period, so the phase wrapping 1 -> 0
+// one speck per tube radius) and a cell is kGrainRow radii tall. The lattice closes over one period, so the phase wrapping 1 -> 0
 // shifts it by exactly its length: the stream travels muzzle to target and never pops. Under ~2 px per cell the specks fade to
 // their mean instead of boiling.
 const float kGrainRow = 0.35, kGrainMean = 0.1;
@@ -204,9 +204,9 @@ vec4 beamColor() {
     float cyl = sqrt(max(1.0 - r * r, 0.0));
     float body = 1.0 - smoothstep(1.0 - aa, 1.0 + aa, r);
     vec3 tint = kBeamTint[clamp(pid, 1u, 4u) - 1u] * v_color.rgb;
-    vec3 sheath = tint * (0.35 + 0.75 * cyl + 0.5 * exp(-(r * r) / 0.5)) * surge * (0.88 + 0.24 * nz);
-    vec3 col = sheath * (1.0 - core) + mix(vec3(1.0), tint, 0.12) * 0.85 * core;
-    col += (tint * 1.8 + 1.0) * 2.0 * speck * exp(-(r * r) * 1.2);
+    vec3 sheath = tint * (0.3 + 0.65 * cyl + 0.4 * exp(-(r * r) / 0.5)) * surge * (0.88 + 0.24 * nz);
+    vec3 col = sheath * (1.0 - core) + mix(vec3(1.0), tint, 0.12) * 0.7 * core;
+    col += (tint * 1.8 + 1.0) * 2.6 * speck * exp(-(r * r) * 1.2);
     float halo = exp(-(r * r) / (kHaloSigma * kHaloSigma)) * (1.0 - smoothstep(0.7 * kTubeSpan, kTubeSpan, r));
     vec3 add = tint * halo * surge * (1.0 + 0.5 * nz);
     return beamFog(vec4((col * body + add) * fade * flick, body * fade));
