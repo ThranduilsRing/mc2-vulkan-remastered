@@ -35,5 +35,6 @@ TEST_CASE("order feedback/marker ends at the cap however long the move, and wait
     CHECK(moveMarkerAlpha(kMoveMarkerMaxHold + kMoveMarkerFade, cap) == doctest::Approx(0.0f));
     CHECK(moveMarkerFadeStart(kMoveMarkerMinHold - 0.25f, false, -1.0f) == -1.0f);   // stopped at once: still shown a moment
     CHECK(moveMarkerFadeStart(kMoveMarkerMinHold, false, -1.0f) == kMoveMarkerMinHold);
+    CHECK(kMoveMarkerMinHold >= 2.0f);   // a short move keeps it at least as long as the stock spinner
     CHECK(moveMarkerAlpha(-1.0f, -1.0f) == 0.0f);   // no order at all
 }

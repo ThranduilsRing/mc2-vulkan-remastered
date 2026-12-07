@@ -1338,7 +1338,8 @@ void MissionInterfaceManager::drawMoveOrderMarker (void)
 	}
 
 	if (mc2_diag::tagRequested("MOVE_MARKER"))
-		mc2::fmt::print_out("[MOVE_MARKER] draw x={:.0f} y={:.0f} alpha={:.2f}\n", screenX, screenY, hud.moveOrderAlpha);
+		mc2::fmt::print_out("[MOVE_MARKER] draw x={:.0f} y={:.0f} alpha={:.2f} time={:.2f}\n", screenX, screenY, hud.moveOrderAlpha,
+			mc2::render_view::clock().scenarioTime);
 
 	// A world overlay in drawable pixels (the hover-name box's route): no bottom-band shrink, no canvas remap.
 	const bool previousScaleExempt = gos_GetHudScaleExempt();
