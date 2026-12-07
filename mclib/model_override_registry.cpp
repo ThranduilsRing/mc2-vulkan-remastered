@@ -377,7 +377,7 @@ std::vector<ModelOverrideRegistry::TreeMakerVariant> ModelOverrideRegistry::reso
                 variant.levels[lod] = pack.models.resolve("tree", key.c_str());
             }
             if (std::all_of(variant.levels.begin(), variant.levels.end(), [](auto* level) {
-                    return level && level->sourcePresent;
+                    return level != nullptr;
                 }))
                 variants.push_back(variant);
         }
