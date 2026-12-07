@@ -110,7 +110,7 @@ TEST_CASE("beam tube: four ribbons turned around the axis, tapered far end, each
         for (int k = 0; k < 3; ++k) position[i * 3 + k] = t.position[i][k];
     std::fill_n(foreshorten, kTubeVerts / 2, 0.5f);
     tubeForeshorten(foreshorten, position, kTubeVerts, mvp, 1920, 1920);
-    CHECK((position[1] - position[0]) * 9.6f == doctest::Approx(6.0f * kTubeSpan * 9.6f));   // wide enough on screen: not widened
+    CHECK((position[4] - position[1]) * 9.6f == doctest::Approx(6.0f * kTubeSpan * 9.6f));   // wide enough on screen: not widened
     for (unsigned s = 0; s + 1 < kSections; ++s) {
         CHECK(foreshorten[s] == doctest::Approx(1.0f));                  // face-on: its projected width over its face-on width
         CHECK(foreshorten[kSections + s] == doctest::Approx(0.707107f)); // the two 45-degree ribbons
@@ -123,9 +123,9 @@ TEST_CASE("beam tube: four ribbons turned around the axis, tapered far end, each
     tubeForeshorten(foreshorten, position, kTubeVerts, mvp, 1920, 1920);
     const float pxPerUnit = 0.0001f * 0.5f * 1920.0f;
     for (unsigned s = 0; s + 1 < kSections; ++s) {
-        CHECK((position[(kSections + s) * 6 + 1] - position[(kSections + s) * 6]) * pxPerUnit == doctest::Approx(kMinTubePx).epsilon(0.001));   // ribbon 0, y
+        CHECK((position[s * 6 + 4] - position[s * 6 + 1]) * pxPerUnit == doctest::Approx(kMinTubePx).epsilon(0.001));               // ribbon 0 (y): its full width
         CHECK((position[(kSections + s) * 6 + 5] - position[(kSections + s) * 6 + 2]) * pxPerUnit == doctest::Approx(kMinTubePx * 0.707107f).epsilon(0.01));   // ribbon 1 (45 degrees), z
-        CHECK(position[(kSections + s) * 6 + 1] + position[(kSections + s) * 6] == doctest::Approx(0.0f));   // still centred on the axis
+        CHECK(position[s * 6 + 4] + position[s * 6 + 1] == doctest::Approx(0.0f));   // still centred on the axis
         CHECK(foreshorten[kSections + s] == doctest::Approx(0.707107f));
     }
 }
