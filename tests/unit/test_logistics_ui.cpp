@@ -28,6 +28,26 @@ struct SimpleCamera {
     void drawPreviewToPanel(float, float, float, float) const;
 };
 #include "preview_panel_guard.inc"
+constexpr int IDS_DIALOG_LB_FONT = 0;
+struct LogisticsVariantDialog {
+    LogisticsVariantDialog();
+    ~LogisticsVariantDialog();
+    static LogisticsVariantDialog* s_instance;
+    struct { void destroy() {} } gameListBox;
+    struct Item { explicit Item(int) {} } templateItem;
+};
+LogisticsVariantDialog* LogisticsVariantDialog::s_instance = nullptr;
+#include "variant_dialog_instance.inc"
+}
+// Player crash 0.1.1: the mech lab makes a new save-variant dialog per logistics session, and the
+// list was filled from the first (destroyed) dialog's template item.
+TEST_CASE("LogisticsUI/variant dialog instance follows the live dialog") {
+    auto first = std::make_unique<LogisticsVariantDialog>();
+    CHECK(LogisticsVariantDialog::s_instance == first.get());
+    first.reset();
+    CHECK(LogisticsVariantDialog::s_instance == nullptr);
+    auto second = std::make_unique<LogisticsVariantDialog>();
+    CHECK(LogisticsVariantDialog::s_instance == second.get());
 }
 TEST_CASE("LogisticsUI/enc choice releases failures and preserves precedence") {
     struct Type { bool baseShapeLoadFailed; } enc{false}, plain{false};
