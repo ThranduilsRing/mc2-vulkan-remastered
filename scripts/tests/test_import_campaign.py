@@ -2,6 +2,7 @@
 import importlib.util
 import json
 from pathlib import Path
+import runpy
 import sys
 import struct
 import zipfile
@@ -19,15 +20,6 @@ def table(path, payload=b"synthetic object", number=12):
     from build_object2 import write_pak, RAW, NUL
     path.parent.mkdir(parents=True, exist_ok=True)
     write_pak(str(path), [(NUL, b"")] * number + [(RAW, payload)])
-
-
-@pytest.fixture(autouse=True)
-def mc2x_script_module(monkeypatch):
-    # tools/mc2pak.py caches the tools/mc2x_import PACKAGE as sys.modules["mc2x_import"] in a shared xdist worker; the
-    # importer (and these tests) need the script module of the same name. Both are restored at teardown.
-    if not hasattr(sys.modules.get("mc2x_import"), "validate_source"):
-        monkeypatch.delitem(sys.modules, "mc2x_import", raising=False)
-    monkeypatch.syspath_prepend(str(ROOT / "tools/mc2x_import"))
 
 
 @pytest.fixture
@@ -58,7 +50,7 @@ def test_campaign_source_files_exclude_programs_and_launchers(tmp_path):
     assert imp.source_files(tmp_path) == {"data/mission.fit": data / "mission.fit"}
 
 
-def test_mc2x_converter_after_pak_import(monkeypatch):
+def test_mc2x_converter_when_package_is_loaded(monkeypatch):
     monkeypatch.syspath_prepend(str(ROOT / "tools"))
     monkeypatch.delitem(sys.modules, "mc2x_import", raising=False)
     import mc2x_import
@@ -67,8 +59,16 @@ def test_mc2x_converter_after_pak_import(monkeypatch):
     assert callable(imp.legacy.mc2x_converter().main)
 
 
+@pytest.mark.skipif(sys.version_info < (3, 14), reason="the pak tool requires ZIP Zstandard")
+def test_pak_import_leaves_the_converter_name_available(monkeypatch):
+    monkeypatch.delitem(sys.modules, "mc2x_import", raising=False)
+    runpy.run_path(str(ROOT / "tools/mc2pak.py"))
+    assert "mc2x_import" not in sys.modules
+    assert callable(imp.legacy.mc2x_converter().validate_source)
+
+
 def test_mc2x_recipe_logistics_tables():
-    import mc2x_import as converter
+    converter = imp.legacy.mc2x_converter()
     entries = {e["t"]: e for e in converter.load_recipe()["mods"]["mc2x-compat"]}
     for target, source in {"data/art/buildings.csv": "data/art/mc2x_inv.csv",
                            "data/art/mcl_gn_availablemechentry.fit": "data/art/mc2x_availablemechentry.fit",
@@ -81,7 +81,7 @@ def test_mc2x_recipe_logistics_tables():
 
 
 def test_mc2x_dll_strings_include_legacy_ids_and_escape(tmp_path, monkeypatch):
-    import mc2x_import as converter
+    converter = imp.legacy.mc2x_converter()
     import strings
     monkeypatch.setattr(strings, "extract_strings", lambda _: {12: 'A "pilot"\\path\r\nNext', 99: " "})
     assert converter.write_mc2x_strings(str(tmp_path), str(tmp_path)) == 1
@@ -134,7 +134,7 @@ def test_reimport_renames_managed_pack_and_updates_receipt(sample):
 
 
 def test_mc2x_shared_roster_keeps_authored_player_profile(tmp_path):
-    import mc2x_import as converter
+    converter = imp.legacy.mc2x_converter()
     root = tmp_path / "mods/mc2x-compat"
     warriors = root / "data/missions/warriors"
     warriors.mkdir(parents=True)
@@ -151,7 +151,7 @@ def test_mc2x_shared_roster_keeps_authored_player_profile(tmp_path):
 
 
 def test_mc2x_cveg_roster_adds_player_pilots_once(tmp_path):
-    import mc2x_import as converter
+    converter = imp.legacy.mc2x_converter()
     roster = tmp_path / "mods/mc2x-compat/data/objects/pilots.csv"
     roster.parent.mkdir(parents=True)
     roster.write_text("pmwace\nPMP_EXISTING\n")
@@ -247,7 +247,7 @@ def test_mc2x_coverage_pack_over_compat_all_first_missions(sample, damage):
 
 
 def test_direct_import_compat_table_prefers_loose_over_archive(sample, monkeypatch):
-    import mc2x_import as mc2x
+    mc2x = imp.legacy.mc2x_converter()
     import transfer_mc2x_campaign as transfer
     source, deploy = sample
     deploy = deploy / "direct"
@@ -300,7 +300,7 @@ def test_legacy_receipt_cannot_hide_missing_own_table(sample):
 
 @pytest.mark.parametrize("archive_present", [False, True])
 def test_recipe_loose_fallback_and_missing_names(sample, monkeypatch, capsys, archive_present):
-    import mc2x_import as mc2x
+    mc2x = imp.legacy.mc2x_converter()
     source, deploy = sample
     imp.shutil.rmtree(deploy / "mods/mc2x-compat")
     table(source / "data/objects/object2.pak")
@@ -902,7 +902,7 @@ def test_fix1_source_table_resolution(sample, monkeypatch, mode, reverse):
 @pytest.mark.parametrize("failure", ["missing", "extract", "provenance", "publish"])
 def test_fix1_direct_import_rollback(sample, monkeypatch, existing, failure):
     import hashlib
-    import mc2x_import as mc2x
+    mc2x = imp.legacy.mc2x_converter()
     source, deploy = sample
     imp.shutil.rmtree(deploy / "mods")
     mods = deploy / "mods"
