@@ -90,7 +90,7 @@ TEST_CASE("ppc arcs: indices in range, arcs deterministic per travelled slice, c
     CHECK(c.numVerts == 0);   // degenerate bolt draws nothing
 }
 
-TEST_CASE("beam tube: four ribbons turned around the axis, tapered far end, cross-section shared by projected width") {
+TEST_CASE("beam tube: four ribbons turned around the axis, tapered far end, each ribbon marked with its foreshortening") {
     using namespace mc2::beam_vfx;
     float edge[2][2][2][3] = {};
     for (int r = 0; r < 2; ++r)
@@ -105,12 +105,12 @@ TEST_CASE("beam tube: four ribbons turned around the axis, tapered far end, cros
     CHECK(t.numVerts == kTubeVerts);
     CHECK(t.numIndices == kTubeIndices);
     for (unsigned i = 0; i < t.numIndices; ++i) CHECK(t.index[i] < t.numVerts);
-    CHECK(t.position[0][1] == doctest::Approx(-3.0f));
-    CHECK(t.position[1][1] == doctest::Approx(3.0f));       // ribbon 0: horizontal, full radius
-    CHECK(t.position[8][1] == doctest::Approx(-2.12132f));   // ribbon 1: turned 45 degrees around the axis
-    CHECK(t.position[8][2] == doctest::Approx(-2.12132f));
+    CHECK(t.position[0][1] == doctest::Approx(-3.0f * kTubeSpan));
+    CHECK(t.position[1][1] == doctest::Approx(3.0f * kTubeSpan));          // ribbon 0: horizontal, kTubeSpan radii half-wide
+    CHECK(t.position[8][1] == doctest::Approx(-3.0f * kTubeSpan * 0.707107f));   // ribbon 1: turned 45 degrees around the axis
+    CHECK(t.position[8][2] == doctest::Approx(-3.0f * kTubeSpan * 0.707107f));
     CHECK(t.position[16][1] == doctest::Approx(0.0f));
-    CHECK(t.position[16][2] == doctest::Approx(-3.0f));     // ribbon 2: vertical
+    CHECK(t.position[16][2] == doctest::Approx(-3.0f * kTubeSpan));   // ribbon 2: vertical
     CHECK(t.position[6][0] == doctest::Approx(400.0f));
     CHECK(t.position[6][1] == doctest::Approx(0.0f));
     CHECK(t.position[6][2] == doctest::Approx(0.0f));       // far end tapers to the axis
@@ -120,18 +120,18 @@ TEST_CASE("beam tube: four ribbons turned around the axis, tapered far end, cros
     buildTube(t, edge, a, b, 3.0f);
     float mvp[16] = {};   // viewed along z: clip = (0.01 x, 0.01 y, z); the horizontal ribbon is face-on, the vertical one edge-on
     mvp[0] = 0.01f; mvp[5] = 0.01f; mvp[10] = 1.0f; mvp[15] = 1.0f;
-    float position[kTubeVerts * 3], share[kTubeVerts / 2];
+    float position[kTubeVerts * 3], foreshorten[kTubeVerts / 2];
     for (unsigned i = 0; i < kTubeVerts; ++i)
         for (int k = 0; k < 3; ++k) position[i * 3 + k] = t.position[i][k];
-    std::fill_n(share, kTubeVerts / 2, 1.0f);
-    tubeShares(share, position, kTubeVerts, mvp, 1920, 1080);
+    std::fill_n(foreshorten, kTubeVerts / 2, 0.5f);
+    tubeForeshorten(foreshorten, position, kTubeVerts, mvp, 1920, 1920);
     for (unsigned s = 0; s + 1 < kSections; ++s) {
-        CHECK(share[s] + share[kSections + s] + share[2 * kSections + s] + share[3 * kSections + s] == doctest::Approx(1.0f));
-        CHECK(share[s] == doctest::Approx(0.5f));                  // face-on: its projected width squared over the section's
-        CHECK(share[kSections + s] == doctest::Approx(0.25f));     // the two 45-degree ribbons
-        CHECK(share[2 * kSections + s] == doctest::Approx(0.0f));  // edge-on: draws nothing
+        CHECK(foreshorten[s] == doctest::Approx(1.0f));                  // face-on: its projected width over its face-on width
+        CHECK(foreshorten[kSections + s] == doctest::Approx(0.707107f)); // the two 45-degree ribbons
+        CHECK(foreshorten[2 * kSections + s] == doctest::Approx(0.0f));  // edge-on
+        CHECK(foreshorten[3 * kSections + s] == doctest::Approx(0.707107f));
     }
-    CHECK(share[3] == doctest::Approx(0.25f));                    // the zero-width tip: an even share
+    CHECK(foreshorten[3] == doctest::Approx(1.0f));                    // the zero-width tip: face-on by convention
 }
 
 TEST_CASE("beam flecks: bounded, deterministic, slide along the beam, one camera-facing quad per spark") {
@@ -158,7 +158,7 @@ TEST_CASE("beam flecks: bounded, deterministic, slide along the beam, one camera
         CHECK(std::abs(std::abs(a.uv[i][0]) - std::abs(a.uv[i][1])) < 1e-6f);   // signed corner times one size factor
         CHECK(a.position[i][0] >= 0.0f);
         CHECK(a.position[i][0] < 400.0f);
-        CHECK(std::abs(a.position[i][1]) <= 1.7f);          // at most kFleckLat tube radii across the beam
+        CHECK(std::abs(a.position[i][1]) <= 2.5f);          // at most kFleckLat tube radii across the beam
     }
     buildFlecks(c, edge, rgb, rgb, 0.0f, 5u, 2.0f);
     float s0 = 0, s1 = 0;

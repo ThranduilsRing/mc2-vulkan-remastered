@@ -80,17 +80,18 @@ void appendRibbon(std::vector<mc2::fx::RenderVertex>& vertices, std::vector<VfxP
         // (its mc2ToRender is a swizzle that is its own inverse), so the section clamp works in MC2 world and the swap comes last.
         const auto* mvp = gos_GetTerrainMVPMat4();
         auto* pp = getGosPostProcess();
-        if (beamDevFlags() & 2048u && ((static_cast<unsigned>(blend) >> 10) & 7u) < 5u) {   // candidate look: the tube's ribbons share each cross-section by projected width
-            float position[mc2::beam_vfx::kTubeVerts * 3], share[mc2::beam_vfx::kTubeVerts / 2];
-            std::fill_n(share, mc2::beam_vfx::kTubeVerts / 2, 1.0f);
-            if (mvp && pp) {
-                for (unsigned i = 0; i < numVerts && i < mc2::beam_vfx::kTubeVerts; ++i) std::copy_n(vertices[base + i].position, 3, position + i * 3);
-                mc2::beam_vfx::tubeShares(share, position, numVerts, mvp, static_cast<float>(pp->getWidth()), static_cast<float>(pp->getHeight()));
-            }
+        const bool tubeLook = (beamDevFlags() & 2048u) && ((static_cast<unsigned>(blend) >> 10) & 7u) < 5u;   // candidate look: laser tube ribbons
+        if (tubeLook && mvp && pp) {
+            // Each ribbon's colour.a is its foreshortening (beam_vfx.h tubeForeshorten): the ribbons depth-test against each other, so the
+            // shader places every one of them by the true distance from the axis and fades those under ~1.5 px itself (no section clamp).
+            float position[mc2::beam_vfx::kTubeVerts * 3], foreshorten[mc2::beam_vfx::kTubeVerts / 2];
+            std::fill_n(foreshorten, mc2::beam_vfx::kTubeVerts / 2, 1.0f);
+            for (unsigned i = 0; i < numVerts && i < mc2::beam_vfx::kTubeVerts; ++i) std::copy_n(vertices[base + i].position, 3, position + i * 3);
+            mc2::beam_vfx::tubeForeshorten(foreshorten, position, numVerts, mvp, static_cast<float>(pp->getWidth()), static_cast<float>(pp->getHeight()));
             for (unsigned pair = 0; pair < numVerts / 2 && pair < mc2::beam_vfx::kTubeVerts / 2; ++pair)
-                vertices[base + pair * 2 + 1].color[3] = vertices[base + pair * 2].color[3] = share[pair];
+                vertices[base + pair * 2 + 1].color[3] = vertices[base + pair * 2].color[3] = foreshorten[pair];
         }
-        if (mvp && pp && ((static_cast<unsigned>(blend) >> 10) & 7u) != 7u)   // (flecks keep their size) keep each cross-section at least a few pixels wide: thinner ones widen and fade (no aliasing, no shimmer)
+        if (mvp && pp && !tubeLook && ((static_cast<unsigned>(blend) >> 10) & 7u) != 7u)   // (flecks keep their size) keep each cross-section at least a few pixels wide: thinner ones widen and fade (no aliasing, no shimmer)
             for (unsigned pair = 0; pair < numVerts / 2; ++pair) {
                 auto& a = vertices[base + pair * 2];
                 auto& b = vertices[base + pair * 2 + 1];
