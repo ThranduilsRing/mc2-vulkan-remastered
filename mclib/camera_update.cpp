@@ -602,6 +602,8 @@ long Camera::update (void)
 		}
 	}
 
+	viewedPose = {position.x, position.y, projectionAngle, cameraRotation};
+
 	return NO_ERR;
 }
 
