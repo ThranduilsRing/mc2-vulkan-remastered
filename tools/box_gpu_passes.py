@@ -122,6 +122,8 @@ def run_pose(install, out, mission, duration, skip=SKIP_WINDOWS, ref_commit=None
            "--keep-logs", "--exe", str(Path(install) / ("mc2.exe" if os.name == "nt" else "mc2"))]
     if pose and os.name == "nt":
         cmd += ["--gpu", "2070"]
+    if os.environ.get("PF_RES"):   # WxH: the smoke default is 854x480
+        cmd += ["--resolution", os.environ["PF_RES"]]
     if ref_commit:   # the exe under test is not worktree HEAD (the before arm of an A/B)
         cmd += ["--ref-commit", ref_commit]
     p = subprocess.run(cmd, env=env, cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace",
