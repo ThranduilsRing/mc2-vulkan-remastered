@@ -1,0 +1,20 @@
+# Drive the possessed mech north from the mission 1 start through the airfield with the quonset huts (huts at x 2368..2880, y -1173..-789): straight leg, a right turn, a left turn, so the blocker dumps and collision logs fire where the mech meets the huts.
+wait 330
+keydown F8
+wait 2
+keyup F8
+wait 10
+keydown W
+wait 420
+keydown D
+wait 60
+keyup D
+wait 200
+keydown A
+wait 120
+keyup A
+wait 300
+keydown A
+wait 80
+keyup A
+wait 400

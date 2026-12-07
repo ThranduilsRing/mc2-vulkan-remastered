@@ -142,3 +142,20 @@ TEST_CASE("command replay rejects a different simulation build before admitting 
     CHECK_THROWS_WITH(mc2::replay::begin("unit", 123), "replay simulation-code fingerprint mismatch");
     CHECK_FALSE(mc2::replay::active());
 }
+
+TEST_CASE("command replay journals pilot input rows and plays them back by tick") {
+    ReplayEnvironment fixture;
+    fixture.recording();
+    mc2::replay::begin("unit", 123);
+    mc2::replay::journalPilot(7, "11 1 3f800000 0 0 0 0");
+    mc2::replay::journalPilot(9, "0 0 0 0 0 bd23d70a 0");
+    mc2::replay::hashes(1, {1,2,3,4,5});
+    mc2::replay::hashes(2, {1,2,3,4,6});
+    CHECK(mc2::replay::complete());
+    fixture.playing();
+    mc2::replay::begin("unit", 123);
+    REQUIRE(mc2::replay::pilotPlayback(7));
+    CHECK(*mc2::replay::pilotPlayback(7) == "11 1 3f800000 0 0 0 0");
+    CHECK(*mc2::replay::pilotPlayback(9) == "0 0 0 0 0 bd23d70a 0");
+    CHECK_FALSE(mc2::replay::pilotPlayback(8));   // no row = idle input
+}

@@ -1,0 +1,14 @@
+# Hang spot, heading variant 4: teleport 512 to (2494,-1250) (tests/pilot/quonset2_commands.txt; the teleport leaves the legs at about -105 deg), turn the legs D for 24 ticks toward +y (-180 deg), then walk W through (2494,-1109) past the Rusty Quonset at (2538.7,-1088).
+wait 330
+keydown F8
+wait 2
+keyup F8
+wait 6
+keydown D
+wait 24
+keyup D
+wait 4
+keydown W
+wait 260
+keyup W
+wait 20

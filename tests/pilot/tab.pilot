@@ -1,0 +1,22 @@
+# Tab switch: possess, Tab twice, Tab back around; per-tick trace shows the mech id changing.
+wait 330
+keydown F8
+wait 2
+keyup F8
+wait 20
+move 300 300
+wait 5
+move 300 300
+wait 30
+keydown Tab
+wait 2
+keyup Tab
+wait 60
+keydown Tab
+wait 2
+keyup Tab
+wait 60
+keydown W
+wait 60
+keyup W
+wait 30

@@ -1,0 +1,8 @@
+# Hold W until something blocks the mech (airfield fence in mc2_01), then keep holding; capture a late window to see BLOCKED.
+wait 330
+keydown F8
+wait 2
+keyup F8
+wait 10
+keydown W
+wait 1500

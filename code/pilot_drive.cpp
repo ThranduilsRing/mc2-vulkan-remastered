@@ -1,0 +1,1412 @@
+// Pilot mode glue: see pilot_drive.h. Control mapping lives in pilot_drive_core.h.
+#include "pilot_drive.h"
+#include "pilot_drive_core.h"
+#include "pilot_journal.h"
+#include "pilot_weapon_groups.h"
+#include "pilot_targeting.h"
+#include "pilot_hud_layout.h"
+#include "command_replay.h"
+
+#include <cmath>
+#include <unordered_map>
+
+#include "gamecam.h"
+#include "mover.h"
+#include "terrain.h"
+#include "heat_model.h"
+#include "../GameOS/gameos/debug_renderer.h"
+#include "mech.h"
+#include "mechicon.h"
+#include <memory>
+#include "mech3d.h"
+#include "mech_internal.h"
+#include "objmgr.h"
+#include "team.h"
+#include "mc2fmt.h"
+#include "../mclib/userinput.h"
+#include "../GameOS/gameos/utils/mc2log.h"
+#include "Gates/gate.h"
+#include "Gates/render_options.h"
+#include "../GameOS/gameos/gos_visual_capture.h"
+#include <imgui.h>
+#include <algorithm>
+#include <string>
+#include <vector>
+#include "terrobj.h"
+#include <chrono>
+
+extern float g_pilotJumpFlameScale;   // mclib/mech3d_render.cpp
+extern bool g_pilotLiftJumpCull;   // mclib/mech3d_render.cpp
+
+namespace mc2::pilot {
+static void logHuts();
+namespace {
+
+constexpr float kChaseEyeMeters = 12.0f;       // chase eye height above the ground at the focus
+constexpr float kChaseBackMeters = 30.0f;      // eye distance behind the mech
+constexpr float kChaseAheadMeters = 40.0f;     // focus point distance in front of the mech
+constexpr float kShoulderMeters = 7.0f;        // over-the-shoulder rig: eye and focus shifted this far to the mech's right, so the mech is out of the reticle
+constexpr float kMouseTwistGain = 60.0f;       // full torso-twist rate for ~1.7% of the window travelled in one tick
+constexpr float kMousePitchGain = 2.0f;        // a half-window sweep moves the aim pitch across its whole range
+float clamp01(float v) { return v < -1.0f ? -1.0f : v > 1.0f ? 1.0f : v; }
+constexpr float kYawFollow = 0.12f;            // per-frame fraction of the yaw error the chase camera closes
+constexpr float kCockpitRange = 400.0f;         // world units from the cockpit eye to the camera focus; long, because the engine's terrain-floor clamp re-points the view at the focus from a lifted eye (a 12-unit range looked straight down)
+constexpr float kCockpitEyeHeightMeters = 6.5f; // rough head height; replaced by the "cockpit" node when it resolves
+
+struct Session {
+	BattleMech* mech = nullptr;
+	View view = View::Tactical;
+	State state;
+	Input held;              // sampled this frame, consumed by the sim ticks that follow
+	TickInput cur;           // what THIS sim tick consumes: live input, or the replay journal row
+	bool wantToggle = false, wantView = false;
+	int wantSwitch = 0;         // Tab +1 / Shift+Tab -1 pending for the next tick
+	long noMechUntil = 0;       // F8 found no own mech: say so until this tick
+	int sentGoal = -2;          // last gesture goal handed to the mech (-2 = none yet)
+	bool prevJump = false, jumpPending = false;
+	bool collided = false;      // the sim stopped the mech at an impassable cell this tick
+	bool blocked = false;       // stopped by something: throttle dropped, legs stand, HUD says BLOCKED until the pilot lets go of W or turns
+	int stalled = 0;            // consecutive ticks wanting to move without translating
+	int lastGesture = 0;
+	long hintsUntil = 0;        // H brings the full hint list back until this tick
+	bool shoulder = true;       // chase view over the right shoulder (F7: shoulder, centred chase, cockpit, tactical)
+	long possessTick = 0;   // sim tick of the last possession: the full control hints show for its first seconds
+	bool prevToggleKey = false, prevViewKey = false;
+	long tick = 0;
+	float camYaw = 0.0f;
+	bool camValid = false;
+	// Stage 2: pilot-only heat (the MC2 sim has none that is not alpha-gated), the last aim result and the section of the shot in flight.
+	std::int32_t heatMilli = 0;
+	bool shutdown = false;
+	int section = -1;
+	bool aimValid = false;
+	glm::vec3 aimPoint{0.0f};
+	bool aimBears = true;
+	long lastFireTick = -1000;
+	float mouseAccX = 0.0f, mouseAccY = 0.0f;   // pointer travel (fraction of the window) since the last sim tick
+	float pitchNorm = 0.0f;                     // aim pitch, -1..1 of the chassis limit
+	GameObjectPtr aimTarget = nullptr;          // what the reticle ray struck last tick (HUD bracket + range)
+	float aimMeters = 0.0f;
+	float floorRatio = 1.0f, lastFormulaRise = 0.0f;   // how much higher than the plain rig the engine's terrain-floor clamp holds the eye on the ground; the jump keeps that framing
+	float liftSmooth = 0.0f;                    // chase camera rise over a jump (world units), eased
+	float torsoLimitDeg = 0.0f;
+	BattleMech* relMech = nullptr;   // the mech just handed back: its first ticks under AI are logged
+	int relTicks = 0;
+	bool recenter = false;           // the tactical camera returns over the mech, not where the park pose left it
+	glm::vec3 recenterPos{0.0f};
+	// Weapon groups: the possessed mech's set, the sets of every mech possessed this mission (keyed by part id), the edit ops
+	// sampled since the last sim tick, and the group buttons held last tick (a chain group fires on a fresh press).
+	GroupSet groups;
+	std::unordered_map<int, GroupSet> savedGroups;
+	std::uint32_t pendingOps = 0;
+	float shoulderSide = 1.0f;                  // +1 right shoulder, -1 left (Z swaps)
+	int assistMode = 0;       // aim assist in force this tick: the option live, the journal row under replay
+	int assistJournaled = -1; // last mode written to the journal this recording (-1 = none yet)
+	std::uint8_t prevFire = 0;
+	// Target lock: the part id of the locked enemy (0 = none), resolved to the object each sim tick, with its range and the keys edge-held for the sampler.
+	int lockId = 0;
+	MissileLock mlock;                          // LRM / Streak lock: reticle dwell state (derived from the sim each tick, never journaled)
+	GameObjectPtr mlockTarget = nullptr;
+	long noLockTick = -1000;                    // last tick a lock-required weapon was asked to fire without a lock (HUD flash)
+	GameObjectPtr lockTarget = nullptr;
+	float lockMeters = 0.0f;
+	std::uint32_t lockOps = 0;
+	LanceOrder lanceMode = LanceOrder::None;    // the last cockpit lance order, shown as the roster tag
+	long lanceSentTick = -1000;                 // follow: the tick the lance was last sent to the pilot, and where the pilot stood then
+	glm::vec3 lanceSentPos{0.0f};
+};
+Session g;
+
+float axis(bool plus, bool minus) { return (plus ? 1.0f : 0.0f) - (minus ? 1.0f : 0.0f); }
+
+// The player's own commandable mechs, in object-manager order, as the pure chooser's candidates (allied AI shares the home team but not the commander).
+int gatherCands(MechCand* c, int cap, BattleMech** mechs) {
+	int n = 0;
+	if (!ObjectManager || !Team::home || !Commander::home) return 0;
+	for (int i = 0; i < ObjectManager->numMechs && n < cap; ++i) {
+		BattleMech* m = ObjectManager->getMech(i);
+		if (!m || m->getTeamId() != Team::home->getId()) continue;
+		MechCand& k = c[n];
+		k.id = m->getPartId();
+		k.own = m->getCommanderId() == Commander::home->getId() && m->getPilot();
+		k.selected = m->getSelected();
+		k.alive = !m->isDestroyed();
+		k.disabled = m->isDisabled();
+		mechs[n++] = m;
+	}
+	return n;
+}
+
+BattleMech* pickLanceMech() {
+	MechCand c[128]; BattleMech* mechs[128];
+	const int n = gatherCands(c, 128, mechs);
+	const int id = pickInitialMech(c, n);
+	for (int i = 0; i < n; ++i) if (c[i].id == id && id >= 0) return mechs[i];
+	return nullptr;
+}
+
+BattleMech* pickSwitchTarget(const BattleMech* cur, int dir) {
+	MechCand c[128]; BattleMech* mechs[128];
+	const int n = gatherCands(c, 128, mechs);
+	const int id = pickSwitchMech(c, n, cur ? const_cast<BattleMech*>(cur)->getPartId() : -1, dir);
+	for (int i = 0; i < n; ++i) if (id >= 0 && c[i].id == id) return mechs[i];
+	return nullptr;
+}
+
+constexpr float kMuzzleMeters = 6.0f;      // weapons fire from about torso height toward the ray's impact point
+constexpr float kMechSphereMeters = 7.0f;  // MC2 has no per-part collision: a mover is hit as a sphere of about its size
+
+struct Aim { bool valid = false; glm::vec3 point{0.0f}; GameObjectPtr target = nullptr; float meters = 0.0f; float heightFrac = 0.5f; bool lockOnly = false; bool structureBlock = false; glm::vec3 eye{0.0f}, dir{0.0f}; };
+
+// Missiles that need a lock, read from the component data (never the name): the LRM family and Streak SRM. Plain SRM dumb-fires.
+bool lockRequired(BattleMech* m, long w) {
+	MasterComponent& mc = MasterComponent::masterList[m->inventory[w].masterID];
+	if (mc.getForm() != COMPONENT_FORM_WEAPON_MISSILE) return false;
+	const WeaponAmmoType at = mc.getWeaponAmmoType();
+	return at == WEAPON_AMMO_LRM || at == WEAPON_AMMO_ST || mc.getWeaponStreak();
+}
+// Longest reach in meters of the mech's working weapons (only lock-required ones when `lockOnly`), 0 when it has none.
+float longestRangeM(BattleMech* m, bool lockOnly) {
+	float best = 0.0f;
+	for (long i = 0; i < m->numWeapons; ++i) {
+		const long w = m->numOther + i;
+		if (m->inventory[w].disabled || !m->inventory[w].health) continue;
+		if (lockOnly && !lockRequired(m, w)) continue;
+		best = std::max(best, WeaponRanges[MasterComponent::masterList[m->inventory[w].masterID].getWeaponRange()][1]);
+	}
+	return best;
+}
+
+// World xy heading of the torso (the pilot's aim yaw) as a unit vector.
+glm::vec2 torsoHeading(const BattleMech* m) {
+	const glm::vec3 fv = const_cast<BattleMech*>(m)->getRotationVector();
+	const float yaw = glm::degrees(std::atan2(fv.x, -fv.y)) + m->torsoRotation;
+	const float r = glm::radians(yaw);
+	return {std::sin(r), -std::cos(r)};
+}
+
+// The first-person eye: the mech's "cockpit" node, else a rough head height above the legs.
+glm::vec3 cockpitEye(BattleMech* m) {
+	glm::vec3 e = m->getPosition();
+	e.z += kCockpitEyeHeightMeters * worldUnitsPerMeter;
+	if (m->getAppearance()) {
+		const glm::vec3 n = m->getAppearance()->getNodeNamePosition("cockpit");
+		if (std::isfinite(n.x) && std::isfinite(n.y) && std::isfinite(n.z) && glm::length(glm::vec2(n.x - e.x, n.y - e.y)) < 40.0f * worldUnitsPerMeter && n.z > e.z - 6.0f * worldUnitsPerMeter) e = n;
+	}
+	return e;
+}
+
+// The gesture's full-stride speed (the appearance type's end velocity, scaled by the engine), or `fallback` when the type has none.
+float gestureTopSpeed(BattleMech* m, unsigned long gesture, float fallback) {
+	auto* app = m ? m->getAppearance() : nullptr;
+	auto* type = app ? dynamic_cast<Mech3DAppearanceType*>(app->getAppearanceType()) : nullptr;
+	if (!type) return fallback;
+	const float v = std::max(type->getEndVel(static_cast<long>(gesture)), type->getStartVel(static_cast<long>(gesture))) * m->engineSpeedScale();
+	return v > 0.0f ? v : fallback;
+}
+
+// An enemy the player's side currently holds on sensors: the same contactView.blip test the radar and the minimap blips use. Targeting,
+// the lock, the reticle bracket and the compass markers consider no other enemy, so the HUD never reveals what the tactical view hides.
+bool detectedEnemy(const MoverPtr& o, const BattleMech* me) { return o && me && o->isEnemy(const_cast<BattleMech*>(me)->getTeam()) && o->contactView.blip; }
+
+// The reticle ray: from the chase eye through the view axis (pitch of the chase rig plus the pilot's aim pitch), marched against the
+// terrain height field and the enemy movers (sphere test). The result is the point the reticle shows and the shots are sent to.
+Aim traceAim(BattleMech* m, float maxMeters) {
+	Aim a;
+	const float wupm = worldUnitsPerMeter;
+	const glm::vec3 mp = m->getPosition();
+	const glm::vec2 h = torsoHeading(m);
+	const float ground = mp.z;
+	glm::vec3 eye(mp.x - h.x * kChaseBackMeters * wupm, mp.y - h.y * kChaseBackMeters * wupm, ground + kChaseEyeMeters * wupm);
+	if (g.view == View::Chase && g.shoulder) { eye.x += h.y * kShoulderMeters * g.shoulderSide * wupm; eye.y -= h.x * kShoulderMeters * g.shoulderSide * wupm; }   // the same shift the camera takes: the ray runs through the reticle
+	float pitch = -glm::atan(kChaseEyeMeters, kChaseBackMeters + kChaseAheadMeters) + glm::radians(g.state.aimPitchDeg);
+	if (g.view == View::Cockpit) {
+		eye = cockpitEye(m);
+		pitch = glm::radians(g.state.aimPitchDeg);
+	}
+	const glm::vec3 dir(h.x * std::cos(pitch), h.y * std::cos(pitch), std::sin(pitch));
+	float tBest = maxMeters * wupm;
+	GameObjectPtr hit = nullptr;
+	glm::vec3 hitCenter(0.0f);
+	// Terrain: step along the ray until it dips under the height field, then bisect.
+	const float step = 3.0f * wupm;
+	float t = 0.0f, tPrev = 0.0f;
+	bool ground_hit = false;
+	for (t = step; t <= tBest; t += step) {
+		const glm::vec3 p = eye + dir * t;
+		if (p.z <= land->getTerrainElevation(p)) {
+			float lo = tPrev, hi = t;
+			for (int i = 0; i < 8; ++i) {
+				const float mid = 0.5f * (lo + hi);
+				const glm::vec3 q = eye + dir * mid;
+				(q.z <= land->getTerrainElevation(q) ? hi : lo) = mid;
+			}
+			tBest = hi; ground_hit = true;
+			break;
+		}
+		tPrev = t;
+	}
+	// Enemy movers in front of the terrain hit.
+	for (long i = 0, n = ObjectManager->getNumMovers(); i < n; ++i) {
+		MoverPtr o = ObjectManager->getMover(i);
+		if (!o || o == m || o->isDestroyed() || o->isDisabled() || !detectedEnemy(o, m)) continue;
+		const float r = kMechSphereMeters * wupm;
+		glm::vec3 c = o->getPosition();
+		c.z += r * 0.85f;
+		const glm::vec3 oc = c - eye;
+		const float tc = glm::dot(oc, dir);
+		if (tc <= 0.0f) continue;
+		const float d2 = glm::dot(oc, oc) - tc * tc;
+		if (d2 > r * r) continue;
+		const float th = tc - std::sqrt(r * r - d2);
+		if (th > 0.0f && th < tBest) { tBest = th; hit = o; hitCenter = o->getPosition(); }
+	}
+	// Buildings and turrets (hangars, towers, bunkers): they block the ray; one that is not ours is also the target, so a shot at it goes through
+	// the sim's own fire path and damages it by the stock rules.
+	auto structure = [&](GameObjectPtr o) {
+		if (!o || o->isDestroyed()) return;
+		const float r = std::max(o->getExtentRadius(), 4.0f * wupm);
+		const glm::vec3 p = o->getPosition();
+		const float e[3] = {eye.x, eye.y, eye.z}, d[3] = {dir.x, dir.y, dir.z}, c[3] = {p.x, p.y, p.z + r * 0.5f};
+		const float th = raySphereHit(e, d, c, r);
+		if (th <= 0.0f || th >= tBest) return;
+		tBest = th; hitCenter = p;
+		const bool ours = m->getTeam() && o->getTeam() == m->getTeam();
+		hit = ours ? nullptr : o;
+		a.structureBlock = ours;
+	};
+	for (long i = 0, n = ObjectManager->getNumBuildings(); i < n; ++i) structure(ObjectManager->getBuilding(i));
+	for (long i = 0, n = ObjectManager->getNumTurrets(); i < n; ++i) structure(ObjectManager->getTurret(i));
+	// Force fire: a ray that strikes nothing (open sky) still names a point, at the reach of the longest weapon, so shots fly where the reticle points.
+	if (!ground_hit && !hit && !a.structureBlock) tBest = std::min(tBest, std::max(longestRangeM(m, false), 50.0f) * wupm);
+	a.eye = eye; a.dir = dir;
+	a.point = eye + dir * tBest;
+	a.valid = true;
+	a.target = hit;
+	a.meters = glm::length(a.point - mp) / wupm;
+	if (hit) a.heightFrac = glm::clamp((a.point.z - hitCenter.z) / (2.0f * kMechSphereMeters * wupm * 0.85f + 1e-3f), 0.0f, 1.0f);
+	return a;
+}
+
+// Weapon groups by type (MW-style): 1 energy, 2 ballistic, 3 missile. Alpha strike = every weapon.
+int groupOf(BattleMech* m, long w) {
+	switch (MasterComponent::masterList[m->inventory[w].masterID].getForm()) {
+		case COMPONENT_FORM_WEAPON_BALLISTIC: return 1;
+		case COMPONENT_FORM_WEAPON_MISSILE: return 2;
+		default: return 0;
+	}
+}
+
+// Group set for a mech about to be possessed: its saved set from earlier in the mission when the loadout is unchanged, else the stock grouping.
+void loadGroups(BattleMech* m) {
+	std::uint8_t kinds[kMaxWeapons];
+	const int n = static_cast<int>(std::min<long>(m->numWeapons, kMaxWeapons));
+	for (int i = 0; i < n; ++i) kinds[i] = static_cast<std::uint8_t>(groupOf(m, m->numOther + i));
+	const auto it = g.savedGroups.find(m->getPartId());
+	g.groups = (it != g.savedGroups.end() && sameLoadout(it->second, kinds, n)) ? it->second : makeGroupSet(kinds, n);
+	g.prevFire = 0;
+}
+void saveGroups(const BattleMech* m) { if (m) g.savedGroups[const_cast<BattleMech*>(m)->getPartId()] = g.groups; }
+
+// Fire what the held group buttons ask for at the current aim point; heat is charged per shot, shutdown at capacity.
+void fireHeld(BattleMech* m, const Aim& aim) {
+	const int cap = m->heatState.capacity > 0 ? m->heatState.capacity : mc2::heat::capacityMilli(30, 0);
+	g.heatMilli = mc2::heat::dissipate(g.heatMilli, cap, 20);
+	if (g.shutdown && g.heatMilli <= cap / 2) { g.shutdown = false; mc2::fmt::print_out("[PILOT v1] tick={} event=restart heat={}\n", g.tick, g.heatMilli); }
+	if (!g.shutdown && g.heatMilli >= cap) {
+		g.shutdown = true; g.state.throttle = 0.0f;
+		mc2::fmt::print_out("[PILOT v1] tick={} event=shutdown heat={}/{}\n", g.tick, g.heatMilli, cap);
+	}
+	g.aimBears = true;
+	if (!g.cur.held.alpha && !g.cur.held.fireGroups) return;
+	if (g.shutdown) { g.aimBears = false; return; }
+	// One weapon through the same sim fire path every shot of the possessed mech uses; false when the sim refused (recycling etc.).
+	auto tryFire = [&](int i, int grp) -> bool {
+		const long w = m->numOther + i;
+		const bool needLock = lockRequired(m, w);
+		if (needLock && !g.mlock.locked) { if (g.tick - g.noLockTick >= 20) mc2::fmt::print_out("[PILOT v1] tick={} event=nolock grp={} w={} (lock-required weapon, no lock: refused)\n", g.tick, grp, w); g.noLockTick = g.tick; return false; }   // LRM / Streak: no lock, no shot
+		if (!m->weaponInRange(w, needLock && g.mlockTarget ? glm::length(g.mlockTarget->getPosition() - m->getPosition()) / worldUnitsPerMeter : aim.meters, MapCellDiagonal)) { g.aimBears = false; return false; }   // reticle shows the group cannot bear
+		float dmg = 0.0f;
+		glm::vec3 pt = aim.point;
+		g.section = (aim.target && !aim.lockOnly) ? (aim.heightFrac > 0.62f ? MECH_HIT_SECTION_TOP : aim.heightFrac < 0.33f ? MECH_HIT_SECTION_BOTTOM : MECH_HIT_SECTION_MIDDLE) : -1;
+		const long rc = needLock ? m->fireWeapon(g.mlockTarget, scenarioTime, w, 0, -1, nullptr, dmg)   // a locked missile homes on its target by the stock rules
+			: m->fireWeapon(aim.target, scenarioTime, w, 0, -1, aim.lockOnly ? nullptr : &pt, dmg);   // lock-only: the stock to-hit roll against the locked target
+		g.section = -1;
+		if (rc != 0) {
+			if (g.tick % 30 == 0) mc2::fmt::print_out("[PILOT v1] tick={} event=nofire grp={} w={} rc={}\n", g.tick, grp, w, rc);
+			return false;
+		}
+		g.heatMilli += mc2::heat::weaponCost(m->getWeaponHeat(w));
+		g.lastFireTick = g.tick;
+		mc2::fmt::print_out("[PILOT v1] tick={} event=fire needlock={} locked={} grp={} w={} target={} dist={:.0f}m frac={:.2f} sect={} dmg={:.1f} heat={}/{}\n", g.tick, needLock ? 1 : 0, g.mlock.locked ? 1 : 0, grp, w,
+			aim.target ? aim.target->getPartId() : 0, aim.meters, aim.heightFrac, aim.target ? (aim.heightFrac > 0.62f ? 0 : aim.heightFrac < 0.33f ? 2 : 1) : -1, dmg, g.heatMilli, cap);
+		return true;
+	};
+	int list[kMaxWeapons];
+	const int nList = groupFireList(g.groups, g.cur.held.fireGroups, g.cur.held.alpha, list);
+	for (int k = 0; k < nList; ++k) {
+		int grp = 0;   // lowest held group the weapon belongs to (0 = alpha only), for the log
+		for (int q = 0; q < kNumGroups; ++q) if ((g.groups.mask[list[k]] & (1u << q)) && (g.cur.held.fireGroups & (1u << q))) { grp = q + 1; break; }
+		tryFire(list[k], grp);
+	}
+	// Chain groups: one weapon per press, then one per kChainDelayTicks while held, cycling through the members.
+	for (int q = 0; q < kNumGroups; ++q) {
+		if (!(g.cur.held.fireGroups & g.groups.chain & (1u << q))) continue;
+		const bool fresh = !(g.prevFire & (1u << q));
+		if (!chainDue(g.groups, q, g.tick, fresh)) continue;
+		int cand[kMaxWeapons];
+		const int nc = chainCandidates(g.groups, q, cand);
+		for (int k = 0; k < nc; ++k)
+			if (tryFire(cand[k], q + 1)) { chainFired(g.groups, q, cand[k], g.tick); break; }
+	}
+}
+
+// ---- Lance orders ----
+// F1-F4 send the player's other mechs the same pilot orders the tactical command bar issues (origin = commander). Follow sends each mech to its own
+// slot beside the pilot and is repeated as the pilot moves; the rest are one-shot. Runs on the sim tick from the journaled ops, so a replay repeats it.
+void issueLanceOrder(LanceOrder o, const Aim& aim, bool repeat) {
+	if (o == LanceOrder::None || !g.mech || !land) return;
+	MechCand c[128]; BattleMech* mechs[128];
+	const int n = gatherCands(c, 128, mechs);
+	const float wupm = worldUnitsPerMeter;
+	const glm::vec3 pp = g.mech->getPosition();
+	glm::vec3 centre = pp;
+	GameObjectPtr tgt = nullptr;
+	if (o == LanceOrder::Move) {
+		if (!aim.valid) { mc2::fmt::print_out("[PILOT v1] tick={} event=lance order=move refused (no reticle point)\n", g.tick); return; }
+		centre = aim.point;
+	} else if (o == LanceOrder::Attack) {
+		tgt = g.lockTarget ? g.lockTarget : aim.target;
+		if (!tgt || tgt->isDestroyed()) { mc2::fmt::print_out("[PILOT v1] tick={} event=lance order=attack refused (no lock)\n", g.tick); return; }
+	}
+	int sent = 0;
+	for (int i = 0; i < n; ++i) {
+		BattleMech* m = mechs[i];
+		if (m == g.mech || !c[i].own || !c[i].alive || c[i].disabled || !m->getPilot()) continue;
+		MechWarriorPtr pl = m->getPilot();
+		if (o == LanceOrder::Follow || o == LanceOrder::Move) {
+			glm::vec3 d = centre;
+			const float side = (sent % 2 == 0) ? 1.0f : -1.0f;
+			d.x += side * (10.0f + 8.0f * static_cast<float>(sent / 2)) * wupm;   // each mech its own slot beside the point
+			d.y -= 6.0f * static_cast<float>(sent / 2) * wupm;
+			d.z = land->getTerrainElevation(d);
+			pl->orderMoveToPoint(false, true, ORDER_ORIGIN_COMMANDER, d, -1, TACORDER_PARAM_RUN);
+		} else if (o == LanceOrder::Attack) {
+			TacticalOrder t;
+			t.init(ORDER_ORIGIN_COMMANDER, TACTICAL_ORDER_ATTACK_OBJECT);
+			t.targetWID = tgt->getWatchID();
+			t.attackParams.type = ATTACK_TO_DESTROY;
+			t.attackParams.method = ATTACKMETHOD_RANGED;
+			t.attackParams.range = FIRERANGE_OPTIMAL;
+			t.attackParams.pursue = true;
+			t.moveParams.wayPath.mode[0] = TRAVEL_MODE_FAST;
+			t.pack(nullptr, nullptr);
+			m->handleTacticalOrder(t);
+		} else {
+			pl->orderStop(false, true);
+		}
+		++sent;
+	}
+	if (!repeat || sent == 0) mc2::fmt::print_out("[PILOT v1] tick={} event=lance order={} mechs={} point={:.0f},{:.0f}\n", g.tick, lanceOrderTag(o), sent, centre.x, centre.y);
+	g.lanceSentTick = g.tick; g.lanceSentPos = pp;
+}
+
+// ---- Damage icons ----
+// The stock mech damage icons (MechIcon, the same art and per-location recolour the tactical info panel draws): a front view and a rear
+// view per chassis. Each panel owns a private MechIcon so the recolour never touches a roster slot's texture, and the icon exists for
+// any mech, roster or not, so the target panel uses the same path.
+struct DollIcon {
+	std::unique_ptr<MechIcon> icon;
+	BattleMech* mech = nullptr;
+};
+DollIcon s_ownIcon, s_tgtIcon;
+
+void dropIcon(DollIcon& d) {
+	if (d.icon) d.icon->detachUnit();   // the mech may already be gone: the icon must not look at it again
+	d.icon.reset();
+	d.mech = nullptr;
+}
+
+MechIcon* iconFor(DollIcon& d, BattleMech* m) {
+	if (d.mech != m) {
+		dropIcon(d);
+		if (m) {
+			auto ic = std::make_unique<MechIcon>();
+			ic->setLocationIndex(16);
+			if (ic->init(m)) { ic->setDrawBack(true); d.icon = std::move(ic); }
+			else ic->detachUnit();
+			d.mech = m;
+		}
+	}
+	if (d.icon) d.icon->update();
+	return d.icon.get();
+}
+
+// The front (rear = false) or rear icon, fitted inside r keeping the icon's aspect and centred.
+void drawDoll(ImDrawList* dl, const HudRect& r, MechIcon* icon, bool rear) {
+	if (!icon) return;
+	uint64_t tex = 0;
+	float u0, v0, u1, v1;
+	if (!(rear ? icon->getUnitIconBackTexUV(tex, u0, v0, u1, v1) : icon->getUnitIconTexUV(tex, u0, v0, u1, v1))) return;
+	const float aspect = 32.0f / 38.0f;
+	float w = r.h * aspect, h = r.h;
+	if (w > r.w) { w = r.w; h = w / aspect; }
+	const float x = r.x + (r.w - w) * 0.5f, y = r.y + (r.h - h) * 0.5f;
+	dl->AddImage(static_cast<ImTextureID>(static_cast<intptr_t>(tex)), ImVec2(x, y), ImVec2(x + w, y + h), ImVec2(u0, v0), ImVec2(u1, v1));
+}
+
+// Mech names for the info panels: the long name and the variant.
+const char* mechTitle(GameObjectPtr o, char* buf, size_t n) {
+	if (BattleMech* bm = dynamic_cast<BattleMech*>(o)) {
+		std::snprintf(buf, n, "%s  %s", bm->getIfaceName() ? bm->getIfaceName() : "MECH", bm->getVariantName() ? bm->getVariantName() : "");
+		return buf;
+	}
+	return o && o->getName() ? o->getName() : "TARGET";
+}
+
+// Top-right target panel: name and variant, range, and front + rear dolls of the locked (else reticle) target.
+void drawTargetPanel(ImDrawList* dl, const HudLayout& L, GameObjectPtr t, float meters, bool locked, float fs, ImU32 shadow) {
+	const HudRect& r = L.targetInfo;
+	const float u = L.u;
+	// A target that is not a mech has no damage doll: its panel shrinks to the name and range lines.
+	const float shownH = (!t || dynamic_cast<BattleMech*>(t)) ? r.h : 2.0f * fs + 10.0f * u;
+	dl->AddRectFilled(ImVec2(r.x, r.y), ImVec2(r.x + r.w, r.y + shownH), IM_COL32(0, 0, 0, 120));
+	auto text = [&](ImVec2 p, ImU32 c, const char* s) { dl->AddText(ImGui::GetFont(), fs, ImVec2(p.x + 1, p.y + 1), shadow, s); dl->AddText(ImGui::GetFont(), fs, p, c, s); };
+	if (!t) { text(ImVec2(r.x + 8.0f * u, r.y + 6.0f * u), IM_COL32(150, 170, 150, 200), "NO TARGET   (T next, R nearest)"); return; }
+	char buf[128];
+	text(ImVec2(r.x + 8.0f * u, r.y + 4.0f * u), locked ? IM_COL32(255, 120, 100, 245) : IM_COL32(255, 200, 60, 240), mechTitle(t, buf, sizeof buf));
+	std::snprintf(buf, sizeof buf, "%s  RANGE %.0f m", locked ? "LOCKED" : "RETICLE", meters);
+	text(ImVec2(r.x + 8.0f * u, r.y + 4.0f * u + fs + 2.0f * u), IM_COL32(220, 235, 225, 240), buf);
+	const BattleMech* bm = dynamic_cast<BattleMech*>(t);
+	if (!bm) return;
+	const float top = r.y + 2.0f * fs + 12.0f * u, h = r.h - (top - r.y) - 20.0f * u, w = r.w * 0.5f - 14.0f * u;
+	MechIcon* ic = iconFor(s_tgtIcon, const_cast<BattleMech*>(bm));
+	drawDoll(dl, {r.x + 8.0f * u, top, w, h}, ic, false);
+	drawDoll(dl, {r.x + r.w * 0.5f + 6.0f * u, top, w, h}, ic, true);
+	text(ImVec2(r.x + 8.0f * u, r.y + r.h - fs - 3.0f * u), IM_COL32(180, 200, 185, 220), "FRONT");
+	text(ImVec2(r.x + r.w * 0.5f + 6.0f * u, r.y + r.h - fs - 3.0f * u), IM_COL32(180, 200, 185, 220), "REAR");
+}
+
+// Bottom-left own-mech panel: the name above, then the same front and rear dolls as the target panel.
+void drawOwnPanel(ImDrawList* dl, const HudLayout& L, const BattleMech* m, float fs, ImU32 shadow) {
+	const HudRect& r = L.ownDoll;
+	const float u = L.u;
+	dl->AddRectFilled(ImVec2(r.x, r.y), ImVec2(r.x + r.w, r.y + r.h), IM_COL32(0, 0, 0, 120));
+	auto text = [&](ImVec2 p, ImU32 c, const char* s) { dl->AddText(ImGui::GetFont(), fs, ImVec2(p.x + 1, p.y + 1), shadow, s); dl->AddText(ImGui::GetFont(), fs, p, c, s); };
+	char buf[128];
+	text(ImVec2(r.x + 8.0f * u, r.y + 4.0f * u), IM_COL32(150, 255, 170, 240), mechTitle(const_cast<BattleMech*>(m), buf, sizeof buf));
+	const float top = r.y + fs + 12.0f * u, h = r.h - (top - r.y) - 20.0f * u, w = r.w * 0.5f - 14.0f * u;
+	MechIcon* ic = iconFor(s_ownIcon, const_cast<BattleMech*>(m));
+	drawDoll(dl, {r.x + 8.0f * u, top, w, h}, ic, false);
+	drawDoll(dl, {r.x + r.w * 0.5f + 6.0f * u, top, w, h}, ic, true);
+	text(ImVec2(r.x + 8.0f * u, r.y + r.h - fs - 3.0f * u), IM_COL32(180, 200, 185, 220), "FRONT");
+	text(ImVec2(r.x + r.w * 0.5f + 6.0f * u, r.y + r.h - fs - 3.0f * u), IM_COL32(180, 200, 185, 220), "REAR");
+}
+
+// Top-centre compass strip: heading ticks (every 15 deg, a letter on the cardinals; +y is north, +x east) over +-90 degrees of the torso heading,
+// a marker for the locked target (red, larger), and one for each other mover within the strip (enemies red, friendlies green).
+void drawCompass(ImDrawList* dl, const HudLayout& L, BattleMech* me, glm::vec2 heading, GameObjectPtr lock, float fs, ImU32 shadow) {
+	const HudRect& r = L.compass;
+	const float u = L.u, span = 90.0f;
+	dl->AddRectFilled(ImVec2(r.x, r.y), ImVec2(r.x + r.w, r.y + r.h), IM_COL32(0, 0, 0, 110));
+	const float hdg = std::atan2(heading.x, heading.y) * 57.29577951f;   // degrees clockwise from north
+	auto text = [&](ImVec2 p, ImU32 c, const char* s) { dl->AddText(ImGui::GetFont(), fs, ImVec2(p.x + 1, p.y + 1), shadow, s); dl->AddText(ImGui::GetFont(), fs, p, c, s); };
+	for (int ang = 0; ang < 360; ang += 15) {
+		float rel = static_cast<float>(ang) - hdg, fx = 0.0f;
+		while (rel > 180.0f) rel -= 360.0f;
+		while (rel < -180.0f) rel += 360.0f;
+		if (!compassX(rel, span, fx)) continue;
+		const float x = r.x + fx * r.w;
+		const bool card = ang % 90 == 0, mid = ang % 45 == 0;
+		dl->AddLine(ImVec2(x, r.y + r.h), ImVec2(x, r.y + r.h - (card ? 14.0f : mid ? 10.0f : 6.0f) * u), IM_COL32(190, 225, 200, 220), 1.5f * u);
+		if (card) { const char* nm = ang == 0 ? "N" : ang == 90 ? "E" : ang == 180 ? "S" : "W"; text(ImVec2(x - 4.0f * u, r.y + 2.0f * u), IM_COL32(255, 255, 255, 245), nm); }
+	}
+	dl->AddTriangleFilled(ImVec2(r.x + r.w * 0.5f - 5.0f * u, r.y - 2.0f * u), ImVec2(r.x + r.w * 0.5f + 5.0f * u, r.y - 2.0f * u), ImVec2(r.x + r.w * 0.5f, r.y + 7.0f * u), IM_COL32(255, 255, 255, 230));
+	const glm::vec3 mp = me->getPosition();
+	for (long i = 0, n = ObjectManager->getNumMovers(); i < n; ++i) {
+		MoverPtr o = ObjectManager->getMover(i);
+		if (!o || o == me || o->isDestroyed()) continue;
+		if (o->isEnemy(me->getTeam()) && !detectedEnemy(o, me)) continue;   // an undetected enemy has no marker
+		float fx = 0.0f;
+		if (!compassX(relBearingDeg(o->getPosition().x - mp.x, o->getPosition().y - mp.y, heading.x, heading.y), span, fx)) continue;
+		const bool foe = o->isEnemy(me->getTeam()), locked = (o == lock);
+		const float x = r.x + fx * r.w, s = (locked ? 8.0f : 5.0f) * u, y = r.y + r.h - 4.0f * u;
+		const ImU32 c = locked ? IM_COL32(255, 70, 60, 255) : foe ? IM_COL32(235, 110, 90, 230) : IM_COL32(110, 220, 130, 230);
+		dl->AddTriangleFilled(ImVec2(x - s, y - 2.0f * s), ImVec2(x + s, y - 2.0f * s), ImVec2(x, y), c);
+	}
+}
+
+// Top-left lance roster: one row per mech of the player's team: possession mark, mech name, pilot, a health bar, and a state tag.
+void drawRoster(ImDrawList* dl, const HudLayout& L, const BattleMech* me, float fs, ImU32 shadow) {
+	const HudRect& r = L.roster;
+	const float u = L.u, rowH = fs + 6.0f * u;
+	auto text = [&](ImVec2 p, ImU32 c, const char* s) { dl->AddText(ImGui::GetFont(), fs, ImVec2(p.x + 1, p.y + 1), shadow, s); dl->AddText(ImGui::GetFont(), fs, p, c, s); };
+	int row = 0;
+	for (int i = 0; i < ObjectManager->numMechs && row < 8; ++i) {
+		BattleMech* m = ObjectManager->getMech(i);
+		if (!m || !Team::home || m->getTeamId() != Team::home->getId()) continue;
+		const float y = r.y + row * rowH;
+		float cur = 0.0f, mx = 0.0f;
+		for (int a = 0; a < NUM_MECH_ARMOR_LOCATIONS; ++a) { cur += m->armor[a].curArmor; mx += static_cast<float>(m->armor[a].maxArmor); }
+		for (int b = 0; b < NUM_BODY_LOCATIONS; ++b) { cur += m->body[b].curInternalStructure; mx += static_cast<float>(m->body[b].maxInternalStructure); }
+		const float hf = mx > 0.0f ? std::clamp(cur / mx, 0.0f, 1.0f) : 0.0f;
+		MechWarriorPtr pl = m->getPilot();
+		const bool ejected = pl && pl->hasEjected(), dead = m->isDestroyed(), down = m->isDisabled();
+		const ImU32 tc = (dead || ejected) ? IM_COL32(150, 90, 90, 230) : (m == me) ? IM_COL32(150, 255, 170, 245) : IM_COL32(220, 235, 225, 235);
+		dl->AddRectFilled(ImVec2(r.x - 6.0f * u, y - 1.0f * u), ImVec2(r.x + r.w, y + rowH - 3.0f * u), IM_COL32(0, 0, 0, 105));
+		char buf[64];
+		std::snprintf(buf, sizeof buf, "%s%.10s", m == me ? "> " : "  ", m->getVariantName() ? m->getVariantName() : "MECH");
+		text(ImVec2(r.x, y), tc, buf);
+		std::snprintf(buf, sizeof buf, "%.14s", pl && pl->getName() ? pl->getName() : "");
+		text(ImVec2(r.x + 100.0f * u, y), tc, buf);
+		const float bx = r.x + 215.0f * u, bw = 60.0f * u;
+		dl->AddRectFilled(ImVec2(bx, y + 4.0f * u), ImVec2(bx + bw, y + rowH - 7.0f * u), IM_COL32(0, 0, 0, 170));
+		dl->AddRectFilled(ImVec2(bx, y + 4.0f * u), ImVec2(bx + bw * hf, y + rowH - 7.0f * u), hf > 0.6f ? IM_COL32(90, 215, 120, 230) : hf > 0.3f ? IM_COL32(240, 170, 50, 230) : IM_COL32(235, 55, 45, 230));
+		const char* st = dead ? "DEAD" : ejected ? "EJECTED" : down ? "DOWN" : (m != me && g.lanceMode != LanceOrder::None) ? lanceOrderTag(g.lanceMode) : "";
+		text(ImVec2(bx + bw + 6.0f * u, y), IM_COL32(255, 120, 100, 235), st);
+		++row;
+	}
+}
+
+}  // namespace
+
+float actualMps(BattleMech* m, float dt);
+
+int forcedSection() { return g.section; }
+bool enabled() { return mc2::gate::get<"MC2_PILOT_MODE">() || mc2::options::current().pilotMode; }
+bool isPossessed(const BattleMech* m) { return m && m == g.mech; }
+bool holdsBrake(const BattleMech* m) { return !isPossessed(m) || g.blocked || (g.state.throttle == 0.0f && g.cur.held.turn == 0.0f); }   // no path steps: the stock brake would pull a walking pilot mech back to stand every tick
+static bool s_menuOpen = false;
+void setMenuOpen(bool open) { s_menuOpen = open; }
+bool menuOpen() { return s_menuOpen; }
+bool commandKeyPasses(bool isEscape) { return commandKeyPassesInPilotView(g.view == View::Tactical || !g.mech, s_menuOpen, isEscape); }
+bool hidesGui() { return pilotOwnsScreen(g.mech != nullptr, g.view != View::Tactical && enabled(), s_menuOpen); }
+void noteStockMouseDropped() { static long s_n = 0; mc2::fmt::print_out("[PILOT v1] event=stock_mouse_dropped n={} tick={}\n", ++s_n, g.tick); }
+bool stockMouseReaches() { return stockMouseReachesGui(hidesGui()); }
+bool possessing() { return g.mech && enabled(); }
+View view() { return g.view; }
+unsigned long maskDrawFlags(const BattleMech* m, unsigned long f) { return (isPossessed(m) && hidesGui()) ? (f & ~0x07ul) : f; }   // DRAW_BARS | DRAW_TEXT | DRAW_BRACKETS (mclib/appear.h)
+
+// The session holds raw object pointers across frames. A new mission, a load, or a removed mech leaves them dangling, so every entry point
+// first drops them when the mech is no longer in the object manager's list or the mission clock went backwards (a new mission started).
+void validateSession() {
+	static float s_lastTime = 0.0f;
+	bool inList = false;
+	const bool relInList = [&] {
+		if (!g.relMech) return true;
+		for (int i = 0; ObjectManager && i < ObjectManager->numMechs; ++i) if (ObjectManager->getMech(i) == g.relMech) return true;
+		return false;
+	}();
+	if (g.mech) for (int i = 0; ObjectManager && i < ObjectManager->numMechs; ++i) if (ObjectManager->getMech(i) == g.mech) { inList = true; break; }
+	const bool stale = sessionStale(g.mech != nullptr, inList, scenarioTime, s_lastTime) || !relInList;
+	s_lastTime = scenarioTime;
+	if (!stale) return;
+	mc2::fmt::print_out("[PILOT v1] tick={} event=session_reset\n", g.tick);
+	const long keepTick = g.tick;
+	dropIcon(s_ownIcon); dropIcon(s_tgtIcon);
+	g = Session{};
+	g.tick = keepTick;
+}
+
+void sampleFrameInput() {
+	validateSession();
+	if (!enabled() || !userInput) return;
+	if (s_menuOpen) { g.mouseAccX = g.mouseAccY = 0.0f; return; }   // the in-mission menu owns keys and mouse: no steering, no fire
+	{   // frame cost per view: wall time between render frames, averaged over 120-frame windows
+		static auto s_prev = std::chrono::steady_clock::now();
+		static int s_key = -2, s_n = 0;
+		static double s_sum = 0.0, s_max = 0.0;
+		const auto now = std::chrono::steady_clock::now();
+		const double ms = std::chrono::duration<double, std::milli>(now - s_prev).count();
+		s_prev = now;
+		const int key = g.mech ? static_cast<int>(g.view) : -1;
+		if (key != s_key) { s_key = key; s_n = 0; s_sum = s_max = 0.0; }
+		else if (++s_n > 10) {
+			s_sum += ms; s_max = std::max(s_max, ms);
+			if (s_n == 130) {
+				mc2::fmt::print_out("[PILOT v1] event=perf view={} frames=120 avg_ms={:.2f} max_ms={:.2f}\n", key < 0 ? "tactical-unpossessed" : key == 0 ? "tactical-possessed" : key == 1 ? "chase" : "cockpit", s_sum / 120.0, s_max);
+				s_n = 10; s_sum = s_max = 0.0;
+			}
+		}
+	}
+	const bool toggleKey = userInput->getKeyDown(KEY_F8);
+	const bool viewKey = userInput->getKeyDown(KEY_F7);
+	if (toggleKey && !g.prevToggleKey) g.wantToggle = true;
+	if (viewKey && !g.prevViewKey) g.wantView = true;
+	{   // Tab / Shift+Tab: the next / previous own mech, only while a pilot view owns the keyboard
+		static bool s_tabPrev = false;
+		const bool tabNow = userInput->getKeyDown(KEY_TAB);
+		if (tabNow && !s_tabPrev && g.mech && g.view != View::Tactical) g.wantSwitch = userInput->shift() ? -1 : 1;
+		s_tabPrev = tabNow;
+	}
+	g.prevToggleKey = toggleKey;
+	g.prevViewKey = viewKey;
+
+	MoveKeys mk;
+	mk.w = userInput->getKeyDown(KEY_W); mk.a = userInput->getKeyDown(KEY_A); mk.s = userInput->getKeyDown(KEY_S);
+	mk.d = userInput->getKeyDown(KEY_D); mk.x = userInput->getKeyDown(KEY_X) || userInput->getKeyDown(KEY_BACK);   // Backspace is a second full-stop key (journaled with X) mk.shift = userInput->shift();
+	Input in = inputFromMoveKeys(mk);
+	in.twistKey = axis(userInput->getKeyDown(KEY_Q), userInput->getKeyDown(KEY_E));
+	// Mouse: RELATIVE movement since the last frame, accumulated until a sim tick consumes it (a pointer parked at an edge, or one
+	// that never moved, must not read as a held twist). Right = twist right, up = aim up.
+	static float s_prevX = -1.0f, s_prevY = -1.0f;
+	const float nx = userInput->normMouseX(), ny = userInput->normMouseY();
+	// A pointer that jumps (window focus, first placement) is not a drag: only small per-frame travel counts.
+	if (s_prevX >= 0.0f && std::fabs(nx - s_prevX) < 0.2f && std::fabs(ny - s_prevY) < 0.2f) { g.mouseAccX += nx - s_prevX; g.mouseAccY += ny - s_prevY; }
+	s_prevX = nx; s_prevY = ny;
+	if (g.mech && g.view != View::Tactical && (std::fabs(nx - 0.5f) > 0.25f || std::fabs(ny - 0.5f) > 0.25f)) {   // the pointer is hidden and only its travel counts: bring it back to the middle before it parks at a window edge
+		userInput->setMousePos(0.5f * userInput->logicalW(), 0.5f * userInput->logicalH());   // a no-op under automation (cursor control suppressed)
+		s_prevX = s_prevY = 0.5f;
+	}
+	// Weapon groups: LMB / RMB / MMB, mirrored on N / V / B for scripted runs (Space is the jump key); F is the alpha strike.
+	if (userInput->getMouseLeftButtonState() == MC2_MOUSE_DOWN || userInput->getKeyDown(KEY_N)) in.fireGroups |= 1;
+	if (userInput->getMouseRightButtonState() == MC2_MOUSE_DOWN || userInput->getKeyDown(KEY_V)) in.fireGroups |= 2;
+	if (userInput->isMiddleClick() || userInput->getKeyDown(KEY_B)) in.fireGroups |= 4;
+	if (userInput->getKeyDown(KEY_G)) in.fireGroups |= 8;
+	in.alpha = userInput->getKeyDown(KEY_F);
+	{   // Weapon-list edits (edge-triggered, OR-ed until a sim tick consumes them): [ ] move the highlight, 1-4 put the highlighted weapon in / out
+		// of that group, Shift+1-4 toggle chain fire for the group, Home restores the stock grouping.
+		static bool s_prev[8] = {};
+		const bool now[8] = {userInput->getKeyDown(KEY_LBRACKET), userInput->getKeyDown(KEY_RBRACKET), userInput->getKeyDown(KEY_HOME),
+			userInput->getKeyDown(KEY_1), userInput->getKeyDown(KEY_2), userInput->getKeyDown(KEY_3), userInput->getKeyDown(KEY_4), false};
+		const bool shift = userInput->shift();
+		if (now[0] && !s_prev[0]) g.pendingOps |= kOpHighlightPrev;
+		if (now[1] && !s_prev[1]) g.pendingOps |= kOpHighlightNext;
+		if (now[2] && !s_prev[2]) g.pendingOps |= kOpResetDefaults;
+		for (int q = 0; q < kNumGroups; ++q)
+			if (now[3 + q] && !s_prev[3 + q]) g.pendingOps |= shift ? opToggleChain(q) : opToggleMember(q);
+		for (int i = 0; i < 8; ++i) s_prev[i] = now[i];
+		// Numpad 0-9 set the throttle (the last press of the tick wins).
+		if (userInput->getKeyDown(KEY_C)) g.pendingOps |= kOpCenterTorso; else g.pendingOps &= ~kOpCenterTorso;   // held, not an edge
+		static bool s_prevPad[10] = {};
+		for (int n = 0; n < 10; ++n) {
+			const bool d = userInput->getKeyDown(static_cast<gosEnum_KeyIndex>(KEY_NUMPAD0 + n));
+			if (d && !s_prevPad[n]) g.pendingOps = (g.pendingOps & ~(0xFu << 11)) | opSetThrottle(n);
+			s_prevPad[n] = d;
+		}
+	}
+	{   // Target keys (edge-triggered, journaled with the weapon ops): T next, Shift+T previous, R nearest, Y under the reticle, U clear.
+		static bool s_prevT[4] = {};
+		const bool nowT[4] = {userInput->getKeyDown(KEY_T), userInput->getKeyDown(KEY_R), userInput->getKeyDown(KEY_Y), userInput->getKeyDown(KEY_U)};
+		const bool shift = userInput->shift();
+		if (nowT[0] && !s_prevT[0]) g.pendingOps |= shift ? kOpTargetPrev : kOpTargetNext;
+		if (nowT[1] && !s_prevT[1]) g.pendingOps |= kOpTargetNearest;
+		if (nowT[2] && !s_prevT[2]) g.pendingOps |= kOpTargetReticle;
+		if (nowT[3] && !s_prevT[3]) g.pendingOps |= kOpTargetClear;
+		static bool s_prevZ = false;
+		const bool zNow = userInput->getKeyDown(KEY_Z);
+		if (zNow && !s_prevZ && g.mech && g.view != View::Tactical) g.pendingOps |= kOpShoulderSwap;
+		s_prevZ = zNow;
+		for (int i = 0; i < 4; ++i) s_prevT[i] = nowT[i];
+	}
+	in.jump = userInput->getKeyDown(KEY_J) || userInput->getKeyDown(KEY_SPACE);   // Space is the jump key, J stays as an alias
+	{   // Lance orders (edge-triggered, journaled with the weapon ops): F1 follow me, F2 move to the reticle point, F3 attack the lock, F4 hold.
+		static bool s_prevF[4] = {};
+		const bool nowF[4] = {userInput->getKeyDown(KEY_F1), userInput->getKeyDown(KEY_F2), userInput->getKeyDown(KEY_F3), userInput->getKeyDown(KEY_F4)};
+		static const std::uint32_t kF[4] = {kOpLanceFollow, kOpLanceMove, kOpLanceAttack, kOpLanceHold};
+		for (int i = 0; i < 4; ++i) {
+			if (nowF[i] && !s_prevF[i] && g.mech && g.view != View::Tactical) g.pendingOps |= kF[i];
+			s_prevF[i] = nowF[i];
+		}
+	}
+	{ static bool s_hPrev = false; const bool hNow = userInput->getKeyDown(KEY_P) || userInput->getKeyDown(KEY_H); /* P toggles the hint list, H is an alias */ if (hNow && !s_hPrev) g.hintsUntil = (g.tick < g.hintsUntil) ? 0 : g.tick + 1200; s_hPrev = hNow; }   // UI only: not sim state, not journaled
+	g.held = in;
+}
+
+void possess(BattleMech* m) {
+	g.mech = m;
+	g.possessTick = g.tick; g.hintsUntil = g.tick + 600;   // 20 s of hints
+	g.sentGoal = -2;
+	g.state = State{};
+	g.lockId = 0; g.lockTarget = nullptr; g.mlock = MissileLock{}; g.mlockTarget = nullptr; g.lanceMode = LanceOrder::None;
+	loadGroups(m);
+	g.camValid = false;
+	{ const int pc = std::clamp(mc2::options::current().pilotCamera, 0, 2); g.view = pc == 2 ? View::Cockpit : View::Chase; g.shoulder = pc == 1; g.shoulderSide = 1.0f; }   // the option picks the first view
+	logHuts();
+	mc2::fmt::print_out("[PILOT v1] tick={} event=possess part={} jets={} canRun={} maxMps={:.2f} walkMps={:.2f} runMps={:.2f} wupm={:.2f}\n", g.tick, m->getPartId(), m->canJump() ? 1 : 0, m->canRun() ? 1 : 0, m->calcMaxSpeed(),
+		m->getAppearance() ? m->getAppearance()->getVelocityOfGesture(GestureWalk) : -1.0f, m->getAppearance() ? m->getAppearance()->getVelocityOfGesture(GestureRun) : -1.0f, worldUnitsPerMeter);
+	for (long i = 0; i < m->numWeapons; ++i) {   // ammo trace: what the weapon table shows against what the sim holds
+		const long w = m->numOther + i;
+		MasterComponent& mc = MasterComponent::masterList[m->inventory[w].masterID];
+		const int ai = static_cast<int>(m->inventory[w].ammoIndex);
+		mc2::fmt::print_out("[PILOT v1] event=ammo_dbg w={} name={} ammoType={} shots={} ammoIdx={} cur={} max={}\n", w, mc.getName() ? mc.getName() : "?", static_cast<int>(mc.getWeaponAmmoType()), m->getWeaponShots(w), static_cast<int>(m->inventory[w].ammoIndex),
+			(ai >= 0 && ai < MAX_AMMO_TYPES) ? static_cast<int>(m->ammoTypeTotal[ai].curAmount) : -1, (ai >= 0 && ai < MAX_AMMO_TYPES) ? static_cast<int>(m->ammoTypeTotal[ai].maxAmount) : -1);
+	}
+}
+
+// The option was switched off while a mech is possessed: the AI takes the mech back with a stop order and the tactical screen returns.
+void releaseWhenDisabled() {
+	if (!g.mech) return;
+	validateSession();
+	if (!g.mech) return;
+	if (g.mech->getPilot()) g.mech->getPilot()->orderStop(false, true);
+	g.mech->setDrawBars(true); g.mech->setDrawBrackets(true); g.mech->setDrawText(true);
+	mc2::fmt::print_out("[PILOT v1] tick={} event=release reason=option_off\n", g.tick);
+	dropIcon(s_ownIcon); dropIcon(s_tgtIcon);
+	g = Session{};
+}
+
+void simTickBegin() {
+	if (!enabled()) { releaseWhenDisabled(); return; }
+	validateSession();
+	++g.tick;
+	{   // The tick's whole pilot input in one value: live (journaled while a replay records) or read back from the journal.
+		TickInput t;
+		t.held = g.held; t.mouseAccX = g.mouseAccX; t.mouseAccY = g.mouseAccY; t.toggle = g.wantToggle; t.view = g.wantView; t.sw = g.wantSwitch;
+		t.wops = (g.mech && g.view != View::Tactical) ? g.pendingOps : 0u;   // weapon edits only count while a pilot view is up
+		g.pendingOps = 0;
+		g.mouseAccX = g.mouseAccY = 0.0f; g.wantToggle = g.wantView = false; g.wantSwitch = 0;
+		if (!mc2::replay::playing()) {
+			g.assistMode = clampAimAssist(mc2::options::current().pilotAimAssist);
+			if (!mc2::replay::active()) g.assistJournaled = -1;
+			else if (g.assistJournaled != g.assistMode) { t.assist = g.assistMode + 1; g.assistJournaled = g.assistMode; }
+		}
+		if (mc2::replay::playing()) {
+			const auto row = mc2::replay::pilotPlayback(static_cast<std::uint64_t>(g.tick));
+			t = (row ? decodeTick(*row) : std::optional<TickInput>(TickInput{})).value_or(TickInput{});
+		} else if (mc2::replay::active() && !isIdle(t)) mc2::replay::journalPilot(static_cast<std::uint64_t>(g.tick), encodeTick(t));
+		g.cur = t;
+		if (t.assist) { g.assistMode = clampAimAssist(t.assist - 1); mc2::fmt::print_out("[PILOT v1] tick={} event=assist mode={}\n", g.tick, g.assistMode); }
+		g.jumpPending = t.held.jump && !g.prevJump;   // a press, not a hold: one hop per press
+		g.prevJump = t.held.jump;
+	}
+	if (g.mech && (g.mech->isDestroyed() || g.mech->isDisabled())) {
+		mc2::fmt::print_out("[PILOT v1] tick={} event=lost reason=mech_down\n", g.tick);
+		saveGroups(g.mech);
+		g.mech = nullptr;
+		g.view = View::Tactical;
+	}
+	if (g.cur.toggle) {
+		if (g.mech) {
+			// Hand back: the AI takes the mech again with a stop order (it keeps its own targets and the rest of its brain).
+			g.mech->getPilot()->orderStop(false, true);
+			mc2::fmt::print_out("[PILOT v1] tick={} event=release\n", g.tick);
+			saveGroups(g.mech);
+			g.relMech = g.mech; g.relTicks = 200; g.recenter = true; g.recenterPos = g.mech->getPosition();
+			g.mech = nullptr;
+			g.view = View::Tactical;
+		} else if (BattleMech* m = pickLanceMech()) {
+			possess(m);
+		} else {
+			g.noMechUntil = g.tick + 150;
+			mc2::fmt::print_out("[PILOT v1] tick={} event=nomech\n", g.tick);
+		}
+	}
+	if (g.cur.sw && g.mech && g.view != View::Tactical) {   // Tab: leave this mech to the AI (stop order: it stands and fights on its own) and take the next one
+		if (BattleMech* m = pickSwitchTarget(g.mech, g.cur.sw)) {
+			mc2::fmt::print_out("[PILOT v1] tick={} event=switch from={} to={}\n", g.tick, g.mech->getPartId(), m->getPartId());
+			g.mech->getPilot()->orderStop(false, true);
+			saveGroups(g.mech);
+			g.mech->setDrawBars(true); g.mech->setDrawBrackets(true); g.mech->setDrawText(true);
+			const View keep = g.view;
+			possess(m);
+			g.view = keep;
+		}
+	}
+	if (g.relMech && g.relTicks > 0 && (--g.relTicks % 25) == 0)
+		mc2::fmt::print_out("[PILOT v1] tick={} event=after_release pos={:.1f},{:.1f} speed={:.2f}\n", g.tick, g.relMech->getPosition().x, g.relMech->getPosition().y, g.relMech->getSpeed());
+	if (g.cur.view) {
+		if (g.mech) if (g.view == View::Chase && g.shoulder) g.shoulder = false; else if (g.view == View::Tactical) { g.view = View::Chase; g.shoulder = true; } else g.view = (g.view == View::Chase) ? View::Cockpit : View::Tactical;
+		if (g.mech && g.view == View::Tactical) { g.recenter = true; g.recenterPos = g.mech->getPosition(); }
+		g.camValid = false;
+		mc2::fmt::print_out("[PILOT v1] tick={} event=view view={}\n", g.tick, g.view == View::Chase ? "chase" : g.view == View::Cockpit ? "cockpit" : "tactical");
+	}
+	if (g.mech && g.view != View::Tactical) {
+		g.mech->setDrawBars(false); g.mech->setDrawBrackets(false); g.mech->setDrawText(false);   // the HUD replaces the tactical selection bar and brackets
+		const Aim aim = traceAim(g.mech, 1500.0f);
+		g.aimValid = aim.valid; g.aimPoint = aim.point; g.aimTarget = aim.target; g.aimMeters = aim.meters;
+		if (g.tick % 25 == 0) {
+				float nearest = -1.0f; int enemies = 0;
+				for (long i = 0, n = ObjectManager->getNumMovers(); i < n; ++i) {
+					MoverPtr o = ObjectManager->getMover(i);
+					if (!o || o == g.mech || o->isDestroyed() || !o->isEnemy(g.mech->getTeam())) continue;
+					++enemies;
+					const float dm = glm::length(glm::vec2(o->getPosition().x - g.mech->getPosition().x, o->getPosition().y - g.mech->getPosition().y)) / worldUnitsPerMeter;
+					if (nearest < 0.0f || dm < nearest) nearest = dm;
+				}
+				mc2::fmt::print_out("[PILOT v1] aim valid={} target={} dist={:.0f}m frac={:.2f} pitch={:.1f} enemies={} nearest={:.0f}m\n", aim.valid, aim.target ? aim.target->getPartId() : 0, aim.meters, aim.heightFrac, g.state.aimPitchDeg, enemies, nearest);
+			}
+		applyOps(g.groups, g.cur.wops);
+		if (g.cur.wops & kOpShoulderSwap) g.shoulderSide = -g.shoulderSide;
+		if (const LanceOrder lo = lanceOrderOf(g.cur.wops); lo != LanceOrder::None) {
+			g.lanceMode = lo;
+			issueLanceOrder(lo, aim, false);
+		} else if (g.lanceMode == LanceOrder::Follow &&
+				   followDue(g.tick - g.lanceSentTick, glm::length(glm::vec2(g.mech->getPosition().x - g.lanceSentPos.x, g.mech->getPosition().y - g.lanceSentPos.y)) / worldUnitsPerMeter)) {
+			issueLanceOrder(LanceOrder::Follow, aim, true);
+		}
+		if (g.lanceMode != LanceOrder::None && g.tick % 60 == 0) {   // where the lance is, for the box proofs
+			MechCand c[128]; BattleMech* mechs[128];
+			const int nm = gatherCands(c, 128, mechs);
+			for (int i = 0; i < nm; ++i)
+				if (mechs[i] != g.mech && c[i].own) mc2::fmt::print_out("[PILOT v1] tick={} lancemate id={} pos={:.0f},{:.0f} dist={:.0f}m\n", g.tick, c[i].id, mechs[i]->getPosition().x, mechs[i]->getPosition().y, glm::length(glm::vec2(mechs[i]->getPosition().x - g.mech->getPosition().x, mechs[i]->getPosition().y - g.mech->getPosition().y)) / worldUnitsPerMeter);
+		}
+		{   // Target lock: a pure function of the live enemies and this tick's journaled ops; the sim's own current target follows it.
+			TargetCand cand[256]; int nc = 0;
+			const glm::vec3 mp = g.mech->getPosition();
+			for (long i = 0, n = ObjectManager->getNumMovers(); i < n && nc < 256; ++i) {
+				MoverPtr o = ObjectManager->getMover(i);
+				if (!o || o == g.mech || o->isDestroyed() || !detectedEnemy(o, g.mech)) continue;   // an enemy that drops off sensors leaves the set: pickTarget clears its lock
+				cand[nc].id = o->getPartId();
+				cand[nc].distM = glm::length(glm::vec2(o->getPosition().x - mp.x, o->getPosition().y - mp.y)) / worldUnitsPerMeter;
+				++nc;
+			}
+			const int before = g.lockId;
+			g.lockId = pickTarget(g.cur.wops & kTargetOpsMask, cand, nc, g.lockId, aim.target ? aim.target->getPartId() : 0);
+			g.lockTarget = nullptr; g.lockMeters = 0.0f;
+			if (g.lockId)
+				for (long i = 0, n = ObjectManager->getNumMovers(); i < n; ++i) {
+					MoverPtr o = ObjectManager->getMover(i);
+					if (o && o->getPartId() == g.lockId) {
+						g.lockTarget = o;
+						g.lockMeters = glm::length(glm::vec2(o->getPosition().x - mp.x, o->getPosition().y - mp.y)) / worldUnitsPerMeter;
+						break;
+					}
+				}
+			if (g.lockId != before) {
+				if (g.mech->getPilot()) g.mech->getPilot()->setCurrentTarget(g.lockTarget);
+				mc2::fmt::print_out("[PILOT v1] tick={} event=target id={} dist={:.0f}m\n", g.tick, g.lockId, g.lockMeters);
+			}
+		}
+		{   // Missile lock (LRM / Streak): reticle dwell on a detected, in-range target; see lockStep. Pure function of sim state.
+			const float reach = longestRangeM(g.mech, true);
+			LockSample ls;
+			if (reach > 0.0f) {
+				if (aim.target && !aim.lockOnly && aim.meters <= reach) ls.reticleId = static_cast<std::uint32_t>(aim.target->getPartId());
+				if (g.mlock.locked) {
+					GameObjectPtr o = g.mlockTarget;
+					if (o && !o->isDestroyed()) {
+						const bool isMover = o->isMover();
+						const bool seen = !isMover || detectedEnemy(static_cast<MoverPtr>(o), g.mech);
+						const glm::vec3 toT = o->getPosition() + glm::vec3(0.0f, 0.0f, kMechSphereMeters * worldUnitsPerMeter * 0.85f) - aim.eye;
+						const float len = glm::length(toT);
+						const float dm = glm::length(o->getPosition() - g.mech->getPosition()) / worldUnitsPerMeter;
+						if (seen && dm <= reach && len > 1e-3f) {
+							ls.heldValid = true;
+							ls.heldAngleDeg = glm::degrees(std::acos(glm::clamp(glm::dot(toT / len, aim.dir), -1.0f, 1.0f)));
+						}
+					}
+				}
+			}
+			const bool wasLocked = g.mlock.locked;
+			const long dwellBefore = static_cast<long>(g.mlock.dwell);
+			g.mlock = lockStep(g.mlock, ls);
+			if (g.mlock.locked && !wasLocked) g.mlockTarget = aim.target;
+			if (!g.mlock.locked) g.mlockTarget = nullptr;
+			if (dwellBefore == 0 && g.mlock.dwell > 0) mc2::fmt::print_out("[PILOT v1] tick={} event=mlock_dwell_start reticle={} reach={:.0f}m\n", g.tick, ls.reticleId, reach);
+			if (dwellBefore > 0 && g.mlock.dwell == 0 && !g.mlock.locked) mc2::fmt::print_out("[PILOT v1] tick={} event=mlock_dwell_lost after={} ticks\n", g.tick, dwellBefore);
+			if (g.mlock.locked != wasLocked) mc2::fmt::print_out("[PILOT v1] tick={} event=mlock locked={} id={}\n", g.tick, g.mlock.locked ? 1 : 0, g.mlock.id);
+		}
+		Aim shot = aim;
+		if (!shot.target && aimFallsBackToLock(g.assistMode, false, g.lockTarget != nullptr)) { shot.target = g.lockTarget; shot.meters = g.lockMeters; shot.lockOnly = true; shot.valid = true; }
+		if (shot.valid) fireHeld(g.mech, shot);
+		g.prevFire = g.cur.held.fireGroups;
+	}
+	if (g.mech)
+		mc2::fmt::print_out("[PILOT v1] tick={} pos={:.1f},{:.1f} rot={:.1f} torso={:.1f} thr={:.2f} spd={:.2f} gest={} blk={} vmag={:.2f} cg={} cgoal={}\n", g.tick,
+			g.mech->getPosition().x, g.mech->getPosition().y, g.mech->getRotation(), g.state.torsoDeg, g.state.throttle, actualMps(g.mech, 1.0f / 30.0f), g.lastGesture, g.blocked ? 1 : 0, g.mech->getAppearance()->getVelocityMagnitude(), g.mech->getAppearance()->getCurrentGestureId(), g.mech->getAppearance()->getCurrentGestureGoal());
+}
+
+// Ground speed in metres per second: the mover's velocity is world units per sim frame.
+float actualMps(BattleMech* m, float dt) { return m ? glm::length(m->getVelocity()) / (std::max(dt, 1.0e-4f) * worldUnitsPerMeter) : 0.0f; }
+
+// One-time list of the quonset huts (and their mesh footprint cells) so a drive row can aim at them.
+static void logHuts() {
+	static bool s_done = false;
+	if (s_done) return;
+	s_done = true;
+	auto one = [](TerrainObject* o) {
+		if (!o || !o->getName()) return;
+		std::string n = o->getName();
+		for (char& c : n) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+		if (n.find("quon") == std::string::npos) return;
+		const glm::vec3 p = o->getPosition();
+		mc2::fmt::print_out("[PILOT v1] hut name={} pos={:.1f},{:.1f} mesh_cells rows {}-{} cols {}-{} extentRadius={:.1f}m\n", o->getName(), p.x, p.y, o->cellFootprint[0], o->cellFootprint[2], o->cellFootprint[1], o->cellFootprint[3], o->getExtentRadius() / worldUnitsPerMeter);
+	};
+	for (long i = 0; i < ObjectManager->getNumTerrainObjects(); ++i) one(ObjectManager->getTerrainObject(i));
+	for (long i = 0; i < ObjectManager->getNumBuildings(); ++i) one(ObjectManager->getBuilding(i));
+}
+
+// WHAT: diagnostic dump of what blocks the possessed mech: the blocked cell, the static objects whose cell footprint (the visible mesh's covered cells) lies
+// within a few cells of it, and an ASCII map of the passable grid around the wanted cell (M mech, X wanted cell, B blocked inside an object's mesh footprint,
+// # blocked with no object footprint over it, . passable, o object footprint cell that is passable).
+// WHY: the owner got "hung" beside the quonset huts with no visible blocker; this shows whether the map blocks more cells than the mesh covers.
+static void dumpBlocker(const BattleMech* cm, const glm::vec3& wanted, const char* why) {
+	BattleMech* m = const_cast<BattleMech*>(cm);
+	int mr = 0, mc = 0, wr = 0, wc = 0;
+	land->worldToCell(m->getPosition(), mr, mc);
+	land->worldToCell(wanted, wr, wc);
+	mc2::fmt::print_out("[PILOT v1] tick={} event=blockdump why={} mech_cell={},{} want_cell={},{} want_passable={} pos={:.1f},{:.1f}\n", g.tick, why, mr, mc, wr, wc, GameMap->getPassable(wr, wc) ? 1 : 0, m->getPosition().x, m->getPosition().y);
+	struct Fp { int r0, c0, r1, c1; };
+	std::vector<Fp> nearFps;
+	auto scan = [&](TerrainObject* o) {
+		if (!o) return;
+		const int r0 = o->cellFootprint[0], c0 = o->cellFootprint[1], r1 = o->cellFootprint[2], c1 = o->cellFootprint[3];
+		if (r1 < 0 || r1 < r0 || c1 < c0) return;
+		if (wr < r0 - 4 || wr > r1 + 4 || wc < c0 - 4 || wc > c1 + 4) return;
+		nearFps.push_back({r0, c0, r1, c1});
+		const glm::vec3 p = o->getPosition();
+		const float cellM = Terrain::worldUnitsPerCell / worldUnitsPerMeter;
+		mc2::fmt::print_out("[PILOT v1]   object name={} pos={:.1f},{:.1f} mesh_cells rows {}-{} cols {}-{} ({}x{} cells = {:.1f}x{:.1f} m) extentRadius={:.1f}m dist_from_mech={:.1f}m\n", o->getName() ? o->getName() : "?", p.x, p.y, r0, r1, c0, c1,
+			r1 - r0 + 1, c1 - c0 + 1, (r1 - r0 + 1) * cellM, (c1 - c0 + 1) * cellM, o->getExtentRadius() / worldUnitsPerMeter, glm::length(glm::vec2(p.x - m->getPosition().x, p.y - m->getPosition().y)) / worldUnitsPerMeter);
+	};
+	for (long i = 0; i < ObjectManager->getNumTerrainObjects(); ++i) scan(ObjectManager->getTerrainObject(i));
+	for (long i = 0; i < ObjectManager->getNumBuildings(); ++i) scan(ObjectManager->getBuilding(i));
+	for (int r = wr - 8; r <= wr + 8; ++r) {
+		std::string line;
+		for (int c = wc - 12; c <= wc + 12; ++c) {
+			bool inFp = false;
+			for (const Fp& f : nearFps) if (r >= f.r0 && r <= f.r1 && c >= f.c0 && c <= f.c1) inFp = true;
+			const bool pass = GameMap->getPassable(r, c);
+			line += (r == mr && c == mc) ? 'M' : (r == wr && c == wc) ? 'X' : pass ? (inFp ? 'o' : '.') : (inFp ? 'B' : '#');
+		}
+		mc2::fmt::print_out("[PILOT v1]   map r{:4d} {}\n", r, line);
+	}
+}
+
+void noteSlid(const BattleMech* m, float wantedX, float wantedY) {
+	if (!isPossessed(m)) return;
+	static long s_n = 0;
+	if (++s_n % 10 == 1) mc2::fmt::print_out("[PILOT v1] tick={} event=slid n={}\n", g.tick, s_n);
+	static long s_dumps = 0;
+	if (s_n % 40 == 1 && s_dumps < 12) { ++s_dumps; dumpBlocker(m, glm::vec3(wantedX, wantedY, 0.0f), "slide"); }
+}
+// WHAT: the stock collision response turns a light mech 'turnAround' degrees when its extent sphere meets a tree or terrain object (it lets the AI slide off). A pilot
+// steers himself, so the possessed mech is not turned: the deflection was the 75-degree heading snap with no blocker in sight. Also logs the collider.
+bool suppressCollisionTurn(const BattleMech* m, const GameObject* collider, float turnAround) {
+	if (!isPossessed(m) || !collider) return false;
+	GameObject* o = const_cast<GameObject*>(collider);
+	const glm::vec3 p = o->getPosition();
+	const glm::vec3 mp = const_cast<BattleMech*>(m)->getPosition();
+	mc2::fmt::print_out("[PILOT v1] tick={} event=collision_turn_suppressed collider={} class={} pos={:.1f},{:.1f} extentRadius={:.1f}m dist={:.1f}m mech_extent={:.1f}m turn_would_be={:.1f}deg\n", g.tick, o->getName() ? o->getName() : "?", getObjectClassName(o->getObjectClass()), p.x, p.y,
+		o->getExtentRadius() / worldUnitsPerMeter, glm::length(glm::vec2(p.x - mp.x, p.y - mp.y)) / worldUnitsPerMeter, const_cast<BattleMech*>(m)->getExtentRadius() / worldUnitsPerMeter, turnAround);
+	return true;
+}
+
+void noteBlocked(const BattleMech* m, float wantedX, float wantedY) {
+	if (!isPossessed(m)) return;
+	static long s_dumps = 0;
+	if (!g.collided && !g.blocked && s_dumps < 12) { ++s_dumps; dumpBlocker(m, glm::vec3(wantedX, wantedY, 0.0f), "blocked"); }
+	g.collided = true;
+}
+
+bool takeJumpRequest(const BattleMech* m) {
+	if (!isPossessed(m) || !g.jumpPending) return false;
+	g.jumpPending = false;
+	return true;
+}
+
+bool pickJump(BattleMech* m, float& gx, float& gy) {
+	if (g.shutdown) return false;   // no jump jets on a heat shutdown
+	const glm::vec2 h = torsoHeading(m);
+	const float wupm = worldUnitsPerMeter;
+	const float range = m->getJumpRange();
+	const bool ok = pickJumpGoal(m->getPosition().x, m->getPosition().y, h.x, h.y, range, g.aimValid ? g.aimMeters * wupm : -1.0f, 8.0f * wupm,
+		[&](float x, float y) { return GameMap->getPassable(glm::vec3(x, y, land->getTerrainElevation(glm::vec3(x, y, 0.0f)))); }, gx, gy);
+	mc2::fmt::print_out("[PILOT v1] tick={} event=jump ok={} range={:.0f}m goal={:.1f},{:.1f}\n", g.tick, ok, range / wupm, gx, gy);
+	return ok;
+}
+
+DriveOut driveStep(float turnRate, float torsoLimit, float torsoRate, float torsoDeg, bool canRun, float dt) {
+	Chassis c;
+	c.turnRateDegPerSec = turnRate;
+	c.torsoYawLimitDeg = torsoLimit;
+	c.torsoYawRateDegPerSec = torsoRate;
+	c.canRun = canRun;
+	c.aimPitchDownDeg = g.view == View::Cockpit ? 35.0f : 45.0f;   // the chase rig gets a bit more downward aim
+	g.torsoLimitDeg = torsoLimit;
+	g.state.torsoDeg = torsoDeg;   // the model's own torso angle is the truth; the core integrates from it
+	Input in = g.cur.held;
+	in.centerTorso = (g.cur.wops & kOpCenterTorso) != 0;
+	if (const int step = throttleStepOf(g.cur.wops); step >= 0) in.setThrottle = throttleForStep(step);
+	if (g.view == View::Tactical) { in = Input{}; in.fullStop = true; }   // the tactical camera owns the keyboard: the mech holds a full stop
+	in.mouseX = clamp01(-g.cur.mouseAccX * kMouseTwistGain);
+	g.pitchNorm = clamp01(g.pitchNorm - g.cur.mouseAccY * kMousePitchGain);
+	in.mouseY = g.pitchNorm;
+	if (g.shutdown) { in.fullStop = true; in.fullThrottle = false; in.throttleKey = 0.0f; }   // a shut-down mech coasts to a halt
+	{   // Blocked: the sim's collision stop, or no translation for a while although the throttle asks for it. Drop the setting and stand.
+		const bool wants = g.state.throttle != 0.0f && !g.shutdown && g.view != View::Tactical;
+		const bool stuck = stallStep(g.stalled, wants, actualMps(g.mech, dt));
+		if (g.collided || stuck) {
+			if (!g.blocked) mc2::fmt::print_out("[PILOT v1] tick={} event=blocked reason={} thr={:.2f}\n", g.tick, g.collided ? "collision" : "stall", g.state.throttle);
+			g.blocked = true; g.state.throttle = 0.0f; g.stalled = 0;
+		}
+		g.collided = false;
+		if (g.blocked) {
+			if ((in.throttleKey <= 0.0f && !in.fullThrottle) || in.setThrottle >= 0.0f || in.turn != 0.0f || in.fullStop) { g.blocked = false; g.state.throttle = 0.0f; }
+			else { in.throttleKey = 0.0f; in.fullThrottle = false; in.setThrottle = -1.0f; }
+		}
+	}
+	const Output o = step(g.state, in, c, dt);
+	g.lastGesture = o.gesture;
+	const int goal = gestureFor(o.gesture, g.blocked);
+	const int send = goal;   // re-issued every tick: the brake (mech_update.cpp) was what dropped the gait to stand, see holdsBrake
+	g.sentGoal = goal;
+	return {send, o.throttlePct, o.rotate, o.rotateTorso};
+}
+
+void updateCamera(GameCamera& cam) {
+	validateSession();
+	gos::visual_capture::gameOwnsCamera = g.mech && g.view != View::Tactical;
+	g_pilotLiftJumpCull = g.mech && g.view != View::Tactical;
+	g_pilotJumpFlameScale = (g.mech && g.view != View::Tactical) ? 0.7f : 1.0f;   // owner: the jet flame "a tad smaller" in the pilot views; the tactical view keeps the stock size
+	{   // the pilot views look up to 45 deg above the horizon; the stock tactical camera stops at its own limit, restored on leaving
+		static float s_stockMinPersp = Camera::MIN_PERSPECTIVE;
+		static bool s_widened = false;
+		const bool want = g.mech && g.view != View::Tactical;
+		if (want && !s_widened) { s_stockMinPersp = Camera::MIN_PERSPECTIVE; Camera::MIN_PERSPECTIVE = std::min(Camera::MIN_PERSPECTIVE, -50.0f); s_widened = true; }
+		else if (!want && s_widened) { Camera::MIN_PERSPECTIVE = s_stockMinPersp; s_widened = false; }
+	}
+	if (g.recenter && (!g.mech || g.view == View::Tactical)) { cam.setPosition(g.recenterPos, false); g.recenter = false; }   // back to the tactical view over the mech
+	if (!g.mech || g.view == View::Tactical) return;
+	const float wupm = worldUnitsPerMeter;
+	// The engine's perspective camera sits `range` (cameraAltitude) from its focus point along the
+	// view axis, `projectionAngle` below horizontal; the focus height is the terrain at the focus xy.
+	// So the chase rig is solved for the eye: kChaseBack behind the mech, kChaseEye high, looking at a
+	// ground point kChaseAhead in front of the mech (a shallow pitch, the mech low in the frame).
+	glm::vec3 mp = g.mech->getPosition();
+	float legsRot = g.mech->getRotation();
+	if (auto* oa = static_cast<ObjectAppearance*>(g.mech->getAppearance())) { mp = oa->position; legsRot = oa->rotation; }   // the pose the mech was drawn at last frame (tick-interpolated), not the latest tick's: at a frame rate above the tick rate the latter steps
+	glm::vec3 fv(0.0f, -1.0f, 0.0f);
+	Rotate(fv, -legsRot);   // legs heading in world xy, as GameObject::getRotationVector
+	const float legsYaw = glm::degrees(std::atan2(fv.x, -fv.y));
+	const float target = legsYaw + g.mech->torsoRotation;   // measured with projectZ: azimuth L looks along the legs heading L; the camera follows the torso heading
+	if (!g.camValid) { g.camYaw = target; g.camValid = true; }
+	const float d = std::fmod(target - g.camYaw + 540.0f, 360.0f) - 180.0f;
+	g.camYaw += (g.view == View::Cockpit ? 1.0f : kYawFollow) * d;   // the cockpit looks exactly where the torso points
+	const float yawRad = glm::radians(g.camYaw);
+	const glm::vec2 look(std::sin(yawRad), -std::cos(yawRad));   // world heading the camera looks along
+	glm::vec3 rot;   // x projection angle, y azimuth, z range to focus (the setRotation contract)
+	glm::vec3 focus = mp;
+	float pinZ = 0.0f;
+	bool pin = false;
+	if (g.view == View::Chase) {
+		const float horiz = (kChaseBackMeters + kChaseAheadMeters) * wupm;
+		// A jumping mech climbs out of the frame, so the eye rises with it. The stock jump keeps the mech's position at ground level and flies the arc
+		// in the animation (root node height), so the lift is read from the cockpit node above its standing height, only while the jump plays.
+		float liftTarget = std::max(0.0f, mp.z - land->getTerrainElevation(mp));
+		if (auto* ap = g.mech->getAppearance(); ap && (ap->isInJump() || ap->isJumpAirborne())) {
+			const glm::vec3 n = ap->getNodeNamePosition("cockpit");
+			if (std::isfinite(n.z)) liftTarget = std::max(liftTarget, n.z - (land->getTerrainElevation(mp) + kCockpitEyeHeightMeters * wupm));
+		}
+		if (g.liftSmooth < 0.5f && g.lastFormulaRise > 1.0f) {   // on the ground: measure the eye rise the engine really gave last frame against the rig's own
+			const float engineRise = cam.getCameraOrigin().y - cam.getCameraShiftZ();
+			g.floorRatio += 0.15f * (std::clamp(engineRise / g.lastFormulaRise, 1.0f, 3.0f) - g.floorRatio);
+		}
+		g.liftSmooth += 0.8f * (liftTarget - g.liftSmooth);   // follows the arc closely: any lag shows as the mech sliding up the frame
+		const float lift = std::max(0.0f, g.liftSmooth);
+		const float eyeH = kChaseEyeMeters * wupm;   // the walking rig; the whole rig (eye AND focus) rises by `lift`, so the mech keeps its walking screen position through a jump
+		rot.x = glm::degrees(std::atan2(eyeH, horiz)) - g.state.aimPitchDeg;
+		rot.z = std::sqrt(horiz * horiz + eyeH * eyeH);
+		g.lastFormulaRise = rot.z * std::sin(glm::radians(rot.x));
+		if (lift > 0.5f) rot.x = glm::degrees(std::asin(std::clamp(std::sin(glm::radians(rot.x)) * g.floorRatio, -0.99f, 0.99f)));   // airborne the floor clamp is idle: raise the pitch by the same ratio so the mech keeps its walking screen position
+		focus.x += look.x * kChaseAheadMeters * wupm;
+		focus.y += look.y * kChaseAheadMeters * wupm;
+		if (g.shoulder) { focus.x += look.y * kShoulderMeters * g.shoulderSide * wupm; focus.y -= look.x * kShoulderMeters * g.shoulderSide * wupm; }
+		if (lift > 0.0f) { pinZ = land->getTerrainElevation(focus) + lift; pin = true; }
+	} else {
+		// First person: the eye is the cockpit node; the focus sits kCockpitRange in front of it along the view axis.
+		const glm::vec3 e = cockpitEye(g.mech);
+		const float p = glm::radians(g.state.aimPitchDeg);
+		rot.x = -g.state.aimPitchDeg;
+		rot.z = kCockpitRange;
+		focus.x = e.x + look.x * kCockpitRange * std::cos(p);
+		focus.y = e.y + look.y * kCockpitRange * std::cos(p);
+		pinZ = e.z + kCockpitRange * std::sin(p);
+		pin = true;
+	}
+	rot.y = g.camYaw;
+	cam.setPosition(focus, false);
+	if (pin) cam.overrideFocusZ(pinZ);
+	cam.setRotation(rot);
+	cam.freezeScriptedCameraForCapture();
+	{   // per-frame camera trace for the smoothness proof
+		static long s_frame = 0;
+		mc2::fmt::print_out("[PILOTCAM v1] f={} focus={:.4f},{:.4f},{:.4f} rot={:.4f},{:.4f},{:.4f} mech={:.4f},{:.4f} z_drawn={:.4f} z_sim={:.4f} z_eye={:.4f} lift={:.4f} jump={}\n", ++s_frame, focus.x, focus.y, focus.z, rot.x, rot.y, rot.z, mp.x, mp.y, mp.z, g.mech->getPosition().z, cockpitEye(g.mech).z, g.liftSmooth, (g.mech->getAppearance() && g.mech->getAppearance()->isInJump()) ? 1 : 0);
+	}
+}
+
+// Screen-space pilot HUD (ImGui foreground list): reticle with a cannot-bear state, target bracket + range, speed/throttle, heat, armour.
+void drawHud(GameTacMap* radarSource) {
+	validateSession();
+	if (enabled() && !g.mech && ImGui::GetCurrentContext()) {   // pilot mode took: say so until a mech is possessed (first minute of the session)
+		static double s_first = -1.0;
+		if (s_first < 0.0) s_first = ImGui::GetTime();
+		if (ImGui::GetTime() - s_first < 60.0 || g.noMechUntil > g.tick) {
+			const ImGuiViewport* v = ImGui::GetMainViewport();
+			const float fz = 18.0f * v->Size.y / 1080.0f;
+			const char* msg = (g.noMechUntil > g.tick) ? "No mech to pilot" : "Pilot mode on: select a mech and press F8";
+			const ImVec2 sz = ImGui::GetFont()->CalcTextSizeA(fz, 1e9f, 0.0f, msg);
+			const ImVec2 p(v->Pos.x + (v->Size.x - sz.x) * 0.5f, v->Pos.y + v->Size.y * 0.08f);
+			ImDrawList* nd = ImGui::GetForegroundDrawList();
+			nd->AddText(ImGui::GetFont(), fz, ImVec2(p.x + 1, p.y + 1), IM_COL32(0, 0, 0, 200), msg);
+			nd->AddText(ImGui::GetFont(), fz, p, IM_COL32(120, 255, 140, 240), msg);
+		}
+	}
+	if (!enabled() || !g.mech || g.view == View::Tactical || !ImGui::GetCurrentContext() || !eye) return;
+	ImDrawList* dl = ImGui::GetForegroundDrawList();
+	const ImGuiViewport* vp = ImGui::GetMainViewport();
+	const float W = vp->Size.x, H = vp->Size.y;
+	const float sx = W / static_cast<float>(std::max<long>(Environment.screenWidth, 1)), sy = H / static_cast<float>(std::max<long>(Environment.screenHeight, 1));
+	// Every HUD rectangle is laid out in the part of the window the player can see (the window clipped to its display), like the video panel.
+	float visL = 0.0f, visT = 0.0f, visR = 1.0f, visB = 1.0f;
+	gos_GetVisibleRectFractions(&visL, &visT, &visR, &visB);
+	const ImVec2 org(vp->Pos.x + visL * W, vp->Pos.y + visT * H);
+	const float Wv = std::max(1.0f, (visR - visL) * W), Hv = std::max(1.0f, (visB - visT) * H);
+	const float u = Hv / 1080.0f;   // HUD scale: authored at 1080p
+	const ImU32 ok = IM_COL32(90, 255, 120, 235), bad = IM_COL32(255, 70, 60, 235), shadow = IM_COL32(0, 0, 0, 170);
+	const ImU32 col = g.aimBears ? ok : bad;
+	const float fs = 15.0f * u;   // text size scales with the window height like the rest of the HUD (the default font is 13 px)
+	auto text = [&](ImVec2 p, ImU32 cc, const char* s) { dl->AddText(ImGui::GetFont(), fs, ImVec2(p.x + 1, p.y + 1), shadow, s); dl->AddText(ImGui::GetFont(), fs, p, cc, s); };
+	auto toScreen = [&](glm::vec3 w, ImVec2& out) {
+		Stuff::Vector4D sc{};
+		if (!eye->projectZ(w, sc)) return false;
+		out = ImVec2(vp->Pos.x + sc.x * sx, vp->Pos.y + sc.y * sy);
+		return true;
+	};
+	if (g.mech && g.view == View::Chase) {   // proof trace: where the mech's cockpit node lands on screen (fractions of the window) and the eye the engine actually used
+		ImVec2 ms(0, 0);
+		auto* ap = g.mech->getAppearance();
+		const glm::vec3 n = ap ? ap->getNodeNamePosition("cockpit") : glm::vec3(0.0f);
+		const bool onScr = ap && toScreen(n, ms);
+		const glm::vec3 eyePos = eye->getCameraOrigin();
+		mc2::fmt::print_out("[PILOTCAM v1] screen mech_node_ok={} fx={:.3f} fy={:.3f} node_z={:.1f} eye_phys=({:.1f},{:.1f},{:.1f}) shiftZ={:.1f} jump={}\n", onScr ? 1 : 0, (ms.x - vp->Pos.x) / W, (ms.y - vp->Pos.y) / H, n.z, eyePos.x, eyePos.y, eyePos.z, eye->getCameraShiftZ(), (ap && ap->isInJump()) ? 1 : 0);
+	}
+	// Reticle: where the shots go (the ray's impact point), so it sits on whatever the mech would hit.
+	ImVec2 c(vp->Pos.x + W * 0.5f, vp->Pos.y + H * 0.5f);
+	if (g.aimValid) toScreen(g.aimPoint, c);
+	if (mc2::gate::get<"MC2_DEV">() && userInput) {   // dev proof (F9 toggles): magenta cross = the raw pointer, yellow cross = screen centre (camera axis); reticle position is logged next to them
+		static bool s_on = false, s_prev = false;
+		const bool k = userInput->getKeyDown(KEY_F9);
+		if (k && !s_prev) s_on = !s_on;
+		s_prev = k;
+		if (s_on) {
+			const ImVec2 m(vp->Pos.x + userInput->normMouseX() * W, vp->Pos.y + userInput->normMouseY() * H);
+			const ImVec2 ctr(vp->Pos.x + W * 0.5f, vp->Pos.y + H * 0.5f);
+			auto cross = [&](ImVec2 p, ImU32 cc) { dl->AddLine(ImVec2(p.x - 18, p.y), ImVec2(p.x + 18, p.y), cc, 2.0f); dl->AddLine(ImVec2(p.x, p.y - 18), ImVec2(p.x, p.y + 18), cc, 2.0f); };
+			cross(m, IM_COL32(255, 0, 255, 255));
+			cross(ctr, IM_COL32(255, 255, 0, 255));
+			static long s_n = 0;
+			if (++s_n % 20 == 0)
+				mc2::fmt::print_out("[PILOT v1] event=reticle_dbg view={} W={:.0f} H={:.0f} ret={:.1f},{:.1f} mouse={:.1f},{:.1f} axis={:.1f},{:.1f} aimValid={} aimM={:.1f}\n", static_cast<int>(g.view), W, H, c.x - vp->Pos.x, c.y - vp->Pos.y, m.x - vp->Pos.x, m.y - vp->Pos.y, ctr.x - vp->Pos.x, ctr.y - vp->Pos.y, g.aimValid ? 1 : 0, g.aimMeters);
+		}
+	}
+	const float r = 14.0f * u, gap = 5.0f * u, arm = 12.0f * u;
+	auto line2 = [&](ImVec2 a, ImVec2 b, ImU32 cc, float th) { dl->AddLine(ImVec2(a.x + 1, a.y + 1), ImVec2(b.x + 1, b.y + 1), shadow, th + 1.0f); dl->AddLine(a, b, cc, th); };
+	dl->AddCircle(ImVec2(c.x + 1, c.y + 1), r, shadow, 28, 3.0f * u);
+	dl->AddCircle(c, r, col, 28, 2.0f * u);
+	line2({c.x - r - arm, c.y}, {c.x - r + gap * 0.0f, c.y}, col, 2.0f * u);
+	line2({c.x + r, c.y}, {c.x + r + arm, c.y}, col, 2.0f * u);
+	line2({c.x, c.y + r}, {c.x, c.y + r + arm}, col, 2.0f * u);
+	if (g.mlock.locked) {   // missile lock held: a solid outer ring and a LOCK tag
+		const ImU32 lk = IM_COL32(255, 70, 60, 250);
+		dl->AddCircle(c, r + 8.0f * u, lk, 32, 3.0f * u);
+		text(ImVec2(c.x - 14.0f * u, c.y - r - 30.0f * u), lk, "LOCK");
+	} else if (g.mlock.dwell > 0) {   // acquiring: an arc that closes over the 0.5 s dwell
+		const float fr = std::clamp(static_cast<float>(g.mlock.dwell) / static_cast<float>(kLockDwellTicks), 0.0f, 1.0f);
+		dl->PathArcTo(c, r + 8.0f * u, -1.5707963f, -1.5707963f + 6.2831853f * fr, 32);
+		dl->PathStroke(IM_COL32(255, 190, 60, 240), 0, 3.0f * u);
+	}
+	if (g.tick - g.noLockTick < 20) text(ImVec2(c.x - 30.0f * u, c.y + r + arm + 20.0f * u), IM_COL32(255, 190, 60, 240), "NO LOCK");
+	if (!g.aimBears) {   // cannot bear: a slash across the ring and a label
+		line2({c.x - r * 0.7f, c.y - r * 0.7f}, {c.x + r * 0.7f, c.y + r * 0.7f}, bad, 3.0f * u);
+		text(ImVec2(c.x - 44.0f * u, c.y + r + arm + 4.0f * u), bad, g.shutdown ? "SHUTDOWN" : "CANNOT BEAR");
+	}
+	{   // range ticks round the ring, and a ready pip per weapon group (lit = every member recycled and working, amber = recycling, dim = empty group)
+		for (int k = 0; k < 12; ++k) {
+			const float an = k * 0.5235988f, c0 = std::cos(an), s0 = std::sin(an), len = (k % 3 == 0) ? 7.0f : 4.0f;
+			dl->AddLine(ImVec2(c.x + c0 * (r + 2.0f * u), c.y + s0 * (r + 2.0f * u)), ImVec2(c.x + c0 * (r + 2.0f * u + len * u), c.y + s0 * (r + 2.0f * u + len * u)), col, 1.5f * u);
+		}
+		for (int q = 0; q < kNumGroups; ++q) {
+			int members = 0, ready = 0;
+			for (int i = 0; i < g.groups.n; ++i) {
+				if (!(g.groups.mask[i] & (1u << q))) continue;
+				++members;
+				const long w = g.mech->numOther + i;
+				if (g.mech->inventory[w].disabled || !g.mech->inventory[w].health) continue;
+				if (g.mech->inventory[w].readyTime - scenarioTime <= 0.0f) ++ready;
+			}
+			const ImU32 pc = members == 0 ? IM_COL32(60, 70, 62, 160) : ready == members ? IM_COL32(90, 240, 120, 245) : IM_COL32(240, 170, 50, 235);
+			const ImVec2 p0(c.x + r + arm + 10.0f * u, c.y - 22.0f * u + q * 12.0f * u);
+			dl->AddRectFilled(p0, ImVec2(p0.x + 9.0f * u, p0.y + 9.0f * u), pc);
+			dl->AddRect(p0, ImVec2(p0.x + 9.0f * u, p0.y + 9.0f * u), IM_COL32(0, 0, 0, 220), 0.0f, 0, 1.0f * u);
+		}
+	}
+	{   // torso-vs-legs indicator: the legs point up, the torso needle swings by the twist angle (limit ticks at the chassis limit)
+		const ImVec2 ic(org.x + Wv * 0.5f, org.y + Hv - 300.0f * u);   // above the radar slot
+		const float ir = 38.0f * u, lim = glm::radians(g.torsoLimitDeg), tw = glm::radians(g.state.torsoDeg);
+		dl->AddCircleFilled(ic, ir + 3.0f * u, IM_COL32(0, 0, 0, 120), 28);
+		dl->AddCircle(ic, ir, IM_COL32(120, 160, 130, 200), 28, 1.5f * u);
+		line2({ic.x, ic.y + ir * 0.35f}, {ic.x, ic.y - ir}, IM_COL32(120, 190, 255, 230), 3.0f * u);   // legs heading
+		for (int sgn = -1; sgn <= 1; sgn += 2) line2({ic.x + std::sin(sgn * lim) * ir * 0.8f, ic.y - std::cos(sgn * lim) * ir * 0.8f}, {ic.x + std::sin(sgn * lim) * ir, ic.y - std::cos(sgn * lim) * ir}, IM_COL32(255, 200, 60, 220), 2.0f * u);
+		line2(ic, {ic.x + std::sin(-tw) * ir * 0.9f, ic.y - std::cos(-tw) * ir * 0.9f}, col, 2.5f * u);   // torso heading (twist left = needle left)
+		char tb[24]; std::snprintf(tb, sizeof(tb), "TORSO %+.0f", g.state.torsoDeg);
+		text(ImVec2(ic.x - 34.0f * u, ic.y + ir + 6.0f * u), IM_COL32(200, 235, 205, 235), tb);
+	}
+	if (g.torsoLimitDeg > 1.0f && std::fabs(g.state.torsoDeg) >= g.torsoLimitDeg - 1.0f)
+		text(ImVec2(c.x - 44.0f * u, c.y - r - arm - 24.0f * u), IM_COL32(255, 200, 60, 240), "TWIST LIMIT");
+	// World-space brackets: the locked target (red, with a LOCK tag) and what the reticle ray strikes (yellow).
+	auto bracketOf = [&](GameObjectPtr o, ImU32 tc, const char* tag, float meters) {
+		const glm::vec3 tp = o->getPosition();
+		ImVec2 foot, head;
+		glm::vec3 hp = tp; hp.z += 2.0f * kMechSphereMeters * worldUnitsPerMeter * 0.85f;
+		if (!toScreen(tp, foot) || !toScreen(hp, head)) return;
+		const float hh = std::max(std::fabs(foot.y - head.y), 18.0f * u), hw = hh * 0.55f, cx = foot.x, top = std::min(foot.y, head.y), bot = top + hh, k = hh * 0.22f;
+		auto corner = [&](float x, float y, float dx, float dy) { line2({x, y}, {x + dx * k, y}, tc, 2.0f * u); line2({x, y}, {x, y + dy * k}, tc, 2.0f * u); };
+		corner(cx - hw, top, 1, 1); corner(cx + hw, top, -1, 1); corner(cx - hw, bot, 1, -1); corner(cx + hw, bot, -1, -1);
+		char buf[96];
+		std::snprintf(buf, sizeof(buf), "%s%s  %.0f m", tag, o->getName() ? o->getName() : "TARGET", meters);
+		text(ImVec2(cx - hw, bot + 4.0f * u), tc, buf);
+	};
+	if (g.lockTarget) bracketOf(g.lockTarget, IM_COL32(255, 70, 60, 245), "LOCK ", g.lockMeters);
+	if (radarSource) {   // bottom-centre radar: the tactical map rotated heading-up with a view cone (the torso heading is up, the cone is the aim arc)
+		const HudRect& rr = makeHudLayout(Wv, Hv).radar;
+		radarSource->drawPilotRadar(dl, org.x + rr.x, org.y + rr.y, rr.w, g.mech->getPosition(), torsoHeading(g.mech), 600.0f, 35.0f);
+	}
+	{   // top-right target panel
+		const HudLayout L = makeHudLayout(Wv, Hv);
+		HudLayout Lp = L;
+		Lp.targetInfo.x += org.x; Lp.targetInfo.y += org.y;
+		GameObjectPtr shown = g.lockTarget ? g.lockTarget : g.aimTarget;
+		HudLayout Lo = L; Lo.ownDoll.x += org.x; Lo.ownDoll.y += org.y;
+		drawOwnPanel(dl, Lo, g.mech, fs, shadow);
+		HudLayout Lr = L; Lr.roster.x += org.x; Lr.roster.y += org.y;
+		drawRoster(dl, Lr, g.mech, fs, shadow);
+		HudLayout Lc = L; Lc.compass.x += org.x; Lc.compass.y += org.y;
+		drawCompass(dl, Lc, g.mech, torsoHeading(g.mech), g.lockTarget, fs, shadow);
+		drawTargetPanel(dl, Lp, shown, g.lockTarget ? g.lockMeters : g.aimMeters, g.lockTarget != nullptr, fs, shadow);
+	}
+	if (g.aimTarget && g.aimTarget != g.lockTarget) bracketOf(g.aimTarget, IM_COL32(255, 200, 60, 240), "", g.aimMeters);
+	else if (g.aimTarget) {
+	} else if (g.aimValid) {
+		char buf[32];
+		std::snprintf(buf, sizeof(buf), "%.0f m", g.aimMeters);
+		text(ImVec2(c.x + 50.0f * u, c.y + 27.0f * u), IM_COL32(150, 255, 170, 230), buf);   // below-right of the group pips (which end at c.x + 45u, c.y + 23u), clear of the ring and the NO LOCK / CANNOT BEAR labels
+	}
+	// Readouts, bottom-left: speed, throttle bar, heat bar, armour.
+	const float bw = 250.0f * u, bh = 20.0f * u, bx = org.x + Wv * 0.5f - bw - 150.0f * u, by = org.y + Hv - 110.0f * u;   // speed block: left of the (future) bottom-centre radar, as in the owner's layout reference
+	const float hx = org.x + Wv * 0.5f + 150.0f * u;   // heat / armour block: right of it
+	float barX = bx;
+	auto bar = [&](float y, float frac, ImU32 cc, const char* label, const char* val) {
+		dl->AddRectFilled(ImVec2(barX - 2, y - 2), ImVec2(barX + bw + 2, y + bh + 2), IM_COL32(0, 0, 0, 150));
+		dl->AddRectFilled(ImVec2(barX, y), ImVec2(barX + bw * std::clamp(frac, 0.0f, 1.0f), y + bh), cc);
+		text(ImVec2(barX + 6.0f * u, y + 2.0f * u), IM_COL32(255, 255, 255, 245), label);
+		text(ImVec2(barX + bw - 96.0f * u, y + 2.0f * u), IM_COL32(255, 255, 255, 245), val);
+	};
+	char val[48];
+	const float spd = actualMps(g.mech, 1.0f / 30.0f);   // m/s (the sim runs at 30 Hz)
+	std::snprintf(val, sizeof(val), "%.0f km/h", mpsToKph(spd));
+	if (g.blocked) text(ImVec2(bx + bw + 12.0f * u, by + 2.0f * u), IM_COL32(255, 90, 60, 250), "BLOCKED");
+	bar(by, std::fabs(g.state.throttle), IM_COL32(60, 180, 255, 210), g.state.throttle < 0.0f ? "REVERSE" : "THROTTLE", val);
+	{   // target speed the throttle asks for, and the top speed tick on the bar
+		// The appearance's velocity of a gesture ramps with the animation frame (zero while standing), so the top speeds come from the type's end velocities.
+		const float runMps = gestureTopSpeed(g.mech, GestureRun, g.mech->calcMaxSpeed());
+		const float walkMps = gestureTopSpeed(g.mech, GestureWalk, runMps);
+		const float tgt = targetSpeedMps(g.state.throttle, g.mech->canRun(), walkMps, runMps);
+		char tv[64];
+		std::snprintf(tv, sizeof(tv), "TARGET %.0f   MAX %.0f km/h", mpsToKph(tgt), mpsToKph(runMps));
+		text(ImVec2(bx + 6.0f * u, by - 20.0f * u), IM_COL32(170, 220, 255, 235), tv);
+	}
+	const int cap = g.mech->heatState.capacity > 0 ? g.mech->heatState.capacity : mc2::heat::capacityMilli(30, 0);
+	const float hf = static_cast<float>(g.heatMilli) / static_cast<float>(cap);
+	std::snprintf(val, sizeof(val), "%.0f%%", hf * 100.0f);
+	barX = hx;
+	bar(by, hf, hf > 0.8f ? IM_COL32(255, 80, 50, 220) : IM_COL32(255, 170, 40, 210), g.shutdown ? "HEAT  SHUTDOWN" : "HEAT", val);
+	float armor = 0.0f, armorMax = 0.0f;
+	for (int i = 0; i < NUM_MECH_ARMOR_LOCATIONS; ++i) { armor += g.mech->armor[i].curArmor; armorMax += g.mech->armor[i].maxArmor; }
+	std::snprintf(val, sizeof(val), "%.0f%%", armorMax > 0.0f ? 100.0f * armor / armorMax : 0.0f);
+	bar(by + 30.0f * u, armorMax > 0.0f ? armor / armorMax : 0.0f, IM_COL32(120, 220, 120, 200), "ARMOR", val);
+	if (!g.shutdown && hf > 0.8f) text(ImVec2(hx, by - 20.0f * u), IM_COL32(255, 80, 50, 240), "HEAT WARNING");
+	{   // Jump jets: the sim has no fuel or recharge model (a hop is allowed whenever the mech can jump and is not already in the air), so the gauge shows availability only.
+		const bool jets = g.mech->canJump(), air = g.mech->inJump;
+		text(ImVec2(bx + 90.0f * u, by + 30.0f * u), !jets ? IM_COL32(120, 130, 120, 200) : air ? IM_COL32(240, 170, 50, 240) : IM_COL32(90, 240, 120, 240), !jets ? "JUMP  NO JETS" : air ? "JUMP  IN FLIGHT" : "JUMP  READY  (J)");
+	}
+	const char* vn = g.view == View::Cockpit ? "COCKPIT" : "CHASE";
+	text(ImVec2(bx, by + 30.0f * u), IM_COL32(150, 255, 170, 230), vn);
+	// Weapon list, right side: per weapon the group marks (1-4, C = chain), name, ammo, recycle bar, and whether it reaches the reticle point.
+	{
+		const int nw = g.groups.n;
+		const float rowH = fs + 6.0f * u, pw = 400.0f * u, ph = rowH * (nw + 1) + 10.0f * u;
+		const float wx = org.x + Wv - pw - std::max(40.0f * u, 0.025f * Wv), wy = org.y + Hv - 40.0f * u - ph;   // bottom right, as in the owner's layout reference
+		dl->AddRectFilled(ImVec2(wx - 8.0f * u, wy - 6.0f * u), ImVec2(wx + pw + 8.0f * u, wy + ph), IM_COL32(0, 0, 0, 140));
+		text(ImVec2(wx, wy - rowH - 8.0f * u), IM_COL32(255, 215, 90, 235), aimAssistTag(g.assistMode));
+		char hdr[64];
+		std::snprintf(hdr, sizeof(hdr), "AMMO  RANGE  WEAPON        COOLDOWN   GROUP   chain:%s%s%s%s", (g.groups.chain & 1) ? "1 " : "", (g.groups.chain & 2) ? "2 " : "", (g.groups.chain & 4) ? "3 " : "", (g.groups.chain & 8) ? "4" : "");
+		if (!g.groups.chain) std::snprintf(hdr, sizeof(hdr), "AMMO  RANGE  WEAPON        COOLDOWN   GROUP");
+		text(ImVec2(wx, wy), IM_COL32(150, 255, 170, 230), hdr);
+		for (int i = 0; i < nw; ++i) {
+			const long w = g.mech->numOther + i;
+			const float y = wy + rowH * (i + 1);
+			const bool hl = i == g.groups.highlight;
+			if (hl) dl->AddRectFilled(ImVec2(wx - 4.0f * u, y - 1.0f * u), ImVec2(wx + pw + 4.0f * u, y + rowH - 3.0f * u), IM_COL32(60, 110, 70, 150));
+			char marks[8];
+			for (int q = 0; q < kNumGroups; ++q) marks[q] = (g.groups.mask[i] & (1u << q)) ? static_cast<char>('1' + q) : '.';
+			marks[kNumGroups] = 0;
+			MasterComponent& mc = MasterComponent::masterList[g.mech->inventory[w].masterID];
+			const bool dead = g.mech->inventory[w].disabled || !g.mech->inventory[w].health;
+			const bool reach = g.aimValid && g.mech->weaponInRange(w, g.aimMeters, MapCellDiagonal);
+			const float rt = mc.getWeaponRecycleTime() > 0.0f ? mc.getWeaponRecycleTime() : 1.0f;
+			const float left = g.mech->inventory[w].readyTime - scenarioTime;
+			const float ready = dead ? 0.0f : left <= 0.0f ? 1.0f : std::clamp(1.0f - left / rt, 0.0f, 1.0f);
+			const long shots = g.mech->getWeaponShots(w);
+			char ammo[16];
+			if (shots >= 0 && shots < 9999) std::snprintf(ammo, sizeof(ammo), "%ld", shots); else std::snprintf(ammo, sizeof(ammo), "--");
+			const ImU32 tc = dead ? IM_COL32(150, 90, 90, 220) : reach ? IM_COL32(210, 255, 215, 240) : IM_COL32(200, 160, 120, 220);
+			{   // group matrix: cells 1-4, a member's cell is lit
+				for (int q = 0; q < kNumGroups; ++q) {
+					const float cx = wx + 322.0f * u + q * 18.0f * u;
+					const bool in = (g.groups.mask[i] & (1u << q)) != 0;
+					dl->AddRectFilled(ImVec2(cx, y + 2.0f * u), ImVec2(cx + 15.0f * u, y + rowH - 5.0f * u), in ? IM_COL32(230, 200, 70, 230) : IM_COL32(0, 0, 0, 140));
+					char dg[2] = {static_cast<char>('1' + q), 0};
+					text(ImVec2(cx + 3.0f * u, y), in ? IM_COL32(20, 20, 20, 255) : IM_COL32(150, 170, 150, 200), dg);
+				}
+			}
+			char nm[24];
+			std::snprintf(nm, sizeof(nm), "%.14s", mc.getName());
+			text(ImVec2(wx + 100.0f * u, y), tc, nm);
+			text(ImVec2(wx, y), tc, ammo);
+			{ char rg[16]; std::snprintf(rg, sizeof(rg), "%d", static_cast<int>(WeaponRanges[mc.getWeaponRange()][1])); text(ImVec2(wx + 50.0f * u, y), tc, rg); }
+			const float bx0 = wx + 224.0f * u, bw0 = 70.0f * u;
+			dl->AddRectFilled(ImVec2(bx0, y + 3.0f * u), ImVec2(bx0 + bw0, y + rowH - 6.0f * u), IM_COL32(0, 0, 0, 160));
+			dl->AddRectFilled(ImVec2(bx0, y + 3.0f * u), ImVec2(bx0 + bw0 * ready, y + rowH - 6.0f * u), ready >= 1.0f ? IM_COL32(90, 230, 120, 220) : IM_COL32(240, 190, 60, 220));
+			if (!dead && !g.mlock.locked && lockRequired(g.mech, w)) {   // LRM / Streak: dimmed until the reticle has a lock
+				dl->AddRectFilled(ImVec2(wx - 4.0f * u, y - 1.0f * u), ImVec2(wx + pw + 4.0f * u, y + rowH - 3.0f * u), IM_COL32(0, 0, 0, 120));
+				text(ImVec2(wx + 150.0f * u, y), IM_COL32(255, 190, 60, 240), "NO LOCK");
+			}
+			if (!reach && !dead) text(ImVec2(wx - 14.0f * u, y), IM_COL32(255, 120, 90, 230), "X");   // X = reticle point out of range
+		}
+	}
+	// Control hints, bottom-right: the whole list for the first 25 s of a possession, then one reminder line.
+	// Compact list: one key per line in a small font, at the left edge under the lance roster, never wider than 22% of the screen. It shows for
+	// 20 s after possessing and until H is pressed again (H toggles); never over the centre of the screen.
+	const bool full = g.tick < g.hintsUntil;
+	if (full) {
+		const bool jets = g.mech->canJump();
+		const char* lines[24]; int n = 0;
+		lines[n++] = "W / S   throttle";       lines[n++] = "A / D   turn legs";      lines[n++] = "Mouse   aim, twist";
+		lines[n++] = "Q / E   twist torso";    lines[n++] = "C   centre torso";       lines[n++] = "X   full stop";
+		lines[n++] = "Num 0-9   set throttle"; lines[n++] = "T R Y U   lock target";  lines[n++] = "LMB RMB MMB G   groups";
+		lines[n++] = "[ ]   pick weapon";      lines[n++] = "1-4   in/out of group"; lines[n++] = "F   alpha strike";
+		lines[n++] = "F1-F4   follow move atk hold";
+		lines[n++] = "Tab   next mech";        lines[n++] = "F7   view";   lines[n++] = "Z   swap shoulder";              lines[n++] = "F8   release";
+		if (jets) lines[n++] = "Space   jump jets";
+		lines[n++] = "P   hide hints";
+		const float maxW = std::max(40.0f * u, Wv * 0.22f - 20.0f * u);
+		float fh = fs * 0.78f, tw = 0.0f;
+		for (int pass = 0; pass < 4; ++pass) {
+			tw = 0.0f;
+			for (int i = 0; i < n; ++i) tw = std::max(tw, ImGui::GetFont()->CalcTextSizeA(fh, 1.0e6f, 0.0f, lines[i]).x);
+			if (tw <= maxW) break;
+			fh *= maxW / tw * 0.98f;
+		}
+		const HudRect rost = makeHudLayout(Wv, Hv).roster;
+		const float lh = fh + 2.0f * u, px = org.x + rost.x + 8.0f * u, py = org.y + rost.y + rost.h + 14.0f * u;
+		dl->AddRectFilled(ImVec2(px - 8.0f * u, py - 6.0f * u), ImVec2(px + tw + 8.0f * u, py + lh * n + 4.0f * u), IM_COL32(0, 0, 0, 120));
+		for (int i = 0; i < n; ++i) {
+			dl->AddText(ImGui::GetFont(), fh, ImVec2(px + 1, py + lh * i + 1), shadow, lines[i]);
+			dl->AddText(ImGui::GetFont(), fh, ImVec2(px, py + lh * i), IM_COL32(200, 235, 205, 235), lines[i]);
+		}
+	}
+}
+
+}  // namespace mc2::pilot
