@@ -329,6 +329,14 @@ MechRunPC resolve_run(MechIsland* s, const Mc2MechDrawRun& run, uint32_t par) {
     };
     const auto albedo = resolve(run.slot0Tex), ao = resolve(run.aoTex), normal = resolve(run.normalTex);
     if (run.slot0Tex) s->materialReady = true;
+    if (run.slot0Tex) {
+        static uint64_t bmSeen[8192]; static unsigned bmN = 0;
+        bool bmNew = true;
+        for (unsigned bmI = 0; bmI < bmN && bmI < 8192; ++bmI) if (bmSeen[bmI] == run.slot0Tex) { bmNew = false; break; }
+        if (bmNew) { if (bmN < 8192) bmSeen[bmN++] = run.slot0Tex;
+            std::fprintf(stderr, "[BMTMP] island f=%llu id=%llu albedoSlot=%u aoSlot=%u normalSlot=%u ready=%d\n",
+                static_cast<unsigned long long>(ctx.tracker().frameNo()), static_cast<unsigned long long>(run.slot0Tex), albedo, ao, normal, s->materialReady ? 1 : 0); }
+    }
     return {run.materialFlags, 0, 0, albedo | (ao << 16), normal};
 }
 

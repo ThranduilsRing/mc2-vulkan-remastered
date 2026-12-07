@@ -491,7 +491,7 @@ static void bmTmpRun(uint32_t slot, DWORD handle, uint64_t id) {
     auto& prev = last[slot];
     if (prev.first != handle || prev.second != id) {
         prev = {handle, id};
-        fprintf(stderr, "[BMTMP] run slot=%u gos=%u id=%llu\n", static_cast<unsigned>(slot), static_cast<unsigned>(handle), static_cast<unsigned long long>(id));
+        fprintf(stderr, "[BMTMP] run f=%u slot=%u gos=%u id=%llu\n", static_cast<unsigned>(g_mc2FrameCounter.load(std::memory_order_relaxed)), static_cast<unsigned>(slot), static_cast<unsigned>(handle), static_cast<unsigned long long>(id));
     }
 }
 
