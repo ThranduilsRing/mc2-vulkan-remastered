@@ -1,0 +1,15 @@
+spawn clone 2993 -1938 0 0 pmp_dagger
+spawn clone 3063 -1938 0 0 pmp_dagger
+spawn clone 3133 -1938 0 0 pmp_dagger
+spawn clone 3203 -1938 0 0 pmp_dagger
+spawn clone 3273 -1938 0 0 pmp_dagger
+spawn clone 3343 -1938 0 0 pmp_dagger
+spawn clone 2993 -1868 0 0 pmp_dagger
+spawn clone 3063 -1868 0 0 pmp_dagger
+spawn clone 3133 -1868 0 0 pmp_dagger
+spawn clone 3203 -1868 0 0 pmp_dagger
+spawn clone 3273 -1868 0 0 pmp_dagger
+spawn clone 3343 -1868 0 0 pmp_dagger
+select all
+order powerup
+bench_attack

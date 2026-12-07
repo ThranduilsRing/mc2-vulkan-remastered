@@ -6,10 +6,73 @@
 #include "../RenderCore/axis_convert.h"
 #include "cmponent.h"
 #include "../GameOS/gameos/beam_lights.h"
+#include "../GameOS/gameos/beam_vfx.h"
+#include "../GameOS/gameos/ppc_arcs.h"
+#include <array>
+#include <cstdio>
+#include <cstdlib>
+#include "../GameOS/gameos/gos_particle_bridge.h"
+#include "../GameOS/gameos/gos_mech_killswitch.h"   // gos_GetTerrainMVPMat4
+#include "../GameOS/gameos/gos_postprocess.h"      // getGosPostProcess
+#include "../GameOS/gameos/vulkan_vfx_island.h"
+#include "../Gates/render_options.h"
 #include "beam_clip.h"
 #include "missile_model.h"
 #include "../GameOS/gameos/gos_particle_bridge.h"
 #include "../mclib/terrain.h"
+#include "mc2fmt.h"
+#include "../mclib/particles/spec_library.h"
+#include <cstdlib>
+#include <unordered_set>
+#include <string>
+
+namespace {
+// Dev only (default off). MC2_BEAM_LOG=1 logs every drawn beam (owner, target, endpoints, attached effects and the spec tree of
+// the muzzle/hit effects). MC2_BEAM_FXMASK skips effect draws to attribute a streak: bit0 muzzle, bit1 beam effect, bit2 hit.
+bool beamLogOn() { static const bool on = std::getenv("MC2_BEAM_LOG") != nullptr; return on; }
+unsigned beamFxMask() { static const unsigned m = [] { const char* e = std::getenv("MC2_BEAM_FXMASK"); return e ? static_cast<unsigned>(std::atoi(e)) : 0u; }(); return m; }
+const char* specName(gosFX::Effect::Specification* spec) { const char* n = spec ? static_cast<const char*>(spec->m_name) : nullptr; return n ? n : "?"; }
+void dumpSpec(gosFX::Effect::Specification* spec, int depth)
+{
+	if (!spec || depth > 3) return;
+	const std::string pad(static_cast<size_t>(depth) * 2, ' ');
+	mc2::fmt::print_err("[BEAMLOG]  {}spec '{}' class={} events={}\n", pad, specName(spec), static_cast<int>(spec->GetClassID()), spec->m_events.size());
+	for (const auto& ev : spec->m_events)
+	{
+		auto* child = mc2::particles::SpecLibrary::Instance()->At(ev->m_effectID);
+		const glm::mat4& m = ev->m_localToParent;
+		mc2::fmt::print_err("[BEAMLOG]  {}  event t={:.3f} flags={:#x} -> '{}' class={} offset=({:.2f},{:.2f},{:.2f}) xAxis=({:.2f},{:.2f},{:.2f})\n", pad,
+			ev->m_time, ev->m_flags, specName(child), child ? static_cast<int>(child->GetClassID()) : -1, m[3][0], m[3][1], m[3][2], m[0][0], m[0][1], m[0][2]);
+		dumpSpec(child, depth + 1);
+	}
+}
+void logBeamPacket(GameObjectWatchID ownerWID, GameObjectWatchID targetWID, int masterId, const mc2::render_view::FxPacket& v, gosFX::Effect* const fx[5])
+{
+	static const char* const label[5] = {"beamFx", "muzzleFx", "hitFx", "missFx", "waterMissFx"};
+	static std::unordered_set<std::string> dumped;
+	GameObjectPtr owner = ObjectManager->getByWatchID(ownerWID);
+	GameObjectPtr target = ObjectManager->getByWatchID(targetWID);
+	const glm::vec3 op = owner ? owner->getPosition() : glm::vec3(0.0f);
+	const glm::vec3 tp = target ? target->getPosition() : glm::vec3(0.0f);
+	mc2::fmt::print_err("[BEAMLOG] beam owner='{}' ownerRot={:.1f} ownerPos=({:.1f},{:.1f},{:.1f}) target='{}' targetPos=({:.1f},{:.1f},{:.1f}) heading={:.1f}\n",
+		owner && owner->getName() ? owner->getName() : "?", owner ? owner->getRotation() : 0.0f, op.x, op.y, op.z,
+		target && target->getName() ? target->getName() : "(none)", tp.x, tp.y, tp.z, v.value[0]);
+	mc2::fmt::print_err("[BEAMLOG]   start=({:.1f},{:.1f},{:.1f}) tip=({:.1f},{:.1f},{:.1f}) hotSpot=({:.1f},{:.1f},{:.1f}) rawTarget=({:.1f},{:.1f},{:.1f}) hit={} masterId={} unitLength={:.2f} uvRepeat={:.2f} halfWidth={:.3f}\n",
+		v.position.x, v.position.y, v.position.z, v.aux[0].x, v.aux[0].y, v.aux[0].z, v.aux[1].x, v.aux[1].y, v.aux[1].z, v.aux[2].x, v.aux[2].y, v.aux[2].z,
+		v.has(mc2::render_view::HitTarget) ? 1 : 0, masterId, static_cast<double>(v.bolt.unitLength), static_cast<double>(v.bolt.uvRepeat),
+		static_cast<double>(0.5f * glm::length(v.bolt.laserVertices[1] - v.bolt.laserVertices[0])));
+	for (int r = 0; r < 4; r++)
+		mc2::fmt::print_err("[BEAMLOG]   ribbonA[{}]=({:.1f},{:.1f},{:.1f}) ribbonB[{}]=({:.1f},{:.1f},{:.1f})\n", r, v.bolt.laserVertices[r].x, v.bolt.laserVertices[r].y, v.bolt.laserVertices[r].z,
+			r, v.bolt.laserSide[r].x, v.bolt.laserSide[r].y, v.bolt.laserSide[r].z);
+	for (int i = 0; i < 5; i++)
+	{
+		if (!fx[i]) continue;
+		auto* spec = fx[i]->GetSpecification();
+		mc2::fmt::print_err("[BEAMLOG]   {}='{}' live={}\n", label[i], specName(spec), v.has(mc2::render_view::EffectLive0 << i) ? 1 : 0);
+		if (dumped.insert(specName(spec)).second) dumpSpec(spec, 0);
+	}
+}
+}
 
 
 // VK-FIELD-VFX-2 (2026-07-11): under the field VK umbrella the DEFAULT bolt path
@@ -81,6 +144,7 @@ void WeaponBolt::extractFxPacket (mc2::render_view::RenderList& list)
 		view.bolt.laserVertices[i] = laserVertices[i];
 		view.bolt.laserSide[i] = laserSide[i];
 	}
+	view.bolt.ppcArcs = gpu_trail_kind == mc2::particles::GpuTrailKind::PpcBolt;
 	view.bolt.startUV = startUV;
 	view.bolt.uvRepeat = type->uvRepeat;
 	view.bolt.unitLength = type->unitLength;
@@ -91,6 +155,12 @@ void WeaponBolt::extractFxPacket (mc2::render_view::RenderList& list)
 	view.bolt.boltAlpha = type->boltAlpha;
 	view.bolt.edgeAlpha = type->edgeAlpha;
 	view.bolt.isBeam = type->isBeam;
+	if (type->isBeam)	// stock sprites draw as a procedural tube in the VFX island; mod sprites keep the classic textured ribbon
+	{
+		const unsigned profile = mc2::beam_vfx::profileForTexture(type->textureName.get());
+		view.bolt.beamPayload = profile ? mc2::beam_vfx::packPayload(profile, startUV, type->unitLength, type->uvRepeat,
+			mc2::beam_vfx::beamSeed(&laserVertices[0].x)) : 0u;
+	}
 	const int masterId = weaponShot.masterId;
 	view.bolt.energyLight = type->isBeam ||
 		(masterId >= 0 && masterId < MasterComponent::numComponents &&
@@ -123,6 +193,8 @@ void WeaponBolt::extractFxPacket (mc2::render_view::RenderList& list)
 			view.flags |= mc2::render_view::MissileModels;
 		}
 	}
+	if (type->isBeam && beamLogOn())
+		logBeamPacket(ownerWID, targetWID, masterId, view, fx);
 }
 
 void WeaponBolt::drawPacket (const mc2::render_view::FxPacket& view, const mc2::render_view::RenderList& list)
@@ -541,6 +613,34 @@ void WeaponBolt::drawPacket (const mc2::render_view::FxPacket& view, const mc2::
                 drawTriangle({a, b, d}, true);
             };
 
+			const bool procedural = rvType->beamPayload != 0 && mc2::options::current().proceduralBeams && mc2_vk_vfx_island_enabled();
+			if (procedural)
+			{
+				// Resolution-independent beam: the VFX island draws it at swapchain resolution, depth-tested, with the
+				// cross-section evaluated in vfx_particle.frag (see beam_vfx.h).
+				const auto rgb = [](uint32_t c, float* out) {
+					out[0] = ((c >> 16) & 255) / 255.0f; out[1] = ((c >> 8) & 255) / 255.0f; out[2] = (c & 255) / 255.0f; };
+				float edge[2][2][2][3], startRgb[3], endRgb[3];
+				const glm::vec3* ribbons[2] = {laserVertices, laserSide};
+				for (int r = 0; r < 2; ++r)
+					for (int e = 0; e < 4; ++e)	// ribbon[0],[1] = start edges, [2],[3] = end edges
+					{
+						const glm::vec3& p = ribbons[r][e];
+						float* out = edge[r][e / 2][e % 2];
+						out[0] = p.x; out[1] = p.y; out[2] = p.z;
+					}
+				rgb(rvType->midEdgeRGB, startRgb);
+				rgb(rvType->middleRGB, endRgb);
+				// One solid round tube: the beam's body (lumps, seams and gaps are shaded in vfx_particle.frag)
+				const float radius = 0.5f * glm::length(laserVertices[1] - laserVertices[0]) * mc2::beam_vfx::kTubeRadius;
+				static mc2::beam_vfx::Tube tube;
+				mc2::beam_vfx::buildTube(tube, edge, startRgb, endRgb, radius);
+				if (tube.numVerts)
+					gos_tube_ribbon_enqueue(&tube.position[0][0], &tube.color[0][0], &tube.uv[0][0], tube.numVerts, tube.index, tube.numIndices, 0,
+						mc2::beam_vfx::blendWord(rvType->beamPayload));
+			}
+			else
+			{
 			if (useImmediate)
 			{
 				gos_SetRenderState( gos_State_Texture, 0 );
@@ -600,9 +700,10 @@ void WeaponBolt::drawPacket (const mc2::render_view::FxPacket& view, const mc2::
             }
             drawBeam(laserVertices);
             drawBeam(laserSide);
+			}
 
 
-			if (gosEffect)
+			if (gosEffect && !(beamFxMask() & 2u))
 			{
 				glm::vec3 actualPosition;
 				glm::vec3 hotSpot = view.aux[1];
@@ -646,11 +747,36 @@ void WeaponBolt::drawPacket (const mc2::render_view::FxPacket& view, const mc2::
 			
  			drawInfo.m_parentToWorld = &localResult;
 	 
-			if (!MLRVertexLimitReached)
+			const bool ppcOwn = rvType->ppcArcs && mc2::options::current().proceduralBeams && mc2_vk_vfx_island_enabled();   // the procedural-beams option: the accepted tube replaces the stock tube trail
+			if (!MLRVertexLimitReached && !ppcOwn)
 				gosEffect->Draw(&drawInfo);
+
+			// Procedural PPC (ProceduralBeams option): blue-white HDR core and lightning arcs around the bolt, from its own head/tail (no history).
+			if (ppcOwn)
+			{
+				static mc2::ppc_arcs::Mesh mesh;
+				const float head[3] = {laserPosition.x, laserPosition.y, laserPosition.z};
+				const float tail[3] = {laserVertices[2].x, laserVertices[2].y, laserVertices[2].z};
+				const float rgb[3] = {((rvType->middleRGB >> 16) & 255) / 255.0f, ((rvType->middleRGB >> 8) & 255) / 255.0f, (rvType->middleRGB & 255) / 255.0f};
+				const float len = glm::length(laserPosition - laserVertices[2]);
+				// Dev tuning MC2_PPC_TUNE="coreW/arcRadius/arcW/trail" as fractions of the bolt length (defaults below).
+				static const std::array<float, 4> tune = [] {
+					std::array<float, 4> t = {0.10f, 0.065f, 0.05f, 2.0f};
+					if (const char* e = std::getenv("MC2_PPC_TUNE")) std::sscanf(e, "%f/%f/%f/%f", &t[0], &t[1], &t[2], &t[3]);
+					return t;
+				}();
+				mc2::ppc_arcs::buildCore(mesh, head, tail, tune[0] * len, tune[3] * len, rgb);
+				if (mesh.numVerts)
+					gos_tube_ribbon_enqueue(&mesh.position[0][0], &mesh.color[0][0], &mesh.uv[0][0], mesh.numVerts, mesh.index, mesh.numIndices, 0,
+						mc2::beam_vfx::blendWord(mc2::beam_vfx::packPayload(mc2::ppc_arcs::kProfileCore, 0.0f, 0.0f, 0.0f)));
+				mc2::ppc_arcs::buildArcs(mesh, head, tail, tune[1] * len, tune[3] * 1.1f * len, tune[2] * len, 0.3f * len, 1u, rgb);
+				if (mesh.numVerts)
+					gos_tube_ribbon_enqueue(&mesh.position[0][0], &mesh.color[0][0], &mesh.uv[0][0], mesh.numVerts, mesh.index, mesh.numIndices, 0,
+						mc2::beam_vfx::blendWord(mc2::beam_vfx::packPayload(mc2::ppc_arcs::kProfileArc, 0.0f, 0.0f, 0.0f)));
+			}
 		}
 		
-		if (muzzleEffect)
+		if (muzzleEffect && !(beamFxMask() & 1u))
 		{
 			glm::vec3 mPosition;
 			mc2ToRender(mPosition, position);
@@ -673,7 +799,7 @@ void WeaponBolt::drawPacket (const mc2::render_view::FxPacket& view, const mc2::
 				muzzleEffect->Draw(&drawInfo);
 		}
 
-		if (hitEffect && hitTarget && view.executed(2))
+		if (hitEffect && hitTarget && view.executed(2) && !(beamFxMask() & 4u))
 		{
 			glm::vec3 hotSpot = view.aux[1];
 

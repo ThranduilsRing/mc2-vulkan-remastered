@@ -1,0 +1,15 @@
+spawn 54 -900 2330 0 0 pmp_dagger
+spawn 630 -830 2330 0 0 pmp_dagger
+spawn 46 -760 2330 0 0 pmp_dagger
+spawn 46 -690 2330 0 0 pmp_dagger
+spawn 17 -620 2330 0 0 pmp_dagger
+spawn 877 -550 2330 0 0 pmp_dagger
+spawn clone -900 2400 0 0 pmp_dagger
+spawn clone -830 2400 0 0 pmp_dagger
+spawn clone -760 2400 0 0 pmp_dagger
+spawn clone -690 2400 0 0 pmp_dagger
+spawn clone -620 2400 0 0 pmp_dagger
+spawn clone -550 2400 0 0 pmp_dagger
+select all
+order powerup
+bench_attack
