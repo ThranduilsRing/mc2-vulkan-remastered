@@ -37,6 +37,23 @@ TEST_CASE("pilot target ops survive the journal row") {
 	CHECK(d->wops == t.wops);
 }
 
+TEST_CASE("pilot lance orders from journaled ops") {
+	CHECK(lanceOrderOf(0) == LanceOrder::None);
+	CHECK(lanceOrderOf(kOpLanceFollow) == LanceOrder::Follow);
+	CHECK(lanceOrderOf(kOpLanceMove) == LanceOrder::Move);
+	CHECK(lanceOrderOf(kOpLanceAttack) == LanceOrder::Attack);
+	CHECK(lanceOrderOf(kOpLanceFollow | kOpLanceHold) == LanceOrder::Hold);   // the later key wins
+	CHECK(lanceOrderOf(opToggleMember(1) | kOpTargetNext | kOpShoulderSwap) == LanceOrder::None);   // other ops never read as an order
+	CHECK((kLanceOpsMask & (kTargetOpsMask | kOpShoulderSwap)) == 0);
+	TickInput t; t.wops = kOpLanceMove | opToggleMember(2);
+	const auto d = decodeTick(encodeTick(t));
+	REQUIRE(d.has_value());
+	CHECK(lanceOrderOf(d->wops) == LanceOrder::Move);
+	CHECK(followDue(60, 15.0f));
+	CHECK_FALSE(followDue(59, 40.0f));    // too soon
+	CHECK_FALSE(followDue(300, 14.0f));   // the pilot has not moved
+}
+
 TEST_CASE("pilot doll level from armour and structure") {
 	CHECK(dollLevel(100, 100, 50, 50) == DollLevel::Full);
 	CHECK(dollLevel(60, 100, 50, 50) == DollLevel::Scratched);

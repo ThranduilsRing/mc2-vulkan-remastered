@@ -19,6 +19,30 @@ inline constexpr std::uint32_t kOpTargetClear = 1u << 20;
 inline constexpr std::uint32_t kOpShoulderSwap = 1u << 21;   // swap the over-the-shoulder side (journaled: the side moves the aim ray)
 inline constexpr std::uint32_t kTargetOpsMask = 0x1Fu << 16;
 
+// Lance orders from the cockpit (F1 follow me, F2 move to the reticle point, F3 attack the lock, F4 hold). Journaled with the weapon ops so a replay
+// reissues them on the same tick.
+inline constexpr std::uint32_t kOpLanceFollow = 1u << 22;
+inline constexpr std::uint32_t kOpLanceMove = 1u << 23;
+inline constexpr std::uint32_t kOpLanceAttack = 1u << 24;
+inline constexpr std::uint32_t kOpLanceHold = 1u << 25;
+inline constexpr std::uint32_t kLanceOpsMask = 0xFu << 22;
+enum class LanceOrder : std::uint8_t { None, Follow, Move, Attack, Hold };
+// The order the tick's ops ask for; with two keys in one tick the later key (F4 over F1) wins.
+inline LanceOrder lanceOrderOf(std::uint32_t ops) {
+	if (ops & kOpLanceHold) return LanceOrder::Hold;
+	if (ops & kOpLanceAttack) return LanceOrder::Attack;
+	if (ops & kOpLanceMove) return LanceOrder::Move;
+	if (ops & kOpLanceFollow) return LanceOrder::Follow;
+	return LanceOrder::None;
+}
+inline const char* lanceOrderTag(LanceOrder o) {
+	switch (o) { case LanceOrder::Follow: return "FOLLOW"; case LanceOrder::Move: return "MOVING"; case LanceOrder::Attack: return "ATTACK"; case LanceOrder::Hold: return "HOLD"; default: return ""; }
+}
+// Follow: the lance is re-sent to the pilot's position when kFollowReissueTicks have passed since the last send and the pilot has moved kFollowReissueMeters.
+inline constexpr int kFollowReissueTicks = 60;
+inline constexpr float kFollowReissueMeters = 15.0f;
+inline bool followDue(long ticksSince, float movedMeters) { return ticksSince >= kFollowReissueTicks && movedMeters >= kFollowReissueMeters; }
+
 // Piloted-fire aim assist (the "Pilot aim assist" option; the values are journaled as mode+1 in the tick row's flag bits 6-7, so a third
 // value fits). 0 Off = pure manual aim: only a ray that strikes a unit connects. 1 Lock assist = a shot whose ray strikes nothing goes
 // at the locked target with the stock to-hit roll. Values this build does not know act as Off.

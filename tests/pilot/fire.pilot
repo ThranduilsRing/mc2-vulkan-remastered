@@ -11,9 +11,9 @@ keydown X
 wait 3
 keyup X
 wait 60
-keydown SPACE
+keydown N
 wait 120
-keyup SPACE
+keyup N
 keydown V
 wait 60
 keyup V

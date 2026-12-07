@@ -19,9 +19,9 @@ move 430 290
 wait 1
 move 455 270
 wait 20
-keydown SPACE
+keydown N
 wait 45
-keyup SPACE
+keyup N
 keydown D
 wait 25
 keyup D
