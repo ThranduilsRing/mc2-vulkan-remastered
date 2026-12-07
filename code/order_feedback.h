@@ -11,7 +11,8 @@ inline float pilotBar(float wounds) { return 1.0f - std::clamp(wounds, 0.0f, kPi
 
 // Enhanced move marker timeline, in seconds since the order. It holds at least kMinHold, then until the ordered units stop
 // moving or kMaxHold, whichever comes first, and fades out over kFade instead of popping off.
-inline constexpr float kMoveMarkerMinHold = 1.0f;
+// kMinHold is the stock spinner's whole lifetime: units that arrive at once must not lose the marker sooner than in Classic.
+inline constexpr float kMoveMarkerMinHold = 2.0f;
 inline constexpr float kMoveMarkerMaxHold = 5.0f;
 inline constexpr float kMoveMarkerFade = 0.6f;
 
