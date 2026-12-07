@@ -197,9 +197,12 @@ vec4 beamColor() {
         float fade = smoothstep(0.0, 1.5, 1.0 / max(across, 1e-6));   // a ribbon under ~1.5 px wide fades instead of sparkling
         float period = float(max((v_flags >> 24u) & 255u, 1u));
         float phase = float((v_flags >> 16u) & 255u) * (1.0 / 256.0);
+        // Energy shimmer: broad soft brightness waves travel along the beam with the sim's scroll phase (stateless, wraps seamlessly).
+        // Deliberately low in frequency: a ribbon's lines of equal distance are sheared on screen, so fine bands read as a braid.
+        // Under ~2 px per cell the pattern fades to its mean instead of sparkling.
         float along = v_uv.x / period * kGrainCells - phase * kGrainWrap;
-        float live = 1.0 - smoothstep(0.35, 0.9, fwidth(along));   // under ~2 px a cell fades to its mean instead of sparkling
-        float nz = mix(0.5, grainNoise(vec2(along, 2.0), 3.0), live);
+        float live = 1.0 - smoothstep(0.35, 0.9, fwidth(along));
+        float nz = mix(0.5, grainNoise(vec2(along, 2.0), 12.0 / kGrainWrap), live);
         float flick = 0.94 + 0.12 * grainHash(vec2(floor(phase * 32.0), 11.0));
         float surge = 1.0;
         if (pid == 2u) {
@@ -211,10 +214,10 @@ vec4 beamColor() {
         float cyl = sqrt(max(1.0 - r * r, 0.0));
         float body = 1.0 - smoothstep(1.0 - aa, 1.0 + aa, r);
         vec3 tint = bp.halo * v_color.rgb;
-        vec3 sheath = tint * (0.45 + 1.1 * cyl + 0.8 * exp(-(r * r) / 0.5)) * surge * (0.75 + 0.5 * nz);
+        vec3 sheath = tint * (0.45 + 1.1 * cyl + 0.8 * exp(-(r * r) / 0.5)) * surge * (0.88 + 0.24 * nz);
         vec3 col = sheath * (1.0 - core) + mix(vec3(1.0), tint, 0.12) * 1.1 * core;
         float halo = exp(-(r * r) / (kHaloSigma * kHaloSigma)) * (1.0 - smoothstep(0.7 * kTubeSpan, kTubeSpan, r));
-        vec3 add = tint * halo * surge * (0.9 + 0.7 * nz);
+        vec3 add = tint * halo * surge * (1.0 + 0.5 * nz);
         c = vec4((col * body + add) * fade * flick, body * fade);
     }
     return beamFog(c);
