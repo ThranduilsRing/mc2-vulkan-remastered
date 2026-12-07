@@ -144,9 +144,12 @@ int MPStats::handleMessage( unsigned long what, unsigned long who )
 {
 	if ( who == MP_STATS_SAVE )
 	{
-		LogisticsVariantDialog::instance()->beginTranscript();
-
-		bSavingStats = true;
+		// the dialog lives with the mech lab; without one there is nothing to open
+		if ( LogisticsVariantDialog* dlg = LogisticsVariantDialog::instance() )
+		{
+			dlg->beginTranscript();
+			bSavingStats = true;
+		}
 
 	}
 
