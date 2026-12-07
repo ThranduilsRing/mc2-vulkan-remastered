@@ -1,10 +1,10 @@
-# mech-pilot-21: options screen from the pilot HUD: the in-mission menu (toggle_pause), then OPTIONS through the command channel.
+# mech-pilot-21: options screen from the pilot HUD: the in-mission menu (toggle_pause) after the intro movie mode, then OPTIONS through the command channel.
 wait 330
 keydown F8
 wait 2
 keyup F8
 wait 20
-wait 20
+wait 500
 uicmd toggle_pause
 wait 60
 uicmd press pause.OPTIONS

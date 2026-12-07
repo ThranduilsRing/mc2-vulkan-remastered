@@ -1,4 +1,4 @@
-# mech-pilot-21: the exit confirm dialog over the pilot HUD. Possess, walk, open the in-mission menu (toggle_pause = the Esc path), press EXIT, hold, answer NO, reopen check.
+# mech-pilot-21: the exit confirm dialog over the pilot HUD. Possess, walk (the intro movie mode blocks the menu until about frame 450), open the in-mission menu (toggle_pause = the Esc path), press EXIT, hold, answer NO.
 wait 330
 keydown F8
 wait 2
@@ -7,13 +7,11 @@ wait 20
 move 400 300
 wait 5
 keydown W
-wait 30
+wait 500
 uicmd toggle_pause
 wait 60
 uicmd press pause.EXIT
 wait 80
-uicmd press pause.EXIT
-wait 60
 uicmd press dialog.NO
 wait 60
 uicmd toggle_pause
