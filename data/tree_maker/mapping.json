@@ -6,6 +6,8 @@
   "cattails2": "",
   "dummytree": "",
   "fir": "conifer",
+  "junglebush1": "jungle_shrub",
+  "junglebush2": "jungle_shrub",
   "mediumsizepinetree": "conifer",
   "palm": "palm",
   "palm1": "palm",
@@ -16,9 +18,13 @@
   "pine3": "conifer",
   "pineclump": "conifer",
   "pinetree": "conifer",
-  "redwood1": "conifer",
-  "redwood2": "conifer",
-  "redwood3": "conifer",
+  "redwood1": "redwood",
+  "redwood2": "redwood",
+  "redwood3": "redwood",
   "smallpinetree": "conifer",
-  "volcanocrater": ""
+  "volcanocrater": "",
+  "willowgrassytree": "willow",
+  "willowtree": "willow",
+  "willowtree2": "willow",
+  "willowtree3": "willow"
 }
