@@ -20,9 +20,9 @@ void resetPakIo() {
     pakIo.fstOpens = 0; pakIo.fstIn = 0; pakIo.fstOut = 0; pakIo.fstNs = 0;
     pakIo.digestMisses = 0; pakIo.digestMissNs = 0; pakIo.digestBytes = 0;
 }
-void reportPakIo(const char* scope) {
+void reportPakIo(std::string_view scope) {
     mc2::fmt::print_out("[PAK_IO v1] scope={} pak_opens={} pak_bytes_in={} pak_bytes_out={} pak_decode_ms={:.3f} pak_crc_ms={:.3f} fst_opens={} fst_bytes_in={} fst_bytes_out={} fst_read_ms={:.3f} digest_misses={} digest_bytes={} digest_miss_ms={:.3f}\n",
-        mc2::fmt::safe(scope), static_cast<unsigned long long>(pakIo.pakOpens.load()), static_cast<unsigned long long>(pakIo.bytesIn.load()),
+        scope, static_cast<unsigned long long>(pakIo.pakOpens.load()), static_cast<unsigned long long>(pakIo.bytesIn.load()),
         static_cast<unsigned long long>(pakIo.bytesOut.load()), pakIo.decodeNs.load()/1e6, pakIo.crcNs.load()/1e6,
         static_cast<unsigned long long>(pakIo.fstOpens.load()), static_cast<unsigned long long>(pakIo.fstIn.load()),
         static_cast<unsigned long long>(pakIo.fstOut.load()), pakIo.fstNs.load()/1e6,

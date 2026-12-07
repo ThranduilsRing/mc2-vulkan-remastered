@@ -49,15 +49,15 @@
   "GameOS": {
    "LG01": 0,
    "LG02": 1,
-   "LG03": 63,
+   "LG03": 71,
    "LG04": 5,
    "LG05": 80,
-   "LG06": 127,
+   "LG06": 128,
    "LG07": 0,
-   "LG08": 4,
+   "LG08": 15,
    "LG09": 6,
-   "LG10": 9,
-   "LG11": 25,
+   "LG10": 12,
+   "LG11": 26,
    "LG12a": 18,
    "LG12b": 12,
    "LG13": 12,
@@ -102,7 +102,7 @@
    "LG07": 0,
    "LG08": 0,
    "LG09": 0,
-   "LG10": 2,
+   "LG10": 8,
    "LG11": 0,
    "LG12a": 0,
    "LG12b": 0,
@@ -144,7 +144,7 @@
    "LG03": 164,
    "LG04": 15,
    "LG05": 120,
-   "LG06": 73,
+   "LG06": 76,
    "LG07": 2,
    "LG08": 3,
    "LG09": 3,
@@ -509,7 +509,8 @@
    "LG06": 1
   },
   "GameOS/gameos/gos_render.h": {
-   "LG06": 1
+   "LG06": 1,
+   "LG10": 1
   },
   "GameOS/gameos/gos_render_pass_timer.cpp": {},
   "GameOS/gameos/gos_render_pass_timer.h": {
@@ -656,8 +657,11 @@
    "LG10": 2
   },
   "GameOS/gameos/load_scope.h": {},
+  "GameOS/gameos/load_status.h": {},
   "GameOS/gameos/loading_pump_meter.h": {},
-  "GameOS/gameos/local_light_shadow.h": {},
+  "GameOS/gameos/local_light_shadow.h": {
+   "LG10": 2
+  },
   "GameOS/gameos/mc2_alloc_backend.h": {},
   "GameOS/gameos/mc2_hitch_fence.h": {},
   "GameOS/gameos/mc2_hitch_trace.cpp": {},
@@ -870,10 +874,19 @@
   "GameOS/gameos/vk_owned.h": {
    "LG06": 1
   },
+  "GameOS/gameos/vk_pipeline_warm.cpp": {
+   "LG03": 8,
+   "LG06": 1,
+   "LG08": 8
+  },
+  "GameOS/gameos/vk_pipeline_warm.h": {},
   "GameOS/gameos/vk_readback.cpp": {},
   "GameOS/gameos/vk_readback.h": {},
   "GameOS/gameos/vk_record_pools.h": {},
-  "GameOS/gameos/vk_render_infra.cpp": {},
+  "GameOS/gameos/vk_render_infra.cpp": {
+   "LG08": 3,
+   "LG11": 1
+  },
   "GameOS/gameos/vk_render_infra.h": {},
   "GameOS/gameos/vk_render_pass_timer.cpp": {
    "LG06": 1
@@ -1120,6 +1133,7 @@
   "GameOS/src/platform_winuser.cpp": {
    "LG12a": 1
   },
+  "GuiRuntime/AutoQuality.h": {},
   "GuiRuntime/EditorInspector.cpp": {},
   "GuiRuntime/EditorInspector.h": {},
   "GuiRuntime/EditorInspector_internal.h": {
@@ -1170,7 +1184,11 @@
   "GuiRuntime/UiScript.h": {},
   "RenderCore/CursorImage.h": {},
   "RenderCore/CursorMap.h": {},
+  "RenderCore/DisplayFit.h": {},
   "RenderCore/DrawPacket.h": {},
+  "RenderCore/EdgePanReach.h": {
+   "LG10": 4
+  },
   "RenderCore/EngineView.h": {},
   "RenderCore/FrameArena.h": {
    "LG06": 1
@@ -1179,6 +1197,9 @@
   "RenderCore/GpuResidencyPolicy.h": {},
   "RenderCore/Handle.h": {},
   "RenderCore/HandleSlots.h": {},
+  "RenderCore/HudCanvasRemap.h": {
+   "LG10": 2
+  },
   "RenderCore/IblHdriRegistry.h": {
    "LG05": 2,
    "LG06": 2
@@ -1473,9 +1494,11 @@
   },
   "code/contact.h": {},
   "code/contacts_archive.h": {},
-  "code/controlgui.cpp": {},
+  "code/controlgui.cpp": {
+   "LG06": 1
+  },
   "code/controlgui.h": {
-   "LG06": 4,
+   "LG06": 5,
    "LG14": 3,
    "LG17": 2
   },
@@ -1939,7 +1962,7 @@
   },
   "code/missionbegin.cpp": {
    "LG03": 10,
-   "LG06": 4,
+   "LG06": 5,
    "LG10": 1
   },
   "code/missionbegin.h": {
@@ -2618,6 +2641,7 @@
   "mclib/dcsvfile.h": {},
   "mclib/debugging.cpp": {},
   "mclib/debugging.h": {},
+  "mclib/deferred_steps.h": {},
   "mclib/det_rng.h": {
    "LG06": 1
   },
@@ -3516,7 +3540,7 @@
    "LG20": 1
   }
  },
- "head": "6193f1fd3",
+ "head": "7f2ec0e9a",
  "idioms": {
   "LG01": "NULL",
   "LG02": "typedef",
