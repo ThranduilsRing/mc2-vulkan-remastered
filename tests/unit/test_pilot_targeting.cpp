@@ -147,10 +147,10 @@ TEST_CASE("missile lock: dwell on the reticle target, hold in the wide cone, sur
 	for (int i = 0; i < kLockDwellTicks - 1; ++i) { s = lockStep(s, on); CHECK_FALSE(s.locked); }
 	s = lockStep(s, on);
 	CHECK(s.locked); CHECK(s.id == 7u);
-	on.reticleId = 0; on.heldAngleDeg = 9.9f;               // reticle wandered: still inside the hold cone, which is wider than the acquire cone
+	on.reticleId = 0; on.heldAngleDeg = kLockHoldDeg - 0.1f;               // reticle wandered: still inside the hold cone, which is wider than the acquire cone
 	CHECK(lockStep(s, on).locked);
 	CHECK(kLockHoldDeg > kLockAcquireDeg);
-	on.heldAngleDeg = 14.0f;                                  // outside the cone: kept through the grace period, then dropped
+	on.heldAngleDeg = kLockHoldDeg + 1.0f;                                  // outside the cone: kept through the grace period, then dropped
 	for (int i = 0; i < kLockGraceTicks; ++i) { s = lockStep(s, on); CHECK(s.locked); }
 	CHECK_FALSE(lockStep(s, on).locked);
 	s = MissileLock{}; s.locked = true; s.id = 7u;           // back on target inside the grace period: the lock holds and the grace starts over
