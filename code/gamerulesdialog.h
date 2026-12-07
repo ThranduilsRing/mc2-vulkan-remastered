@@ -2,7 +2,9 @@
 #define GAMERULESDIALOG_H
 // The Game Rules dialog: one row per entry of the mc2::rules::kRules descriptor table (code/game_rules.h), no per-rule code.
 // Reached from New Campaign (picker -> rules -> startNewCampaign). Page: data/defs/ui/packages/default/game/mcl_gamerules.fit
-// (a defs-only screen: it has no legacy FIT). An enum/bool row's value button cycles the rule (the AI row is three boxes + a TechBrain level drop-down; PurchaseVehicles lives on the MODS panel); a numeric row is a snapping slider (drag, click, left/right); LAUNCH / DEFAULTS / BATTLETECH PRESET / BACK.
+// (a defs-only screen: it has no legacy FIT). An enum/bool row's value button cycles the rule (the AI rule is two rows: AI BEHAVIOUR, three
+// boxes, and AI DIFFICULTY, a TechBrain level drop-down; PurchaseVehicles lives on the MODS panel; AMMUNITION edits the UnlimitedAmmo preference);
+// a numeric row is a snapping slider (drag, click, left/right); LAUNCH / DEFAULTS / BATTLETECH PRESET / BACK.
 #include <memory>
 #include "logisticsdialog.h"
 #include "game_rules.h"
@@ -26,8 +28,8 @@ public:
 	GameRulesDialog();
 	virtual ~GameRulesDialog();
 
-	// Rows the page provides; the descriptor table may not outgrow it (checked at init).
-	static constexpr std::size_t kPageRows = 12;
+	// Rows the page provides: one per entry of mc2::rules::kRuleOfRow (every descriptor-table rule has one; checked at init).
+	static constexpr std::size_t kPageRows = mc2::rules::kRowCount;
 
 private:
 	LogisticsScreen menuBackground;
@@ -45,16 +47,20 @@ private:
 	void refreshMods();
 	void refreshRows();
 	void refreshAi();
+	std::string rowHelp() const;
+	bool listRect(float& x, float& y, float& w, float& h);
 	void cycleRow( std::size_t row );
 	void pollSliders();
 	void moveFocus( int dir );
 
 	long lastSlider[kPageRows] = {};	// last slider position the dialog applied (the page slider is re-set to the snapped notch)
-	int highlightedRule = 5;
-	int focusRow = -1;				// slider row the left/right keys move
-	long techLevel = 1;				// the TechBrain level the drop-down shows (kept while Stock/Magic is picked); Veteran first
-	int aiHold = 0;					// frames after an AI pick that the row under the closed list stays hidden, so the same click cannot also hit it
+	int highlightedRow = 5;			// page row (slot) the pointer or the keyboard last touched: outlined, and described by the help line
+	int hoverOption = -1;			// AI option under the pointer (0..2 a behaviour box, 9 the difficulty header, 10..13 an open list entry): the help line describes it
+	int focusRow = -1;				// slider rule the left/right keys move
+	long techLevel = 1;				// the TechBrain level the drop-down shows (kept while Original/Magic is picked); Veteran first
+	int aiHold = 0;					// frames after an AI pick that the rows under the closed list stay hidden, so the same click cannot also hit them
 	bool aiOpen = false;			// the TechBrain level list is dropped down
+	bool ammoUnlimited = true;		// the AMMUNITION row: written to the UnlimitedAmmo preference when the dialog is accepted
 	bool editMods = false;
 	bool showFocus = false;			// the focus outline appears only after keyboard use
 
