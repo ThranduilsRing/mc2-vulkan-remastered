@@ -11,6 +11,8 @@
 #include <cstdio>
 #include <cstdlib>
 #include "../GameOS/gameos/gos_particle_bridge.h"
+#include "../GameOS/gameos/gos_mech_killswitch.h"   // gos_GetTerrainMVPMat4
+#include "../GameOS/gameos/gos_postprocess.h"      // getGosPostProcess
 #include "../GameOS/gameos/vulkan_vfx_island.h"
 #include "../Gates/render_options.h"
 #include "beam_clip.h"
