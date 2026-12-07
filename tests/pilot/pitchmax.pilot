@@ -1,0 +1,30 @@
+# mech-pilot-18 repro of the owner 06-21 recording (mouse pitch to the downward limit and back, chase view):
+# possessed early, teleport 512 to (1287,-1840) facing +y, so the chase eye (30 m behind) sits in the palm pair at (1287,-1990);
+# then the pointer travels down to the bottom of the window (aim pitch to its limit), holds ~3 s, comes back to the middle.
+wait 30
+keydown F8
+wait 2
+keyup F8
+wait 400
+move 400 300
+wait 5
+move 400 300
+wait 10
+move 400 250
+wait 1
+move 400 200
+wait 1
+move 400 150
+wait 1
+move 400 100
+wait 1
+move 400 50
+wait 1
+move 400 0
+wait 60
+move 400 100
+wait 1
+move 400 200
+wait 1
+move 400 300
+wait 80
