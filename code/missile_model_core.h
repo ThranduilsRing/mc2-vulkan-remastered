@@ -50,7 +50,7 @@ inline std::string lowerNoSpace(std::string_view name) {
 }
 inline Kind kindForComponentName(std::string_view name) {
     const std::string s = lowerNoSpace(name);
-    const auto has = [&](const char* w) { return s.find(w) != std::string::npos; };
+    const auto has = [&](std::string_view w) { return s.find(w) != std::string::npos; };
     const bool clan = s.rfind("clan", 0) == 0;
     if (has("thunder")) return Kind::Thunderbolt;
     if (has("swarm")) return Kind::SwarmLrm;
@@ -68,7 +68,7 @@ inline int rocketCountForName(std::string_view name) {
             for (; i < s.size() && std::isdigit(static_cast<unsigned char>(s[i])) && v < 1000; ++i) v = v * 10 + (s[i] - '0');
             return std::clamp(v, 1, 20);
         }
-    const auto has = [&](const char* w) { return s.find(w) != std::string::npos; };
+    const auto has = [&](std::string_view w) { return s.find(w) != std::string::npos; };
     if (has("thunder")) return 1;
     if (has("mrm")) return 10;
     if (has("lrm")) return 5;
@@ -88,7 +88,7 @@ inline Mesh buildMesh(std::string_view ase, const std::array<int, 4>& wanted, fl
         std::string line(ase.substr(pos, e - pos)); pos = e + 1;
         const char* s = line.c_str(); while (*s == ' ' || *s == '\t') ++s;
         int i = 0, a = 0, b = 0, c = 0; float x = 0, y = 0, z = 0;
-        const auto is = [&](const char* tag) { const size_t n = std::strlen(tag); return std::strncmp(s, tag, n) == 0 && std::isspace(static_cast<unsigned char>(s[n])); };
+        const auto is = [&](std::string_view tag) { return std::strncmp(s, tag.data(), tag.size()) == 0 && std::isspace(static_cast<unsigned char>(s[tag.size()])); };
         if (is("*MESH_VERTEX")) {
             if (std::sscanf(s + 12, "%d %f %f %f", &i, &x, &y, &z) == 4) V.push_back({x, y, z});
         } else if (is("*MESH_FACE")) {
@@ -191,7 +191,7 @@ inline void bakeAlbedo(Mesh& m, const Image& im) { for (auto& v : m.tris) v.albe
 inline constexpr int kMaxRockets = 24;
 inline constexpr int kMaxPuffs = 189;             // the puffs one rocket leaves in 2.1 s of flight (then a sentinel)
 inline constexpr float kRippleSeconds = 0.065f;   // one rocket leaves the launcher every 65 ms (owner 2026-12-06: 40-80 ms)
-inline constexpr float kSmokeSeconds = 2.0f;      // a puff is gone this long after the rocket passed it
+inline constexpr float kSmokeSeconds = 1.5f;      // a puff is gone this long after the rocket passed it (round 6: was 2 s)
 inline constexpr float kMuzzleSeconds = 0.3f;     // a rocket's launch bloom lasts this long after it left the rack
 // Ages along a rocket's own flight (seconds) at which it leaves a smoke puff: every 1.25 puff radii (3 ms at the nozzle;
 // a missile flies about 500 m/s), so the puffs overlap into one rope instead of a line of beads.

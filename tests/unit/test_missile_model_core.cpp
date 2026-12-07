@@ -116,7 +116,7 @@ TEST_CASE("missile model: the smoke trail is stateless: each puff is born where 
         CHECK(q[k + (b - a)].radius >= p[k].radius); CHECK(q[k + (b - a)].alpha < p[k].alpha);
     }
     CHECK(p[0].warm > 0.5f); CHECK(p[a - 1].warm == 0.0f);  // warm at the exhaust, grey-white further back
-    CHECK(mm::trailPuffs(in, r[0], r[0].flight + mm::kSmokeSeconds + 0.05f, 1.4f, 1, p, mm::kMaxPuffs) == 0);   // gone: the salvo landed 2 s ago
+    CHECK(mm::trailPuffs(in, r[0], r[0].flight + mm::kSmokeSeconds + 0.05f, 1.4f, 1, p, mm::kMaxPuffs) == 0);   // gone: the salvo landed kSmokeSeconds ago
     CHECK(mm::trailPuffs(in, r[0], 2.6f, 1.4f, 1, p, 8) == 8);                                       // never more than asked
     CHECK(mm::trailPuffs(in, r[0], 1.2f, 1.4f, 3, p, mm::kMaxPuffs) == (bornBy(1.2f) + 2) / 3);   // a tight budget keeps every third puff
     CHECK(mm::muzzlePuffs(in, r[0], mm::kMuzzleSeconds, 1.4f, p, 3) == 0);
