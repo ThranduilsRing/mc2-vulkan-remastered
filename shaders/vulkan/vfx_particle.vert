@@ -114,6 +114,7 @@ void main() {
             } else if (dev != 1u) {
                 float pull = dev == 2u ? 300.0 : 300.0 * (1.0 - smoothstep(600.0, 1200.0, v_uv.x));
                 if (((v_flags >> 13u) & 7u) >= 5u) pull = 12.0;   // PPC arcs/core fly free of the shooter: only a small lift off the ground and tube
+                if (((v_flags >> 13u) & 7u) == 7u) pull += 8.0 * float((v_flags >> 16u) & 255u) * 0.0625;   // energy sparks: ahead of the laser's crossed ribbons (payload half-size in the period byte)
                 vec3 toCam = normalize(cross(U.camRight.xyz, U.camUp.xyz));
                 vec4 lifted = U.worldToClipGL * vec4(v_worldPos - toCam * pull, 1.0);
                 if (lifted.w > gl_Position.w) lifted = U.worldToClipGL * vec4(v_worldPos + toCam * pull, 1.0);   // pick the direction that approaches the camera
