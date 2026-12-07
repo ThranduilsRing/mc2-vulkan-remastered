@@ -287,8 +287,7 @@ void WeaponBolt::drawPacket (const mc2::render_view::FxPacket& view, const mc2::
 					++drawingBolts;
 					mine = mine || (&a == &view);
 				}
-				int emitted = 0, drawn = 0, rejA = 0, rejPx = 0;
-				float hMin = 1e9f, hMax = -1e9f, pxMin = 1e9f, pxMax = 0.0f;
+				int emitted = 0, drawn = 0;
 				// Seconds since the salvo hit: its trail keeps fading while the bolt lives on.
 				const float landed = view.missileLanded;
 				const float d = loaded->mesh.diameter, len = loaded->mesh.length;
@@ -436,20 +435,16 @@ void WeaponBolt::drawPacket (const mc2::render_view::FxPacket& view, const mc2::
 					const auto puffDisc = [&](const mm::Puff& p) {
 						glm::vec3 c = p.pos + p.drift;
 						float g = 0.0f;
-						const float h = c.z - (land ? land->getTerrainElevation(c) : 0.0f);
 						const float fade = grounded(p, c, g);
-						++emitted; hMin = std::min(hMin, h); hMax = std::max(hMax, h);
+						++emitted;
 						const float alpha = 0.55f * knob[1] * p.alpha * fade;
 						const glm::vec3 toCam = cam - c;
 						const float dist = glm::length(toCam);
-						if (dist < 1e-3f || alpha <= 0.004f) { ++rejA; return; }
+						if (dist < 1e-3f || alpha <= 0.004f) return;
 						const glm::vec3 v = toCam / dist;
 						glm::vec3 right = glm::cross(up, v);
 						right = glm::length(right) < 1e-3f ? glm::vec3(1.0f, 0.0f, 0.0f) : glm::normalize(right);
 						const glm::vec3 upv = glm::cross(v, right);
-						const float px = glm::length(pixelOf(c + right * p.radius) - pixelOf(c));
-						pxMin = std::min(pxMin, px); pxMax = std::max(pxMax, px);
-						if (px < 0.35f) { ++rejPx; return; }
 						if (!room(9)) return;
 						const glm::vec2 l(glm::dot(key, right), glm::dot(key, upv));
 						const glm::vec3 tint = glm::mix(glm::vec3(0.95f, 0.95f, 0.96f), glm::vec3(1.0f, 0.80f, 0.55f), p.warm * 0.8f);
@@ -481,10 +476,8 @@ void WeaponBolt::drawPacket (const mc2::render_view::FxPacket& view, const mc2::
 					{
 						static int diag = 0;
 						const float lg = land ? land->getTerrainElevation(in.launch) : 0.0f;
-						if (diag++ < 1500) mc2::fmt::print_err("[TRAILDIAG] seed={:d} count={:d} first={:d} n={:d} flight={:.2f} dist={:.0f} landed={:.2f} bolts={:d} emitted={:d} drawn={:d} rejA={:d} rejPx={:d} hMin={:.1f} hMax={:.1f} pxMin={:.1f} pxMax={:.1f} lz={:.1f} lg={:.1f} age0={:.2f} pos={:.1f},{:.1f},{:.1f}\n",
-							static_cast<int>(in.seed), in.count, in.first, n, static_cast<double>(in.flight), static_cast<double>(glm::length(in.target - in.launch)), static_cast<double>(landed), drawingBolts, emitted, drawn, rejA, rejPx,
-							static_cast<double>(hMin), static_cast<double>(hMax), static_cast<double>(pxMin), static_cast<double>(pxMax), static_cast<double>(in.launch.z), static_cast<double>(lg), static_cast<double>(rockets[0].age),
-							static_cast<double>(in.launch.x), static_cast<double>(in.launch.y), static_cast<double>(in.launch.z));
+												if (diag++ < 1500) mc2::fmt::print_err("[TRAILDIAG] seed={:d} count={:d} n={:d} flight={:.2f} landed={:.2f} bolts={:d} emitted={:d} drawn={:d}\n",
+							static_cast<int>(in.seed), in.count, n, static_cast<double>(in.flight), static_cast<double>(landed), drawingBolts, emitted, drawn);
 					}
 				}
 			}
