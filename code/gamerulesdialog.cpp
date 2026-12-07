@@ -273,6 +273,7 @@ void GameRulesDialog::refreshAi()
 	const bool tech = mode == mc2::rules::AiMode::TechBrain;
 	if ( !tech ) aiOpen = false;
 	setDefsElementVisible( rowKey( "button", ai ), false );
+	setDefsElementDisabled( rowKey( "button", ai ), true );	// the three boxes are this row's control; the hidden button still hit-tests under them
 	const unsigned int sel = 0xffffffff, norm = kActiveValueColor;
 	auto box = [&]( const char* name, const std::string& text, bool selected, bool enabled ) {
 		setDefsElementText( aiKey( name ), text );
