@@ -486,7 +486,8 @@ void WeaponBolt::drawPacket (const mc2::render_view::FxPacket& view, const mc2::
 							static_cast<double>(hMin), static_cast<double>(hMax), static_cast<double>(pxMin), static_cast<double>(pxMax), static_cast<double>(in.launch.z), static_cast<double>(lg), static_cast<double>(rockets[0].age),
 							static_cast<double>(in.launch.x), static_cast<double>(in.launch.y), static_cast<double>(in.launch.z));
 					}
-					}
+				}
+			}
 
 		if (modelsDrawn)
 		{
