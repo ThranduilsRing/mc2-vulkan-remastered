@@ -3,6 +3,7 @@ import copy
 import json
 import struct
 import sys
+import zipfile
 from pathlib import Path
 
 import pytest
@@ -91,6 +92,28 @@ def test_cooked_tree_is_reproducible(package, tmp_path_factory, monkeypatch):
     monkeypatch.setattr(cook, "SPECIES_BYTES", 1)
     with pytest.raises(ValueError, match="bytes exceed"):
         cook.cook([source], tmp_path_factory.mktemp("tree-over-budget"), cache)
+
+
+@pytest.mark.skipif(not cook.texcook.TEXCONV.is_file(), reason="texconv unavailable")
+def test_release_guard_checks_cooked_and_raw_trees(package, tmp_path_factory):
+    from release_asset_guard import scan
+
+    source, cfg, _ = package
+    root = tmp_path_factory.mktemp("tree-release")
+    pack = root / "data/tree_maker"
+    cook.cook([source], pack)
+    (pack / "mapping.json").write_text(json.dumps({"*": cfg["species"]}))
+    assert scan(root) == []
+
+    archive = tmp_path_factory.mktemp("tree-archive") / "sample.zip"
+    with zipfile.ZipFile(archive, "w") as z:
+        for file in pack.iterdir():
+            z.write(file, file.relative_to(root).as_posix())
+    assert scan(archive) == []
+
+    mesh = next(pack.glob("*_l0.glb"))
+    mesh.write_bytes((source / "lod0.glb").read_bytes())
+    assert any("source image" in issue for issue in scan(root))
 
 
 def test_measured_manifest(package):
