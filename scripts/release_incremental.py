@@ -203,7 +203,7 @@ def require_omni(omni: Path | None) -> None:
     """Fail closed: without the Omnitech object tables the repair silently builds a different campaigns zip."""
     if not omni or not Path(omni).is_dir():
         raise SystemExit(
-            "[incremental] FAIL: MC2_OMNI_OBJECTS must name the Omnitech data/objects directory "
+            "[incremental] FAIL: MC2_OMNI_OBJECTS must name the Omnitech data/objects directory "  # drive-path: ok operator example in error text
             f"(e.g. G:/mc2-assets-src/campaign-sources/MechCommanderOmnitech/data/objects); got {str(omni) or 'nothing'}. "
             "Without it the campaign zips differ from the install-tested set.")
     missing = [n for n in OMNI_REQUIRED if not (Path(omni) / f"{n}.csv").is_file()]

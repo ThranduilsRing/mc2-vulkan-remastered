@@ -82,7 +82,7 @@ NativeFormat nativeUploadFormat(uint32_t ktxVkFormat);
 
 // The RGBA8 form of a block-compressed array (every mip, every layer, same mip-major layout) for a device without the block
 // format. False when the format has no RGBA8 form or the blocks do not cover the extents.
-bool decodeBlockArrayToRgba8(const RenderCore::KtxImage& image, uint32_t layers, RenderCore::KtxImage& out);
+std::optional<RenderCore::KtxImage> decodeBlockArrayToRgba8(const RenderCore::KtxImage& image, uint32_t layers);
 
 // Decodes level 0 (bc7LevelBytes(width, height) bytes of blocks, optionally followed by the lower levels of a chain) to RGBA8 on
 // the CPU, for a consumer that only takes RGBA8.
