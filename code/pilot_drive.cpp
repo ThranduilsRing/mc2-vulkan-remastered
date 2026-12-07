@@ -28,9 +28,13 @@
 #include "../GameOS/gameos/gos_visual_capture.h"
 #include <imgui.h>
 #include <algorithm>
+#include <string>
+#include <vector>
+#include "terrobj.h"
 #include <chrono>
 
 namespace mc2::pilot {
+static void logHuts();
 namespace {
 
 constexpr float kChaseEyeMeters = 12.0f;       // chase eye height above the ground at the focus
@@ -650,6 +654,7 @@ void possess(BattleMech* m) {
 	loadGroups(m);
 	g.camValid = false;
 	{ const int pc = std::clamp(mc2::options::current().pilotCamera, 0, 2); g.view = pc == 2 ? View::Cockpit : View::Chase; g.shoulder = pc == 1; g.shoulderSide = 1.0f; }   // the option picks the first view
+	logHuts();
 	mc2::fmt::print_out("[PILOT v1] tick={} event=possess part={} jets={} canRun={} maxMps={:.2f} walkMps={:.2f} runMps={:.2f} wupm={:.2f}\n", g.tick, m->getPartId(), m->canJump() ? 1 : 0, m->canRun() ? 1 : 0, m->calcMaxSpeed(),
 		m->getAppearance() ? m->getAppearance()->getVelocityOfGesture(GestureWalk) : -1.0f, m->getAppearance() ? m->getAppearance()->getVelocityOfGesture(GestureRun) : -1.0f, worldUnitsPerMeter);
 	for (long i = 0; i < m->numWeapons; ++i) {   // ammo trace: what the weapon table shows against what the sim holds
@@ -820,8 +825,72 @@ void simTickBegin() {
 // Ground speed in metres per second: the mover's velocity is world units per sim frame.
 float actualMps(BattleMech* m, float dt) { return m ? glm::length(m->getVelocity()) / (std::max(dt, 1.0e-4f) * worldUnitsPerMeter) : 0.0f; }
 
-void noteSlid(const BattleMech* m) { if (isPossessed(m)) { static long s_n = 0; if (++s_n % 10 == 1) mc2::fmt::print_out("[PILOT v1] tick={} event=slid n={}\n", g.tick, s_n); } }
-void noteBlocked(const BattleMech* m) { if (isPossessed(m)) g.collided = true; }
+// One-time list of the quonset huts (and their mesh footprint cells) so a drive row can aim at them.
+static void logHuts() {
+	static bool s_done = false;
+	if (s_done) return;
+	s_done = true;
+	auto one = [](TerrainObject* o) {
+		if (!o || !o->getName()) return;
+		std::string n = o->getName();
+		for (char& c : n) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+		if (n.find("quon") == std::string::npos) return;
+		const glm::vec3 p = o->getPosition();
+		mc2::fmt::print_out("[PILOT v1] hut name={} pos={:.1f},{:.1f} mesh_cells rows {}-{} cols {}-{} extentRadius={:.1f}m\n", o->getName(), p.x, p.y, o->cellFootprint[0], o->cellFootprint[2], o->cellFootprint[1], o->cellFootprint[3], o->getExtentRadius() / worldUnitsPerMeter);
+	};
+	for (long i = 0; i < ObjectManager->getNumTerrainObjects(); ++i) one(ObjectManager->getTerrainObject(i));
+	for (long i = 0; i < ObjectManager->getNumBuildings(); ++i) one(ObjectManager->getBuilding(i));
+}
+
+// WHAT: diagnostic dump of what blocks the possessed mech: the blocked cell, the static objects whose cell footprint (the visible mesh's covered cells) lies
+// within a few cells of it, and an ASCII map of the passable grid around the wanted cell (M mech, X wanted cell, B blocked inside an object's mesh footprint,
+// # blocked with no object footprint over it, . passable, o object footprint cell that is passable).
+// WHY: the owner got "hung" beside the quonset huts with no visible blocker; this shows whether the map blocks more cells than the mesh covers.
+static void dumpBlocker(const BattleMech* m, const glm::vec3& wanted, const char* why) {
+	int mr = 0, mc = 0, wr = 0, wc = 0;
+	land->worldToCell(m->getPosition(), mr, mc);
+	land->worldToCell(wanted, wr, wc);
+	mc2::fmt::print_out("[PILOT v1] tick={} event=blockdump why={} mech_cell={},{} want_cell={},{} want_passable={} pos={:.1f},{:.1f}\n", g.tick, why, mr, mc, wr, wc, GameMap->getPassable(wr, wc) ? 1 : 0, m->getPosition().x, m->getPosition().y);
+	struct Fp { int r0, c0, r1, c1; };
+	std::vector<Fp> near;
+	auto scan = [&](TerrainObject* o) {
+		if (!o) return;
+		const int r0 = o->cellFootprint[0], c0 = o->cellFootprint[1], r1 = o->cellFootprint[2], c1 = o->cellFootprint[3];
+		if (r1 < 0 || r1 < r0 || c1 < c0) return;
+		if (wr < r0 - 4 || wr > r1 + 4 || wc < c0 - 4 || wc > c1 + 4) return;
+		near.push_back({r0, c0, r1, c1});
+		const glm::vec3 p = o->getPosition();
+		const float cellM = Terrain::worldUnitsPerCell / worldUnitsPerMeter;
+		mc2::fmt::print_out("[PILOT v1]   object name={} pos={:.1f},{:.1f} mesh_cells rows {}-{} cols {}-{} ({}x{} cells = {:.1f}x{:.1f} m) extentRadius={:.1f}m dist_from_mech={:.1f}m\n", o->getName() ? o->getName() : "?", p.x, p.y, r0, r1, c0, c1,
+			r1 - r0 + 1, c1 - c0 + 1, (r1 - r0 + 1) * cellM, (c1 - c0 + 1) * cellM, o->getExtentRadius() / worldUnitsPerMeter, glm::length(glm::vec2(p.x - m->getPosition().x, p.y - m->getPosition().y)) / worldUnitsPerMeter);
+	};
+	for (long i = 0; i < ObjectManager->getNumTerrainObjects(); ++i) scan(ObjectManager->getTerrainObject(i));
+	for (long i = 0; i < ObjectManager->getNumBuildings(); ++i) scan(ObjectManager->getBuilding(i));
+	for (int r = wr - 8; r <= wr + 8; ++r) {
+		std::string line;
+		for (int c = wc - 12; c <= wc + 12; ++c) {
+			bool inFp = false;
+			for (const Fp& f : near) if (r >= f.r0 && r <= f.r1 && c >= f.c0 && c <= f.c1) inFp = true;
+			const bool pass = GameMap->getPassable(r, c);
+			line += (r == mr && c == mc) ? 'M' : (r == wr && c == wc) ? 'X' : pass ? (inFp ? 'o' : '.') : (inFp ? 'B' : '#');
+		}
+		mc2::fmt::print_out("[PILOT v1]   map r{:4d} {}\n", r, line);
+	}
+}
+
+void noteSlid(const BattleMech* m, const glm::vec3& wanted) {
+	if (!isPossessed(m)) return;
+	static long s_n = 0;
+	if (++s_n % 10 == 1) mc2::fmt::print_out("[PILOT v1] tick={} event=slid n={}\n", g.tick, s_n);
+	static long s_dumps = 0;
+	if (s_n % 40 == 1 && s_dumps < 12) { ++s_dumps; dumpBlocker(m, wanted, "slide"); }
+}
+void noteBlocked(const BattleMech* m, const glm::vec3& wanted) {
+	if (!isPossessed(m)) return;
+	static long s_dumps = 0;
+	if (!g.collided && !g.blocked && s_dumps < 12) { ++s_dumps; dumpBlocker(m, wanted, "blocked"); }
+	g.collided = true;
+}
 
 bool takeJumpRequest(const BattleMech* m) {
 	if (!isPossessed(m) || !g.jumpPending) return false;

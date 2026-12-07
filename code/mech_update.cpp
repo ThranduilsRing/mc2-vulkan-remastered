@@ -254,6 +254,7 @@ long BattleMech::update (void)
 			{
 				// Slide along the blocked cells (the map marks more around buildings than their visible footprint) before giving up.
 				float sx = position.x, sy = position.y;
+				const glm::vec3 wantedPosition = newPosition;
 				glm::vec3 probe = newPosition;
 				const bool slid = mc2::pilot::slideStep(position.x, position.y, vel.x, vel.y,
 					[&](float x, float y) { probe.x = x; probe.y = y; probe.z = TerrainRuntime::groundElevation(probe); return GameMap->getPassable(probe); }, sx, sy);
@@ -263,14 +264,14 @@ long BattleMech::update (void)
 					newPosition.z = TerrainRuntime::groundElevation(newPosition);
 					vel = newPosition - position;
 					setVelocity(vel);
-					mc2::pilot::noteSlid(this);
+					mc2::pilot::noteSlid(this, wantedPosition);
 				}
 				else
 				{
 					newPosition = position;
 					vel = glm::vec3(0.0f);
 					setVelocity(vel);
-					mc2::pilot::noteBlocked(this);
+					mc2::pilot::noteBlocked(this, wantedPosition);
 				}
 			}
 			if ((getMoveType() == MOVETYPE_AIR) &&
