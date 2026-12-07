@@ -117,7 +117,7 @@ float grainNoise(vec2 q, float freq) {
 // `cellsL` cells to a scroll period, `px` = screen px per cell along and per row across: the edge is 0.8 px wide. The lattice
 // closes over one period, so the phase wrapping 1 -> 0 shifts it by exactly its length: the stream travels muzzle to target and
 // never pops.
-const float kGrainRow = 0.75, kGrainWide = 6.0, kGrainMinPx = 3.2, kGrainMean = 0.54, kGrainFloor = 0.4, kGrainGain = 1.5;
+const float kGrainRow = 0.4, kGrainWide = 6.0, kGrainMinPx = 3.2, kGrainMean = 0.4, kGrainFloor = 0.4, kGrainGain = 1.5, kGrainHot = 1.2;
 float grainCrisp(vec2 c, float cellsL, vec2 px) {
     vec2 e = vec2(c.x, c.y + 0.5);
     vec2 ci = floor(e), cf = fract(e);
@@ -189,17 +189,19 @@ vec4 beamColor() {
     float fade = smoothstep(0.0, 1.5, 1.0 / max(across, 1e-6));   // a ribbon under ~1.5 px wide fades instead of sparkling
     float period = float(max((v_flags >> 24u) & 255u, 1u));
     float phase = float((v_flags >> 16u) & 255u) * (1.0 / 256.0);
-    // Crisp energy grains over the whole body, hottest in the core. The lattice is 16 << code cells to a period (about one tube
-    // radius each), coarsened by a power of two along the beam so a cell keeps kGrainMinPx on screen instead of dropping under
-    // the pixel. A beam a few px wide is one row of grains that span it whole; a wide one is a band of kGrainRow radii rows.
-    // Under ~1 px per cell the grains fade to their mean; the dim body under them keeps the line.
+    // Crisp energy grains over the whole body. The lattice is 16 << code cells to a period (about one tube radius each), split
+    // or coarsened by powers of two along the beam so a cell keeps kGrainMinPx on screen instead of dropping under the pixel.
+    // A beam a few px wide is one row of grains that span it whole; a wide one is a band of kGrainRow radii rows with grains
+    // about as long as they are tall. Under ~1 px per cell the grains fade to their mean; the dim body under them keeps the line.
     float cells = float(16u << ((v_flags >> 10u) & 3u));
     float perPx = fwidth(v_uv.x) / period, pxRadius = across * kTubeSpan * w;   // screen px per scroll period, per tube radius
-    float cellsL = cells / exp2(clamp(ceil(log2(kGrainMinPx / max(perPx * cells, 1e-6))), 0.0, log2(cells)));
+    float band = smoothstep(6.0, 10.0, pxRadius), row = max(kGrainRow, kGrainMinPx / max(pxRadius, 1e-4));
+    float target = max(kGrainMinPx, 0.8 * band * row * pxRadius);
+    float cellsL = cells / exp2(clamp(ceil(log2(target / max(perPx * cells, 1e-6))), -1.0, log2(cells)));
     float bead = v_uv.x / period * cellsL - phase * cellsL, cellPx = perPx * cellsL;
-    float speck = mix(grainCrisp(vec2(bead, rs / kGrainWide), cellsL, vec2(cellPx, kGrainWide * pxRadius)),
-        grainCrisp(vec2(bead, rs / kGrainRow), cellsL, vec2(cellPx, kGrainRow * pxRadius)), smoothstep(6.0, 10.0, pxRadius));
-    speck = mix(kGrainMean, speck, 1.0 - smoothstep(0.5, 0.95, 1.0 / max(cellPx, 1e-4)));
+    float crisp = mix(grainCrisp(vec2(bead, rs / kGrainWide), cellsL, vec2(cellPx, kGrainWide * pxRadius)),
+        grainCrisp(vec2(bead, rs / row), cellsL, vec2(cellPx, row * pxRadius)), band);
+    float resolved = 1.0 - smoothstep(0.5, 0.95, 1.0 / max(cellPx, 1e-4));
     // Energy shimmer: broad soft brightness waves travel along the beam with the sim's scroll phase (stateless, wraps seamlessly).
     // Deliberately low in frequency; under ~2 px per cell the pattern fades to its mean instead of sparkling.
     float along = v_uv.x / period * kGrainCells - phase * kGrainWrap;
@@ -217,10 +219,12 @@ vec4 beamColor() {
     float body = 1.0 - smoothstep(1.0 - aa, 1.0 + aa, r);
     vec3 tint = kBeamTint[clamp(pid, 1u, 4u) - 1u] * v_color.rgb;
     vec3 sheath = tint * (0.3 + 0.65 * cyl + 0.4 * exp(-(r * r) / 0.5)) * surge * (0.88 + 0.24 * nz);
-    // The grains carry the body's brightness (white-hot core, coloured sheath) and the halo's; between them both stay dim, so
-    // the beam reads as one line of separate bright grains with small gaps. The halo outside the beam is untouched.
-    float grain = kGrainFloor + kGrainGain * speck;
-    vec3 col = (sheath * (1.0 - core) + mix(vec3(1.0), tint, 0.12) * 0.7 * core) * grain;
+    // The grains carry the body's brightness and the halo's; between them both stay dim, so the beam reads as one line of
+    // separate grains with small gaps. Each grain is white-hot at the centre and takes the weapon colour toward the edge. The
+    // halo outside the beam is untouched.
+    float grain = kGrainFloor + kGrainGain * mix(kGrainMean, crisp, resolved);
+    vec3 col = (sheath * (1.0 - core) + mix(vec3(1.0), tint, 0.12) * 0.7 * core) * grain
+        + kGrainHot * (surge * crisp * resolved * exp(-(r * r) / 0.45));
     float halo = exp(-(r * r) / (kHaloSigma * kHaloSigma)) * (1.0 - smoothstep(0.7 * kTubeSpan, kTubeSpan, r));
     vec3 add = tint * halo * surge * (1.0 + 0.5 * nz) * mix(1.0, grain, body);
     return beamFog(vec4((col * body + add) * fade * flick, body * fade));
