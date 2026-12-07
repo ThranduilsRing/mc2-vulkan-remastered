@@ -2,8 +2,9 @@
 // Pilot camera rig and eye placement, pure and unit-tested (tests/unit/test_pilot_camera.cpp). All lengths in metres, z up.
 // WHAT: the chase rig orbits the MECH. Eye, mech and focus keep the same relative pose at every aim pitch (the pitch itself stays in a
 // pilot range), so the mech keeps its walking screen position and the view is never top-down. The eye is then placed by a spring arm:
-// when the line from the mech to the nominal eye meets terrain, a building or a tree, the eye is pulled in along that line, never closer
-// than a minimum distance (no near-plane clipping through the own mech).
+// when the line from the mech to the nominal eye meets a building or a tree, the eye is pulled in along that line, never closer than a
+// minimum distance (no near-plane clipping through the own mech). Terrain is the engine's job: its floor clamp lifts the eye and the
+// view is turned by the angle the mech dropped (liftedRig), so the mech keeps its place there too.
 // WHY: owner 2026-12-07 ("camera shenanigans"): the old rig pivoted on the ground 40 m ahead, so aiming down swung the eye up over the
 // mech (near top-down view, mech out of frame) and nothing kept the eye out of a palm canopy.
 #include <algorithm>
@@ -23,7 +24,7 @@ inline float rad(float d) { return d * 3.14159265f / 180.0f; }
 
 constexpr float kChaseBackM = 30.0f;       // eye behind the mech at neutral aim
 constexpr float kChaseEyeM = 12.0f;        // eye height at neutral aim; with a focus 40 m ahead that is the walking rig's pitch
-constexpr float kAnchorHeightM = 6.8571f;  // the point the rig orbits: about the cockpit (12 - 30 * tan(9.7276 deg))
+constexpr float kAnchorHeightM = 7.77f;     // the framing point beside the cockpit: the walking rig's view axis passed this high over the mech's foot (13.6 m eye lifted by the engine, aimed 40 m ahead)
 constexpr float kArmLengthM = 30.4376f;    // eye to anchor along the view axis (30 / cos(9.7276 deg))
 constexpr float kNeutralPitchDeg = 9.7276f;
 constexpr float kPitchMinDeg = -25.0f;     // camera pitch range (deg below horizontal): 25 deg up ...
@@ -32,7 +33,7 @@ constexpr float kFocusAheadM = 71.0345f;    // sqrt(70^2 + 12^2): the walking ri
 constexpr float kMinEyeDistanceM = 8.0f;   // spring arm minimum: the eye stays clear of the own mech and its near plane
 constexpr float kEyeMarginM = 1.5f;        // the eye stops this far short of a blocker
 
-struct Rig { Vec3 anchor, slot, eye, focus, forward; float pitchDeg = 0.0f; };
+struct Rig { Vec3 anchor, slot, eye, focus, forward; float pitchDeg = 0.0f; float yawDeg = 0.0f; };
 
 // The chase rig for a mech at `ground` (metres), camera yaw `yawDeg` (MC2 convention: the view runs along (sin, -cos)), aim pitch
 // `aimPitchDeg` (+ up), `liftM` over the standing pose (a jump) and `shoulderM` (signed: the axis passes this far beside the cockpit).
@@ -43,6 +44,7 @@ inline Rig chaseRig(Vec3 ground, float yawDeg, float aimPitchDeg, float liftM, f
 	Rig r;
 	r.forward = Vec3{std::sin(y) * cp, -std::cos(y) * cp, -std::sin(p)};
 	r.pitchDeg = deg(p);
+	r.yawDeg = yawDeg;
 	r.slot = Vec3{ground.x, ground.y, ground.z + kAnchorHeightM + liftM};
 	r.anchor = add(r.slot, Vec3{-std::cos(y) * shoulderM, -std::sin(y) * shoulderM, 0.0f});
 	r.eye = sub(r.anchor, mul(r.forward, kArmLengthM));
@@ -57,6 +59,19 @@ inline Rig withArm(const Rig& r, float distance) {
 	const Vec3 toEye = sub(r.eye, r.slot);
 	e.eye = add(r.slot, mul(toEye, distance / len(toEye)));
 	e.focus = add(e.eye, mul(r.forward, kFocusAheadM));
+	return e;
+}
+
+// The placed rig once the engine lifts the eye `liftM` off the terrain floor (it does so up to its own minimum altitude and re-aims at
+// the focus): the view turns down by the angle the slot dropped, so the mech keeps its screen position; the focus sits on the new view axis.
+inline Rig liftedRig(const Rig& r, float distance, float liftM) {
+	Rig e = withArm(r, distance);
+	const float dx = r.slot.x - e.eye.x, dy = r.slot.y - e.eye.y, horiz = std::sqrt(dx * dx + dy * dy), dz = e.eye.z - r.slot.z;
+	const float p = rad(r.pitchDeg) + std::atan2(dz + liftM, horiz) - std::atan2(dz, horiz), y = rad(r.yawDeg), cp = std::cos(p);
+	e.eye.z += liftM;
+	e.pitchDeg = deg(p);
+	e.forward = Vec3{std::sin(y) * cp, -std::cos(y) * cp, -std::sin(p)};
+	e.focus = add(e.eye, mul(e.forward, kFocusAheadM));
 	return e;
 }
 
@@ -97,20 +112,14 @@ inline float entryDistance(Vec3 a, Vec3 u, const Blocker& b) {
 
 struct Arm { float distance = 0.0f; bool pulled = false; bool blocked = false; };
 
-// The eye distance from `a` along `u` (unit): the largest clear distance up to `nominal`, never below `minimum`. `floor(x, y, z)` says
-// the terrain there would lift an eye (metres); the terrain is marched in `step` steps, the blockers are solved exactly.
-// pulled: the eye is nearer than nominal; blocked: the placed eye is still inside something (the mech itself stands in it).
-template<class Floor>
-inline Arm springArm(Vec3 a, Vec3 u, float nominal, float minimum, float margin, const Blocker* bs, int n, Floor floor, float step) {
+// The eye distance from `a` along `u` (unit): the largest clear distance up to `nominal`, never below `minimum`.
+// pulled: the eye is nearer than nominal; blocked: the placed eye is still inside a blocker (the mech itself stands in it).
+inline Arm springArm(Vec3 a, Vec3 u, float nominal, float minimum, float margin, const Blocker* bs, int n) {
 	float d = nominal;
 	for (int i = 0; i < n; ++i) { const float t = entryDistance(a, u, bs[i]); if (t >= 0.0f) d = std::min(d, t - margin); }
-	for (float s = step; s < d; s += step)
-		if (floor(a.x + u.x * s, a.y + u.y * s, a.z + u.z * s)) { d = s - step; break; }
 	Arm arm;
 	arm.pulled = d < nominal;
 	arm.distance = clampf(d, minimum, nominal);
-	const Vec3 e = add(a, mul(u, arm.distance));
-	arm.blocked = floor(e.x, e.y, e.z);
 	for (int i = 0; i < n && !arm.blocked; ++i) { const float t = entryDistance(a, u, bs[i]); arm.blocked = t >= 0.0f && t < arm.distance; }
 	return arm;
 }
