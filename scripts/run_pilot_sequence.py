@@ -100,7 +100,7 @@ def main() -> int:
             except subprocess.TimeoutExpired:
                 proc.kill()
     pngs = sorted(out.glob("seq_*.png"))
-    ev = [l for l in log.read_text(encoding="utf-8", errors="replace").splitlines() if "[PILOT v1]" in l or "[PILOTCAM v1]" in l]
+    ev = [l for l in log.read_text(encoding="utf-8", errors="replace").splitlines() if "[PILOT v1]" in l or "[PILOTCAM v1]" in l or "[INFWATCH]" in l]
     ack = out / "ui_commands.txt.ack"
     if a.commands and ack.exists():
         ev += ["[UICMD ack] " + l for l in ack.read_text(encoding="utf-8", errors="replace").splitlines()]
