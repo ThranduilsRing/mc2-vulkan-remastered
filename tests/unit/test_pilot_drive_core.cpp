@@ -48,6 +48,26 @@ TEST_CASE("pilot leg turn is capped at the chassis rate") {
 	in.turn = -1.0f; CHECK(step(s, in, c, kDt).rotate == doctest::Approx(-36.0f * kDt));
 }
 
+TEST_CASE("pilot pivot: the presented torso heading stays on the aim while the legs sweep") {
+	// A pivot of 4 deg per tick with the aim held: legs 10 -> 14, torso twist 0 -> -4. Legs and twist blend alike between the ticks.
+	const float alphas[] = {0.0f, 0.25f, 0.5f, 0.75f, 1.0f};
+	for (float a : alphas) {
+		const float legs = lerpAngleDeg(10.0f, 14.0f, a);
+		CHECK((legs + lerpAngleDeg(0.0f, -4.0f, a)) == doctest::Approx(10.0f));
+		if (a < 1.0f) CHECK((legs - 4.0f) != doctest::Approx(10.0f));   // the tick's own twist on the blended legs: off by (1 - a) * 4
+	}
+	CHECK(angleDeltaDeg(170.0f, -170.0f) == doctest::Approx(-20.0f));
+	CHECK(lerpAngleDeg(350.0f, 10.0f, 0.5f) == doctest::Approx(0.0f));
+}
+
+TEST_CASE("presentation blends a reversed clip downward and never across its loop wrap") {
+	CHECK(framesBlend(5.0f, 6.5f, false));      // forward: upward
+	CHECK_FALSE(framesBlend(30.0f, 0.2f, false));
+	CHECK(framesBlend(30.0f, 29.0f, true));     // reversed: downward
+	CHECK_FALSE(framesBlend(0.0f, 30.0f, true));   // the wrap of a reversed loop: a blend would sweep the whole cycle in one tick
+	CHECK_FALSE(framesBlend(12.0f, 12.0f, true));
+}
+
 TEST_CASE("pilot torso twist stays inside the limits") {
 	State s; Chassis c; c.torsoYawLimitDeg = 60.0f; Input in; in.twistKey = 1.0f;
 	for (int i = 0; i < 600; ++i) step(s, in, c, kDt);
