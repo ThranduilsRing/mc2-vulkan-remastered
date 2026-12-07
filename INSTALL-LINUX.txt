@@ -12,6 +12,26 @@ REQUIREMENTS
   SDL3 is built into the game; nothing else is needed.
 - unzip, to unpack the game-data zips (the same zips the Windows release uses).
 
+  On Ubuntu 24.04 the Ubuntu-packaged libraries are:
+
+     sudo apt install unzip libvulkan1 mesa-vulkan-drivers vulkan-tools \
+          libavformat60 libavcodec60 libavutil58 libswscale7 libswresample4 \
+          libatomic1 libcurl4t64
+
+  (mesa-vulkan-drivers is for AMD and Intel GPUs; NVIDIA users install the NVIDIA driver instead.
+  vulkan-tools provides vulkaninfo.) A desktop session (X11 or Wayland) provides the window
+  system libraries.
+
+  IMPORTANT: the game is built with LLVM 20's libc++. Ubuntu's own libc++1-18 is too old and
+  the game will not start with it. Install the LLVM 20 runtime libraries from apt.llvm.org:
+
+     wget -qO- https://apt.llvm.org/llvm-snapshot.gpg.key | sudo tee /etc/apt/trusted.gpg.d/apt.llvm.org.asc
+     echo "deb https://apt.llvm.org/noble/ llvm-toolchain-noble-20 main" | sudo tee /etc/apt/sources.list.d/llvm20.list
+     sudo apt update
+     sudo apt install libc++1 libc++abi1 libunwind
+
+  Check that nothing is missing:   ldd ./mc2 | grep "not found"   (prints nothing when all is well)
+
 INSTALL
 -------
 

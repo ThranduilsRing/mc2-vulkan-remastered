@@ -37,6 +37,7 @@ MIN_ELF = b"\x7fELF"
 
 SPV_MANIFEST = "shaders/vulkan/SPV-MANIFEST.txt"
 STOCK_PAK = "paks/stock.mc2pak"
+MAX_ELF_BYTES = 120 * 1024 * 1024   # a release executable is stripped of debug info (about 30 MB for mc2)
 
 
 def is_elf(path: Path) -> bool:
@@ -107,6 +108,9 @@ def stage_linux_files(stage: Path, install: Path, editor: Path | None, shaders: 
         source = install / name
         if not source.is_file() or not is_elf(source):
             raise SystemExit(f"[linux-release] missing or non-ELF {source}")
+        if source.stat().st_size > MAX_ELF_BYTES:   # the box's RelWithDebInfo build is ~350 MB with debug info
+            raise SystemExit(f"[linux-release] {source} is {source.stat().st_size} bytes: strip the debug info first "
+                             f"(strip --strip-debug; keep the .debug file for crash symbols)")
         shutil.copyfile(source, stage / name)
     spirv = sorted((install / "shaders" / "vulkan").glob("*.spv"))
     have = {item.name for item in spirv}
