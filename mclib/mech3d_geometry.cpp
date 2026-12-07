@@ -898,7 +898,6 @@ void Mech3DAppearance::updateGeometry (void)
 		effectRot = mc2::math::quatFromEuler(mc2::math::Euler(JUMP_PITCH * DEGREES_TO_RADS,rotation * DEGREES_TO_RADS,0.0f));
 		localToWorld = mc2::math::multiply(gosFX::Effect_Against_Motion, effectRot);
 		localResult = localToWorld * shapeOrigin;
-		localResult = glm::scale(localResult, glm::vec3(g_pilotJumpFlameScale));   // pilot views draw the jet flame a tad smaller (1 elsewhere)
 					
  		gosFX::Effect::ExecuteInfo info(static_cast<Stuff::Time>(scenarioTime),&localResult,nullptr);
 		jumpJetEffect->Start(&info);
@@ -969,7 +968,6 @@ void Mech3DAppearance::updateGeometry (void)
 		effectRot = mc2::math::quatFromEuler(mc2::math::Euler(JUMP_PITCH * DEGREES_TO_RADS,rotation * DEGREES_TO_RADS,0.0f));
 		localToWorld = mc2::math::multiply(gosFX::Effect_Against_Motion, effectRot);
 		localResult = localToWorld * shapeOrigin;
-		localResult = glm::scale(localResult, glm::vec3(g_pilotJumpFlameScale));   // pilot views draw the jet flame a tad smaller (1 elsewhere)
 					
  		mc2::math::Obb boundingBox;
    		gosFX::Effect::ExecuteInfo info(static_cast<Stuff::Time>(scenarioTime),&localResult,&boundingBox);
