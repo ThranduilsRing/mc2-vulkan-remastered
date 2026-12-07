@@ -1,5 +1,5 @@
 // tests/unit/test_beam_vfx.cpp
-// Procedural laser beam: texture-name profile mapping, flag packing round trip, soft-cap geometry, thin-ribbon widening.
+// Procedural laser beam: texture-name profile mapping, flag packing round trip, tube geometry and foreshortening, thin-ribbon widening.
 #include "doctest.h"
 #include "../../GameOS/gameos/beam_vfx.h"
 
@@ -24,29 +24,14 @@ TEST_CASE("beam payload survives the blend word and vertex flags") {
     CHECK((flags >> 24) == 28u);
     CHECK((blendWord(payload) & 255) == 5);
     CHECK(((packPayload(1, -0.5f, 100.0f, 15.0f) >> 3) & 255u) == 128u);   // negative scroll wraps to a positive phase
-}
-
-TEST_CASE("beam geometry: soft caps, tint gradient, indices in range") {
-    float edge[2][2][2][3] = {};
-    // Ribbon 0 horizontal, ribbon 1 vertical; start at x=0, end at x=100, half width 2.
-    for (int r = 0; r < 2; ++r)
-        for (int e = 0; e < 2; ++e)
-            for (int s = 0; s < 2; ++s) {
-                edge[r][e][s][0] = e ? 100.0f : 0.0f;
-                edge[r][e][s][1 + r] = s ? 2.0f : -2.0f;
-            }
-    const float a[3] = {1, 1, 1}, b[3] = {1, 0, 0};
-    Geometry g{};
-    build(g, edge, a, b);
-    CHECK(g.color[0][3] == 1.0f);
-    CHECK(g.color[2][3] == 1.0f);
-    CHECK(g.color[4][3] == 1.0f);
-    CHECK(g.color[6][3] == 0.0f);
-    CHECK(g.uv[2][0] == doctest::Approx(0.4f));     // the muzzle cap is a tenth of a beam width
-    CHECK(g.uv[6][0] == doctest::Approx(100.0f));
-    CHECK(g.color[6][1] == doctest::Approx(0.0f));  // end tint reached at the end
-    CHECK(g.uv[1][1] > 0.99f);
-    for (unsigned short i : g.index) CHECK(i < kVerts);
+    // Energy grain: one speck per tube radius, to the nearer power of two; none without a tube (PPC).
+    CHECK(((packPayload(1, 0.0f, 20.0f, 1.0f, 1.0f) >> 19) & 3u) == 0u);    // 20 radii to a period: 16 cells
+    CHECK(((packPayload(1, 0.0f, 40.0f, 1.0f, 1.0f) >> 19) & 3u) == 1u);    // 40: 32 cells
+    CHECK(((packPayload(1, 0.0f, 16.0f, 1.0f, 0.5f) >> 19) & 3u) == 1u);    // period 16 over a 0.5 radius: 32 cells
+    CHECK(((packPayload(1, 0.0f, 64.0f, 1.0f, 0.5f) >> 19) & 3u) == 3u);    // 128 radii to a period: 128 cells
+    CHECK(((packPayload(1, 0.0f, 1.0f, 1.0f, 1.0f) >> 19) & 3u) == 0u);     // never below 16
+    CHECK(((packPayload(6, 0.0f, 0.0f, 0.0f) >> 19) & 3u) == 0u);
+    CHECK(((vertexFlags(blendWord(packPayload(1, 0.0f, 40.0f, 1.0f, 1.0f))) >> 10) & 3u) == 1u);   // code rides flag bits 10..11
 }
 
 TEST_CASE("thin ribbons widen to the minimum and fade; wide ones are untouched") {
@@ -125,6 +110,7 @@ TEST_CASE("beam tube: four ribbons turned around the axis, tapered far end, each
         for (int k = 0; k < 3; ++k) position[i * 3 + k] = t.position[i][k];
     std::fill_n(foreshorten, kTubeVerts / 2, 0.5f);
     tubeForeshorten(foreshorten, position, kTubeVerts, mvp, 1920, 1920);
+    CHECK((position[1] - position[0]) * 9.6f == doctest::Approx(6.0f * kTubeSpan * 9.6f));   // wide enough on screen: not widened
     for (unsigned s = 0; s + 1 < kSections; ++s) {
         CHECK(foreshorten[s] == doctest::Approx(1.0f));                  // face-on: its projected width over its face-on width
         CHECK(foreshorten[kSections + s] == doctest::Approx(0.707107f)); // the two 45-degree ribbons
@@ -132,6 +118,16 @@ TEST_CASE("beam tube: four ribbons turned around the axis, tapered far end, each
         CHECK(foreshorten[3 * kSections + s] == doctest::Approx(0.707107f));
     }
     CHECK(foreshorten[3] == doctest::Approx(1.0f));                    // the zero-width tip: face-on by convention
+    // A distant beam: a cross-section under kMinTubePx face-on is widened about the axis to that width; the foreshortening is unchanged.
+    mvp[0] = 0.0001f; mvp[5] = 0.0001f;   // the face-on half-width is now 3 * kTubeSpan * 0.096 = 0.75 px
+    tubeForeshorten(foreshorten, position, kTubeVerts, mvp, 1920, 1920);
+    const float pxPerUnit = 0.0001f * 0.5f * 1920.0f;
+    for (unsigned s = 0; s + 1 < kSections; ++s) {
+        CHECK((position[(kSections + s) * 6 + 1] - position[(kSections + s) * 6]) * pxPerUnit == doctest::Approx(kMinTubePx).epsilon(0.001));   // ribbon 0, y
+        CHECK((position[(kSections + s) * 6 + 5] - position[(kSections + s) * 6 + 2]) * pxPerUnit == doctest::Approx(kMinTubePx * 0.707107f).epsilon(0.01));   // ribbon 1 (45 degrees), z
+        CHECK(position[(kSections + s) * 6 + 1] + position[(kSections + s) * 6] == doctest::Approx(0.0f));   // still centred on the axis
+        CHECK(foreshorten[kSections + s] == doctest::Approx(0.707107f));
+    }
 }
 
 TEST_CASE("beam flecks: bounded, deterministic, slide along the beam, one camera-facing quad per spark") {

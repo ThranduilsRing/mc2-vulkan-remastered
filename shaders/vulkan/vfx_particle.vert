@@ -114,7 +114,7 @@ void main() {
             } else if (dev != 1u) {
                 float pull = dev == 2u ? 300.0 : 300.0 * (1.0 - smoothstep(600.0, 1200.0, v_uv.x));
                 if (((v_flags >> 13u) & 7u) >= 5u) pull = 12.0;   // PPC arcs/core fly free of the shooter: only a small lift off the ground and tube
-                if (((v_flags >> 13u) & 7u) == 7u) pull += 8.0 * float((v_flags >> 16u) & 255u) * 0.0625;   // energy sparks: ahead of the laser's crossed ribbons (payload half-size in the period byte)
+                if (((v_flags >> 13u) & 7u) == 7u) pull += 8.0 * float((v_flags >> 16u) & 255u) * 0.0625;   // energy sparks: ahead of the laser's tube ribbons (payload half-size in the period byte)
                 vec3 toCam = normalize(cross(U.camRight.xyz, U.camUp.xyz));
                 vec4 lifted = U.worldToClipGL * vec4(v_worldPos - toCam * pull, 1.0);
                 if (lifted.w > gl_Position.w) lifted = U.worldToClipGL * vec4(v_worldPos + toCam * pull, 1.0);   // pick the direction that approaches the camera
@@ -124,8 +124,9 @@ void main() {
         if (((v_flags >> 13u) & 7u) == 7u) {
             // Energy fleck (beam_vfx.h buildFlecks): every vertex is the fleck centre and uv its signed corner times a size factor.
             // Expand it into a camera-facing quad (round from any camera direction) of the payload's world half-size (1/16 unit
-            // steps, flag bits 16..23), never narrower than kMinFleckPx on screen at any resolution.
-            const float kMinFleckPx = 3.0;
+            // steps, flag bits 16..23), never narrower than kMinFleckPx on screen at any resolution (a spark, not a blob: the
+            // tube itself is only a few pixels wide).
+            const float kMinFleckPx = 1.0;
             vec2 corner = sign(v_uv);
             vec2 extent = vec2(U.worldToClipGL[0][0], U.worldToClipGL[1][1]) * (float((v_flags >> 16u) & 255u) * 0.0625 * abs(v_uv.x)) / gl_Position.w;
             gl_Position.xy += corner * max(extent, 2.0 * kMinFleckPx * vec2(U.camRight.w, U.camUp.w)) * gl_Position.w;
