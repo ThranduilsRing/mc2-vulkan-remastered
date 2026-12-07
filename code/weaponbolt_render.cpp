@@ -155,7 +155,7 @@ void WeaponBolt::extractFxPacket (mc2::render_view::RenderList& list)
 	{
 		const unsigned profile = mc2::beam_vfx::profileForTexture(type->textureName.get());
 		view.bolt.beamPayload = profile ? mc2::beam_vfx::packPayload(profile, startUV, type->unitLength, type->uvRepeat,
-			0.5f * glm::length(view.bolt.laserVertices[1] - view.bolt.laserVertices[0]) * mc2::beam_vfx::kTubeRadius) : 0u;
+			mc2::beam_vfx::beamSeed(&laserVertices[0].x)) : 0u;
 	}
 	const int masterId = weaponShot.masterId;
 	view.bolt.energyLight = type->isBeam ||
@@ -330,29 +330,13 @@ void WeaponBolt::drawPacket (const mc2::render_view::FxPacket& view, const mc2::
 					}
 				rgb(rvType->midEdgeRGB, startRgb);
 				rgb(rvType->middleRGB, endRgb);
-				// One solid round tube (the dim continuous core) plus the energy grains over it: the beam's body
+				// One solid round tube: the beam's body (lumps, seams and gaps are shaded in vfx_particle.frag)
 				const float radius = 0.5f * glm::length(laserVertices[1] - laserVertices[0]) * mc2::beam_vfx::kTubeRadius;
 				static mc2::beam_vfx::Tube tube;
-				static mc2::beam_vfx::FleckMesh flecks;
 				mc2::beam_vfx::buildTube(tube, edge, startRgb, endRgb, radius);
 				if (tube.numVerts)
 					gos_tube_ribbon_enqueue(&tube.position[0][0], &tube.color[0][0], &tube.uv[0][0], tube.numVerts, tube.index, tube.numIndices, 0,
 						mc2::beam_vfx::blendWord(rvType->beamPayload));
-				if (tube.numVerts && !(beamFxMask() & 8u))
-				{
-					const float ph = static_cast<float>((rvType->beamPayload >> 3) & 255u) * (1.0f / 256.0f);
-					const uint32_t seed = static_cast<uint32_t>(static_cast<int32_t>(edge[0][0][0][0] / 24.0f)) * 73856093u ^ static_cast<uint32_t>(static_cast<int32_t>(edge[0][0][0][1] / 24.0f)) * 19349663u ^ (rvType->beamPayload & 7u) * 83492791u;
-					const auto* fleckPost = getGosPostProcess();
-					mc2::beam_vfx::buildFlecks(flecks, edge, startRgb, endRgb, ph, seed, radius, gos_GetTerrainMVPMat4(),
-						fleckPost ? static_cast<float>(fleckPost->getWidth()) : 0.0f, fleckPost ? static_cast<float>(fleckPost->getHeight()) : 0.0f,
-						(rvType->beamPayload & 7u) == 2u);
-					if (flecks.numVerts)
-						for (unsigned at = 0; at < flecks.numVerts; at += mc2::beam_vfx::kFleckChunk * 4u) {
-							const unsigned n = std::min(mc2::beam_vfx::kFleckChunk * 4u, flecks.numVerts - at);
-							gos_tube_ribbon_enqueue(&flecks.position[at][0], &flecks.color[at][0], &flecks.uv[at][0], n, flecks.index + at / 4u * 6u, n / 4u * 6u, 0,
-								mc2::beam_vfx::blendWord(mc2::beam_vfx::fleckPayload(mc2::beam_vfx::kFleckSize * radius, rvType->beamPayload & 7u)));
-						}
-				}
 			}
 			else
 			{

@@ -84,23 +84,70 @@ vec4 fogEffect(vec4 c) {
 
 
 // Procedural laser (flag bit 12, GameOS/gameos/beam_vfx.h): a solid round beam shaded from the weapon's own tint (colour.rgb, the
-// muzzle-to-target colour) times the fitted halo colour of the stock sprite it replaces (fx_laser01..04 below), so each weapon keeps
+// muzzle-to-target colour) times the fitted glow colour of the stock sprite it replaces (fx_laser01..04 below), so each weapon keeps
 // its colour; nothing is sampled: any resolution is sharp. uv.x = world distance from the muzzle, uv.y = 0..1 across the ribbon,
 // colour.a = the ribbon's foreshortening. Same blend as the original sprite draw (ONE, ONE_MINUS_SRC_ALPHA).
 const vec3 kBeamTint[4] = vec3[](
     vec3(1.03, 0.33, 0.33),   // 01 red glow
     vec3(0.0, 1.0, 0.0),      // 02 pulse, green glow
-    vec3(0.27, 0.28, 1.09),   // 03 blue glow
+    vec3(0.30, 0.90, 1.05),   // 03 heavy lasers: blue with a cyan lean (MW5 and BT2018 both draw large lasers cyan-blue)
     vec3(1.23, 0.52, 0.14));  // 04 orange glow
 const float kTubeSpan = 2.6;    // = mc2::beam_vfx::kTubeSpan: laser tube ribbons are this many tube radii half-wide (the halo reaches their edge)
-const float kCoreRadius = 0.34; // hot-white core, in tube radii; the saturated sheath fills the rest of the inner beam (r < 1)
 const float kHaloSigma = 1.05;  // halo: gaussian falloff sigma in tube radii
-const float kBodyLevel = 0.6;   // the continuous core runs at this share of its full brightness: the energy grains over it are the lumps
 
-// Broad shimmer waves and the PPC crackle: value noise on (distance along the beam, position across it). The laser pattern scrolls
-// with the sim's beam phase (startUV, carried in the vertex flags), so it travels along the beam with no history and no time uniform:
-// kGrainCells cells per scroll period, hash lattice of kGrainCells * kGrainSpeed cells, so the phase wrapping 1 -> 0 shifts the field by
-// exactly the lattice length and does not pop.
+// Beam body (own code; the MW5 laser's technique): brightness along the beam is a 3D gradient noise on an integer lattice, read
+// as turbulence (|noise| summed, four lump octaves and two slow octaves), in the beam's own frame: x = metres from the muzzle,
+// y = position across the beam, z = a per-beam slice. The four ribbons of a tube therefore read one field and nothing depends on
+// the camera. One metre is 5.01 MC2 units.
+//   lump octaves: cells 2.07 / 1.04 / 0.52 / 0.26 m, repeating every kLumpPeriod cells along the beam and scrolled by the sim's
+//                 beam phase, one period per phase cycle, so the phase's 1 -> 0 wrap lands on the same pattern (stateless);
+//   slow octaves: cells 16.6 / 8.3 m, fixed to the muzzle: the slow bright and dim stretches and the occasional dark gap.
+// An octave whose cell falls under ~1.5 px gives way to the mean |noise|: a thin or distant beam keeps its energy as one
+// continuous line instead of breaking into dashes or shimmering.
+const float kUnitsPerMetre = 5.01;
+const float kLumpCellM = 2.07, kSlowCellM = 16.6, kLumpAcross = 0.35;
+const uint kLumpPeriod = 8u;
+const float kNoiseMean = 0.249;   // mean |noise| of the lattice noise below
+const float kLumpWeight = 3.1;    // 0.45 + 0.75 + 1.0 + 0.9
+const float kSlowWeight = 0.65;   // 0.30 + 0.35
+uint beamHash(uvec3 v) {
+    v = v * 1664525u + 1013904223u;
+    v.x += v.y * v.z; v.y += v.z * v.x; v.z += v.x * v.y;
+    v ^= v >> 16u;
+    v.x += v.y * v.z; v.y += v.z * v.x; v.z += v.x * v.y;
+    return v;
+}
+// Gradient noise, about [-0.65, 0.65]. The lattice repeats every (mask + 1) cells along x; mask = ~0u never repeats.
+float beamNoise(vec3 p, uint mask) {
+    vec3 i = floor(p), f = p - i;
+    vec3 u = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
+    ivec3 c = ivec3(i);
+    float n = 0.0;
+    for (int k = 0; k < 8; ++k) {
+        vec3 o = vec3(k & 1, (k >> 1) & 1, (k >> 2) & 1);
+        uint h = beamHash(uvec3((c.x + int(o.x)) & int(mask), c.y + int(o.y), c.z + int(o.z)));
+        vec3 wt = mix(1.0 - u, u, o);
+        n += dot(vec3(uvec3(h, h >> 1u, h >> 2u) & uvec3(1u)) * 2.0 - 1.0, f - o) * (wt.x * wt.y * wt.z);
+    }
+    return n * 0.924;   // corner gradients of length sqrt(3) used as unit gradients
+}
+// |noise| of one octave, or the mean once its cell is under ~1.5 px on screen.
+float beamOctave(vec3 p, uint mask, float cellPx) {
+    return mix(kNoiseMean, abs(beamNoise(p, mask)), smoothstep(1.0, 2.2, cellPx));
+}
+// 1 at the mean; white-hot lumps above about 1.1, dark gaps below about 0.4. `cellsPerPx` is the pixel footprint in cells of the
+// first lump octave; `scrollPhase` runs 0..1 with the sim's beam phase.
+float beamTurbulence(float alongM, float across, float slice, float scrollPhase, float cellsPerPx) {
+    vec3 q = vec3(alongM / kLumpCellM - scrollPhase * float(kLumpPeriod), across, slice);
+    vec3 slowP = vec3(alongM / kSlowCellM + 7.3, across * 0.5, slice + 11.0);
+    float cp = cellsPerPx;
+    return (0.45 * beamOctave(q, kLumpPeriod - 1u, cp) + 0.75 * beamOctave(q * 2.0 + 3.1, kLumpPeriod * 2u - 1u, cp * 0.5) +
+            1.0 * beamOctave(q * 4.0 + 6.2, kLumpPeriod * 4u - 1u, cp * 0.25) + 0.9 * beamOctave(q * 8.0 + 9.3, kLumpPeriod * 8u - 1u, cp * 0.125) +
+            0.30 * beamOctave(slowP, ~0u, cp * 8.0) + 0.35 * beamOctave(slowP * 2.0 + 5.7, ~0u, cp * 4.0)) /
+           ((kLumpWeight + kSlowWeight) * kNoiseMean);
+}
+
+// PPC crackle: value noise on (distance behind the bolt's head, position across it) over a hash lattice of kGrainWrap cells along it.
 const float kGrainCells = 8.0, kGrainSpeed = 7.0, kGrainWrap = kGrainCells * kGrainSpeed, kGrainAcross = 6.0;
 float grainHash(vec2 p) { p = fract(p * vec2(0.1031, 0.1030)); p += dot(p, p.yx + 33.33); return fract((p.x + p.y) * p.x); }
 float grainNoise(vec2 q, float freq) {
@@ -143,47 +190,28 @@ vec4 ppcColor(uint pid) {
     return beamFog(vec4(rgb * f, a * f));
 }
 
-// Energy grain (profile 7, GameOS/gameos/beam_vfx.h buildFlecks): a round grain with a hard edge, white-hot over its middle and
-// the beam's tint at the rim (profile id in the period byte), in a small glow of the same tint: the lumps of the MW5 reference.
-// The vertex shader expanded it camera-facing: v_uv = unit corner.
-vec4 fleckColor() {
-    float q = dot(v_uv, v_uv), r = sqrt(q);   // 0 at the centre, 1 at the middle of each quad edge
-    uint p = clamp((v_flags >> 24u) & 7u, 0u, 4u);
-    vec3 tint = p == 0u ? v_color.rgb : kBeamTint[p - 1u] * v_color.rgb;
-    float aa = 0.75 * fwidth(r);   // the edge stays about one pixel wide at any resolution
-    float disc = 1.0 - smoothstep(0.88 - aa, 0.88 + aa, r);
-    // The white-hot middle only where the grain has the pixels for it (a grain of a few px stays in the weapon colour).
-    float hotW = clamp(1.0 / (5.0 * max(fwidth(r), 1e-4)), 0.3, 1.0);
-    float hot = 1.0 - smoothstep(0.2 * hotW, 0.75 * hotW, r);
-    float glow = exp(-q * 2.2) * (1.0 - smoothstep(0.7, 1.0, q));
-    vec3 rgb = mix(tint * 1.6, vec3(5.0), hot * hot) * disc + tint * glow * 0.5;
-    float a = clamp(disc * 0.85 + glow * 0.15, 0.0, 1.0);
-    return beamFog(vec4(rgb * v_color.a, a * v_color.a));
-}
-
 vec4 beamColor() {
     uint pid = (v_flags >> 13u) & 7u;
-    if (pid == 7u) return fleckColor();
     if (pid >= 5u) return ppcColor(pid);
-    // One solid round beam (beam_vfx.h buildTube): an opaque inner beam with a hot-white core and a saturated sheath shaded like a
-    // cylinder (dark limb), and a wide additive halo of the same colour with a gaussian falloff to zero at the ribbon edge; the
-    // energy grains (profile 7, buildFlecks) are drawn over it and are the beam's body. r = true distance from the beam axis in
-    // inner-beam radii: the ribbon is kTubeSpan radii half-wide face-on and colour.a is its foreshortening (projected over
-    // face-on width), so every ribbon turned around the axis draws the same profile wherever the depth test keeps it, and the
-    // beam has one width and one look from any camera direction. The broad shimmer travels along it with the sim's scroll phase
-    // (stateless) and the whole beam flickers slightly. Values above 1 are intended (HDR emission); there is no bloom pass in
-    // the Vulkan chain, so the halo is authored here.
+    // One solid round beam (beam_vfx.h buildTube): a narrow bright line over a wide additive halo of the weapon colour. r = true
+    // distance from the beam axis in inner-beam radii: the ribbon is kTubeSpan radii half-wide face-on and colour.a is its
+    // foreshortening (projected over face-on width), so every ribbon turned around the axis draws the same profile wherever the
+    // depth test keeps it, and the beam has one width and one look from any camera direction. Along the beam the turbulence
+    // (beamTurbulence) makes white-hot lumps in the saturated weapon colour, thin seams and the occasional dark gap; the whole
+    // beam flickers slightly. Values above 1 are intended (HDR emission); there is no bloom pass in the Vulkan chain, so the
+    // halo is authored here.
     const float w = v_color.a;
-    float across = fwidth(v_uv.y), rs = (2.0 * v_uv.y - 1.0) * kTubeSpan * w, r = abs(rs), aa = min(kTubeSpan * w * across, 0.45);
-    float fade = smoothstep(0.0, 1.5, 1.0 / max(across, 1e-6));   // a ribbon under ~1.5 px wide fades instead of sparkling
-    // The body is one smooth, dim line: the sparkle is the energy grains (profile 7 quads over it), nothing is patterned here.
+    float across = fwidth(v_uv.y), ribbonPx = 1.0 / max(across, 1e-6);
+    float rs = (2.0 * v_uv.y - 1.0) * kTubeSpan * w, r = abs(rs);
+    float fade = smoothstep(0.0, 1.5, ribbonPx);   // a ribbon under ~1.5 px wide fades instead of sparkling
     float period = float(max((v_flags >> 24u) & 255u, 1u));
     float phase = float((v_flags >> 16u) & 255u) * (1.0 / 256.0);
-    // Energy shimmer: broad soft brightness waves travel along the beam with the sim's scroll phase (stateless, wraps seamlessly).
-    // Deliberately low in frequency; under ~2 px per cell the pattern fades to its mean instead of sparkling.
-    float along = v_uv.x / period * kGrainCells - phase * kGrainWrap;
-    float live = 1.0 - smoothstep(0.35, 0.9, fwidth(along));
-    float nz = mix(0.5, grainNoise(vec2(along, 2.0), 12.0 / kGrainWrap), live);
+    // Beams of one weapon type share a slice unless fired from elsewhere: the two seed bits come from the muzzle position.
+    float slice = float((v_flags >> 10u) & 3u) + fract(period * 0.618034) + 0.5;
+    // Energy flows muzzle to target; the pulse lasers' stock phase runs the other way.
+    float scrollPhase = pid == 2u ? 1.0 - phase : phase;
+    float alongM = v_uv.x * (1.0 / kUnitsPerMetre);
+    float turb = beamTurbulence(alongM, rs * kLumpAcross, slice, scrollPhase, fwidth(alongM) / kLumpCellM);
     float flick = 0.94 + 0.12 * grainHash(vec2(floor(phase * 32.0), 11.0));
     float surge = 1.0;
     if (pid == 2u) {
@@ -191,16 +219,17 @@ vec4 beamColor() {
         float q = fract(phase + v_uv.x / period), b = (q - 0.75) / 0.14;
         surge = 0.55 + exp(-b * b);
     }
-    float core = 1.0 - smoothstep(kCoreRadius - aa, kCoreRadius + aa, r);
-    float cyl = sqrt(max(1.0 - r * r, 0.0));
-    float body = 1.0 - smoothstep(1.0 - aa, 1.0 + aa, r);
+    // Cross-section: |cos|^15 across the ribbon, so the line is one tube radius wide at half-max and fades to nothing at the
+    // ribbon's edge. A thin ribbon relaxes the exponent to keep the line about 1.5 px wide at half-max.
+    float sect = pow(abs(cos(r * (1.5707963 / kTubeSpan))), mix(6.0, 15.0, smoothstep(6.4, 20.0, ribbonPx)));
+    float seam = smoothstep(0.40, 0.51, turb);                       // 0 inside a dark gap
+    float hot = smoothstep(0.86, 1.10, turb) * sect * sect * sect;   // white-hot at the lumps' cores, weapon colour at their rims
     vec3 tint = kBeamTint[clamp(pid, 1u, 4u) - 1u] * v_color.rgb;
-    vec3 sheath = tint * (0.3 + 0.65 * cyl + 0.4 * exp(-(r * r) / 0.5)) * surge * (0.88 + 0.24 * nz);
-    // Dim under the grains so they read as the lumps over it; the halo outside the beam is untouched.
-    vec3 col = (sheath * (1.0 - core) + mix(vec3(1.0), tint, 0.12) * 0.7 * core) * kBodyLevel;
+    float cover = sect * (0.15 + 0.85 * seam);
+    vec3 col = (tint * 1.25 * (1.0 - hot) + vec3(2.5) * hot) * surge;
     float halo = exp(-(r * r) / (kHaloSigma * kHaloSigma)) * (1.0 - smoothstep(0.7 * kTubeSpan, kTubeSpan, r));
-    vec3 add = tint * halo * surge * (1.0 + 0.5 * nz) * mix(1.0, kBodyLevel, body);
-    return beamFog(vec4((col * body + add) * fade * flick, body * fade));
+    vec3 add = tint * halo * (0.45 + 0.55 * seam) * (0.85 + 0.45 * hot) * surge;
+    return beamFog(vec4((col * cover + add) * fade * flick, cover * fade));
 }
 
 void main() {

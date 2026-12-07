@@ -24,14 +24,22 @@ TEST_CASE("beam payload survives the blend word and vertex flags") {
     CHECK((flags >> 24) == 28u);
     CHECK((blendWord(payload) & 255) == 5);
     CHECK(((packPayload(1, -0.5f, 100.0f, 15.0f) >> 3) & 255u) == 128u);   // negative scroll wraps to a positive phase
-    // Energy grain: one speck per tube radius, to the nearer power of two; none without a tube (PPC).
-    CHECK(((packPayload(1, 0.0f, 10.0f, 1.0f, 1.0f) >> 19) & 3u) == 0u);    // 10 radii to a period: 16 cells
-    CHECK(((packPayload(1, 0.0f, 20.0f, 1.0f, 1.0f) >> 19) & 3u) == 0u);    // 20: 16 cells (nearer than 32)
-    CHECK(((packPayload(1, 0.0f, 40.0f, 1.0f, 1.0f) >> 19) & 3u) == 1u);    // 40: 32 cells
-    CHECK(((packPayload(1, 0.0f, 128.0f, 1.0f, 0.5f) >> 19) & 3u) == 3u);   // 256 radii to a period: 128 cells (capped)
-    CHECK(((packPayload(1, 0.0f, 1.0f, 1.0f, 1.0f) >> 19) & 3u) == 0u);     // never below 16
-    CHECK(((packPayload(6, 0.0f, 0.0f, 0.0f) >> 19) & 3u) == 0u);
-    CHECK(((vertexFlags(blendWord(packPayload(1, 0.0f, 40.0f, 1.0f, 1.0f))) >> 10) & 3u) == 1u);   // code rides flag bits 10..11
+    // The seed rides payload bits 19..20 and flag bits 10..11; a wider seed is cut to two bits.
+    CHECK(((packPayload(1, 0.0f, 100.0f, 15.0f, 2u) >> 19) & 3u) == 2u);
+    CHECK(((packPayload(1, 0.0f, 100.0f, 15.0f, 7u) >> 19) & 3u) == 3u);
+    CHECK(((packPayload(6, 0.0f, 0.0f, 0.0f) >> 19) & 3u) == 0u);   // PPC: no seed
+    CHECK(((vertexFlags(blendWord(packPayload(1, 0.0f, 40.0f, 1.0f, 2u))) >> 10) & 3u) == 2u);
+    CHECK((vertexFlags(blendWord(packPayload(1, 0.0f, 40.0f, 1.0f, 2u))) & 15u) == 0u);   // the seed never leaks into the low flag bits
+}
+
+TEST_CASE("beam seed: two bits from the muzzle position, stable for a muzzle that moves within its cell") {
+    const float a[3] = {100.0f, 2400.0f, 520.0f}, b[3] = {101.9f, 2400.4f, 521.4f}, c[3] = {-800.0f, 2480.0f, 527.0f};
+    CHECK(beamSeed(a) == beamSeed(b));
+    CHECK(beamSeed(a) < 4u);
+    unsigned seen = 0u;
+    CHECK(beamSeed(c) < 4u);
+    for (uint32_t i = 0; i < 400u; ++i) { const float p[3] = {100.0f + 2.0f * static_cast<float>(i), 2400.0f, 520.0f}; seen |= 1u << beamSeed(p); }
+    CHECK(seen == 15u);   // all four slices occur along a row of muzzles
 }
 
 TEST_CASE("thin ribbons widen to the minimum and fade; wide ones are untouched") {
@@ -128,70 +136,4 @@ TEST_CASE("beam tube: four ribbons turned around the axis, tapered far end, each
         CHECK(position[s * 6 + 4] + position[s * 6 + 1] == doctest::Approx(0.0f));   // still centred on the axis
         CHECK(foreshorten[kSections + s] == doctest::Approx(0.707107f));
     }
-}
-
-TEST_CASE("beam flecks: bounded, deterministic, slide along the beam, one camera-facing quad per spark") {
-    using namespace mc2::beam_vfx;
-    float edge[2][2][2][3] = {};
-    for (int r = 0; r < 2; ++r)
-        for (int e = 0; e < 2; ++e)
-            for (int sd = 0; sd < 2; ++sd) {
-                edge[r][e][sd][0] = e ? 400.0f : 0.0f;
-                edge[r][e][sd][1 + r] = (sd ? 1.0f : -1.0f);
-            }
-    const float rgb[3] = {1, 0.3f, 0.1f};
-    static FleckMesh a, b, c;
-    buildFlecks(a, edge, rgb, rgb, 0.25f, 5u, 2.0f);
-    buildFlecks(b, edge, rgb, rgb, 0.25f, 5u, 2.0f);
-    CHECK(a.numVerts > 0);
-    CHECK(a.numVerts % 4 == 0);
-    CHECK(a.numVerts <= kFleckVerts);
-    CHECK(a.numIndices == a.numVerts / 4 * 6);
-    for (unsigned i = 0; i < a.numIndices; ++i) CHECK(a.index[i] < a.numVerts);
-    for (unsigned i = 0; i < a.numVerts; ++i) {
-        CHECK(a.position[i][0] == b.position[i][0]);
-        CHECK(a.position[i][0] == a.position[i ^ 1u][0]);   // a spark's four vertices share its centre
-        CHECK(std::abs(a.uv[i][0]) >= 0.6f);                // signed corner x times the size factor
-        CHECK(std::abs(a.uv[i][0]) <= 1.5f);
-        CHECK(std::abs(a.uv[i][1]) >= 1.0f);                // signed corner y times 1 + distance from the muzzle / 256
-        CHECK(std::abs(a.uv[i][1]) <= 1.0f + 400.0f / 256.0f);
-        CHECK(a.position[i][0] >= 0.0f);
-        CHECK(a.position[i][0] < 400.0f);
-        CHECK(std::abs(a.position[i][1]) <= 2.5f);          // at most kFleckLat tube radii across the beam
-    }
-    buildFlecks(c, edge, rgb, rgb, 0.0f, 5u, 2.0f);
-    float s0 = 0, s1 = 0;
-    for (unsigned i = 0; i < a.numVerts; ++i) { s0 += a.position[i][0]; s1 += c.position[i][0]; }
-    CHECK(s0 != doctest::Approx(s1));   // they moved
-    const uint32_t flags = vertexFlags(blendWord(fleckPayload(2.4375f, 4u)));
-    CHECK(((flags >> 13) & 7u) == 7u);
-    CHECK(((flags >> 16) & 255u) == 39u);   // quad half-size in 1/16 world units
-    CHECK(((flags >> 24) & 7u) == 4u);      // the beam's profile id
-}
-
-TEST_CASE("beam grains: one per radius along the beam, thinned and dimmed to the screen so they never stack") {
-    using namespace mc2::beam_vfx;
-    float edge[2][2][2][3] = {};
-    for (int r = 0; r < 2; ++r)
-        for (int e = 0; e < 2; ++e)
-            for (int sd = 0; sd < 2; ++sd) {
-                edge[r][e][sd][0] = e ? 400.0f : 0.0f;
-                edge[r][e][sd][1 + r] = (sd ? 1.0f : -1.0f);
-            }
-    const float rgb[3] = {1, 0.3f, 0.1f};
-    static FleckMesh a, b, c;
-    buildFlecks(a, edge, rgb, rgb, 0.25f, 5u, 2.0f);
-    CHECK(a.numVerts == 200u * 4u);   // 400 units at kFleckSpacing radii of 2
-    float top = 0.0f;
-    for (unsigned i = 0; i < a.numVerts; ++i) top = std::max(top, a.color[i][3]);
-    float mvp[16] = {};   // viewed along z: clip = (0.01 x, 0.02 y, z): the beam is 3840 px long on 1920, a grain 32 px tall
-    mvp[0] = 0.01f; mvp[5] = 0.02f; mvp[10] = 1.0f; mvp[15] = 1.0f;
-    buildFlecks(b, edge, rgb, rgb, 0.25f, 5u, 2.0f, mvp, 1920.0f, 1080.0f);
-    CHECK(b.numVerts == a.numVerts);
-    float dim = 0.0f;
-    for (unsigned i = 0; i < b.numVerts; ++i) dim = std::max(dim, b.color[i][3]);
-    CHECK(dim < top);   // grains 19 px apart and 32 px wide lose the overlapping share
-    mvp[0] = 0.0001f; mvp[5] = 0.0001f;   // the same beam 38 px long: one grain per kFleckSpacingPx, never fewer than 16
-    buildFlecks(c, edge, rgb, rgb, 0.25f, 5u, 2.0f, mvp, 1920.0f, 1080.0f);
-    CHECK(c.numVerts == 16u * 4u);
 }
