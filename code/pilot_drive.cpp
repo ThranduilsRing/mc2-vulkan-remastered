@@ -920,14 +920,15 @@ void updateCamera(GameCamera& cam) {
 			const glm::vec3 n = ap->getNodeNamePosition("cockpit");
 			if (std::isfinite(n.z)) liftTarget = std::max(liftTarget, n.z - (land->getTerrainElevation(mp) + kCockpitEyeHeightMeters * wupm));
 		}
-		g.liftSmooth += 0.35f * (liftTarget - g.liftSmooth);   // no lag that loses the mech, no pop on take-off or landing
+		g.liftSmooth += 0.8f * (liftTarget - g.liftSmooth);   // follows the arc closely: any lag shows as the mech sliding up the frame
 		const float lift = std::max(0.0f, g.liftSmooth);
-		const float eyeH = kChaseEyeMeters * wupm + lift;
+		const float eyeH = kChaseEyeMeters * wupm;   // the walking rig; the whole rig (eye AND focus) rises by `lift`, so the mech keeps its walking screen position through a jump
 		rot.x = glm::degrees(std::atan2(eyeH, horiz)) - g.state.aimPitchDeg;
 		rot.z = std::sqrt(horiz * horiz + eyeH * eyeH);
 		focus.x += look.x * kChaseAheadMeters * wupm;
 		focus.y += look.y * kChaseAheadMeters * wupm;
 		if (g.shoulder) { focus.x += look.y * kShoulderMeters * g.shoulderSide * wupm; focus.y -= look.x * kShoulderMeters * g.shoulderSide * wupm; }
+		if (lift > 0.0f) { pinZ = land->getTerrainElevation(focus) + lift; pin = true; }
 	} else {
 		// First person: the eye is the cockpit node; the focus sits kCockpitRange in front of it along the view axis.
 		const glm::vec3 e = cockpitEye(g.mech);
