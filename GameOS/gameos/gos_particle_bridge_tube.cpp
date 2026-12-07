@@ -55,6 +55,8 @@ void appendRibbon(std::vector<mc2::fx::RenderVertex>& vertices, std::vector<VfxP
         }
     }
     const bool additive = mode == 2;
+    // Bit 11 of the blend word marks missile smoke puffs (local uv + seed; the fragment shader erodes their edge); bit 9 is the beam lane's.
+    const bool smokePuff = (blend & (2048 | 512)) == 2048;
     draw.additive = mode;
     draw.atlasColumns = kVfxCompactGeometryAtlas;
     const auto base = static_cast<uint32_t>(vertices.size());
@@ -72,7 +74,7 @@ void appendRibbon(std::vector<mc2::fx::RenderVertex>& vertices, std::vector<VfxP
         v.flags = VfxGeometryTube | (additive ? VfxGeometryOneOne : 0u) |
                   ((blend & 256) != 0 ? clampUv : 0u) |
                   (mode == 4 || mode == 5 ? 512u : 0u) |
-                  (mode == 3 ? 1024u : 0u) | (untextured ? VfxGeometryUntextured : 0u);
+                  (mode == 3 ? 1024u : 0u) | (untextured ? VfxGeometryUntextured : 0u) | (smokePuff ? 2048u : 0u);
         vertices.push_back(v);
     }
     if (beam && (numVerts & 1u) == 0) {

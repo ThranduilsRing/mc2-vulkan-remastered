@@ -232,6 +232,28 @@ vec4 beamColor() {
     return beamFog(vec4((col * cover + add) * fade * flick, cover * fade));
 }
 
+// Smoke puffs (missile trails): value noise over the puff's local coordinates, seeded per puff through the uv offset.
+float puffHash(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
+float puffNoise(vec2 p) {
+    vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+    return mix(mix(puffHash(i), puffHash(i + vec2(1.0, 0.0)), f.x), mix(puffHash(i + vec2(0.0, 1.0)), puffHash(i + vec2(1.0, 1.0)), f.x), f.y);
+}
+// Tears the soft disc's edge apart so it reads as turbulent smoke instead of a round ball. Only where the puff is big on screen
+// (a small puff would just lose alpha for nothing); the keep factor puts back the alpha the erosion removes.
+float puffErosion(vec2 uvSeeded) {
+    vec2 cell = floor((uvSeeded + 2.0) * 0.25);           // the puff's seed cell: local coordinates stay within +-1.45 of 4*cell
+    vec2 local = uvSeeded - 4.0 * cell;
+    float r = length(local);
+    float pxPerUnit = 1.4 / max(length(fwidth(uvSeeded)), 1e-5);   // pixels across one unit of puff radius
+    float amount = smoothstep(14.0, 60.0, pxPerUnit);
+    if (amount <= 0.0) return 1.0;
+    vec2 q = local * 2.4 + cell * vec2(1.37, 0.71);
+    float n = 0.58 * puffNoise(q) + 0.30 * puffNoise(q * 2.3 + 17.0) + 0.12 * puffNoise(q * 5.1 + 3.0);
+    float t = r * r * 0.95;
+    float m = smoothstep(t - 0.14, t + 0.14, n + 0.12) * 1.14;   // keeps the alpha-weighted mean of the disc at 1.00 (offline estimate 1.003)
+    return mix(1.0, m, amount);
+}
+
 void main() {
     // Swept tubes advance U per profile beyond 1.0. Clamp only when authored:
     // clamping a repeating trail stretches its edge texel into a flat sheet.
@@ -258,6 +280,7 @@ void main() {
             // Bit 1024: ONE/ZERO opaque tube. Alpha is irrelevant; write full coverage.
             if ((v_flags & 1024u) != 0u) c.a = 1.0;
         }
+        if ((v_flags & 2048u) != 0u) c.a *= puffErosion(v_uv);   // missile smoke puff (bit 11; the beam lane's flags carry bit 12)
         // Mesh SRC_ALPHA/ONE keeps its authored alpha. Tube ONE/ONE uses RGB.
         o_color = VFX_OUT(fogEffect(c));
         o_normal = vec4(0.0);

@@ -1,0 +1,22 @@
+{
+ "schema_v": 1,
+ "mission": "mc2_10",
+ "_note": "missile-models-7: real night mission, spawned missile column next to the stock enemy LRM carriers; use with missile_fx_night_commands.txt",
+ "bookmarks": [
+  {
+   "name": "missile_fx_night_low",
+   "pos": [
+    -2300,
+    -5080,
+    0.0
+   ],
+   "rot": 270,
+   "proj": 15,
+   "alt": 200,
+   "covers": [
+    "missile",
+    "tube_fx"
+   ]
+  }
+ ]
+}

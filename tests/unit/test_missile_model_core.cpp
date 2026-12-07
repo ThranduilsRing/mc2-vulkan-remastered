@@ -16,6 +16,24 @@ TEST_CASE("missile model: launcher names map to a stock model family and the rea
     CHECK(mm::kindForComponentName("Clan Streak SRM6 Pack") == mm::Kind::ClanStreak);
     CHECK(mm::kindForComponentName("Heavy Thunderbolt") == mm::Kind::Thunderbolt);
     CHECK(mm::kindForComponentName("Large Laser") == mm::Kind::None);
+    // Every stock MissileWeapon (compbas.csv) and the mod racks map to a model of their class; none falls back to the classic bolt.
+    CHECK(mm::kindForComponentName("Swarm LRM5 Rack") == mm::Kind::SwarmLrm);
+    CHECK(mm::kindForComponentName("SRM2 Pack") == mm::Kind::Srm);
+    CHECK(mm::kindForComponentName("Streak SRM2 Pack") == mm::Kind::Streak);
+    CHECK(mm::kindForComponentName("Clan Streak SRM2 Pack") == mm::Kind::ClanStreak);
+    CHECK(mm::kindForComponentName("Thunderbolt Missile") == mm::Kind::Thunderbolt);
+    CHECK(mm::kindForComponentName("Arrow IV") == mm::Kind::Arrow);
+    CHECK(mm::kindForComponentName("LR Missile/15") == mm::Kind::Lrm);
+    CHECK(mm::kindForComponentName("C LR Missile/20") == mm::Kind::ClanLrm);
+    CHECK(mm::kindForComponentName("C SR Missile/6") == mm::Kind::Srm);
+    CHECK(mm::kindForComponentName("C ST-SR Missile/6") == mm::Kind::ClanStreak);
+    CHECK(mm::kindForMissileWeapon("Some Mod Missile") == mm::Kind::Srm);
+    CHECK(mm::kindForMissileWeapon("Anti-Missile System") == mm::Kind::None);
+    CHECK(mm::rocketCountForName("Thunderbolt Missile") == 1);
+    CHECK(mm::rocketCountForName("Arrow IV") == 1);
+    CHECK(mm::rocketCountForName("C SR Missile/6") == 6);
+    CHECK(mm::rocketCountForName("Streak SRM2 Pack") == 2);
+    CHECK(mm::rocketCountForName("Clan LRM5 Rack") == 5);
     CHECK(mm::rocketCountForName("LRM5 Rack") == 5);
     CHECK(mm::rocketCountForName("LRM10 Rack") == 10);
     CHECK(mm::rocketCountForName("LRM20 Rack") == 20);
@@ -122,4 +140,22 @@ TEST_CASE("missile model: the smoke trail is stateless: each puff is born where 
     CHECK(mm::muzzlePuffs(in, r[0], mm::kMuzzleSeconds, 1.4f, p, 3) == 0);
     CHECK(mm::muzzlePuffs(in, r[0], 0.0f, 1.4f, p, 3) == 3);
     CHECK(mm::muzzlePuffs(in, r[0], 0.15f, 1.4f, p, 3) == 3); CHECK(p[0].radius > 0.9f * 1.4f);                // the launch bloom grows as it fades
+}
+
+TEST_CASE("missile model: class styles scale the trail, and a long flight still leaves one") {
+    const auto& lrm = mm::styleFor(mm::Kind::Lrm);
+    CHECK(lrm.smokeSeconds == mm::kSmokeSeconds);   // the accepted look is untouched
+    CHECK(lrm.trailWidth == 1.0f);
+    CHECK(mm::styleFor(mm::Kind::Srm).smokeSeconds < lrm.smokeSeconds);
+    CHECK(mm::styleFor(mm::Kind::Streak).smokeSeconds == mm::styleFor(mm::Kind::Srm).smokeSeconds);
+    CHECK(mm::styleFor(mm::Kind::Thunderbolt).trailWidth > mm::styleFor(mm::Kind::Srm).trailWidth);
+    CHECK(mm::styleFor(mm::Kind::Arrow).smokeSeconds > mm::styleFor(mm::Kind::Thunderbolt).smokeSeconds);
+    CHECK(mm::styleFor(mm::Kind::Arrow).trailWidth > mm::styleFor(mm::Kind::Thunderbolt).trailWidth);
+    // Past the 2.1 s of the birth table the puffs keep being born.
+    CHECK(mm::puffAgeAt(mm::kMaxPuffs + 10) > mm::puffAgeAt(mm::kMaxPuffs - 1));
+    mm::SalvoInput in; in.seed = 7; in.launch = glm::vec3(0.0f); in.target = glm::vec3(3000.0f, 0.0f, 0.0f); in.current = glm::vec3(3000.0f, 0.0f, 0.0f);
+    in.count = 1; in.flight = 6.0f;
+    mm::Rocket r; r.pos = in.target; r.flight = 6.0f; r.age = 5.5f; r.index = 0;
+    mm::Puff puffs[mm::kMaxPuffs];
+    CHECK(mm::trailPuffs(in, r, 5.5f, 1.4f, 1, puffs, mm::kMaxPuffs) > 20);
 }
