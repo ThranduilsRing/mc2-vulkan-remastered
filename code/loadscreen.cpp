@@ -635,12 +635,7 @@ void LoadScreen::init(FitIniFile& file, DWORD neverFlush)
 		// layout. s_loadingScreen is only the last one initialised (the exit screen once changeRes ran): the wrong layout while the
 		// logical screen is still 800 wide.
 		LoadScreen* screen = Environment.screenWidth == 800 ? LoadScreenWrapper::enterScreen.get() : LoadScreenWrapper::exitScreen.get();
-		if (!screen) return;
-		// The panel animation steps once per update() and nothing else updates during a blocking load: without this the panels
-		// stay frozen part-way (black gaps between them) wherever the last pumped frame left them.
-		for (int i = 0; i < screen->animObjectsCount; i++)
-			if (!screen->animObjects[i].isDone()) screen->animObjects[i].update();
-		screen->render(0, 0);
+		if (screen) screen->render(0, 0);
 	});
 	
 
