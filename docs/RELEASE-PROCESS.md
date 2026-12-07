@@ -63,7 +63,7 @@ release" — never listed as shipped until re-verified against the merged tree.
 ```
 0. Land the merge wave. Re-verify every release-note bullet against the
    actual merged tree (a drafted bullet is a claim, not evidence).
-1. Commit everything, THEN build (RelWithDebInfo) — commit-first keeps
+1. Bump the CMake project VERSION before the cut. Commit everything, THEN build (RelWithDebInfo) — commit-first keeps
    build_fingerprint.h attributable. Deploy to the release lane with
    scripts/deploy_payload.py (it verifies exe+shaders lockstep and refuses
    dirty fingerprints under --require-clean).
@@ -81,12 +81,14 @@ release" — never listed as shipped until re-verified against the merged tree.
    Launch mc2.exe directly; the standalone launcher is retired. Example
    mods come from examples/mods/ and ship outside active mods/ so they
    cannot alter stock missions. No local deploy mods belong in the release.
+   The cut archives the matching PDBs alongside the release evidence.
    No tree models ship (owner 12-05): build_release.sh empties data/model_overrides/ to a
    models.json with no overrides, and release_asset_guard.py rejects any data/model_overrides
    *.glb or *.mci, any cache/ directory and any *.vpb.
 6. Gate: py -3 scripts/test_release_zip_install.py --zip-dir <OUTDIR>
    -> must PASS (exit 0). This is the zips-only install + smoke proof; see
    release-checklist.md for exit codes and why.
+   Take release verification captures from the zip install via mc2.exe.
 7. Archive release_install_manifest.csv + release_install_report.json
    alongside the published zips (provenance: exe sha + commit + zip set).
 8. GitHub Release: create release on the tag, paste the changelog, upload the
@@ -97,14 +99,20 @@ release" — never listed as shipped until re-verified against the merged tree.
 Steps 4 and 8 (tag push, publish) are user-gated — agents prepare, the
 maintainer pulls the trigger.
 
+Generate the download table and total from the cut with
+`py -3 scripts/release_notes_table.py --zip-dir <OUTDIR>`.
+
 ### Incremental cut (a patch release from the previous zips; about 9 minutes)
 
 Step 5 without re-encoding anything: the previous release's zips supply data, art, movies and campaigns; the
-deploy supplies only this build's `mc2.exe`, `crashpad_handler.exe` and `shaders/vulkan`.
+deploy supplies this build's `mc2.exe`, `crashpad_handler.exe` and `shaders/vulkan`.
+Set `MC2_RELEASE_PRIOR_COMMIT` to the source commit of the previous zips so
+the cut overlays repo data changed since that commit and drops data deleted since then.
 
 ```
 DEPLOY=<install holding the release build> \
 MC2_RELEASE_PRIOR_ZIPS=G:/mc2-releases/vulkan-0.1 \
+MC2_RELEASE_PRIOR_COMMIT=<previous-release-commit> \
 RELEASE_PAKS=G:/mc2-release-inputs/vulkan-0.1.1/paks \
 MC2_OMNI_OBJECTS=G:/mc2-assets-src/campaign-sources/MechCommanderOmnitech/data/objects \
 OUTDIR=G:/mc2-releases/vulkan-0.1.1 TMPDIR=<scratch drive with 30 GB free> \
@@ -115,7 +123,12 @@ bash scripts/build_release.sh
 (atlas, bushwacker, ...) and `mc2-campaigns-pt2.zip` differs from the install-tested bytes (35 object files missing,
 14 clan-wars missions clamped differently). The sand layer is staged from `G:/mc2-release-inputs/shoreline-sand`
 (`MC2_RELEASE_LATE_DIR` overrides). Only `mc2-base-pt2.zip` (and the Linux tarball) change with the engine; the other
-three zips are byte-identical across engine commits, so compare their SHA256 to the previous cut.
+three zips can remain byte-identical across engine-only changes, so compare their SHA256 to the previous cut.
+
+For one small, accepted change to a verified candidate, merge the change, run one
+box build/unit/smoke-lite pass and one PC build, then repack incrementally. Verify
+the required zips with `py -3 scripts/test_release_zip_install.py --zip-dir <OUTDIR> --base-only`.
+This path skips the full re-gate.
 
 ## 3a. Per-release Tracy perf baseline
 

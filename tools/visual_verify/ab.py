@@ -106,6 +106,24 @@ def payload_identity(install):
     """Verify the executable and every deployed SPIR-V byte before attributing captures."""
     install = Path(install)
     files, commit = read_manifest(install)
+    if not (install / MANIFEST).exists():
+        from test_release_zip_install import SPV_MANIFEST, parse_spv_manifest
+
+        shader_manifest = install / SPV_MANIFEST
+        if shader_manifest.is_file() and (install / "mc2.exe").is_file():
+            # Release zips carry the build's shader hashes and embedded game
+            # commit. The editor is a separate application in the same zip.
+            exe = install / "mc2.exe"
+            commit = exe_commit(exe)
+            if commit and re.fullmatch(r"[0-9a-f]{7,39}", commit):
+                resolved = console_child.run_console(
+                    subprocess.run, ["git", "-C", str(ROOT), "rev-parse", "--verify", f"{commit}^{{commit}}"],
+                    capture_output=True, text=True,
+                )
+                commit = resolved.stdout.strip() if resolved.returncode == 0 else None
+            files = {f"shaders/vulkan/{name}": digest.lower() for name, digest in
+                     parse_spv_manifest(shader_manifest.read_text(encoding="utf-8")).items()}
+            files["mc2.exe"] = asset_parity._sha(exe)
     if len(EXECUTABLES.intersection(files)) != 1:
         raise ValueError(f"{install}: payload identity requires exactly one game executable")
     exe = payload_executable(files, install)

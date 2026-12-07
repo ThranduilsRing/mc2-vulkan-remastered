@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import codecs
 import hashlib
+import json
 from fnmatch import fnmatchcase
 from pathlib import Path, PurePosixPath
 import re
@@ -15,6 +16,8 @@ import tempfile
 import zipfile
 
 CHUNK_SIZE = 1024 * 1024
+BACKUP_PATTERNS = ("*.bak*", "*.old", "*.orig", "*~", "*.fitold", "*_old.*")
+BACKUP_ALLOWLIST = json.loads(Path(__file__).with_name("release-backup-allowlist.json").read_text(encoding="utf-8"))
 EXECUTABLE_SUFFIXES = {".exe", ".bat", ".cmd", ".com", ".scr"}
 ENGINE_EXECUTABLES = {"mc2.exe", "mission editor.exe", "crashpad_handler.exe", "run-editor.bat"}
 # Original game files packed from the stock FSTs that carry an executable suffix. The engine never runs them; they are
@@ -82,7 +85,20 @@ def tree_payload(name: str) -> bool:
             or "cache" in parts[:-1] or name.endswith(".vpb"))
 
 
+def release_junk(name: str) -> bool:
+    """The backup allowlist maps exact install-relative paths to runtime references."""
+    name = PurePosixPath(name.replace("\\", "/")).as_posix().casefold()
+    parts = PurePosixPath(name).parts
+    if any(part == "thumbs.db" or part.startswith(".git") for part in parts):
+        return True
+    return not BACKUP_ALLOWLIST.get(name) and any(
+        fnmatchcase(part, pattern) for part in parts for pattern in BACKUP_PATTERNS
+    )
+
+
 def _path_reason(name: str) -> str | None:
+    if release_junk(name):
+        return "release backup or metadata"
     parts = PurePosixPath(name).parts
     if any(part in {"mc2conversions", "battletech_2018_dump", "_bin",
                     "umodelexport", "mw5_extract", "mw5-ref"} for part in parts):
@@ -106,7 +122,6 @@ def unapproved_executable(name: str, allowed=ENGINE_EXECUTABLES) -> bool:
 
 
 def _legacy_names() -> set[str]:
-    import json
     manifest = Path(__file__).resolve().parents[1] / "docs/testing/mech_glb_external_pack.json"
     entries = json.loads(manifest.read_text(encoding="utf-8"))["entries"]
     names = set()

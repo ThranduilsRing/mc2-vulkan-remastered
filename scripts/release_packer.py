@@ -25,6 +25,8 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
+from release_asset_guard import release_junk
+
 GITHUB_ASSET_LIMIT = 2 * 1024**3
 PART_CAP = int(1.95 * 1024**3)
 LEVEL = 1
@@ -230,7 +232,7 @@ def write_parts(entries: list[Entry], out_dir: Path, stem: str, notices: list[En
     the guides land together in the LAST part with whatever stable remainder fits, so the earlier parts are final once
     the inputs are frozen. notice_parts is "all" (the release gate wants the licence files in every zip), "last" or "none"."""
     taken = {e.name.casefold() for e in notices}
-    entries = [e for e in entries if e.name.casefold() not in taken]
+    entries = [e for e in entries if e.name.casefold() not in taken and not release_junk(e.name)]
     with concurrent.futures.ThreadPoolExecutor(jobs or os.cpu_count() or 4) as pool:
         sizes = list(pool.map(deflated_size, entries))
         notice_sizes = list(pool.map(deflated_size, notices))
