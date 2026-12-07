@@ -9,6 +9,7 @@
 // mech (near top-down view, mech out of frame) and nothing kept the eye out of a palm canopy.
 #include <algorithm>
 #include <cmath>
+#include <vector>
 
 namespace mc2::pilot::camera {
 
@@ -114,13 +115,13 @@ struct Arm { float distance = 0.0f; bool pulled = false; bool blocked = false; }
 
 // The eye distance from `a` along `u` (unit): the largest clear distance up to `nominal`, never below `minimum`.
 // pulled: the eye is nearer than nominal; blocked: the placed eye is still inside a blocker (the mech itself stands in it).
-inline Arm springArm(Vec3 a, Vec3 u, float nominal, float minimum, float margin, const Blocker* bs, int n) {
+inline Arm springArm(Vec3 a, Vec3 u, float nominal, float minimum, float margin, const std::vector<Blocker>& bs) {
 	float d = nominal;
-	for (int i = 0; i < n; ++i) { const float t = entryDistance(a, u, bs[i]); if (t >= 0.0f) d = std::min(d, t - margin); }
+	for (const Blocker& b : bs) { const float t = entryDistance(a, u, b); if (t >= 0.0f) d = std::min(d, t - margin); }
 	Arm arm;
 	arm.pulled = d < nominal;
 	arm.distance = clampf(d, minimum, nominal);
-	for (int i = 0; i < n && !arm.blocked; ++i) { const float t = entryDistance(a, u, bs[i]); arm.blocked = t >= 0.0f && t < arm.distance; }
+	for (const Blocker& b : bs) { const float t = entryDistance(a, u, b); arm.blocked = t >= 0.0f && t < arm.distance; if (arm.blocked) break; }
 	return arm;
 }
 

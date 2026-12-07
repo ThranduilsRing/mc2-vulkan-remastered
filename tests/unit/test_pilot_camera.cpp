@@ -54,12 +54,11 @@ TEST_CASE("pilot spring arm: a blocked line pulls the eye in short of the blocke
 	const camera::Blocker sphere{{0.0f, 20.0f, 0.0f}, 5.0f, 0.0f};
 	const camera::Blocker none{{50.0f, 0.0f, 0.0f}, 3.0f, 0.0f};
 	const camera::Blocker behind{{0.0f, -3.0f, 0.0f}, 2.0f, 0.0f};
-	const camera::Arm clear = camera::springArm(a, u, 30.0f, 8.0f, 1.5f, &none, 1);
+	const camera::Arm clear = camera::springArm(a, u, 30.0f, 8.0f, 1.5f, {none});
 	CHECK(clear.distance == doctest::Approx(30.0f));
 	CHECK_FALSE(clear.pulled);
 	CHECK_FALSE(clear.blocked);
-	camera::Blocker bs[3] = {sphere, none, behind};
-	const camera::Arm arm = camera::springArm(a, u, 30.0f, 8.0f, 1.5f, bs, 3);
+	const camera::Arm arm = camera::springArm(a, u, 30.0f, 8.0f, 1.5f, {sphere, none, behind});
 	CHECK(arm.distance == doctest::Approx(13.5f));   // enters the sphere at 15 m, stops 1.5 m short
 	CHECK(arm.pulled);
 	CHECK_FALSE(arm.blocked);
@@ -69,12 +68,12 @@ TEST_CASE("pilot spring arm: a blocked line pulls the eye in short of the blocke
 TEST_CASE("pilot spring arm: never nearer than the minimum distance; the eye is still blocked when the mech stands in it") {
 	const Vec3 a{0, 0, 0}, u{0, 1, 0};
 	const camera::Blocker onMech{{0.0f, 5.0f, 0.0f}, 4.0f, 0.0f};          // entry 1 m from the anchor
-	const camera::Arm arm = camera::springArm(a, u, 30.0f, 8.0f, 1.5f, &onMech, 1);
+	const camera::Arm arm = camera::springArm(a, u, 30.0f, 8.0f, 1.5f, {onMech});
 	CHECK(arm.distance == doctest::Approx(8.0f));
 	CHECK(arm.pulled);
 	CHECK(arm.blocked);
 	const camera::Blocker around{{0.0f, 0.0f, 0.0f}, 10.0f, 0.0f};         // the anchor is inside it: pulling in cannot help, so it is not the arm's
-	const camera::Arm ign = camera::springArm(a, u, 30.0f, 8.0f, 1.5f, &around, 1);
+	const camera::Arm ign = camera::springArm(a, u, 30.0f, 8.0f, 1.5f, {around});
 	CHECK(ign.distance == doctest::Approx(30.0f));
 	CHECK(camera::entryDistance(a, u, around) == doctest::Approx(-1.0f));
 }
