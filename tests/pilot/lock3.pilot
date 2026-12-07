@@ -26,3 +26,9 @@ keydown B
 wait 6
 keyup B
 wait 60
+keydown B
+keydown SPACE
+wait 6
+keyup B
+keyup SPACE
+wait 40
