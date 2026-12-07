@@ -668,7 +668,7 @@ void graphics::set_loading_draw(void (*draw)()) { g_loadingDraw = draw; }
 // OFF for this release: the loading screen stays on its last ordinary frame (doors closed) for the whole blocking load. Re-presented
 // frames drew the closed doors correctly for a few frames, then with shifted, shrunken lower and side panels and black bands
 // (the enter screen's door textures are dropped by the pre-mission texture toss; keeping them alive only delayed the break).
-static const bool kLoadingRepresent = false;
+static const bool kLoadingRepresent = true;
 
 void graphics::redraw_loading_screen()
 {
@@ -691,6 +691,8 @@ void graphics::redraw_loading_screen()
     gos_SetRenderState(gos_State_IsHUD, 1);
     const bool resumeUiFrame = GuiRuntime::FrameActive();
     if (!resumeUiFrame) GuiRuntime::NewFrame();
+    if (mc2::gate::get<"MC2_SCREENSHOT_AT_FRAME">() == -5)
+        mc2::fmt::print_out("[LSDIAG] present=live phase={}\n", loading_phase());
     g_loadingDraw();
     gos_SetRenderState(gos_State_IsHUD, 0);
     gos_RendererEndFrame();
