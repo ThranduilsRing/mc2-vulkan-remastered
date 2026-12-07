@@ -1286,8 +1286,9 @@ void MissionInterfaceManager::extractMoveOrderMarker (mc2::render_view::HudSnaps
 	}
 }
 
-// Draw thread. A screen-facing orange triangle with a dark outline, tip on the ordered terrain point: it reads from the low
-// camera angles as well as from above, and on bright ground as on dark. Sized from the screen height (the HUD has no UI scale).
+// Draw thread, in the mission's HUD pass ahead of the ControlGui chrome. A screen-facing orange triangle with a dark outline,
+// tip on the ordered terrain point: it reads from the low camera angles as well as from above, and on bright ground as on dark.
+// Sized from the screen height (the HUD has no UI scale).
 void MissionInterfaceManager::drawMoveOrderMarker (void)
 {
 	if (!moveOrderEnhanced || !eye)
@@ -1297,28 +1298,28 @@ void MissionInterfaceManager::drawMoveOrderMarker (void)
 	if (hud.moveOrderAlpha <= 0.0f)
 		return;
 
-	glm::vec3 point = hud.moveOrderPoint;
-	glm::vec3 coords;
-	mc2ToRender(coords, point);
-	Stuff::Vector4D clip;
-	clip.MultiplyPoint(coords, eye->getWorldToClip());
-	if (clip.w <= 0.0f)
-		return;   // behind the camera: the screen projection would mirror it into view
+	// The GL clip matrix the mechs are rendered with (the force-bar icons' route): the legacy projectZ lags it while the camera
+	// swoops, and its bool only says whether the point landed inside the screen rect.
+	const glm::vec3 point = hud.moveOrderPoint;
+	const ModernClipResult r = eye->projectModernClipGL( point );
+	if ( !r.admit || r.clip.w <= 0.05f )
+		return;   // behind the near plane or outside the frustum
+	float vmx, vmy, vax, vay;
+	gos_GetViewport( &vmx, &vmy, &vax, &vay );
+	const float screenX = vax + ( r.clip.x / r.clip.w * 0.5f + 0.5f ) * vmx;
+	const float screenY = vay + ( 1.0f - ( r.clip.y / r.clip.w * 0.5f + 0.5f ) ) * vmy;
 
-	Stuff::Vector4D screen;
-	if (!eye->projectForScreenXY(point, screen))
-		return;   // off screen
-
+	// Larger than the stock spinner at play zoom (measured about 42 by 50 px at altitude 420 in 1080p), and the same at any zoom.
 	const float scale = std::clamp(Environment.screenHeight / 1080.0f, 0.5f, 4.0f);
-	const float halfWidth = 16.0f * scale, height = 22.0f * scale, outline = 2.0f * scale;
+	const float halfWidth = 26.0f * scale, height = 38.0f * scale, outline = 3.0f * scale;
 	// The outline is the same triangle grown about its centre by one outline width (inradius r -> r + outline).
 	const float slant = std::sqrt(halfWidth * halfWidth + height * height);
 	const float inradius = halfWidth * height / (halfWidth + slant);
 	const float grow = (inradius + outline) / inradius;
-	const float centreY = screen.y - height * 2.0f / 3.0f;
-	const glm::vec2 tip(screen.x, screen.y);
-	const glm::vec2 left(screen.x - halfWidth, screen.y - height), right(screen.x + halfWidth, screen.y - height);
-	const glm::vec2 centre(screen.x, centreY);
+	const float centreY = screenY - height * 2.0f / 3.0f;
+	const glm::vec2 tip(screenX, screenY);
+	const glm::vec2 left(screenX - halfWidth, screenY - height), right(screenX + halfWidth, screenY - height);
+	const glm::vec2 centre(screenX, centreY);
 
 	const auto alpha = static_cast<unsigned long>(hud.moveOrderAlpha * 255.0f);
 	const unsigned long face = (alpha << 24) | (SB_ORANGE & 0xffffff);
@@ -1336,15 +1337,21 @@ void MissionInterfaceManager::drawMoveOrderMarker (void)
 		v[i + 3].argb = face;
 	}
 
-	// A world overlay: full-surface pixels, no bottom-band shrink or canvas remap (the select brackets' route).
-	const bool exempt = gos_GetHudScaleExempt();
-	gos_SetHudScaleExempt(true);
-	gos_SetRenderState( gos_State_IsHUD, 1 );
+	if (mc2_diag::tagRequested("MOVE_MARKER"))
+		mc2::fmt::print_out("[MOVE_MARKER] draw x={:.0f} y={:.0f} alpha={:.2f}\n", screenX, screenY, hud.moveOrderAlpha);
+
+	// A world overlay in drawable pixels (the hover-name box's route): no bottom-band shrink, no canvas remap.
+	const bool previousScaleExempt = gos_GetHudScaleExempt();
+	const int previousCanvasMode = gos_GetHudCanvasExemptMode();
+	gos_SetHudScaleExempt( true );
+	gos_SetHudCanvasExemptMode( 1 );
 	gos_SetRenderState( gos_State_Texture, 0 );
+	gos_SetRenderState( gos_State_ZWrite, 0 );
+	gos_SetRenderState( gos_State_ZCompare, 0 );
 	gos_SetRenderState( gos_State_AlphaMode, gos_Alpha_AlphaInvAlpha );   // the fade is vertex alpha
 	gos_DrawTriangles( v, 6 );
-	gos_SetRenderState( gos_State_IsHUD, 0 );
-	gos_SetHudScaleExempt( exempt );
+	gos_SetHudCanvasExemptMode( previousCanvasMode );
+	gos_SetHudScaleExempt( previousScaleExempt );
 }
 
 bool MissionInterfaceManager::makePatrolPath()
