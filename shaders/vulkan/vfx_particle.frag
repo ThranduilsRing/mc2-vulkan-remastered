@@ -93,7 +93,7 @@ const vec3 kBeamTint[4] = vec3[](
     vec3(0.27, 0.28, 1.09),   // 03 blue glow
     vec3(1.23, 0.52, 0.14));  // 04 orange glow
 const float kTubeSpan = 2.6;    // = mc2::beam_vfx::kTubeSpan: laser tube ribbons are this many tube radii half-wide (the halo reaches their edge)
-const float kCoreRadius = 0.46; // hot-white core, in tube radii; the saturated sheath fills the rest of the inner beam (r < 1)
+const float kCoreRadius = 0.34; // hot-white core, in tube radii; the saturated sheath fills the rest of the inner beam (r < 1)
 const float kHaloSigma = 1.05;  // halo: gaussian falloff sigma in tube radii
 
 // Broad shimmer waves and the PPC crackle: value noise on (distance along the beam, position across it). The laser pattern scrolls
@@ -112,16 +112,17 @@ float grainNoise(vec2 q, float freq) {
     return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
 }
 
-// Energy grain: one hot speck per lattice cell, jittered inside its cell so it never crosses a cell edge. A scroll period holds
-// `cells` specks along the beam (flag bits 10..11 pick 16, 32, 64 or 128: about one speck per tube radius) and a cell is kGrainRow
-// radii tall. The lattice closes over one period, so the phase wrapping 1 -> 0 shifts it by exactly its length: the stream travels
-// muzzle to target and never pops. Under ~2 px per cell the specks fade to their mean instead of boiling.
-const float kGrainRow = 0.6, kGrainMean = 0.1;
+// Energy grain: one hot speck per lattice cell, jittered inside its cell so it never crosses a cell edge (some cells stay
+// empty, specks vary in size). A scroll period holds `cells` specks along the beam (flag bits 10..11 pick 16, 32, 64 or 128: about
+// two specks per tube radius) and a cell is kGrainRow radii tall. The lattice closes over one period, so the phase wrapping 1 -> 0
+// shifts it by exactly its length: the stream travels muzzle to target and never pops. Under ~2 px per cell the specks fade to
+// their mean instead of boiling.
+const float kGrainRow = 0.35, kGrainMean = 0.1;
 float grainSpeck(vec2 cell, float cells) {
     vec2 ci = floor(cell), cf = fract(cell);
     ci.x = mod(ci.x, cells);
-    vec2 d = (cf - (vec2(grainHash(ci + 0.37), grainHash(ci + 5.13)) * 0.4 + 0.3)) / 0.4;
-    float speck = smoothstep(0.25, 0.95, grainHash(ci + 9.71)) * exp(-2.5 * dot(d, d));
+    vec2 d = (cf - (vec2(grainHash(ci + 0.37), grainHash(ci + 5.13)) * 0.4 + 0.3)) / (0.3 * (0.6 + 0.6 * grainHash(ci + 13.3)));
+    float speck = smoothstep(0.3, 0.97, grainHash(ci + 9.71)) * exp(-2.5 * dot(d, d));
     return mix(kGrainMean, speck, 1.0 - smoothstep(0.4, 0.95, fwidth(cell.x)));
 }
 
@@ -186,7 +187,7 @@ vec4 beamColor() {
     // Energy grain: dense fine specks over the whole body, hottest in the core.
     float cells = float(16u << ((v_flags >> 10u) & 3u));
     vec2 cell = vec2(v_uv.x / period * cells - phase * cells, (2.0 * v_uv.y - 1.0) * kTubeSpan * w / kGrainRow + 16.0);
-    float speck = grainSpeck(cell, cells);
+    float speck = 0.8 * grainSpeck(cell, cells) + 0.5 * grainSpeck(vec2(cell.x * 3.0, cell.y * 1.25 + 0.5), cells * 3.0);   // two lattices: no beaded row
     // Energy shimmer: broad soft brightness waves travel along the beam with the sim's scroll phase (stateless, wraps seamlessly).
     // Deliberately low in frequency; under ~2 px per cell the pattern fades to its mean instead of sparkling.
     float along = v_uv.x / period * kGrainCells - phase * kGrainWrap;
@@ -203,9 +204,9 @@ vec4 beamColor() {
     float cyl = sqrt(max(1.0 - r * r, 0.0));
     float body = 1.0 - smoothstep(1.0 - aa, 1.0 + aa, r);
     vec3 tint = kBeamTint[clamp(pid, 1u, 4u) - 1u] * v_color.rgb;
-    vec3 sheath = tint * (0.4 + 0.9 * cyl + 0.6 * exp(-(r * r) / 0.5)) * surge * (0.88 + 0.24 * nz);
-    vec3 col = sheath * (1.0 - core) + mix(vec3(1.0), tint, 0.12) * 1.1 * core;
-    col += (tint * 1.6 + 0.7) * 2.2 * speck * exp(-(r * r) * 1.2);
+    vec3 sheath = tint * (0.35 + 0.75 * cyl + 0.5 * exp(-(r * r) / 0.5)) * surge * (0.88 + 0.24 * nz);
+    vec3 col = sheath * (1.0 - core) + mix(vec3(1.0), tint, 0.12) * 0.85 * core;
+    col += (tint * 1.8 + 1.0) * 2.0 * speck * exp(-(r * r) * 1.2);
     float halo = exp(-(r * r) / (kHaloSigma * kHaloSigma)) * (1.0 - smoothstep(0.7 * kTubeSpan, kTubeSpan, r));
     vec3 add = tint * halo * surge * (1.0 + 0.5 * nz);
     return beamFog(vec4((col * body + add) * fade * flick, body * fade));
