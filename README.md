@@ -242,6 +242,7 @@ The tree combines code from several origins. [LICENSES.md](LICENSES.md) has the 
 - **alariq** ([alariq/mc2](https://github.com/alariq/mc2)): thank you. This project would not have started without that port.
 - **Community creators:** [MechCommander Omnitech by magic](https://www.moddb.com/mods/mechcommander-omnitech) and [MC2X by Wolfman](https://mc2x.net/), who have kept this game alive for more than 20 years. Their credit files list the many people who have contributed over the years.
 - **[Alexbeav](https://github.com/Alexbeav)** ([MechCommander2-Restoration-Project](https://github.com/Alexbeav/MechCommander2-Restoration-Project)): D3F font loader, multi-monitor mouse grab, SDL window-event dispatch fix, FMV reference.
-- **[Methuselas](https://github.com/Methuselas):** Mission Editor and UI Editor.
+- **[Methuselas](https://github.com/Methuselas):** TechBrain AI, the UI, Mission Editor and UI Editor.
+- **/u/Night_Thastus:** excellent play-test feedback and bug reports.
 - **Remaster and engine work:** ThranduilsRing.
 - **Development:** built with [Claude Code](https://claude.ai/code) (Anthropic).
