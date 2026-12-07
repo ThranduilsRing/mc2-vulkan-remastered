@@ -1,0 +1,12 @@
+# mech-pilot-19: options screen from the pilot HUD: Esc opens the in-mission menu, then the OPTIONS button through the command channel.
+wait 330
+keydown F8
+wait 2
+keyup F8
+wait 30
+key Escape
+wait 40
+uicmd press pause.OPTIONS
+wait 120
+key Escape
+wait 40
