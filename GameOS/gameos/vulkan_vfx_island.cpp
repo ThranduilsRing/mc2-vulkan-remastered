@@ -143,7 +143,6 @@ constexpr uint32_t kSpritePagesPerPool = 64;   // sprite pages per pool of the d
 // Give each call its own command buffer and descriptors: sharing the last slot makes
 // the fourth call wait for the third call's same-frame GPU submission to retire.
 constexpr uint32_t kVfxCallsPerFrame = 4;
-int g_mmNoDepth = std::getenv("MC2_MMDIAG_NODEPTH") ? 1 : 0;   // TEMP diag
 constexpr uint32_t kVfxSlots = mc2vk::kMaxFramesInFlight * kVfxCallsPerFrame;
 
 // Sprite pages borrow generation identities from shared residency. Only descriptor pairs live here; they stay until mission unload
@@ -348,7 +347,7 @@ mc2vk::OwnedPipeline make_pipeline(VfxIsland* s, int w, int h, bool additive, bo
     // reverse-Z GEQUAL depth TEST, NO write (translucent) â€” matches the GL particle bridge.
     VkPipelineDepthStencilStateCreateInfo ds{};
     ds.sType = VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO;
-    ds.depthTestEnable = g_mmNoDepth ? VK_FALSE : VK_TRUE;   // TEMP diag
+    ds.depthTestEnable = VK_TRUE;
     // Vegetation cores establish depth before shading; fractional edges blend afterwards without depth writes.
     ds.depthWriteEnable = ((vegetation && depthOnly) || (!vegetation && tubeMode == 3)) ? VK_TRUE : VK_FALSE;
     ds.depthCompareOp = vegetation && !fringe ? (depthOnly ? VK_COMPARE_OP_GREATER : VK_COMPARE_OP_EQUAL) : VK_COMPARE_OP_GREATER_OR_EQUAL;
@@ -595,7 +594,7 @@ bool init_island(VfxIsland* s, int w, int h) {
         s->indexed = mc2vk::profile::featureEnabled(ctx.profile(), "shaderSampledImageArrayNonUniformIndexing") &&
             props.limits.maxPerStageDescriptorSamplers >= kSpritePagesPerPool + 7 &&
             props.limits.maxPerStageDescriptorSampledImages >= kSpritePagesPerPool + 7;
-        if ((!s->indexed || std::getenv("MC2_MMDIAG_EAGER")) && !ensure_plain_pipes(s)) { setFallback("pipeline_create_failed"); return false; }   // TEMP diag knob
+        if (!s->indexed && !ensure_plain_pipes(s)) { setFallback("pipeline_create_failed"); return false; }   // the non-indexed set draws every call here
         if (s->indexed) {
             s->indexedVert = mc2vk::OwnedShaderModule(s->device, load_spv(s->device, spv_dir() + "vfx_indexed.vert.spv"));
             s->indexedFrag = mc2vk::OwnedShaderModule(s->device, load_spv(s->device, spv_dir() + "vfx_indexed.frag.spv"));
@@ -757,9 +756,6 @@ extern "C" int mc2_vk_vfx_island_prewarm(int w,int h) {
 }
 
 static mc2vfx::NativeBatch g_nativeBatch;   // see vfx_native_batch.h
-extern "C" int g_mmDiagMissile;            // TEMP diag
-extern "C" int mc2_mm_diag_batch_open() { return g_nativeBatch.open ? 1 : 0; }   // TEMP diag
-int g_mmSkip[4] = {};                        // TEMP diag
 
 static int run_vfx(
     const void* particles, uint32_t particleCount,
@@ -772,8 +768,7 @@ static int run_vfx(
 
     mc2vk::VulkanContext& slotCtx = mc2vk::getOrCreateEngineVulkanContext();
     VfxIsland* s = acquire_island(w, h);
-    if (!s) { if (g_mmDiagMissile > 0) std::fprintf(stderr, "[MMDIAG] run_vfx NO ISLAND\n"); return 0; }
-    g_mmNoDepth = std::getenv("MC2_MMDIAG_NODEPTH") ? 1 : 0;
+    if (!s) return 0;
 
     // Per-frame data goes into the engine frame ring: frame constants (UBO) then the whole particle array (64B/record), one span. The parity slot's last
     // submit must have completed before its command buffer and set are reused: a timeline ticket, not an island fence.
@@ -814,11 +809,11 @@ static int run_vfx(
     items.reserve(drawCount);
     for (uint32_t gi = 0; gi < drawCount; ++gi) {
         const VfxParticleDraw& d = draws[gi];
-        if (d.count == 0) { ++g_mmSkip[0]; continue; }
-        if (static_cast<uint64_t>(d.start) + d.count > (nativeIdx ? indexCount : particleCount)) { ++g_mmSkip[1]; continue; }
+        if (d.count == 0) continue;
+        if (static_cast<uint64_t>(d.start) + d.count > (nativeIdx ? indexCount : particleCount)) continue;
         if (nativeIdx && (d.atlasColumns != kVfxCompactGeometryAtlas ||
-            std::any_of(indices + d.start, indices + d.start + d.count, [=](auto i) { return i >= particleCount; }))) { ++g_mmSkip[2]; continue; }
-        if (!groupPage[gi]) { ++g_mmSkip[3]; continue; }   // no resident texture: skipped, as the GL path does
+            std::any_of(indices + d.start, indices + d.start + d.count, [=](auto i) { return i >= particleCount; }))) continue;
+        if (!groupPage[gi]) continue;   // no resident texture: skipped, as the GL path does
         if (d.atlasColumns == kVfxVegetationAtlas) continue;   // vegetation draws through mc2_vk_vfx_vegetation_run
         items.push_back({d.start, d.count, d.additive, d.atlasColumns, mc2vk::descKeyWord(*groupPage[gi]), d.u0, d.v0, d.us, d.vs, gi});
         if (d.atlasColumns == kVfxGeometryAtlas) {
@@ -827,9 +822,6 @@ static int run_vfx(
             if ((flags & VfxGeometryTube) != 0u) ++tubeDraws;
         }
     }
-    if (g_mmDiagMissile > 0) { static int c = 0; if (c++ < 40) { std::fprintf(stderr, "[MMDIAG] run_vfx verts=%u idx=%u draws=%u items=%zu skip=%d,%d,%d,%d pages=%zu\n", particleCount, indexCount, drawCount, items.size(), g_mmSkip[0], g_mmSkip[1], g_mmSkip[2], g_mmSkip[3], s->pages.size());
-        int shown = 0; for (const auto& it : items) { if (shown++ >= 10) break; const auto& d = draws[it.tag]; std::fprintf(stderr, "[MMDIAG]   item cnt=%u start=%u tex=%u add=%u atlas=%u\n", it.count, it.src, d.texture, d.additive, d.atlasColumns); } } }
-    for (auto& k : g_mmSkip) k = 0;
     // Table writes happen only after this slot's previous submission retired. Fill
     // every descriptor; devices need neither partially-bound nor update-after-bind.
     bool indexed = s->indexed && !items.empty() && !nativeIdx;
@@ -911,7 +903,6 @@ static int run_vfx(
         const uint32_t expansion = d.atlasColumns == kVfxGeometryAtlas ? 1u : 6u;
         recDraws.push_back({want, indexed ? VK_NULL_HANDLE : *groupPage[gi], push, nativeIdx ? pd.count : pd.count * expansion, nativeIdx ? pd.start : pd.start * expansion});
     }
-    if (g_mmDiagMissile > 0) { static int c = 0; if (c++ < 40) { unsigned long nullPipes = 0; for (const auto& rd : recDraws) if (!rd.pipe) ++nullPipes; std::fprintf(stderr, "[MMDIAG] run_vfx plan rec=%zu nullPipes=%lu w=%d h=%d par=%u\n", recDraws.size(), nullPipes, w, h, par); } }
     if (recDraws.empty()) return 0;   // nothing drawable this frame: nothing is recorded or submitted
     const unsigned long groupsDrawn = static_cast<unsigned long>(recDraws.size());
 
@@ -986,7 +977,6 @@ static int run_vfx(
     g_health.particles = particleCount;
     g_health.groups = drawCount;
     ++g_health.usedVulkan;
-    if (g_mmDiagMissile > 0) { static int c = 0; if (c++ < 40) std::fprintf(stderr, "[MMDIAG] run_vfx submitted par=%u groupsDrawn=%lu\n", par, groupsDrawn); }
     static bool s_firstOk = false;
     if (!s_firstOk) {
         s_firstOk = true;

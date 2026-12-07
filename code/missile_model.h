@@ -9,5 +9,4 @@ struct Loaded { Mesh mesh; bool ok = false; };
 const Loaded* load(Kind kind);
 // Player option (options.cfg MissileModels; MC2_OPTIONS_OVERRIDE="MissileModels=0" for dev).
 bool enabled();
-float diagScale();   // TEMP diag
 }
