@@ -6,7 +6,7 @@ Status: generating and checking a pack is **verified by doing**. Getting the tre
 
 ## You need
 
-- A source checkout of the project (download steps: "Before you start" in the [index](../README.md)). The tree maker is in `tools/blender_pipeline/tree_maker`. It is not in the release zip.
+- The `modkit` folder of the release (or a source checkout; see "Before you start" in the [index](../README.md)). The tree maker is in `tools/blender_pipeline/tree_maker`.
 - Blender 5.1 (it ran headless with Blender 5.1).
 - Python 3 with NumPy and Pillow 10.1 or later.
 

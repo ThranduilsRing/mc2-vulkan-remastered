@@ -11,7 +11,7 @@ Related pages: [add-a-weapon.md](add-a-weapon.md) (the weapons the variant carri
 ## You need
 
 - The released game and Python 3.14 or newer (`py -3`).
-- The source repository for the example scripts and tools (see "Before you start" in the [index](README.md)); run the commands from its folder, with `<game>` standing for your installed game folder.
+- The `modkit` folder for the example scripts and tools (see "Before you start" in the [index](README.md)); run the commands from it, with `<game>` standing for your installed game folder.
 - `docs/howto/examples/add-a-mech/make_variant.py` and `docs/howto/examples/add-a-mission/extract_stock.py`.
 - The weapon mod from [add-a-weapon.md](add-a-weapon.md) (`howto-weapons`) for this example's loadout.
 - For the mesh route only: `docs/howto/examples/add-a-mech/mesh/` holds `generate_box_mech_glb.py` (pure Python, no packages; it writes a 144-vertex untextured box mech) and its output `howto_box.glb`.

@@ -106,13 +106,17 @@ MAKING MODS
 
 A mod is a folder inside the "mods" folder here, with a mod.json file in it.
 The how-to pages (add a tree, a prop, a detail texture, a mech, effects, sounds,
-and how to switch a mod on) are in the project repository, not in these zips:
+and how to switch a mod on), their example scripts and the modding tools they
+call are in the "modkit" folder in the game folder, so these zips are all you
+need. Open modkit\START-HERE.txt, then modkit\docs\howto\README.md ("Before you
+start"). The same pages are on GitHub:
 
    https://github.com/ThranduilsRing/mc2-vulkan-remastered/tree/main/docs/howto
 
-Start with README.md there ("Before you start"). The pages need Python 3.14 or
-newer; the tree maker also needs Blender 5.1. To switch a mod on in the game:
-New Campaign, pick a campaign, then the MODS column of the Game Rules screen.
+The pages need Python 3.14 or newer; the tree maker also needs Blender 5.1.
+Finished example mods to copy from are in the "examples\mods" folder. To switch
+a mod on in the game: New Campaign, pick a campaign, then the MODS column of the
+Game Rules screen.
 
 IMPORTING YOUR OWN CAMPAIGNS
 ----------------------------
