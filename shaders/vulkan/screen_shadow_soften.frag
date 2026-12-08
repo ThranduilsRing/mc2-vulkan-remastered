@@ -101,10 +101,13 @@ void main() {
         if (d > n.z * (1.0 + kRayDepthEps) + 1e-6) { blockerW = stepW * float(i); break; }   // reverse-Z: larger is nearer
     }
     float radius = clamp(kPenumbra * blockerW / max(pxW, 1e-3) / scale, kMinRadius, kMaxRadius) * scale;
+    // Every pixel rotates the same tap pattern by its own angle (interleaved gradient noise, fixed per pixel, no history): a shared pattern would stack 48 shifted
+    // copies of the shadow's texel stairs into nested contours, a rotated one turns them into fine grain.
+    float rot = 6.2831853 * fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
     float sum = s0, wsum = 1.0;
     float reach = 2.5 * radius * pxW + 1.0;
     for (int i = 0; i < kTaps; ++i) {
-        float a = 2.39996323 * float(i);
+        float a = rot + 2.39996323 * float(i);
         float d = radius * sqrt((float(i) + 0.5) / float(kTaps));
         ivec2 c = c0 + ivec2(round(vec2(cos(a), sin(a)) * d));
         vec2 t = termAt(c);
