@@ -865,12 +865,9 @@ void mc2::beam_lights::appendFrameLights() {
         return screen.w > 0 && screen.x >= -margin && screen.y >= -margin &&
             screen.x <= res.x + margin && screen.y <= res.y + margin;
     };
-    // Night-only look gain (tuning key beamNightLightScale; dev env MC2_BEAM_NIGHT_LIGHT overrides it for look ladders). Day keeps 1.
-    static const float devGain = [] { const char* e = std::getenv("MC2_BEAM_NIGHT_LIGHT"); return e ? static_cast<float>(std::atof(e)) : -1.0f; }();
-    const float nightGain = !eye->isNight ? 1.0f : (devGain >= 0.0f ? devGain : visualTuning_environment().legacyTuning.at("beamNightLightScale"));
-    // Dev look ladder: MC2_BEAM_LIGHT_RADIUS scales the beam light radius and sample spacing at night (1 = original).
-    static const float devRadius = [] { const char* e = std::getenv("MC2_BEAM_LIGHT_RADIUS"); return e ? static_cast<float>(std::atof(e)) : 1.0f; }();
-    const float nightRadius = eye->isNight ? std::clamp(devRadius, 0.2f, 2.0f) : 1.0f;
+    // Night-only look gain (tuning key beamNightLightScale). Day keeps 1.
+    const float nightGain = !eye->isNight ? 1.0f : visualTuning_environment().legacyTuning.at("beamNightLightScale");
+    const float nightRadius = 1.0f;
     for (const auto& fx : mc2::render_view::list().fx) {
         if (fx.kind != mc2::render_view::FxPacket::Kind::Bolt ||
             !fx.has(mc2::render_view::Visible) || !fx.has(mc2::render_view::BoltGeometry) ||

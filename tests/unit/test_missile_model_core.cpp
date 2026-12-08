@@ -114,12 +114,12 @@ TEST_CASE("missile model: the bolts of one salvo ripple as one") {
     mm::SalvoInput in; in.seed = 7; in.launch = {0, 0, 10}; in.target = {600, 0, 10}; in.flight = 4.0f; in.count = 5;
     mm::Rocket r[mm::kMaxRockets];
     in.current = {30, 0, 10};                                       // 5 % into the flight: rockets 0-3 have left
-    in.first = 0; CHECK(mm::salvoRockets(in, r, mm::kMaxRockets) == 4);
-    in.first = 3; CHECK(mm::salvoRockets(in, r, mm::kMaxRockets) == 1); CHECK(r[0].index == 3);
-    in.first = 4; CHECK(mm::salvoRockets(in, r, mm::kMaxRockets) == 0);   // the last bolt's rocket is still in its tube
+    in.firstRocket = 0; CHECK(mm::salvoRockets(in, r, mm::kMaxRockets) == 4);
+    in.firstRocket = 3; CHECK(mm::salvoRockets(in, r, mm::kMaxRockets) == 1); CHECK(r[0].index == 3);
+    in.firstRocket = 4; CHECK(mm::salvoRockets(in, r, mm::kMaxRockets) == 0);   // the last bolt's rocket is still in its tube
     in.current = in.target;
     CHECK(mm::salvoRockets(in, r, mm::kMaxRockets) == 1); CHECK(glm::length(r[0].pos - in.target) < 0.5f);
-    in.first = 9; CHECK(mm::salvoRockets(in, r, mm::kMaxRockets) == 1);   // a stale index cannot run past the salvo
+    in.firstRocket = 9; CHECK(mm::salvoRockets(in, r, mm::kMaxRockets) == 1);   // a stale index cannot run past the salvo
 }
 
 TEST_CASE("missile model: the smoke trail is stateless: each puff is born where the rocket passed, stays there, widens and fades") {
