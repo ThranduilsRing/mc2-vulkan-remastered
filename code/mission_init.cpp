@@ -1,6 +1,4 @@
 #include "brain_execution_policy.h"
-#include "prefs.h"
-#include "utils/mc2log.h"
 #include "content_error.h"
 #include "footprints.h"
 #include "../GameOS/gameos/gos_render.h"
@@ -24,6 +22,8 @@
 #include "mc2fmt.h"
 #include "appearance_rng.h"
 #include "../GameOS/gameos/load_scope.h"
+#include "prefs.h"
+#include "utils/mc2log.h"
 
 using enum MissionLoadType;
 static bool devShellSimSpeed(mc2::czstring paramsJson,
