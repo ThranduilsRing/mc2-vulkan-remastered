@@ -26,4 +26,8 @@ set(VCPKG_INSTALLED_DIR "${_mc2_installed}" CACHE PATH "" FORCE)
 get_filename_component(_mc2_vcpkg "${_mc2_installed}/../vcpkg" ABSOLUTE)
 set(CMAKE_TOOLCHAIN_FILE "${_mc2_vcpkg}/scripts/buildsystems/vcpkg.cmake" CACHE FILEPATH "" FORCE)
 set(VCPKG_INSTALL_OPTIONS --no-downloads CACHE STRING "")
+# provision_deps.py above has just verified (or installed) every pinned package under VCPKG_INSTALLED_DIR. Leaving the toolchain's
+# manifest install ON ran `vcpkg install` at every configure, which takes vcpkg's filesystem lock on that ONE shared directory: one lane's
+# configure then blocked every other lane's configure and build ("waiting to take filesystem lock ... vcpkg-running.lock").
+set(VCPKG_MANIFEST_INSTALL OFF CACHE BOOL "" FORCE)
 list(PREPEND CMAKE_PREFIX_PATH "${VCPKG_INSTALLED_DIR}/${VCPKG_TARGET_TRIPLET}")
