@@ -268,25 +268,25 @@ void aButton::makeUVs( gos_VERTEX* vertices, int State, aButton::aButtonData& da
 
 			if ( data.textureRotated )
 			{
-				vertices[0].u = right/(float)data.fileWidth + (.1f / (float)data.fileWidth);;
-				vertices[1].u = left/(float)data.fileWidth + (.1f / (float)data.fileWidth);;
-				vertices[2].u = left/(float)data.fileWidth + (.1f / (float)data.fileWidth);
-				vertices[3].u = right/(float)data.fileWidth + (.1f / (float)data.fileWidth);
+				vertices[0].u = right/(float)data.fileWidth;;
+				vertices[1].u = left/(float)data.fileWidth;;
+				vertices[2].u = left/(float)data.fileWidth;
+				vertices[3].u = right/(float)data.fileWidth;
 
-				vertices[0].v = top/(float)data.fileHeight + (.1f / (float)data.fileWidth);;
-				vertices[1].v = top/(float)data.fileHeight + (.1f / (float)data.fileWidth);;
-				vertices[2].v = bottom/(float)data.fileHeight + (.1f / (float)data.fileHeight);;
-				vertices[3].v = bottom/(float)data.fileHeight + (.1f / (float)data.fileHeight);;
+				vertices[0].v = top/(float)data.fileHeight;;
+				vertices[1].v = top/(float)data.fileHeight;;
+				vertices[2].v = bottom/(float)data.fileHeight;;
+				vertices[3].v = bottom/(float)data.fileHeight;;
 			}
 			else
 
 			{
 				{
-					vertices[0].u = vertices[1].u =  left/(float)data.fileWidth + (.1f / (float)data.fileWidth);;
-					vertices[2].u = vertices[3].u = right/(float)data.fileWidth + (.1f / (float)data.fileWidth);
+					vertices[0].u = vertices[1].u =  left/(float)data.fileWidth;;
+					vertices[2].u = vertices[3].u = right/(float)data.fileWidth;
 
-					vertices[0].v = vertices[3].v = top/(float)data.fileHeight + (.1f / (float)data.fileWidth);;
-					vertices[1].v = vertices[2].v = bottom/(float)data.fileHeight + (.1f / (float)data.fileHeight);
+					vertices[0].v = vertices[3].v = top/(float)data.fileHeight;;
+					vertices[1].v = vertices[2].v = bottom/(float)data.fileHeight;
 				}
 			}
 		}
