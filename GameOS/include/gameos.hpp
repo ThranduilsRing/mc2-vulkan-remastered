@@ -2330,6 +2330,9 @@ void __stdcall gos_SetHudCanvasActive(bool on);
 constexpr int gos_HudQuadFullDrawable = 2;
 void __stdcall gos_SetHudCanvasExemptMode(int mode);
 int  __stdcall gos_GetHudCanvasExemptMode();
+// Arms the next HUD quad as the span of a segmented bar: the flush lays count segments of one integer pixel width and gap
+// across it in device pixels. variant: 1 plain, 2 dark backing, 3 taller with backing.
+void __stdcall gos_SetHudSegmentBar(int count, int lit, unsigned litColor, unsigned emptyColor, unsigned backColor, int variant);
 bool __stdcall gos_ComputeHudCanvasBox(int w, int h, int* ox, int* oy, int* obw, int* obh);
 
 
