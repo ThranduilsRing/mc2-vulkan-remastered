@@ -76,6 +76,39 @@ GATE_ROWS = ([f"determinism:mc2_{n}" for n in ("01", "03", "10", "10-stock", "16
 FRESH_FN = 'fresh() { local d=$1 n=0; while [ -e "$d.a$n" ]; do n=$((n+1)); done; printf %s "$d.a$n"; }'
 
 
+class _HashCache:
+    """sha256 memo keyed by (inode, size, mtime_ns): golden files are hardlinked into every lane install, so one hash serves
+    every lane and every run until the bytes' mtime changes. A missing or unreadable cache file only costs the hashing."""
+
+    def __init__(self, path):
+        self.path, self.dirty, self.live = path, False, {}
+        try:
+            self.old = json.loads(Path(path).read_text())
+        except (OSError, ValueError):
+            self.old = {}
+
+    def sha256(self, path):
+        import deploy_payload as deploy
+        st = os.stat(path)
+        key = f"{st.st_ino}:{st.st_size}:{st.st_mtime_ns}"
+        digest = self.old.get(key)
+        if digest is None:
+            digest = deploy.sha256_file(path)
+            self.dirty = True
+        self.live[key] = digest
+        return digest
+
+    def save(self):
+        if not self.dirty and len(self.live) == len(self.old):
+            return
+        try:   # atomic: concurrent lanes each write a complete file; the last one wins and the rest re-hash next time
+            tmp = f"{self.path}.{os.getpid()}.tmp"
+            Path(tmp).write_text(json.dumps(self.live))
+            os.replace(tmp, self.path)
+        except OSError:
+            pass
+
+
 def write_payload_manifest(install, commit):
     """Hash the installed Linux payload, using the production deploy CSV writer."""
     import re
@@ -92,10 +125,14 @@ def write_payload_manifest(install, commit):
     paths.update(install.glob("*.fst"))
     if (install / "crashpad_handler").is_file():
         paths.add(install / "crashpad_handler")
+    cache = _HashCache(os.environ.get("MC2_BOX_HASH_CACHE", "/workspace/cache-pool/payload-hash.json"))
     hashes = {}
     for path in sorted(paths):
         stat = path.stat()
-        hashes[path.relative_to(install).as_posix()] = (deploy.sha256_file(path), stat.st_size, stat.st_mtime_ns)
+        # dest_mtime_ns stamp (4th field): the pre-launch and coherence checks then trust the row instead of re-hashing ~11 GB per run
+        digest, size, stamp = deploy.hash_with_stamp(path, cache.sha256)
+        hashes[path.relative_to(install).as_posix()] = (digest, size, stat.st_mtime_ns, stamp)
+    cache.save()
     if not any(p.startswith("shaders/vulkan/") and p.endswith(".spv") for p in hashes):
         raise ValueError("Linux payload has no compiled shaders")
     deploy.check_hardlink_isolation([(None, deploy.MANIFEST_NAME, "manifest")], str(install))
