@@ -1,9 +1,0 @@
-{
-  "defines": [],
-  "outputs": [],
-  "shader": "shaders/vulkan/fog_oob.vert",
-  "ssbos": [],
-  "stage": "vert",
-  "ubos": [],
-  "variant": "default"
-}

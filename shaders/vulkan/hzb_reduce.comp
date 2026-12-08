@@ -1,0 +1,163 @@
+// Reverse-Z HZB pyramid build in ONE compute dispatch (replaces one render pass per level).
+// Level L (L >= 1) texel (x,y) holds the farthest (min) depth of its exact ceil-ladder tile of scene depth: the 2^L x 2^L block
+// at (x,y)<<L, clamped to the depth extent. min is exact and associative, so any reduction order yields the same bits as the
+// per-level 2x2 chain it replaces. Level 0 has no image (the cull floors its lod at 1).
+//
+// Phase 1: every 64x64 depth tile is reduced by one 256-thread group into levels 1..6 (level 6 = one texel per group).
+// Phase 2: the LAST group to finish (global atomic counter) reduces level 6 down to the 1x1 level.
+#version 450
+
+layout(local_size_x = 16, local_size_y = 16) in;
+
+layout(set = 0, binding = 0) uniform sampler2D uDepth;
+// Slot i is level i (slot 0 unused). Constant indices only: dynamic image-array indexing is not an enabled device feature.
+layout(set = 0, binding = 1, r32f) uniform coherent image2D uLevel[16];
+layout(std430, set = 0, binding = 2) coherent buffer Counter { uint doneGroups; };
+
+layout(push_constant) uniform Params {
+    ivec2 depthSize;   // level-0 extent
+    uint levels;       // mip count: levels 1..levels-1 exist
+    uint groupCount;
+} params;
+
+shared float tile[16][16];   // level 2 of this group's 64x64 tile
+shared float tile3[8][8];
+shared float tile4[4][4];
+shared float tile5[2][2];
+shared uint lastGroup;
+
+ivec2 levelSize(uint lvl) {
+    ivec2 s = (params.depthSize + ((1 << lvl) - 1)) >> int(lvl);
+    return max(s, ivec2(1));
+}
+
+void storeLevel(uint lvl, ivec2 p, float v) {
+    switch (lvl) {
+        case 1u:  imageStore(uLevel[1],  p, vec4(v)); break;
+        case 2u:  imageStore(uLevel[2],  p, vec4(v)); break;
+        case 3u:  imageStore(uLevel[3],  p, vec4(v)); break;
+        case 4u:  imageStore(uLevel[4],  p, vec4(v)); break;
+        case 5u:  imageStore(uLevel[5],  p, vec4(v)); break;
+        case 6u:  imageStore(uLevel[6],  p, vec4(v)); break;
+        case 7u:  imageStore(uLevel[7],  p, vec4(v)); break;
+        case 8u:  imageStore(uLevel[8],  p, vec4(v)); break;
+        case 9u:  imageStore(uLevel[9],  p, vec4(v)); break;
+        case 10u: imageStore(uLevel[10], p, vec4(v)); break;
+        case 11u: imageStore(uLevel[11], p, vec4(v)); break;
+        case 12u: imageStore(uLevel[12], p, vec4(v)); break;
+        case 13u: imageStore(uLevel[13], p, vec4(v)); break;
+        case 14u: imageStore(uLevel[14], p, vec4(v)); break;
+        default:  imageStore(uLevel[15], p, vec4(v)); break;
+    }
+}
+
+float loadLevel(uint lvl, ivec2 p) {
+    switch (lvl) {
+        case 1u:  return imageLoad(uLevel[1],  p).r;
+        case 2u:  return imageLoad(uLevel[2],  p).r;
+        case 3u:  return imageLoad(uLevel[3],  p).r;
+        case 4u:  return imageLoad(uLevel[4],  p).r;
+        case 5u:  return imageLoad(uLevel[5],  p).r;
+        case 6u:  return imageLoad(uLevel[6],  p).r;
+        case 7u:  return imageLoad(uLevel[7],  p).r;
+        case 8u:  return imageLoad(uLevel[8],  p).r;
+        case 9u:  return imageLoad(uLevel[9],  p).r;
+        case 10u: return imageLoad(uLevel[10], p).r;
+        case 11u: return imageLoad(uLevel[11], p).r;
+        case 12u: return imageLoad(uLevel[12], p).r;
+        case 13u: return imageLoad(uLevel[13], p).r;
+        case 14u: return imageLoad(uLevel[14], p).r;
+        default:  return imageLoad(uLevel[15], p).r;
+    }
+}
+
+// Store only texels that exist at this level.
+void storeIfInside(uint lvl, ivec2 p, float v) {
+    if (lvl < params.levels && all(lessThan(p, levelSize(lvl)))) storeLevel(lvl, p, v);
+}
+
+float depthAt(ivec2 p) {
+    return texelFetch(uDepth, min(p, params.depthSize - 1), 0).r;
+}
+
+void main() {
+    const uvec2 t = gl_LocalInvocationID.xy;
+    const uint tid = gl_LocalInvocationIndex;
+    const ivec2 group = ivec2(gl_WorkGroupID.xy);
+
+    // Phase 1. Each thread owns a 4x4 depth block: four level-1 texels and one level-2 texel.
+    {
+        const ivec2 d0 = group * 64 + ivec2(t) * 4;
+        float l1[2][2];
+        for (int j = 0; j < 2; ++j)
+            for (int i = 0; i < 2; ++i) {
+                const ivec2 b = d0 + ivec2(i, j) * 2;
+                float v = depthAt(b);
+                v = min(v, depthAt(b + ivec2(1, 0)));
+                v = min(v, depthAt(b + ivec2(0, 1)));
+                v = min(v, depthAt(b + ivec2(1, 1)));
+                l1[j][i] = v;
+                storeIfInside(1u, (b >> 1), v);
+            }
+        const float l2 = min(min(l1[0][0], l1[0][1]), min(l1[1][0], l1[1][1]));
+        storeIfInside(2u, group * 16 + ivec2(t), l2);
+        tile[t.y][t.x] = l2;
+    }
+    barrier();
+
+    if (all(lessThan(t, uvec2(8)))) {   // level 3
+        const float v = min(min(tile[t.y * 2][t.x * 2], tile[t.y * 2][t.x * 2 + 1]),
+                            min(tile[t.y * 2 + 1][t.x * 2], tile[t.y * 2 + 1][t.x * 2 + 1]));
+        tile3[t.y][t.x] = v;
+        storeIfInside(3u, group * 8 + ivec2(t), v);
+    }
+    barrier();
+    if (all(lessThan(t, uvec2(4)))) {   // level 4
+        const float v = min(min(tile3[t.y * 2][t.x * 2], tile3[t.y * 2][t.x * 2 + 1]),
+                            min(tile3[t.y * 2 + 1][t.x * 2], tile3[t.y * 2 + 1][t.x * 2 + 1]));
+        tile4[t.y][t.x] = v;
+        storeIfInside(4u, group * 4 + ivec2(t), v);
+    }
+    barrier();
+    if (all(lessThan(t, uvec2(2)))) {   // level 5
+        const float v = min(min(tile4[t.y * 2][t.x * 2], tile4[t.y * 2][t.x * 2 + 1]),
+                            min(tile4[t.y * 2 + 1][t.x * 2], tile4[t.y * 2 + 1][t.x * 2 + 1]));
+        tile5[t.y][t.x] = v;
+        storeIfInside(5u, group * 2 + ivec2(t), v);
+    }
+    barrier();
+    if (tid == 0u) {   // level 6: one texel per group
+        const float v = min(min(tile5[0][0], tile5[0][1]), min(tile5[1][0], tile5[1][1]));
+        storeIfInside(6u, group, v);
+    }
+
+    // Phase 2 hand-off: the last group to arrive owns the levels above 6. Every group's level-6 texel is published first.
+    if (params.levels <= 7u) return;
+    memoryBarrier();
+    barrier();
+    if (tid == 0u) {
+        const uint arrived = atomicAdd(doneGroups, 1u);
+        lastGroup = (arrived == params.groupCount - 1u) ? 1u : 0u;
+        if (lastGroup == 1u) doneGroups = 0u;   // ready for the next frame
+    }
+    barrier();
+    if (lastGroup == 0u) return;
+    memoryBarrier();
+
+    for (uint lvl = 7u; lvl < params.levels; ++lvl) {
+        const ivec2 dst = levelSize(lvl);
+        const ivec2 srcHi = levelSize(lvl - 1u) - 1;
+        const int n = dst.x * dst.y;
+        for (int i = int(tid); i < n; i += 256) {
+            const ivec2 p = ivec2(i % dst.x, i / dst.x);
+            const ivec2 s = p * 2;
+            float v = loadLevel(lvl - 1u, min(s, srcHi));
+            v = min(v, loadLevel(lvl - 1u, min(s + ivec2(1, 0), srcHi)));
+            v = min(v, loadLevel(lvl - 1u, min(s + ivec2(0, 1), srcHi)));
+            v = min(v, loadLevel(lvl - 1u, min(s + ivec2(1, 1), srcHi)));
+            storeLevel(lvl, p, v);
+        }
+        memoryBarrier();
+        barrier();
+    }
+}

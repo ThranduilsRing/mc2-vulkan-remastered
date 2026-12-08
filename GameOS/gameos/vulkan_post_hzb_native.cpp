@@ -85,13 +85,13 @@ VkShaderModule load_spv(VkDevice device, std::string_view path) {
     return vk_island_util::loadSpv(device, path, vlog);
 }
 
-// std140 POD, matching shaders/vulkan/hzb_reduce.frag.
-struct HzbLevelParams {
-    float srcTexel[2];
-    int   reduce;
-    int   _pad0;
+// Push constants of shaders/vulkan/hzb_reduce.comp.
+struct HzbBuildPush {
+    int      depthSize[2];
+    uint32_t levels;
+    uint32_t groupCount;
 };
-static_assert(sizeof(HzbLevelParams) == 16, "HzbLevelParams std140 offsets drifted");
+static_assert(sizeof(HzbBuildPush) == 16, "HzbBuildPush layout drifted from hzb_reduce.comp");
 
 const VkFormat kLevelFmt = VK_FORMAT_R32_SFLOAT;
 
@@ -113,25 +113,22 @@ struct gosPostProcess::VkPostHzbNative {
     VkImageResource* depthRes = nullptr;
     // VK-RUNG8-ITEM5: shared scene is VK-only (no GL view); direct-chain only.
 
-    // One reduction level: its image, view, framebuffer and UBO are owned (declared so the UBO goes first, the image last).
+    // One reduction level: its image and view are owned (declared so the view goes first, the image last).
     struct Level {
         int w = 0, h = 0;
-        VkDescriptorSet set = VK_NULL_HANDLE;   // allocated from `pool`, freed with it
         mc2vk::OwnedImage image;
         mc2vk::OwnedImageView view;
-        mc2vk::OwnedFramebuffer fb;
-        mc2vk::OwnedBuffer ubo;
     };
 
     // OWNED objects, declared in creation order: the destructor releases them in reverse (destroy_state idles the GPU first).
     mc2vk::OwnedImageView depthSampleView;
     mc2vk::OwnedSampler   depthSampler;
-    mc2vk::OwnedRenderPass rpass;
-    std::vector<Level> levels;   // framebuffers made against `rpass`, so released before it
+    std::vector<Level> levels;
+    mc2vk::OwnedBuffer buildCounter;   // single-pass build: groups finished so far (the last one resets it)
     mc2vk::OwnedDescriptorSetLayout dsl;
     mc2vk::OwnedDescriptorPool pool;
-    mc2vk::OwnedShaderModule vert;
-    mc2vk::OwnedShaderModule frag;
+    VkDescriptorSet buildSet = VK_NULL_HANDLE;   // allocated from `pool`, freed with it
+    mc2vk::OwnedShaderModule buildShader;
     mc2vk::OwnedPipelineLayout playout;
     mc2vk::OwnedPipeline pipe;
     std::vector<PropBounds> propBounds;
@@ -447,51 +444,12 @@ bool build_state(gosPostProcess::VkPostHzbNative* s, int w, int h, int mipCount)
         }
     }
 
-    // Render pass: one R32F color attachment, STORE, finalLayout SHADER_READ_ONLY.
-    {
-        VkAttachmentDescription att{};
-        att.format = kLevelFmt;
-        att.samples = VK_SAMPLE_COUNT_1_BIT;
-        att.loadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE;
-        att.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
-        att.stencilLoadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE;
-        att.stencilStoreOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
-        att.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
-        att.finalLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
-        VkAttachmentReference ref{0, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL};
-        VkSubpassDescription sub{};
-        sub.pipelineBindPoint = VK_PIPELINE_BIND_POINT_GRAPHICS;
-        sub.colorAttachmentCount = 1;
-        sub.pColorAttachments = &ref;
-        VkSubpassDependency dep[2]{};
-        // Incoming: the previous frame's reads of these levels (cull compute, the next level's fragment read, the parity copy)
-        // must finish before this frame rewrites them; no other pass is allowed to fence this by accident.
-        dep[0].srcSubpass = VK_SUBPASS_EXTERNAL;
-        dep[0].dstSubpass = 0;
-        dep[0].srcStageMask = VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT | VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_TRANSFER_BIT;
-        dep[0].srcAccessMask = 0;   // read-after-write is already made visible; this is a write-after-read execution dependency
-        dep[0].dstStageMask = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
-        dep[0].dstAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
-        dep[1].srcSubpass = 0;
-        dep[1].dstSubpass = VK_SUBPASS_EXTERNAL;
-        dep[1].srcStageMask = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
-        dep[1].srcAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
-        dep[1].dstStageMask = VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT | VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT;
-        dep[1].dstAccessMask = VK_ACCESS_SHADER_READ_BIT;
-        VkRenderPassCreateInfo rpci{};
-        rpci.sType = VK_STRUCTURE_TYPE_RENDER_PASS_CREATE_INFO;
-        rpci.attachmentCount = 1;
-        rpci.pAttachments = &att;
-        rpci.subpassCount = 1;
-        rpci.pSubpasses = &sub;
-        rpci.dependencyCount = 2;
-        rpci.pDependencies = dep;
-        if (!mc2vk::create(s->rpass, s->device, [&](VkRenderPass* h) { r = vkCreateRenderPass(s->device, &rpci, nullptr, h); return r; })) {
-            vlog("vkCreateRenderPass failed (%d).", static_cast<int>(r));
-            return false;
-        }
+    // One reduction image per level >= 1, written by the single compute build (storage) and sampled by the cull. Level 0 has no image:
+    // the lod floor of 1 means nothing reads a level-0 copy of scene depth.
+    if (mipCount > static_cast<int>(kCullMaxLevels)) {   // the shader addresses a fixed 16-slot level array
+        setFallback("pyramid_too_deep");
+        return false;
     }
-
     s->levels.resize(static_cast<size_t>(mipCount));
     {
         int lw = w;
@@ -500,7 +458,7 @@ bool build_state(gosPostProcess::VkPostHzbNative* s, int w, int h, int mipCount)
             auto& lv = s->levels[static_cast<size_t>(level)];
             lv.w = lw;
             lv.h = lh;
-            if (level == 0) {   // size ladder only: the lod floor of 1 means nothing reads a level-0 copy of scene depth
+            if (level == 0) {   // size ladder only
                 lw = (std::max)((lw + 1) / 2, 1); lh = (std::max)((lh + 1) / 2, 1);
                 continue;
             }
@@ -514,7 +472,7 @@ bool build_state(gosPostProcess::VkPostHzbNative* s, int w, int h, int mipCount)
             ici.arrayLayers = 1;
             ici.samples = VK_SAMPLE_COUNT_1_BIT;
             ici.tiling = VK_IMAGE_TILING_OPTIMAL;
-            ici.usage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
+            ici.usage = VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
             ici.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
             VmaAllocationCreateInfo aci{};
             aci.usage = VMA_MEMORY_USAGE_AUTO_PREFER_DEVICE;
@@ -534,71 +492,54 @@ bool build_state(gosPostProcess::VkPostHzbNative* s, int w, int h, int mipCount)
                 return false;
             }
 
-            VkFramebufferCreateInfo fci{};
-            fci.sType = VK_STRUCTURE_TYPE_FRAMEBUFFER_CREATE_INFO;
-            fci.renderPass = s->rpass.get();
-            fci.attachmentCount = 1;
-            const VkImageView levelView = lv.view.get();
-            fci.pAttachments = &levelView;
-            fci.width = static_cast<uint32_t>(lw);
-            fci.height = static_cast<uint32_t>(lh);
-            fci.layers = 1;
-            if (!mc2vk::create(lv.fb, s->device, [&](VkFramebuffer* h) { r = vkCreateFramebuffer(s->device, &fci, nullptr, h); return r; })) {
-                vlog("vkCreateFramebuffer(level %d) failed (%d).", level, static_cast<int>(r));
-                return false;
-            }
+            lw = (std::max)((lw + 1) / 2, 1);
+            lh = (std::max)((lh + 1) / 2, 1);
+        }
+    }
 
-            if (!make_buffer(s, sizeof(HzbLevelParams), VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT,
-                             lv.ubo, "posthzb.levelUbo", level)) {
-                return false;
-            }
-
-            HzbLevelParams params{};
-            {   // level 1 reduces scene depth (its source is depthSampleView, sized w x h = levels[0])
-                const auto& prev = s->levels[static_cast<size_t>(level) - 1];
-                params.srcTexel[0] = 1.0f / static_cast<float>(prev.w);
-                params.srcTexel[1] = 1.0f / static_cast<float>(prev.h);
-                params.reduce = 1;
-            }
-            if (!lv.ubo.upload(&params, sizeof(params))) {
-                vlog("vmaMapMemory(ubo level %d) failed.", level);
-                return false;
-            }
-
-            lw = (lw + 1) / 2;
-            lh = (lh + 1) / 2;
-            lw = (std::max)(lw, 1);
-            lh = (std::max)(lh, 1);
+    // Last-group counter of the single-pass build; the shader zeroes it again when it is done.
+    {
+        const uint32_t zero = 0;
+        if (!make_buffer(s, sizeof(uint32_t), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, s->buildCounter, "posthzb.counter") ||
+            !s->buildCounter.upload(&zero, sizeof(zero))) {
+            vlog("build counter create failed.");
+            return false;
         }
     }
 
     {
-        VkDescriptorSetLayoutBinding binds[2]{};
+        VkDescriptorSetLayoutBinding binds[3]{};
         binds[0].binding = 0;
         binds[0].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
         binds[0].descriptorCount = 1;
-        binds[0].stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
+        binds[0].stageFlags = VK_SHADER_STAGE_COMPUTE_BIT;
         binds[1].binding = 1;
-        binds[1].descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
-        binds[1].descriptorCount = 1;
-        binds[1].stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
+        binds[1].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
+        binds[1].descriptorCount = kCullMaxLevels;
+        binds[1].stageFlags = VK_SHADER_STAGE_COMPUTE_BIT;
+        binds[2].binding = 2;
+        binds[2].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
+        binds[2].descriptorCount = 1;
+        binds[2].stageFlags = VK_SHADER_STAGE_COMPUTE_BIT;
         VkDescriptorSetLayoutCreateInfo lci{};
         lci.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO;
-        lci.bindingCount = 2;
+        lci.bindingCount = 3;
         lci.pBindings = binds;
         if (!mc2vk::create(s->dsl, s->device, [&](VkDescriptorSetLayout* h) { r = vkCreateDescriptorSetLayout(s->device, &lci, nullptr, h); return r; })) {
             vlog("vkCreateDescriptorSetLayout failed (%d).", static_cast<int>(r));
             return false;
         }
-        VkDescriptorPoolSize sizes[2]{};
+        VkDescriptorPoolSize sizes[3]{};
         sizes[0].type = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
-        sizes[0].descriptorCount = static_cast<uint32_t>(mipCount);
-        sizes[1].type = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
-        sizes[1].descriptorCount = static_cast<uint32_t>(mipCount);
+        sizes[0].descriptorCount = 1;
+        sizes[1].type = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
+        sizes[1].descriptorCount = kCullMaxLevels;
+        sizes[2].type = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
+        sizes[2].descriptorCount = 1;
         VkDescriptorPoolCreateInfo pci{};
         pci.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO;
-        pci.maxSets = static_cast<uint32_t>(mipCount);
-        pci.poolSizeCount = 2;
+        pci.maxSets = 1;
+        pci.poolSizeCount = 3;
         pci.pPoolSizes = sizes;
         if (!mc2vk::create(s->pool, s->device, [&](VkDescriptorPool* h) { r = vkCreateDescriptorPool(s->device, &pci, nullptr, h); return r; })) {
             vlog("vkCreateDescriptorPool failed (%d).", static_cast<int>(r));
@@ -606,119 +547,74 @@ bool build_state(gosPostProcess::VkPostHzbNative* s, int w, int h, int mipCount)
         }
 
         const VkDescriptorSetLayout dslHandle = s->dsl.get();
-        for (int level = 1; level < mipCount; ++level) {
-            auto& lv = s->levels[static_cast<size_t>(level)];
-            VkDescriptorSetAllocateInfo dsai{};
-            dsai.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO;
-            dsai.descriptorPool = s->pool.get();
-            dsai.descriptorSetCount = 1;
-            dsai.pSetLayouts = &dslHandle;
-            r = MC2_VK_ALLOC_SETS(s->device, &dsai, &lv.set);
-            if (r != VK_SUCCESS) {
-                vlog("MC2_VK_ALLOC_SETS(level %d) failed (%d).", level, static_cast<int>(r));
-                return false;
-            }
-
-            VkDescriptorImageInfo srcInfo{};
-            srcInfo.sampler = s->depthSampler.get();
-            srcInfo.imageView = (level == 1) ? s->depthSampleView.get()
-                                             : s->levels[static_cast<size_t>(level) - 1].view.get();
-            srcInfo.imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
-            VkDescriptorBufferInfo uboInfo{lv.ubo.get(), 0, VK_WHOLE_SIZE};
-            VkWriteDescriptorSet writes[2]{};
-            writes[0].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
-            writes[0].dstSet = lv.set;
-            writes[0].dstBinding = 0;
-            writes[0].descriptorCount = 1;
-            writes[0].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
-            writes[0].pImageInfo = &srcInfo;
-            writes[1].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
-            writes[1].dstSet = lv.set;
-            writes[1].dstBinding = 1;
-            writes[1].descriptorCount = 1;
-            writes[1].descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
-            writes[1].pBufferInfo = &uboInfo;
-            vkUpdateDescriptorSets(s->device, 2, writes, 0, nullptr);
+        VkDescriptorSetAllocateInfo dsai{};
+        dsai.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO;
+        dsai.descriptorPool = s->pool.get();
+        dsai.descriptorSetCount = 1;
+        dsai.pSetLayouts = &dslHandle;
+        r = MC2_VK_ALLOC_SETS(s->device, &dsai, &s->buildSet);
+        if (r != VK_SUCCESS) {
+            vlog("MC2_VK_ALLOC_SETS(hzb build) failed (%d).", static_cast<int>(r));
+            return false;
         }
+
+        VkDescriptorImageInfo depthInfo{s->depthSampler.get(), s->depthSampleView.get(), VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
+        // Slot i is level i. Slot 0 and the slots past the real mip count repeat a real level (valid descriptors; the shader never touches them).
+        VkDescriptorImageInfo levelInfo[kCullMaxLevels];
+        for (uint32_t i = 0; i < kCullMaxLevels; ++i)
+            levelInfo[i] = {VK_NULL_HANDLE, s->levels[(std::max)(1u, (std::min)(i, static_cast<uint32_t>(mipCount) - 1))].view.get(), VK_IMAGE_LAYOUT_GENERAL};
+        VkDescriptorBufferInfo counterInfo{s->buildCounter.get(), 0, VK_WHOLE_SIZE};
+        VkWriteDescriptorSet writes[3]{};
+        writes[0].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+        writes[0].dstSet = s->buildSet;
+        writes[0].dstBinding = 0;
+        writes[0].descriptorCount = 1;
+        writes[0].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+        writes[0].pImageInfo = &depthInfo;
+        writes[1].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+        writes[1].dstSet = s->buildSet;
+        writes[1].dstBinding = 1;
+        writes[1].descriptorCount = kCullMaxLevels;
+        writes[1].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
+        writes[1].pImageInfo = levelInfo;
+        writes[2].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+        writes[2].dstSet = s->buildSet;
+        writes[2].dstBinding = 2;
+        writes[2].descriptorCount = 1;
+        writes[2].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
+        writes[2].pBufferInfo = &counterInfo;
+        vkUpdateDescriptorSets(s->device, 3, writes, 0, nullptr);
     }
 
-    s->vert = mc2vk::OwnedShaderModule(s->device, load_spv(s->device, spv_dir() + "hzb_reduce.vert.spv"));
-    s->frag = mc2vk::OwnedShaderModule(s->device, load_spv(s->device, spv_dir() + "hzb_reduce.frag.spv"));
-    if (!s->vert || !s->frag) {
+    s->buildShader = mc2vk::OwnedShaderModule(s->device, load_spv(s->device, spv_dir() + "hzb_reduce.comp.spv"));
+    if (!s->buildShader) {
         setFallback("spv_load_failed");
         return false;
     }
 
     {
+        VkPushConstantRange push{VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(HzbBuildPush)};
         VkPipelineLayoutCreateInfo plci{};
         plci.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
         const VkDescriptorSetLayout dslHandle = s->dsl.get();
         plci.setLayoutCount = 1;
         plci.pSetLayouts = &dslHandle;
+        plci.pushConstantRangeCount = 1;
+        plci.pPushConstantRanges = &push;
         if (!mc2vk::create(s->playout, s->device, [&](VkPipelineLayout* h) { r = vkCreatePipelineLayout(s->device, &plci, nullptr, h); return r; })) {
             vlog("vkCreatePipelineLayout failed (%d).", static_cast<int>(r));
             return false;
         }
-
-        VkPipelineShaderStageCreateInfo stages[2]{};
-        stages[0].sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
-        stages[0].stage = VK_SHADER_STAGE_VERTEX_BIT;
-        stages[0].module = s->vert.get();
-        stages[0].pName = "main";
-        stages[1].sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
-        stages[1].stage = VK_SHADER_STAGE_FRAGMENT_BIT;
-        stages[1].module = s->frag.get();
-        stages[1].pName = "main";
-
-        VkPipelineVertexInputStateCreateInfo vin{};
-        vin.sType = VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO;
-        VkPipelineInputAssemblyStateCreateInfo ia{};
-        ia.sType = VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO;
-        ia.topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
-        VkPipelineViewportStateCreateInfo vps{};
-        vps.sType = VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_STATE_CREATE_INFO;
-        vps.viewportCount = 1;
-        vps.scissorCount = 1;
-        VkPipelineRasterizationStateCreateInfo rs{};
-        rs.sType = VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO;
-        rs.polygonMode = VK_POLYGON_MODE_FILL;
-        rs.cullMode = VK_CULL_MODE_NONE;
-        rs.frontFace = VK_FRONT_FACE_COUNTER_CLOCKWISE;
-        rs.lineWidth = 1.0f;
-        VkPipelineMultisampleStateCreateInfo ms{};
-        ms.sType = VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO;
-        ms.rasterizationSamples = VK_SAMPLE_COUNT_1_BIT;
-        VkPipelineColorBlendAttachmentState cba{};
-        cba.blendEnable = VK_FALSE;
-        cba.colorWriteMask = VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT |
-                             VK_COLOR_COMPONENT_B_BIT | VK_COLOR_COMPONENT_A_BIT;
-        VkPipelineColorBlendStateCreateInfo cb{};
-        cb.sType = VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO;
-        cb.attachmentCount = 1;
-        cb.pAttachments = &cba;
-        VkDynamicState dyn[2] = {VK_DYNAMIC_STATE_VIEWPORT, VK_DYNAMIC_STATE_SCISSOR};
-        VkPipelineDynamicStateCreateInfo dsci{};
-        dsci.sType = VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO;
-        dsci.dynamicStateCount = 2;
-        dsci.pDynamicStates = dyn;
-        VkGraphicsPipelineCreateInfo gp{};
-        gp.sType = VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO;
-        gp.stageCount = 2;
-        gp.pStages = stages;
-        gp.pVertexInputState = &vin;
-        gp.pInputAssemblyState = &ia;
-        gp.pViewportState = &vps;
-        gp.pRasterizationState = &rs;
-        gp.pMultisampleState = &ms;
-        gp.pColorBlendState = &cb;
-        gp.pDynamicState = &dsci;
-        gp.layout = s->playout.get();
-        gp.renderPass = s->rpass.get();
-        gp.subpass = 0;
-        const bool pipeOk = mc2vk::create(s->pipe, s->device, [&](VkPipeline* h) { r = mc2vk::infra::graphics(s->device, VK_NULL_HANDLE, 1, &gp, nullptr, h); return r; });
+        VkComputePipelineCreateInfo pi{VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO};
+        pi.stage.sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
+        pi.stage.stage = VK_SHADER_STAGE_COMPUTE_BIT;
+        pi.stage.module = s->buildShader.get();
+        pi.stage.pName = "main";
+        pi.layout = s->playout.get();
+        const bool pipeOk = mc2vk::create(s->pipe, s->device, [&](VkPipeline* h) { r = mc2vk::infra::compute(s->device, VK_NULL_HANDLE, 1, &pi, nullptr, h); return r; });
         mc2vk::nameObject(s->device, s->pipe.get(), "posthzb.pipe");
         if (!pipeOk) {
-            vlog("vkCreateGraphicsPipelines failed (%d).", static_cast<int>(r));
+            vlog("vkCreateComputePipelines failed (%d).", static_cast<int>(r));
             return false;
         }
     }
@@ -878,27 +774,52 @@ bool gosPostProcess::runVkPostHzbNative(const Mc2ColorPropFeed& feed, uint32_t g
             VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL,
             VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
             VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT, VK_ACCESS_SHADER_READ_BIT,
-            VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT);
+            VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT);
 
-    // One pipeline for every level (the same render pass): bound once, it persists across the per-level render passes of this command buffer.
-    mc2vk::infra::bind(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, s->pipe.get());
-    for (int level = 1; level < s->mipCount; ++level) {   // level 0 is not built: level 1 reduces scene depth directly
-        auto& lv = s->levels[static_cast<size_t>(level)];
-        VkRenderPassBeginInfo rbi{};
-        rbi.sType = VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO;
-        rbi.renderPass = s->rpass.get();
-        rbi.framebuffer = lv.fb.get();
-        rbi.renderArea = {{0, 0}, {static_cast<uint32_t>(lv.w), static_cast<uint32_t>(lv.h)}};
-        rbi.clearValueCount = 0;
+    // The whole pyramid in one dispatch. Every level image is fully rewritten (UNDEFINED -> GENERAL), after the previous frame's readers of it
+    // (the cull, the parity copy) are done; the shared counter rides the same dependency. Then GENERAL -> sampled for the cull.
+    mc2vk::infra::bind(cb, VK_PIPELINE_BIND_POINT_COMPUTE, s->pipe.get());
+    {
         MC2_VK_GPU_SCOPE(gpuScope, cb, "VKIsl.Post.HzbBuild");
-        vkCmdBeginRenderPass(cb, &rbi, VK_SUBPASS_CONTENTS_INLINE);
-        VkViewport vp{0.0f, 0.0f, static_cast<float>(lv.w), static_cast<float>(lv.h), 0.0f, 1.0f};
-        VkRect2D sc{{0, 0}, {static_cast<uint32_t>(lv.w), static_cast<uint32_t>(lv.h)}};
-        vkCmdSetViewport(cb, 0, 1, &vp);
-        vkCmdSetScissor(cb, 0, 1, &sc);
-        vkCmdBindDescriptorSets(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, s->playout.get(), 0, 1, &lv.set, 0, nullptr);
-        vkCmdDraw(cb, 3, 1, 0, 0);
-        vkCmdEndRenderPass(cb);
+        VkImageMemoryBarrier toGeneral[kCullMaxLevels]{};
+        uint32_t nBarriers = 0;
+        for (int level = 1; level < s->mipCount; ++level) {
+            auto& b = toGeneral[nBarriers++];
+            b.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
+            b.oldLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+            b.newLayout = VK_IMAGE_LAYOUT_GENERAL;
+            b.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+            b.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+            b.image = s->levels[static_cast<size_t>(level)].image.get();
+            b.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
+            b.srcAccessMask = 0;   // write-after-read: the previous frame's reads need only finish
+            b.dstAccessMask = VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT;
+        }
+        VkMemoryBarrier counterBarrier{VK_STRUCTURE_TYPE_MEMORY_BARRIER};   // the last group's counter reset of the previous frame
+        counterBarrier.srcAccessMask = VK_ACCESS_SHADER_WRITE_BIT;
+        counterBarrier.dstAccessMask = VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT;
+        vkCmdPipelineBarrier(cb,
+                             VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT | VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_TRANSFER_BIT,
+                             VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, 0, 1, &counterBarrier, 0, nullptr, nBarriers, toGeneral);
+
+        HzbBuildPush push{};
+        push.depthSize[0] = s->width;
+        push.depthSize[1] = s->height;
+        push.levels = static_cast<uint32_t>(s->mipCount);
+        const uint32_t gx = (static_cast<uint32_t>(s->width) + 63u) / 64u, gy = (static_cast<uint32_t>(s->height) + 63u) / 64u;
+        push.groupCount = gx * gy;
+        vkCmdBindDescriptorSets(cb, VK_PIPELINE_BIND_POINT_COMPUTE, s->playout.get(), 0, 1, &s->buildSet, 0, nullptr);
+        vkCmdPushConstants(cb, s->playout.get(), VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(push), &push);
+        vkCmdDispatch(cb, gx, gy, 1);
+
+        for (uint32_t i = 0; i < nBarriers; ++i) {
+            toGeneral[i].oldLayout = VK_IMAGE_LAYOUT_GENERAL;
+            toGeneral[i].newLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+            toGeneral[i].srcAccessMask = VK_ACCESS_SHADER_WRITE_BIT;
+            toGeneral[i].dstAccessMask = VK_ACCESS_SHADER_READ_BIT;
+        }
+        vkCmdPipelineBarrier(cb, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
+                             VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT | VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, 0, 0, nullptr, 0, nullptr, nBarriers, toGeneral);
         gpuScope.end();
     }
 
@@ -968,7 +889,7 @@ bool gosPostProcess::runVkPostHzbNative(const Mc2ColorPropFeed& feed, uint32_t g
             VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
             VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL,
             VK_ACCESS_SHADER_READ_BIT, VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_READ_BIT | VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT,
-            VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT);
+            VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT);
 
     gpuHandoff.end();
     if (vkEndCommandBuffer(cb) != VK_SUCCESS) {
@@ -1013,7 +934,7 @@ bool gosPostProcess::runVkPostHzbNative(const Mc2ColorPropFeed& feed, uint32_t g
     ++hzbBuildCount_;
     g_health.copyDepthOps = 0;
     g_health.readbackOps = 0;
-    g_health.vkDraws = static_cast<unsigned long>(mc2hzb::pyramid_pass_count(s->mipCount));
+    g_health.vkDraws = 1;   // one compute dispatch builds every level
     ++g_health.usedVulkan;
     g_health.renderUs = std::chrono::duration<double, std::micro>(clk::now() - t0).count();
     setFallback("");

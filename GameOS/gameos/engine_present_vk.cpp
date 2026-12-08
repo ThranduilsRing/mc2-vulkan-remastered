@@ -684,7 +684,7 @@ bool ensureCompositeObjects(EnginePresentVk::Impl& s) {
         }
     }
     if (!s.compositePipe) {
-        s.compositeVert = loadSpv(s.dev, spv_dir() + "postprocess.vert.spv");
+        s.compositeVert = loadSpv(s.dev, spv_dir() + "fullscreen_tri.vert.spv");
         s.compositeFrag = loadSpv(s.dev, spv_dir() + "postprocess_visual.frag.spv");
         if (!s.compositeVert.get() || !s.compositeFrag.get()) { s.compositeVkFailed = true; return false; }
 
@@ -777,7 +777,7 @@ bool ensureHdrEncode(EnginePresentVk::Impl& s) {
         if (MC2_VK_ALLOC_SETS(s.dev, &alloc, &s.encodeSet) != VK_SUCCESS) return false;
     }
     if (!s.encodePipe) {
-        auto vert = loadSpv(s.dev, spv_dir() + "postprocess.vert.spv");
+        auto vert = loadSpv(s.dev, spv_dir() + "fullscreen_tri.vert.spv");
         auto frag = loadSpv(s.dev, spv_dir() + "present_encode.frag.spv");
         if (!vert || !frag) return false;
         VkPipelineShaderStageCreateInfo stages[2]{};
@@ -952,7 +952,7 @@ VkRenderPassCreateInfo rp{VK_STRUCTURE_TYPE_RENDER_PASS_CREATE_INFO};
         }
     }
     if (!s.shadowDebugPipe) {
-        s.shadowDebugVert = loadSpv(s.dev, spv_dir() + "shadow_debug_overlay.vert.spv");
+        s.shadowDebugVert = loadSpv(s.dev, spv_dir() + "fullscreen_tri.vert.spv");
         s.shadowDebugFrag = loadSpv(s.dev, spv_dir() + "shadow_debug_overlay.frag.spv");
         if (!s.shadowDebugVert.get() || !s.shadowDebugFrag.get()) { s.shadowDebugVkFailed = true; return false; }
 

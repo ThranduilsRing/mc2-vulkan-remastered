@@ -1,0 +1,23 @@
+{
+  "defines": [],
+  "outputs": [],
+  "shader": "shaders/vulkan/hzb_reduce.comp",
+  "ssbos": [
+    {
+      "binding": 2,
+      "members": [
+        {
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "doneGroups",
+          "offset": 0,
+          "type": "uint"
+        }
+      ],
+      "name": "Counter"
+    }
+  ],
+  "stage": "comp",
+  "ubos": [],
+  "variant": "default"
+}
