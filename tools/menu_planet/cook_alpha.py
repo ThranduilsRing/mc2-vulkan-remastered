@@ -22,6 +22,9 @@ SCALE=4.0/2.4          # stock render px per loop px (stock tile 768 wide at 4x,
 BLUR=float(os.environ.get('MENU_PLANET_BLUR','1.1'))
 HAZE_MAX=420           # stock px above the limb the haze profile is sampled to
 NQ=2001
+CONTRAST=float(os.environ.get('MP_CONTRAST','1.35')); GAMMA=float(os.environ.get('MP_GAMMA','1.15'))
+TINT=(0.88,0.95,1.03)
+GLOW_FULL=40.0; GLOW_FADE=230.0; GLOW_A=0.85; GLOW_RGB=(78,112,168)
 
 def limb_rows(alpha,th): return np.argmax(alpha>=th,axis=0)
 
@@ -76,9 +79,22 @@ def rekey(rgba):
         wsum+=wb
     g=np.where(wsum[...,None]>1e-3,g/np.maximum(wsum[...,None],1e-3),rgb)
     g=gaussian_filter(g,(BLUR,BLUR,0))
+    # deep-blue pass: the stock planet reads deep blue with bright cloud masses over darker gaps. Contrast about the local mean,
+    # darker and bluer with depth (footage texture kept; only tone moves). Weight ramps in over the first ~120 stock px.
+    wd=np.clip((depth-40)/160.0,0,1)[...,None]
+    lum=g.mean(axis=2,keepdims=True); loc=gaussian_filter(lum,(40,40,0))
+    g2=loc+(g-loc)*CONTRAST+(lum-loc)*0   # contrast on chroma+luma around the local mean
+    g2=g2*np.array(TINT,np.float32)
+    g2=255*np.power(np.clip(g2,0,255)/255.0,GAMMA)
+    g=g*(1-wd)+g2*wd
     dist=(L[None,:]-ys).astype(np.float32)*SCALE       # stock px above the limb (<=0 inside the planet)
     di=np.clip(np.round(dist),0,HAZE_MAX).astype(np.int32)
     pa=prof[di,3]; pc=prof[di,:3]
+    # atmosphere glow: a lighter, bluer strip that stays opaque (dims the stars just above the limb) and fades up into the sky
+    gl=np.clip(1-(dist-GLOW_FULL)/(GLOW_FADE-GLOW_FULL),0,1); gl=gl*gl*(3-2*gl)
+    pa=np.maximum(pa,gl*GLOW_A)
+    wg=(gl*0.55)[...,None]
+    pc=pc*(1-wg)+np.array(GLOW_RGB,np.float32)*wg
     above=dist>0
     t=np.clip(1.0-dist/6.0,0,1)                         # cross-fade the first stock px so the planet meets the haze without a seam
     A=np.where(above,np.maximum(pa,t),1.0)
@@ -111,5 +127,6 @@ def one(p):
     open(f'{out}/{n}','wb').write(texcook.write_ktx2(vk,w,h,blocks)); return n
 if __name__=='__main__':
     fs=sorted(glob.glob(SRC))
+    if os.environ.get('MP_ONE'): fs=fs[:1]
     with ThreadPoolExecutor(2) as ex:
         for n in ex.map(one,fs): print(n,flush=True)
