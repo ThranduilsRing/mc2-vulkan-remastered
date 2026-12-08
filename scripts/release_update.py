@@ -378,9 +378,9 @@ def verify_update(prior: dict[str, Member], current: dict[str, Member], update: 
         if have is None or (have.size, have.crc) != (member.size, member.crc):
             problems.append(f"{member.name}: neither unchanged from the previous release nor in the update")
     for name, data in head.items():
-        have = after.get(name.casefold())
+        have = after.get(name.casefold()) or prior.get(name.casefold())
         if have is None or (have.size, have.crc) != (len(data), zlib.crc32(data)):
-            problems.append(f"{name}: the update does not carry the repository's copy")
+            problems.append(f"{name}: neither the update nor the previous release carries the repository's copy")
     for name in (*ENGINE_FILES, *GUIDES):
         if name.casefold() not in after:
             problems.append(f"{name}: missing from the update")
