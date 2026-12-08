@@ -34,7 +34,7 @@ const float kShaftShoulder = 0.55;
 
 float froxelOpacity(vec2 pixel, float t) {
     float slice = sqrt(clamp(t / float(volume.grid.w), 0.0, 1.0)) * float(volume.grid.z - 1);
-    return textureLod(scattering, vec3(pixel, slice + 0.5) / vec3(textureSize(scattering, 0)), 0.0).a;
+    return textureLod(scattering, vec3(pixel, slice + 0.5) / vec3(volume.grid.xyz), 0.0).a;
 }
 
 // In-scatter of one coned lamp along origin + t * ray, t in [0, tMax]: sigma(t) * T(t) * profile * phase * shadow.
@@ -118,8 +118,6 @@ vec3 lampInScatter(PoolLight light, vec3 origin, vec3 ray, float tMax, vec2 pixe
     for (int j = 0; j < kShaftSamples; ++j) {
         float t = lo + (float(j) + jitter) * dt;
         vec3 world = origin + t * ray;
-        float sigma = fogDensity(world);
-        if (sigma <= 0.0) continue;
         vec3 delta = offset + t * ray;
         float len = max(length(delta), 1e-3);
         vec3 fromLamp = delta / len;
@@ -137,6 +135,9 @@ vec3 lampInScatter(PoolLight light, vec3 origin, vec3 ray, float tMax, vec2 pixe
             profile = kBeamCore * cone * (1.0 - smoothstep(0.6, 1.0, range)) / (1.0 + kBeamFade * range * range);
         }
         if (profile <= 0.0) continue;
+        // The heightmap density (four buffer reads) only where the beam profile is nonzero.
+        float sigma = fogDensity(world);
+        if (sigma <= 0.0) continue;
         // Broad forward scattering retains visible side-on light at gameplay angles.
         float phase = (1.0 - g * g) * pow(1.0 + g * g + 2.0 * g * dot(fromLamp, ray), -1.5);
         float transmittance = 1.0 - froxelOpacity(pixel, t);
