@@ -42,6 +42,6 @@ the stock-shape pin changes nothing for it. The scale is also not saved with the
 - `VEG_REG`: `[VEG_REG v1]` registration dump; the summary carries `bake_nonzero` and the order-independent `pop_hash`
   (type, model matrix, quantised). A quickload runs the same forest bake as a fresh load; `tools/veg_quickload_diff.py`
   diffs the two `stage=loaded` blocks.
-- `TREE_ACTIVE_LOD`: `[TREE_ACTIVE_LOD v1]` per 4096 `selectActiveLOD` calls: count by resulting `activeLOD`, calls inside
+- `TREE_ACTIVE_LOD`: `[TREE_ACTIVE_LOD v1]` per 256 `selectActiveLOD` calls (a 4096 window never filled in a 30 s mc2_01 run: about 460 calls): count by resulting `activeLOD`, calls inside
   the +-8% band of the 800 wu switch, and LOD switches. `TREE_LOD_STATS` also prints `[TREE_LOD_BAND v1]`, the batcher's
   count of instances in its own +-8% dither band.
