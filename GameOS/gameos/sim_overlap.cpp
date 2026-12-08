@@ -13,7 +13,7 @@
 #include <stdexcept>
 #include <mutex>
 #include <random>
-#include <set>
+#include <map>
 #include <string>
 #include <thread>
 #include <utility>
@@ -111,10 +111,20 @@ void violation(std::string_view kind, std::string_view site, bool hard = false) 
     // First hit of each distinct site prints (a read-set list), capped; repeats of a printed site stay silent.
     bool firstOfSite = false;
     {
+        // Per-site hit counts, printed as a table every 2048 hits (the last table of a run is the census).
         static std::mutex m;
-        static std::set<std::string> seen;
+        static std::map<std::string, std::uint64_t> seen;
         std::lock_guard<std::mutex> lk(m);
-        if (seen.size() < 400) firstOfSite = seen.emplace(std::string(kind) + " " + std::string(site)).second;
+        const std::string key = std::string(kind) + " " + std::string(site);
+        if (seen.contains(key) || seen.size() < 400) {
+            std::uint64_t& hits = seen[key];
+            firstOfSite = hits == 0;
+            ++hits;
+        }
+        if (listMode && (n & 2047u) == 0) {
+            for (const auto& [k, c] : seen) std::fprintf(stderr, "[SIM_OVERLAP v1] VIOLATION census site=\"%s\" count=%llu\n", k.c_str(), static_cast<unsigned long long>(c));
+            std::fflush(stderr);
+        }
     }
     if (firstOfSite || n <= 20 || abortNow) {
         std::fprintf(stderr, "[SIM_OVERLAP v1] VIOLATION %.*s site=%.*s count=%u%s\n",

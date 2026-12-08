@@ -54,7 +54,7 @@ void simPhaseTickEnd() {
     if (!g_simPhasesOn) return;
     for (int i = 0; i < kSimPhases; ++i) {
         g_phaseNs[i] += g_tickNs[i];
-        if (g_tickNs[i] > g_phaseMax[i]) g_phaseMax[i] = g_tickNs[i];
+        g_phaseMax[i] = std::max(g_phaseMax[i], g_tickNs[i]);
         g_tickNs[i] = 0;
     }
     if (++g_phaseTicks < 120) return;
