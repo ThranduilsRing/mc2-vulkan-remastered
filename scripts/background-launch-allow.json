@@ -130,6 +130,7 @@
     "tools/blender_pipeline/asset_edit.py": "program is a variable (git, ninja, glslang, ktx, blender, cook tools, python); launch-site audit 2026-10-10: console tool, not the game",
     "tools/blender_pipeline/batch_driver.py": "program is a variable (git, ninja, glslang, ktx, blender, cook tools, python); launch-site audit 2026-10-10: console tool, not the game",
     "tools/blender_pipeline/blender_runner.py": "program is a variable (git, ninja, glslang, ktx, blender, cook tools, python); launch-site audit 2026-10-10: console tool, not the game",
+    "tools/blender_pipeline/tree_maker/generate.py": "Invokes the operator-supplied Blender executable with --background --factory-startup --threads 4 for CPU tree authoring, using console_child.child_kwargs(redirected=True) and a per-species log.",
     "tools/bt2018_import/convert_all_bt2018.py": "program is a variable (git, ninja, glslang, ktx, blender, cook tools, python); launch-site audit 2026-10-10: console tool, not the game",
     "tools/bt2018_import/cook_ao_from_package.py": "program is a variable (git, ninja, glslang, ktx, blender, cook tools, python); launch-site audit 2026-10-10: console tool, not the game",
     "tools/bt2018_import/cook_ktx2_textures.py": "program is a variable (git, ninja, glslang, ktx, blender, cook tools, python); launch-site audit 2026-10-10: console tool, not the game",

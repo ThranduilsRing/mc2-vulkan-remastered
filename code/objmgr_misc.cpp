@@ -7,6 +7,7 @@
 #include "../mclib/sim_overlap.h"
 #include "impact_presentation.h"
 #include "pilot_drive.h"
+#include "pilot_drive_core.h"
 
 
 //---------------------------------------------------------------------------
@@ -537,10 +538,14 @@ void presentationPose(GameObject* object, glm::vec3& pos, float& rot)
 	appearance->presentAnimation(prev.animation);
 	auto& animation = appearance->unitAnim();
 	mc2::sim::presentImportedAnimation(prev.previousAnimation.imported, animation.imported, s_presentationAlpha);
-	if (animation.currentGestureId == prev.previousAnimation.currentGestureId &&
-        animation.currentFrame >= prev.previousAnimation.currentFrame)
-        animation.currentFrame = prev.previousAnimation.currentFrame +
-            (animation.currentFrame - prev.previousAnimation.currentFrame) * s_presentationAlpha;
+	if (animation.currentGestureId == prev.previousAnimation.currentGestureId) {
+		// The animation frame blends between the tick-start and tick-end frame; at a reversed clip's loop wrap the tick's own
+		// frame is presented (see framesBlend). The torso twist blends like the legs do: with the tick's own twist the drawn
+		// torso heading sawtoothed by the leg turn on every tick while the legs swept smoothly.
+		if (mc2::pilot::framesBlend(prev.previousAnimation.currentFrame, animation.currentFrame, animation.inReverse))
+			animation.currentFrame = prev.previousAnimation.currentFrame + (animation.currentFrame - prev.previousAnimation.currentFrame) * s_presentationAlpha;
+		animation.torsoRotation = mc2::pilot::lerpAngleDeg(prev.previousAnimation.torsoRotation, animation.torsoRotation, s_presentationAlpha);
+	}
 	blendPose(prev, pos, rot);
 }
 }

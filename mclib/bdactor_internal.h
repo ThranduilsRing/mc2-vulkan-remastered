@@ -160,7 +160,7 @@ inline constexpr float SPINRATE = 90.0f;
 #include "dappear.h"  // BASE_NODE_RECYCLE_TIME, MAX_WEAPON_NODES
 
 // Free functions defined in the split pieces.
-void LoadOverrideRenderShapeTextures(TG_TypeMultiShape* rs);
+void LoadOverrideRenderShapeTextures(TG_TypeMultiShape* rs, std::string_view cookedRoot = {});
 void Bldg_ForceRenderShapeTexturesResident(TG_TypeMultiShape* rs);
 bool mc2StableLightSkipEnabled();
 uint64_t mc2StaticLightEnvironmentGeneration(const Camera* eye);

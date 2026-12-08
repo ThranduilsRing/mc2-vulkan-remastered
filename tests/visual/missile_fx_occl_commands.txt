@@ -1,0 +1,6 @@
+spawn 49 -640 2150
+spawn 45 -340 2150 1
+spawn 51 -560 2195
+select all
+order powerup
+bench_attack

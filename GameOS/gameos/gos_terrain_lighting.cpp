@@ -865,6 +865,9 @@ void mc2::beam_lights::appendFrameLights() {
         return screen.w > 0 && screen.x >= -margin && screen.y >= -margin &&
             screen.x <= res.x + margin && screen.y <= res.y + margin;
     };
+    // Night-only look gain (tuning key beamNightLightScale). Day keeps 1.
+    const float nightGain = !eye->isNight ? 1.0f : visualTuning_environment().legacyTuning.at("beamNightLightScale");
+    const float nightRadius = 1.0f;
     for (const auto& fx : mc2::render_view::list().fx) {
         if (fx.kind != mc2::render_view::FxPacket::Kind::Bolt ||
             !fx.has(mc2::render_view::Visible) || !fx.has(mc2::render_view::BoltGeometry) ||
@@ -875,10 +878,10 @@ void mc2::beam_lights::appendFrameLights() {
         const uint32_t rgb = fx.bolt.middleRGB ? fx.bolt.middleRGB :
             (fx.bolt.frontRGB ? fx.bolt.frontRGB : 0x80bfffu);
         beams.add({{start.x, start.y, start.z}, {end.x, end.y, end.z},
-                   rgb, fx.bolt.lightRemaining, false}, visible);
+                   rgb, fx.bolt.lightRemaining, false, nightGain, nightRadius}, visible);
         const auto& hit = fx.aux[1];
         beams.add({{hit.x, hit.y, hit.z}, {hit.x, hit.y, hit.z},
-                   rgb, fx.bolt.impactLightRemaining, true}, visible);
+                   rgb, fx.bolt.impactLightRemaining, true, nightGain, nightRadius}, visible);
     }
     uint32_t count = s_lastNumLights;
     const uint32_t cap = std::min(s_maxLights, gos_terrain_lighting::kObjectPoolLights);

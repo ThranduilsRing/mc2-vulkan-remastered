@@ -1,0 +1,22 @@
+{
+ "schema_v": 1,
+ "mission": "mc2_24",
+ "_note": "missile-models-1: missile carriers (Catapult/Highlander/Werewolf/Bushwacker/LRM carrier/Swarm carrier) fire at the mc2_24 fortress; use with MC2_UI_COMMAND_FILE=tests/visual/missile_fx_combat_commands.txt MC2_TEST_SPAWN=1",
+ "bookmarks": [
+  {
+   "name": "missile_fx_wide",
+   "pos": [
+    -760,
+    2480,
+    0.0
+   ],
+   "rot": 160,
+   "proj": 35,
+   "alt": 1100,
+   "covers": [
+    "missile",
+    "tube_fx"
+   ]
+  }
+ ]
+}

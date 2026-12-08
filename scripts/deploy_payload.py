@@ -278,11 +278,27 @@ EDITOR_SUPPORT_TREES = ["tools/terrain_gen"]
 GAME_COOK_TOOLS = ["tools/cook_bc6h_hdri.py", "tools/examples"]
 # Tracked loose vehicle PBR maps (PNG albedo/normal/ORM); mods keep
 # their own art (File::open priority). Walked file-by-file.
-GAME_LOOSE_ART_TREES = ["data/textures/vehicle_pbr", "data/textures/256Overlays"]
+GAME_LOOSE_ART_TREES = ["data/textures/vehicle_pbr", "data/textures/256Overlays", "data/missile_models"]
 
 # Repo-shipped imported structure (TERRAIN-CLIFF-MESH-DRESSING-P0): data/tgl is enumerated
 # file-by-file, not copied wholesale, so these reach an install only through this list.
 # Building/prop replacements ship as mounted content packages (tools/content_pipeline), not here.
+# The owner-accepted cooked tree pack (tree-maker-2 pack-v2). Remastered trees are the default option, but they draw only when the pack
+# is installed, and a plain deploy used to prune it; so the pack ships by default whenever this folder exists.
+DEFAULT_TREE_MAKER_PACK = "G:/mc2-release-inputs/tree-maker-2/pack-v2"
+
+
+def tree_maker_pack_dir(src_root):
+    """The cooked tree pack to ship, or "" for none. MC2_TREE_MAKER_PACK overrides the default folder; the values "0", "off" and "none"
+    ship no pack. The default applies only when its manifest exists and the source tree carries data/tree_maker/mapping.json."""
+    env = os.environ.get("MC2_TREE_MAKER_PACK")
+    if env is not None and env.strip():
+        return "" if env.strip().lower() in ("0", "off", "none") else env
+    if (Path(DEFAULT_TREE_MAKER_PACK) / "manifest.json").is_file() and (Path(src_root) / "data/tree_maker/mapping.json").is_file():
+        return DEFAULT_TREE_MAKER_PACK
+    return ""
+
+
 IMPORTED_STRUCTURE_PAYLOAD = [
     "data/tgl/spotlight.ini",
     "data/tgl/marblecliff.ini",
@@ -2021,6 +2037,19 @@ def enumerate_payload(src_root, build_dir, exe_name, pdb_name,
         if require_build and not os.path.isfile(p):
             fail(f"game data payload missing in source: {p}")
         items.append((p, rel, "support"))
+
+    # Optional locally cooked tree art. Keep it out of the stock data and seed.
+    if tree_pack := tree_maker_pack_dir(src_root):
+        pack = Path(tree_pack)
+        manifest = json.loads((pack / "manifest.json").read_text(encoding="utf-8"))
+        assets = {name: row["sha256"] for v in manifest["variants"].values() for name, row in v["files"].items()}
+        assets["models.json"] = manifest["models_sha256"]
+        for name, digest in sorted(assets.items()):
+            if Path(name).name != name or sha256_file(pack / name) != digest:
+                fail(f"tree maker payload hash or path mismatch: {name}")
+            items.append((str(pack / name), f"data/tree_maker/{name}", "support"))
+        items.append((str(pack / "manifest.json"), "data/tree_maker/manifest.json", "support"))
+        items.append((os.path.join(src_root, "data/tree_maker/mapping.json"), "data/tree_maker/mapping.json", "support"))
 
     for path in sorted((Path(src_root) / "data/art").glob("mc2_component_*.tga")):
         items.append((str(path), path.relative_to(src_root).as_posix(), "support"))

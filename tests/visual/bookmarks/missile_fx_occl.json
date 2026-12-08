@@ -1,0 +1,22 @@
+{
+ "schema_v": 1,
+ "mission": "mc2_24",
+ "_note": "missile-models-7: camera 117 m north of the building (type 19) at (-491,2240) and a spawned Atlas at (-560,2195); the Highlander at (-640,2150) fires east along y=2150 behind both; use with missile_fx_occl_commands.txt",
+ "bookmarks": [
+  {
+   "name": "missile_fx_occl",
+   "pos": [
+    -491,
+    2150,
+    0.0
+   ],
+   "rot": 0,
+   "proj": 12,
+   "alt": 120,
+   "covers": [
+    "missile",
+    "tube_fx"
+   ]
+  }
+ ]
+}

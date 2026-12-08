@@ -25,6 +25,7 @@
 
 extern bool justStartMission;
 extern char missionName[1024];
+void damageObject (GameObjectPtr victim, float damage);   // missiongui_debugkeys.cpp: the debug-key damage shot
 namespace mc2vk { size_t deferredDestroyDepth(); }
 
 namespace {
@@ -503,6 +504,28 @@ bool MissionInterfaceManager::uiCmdFixture(UiCmdCtx& c)
 				abortReload.phase = 1;
 			}
 			c.result = "ok";
+		}
+		return true;
+	}
+	if (c.line.starts_with("wound ") || c.line.starts_with("hurt ")) {
+		// wound <partId> <0..6> | hurt <partId> <damage> (MC2_TEST_SPAWN=1): pilot wounds, or the debug-key damage shot,
+		// without firing a weapon. For proof captures of the mech and pilot health bars.
+		const bool wound = c.line[0] == 'w';
+		long pid = 0; float amount = -1.0f;
+		Mover* unit = nullptr;
+		if (!mc2::gate::get<"MC2_TEST_SPAWN">()) {
+			c.result = "blocked"; c.note = "needs MC2_TEST_SPAWN=1";
+		} else if (!ObjectManager || sscanf(c.line.c_str() + (wound ? 6 : 5), "%ld %f", &pid, &amount) != 2 || amount < 0.0f ||
+		           !(unit = dynamic_cast<Mover*>(ObjectManager->findByPartId(pid))) || !unit->getPilot()) {
+			c.result = "blocked"; c.note = "wound <partId> <0..6> | hurt <partId> <damage>, on a unit with a pilot";
+		} else if (wound) {
+			unit->getPilot()->setWounds(amount);
+			c.result = "ok";
+			c.note = "pilot wounds=" + std::to_string(amount);
+		} else {
+			damageObject(unit, amount);
+			c.result = "ok";
+			c.note = "damage=" + std::to_string(amount);
 		}
 		return true;
 	}
