@@ -1,7 +1,7 @@
 # Tuning FX looks in the toy scene (toy-fx loop)
 
-One look try used to be a full game lane: build, install, launch, load a mission, capture (about TRY_GAME per try, see "Measured" below).
-In the toy it is: save the shader (or the tuning file), read the next picture (about TRY_TOY). Then confirm once in the game.
+One look try used to be a full game lane: build, install, launch, load a mission, capture (about 2 minutes per try on a warm PC, 30+ minutes the first time, see "Measured" below).
+In the toy it is: save the shader (or the tuning file), read the next picture (about 1 to 3 seconds). Then confirm once in the game.
 
 ## What the toy draws
 
@@ -68,4 +68,13 @@ Fog, tone map, bloom and the other post passes are the game's (the toy runs the 
 
 ## Measured
 
-TIMES
+Same shader edit, same PC (RTX 2070), 2026-12-08:
+
+| Try | Stages | Wall time |
+|---|---|---|
+| Full game, warm | edit to build 20 s, deploy 31 s, launch + load mc2_01 + capture 59 s | about 111 s |
+| Full game, first time in a fresh install | build 230 s, deploy with the bootstrap seed 1430-1750 s | 30 min or more |
+| Toy | save to new pixels, scene kept running (compile of the 4 `vfx_particle` variants runs in parallel: 0.7 to 2.8 s) | 1.0 to 3.1 s (earlier serial compile: 5.8 s) |
+
+The game number is the best case (warm caches, nothing else running, no review time). A game try also costs a build slot and the
+game's load. The toy try is 35 to 100 times faster and you see every effect on one sheet instead of one bookmark.
