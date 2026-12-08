@@ -5043,6 +5043,20 @@
    "count": 1
   },
   {
+   "tag": "HUD_FRAME_RECT",
+   "ver": -1,
+   "stream": "stderr",
+   "keys": [
+    "q",
+    "x",
+    "y",
+    "u",
+    "v",
+    "tex"
+   ],
+   "count": 1
+  },
+  {
    "tag": "HUD_LOAD_PREPARE",
    "ver": -1,
    "stream": "stderr",
@@ -7427,7 +7441,9 @@
    "stream": "stdout",
    "keys": [
     "pos",
-    "until"
+    "until",
+    "scale",
+    "barArt"
    ],
    "count": 1
   },
@@ -8718,7 +8734,20 @@
     "tick",
     "event",
     "locked",
-    "id"
+    "id",
+    "reason"
+   ],
+   "count": 1
+  },
+  {
+   "tag": "PILOT",
+   "ver": 1,
+   "stream": "stdout",
+   "keys": [
+    "tick",
+    "event",
+    "menu",
+    "popup"
    ],
    "count": 1
   },
@@ -8730,6 +8759,21 @@
     "tick",
     "event",
     "mode"
+   ],
+   "count": 2
+  },
+  {
+   "tag": "PILOT",
+   "ver": 1,
+   "stream": "stdout",
+   "keys": [
+    "tick",
+    "event",
+    "muzzle_m",
+    "end_m",
+    "aim_m",
+    "end_vs_aim_m",
+    "pitch"
    ],
    "count": 1
   },
@@ -8883,6 +8927,21 @@
    "keys": [
     "tick",
     "event",
+    "what",
+    "x",
+    "y",
+    "hit",
+    "rect"
+   ],
+   "count": 1
+  },
+  {
+   "tag": "PILOT",
+   "ver": 1,
+   "stream": "stdout",
+   "keys": [
+    "tick",
+    "event",
     "why",
     "mech_cell",
     "want_cell",
@@ -8918,7 +8977,10 @@
     "blk",
     "vmag",
     "cg",
-    "cgoal"
+    "cgoal",
+    "turn",
+    "cf",
+    "rev"
    ],
    "count": 1
   },
@@ -8942,7 +9004,33 @@
    "ver": 1,
    "stream": "stdout",
    "keys": [
+    "c",
+    "r",
+    "h",
+    "entry"
+   ],
+   "count": 1
+  },
+  {
+   "tag": "PILOTCAM",
+   "ver": 1,
+   "stream": "stdout",
+   "keys": [
     "f",
+    "tick",
+    "turn",
+    "goal",
+    "clip",
+    "rot_sim",
+    "rot_drawn",
+    "torso_sim",
+    "torso_drawn",
+    "aim_sim",
+    "aim_drawn",
+    "cf_sim",
+    "cf_drawn",
+    "rev",
+    "cam",
     "focus",
     "rot",
     "mech",
@@ -8950,7 +9038,19 @@
     "z_sim",
     "z_eye",
     "lift",
-    "jump"
+    "jump",
+    "eye",
+    "arm"
+   ],
+   "count": 1
+  },
+  {
+   "tag": "PILOTCAM",
+   "ver": 1,
+   "stream": "stdout",
+   "keys": [
+    "hidden",
+    "eye"
    ],
    "count": 1
   },
@@ -8966,6 +9066,20 @@
     "eye_phys",
     "shiftZ",
     "jump"
+   ],
+   "count": 1
+  },
+  {
+   "tag": "PILOTCAM",
+   "ver": 1,
+   "stream": "stdout",
+   "keys": [
+    "name",
+    "pos",
+    "class",
+    "extent",
+    "top",
+    "radius"
    ],
    "count": 1
   },
@@ -8995,6 +9109,22 @@
     "manifests",
     "pilots",
     "default"
+   ],
+   "count": 1
+  },
+  {
+   "tag": "PIPS",
+   "ver": -1,
+   "stream": "stderr",
+   "keys": [
+    "drawable",
+    "span",
+    "w",
+    "gap",
+    "leftover",
+    "h",
+    "bottom",
+    "x0"
    ],
    "count": 1
   },
@@ -12468,6 +12598,17 @@
     "viewport",
     "inst",
     "tris"
+   ],
+   "count": 1
+  },
+  {
+   "tag": "TREE_MAKER",
+   "ver": -1,
+   "stream": "stderr",
+   "keys": [
+    "stock_height",
+    "remastered_height",
+    "remastered_base"
    ],
    "count": 1
   },
