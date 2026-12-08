@@ -1,6 +1,6 @@
 {
   "effect": "Howto_Plasma_hit",
-  "cloneOf": "Lrg_ER_hit",
+  "cloneOf": "Fireball",
   "blend": "additive",
   "curves": { "red": 0.2, "green": 1.0, "blue": 0.3, "alpha": 1.0 }
 }

@@ -145,7 +145,7 @@ That's the whole loop — no rebuild, no engine change, no whole-blob `mc2.fx` c
 A def with `"cloneOf"` adds a name instead of overlaying one:
 
 ```json
-{ "effect": "Howto_Plasma_hit", "cloneOf": "Lrg_ER_hit", "blend": "additive",
+{ "effect": "Howto_Plasma_hit", "cloneOf": "Fireball", "blend": "additive",
   "curves": { "red": 0.2, "green": 1.0, "blue": 0.3 } }
 ```
 
