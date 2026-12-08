@@ -31,6 +31,7 @@ def gpu_bc7(rgba):
     h,w=rgba.shape[:2]
     with tempfile.TemporaryDirectory(prefix='mc2tex-menuplanet-') as d:
         d=Path(d); Image.fromarray(rgba,'RGBA').save(d/'level.png')
+        # background-launch: allow offline texconv encoder (MC2_TEXCONV), never the game
         subprocess.run([os.environ['MC2_TEXCONV'],'-nologo','-y','-dx10','--ignore-srgb','-m','1','-f','BC7_UNORM','-ft','dds','-o',str(d),str(d/'level.png')],check=True,capture_output=True,**console_child.child_kwargs(redirected=True))
         data=(d/'level.dds').read_bytes()
     assert data[:4]==b'DDS ' and data[84:88]==b'DX10'
