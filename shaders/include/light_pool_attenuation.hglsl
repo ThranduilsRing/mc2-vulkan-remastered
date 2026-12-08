@@ -99,31 +99,47 @@ float lpa_spotCone(vec3 delta, uint packed, float aimRes, float len, float farD,
 // The projection is rebuilt from the record exactly as GameOS/gameos/local_light_shadow.h lightMatrix() (lockstep).
 // The includer defines MC2_LOCAL_SHADOW_ATLAS and declares `sampler2D u_localShadowAtlas` (D16 depth, 4x2 tiles of 512^2);
 // without it every light is unshadowed.
-float lpa_localShadow(vec3 wp, vec3 lightPos, uint packed, float farD)
+// The per-light half of the shadow lookup (light basis, cone, near plane, depth-linearisation terms): constant for every receiver point,
+// so a caller that evaluates one light at many points builds it once (volumetric_fog.frag walks 12 samples per light per pixel).
+struct LpaShadowBasis { vec3 lightPos, f, r, u; float tanHalf, kNear, A, B; vec2 tileOrigin; uint tile1; bool contact; };
+LpaShadowBasis lpa_localShadowBasis(vec3 lightPos, uint packed, float farD)
+{
+    LpaShadowBasis b;
+    b.lightPos = lightPos;
+    b.tile1 = (packed >> 4) & 15u;
+    b.f = vec3(0.0); b.r = vec3(0.0); b.u = vec3(0.0);
+    b.tanHalf = 1.0; b.kNear = 0.0; b.A = 0.0; b.B = 0.0; b.tileOrigin = vec2(0.0); b.contact = false;
+#ifdef MC2_LOCAL_SHADOW_ATLAS
+    if (b.tile1 == 0u) return b;
+    b.f = lpa_spotAim(packed);
+    vec3 up = abs(b.f.z) < 0.95 ? vec3(0.0, 0.0, 1.0) : vec3(1.0, 0.0, 0.0);
+    b.r = normalize(cross(b.f, up));
+    b.u = cross(b.r, b.f);
+    float c = float(packed >> 24) * (1.0 / 255.0);
+    b.tanHalf = sqrt(max(1.0 - c * c, 1e-6)) / max(c, 1e-3) * 1.05;
+    // The near plane clips the lamp's own housing, or a night mech lamp's whole hull (local_light_shadow.h nearPlane).
+    b.kNear = (packed & 4u) != 0u ? 30.0 : 12.0;
+    uint t = b.tile1 - 1u;
+    b.tileOrigin = vec2(float(t % 4u), float(t / 4u));
+    float F = max(farD, b.kNear + 1.0);
+    b.A = F / (F - b.kNear); b.B = -F * b.kNear / (F - b.kNear);
+    b.contact = (packed & 4u) != 0u;   // Night mech lamp (local_light_shadow.h kContactBit).
+#endif
+    return b;
+}
+float lpa_localShadowEval(LpaShadowBasis b, vec3 wp)
 {
 #ifdef MC2_LOCAL_SHADOW_ATLAS
-    uint tile1 = (packed >> 4) & 15u;
-    if (tile1 == 0u) return 1.0;
-    vec3 f = lpa_spotAim(packed);
-    vec3 up = abs(f.z) < 0.95 ? vec3(0.0, 0.0, 1.0) : vec3(1.0, 0.0, 0.0);
-    vec3 r = normalize(cross(f, up));
-    vec3 u = cross(r, f);
-    float c = float(packed >> 24) * (1.0 / 255.0);
-    float tanHalf = sqrt(max(1.0 - c * c, 1e-6)) / max(c, 1e-3) * 1.05;
-    vec3 d = wp - lightPos;
-    float z = dot(d, f);
-    // The near plane clips the lamp's own housing, or a night mech lamp's whole hull (local_light_shadow.h nearPlane).
-    float kNear = (packed & 4u) != 0u ? 30.0 : 12.0;
-    if (z <= kNear) return 1.0;
-    vec2 ndc = vec2(dot(d, r), dot(d, u)) / (z * tanHalf);
+    if (b.tile1 == 0u) return 1.0;
+    vec3 d = wp - b.lightPos;
+    float z = dot(d, b.f);
+    if (z <= b.kNear) return 1.0;
+    vec2 ndc = vec2(dot(d, b.r), dot(d, b.u)) / (z * b.tanHalf);
     if (abs(ndc.x) >= 1.0 || abs(ndc.y) >= 1.0) return 1.0;
-    uint t = tile1 - 1u;
     vec2 tileUV = clamp(ndc * 0.5 + 0.5, vec2(1.0 / 512.0), vec2(1.0 - 1.0 / 512.0));
-    vec2 uv = (vec2(float(t % 4u), float(t / 4u)) + tileUV) * vec2(0.25, 0.5);
-    float F = max(farD, kNear + 1.0);
-    float A = F / (F - kNear), B = -F * kNear / (F - kNear);
+    vec2 uv = (b.tileOrigin + tileUV) * vec2(0.25, 0.5);
     vec4 g = textureGather(u_localShadowAtlas, uv, 0);
-    vec4 zs = B / min(g - A, vec4(-1e-6));   // occluder distance along the aim; cleared 1.0 -> far
+    vec4 zs = b.B / min(g - b.A, vec4(-1e-6));   // occluder distance along the aim; cleared 1.0 -> far
     // Receivers carry no normal here, and ground-hugging casters (pads, rubble, flat props) sit at the
     // receiving terrain's own depth at grazing angles: a generous distance-scaled bias keeps them from
     // shadowing the ground under them while props and trees (tens of units tall) still cast.
@@ -131,13 +147,17 @@ float lpa_localShadow(vec3 wp, vec3 lightPos, uint packed, float farD)
     vec4 lit = step(vec4(z - bias), zs);
     // A night mech lamp's shadow is a contact shadow: an occluder far in front of the receiver (35..85 wu) fades out. Distant
     // silhouettes in a 512 px tile spread over the whole cone show as stair-stepped blocks on the ground at 4K (owner 12-05).
-    if ((packed & 4u) != 0u)   // Night mech lamp (local_light_shadow.h kContactBit).
+    if (b.contact)
         lit = mix(lit, vec4(1.0), smoothstep(vec4(35.0), vec4(85.0), vec4(z) - zs));
     vec2 w = fract(uv * vec2(2048.0, 1024.0) - 0.5);
     return mix(mix(lit.w, lit.z, w.x), mix(lit.x, lit.y, w.x), w.y);
 #else
     return 1.0;
 #endif
+}
+float lpa_localShadow(vec3 wp, vec3 lightPos, uint packed, float farD)
+{
+    return lpa_localShadowEval(lpa_localShadowBasis(lightPos, packed, farD), wp);
 }
 // LOCAL-LIGHTS-RT: receivers built with ray-traced sun shadows also trace a lamp that holds no atlas tile (omni pole and
 // building lamps, coned lamps past the atlas' nearest few). Defined in rt_sun_shadow.glsl; 1.0 when the player option is off.
