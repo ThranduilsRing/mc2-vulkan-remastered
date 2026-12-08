@@ -773,7 +773,7 @@ extern "C" int mc2_static_prop_geometry_cpu(const void** vbo, uint64_t* vboBytes
 
 // [VEG_REG v1]: sorted, pointer-free dump of the vegetation registration (LOD groups and members, tree hot blob fields, recipes with their RT recipe and
 // forest-bake bits). Emitted at finalize and after the forest bake so a fresh load and a quickload can be diffed. MC2_DIAG_TAGS=VEG_REG; log only.
-void GpuStaticPropRegistry::dumpVegReg(const char* stage) {
+void GpuStaticPropRegistry::dumpVegReg(std::string_view stage) {
     if (!mc2_diag::tagRequested("VEG_REG")) return;
     std::vector<uint32_t> bases;
     for (const auto& [base, group] : s_lodGroups) bases.push_back(base);

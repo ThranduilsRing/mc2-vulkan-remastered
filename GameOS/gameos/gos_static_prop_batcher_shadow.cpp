@@ -326,7 +326,7 @@ extern "C" int mc2_color_prop_island_get_frame_feed(Mc2ColorPropFeed* out) {
                 countTier(tid, *tier.blend);
                 blendInst += tier.blend->size();
             }
-            mc2::fmt::print_err("[TREE_LOD_BAND v1] frame={} blend_inst={}\n", mainView.frame, mc2::fmt::as_u64(blendInst));
+            if (mc2_diag::tagRequested("TREE_LOD_STATS")) mc2::fmt::print_err("[TREE_LOD_BAND v1] frame={} blend_inst={}\n", mainView.frame, mc2::fmt::as_u64(blendInst));
             mc2::fmt::print_err("[TREE_LOD_STATS] frame={} lodActive={} d={} rowY={} viewport={}x{} inst={} {} {} {} {} tris={} {} {} {} {}\n", mainView.frame, lodActive, maxTreeD, rowY, mainView.viewport[2], mainView.viewport[3], mc2::fmt::as_u64(inst[0]), mc2::fmt::as_u64(inst[1]), mc2::fmt::as_u64(inst[2]), mc2::fmt::as_u64(inst[3]), mc2::fmt::as_u64(inst[4]),
                 mc2::fmt::as_u64(tris[0]), mc2::fmt::as_u64(tris[1]), mc2::fmt::as_u64(tris[2]), mc2::fmt::as_u64(tris[3]), mc2::fmt::as_u64(tris[4]));
         }

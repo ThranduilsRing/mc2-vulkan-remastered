@@ -350,5 +350,7 @@
   "tools/mc2texcook/cook_beach_sand.py": "Operator-run deterministic cook of the beach sand detail layer (beach_sand_normal.ktx2); the cooked file ships through deploy_payload TERRAIN_LAYER_PAYLOAD.",
   "scripts/test_linux_clean_install.py": "Release-cut check run by scripts/build_release.sh (a shell caller the py-caller scan cannot see): extracts the zips and tarball on the build box and starts the game.",
   "scripts/macos/build_release_deps.sh": "Operator-run on the Mac: builds the LGPL FFmpeg and SDL3_mixer the experimental macOS tarball bundles (documented in docs/RELEASE-PROCESS.md).",
-  "scripts/run-mc2-macos.sh": "Launcher script shipped inside the macOS tarball (copied in by build_release_macos.py as run-mc2); not run from the repo."
+  "scripts/run-mc2-macos.sh": "Launcher script shipped inside the macOS tarball (copied in by build_release_macos.py as run-mc2); not run from the repo.",
+  "tools/veg_quickload_diff.py": "Operator/box proof: diffs the fresh-load and quickload [VEG_REG v1] blocks of one mission log; run through a box_run sh: row after tools/saveload_roundtrip.py resave.",
+  "tools/visual_verify/veg_quickload_pixels.py": "Operator/box proof: control vs quickload captures at forest bookmarks; run through a box_run gpu: row."
 }
