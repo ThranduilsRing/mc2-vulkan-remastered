@@ -88,8 +88,7 @@ bool ShadowMechCasters::init(VkDevice device, VmaAllocator allocator, VkFormat d
 
     const std::string dir(spvDir);
     vert_ = OwnedShaderModule(device_, vk_island_util::loadSpv(device_, dir + "shadow_mech.vert.spv", nullptr));
-    frag_ = OwnedShaderModule(device_, vk_island_util::loadSpv(device_, dir + "shadow_mech.frag.spv", nullptr));
-    if (!vert_ || !frag_) {
+    if (!vert_) {
         mc2::fmt::print_err("[VK_SHADOW_MECH] shadow_mech SPIR-V missing under '{}'.\n", dir);
         return false;
     }
@@ -139,7 +138,7 @@ bool ShadowMechCasters::init(VkDevice device, VmaAllocator allocator, VkFormat d
     via[0].location = 0; via[0].binding = 0; via[0].format = VK_FORMAT_R32G32B32_SFLOAT; via[0].offset = 0;
     via[1].location = 3; via[1].binding = 0; via[1].format = VK_FORMAT_R8G8B8A8_UINT;    via[1].offset = 24;
     via[2].location = 4; via[2].binding = 0; via[2].format = VK_FORMAT_R8G8B8A8_UNORM;   via[2].offset = 28;
-    if (!createDepthCasterPipeline(pipeline_, device_, depthFormat, layout_.get(), vert_.get(), frag_.get(), vib, via)) {
+    if (!createDepthCasterPipeline(pipeline_, device_, depthFormat, layout_.get(), vert_.get(), VK_NULL_HANDLE, vib, via)) {
         mc2::fmt::print_err("[VK_SHADOW_MECH] pipeline creation failed.\n");
         return false;
     }
