@@ -2,6 +2,7 @@
 #include <algorithm>
 #include <cmath>
 #include "footprints.h"
+#include "render_view.h"
 #include "Gates/preferences_legacy.h"
 #include "texture_assets.h"
 #include "camera.h"
@@ -60,16 +61,25 @@ void add(long shape, const glm::vec3& position, float rotation)
     if (count < prints.size()) ++count;
 }
 
+void extractRenderDraw(mc2::render_view::SceneDraw& out)
+{
+    out.footprints.resize(count);
+    for (size_t i = 0; i < count; ++i) {
+        out.footprints[i].shape = prints[i].shape;
+        std::copy(prints[i].corners.begin(), prints[i].corners.end(), out.footprints[i].corners);
+    }
+}
+
 void render()
 {
     if (!useNonWeaponEffects || !eye || atlas == 0xffffffffu)
         return;
     // Resolve the live source each frame: GPU residency may change after init.
     const DWORD texture = mc2::textures::sourceId(atlas);
-    for (size_t i = 0; i < count; ++i) {
-        auto& print = prints[i];
+    for (const auto& print : mc2::render_view::sceneDraw().footprints) {
         bool visible = false;
-        for (auto& corner : print.corners) {
+        for (const auto& cornerValue : print.corners) {
+            glm::vec3 corner = cornerValue;
             Stuff::Vector4D screen;
             // [PROJECTZ:Both id=footprint_corner]
             PROJECTZ_SITE("footprint_corner", "Both");
