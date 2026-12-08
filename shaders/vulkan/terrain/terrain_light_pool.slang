@@ -29,6 +29,7 @@
 // Returns the ADDITIVE pool term (already tone-compressed / clamped) for one
 // fragment at world position wp (MC2 world frame). Caller guarantees
 // numPoolLights > 0. moverContact is max-accumulated (MOVER-CONTACT-SHADOW-1).
+static const float kConedLampGroundGain = 2.5;
 float3 tlp_terrainPoolLight(float3 wp, int numPoolLights,
                           int gridDim, float2 gridMin, float2 gridInvCell,
                           int poolSoft, float moverDim, float moverScale,
@@ -68,10 +69,13 @@ float3 tlp_terrainPoolLight(float3 wp, int numPoolLights,
         bool  mover = poolLights[i]._plPad1 > 0.5;
         float nearD = poolLights[i].closeDistance;
         float len, falloff;
-        if (!lpa_evaluate(wp, poolLights[i].position, poolLights[i].lightType,
+        if (!lpa_evaluate(wp, poolLights[i].position, poolLights[i].lightType, poolLights[i]._plPad1,
                           mover, moverScale, poolSoft, nearD, poolLights[i].farDistance,
                           poolLights[i].oneOverDistance, len, falloff)) continue;
         float3 plCol = poolLights[i].color * poolLights[i].intensity;
+        // A searchlight / tower lamp lights the ground where its beam lands in proportion to the shaft that shows it (owner 12-05:
+        // the beam was bright and the ground under it was not lit). Mech lamps keep their own tuned pool.
+        if (!mover && (poolLights[i].lightType >> 24) != 0u) plCol *= kConedLampGroundGain;
 #ifdef TLP_LAMP_NORMAL
         // Resolve once, only after a lamp can contribute. No second light walk.
         if (resolveNormal && falloff > 0.0 && any(((plCol) > (float3(0))))) {
