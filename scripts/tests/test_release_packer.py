@@ -17,6 +17,25 @@ import release_packer as packer  # noqa: E402
 import test_release_zip_install as release  # noqa: E402
 
 
+def test_release_zip_filters_junk_and_guard_rejects_it(tmp_path, monkeypatch):
+    guard = release.release_asset_guard
+    backup = "mods/sample/data/missions/kept.fit.old"
+    monkeypatch.setitem(guard.BACKUP_ALLOWLIST, backup, "mission.pak references kept.fit.old")
+    junk = ["art/Thumbs.DB", "tools/.gitattributes", "tools/.gitignore", "tools/.github/workflow.yml",
+            "data/map.bak-20260704", "data/map.old", "data/map.orig", "data/map~",
+            "data/map.fitold", "data/map_old.fit"]
+    paths, _ = packer.write_parts([packer.Entry(name, data=b"fixture") for name in [backup, *junk]],
+                                  tmp_path, "mc2-campaigns", [])
+    with zipfile.ZipFile(paths[0]) as archive:
+        assert archive.namelist() == [backup]
+    assert guard.scan(paths[0]) == []
+    bad = tmp_path / "bad.zip"
+    with zipfile.ZipFile(bad, "w") as archive:
+        for name in junk:
+            archive.writestr(name, "fixture")
+    assert all(any(name.lower() in issue.lower() for issue in guard.scan(bad)) for name in junk)
+
+
 def test_fill_places_the_biggest_first_into_the_first_part_with_room():
     assert packer.plan_parts([40, 40, 40, 10, 90], cap=100) == [[3, 4], [0, 1], [2]]
     assert packer.plan_parts([10, 10, 10], cap=100) == [[0, 1, 2]]

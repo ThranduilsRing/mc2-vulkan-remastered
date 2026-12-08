@@ -91,10 +91,10 @@ def archive_order(zip_dir: Path) -> list[tuple[str, bool, str]]:
 NOTICE_FILES = {"license.txt", "eula.txt", "licenses.md", "third_party_notices.md", "third_party_notices.txt"}
 
 
-def cross_zip_duplicates(zip_dir: Path) -> dict[str, list[str]]:
+def cross_zip_duplicates(zip_dir: Path, archives=None) -> dict[str, list[str]]:
     """Members present in more than one release zip: every file ships once, except the licence notices each part carries."""
     owners: dict[str, list[str]] = {}
-    for archive in sorted(zip_dir.glob("*.zip")):
+    for archive in sorted(zip_dir.glob("*.zip") if archives is None else archives):
         with zipfile.ZipFile(archive) as package:
             for member in package.infolist():
                 key = member.filename.casefold()
@@ -373,6 +373,20 @@ def missing_parts(zip_dir: Path) -> list[str]:
     return [name for name in names if name.endswith(".zip") and not (zip_dir / name).is_file()]
 
 
+def verify_base_sums(zip_dir: Path, base_zips: list[tuple[str, bool, str]]) -> list[str]:
+    sums = zip_dir / "SHA256SUMS.txt"
+    if not sums.is_file():
+        return ["SHA256SUMS.txt missing"]
+    expected = {name: digest.lower() for name, digest in
+                parse_spv_manifest(sums.read_text(encoding="utf-8")).items()
+                if part_number(Path(name), BASE_STEM) is not None}
+    present = {name for name, _, _ in base_zips}
+    return ([f"missing base zip: {name}" for name in sorted(expected.keys() - present)]
+            + [f"base zip missing from SHA256SUMS.txt: {name}" for name in sorted(present - expected.keys())]
+            + [f"SHA256 mismatch: {name}" for name in sorted(present & expected.keys())
+               if sha256_file(zip_dir / name) != expected[name]])
+
+
 def sha256_file(path: Path) -> str:
     with path.open("rb") as stream:
         return hashlib.file_digest(stream, "sha256").hexdigest()
@@ -575,7 +589,8 @@ def first_launch_menu(exe: Path, trace_path: Path, base_env: dict, timeout_s: fl
     host_lease.ensure_held("release-first-launch")
     try:
         with trace_path.open("w", encoding="utf-8", errors="replace") as sink, nofocus.spawn(
-            [str(exe)], cwd=str(exe.parent), env=env, stdout=sink, stderr=subprocess.STDOUT,
+            [str(exe)], cwd=str(exe.parent), env=env, offscreen=True,
+            stdout=sink, stderr=subprocess.STDOUT,
         ) as proc:
             deadline = time.monotonic() + timeout_s
             try:
@@ -628,6 +643,21 @@ def verify_packs(install: Path) -> list[str]:
     except (OSError, ValueError, KeyError, TypeError, zipfile.BadZipFile) as exc:
         failures.append(f"Invalid release pack manifest or pack: {exc}")
     return failures
+
+
+def loading_screen_problem(trace: str) -> str | None:
+    # The mission-load summary immediately precedes LOAD_PHASES. Other load
+    # scopes in the same log include startup and can legitimately present once.
+    summaries = re.findall(
+        r"\[LOAD_PRESENT v1\] live=(\d+) presents=(\d+) max_gap_ms=(\d+) [^\n]*\n"
+        r"[^\n]*\[LOAD_PHASES v1\]", trace,
+    )
+    if not summaries:
+        return "missing mission [LOAD_PRESENT v1] summary"
+    live, presents, gap_ms = map(int, summaries[-1])
+    if live != 1 or presents < 20 or gap_ms > 2000:
+        return f"mission loading screen live={live} presents={presents} max_gap_ms={gap_ms}; expected live=1, >=20 presents and <=2000 ms"
+    return None
 
 
 def run_smoke(exe: Path, output: Path, mode: str, duration: int, campaign=None, first_run=False,
@@ -688,6 +718,9 @@ def run_smoke(exe: Path, output: Path, mode: str, duration: int, campaign=None, 
             log(f"FAIL: asset or content error in {trace}")
             return 1
     if mode == "--via-menu" and not campaign and result.returncode == 0:
+        if problem := loading_screen_problem(menu_trace):
+            log(f"FAIL: {problem}")
+            return 1
         policy = "[BRAIN_POLICY] mission=mc2_01 policy=legacy reason=player-smarter-magic-1.45"
         if not any(line.endswith(policy) for line in menu_trace.splitlines()):
             log("FAIL: the first stock mission did not activate the Magic Enhanced profile")
@@ -769,6 +802,8 @@ def main() -> None:
         action="store_true",
         help="Skip the smoke run; verify tree only.",
     )
+    ap.add_argument("--base-only", action="store_true",
+                    help="Verify against SHA256SUMS.txt and install only the required base parts.")
     ap.add_argument(
         "--keep-install",
         action="store_true",
@@ -804,20 +839,28 @@ def main() -> None:
     missing_required: list[str] = []
     present_zips = archive_order(zip_dir)
     base_zips = [z for z in present_zips if z[1]]
+    if args.base_only:
+        present_zips = base_zips
     campaign_zips = [z for z in present_zips if not z[1]]
     for fname, _required, label in present_zips:
         log(f"  found [{label}]: {fname} ({(zip_dir / fname).stat().st_size // 1024 // 1024} MB)")
-    unknown = sorted(p.name for p in zip_dir.glob("*.zip") if p.name not in {z[0] for z in present_zips})
+    unknown = [] if args.base_only else sorted(
+        p.name for p in zip_dir.glob("*.zip") if p.name not in {z[0] for z in present_zips})
     if unknown:
         fail("zips outside the release layout (mc2-base-ptN / mc2-campaigns-ptN): " + ", ".join(unknown))
-    for stem in (BASE_STEM, CAMPAIGN_STEM):
+    for stem in ((BASE_STEM,) if args.base_only else (BASE_STEM, CAMPAIGN_STEM)):
         numbers = [part_number(p, stem) for p in family_parts(zip_dir, stem)]
         if numbers != list(range(1, len(numbers) + 1)):
             fail(f"Non-contiguous {stem} part numbers: {numbers}")
     if not base_zips:
         missing_required.append(f"{BASE_STEM}-pt1.zip")
+    if missing_required:
+        fail(f"required zips missing: {', '.join(missing_required)}")
+    problems = verify_base_sums(zip_dir, base_zips) if args.base_only else missing_parts(zip_dir)
+    if problems:
+        fail("; ".join(problems))
     campaign_parts = [zip_dir / z[0] for z in campaign_zips]
-    duplicates = cross_zip_duplicates(zip_dir)
+    duplicates = cross_zip_duplicates(zip_dir, (zip_dir / z[0] for z in present_zips))
     if duplicates:
         fail("Members shipped in more than one zip: " + "; ".join(
             f"{name} in {', '.join(zips)}" for name, zips in sorted(duplicates.items())[:10]))
@@ -825,15 +868,11 @@ def main() -> None:
         if (zip_dir / fname).stat().st_size >= 2 * 1024**3:
             fail(f"Release zip exceeds 2 GiB: {fname}")
 
-    missing_required.extend(missing_parts(zip_dir))
-    if missing_required:
-        fail(f"required zips missing: {', '.join(missing_required)}")
-
     # ------------------------------------------------------------------
     # 2. Extract into a temp directory.
     # ------------------------------------------------------------------
     out_dir.mkdir(parents=True, exist_ok=True)   # the base-only smoke writes its logs here before the full install does
-    if campaign_parts and not missing_required:
+    if campaign_parts:
         check_base_only(zip_dir, base_zips, out_dir, args)   # the optional parts are absent for a base-only player
     tmp_root = Path(tempfile.mkdtemp(prefix="mc2_release_test_"))
     log(f"temp install: {tmp_root}")

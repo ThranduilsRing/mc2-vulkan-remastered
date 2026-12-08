@@ -5,11 +5,11 @@ import re
 import subprocess
 import sys
 import zipfile
-from contextlib import contextmanager
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import test_release_zip_install as release
+import release_notes_table
 
 
 @pytest.mark.parametrize(("descendant", "changed", "accepted"), [
@@ -46,22 +46,104 @@ def test_binary_head_exception_only_allows_descendant_verifier_edits(
 
 
 def test_first_launch_stays_at_the_menu(tmp_path, monkeypatch):
-    from smoke_lib import host_lease, nofocus
+    from smoke_lib import child_registry, host_lease, nofocus
 
-    @contextmanager
-    def spawn(command, *, env, stdout, **kwargs):
-        assert command == [str(tmp_path / "mc2.exe")]
+    exe = tmp_path / "mc2.exe"
+    exe.touch()
+    class FakeProcess:
+        pid = 123456
+
+        def poll(self):
+            return 0
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            pass
+
+        def terminate(self):
+            pytest.fail("fake game already exited")
+
+        kill = terminate
+
+    def popen(command, *, env, stdout, **kwargs):
+        assert command == [str(exe)]
         assert not {"MC2_BOOT_TO_BAY", "MC2_BOOT_TO_MISSION", "MC2_SMOKE_MODE"} & env.keys()
+        assert env["MC2_WINDOW_OFFSCREEN"] == "1"
         stdout.write(f"[BUILD_FINGERPRINT v1]\n{release.MENU_READY}\n")
         (tmp_path / "options.cfg").write_bytes(b"UseNonWeaponEffects= TRUE\n")
-        yield type("Proc", (), {"poll": lambda self: 0})()
+        return FakeProcess()
 
     (tmp_path / "hiprefs.cfg").write_bytes(b"UseNonWeaponEffects= FALSE\n")
     monkeypatch.setattr(host_lease, "ensure_held", lambda stage: None)
     monkeypatch.setattr(host_lease, "release", lambda: None)
-    monkeypatch.setattr(nofocus, "spawn", spawn)
-    env = dict(MC2_BOOT_TO_BAY="1", MC2_BOOT_TO_MISSION="mc2_01", MC2_SMOKE_MODE="1")
-    assert release.first_launch_menu(tmp_path / "mc2.exe", tmp_path / "launch.log", env) is None
+    monkeypatch.setattr(host_lease, "held_device", lambda: None)
+    monkeypatch.setattr(host_lease, "pin_device", lambda device: device)
+    monkeypatch.setattr(host_lease, "frame_jobs_workers", lambda: None)
+    monkeypatch.setattr(host_lease, "apply_affinity", lambda proc: None)
+    monkeypatch.setattr(host_lease, "_records", lambda: [])
+    monkeypatch.setattr(nofocus, "_vet_engine_exe", lambda argv: None)
+    monkeypatch.setattr(nofocus.subprocess, "Popen", popen)
+    monkeypatch.setattr(child_registry, "REGISTRY_DIR", tmp_path / "registry")
+    monkeypatch.setattr(child_registry, "process_create_time", lambda pid: None)
+    env = dict(MC2_BOOT_TO_BAY="1", MC2_BOOT_TO_MISSION="mc2_01", MC2_SMOKE_MODE="1",
+               MC2_SAVE_DIR=str(tmp_path / "saves"))
+    assert release.first_launch_menu(exe, tmp_path / "launch.log", env) is None
+    assert child_registry.read_record(FakeProcess.pid)["exe"] == child_registry._norm(exe)
+
+
+def test_linked_checkout_uses_main_drive_registry(tmp_path):
+    from smoke_lib import child_registry
+
+    main_git = tmp_path / "main/.git"
+    (tmp_path / ".git").write_text(f"gitdir: {main_git}/worktrees/lane\n")
+    assert child_registry.default_registry_dir(tmp_path, "win32") == (
+        Path(main_git.anchor) / "Games/mc2-opengl/.smoke_children"
+    )
+
+
+@pytest.mark.parametrize(("live", "presents", "gap", "valid"), [
+    (1, 83, 674, True), (0, 83, 674, False), (1, 19, 674, False), (1, 83, 2001, False),
+])
+def test_loading_screen_checks_mission_summary(live, presents, gap, valid):
+    marker = "[LOAD_PRESENT v1]"
+    startup = f"{marker} live=1 presents=1 max_gap_ms=3000 phase=startup_first_frame\n"
+    mission = (f"12.0 {marker} live={live} presents={presents} max_gap_ms={gap} phase=gpu_finalize_ready\n"
+               "12.0 [LOAD_PHASES v1] total=4000ms\n")
+    assert (release.loading_screen_problem(startup + mission + startup) is None) == valid
+    assert release.loading_screen_problem(startup)
+
+
+def test_release_notes_table_reads_zip_sizes(tmp_path, monkeypatch, capsys):
+    for name, size in (("mc2-base-pt2.zip", 1_250_000), ("mc2-campaigns-pt1.zip", 100_000_000)):
+        with (tmp_path / name).open("wb") as stream:
+            stream.truncate(size)
+    monkeypatch.setattr(sys, "argv", ["release_notes_table.py", "--zip-dir", str(tmp_path)])
+    release_notes_table.main()
+    output = capsys.readouterr().out
+    assert "| mc2-base-pt2.zip | 1.2 MB | Required |" in output
+    assert "| mc2-campaigns-pt1.zip | 100.0 MB | Optional |" in output
+    assert "2 zips, about 0.1 GB" in output
+
+
+def test_base_only_cli_uses_release_sums_and_skips_campaigns(tmp_path, monkeypatch):
+    base = tmp_path / "mc2-base-pt1.zip"
+    with zipfile.ZipFile(base, "w") as archive:
+        for name in release.ARCHIVE_LICENSE_FILES:
+            archive.writestr(name, "notice")
+    (tmp_path / "mc2-campaigns-pt1.zip").write_bytes(b"not a zip")
+    (tmp_path / "SHA256SUMS.txt").write_text(
+        f"{release.sha256_file(base)} *{base.name}\n{'0' * 64} *mc2-campaigns-pt2.zip\n"
+    )
+    monkeypatch.setattr(release, "verify_tree", lambda root: [])
+    monkeypatch.setattr(sys, "argv", ["verifier", "--base-only", "--no-smoke", "--zip-dir", str(tmp_path)])
+    release.main()
+    assert (tmp_path / release.MANIFEST_NAME).is_file()
+    with base.open("ab") as stream:
+        stream.write(b"tampered")
+    with pytest.raises(SystemExit, match="1"):
+        release.main()
 
 
 @pytest.mark.parametrize("menu_rc,lite_rc", [(1, 0), (0, 3)])
