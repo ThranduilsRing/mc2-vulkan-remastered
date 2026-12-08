@@ -306,8 +306,9 @@ bool TerrainFieldStore::setBakedDetail(std::span<const RenderCore::KtxImage> lay
             offset += levelBytes(l.width, level);
         }
         if (!ok || l.pixels.size() != offset) {
-            MC2_LOG(Core, Warn, "[TERRAIN_FIELDS v1] rejected a baked ground-detail layer of {:d}x{:d}, format {:d}, {:d} mips",
-                    mc2::fmt::as_i32(l.width), mc2::fmt::as_i32(l.height), mc2::fmt::as_u32(l.vkFormat), mc2::fmt::as_i32(l.mipCount));
+            if (mc2_diag::tagRequested("TERRAIN_FIELDS"))
+                MC2_LOG(Core, Warn, "[TERRAIN_FIELDS v1] rejected a baked ground-detail layer of {:d}x{:d}, format {:d}, {:d} mips",
+                        mc2::fmt::as_i32(l.width), mc2::fmt::as_i32(l.height), mc2::fmt::as_u32(l.vkFormat), mc2::fmt::as_i32(l.mipCount));
             return false;
         }
     }
