@@ -789,6 +789,7 @@ void GpuStaticPropRegistry::dumpVegReg(std::string_view stage) {
     std::sort(members.begin(), members.end());
     for (uint32_t type : members) {
         const auto& m = s_lodMembers.at(type);
+        // gated by mc2_diag::tagRequested("VEG_REG") at dumpVegReg entry
         mc2::fmt::print_err("[VEG_REG v1] stage={} member type={} tier={} far={} shadow={}\n", stage, type, static_cast<int>(m.tier), m.farType, m.shadowType);
     }
     for (size_t i = 0; i < s_types.size(); ++i) {
@@ -796,6 +797,7 @@ void GpuStaticPropRegistry::dumpVegReg(std::string_view stage) {
         if (t.treeCanopy[1] <= 0.0f) continue;
         const uint64_t hot = i * 12 + 12 <= s_typeHotColors.size()
             ? mc2::content::fastHash(std::span<const uint8_t>(reinterpret_cast<const uint8_t*>(&s_typeHotColors[i * 12]), 12 * sizeof(float))) : 0;
+        // gated by mc2_diag::tagRequested("VEG_REG") at dumpVegReg entry
         mc2::fmt::print_err("[VEG_REG v1] stage={} type={} canopy={:.4f},{:.4f},{:.4f} override={} hot={:016x}\n", stage, i, t.treeCanopy[0], t.treeCanopy[1], t.treeCanopy[2], t.isOverride ? 1 : 0, hot);
     }
     // Recipes: tree populations only. Order-dependent and order-independent hashes of the forest-bake bits (flags >> 8) so a load path that
@@ -822,8 +824,10 @@ void GpuStaticPropRegistry::dumpVegReg(std::string_view stage) {
             popHash += mc2::content::fastHash(std::span<const uint8_t>(reinterpret_cast<const uint8_t*>(q), sizeof(q)));
         }
         ++trees; rtSet += rng.rtTreeRecipe >= 0; baked += bake != 0;
+        // gated by mc2_diag::tagRequested("VEG_REG") at dumpVegReg entry
         mc2::fmt::print_err("[VEG_REG v1] stage={} tree type={} xyz={:.3f},{:.3f},{:.3f} bake={:06x} rt={} noShadow={}\n", stage, inst.typeID, o.x, o.y, o.z, bake, rng.rtTreeRecipe, rng.noShadow ? 1 : 0);
     }
+    // gated by mc2_diag::tagRequested("VEG_REG") at dumpVegReg entry
     mc2::fmt::print_err("[VEG_REG v1] stage={} summary groups={} members={} tree_recipes={} bake_nonzero={} rt_set={} order_hash={:016x} any_order_hash={:016x} pop_hash={:016x}\n",
         stage, s_lodGroups.size(), s_lodMembers.size(), trees, baked, rtSet, orderHash, anyOrder, popHash);
 }

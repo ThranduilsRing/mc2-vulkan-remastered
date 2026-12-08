@@ -8,9 +8,22 @@ REQUIREMENTS
 - A Vulkan capable GPU with a working driver (Mesa RADV/ANV or the NVIDIA driver).
   Check with:  vulkaninfo --summary
 - Host libraries: the Vulkan loader, FFmpeg 6 shared libraries (avformat, avcodec,
-  avutil, swscale, swresample), libc++ and libc++abi, libunwind, libatomic and libcurl.
+  avutil, swscale, swresample), libatomic and libcurl. The C++ runtime (LLVM libc++) is
+  linked into the game; no libc++ or libunwind package is needed.
   SDL3 is built into the game; nothing else is needed.
 - unzip, to unpack the game-data zips (the same zips the Windows release uses).
+
+  On Ubuntu 24.04 the Ubuntu-packaged libraries are:
+
+     sudo apt install unzip libvulkan1 mesa-vulkan-drivers vulkan-tools \
+          libavformat60 libavcodec60 libavutil58 libswscale7 libswresample4 \
+          libatomic1 libcurl4t64
+
+  (mesa-vulkan-drivers is for AMD and Intel GPUs; NVIDIA users install the NVIDIA driver instead.
+  vulkan-tools provides vulkaninfo.) A desktop session (X11 or Wayland) provides the window
+  system libraries.
+
+  Check that nothing is missing:   ldd ./mc2 | grep "not found"   (prints nothing when all is well)
 
 INSTALL
 -------

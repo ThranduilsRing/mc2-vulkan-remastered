@@ -9,6 +9,15 @@ mcl_menu_stars_r*c*.tga  (starfield backdrop)
                  copyrighted; public domain in the US, credit requested). Not ESA/Webb CC BY 4.0 material.
   Edits        : upper-sky crop (940x420), mirror-tiled, desaturated, dimmed, resampled 1.5x, tiled.
 
+mcl_menu_backdrop_d.ktx2  (MENU-BACKDROP-1: full-screen nebula backdrop, crop D, owner pick; kMenuBackdrop in code/mainmenu.cpp)
+  Source image : "Carina Nebula Complex", NASA Nancy Grace Roman Space Telescope, released 2026-12-07
+  Source URL   : https://science.nasa.gov/asset/roman/carina-nebula-complex/ (100% JPEG, 45680 x 28406)
+  Credit line  : Image: NASA, STScI, Caltech/IPAC; Image Processing: Joseph DePasquale (STScI), Alyssa Pagan (STScI),
+                 Robert Hurt (Caltech/IPAC), Dario Fadda (STScI), Maxime Rizzo (NASA-GSFC)
+  Licence      : NASA release; the page states no copyright restriction (NASA content is generally not subject to copyright in
+                 the US; acknowledge NASA as the source, no implied endorsement). Record: G:/mc2-release-inputs/menu-backdrop-1/source/SOURCE.txt
+  Edits        : square crop, rotated 90 deg clockwise, area-downscaled to 4096x4096, BC7 + mip chain. No retouching, no upscaling.
+
 mcl_menu_planet_*.tga, mcl_menu_moon.tga
   Derived from the game's own stock main-menu art (mcl_splashscreen_planet_*, mcl_splashscreen_moon): denoised, resampled 4x,
   sharpened, with synthesized fine detail and grain (scripts: E:/mc2-archive-2026-10/proofs/menu-planet-modern-1/cont1/scripts).
