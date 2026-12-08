@@ -183,6 +183,7 @@
     "tools/command_replay.py": "runs scripts/run_smoke.py under sys.executable through console_child.child_kwargs; the smoke harness owns the engine launch, host lease and background window policy",
     "tools/comment_guard.py": "program is a variable (git, ninja, glslang, ktx, blender, cook tools, python); launch-site audit 2026-10-10: console tool, not the game",
     "tools/content_pipeline/texcook.py": "program is a variable (DirectXTex texconv path); console tool, not the game",
+    "tools/menu_planet/cook_alpha.py": "program is a variable (DirectXTex texconv path from MC2_TEXCONV); offline console encoder, never the game; child_kwargs used.",
     "tools/cook/veg_card_cook.py": "Offline card cooker invokes only the supplied local KTX CLI (create/transcode), never the game; captured console output uses console_child.child_kwargs.",
     "tools/cook_sky_tiers.py": "program is a variable (the DirectXTex texconv path via cook_bc6h_hdri); console tool, not the game",
     "tools/cook_bc6h_hdri.py":"program is a variable (git, ninja, glslang, ktx, blender, cook tools, python); launch-site audit 2026-10-10: console tool, not the game",
