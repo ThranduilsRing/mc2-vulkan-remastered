@@ -51,10 +51,11 @@ void main() {
     // Converting a mech twice suppresses body reception through mechSoft.
     vec3 decodedNormal=normalize(normalData.rgb*2.0-1.0);
     vec3 N=prop?mc2ToRender(decodedNormal):decodedNormal;
-    if (prop) {
-        // A static prop's stored normal is the shading normal (smooth, normal-mapped): on a faceted rock it can face the
-        // sun where the facet does not, and the shadow lookup then lands inside the rock as dark facet-shaped wedges
-        // (the shadow terminator). The shadow lookups take the facet's own normal, rebuilt from the depth neighbours.
+    // The stored normal is the shading normal (smooth, normal-mapped): on a faceted rock or a low-poly mech it can face the sun where the
+    // facet does not, and the shadow lookup then lands inside the surface as dark facet-shaped wedges (the shadow terminator). The facet's
+    // own normal, rebuilt from the depth neighbours, replaces it for a static prop's lookups and carries a mech's mover ray.
+    vec3 Nf = N;
+    {
         vec2 px = 1.0 / vec2(textureSize(sceneDepthTex, 0));
         vec3 pr = vec3(0.0), pl = vec3(0.0), pu = vec3(0.0), pd = vec3(0.0);
         float dr = texture(sceneDepthTex, TexCoord + vec2(px.x, 0.0)).r, dl = texture(sceneDepthTex, TexCoord - vec2(px.x, 0.0)).r;
@@ -70,9 +71,10 @@ void main() {
         if (dot(Ng, Ng) > 1e-12) {
             Ng = normalize(Ng);
             if (dot(Ng, N) < 0.0) Ng = -Ng;
-            if (dot(Ng, N) > 0.3) N = Ng;
+            if (dot(Ng, N) > 0.3) Nf = Ng;
         }
     }
+    if (prop) N = Nf;
     float shadow=u.enableShadows!=0 && !prop?objectStaticVisibility(shadowMap,u.lightSpaceMatrix,worldPos):1.0;
 #ifdef MC2_RT_SUN_SHADOWS
     // Buildings keep the same live tree reception at every camera distance.
@@ -82,7 +84,10 @@ void main() {
         shadow = mix(shadow, min(baseShadow, rtSunTreeShadow(worldPos, N, 512.0)), treeWeight);
     }
     // Object receivers trace from their own surface, including at ground contact.
-    shadow=min(shadow,rtSunShadowFactorCeil(worldPos,N,moverFrame.sun.xyz,true,shadow));
+    // A mech is in the movers TLAS itself: its mover ray leaves the facet and fades in over the facet's terminator (the mechSoft fade the
+    // raster mover map applies below), so a low-poly facet turning past the sun fades instead of flipping dark/lit whole.
+    float moverWeight = prop || u.mechSoft <= 0.0 ? 1.0 : smoothstep(0.0, 0.15 + 0.30 * u.mechSoft, max(dot(Nf, moverFrame.sun.xyz), 0.0));
+    shadow=min(shadow,rtSunShadowFactorCeilMover(worldPos,N,Nf,moverWeight,moverFrame.sun.xyz,true,shadow));
     // A prop face turned from the live sun gets none of it: the self-shadow fix-2 gave buildings and turrets through the raster map,
     // exact per pixel here. The sun rays skip back faces, and the prop's vertex-baked light (static light direction) would leave
     // such a face sunlit (fog-shadow-fix-3: the compound walls read lit with the sun behind them).
