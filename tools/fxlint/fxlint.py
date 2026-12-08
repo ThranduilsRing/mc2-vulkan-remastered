@@ -61,7 +61,7 @@ _CURVE_SUGGEST = {
     "lifespan": "lifeSpan",  # canonical spelling reminder (case-insensitive at runtime)
 }
 KNOWN_TOP_KEYS = {
-    "effect", "disabled", "texture", "blend", "curves",
+    "effect", "cloneOf", "disabled", "texture", "blend", "curves",
     # reserved v2/forward keys -- tolerated, not yet consumed (slices #4-#6)
     "flipbook", "erosion", "distortion", "light",
 }
@@ -91,7 +91,10 @@ def _find_key_line(raw_text: str, key: str) -> int:
     return raw_text.count("\n", 0, idx) + 1
 
 
-def lint_file(path: str, catalog_names: Optional[set]) -> List[Finding]:
+def lint_file(path: str, catalog_names: Optional[set],
+              sibling_new_names: Optional[set] = None) -> List[Finding]:
+    """sibling_new_names: lowercase names the same mod adds with cloneOf (so a new
+    effect may be cloned from another new effect of the mod)."""
     findings: List[Finding] = []
     try:
         with open(path, "r", encoding="utf-8") as fh:
@@ -117,7 +120,31 @@ def lint_file(path: str, catalog_names: Optional[set]) -> List[Finding]:
                                  "FXD_MISSING_EFFECT_NAME",
                                  "missing or empty required string 'effect'"))
         effect = None
-    elif catalog_names is not None and effect.strip().lower() not in catalog_names:
+    # --- cloneOf: this def ADDS a new effect named 'effect' ------------------
+    clone_of = root.get("cloneOf")
+    has_clone = "cloneOf" in root
+    if has_clone and (not isinstance(clone_of, str) or not clone_of.strip()):
+        findings.append(Finding(path, _find_key_line(raw_text, "cloneOf"),
+                                 "FXD_BAD_TYPE", "'cloneOf' must be a non-empty string"))
+        has_clone = False
+    if has_clone and isinstance(effect, str) and effect.strip():
+        new_key, src_key = effect.strip().lower(), clone_of.strip().lower()
+        if new_key == src_key:
+            findings.append(Finding(path, _find_key_line(raw_text, "cloneOf"),
+                                     "FXD_CLONE_SELF",
+                                     f"'{effect}' cannot be a clone of itself"))
+        elif catalog_names is not None:
+            if new_key in catalog_names:
+                findings.append(Finding(path, _find_key_line(raw_text, "effect"),
+                                         "FXD_CLONE_NAME_EXISTS",
+                                         f"'{effect}' already exists in mc2.fx; cloneOf adds a NEW "
+                                         f"name (drop cloneOf to overlay the stock effect)"))
+            if src_key not in catalog_names and src_key not in (sibling_new_names or set()):
+                findings.append(Finding(path, _find_key_line(raw_text, "cloneOf"),
+                                         "FXD_CLONE_SOURCE_UNRESOLVED",
+                                         f"cloneOf '{clone_of}' is neither in the mc2.fx catalog "
+                                         f"nor another effect added by this mod"))
+    elif effect and catalog_names is not None and effect.strip().lower() not in catalog_names:
         findings.append(Finding(path, _find_key_line(raw_text, "effect"),
                                  "FXD_EFFECT_NAME_UNRESOLVED",
                                  f"'{effect}' not found in mc2.fx catalog "
@@ -231,6 +258,42 @@ def find_def_files(target: str) -> List[str]:
     return out
 
 
+def _read_def(path: str) -> Optional[dict]:
+    try:
+        with open(path, "r", encoding="utf-8") as fh:
+            root = json.load(fh)
+    except (OSError, json.JSONDecodeError):
+        return None
+    return root if isinstance(root, dict) else None
+
+
+def collect_new_names(files: List[str]) -> set:
+    """Lowercase names that the given def files add with cloneOf."""
+    out = set()
+    for p in files:
+        d = _read_def(p)
+        if d and isinstance(d.get("effect"), str) and isinstance(d.get("cloneOf"), str):
+            out.add(d["effect"].strip().lower())
+    return out
+
+
+def check_duplicate_new_names(files: List[str]) -> List[Finding]:
+    """Two files adding the same new name: the engine keeps one and ids depend on it."""
+    seen: Dict[str, str] = {}
+    out: List[Finding] = []
+    for p in files:
+        d = _read_def(p)
+        if not (d and isinstance(d.get("effect"), str) and isinstance(d.get("cloneOf"), str)):
+            continue
+        key = d["effect"].strip().lower()
+        if key in seen:
+            out.append(Finding(p, 1, "FXD_CLONE_DUPLICATE_NAME",
+                               f"'{d['effect']}' is also added by {seen[key]}"))
+        else:
+            seen[key] = p
+    return out
+
+
 def load_catalog_names(catalog_path: Optional[str]) -> Optional[set]:
     if not catalog_path:
         return None
@@ -272,8 +335,13 @@ def main(argv: List[str]) -> int:
 
     total_errors = 0
     total_warnings = 0
+    new_names = collect_new_names(all_files)
+    findings_dup = check_duplicate_new_names(all_files)
+    for f in findings_dup:
+        print(str(f))
+        total_errors += 1
     for path in all_files:
-        findings = lint_file(path, catalog_names)
+        findings = lint_file(path, catalog_names, new_names)
         for f in findings:
             print(str(f))
             if f.is_error:
