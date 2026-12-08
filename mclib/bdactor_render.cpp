@@ -651,7 +651,7 @@ long TreeAppearance::render (long depthFixup)
 						// full-bake instances.
 						mc2_lightslot_trace::recordInstance(
 							appearType,
-							appearType && appearType->treeRenderShapeLodCount > 0,
+							appearType && (treeMakerChain || appearType->treeRenderShapeLodCount > 0),
 							staticReg[activeLOD].lightDataIndex);
 						submittedToGpu = true;
 					} else {

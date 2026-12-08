@@ -1,0 +1,29 @@
+# mech-pilot-18: walk under a tree with the eye pulled in. Possessed early, teleport 512 to (1287,-1900) facing +y: the palm "Demo"
+# (1344,-1941, crown from 29.6 m up, radius 20.5 m) stands behind the camera. Aim down to the limit (the chase eye would rise into the
+# crown), then back up (north) under the palm: the eye is pulled in short of the crown and released once the palm is behind the mech.
+# Pointer travel only counts inside 150..450 of the 600-line window.
+wait 30
+keydown F8
+wait 2
+keyup F8
+wait 400
+move 400 150
+wait 5
+move 400 150
+wait 10
+move 400 200
+wait 1
+move 400 250
+wait 1
+move 400 300
+wait 1
+move 400 350
+wait 1
+move 400 400
+wait 1
+move 400 450
+wait 40
+keydown S
+wait 140
+keyup S
+wait 60

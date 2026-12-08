@@ -209,7 +209,7 @@ void TreeAppearance::registerStatic() {
     MC2_LOAD_SCOPE("cook.tree.register");
 	if (shadowIsMoving()) return;
 	const bool seamProbe = (mc2::gate::get<"MC2_MODOVERRIDE_TRACE">())
-		&& appearType && appearType->treeRenderShape[0];
+		&& appearType && (treeMakerChain || appearType->treeRenderShape[0]);
 	if (seamProbe)
 		mc2::fmt::print_err("[SEAMPROBE] tree registerStatic ENTER name={} registered={:d} hasShape={:d} renderShape={:016X}\n",
 			mc2::fmt::safe(appearType->name), mc2::fmt::as_i32(static_cast<int>(staticReg[0].registered)), mc2::fmt::as_i32(static_cast<int>((treeShape!=nullptr))),
@@ -242,8 +242,8 @@ void TreeAppearance::registerStatic() {
 	glm::vec3 xlatPosition;
 	xlatPosition.x = -position.x;
 	xlatPosition.y = TerrainRuntime::sampleVisibleGroundHeight(position);
-	if (appearType && appearType->treeRenderShape[0])
-		if (const float r = treeRootRadius(appearType->treeRenderShape[0].get()); r > 0.0f)
+	if (appearType && (treeMakerChain || appearType->treeRenderShape[0]))
+		if (const float r = treeRootRadius(getTreeRenderShape(0)); r > 0.0f)
 			for (const glm::vec3 d : {glm::vec3(r, 0, 0), glm::vec3(-r, 0, 0), glm::vec3(0, r, 0), glm::vec3(0, -r, 0)})
 				xlatPosition.y = std::min(xlatPosition.y, TerrainRuntime::sampleVisibleGroundHeight(position + d));
 	xlatPosition.z = position.y;
@@ -275,7 +275,7 @@ void TreeAppearance::registerStatic() {
 	for (int lod = 0; lod < lodCount && lod < MAX_LODS; ++lod) {
 		// Render-instance for THIS LOD: reuse treeShape for LOD0; temp for >0.
 		std::unique_ptr<TG_MultiShape> temporaryLod;
-		if (lod != 0) temporaryLod.reset(appearType->getTreeRenderShape(lod)->CreateFrom());
+		if (lod != 0) temporaryLod.reset(getTreeRenderShape(lod)->CreateFrom());
 		TG_MultiShape* lodShape = lod == 0 ? treeShape : temporaryLod.get();
 		if (!lodShape) { staticReg[lod].registered = false; continue; }
 
@@ -335,7 +335,7 @@ void TreeAppearance::registerStatic() {
 			{
 				extern bool InEditor;   // mech3d.cpp
 				if (InEditor && appearType) {
-					TG_TypeMultiShape* typeRS = damaged ? appearType->getTreeDamageRenderShape() : appearType->getTreeRenderShape(lod);
+					TG_TypeMultiShape* typeRS = damaged ? appearType->getTreeDamageRenderShape() : getTreeRenderShape(lod);
 					if (typeRS && i < typeRS->GetNumShapes()) {
 						TG_TypeNodePtr typeLeaf = typeRS->GetTypeNode(i);
 						uint32_t canonId = 0, idxc = 0, fi = 0, ic = 0; int32_t bv = 0;
@@ -386,7 +386,7 @@ void TreeAppearance::registerStatic() {
 				const glm::vec3 extra = position + glm::vec3(decorationOffset, decorationOffset * 0.67f, 0.0f);
 				const float z = TerrainRuntime::sampleVisibleGroundHeight(extra);
 				if (z > Terrain::waterElevation && std::abs(z - xlatPosition.y) < 64.0f &&
-				    treeDecorationAllowed(extra,treeRootRadius(appearType->treeRenderShape[0].get()))) {
+				    treeDecorationAllowed(extra,treeRootRadius(getTreeRenderShape(0)))) {
 					const size_t stockCount = batch.size();
 					batch.reserve(stockCount * 2);
 					for (size_t i = 0; i < stockCount; ++i) {
