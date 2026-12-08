@@ -27,3 +27,12 @@ def test_mod_rows_have_descriptions():
     assert all(description.strip() for _, _, description in rows)
     # Every catalogue row has a fallback, including mods without manifest prose.
     assert 'return "Adds gameplay content for this campaign.";' in source
+
+
+def test_mods_column_ai_boxes_cannot_edit_rules():
+    """A hidden button still hit-tests: the mods column's AI boxes overlay its mod rows, so they are disabled and their ids never forwarded."""
+    source = (Path(__file__).resolve().parents[2] / "code/gamerulesdialog.cpp").read_text(encoding="utf8")
+    assert "d->modsPanel.setDefsElementDisabled( aiKey( k ), true )" in source
+    handler = source.split("int GameRulesDialog::ModsPanel::handleMessage", 1)[1].split("void GameRulesDialog::refreshMods", 1)[0]
+    assert "who >= kAiStock && who < kAiOption + mc2::rules::kTechBrainLevels) return 0" in handler
+    assert handler.index("kAiStock") < handler.index("owner->handleMessage(0, who)")
