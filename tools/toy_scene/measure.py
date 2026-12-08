@@ -36,9 +36,11 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts"))
 try:
     import console_child  # noqa: E402  (one conhost per child otherwise)
-    CHILD = lambda: console_child.child_kwargs(redirected=True)  # noqa: E731
 except Exception:  # pragma: no cover - the box has no console_child
-    CHILD = lambda: {}  # noqa: E731
+    class console_child:  # noqa: N801  (stand-in: plain spawn off Windows)
+        @staticmethod
+        def child_kwargs(**_):
+            return {}
 
 TAG = "[VK_GPU_PASSES v1] frame="
 SDK = Path(os.environ.get("VULKAN_SDK", "C:/VulkanSDK/1.4.350.0")) / "Bin"
@@ -184,10 +186,10 @@ def variant_dir(base_spv, toggles, extra_patches, scratch):
         dst = out / "spv" / spv
         tmp = out / (spv + ".raw")
         cmd = [str(SDK / "glslangValidator"), "-V", "--target-env", "vulkan1.2", *defs, str(src / "vulkan" / srcname), "-o", str(tmp)]
-        r = subprocess.run(cmd, capture_output=True, text=True, **CHILD())
+        r = subprocess.run(cmd, capture_output=True, text=True, **console_child.child_kwargs(redirected=True))
         if r.returncode:
             raise SystemExit("glslang failed:\n" + (r.stdout + r.stderr)[-3000:])
-        r = subprocess.run([str(SDK / "spirv-opt"), *SPIRV_OPT_FLAGS, str(tmp), "-o", str(dst)], capture_output=True, text=True, **CHILD())
+        r = subprocess.run([str(SDK / "spirv-opt"), *SPIRV_OPT_FLAGS, str(tmp), "-o", str(dst)], capture_output=True, text=True, **console_child.child_kwargs(redirected=True))
         if r.returncode:
             raise SystemExit("spirv-opt failed:\n" + (r.stdout + r.stderr)[-3000:])
         tmp.unlink()
@@ -222,7 +224,7 @@ def run_toy(a, pose, toggles, scratch, tag):
         env["MC2_OPTIONS_OVERRIDE"] = ",".join(opts)
     env.update(tenv)
     t0 = time.time()
-    r = subprocess.run(cmd, cwd=a.cwd, env=env, capture_output=True, text=True, errors="replace", timeout=a.timeout, **CHILD())
+    r = subprocess.run(cmd, cwd=a.cwd, env=env, capture_output=True, text=True, errors="replace", timeout=a.timeout, **console_child.child_kwargs(redirected=True))
     wall = time.time() - t0
     log = r.stdout + "\n" + r.stderr
     (Path(scratch) / f"{tag}.log").write_text(log, encoding="utf-8")
@@ -254,7 +256,7 @@ def run_game(a, pose, toggles, scratch, tag):
     cmd = [sys.executable, str(ROOT / "scripts" / "run_smoke.py"), "--mission", a.mission, "--duration", str(a.duration), "--keep-logs", "--exe", str(exe),
            "--gpu", a.gpu]   # size: ambient MC2_WIDTH/HEIGHT (run_smoke keeps an explicit pair)
     t0 = time.time() - 1
-    r = subprocess.run(cmd, env=env, cwd=ROOT, capture_output=True, text=True, errors="replace", timeout=a.timeout, **CHILD())
+    r = subprocess.run(cmd, env=env, cwd=ROOT, capture_output=True, text=True, errors="replace", timeout=a.timeout, **console_child.child_kwargs(redirected=True))
     wall = time.time() - t0
     (d / "run_smoke.out").write_text(r.stdout + r.stderr, encoding="utf-8")
     log = "\n".join(q.read_text(encoding="utf-8", errors="replace") for q in sorted(d.rglob("*.log")) if q.stat().st_mtime >= t0)
@@ -312,7 +314,7 @@ def main():
     a.res = tuple(int(v) for v in a.res.lower().split("x"))
     a.res = (a.res[0], a.res[1])
     if a.cwd is None:
-        a.cwd = os.environ.get("MC2_TOY_CWD") or (a.install if a.install else "G:/mc2-installs/pc-lane-03")
+        a.cwd = os.environ.get("MC2_TOY_CWD") or (a.install if a.install else "G:/mc2-installs/pc-lane-03")  # drive-path: ok PC lane install default, overridden by --install / MC2_TOY_CWD
     if a.watch:
         return watch(a)
     scratch = Path(a.scratch) / "measure"
@@ -364,7 +366,7 @@ def watch(a):
            "--center", f"{cx},{cy}", "--camera", f"{p['yaw']},{p['elev']},{p['dist']}", "--scene", a.scene, "--preset", a.preset, "--time", "0", "--watch-src", str(ROOT / "shaders" / "vulkan")]
     env = dict(os.environ, MC2_VULKAN_SPV_DIR=a.spv_dir, MC2_VK_DEVICE=gpu_env(a.gpu))
     env["PATH"] = str(SDK) + os.pathsep + env.get("PATH", "")   # the toy's shader reload spawns glslangValidator / spirv-opt from PATH
-    proc = subprocess.Popen(cmd, cwd=a.cwd, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace", **CHILD())
+    proc = subprocess.Popen(cmd, cwd=a.cwd, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace", **console_child.child_kwargs(redirected=True))
     print("[watch] toy running; edit shaders/vulkan/terrain_tier1.frag (or an include) and save; Ctrl+C to stop", flush=True)
     t_event, windows, last = None, [], {}
     try:

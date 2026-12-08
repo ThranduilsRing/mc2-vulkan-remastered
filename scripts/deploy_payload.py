@@ -285,7 +285,7 @@ GAME_LOOSE_ART_TREES = ["data/textures/vehicle_pbr", "data/textures/256Overlays"
 # Building/prop replacements ship as mounted content packages (tools/content_pipeline), not here.
 # The owner-accepted cooked tree pack (tree-maker-2 pack-v2). Remastered trees are the default option, but they draw only when the pack
 # is installed, and a plain deploy used to prune it; so the pack ships by default whenever this folder exists.
-DEFAULT_TREE_MAKER_PACK = "G:/mc2-release-inputs/tree-maker-2/pack-v2"
+DEFAULT_TREE_MAKER_PACK = "G:/mc2-release-inputs/tree-maker-2/pack-v2"  # drive-path: ok release host default, overridden by MC2_TREE_MAKER_PACK
 
 
 def tree_maker_pack_dir(src_root):

@@ -3,6 +3,7 @@ namespace graphics { void pump_loading_events(); }
 extern bool g_terrainAuthoredMaterialsOnly;
 extern bool g_terrainAuthoredDetailNormal;
 extern bool g_terrainBiomeArid;   // mclib/terrain_init.cpp: the mission biome asks for the desert cliff/talus/ripple material
+#include "diagnostic_trace.h"
 #include "Gates/gate_cold.h"
 // VK terrain island: the extern C entry points: enabled / ready / prepare, the frame UBO and light-pool staging, and the per-frame run.
 // Declared in the class headers; shared names in vulkan_terrain_island_internal.h.
@@ -360,7 +361,7 @@ void fill_frame_ubo(TerrainIsland* s, const Mc2TerrainTier1Feed& feed,
     u.shoreFieldBoundsW = feed.shoreFieldBounds[2]; u.shoreFieldBoundsH = feed.shoreFieldBounds[3];
     {   // One line per 240th terrain frame UBO: every lighting input of the terrain pass, to diff a mission against the toy scene.
         static unsigned s_dumpCount = 0;
-        if (++s_dumpCount == 5 || s_dumpCount % 240 == 100) {
+        if (mc2_diag::tagRequested("TERRAIN_LIGHT_DUMP") && (++s_dumpCount == 5 || s_dumpCount % 240 == 100)) {
             mc2::fmt::print_err("[TERRAIN_LIGHT_DUMP v1] n={:d} light={:d} shadows={:d} shadowReady={:d} detail={:d} detailReady={:d} concrete={:d} lowCost={:d} colormapReady={:d} groundAo={:.3f}/{:.3f}/{:.3f} lodFade={:d} dayGate={:.3f} flat=({:.3f},{:.3f},{:.3f}) tintRock=({:.3f},{:.3f},{:.3f}) tintGrass=({:.3f},{:.3f},{:.3f}) tintStrength={:.3f} veg={:d} mottle={:d} authored={:.0f} dir=({:.3f},{:.3f},{:.3f}) pool={:d}\n",
                 mc2::fmt::as_u64(s_dumpCount), mc2::fmt::as_i32(u.lightingEnabled), mc2::fmt::as_i32(u.enableShadows), mc2::fmt::as_i32(s->shadowReady ? 1 : 0),
                 mc2::fmt::as_i32(u.detailEnabled), mc2::fmt::as_i32(u.detailReady), mc2::fmt::as_i32(u.concreteDetail), mc2::fmt::as_i32(mc2::options::lowCost() ? 1 : 0),

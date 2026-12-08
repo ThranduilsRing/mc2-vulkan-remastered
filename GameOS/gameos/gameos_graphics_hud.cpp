@@ -595,7 +595,7 @@ void gosRenderer::flushHUDBatch()
                 }
             }
             static int s_stripLogs = 0;
-            if (s_stripLogs++ < 6)
+            if (s_stripLogs < 6 && mc2_diag::tagRequested("STRIP") && ++s_stripLogs)
                 mc2::fmt::print_err("[STRIP] drawable={:d}x{:d} card=[{:d},{:d}) strip=[{:d},{:d}) blue=[{:d},{:d}) bar=[{:d},{:d}) mech=[{:d},{:d}) pips=[{:d},{:d}) div={:d} mechIcon={:d} portR={:d}\n", mc2::fmt::as_i32(static_cast<int>(Environment.drawableWidth)), mc2::fmt::as_i32(drawHs), mc2::fmt::as_i32(L), mc2::fmt::as_i32(R), mc2::fmt::as_i32(T), mc2::fmt::as_i32(in.stripB), mc2::fmt::as_i32(s_blue[spec.group < 64 ? spec.group : 0].top), mc2::fmt::as_i32(T), mc2::fmt::as_i32(sl.barTop), mc2::fmt::as_i32(sl.barBottom), mc2::fmt::as_i32(sl.mechL), mc2::fmt::as_i32(sl.mechR), mc2::fmt::as_i32(sl.pipL), mc2::fmt::as_i32(sl.pipR), mc2::fmt::as_i32(in.divider), mc2::fmt::as_i32(in.mechL), mc2::fmt::as_i32(in.portraitR));
             call.vertices = std::move(outS);
             call.segments = {};
@@ -624,7 +624,7 @@ void gosRenderer::flushHUDBatch()
             addRect(x, top, x + lay.width, bottom, i < spec.lit ? spec.litColor : spec.emptyColor);
         }
         static int s_pipLogs = 0;
-        if (s_pipLogs++ < 12)
+        if (s_pipLogs < 12 && mc2_diag::tagRequested("PIPS") && ++s_pipLogs)
             mc2::fmt::print_err("[PIPS] drawable={:d}x{:d} span=[{:d},{:d}) w={:d} gap={:d} leftover={:d} h={:d} bottom={:d} x0={:d}\n", mc2::fmt::as_i32(static_cast<int>(Environment.drawableWidth)), mc2::fmt::as_i32(drawH), mc2::fmt::as_i32(L), mc2::fmt::as_i32(R), mc2::fmt::as_i32(lay.width), mc2::fmt::as_i32(lay.gap), mc2::fmt::as_i32(lay.leftover), mc2::fmt::as_i32(h), mc2::fmt::as_i32(B), mc2::fmt::as_i32(lay.x0));
         call.vertices = std::move(out);
         call.segments = {};
@@ -642,7 +642,7 @@ void gosRenderer::flushHUDBatch()
         const float dy = std::floor(inkT + want + 0.5f) - inkT;
         for (gos_VERTEX& v : call.vertices) v.y += dy / sy;
         static int s_textLogs = 0;
-        if (s_textLogs++ < 6)
+        if (s_textLogs < 6 && mc2_diag::tagRequested("STRIPTEXT") && ++s_textLogs)
             mc2::fmt::print_err("[STRIPTEXT] group={:d} blue=[{:d},{:d}) ink=[{:.2f},{:.2f}) dy={:.2f}\n", mc2::fmt::as_i32(call.textGroup), mc2::fmt::as_i32(br.top), mc2::fmt::as_i32(br.bottom), inkT, inkB, dy);
     }
 

@@ -3,7 +3,7 @@
   "mission": "mc2_01",
   "_note": "Toy-scene equivalence poses: the toy shoreline patch (vertex 72,33 => world 2816,2176) at the toy low and mid camera. pos=look-at, rot=yaw, proj=elevation, alt=distance.",
   "bookmarks": [
-    {"name": "toy_low", "pos": [2816.0, 2176.0, 0.0], "rot": 35.0, "proj": 12.0, "alt": 420.0},
-    {"name": "toy_mid", "pos": [2816.0, 2176.0, 0.0], "rot": 20.0, "proj": 30.0, "alt": 600.0}
+    {"name": "toy_low", "pos": [2816.0, 2176.0, 0.0], "rot": 35.0, "proj": 12.0, "alt": 420.0, "covers": ["shoreline", "water", "terrain"]},
+    {"name": "toy_mid", "pos": [2816.0, 2176.0, 0.0], "rot": 20.0, "proj": 30.0, "alt": 600.0, "covers": ["shoreline", "water", "terrain"]}
   ]
 }
