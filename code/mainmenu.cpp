@@ -1269,8 +1269,12 @@ bool drawMenuBackdrop(int choice)
 		mc2::fmt::print_out("[MENU_BACKDROP] choice={} loaded={} drift={}\n", choice, assets[choice] != 0, menuBackdropDrift());
 	}
 	if (!assets[choice]) return false;
-	const float sw = static_cast<float>(Environment.screenWidth);
-	const float sh = static_cast<float>(Environment.screenHeight);
+	// The menu is an ImGui-layer page (a full-canvas black rect is drawn there first), so the backdrop must go to the same layer in
+	// display pixels; Environment.screen* is the 800x600 legacy space and would cover-fit to 4:3.
+	float dw = 0.f, dh = 0.f;
+	const bool ui = GuiRuntime::GetDisplaySize(dw, dh) && dw > 0.f && dh > 0.f;
+	const float sw = ui ? dw : static_cast<float>(Environment.screenWidth);
+	const float sh = ui ? dh : static_cast<float>(Environment.screenHeight);
 	if (sw < 1.0f || sh < 1.0f) return false;
 	const float aspect = sw / sh;
 	float halfU = aspect >= 1.0f ? 0.5f : 0.5f * aspect;
@@ -1283,6 +1287,12 @@ bool drawMenuBackdrop(int choice)
 		cu += static_cast<float>(0.012 * std::sin(t / 29.0));
 		cv += static_cast<float>(0.008 * std::sin(t / 41.0));
 	}
+	if (ui) {
+		const uint64_t tex = mc2::textures::uiId(assets[choice]);
+		if (!tex) return false;
+		GuiRuntime::DrawUiImage(tex, 0.f, 0.f, sw, sh, cu - halfU, cv - halfV, cu + halfU, cv + halfV, 0xffffffffu);
+		return true;
+	}
 	gos_VERTEX v[4];
 	std::memset(v, 0, sizeof(v));
 	const float xs[4] = {0.0f, 0.0f, sw, sw};
@@ -1294,9 +1304,7 @@ bool drawMenuBackdrop(int choice)
 		v[i].u = us[i]; v[i].v = vs[i];
 		v[i].argb = 0xffffffff;
 	}
-	const unsigned long backdropGos = mc2::textures::sourceId(assets[choice]);
-	{ static int n = 0; if (n++ < 3) mc2::fmt::print_out("[MENU_BACKDROP_DIAG] asset={} gos={} sw={} sh={}\n", assets[choice], backdropGos, sw, sh); }
-	gos_SetRenderState(gos_State_Texture, backdropGos);
+	gos_SetRenderState(gos_State_Texture, mc2::textures::sourceId(assets[choice]));
 	gos_SetRenderState(gos_State_Filter, gos_FilterBiLinear);
 	gos_SetRenderState(gos_State_AlphaMode, gos_Alpha_OneZero);
 	gos_SetRenderState(gos_State_ZCompare, 0);
