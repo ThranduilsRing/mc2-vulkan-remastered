@@ -318,7 +318,7 @@ def apply_data_overlay(repo, base, tip, arm, install, golden, git_run=None):
     changed = sorted(set(changed) | stale)
     files = size = 0
     done = []
-    batch = None if git_run else subprocess.Popen(["git", "-C", repo, "cat-file", "--batch"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, **console_child.child_kwargs(redirected=True))   # one process, not one `git show` per file (~25 ms each)
+    batch = None if git_run else console_child.run_console(subprocess.Popen, ["git", "-C", repo, "cat-file", "--batch"], stdin=subprocess.PIPE, stdout=subprocess.PIPE)   # one process, not one `git show` per file (~25 ms each)
 
     def blob_of(rel):
         if batch is None:
