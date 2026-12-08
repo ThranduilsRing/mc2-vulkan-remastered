@@ -722,6 +722,10 @@ void BldgAppearance::setGesture (unsigned long gestureId)
 		if (!naturalStaticExempt && !gestureKeepsStatic) {
 			invalidateStaticRegistration();
 			++s_animStartInvalidated;
+		} else if (!naturalStaticExempt) {
+			// It keeps its recipe, so it never re-enters the bake path: queue its light row for the one rebake once mission lighting is final.
+			extern void mc2DeferStaticLightRebake(void* owner);
+			mc2DeferStaticLightRebake(this);
 		}
 	}
 	// Count all setGesture calls while already in a non-idle state.
