@@ -168,3 +168,72 @@ def test_fk_bake_glb_write_accepts_a_bare_filename(tmp_path, monkeypatch):
     v = np.array([[0, 0, 0], [1, 0, 0], [0, 1, 0]], np.float32)
     fk_bake.write_glb("out.glb", v, np.zeros((3, 2), np.float32), np.array([[0, 1, 2]], np.uint32), None, None, None, 512)
     assert (tmp_path / "out.glb").read_bytes()[:4] == b"glTF"
+
+
+def _walk_agl(tmp_path):
+    import gltf_to_agl
+    import make_walk_clip
+    src = tmp_path / "host.tgl"
+    src.write_bytes(host_tgl())
+    doc, blob, _, _ = gen.build(src, 0)
+    rig = tmp_path / "rig.glb"
+    gen.write_glb(rig, doc, blob)
+    d2, b2 = make_walk_clip.read_glb(rig)
+    d2, b2 = make_walk_clip.add_animation(d2, b2)
+    anim = tmp_path / "rig_anim.glb"
+    make_walk_clip.write_glb(anim, d2, b2)
+    d3, b3 = gltf_to_agl.load_glb(anim)
+    return gltf_to_agl, gltf_to_agl.build_agl(d3, b3, "Walk", 30.0, 31)
+
+
+def test_gltf_animation_exports_a_stock_format_clip(tmp_path):
+    gltf_to_agl, (data, n, names, warnings) = _walk_agl(tmp_path)
+    assert n == 31 and "joint_luarm" in names and "joint_torso" in names
+    # The stock reader in tgl_nodes (the engine's layout) sees the same node tracks.
+    frames, driven = tgl_nodes.parse_agl_nodes(data)
+    assert frames == 31 and set(driven) == set(names)
+    tracks = gltf_to_agl.read_agl(data)
+    assert set(tracks) == set(names)
+    for t in tracks.values():
+        assert t["frames"] == 31 and len(t["quats"]) == 31
+        for q in t["quats"]:
+            assert abs(sum(c * c for c in q) - 1.0) < 1e-4          # unit quaternions
+    assert tracks["joint_root"]["pos"] is not None and len(tracks["joint_root"]["pos"]) == 31
+    assert tracks["joint_luarm"]["pos"] is None                      # only the root is positioned, as in stock clips
+    assert tracks["joint_luarm"]["quats"][0] == (0.0, 0.0, 0.0, 1.0) or abs(tracks["joint_luarm"]["quats"][0][3] - 1.0) < 1e-6
+    assert tracks["joint_luarm"]["quats"][0] == tracks["joint_luarm"]["quats"][-1] or \
+        max(abs(a - b) for a, b in zip(tracks["joint_luarm"]["quats"][0], tracks["joint_luarm"]["quats"][-1])) < 1e-4   # a loop
+
+
+def test_clip_axis_map_negates_x_and_y(tmp_path):
+    gltf_to_agl, (data, _n, _names, _w) = _walk_agl(tmp_path)
+    q = gltf_to_agl.read_agl(data)["joint_luarm"]["quats"][8]
+    import make_walk_clip as mw
+    gx, gy, gz, gw = mw.qx(-0.35 * __import__("math").sin(2 * 3.141592653589793 * 8 / 30))
+    assert all(abs(a - b) < 1e-5 for a, b in zip(q, (-gx, -gy, gz, gw)))
+
+
+def test_clip_export_refuses_a_non_identity_rest_rotation_and_cubicspline(tmp_path):
+    import gltf_to_agl
+    import make_walk_clip
+    src = tmp_path / "host.tgl"
+    src.write_bytes(host_tgl())
+    doc, blob, _, _ = gen.build(src, 0)
+    doc, blob = make_walk_clip.add_animation(doc, blob)
+    for nd in doc["nodes"]:
+        if nd.get("name") == "joint_luarm":
+            nd["rotation"] = [0.7071, 0, 0, 0.7071]
+    try:
+        gltf_to_agl.build_agl(doc, blob, "Walk")
+        raise AssertionError("expected a refusal")
+    except gltf_to_agl.ClipError as e:
+        assert "joint_luarm" in str(e)
+    doc["nodes"] = [dict(n) for n in doc["nodes"]]
+    for nd in doc["nodes"]:
+        nd.pop("rotation", None)
+    doc["animations"][0]["samplers"][0]["interpolation"] = "CUBICSPLINE"
+    try:
+        gltf_to_agl.build_agl(doc, blob, "Walk")
+        raise AssertionError("expected a refusal")
+    except gltf_to_agl.ClipError as e:
+        assert "CUBICSPLINE" in str(e)
