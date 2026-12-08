@@ -339,6 +339,31 @@ inline void loadCfgText(GameRules& g, std::string_view text) {
     }
 }
 
+// A mod's rules file (data/config/game_rules.cfg in the mod folder): lines "Key = value" (optional type letter and "GameRules" prefix, so an options.cfg
+// line pastes in unchanged); "//", ";" and "#" start a comment line. It sets the rule DEFAULTS: stock < mod(s) in load order < the player's own
+// options.cfg keys (loadCfgText, applied after this). A bad line (unknown rule, garbage or out-of-range value) is reported in `problems` and
+// skipped; the rest of the file still applies. `changed` receives "Key=value" for each line applied.
+inline void applyModRulesText(GameRules& g, std::string_view text, std::vector<std::string>& changed, std::vector<std::string>& problems) {
+    constexpr std::string_view prefix = "GameRules";
+    while (!text.empty()) {
+        const std::size_t nl = text.find('\n');
+        std::string_view line = detail::trim(text.substr(0, nl));
+        text = nl == std::string_view::npos ? std::string_view{} : text.substr(nl + 1);
+        if (line.empty() || line.starts_with("//") || line.starts_with(';') || line.starts_with('#')) continue;
+        const std::size_t eq = line.find('=');
+        if (eq == std::string_view::npos) { problems.push_back("'" + std::string(line) + "': no '='"); continue; }
+        std::string_view name = detail::trim(line.substr(0, eq));
+        const std::size_t sp = name.find_last_of(" \t");
+        if (sp != std::string_view::npos) name = name.substr(sp + 1);
+        if (name.size() > prefix.size() && detail::equalsNoCase(name.substr(0, prefix.size()), prefix)) name.remove_prefix(prefix.size());
+        const auto idx = find(name);
+        if (!idx) { problems.push_back("'" + std::string(line) + "': unknown rule '" + std::string(name) + "'"); continue; }
+        const Verdict v = setFromText(g, kRules[*idx], line.substr(eq + 1));
+        if (v != Verdict::Ok) { problems.push_back("'" + std::string(line) + "': value is " + (v == Verdict::OutOfRange ? "out of range" : "not a number")); continue; }
+        changed.push_back(std::string(kRules[*idx].key) + "=" + std::to_string(getLong(g, kRules[*idx])));
+    }
+}
+
 // The campaign save block. Written only when a rule differs from today's behaviour, so a default campaign saves byte-identically to older builds,
 // and read key by key: an absent key (an old save) or an out-of-range value keeps the default. Old builds ignore the unknown block. A typed line
 // whose value is not a number reads as 0 through FitIniFile (atol): only the program writes this block, and the hand-edited file is options.cfg
