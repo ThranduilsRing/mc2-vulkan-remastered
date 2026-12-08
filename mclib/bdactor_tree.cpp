@@ -92,6 +92,7 @@ void TreeAppearance::init (AppearanceTypePtr tree, GameObjectPtr obj)
 			}
 			return binding;
 		});
+		appearType->textureBindings.publishTo(*treeShape->GetMultiType());
 
 		}
 		static auto* boundsFirst = mc2::load::entry("tree.bounds.first");
