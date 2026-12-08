@@ -143,3 +143,14 @@ def test_check_release_docs_accepts_the_update_only_upload_set(cut):
     assert docs.check(cut.out, [notes], []) == []
     notes.write_text("There is no update zip named here.\n", encoding="utf-8")
     assert any("does not name mc2-update-0.1.3.zip" in p for p in docs.check(cut.out, [notes], []))
+
+
+def test_a_licence_notice_changed_in_the_base_zips_ships_although_the_old_campaign_zips_carry_the_old_copy(cut):
+    """Every zip carries licenses/; the campaigns are the previous release's bytes, so their copy is the stale one."""
+    make_zip(cut.prior / "mc2-campaigns-pt1.zip", {"mods/c/mod.json": b"{}", "licenses/x.txt": b"old terms"})
+    make_zip(cut.current / "mc2-campaigns-pt1.zip", {"mods/c/mod.json": b"{}", "licenses/x.txt": b"old terms"})
+    with zipfile.ZipFile(cut.current / "mc2-base-pt1.zip", "a") as base:
+        base.writestr("licenses/x.txt", b"new terms")
+    assert ru.build(cut) == 0
+    with zipfile.ZipFile(cut.out / "mc2-update-0.1.3.zip") as package:
+        assert package.read("licenses/x.txt") == b"new terms"
