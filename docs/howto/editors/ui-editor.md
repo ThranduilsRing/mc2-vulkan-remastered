@@ -1,72 +1,84 @@
-# How do I change a menu screen or button?
+# Change a menu screen
 
-Goal: change the text on one main-menu button and see it in game.
+Every menu screen of the game is a FIT text file in the game folder. This page changes the text of one main-menu button, **SOLO MISSION**, to **QUICK BATTLE**, with a plain text editor, and shows where the graphical UI Editor fits in.
 
-Status: the file edit and the in-game result are **verified by doing**. The graphical UI Editor is **not shipped** in the release, so it is **from code reading, not performed**.
+![The main menu with the button renamed to QUICK BATTLE](../images/ui-editor-menu-after.jpg)
 
-## You need
+## Requirements
 
-- The released game, 0.1.2 or later.
-- A plain text editor that keeps line endings (Notepad++, VS Code). Do not use a word processor.
-- A backup of the file you edit.
+| What | Detail |
+|---|---|
+| The game | Release 0.1.2 or later. |
+| A text editor | One that keeps line endings, such as Notepad++ or VS Code. Not a word processor. |
+| A backup | A copy of the file you edit. |
 
-## What it edits
+## Concepts
 
-Every menu and in-mission screen is a FIT text file. The game reads these files first:
+- **One screen, one FIT file.** The game reads the main menu from `data/defs/ui/packages/default/game/mcl_mm.fit`. Each button is a block with its position, size, art and `visibleText`.
+- **The version gate.** `data/defs/ui/PACKAGE.fit` holds the UI package version the game expects. If it does not match, the game falls back to the old screens. Leave it alone.
+- **Loose files only.** The game reads these screen files straight from the game folder's `data/defs/`, not through the mod system, so a mod's copy of `mcl_mm.fit` is not used.
+- **The UI Editor** (by Methuselas, see `CREDITS.txt`) is a graphical editor for the same files. It is source-only: build it with `ninja ui_editor` from a source checkout. Its **Save Copy** button never overwrites the file it loaded, so you copy the result over the original yourself. This page uses a text editor instead.
+
+## Using the tool
+
+### 1. Back up the file
+
+Copy `data/defs/ui/packages/default/game/mcl_mm.fit` to `mcl_mm.fit.bak` in the same folder.
+
+### 2. Find the button
+
+Open `mcl_mm.fit` and find the line (it is the ninth `visibleText` in the file):
 
 ```
-data/defs/ui/packages/default/game/<screen>.fit
+    visibleText = "SOLO MISSION"
 ```
 
-The main menu is `mcl_mm.fit`. Each button is a block with its position, size, art and `visibleText`. The file `data/defs/ui/PACKAGE.fit` holds the UI version gate. Leave it alone.
+The other main-menu buttons are the lines with `"NEW CAMPAIGN"`, `"LOAD GAME"`, `"MULTIPLAYER"`, `"OPTIONS"`, `"ENCYCLOPEDIA"`, `"EXIT"` and so on.
 
-The UI Editor (by Methuselas, see CREDITS.txt) is a graphical editor for these same files. It is built from source with `ninja ui_editor`. Its **Save Copy** never overwrites the source file, so you copy the result in yourself. This page uses a text editor instead.
+### 3. Change the text
 
-## Worked example: rename "SOLO MISSION"
+```
+    visibleText = "QUICK BATTLE"
+```
 
-1. Copy `data/defs/ui/packages/default/game/mcl_mm.fit` to `mcl_mm.fit.bak` in the same folder.
-2. Open `mcl_mm.fit`. Find the line:
+Keep the four leading spaces and the quotes. Save the file.
 
-   ```
-       visibleText = "SOLO MISSION"
-   ```
+![The main menu before the change, button reading SOLO MISSION](../images/ui-editor-menu-before.jpg)
 
-3. Change it to:
+## How it works
 
-   ```
-       visibleText = "QUICK BATTLE"
-   ```
-
-4. Save the file. Keep the four leading spaces and the quotes.
-5. Start the game and look at the main menu.
-
-Before:
-
-![Main menu button reading SOLO MISSION](../images/ui-editor-menu-before.jpg)
+When a screen loads, the game looks for `data/defs/ui/packages/default/game/<screen>.fit` next to `mc2.exe` and draws that file's blocks. The file is read each time the screen loads, so nothing needs rebuilding.
 
 ## Check it worked
 
-The button now reads QUICK BATTLE.
+Start the game. The button on the main menu reads **QUICK BATTLE**.
 
-![Main menu button reading QUICK BATTLE](../images/ui-editor-menu-after.jpg)
+## Best practices
 
-The game picks the change up on the next start. It reads the file when the screen loads, so you do not need to rebuild anything.
+**Do**
+- Keep `mcl_mm.fit.bak`. To undo the change, copy it back over `mcl_mm.fit`.
+- Keep your own copy of an edited file: a later game update can replace it.
 
-## Revert
+**Don't**
+- Remove a quote or a closing brace. The screen then fails to load; restore the backup.
+- Edit a copy under another folder. Only `packages/default/game/` is read for the main menu.
+- Edit `PACKAGE.fit`.
+- Move buttons without checking other resolutions: layout files such as `buttonlayout1024.fit` sit in the same folder.
 
-Copy `mcl_mm.fit.bak` back over `mcl_mm.fit`.
-
-## Common mistakes
-
-- Removing a quote or a closing brace. The screen then fails to load. Restore the backup.
-- Editing a copy in the wrong folder. Only the `packages/default/game` path is read first.
-- Changing positions without checking the other resolutions. Layout files such as `buttonlayout1024.fit` also exist per resolution.
-- Editing the version gate in `PACKAGE.fit`.
+**Debugging**
+- Start with `set MC2_LOG=1` and `mc2.exe >stderr.log 2>&1`. A screen that fails to load is reported in `stderr.log` with a `[UI-DEFS] page load FAILED` line, and the old screen is drawn instead.
 
 ## Limits
 
-- Button text is not translated. The text you type is shown as is.
-- Packaging a UI change as a mod is not covered here. See [package-a-mod.md](../package-a-mod.md).
-- A game update can overwrite your edited file. Keep your copy.
+- Button text is shown as typed; it is not translated.
+- A UI change cannot be shipped as a mod: the screen files are read from the game folder only. Share the edited file and tell people where it goes.
 
-Back to the [editors index](README.md).
+## Verification
+
+- Run on a release install: the backup, the edit and the in-game result (both pictures).
+- Read in code, not run: the UI Editor and its **Save Copy**, the loose-files-only rule and the `page load FAILED` line.
+
+## Related
+
+- [package-a-mod.md](../package-a-mod.md): what a mod can carry
+- [Editors and tools index](README.md)

@@ -1,270 +1,180 @@
-<!-- doc-status: current | reviewed:2026-10-11 -->
-# Modding Effects (FX-DEFS Sidecar)
+<!-- doc-status: current | reviewed:2026-12-08 -->
+# Effect sidecar reference (`.fxdef.json`)
 
-How to **retune or replace a weapon/explosion effect** without recompiling the engine and
-without touching (or shipping) the whole 904-effect `mc2.fx` blob. This works through a
-per-effect JSON sidecar — `data/effects/defs/<EffectName>.fxdef.json` — that overlays the
-matching gosFX spec at load time. Companion to
-[gosfx-modder-dropin-path.md](gosfx-modder-dropin-path.md) (the full effect-binding chain) and
-[modding-animations.md](modding-animations.md) (the weapon-fire *gesture* half of the same
-`fireWeapon` event — see [Graphics modder onboarding](#graphics-modder-onboarding) below).
+This page is the reference for effect sidecars: small JSON files that retune a weapon or explosion effect, switch one off, or add a new effect as a retuned copy, without rebuilding the engine and without shipping the 904-effect `data/effects/mc2.fx` library. For a step-by-step example that adds a new effect and puts it on a weapon, follow [howto/add-an-effect.md](howto/add-an-effect.md).
 
-> Status: **overlay tier (schema v1) ships now** — texture, blend mode, constant-curve color/
-> alpha/scale/lifeSpan retuning, and disabling an effect. A **brand-new** effect name is added with
-> `"cloneOf"` (see [Adding a new effect](#adding-a-new-effect-cloneof)): the sidecar copies an
-> existing effect under the new name, then retunes it. Only a wholly new particle layout (new
-> emitters) still needs the whole-blob `mc2.fx` route ([gosfx-modder-dropin-path.md](gosfx-modder-dropin-path.md) Part 2).
+![Left: the stock orange flash where a Burst Laser shot lands. Right: the same shot with the example mod, which points the weapon at a new green effect cloned from Fireball](images/modding-effects-cloneof-plasma.jpg)
 
----
+## Concepts
 
-## What an effect IS here (the 30-second model)
+- **Effect.** Every visual effect (muzzle flash, explosion, smoke trail, spark burst) is a named gosFX spec in `data/effects/mc2.fx`. A spec has a texture, a blend mode, and curves sampled over the effect's life: colour, alpha, scale and life span.
+- **Binding.** A weapon reaches its effects by name through two tables: its `Special FX ID` in `data/objects/compbas.csv` selects a row of `data/objects/effects.csv`, which names the effects. The whole chain is in [gosfx-modder-dropin-path.md](gosfx-modder-dropin-path.md). This page is about changing the effect itself.
+- **Sidecar.** One `.fxdef.json` file per effect you change, named after the effect. At load the game applies each sidecar to the spec with that name (`mclib/fx_def_registry.cpp`). Sidecars are always read; there is no switch.
+- **Overlay or clone.** A sidecar without `cloneOf` changes an existing effect, and every weapon that uses it. A sidecar with `cloneOf` adds a new effect, copied from an existing one, and leaves the source alone.
 
-- Every visual effect in MC2 (muzzle flash, explosion, smoke trail, spark burst, …) is a
-  **gosFX spec** — a named entry in `data/effects/mc2.fx` (904 stock specs; card/cardcloud/
-  shardcloud/tube/shape/… classes).
-- A spec is: a **texture** (the sprite/sheet it draws), a **blend mode** (`additive` glows and
-  brightens; `alpha` composites normally), and a handful of **curves** — values sampled over the
-  effect's normalized age `0..1` (its lifetime), e.g. alpha fading out, color shifting, scale
-  growing. `m_lifeSpan` is the curve that sets how long (in seconds) the effect lives.
-- A weapon or explosion is **bound** to an effect purely by name (2 CSV columns — see
-  [gosfx-modder-dropin-path.md](gosfx-modder-dropin-path.md) Part 1). This doc is about editing
-  the effect itself once you know its name.
+## File location
 
-## The `.fxdef.json` sidecar (what you author)
-
-One file per effect you want to change, named after the effect:
 ```
-data/effects/defs/<EffectName>.fxdef.json          # base tree (rare — usually you ship in a mod)
-mods/<yourMod>/data/effects/defs/<EffectName>.fxdef.json   # normal case
+mods/<your-mod>/data/effects/defs/<EffectName>.fxdef.json
 ```
-`<EffectName>` must match the spec's name in `mc2.fx` **case-insensitively** — the same string
-`effects.csv`/`EffectLibrary::Find` already use. Get existing names via `mc2fx dump mc2.fx`
-(see [gosfx-modder-dropin-path.md](gosfx-modder-dropin-path.md)) or by asking your mod's
-target CSV row.
 
-### Schema v1 field reference
+The base game reads `data/effects/defs/` too; mod files win on the same effect name. Only the active mod's folder is read: the mod named by `ActiveMod` in `options.cfg` (or `MC2_ACTIVE_MOD`). Sidecars in a dependency mod, or in a mod switched on only as an add-on, are not loaded (read in code, `mclib/fx_def_registry.cpp`; not run). `<EffectName>` and the `"effect"` value match the spec name case-insensitively, the same way `effects.csv` names do.
+
+## Fields
+
+| Field | Type | Meaning |
+|---|---|---|
+| `effect` | string, required | The effect to change. Without `cloneOf` it must already exist; with `cloneOf` it must not. |
+| `cloneOf` | string | Add `effect` as a copy of this existing effect (stock, or another new effect of the same mod), then apply the other fields to the copy. |
+| `disabled` | bool | `true` sets the life span to 0, so the effect plays as nothing. |
+| `texture` | string | A texture name, looked up the same way the stock loader looks up effect textures (the `data/tgl/` search). Relative only: no drive, no `..`. |
+| `blend` | `"additive"` or `"alpha"` | Additive brightens (fire, sparks, energy); alpha blends normally (smoke, dust). |
+| `curves` | object | Flat values that replace a whole curve. Keys `alpha`, `red`, `green`, `blue`, `scale`, `lifeSpan` (any case). A value is a number or `{"value": <number>}`. |
+
+The `flipbook`, `erosion`, `distortion` and `light` keys are reserved: they are accepted and ignored. Other unknown top-level keys are ignored too.
+
+### Which curves each effect class accepts
+
+`fxdefSetCurveByName` in `mclib/fx_def_registry.cpp` decides by the effect's class:
+
+| Class | `lifeSpan` | `red` `green` `blue` `alpha` | `scale` |
+|---|---|---|---|
+| Singleton, Card, Shape | yes | yes | yes |
+| ParticleCloud, PointCloud, SpinningCloud, ShardCloud, PertCloud, CardCloud, ShapeCloud, EffectCloud | yes | yes | no |
+| Tube, DebrisCloud, PointLight | yes | no | no |
+
+A curve the class does not accept is skipped with `[FXDEF] curve field '<key>' unsupported for this effect's class: <effect>`. The stock `Fireball` is a cloud effect, so it takes colour but not `scale`. `Lrg_ER_hit` takes no colour.
+
+## Adding a new effect with `cloneOf`
+
+The example mod `docs/howto/examples/add-an-effect/howto-plasma/` (in the modkit) adds `Howto_Plasma_hit` in `data/effects/defs/Howto_Plasma_hit.fxdef.json`:
+
+```json
+{
+  "effect": "Howto_Plasma_hit",
+  "cloneOf": "Fireball",
+  "blend": "additive",
+  "curves": { "red": 0.2, "green": 1.0, "blue": 0.3, "alpha": 1.0 }
+}
+```
+
+- The copy takes the next free effect id after the stock library (904, 905, ... in name order). No stock id moves.
+- A clone whose name already exists, or whose source is missing, is skipped with a log line, and the game keeps running on stock data.
+- A new effect can be cloned from another new effect of the same mod.
+
+To put a weapon on the new effect, the mod adds a weapon-effect row with `data/objects/effects_add.csv`: the same columns as `effects.csv`, with its own header line. Its rows are appended after the 84 stock rows (ids 0 to 83), so the first added row is 84. The example's file:
+
+```
+Id,PP2K Effect Name,PP2K Muzzle Flash Name,PP2K Hit Effect Name,Object Number,PP2K Miss Effect Name,Weapon Name
+84,Howto_Plasma_hit,Lrg_ER_flare,Generic_hit,466,Ground_Hit_Small,Howto plasma burst
+```
+
+The mod's `compbas.csv` then sets the weapon's `Special FX ID` to 84. The stock `effects.csv` is not copied.
+
+## Log lines
+
+The game prints these to stderr when it is started with `MC2_LOG=1` (without it, output is discarded):
+
+| Line | Meaning |
+|---|---|
+| `[FXDEF] mod '<id>': N def(s) merged (total N)` | the mod's sidecars were found |
+| `[FXDEF] applied overlay to '<effect>' (from <file>)` | a sidecar matched and changed the effect |
+| `[FXDEF] added new effect '<effect>' id N (clone of '<source>', from <file>)` | a `cloneOf` effect exists |
+| `[MOD] <file> line 2: added weapon effect row 84 '<effect>'` | an `effects_add.csv` row was added |
+| `[FXDEF] effect name not found in loaded SpecLibrary (typo, or not in mc2.fx catalog): <effect>` | an overlay names no existing effect |
+| `[FXDEF] unknown curve key 'alpah' (did you mean alpha/red/green/blue/scale/lifeSpan?): <effect>` | a misspelled curve key; that key is ignored |
+| `[FXDEF] cloneOf names an effect that already exists ...` / `[FXDEF] cloneOf source effect not found ...` | the clone was skipped |
+
+A field the game cannot use is skipped and the rest of the sidecar still applies. Nothing in a sidecar stops the mission from loading.
+
+## Checking sidecars with `fxlint`
+
+`tools/fxlint/fxlint.py` (in the modkit) checks the same files the game reads, before you start the game. It needs Python 3 only. Run it from the modkit folder; the game's mods folder is one level up:
+
+```
+py -3 tools/fxlint/fxlint.py ..\mods\howto-plasma\
+```
+
+A target can be one file, a `defs` folder, or a mod folder (it finds `data/effects/defs/` inside). Exit code 0 means no errors; warnings do not fail. On the example mod it prints `fxlint: 1 file(s), 0 error(s), 0 warning(s)  (note: no --catalog given, FXD_EFFECT_NAME_UNRESOLVED skipped)`.
+
+`--catalog <file.json>` also checks effect names against the real library. The catalog is the output of `mc2fx dump`, a tool you build from the source repository (see [gosfx-modder-dropin-path.md](gosfx-modder-dropin-path.md)); the release does not ship it.
+
+| Code | Meaning |
+|---|---|
+| `FXD_UNREADABLE` | the file cannot be read |
+| `FXD_PARSE_ERROR` | broken JSON (trailing comma, unterminated string) |
+| `FXD_ROOT_NOT_OBJECT` | the top level is not a JSON object |
+| `FXD_MISSING_EFFECT_NAME` | `effect` missing or empty |
+| `FXD_BAD_TYPE` | a field has the wrong JSON type, such as `"disabled": "yes"` |
+| `FXD_BAD_BLEND` | `blend` is not `additive` or `alpha` |
+| `FXD_TEXTURE_UNSAFE_PATH` | `texture` is absolute or contains `..` |
+| `FXD_UNKNOWN_CURVE` | a key under `curves` is not a known curve; suggests the closest name |
+| `FXD_CURVE_BAD_VALUE` | a curve value is not a number |
+| `FXD_CLONE_SELF` | `cloneOf` equals `effect` |
+| `FXD_CLONE_DUPLICATE_NAME` | two sidecars add the same new name |
+| `FXD_CLONE_NAME_EXISTS` | with `--catalog`: a `cloneOf` name is already a stock effect |
+| `FXD_CLONE_SOURCE_UNRESOLVED` | with `--catalog`: the `cloneOf` source is neither stock nor added by the same mod |
+| `FXD_EFFECT_NAME_UNRESOLVED` | with `--catalog`: the name is not in the library |
+| `FXD_UNKNOWN_TOP_KEY` | warning: an unknown top-level key |
+| `FXD_FLIPBOOK_NONSQUARE` | warning: a `flipbook` with columns not equal to rows |
+
+`fxlint` checks the shape of the file, not which curves an effect's class accepts; the game reports that at load (see the class table above).
+
+The source repository has a broken example mod, `tests/fxlint/fixtures/sample_bad_mod/`, with seven broken files. `fxlint` reports six errors on it, and the seventh (`FXD_EFFECT_NAME_UNRESOLVED`) with `--catalog tests/fxlint/fixtures/sample_catalog.json`.
+
+## Examples
+
+**Retune a stock effect.** The source repository's `mods/my-explosions/` changes the stock `Fireball` everywhere it is used. Its whole content is `mod.json` and `data/effects/defs/Fireball.fxdef.json`:
 
 ```json
 {
   "effect": "Fireball",
-  "disabled": false,
-  "texture": "myExplosion.tga",
   "blend": "additive",
   "curves": {
-    "alpha": 0.9,
     "red": 1.0,
     "green": 0.55,
     "blue": 0.15,
-    "scale": 1.6,
-    "lifeSpan": 1.2
+    "alpha": 0.9
   }
 }
 ```
 
-| Field | Type | Meaning |
-|---|---|---|
-| `effect` | string (required) | Name of the spec to overlay. Case-insensitive, must already exist in the loaded `mc2.fx` (this slice overlays, it does not add new names — see [Limits](#limits)). |
-| `cloneOf` | string | Makes this def ADD a new effect named `effect`, copied from the existing effect `cloneOf` (stock, or another new effect of the same mod). The other fields then retune the copy. `effect` must not already exist; see [Adding a new effect](#adding-a-new-effect-cloneof). |
-| `disabled` | bool | `true` forces the effect's lifetime to ~0 (a functional no-op) — use to silence an effect you don't want without editing binding CSVs. |
-| `texture` | string | Relative texture/TGL name. Rebound through the same texture-pool lookup the stock loader itself uses, so any texture resolvable via the normal `data/tgl/` search works. Must be a plain relative name — no absolute paths, no `..`. |
-| `blend` | `"additive"` \| `"alpha"` | Overrides the spec's blend mode. Additive = glow/brighten (fire, sparks, energy); alpha = normal transparency compositing (smoke, dust). |
-| `curves` | object | Sparse **constant** overrides. Keys: `alpha`, `red`, `green`, `blue`, `scale`, `lifeSpan` (case-insensitive). Each value replaces the whole age-curve with one flat number — this is the same "constant tier" `tools/mc2fx build` already edits offline, just applied in-engine and per-effect. Curve-key authoring (fade-in/out over age) is not yet exposed through this sidecar; use `tools/mc2fx` for that today. **`scale` only applies to Singleton-family classes (Card/Shape)** — `CardCloud`/`ParticleCloud`-family effects (most explosions/smoke, including stock `Fireball`) have no single per-particle scale curve in v1 and log `curve field 'scale' unsupported for this effect's class` if you try; `alpha`/`red`/`green`/`blue` work on both families. |
+To make it yourself, create `mods\my-explosions\data\effects\defs\Fireball.fxdef.json` with that text and a `mods\my-explosions\mod.json` such as `{ "id": "my-explosions", "name": "My Explosions", "version": "1.0.0" }`.
 
-Unknown top-level keys are tolerated (logged, not fatal) — this is forward-compat with the
-richer schema v2 (native layered emitters) planned for a later slice; `flipbook`/`erosion`/
-`distortion`/`light` keys are reserved for upcoming slices and currently parsed-and-ignored.
+**Add a new effect and bind it.** [howto/add-an-effect.md](howto/add-an-effect.md) builds `howto-plasma` (above) on top of the how-to weapon, mech and mission mods.
 
-### What happens if you get it wrong
-
-Nothing crashes. Every problem is **validated before you launch** (see [fxlint](#validating-your-defs-fxlint)
-below) and, if something still slips through, the runtime loader logs it to stderr and falls
-back to the stock spec value for that field — never silently, never fatal:
-```
-[FXDEF] curve field 'alpah' unsupported for this effect's class: Fireball
-[FXDEF] effect name not found in loaded SpecLibrary (typo, or not in mc2.fx catalog): Fireball2
-```
-
----
-
-## Worked example: replacing the stock `Fireball` explosion
-
-This is the exact recipe used by `mods/my-explosions/` in this repo — clone it directly.
-
-1. **Find the effect name.** `Fireball` is a stock explosion spec (verify with
-   `mc2fx dump data/effects/mc2.fx` if you have the tool built, or just trust this doc — it's
-   confirmed present in the shipped v0.4 blob).
-
-2. **Author the def.** `mods/my-explosions/data/effects/defs/Fireball.fxdef.json`:
-   ```json
-   {
-     "effect": "Fireball",
-     "blend": "additive",
-     "curves": {
-       "red": 1.0,
-       "green": 0.55,
-       "blue": 0.15,
-       "alpha": 0.9
-     }
-   }
-   ```
-   This retunes Fireball to a hotter orange with more alpha presence, without touching a single
-   byte of `mc2.fx`. (Fireball is a `CardCloud`-family spec, so `scale` isn't available in v1 —
-   see the field reference table above; `red`/`green`/`blue`/`alpha` work on every class.)
-
-3. **(Optional) author a flipbook texture.** The flipbook/erosion authoring path (`tools/fx_cook`)
-   is a later slice (#4, EXPLOSION-FLIPBOOK-1) — v1 sidecar only retunes color/blend/scale/
-   lifetime and can rebind to a different *static* texture via `"texture"`.
-
-4. **`mod.json`** (minimal):
-   ```json
-   { "schema": "mc2-mod/1", "id": "my-explosions", "name": "My Explosions", "version": "1.0.0", "dependencies": [] }
-   ```
-
-5. **Lint before you launch:**
-   ```
-   py -3 tools/fxlint/fxlint.py mods/my-explosions/
-   ```
-   Exit 0 = clean. Folder mode walks the mod root for `data/effects/defs/` automatically.
-
-6. **Preview it** (see [Preview loop](#preview-loop) below):
-   ```
-   set MC2_ACTIVE_MOD=my-explosions
-   set MC2_FX_FORCE_SPAWN=1
-   set MC2_LOG=1
-   mc2.exe -mission mc2_24
-   ```
-   Watch stdout for `[FXDEF] applied overlay to 'Fireball' (from mods/my-explosions/data/effects/defs/Fireball.fxdef.json)`
-   and eyeball the fireball at the force-spawn point.
-
-That's the whole loop — no rebuild, no engine change, no whole-blob `mc2.fx` copy.
-
----
-
-## Adding a new effect (`cloneOf`)
-
-A def with `"cloneOf"` adds a name instead of overlaying one:
-
-```json
-{ "effect": "Howto_Plasma_hit", "cloneOf": "Fireball", "blend": "additive",
-  "curves": { "red": 0.2, "green": 1.0, "blue": 0.3 } }
-```
-
-- The copy takes the next free effect id (904, 905, ... in name order). No stock id moves, so with no mod loaded the
-  library is the stock library, unchanged.
-- A mod def with `cloneOf` for a name that already exists, or whose source is missing, is skipped; the log says why:
-  `[FXDEF] cloneOf names an effect that already exists ...` / `[FXDEF] cloneOf source effect not found ...`.
-  The game keeps running on stock data.
-- A new effect may be cloned from another new effect of the same mod. Overriding a stock effect by name needs no
-  `cloneOf`: write the plain overlay def.
-- To bind a weapon to the new name, give it a weapon-effect row. A mod adds rows with
-  `data/objects/effects_add.csv` (same columns as `effects.csv`, its own header line). Its rows take the ids after the
-  last stock row (stock has 84 rows, ids 0-83, so the first added row is 84), and a mod `compbas.csv` points the
-  weapon's `Special FX ID` at that id. The stock `effects.csv` is not copied. Log line per row:
-  `[MOD] .../effects_add.csv line 2: added weapon effect row 84 'Howto_Plasma_hit'`.
-- When the game logs `[FXDEF] added new effect 'X' id N (clone of 'Y', from <file>)` the effect exists.
-
-Worked example: `docs/howto/examples/add-an-effect/howto-plasma/` (walked through in
-[howto/add-an-effect.md](howto/add-an-effect.md)).
-
----
-
-## Validating your defs (`fxlint`)
-
-`tools/fxlint/fxlint.py` validates the SAME `.fxdef.json` files the engine reads (never a
-parallel hand-maintained facts file). Findings are modder-first, one per line,
-`<path>:<line>: <CODE> <message>`:
+**Look at the result.** Start the game from a Command Prompt in the game folder:
 
 ```
-tools/fxlint/fxlint.py <file.fxdef.json>          # lint one file
-tools/fxlint/fxlint.py data/effects/defs/          # lint a defs/ dir (non-recursive)
-tools/fxlint/fxlint.py mods/my-explosions/         # folder mode: finds data/effects/defs/ under a mod root
-tools/fxlint/fxlint.py mods/my-explosions/ --catalog catalog.json   # + cross-ref effect names against a real mc2.fx catalog (from `mc2fx dump`)
+set MC2_ACTIVE_MOD=my-explosions
+set MC2_LOG=1
+set MC2_FX_FORCE_SPAWN=loop
+mc2.exe -mission mc2_01 >stderr.log 2>&1
 ```
 
-Exit 0 = no errors (warnings, e.g. an unrecognized-but-tolerated top-level key, don't block).
-Exit 1 = at least one error.
+`MC2_FX_FORCE_SPAWN=loop` is a test fixture: one mech fires its whole weapon bank again and again at a ground point in the middle of each weapon's range, so pull the camera back to see where the shots land. A shot at the ground plays the weapon's miss effect; the hit effect only plays on a real target. Then look in `stderr.log` for the `[FXDEF]` lines. Edits need a restart of the game; there is no live reload. After adding files to a mod that was already loaded once, start once with `set MC2_REBUILD_MOD_CACHE=1`.
 
-### Error catalog
+TODO(screenshot): the stock `Fireball` next to the `my-explosions` retune, same view.
 
-| Code | Meaning |
-|---|---|
-| `FXD_PARSE_ERROR` | Malformed JSON (trailing comma, unterminated string, …). |
-| `FXD_ROOT_NOT_OBJECT` | Top-level value isn't a JSON object. |
-| `FXD_MISSING_EFFECT_NAME` | `"effect"` missing or empty. |
-| `FXD_CLONE_NAME_EXISTS` | (only with `--catalog`) a def with `cloneOf` names an effect already in the stock catalog. |
-| `FXD_CLONE_SOURCE_UNRESOLVED` | (only with `--catalog`) `cloneOf` names something that is neither stock nor another effect added by the same mod. |
-| `FXD_CLONE_SELF` | `cloneOf` equals `effect`. |
-| `FXD_CLONE_DUPLICATE_NAME` | Two defs add the same new name. |
-| `FXD_EFFECT_NAME_UNRESOLVED` | (only with `--catalog`) the name isn't in the real `mc2.fx` catalog — likely a typo or a not-yet-added effect. |
-| `FXD_BAD_TYPE` | A field has the wrong JSON type (e.g. `"disabled": "yes"`). |
-| `FXD_BAD_BLEND` | `"blend"` isn't `"additive"` or `"alpha"`. |
-| `FXD_TEXTURE_UNSAFE_PATH` | `"texture"` looks absolute or contains `..` (path traversal). |
-| `FXD_UNKNOWN_CURVE` | A key under `"curves"` isn't one of `alpha/red/green/blue/scale/lifeSpan` — includes a "did you mean" nudge for common typos (`alpah` → `alpha`). |
-| `FXD_CURVE_BAD_VALUE` | A curve value isn't numeric. |
-| `FXD_UNKNOWN_TOP_KEY` | (warning, not error) an unrecognized top-level key — tolerated at runtime, but probably a typo worth checking. |
-| `FXD_FLIPBOOK_NONSQUARE` | (warning) `"flipbook"` cols≠rows — valid, but double-check the atlas layout. |
+## Limits
 
-### The intentional-failure example
+- A new effect is a copy. It cannot add particles or emitters or change the class. A wholly new layout needs a whole `mc2.fx` made with `tools/mc2fx` (source repository); see [gosfx-modder-dropin-path.md](gosfx-modder-dropin-path.md).
+- Curves are flat values only: no fade in or out over the effect's life. `tools/mc2fx build` can edit curves offline.
+- The beam or bolt body of a weapon is a separate object and keeps its colour; a sidecar changes the named effect only.
+- `effects_add.csv` only appends rows. To change a stock row, ship a whole `effects.csv`.
+- Flipbook, erosion, distortion and light keys are reserved and do nothing yet.
 
-`tests/fxlint/fixtures/sample_bad_mod/` ships one file per mistake — every code above except
-`FXD_ROOT_NOT_OBJECT`/`FXD_BAD_TYPE` has a dedicated broken fixture (`sample_bad_mod/data/effects/defs/*.fxdef.json`).
-Run `fxlint.py tests/fxlint/fixtures/sample_bad_mod/` to see all seven findings fire at once —
-useful both as a "what does a broken def look like" reference and as the regression test
-(`tests/fxlint/test_fxlint.py`). `sample_good_mod/` is the clean counterpart (0 errors).
+## Verification
 
----
+- Run in a game build for the how-to example (release 0.1.3 code): `[FXDEF] added new effect 'Howto_Plasma_hit' id 904 (clone of 'Fireball', ...)`, `applied overlay`, the `effects_add.csv` row 84 line, and the green burst in the picture above.
+- Offline at this release: `tests/fxlint/test_fxlint.py` passes (22 tests); `fxlint` results on `howto-plasma`, `my-explosions` and the broken fixtures are as quoted above.
+- Read in code only: the class table, the field rules, the other log lines.
+- Not run for this page: the `my-explosions` retune in game.
 
-## Preview loop
+## Related
 
-Canonical loop (documented fully once FX-PREVIEW-LOOP-1 lands the targeted `MC2_FX_FORCE_SPAWN=<EffectName>`
-mode — today's baseline already works, just less targeted):
-
-1. Edit `.fxdef.json` (and/or its texture) in your mod.
-2. `fxlint.py mods/<yourMod>/` — fix anything red before launching.
-3. Launch with `MC2_ACTIVE_MOD=<yourMod> MC2_FX_FORCE_SPAWN=1 MC2_LOG=1`, a static-cam
-   bookmark (`tests/visual/bookmarks/mc2_01_werewolf.json`) or `-mission mc2_24`.
-4. The effect fires at a fixed point a few seconds in — screenshot or eyeball it.
-5. Check stdout for `[FXDEF] applied overlay to '<name>' ...` — confirms your def was read and
-   matched (if you see `effect name not found`, check spelling/case against the real catalog).
-6. Repeat from step 1. No rebuild, no relaunch-avoiding hot-reload yet (mtime-watch is a
-   possible follow-up, not shipped in this slice) — but the full loop is well under 60 seconds.
-
----
-
-## Graphics modder onboarding
-
-If you're touching both **effects** and **animations** for the same weapon (the common case —
-recoil gesture + muzzle flash fire on the same `fireWeapon` event), read both docs:
-
-- **Effects** (this doc): `.fxdef.json` overlay, texture/blend/curve retuning, `fxlint`.
-- **Animations**: [modding-animations.md](modding-animations.md) — replace/remap gesture clips
-  (`Walk`/`Run`/hit-reactions/…) via `anims.json` or direct `.ase`/`.agl` drop-in.
-- **Textures/meshes**: the main [modding-guide.md](modding-guide.md) §5 (texture upscaling,
-  `data/tgl` `Source=` overrides) covers the non-FX asset paths.
-- **Binding**: both effects and animations key off the SAME weapon-fire event
-  (`code/mech.cpp fireWeapon`) but through independent tables — effect via
-  `compbas.csv`/`effects.csv`, gesture via the mech's built-in gesture set (not weapon-specific).
-  Changing one never requires changing the other.
-
----
-
-## Limits (what doesn't work yet)
-
-- **New effect names are copies.** `cloneOf` adds a name by copying an existing effect and retuning it with the
-  sidecar fields. It cannot add emitters or change an effect's class. A wholly new layout still needs the
-  whole-blob overlay (`mods/<id>/data/effects/mc2.fx`, built via `tools/mc2fx new`/`clone`) or schema v2
-  (`FX-DEFS-NATIVE-1`, native layered emitters that don't reference a gosFX spec at all).
-- **Curve authoring is constant-only.** You can retune a flat value, not author a fade-in/out
-  keyframe curve, through the sidecar. Use `tools/mc2fx` for richer curve edits offline, or wait
-  for a schema extension.
-- **`fxlint` checks schema shape, not per-class field support.** It confirms `"scale"` is a
-  recognized curve *key*, but not every effect's C++ class actually exposes a scale curve (see
-  the field reference above) — that check would require loading the real `SpecLibrary`, out of
-  scope for the stdlib-only offline linter. An unsupported-for-this-class field is caught at
-  **runtime** instead (`[FXDEF] curve field 'X' unsupported for this effect's class`), applied
-  loudly-never-silently, same as every other soft failure in this system.
-- **No flipbook/erosion/distortion/light content yet.** Those keys are schema-reserved and
-  parsed (so your file doesn't break when those slices land) but not yet consumed by the
-  renderer — see the roadmap in `.claude/VFX-MODERNIZATION-PROPOSAL-1.md` §7 slices #4-#6.
-- **Hot-reload is relaunch-only.** Edit → relaunch, not edit → see-it-live. A cheap mtime-watch
-  hot-reload is a possible follow-up (`MC2_FX_DEFS_WATCH`), not shipped here.
+- [howto/add-an-effect.md](howto/add-an-effect.md): the step-by-step example.
+- [gosfx-modder-dropin-path.md](gosfx-modder-dropin-path.md): weapon-to-effect binding and the whole-library route.
+- [modding-animations.md](modding-animations.md): the firing and hit gestures of a mech are separate from its effects; changing one never needs the other.
+- [modding-weapons.md](modding-weapons.md) and [howto/add-a-weapon.md](howto/add-a-weapon.md): weapons and their `Special FX ID`.
+- [modding-guide.md](modding-guide.md): textures and meshes.
