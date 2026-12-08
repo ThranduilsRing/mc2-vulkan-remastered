@@ -76,6 +76,39 @@ GATE_ROWS = ([f"determinism:mc2_{n}" for n in ("01", "03", "10", "10-stock", "16
 FRESH_FN = 'fresh() { local d=$1 n=0; while [ -e "$d.a$n" ]; do n=$((n+1)); done; printf %s "$d.a$n"; }'
 
 
+class _HashCache:
+    """sha256 memo keyed by (inode, size, mtime_ns): golden files are hardlinked into every lane install, so one hash serves
+    every lane and every run until the bytes' mtime changes. A missing or unreadable cache file only costs the hashing."""
+
+    def __init__(self, path):
+        self.path, self.dirty, self.live = path, False, {}
+        try:
+            self.old = json.loads(Path(path).read_text())
+        except (OSError, ValueError):
+            self.old = {}
+
+    def sha256(self, path):
+        import deploy_payload as deploy
+        st = os.stat(path)
+        key = f"{st.st_ino}:{st.st_size}:{st.st_mtime_ns}"
+        digest = self.old.get(key)
+        if digest is None:
+            digest = deploy.sha256_file(path)
+            self.dirty = True
+        self.live[key] = digest
+        return digest
+
+    def save(self):
+        if not self.dirty and len(self.live) == len(self.old):
+            return
+        try:   # atomic: concurrent lanes each write a complete file; the last one wins and the rest re-hash next time
+            tmp = f"{self.path}.{os.getpid()}.tmp"
+            Path(tmp).write_text(json.dumps(self.live))
+            os.replace(tmp, self.path)
+        except OSError:
+            pass
+
+
 def write_payload_manifest(install, commit):
     """Hash the installed Linux payload, using the production deploy CSV writer."""
     import re
@@ -92,10 +125,14 @@ def write_payload_manifest(install, commit):
     paths.update(install.glob("*.fst"))
     if (install / "crashpad_handler").is_file():
         paths.add(install / "crashpad_handler")
+    cache = _HashCache(os.environ.get("MC2_BOX_HASH_CACHE", "/workspace/cache-pool/payload-hash.json"))
     hashes = {}
     for path in sorted(paths):
         stat = path.stat()
-        hashes[path.relative_to(install).as_posix()] = (deploy.sha256_file(path), stat.st_size, stat.st_mtime_ns)
+        # dest_mtime_ns stamp (4th field): the pre-launch and coherence checks then trust the row instead of re-hashing ~11 GB per run
+        digest, size, stamp = deploy.hash_with_stamp(path, cache.sha256)
+        hashes[path.relative_to(install).as_posix()] = (digest, size, stat.st_mtime_ns, stamp)
+    cache.save()
     if not any(p.startswith("shaders/vulkan/") and p.endswith(".spv") for p in hashes):
         raise ValueError("Linux payload has no compiled shaders")
     deploy.check_hardlink_isolation([(None, deploy.MANIFEST_NAME, "manifest")], str(install))
@@ -103,7 +140,7 @@ def write_payload_manifest(install, commit):
 
 # Box-wide build semaphore (owner P0 2026-11-10: 10 lanes ran `ninja -j16` at once on a ~17-CPU quota). A FIFO of ticket files in
 # $BQ named <ns-timestamp>.<lane>.<pid>; the first N live tickets build, the rest wait and print their position every 60 s.
-# One build at a time (MC2_BOX_BUILDS overrides) on the dedicated BUILD_CPUS of locks/cores.env, -j = how many cores that list holds, capped at the cgroup quota. Dead tickets (pid gone) are pruned by whoever looks.
+# BUILDS builds at a time (cores.env BUILDS, default 1; MC2_BOX_BUILDS overrides) on the dedicated BUILD_CPUS of locks/cores.env, -j = how many cores that list holds, capped at the cgroup quota. Dead tickets (pid gone) are pruned by whoever looks.
 GAME_CHECK = r'''
 # A free-text row invoking the game (directly or through --exe) must produce a fresh engine log.
 game_not_run() {
@@ -266,7 +303,7 @@ bq_waiting_line() {
 }
 bq_acquire() {
   local n me last=0 now
-  n=${MC2_BOX_BUILDS:-1}; [ "$n" -ge 1 ] || n=1
+  n=${MC2_BOX_BUILDS:-${BUILDS:-1}}; [ "$n" -ge 1 ] || n=1
   mkdir -p "$BQ"; TK="$BQ/$(date +%s%N).$BR.$$"; echo $$ > "$TK"; me=$(basename "$TK")
   while :; do
     bq_scan "$me"
@@ -311,6 +348,16 @@ fi
 '''
 
 OVERLAY_LIST = ".data_overlay.json"
+OVERLAY_STAMP = ".data_overlay.stamp"
+
+
+def _sig(path):
+    """[size, mtime_ns] of an existing file, [None, None] when absent"""
+    try:
+        st = Path(path).stat()
+    except OSError:
+        return [None, None]
+    return [st.st_size, st.st_mtime_ns]
 
 
 def apply_data_overlay(repo, base, tip, arm, install, golden, git_run=None):
@@ -336,6 +383,33 @@ def apply_data_overlay(repo, base, tip, arm, install, golden, git_run=None):
         previous = json.loads(listing.read_text())
     except (OSError, ValueError):
         previous = []
+    # Unchanged inputs and an untouched install: the overlay is already in place (re-applying it unlinked and re-wrote ~2300 files through one
+    # `git show` each, ~40 s, on every run of the same sha). Key = the arm's data tree + base + tip + the golden's revision list; every file
+    # the previous apply wrote must still have the size+mtime it was stamped with, so a game that rewrote one forces the full path.
+    stamp_path = install / OVERLAY_STAMP
+    try:   # the data TREES, not the commits: a code-only commit leaves every tree id (and so the overlay) unchanged
+        trees = [git_bytes("rev-parse", f"{x}:data").decode().strip() if x else "" for x in (base, tip, arm)]
+        gold_rev = golden / ".data-revision"
+        key = hashlib.sha1("|".join([*trees, hashlib.sha1(gold_rev.read_bytes() if gold_rev.is_file() else b"").hexdigest()]).encode()).hexdigest()
+    except (subprocess.CalledProcessError, OSError, UnicodeDecodeError):
+        key = None
+    if key:
+        try:
+            st = json.loads(stamp_path.read_text())
+            if st["key"] == key and sorted(st["files"]) == sorted(previous):
+                for rel, (size, mtime_ns, gsize, gmtime_ns) in st["files"].items():
+                    f, g = install / rel, golden / rel
+                    if size is None:
+                        if f.exists():
+                            raise ValueError(rel)
+                    elif (f.stat().st_size, f.stat().st_mtime_ns) != (size, mtime_ns):
+                        raise ValueError(rel)
+                    if (g.stat().st_size, g.stat().st_mtime_ns) != (gsize, gmtime_ns) if g.exists() else gsize is not None:   # the golden moved under it
+                        raise ValueError(rel)
+                print(f"[box_run] data_overlay files={st['n']} bytes={st['bytes']} (unchanged since the last run: skipped)", flush=True)
+                return st["n"], st["bytes"]
+        except (OSError, ValueError, KeyError, TypeError):
+            pass
     for rel in previous:   # undo the last overlay: back to the golden's file (a hardlink again) or absent
         dst, src = install / rel, golden / rel
         dst.unlink(missing_ok=True)
@@ -368,12 +442,26 @@ def apply_data_overlay(repo, base, tip, arm, install, golden, git_run=None):
     changed = sorted(set(changed) | stale)
     files = size = 0
     done = []
+    batch = None if git_run else console_child.run_console(subprocess.Popen, ["git", "-C", repo, "cat-file", "--batch"], stdin=subprocess.PIPE, stdout=subprocess.PIPE)   # one process, not one `git show` per file (~25 ms each)
+
+    def blob_of(rel):
+        if batch is None:
+            try:
+                return git_bytes("show", f"{arm}:{rel}")
+            except subprocess.CalledProcessError:
+                return None   # absent at this arm's revision: the arm has no such file
+        batch.stdin.write((arm + ":" + rel + chr(10)).encode())
+        batch.stdin.flush()
+        head = batch.stdout.readline().split()
+        if len(head) < 3 or head[1] != b"blob":   # "<name> missing"
+            return None
+        data = batch.stdout.read(int(head[2]))
+        batch.stdout.read(1)
+        return data
+
     for rel in changed:
         dst = install / rel
-        try:
-            blob = git_bytes("show", f"{arm}:{rel}")
-        except subprocess.CalledProcessError:
-            blob = None   # absent at this arm's revision: the arm has no such file
+        blob = blob_of(rel)
         dst.unlink(missing_ok=True)
         if blob is not None:
             dst.parent.mkdir(parents=True, exist_ok=True)
@@ -383,7 +471,18 @@ def apply_data_overlay(repo, base, tip, arm, install, golden, git_run=None):
             size += len(blob)
         files += 1
         done.append(rel)
+    if batch is not None:
+        batch.stdin.close()
+        batch.wait()
     listing.write_text(json.dumps(done))
+    if key:
+        try:
+            stamp_path.write_text(json.dumps({"key": key, "n": files, "bytes": size, "files": {
+                rel: [*_sig(install / rel), *_sig(golden / rel)] for rel in done}}))
+        except OSError:
+            stamp_path.unlink(missing_ok=True)
+    else:
+        stamp_path.unlink(missing_ok=True)
     print(f"[box_run] data_overlay files={files} bytes={size}", flush=True)
     return files, size
 
@@ -420,7 +519,7 @@ if [ "${FREE_GB:-0}" -lt "${MC2_BOX_MIN_FREE_GB:-15}" ]; then echo "[box_run] BO
 [ -f /workspace/locks/cores.env ] && . /workspace/locks/cores.env   # the one core map (BUILD_CPUS, GPU<n>_CPUS)
 rm -f "$OUT"/rows.tsv "$OUT"/fingerprints.tsv   # both are append-only: a stale PASS from an earlier run at this sha must never come back
 printf '%s\n' "${ROWS[@]}" > "$OUT/requested.tsv"
-BCPUS=${BUILD_CPUS:-8-$(( $(nproc) - 1 ))}   # builds: the dedicated BUILD_CPUS of cores.env at nice 19, one build at a time (bq_acquire), no GPU lock held (the lock only wraps game rows)
+BCPUS=${BUILD_CPUS:-16-$(( $(nproc) - 1 ))}   # builds: the dedicated BUILD_CPUS of cores.env at nice 19, one build at a time (bq_acquire), no GPU lock held (the lock only wraps game rows)
 BUILD_J=$(bq_j "$BCPUS")
 export GIT_LFS_SKIP_SMUDGE=1
 # source: bundle was fetched into the mirror as refs/lanes/$BR by the Windows half
@@ -481,8 +580,10 @@ fi
   done
 ) 7>/workspace/locks/golden-data.lock || { echo "[box_run] DEPLOY FAILED: golden data refresh"; exit 6; }
 # a lane install is reused across golden revisions: drop its loose simulation-input files the golden no longer carries (the refresh above only adds)
+# the previous data overlay's own files stay: apply_data_overlay decides (stamp check, else restore and rewrite) whether they are current
+declare -A OVL=(); while IFS= read -r r; do [ -n "$r" ] && OVL[$r]=1; done < <(python3 -c 'import json,sys; print(chr(10).join(json.load(open(sys.argv[1]))))' "$I/.data_overlay.json" 2>/dev/null)
 for t in data/tgl data/objects data/effects data/missions data/warriors; do
-  [ -d "$I/$t" ] && (cd "$I" && find "$t" -type f -print0) | while IFS= read -r -d '' f; do [ -e "$GOLD/$f" ] || rm -f -- "$I/$f"; done
+  [ -d "$I/$t" ] && (cd "$I" && find "$t" -type f -print0) | while IFS= read -r -d '' f; do [ -e "$GOLD/$f" ] || [ -n "${OVL[$f]:-}" ] || rm -f -- "$I/$f"; done
 done
 # deploy_payload.py is Windows-shaped (SDL2.dll, the Windows game exe); on Linux the lane build is the binary plus its shaders
 # hardlink, not copy: 330 MB per lane. The linker (lld) writes a new file and renames it over build64-ninja/mc2, so the install keeps the exe it was given; cp is the fallback
