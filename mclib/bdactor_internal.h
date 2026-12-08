@@ -31,6 +31,7 @@
 #include <cstring>
 #include <string>
 #include <string_view>
+#include <vector>
 #include <fstream>
 #include <sstream>
 #include <algorithm>
@@ -161,6 +162,10 @@ inline constexpr float SPINRATE = 90.0f;
 
 // Free functions defined in the split pieces.
 void LoadOverrideRenderShapeTextures(TG_TypeMultiShape* rs, std::string_view cookedRoot = {});
+// A mod model's textures: each of nearDirs (the model's own folder first) is probed for <name> (.tga, else .ktx2)
+// before the legacy data/tgl/<size>. A texture found nowhere logs one [MODOVERRIDE_TEX] line naming the model,
+// the texture and every folder searched, whether or not MC2_MODOVERRIDE_TRACE is on.
+void LoadOverrideRenderShapeTexturesFrom(TG_TypeMultiShape* rs, const std::vector<std::string>& nearDirs, std::string_view modelPath);
 void Bldg_ForceRenderShapeTexturesResident(TG_TypeMultiShape* rs);
 bool mc2StableLightSkipEnabled();
 uint64_t mc2StaticLightEnvironmentGeneration(const Camera* eye);

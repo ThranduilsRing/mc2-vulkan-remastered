@@ -12,3 +12,5 @@ scripts/console_child.py
 scripts/proc.py
 scripts/smoke_lib/child_registry.py
 scripts/smoke_lib/host_os.py
+tools/mech_import
+tools/validate_mod_package.py

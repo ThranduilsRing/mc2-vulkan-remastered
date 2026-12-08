@@ -381,9 +381,10 @@ read them as living examples of the `mod.json` mod system:
 - **`mods/magic-gamesys-tweaks/`** — gameplay data mod: `Gamesys.FIT` tuning
   (longer line-of-sight and weapon ranges, live basic sensor, rebalanced
   difficulty multipliers). By magic.
-- **`mods/modern-tree-pack-v1/`** — asset mod: modern GLB tree replacements
-  cooked through the asset pipeline (see its `docs/README.md` and
-  `cook_report.json` for the pipeline provenance).
+- **`mods/modern-tree-pack-v1/`** — SOURCE-ONLY, not ready to use: the recipe
+  for modern GLB tree replacements cooked through the asset pipeline (see its
+  `docs/README.md` and `cook_report.json`). Its cooked meshes and third-party
+  source models are not in the repository, so it does not load from a clone.
 - **`mods/my-explosions/`** — the FX-DEFS worked example: retunes the stock
   `Fireball` explosion via a single `data/effects/defs/Fireball.fxdef.json`
   sidecar — no C++, no `mc2.fx` rebuild. Companion to

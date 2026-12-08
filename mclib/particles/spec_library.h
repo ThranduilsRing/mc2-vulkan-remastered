@@ -37,6 +37,11 @@ public:
 
     gosFX::Effect::Specification* Find(mc2::czstring name);
 
+    // Append a copy of effect `srcName` under the new name `newName`. The copy takes the next
+    // free id (Count() before the call), so every existing id stays where it is. Returns null,
+    // changing nothing, if srcName is missing or newName is empty or already taken.
+    gosFX::Effect::Specification* CloneAs(mc2::czstring srcName, mc2::czstring newName);
+
     // Index-based access used by gosFX::EffectLibrary::MakeEffect forwarder.
     gosFX::Effect::Specification* At(unsigned index);
     unsigned Count() const;

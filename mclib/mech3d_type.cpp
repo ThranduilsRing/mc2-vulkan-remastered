@@ -167,7 +167,12 @@ void Mech3DAppearanceType::init (mc2::czstring fileName)
 					// Declared-but-absent higher LODs are NORMAL stock-data
 					// degradation (live tier1 evidence: 2storycivlivingl2) —
 					// only LOD0 is the required slot.
-					mechShape[i]->LoadTGMultiShapeFromASE(mechName); // TGL-LOAD-EXEMPT(declared LOD>0 absent = stock degradation; LOD0 is required)
+					// An imported mech names its lower LODs by base name (FileName1 = "mymech_lod1"):
+					// LoadFromFile probes <name>.glb, then <name>.fbx, then falls back to <name>.ase.
+					if (importSourceBase[0])
+						mechShape[i]->LoadFromFile(aseFileName); // TGL-LOAD-EXEMPT(declared LOD>0 absent = stock degradation; LOD0 is required)
+					else
+						mechShape[i]->LoadTGMultiShapeFromASE(mechName); // TGL-LOAD-EXEMPT(declared LOD>0 absent = stock degradation; LOD0 is required)
 				}
 			}
 			else if (!i)
@@ -213,7 +218,11 @@ void Mech3DAppearanceType::init (mc2::czstring fileName)
 		FullPathFileName gvName;
 		gvName.init(tglPath,aseFileName,".ase");
 	
-		mechShadowShape->LoadTGMultiShapeFromASE(gvName); // TGL-LOAD-EXEMPT(optional shadow; loader-side PART-0 logging; GetNumShapes-checked delete-on-fail below)
+		// An imported mech may name a glb shadow shape (ShadowName = "mymech_shadow"), found like its LODs.
+		if (importSourceBase[0])
+			mechShadowShape->LoadFromFile(aseFileName); // TGL-LOAD-EXEMPT(optional shadow; loader-side PART-0 logging; GetNumShapes-checked delete-on-fail below)
+		else
+			mechShadowShape->LoadTGMultiShapeFromASE(gvName); // TGL-LOAD-EXEMPT(optional shadow; loader-side PART-0 logging; GetNumShapes-checked delete-on-fail below)
 	}
 
 	char leftArmName[1024];

@@ -18,6 +18,7 @@
 #define MC2_MECH_TEXNAME_DERIVE_H
 
 #include "mc2_czstring.h"
+#include <cmath>
 #include <cstring>
 #include <string>
 #include <string_view>
@@ -116,6 +117,49 @@ inline std::string deriveName(std::string_view src, bool wantAlpha) {
     }
     return stem;
 }
+
+// glTF baseColorFactor for a material with NO base-colour texture. The mech and prop draw paths take colour only from a
+// texture, so such a material is named "_basecolor_RRGGBBAA.tga": texture_assets.cpp::load() synthesises a 1x1 texture of
+// that colour (no file). The factor is linear in glTF; the texture is sampled as sRGB, so the bytes are sRGB-encoded.
+// A white (1,1,1,1) factor returns "" so the material keeps its stock "NULLTXM" and stock pixels never change.
+inline unsigned char linearToSrgb8(float v) {
+    if (!(v > 0.0f)) return 0;
+    if (v >= 1.0f) return 255;
+    const float s = v <= 0.0031308f ? v * 12.92f : 1.055f * std::pow(v, 1.0f / 2.4f) - 0.055f;
+    const float c = s * 255.0f + 0.5f;
+    return static_cast<unsigned char>(c >= 255.0f ? 255 : c);
+}
+inline std::string solidColourName(float r, float g, float b, float a) {
+    const unsigned char c[4] = {linearToSrgb8(r), linearToSrgb8(g), linearToSrgb8(b),
+                                static_cast<unsigned char>(a >= 1.0f ? 255 : a <= 0.0f ? 0 : static_cast<int>(a * 255.0f + 0.5f))};
+    if (c[0] == 255 && c[1] == 255 && c[2] == 255 && c[3] == 255) return std::string();
+    static const char hex[] = "0123456789abcdef";
+    std::string out = "_basecolor_";
+    for (unsigned char v : c) { out += hex[v >> 4]; out += hex[v & 15]; }
+    return out + ".tga";
+}
+// True (and the RGBA bytes) when the path's basename is a synthetic solid-colour name.
+inline bool parseSolidColourName(std::string_view path, unsigned char rgba[4]) {
+    const size_t slash = path.find_last_of("/\\");
+    const std::string_view base = slash == std::string_view::npos ? path : path.substr(slash + 1);
+    constexpr std::string_view prefix = "_basecolor_";
+    if (base.size() < prefix.size() + 8 || base.compare(0, prefix.size(), prefix) != 0) return false;
+    for (int i = 0; i < 4; ++i) {
+        int v = 0;
+        for (int k = 0; k < 2; ++k) {
+            const char ch = base[prefix.size() + i * 2 + k];
+            int d;
+            if (ch >= '0' && ch <= '9') d = ch - '0';
+            else if (ch >= 'a' && ch <= 'f') d = ch - 'a' + 10;
+            else if (ch >= 'A' && ch <= 'F') d = ch - 'A' + 10;
+            else return false;
+            v = v * 16 + d;
+        }
+        rgba[i] = static_cast<unsigned char>(v);
+    }
+    return true;
+}
+inline bool isSolidColourName(std::string_view path) { unsigned char c[4]; return parseSolidColourName(path, c); }
 
 }  // namespace mech_texname
 
