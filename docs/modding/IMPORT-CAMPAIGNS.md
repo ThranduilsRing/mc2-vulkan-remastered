@@ -1,52 +1,56 @@
-# Import community campaigns
+# Import a community campaign
 
-You need an installed copy of this game and Python **3.14 or newer** with Pillow (`py -3 -m pip install Pillow`; python.org;
-enable the Windows Python launcher). Keep your original downloads. Importing
-copies their content into the game's `mods` folder and leaves the source alone.
+The MechCommander Omnitech, Wolfman MC2X and Magic communities made many campaigns for the original game. The importer copies a downloaded campaign into this game's `mods` folder, converts what needs converting, and adds it to the **New Campaign** list. It never runs the old installer and never changes your download, so keep the original files.
 
-Get campaigns from these catalogs; choose the download names in the table below:
+TODO(screenshot): the New Campaign list showing an imported campaign, saved as `docs/modding/import-campaigns-new-campaign.jpg`
 
-https://www.moddb.com/mods/mechcommander-omnitech/downloads
-https://www.moddb.com/mods/wolfman-mc2x/downloads
-https://www.wolfman-x.net/
+## Requirements
 
-For ZIPs or already installed campaign folders, open a Command Prompt in the game
-folder (beside `mc2.exe`) and run:
+| What | Version |
+|---|---|
+| MechCommander 2: Vulkan Remaster | an installed release, with `tools\import_campaign.py` in the game folder |
+| Python | 3.14 or newer, from python.org, with the Windows `py` launcher |
+| Pillow | `py -3 -m pip install Pillow` |
+| innoextract | only for the `.exe` installer downloads: the Windows ZIP from https://constexpr.org/innoextract/, with `innoextract.exe` on PATH or beside `mc2.exe` |
+| Where you run the commands | a Command Prompt in the game folder, beside `mc2.exe` |
 
-```
-py -3 tools\import_campaign.py "C:\path\to\campaign.zip" --deploy .
-```
+The importer checks Python and Pillow first and says what is missing.
 
-Developer builds also include `import-campaign.bat`: drag the ZIP/folder onto it, or
-double-click it and paste the path **without quotes**. Read the result before closing
-the window.
+## Concepts
 
-For the original Inno Setup EXE downloads, get the Windows ZIP from
-https://constexpr.org/innoextract/ and unzip it into a folder on PATH (for example,
-put `innoextract.exe` beside `mc2.exe` and run the command from that game folder).
-The importer uses it to extract content without running the old installer.
-The BAT changes to the game folder automatically, so an `innoextract.exe` beside
-it works even when you start the BAT from another folder.
-Alternatively, install each original campaign into its own separate folder, then
-drag that folder onto the BAT. Extract 7z/RAR downloads first. Never install an old
-campaign over this game's folder or over another campaign.
+- **A campaign becomes a mod.** Each import makes one folder in `mods\` with a `.campaign-import.json` receipt. The game lists it under **New Campaign**.
+- **Compatibility bases.** Omnitech campaigns need `mco-compat` and Wolfman campaigns need `mc2x-compat`. You make them by importing `MCOsetup628.exe` and `MC2X-CVE-G` first. The game picks the right base from the campaign's manifest.
+- **Three kinds of download.** A ZIP or an installed campaign folder imports directly. An Inno Setup `.exe` installer needs innoextract. A 7z or RAR file must be extracted first.
+- **Not every campaign is tested.** The [campaign status table](campaign-import-status.md) says which ones were imported and played.
 
-Open Command Prompt in the folder containing `mc2.exe`. In these examples,
-`<your Downloads folder>` and `<your Campaigns folder>` mean the folders where you saved the downloads; replace that part of each path.
-Every command can also take a separate installed folder instead of the EXE.
+## Walkthrough
 
-Import the compatibility bases first:
+In the commands below, replace `<your Downloads folder>` and `<your Campaigns folder>` with the folders where you saved the downloads or installed the old campaigns. Every command also accepts a separate installed folder in place of the `.exe`.
+
+### 1. Download the campaigns
+
+Get them from these catalogs; the file names to look for are in the table in step 3.
+
+- https://www.moddb.com/mods/mechcommander-omnitech/downloads
+- https://www.moddb.com/mods/wolfman-mc2x/downloads
+- https://www.wolfman-x.net/
+
+If you install an old campaign instead of extracting it, install each one into its own new folder. Never install one over this game's folder or over another campaign.
+
+### 2. Import the compatibility bases
+
+From the game folder:
 
 ```bat
 py -3 tools\import_campaign.py "<your Downloads folder>\MCOsetup628.exe"
 py -3 tools\import_campaign.py "<your Campaigns folder>\MC2X-CVE-G"
 ```
 
-The first also imports Omnitech's Exodus and MechWarrior 2 Mercenaries; each
-appears as its own campaign under **New Campaign** (the Exodus pack is `campaign`,
-the MechWarrior 2 Mercenaries pack is `mw2mercs`). The second imports MC2X Carver V.
+The first makes `mco-compat` and also imports Omnitech's Exodus campaign (`campaign`) and MechWarrior 2 Mercenaries (`mw2mercs`). The second makes `mc2x-compat` and imports MC2X Carver V. Each prints a summary whose `"status"` is `installed`.
 
-| Campaign download / folder | One command from the game folder |
+### 3. Import the campaigns you want
+
+| Campaign download or folder | Command, from the game folder |
 |---|---|
 | Omnitech Carver V original | `py -3 tools\import_campaign.py "<your Downloads folder>\Carver5OForMCOsetup.exe"` |
 | Omnitech Modified Carver V | `py -3 tools\import_campaign.py "<your Downloads folder>\CarverVRedux.2.exe"` |
@@ -69,33 +73,70 @@ the MechWarrior 2 Mercenaries pack is `mw2mercs`). The second imports MC2X Carve
 | REAP | `py -3 tools\import_campaign.py "<your Campaigns folder>\MC2X-REAP"` |
 | REAP3 | `py -3 tools\import_campaign.py "<your Campaigns folder>\MC2X-REAP3"` |
 | Corona Crisis / design test missions | `py -3 tools\import_campaign.py "<your Campaigns folder>\MC2X"` |
-| Original Magic Exodus (campaign + mc2_patch.exe in one separate install) | `py -3 tools\import_campaign.py "<your Campaigns folder>\Magic-Exodus"` |
+| Original Magic Exodus (campaign and `mc2_patch.exe` in one separate install) | `py -3 tools\import_campaign.py "<your Campaigns folder>\Magic-Exodus"` |
 | Magic unofficial expansion (full separate install) | `py -3 tools\import_campaign.py "<your Campaigns folder>\Magic-Expansion"` |
 | Legacy Dark Rain | `py -3 tools\import_campaign.py "<your Downloads folder>\Magic_MC2_archive\DarkRain"` |
 | Legacy Pictures of a Rebellion | `py -3 tools\import_campaign.py "<your Downloads folder>\Magic_MC2_archive\PicturesOfARebeliion"` |
 | Legacy TangoMaster | `py -3 tools\import_campaign.py "<your Downloads folder>\Magic_MC2_archive\TangoMaster"` |
 
-Start the game, open **New Campaign** and choose the imported campaign; the game
-picks the compatibility base (`mco-compat` for Omnitech, `mc2x-compat` for Wolfman)
-from the pack's manifest, and the Game Rules dialog that follows starts it. The game
-switches content in-session; no restart is needed. The editor's Campaigns & mods
-picker also sees the imported folder. A raw campaign folder you drop into `mods/`
-is also imported automatically in the background (the game runs the same importer
-with `--auto`), so the command line is only needed for EXE installers or a manual
-import.
+If your game folder has `import-campaign.bat`, you can drag a ZIP or folder onto it instead, or double-click it and paste the path without quotes. It changes to the game folder itself, so an `innoextract.exe` beside it is found. Read the result before you close the window.
 
-An unchanged repeat import says `unchanged`; it does not make duplicate mods.
-An incomplete download reports the missing first-mission FIT/PAK. This validates
-the starting files, not every model or script in every mission. A changed source
-version or locally edited installation is refused: preserve your saves and move
-that campaign's mod folder aside before importing a replacement. Never delete a
-compatibility base while other campaigns depend on it.
+### 4. Start the campaign
 
-An error names the missing file and the source installer or folder. Re-extract
-that original download; for missing compatibility content, import the full
-`MCOsetup628.exe` (Omnitech) or `MC2X-CVE-G` (Wolfman) first. A mission name alone,
-a story outline, or a patch without its full campaign is not a complete download.
-The inventory marks editions whose source downloads were unavailable for testing;
-the command list is not a claim that every edition has been tested.
+Start the game, open **New Campaign** and pick the imported campaign. The **Game Rules** screen that follows starts it. No restart is needed after an import.
 
-See [campaign status](campaign-import-status.md) before assuming a campaign works.
+## How it works
+
+The importer reads the download, checks that the first mission's `.fit` and `.pak` files are there, and writes a mod folder named after the campaign, such as `mods\<campaign-name>-<8 hex digits>\`, with a `.campaign-import.json` receipt. It prints a summary like this:
+
+```json
+{
+  "status": "installed",
+  "mod": "<campaign-name>-<8 hex digits>",
+  "campaigns": [ ... ]
+}
+```
+
+Importing the same download again prints `"status": "unchanged"` and makes no second copy. A different version of the same campaign, or an import folder you edited, is refused.
+
+You can also drop an extracted campaign folder straight into `mods\`. When the game starts and finds a folder in `mods\` with neither a `mod.json` nor a `.campaign-import.json`, it runs `tools\import_campaign.py --auto` in the background and writes its output to `campaign-auto.log`. The command line is then only needed for `.exe` installers or to see the result yourself.
+
+## Check it worked
+
+- The command prints `"status": "installed"` or `"status": "unchanged"`, and exit code 0.
+- A new folder with a `.campaign-import.json` file is in `mods\`.
+- The campaign is in the **New Campaign** list.
+
+## Best practices
+
+**Do**
+- Import `MCOsetup628.exe` and `MC2X-CVE-G` before the campaigns that need them.
+- Keep your original downloads; the importer reads them and never changes them.
+- Before you replace a campaign with a new version, back up your saves and move that campaign's folder out of `mods\`.
+
+**Don't**
+- Don't install an old campaign over this game's folder or over another campaign.
+- Don't delete a compatibility base while an imported campaign still uses it.
+- Don't import a lone mission, a story outline or a patch without its full campaign; it is not a complete download.
+
+**Debugging**
+- `Import failed: ...` names the missing file and the download it should come from. Download or extract that file again. If the missing file is compatibility content, import the full `MCOsetup628.exe` (Omnitech) or `MC2X-CVE-G` (Wolfman) first.
+- `Expected a ZIP or campaign folder ...` on an `.exe`: innoextract is not on PATH or beside `mc2.exe`.
+- `Refusing to replace unmanaged mod: ...`: a folder with the same name exists without a receipt. Move it out of `mods\`.
+- A campaign dropped into `mods\` did not appear: read `campaign-auto.log` in the game folder.
+
+## Limits
+
+- The importer checks the files the first mission needs, not every model or script in every mission.
+- 7z and RAR downloads must be extracted by hand first.
+- Some editions in the table could not be downloaded for testing; a row in the table is not a claim that the edition works. Check the [campaign status table](campaign-import-status.md).
+
+## Verification
+
+This page was checked against `tools\import_campaign.py` and the game's start-up code: the requirements check, the innoextract lookup, the `installed` and `unchanged` results and the background `--auto` import were read in the source. The imports themselves were not rerun for this rewrite; the [campaign status table](campaign-import-status.md) records which campaigns were imported and played.
+
+## Related
+
+- [campaign-import-status.md](campaign-import-status.md): which campaigns were tested, and how far
+- [modding-guide.md](../modding-guide.md): how mods are laid out and switched on
+- [howto/add-a-campaign.md](../howto/add-a-campaign.md): make your own campaign

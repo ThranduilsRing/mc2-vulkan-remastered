@@ -12,10 +12,11 @@ This folder mirrors the project's source layout, so the paths the pages print wo
 
 Open a Command Prompt IN THIS FOLDER and run the page's commands from here, for example:
   py -3 docs/howto/examples/replace-a-texture/make_texture.py ...
-Where a page says <game> or mods/... it means your installed game folder (the one with mc2.exe), not this one.
+From here, .. is your installed game folder (the one with mc2.exe): a mod goes to ..\mods\<mod>. Where the text of a
+page says <game> or mods/... it means that game folder, not this one.
 
 You need Python 3.14 or newer (py -3 --version). The pages say when Pillow, NumPy or Blender are also needed.
-Example finished mods (to copy from) are in ..\examples\mods next to this folder.
+Small sample mods to copy from are in ..\examples\mods next to this folder.
 
 Not included here: the game's source code and the developer test harness (scripts/run_smoke.py). Pages that mention
 them say so and give another way to check. The full source is at
