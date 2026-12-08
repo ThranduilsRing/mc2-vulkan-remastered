@@ -815,9 +815,10 @@ void GpuStaticPropRegistry::dumpVegReg(const char* stage) {
         const uint64_t h = mc2::content::fastHash(std::span<const uint8_t>(bytes, 24));   // typeID, xyz, bake bits (rt/noShadow kept out of the position hash)
         orderHash = mc2::content::fastHash(std::span<const uint8_t>(bytes, sizeof(bytes)), orderHash);
         anyOrder += h;
-        {   // population hash: type, full 3x4 model matrix (position, scale, rotation) quantised to 1e-3, summed so recipe order never matters
-            int32_t q[13] = {static_cast<int32_t>(inst.typeID)};
-            for (int k = 0; k < 12; ++k) q[1 + k] = static_cast<int32_t>(std::lround(inst.modelMatrix[k] * 1000.0f));
+        {   // population hash: type crown numbers, full 3x4 model matrix (position, scale, rotation) quantised to 1e-3, summed so recipe order never matters
+            int32_t q[16] = {};   // type key = its crown numbers (registry ids differ between a fresh load and a quickload), then the matrix
+            if (inst.typeID < s_types.size()) for (int k = 0; k < 3; ++k) q[13 + k] = static_cast<int32_t>(std::lround(s_types[inst.typeID].treeCanopy[k] * 1000.0f));
+            for (int k = 0; k < 12; ++k) q[k] = static_cast<int32_t>(std::lround(inst.modelMatrix[k] * 1000.0f));
             popHash += mc2::content::fastHash(std::span<const uint8_t>(reinterpret_cast<const uint8_t*>(q), sizeof(q)));
         }
         ++trees; rtSet += rng.rtTreeRecipe >= 0; baked += bake != 0;

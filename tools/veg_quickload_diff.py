@@ -33,12 +33,33 @@ def loads(text: str):
     return out
 
 
+_TYPE = re.compile(r"^type=(\d+) (canopy=\S+ override=\d hot=\w+)$")
+_TREE = re.compile(r"^tree type=(\d+) (.*)$")
+
+
+def canonical(block):
+    """Registry type ids differ between a fresh load and a quickload (types register in another order), so a tree is keyed by its type's
+    canopy+hot signature instead. -> sorted lines; the summary keeps only the counts."""
+    sig = {m.group(1): m.group(2) for m in (_TYPE.match(x) for x in block) if m}
+    out = []
+    for x in block:
+        if _TYPE.match(x):
+            out.append("type " + _TYPE.match(x).group(2))
+        elif (m := _TREE.match(x)):
+            out.append(f"tree [{sig.get(m.group(1), '?')}] {m.group(2)}")
+        elif x.startswith("summary"):
+            out.append(" ".join(w for w in x.split() if w.split("=")[0] in ("tree_recipes", "bake_nonzero", "rt_set")))
+        elif not x.startswith(("group", "member")):
+            out.append(x)
+    return sorted(out)
+
+
 def verdict(text: str, min_baked: int = 1):
     ls = loads(text)
     if len(ls) < 2 or "loaded" not in ls[0] or "loaded" not in ls[1]:
         return 2, [f"need two loads with a loaded stage, found {len(ls)}"]
-    a, b = ls[0]["loaded"], ls[1]["loaded"]
-    baked = [int(m.group(1)) for m in (_BAKED.search(x) for x in a[-1:] + b[-1:]) if m]
+    a, b = canonical(ls[0]["loaded"]), canonical(ls[1]["loaded"])
+    baked = [int(m.group(1)) for m in (_BAKED.search(x) for x in ls[0]["loaded"][-1:] + ls[1]["loaded"][-1:]) if m]
     report = [f"fresh load: {len(a)} lines, quickload: {len(b)} lines, bake_nonzero fresh/quickload: {baked}"]
     diff = [(x, y) for x, y in zip(a, b) if x != y]
     if len(a) != len(b):
