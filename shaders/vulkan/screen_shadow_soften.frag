@@ -30,11 +30,12 @@ layout(std140,set=0,binding=3) uniform ScreenShadowParams {
 layout(set=1,binding=0) uniform sampler2D objTermTex;   // the resolve's term for the object receivers
 
 const float kGroundMin = 0.9694;   // ground GBuffer1.a = 0.97 + 0.03 * term; trees are 0.96875
-const int kMarch = 24;
-const float kStride = 4.0;         // pixels per march step (at 1080p)
+const int kRayN = 32;              // steps of the blocker march
+const float kRayStepPx = 5.0;      // world step of the march, in pixel widths at the receiver
+const float kRayDepthEps = 0.012;  // relative depth margin that counts as a surface in front of the ray
+const float kPenumbra = 0.12;      // penumbra width per unit of blocker distance (tan of the artistic light size)
 const float kMinRadius = 2.0;      // pixels at 1080p: even the contact edge loses its stair-steps
 const float kMaxRadius = 15.0;
-const float kRadiusPerRunPx = 0.24;// blur radius per pixel of shadow run toward the light
 const int kTaps = 40;
 const float kEdge = 0.03;
 vec2 gSize;
@@ -81,21 +82,23 @@ void main() {
         else discard;
         return;
     }
-    // How far the shadow runs from there toward the light: the receiver-to-caster distance, seen on screen.
+    // The blocker distance: march the ray from the shadowed point toward the light through the depth buffer; the first surface in front of the ray is
+    // the caster. Penumbra width grows with that distance (contact-hard, softer away from the caster), in screen pixels so it shrinks with view depth.
+    vec3 wd = worldAt(dark);
     vec3 w0 = worldAt(c0);
     float pxW = length(worldAt(c0 + ivec2(1, 0)) - w0);
-    vec4 q0 = u.viewProj * vec4(w0, 1.0), q1 = u.viewProj * vec4(w0 + moverFrame.sun.xyz * 64.0, 1.0);
-    vec2 dir = (q1.xy / q1.w - q0.xy / q0.w) * 0.5 * gSize;
-    dir = length(dir) > 1e-3 ? normalize(dir) : vec2(0.0, -1.0);
-    int run = 0;
-    for (int i = 1; i <= kMarch; ++i) {
-        vec2 t = termAt(dark + ivec2(round(dir * kStride * scale * float(i))));
-        if (t.y != t0.y || t.x > hi - kEdge) break;   // the caster's own surface, or the light again past the shadow's start
-        run = i;
+    float stepW = max(pxW, 1e-3) * kRayStepPx;
+    float blockerW = stepW * float(kRayN);                // no caster seen on screen: a distant one
+    for (int i = 1; i <= kRayN; ++i) {
+        vec3 p = wd + moverFrame.sun.xyz * (stepW * float(i));
+        vec4 q = u.viewProj * vec4(p, 1.0);
+        if (q.w <= 0.0) break;
+        vec3 n = q.xyz / q.w;
+        if (abs(n.x) > 1.0 || abs(n.y) > 1.0) break;
+        float d = texelFetch(sceneDepthTex, ivec2((n.xy * 0.5 + 0.5) * gSize), 0).r;
+        if (d > n.z * (1.0 + kRayDepthEps) + 1e-6) { blockerW = stepW * float(i); break; }   // reverse-Z: larger is nearer
     }
-    float runPx = float(run) * kStride;                  // at 1080p
-    float radius = min(kMaxRadius, kMinRadius + kRadiusPerRunPx * runPx) * scale;
-    { FragColor = vec4(radius / rMax, run > 0 ? 1.0 : 0.2, clamp((hi - darkT), 0.0, 1.0), 1.0); return; }   // DEBUG
+    float radius = clamp(kPenumbra * blockerW / max(pxW, 1e-3) / scale, kMinRadius, kMaxRadius) * scale;
     float sum = s0, wsum = 1.0;
     float reach = 2.5 * radius * pxW + 1.0;
     for (int i = 0; i < kTaps; ++i) {
