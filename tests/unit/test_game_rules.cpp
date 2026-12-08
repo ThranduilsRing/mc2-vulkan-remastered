@@ -955,3 +955,41 @@ TEST_CASE("game rules: AMMUNITION is the UnlimitedAmmo preference, and options.c
     }
     CHECK(Preferences{}.useUnlimitedAmmo);   // the original game's default: unlimited
 }
+
+// A mod's data/config/game_rules.cfg: stock < mods in load order < the player's own options.cfg keys; bad lines are reported and skipped.
+TEST_CASE("game rules: mod rules file layers stock < mod < explicit player keys") {
+    std::vector<std::string> changed, problems;
+
+    // Stock only: no mod text changes nothing.
+    GameRules stock;
+    CHECK(stock == GameRules{});
+
+    // Mod adds: bare keys, the GameRules prefix, a type letter, comments and CRLF all read.
+    GameRules g;
+    applyModRulesText(g, "// howto\r\nSalvage = 2\r\nl GameRulesCBillMultiplier = 150\r\n; note\r\n\r\nPurchaseVehicles = TRUE\r\n", changed, problems);
+    CHECK(problems.empty());
+    CHECK(g.salvage == kSalvageScarce);
+    CHECK(g.cbillMultiplier == 150);
+    CHECK(g.purchaseVehicles);
+    CHECK(changed == std::vector<std::string>{"Salvage=2", "CBillMultiplier=150", "PurchaseVehicles=1"});
+
+    // Load order: a later mod overrides an earlier one per key; untouched keys survive.
+    applyModRulesText(g, "Salvage = 0\n", changed, problems);
+    CHECK(g.salvage == kSalvageGenerous);
+    CHECK(g.cbillMultiplier == 150);
+
+    // Explicit player keys win over every mod, only for the keys the player wrote.
+    loadCfgText(g, "l GameRulesSalvage = 1\n");
+    CHECK(g.salvage == kSalvageMC2);
+    CHECK(g.cbillMultiplier == 150);
+
+    // Bad entries: one problem each naming the line, the valid lines around them still apply, the field is untouched.
+    GameRules b;
+    std::vector<std::string> ch2, pr2;
+    applyModRulesText(b, "Heat = 9\nNoSuchRule = 1\nSalvage\nCBillMultiplier = abc\nGameRulesMods = x\nHeat = 0\n", ch2, pr2);
+    CHECK(pr2.size() == 5);
+    CHECK(b.heat == 0);
+    CHECK(b.cbillMultiplier == 100);
+    CHECK(b.mods.empty());
+    CHECK(ch2 == std::vector<std::string>{"Heat=0"});
+}
