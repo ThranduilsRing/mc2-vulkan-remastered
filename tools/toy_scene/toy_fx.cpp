@@ -8,6 +8,24 @@
 #include "beam_lights.h"
 #include "gos_terrain_lighting.h"
 #include "visual_tuning_profile.h"
+#include "Gates/preferences_legacy.h"
+#include "code/missile_presentation.h"
+#include "mclib/effect_resources.h"
+#include "mclib/weaponfx.h"
+#include "mclib/file.h"
+#include "mclib/paths.h"
+#include "mclib/fx_def_registry.h"
+#include "mclib/fx/fx_render.h"
+#include "mclib/particles/batcher.h"
+#include "mclib/particles/spec_library.h"
+#include "mclib/particles/light_manager.h"
+#include "gos_vfx_mesh_bridge.h"
+#include "gameos.hpp"
+#include <gosfx/gosfxheaders.hpp>
+#include <mlr/mlr.hpp>
+#include <memory>
+#include <vector>
+extern MidLevelRenderer::MLRClipper* theClipper;
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -15,10 +33,10 @@
 
 namespace toy_fx {
 namespace {
-struct Preset { const char* name; int packet; };
+struct Preset { const char* name; int packet; int row; };
 // Stock beam bolts (data/effects.csv rows 12/13/15/16 -> object2.pak packets); packet 888 is the blue one.
 constexpr Preset kPresets[] = {
-    {"mlaser", 456}, {"laser", 457}, {"mpulse", 463}, {"pulse", 465}, {"blue", 888},
+    {"mlaser", 456, 12}, {"laser", 457, 15}, {"mpulse", 463, 13}, {"pulse", 465, 16}, {"blue", 888, -1},
 };
 
 bool readShot(Shot& s) {
@@ -60,6 +78,7 @@ std::vector<Shot> loadShots(const std::string& list) {
             Shot s;
             s.name = p.name;
             s.packet = p.packet;
+            s.effectRow = p.row;
             if (!readShot(s)) { std::fprintf(stderr, "toy_fx: packet %d (%s) unreadable\n", p.packet, p.name); continue; }
             s.muzzle.y += 28.0f * float(row);   // several shots stack as parallel lanes
             s.target.y += 28.0f * float(row);
@@ -92,9 +111,156 @@ void queueLights(const std::vector<Shot>& shots, float time, bool night) {
     for (unsigned i = 0; i < pool.count; ++i) gos_terrain_lighting::QueueBeaconLight(pool.lights[i]);
 }
 
-void drawFrame(const std::vector<Shot>& shots, float time) {
+
+// ---- gosFX effect layer: muzzle flare, impact sparks, water-miss puffs ---------------------------------------------------------------
+// The game builds these in WeaponBolt (weaponbolt.cpp: names from effects.csv through the EffectLibrary), starts them at the hardpoint /
+// hit point and draws them into the MLR clipper (weaponbolt_update.cpp / weaponbolt_render.cpp). The toy does the same per shot per cycle.
+namespace {
+bool g_effectsReady = false;
+WeaponEffects g_weaponEffects;
+
+struct ShotFx {
+    int cycle = -1;
+    double last = 0;
+    gosFX::EffectPtr muzzle, impact;   // impact = the ground miss spark, or the water-miss puff over water
+    glm::mat4 muzzleOrigin{1.0f}, impactOrigin{1.0f};
+};
+std::vector<ShotFx> g_shotFx;
+
+gosFX::EffectPtr makeEffect(const char* name) {
+    if (!name || !std::strcmp(name, "NONE") || !gosFX::EffectLibrary::Instance) return nullptr;
+    auto* spec = gosFX::EffectLibrary::Instance->Find(name);
+    if (!spec) { std::fprintf(stderr, "toy_fx: effect '%s' not in mc2.fx\n", name); return nullptr; }
+    auto effect = gosFX::EffectLibrary::Instance->MakeEffect(spec->m_effectID, gosFX::Effect::ExecuteFlag);
+    MidLevelRenderer::MLRTexturePool::Instance->LoadImages();
+    return effect;
+}
+void retire(gosFX::EffectPtr& e) { if (e) { e->Kill(); e.reset(); } }
+
+// The matrices of weaponbolt_update.cpp: a muzzle flash sits on the hardpoint turned to the firing heading; impacts sit on the hit point.
+glm::mat4 muzzleOrigin(const Shot& s) {
+    const auto frame = muzzlePresentationFrame(nullptr, s.muzzle, s.target, 0.0f);
+    glm::vec3 at;
+    mc2ToRender(at, frame.at);
+    glm::mat4 origin(1.0f);
+    mc2::math::buildRotation(origin, mc2::math::Euler(0.0f, 0.0f, 0.0f));
+    mc2::math::buildTranslation(origin, at);
+    const glm::quat rot = mc2::math::quatFromEuler(mc2::math::Euler(0.0f, frame.yawDeg * DEGREES_TO_RADS, 0.0f));
+    return mc2::math::multiply(gosFX::Effect_Into_Motion, rot) * origin;
+}
+glm::mat4 impactOrigin(const Shot& s) {
+    glm::vec3 at;
+    if (s.water) at = glm::vec3(-s.target.x, s.target.z, s.target.y);   // the puff sits on the water surface (target.z is the water elevation)
+    else mc2ToRender(at, s.target);
+    glm::mat4 origin(1.0f);
+    mc2::math::buildRotation(origin, mc2::math::Euler(0.0f, 0.0f, 0.0f));
+    mc2::math::buildTranslation(origin, at);
+    return origin;
+}
+
+void stepEffects(const std::vector<Shot>& shots, float time) {
+    if (g_shotFx.size() != shots.size()) { for (auto& f : g_shotFx) { retire(f.muzzle); retire(f.impact); } g_shotFx.assign(shots.size(), {}); }
+    for (size_t i = 0; i < shots.size(); ++i) {
+        const Shot& s = shots[i];
+        auto& st = g_shotFx[i];
+        if (s.effectRow < 0) continue;
+        const int cycle = int(std::floor(time / s.period));
+        const double cycleStart = double(cycle) * s.period;
+        const float seed = 0.25f + 0.1f * float(i);   // fixed per shot: two runs of one command draw the same sparks
+        if (cycle != st.cycle) {   // a new shot: the weapon fires, the muzzle flash starts, the beam lands and its impact effect starts
+            retire(st.muzzle); retire(st.impact);
+            st.cycle = cycle;
+            st.last = cycleStart;
+            st.muzzle = makeEffect(g_weaponEffects.GetEffectMuzzleFlashName(s.effectRow));
+            st.impact = s.water ? makeEffect(g_weaponEffects.GetEffectName(WATER_MISS_FX)) : makeEffect(g_weaponEffects.GetEffectMissName(s.effectRow));
+            st.muzzleOrigin = muzzleOrigin(s);
+            st.impactOrigin = impactOrigin(s);
+            mc2::math::Obb bounds{};
+            if (st.muzzle) { gosFX::Effect::ExecuteInfo info(cycleStart, &st.muzzleOrigin, &bounds, seed); st.muzzle->Start(&info); }
+            if (st.impact) { gosFX::Effect::ExecuteInfo info(cycleStart, &st.impactOrigin, &bounds, seed); st.impact->Start(&info); }
+        }
+        // Catch the effects up to the scene clock in frame-sized steps (a still at --time T has the effects T seconds old).
+        for (double t = st.last; t < time;) {
+            t = std::min(t + 1.0 / 60.0, double(time));
+            mc2::math::Obb bounds{};
+            if (st.muzzle) { gosFX::Effect::ExecuteInfo info(t, &st.muzzleOrigin, &bounds); if (!st.muzzle->Execute(&info)) retire(st.muzzle); }
+            if (st.impact) { gosFX::Effect::ExecuteInfo info(t, &st.impactOrigin, &bounds); if (!st.impact->Execute(&info)) retire(st.impact); }
+        }
+        st.last = time;
+    }
+}
+
+void drawEffects(const MidLevelRenderer::MLRState& state) {
+    gosFX::Effect::DrawInfo draw;
+    draw.m_clipper = theClipper;
+    draw.m_state = state;
+    draw.m_clippingFlags = 0x0;
+    for (auto& st : g_shotFx) {
+        if (st.muzzle) { draw.m_parentToWorld = &st.muzzleOrigin; st.muzzle->Draw(&draw); }
+        if (st.impact) { draw.m_parentToWorld = &st.impactOrigin; st.impact->Draw(&draw); }
+    }
+}
+}  // namespace
+
+bool initEffects() {
+    if (g_effectsReady) return true;
+    Stuff::InitializeClasses();
+    MidLevelRenderer::InitializeClasses(8192 * 4, 8192, 0, 0, true);
+    gosFX::InitializeClasses();
+    auto* pool = new MidLevelRenderer::TGAFilePool("data" PATH_SEPARATOR "tgl" PATH_SEPARATOR "128" PATH_SEPARATOR);
+    MidLevelRenderer::MLRTexturePool::Instance = new MidLevelRenderer::MLRTexturePool(pool);
+    theClipper = new MidLevelRenderer::MLRClipper(nullptr, new MidLevelRenderer::MLRSortByOrder(MidLevelRenderer::MLRTexturePool::Instance));
+    gosFX::EffectLibrary::Instance = new gosFX::EffectLibrary();
+    FullPathFileName effectsName;
+    effectsName.init(effectsPath, "mc2.fx", "");
+    File effectFile;
+    if (effectFile.open(effectsName) != NO_ERR) { std::fprintf(stderr, "toy_fx: mc2.fx not found\n"); return false; }
+    static std::vector<unsigned char> effectsData;
+    effectsData.resize(size_t(effectFile.fileSize()));
+    effectFile.read(effectsData.data(), long(effectsData.size()));
+    effectFile.close();
+    InstallEffectStream(effectsData.data(), effectsData.size());
+    gosFX::EffectLibrary::Instance->Load(effectStream);
+    mc2fxdefs::EffectDefRegistry::instance().applyAll(mc2::particles::SpecLibrary::Instance());
+    gosFX::LightManager::Instance = new gosFX::LightManager();
+    g_weaponEffects.init("Effects");
+    weaponEffects = &g_weaponEffects;
+    useNonWeaponEffects = true;   // the game's graphics option "extra effects": muzzle flashes and miss effects are gated on it
+    g_effectsReady = true;
+    std::printf("toy_fx effects ready: library specs, effects.csv rows loaded\\n");
+    return true;
+}
+
+void drawFrame(const std::vector<Shot>& shots, float time, const EffectView* view) {
     mc2::render_view::RenderList list;
+    const bool effects = view && g_effectsReady && view->cameraOrigin && view->cameraToClip;
+    MidLevelRenderer::MLRState mlrState;
+    mlrState.SetBackFaceOn();
+    mlrState.SetDitherOn();
+    mlrState.SetTextureCorrectionOn();
+    mlrState.SetZBufferCompareOn();
+    mlrState.SetZBufferWriteOn();
+    mlrState.SetFilterMode(MidLevelRenderer::MLRState::BiLinearFilterMode);
+    if (effects) {   // gamecam's order: clipper starts the frame, effects deposit into it, the GPU particle batcher resolves and flushes
+        stepEffects(shots, time);
+        float z = 1.0f;
+        Stuff::RGBAColor fog;
+        fog.red = float((view->fogColor >> 16) & 0xff); fog.green = float((view->fogColor >> 8) & 0xff); fog.blue = float(view->fogColor & 0xff);
+        MidLevelRenderer::PerspectiveMode = true;
+        theClipper->StartDraw(*view->cameraOrigin, *view->cameraToClip, fog, &fog, mlrState, &z);
+        drawEffects(mlrState);
+        const float right[3] = {view->right.x, view->right.y, view->right.z}, up[3] = {view->up.x, view->up.y, view->up.z};
+        gos_SetActiveCamera(right, up);
+        mc2::particles::Batcher::Instance().ResolveTextures();
+        mc2::particles::Batcher::Instance().Flush();
+    }
     gos_vfx_native_batch_begin();   // gamecam's order: the frame batch opens, beams queue, the deferred tube flush appends, the batch closes into one pass
+    if (effects) {
+        mc2::fx::FrameView fxView;
+        if (view->worldToClip) std::copy_n(view->worldToClip, 16, &fxView.world_to_clip[0][0]);
+        fxView.right = view->right; fxView.up = view->up; fxView.width = view->width; fxView.height = view->height;
+        mc2::particles::Batcher::Instance().FlushNative(fxView);
+    }
     for (const auto& s : shots) {
         // The beam is on for its duration at the top of each period, as a fired weapon is.
         const float phase = std::fmod(time, s.period);
@@ -141,7 +307,14 @@ void drawFrame(const std::vector<Shot>& shots, float time) {
         WeaponBolt::drawPacket(packet, list);
     }
     gos_tube_ribbon_flush_deferred();
+    if (effects) gos_vfx_mesh_flush_deferred();
     gos_vfx_native_batch_end();
+    if (effects) {   // the deferred MLR geometry (flare cards, spark sprites) hits the draw path here, as gamecam's RenderNow does
+        gos_ClearActiveCamera();
+        gos_SetRenderState(gos_State_IsHUD, 1);
+        theClipper->RenderNow();
+        gos_SetRenderState(gos_State_IsHUD, 0);
+    }
 }
 
 bool setTuning(const std::string& key, float v) {
