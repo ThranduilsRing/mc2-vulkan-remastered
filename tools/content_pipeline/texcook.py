@@ -324,6 +324,8 @@ def cook_ktx2_levels(levels: list[np.ndarray], vk_format: int, texconv_format: s
 
 
 def texture_tool_version(compress=True):
+    if compress and not TEXCONV.is_file():
+        raise RuntimeError(f"texconv not found at {TEXCONV} (set MC2_TEXCONV to the path of texconv.exe, from github.com/microsoft/DirectXTex/releases)")
     return provenance.tool_version(__file__, Path(__file__).with_name("package.py"),
                                    provenance.__file__, *([TEXCONV] if compress else []))
 
