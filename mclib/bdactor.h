@@ -402,6 +402,12 @@ class BldgAppearance : public ObjectAppearance
 		// can pre-filter at submit time (don't bake a recipe for an animated
 		// or actively-fx'd building — it would never enter the static path).
 		bool isStaticEligible() const;
+		bool isStaticEligibleInState(long animationState) const;
+		// Re-run the light bake on the next update() while keeping the static registration and its baked shadow.
+		void requestLightRebake();
+		// The registry's instance word carries the baked row's I; republish it after any bake of a registered recipe.
+		void publishStaticLightTint();
+		bool lightRebakeRequested = false;
 		void recordStaticUpdateReason() const;
 		// Task 5 (Track B): mission-load bulk registration overrides.
 		virtual void registerStatic()              override;
