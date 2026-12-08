@@ -154,19 +154,104 @@ constexpr float kValleySoftTop = 60.0f;       // density ramp under the top (wu)
 
 // std140 POD of shaders/vulkan/include/fog_froxel.glsl FroxelParams.
 constexpr uint32_t kMaxShaftLights = 32;
+// Per listed shaft light, computed once per frame instead of once per pixel (volumetric_fog.frag lampInScatter reads it).
+struct ShaftCone {
+    float aimEdge[4];   // xyz aim (quantised octahedral aim plus residual), w cos of the cone half angle
+    float lens[4];      // x core angle, y lens back distance (virtual apex behind the lamp), zw unused
+    float rect[4];      // NDC bounds (minx, miny, maxx, maxy) of the lit cone; a pixel outside it takes no sample from this lamp
+};
+static_assert(sizeof(ShaftCone) == 48, "ShaftCone std140 stride drifted");
 struct FroxelParams {
     float invViewProj[16];
     int32_t grid[4];
     float medium[4];
     int32_t shaft[4];                      // x = lights in shaftLights
     uint32_t shaftLights[kMaxShaftLights];  // uvec4[8]
+    ShaftCone cone[kMaxShaftLights];       // per listed light, same order as shaftLights
 };
-static_assert(sizeof(FroxelParams) == 240, "FroxelParams std140 offsets drifted");
+static_assert(sizeof(FroxelParams) == 240 + 48 * kMaxShaftLights, "FroxelParams std140 offsets drifted");
 constexpr VkExtent3D kFroxelExtent{96, 54, 25};
 
 // The coned pool lights whose reach meets the view, nearest first: the composite integrates each one along every
 // pixel's ray, so the list is culled here to the four side planes of the frustum (column-major viewProj, world MC2
 // frame) and capped. Omni lights have no beam and are left to the receivers.
+// lpa_acos01 (light_pool_attenuation.hglsl), same polynomial.
+float acos01(float x) {
+    x = std::clamp(x, 0.0f, 1.0f);
+    return std::sqrt(1.0f - x) * (1.5707288f + x * (-0.2121144f + x * (0.0742610f - 0.0187293f * x)));
+}
+
+// The per-lamp constants of lampInScatter (the cone, its lens-fill apex) and the NDC rectangle that bounds the lit
+// region: the cone from its virtual apex out to the lamp's reach, projected. A lamp or point behind the camera plane
+// falls back to the whole screen.
+void buildShaftCone(const gos_terrain_lighting::GpuTerrainLight& L, const float viewProj[16], ShaftCone& out) {
+    const uint32_t packed = L.lightType;
+    const float reach = L.farDistance;
+    // lpa_spotAimFine
+    const uint32_t n = static_cast<uint32_t>(L._pad1 * 4194304.0f + 0.5f);
+    const float rx = static_cast<float>(n >> 10) * (1.0f / 1023.0f) - 0.5f;
+    const float ry = static_cast<float>(n & 1023u) * (1.0f / 1023.0f) - 0.5f;
+    const float qx = (static_cast<float>((packed >> 8) & 255u) + rx) * (2.0f / 255.0f) - 1.0f;
+    const float qy = (static_cast<float>((packed >> 16) & 255u) + ry) * (2.0f / 255.0f) - 1.0f;
+    float v[3] = {qx, qy, 1.0f - std::fabs(qx) - std::fabs(qy)};
+    if (v[2] < 0.0f) {
+        const float ox = (1.0f - std::fabs(v[1])) * (v[0] >= 0.0f ? 1.0f : -1.0f);
+        const float oy = (1.0f - std::fabs(v[0])) * (v[1] >= 0.0f ? 1.0f : -1.0f);
+        v[0] = ox; v[1] = oy;
+    }
+    const float vl = std::sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]);
+    const float aim[3] = {v[0] / vl, v[1] / vl, v[2] / vl};
+    const float packedCos = static_cast<float>(packed >> 24) / 255.0f;
+    const bool mechLamp = (packed & 8u) != 0u;
+    float coreAngle = 0.0f, edge, lensBack = 0.0f;
+    if (mechLamp) {
+        edge = 1.0f + (packedCos - 1.0f) * 0.42f;
+    } else {
+        const float deg = 0.017453292519943295f;
+        const float outer = acos01(packedCos);
+        coreAngle = std::clamp((outer - 12.0f * deg) * 0.5f, 4.0f * deg, 24.0f * deg) * 1.3f;   // kBeamWiden
+        const float k = std::max(std::tan(coreAngle) - 5.6f / reach, 0.02f);                      // kLensRadius
+        lensBack = 5.6f / k;
+        coreAngle = std::atan(k);
+        edge = std::cos(coreAngle * 2.0f);
+    }
+    for (int i = 0; i < 3; ++i) out.aimEdge[i] = aim[i];
+    out.aimEdge[3] = edge;
+    out.lens[0] = coreAngle; out.lens[1] = lensBack; out.lens[2] = 0.0f; out.lens[3] = 0.0f;
+    out.rect[0] = -1.0f; out.rect[1] = -1.0f; out.rect[2] = 1.0f; out.rect[3] = 1.0f;
+    if (edge < 0.17f || reach <= 0.0f) return;   // half angle past 80 degrees: no useful bound
+    const float half = std::acos(std::min(edge, 1.0f));
+    const float aMax = lensBack + reach;          // every lit point is within reach of the lamp
+    const float radius = aMax * std::tan(half);
+    // Basis perpendicular to the aim.
+    float up[3] = {0.0f, 0.0f, 1.0f};
+    if (std::fabs(aim[2]) >= 0.9f) { up[0] = 1.0f; up[1] = 0.0f; up[2] = 0.0f; }
+    float t1[3] = {aim[1] * up[2] - aim[2] * up[1], aim[2] * up[0] - aim[0] * up[2], aim[0] * up[1] - aim[1] * up[0]};
+    const float t1l = std::sqrt(t1[0] * t1[0] + t1[1] * t1[1] + t1[2] * t1[2]);
+    for (float& c : t1) c /= t1l;
+    const float t2[3] = {aim[1] * t1[2] - aim[2] * t1[1], aim[2] * t1[0] - aim[0] * t1[2], aim[0] * t1[1] - aim[1] * t1[0]};
+    const float apex[3] = {L.position[0] - aim[0] * lensBack, L.position[1] - aim[1] * lensBack, L.position[2] - aim[2] * lensBack};
+    float pts[5][3];
+    for (int i = 0; i < 3; ++i) pts[0][i] = apex[i];
+    for (int c = 0; c < 4; ++c) {
+        const float s1 = (c & 1) ? radius : -radius, s2 = (c & 2) ? radius : -radius;
+        for (int i = 0; i < 3; ++i) pts[1 + c][i] = apex[i] + aim[i] * aMax + t1[i] * s1 + t2[i] * s2;
+    }
+    float lo[2] = {1e30f, 1e30f}, hi[2] = {-1e30f, -1e30f};
+    for (const auto& p : pts) {
+        float clip[4];
+        for (int r = 0; r < 4; ++r)
+            clip[r] = viewProj[0 * 4 + r] * p[0] + viewProj[1 * 4 + r] * p[1] + viewProj[2 * 4 + r] * p[2] + viewProj[3 * 4 + r];
+        if (clip[3] < 1e-3f) return;   // crosses the camera plane: whole screen
+        for (int a = 0; a < 2; ++a) {
+            const float nd = clip[a] / clip[3];
+            lo[a] = std::min(lo[a], nd); hi[a] = std::max(hi[a], nd);
+        }
+    }
+    const float pad = 0.02f;
+    out.rect[0] = lo[0] - pad; out.rect[1] = lo[1] - pad; out.rect[2] = hi[0] + pad; out.rect[3] = hi[1] + pad;
+}
+
 uint32_t pickShaftLights(const float viewProj[16], const float eye[3], uint32_t out[kMaxShaftLights]) {
     uint32_t count = 0;
     const auto* pool = gos_terrain_lighting::GetLightPoolCpu(&count);
@@ -895,6 +980,12 @@ bool gosPostProcess::runVkPostFogNative()
         const float eyeW = iv[11] + iv[15];
         const float eye[3] = {(iv[8] + iv[12]) / eyeW, (iv[9] + iv[13]) / eyeW, (iv[10] + iv[14]) / eyeW};
         froxel.shaft[0] = static_cast<int32_t>(pickShaftLights(viewProj_, eye, froxel.shaftLights));
+        {
+            uint32_t poolCount = 0;
+            const auto* pool = gos_terrain_lighting::GetLightPoolCpu(&poolCount);
+            for (int32_t k = 0; pool && k < froxel.shaft[0]; ++k)
+                if (froxel.shaftLights[k] < poolCount) buildShaftCone(pool[froxel.shaftLights[k]], viewProj_, froxel.cone[k]);
+        }
         if (void* mapped = frame.froxelUbo.map()) {
             std::memcpy(mapped, &froxel, sizeof(froxel));
             frame.froxelUbo.unmap();
