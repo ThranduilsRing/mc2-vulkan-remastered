@@ -603,7 +603,7 @@ void main() {
         // uT.vegetationEnabled carries the vegetation switch (see vulkan_terrain_island_run.cpp): the mottle is vegetation, off with it.
         float wMottle = (uT.vegetationEnabled != 0 ? 1.0 : 0.0) * clamp(natural, 0.0, 1.0) * (1.0 - materialSnow) * (1.0 - F3pc) * slopeClean;
         float coastDry = 0.0;
-        if (TS_shorelineOn != 0) {
+        if (TS_shorelineOn != 0 && kPlanarReflection == 0) {
             float aboveW = v_worldPos.z - uT.shorelineWaterElev;
             float nzm = clamp(abs(baseNormal.z), 0.0, 0.9995);
             float horiz = max(aboveW, 0.0) * (nzm / max(sqrt(max(1.0 - nzm * nzm, 1e-6)), 0.03));
@@ -822,7 +822,7 @@ void main() {
         // TERRAIN-SHORELINE-V3/V4 (terrain_lod_chunk.frag, after the edge feather): wet and foam bands measured as the
         // HORIZONTAL run from the waterline through the macro slope, with static fbm jitter on the run, a fade-in over the
         // first 1.5 wu above the water, the optional mask modulator, a 12-20 deg slope guard and a beach affinity term.
-        if (TS_shorelineOn != 0) {
+        if (TS_shorelineOn != 0 && kPlanarReflection == 0) {
             float aboveWater = v_worldPos.z - uT.shorelineWaterElev;
             vec3  macroN     = baseNormal;
             float nzc        = clamp(abs(macroN.z), 0.0, 0.9995);
