@@ -141,8 +141,7 @@ protected:
 
 		static DWORD ForceGroupColors[11];
 
-		void drawBar( float barStatus );
-		void drawPilotPips( float pilotWounds );
+		void drawPilotPips( float pilotWounds, float healthFraction );   // the roster strip: mech bar + pilot pips
 		static void setIconVariables();
 
 

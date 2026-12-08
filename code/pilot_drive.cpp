@@ -34,14 +34,18 @@
 #include "../GameOS/gameos/gos_visual_capture.h"
 #include <imgui.h>
 #include <algorithm>
+#include <iterator>
 #include <string>
 #include <string_view>
 #include <vector>
 #include "terrobj.h"
+#include "terrain_dirty_queue.h"
 #include <chrono>
 
 extern float g_pilotJumpFlameScale;   // mclib/mech3d_render.cpp
 extern bool g_pilotLiftJumpCull;   // mclib/mech3d_render.cpp
+extern const void* g_pilotHiddenTrees[32];   // mclib/bdactor_render.cpp: the TreeAppearance pointers the draw skips this frame
+extern int g_pilotHiddenTreeCount;
 
 namespace mc2::pilot {
 static void logHuts();
@@ -108,6 +112,9 @@ struct Session {
 	float shoulderSide = 1.0f;                  // +1 right shoulder, -1 left (Z swaps)
 	int assistMode = 0;       // aim assist in force this tick: the option live, the journal row under replay
 	int assistJournaled = -1; // last mode written to the journal this recording (-1 = none yet)
+	int steerMode = 1;        // leg steering in force this tick: 0 Mouse, 1 Keys. The option live, the journal row under replay (Keys until a row says otherwise: recordings made before the option)
+	int steerJournaled = -1;  // last steering mode written to the journal this recording (-1 = none yet)
+	bool turnedLegs = false;  // the legs were commanded to turn this tick (the stock brake must not hold them still)
 	std::uint8_t prevFire = 0;
 	// Target lock: the part id of the locked enemy (0 = none), resolved to the object each sim tick, with its range and the keys edge-held for the sampler.
 	int lockId = 0;
@@ -120,6 +127,9 @@ struct Session {
 	LanceOrder lanceMode = LanceOrder::None;    // the last cockpit lance order, shown as the roster tag
 	long lanceSentTick = -1000;                 // follow: the tick the lance was last sent to the pilot, and where the pilot stood then
 	glm::vec3 lanceSentPos{0.0f};
+	long orderMsgTick = -1000;                  // the tick of the last lance order the pilot gave: the HUD confirms it for a few seconds
+	LanceOrder orderMsgOrder = LanceOrder::None;
+	int orderMsgSent = 0;                       // mechs that took it; -1 = refused (no reticle point / no lock)
 };
 Session g;
 
@@ -393,11 +403,11 @@ void issueLanceOrder(LanceOrder o, const Aim& aim, bool repeat) {
 	glm::vec3 centre = pp;
 	GameObjectPtr tgt = nullptr;
 	if (o == LanceOrder::Move) {
-		if (!aim.valid) { mc2::fmt::print_out("[PILOT v1] tick={} event=lance order=move refused (no reticle point)\n", g.tick); return; }
+		if (!aim.valid) { mc2::fmt::print_out("[PILOT v1] tick={} event=lance order=move refused (no reticle point)\n", g.tick); g.orderMsgTick = g.tick; g.orderMsgOrder = o; g.orderMsgSent = -1; return; }
 		centre = aim.point;
 	} else if (o == LanceOrder::Attack) {
 		tgt = g.lockTarget ? g.lockTarget : aim.target;
-		if (!tgt || tgt->isDestroyed()) { mc2::fmt::print_out("[PILOT v1] tick={} event=lance order=attack refused (no lock)\n", g.tick); return; }
+		if (!tgt || tgt->isDestroyed()) { mc2::fmt::print_out("[PILOT v1] tick={} event=lance order=attack refused (no lock)\n", g.tick); g.orderMsgTick = g.tick; g.orderMsgOrder = o; g.orderMsgSent = -1; return; }
 	}
 	int sent = 0;
 	for (int i = 0; i < n; ++i) {
@@ -429,6 +439,7 @@ void issueLanceOrder(LanceOrder o, const Aim& aim, bool repeat) {
 	}
 	if (!repeat || sent == 0) mc2::fmt::print_out("[PILOT v1] tick={} event=lance order={} mechs={} point={:.0f},{:.0f}\n", g.tick, lanceOrderTag(o), sent, centre.x, centre.y);
 	g.lanceSentTick = g.tick; g.lanceSentPos = pp;
+	if (!repeat) { g.orderMsgTick = g.tick; g.orderMsgOrder = o; g.orderMsgSent = sent; }
 }
 
 // ---- Damage icons ----
@@ -440,6 +451,7 @@ struct DollIcon {
 	BattleMech* mech = nullptr;
 };
 DollIcon s_ownIcon, s_tgtIcon;
+DollIcon s_rosterIcon[8];   // one private icon per roster row (the lancemates' stock mech icons)
 
 void dropIcon(DollIcon& d) {
 	if (d.icon) d.icon->detachUnit();   // the mech may already be gone: the icon must not look at it again
@@ -575,13 +587,15 @@ void drawRoster(ImDrawList* dl, const HudLayout& L, const BattleMech* me, float 
 		MechWarriorPtr pl = m->getPilot();
 		const bool ejected = pl && pl->hasEjected(), dead = m->isDestroyed(), down = m->isDisabled();
 		const ImU32 tc = (dead || ejected) ? IM_COL32(150, 90, 90, 230) : (m == me) ? IM_COL32(150, 255, 170, 245) : IM_COL32(220, 235, 225, 235);
-		dl->AddRectFilled(ImVec2(r.x - 6.0f * u, y - 1.0f * u), ImVec2(r.x + r.w, y + rowH - 3.0f * u), IM_COL32(0, 0, 0, 105));
+		dl->AddRectFilled(ImVec2(r.x - 6.0f * u, y - 1.0f * u), ImVec2(r.x + r.w + rowH, y + rowH - 3.0f * u), IM_COL32(0, 0, 0, 105));
+		const float iconH = rowH - 2.0f * u, iconW = iconH * (32.0f / 38.0f), tx = r.x + iconW + 4.0f * u;   // the stock mech icon (front view) leads each row
+		drawDoll(dl, {r.x - 4.0f * u, y, iconW, iconH}, iconFor(s_rosterIcon[row], m), false);
 		char buf[64];
 		std::snprintf(buf, sizeof buf, "%s%.10s", m == me ? "> " : "  ", m->getVariantName() ? m->getVariantName() : "MECH");
-		text(ImVec2(r.x, y), tc, buf);
+		text(ImVec2(tx, y), tc, buf);
 		std::snprintf(buf, sizeof buf, "%.14s", pl && pl->getName() ? pl->getName() : "");
-		text(ImVec2(r.x + 100.0f * u, y), tc, buf);
-		const float bx = r.x + 215.0f * u, bw = 60.0f * u;
+		text(ImVec2(tx + 100.0f * u, y), tc, buf);
+		const float bx = tx + 215.0f * u, bw = 60.0f * u;
 		dl->AddRectFilled(ImVec2(bx, y + 4.0f * u), ImVec2(bx + bw, y + rowH - 7.0f * u), IM_COL32(0, 0, 0, 170));
 		dl->AddRectFilled(ImVec2(bx, y + 4.0f * u), ImVec2(bx + bw * hf, y + rowH - 7.0f * u), hf > 0.6f ? IM_COL32(90, 215, 120, 230) : hf > 0.3f ? IM_COL32(240, 170, 50, 230) : IM_COL32(235, 55, 45, 230));
 		const char* st = dead ? "DEAD" : ejected ? "EJECTED" : down ? "DOWN" : (m != me && g.lanceMode != LanceOrder::None) ? lanceOrderTag(g.lanceMode) : "";
@@ -597,12 +611,31 @@ float actualMps(BattleMech* m, float dt);
 int forcedSection() { return g.section; }
 bool enabled() { return mc2::gate::get<"MC2_PILOT_MODE">() || mc2::options::current().pilotMode; }
 bool isPossessed(const BattleMech* m) { return m && m == g.mech; }
-bool holdsBrake(const BattleMech* m) { return !isPossessed(m) || g.blocked || (g.state.throttle == 0.0f && g.cur.held.turn == 0.0f); }   // no path steps: the stock brake would pull a walking pilot mech back to stand every tick
+bool holdsBrake(const BattleMech* m) { return !isPossessed(m) || g.blocked || (g.state.throttle == 0.0f && g.cur.held.turn == 0.0f && !g.turnedLegs); }   // no path steps: the stock brake would pull a walking pilot mech back to stand every tick
 static bool s_menuOpen = false;
 void setMenuOpen(bool open) { s_menuOpen = open; }
 bool menuOpen() { return s_menuOpen; }
+// Trace only: where the pointer is in the menu / confirm dialog and which button it is over (the scripted-click proof reads these).
+void noteMenuPointer(std::string_view what, float mx, float my, int hit, float x0, float y0, float x1, float y1) {
+	static int s_lastHit = -99, s_lastBx = -1, s_lastBy = -1;
+	const int bx = static_cast<int>(mx) / 8, by = static_cast<int>(my) / 8;
+	if (hit == s_lastHit && bx == s_lastBx && by == s_lastBy) return;
+	s_lastHit = hit; s_lastBx = bx; s_lastBy = by;
+	mc2::fmt::print_out("[PILOT v1] tick={} event=menu_pointer what={} x={:.0f} y={:.0f} hit={} rect={:.0f},{:.0f},{:.0f},{:.0f}\n", g.tick, what, mx, my, hit, x0, y0, x1, y1);
+}
 bool commandKeyPasses(bool isEscape) { return commandKeyPassesInPilotView(g.view == View::Tactical || !g.mech, s_menuOpen, isEscape); }
 bool hidesGui() { return pilotOwnsScreen(g.mech != nullptr, g.view != View::Tactical && enabled(), s_menuOpen); }
+static bool g_foliageFadeOn = true;
+void setFoliageFade(bool on) { g_foliageFadeOn = on; }
+void noteBolt(const GameObject* owner, float mx, float my, float mz, float tx, float ty, float tz) {
+	if (!g.mech || owner != static_cast<const GameObject*>(g.mech)) return;
+	const float w = worldUnitsPerMeter;
+	const glm::vec3 mp = g.mech->getPosition();
+	const glm::vec3 end(tx, ty, tz);
+	mc2::fmt::print_out("[PILOT v1] tick={} event=bolt muzzle_m={:.1f},{:.1f},{:.1f} end_m={:.1f},{:.1f},{:.1f} aim_m={:.1f},{:.1f},{:.1f} end_vs_aim_m={:.2f} pitch={:.1f}\n", g.tick,
+		(mx - mp.x) / w, (my - mp.y) / w, (mz - mp.z) / w, (tx - mp.x) / w, (ty - mp.y) / w, (tz - mp.z) / w,
+		(g.aimPoint.x - mp.x) / w, (g.aimPoint.y - mp.y) / w, (g.aimPoint.z - mp.z) / w, glm::length(end - g.aimPoint) / w, g.state.aimPitchDeg);
+}
 void noteStockMouseDropped() { static long s_n = 0; mc2::fmt::print_out("[PILOT v1] event=stock_mouse_dropped n={} tick={}\n", ++s_n, g.tick); }
 bool stockMouseReaches() { return stockMouseReachesGui(hidesGui()); }
 bool possessing() { return g.mech && enabled(); }
@@ -625,7 +658,7 @@ void validateSession() {
 	if (!stale) return;
 	mc2::fmt::print_out("[PILOT v1] tick={} event=session_reset\n", g.tick);
 	const long keepTick = g.tick;
-	dropIcon(s_ownIcon); dropIcon(s_tgtIcon);
+	dropIcon(s_ownIcon); dropIcon(s_tgtIcon); for (DollIcon& ri : s_rosterIcon) dropIcon(ri);
 	g = Session{};
 	g.tick = keepTick;
 }
@@ -764,7 +797,7 @@ void releaseWhenDisabled() {
 	if (g.mech->getPilot()) g.mech->getPilot()->orderStop(false, true);
 	g.mech->setDrawBars(true); g.mech->setDrawBrackets(true); g.mech->setDrawText(true);
 	mc2::fmt::print_out("[PILOT v1] tick={} event=release reason=option_off\n", g.tick);
-	dropIcon(s_ownIcon); dropIcon(s_tgtIcon);
+	dropIcon(s_ownIcon); dropIcon(s_tgtIcon); for (DollIcon& ri : s_rosterIcon) dropIcon(ri);
 	g = Session{};
 }
 
@@ -782,12 +815,16 @@ void simTickBegin() {
 			g.assistMode = clampAimAssist(mc2::options::current().pilotAimAssist);
 			if (!mc2::replay::active()) g.assistJournaled = -1;
 			else if (g.assistJournaled != g.assistMode) { t.assist = g.assistMode + 1; g.assistJournaled = g.assistMode; }
+			g.steerMode = std::clamp(mc2::options::current().pilotSteering, 0, 1);
+			if (!mc2::replay::active()) g.steerJournaled = -1;
+			else if (g.steerJournaled != g.steerMode) { t.steer = g.steerMode + 1; g.steerJournaled = g.steerMode; }
 		}
 		if (mc2::replay::playing()) {
 			const auto row = mc2::replay::pilotPlayback(static_cast<std::uint64_t>(g.tick));
 			t = (row ? decodeTick(*row) : std::optional<TickInput>(TickInput{})).value_or(TickInput{});
 		} else if (mc2::replay::active() && !isIdle(t)) mc2::replay::journalPilot(static_cast<std::uint64_t>(g.tick), encodeTick(t));
 		g.cur = t;
+		if (t.steer) { g.steerMode = std::clamp(t.steer - 1, 0, 1); mc2::fmt::print_out("[PILOT v1] tick={} event=steer mode={}\n", g.tick, g.steerMode); }
 		if (t.assist) { g.assistMode = clampAimAssist(t.assist - 1); mc2::fmt::print_out("[PILOT v1] tick={} event=assist mode={}\n", g.tick, g.assistMode); }
 		g.jumpPending = t.held.jump && !g.prevJump;   // a press, not a hold: one hop per press
 		g.prevJump = t.held.jump;
@@ -1065,6 +1102,7 @@ DriveOut driveStep(float turnRate, float torsoLimit, float torsoRate, float tors
 	in.centerTorso = (g.cur.wops & kOpCenterTorso) != 0;
 	if (const int step = throttleStepOf(g.cur.wops); step >= 0) in.setThrottle = throttleForStep(step);
 	if (g.view == View::Tactical) { in = Input{}; in.fullStop = true; }   // the tactical camera owns the keyboard: the mech holds a full stop
+	in.steerByMouse = g.steerMode == 0 && g.view != View::Tactical;
 	in.mouseX = clamp01(-g.cur.mouseAccX * kMouseTwistGain);
 	g.pitchNorm = clamp01(g.pitchNorm - g.cur.mouseAccY * kMousePitchGain);
 	in.mouseY = g.pitchNorm;
@@ -1084,6 +1122,7 @@ DriveOut driveStep(float turnRate, float torsoLimit, float torsoRate, float tors
 	}
 	const Output o = step(g.state, in, c, dt);
 	g.lastGesture = o.gesture;
+	g.turnedLegs = o.rotate != 0.0f;
 	const int goal = gestureFor(o.gesture, g.blocked);
 	const int send = goal;   // re-issued every tick: the brake (mech_update.cpp) was what dropped the gait to stand, see holdsBrake
 	g.sentGoal = goal;
@@ -1110,6 +1149,7 @@ static void treeBoundsM(TerrainObject* o, float& top, float& radius) {
 	const float reach = std::max({std::fabs(lo.x), std::fabs(hi.x), std::fabs(lo.z), std::fabs(hi.z)});
 	const float centreOff = std::max(std::fabs(c.x), std::fabs(c.z));
 	radius = reach + centreOff;
+	top /= worldUnitsPerMeter; radius /= worldUnitsPerMeter;   // the shape box is in world units
 }
 
 // What the chase eye must not enter within reach of the anchor (metres): a building as an upright cylinder of its extent up to its top
@@ -1155,6 +1195,48 @@ static std::vector<camera::Blocker> chaseBlockers(camera::Vec3 anchor, float wup
 	return bs;
 }
 
+// Foliage fade (pilot views only): a tree whose crown holds the eye or lies on the eye-to-mech line is not drawn, so the mech stays visible in or under foliage.
+// The static-world residency would keep drawing a settled tree, so every tree that enters or leaves the hidden set is re-marked dirty (it is visited again).
+static void updateFoliageFade(bool active, camera::Vec3 eyeM, camera::Vec3 targetM, float wupm) {
+	static std::vector<long> s_hiddenHandles;
+	std::vector<long> now;
+	const void* ptrs[32];
+	int n = 0;
+	if (active && g_foliageFadeOn && ObjectManager) {
+		for (long i = 0, cnt = ObjectManager->getNumTerrainObjects(); i < cnt && n < 32; ++i) {
+			TerrainObject* o = ObjectManager->getTerrainObject(i);
+			if (!o || o->isDestroyed()) continue;
+			const ObjectClass cls = o->getObjectClass();
+			if (cls != TREE && cls != TREEBUILDING) continue;
+			const glm::vec3 p = o->getPosition();
+			const float px = p.x / wupm, py = p.y / wupm;
+			const float abx = targetM.x - eyeM.x, aby = targetM.y - eyeM.y, ab2 = abx * abx + aby * aby;   // cheap reject: xy distance to the line's segment
+			const float t = ab2 > 1e-4f ? std::clamp(((px - eyeM.x) * abx + (py - eyeM.y) * aby) / ab2, 0.0f, 1.0f) : 0.0f;
+			const float dx = px - (eyeM.x + t * abx), dy = py - (eyeM.y + t * aby);
+			if (dx * dx + dy * dy > 30.0f * 30.0f) continue;
+			float top = 0.0f, radius = 0.0f;
+			treeBoundsM(o, top, radius);
+			if (top <= 0.0f || radius <= 0.0f) continue;
+			const camera::Crown crown{{px, py, p.z / wupm}, radius, p.z / wupm + 0.3f * top, p.z / wupm + top};
+			if (!camera::segmentTouchesCrown(eyeM, targetM, crown, 1.0f)) continue;
+			now.push_back(o->getHandle());
+			TreeAppearance* ta = dynamic_cast<TreeAppearance*>(o->getAppearance());
+			if (!ta) continue;
+			ptrs[n++] = ta;
+		}
+	}
+	std::sort(now.begin(), now.end());
+	if (now != s_hiddenHandles) {
+		std::vector<long> diff;
+		std::set_symmetric_difference(now.begin(), now.end(), s_hiddenHandles.begin(), s_hiddenHandles.end(), std::back_inserter(diff));
+		for (long h : diff) mc2::terrainDirtyQueue().mark(h);
+		mc2::fmt::print_out("[PILOTCAM v1] foliage hidden={} (was {}) eye={:.1f},{:.1f},{:.1f}\n", now.size(), s_hiddenHandles.size(), eyeM.x, eyeM.y, eyeM.z);
+		s_hiddenHandles = now;
+	}
+	for (int i = 0; i < n; ++i) g_pilotHiddenTrees[i] = ptrs[i];
+	g_pilotHiddenTreeCount = n;
+}
+
 void updateCamera(GameCamera& cam) {
 	validateSession();
 	gos::visual_capture::gameOwnsCamera = g.mech && g.view != View::Tactical;
@@ -1168,7 +1250,7 @@ void updateCamera(GameCamera& cam) {
 		else if (!want && s_widened) { Camera::MIN_PERSPECTIVE = s_stockMinPersp; s_widened = false; }
 	}
 	if (g.recenter && (!g.mech || g.view == View::Tactical)) { cam.setPosition(g.recenterPos, false); g.recenter = false; }   // back to the tactical view over the mech
-	if (!g.mech || g.view == View::Tactical) return;
+	if (!g.mech || g.view == View::Tactical) { updateFoliageFade(false, {}, {}, 1.0f); return; }
 	const float wupm = worldUnitsPerMeter;
 	// The engine's perspective camera sits `range` (cameraAltitude) from its focus point along the
 	// view axis, `projectionAngle` below horizontal; the focus height is the terrain at the focus xy.
@@ -1246,6 +1328,12 @@ void updateCamera(GameCamera& cam) {
 	cam.setPosition(focus, false);
 	if (pin) cam.overrideFocusZ(pinZ);
 	cam.setRotation(rot);
+	{
+		const glm::vec3 eyeW = g.view == View::Chase ? g.camEye : cockpitEye(g.mech);
+		const camera::Vec3 eyeM{eyeW.x / wupm, eyeW.y / wupm, eyeW.z / wupm};
+		const camera::Vec3 mechM{mp.x / wupm, mp.y / wupm, mp.z / wupm + 6.0f};
+		updateFoliageFade(true, eyeM, g.view == View::Chase ? mechM : eyeM, wupm);
+	}
 	cam.freezeScriptedCameraForCapture();
 	{   // per-frame camera trace for the smoothness proof; pose fields: the tick's own heading/twist against the presented (drawn) ones
 		static long s_frame = 0;
@@ -1415,6 +1503,18 @@ void drawHud(GameTacMap* radarSource) {
 		HudLayout Lc = L; Lc.compass.x += org.x; Lc.compass.y += org.y;
 		drawCompass(dl, Lc, g.mech, torsoHeading(g.mech), g.lockTarget, fs, shadow);
 		drawTargetPanel(dl, Lp, shown, g.lockTarget ? g.lockMeters : g.aimMeters, g.lockTarget != nullptr, fs, shadow);
+		if (g.tick - g.orderMsgTick < 90 && g.orderMsgOrder != LanceOrder::None) {   // the lance order just given, confirmed for 3 s under the compass
+			char msg[96];
+			const char* what = g.orderMsgOrder == LanceOrder::Follow ? "FOLLOW ME" : g.orderMsgOrder == LanceOrder::Move ? "MOVE TO RETICLE" : g.orderMsgOrder == LanceOrder::Attack ? "ATTACK MY LOCK" : "HOLD POSITION";
+			if (g.orderMsgSent < 0) std::snprintf(msg, sizeof msg, "LANCE: %s - REFUSED (%s)", what, g.orderMsgOrder == LanceOrder::Attack ? "no lock" : "no reticle point");
+			else std::snprintf(msg, sizeof msg, "LANCE: %s  (%d mech%s)", what, g.orderMsgSent, g.orderMsgSent == 1 ? "" : "s");
+			const float mfs = fs * 1.15f;
+			const ImVec2 sz = ImGui::GetFont()->CalcTextSizeA(mfs, 1e9f, 0.0f, msg);
+			const ImVec2 p(Lc.compass.x + (Lc.compass.w - sz.x) * 0.5f, Lc.compass.y + Lc.compass.h + 8.0f * u);
+			dl->AddRectFilled(ImVec2(p.x - 8.0f * u, p.y - 3.0f * u), ImVec2(p.x + sz.x + 8.0f * u, p.y + sz.y + 3.0f * u), IM_COL32(0, 0, 0, 140));
+			dl->AddText(ImGui::GetFont(), mfs, ImVec2(p.x + 1, p.y + 1), shadow, msg);
+			dl->AddText(ImGui::GetFont(), mfs, p, g.orderMsgSent < 0 ? IM_COL32(255, 130, 100, 245) : IM_COL32(150, 255, 170, 245), msg);
+		}
 	}
 	if (g.aimTarget && g.aimTarget != g.lockTarget) bracketOf(g.aimTarget, IM_COL32(255, 200, 60, 240), "", g.aimMeters);
 	else if (g.aimTarget) {
@@ -1523,7 +1623,7 @@ void drawHud(GameTacMap* radarSource) {
 	if (full) {
 		const bool jets = g.mech->canJump();
 		const char* lines[24]; int n = 0;
-		lines[n++] = "W / S   throttle";       lines[n++] = "A / D   turn legs";      lines[n++] = "Mouse   aim, twist";
+		lines[n++] = "W / S   throttle";       lines[n++] = g.steerMode == 0 ? "A / D   lean legs off aim" : "A / D   turn legs";      lines[n++] = "Mouse   aim, twist";
 		lines[n++] = "Q / E   twist torso";    lines[n++] = "C   centre torso";       lines[n++] = "X   full stop";
 		lines[n++] = "Num 0-9   set throttle"; lines[n++] = "T R Y U   lock target";  lines[n++] = "LMB RMB MMB G   groups";
 		lines[n++] = "[ ]   pick weapon";      lines[n++] = "1-4   in/out of group"; lines[n++] = "F   alpha strike";

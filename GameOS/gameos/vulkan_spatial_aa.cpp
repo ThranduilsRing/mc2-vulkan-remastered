@@ -76,6 +76,8 @@ struct SpatialAA::Impl {
     OwnedPipelineLayout computeLayout;
     VkDescriptorSet computeSet = VK_NULL_HANDLE;
     graph::Plan graphPlan;
+    graph::Plan graphPlanDirect;   // the composite writes image 1 itself, so there is no pass-0 copy
+    bool directPending = false;
     std::vector<graph::Binding> graphBindings;
 
     Texture& graphTexture(unsigned id) { return transientSlots[graphPlan.lifetimes[id].slot]; }
@@ -92,9 +94,10 @@ struct SpatialAA::Impl {
         const auto key = [&](uint32_t usage, uint32_t flags) {
             return std::array<uint32_t, 6>{w, h, static_cast<uint32_t>(presentFmt), VK_SAMPLE_COUNT_1_BIT, usage, flags};
         };
+        const State colorWrite = color;
         std::vector<Image> images{
             {{}, true, color},
-            {key(VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT, VK_IMAGE_CREATE_MUTABLE_FORMAT_BIT)},
+            {key(VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT, VK_IMAGE_CREATE_MUTABLE_FORMAT_BIT)},
             {key(VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT, 0)},
             {key(VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT, 0)},
             {{}, true, sampledState}, {{}, true, sampledState}};
@@ -104,6 +107,14 @@ struct SpatialAA::Impl {
             {{{2, sampledState}, {4, sampledState}, {5, sampledState}, {3, color}}},
             {{{1, sampledState}, {3, sampledState}, {0, color}}}});
         if (!graphPlan.valid) return false;
+        {
+            graphPlanDirect = compile(images, {
+                {{{1, colorWrite}}},
+                {{{1, sampledState}, {2, color}}},
+                {{{2, sampledState}, {4, sampledState}, {5, sampledState}, {3, color}}},
+                {{{1, sampledState}, {3, sampledState}, {0, color}}}});
+            if (graphPlanDirect.valid && graphPlanDirect.slots != graphPlan.slots) graphPlanDirect.valid = false;
+        }
         transientSlots.resize(graphPlan.slots);
         for (unsigned i = 1; i <= 3; ++i) {
             auto& texture = graphTexture(i);
@@ -196,7 +207,7 @@ struct SpatialAA::Impl {
         VkImageView targets[] = {smaa ? graphTexture(2).view.get() : output.view.get(),
                                 smaa ? graphTexture(3).view.get() : VK_NULL_HANDLE, output.view.get()};
         // loadSpv registers every AA module with infra::shader for reload and breadcrumbs.
-        OwnedShaderModule vs(dev, vk_island_util::loadSpv(dev, vk_island_util::spvDir() + "postprocess.vert.spv", nullptr));
+        OwnedShaderModule vs(dev, vk_island_util::loadSpv(dev, vk_island_util::spvDir() + "fullscreen_tri.vert.spv", nullptr));
         if (!vs) return false;
         for (uint32_t i = 0; i < (smaa ? 3u : 1u); ++i) {
             VkFramebufferCreateInfo fi{VK_STRUCTURE_TYPE_FRAMEBUFFER_CREATE_INFO};
@@ -319,8 +330,10 @@ struct SpatialAA::Impl {
             uploadLookup(cb, search, SEARCHTEX_WIDTH, SEARCHTEX_HEIGHT, AREATEX_SIZE);
             lookupPending = true;
         }
-        for (unsigned p = 0; p < graphPlan.barriers.size(); ++p) {
-            graph::recordBarriers(cb, graphPlan, p, graphBindings);
+        const bool direct = directPending;   // pass 0 (barrier + copy) already happened as beginDirect() + the composite pass
+        directPending = false;
+        for (unsigned p = direct ? 1u : 0u; p < graphPlan.barriers.size(); ++p) {
+            graph::recordBarriers(cb, direct ? graphPlanDirect : graphPlan, p, graphBindings);
             if (p == 0) {
                 VkImageCopy copy{};
                 copy.srcSubresource = copy.dstSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
@@ -383,8 +396,24 @@ bool SpatialAA::prepare(VulkanContext& ctx, const VkImageResource& output, int m
     }
     mc2::fmt::print_err("[SPATIAL_AA] mode={} extent={}x{} spatial=1 before_hud=1\n", mode, output.w, output.h);
     impl_ = std::move(next);
+    ++generation_;
     failedMode_ = -1;
     return true;
+}
+VkImageView SpatialAA::directView() {
+    if (!impl_ || impl_->mode != 1 || !impl_->graphPlanDirect.valid) return VK_NULL_HANDLE;
+    return impl_->inputTexture().view.get();
+}
+void SpatialAA::beginDirect(VkCommandBuffer cb, const VkImageResource& output) {
+    auto& s = *impl_;
+    constexpr VkPipelineStageFlags kAaStages = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT | VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT |
+                                               VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_TRANSFER_BIT | VK_PIPELINE_STAGE_DRAW_INDIRECT_BIT;
+    memoryBarrier(cb, VK_ACCESS_MEMORY_READ_BIT | VK_ACCESS_MEMORY_WRITE_BIT, VK_ACCESS_MEMORY_READ_BIT | VK_ACCESS_MEMORY_WRITE_BIT, kAaStages, kAaStages);
+    graph::recordBarriers(cb, s.graphPlanDirect, 0, s.graphBindings);   // the SMAA input image becomes the composite's color target
+    // The composite no longer writes the output; the blend pass overwrites every pixel of it (CLEAR load, full-target draw).
+    imageBarrier(cb, output.image.get(), VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+                 0, VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT);
+    s.directPending = true;
 }
 void SpatialAA::record(VkCommandBuffer cb, const VkImageResource& output) {
     if (!impl_) return;

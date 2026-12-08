@@ -1,0 +1,256 @@
+# Reverse with mouse steering at 120 virtual fps: S held (throttle 0 -> reverse 0.5), the aim sweeps 90 deg right over 1 s, holds, then back left.
+wait 160
+keydown F8
+wait 8
+keyup F8
+wait 80
+move 330 300
+wait 20
+move 330 300
+wait 40
+keydown S
+wait 480
+move 332 300
+wait 1
+move 333 300
+wait 1
+move 335 300
+wait 1
+move 337 300
+wait 1
+move 338 300
+wait 1
+move 340 300
+wait 1
+move 342 300
+wait 1
+move 343 300
+wait 1
+move 345 300
+wait 1
+move 347 300
+wait 1
+move 348 300
+wait 1
+move 350 300
+wait 1
+move 352 300
+wait 1
+move 353 300
+wait 1
+move 355 300
+wait 1
+move 357 300
+wait 1
+move 358 300
+wait 1
+move 360 300
+wait 1
+move 362 300
+wait 1
+move 363 300
+wait 1
+move 365 300
+wait 1
+move 367 300
+wait 1
+move 368 300
+wait 1
+move 370 300
+wait 1
+move 372 300
+wait 1
+move 373 300
+wait 1
+move 375 300
+wait 1
+move 377 300
+wait 1
+move 378 300
+wait 1
+move 380 300
+wait 1
+move 382 300
+wait 1
+move 383 300
+wait 1
+move 385 300
+wait 1
+move 387 300
+wait 1
+move 388 300
+wait 1
+move 390 300
+wait 1
+move 392 300
+wait 1
+move 393 300
+wait 1
+move 395 300
+wait 1
+move 397 300
+wait 1
+move 398 300
+wait 1
+move 400 300
+wait 1
+move 402 300
+wait 1
+move 403 300
+wait 1
+move 405 300
+wait 1
+move 407 300
+wait 1
+move 408 300
+wait 1
+move 410 300
+wait 1
+move 412 300
+wait 1
+move 413 300
+wait 1
+move 415 300
+wait 1
+move 417 300
+wait 1
+move 418 300
+wait 1
+move 420 300
+wait 1
+move 422 300
+wait 1
+move 423 300
+wait 1
+move 425 300
+wait 1
+move 427 300
+wait 1
+move 428 300
+wait 1
+move 430 300
+wait 1
+wait 240
+move 428 300
+wait 1
+move 427 300
+wait 1
+move 425 300
+wait 1
+move 423 300
+wait 1
+move 422 300
+wait 1
+move 420 300
+wait 1
+move 418 300
+wait 1
+move 417 300
+wait 1
+move 415 300
+wait 1
+move 413 300
+wait 1
+move 412 300
+wait 1
+move 410 300
+wait 1
+move 408 300
+wait 1
+move 407 300
+wait 1
+move 405 300
+wait 1
+move 403 300
+wait 1
+move 402 300
+wait 1
+move 400 300
+wait 1
+move 398 300
+wait 1
+move 397 300
+wait 1
+move 395 300
+wait 1
+move 393 300
+wait 1
+move 392 300
+wait 1
+move 390 300
+wait 1
+move 388 300
+wait 1
+move 387 300
+wait 1
+move 385 300
+wait 1
+move 383 300
+wait 1
+move 382 300
+wait 1
+move 380 300
+wait 1
+move 378 300
+wait 1
+move 377 300
+wait 1
+move 375 300
+wait 1
+move 373 300
+wait 1
+move 372 300
+wait 1
+move 370 300
+wait 1
+move 368 300
+wait 1
+move 367 300
+wait 1
+move 365 300
+wait 1
+move 363 300
+wait 1
+move 362 300
+wait 1
+move 360 300
+wait 1
+move 358 300
+wait 1
+move 357 300
+wait 1
+move 355 300
+wait 1
+move 353 300
+wait 1
+move 352 300
+wait 1
+move 350 300
+wait 1
+move 348 300
+wait 1
+move 347 300
+wait 1
+move 345 300
+wait 1
+move 343 300
+wait 1
+move 342 300
+wait 1
+move 340 300
+wait 1
+move 338 300
+wait 1
+move 337 300
+wait 1
+move 335 300
+wait 1
+move 333 300
+wait 1
+move 332 300
+wait 1
+move 330 300
+wait 1
+wait 240
+keyup S
+wait 60

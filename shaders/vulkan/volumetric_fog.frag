@@ -114,6 +114,7 @@ vec3 lampInScatter(PoolLight light, vec3 origin, vec3 ray, float tMax, vec2 pixe
     float g = volume.medium.y;
     float dt = (hi - lo) / float(kShaftSamples);
     float sum = 0.0;
+    LpaShadowBasis shadowBasis = lpa_localShadowBasis(light.position, packed, reach);   // per light, not per sample
     for (int j = 0; j < kShaftSamples; ++j) {
         float t = lo + (float(j) + jitter) * dt;
         vec3 world = origin + t * ray;
@@ -139,7 +140,7 @@ vec3 lampInScatter(PoolLight light, vec3 origin, vec3 ray, float tMax, vec2 pixe
         // Broad forward scattering retains visible side-on light at gameplay angles.
         float phase = (1.0 - g * g) * pow(1.0 + g * g + 2.0 * g * dot(fromLamp, ray), -1.5);
         float transmittance = 1.0 - froxelOpacity(pixel, t);
-        sum += sigma * transmittance * profile * phase * lpa_localShadow(world, light.position, packed, reach);
+        sum += sigma * transmittance * profile * phase * lpa_localShadowEval(shadowBasis, world);
     }
     return light.color * light.intensity * (sum * dt);
 }

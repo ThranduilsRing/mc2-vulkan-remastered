@@ -90,3 +90,40 @@ TEST_CASE("ui scale: loading doors keep their geometry after the mission enables
     CHECK_FALSE(mc2::hudFrameUsesMissionScale(false, false, 0.92f));
     CHECK_FALSE(mc2::hudFrameUsesMissionScale(true, false, 1.0f));
 }
+
+#include "RenderCore/HudSegmentLayout.h"
+
+TEST_CASE("segment layout: one integer width and gap, ends within one pixel of the span, at every span") {
+    for (int span = 48; span <= 260; ++span) {
+        const mc2::HudSegmentLayout l = mc2::hudSegmentLayout(100, 100 + span, 6);
+        CHECK(l.width >= 1);
+        CHECK(l.gap >= 1);
+        CHECK(l.leftover == span - (5 * l.gap + 6 * l.width));
+        CHECK(l.x0 - 100 <= 1);                          // left end within a pixel of the portrait edge
+        CHECK(100 + span - (l.x0 + 5 * l.gap + 6 * l.width + 0) <= 1);   // right end within a pixel
+    }
+}
+
+TEST_CASE("roster strip: mech bar and pips share rows, equal margins, gap centred on the divider, equal insets") {
+    const int heights[] = {1080, 1440, 2160};
+    for (int H : heights) {
+        for (int stripH = 8; stripH <= 40; ++stripH) {
+            for (int v = 0; v < 3; ++v) {
+                mc2::HudStripIn in;
+                in.drawH = H; in.backed = v >= 1; in.tall = v == 2;
+                in.cardL = 100; in.cardR = 100 + 300 * H / 1080;
+                in.stripT = 500; in.stripB = 500 + stripH;
+                in.mechL = in.cardL + 3; in.portraitR = in.cardR - 4;
+                in.divider = in.cardL + (in.cardR - in.cardL) * 45 / 100;
+                const mc2::HudStripLayout l = mc2::hudStripLayout(in);
+                const int above = l.barTop - l.ring - in.stripT, below = in.stripB - (l.barBottom + l.ring);
+                CHECK(above >= 0);
+                CHECK(below >= above);
+                CHECK(below - above <= (l.barBottom - l.barTop <= 3 ? 1 : 0));   // equal margins (a 3-row bar cannot give way)
+                CHECK((l.mechL - l.ring - in.mechL) == (in.portraitR - (l.pipR + l.ring)));   // equal insets
+                // the gap between the bars is centred on the divider pixel column
+                CHECK((in.divider - l.mechR) == (l.pipL - (in.divider + 1)));
+            }
+        }
+    }
+}

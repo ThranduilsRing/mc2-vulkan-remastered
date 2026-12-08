@@ -158,9 +158,9 @@ inline float raySphereHit(const float eye[3], const float dir[3], const float c[
 // WHAT: a pure per-sim-tick state machine. WHY: replays must reproduce the lock from sim state alone (it is not journaled), and the rule is tunable in one place.
 constexpr int kLockDwellTicks = 15;       // 0.5 s at the 30 Hz sim (the owner's number)
 constexpr int kLockDwellDecay = 1;        // ticks of dwell progress lost per tick without a target
-constexpr float kLockAcquireDeg = 3.0f;   // a detected, in-range target this close to the reticle ray starts the dwell
-constexpr float kLockHoldDeg = 10.0f;     // the lock is kept while the target stays this close to the ray
-constexpr int kLockGraceTicks = 23;       // 0.75 s outside the hold cone before a lock drops
+constexpr float kLockAcquireDeg = 6.0f;   // a detected, in-range target this close to the reticle ray starts the dwell (owner 12-07: LRMs took too much effort; was 3)
+constexpr float kLockHoldDeg = 16.0f;     // the lock is kept while the target stays this close to the ray (was 10)
+constexpr int kLockGraceTicks = 38;       // 1.25 s outside the hold cone before a lock drops (was 0.75 s)
 struct MissileLock { std::uint32_t id = 0; int dwell = 0; bool locked = false; int grace = 0; };
 struct LockSample {
 	std::uint32_t reticleId = 0;       // detected, in-range target the reticle ray strikes or that sits inside the acquire cone (0 = none)

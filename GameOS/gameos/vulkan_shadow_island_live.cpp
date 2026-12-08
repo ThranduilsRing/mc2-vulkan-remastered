@@ -189,7 +189,6 @@ struct ShadowIsland : mc2vk::IslandState {
     mc2vk::OwnedPipelineLayout      playout;
     mc2vk::ShadowDrawRing           drawRing;   // the static-prop caster draws of a frame's passes as indirect records (one slice per parity)
     mc2vk::OwnedShaderModule        vert;
-    mc2vk::OwnedShaderModule        frag;
     mc2vk::OwnedShaderModule        alphaFrag;
     mc2vk::OwnedPipeline            pipe;
     mc2vk::OwnedPipeline            alphaPipe;   // foliage and fence casters: discards the texels the colour pass discards
@@ -318,9 +317,8 @@ constexpr VkPushConstantRange kCasterPushRange{VK_SHADER_STAGE_VERTEX_BIT | VK_S
 // before it in the file, checks the prop caster stride and attributes against shadow_prop.vert.
 static bool load_caster_modules(ShadowIsland* s) {
     s->vert = mc2vk::OwnedShaderModule(s->device, load_spv(s->device, spv_dir() + "shadow_prop.vert.spv"));
-    s->frag = mc2vk::OwnedShaderModule(s->device, load_spv(s->device, spv_dir() + "shadow_prop.frag.spv"));
     s->alphaFrag = mc2vk::OwnedShaderModule(s->device, load_spv(s->device, spv_dir() + "shadow_prop_alpha.frag.spv"));
-    return s->vert && s->frag && s->alphaFrag;
+    return s->vert && s->alphaFrag;
 }
 
 // A static-prop caster pipeline: the shared static-prop vertex (position at 0, UV at 24; the alpha-tested kind reads the UV, the opaque kind ignores it).
@@ -519,7 +517,7 @@ bool init_island(ShadowIsland* s, int size) {
         if (!mc2vk::create(s->playout, s->device, [&](auto* h) { return vkCreatePipelineLayout(s->device, &plci, nullptr, h); })) {
             vlog("vkCreatePipelineLayout failed."); return false;
         }
-        if (!create_caster_pipeline(s, s->pipe, s->frag.get(), "shadow.pipe")) return false;
+        if (!create_caster_pipeline(s, s->pipe, VK_NULL_HANDLE, "shadow.pipe")) return false;
         if (!create_caster_pipeline(s, s->alphaPipe, s->alphaFrag.get(), "shadow.alphaPipe")) return false;
     }
 

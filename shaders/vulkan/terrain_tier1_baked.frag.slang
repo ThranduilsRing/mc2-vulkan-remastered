@@ -22,8 +22,9 @@ import terrain_baked_detail;
 // Low preset main view (the player's explicit choice): the reflected pass's parallax and detail cuts, so an integrated GPU keeps its frame rate.
 [[vk::constant_id(15)]] const int kLowTerrain = 0;
 // TerrainLadder (render_options.h) bits 4 / 2 off: the main view's own parallax and detail-normal cuts, switchable one at a time.
-[[vk::constant_id(16)]] const int kLadderCutPom = 0;
-[[vk::constant_id(17)]] const int kLadderCutDetail = 0;
+[[vk::constant_id(16)]] const int kReflectNoShore = 0;   // Metal only: no shoreline wet/foam band or coast-dry mottle in the planar-reflection pass
+[[vk::constant_id(17)]] const int kLadderCutPom = 0;
+[[vk::constant_id(18)]] const int kLadderCutDetail = 0;
 #define TERRAIN_CUT_POM (((kPlanarReflection != 0 || kLowTerrain != 0) && kReflectCutPom != 0) || kLadderCutPom != 0)
 #define TERRAIN_CUT_DETAIL (((kPlanarReflection != 0 || kLowTerrain != 0) && kReflectCutDetail != 0) || kLadderCutDetail != 0)
 #define GROUND_POOL_ENABLED (kPlanarReflection == 0 || kReflectCutPools == 0 || uEnv.sceneLight.x < 1.0)
@@ -635,7 +636,7 @@ void main() {
         // uT.vegetationEnabled carries the vegetation switch (see vulkan_terrain_island_run.cpp): the mottle is vegetation, off with it.
         float wMottle = (uT.vegetationEnabled != 0 ? 1.0 : 0.0) * clamp(natural, 0.0, 1.0) * (1.0 - materialSnow) * (1.0 - F3pc) * slopeClean;
         float coastDry = 0.0;
-        if (TS_shorelineOn != 0) {
+        if (TS_shorelineOn != 0 && !(kPlanarReflection != 0 && kReflectNoShore != 0)) {
             float aboveW = v_worldPos.z - uT.shorelineWaterElev;
             float nzm = clamp(abs(baseNormal.z), 0.0, 0.9995);
             float horiz = max(aboveW, 0.0) * (nzm / max(sqrt(max(1.0 - nzm * nzm, 1e-6)), 0.03));
@@ -854,7 +855,7 @@ void main() {
         // TERRAIN-SHORELINE-V3/V4 (terrain_lod_chunk.frag, after the edge feather): wet and foam bands measured as the
         // HORIZONTAL run from the waterline through the macro slope, with static fbm jitter on the run, a fade-in over the
         // first 1.5 wu above the water, the optional mask modulator, a 12-20 deg slope guard and a beach affinity term.
-        if (TS_shorelineOn != 0) {
+        if (TS_shorelineOn != 0 && !(kPlanarReflection != 0 && kReflectNoShore != 0)) {
             float aboveWater = v_worldPos.z - uT.shorelineWaterElev;
             float3  macroN     = baseNormal;
             float nzc        = clamp(abs(macroN.z), 0.0, 0.9995);

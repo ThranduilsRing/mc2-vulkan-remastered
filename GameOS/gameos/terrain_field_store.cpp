@@ -227,7 +227,7 @@ bool TerrainFieldStore::setColormapAtlas(std::span<const uint8_t> bytes, int wid
     const bool sizeOk = width > 0 && height > 0 && width <= kMaxSide * 4 && height <= kMaxSide * 4;
     const size_t want = !sizeOk ? 0
                       : bc7     ? static_cast<size_t>(((width + 3) / 4)) * static_cast<size_t>(((height + 3) / 4)) * 16u
-                      : vkFormat == ColormapAtlas::kRgba8 ? static_cast<size_t>(width) * static_cast<size_t>(height) * 4u : 0;
+                      : (vkFormat == ColormapAtlas::kRgba8 || vkFormat == ColormapAtlas::kRgba8Srgb) ? static_cast<size_t>(width) * static_cast<size_t>(height) * 4u : 0;
     if (bytes.empty() || want == 0 || bytes.size() != want) {
         MC2_LOG(Core, Warn, "[TERRAIN_FIELDS v1] rejected a colormap atlas of {:d}x{:d}, format {:d}, {:d} bytes",
                 mc2::fmt::as_i32(width), mc2::fmt::as_i32(height), mc2::fmt::as_u32(vkFormat), mc2::fmt::as_size(bytes.size()));

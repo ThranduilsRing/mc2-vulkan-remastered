@@ -11,7 +11,7 @@ retired, including `MC2_HZB_PROBE` and the redundant `MC2_VK_POST_HZB` gate.
 
 1. After earlier Vulkan depth writers and before the static-prop color draw,
    `GameOS/gameos/vulkan_post_hzb_native.cpp` samples the current shared depth.
-2. `shaders/vulkan/hzb_reduce.frag` copies level zero, then MIN-reduces exact
+2. `shaders/vulkan/hzb_reduce.comp` copies level zero, then MIN-reduces exact
    integer 2x2 footprints. Separate R32F images use ceil-sized dimensions, so
    odd source extents lose no texels.
 3. `RenderCore/hzb_prop_bounds.h` projects each type's indexed-mesh AABB with

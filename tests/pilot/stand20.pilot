@@ -1,0 +1,538 @@
+# Standing mouse steering at 120 virtual fps: possess, three small wiggles (about 9 deg each way, legs must not turn), then a long look
+# left of about 170 deg (the aim leaves the torso twist range and the legs turn in place), then back.
+wait 160
+keydown F8
+wait 8
+keyup F8
+wait 80
+move 500 300
+wait 20
+move 500 300
+wait 40
+move 502 300
+wait 1
+move 503 300
+wait 1
+move 505 300
+wait 1
+move 507 300
+wait 1
+move 508 300
+wait 1
+move 510 300
+wait 1
+move 508 300
+wait 1
+move 507 300
+wait 1
+move 505 300
+wait 1
+move 503 300
+wait 1
+move 502 300
+wait 1
+move 500 300
+wait 1
+move 502 300
+wait 1
+move 503 300
+wait 1
+move 505 300
+wait 1
+move 507 300
+wait 1
+move 508 300
+wait 1
+move 510 300
+wait 1
+move 508 300
+wait 1
+move 507 300
+wait 1
+move 505 300
+wait 1
+move 503 300
+wait 1
+move 502 300
+wait 1
+move 500 300
+wait 1
+move 502 300
+wait 1
+move 503 300
+wait 1
+move 505 300
+wait 1
+move 507 300
+wait 1
+move 508 300
+wait 1
+move 510 300
+wait 1
+move 508 300
+wait 1
+move 507 300
+wait 1
+move 505 300
+wait 1
+move 503 300
+wait 1
+move 502 300
+wait 1
+move 500 300
+wait 1
+wait 120
+move 498 300
+wait 1
+move 497 300
+wait 1
+move 495 300
+wait 1
+move 493 300
+wait 1
+move 492 300
+wait 1
+move 490 300
+wait 1
+move 488 300
+wait 1
+move 487 300
+wait 1
+move 485 300
+wait 1
+move 483 300
+wait 1
+move 482 300
+wait 1
+move 480 300
+wait 1
+move 478 300
+wait 1
+move 477 300
+wait 1
+move 475 300
+wait 1
+move 473 300
+wait 1
+move 472 300
+wait 1
+move 470 300
+wait 1
+move 468 300
+wait 1
+move 467 300
+wait 1
+move 465 300
+wait 1
+move 463 300
+wait 1
+move 462 300
+wait 1
+move 460 300
+wait 1
+move 458 300
+wait 1
+move 457 300
+wait 1
+move 455 300
+wait 1
+move 453 300
+wait 1
+move 452 300
+wait 1
+move 450 300
+wait 1
+move 448 300
+wait 1
+move 447 300
+wait 1
+move 445 300
+wait 1
+move 443 300
+wait 1
+move 442 300
+wait 1
+move 440 300
+wait 1
+move 438 300
+wait 1
+move 437 300
+wait 1
+move 435 300
+wait 1
+move 433 300
+wait 1
+move 432 300
+wait 1
+move 430 300
+wait 1
+move 428 300
+wait 1
+move 427 300
+wait 1
+move 425 300
+wait 1
+move 423 300
+wait 1
+move 422 300
+wait 1
+move 420 300
+wait 1
+move 418 300
+wait 1
+move 417 300
+wait 1
+move 415 300
+wait 1
+move 413 300
+wait 1
+move 412 300
+wait 1
+move 410 300
+wait 1
+move 408 300
+wait 1
+move 407 300
+wait 1
+move 405 300
+wait 1
+move 403 300
+wait 1
+move 402 300
+wait 1
+move 400 300
+wait 1
+move 398 300
+wait 1
+move 397 300
+wait 1
+move 395 300
+wait 1
+move 393 300
+wait 1
+move 392 300
+wait 1
+move 390 300
+wait 1
+move 388 300
+wait 1
+move 387 300
+wait 1
+move 385 300
+wait 1
+move 383 300
+wait 1
+move 382 300
+wait 1
+move 380 300
+wait 1
+move 378 300
+wait 1
+move 377 300
+wait 1
+move 375 300
+wait 1
+move 373 300
+wait 1
+move 372 300
+wait 1
+move 370 300
+wait 1
+move 368 300
+wait 1
+move 367 300
+wait 1
+move 365 300
+wait 1
+move 363 300
+wait 1
+move 362 300
+wait 1
+move 360 300
+wait 1
+move 358 300
+wait 1
+move 357 300
+wait 1
+move 355 300
+wait 1
+move 353 300
+wait 1
+move 352 300
+wait 1
+move 350 300
+wait 1
+move 348 300
+wait 1
+move 347 300
+wait 1
+move 345 300
+wait 1
+move 343 300
+wait 1
+move 342 300
+wait 1
+move 340 300
+wait 1
+move 338 300
+wait 1
+move 337 300
+wait 1
+move 335 300
+wait 1
+move 333 300
+wait 1
+move 332 300
+wait 1
+move 330 300
+wait 1
+move 328 300
+wait 1
+move 327 300
+wait 1
+move 325 300
+wait 1
+move 323 300
+wait 1
+move 322 300
+wait 1
+move 320 300
+wait 1
+move 318 300
+wait 1
+move 317 300
+wait 1
+move 315 300
+wait 1
+move 313 300
+wait 1
+move 312 300
+wait 1
+wait 240
+move 313 300
+wait 1
+move 315 300
+wait 1
+move 317 300
+wait 1
+move 318 300
+wait 1
+move 320 300
+wait 1
+move 322 300
+wait 1
+move 323 300
+wait 1
+move 325 300
+wait 1
+move 327 300
+wait 1
+move 328 300
+wait 1
+move 330 300
+wait 1
+move 332 300
+wait 1
+move 333 300
+wait 1
+move 335 300
+wait 1
+move 337 300
+wait 1
+move 338 300
+wait 1
+move 340 300
+wait 1
+move 342 300
+wait 1
+move 343 300
+wait 1
+move 345 300
+wait 1
+move 347 300
+wait 1
+move 348 300
+wait 1
+move 350 300
+wait 1
+move 352 300
+wait 1
+move 353 300
+wait 1
+move 355 300
+wait 1
+move 357 300
+wait 1
+move 358 300
+wait 1
+move 360 300
+wait 1
+move 362 300
+wait 1
+move 363 300
+wait 1
+move 365 300
+wait 1
+move 367 300
+wait 1
+move 368 300
+wait 1
+move 370 300
+wait 1
+move 372 300
+wait 1
+move 373 300
+wait 1
+move 375 300
+wait 1
+move 377 300
+wait 1
+move 378 300
+wait 1
+move 380 300
+wait 1
+move 382 300
+wait 1
+move 383 300
+wait 1
+move 385 300
+wait 1
+move 387 300
+wait 1
+move 388 300
+wait 1
+move 390 300
+wait 1
+move 392 300
+wait 1
+move 393 300
+wait 1
+move 395 300
+wait 1
+move 397 300
+wait 1
+move 398 300
+wait 1
+move 400 300
+wait 1
+move 402 300
+wait 1
+move 403 300
+wait 1
+move 405 300
+wait 1
+move 407 300
+wait 1
+move 408 300
+wait 1
+move 410 300
+wait 1
+move 412 300
+wait 1
+move 413 300
+wait 1
+move 415 300
+wait 1
+move 417 300
+wait 1
+move 418 300
+wait 1
+move 420 300
+wait 1
+move 422 300
+wait 1
+move 423 300
+wait 1
+move 425 300
+wait 1
+move 427 300
+wait 1
+move 428 300
+wait 1
+move 430 300
+wait 1
+move 432 300
+wait 1
+move 433 300
+wait 1
+move 435 300
+wait 1
+move 437 300
+wait 1
+move 438 300
+wait 1
+move 440 300
+wait 1
+move 442 300
+wait 1
+move 443 300
+wait 1
+move 445 300
+wait 1
+move 447 300
+wait 1
+move 448 300
+wait 1
+move 450 300
+wait 1
+move 452 300
+wait 1
+move 453 300
+wait 1
+move 455 300
+wait 1
+move 457 300
+wait 1
+move 458 300
+wait 1
+move 460 300
+wait 1
+move 462 300
+wait 1
+move 463 300
+wait 1
+move 465 300
+wait 1
+move 467 300
+wait 1
+move 468 300
+wait 1
+move 470 300
+wait 1
+move 472 300
+wait 1
+move 473 300
+wait 1
+move 475 300
+wait 1
+move 477 300
+wait 1
+move 478 300
+wait 1
+move 480 300
+wait 1
+move 482 300
+wait 1
+move 483 300
+wait 1
+move 485 300
+wait 1
+move 487 300
+wait 1
+move 488 300
+wait 1
+move 490 300
+wait 1
+move 492 300
+wait 1
+move 493 300
+wait 1
+move 495 300
+wait 1
+move 497 300
+wait 1
+move 498 300
+wait 1
+move 500 300
+wait 1
+wait 240

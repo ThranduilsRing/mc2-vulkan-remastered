@@ -522,9 +522,9 @@ bool build_state(gosPostProcess::VkPostFogNative* s, int w, int h) {
     // Pipelines over one fullscreen-triangle vertex shader (edge_fog.vert) — fixed-function state IDENTICAL to the subgraph's
     // (no vertex input, cull none, AlphaBlend SRC_ALPHA/ONE_MINUS_SRC_ALPHA, no depth attachment). Fog shaders reused verbatim.
     {
-        s->edgeVert = mc2vk::OwnedShaderModule(s->device, load_spv(s->device, spv_dir() + "edge_fog.vert.spv"));
+        s->edgeVert = mc2vk::OwnedShaderModule(s->device, load_spv(s->device, spv_dir() + "fullscreen_tri.vert.spv"));
         s->edgeFrag = mc2vk::OwnedShaderModule(s->device, load_spv(s->device, spv_dir() + "edge_fog.frag.spv"));
-        s->oobVert  = mc2vk::OwnedShaderModule(s->device, load_spv(s->device, spv_dir() + "fog_oob.vert.spv"));
+        s->oobVert  = mc2vk::OwnedShaderModule(s->device, load_spv(s->device, spv_dir() + "fullscreen_tri.vert.spv"));
         s->oobFrag  = mc2vk::OwnedShaderModule(s->device, load_spv(s->device, spv_dir() + "fog_oob.frag.spv"));
         s->valleyFrag = mc2vk::OwnedShaderModule(s->device, load_spv(s->device, spv_dir() + "valley_fog.frag.spv"));
         if (!s->edgeVert || !s->edgeFrag || !s->oobVert || !s->oobFrag || !s->valleyFrag) {

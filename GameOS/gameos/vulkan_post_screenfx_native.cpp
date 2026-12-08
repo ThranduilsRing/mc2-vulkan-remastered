@@ -534,11 +534,11 @@ bool build_state(gosPostProcess::VkPostScreenFx* s, int w, int h) {
     // glBlendFunc(GL_DST_COLOR, GL_ZERO) BLENDMODE-MULTIPLY-1 rows for BOTH
     // the cloud and shoreline passes).
     {
-        s->cloudVert = mc2vk::OwnedShaderModule(s->device, load_spv(s->device, spv_dir() + "cloud_shadow.vert.spv"));
+        s->cloudVert = mc2vk::OwnedShaderModule(s->device, load_spv(s->device, spv_dir() + "fullscreen_tri.vert.spv"));
         s->cloudFrag = mc2vk::OwnedShaderModule(s->device, load_spv(s->device, spv_dir() + "cloud_shadow.frag.spv"));
-        s->shoreVert = mc2vk::OwnedShaderModule(s->device, load_spv(s->device, spv_dir() + "shoreline.vert.spv"));
+        s->shoreVert = mc2vk::OwnedShaderModule(s->device, load_spv(s->device, spv_dir() + "fullscreen_tri.vert.spv"));
         s->shoreFrag = mc2vk::OwnedShaderModule(s->device, load_spv(s->device, spv_dir() + "shoreline.frag.spv"));
-        s->shadowVert = mc2vk::OwnedShaderModule(s->device, load_spv(s->device, spv_dir() + "screen_shadow_csm.vert.spv"));
+        s->shadowVert = mc2vk::OwnedShaderModule(s->device, load_spv(s->device, spv_dir() + "fullscreen_tri.vert.spv"));
         s->shadowFrag = mc2vk::OwnedShaderModule(s->device, load_spv(s->device, spv_dir() + "screen_shadow_csm.frag.spv"));
         if (!s->cloudVert || !s->cloudFrag || !s->shoreVert || !s->shoreFrag ||
             !s->shadowVert || !s->shadowFrag) {
