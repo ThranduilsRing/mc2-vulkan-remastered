@@ -32,7 +32,7 @@ The how-to pages (`docs/howto/`) and the modding pages (`docs/modding*`, `docs/m
 ## Related                              other pages and tools
 ```
 
-A section with nothing to say is left out; the order of the rest does not change. Editor and tool pages use the same template with "Using the tool" in place of "Walkthrough".
+A section with nothing to say is left out; the order of the rest does not change. A page may add one reference table (for example the list of rules) right after Concepts. Editor and tool pages use the same template with "Using the tool" in place of "Walkthrough".
 
 ## Reference page template (formats, maps, lists)
 
@@ -49,7 +49,7 @@ A section with nothing to say is left out; the order of the rest does not change
 
 - **Commands** run in a Windows Command Prompt. Say which folder they run from (the `modkit` folder or the game folder) and write paths that work from there.
 - **Prerequisites** name versions: Python 3.14 or newer, Pillow, NumPy, Blender 5.1, as the page needs.
-- **Images** live in `docs/howto/images/` (modding pages: next to the page), JPEG or PNG under about 300 KB. A missing picture is a visible `TODO(screenshot): <what it must show>` line, never a broken link.
+- **Images** live in `docs/howto/images/` (pages in `docs/`: `docs/images/`; an example under `docs/modding/examples/`: its own folder), JPEG or PNG under about 300 KB. A missing picture is a visible `TODO(screenshot): <what it must show>` line, never a broken link.
 - **Status is honest.** "Verified" means the steps were run on a release install and the result was looked at. Anything only read in code says so.
 - **No machine paths** (`A:/`, `G:/`, user folders) and no lane or agent names: the release guard rejects machine paths in shipped files.
 - **Plain words.** Second person, short sentences, no history of how the feature was built.

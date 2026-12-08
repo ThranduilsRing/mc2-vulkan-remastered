@@ -1,44 +1,84 @@
-# How do I look at a mesh or texture before I use it?
+# Look at a model or texture with the asset viewer
 
-Goal: open the asset viewer and browse the game's static props.
+The asset viewer is a separate program that browses the game's props, mechs, vehicles, trees and textures and draws the selected model, so you can check an asset before you put it in a mod. This page builds it, starts it in the game folder and browses the stock static props.
 
-Status: opening the viewer and the Static Props list is **verified by doing**. Loading a texture folder failed in my run, so texture viewing is **partly done** (see below).
+![The asset viewer with the Static Props list open and a prop drawn in the right pane](../images/asset-viewer-props.jpg)
 
-## You need
+## Requirements
 
-- The released game, 0.1.3 or later, plus `mc2_asset_viewer.exe`. The release zips do **not** include the viewer: it is built from the source tree (Windows, the `mc2_asset_viewer` target of the CMake/Ninja build, output `out/tools/asset_viewer/mc2_asset_viewer.exe` in the build folder). Copy it into the game folder next to `mc2.exe`.
-- A graphics card that runs the game.
+| What | Detail |
+|---|---|
+| The game | Release 0.1.3 or later, installed. |
+| The viewer | `mc2_asset_viewer.exe`. It is **not** in the release zips. Build it from a source checkout (below). |
+| To build it | Windows, Visual Studio 2022 Build Tools (MSVC v143) and the Vulkan SDK, as `BUILD-WIN.md` in the source repository lists. |
+| Graphics card | One that runs the game. |
 
-## Start it
+## Concepts
 
-Run `mc2_asset_viewer.exe` from the game folder, after you have copied it there. Do not run it from another folder, it looks for the game data beside itself.
+- **A viewer, not an editor.** It shows assets; it does not change or save them.
+- **It finds the game data beside itself.** It looks for `data/` next to its own exe and in the folder it was started from, so it belongs in the game folder.
+- **Stock assets are packed.** The game's own art lives inside the archives in `paks/` (`.mc2pak` files), not as loose files. The Textures page lists loose files only.
 
-## Worked example: browse the props
+## Using the tool
 
-1. Start `mc2_asset_viewer.exe`.
+### 1. Build it
+
+From a source checkout, the Ninja build makes the viewer along with the game (from `BUILD-WIN.md`):
+
+```
+py -3 scripts/configure_ninja.py --no-compile-cache --build
+```
+
+The default targets are `mc2` and `mc2_asset_viewer`. The viewer lands in `build64-ninja/out/tools/asset_viewer/`, with a `shaders_vk/` folder of compiled preview shaders next to it.
+
+### 2. Copy it into the game folder
+
+Copy `mc2_asset_viewer.exe` **and** its `shaders_vk/` folder into the game folder, next to `mc2.exe`. Without `shaders_vk/` the 3D preview cannot draw.
+
+### 3. Browse the props
+
+1. Start `mc2_asset_viewer.exe` from the game folder.
 2. In the left column, under **Asset types**, click **Static Props**.
-3. Pick a prop in the middle list. The right pane shows the model.
+3. Pick a prop in the middle list. The right pane draws the model.
 
-The left column also lists Textures, Materials, Mechs, Vehicles, Trees, Terrain Materials and VFX. Under **Tools** it has Mod Workbench, Mod Package and Archives.
+The left column also lists **Textures**, **Materials**, **Mechs**, **Vehicles**, **Trees**, **Terrain Materials** and **VFX**, and under **Tools**: **Mod Workbench**, **Mod Package** and **Archives**.
 
-![Asset viewer, Static Props list](../images/asset-viewer-props.jpg)
+### 4. Look at your own textures
+
+Click **Textures**. Type a folder in **Folder** (or use **Browse...**) and click **Load**. The list shows the `.png`, `.jpg`, `.jpeg`, `.bmp`, `.tga` and `.ktx2` files in that folder. A folder with none says `No supported textures (...) here.`
+
+## How it works
+
+The viewer reads the same data layout as the game (`data/tgl`, `data/art` and the object tables) from the folder it runs in, and draws models with its own small Vulkan renderer whose shaders are the files in `shaders_vk/`.
 
 ## Check it worked
 
-The prop list is filled and the right pane draws the selected model.
+The **Static Props** list is filled and the right pane draws the selected model, as in the picture above.
 
-## Textures
+## Best practices
 
-The **Textures** page has a Folder box and a **Load** button. It lists `.png`, `.jpg`, `.jpeg` and `.bmp` files from a loose folder. When I pointed it at a folder that held none, it said "No supported textures". When I clicked a stock entry such as `data/art/gui/mcl_mm_12.png`, it failed with "can't fopen", because stock art lives inside `.fst` archives, not as loose files. Put your own `.png` in a folder and load that folder.
+**Do**
+- Keep the viewer and `shaders_vk/` in the game folder.
+- Put your own textures in a folder of their own and load that folder.
 
-## Common mistakes
+**Don't**
+- Expect stock art as loose files. Clicking a stock entry on the Textures page such as `data/art/gui/mcl_mm_12.png` fails with `Failed to load image (not found or decode error): can't fopen`, because that file is packed.
 
-- Expecting stock art to appear as loose files. It is packed in the `.fst` archives.
-- Running the viewer from another folder.
+**Debugging**
+- If the window opens but models stay blank, check that `shaders_vk/` is next to the exe.
 
 ## Limits
 
 - It views assets. It does not edit or save them.
-- Mod Workbench and Mod Package are described in [package-a-mod.md](../package-a-mod.md). I did not run them for this page.
+- **Mod Workbench**, **Mod Package** and **Archives** were not tried for this page. To pack and install a mod, use `mc2mod.py` as [package-a-mod.md](../package-a-mod.md) shows.
 
-Back to the [editors index](README.md).
+## Verification
+
+- Run on an install of a 0.1.2-era build: start, **Static Props**, pick and draw a prop (picture above); the Textures page with an empty folder and with a stock entry (the two messages quoted).
+- Read in code, not run: the build output folder, `shaders_vk/`, the supported texture types and the three **Tools** pages.
+
+## Related
+
+- [replace-a-texture.md](../replace-a-texture.md): put your own texture in the game
+- [add-a-prop.md](../add-a-prop.md): add a prop
+- [Editors and tools index](README.md)
