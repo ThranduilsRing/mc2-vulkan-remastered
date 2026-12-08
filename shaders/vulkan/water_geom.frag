@@ -648,7 +648,9 @@ void main(void)
     PREC vec3  viewVec = camPos - WorldPos;
     const int  farBits = (debugMode >= 32 && debugMode < 64) ? debugMode - 32 : 31;
     const vec2 shoreDx = dFdx(WorldPos.xy), shoreDy = dFdy(WorldPos.xy);
-    const float pxW = max(length(shoreDx), length(shoreDy));   // world width of one pixel (wu), unaffected by the low-cost footprint override
+    // World width of one pixel across the view (wu): the smaller screen axis. At a grazing angle the other axis stretches along the
+    // view direction (a low camera over near water reads 100+ wu there) and must not count as a far, sub-pixel surface.
+    const float pxW = min(length(shoreDx), length(shoreDy));
     const float farTent = (farBits & 4) != 0 ? smoothstep(kFarTentLo, kFarTentHi, pxW) : 0.0;
     //PORT-BEGIN:waterBaseColor
     PREC float waveLOD = 1.0 - smoothstep(WAVE_FADE_NEAR, WAVE_FADE_FAR, length(viewVec));
