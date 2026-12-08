@@ -57,11 +57,11 @@ void emit(bool obj, float s0, float s) {
 void main() {
     gSize = vec2(textureSize(sceneDepthTex, 0));
     ivec2 c0 = ivec2(gl_FragCoord.xy);
-    { vec2 tt = termAt(c0); FragColor = vec4(tt.y > 1.5 ? vec3(0.2,0.2,1.0) : tt.y > 0.5 ? vec3(1.0,0.2,0.2) : vec3(0.6), 1.0); return; }
     if (texelFetch(sceneDepthTex, c0, 0).r <= 0.0001) discard;
     vec2 t0 = termAt(c0);
     if (t0.y < 0.5) discard;
     bool obj = t0.y > 1.5;
+    if (!obj) discard;   // EXPERIMENT
     float s0 = t0.x;
     float scale = gSize.y / 1080.0, rMax = kMaxRadius * scale;
     // A shadow edge within the blur's reach: the darkest same-kind pixel of two rings, and the lit level beside it.
