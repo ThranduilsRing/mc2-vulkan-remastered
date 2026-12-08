@@ -559,6 +559,26 @@ def pose_label(bm: str, pose: str) -> str:
     return bm if pose == bm else f"{bm}/{pose}"
 
 
+def gate_failures(rows, ceiling=None, floors=None, slack=1.25, eps=None):
+    """Per-metric gate over compare() rows: [(pose label, metric, value, limit)] for every breach.
+    ceiling {"flip_mean": x, "flip_p99": y}: absolute limit per metric (a bookmark whose A-vs-A floor breaches it is unusable).
+    floors {pose label: {"flip_mean": f, "flip_p99": f}}: pass if metric <= floor * slack + eps[metric] (eps default 0.002 mean, 0.02 p99)."""
+    eps = {"flip_mean": 0.002, "flip_p99": 0.02, **(eps or {})}
+    out = []
+    for r in rows:
+        label = pose_label(r["bookmark"], r["pose"])
+        for metric in ("flip_mean", "flip_p99"):
+            v = r.get(metric)
+            if v is None:
+                continue
+            if ceiling and ceiling.get(metric) is not None and v > ceiling[metric]:
+                out.append((label, metric, v, ceiling[metric]))
+            f = (floors or {}).get(label, {}).get(metric)
+            if f is not None and v > f * slack + eps[metric]:
+                out.append((label, metric, v, f * slack + eps[metric]))
+    return out
+
+
 def pose_pairs(a_dir: Path, b_dir: Path, bm: str) -> list:
     """[(pose, png_a or None, png_b or None)] over the union of poses on either side, sorted by pose."""
     pa, pb = find_pngs(a_dir, bm), find_pngs(b_dir, bm)
@@ -796,6 +816,11 @@ def compare(gl_dir: Path, vk_dir: Path, out: Path, crops, bookmarks=None, cross_
     if gpu_a and gpu_b and gpu_a != gpu_b:
         print(f"[ab] WARNING: the two sides ran on different GPUs ({gpu_a} vs {gpu_b}); the diff is not a clean A/B")
     problems = evidence_problems(gl_dir, vk_dir, bookmarks)
+    gate = getattr(compare, "gate", None)
+    if gate:
+        floors = {pose_label(f["bookmark"], f["pose"]): f for f in json.loads(Path(gate["floor"]).read_text())["rows"]} if gate.get("floor") else None
+        for label, metric, v, limit in gate_failures(rows, gate.get("ceiling"), floors, gate.get("slack", 1.25), gate.get("eps")):
+            problems.append(f"{label} {metric} {v:.4f} > {limit:.4f}")
     print(f"[ab] compared {len(rows)} poses", flush=True)
     if problems:
         print("[ab] FAIL: " + "; ".join(problems))
@@ -1437,7 +1462,17 @@ def main(argv=None):
                     help="--compare-only: when capture B's commit descends from A's, accept only the data files the window "
                          "changed (`git diff --name-only A B`) instead of refusing; any other differing data file still refuses; "
                          "the commit order and payload identity checks still apply")
+    ap.add_argument("--ceiling-flip-mean", type=float, default=None, help="fail any pose whose FLIP mean exceeds this (per-metric ceiling)")
+    ap.add_argument("--ceiling-flip-p99", type=float, default=None, help="fail any pose whose FLIP p99 exceeds this")
+    ap.add_argument("--floor-summary", metavar="SUMMARY_JSON", default=None,
+                    help="summary.json of an A-vs-A run: a pose passes if each FLIP metric <= floor * --floor-slack + epsilon")
+    ap.add_argument("--floor-slack", type=float, default=1.25)
+    ap.add_argument("--floor-eps-mean", type=float, default=0.002)
+    ap.add_argument("--floor-eps-p99", type=float, default=0.02)
     a = ap.parse_args(argv)
+    if a.ceiling_flip_mean is not None or a.ceiling_flip_p99 is not None or a.floor_summary:
+        compare.gate = {"ceiling": {"flip_mean": a.ceiling_flip_mean, "flip_p99": a.ceiling_flip_p99}, "floor": a.floor_summary,
+                        "slack": a.floor_slack, "eps": {"flip_mean": a.floor_eps_mean, "flip_p99": a.floor_eps_p99}}
     os.environ["MC2_CURSOR_NO_PARK"] = "1"
     crops = [tuple(float(x) for x in c.split(",")) for c in a.crop]
     for c in crops:

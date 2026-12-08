@@ -862,8 +862,11 @@ void Mission::loadActivateAndFinalize() {
 	prewarmStaticPropLightBakes(*ObjectManager, eye);
 	ObjectManager->buildStaticShadowCasterSet(); // quickload cleared the static caster set in onMapLoad; rebuild it as mission_init_load does
 	GameAdapters::Vegetation::missionLoaded(land, GameMap);
-	// No bakeForestOcclusion here (mission_init_load.cpp runs it after the sun is set): the same [VEG_REG] stages as a fresh load, so the two diff.
-	GpuStaticPropRegistry::dumpVegReg("finalized"); GpuStaticPropRegistry::dumpVegReg("loaded"); mc2EmitTreeBoundsDump("loaded");
+	// Same barriers as a fresh load (mission_init_load.cpp): terrain sun, then the forest bake, so recipes keep their bake bits after a quickload.
+	{ const glm::vec3 sun = eye->sunDirection(); gos_SetTerrainLightDir(sun.x, sun.y, sun.z);
+	  GpuStaticPropRegistry::dumpVegReg("finalized");
+	  GpuStaticPropRegistry::bakeForestOcclusion(sun.x, sun.y, sun.z);
+	  GpuStaticPropRegistry::dumpVegReg("loaded"); mc2EmitTreeBoundsDump("loaded"); }
 	// Quickload resumes without Mission::start, which normally arms input and HUD layout.
 	MissionInterfaceManager::armHoverTarget();
 	gos_SetHudScaleActive(true);
