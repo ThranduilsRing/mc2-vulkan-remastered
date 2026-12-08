@@ -10,6 +10,8 @@
 
 #include "battle_value.h"
 #include "cmponent.h"
+#include "game_rules.h"
+#include "logisticsdata.h"
 #include "file.h"
 #include "logisticscomponent.h"
 #include "logisticsvariant.h"
@@ -28,10 +30,24 @@ const Profile* loadedProfile() {
     return profile ? &*profile : nullptr;
 }
 
+// The Advanced rules' Battle Value weights (code/game_rules.h) applied to the shipped profile; stock rules return it untouched.
+static Profile tunedProfile(const Profile& stock) {
+    const mc2::rules::GameRules& rules = LogisticsData::instance ? LogisticsData::instance->rules() : mc2::rules::current();
+    if (mc2::rules::advancedIsStock(rules)) return stock;
+    Profile p = stock;
+    p.weaponScale *= rules.bvWeapon / 100.0;
+    p.armor *= rules.bvArmor / 100.0;
+    p.structure *= rules.bvStructure / 100.0;
+    p.excess = rules.bvExcess / 100.0;
+    return p;
+}
+
 // The inputs mirror tools/battle_value.py (the offline calibration of the same calculator) one for one.
 int variantValue(LogisticsVariant& variant) {
-    const Profile* profile = loadedProfile();
-    if (!profile) return 0;
+    const Profile* stockProfile = loadedProfile();
+    if (!stockProfile) return 0;
+    const Profile tuned = stockProfile->version == 2 ? tunedProfile(*stockProfile) : *stockProfile;
+    const Profile* profile = &tuned;
     LogisticsComponent* parts[64];
     long count = 64;
     if (variant.getComponents(count, parts) != 0) return 0;

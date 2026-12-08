@@ -14,6 +14,7 @@ inline constexpr int kPromotionCell = -4;
 inline constexpr ScreenCell kScreens[] = {
     {"mainmenu", -1, -1},
     {"game_rules", -5, -5},
+    {"game_rules_advanced", -5, -5},   // Game Rules with the Advanced panel open
     {"options", -6, -6},
     {"options_advanced", -6, -6},   // Options > Graphics opened on its ADVANCED page
     {"loadgame", -3, -3},
