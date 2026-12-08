@@ -7,8 +7,8 @@ Related pages: [add-a-weapon.md](add-a-weapon.md), [add-a-sound.md](add-a-sound.
 
 ## You need
 
-- The released game with the [add-a-weapon.md](add-a-weapon.md), [add-a-mech.md](add-a-mech.md) and [add-a-mission.md](add-a-mission.md) example mods built (`howto-weapons`, `howto-werewolf`, `howto-campaign`); the new mod depends on them so the Burst Laser is on a mech you can watch.
-- Python 3 and `tools/fxlint/fxlint.py` from the source repository to check your file (the game's log also reports mistakes).
+- The released game with the [add-a-weapon.md](add-a-weapon.md), [add-a-mech.md](add-a-mech.md) and [add-a-mission.md](add-a-mission.md) example mods built (`howto-weapons`, `howto-werewolf`, `howto-campaign`); the new mod depends on them so the Burst Laser is on a mech you can watch. Build them in that order: weapons, then mech, then mission and campaign (the mission page writes `howto-campaign`). Copy `mods/howto-plasma` to your game folder the same way (the script in step 3 does it).
+- Python 3 and `tools/fxlint/fxlint.py` from the source repository (see "Before you start" in the [index](README.md)) to check your file (the game's log also reports mistakes).
 
 ## How an effect is chosen
 

@@ -8,7 +8,7 @@ Worked example: give the hangar in mission 1 orange and grey hazard stripes.
 
 - The released game, installed. You never edit its files.
 - Python 3 with Pillow (`py -3 -m pip install Pillow`) for the example script. Any image editor that saves 32-bit TGA also works.
-- The example files in `docs/howto/examples/replace-a-texture/`: `make_texture.py` and `mod/mod.json`.
+- The example files in `docs/howto/examples/replace-a-texture/` of the source repository (see "Before you start" in the [index](README.md)): `make_texture.py` and `mod/mod.json`.
 
 ## How it works
 
@@ -40,7 +40,7 @@ Stock textures ship inside `.mc2pak` archives, as `<name>.tga.ktx2`. You do not 
 3. Make the texture. At 128 pixels it matches the stock size:
 
    ```
-   py -3 make_texture.py mods/howto-hangar-texture/data/tgl/128/a_hangar.tga 128
+   py -3 docs/howto/examples/replace-a-texture/make_texture.py <game>/mods/howto-hangar-texture/data/tgl/128/a_hangar.tga 128
    ```
 
    The script writes an opaque 128 x 128 TGA. A 512 x 512 file (`... a_hangar.tga 512`) also works and looks sharper up close.
