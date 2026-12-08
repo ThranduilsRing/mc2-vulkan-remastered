@@ -475,7 +475,7 @@ def main(argv=None) -> int:
     args = parser.parse_args(argv)
     if args.command == "reap":
         if not args.dry_run and Path(__file__).resolve().parent.parent != OWNER_WORKTREE.resolve() and os.environ.get("MC2_ORCHESTRATOR") != "1":
-            sys.exit("reap: orchestrator only (run from A:/Games/mc2-main, or set MC2_ORCHESTRATOR=1); --dry-run is open to everyone")
+            sys.exit("reap: orchestrator only (run from the owner worktree, or set MC2_ORCHESTRATOR=1); --dry-run is open to everyone")
         snap = lanes_status()
         found = reap_candidates(snap, args.stall_min * 60)
         print(f"reap ({'dry-run' if args.dry_run else 'commands'}): {len(found)} orphan holder(s) of {len(snap['holders'])}; "
