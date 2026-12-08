@@ -36,15 +36,27 @@ for d in range(HAZE_MAX+1):
 prof[:,3]/=255.0
 for c in range(4): prof[:,c]=gaussian_filter(prof[:,c],2.0)
 q=np.linspace(0,100,NQ)
-BANDS=[0,120,300,560,4000]   # stock px below the limb
+BANDS=[0,100,250,420,600,800,4000]   # stock px below the limb (the stock tile darkens toward its bottom: ocean)
+# stock limb curve in loop pixels, per loop column (the loop's own limb is more curved; shift columns to the stock curve)
+_lx=np.linspace(0,sW-1,1920)
+stock_limb_loop=np.interp(_lx,np.arange(sW),gaussian_filter(sL.astype(np.float32),6.0))/SCALE
 stock_bq=[]
 for a,b in zip(BANDS[:-1],BANDS[1:]):
     v=np.concatenate([st[min(sL[x]+a,sH):min(sL[x]+b,sH),x,:3] for x in range(0,sW,3)],axis=0)
     stock_bq.append([np.percentile(v[:,c],q) for c in range(3)])
 
 def rekey(rgba):
-    rgb=rgba[...,:3].astype(np.float32); M=rgba[...,3]>=128
-    h,w=M.shape
+    rgb=rgba[...,:3].astype(np.float32)
+    h,w=rgb.shape[:2]
+    # shift each column vertically so the frame's limb follows the stock tile's limb curve (framing matches the original)
+    L0=limb_rows(rgb.mean(axis=2)>=95,1).astype(np.float32)
+    L0=gaussian_filter(L0,4.0)
+    sh=L0-stock_limb_loop                                # >0: move the column up (sub-pixel, mirrored at the bottom edge)
+    ry=np.arange(h)[:,None]+sh[None,:]
+    ry=np.where(ry>h-1,2*(h-1)-ry,ry); ry=np.clip(ry,0,h-1)
+    y0=np.floor(ry).astype(np.int32); fy=(ry-y0)[...,None]; y1=np.minimum(y0+1,h-1)
+    t0=np.take_along_axis(rgb,y0[...,None].repeat(3,axis=2),axis=0); t1=np.take_along_axis(rgb,y1[...,None].repeat(3,axis=2),axis=0)
+    rgb=t0*(1-fy)+t1*fy
     # limb = first bright row: the source frames carry a dark navy rim a few rows deep that would read as a dark line
     L=limb_rows(rgb.mean(axis=2)>=95,1).astype(np.int32)
     ys=np.arange(h)[:,None]
