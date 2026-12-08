@@ -289,7 +289,9 @@ float3 mv_detailNormal(float4 w, float snowWeight, float2 worldXY, float macroNz
     c.uv = worldXY * (uT.detailTiling / MATV_WU_PER_TILE);
     c.uvDx = uvDx; c.uvDy = uvDy;
     c.texelGM = mv_detailTexelGM;
-    c.needAo = uT.groundAoMaterial > 0.0;
+    // The material AO proxy only reads these taps while aoFade (main(), 0 once the turf is 4+ texels per pixel) is above zero; past it the
+    // result is a constant, so the fully faded far ground skips the taps it used to force (exact: same pixels as before).
+    c.needAo = uT.groundAoMaterial > 0.0 && log2(max(mv_detailTexelGM * MATV_TILING.y, 1e-6)) < 2.0;
     BakedAcc acc;
     acc.dN = float2(0.0); acc.cav = float2(0.0); acc.aoSum = 0.0; acc.aoW = 0.0;
     BakedLayer l;
@@ -671,6 +673,7 @@ void main() {
     // Uniform flow, close to use: avoid keeping the footprint live through cement/tint work.
     float2 detailUv = (v_worldPos.xy + seabedOffset) * (uT.detailTiling / MATV_WU_PER_TILE);
     float2 detailUvDx = ddx(detailUv), detailUvDy = ddy(detailUv);
+    mv_detailTexelGM = sqrt(abs(detailUvDx.x * detailUvDy.y - detailUvDx.y * detailUvDy.x)) * float(texSize2D(u_matNormalArray).x);
     if (!TS_authoredMaterialsOnly && !TERRAIN_CUT_DETAIL && TS_lightingEnabled != 0 &&
         TS_detailEnabled != 0 && TS_detailReady != 0 && uT.detailStrength != 0.0 && pureConcrete < 1.0) {
         // The canopy mask shares the colormap atlas UVs and the forest normal layer's availability.
@@ -679,6 +682,8 @@ void main() {
                                                        (uT.atlasTopLeftY - v_worldPos.y) * uT.atlasOneOverWorldUnits), 0.0).r;
         float grass = materialW.y * (1.0 - mv_forestMix) * (1.0 - pureConcrete) * (1.0 - seaCover)
                     * smoothstep(0.75, 0.95, baseNormal.z);
+        // Far turf: past ~8 texels per pixel the hex-tiled albedo is its own mean (ratio 1), so the three taps are skipped (faded 8..64).
+        grass *= 1.0 - smoothstep(3.0, 6.0, log2(max(mv_detailTexelGM * MATV_TILING.y, 1e-6)));
         int3 grassSize = texSize3D(u_grassAlbedo);
         if (grass > 0.001 && grassSize.x > 1 && grassSize.z == 1) {
             float scale = MATV_TILING.y;
@@ -689,7 +694,6 @@ void main() {
             baseColor *= lerp(float3(1.0), clamp(turf / max(mean.rgb, float3(0.01)), 0.35, 1.65), grass);
         }
     }
-    mv_detailTexelGM = sqrt(abs(detailUvDx.x * detailUvDy.y - detailUvDx.y * detailUvDy.x)) * float(texSize2D(u_matNormalArray).x);
     // Continuous world derivatives, before any divergent material branch or POM.
     float3 cliffDx = ddx(v_worldPos) / MATV_CLIFF_TS;
     float3 cliffDy = ddy(v_worldPos) / MATV_CLIFF_TS;

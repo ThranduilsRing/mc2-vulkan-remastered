@@ -157,6 +157,10 @@ public void accumulateBaked<M : IBakedMaterial>(inout BakedAcc acc, BakedCommon 
             acc.aoW += p.weight;
         }
     }
+    else if (M.hasAo())
+    {
+        acc.aoW += p.weight;   // tap skipped (faded out, AO proxy not needed): the weight still counts, the sum is unused at that distance
+    }
     if (M.hasFine())
     {
         // The fine tap is the same high band read in a rotated 4.3x domain; rotate the sampled slope back into terrain space.
