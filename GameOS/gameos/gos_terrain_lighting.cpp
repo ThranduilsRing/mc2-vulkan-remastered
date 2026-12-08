@@ -11,6 +11,7 @@
 #include "mc2_diag_verbose.h"  // QUIET-DEFAULT-BUILD-1
 #include "utils/mc2log.h"       // LOGGING-FACADE-P2: MC2_EVENT for the structured [TAG vN] lines
 #include "Gates/gate.h"          // typed gate registry: gate::get<"MC2_X">()
+#include "Gates/render_options.h"
 
 #include "gos_profiler.h"  // ZoneScopedN, TracyGpuZone
 
@@ -846,17 +847,30 @@ void PackAndDispatch() {
 void mc2::beam_lights::appendFrameLights() {
     if (!eye || !s_vkSnapValid) return;
     Pool beams;
-    // Every beam the extract marked Visible lights the scene: a beam's glow reaches ground its muzzle is not over. No screen
-    // test (the legacy projectForScreenXY maps through the camera's own 800x600 screenResolution and rejected nearly every
-    // sample); samples are culled by plain XY distance from the eye so far-away fights do not spend pool slots.
+    // BeamLighting on: every beam the extract marked Visible lights the scene (a beam's glow reaches ground its muzzle is not
+    // over). No screen test (the legacy projectForScreenXY maps through the camera's own 800x600 screenResolution and rejected
+    // nearly every sample); samples are culled by plain XY distance from the eye so far-away fights do not spend pool slots.
+    // BeamLighting off: the earlier look exactly (legacy screen test, 32 lights, 10 samples per beam, night gain 2).
+    const bool beamLighting = mc2::options::current().beamLighting;
     const auto eyePos = eye->getPosition();
     constexpr float kBeamLightReach = 1800.0f;
     const auto visible = [&](const float* p) {
+        if (!beamLighting) {
+            glm::vec3 point(p[0], p[1], p[2]);
+            Stuff::Vector4D screen;
+            eye->projectForScreenXY(point, screen);
+            const auto res = eye->getScreenRes();
+            constexpr float margin = 160.0f;
+            return screen.w > 0 && screen.x >= -margin && screen.y >= -margin &&
+                screen.x <= res.x + margin && screen.y <= res.y + margin;
+        }
         const float dx = p[0] - eyePos.x, dy = p[1] - eyePos.y;
         return dx * dx + dy * dy <= kBeamLightReach * kBeamLightReach;
     };
+    if (!beamLighting) { beams.budget = kLegacyBudget; beams.maxSamples = kLegacyMaxSamples; }
     // Night-only look gain (tuning key beamNightLightScale). Day keeps 1.
-    const float nightGain = !eye->isNight ? 1.0f : visualTuning_environment().legacyTuning.at("beamNightLightScale");
+    const float nightGain = !eye->isNight ? 1.0f
+        : (beamLighting ? visualTuning_environment().legacyTuning.at("beamNightLightScale") : kLegacyGain);
     const float nightRadius = 1.0f;
     for (const auto& fx : mc2::render_view::list().fx) {
         if (fx.kind != mc2::render_view::FxPacket::Kind::Bolt ||

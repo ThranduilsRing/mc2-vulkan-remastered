@@ -10,6 +10,9 @@ inline constexpr float kImpactDuration = 0.16f;
 inline constexpr float kSampleSpacing = 28.0f;   // target distance between samples along a beam (light radius is 70)
 inline constexpr float kRefSpacing = 55.0f;      // the spacing the per-sample radiance was tuned at
 inline constexpr unsigned kMaxSamples = 24;      // 600 wu beams keep <= 28 wu spacing against the 70 wu radius
+inline constexpr unsigned kLegacyBudget = 32;       // BeamLighting off: the earlier caps and night gain
+inline constexpr unsigned kLegacyMaxSamples = 10;
+inline constexpr float kLegacyGain = 2.0f;
 inline constexpr float kMergeRadius = 10.0f;     // only near-coincident samples (crossing beams, impacts) fold together
 
 // Render-frame values only: no registry slots, persistent emitters or sim state.
@@ -26,6 +29,8 @@ class Pool {
 public:
     std::array<gos_terrain_lighting::GpuTerrainLight, kBudget> lights{};
     unsigned count = 0;
+    unsigned budget = kBudget;         // the BeamLighting option off restores the legacy caps below
+    unsigned maxSamples = kMaxSamples;
 
     template<class Visible>
     void add(const Segment& beam, Visible visible) {
@@ -40,7 +45,7 @@ public:
         // Samples sit a third to a half of the light radius apart so their overlap reads as one continuous glow along the
         // beam; each carries its share (spacing / kRefSpacing) of the former 55-unit sample's radiance.
         const unsigned n = beam.impact ? 1u : static_cast<unsigned>(
-            std::clamp(std::ceil(std::sqrt(length2) / (kSampleSpacing * beam.radius)), 1.0f, static_cast<float>(kMaxSamples)));
+            std::clamp(std::ceil(std::sqrt(length2) / (kSampleSpacing * beam.radius)), 1.0f, static_cast<float>(maxSamples)));
         const float spacing = beam.impact ? 1.0f : std::sqrt(length2) / n;
         const float share = beam.impact ? 1.0f : std::min(1.0f, spacing / (kRefSpacing * beam.radius));
         for (unsigned i = 0; i < n; ++i) {
@@ -74,7 +79,7 @@ public:
                 merged = true;
                 break;
             }
-            if (!merged && count < kBudget) lights[count++] = light;
+            if (!merged && count < budget) lights[count++] = light;
         }
     }
 };

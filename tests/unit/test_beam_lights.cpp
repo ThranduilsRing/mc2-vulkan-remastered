@@ -87,3 +87,13 @@ TEST_CASE("samples beyond the distance cull are dropped per sample") {
     REQUIRE(pool.count > 0);
     for (unsigned i = 0; i < pool.count; ++i) CHECK(pool.lights[i].position[0] <= 1800.0f);
 }
+
+TEST_CASE("BeamLighting off keeps the legacy caps") {
+    Pool pool;
+    pool.budget = kLegacyBudget;
+    pool.maxSamples = kLegacyMaxSamples;
+    pool.add({{0, 0, 20}, {600, 0, 20}, 0xff0000, 1, false}, visible);
+    CHECK(pool.count == kLegacyMaxSamples);
+    for (unsigned j = 1; j < 100; ++j) pool.add({{0, j * 100.0f, 20}, {400, j * 100.0f, 20}, 0xff0000, 1, false}, visible);
+    CHECK(pool.count == kLegacyBudget);
+}
