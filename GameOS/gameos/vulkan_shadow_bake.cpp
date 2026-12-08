@@ -97,9 +97,8 @@ bool ShadowBake::init(VkDevice device, VmaAllocator allocator, VkPhysicalDevice 
     windowCasterSet_ = sets[0];
     objectCasterSet_ = sets[1];
     for (uint32_t slot = 0; slot < kMaxFramesInFlight; ++slot) incWindowSet_[slot] = sets[2 + slot];
-    opaqueFrag_ = OwnedShaderModule(device_, vk_island_util::loadSpv(device_, dir + "shadow_prop.frag.spv", nullptr));
     alphaFrag_ = OwnedShaderModule(device_, vk_island_util::loadSpv(device_, dir + "shadow_prop_alpha.frag.spv", nullptr));
-    if (!opaqueFrag_ || !alphaFrag_) { blog("caster fragment SPIR-V missing: no bake."); return false; }
+    if (!alphaFrag_) { blog("caster fragment SPIR-V missing: no bake."); return false; }
     // Terrain casters of the object map: a packed world-space position per vertex.
     terrainVert_ = OwnedShaderModule(device_, vk_island_util::loadSpv(device_, dir + "shadow_terrain_static.vert.spv", nullptr));
     if (!terrainVert_) { blog("shadow_terrain_static.vert SPIR-V missing: no bake."); return false; }
@@ -107,7 +106,7 @@ bool ShadowBake::init(VkDevice device, VmaAllocator allocator, VkPhysicalDevice 
     vib.binding = 0; vib.stride = 12; vib.inputRate = VK_VERTEX_INPUT_RATE_VERTEX;
     VkVertexInputAttributeDescription tvia[1]{};
     tvia[0].location = 0; tvia[0].binding = 0; tvia[0].format = VK_FORMAT_R32G32B32_SFLOAT; tvia[0].offset = 0;
-    if (!createDepthCasterPipeline(objectTerrain_, device_, kObjectFmt, casterLayout_.get(), terrainVert_.get(), opaqueFrag_.get(), vib, tvia)) { blog("object terrain pipeline failed."); return false; }
+    if (!createDepthCasterPipeline(objectTerrain_, device_, kObjectFmt, casterLayout_.get(), terrainVert_.get(), VK_NULL_HANDLE, vib, tvia)) { blog("object terrain pipeline failed."); return false; }
     // Static-prop casters: the shared static-prop vertex (position at 0, UV at 24 for the alpha cut).
     propVert_ = OwnedShaderModule(device_, vk_island_util::loadSpv(device_, dir + "shadow_prop.vert.spv", nullptr));
     if (!propVert_) { blog("shadow_prop.vert SPIR-V missing: no bake."); return false; }
@@ -116,9 +115,9 @@ bool ShadowBake::init(VkDevice device, VmaAllocator allocator, VkPhysicalDevice 
     VkVertexInputAttributeDescription pvia[2]{};
     pvia[0].location = 0; pvia[0].binding = 0; pvia[0].format = VK_FORMAT_R32G32B32_SFLOAT; pvia[0].offset = 0;
     pvia[1].location = 2; pvia[1].binding = 0; pvia[1].format = VK_FORMAT_R32G32_SFLOAT;    pvia[1].offset = 24;
-    if (!createDepthCasterPipeline(windowOpaque_, device_, kWindowFmt, casterLayout_.get(), propVert_.get(), opaqueFrag_.get(), pvib, pvia) ||
+    if (!createDepthCasterPipeline(windowOpaque_, device_, kWindowFmt, casterLayout_.get(), propVert_.get(), VK_NULL_HANDLE, pvib, pvia) ||
         !createDepthCasterPipeline(windowAlpha_, device_, kWindowFmt, casterLayout_.get(), propVert_.get(), alphaFrag_.get(), pvib, pvia) ||
-        !createDepthCasterPipeline(objectOpaque_, device_, kObjectFmt, casterLayout_.get(), propVert_.get(), opaqueFrag_.get(), pvib, pvia) ||
+        !createDepthCasterPipeline(objectOpaque_, device_, kObjectFmt, casterLayout_.get(), propVert_.get(), VK_NULL_HANDLE, pvib, pvia) ||
         !createDepthCasterPipeline(objectAlpha_, device_, kObjectFmt, casterLayout_.get(), propVert_.get(), alphaFrag_.get(), pvib, pvia)) {
         blog("caster pipelines failed: no bake.");
         return false;
