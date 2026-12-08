@@ -294,9 +294,12 @@ bool init_island(WaterIsland* s, int w, int h) {
         stages[0].stage = VK_SHADER_STAGE_VERTEX_BIT; stages[0].module = s->vert.get(); stages[0].pName = "main";
         stages[1].sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
         stages[1].stage = VK_SHADER_STAGE_FRAGMENT_BIT; stages[1].module = s->frag.get(); stages[1].pName = "main";
-        int32_t waterSpecData[2]{0, s->lowQuality ? 1 : 0};
-        const VkSpecializationMapEntry waterEntries[2]{{14, 0, sizeof(int32_t)}, {15, sizeof(int32_t), sizeof(int32_t)}};
-        const VkSpecializationInfo waterSpec{2, waterEntries, sizeof(waterSpecData), waterSpecData};
+        // Metal (KosmicKrisp / MoltenVK) aliases the deep-water swell into dark lines at grazing views; only it takes the footprint fade.
+        const VkDriverId waterDrv = mc2vk::getOrCreateEngineVulkanContext().driverId();
+        const int32_t swellFade = (waterDrv == VK_DRIVER_ID_MESA_KOSMICKRISP || waterDrv == VK_DRIVER_ID_MOLTENVK) ? 1 : 0;
+        int32_t waterSpecData[3]{0, s->lowQuality ? 1 : 0, swellFade};
+        const VkSpecializationMapEntry waterEntries[3]{{14, 0, sizeof(int32_t)}, {15, sizeof(int32_t), sizeof(int32_t)}, {16, 2 * sizeof(int32_t), sizeof(int32_t)}};
+        const VkSpecializationInfo waterSpec{3, waterEntries, sizeof(waterSpecData), waterSpecData};
         stages[1].pSpecializationInfo = &waterSpec;
         VkGraphicsPipelineCreateInfo gp{};
         gp.sType = VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO;

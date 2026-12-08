@@ -56,6 +56,11 @@ TROUBLESHOOTING
 - A crash leaves a minidump under crashes/ in the install folder.
 - The game renders at the scene scale set in the graphics options; lower it for a smoother
   frame rate on an M1.
+- KNOWN VISUAL ISSUES on the Mac (experimental): the flat light-green/black polygon that used to flicker over the
+  water near a shoreline and the thin dark horizontal lines on open water at low camera angles are fixed in this
+  build (20 of 20 test captures clean, where 19 of 20 showed the polygon before). Shallow water has a green tint;
+  Windows shows the same tint at the same view. If you still see either artifact, please report it with a
+  screenshot and the output of: MC2_LOG=1 ./run-mc2 > mc2.log 2>&1
 - Saves, replays and multiplayer are same-platform for now: a Windows save does not load on a Mac.
 
 LICENSES

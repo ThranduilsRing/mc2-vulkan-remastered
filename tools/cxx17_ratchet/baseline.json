@@ -52,11 +52,11 @@
    "LG03": 71,
    "LG04": 5,
    "LG05": 80,
-   "LG06": 128,
+   "LG06": 130,
    "LG07": 0,
    "LG08": 15,
    "LG09": 6,
-   "LG10": 12,
+   "LG10": 13,
    "LG11": 26,
    "LG12a": 18,
    "LG12b": 12,
@@ -102,7 +102,7 @@
    "LG07": 0,
    "LG08": 0,
    "LG09": 0,
-   "LG10": 8,
+   "LG10": 11,
    "LG11": 0,
    "LG12a": 0,
    "LG12b": 0,
@@ -144,7 +144,7 @@
    "LG03": 164,
    "LG04": 15,
    "LG05": 120,
-   "LG06": 76,
+   "LG06": 79,
    "LG07": 2,
    "LG08": 3,
    "LG09": 3,
@@ -158,8 +158,8 @@
    "LG16": 2,
    "LG17": 38,
    "LG18": 10,
-   "LG19": 0,
-   "LG20": 1
+   "LG19": 2,
+   "LG20": 3
   },
   "editor": {
    "LG01": 0,
@@ -251,7 +251,7 @@
    "LG17": 0,
    "LG18": 0,
    "LG19": 0,
-   "LG20": 6
+   "LG20": 7
   }
  },
  "dirs": [
@@ -317,6 +317,7 @@
   "GameOS/gameos/audio_resample.h": {},
   "GameOS/gameos/battle_bench.h": {},
   "GameOS/gameos/beam_lights.h": {},
+  "GameOS/gameos/beam_vfx.h": {},
   "GameOS/gameos/cement_layers.h": {},
   "GameOS/gameos/cloud_threshold_band.h": {},
   "GameOS/gameos/cook_cache.cpp": {},
@@ -389,6 +390,7 @@
   "GameOS/gameos/gameos_graphics_hud.cpp": {
    "LG04": 1,
    "LG06": 7,
+   "LG10": 1,
    "LG12b": 3,
    "LG17": 2
   },
@@ -536,7 +538,9 @@
    "LG05": 5,
    "LG17": 1
   },
-  "GameOS/gameos/gos_static_prop_batcher_finalize.cpp": {},
+  "GameOS/gameos/gos_static_prop_batcher_finalize.cpp": {
+   "LG06": 1
+  },
   "GameOS/gameos/gos_static_prop_batcher_finalize_textures.cpp": {},
   "GameOS/gameos/gos_static_prop_batcher_flush.cpp": {},
   "GameOS/gameos/gos_static_prop_batcher_internal.h": {
@@ -558,7 +562,8 @@
    "LG12a": 1
   },
   "GameOS/gameos/gos_static_prop_registry.h": {
-   "LG05": 5
+   "LG05": 5,
+   "LG06": 1
   },
   "GameOS/gameos/gos_static_prop_registry_flush_range.cpp": {},
   "GameOS/gameos/gos_static_prop_registry_flush_tail.cpp": {},
@@ -687,6 +692,7 @@
   "GameOS/gameos/player_log.h": {
    "LG06": 1
   },
+  "GameOS/gameos/ppc_arcs.h": {},
   "GameOS/gameos/present_imgui_snapshot.h": {},
   "GameOS/gameos/present_mode_select.h": {},
   "GameOS/gameos/present_surface_policy.h": {},
@@ -1037,6 +1043,7 @@
   "GameOS/gameos/vulkan_water_island.cpp": {
    "LG06": 1
   },
+  "GameOS/gameos/vulkan_water_island.h": {},
   "GameOS/gameos/vulkan_water_island_images.cpp": {},
   "GameOS/gameos/vulkan_water_island_init.cpp": {},
   "GameOS/gameos/vulkan_water_island_internal.h": {
@@ -1199,6 +1206,9 @@
   "RenderCore/HandleSlots.h": {},
   "RenderCore/HudCanvasRemap.h": {
    "LG10": 2
+  },
+  "RenderCore/HudSegmentLayout.h": {
+   "LG10": 3
   },
   "RenderCore/IblHdriRegistry.h": {
    "LG05": 2,
@@ -1825,8 +1835,11 @@
   "code/mainmenu.cpp": {
    "LG03": 7,
    "LG05": 1,
+   "LG06": 1,
    "LG12a": 1,
-   "LG12b": 1
+   "LG12b": 1,
+   "LG19": 2,
+   "LG20": 2
   },
   "code/mainmenu.h": {},
   "code/mc2movie.cpp": {
@@ -1928,6 +1941,9 @@
   "code/mechpurchasescreen.h": {},
   "code/media_cue_archive.h": {},
   "code/missile_light_policy.h": {},
+  "code/missile_model.cpp": {},
+  "code/missile_model.h": {},
+  "code/missile_model_core.h": {},
   "code/missile_presentation.h": {},
   "code/mission.cpp": {
    "LG03": 9,
@@ -2156,7 +2172,8 @@
   "code/objmgr.h": {},
   "code/objmgr_internal.h": {},
   "code/objmgr_io.cpp": {
-   "LG03": 7
+   "LG03": 7,
+   "LG06": 1
   },
   "code/objmgr_misc.cpp": {
    "LG03": 1
@@ -2183,6 +2200,7 @@
   "code/optionsarea.h": {},
   "code/optionsscreenwrapper.cpp": {},
   "code/optionsscreenwrapper.h": {},
+  "code/order_feedback.h": {},
   "code/order_menu.h": {},
   "code/package_chassis.h": {},
   "code/package_chassis_registry.cpp": {},
@@ -2193,9 +2211,17 @@
    "LG14": 1
   },
   "code/pick_query.h": {},
+  "code/pilot_camera.h": {},
+  "code/pilot_drive.cpp": {},
+  "code/pilot_drive.h": {},
+  "code/pilot_drive_core.h": {},
+  "code/pilot_hud_layout.h": {},
+  "code/pilot_journal.h": {},
   "code/pilot_kill_result.h": {},
   "code/pilot_pick.h": {},
   "code/pilot_portrait_manifest.h": {},
+  "code/pilot_targeting.h": {},
+  "code/pilot_weapon_groups.h": {},
   "code/pilotreadyscreen.cpp": {},
   "code/pilotreadyscreen.h": {},
   "code/pilotreviewarea.cpp": {
@@ -2363,6 +2389,9 @@
    "LG17": 1
   },
   "code/unitprofile_fit.cpp": {
+   "LG06": 1
+  },
+  "code/veg_dumps.h": {
    "LG06": 1
   },
   "code/vehicle_value_codec.h": {},
@@ -3454,6 +3483,7 @@
   },
   "mclib/timing.cpp": {},
   "mclib/timing.h": {},
+  "mclib/tree_sim_bounds.h": {},
   "mclib/tree_texture_bindings.h": {},
   "mclib/ui_chrome_sheets.cpp": {
    "LG05": 1
@@ -3538,9 +3568,12 @@
   },
   "tools/mc2fx_preview/main.cpp": {
    "LG20": 1
+  },
+  "tools/toy_scene/main.cpp": {
+   "LG20": 1
   }
  },
- "head": "7f2ec0e9a",
+ "head": "a66b93792",
  "idioms": {
   "LG01": "NULL",
   "LG02": "typedef",

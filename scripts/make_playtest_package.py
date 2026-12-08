@@ -39,7 +39,7 @@ DENY_PATTERNS = (r'(^|/)mw5[^/]*(/|$)', r'(^|/)bt2018[^/]*(/|$)', r'(^|/)hbs(/|$
 STOCK_ROOT = ('art.fst', 'camera.fst', 'effect.fst', 'insignia.fst', 'misc.fst',
               'mission.fst', 'textures.fst', 'tgl.fst', 'system.cfg', 'prefs.cfg',
               'minprefs.cfg', 'orgprefs.cfg', 'license.txt', 'EULA.txt')
-DEV_ROOT = {'Mission Editor.exe', 'mc2_asset_viewer.exe', 'run-editor.bat',
+DEV_ROOT = {'Mission Editor.exe', 'mc2_asset_viewer.exe', 'mc2_toy_scene.exe', 'run-editor.bat',
             'run-mc2.bat', 'run-with-log.bat'}
 SKIP_DIRS = {'cache', 'cook-cache', '_aoktxtmp', 'terrain_gen_out', 'dev_shell_out',
              'debug_state', 'crashes', 'savegame', '_txm_cache_bak', 'txm_backup'}

@@ -498,6 +498,7 @@ void destroyCompositeFramebuffer(EnginePresentVk::Impl& s) {
     s.scaledCompositeFramebuffer.reset();
     if (s.scaledComposite.image) vkImageResourceDestroy(&s.scaledComposite, s.dev);
     s.compositeFramebuffer.reset();
+    s.aaDirectFramebuffer.reset();
 }
 void destroyShadowDebugFramebuffer(EnginePresentVk::Impl& s) { s.shadowDebugFramebuffer.reset(); }
 
@@ -2136,6 +2137,24 @@ bool EnginePresentVk::renderNativeCompositeVisual(float exposure,
     VkRenderPassBeginInfo rp{VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO};
     rp.renderPass = s.compositeRenderPass.get();
     rp.framebuffer = scaled ? s.scaledCompositeFramebuffer.get() : s.compositeFramebuffer.get();
+    // SMAA reads the composite's output directly, so the composite renders into its input image (no full-resolution copy).
+    if (aaReady && !scaled && !up && aaMode == 1) {
+        if (const VkImageView directView = s.spatialAA.directView()) {
+            if (!s.aaDirectFramebuffer || s.aaDirectGeneration != s.spatialAA.generation()) {
+                VkFramebufferCreateInfo fb{VK_STRUCTURE_TYPE_FRAMEBUFFER_CREATE_INFO};
+                fb.renderPass = s.compositeRenderPass.get();
+                fb.attachmentCount = 1; fb.pAttachments = &directView;
+                fb.width = s.imgW; fb.height = s.imgH; fb.layers = 1;
+                s.aaDirectFramebuffer.reset();
+                if (mc2vk::create(s.aaDirectFramebuffer, s.dev, [&](auto* h) { return vkCreateFramebuffer(s.dev, &fb, nullptr, h); }))
+                    s.aaDirectGeneration = s.spatialAA.generation();
+            }
+            if (s.aaDirectFramebuffer && s.aaDirectGeneration == s.spatialAA.generation()) {
+                s.spatialAA.beginDirect(cc, aaOutput);
+                rp.framebuffer = s.aaDirectFramebuffer.get();
+            }
+        }
+    }
     rp.renderArea.offset = {0, 0};
     rp.renderArea.extent = {aaOutput.w, aaOutput.h};
     VkClearValue clear{};

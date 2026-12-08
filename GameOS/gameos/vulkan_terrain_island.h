@@ -223,6 +223,8 @@ struct Mc2TerrainTier1Feed {
 int mc2_terrain_tier1_get_frame_feed(Mc2TerrainTier1Feed* out);
 // Immutable mission inputs are available before the first visible patch list.
 int mc2_terrain_tier1_get_load_feed(Mc2TerrainTier1Feed* out);
+// Everything in the feed that is not the field store's arrays (lighting, tints, shoreline, light pool, camera); fieldStore may be null.
+void mc2_terrain_tier1_fill_shared_params(Mc2TerrainTier1Feed* out, const void* fieldStore);
 
 // Observation only, under the existing MC2_VK_FEED_DUMP capture switch.
 // Activity is copied after geometry; the consumer records the exact staged UBOs.
@@ -278,6 +280,8 @@ int mc2_vk_terrain_island_prepare(int w, int h);
 // Returns 1 if the VK terrain prefix rendered this frame; 0 = fell back (the GL
 // LOD-chunk path must then draw the LOD0 patches too).
 int mc2_vk_terrain_island_run(int w, int h);
+// Render-only hosts own a patch feed instead of the mission's terrain producer.
+int mc2_vk_terrain_island_run_feed(int w, int h, const Mc2TerrainTier1Feed* feed);
 
 // Clears the shared scene (color0 / normal / depth) unless the terrain pass already did this render frame. 1 = the scene is cleared this frame, 0 = no island
 // to record it (the island is declined or disabled).
