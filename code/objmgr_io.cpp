@@ -22,6 +22,9 @@
 #include "watch_list_save_data.h"
 #include "mission_codec.h"
 #include "mc2fmt.h"
+#include "veg_dumps.h"
+#include "../mclib/fast_hash.h"
+#include "../GameOS/gameos/diagnostic_trace.h"
 #include "../GameOS/gameos/static_caster_set.h"
 #include "../GameOS/gameos/load_scope.h"
 #include "../GameOS/gameos/gos_render.h"
@@ -1587,4 +1590,51 @@ void prewarmMoverGpuTextures(GameObjectManager& objects)
 				if (auto* app = dynamic_cast<GVAppearance*>(objects.vehicles[i]->getAppearance())) { app->prewarmGpuTextures(); ++done; graphics::pump_loading_events(); }
 	}
 	if (mc2_diag::tagRequested("MECH_PREWARM")) std::fprintf(stderr, "[MECH_PREWARM v1] prewarmed=%ld of mechs=%ld vehicles=%ld\n", done, objects.numMechs, objects.numVehicles);
+}
+
+// [TREE_BOUNDS v1]: per tree the sim radius (stock shape) beside the render shape's own bounds and the pre-pin radius, so the
+// Classic and Remastered runs diff byte-equal in the sim column. [TREE_LOS v1]: LOS from the first movers to a stride of trees
+// using the sim radius and the pre-pin radius; the first hash must not change with the option, the second shows the probe sees the old leak.
+void mc2EmitTreeBoundsDump(const char* stage)
+{
+	const bool bounds = mc2_diag::tagRequested("TREE_BOUNDS"), los = mc2_diag::tagRequested("TREE_LOS");
+	if ((!bounds && !los) || !ObjectManager) return;
+	const long movers = std::min<long>(ObjectManager->getNumMovers(), 4);
+	std::vector<uint8_t> simBytes, oldBytes;
+	long trees = 0, probed = 0, differing = 0;
+	for (long i = 0; i < ObjectManager->getNumTerrainObjects(); ++i) {
+		TerrainObjectPtr obj = ObjectManager->getTerrainObject(i);
+		if (!obj || obj->getSubType() != TERROBJ_TREE) continue;
+		auto* ta = dynamic_cast<TreeAppearance*>(obj->getAppearance());
+		if (!ta || !ta->appearType) continue;
+		++trees;
+		const glm::vec3 p = obj->getPosition();
+		const auto* stock = ta->appearType->getTreeCollisionShape(0);
+		const float simR = ta->getRadius();
+		const float renderExt = ta->treeShape ? ta->treeShape->GetExtentRadius() : 0.0f;
+		const float renderObb = ta->treeShape
+			? mc2::treebounds::obbRadius(p, ta->treeShape->GetMinBox(), ta->treeShape->GetMaxBox(), ta->treeShape->GetRootNodeCenter(), -1.0f) : 0.0f;
+		const float oldR = std::max(renderObb, renderExt);   // what getRadius returned before the stock pin
+		const long chain = ta->treeMakerChain ? static_cast<long>(ta->treeMakerChain - ta->appearType->treeMakerChains.data()) : -1;
+		if (bounds)
+			std::fprintf(stderr, "[TREE_BOUNDS v1] stage=%s h=%ld xy=%.3f,%.3f override=%d chain=%ld sim=%.4f stockExt=%.4f renderExt=%.4f renderObb=%.4f old=%.4f\n",
+				stage, obj->getHandle(), p.x, p.y, ta->appearType->hasTreeRenderOverride() ? 1 : 0, chain, simR,
+				stock ? stock->extentRadius : 0.0f, renderExt, renderObb, oldR);
+		if (los && movers > 0 && (trees % 8) == 1 && probed < 1500) {
+			++probed;
+			for (long m = 0; m < movers; ++m) {
+				MoverPtr mv = ObjectManager->getMover(m);
+				if (!mv) continue;
+				const glm::vec3 from = SensorSystemManager::losPosition(mv), to = obj->getLOSPosition();
+				const bool a = Team::lineOfSight(from, to, mv->getTeamId(), simR, 0.0f);
+				const bool b = Team::lineOfSight(from, to, mv->getTeamId(), oldR, 0.0f);
+				simBytes.push_back(a ? 1 : 0); oldBytes.push_back(b ? 1 : 0);
+				differing += a != b;
+			}
+		}
+	}
+	if (los)
+		std::fprintf(stderr, "[TREE_LOS v1] stage=%s trees=%ld probed=%ld movers=%ld rays=%zu sim_hash=%016llx old_hash=%016llx old_differs=%ld\n",
+			stage, trees, probed, movers, simBytes.size(),
+			static_cast<unsigned long long>(mc2::content::fastHash(simBytes)), static_cast<unsigned long long>(mc2::content::fastHash(oldBytes)), differing);
 }
