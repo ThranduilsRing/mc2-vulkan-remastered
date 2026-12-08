@@ -24,6 +24,8 @@ struct Shot {
 std::vector<Shot> loadShots(const std::string& list);
 // Draw one frame of every shot at `time`. Call between the world passes and mc2_color_prop_island_end_frame().
 void drawFrame(const std::vector<Shot>& shots, float time);
+// Queue the ground glow of the live beams into the terrain light pool. Call after the frame lighting begins, before PackAndDispatch().
+void queueLights(const std::vector<Shot>& shots, float time, bool night);
 // Applies a "name=value" tuning line (beam.radius, beam.span ... see toy_fx.cpp); returns false when the key is unknown.
 bool setTuning(const std::string& key, float value);
 
