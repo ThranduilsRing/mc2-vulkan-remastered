@@ -39,7 +39,7 @@ I did not open the mech lab or the purchase screen, so the display of the new na
 
 ## Part 2: a new chassis (reuse a stock skeleton)
 
-STATUS: verified in game. Steps 1-4 below were run: the mission `howto_chassis_01` loads with 0 content errors, the log shows `[PACKAGE_CHASSIS] registered howto:boxwalker`, and the Box Walker stands and walks in the mission (screenshot below). Offline tests: `scripts/tests/test_mod_chassis.py`.
+STATUS: verified in game, and re-run on the merged build cd819d319 (mission `howto_chassis_01` loaded with the Box Walker standing next to the stock mech, low oblique capture in `G:/mc2-proofs/mod-proofs-1/chassis/`; in that run it drew plain white, not orange as in the picture below). Steps 1-4 below were run: the mission `howto_chassis_01` loads with 0 content errors, the log shows `[PACKAGE_CHASSIS] registered howto:boxwalker`, and the Box Walker stands and walks in the mission (screenshot below). Offline tests: `scripts/tests/test_mod_chassis.py`.
 
 ![The Box Walker (orange, team colour) walking in the Box Walker Ridge mission, low oblique camera](img/add-a-mech-chassis-boxwalker.jpg)
 
