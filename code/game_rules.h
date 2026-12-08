@@ -46,6 +46,16 @@ struct GameRules {
     long salvage              = kSalvageMC2;
     long cbillMultiplier      = 100;            // percent of the mission-objective C-Bill payout, 50..200 (salvage is a cost, not income; the additionalCBills stipend is unscaled)
     long combatMovement       = 1;
+    // ADVANCED (the Advanced panel of the Game Rules dialog; kAdvancedRules below): numbers the simulation already reads, as percents of
+    // stock. Every default is the stock value, so a game that never touches them plays, saves and hashes exactly as before.
+    long rangeScale           = 100;            // weapon reach: every range band and the optimal-range points
+    long damageScale          = 100;            // damage of every hit, on top of the difficulty setting
+    long heatGeneration       = 100;            // heat a shot adds to a mech's alpha-strike heat
+    long heatDissipation      = 100;            // how fast that heat bleeds off
+    long bvWeapon             = 100;            // Battle Value: weight of weapon value
+    long bvArmor              = 100;            // Battle Value: weight of armor
+    long bvStructure          = 100;            // Battle Value: weight of internal structure
+    long bvExcess             = 50;             // Battle Value: percent of a weapon's value kept once its heat exceeds the sink budget
     // Unlimited ammo is NOT a rule: it stays the player preference UnlimitedAmmo (Gates/preferences_values.h); the Game Rules dialog
     // shows and edits it as its AMMUNITION row (code/gamerulesdialog.cpp), so the option is findable there (player 12-06).
     bool operator==(const GameRules&) const = default;
@@ -120,6 +130,34 @@ inline constexpr Rule kRules[] = {
     detail::enumRule("AI",                 &GameRules::ai,               5,              detail::kAiLabels),
     detail::enumRule("WeaponSupply",       &GameRules::weaponSupply,     3,              detail::kSupplyLabels),
     detail::enumRule("CombatMovement",     &GameRules::combatMovement,   1,              detail::kCombatMovementLabels),
+};
+
+// The Advanced panel's knobs. Same descriptor type as kRules, but they are not rows of the page and not options.cfg keys: they are saved with
+// the campaign ([GameRules] block, only when not stock) and travel in a ruleset file (rulesetText below, also valid as a mod's game_rules.cfg).
+// A percent of 100 is stock, except BvExcess (stock 50). Each effect is a hook the simulation already has: range bands (WeaponRanges),
+// applyDifficultyWeapon, getWeaponHeat, heatState.tick, and the BV profile coefficients (data/defs/rules/battle_value.fit).
+inline constexpr Rule kAdvancedRules[] = {
+    detail::pctRule("RangeScale",      &GameRules::rangeScale,      25, 400),
+    detail::pctRule("DamageScale",     &GameRules::damageScale,     10, 500),
+    detail::pctRule("HeatGeneration",  &GameRules::heatGeneration,  0, 500),
+    detail::pctRule("HeatDissipation", &GameRules::heatDissipation, 25, 500),
+    detail::pctRule("BvWeapon",        &GameRules::bvWeapon,        10, 400),
+    detail::pctRule("BvArmor",         &GameRules::bvArmor,         10, 400),
+    detail::pctRule("BvStructure",     &GameRules::bvStructure,     10, 400),
+    detail::pctRule("BvExcess",        &GameRules::bvExcess,        0, 100),
+};
+inline constexpr std::size_t kAdvancedCount = sizeof(kAdvancedRules) / sizeof(kAdvancedRules[0]);
+
+struct AdvancedInfo { std::string_view key, group, label, help; };
+inline constexpr AdvancedInfo kAdvancedInfo[kAdvancedCount] = {
+    {"RangeScale", "RANGE", "Weapon range", "How far every weapon reaches, as a percent of stock. Scales each range band and the optimal-range points."},
+    {"DamageScale", "DAMAGE", "Damage per hit", "Damage of every hit, both sides, as a percent of stock (after the difficulty setting)."},
+    {"HeatGeneration", "HEAT", "Heat generated", "Heat each shot adds to a mech's alpha-strike heat. 0% fires cold; 200% overheats twice as fast."},
+    {"HeatDissipation", "HEAT", "Heat dissipation", "How fast stored heat bleeds off. 200% cools twice as fast; 50% half as fast."},
+    {"BvWeapon", "BATTLE VALUE", "Weapon weight", "Battle Value: how much weapon value counts, as a percent of stock."},
+    {"BvArmor", "BATTLE VALUE", "Armor weight", "Battle Value: how much armor counts, as a percent of stock."},
+    {"BvStructure", "BATTLE VALUE", "Structure weight", "Battle Value: how much internal structure counts, as a percent of stock."},
+    {"BvExcess", "BATTLE VALUE", "Overheated weapons keep", "Battle Value: percent of a weapon's value kept when its heat does not fit the mech's heat sinks. Stock 50%."},
 };
 
 // Player help for the AI rule's two controls. The behaviour is 0 Original, 1 Magic, 2 TechBrain (what runs: brain_execution_policy.cpp
@@ -256,6 +294,14 @@ inline std::optional<std::size_t> find(std::string_view key) {
         if (detail::equalsNoCase(key, kRules[i].key)) return i;
     return std::nullopt;
 }
+// A rule of either table (the page's rules or the Advanced knobs) by key, for the mod and ruleset files that carry both.
+inline const Rule* findAny(std::string_view key) {
+    for (const Rule& r : kRules)
+        if (detail::equalsNoCase(key, r.key)) return &r;
+    for (const Rule& r : kAdvancedRules)
+        if (detail::equalsNoCase(key, r.key)) return &r;
+    return nullptr;
+}
 
 // A rejected value leaves the field untouched. Bool rules take 0/1, the others a value inside [lo, hi].
 inline Verdict setLong(GameRules& g, const Rule& r, long v) {
@@ -266,6 +312,19 @@ inline Verdict setLong(GameRules& g, const Rule& r, long v) {
 }
 
 inline long getLong(const GameRules& g, const Rule& r) { return r.kind == Kind::Bool ? (g.*(r.b) ? 1L : 0L) : g.*(r.l); }
+
+// The Advanced knobs back at their stock values (the panel's "Reset to stock"); nothing else in the rules changes.
+inline void resetAdvanced(GameRules& g) {
+    const GameRules stock;
+    for (const Rule& r : kAdvancedRules) setLong(g, r, getLong(stock, r));
+}
+// True while every Advanced knob is at its stock value: the simulation then runs exactly the unmodified code.
+inline bool advancedIsStock(const GameRules& g) {
+    const GameRules stock;
+    for (const Rule& r : kAdvancedRules)
+        if (getLong(g, r) != getLong(stock, r)) return false;
+    return true;
+}
 
 // "Key=Value" text form: booleans TRUE/FALSE/1/0 in any case, numbers must parse in full.
 inline Verdict setFromText(GameRules& g, const Rule& r, std::string_view text) {
@@ -285,6 +344,13 @@ inline int sanitize(GameRules& g) {
     const GameRules defaults;
     int reset = 0;
     for (const Rule& r : kRules) {
+        const long v = getLong(g, r);
+        if (v < r.lo || v > r.hi) {
+            setLong(g, r, getLong(defaults, r));
+            ++reset;
+        }
+    }
+    for (const Rule& r : kAdvancedRules) {
         const long v = getLong(g, r);
         if (v < r.lo || v > r.hi) {
             setLong(g, r, getLong(defaults, r));
@@ -340,7 +406,8 @@ inline void loadCfgText(GameRules& g, std::string_view text) {
 }
 
 // A mod's rules file (data/config/game_rules.cfg in the mod folder): lines "Key = value" (optional type letter and "GameRules" prefix, so an options.cfg
-// line pastes in unchanged); "//", ";" and "#" start a comment line. It sets the rule DEFAULTS: stock < mod(s) in load order < the player's own
+// line pastes in unchanged, and an optional trailing "// note"); "//", ";" and "#" start a comment line. The keys are the page's rules and the Advanced knobs;
+// the same text is a player's ruleset file (rulesetText). It sets the rule DEFAULTS: stock < mod(s) in load order < the player's own
 // options.cfg keys (loadCfgText, applied after this). A bad line (unknown rule, garbage or out-of-range value) is reported in `problems` and
 // skipped; the rest of the file still applies. `changed` receives "Key=value" for each line applied.
 inline void applyModRulesText(GameRules& g, std::string_view text, std::vector<std::string>& changed, std::vector<std::string>& problems) {
@@ -356,11 +423,13 @@ inline void applyModRulesText(GameRules& g, std::string_view text, std::vector<s
         const std::size_t sp = name.find_last_of(" \t");
         if (sp != std::string_view::npos) name = name.substr(sp + 1);
         if (name.size() > prefix.size() && detail::equalsNoCase(name.substr(0, prefix.size()), prefix)) name.remove_prefix(prefix.size());
-        const auto idx = find(name);
-        if (!idx) { problems.push_back("'" + std::string(line) + "': unknown rule '" + std::string(name) + "'"); continue; }
-        const Verdict v = setFromText(g, kRules[*idx], line.substr(eq + 1));
+        const Rule* rule = findAny(name);
+        if (!rule) { problems.push_back("'" + std::string(line) + "': unknown rule '" + std::string(name) + "'"); continue; }
+        std::string_view value = line.substr(eq + 1);
+        if (const std::size_t note = value.find("//"); note != std::string_view::npos) value = value.substr(0, note);   // "RangeScale = 120  // stock 100"
+        const Verdict v = setFromText(g, *rule, value);
         if (v != Verdict::Ok) { problems.push_back("'" + std::string(line) + "': value is " + (v == Verdict::OutOfRange ? "out of range" : "not a number")); continue; }
-        changed.push_back(std::string(kRules[*idx].key) + "=" + std::to_string(getLong(g, kRules[*idx])));
+        changed.push_back(std::string(rule->key) + "=" + std::to_string(getLong(g, *rule)));
     }
 }
 
@@ -379,6 +448,10 @@ void writeFit(File& file, const GameRules& g, bool force = false) {
         if (r.kind == Kind::Bool) file.writeIdBoolean(r.key, g.*(r.b));
         else file.writeIdLong(r.key, g.*(r.l));
     }
+    // Advanced knobs are written only when changed: a save of an unmodified ruleset is byte-identical to one from before they existed.
+    const GameRules stock;
+    for (const Rule& r : kAdvancedRules)
+        if (getLong(g, r) != getLong(stock, r)) file.writeIdLong(r.key, g.*(r.l));
 }
 
 // Returns the rules found in `file` (defaults when the block or a key is missing). The file position is left inside the block when it exists.
@@ -399,6 +472,10 @@ GameRules readFit(File& file) {
             long v = 0;
             if (file.readIdLong(r.key, v) == 0) setLong(g, r, v);
         }
+    }
+    for (const Rule& r : kAdvancedRules) {   // absent in every save that never changed them: stock
+        long v = 0;
+        if (file.readIdLong(r.key, v) == 0) setLong(g, r, v);
     }
     return g;
 }
@@ -428,6 +505,33 @@ GameRules readFit(File& file, Legacy&& legacy) {
     GameRules g = readFit(file);
     migrateLegacyMods(g, legacy());
     return g;
+}
+
+// A player's ruleset file: every rule of the page and every Advanced knob as "Key = value", each with its stock value and range in a trailing
+// note, so the file reads as its own documentation. The text is also a valid mod game_rules.cfg (applyModRulesText), so a ruleset can ship as a
+// mod. The mod selection is not part of a ruleset. See docs/game-rulesets.md.
+inline std::string rulesetText(const GameRules& g) {
+    const GameRules stock;
+    std::string out =
+        "// MechCommander 2 ruleset. One \"Key = value\" per line; the note after // is the stock value and the allowed range.\n"
+        "// A line may be deleted: a missing key keeps the stock value. Use this file as a ruleset (Game Rules -> Advanced -> Load ruleset)\n"
+        "// or ship it as data/config/game_rules.cfg in a mod.\n";
+    const auto line = [&](const Rule& r) {
+        std::string key(r.key);
+        const long v = getLong(g, r), s = getLong(stock, r);
+        out += key + " = " + (r.kind == Kind::Bool ? (v ? "TRUE" : "FALSE") : std::to_string(v));
+        out += "    // stock " + (r.kind == Kind::Bool ? std::string(s ? "TRUE" : "FALSE") : std::to_string(s));
+        if (r.kind != Kind::Bool) out += ", " + std::to_string(r.lo) + ".." + std::to_string(r.hi);
+        out += "\n";
+    };
+    out += "\n// Game rules\n";
+    for (const Rule& r : kRules) line(r);
+    std::string_view group;
+    for (std::size_t i = 0; i < kAdvancedCount; ++i) {
+        if (kAdvancedInfo[i].group != group) { group = kAdvancedInfo[i].group; out += "\n// Advanced: " + std::string(group) + "\n"; }
+        line(kAdvancedRules[i]);
+    }
+    return out;
 }
 
 // The immutable snapshot the simulation reads, published at mission start (Mission::init) and again by loadLogistics after an in-mission save is

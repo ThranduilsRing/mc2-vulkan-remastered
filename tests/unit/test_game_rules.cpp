@@ -8,6 +8,7 @@
 #include "logisticsmissioninfo.h"
 #undef private
 #include "game_rules.h"
+#include "heat_model.h"
 #include "../../gui/dropdown_hit_test.h"
 #include "Gates/gate.h"
 #include "Gates/gate_cold.h"
@@ -992,4 +993,74 @@ TEST_CASE("game rules: mod rules file layers stock < mod < explicit player keys"
     CHECK(b.cbillMultiplier == 100);
     CHECK(b.mods.empty());
     CHECK(ch2 == std::vector<std::string>{"Heat=0"});
+}
+
+// ---- Advanced rules and ruleset files (docs/game-rulesets.md) ----
+TEST_CASE("advanced: every knob defaults to stock and a stock ruleset is recognised") {
+    const GameRules g;
+    CHECK(advancedIsStock(g));
+    CHECK(g.rangeScale == 100); CHECK(g.damageScale == 100); CHECK(g.heatGeneration == 100); CHECK(g.heatDissipation == 100);
+    CHECK(g.bvWeapon == 100); CHECK(g.bvArmor == 100); CHECK(g.bvStructure == 100); CHECK(g.bvExcess == 50);
+    for (const Rule& r : kAdvancedRules) CHECK(r.lo <= getLong(g, r)); // the stock value is inside every range
+    for (const Rule& r : kAdvancedRules) CHECK(getLong(g, r) <= r.hi);
+    static_assert(kAdvancedCount == 8);
+    for (std::size_t i = 0; i < kAdvancedCount; ++i) CHECK(kAdvancedInfo[i].key == kAdvancedRules[i].key);
+}
+
+TEST_CASE("advanced: a ruleset file round-trips every rule and every knob") {
+    GameRules g = newCampaignDefaults();
+    g.dropLimitMode = kDropBattleValue; g.pilotSkillWeight = 150; g.purchaseVehicles = true;
+    g.rangeScale = 130; g.damageScale = 75; g.heatGeneration = 0; g.heatDissipation = 250;
+    g.bvWeapon = 120; g.bvArmor = 80; g.bvStructure = 90; g.bvExcess = 20;
+    const std::string text = rulesetText(g);
+    GameRules back;
+    std::vector<std::string> changed, problems;
+    applyModRulesText(back, text, changed, problems);
+    CHECK(problems.empty());
+    back.mods = g.mods; // a ruleset never carries the mod selection
+    CHECK(back == g);
+    // The same text is a valid mod rules file and loads identically.
+    GameRules viaMod; std::vector<std::string> c2, p2;
+    applyModRulesText(viaMod, text, c2, p2);
+    CHECK(p2.empty());
+    CHECK(viaMod.rangeScale == 130);
+    // Saving what was loaded gives the same file.
+    back.mods.clear(); g.mods.clear();
+    CHECK(rulesetText(back) == rulesetText(g));
+}
+
+TEST_CASE("advanced: reset to stock, bad values and notes") {
+    GameRules g; g.rangeScale = 300; g.bvExcess = 5; g.heat = kHeatHarsh;
+    CHECK_FALSE(advancedIsStock(g));
+    resetAdvanced(g);
+    CHECK(advancedIsStock(g));
+    CHECK(g.heat == kHeatHarsh); // only the knobs reset
+    GameRules h; std::vector<std::string> ch, pr;
+    applyModRulesText(h, "RangeScale = 1000
+DamageScale = abc
+NoSuchKnob = 5
+HeatDissipation = 150   // faster
+", ch, pr);
+    CHECK(pr.size() == 3);
+    CHECK(h.rangeScale == 100); CHECK(h.damageScale == 100); // a bad line leaves the knob stock
+    CHECK(h.heatDissipation == 150);
+    GameRules s; s.rangeScale = 9999; s.damageScale = 0;
+    CHECK(sanitize(s) == 2);
+    CHECK(advancedIsStock(s));
+}
+
+TEST_CASE("advanced: the heat helpers are identities at stock") {
+    CHECK(mc2::heat::scaleHeat(7.0f, 100) == 7.0f);
+    CHECK(mc2::heat::scaleCoolSeconds(20, 100) == 20);
+    CHECK(mc2::heat::scaleHeat(10.0f, 50) == 5.0f);
+    CHECK(mc2::heat::scaleHeat(10.0f, 0) == 0.0f);
+    CHECK(mc2::heat::scaleCoolSeconds(20, 200) == 10);   // twice the dissipation: half the time to cool
+    CHECK(mc2::heat::scaleCoolSeconds(20, 50) == 40);
+    CHECK(mc2::heat::scaleCoolSeconds(1, 500) == 1);     // never below one second
+}
+
+TEST_CASE("advanced: networked games publish stock knobs") {
+    GameRules g; g.rangeScale = 150; g.damageScale = 200;
+    CHECK(advancedIsStock(rulesToPublish(true, g)));
+    CHECK(rulesToPublish(false, g).rangeScale == 150);
 }

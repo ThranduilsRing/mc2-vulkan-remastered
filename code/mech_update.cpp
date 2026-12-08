@@ -28,7 +28,9 @@ long BattleMech::update (void)
     ZoneScopedN("GameLogic.Mech.Update");
     const auto previousHeat = heatState.heatMilli;
     heatState.expire(mission->alphaTick());
-    heatState.tick(heatProfile);
+    auto cooling = heatProfile;   // the Advanced dissipation rule; at 100 the profile is unchanged
+    cooling.coolSeconds = mc2::heat::scaleCoolSeconds(cooling.coolSeconds, mc2::rules::current().heatDissipation);
+    heatState.tick(cooling);
     if (previousHeat > 0 && heatState.heatMilli == 0 && mc2_diag::tagRequested("ALPHA_HEAT"))
         mc2::fmt::print_err("[ALPHA_HEAT v1] event=cold mech={} tick={} heat=0\n",
             getWatchID(false), mission->alphaTick());
