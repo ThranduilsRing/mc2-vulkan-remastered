@@ -63,7 +63,6 @@ void main() {
     if (texelFetch(sceneDepthTex, c0, 0).r <= 0.0001) discard;
     vec2 t0 = termAt(c0);
     if (t0.y < 0.5) discard;
-    { FragColor = t0.y > 1.5 ? vec4(0.3,0.3,1.0,1.0) : vec4(1.0, 0.4 + 0.6 * t0.x, 0.4, 1.0); return; }   // DEBUG
     bool obj = t0.y > 1.5;
     float s0 = t0.x;
     float scale = gSize.y / 1080.0, rMax = kMaxRadius * scale;
@@ -116,5 +115,6 @@ void main() {
         float w = exp(-2.0 * d * d / (radius * radius));
         sum += t.x * w; wsum += w;
     }
+    { FragColor = vec4(sum / wsum, s0, wsum / 49.0, 1.0); return; }   // DEBUG
     emit(obj, s0, sum / wsum);
 }
