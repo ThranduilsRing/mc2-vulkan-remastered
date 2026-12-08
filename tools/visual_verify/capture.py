@@ -250,6 +250,7 @@ def capture_sweep(install: Path, bookmark_files: "list[Path]", out_dir: Path,
             "backend_requested": (result.get("backend") or {}).get("requested"),
             "backend_drew": (result.get("backend") or {}).get("drew"),
             "backend_disagree": (result.get("backend") or {}).get("disagree") or [],
+            "incomplete": result.get("incomplete") or [],
             "seconds": round(dt, 1),
             "log": result.get("log"),
             # [reason, bundle dir] of the crash the pose's engine log announces; None when the process did not crash.
@@ -326,6 +327,16 @@ def _harness_env(poses: list) -> dict:
 def backend_failures(manifest: dict) -> "list[str]":
     """Every pose whose sidecar is not from the render backend the sweep asked for (a Vulkan request that fell back to GL)."""
     return [m for p in manifest["poses"] for m in p.get("backend_disagree") or []]
+
+
+def incomplete_failures(manifest: dict) -> "list[str]":
+    """Why poses were never captured (the engine ended before the trigger frame, no summary, ...), once each."""
+    seen: "list[str]" = []
+    for p in manifest["poses"]:
+        for m in p.get("incomplete") or []:
+            if m not in seen:
+                seen.append(m)
+    return seen
 
 
 def _exe_mtime(exe: Path) -> "str | None":
@@ -488,6 +499,8 @@ def main(argv=None) -> int:
             print(f"[vv-capture] FAIL crash: {reason} (bundle {bundle or 'not named in the log'})")
         print("[vv-capture] FAIL: the engine crashed during the sweep (see the bundles above); its PNGs are not evidence")
         return 1
+    for reason in incomplete_failures(manifest):
+        print(f"[vv-capture] FAIL capture incomplete: {reason}")
     bad_backend = backend_failures(manifest)
     if bad_backend:
         for m in bad_backend:
