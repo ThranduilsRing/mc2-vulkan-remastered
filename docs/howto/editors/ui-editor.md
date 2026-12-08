@@ -42,13 +42,13 @@ The UI Editor (by Methuselas, see CREDITS.txt) is a graphical editor for these s
 
 Before:
 
-![Main menu button reading SOLO MISSION](../img/ui-editor-menu-before.jpg)
+![Main menu button reading SOLO MISSION](../images/ui-editor-menu-before.jpg)
 
 ## Check it worked
 
 The button now reads QUICK BATTLE.
 
-![Main menu button reading QUICK BATTLE](../img/ui-editor-menu-after.jpg)
+![Main menu button reading QUICK BATTLE](../images/ui-editor-menu-after.jpg)
 
 The game picks the change up on the next start. It reads the file when the screen loads, so you do not need to rebuild anything.
 

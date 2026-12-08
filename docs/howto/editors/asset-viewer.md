@@ -21,7 +21,7 @@ Run `mc2_asset_viewer.exe` from the game folder, after you have copied it there.
 
 The left column also lists Textures, Materials, Mechs, Vehicles, Trees, Terrain Materials and VFX. Under **Tools** it has Mod Workbench, Mod Package and Archives.
 
-![Asset viewer, Static Props list](../img/asset-viewer-props.jpg)
+![Asset viewer, Static Props list](../images/asset-viewer-props.jpg)
 
 ## Check it worked
 

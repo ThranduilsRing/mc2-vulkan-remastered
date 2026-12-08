@@ -58,7 +58,7 @@ The stock layers ship inside the game's `.mc2pak` archives; the release also kee
 
 A band of round bumps runs along the shoreline, where the beach sand layer is drawn. Farther inland the ground keeps the stock dirt and sand relief. Layer 7 is a beach layer, so it shows only on the beach.
 
-![Round bumps on the beach sand at the water's edge](img/add-a-detail-texture.jpg)
+![Round bumps on the beach sand at the water's edge](images/add-a-detail-texture.jpg)
 
 ## Common mistakes
 

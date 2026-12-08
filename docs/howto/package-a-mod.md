@@ -101,7 +101,7 @@ The log prints `[mod]` lines: which mods were mounted, in what order, and how ma
 
 The right-most name wins. The `...` stands for other mods that were mounted in the same test install.
 
-![The hangar texture mod loaded through a dependency](img/package-a-mod.jpg)
+![The hangar texture mod loaded through a dependency](images/package-a-mod.jpg)
 
 ## Common mistakes
 
