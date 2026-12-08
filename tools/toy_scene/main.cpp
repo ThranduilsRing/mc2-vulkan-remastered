@@ -1346,8 +1346,7 @@ int main(int argc, char** argv) {
             if (frameOne || g_mc2RenderFrame == unsigned(options.captureAt)) {   // the placement check: the orbit target must land on the screen centre
                 const glm::vec4 focus(-camera.target[0], camera.target[2], camera.target[1], 1.f);   // render space
                 const glm::vec4 a = toyCamera.worldToClipM() * focus, b = focus * toyCamera.worldToClipM();
-                std::printf("toy_scene fx camera focus clip(col)=%.3f,%.3f,%.3f,%.3f clip(row)=%.3f,%.3f,%.3f,%.3f
-", a.x, a.y, a.z, a.w, b.x, b.y, b.z, b.w);
+                std::printf("toy_scene fx camera focus clip(col)=%.3f,%.3f,%.3f,%.3f clip(row)=%.3f,%.3f,%.3f,%.3f\n", a.x, a.y, a.z, a.w, b.x, b.y, b.z, b.w);
             }
             toy_fx::drawFrame(fxShots, elapsed, options.beamsOnly ? nullptr : &fxView);
         }
