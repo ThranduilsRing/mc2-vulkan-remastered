@@ -1700,7 +1700,7 @@ def main():
                 **({"MC2_SMOKE_FIXED_TIMESTEP": "1", "MC2_SIM_SPEED": "4"} if finale_audit else {}),
                 **({"MC2_SIM_SPEED": str(args.sim_speed)} if args.sim_speed else {}),
                 **(render_resolution.tier_size_env(tier, e.resolution) if e.resolution or args.tier == "resolution" or args.show_window
-                   else {"MC2_WIDTH": "854", "MC2_HEIGHT": "480"}),
+                   else {"MC2_WIDTH": os.environ.get("MC2_WIDTH") or "854", "MC2_HEIGHT": os.environ.get("MC2_HEIGHT") or "480"}),   # a perf lane sets both to measure at 1080p
                 # SMOKE-MODMISSION-ENV-GUARDS-1: inject MC2_ACTIVE_MOD/MC2_MOD_DEPS
                 # from manifest (already validated by _modmission_env_guard above).
                 **_mod_env,
