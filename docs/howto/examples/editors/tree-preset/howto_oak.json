@@ -1,0 +1,41 @@
+{
+  "species": "howto_oak",
+  "form": "broadleaf",
+  "seed": 4417,
+  "trunk": {
+    "height": 7.5,
+    "radius": 0.35,
+    "lean": 0.05
+  },
+  "branches": {
+    "count": 7,
+    "spread": 3.2
+  },
+  "leaf_card_set": {
+    "color": [
+      70,
+      110,
+      45
+    ],
+    "scale": 1.0
+  },
+  "bark_material": {
+    "color": [
+      95,
+      78,
+      62
+    ]
+  },
+  "target_triangles": [
+    8000,
+    3000,
+    800,
+    4
+  ],
+  "texture_sizes": {
+    "bark": 512,
+    "leaf": 512,
+    "far": 256
+  },
+  "max_bytes": 10485760
+}
