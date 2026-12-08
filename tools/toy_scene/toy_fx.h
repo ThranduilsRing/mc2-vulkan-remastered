@@ -1,6 +1,7 @@
 // Toy-scene effects: the game's own beam draw path (WeaponBolt::drawPacket -> VFX island) driven by a looping synthetic shot.
 // Bolt definitions are read from the stock data/objects/object2.pak; nothing about the look is reimplemented here.
 #pragma once
+#include "math/glm_config.h"
 #include <glm/glm.hpp>
 #include <string>
 #include <vector>
