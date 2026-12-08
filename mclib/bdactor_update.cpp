@@ -713,6 +713,7 @@ long BldgAppearance::update (bool animate)
 			mc2PropLightContractCheck(bldgShape, mc2PropSlotI(bldgShape->getCachedGpuLightIndex(), land ? land->getTerrainLight(position) : 1.0f), (lightLatchStamp != mc2CameraLightChangedCount()) ? mc2::prop_light::kLatchStale : 0u);
 			// 2026-05-11 per-instance capture: see gpuEligible branch above.
 			staticReg.lightDataIndex = bldgShape->getCachedGpuLightIndex();
+			if (lightRebakeRequested) { lightRebakeRequested = false; publishStaticLightTint(); }	// the re-bake must reach the instance word too
 			needsFullBakeNextFrame = false;
 		}
 
