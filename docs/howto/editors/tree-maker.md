@@ -2,11 +2,11 @@
 
 Goal: turn one small JSON preset into a four-level tree model with textures.
 
-Status: generating and checking a pack is **verified by doing**. Loading your own pack in game is **not possible yet** (see Limits).
+Status: generating and checking a pack is **verified by doing**. Getting the tree into the game is done by the cook and mod steps on [add-a-tree.md](../add-a-tree.md) (job B), which was run in game; this page stops at the generated pack.
 
 ## You need
 
-- A source checkout of the project. The tree maker is in `tools/blender_pipeline/tree_maker`. It is not in the release zip.
+- The `modkit` folder of the release (or a source checkout; see "Before you start" in the [index](../README.md)). The tree maker is in `tools/blender_pipeline/tree_maker`.
 - Blender 5.1 (it ran headless with Blender 5.1).
 - Python 3 with NumPy and Pillow 10.1 or later.
 
@@ -49,7 +49,7 @@ The checker prints:
 PASS howto_oak: [7996, 3000, 800, 4], 2969751 asset bytes
 ```
 
-`out/howto_oak/` holds `lod0.glb` to `lod3.glb`, a `textures` folder with every mip level, and `manifest.json`. The triangle counts must stay at or under your `target_triangles`. I did not capture a screenshot of this tree in game, because I could not load it (below).
+`out/howto_oak/` holds `lod0.glb` to `lod3.glb`, a `textures` folder with every mip level, and `manifest.json`. The triangle counts must stay at or under your `target_triangles`. The in-game picture is on [add-a-tree.md](../add-a-tree.md), for a different example tree.
 
 ## Common mistakes
 
@@ -59,8 +59,8 @@ PASS howto_oak: [7996, 3000, 800, 4], 2969751 asset bytes
 
 ## Limits
 
-- The released game loads trees from a cooked pack in `data/tree_maker/` (a `mapping.json` that maps stock tree names to eight species, plus a manifest and `.ktx2` textures). The tree maker writes GLB and PNG, not that cooked format. There is no documented step yet that turns your pack into one the game loads.
+- The tree maker writes GLB and PNG. The game reads them through a mod: `cook.py` turns the pack into engine meshes and KTX2 textures, and `make_tree_mod.py` writes the mod. Both steps are on [add-a-tree.md](../add-a-tree.md). The game's own updated trees are a separate pack in `data/tree_maker/` (a `mapping.json` from stock tree names to eight species); your mod's record wins over it.
 - Day and night relighting, in-game LOD choice and engine-space scale are marked as integration work in the tool's own README.
-- For the route that does work today, see [add-a-tree.md](../add-a-tree.md).
+- The complete route into the game is on [add-a-tree.md](../add-a-tree.md).
 
 Back to the [editors index](README.md).

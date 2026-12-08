@@ -67,6 +67,7 @@ def _text_exception(name: str) -> bool:
             (name.startswith(TOOL_DIRS + ("docs/", "scripts/tests/")) or
              name in {"scripts/bt2018_retarget_clips.py",
                       "tests/unit/fixtures/stock_names.txt", "tools/mech_import/build_marauder.py",
+                      "modkit/tools/mech_import/build_marauder.py",
                       "tools/import_mechs.py"}))
 
 

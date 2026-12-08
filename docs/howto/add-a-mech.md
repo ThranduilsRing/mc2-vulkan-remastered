@@ -11,6 +11,7 @@ Related pages: [add-a-weapon.md](add-a-weapon.md) (the weapons the variant carri
 ## You need
 
 - The released game and Python 3.14 or newer (`py -3`).
+- The `modkit` folder for the example scripts and tools (see "Before you start" in the [index](README.md)); run the commands from it, with `<game>` standing for your installed game folder.
 - `docs/howto/examples/add-a-mech/make_variant.py` and `docs/howto/examples/add-a-mission/extract_stock.py`.
 - The weapon mod from [add-a-weapon.md](add-a-weapon.md) (`howto-weapons`) for this example's loadout.
 - For the mesh route only: `docs/howto/examples/add-a-mech/mesh/` holds `generate_box_mech_glb.py` (pure Python, no packages; it writes a 144-vertex untextured box mech) and its output `howto_box.glb`.
@@ -45,7 +46,7 @@ STATUS: verified in game on a build that reads the glTF `baseColorFactor` (missi
 
 The idea: a new chassis does not need an animation exporter if it borrows a stock mech's skeleton. The glb carries the host's node names and parents (the clips bind by node name), and `AnimHost` in the `[Import]` block names the host whose gesture clips and timing are used.
 
-Engine pieces this relies on (this branch):
+Engine pieces this relies on:
 - `mclib/assimp_importer.cpp`: a glb whose empty nodes carry the glTF extra `{"mc2_helper": true}` imports them as TG helper nodes (joints, weapon sockets) next to the mesh shapes, parent first. Stock glb import is unchanged when no such node exists.
 - `mclib/mech3d_type.cpp`: lower LODs and the shadow come from glb files by name: `FileName1 = "<name>_lod1"` loads `data/tgl/<name>_lod1.glb`.
 
@@ -95,4 +96,4 @@ This also writes `data/anim_overrides/howto_walk.agl` and an `anims.json` that p
 ## Limits
 
 - Variant: tested by log and one screenshot; the mech lab and purchase UI were not opened.
-- New chassis: Parts 2 and 3 are offline-tested only; no in-game proof yet.
+- New chassis: Part 2 was run in game (the Box Walker walks in a mission). Part 3 (your own walk clip) loads but its effect on screen was not seen. The mech lab and purchase screens were not opened with the new chassis.

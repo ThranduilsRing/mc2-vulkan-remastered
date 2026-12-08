@@ -68,7 +68,9 @@ QUICK START
      launch. Saves older than this release's save version are filtered out of
      the load list.
 
-   - For the editor:        run-editor.bat
+   - For the Mission Editor: double-click  "Mission Editor.exe"  (it starts the
+     editor inside mc2.exe, so keep it in the game folder), or run-editor.bat,
+     which does the same and writes editor-stderr.log.
    - To capture a game log, open Command Prompt in the game folder and run:
        set MC2_LOG=1
        mc2.exe >stderr.log 2>&1
@@ -98,6 +100,23 @@ The Microsoft Visual C++ runtime DLLs ship app-local in the base game zips, so n
 redistributable install is needed. If mc2.exe reports a missing
 "VCRUNTIME140.dll" or "MSVCP140.dll", the base game zips were not fully extracted
 into the game folder: extract it again with "replace" and retry.
+
+MAKING MODS
+-----------
+
+A mod is a folder inside the "mods" folder here, with a mod.json file in it.
+The how-to pages (add a tree, a prop, a detail texture, a mech, effects, sounds,
+and how to switch a mod on), their example scripts and the modding tools they
+call are in the "modkit" folder in the game folder, so these zips are all you
+need. Open modkit\START-HERE.txt, then modkit\docs\howto\README.md ("Before you
+start"). The same pages are on GitHub:
+
+   https://github.com/ThranduilsRing/mc2-vulkan-remastered/tree/main/docs/howto
+
+The pages need Python 3.14 or newer; the tree maker also needs Blender 5.1.
+Finished example mods to copy from are in the "examples\mods" folder. To switch
+a mod on in the game: New Campaign, pick a campaign, then the MODS column of the
+Game Rules screen.
 
 IMPORTING YOUR OWN CAMPAIGNS
 ----------------------------

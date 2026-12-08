@@ -351,7 +351,7 @@ generated-definition overlay/ADD paths. Start here:
 ### Env-gate quick table
 
 All default OFF → unset = byte-identical stock. Activate a mod with EITHER the
-in-game Campaigns & mods picker / `MC2_ACTIVE_MOD=<id>` OR `MC2_MOD_DEPS=<abs path>`
+in-game MODS column of the Game Rules screen (New Campaign, pick a campaign) / `MC2_ACTIVE_MOD=<id>` OR `MC2_MOD_DEPS=<abs path>`
 (alternatives). The standalone launcher is retired.
 
 | goal | gates |
@@ -372,7 +372,8 @@ The release ships five small worked example mods under `examples/mods/`
 (`sample_equipment`, `sample_variant`, `sample_new_variant`, `core_unlocks`,
 `sample_bad_mod`), outside the active `mods/` folder so they cannot alter stock
 missions; `examples/mods/README.md` says what each proves. The source tree also
-carries four real, working mods under `mods/` (not shipped in the release zips) —
+carries four real, working mods under `mods/` (the first two ship in the release zips,
+switched on for a new campaign; the other two are repository-only) —
 read them as living examples of the `mod.json` mod system:
 
 - **`mods/magic-ballistic-weapons/`** — gameplay data mod: rebalanced
@@ -390,7 +391,7 @@ read them as living examples of the `mod.json` mod system:
   sidecar — no C++, no `mc2.fx` rebuild. Companion to
   [modding-effects.md](modding-effects.md).
 
-Activate any of them from the in-game Campaigns & mods picker (or
+Activate any of them from the MODS column of the in-game Game Rules screen (or
 `MC2_ACTIVE_MOD=<id>`). For building your own, see section 9 above and
 `examples/mods/README.md`.
 
