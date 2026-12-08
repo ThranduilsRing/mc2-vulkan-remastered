@@ -1335,7 +1335,7 @@ int main(int argc, char** argv) {
         }
         if (!fxShots.empty()) {   // beams after the world passes, before the scene closes (gamecam order)
             // The game camera class builds the MLR clipper's cameraOrigin / cameraToClip from the same orbit the toy renders.
-            toyCamera.orbit(float(gW), float(gH), gHfov, camera.yaw, camera.elevation, camera.distance, camera.target);
+            toyCamera.orbit(float(gW), float(gH), gHfov, camera.yaw, camera.elevation, camera.distance, camera.target.data());
             toy_fx::EffectView fxView;
             fxView.cameraOrigin = &toyCamera.originM(); fxView.cameraToClip = &toyCamera.toClipM();
             fxView.fogColor = 0xff000000u | (unsigned(preset->sun[0] * .5f) << 16) | (unsigned(preset->sun[1] * .5f) << 8) | unsigned(preset->sun[2] * .5f);
