@@ -30,6 +30,16 @@ public:
             if (binding.present) shape.SetTextureAlpha(i, binding.alpha);
         }
     }
+    // The shared type must carry what its instances bind: a type whose defaults were pinned earlier
+    // (override shapes) would otherwise differ from every instance, usesTypeMaterials() would be false,
+    // and the tree would leave the static batcher for the untextured legacy path (white oaks).
+    template<class TypeShape>
+    void publishTo(TypeShape& type) const {
+        for (std::uint32_t i = 0; i < bindings_.size(); ++i) {
+            type.SetTextureHandle(i, bindings_[i].handle);
+            if (bindings_[i].present) type.SetTextureAlpha(i, bindings_[i].alpha);
+        }
+    }
 private:
     std::vector<Binding> bindings_;
     bool ready_ = false;
