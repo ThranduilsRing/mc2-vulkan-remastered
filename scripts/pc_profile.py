@@ -34,7 +34,7 @@ import re
 import sys
 from pathlib import Path
 
-OPS = Path(os.environ.get("MC2_OPS_DIR") or "A:/Games/mc2-ops")
+OPS = Path(os.environ.get("MC2_OPS_DIR") or "A:/Games/mc2-ops")  # drive-path: ok PC ops dir; MC2_OPS_DIR overrides
 CORES_FILE = Path(os.environ.get("MC2_PC_CORES_FILE") or OPS / "PC_CORES")
 GAME_CPUS = 4   # logical CPUs reserved for game runs (CPU_SPLIT game0=0x3 + game1=0xC); everything above compiles
 
