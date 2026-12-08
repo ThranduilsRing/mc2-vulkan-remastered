@@ -418,6 +418,17 @@ struct ToyCamera : Camera {
         terrainLights = static_cast<TG_LightPtr*>(std::calloc(MAX_LIGHTS_IN_WORLD, sizeof(TG_LightPtr)));
         numLights = MAX_LIGHTS_IN_WORLD; numActiveLights = MAX_LIGHTS_IN_WORLD; numTerrainLights = 0;
     }
+    void orbit(float w, float h, float fov, float yawRad, float elev, float dist, const float t[3]) {
+        screenResolution = glm::vec3(w, h, 0.f);
+        usePerspective = true; camera_fov = fov;
+        cameraRotation = yawRad * 57.29577951f; projectionAngle = elev; cameraAltitude = dist;
+        position = glm::vec3(t[0], t[1], t[2]);
+        cameraShift.x = t[0]; cameraShift.y = t[1]; cameraShiftZ = t[2];
+        calculateProjectionConstants();
+    }
+    const glm::mat4& originM() const { return cameraOrigin; }
+    const glm::mat4& toClipM() const { return cameraToClip; }
+    const glm::mat4& worldToClipM() const { return worldToClip; }
     void publish(const toy_scene::LightPreset& p, const glm::vec3& focusMc2, const glm::vec3& eyeMc2) {
         isNight = p.night; nightFactor = p.nightFactor;
         lightPitch = p.pitch; lightYaw = p.yaw;
@@ -1324,17 +1335,9 @@ int main(int argc, char** argv) {
         }
         if (!fxShots.empty()) {   // beams after the world passes, before the scene closes (gamecam order)
             // The game camera class builds the MLR clipper's cameraOrigin / cameraToClip from the same orbit the toy renders.
-            toyCamera.screenResolution = glm::vec3(float(gW), float(gH), 0.f);
-            toyCamera.usePerspective = true;
-            toyCamera.camera_fov = gHfov;
-            toyCamera.cameraRotation = camera.yaw * 57.29577951f;
-            toyCamera.projectionAngle = camera.elevation;
-            toyCamera.cameraAltitude = camera.distance;
-            toyCamera.position = glm::vec3(camera.target[0], camera.target[1], camera.target[2]);
-            toyCamera.cameraShift.x = camera.target[0]; toyCamera.cameraShift.y = camera.target[1]; toyCamera.cameraShiftZ = camera.target[2];
-            toyCamera.calculateProjectionConstants();
+            toyCamera.orbit(float(gW), float(gH), gHfov, camera.yaw, camera.elevation, camera.distance, camera.target);
             toy_fx::EffectView fxView;
-            fxView.cameraOrigin = &toyCamera.cameraOrigin; fxView.cameraToClip = &toyCamera.cameraToClip;
+            fxView.cameraOrigin = &toyCamera.originM(); fxView.cameraToClip = &toyCamera.toClipM();
             fxView.fogColor = 0xff000000u | (unsigned(preset->sun[0] * .5f) << 16) | (unsigned(preset->sun[1] * .5f) << 8) | unsigned(preset->sun[2] * .5f);
             const glm::vec3 camRight = glm::normalize(glm::cross(target - eye, up)), camUp = glm::normalize(glm::cross(camRight, target - eye));
             fxView.right = camRight; fxView.up = camUp;
@@ -1342,7 +1345,7 @@ int main(int argc, char** argv) {
             fxView.width = gW; fxView.height = gH;
             if (frameOne || g_mc2RenderFrame == unsigned(options.captureAt)) {   // the placement check: the orbit target must land on the screen centre
                 const glm::vec4 focus(-camera.target[0], camera.target[2], camera.target[1], 1.f);   // render space
-                const glm::vec4 a = toyCamera.worldToClip * focus, b = focus * toyCamera.worldToClip;
+                const glm::vec4 a = toyCamera.worldToClipM() * focus, b = focus * toyCamera.worldToClipM();
                 std::printf("toy_scene fx camera focus clip(col)=%.3f,%.3f,%.3f,%.3f clip(row)=%.3f,%.3f,%.3f,%.3f
 ", a.x, a.y, a.z, a.w, b.x, b.y, b.z, b.w);
             }
