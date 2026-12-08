@@ -545,12 +545,15 @@ void gosRenderer::flushHUDBatch()
         const mc2::HudSegmentSpec spec = call.segments;
         if (spec.strip) {
             const int T = static_cast<int>(std::lround(t * sy));
+            // The portrait frame and card outline are 1 px hardware lines: a line at device coordinate X lands on pixel floor(X), the
+            // fill quads on lround(X). The divider, the portrait right edge and the strip bottom (the frame's top line) follow the lines.
             auto devX = [&](float f) { return static_cast<int>(std::lround((l + f * (r - l)) * sx)); };
+            auto lineX = [&](float f) { return static_cast<int>(std::floor(static_cast<double>(l + f * (r - l)) * sx)); };
             const int drawHs = static_cast<int>(Environment.drawableHeight);
             const bool backedS = spec.variant >= 2;
             mc2::HudStripIn in;
-            in.cardL = L; in.cardR = R; in.stripT = T; in.stripB = B;
-            in.mechL = devX(spec.fMechL); in.divider = devX(spec.fDiv); in.portraitR = devX(spec.fPortR);
+            in.cardL = L; in.cardR = R; in.stripT = T; in.stripB = static_cast<int>(std::floor(static_cast<double>(b) * sy));
+            in.mechL = devX(spec.fMechL); in.divider = lineX(spec.fDiv); in.portraitR = lineX(spec.fPortR);
             in.drawH = drawHs; in.backed = backedS; in.tall = spec.variant >= 3;
             const mc2::HudStripLayout sl = mc2::hudStripLayout(in);
             if (spec.group > 0 && spec.group < 64) {
@@ -584,7 +587,7 @@ void gosRenderer::flushHUDBatch()
             }
             static int s_stripLogs = 0;
             if (s_stripLogs++ < 6)
-                mc2::fmt::print_err("[STRIP] drawable={:d}x{:d} card=[{:d},{:d}) strip=[{:d},{:d}) blue=[{:d},{:d}) bar=[{:d},{:d}) mech=[{:d},{:d}) pips=[{:d},{:d}) div={:d} mechIcon={:d} portR={:d}\n", mc2::fmt::as_i32(static_cast<int>(Environment.drawableWidth)), mc2::fmt::as_i32(drawHs), mc2::fmt::as_i32(L), mc2::fmt::as_i32(R), mc2::fmt::as_i32(T), mc2::fmt::as_i32(B), mc2::fmt::as_i32(s_blue[spec.group < 64 ? spec.group : 0].top), mc2::fmt::as_i32(T), mc2::fmt::as_i32(sl.barTop), mc2::fmt::as_i32(sl.barBottom), mc2::fmt::as_i32(sl.mechL), mc2::fmt::as_i32(sl.mechR), mc2::fmt::as_i32(sl.pipL), mc2::fmt::as_i32(sl.pipR), mc2::fmt::as_i32(in.divider), mc2::fmt::as_i32(in.mechL), mc2::fmt::as_i32(in.portraitR));
+                mc2::fmt::print_err("[STRIP] drawable={:d}x{:d} card=[{:d},{:d}) strip=[{:d},{:d}) blue=[{:d},{:d}) bar=[{:d},{:d}) mech=[{:d},{:d}) pips=[{:d},{:d}) div={:d} mechIcon={:d} portR={:d}\n", mc2::fmt::as_i32(static_cast<int>(Environment.drawableWidth)), mc2::fmt::as_i32(drawHs), mc2::fmt::as_i32(L), mc2::fmt::as_i32(R), mc2::fmt::as_i32(T), mc2::fmt::as_i32(in.stripB), mc2::fmt::as_i32(s_blue[spec.group < 64 ? spec.group : 0].top), mc2::fmt::as_i32(T), mc2::fmt::as_i32(sl.barTop), mc2::fmt::as_i32(sl.barBottom), mc2::fmt::as_i32(sl.mechL), mc2::fmt::as_i32(sl.mechR), mc2::fmt::as_i32(sl.pipL), mc2::fmt::as_i32(sl.pipR), mc2::fmt::as_i32(in.divider), mc2::fmt::as_i32(in.mechL), mc2::fmt::as_i32(in.portraitR));
             call.vertices = std::move(outS);
             call.segments = {};
             continue;

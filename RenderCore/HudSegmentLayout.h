@@ -58,7 +58,7 @@ inline HudSegmentLayout hudSegmentLayout(int left, int right, int n, int forcedG
 
 // The roster strip in device pixels. The mech bar and the pip row share one top and bottom, centred in the strip between the
 // name bar and the portrait frame (an odd spare pixel goes below); the gap between them is centred on the portrait frame's left
-// edge; both ends sit the same distance inside the card's inner frame.
+// edge; both outer ends sit flush on the mech-icon column and the portrait frame's right edge.
 struct HudStripIn {
     int cardL = 0, cardR = 0;      // card inner frame [cardL, cardR)
     int stripT = 0, stripB = 0;    // [stripT, stripB): name bar bottom to portrait frame top
@@ -83,15 +83,17 @@ inline HudStripLayout hudStripLayout(const HudStripIn& in) {
     int h = std::max(3, static_cast<int>(std::lround(in.drawH * 0.0042 * (in.tall ? 1.6 : 1.0))));
     h = std::max(1, std::min(h, S - 2 * o.ring));
     if (S - 2 * o.ring < 1) o.ring = 0;
+    // Equal margins above and below: when the spare pixels are odd, make the bar one row thinner rather than leave one side wider.
+    if (((S - (h + 2 * o.ring)) & 1) != 0 && h > 3) --h;
     const int total = h + 2 * o.ring;
     const int m = std::max(0, (S - total) / 2);
     o.barTop = in.stripT + m + o.ring;
     o.barBottom = o.barTop + h;
+    // Both outer ends (the outer edge of the backing, else of the bar) sit flush on the mech-icon column's left edge and the
+    // portrait frame's right edge: the same inset (zero) at each end.
     const int k = std::max(1, static_cast<int>(std::lround(in.drawH / 540.0)));
-    const int inL = in.mechL - in.cardL, inR = in.cardR - in.portraitR;
-    const int ins = std::max(o.ring, (inL + inR + 1) / 2);
-    o.mechL = in.cardL + ins;
-    o.pipR = in.cardR - ins;
+    o.mechL = in.mechL + o.ring;
+    o.pipR = in.portraitR - o.ring;
     o.mechR = in.divider - k;
     o.pipL = in.divider + k + 1;
     if (o.mechR < o.mechL + 1) o.mechR = o.mechL + 1;

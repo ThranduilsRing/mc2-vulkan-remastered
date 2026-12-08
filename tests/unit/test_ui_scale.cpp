@@ -118,9 +118,9 @@ TEST_CASE("roster strip: mech bar and pips share rows, equal margins, gap centre
                 const mc2::HudStripLayout l = mc2::hudStripLayout(in);
                 const int above = l.barTop - l.ring - in.stripT, below = in.stripB - (l.barBottom + l.ring);
                 CHECK(above >= 0);
-                CHECK(below >= above);            // the spare pixel of an odd strip goes below
-                CHECK(below - above <= 1);
-                CHECK((l.mechL - in.cardL) == (in.cardR - l.pipR));   // equal insets
+                CHECK(below >= above);
+                CHECK(below - above <= (l.barBottom - l.barTop <= 3 ? 1 : 0));   // equal margins (a 3-row bar cannot give way)
+                CHECK((l.mechL - l.ring - in.mechL) == (in.portraitR - (l.pipR + l.ring)));   // equal insets
                 // the gap between the bars is centred on the divider pixel column
                 CHECK((in.divider - l.mechR) == (l.pipL - (in.divider + 1)));
             }
