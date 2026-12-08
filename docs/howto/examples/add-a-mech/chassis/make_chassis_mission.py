@@ -13,14 +13,20 @@ import shutil
 import sys
 
 STEM = "howto_chassis_01"
+# A package chassis has no fixed object number: the engine hands out numbers after the last
+# Object2.pak packet, in chassis-id order (1188 on the released game with this one chassis).
+# A mission part fields it by that number; the log line "[PACKAGE_CHASSIS] registered ... objType=N"
+# prints it. Pass a different number as the optional third argument if your game differs.
+OBJECT_NUMBER = "1188"
 
 
 def main() -> int:
-    if len(sys.argv) != 3:
+    if len(sys.argv) not in (3, 4):
         print(__doc__)
         return 2
     src = pathlib.Path(sys.argv[1]) / "data"
     out = pathlib.Path(sys.argv[2])
+    number = sys.argv[3] if len(sys.argv) == 4 else OBJECT_NUMBER
     mis, tex = out / "data" / "missions", out / "data" / "textures"
     for d in (mis, tex):
         d.mkdir(parents=True, exist_ok=True)
@@ -29,6 +35,7 @@ def main() -> int:
         ('st MissionName = "mc2_01"\r\nb MissionNameUseResourceString = TRUE',
          'st MissionName = "Box Walker Ridge"\r\nb MissionNameUseResourceString = FALSE'),
         ('st ScenarioScript = "mc2_01"', f'st ScenarioScript = "{STEM}"'),
+        ('[Part1]\r\nul ObjectNumber = 45\r\n', f'[Part1]\r\nul ObjectNumber = {number}\r\n'),
         ('st CSVFile = "Werewolf"\r\nul VariantNumber = 0', 'st CSVFile = "howto_boxwalker"\r\nul VariantNumber = 0'),
     ):
         if old not in fit:
