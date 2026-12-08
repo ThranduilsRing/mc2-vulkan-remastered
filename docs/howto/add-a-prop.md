@@ -1,3 +1,4 @@
+<!-- doc-status: current | mod-pages-1 2026-12-08 | status: verified in game (build ff9fab9be): the replaced lookout tower is visible in mission 1, proof G:/mc2-proofs/mod-pages-1/prop_tower/prop_tower_blue.png; placing a NEW prop in a map was not tried -->
 # How do I add a prop or building?
 
 Goal: show your own mesh and texture in place of a stock static building or prop.
@@ -22,7 +23,7 @@ Worked example: a water tower with four legs, a blue tank and a red cone roof re
 - Mesh: glTF binary (`.glb`). Triangles only. One or more materials. UV coordinates on the mesh.
 - Axis rule: the game reads a mod mesh with x and y negated. To get a prop standing on the ground, author the mesh with glTF Y from `-height` to `0`. The game turns this into height `0` to `+height`, base on the ground. The example does this for you.
 - Units: one metre is 5.01 world units.
-- Texture: a TGA (or KTX2) named after the glTF image. The game looks next to the model first, then in `data/tgl/128/`. A texture it cannot find is logged as `[MODOVERRIDE_TEX] ERROR ...` with the folders searched (checked in game, build cd819d319, `G:/mc2-proofs/mod-proofs-1/prop/`: with the TGA present the log shows `staticProp 'lookouttower': render override applied` and `[MODOVERRIDE_TEX] slot=0 name='howto_tower.tga' -> gosHandle=...`; with the TGA removed it shows `[MODOVERRIDE_TEX] ERROR model '...howto_tower.glb' texture 'howto_tower.tga' (or its .ktx2) not found; searched: ...`; the tower itself was not photographed in this lane). For an image called `howto_tower.png` the file is `howto_tower.tga`. A name that starts with `a_` has alpha.
+- Texture: a TGA (or KTX2) named after the glTF image. The game looks next to the model first, then in `data/tgl/128/`. A texture it cannot find is logged as `[MODOVERRIDE_TEX] ERROR ...` with the folders searched (checked in game, build cd819d319, `G:/mc2-proofs/mod-proofs-1/prop/`: with the TGA present the log shows `staticProp 'lookouttower': render override applied` and `[MODOVERRIDE_TEX] slot=0 name='howto_tower.tga' -> gosHandle=...`; with the TGA removed it shows `[MODOVERRIDE_TEX] ERROR model '...howto_tower.glb' texture 'howto_tower.tga' (or its .ktx2) not found; searched: ...`; mod-pages-1 then photographed it: the blue tank on four legs stands beside the water in mission 1, `G:/mc2-proofs/mod-pages-1/prop_tower/prop_tower_blue.png`). For an image called `howto_tower.png` the file is `howto_tower.tga`. A name that starts with `a_` has alpha.
 - Record: one entry in `data/model_overrides/models.json`.
 
 ## Worked example

@@ -1,4 +1,4 @@
-<!-- doc-status: current | mod-proofs-1 2026-12-07 | status: verified by doing (build cd819d319): the example mod, the [MOD] line, both snapshots and the options.cfg override ran in game; the Game Rules dialog screenshot was not taken -->
+<!-- doc-status: current | mod-pages-1 2026-12-08 | status: verified by doing (build ff9fab9be): mod rules applied in game, the smoke harness read `salvage=2 cbillMultiplier=150` from the [GAME_RULES] snapshot (proof G:/mc2-proofs/mod-pages-1/rules/smoke_console.log); the Game Rules dialog screenshot was not taken -->
 # How do I change the game rules?
 
 Goal: change how the game plays (heat, called shots, salvage, pay, AI, drop limit) with the Game Rules dialog, set the same choices in a file, ship them as the defaults of a mod, and check which rules a mission actually ran under.
