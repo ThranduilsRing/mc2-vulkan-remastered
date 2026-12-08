@@ -70,6 +70,7 @@ inline constexpr Row kRows[] = {
     {Section::Effects, "Ground ambient occlusion", "Darkens ambient light in hollows and ground crevices. Never affects direct sun.", Ctl::Check, "GroundAo", &RenderOptions::groundAo},
     {Section::Effects, "Impact decals", "Scorch marks from weapon impacts. Low keeps fewer and no unit scars.", Ctl::Choice, "ImpactDecals", nullptr, &RenderOptions::impactDecals, nullptr, nullptr, 0, 3, {"Off", "Low", "Full"}},
     {Section::Effects, "Soft particles", "Smoke and dust fade where they meet the scene.", Ctl::Check, "VfxSoftParticles", &RenderOptions::vfxSoftParticles},
+    {Section::Effects, "Beam lighting", "At night, laser beams and their impacts light the ground and nearby mechs. Off keeps the earlier, fainter beam light.", Ctl::Check, "BeamLighting", &RenderOptions::beamLighting},
     {Section::Effects, "Procedural laser beams", "Laser beams drawn sharp at your display resolution, hidden behind terrain and buildings. Off uses the original sprite beams.", Ctl::Check, "ProceduralBeams", &RenderOptions::proceduralBeams},
     {Section::Effects, "Lit particles", "Smoke and dust take the scene lighting.", Ctl::Check, "VfxLitParticles", &RenderOptions::vfxLitParticles},
     {Section::Display, "Pilot mode", "Drive and aim one of your mechs yourself. F8 takes or releases the first lance mech; F7 changes the view; W/S throttle, A/D turn, Q/E twist the torso, mouse aims, left/right/middle button fire weapon groups. Applies at once.", Ctl::Check, "PilotMode", &RenderOptions::pilotMode},
