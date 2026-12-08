@@ -40,8 +40,8 @@ playing, and is honest about what works and what isn't fully verified yet.
   Defaults are safe; leave them unless you know what you're changing.
 - **Cheats** — optional. `Infinite money` and `Salvage all` for a relaxed/sandbox run.
 
-> Tip: visuals render at 4:3 internally and stretch to fill widescreen — this is a known
-> cosmetic limitation (see section 7).
+> Tip: the 3D scene renders at your window's own aspect ratio; widescreen reports are
+> tracked in issue #45 (see section 7).
 
 ---
 
@@ -94,8 +94,9 @@ These are cosmetic or edge-case items — campaigns are playable despite them:
   imported campaigns (a fit/atlas-geometry mismatch). The AVAILABLE-PILOTS list icons are
   fixed; the deploy-screen ones are still being addressed. Pilots/skills function correctly
   — only the icon art may look off.
-- **Widescreen**: the 3D scene is drawn 4:3 and stretched to fill the screen (slight
-  horizontal stretch). HUD is fixed 800×600. A proper widescreen ("hor+") mode is planned.
+- **Widescreen**: the 3D scene renders at the window's native aspect ratio (set
+  `MC2_CAMERA_ASPECT_NATIVE=0` for the old stretched 4:3 look). The HUD is centred on
+  screens wider than 16:9. Remaining reports are tracked in issue #45.
 - **MC2X string tables**: a few imported MC2X campaigns can show `<missing-string>` labels
   for some names/stat text (string-overlay stage in progress). Gameplay unaffected.
 - **MechCommanderOmnitech & some MC2X campaigns**: a couple don't auto-advance under the

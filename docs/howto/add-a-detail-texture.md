@@ -8,8 +8,8 @@ Worked example: replace the beach sand layer with a grid of round bumps, so the 
 ## You need
 
 - The released game, installed.
-- Python 3 with numpy, for the example script.
-- `docs/howto/examples/add-a-detail-texture/make_detail_layer.py`.
+- Python 3 with numpy (`py -3 -m pip install numpy`), for the example script.
+- `docs/howto/examples/add-a-detail-texture/make_detail_layer.py` from the source repository (see "Before you start" in the [index](README.md)). Run it from the source folder, with your game folder in the paths.
 
 ## Background
 
@@ -47,7 +47,7 @@ The stock layers ship inside the game's `.mc2pak` archives; the release also kee
 2. Make the layer. The file is about 22 MB, because it is not block-compressed:
 
    ```
-   py -3 make_detail_layer.py mods/howto-detail-layer/data/terrain_layers/beach_sand_normal.ktx2
+   py -3 docs/howto/examples/add-a-detail-texture/make_detail_layer.py <game>/mods/howto-detail-layer/data/terrain_layers/beach_sand_normal.ktx2
    ```
 
    The script writes a 2048 x 2048 RGBA8 KTX2 with 12 mips. It holds round bumps, 128 pixels apart.

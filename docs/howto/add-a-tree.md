@@ -7,7 +7,7 @@ Worked example: an orange autumn oak that replaces the palm trees of mission 1.
 ## You need
 
 - The released game, installed.
-- For job B only: Blender 5.1, Python 3, and the tree maker (`tools/blender_pipeline/tree_maker/` in the source repository). See [editors/tree-maker.md](editors/tree-maker.md).
+- For job B only: Blender 5.1 (blender.org), Python 3.14 or newer with NumPy and Pillow, and the tree maker (`tools/blender_pipeline/tree_maker/` in the source repository, not in the release zips; see "Before you start" in the [index](README.md) and [editors/tree-maker.md](editors/tree-maker.md)). Run the commands below from the unpacked source folder.
 - The example files in `docs/howto/examples/add-a-tree/`: `autumn_oak.json` (the tree preset) and `make_tree_mod.py` (turns the maker's output into a mod).
 - For job A: the Mission Editor. See [editors/mission-editor.md](editors/mission-editor.md).
 
@@ -16,15 +16,15 @@ Worked example: an orange autumn oak that replaces the palm trees of mission 1.
 - Every tree in a map has a species name, such as `palm1`, `palms`, `pine1`, `tc1_1`. The map stores the name. The mesh and textures come from the species.
 - Where trees stand is stored in the mission's `.pak` file. Only the Mission Editor writes it.
 - A mod can give a species a new mesh. The map does not change. Every tree of that species in every map changes.
-- The game's own updated trees are used only when the graphics option **Trees** is set to **Remastered**. A tree record in a mod applies in both modes.
+- The game's own updated trees are used only when the graphics option **Updated Trees** is on (Options, Graphics; applies on mission load). A tree record in a mod applies in both modes.
 
 ## A. Place an existing species in a map
 
-1. Open the map in the Mission Editor.
-2. Pick the tree in the object list and click on the terrain.
-3. Save the mission. Put the saved `.pak` in your mod under `data/missions/`.
+1. Open the map in the Mission Editor (`mc2.exe --editor -mission mc2_01`, or double-click `Mission Editor.exe`).
+2. In **Tools**, open **Place Tool**, choose the tree under **Object type**, click **Place on map**, then click the terrain. [editors/mission-editor.md](editors/mission-editor.md) walks through exactly this with a birch.
+3. Save the mission with **Save As** under a new name. Put the saved `.pak` in your mod under `data/missions/`.
 
-Status: not done for this page. The Mission Editor was not driven. If you do this job, check the result in the game.
+Status: the same editor steps were run with a birch on the editor page; this page did not repeat them with your species. Save under a new mission name, and see [add-a-mission.md](add-a-mission.md) for the mission files a mod carries. Check the result in the game.
 
 ## B. Make a new species and replace a stock tree
 
@@ -33,7 +33,7 @@ Status: not done for this page. The Mission Editor was not driven. If you do thi
 2. Generate the tree with Blender:
 
    ```
-   py -3 tools/blender_pipeline/tree_maker/generate.py --blender "<path to blender.exe>" --output work/out --scratch work/scratch --preset autumn_oak.json
+   py -3 tools/blender_pipeline/tree_maker/generate.py --blender "<path to blender.exe>" --output work/out --scratch work/scratch --preset docs/howto/examples/add-a-tree/autumn_oak.json
    ```
 
    This writes `work/out/autumn_oak/` with four mesh levels (`lod0.glb` to `lod3.glb`) and their textures.
@@ -49,7 +49,7 @@ Status: not done for this page. The Mission Editor was not driven. If you do thi
 4. Make the mod. The script takes the pack folder, the species and seed, the new mod folder, and the stock names to replace:
 
    ```
-   py -3 make_tree_mod.py work/pack autumn_oak_7001 "<game folder>/mods/howto-autumn-tree" palm1 palms
+   py -3 docs/howto/examples/add-a-tree/make_tree_mod.py work/pack autumn_oak_7001 "<game folder>/mods/howto-autumn-tree" palm1 palms
    ```
 
    The script does these things for you:
@@ -114,4 +114,4 @@ Engine behaviour worth knowing: no GLB patch (a mod's tree-maker output is detec
 - Replacing the species changes every tree of that name in every map. You cannot make one tree different from its neighbours with this route.
 - You cannot add a species that no map uses yet and place it from a mod folder alone. Placing needs the Mission Editor and a saved mission `.pak`. Placing a new tree this way was not verified.
 - Needs Blender 5.1 and the tree maker from the source repository. The released game does not include them.
-- The Remastered option is a whole-pack choice. The game's own updated trees are a separate pack in `data/tree_maker`. A mod can replace that pack's files, but only whole files at a time. A mod's own tree record wins over the pack's record.
+- The Updated Trees option is a whole-pack choice. The game's own updated trees are a separate pack in `data/tree_maker`. A mod can replace that pack's files, but only whole files at a time. A mod's own tree record wins over the pack's record.
