@@ -1,4 +1,6 @@
 {
+  "tools/toy_scene/measure.py": "Operator-run toy-scene GPU cost measurement (usage in its docstring and docs/toy-scene-perf.md); no repo caller by design.",
+  "tools/toy_scene/compare.py": "Operator-run toy-vs-game image comparison (usage in its docstring and docs/toy-scene-perf.md); no repo caller by design.",
   "tools/pilot_replay_twice.py": "Operator-run pilot-mode determinism proof (usage in its docstring): records one pilot script twice through tools/command_replay.py and compares the sim digests; no repo caller by design.",
   "tools/box/ui_scale_proof.sh": "Box proof rig for the UiScale option, run as 'gpu:bash tools/box/ui_scale_proof.sh <W> <H> <UiScale> <tag> [shots|clicks]' through tools/box_run.py row text.",
   "tools/ui_menu_hires_cut.py": "Operator-run asset cut: builds the 4x main-menu widget files from the owner's 4x mcl_mm sheets (usage in its docstring); no repo caller by design.",

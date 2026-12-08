@@ -441,6 +441,7 @@ if(MSVC)
     add_compile_definitions("$<$<CONFIG:RelWithDebInfo>:_MSVC_STL_HARDENING=1>")
 endif()
 add_subdirectory("GuiRuntime")
+add_subdirectory("tools/toy_scene")
 include(cmake/Mc2NarrowingErrors.cmake)  # per-target /we for narrowing codes; after all lib targets exist
 # Standalone ImGui UI Editor: configured always, built only on request (`ninja ui_editor`).
 add_subdirectory("./ui_editor" "./out/ui_editor" EXCLUDE_FROM_ALL)
@@ -1148,4 +1149,15 @@ if(MC2_BUILD_TESTS)
         add_custom_command(TARGET mc2_authored_order_seam POST_BUILD
             COMMAND ${CMAKE_COMMAND} -E copy_if_different "$<TARGET_FILE:${_t}>" "$<TARGET_FILE_DIR:mc2_authored_order_seam>")
     endforeach()
+endif()
+
+# Linux release: link LLVM's libc++, libc++abi and libunwind into mc2 so the tarball runs on stock Ubuntu 24.04
+# (distro libc++ 18 lacks symbols the build uses). Last in the link line so every C++ archive above resolves
+# against them; --exclude-libs keeps their symbols out of the dynamic table so Mesa/driver libstdc++ is unaffected.
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CMAKE_CXX_COMPILER_ID STREQUAL "Clang" AND CMAKE_CXX_FLAGS MATCHES "stdlib=libc[+][+]")
+    cmake_policy(SET CMP0079 NEW)   # crashpad_handler is created in the sentry-native subdirectory
+    target_link_options(mc2 PRIVATE -nostdlib++ -Wl,--exclude-libs,ALL)
+    target_link_libraries(mc2 -Wl,-Bstatic c++ c++abi unwind -Wl,-Bdynamic)
+    target_link_options(crashpad_handler PRIVATE -nostdlib++ -Wl,--exclude-libs,ALL)
+    target_link_libraries(crashpad_handler PRIVATE -Wl,-Bstatic c++ c++abi unwind -Wl,-Bdynamic)
 endif()

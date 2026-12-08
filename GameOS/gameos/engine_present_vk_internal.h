@@ -221,6 +221,8 @@ struct EnginePresentVk::Impl {
     bool            compositeVkFailed = false;
     mc2vk::OwnedRenderPass    compositeRenderPass;
     mc2vk::OwnedFramebuffer   compositeFramebuffer;
+    mc2vk::OwnedFramebuffer   aaDirectFramebuffer;   // composite render pass over the SMAA input image (MC2_POST_FUSE)
+    uint64_t                  aaDirectGeneration = 0;
     mc2vk::OwnedSampler       compositeSampler;
     mc2vk::OwnedSampler       compositeNearestSampler;   // the R32_UINT object-id image cannot be filtered linearly
     mc2vk::OwnedDescriptorSetLayout compositeDsl;
@@ -261,6 +263,7 @@ struct EnginePresentVk::Impl {
         imguiFramebuffer.reset();
         hudColorFramebuffer.reset();
         compositeFramebuffer.reset();
+        aaDirectFramebuffer.reset();
         shadowDebugFramebuffer.reset();
         encodeFrames.clear();
         encodeViews.clear();

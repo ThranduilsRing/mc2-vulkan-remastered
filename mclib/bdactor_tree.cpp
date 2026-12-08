@@ -98,47 +98,15 @@ void TreeAppearance::init (AppearanceTypePtr tree, GameObjectPtr obj)
 		static auto* boundsRest = mc2::load::entry("tree.bounds.further");
 		{
 		mc2::load::Scope scope(first ? boundsFirst : boundsRest);
-		glm::vec3 boxCoords[8];
-		glm::vec3 nodeCenter = treeShape->GetRootNodeCenter();
-
-		boxCoords[0].x = position.x + treeShape->GetMinBox().x + nodeCenter.x;
-		boxCoords[0].y = position.y + treeShape->GetMinBox().z + nodeCenter.z;
-		boxCoords[0].z = position.z + treeShape->GetMaxBox().y + nodeCenter.y;
-		
-		boxCoords[1].x = position.x + treeShape->GetMinBox().x + nodeCenter.x;
-		boxCoords[1].y = position.y + treeShape->GetMaxBox().z + nodeCenter.z;
-		boxCoords[1].z = position.z + treeShape->GetMaxBox().y + nodeCenter.y;
-		
-		boxCoords[2].x = position.x + treeShape->GetMaxBox().x + nodeCenter.x;
-		boxCoords[2].y = position.y + treeShape->GetMaxBox().z + nodeCenter.z;
-		boxCoords[2].z = position.z + treeShape->GetMaxBox().y + nodeCenter.y;
-		
-		boxCoords[3].x = position.x + treeShape->GetMaxBox().x + nodeCenter.x;
-		boxCoords[3].y = position.y + treeShape->GetMinBox().z + nodeCenter.z;
-		boxCoords[3].z = position.z + treeShape->GetMaxBox().y + nodeCenter.y;
-		
-		boxCoords[4].x = position.x + treeShape->GetMinBox().x + nodeCenter.x;
-		boxCoords[4].y = position.y + treeShape->GetMinBox().z + nodeCenter.z;
-		boxCoords[4].z = position.z + treeShape->GetMinBox().y + nodeCenter.y;
-		
-		boxCoords[5].x = position.x + treeShape->GetMaxBox().x + nodeCenter.x;
-		boxCoords[5].y = position.y + treeShape->GetMinBox().z + nodeCenter.z;
-		boxCoords[5].z = position.z + treeShape->GetMinBox().y + nodeCenter.y;
-		
-		boxCoords[6].x = position.x + treeShape->GetMaxBox().x + nodeCenter.x;
-		boxCoords[6].y = position.y + treeShape->GetMaxBox().z + nodeCenter.z;
-		boxCoords[6].z = position.z + treeShape->GetMinBox().y + nodeCenter.y;
-		
-		boxCoords[7].x = position.x + treeShape->GetMinBox().x + nodeCenter.x;
-		boxCoords[7].y = position.y + treeShape->GetMaxBox().z + nodeCenter.z;
-		boxCoords[7].z = position.z + treeShape->GetMinBox().y + nodeCenter.y;
-		
-		float testRadius = 0.0;
-		
-		for (int i=0;i<8;i++)
-		{
-			testRadius = glm::length(boxCoords[i]);
-			OBBRadius = std::max(OBBRadius, testRadius);
+		// Gameplay bounds use the stock asset; a render override or tree-maker chain only owns raster geometry
+		// (mirror of the building rule, 397053dff).
+		const auto* stock = appearType->getTreeCollisionShape(0);
+		if (appearType->hasTreeRenderOverride() && stock) {
+			OBBRadius = mc2::treebounds::obbRadius(position, stock->minBox, stock->maxBox,
+			                                       appearType->getStockRootNodeCenter(), OBBRadius);
+		} else {
+			OBBRadius = mc2::treebounds::obbRadius(position, treeShape->GetMinBox(), treeShape->GetMaxBox(),
+			                                       treeShape->GetRootNodeCenter(), OBBRadius);
 		}
 
 		appearType->boundsUpperLeftX = (-OBBRadius * 2.0);
@@ -288,7 +256,8 @@ void TreeAppearance::setObjectParameters (const glm::vec3 &pos, float Rot, long 
                 treeShape = treeShapeOwner_.get();
             }
         }
-        OBBRadius = std::max(OBBRadius, getTreeRenderShape(0)->extentRadius);
+        if (const auto* stock = appearType->getTreeCollisionShape(0))
+            OBBRadius = std::max(OBBRadius, stock->extentRadius);
     }
 
 	selected = sel;
@@ -591,15 +560,25 @@ void TreeAppearance::markTerrain (_ScenarioMapCellInfo* pInfo, int type, int cou
 		treeShape = treeShapeOwner_.get();
 	}
 
-	for (int i=0;i<treeShape->GetNumShapes();i++)
+	// The forest flag and cell LOS height persist into the mission file: measure the stock shape, never a render override
+	// or tree-maker chain that owns treeShape (same rule as markLOS and the building markTerrain).
+	TG_MultiShapePtr src = treeShape;
+	std::unique_ptr<TG_MultiShape> stockSrc;
+	if (appearType->hasTreeRenderOverride() && appearType->treeShape[0])
+	{
+		stockSrc.reset(appearType->treeShape[0]->CreateFrom());
+		src = stockSrc.get();
+	}
+
+	for (int i=0;i<src->GetNumShapes();i++)
 	{
 		//Check if the artists meant for this piece to NOT block passability!!
-		if (S_strnicmp(treeShape->GetNodeId(i),"_PAB",4) != 0)
+		if (S_strnicmp(src->GetNodeId(i),"_PAB",4) != 0)
 		{
-			for (int j=0;j<treeShape->GetNumVerticesInShape(i);j++)
+			for (int j=0;j<src->GetNumVerticesInShape(i);j++)
 			{
 				glm::vec3 vertexPos, worldPos;
-				vertexPos = treeShape->GetShapeVertexInEditor(i,j,-rotation);
+				vertexPos = src->GetShapeVertexInEditor(i,j,-rotation);
 				worldPos = position + vertexPos;
 	
 				int cellR, cellC;
@@ -624,6 +603,8 @@ void TreeAppearance::markTerrain (_ScenarioMapCellInfo* pInfo, int type, int cou
 			}
 		}
 	}
+	if (stockSrc)
+		stockSrc->ClearAnimation();
 }
 
 void TreeAppearance::markLOS (bool clearIt)

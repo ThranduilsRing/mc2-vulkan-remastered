@@ -26,6 +26,9 @@ MainMenu.cpp			: Implementation of the MainMenu component.
 #include"gamesound.h"
 #include"aanimobject.h"
 #include <cmath>
+#include <algorithm>
+#include <cstdlib>
+#include <cstring>
 #include"multplyr.h"
 
 #include"prefs.h"
@@ -1223,8 +1226,102 @@ bool MainMenu::occludesLogisticsScreens() const
 	return bDrawBackground || bRulesDlg;
 }
 
+namespace {
+// MENU-BACKDROP-1: the menu's space backdrop. 0 = the original starfield tiles + moon/planet (mcl_sp.fit AnimObjects 0-20);
+// 1..4 = the NASA Roman "Carina Nebula Complex" crops A..D (data/art/mcl_menu_backdrop_<a-d>.ktx2, one square 4096 BC7 mip chain
+// each). Change this constant to compare; MC2_MENU_BACKDROP=<0-4> overrides it for a run (dev), MC2_MENU_BACKDROP_DRIFT=1 adds a
+// very slow pan (default off).
+constexpr int kMenuBackdrop = 4;   // owner pick 2026-12-07: crop D (only D ships; 1-3 fall back to 0)
+constexpr long kBackdropAnimObjects = 21;   // mcl_sp.fit AnimObjects 0..20: stars, moon, planet tiles; 21+ is the frame
+
+int menuBackdropChoice()
+{
+	static const int choice = [] {
+		int v = kMenuBackdrop;
+		if (const char* e = std::getenv("MC2_MENU_BACKDROP")) v = std::atoi(e);
+		return std::clamp(v, 0, 4);
+	}();
+	return choice;
+}
+
+bool menuBackdropDrift()
+{
+	static const bool on = [] { const char* e = std::getenv("MC2_MENU_BACKDROP_DRIFT"); return e && e[0] == '1'; }();
+	return on;
+}
+
+// Draws the chosen backdrop cover-fit over the whole drawable: a square texture shows its full width (landscape) or full height
+// (portrait) and crops the other axis around its centre, so nothing stretches at any aspect. False when it could not draw.
+bool drawMenuBackdrop(int choice)
+{
+	static DWORD assets[5] = {};
+	static bool tried[5] = {};
+	if (choice < 1 || choice > 4) return false;
+	if (!tried[choice]) {
+		tried[choice] = true;
+		const char name[] = {'d','a','t','a','/','a','r','t','/','m','c','l','_','m','e','n','u','_','b','a','c','k','d','r','o','p','_',
+			static_cast<char>('a' + choice - 1),'.','k','t','x','2',0};
+		const DWORD asset = mc2::textures::load(name, gos_Texture_Solid, gosHint_DontShrink | gosHint_MipmapFilter0);
+		if (asset != 0 && asset != 0xffffffffu) {
+			mc2::textures::pin(asset);
+			assets[choice] = asset;
+		}
+		mc2::fmt::print_out("[MENU_BACKDROP] choice={} loaded={} drift={}\n", choice, assets[choice] != 0, menuBackdropDrift());
+	}
+	if (!assets[choice]) return false;
+	// The menu is an ImGui-layer page (a full-canvas black rect is drawn there first), so the backdrop must go to the same layer in
+	// display pixels; Environment.screen* is the 800x600 legacy space and would cover-fit to 4:3.
+	float dw = 0.f, dh = 0.f;
+	const bool ui = GuiRuntime::GetDisplaySize(dw, dh) && dw > 0.f && dh > 0.f;
+	const float sw = ui ? dw : static_cast<float>(Environment.screenWidth);
+	const float sh = ui ? dh : static_cast<float>(Environment.screenHeight);
+	if (sw < 1.0f || sh < 1.0f) return false;
+	const float aspect = sw / sh;
+	float halfU = aspect >= 1.0f ? 0.5f : 0.5f * aspect;
+	float halfV = aspect >= 1.0f ? 0.5f / aspect : 0.5f;
+	float cu = 0.5f, cv = 0.5f;
+	if (menuBackdropDrift()) {
+		// 3% zoom-in leaves room for a +-1.2% pan on a ~3 minute loop.
+		const double t = gos_GetElapsedTime();
+		halfU *= 0.97f; halfV *= 0.97f;
+		cu += static_cast<float>(0.012 * std::sin(t / 29.0));
+		cv += static_cast<float>(0.008 * std::sin(t / 41.0));
+	}
+	if (ui) {
+		const uint64_t tex = mc2::textures::uiId(assets[choice]);
+		if (!tex) return false;
+		GuiRuntime::DrawUiImage(tex, 0.f, 0.f, sw, sh, cu - halfU, cv - halfV, cu + halfU, cv + halfV, 0xffffffffu);
+		return true;
+	}
+	gos_VERTEX v[4];
+	std::memset(v, 0, sizeof(v));
+	const float xs[4] = {0.0f, 0.0f, sw, sw};
+	const float ys[4] = {0.0f, sh, sh, 0.0f};
+	const float us[4] = {cu - halfU, cu - halfU, cu + halfU, cu + halfU};
+	const float vs[4] = {cv - halfV, cv + halfV, cv + halfV, cv - halfV};
+	for (int i = 0; i < 4; ++i) {
+		v[i].x = xs[i]; v[i].y = ys[i]; v[i].z = 0.0f; v[i].rhw = 1.0f;
+		v[i].u = us[i]; v[i].v = vs[i];
+		v[i].argb = 0xffffffff;
+	}
+	gos_SetRenderState(gos_State_Texture, mc2::textures::sourceId(assets[choice]));
+	gos_SetRenderState(gos_State_Filter, gos_FilterBiLinear);
+	gos_SetRenderState(gos_State_AlphaMode, gos_Alpha_OneZero);
+	gos_SetRenderState(gos_State_ZCompare, 0);
+	gos_SetRenderState(gos_State_ZWrite, 0);
+	gos_DrawQuads(v, 4);
+	return true;
+}
+} // namespace
+
 void MainMenu::renderPlanetBackground(LogisticsScreen& scene)
 {
+	// New backdrop: drawn first, full screen; the original stars/moon/planet tiles are hidden while it shows.
+	const bool newBackdrop = drawMenuBackdrop(menuBackdropChoice());
+	const long hidden = std::min(kBackdropAnimObjects, scene.animObjectsCount);
+	if (newBackdrop)
+		for (long i = 0; i < hidden; ++i)
+			scene.animObjects[i].showGUIWindow(false);
 	// The eight Planet tiles move together; the stars and menu frame stay fixed.
 	const double driftTime = gos_GetElapsedTime();
 	const int driftX = static_cast<int>(std::lround(6.0 * std::sin(driftTime / 90.0)));
@@ -1234,6 +1331,9 @@ void MainMenu::renderPlanetBackground(LogisticsScreen& scene)
 	scene.render();
 	for (long i = 13; i < std::min(21L, scene.animObjectsCount); ++i)
 		scene.animObjects[i].move(-driftX, -driftY);
+	if (newBackdrop)
+		for (long i = 0; i < hidden; ++i)
+			scene.animObjects[i].showGUIWindow(true);
 }
 
 // Last menu shot written (or failed): log it and quit the way the Exit prompt does.
