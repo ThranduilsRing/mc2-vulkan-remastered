@@ -2,6 +2,10 @@
 // Declared in the class headers; shared names in gos_static_prop_batcher_internal.h.
 #include <algorithm>
 #include "gos_static_prop_batcher_internal.h"
+#include "gos_static_prop_registry_internal.h"
+#include "../../RenderCore/StaticPropOrigin.h"
+#include <span>
+#include <string>
 #include "../../mclib/texture_assets.h"
 #include <cstring>
 #include <map>
@@ -765,4 +769,55 @@ extern "C" int mc2_static_prop_geometry_cpu(const void** vbo, uint64_t* vboBytes
     *ibo = s_stagingIbo.data();
     *iboBytes = static_cast<uint64_t>(s_stagingIbo.size()) * sizeof(uint32_t);
     return 1;
+}
+
+// [VEG_REG v1]: sorted, pointer-free dump of the vegetation registration (LOD groups and members, tree hot blob fields, recipes with their RT recipe and
+// forest-bake bits). Emitted at finalize and after the forest bake so a fresh load and a quickload can be diffed. MC2_DIAG_TAGS=VEG_REG; log only.
+void GpuStaticPropRegistry::dumpVegReg(const char* stage) {
+    if (!mc2_diag::tagRequested("VEG_REG")) return;
+    std::vector<uint32_t> bases;
+    for (const auto& [base, group] : s_lodGroups) bases.push_back(base);
+    std::sort(bases.begin(), bases.end());
+    for (uint32_t base : bases) {
+        const auto& g = s_lodGroups.at(base);
+        mc2::fmt::print_err("[VEG_REG v1] stage={} group base={} count={} tree={}", stage, base, g.count, static_cast<int>(g.tree));
+        for (int k = 0; k < g.count && k < kMaxPropLods; ++k) mc2::fmt::print_err(" t{}={}@{:.2f}", k, g.target[k], g.dist[k]);
+        mc2::fmt::print_err("\n");
+    }
+    std::vector<uint32_t> members;
+    for (const auto& [type, m] : s_lodMembers) members.push_back(type);
+    std::sort(members.begin(), members.end());
+    for (uint32_t type : members) {
+        const auto& m = s_lodMembers.at(type);
+        mc2::fmt::print_err("[VEG_REG v1] stage={} member type={} tier={} far={} shadow={}\n", stage, type, static_cast<int>(m.tier), m.farType, m.shadowType);
+    }
+    for (size_t i = 0; i < s_types.size(); ++i) {
+        const auto& t = s_types[i];
+        if (t.treeCanopy[1] <= 0.0f) continue;
+        const uint64_t hot = i * 12 + 12 <= s_typeHotColors.size()
+            ? mc2::content::fastHash(std::span<const uint8_t>(reinterpret_cast<const uint8_t*>(&s_typeHotColors[i * 12]), 12 * sizeof(float))) : 0;
+        mc2::fmt::print_err("[VEG_REG v1] stage={} type={} canopy={:.4f},{:.4f},{:.4f} override={} hot={:016x}\n", stage, i, t.treeCanopy[0], t.treeCanopy[1], t.treeCanopy[2], t.isOverride ? 1 : 0, hot);
+    }
+    // Recipes: tree populations only. Order-dependent and order-independent hashes of the forest-bake bits (flags >> 8) so a load path that
+    // registers in another order still compares.
+    uint64_t orderHash = 14695981039346656037ull, anyOrder = 0;
+    uint32_t trees = 0, rtSet = 0, baked = 0;
+    for (size_t r = 0; r < s_recipeRanges.size(); ++r) {
+        const auto& rng = s_recipeRanges[r];
+        if (!rng.count || rng.population != static_cast<uint8_t>(GpuStaticPropPopulation::Tree)) continue;
+        const auto& inst = s_recipes[rng.begin];
+        const auto o = staticPropOriginStuff(inst.modelMatrix);
+        const uint32_t bake = inst.flags >> 8u;
+        uint8_t bytes[28];
+        const uint32_t words[7] = {inst.typeID, std::bit_cast<uint32_t>(o.x), std::bit_cast<uint32_t>(o.y), std::bit_cast<uint32_t>(o.z), bake,
+                                   static_cast<uint32_t>(rng.rtTreeRecipe), rng.noShadow ? 1u : 0u};
+        std::memcpy(bytes, words, sizeof(bytes));
+        const uint64_t h = mc2::content::fastHash(std::span<const uint8_t>(bytes, 24));   // typeID, xyz, bake bits (rt/noShadow kept out of the position hash)
+        orderHash = mc2::content::fastHash(std::span<const uint8_t>(bytes, sizeof(bytes)), orderHash);
+        anyOrder += h;
+        ++trees; rtSet += rng.rtTreeRecipe >= 0; baked += bake != 0;
+        mc2::fmt::print_err("[VEG_REG v1] stage={} tree type={} xyz={:.3f},{:.3f},{:.3f} bake={:06x} rt={} noShadow={}\n", stage, inst.typeID, o.x, o.y, o.z, bake, rng.rtTreeRecipe, rng.noShadow ? 1 : 0);
+    }
+    mc2::fmt::print_err("[VEG_REG v1] stage={} summary groups={} members={} tree_recipes={} bake_nonzero={} rt_set={} order_hash={:016x} any_order_hash={:016x}\n",
+        stage, s_lodGroups.size(), s_lodMembers.size(), trees, baked, rtSet, orderHash, anyOrder);
 }

@@ -98,47 +98,15 @@ void TreeAppearance::init (AppearanceTypePtr tree, GameObjectPtr obj)
 		static auto* boundsRest = mc2::load::entry("tree.bounds.further");
 		{
 		mc2::load::Scope scope(first ? boundsFirst : boundsRest);
-		glm::vec3 boxCoords[8];
-		glm::vec3 nodeCenter = treeShape->GetRootNodeCenter();
-
-		boxCoords[0].x = position.x + treeShape->GetMinBox().x + nodeCenter.x;
-		boxCoords[0].y = position.y + treeShape->GetMinBox().z + nodeCenter.z;
-		boxCoords[0].z = position.z + treeShape->GetMaxBox().y + nodeCenter.y;
-		
-		boxCoords[1].x = position.x + treeShape->GetMinBox().x + nodeCenter.x;
-		boxCoords[1].y = position.y + treeShape->GetMaxBox().z + nodeCenter.z;
-		boxCoords[1].z = position.z + treeShape->GetMaxBox().y + nodeCenter.y;
-		
-		boxCoords[2].x = position.x + treeShape->GetMaxBox().x + nodeCenter.x;
-		boxCoords[2].y = position.y + treeShape->GetMaxBox().z + nodeCenter.z;
-		boxCoords[2].z = position.z + treeShape->GetMaxBox().y + nodeCenter.y;
-		
-		boxCoords[3].x = position.x + treeShape->GetMaxBox().x + nodeCenter.x;
-		boxCoords[3].y = position.y + treeShape->GetMinBox().z + nodeCenter.z;
-		boxCoords[3].z = position.z + treeShape->GetMaxBox().y + nodeCenter.y;
-		
-		boxCoords[4].x = position.x + treeShape->GetMinBox().x + nodeCenter.x;
-		boxCoords[4].y = position.y + treeShape->GetMinBox().z + nodeCenter.z;
-		boxCoords[4].z = position.z + treeShape->GetMinBox().y + nodeCenter.y;
-		
-		boxCoords[5].x = position.x + treeShape->GetMaxBox().x + nodeCenter.x;
-		boxCoords[5].y = position.y + treeShape->GetMinBox().z + nodeCenter.z;
-		boxCoords[5].z = position.z + treeShape->GetMinBox().y + nodeCenter.y;
-		
-		boxCoords[6].x = position.x + treeShape->GetMaxBox().x + nodeCenter.x;
-		boxCoords[6].y = position.y + treeShape->GetMaxBox().z + nodeCenter.z;
-		boxCoords[6].z = position.z + treeShape->GetMinBox().y + nodeCenter.y;
-		
-		boxCoords[7].x = position.x + treeShape->GetMinBox().x + nodeCenter.x;
-		boxCoords[7].y = position.y + treeShape->GetMaxBox().z + nodeCenter.z;
-		boxCoords[7].z = position.z + treeShape->GetMinBox().y + nodeCenter.y;
-		
-		float testRadius = 0.0;
-		
-		for (int i=0;i<8;i++)
-		{
-			testRadius = glm::length(boxCoords[i]);
-			OBBRadius = std::max(OBBRadius, testRadius);
+		// Gameplay bounds use the stock asset; a render override or tree-maker chain only owns raster geometry
+		// (mirror of the building rule, 397053dff).
+		const auto* stock = appearType->getTreeCollisionShape(0);
+		if (appearType->hasTreeRenderOverride() && stock) {
+			OBBRadius = mc2::treebounds::obbRadius(position, stock->minBox, stock->maxBox,
+			                                       appearType->getStockRootNodeCenter(), OBBRadius);
+		} else {
+			OBBRadius = mc2::treebounds::obbRadius(position, treeShape->GetMinBox(), treeShape->GetMaxBox(),
+			                                       treeShape->GetRootNodeCenter(), OBBRadius);
 		}
 
 		appearType->boundsUpperLeftX = (-OBBRadius * 2.0);
@@ -288,7 +256,8 @@ void TreeAppearance::setObjectParameters (const glm::vec3 &pos, float Rot, long 
                 treeShape = treeShapeOwner_.get();
             }
         }
-        OBBRadius = std::max(OBBRadius, getTreeRenderShape(0)->extentRadius);
+        if (const auto* stock = appearType->getTreeCollisionShape(0))
+            OBBRadius = std::max(OBBRadius, stock->extentRadius);
     }
 
 	selected = sel;
