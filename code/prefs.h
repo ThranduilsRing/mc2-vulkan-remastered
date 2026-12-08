@@ -40,6 +40,9 @@ public:
 	// Kept here, not in Preferences, so Gates/ and mclib never see game_rules.h.
 	mc2::rules::GameRules gameRules;
 
+	// The rules a direct --mission start plays under: stock defaults < mods' data/config/game_rules.cfg < the player's options.cfg GameRules keys.
+	mc2::rules::GameRules directStartRules() const;
+
 private:
     std::vector<mc2::options::PreferenceValue> snapshotValues() const;
     std::expected<void, int> writeText(std::string text);

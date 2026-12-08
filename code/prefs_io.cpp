@@ -6,6 +6,7 @@
 #include "platform_str.h"
 #include <cstring>
 #include "prefs.h"
+#include "../mclib/vfs.h"
 #include "Gates/gate.h"
 #include "net/user_paths.h"
 #include "Gates/preferences_cfg.h"
@@ -41,13 +42,52 @@ std::string mc2::rules::legacyCampaignMods() {
 extern int loadPreferenceHotKeys(FitIniFile&);
 extern int savePreferenceHotKeys(std::string&);
 extern unsigned long long preferenceHotKeysFingerprint();
+// Mod rule defaults (data/config/game_rules.cfg in each mounted mod, applied in load order, the highest-priority mod last). Files are re-read only
+// when the mod layer changes. Each applied rule and each bad line is reported once per distinct result: `[MOD] rules: ...` names the mod and the rules.
+static void applyModRuleDefaults(mc2::rules::GameRules& g) {
+    static uint64_t s_gen = ~0ull;
+    static std::vector<std::pair<std::string, std::string>> s_layers;   // (mod id, file text), lowest priority first
+    if (s_gen != mc2::vfs::generation()) {
+        s_gen = mc2::vfs::generation();
+        s_layers.clear();
+        auto chain = mc2::vfs::candidates("data/config/game_rules.cfg");
+        for (auto it = chain.rbegin(); it != chain.rend(); ++it)
+            if (it->provider == mc2::vfs::Provider::Mod && !it->physicalPath.empty())
+                s_layers.emplace_back(it->mountName, mc2::options::cfg::readTextFile(it->physicalPath.c_str()));
+    }
+    static std::string s_lastReport;
+    std::string report;
+    for (const auto& [mod, text] : s_layers) {
+        std::vector<std::string> changed, problems;
+        mc2::rules::applyModRulesText(g, text, changed, problems);
+        if (!changed.empty()) { report += "[MOD] rules: mod '" + mod + "' sets"; for (const auto& c : changed) report += " " + c; report += "\n"; }
+        for (const auto& p : problems) report += "[MOD] rules: mod '" + mod + "' data/config/game_rules.cfg: bad entry " + p + ", skipped\n";
+    }
+    if (report != s_lastReport) { s_lastReport = report; if (!report.empty()) mc2::fmt::print_err("{}", mc2::fmt::safe(report.c_str())); }
+}
+
+// The rules a direct --mission start (harness, quickstart) plays under: the stock defaults, then the mods' rule defaults, then the player's own
+// explicit options.cfg GameRules keys. The mod selection (GameRulesMods) is left alone, so it stays the environment's. With no mod and no
+// GameRules keys this is exactly the old behaviour: the defaults.
+mc2::rules::GameRules CPrefs::directStartRules() const {
+    mc2::rules::GameRules g;
+    applyModRuleDefaults(g);
+    const std::string keepMods = g.mods;
+    mc2::rules::loadCfgText(g, sourceText_);
+    g.mods = keepMods;
+    return g;
+}
+
 // The Gates snapshot plus the game-rules keys (owned here, see prefs.h).
 std::vector<mc2::options::PreferenceValue> CPrefs::snapshotValues() const {
     auto out = mc2::options::preferenceSnapshot(*this, render);
     // A rule key equal to the default is never added to options.cfg; a key already in the file stays tracked so a revert to the default
     // still rewrites the stored non-default value.
     // A new campaign's starting rules are the baseline, so a player who explicitly picks Stock keeps Stock.
-    const auto defaults = mc2::rules::cfgEntries(mc2::rules::newCampaignDefaults());
+    // A mod's rule defaults count as the baseline too: a player value that differs from the mod's is explicit and must be written.
+    auto baseline = mc2::rules::newCampaignDefaults();
+    applyModRuleDefaults(baseline);
+    const auto defaults = mc2::rules::cfgEntries(baseline);
     const auto current = mc2::rules::cfgEntries(gameRules);
     for (std::size_t i = 0; i < current.size(); ++i) {
         if ((current[i].key != "GameRulesMods" || mc2::rules::envModDefaults().empty()) && current[i].text == defaults[i].text && !mc2::options::cfg::get(sourceText_, current[i].key).has_value()) continue;
@@ -63,6 +103,7 @@ int CPrefs::load(mc2::czstring name) {
     sourceText_ = mc2::options::cfg::readTextFile(mc2::net::userFile(namePath).c_str());
     static_cast<mc2::options::Preferences&>(*this) = mc2::options::Preferences{};
     gameRules = mc2::rules::newCampaignDefaults();   // no stored rules: a new campaign starts from the Magic packs
+    applyModRuleDefaults(gameRules);                 // then the mods' rule defaults; the player's own stored keys below win
     FitIniFile file;
     if (!sourceText_.empty() && file.open(sourceText_.data(), static_cast<int>(sourceText_.size())) == NO_ERR) {
         mc2::options::loadPreferences(file, *this);

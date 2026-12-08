@@ -1,7 +1,7 @@
-<!-- doc-status: current | howto-b 2026-12-07 | status: partly verified -->
+<!-- doc-status: current | mod-rules-1 2026-12-07 | status: partly verified (unit test; in-game run pending) -->
 # How do I change the game rules?
 
-Goal: change how the game plays (heat, called shots, salvage, pay, AI, drop limit) with the Game Rules dialog, set the same choices in a file, and check which rules a mission actually ran under.
+Goal: change how the game plays (heat, called shots, salvage, pay, AI, drop limit) with the Game Rules dialog, set the same choices in a file, ship them as the defaults of a mod, and check which rules a mission actually ran under.
 
 Related pages: [add-a-campaign.md](add-a-campaign.md), [add-a-mission.md](add-a-mission.md), [add-a-weapon.md](add-a-weapon.md).
 
@@ -35,38 +35,73 @@ Unlimited ammunition is a player preference, shown in the same dialog as the Amm
 
 - A running campaign keeps its rules in the save file, in a `[GameRules]` block.
 - Your defaults for new games live in `options.cfg` as typed lines named `GameRules` plus the key: `l GameRulesCBillMultiplier = 150`, `l GameRulesSalvage = 2`, `b GameRulesDropWeightPurchase = TRUE`. A value outside its range is reset to the default when the file is read.
-- The rules are fixed in the code. A mod cannot add a new rule or change a default; it can only change the data the rules act on (for example weapon heat in [add-a-weapon.md](add-a-weapon.md)).
+- A mod sets rule defaults in one file, `data/config/game_rules.cfg` inside the mod folder (see "Ship rules in a mod" below).
+- The set of rules is fixed in the code. A mod cannot add a new rule; it can change each rule's default and the data the rules act on (for example weapon heat in [add-a-weapon.md](add-a-weapon.md)).
+
+## Which value wins
+
+From weakest to strongest:
+
+1. The stock default (the table above, "new campaign defaults" for a new campaign).
+2. The mods' `game_rules.cfg`, mods in load order: a later mod overrides an earlier one, key by key.
+3. The player's own choice: a `GameRules...` line in `options.cfg`. The Game Rules dialog writes a line whenever the value differs from what the mods set, so a player who picks the stock value against a mod's value keeps it.
+
+A rule the player never chose follows the mods. A saved campaign keeps the rules it was started with, whatever the mods say later.
+
+## Ship rules in a mod
+
+Put a text file at `<mod>/data/config/game_rules.cfg`. One rule per line, `Key = value`, keys and values as in the table above. The type letter and the `GameRules` prefix of an `options.cfg` line are allowed, so a line pastes in unchanged. `//`, `;` and `#` start a comment line.
+
+```
+// Scarce salvage, better pay
+Salvage = 2
+CBillMultiplier = 150
+```
+
+The game reads the file at start-up and prints one line per mod that sets rules:
+
+```
+[MOD] rules: mod 'howto-rules' sets Salvage=2 CBillMultiplier=150
+```
+
+A bad line (unknown rule, text instead of a number, a value out of range, no `=`) prints `[MOD] rules: mod '<id>' data/config/game_rules.cfg: bad entry '<line>': <why>, skipped`. The other lines still apply and the game keeps running. `GameRulesMods` (the add-on selection) cannot be set this way.
 
 ## Worked example
 
-1. In a scratch copy of the game, add two lines to the end of `options.cfg` (keep the Windows line ends):
+The ready-made mod is in `docs/howto/examples/change-game-rules/`: a `mod.json` and the two-line `data/config/game_rules.cfg` above (Scarce salvage, C-Bill multiplier 150 %).
+
+1. Copy that folder into your scratch game's `mods/` folder as `mods/howto-rules/`.
+2. Start the game. The console shows `[MOD] rules: mod 'howto-rules' sets Salvage=2 CBillMultiplier=150`.
+3. Start a New Campaign: the Game Rules dialog opens with Scarce salvage and 150 %. A mission started from it prints one line:
    ```
-   l GameRulesCBillMultiplier = 150
-   l GameRulesSalvage = 2
-   ```
-   Replace the file instead of editing it in place if the install shares files by hard link with another install.
-2. Start a New Campaign from the menu: the dialog shows C-Bill multiplier 150 % and Scarce salvage. Change the values you want in the dialog itself, which is the normal route and writes the same keys.
-3. Play. At each mission start and each load the game prints one line:
-   ```
-   [GAME_RULES] snapshot networked=false calledShots=1 pilotSkillWeight=100 salvage=1 cbillMultiplier=100
+   [GAME_RULES] snapshot networked=false calledShots=1 pilotSkillWeight=100 salvage=2 cbillMultiplier=150
    ```
    Read `salvage` and `cbillMultiplier` there to confirm which rules the mission ran under. (Salvage 0, 1, 2 are Generous, MC2, Scarce.)
+4. To override the mod as a player, add `l GameRulesSalvage = 1` to `options.cfg`: the next start prints `salvage=1` and `cbillMultiplier=150`.
+
+The same file works for a direct start with the test harness (`--mission`): it plays the stock defaults, then the mods' rules, then your `options.cfg` rule lines. With no mod and no rule lines in `options.cfg` it plays exactly the stock defaults, as before.
 
 ## Check it worked
 
-What I verified: the snapshot line exists and shows the default rules when a mission is started directly with the test harness (`--mission`), even with the two lines above in `options.cfg`. The harness documentation says the same: the direct start always runs the default rules, and the menu path starts the campaign under the `options.cfg` rules. It also refuses to run when the snapshot is not the default (`[RULES] HARD FAIL`) unless you pass `--allow-nondefault-rules`.
+Status: the loader and the precedence are checked by a unit test (`mc2_tests`, case "game rules: mod rules file layers stock < mod < explicit player keys"). The in-game run is still to be done; the steps are:
 
-What I did not verify: the dialog itself and a mission from the New Campaign path with the changed values. I have no screenshot for this page; the snapshot line above is the evidence.
+1. Deploy the build to a scratch install and copy `docs/howto/examples/change-game-rules/` to `<install>/mods/howto-rules/`.
+2. Run a direct start with the harness: `py -3 scripts/run_smoke.py --mission mc2_01 --allow-nondefault-rules --exe <install>/mc2.exe` (the flag is needed because the rules are not the defaults).
+3. Expect in the log, once: `[MOD] rules: mod 'howto-rules' sets Salvage=2 CBillMultiplier=150`, then `[GAME_RULES] snapshot networked=false calledShots=1 pilotSkillWeight=100 salvage=2 cbillMultiplier=150`.
+4. Same run with `l GameRulesSalvage = 1` added to the install's `options.cfg`: the snapshot shows `salvage=1 cbillMultiplier=150`. Without the mod folder and without that line: the unchanged `salvage=1 cbillMultiplier=100` snapshot and no `[MOD] rules:` line.
+5. Screenshot: start a New Campaign from the menu (or open the mech bay Rules button in a bay run, `--via-menu --via-bay mc2_03`) and capture the Game Rules dialog showing Scarce salvage and 150 %. Not captured yet.
 
 ## Common mistakes
 
-- Putting rules in a mod and expecting them to apply: they are not mod data.
-- Editing `options.cfg` and testing with the harness's direct `--mission` start. It ignores the rules and prints the defaults. Use the menu path.
-- Comparing a performance or screenshot test baseline recorded under default rules with a run under other rules. The harness stops you for this reason.
+- Putting the file in the wrong place: it must be `data/config/game_rules.cfg` inside the mod folder, not in the game's own `data/`.
+- Expecting a mod to override a value the player already set in `options.cfg`. The player wins; remove the line to see the mod's value.
+- Expecting a running campaign to change when a mod changes. A save keeps its rules.
+- Comparing a performance or screenshot test baseline recorded under default rules with a run under other rules. The harness stops you for this reason (pass `--allow-nondefault-rules` on purpose).
 - Hand-editing a save's `[GameRules]` block with a non-number value: it reads as 0.
 
 ## Limits
 
 - The set of rules is fixed. Adding a rule needs a code change.
+- A mod switched on while the game runs changes the rule defaults at the next start, not at once.
 - The objectives screen still shows the base reward when the C-Bill multiplier is not 100 %. The stipend and salvage refunds are never scaled.
 - AI levels change decisions (reaction time, targeting, coordination), never unit stats.
