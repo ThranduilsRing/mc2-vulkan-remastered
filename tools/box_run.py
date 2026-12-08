@@ -12,7 +12,7 @@ Steps (each timed, summary printed at the end): lock a GPU, git-bundle HEAD to t
 (big immutable data linked, the rest copied) + deploy_payload, run the rows, copy reports back to
 G:/mc2-proofs/box/<worktree>/<sha8>/<run>/ (MC2_BOX_PROOFS), print the DEPLOY_FINGERPRINT line, release the lock.
 
-Rows: ab:<before-ref>[=<bookmark1>,<bookmark2>][@WxH] (A/B against HEAD, default day mc2_01 + night mc2_10; bookmarks may be files; diff images under ab/compare; plus the gpu-passes ratio table) | gpu-passes (per-pass GPU table, mc2_01/mc2_10/mc2_24; refuses a dirty worktree) | smoke-lite | smoke-tier1 | valsum (Khronos sync + best-practices summary, 4 x 300 s) | syncval[:aa_off|aa_fxaa|aa_cmaa|cold_bake|imgui|resize|nowater|gpuav|canary] | capture:<mission>:<bookmark-stem-or-file>[@WxH] (a bookmark FILE path on this PC is shipped with the row) | seq:<mission>:<bookmark-stem-or-file>[:<frames>[:<drot>[,<dx>,<dy>]]][@WxH] (live-sim frame SEQUENCE with a camera pan: seq_NNNN.png + seq_summary.txt per-frame diff) | toy:<day|dusk|night>[:<camera>] (standalone toy scene picture, seconds) | scene:<patch|nightlamp|shoreline|detail>[:<camera>[:<day|dusk|night>[:<args, + for spaces>]]] (toy look scene) | screen:<id>[@N] (logistics, campaign_missions, mechbay: front-end screenshot) | determinism:<mission>[:audit] | saveload[:<mission>] | unit | unit-san (doctests under ASan+UBSan, CPU-only) | build | lint | cpu:<command> | sh:<command> (no GPU lock) | gpu:<command> (takes the lock)
+Rows: ab:<before-ref>[=<bookmark1>,<bookmark2>][@WxH] (A/B against HEAD, default day mc2_01 + night mc2_10; bookmarks may be files; diff images under ab/compare; plus the gpu-passes ratio table) | gpu-passes (per-pass GPU table, mc2_01/mc2_10/mc2_24; refuses a dirty worktree) | smoke-lite | smoke-tier1 | valsum (Khronos sync + best-practices summary, 4 x 300 s) | syncval[:aa_off|aa_fxaa|aa_cmaa|cold_bake|imgui|resize|nowater|gpuav|canary] | capture:<mission>:<bookmark-stem-or-file>[@WxH] (a bookmark FILE path on this PC is shipped with the row) | seq:<mission>:<bookmark-stem-or-file>[:<frames>[:<drot>[,<dx>,<dy>]]][@WxH] (live-sim frame SEQUENCE with a camera pan: seq_NNNN.png + seq_summary.txt per-frame diff) | toy:<day|dusk|night>[:<camera>] (standalone toy scene picture, seconds) | scene:<patch|nightlamp|shoreline|detail>[:<camera>[:<day|dusk|night>[:<args, + for spaces>]]] (toy look scene) | toyfx:<fx|all>[:<presets>[:<WxH,..>[:<strip frames>]]] (toy FX look sheets: beams through the game's own draw; contact.png + motion strip) | screen:<id>[@N] (logistics, campaign_missions, mechbay: front-end screenshot) | determinism:<mission>[:audit] | saveload[:<mission>] | unit | unit-san (doctests under ASan+UBSan, CPU-only) | build | lint | cpu:<command> | sh:<command> (no GPU lock) | gpu:<command> (takes the lock)
 nvprof:<mission>[:<bookmark>] collects a fixed-pose Nsight Systems trace and per-pass GPU table.
 (sh runs in the lane src dir with $INSTALL, $OUT, $GPU_ENV set). Merge gates share the discovered GPUs.
 Legacy capture rows are forced onto GPU 0 by `--gpu auto`.
@@ -647,6 +647,7 @@ for row in "${ROWS[@]}"; do
   case $row in
     toy:*) PRE="ninja -C build64-ninja -j$BUILD_J mc2_toy_scene && cp -f build64-ninja/tools/toy_scene/mc2_toy_scene $I/" ;;
     scene:*) PRE="ninja -C build64-ninja -j$BUILD_J mc2_toy_scene && cp -f build64-ninja/tools/toy_scene/mc2_toy_scene $I/" ;;
+    toyfx:*) PRE="ninja -C build64-ninja -j$BUILD_J mc2_toy_scene && cp -f build64-ninja/tools/toy_scene/mc2_toy_scene $I/" ;;
     syncval:canary) PRE="git apply tests/syncval/canary_producer_handoff_barrier.patch && { ninja -C build64-ninja -j${BUILD_J:-16} mc2 > $OUT/canary_build.log 2>&1; b=\$?; git checkout -q -- GameOS/gameos/vk_native_producers.cpp; [ \$b = 0 ] || exit 9; [ build64-ninja/mc2 -ef $I/mc2 ] || cp -f --remove-destination build64-ninja/mc2 $I/mc2; }" ;;
     *) PRE="" ;;
   esac
@@ -702,6 +703,10 @@ for row in "${ROWS[@]}"; do
                  sargs=""; [ "$sc" = - ] || sargs="$sargs --camera $sc"; [ "$sp" = - ] || sargs="$sargs --preset $sp"; sargs="$sargs ${sx//+/ }"
                  stag=$(printf %s "${sn}_${sc}_${sp}_${sx}" | tr -c 'A-Za-z0-9' _)
                  cmd="cd $I && ./mc2_toy_scene --scene $sn --capture $OUT/scene_${stag}.png $sargs 2>&1 | tee $OUT/scene_${stag}.log; test \${PIPESTATUS[0]} -eq 0" ;;
+    toyfx:*)     # toyfx:<fx list|all>[:<presets, comma>[:<WxH, comma>[:<strip frames>]]]: the toy FX look sheets (docs/toy-fx-loop.md): one PNG per preset x camera x resolution,
+                 # contact.png and a motion strip, all under $OUT/toyfx. e.g. toyfx:laser,pulse:day,night:1920x1080,4096x2160:8
+                 IFS=: read -r _ fxl fxp fxr fxs <<< "$row"
+                 cmd="python3 tools/toy_scene/fx_sheet.py --exe $I/mc2_toy_scene --cwd $I --out $OUT/toyfx --fx ${fxl:-all} --presets ${fxp:-day,night} --res ${fxr:-1920x1080} --strip ${fxs:-0}" ;;
     sh:*|cpu:*)  cmd="${row#*:}" ;;   # CPU-only command: no GPU lock
     gpu:*)       cmd="${row#gpu:}" ;;   # arbitrary command that runs the game: takes the lock
     syncval*)    # SYNCVAL row type: Khronos sync validation as a standing gate. syncval (= tier1) | syncval:aa_off | :aa_fxaa | :aa_cmaa | :cold_bake | :nowater | :canary

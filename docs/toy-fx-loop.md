@@ -1,0 +1,80 @@
+# Tuning FX looks in the toy scene (toy-fx loop)
+
+One look try used to be a full game lane: build, install, launch, load a mission, capture (about 2 minutes per try on a warm PC, 30+ minutes the first time, see "Measured" below).
+In the toy it is: save the shader (or the tuning file), read the next picture (about 1 to 3 seconds). Then confirm once in the game.
+
+## What the toy draws
+
+`mc2_toy_scene --fx LIST` fires the stock beam weapons on a loop (`mlaser, laser, mpulse, pulse, blue`, or `all`; several are drawn as parallel
+lanes). The bolt definitions are the game's own: each shot reads its `BeamProjectileData` from `data/objects/object2.pak` (packets 456, 457,
+463, 465, 888 = effects.csv rows 12, 15, 13, 16), builds the same `FxPacket` the game's extract builds and calls `WeaponBolt::drawPacket`.
+The beam then goes through the game's real path: `gos_tube_ribbon_enqueue` -> `gos_tube_ribbon_flush_deferred` inside a
+`gos_vfx_native_batch_begin/end` pair (gamecam order) -> the VFX island and `shaders/vulkan/vfx_particle.*` (built as `vfx_indexed` too).
+Nothing about the look is reimplemented in `tools/toy_scene/toy_fx.cpp`; it only supplies the geometry the game's weapon update supplies
+(axis +- bulge width, the weapon's wiggle, the UV scroll) and a loop clock.
+
+Scene, light and camera are the toy's: `--scene patch --preset day|dusk|night|mc2_01 --camera low|close|yaw,elev,dist --res WxH`.
+The lighting preset drives the terrain and the post chain (fog, tone map, bloom) the beam is composited into.
+
+## Hot reload
+
+```
+mc2_toy_scene --scene patch --fx laser,pulse --preset night --camera low --ui --watch-src A:/path/to/worktree/shaders/vulkan --fx-tune tune.txt
+```
+
+* Shaders: with `--watch-src` (or `--tune`) a save of `vfx_particle.vert/.frag` or an include recompiles the **Vfx** group (`vfx_particle` and
+  `vfx_indexed`, both stages) with glslangValidator + spirv-opt, checks the descriptor/push-constant interface is unchanged, and swaps the modules at a
+  frame boundary. The window keeps running; the console prints `toy_scene watch compile_done_ms=...`.
+* Tuning file: `--fx-tune FILE` re-reads `key=value` lines when the file changes: `vfx.brightness`, `vfx.additive`, `vfx.alpha`, `vfx.agefade`,
+  `vfx.soft`, `vfx.softdist`, `vfx.lit`, `vfx.litstrength` (the game's `gos_vfx_set*` scalars).
+* Beam body constants (`beam_vfx.h` radius, span) are `constexpr` in the game; the look inside the tube (lumps, seams, tint) is in the fragment
+  shader, so it is covered by shader reload.
+
+## Look sheets
+
+```
+py -3 tools/toy_scene/fx_sheet.py --exe <mc2_toy_scene> --cwd <install-like dir> --out <dir> --fx all --presets day,night --res 1920x1080,4096x2160 --strip 8
+py -3 tools/toy_scene/fx_sheet.py ... --ab "base=" "wide=--env NAME=VALUE" --ab-spv "base=" "new=<spv dir>"
+```
+
+Writes one PNG per preset x camera (`low`, `close`) x resolution, `contact.png` (all of them tiled), `strip.png` (N consecutive frames of the first
+shot, `--seq-dt` apart) and, with `--ab`, `ab.png` (each variant side by side: extra toy args and/or a shader directory through `MC2_VULKAN_SPV_DIR`).
+
+On the box: `py -3 tools/box_run.py --gpu auto -- "toyfx:laser,pulse:day,night:1920x1080,4096x2160:8"`; the sheets land under the run's report dir (`toyfx/`).
+On the PC use the 2070 only (`--gpu 2070`, `MC2_VK_DEVICE=2070`), headless and offscreen.
+
+## The loop for a look lane
+
+1. Start the toy once with `--watch-src` on your worktree's `shaders/vulkan`, at the look you are tuning (night + low is the hard one).
+2. Edit, save, read the new frame. Use `fx_sheet.py` for the whole shot set and `--ab` against the previous revision.
+3. When a change is accepted: **one** PC build and **one** in-game capture to confirm (the toy is not the game, see "Differences").
+4. Hand back with the toy sheet and the game capture side by side.
+
+## Differences from the game (parity)
+
+Same effect, same camera, same light (mission mc2_01, medium laser, bookmark 45/24/220), game left, toy right:
+`parity_game_vs_toy.png` (proofs: `G:/mc2-proofs/toy-fx-1/`). What matches: the beam itself (the same code and shader: colour, core, lumps,
+width law), and, since this lane, the ground glow the beam throws (the toy feeds `beam_lights.h`'s own sampler through the terrain light pool).
+
+| Difference | Effect on a look call | Status |
+|---|---|---|
+| Muzzle flare, impact/hit sparks and the water-miss puffs are gosFX effects (MLR clipper + effect library) | The bright beam ends and the red sparks over water are missing | Not in the toy yet (needs the MLR/gosFX init in the toy: `Stuff`, `MidLevelRenderer`, `gosFX` classes, `effect.fst`) |
+| PPC bolt, missiles and trails, explosions, CardCloud smoke | Not drawn | Same cause: the game's missile/PPC paths read the global `eye` and the gosFX library |
+| Terrain: toy patch has a blurry colormap and no detail textures; the mission has sand/water/palms | Contrast of beam against ground differs | Toy limitation (it stands in for cost and the FX look, not the mission art) |
+| Mission framing: letterbox (cinematic bars), player HUD, real sky | Cosmetic | Not reproduced |
+| Beam length/width: the toy beam is a fixed 180-unit lane; a real shot spans the real range | Thickness in pixels differs with distance | Use `--camera` close/low to match the distance you are judging |
+
+Fog, tone map, bloom and the other post passes are the game's (the toy runs the same post chain), so they are not differences.
+
+## Measured
+
+Same shader edit, same PC (RTX 2070), 2026-12-08:
+
+| Try | Stages | Wall time |
+|---|---|---|
+| Full game, warm | edit to build 20 s, deploy 31 s, launch + load mc2_01 + capture 59 s | about 111 s |
+| Full game, first time in a fresh install | build 230 s, deploy with the bootstrap seed 1430-1750 s | 30 min or more |
+| Toy | save to new pixels, scene kept running (compile of the 4 `vfx_particle` variants runs in parallel: 0.7 to 2.8 s) | 1.0 to 3.1 s (earlier serial compile: 5.8 s) |
+
+The game number is the best case (warm caches, nothing else running, no review time). A game try also costs a build slot and the
+game's load. The toy try is 35 to 100 times faster and you see every effect on one sheet instead of one bookmark.
