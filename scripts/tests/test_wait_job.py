@@ -3,6 +3,7 @@ import subprocess
 import sys
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
+import console_child  # noqa: E402
 import wait_job  # noqa: E402
 
 
@@ -41,7 +42,8 @@ def test_warm_shorthand(tmp_path):
 
 
 def test_pid_and_exists_conditions(tmp_path):
-    child = subprocess.Popen([sys.executable, "-c", "import sys; sys.stdin.read()"], stdin=subprocess.PIPE)
+    child = subprocess.Popen([sys.executable, "-c", "import sys; sys.stdin.read()"], stdin=subprocess.PIPE,
+                             **console_child.child_kwargs(redirected=True))
     try:
         assert wait_job.pid_alive(child.pid)
         assert run("--pid", str(child.pid), "--timeout", "0.2") == 2
