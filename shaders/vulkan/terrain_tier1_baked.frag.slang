@@ -683,8 +683,6 @@ void main() {
                                                        (uT.atlasTopLeftY - v_worldPos.y) * uT.atlasOneOverWorldUnits), 0.0).r;
         float grass = materialW.y * (1.0 - mv_forestMix) * (1.0 - pureConcrete) * (1.0 - seaCover)
                     * smoothstep(0.75, 0.95, baseNormal.z);
-        // Far turf: past ~8 texels per pixel the hex-tiled albedo is its own mean (ratio 1), so the three taps are skipped (faded 8..64).
-        grass *= 1.0 - smoothstep(3.0, 6.0, log2(max(mv_detailTexelGM * MATV_TILING.y, 1e-6)));
         int3 grassSize = texSize3D(u_grassAlbedo);
         if (grass > 0.001 && grassSize.x > 1 && grassSize.z == 1) {
             float scale = MATV_TILING.y;
