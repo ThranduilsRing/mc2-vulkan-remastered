@@ -945,5 +945,5 @@ void main() {
 
     // ★TERRAIN GBuffer1: the real shading normal in rgb (guide buffer for temporal/denoise consumers) and
     // a=1.0 (handles own shadow, the class every consumer keys on; screen_shadow skips a>0.5 before reading rgb).
-    GBuffer1 = vec4(gbufN * 0.5 + 0.5, 0.97 + 0.03 * gbufShadow);   // 0.97..1.0 (terrain class, shadow term in the fraction): above trees 0.96875, water 0.875 and the 0.75 / 0.5 thresholds
+    GBuffer1 = vec4(gbufN * 0.5 + 0.5, (248.0 + 7.0 * gbufShadow) / 255.0);   // 248..255 of 255 (terrain class, shadow term in the low levels): above trees 247, water 0.875 and the 0.75 / 0.5 thresholds; an 8-bit target keeps it apart from trees
 }

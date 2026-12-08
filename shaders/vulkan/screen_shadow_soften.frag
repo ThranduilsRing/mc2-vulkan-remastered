@@ -1,6 +1,6 @@
 // Screen-space distance softening of the sun/moon shadow term (owner 12-08: "same as sun shadow and we will do a screen space distance
 // softening pass"). One pass over every receiver of that term:
-//   ground (terrain, road overlays, decals): shade the shadow in-shader and keep the term in GBuffer1.a (0.97 + 0.03 * term); this pass multiplies
+//   ground (terrain, road overlays, decals): shade the shadow in-shader and keep the term in GBuffer1.a ((248 + 7 * term) / 255); this pass multiplies
 //     the light that the softening changes into the scene colour.
 //   objects (mechs, props, anything the screen shadow resolve covers): the resolve writes its term to objTermTex instead of multiplying it in, and this
 //     pass applies the softened term.
@@ -29,7 +29,7 @@ layout(std140,set=0,binding=3) uniform ScreenShadowParams {
 } u;
 layout(set=1,binding=0) uniform sampler2D objTermTex;   // the resolve's term for the object receivers
 
-const float kGroundMin = 0.9694;   // ground GBuffer1.a = 0.97 + 0.03 * term; trees are 0.96875
+const float kGroundMin = 247.5 / 255.0;   // ground GBuffer1.a = (248 + 7 * term) / 255; trees are 247 / 255
 const int kRayN = 32;              // steps of the blocker march
 const float kRayStepPx = 5.0;      // world step of the march, in pixel widths at the receiver
 const float kRayDepthEps = 0.012;  // relative depth margin that counts as a surface in front of the ray
@@ -43,7 +43,7 @@ vec2 gSize;
 vec2 termAt(ivec2 c) {
     c = clamp(c, ivec2(0), ivec2(gSize) - 1);
     float a = texelFetch(sceneNormalTex, c, 0).a;
-    if (a > kGroundMin) return vec2(clamp((a - 0.97) * (1.0 / 0.03), 0.0, 1.0), 1.0);
+    if (a > kGroundMin) return vec2(clamp((a * 255.0 - 248.0) * (1.0 / 7.0), 0.0, 1.0), 1.0);
     if (a <= 0.5 && texelFetch(sceneDepthTex, c, 0).r > 0.0001) return vec2(texelFetch(objTermTex, c, 0).r, 2.0);
     return vec2(0.0);
 }
