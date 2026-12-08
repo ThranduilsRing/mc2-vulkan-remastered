@@ -1,151 +1,140 @@
-<!-- doc-status: current | reviewed:2026-12-03 -->
-# Example Mod: Mech Mesh via glTF (`[Import]` Opt-In)
+<!-- doc-status: current | reviewed:2026-12-08 -->
+# Replace a mech's mesh with a glTF model
 
-> **AVAILABILITY**
-> - **Works on:** this checkout. The `[Import]` opt-in is read in `Mech3DAppearanceType::init` (`mclib/mech3d_type.cpp`); the `.glb`→`.fbx`→`.ase` format probe is `TG_TypeMultiShape::LoadFromFile` (`mclib/msl_load.cpp`); the Assimp-backed reader is `ImportGeometryFromFile` (`mclib/assimp_importer.cpp`).
-> - **Build flag:** the CMake option `ENABLE_ASSIMP_IMPORTER`, **default `ON`**. No rebuild needed on a normal build of this checkout.
-> - **Runtime gate for loose overrides:** the opt-in is per-mech — a mech's own `.ini` either has an `[Import]` block (uses the modern importer for LOD0 only) or it doesn't (takes the original `.ase` path, byte-identical to stock). On top of that, a **loose** `[Import]` override (one that is not part of a validated imported-mech package) is only honoured when you set `MC2_ASSIMP_MECH_IMPORT=1` explicitly, or when the mod that owns the `.ini` declares the `"imported_mechs"` capability in its `mod.json` (`capabilities` array). The gate is registered in `Gates/gate_table.json`; the comment in `Mech3DAppearanceType::init` explains why (base data includes a broken Z-up GLB). This example's `mod.json` does not declare the capability, so **set `MC2_ASSIMP_MECH_IMPORT=1`** when you run it (Step 3).
-> - **Orientation tuning env vars:** `MC2_GLTF_AXIS` (`0`-`3`) and `MC2_GLTF_YAW_DEG`. (`MC2_GLTF_YOFF`, `MC2_GLTF_GROUND` and `MC2_ASSIMP_TRACE` no longer exist.) Import timing can be traced with `MC2_DIAG_TAGS=MECH_IMPORT`.
-> - **Mod overlay:** the `.ini` **and** the `.glb` both go through the mod overlay (see "How the overlay applies" below), so this example installs as an ordinary mod under `mods/<id>/`.
-> - **Not re-run in the game for this docs pass:** the "what you should see" descriptions below were recorded when the example was written; the code paths cited here were re-checked against the source.
+This example draws the stock Warhammer with a placeholder glTF model: six boxes for legs, torso, arms and head. It adds an `[Import]` block to a copy of the stock `data/tgl/warhammer.ini` that names the `.glb`. Only the closest level of detail (LOD0) changes; animations, weapon nodes and stats stay stock.
 
-This collection assumes you've read [`../getting-started.md`](../getting-started.md) (mod folder anatomy, `MC2_ACTIVE_MOD`, the in-game mod picker, `mc2mod.py`, diagnostics) and skimmed [`../mechanism-map.md`](../mechanism-map.md) (the "Mechs" section, rows for the `[Import]` opt-in and the format probe). This doc only covers what's specific to *mesh-via-GLB*.
+TODO(screenshot): a Warhammer in a mission with the mod on, from a low camera angle, drawn as the six-box placeholder.
 
-## What this example does
+## Requirements
 
-It swaps the stock **Warhammer**'s LOD0 mesh for a placeholder glTF box-mech, using the `[Import]` mechanism that imported mechs use. It's deliberately crude art (a 6-box "toy soldier": two legs, a torso, two arms, a head) — the point is proving out the *mechanism*, not modeling a mech. Warhammer's weapons, gestures (animation), footprint, and everything else about it are untouched.
-
-## Prerequisites
-
-- A working MC2 install with `mc2.exe` built with `ENABLE_ASSIMP_IMPORTER` (the default).
-- Python 3 (`py -3`) only if you want to regenerate the placeholder `.glb` yourself — a pre-built one already ships in this folder.
-- Your **own** copy of the game install (not a maintainer development deploy — see `../getting-started.md` §5).
-
-## How the overlay applies
-
-Both files of the pair are found through the mod overlay:
-
-1. **The `.ini`** is opened by `FitIniFile`/`File::open` through the overlay (`mclib/vfs.cpp`): a `data/tgl/warhammer.ini` shipped in `mods/<id>/data/tgl/` shadows the stock one, whole file.
-2. **The `.glb`**: `TG_TypeMultiShape::LoadFromFile` (`mclib/msl_load.cpp`) probes `{tglPath}{baseName}.glb` then `.fbx` with `fileExists()`, which consults the overlay. `ImportGeometryFromFile` then installs its own Assimp IO handler (`ContentIO`, `mclib/assimp_importer.cpp`) that opens files with `File::open`, so the read is overlay-aware too; a `.glb` that only exists inside `mods/<id>/data/tgl/` is found.
-
-If the import fails (missing/invalid file), `LoadFromFile` falls through to the stock `.ase`, so a broken override never leaves the mech un-loadable. If the `.ini` has an `[Import]` block but the gate above is closed, the block is ignored and the stock `.ase` loads.
-
-## Step 1 — Get the files
-
-This example ships two payload files (already generated, ready to use) under [`mod/data/tgl/`](mod/data/tgl/):
-
-| File | What it is |
+| What | Version or place |
 |---|---|
-| `warhammer.ini` | A full copy of the stock Warhammer `.ini` (weapon nodes, gestures, bounds — all unchanged) with one `[Import]` block added at the top, `st Source = "warhammer_glb_demo"` |
-| `warhammer_glb_demo.glb` | The placeholder mesh — 144 verts / 72 tris, one untextured material, generated by [`generate_placeholder_glb.py`](generate_placeholder_glb.py) (pure stdlib, no dependencies) |
+| The game | MechCommander 2: Vulkan Remaster 0.1.3 or later, installed. `<game>` below is its folder |
+| A source checkout | This repository. The example folders under `docs/modding/examples/` are not in the modkit |
+| Python | 3.14 or newer (`py -3 --version`), only to re-make the model |
+| Where to run | Repository commands: a Command Prompt at the repository root. Game commands: a Command Prompt in `<game>` |
 
-If you want to regenerate the `.glb` (e.g. after tweaking the generator script):
+## Concepts
 
-```powershell
-cd docs\modding\examples\mech-import
+- **Opt-in per mech.** A mech whose `.ini` has an `[Import]` block loads LOD0 from `data/tgl/<Source>.glb` (or `.fbx`). Without the block, or if the import fails, the stock `.ase` shape is used.
+- **Import gate.** The game honours `[Import]` only when `MC2_ASSIMP_MECH_IMPORT=1` is set, or when the mod that owns the `.ini` declares the `imported_mechs` capability in `mod.json`. This example declares nothing, so it needs the variable.
+- **Shape only.** This placeholder has no skeleton or clips, so the stock `Gestures0..N` blocks in the same `.ini` still drive the animation.
+
+## Walkthrough
+
+### 1. Add the `[Import]` block
+
+`mod/data/tgl/warhammer.ini` is the stock file with one block added at the top:
+
+```
+[Import]
+st Source = "warhammer_glb_demo"
+
+[TGLData]
+st FileName0 = "warhammer"
+```
+
+### 2. Make the model (optional)
+
+From `docs\modding\examples\mech-import`:
+
+```
 py -3 generate_placeholder_glb.py mod\data\tgl\warhammer_glb_demo.glb
 ```
 
-## Step 2 — Install the mod
+The script uses the standard library only and gives a file identical to the one in the folder (144 vertices, 72 triangles).
 
-Copy the folder into your game's `mods/` directory:
+### 3. Lay out the mod
 
-```powershell
-# Replace <your-game-folder> with your own MC2 install (not a maintainer development deploy)
-Copy-Item -Recurse -Force docs\modding\examples\mech-import\mod "<your-game-folder>\mods\mech-import-example"
+```
+mod/
+  mod.json
+  data/
+    tgl/
+      warhammer.ini
+      warhammer_glb_demo.glb
 ```
 
-Or pack and install it (see "Packaging" below). Removing `mods\mech-import-example` restores stock.
+`mod/mod.json` sets `"id": "mech-import-example"` and `"type": "campaign"`, and has no `version`, so packs are named `-0.0.0`.
 
-## Step 3 — Launch and verify
+### 4. Install it and start the game
 
-```powershell
-cd <your-game-folder>
-$env:MC2_ACTIVE_MOD = "mech-import-example"
-$env:MC2_ASSIMP_MECH_IMPORT = "1"
-$env:MC2_DIAG_TAGS = "MECH_IMPORT"
-.\mc2.exe
+```
+xcopy /e /i /y docs\modding\examples\mech-import\mod <game>\mods\mech-import-example
 ```
 
-Set `MC2_ACTIVE_MOD` yourself for this example. The in-game picker lists campaign mods under **New Campaign**, but this example's `mod.json` is `"type": "campaign"` and ships no `data/campaign/*.fit`, so don't count on it appearing there.
+Or pack and install it:
 
-Load any mission or skirmish setup that fields a Warhammer (the mission editor's unit roster is the easiest way to check, or place one yourself if you're comfortable with the editor — this tutorial doesn't ship a new mission).
+```
+py -3 tools/mc2mod/mc2mod.py pack docs/modding/examples/mech-import/mod --out work
+py -3 tools/mc2mod/mc2mod.py install work/mech-import-example-0.0.0.mc2mod --deploy <game>
+```
 
-**What you should see:** where a normal, detailed Warhammer would stand, you instead see a crude gray box-mech silhouette (two-leg / torso / two-arm / head), correctly grounded (feet at terrain level, roughly 12.5 units tall) and using the same footprint, weapon-firing points, and walk/run animations as the stock Warhammer — only the LOD0 shape changed. It ships **untextured** (the placeholder material has no base-color image, so the importer leaves the `"NULLTXM"` sentinel in the texture slot — `BuildTextureList` in `mclib/assimp_importer.cpp`), so expect flat/undiffused shading rather than a painted surface.
+Then, in a Command Prompt in `<game>`:
 
-**In the console/stderr**, with `MC2_DIAG_TAGS=MECH_IMPORT`, a successful import prints one timing line per imported file:
+```
+set MC2_ACTIVE_MOD=mech-import-example
+set MC2_ASSIMP_MECH_IMPORT=1
+mc2.exe
+```
+
+Play a mission with a Warhammer in it.
+
+## How it works
+
+- `Mech3DAppearanceType::init` (`mclib/mech3d_type.cpp`) reads the `.ini` through the game's file layer, so the mod's copy is used. If the `[Import]` block is present and the gate is open, LOD0 is loaded from `Source`.
+- `TG_TypeMultiShape::LoadFromFile` (`mclib/msl_load.cpp`) tries `<Source>.glb`, then `<Source>.fbx`, then the `.ase`. The Assimp importer (`mclib/assimp_importer.cpp`) reads the file through the same file layer.
+- Every other LOD and every mech without an `[Import]` block load the stock `.ase` shapes as before.
+
+## Check it worked
+
+```
+set MC2_ACTIVE_MOD=mech-import-example
+set MC2_ASSIMP_MECH_IMPORT=1
+set MC2_DIAG_TAGS=MECH_IMPORT
+set MC2_LOG=1
+mc2.exe >stderr.log 2>&1
+```
+
+Without `MC2_LOG` the game discards its log output. When a Warhammer loads, `stderr.log` has:
 
 ```
 [MECH_IMPORT] timing '<path>\warhammer_glb_demo.glb': Assimp ReadFile <n> ms, import total <n> ms
 ```
 
-If the file is missing or not valid glTF, the importer reports `[importer] <path>: Assimp ReadFile failed: <reason>` and the mech loads the stock `.ase`.
+If the file is missing or not valid glTF, it has `[importer] <path>: Assimp ReadFile failed: <reason>` instead and the Warhammer is drawn stock.
 
-If the mesh doesn't look right (sideways or upside-down), the placeholder's axis assumptions may not match your build's defaults — tune at runtime without rebuilding:
+## Best practices
 
-```powershell
-$env:MC2_GLTF_AXIS = "1"       # try 0-3
-$env:MC2_GLTF_YAW_DEG = "90"   # rotate about the vertical axis
-```
+**Do**
+- Start from the stock `.ini` of the same mech and only add the `[Import]` block.
+- Give the model a new name (`warhammer_glb_demo`), so it never clashes with a stock file.
+- For a mod you ship, declare `imported_mechs` in `mod.json` instead of asking players to set `MC2_ASSIMP_MECH_IMPORT`.
 
-Grounding is automatic for mech imports (`ImportGeometryFromFile`'s `autoGround` defaults to `true`); there is no runtime knob to disable it.
+**Don't**
+- Don't change the weapon nodes or gestures of the `.ini` for a shape-only swap.
 
-## Troubleshooting
+**Debugging**
+- The Warhammer looks stock and there is no `[MECH_IMPORT]` line: the mod is not mounted, or `MC2_ASSIMP_MECH_IMPORT=1` is not set. Check the `[mod] [1/<n>] active` line.
+- The model is turned or lying down: try `set MC2_GLTF_AXIS=0` to `3` and `set MC2_GLTF_YAW_DEG=90`.
+- After adding files to a mod that was loaded before, start once with `set MC2_REBUILD_MOD_CACHE=1` ([the index cache](../getting-started.md#the-index-cache)).
 
-| Symptom | Likely cause | Check |
-|---|---|---|
-| Warhammer still looks like stock | The mod isn't mounted (`MC2_ACTIVE_MOD` unset/wrong or `mc2.exe` not started from the game folder), or the `[Import]` gate is closed (`MC2_ASSIMP_MECH_IMPORT=1` not set and the mod has no `imported_mechs` capability) | `MC2_LOG_FILE_RESOLVE=1` and check the `[mod]` lines show `mech-import-example` mounted; confirm `MC2_ASSIMP_MECH_IMPORT=1` in the process that launches `mc2.exe` |
-| Nothing changed and no `[MECH_IMPORT]` timing line | `warhammer.ini`'s `[Import]` block isn't being read, or no `.glb`/`.fbx` was found for `Source` | Confirm `mods/mech-import-example/data/tgl/warhammer.ini` and `warhammer_glb_demo.glb` exist, and that the `Source` value matches the file base name (the extension is stripped if you include one) |
-| `Assimp ReadFile failed` in the log | `.glb` is not valid glTF | Regenerate it with `generate_placeholder_glb.py` |
-| Mesh appears but in the wrong place/orientation | Axis/grounding mismatch between this placeholder's authoring convention and your runtime env | Use `MC2_GLTF_AXIS` / `MC2_GLTF_YAW_DEG` as shown above |
-| You changed the `.glb` and don't see the update | Stale `.modindex-cache` (see `../getting-started.md` §6's stale-cache trap) | `$env:MC2_REBUILD_MOD_CACHE = "1"` for one launch |
+## Limits
 
-## Packaging
+- LOD0 only; other distances draw the stock mesh.
+- No skeleton or clips: the boxes do not bend with the walk. Real imported mechs ship a `<name>.package.json` with clips; see [add-a-mech.md](../../../howto/add-a-mech.md) and `tools/mech_import/README.md`.
+- `mod.json` says `"type": "campaign"` but the mod has no campaign file, so the game's menus do not list it. Start it with `MC2_ACTIVE_MOD`.
 
-You can pack this as a `.mc2mod` for distribution/consistency with other examples:
+## Verification
 
-```powershell
-py -3 tools\mc2mod\mc2mod.py pack docs\modding\examples\mech-import\mod --out <output-dir>
-py -3 tools\mc2mod\mc2mod.py verify-lite <output-dir>\mech-import-example-0.0.0.mc2mod
-py -3 tools\mc2mod\mc2mod.py install <output-dir>\mech-import-example-0.0.0.mc2mod --deploy "<your-game-folder>"
-```
+- `pack` and `verify-lite` were run on this folder on 2026-12-08: `id=mech-import-example  version=0.0.0  files=3  sha256=506cbe7b...`.
+- `generate_placeholder_glb.py` was run on 2026-12-08; its output was byte-identical to the shipped `.glb`.
+- `mod/data/tgl/warhammer.ini` was compared with the `warhammer.ini` of a current install: the same apart from the `[Import]` block and trailing spaces on two lines.
+- The gate and the probe order were read in `mclib/mech3d_type.cpp` and `mclib/msl_load.cpp`.
+- Not run: the game with this mod. The placeholder has not been seen in a mission.
 
-Real output from running `pack` and `verify-lite` against this example's payload:
+## Related
 
-```
-pack: mech-import-example-0.0.0.mc2mod
-  id=mech-import-example  version=0.0.0  files=3  sha256=506cbe7bf17705834362e971aac33623a844459b6b45c22869ce911ad7491075
-verify-lite PASS: id=mech-import-example  version=0.0.0  files=3  pkg_sha256=506cbe7bf17705834362e971aac33623a844459b6b45c22869ce911ad7491075
-```
-
-**Note on the `sha256` value:** `pack` is reproducible on this checkout — zip member timestamps and permissions are pinned (`_write_zip_member` / `_REPRO_ZIP_DATE` in `tools/mc2mod/mc2mod.py`), so packing this exact unmodified payload always yields the hash above. If yours differs, your payload bytes differ — diff `mod/` against this folder. On any checkout, `verify-lite PASS` with `files=3` remains the integrity verdict that matters.
-
-`install` extracts to `<deploy>/mods/mech-import-example/data/tgl/...`, the same place as Step 2's manual copy; mount it as in Step 3.
-
-## Animations stay legacy `Gestures0..N`
-
-The imported `.glb`'s geometry replaces **shape only**. This placeholder is an unskinned box mesh with no clips, so mech animation is still driven by the legacy `Gestures0..N` blocks in the same `.ini` (frame-indexed into whatever skeletal frames the *original* `.ase`-era rig baked) — this example's `warhammer.ini` keeps every stock `Gestures*` block byte-for-byte unchanged. Skinned GLBs with their own clips go through a separate, opt-in path in the importer (`MC2_MECH_IMPORT_ANIMATE` / imported-mech packages with the `imported_mechs` capability, optional `[Import] AnimHost=`; see `docs/bt2018-mechs.md`); it is not exercised by this example and was not verified here.
-
-## For a real (non-placeholder) mech import pipeline
-
-This example's `.glb` is a hand-generated 6-box placeholder to keep the payload self-contained and dependency-free. For converting a real ripped/authored mech asset (e.g. a BattleTech-2018 rip) into a properly assembled, textured GLB suitable for this same `[Import]` mechanism, see [`tools/mech_import/README.md`](../../../../tools/mech_import/README.md) — it documents the full FBX2glTF → `fk_bake.py` pipeline, the deploy steps (`[Import]` block, texture placement), and the tuning env vars referenced above.
-
-## What's in this folder
-
-```
-mech-import/
-  README.md                      <- this file
-  generate_placeholder_glb.py    <- regenerates the placeholder .glb (pure stdlib)
-  mod/
-    mod.json                     <- mod metadata (id/name/type/description)
-    data/
-      tgl/
-        warhammer.ini             <- stock Warhammer .ini + [Import] block
-        warhammer_glb_demo.glb    <- placeholder mesh (144 verts / 72 tris, untextured)
-```
-
-`mod/` is laid out like a normal `mods/<id>/` folder, so `mc2mod pack`/`verify-lite`/`install` work against it and it is structurally consistent with every other example in this collection.
-
-## Stock data reference
-
-`mod/data/tgl/warhammer.ini`'s non-`[Import]` content (weapon nodes, bounds, gestures) is a verbatim copy of the stock game's `data/tgl/warhammer.ini` (this repository's own `data/` tree does not ship loose stock `tgl/` assets). The `[Import]` block's syntax (`st Source = "<base name>"`, extension optional) is the one read by `Mech3DAppearanceType::init` and documented in `tools/mech_import/README.md`.
+- First time? Start with Part 2 of [add-a-mech.md](../../../howto/add-a-mech.md). It adds a new chassis with its own mesh that borrows the Werewolf's skeleton, and was seen in a mission. Use this page to see the `[Import]` block on its own.
+- [variant-add](../variant-add/README.md): a new loadout on the stock mesh.
+- [mechanism-map.md](../mechanism-map.md#mechs): every mech import rule.
