@@ -26,6 +26,7 @@
 #include <memory>
 #include <vector>
 extern MidLevelRenderer::MLRClipper* theClipper;
+extern Stuff::MemoryStream* effectStream;
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -159,7 +160,7 @@ glm::mat4 impactOrigin(const Shot& s) {
 }
 
 void stepEffects(const std::vector<Shot>& shots, float time) {
-    if (g_shotFx.size() != shots.size()) { for (auto& f : g_shotFx) { retire(f.muzzle); retire(f.impact); } g_shotFx.assign(shots.size(), {}); }
+    if (g_shotFx.size() != shots.size()) { for (auto& f : g_shotFx) { retire(f.muzzle); retire(f.impact); } g_shotFx.clear(); g_shotFx.resize(shots.size()); }
     for (size_t i = 0; i < shots.size(); ++i) {
         const Shot& s = shots[i];
         auto& st = g_shotFx[i];
