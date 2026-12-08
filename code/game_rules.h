@@ -420,6 +420,9 @@ inline void migrateLegacyMods(GameRules& g, std::string_view legacy) {
 
 // readFit with that migration; `legacy` is a callable returning the selection (legacyCampaignMods, defined in code/prefs_io.cpp).
 std::string legacyCampaignMods();
+// A direct (no-campaign) mission start: publishes stock < mod rule defaults < the player's options.cfg keys, with the quickstart AI, and logs the
+// [GAME_RULES] snapshot line when it differs from the default one already printed (defined in code/prefs_io.cpp).
+void publishDirectStartRules(bool networked);
 template <class File, class Legacy>
 GameRules readFit(File& file, Legacy&& legacy) {
     GameRules g = readFit(file);

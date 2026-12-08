@@ -7,6 +7,7 @@
 #include <cstring>
 #include "prefs.h"
 #include "../mclib/vfs.h"
+#include "utils/mc2log.h"
 #include "Gates/gate.h"
 #include "net/user_paths.h"
 #include "Gates/preferences_cfg.h"
@@ -76,6 +77,18 @@ mc2::rules::GameRules CPrefs::directStartRules() const {
     mc2::rules::loadCfgText(g, sourceText_);
     g.mods = keepMods;
     return g;
+}
+
+void mc2::rules::publishDirectStartRules(bool networked) {
+    auto rules = prefs.directStartRules();
+    rules.ai = mc2::options::g_quickstartAI;
+    const auto published = rulesToPublish(networked, rules);
+    auto sameButAi = published;   // the AI is not in the snapshot line, so it alone never needs a second one
+    sameButAi.ai = current().ai;
+    const bool changed = !(sameButAi == current());
+    publish(published);
+    if (changed)   // the default snapshot line printed at mission start would be wrong now
+        MC2_LOG(Io, Info, "[GAME_RULES] snapshot networked={} calledShots={} pilotSkillWeight={} salvage={} cbillMultiplier={}", networked, published.calledShots, published.pilotSkillWeight, published.salvage, published.cbillMultiplier);
 }
 
 // The Gates snapshot plus the game-rules keys (owned here, see prefs.h).

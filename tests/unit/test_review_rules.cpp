@@ -8,6 +8,14 @@
 #include "gos_terrain_lighting.h"
 #include <vector>
 
+namespace mc2::rules {
+// The real one reads prefs and mod files (code/prefs_io.cpp); here the direct start keeps the published rules, the part this test pins.
+void publishDirectStartRules(bool networked) {
+    auto rules = current();
+    rules.ai = mc2::options::g_quickstartAI;
+    publish(rulesToPublish(networked, rules));
+}
+}
 namespace mc2::brainpolicy {
 Policy g_policy = Policy::Legacy;
 std::uint32_t g_generation = 1;

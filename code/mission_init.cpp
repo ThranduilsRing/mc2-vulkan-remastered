@@ -22,8 +22,6 @@
 #include "mc2fmt.h"
 #include "appearance_rng.h"
 #include "../GameOS/gameos/load_scope.h"
-#include "prefs.h"
-#include "utils/mc2log.h"
 
 using enum MissionLoadType;
 static bool devShellSimSpeed(mc2::czstring paramsJson,
@@ -1031,17 +1029,8 @@ void Mission::init (mc2::czstring missionName, MissionLoadType loadType, long dr
 	if (LogisticsData::instance) LogisticsData::instance->publishRules(); // immutable game-rules snapshot for this mission (code/game_rules.h)
 	if (loadType == MISSION_LOAD_SP_QUICKSTART &&
 		(!LogisticsData::instance || !LogisticsData::instance->hasCampaignRules())) {
-		// A direct start has no campaign: it plays the stock rules, the mods' rule defaults and the player's explicit options.cfg keys.
-		auto rules = prefs.directStartRules();
-		rules.ai = mc2::options::g_quickstartAI;
-		const bool networked = MPlayer || mc2::net::active();
-		const auto published = mc2::rules::rulesToPublish(networked, rules);
-		auto sameButAi = published;   // the AI is not in the snapshot line, so it alone never needs a second one
-		sameButAi.ai = mc2::rules::current().ai;
-		const bool changed = !(sameButAi == mc2::rules::current());
-		mc2::rules::publish(published);
-		if (changed)   // the default snapshot line printed above would be wrong now
-			MC2_LOG(Io, Info, "[GAME_RULES] snapshot networked={} calledShots={} pilotSkillWeight={} salvage={} cbillMultiplier={}", networked, published.calledShots, published.pilotSkillWeight, published.salvage, published.cbillMultiplier);
+		// A direct start has no campaign: stock rules, the mods' rule defaults, the player's explicit options.cfg keys (code/prefs_io.cpp).
+		mc2::rules::publishDirectStartRules(MPlayer || mc2::net::active());
 	}
 	f.missionFileView = &missionFile;
 	f.missionName = missionName;
