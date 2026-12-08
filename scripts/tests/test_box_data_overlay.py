@@ -91,3 +91,22 @@ def test_remote_script_applies_overlay_before_manifest():
     r = box_run.REMOTE
     assert r.index("apply_data_overlay") < r.index("write_payload_manifest")
     assert "OVL_BASE=${AB_BEFORE:-" in r
+
+
+def test_unchanged_overlay_is_skipped_and_a_rewritten_file_forces_the_full_path(tmp_path, capsys):
+    repo, gold, inst, base, tip = make_world(tmp_path)
+    assert box_run.apply_data_overlay(repo, base, tip, tip, inst, gold) == (3, 10)
+    capsys.readouterr()
+    shows = []
+
+    def spy(*args):
+        shows.append(args[0])
+        return console_child.run_console(subprocess.run, ["git", "-C", str(repo), *args], check=True, capture_output=True).stdout
+
+    assert box_run.apply_data_overlay(repo, base, tip, tip, inst, gold, git_run=spy) == (3, 10)
+    assert "skipped" in capsys.readouterr().out and "show" not in shows   # only the key's rev-parse ran
+    (inst / "data/kit/a.json").write_text("rewritten by a game")   # install drift: the full path restores it
+    assert box_run.apply_data_overlay(repo, base, tip, tip, inst, gold) == (3, 10)
+    assert (inst / "data/kit/a.json").read_text() == "tip-a"
+    assert box_run.apply_data_overlay(repo, base, tip, base, inst, gold)[0] == 3   # the other arm never reuses this arm's stamp
+    assert (inst / "data/kit/a.json").read_text() == "base-a"
