@@ -52,7 +52,7 @@ vec3 worldAt(ivec2 c) {
     return p.xyz / p.w;
 }
 void emit(bool obj, float s0, float s) {
-    float f = u.soften.y;
+    float f = u.debugMode == 5 ? 1.0 : u.soften.y;   // DEBUG
     // Half the multiplier: the pipeline blends 2 * src * dst, so a ratio above 1 (lightening the shadow side of an edge) survives a normalized target.
     float m = obj ? s : clamp((1.0 - f + f * s) / max(1.0 - f + f * s0, 1e-3), 0.0, 2.0);
     FragColor = vec4(vec3(0.5 * m), 1.0);
@@ -63,6 +63,7 @@ void main() {
     if (texelFetch(sceneDepthTex, c0, 0).r <= 0.0001) discard;
     vec2 t0 = termAt(c0);
     if (t0.y < 0.5) discard;
+    { FragColor = t0.y > 1.5 ? vec4(0.3,0.3,1.0,1.0) : vec4(1.0, 0.4 + 0.6 * t0.x, 0.4, 1.0); return; }   // DEBUG
     bool obj = t0.y > 1.5;
     float s0 = t0.x;
     float scale = gSize.y / 1080.0, rMax = kMaxRadius * scale;
@@ -115,6 +116,5 @@ void main() {
         float w = exp(-2.0 * d * d / (radius * radius));
         sum += t.x * w; wsum += w;
     }
-    { FragColor = vec4(sum / wsum, s0, wsum / 49.0, 1.0); return; }   // DEBUG
     emit(obj, s0, sum / wsum);
 }
