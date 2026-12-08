@@ -1,0 +1,91 @@
+{
+ "schema_v": 1,
+ "mission": "mc2_10",
+ "_note": "SHADE-ONCE-1 overdraw views: hi 70, mid 40, lo 15 degrees",
+ "bookmarks": [
+  {
+   "name": "so1_runway_hi",
+   "pos": [
+    3746.5864,
+    5151.1533,
+    117.7777
+   ],
+   "rot": -80.0,
+   "proj": 70.0,
+   "alt": 450.0,
+   "covers": [
+    "shade-once-1 overdraw view"
+   ]
+  },
+  {
+   "name": "so1_runway_mid",
+   "pos": [
+    3746.5864,
+    5151.1533,
+    117.7777
+   ],
+   "rot": -80.0,
+   "proj": 40.0,
+   "alt": 450.0,
+   "covers": [
+    "shade-once-1 overdraw view"
+   ]
+  },
+  {
+   "name": "so1_runway_lo",
+   "pos": [
+    3746.5864,
+    5151.1533,
+    117.7777
+   ],
+   "rot": -80.0,
+   "proj": 15.0,
+   "alt": 450.0,
+   "covers": [
+    "shade-once-1 overdraw view"
+   ]
+  },
+  {
+   "name": "so1_open_hi",
+   "pos": [
+    -2880.0,
+    2752.0,
+    0.0
+   ],
+   "rot": 60.0,
+   "proj": 70.0,
+   "alt": 1500.0,
+   "covers": [
+    "shade-once-1 overdraw view"
+   ]
+  },
+  {
+   "name": "so1_open_mid",
+   "pos": [
+    -2880.0,
+    2752.0,
+    0.0
+   ],
+   "rot": 60.0,
+   "proj": 40.0,
+   "alt": 1500.0,
+   "covers": [
+    "shade-once-1 overdraw view"
+   ]
+  },
+  {
+   "name": "so1_open_lo",
+   "pos": [
+    -2880.0,
+    2752.0,
+    0.0
+   ],
+   "rot": 60.0,
+   "proj": 15.0,
+   "alt": 1500.0,
+   "covers": [
+    "shade-once-1 overdraw view"
+   ]
+  }
+ ]
+}

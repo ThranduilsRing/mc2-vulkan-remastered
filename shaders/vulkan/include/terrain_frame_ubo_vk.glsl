@@ -117,5 +117,6 @@ layout(set = TERRAIN_RESOURCE_SET, binding = 0, std140) uniform TerrainFrameUBO 
     float shoreSwashSpeed;  // off 560
     float shoreSwashRun;  // off 564
     float shoreSwashRunAmp;  // off 568
+    int   bakedDetail;  // off 572
 } uT;
 #endif

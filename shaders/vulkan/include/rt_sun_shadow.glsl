@@ -27,9 +27,16 @@ layout(set=MC2_SUN_TLAS_SET, binding=10) uniform sampler2DArray sunAlphaOn2;
 layout(set=MC2_SUN_TLAS_SET, binding=11) uniform sampler2DArray sunAlphaOn3;
 layout(set=MC2_SUN_TLAS_SET, binding=12) uniform accelerationStructureEXT sunMoverTlas;   // movers (mask 0x02) and live rigid props (mask 0x20)
 #include "rt_terrain_sun_cache.glsl"
+// The prop vertex buffer is read through its device address. GLSL uses a buffer_reference block; the Slang bridge has no such block,
+// so it reads the same address through terrain_sun_vbo.slang (a pointer load).
+#ifdef __SLANG__
+#define SUN_VBO_F(idx) sunVboLoad(sunVbo, (idx))
+#else
 layout(buffer_reference, std430, buffer_reference_align=4) readonly buffer SunVboFloats { float f[]; };
+#define SUN_VBO_F(idx) SunVboFloats(sunVbo).f[(idx)]
+#endif
 vec2 sunVertexUv(uint v) {
-    return vec2(SunVboFloats(sunVbo).f[(v * sunVboStride + 24u) / 4u], SunVboFloats(sunVbo).f[(v * sunVboStride + 24u) / 4u + 1u]);
+    return vec2(SUN_VBO_F((v * sunVboStride + 24u) / 4u), SUN_VBO_F((v * sunVboStride + 24u) / 4u + 1u));
 }
 float sunAlphaAt(int layer, vec2 st, bool alphaOn) {   // PROP-ARRAY-BUCKETS: a layer is (bucket << 16) | layer-in-bucket
     vec3 tc = vec3(st, float(layer & 0xFFFF));
@@ -159,8 +166,7 @@ float rtSunVisibilityRing(SunRing g, float floorFactor, float ceiling) {
 
 vec3 sunTreeVertex(uint i, mat4x3 objectToWorld, vec3 canopy) {
     uint at = sunUvIndex[i] * sunVboStride / 4u;
-    SunVboFloats vertices = SunVboFloats(sunVbo);
-    vec3 p = vec3(vertices.f[at], vertices.f[at + 1u], vertices.f[at + 2u]);
+    vec3 p = vec3(SUN_VBO_F(at), SUN_VBO_F(at + 1u), SUN_VBO_F(at + 2u));
     return swayTreeVertex(objectToWorld * vec4(p, 1.0), p.y, canopy, sunTreeSwayTime);
 }
 

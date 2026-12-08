@@ -373,6 +373,14 @@ def generate_all(root):
             slang = re.sub(r"\bvec4\b", "float4", slang)
             slang = slang.replace("} uEnv;", "};\n[[vk::binding(26, 0)]] ConstantBuffer<EnvironmentUBO> uEnv;")
             results.append((glsl_rel.replace(".glsl", ".slang"), slang))
+        if info["cpp"] == "TerrainFrameUBO":
+            # Terrain-baked Slang fragment (terrain_tier1_baked.frag.slang): same std140 offsets, matrices stay column-major.
+            slang = out["glsl"].replace("_GEN_GLSL", "_GEN_SLANG")
+            slang = re.sub(r"layout\([^\n]+\) uniform TerrainFrameUBO", "struct TerrainFrameUBO", slang)
+            slang = re.sub(r"\bvec([234])\b", r"float\1", slang)
+            slang = re.sub(r"\bmat4\b", "float4x4", slang)
+            slang = slang.replace("} uT;", "};\n[[vk::binding(0, 0)]] ConstantBuffer<TerrainFrameUBO> uT;")
+            results.append((glsl_rel.replace(".glsl", ".slang"), slang))
     return results
 
 

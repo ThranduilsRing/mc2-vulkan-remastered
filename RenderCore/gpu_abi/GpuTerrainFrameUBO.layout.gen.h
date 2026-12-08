@@ -105,4 +105,5 @@ static_assert(offsetof(TerrainFrameUBO, groundAoSource) == 556, "groundAoSource 
 static_assert(offsetof(TerrainFrameUBO, shoreSwashSpeed) == 560, "shoreSwashSpeed offset");
 static_assert(offsetof(TerrainFrameUBO, shoreSwashRun) == 564, "shoreSwashRun offset");
 static_assert(offsetof(TerrainFrameUBO, shoreSwashRunAmp) == 568, "shoreSwashRunAmp offset");
-static_assert(offsetof(TerrainFrameUBO, _pad) == 572, "_pad offset");
+static_assert(offsetof(TerrainFrameUBO, bakedDetail) == 572, "bakedDetail offset");
+static_assert(offsetof(TerrainFrameUBO, _pad) == 576, "_pad offset");

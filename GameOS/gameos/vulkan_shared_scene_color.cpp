@@ -75,7 +75,7 @@ const char* slotName(Mc2SharedSceneColorSlot slot) {
 
 VkFormat vkFormatForSlot(Mc2SharedSceneColorSlot slot) {
     // Scene consumers read RGB only; keep HDR range while halving color traffic.
-    if (slot == MC2_SHARED_SCENE_COLOR0 && mc2::options::lowCost()) {
+    if (slot == MC2_SHARED_SCENE_COLOR0 && mc2::options::leanSceneFormats()) {
         VkFormatProperties props{};
         vkGetPhysicalDeviceFormatProperties(mc2vk::getOrCreateEngineVulkanContext().physicalDevice(), VK_FORMAT_B10G11R11_UFLOAT_PACK32, &props);
         constexpr auto required = VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT | VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BLEND_BIT |
@@ -83,7 +83,7 @@ VkFormat vkFormatForSlot(Mc2SharedSceneColorSlot slot) {
         if ((props.optimalTilingFeatures & required) == required) return VK_FORMAT_B10G11R11_UFLOAT_PACK32;
     }
     // Normals/classes are bounded [0,1]: halve MRT1 traffic on shared DDR4.
-    if (slot == MC2_SHARED_SCENE_NORMAL && mc2::options::lowCost()) return VK_FORMAT_R8G8B8A8_UNORM;
+    if (slot == MC2_SHARED_SCENE_NORMAL && mc2::options::leanSceneFormats()) return VK_FORMAT_R8G8B8A8_UNORM;
     if (slot == MC2_SHARED_SCENE_OBJECT_MV) return VK_FORMAT_R16G16_SFLOAT;
     return slot == MC2_SHARED_SCENE_OBJECT_ID
         ? VK_FORMAT_R32_UINT
@@ -99,7 +99,7 @@ const char* debugNameForSlot(Mc2SharedSceneColorSlot slot) {
 
 const char* formatNameForSlot(Mc2SharedSceneColorSlot slot) {
     if (vkFormatForSlot(slot) == VK_FORMAT_B10G11R11_UFLOAT_PACK32) return "R11G11B10F";
-    if (slot == MC2_SHARED_SCENE_NORMAL && mc2::options::lowCost()) return "RGBA8";
+    if (slot == MC2_SHARED_SCENE_NORMAL && mc2::options::leanSceneFormats()) return "RGBA8";
     if (slot == MC2_SHARED_SCENE_OBJECT_MV) return "RG16F";
     return slot == MC2_SHARED_SCENE_OBJECT_ID ? "R32UI" : "RGBA16F";
 }
