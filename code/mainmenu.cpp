@@ -896,8 +896,13 @@ void MainMenu::update()
 		return;
 	}
 
-	if ( !introMovie && !bRulesDlg && (intro.allAnimObjectsDone() || introOver) && mc2::gate::str<"MC2_BOOT_TO_SCREEN">() == "game_rules" )
+	if ( !introMovie && !bRulesDlg && (intro.allAnimObjectsDone() || introOver) &&
+		(mc2::gate::str<"MC2_BOOT_TO_SCREEN">() == "game_rules" || mc2::gate::str<"MC2_BOOT_TO_SCREEN">() == "game_rules_advanced") )
+	{
 		beginCampaignRules("campaign");
+		// Front-end screenshot of the Advanced panel (scripts/screen_shot.py game_rules_advanced).
+		if ( bRulesDlg && mc2::gate::str<"MC2_BOOT_TO_SCREEN">() == "game_rules_advanced" ) GameRulesDialog::instance()->openAdvanced();
+	}
 	if ( bRulesDlg )
 	{
 		GameRulesDialog* dlg = GameRulesDialog::instance();
