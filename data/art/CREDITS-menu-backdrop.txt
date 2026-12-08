@@ -9,7 +9,7 @@ mcl_menu_stars_r*c*.tga  (starfield backdrop)
                  copyrighted; public domain in the US, credit requested). Not ESA/Webb CC BY 4.0 material.
   Edits        : upper-sky crop (940x420), mirror-tiled, desaturated, dimmed, resampled 1.5x, tiled.
 
-mcl_menu_backdrop_<a-d>.ktx2  (MENU-BACKDROP-1: optional full-screen nebula backdrop, selected in code/mainmenu.cpp kMenuBackdrop)
+mcl_menu_backdrop_d.ktx2  (MENU-BACKDROP-1: full-screen nebula backdrop, crop D, owner pick; kMenuBackdrop in code/mainmenu.cpp)
   Source image : "Carina Nebula Complex", NASA Nancy Grace Roman Space Telescope, released 2026-12-07
   Source URL   : https://science.nasa.gov/asset/roman/carina-nebula-complex/ (100% JPEG, 45680 x 28406)
   Credit line  : Image: NASA, STScI, Caltech/IPAC; Image Processing: Joseph DePasquale (STScI), Alyssa Pagan (STScI),
