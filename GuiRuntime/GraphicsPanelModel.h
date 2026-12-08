@@ -52,6 +52,7 @@ inline constexpr Row kRows[] = {
     {Section::Display, "Cursor size", "Size of the mouse cursor. Applies at once.", Ctl::Choice, "CursorSize", nullptr, &RenderOptions::cursorSize, nullptr, nullptr, 0, 4, {"1x", "1.5x", "2x", "3x"}},
     {Section::Display, "Remastered buildings (experimental)", "Experimental add-on, off by default. Loads the Remastered Buildings add-on when it is installed in mods/; restart the game after changing it.", Ctl::Check, "RemasteredBuildings", &RenderOptions::remasteredBuildings},
     {Section::Display, "Trees", "Tree models and textures. Applies on mission load.", Ctl::Choice, "UpdatedTrees", &RenderOptions::updatedTrees, nullptr, nullptr, nullptr, 0, 2, {"Classic", "Remastered"}},
+    {Section::Display, "Menu style", "Main-menu frame and buttons: Classic art, or rebuilt with a painted-metal material (clean or worn). Applies after a restart.", Ctl::Choice, "MenuStyle", nullptr, &RenderOptions::menuStyle, nullptr, nullptr, 0, 3, {"Classic", "Remastered: clean", "Remastered: worn"}},
     {Section::Display, "Pilot videos", "Show the pilot video clips in the force group bar. Applied when you press ACCEPT.", Ctl::Check, "PilotVideos", nullptr, nullptr, nullptr, &Toggles::pilotVideos},
     {Section::Display, "Pilot health bar", "Six pips above the pilot's portrait on the unit card, one per pilot health point: green, yellow at 4, red at 2.", Ctl::Check, "PilotHealthBar", &RenderOptions::pilotHealthBar},
     // Quality

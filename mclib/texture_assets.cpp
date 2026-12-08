@@ -200,6 +200,29 @@ std::shared_ptr<const Bytes> uiChromeSheetBytes(mc2::czstring path, std::string_
         if (mc2_diag::tagRequested("UI_CHROME")) mc2::fmt::print_out("[UI_CHROME v1] sheet {} re-packed from {} widgets\n", key.c_str(), static_cast<unsigned>(sheet->widgets.size()));
     return std::make_shared<const Bytes>(std::move(png));
 }
+// MENU-FRAME-1: the "Menu style" graphics option. Remastered styles replace the six main-menu sheets (frame tiles, plates, rails, hazard
+// blocks, button rows) with baked sheets of the same size and layout, so FIT rects, hit areas and tint carriers do not move. They are
+// final (straight alpha, matte already open), so they skip clearMenuMatte. A missing file falls back to the Classic art.
+std::shared_ptr<const Bytes> menuStyleSheetBytes(mc2::czstring path) {
+    const int style = mc2::options::current().menuStyle;
+    if (style < 1 || style > 2) return {};
+    std::string key(path);
+    key = key.substr(key.find_last_of("/\\") == std::string::npos ? 0 : key.find_last_of("/\\") + 1);
+    for (char& c : key) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    if (const auto dot = key.find_last_of('.'); dot != std::string::npos) key.resize(dot);
+    static constexpr std::string_view kSheets[] = {"mcl_mm_1", "mcl_mm_2", "mcl_mm_3", "mcl_mm_12",
+                                                   "mcl_splashscreen_frame_1", "mcl_splashscreen_frame_2"};
+    if (std::find(std::begin(kSheets), std::end(kSheets), key) == std::end(kSheets)) return {};
+    const std::string wp = std::format("data/art/ui/menu_remastered/{}/{}.png", style == 1 ? "clean" : "worn", key);
+    File wf;
+    if (wf.open(wp.c_str()) != NO_ERR) {
+        mc2::fmt::print_out("[MENU_STYLE] {} missing: Classic art for {}\n", wp.c_str(), key.c_str());
+        return {};
+    }
+    auto bytes = readBytes(wf);
+    if (bytes) mc2::fmt::print_out("[MENU_STYLE] style={} sheet {} from {}\n", style, key.c_str(), wp.c_str());
+    return bytes;
+}
 static bool tryReadTgaLogicalSize(File& textureFile, mc2::czstring name, DWORD& uvScale, DWORD& logicalWidth, DWORD& logicalHeight)
 {
 	logicalWidth = 0;
@@ -497,7 +520,9 @@ DWORD load(mc2::czstring path, gos_TextureFormat format, DWORD hints, DWORD vari
         if (!source->bytes) return kInvalidAsset;
         const auto* mod=LookupModOwner(path);
         if (auto packed=uiChromeSheetBytes(path,mod ? mod : "")) source->bytes=std::move(packed);
-        if (!mod && (strstr(path, "mcl_mm_") || strstr(path, "MCL_MM_") ||
+        bool menuStyled=false;
+        if (!mod) if (auto styled=menuStyleSheetBytes(path)) { source->bytes=std::move(styled); menuStyled=true; }
+        if (!mod && !menuStyled && (strstr(path, "mcl_mm_") || strstr(path, "MCL_MM_") ||
                      strstr(path, "mcl_splashscreen_frame_") || strstr(path, "MCL_SplashScreen_Frame_") ||
                      strstr(path, "mcl_dialog_") || strstr(path, "MCL_Dialog_") ||
                      strstr(path, "mcl_sm_") || strstr(path, "MCL_SM_"))) {
