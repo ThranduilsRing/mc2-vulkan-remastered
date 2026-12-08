@@ -717,7 +717,9 @@ void BldgAppearance::setGesture (unsigned long gestureId)
 		// payload. Keep their static registration intact so pure render-static
 		// trees/rocks remain skippable, while real animated/service buildings
 		// still invalidate and wake normally.
-		if (!naturalStaticExempt) {
+		// A gesture with no animation data leaves the building drawing its static pose: the recipe stays valid and its baked shadow stays in the mask.
+		const bool gestureKeepsStatic = isStaticEligibleInState(static_cast<long>(gestureId));
+		if (!naturalStaticExempt && !gestureKeepsStatic) {
 			invalidateStaticRegistration();
 			++s_animStartInvalidated;
 		}
