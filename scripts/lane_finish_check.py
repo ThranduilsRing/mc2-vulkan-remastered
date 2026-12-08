@@ -15,6 +15,7 @@ from lane_precheck import SCRATCH_CLONE_ARGS, Stop, TreeLock
 from smoke_lib.paths import PROOF_ROOT
 
 TARGETS = ('mc2', 'mc2_asset_viewer', 'mc2_tests', 'mc2_authored_order_seam', 'EditRel', 'build-cc-tgdump')
+NINJA_KINDS = ('mc2', 'mc2_asset_viewer', 'mc2_authored_order_seam', 'EditRel')   # one tree: built by ONE ninja call
 RECEIPTS = Path(os.environ.get('MC2_PRECHECK_RECEIPTS', 'A:/Games/mc2-ops/precheck'))
 SCHEMA = 2
 
@@ -100,7 +101,36 @@ def command(kind, ids=()):
                 "import sys; sys.path.insert(0, 'scripts'); import kit_payload; kit_payload.build_importer('.', jobs=3)"]
     if kind == 'mc2_tests':
         return [sys.executable, '-B', 'tools/build_contract_harnesses.py', '--compile-cache', '--unit-only', '-j', '3']
-    return [sys.executable, '-B', 'scripts/ninja_build.py', '-j3', kind]
+    return [sys.executable, '-B', 'scripts/ninja_build.py', '-j3', *(NINJA_KINDS if kind == 'ninja-all' else (kind,))]
+
+
+def build_phase(root, proof):
+    """Run every build row under ONE pool grant (one ticket, not six). The four ninja targets are one ninja call; only when it fails
+    does each target run alone, so each row names its own failure. Returns {kind: (rc, output)}."""
+    import build_tokens
+    results = {}
+    proof.mkdir(parents=True, exist_ok=True)
+
+    def one(kind, cmd, log):
+        try:
+            return run(root, cmd, log)
+        except OSError as exc:
+            log.parent.mkdir(parents=True, exist_ok=True)
+            log.write_text(str(exc), encoding='utf-8')
+            return 1, str(exc)
+
+    with build_tokens.pooled_grant(3, label='lane_finish_check builds'):
+        rc, output = one('ninja-all', command('ninja-all'), proof / 'ninja-all.log')
+        for kind in NINJA_KINDS:
+            if rc:
+                results[kind] = one(kind, command(kind), proof / (kind + '.log'))
+            else:
+                note = 'built by ninja-all.log (one ninja call for ' + ', '.join(NINJA_KINDS) + ')\n'
+                (proof / (kind + '.log')).write_text(note, encoding='utf-8')
+                results[kind] = (0, note)
+        for kind in ('mc2_tests', 'build-cc-tgdump'):
+            results[kind] = one(kind, command(kind), proof / (kind + '.log'))
+    return results
 
 
 def write_json(path, doc):
@@ -204,14 +234,19 @@ def check(root=ROOT, base_ref=None):
     started = time.monotonic()
     # Bound all child build/lease waits; never launch a game.
     os.environ.update(MC2_BUILD_JOBS='3', MC2_BUILD_LOCK_WAIT='600', PYTHONDONTWRITEBYTECODE='1')
+    proof.mkdir(parents=True, exist_ok=True)
+    built = build_phase(root, proof)
     for kind in (*TARGETS, 'pytest', 'contracts'):
         log = proof / (kind + '.log')
-        try:
-            rc, output = run(root, command(kind), log)
-        except OSError as exc:
-            rc, output = 1, str(exc)
-            log.parent.mkdir(parents=True, exist_ok=True)
-            log.write_text(output, encoding='utf-8')
+        if kind in built:
+            rc, output = built[kind]
+        else:
+            try:
+                rc, output = run(root, command(kind), log)
+            except OSError as exc:
+                rc, output = 1, str(exc)
+                log.parent.mkdir(parents=True, exist_ok=True)
+                log.write_text(output, encoding='utf-8')
         ids = failures(kind, rc, output)
         row = dict(name=kind, status='PASS' if not rc else 'NEW', failures=ids, log=str(log))
         if rc and '<runner>' not in ids:
