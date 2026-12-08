@@ -5,11 +5,11 @@
 #include <cmath>
 
 namespace mc2::beam_lights {
-inline constexpr unsigned kBudget = 32;
+inline constexpr unsigned kBudget = 256;   // a 12-mech fight of 400 wu beams: 15 samples per beam plus an impact each (12 x 16 = 192)
 inline constexpr float kImpactDuration = 0.16f;
 inline constexpr float kSampleSpacing = 28.0f;   // target distance between samples along a beam (light radius is 70)
 inline constexpr float kRefSpacing = 55.0f;      // the spacing the per-sample radiance was tuned at
-inline constexpr unsigned kMaxSamples = 10;
+inline constexpr unsigned kMaxSamples = 24;      // 600 wu beams keep <= 28 wu spacing against the 70 wu radius
 inline constexpr float kMergeRadius = 10.0f;     // only near-coincident samples (crossing beams, impacts) fold together
 
 // Render-frame values only: no registry slots, persistent emitters or sim state.
