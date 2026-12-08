@@ -48,11 +48,11 @@ sys.path.insert(0, str(ROOT / "scripts"))
 import console_child  # noqa: E402
 import pc_profile  # noqa: E402
 
-OPS = Path(os.environ.get("MC2_OPS_DIR") or "A:/Games/mc2-ops")
+OPS = Path(os.environ.get("MC2_OPS_DIR") or "A:/Games/mc2-ops")  # drive-path: ok PC-only runner; MC2_OPS_DIR overrides
 GPU_LOCK = Path(os.environ.get("MC2_PC_GPU_LOCK") or OPS / "pc_2070.lock")
-INSTALL_ROOT = Path(os.environ.get("MC2_INSTALL_ROOT") or "G:/mc2-installs")
+INSTALL_ROOT = Path(os.environ.get("MC2_INSTALL_ROOT") or "G:/mc2-installs")  # drive-path: ok PC-only runner; MC2_INSTALL_ROOT overrides
 SEED = INSTALL_ROOT / "_lean-seed"
-PROOFS = Path(os.environ.get("MC2_PC_RUN_PROOFS") or "G:/mc2-proofs/pc-run")
+PROOFS = Path(os.environ.get("MC2_PC_RUN_PROOFS") or "G:/mc2-proofs/pc-run")  # drive-path: ok PC-only runner; MC2_PC_RUN_PROOFS overrides
 GPU_ENV = {"MC2_VK_DEVICE": "2070", "MC2_HARNESS_GPU": "2070"}
 RC_NO_BASELINE, RC_LOCK_TIMEOUT, RC_UNSUPPORTED, RC_INFRA = 4, 76, 2, 3
 PY = sys.executable
@@ -410,7 +410,7 @@ def prep_ab(step: Step, ctx: Ctx, log, wait_s: int, dry: bool) -> int:
     ref, _, marks = body.partition("=")
     marks = marks or AB_MARKS
     before_sha = git(ctx.repo, "rev-parse", "--verify", ref + "^{commit}")
-    wt = Path(os.environ.get("MC2_PC_AB_TREE") or f"G:/mc2-tmp/pc-ab-{before_sha[:8]}")
+    wt = Path(os.environ.get("MC2_PC_AB_TREE") or f"G:/mc2-tmp/pc-ab-{before_sha[:8]}")  # drive-path: ok PC-only scratch tree; MC2_PC_AB_TREE overrides
     ainst = INSTALL_ROOT / f"{ctx.install.name}-abbefore"
     log.write(f"[pc_run] ab before={before_sha[:8]} tree={wt} install={ainst}\n".encode())
     if not (wt / ".git").exists():
@@ -525,7 +525,7 @@ def run_rows(rows: list, repo: Path, *, install: Path | None = None, jobs: int |
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--repo", default=str(ROOT))
-    ap.add_argument("--install", help="lane install (default G:/mc2-installs/<branch leaf>)")
+    ap.add_argument("--install", help="lane install (default: INSTALL_ROOT/<branch leaf>)")
     ap.add_argument("-j", dest="jobs", type=int, help="build jobs (default: scripts/pc_profile.py, 4 at 8 cores)")
     ap.add_argument("--dry-run", action="store_true", help="print each row's commands and the build steps, run nothing")
     ap.add_argument("--no-build", action="store_true", help="the install already holds HEAD's exe")
