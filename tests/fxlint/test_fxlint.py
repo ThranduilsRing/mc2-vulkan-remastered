@@ -113,5 +113,55 @@ class TestFxlintMisc(unittest.TestCase):
             self.assertFalse(warn[0].is_error)
 
 
+class TestFxlintCloneOf(unittest.TestCase):
+    """A def with "cloneOf" ADDS a new effect; fxlint checks it from the mod's own files."""
+
+    def _lint(self, defs, catalog=True):
+        import json
+        import os
+        import tempfile
+        with tempfile.TemporaryDirectory() as td:
+            d = os.path.join(td, "data", "effects", "defs")
+            os.makedirs(d)
+            for i, body in enumerate(defs):
+                with open(os.path.join(d, f"d{i}.fxdef.json"), "w", encoding="utf-8") as fh:
+                    json.dump(body, fh)
+            names = fxlint.load_catalog_names(str(_CATALOG)) if catalog else None
+            files = fxlint.find_def_files(td)
+            new_names = fxlint.collect_new_names(files)
+            codes = [f.code for p in files for f in fxlint.lint_file(p, names, new_names)]
+            codes += [f.code for f in fxlint.check_duplicate_new_names(files)]
+            return codes
+
+    def test_new_effect_from_stock_is_clean(self):
+        self.assertEqual(self._lint([{"effect": "Mod_New", "cloneOf": "Fireball"}]), [])
+
+    def test_new_effect_from_another_new_effect_is_clean(self):
+        defs = [{"effect": "Mod_A", "cloneOf": "Fireball"}, {"effect": "Mod_B", "cloneOf": "mod_a"}]
+        self.assertEqual(self._lint(defs), [])
+
+    def test_clean_without_catalog(self):
+        self.assertEqual(self._lint([{"effect": "Mod_New", "cloneOf": "Anything"}], catalog=False), [])
+
+    def test_name_already_in_stock(self):
+        self.assertIn("FXD_CLONE_NAME_EXISTS", self._lint([{"effect": "fireball", "cloneOf": "PPC_Trail"}]))
+
+    def test_source_missing(self):
+        self.assertIn("FXD_CLONE_SOURCE_UNRESOLVED", self._lint([{"effect": "Mod_New", "cloneOf": "Nope"}]))
+
+    def test_self_clone(self):
+        self.assertIn("FXD_CLONE_SELF", self._lint([{"effect": "Mod_New", "cloneOf": "MOD_NEW"}]))
+
+    def test_bad_type(self):
+        self.assertIn("FXD_BAD_TYPE", self._lint([{"effect": "Mod_New", "cloneOf": 5}]))
+
+    def test_same_name_added_twice(self):
+        defs = [{"effect": "Mod_New", "cloneOf": "Fireball"}, {"effect": "mod_new", "cloneOf": "PPC_Trail"}]
+        self.assertIn("FXD_CLONE_DUPLICATE_NAME", self._lint(defs))
+
+    def test_plain_overlay_still_needs_stock_name(self):
+        self.assertIn("FXD_EFFECT_NAME_UNRESOLVED", self._lint([{"effect": "Mod_New"}]))
+
+
 if __name__ == "__main__":
     unittest.main()
