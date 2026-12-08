@@ -18,12 +18,28 @@ struct Shot {
     std::string texture;
     glm::vec3 muzzle{-90, -10, 14}, target{90, 20, 6};
     float period = 1.5f;
+    int effectRow = -1;    // data/objects/effects.csv row: names the muzzle flash, hit and miss gosFX effects (-1: none)
+    bool water = false;    // the target is on water: the water-miss puff replaces the ground hit (set by the scene)
 };
 
 // Parses "laser,pulse" or "all"; returns the shots that loaded (empty if the pak is missing).
 std::vector<Shot> loadShots(const std::string& list);
+// What the gosFX effect layer needs of the scene's camera: the game camera's own cameraOrigin / cameraToClip (a Camera after
+// calculateProjectionConstants) and the fog colour the MLR clipper starts a frame with.
+struct EffectView {
+    const glm::mat4* cameraOrigin = nullptr;
+    const glm::mat4* cameraToClip = nullptr;
+    unsigned fogColor = 0;
+    glm::vec3 right{1, 0, 0}, up{0, 1, 0};   // camera basis in render space (the particle bridge's active camera)
+    const float* worldToClip = nullptr;      // 16 floats: the terrain MVP the effect island reads
+    int width = 0, height = 0;
+};
+// Brings up the game's own MLR + gosFX stack (class tables, clipper, mc2.fx effect library, effects.csv): the init InitializeGameEngine does.
+// Returns false when mc2.fx or effects.csv is missing; the loop then draws beams only.
+bool initEffects();
 // Draw one frame of every shot at `time`. Call between the world passes and mc2_color_prop_island_end_frame().
-void drawFrame(const std::vector<Shot>& shots, float time);
+// `view` non-null (and initEffects() true) adds the muzzle flare, hit/miss sparks and water-miss puffs of each shot.
+void drawFrame(const std::vector<Shot>& shots, float time, const EffectView* view = nullptr);
 // Queue the ground glow of the live beams into the terrain light pool. Call after the frame lighting begins, before PackAndDispatch().
 void queueLights(const std::vector<Shot>& shots, float time, bool night);
 // Applies a "name=value" tuning line (beam.radius, beam.span ... see toy_fx.cpp); returns false when the key is unknown.
