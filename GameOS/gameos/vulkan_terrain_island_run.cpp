@@ -242,13 +242,15 @@ void fill_frame_ubo(TerrainIsland* s, const Mc2TerrainTier1Feed& feed,
     // matNormalArray actually imported (else the FS uses the macro-slope-only
     // normal — still a big win over flat-up, and never a hole).
     // 24 EUs: skip POM, triplanar and detail samples rather than sampling dummy normals.
-    const bool detail = !mc2::options::lowCost();
+    // TerrainLadder (render_options.h) splits the Low-preset cut into its parts; bits 2 (detail normals) and 4 (parallax) are pipeline spec constants.
+    const bool detail = mc2::options::terrainLadder(1);
+    const bool concreteLadder = mc2::options::terrainLadder(8);
     u.detailEnabled  = (detail && feed.lightingEnabled && feed.detailEnabled) ? 1 : 0;
     // 0: not imported, 1: imported, 2: imported and carrying the cliff layer (layer 5), which the cliff material samples.
     u.detailReady    = !s->matNormalReady ? 0 : (s->matNormalLayers > 5u ? 2 : 1);
     u.nfhStrength    = feed.nfhStrength;
     u.bakedDetail    = s->bakedDetailReady ? 15 : 0;   // TERRAIN-BAKE: bit per baked material (rock 1, grass 2, dirt 4, forest 8)
-    u.concreteDetail = (detail && !mc2::options::current().stockOverlayConcrete && s->concreteDetailReady && feed.lightingEnabled && feed.detailEnabled) ? 1 : 0;
+    u.concreteDetail = (concreteLadder && !mc2::options::current().stockOverlayConcrete && s->concreteDetailReady && feed.lightingEnabled && feed.detailEnabled) ? 1 : 0;
     if (u.concreteDetail && s->cliffRockPresent) u.concreteDetail |= 2;   // TERRAIN-CLIFF-ROCK (bit 2: rock layers 2/3 bound)
     if (u.concreteDetail && (u.concreteDetail & 2) && g_terrainAuthoredMaterialsOnly && !s->concreteDetailRockKey.empty()) u.concreteDetail |= 8;   // TERRAIN-BIOME (bit 8: biome cliff rock on an authored-only mission)
     if (u.concreteDetail && g_terrainBiomeArid) u.concreteDetail |= 4;    // TERRAIN-BIOME (bit 4: arid cliff/talus/ripple material)
@@ -268,7 +270,7 @@ void fill_frame_ubo(TerrainIsland* s, const Mc2TerrainTier1Feed& feed,
     u.normalCementPeriod = normalTuning.at("terrainNormalCementPeriod");
     u.normalCementStrength = normalTuning.at("terrainNormalCementStrength");
     // Ground AO: the player option scales both layers to zero; the shape layer is also off while its bake is the neutral dummy.
-    const bool groundAo = mc2::options::current().groundAo && detail;
+    const bool groundAo = mc2::options::current().groundAo && mc2::options::terrainLadder(32);
     u.groundAoShape = groundAo ? normalTuning.at("terrainGroundAoShape") : 0.0f;
     u.groundAoMaterial = groundAo ? normalTuning.at("terrainGroundAoMaterial") : 0.0f;
     const auto* aoFields = gos_TerrainFieldStore();
@@ -311,8 +313,9 @@ void fill_frame_ubo(TerrainIsland* s, const Mc2TerrainTier1Feed& feed,
     // VK-PARITY-TERRAIN-2: pool/grid/pad-glow knobs from the shared producers.
     u.numPoolLights       = vkPoolLights;
     // Low 8 / Potato 4 lights per grid cell (the prop pass uses the same caps); High/Medium walk the whole cell.
-    u._lightPad1          = mc2::options::lowCost() ? 1 : 0;
-    u._lightPad0          = mc2::options::lowCost() ? (mc2::options::current().baseQuality == 0 ? 4 : 8) : 0;
+    const bool poolCapped = mc2::options::lowCost() || !mc2::options::terrainLadder(16);
+    u._lightPad1          = poolCapped ? 1 : 0;
+    u._lightPad0          = poolCapped ? (mc2::options::current().baseQuality == 0 ? 4 : 8) : 0;
     u.lightGridDim        = vkGridDim;
     u.lightGridMinX       = feed.lightGridMin[0];
     u.lightGridMinY       = feed.lightGridMin[1];

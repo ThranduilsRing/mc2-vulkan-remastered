@@ -108,6 +108,10 @@ struct RenderOptions {
     // native so an integrated GPU keeps its frame rate. Applies after a restart.
     float renderScale = 1.0f;   // macOS default scale stays 1.0 until the owner decides
     bool proceduralBeams = true; // laser beams drawn as resolution-independent profiles in the VFX pass; off = the classic sprite ribbon
+    // Terrain cost ladder (engine tuning, not a player row): which per-pixel detail the terrain fragment shader pays for. Bit 1 macro-slope
+    // relief lighting, 2 detail normals + turf albedo, 4 cliff parallax, 8 concrete + cliff-rock detail, 16 full light-grid walk, 32 ground AO.
+    // 0 is the Low-preset cost; the Low/Potato presets (lowCost) always run at 0.
+    int terrainLadder = 63;
     bool operator==(const RenderOptions&) const = default;
 };
 
@@ -185,6 +189,7 @@ inline constexpr Option kOptions[] = {
     detail::floatOpt("RenderScale",                   &RenderOptions::renderScale, 0.5, 1.0),
     detail::boolOpt ("UpdatedTrees",                  &RenderOptions::updatedTrees),
     detail::boolOpt ("ProceduralBeams",               &RenderOptions::proceduralBeams),
+    detail::longOpt ("TerrainLadder",                 &RenderOptions::terrainLadder, 0, 63),
 };
 
 inline constexpr std::size_t kOptionCount = sizeof(kOptions) / sizeof(kOptions[0]);
@@ -386,6 +391,8 @@ inline int resolveTextureTier(int option, unsigned long long vramBytes) {
 inline int textureTier() { return resolveTextureTier(current().textureQuality, g_deviceVramBytes); }
 // Legacy launcher Low used ShadowQuality=0. Keep that preset on the lean path too.
 inline bool lowCost() { return current().baseQuality < 2 || current().shadowQuality == 0; }
+// Terrain cost ladder bit test (see RenderOptions::terrainLadder); the lean presets pay for none of it.
+inline bool terrainLadder(int bit) { return !lowCost() && (current().terrainLadder & bit) != 0; }
 // Effective scene scale: the lower of the MC2_RENDER_SCALE test knob (pass its value) and the player's RenderScale.
 inline double sceneScale(double gateScale) { return gateScale < current().renderScale ? gateScale : static_cast<double>(current().renderScale); }
 inline bool          g_publishChanged = false;

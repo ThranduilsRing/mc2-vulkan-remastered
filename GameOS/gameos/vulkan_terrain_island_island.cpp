@@ -431,8 +431,8 @@ mc2vk::OwnedPipeline build_terrain_pipeline(const TerrainPipelineRecipe& r,
     stages[1].sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
     stages[1].stage = VK_SHADER_STAGE_FRAGMENT_BIT; stages[1].module = r.frag; stages[1].pName = "main";
     if (r.planar) cba[1].colorWriteMask = 0;
-    std::array<int32_t, 14> data{};
-    std::array<VkSpecializationMapEntry, 14> entries{};
+    std::array<int32_t, 16> data{};
+    std::array<VkSpecializationMapEntry, 16> entries{};
     unsigned n = 0;
     const auto add = [&](uint32_t id, int32_t value) {
         entries[n] = {id, static_cast<uint32_t>(n * sizeof(int32_t)), sizeof(int32_t)};
@@ -441,6 +441,10 @@ mc2vk::OwnedPipeline build_terrain_pipeline(const TerrainPipelineRecipe& r,
     if (!r.skirt) add(0, r.csmDebug);
     if (r.planar) add(10, 1);
     else if (mc2::options::lowCost()) add(15, 1);   // Low preset: the reflected pass's parallax and detail cuts on the main view
+    if (!r.planar) {   // TerrainLadder: the detail-normal and parallax cuts as separate switches (the Low preset above implies both)
+        if (!mc2::options::terrainLadder(4)) add(16, 1);
+        if (!mc2::options::terrainLadder(2)) add(17, 1);
+    }
     if (key) {
         const auto values = key->values();
         for (unsigned i = 0; i < values.size(); ++i) add(20 + i, values[i]);

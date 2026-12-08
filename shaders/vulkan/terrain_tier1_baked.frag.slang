@@ -21,8 +21,11 @@ import terrain_baked_detail;
 [[vk::constant_id(14)]] const int kReflectCutMovers = 1;
 // Low preset main view (the player's explicit choice): the reflected pass's parallax and detail cuts, so an integrated GPU keeps its frame rate.
 [[vk::constant_id(15)]] const int kLowTerrain = 0;
-#define TERRAIN_CUT_POM ((kPlanarReflection != 0 || kLowTerrain != 0) && kReflectCutPom != 0)
-#define TERRAIN_CUT_DETAIL ((kPlanarReflection != 0 || kLowTerrain != 0) && kReflectCutDetail != 0)
+// TerrainLadder (render_options.h) bits 4 / 2 off: the main view's own parallax and detail-normal cuts, switchable one at a time.
+[[vk::constant_id(16)]] const int kLadderCutPom = 0;
+[[vk::constant_id(17)]] const int kLadderCutDetail = 0;
+#define TERRAIN_CUT_POM (((kPlanarReflection != 0 || kLowTerrain != 0) && kReflectCutPom != 0) || kLadderCutPom != 0)
+#define TERRAIN_CUT_DETAIL (((kPlanarReflection != 0 || kLowTerrain != 0) && kReflectCutDetail != 0) || kLadderCutDetail != 0)
 #define GROUND_POOL_ENABLED (kPlanarReflection == 0 || kReflectCutPools == 0 || uEnv.sceneLight.x < 1.0)
 #define GROUND_MOVER_CONTACT (kPlanarReflection != 0 && kReflectCutMovers != 0 ? 0.0 : uT.moverContactShadow)
 #include "terrain/noise.slang"   // VK-PARITY-F3: fbm() for the GL colour break-up (terrain_lod_chunk.frag:1839)
