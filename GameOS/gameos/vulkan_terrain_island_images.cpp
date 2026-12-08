@@ -189,7 +189,7 @@ void import_colormap(TerrainIsland* s, const Mc2TerrainTier1Feed& feed) {
     if (auto* fields = gos_TerrainFieldStore(); fields && fields->colormapAtlas().version == feed.colormapVersion) {
         const auto& atlas = fields->colormapAtlas();
         mc2terrain::SurfaceCookInput input;
-        input.srgb = atlas.vkFormat == mc2terrain::ColormapAtlas::kBc7Srgb;
+        input.srgb = atlas.vkFormat == mc2terrain::ColormapAtlas::kBc7Srgb || atlas.vkFormat == mc2terrain::ColormapAtlas::kRgba8Srgb;
         input.colorWidth = static_cast<uint32_t>(atlas.width); input.colorHeight = static_cast<uint32_t>(atlas.height);
         input.topLeftX = feed.atlasTopLeftX; input.topLeftY = feed.atlasTopLeftY;
         input.worldSpan = feed.atlasOneOverWorldUnits > 0 ? 1.0f / feed.atlasOneOverWorldUnits : 0;
@@ -291,6 +291,13 @@ void import_colormap(TerrainIsland* s, const Mc2TerrainTier1Feed& feed) {
                     const double uploadMs = std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-uploadStart).count();
                     vlog("COLORMAP-BASE: cooked macro color %ux%u source=%llu coast=%d origin=%s resolve_ms=%.1f pack_ms=%.1f enqueue_ms=%.1f.", uploadWidth, uploadHeight,
                          static_cast<unsigned long long>(source), static_cast<int>(input.followCoast), cookOrigin, resolveMs, packMs, uploadMs);
+                    {   // What the cook handed the sampler (mean stored RGB over a 64-texel stride) and what it was fed, to diff a mission against the toy scene.
+                        double sum[3] = {0, 0, 0}; size_t n = 0;
+                        for (size_t i = 0; i + 3 < upload.size(); i += 4 * 64) { sum[0] += upload[i]; sum[1] += upload[i + 1]; sum[2] += upload[i + 2]; ++n; }
+                        vlog("COLORMAP-BASE: srgb=%d atlasFormat=%u atlas=%dx%d mean_rgb_stored=(%.1f,%.1f,%.1f) upload_format=%s", input.srgb ? 1 : 0,
+                             static_cast<unsigned>(atlas.vkFormat), atlas.width, atlas.height, n ? sum[0] / n : 0.0, n ? sum[1] / n : 0.0, n ? sum[2] / n : 0.0,
+                             input.srgb ? "R8G8B8A8_SRGB" : "R8G8B8A8_UNORM");
+                    }
                     return;
                 }
             }

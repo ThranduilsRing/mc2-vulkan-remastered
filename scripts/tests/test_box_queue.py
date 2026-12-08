@@ -288,6 +288,8 @@ def test_resume_skips_copied_rows_and_retries_from_partial_byte_offset(monkeypat
     sleeps = []
 
     def ssh(cmd, **kwargs):
+        if cmd[-1].startswith("rm -f "):   # poll_job drops the box tar copies after the final checkpoint
+            return SimpleNamespace(returncode=0, stdout="", stderr="")
         if "stat -c" in cmd[-1]:
             rc, stdout = next(polls)
             return SimpleNamespace(returncode=rc, stdout=stdout, stderr="")

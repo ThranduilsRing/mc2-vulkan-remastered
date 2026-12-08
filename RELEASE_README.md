@@ -152,3 +152,4 @@ running `mc2.exe` can't be overwritten).
 - **Community Creators**: [MechCommander Omnitech by magic](https://www.moddb.com/mods/mechcommander-omnitech) and [MC2X by Wolfman](https://mc2x.net/)
 - **Visual remaster + Mission Editor bring-up**: ThranduilsRing
 - **Development**: [Claude Code](https://claude.ai/code) (Anthropic)
+- **Main menu backdrop**: ["Carina Nebula Complex"](https://science.nasa.gov/asset/roman/carina-nebula-complex/), NASA Nancy Grace Roman Space Telescope. Image: NASA, STScI, Caltech/IPAC; Image Processing: Joseph DePasquale (STScI), Alyssa Pagan (STScI), Robert Hurt (Caltech/IPAC), Dario Fadda (STScI), Maxime Rizzo (NASA-GSFC)

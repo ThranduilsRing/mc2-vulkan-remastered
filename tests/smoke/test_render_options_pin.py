@@ -21,7 +21,7 @@ def values(**changes):
 
 def test_table_has_the_engines_options_with_their_defaults():
     t = {o.key: o for o in rop.table()}
-    assert len(t) == 53
+    assert len(t) == 57
     assert t["PilotMode"].default is False
     assert t["RtTreeShadows"].default is True
     assert t["RtLampShadows"].default is True
