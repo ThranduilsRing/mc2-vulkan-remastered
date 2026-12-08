@@ -1717,6 +1717,7 @@ def main():
             # manifest (allow_asset_oob analog for registered marker rows).
             marker_overrides=e.marker_overrides,
             show_window=args.show_window,
+            editor=args.editor,
             ticks=max(args.ticks, 2600) if finale_audit else args.ticks,
             headless=args.headless,
             env_extra={

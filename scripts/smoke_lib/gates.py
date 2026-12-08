@@ -61,6 +61,7 @@ class GateConfig:
     vegetation_expected: bool = True  # Low/Potato retain only stock objects.
     presentation_disabled: bool = False
     content_error_budget: Optional[int] = 0
+    editor: bool = False   # run_smoke --editor: the run must open a mission document in the in-game editor
     # {stem: {counter: ceiling}} for the perf_counter bucket; None loads tests/smoke/perf_counter_ceilings.json.
     perf_ceilings: Optional[dict] = None
     window_ceilings: Optional[dict] = None   # load_window_ceilings() shape; None loads the shipped file
@@ -125,6 +126,13 @@ def evaluate(s: LogSummary, cfg: GateConfig, *,
         buckets.append("pool_null"); details.append(f"{s.pool_nulls} NULLs")
     if s.asset_oob > 0 and not cfg.allow_asset_oob:
         buckets.append("asset_oob"); details.append(f"{s.asset_oob} oob")
+    if cfg.editor:
+        # --editor starts the normal game with the editor flag; without this the run passes whether or not the editor ever loaded a mission.
+        if s.editor_load_fail:
+            buckets.append("editor_load_failed"); details.append(s.editor_load_fail)
+        elif s.editor_load_ok < 1:
+            buckets.append("editor_load_missing")
+            details.append("--editor run printed no [EDITOR_LOAD v1] ok=1: the editor never opened a mission document")
     if s.shader_errors > 0:
         buckets.append("shader_error"); details.append(f"{s.shader_errors}")
     if cfg.content_error_budget is not None and s.content_errors > cfg.content_error_budget:
