@@ -66,7 +66,7 @@ def warm(install: Path, missions: list[str]) -> None:
     require_idle(install)
     env = warm_env(os.environ)
     tag = f"pipeline-warm-{os.getpid()}"
-    host_lease.hold(tag, ttl_s=1800, timeout_s=600)
+    host_lease.hold(tag, ttl_s=host_lease.BATCH_MAX_S, timeout_s=600)   # back-to-back 2 s runs only; the batch cap bounds it
     try:
         env[host_lease.BATCH_ENV] = tag
         require_idle(install)
