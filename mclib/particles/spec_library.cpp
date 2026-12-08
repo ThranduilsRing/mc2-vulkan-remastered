@@ -145,7 +145,9 @@ gosFX::Effect::Specification* SpecLibrary::CloneAs(mc2::czstring srcName, mc2::c
     // Round-trip through the spec's own Save/Create so the copy has the exact subclass and curves.
     Stuff::DynamicMemoryStream out(1u << 20);
     out.Rewind();
-    m_effects[src->second]->Save(&out);
+    const auto& [srcKey, srcIndex] = *src;
+    (void)srcKey;
+    m_effects[srcIndex]->Save(&out);
     const size_t used = out.GetBytesUsed();
     if (!used) return nullptr;
     std::vector<unsigned char> bytes(used);
