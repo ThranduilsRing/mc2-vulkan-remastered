@@ -50,7 +50,7 @@ void WeaponEffects::init (mc2::czstring effectCSVFileName)
 	CSVFile addFile;
 	long numAdd = 0;
 	if (fileExists(addName) && addFile.open(addName) == NO_ERR)
-		numAdd = std::max(0L, addFile.getNumLines() - 1);
+		numAdd = std::max(0L, static_cast<long>(addFile.getNumLines()) - 1);
 
 	numEffects = numStock + numAdd;
 	effects = static_cast<EffectData *>(std::malloc(sizeof(EffectData) * numEffects));
