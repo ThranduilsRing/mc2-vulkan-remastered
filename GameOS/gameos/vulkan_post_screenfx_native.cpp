@@ -94,7 +94,6 @@ static bool s_screenFxReachedBuild = false;
 extern void gos_GetTerrainLightDir(float* x, float* y, float* z);
 float mc2ShadowMinSunAltDeg();
 float mc2NightLightFactor();   // mclib/camera.cpp: 0 day/evening .. 1 full night
-float mc2MoverShadowNightFade(float* darkness, float* moonLum, float* ambientLum);   // mclib/camera.cpp: the live sun's and the ambient's luminance
 static float s_cloudWaterScale = 0.5f;
 void mc2SetCloudWaterScale(float v) { s_cloudWaterScale = v; }   // visual_tuning_profile cloudWaterScale
 
@@ -186,7 +185,7 @@ struct ScreenFxShadowParams {
     float treeFreeLightMatrix[16];
     float terrainMaskTexel, padding[3];
     float viewProj[16];   // screen_shadow_soften.frag: the screen direction of the light
-    float soften[4];      // x: ShadowSoften (the resolve traces one hard ray); y: the sun's share of an unshadowed pixel's light
+    float soften[4];      // x: ShadowSoften (the resolve traces one hard ray)
 };
 static_assert(sizeof(ScreenFxShadowParams)==304,"ScreenShadowParams std140");
 
@@ -872,20 +871,15 @@ bool gosPostProcess::runVkPostScreenShadowStaticNative()
     p.mechSoft=mc2::gate::get<"MC2_SHADOW_MECH_SOFT">();
     p.enableShadows = hasStaticShadow ? 1 : 0;
     p.debugMode = 0;
-    // ShadowSoften: the resolve traces one hard ray and the pass after it softens the ground's shadow edges. The sun's share of an unshadowed pixel's light
-    // turns the change of the shadow term into a change of the scene colour.
+    // ShadowSoften: the resolve traces one hard ray and the pass after it softens the ground's and the objects' shadow edges.
     const auto sunTlas = mc2vk::rt::scene::sunShadowTlas();
     const bool useSun = sunTlas && s->sunPipe && mc2vk::rt::scene::writeSunCutouts(frame.sunSet);
     // The resolve writes the term target in its own render pass ahead of the chain's colour pass, so the chain must not have that pass open yet.
     const bool soften = mc2::options::current().shadowSoften && s->softenPipe && s->termReady && !mc2vk::postchain::chain().rpOpen &&
                         (useSun ? s->sunTermPipe : s->shadowTermPipe);
     if (soften) {
-        float sunLum = 0.0f, ambLum = 0.0f, darkness = 0.0f;
-        mc2MoverShadowNightFade(&darkness, &sunLum, &ambLum);
         std::memcpy(p.viewProj, viewProj_, 16 * sizeof(float));
         p.soften[0] = 1.0f;
-        p.soften[2] = std::atoi(mc2::gate::str<"MC2_SHADOW_DEBUG_MODE">().c_str()) == 5 ? 1.0f : 0.0f;   // DEBUG
-        p.soften[1] = sunLum / std::max(sunLum + ambLum, 1e-3f);
     }
     if (useSun) frame.sunSet.writeTlas(s->device, 0, sunTlas);
     const auto treeFree = useSun ? reinterpret_cast<VkImageView>(

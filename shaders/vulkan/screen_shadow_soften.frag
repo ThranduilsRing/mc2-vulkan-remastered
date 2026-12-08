@@ -1,13 +1,13 @@
 // Screen-space distance softening of the sun/moon shadow term (owner 12-08: "same as sun shadow and we will do a screen space distance
 // softening pass"). One pass over every receiver of that term:
 //   ground (terrain, road overlays, decals): shade the shadow in-shader and keep the term in GBuffer1.a ((248 + 7 * term) / 255); this pass multiplies
-//     the light that the softening changes into the scene colour.
+//     the ratio of the softened term to the hard one into the scene colour.
 //   objects (mechs, props, anything the screen shadow resolve covers): the resolve writes its term to objTermTex instead of multiplying it in, and this
 //     pass applies the softened term.
 // A shadow edge is softened by an amount that grows with how far the shadow runs from the caster toward the light (found by marching on screen along
 // the sun direction): hard at the caster's foot, softer with distance, measured in screen pixels so it also shrinks with view depth. The blur only takes
 // pixels of the same receiver kind within a world-space distance of the centre, so it does not bleed over a mech or a building standing in the shadow.
-// Spatial only: no history, no jitter.
+// Spatial only: no history; the taps are rotated per pixel by a fixed hash, so a frame is identical to the next.
 #version 460
 #extension GL_GOOGLE_include_directive : require
 #include "include/mover_shadow.glsl"
@@ -25,7 +25,7 @@ layout(std140,set=0,binding=3) uniform ScreenShadowParams {
     mat4 treeFreeLightMatrix;
     float terrainMaskTexel;
     mat4 viewProj;
-    vec4 soften;     // y: the sun's share of an unshadowed pixel's light
+    vec4 soften;
 } u;
 layout(set=1,binding=0) uniform sampler2D objTermTex;   // the resolve's term for the object receivers
 
@@ -51,10 +51,10 @@ vec3 worldAt(ivec2 c) {
     vec4 p = u.inverseViewProj * vec4((vec2(c) + 0.5) / gSize * 2.0 - 1.0, texelFetch(sceneDepthTex, c, 0).r, 1.0);
     return p.xyz / p.w;
 }
+// The ground shades its whole lit colour by the term and the resolve multiplies the object colour by it, so the correction is the ratio of the softened term to the
+// hard one. Half of it is written: the pipeline blends 2 * src * dst, so a ratio above 1 (lightening the shadow side of an edge) survives a normalized target.
 void emit(bool obj, float s0, float s) {
-    float f = u.soften.z > 0.5 ? 1.0 : u.soften.y;   // DEBUG
-    // Half the multiplier: the pipeline blends 2 * src * dst, so a ratio above 1 (lightening the shadow side of an edge) survives a normalized target.
-    float m = obj ? s : clamp((1.0 - f + f * s) / max(1.0 - f + f * s0, 1e-3), 0.0, 2.0);
+    float m = obj ? s : clamp(s / max(s0, 1e-3), 0.0, 2.0);
     FragColor = vec4(vec3(0.5 * m), 1.0);
 }
 void main() {
@@ -63,7 +63,6 @@ void main() {
     if (texelFetch(sceneDepthTex, c0, 0).r <= 0.0001) discard;
     vec2 t0 = termAt(c0);
     if (t0.y < 0.5) discard;
-    { FragColor = t0.y > 1.5 ? vec4(0.3,0.3,1.0,1.0) : vec4(1.0, 0.4 + 0.6 * t0.x, 0.4, 1.0); return; }   // DEBUG
     bool obj = t0.y > 1.5;
     float s0 = t0.x;
     float scale = gSize.y / 1080.0, rMax = kMaxRadius * scale;
