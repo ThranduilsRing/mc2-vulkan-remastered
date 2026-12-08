@@ -17,6 +17,7 @@ import argparse
 import concurrent.futures as cf
 import os
 import re
+import shutil
 import subprocess
 import sys
 import time
@@ -89,12 +90,21 @@ def changed_files(base: str) -> tuple[list[str], str]:
     return sorted(n for n in names if n), mb
 
 
+def _env() -> dict:
+    """The child env with the `py` launcher's directory on PATH: check-contracts.sh calls `py -3`, and bash under a Python parent can lack it."""
+    env = dict(os.environ)
+    launcher = shutil.which("py")
+    if launcher:
+        env["PATH"] = str(Path(launcher).parent) + os.pathsep + env.get("PATH", "")
+    return env
+
+
 def run_check(row: dict, logdir: Path) -> tuple[str, str, float, Path]:
     log = logdir / (re.sub(r"[^\w.+-]", "_", row["name"]) + ".log")
     t0 = time.monotonic()
     with open(log, "wb") as f:
         # background-launch: allow runs the repo gates (py/bash/box_run), never the game; hidden console via child_kwargs
-        rc = subprocess.run(row["cmd"], cwd=ROOT, stdout=f, stderr=subprocess.STDOUT, **console_child.child_kwargs(redirected=True)).returncode
+        rc = subprocess.run(row["cmd"], cwd=ROOT, stdout=f, stderr=subprocess.STDOUT, env=_env(), **console_child.child_kwargs(redirected=True)).returncode
     return row["name"], "PASS" if rc == 0 else f"FAIL rc={rc}", time.monotonic() - t0, log
 
 

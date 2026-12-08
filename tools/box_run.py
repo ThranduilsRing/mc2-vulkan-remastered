@@ -456,8 +456,10 @@ fi
   done
 ) 7>/workspace/locks/golden-data.lock || { echo "[box_run] DEPLOY FAILED: golden data refresh"; exit 6; }
 # a lane install is reused across golden revisions: drop its loose simulation-input files the golden no longer carries (the refresh above only adds)
+# the previous data overlay's own files stay: apply_data_overlay decides (stamp check, else restore and rewrite) whether they are current
+declare -A OVL=(); while IFS= read -r r; do [ -n "$r" ] && OVL[$r]=1; done < <(python3 -c 'import json,sys; print(chr(10).join(json.load(open(sys.argv[1]))))' "$I/.data_overlay.json" 2>/dev/null)
 for t in data/tgl data/objects data/effects data/missions data/warriors; do
-  [ -d "$I/$t" ] && (cd "$I" && find "$t" -type f -print0) | while IFS= read -r -d '' f; do [ -e "$GOLD/$f" ] || rm -f -- "$I/$f"; done
+  [ -d "$I/$t" ] && (cd "$I" && find "$t" -type f -print0) | while IFS= read -r -d '' f; do [ -e "$GOLD/$f" ] || [ -n "${OVL[$f]:-}" ] || rm -f -- "$I/$f"; done
 done
 # deploy_payload.py is Windows-shaped (SDL2.dll, the Windows game exe); on Linux the lane build is the binary plus its shaders
 # hardlink, not copy: 330 MB per lane. The linker (lld) writes a new file and renames it over build64-ninja/mc2, so the install keeps the exe it was given; cp is the fallback

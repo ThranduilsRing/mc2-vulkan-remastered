@@ -110,3 +110,9 @@ def test_unchanged_overlay_is_skipped_and_a_rewritten_file_forces_the_full_path(
     assert (inst / "data/kit/a.json").read_text() == "tip-a"
     assert box_run.apply_data_overlay(repo, base, tip, base, inst, gold)[0] == 3   # the other arm never reuses this arm's stamp
     assert (inst / "data/kit/a.json").read_text() == "base-a"
+
+
+def test_stale_file_sweep_spares_the_previous_overlay_files():
+    r = box_run.REMOTE
+    i = r.index("declare -A OVL")
+    assert ".data_overlay.json" in r[i:i + 400] and r.index("OVL[$f]", i) > i
