@@ -1,4 +1,5 @@
 #include "steady_ticks.h"
+#include "game_rules.h"
 #include "footprints.h"
 #include "vk_scene_renderer.h"
 #include <atomic>
@@ -920,6 +921,10 @@ float applyDifficultyWeapon (float dmg, bool isPlayer)
 				break;
 		}
 	}
+
+	// Advanced rule: damage as a percent of stock; at 100 this is skipped and the value is untouched.
+	if (const long scale = mc2::rules::current().damageScale; scale != 100)
+		dmg *= static_cast<float>(scale) / 100.0f;
 
 	//------------------------------------------------------------------
 	// Must keep damage an integral part of .25 or bad things happen
