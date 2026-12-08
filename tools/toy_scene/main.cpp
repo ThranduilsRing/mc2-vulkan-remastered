@@ -301,16 +301,38 @@ extern "C" void BurninJpeg_FreePixels(unsigned char* px);
 std::vector<uint8_t> loadBurninCrop(int& side) {
     side = 0;
     if (gMapSide <= 0) return {};
+    // The install ships the colormap as the 5120 x 5120 .burnin.tga (a mission reads the .jpg sidecar first, then the .tga), so the toy
+    // tries both: without it the toy ground is a 64-texel synthetic map and nothing about the terrain look matches the game.
     File file;
-    if (file.open("data/textures/mc2_01.burnin.jpg") != NO_ERR) return {};
+    bool tga = false;
+    if (file.open("data/textures/mc2_01.burnin.jpg") != NO_ERR) {
+        if (file.open("data/textures/mc2_01.burnin.tga") != NO_ERR) return {};
+        tga = true;
+    }
     const long size = file.fileSize();
     if (size <= 0 || size > 256L * 1024 * 1024) return {};
     std::vector<unsigned char> bytes(size);
     if (file.read(bytes.data(), size) != size) return {};
     file.close();
     int w = 0, h = 0;
-    unsigned char* rgb = BurninJpeg_DecodeRGB(bytes.data(), int(size), &w, &h);
-    if (!rgb || w <= 0 || w != h) { if (rgb) BurninJpeg_FreePixels(rgb); return {}; }
+    unsigned char* rgb = nullptr;
+    std::vector<unsigned char> tgaRgb;
+    if (tga) {   // uncompressed true-colour TGA (type 2), 24 or 32 bit, BGR(A); bottom-up unless descriptor bit 5 is set
+        if (size < 18 || bytes[2] != 2) return {};
+        w = bytes[12] | (bytes[13] << 8); h = bytes[14] | (bytes[15] << 8);
+        const int depth = bytes[16], bpp = depth / 8, idLen = bytes[0];
+        const bool topDown = (bytes[17] & 0x20) != 0;
+        if (w <= 0 || w != h || (depth != 24 && depth != 32) || int64_t(size) < 18 + idLen + int64_t(w) * h * bpp) return {};
+        tgaRgb.resize(size_t(w) * h * 3);
+        const unsigned char* src = bytes.data() + 18 + idLen;
+        for (int y = 0; y < h; ++y) {
+            const unsigned char* row = src + size_t(topDown ? y : h - 1 - y) * w * bpp;
+            unsigned char* dst = &tgaRgb[size_t(y) * w * 3];
+            for (int x = 0; x < w; ++x) { dst[x * 3] = row[x * bpp + 2]; dst[x * 3 + 1] = row[x * bpp + 1]; dst[x * 3 + 2] = row[x * bpp]; }
+        }
+        rgb = tgaRgb.data();
+    } else rgb = BurninJpeg_DecodeRGB(bytes.data(), int(size), &w, &h);
+    if (!rgb || w <= 0 || w != h) { if (rgb && !tga) BurninJpeg_FreePixels(rgb); return {}; }
     // Texel of vertex (i, j): the colormap spans the map's vertices, north at the top (the mission's own mapping).
     // The engine's atlas spans side*worldUnitsPerVertex from -half (u = (x+half)/span); vertex i sits at (i-half)*step, so u = i/side.
     const double perVertex = double(w) / gMapSide;
@@ -325,7 +347,7 @@ std::vector<uint8_t> loadBurninCrop(int& side) {
         uint8_t* px = &rgba[(size_t(j) * side + i) * 4];
         px[0] = src[0]; px[1] = src[1]; px[2] = src[2]; px[3] = 255;
     }
-    BurninJpeg_FreePixels(rgb);
+    if (!tga) BurninJpeg_FreePixels(rgb);
     return rgba;
 }
 
@@ -618,6 +640,7 @@ struct Options {
     std::string mission = "mc2_01";   // the mission whose tuning profile the scene runs under (--mission NAME; "toy_scene" = no profile)
     float fogExtent = -1.f;   // map half extent the fog/out-of-bounds passes see; <0 = the patch edge, 0 = fog off
     bool atlasUnorm = true;   // the mission samples its colormap as plain UNORM (box run toy-scene-10: sRGB decode here left the ground 2.4x too dark); --atlas-srgb opts back
+    bool bare = false;        // FX loop: terrain, water and sky only (no mech, props or lamp rig), so an effect sits on what a mission shows
     bool noEye = false;       // bisect: leave the mission camera global null (as the first toy did)
     int debugView = -2;     // terrain debug view (gos_SetTerrainDebugMode: 2 raw colormap, 4 material weights, 10 height normal); -2 = leave
     int mechMode = 2;       // 0 stand, 1 walk in place, 2 walk the loop around the pole lamp (night-lamp scene)
@@ -658,6 +681,7 @@ bool parseArgs(int argc, char** argv, Options& o) {
         else if (a == "--mech") { if (!value(o.mech)) return false; }
         else if (a == "--mech-mode") { if (!number(o.mechMode, 0, 2)) return false; }
         else if (a == "--no-eye") o.noEye = true;
+        else if (a == "--bare") o.bare = true;
         else if (a == "--atlas-unorm") o.atlasUnorm = true;
         else if (a == "--atlas-srgb") o.atlasUnorm = false;
         else if (a == "--env") {   // NAME=VALUE for the engine's gates (e.g. MC2_SHADOW_DEBUG_MODE=6), set before anything reads them
@@ -817,7 +841,7 @@ int main(int argc, char** argv) {
     std::string mechName;
     DWORD atlasTexture = 0xffffffffu;
     auto& mechBatcher = GpuMechBatcher::instance();
-    const bool wantMech = sceneKind == toy_scene::SceneKind::Patch || sceneKind == toy_scene::SceneKind::NightLamp;
+    const bool wantMech = !options.bare && (sceneKind == toy_scene::SceneKind::Patch || sceneKind == toy_scene::SceneKind::NightLamp);
     if (wantMech) {
         const std::string requested = options.mech != "auto" ? options.mech : (sceneKind == toy_scene::SceneKind::NightLamp ? "auto" : "atlas");
         const char* candidates[] = {"anubis", "madcat", "thor", "atlas", "hunchback", "bushwacker", "vulture", "catapult", "raven", "uller",
@@ -879,8 +903,8 @@ int main(int argc, char** argv) {
                          {"data/tgl/mediumautocannonturret.tgl", nightLamp ? place(-70, 90) : place(150, -150)},
                          {"data/tgl/d_spotlightcontrol.tgl", nightLamp ? place(190, 40) : place(-240, -120)},
                          {"data/tgl/d_lightpost.tgl", nightLamp ? place(0, 0) : place(-180, 180)}};
-    const bool propWanted[] = {!synthetic || nightLamp || sceneKind == toy_scene::SceneKind::Shoreline, !synthetic || nightLamp, !synthetic || nightLamp,
-                               !synthetic || nightLamp};
+    const bool propWanted[] = {!options.bare && (!synthetic || nightLamp || sceneKind == toy_scene::SceneKind::Shoreline), !options.bare && (!synthetic || nightLamp),
+                               !options.bare && (!synthetic || nightLamp), !options.bare && (!synthetic || nightLamp)};
     if (sceneKind == toy_scene::SceneKind::Shoreline) props[0].position = place(140, 260);
     int propIndex = 0;
     for (auto& prop : props) {
@@ -959,7 +983,7 @@ int main(int argc, char** argv) {
     // A model without a SpotLight_ leaf gets one beam authored by the scene (reported in the log), so the pool path is still exercised.
     mc2_cone_glow::NodeBeam poleBeam{props[3].position + glm::vec3(0, 0, 22.f), glm::vec3(0, 0, -1), 110.f, 0.5f};
     mc2_cone_glow::NodeBeam searchBeam{props[2].position + glm::vec3(0, 0, 30.f), glm::normalize(glm::vec3(-190.f, -40.f, -30.f)), 260.f, 0.97f};
-    if (nightLamp || sceneKind == toy_scene::SceneKind::Patch) {
+    if (!options.bare && (nightLamp || sceneKind == toy_scene::SceneKind::Patch)) {
         lamps.add(props[3].loaded ? props[3].shape.get() : nullptr, false, "pole-lamp", &poleBeam);
         lamps.add(props[2].loaded ? props[2].shape.get() : nullptr, false, "searchlight", &searchBeam);
         lamps.add(atlas.get(), true, "mech", nullptr);
@@ -1118,6 +1142,7 @@ int main(int argc, char** argv) {
                         { casters.push_back(instance); ++propCasters.back().second; }
                 }
             }
+            if (options.bare) casters.clear();   // no preview sphere either
             rebuild = false;
         }
         if (options.sweep != 0.f && props[2].loaded && propCasters.size() > 2) {   // the field searchlight turns about its post
