@@ -1,9 +1,0 @@
-{
-  "defines": [],
-  "outputs": [],
-  "shader": "shaders/vulkan/shadow_mech.frag",
-  "ssbos": [],
-  "stage": "frag",
-  "ubos": [],
-  "variant": "default"
-}

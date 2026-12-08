@@ -216,7 +216,7 @@ private:
     // Declared in creation order (released in reverse).
     OwnedDescriptorSetLayout casterDsl_;
     OwnedPipelineLayout casterLayout_;
-    OwnedShaderModule propVert_, terrainVert_, opaqueFrag_, alphaFrag_;
+    OwnedShaderModule propVert_, terrainVert_, alphaFrag_;
     OwnedPipeline windowOpaque_, windowAlpha_, objectOpaque_, objectAlpha_, objectTerrain_;
     OwnedDescriptorPool casterPool_;
     VkDescriptorSet windowCasterSet_ = VK_NULL_HANDLE, objectCasterSet_ = VK_NULL_HANDLE;   // freed with casterPool_

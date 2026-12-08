@@ -207,7 +207,7 @@ struct SpatialAA::Impl {
         VkImageView targets[] = {smaa ? graphTexture(2).view.get() : output.view.get(),
                                 smaa ? graphTexture(3).view.get() : VK_NULL_HANDLE, output.view.get()};
         // loadSpv registers every AA module with infra::shader for reload and breadcrumbs.
-        OwnedShaderModule vs(dev, vk_island_util::loadSpv(dev, vk_island_util::spvDir() + "postprocess.vert.spv", nullptr));
+        OwnedShaderModule vs(dev, vk_island_util::loadSpv(dev, vk_island_util::spvDir() + "fullscreen_tri.vert.spv", nullptr));
         if (!vs) return false;
         for (uint32_t i = 0; i < (smaa ? 3u : 1u); ++i) {
             VkFramebufferCreateInfo fi{VK_STRUCTURE_TYPE_FRAMEBUFFER_CREATE_INFO};
