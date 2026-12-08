@@ -168,11 +168,35 @@ FITend
 """
 
 
+def write_own_walk(out, rig_glb, tools):
+    """Author a Walk clip for the rig, convert it to .agl, and declare the remap in anims.json."""
+    root = pathlib.Path(tools) if tools else pathlib.Path(__file__).resolve().parents[5]
+    sys.path.insert(0, str(root / "tools" / "mech_import"))
+    import gltf_to_agl
+    import make_walk_clip
+    doc, blob = make_walk_clip.read_glb(rig_glb)
+    doc, blob = make_walk_clip.add_animation(doc, blob)
+    work = pathlib.Path(tempfile.mkdtemp()) / "walk.glb"
+    make_walk_clip.write_glb(work, doc, blob)
+    d, b = gltf_to_agl.load_glb(work)
+    data, n, names, _ = gltf_to_agl.build_agl(d, b, "Walk", 30.0, 31)
+    anim = out / "data" / "anim_overrides"
+    anim.mkdir(parents=True, exist_ok=True)
+    (anim / "howto_walk.agl").write_bytes(data)
+    (anim / "anims.json").write_text(json.dumps({"overrides": [
+        {"type": "anim", "replaces": f"mech:{STEM}", "gesture": "Walk", "source": "howto_walk.agl", "fallback": "stock"}]},
+        indent=2) + "\n", encoding="ascii")
+    print(f"wrote data/anim_overrides/howto_walk.agl ({len(names)} node tracks, {n} frames) and anims.json")
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("game")
     ap.add_argument("out")
     ap.add_argument("--host", default="werewolf")
+    ap.add_argument("--own-walk", action="store_true",
+                    help="also ship an original Walk clip (made with make_walk_clip.py + gltf_to_agl.py) and an anims.json that points the Walk gesture at it")
+    ap.add_argument("--tools", help="folder holding tools/mech_import (default: found above this script)")
     a = ap.parse_args()
     out = pathlib.Path(a.out)
     host = a.host
@@ -198,6 +222,8 @@ def main():
         "id": out.name, "name": "How-to example: Box Walker chassis", "type": "assets", "version": "1.0.0",
         "description": "A new mech chassis (box art) on the Werewolf skeleton and animations.",
         "dependencies": [], "capabilities": ["imported_mechs", "package_chassis"]}, indent=2) + "\n", encoding="ascii")
+    if a.own_walk:
+        write_own_walk(out, tgl / f"{MESH}.glb", a.tools)
     print("wrote", out)
     return 0
 
