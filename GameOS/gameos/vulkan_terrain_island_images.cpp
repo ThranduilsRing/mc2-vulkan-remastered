@@ -587,7 +587,7 @@ bool ensure_dummy_matnormal(TerrainIsland* s) {
 // at upload), again whenever the slot set is rebuilt. Absent optional slots get the flat normal, as in GL's array.
 // Fail-soft: a slot that is not RGBA8 at slot 0's size is rejected with a log line and the dummy stays bound.
 void import_matnormal(TerrainIsland* s, const Mc2TerrainTier1Feed& feed) {
-    if(mc2::options::lowCost()) return; // Low/Potato keep the flat-normal placeholder.
+    if(!mc2::options::terrainImages()) return; // Low/Potato keep the flat-normal placeholder.
     const auto* fields = gos_TerrainFieldStore();
     if (fields && fields->materialNormals().image) {
         const auto& cooked = fields->materialNormals();
@@ -670,7 +670,7 @@ void import_matnormal(TerrainIsland* s, const Mc2TerrainTier1Feed& feed) {
 // shader keeps the old taps (UBO bakedDetail 0).
 void import_baked_detail(TerrainIsland* s) {
     const auto* fields = gos_TerrainFieldStore();
-    const auto* baked = (fields && !mc2::options::lowCost()) ? &fields->bakedDetail() : nullptr;
+    const auto* baked = (fields && mc2::options::terrainImages()) ? &fields->bakedDetail() : nullptr;
     if (!baked || !baked->image) {
         if (s->bakedDetailReady) { s->bakedDetailReady = false; s->bakedDetailVersion = 0; s->bakedDetailTexture = {}; write_descriptors(s); }
         return;
@@ -883,7 +883,7 @@ void import_grass_albedo(TerrainIsland* s) {
         write_descriptors(s);
         vlog("MATERIALS: grass detail albedo is resident and bound.");
     }
-    if (s->grassAlbedoTried || mc2::options::lowCost()) return;
+    if (s->grassAlbedoTried || !mc2::options::terrainImages()) return;
     s->grassAlbedoTried = true;
     constexpr char source[] = "data/terrain_layers/grass_albedo.tga";
     auto image = mc2::textures::loadCookedSidecar(source);
@@ -899,7 +899,7 @@ void import_grass_albedo(TerrainIsland* s) {
 }
 
 void import_concrete_detail(TerrainIsland* s) {
-    if (mc2::options::lowCost()) return; // No unused 2K detail residency on shared DDR4.
+    if (!mc2::options::terrainImages()) return; // No unused 2K detail residency on shared DDR4.
     if (s->concreteDetailPending) {                      // the upload is asynchronous: until it lands the residency service hands out a placeholder view
         auto& tx = mc2vk::getOrCreateEngineVulkanContext().textures();
         if (!tx.ready(s->concreteDetailPending.get())) return;

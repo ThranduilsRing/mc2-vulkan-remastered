@@ -440,7 +440,7 @@ mc2vk::OwnedPipeline build_terrain_pipeline(const TerrainPipelineRecipe& r,
     };
     if (!r.skirt) add(0, r.csmDebug);
     if (r.planar) add(10, 1);
-    else if (mc2::options::lowCost()) add(15, 1);   // Low preset: the reflected pass's parallax and detail cuts on the main view
+    else if (mc2::options::lowCost() && !mc2::options::terrainLadder(2) && !mc2::options::terrainLadder(4)) add(15, 1);   // Low preset: the reflected pass's parallax and detail cuts on the main view (the GLSL shader has no ladder switches)
     if (!r.planar) {   // TerrainLadder: the detail-normal and parallax cuts as separate switches (the Low preset above implies both)
         if (!mc2::options::terrainLadder(4)) add(16, 1);
         if (!mc2::options::terrainLadder(2)) add(17, 1);
