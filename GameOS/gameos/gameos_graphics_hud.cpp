@@ -580,9 +580,14 @@ void gosRenderer::flushHUDBatch()
             if (spec.count > 0) {
                 const int fg = spec.forcedGap < 0 ? std::max(2, static_cast<int>(std::lround(0.06 * (sl.pipR - sl.pipL)))) : spec.forcedGap;   // variant 0: wide gaps
                 const mc2::HudSegmentLayout pl = mc2::hudSegmentLayout(sl.pipL, sl.pipR, spec.count, fg);
+                // The pips fill [pipL, pipR) exactly (the gap beside the divider stays centred, the outer end flush): the spare device
+                // pixels go one each to evenly spread pips, so widths differ by at most one pixel.
+                int x = sl.pipL;
                 for (int i = 0; i < spec.count; ++i) {
-                    const int x = pl.x0 + i * (pl.width + pl.gap);
-                    rect(x, sl.barTop, x + pl.width, sl.barBottom, i < spec.lit ? spec.litColor : spec.emptyColor);
+                    const int extra = ((i + 1) * pl.leftover) / spec.count - (i * pl.leftover) / spec.count;
+                    const int wdt = pl.width + extra;
+                    rect(x, sl.barTop, x + wdt, sl.barBottom, i < spec.lit ? spec.litColor : spec.emptyColor);
+                    x += wdt + pl.gap;
                 }
             }
             static int s_stripLogs = 0;
