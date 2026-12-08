@@ -78,12 +78,12 @@ def _tests_for(path: str) -> list[str]:
 
 
 def git_out(*a):
-    return subprocess.run(["git", "-C", str(ROOT), *a], capture_output=True, text=True, check=True, **console_child.child_kwargs(redirected=True)).stdout.strip()
+    return console_child.run_console(subprocess.run, ["git", "-C", str(ROOT), *a], capture_output=True, text=True, check=True).stdout.strip()
 
 
 def changed_files(base: str) -> tuple[list[str], str]:
     def git(*a):
-        return subprocess.run(["git", "-C", str(ROOT), *a], capture_output=True, text=True, check=True, **console_child.child_kwargs(redirected=True)).stdout.strip()
+        return console_child.run_console(subprocess.run, ["git", "-C", str(ROOT), *a], capture_output=True, text=True, check=True).stdout.strip()
     mb = git("merge-base", "HEAD", base)
     names = set(git("diff", "--name-only", f"{mb}..HEAD").splitlines())
     names |= set(git("diff", "--name-only", "HEAD").splitlines())   # uncommitted edits count for an iteration check
