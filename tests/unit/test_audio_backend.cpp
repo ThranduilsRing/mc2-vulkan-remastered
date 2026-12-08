@@ -550,9 +550,9 @@ TEST_CASE("ModAudio/streamed audio resolves stock < mod: override by name, add b
     const char* envMod = mc2::gate::name<"MC2_ACTIVE_MOD">();
     const char* envRebuild = mc2::gate::name<"MC2_REBUILD_MOD_CACHE">();
     // The same relative form SoundSystem builds: soundPath + name + ".wav".
-    const char* stock = "data\mvh_audio\stock.wav";
-    const char* added = "data\mvh_audio\added.wav";
-    const char* bad = "data\mvh_audio\bad.wav";
+    const char* stock = "data/mvh_audio/stock.wav";
+    const char* added = "data/mvh_audio/added.wav";
+    const char* bad = "data/mvh_audio/bad.wav";
     std::filesystem::create_directories("data/mvh_audio");
     std::filesystem::create_directories(modData);
     writeMonoWav("data/mvh_audio/stock.wav", 1000);          // stock copy
