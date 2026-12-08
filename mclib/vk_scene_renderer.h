@@ -12,6 +12,9 @@ public:
     static void beginFrame();
 		//Sends down the triangle lists
 		static void renderLists (RenderSubmissions& submissions);
+		// Only the legacy additive overlay batch (the lamp cone glow): flush the queued cone triangles, then run the overlay pass. For
+		// hosts that draw terrain, props and mechs themselves (the toy scene).
+		static void renderLegacyGlow ();
 
 	private:
 		// Passes run in the order defined by vk_scene_renderer.cpp.

@@ -27,7 +27,7 @@ struct FieldImage {
 
 // The terrain colormap atlas as its GL upload took it: RGBA8 texels (R first) or the level-0 BC7 blocks of a .ktx2 sidecar.
 struct ColormapAtlas {
-    static constexpr uint32_t kRgba8 = 37, kBc7Unorm = 145, kBc7Srgb = 146;   // VkFormat values
+    static constexpr uint32_t kRgba8 = 37, kRgba8Srgb = 43, kBc7Unorm = 145, kBc7Srgb = 146;   // VkFormat values
     std::vector<uint8_t> bytes;
     int width = 0;
     int height = 0;
