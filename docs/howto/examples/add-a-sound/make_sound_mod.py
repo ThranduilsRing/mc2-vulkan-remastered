@@ -47,12 +47,12 @@ def main():
     write_wav(os.path.join(out, "data", "sound", "howto_chime.wav"), [523, 659, 784], 0.35)
     src = os.path.join(game, "mods", "howto-campaign", "data", "missions", "howto_01.abl")
     text = open(src, encoding="latin-1", newline="").read()
-    old = 'playWave("data\sound\mc2_01.WAV", -1);'
+    old = r'playWave("data\sound\mc2_01.WAV", -1);'
     if old not in text:
         sys.exit("howto_01.abl does not contain the expected opening playWave line: " + old)
     dst = os.path.join(out, "data", "missions", "howto_01.abl")
     os.makedirs(os.path.dirname(dst), exist_ok=True)
-    open(dst, "w", encoding="latin-1", newline="").write(text.replace(old, 'playWave("data\sound\howto_chime.wav", -1);'))
+    open(dst, "w", encoding="latin-1", newline="").write(text.replace(old, r'playWave("data\sound\howto_chime.wav", -1);'))
     shutil.copyfile(os.path.join(os.path.dirname(os.path.abspath(__file__)), "mod.json"), os.path.join(out, "mod.json"))
     print("wrote", out)
 

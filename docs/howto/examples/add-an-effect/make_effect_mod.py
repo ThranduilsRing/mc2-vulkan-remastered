@@ -28,7 +28,7 @@ def main() -> int:
     while stock_effects.read_bytes().split(b"\r\n")[stock_rows] == b"":
         stock_rows -= 1  # trailing blank lines
     new_id = stock_rows  # ids are 0-based: the new row comes right after the last stock row
-    add_row = (here / "data/objects/effects_add.csv").read_bytes().split(b"\r\n")[1]
+    add_row = (here / "data/objects/effects_add.csv").read_bytes().splitlines()[1]
     if not add_row.startswith(f"{new_id},".encode()):
         print(f"effects_add.csv row should start with id {new_id} (the stock file has {stock_rows} rows): {add_row[:30]!r}")
         return 1
