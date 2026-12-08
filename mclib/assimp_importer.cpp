@@ -440,6 +440,20 @@ std::optional<std::string> DeriveMC2TextureName(const aiScene* scene, const aiMa
 	return name;
 }
 
+// The texture name a material draws with: its base-colour image, else (no image) a synthetic solid-colour name for a
+// non-white glTF baseColorFactor, else nullopt (the stock "NULLTXM" white). See mech_texname::solidColourName.
+std::optional<std::string> MaterialTextureName(const aiScene* scene, const aiMaterial* mat) {
+	if (auto named = DeriveMC2TextureName(scene, mat))
+		return named;
+	aiColor4D c(1.0f, 1.0f, 1.0f, 1.0f);
+	if (mat->Get(AI_MATKEY_BASE_COLOR, c) != AI_SUCCESS)
+		mat->Get(AI_MATKEY_COLOR_DIFFUSE, c);
+	auto name = mech_texname::solidColourName(c.r, c.g, c.b, c.a);
+	if (name.empty())
+		return std::nullopt;
+	return name;
+}
+
 //-----------------------------------------------------------------------------
 // Build the multi-shape's TG_Texture[] from scene materials. One slot per
 // Assimp material (one-to-one mapping); per-material diffuse texture name is
@@ -451,7 +465,7 @@ std::optional<std::string> DeriveMC2TextureName(const aiScene* scene, const aiMa
 // (existing engine path); the GLB-embedded shadow node is M2.
 void BuildTextureList(const aiScene* scene, mc2::content::Asset& out) {
     for (unsigned i = 0; i < scene->mNumMaterials; ++i)
-        out.materials.push_back({DeriveMC2TextureName(scene, scene->mMaterials[i]).value_or("NULLTXM"), false});
+        out.materials.push_back({MaterialTextureName(scene, scene->mMaterials[i]).value_or("NULLTXM"), false});
 }
 
 //-----------------------------------------------------------------------------
@@ -2410,7 +2424,7 @@ long ImportGeometryFromFile(mc2::czstring path, TG_TypeMultiShape* out, bool aut
 			if (me->mNumVertices == 0 || me->mNumBones == 0 || skelMeshDropped(me->mName.C_Str())) continue;
 			const aiMaterial* mat = scene->mMaterials[me->mMaterialIndex];
 			aiString matName; mat->Get(AI_MATKEY_NAME, matName);
-			auto nm = DeriveMC2TextureName(scene, mat);
+			auto nm = MaterialTextureName(scene, mat);
 			if (!nm) continue;
 			if (isVariantMat(matName.C_Str())) { baseTex = *nm; gotVariant = true; break; }
 			texVerts[*nm] += me->mNumVertices;
