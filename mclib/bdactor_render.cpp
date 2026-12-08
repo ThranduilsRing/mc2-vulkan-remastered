@@ -533,6 +533,9 @@ std::optional<int32_t> TreeAppearance::residentRenderRecipe() const
 	return reg.recipeIndex;
 }
 
+const void* g_pilotHiddenTrees[32];   // TreeAppearance* the pilot view hides this frame (set by code/pilot_drive.cpp before the draw)
+int g_pilotHiddenTreeCount = 0;
+
 long TreeAppearance::render (long depthFixup)
 {
 	if (!eye) return 0;
@@ -549,6 +552,12 @@ long TreeAppearance::render (long depthFixup)
 	// Mirror BldgAppearance::render: bypass inView under GPU path — the
 	// GPU clipper decides visibility, and the legacy angular cull has a
 	// ~87% false-negative rate at wolfman zoom.
+	// Pilot view foliage fade: pilot mode names the trees whose crown is on the eye-to-mech line (code/pilot_drive.cpp); they are not submitted this frame.
+	// Their shadows still draw (renderShadows is separate), so the mech keeps the shade of the foliage it stands under.
+	if (g_pilotHiddenTreeCount > 0) {
+		for (int i = 0; i < g_pilotHiddenTreeCount; ++i)
+			if (g_pilotHiddenTrees[i] == this) return NO_ERR;
+	}
 	if (inView)
 	{
 		long color = SD_BLUE;

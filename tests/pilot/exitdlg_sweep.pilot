@@ -1,0 +1,246 @@
+# mech-pilot-19 diag: sweep the pointer over the pause menu and the exit confirm dialog; menu_pointer trace lines say which button each point hits.
+wait 330
+keydown F8
+wait 2
+keyup F8
+wait 20
+move 400 300
+wait 5
+keydown W
+wait 30
+key Escape
+wait 40
+move 560 200
+wait 2
+move 600 200
+wait 2
+move 640 200
+wait 2
+move 680 200
+wait 2
+move 720 200
+wait 2
+move 760 200
+wait 2
+move 560 220
+wait 2
+move 600 220
+wait 2
+move 640 220
+wait 2
+move 680 220
+wait 2
+move 720 220
+wait 2
+move 760 220
+wait 2
+move 560 240
+wait 2
+move 600 240
+wait 2
+move 640 240
+wait 2
+move 680 240
+wait 2
+move 720 240
+wait 2
+move 760 240
+wait 2
+move 560 260
+wait 2
+move 600 260
+wait 2
+move 640 260
+wait 2
+move 680 260
+wait 2
+move 720 260
+wait 2
+move 760 260
+wait 2
+move 560 280
+wait 2
+move 600 280
+wait 2
+move 640 280
+wait 2
+move 680 280
+wait 2
+move 720 280
+wait 2
+move 760 280
+wait 2
+move 560 300
+wait 2
+move 600 300
+wait 2
+move 640 300
+wait 2
+move 680 300
+wait 2
+move 720 300
+wait 2
+move 760 300
+wait 2
+move 560 320
+wait 2
+move 600 320
+wait 2
+move 640 320
+wait 2
+move 680 320
+wait 2
+move 720 320
+wait 2
+move 760 320
+wait 2
+uicmd press pause.EXIT
+wait 60
+move 200 200
+wait 2
+move 250 200
+wait 2
+move 300 200
+wait 2
+move 350 200
+wait 2
+move 400 200
+wait 2
+move 450 200
+wait 2
+move 500 200
+wait 2
+move 550 200
+wait 2
+move 600 200
+wait 2
+move 200 230
+wait 2
+move 250 230
+wait 2
+move 300 230
+wait 2
+move 350 230
+wait 2
+move 400 230
+wait 2
+move 450 230
+wait 2
+move 500 230
+wait 2
+move 550 230
+wait 2
+move 600 230
+wait 2
+move 200 260
+wait 2
+move 250 260
+wait 2
+move 300 260
+wait 2
+move 350 260
+wait 2
+move 400 260
+wait 2
+move 450 260
+wait 2
+move 500 260
+wait 2
+move 550 260
+wait 2
+move 600 260
+wait 2
+move 200 290
+wait 2
+move 250 290
+wait 2
+move 300 290
+wait 2
+move 350 290
+wait 2
+move 400 290
+wait 2
+move 450 290
+wait 2
+move 500 290
+wait 2
+move 550 290
+wait 2
+move 600 290
+wait 2
+move 200 320
+wait 2
+move 250 320
+wait 2
+move 300 320
+wait 2
+move 350 320
+wait 2
+move 400 320
+wait 2
+move 450 320
+wait 2
+move 500 320
+wait 2
+move 550 320
+wait 2
+move 600 320
+wait 2
+move 200 350
+wait 2
+move 250 350
+wait 2
+move 300 350
+wait 2
+move 350 350
+wait 2
+move 400 350
+wait 2
+move 450 350
+wait 2
+move 500 350
+wait 2
+move 550 350
+wait 2
+move 600 350
+wait 2
+move 200 380
+wait 2
+move 250 380
+wait 2
+move 300 380
+wait 2
+move 350 380
+wait 2
+move 400 380
+wait 2
+move 450 380
+wait 2
+move 500 380
+wait 2
+move 550 380
+wait 2
+move 600 380
+wait 2
+move 200 410
+wait 2
+move 250 410
+wait 2
+move 300 410
+wait 2
+move 350 410
+wait 2
+move 400 410
+wait 2
+move 450 410
+wait 2
+move 500 410
+wait 2
+move 550 410
+wait 2
+move 600 410
+wait 2
+key Escape
+wait 40
+keyup W
+wait 20
