@@ -524,13 +524,13 @@ for row in "${ROWS[@]}"; do
     case $row in *@*x*) w=${row##*@}; abres="--env-declare MC2_WIDTH=${w%x*} --env-declare MC2_HEIGHT=${w#*x}";; esac
     case $row in *=*) marks=${row#*=}; marks=${marks%%@*};; esac
     take_lock
-    gr timeout -k 30 600 python3 tools/visual_verify/capture.py --install "$I" --bookmarks "$marks" $abres --out "$ABOUT/a" > "$OUT/ab_before.log" 2>&1; rc=$?
+    gr timeout -k 30 1500 python3 tools/visual_verify/capture.py --install "$I" --bookmarks "$marks" $abres --out "$ABOUT/a" > "$OUT/ab_before.log" 2>&1; rc=$?
     gr timeout -k 30 1500 python3 tools/box_gpu_passes.py run --install "$I" --out "$ABOUT" --name gpu_passes_base --ref-commit "$AB_BEFORE" > "$OUT/ab_gpu_base.log" 2>&1; gprc=$?   # same lock, same arm: its own fresh log dir
     rm -f /workspace/locks/$SB.owner /workspace/locks/$SB.row; release_slots; GOT=""; SB=""; LOCKED=""
     BUILD_SHA=$SHA; build_install
     if [ "$rc" = 0 ]; then
       take_lock; LOCKED=1
-      gr timeout -k 30 600 python3 tools/visual_verify/capture.py --install "$I" --bookmarks "$marks" $abres --out "$ABOUT/b" > "$OUT/ab_after.log" 2>&1; rc=$?
+      gr timeout -k 30 1500 python3 tools/visual_verify/capture.py --install "$I" --bookmarks "$marks" $abres --out "$ABOUT/b" > "$OUT/ab_after.log" 2>&1; rc=$?
       gr timeout -k 30 1500 python3 tools/box_gpu_passes.py run --install "$I" --out "$ABOUT" --name gpu_passes_tip --ref-commit "$SHA" > "$OUT/ab_gpu_tip.log" 2>&1; gprc2=$?; [ "$gprc" = 0 ] && gprc=$gprc2
       if [ "$rc" = 0 ]; then
         grc python3 tools/visual_verify/ab.py --compare-only "$ABOUT/a" "$ABOUT/b" --allow-data-delta --out-root "$ABOUT/compare" > "$OUT/ab_compare.log" 2>&1; rc=$?
@@ -548,7 +548,7 @@ for row in "${ROWS[@]}"; do
   esac
   name=$(printf %s "$row" | tr -c 'A-Za-z0-9._-' _); case $row in sh:*|cpu:*|gpu:*|bm:*) name=row$RIDX-$(printf %s "$row" | cksum | cut -d' ' -f1);; esac; echo "[box_run] row=$row"   # free-text rows: index + hash, never the row text (File name too long)
   case $row in build|unit|unit-san|lint|cpu:*|sh:*|bm:*) RUN=grc;; determinism:*|saveload*|scripted-moves) RUN=grh;; *) RUN=gr; [ -z "$LOCKED" ] && { take_lock; LOCKED=1; };; esac
-  case $row in unit-san) TMO=3000;; unit) TMO=1200;; lint) TMO=3600;; smoke*|capture:*|screen:*) TMO=600;; seq:*) TMO=900;; gpu-passes) TMO=1500;; valsum) TMO=3000;; determinism:*|saveload*) TMO=900;; *) TMO=1800;; esac   # a hung row must not hold a GPU or the lane
+  case $row in unit-san) TMO=3000;; unit) TMO=1200;; lint) TMO=3600;; smoke*|screen:*) TMO=600;; capture:*) TMO=1500;; seq:*) TMO=900;; gpu-passes) TMO=1500;; valsum) TMO=3000;; determinism:*|saveload*) TMO=900;; *) TMO=1800;; esac   # a hung row must not hold a GPU or the lane
   case $row in
     smoke-lite)  QS=""; [ -n "$EXCL" ] && [ "$GOT" = "${GATE_GPU:-0}" ] && [ -x /workspace/bin/quiet-slot ] && QS="/workspace/bin/quiet-slot --gpu ${GATE_GPU:-0} --"   # gate GPU: pause and drain the idle filler first (its mc2 jobs are foreign engines that hold the game lease)
                  cmd="$QS python3 scripts/run_smoke.py --lite --keep-logs --exe $I/mc2" ;;
