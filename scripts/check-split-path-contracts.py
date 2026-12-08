@@ -159,13 +159,11 @@ ISLANDS = {
     "shaders/vulkan/valley_fog.frag": "Native Vulkan valley fog banks (ground-fog-4), drawn before edge_fog.frag in the fog pass; no GL twin, GL is being deleted.",
     "shaders/vulkan/volumetric_fog.comp": "Native Vulkan integration of the night fog's extinction into the frustum volume.",
     "shaders/vulkan/volumetric_fog.frag": "Native Vulkan per-pixel lamp in-scatter through the night fog, composited at scene depth.",
-    "shaders/vulkan/edge_fog.vert":   "VK fullscreen-triangle VS for edge_fog; GL pass has no dedicated .vert sibling",
-    "shaders/vulkan/fog_oob.vert":    "VK fullscreen-triangle VS for fog_oob; GL pass has no dedicated .vert sibling",
+    "shaders/vulkan/fullscreen_tri.vert": "Shared VK fullscreen-triangle VS for every fullscreen pass (composite, AA, fog, shadow resolve, cloud shadow, shoreline); GL passes have no dedicated .vert sibling",
+    "shaders/vulkan/hzb_reduce.comp": "Native Vulkan single-pass depth-pyramid (HZB) build; structural rewrite of the GL per-level pass, no text-lockstep sibling. Proof is identical cull counts and visible set on fixed poses plus viewed A/B captures.",
     "shaders/vulkan/impact_decal.vert": "Native Vulkan weapon impact box decals (docs/impact-damage-design.md); no GL twin, GL is being deleted.",
     "shaders/vulkan/impact_decal.frag": "Native Vulkan weapon impact box decals (docs/impact-damage-design.md); no GL twin, GL is being deleted.",
     # --- Native VK tier-1 islands. One shared reason.
-    "shaders/vulkan/cloud_shadow.vert":
-        "native VK tier-1 island (VULKAN-BACKEND-L6/P-ladder): structural rewrite of the GL pass (Vulkan bindings/push-constants/SPIR-V), NOT a text-lockstep sibling. Parity is enforced at runtime pixel level per RendererFeatureRegistry convention (VK arc GL/VK visual capture pairs, VFX-9 2026-07-16 + tier1 smoke), not by RULE4 hash lockstep. Declared island-only at MERGE-WAVE-2 checker reconcile 2026-07-22.",
     "shaders/vulkan/cloud_shadow.frag":
         "native VK tier-1 island (VULKAN-BACKEND-L6/P-ladder): structural rewrite of the GL pass (Vulkan bindings/push-constants/SPIR-V), NOT a text-lockstep sibling. Parity is enforced at runtime pixel level per RendererFeatureRegistry convention (VK arc GL/VK visual capture pairs, VFX-9 2026-07-16 + tier1 smoke), not by RULE4 hash lockstep. Declared island-only at MERGE-WAVE-2 checker reconcile 2026-07-22.",
     "shaders/vulkan/color_prop_tier1.vert":
@@ -196,10 +194,6 @@ ISLANDS = {
         "Native Vulkan mech pre-skin compute (perf-hotspot d81e20c81): skins each skinnable mech instance once per frame for the depth, colour, shadow and preview stages; no GL shader pair. Proof is the viewed tier1 captures with mechs on screen and the Tracy mech-skin before/after (RGP owed per the lane report).",
     "shaders/vulkan/hzb_cull.comp":
         "Native Vulkan render-only static-prop culling from same-frame depth; no GL shader pair. Required proof: on/off captures including a horizon pose, plus a frame-time pair.",
-    "shaders/vulkan/hzb_reduce.vert":
-        "native VK tier-1 island (VULKAN-BACKEND-L6/P-ladder): structural rewrite of the GL pass (Vulkan bindings/push-constants/SPIR-V), NOT a text-lockstep sibling. Parity is enforced at runtime pixel level per RendererFeatureRegistry convention (VK arc GL/VK visual capture pairs, VFX-9 2026-07-16 + tier1 smoke), not by RULE4 hash lockstep. Declared island-only at MERGE-WAVE-2 checker reconcile 2026-07-22.",
-    "shaders/vulkan/hzb_reduce.frag":
-        "native VK tier-1 island (VULKAN-BACKEND-L6/P-ladder): structural rewrite of the GL pass (Vulkan bindings/push-constants/SPIR-V), NOT a text-lockstep sibling. Parity is enforced at runtime pixel level per RendererFeatureRegistry convention (VK arc GL/VK visual capture pairs, VFX-9 2026-07-16 + tier1 smoke), not by RULE4 hash lockstep. Declared island-only at MERGE-WAVE-2 checker reconcile 2026-07-22.",
     "shaders/vulkan/legacy_shape_tier1.vert":
         "native VK tier-1 island (VK-PARITY-F1): the legacy MLR gos_VERTEX object loops (ground vehicles, blob shadows, alpha nodes, additive spotlight cones) had no VK owner. Structural port of shaders/gos_tex_vertex.{vert,frag} (pre-transformed screen vertices) into the shared-GBuffer co-write pipeline, NOT a text-lockstep sibling. Parity is enforced at runtime pixel level (GL/VK capture pair tests/visual/captures/parF1-units-*), not by RULE4 hash lockstep.",
     "shaders/vulkan/legacy_shape_tier1.frag":
@@ -220,8 +214,6 @@ ISLANDS = {
         "native VK tier-1 island (VULKAN-BACKEND-L6/P-ladder): structural rewrite of the GL pass (Vulkan bindings/push-constants/SPIR-V), NOT a text-lockstep sibling. Parity is enforced at runtime pixel level per RendererFeatureRegistry convention (VK arc GL/VK visual capture pairs, VFX-9 2026-07-16 + tier1 smoke), not by RULE4 hash lockstep. Declared island-only at MERGE-WAVE-2 checker reconcile 2026-07-22.",
     "shaders/vulkan/mech_tier1.frag":
         "native VK tier-1 island (VULKAN-BACKEND-L6/P-ladder): structural rewrite of the GL pass (Vulkan bindings/push-constants/SPIR-V), NOT a text-lockstep sibling. Parity is enforced at runtime pixel level per RendererFeatureRegistry convention (VK arc GL/VK visual capture pairs, VFX-9 2026-07-16 + tier1 smoke), not by RULE4 hash lockstep. Declared island-only at MERGE-WAVE-2 checker reconcile 2026-07-22.",
-    "shaders/vulkan/postprocess.vert":
-        "native VK tier-1 island (VULKAN-BACKEND-L6/P-ladder): structural rewrite of the GL pass (Vulkan bindings/push-constants/SPIR-V), NOT a text-lockstep sibling. Parity is enforced at runtime pixel level per RendererFeatureRegistry convention (VK arc GL/VK visual capture pairs, VFX-9 2026-07-16 + tier1 smoke), not by RULE4 hash lockstep. Declared island-only at MERGE-WAVE-2 checker reconcile 2026-07-22.",
     "shaders/vulkan/postprocess_visual.frag":
         "native VK tier-1 island (VULKAN-BACKEND-L6/P-ladder): structural rewrite of the GL pass (Vulkan bindings/push-constants/SPIR-V), NOT a text-lockstep sibling. Parity is enforced at runtime pixel level per RendererFeatureRegistry convention (VK arc GL/VK visual capture pairs, VFX-9 2026-07-16 + tier1 smoke), not by RULE4 hash lockstep. Declared island-only at MERGE-WAVE-2 checker reconcile 2026-07-22.",
     "shaders/vulkan/present_encode.frag":
@@ -238,11 +230,7 @@ ISLANDS = {
         "Vulkan-only reference SMAA 1x weights with upstream area/search lookups; no GL AA counterpart. Matched day/night readability captures grade the chain.",
     "shaders/vulkan/aa_smaa_blend.frag":
         "Vulkan-only reference SMAA 1x neighborhood blending before HUD; no history or GL AA counterpart. Matched day/night readability captures grade the chain.",
-    "shaders/vulkan/screen_shadow_csm.vert":
-        "native VK tier-1 island (VULKAN-BACKEND-L6/P-ladder): structural rewrite of the GL pass (Vulkan bindings/push-constants/SPIR-V), NOT a text-lockstep sibling. Parity is enforced at runtime pixel level per RendererFeatureRegistry convention (VK arc GL/VK visual capture pairs, VFX-9 2026-07-16 + tier1 smoke), not by RULE4 hash lockstep. Declared island-only at MERGE-WAVE-2 checker reconcile 2026-07-22.",
     "shaders/vulkan/screen_shadow_csm.frag":
-        "native VK tier-1 island (VULKAN-BACKEND-L6/P-ladder): structural rewrite of the GL pass (Vulkan bindings/push-constants/SPIR-V), NOT a text-lockstep sibling. Parity is enforced at runtime pixel level per RendererFeatureRegistry convention (VK arc GL/VK visual capture pairs, VFX-9 2026-07-16 + tier1 smoke), not by RULE4 hash lockstep. Declared island-only at MERGE-WAVE-2 checker reconcile 2026-07-22.",
-    "shaders/vulkan/shadow_debug_overlay.vert":
         "native VK tier-1 island (VULKAN-BACKEND-L6/P-ladder): structural rewrite of the GL pass (Vulkan bindings/push-constants/SPIR-V), NOT a text-lockstep sibling. Parity is enforced at runtime pixel level per RendererFeatureRegistry convention (VK arc GL/VK visual capture pairs, VFX-9 2026-07-16 + tier1 smoke), not by RULE4 hash lockstep. Declared island-only at MERGE-WAVE-2 checker reconcile 2026-07-22.",
     "shaders/vulkan/shadow_debug_overlay.frag":
         "native VK tier-1 island (VULKAN-BACKEND-L6/P-ladder): structural rewrite of the GL pass (Vulkan bindings/push-constants/SPIR-V), NOT a text-lockstep sibling. Parity is enforced at runtime pixel level per RendererFeatureRegistry convention (VK arc GL/VK visual capture pairs, VFX-9 2026-07-16 + tier1 smoke), not by RULE4 hash lockstep. Declared island-only at MERGE-WAVE-2 checker reconcile 2026-07-22.",
@@ -258,18 +246,12 @@ ISLANDS = {
         "greenfield static shadow bake (P1, shadow-greenfield-design-2026-10-21): native VK compute with no GL sibling; GL is being retired. Parity is judged on viewed captures against the pre-T15 look (owner views mc2_01 palms / mc2_10 shore) and the [SHADOW_BAKE] logs, not by RULE4 hash lockstep.",
     "shaders/vulkan/shadow_prop.vert":
         "native VK tier-1 island (VULKAN-BACKEND-L6/P-ladder): structural rewrite of the GL pass (Vulkan bindings/push-constants/SPIR-V), NOT a text-lockstep sibling. Parity is enforced at runtime pixel level per RendererFeatureRegistry convention (VK arc GL/VK visual capture pairs, VFX-9 2026-07-16 + tier1 smoke), not by RULE4 hash lockstep. Declared island-only at MERGE-WAVE-2 checker reconcile 2026-07-22.",
-    "shaders/vulkan/shadow_prop.frag":
-        "native VK tier-1 island (VULKAN-BACKEND-L6/P-ladder): structural rewrite of the GL pass (Vulkan bindings/push-constants/SPIR-V), NOT a text-lockstep sibling. Parity is enforced at runtime pixel level per RendererFeatureRegistry convention (VK arc GL/VK visual capture pairs, VFX-9 2026-07-16 + tier1 smoke), not by RULE4 hash lockstep. Declared island-only at MERGE-WAVE-2 checker reconcile 2026-07-22.",
     "shaders/vulkan/shadow_prop_alpha.frag":
         "native VK tier-1 island (VULKAN-BACKEND-L6/P-ladder): structural rewrite of the GL pass (Vulkan bindings/push-constants/SPIR-V), NOT a text-lockstep sibling. Parity is enforced at runtime pixel level per RendererFeatureRegistry convention (VK arc GL/VK visual capture pairs, VFX-9 2026-07-16 + tier1 smoke), not by RULE4 hash lockstep. Declared island-only at MERGE-WAVE-2 checker reconcile 2026-07-22.",
     "shaders/vulkan/shadow_mech.vert":
         "native VK tier-1 island (VULKAN-BACKEND-L6/P-ladder): structural rewrite of the GL pass (Vulkan bindings/push-constants/SPIR-V), NOT a text-lockstep sibling. Parity is enforced at runtime pixel level per RendererFeatureRegistry convention (VK arc GL/VK visual capture pairs, VFX-9 2026-07-16 + tier1 smoke), not by RULE4 hash lockstep. Declared island-only at MERGE-WAVE-2 checker reconcile 2026-07-22.",
-    "shaders/vulkan/shadow_mech.frag":
-        "native VK tier-1 island (VULKAN-BACKEND-L6/P-ladder): structural rewrite of the GL pass (Vulkan bindings/push-constants/SPIR-V), NOT a text-lockstep sibling. Parity is enforced at runtime pixel level per RendererFeatureRegistry convention (VK arc GL/VK visual capture pairs, VFX-9 2026-07-16 + tier1 smoke), not by RULE4 hash lockstep. Declared island-only at MERGE-WAVE-2 checker reconcile 2026-07-22.",
     "shaders/vulkan/shadow_terrain_static.vert":
         "native VK island (static sun shadow map, VK-PARITY-GAPS row 17): untessellated port of the GL static pre-pass (shadow_terrain.vert/tesc/tese), NOT a text-lockstep sibling. Parity is enforced by the GL-vs-VK static depth dump (MC2_VK_SHADOW_MATRIX_DIAG) and runtime capture pairs.",
-    "shaders/vulkan/shoreline.vert":
-        "native VK tier-1 island (VULKAN-BACKEND-L6/P-ladder): structural rewrite of the GL pass (Vulkan bindings/push-constants/SPIR-V), NOT a text-lockstep sibling. Parity is enforced at runtime pixel level per RendererFeatureRegistry convention (VK arc GL/VK visual capture pairs, VFX-9 2026-07-16 + tier1 smoke), not by RULE4 hash lockstep. Declared island-only at MERGE-WAVE-2 checker reconcile 2026-07-22.",
     "shaders/vulkan/shoreline.frag":
         "native VK tier-1 island (VULKAN-BACKEND-L6/P-ladder): structural rewrite of the GL pass (Vulkan bindings/push-constants/SPIR-V), NOT a text-lockstep sibling. Parity is enforced at runtime pixel level per RendererFeatureRegistry convention (VK arc GL/VK visual capture pairs, VFX-9 2026-07-16 + tier1 smoke), not by RULE4 hash lockstep. Declared island-only at MERGE-WAVE-2 checker reconcile 2026-07-22.",
     "shaders/vulkan/terrain_overlay_tier1.vert":

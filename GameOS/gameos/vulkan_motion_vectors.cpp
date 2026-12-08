@@ -23,7 +23,7 @@ namespace mc2vk {
 namespace {
 bool makeFullscreenPipeline(VkDevice dev, VkPipelineLayout layout, const VkFormat* colorFormats, std::string_view frag,
                             VkColorComponentFlags writeMask, OwnedPipeline& out, uint32_t attachments = 1) {
-    OwnedShaderModule vs(dev, vk_island_util::loadSpv(dev, vk_island_util::spvDir() + "postprocess.vert.spv", nullptr));
+    OwnedShaderModule vs(dev, vk_island_util::loadSpv(dev, vk_island_util::spvDir() + "fullscreen_tri.vert.spv", nullptr));
     OwnedShaderModule fs(dev, vk_island_util::loadSpv(dev, vk_island_util::spvDir() + std::string(frag), nullptr));
     if (!vs || !fs) return false;
     VkPipelineShaderStageCreateInfo stages[2]{};

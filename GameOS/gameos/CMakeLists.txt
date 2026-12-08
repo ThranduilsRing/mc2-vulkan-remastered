@@ -380,7 +380,7 @@ if(MC2_VULKAN)
     # programs: occlusion pass1, multiplicative-apply pass2). Both verts are
     # the same fullscreen-triangle construction (separate files only because
     # the bake loop expects one vert per basename).
-    # VK-REGION-HZB-1: bake hzb_reduce.{vert,frag} (one program, N level draws).
+    # HZB-SINGLE-PASS: bake hzb_reduce.comp (the whole depth pyramid in one compute dispatch).
     # VK-P9a WATER-INTEROP: bake water_geom.{vert,frag} (procedural water mesh VS +
     # base-layer FS for the first VK GEOMETRY region). SPIR-V loaded at runtime by
     # vulkan_water_island.cpp via load_spv(spv_dir()+"water_geom.*.spv").
@@ -402,8 +402,8 @@ if(MC2_VULKAN)
     # GpuParticle SSBO + untextured colored soft-blob FS). SPIR-V loaded at runtime by
     # vulkan_vfx_island.cpp via load_spv(spv_dir()+"vfx_particle.*.spv").
     # VALLEY-FOG (ground-fog-4): the valley fog banks' fragment stage
-    # is baked from shaders/vulkan/valley_fog.frag (the fullscreen triangle comes from edge_fog.vert.spv).
-    set(MC2_VK_SHADER_BASENAMES edge_fog fog_oob valley_fog hzb_reduce hzb_cull color_prop_cull shadow_debug_overlay water_geom shadow_prop shadow_prop_alpha shadow_mech shadow_terrain_static color_prop_tier1 terrain_tier1 terrain_tier1_skirt mech_tier1 mech_depth legacy_shape_tier1 terrain_overlay_tier1 terrain_decal_tier1 hdri_sky cloud_shadow shoreline screen_shadow_csm impact_decal postprocess postprocess_visual hud_color hud_tex vfx_particle)
+    # is baked from shaders/vulkan/valley_fog.frag (the fullscreen triangle comes from fullscreen_tri.vert.spv, shared by every fullscreen pass).
+    set(MC2_VK_SHADER_BASENAMES fullscreen_tri edge_fog fog_oob valley_fog hzb_reduce hzb_cull color_prop_cull shadow_debug_overlay water_geom shadow_prop shadow_prop_alpha shadow_mech shadow_terrain_static color_prop_tier1 terrain_tier1 terrain_tier1_skirt mech_tier1 mech_depth legacy_shape_tier1 terrain_overlay_tier1 terrain_decal_tier1 hdri_sky cloud_shadow shoreline screen_shadow_csm impact_decal postprocess postprocess_visual hud_color hud_tex vfx_particle)
     set(MC2_VK_SPV_OUTPUTS "")
     list(APPEND MC2_VK_SHADER_BASENAMES terrain_tier1_rt screen_shadow_rt)
     list(APPEND MC2_VK_SHADER_BASENAMES volumetric_fog)
@@ -516,11 +516,16 @@ if(MC2_VULKAN)
     endif()
     foreach(_entry EdgesColor2x2CS ComputeDispatchArgsCS ProcessCandidatesCS DeferredColorApply2x2CS)
         set(_spv "${MC2_VK_SPV_OUT_DIR}/aa_cmaa2_${_entry}.comp.spv")
+        set(_cmaa_optcmd "")
+        if(MC2_SPIRV_OPT)
+            set(_cmaa_optcmd COMMAND "${MC2_SPIRV_OPT}" ${MC2_VK_SPIRV_OPT_FLAGS} "${_spv}" -o "${_spv}")
+        endif()
         add_custom_command(OUTPUT "${_spv}"
             COMMAND "${MC2_DXC}" -spirv -fspv-target-env=vulkan1.1 -T cs_6_0 -E "${_entry}"
                 -fvk-t-shift 8 0 -DCMAA2_UAV_STORE_TYPED=1 -DCMAA2_UAV_STORE_CONVERT_TO_SRGB=1
                 -DCMAA2_UAV_STORE_TYPED_UNORM_FLOAT=1 -DCMAA2_STATIC_QUALITY_PRESET=1 -DCMAA_MSAA_SAMPLE_COUNT=1
                 "${CMAKE_SOURCE_DIR}/3rdparty/cmaa2/CMAA2.hlsl" -Fo "${_spv}"
+            ${_cmaa_optcmd}
             DEPENDS "${CMAKE_SOURCE_DIR}/3rdparty/cmaa2/CMAA2.hlsl" VERBATIM)
         list(APPEND MC2_VK_SPV_OUTPUTS "${_spv}")
     endforeach()
