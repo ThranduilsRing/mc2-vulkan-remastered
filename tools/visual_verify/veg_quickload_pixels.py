@@ -29,6 +29,8 @@ def capture(a, out: str, load: bool) -> int:
            "--out-dir", out, "--trigger-frame", "1500", "--duration", "150", "--no-kill", "--env-declare", "MC2_SAVE_DIR=" + os.path.abspath(os.path.join(out, "savegame"))]
     if a.exe:
         cmd += ["--exe", a.exe]
+    for kv in a.env:
+        cmd += ["--env-declare", kv]
     if load:
         cmd += ["--env-declare", "MC2_BOOT_QUICKSAVE_AT=1000", "--env-declare", "MC2_BOOT_QUICKLOAD_AT=1100"]
     return subprocess.run(cmd, cwd=ROOT, **console_child.child_kwargs()).returncode  # background-launch: allow runs run_visual_capture.py, which launches the game through the harness
@@ -40,6 +42,7 @@ def main() -> int:
     ap.add_argument("--bookmarks", required=True)
     ap.add_argument("--exe", default="")
     ap.add_argument("--out-dir", required=True)
+    ap.add_argument("--env", action="append", default=[], metavar="K=V", help="extra env for both captures (e.g. MC2_SMOKE_FREEZE_ANIM=1 holds tree sway)")
     ap.add_argument("--max-px", type=int, default=2000)
     a = ap.parse_args()
     dirs = {name: os.path.join(a.out_dir, name) for name in ("control", "quickload")}
