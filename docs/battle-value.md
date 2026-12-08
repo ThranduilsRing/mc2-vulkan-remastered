@@ -146,3 +146,24 @@ stock weapons; median DPS-BV is 0.54 x mc2bv (0.39 to 0.81). The models rank the
 same mechs and differ in scale and weapon rating. One readout: keep mc2bv as the
 only future UI number and add a profile v2 with the DPS weapon rating and
 coefficients, instead of showing a second, Python-only value. No UI change here.
+
+## In-engine value (profile v2) and the review fixes
+
+The engine computes the same value as `tools/battle_value.py` (`code/battle_value.cpp`, coefficients in
+`data/defs/rules/battle_value.fit`, `BvProfile = 2`). The profile-1 ammo-aware calculator still loads from a mod profile
+that says `BvProfile = 1`. The baked mission table in `code/difficulty_estimate.h` is regenerated with
+`tools/difficulty_table.py` and the engagement share recalibrated (four Mad Cats read Veteran on the hardest stock missions).
+
+Fixes from the fable-bv-check review, in both implementations:
+
+- **Missile volley**: a streak rack lands every missile; any other rack lands `max(1, trunc(rack/2 + 0.5))`, capped at the rack.
+  The weapon's value multiplies its damage by the missiles that land.
+- **Heat**: the lab rule is `sum(trunc(heat)) <= Heat Index + sum(trunc(sink damage))`. Jump-jet heat comes off the budget first;
+  a weapon that does not fit keeps half its value (`ExcessValue`). Runtime heat is a separate alpha-strike model.
+- **Ammo**: no ammo term; a weapon with ammunition is rated like any other (the "Faster Weapons" rule does not change BV).
+
+Pinned values (stock chassis CSVs, variant 0): Atlas Prime 3073, Mad Cat Prime 3500, Urbanmech Prime 634. The Python test
+`test_atlas_madcat_urbanmech_are_pinned` and the C++ test `battle_value/v2 pins Atlas, Mad Cat and Urbanmech to the offline tool`
+assert the same totals, so the two implementations cannot drift.
+
+The Advanced rules `BvWeapon`, `BvArmor`, `BvStructure` and `BvExcess` scale the profile at run time (`docs/game-rulesets.md`).

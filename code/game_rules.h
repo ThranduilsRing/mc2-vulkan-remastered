@@ -295,12 +295,12 @@ inline std::optional<std::size_t> find(std::string_view key) {
     return std::nullopt;
 }
 // A rule of either table (the page's rules or the Advanced knobs) by key, for the mod and ruleset files that carry both.
-inline const Rule* findAny(std::string_view key) {
+inline std::optional<Rule> findAny(std::string_view key) {
     for (const Rule& r : kRules)
-        if (detail::equalsNoCase(key, r.key)) return &r;
+        if (detail::equalsNoCase(key, r.key)) return r;
     for (const Rule& r : kAdvancedRules)
-        if (detail::equalsNoCase(key, r.key)) return &r;
-    return nullptr;
+        if (detail::equalsNoCase(key, r.key)) return r;
+    return std::nullopt;
 }
 
 // A rejected value leaves the field untouched. Bool rules take 0/1, the others a value inside [lo, hi].
@@ -423,7 +423,7 @@ inline void applyModRulesText(GameRules& g, std::string_view text, std::vector<s
         const std::size_t sp = name.find_last_of(" \t");
         if (sp != std::string_view::npos) name = name.substr(sp + 1);
         if (name.size() > prefix.size() && detail::equalsNoCase(name.substr(0, prefix.size()), prefix)) name.remove_prefix(prefix.size());
-        const Rule* rule = findAny(name);
+        const std::optional<Rule> rule = findAny(name);
         if (!rule) { problems.push_back("'" + std::string(line) + "': unknown rule '" + std::string(name) + "'"); continue; }
         std::string_view value = line.substr(eq + 1);
         if (const std::size_t note = value.find("//"); note != std::string_view::npos) value = value.substr(0, note);   // "RangeScale = 120  // stock 100"
