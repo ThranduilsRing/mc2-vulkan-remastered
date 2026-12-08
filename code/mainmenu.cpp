@@ -29,6 +29,7 @@ MainMenu.cpp			: Implementation of the MainMenu component.
 #include"mechlopedia.h"
 #include"gamesound.h"
 #include"aanimobject.h"
+#include <chrono>
 #include <cmath>
 #include <algorithm>
 #include <cstdlib>
@@ -1398,12 +1399,96 @@ bool drawMenuBackdrop(int choice)
 	gos_DrawQuads(v, 4);
 	return true;
 }
+
+// MENU-BACKDROP-4: layout A. The stock planet limb (mcl_sp.fit AnimObjects 13..20, 800x324 legacy units at y=276) is replaced by a
+// looping flipbook of NASA Earth footage (data/art/mcl_menu_planet_anim_NN.ktx2, BC7, 1920x780, kPlanetFrames frames over
+// kPlanetLoopSeconds, seam crossfaded offline). Neighbouring frames are blended on screen so 6 fps reads as continuous drift.
+// The clock is real time. Frames load a few per menu frame, so the menu never hitches; until all are in, the stock limb shows.
+constexpr int kPlanetFrames = 36;
+constexpr int kPlanetStatFrames = 300;
+constexpr double kPlanetLoopSeconds = 6.0;
+constexpr long kPlanetLimbX = 0, kPlanetLimbY = 276, kPlanetLimbW = 800, kPlanetLimbH = 324;   // legacy 800x600 units
+
+struct PlanetLoop {
+	DWORD asset[kPlanetFrames] = {};
+	double loadMsTotal = 0.0, loadMsMax = 0.0;   // frame-load pump cost, logged once all frames are in
+	double drawUsTotal = 0.0, drawUsMax = 0.0;   // CPU cost of drawing the limb, logged every kPlanetStatFrames draws
+	int drawCount = 0;
+	uint64_t ui[kPlanetFrames] = {};
+	int loaded = 0;      // frames attempted so far
+	bool failed = false;
+	bool ready() const { return !failed && loaded == kPlanetFrames; }
+};
+
+PlanetLoop& planetLoop()
+{
+	static PlanetLoop loop;
+	return loop;
+}
+
+// Loads up to `perCall` frames; any missing file disables the loop (the stock limb is the fallback, e.g. a mod install without it).
+void planetLoopPump(int perCall)
+{
+	PlanetLoop& pl = planetLoop();
+	if (pl.failed || pl.loaded >= kPlanetFrames) return;
+	const auto t0 = std::chrono::steady_clock::now();
+	for (int n = 0; n < perCall && !pl.failed && pl.loaded < kPlanetFrames; ++n) {
+		const int i = pl.loaded;
+		char name[64];
+		std::snprintf(name, sizeof(name), "data/art/mcl_menu_planet_anim_%02d.ktx2", i);
+		const DWORD asset = mc2::textures::load(name, gos_Texture_Solid, gosHint_DontShrink | gosHint_MipmapFilter0);
+		if (asset == 0 || asset == 0xffffffffu) {
+			pl.failed = true;
+			mc2::fmt::print_out("[MENU_PLANET] frame {} missing: stock limb\n", i);
+			break;
+		}
+		mc2::textures::pin(asset);
+		pl.asset[i] = asset;
+		pl.ui[i] = mc2::textures::uiId(asset);
+		++pl.loaded;
+	}
+	const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+	pl.loadMsTotal += ms;
+	pl.loadMsMax = std::max(pl.loadMsMax, ms);
+	if (pl.loaded == kPlanetFrames)
+		mc2::fmt::print_out("[MENU_PLANET] {} frames loaded, load total {:.1f} ms, worst menu frame {:.2f} ms\n", kPlanetFrames, pl.loadMsTotal, pl.loadMsMax);
+}
+
+// Draws the limb at the stock tile rectangle (canvas transform, same drift as the stock tiles). False when it could not draw.
+bool drawPlanetLoop(int driftX, int driftY)
+{
+	PlanetLoop& pl = planetLoop();
+	if (!pl.ready()) return false;
+	float sx = 1.f, sy = 1.f, ox = 0.f, oy = 0.f;
+	aObject::getCanvasTransform(sx, sy, ox, oy);
+	const float x = ox + static_cast<float>(kPlanetLimbX + driftX) * sx;
+	const float y = oy + static_cast<float>(kPlanetLimbY + driftY) * sy;
+	const float w = static_cast<float>(kPlanetLimbW) * sx, h = static_cast<float>(kPlanetLimbH) * sy;
+	const auto t0 = std::chrono::steady_clock::now();
+	const double pos = std::fmod(gos_GetElapsedTime() * (kPlanetFrames / kPlanetLoopSeconds), static_cast<double>(kPlanetFrames));
+	const int a = std::clamp(static_cast<int>(pos), 0, kPlanetFrames - 1);
+	const int b = (a + 1) % kPlanetFrames;
+	const float f = static_cast<float>(pos - a);
+	if (!pl.ui[a] || !pl.ui[b]) return false;
+	GuiRuntime::DrawUiImage(pl.ui[a], x, y, w, h, 0.f, 0.f, 1.f, 1.f, 0xffffffffu);
+	const uint32_t alpha = static_cast<uint32_t>(std::lround(f * 255.f));
+	if (alpha) GuiRuntime::DrawUiImage(pl.ui[b], x, y, w, h, 0.f, 0.f, 1.f, 1.f, (alpha << 24) | 0x00ffffffu);
+	const double us = std::chrono::duration<double, std::micro>(std::chrono::steady_clock::now() - t0).count();
+	pl.drawUsTotal += us;
+	pl.drawUsMax = std::max(pl.drawUsMax, us);
+	if (++pl.drawCount % kPlanetStatFrames == 0) {
+		mc2::fmt::print_out("[MENU_PLANET] draw cpu over {} frames: avg {:.1f} us, max {:.1f} us\n", kPlanetStatFrames, pl.drawUsTotal / kPlanetStatFrames, pl.drawUsMax);
+		pl.drawUsTotal = 0.0;
+		pl.drawUsMax = 0.0;
+	}
+	return true;
+}
 } // namespace
 
 void MainMenu::renderPlanetBackground(LogisticsScreen& scene)
 {
 	// New backdrop: drawn first, full screen, in the UI layer; it replaces only the starfield tiles (AnimObjects 0-11). The moon (12) and
-	// the eight planet tiles (13-20) draw over it.
+	// the planet limb draw over it (layout A): the NASA loop once its frames are loaded, the eight stock tiles (13-20) until then.
 	const bool newBackdrop = drawMenuBackdrop(menuBackdropChoice());
 	const long animCount = scene.animObjectsCount;
 	const long stars = std::min(kBackdropFirstBody, animCount);
@@ -1414,11 +1499,30 @@ void MainMenu::renderPlanetBackground(LogisticsScreen& scene)
 	const double driftTime = gos_GetElapsedTime();
 	const int driftX = static_cast<int>(std::lround(6.0 * std::sin(driftTime / 90.0)));
 	const int driftY = static_cast<int>(std::lround(3.0 * std::sin(driftTime / 120.0)));
-	for (long i = 13; i < std::min(kBackdropAnimObjects, animCount); ++i)
-		scene.animObjects[i].move(driftX, driftY);
+	bool loopDrawn = false;
+	if (newBackdrop && scene.animObjectsCount > 20) {
+		planetLoopPump(3);
+		if (planetLoop().ready()) {
+			// Draw order moon, limb, then the frame (AnimObjects 21+) from scene.render(); the moon and tiles are hidden there.
+			aObject::beginGuiBridgeCanvas();
+			scene.animObjects[kBackdropFirstBody].render();
+			aObject::endGuiBridge();
+			loopDrawn = drawPlanetLoop(driftX, driftY);
+			if (loopDrawn)
+				for (long i = kBackdropFirstBody; i < kBackdropAnimObjects; ++i)
+					scene.animObjects[i].showGUIWindow(false);
+		}
+	}
+	if (!loopDrawn)
+		for (long i = 13; i < std::min(kBackdropAnimObjects, animCount); ++i)
+			scene.animObjects[i].move(driftX, driftY);
 	scene.render();
-	for (long i = 13; i < std::min(kBackdropAnimObjects, animCount); ++i)
-		scene.animObjects[i].move(-driftX, -driftY);
+	if (!loopDrawn)
+		for (long i = 13; i < std::min(kBackdropAnimObjects, animCount); ++i)
+			scene.animObjects[i].move(-driftX, -driftY);
+	if (loopDrawn)
+		for (long i = kBackdropFirstBody; i < kBackdropAnimObjects; ++i)
+			scene.animObjects[i].showGUIWindow(true);
 	if (newBackdrop)
 		for (long i = 0; i < stars; ++i)
 			scene.animObjects[i].showGUIWindow(true);
@@ -1436,13 +1540,19 @@ void MainMenu::render()
 	gos_SetUiCanvasActive( !introMovie );
     if (ImGui::GetCurrentContext()) ImGui::GetIO().MouseDrawCursor = true;
     // Dev capture: MC2_SCREENSHOT_AT_FRAME=-6 + MC2_SCREENSHOT_PATH=<stem> saves <stem>.menu1/.menu2/.menu3.tga on the
-    // 8th, 20th and 45th frame the main menu renders once its splash animation is done (the global frame counter only starts at
+    // 8th frame and 3 s and 6 s later the main menu renders once its splash animation is done (the global frame counter only starts at
     // mission load; shots before that are the flat fade-in), then quits (run_smoke.py --menu-shot waits for the process to exit).
     if (!introMovie && mc2::gate::get<"MC2_SCREENSHOT_AT_FRAME">() == -6 && (intro.allAnimObjectsDone() || introOver)) {
         static int menuFrames = 0;
+        static int shotsTaken = 0;
+        static double firstShotTime = 0.0;
         ++menuFrames;
-        if (menuFrames == 8 || menuFrames == 20 || menuFrames == 45) {
-            const int n = menuFrames == 8 ? 1 : menuFrames == 20 ? 2 : 3;
+        // Shot 1 on the 8th frame; shots 2 and 3 are 3 s and 6 s of real time later so animated backdrop pieces (the planet loop) visibly move.
+        const double nowT = gos_GetElapsedTime();
+        const bool takeShot = shotsTaken == 0 ? menuFrames >= 8 : nowT - firstShotTime >= 3.0 * shotsTaken;
+        if (takeShot && shotsTaken < 3) {
+            if (shotsTaken == 0) firstShotTime = nowT;
+            const int n = ++shotsTaken;
             const auto path = mc2::gate::str<"MC2_SCREENSHOT_PATH">() + ".menu" + std::to_string(n) + ".tga";
             // The last shot ends the run through the normal quit path; the callback fires once the present readback wrote the file.
             const bool ok = gos::screenshot::request(path.c_str(), n == 3 ? &menuShotLastDone : nullptr);

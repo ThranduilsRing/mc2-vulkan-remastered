@@ -22,3 +22,12 @@ mcl_menu_planet_*.tga, mcl_menu_moon.tga
   Derived from the game's own stock main-menu art (mcl_splashscreen_planet_*, mcl_splashscreen_moon): denoised, resampled 4x,
   sharpened, with synthesized fine detail and grain (scripts: E:/mc2-archive-2026-10/proofs/menu-planet-modern-1/cont1/scripts).
   No third-party texture and no AI upscaler.
+
+mcl_menu_planet_anim_00..35.ktx2  (MENU-BACKDROP-4: Carver V planet limb loop, layout A; drawn by renderPlanetBackground in code/mainmenu.cpp)
+  Source video : "Earth Day 2017 - 4K Earth Views From Space", NASA Johnson Space Center, ISS 4K Earth views (3840x2160, 29.97 fps)
+  Source URL   : https://commons.wikimedia.org/wiki/File:Earth_Day_2017_-_4K_Earth_Views_From_Space.webm (PD-NASA)
+  Credit line  : Earth imagery courtesy NASA. No endorsement implied. No NASA logos, audio or identifiable crew used.
+  Licence      : NASA content generally not subject to copyright in the US. Record: G:/mc2-assets-src/nasa-earth/SOURCES.md
+  Edits        : 138.3-146.3 s of one continuous shot; crop 3840x1555 at y=53, area-downscaled to 1920x780; 36 frames at 6 fps (6 s loop,
+                 2 s smoothstep crossfade at the seam); per-channel quantile colour match (85%) to the stock limb art; alpha keyed from the
+                 black of space; BC7 single mip. The stock moon (mcl_menu_moon.tga) and crop D star field are unchanged.
