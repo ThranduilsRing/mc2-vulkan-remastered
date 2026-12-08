@@ -44,7 +44,7 @@ def plan(changed: list[str], final: bool, box: bool) -> list[dict]:
     rows = [
         # lint reads the whole tree (ratchets, doc links, tags): any change can move it; its own checks are already concurrent
         {"name": "lint", "cmd": PY + ["tools/lane_merge.py", "--lint", "HEAD", "--base", "origin/main"], "run": True, "why": "always"},
-        {"name": "contracts", "cmd": ["bash", "scripts/check-contracts.sh", "--quiet"],
+        {"name": "contracts", "cmd": [_bash(), "scripts/check-contracts.sh", "--quiet"],
          "run": final or code or scripty or runtime, "why": "no code, script or runtime file changed"},
         {"name": "pytest-scoped", "cmd": PY + ["-m", "pytest", "-q", "-p", "no:cacheprovider", *py_tests],
          "run": bool(py_tests) and not final, "why": "no test maps to the changed files" if not final else "covered by the full suite"},
@@ -88,6 +88,16 @@ def changed_files(base: str) -> tuple[list[str], str]:
     names = set(git("diff", "--name-only", f"{mb}..HEAD").splitlines())
     names |= set(git("diff", "--name-only", "HEAD").splitlines())   # uncommitted edits count for an iteration check
     return sorted(n for n in names if n), mb
+
+
+def _bash() -> str:
+    """Git's bash on Windows: CreateProcess resolves a bare `bash` to System32's WSL launcher, which has no `py`."""
+    found = shutil.which("bash")
+    git = shutil.which("git")
+    for cand in ([Path(git).parents[2] / "bin" / "bash.exe"] if git and len(Path(git).parents) > 2 else []):
+        if cand.is_file():
+            return str(cand)
+    return found or "bash"
 
 
 def _env() -> dict:
