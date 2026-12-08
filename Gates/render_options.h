@@ -112,6 +112,9 @@ struct RenderOptions {
     // relief lighting, 2 detail normals + turf albedo, 4 cliff parallax, 8 concrete + cliff-rock detail, 16 full light-grid walk, 32 ground AO.
     // 0 is the Low-preset cost; the Low/Potato presets (lowCost) always run at 0.
     int terrainLadder = 63;
+    // Which terrain detail the lean presets (lowCost) keep anyway: bits 1..32 as terrainLadder, 64 = the detail / baked / turf / concrete images stay
+    // resident. 0 = the Low-preset look (nothing kept). Engine tuning, not a player row.
+    int terrainLowKeep = 0;
     bool operator==(const RenderOptions&) const = default;
 };
 
@@ -190,6 +193,7 @@ inline constexpr Option kOptions[] = {
     detail::boolOpt ("UpdatedTrees",                  &RenderOptions::updatedTrees),
     detail::boolOpt ("ProceduralBeams",               &RenderOptions::proceduralBeams),
     detail::longOpt ("TerrainLadder",                 &RenderOptions::terrainLadder, 0, 63),
+    detail::longOpt ("TerrainLowKeep",                &RenderOptions::terrainLowKeep, 0, 127),
 };
 
 inline constexpr std::size_t kOptionCount = sizeof(kOptions) / sizeof(kOptions[0]);
@@ -391,8 +395,10 @@ inline int resolveTextureTier(int option, unsigned long long vramBytes) {
 inline int textureTier() { return resolveTextureTier(current().textureQuality, g_deviceVramBytes); }
 // Legacy launcher Low used ShadowQuality=0. Keep that preset on the lean path too.
 inline bool lowCost() { return current().baseQuality < 2 || current().shadowQuality == 0; }
-// Terrain cost ladder bit test (see RenderOptions::terrainLadder); the lean presets pay for none of it.
-inline bool terrainLadder(int bit) { return !lowCost() && (current().terrainLadder & bit) != 0; }
+// Terrain cost ladder bit test (see RenderOptions::terrainLadder); the lean presets pay only for what TerrainLowKeep keeps (default none).
+inline bool terrainLadder(int bit) { return ((lowCost() ? current().terrainLowKeep : current().terrainLadder) & bit) != 0; }
+// Terrain detail / baked / turf / concrete images resident (the lean presets skip them unless TerrainLowKeep bit 64 keeps them).
+inline bool terrainImages() { return !lowCost() || (current().terrainLowKeep & 64) != 0; }
 // Effective scene scale: the lower of the MC2_RENDER_SCALE test knob (pass its value) and the player's RenderScale.
 inline double sceneScale(double gateScale) { return gateScale < current().renderScale ? gateScale : static_cast<double>(current().renderScale); }
 inline bool          g_publishChanged = false;

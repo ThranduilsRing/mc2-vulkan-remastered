@@ -313,7 +313,7 @@ void fill_frame_ubo(TerrainIsland* s, const Mc2TerrainTier1Feed& feed,
     // VK-PARITY-TERRAIN-2: pool/grid/pad-glow knobs from the shared producers.
     u.numPoolLights       = vkPoolLights;
     // Low 8 / Potato 4 lights per grid cell (the prop pass uses the same caps); High/Medium walk the whole cell.
-    const bool poolCapped = mc2::options::lowCost() || !mc2::options::terrainLadder(16);
+    const bool poolCapped = !mc2::options::terrainLadder(16);
     u._lightPad1          = poolCapped ? 1 : 0;
     u._lightPad0          = poolCapped ? (mc2::options::current().baseQuality == 0 ? 4 : 8) : 0;
     u.lightGridDim        = vkGridDim;
