@@ -236,6 +236,7 @@ struct HudDrawCall {
     bool                     fullDrawable = false;
     float                    postOffsetFx = 0.0f; // full-surface fractions added after the canvas remap (video panel corner anchor)
     float                    postOffsetFy = 0.0f;
+    int                      textGroup = 0;     // text batch: centre its ink in the blue name bar of this roster strip group
     mc2::HudSegmentSpec      segments;          // count > 0: the 4 vertices are a segmented bar span, expanded at flush in device pixels
 };
 

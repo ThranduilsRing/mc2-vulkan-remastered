@@ -307,6 +307,8 @@ void gosRenderer::drawText(mc2::czstring text, bool singleLine) {
             call.scaleExempt = s_hud_scale_exempt;
         call.canvasExempt = (s_hud_canvas_exempt_mode < 0)
             ? s_hud_scale_exempt : (s_hud_canvas_exempt_mode != 0);
+            call.textGroup = s_hud_text_group;
+            s_hud_text_group = 0;
             hudBatch_.push_back(std::move(call));
         } else if (hudFlushed_) {
             MC2_LOG(Render, Debug, "[HUD] Late drawText discarded (after flushHUDBatch)");
@@ -528,8 +530,11 @@ void gosRenderer::flushHUDBatch()
 
     // Segmented bars (pilot pips): the 4 vertices are the bar's span after every transform above; lay the segments out in
     // whole device pixels and write them back as quads in logical space (device / sx).
+    struct BlueRows { int top = 0, bottom = 0; bool valid = false; };
+    static BlueRows s_blue[64];
+    for (BlueRows& b : s_blue) b = {};
     for (HudDrawCall& call : hudBatch_) {
-        if (call.segments.count <= 0 || call.vertices.size() != 4) continue;
+        if ((call.segments.count <= 0 && !call.segments.strip) || call.vertices.size() != 4) continue;
         const float sx = static_cast<float>(Environment.drawableWidth) / static_cast<float>(width_);
         const float sy = static_cast<float>(Environment.drawableHeight) / static_cast<float>(height_);
         if (!(sx > 0.0f) || !(sy > 0.0f)) continue;
@@ -538,6 +543,52 @@ void gosRenderer::flushHUDBatch()
         const int L = static_cast<int>(std::lround(l * sx)), R = static_cast<int>(std::lround(r * sx));
         const int B = static_cast<int>(std::lround(b * sy));
         const mc2::HudSegmentSpec spec = call.segments;
+        if (spec.strip) {
+            const int T = static_cast<int>(std::lround(t * sy));
+            auto devX = [&](float f) { return static_cast<int>(std::lround((l + f * (r - l)) * sx)); };
+            const int drawHs = static_cast<int>(Environment.drawableHeight);
+            const bool backedS = spec.variant >= 2;
+            mc2::HudStripIn in;
+            in.cardL = L; in.cardR = R; in.stripT = T; in.stripB = B;
+            in.mechL = devX(spec.fMechL); in.divider = devX(spec.fDiv); in.portraitR = devX(spec.fPortR);
+            in.drawH = drawHs; in.backed = backedS; in.tall = spec.variant >= 3;
+            const mc2::HudStripLayout sl = mc2::hudStripLayout(in);
+            if (spec.group > 0 && spec.group < 64) {
+                s_blue[spec.group].top = static_cast<int>(std::lround((t + spec.fBlueTop * (b - t)) * sy));
+                s_blue[spec.group].bottom = T;
+                s_blue[spec.group].valid = true;
+            }
+            const gos_VERTEX protoS = call.vertices[0];
+            std::vector<gos_VERTEX> outS;
+            auto rect = [&](int x0, int y0, int x1, int y1, unsigned argb) {
+                if ((argb >> 24) == 0 || x1 <= x0 || y1 <= y0) return;
+                gos_VERTEX q[4] = { protoS, protoS, protoS, protoS };
+                const float fx0 = x0 / sx, fx1 = x1 / sx, fy0 = y0 / sy, fy1 = y1 / sy;
+                q[0].x = fx0; q[0].y = fy0; q[1].x = fx0; q[1].y = fy1; q[2].x = fx1; q[2].y = fy1; q[3].x = fx1; q[3].y = fy0;
+                for (gos_VERTEX& v : q) v.argb = argb;
+                outS.insert(outS.end(), q, q + 4);
+            };
+            const int rg = sl.ring;
+            if (backedS) { rect(sl.mechL - rg, sl.barTop - rg, sl.mechR + rg, sl.barBottom + rg, spec.backColor);
+                           if (spec.count > 0) rect(sl.pipL - rg, sl.barTop - rg, sl.pipR + rg, sl.barBottom + rg, spec.backColor); }
+            const int fillW = static_cast<int>(std::lround(std::clamp(spec.mechFill, 0.0f, 1.0f) * (sl.mechR - sl.mechL)));
+            rect(sl.mechL, sl.barTop, sl.mechL + fillW, sl.barBottom, spec.mechColor);
+            rect(sl.mechL + fillW, sl.barTop, sl.mechR, sl.barBottom, spec.mechEmpty);
+            if (spec.count > 0) {
+                const int fg = spec.forcedGap < 0 ? std::max(2, static_cast<int>(std::lround(0.06 * (sl.pipR - sl.pipL)))) : spec.forcedGap;   // variant 0: wide gaps
+                const mc2::HudSegmentLayout pl = mc2::hudSegmentLayout(sl.pipL, sl.pipR, spec.count, fg);
+                for (int i = 0; i < spec.count; ++i) {
+                    const int x = pl.x0 + i * (pl.width + pl.gap);
+                    rect(x, sl.barTop, x + pl.width, sl.barBottom, i < spec.lit ? spec.litColor : spec.emptyColor);
+                }
+            }
+            static int s_stripLogs = 0;
+            if (s_stripLogs++ < 6)
+                mc2::fmt::print_err("[STRIP] drawable={:d}x{:d} card=[{:d},{:d}) strip=[{:d},{:d}) blue=[{:d},{:d}) bar=[{:d},{:d}) mech=[{:d},{:d}) pips=[{:d},{:d}) div={:d} mechIcon={:d} portR={:d}\n", mc2::fmt::as_i32(static_cast<int>(Environment.drawableWidth)), mc2::fmt::as_i32(drawHs), mc2::fmt::as_i32(L), mc2::fmt::as_i32(R), mc2::fmt::as_i32(T), mc2::fmt::as_i32(B), mc2::fmt::as_i32(s_blue[spec.group < 64 ? spec.group : 0].top), mc2::fmt::as_i32(T), mc2::fmt::as_i32(sl.barTop), mc2::fmt::as_i32(sl.barBottom), mc2::fmt::as_i32(sl.mechL), mc2::fmt::as_i32(sl.mechR), mc2::fmt::as_i32(sl.pipL), mc2::fmt::as_i32(sl.pipR), mc2::fmt::as_i32(in.divider), mc2::fmt::as_i32(in.mechL), mc2::fmt::as_i32(in.portraitR));
+            call.vertices = std::move(outS);
+            call.segments = {};
+            continue;
+        }
         const int drawH = static_cast<int>(Environment.drawableHeight);
         const bool backed = spec.variant >= 2;
         // 4.5 px at 1080p scaling with the screen; the taller variant is 1.6x
@@ -565,6 +616,22 @@ void gosRenderer::flushHUDBatch()
             mc2::fmt::print_err("[PIPS] drawable={:d}x{:d} span=[{:d},{:d}) w={:d} gap={:d} leftover={:d} h={:d} bottom={:d} x0={:d}\n", mc2::fmt::as_i32(static_cast<int>(Environment.drawableWidth)), mc2::fmt::as_i32(drawH), mc2::fmt::as_i32(L), mc2::fmt::as_i32(R), mc2::fmt::as_i32(lay.width), mc2::fmt::as_i32(lay.gap), mc2::fmt::as_i32(lay.leftover), mc2::fmt::as_i32(h), mc2::fmt::as_i32(B), mc2::fmt::as_i32(lay.x0));
         call.vertices = std::move(out);
         call.segments = {};
+    }
+
+    // Name text of a roster card: centre its ink between the blue bar's top and bottom rows, whole device pixels.
+    for (HudDrawCall& call : hudBatch_) {
+        if (call.textGroup <= 0 || call.textGroup >= 64 || !s_blue[call.textGroup].valid || call.vertices.empty()) continue;
+        const float sy = static_cast<float>(Environment.drawableHeight) / static_cast<float>(height_);
+        if (!(sy > 0.0f)) continue;
+        float inkT = call.vertices[0].y * sy, inkB = inkT;
+        for (const gos_VERTEX& v : call.vertices) { inkT = std::min(inkT, v.y * sy); inkB = std::max(inkB, v.y * sy); }
+        const BlueRows& br = s_blue[call.textGroup];
+        const float want = (static_cast<float>(br.top + br.bottom) - (inkT + inkB)) * 0.5f;
+        const float dy = std::floor(inkT + want + 0.5f) - inkT;
+        for (gos_VERTEX& v : call.vertices) v.y += dy / sy;
+        static int s_textLogs = 0;
+        if (s_textLogs++ < 6)
+            mc2::fmt::print_err("[STRIPTEXT] group={:d} blue=[{:d},{:d}) ink=[{:.2f},{:.2f}) dy={:.2f}\n", mc2::fmt::as_i32(call.textGroup), mc2::fmt::as_i32(br.top), mc2::fmt::as_i32(br.bottom), inkT, inkB, dy);
     }
 
     // META-FIX design D (MC2_RES_ASSERT) chokepoint (iii): HUD canvas
