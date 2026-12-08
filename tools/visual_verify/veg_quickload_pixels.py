@@ -31,7 +31,7 @@ def capture(a, out: str, load: bool) -> int:
         cmd += ["--exe", a.exe]
     if load:
         cmd += ["--env-declare", "MC2_BOOT_QUICKSAVE_AT=1000", "--env-declare", "MC2_BOOT_QUICKLOAD_AT=1100"]
-    return subprocess.run(cmd, cwd=ROOT, **console_child.child_kwargs()).returncode
+    return subprocess.run(cmd, cwd=ROOT, **console_child.child_kwargs()).returncode  # background-launch: allow runs run_visual_capture.py, which launches the game through the harness
 
 
 def main() -> int:

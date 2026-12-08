@@ -1595,8 +1595,10 @@ void prewarmMoverGpuTextures(GameObjectManager& objects)
 // [TREE_BOUNDS v1]: per tree the sim radius (stock shape) beside the render shape's own bounds and the pre-pin radius, so the
 // Classic and Remastered runs diff byte-equal in the sim column. [TREE_LOS v1]: LOS from the first movers to a stride of trees
 // using the sim radius and the pre-pin radius; the first hash must not change with the option, the second shows the probe sees the old leak.
-void mc2EmitTreeBoundsDump(const char* stage)
+void mc2EmitTreeBoundsDump(std::string_view stageView)
 {
+	const std::string stageText(stageView);
+	const char* stage = stageText.c_str();
 	const bool bounds = mc2_diag::tagRequested("TREE_BOUNDS"), los = mc2_diag::tagRequested("TREE_LOS"), mark = mc2_diag::tagRequested("TREE_MARK");
 	if ((!bounds && !los && !mark) || !ObjectManager) return;
 	// [TREE_MARK v1]: the cell data the editor's mission save writes (TreeAppearance::markTerrain: forest flag + LOS height) for every tree,
