@@ -42,7 +42,7 @@ float froxelOpacity(vec2 pixel, float t) {
 // lamps light the air only in their drawn core (the receiver cone widens it for ground spill, cone_glow.cpp
 // ConfigureBeamLight: outer = clamp(2 * core + 12, 25, 60) deg) with a Gaussian cross-section and a fall along the
 // beam, so a beam reads as a shaft instead of a dim wide wash.
-vec3 lampInScatter(PoolLight light, vec3 origin, vec3 ray, float tMax, vec2 pixel, float jitter) {
+vec3 lampInScatter(PoolLight light, ShaftCone cone, vec3 origin, vec3 ray, float tMax, vec2 pixel, float jitter) {
     uint packed = light.lightType;
     float reach = light.farDistance;
     vec3 offset = origin - light.position;
@@ -53,27 +53,15 @@ vec3 lampInScatter(PoolLight light, vec3 origin, vec3 ray, float tMax, vec2 pixe
     float hi = min(-b + sqrt(disc), tMax);
     if (hi <= lo) return vec3(0.0);
 
-    vec3 aim = lpa_spotAimFine(packed, light._plPad1);
-    float packedCos = float(packed >> 24u) / 255.0;
+    // The aim, the cone edge, the core angle and the lens-fill apex are the lamp's own constants: the CPU computes them once
+    // per frame (vulkan_post_fog_native.cpp buildShaftCone). Lens fill: a truncated cone, lens-wide at the lamp and unchanged
+    // at its reach. Its apex is virtual, lensBack behind the lamp; the lamp (reach sphere, shadow, range) stays at
+    // light.position and nothing behind the lens plane lights.
+    vec3 aim = cone.aimEdge.xyz;
     bool mechLamp = (packed & 8u) != 0u;
-    float coreAngle = 0.0, edge;
-    if (mechLamp) {
-        edge = mix(1.0, packedCos, 0.42);
-    } else {
-        float outerAngle = lpa_acos01(packedCos);
-        coreAngle = clamp((outerAngle - radians(12.0)) * 0.5, radians(4.0), radians(24.0)) * kBeamWiden;
-        edge = cos(coreAngle * 2.0);
-    }
-
-    // Lens fill: a truncated cone, lens-wide at the lamp and unchanged at its reach. Its apex is virtual, lensBack
-    // behind the lamp; the lamp (reach sphere, shadow, range) stays at light.position and nothing behind the lens plane lights.
-    float lensBack = 0.0;
-    if (!mechLamp) {
-        float k = max(tan(coreAngle) - kLensRadius / reach, 0.02);
-        lensBack = kLensRadius / k;
-        coreAngle = atan(k);
-        edge = cos(coreAngle * 2.0);
-    }
+    float edge = cone.aimEdge.w;
+    float coreAngle = cone.lens.x;
+    float lensBack = cone.lens.y;
     vec3 coneOffset = offset + aim * lensBack;
     // Clip the span to the forward cone: points inside satisfy a*t*t + 2*bq*t + c >= 0 in front of the apex.
     float edge2 = edge * edge;
@@ -163,7 +151,10 @@ void main() {
     for (int k = 0; k < volume.shaft.x; ++k) {
         uint i = volume.shaftLights[k >> 2][k & 3];
         if (int(i) >= uT.numPoolLights) continue;
-        inScatter += lampInScatter(poolLights[i], origin, ray, distanceWu, pixel, jitter);
+        // Outside the lamp's projected cone: nothing of it reaches this pixel.
+        vec4 r = volume.cone[k].rect;
+        if (ndc.x < r.x || ndc.y < r.y || ndc.x > r.z || ndc.y > r.w) continue;
+        inScatter += lampInScatter(poolLights[i], volume.cone[k], origin, ray, distanceWu, pixel, jitter);
     }
     // Keep the existing night grade through the haze while compositing the lit shafts.
     // Soft shoulder on the integrated shaft: the near end of a lamp (a mech pool seen along its own beam) integrates the densest air
