@@ -52,7 +52,7 @@ Stock textures ship inside `.mc2pak` archives, as `<name>.tga.ktx2`. You do not 
    mc2.exe
    ```
 
-   or pick the mod in the game menu (see [package-a-mod.md](package-a-mod.md)).
+   Use the environment variable for this example. Picking the mod in the MODS column of the Game Rules screen mounts it, but a mod switched on there is an add-on for the stock campaign, and the game keeps the stock texture of stock buildings and props (the log says `stock-props guard: kept 1 stock data/tgl prop/building file(s)`), so the hangar stays plain. A terrain layer ([add-a-detail-texture.md](add-a-detail-texture.md)) is not held back this way. See [package-a-mod.md](package-a-mod.md).
 
 5. Load mission 1 (`mc2_01`). The hangar sits beside the mech yard.
 
