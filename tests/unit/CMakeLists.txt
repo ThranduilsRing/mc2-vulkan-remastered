@@ -47,6 +47,7 @@ include_directories(${CMAKE_CURRENT_BINARY_DIR}/generated)
 
 set_source_files_properties(${MC2_WORKTREE_ROOT}/RenderCore/KtxBasis.cpp PROPERTIES COMPILE_DEFINITIONS NDEBUG)  # vendored basisu asserts do not compile under clang
 add_executable(mc2_tests
+    test_toy_scene.cpp
     test_battle_value.cpp
     test_mech_feed_ready.cpp
     test_cloud_threshold_band.cpp
@@ -125,6 +126,7 @@ add_executable(mc2_tests
     test_camera_start_pick.cpp
     test_camera_elevation.cpp
     test_spawn_tree_clear.cpp
+    test_tree_sim_bounds.cpp  # tree LOS/contact radius pinned to the stock shape
     test_quality_presets.cpp
     test_graphics_panel_model.cpp
     test_order_feedback.cpp

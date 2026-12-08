@@ -283,3 +283,125 @@ TEST_CASE("pilot yields screen and keys to the in-mission menu") {
 	CHECK(commandKeyPassesInPilotView(false, false, true));    // Esc opens the menu
 	CHECK(commandKeyPassesInPilotView(false, true, false));    // menu open: all keys reach the menu
 }
+
+// ---- Mouse steering: the legs head where the aim points ----
+namespace {
+// Runs the core with the legs integrated (+ = left, degrees) so the aim in the world is legs + torso, as the mech's sim does.
+struct SteerRig {
+	State s; Chassis c; float legs = 0.0f;
+	Output tick(Input in) { in.steerByMouse = true; const Output o = step(s, in, c, kDt); legs += o.rotate; return o; }
+	float aim() const { return legs + s.torsoDeg; }
+};
+Input steerIn(float throttleKey, float mouse) { Input in; in.throttleKey = throttleKey; in.mouseX = mouse; return in; }
+}  // namespace
+
+TEST_CASE("mouse steer decision: under throttle the legs turn toward the aim at the turn cap") {
+	CHECK(mouseSteerTurn(2.0f, 90.0f, 4.0f, true, 0.0f) == doctest::Approx(2.0f));    // inside the cap: arrive exactly, no overshoot
+	CHECK(mouseSteerTurn(40.0f, 90.0f, 4.0f, true, 0.0f) == doctest::Approx(4.0f));   // beyond the cap: the cap
+	CHECK(mouseSteerTurn(-40.0f, 90.0f, 4.0f, true, 0.0f) == doctest::Approx(-4.0f));
+	CHECK(mouseSteerTurn(0.0f, 90.0f, 4.0f, true, 0.0f) == 0.0f);                     // aligned: nothing
+	CHECK(mouseSteerTurn(170.0f, 90.0f, 4.0f, true, 0.0f) == doctest::Approx(4.0f));  // aim behind: still turns, past the twist range
+}
+
+TEST_CASE("mouse steer decision: standing, only the aim beyond the twist range turns the legs") {
+	CHECK(mouseSteerTurn(10.0f, 90.0f, 4.0f, false, 0.0f) == 0.0f);    // small mouse move: no spin
+	CHECK(mouseSteerTurn(-89.0f, 90.0f, 4.0f, false, 0.0f) == 0.0f);   // inside the range
+	CHECK(mouseSteerTurn(93.0f, 90.0f, 4.0f, false, 0.0f) == doctest::Approx(3.0f));    // 3 deg beyond: turn in place by it
+	CHECK(mouseSteerTurn(-170.0f, 90.0f, 4.0f, false, 0.0f) == doctest::Approx(-4.0f)); // far beyond: the cap
+	CHECK(mouseSteerTurn(50.0f, 90.0f, 4.0f, false, 1.0f) == 0.0f);    // A/D do nothing standing
+}
+
+TEST_CASE("mouse steer decision: A/D lean the legs 45 degrees off the aim, released returns") {
+	CHECK(mouseSteerTurn(0.0f, 90.0f, 100.0f, true, 1.0f) == doctest::Approx(kLeanDeg));      // A: legs go left of the aim
+	CHECK(mouseSteerTurn(0.0f, 90.0f, 100.0f, true, -1.0f) == doctest::Approx(-kLeanDeg));    // D: right
+	CHECK(mouseSteerTurn(kLeanDeg, 90.0f, 100.0f, true, 1.0f) == doctest::Approx(2.0f * kLeanDeg));   // aim already left of the legs by the lean: legs go to aim + lean
+	CHECK(mouseSteerTurn(-kLeanDeg, 90.0f, 100.0f, true, 0.0f) == doctest::Approx(-kLeanDeg));      // released: back under the aim
+}
+
+TEST_CASE("mouse steer: throttle held, the aim sweeps 90 right then 180 left, the legs converge at the cap without overshoot") {
+	SteerRig r; r.c.turnRateDegPerSec = 60.0f;   // 2 deg per tick at a stand, less under throttle
+	Input in = steerIn(1.0f, 0.0f);
+	for (int i = 0; i < 30; ++i) r.tick(in);   // throttle up (0.5 s of key = setting 0.25)
+	const float cap = r.c.turnRateDegPerSec * (1.0f - 0.4f * r.s.throttle) * kDt;
+	REQUIRE(r.s.throttle > 0.0f);
+	in.throttleKey = 0.0f;
+	in.mouseX = -1.0f;   // the aim sweeps right at the full twist rate, 90 deg/s, for 1 s: 90 deg
+	float maxAimStep = 0.0f, prevLegs = r.legs;
+	for (int i = 0; i < 30; ++i) {
+		const float a0 = r.aim(); r.tick(in);
+		maxAimStep = std::max(maxAimStep, std::fabs(r.aim() - a0));
+		CHECK(r.legs - prevLegs >= -cap - 1e-3f); CHECK(r.legs - prevLegs <= 1e-4f);   // legs only turn right, never faster than the cap
+		prevLegs = r.legs;
+		CHECK(std::fabs(r.s.torsoDeg) <= r.c.torsoYawLimitDeg + 1e-3f);
+	}
+	CHECK(r.aim() == doctest::Approx(-90.0f).epsilon(0.02));
+	// Then 180 deg left (2 s), then hold: legs end on the aim, never past it.
+	in.mouseX = 1.0f;
+	for (int i = 0; i < 60; ++i) r.tick(in);
+	CHECK(r.aim() == doctest::Approx(90.0f).epsilon(0.02));
+	in.mouseX = 0.0f;
+	float lastErr = 1.0e9f; bool overshoot = false;
+	for (int i = 0; i < 120; ++i) {
+		r.tick(in);
+		const float err = r.aim() - r.legs;   // left offset of the aim from the legs
+		if (r.s.torsoDeg < -1e-3f) overshoot = true;   // the legs went past the aim: the torso would swing the other way
+		CHECK(std::fabs(err) <= lastErr + 1e-3f);   // monotone approach: no oscillation
+		lastErr = std::fabs(err);
+	}
+	CHECK_FALSE(overshoot);
+	CHECK(r.s.torsoDeg == doctest::Approx(0.0f).epsilon(0.01));
+	CHECK(r.legs == doctest::Approx(r.aim()));
+}
+
+TEST_CASE("mouse steer: standing, small mouse moves do not turn the legs; a 170 degree look turns them in place") {
+	SteerRig r;
+	Input in = steerIn(0.0f, 0.4f);
+	for (int i = 0; i < 20; ++i) r.tick(in);   // ~24 deg aim to the left
+	CHECK(r.legs == 0.0f);
+	CHECK(r.s.torsoDeg > 20.0f);
+	in.mouseX = 1.0f;   // keep looking left until the aim is 170 deg round
+	int ticks = 0;
+	while (r.aim() < 170.0f && ticks < 400) { r.tick(in); ++ticks; }
+	CHECK(ticks < 400);        // the aim followed the mouse all the way round (beyond the twist range at the legs' turn rate)
+	const float legsAtStop = r.legs;
+	in.mouseX = 0.0f;
+	for (int i = 0; i < 30; ++i) r.tick(in);
+	CHECK(r.legs == legsAtStop);   // the mouse stopped: the legs stop with it
+	CHECK(r.legs > 60.0f);     // the legs turned in place to carry the aim
+	CHECK(r.s.throttle == 0.0f);
+	CHECK(std::fabs(r.s.torsoDeg) <= r.c.torsoYawLimitDeg + 1e-3f);
+}
+
+TEST_CASE("mouse steer: reverse backs away with the legs facing the aim") {
+	SteerRig r;
+	Input in = steerIn(-1.0f, 0.0f);
+	for (int i = 0; i < 20; ++i) r.tick(in);
+	REQUIRE(r.s.throttle < 0.0f);
+	in.throttleKey = 0.0f; in.mouseX = 1.0f;
+	for (int i = 0; i < 15; ++i) r.tick(in);   // aim 45 deg left
+	in.mouseX = 0.0f;
+	for (int i = 0; i < 40; ++i) r.tick(in);
+	CHECK(r.legs == doctest::Approx(r.aim()));   // legs face the aim, the mech goes the other way (gait is reverse)
+	CHECK(r.tick(in).gesture == kGestureReverse);
+}
+
+TEST_CASE("keys steering is unchanged: A/D turn the legs, the mouse never does") {
+	State s; Chassis c; c.turnRateDegPerSec = 36.0f; Input in; in.throttleKey = 1.0f; in.mouseX = 1.0f;   // steerByMouse false
+	float legs = 0.0f;
+	for (int i = 0; i < 30; ++i) legs += step(s, in, c, kDt).rotate;
+	CHECK(legs == 0.0f);
+	in.turn = 1.0f; in.mouseX = 0.0f;
+	CHECK(step(s, in, c, kDt).rotate > 0.0f);
+}
+
+TEST_CASE("journal carries the steering mode") {
+	TickInput t; t.steer = 2;
+	CHECK_FALSE(isIdle(t));
+	const auto back = decodeTick(encodeTick(t));
+	REQUIRE(back.has_value());
+	CHECK(back->steer == 2);
+	TickInput u; u.assist = 2; u.sw = -1;
+	const auto b2 = decodeTick(encodeTick(u));
+	REQUIRE(b2.has_value());
+	CHECK(b2->steer == 0); CHECK(b2->assist == 2); CHECK(b2->sw == -1);
+}

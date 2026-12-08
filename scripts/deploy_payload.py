@@ -285,7 +285,7 @@ GAME_LOOSE_ART_TREES = ["data/textures/vehicle_pbr", "data/textures/256Overlays"
 # Building/prop replacements ship as mounted content packages (tools/content_pipeline), not here.
 # The owner-accepted cooked tree pack (tree-maker-2 pack-v2). Remastered trees are the default option, but they draw only when the pack
 # is installed, and a plain deploy used to prune it; so the pack ships by default whenever this folder exists.
-DEFAULT_TREE_MAKER_PACK = "G:/mc2-release-inputs/tree-maker-2/pack-v2"
+DEFAULT_TREE_MAKER_PACK = "G:/mc2-release-inputs/tree-maker-2/pack-v2"  # drive-path: ok release host default, overridden by MC2_TREE_MAKER_PACK
 
 
 def tree_maker_pack_dir(src_root):
@@ -2110,7 +2110,7 @@ def enumerate_payload(src_root, build_dir, exe_name, pdb_name,
     for path in sorted((Path(src_root) / "data/art").glob("mc2_component_*.tga")):
         items.append((str(path), path.relative_to(src_root).as_posix(), "support"))
     # MENU-PLANET-MODERN-1: main-menu backdrop (hi-res tiles + the fit that places them).
-    for pat in ("mcl_menu_*.tga", "mcl_sp.fit"):
+    for pat in ("mcl_menu_*.tga", "mcl_menu_backdrop_d.ktx2", "mcl_sp.fit"):  # MENU-BACKDROP-1: cooked nebula backdrop crops
         for path in sorted((Path(src_root) / "data/art").glob(pat)):
             items.append((str(path), path.relative_to(src_root).as_posix(), "support"))
     # Optional cooked logistics overrides; missing art retains the original PAK/atlas.

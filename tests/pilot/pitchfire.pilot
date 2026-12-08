@@ -1,0 +1,102 @@
+# mech-pilot-19: pitch extremes. Possess, teleport (commands), pointer up 300 px (pitch norm +1, camera pitch -25 = looking up), fire N then alpha F,
+# pointer down 300 px to the middle, jump the pointer back (dropped), down 300 px again (norm -1, camera pitch 50), fire N then F.
+# Pointer travel only counts inside 150..450 and <0.2 of the window per frame.
+wait 30
+keydown F8
+wait 2
+keyup F8
+wait 400
+move 400 450
+wait 5
+move 400 450
+wait 10
+move 400 400
+wait 1
+move 400 350
+wait 1
+move 400 300
+wait 1
+move 400 250
+wait 1
+move 400 200
+wait 1
+move 400 150
+wait 1
+wait 60
+move 400 150
+wait 20
+keydown N
+wait 50
+keyup N
+wait 20
+keydown F
+wait 6
+keyup F
+wait 90
+move 400 200
+wait 1
+move 400 250
+wait 1
+move 400 300
+wait 1
+move 400 350
+wait 1
+move 400 400
+wait 1
+move 400 450
+wait 1
+wait 40
+move 400 150
+wait 5
+move 400 150
+wait 5
+move 400 200
+wait 1
+move 400 250
+wait 1
+move 400 300
+wait 1
+move 400 350
+wait 1
+move 400 400
+wait 1
+move 400 450
+wait 1
+wait 60
+keydown N
+wait 50
+keyup N
+wait 20
+keydown F
+wait 6
+keyup F
+wait 120
+# Back up from the down extreme (-45) to -25 (66 px) and fire, then on to 0 (+66 px more... 84 px) and fire: the bolt event logs the beam end against the reticle point.
+move 400 450
+wait 1
+move 400 417
+wait 1
+move 400 384
+wait 40
+keydown N
+wait 50
+keyup N
+wait 20
+keydown F
+wait 6
+keyup F
+wait 90
+move 400 350
+wait 1
+move 400 316
+wait 1
+move 400 300
+wait 40
+keydown N
+wait 50
+keyup N
+wait 20
+keydown F
+wait 6
+keyup F
+wait 120

@@ -174,7 +174,7 @@ std::vector<ShaderGroup>& shaderGroups() {
             {"water_geom_early.frag.spv", "water_geom.frag", {"-DWATER_EARLY_TESTS=1"}},
             {"water_geom_rt.frag.spv", "water_geom.frag", {"-DMC2_RT_SUN_SHADOWS=1", "-DMC2_SUN_TLAS_SET=2"}},
             {"water_geom_early_rt.frag.spv", "water_geom.frag", {"-DWATER_EARLY_TESTS=1", "-DMC2_RT_SUN_SHADOWS=1", "-DMC2_SUN_TLAS_SET=2"}},
-            {"shoreline.vert.spv", "shoreline.vert", {}},
+            {"fullscreen_tri.vert.spv", "fullscreen_tri.vert", {}},
             {"shoreline.frag.spv", "shoreline.frag", {}},
             {"water_reflection_mask.comp.spv", "water_reflection_mask.comp", {}}}},
         {"Terrain", {
@@ -231,13 +231,17 @@ std::vector<uint64_t> abiOf(const std::vector<uint32_t>& w) {
     return abi;
 }
 
-std::string glslangPath() { return "glslangValidator.exe"; }   // the Vulkan SDK installer puts its Bin on PATH
+const char* glslangPath() {
+#ifdef _WIN32
+    return "glslangValidator.exe";
+#else
+    return "glslangValidator";
+#endif
+}
 
 // One glslang compile, output to `out`; returns "" on success, else the compiler log.
 std::string compile(std::string_view tool, const std::filesystem::path& src, const std::vector<const char*>& defines,
                     const std::filesystem::path& out) {
-    if (!mc2::platform::SupportsShaderHotReload())
-        return "hot reload compiles on Windows only";
     const auto log = out.string() + ".log";
     std::vector<std::string> args{std::string(tool), "-V", "--target-env", "vulkan1.2"};
     for (const char* d : defines) args.emplace_back(d);
@@ -252,7 +256,22 @@ std::string compile(std::string_view tool, const std::filesystem::path& src, con
     std::error_code ec;
     std::filesystem::remove(log, ec);
     if (!ok) return "cannot start " + std::string(tool);
-    return code == 0 ? std::string() : (text.empty() ? std::string("glslang failed") : text);
+    if (code != 0) return text.empty() ? std::string("glslang failed") : text;
+    // The build runs spirv-opt -O over every module (GameOS/gameos/CMakeLists.txt MC2_VK_SPIRV_OPT_FLAGS); a reloaded module without it is not the
+    // shader the game ships, so a timing taken on it would not carry over. Soft: no spirv-opt on PATH keeps the unoptimised module.
+    {
+        const std::string optLog = out.string() + ".opt.log";
+        std::vector<std::string> opt{"spirv-opt", "-O", "--preserve-bindings", "--preserve-spec-constants", "--target-env=vulkan1.2", out.string(), "-o", out.string()};
+        auto o = mc2::platform::SpawnBackground(opt, optLog.c_str(), false, false);
+        if (o.process != nullptr) {
+            const auto optResult = mc2::platform::PollProcess(o, 60000);
+            mc2::platform::CancelProcess(o);
+            if (optResult.value_or(1) != 0) return "spirv-opt failed (module not optimised)";
+        }
+        std::error_code ec;
+        std::filesystem::remove(optLog, ec);
+    }
+    return std::string();
 }
 
 // Compiles every variant of the group off the frame thread; on success queues one all-or-nothing module swap.
@@ -405,6 +424,24 @@ void draw() {
     drawSide("##tune_left", leftPanels(), true, 0, top, side, display.y - top);
     drawSide("##tune_right", rightPanels(), false, display.x - side, top, side, display.y - top);
     pollShaders();
+}
+
+void setSourceDir(std::string_view dir) {   // the toy scene watches the worktree's GLSL, not a copy next to the exe
+    std::snprintf(s_srcDir, sizeof(s_srcDir), "%.*s", static_cast<int>(dir.size()), dir.data());
+}
+
+bool requestReload(std::string_view group) {
+    if (s_job.valid() || group.empty()) return false;
+    auto& groups = shaderGroups();
+    for (int i = 0; i < static_cast<int>(groups.size()); ++i)
+        if (std::string_view(groups[i].name) == group) { startCompile(i); return true; }
+    return false;
+}
+
+std::string reloadStatus() {
+    std::string text;
+    for (const auto& g : shaderGroups()) text += std::string(g.name) + ": " + g.status + "; ";
+    return text;
 }
 
 }  // namespace TuneMode

@@ -12,7 +12,7 @@ Steps (each timed, summary printed at the end): lock a GPU, git-bundle HEAD to t
 (big immutable data linked, the rest copied) + deploy_payload, run the rows, copy reports back to
 G:/mc2-proofs/box/<worktree>/<sha8>/<run>/ (MC2_BOX_PROOFS), print the DEPLOY_FINGERPRINT line, release the lock.
 
-Rows: ab:<before-ref>[=<bookmark1>,<bookmark2>][@WxH] (A/B against HEAD, default day mc2_01 + night mc2_10; bookmarks may be files; diff images under ab/compare; plus the gpu-passes ratio table) | gpu-passes (per-pass GPU table, mc2_01/mc2_10/mc2_24; refuses a dirty worktree) | smoke-lite | smoke-tier1 | valsum (Khronos sync + best-practices summary, 4 x 300 s) | syncval[:aa_off|aa_fxaa|aa_cmaa|cold_bake|imgui|resize|nowater|gpuav|canary] | capture:<mission>:<bookmark-stem-or-file>[@WxH] (a bookmark FILE path on this PC is shipped with the row) | seq:<mission>:<bookmark-stem-or-file>[:<frames>[:<drot>[,<dx>,<dy>]]][@WxH] (live-sim frame SEQUENCE with a camera pan: seq_NNNN.png + seq_summary.txt per-frame diff) | screen:<id>[@N] (logistics, campaign_missions, mechbay: front-end screenshot) | determinism:<mission>[:audit] | saveload[:<mission>] | unit | unit-san (doctests under ASan+UBSan, CPU-only) | build | lint | cpu:<command> | sh:<command> (no GPU lock) | gpu:<command> (takes the lock)
+Rows: ab:<before-ref>[=<bookmark1>,<bookmark2>][@WxH] (A/B against HEAD, default day mc2_01 + night mc2_10; bookmarks may be files; diff images under ab/compare; plus the gpu-passes ratio table) | gpu-passes (per-pass GPU table, mc2_01/mc2_10/mc2_24; refuses a dirty worktree) | smoke-lite | smoke-tier1 | valsum (Khronos sync + best-practices summary, 4 x 300 s) | syncval[:aa_off|aa_fxaa|aa_cmaa|cold_bake|imgui|resize|nowater|gpuav|canary] | capture:<mission>:<bookmark-stem-or-file>[@WxH] (a bookmark FILE path on this PC is shipped with the row) | seq:<mission>:<bookmark-stem-or-file>[:<frames>[:<drot>[,<dx>,<dy>]]][@WxH] (live-sim frame SEQUENCE with a camera pan: seq_NNNN.png + seq_summary.txt per-frame diff) | toy:<day|dusk|night>[:<camera>] (standalone toy scene picture, seconds) | scene:<patch|nightlamp|shoreline|detail>[:<camera>[:<day|dusk|night>[:<args, + for spaces>]]] (toy look scene) | screen:<id>[@N] (logistics, campaign_missions, mechbay: front-end screenshot) | determinism:<mission>[:audit] | saveload[:<mission>] | unit | unit-san (doctests under ASan+UBSan, CPU-only) | build | lint | cpu:<command> | sh:<command> (no GPU lock) | gpu:<command> (takes the lock)
 nvprof:<mission>[:<bookmark>] collects a fixed-pose Nsight Systems trace and per-pass GPU table.
 (sh runs in the lane src dir with $INSTALL, $OUT, $GPU_ENV set). Merge gates share the discovered GPUs.
 Legacy capture rows are forced onto GPU 0 by `--gpu auto`.
@@ -288,6 +288,7 @@ mkdir -p /workspace/locks $L $OUT
 export I OUT S   # free-text rows (sh:/cpu:/gpu:) run in a child bash and use $I (the install) and $OUT (this run's report dir): unexported they were empty and `cd $I` went home
 GOT=""; SB=""; WANTF=""; LWANT=/workspace/locks/$BR.want; trap '[ -n "${TK:-}" ] && rm -f "$TK"; rm -f "$LWANT"; [ -n "$WANTF" ] && rm -f "$WANTF"; [ -n "$SB" ] && rm -f /workspace/locks/$SB.owner /workspace/locks/$SB.row' EXIT   # a dead run must not leave a stale owner file
 exec 8>$L/.lane.lock; flock 8   # one run per lane at a time: src, install and out are shared (fd 8 is not passed on to rows)
+find $L/out -mindepth 1 -maxdepth 1 -type d -mmin +${MC2_BOX_OUT_KEEP_MIN:-720} -not -path "$(dirname $OUT)" -not -path "$OUT" -exec rm -rf {} + 2>/dev/null   # this lane's report dirs older than 12 h (copied back to the PC already)
 #@@DISK_GUARD@@
 FREE_GB=$(df -BG --output=avail /workspace | tail -1 | tr -dc 0-9)
 if [ "${FREE_GB:-0}" -lt "${MC2_BOX_MIN_FREE_GB:-15}" ]; then echo "[box_run] BOX_INFRA: ${FREE_GB:-0} GB free on /workspace, floor ${MC2_BOX_MIN_FREE_GB:-15} GB: not starting a build"; exit 77; fi
@@ -329,6 +330,8 @@ if [ ! -d $I ]; then
   mkdir -p $I; cp -al $GOLD/data $I/ 2>/dev/null; rm -rf $I/data/missions $I/data/terrain_layers
   cp -a $GOLD/data/missions $I/data/ 2>/dev/null; [ -d $GOLD/data/terrain_layers ] && cp -a $GOLD/data/terrain_layers $I/data/
   for f in $GOLD/*; do b=$(basename $f); [ "$b" = data ] && continue; case $b in *.fst) cp -al $f $I/;; *) cp -a $f $I/;; esac; done
+  # shared cooked model cache: content-addressed model-*.mci files, hardlinked from the pool (a new lane costs no cache bytes and starts warm)
+  [ -d /workspace/cache-pool/content-model ] && { mkdir -p $I/cache/content-model; cp -aln /workspace/cache-pool/content-model/. $I/cache/content-model/ 2>/dev/null; }
 fi
 (
   flock -s 7
@@ -358,9 +361,10 @@ for t in data/tgl data/objects data/effects data/missions data/warriors; do
   [ -d "$I/$t" ] && (cd "$I" && find "$t" -type f -print0) | while IFS= read -r -d '' f; do [ -e "$GOLD/$f" ] || rm -f -- "$I/$f"; done
 done
 # deploy_payload.py is Windows-shaped (SDL2.dll, the Windows game exe); on Linux the lane build is the binary plus its shaders
-cp -f build64-ninja/mc2 $I/mc2 && chmod +x $I/mc2 || { echo "[box_run] DEPLOY FAILED"; exit 6; }
+# hardlink, not copy: 330 MB per lane. The linker (lld) writes a new file and renames it over build64-ninja/mc2, so the install keeps the exe it was given; cp is the fallback
+rm -f $I/mc2; { ln -f build64-ninja/mc2 $I/mc2 2>/dev/null || cp -f build64-ninja/mc2 $I/mc2; } && chmod +x $I/mc2 || { echo "[box_run] DEPLOY FAILED"; exit 6; }
 # optional payload: only what THIS tree built (a lane without crashpad has no crashpad_handler; deploy must never require it)
-for opt in crashpad_handler; do [ -f build64-ninja/$opt ] && { cp -f build64-ninja/$opt $I/$opt && chmod +x $I/$opt || { echo "[box_run] DEPLOY FAILED: $opt"; exit 6; }; }; done
+for opt in crashpad_handler; do [ -f build64-ninja/$opt ] && { rm -f $I/$opt; { ln -f build64-ninja/$opt $I/$opt 2>/dev/null || cp -f build64-ninja/$opt $I/$opt; } && chmod +x $I/$opt || { echo "[box_run] DEPLOY FAILED: $opt"; exit 6; }; }; done
 mkdir -p $I/shaders && cp -a $S/shaders/. $I/shaders/ && cp -a build64-ninja/shaders/. $I/shaders/ || { echo "[box_run] DEPLOY FAILED: shaders"; exit 6; }
 # Use the tip's tooling for both arms, including when the before revision predates it.
 git -C $S checkout -q -f --detach $SHA || exit 6
@@ -520,13 +524,13 @@ for row in "${ROWS[@]}"; do
     case $row in *@*x*) w=${row##*@}; abres="--env-declare MC2_WIDTH=${w%x*} --env-declare MC2_HEIGHT=${w#*x}";; esac
     case $row in *=*) marks=${row#*=}; marks=${marks%%@*};; esac
     take_lock
-    gr timeout -k 30 600 python3 tools/visual_verify/capture.py --install "$I" --bookmarks "$marks" $abres --out "$ABOUT/a" > "$OUT/ab_before.log" 2>&1; rc=$?
+    gr timeout -k 30 1500 python3 tools/visual_verify/capture.py --install "$I" --bookmarks "$marks" $abres --out "$ABOUT/a" > "$OUT/ab_before.log" 2>&1; rc=$?
     gr timeout -k 30 1500 python3 tools/box_gpu_passes.py run --install "$I" --out "$ABOUT" --name gpu_passes_base --ref-commit "$AB_BEFORE" > "$OUT/ab_gpu_base.log" 2>&1; gprc=$?   # same lock, same arm: its own fresh log dir
     rm -f /workspace/locks/$SB.owner /workspace/locks/$SB.row; release_slots; GOT=""; SB=""; LOCKED=""
     BUILD_SHA=$SHA; build_install
     if [ "$rc" = 0 ]; then
       take_lock; LOCKED=1
-      gr timeout -k 30 600 python3 tools/visual_verify/capture.py --install "$I" --bookmarks "$marks" $abres --out "$ABOUT/b" > "$OUT/ab_after.log" 2>&1; rc=$?
+      gr timeout -k 30 1500 python3 tools/visual_verify/capture.py --install "$I" --bookmarks "$marks" $abres --out "$ABOUT/b" > "$OUT/ab_after.log" 2>&1; rc=$?
       gr timeout -k 30 1500 python3 tools/box_gpu_passes.py run --install "$I" --out "$ABOUT" --name gpu_passes_tip --ref-commit "$SHA" > "$OUT/ab_gpu_tip.log" 2>&1; gprc2=$?; [ "$gprc" = 0 ] && gprc=$gprc2
       if [ "$rc" = 0 ]; then
         grc python3 tools/visual_verify/ab.py --compare-only "$ABOUT/a" "$ABOUT/b" --allow-data-delta --out-root "$ABOUT/compare" > "$OUT/ab_compare.log" 2>&1; rc=$?
@@ -544,7 +548,7 @@ for row in "${ROWS[@]}"; do
   esac
   name=$(printf %s "$row" | tr -c 'A-Za-z0-9._-' _); case $row in sh:*|cpu:*|gpu:*|bm:*) name=row$RIDX-$(printf %s "$row" | cksum | cut -d' ' -f1);; esac; echo "[box_run] row=$row"   # free-text rows: index + hash, never the row text (File name too long)
   case $row in build|unit|unit-san|lint|cpu:*|sh:*|bm:*) RUN=grc;; determinism:*|saveload*|scripted-moves) RUN=grh;; *) RUN=gr; [ -z "$LOCKED" ] && { take_lock; LOCKED=1; };; esac
-  case $row in unit-san) TMO=3000;; unit) TMO=1200;; lint) TMO=3600;; smoke*|capture:*|screen:*) TMO=600;; seq:*) TMO=900;; gpu-passes) TMO=1500;; valsum) TMO=3000;; determinism:*|saveload*) TMO=900;; *) TMO=1800;; esac   # a hung row must not hold a GPU or the lane
+  case $row in unit-san) TMO=3000;; unit) TMO=1200;; lint) TMO=3600;; smoke*|screen:*) TMO=600;; capture:*) TMO=1500;; seq:*) TMO=900;; gpu-passes) TMO=1500;; valsum) TMO=3000;; determinism:*|saveload*) TMO=900;; *) TMO=1800;; esac   # a hung row must not hold a GPU or the lane
   case $row in
     smoke-lite)  QS=""; [ -n "$EXCL" ] && [ "$GOT" = "${GATE_GPU:-0}" ] && [ -x /workspace/bin/quiet-slot ] && QS="/workspace/bin/quiet-slot --gpu ${GATE_GPU:-0} --"   # gate GPU: pause and drain the idle filler first (its mc2 jobs are foreign engines that hold the game lease)
                  cmd="$QS python3 scripts/run_smoke.py --lite --keep-logs --exe $I/mc2" ;;
@@ -552,7 +556,8 @@ for row in "${ROWS[@]}"; do
     screen:*)    sc=${row#screen:}; cmd="python3 scripts/screen_shot.py --screen $sc --exe $I/mc2 --out-dir $(fresh $OUT/$name)" ;;
     bm:*)        bmn=${row#bm:}; bmb=${bmn#*=}; bmn=${bmn%%=*}; cmd="mkdir -p tests/visual/bookmarks && printf %s '$bmb' | base64 -d > tests/visual/bookmarks/$bmn.json" ;;   # an owner bookmark file shipped from the PC with the row
     capture:*)   rw=""; rr=${row}; case $rr in *@*x*) w=${rr##*@}; rr=${rr%@*}; rw="--env-declare MC2_WIDTH=${w%x*} --env-declare MC2_HEIGHT=${w#*x}";; esac
-                 IFS=: read -r _ m b <<< "$rr"; cmd="python3 scripts/run_visual_capture.py --mission $m --bookmarks tests/visual/bookmarks/$b.json --exe $I/mc2 --classic-assets $rw --out-dir $(fresh $OUT/$name)" ;;
+                 IFS=: read -r _ m b cev <<< "$rr"; for kv in ${cev//+/ }; do rw="$rw --env-declare $kv"; done   # optional 4th field NAME=VALUE[+NAME=VALUE]
+                 cmd="python3 scripts/run_visual_capture.py --mission $m --bookmarks tests/visual/bookmarks/$b.json --exe $I/mc2 --classic-assets $rw --out-dir $(fresh $OUT/$name)" ;;
     seq:*)       rw=""; rr=${row}; case $rr in *@*x*) w=${rr##*@}; rr=${rr%@*}; rw="--size $w";; esac
                  IFS=: read -r _ m b sn sp <<< "$rr"; sq="--frames ${sn:-30}"; [ -z "$sp" ] || sq="$sq --drot ${sp%%,*}"; case $sp in *,*) sq="$sq --dpos ${sp#*,}";; esac
                  cmd="python3 scripts/run_frame_sequence.py --mission $m --bookmarks tests/visual/bookmarks/$b.json --exe $I/mc2 --classic-assets $sq $rw --out-dir $(fresh $OUT/$name)" ;;
@@ -580,6 +585,15 @@ for row in "${ROWS[@]}"; do
         cmd="echo 'Expected nvprof:<mission>[:<bookmark-stem>]'; exit 2"
       fi ;;
     build)       cmd="true" ;;   # build-only: the build/install above already ran with no GPU lock; this row just records it
+    toy:*)       # toy:<day|dusk|night>[:<low|cinematic|mid|high|yaw,elev,dist>]: one picture from the standalone toy scene (no mission load); the PNG lands in the run's report dir
+                 IFS=: read -r _ tp tc <<< "$row"; tc=${tc:-low}
+                 cmd="ninja -C build64-ninja -j$BUILD_J mc2_toy_scene && cp -f build64-ninja/tools/toy_scene/mc2_toy_scene $I/ && cd $I && ./mc2_toy_scene --capture $OUT/toy_${tp}_$(printf %s "$tc" | tr -c 'A-Za-z0-9' _).png --preset $tp --camera $tc" ;;
+    scene:*)     # scene:<patch|nightlamp|shoreline|detail>[:<camera|->[:<preset|->[:<extra toy args, '+' for spaces>]]]: one picture from a toy scene
+                 # (e.g. scene:nightlamp:lamp-grazing:night:--time+4  scene:shoreline:shore-grazing:day:--phase+3). The stdout (timings, lamp diagnostics) goes to $OUT/scene_<tag>.log too.
+                 IFS=: read -r _ sn sc sp sx <<< "$row"; sc=${sc:--}; sp=${sp:--}
+                 sargs=""; [ "$sc" = - ] || sargs="$sargs --camera $sc"; [ "$sp" = - ] || sargs="$sargs --preset $sp"; sargs="$sargs ${sx//+/ }"
+                 stag=$(printf %s "${sn}_${sc}_${sp}_${sx}" | tr -c 'A-Za-z0-9' _)
+                 cmd="ninja -C build64-ninja -j$BUILD_J mc2_toy_scene && cp -f build64-ninja/tools/toy_scene/mc2_toy_scene $I/ && cd $I && ./mc2_toy_scene --scene $sn --capture $OUT/scene_${stag}.png $sargs 2>&1 | tee $OUT/scene_${stag}.log; test \${PIPESTATUS[0]} -eq 0" ;;
     sh:*|cpu:*)  cmd="${row#*:}" ;;   # CPU-only command: no GPU lock
     gpu:*)       cmd="${row#gpu:}" ;;   # arbitrary command that runs the game: takes the lock
     syncval*)    # SYNCVAL row type: Khronos sync validation as a standing gate. syncval (= tier1) | syncval:aa_off | :aa_fxaa | :aa_cmaa | :cold_bake | :nowater | :canary
@@ -602,7 +616,7 @@ for row in "${ROWS[@]}"; do
                               cmd="cd $I && $wm env $sv $envx ./mc2 --profile stock --mission mc2_01 --duration 18 > $OUT/syncval_$arm.game.log 2>&1; g=\$?; grep -a 'VK_VALIDATION v1' $OUT/syncval_$arm.game.log | grep -c 'severity=error' | sed 's/^/[syncval] errors=/'; grep -aq 'id=layer_enabled' $OUT/syncval_$arm.game.log || { echo '[syncval] layer not live'; exit 1; }; ! grep -a 'VK_VALIDATION v1' $OUT/syncval_$arm.game.log | grep -aq 'severity=error' && [ \$g = 0 ]" ;;
                    nowater)   cmd="$sv python3 scripts/run_smoke.py --mission gaea_peaks_01 --allow-any-mission --keep-logs --exe $I/mc2" ;;
                    gpuav)     cmd="MC2_VULKAN_VALIDATION=gpu-assisted $vlp python3 scripts/run_smoke.py --mission mc2_01 --duration 30 --grace-s 900 --keep-logs --exe $I/mc2" ;;   # GPU-assisted validation run mode (slow: one mission; only this row raises the walltime cap, duration+grace)
-                   canary)    cmd="git apply tests/syncval/canary_producer_handoff_barrier.patch && { ninja -C build64-ninja -j${BUILD_J:-16} mc2 > $OUT/canary_build.log 2>&1; b=\$?; git checkout -q -- GameOS/gameos/vk_native_producers.cpp; [ \$b = 0 ] || exit 9; cp -f build64-ninja/mc2 $I/mc2; $sv python3 scripts/run_smoke.py --lite --keep-logs --exe $I/mc2 > $OUT/canary_smoke.log 2>&1; grep -qa 'SYNC-HAZARD' $OUT/canary_smoke.log && { echo '[syncval] canary: hazard reported, as required'; exit 0; }; echo '[syncval] canary: NO hazard reported (validation is not live or the canary is stale)'; exit 1; }" ;;
+                   canary)    cmd="git apply tests/syncval/canary_producer_handoff_barrier.patch && { ninja -C build64-ninja -j${BUILD_J:-16} mc2 > $OUT/canary_build.log 2>&1; b=\$?; git checkout -q -- GameOS/gameos/vk_native_producers.cpp; [ \$b = 0 ] || exit 9; [ build64-ninja/mc2 -ef $I/mc2 ] || cp -f --remove-destination build64-ninja/mc2 $I/mc2; $sv python3 scripts/run_smoke.py --lite --keep-logs --exe $I/mc2 > $OUT/canary_smoke.log 2>&1; grep -qa 'SYNC-HAZARD' $OUT/canary_smoke.log && { echo '[syncval] canary: hazard reported, as required'; exit 0; }; echo '[syncval] canary: NO hazard reported (validation is not live or the canary is stale)'; exit 1; }" ;;
                    *) echo "[box_run] unknown syncval arm $arm"; RES=2; continue ;;
                  esac ;;
     valsum)      # Khronos validation summary: sync + best-practices modes on the mc2_01 and mc2_10 bookmarks, newer layer (1.4.350), 300 s captures so the layer reaches steady state.
@@ -836,10 +850,15 @@ def seed(check_only):
 
 
 PUEUE = "/workspace/toolchains/pueue/pueue"   # queue: see box-game-runs.md "Queue"
-# copy-back: only *.tsv, *.json and the last 200 lines of each log (the full logs stay on the box)
+# copy-back: *.tsv, *.json, images, and the logs: the last 200 lines of each top-level log, every *.log/*.txt below a sub-directory whole when it is under
+# LOGCAP_KB (smoke and row diagnostics; two lanes lost theirs on 2026-12-07 when only json/png came back) and the last 200 lines of the bigger ones
+LOGCAP_KB = 4096
 BACK = ("set -euo pipefail; cd {out}; mkdir -p .tails; for f in *.log; do if [ -f \"$f\" ]; then tail -n 200 \"$f\" > .tails/$f; fi; done; "
+        "find . -mindepth 2 -type f \\( -name '*.log' -o -name '*.txt' \\) -size +@KB@k -not -path './.tails/*' -not -path './.job/*' -print0 | "
+        "while IFS= read -r -d '' f; do tail -n 200 \"$f\" > \".tails/$(printf %s \"$f\" | sed 's|^\\./||; s|/|_|g')\"; done; "
         "find . -type f \\( -name '*.tsv' -o -name '*.json' -o -name '*.png' -o -name '*.jpg' "
-        "-o -name '*.nsys-rep' -o -path './nvprof_*/gpu_passes.txt' -o -path './.tails/*' \\) | tar cf - -T -")
+        "-o -name '*_capture.log' -o -name '*.nsys-rep' -o -path './nvprof_*/gpu_passes.txt' -o -path './.tails/*' "
+        "-o \\( -path './*/*' \\( -name '*.log' -o -name '*.txt' \\) -size -@KB@k -not -path './.job/*' \\) \\) | tar cf - -T -").replace("@KB@", str(LOGCAP_KB))
 
 # The ordered tar deltas are immutable once published. ctime also catches files
 # copied with their original timestamps (such as smoke reports).
@@ -855,13 +874,16 @@ checkpoint() (
       tail -n 200 "$log" > ".tails/$log"
     fi
   done
+  find . -mindepth 2 -type f \( -name '*.log' -o -name '*.txt' \) -size +@KB@k -cnewer "$job/mark" -not -path './.tails/*' -not -path './.job/*' -print0 |
+    while IFS= read -r -d '' f; do tail -n 200 "$f" > ".tails/$(printf %s "$f" | sed 's|^\./||; s|/|_|g')"; done
   find . -type f -cnewer "$job/mark" \( -name '*.tsv' -o -name '*.json' -o -name '*.png' -o -name '*.jpg' \
-    -o -name '*.nsys-rep' -o -path './nvprof_*/gpu_passes.txt' -o -path './.tails/*' \) -print0 |
+    -o -name '*_capture.log' -o -name '*.nsys-rep' -o -path './nvprof_*/gpu_passes.txt' -o -path './.tails/*' \
+    -o \( -path './*/*' \( -name '*.log' -o -name '*.txt' \) -size -@KB@k -not -path './.job/*' \) \) -print0 |
     tar cf "$job/$part.tmp" --null -T -
   mv "$job/$part.tmp" "$job/$part.tar"
   mv "$job/next-mark" "$job/mark"
 )
-'''
+'''.replace("@KB@", str(LOGCAP_KB))
 
 JOB = CHECKPOINT + r'''
 set -o pipefail
@@ -1039,11 +1061,16 @@ def poll_job(job, local_out):
         for name, size in sorted(parts, key=lambda p: int(p[0]) if p[0].isdigit() else float("inf")):
             copy_part(job, name, size, local_out)
         if rc is not None:
-            if rc != RC_BOX_INFRA and not any(name == "final" for name, _ in parts):
+            if rc != RC_BOX_INFRA and not any(name == "final" for name, _ in parts) and not (local_out / ".final.copied").exists():
                 raise OSError("box job finished without a final checkpoint")
             log = local_out / ".tails" / "run.log"
             if log.exists():
                 print(log.read_text(errors="replace").rstrip())
+            if (local_out / ".final.copied").exists():   # every part is on this PC: the box's tar copies are dead weight (half of a report dir)
+                try:
+                    retry_ssh([*SSH, f"rm -f {job}/*.tar"], capture_output=True)
+                except OSError:
+                    pass
             return rc
 
 

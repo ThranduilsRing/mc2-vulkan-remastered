@@ -310,6 +310,7 @@ def build_capture_env(bookmarks_path: Path, out_dir: Path, trigger_frame: int, s
 
 
 DEFAULT_DURATION_S = 15
+MIN_CAPTURE_FPS = 5
 
 
 def merge_bookmarks(bookmarks, mission, out):
@@ -476,10 +477,52 @@ def smoke_capture(bookmarks, mission, out, verify=False, exe=None):
     return env
 
 
-def default_duration(n_bookmarks: int, trigger_frame: int, settle: int) -> int:
-    """About 15 s of in-mission time (owner rule); longer only when the sweep's frames cannot fit at 15 fps. The run still ends
-    as soon as the PNGs and sidecars are complete, so this is a timeout."""
-    return max(DEFAULT_DURATION_S, 5 + -(-(trigger_frame + settle * n_bookmarks) // 15))
+def min_capture_fps() -> float:
+    """The frame rate the capture budget assumes at worst. The box renders 1080p captures at about 9 fps under load (4K and a busy
+    host go lower); the old 15 fps guess ended the engine at frame ~352 of a 431-frame trigger and every pose came back "no sidecar".
+    MC2_CAPTURE_MIN_FPS overrides it (lower = longer timeout; the run still ends as soon as the captures land)."""
+    try:
+        value = float(os.environ.get("MC2_CAPTURE_MIN_FPS", ""))
+    except ValueError:
+        value = 0.0
+    return value if value > 0 else float(MIN_CAPTURE_FPS)
+
+
+def default_duration(n_bookmarks: int, trigger_frame: int, settle: int, min_fps: "float | None" = None) -> int:
+    """The engine's --duration: wall seconds for trigger_frame + settle * n_bookmarks frames at min_fps, plus 5 s, never under
+    DEFAULT_DURATION_S. The run ends as soon as the PNGs and sidecars are complete, so this is only a timeout: a generous floor
+    costs nothing when the capture lands, a short one loses the whole sweep."""
+    fps = min_fps if min_fps and min_fps > 0 else min_capture_fps()
+    return max(DEFAULT_DURATION_S, 5 + int(-(-(trigger_frame + settle * n_bookmarks) // fps)))
+
+
+def engine_progress(log_text: str) -> "tuple[int | None, float | None]":
+    """(frames presented, wall seconds run) from the engine's smoke summary line; (None, None) when it never wrote one."""
+    found = None
+    for found in re.finditer(r"event=summary .*?duration_actual_ms=([0-9.]+) frames=(\d+)", log_text):
+        pass
+    return (int(found.group(2)), float(found.group(1)) / 1000.0) if found else (None, None)
+
+
+def incomplete_reasons(log_text: str, missing: "list[str]", trigger_frame: int, settle: int, n_marks: int,
+                       duration: int, crash) -> "list[str]":
+    """Why poses have neither PNG nor sidecar, from the engine log: the real reason instead of a backend complaint about files that were
+    never written. Empty when nothing is missing or the crash already explains it."""
+    if not missing or crash:
+        return []
+    need = trigger_frame + settle * n_marks
+    names = ", ".join(missing)
+    frames, seconds = engine_progress(log_text)
+    if frames is None:
+        return [f"{names}: no PNG and no sidecar, and the engine log has no end-of-run summary (hung, or killed at the {duration}s "
+                f"budget, or never reached the mission); the capture needs frame {need}"]
+    fps = f"{frames / seconds:.1f}" if seconds else "?"
+    if frames < need:
+        return [f"{names}: the engine ended at frame {frames} after {seconds:.0f}s (~{fps} fps, --duration {duration}s) before the "
+                f"capture finished at frame {need} (trigger {trigger_frame} + settle {settle} x {n_marks} poses); raise --duration or "
+                f"set MC2_CAPTURE_MIN_FPS below {fps}"]
+    return [f"{names}: the engine ran {frames} frames (the capture needs {need}) but wrote no PNG/sidecar for these poses; "
+            f"the capture never fired for them"]
 
 
 def run_one(exe: Path, mission: str, bookmarks_path: Path, out_dir: Path,
@@ -512,7 +555,7 @@ def run_one(exe: Path, mission: str, bookmarks_path: Path, out_dir: Path,
     elif duration < minimum_duration:
         raise ValueError(f"capture duration {duration}s is too short for trigger frame {trigger_frame} "
                          f"and {len(marks)} bookmarks (settle={settle}); use --duration "
-                         f"{minimum_duration} or omit --duration (budget assumes at least 15 fps)")
+                         f"{minimum_duration} or omit --duration (budget assumes at least {min_capture_fps():g} fps)")
     # HARNESS-ISOLATION-1 / bug-2 guard: the engine bookmark iterator
     # (gos_visual_capture.cpp) silently fails to fire the capture for a SINGLE-pose
     # bookmark (engine_capture_fired=True but present=False). A >=2-pose bookmark
@@ -708,7 +751,13 @@ def run_one(exe: Path, mission: str, bookmarks_path: Path, out_dir: Path,
     # The backend the capture asked for must be the one that drew it: a Vulkan request that fell back to GL is not a Vulkan capture.
     # A crashed process has no sidecar to grade; the crash is the reason.
     want_backend = capture_backend.requested(env)
-    backend_disagree = capture_backend.check(want_backend, () if crash else sidecars)
+    # A pose with neither PNG nor sidecar was never captured: say why (the engine ended early), not "no sidecar" as a backend verdict.
+    never = [m["name"] for m, (_n, sc) in zip(marks, sidecars) if sc is None and not expected_pngs[m["name"]].exists()]
+    incomplete = incomplete_reasons(logtxt, never, trigger_frame, settle, len(marks), duration, crash)
+    for line in incomplete:
+        print(f"[viscap] FAIL capture incomplete: {line}", file=sys.stderr)
+    graded = [(n, sc) for n, sc in sidecars if n not in never] if incomplete else sidecars
+    backend_disagree = capture_backend.check(want_backend, () if crash else graded)
     for line in backend_disagree:
         print(f"[viscap] FAIL render backend: {line}", file=sys.stderr)
     if crash:
@@ -736,6 +785,7 @@ def run_one(exe: Path, mission: str, bookmarks_path: Path, out_dir: Path,
         "bookmarks_path": str(bookmarks_path),
         "out_dir": str(out_dir),
         "all_present": all_present,
+        "incomplete": incomplete,
         "engine_capture_fired": fired,
         "any_nondeterministic": any_nondet,
         "show_window": show_window,
@@ -753,6 +803,7 @@ def fail_reasons(result: dict) -> "list[str]":
     reasons = []
     if result.get("crash"):
         reasons.append(f"crash: {result['crash'][0]} (bundle {result['crash'][1] or 'not named in the log'})")   # first: it explains what is missing below
+    reasons += [f"capture incomplete: {m}" for m in result.get("incomplete") or []]
     if not result["all_present"]:
         reasons.append("not every bookmark produced a PNG")
     if not result["engine_capture_fired"]:

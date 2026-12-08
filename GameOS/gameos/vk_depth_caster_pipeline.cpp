@@ -56,14 +56,17 @@ bool createDepthCasterPipeline(OwnedPipeline& out, VkDevice device, VkFormat dep
     stages[0].stage = VK_SHADER_STAGE_VERTEX_BIT;
     stages[0].module = vert;
     stages[0].pName = "main";
-    stages[1].sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
-    stages[1].stage = VK_SHADER_STAGE_FRAGMENT_BIT;
-    stages[1].module = frag;
-    stages[1].pName = "main";
+    // A null `frag` is a depth-only pipeline with no fragment stage: the rasterizer's depth is the output, so an empty fragment shader only costs a launch.
+    if (frag != VK_NULL_HANDLE) {
+        stages[1].sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
+        stages[1].stage = VK_SHADER_STAGE_FRAGMENT_BIT;
+        stages[1].module = frag;
+        stages[1].pName = "main";
+    }
 
     VkGraphicsPipelineCreateInfo info{};
     info.sType = VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO;
-    info.stageCount = 2;
+    info.stageCount = frag != VK_NULL_HANDLE ? 2u : 1u;
     info.pStages = stages;
     info.pVertexInputState = &vin;
     info.pInputAssemblyState = &ia;

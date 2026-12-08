@@ -498,6 +498,7 @@ void destroyCompositeFramebuffer(EnginePresentVk::Impl& s) {
     s.scaledCompositeFramebuffer.reset();
     if (s.scaledComposite.image) vkImageResourceDestroy(&s.scaledComposite, s.dev);
     s.compositeFramebuffer.reset();
+    s.aaDirectFramebuffer.reset();
 }
 void destroyShadowDebugFramebuffer(EnginePresentVk::Impl& s) { s.shadowDebugFramebuffer.reset(); }
 
@@ -683,7 +684,7 @@ bool ensureCompositeObjects(EnginePresentVk::Impl& s) {
         }
     }
     if (!s.compositePipe) {
-        s.compositeVert = loadSpv(s.dev, spv_dir() + "postprocess.vert.spv");
+        s.compositeVert = loadSpv(s.dev, spv_dir() + "fullscreen_tri.vert.spv");
         s.compositeFrag = loadSpv(s.dev, spv_dir() + "postprocess_visual.frag.spv");
         if (!s.compositeVert.get() || !s.compositeFrag.get()) { s.compositeVkFailed = true; return false; }
 
@@ -776,7 +777,7 @@ bool ensureHdrEncode(EnginePresentVk::Impl& s) {
         if (MC2_VK_ALLOC_SETS(s.dev, &alloc, &s.encodeSet) != VK_SUCCESS) return false;
     }
     if (!s.encodePipe) {
-        auto vert = loadSpv(s.dev, spv_dir() + "postprocess.vert.spv");
+        auto vert = loadSpv(s.dev, spv_dir() + "fullscreen_tri.vert.spv");
         auto frag = loadSpv(s.dev, spv_dir() + "present_encode.frag.spv");
         if (!vert || !frag) return false;
         VkPipelineShaderStageCreateInfo stages[2]{};
@@ -951,7 +952,7 @@ VkRenderPassCreateInfo rp{VK_STRUCTURE_TYPE_RENDER_PASS_CREATE_INFO};
         }
     }
     if (!s.shadowDebugPipe) {
-        s.shadowDebugVert = loadSpv(s.dev, spv_dir() + "shadow_debug_overlay.vert.spv");
+        s.shadowDebugVert = loadSpv(s.dev, spv_dir() + "fullscreen_tri.vert.spv");
         s.shadowDebugFrag = loadSpv(s.dev, spv_dir() + "shadow_debug_overlay.frag.spv");
         if (!s.shadowDebugVert.get() || !s.shadowDebugFrag.get()) { s.shadowDebugVkFailed = true; return false; }
 
@@ -2136,6 +2137,24 @@ bool EnginePresentVk::renderNativeCompositeVisual(float exposure,
     VkRenderPassBeginInfo rp{VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO};
     rp.renderPass = s.compositeRenderPass.get();
     rp.framebuffer = scaled ? s.scaledCompositeFramebuffer.get() : s.compositeFramebuffer.get();
+    // SMAA reads the composite's output directly, so the composite renders into its input image (no full-resolution copy).
+    if (aaReady && !scaled && !up && aaMode == 1) {
+        if (const VkImageView directView = s.spatialAA.directView()) {
+            if (!s.aaDirectFramebuffer || s.aaDirectGeneration != s.spatialAA.generation()) {
+                VkFramebufferCreateInfo fb{VK_STRUCTURE_TYPE_FRAMEBUFFER_CREATE_INFO};
+                fb.renderPass = s.compositeRenderPass.get();
+                fb.attachmentCount = 1; fb.pAttachments = &directView;
+                fb.width = s.imgW; fb.height = s.imgH; fb.layers = 1;
+                s.aaDirectFramebuffer.reset();
+                if (mc2vk::create(s.aaDirectFramebuffer, s.dev, [&](auto* h) { return vkCreateFramebuffer(s.dev, &fb, nullptr, h); }))
+                    s.aaDirectGeneration = s.spatialAA.generation();
+            }
+            if (s.aaDirectFramebuffer && s.aaDirectGeneration == s.spatialAA.generation()) {
+                s.spatialAA.beginDirect(cc, aaOutput);
+                rp.framebuffer = s.aaDirectFramebuffer.get();
+            }
+        }
+    }
     rp.renderArea.offset = {0, 0};
     rp.renderArea.extent = {aaOutput.w, aaOutput.h};
     VkClearValue clear{};

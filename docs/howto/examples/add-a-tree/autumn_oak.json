@@ -1,0 +1,12 @@
+{
+  "species": "autumn_oak",
+  "form": "broadleaf",
+  "seed": 7001,
+  "trunk": {"height": 9.0, "radius": 0.5, "lean": 0.03},
+  "branches": {"count": 14, "spread": 3.6},
+  "leaf_card_set": {"color": [214, 120, 30], "scale": 1.1},
+  "bark_material": {"color": [96, 78, 60]},
+  "target_triangles": [12000, 3000, 800, 4],
+  "texture_sizes": {"bark": 512, "leaf": 512, "far": 256},
+  "max_bytes": 10485760
+}

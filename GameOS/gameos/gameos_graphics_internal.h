@@ -10,6 +10,7 @@
 
 #include "gameos.hpp"
 #include "gos_font.h"
+#include "../../RenderCore/HudSegmentLayout.h"
 #include "texture_decode.h"   // mc2tex::decodeBc7 for the pre-compressed RGBA8 mirror
 #include "utils/texture_format.h"
 #include "utils/Image.h"
@@ -335,6 +336,8 @@ extern float s_hud_scale;
 extern bool  s_hud_scale_active;
 extern bool  s_hud_scale_exempt;
 extern int   s_hud_canvas_exempt_mode;
+extern mc2::HudSegmentSpec s_hud_segment_spec;
+extern int s_hud_text_group;
 extern float g_hudPostOffsetFx, g_hudPostOffsetFy;
 extern bool  s_uiCanvasAssert;
 extern bool  s_uiCanvasLatch;

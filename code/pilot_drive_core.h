@@ -38,7 +38,8 @@ struct Input {
 	bool fullThrottle = false;  // Shift+W / script
 	bool centerTorso = false;   // C: the torso swings back to the legs' heading at the twist rate
 	float setThrottle = -1.0f;  // >= 0: jump the throttle setting to this (numpad steps); negative = none
-	float turn = 0.0f;          // +1 turns left
+	float turn = 0.0f;          // +1 turns left (A). Keys steering: turns the legs. Mouse steering: leans the legs' heading off the aim
+	bool steerByMouse = false;  // Mouse steering: the legs turn toward the aim under throttle (see mouseSteerTurn)
 	float twistKey = 0.0f;      // keyboard twist (+1 left), for scripted runs
 	float mouseX = 0.0f;        // torso twist rate
 	float mouseY = 0.0f;        // aim pitch target (+1 = up)
@@ -109,6 +110,22 @@ inline void gaitFor(float setting, bool canRun, int& gesture, float& pct) {
 	gesture = kGestureStanding; pct = 0.0f;
 }
 
+// Mouse steering: the leg turn (degrees, + = left) this tick, from where the aim lies relative to the legs.
+// aimRelDeg is the aim's left offset from the legs' heading after this tick's twist input, NOT clamped to the torso's twist range.
+// Under throttle (forward or reverse) the legs turn toward the aim, plus a lean of kLeanDeg per unit of `lean` (A/D, released = no lean), capped at
+// the chassis turn rate, so they arrive exactly and never overshoot. Standing, the legs turn only by the part of the aim beyond the torso's twist
+// range, so small mouse moves never spin them and a look past the range turns the legs in place to let the aim keep following the mouse.
+inline constexpr float kLeanDeg = 45.0f;
+inline float mouseSteerTurn(float aimRelDeg, float torsoLimitDeg, float turnCapDeg, bool underThrottle, float lean) {
+	float want;
+	if (underThrottle) want = aimRelDeg + clampf(lean, -1.0f, 1.0f) * kLeanDeg;
+	else {
+		const float lim = std::max(torsoLimitDeg, 0.0f);
+		want = aimRelDeg - clampf(aimRelDeg, -lim, lim);
+	}
+	return clampf(want, -turnCapDeg, turnCapDeg);
+}
+
 // Advance one sim tick of dt seconds. The torso rides with the legs (the chase camera follows the torso, so A/D steer the view);
 // twist input moves it relative to the legs, clamped to the chassis limits.
 inline Output step(State& s, const Input& in, const Chassis& c, float dt) {
@@ -126,11 +143,12 @@ inline Output step(State& s, const Input& in, const Chassis& c, float dt) {
 	gaitFor(s.throttle, c.canRun, o.gesture, o.throttlePct);
 
 	const float turnCap = c.turnRateDegPerSec * (1.0f - 0.4f * clampf(s.throttle < 0.0f ? -s.throttle : s.throttle, 0.0f, 1.0f)) * dt;
-	o.rotate = clampf(in.turn, -1.0f, 1.0f) * turnCap;
 	// Turning while standing still is a pivot: the gait stays STANDING and the legs rotate in place.
 
 	float twist = clampf(in.twistKey + in.mouseX, -1.0f, 1.0f) * c.torsoYawRateDegPerSec * dt;
 	if (in.centerTorso) { const float maxStep = c.torsoYawRateDegPerSec * dt; twist = clampf(-s.torsoDeg, -maxStep, maxStep); }   // centring overrides twist input
+	if (in.steerByMouse) o.rotate = mouseSteerTurn(s.torsoDeg + twist, c.torsoYawLimitDeg, turnCap, s.throttle != 0.0f, in.turn);
+	else o.rotate = clampf(in.turn, -1.0f, 1.0f) * turnCap;
 	float target = s.torsoDeg + twist - o.rotate;          // the aim heading is the mouse's alone: the legs swing under the torso, so a leg turn is cancelled in the relative torso angle (until the twist limit drags the aim along)
 	target = clampf(target, -c.torsoYawLimitDeg, c.torsoYawLimitDeg);
 	o.rotateTorso = target - s.torsoDeg;

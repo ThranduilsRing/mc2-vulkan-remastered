@@ -1,3 +1,5 @@
+#include "veg_dumps.h"
+#include "../GameOS/gameos/gos_static_prop_registry.h"
 #include "steady_ticks.h"
 #include "save_archive.h"
 #include "save_sections.h"
@@ -860,6 +862,8 @@ void Mission::loadActivateAndFinalize() {
 	prewarmStaticPropLightBakes(*ObjectManager, eye);
 	ObjectManager->buildStaticShadowCasterSet(); // quickload cleared the static caster set in onMapLoad; rebuild it as mission_init_load does
 	GameAdapters::Vegetation::missionLoaded(land, GameMap);
+	// No bakeForestOcclusion here (mission_init_load.cpp runs it after the sun is set): the same [VEG_REG] stages as a fresh load, so the two diff.
+	GpuStaticPropRegistry::dumpVegReg("finalized"); GpuStaticPropRegistry::dumpVegReg("loaded"); mc2EmitTreeBoundsDump("loaded");
 	// Quickload resumes without Mission::start, which normally arms input and HUD layout.
 	MissionInterfaceManager::armHoverTarget();
 	gos_SetHudScaleActive(true);
