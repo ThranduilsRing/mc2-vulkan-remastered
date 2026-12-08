@@ -196,14 +196,17 @@ def variant_dir(base_spv, toggles, extra_patches, scratch):
 
 
 def gpu_env(gpu):
-    return {"xtx": "7900", "2070": "2070"}.get(gpu, gpu)
+    return {"xtx": "7900", "2070": "2070"}.get(gpu, gpu)   # MC2_VK_DEVICE name fragment (the toy has no run_smoke)
 
 
 # --- one run ---------------------------------------------------------------------------------------------------------------------------
 def run_toy(a, pose, toggles, scratch, tag):
     p = POSES[pose]
     spv, tenv, topts = variant_dir(Path(a.spv_dir), toggles, a.patch or [], scratch)
-    w, h = a.res
+    # Cost-equivalent size: the game's terrain pass costs ~1.6x the toy's per pixel at the same size (2070 SUPER, 1080p: detail_off -2.07 ms game vs
+    # -1.30 toy; hex_off -1.22 vs -0.81; the same ratio at three poses), so the toy draws TOY_PIXEL_SCALE x the pixels. docs/toy-scene-perf.md.
+    k = a.toy_pixel_scale ** 0.5
+    w, h = (int(round(v * k / 2)) * 2 for v in a.res)
     cx = round(MAP_HALF_VERTS + p["x"] / STEP)
     cy = round(MAP_HALF_VERTS - p["y"] / STEP)
     frames = 120 * (a.skip_windows + a.windows) + 2
@@ -249,7 +252,7 @@ def run_game(a, pose, toggles, scratch, tag):
     env.update(tenv)
     exe = Path(a.install) / "mc2.exe"
     cmd = [sys.executable, str(ROOT / "scripts" / "run_smoke.py"), "--mission", a.mission, "--duration", str(a.duration), "--keep-logs", "--exe", str(exe),
-           "--gpu", a.gpu, "--resolution", f"{w}x{h}"]
+           "--gpu", a.gpu]   # size: ambient MC2_WIDTH/HEIGHT (run_smoke keeps an explicit pair)
     t0 = time.time() - 1
     r = subprocess.run(cmd, env=env, cwd=ROOT, capture_output=True, text=True, errors="replace", timeout=a.timeout, **CHILD())
     wall = time.time() - t0
@@ -282,7 +285,8 @@ def main():
     ap.add_argument("--install", help="game install (target game)")
     ap.add_argument("--mission", default="mc2_01")
     ap.add_argument("--gpu", default="xtx", help="xtx | 2070 | a name fragment MC2_VK_DEVICE matches")
-    ap.add_argument("--res", default="1920x1080")
+    ap.add_argument("--res", default="1920x1080", help="the GAME size the numbers stand for (the toy draws --toy-pixel-scale x the pixels)")
+    ap.add_argument("--toy-pixel-scale", type=float, default=1.6, help="toy pixel count / game pixel count (calibration against the game's terrain cost)")
     ap.add_argument("--poses", default=DEFAULT_POSES)
     ap.add_argument("--windows", type=int, default=7, help="measured windows of 120 frames per run (the median is taken over these)")
     ap.add_argument("--skip-windows", type=int, default=3, help="warm-up windows dropped (the terrain colormap cook imports asynchronously)")
@@ -298,7 +302,7 @@ def main():
     ap.add_argument("--toy-args", nargs=argparse.REMAINDER, help="rest of the command line goes to the toy")
     ap.add_argument("--park-frame", type=int, default=60)
     ap.add_argument("--settle", type=int, default=200)
-    ap.add_argument("--duration", type=int, default=45, help="game seconds")
+    ap.add_argument("--duration", type=int, default=30, help="game seconds")
     ap.add_argument("--timeout", type=int, default=900)
     ap.add_argument("--out", help="JSON output path (default: stdout only)")
     ap.add_argument("--scratch", default=os.environ.get("MC2_LANE_SCRATCH", "G:/mc2-tmp/toy-measure"))
@@ -355,10 +359,11 @@ def watch(a):
     """Keep ONE toy open (hot reload) and print the pass numbers after every shader save: the 'edit a line, see the ms' loop."""
     p = POSES[a.poses.split(",")[0]]
     cx, cy = round(MAP_HALF_VERTS + p["x"] / STEP), round(MAP_HALF_VERTS - p["y"] / STEP)
-    w, h = a.res
-    cmd = [str(a.exe), "--headless", "--no-ui", "--frames", "1000000", "--res", f"{w}x{h}", "--hfov", str(a.hfov), "--patch", str(a.patch_side), "--crop", str(a.crop),
+    w, h = (int(round(v * a.toy_pixel_scale ** 0.5 / 2)) * 2 for v in a.res)
+    cmd = [str(a.exe), "--headless", "--no-ui", "--frames", "100000", "--res", f"{w}x{h}", "--hfov", str(a.hfov), "--patch", str(a.patch_side), "--crop", str(a.crop),
            "--center", f"{cx},{cy}", "--camera", f"{p['yaw']},{p['elev']},{p['dist']}", "--scene", a.scene, "--preset", a.preset, "--time", "0", "--watch-src", str(ROOT / "shaders" / "vulkan")]
     env = dict(os.environ, MC2_VULKAN_SPV_DIR=a.spv_dir, MC2_VK_DEVICE=gpu_env(a.gpu))
+    env["PATH"] = str(SDK) + os.pathsep + env.get("PATH", "")   # the toy's shader reload spawns glslangValidator / spirv-opt from PATH
     proc = subprocess.Popen(cmd, cwd=a.cwd, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace", **CHILD())
     print("[watch] toy running; edit shaders/vulkan/terrain_tier1.frag (or an include) and save; Ctrl+C to stop", flush=True)
     t_event, windows, last = None, [], {}

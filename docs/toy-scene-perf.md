@@ -1,0 +1,62 @@
+# Toy scene: GPU cost stand-in for the game
+
+WHAT: `tools/toy_scene/measure.py` runs the toy (or the game, off-screen, through `scripts/run_smoke.py`) at fixed poses and prints per-pass GPU milliseconds
+from the engine's `[VK_GPU_PASSES v1]` timestamp lines (median over 120-frame windows, with min/max/MAD). `tools/toy_scene/compare.py game.json toy.json`
+prints the per-toggle equivalence table. WHY: a perf lane can iterate on a terrain shader in seconds instead of a ~2 minute game run.
+
+```
+py -3 tools/toy_scene/measure.py --gpu 2070 --poses inland_low,inland_mid --toggle hex_off --toggle detail_off --out toy.json
+py -3 tools/toy_scene/measure.py --target game --install G:/mc2-installs/<lane> --gpu 2070 --poses inland_low --toggle hex_off --out game.json
+py -3 tools/toy_scene/measure.py --ab base hex_off --repeat 3         # A B A B A B, delta with noise bounds
+py -3 tools/toy_scene/measure.py --watch                              # one toy kept open: save a shader, the next window prints its ms
+```
+Toggles: shader text patches (`detail_off`, `hex_off`, `pom_off`, `albedo_only`, `shadows_off`; compiled with the build's glslang + spirv-opt flags into a
+private SPIR-V copy selected through `MC2_VULKAN_SPV_DIR`, the shipped shaders are never touched), options (`rt_sun_off`, `rt_tree_off`, `ground_ao_off`,
+`aniso0`, `water_refl_off`, `water_detail_off`, `post_off`) through `MC2_OPTIONS_OVERRIDE`, `opt:Key=Value`, `ENV:NAME=VALUE`. A game run needs
+`whose_mc2.py == 0` for the XTX; with the owner in a game use `--gpu 2070` for BOTH sides (the table below is all 2070 SUPER).
+
+## Calibration
+
+The toy draws 1.6x the game's pixel count (`--toy-pixel-scale 1.6`: a 1920x1080 game size runs the toy at 2432x1368). Without it the toy's terrain
+deltas are 0.60-0.66 of the game's at every pose (detail_off -1.30 vs -2.07 ms, hex_off -0.81 vs -1.22 at inland_low), with it they are 0.92-1.01. This is a
+cost scale, not a look match: the game view is a letterboxed band (the mission's cinematic bars) with forest and buildings, the toy a bare patch.
+
+## Equivalence (RTX 2070 SUPER, 1080p game size, terrain pass = `VKIsl.Terrain.Patches`, delta = toggle minus base, ms)
+
+| pose | toggle | game base | game delta | toy base | toy delta | toy/game | verdict |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| inland_low | hex_off | 3.905 | -1.220 | 2.399 | -1.228 | 1.01 | match |
+| inland_low | detail_off | 3.905 | -2.066 | 2.399 | -1.897 | 0.92 | match |
+| inland_mid | hex_off | 3.818 | -0.914 | 2.244 | -0.893 | 0.98 | match |
+| inland_mid | detail_off | 3.818 | -1.756 | 2.244 | -1.632 | 0.93 | match |
+| shore_low | detail_off | 3.855 | -1.978 | 2.376 | -1.871 | 0.95 | match |
+| inland_low | ground_ao_off (frame span) | 6.470 | -0.361 | 4.303 | -0.440 | 1.22 | outside 15% |
+| inland_mid | ground_ao_off (frame span) | 6.012 | -0.194 | 4.202 | -0.257 | 1.33 | outside 15% |
+| inland_low | rt_sun_off (terrain) | 3.905 | -1.241 | 2.399 | +0.049 | -0.04 | cannot match |
+| inland_low | shadows_off (terrain) | 3.905 | -1.663 | 2.399 | -0.043 | 0.03 | cannot match |
+| inland_low | post_off (frame span) | 6.470 | -0.991 | 4.303 | -0.384 | 0.39 | does not match |
+| shore_low | water_refl_off / water_detail_off | 5.902 | -0.233 / -0.127 | 4.274 | +0.013 / -0.003 | - | not measurable |
+
+Game run to run noise on the base pass: 3.905 vs 3.965 (1.5%). Raw JSON and the per-scope diff were kept under G:/mc2-proofs/toy-cost-1.
+
+## What does not match, and why
+
+- Terrain shadows and the RT sun (game: 1.66 ms of the terrain pass, 1.24 of it RT): the toy terrain runs with `shadows=0 shadowReady=0` (TERRAIN_LIGHT_DUMP).
+  The terrain shadow term needs the static shadow bake (`mc2_vk_shadow_island_bake_ready`) and the RT sun needs a static prop TLAS
+  (`rt::scene::sunShadowTlas`); both are fed from `GpuStaticPropRegistry` (registerRecipe/markVisible from the Tree/Bldg appearances), while the toy submits
+  props straight to the batcher (`live_no_blas=7`, `tlas_instances=0`). What it would take: register the toy's pine/tower recipes in the registry and
+  replace `submitCachedInstance` with the registry flush, scatter a forest of a few thousand tree instances (the ray-query cost scales with it), and let the
+  bake run behind the first frames. Until then do not use the toy for RT sun, tree shadow or any shadow-receiving change.
+- Ground AO: right order of magnitude, 22-33% high on the frame span (the game spreads part of it outside the terrain scope).
+- Post: SMAA1x matches (-0.24 vs -0.27 ms at 1080p) but the game's PostCAS/composite saving (about -0.7 ms, unscoped) is not reproduced.
+- Water: the shoreline pose has no water in the game view (water pass 0.01 ms), so no water toggle was measurable; no water numbers are claimed.
+- Props, mechs, VFX, fog: the toy has 7 props and 1 mech against hundreds in a mission; per-pass numbers for them are not comparable.
+- Frame span: the game's GPU span overlaps async work, so it moves less than the pass delta (detail_off: pass -2.07, span -1.57); judge by the pass scope.
+
+## Iteration time (measured on this box)
+
+- Shader hot reload (`measure.py --watch`, edit `terrain_tier1.frag`, save): change detected 0.7 s after the save, first window with the new number about 2 s.
+  Needs glslangValidator on the toy's PATH (measure.py adds the Vulkan SDK bin).
+- One toy run for a number (`measure.py`, 4 windows, no game): 9-17 s wall; a full toggle set of 8 runs is about 90 s.
+- Game run for the same number: 105-210 s each (E2E: deploy once, then one run per toggle).
+- Toy C++ edit (touch tools/toy_scene/main.cpp, `scripts/ninja_build.py mc2_toy_scene`): 47 s compile+link, then a 10-17 s run.
