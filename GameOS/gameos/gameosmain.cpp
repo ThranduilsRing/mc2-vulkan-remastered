@@ -1175,10 +1175,13 @@ int gameos_main(int argc, char** argv)
         }
         // Release copied containers and marker holders on Main before retiring
         // their CPU sequence and draining typed resource destruction.
-        if (earlyKick) mc2::overlap::assertSimQuiescent("snap.draws.release");   // audit: holder release runs with a tick in flight
-        snap.draws.reset();
-        RetireRenderSnapshot(packetSequence);
-        RenderCore::framePackets().retire(packetSequence);
+        // Early kick: the holders (waypoint marker appearances) and the retire run after the join below, never with a tick in flight.
+        const auto releaseFrameHolders = [&] {
+            snap.draws.reset();
+            RetireRenderSnapshot(packetSequence);
+            RenderCore::framePackets().retire(packetSequence);
+        };
+        if (!earlyKick) releaseFrameHolders();
 
         // Only the recorded native commands are independent of mutable simulation state.
         if (!earlyKick) mc2::overlap::beginFrameDraw();
@@ -1196,6 +1199,7 @@ int gameos_main(int argc, char** argv)
             mc2::overlap::waitWorker();
             mc2_hitch2::stats().simJoinNs.fetch_add(static_cast<uint64_t>(std::chrono::duration<double, std::nano>(std::chrono::steady_clock::now() - joinT0).count()), std::memory_order_relaxed);
         }
+        if (earlyKick) releaseFrameHolders();
         // Drain the graveyard only once the sim worker is joined: its commands destroy appearances and effects that
         // the worker may be referencing (AppearanceTypeList refcounts are not atomic).
         mc2::tick::retireRenderPacket(packetSequence);
