@@ -174,6 +174,9 @@ bool GameRulesDialog::init()
 	d->setDefsElementVisible("game.mcl_gamerules.text.description", true);
 	d->setDefsElementText( rowKey( "text", kDifficultySlot ), "AI DIFFICULTY" );	// a fixed label: refreshRows never writes this row
 	for ( const char* k : kAiKeys ) { d->setDefsElementVisible( aiKey( k ), false ); d->modsPanel.setDefsElementVisible( aiKey( k ), false ); }
+	// A hidden button still hit-tests: the mods column's copies of the AI boxes sit over its mod rows and forwarded their clicks to the rules
+	// column (a mod-row click switched AI BEHAVIOUR to TECHBRAIN and opened the level list). Nothing in refreshMods re-enables them.
+	for ( const char* k : kAiKeys ) d->modsPanel.setDefsElementDisabled( aiKey( k ), true );
 	s_instance = std::move( d );
 	return true;
 }
@@ -371,6 +374,7 @@ int GameRulesDialog::ModsPanel::handleMessage(unsigned long message, unsigned lo
 		owner->refreshMods();
 		return 0;
 	}
+	if (who >= kAiStock && who < kAiOption + mc2::rules::kTechBrainLevels) return 0;   // never an AI rule edit from the mods column
 	return owner->handleMessage(0, who);
 }
 
