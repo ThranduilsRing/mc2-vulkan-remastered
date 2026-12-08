@@ -1,5 +1,6 @@
 #include "ToySceneHost.h"
 #include "Gates/gate_cold.h"
+#include "Gates/render_options_publish.h"
 #include "gameos.hpp"
 #include "gos_render.h"
 #include "gos_host_vk.h"
@@ -87,11 +88,14 @@ struct StockArchives {
     ~StockArchives() { FastFileFini(); }
 };
 
-constexpr int kMaxSide = 17;   // storage bound; the live patch is gSide x gSide vertices of gStep world units
+constexpr int kMaxSide = 129;   // storage bound; the live patch is gSide x gSide vertices of gStep world units
+int gW = 1280, gH = 720;   // render size (--res WxH); the cost harness runs at 1920x1080 and 3840x2160
+float gHfov = 65.f;       // horizontal field of view in degrees (the game camera default, Wide preset; its vertical follows the aspect)
 int gSide = 9;
 float gStep = 128.f;
 float gHalf = (9 - 1) * 128.f * .5f;
 using PatchHeights = std::array<float, kMaxSide * kMaxSide>;
+int gCropMax = 512;   // largest burn-in crop side in texels (--crop N)
 int gCenterX = 72, gCenterY = 33;   // the mission vertex the patch is centred on (--center X,Y); the default is the shoreline spot
 int gMapSide = 0, gFirstX = 0, gFirstY = 0;   // the mission map's vertex side and the patch's first vertex
 bool loadTerrainPatch(PatchHeights& heights, float& heightDatum) {
@@ -197,13 +201,13 @@ struct PatchWater {
         fs.f2[0] = gos_GetWaterGlintGain();
         fs.f2[1] = gos_GetWaterReflStrength();
         fs.f2[3] = -1;
-        fs.f3[0] = 1280; fs.f3[1] = 720;
+        fs.f3[0] = float(gW); fs.f3[1] = float(gH);
         const float deep[] = {.03f, .13f, .20f}, shallow[] = {.22f, .45f, .38f};
         std::copy_n(deep, 3, fs.DEEP_COLOR);
         std::copy_n(shallow, 3, fs.SHALLOW_COLOR);
         fs.f7[0] = elevation;
         fs.f8[2] = gHalf;
-        return vk_water_detail::runPatch(1280, 720, recipes, vs, fs, inputs, lighting) != 0;
+        return vk_water_detail::runPatch(gW, gH, recipes, vs, fs, inputs, lighting) != 0;
     }
 };
 
@@ -310,7 +314,7 @@ std::vector<uint8_t> loadBurninCrop(int& side) {
     const int x0 = int(std::lround(gFirstX * perVertex)), y0 = int(std::lround(gFirstY * perVertex));
     const int span = int(std::lround((gSide - 1) * perVertex));
     std::printf("toy_scene burnin_crop w=%d x0=%d y0=%d span=%d\n", w, x0, y0, span);
-    side = std::min(512, span);
+    side = std::min(gCropMax, span);
     std::vector<uint8_t> rgba(size_t(side) * side * 4);
     for (int j = 0; j < side; ++j) for (int i = 0; i < side; ++i) {
         const int sx = std::clamp(x0 + int((i + .5) * span / side), 0, w - 1), sy = std::clamp(y0 + int((j + .5) * span / side), 0, h - 1);
@@ -614,6 +618,7 @@ struct Options {
     bool noEye = false;       // bisect: leave the mission camera global null (as the first toy did)
     int debugView = -2;     // terrain debug view (gos_SetTerrainDebugMode: 2 raw colormap, 4 material weights, 10 height normal); -2 = leave
     int mechMode = 2;       // 0 stand, 1 walk in place, 2 walk the loop around the pole lamp (night-lamp scene)
+    std::string watchSrc;   // --watch-src DIR: hot-reload the terrain and water shaders whenever a GLSL file under DIR changes (the iteration loop)
     std::string reload;   // shader group to recompile after the scene is up
     int reloadAt = 20;
 };
@@ -664,6 +669,10 @@ bool parseArgs(int argc, char** argv, Options& o) {
             std::string v; if (!value(v)) return false;
             if (std::sscanf(v.c_str(), "%d,%d", &gCenterX, &gCenterY) != 2) return false;
         }
+        else if (a == "--res") { std::string v; if (!value(v) || std::sscanf(v.c_str(), "%dx%d", &gW, &gH) != 2 || gW < 64 || gH < 64 || gW > 8192 || gH > 8192) return false; }
+        else if (a == "--hfov") { std::string v; if (!value(v)) return false; gHfov = std::strtof(v.c_str(), nullptr); if (!(gHfov > 5.f && gHfov < 150.f)) return false; }
+        else if (a == "--patch") { int n = 0; if (!number(n, 3, kMaxSide)) return false; gSide = n; gHalf = (gSide - 1) * gStep * .5f; }
+        else if (a == "--crop") { if (!number(gCropMax, 64, 4096)) return false; }
         else if (a == "--fog-extent") { std::string v; if (!value(v)) return false; o.fogExtent = std::strtof(v.c_str(), nullptr); }
         else if (a == "--debug-view") { std::string v; if (!value(v)) return false; o.debugView = int(std::strtol(v.c_str(), nullptr, 10)); }
         else if (a == "--preset") { if (!value(o.preset) || !toy_scene::findPreset(o.preset)) return false; o.presetGiven = true; }
@@ -672,6 +681,8 @@ bool parseArgs(int argc, char** argv, Options& o) {
         else if (a == "--no-ui") o.ui = false;
         else if (a == "--tune") o.tune = true;
         else if (a == "--reload") { if (!value(o.reload)) return false; o.tune = true; }
+        else if (a == "--watch") { o.watchSrc = "shaders/vulkan"; o.tune = true; }
+        else if (a == "--watch-src") { if (!value(o.watchSrc)) return false; o.tune = true; }
         else if (a == "--reload-at") { if (!number(o.reloadAt, 1, 100000)) return false; }
         else return false;
     }
@@ -694,7 +705,7 @@ bool parseArgs(int argc, char** argv, Options& o) {
 }
 
 int main(int argc, char** argv) {
-    std::setvbuf(stdout, nullptr, _IOLBF, 0);   // a crash must not eat the diagnostics
+    std::setvbuf(stdout, nullptr, _IONBF, 0);   // a crash must not eat the diagnostics
     const auto start = std::chrono::steady_clock::now();
     Options options;
     if (!parseArgs(argc, argv, options)) {
@@ -732,12 +743,14 @@ int main(int argc, char** argv) {
         if (options.sequence <= 0) dumpFrame.emplace(captureFrame.c_str());   // a sequence takes every frame: the dump is rewritten each present
     }
     if (!SDL_Init(SDL_INIT_VIDEO)) return 1;
-    Environment.screenWidth = 1280; Environment.screenHeight = 720;
-    Environment.drawableWidth = 1280; Environment.drawableHeight = 720;
-    auto window = graphics::create_window("MC2 Toy Scene", 1280, 720, true);
+    for (const auto& r : mc2::options::publishFromInstall())   // options.cfg + MC2_OPTIONS_OVERRIDE, as the game publishes them before its renderer exists
+        std::fprintf(stderr, "toy_scene options rejected key=%.*s\n", int(r.key.size()), r.key.data());
+    Environment.screenWidth = gW; Environment.screenHeight = gH;
+    Environment.drawableWidth = gW; Environment.drawableHeight = gH;
+    auto window = graphics::create_window("MC2 Toy Scene", gW, gH, true);
     if (!window) { SDL_Quit(); return 1; }
-    initVulkanBackend(window, 1280, 720);
-    gos_CreateRenderer(window, 1280, 720);
+    initVulkanBackend(window, gW, gH);
+    gos_CreateRenderer(window, gW, gH);
     GuiRuntime::Init();
     auto& context = mc2vk::getOrCreateEngineVulkanContext();
     auto& present = mc2vk::getOrCreateEnginePresentVk();
@@ -749,9 +762,9 @@ int main(int argc, char** argv) {
     const auto* sceneInfo = toy_scene::findScene(options.scene);
     const auto sceneKind = sceneInfo->kind;
     const bool synthetic = sceneKind != toy_scene::SceneKind::Patch;
-    PatchHeights heights{};
+    static PatchHeights heights{};   // static: a 129 x 129 patch does not fit comfortably on the stack
     float heightDatum = 0;
-    PatchWater water;
+    static PatchWater water;
     bool stockTerrain = false;
     if (!synthetic) {
         stockTerrain = loadTerrainPatch(heights, heightDatum);
@@ -1012,6 +1025,41 @@ int main(int argc, char** argv) {
             std::printf("toy_scene reload group=%s requested=%d\n", options.reload.c_str(), TuneMode::requestReload(options.reload) ? 1 : 0);
         if (!options.reload.empty() && g_mc2RenderFrame > static_cast<uint32_t>(options.reloadAt) && g_mc2RenderFrame % 30 == 0)
             std::printf("toy_scene reload status=%s swap=%s\n", TuneMode::reloadStatus().c_str(), mc2vk::infra::moduleReloadStatus().c_str());
+        if (!options.watchSrc.empty() && g_mc2RenderFrame % 15 == 0) {   // iteration loop: save a shader, the next window prints its GPU ms
+            static long long seen = 0, requestedFor = 0;
+            static bool primed = false;
+            static std::chrono::steady_clock::time_point changedAt;
+            static std::string statusBefore;
+            long long newest = 0;
+            std::error_code ec;
+            for (const auto& root : {std::filesystem::path(options.watchSrc), std::filesystem::path(options.watchSrc) / "include",
+                                     std::filesystem::path(options.watchSrc) / ".." / "include"})
+                for (std::filesystem::directory_iterator it(root, ec), end; !ec && it != end; it.increment(ec)) {
+                    const auto ext = it->path().extension().string();
+                    if (ext != ".frag" && ext != ".vert" && ext != ".glsl" && ext != ".hglsl") continue;
+                    const auto t = std::filesystem::last_write_time(it->path(), ec);
+                    if (!ec) newest = std::max<long long>(newest, t.time_since_epoch().count());
+                }
+            if (!primed) { primed = true; seen = newest; TuneMode::setSourceDir(options.watchSrc); }
+            else if (newest != seen && newest != requestedFor) {
+                const bool terrain = TuneMode::requestReload("Terrain");
+                if (terrain) {
+                    statusBefore = TuneMode::reloadStatus();
+                    requestedFor = newest; changedAt = std::chrono::steady_clock::now();
+                    std::printf("toy_scene watch change_detected frame=%u terrain_reload_requested=1\n", g_mc2RenderFrame);
+                }
+            }
+            static bool announced = true;
+            if (requestedFor != 0 && requestedFor != seen) { announced = false; seen = requestedFor; }
+            if (!announced) {
+                const std::string status = TuneMode::reloadStatus();
+                if (status != statusBefore && status.find("compiling...") == std::string::npos) {
+                    std::printf("toy_scene watch compile_done_ms=%.0f status=%s\n",
+                                std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - changedAt).count(), status.c_str());
+                    announced = true;
+                }
+            }
+        }
         if (rebuild) {
             context.waitIdle("toy material update");
             batcher.onMapUnload();
@@ -1073,7 +1121,7 @@ int main(int argc, char** argv) {
         mc2ToRender(eye, glm::vec3(view.eye[0], view.eye[1], view.eye[2]));
         mc2ToRender(target, glm::vec3(camera.target[0], camera.target[1], camera.target[2]));
         mc2ToRender(up, glm::vec3(view.up[0], view.up[1], view.up[2]));
-        const auto projection = glm::perspectiveRH_ZO(glm::radians(45.0f), 1280.f / 720.f, 5000.f, 1.f);
+        const auto projection = glm::perspectiveRH_ZO(2.f * std::atan(std::tan(glm::radians(gHfov) * .5f) * float(gH) / float(gW)), float(gW) / float(gH), 5000.f, 1.f);
         const auto vp = projection * glm::lookAtRH(eye, target, up);
         // worldToClipGL consumes MC2 (z-up) world positions in every pass; shapes carry render-space transforms and the shaders convert.
         const glm::mat4 mc2ToRenderMatrix(glm::vec4(-1, 0, 0, 0), glm::vec4(0, 0, 1, 0), glm::vec4(0, 1, 0, 0), glm::vec4(0, 0, 0, 1));
@@ -1087,8 +1135,8 @@ int main(int argc, char** argv) {
             RenderCore::ViewPacket packet;
             packet.id = RenderCore::kMainSceneViewId;
             packet.frame = g_mc2RenderFrame;
-            packet.viewport[2] = 1280;
-            packet.viewport[3] = 720;
+            packet.viewport[2] = float(gW);
+            packet.viewport[3] = float(gH);
             std::memcpy(packet.uniforms.worldToClipGL, &vpMc2, sizeof(vpMc2));
             packet.uniforms.cameraWorldPos[0] = view.eye[0];
             packet.uniforms.cameraWorldPos[1] = view.eye[1];
@@ -1193,10 +1241,10 @@ int main(int argc, char** argv) {
                         terrain.shorelineOn ? 1 : 0, terrain.shorelineWaterElev, terrain.shorelineTime, terrain.shorelineStrength,
                         terrain.shorelineFoamStrength, terrain.shorelineWetRun, terrain.shorelineFoamRun, terrain.shorelineEdgeJitter);
         if (options.debugView != -2) gos_SetTerrainDebugMode(float(options.debugView));
-        if (!mc2_vk_terrain_island_run_feed(1280, 720, &terrain)) { std::fprintf(stderr, "toy_scene FAIL: %s (frame %u)\n", "if (!mc2_vk_terrain_island_run_feed(1280, 720, &terrain)", g_mc2RenderFrame); ok = false; break; }
+        if (!mc2_vk_terrain_island_run_feed(gW, gH, &terrain)) { std::fprintf(stderr, "toy_scene FAIL: %s (frame %u)\n", "if (!mc2_vk_terrain_island_run_feed(gW, gH, &terrain)", g_mc2RenderFrame); ok = false; break; }
         post->markTerrainDrawn();
-        if (!mc2_vk_color_prop_island_run(1280, 720)) { std::fprintf(stderr, "toy_scene FAIL: %s (frame %u)\n", "if (!mc2_vk_color_prop_island_run(1280, 720)", g_mc2RenderFrame); ok = false; break; }
-        if (mechSubmitted && !mc2_vk_mech_island_run(1280, 720)) { std::fprintf(stderr, "toy_scene FAIL: %s (frame %u)\n", "if (mechSubmitted && !mc2_vk_mech_island_run(1280, 720)", g_mc2RenderFrame); ok = false; break; }
+        if (!mc2_vk_color_prop_island_run(gW, gH)) { std::fprintf(stderr, "toy_scene FAIL: %s (frame %u)\n", "if (!mc2_vk_color_prop_island_run(gW, gH)", g_mc2RenderFrame); ok = false; break; }
+        if (mechSubmitted && !mc2_vk_mech_island_run(gW, gH)) { std::fprintf(stderr, "toy_scene FAIL: %s (frame %u)\n", "if (mechSubmitted && !mc2_vk_mech_island_run(gW, gH)", g_mc2RenderFrame); ok = false; break; }
         if (!water.recipes.empty() && !water.draw(vpMc2, glm::vec3(view.eye[0], view.eye[1], view.eye[2]), lightDir, waterClock)) {
             std::fprintf(stderr, "toy_scene water pass failed\n");
             ok = false;
@@ -1212,7 +1260,7 @@ int main(int argc, char** argv) {
         post->endScene();
         GuiRuntime::Render();
         present.setCaptureFrame(g_mc2RenderFrame, 0);
-        if (!present.presentFrame(1280, 720, screenshot != nullptr)) { std::fprintf(stderr, "toy_scene FAIL: %s (frame %u)\n", "if (!present.presentFrame(1280, 720, screenshot != nullptr)", g_mc2RenderFrame); ok = false; break; }
+        if (!present.presentFrame(gW, gH, screenshot != nullptr)) { std::fprintf(stderr, "toy_scene FAIL: %s (frame %u)\n", "if (!present.presentFrame(gW, gH, screenshot != nullptr)", g_mc2RenderFrame); ok = false; break; }
         if (options.sequence > 0 && !options.capture.empty() && g_mc2RenderFrame >= unsigned(options.captureAt) &&
             g_mc2RenderFrame < unsigned(options.captureAt + options.sequence)) {
             const int k = int(g_mc2RenderFrame) - options.captureAt;
