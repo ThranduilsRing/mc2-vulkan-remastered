@@ -2300,6 +2300,7 @@ TEST_CASE("advanced graphics options ship at best look and round-trip through op
 }
 
 TEST_CASE("AnimatedMenuPlanet ships ON, reads FALSE, and a bad value falls back to ON") {
+    namespace mo = mc2::options;
     CHECK(mo::RenderOptions{}.animatedMenuPlanet);
     const auto& option = *mo::find("AnimatedMenuPlanet");
     mo::RenderOptions loaded;
