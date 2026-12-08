@@ -77,3 +77,10 @@ def test_single_pose_capture_is_compared(tmp_path):
     rows = ab.compare(tmp_path / "a", tmp_path / "b", tmp_path / "cmp", [])
     assert len(rows) == 1
     assert not ab.compare.problems
+
+
+def test_capture_batch_log_dirs_are_not_bookmarks(tmp_path):
+    for side in ("a", "b"):
+        (tmp_path / side / "mc2_01_batch").mkdir(parents=True)   # capture.py's per-mission log dir: no pngs
+        (tmp_path / side / "mc2_01_saved_205644").mkdir()
+    assert ab.discover_bookmarks(tmp_path / "a", tmp_path / "b") == ["mc2_01_saved_205644"]

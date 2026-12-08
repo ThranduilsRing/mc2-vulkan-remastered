@@ -705,7 +705,7 @@ def discover_bookmarks(a_dir: Path, b_dir: Path) -> list:
     names = set()
     for d in (a_dir, b_dir):
         if d.is_dir():
-            names |= {p.name for p in d.iterdir() if p.is_dir() and not p.name.startswith("_")}
+            names |= {p.name for p in d.iterdir() if p.is_dir() and not p.name.startswith("_") and not p.name.endswith("_batch")}   # <mission>_batch = capture.py's own log dir, not a bookmark
     return sorted(names)
 
 
