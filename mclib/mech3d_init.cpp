@@ -8,6 +8,7 @@
 // Declared in the class headers; shared names in mech3d_internal.h.
 #include <cmath>  // before any other include: which sqrt/pow overload a call binds must not depend on include order
 #include "texture_assets.h"
+#include "mech_texname_derive.h"
 #include "mech3d_internal.h"
 #include "texture_probe_memo.h"
 #include "appearance_rng.h"
@@ -20,6 +21,8 @@
 // in a slim deploy (route-2 in txmmgr.cpp will decode the .ktx2 instead).
 static bool textureOrKtxSidecarExists(mc2::czstring tgaPath)
 {
+	if (mech_texname::isSolidColourName(tgaPath))   // synthetic glTF baseColorFactor texture: no file
+		return true;
 	if (fileExists(tgaPath))
 		return true;
 	const bool ktxPrimary = (1 != 0);   // default mode 1

@@ -97,3 +97,30 @@ TEST_CASE("mech texture names consume bounded views") {
     CHECK(mech_texname::deriveName(path, false) == "body.tga");
     CHECK(mech_texname::deriveName(std::string_view{}, false).empty());
 }
+
+namespace {
+TEST_CASE("glTF baseColorFactor of an untextured material becomes a synthetic solid-colour texture name") {
+    namespace mt = mech_texname;
+    // White factor (the glTF default, and every stock imported material): no name, so the stock NULLTXM path is untouched.
+    CHECK(mt::solidColourName(1, 1, 1, 1).empty());
+    // The Box Walker orange (linear 1.0, 0.214, 0.0): factor -> sRGB bytes -> name -> same bytes back.
+    const auto orange = mt::solidColourName(1.0f, 0.2140f, 0.0f, 1.0f);
+    CHECK(orange == "_basecolor_ff8000ff.tga");
+    unsigned char rgba[4]{};
+    REQUIRE(mt::parseSolidColourName("data/tgl/128/_basecolor_ff8000ff.tga", rgba));
+    CHECK(rgba[0] == 0xff); CHECK(rgba[1] == 0x80); CHECK(rgba[2] == 0x00); CHECK(rgba[3] == 0xff);
+    CHECK(mt::isSolidColourName("C:\mods\x\_BASECOLOR_FF8000FF.tga") == false);   // prefix is lower case by construction
+    CHECK(mt::isSolidColourName("C:\mods\x\_basecolor_FF8000FF.tga"));            // hex digits are case-insensitive
+    // Linear -> sRGB: 0.5 linear is 188 sRGB; clamps; alpha is linear.
+    CHECK(mt::linearToSrgb8(0.5f) == 188);
+    CHECK(mt::linearToSrgb8(-1.0f) == 0);
+    CHECK(mt::linearToSrgb8(7.0f) == 255);
+    CHECK(mt::solidColourName(0, 0, 0, 0.5f) == "_basecolor_00000080.tga");
+    // Real texture names are never mistaken for synthetic ones.
+    CHECK_FALSE(mt::isSolidColourName("a_oak1.tga"));
+    CHECK_FALSE(mt::isSolidColourName("_basecolor_zz.tga"));
+    CHECK_FALSE(mt::isSolidColourName("_basecolor_ff80.tga"));
+    CHECK_FALSE(mt::isSolidColourName("NULLTXM"));
+    CHECK_FALSE(mt::isSolidColourName(""));
+}
+}
