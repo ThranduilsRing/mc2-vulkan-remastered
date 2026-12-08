@@ -115,6 +115,130 @@ game_not_run() {
 }
 '''
 
+GPU_LOCK_LIB = r'''
+# ---- GPU lock library (owner 2026-12-08): a GPU lock covers exactly ONE game launch --------------------------------------------
+# take_lock before the launch, drop_lock the moment it ends, take_lock again for the next one. Builds, unit rows, compares, table maths and
+# waiting hold nothing. gl_run caps one hold (MC2_BOX_HOLD_CAP_S, default 900 s): at the cap the game is killed and GPU_HOLD_CAP is logged.
+# Slots: K flock files gpu<g>.s<k> (a counting semaphore); an exclusive launch (EXCL=1: gate and perf rows) holds the legacy file gpu<g> plus every slot.
+# Fairness: flock is not FIFO, so a waiter writes a ticket in locks/queue (name = nanosecond clock, content = kind and candidate GPUs, mtime = last poll)
+# and never takes a GPU that an OLDER live ticket may still take. A lane that releases and re-queues therefore goes behind everyone already waiting,
+# and a waiter cannot be starved by a lane that keeps re-taking. An exclusive ticket blocks younger ones only after it has waited GL_EXCL_PATIENCE_S.
+GL_LOCKS=${GL_LOCKS:-/workspace/locks}
+GL_CAP=${MC2_BOX_HOLD_CAP_S:-900}
+GL_EXCL_PATIENCE_S=${MC2_BOX_EXCL_PATIENCE_S:-60}
+GL_POLL=${MC2_BOX_LOCK_POLL:-1}
+QTK=""; GL_LABEL=""; GL_CAPPED=""; GL_T0=0; GL_E0=0; EXCL=${EXCL:-}; GL_ROWCAP=${GL_ROWCAP:-}; GL_BLK=" "
+lk_try() {   # lk_try <fd> <file>: open the file on that fd and take it exclusively without waiting; the fd stays open only on success
+  eval "exec $1>>\"$2\""; flock -n "$1" || { eval "exec $1>&-"; return 1; }
+}
+lk_free() { local f; for f in "$@"; do eval "exec $f>&-"; done; }
+release_slots() { lk_free 9 11 12 13 14 15; }
+gl_setup() {   # once: which GPUs exist, the slot count, whether this invocation is exclusive
+  [ -n "${GL_SETUP_DONE:-}" ] && return 0
+  CAP0=${5:-0}
+  AVAILABLE=$(nvidia-smi -L | sed -n 's/^GPU \([0-9][0-9]*\):.*/\1/p' | tr '\n' ' ')
+  [ -n "$AVAILABLE" ] || { echo "[box_run] no GPUs discovered"; exit 77; }
+  KS=${MC2_BOX_GPU_SLOTS:-${GPU_SLOTS:-3}}   # game slots per GPU (cores.env GPU_SLOTS; env MC2_BOX_GPU_SLOTS overrides)
+  case $KS in ''|*[!0-9]*|0) KS=1;; esac
+  [ "$KS" -gt 5 ] && KS=5   # exclusive launches keep slots on fds 11-15
+  GL_SETUP_DONE=1
+}
+gl_blocked() {   # GL_BLK = the GPUs an older live waiter may still take (this lane yields them); also drops dead tickets
+  GL_BLK=" "; local f n now mt kind cands age mine=${QTK##*/}
+  now=$(date +%s)
+  for f in $(ls "$GL_LOCKS/queue" 2>/dev/null | sort); do
+    [ -n "$mine" ] && [ "$f" = "$mine" ] && break          # names sort by time: everything after my own ticket is younger
+    mt=$(stat -c %Y "$GL_LOCKS/queue/$f" 2>/dev/null) || continue
+    [ $((now - mt)) -gt 20 ] && { rm -f "$GL_LOCKS/queue/$f"; continue; }   # a waiter touches its ticket every poll: a quiet one is dead
+    read -r kind cands < "$GL_LOCKS/queue/$f" 2>/dev/null || continue
+    if [ "$kind" = X ]; then age=$((now - ${f%%-*} / 1000000000)); [ "$age" -lt "$GL_EXCL_PATIENCE_S" ] && continue; fi
+    GL_BLK="$GL_BLK$cands "
+  done
+}
+try_slot() {   # first free (gpu, slot) among the candidates this lane may take now: fd 9 keeps the winner's flock; an exclusive launch holds gpu<c> on fd 9 and every slot on fds 11.., all or nothing
+  local c k ok
+  for c in $cand; do
+    case "$GL_BLK" in *" $c "*) continue;; esac   # an older waiter goes first on this GPU
+    if [ -n "$EXCL" ]; then
+      lk_try 9 "$GL_LOCKS/gpu$c" || continue
+      ok=1; for k in $(seq 0 $((KS-1))); do lk_try $((11+k)) "$GL_LOCKS/gpu$c.s$k" || { ok=""; break; }; done
+      [ -n "$ok" ] && { GOT=$c; SLOT=all; SB=gpu$c; return 0; }
+      release_slots; continue
+    fi
+    for k in $(seq 0 $((KS-1))); do lk_try 9 "$GL_LOCKS/gpu$c.s$k" && { GOT=$c; SLOT=$k; SB=gpu$c.s$k; return 0; }; done
+  done; return 1
+}
+take_lock() {   # the GPU lock for ONE game launch (no-op when this shell already holds one). Re-taking prefers the GPU used last (A/B arms), MC2_GPU_STRICT insists on it.
+  gl_setup
+  [ -n "$GOT" ] && return 0
+  if [ "$GPU" != auto ]; then
+    case " $AVAILABLE " in *" $GPU "*) ;; *) echo "[box_run] GPU $GPU does not exist ($AVAILABLE)"; exit 77;; esac
+  fi
+  LW0=$SECONDS   # the 30 min wait is measured from here
+  local o kind=S
+  if [ "$GPU" = auto ]; then cand="$AVAILABLE"
+    if [ "$CAP0" = 1 ]; then
+      case " $AVAILABLE " in *" 0 "*) cand=0;; *) echo "[box_run] capture GPU 0 does not exist"; exit 77;; esac
+    fi
+  elif [ "${MC2_GPU_STRICT:-0}" = 1 ]; then cand=$GPU
+  else cand=$GPU; for o in $AVAILABLE; do [ "$o" = "$GPU" ] && continue; [ "$CAP0" = 1 ] && [ "$o" != 0 ] && continue; cand="$cand $o"; done; fi
+  [ -n "$EXCL" ] && kind=X
+  QTK=""; gl_blocked; try_slot
+  if [ -z "$GOT" ]; then
+    local g=${cand%% *}; WANTF=$GL_LOCKS/gpu$g.want
+    echo "[box_run] all of ($cand) busy; waiting on GPU $g (up to 30 min)"
+    mkdir -p "$GL_LOCKS/queue"; QTK=$GL_LOCKS/queue/$(date +%s%N)-$BR-$$; echo "$kind $cand" > "$QTK"
+    while [ -z "$GOT" ]; do   # retry every candidate each second behind the older tickets
+      touch "$WANTF" "$LWANT" "$QTK"
+      gl_blocked; try_slot && break
+      [ $((SECONDS - LW0)) -gt 1800 ] && { echo "[box_run] LOCK_TIMEOUT: gave up waiting for a GPU"; printf "gpu-lock\t76\n" >> "$OUT/rows.tsv"; exit 76; }
+      timeout "$GL_POLL" tail -f /dev/null
+    done
+    rm -f "$QTK"; QTK=""
+  fi
+  [ -n "$WANTF" ] && rm -f "$WANTF" "$LWANT"; WANTF=""
+  [ "$GPU" != auto ] && [ "$GPU" != "$GOT" ] && [ "${MC2_GPU_STRICT:-0}" = 1 ] && { echo "[box_run] GPU_MISMATCH: asked for GPU $GPU, locked $GOT"; exit 77; }
+  GPU=$GOT; GL_T0=$SECONDS; GL_E0=$(date +%s); GL_CAPPED=""
+  echo "$$ $BR $SHA $(date -Is)" > "$GL_LOCKS/$SB.owner"
+  echo "[box_run] gpu=$GPU slot=$SLOT locked lock_wait_secs=$((SECONDS - LW0)) cap_secs=$GL_CAP${GL_LABEL:+ launch=$GL_LABEL}"
+  local N=$GPU bus uuid cv CPUS r c SLOTN
+  bus=$(nvidia-smi --query-gpu=pci.bus_id --format=csv,noheader -i "$N"); bus=${bus: -12}
+  uuid=$(nvidia-smi --query-gpu=uuid --format=csv,noheader -i "$N")
+  [[ $uuid =~ ^GPU-[0-9a-fA-F-]{36}$ ]] || { echo "[box_run] cannot resolve UUID for GPU $N"; exit 77; }
+  export DRI_PRIME="pci-$(echo "$bus" | tr ':.' '__')" MESA_VK_DEVICE_SELECT_FORCE_DEFAULT_DEVICE=1
+  export MC2_VK_DEVICE="NVIDIA@${uuid#GPU-}" SDL_VIDEODRIVER=x11 SDL_AUDIODRIVER=dummy OMP_NUM_THREADS=1 MC2_LOG=1 TMPDIR=$L/tmp
+  mkdir -p $TMPDIR; cv=GPU${N}_CPUS; CPUS=${!cv:-"$((4*N))-$((4*N+3))"}   # cores.env GPU<n>_CPUS, else 4 per GPU
+  CORES=(); for r in ${CPUS//,/ }; do for c in $(seq "${r%-*}" "${r#*-}"); do CORES+=("$c"); done; done
+  SLOTN=${SLOT:-0}; if [ "$SLOTN" = all ]; then SLOTN=0; fi   # an exclusive (gate) run holds every slot: SLOT=all is not a number
+  CORE=${CORES[$(( SLOTN % ${#CORES[@]} ))]}   # one core per actual game run: the slot index picks it from this GPU's cores (owner 2026-11-10)
+}
+drop_lock() {   # give the GPU back the moment the launch ends; the next launch queues again
+  [ -n "$GOT" ] || return 0
+  local held=$((SECONDS - GL_T0))
+  echo "[box_run] gpu=$GOT slot=${SLOT:-?} released hold_secs=$held${GL_LABEL:+ launch=$GL_LABEL}"
+  printf '%s\t%s\t%s\t%s\t%s\t%s\n' "${GL_LABEL:--}" "$GOT" "${SLOT:-?}" "$GL_E0" "$(date +%s)" "$held" >> "${GL_HOLDLOG:-$OUT/gpu_holds.tsv}"   # label, gpu, slot, taken (epoch), released (epoch), hold seconds
+  [ -n "$GL_CAPPED" ] && echo "[box_run] GPU_HOLD_CAP: launch '${GL_LABEL:-?}' was KILLED at the ${GL_ROWCAP:-$GL_CAP}s hold cap on GPU $GOT (lane $BR); a hold covers one game run, so this is a hung run or a launch that must be split (MC2_BOX_HOLD_CAP_S raises the cap)"
+  GL_CAPPED=""
+  rm -f "$GL_LOCKS/$SB.owner" "$GL_LOCKS/$SB.row"
+  release_slots; GOT=""; SB=""; SLOT=""
+}
+gl_run() {   # gl_run <command...>: ONE game launch. Holds the lock for this command only (takes it if the caller has not), kills the game at the hold cap
+  local own="" rc t0 cap=${GL_ROWCAP:-$GL_CAP}
+  [ -z "$GOT" ] && { take_lock; own=1; }
+  [ -n "$SB" ] && echo "${GL_LABEL:-launch}" > "$GL_LOCKS/$SB.row"   # STATUS.json shows the row the GPU is on
+  gl_prefix
+  t0=$SECONDS
+  timeout -k 30 "$cap" "${GLP[@]}" "$@" 9>&- 11>&- 12>&- 13>&- 14>&- 15>&- 8>&-; rc=$?   # fds 9 and 11-15 (the GPU lock) and 8 (the lane lock) are not inherited by the game
+  if [ $((SECONDS - t0)) -ge $((cap - 1)) ] && [ "$rc" != 0 ]; then
+    GL_CAPPED=1
+    echo "[box_run] GPU_HOLD_CAP: GPU ${GOT:-?} slot ${SLOT:-?} reached the ${cap}s hold cap in launch '${GL_LABEL:-?}': the game was KILLED (rc $rc)"
+  fi
+  [ -n "$own" ] && drop_lock
+  return $rc
+}
+'''
+
+
 BUILD_SEM = r'''
 BQ=${MC2_BOX_BUILDQ:-/workspace/locks/build.queue}; TK=""
 bq_ncpu() { local n=0 r a b; for r in ${1//,/ }; do a=${r%-*}; b=${r#*-}; n=$((n + b - a + 1)); done; echo "$n"; }   # "8-35" -> 28, "0-3,8" -> 5
@@ -286,7 +410,7 @@ T0=$(date +%s); tick() { echo "[box_run] stage=$1 secs=$(( $(date +%s) - T0 )) t
 #@@END_LANE_FLOOR@@
 mkdir -p /workspace/locks $L $OUT
 export I OUT S   # free-text rows (sh:/cpu:/gpu:) run in a child bash and use $I (the install) and $OUT (this run's report dir): unexported they were empty and `cd $I` went home
-GOT=""; SB=""; WANTF=""; LWANT=/workspace/locks/$BR.want; trap '[ -n "${TK:-}" ] && rm -f "$TK"; rm -f "$LWANT"; [ -n "$WANTF" ] && rm -f "$WANTF"; [ -n "$SB" ] && rm -f /workspace/locks/$SB.owner /workspace/locks/$SB.row' EXIT   # a dead run must not leave a stale owner file
+GOT=""; SB=""; WANTF=""; LWANT=/workspace/locks/$BR.want; trap '[ -n "${TK:-}" ] && rm -f "$TK"; [ -n "${QTK:-}" ] && rm -f "$QTK"; rm -f "$LWANT"; [ -n "$WANTF" ] && rm -f "$WANTF"; [ -n "$SB" ] && rm -f /workspace/locks/$SB.owner /workspace/locks/$SB.row' EXIT   # a dead run must not leave a stale owner file
 exec 8>$L/.lane.lock; flock 8   # one run per lane at a time: src, install and out are shared (fd 8 is not passed on to rows)
 find $L/out -mindepth 1 -maxdepth 1 -type d -mmin +${MC2_BOX_OUT_KEEP_MIN:-720} -not -path "$(dirname $OUT)" -not -path "$OUT" -exec rm -rf {} + 2>/dev/null   # this lane's report dirs older than 12 h (copied back to the PC already)
 #@@DISK_GUARD@@
@@ -409,65 +533,12 @@ tick install
 export INSTALL=$I OUT
 export TMPDIR=$L/tmp; mkdir -p $TMPDIR
 grc() { nice -n 19 taskset -c "$BCPUS" "$@" 8>&-; }   # CPU rows (build, unit, cpu:, sh:): BUILD_CPUS, no GPU lock
-take_lock() {   # taken lazily, just before the first row that runs the game
-CAP0=${5:-0}; LW0=$SECONDS   # the 30 min wait is measured from here (the build already ran)
-AVAILABLE=$(nvidia-smi -L | sed -n 's/^GPU \([0-9][0-9]*\):.*/\1/p' | tr '\n' ' ')
-[ -n "$AVAILABLE" ] || { echo "[box_run] no GPUs discovered"; exit 77; }
-if [ "$GPU" != auto ]; then
-  case " $AVAILABLE " in *" $GPU "*) ;; *) echo "[box_run] GPU $GPU does not exist ($AVAILABLE)"; exit 77;; esac
-fi
-if [ "$GPU" = auto ]; then cand="$AVAILABLE"
-  if [ "$CAP0" = 1 ]; then
-    case " $AVAILABLE " in *" 0 "*) cand=0;; *) echo "[box_run] capture GPU 0 does not exist"; exit 77;; esac
-  fi
-elif [ "${MC2_GPU_STRICT:-0}" = 1 ]; then cand=$GPU
-else cand=$GPU; for o in $AVAILABLE; do [ "$o" = "$GPU" ] && continue; [ "$CAP0" = 1 ] && [ "$o" != 0 ] && continue; cand="$cand $o"; done; fi
-GOT=""
-KS=${MC2_BOX_GPU_SLOTS:-${GPU_SLOTS:-3}}   # game slots per GPU (a counting semaphore of K flock files gpu<g>.s<k>; cores.env GPU_SLOTS, env MC2_BOX_GPU_SLOTS overrides); gate and perf rows (ab:*, gpu-passes, any --gate run) take ALL K slots plus the legacy gate file gpu<g> (exclusive); every other game row takes ONE slot, on the gate GPU too
-case $KS in ''|*[!0-9]*|0) KS=1;; esac
-[ "$KS" -gt 5 ] && KS=5   # exclusive rows keep slots on fds 11-15
-EXCL=${MC2_BOX_GATE:+1}; for r in "${ROWS[@]}"; do case $r in ab:*|gpu-passes|nvprof:*) EXCL=1;; esac; done
-try_slot() {   # first free (gpu, slot) among the candidates: non-blocking, fd 9 keeps the winner's flock; an exclusive row (EXCL) holds the legacy gpu<c> file on fd 9 and every slot file on fds 11.., all-or-nothing
-  local c k ok
-  for c in $cand; do
-    if [ -n "$EXCL" ]; then
-      exec 9>>/workspace/locks/gpu$c; flock -n 9 || continue
-      ok=1; for k in $(seq 0 $((KS-1))); do eval "exec $((11+k))>>/workspace/locks/gpu$c.s$k"; flock -n $((11+k)) || { ok=""; break; }; done
-      [ -n "$ok" ] && { GOT=$c; SLOT=all; SB=gpu$c; return 0; }
-      release_slots; continue
-    fi
-    for k in $(seq 0 $((KS-1))); do exec 9>>/workspace/locks/gpu$c.s$k; flock -n 9 && { GOT=$c; SLOT=$k; SB=gpu$c.s$k; return 0; }; done
-  done; return 1
-}
-release_slots() { local k; exec 9>&-; for k in 11 12 13 14 15; do eval "exec $k>&-"; done; }
-try_slot
-if [ -z "$GOT" ]; then
-  g=${cand%% *}; WANTF=/workspace/locks/gpu$g.want; echo "[box_run] all of ($cand) busy; waiting on GPU $g (up to 30 min)"
-  while [ -z "$GOT" ]; do   # retry every candidate; flock is not FIFO and other lanes also wait
-    touch $WANTF $LWANT   # $LWANT: lane_cleanup never evicts this lane while it waits
-    try_slot && break
-    [ $((SECONDS - LW0)) -gt 1800 ] && { echo "[box_run] LOCK_TIMEOUT: gave up waiting for a GPU"; printf "gpu-lock\t76\n" >> "$OUT/rows.tsv"; exit 76; }
-    timeout 1 tail -f /dev/null
-  done
-fi
-[ -n "$WANTF" ] && rm -f "$WANTF" "$LWANT"; WANTF=""
-[ "$GPU" != auto ] && [ "$GPU" != "$GOT" ] && [ "${MC2_GPU_STRICT:-0}" = 1 ] && { echo "[box_run] GPU_MISMATCH: asked for GPU $GPU, locked $GOT"; exit 77; }
-GPU=$GOT; echo "$$ $BR $SHA $(date -Is)" > /workspace/locks/$SB.owner
-echo "[box_run] gpu=$GPU slot=$SLOT locked lock_wait_secs=$((SECONDS - LW0))"
-N=$GPU; bus=$(nvidia-smi --query-gpu=pci.bus_id --format=csv,noheader -i "$N"); bus=${bus: -12}
-uuid=$(nvidia-smi --query-gpu=uuid --format=csv,noheader -i "$N")
-[[ $uuid =~ ^GPU-[0-9a-fA-F-]{36}$ ]] || { echo "[box_run] cannot resolve UUID for GPU $N"; exit 77; }
-export DRI_PRIME="pci-$(echo "$bus" | tr ':.' '__')" MESA_VK_DEVICE_SELECT_FORCE_DEFAULT_DEVICE=1
-export MC2_VK_DEVICE="NVIDIA@${uuid#GPU-}" SDL_VIDEODRIVER=x11 SDL_AUDIODRIVER=dummy OMP_NUM_THREADS=1 MC2_LOG=1 TMPDIR=$L/tmp
-mkdir -p $TMPDIR; cv=GPU${N}_CPUS; CPUS=${!cv:-"$((4*N))-$((4*N+3))"}   # cores.env GPU<n>_CPUS, else 4 per GPU
-CORES=(); for r in ${CPUS//,/ }; do for c in $(seq "${r%-*}" "${r#*-}"); do CORES+=("$c"); done; done
-SLOTN=${SLOT:-0}; if [ "$SLOTN" = all ]; then SLOTN=0; fi   # an exclusive (gate) run holds every slot: SLOT=all is not a number
-CORE=${CORES[$(( SLOTN % ${#CORES[@]} ))]}   # one core per actual game run: the slot index picks it from this GPU's cores (owner 2026-11-10)
-gr() { taskset -c "$CORE" xvfb-run -a -s "-screen 0 1920x1080x24" "$@" 9>&- 11>&- 12>&- 13>&- 14>&- 15>&- 8>&-; }   # -a: free display picked per run, fds 9 and 11-15 (GPU lock) not inherited
-}
-# CPU rows first, then game rows: the GPU lock is only ever held around the game rows
+#@@GPU_LOCK_LIB@@
+gl_prefix() { GLP=(taskset -c "$CORE" xvfb-run -a -s "-screen 0 1920x1080x24"); }   # one core per run (CORE comes from the slot just taken); -a: a free display per run
+gr() { gl_run "$@"; }   # ONE game launch: holds the GPU lock only for this command (see the GPU lock library above)
+# CPU rows first, then game rows: the GPU lock is only ever held around ONE game launch (take_lock before, drop_lock right after; owner 2026-12-08)
 # determinism:* and saveload* run the engine with --headless (no window, no device: gameos_graphics.cpp), so they are CPU rows too (r7 finding 3)
-CR=(); GR=(); for r in "${ROWS[@]}"; do case $r in build|unit|unit-san|lint|cpu:*|sh:*|bm:*|determinism:*|saveload*|scripted-moves) CR+=("$r");; *) GR+=("$r");; esac; done; ROWS=("${CR[@]}" "${GR[@]}"); LOCKED=""
+CR=(); GR=(); for r in "${ROWS[@]}"; do case $r in build|unit|unit-san|lint|cpu:*|sh:*|bm:*|determinism:*|saveload*|scripted-moves) CR+=("$r");; *) GR+=("$r");; esac; done; ROWS=("${CR[@]}" "${GR[@]}")
 grh() { nice -n 19 taskset -c "$BCPUS" xvfb-run -a -s "-screen 0 640x480x24" "$@" 9>&- 8>&-; }   # headless engine rows: build cores, no GPU lock, private xvfb (SDL init only)
 RES=0
 FPPY='import sys, json, os
@@ -478,6 +549,22 @@ p = sd.baseline_path(sys.argv[2])
 want = json.load(open(p))["data_fingerprint"]["digest"] if os.path.exists(p) else None
 print("digest=%s stock=%s baseline=%s problems=%d" % (fp["digest"], fp["stock_digest"], want, len(fp["problems"])))
 sys.exit(7 if want and want != fp["digest"] else 0)'
+valsum_row() {   # valsum: 2 modes x 2 bookmarks = 4 game launches, each under its own GPU lock; counting the findings holds nothing
+  local V=/workspace/toolchains/vvl-1.4.350.0/explicit_layer.d bad=0 m b d e h
+  [ -d $V ] && export VK_LAYER_PATH=$V
+  : > $OUT/valsum.txt; pushd "$S" > /dev/null || return 9
+  for m in sync best-practices; do for b in mc2_01_saved_205644 mc2_10_saved_204523; do
+    d=$OUT/val_${m}_$b
+    GL_LABEL="valsum:$m:$b"; take_lock
+    gr env "MC2_SMOKE_ARTIFACT_ROOT=$OUT/smokes/valsum" python3 tools/visual_verify/capture.py --install "$I" --bookmarks $b --duration 300 --env-declare MC2_VULKAN_VALIDATION=$m --out $d > $d.cap.log 2>&1
+    drop_lock
+    grep -rah 'VK_VALIDATION v1' $d > $d.vkv; e=$(grep -c severity=error $d.vkv); h=$(grep -c SYNC-HAZARD $d.vkv)
+    grep -aq 'id=layer_enabled' $d.vkv || { echo "[valsum] layer not live: $m $b"; bad=1; }
+    [ "$e" = 0 ] && [ "$h" = 0 ] || bad=1
+    { echo "=== $m $b total=$(wc -l < $d.vkv) err=$e hazard=$h"; sed -E 's/.*severity=([a-z]+) id=([^ ]+).*/\1 \2/' $d.vkv | sort | uniq -c | sort -rn | head -40; } | tee -a $OUT/valsum.txt
+  done; done
+  popd > /dev/null; return $bad
+}
 RIDX=0
 for row in "${ROWS[@]}"; do
   if [ -n "${BOX_JOB:-}" ] && [ "$RIDX" != 0 ]; then
@@ -490,8 +577,7 @@ for row in "${ROWS[@]}"; do
     for gpu in "${!missions[@]}"; do
       (
         trap '[ -z "$SB" ] || rm -f "/workspace/locks/$SB.owner" "/workspace/locks/$SB.row"' EXIT
-        GPU=$gpu; MC2_GPU_STRICT=1; MC2_BOX_GATE=1
-        take_lock
+        GPU=$gpu; MC2_GPU_STRICT=1; MC2_BOX_GATE=1; EXCL=1
         mission=${missions[$gpu]}
         arm=$(fresh "$OUT/load-$mission")
         install=$(fresh "$L/tmp/load-$mission")
@@ -505,10 +591,13 @@ for row in "${ROWS[@]}"; do
           esac || exit 77
         done
         uuid=$(nvidia-smi --query-gpu=uuid --format=csv,noheader -i "$gpu") || exit 77
+        GL_LABEL="mission-load:$mission"; take_lock   # the install above is built; the lock covers the run only
         gr timeout -k 30 660 env "MC2_VK_DEVICE=NVIDIA@${uuid#GPU-}" "MC2_SMOKE_ARTIFACT_ROOT=$arm" \
           "MC2_HOST_LEASE_PATH=$arm/host_game_lease.json" \
           python3 scripts/run_smoke.py --duration 0 --mission "$mission" --keep-logs \
-          --exe "$install/mc2" --wait-timeout 600 > "$OUT/load-$mission.log" 2>&1
+          --exe "$install/mc2" --wait-timeout 600 > "$OUT/load-$mission.log" 2>&1; mlrc=$?
+        drop_lock
+        exit $mlrc
       ) &
       pids+=("$!")
     done
@@ -523,15 +612,21 @@ for row in "${ROWS[@]}"; do
     marks=mc2_01_saved_205644,mc2_10_saved_204523,mc2_01_ab_lowoblique,mc2_10_ab_night_lowoblique; abres=""
     case $row in *@*x*) w=${row##*@}; abres="--env-declare MC2_WIDTH=${w%x*} --env-declare MC2_HEIGHT=${w#*x}";; esac
     case $row in *=*) marks=${row#*=}; marks=${marks%%@*};; esac
-    take_lock
+    EXCL=1   # perf and A/B launches take every slot of one GPU; each launch queues for it separately (owner 2026-12-08)
+    GL_LABEL="$row:capture-before"; take_lock
     gr timeout -k 30 1500 python3 tools/visual_verify/capture.py --install "$I" --bookmarks "$marks" $abres --out "$ABOUT/a" > "$OUT/ab_before.log" 2>&1; rc=$?
-    gr timeout -k 30 1500 python3 tools/box_gpu_passes.py run --install "$I" --out "$ABOUT" --not-measured-ok --name gpu_passes_base --ref-commit "$AB_BEFORE" > "$OUT/ab_gpu_base.log" 2>&1; gprc=$?   # same lock, same arm: its own fresh log dir
-    rm -f /workspace/locks/$SB.owner /workspace/locks/$SB.row; release_slots; GOT=""; SB=""; LOCKED=""
-    BUILD_SHA=$SHA; build_install
+    drop_lock
+    GL_LABEL="$row:gpu-passes-before"; take_lock   # re-queued, preferring the same GPU
+    gr timeout -k 30 1500 python3 tools/box_gpu_passes.py run --install "$I" --out "$ABOUT" --not-measured-ok --name gpu_passes_base --ref-commit "$AB_BEFORE" > "$OUT/ab_gpu_base.log" 2>&1; gprc=$?   # its own fresh log dir
+    drop_lock
+    BUILD_SHA=$SHA; build_install   # no GPU lock is held while the tip builds
     if [ "$rc" = 0 ]; then
-      take_lock; LOCKED=1
+      GL_LABEL="$row:capture-after"; take_lock
       gr timeout -k 30 1500 python3 tools/visual_verify/capture.py --install "$I" --bookmarks "$marks" $abres --out "$ABOUT/b" > "$OUT/ab_after.log" 2>&1; rc=$?
+      drop_lock
+      GL_LABEL="$row:gpu-passes-after"; take_lock
       gr timeout -k 30 1500 python3 tools/box_gpu_passes.py run --install "$I" --out "$ABOUT" --not-measured-ok --name gpu_passes_tip --ref-commit "$SHA" > "$OUT/ab_gpu_tip.log" 2>&1; gprc2=$?; [ "$gprc" = 0 ] && gprc=$gprc2
+      drop_lock
       if [ "$rc" = 0 ]; then
         grc python3 tools/visual_verify/ab.py --compare-only "$ABOUT/a" "$ABOUT/b" --allow-data-delta --out-root "$ABOUT/compare" > "$OUT/ab_compare.log" 2>&1; rc=$?
       fi
@@ -547,7 +642,20 @@ for row in "${ROWS[@]}"; do
     continue ;;
   esac
   name=$(printf %s "$row" | tr -c 'A-Za-z0-9._-' _); case $row in sh:*|cpu:*|gpu:*|bm:*) name=row$RIDX-$(printf %s "$row" | cksum | cut -d' ' -f1);; esac; echo "[box_run] row=$row"   # free-text rows: index + hash, never the row text (File name too long)
-  case $row in build|unit|unit-san|lint|cpu:*|sh:*|bm:*) RUN=grc;; determinism:*|saveload*|scripted-moves) RUN=grh;; *) RUN=gr; [ -z "$LOCKED" ] && { take_lock; LOCKED=1; };; esac
+  EXCL=${MC2_BOX_GATE:+1}; GL_ROWCAP=""; case $row in ab:*|gpu-passes|nvprof:*) EXCL=1;; esac   # perf rows hold every slot of a GPU, but only for their own launch
+  case $row in syncval:gpuav) GL_ROWCAP=1200;; esac   # duration + 900 s grace + cold cache: the one row whose single launch is longer than the default cap
+  case $row in
+    toy:*) PRE="ninja -C build64-ninja -j$BUILD_J mc2_toy_scene && cp -f build64-ninja/tools/toy_scene/mc2_toy_scene $I/" ;;
+    scene:*) PRE="ninja -C build64-ninja -j$BUILD_J mc2_toy_scene && cp -f build64-ninja/tools/toy_scene/mc2_toy_scene $I/" ;;
+    syncval:canary) PRE="git apply tests/syncval/canary_producer_handoff_barrier.patch && { ninja -C build64-ninja -j${BUILD_J:-16} mc2 > $OUT/canary_build.log 2>&1; b=\$?; git checkout -q -- GameOS/gameos/vk_native_producers.cpp; [ \$b = 0 ] || exit 9; [ build64-ninja/mc2 -ef $I/mc2 ] || cp -f --remove-destination build64-ninja/mc2 $I/mc2; }" ;;
+    *) PRE="" ;;
+  esac
+  case $row in build|unit|unit-san|lint|cpu:*|sh:*|bm:*) RUN=grc;; determinism:*|saveload*|scripted-moves) RUN=grh;; *) RUN=gr;; esac
+  if [ -n "$PRE" ]; then   # a build the row needs: CPU cores, no GPU lock (it used to run inside the hold)
+    grc timeout -k 30 1800 bash -c 'cd "$1" && eval "$2"' _ "$S" "$PRE" > $OUT/$name.pre.log 2>&1; prerc=$?
+    [ $prerc = 0 ] || { echo "[box_run] row=$row PRE-BUILD FAILED rc=$prerc (see $name.pre.log)"; printf "%s\t%s\n" "$row" "$prerc" >> $OUT/rows.tsv; RES=1; continue; }
+  fi
+  [ "$RUN" = gr ] && [ "$row" != valsum ] && { GL_LABEL=$row; take_lock; }   # taken right before the launch, dropped right after it (below)
   case $row in unit-san) TMO=3000;; unit) TMO=1200;; lint) TMO=3600;; smoke*|screen:*) TMO=600;; capture:*) TMO=1500;; seq:*) TMO=900;; gpu-passes) TMO=1500;; valsum) TMO=3000;; determinism:*|saveload*) TMO=900;; *) TMO=1800;; esac   # a hung row must not hold a GPU or the lane
   case $row in
     smoke-lite)  QS=""; [ -n "$EXCL" ] && [ "$GOT" = "${GATE_GPU:-0}" ] && [ -x /workspace/bin/quiet-slot ] && QS="/workspace/bin/quiet-slot --gpu ${GATE_GPU:-0} --"   # gate GPU: pause and drain the idle filler first (its mc2 jobs are foreign engines that hold the game lease)
@@ -587,13 +695,13 @@ for row in "${ROWS[@]}"; do
     build)       cmd="true" ;;   # build-only: the build/install above already ran with no GPU lock; this row just records it
     toy:*)       # toy:<day|dusk|night>[:<low|cinematic|mid|high|yaw,elev,dist>]: one picture from the standalone toy scene (no mission load); the PNG lands in the run's report dir
                  IFS=: read -r _ tp tc <<< "$row"; tc=${tc:-low}
-                 cmd="ninja -C build64-ninja -j$BUILD_J mc2_toy_scene && cp -f build64-ninja/tools/toy_scene/mc2_toy_scene $I/ && cd $I && ./mc2_toy_scene --capture $OUT/toy_${tp}_$(printf %s "$tc" | tr -c 'A-Za-z0-9' _).png --preset $tp --camera $tc" ;;
+                 cmd="cd $I && ./mc2_toy_scene --capture $OUT/toy_${tp}_$(printf %s "$tc" | tr -c 'A-Za-z0-9' _).png --preset $tp --camera $tc" ;;
     scene:*)     # scene:<patch|nightlamp|shoreline|detail>[:<camera|->[:<preset|->[:<extra toy args, '+' for spaces>]]]: one picture from a toy scene
                  # (e.g. scene:nightlamp:lamp-grazing:night:--time+4  scene:shoreline:shore-grazing:day:--phase+3). The stdout (timings, lamp diagnostics) goes to $OUT/scene_<tag>.log too.
                  IFS=: read -r _ sn sc sp sx <<< "$row"; sc=${sc:--}; sp=${sp:--}
                  sargs=""; [ "$sc" = - ] || sargs="$sargs --camera $sc"; [ "$sp" = - ] || sargs="$sargs --preset $sp"; sargs="$sargs ${sx//+/ }"
                  stag=$(printf %s "${sn}_${sc}_${sp}_${sx}" | tr -c 'A-Za-z0-9' _)
-                 cmd="ninja -C build64-ninja -j$BUILD_J mc2_toy_scene && cp -f build64-ninja/tools/toy_scene/mc2_toy_scene $I/ && cd $I && ./mc2_toy_scene --scene $sn --capture $OUT/scene_${stag}.png $sargs 2>&1 | tee $OUT/scene_${stag}.log; test \${PIPESTATUS[0]} -eq 0" ;;
+                 cmd="cd $I && ./mc2_toy_scene --scene $sn --capture $OUT/scene_${stag}.png $sargs 2>&1 | tee $OUT/scene_${stag}.log; test \${PIPESTATUS[0]} -eq 0" ;;
     sh:*|cpu:*)  cmd="${row#*:}" ;;   # CPU-only command: no GPU lock
     gpu:*)       cmd="${row#gpu:}" ;;   # arbitrary command that runs the game: takes the lock
     syncval*)    # SYNCVAL row type: Khronos sync validation as a standing gate. syncval (= tier1) | syncval:aa_off | :aa_fxaa | :aa_cmaa | :cold_bake | :nowater | :canary
@@ -616,12 +724,13 @@ for row in "${ROWS[@]}"; do
                               cmd="cd $I && $wm env $sv $envx ./mc2 --profile stock --mission mc2_01 --duration 18 > $OUT/syncval_$arm.game.log 2>&1; g=\$?; grep -a 'VK_VALIDATION v1' $OUT/syncval_$arm.game.log | grep -c 'severity=error' | sed 's/^/[syncval] errors=/'; grep -aq 'id=layer_enabled' $OUT/syncval_$arm.game.log || { echo '[syncval] layer not live'; exit 1; }; ! grep -a 'VK_VALIDATION v1' $OUT/syncval_$arm.game.log | grep -aq 'severity=error' && [ \$g = 0 ]" ;;
                    nowater)   cmd="$sv python3 scripts/run_smoke.py --mission gaea_peaks_01 --allow-any-mission --keep-logs --exe $I/mc2" ;;
                    gpuav)     cmd="MC2_VULKAN_VALIDATION=gpu-assisted $vlp python3 scripts/run_smoke.py --mission mc2_01 --duration 30 --grace-s 900 --keep-logs --exe $I/mc2" ;;   # GPU-assisted validation run mode (slow: one mission; only this row raises the walltime cap, duration+grace)
-                   canary)    cmd="git apply tests/syncval/canary_producer_handoff_barrier.patch && { ninja -C build64-ninja -j${BUILD_J:-16} mc2 > $OUT/canary_build.log 2>&1; b=\$?; git checkout -q -- GameOS/gameos/vk_native_producers.cpp; [ \$b = 0 ] || exit 9; [ build64-ninja/mc2 -ef $I/mc2 ] || cp -f --remove-destination build64-ninja/mc2 $I/mc2; $sv python3 scripts/run_smoke.py --lite --keep-logs --exe $I/mc2 > $OUT/canary_smoke.log 2>&1; grep -qa 'SYNC-HAZARD' $OUT/canary_smoke.log && { echo '[syncval] canary: hazard reported, as required'; exit 0; }; echo '[syncval] canary: NO hazard reported (validation is not live or the canary is stale)'; exit 1; }" ;;
+                   canary)    cmd="{ $sv python3 scripts/run_smoke.py --lite --keep-logs --exe $I/mc2 > $OUT/canary_smoke.log 2>&1; grep -qa 'SYNC-HAZARD' $OUT/canary_smoke.log && { echo '[syncval] canary: hazard reported, as required'; exit 0; }; echo '[syncval] canary: NO hazard reported (validation is not live or the canary is stale)'; exit 1; }" ;;
                    *) echo "[box_run] unknown syncval arm $arm"; RES=2; continue ;;
                  esac ;;
     valsum)      # Khronos validation summary: sync + best-practices modes on the mc2_01 and mc2_10 bookmarks, newer layer (1.4.350), 300 s captures so the layer reaches steady state.
                  # Prints err / SYNC-HAZARD totals and per-family counts per run (diff two tips' valsum.txt); FAILS on any severity=error or SYNC-HAZARD, or when the layer is not live.
-                 cmd="V=/workspace/toolchains/vvl-1.4.350.0/explicit_layer.d; [ -d \$V ] && export VK_LAYER_PATH=\$V; bad=0; : > $OUT/valsum.txt; for m in sync best-practices; do for b in mc2_01_saved_205644 mc2_10_saved_204523; do d=$OUT/val_\${m}_\$b; python3 tools/visual_verify/capture.py --install $I --bookmarks \$b --duration 300 --env-declare MC2_VULKAN_VALIDATION=\$m --out \$d > \$d.cap.log 2>&1; grep -rah 'VK_VALIDATION v1' \$d > \$d.vkv; e=\$(grep -c severity=error \$d.vkv); h=\$(grep -c SYNC-HAZARD \$d.vkv); grep -aq 'id=layer_enabled' \$d.vkv || { echo \"[valsum] layer not live: \$m \$b\"; bad=1; }; [ \$e = 0 ] && [ \$h = 0 ] || bad=1; { echo \"=== \$m \$b total=\$(wc -l < \$d.vkv) err=\$e hazard=\$h\"; sed -E 's/.*severity=([a-z]+) id=([^ ]+).*/\\1 \\2/' \$d.vkv | sort | uniq -c | sort -rn | head -40; } | tee -a $OUT/valsum.txt; done; done; exit \$bad" ;;
+                 # FOUR launches (valsum_row below): each takes the GPU lock for its own 300 s capture and gives it back before the counting.
+                 cmd="true" ;;
     *) echo "[box_run] unknown row $row"; RES=2; continue ;;
   esac
   case $row in determinism:*|saveload*)
@@ -639,7 +748,10 @@ for row in "${ROWS[@]}"; do
   RMARK=$OUT/.rowmark; touch $RMARK
   case $row in unit|unit-san) bq_acquire; rm -f $OUT/.stalled; : > $OUT/$name.log; bq_guard $OUT/$name.log $OUT/.stalled & WD=$!;; esac   # unit builds queue behind every other build on the box (and are stall-watched)
   # smoke artifacts (engine logs) land under $OUT, so they copy back and GAME_NOT_RUN finds the engine log (run_smoke's default is the source tree)
-  $RUN env "MC2_SMOKE_ARTIFACT_ROOT=${MC2_SMOKE_ARTIFACT_ROOT:-$OUT/smokes/$name}" timeout -k 30 $TMO bash -c 'cd "$1" && eval "$2"' _ "$S" "$cmd" > $OUT/$name.log 2>&1; rc=$?
+  if [ "$row" = valsum ]; then valsum_row > $OUT/$name.log 2>&1; rc=$?
+  else $RUN env "MC2_SMOKE_ARTIFACT_ROOT=${MC2_SMOKE_ARTIFACT_ROOT:-$OUT/smokes/$name}" timeout -k 30 $TMO bash -c 'cd "$1" && eval "$2"' _ "$S" "$cmd" > $OUT/$name.log 2>&1; rc=$?; fi
+  [ "$RUN" = gr ] && drop_lock   # the GPU goes back to the queue the moment the game exits; result handling below holds nothing
+
   case $row in unit|unit-san) bq_unguard; bq_release; [ -s $OUT/.stalled ] && rc=79;; esac
   case $row in gpu:*|sh:*|cpu:*) game_not_run "$cmd" $rc "$OUT" "$RMARK" && { echo "[box_run] row=$row GAME_NOT_RUN: the command names mc2 but no engine log (VK_ENGINE_CONTEXT) was written; is \$I set and ./mc2 launched?"; rc=81; };; esac   # eval from argv: a row may carry spaces, quotes, slashes
   case $row in determinism:*|saveload*) [ $rc != 0 ] && grep -aq "baseline FAIL no baseline at\|check: no baseline for" $OUT/$name.log && rc=78;; esac   # NO_BASELINE: own verdict, never a plain FAIL
@@ -664,7 +776,7 @@ exit $RES
 '''
 
 
-REMOTE = REMOTE.replace("#@@FRESH_FN@@", FRESH_FN + BUILD_SEM + GAME_CHECK).replace("#@@CLIENT_TIE@@", CLIENT_TIE).replace("#@@BUILD_SEM_USE@@", "bq_acquire")
+REMOTE = REMOTE.replace("#@@FRESH_FN@@", FRESH_FN + BUILD_SEM + GAME_CHECK).replace("#@@CLIENT_TIE@@", CLIENT_TIE).replace("#@@BUILD_SEM_USE@@", "bq_acquire").replace("#@@GPU_LOCK_LIB@@", GPU_LOCK_LIB)
 
 
 @lru_cache(maxsize=1)
