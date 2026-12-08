@@ -28,7 +28,7 @@ const Profile* loadedProfile() {
     return profile ? &*profile : nullptr;
 }
 
-// The inputs mirror tools/bv_calibration_report.py (the offline calibration of the same calculator) one for one.
+// The inputs mirror tools/battle_value.py (the offline calibration of the same calculator) one for one.
 int variantValue(LogisticsVariant& variant) {
     const Profile* profile = loadedProfile();
     if (!profile) return 0;
@@ -43,27 +43,22 @@ int variantValue(LogisticsVariant& variant) {
     Variant v;
     v.speed = variant.getSpeed();
     Components comps;
-    std::unordered_map<int, double> ammo;     // ammo id -> shots carried
-    std::unordered_map<int, int> users;       // ammo id -> weapons drawing on it
-    double nonWeaponHeat = 0;
-    for (long i = 0; i < count; ++i) {
-        const LogisticsComponent& c = *parts[i];
-        if (c.getType() == COMPONENT_FORM_AMMO) ammo[c.getID()] += c.getRecycleTime();
-        if (const_cast<LogisticsComponent&>(c).isWeapon() && c.getAmmo() != 0) ++users[c.getAmmo()];
-    }
+    double jumpHeat = 0; // jump jets draw from the sink budget before any weapon does
     for (long i = 0; i < count; ++i) {
         LogisticsComponent& c = *parts[i];
         if (c.isWeapon()) {
-            Weapon w{c.getBattleRating(), c.getHeat(), std::nullopt};
-            if (c.getAmmo() != 0) w.ammoShots = ammo[c.getAmmo()] / users[c.getAmmo()];
-            comps.weapons.push_back(w);
-            continue;
-        }
-        nonWeaponHeat += c.getHeat();
-        if (c.getType() == COMPONENT_FORM_JUMPJET) v.jump = 1;
-        else if (c.getType() == COMPONENT_FORM_ECM) comps.defensiveEquipment += c.getBattleRating();
+            const double reach = c.getRangeType() == LogisticsComponent::LONG ? profile->rangeLong
+                               : c.getRangeType() == LogisticsComponent::MEDIUM ? profile->rangeMedium : profile->rangeShort;
+            if (c.getRecycleTime() <= 0) continue;
+            comps.weapons.push_back({weaponRating(c.getDamage(), c.getMissilesOnHit(), c.getRecycleTime(), reach, *profile),
+                                     std::trunc(c.getHeat())});
+        } else if (c.getType() == COMPONENT_FORM_JUMPJET) {
+            v.jump = 1;
+            jumpHeat += std::trunc(c.getHeat());
+        } else if (c.getType() == COMPONENT_FORM_ECM) comps.ecm = std::max<double>(comps.ecm, c.getDamage());
+        else if (c.getType() == COMPONENT_FORM_SENSOR) comps.sensor = std::max<double>(comps.sensor, c.getDamage());
     }
-    v.heatBudget = std::max(0.0, static_cast<double>(variant.getMaxHeat()) - nonWeaponHeat);
+    v.heatBudget = std::max(0.0, static_cast<double>(variant.getMaxHeat()) - jumpHeat);
     return compute(layout, v, comps, *profile);
 }
 } // namespace mc2bv
