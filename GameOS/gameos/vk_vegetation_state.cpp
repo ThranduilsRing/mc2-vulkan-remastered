@@ -193,7 +193,6 @@ bool State::record(mc2vk::VulkanContext& ctx, VkCommandBuffer cb, uint32_t par, 
     params.counts[0] = regionCount_;
     params.counts[1] = instanceCount_;
     params.counts[2] = static_cast<uint32_t>(params.grid[2]);
-    params.flags[1] = 0;   // the grid-stride slot is unused since the indirect two-level cull
     params.flags[3] = std::min(instanceCount_, mc2::vegetation::kVisibleCapacity);
     std::memcpy(static_cast<uint8_t*>(span.ptr) + paramsOff, &params, sizeof(params));
     if (!visibility.empty()) std::memcpy(static_cast<uint8_t*>(span.ptr) + visOff, visibility.data(), visibility.size_bytes());

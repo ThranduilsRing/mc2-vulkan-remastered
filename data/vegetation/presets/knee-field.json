@@ -1,0 +1,8 @@
+{
+  "name": "knee-field",
+  "plain": "Dense, tall, knee-high grass fields that cover the ground; thin out near roads and pads.",
+  "clumps": {"keep": 0.5, "woody_keep": 0.3},
+  "field": {"spacing": 3.2, "height": 8.0, "keep": 1.0, "gap_below": 0.04, "gap_scale": 14.0, "height_low": 0.9, "height_high": 1.15, "ramp_width": 0.5, "flowers": 0.15},
+  "rocks": {"per100": 0.0},
+  "look": {"wind": 1.2, "dry": 0.0, "variation": 0.8, "lift": 1.0}
+}

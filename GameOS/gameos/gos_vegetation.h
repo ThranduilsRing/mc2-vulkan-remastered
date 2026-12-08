@@ -77,7 +77,9 @@ namespace GosVegetation {
     // Called by the engine at mission end / shutdown when MC2_VEGETATION_CARDS=1.
     void emitSummary();
 
-    [[nodiscard]] bool isEnabled();       // checks MC2_VEGETATION_CARDS env var
+    [[nodiscard]] bool isEnabled();       // MC2_VEGETATION_CARDS, or a MC2_GROUND_COVER preset (a named look implies the cards are on)
+    // The four look bytes of the active ground-cover preset (wind, dry, variation, lift; vegetation_preset.h packLook). Sent to the shaders each frame.
+    void setLook(uint32_t packed);
     [[nodiscard]] uint32_t instanceCount();
 
 } // namespace GosVegetation

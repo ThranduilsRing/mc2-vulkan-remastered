@@ -68,7 +68,15 @@ void main() {
 #ifdef MC2_RT_SUN_SHADOWS
     rtSunPixelWorld = rtSunFinestPixelWorld(dFdx(v_worldPos.xy), dFdy(v_worldPos.xy));   // sun cache screen-footprint switch
 #endif
+    vec3 facetN = cross(dFdx(v_worldPos), dFdy(v_worldPos));   // a rock's flat facet normal (derivatives stay before any discard)
+    bool rock = (v_flags & 192u) == 192u;
+    // The ground-cover preset's colour bytes (vegetation_preset.h packLook); all zero (no preset) reads as neutral.
+    uint lookBits = v_flags >> 8u;
+    float lookDry = float(lookBits & 255u) * (1.0 / 255.0);
+    float lookVar = lookBits == 0u ? 1.0 : float((lookBits >> 8u) & 255u) * (1.0 / 128.0);
+    float lookLift = lookBits == 0u ? 1.0 : float((lookBits >> 16u) & 255u) * (1.0 / 128.0);
     vec4 texel = texture(uAtlas, vec3(v_uv, float(v_atlasLayer)));
+    if (rock) texel = vec4(0.5, 0.5, 0.5, 1.0);   // rocks are opaque: no card cutout
     // Coarse mips average thin blades toward zero alpha, so a fixed 0.5 cut erases distant grass
     // into speckles; lift alpha with the sampled mip level (spatial, per pixel) to keep its cover.
     float alphaLift = 1.0 + 0.30 * max(textureQueryLod(uAtlas, v_uv).x, 0.0);
@@ -103,7 +111,7 @@ void main() {
     vec3 albedo = mix(groundTone, painted, kVegOwnHue);
     // Stable per-instance value and warm/cool jitter, so a patch is not one flat tone.
     float jitter = fract(v_vegData.x * 7.31);
-    albedo *= mix(0.80, 1.16, jitter) * mix(woody ? vec3(1.08,1.04,0.78) : vec3(1.05,0.98,0.88), vec3(0.93,1.03,1.01), v_vegData.x);
+    albedo *= mix(1.0, mix(0.80, 1.16, jitter), lookVar) * mix(woody ? vec3(1.08,1.04,0.78) : vec3(1.05,0.98,0.88), vec3(0.93,1.03,1.01), v_vegData.x);
     // Snow-biome cards keep their own colour with a light dusting; 0.65 of the white ground turned trees into white ghosts (owner 11-27).
     if ((v_flags & 128u) != 0u) albedo = mix(albedo,macro*vec3(1.03,1.03,1.08),0.15);
     // Grass blades: olive-dark roots under the canopy, light straw tips, and the
@@ -122,18 +130,20 @@ void main() {
         // the field shows the patch colour, not salt-and-pepper.
         vec2 field = worldPatchField(v_rootPos.xy, footprintWU);
         bladeFade = wpnFade(footprintWU, kBladePickWU);
-        field.x = clamp(field.x + (pick - 0.5) * 0.20 * bladeFade, 0.0, 1.0);
+        field.x = clamp(0.5 + (field.x - 0.5) * lookVar + (pick - 0.5) * 0.20 * bladeFade * lookVar, 0.0, 1.0);
         float shore = 1.0 - smoothstep(6.0, kVegShoreDryWU, v_rootPos.z - uT.shorelineWaterElev);
         // The card keeps blade-to-blade value; straw reads lighter than olive as in the reference.
         // Far away the per-blade brightness (card texel + per-instance jitter) averages toward 1 instead of aliasing.
         float bladeValue = kBladeLift * mix(1.0, value / 0.46, bladeFade);
         vec3 sward = worldPatchColor(field, 0.50 * shore) * bladeValue;
+        sward = mix(sward, vec3(0.80, 0.70, 0.44) * bladeValue, lookDry);   // sun-bleached straw
         // A few dry blades and tips up close; kept light so the shared patch field, not per-blade straw, sets the look.
         float dryTip = smoothstep(0.85, 1.0, tip) * 0.15;
         float dry = mix(dryTip + 0.03, pick < 0.05 ? 0.6 : dryTip, bladeFade);   // 0.03 = the dry-pick mean
         albedo = mix(groundTone, mix(sward, WPN_STRAW * bladeValue, dry), kVegOwnHue);   // 15% ground, as for every card
         albedo *= mix(vec3(0.85, 0.88, 0.82), mix(vec3(0.62, 0.68, 0.52), vec3(1.0), smoothstep(0.0, 0.55, tip)), bladeFade);   // root-to-tip gradient is sub-pixel far away: its mean
         albedo *= 1.0 + v_vegAux.y * (0.05 + 0.10 * tip);
+        albedo *= mix(vec3(1.0), vec3(1.10, 1.06, 0.92), lookDry) * lookLift;
         // Field wildflowers: white heads (a few yellow) on the tops of short stalks.
         if ((v_flags & 12u) == 12u) {
             float exposure = clamp(groundValue / kPaletteGround, 0.45, 1.6);
@@ -143,10 +153,22 @@ void main() {
             albedo = mix(mix(albedo, flowerMean, 0.30), tip > 0.70 ? flower : albedo, bladeFade);
         }
     }
+    vec3 rockN = vec3(0.0, 0.0, 1.0);
+    if (rock) {
+        rockN = normalize(facetN);
+        if (rockN.z < 0.0) rockN = -rockN;
+        float pickTone = fract(v_vegData.x * 9.17);
+        vec3 stone = mix(vec3(0.30, 0.28, 0.25), vec3(0.50, 0.46, 0.39), pickTone);                       // warm grey-brown
+        stone = mix(stone, vec3(0.34, 0.35, 0.36), step(0.62, fract(v_vegData.x * 5.31)));                 // some cool grey rocks
+        float grain = fract(sin(dot(floor(v_worldPos * 2.2), vec3(12.9898, 78.233, 37.719))) * 43758.5453);
+        stone *= 1.0 + (grain - 0.5) * 0.30 * wpnFade(footprintWU, 0.6);                                    // fine grain, gone where sub-pixel
+        stone *= mix(1.0, 0.55, v_vegData.y);                                                               // darker toward the ground
+        albedo = mix(stone, groundTone, 0.18) * clamp(groundValue / kPaletteGround, 0.45, 1.2) * lookLift;
+    }
     vec3 rootN = rootNormal();
     vec3 cardN = normalize(dot(v_cardNormal, uEnv.sunDirLive.xyz) >= 0.0 ? v_cardNormal : -v_cardNormal);
     // Card facing (yaw/tilt) shades each blade differently; sub-pixel it aliases, so grass settles on the ground normal.
-    vec3 N = normalize(mix(rootN, cardN, 0.30*(1.0-v_vegData.y)*bladeFade));
+    vec3 N = rock ? rockN : normalize(mix(rootN, cardN, 0.30*(1.0-v_vegData.y)*bladeFade));
     float staticS = uT.enableShadows != 0 ? terrainStaticShadow(v_shadowWorld) : 1.0;
     float dynS = terrainDynamicShadow(v_shadowWorld, rootN);
 #ifdef MC2_RT_SUN_SHADOWS
@@ -156,12 +178,12 @@ void main() {
     float shadow = min(staticS, dynS);
     float normalLight = computeNdotLBand(N, uEnv.sunDirLive.xyz);
     // Thin-leaf transmission, bounded and shadowed with direct light once.
-    normalLight += 0.08 * max(dot(-cardN, uEnv.sunDirLive.xyz), 0.0) * (1.0-v_vegData.y);
+    if (!rock) normalLight += 0.08 * max(dot(-cardN, uEnv.sunDirLive.xyz), 0.0) * (1.0-v_vegData.y);
     // Grass tips are thin enough to glow when backlit (either card face).
     if (grass) normalLight += 0.10 * bladeFade * tip * tip * abs(dot(cardN, uEnv.sunDirLive.xyz));
     const vec3 dvSrcAlbedo = albedo;
     albedo = dvAlbedo(albedo);   // scene debug views: clay / lighting only
-    vec3 lit = uT.lightingEnabled != 0 ? shadeGround(albedo, rootN, normalLight, shadow, 0.0, v_worldPos, rootN, false, 0.0) : albedo;
+    vec3 lit = uT.lightingEnabled != 0 ? shadeGround(albedo, rock ? N : rootN, normalLight, shadow, 0.0, v_worldPos, rootN, false, 0.0) : albedo;
     vec3 dvRgb;
     if (dvUnlit(dvSrcAlbedo, N, dvRgb)) lit = dvRgb;
     o_color = vec4(lit, kFringe ? coverage : 1.0);
