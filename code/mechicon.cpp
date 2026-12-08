@@ -792,10 +792,8 @@ void ForceGroupIcon::render()
 	                   pilotTextTop[locationIndex] + 64 );
 	gos_TextSetPosition( textArea[locationIndex].left + 1,
 	                     pilotTextTop[locationIndex] );
+	gos_SetHudTextGroup( locationIndex + 1 );   // the flush centres the name's ink in the blue bar
 	gos_TextDraw( buffer );
-
-	// draw the health bar
-	drawBar( health );
 
 	// draw the little unit icon
 	renderUnitIcon( bmpLocation[locationIndex][0].x, bmpLocation[locationIndex][0].y, bmpLocation[locationIndex][2].x, bmpLocation[locationIndex][2].y );
@@ -897,7 +895,7 @@ void ForceGroupIcon::render()
 	}
 
 	// drawn last, so no icon covers it
-	drawPilotPips( row.pilotWounds );
+	drawPilotPips( row.pilotWounds, health );
 
 
 }
@@ -1172,69 +1170,42 @@ void VehicleIcon::update()
 int g_pilotPipVariant = mc2::feedback::kPilotPipVariant;   // `pipvariant N` dev verb
 float g_pilotPipWoundsOverride = -1.0f;                    // `pipwounds N` dev verb: every card shows N wounds
 
-void ForceGroupIcon::drawPilotPips( float pilotWounds )
+void ForceGroupIcon::drawPilotPips( float pilotWounds, float healthFraction )
 {
-	if ( pilotWounds < 0.0f || !mc2::options::current().pilotHealthBar )
-		return;
-	if ( g_pilotPipWoundsOverride >= 0.0f )
+	namespace fb = mc2::feedback;
+	const bool pips = pilotWounds >= 0.0f && mc2::options::current().pilotHealthBar;
+	if ( pips && g_pilotPipWoundsOverride >= 0.0f )
 		pilotWounds = g_pilotPipWoundsOverride;
 
-	namespace fb = mc2::feedback;
-	if ( g_pilotPipVariant >= 1 )
-	{
-		// The row spans the portrait; the flush lays the pips out in final device pixels (equal width and gap).
-		const GUI_RECT& frame = pilotRect[locationIndex];   // the portrait's visible frame lines, left to right inclusive
-		const int lit = fb::pilotPipsLit( pilotWounds );
-		const bool backed = g_pilotPipVariant >= 2;
-		gos_VERTEX v[4];
-		memset( v, 0, sizeof( v ) );
-		v[0].rhw = v[1].rhw = v[2].rhw = v[3].rhw = 1.0f;
-		v[0].x = v[1].x = static_cast<float>( frame.left );
-		v[2].x = v[3].x = static_cast<float>( frame.right + 1 );
-		v[0].y = v[3].y = healthBar[locationIndex].top;
-		v[1].y = v[2].y = pilotRect[locationIndex].top;
-		gos_SetRenderState( gos_State_Texture, 0 );
-		gos_SetRenderState( gos_State_ZWrite, 0 );
-		gos_SetRenderState( gos_State_ZCompare, 0 );
-		gos_SetRenderState( gos_State_AlphaMode, gos_Alpha_AlphaInvAlpha );
-		gos_SetHudSegmentBar( fb::kPilotPips, lit, fb::pilotPipColour( lit ), backed ? fb::kPipEmptySolid : fb::kPipEmpty, fb::kPipBacking, g_pilotPipVariant );
-		gos_DrawQuads( v, 4 );
+	// One roster strip between the name bar and the portrait frame: the mech bar (left) and the pips (right) share one row; the
+	// flush lays both out in whole device pixels (RenderCore/HudSegmentLayout.h). The quad spans the card's inner frame x the strip;
+	// the fractions place the mech-icon column, the divider (portrait frame left edge) and the portrait's right edge in it.
+	const float cl = static_cast<float>( selectionRect[locationIndex].left + 1 );
+	const float cr = static_cast<float>( selectionRect[locationIndex].right );
+	const float top = static_cast<float>( textArea[locationIndex].bottom );
+	const float bottom = static_cast<float>( pilotRect[locationIndex].top );
+	const float w = cr - cl, h = bottom - top;
+	if ( !( w > 0.0f ) || !( h > 0.0f ) )
 		return;
-	}
-	const float* portrait = pilotLocation[locationIndex];
-	const int left = static_cast<int>( portrait[0] );
-	const int width = static_cast<int>( portrait[2] ) - left;
-	const int gap = std::max( 2, static_cast<int>( width * 0.06f ) );
-	const int pipWidth = ( width - ( fb::kPilotPips - 1 ) * gap ) / fb::kPilotPips;
-	GUI_RECT pip = { left + width - ( fb::kPilotPips * pipWidth + ( fb::kPilotPips - 1 ) * gap ), healthBar[locationIndex].top, 0,
-		             pilotRect[locationIndex].top };
-	const int lit = fb::pilotPipsLit( pilotWounds );
-	const DWORD colour = fb::pilotPipColour( lit );
-	for ( int i = 0; i < fb::kPilotPips; ++i, pip.left += pipWidth + gap )
-	{
-		pip.right = pip.left + pipWidth;
-		drawRect( pip, i < lit ? colour : fb::kPipEmpty );   // fill only: an outline draws one pixel past the fill and made the gaps uneven
-	}
-}
-
-void ForceGroupIcon::drawBar( float barStatus )
-{
-	
-	DWORD					color = SB_GREEN;
-	
-	float barLength =  (healthBar[locationIndex].right - healthBar[locationIndex].left) * barStatus;
-		
-	/*if (barStatus >= 0.5)
-		color = SB_GREEN;
-	else if (barStatus > 0.2)
-		color = SB_YELLOW;
-	else 
-		color = SB_RED;*/
-		
-	
-	GUI_RECT rect = { healthBar[locationIndex].left, healthBar[locationIndex].top,healthBar[locationIndex].left + static_cast<int>(barLength), healthBar[locationIndex].bottom };
-	drawRect( rect, color );
-	drawEmptyRect( healthBar[locationIndex],  color, color & 0x7f7f7f );
+	const int lit = pips ? fb::pilotPipsLit( pilotWounds ) : 0;
+	const int variant = g_pilotPipVariant;
+	const bool backed = variant >= 2;
+	gos_VERTEX v[4];
+	memset( v, 0, sizeof( v ) );
+	v[0].rhw = v[1].rhw = v[2].rhw = v[3].rhw = 1.0f;
+	v[0].x = v[1].x = cl;
+	v[2].x = v[3].x = cr;
+	v[0].y = v[3].y = top;
+	v[1].y = v[2].y = bottom;
+	gos_SetRenderState( gos_State_Texture, 0 );
+	gos_SetRenderState( gos_State_ZWrite, 0 );
+	gos_SetRenderState( gos_State_ZCompare, 0 );
+	gos_SetRenderState( gos_State_AlphaMode, gos_Alpha_AlphaInvAlpha );
+	gos_SetHudSegmentBar( pips ? fb::kPilotPips : 0, lit, fb::pilotPipColour( lit ), backed ? fb::kPipEmptySolid : fb::kPipEmpty, fb::kPipBacking, variant );
+	gos_SetHudRosterStrip( locationIndex + 1, ( bmpLocation[locationIndex][0].x - cl ) / w, ( pilotRect[locationIndex].left - cl ) / w,
+	                       ( pilotRect[locationIndex].right - cl ) / w, ( textArea[locationIndex].top - top ) / h, healthFraction,
+	                       SB_GREEN, SB_GREEN & 0x7f7f7f, variant == 0 ? -1 : 0 );
+	gos_DrawQuads( v, 4 );
 }
 
 int ForceGroupIcon::sort( const void* p1, const void* p2 )
