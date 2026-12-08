@@ -1029,9 +1029,8 @@ void Mission::init (mc2::czstring missionName, MissionLoadType loadType, long dr
 	if (LogisticsData::instance) LogisticsData::instance->publishRules(); // immutable game-rules snapshot for this mission (code/game_rules.h)
 	if (loadType == MISSION_LOAD_SP_QUICKSTART &&
 		(!LogisticsData::instance || !LogisticsData::instance->hasCampaignRules())) {
-		auto rules = mc2::rules::current();
-		rules.ai = mc2::options::g_quickstartAI;
-		mc2::rules::publish(mc2::rules::rulesToPublish(MPlayer || mc2::net::active(), rules));
+		// A direct start has no campaign: stock rules, the mods' rule defaults, the player's explicit options.cfg keys (code/prefs_io.cpp).
+		mc2::rules::publishDirectStartRules(MPlayer || mc2::net::active());
 	}
 	f.missionFileView = &missionFile;
 	f.missionName = missionName;

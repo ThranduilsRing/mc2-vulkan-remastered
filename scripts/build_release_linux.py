@@ -37,6 +37,7 @@ MIN_ELF = b"\x7fELF"
 
 SPV_MANIFEST = "shaders/vulkan/SPV-MANIFEST.txt"
 STOCK_PAK = "paks/stock.mc2pak"
+MAX_ELF_BYTES = 120 * 1024 * 1024   # a release executable is stripped of debug info (about 30 MB for mc2)
 
 
 def is_elf(path: Path) -> bool:
@@ -107,8 +108,14 @@ def stage_linux_files(stage: Path, install: Path, editor: Path | None, shaders: 
         source = install / name
         if not source.is_file() or not is_elf(source):
             raise SystemExit(f"[linux-release] missing or non-ELF {source}")
+        if source.stat().st_size > MAX_ELF_BYTES:   # the box's RelWithDebInfo build is ~350 MB with debug info
+            raise SystemExit(f"[linux-release] {source} is {source.stat().st_size} bytes: strip the debug info first "
+                             f"(strip --strip-debug; keep the .debug file for crash symbols)")
+        if any(lib in source.read_bytes() for lib in (b"libc++.so", b"libc++abi.so", b"libunwind.so")):
+            raise SystemExit(f"[linux-release] {source} links LLVM's libc++/libunwind dynamically; a stock Ubuntu "
+                             f"24.04 cannot run it (the build must link them statically, see CMakeLists.txt)")
         shutil.copyfile(source, stage / name)
-    spirv = sorted((install / "shaders" / "vulkan").glob("*.spv"))
+    spirv =sorted((install / "shaders" / "vulkan").glob("*.spv"))
     have = {item.name for item in spirv}
     absent = [name for name in shaders if name not in have]
     empty = [item.name for item in spirv if item.stat().st_size == 0]
@@ -122,6 +129,8 @@ def stage_linux_files(stage: Path, install: Path, editor: Path | None, shaders: 
     for name in ("CREDITS.txt", "EULA.txt", "license.txt", "LICENSES.md", "THIRD_PARTY_NOTICES.md", "THIRD_PARTY_NOTICES.txt"):
         shutil.copyfile(REPO / name, stage / name)
     shutil.copytree(REPO / "licenses", stage / "licenses", dirs_exist_ok=True)
+    # libc++, libc++abi and libunwind are linked into the Linux mc2 statically: ship their licence with it
+    shutil.copyfile(REPO / "scripts" / "linux" / "LLVM-libcxx.txt", stage / "licenses" / "LLVM-libcxx.txt")
     (stage / "icons").mkdir(exist_ok=True)   # the engine sets the window icon from icons/mc2.png (gos_render.cpp)
     shutil.copyfile(REPO / "res" / "icons" / "mc2.png", stage / "icons" / "mc2.png")
     if editor:
