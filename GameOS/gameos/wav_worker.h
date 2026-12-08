@@ -65,7 +65,7 @@ public:
             ZoneScopedN("Audio.Wav.Worker");
             ZoneText(path.c_str(), path.size());
             WavChunk chunk(nullptr, MIX_DestroyAudio);
-            auto fail = [&](const char* why) { MC2_LOG(Audio, Warn, "[MOD] streamed audio '{}': {}; it is not played", path, why); return std::move(chunk); };
+            auto fail = [&](std::string_view why) { MC2_LOG(Audio, Warn, "[MOD] streamed audio '{}': {}; it is not played", path, why); return std::move(chunk); };
             if (!file) return fail("file not found");
             if (file->getLength() > INT_MAX) return fail("file is too large");
             std::vector<unsigned char> bytes;
