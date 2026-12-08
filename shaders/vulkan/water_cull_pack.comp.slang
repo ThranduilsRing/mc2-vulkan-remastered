@@ -49,6 +49,7 @@ struct WaterCullParams {
     float4 c3;
     float4 misc0;   // x waterElevation, y frameCos, z shoreExt, w unused
     int4   misc1;   // x recipeCount, y maxThinRecords, z mapSide, w unused (ABI padding)
+    float4 cam;     // xyz camera position (world), w far-water distance (0 = no far list)
 };
 
 [[vk::binding(0, 0)]] StructuredBuffer<WaterRecipe> recipes;
@@ -126,6 +127,19 @@ void main(uint3 tid : SV_DispatchThreadID)
     if (!pzTri1 && !pzTri2) return;
 
 
+    // Far water: a quad whose four corners all lie beyond cam.w goes to the far list (written from the end of the buffer down)
+    // and is drawn with the small far fragment shader.
+    bool isFar = false;
+    if (P.cam.w > 0.0)
+    {
+        float3 d0 = float3(r.v0x, r.v0y, P.misc0.x) - P.cam.xyz;
+        float3 d1 = float3(r.v1x, r.v1y, P.misc0.x) - P.cam.xyz;
+        float3 d2 = float3(r.v2x, r.v2y, P.misc0.x) - P.cam.xyz;
+        float3 d3 = float3(r.v3x, r.v3y, P.misc0.x) - P.cam.xyz;
+        float m = min(min(dot(d0, d0), dot(d1, d1)), min(dot(d2, d2), dot(d3, d3)));
+        isFar = m > P.cam.w * P.cam.w;
+    }
+
     uint ms  = uint(P.misc1.z);
     uint vn0 = r.quadIdx;
     uint vn1 = r.quadIdx + 1u;
@@ -135,12 +149,20 @@ void main(uint3 tid : SV_DispatchThreadID)
     // One atomic per wave over the lanes that reach the append; a lane's slot is the wave base plus its rank among them.
     // Count and rank BEFORE the elect branch: a wave op inside `if (WaveIsFirstLane())` sees one active lane, so the atomic
     // added 1 per wave while every lane took base + rank (overlapping slots, header[0] far too small: no water drawn).
-    uint waveCount = WaveActiveCountBits(true);
-    uint waveRank = WavePrefixCountBits(true);
-    uint waveBase = 0u;
-    if (WaveIsFirstLane()) InterlockedAdd(header[0], waveCount, waveBase);
-    uint outSlot = WaveReadLaneFirst(waveBase) + waveRank;
+    // Near and far lists are counted separately: header[0] near, header[1] far.
+    uint nearCount = WaveActiveCountBits(!isFar);
+    uint nearRank = WavePrefixCountBits(!isFar);
+    uint farCount = WaveActiveCountBits(isFar);
+    uint farRank = WavePrefixCountBits(isFar);
+    uint nearBase = 0u, farBase = 0u;
+    if (WaveIsFirstLane())
+    {
+        if (nearCount > 0u) InterlockedAdd(header[0], nearCount, nearBase);
+        if (farCount > 0u) InterlockedAdd(header[1], farCount, farBase);
+    }
+    uint outSlot = isFar ? (WaveReadLaneFirst(farBase) + farRank) : (WaveReadLaneFirst(nearBase) + nearRank);
     if (outSlot >= uint(P.misc1.y)) return;
+    if (isFar) outSlot = uint(P.misc1.y) - 1u - outSlot;   // the far list fills from the end of the buffer
 
     WaterThinRecord tr;
     tr.recipeIdx = id;
