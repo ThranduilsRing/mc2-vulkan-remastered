@@ -337,8 +337,9 @@ def _build_tree_and_targets(command):
                 if a.startswith("-"):
                     break
                 targets.append(a)
-        return command[command.index("--build") + 1], targets
-    if "-C" in command:
+        i = command.index("--build")
+        return (command[i + 1] if i + 1 < len(command) else None), targets
+    if "-C" in command and command.index("-C") + 1 < len(command):
         i = command.index("-C")
         return command[i + 1], [a for a in command[i + 2:] if not a.startswith("-")]
     return None, []
@@ -353,12 +354,13 @@ def pooled_command(command, owner=False, label="build"):
         yield command
         return
     found = _width_of(command)
-    want = found[1] if found else int(os.environ.get("MC2_BUILD_JOBS") or 2)
+    if found is None:   # no width asked for: the multi-config (MSBuild) trees, which the pool does not size
+        yield command
+        return
+    want = found[1]
 
     def apply(width):
         out = list(command)
-        if found is None:
-            return out + ["--parallel", str(width)] if "--build" in out else out
         i, _, form = found
         out[i] = str(width) if form == "parallel" else f"-j{width}"
         return out

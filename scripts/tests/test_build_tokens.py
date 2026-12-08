@@ -225,8 +225,8 @@ def test_pooled_command_sizes_by_edges_and_skips_noops(tmp_path, monkeypatch):
     monkeypatch.setattr(build_tokens, "count_edges", lambda tree, targets=(): None)
     with build_tokens.pooled_command(["ninja", "-C", "tree", "-j3", "x"]) as unknown:
         assert unknown[unknown.index("-C") + 2] == "-j3"
-    with build_tokens.pooled_command(["cmake", "--build", "tree"]) as no_width:   # cmake without --parallel would use every core
-        assert no_width[-2:] == ["--parallel", "2"]
+    with build_tokens.pooled_command(["cmake", "--build", "tree"]) as no_width:   # no width asked for (MSBuild tree): untouched
+        assert no_width == ["cmake", "--build", "tree"]
 
 
 def test_grant_gives_children_one_ticket(tmp_path, monkeypatch):

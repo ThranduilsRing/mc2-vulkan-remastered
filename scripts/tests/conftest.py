@@ -19,6 +19,10 @@ for _p in (os.path.dirname(_SCRIPTS), _SCRIPTS):   # repo root (scripts.deploy_p
 os.environ["MC2_CURSOR_GUARD_OFF"] = "1"
 os.environ.setdefault("MC2_LINT_SLOTS_DIR", os.path.join(tempfile.gettempdir(), f"mc2-lint-slots-test-{os.getpid()}"))   # lint tests never share the real host slots
 os.environ["MC2_NO_CPU_PIN"] = "1"
+# A private build-token pool per test process: a test that reaches ninja_build or a harness build queues in a fake pool, never in the lanes' live one.
+os.environ["MC2_BUILD_TOKEN_DIR"] = os.path.join(tempfile.gettempdir(), f"mc2-build-tokens-test-{os.getpid()}")
+os.environ["MC2_BUILD_POOL_FILE"] = os.path.join(tempfile.gettempdir(), f"mc2-build-pool-test-{os.getpid()}")   # absent file: cpu_count - 4
+os.environ["MC2_BUILD_EDGES"] = "0"   # no `ninja -n` probes from tests
 os.environ["MC2_BOX_INFRA_STATE"] = os.path.join(tempfile.gettempdir(), f"mc2-box-infra-test-{os.getpid()}.json")   # gate tests never touch the real BOX_INFRA memory
 os.environ["MC2_BOX_PROOFS"] = os.path.join(tempfile.gettempdir(), f"mc2-box-proofs-test-{os.getpid()}")   # box_run tests never write the real proofs archive
 
