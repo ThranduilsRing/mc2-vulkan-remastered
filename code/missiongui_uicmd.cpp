@@ -11,6 +11,7 @@
 #include "carnage.h"
 #include "weaponfx.h"
 #include "command_replay.h"
+#include "pilot_drive.h"
 #include "net/runtime.h"
 
 // `drag <fx0> <fy0> <fx1> <fy1>` (fractions of the drawable): a scripted left-button drag fed through the real
@@ -319,6 +320,10 @@ bool MissionInterfaceManager::uiCmdBasic(UiCmdCtx& c)
 			note = "damage-free explosion scheduled";
 		}
 	}
+	else if (line == "pilot_fade on" || line == "pilot_fade off") {   // proof fixture: the pilot views' foliage fade on or off, for before|after captures
+		mc2::pilot::setFoliageFade(line == "pilot_fade on");
+		result = "ok";
+	}
 	else if (line == "toggle_pause") {
 		if (eye && eye->inMovieMode) {
 			result = "blocked";
@@ -562,6 +567,16 @@ bool MissionInterfaceManager::uiCmdWorld(UiCmdCtx& c)
 				mc2::fmt::as_i32(controlGui.getJump() ? 1 : 0), mc2::fmt::as_i32(controlGui.getRun() ? 1 : 0), mc2::fmt::as_i32(controlGui.getGuard() ? 1 : 0), mc2::fmt::as_i32(isPaused() ? 1 : 0), mc2::fmt::as_i32(sel), cp.x, cp.y);
 			result = "ok";
 		}
+	}
+	else if (line.compare(0, 11, "pipvariant ") == 0) {
+		extern int g_pilotPipVariant;
+		g_pilotPipVariant = std::atoi(line.c_str() + 11);
+		result = "ok";
+	}
+	else if (line.compare(0, 9, "pipwounds") == 0) {
+		extern float g_pilotPipWoundsOverride;
+		g_pilotPipWoundsOverride = static_cast<float>(std::atof(line.c_str() + 9));   // "pipwounds -1" restores the real value
+		result = "ok";
 	}
 	else if (line.compare(0, 6, "hover ") == 0) {
 		// hover <partId>: park the raw cursor on that object (hover tooltip proof).

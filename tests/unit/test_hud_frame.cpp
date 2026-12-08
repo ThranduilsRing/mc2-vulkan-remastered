@@ -1,6 +1,7 @@
 // Trigger paths: code/controlgui{,_init,_render}.{h,cpp}.
 #include "doctest.h"
 #include <algorithm>
+#include <cmath>
 #include <cstdint>
 #include <memory>
 #include <string_view>
@@ -60,10 +61,10 @@ TEST_CASE("HUD frame: atlas preserves pixels, rotated UVs, order and dynamic exc
     ForceGroupBar::s_coverIcon = &gui.staticInfos[20];
     for (auto& info : gui.staticInfos) {
         info.textureHandle = 1;
-        info.location[0] = {0,900,0.05f,0.05f};
-        info.location[1] = {0,902,0.05f,1.05f};
-        info.location[2] = {2,902,1.05f,1.05f};
-        info.location[3] = {2,900,1.05f,0.05f};
+        info.location[0] = {0,900,0.f,0.f};
+        info.location[1] = {0,902,0.f,1.f};
+        info.location[2] = {2,902,1.f,1.f};
+        info.location[3] = {2,900,1.f,0.f};
     }
     gui.staticInfos[18].location[2] = gui.staticInfos[18].location[0];
     gui.staticInfos[20].textureHandle = 999; // unavailable dynamic image must not be decoded

@@ -20,6 +20,9 @@ PauseWindow.cpp			: Implementation of the PauseWindow component.
 #include"logisticsdata.h"
 #include"multplyr.h"
 #include"gameos.hpp"        // PAUSE-IMGUI-SLICE-1: gos_ComputeHudCanvasBox + Environment; gos_GetGLTextureName
+#include"abutton.h"
+#include"pilot_drive.h"
+#include"mc2fmt.h"
 #include"imgui.h"           // PAUSE-IMGUI-SLICE-1: ImGui pause page
 #include"hud_imgui_font.h"  // FONT-IMGUI-SLICE-1: legacy bitmap-font text
 #include"render_submissions.h"          // PAUSE-IMGUI-SLICE-2: mc2::textures::ready() (baked frame load)
@@ -159,6 +162,29 @@ void PauseWindow::update()
 	float mouseX = userInput->normMouseX() * Environment.screenWidth;
 	float mouseY = userInput->normMouseY() * Environment.screenHeight;
 	gos_HudInverseMousePoint(mouseX, mouseY);
+	if ( mc2::pilot::enabled() && mc2::pilot::menuOpen() )
+	{
+		// Trace only: the pointer in pause-menu space, and the dialog buttons in the raw space aButton::update tests.
+		if ( confirmDialogUp() )
+		{
+			aButton* no = LogisticsOKDialog::instance()->getButton( LogisticsScreen::NO );
+			aButton* yes = LogisticsOKDialog::instance()->getButton( LogisticsScreen::YES );
+			const float rx = static_cast<float>( userInput->getMouseX() ), ry = static_cast<float>( userInput->getMouseY() );
+			int hit = -1;
+			if ( no && no->pointInside( userInput->getMouseX(), userInput->getMouseY() ) ) hit = LogisticsScreen::NO;
+			if ( yes && yes->pointInside( userInput->getMouseX(), userInput->getMouseY() ) ) hit = LogisticsScreen::YES;
+			mc2::pilot::noteMenuPointer( "dialog", rx, ry, hit, yes ? yes->left() : 0.f, yes ? yes->top() : 0.f, no ? no->left() : 0.f, no ? no->top() : 0.f );
+		}
+		else
+		{
+			int hit = -1;
+			for ( int i = 0; i < buttonCount; i++ )
+				if ( buttons[i].location[0].x <= mouseX && mouseX <= buttons[i].location[2].x && mouseY >= buttons[i].location[0].y && mouseY <= buttons[i].location[1].y )
+					hit = i;
+			const int ex = EXIT;
+			mc2::pilot::noteMenuPointer( "menu", mouseX, mouseY, hit, buttons[ex].location[0].x, buttons[ex].location[0].y, buttons[ex].location[2].x, buttons[ex].location[1].y );
+		}
+	}
 
 	gosEnum_KeyIndex key;
 	bool bShift, bCtrl, bAlt;

@@ -251,8 +251,11 @@ void ControlGui::bakeFrame()
 		const size_t s = static_cast<size_t>(source - sources.begin());
 		for (auto v : info.location) {
 			// Whole source images preserve the original texel centers exactly.
-			v.u = (v.u * source->image->width + (s % cells) * tile) / edge;
-			v.v = (v.v * source->image->height + (s / cells) * tile) / edge;
+			// Texel coordinates snapped to 1/16 texel: a quad edge on a texel boundary must not land a float-rounding ulp short
+			// of it, or the pixel on that edge samples the neighbouring texel (a 1 px line).
+			const float tu = std::round(v.u * source->image->width * 16.0f) / 16.0f, tv = std::round(v.v * source->image->height * 16.0f) / 16.0f;
+			v.u = (tu + (s % cells) * tile) / edge;
+			v.v = (tv + (s / cells) * tile) / edge;
 			frameVertices.push_back(v);
 		}
 	}

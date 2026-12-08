@@ -53,6 +53,10 @@ bool gos_IsUiCanvasActive() { return s_uiCanvasAssert || s_uiCanvasLatch; }
 void __stdcall gos_SetHudCanvasActive(bool on) { s_hudCanvasActive = on; }
 void __stdcall gos_SetHudCanvasExemptMode(int mode) { s_hud_canvas_exempt_mode = mode; }
 int  __stdcall gos_GetHudCanvasExemptMode() { return s_hud_canvas_exempt_mode; }
+mc2::HudSegmentSpec s_hud_segment_spec;
+void __stdcall gos_SetHudSegmentBar(int count, int lit, unsigned litColor, unsigned emptyColor, unsigned backColor, int variant) {
+    s_hud_segment_spec = { count, lit, variant, litColor, emptyColor, backColor };
+}
 float  g_hudPostOffsetFx = 0.0f, g_hudPostOffsetFy = 0.0f;
 void __stdcall gos_SetHudPostOffset(float fx, float fy) { g_hudPostOffsetFx = fx; g_hudPostOffsetFy = fy; }
 
