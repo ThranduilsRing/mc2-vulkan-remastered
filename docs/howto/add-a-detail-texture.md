@@ -1,3 +1,4 @@
+<!-- doc-status: current | mod-pages-1 2026-12-08 | status: verified by doing (build ff9fab9be): the example mod's layer 7 replacement changes the sand in game, control and mod PNGs in G:/mc2-proofs/mod-pages-1/detail_ctl and detail_mod, no [MOD] ERROR lines in the log -->
 # How do I add a terrain detail texture?
 
 Goal: change the fine surface relief of the ground (sand, grass, dirt) with your own detail normal layer.
@@ -26,7 +27,7 @@ The layers come from these files:
 
 In a normal layer, RGB is the tangent-space normal. Layer 7 also uses alpha as a grain value.
 
-All of these ship inside `.mc2pak` archives. A loose file at the same path in a mod shadows the archive entry.
+The stock layers ship inside the game's `.mc2pak` archives; the release also keeps some as loose files (for example `data/terrain_layers/beach_sand_normal.ktx2`). Either way, a loose file at the same path in a mod shadows the stock one.
 
 ## Worked example
 

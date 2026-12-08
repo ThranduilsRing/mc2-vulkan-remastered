@@ -394,10 +394,9 @@ Activate any of them from the in-game Campaigns & mods picker (or
 `MC2_ACTIVE_MOD=<id>`). For building your own, see section 9 above and
 `examples/mods/README.md`.
 
-> **Step-by-step tutorials:** a set of 9 worked modding tutorials (weapons,
-> variants, effects, textures, trees, missions, and more) lands under
-> `docs/modding/examples/` with the next merge (branch
-> `claude/modding-examples-1`).
+> **Step-by-step tutorials:** worked how-to pages with runnable example mods are in
+> `docs/howto/` (index: `docs/howto/README.md`). Each page's first line says whether it
+> was proved in game, and the effects page says plainly that its colour change is not yet seen.
 
 ---
 
