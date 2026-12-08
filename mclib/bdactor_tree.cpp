@@ -560,15 +560,25 @@ void TreeAppearance::markTerrain (_ScenarioMapCellInfo* pInfo, int type, int cou
 		treeShape = treeShapeOwner_.get();
 	}
 
-	for (int i=0;i<treeShape->GetNumShapes();i++)
+	// The forest flag and cell LOS height persist into the mission file: measure the stock shape, never a render override
+	// or tree-maker chain that owns treeShape (same rule as markLOS and the building markTerrain).
+	TG_MultiShapePtr src = treeShape;
+	std::unique_ptr<TG_MultiShape> stockSrc;
+	if (appearType->hasTreeRenderOverride() && appearType->treeShape[0])
+	{
+		stockSrc.reset(appearType->treeShape[0]->CreateFrom());
+		src = stockSrc.get();
+	}
+
+	for (int i=0;i<src->GetNumShapes();i++)
 	{
 		//Check if the artists meant for this piece to NOT block passability!!
-		if (S_strnicmp(treeShape->GetNodeId(i),"_PAB",4) != 0)
+		if (S_strnicmp(src->GetNodeId(i),"_PAB",4) != 0)
 		{
-			for (int j=0;j<treeShape->GetNumVerticesInShape(i);j++)
+			for (int j=0;j<src->GetNumVerticesInShape(i);j++)
 			{
 				glm::vec3 vertexPos, worldPos;
-				vertexPos = treeShape->GetShapeVertexInEditor(i,j,-rotation);
+				vertexPos = src->GetShapeVertexInEditor(i,j,-rotation);
 				worldPos = position + vertexPos;
 	
 				int cellR, cellC;
@@ -593,6 +603,8 @@ void TreeAppearance::markTerrain (_ScenarioMapCellInfo* pInfo, int type, int cou
 			}
 		}
 	}
+	if (stockSrc)
+		stockSrc->ClearAnimation();
 }
 
 void TreeAppearance::markLOS (bool clearIt)
