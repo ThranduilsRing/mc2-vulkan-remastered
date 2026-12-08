@@ -1,0 +1,8 @@
+{
+  "id": "howto-effect",
+  "name": "How-to example: green laser impact",
+  "type": "assets",
+  "version": "1.0.0",
+  "description": "Retints the Lrg_ER_hit impact effect green.",
+  "dependencies": []
+}
