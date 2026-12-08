@@ -14,6 +14,8 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.append(str(ROOT / "scripts"))
+import console_child  # noqa: E402  (windowless console children without a conhost each)
 
 
 def rows(path: Path, kind: str) -> list[str]:
@@ -41,7 +43,8 @@ def main() -> int:
         cmd = [sys.executable, str(ROOT / "tools/command_replay.py"), "record", str(rp), "--install", str(a.install), "--mission", a.mission,
                "--ticks", str(a.ticks), "--duration", str(a.duration), "--sim-speed", str(a.sim_speed),
                "--pilot-script", str(a.script), "--out", str(a.out / f"run_{tag}")]
-        r = subprocess.run(cmd, cwd=ROOT)
+        # the recorder (tools/command_replay.py) launches the game itself; this wrapper only runs it to completion, hidden console
+        r = subprocess.run(cmd, cwd=ROOT, **console_child.child_kwargs())
         if r.returncode != 0 or not rp.exists():
             print(f"[pilot_replay_twice] FAIL: record {tag} rc={r.returncode}")
             return 1
