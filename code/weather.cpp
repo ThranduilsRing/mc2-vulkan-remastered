@@ -437,6 +437,7 @@ void Weather::update (void)
 //----------------------------------------------------------------------------------
 void Weather::render (void)
 {
+	mc2::overlap::assertSimQuiescent("draw:Weather::render");   // [SIM-OFFPATH-2 audit] live read inside draw_screen
 	if (!weatherActive)
 		return;
 		
