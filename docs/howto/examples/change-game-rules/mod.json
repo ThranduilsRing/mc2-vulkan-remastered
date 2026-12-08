@@ -1,0 +1,8 @@
+{
+  "id": "howto-rules",
+  "name": "How-to example: scarce salvage, better pay",
+  "type": "assets",
+  "version": "1.0.0",
+  "description": "Sets two game-rule defaults: Scarce salvage and a 150 % C-Bill multiplier.",
+  "dependencies": []
+}
