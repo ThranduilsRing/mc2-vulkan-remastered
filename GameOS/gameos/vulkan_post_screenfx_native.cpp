@@ -670,7 +670,7 @@ bool build_state(gosPostProcess::VkPostScreenFx* s, int w, int h) {
 
         auto make_pipeline = [&](VkShaderModule vmod, VkShaderModule fmod,
                                  VkPipelineLayout layout, mc2vk::OwnedPipeline& out, std::string_view name,
-                                 VkRenderPass pass = VK_NULL_HANDLE, bool blend = true) -> bool {
+                                 VkRenderPass pass = VK_NULL_HANDLE, bool blend = true, bool dbl = false) -> bool {
             VkPipelineShaderStageCreateInfo stages[2]{};
             stages[0].sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
             stages[0].stage = VK_SHADER_STAGE_VERTEX_BIT; stages[0].module = vmod; stages[0].pName = "main";
@@ -698,7 +698,9 @@ bool build_state(gosPostProcess::VkPostScreenFx* s, int w, int h) {
             VkPipelineColorBlendAttachmentState cba{};
             cba.blendEnable = blend ? VK_TRUE : VK_FALSE;
             cba.srcColorBlendFactor = VK_BLEND_FACTOR_DST_COLOR;
-            cba.dstColorBlendFactor = VK_BLEND_FACTOR_ZERO;
+            // dbl: 2 * src * dst. The softened ground ratio can exceed 1 (it lightens the shadow side of an edge) and a normalized target clamps the
+            // shader output, so the shader writes half of it.
+            cba.dstColorBlendFactor = dbl ? VK_BLEND_FACTOR_SRC_COLOR : VK_BLEND_FACTOR_ZERO;
             cba.colorBlendOp = VK_BLEND_OP_ADD;
             cba.srcAlphaBlendFactor = VK_BLEND_FACTOR_DST_ALPHA;
             cba.dstAlphaBlendFactor = VK_BLEND_FACTOR_ZERO;
@@ -731,7 +733,7 @@ bool build_state(gosPostProcess::VkPostScreenFx* s, int w, int h) {
         if (!make_pipeline(s->shadowVert.get(), s->shadowFrag.get(), s->shadowPlayout.get(), s->shadowPipe, "screenfx.shadowPipe")) return false;
         s->softenFrag = mc2vk::OwnedShaderModule(s->device, load_spv(s->device, spv_dir() + "screen_shadow_soften.frag.spv"));
         if (s->softenFrag && s->termReady) {
-            if (!make_pipeline(s->shadowVert.get(), s->softenFrag.get(), s->softenPlayout.get(), s->softenPipe, "screenfx.softenPipe")) return false;
+            if (!make_pipeline(s->shadowVert.get(), s->softenFrag.get(), s->softenPlayout.get(), s->softenPipe, "screenfx.softenPipe", VK_NULL_HANDLE, true, true)) return false;
             if (!make_pipeline(s->shadowVert.get(), s->shadowFrag.get(), s->shadowPlayout.get(), s->shadowTermPipe, "screenfx.shadowTermPipe", s->termPass.get(), false)) return false;
         }
         if (sunLayouts[1]) {
