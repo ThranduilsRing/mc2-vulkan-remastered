@@ -61,7 +61,7 @@ A band of round bumps runs along the shoreline, where the beach sand layer is dr
 
 ## Common mistakes
 
-- Wrong size or format. A layer must be exactly 2048 x 2048, RGBA8, with the full mip chain. Anything else is rejected and the stock layer is used. The game does not say so on screen.
+- Wrong size or format. A layer must be exactly 2048 x 2048, RGBA8, with the full mip chain. Anything else is rejected and the stock layer is used. The game logs `[MOD] ERROR terrain detail layer N '<file>' not used: ...` with the numbers to fix, and `mc2mod.py check` prints an `ERROR terrain detail layer` line and exits 1. It does not say so on screen.
 - Wrong folder. Layers 6 and 7 are in `data/terrain_layers/`. Layers 0 to 5 are in `data/textures/`.
 - Layer 7 without layer 6. The beach layer is only used when the forest layer loads. Both ship with the game, so replacing only layer 7 is fine.
 - A flat layer. A normal layer with no relief is RGB `128, 128, 255`.

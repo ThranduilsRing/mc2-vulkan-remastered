@@ -1,9 +1,35 @@
 #pragma once
 #include <cstddef>
+#include <optional>
 #include <span>
+#include <string>
 #include <utility>
 
 namespace mc2::terrain {
+// Why a detail-layer stack cannot become one array: the first layer that is not square, has no full mip chain down to 1 pixel,
+// or differs from layer 0 in size or format. Layer needs width, height, vkFormat and mipCount. text names the numbers a modder
+// must fix; nullopt = no mismatch found (the array refused it for another reason).
+struct LayerMismatch { std::size_t index; std::string text; };
+template<class Layer>
+std::optional<LayerMismatch> firstLayerMismatch(std::span<const Layer> layers) {
+    if (layers.empty()) return std::nullopt;
+    const auto chain = [](int edge) { int levels = 1; for (; edge > 1; edge >>= 1) ++levels; return levels; };
+    const auto& first = layers.front();
+    for (std::size_t i = 0; i < layers.size(); ++i) {
+        const auto& l = layers[i];
+        const bool same = l.width == first.width && l.height == first.height && l.vkFormat == first.vkFormat;
+        if (l.width > 0 && l.width == l.height && l.mipCount == chain(l.width) && same) continue;
+        std::string why = std::to_string(l.width) + "x" + std::to_string(l.height) + ", format " + std::to_string(l.vkFormat) +
+                          ", " + std::to_string(l.mipCount) + " mips";
+        if (l.width != l.height) why += "; a layer must be square";
+        else if (l.mipCount != chain(l.width)) why += "; a layer needs " + std::to_string(chain(l.width)) + " mips (down to 1x1)";
+        if (!same) why += "; layer 0 is " + std::to_string(first.width) + "x" + std::to_string(first.height) + ", format " +
+                          std::to_string(first.vkFormat) + " and every layer must match it";
+        return LayerMismatch{i, std::move(why)};
+    }
+    return std::nullopt;
+}
+
 // Layer 2's original alpha is simulation data, even when the GPU uses BC7.
 // Displacement TGAs have no consumer and must never gate normal textures.
 template<class LoadTga>
