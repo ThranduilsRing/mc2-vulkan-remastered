@@ -5,6 +5,9 @@
 #include "mclib/inifile.h"
 #include "mclib/packet.h"
 #include "beam_vfx.h"
+#include "beam_lights.h"
+#include "gos_terrain_lighting.h"
+#include "visual_tuning_profile.h"
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -69,6 +72,24 @@ std::vector<Shot> loadShots(const std::string& list) {
     const float mid = 14.0f * float(std::max(0, int(out.size()) - 1));
     for (auto& s : out) { s.muzzle.y -= mid; s.target.y -= mid; }
     return out;
+}
+
+void queueLights(const std::vector<Shot>& shots, float time, bool night) {
+    // The glow a beam throws on the ground: the game's own sampler (beam_lights.h), fed through the terrain pool like its extract does
+    // (gos_terrain_lighting.cpp appendFrameLights), with the same night-only gain.
+    mc2::beam_lights::Pool pool;
+    const float gain = night ? visualTuning_environment().legacyTuning.at("beamNightLightScale") : 1.0f;
+    const auto visible = [](const float*) { return true; };
+    for (const auto& s : shots) {
+        const float phase = std::fmod(time, s.period);
+        if (phase > std::max(s.duration, 0.05f)) continue;
+        const float left = std::max(s.duration, 0.05f) - phase;
+        const uint32_t rgb = s.middle ? s.middle : 0x80bfffu;
+        pool.add({{s.muzzle.x, s.muzzle.y, s.muzzle.z}, {s.target.x, s.target.y, s.target.z}, rgb, left, false, gain, 1.0f}, visible);
+        pool.add({{s.target.x, s.target.y, s.target.z}, {s.target.x, s.target.y, s.target.z}, rgb,
+                  mc2::beam_lights::kImpactDuration - (s.duration - left), true, gain, 1.0f}, visible);
+    }
+    for (unsigned i = 0; i < pool.count; ++i) gos_terrain_lighting::QueueBeaconLight(pool.lights[i]);
 }
 
 void drawFrame(const std::vector<Shot>& shots, float time) {

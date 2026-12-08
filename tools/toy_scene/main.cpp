@@ -1234,6 +1234,7 @@ int main(int argc, char** argv) {
             lamps.update(glowView, preset->night, preset->nightFactor, options.glow, frameOne || g_mc2RenderFrame == unsigned(options.captureAt));
         }
         if (frameOne) std::printf("toy_scene step lamps-updated\n");
+        if (!fxShots.empty()) toy_fx::queueLights(fxShots, elapsed, preset->night);
         gos_terrain_lighting::PackAndDispatch();
         if (frameOne) std::printf("toy_scene step packed\n");
         for (const auto& instance : casters) batcher.submitCachedInstance(instance);

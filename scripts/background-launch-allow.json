@@ -41,6 +41,8 @@
   "direct_spawn": {
     "scripts/release_update.py": "Runs only git archive of the release commit to completion with console_child; never the game or the editor.",
     "tools/toy_scene/measure.py": "Runs the standalone toy scene with --headless (no window) or the game through scripts/run_smoke.py off-screen, each to completion with console_child; a game run first requires whose_mc2.py == 0.",
+    "tools/toy_scene/fx_sheet.py": "Runs the standalone toy scene --headless (no window, offscreen) one process at a time to completion with console_child; the toy is not the game.",
+    "tools/toy_scene/fx_try.py": "Runs the standalone toy scene --headless (no window, offscreen) with console_child, kills it when the frame sequence is done; the toy is not the game.",
     "tools/visual_verify/veg_quickload_pixels.py": "Runs only sys.executable scripts/run_visual_capture.py with console_child; that harness owns the off-screen game launch (nofocus). No direct engine spawn.",
     "tools/pilot_replay_twice.py": "Runs tools/command_replay.py record (twice) to completion with console_child; the game itself is launched by that recorder through the vetted harness, not here.",
     "tools/assets/bc_cook.py": "Runs only the offline bcenc BC7/BC5 block encoder to completion with console_child and redirected stdio; never the game.",
