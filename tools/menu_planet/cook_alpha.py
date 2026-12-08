@@ -25,11 +25,13 @@ def rekey(rgba):
 def gpu_bc7(rgba):
     # Same texconv BC7_UNORM settings as texcook._texconv_level (full quality, no quick mode) but on the GPU: ~0.3 s a frame, not minutes.
     import subprocess,tempfile
+    sys.path.insert(0,'G:/mc2-tmp/menu-backdrop-4/wt/scripts')  # drive-path: ok operator-run provenance script, paths are the lane layout
+    import console_child
     from pathlib import Path
     h,w=rgba.shape[:2]
     with tempfile.TemporaryDirectory(prefix='mc2tex-menuplanet-') as d:
         d=Path(d); Image.fromarray(rgba,'RGBA').save(d/'level.png')
-        subprocess.run([os.environ['MC2_TEXCONV'],'-nologo','-y','-dx10','--ignore-srgb','-m','1','-f','BC7_UNORM','-ft','dds','-o',str(d),str(d/'level.png')],check=True,capture_output=True)
+        subprocess.run([os.environ['MC2_TEXCONV'],'-nologo','-y','-dx10','--ignore-srgb','-m','1','-f','BC7_UNORM','-ft','dds','-o',str(d),str(d/'level.png')],check=True,capture_output=True,**console_child.child_kwargs(redirected=True))
         data=(d/'level.dds').read_bytes()
     assert data[:4]==b'DDS ' and data[84:88]==b'DX10'
     blocks=data[148:]; assert len(blocks)==((w+3)//4)*((h+3)//4)*16
