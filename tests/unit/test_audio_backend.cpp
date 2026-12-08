@@ -517,3 +517,64 @@ TEST_CASE("AudioBackend/start log counts plays but not pause or resume") {
     CHECK(starts.find("path=memory channel=0 caller=") != std::string::npos);
 }
 #endif
+
+// Streamed audio goes through the mod layers like any other data file (docs/howto/add-a-sound.md).
+#include "platform_io.h"
+#include "platform_windows.h"
+#include "file.h"
+#include "Gates/gate_name.h"
+namespace {
+void writeMonoWav(const char* path, short value) {
+    const std::array<short, 8> samples{value, value, value, value, value, value, value, value};
+    auto* file = SDL_IOFromFile(path, "wb");
+    REQUIRE(file != nullptr);
+    SDL_WriteIO(file, "RIFF", 4); SDL_WriteU32LE(file, 36 + sizeof(samples));
+    SDL_WriteIO(file, "WAVEfmt ", 8); SDL_WriteU32LE(file, 16);
+    SDL_WriteU16LE(file, 1); SDL_WriteU16LE(file, 1); SDL_WriteU32LE(file, 22050);
+    SDL_WriteU32LE(file, 44100); SDL_WriteU16LE(file, 2); SDL_WriteU16LE(file, 16);
+    SDL_WriteIO(file, "data", 4); SDL_WriteU32LE(file, sizeof(samples));
+    SDL_WriteIO(file, samples.data(), sizeof(samples)); SDL_CloseIO(file);
+}
+// First sample the game would stream for a path as SoundSystem builds it, or -1 when the open fails.
+int firstStreamedSample(const char* gamePath) {
+    auto stream = MusicStream::open(gamePath, 22050, 1);
+    if (!stream) return -1;
+    std::array<short, 1> frame{};
+    REQUIRE(stream->read(std::as_writable_bytes(std::span(frame))) == sizeof(frame));
+    return frame[0];
+}
+}
+TEST_CASE("ModAudio/streamed audio resolves stock < mod: override by name, add by name, bad entry, no-mod identical") {
+    constexpr const char* modsRoot = "mvh_audio_mods";
+    const std::string modData = std::string(modsRoot) + "/snd/data/mvh_audio";
+    const char* envMod = mc2::gate::name<"MC2_ACTIVE_MOD">();
+    const char* envRebuild = mc2::gate::name<"MC2_REBUILD_MOD_CACHE">();
+    // The same relative form SoundSystem builds: soundPath + name + ".wav".
+    const char* stock = "data\mvh_audio\stock.wav";
+    const char* added = "data\mvh_audio\added.wav";
+    const char* bad = "data\mvh_audio\bad.wav";
+    std::filesystem::create_directories("data/mvh_audio");
+    std::filesystem::create_directories(modData);
+    writeMonoWav("data/mvh_audio/stock.wav", 1000);          // stock copy
+    writeMonoWav((modData + "/stock.wav").c_str(), 2000);    // mod replaces it by name
+    writeMonoWav((modData + "/added.wav").c_str(), 3000);    // mod adds a new sound
+    { auto* f = std::fopen((modData + "/bad.wav").c_str(), "wb"); REQUIRE(f); std::fputs("not a wav", f); std::fclose(f); }
+    _putenv_s(envRebuild, "1");
+
+    _putenv_s(envMod, "");
+    InitModSearchPaths(modsRoot);
+    CHECK(firstStreamedSample(stock) == 1000);   // no mod: the stock file, as before
+    CHECK(firstStreamedSample(added) == -1);     // the mod's new sound is not visible without the mod
+    _putenv_s(envMod, "snd");
+    InitModSearchPaths(modsRoot);
+    CHECK(firstStreamedSample(stock) == 2000);   // mod wins by name
+    CHECK(firstStreamedSample(added) == 3000);   // mod adds
+    CHECK(firstStreamedSample(bad) == -1);       // unreadable mod entry fails the open, the game keeps running
+    _putenv_s(envMod, "");
+    InitModSearchPaths(modsRoot);
+    CHECK(firstStreamedSample(stock) == 1000);
+
+    _putenv_s(envRebuild, "");
+    std::filesystem::remove_all(modsRoot);
+    std::filesystem::remove_all("data/mvh_audio");
+}

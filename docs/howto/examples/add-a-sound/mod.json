@@ -1,0 +1,10 @@
+{
+  "id": "howto-sound",
+  "name": "How-to example: replace and add streamed sounds",
+  "type": "assets",
+  "version": "1.0.0",
+  "description": "Replaces the main-menu music loop and adds a new chime that the Howto Ridge mission plays.",
+  "dependencies": [
+    "howto-campaign"
+  ]
+}
