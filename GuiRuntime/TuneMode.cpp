@@ -174,7 +174,7 @@ std::vector<ShaderGroup>& shaderGroups() {
             {"water_geom_early.frag.spv", "water_geom.frag", {"-DWATER_EARLY_TESTS=1"}},
             {"water_geom_rt.frag.spv", "water_geom.frag", {"-DMC2_RT_SUN_SHADOWS=1", "-DMC2_SUN_TLAS_SET=2"}},
             {"water_geom_early_rt.frag.spv", "water_geom.frag", {"-DWATER_EARLY_TESTS=1", "-DMC2_RT_SUN_SHADOWS=1", "-DMC2_SUN_TLAS_SET=2"}},
-            {"shoreline.vert.spv", "shoreline.vert", {}},
+            {"fullscreen_tri.vert.spv", "fullscreen_tri.vert", {}},
             {"shoreline.frag.spv", "shoreline.frag", {}},
             {"water_reflection_mask.comp.spv", "water_reflection_mask.comp", {}}}},
         {"Terrain", {

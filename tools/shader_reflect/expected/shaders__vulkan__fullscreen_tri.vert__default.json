@@ -1,7 +1,7 @@
 {
   "defines": [],
   "outputs": [],
-  "shader": "shaders/vulkan/shoreline.vert",
+  "shader": "shaders/vulkan/fullscreen_tri.vert",
   "ssbos": [],
   "stage": "vert",
   "ubos": [],

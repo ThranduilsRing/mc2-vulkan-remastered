@@ -108,7 +108,7 @@ private:
     OwnedDescriptorPool pool_;
     VkDescriptorSet set_[kMaxFramesInFlight] = {};   // allocated from pool_, freed with it
     OwnedPipelineLayout layout_;
-    OwnedShaderModule vert_, frag_;
+    OwnedShaderModule vert_;
     OwnedPipeline pipeline_;
 };
 
