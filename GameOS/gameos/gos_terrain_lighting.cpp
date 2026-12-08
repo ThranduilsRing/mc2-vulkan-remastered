@@ -850,8 +850,9 @@ void mc2::beam_lights::appendFrameLights() {
     // BeamLighting on: every beam the extract marked Visible lights the scene (a beam's glow reaches ground its muzzle is not
     // over). No screen test (the legacy projectForScreenXY maps through the camera's own 800x600 screenResolution and rejected
     // nearly every sample); samples are culled by plain XY distance from the eye so far-away fights do not spend pool slots.
-    // BeamLighting off: the earlier look exactly (legacy screen test, 32 lights, 10 samples per beam, night gain 2).
-    const bool beamLighting = mc2::options::current().beamLighting;
+    // BeamLighting off, or any day mission: the earlier look exactly (legacy screen test, 32 lights, 10 samples per beam, night gain 2
+    // at night, 1 by day).
+    const bool beamLighting = mc2::options::current().beamLighting && eye->isNight;
     const auto eyePos = eye->getPosition();
     constexpr float kBeamLightReach = 1800.0f;
     const auto visible = [&](const float* p) {
