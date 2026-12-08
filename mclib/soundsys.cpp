@@ -30,7 +30,9 @@
 #include "Platform/VideoAudio.hpp"
 #include <cstdio>
 #include <algorithm>
+#include <set>
 #include <string>
+#include <string_view>
 #include <vector>
 #include <array>
 #include <format>
@@ -679,6 +681,13 @@ std::optional<long> SoundSystem::startDigitalStream(mc2::czstring streamName)
 				result = -1;
 			}
 		}
+	}
+
+	if (useSound && streamName && std::string_view(accepted) == "missing") {
+		// A script or mod names a wave that no layer holds: say so once, instead of staying silent.
+		static std::set<std::string> reported;
+		if (reported.insert(streamName).second)
+			MC2_LOG(Audio, Warn, "[MOD] streamed audio '{}' not found (looked for data/sound/<name>.wav in the mods and the game); it is not played", streamName);
 	}
 
 	objectiveObservationWav(streamName, resourcePath.c_str(), STREAM3CHANNEL, accepted, resourceAccepted);

@@ -101,8 +101,17 @@ def _mission_dirs(exe):
     base = Path(exe).resolve().parent
     dirs = [base / "data" / "missions"]
     mod = os.environ.get("MC2_ACTIVE_MOD")
-    if mod:
-        dirs.append(base / "mods" / mod / "data" / "missions")
+    todo, seen = ([mod] if mod else []), set()
+    while todo:  # the active mod and the mods it depends on (a sound mod rides on the campaign mod that owns the mission)
+        name = todo.pop()
+        if name in seen:
+            continue
+        seen.add(name)
+        dirs.append(base / "mods" / name / "data" / "missions")
+        try:
+            todo += json.loads((base / "mods" / name / "mod.json").read_text(encoding="utf-8")).get("dependencies", [])
+        except (OSError, ValueError, AttributeError):
+            pass
     return dirs
 BASELINE_PATH = ROOT / "tests" / "smoke" / "baselines.json"
 DEFAULT_MENU_SCRIPT = ROOT / "tests" / "smoke" / "menu_canary_first_mission.txt"
