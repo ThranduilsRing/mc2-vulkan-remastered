@@ -1107,7 +1107,9 @@ static void treeBoundsM(TerrainObject* o, float& top, float& radius) {
 	if (!ta || !ta->treeShape) return;
 	const glm::vec3 lo = ta->treeShape->GetMinBox(), hi = ta->treeShape->GetMaxBox(), c = ta->treeShape->GetRootNodeCenter();
 	top = hi.y - lo.y;
-	radius = std::max(std::max(std::fabs(lo.x), std::fabs(hi.x)), std::max(std::fabs(lo.z), std::fabs(hi.z))) + std::max(std::fabs(c.x), std::fabs(c.z));
+	const float reach = std::max({std::fabs(lo.x), std::fabs(hi.x), std::fabs(lo.z), std::fabs(hi.z)});
+	const float centreOff = std::max(std::fabs(c.x), std::fabs(c.z));
+	radius = reach + centreOff;
 }
 
 // What the chase eye must not enter within reach of the anchor (metres): a building as an upright cylinder of its extent up to its top

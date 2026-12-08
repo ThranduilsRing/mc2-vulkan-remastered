@@ -19,7 +19,7 @@ inline Vec3 sub(Vec3 a, Vec3 b) { return {a.x - b.x, a.y - b.y, a.z - b.z}; }
 inline Vec3 mul(Vec3 a, float s) { return {a.x * s, a.y * s, a.z * s}; }
 inline float dot(Vec3 a, Vec3 b) { return a.x * b.x + a.y * b.y + a.z * b.z; }
 inline float len(Vec3 a) { return std::sqrt(dot(a, a)); }
-inline float clampf(float v, float lo, float hi) { return std::max(lo, std::min(hi, v)); }
+inline float clampf(float v, float lo, float hi) { return std::clamp(v, lo, hi); }
 inline float deg(float r) { return r * 180.0f / 3.14159265f; }
 inline float rad(float d) { return d * 3.14159265f / 180.0f; }
 
@@ -105,8 +105,9 @@ inline float entryDistance(Vec3 a, Vec3 u, const Blocker& b) {
 		if (a.z < b.c.z || a.z > b.c.z + b.h) return -1.0f;
 		za = -1.0e9f; zb = 1.0e9f;
 	} else { za = (b.c.z - a.z) / u.z; zb = (b.c.z + b.h - a.z) / u.z; }
-	const float lo = std::max(col0, std::min(za, zb));
-	const float hi = std::min(col1, std::max(za, zb));
+	const auto [zEnter, zExit] = std::minmax(za, zb);
+	const float lo = std::max(col0, zEnter);
+	const float hi = std::min(col1, zExit);
 	if (hi < 0.0f || lo > hi || lo <= 0.0f) return -1.0f;
 	return lo;
 }

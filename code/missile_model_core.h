@@ -118,14 +118,15 @@ inline Mesh buildMesh(std::string_view ase, const std::array<int, 4>& wanted, fl
     const int nV = static_cast<int>(V.size());
     std::vector<int> rep(nV);
     {   // weld by position (millimetre grid), as the analysis that fixed the component ids did
-        std::vector<std::pair<std::array<long, 3>, int>> keys; keys.reserve(nV);
+        struct WeldKey { std::array<long, 3> pos; int vert; };
+        std::vector<WeldKey> keys; keys.reserve(nV);
         for (int v = 0; v < nV; ++v)
             keys.push_back({{std::lround(V[v].x * 1000.0f), std::lround(V[v].y * 1000.0f), std::lround(V[v].z * 1000.0f)}, v});
-        std::stable_sort(keys.begin(), keys.end(), [](auto& l, auto& r) { return l.first < r.first; });
+        std::stable_sort(keys.begin(), keys.end(), [](const WeldKey& l, const WeldKey& r) { return l.pos < r.pos; });
         for (size_t k = 0; k < keys.size();) {
-            size_t m = k; int first = keys[k].second;
-            while (m < keys.size() && keys[m].first == keys[k].first) first = std::min(first, keys[m++].second);
-            for (size_t j = k; j < m; ++j) rep[keys[j].second] = first;
+            size_t m = k; int first = keys[k].vert;
+            while (m < keys.size() && keys[m].pos == keys[k].pos) first = std::min(first, keys[m++].vert);
+            for (size_t j = k; j < m; ++j) rep[keys[j].vert] = first;
             k = m;
         }
     }
@@ -192,7 +193,7 @@ inline Image decodeTga(std::string_view d) {
 inline glm::vec3 sampleImage(const Image& im, glm::vec2 uv) {
     if (im.px.empty()) return glm::vec3(1.0f);
     const float fx = std::clamp(uv.x - std::floor(uv.x), 0.0f, 1.0f) * (im.w - 1), fy = std::clamp(uv.y - std::floor(uv.y), 0.0f, 1.0f) * (im.h - 1);
-    const int x0 = static_cast<int>(fx), y0 = static_cast<int>(fy), x1 = std::min(x0 + 1, im.w - 1), y1 = std::min(y0 + 1, im.h - 1);
+    const int x0 = static_cast<int>(fx), y0 = static_cast<int>(fy), x1 = std::clamp(x0 + 1, 0, im.w - 1), y1 = std::clamp(y0 + 1, 0, im.h - 1);
     const float tx = fx - x0, ty = fy - y0;
     const auto at = [&](int x, int y) { return im.px[static_cast<size_t>(y) * im.w + x]; };
     return glm::mix(glm::mix(at(x0, y0), at(x1, y0), tx), glm::mix(at(x0, y1), at(x1, y1), tx), ty);
@@ -253,7 +254,7 @@ struct SalvoInput {
     glm::vec3 target{0.0f};       // resolved aim point
     glm::vec3 current{0.0f};      // the bolt's drawn position (centre of the salvo)
     int count = 1;                // rockets in the whole salvo
-    int first = 0;                // index of this bolt's first rocket (the bolts of one salvo ripple as one)
+    int firstRocket = 0;          // index of this bolt's first rocket (the bolts of one salvo ripple as one)
     float flight = 0.0f;          // seconds the bolt flies launch->target; 0 = every rocket leaves with it
 };
 // flight: the rocket's own flight seconds (later rockets fly faster so the salvo lands together); age: seconds since it left.
@@ -298,7 +299,7 @@ inline glm::vec3 rocketAt(const SalvoInput& in, int i, float q) {
 // i * step and lands with the bolt, so the salvo's last rocket arrives with the stock impact. Returns the count.
 inline int salvoRockets(const SalvoInput& in, Rocket* out, int maxOut) {
     const int total = std::clamp(in.count, 1, kMaxRockets);
-    const int first = std::clamp(in.first, 0, total - 1);
+    const int first = std::clamp(in.firstRocket, 0, total - 1);
     const int n = std::clamp(total - first, 1, std::min(kMaxRockets, maxOut));
     const float p = salvoProgress(in);
     const float step = rippleStep(in, total);

@@ -214,7 +214,7 @@ void MissionInterfaceManager::processUiCommandChannel()
 	const auto now = g_mc2FrameCounter.load(std::memory_order_relaxed);
 	std::vector<std::string> due;   // what runs this poll: scheduled lines that fell due, then the fresh ones
 	for (auto it = scheduled.begin(); it != scheduled.end();)
-		if (now >= it->first) { due.push_back(it->second); it = scheduled.erase(it); } else ++it;
+		if (const auto& [when, line] = *it; now >= when) { due.push_back(line); it = scheduled.erase(it); } else ++it;
 	if (mc2::platform::LoosePathSize(s_path) <= 0 && due.empty())
 		return;
 

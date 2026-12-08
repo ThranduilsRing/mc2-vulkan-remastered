@@ -12,7 +12,7 @@ TEST_CASE("beam profile ids follow the stock sprites, mod sprites stay classic")
     CHECK(profileForTexture("fx_laser04") == 4);
     CHECK(profileForTexture("fx_hpgbeam") == 0);
     CHECK(profileForTexture("fx_laser0") == 0);
-    CHECK(profileForTexture(nullptr) == 0);
+    CHECK(profileForTexture(std::string_view()) == 0);
 }
 
 TEST_CASE("beam payload survives the blend word and vertex flags") {

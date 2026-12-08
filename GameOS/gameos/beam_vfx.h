@@ -7,24 +7,23 @@
 #include <cctype>
 #include <cmath>
 #include <cstdint>
+#include <span>
 #include <string_view>
 
 namespace mc2::beam_vfx {
 
 // Profile ids mirror the tint table in vfx_particle.frag (kBeamTint). 0 = not one of the stock sprites: the caller keeps
 // the classic textured beam for mod-supplied sprites.
-inline unsigned profileForTexture(const char* name) {
-    if (!name) return 0;
-    const char* base = name;
-    for (const char* p = name; *p; ++p)
-        if (*p == '/' || *p == '\\') base = p + 1;
+inline unsigned profileForTexture(std::string_view name) {
+    const size_t slash = name.find_last_of("/\\");
+    std::string_view base = slash == std::string_view::npos ? name : name.substr(slash + 1);
+    base = base.substr(0, base.find('.'));
+    if (base.size() > 15) return 0;
     char lower[16]{};
-    unsigned n = 0;
-    for (; base[n] && base[n] != '.' && n < 15; ++n) lower[n] = static_cast<char>(std::tolower(static_cast<unsigned char>(base[n])));
-    if (base[n] && base[n] != '.') return 0;
+    for (size_t n = 0; n < base.size(); ++n) lower[n] = static_cast<char>(std::tolower(static_cast<unsigned char>(base[n])));
     const char* const names[4] = {"fx_laser01", "fx_laser02", "fx_laser03", "fx_laser04"};
     for (unsigned i = 0; i < 4; ++i)
-        if (std::string_view(lower, n) == names[i]) return i + 1;
+        if (std::string_view(lower, base.size()) == names[i]) return i + 1;
     return 0;
 }
 
@@ -168,7 +167,7 @@ inline void buildTube(Tube& t, const float edge[2][2][2][3], const float startRg
 // is widened about the axis to that width, so the beam stays a crisp line instead of dropping out under the rasterizer; `position`
 // (the record's MC2 world positions) is updated in place. There is no energy channel for the widening: a distant beam keeps its
 // brightness.
-inline void tubeForeshorten(float* out, float* position, unsigned numVerts, const float* mvp, float widthPx, float heightPx) {
+inline void tubeForeshorten(std::span<float> out, std::span<float> position, unsigned numVerts, const float* mvp, float widthPx, float heightPx) {
     static_assert(kTubeRibbons % 2 == 0);
     if (numVerts != kTubeVerts) return;
     for (unsigned s = 0; s < kSections; ++s) {
@@ -176,7 +175,7 @@ inline void tubeForeshorten(float* out, float* position, unsigned numVerts, cons
         bool clipped = false;
         for (unsigned r = 0; r < kTubeRibbons; ++r) {
             const unsigned i = r * kSections + s;
-            out[i] = sectionPx(position + i * 6, position + i * 6 + 3, mvp, widthPx, heightPx);
+            out[i] = sectionPx(position.data() + i * 6, position.data() + i * 6 + 3, mvp, widthPx, heightPx);
             clipped = clipped || out[i] < 0.0f;
             out[i] = std::max(0.0f, out[i]);
             norm += out[i] * out[i];
@@ -185,13 +184,16 @@ inline void tubeForeshorten(float* out, float* position, unsigned numVerts, cons
         if (!clipped && norm > 1e-3f && norm < kMinTubePx)
             for (unsigned r = 0; r < kTubeRibbons; ++r)
                 for (int a = 0; a < 3; ++a) {
-                    float* v0 = position + (r * kSections * 2 + s * 2) * 3 + a;
+                    float* v0 = position.data() + (r * kSections * 2 + s * 2) * 3 + a;
                     float* v1 = v0 + 3;
                     const float mid = 0.5f * (*v0 + *v1), h = 0.5f * (*v1 - *v0) * (kMinTubePx / norm);
                     *v0 = mid - h;
                     *v1 = mid + h;
                 }
-        for (unsigned r = 0; r < kTubeRibbons; ++r) out[r * kSections + s] = norm > 1e-6f ? std::clamp(out[r * kSections + s] / norm, 0.0f, 1.0f) : 1.0f;
+        for (unsigned r = 0; r < kTubeRibbons; ++r) {
+            const unsigned i = r * kSections + s;
+            out[i] = norm > 1e-6f ? std::clamp(out[i] / norm, 0.0f, 1.0f) : 1.0f;
+        }
     }
 }
 
