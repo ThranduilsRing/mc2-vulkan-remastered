@@ -86,6 +86,7 @@
 - [thermal-view-mech-heat-mvp-defer.md](thermal-view-mech-heat-mvp-defer.md) - Thermal ViewMode - engine-bearing units read hot (THERMAL-VIEW-MECH-HOT-1)
 - [trackv-post-grounding-soak-1.md](trackv-post-grounding-soak-1.md) - VISUAL-CAPTURE-MATRIX-SOAK-1: Track V Post + Grounding MVP
 - [tree-override-lod-spec.md](tree-override-lod-spec.md) - TREE-OVERRIDE-LOD-SPEC-1 - Design spec
+- [VEGETATION-MODULE.md](VEGETATION-MODULE.md) - Vegetation (trees + scatter cards) as an engine module: audit, boundary design, extraction plan (veg-module-1, design only)
 - [v-material-pbr-2-plan.md](v-material-pbr-2-plan.md) - V-MATERIAL-PBR-2 - Cheap Specular for StaticPropOpaque (PLAN)
 - [vfx-3d-mesh-substrate-recon.md](vfx-3d-mesh-substrate-recon.md) - VFX 3D Mesh GPU Substrate Recon
 - [vfx-originals-restoration-design.md](vfx-originals-restoration-design.md) - VFX Originals Restoration - Design (CPU-oracle - GPU-sim arc)
