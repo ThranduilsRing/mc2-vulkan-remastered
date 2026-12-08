@@ -694,9 +694,6 @@ def run_one(exe: Path, mission: str, bookmarks_path: Path, out_dir: Path,
     finally:
         log_fp.flush()
     log_fp.close()
-    # GPU discipline (owner 12-08): the engine has exited; collecting and hashing the PNGs below holds no GPU lease.
-    from smoke_lib import host_lease as _hl_done
-    _hl_done.release()
 
     # Collect results per bookmark.
     bm_results = []
