@@ -1402,7 +1402,7 @@ bool drawMenuBackdrop(int choice)
 }
 
 // MENU-BACKDROP-4: layout A. The stock planet limb (mcl_sp.fit AnimObjects 13..20, 800x324 legacy units at y=276) is replaced by a
-// looping flipbook of NASA Earth footage (data/art/mcl_menu_planet_anim_NN.ktx2, BC7, 1920x780, kPlanetFrames frames over
+// looping flipbook of NASA Earth footage (data/art/mcl_menu_planet_anim_NN.ktx2, BC7 with alpha (sky transparent, soft atmosphere rim), 1920x780, kPlanetFrames frames over
 // kPlanetLoopSeconds, seam crossfaded offline). Neighbouring frames are blended on screen so 6 fps reads as continuous drift.
 // The clock is real time. Frames load a few per menu frame, so the menu never hitches; until all are in, the stock limb shows.
 constexpr int kPlanetFrames = 36;
@@ -1437,7 +1437,7 @@ void planetLoopPump(int perCall)
 		const int i = pl.loaded;
 		char name[64];
 		std::snprintf(name, sizeof(name), "data/art/mcl_menu_planet_anim_%02d.ktx2", i);
-		const DWORD asset = mc2::textures::load(name, gos_Texture_Solid, gosHint_DontShrink | gosHint_MipmapFilter0);
+		const DWORD asset = mc2::textures::load(name, gos_Texture_Alpha, gosHint_DontShrink | gosHint_MipmapFilter0);
 		if (asset == 0 || asset == 0xffffffffu) {
 			pl.failed = true;
 			mc2::fmt::print_out("[MENU_PLANET] frame {} missing: stock limb\n", i);
