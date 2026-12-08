@@ -616,7 +616,7 @@ static bool s_menuOpen = false;
 void setMenuOpen(bool open) { s_menuOpen = open; }
 bool menuOpen() { return s_menuOpen; }
 // Trace only: where the pointer is in the menu / confirm dialog and which button it is over (the scripted-click proof reads these).
-void noteMenuPointer(const char* what, float mx, float my, int hit, float x0, float y0, float x1, float y1) {
+void noteMenuPointer(std::string_view what, float mx, float my, int hit, float x0, float y0, float x1, float y1) {
 	static int s_lastHit = -99, s_lastBx = -1, s_lastBy = -1;
 	const int bx = static_cast<int>(mx) / 8, by = static_cast<int>(my) / 8;
 	if (hit == s_lastHit && bx == s_lastBx && by == s_lastBy) return;

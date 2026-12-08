@@ -27,7 +27,7 @@ inline HudSegmentLayout hudSegmentLayout(int left, int right, int n) {
     HudSegmentLayout out;
     const int span = right - left;
     if (n < 1 || span < n) { out.x0 = left; return out; }
-    const int maxGap = std::max(1, std::min(4, span / 12));
+    const int maxGap = std::clamp(span / 12, 1, 4);
     const int preferred = std::max(1, static_cast<int>(std::lround(static_cast<double>(span) / 30.0)));
     int bestGap = 1, bestLeft = span + 1;
     for (int g = 1; g <= maxGap; ++g) {

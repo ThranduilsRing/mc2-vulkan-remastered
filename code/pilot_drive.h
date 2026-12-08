@@ -7,6 +7,7 @@
 
 #include <array>
 #include <optional>
+#include <string_view>
 
 class BattleMech;
 class GameObject;
@@ -26,7 +27,7 @@ unsigned long maskDrawFlags(const BattleMech* m, unsigned long drawFlags);   // 
 bool possessing();                    // a mech is under pilot control right now (the option on and a mech taken)
 void setMenuOpen(bool open);       // the in-mission menu (pause) is open: the pilot yields keys, mouse and screen
 bool menuOpen();
-void noteMenuPointer(const char* what, float mx, float my, int hit, float x0, float y0, float x1, float y1);   // trace only: pointer position and hit button inside the menu / confirm dialog
+void noteMenuPointer(std::string_view what, float mx, float my, int hit, float x0, float y0, float x1, float y1);   // trace only: pointer position and hit button inside the menu / confirm dialog
 bool commandKeyPasses(bool isEscape);   // a stock command-table key reaches the tactical handler: always in tactical view, only Esc (the menu) in a pilot view, everything while the menu is open
 void noteStockMouseDropped();      // the stock GUI was denied a pointer event this frame (trace only)
 bool stockMouseReaches();           // false while the pilot view owns the pointer
