@@ -1405,7 +1405,7 @@ bool drawMenuBackdrop(int choice)
 // kPlanetLoopSeconds, seam crossfaded offline). Neighbouring frames are blended on screen so 6 fps reads as continuous drift.
 // The clock is real time. Frames load a few per menu frame, so the menu never hitches; until all are in, the stock limb shows.
 constexpr int kPlanetFrames = 36;
-constexpr int kPlanetStatFrames = 300;
+constexpr int kPlanetStatFrames = 60;
 constexpr double kPlanetLoopSeconds = 6.0;
 constexpr long kPlanetLimbX = 0, kPlanetLimbY = 276, kPlanetLimbW = 800, kPlanetLimbH = 324;   // legacy 800x600 units
 
@@ -1501,7 +1501,7 @@ void MainMenu::renderPlanetBackground(LogisticsScreen& scene)
 	const int driftY = static_cast<int>(std::lround(3.0 * std::sin(driftTime / 120.0)));
 	bool loopDrawn = false;
 	if (newBackdrop && scene.animObjectsCount > 20) {
-		planetLoopPump(3);
+		planetLoopPump(1);
 		if (planetLoop().ready()) {
 			// Draw order moon, limb, then the frame (AnimObjects 21+) from scene.render(); the moon and tiles are hidden there.
 			aObject::beginGuiBridgeCanvas();
