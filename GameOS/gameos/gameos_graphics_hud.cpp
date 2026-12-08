@@ -578,7 +578,11 @@ void gosRenderer::flushHUDBatch()
             rect(sl.mechL, sl.barTop, sl.mechL + fillW, sl.barBottom, spec.mechColor);
             rect(sl.mechL + fillW, sl.barTop, sl.mechR, sl.barBottom, spec.mechEmpty);
             if (spec.count > 0) {
-                const int fg = spec.forcedGap < 0 ? std::max(2, static_cast<int>(std::lround(0.06 * (sl.pipR - sl.pipL)))) : spec.forcedGap;   // variant 0: wide gaps
+                const int pspan = sl.pipR - sl.pipL;
+                // One gap for every card of a resolution (the cards differ by a pixel in width): the preferred gap, not the one that
+                // happens to leave the fewest spare pixels. Variant 0: wide gaps.
+                const int fg = spec.forcedGap < 0 ? std::max(2, static_cast<int>(std::lround(0.06 * pspan)))
+                                                  : std::max(1, std::min(std::max(1, std::min(4, pspan / 12)), static_cast<int>(std::lround(pspan / 30.0))));
                 const mc2::HudSegmentLayout pl = mc2::hudSegmentLayout(sl.pipL, sl.pipR, spec.count, fg);
                 // The pips fill [pipL, pipR) exactly (the gap beside the divider stays centred, the outer end flush): the spare device
                 // pixels go one each to evenly spread pips, so widths differ by at most one pixel.
