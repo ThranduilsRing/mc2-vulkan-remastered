@@ -282,9 +282,14 @@ vec2 gsSwellSlope(vec2 wp, float time, float footprint, float viewDist) {
     vec2 e = vec2(kSwellFade != 0 ? min(px, 0.6) : px, 0.0);
     vec2 slope = vec2(gsElevation(p + e, t, w) - gsElevation(p - e, t, w), gsElevation(p + e.yx, t, w) - gsElevation(p - e.yx, t, w)) / (2.0 * e.x);
     float keep1 = 1.0 - smoothstep(0.12, 0.30, px * 6.8), keep2 = 1.0 - smoothstep(0.12, 0.30, px * 17.2);
-    vec2 rough = vec2(gsSmallWaves(p + e, t, keep2) - gsSmallWaves(p - e, t, keep2),
-                      gsSmallWaves(p + e.yx, t, keep2) - gsSmallWaves(p - e.yx, t, keep2)) / (2.0 * e.x);
-    return kSwellGain * (slope + rough * keep1 * exp(-0.023 * viewDist / kSwellScale));
+    // keep1 is 0 once the pixel is wider than ~0.6 wu, which is every pixel but the closest: the capillary layer
+    // (4 gsSmallWaves = 20 hashed noises) was evaluated and multiplied by zero. Skipping it is bit-identical.
+    if (keep1 > 0.0) {
+        vec2 rough = vec2(gsSmallWaves(p + e, t, keep2) - gsSmallWaves(p - e, t, keep2),
+                          gsSmallWaves(p + e.yx, t, keep2) - gsSmallWaves(p - e.yx, t, keep2)) / (2.0 * e.x);
+        slope += rough * keep1 * exp(-0.023 * viewDist / kSwellScale);
+    }
+    return kSwellGain * slope;
 }
 // liquids 04 rivulet (flow ripples, bank meniscus) and 15 river riffle (flow bands, bow ridge and wake behind obstacles).
 // Study frame: x across the stream, y upstream (the flow runs toward -y).
@@ -491,7 +496,13 @@ float waveBreakNoise(vec2 q){
     return mix(mix(h.x, h.y, f.x), mix(h.z, h.w, f.x), f.y);
 }
 
-PREC vec2 waterWaveSlope(PREC vec2 p, float t, float footprint, float gain, float packetSize, out float unresolvedVar){
+// ---- FAR WATER (water-far-1): pixels wider than a few cells drop work that is sub-pixel at that size. Each feature fades by the
+// pixel's world width (pxW, wu), so there is no band and no pop; the full path is untouched near the camera and wherever a
+// feature is not yet fully faded. farBits (MC2_WATER_DEBUG_MODE 32..63 = 32 + bits, default all) is an A/B switch: 1 mover/RT sun
+// shadow, 2 wave packets (unresolved trains), 4 shore tent blur.
+const float kFarMoverLo = 16.0, kFarMoverHi = 48.0;   // a mech shadow (~30 wu) is under 2 pixels wide at pxW 16, under 1 at 48
+const float kFarTentLo  = 24.0, kFarTentHi  = 64.0;   // the 3x3 tent (96 wu) is below a pixel pair; screen derivatives of the depth match it
+PREC vec2 waterWaveSlope(PREC vec2 p, float t, float footprint, float gain, float packetSize, int farBits, out float unresolvedVar){
     PREC vec2 s = vec2(0.0);
     unresolvedVar = 0.0;
     const float brk = F.f9.w;
@@ -522,8 +533,13 @@ PREC vec2 waterWaveSlope(PREC vec2 p, float t, float footprint, float gain, floa
             vec2 origin = floor(vec2(-uT.halfMap) / scale + offset);
             vec2 f = fract(lattice);
             vec2 uv = (floor(lattice) - origin + f * f * (3.0 - 2.0 * f) + 0.5) / packetSize;
-            float noise = textureLod(u_wavePackets, vec3(uv, (i - 2) / 4), 0)[(i - 2) % 4];
-            packet = mix(WAVE_PACKET_MIN, WAVE_PACKET_MAX, noise);
+            // A train under one pixel per wavelength only feeds roughness; its patch noise (6 wavelengths wide) averages out
+            // over the footprint, so past 1 pixel per wavelength the mean packet (1.0) replaces the texture fetch.
+            float pw = (farBits & 2) != 0 ? clamp(w.z / max(footprint, 1e-3) - 1.0, 0.0, 1.0) : 1.0;
+            if (pw > 0.0) {
+                float noise = textureLod(u_wavePackets, vec3(uv, (i - 2) / 4), 0)[(i - 2) % 4];
+                packet = mix(1.0, mix(WAVE_PACKET_MIN, WAVE_PACKET_MAX, noise), pw);
+            }
         }
         float a = w.w * gain * packet * brkA;
         unresolvedVar += 0.5 * a * a * (1.0 - r * r);
@@ -628,6 +644,10 @@ void main(void)
     cameraPos           = vec4(camPos, 1.0);
 
     PREC vec3  viewVec = camPos - WorldPos;
+    const int  farBits = (debugMode >= 32 && debugMode < 64) ? debugMode - 32 : 31;
+    const vec2 shoreDx = dFdx(WorldPos.xy), shoreDy = dFdy(WorldPos.xy);
+    const float pxW = max(length(shoreDx), length(shoreDy));   // world width of one pixel (wu), unaffected by the low-cost footprint override
+    const float farTent = (farBits & 4) != 0 ? smoothstep(kFarTentLo, kFarTentHi, pxW) : 0.0;
     //PORT-BEGIN:waterBaseColor
     PREC float waveLOD = 1.0 - smoothstep(WAVE_FADE_NEAR, WAVE_FADE_FAR, length(viewVec));
 
@@ -663,6 +683,7 @@ void main(void)
         float threshold = heightsFine[record], flat4 = heightsFine[record + 1];
         bool full = debugMode != 5 && (hiresBlendW() != 1.0 || flat4 == 0.0);
         tent = kLowWater == 0 && debugMode != 5 && (hiresBlendW() != 1.0 || F.f7.x < threshold); // partial far blend mixes coarse heights: thresholds bound only the fine surface
+        if (farTent >= 1.0) tent = false;   // far: centre height only, the gradient comes from the screen derivatives below
         if (full && !tent) {
             fineCenter = waterFineHeight(WorldPos.xy);
         } else if (full) {
@@ -700,7 +721,6 @@ void main(void)
     // World-space gradients keep the wash width stable across camera zoom and shore slopes.
     // Derivatives precede coverage discard so helper lanes remain defined at the coast.
     float shoreDepth = (hasField || hasVisual) ? fieldThick : WaterThickness;
-    vec2 shoreDx = dFdx(WorldPos.xy), shoreDy = dFdy(WorldPos.xy);
 #ifdef MC2_RT_SUN_SHADOWS
     rtSunPixelWorld = rtSunFinestPixelWorld(shoreDx, shoreDy);   // sun cache screen-footprint switch (rt_terrain_sun_cache.glsl)
 #endif
@@ -724,11 +744,11 @@ void main(void)
         float h02 = waterCachedHeight(wp + vec2(-gh, gh), shoreOrigin, shoreRaw, shoreSurface);
         float h12 = waterCachedHeight(wp + vec2(0.0, gh), shoreOrigin, shoreRaw, shoreSurface);
         float h22 = waterCachedHeight(wp + vec2(gh, gh), shoreOrigin, shoreRaw, shoreSurface);
-        shoreDepth = F.f7.x - (h00 + 2.0 * h10 + h20 + 2.0 * h01 + 4.0 * h11 + 2.0 * h21 + h02 + 2.0 * h12 + h22) / 16.0;
-        shoreGrad = -vec2((h20 + 2.0 * h21 + h22) - (h00 + 2.0 * h01 + h02),
-                          (h02 + 2.0 * h12 + h22) - (h00 + 2.0 * h10 + h20)) / (8.0 * gh);
+        shoreDepth = mix(F.f7.x - (h00 + 2.0 * h10 + h20 + 2.0 * h01 + 4.0 * h11 + 2.0 * h21 + h02 + 2.0 * h12 + h22) / 16.0, shoreDepth, farTent);
+        shoreGrad = mix(-vec2((h20 + 2.0 * h21 + h22) - (h00 + 2.0 * h01 + h02),
+                              (h02 + 2.0 * h12 + h22) - (h00 + 2.0 * h10 + h20)) / (8.0 * gh), shoreGrad, farTent);
     }
-    if (hasVisual && !tent) shoreGrad = vec2(0.0);
+    if (hasVisual && !tent && farTent < 1.0) shoreGrad = vec2(0.0);
     float shoreSlope = max(length(shoreGrad), 0.08);
     float shoreDistance = max(shoreDepth, 0.0) / shoreSlope;
     float foamAA = max(max(length(shoreDx), length(shoreDy)), 1.0);
@@ -741,7 +761,7 @@ void main(void)
     float      waveVar = kLowWater != 0 ? 0.02 : 0.0;
     PREC vec2  waveSlope = vec2(0.0);
     float packetSize = float(textureSize(u_wavePackets, 0).x);
-    if (kLowWater == 0 && debugMode != 3) waveSlope = waterWaveSlope(WorldPos.xy, time, footprint, RIPPLE_GAIN / 0.22, packetSize, waveVar);
+    if (kLowWater == 0 && debugMode != 3) waveSlope = waterWaveSlope(WorldPos.xy, time, footprint, RIPPLE_GAIN / 0.22, packetSize, farBits, waveVar);
     int shorelineLook = max(int(F.f3.w + 0.5) - 1, 0);
     float coastWeight = (1.0 - (shorelineLook == 1 ? smoothstep(170.0, 260.0, shoreDistance)   // coastal look: reaches the shelf break
                                                    : smoothstep(36.0, 100.0, shoreDistance)))
@@ -763,12 +783,15 @@ void main(void)
         for (int i = 0; i < 10; ++i) {   // trains 8-9 (L 6.6-4.5) break the near glint into sparkle
             float L = 90.0 * pow(0.69, float(i)), k = 6.2831853 / L, s = RIPPLE_OWNER_SCALE * 0.055 * pow(0.84, float(i)) * (RIPPLE_GAIN / 0.22)
                     * (i < 3 ? mix(0.35, 1.4, gustBig) : gust);
-            float angle = 0.7 + 2.39996 * float(i);
-            vec2  d = vec2(cos(angle), sin(angle));
             float keep = smoothstep(2.0, 6.0, L / max(footprint, 1e-3));
-            float ph = k * dot(d, warpP + float(i) * vec2(31.0, 17.0)) - sqrt(WAVE_G * k) * time;
-            waveSlope += d * (s * keep * cos(ph));
-            if (i < 8) rippleCrest += s * k * keep * sin(ph);   // -Laplacian: crest convexity
+            // A train narrower than 2 pixels adds only its roughness variance; its phase, slope and crest are x0 (exact skip).
+            if (keep > 0.0) {
+                float angle = 0.7 + 2.39996 * float(i);
+                vec2  d = vec2(cos(angle), sin(angle));
+                float ph = k * dot(d, warpP + float(i) * vec2(31.0, 17.0)) - sqrt(WAVE_G * k) * time;
+                waveSlope += d * (s * keep * cos(ph));
+                if (i < 8) rippleCrest += s * k * keep * sin(ph);   // -Laplacian: crest convexity
+            }
             waveVar += 0.5 * s * s * (1.0 - keep * keep);
         }
         rippleCrest /= RIPPLE_OWNER_SCALE * 0.0675 * max(RIPPLE_GAIN / 0.22, 1e-3);   // sum of s*k over the trains: 1 where every crest meets
@@ -863,7 +886,7 @@ void main(void)
     if (kReflectionCoverage != 0) { FragColor = vec4(1.0); GBuffer1 = vec4(0.0); return; }
     // Option A: material-local response. Shore coverage/bands and reflection tracing stay independent.
     float reactivePixelWidth = max(length(shoreDx), length(shoreDy));
-    vec3 reactive = (kLowWater != 0 || debugMode == 3 || F.debug.y > 0.5) ? vec3(0.0) : reactiveWater(WorldPos.xy, reactivePixelWidth, riverFlow, riverAmt, time * 0.6) * waveLOD;
+    vec3 reactive = (kLowWater != 0 || debugMode == 3 || F.debug.y > 0.5 || waveLOD <= 0.0) ? vec3(0.0) : reactiveWater(WorldPos.xy, reactivePixelWidth, riverFlow, riverAmt, time * 0.6) * waveLOD;
 
     // Night: the scattered light, sky ambient floor, glint, sky tint and reflected sky take the mission's night
     // dim (f3.z, 0 by day), so open water reads as dark as the ground around it instead of daylight teal.
@@ -959,11 +982,15 @@ void main(void)
     }
     // WATER-VISUAL-FIRST-SLICE sky tint (strength 0 default -> mix returns col; GL line 328).
     // Beyond the ripple fade distance a mover shadow is sub-pixel on water: skip the blocker search + PCF there.
-    if (kLowWater == 0 && debugMode != 4 && waveLOD > 0.0) {
+    // Far water: a mover shadow under a pixel or two wide changes nothing visible, so past kFarMoverLo the blocker search, PCF and the
+    // RT sun/mover rays fade out by pixel width and are skipped once fully faded.
+    const float moverW = (farBits & 1) != 0 ? 1.0 - smoothstep(kFarMoverLo, kFarMoverHi, pxW) : 1.0;
+    if (kLowWater == 0 && debugMode != 4 && waveLOD > 0.0 && moverW > 0.0) {
         float moverLit = moverVisibility(WorldPos,vec3(0.0,0.0,1.0));
 #ifdef MC2_RT_SUN_SHADOWS
         moverLit = min(moverLit, rtMoverSunVisibility(WorldPos, vec3(0.0,0.0,1.0), moverFrame.sun.xyz));   // mechs are RT-only
 #endif
+        moverLit = mix(1.0, moverLit, moverW);
         col *= mix(moverShadowFloor(0.4),1.0,moverLit);
         sunVis *= moverLit;
     }
