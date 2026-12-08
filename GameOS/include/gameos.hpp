@@ -2333,6 +2333,11 @@ int  __stdcall gos_GetHudCanvasExemptMode();
 // Arms the next HUD quad as the span of a segmented bar: the flush lays count segments of one integer pixel width and gap
 // across it in device pixels. variant: 1 plain, 2 dark backing, 3 taller with backing.
 void __stdcall gos_SetHudSegmentBar(int count, int lit, unsigned litColor, unsigned emptyColor, unsigned backColor, int variant);
+// Also arms the roster strip on that quad (call after gos_SetHudSegmentBar): the quad spans [card inner left, right] x [name bar
+// bottom, portrait frame top]; the f* values are fractions of it. The flush draws the mech bar and the pips on one device-pixel row.
+void __stdcall gos_SetHudRosterStrip(int group, float fMechL, float fDiv, float fPortR, float fBlueTop, float mechFill, unsigned mechColor, unsigned mechEmpty, int forcedGap);
+// Tags the next HUD text draw: the flush centres its ink vertically in the blue name bar of the strip with the same group.
+void __stdcall gos_SetHudTextGroup(int group);
 bool __stdcall gos_ComputeHudCanvasBox(int w, int h, int* ox, int* oy, int* obw, int* obh);
 
 
