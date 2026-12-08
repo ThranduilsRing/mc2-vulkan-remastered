@@ -34,7 +34,7 @@ How it is stored. Each mech has a chassis table `data/objects/<mech>.csv` (here 
 
 Check it worked. The run of the example mission reports 0 content errors, and the log shows `data/objects/werewolf.csv` coming from `mods/howto-werewolf` (`[mod-hit]`). The mech in the screenshot is the new variant.
 
-![The Werewolf Burst variant in the Howto Ridge mission](img/add-a-mission-howto-ridge.jpg)
+![The Werewolf Burst variant in the Howto Ridge mission](images/add-a-mission-howto-ridge.jpg)
 
 I did not open the mech lab or the purchase screen, so the display of the new name and weapons there is unverified.
 
@@ -42,7 +42,7 @@ I did not open the mech lab or the purchase screen, so the display of the new na
 
 STATUS: verified in game on a build that reads the glTF `baseColorFactor` (mission `howto_chassis_01`, the Box Walker standing next to the stock mech, low oblique capture `G:/mc2-proofs/mod-proofs-3/boxwalker_factor_only_low_a.png`, orange). The example mesh has NO texture: its one material carries `baseColorFactor` 0.604, 0.188, 0.026 (linear RGB, orange) and the game draws that colour. A material that has a base-colour texture draws the texture; the factor is used only when there is no texture (a texture times a factor is not applied). A white factor (the glTF default) keeps the plain white of an untextured mesh. The mission script's third argument is the mech's object number: it is the `objType=` in the `[PACKAGE_CHASSIS] registered howto:boxwalker` log line and shifts when other mods (which add their own chassis) load alongside, so read it from the log (1188 on a bare install, 1239 with the bt2018_mechs dependency). Steps 1-4 below were run: the mission `howto_chassis_01` loads with 0 content errors, the log shows `[PACKAGE_CHASSIS] registered howto:boxwalker`, and the Box Walker stands and walks in the mission (screenshot below). Offline tests: `scripts/tests/test_mod_chassis.py`.
 
-![The Box Walker (orange, team colour) walking in the Box Walker Ridge mission, low oblique camera](img/add-a-mech-chassis-boxwalker.jpg)
+![The Box Walker (orange, team colour) walking in the Box Walker Ridge mission, low oblique camera](images/add-a-mech-chassis-boxwalker.jpg)
 
 The idea: a new chassis does not need an animation exporter if it borrows a stock mech's skeleton. The glb carries the host's node names and parents (the clips bind by node name), and `AnimHost` in the `[Import]` block names the host whose gesture clips and timing are used.
 

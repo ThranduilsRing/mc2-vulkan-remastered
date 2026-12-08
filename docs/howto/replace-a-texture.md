@@ -60,7 +60,7 @@ Stock textures ship inside `.mc2pak` archives, as `<name>.tga.ktx2`. You do not 
 
 The hangar is striped. Other buildings keep their stock textures.
 
-![The mission 1 hangar with orange and grey stripes](img/replace-a-texture.jpg)
+![The mission 1 hangar with orange and grey stripes](images/replace-a-texture.jpg)
 
 To see the engine pick up the file, start with `MC2_LOG_FILE_RESOLVE=1`. The log lists each mod file the game opened.
 

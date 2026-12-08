@@ -87,7 +87,7 @@ Status: the same editor steps were run with a birch on the editor page; this pag
 
 The palms of the beach are now orange oaks. They stand upright, have leaves and bark, and cast shadows. Palm trees are gone from the foreground.
 
-![Orange autumn oaks standing on the mission 1 beach](img/add-a-tree.jpg)
+![Orange autumn oaks standing on the mission 1 beach](images/add-a-tree.jpg)
 
 If a texture is missing, the log says `[MODOVERRIDE_TEX] ERROR model '...' texture '...' not found; searched: ...`, with every folder it tried.
 

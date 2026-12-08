@@ -33,9 +33,9 @@ If nothing opens, run `run-editor.bat` and attach `editor-stderr.log` to your bu
 
 The editor writes `data/missions/howtoc_demo.fit` and `data/missions/howtoc_demo.pak`. A mod can carry the same two files under `mods/<modId>/data/missions/`.
 
-![The brush and tools windows after raising ground](../img/mission-editor-tools.jpg)
+![The brush and tools windows after raising ground](../images/mission-editor-tools.jpg)
 
-![The Objectives window with one objective added](../img/mission-editor-objectives.jpg)
+![The Objectives window with one objective added](../images/mission-editor-objectives.jpg)
 
 ## Check it worked
 
@@ -43,7 +43,7 @@ Close the editor. Reopen it with `mc2.exe --editor -mission howtoc_demo`. The hi
 
 To play it, start the game with `mc2.exe -mission howtoc_demo`. The screenshot shows the hill from a low angle in play.
 
-![The saved mission loaded in the game, hill in view](../img/mission-editor-playtest.jpg)
+![The saved mission loaded in the game, hill in view](../images/mission-editor-playtest.jpg)
 
 ## Other recipes (from code reading, not performed)
 

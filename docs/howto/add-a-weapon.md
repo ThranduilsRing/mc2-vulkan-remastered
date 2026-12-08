@@ -45,7 +45,7 @@ Optional check of the stats: `tools/mc2weapon` (source checkout only) lists and 
 
 Run a mission with the mod active and read the log. The three weapons are resolved when a loadout that uses them loads; the example mission [add-a-mission.md](add-a-mission.md) loads them with 0 content errors and the `[mod-hit]` lines show `data/objects/compbas.csv` coming from `mods/howto-weapons`. In game, the mech bay shows the weapon name from your string file.
 
-![The Werewolf variant carrying the new weapons in the example mission](img/add-a-mission-howto-ridge.jpg)
+![The Werewolf variant carrying the new weapons in the example mission](images/add-a-mission-howto-ridge.jpg)
 
 (The same screenshot serves the mech, weapon, mission and campaign pages: the Werewolf in it is the "Werewolf Burst" variant that carries the Burst Laser and the LRM10 Rack.)
 

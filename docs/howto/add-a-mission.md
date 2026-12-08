@@ -46,7 +46,7 @@ Files are found by mission name (the "stem"), `howto_01` here:
 
 The report of the run says `Content errors: howto_01=0`. The log shows `[mod-hit]` lines for `data/missions/howto_01.fit`, `.pak`, `.abl` and the textures from `mods/howto-campaign`, and `compbas.csv` and `werewolf.csv` from the other two mods. The screenshot is a low camera on the new Werewolf variant in the mission map.
 
-![The Werewolf variant in the Howto Ridge mission](img/add-a-mission-howto-ridge.jpg)
+![The Werewolf variant in the Howto Ridge mission](images/add-a-mission-howto-ridge.jpg)
 
 ## Common mistakes
 

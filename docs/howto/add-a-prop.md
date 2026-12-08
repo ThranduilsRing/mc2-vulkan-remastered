@@ -77,7 +77,7 @@ Worked example: a water tower with four legs, a blue tank and a red cone roof re
 
 The tower beside the water is now blue with a red roof and thin legs. It stands upright on the shore, at the stock tower's position.
 
-![The water tower standing where the lookout tower was](img/add-a-prop.jpg)
+![The water tower standing where the lookout tower was](images/add-a-prop.jpg)
 
 ## Common mistakes
 
