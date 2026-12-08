@@ -1,0 +1,9 @@
+{
+  "schema_v": 1,
+  "mission": "mc2_10",
+  "_note": "Default A/B poses (box_run ab): low-oblique, pulled-back NIGHT views over the mc2_10 airbase (runway edge/taxi lamps and the lit buildings), from the positions of mc2_10_night_runway_low with a longer altitude (pulled back) so the lamps read as a field.",
+  "bookmarks": [
+    {"name": "ab_night_lowoblique_runway", "pos": [3898.2888, 4983.4429, 107.8056], "rot": -1.25, "proj": 14.0, "alt": 1300.0, "covers": ["static_prop_fixture_lights", "night_overview"]},
+    {"name": "ab_night_lowoblique_apron", "pos": [3580.6836, 5121.9028, 117.8043], "rot": -150.0, "proj": 14.0, "alt": 1100.0, "covers": ["static_prop_fixture_lights", "night_overview"]}
+  ]
+}

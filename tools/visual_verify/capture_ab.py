@@ -29,7 +29,7 @@ import console_child  # noqa: E402
 import montage_compact as mc  # noqa: E402
 from smoke_lib import capture_backend, render_options_pin  # noqa: E402
 
-DEFAULT_BOOKMARKS = "mc2_01_saved_205644,mc2_10_saved_204523"
+DEFAULT_BOOKMARKS = "mc2_01_saved_205644,mc2_10_saved_204523,mc2_01_ab_lowoblique,mc2_10_ab_night_lowoblique"
 DEFAULT_ROOT = os.path.join(REPO, ".claude", "l2cap")
 
 

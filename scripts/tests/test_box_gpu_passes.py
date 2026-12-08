@@ -160,3 +160,19 @@ def test_row_is_wired_in_the_remote_script():
     if bash:
         p = subprocess.run([bash, "-n"], input=r.encode(), capture_output=True, **console_child.child_kwargs(redirected=True))
         assert p.returncode == 0, p.stderr.decode()
+
+
+def _run_main(tmp_path, monkeypatch, pose_rc, extra):
+    monkeypatch.setattr(gp, "POSES", [("mc2_01", "day")])
+    monkeypatch.setattr(gp, "run_pose", lambda *a, **k: (pose_rc, {}))   # a clean run with no [VK_GPU_PASSES] windows = NOT MEASURED
+    return gp.main(["run", "--install", "inst", "--out", str(tmp_path), *extra])
+
+
+def test_ab_row_not_measured_is_not_a_failure_but_a_pose_error_is(tmp_path, monkeypatch):
+    assert _run_main(tmp_path, monkeypatch, 0, []) == 1                           # the standalone row still fails on nothing measured
+    assert _run_main(tmp_path, monkeypatch, 0, ["--not-measured-ok"]) == 0        # ab: every pass NOT MEASURED, job verdict stays green
+    assert _run_main(tmp_path, monkeypatch, 3, ["--not-measured-ok"]) == 1        # a real game error still fails
+
+
+def test_ab_row_passes_the_flag_on_both_arms():
+    assert box_run.REMOTE.count("--not-measured-ok --name gpu_passes_") == 2
