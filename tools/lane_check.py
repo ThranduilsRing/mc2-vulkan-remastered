@@ -160,7 +160,7 @@ def main(argv=None) -> int:
             bad += v != "PASS"
             print(f"{r['name'].ljust(width)}  {v.ljust(11)} {s:5.0f}  {log}" + ("" if v == "PASS" else f"\n{' ' * width}  -> {last_error(log)}"))
         else:
-            if a.final and r["name"] != "pytest-scoped" and not r["name"].startswith("box:"):
+            if a.final and changed and r["name"] != "pytest-scoped" and not r["name"].startswith("box:"):   # an empty diff has nothing to gate
                 bad += 1
             print(f"{r['name'].ljust(width)}  SKIP              {r['why']}")
     print(f"lane_check: {'PASS' if not bad else 'FAIL'} wall={time.monotonic() - t0:.0f}s")
