@@ -33,6 +33,10 @@ Pipeline seed (Windows cut; REQUIRED, the cut fails without one of the two):
                             shaders/vulkan/pipeline_recipes.seed so the first mission load does not wait on a driver-cold compile.
   MC2_RELEASE_NO_SEED=1     explicit opt-out: ship without a seed (and drop any stale seed from the install).
 
+Remastered Trees (optional):
+  MC2_RELEASE_TREE_PACK=<dir>  the cooked tree pack (manifest.json + GLB/KTX2, e.g. G:/mc2-release-inputs/tree-maker-2/pack-v2); staged under
+                            data/tree_maker with the repo's mapping.json and verified by release_asset_guard. Unset = no pack in the zips.
+
 Mission Editor (Windows cut; always built here):
   The supported editor is inside mc2.exe (mc2.exe --editor). The cut builds the small launcher for it (target mc2_editor_launcher via
   scripts/ninja_build.py in this repo's build64-ninja tree) from the release commit and stages it as "Mission Editor.exe" (the game icon and
@@ -117,7 +121,7 @@ if [ -n "$PRIOR_ZIPS" ]; then
     LANE_DIR="$(mktemp -d)"
     CAMP_DIR="$LANE_DIR/campaigns"
     py -3.14 "$REPO/scripts/release_incremental.py" lane --prior "$PRIOR_ZIPS" --engine "$DEPLOY" \
-        --lane "$LANE_DIR/lane" --camp "$CAMP_DIR" --prior-commit "${MC2_RELEASE_PRIOR_COMMIT:?set MC2_RELEASE_PRIOR_COMMIT to the commit the previous release was cut from}"
+        --lane "$LANE_DIR/lane" --camp "$CAMP_DIR" --prior-commit "${MC2_RELEASE_PRIOR_COMMIT:?set MC2_RELEASE_PRIOR_COMMIT to the commit the previous release was cut from}"         ${MC2_RELEASE_TREE_PACK:+--tree-pack "$MC2_RELEASE_TREE_PACK"}
     DEPLOY="$LANE_DIR/lane"
 fi
 if [ -f "$DEPLOY/paks/loose.mc2pak" ]; then
@@ -290,6 +294,11 @@ PY
 echo "[gamedata] staging"
 mkdir -p "$STAGE/gamedata"
 cp -r "$DEPLOY/data" "$STAGE/gamedata/"
+# MC2_RELEASE_TREE_PACK=<cooked tree pack dir> (e.g. G:/mc2-release-inputs/tree-maker-2/pack-v2) ships the Remastered Trees under
+# data/tree_maker (an incremental cut stages it in the lane step above). Unset = the release carries no pack.
+if [ -n "${MC2_RELEASE_TREE_PACK:-}" ] && [ -z "$PRIOR_ZIPS" ]; then
+    py -3.14 "$REPO/scripts/release_incremental.py" tree-pack --pack "$MC2_RELEASE_TREE_PACK" --dest "$STAGE/gamedata"
+fi
 # Owner 12-05: no high-poly tree models and no vegetation population in the release. Every model_overrides tree dir
 # (island_tree_*, broadleaf-*, ...) and cooked/*.mci recipe goes; models.json stays as an EMPTY list so the engine
 # keeps its stock trees. The runtime caches (cache/veg-population *.vpb, cache/content-model) are never copied.

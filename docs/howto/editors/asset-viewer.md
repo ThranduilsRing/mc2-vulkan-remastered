@@ -6,12 +6,12 @@ Status: opening the viewer and the Static Props list is **verified by doing**. L
 
 ## You need
 
-- The released game, 0.1.2 or later. `mc2_asset_viewer.exe` sits in the game folder next to `mc2.exe`.
+- The released game, 0.1.3 or later, plus `mc2_asset_viewer.exe`. The release zips do **not** include the viewer: it is built from the source tree (Windows, the `mc2_asset_viewer` target of the CMake/Ninja build, output `out/tools/asset_viewer/mc2_asset_viewer.exe` in the build folder). Copy it into the game folder next to `mc2.exe`.
 - A graphics card that runs the game.
 
 ## Start it
 
-Run `mc2_asset_viewer.exe` from the game folder. Do not move it, it looks for the game data beside itself.
+Run `mc2_asset_viewer.exe` from the game folder, after you have copied it there. Do not run it from another folder, it looks for the game data beside itself.
 
 ## Worked example: browse the props
 

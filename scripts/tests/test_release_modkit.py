@@ -31,7 +31,9 @@ def listed():
 def packaged():
     """What `git archive` of the list puts in modkit/: the tracked files under each listed path."""
     out = console_child.run_console(subprocess.check_output, ["git", "-C", str(REPO), "ls-files", "-z", "--", *listed()])
-    return sorted(n for n in out.decode().split("\0") if n and (REPO / n).is_file())
+    # build_release.sh extracts with --exclude='.git*', so dotted git metadata never reaches the zip.
+    return sorted(n for n in out.decode().split("\0")
+                  if n and (REPO / n).is_file() and not any(p.startswith(".git") for p in n.split("/")))
 
 
 def test_every_listed_path_is_tracked():

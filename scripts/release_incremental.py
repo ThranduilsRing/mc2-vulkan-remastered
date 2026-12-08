@@ -98,6 +98,32 @@ def overlay_repo_data(lane: Path, repo: Path, changed: list[str], deleted: list[
         print(f"[incremental]   removed {name}", flush=True)
 
 
+def stage_tree_pack(dest: Path, pack: Path, repo: Path = REPO) -> int:
+    """Put the cooked Remastered Trees pack (manifest.json, models.json and the cooked GLB/KTX2 files) plus the repo's
+    mapping.json under <dest>/data/tree_maker. The release_asset_guard then verifies the pack against its manifest."""
+    if not (pack / "manifest.json").is_file():
+        raise SystemExit(f"[incremental] FAIL: tree pack {pack} has no manifest.json")
+    mapping = repo / "data/tree_maker/mapping.json"
+    if not mapping.is_file():
+        raise SystemExit(f"[incremental] FAIL: {mapping} is missing; the pack needs the repo's species mapping")
+    target = dest / "data/tree_maker"
+    shutil.rmtree(target, ignore_errors=True)
+    target.mkdir(parents=True)
+    count = 0
+    for source in sorted(pack.iterdir()):
+        if source.is_file():
+            shutil.copyfile(source, target / source.name)
+            count += 1
+    shutil.copyfile(mapping, target / "mapping.json")
+    print(f"[incremental] tree pack {pack}: {count} files + mapping.json staged under data/tree_maker", flush=True)
+    return count + 1
+
+
+def cmd_tree_pack(args) -> int:
+    stage_tree_pack(args.dest, args.pack)
+    return 0
+
+
 def cmd_lane(args) -> int:
     zips = sorted(args.prior.glob("*.zip"))
     if not zips:
@@ -127,6 +153,8 @@ def cmd_lane(args) -> int:
     # would silently ship stale); a file deleted since then is removed from the lane.
     changed, deleted = repo_data_changes(REPO, args.prior_commit)
     overlay_repo_data(args.lane, REPO, changed, deleted)
+    if getattr(args, "tree_pack", None):
+        stage_tree_pack(args.lane, args.tree_pack)
     models = args.lane / "data/model_overrides"
     models.mkdir(parents=True, exist_ok=True)
     print(f"[incremental] lane {args.lane} campaigns {args.camp}")
@@ -284,6 +312,10 @@ def main() -> int:
     lane.add_argument("--lane", type=Path, required=True)
     lane.add_argument("--camp", type=Path, required=True)
     lane.add_argument("--prior-commit", required=True, help="repo commit the previous release was cut from (data changed since it is overlaid)")
+    lane.add_argument("--tree-pack", type=Path, help="cooked Remastered Trees pack dir (manifest.json + GLB/KTX2) to ship under data/tree_maker")
+    tree = sub.add_parser("tree-pack")
+    tree.add_argument("--pack", type=Path, required=True)
+    tree.add_argument("--dest", type=Path, required=True, help="a data root's parent: files land in <dest>/data/tree_maker")
     content = sub.add_parser("content")
     content.add_argument("--lane", type=Path, required=True)
     content.add_argument("--camp", type=Path, required=True)
@@ -300,7 +332,7 @@ def main() -> int:
     if args.cmd == "require-omni":
         require_omni(args.omni)
         return 0
-    return {"lane": cmd_lane, "content": cmd_content, "check": cmd_check}[args.cmd](args)
+    return {"lane": cmd_lane, "content": cmd_content, "check": cmd_check, "tree-pack": cmd_tree_pack}[args.cmd](args)
 
 
 if __name__ == "__main__":
