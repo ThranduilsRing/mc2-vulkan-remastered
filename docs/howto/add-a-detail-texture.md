@@ -9,7 +9,7 @@ Worked example: replace the beach sand layer with a grid of round bumps, so the 
 
 - The released game, installed.
 - Python 3 with numpy (`py -3 -m pip install numpy`), for the example script.
-- `docs/howto/examples/add-a-detail-texture/make_detail_layer.py` from the source repository (see "Before you start" in the [index](README.md)). Run it from the source folder, with your game folder in the paths.
+- `docs/howto/examples/add-a-detail-texture/make_detail_layer.py` from the `modkit` folder (see "Before you start" in the [index](README.md)). Run it from the `modkit` folder, with your game folder in the paths.
 
 ## Background
 

@@ -6,10 +6,11 @@ Looking for the tools (Mission Editor, UI editor, asset viewer, launcher)? See t
 
 ## Before you start (read this once)
 
-**Two things, not one.** The game you play comes from the release zips. The how-to pages, their example scripts and the modding tools are in the project's source repository and are NOT in the zips. Get them once:
+**Two things, not one.** The game you play comes from the release zips. The how-to pages, their example scripts and the modding tools come with it in a folder called `modkit`, in the game folder next to `mc2.exe` (the base zip carries it; if you are reading this on GitHub, the same files are in the source repository). Nothing else needs downloading.
 
-1. Open https://github.com/ThranduilsRing/mc2-vulkan-remastered, click **Code**, then **Download ZIP** (or `git clone` it), and unpack it anywhere, for example `C:\mc2-source`.
-2. Where a page says `docs/howto/examples/...` or `tools/...` it means that folder inside the unpacked source. Run those commands from the source folder. Where it says `<game>` or `mods/...` it means your installed game folder.
+1. Open a Command Prompt in the `modkit` folder (in File Explorer: open `modkit`, click the address bar, type `cmd`, press Enter). Run the commands from there. `modkit` mirrors the source layout, so `docs/howto/examples/...` and `tools/...` in a command are exactly the folders inside `modkit`.
+2. Where a page says `<game>` or `mods/...` it means your installed game folder (the one with `mc2.exe`), one level above `modkit`. The finished example mods are in `examples/mods/` in the game folder.
+3. Working from the source repository instead (https://github.com/ThranduilsRing/mc2-vulkan-remastered, **Code**, **Download ZIP** or `git clone`)? Same thing: run the commands from the repository folder. The repository also has the developer test harness (`scripts/run_smoke.py`), which the pages mention as an optional check; the kit does not include it.
 
 **What you need installed.**
 
@@ -98,5 +99,5 @@ You turn a mod on in the game menu, or with the environment variable `MC2_ACTIVE
 ## Conventions used in these pages
 
 - Paths are relative to your game folder unless a page says otherwise.
-- Example files are in `docs/howto/examples/<topic>/` of the source repository (see "Before you start"). They are small and original, so you may copy them freely.
+- Example files are in `docs/howto/examples/<topic>/` of `modkit` (see "Before you start"). They are small and original, so you may copy them freely.
 - "Verified" means the steps were run in a clean copy of the released game and the result was looked at.

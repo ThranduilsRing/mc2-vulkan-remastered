@@ -9,7 +9,7 @@ Worked example: a water tower with four legs, a blue tank and a red cone roof re
 
 - The released game, installed.
 - Python 3. The example script needs nothing else.
-- The example in `docs/howto/examples/add-a-prop/` (source repository, see "Before you start" in the [index](README.md)): `make_prop.py` makes the mesh, texture and the records.
+- The example in `docs/howto/examples/add-a-prop/` (in `modkit`, see "Before you start" in the [index](README.md)): `make_prop.py` makes the mesh, texture and the records.
 - To place the prop in a mission: the Mission Editor. See [editors/mission-editor.md](editors/mission-editor.md).
 
 ## Background

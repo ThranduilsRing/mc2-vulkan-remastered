@@ -7,7 +7,7 @@ Worked example: the hangar texture mod from [replace-a-texture.md](replace-a-tex
 ## You need
 
 - The released game, installed.
-- To share as one file: `tools/mc2mod/mc2mod.py` from the source repository (see "Before you start" in the [index](README.md)), and Python 3. A zip of the mod folder also works for people who unpack it by hand.
+- To share as one file: `tools/mc2mod/mc2mod.py` from the `modkit` folder (see "Before you start" in the [index](README.md)), and Python 3. A zip of the mod folder also works for people who unpack it by hand.
 
 ## Folder layout
 
@@ -115,4 +115,4 @@ The right-most name wins. The `...` stands for other mods that were mounted in t
 
 - No line-by-line merge. Files shadow whole, except `models.json`.
 - The mod menu route and `MC2_MOD_DEPS` were not driven for this page. The `dependencies` field in `mod.json` was.
-- `mc2mod.py` is in the source repository. The released game does not include it.
+- `mc2mod.py` is in the `modkit` folder (`modkit/tools/mc2mod/`), not in the game folder itself.

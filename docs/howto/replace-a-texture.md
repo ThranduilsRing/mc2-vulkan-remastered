@@ -8,7 +8,7 @@ Worked example: give the hangar in mission 1 orange and grey hazard stripes.
 
 - The released game, installed. You never edit its files.
 - Python 3 with Pillow (`py -3 -m pip install Pillow`) for the example script. Any image editor that saves 32-bit TGA also works.
-- The example files in `docs/howto/examples/replace-a-texture/` of the source repository (see "Before you start" in the [index](README.md)): `make_texture.py` and `mod/mod.json`.
+- The example files in `docs/howto/examples/replace-a-texture/` of `modkit` (see "Before you start" in the [index](README.md)): `make_texture.py` and `mod/mod.json`.
 
 ## How it works
 

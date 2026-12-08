@@ -7,7 +7,7 @@ Worked example: an orange autumn oak that replaces the palm trees of mission 1.
 ## You need
 
 - The released game, installed.
-- For job B only: Blender 5.1 (blender.org), Python 3.14 or newer with NumPy and Pillow, and the tree maker (`tools/blender_pipeline/tree_maker/` in the source repository, not in the release zips; see "Before you start" in the [index](README.md) and [editors/tree-maker.md](editors/tree-maker.md)). Run the commands below from the unpacked source folder.
+- For job B only: Blender 5.1 (blender.org), Python 3.14 or newer with NumPy and Pillow, and the tree maker (`tools/blender_pipeline/tree_maker/`, in the `modkit` folder of the release; see "Before you start" in the [index](README.md) and [editors/tree-maker.md](editors/tree-maker.md)). Run the commands below from the `modkit` folder.
 - The example files in `docs/howto/examples/add-a-tree/`: `autumn_oak.json` (the tree preset) and `make_tree_mod.py` (turns the maker's output into a mod).
 - For job A: the Mission Editor. See [editors/mission-editor.md](editors/mission-editor.md).
 
@@ -113,5 +113,5 @@ Engine behaviour worth knowing: no GLB patch (a mod's tree-maker output is detec
 
 - Replacing the species changes every tree of that name in every map. You cannot make one tree different from its neighbours with this route.
 - You cannot add a species that no map uses yet and place it from a mod folder alone. Placing needs the Mission Editor and a saved mission `.pak`. Placing a new tree this way was not verified.
-- Needs Blender 5.1 and the tree maker from the source repository. The released game does not include them.
+- Needs Blender 5.1 (free, blender.org). The tree maker itself is in `modkit`; Blender is not included.
 - The Remastered option is a whole-pack choice. The game's own updated trees are a separate pack in `data/tree_maker`. A mod can replace that pack's files, but only whole files at a time. A mod's own tree record wins over the pack's record.
