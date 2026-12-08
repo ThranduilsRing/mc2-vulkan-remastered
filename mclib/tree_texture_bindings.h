@@ -36,6 +36,8 @@ public:
     template<class TypeShape>
     void publishTo(TypeShape& type) const {
         for (std::uint32_t i = 0; i < bindings_.size(); ++i) {
+            // Already-matching slots (every stock tree) are left alone: no write, no cache invalidation.
+            if (type.GetTextureHandle(i) == bindings_[i].handle) continue;
             type.SetTextureHandle(i, bindings_[i].handle);
             if (bindings_[i].present) type.SetTextureAlpha(i, bindings_[i].alpha);
         }
