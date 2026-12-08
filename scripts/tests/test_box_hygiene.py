@@ -349,10 +349,10 @@ def test_status_loop_and_row_file_wiring():
 # --- GPU fallback, row log names, refspec -------------------------------------------------------------------------
 
 def cand(gpu, cap0=0, strict=0, count=3):
-    a = box_run.REMOTE.index('AVAILABLE=$(nvidia-smi -L')
-    snip = box_run.REMOTE[a:box_run.REMOTE.index("\nGOT=\"\"\n", a)]
-    fake = "\\n".join(f"GPU {i}: fake (UUID: GPU-{i})" for i in range(count))
-    return bash(f'nvidia-smi() {{ printf "{fake}\\n"; }}\nGPU={gpu}; CAP0={cap0}; MC2_GPU_STRICT={strict}\n{snip}\necho "$cand"').stdout.strip()
+    a = box_run.REMOTE.index('  if [ "$GPU" != auto ]; then\n    case " $AVAILABLE "')
+    snip = box_run.REMOTE[a:box_run.REMOTE.index('\n  [ -n "$EXCL" ] && kind=X', a)]   # the candidate-GPU choice inside take_lock
+    avail = " ".join(str(i) for i in range(count)) + " "
+    return bash(f'f() {{ local o kind=S\n{snip}\n}}\nGPU={gpu}; CAP0={cap0}; MC2_GPU_STRICT={strict}; AVAILABLE="{avail}"; f; echo "$cand"').stdout.strip()
 
 
 def test_busy_gpu_falls_back_to_the_others_unless_strict():
@@ -559,8 +559,8 @@ def test_status_prints_the_eviction_log_and_the_remote_guards_against_eviction(m
     assert any("EVICTIONS.log" in c for c in calls) and "removed claude_x reason=evict" in out
     blk = between(box_run.REMOTE, "#@@LANE_FLOOR@@", "#@@END_LANE_FLOOR@@")
     assert "EVICTIONS.log" in blk      # a lane that was evicted is told why when it next starts
-    assert "LWANT=/workspace/locks/$BR.want" in box_run.REMOTE and "touch $WANTF $LWANT" in box_run.REMOTE
-    assert 'rm -f "$LWANT"' in box_run.REMOTE      # the want file goes away with the run
+    assert "LWANT=/workspace/locks/$BR.want" in box_run.REMOTE and 'touch "$WANTF" "$LWANT"' in box_run.REMOTE
+    assert 'rm -f "$WANTF" "$LWANT"' in box_run.GPU_LOCK_LIB      # the want file goes away with the run
 
 
 def test_remote_checks_the_lane_floor_before_creating_the_lane_dir():
