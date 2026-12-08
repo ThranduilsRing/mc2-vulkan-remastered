@@ -8,6 +8,10 @@
 #                                                   NEVER evicted: a lane with a process, a held lock, a queued/running pueue task (command or path names the lane),
 #                                                   a locks/<key>.want file, or activity in the last IDLE_MIN minutes. If the pueue queue cannot be read, nothing is evicted.
 #   lane_cleanup.sh holders                         table of lane dirs: unique MB (hardlinks once), age, last activity, why each is not evictable
+#   lane_cleanup.sh idle <hours> [--dry-run]       remove every lane dir (slot dirs too) that is not busy and had no activity for <hours> (box_run re-provisions on demand; ccache keeps the rebuild cheap)
+#   lane_cleanup.sh trim <hours> [--dry-run]       idle lanes keep their dir, install and configured trees but lose the object files (*.o) of build64-*: the largest regenerable part of a warm lane
+#   lane_cleanup.sh pool [--dry-run]               share the content-addressed install/cache/content-model/model-*.mci files between lanes by hardlink (one copy in /workspace/cache-pool);
+#                                                   new installs are seeded from the pool (box_run); pool files no lane links any more are dropped after POOL_KEEP_DAYS (default 3)
 # <key> is box-lane-NN for slots (legacy: branch with / replaced by _). A lane is LIVE (never touched) when any of: a process command line
 # names its dir or its .box_lane script, a process has its cwd inside it, or its .lane.lock is held (box_run holds it for a whole run).
 # W/LANES/MIRROR/FILLER_SRC/IDLE_MIN can be overridden for tests; NO_PROC_SCAN=1 skips the /proc cwd scan (slow under MSYS).
@@ -29,7 +33,12 @@ legacy_watchdog() {
   [ "${#fds[@]}" = 3 ]
 }
 
-live() {   # live <key>: 0 when a process uses the lane
+orphan_x() {   # orphan_x <pid>: 0 for an Xvfb/crashpad_handler whose parent is gone (init): left behind by a finished run, never a job
+  local c pp; c=$(cat "/proc/$1/comm" 2>/dev/null) || return 1
+  case "$c" in Xvfb|crashpad_handler) ;; *) return 1;; esac
+  pp=$(awk '{print $4}' "/proc/$1/stat" 2>/dev/null); [ "$pp" = 1 ]
+}
+live() {   # live <key>: 0 when a process uses the lane (an orphaned Xvfb/crashpad_handler in its dir does not count: `one` reaps those)
   local k=$1 L=$LANES/$1 p c pid parent command owner_pid owner_lane
   for p in "$LOCKS"/gpu*.owner; do
     [ -f "$p" ] || continue
@@ -42,7 +51,7 @@ live() {   # live <key>: 0 when a process uses the lane
         legacy_watchdog "/proc/$pid" "$parent" "$command" "$LANES/.box_lane_$k.sh" || return 0 ;;
     esac
   done < <(ps -eo pid=,ppid=,args=)
-  [ "${NO_PROC_SCAN:-0}" = 1 ] || for p in /proc/[0-9]*; do c=$(readlink "$p/cwd" 2>/dev/null) || continue; case "$c" in "$L"|"$L"/*) return 0;; esac; done
+  [ "${NO_PROC_SCAN:-0}" = 1 ] || for p in /proc/[0-9]*; do c=$(readlink "$p/cwd" 2>/dev/null) || continue; case "$c" in "$L"|"$L"/*) orphan_x "${p#/proc/}" || return 0;; esac; done
   [ -e "$L/.lane.lock" ] && { ( flock -n 8 ) 8<"$L/.lane.lock" || return 0; }
   return 1
 }
@@ -98,10 +107,14 @@ activity_epoch() {   # last use (evict is LRU on this): newest mtime in the lane
 log_removal() { [ $DRY = 1 ] || printf '%s removed %s reason=%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$1" "${REASON:-cleanup}" >> "$EVLOG"; }
 
 one() {
-  local k=$1 L=$LANES/$1 why
+  local k=$1 L=$LANES/$1 why p c
   case "$k" in ''|*/*|.*|*..*) echo "[lane_cleanup] bad lane key '$k'"; return 2;; esac
   why=$(hard_busy "$k"); if [ -n "$why" ]; then echo "[lane_cleanup] $k: $why (the lane is in use or has queued work); refusing"; return 3; fi
   [ -d "$L" ] || echo "[lane_cleanup] $k: no lane dir (ref and script only)"
+  if [ "${NO_PROC_SCAN:-0}" != 1 ]; then   # a finished run's orphaned Xvfb/crashpad_handler (parent gone) would hold the dir "RUNNING" forever: end it
+    for p in /proc/[0-9]*; do c=$(readlink "$p/cwd" 2>/dev/null) || continue
+      case "$c" in "$L"|"$L"/*) orphan_x "${p#/proc/}" && act kill "${p#/proc/}";; esac; done
+  fi
   log_removal "$k"
   act rm -rf "$L"
   act rm -f "$LANES/.box_lane_$k.sh"
@@ -121,6 +134,8 @@ outs() {
 daily() {
   prune_imported_bundles
   outs 1440
+  pool
+  idle "${IDLE_HOURS:-24}"   # any lane (the fixed slots too) untouched for a day
   local n k; n=$(nifty_ref)
   [ -z "$n" ] && { echo "[lane_cleanup] no nifty ref in the mirror: merged-lane cleanup skipped"; return 0; }
   for k in $(lane_dirs); do
@@ -185,12 +200,63 @@ evict() {   # evict <floor_gb> [keep_key]: free space up to the floor by removin
   echo "[lane_cleanup] evict: $free GB free (floor $floor GB), $n lane dir(s) evicted"
 }
 
+idle() {   # idle <hours>: remove lane dirs (slot dirs included) that are not busy and had no activity for <hours>, each logged
+  local h=${1:-12} k now; now=$(date +%s)
+  scan_lanes
+  for k in $(lane_dirs); do
+    [ -n "${WHY[$k]}" ] && continue
+    [ $(( now - ${ACT[$k]} )) -ge $(( h * 3600 )) ] || continue
+    echo "[lane_cleanup] idle: removing lane dir $k (unique ${SZ[$k]:-?} MB, idle $(( (now - ${ACT[$k]}) / 3600 )) h >= $h h)"
+    REASON="idle ${h}h unique_mb=${SZ[$k]:-?}" one "$k" >/dev/null || true
+  done
+}
+
+trim() {   # trim <hours>: idle lanes lose the *.o files of their build trees (the biggest regenerable part); the next build re-compiles them out of ccache
+  local h=${1:-3} k now t n; now=$(date +%s)
+  scan_lanes
+  for k in $(lane_dirs); do
+    [ -n "${WHY[$k]}" ] && continue
+    [ $(( now - ${ACT[$k]} )) -ge $(( h * 3600 )) ] || continue
+    n=0; for t in "$LANES/$k"/src/build64-*; do [ -d "$t" ] || continue; n=$(( n + $(find "$t" -name '*.o' -type f -printf '%s\n' 2>/dev/null | awk '{s+=$1} END{printf "%d", s/1048576}') )); done
+    [ "$n" -gt 0 ] || continue
+    echo "[lane_cleanup] trim: $k drops $n MB of object files (idle $(( (now - ${ACT[$k]}) / 3600 )) h >= $h h)"
+    [ $DRY = 1 ] && continue
+    (   # the lane lock keeps a starting run out while the objects go (box_run holds it for a whole run)
+      flock -n 9 || exit 0
+      for t in "$LANES/$k"/src/build64-*; do [ -d "$t" ] && find "$t" -name '*.o' -type f -delete; done
+    ) 9>>"$LANES/$k/.lane.lock"   # append-open: taking the lock must not refresh the lane's activity time (idle eviction reads it)
+  done
+}
+
+POOL=${POOL:-$W/cache-pool/content-model}
+pool() {   # model-*.mci are content-addressed and published by atomic replace (check-hardlink-isolation: class "data"), so lanes may share one inode per name
+  local k f n b linked=0 saved=0 sz dropped=0
+  [ $DRY = 1 ] || mkdir -p "$POOL"
+  for k in $(lane_dirs); do
+    [ -n "$(hard_busy "$k")" ] && continue
+    for f in "$LANES/$k"/install/cache/content-model/model-*.mci; do
+      [ -f "$f" ] || continue; b=$(basename "$f"); n=$(stat -c %h "$f"); sz=$(stat -c %s "$f")
+      if [ ! -e "$POOL/$b" ]; then [ $DRY = 1 ] || ln "$f" "$POOL/$b" 2>/dev/null || true
+      elif [ "$n" = 1 ] && [ "$(stat -c %s "$POOL/$b")" = "$sz" ] && cmp -s "$f" "$POOL/$b"; then
+        act ln "$POOL/$b" "$f.pool.$$" >/dev/null && act mv -f "$f.pool.$$" "$f" >/dev/null; linked=$((linked+1)); saved=$((saved+sz))
+      fi
+    done
+  done
+  if [ -d "$POOL" ]; then
+    while IFS= read -r -d '' f; do act rm -f -- "$f" >/dev/null; dropped=$((dropped+1)); done < <(find "$POOL" -type f -links 1 -mtime +"${POOL_KEEP_DAYS:-3}" -print0)
+  fi
+  echo "[lane_cleanup] pool: $linked file(s) re-linked, $((saved / 1048576)) MB shared, $dropped unused pool file(s) dropped"
+}
+
 case "${ARGS[0]:-}" in
   holders) scan_lanes; holders ;;
+  idle) idle "${ARGS[1]:-12}" ;;
+  trim) trim "${ARGS[1]:-3}" ;;
+  pool) pool ;;
   evict) evict "${ARGS[1]:-30}" "${ARGS[2]:-}" ;;
   one) one "${ARGS[1]:-}" ;;
   outs) outs "${ARGS[1]:-1440}" ;;
   daily) daily ;;
   mirror) mirror ;;
-  *) echo "usage: lane_cleanup.sh one <key>|outs <minutes>|daily|mirror|holders|evict <floor_gb> [keep_key] [--dry-run]"; exit 2 ;;
+  *) echo "usage: lane_cleanup.sh one <key>|outs <minutes>|daily|mirror|holders|idle <hours>|trim <hours>|pool|evict <floor_gb> [keep_key] [--dry-run]"; exit 2 ;;
 esac
