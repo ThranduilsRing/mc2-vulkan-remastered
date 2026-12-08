@@ -95,6 +95,7 @@ void main() {
     }
     float runPx = float(run) * kStride;                  // at 1080p
     float radius = min(kMaxRadius, kMinRadius + kRadiusPerRunPx * runPx) * scale;
+    { FragColor = vec4(radius / rMax, run > 0 ? 1.0 : 0.2, clamp((hi - darkT), 0.0, 1.0), 1.0); return; }   // DEBUG
     float sum = s0, wsum = 1.0;
     float reach = 2.5 * radius * pxW + 1.0;
     for (int i = 0; i < kTaps; ++i) {
