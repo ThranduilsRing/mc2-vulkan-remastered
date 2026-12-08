@@ -173,3 +173,9 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
+
+## Main-menu artwork (NASA imagery)
+
+The main-menu planet animation (`data/art/mcl_menu_planet_anim_*.ktx2`) is made from NASA video of Earth recorded from the International Space Station: "Earth Day 2017 - 4K Earth Views From Space" (NASA Johnson Space Center; Wikimedia Commons, marked PD-NASA). Earth imagery courtesy NASA. Edits: cropped, colour-matched, looped and downscaled. NASA does not endorse this project. No NASA logos or identifiable crew appear in the artwork.
+
+The main-menu star field (`data/art/mcl_menu_backdrop_d.ktx2`) is a crop of "Carina Nebula Complex" (NASA Nancy Grace Roman Space Telescope; Image: NASA, STScI, Caltech/IPAC; Image Processing: Joseph DePasquale (STScI), Alyssa Pagan (STScI), Robert Hurt (Caltech/IPAC), Dario Fadda (STScI), Maxime Rizzo (NASA-GSFC)). Details: `data/art/CREDITS-menu-backdrop.txt`.
