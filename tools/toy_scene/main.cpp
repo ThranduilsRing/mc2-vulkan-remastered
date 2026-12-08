@@ -1,5 +1,4 @@
 #include "ToySceneHost.h"
-#include "toy_fx.h"
 #include "Gates/gate_cold.h"
 #include "Gates/render_options_publish.h"
 #include "gameos.hpp"
@@ -45,6 +44,7 @@
 #include "mclib/terrain.h"
 #include "mclib/vk_scene_renderer.h"
 #include "mclib/render_submissions.h"
+#include "toy_fx.h"
 #include <glm/gtc/type_ptr.hpp>
 #include <span>
 #include "RenderCore/axis_convert.h"
@@ -969,8 +969,7 @@ int main(int argc, char** argv) {
     std::vector<toy_fx::Shot> fxShots;
     if (!options.fx.empty()) {
         fxShots = toy_fx::loadShots(options.fx);
-        std::printf("toy_scene fx shots=%zu (%s)
-", fxShots.size(), options.fx.c_str());
+        std::printf("toy_scene fx shots=%zu (%s)\n", fxShots.size(), options.fx.c_str());
     }
     while (running) {
         if (!options.fxTune.empty() && g_mc2RenderFrame % 10 == 0) {   // live tuning: edit the file, the next frames use it
@@ -986,8 +985,7 @@ int main(int argc, char** argv) {
                     if (eq == std::string::npos || line[0] == '#') continue;
                     const std::string key = line.substr(0, eq);
                     const bool known = toy_fx::setTuning(key, std::strtof(line.c_str() + eq + 1, nullptr));
-                    std::printf("toy_scene fx-tune %s=%s%s
-", key.c_str(), line.c_str() + eq + 1, known ? "" : " (unknown key)");
+                    std::printf("toy_scene fx-tune %s=%s%s\n", key.c_str(), line.c_str() + eq + 1, known ? "" : " (unknown key)");
                 }
             }
         }
