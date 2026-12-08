@@ -52,7 +52,19 @@ On the PC use the 2070 only (`--gpu 2070`, `MC2_VK_DEVICE=2070`), headless and o
 
 ## Differences from the game (parity)
 
-PARITY_TABLE
+Same effect, same camera, same light (mission mc2_01, medium laser, bookmark 45/24/220), game left, toy right:
+`parity_game_vs_toy.png` (proofs: `G:/mc2-proofs/toy-fx-1/`). What matches: the beam itself (the same code and shader: colour, core, lumps,
+width law), and, since this lane, the ground glow the beam throws (the toy feeds `beam_lights.h`'s own sampler through the terrain light pool).
+
+| Difference | Effect on a look call | Status |
+|---|---|---|
+| Muzzle flare, impact/hit sparks and the water-miss puffs are gosFX effects (MLR clipper + effect library) | The bright beam ends and the red sparks over water are missing | Not in the toy yet (needs the MLR/gosFX init in the toy: `Stuff`, `MidLevelRenderer`, `gosFX` classes, `effect.fst`) |
+| PPC bolt, missiles and trails, explosions, CardCloud smoke | Not drawn | Same cause: the game's missile/PPC paths read the global `eye` and the gosFX library |
+| Terrain: toy patch has a blurry colormap and no detail textures; the mission has sand/water/palms | Contrast of beam against ground differs | Toy limitation (it stands in for cost and the FX look, not the mission art) |
+| Mission framing: letterbox (cinematic bars), player HUD, real sky | Cosmetic | Not reproduced |
+| Beam length/width: the toy beam is a fixed 180-unit lane; a real shot spans the real range | Thickness in pixels differs with distance | Use `--camera` close/low to match the distance you are judging |
+
+Fog, tone map, bloom and the other post passes are the game's (the toy runs the same post chain), so they are not differences.
 
 ## Measured
 

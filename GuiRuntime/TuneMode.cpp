@@ -284,20 +284,37 @@ std::string compile(std::string_view tool, const std::filesystem::path& src, con
 std::string compileGroup(const ShaderGroup& g, std::string_view srcDir) {
     const std::string tool = glslangPath();
     std::vector<std::pair<std::string, std::vector<uint32_t>>> modules;
-    for (const auto& v : g.variants) {
-        const auto src = std::filesystem::path(srcDir) / v.src;
-        if (!std::filesystem::exists(src)) continue;
-        const auto out = std::filesystem::path("shaders/vulkan") / (std::string(v.spv) + ".tune.spv");
-        const std::string err = compile(tool, src, v.defines, out);
-        auto code = readWords(out);
-        std::error_code ec;
-        std::filesystem::remove(out, ec);
-        if (!err.empty()) return std::string(v.spv) + ": " + err;
-        if (code.empty()) return std::string(v.spv) + ": no SPIR-V written";
-        const auto live = readWords(std::filesystem::path("shaders/vulkan") / v.spv);
-        if (!live.empty() && abiOf(live) != abiOf(code)) return std::string(v.spv) + ": descriptor/push-constant interface changed, kept old";
-        modules.emplace_back(v.spv, std::move(code));
+    // Variants compile side by side (each has its own output file): a save to new pixels waits for the slowest one, not the sum.
+    struct Built { std::string error; std::vector<uint32_t> code; const char* spv = nullptr; bool present = false; };
+    std::vector<std::future<Built>> jobs;
+    for (const auto& v : g.variants)
+        jobs.push_back(std::async(std::launch::async, [&v, &tool, srcDir] {
+            Built b;
+            b.spv = v.spv;
+            const auto src = std::filesystem::path(srcDir) / v.src;
+            if (!std::filesystem::exists(src)) return b;
+            b.present = true;
+            const auto out = std::filesystem::path("shaders/vulkan") / (std::string(v.spv) + ".tune.spv");
+            const std::string err = compile(tool, src, v.defines, out);
+            b.code = readWords(out);
+            std::error_code ec;
+            std::filesystem::remove(out, ec);
+            if (!err.empty()) b.error = std::string(v.spv) + ": " + err;
+            else if (b.code.empty()) b.error = std::string(v.spv) + ": no SPIR-V written";
+            else {
+                const auto live = readWords(std::filesystem::path("shaders/vulkan") / v.spv);
+                if (!live.empty() && abiOf(live) != abiOf(b.code)) b.error = std::string(v.spv) + ": descriptor/push-constant interface changed, kept old";
+            }
+            return b;
+        }));
+    std::string failure;
+    for (auto& job : jobs) {
+        Built b = job.get();   // join every job before returning: the lambdas hold references into this frame
+        if (!b.present) continue;
+        if (!b.error.empty()) { if (failure.empty()) failure = b.error; continue; }
+        modules.emplace_back(b.spv, std::move(b.code));
     }
+    if (!failure.empty()) return failure;
     if (modules.empty()) return "no sources found in " + std::string(srcDir);
     mc2vk::infra::requestModuleReload(std::move(modules));
     return "compiled " + std::to_string(g.variants.size()) + " variants, swapping";
