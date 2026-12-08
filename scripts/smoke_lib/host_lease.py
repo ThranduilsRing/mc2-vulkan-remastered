@@ -163,7 +163,31 @@ def lane_devices() -> tuple:
     except OSError:
         devices = GPU_SPLIT_DEFAULT
     # With one XTX visible runtime detection fails and GPU_SPLIT would give two slots on the one card; the switch keeps one.
-    return devices[:1] if one_card_mode() else devices
+    # It never drops the RTX 2070 SUPER slot: that is a different card with its own lease file (owner 12-08: the 2070 is THE lane GPU).
+    if not one_card_mode():
+        return devices
+    kept, seen_amd = [], False
+    for d in devices:
+        if _is_nvidia_label(d):
+            kept.append(d)
+        elif not seen_amd:
+            kept.append(d)
+            seen_amd = True
+    return tuple(kept)
+
+
+def _is_nvidia_label(label: Optional[str]) -> bool:
+    low = (label or "").split("@")[0].lower()
+    return low == "2070" or any(t in low for t in DEVICE_ALIASES["NVIDIA"])
+
+
+def default_lane_device() -> Optional[str]:
+    """The GPU a lane game takes when it names none: the RTX 2070 SUPER whenever this host has a 2070 lease slot, so a lane never lands
+    on the owner's XTX (owner 12-08). None = no preference (private test leases and hosts without a 2070 slot keep every slot eligible).
+    MC2_LANE_DEFAULT_GPU=any restores the old behaviour for a gate or proof that must see every card."""
+    if redirected() or os.environ.get("MC2_LANE_DEFAULT_GPU", "").lower() == "any":
+        return None
+    return next((d for d in lane_devices() if _is_nvidia_label(d)), None)
 
 
 def one_card_mode() -> str:
@@ -304,6 +328,7 @@ def eligible_slots(forced: Optional[str]) -> List[int]:
     """Slots a run may take: all of them, or only those whose device matches a forced device. A forced device that names no
     lane GPU at all (a farm laptop, a typo) is not filtered: the engine reports 'matches no accepted device'."""
     every = list(range(slot_count()))
+    forced = forced or default_lane_device()
     if not forced:
         return every
     return [i for i in every if _device_matches(i, forced)] or every

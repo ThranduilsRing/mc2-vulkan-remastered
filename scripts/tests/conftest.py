@@ -91,6 +91,20 @@ def _no_live_one_card_switch(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _tests_build_in_temp_roots(monkeypatch):
+    """Tests configure trees under tmp_path, outside the cache-covered roots; configure_ninja refuses that unless MC2_ALLOW_COLD=1
+    (the refusal itself is tested with the variable removed)."""
+    monkeypatch.setenv("MC2_ALLOW_COLD", "1")
+
+
+@pytest.fixture(autouse=True)
+def _box_not_retired_in_tests(monkeypatch):
+    """The live A:/Games/mc2-ops/BOX says retired=1 (12-08); the box_run/merge_gate row tests drive a fake box, so they never read it
+    (test_box_retired.py reads its own BOX file with the variable removed)."""
+    monkeypatch.setenv("MC2_BOX_RETIRED", "0")
+
+
+@pytest.fixture(autouse=True)
 def _no_inherited_gate_flag(monkeypatch):
     monkeypatch.delenv("MC2_IN_GATE", raising=False)
     monkeypatch.setenv("MC2_NO_RECEIPT_CHECK", "1")   # batch tests drive lane_merge without a precheck receipt (R2)
