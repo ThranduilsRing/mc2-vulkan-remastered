@@ -106,6 +106,7 @@ def payload_identity(install):
     """Verify the executable and every deployed SPIR-V byte before attributing captures."""
     install = Path(install)
     files, commit = read_manifest(install)
+    release_manifest = False
     if not (install / MANIFEST).exists():
         from test_release_zip_install import SPV_MANIFEST, parse_spv_manifest
 
@@ -124,12 +125,17 @@ def payload_identity(install):
             files = {f"shaders/vulkan/{name}": digest.lower() for name, digest in
                      parse_spv_manifest(shader_manifest.read_text(encoding="utf-8")).items()}
             files["mc2.exe"] = asset_parity._sha(exe)
+            release_manifest = True
     if len(EXECUTABLES.intersection(files)) != 1:
         raise ValueError(f"{install}: payload identity requires exactly one game executable")
     exe = payload_executable(files, install)
     payload ={p: sha for p, sha in files.items()
                if p == exe or (p.startswith("shaders/vulkan/") and p.endswith(".spv"))}
     actual = {p.relative_to(install).as_posix() for p in (install / "shaders/vulkan").rglob("*.spv")}
+    if release_manifest:
+        # SPV-MANIFEST.txt is the release's shader list. An update extracted over an older install cannot delete the .spv files this
+        # build dropped, and the engine only opens shaders by name, so files the manifest does not list are not part of the payload.
+        actual &= set(payload) - {exe}
     if not re.fullmatch(r"[0-9a-f]{40}", commit or "") or not actual or actual != set(payload) - {exe}:
         raise ValueError(f"{install}: unknown or incomplete payload manifest identity")
     for rel, expected in payload.items():
