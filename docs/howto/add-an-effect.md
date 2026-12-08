@@ -1,4 +1,4 @@
-<!-- doc-status: current | mod-fx-1 2026-12-07 | status: offline-verified (unit test + fxlint); in-game run NOT YET DONE, steps below -->
+<!-- doc-status: partial | mod-proofs-1 2026-12-07 | status: clone, effects_add row and weapon wiring verified in game by log (build cd819d319); the green colour NOT seen: the example's source effect cannot take colour curves -->
 # How do I add or change an effect?
 
 Goal: add a NEW effect (a green plasma impact, `Howto_Plasma_hit`) from a mod folder, point the Burst Laser at it, and know how to change a stock effect by name. No copy of the stock `mc2.fx` or `effects.csv` is needed.
@@ -53,7 +53,7 @@ Verified by doing (offline, mod-fx-1):
 - fxlint on the example mod: 0 errors. `tests/fxlint/test_fxlint.py`: 22 tests pass (clone add, chain, name exists, source missing, self clone, bad type, duplicate name).
 - Unit test `fx_clone/added effect takes the next id and no stock id moves` (tests/unit/test_vfx_native_playback.cpp, on the 904-effect stock fixture): the copy gets id 904, every stock id and name is unchanged, the source is untouched, bad entries change nothing. See the hand-back for the box result.
 
-NOT YET VERIFIED IN GAME. To verify (a mod-proofs lane or you, with a build of branch `claude/mod-fx-1`):
+RUN IN GAME (build cd819d319, proof `G:/mc2-proofs/mod-proofs-1/fx/`), result: partly working. The log shows `[FXDEF] added new effect 'Howto_Plasma_hit' id 904 (clone of 'Lrg_ER_hit', ...)`, `[FXDEF] applied overlay to 'Howto_Plasma_hit'` and `[MOD] .../effects_add.csv line 2: added weapon effect row 84 'Howto_Plasma_hit'`, and the mission runs with 0 content errors. But the same log has four lines `[FXDEF] curve field 'red' (and green, blue, alpha) unsupported for this effect's class: Howto_Plasma_hit`: `Lrg_ER_hit` is not a card, singleton or particle-cloud effect, so the colour curves do nothing, and low-oblique captures with and without the mod (and with `Lrg_ER_flare` as the source) look the same: orange beam, orange glow. The green plasma was NOT seen. The loop fixture also fires its own weapons, not necessarily the Burst Laser, so a visible effect needs a source effect that takes colour and a fixture that fires the Burst Laser; neither was found in this lane. Do not expect green from this example until the source is changed. The steps that were run:
 1. Install the mods above into the game's `mods/` (howto-weapons, howto-werewolf, howto-campaign, howto-plasma).
 2. Environment: `MC2_ACTIVE_MOD=howto-plasma`, `MC2_FX_FORCE_SPAWN=loop`, `MC2_LOG=1` (add `MC2_REBUILD_MOD_CACHE=1` the first time). Mission `howto_01` (needs `--allow-any-mission`): `py -3 scripts/run_smoke.py --exe <game>/mc2.exe --mission howto_01 --allow-any-mission --duration 20`.
 3. Expected log lines (stderr): `[FXDEF] added new effect 'Howto_Plasma_hit' id 904 (clone of 'Lrg_ER_hit', from ...)`, then `[FXDEF] applied overlay to 'Howto_Plasma_hit'`, and `[MOD] .../effects_add.csv line 2: added weapon effect row 84 'Howto_Plasma_hit'`. They print again at the start of each later mission (the library is rebuilt then).
@@ -65,7 +65,7 @@ NOT YET VERIFIED IN GAME. To verify (a mod-proofs lane or you, with a build of b
 - Misspelling a curve key (`alpah`): the game logs `[FXDEF] curve field ... unsupported`; fxlint catches it first.
 - A plain overlay (no `cloneOf`) with a name not in the library: `effect name not found`. Names are case-insensitive.
 - `cloneOf` with a name that already exists: skipped, with a log line.
-- `scale` works only on some effect classes; `red`, `green`, `blue`, `alpha` work everywhere.
+- `scale` works only on single-effect classes; `red`, `green`, `blue`, `alpha` work on single-effect (singleton, card, shape) and particle-cloud classes only. The log says `curve field ... unsupported for this effect's class` when a clone ignores them, as `Lrg_ER_hit` does.
 - Changing a stock effect also changes every weapon that shares it. Add a new effect instead.
 - Not setting `MC2_REBUILD_MOD_CACHE=1` after adding a file to an already indexed mod.
 

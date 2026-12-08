@@ -92,7 +92,7 @@ If a texture is missing, the log says `[MODOVERRIDE_TEX] ERROR model '...' textu
 
 ## Status of this page
 
-The engine changes below were made after the first version of this page and are proven offline only (unit tests, box build). The in-game check (orange oaks, upright, far cards drawn) was NOT RUN yet: it needs a Windows build and the lane had no free build slot. Treat the picture above as showing the earlier, workaround version.
+The engine changes below are proven offline (unit tests, box build). In game (build cd819d319, proof `G:/mc2-proofs/mod-proofs-1/tree/`) the tree mod loads: the log shows the four mesh levels cooked, the textures found (`[MODOVERRIDE_TEX] ... gosHandle=...`, no error line) and `tree registerStatic name=Palm1 ... lodCount=4`. But the picture is NOT right: the palms of mission 1 appear as white, bare, spiky trees on the horizon, not orange oaks with leaves. So this page is NOT verified. The picture above shows the earlier, workaround version. Open problem: the trees draw white although every texture resolved.
 
 What changed: no GLB patch (a mod's tree-maker output is detected from its `TreeMakerUnits` root node and read Y-up as written; any other Y-up model can say `"upAxis": "y"` in its record); textures are looked up beside the model first, then in `data/tgl/128/`; a lod entry may carry its own `materials`, which is what makes the far card draw with its own texture instead of the trunk's.
 

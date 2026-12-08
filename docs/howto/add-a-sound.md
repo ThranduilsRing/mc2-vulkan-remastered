@@ -1,4 +1,4 @@
-<!-- doc-status: current | mod-audio-1 2026-12-07 | status: unit-tested; in-game run pending (steps below) -->
+<!-- doc-status: current | mod-proofs-1 2026-12-07 | status: verified by doing (build cd819d319): replaced menu music, added chime at mission start, bad wave and missing file both logged; heard by log only, nobody listened -->
 # How do I add a sound?
 
 Goal: play your own sound (a replacement music loop, a radio or briefing line, a new chime) in the game.
@@ -55,11 +55,11 @@ Expected log lines (mod id, key, then the file that was opened):
 [mod-hit] [howto-sound] data/sound/howto_chime.wav -> <game>/mods/howto-sound/data/sound/howto_chime.wav
 ```
 
-With the mod off neither line appears and the stock `music27.wav` and `mc2_01.wav` play as before. A mod file that cannot be read as a wave logs `[MOD] streamed audio '<path>' ... it is not played`, and the game carries on silent for that sound.
+With the mod off neither line appears and the stock `music27.wav` and `mc2_01.wav` play as before. A mod file that cannot be read as a wave, or a name no layer holds, logs `[MOD] streamed audio '<path>' ... it is not played`, and the game carries on silent for that sound.
 
 Offline check: the unit test `ModAudio/streamed audio resolves stock < mod: override by name, add by name, bad entry, no-mod identical` (`tests/unit/test_audio_backend.cpp`) opens streamed audio through the engine's own stream class and checks: no mod gives the stock file; a mod file of the same name wins; a mod-only name opens only with the mod; an unreadable mod file fails the open without a crash.
 
-In-game proof still to record: run step 2 and keep the two `[mod-hit]` lines. Sound has no picture; the screenshot is the Howto Ridge mission at a low oblique camera showing the run reached the mission.
+Verified by doing (build cd819d319, proof `G:/mc2-proofs/mod-proofs-1/audio/`): the menu run (`run_smoke.py --menu-shot`) logs `[mod-hit] [howto-sound] data/sound/music27.wav`; the Howto Ridge run logs `[mod-hit] [howto-sound] data/sound/howto_chime.wav` and `[AUDIO_START] ... path=data/sound/howto_chime.wav` at the start of the mission, with `Content errors: howto_01=0`. A wave file replaced by text gives `[MOD] streamed audio 'data/sound/howto_chime.wav': not a readable wave file; it is not played` and the mission runs on. A script that names a wave nobody ships gives `[MOD] streamed audio 'data\sound\howto_nosuch.wav' not found (looked for data/sound/<name>.wav in the mods and the game); it is not played`, once per name. This was checked from the log; nobody listened to the sound. The stock bandit-alert line in the script is also replaced, but it needs the bandits to power up, so it was not reached in a 20 s run.
 
 ## Common mistakes
 
