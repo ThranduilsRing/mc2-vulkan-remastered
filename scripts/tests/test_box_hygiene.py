@@ -128,9 +128,9 @@ def test_box_infra_verdict_is_not_green():
 
 def test_ccache_and_diskwatch_paths():
     dw = (BOX / "mc2-diskwatch.sh").read_text()
-    assert "/workspace/lanes/*" in dw and "lane_cleanup.sh" in dw and "evict 25" in dw
+    assert "/workspace/lanes/*" in dw and "lane_cleanup.sh" in dw and "evict" in dw
     assert "ccache -M" not in dw and "ccache -c" in dw   # diskwatch trims to max_size, never shrinks or wipes the cache
-    assert "ccache -M 12G" in (BOX / "deploy.sh").read_text()
+    assert "ccache -M 25G" in (BOX / "deploy.sh").read_text()
 
 
 # --- lane_cleanup.sh ----------------------------------------------------------------------------------------------
@@ -207,7 +207,7 @@ def test_daily_retains_fixed_slots_after_merge(tmp_path):
     # run from a file: the script text has quotes/backslashes that Windows argv quoting breaks on `bash -c`
     script = (BOX / "lane_cleanup.sh").read_text().split('case "${ARGS[0]:-}"')[0]
     f = tmp_path / "daily.sh"
-    f.write_text(script + '\nouts() { :; }; nifty_ref() { echo tip; }; '
+    f.write_text(script + '\nouts() { :; }; pool() { :; }; idle() { :; }; nifty_ref() { echo tip; }; '
              'lane_dirs() { printf "box-lane-02\\nlegacy\\n"; }; '
              'hard_busy() { :; }; find() { :; }; merged() { return 0; }; '
              'one() { echo "removed $1"; }; daily', newline="\n")
@@ -569,3 +569,111 @@ def test_remote_checks_the_lane_floor_before_creating_the_lane_dir():
     assert "[ ! -d $L ]" not in blk and "MC2_BOX_LANE_FLOOR_GB:-30" in blk and "lane_cleanup.sh evict" in blk and "exit 77" in blk
     assert r.index("#@@END_LANE_FLOOR@@") < r.index("mkdir -p /workspace/locks $L $OUT")
     assert "*" not in blk.replace("*/", "")      # no wildcard deletion anywhere in the floor block
+
+
+# --- box-cleanup-1 (2026-12-07): idle eviction, object trim, shared model cache, log copy-back, hardlinked install ------
+
+def test_diskwatch_evicts_finished_lanes_to_a_percent_target_before_it_pauses_live_ones():
+    dw = (BOX / "mc2-diskwatch.sh").read_text()
+    assert "evict 25" not in dw and 'evict "$(floor_gb)"' in dw   # the fixed 25 GB floor never fired at 89 % of a 311 GB disk
+    crit = between(dw, "    CRITICAL)", ";;")
+    assert crit.index("pressure_cleanup") < crit.index("kill -STOP") and 'pct)" -ge 90' in crit   # paused only if STILL full after the cleanup
+    assert "idle 12" in dw and "trim 3" in dw and "pool" in dw
+
+
+def test_idle_removes_only_old_lanes(lanes):
+    w, m, env = lanes
+    _touch_lock(w, "zz_old", 3)
+    _touch_lock(w, "zz_new", 0)
+    r = cleanup(env, "idle", "24")
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert not (w / "lanes" / "zz_old").exists() and (w / "lanes" / "zz_new").is_dir()
+    assert re.search(r" removed zz_old reason=idle 24h", (w / "lanes" / "EVICTIONS.log").read_text())
+
+
+def test_idle_dry_run_removes_nothing(lanes):
+    w, m, env = lanes
+    _touch_lock(w, "zz_old", 3)
+    r = cleanup(env, "idle", "24", "--dry-run")
+    assert "removing lane dir zz_old" in r.stdout and (w / "lanes" / "zz_old").is_dir()
+
+
+def test_trim_drops_object_files_of_idle_lanes_only(lanes):
+    w, m, env = lanes
+    for key, age in (("zz_old", 1), ("zz_new", 0)):
+        _touch_lock(w, key, age)
+        t = w / "lanes" / key / "src" / "build64-ninja" / "CMakeFiles"
+        t.mkdir(parents=True)
+        (t / "a.o").write_bytes(b"x" * (2 << 20))
+        (t / "keep.a").write_bytes(b"y")
+        stamp = time.time() - age * 86400
+        for p in (t, t.parent, t.parent.parent, t.parent.parent.parent, w / "lanes" / key):
+            os.utime(p, (stamp, stamp))
+        for f in (t / "a.o", t / "keep.a"):
+            os.utime(f, (stamp, stamp))
+    r = cleanup(env, "trim", "3")
+    assert r.returncode == 0, r.stdout + r.stderr
+    base = w / "lanes" / "zz_old" / "src" / "build64-ninja" / "CMakeFiles"
+    assert not (base / "a.o").exists() and (base / "keep.a").exists()      # only objects go
+    assert (w / "lanes" / "zz_new" / "src" / "build64-ninja" / "CMakeFiles" / "a.o").exists()
+
+
+@pytest.mark.skipif(os.name == "nt", reason="hardlink inode checks run on the box")
+def test_pool_shares_identical_model_caches_by_hardlink(lanes):
+    w, m, env = lanes
+    for key in ("zz_a", "zz_b"):
+        _touch_lock(w, key, 1)
+        c = w / "lanes" / key / "install" / "cache" / "content-model"
+        c.mkdir(parents=True)
+        (c / "model-aaaa.mci").write_bytes(b"same" * 1000)
+    (w / "lanes" / "zz_b" / "install" / "cache" / "content-model" / "model-bbbb.mci").write_bytes(b"own")
+    r = cleanup(env, "pool")
+    assert r.returncode == 0, r.stdout + r.stderr
+    a = w / "lanes" / "zz_a" / "install" / "cache" / "content-model" / "model-aaaa.mci"
+    b = w / "lanes" / "zz_b" / "install" / "cache" / "content-model" / "model-aaaa.mci"
+    assert a.stat().st_ino == b.stat().st_ino and a.stat().st_nlink == 3      # two lanes + the pool
+    assert (w / "cache-pool" / "content-model" / "model-bbbb.mci").exists()
+
+
+def test_install_exe_is_a_hardlink_and_new_installs_seed_the_model_cache():
+    src = box_run.REMOTE
+    assert "ln -f build64-ninja/mc2 $I/mc2" in src and "cp -aln /workspace/cache-pool/content-model/." in src
+    assert "cp -f build64-ninja/mc2 $I/mc2 &&" not in src
+
+
+def _checkpoint(tmp_path, files):
+    out = tmp_path / "out"
+    job = out / ".job"
+    job.mkdir(parents=True)
+    (job / "mark").write_text("")
+    old = time.time() - 60
+    os.utime(job / "mark", (old, old))      # everything written below is newer than the mark
+    for rel, data in files.items():
+        f = out / rel
+        f.parent.mkdir(parents=True, exist_ok=True)
+        f.write_bytes(data)
+    msys = lambda p: re.sub(r"^([A-Za-z]):", lambda m: "/" + m.group(1).lower(), p.as_posix())   # tar reads "C:/x" as host C
+    script = box_run.CHECKPOINT + f'\ncheckpoint "{msys(out)}" "{msys(job)}" 1\n'
+    r = bash(script)
+    assert r.returncode == 0, r.stdout + r.stderr
+    import tarfile
+    with tarfile.open(job / "1.tar") as tf:
+        return {n.removeprefix("./"): tf.extractfile(n).read() for n in tf.getnames() if tf.getmember(n).isfile()}
+
+
+def test_checkpoint_returns_subdir_logs_and_txt_not_only_json_png(tmp_path):
+    got = _checkpoint(tmp_path, {"smokes/run1/smoke.log": b"diag\n", "seq/seq_summary.txt": b"sum\n", "a.json": b"{}", "x.bin": b"nope"})
+    assert {"smokes/run1/smoke.log", "seq/seq_summary.txt", "a.json"} <= set(got) and "x.bin" not in got
+
+
+def test_checkpoint_tails_logs_over_the_cap_and_never_ships_the_job_dir(tmp_path):
+    big = b"".join(b"line %d\n" % i for i in range(400000))
+    assert len(big) > box_run.LOGCAP_KB * 1024
+    got = _checkpoint(tmp_path, {"smokes/big.log": big})
+    assert "smokes/big.log" not in got and got[".tails/smokes_big.log"].count(b"\n") == 200
+    assert not any(n.startswith(".job/") for n in got)
+
+
+def test_copy_back_command_has_the_same_log_rule():
+    b = box_run.BACK
+    assert "-name '*.log' -o -name '*.txt'" in b and "-not -path './.job/*'" in b and "@KB@" not in b

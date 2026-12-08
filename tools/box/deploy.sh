@@ -1,7 +1,7 @@
 #!/bin/bash
 # Box-side installer for the tracked tools/box/ files. `box_run.py --deploy-box` uploads tools/box/ to /workspace/mc2-box.incoming and runs:
 #   deploy.sh apply   [SRC]   validate SRC, stage it as /workspace/mc2-box/releases/<ts>, back up every target, flip
-#                             /workspace/mc2-box/current to the new release in one rename, (re)link the targets, ccache max_size 12G,
+#                             /workspace/mc2-box/current to the new release in one rename, (re)link the targets, ccache max_size 25G (12G sat full all day: 657 cleanups, 74 % hits),
 #                             restart diskwatch + box-supervisor (the filler workers re-exec between jobs; running rows keep their files)
 #   deploy.sh revert  [TS]    flip current back to the release before backup TS (default: the newest) and restore what TS replaced
 #   deploy.sh toolchain <name> <tarball>   extract into /workspace/toolchains/<name>.r-<ts>, then flip the <name> symlink in one rename
@@ -98,7 +98,7 @@ case "${1:-}" in
         R) rm -f "$t" ;;
       esac
     done
-    ccache -M 12G >/dev/null 2>&1 || echo "[deploy] ccache -M failed"
+    ccache -M 25G >/dev/null 2>&1 || echo "[deploy] ccache -M failed"
     restart
     bash "$REL/$TS/install_python314.sh" || echo "[deploy] python3.14 install failed (pack_assets/mc2pak box rows will be red)"   # side by side, never replaces python3
     prune "$REL" '[0-9]*Z' 3; prune "$BKR" '[0-9]*Z' 10

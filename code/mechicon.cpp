@@ -1169,12 +1169,38 @@ void VehicleIcon::update()
 // the name bar and the portrait frame, on the mech bar's rows, so the mech bar at the left and the pips never overlap. The mech
 // bar mixes armour, weapons and pilot wounds into one length (BattleMech::getTotalEffectiveness), so these are the pilot alone.
 // A lost point leaves a dim pip, so the count of six stays readable. Every pip is the same fill rect, so spacing is even.
+int g_pilotPipVariant = mc2::feedback::kPilotPipVariant;   // `pipvariant N` dev verb
+float g_pilotPipWoundsOverride = -1.0f;                    // `pipwounds N` dev verb: every card shows N wounds
+
 void ForceGroupIcon::drawPilotPips( float pilotWounds )
 {
 	if ( pilotWounds < 0.0f || !mc2::options::current().pilotHealthBar )
 		return;
+	if ( g_pilotPipWoundsOverride >= 0.0f )
+		pilotWounds = g_pilotPipWoundsOverride;
 
 	namespace fb = mc2::feedback;
+	if ( g_pilotPipVariant >= 1 )
+	{
+		// The row spans the portrait; the flush lays the pips out in final device pixels (equal width and gap).
+		const GUI_RECT& frame = pilotRect[locationIndex];   // the portrait's visible frame lines, left to right inclusive
+		const int lit = fb::pilotPipsLit( pilotWounds );
+		const bool backed = g_pilotPipVariant >= 2;
+		gos_VERTEX v[4];
+		memset( v, 0, sizeof( v ) );
+		v[0].rhw = v[1].rhw = v[2].rhw = v[3].rhw = 1.0f;
+		v[0].x = v[1].x = static_cast<float>( frame.left );
+		v[2].x = v[3].x = static_cast<float>( frame.right + 1 );
+		v[0].y = v[3].y = healthBar[locationIndex].top;
+		v[1].y = v[2].y = pilotRect[locationIndex].top;
+		gos_SetRenderState( gos_State_Texture, 0 );
+		gos_SetRenderState( gos_State_ZWrite, 0 );
+		gos_SetRenderState( gos_State_ZCompare, 0 );
+		gos_SetRenderState( gos_State_AlphaMode, gos_Alpha_AlphaInvAlpha );
+		gos_SetHudSegmentBar( fb::kPilotPips, lit, fb::pilotPipColour( lit ), backed ? fb::kPipEmptySolid : fb::kPipEmpty, fb::kPipBacking, g_pilotPipVariant );
+		gos_DrawQuads( v, 4 );
+		return;
+	}
 	const float* portrait = pilotLocation[locationIndex];
 	const int left = static_cast<int>( portrait[0] );
 	const int width = static_cast<int>( portrait[2] ) - left;

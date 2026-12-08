@@ -90,3 +90,16 @@ TEST_CASE("ui scale: loading doors keep their geometry after the mission enables
     CHECK_FALSE(mc2::hudFrameUsesMissionScale(false, false, 0.92f));
     CHECK_FALSE(mc2::hudFrameUsesMissionScale(true, false, 1.0f));
 }
+
+#include "RenderCore/HudSegmentLayout.h"
+
+TEST_CASE("segment layout: one integer width and gap, ends within one pixel of the span, at every span") {
+    for (int span = 48; span <= 260; ++span) {
+        const mc2::HudSegmentLayout l = mc2::hudSegmentLayout(100, 100 + span, 6);
+        CHECK(l.width >= 1);
+        CHECK(l.gap >= 1);
+        CHECK(l.leftover == span - (5 * l.gap + 6 * l.width));
+        CHECK(l.x0 - 100 <= 1);                          // left end within a pixel of the portrait edge
+        CHECK(100 + span - (l.x0 + 5 * l.gap + 6 * l.width + 0) <= 1);   // right end within a pixel
+    }
+}

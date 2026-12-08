@@ -430,18 +430,18 @@ void aObject::init(FitIniFile* file, const char* blockName, DWORD neverFlush)
 			location[k].z = 0.f;
 			location[k].rhw = .5;
 			if ( fileWidth )
-				location[k].u = (float)u/fileWidth + (.1f / fileWidth);
+				location[k].u = (float)u/fileWidth;
 			if ( fileWidth )
-				location[k].v = (float)v/fileWidth + (.1f / fileWidth);
+				location[k].v = (float)v/fileWidth;
 		}
 
 		location[3].x = location[2].x = x + width;
 		location[2].y = location[1].y = y + height;
 
 		if ( fileWidth )
-			location[2].u = location[3].u = ((float)(u + uWidth))/(fileWidth) + (.1f / fileWidth);
+			location[2].u = location[3].u = ((float)(u + uWidth))/(fileWidth);
 		if ( fileWidth )
-			location[1].v = location[2].v = ((float)(v + vHeight))/(fileWidth) + (.1f / fileWidth);
+			location[1].v = location[2].v = ((float)(v + vHeight))/(fileWidth);
 
 		// Opt-in 1-pixel destination-rect overlap for chrome widgets so
 		// upscaler-softened edges between adjacent panels blend into each
@@ -459,15 +459,15 @@ void aObject::init(FitIniFile* file, const char* blockName, DWORD neverFlush)
 		if ( bRotated )
 		{
 
-			location[0].u = (u + uWidth)/fileWidth + (.1f / fileWidth);;
-			location[1].u = u/fileWidth + (.1f / fileWidth);;
-			location[2].u = u/fileWidth + (.1f / fileWidth);
-			location[3].u = (u + uWidth)/fileWidth + (.1f / fileWidth);
+			location[0].u = (u + uWidth)/fileWidth;;
+			location[1].u = u/fileWidth;;
+			location[2].u = u/fileWidth;
+			location[3].u = (u + uWidth)/fileWidth;
 
-			location[0].v = v/fileWidth + (.1f / fileWidth);;
-			location[1].v = v/fileWidth + (.1f / fileWidth);;
-			location[2].v = (v + vHeight)/fileWidth + (.1f / fileWidth);;
-			location[3].v = (v + vHeight)/fileWidth + (.1f / fileWidth);;
+			location[0].v = v/fileWidth;;
+			location[1].v = v/fileWidth;;
+			location[2].v = (v + vHeight)/fileWidth;;
+			location[3].v = (v + vHeight)/fileWidth;;
 		}
 	}
 
@@ -813,14 +813,14 @@ void aObject::setColor( uint32_t newColor, bool bRecurse )
 void	aObject::setUVs( float u1, float v1, float u2, float v2 )
 {
 	// U-axis: always divided by fileWidth (horizontal texture dimension).
-	location[0].u = location[1].u = u1/fileWidth + (.1f / fileWidth);
-	location[2].u = location[3].u = u2/fileWidth + (.1f / fileWidth);
+	location[0].u = location[1].u = u1/fileWidth;
+	location[2].u = location[3].u = u2/fileWidth;
 	// V-axis: divided by fileHeight when set (non-square atlas), else fileWidth.
 	// This lets a 256x512 atlas address rows 0-16 while leaving square atlases
 	// (fileHeight==0) fully backward-compatible.
 	float fh = (fileHeight > 0.f) ? fileHeight : fileWidth;
-	location[0].v = location[3].v = v1/fh + (.1f / fh);
-	location[1].v = location[2].v = v2/fh + (.1f / fh);
+	location[0].v = location[3].v = v1/fh;
+	location[1].v = location[2].v = v2/fh;
 }
 
 void aObject::removeAllChildren( bool bDelete)
