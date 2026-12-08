@@ -150,7 +150,19 @@ uint64_t spirvDigest(uint32_t* modules) {
     std::string dir=mc2::gate::str<"MC2_VULKAN_SPV_DIR">();
     if(!dir.empty() && dir.back()!='/' && dir.back()!='\\') dir+='/';
     std::vector<std::filesystem::path> files; std::error_code ec;
-    for(std::filesystem::directory_iterator it(dir,ec),end; !ec && it!=end; it.increment(ec)) if(it->path().extension()==".spv") files.push_back(it->path());
+    // A release install lists its shipped shaders in SPV-MANIFEST.txt ("<sha256>  <name>"). That list, not the folder, defines the
+    // set: an update extracted over an older install cannot delete the .spv files this build dropped, and they must not change the
+    // id (the pipeline seed shipped in the release is keyed on the clean set). Without a manifest (dev installs) every .spv counts.
+    std::ifstream manifest(std::filesystem::path(dir)/"SPV-MANIFEST.txt"); // data-path-seam: the engine's own shader list, never mod data
+    if(manifest) {
+        for(std::string line; std::getline(manifest,line); ) {
+            while(!line.empty() && (line.back()=='\r' || line.back()==' ')) line.pop_back();
+            if(line.size()<=66 || line[64]!=' ' || (line[65]!=' ' && line[65]!='*')) continue;
+            const std::filesystem::path f=std::filesystem::path(dir)/line.substr(66);
+            if(f.extension()==".spv" && std::filesystem::is_regular_file(f,ec)) files.push_back(f);
+        }
+    } else
+        for(std::filesystem::directory_iterator it(dir,ec),end; !ec && it!=end; it.increment(ec)) if(it->path().extension()==".spv") files.push_back(it->path());
     std::sort(files.begin(),files.end());
     uint64_t digest=14695981039346656037ull; std::vector<char> bytes;
     for(const auto& f:files) {
