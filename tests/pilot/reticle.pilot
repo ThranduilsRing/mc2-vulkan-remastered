@@ -1,0 +1,27 @@
+# Reticle vs pointer proof (F9 draws a magenta cross at the raw pointer and a yellow cross at the screen centre; reticle position is logged).
+# Capture window 440..560: right shoulder (440-470), Z left shoulder (470-500), F7 centred chase (500-530), F7 cockpit (530-560).
+wait 330
+keydown F8
+wait 2
+keyup F8
+wait 20
+move 400 300
+wait 5
+move 470 250
+wait 3
+keydown F9
+wait 2
+keyup F9
+wait 78
+keydown Z
+wait 2
+keyup Z
+wait 28
+keydown F7
+wait 2
+keyup F7
+wait 28
+keydown F7
+wait 2
+keyup F7
+wait 80

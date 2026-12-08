@@ -1512,6 +1512,8 @@ void __stdcall gos_SetMousePosition( float XPosition, float YPosition );
 // MC2_VK_PICK_PROBE test hook: inject a synthetic raw SDL mouse point (window-
 // points space) so the pick probe drives the real production normalize path.
 void gos_TestSetRawMouse( float winPtX, float winPtY );
+// Test hook (UI command channel `drag`): force the left mouse button status read by gos_GetKeyStatus; -1 = real button.
+void gos_TestSetLeftButton( int gosKeyStatus );
 
 
 
@@ -2258,6 +2260,9 @@ bool gos_GetTerrainDrawEnabled();
 // Mouse-input hit-testing is inverse-transformed via gos_HudInverseMousePoint().
 void  gos_SetHudScale(float s);
 float gos_GetHudScale();
+float gos_GetHudScaleEffective();   // dev scale x player UiScale, held to the visible screen width
+int   gos_GetUiScaleStepPercent(int option);   // the percent an option step draws at on this screen (100 = shipped look)
+void  gos_HudForwardFraction(float& x, float& y);   // authored HUD point to its drawn place, as fractions of the drawable
 void  gos_SetHudScaleActive(bool on);
 bool  gos_GetHudScaleActive();
 

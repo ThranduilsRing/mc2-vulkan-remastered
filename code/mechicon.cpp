@@ -28,6 +28,9 @@ MechIcon.cpp			: Implementation of the MechIcon component.
 #include"gamesound.h"
 #include"platform_windows.h"
 #include "Gates/gate.h"
+#include "Gates/render_options.h"   // PilotHealthBar: the pilot pips are a player option
+#include "order_feedback.h"
+#include <algorithm>
 #include "package_chassis.h"
 #include <map>
 #include <memory>
@@ -893,6 +896,9 @@ void ForceGroupIcon::render()
 		drawDeathEffect();
 	}
 
+	// drawn last, so no icon covers it
+	drawPilotPips( row.pilotWounds );
+
 
 }
 
@@ -1156,6 +1162,32 @@ void VehicleIcon::update()
 			gos_UnLockTexture(textureHandle);
 		}
 		damage[i] = newDamage[i];
+	}
+}
+
+// Six pilot health pips in one row directly above the portrait, as wide as the portrait (owner mockup 12-07): the strip between
+// the name bar and the portrait frame, on the mech bar's rows, so the mech bar at the left and the pips never overlap. The mech
+// bar mixes armour, weapons and pilot wounds into one length (BattleMech::getTotalEffectiveness), so these are the pilot alone.
+// A lost point leaves a dim pip, so the count of six stays readable. Every pip is the same fill rect, so spacing is even.
+void ForceGroupIcon::drawPilotPips( float pilotWounds )
+{
+	if ( pilotWounds < 0.0f || !mc2::options::current().pilotHealthBar )
+		return;
+
+	namespace fb = mc2::feedback;
+	const float* portrait = pilotLocation[locationIndex];
+	const int left = static_cast<int>( portrait[0] );
+	const int width = static_cast<int>( portrait[2] ) - left;
+	const int gap = std::max( 2, static_cast<int>( width * 0.06f ) );
+	const int pipWidth = ( width - ( fb::kPilotPips - 1 ) * gap ) / fb::kPilotPips;
+	GUI_RECT pip = { left + width - ( fb::kPilotPips * pipWidth + ( fb::kPilotPips - 1 ) * gap ), healthBar[locationIndex].top, 0,
+		             pilotRect[locationIndex].top };
+	const int lit = fb::pilotPipsLit( pilotWounds );
+	const DWORD colour = fb::pilotPipColour( lit );
+	for ( int i = 0; i < fb::kPilotPips; ++i, pip.left += pipWidth + gap )
+	{
+		pip.right = pip.left + pipWidth;
+		drawRect( pip, i < lit ? colour : fb::kPipEmpty );   // fill only: an outline draws one pixel past the fill and made the gaps uneven
 	}
 }
 

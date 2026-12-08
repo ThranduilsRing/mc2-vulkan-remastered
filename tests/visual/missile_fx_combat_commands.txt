@@ -1,0 +1,15 @@
+spawn 18 -900 2330
+spawn 49 -830 2330
+spawn 45 -760 2330
+spawn 874 -690 2330
+spawn 201 -620 2330
+spawn 548 -550 2330
+spawn 18 -900 2400
+spawn 49 -830 2400
+spawn 45 -760 2400
+spawn 874 -690 2400
+spawn 201 -620 2400
+spawn 548 -550 2400
+select all
+order powerup
+bench_attack

@@ -51,7 +51,8 @@ def frame_diffs(pngs: "list[Path]") -> "list[dict]":
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--mission", required=True)
-    ap.add_argument("--bookmarks", required=True, type=Path, help="bookmark JSON; its first pose is the start of the pan")
+    ap.add_argument("--bookmarks", type=Path, help="bookmark JSON; its first pose is the start of the pan (not needed with --live)")
+    ap.add_argument("--live", type=int, default=0, help="K: no camera pan; capture every K frames from --start-frame and leave the camera to the mission script (intro pan); logs [INTRO_CAM]")
     ap.add_argument("--exe", required=True, type=Path)
     ap.add_argument("--out-dir", required=True, type=Path)
     ap.add_argument("--frames", type=int, default=30, help="captures after the first (N+1 PNGs)")
@@ -61,16 +62,22 @@ def main() -> int:
     ap.add_argument("--size", default="", help="WxH (default: the pinned 1920x1080)")
     ap.add_argument("--classic-assets", action="store_true")
     ap.add_argument("--budget", type=int, default=240, help="seconds allowed after the mission starts")
-    ap.add_argument("--env-declare", action="append", default=[], metavar="K=V", help="extra declared env (same as run_visual_capture), e.g. an old/new shader arm")
+    ap.add_argument("--env-declare", action="append", default=[], metavar="MC2_KEY=VALUE", help="opt an MC2_* var into the game environment (repeatable)")
     a = ap.parse_args()
 
-    mission_file, marks = rvc._load_bookmarks(a.bookmarks)
-    if not marks:
-        raise SystemExit(f"[seq] no poses in {a.bookmarks}")
-    dx, dy = (float(v) for v in a.dpos.split(","))
-    spec = pan_spec(marks[0], a.frames, a.drot, (dx, dy), a.start_frame)
-    declared = {"MC2_CAMERA_PARK": spec}
-    declared.update(kv.split("=", 1) for kv in a.env_declare)
+    if a.live:
+        mission_file, spec = None, f"live@{a.start_frame}+{a.frames + 1}/{a.live}"
+        declared = {"MC2_CAMERA_PARK": spec, "MC2_DIAG_TAGS": "INTRO_CAM"}
+    else:
+        mission_file, marks = rvc._load_bookmarks(a.bookmarks)
+        if not marks:
+            raise SystemExit(f"[seq] no poses in {a.bookmarks}")
+        dx, dy = (float(v) for v in a.dpos.split(","))
+        spec = pan_spec(marks[0], a.frames, a.drot, (dx, dy), a.start_frame)
+        declared = {"MC2_CAMERA_PARK": spec}
+    for _d in a.env_declare:
+        _k, _, _v = _d.partition("=")
+        declared[_k] = _v
     if a.size:
         w, h = render_resolution.parse(a.size)
         declared.update(render_resolution.size_env(w, h))

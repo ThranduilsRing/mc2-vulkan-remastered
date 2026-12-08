@@ -1,5 +1,7 @@
-#define NOMINMAX
 #include "vk_pipeline_warm.h"
+#include "Gates/gate.h"
+#include "Platform/Thread.hpp"
+#include "diagnostic_trace.h"
 #include <algorithm>
 #include <atomic>
 #include <chrono>
@@ -9,15 +11,11 @@
 #include <fstream>
 #include <map>
 #include <mutex>
+#include <optional>
 #include <thread>
 #include <unordered_map>
 #ifdef __linux__
 #include <sched.h>
-#endif
-#ifdef _WIN32
-#include <windows.h>
-#undef min
-#undef max
 #endif
 
 namespace mc2vk::warm {
@@ -104,7 +102,7 @@ struct StageDesc {
     uint32_t stage = 0, flags = 0; uint64_t hash = 0; std::vector<VkSpecializationMapEntry> map; std::vector<uint8_t> data;
     void ser(Ar& a) { a.pod(stage); a.pod(flags); a.pod(hash); a.vec(map); a.vec(data); }
 };
-enum : uint32_t { H_VI = 1, H_IA = 2, H_TESS = 4, H_VP = 8, H_RS = 16, H_MS = 32, H_DS = 64, H_BLEND = 128, H_DYN = 256, H_RENDER = 512 };
+constexpr uint32_t H_VI = 1, H_IA = 2, H_TESS = 4, H_VP = 8, H_RS = 16, H_MS = 32, H_DS = 64, H_BLEND = 128, H_DYN = 256, H_RENDER = 512;
 }  // namespace
 
 // Pointer members of the Vulkan structs are always nulled here; the replay re-wires them from the vectors.
@@ -393,9 +391,7 @@ bool replay(Pool& p, const Entry& e) {
 }
 void workerMain() {
     Pool& p = pool();
-#ifdef _WIN32
-    SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL);   // on a few-core CPU the main thread's loading work wins
-#endif
+    mc2::platform::BelowNormalThreadPriority();   // on a few-core CPU the main thread's loading work wins
     for (;;) {
         Job* job = nullptr;
         {   std::unique_lock l(p.m);
@@ -409,13 +405,13 @@ void workerMain() {
         p.cv.notify_all();
     }
 }
-bool loadManifest(Pool& p, const std::filesystem::path& file, std::vector<std::unique_ptr<Entry>>& out, uint64_t& capsHash) {
-    std::ifstream in(file, std::ios::binary | std::ios::ate); if (!in) return false; // data-path-seam: own cache/seed manifest file, not game data
-    const auto size = static_cast<size_t>(in.tellg()); if (size < 24 || size > (256u << 20)) return false;
-    std::vector<uint8_t> buf(size); in.seekg(0); in.read(reinterpret_cast<char*>(buf.data()), static_cast<std::streamsize>(size)); if (!in) return false;
-    Ar a{false, &buf}; uint32_t magic = 0, ver = 0, nShaders = 0, nEntries = 0; uint64_t build = 0;
+std::optional<uint64_t> loadManifest(Pool& p, const std::filesystem::path& file, std::vector<std::unique_ptr<Entry>>& out) {
+    std::ifstream in(file, std::ios::binary | std::ios::ate); if (!in) return std::nullopt; // data-path-seam: own cache/seed manifest file, not game data
+    const auto size = static_cast<size_t>(in.tellg()); if (size < 24 || size > (256u << 20)) return std::nullopt;
+    std::vector<uint8_t> buf(size); in.seekg(0); in.read(reinterpret_cast<char*>(buf.data()), static_cast<std::streamsize>(size)); if (!in) return std::nullopt;
+    Ar a{false, &buf}; uint32_t magic = 0, ver = 0, nShaders = 0, nEntries = 0; uint64_t build = 0, capsHash = 0;
     a.pod(magic); a.pod(ver); a.pod(build); a.pod(capsHash); a.pod(nShaders); a.pod(nEntries);
-    if (a.bad || magic != kMagic || ver != kVersion || build != p.buildId || nShaders > (1u << 16) || nEntries > (1u << 16)) return false;
+    if (a.bad || magic != kMagic || ver != kVersion || build != p.buildId || nShaders > (1u << 16) || nEntries > (1u << 16)) return std::nullopt;
     auto& s = store(); std::lock_guard l(s.m);
     for (uint32_t i = 0; i < nShaders && !a.bad; ++i) {
         uint64_t h = 0; std::vector<uint32_t> code; a.pod(h); a.vec(code);
@@ -425,7 +421,8 @@ bool loadManifest(Pool& p, const std::filesystem::path& file, std::vector<std::u
         auto e = std::make_unique<Entry>(); e->ser(a); a.pod(e->prio);
         if (!a.bad) { e->finish(); out.push_back(std::move(e)); }
     }
-    return !a.bad;
+    if (a.bad) return std::nullopt;
+    return capsHash;
 }
 }  // namespace
 
@@ -436,14 +433,22 @@ void installHooks() {
     vkCreateDescriptorSetLayout = hookCreateSet; vkDestroyDescriptorSetLayout = hookDestroySet; vkCreatePipelineLayout = hookCreateLayout; vkDestroyPipelineLayout = hookDestroyLayout;
 }
 
+static std::atomic<void (*)()> g_waitPump{nullptr};
+void setWaitPump(void (*pump)()) { g_waitPump.store(pump, std::memory_order_release); }
+
 void claim(uint64_t key) {
     Pool& p = pool(); std::unique_lock l(p.m);
     const auto it = p.byKey.find(key); if (it == p.byKey.end()) return;
-    Job& j = p.jobs[it->second];
+    Job& j = p.jobs[it->second];   // the job list is fixed once start() returns, so the reference outlives the unlocked pumps below
     if (j.state == 0) { j.state = 2; ++p.st.claimedByMain; return; }
     if (j.state == 1) {
         const auto t0 = std::chrono::steady_clock::now();
-        p.cv.wait(l, [&] { return j.state != 1; });
+        const auto pump = g_waitPump.load(std::memory_order_acquire);
+        if (!pump) p.cv.wait(l, [&] { return j.state != 1; });
+        else while (j.state == 1) {
+            if (p.cv.wait_for(l, std::chrono::milliseconds(25), [&] { return j.state != 1; })) break;
+            l.unlock(); pump(); l.lock();   // the pump may redraw the loading screen, which can create pipelines and claim again
+        }
         ++p.st.waitedOnWorker; p.st.waitMs += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
     }
 }
@@ -488,15 +493,17 @@ void start(VkDevice device_, VkPipelineCache cache, const std::filesystem::path&
     // A recipe recorded by this same device and configuration is trusted; anything else must pass validate().
     std::vector<std::unique_ptr<Entry>> loaded; uint32_t fromUser = 0, fromSeed = 0, dropped = 0; std::map<std::string, uint32_t> reasons;
     for (int pass = 0; pass < 2; ++pass) {
-        std::vector<std::unique_ptr<Entry>> raw; uint64_t capsHash = 0;
-        if (!loadManifest(p, pass ? seed : manifest, raw, capsHash)) continue;
-        const bool trusted = capsHash == device().capsHash;
+        std::vector<std::unique_ptr<Entry>> raw;
+        const auto capsHash = loadManifest(p, pass ? seed : manifest, raw);
+        if (!capsHash) continue;
+        const bool trusted = *capsHash == device().capsHash;
         for (auto& e : raw) {
             if (!trusted) if (const char* why = validate(*e)) { ++dropped; ++reasons[why]; continue; }
             (pass ? fromSeed : fromUser) += 1; loaded.push_back(std::move(e));
         }
     }
-    if (dropped) { std::string r; for (auto& [k, v] : reasons) r += (r.empty() ? "" : ",") + k + ":" + std::to_string(v);
+    if (dropped && (mc2::gate::get<"MC2_DIAG_VERBOSE">() || mc2_diag::tagRequested("VK_BG_PIPE"))) {
+        std::string r; for (auto& [k, v] : reasons) r += (r.empty() ? "" : ",") + k + ":" + std::to_string(v);
         std::fprintf(stderr, "[VK_BG_PIPE v1] dropped=%u (recipe not runnable on this device: %s) user=%u seed=%u\n", dropped, r.c_str(), fromUser, fromSeed); }
     std::stable_sort(loaded.begin(), loaded.end(), [](const auto& a, const auto& b) { return a->prio < b->prio; });
     {   std::lock_guard l(p.m); p.st.dropped = dropped;

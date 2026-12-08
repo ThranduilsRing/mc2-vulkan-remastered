@@ -92,6 +92,8 @@ class MissionBriefingScreen: public LogisticsScreen
 
 	float		runTime;
 	bool		bClicked;
+	int			tourRequest = 0;         // vidcom button message (MN_MSG_*), applied at the end of the update that got it
+	bool		restartTour = false;     // the next tour step goes back to the first objective
 
 
 	SimpleCamera	camera;

@@ -869,10 +869,18 @@ void OptionsGraphics::drawPanel()
 					else if (row.ctl == gp::Ctl::Choice)
 					{
 						int idx = std::clamp(gp::rowValue(row, opts, toggles) - row.first, 0, row.count - 1);
-						if (comboOpen("##v", row.choices[idx]))
+						// UI scale: Large and Largest depend on the screen, so each entry carries the percent it gives here.
+						const bool uiScaleRow = std::string_view(row.key) == "UiScale";
+						const auto choiceText = [&](int c) {
+							static char buf[4][40];
+							if (!uiScaleRow || c < 2) return row.choices[c];
+							mc2::fmt::to_buf(buf[c], "{} - {}% here", mc2::fmt::safe(row.choices[c]), gos_GetUiScaleStepPercent(c));
+							return static_cast<const char*>(buf[c]);
+						};
+						if (comboOpen("##v", choiceText(idx)))
 						{
-														for (int c = 0; c < row.count; ++c)
-								if (ImGui::Selectable(row.choices[c], c == idx)) { gp::setRowValue(row, opts, toggles, row.first + c); changed = true; }
+							for (int c = 0; c < row.count; ++c)
+								if (ImGui::Selectable(choiceText(c), c == idx)) { gp::setRowValue(row, opts, toggles, row.first + c); changed = true; }
 							comboClose();
 						}
 					}

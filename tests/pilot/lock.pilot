@@ -1,0 +1,27 @@
+# Missile lock + force fire: possess, aim at the enemy ahead, tap missiles (B) before the lock (NO LOCK), hold the reticle (lock after 0.5 s),
+# fire missiles locked, then aim at empty ground and fire lasers with no target (force fire).
+wait 330
+keydown F8
+wait 2
+keyup F8
+wait 20
+move 400 300
+wait 5
+move 400 222
+wait 4
+keydown B
+wait 3
+keyup B
+wait 90
+keydown B
+wait 60
+keyup B
+wait 30
+move 400 222
+wait 3
+move 400 120
+wait 30
+keydown N
+wait 60
+keyup N
+wait 60

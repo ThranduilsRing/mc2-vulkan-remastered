@@ -40,6 +40,7 @@
     {"module": "scripts/tests/test_saveload_linux_baselines.py", "owners": ["scripts_tests"]},
     {"module": "scripts/tests/test_terrain_export.py", "owners": ["scripts_tests"]},
     {"module": "scripts/tests/test_via_menu.py", "owners": ["scripts_tests"]},
+    {"module": "scripts/tests/test_menu_shot.py", "owners": ["scripts_tests"]},
     {"module": "scripts/tests/test_capture_focus.py", "owners": ["scripts_tests"]},
     {"module": "scripts/tests/test_cmake_no_abs_root_defines.py", "owners": ["scripts_tests"]},
     {"module": "scripts/tests/test_campaign_liveness.py", "owners": ["scripts_tests"]},

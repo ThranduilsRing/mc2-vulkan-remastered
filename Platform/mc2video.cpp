@@ -221,6 +221,56 @@ struct VideoSession {
 };
 
 //-----------------------------------------------------------------------------
+// Audio-stream ownership. The mission-select screen is begun before the operation
+// movie that plays over it opens (Logistics::update, MissionBegin::updateSplash), so
+// its vidcom held the mixer's one video PCM stream and the operation movie went
+// silent (player: "Day 35 cutscene has no audio"). The newcomer now takes the stream.
+//-----------------------------------------------------------------------------
+static VideoSession* g_audioOwner = nullptr;
+
+static void markAudioStalled(VideoSession* s, mc2::czstring reason);
+
+// Demuxer, decoder, resampler and queue counters back to the first sample.
+static void rewindAudio(VideoSession* s)
+{
+    if (s->aFmt) av_seek_frame(s->aFmt, -1, 0, AVSEEK_FLAG_BACKWARD);
+    if (s->aCodec) avcodec_flush_buffers(s->aCodec);
+    if (s->swr) { swr_close(s->swr); swr_init(s->swr); }
+    s->audioFramesQueued = 0;
+    s->audioOrigin = 0.0;
+    s->audioTailWall = -1.0;
+    s->audioEOF = s->audioFlushing = false;
+}
+
+static void releaseVideoAudio(VideoSession* s)
+{
+    if (g_audioOwner != s) return;
+    g_audioOwner = nullptr;
+    reinterpret_cast<SoundSystem*>(soundSystem)->endVideoPCMStream();
+    s->audioStreamStarted = false;
+}
+
+static bool acquireVideoAudio(VideoSession* s, bool steal)
+{
+    if (!s->aCodec || !soundSystem) return false;
+    if (g_audioOwner == s) return true;
+    VideoSession* owner = g_audioOwner;
+    if (owner && owner != s) {
+        const VideoAudioClaim claim = videoAudioClaim(false, true, owner->decodedPTS >= 0.0, steal);
+        if (claim == VideoAudioClaim::Blocked) return false;
+        // The owner loses the stream and will never push into the newcomer's ring.
+        releaseVideoAudio(owner);
+        if (claim == VideoAudioClaim::TakeOverStall) markAudioStalled(owner, "stream taken by another movie");
+        VIDEO_LOG("audio stream taken from a movie that presented={:d}", mc2::fmt::as_i32(claim == VideoAudioClaim::TakeOverStall ? 1 : 0));
+    }
+    if (!reinterpret_cast<SoundSystem*>(soundSystem)->beginVideoPCMStream(s->aOutRate, s->aOutChannels))
+        return false;
+    s->audioStreamStarted = true;
+    g_audioOwner = s;
+    return true;
+}
+
+//-----------------------------------------------------------------------------
 // Audio-source helpers (Task 14)
 //-----------------------------------------------------------------------------
 
@@ -325,7 +375,7 @@ static bool tryOpenAudio(VideoSession* s, std::string_view path, bool sidecar)
         return false;
     }
 
-    if (!snd->beginVideoPCMStream(s->aOutRate, s->aOutChannels)) {
+    if (!acquireVideoAudio(s, true)) {
         swr_free(&s->swr);
         avcodec_free_context(&s->aCodec);
         s->aCodec = nullptr;
@@ -335,7 +385,6 @@ static bool tryOpenAudio(VideoSession* s, std::string_view path, bool sidecar)
     }
 
     std::fprintf(stderr, "[AUDIO_START] ticks=%llu path=%s channel=video-pcm caller=tryOpenAudio\n", static_cast<unsigned long long>(mc2::platform::TicksMilliseconds()), inputPath.c_str());
-    s->audioStreamStarted = true;
     s->sidecarIO = std::move(sidecarIO);
     s->aFrame = av_frame_alloc();
     s->aPkt = av_packet_alloc();
@@ -466,10 +515,7 @@ void video_close(VideoSession* s)
     std::unique_ptr<VideoSession> sessionOwner(s);
     if (!s) return;
     graphics::window_checkpoint("video_after");
-    if (s->audioStreamStarted && soundSystem) {
-        reinterpret_cast<SoundSystem*>(soundSystem)->endVideoPCMStream();
-        s->audioStreamStarted = false;
-    }
+    releaseVideoAudio(s);
     if (s->texHandle != 0) {
         gos_DestroyTexture(s->texHandle);
         s->texHandle = 0;
@@ -588,7 +634,14 @@ static int decodeNextVideoFrame(VideoSession* s, VideoDecodeBudget& budget)
 static void bufferAudio(VideoSession* s, VideoDecodeBudget& budget)
 {
     ZoneScopedN("Video.Audio.Fill");
-    if (!s->audioStreamStarted || s->audioEOF || s->audioStallLogged) return;
+    if (s->audioEOF || s->audioStallLogged) return;
+    if (!s->audioStreamStarted) {
+        // The stream was taken before this session presented a frame: claim it back
+        // once nobody holds it, with audio and video both still at zero.
+        if (s->decodedPTS >= 0.0 || !acquireVideoAudio(s, false)) return;
+        rewindAudio(s);
+        VIDEO_LOG("audio stream reclaimed path={}", mc2::fmt::safe(s->fmt->url));
+    }
     auto* snd = reinterpret_cast<SoundSystem*>(soundSystem);
     while (s->audioFramesQueued - snd->videoPCMSamplesConsumed() < s->aOutRate / 2) {
         if (!budget.take()) return;
@@ -624,8 +677,11 @@ static void bufferAudio(VideoSession* s, VideoDecodeBudget& budget)
                     samples[i] = static_cast<int16_t>(samples[i] * gain);
             }
             snd->pushVideoPCMSamples(reinterpret_cast<int16_t*>(pcm), frames);
-            if (frames > 0 && s->audioFramesQueued == 0)
+            if (frames > 0 && s->audioFramesQueued == 0) {
                 startup_phase("first_audio_queued");
+                VIDEO_LOG("audio samples submitted: path={} frames={:d} rate={:d} ch={:d}", mc2::fmt::safe(s->aFmt->url),
+                          mc2::fmt::as_i32(frames), mc2::fmt::as_i32(s->aOutRate), mc2::fmt::as_i32(s->aOutChannels));
+            }
             s->audioFramesQueued += frames;
             if (draining && frames == 0) { s->audioEOF = true; return; }
             continue;
@@ -875,31 +931,24 @@ void video_stop(VideoSession* s)
 {
     if (!s) return;
     s->eof = true;
-    // End the audio stream if we started one. Texture is retained
+    // End the audio stream if this session holds it. Texture is retained
     // until video_close (destructor) so a render() after stop still
     // shows the last frame harmlessly.
-    if (s->audioStreamStarted && soundSystem) {
-        reinterpret_cast<SoundSystem*>(soundSystem)->endVideoPCMStream();
-        s->audioStreamStarted = false;
-    }
+    releaseVideoAudio(s);
+    VIDEO_LOG("stop path={}", mc2::fmt::safe(s->fmt->url));
 }
 
 void video_restart(VideoSession* s)
 {
     if (!s) return;
+    VIDEO_LOG("restart path={}", mc2::fmt::safe(s->fmt->url));
     if (s->fmt) {
         av_seek_frame(s->fmt, -1, 0, AVSEEK_FLAG_BACKWARD);
     }
     if (s->vCodec) avcodec_flush_buffers(s->vCodec);
-    if (s->aFmt) av_seek_frame(s->aFmt, -1, 0, AVSEEK_FLAG_BACKWARD);
-    if (s->aCodec) avcodec_flush_buffers(s->aCodec);
-    if (s->swr) { swr_close(s->swr); swr_init(s->swr); }
+    rewindAudio(s);
     s->decodedPTS = -1.0;
     s->nextSyncTrace = 0.0;
-    s->audioFramesQueued = 0;
-    s->audioOrigin = 0.0;
-    s->audioTailWall = -1.0;
-    s->audioEOF = s->audioFlushing = false;
     s->eof = false;
     s->paused = false;
     s->frameReady = false;
@@ -909,15 +958,9 @@ void video_restart(VideoSession* s)
     s->loggedDegenerateRect = false;
     s->loggedVideoDecodeError = false;
     s->clockStart = nowSeconds();
-    // Re-arm audio push: end the existing stream (if any) and start
-    // a fresh one to reset the consumed-frame counter.
-    if (s->audioStreamStarted && soundSystem) {
-        reinterpret_cast<SoundSystem*>(soundSystem)->endVideoPCMStream();
-        s->audioStreamStarted = false;
-    }
-    if (s->aCodec && soundSystem &&
-        reinterpret_cast<SoundSystem*>(soundSystem)->beginVideoPCMStream(s->aOutRate, s->aOutChannels)) {
-        s->audioStreamStarted = true;
+    // A fresh stream resets the consumed-frame counter the audio clock reads.
+    releaseVideoAudio(s);
+    if (s->aCodec && acquireVideoAudio(s, true)) {
         std::fprintf(stderr, "[AUDIO_START] ticks=%llu path=%s channel=video-pcm caller=video_restart\n", static_cast<unsigned long long>(mc2::platform::TicksMilliseconds()), s->aFmt->url);
     }
 }

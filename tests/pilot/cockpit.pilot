@@ -1,0 +1,39 @@
+# Stage 3: possess, frame-cost windows at one spot (chase, cockpit, tactical while possessed), then a cockpit clip: fire, walk, twist.
+wait 330
+keydown F8
+wait 2
+keyup F8
+wait 20
+move 400 300
+wait 5
+move 400 222
+wait 300
+keydown F7
+wait 2
+keyup F7
+wait 300
+keydown F7
+wait 2
+keyup F7
+wait 300
+keydown F7
+wait 2
+keyup F7
+wait 20
+keydown F7
+wait 2
+keyup F7
+wait 20
+keydown N
+wait 30
+keyup N
+keydown W
+wait 100
+keyup W
+keydown Q
+wait 50
+keyup Q
+keydown E
+wait 120
+keyup E
+wait 60

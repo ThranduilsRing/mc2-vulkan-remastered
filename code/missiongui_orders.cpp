@@ -8,6 +8,8 @@
 #include "camera_elevation.h"
 #include "sim_speed.h"
 #include "Gates/gate.h"
+#include "Gates/render_options.h"   // CursorSize scales the move marker
+#include "order_feedback.h"
 #include "called_shot_floor.h"
 #include "game_rules.h"
 #include <algorithm>
@@ -1222,20 +1224,30 @@ void MissionInterfaceManager::doMove(const glm::vec3& pos)
 	handleOrders(tacOrder);
 	
 	soundSystem->playDigitalSample(BUTTON5);
-	// Reuse the stock spinning waypoint art for ordinary move-click feedback.
+	showMoveOrderFeedback(pos);
+
+	controlGui.setDefaultSpeed();
+}
+
+// Feedback at the point of a move order: the stock waypoint art for 2 s. The walk arrow is the stock size; the run marker
+// (the arrow with a bar on top) is stock size x the player's CursorSize scale.
+void MissionInterfaceManager::showMoveOrderFeedback (const glm::vec3& pos)
+{
 	if (!moveOrderMarker) {
 		auto* type = appearanceTypeList->getAppearance(BLDG_TYPE << 24,
 			controlGui.getWalk() ? "WalkWayPoint" : "RunWayPoint");
 		moveOrderMarker = std::make_unique<BldgAppearance>();
 		moveOrderMarker->init(type);
 		moveOrderMarker->setIsHudElement();
+		moveOrderMarkerBarArt = !controlGui.getWalk();
 	}
 	moveOrderMarker->setObjectParameters(pos, moveOrderMarker->rotation, false, 0, 0);
+	const float scale = mc2::feedback::waypointMarkerScale(moveOrderMarkerBarArt, mc2::options::current().cursorSize);
+	if (moveOrderMarkerBarArt)
+		moveOrderMarker->scale(scale);
 	moveOrderMarkerUntil = mc2::render_view::clock().scenarioTime + 2.0f;
 	if (mc2_diag::tagRequested("MOVE_MARKER"))
-		mc2::fmt::print_out("[MOVE_MARKER] order pos={},{},{} until={}\n", pos.x, pos.y, pos.z, moveOrderMarkerUntil);
-
-	controlGui.setDefaultSpeed();
+		mc2::fmt::print_out("[MOVE_MARKER] order pos={},{},{} until={} scale={:.2f} barArt={}\n", pos.x, pos.y, pos.z, moveOrderMarkerUntil, scale, moveOrderMarkerBarArt);
 }
 
 bool MissionInterfaceManager::makePatrolPath()

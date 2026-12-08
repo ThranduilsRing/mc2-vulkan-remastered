@@ -9,6 +9,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts"))
 
+import console_child  # noqa: E402
 import release_incremental as inc  # noqa: E402
 
 
@@ -30,7 +31,7 @@ def test_lane_keeps_previous_content_swaps_the_build_and_drops_trees_and_generat
         "data/model_overrides/models.json": b"{}", "data/model_overrides/tree/tree.glb": b"glb",
         "INSTALL.txt": b"old guide", "paks/loose.mc2pak": b"old pak", "paks/sound.mc2pak": b"sound"})
     make_zip(prior / "mc2-campaigns-pt1.zip", {"mods/c/mod.json": b"{}", "mods/.release-campaigns.json": b"{}"})
-    inc.cmd_lane(type("A", (), {"prior": prior, "engine": engine, "lane": tmp_path / "lane", "camp": tmp_path / "camp"}))
+    inc.cmd_lane(type("A", (), {"prior": prior, "engine": engine, "lane": tmp_path / "lane", "camp": tmp_path / "camp", "prior_commit": "HEAD"}))
     lane = tmp_path / "lane"
     assert (lane / "mc2.exe").read_bytes() == b"new"
     assert (lane / "crashpad_handler.exe").read_bytes() == b"new-crash"
@@ -138,6 +139,49 @@ def test_the_verifier_demands_the_sand_layer_with_its_sha_when_the_engine_uses_i
     assert not [p for p in release.verify_tree(tmp_path) if "sand layer" in p]
 
 
+def test_the_interface_remaster_sets_are_pinned_staged_sha_checked_and_verified(tmp_path):
+    import hashlib
+    import release_packer as packer
+    import test_release_zip_install as release
+    loading, menu = packer.ui_remaster_pins(("loading",)), packer.ui_remaster_pins(("menu",))
+    assert len(loading) == 105 and all(rel.startswith("data/art/mcl_load") for rel in loading)
+    frames = ["data/art/mcl_splashscreen_frame_1.tga", "data/art/mcl_splashscreen_frame_2.tga"]
+    assert [rel for rel in sorted(menu) if "/x4/" not in rel] == frames
+    # The 4x main-menu widget set: exactly one pinned x4 file per widget of every manifest sheet that lists "hires": 4 (an incomplete set
+    # makes the engine fall back to the 1x widgets for the whole sheet), and basenames are unique because the input folder is flat.
+    import json
+    manifest = json.loads((Path(__file__).resolve().parents[2] / "data/art/ui/manifest.json").read_text(encoding="utf-8"))["sheets"]
+    want = {f"data/art/ui/{key}/x4/{name}.png" for key, sheet in manifest.items() if sheet.get("hires") == 4 for name in sheet["widgets"]}
+    assert want and {rel for rel in menu if "/x4/" in rel} == want
+    assert len({Path(rel).name for rel in menu}) == len(menu)
+    pins = packer.ui_remaster_pins()
+    assert len(pins) == 105 + len(menu) and not set(loading) & set(menu)
+    data = {rel: rel.encode() for rel in list(pins)[:2]}
+    small = {rel: hashlib.sha256(b).hexdigest() for rel, b in data.items()}
+    src, stage = tmp_path / "src", tmp_path / "stage"
+    src.mkdir()
+    for rel, b in data.items():
+        (src / Path(rel).name).write_bytes(b)
+    assert packer.stage_ui_remaster(stage, src, small) == 2
+    assert (stage / "gamedata" / next(iter(data))).read_bytes() == next(iter(data.values()))
+    (src / Path(next(iter(data))).name).write_bytes(b"other")
+    for bad, text in ((None, "not the accepted"),):
+        try:
+            packer.stage_ui_remaster(tmp_path / "stage2", src, small)
+            raise AssertionError("a changed remaster file must fail the cut")
+        except SystemExit as exc:
+            assert text in str(exc)
+    (src / Path(next(iter(data))).name).unlink()
+    try:
+        packer.stage_ui_remaster(tmp_path / "stage3", src, small)
+        raise AssertionError("a missing remaster file must fail the cut")
+    except SystemExit as exc:
+        assert "does not exist" in str(exc)
+    (tmp_path / "empty-install").mkdir()
+    problems = release.verify_tree(tmp_path / "empty-install")
+    assert any(f"remaster art missing ({len(pins)} files" in p for p in problems)
+
+
 def hashlib_sha(data: bytes) -> str:
     import hashlib
     return hashlib.sha256(data).hexdigest()
@@ -167,3 +211,40 @@ def test_pinned_sums_report_drift_and_ignore_unpinned_names(tmp_path):
     assert inc.check_expected_sums(out, pin) == ["mc2-campaigns-pt1.zip: pinned dd44, cut cc33"]
     pin.write_text("aa11 *mc2-base-pt1.zip\n")
     assert inc.check_expected_sums(out, pin) == []
+
+
+def test_repo_data_changed_since_the_previous_release_is_overlaid_unchanged_is_not_deleted_is_removed(tmp_path):
+    import subprocess
+    repo, lane = tmp_path / "repo", tmp_path / "lane"
+
+    def git(*args):
+        return console_child.run_console(subprocess.check_output,
+            ["git", "-C", str(repo), "-c", "user.name=t", "-c", "user.email=t@t", *args])
+
+    (repo / "data/ui").mkdir(parents=True)
+    for name, text in (("changed.fit", "old"), ("same.fit", "same"), ("gone.fit", "gone")):
+        (repo / "data/ui" / name).write_text(text)
+    git("init", "-q")
+    git("add", "-A")
+    git("commit", "-q", "-m", "prior")
+    prior = git("rev-parse", "HEAD").decode("ascii").strip()
+    (repo / "data/ui/changed.fit").write_text("new")
+    (repo / "data/ui/added.fit").write_text("added")
+    (repo / "data/ui/gone.fit").unlink()
+    git("add", "-A")
+    git("commit", "-q", "-m", "release")
+    (lane / "data/ui").mkdir(parents=True)
+    for name, text in (("changed.fit", "old"), ("same.fit", "prior-copy"), ("gone.fit", "gone")):
+        (lane / "data/ui" / name).write_text(text)
+    changed, deleted = inc.repo_data_changes(repo, prior)
+    assert changed == ["data/ui/added.fit", "data/ui/changed.fit"] and deleted == ["data/ui/gone.fit"]
+    inc.overlay_repo_data(lane, repo, changed, deleted)
+    assert (lane / "data/ui/changed.fit").read_text() == "new" and (lane / "data/ui/added.fit").read_text() == "added"
+    assert (lane / "data/ui/same.fit").read_text() == "prior-copy"
+    assert not (lane / "data/ui/gone.fit").exists()
+
+
+def test_an_overlaid_file_missing_from_the_worktree_fails_the_cut(tmp_path):
+    import pytest
+    with pytest.raises(SystemExit):
+        inc.overlay_repo_data(tmp_path / "lane", tmp_path / "repo", ["data/x.fit"], [])

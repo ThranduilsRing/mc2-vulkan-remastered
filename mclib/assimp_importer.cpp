@@ -165,8 +165,8 @@ static inline void applyYaw(float& X, float& Z) {
 	X = x;
 	Z = z;
 }
-static inline void axisMap(const aiVector3D& v, float& X, float& Y, float& Z) {
-	switch (s_gltfAxis()) {
+static inline void axisMap(const aiVector3D& v, float& X, float& Y, float& Z, int axis) {
+	switch (axis) {
 	default:
 	case 0: X=-v.x; Y=-v.y; Z= v.z; break;  // -x,-y,z
 	case 1: X=-v.x; Y= v.z; Z= v.y; break;  // -x,z,y (original 'on-side')
@@ -175,13 +175,13 @@ static inline void axisMap(const aiVector3D& v, float& X, float& Y, float& Z) {
 	}
 	applyYaw(X, Z);
 }
-inline glm::vec3 toMC2Pos(const aiVector3D& v) {
-	glm::vec3 p; float X,Y,Z; axisMap(v,X,Y,Z);
+inline glm::vec3 toMC2Pos(const aiVector3D& v, int axis = s_gltfAxis()) {
+	glm::vec3 p; float X,Y,Z; axisMap(v,X,Y,Z,axis);
 	p.x = X; p.y = Y + s_gltfYoff(); p.z = Z;
 	return p;
 }
-inline glm::vec3 toMC2Vec(const aiVector3D& v) {
-	glm::vec3 n; float X,Y,Z; axisMap(v,X,Y,Z);
+inline glm::vec3 toMC2Vec(const aiVector3D& v, int axis = s_gltfAxis()) {
+	glm::vec3 n; float X,Y,Z; axisMap(v,X,Y,Z,axis);
 	n.x = X; n.y = Y; n.z = Z;   // normals: no translation
 	return n;
 }
@@ -503,7 +503,8 @@ std::vector<DWORD> windowCellIds(const aiMesh& mesh) {
 long ImportShapeFromMesh(const aiScene* scene, unsigned meshIdx,
                          mc2::content::Node& outShape, TG_TypeMultiShape* outMulti,
                          SkelBake* bake = nullptr, bool authoredColors = false,
-                         const aiNode* instanceNode = nullptr, const aiMatrix4x4* instanceWorld = nullptr) {
+                         const aiNode* instanceNode = nullptr, const aiMatrix4x4* instanceWorld = nullptr,
+                         int axis = s_gltfAxis()) {
 	const aiMesh* mesh = scene->mMeshes[meshIdx];
 	if (mesh->mNumVertices == 0 || mesh->mNumFaces == 0) {
 		// Empty mesh — leave shape inited but do not populate. Engine treats
@@ -564,13 +565,13 @@ long ImportShapeFromMesh(const aiScene* scene, unsigned meshIdx,
 		aiVector3D pos, scale;
 		aiQuaternion rot;
 		meshNode->mTransformation.Decompose(scale, rot, pos);
-		center = toMC2Pos(pos);
+		center = toMC2Pos(pos, axis);
 	}
 	const bool keepPivot = instanceWorld &&
 		(S_strnicmp(nodeNm, "SpotLight_", 10) == 0 || S_strnicmp(nodeNm, "LitWin", 6) == 0
 		 || (meshNode && meshNode->mMetaData && meshNode->mMetaData->HasKey("mc2_pivot_tg_wu")));
 	if (keepPivot) {
-		center = toMC2Pos(aiVector3D(instanceWorld->a4, instanceWorld->b4, instanceWorld->c4));
+		center = toMC2Pos(aiVector3D(instanceWorld->a4, instanceWorld->b4, instanceWorld->c4), axis);
 		// Material splits below an animated source follow the same stock track.
 		if (!(meshNode && meshNode->mParent && meshNode->mParent->mMetaData
 		      && meshNode->mParent->mMetaData->HasKey("mc2_anim_node")))
@@ -606,11 +607,11 @@ long ImportShapeFromMesh(const aiScene* scene, unsigned meshIdx,
 			nWorld.Normalize();
 			verts[v].normal = toMC2Vec(nWorld);
 		} else if (instanceWorld) {
-			verts[v].position = toMC2Pos((*instanceWorld) * mesh->mVertices[v]);
+			verts[v].position = toMC2Pos((*instanceWorld) * mesh->mVertices[v], axis);
 			if (keepPivot) verts[v].position -= center;
 			aiVector3D n = normalXform * mesh->mNormals[v];
 			n.Normalize();
-			verts[v].normal = toMC2Vec(n);
+			verts[v].normal = toMC2Vec(n, axis);
 		} else {
 			verts[v].position  = toMC2Pos(mesh->mVertices[v]);
 			verts[v].normal    = toMC2Vec(mesh->mNormals[v]);
@@ -705,7 +706,7 @@ long ImportShapeFromMesh(const aiScene* scene, unsigned meshIdx,
 		aiMatrix4x4 parentWorld;
 		for (const aiNode* ancestor = meshNode->mParent; ancestor; ancestor = ancestor->mParent)
 			parentWorld = ancestor->mTransformation * parentWorld;
-		outShape.relativeCenter -= toMC2Pos(aiVector3D(parentWorld.a4, parentWorld.b4, parentWorld.c4));
+		outShape.relativeCenter -= toMC2Pos(aiVector3D(parentWorld.a4, parentWorld.b4, parentWorld.c4), axis);
 	}
 	outShape.vertices = std::move(verts); outShape.triangles = std::move(tris);
 	return 0;
@@ -2196,13 +2197,14 @@ static void CollectContentSockets(const aiNode* node, mc2::content::Asset& asset
 }
 
 long ImportGeometryFromFile(mc2::czstring path, TG_TypeMultiShape* out, bool autoGround, bool authoredColors,
-                            bool bakeNodeTransforms) {
+                            bool bakeNodeTransforms, bool positiveYUp) {
 	if (!path || !out) return -1;
+	const int axis = positiveYUp ? 2 : s_gltfAxis();
 	// Every .glb checks the native cook cache before any parse (S1). Only unskinned, self-contained
 	// GLBs ever store under this key (see the staticParameters assignment after the parse), so a hit
 	// is always a valid unskinned IR; skinned GLBs and external-buffer GLBs never hit.
 	const bool staticGlb = std::string_view(path).ends_with(".glb");
-	const std::string staticParameters = std::to_string(s_gltfAxis()) + ":" + ContentFloatKey(s_gltfYoff()) + ":" +
+	const std::string staticParameters = std::to_string(axis) + ":" + ContentFloatKey(s_gltfYoff()) + ":" +
 		ContentFloatKey(s_gltfYawDeg()) + ":" + std::to_string(authoredColors) +
 		(bakeNodeTransforms ? ":static-glb/5-pane-cells" : ":flat-glb/1");
 	if (staticGlb) {
@@ -2346,7 +2348,7 @@ long ImportGeometryFromFile(mc2::czstring path, TG_TypeMultiShape* out, bool aut
 
 	mc2::content::Asset asset;
 	asset.ground = autoGround ? 2 : 0;
-    asset.parameters = std::to_string(s_gltfAxis()) + ":" + ContentFloatKey(s_gltfYoff()) + ":" +
+    asset.parameters = std::to_string(axis) + ":" + ContentFloatKey(s_gltfYoff()) + ":" +
         ContentFloatKey(s_gltfYawDeg()) + ":" + std::to_string(authoredColors) + ":" + std::to_string(bakeNodeTransforms) +
         ":" + bake.forcedClip + ":" + std::to_string(bake.forcedFrame) + ":" + ContentFloatKey(bake.scale);
     if (bakeNodeTransforms) asset.parameters += ":nested-pivots/1:windows/3-pane-cells";
@@ -2419,15 +2421,15 @@ long ImportGeometryFromFile(mc2::czstring path, TG_TypeMultiShape* out, bool aut
 		if (meshIdx == ~0u) {
 			auto& helper = asset.nodes[i];
 			helper.name = node->mName.C_Str(); helper.parent = "None"; helper.helper = true;
-			helper.center = helper.relativeCenter = toMC2Pos(aiVector3D(world.a4, world.b4, world.c4));
+			helper.center = helper.relativeCenter = toMC2Pos(aiVector3D(world.a4, world.b4, world.c4), axis);
 			if (node->mParent && node->mParent->mMetaData && node->mParent->mMetaData->HasKey("mc2_anim_node")) {
 				helper.parent = node->mParent->mName.C_Str();
-				helper.relativeCenter = toMC2Pos(aiVector3D(node->mTransformation.a4, node->mTransformation.b4, node->mTransformation.c4));
+				helper.relativeCenter = toMC2Pos(aiVector3D(node->mTransformation.a4, node->mTransformation.b4, node->mTransformation.c4), axis);
 			}
 			continue;
 		}
 		long r = ImportShapeFromMesh(scene, meshIdx, asset.nodes[i], nullptr, nullptr,
-		                             authoredColors, node, &world);
+		                             authoredColors, node, &world, axis);
 		if (r != 0) {
 			return r;
 		}

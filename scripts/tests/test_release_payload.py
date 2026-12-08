@@ -2,12 +2,77 @@
 from pathlib import Path
 import hashlib
 import re
+import subprocess
 import sys
 import zipfile
+from contextlib import contextmanager
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import test_release_zip_install as release
+
+
+@pytest.mark.parametrize(("descendant", "changed", "accepted"), [
+    (True, b"scripts/test_release_zip_install.py\0scripts/tests/test_release_payload.py\0", True),
+    (False, b"scripts/test_release_zip_install.py\0", False),
+    (True, b"scripts/release_incremental.py\0", False),
+    (True, b"scripts/run-mc2-linux.sh\0", False),
+    (True, b"tests/unit/test_game_rules.cpp\0", False),
+    (True, b"scripts/tests/test_payload.py\0data/prefs.cfg\0", False),
+    (True, b"shaders/vulkan/water.frag\0scripts/tests/test_water.py\0", False),
+])
+def test_binary_head_exception_only_allows_descendant_verifier_edits(
+    monkeypatch, descendant, changed, accepted
+):
+    sha, head = "a" * 12, "b" * 40
+    monkeypatch.setattr(release.exe_fingerprint, "extract",
+                        lambda exe: {"present": True, "dirty": False, "sha": sha})
+    calls = []
+
+    def git_output(launch, argv, **kwargs):
+        calls.append(argv)
+        if argv == ["git", "rev-parse", "HEAD"]:
+            return head
+        if argv == ["git", "merge-base", "--is-ancestor", sha, head]:
+            if not descendant:
+                raise subprocess.CalledProcessError(1, argv)
+            return b""
+        assert argv == ["git", "diff", "--no-renames", "--name-only", "-z", sha, head, "--"]
+        return changed
+
+    monkeypatch.setattr(release.console_child, "run_console", git_output)
+    assert (release.verify_binary_head(Path("mc2.exe")) is None) == accepted
+    assert len(calls) == (3 if descendant else 2)
+
+
+def test_first_launch_stays_at_the_menu(tmp_path, monkeypatch):
+    from smoke_lib import host_lease, nofocus
+
+    @contextmanager
+    def spawn(command, *, env, stdout, **kwargs):
+        assert command == [str(tmp_path / "mc2.exe")]
+        assert not {"MC2_BOOT_TO_BAY", "MC2_BOOT_TO_MISSION", "MC2_SMOKE_MODE"} & env.keys()
+        stdout.write(f"[BUILD_FINGERPRINT v1]\n{release.MENU_READY}\n")
+        (tmp_path / "options.cfg").write_bytes(b"UseNonWeaponEffects= TRUE\n")
+        yield type("Proc", (), {"poll": lambda self: 0})()
+
+    (tmp_path / "hiprefs.cfg").write_bytes(b"UseNonWeaponEffects= FALSE\n")
+    monkeypatch.setattr(host_lease, "ensure_held", lambda stage: None)
+    monkeypatch.setattr(host_lease, "release", lambda: None)
+    monkeypatch.setattr(nofocus, "spawn", spawn)
+    env = dict(MC2_BOOT_TO_BAY="1", MC2_BOOT_TO_MISSION="mc2_01", MC2_SMOKE_MODE="1")
+    assert release.first_launch_menu(tmp_path / "mc2.exe", tmp_path / "launch.log", env) is None
+
+
+@pytest.mark.parametrize("menu_rc,lite_rc", [(1, 0), (0, 3)])
+def test_stock_lite_reports_its_own_exit_code(tmp_path, monkeypatch, capsys, menu_rc, lite_rc):
+    _, args = _base_only_world(tmp_path, monkeypatch)
+    codes = {"--via-menu": menu_rc, "--lite": lite_rc}
+    monkeypatch.setattr(release, "run_smoke", lambda exe, out, mode, duration, **kw: codes[mode])
+    assert release.run_stock_smokes(tmp_path / "mc2.exe", tmp_path, args, bundled_campaigns=False) == (menu_rc or lite_rc)
+    log = capsys.readouterr().out
+    assert f"--via-menu smoke exited {menu_rc}" in log
+    assert f"--lite smoke exited {lite_rc}" in log
 
 
 def test_first_launch_requires_ready_menu_and_normalized_factory_prefs(tmp_path):
@@ -92,7 +157,7 @@ def test_install_guide_lists_split_archives_and_counts_overlays_once(tmp_path):
     text = guide.read_text(encoding='utf-8')
     assert 'all 2 base zips (required), any campaign zips you want (optional)' in text
     assert 'mc2-base-pt2.zip' in text
-    assert '0.1 GB installed' in text
+    assert '0.1 GB extracted' in text
     assert '@ZIP_LIST@' not in text
 
 
@@ -199,6 +264,7 @@ def test_release_requires_baked_shaders(tmp_path, monkeypatch):
     (tmp_path / "shaders/test.vert").touch()
     (tmp_path / "shaders/test.frag").touch()
     monkeypatch.setattr(release.release_packer, "engine_uses_sand_layer", lambda: False)   # the sand layer check has its own tests
+    monkeypatch.setattr(release.release_packer, "ui_remaster_pins", lambda: {})   # so does the loading-screen remaster
     assert release.verify_tree(tmp_path) == [
         "shaders/vulkan/SPV-MANIFEST.txt missing: the build's shader list is unknown"]
     (tmp_path / "shaders/vulkan").mkdir()
@@ -281,7 +347,8 @@ def test_build_release_cuts_into_a_fresh_dir_and_promotes_after_the_last_guard()
     assert script.index('OUTDIR="$CUT_DIR"') < script.index("release_packer.py\" base")
     guard = script.index("release_asset_guard.py\" \"$archive\"")
     docs_check = script.index("check_release_docs.py\" --zip-dir")
-    assert guard < script.index("release_packer.py\" sums") < docs_check < script.index("promote_release_set \"$CUT_DIR\"")
+    assert guard < script.index("release_packer.py\" sums") < docs_check
+    assert docs_check < script.index("    archive_symbols(engine") < script.index("promote_release_set \"$CUT_DIR\"")
     assert "promote_release_set \"$CUT_DIR\" \"$FINAL_OUTDIR\"" in script
     windows_trap = script.rsplit("trap ", 1)[1].split("\n", 1)[0]   # the last trap: the macOS branch above has its own
     assert "$CUT_DIR" in windows_trap

@@ -23,6 +23,31 @@ inline float floorLift(float clearance, float band) {
         : (band - clearance) * (band - clearance) / (4.0f * band);
 }
 
+// A scripted cinematic goal z was authored against the stock terrain; a focus below the ground it is over would aim the
+// shot into the hillside, so a movie-mode focus never sinks beneath the terrain.
+inline float scriptedFocusZ(float scriptedZ, float groundZ) {
+    return std::max(scriptedZ, groundZ);
+}
+
+// Where the camera looks: the ground focus and the two rotation angles.
+struct ViewPose { float focusX, focusY, pitch, yaw; };
+
+// True when the two poses differ by more than a script re-applying the pose the camera already has (no motion beyond tracking
+// drift, angles to a hundredth of a degree).
+inline bool movesView(const ViewPose& a, const ViewPose& b) {
+    return std::fabs(a.focusX - b.focusX) > 1.0f || std::fabs(a.focusY - b.focusY) > 1.0f
+        || std::fabs(a.pitch - b.pitch) > 0.01f || std::fabs(std::remainder(a.yaw - b.yaw, 360.0f)) > 0.01f;
+}
+
+// A scripted hard-set that changes the view is a cut, and a cut is not a zoom: the altitude ease never runs across it. The shot
+// opens on the altitude it holds (the ease target) with no momentum, so its first frame already has the final framing (stock never
+// eased cameraAltitude). A held shot (the same pose again) keeps the altitude it was given. Returns the altitude to render.
+inline float scriptedAltitude(float scripted, float desired, float& velocity, bool cut) {
+    if (!cut) return scripted;
+    velocity = 0.0f;
+    return desired;
+}
+
 // The far-zoom scale approaches zero; a stalled frame must not fling the camera.
 inline float panStep(float increment, float scale, float dt, float baseFrameLength) {
     return increment / std::max(scale, 0.1f) * std::clamp(dt, 0.0f, 0.05f) / baseFrameLength;

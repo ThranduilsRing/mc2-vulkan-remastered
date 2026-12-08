@@ -46,12 +46,14 @@ def inspect(path: Path) -> dict:
         raise ValueError("missing replay simulation-code fingerprint")
     commands = [line for line in lines[1:] if line.startswith("C ")]
     hashes = [line for line in lines[1:] if line.startswith("H ")]
+    pilot_rows = [line for line in lines[1:] if line.startswith("P ")]
     if not hashes or lines[-1] != f"E {len(commands)} {len(hashes)}":
         raise ValueError("incomplete replay recording")
     ticks = [int(line.split()[1]) for line in hashes]
     if ticks != list(range(ticks[0], ticks[0] + len(ticks))):
         raise ValueError("missing replay tick")
-    return {"commands": len(commands), "checkpoints": len(hashes), "first_tick": ticks[0], "last_tick": ticks[-1]}
+    return {"commands": len(commands), "checkpoints": len(hashes), "first_tick": ticks[0], "last_tick": ticks[-1],
+            "pilot_rows": len(pilot_rows)}
 
 
 def validate_commands(script: str) -> None:
@@ -81,6 +83,10 @@ def run(args, label: str, extra: dict[str, str], expect: str) -> dict:
     executable = args.install / ("mc2.exe" if sys.platform == "win32" else "mc2")
     command = [sys.executable, str(ROOT / "scripts/run_smoke.py"), "--exe", str(executable),
                "--mission", args.mission, "--duration", str(args.duration), "--keep-logs"]
+    if sim_speed := getattr(args, "sim_speed", None):
+        command += ["--sim-speed", str(sim_speed)]
+    if args.duration > 30:
+        command.append("--sim-determinism")   # the harness's 60 s window for long determinism pairs
     result = subprocess.run(command, cwd=ROOT, env=env, capture_output=True, text=True,
                             errors="replace", **console_child.child_kwargs(redirected=True))
     (output / "runner.log").write_text(result.stdout + result.stderr, encoding="utf-8")
@@ -114,6 +120,8 @@ def main() -> int:
     parser.add_argument("--duration", type=int, default=30)
     parser.add_argument("--out", type=Path)
     parser.add_argument("--commands", type=Path, help="existing UI command channel script for the recording")
+    parser.add_argument("--sim-speed", type=int, choices=(1, 2, 3, 4), help="MC2_SIM_SPEED: N sim ticks per drawn frame (fits long recordings in the smoke window)")
+    parser.add_argument("--pilot-script", type=Path, help="MC2_INPUT_SCRIPT of a pilot-mode session to record (keys and mouse are journaled per tick; playback uses no input)")
     args = parser.parse_args()
     if args.mode == "play" and args.commands:
         parser.error("--commands is only supported when recording")
@@ -127,6 +135,8 @@ def main() -> int:
     args.out = args.out.resolve()
     script_text = (args.commands.read_text(encoding="utf-8") if args.commands else
                    "select all\norder move -4900 -5400\norder attack 706\n")
+    if args.pilot_script and not args.commands:
+        script_text = ""
     if args.mode in ("record", "proof"):
         validate_commands(script_text)
     args.out.mkdir(parents=True, exist_ok=False)
@@ -141,10 +151,13 @@ def main() -> int:
         script.write_text("".join(line.strip() + "\n" for line in script_text.splitlines()
                                   if line.strip() and not line.lstrip().startswith("#")),
                           encoding="utf-8", newline="\n")
-        env["MC2_UI_COMMAND_FILE"] = str(script)
+        if script_text.strip():
+            env["MC2_UI_COMMAND_FILE"] = str(script)
+        if args.pilot_script:
+            env.update({"MC2_PILOT_MODE": "1", "MC2_INPUT_SCRIPT": str(args.pilot_script.resolve())})
         reports.append(run(args, "record", env, "[REPLAY_RECORDED v1]"))
     metadata = inspect(args.replay)
-    if not metadata["commands"]:
+    if not metadata["commands"] and not metadata["pilot_rows"]:
         raise RuntimeError("recording contains no accepted commands")
     if args.mode in ("play", "proof"):
         matrix = [("fps30", {"MC2_FPS_CAP": "30"})]
@@ -153,6 +166,8 @@ def main() -> int:
                        ("camera_far", {"MC2_FPS_CAP": "144", "MC2_CAMERA_PARK": "0,0,135,60,3000@1"}),
                        ("presentation_off", {"MC2_FPS_CAP": "144", "MC2_PRESENTATION_DISABLED": "1"})]
         for label, env in matrix:
+            if args.pilot_script:
+                env = {**env, "MC2_PILOT_MODE": "1"}
             reports.append(run(args, label, {"MC2_COMMAND_REPLAY_PLAY": str(args.replay), **env}, "[REPLAY_COMPLETE v1]"))
     (args.out / "proof.json").write_text(json.dumps({"replay": str(args.replay), "fingerprint": args.content,
         **metadata, "runs": reports}, indent=2), encoding="utf-8")

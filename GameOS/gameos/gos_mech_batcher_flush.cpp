@@ -11,6 +11,10 @@
 #include "mech_run_cache.h"
 #include "gos_profiler.h"
 #include "vk_render_infra.h"
+#include "vulkan_context.h"
+#include "vk_texture_residency.h"
+#include "../../RenderCore/TextureService.h"
+#include "utils/mc2log.h"
 #include "mover_hidden_keys.h"
 
 // ---------------------------------------------------------------------------
@@ -486,6 +490,14 @@ void gpuMechPrewarmTextureSlot(uint32_t slot) {
     if (const DWORD handle = mc2::textures::sourceId(slot)) gos_GetMaterialTextureId(handle);
 }
 
+// FIRST-USE-MECH-TEXTURE: the material id once its GPU image is published, 0 while the residency is still pending
+// (a texture first requested this frame is decoding/uploading; its slot descriptor is written at the next frame begin).
+static uint64_t mechTextureResident(uint64_t id) {
+    if (!RenderCore::isUiTextureId(id)) return 0;
+    const auto handle = RenderCore::uiTextureHandle(id);
+    return mc2vk::getOrCreateEngineVulkanContext().textures().ready(handle) ? id : 0;
+}
+
 // One run per draw call, with the LIVE slot-0 paint texture (and the per-type AO / normal maps) resolved this frame.
 void MechFlushFrame::collectRuns() {
     static MechRunCache<DrawCall> cache;
@@ -495,7 +507,7 @@ void MechFlushFrame::collectRuns() {
         const uint64_t inputs = (static_cast<uint64_t>(s_vkMechGeomGen) << 1) | (mc2::textures::ready() ? 1u : 0u);
         changed = cache.update(std::span<const DrawCall>(drawCalls), inputs, [](uint32_t slot) {
             const DWORD handle = slot != UINT32_MAX && mc2::textures::ready() ? mc2::textures::sourceId(slot) : 0u;
-            return gos_GetMaterialTextureId(handle);
+            return mechTextureResident(gos_GetMaterialTextureId(handle));
         });
     }
     if (!changed && !s_vkMechRunSnapshot.empty()) {
@@ -517,6 +529,16 @@ void MechFlushFrame::collectRuns() {
         run.instanceCount = dc.instanceCount;
         run.materialFlags = dc.materialFlags;
         run.slot0Tex      = cache.texture(dc.texHandle);
+        // FIRST-USE-MECH-TEXTURE: never a black silhouette while the paint texture uploads; the cache re-resolves every frame.
+        const auto drawn = mechRunInstances(run.slot0Tex, dc.texHandle, run.instanceCount);
+        if (drawn != run.instanceCount) {
+            static std::vector<uint32_t> reported;
+            if (mc2_diag::tagRequested("MECH_TEXTURE") && std::find(reported.begin(), reported.end(), dc.texHandle) == reported.end()) {
+                reported.push_back(dc.texHandle);
+                MC2_LOG(Render, Warn, "[MECH_TEXTURE v1] paint texture of asset {:d} is not on the GPU yet; the mech is drawn once its upload completes", mc2::fmt::as_u32(dc.texHandle));
+            }
+            run.instanceCount = drawn;
+        }
         // VK-PARITY-MECH-1: per-type AO / normal maps.
         run.aoTex = dc.aoTexHandle && dc.aoTexHandle != UINT32_MAX && mc2::textures::ready() ? cache.texture(dc.aoTexHandle) : 0u;
         run.normalTex = dc.normalTexHandle && dc.normalTexHandle != UINT32_MAX && mc2::textures::ready() ? cache.texture(dc.normalTexHandle) : 0u;

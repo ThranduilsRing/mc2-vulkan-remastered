@@ -1,0 +1,6 @@
+select name BUSHWACKER
+setarmor player 4 0.3
+setarmor player 7 0.55
+setarmor player 8 0.1
+setarmor player 10 0.45
+setarmor player 0 0.7

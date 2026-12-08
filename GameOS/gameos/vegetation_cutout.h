@@ -1,8 +1,10 @@
 #pragma once
 #include <algorithm>
 #include <cmath>
+#include <cctype>
 #include <cstdint>
 #include <span>
+#include <string_view>
 #include <vector>
 
 namespace mc2::vegetation {
@@ -154,12 +156,155 @@ inline bool isSolidCutout(std::span<const uint8_t> rgba, uint32_t width, uint32_
     return static_cast<float>(core) / static_cast<float>(covered) >= 0.25f;
 }
 
+// BUILDING-GLASS-3: 125 listed textures (the 128x128 survey of every building texture, glass-windows-3); small 8-texel panes fill too.
+// BUILDING-GLASS-2: only art that reads as window panes may fill a narrow (2-3 texel high) slot as glass; other textures keep the
+// plain minSide rule, so truss gaps, wreck holes, louvers and hatches stay cut (owner look safety). Damaged ("dam") variants are
+// deliberately not listed. Sorted base names: lower case, no directory, no extension.
+inline constexpr std::string_view kWindowSlotTextures[] = {
+    "a_2civliving",
+    "a_2civlivingx",
+    "a_2storycivliving",
+    "a_2storycivlivingx",
+    "a_bturretcontrol",
+    "a_bturretcontrolx",
+    "a_centerlobby",
+    "a_centerlobbyx",
+    "a_chemicalplant",
+    "a_chemicalplantx",
+    "a_cityblock2storya",
+    "a_cityblock2storyax",
+    "a_cityblock2storyb",
+    "a_cityblock2storybx",
+    "a_cityblock2storyc",
+    "a_cityblock2storycx",
+    "a_cityblock4storya",
+    "a_cityblock4storyax",
+    "a_cityblock4storyb",
+    "a_cityblock4storybx",
+    "a_cityblock4storyc",
+    "a_cityblock4storycx",
+    "a_cityblock8storya",
+    "a_cityblock8storyax",
+    "a_cityblock8storyb",
+    "a_cityblock8storybx",
+    "a_cityblock8storyc",
+    "a_cityblock8storycx",
+    "a_civstoragea",
+    "a_civstorageax",
+    "a_civstorageb",
+    "a_civstoragebx",
+    "a_civstoragec",
+    "a_civstoragecl1",
+    "a_civstoragecl1x",
+    "a_civstoragecx",
+    "a_d_gatecontroll",
+    "a_d_gatecontrollx",
+    "a_d_hq",
+    "a_d_hqx",
+    "a_d_sensorbase",
+    "a_d_sensorbasex",
+    "a_d_sensorcontroll1",
+    "a_d_sensorcontroll1x",
+    "a_d_spotlightcontrol",
+    "a_d_spotlightcontrolx",
+    "a_d_turretcontrol",
+    "a_d_turretcontrolx",
+    "a_factorya",
+    "a_factoryal1",
+    "a_factoryax",
+    "a_factorymdl1",
+    "a_factorysml1",
+    "a_gantry",
+    "a_gantryx",
+    "a_genericmilitary",
+    "a_genericmilitaryx",
+    "a_grainstorage",
+    "a_grainstoragel1",
+    "a_grainstoragex",
+    "a_hangar",
+    "a_hangarl1",
+    "a_hangarx",
+    "a_heavyindustrial",
+    "a_heavyindustrialx",
+    "a_industrialcomplex",
+    "a_industrialcomplexx",
+    "a_industrialplant",
+    "a_industrialplantx",
+    "a_l_gatecontrol",
+    "a_l_gatecontrolx",
+    "a_l_hq",
+    "a_l_hq_pat",
+    "a_l_hqx",
+    "a_l_spotlightcontrol",
+    "a_l_spotlightcontrolx",
+    "a_lobby",
+    "a_lobbyx",
+    "a_meetinghall",
+    "a_meetinghallx",
+    "a_prisonl1",
+    "a_processingplant",
+    "a_processingplantx",
+    "a_quonset",
+    "a_quonsetclean",
+    "a_quonsetcleanx",
+    "a_quonsetx",
+    "a_repairbay",
+    "a_repairbaya",
+    "a_repairbayax",
+    "a_repairbayb",
+    "a_repairbaybx",
+    "a_s_gatecontrol",
+    "a_s_gatecontrolx",
+    "a_s_gov2l1",
+    "a_s_hq",
+    "a_s_hqx",
+    "a_s_mainl1",
+    "a_s_spotlightcontrol",
+    "a_s_spotlightcontrolx",
+    "a_s_window_strips",
+    "a_s_window_stripsx",
+    "a_shack",
+    "a_shackl1",
+    "a_shackx",
+    "a_singlecivlivingab",
+    "a_singlecivlivingabx",
+    "a_singlecivlivingc",
+    "a_singlecivlivingcx",
+    "a_terminal",
+    "a_terminalx",
+    "a_tinshack",
+    "a_tinshackx",
+    "a_valvestation",
+    "a_valvestationx",
+    "a_vehiclehang",
+    "a_vehiclehangl1",
+    "a_vehiclehangx",
+    "a_wasteprocessor",
+    "a_wasteprocessorx",
+    "a_weaponsfacility",
+    "a_weaponsfacilityl1",
+    "a_weaponsfacilityl1x",
+    "a_weaponsfacilityx",
+    "shackl1",
+};
+inline bool isWindowSlotTexture(std::string_view path) {
+    const size_t slash = path.find_last_of("/\\");
+    if (slash != std::string_view::npos) path.remove_prefix(slash + 1);
+    const size_t dot = path.find_last_of('.');
+    if (dot != std::string_view::npos) path.remove_suffix(path.size() - dot);
+    char buf[64];
+    if (path.empty() || path.size() >= sizeof buf) return false;
+    for (size_t i = 0; i < path.size(); ++i) buf[i] = static_cast<char>(std::tolower(static_cast<unsigned char>(path[i])));
+    const std::string_view key(buf, path.size());
+    return std::binary_search(std::begin(kWindowSlotTextures), std::end(kWindowSlotTextures), key);
+}
+
 // BUILDING-GLASS-1: a window of an alpha-mixed wall is a hole the 0.5 cutout discards, so the sky or the next building
 // shows through it and there is no back face behind it. A hole of the cutout mask that does not reach the content
 // edge (a pane inside solid mass), is roughly rectangular and not tiny is glass: opaque near-black. Holes that touch
 // the silhouette (notches, antenna gaps) and lattice-sized or ragged ones (chain-link diamonds) stay cut.
 // contentW/H: the image's own extent in the top-left of a larger array layer. Returns the texels filled.
-inline size_t fillEnclosedGlassHoles(std::span<uint8_t> rgba, uint32_t width, uint32_t height, uint32_t contentW, uint32_t contentH) {
+inline size_t fillEnclosedGlassHoles(std::span<uint8_t> rgba, uint32_t width, uint32_t height, uint32_t contentW, uint32_t contentH, bool windowSlots = false) {
     contentW = std::min(contentW ? contentW : width, width);
     contentH = std::min(contentH ? contentH : height, height);
     if (rgba.size() != static_cast<size_t>(width) * height * 4 || contentW < 8 || contentH < 8) return 0;
@@ -198,7 +343,9 @@ inline size_t fillEnclosedGlassHoles(std::span<uint8_t> rgba, uint32_t width, ui
         if (clear(contentW - 1, y) && !at(contentW - 1, y)) flood(contentW - 1, y, 1);
     }
     size_t filled = 0;
-    const size_t minArea = std::max<size_t>(24, static_cast<size_t>(contentW) * contentH / 4096);
+    // A listed window texture also has small panes (8 texels: the 8x2 slots of the control tower, 4x2 and 4x3 city-block windows) that the
+    // generic area floor (24+, scaled with the image) would keep see-through; other textures keep that floor.
+    const size_t minArea = windowSlots ? 8 : std::max<size_t>(24, static_cast<size_t>(contentW) * contentH / 4096);
     const uint32_t minSide = std::clamp(std::min(contentW, contentH) / 32u, 4u, 1024u);
     uint32_t id = 2;
     for (uint32_t y = 0; y < contentH; ++y)
@@ -208,7 +355,11 @@ inline size_t fillEnclosedGlassHoles(std::span<uint8_t> rgba, uint32_t width, ui
             const size_t area = flood(x, y, mine);
             const size_t boxArea = static_cast<size_t>(box[2] - box[0] + 1) * (box[3] - box[1] + 1);
             if (area < minArea || area * 10 < boxArea * 8) continue;
-            if (std::min(box[2] - box[0], box[3] - box[1]) + 1 < minSide) continue;   // slits and bars are not panes
+            // Bars and long slits are not panes. With windowSlots (a listed window texture) a short slot (2 texels high at least, at most 8x as long as it is high, the
+            // ribbon windows of the control building and tower) is glass: the enclosed-in-a-wall ring test below still applies.
+            const uint32_t shortSide = std::min(box[2] - box[0], box[3] - box[1]) + 1;
+            const uint32_t longSide = std::max(box[2] - box[0], box[3] - box[1]) + 1;
+            if (shortSide < minSide && (!windowSlots || shortSide < 2 || longSide > 8 * shortSide)) continue;
             // Glass sits in a wall: the ring around the hole must be mostly opaque. An opening in a frame, grating or fence panel
             // (surround mostly clear) is meant to be open and stays cut. Neighbouring windows in a grid may share the ring.
             const int64_t pad = std::clamp<int64_t>((box[2] - box[0] + 1) / 4, 2, 64);

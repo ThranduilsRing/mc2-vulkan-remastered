@@ -35,7 +35,7 @@ Python (not .sh) to match sibling conventions: scripts/ is python-dominated
 Windows file-lock probing, all stdlib here.
 
 NO engine code. NO run_smoke verdict-path involvement by default.
---warm-pipelines explicitly runs the separate rendering cache warmer after lease release. tier1 not required
+--warm-after explicitly runs the separate rendering cache warmer after lease release. tier1 not required
 (scripts-only, zero runtime change).
 """
 
@@ -278,11 +278,27 @@ EDITOR_SUPPORT_TREES = ["tools/terrain_gen"]
 GAME_COOK_TOOLS = ["tools/cook_bc6h_hdri.py", "tools/examples"]
 # Tracked loose vehicle PBR maps (PNG albedo/normal/ORM); mods keep
 # their own art (File::open priority). Walked file-by-file.
-GAME_LOOSE_ART_TREES = ["data/textures/vehicle_pbr", "data/textures/256Overlays"]
+GAME_LOOSE_ART_TREES = ["data/textures/vehicle_pbr", "data/textures/256Overlays", "data/missile_models"]
 
 # Repo-shipped imported structure (TERRAIN-CLIFF-MESH-DRESSING-P0): data/tgl is enumerated
 # file-by-file, not copied wholesale, so these reach an install only through this list.
 # Building/prop replacements ship as mounted content packages (tools/content_pipeline), not here.
+# The owner-accepted cooked tree pack (tree-maker-2 pack-v2). Remastered trees are the default option, but they draw only when the pack
+# is installed, and a plain deploy used to prune it; so the pack ships by default whenever this folder exists.
+DEFAULT_TREE_MAKER_PACK = "G:/mc2-release-inputs/tree-maker-2/pack-v2"
+
+
+def tree_maker_pack_dir(src_root):
+    """The cooked tree pack to ship, or "" for none. MC2_TREE_MAKER_PACK overrides the default folder; the values "0", "off" and "none"
+    ship no pack. The default applies only when its manifest exists and the source tree carries data/tree_maker/mapping.json."""
+    env = os.environ.get("MC2_TREE_MAKER_PACK")
+    if env is not None and env.strip():
+        return "" if env.strip().lower() in ("0", "off", "none") else env
+    if (Path(DEFAULT_TREE_MAKER_PACK) / "manifest.json").is_file() and (Path(src_root) / "data/tree_maker/mapping.json").is_file():
+        return DEFAULT_TREE_MAKER_PACK
+    return ""
+
+
 IMPORTED_STRUCTURE_PAYLOAD = [
     "data/tgl/spotlight.ini",
     "data/tgl/marblecliff.ini",
@@ -1360,6 +1376,7 @@ def check_hardlink_isolation(items, target):
 ASIDE_RECEIPT = ".deploy-asides.json"
 _ASIDE_RE = re.compile(r"\.old-\d+(-\d+)?$")
 _ASIDE_COUNTER = itertools.count(1)
+_ASIDE_LOCK = threading.Lock()
 _ASIDE_TARGET = [None]  # the install this process is deploying into; set once its folder lease is held
 
 
@@ -1391,7 +1408,8 @@ def _write_aside_receipt(target_dir, paths):
 def record_aside(aside, target_dir=None):
     """Remember a held aside in the install's receipt so a later deploy deletes it."""
     root = target_dir or _ASIDE_TARGET[0] or os.path.dirname(aside)
-    _write_aside_receipt(root, _read_aside_receipt(root) + [os.path.abspath(aside)])
+    with _ASIDE_LOCK:
+        _write_aside_receipt(root, _read_aside_receipt(root) + [os.path.abspath(aside)])
 
 
 def sweep_asides(target_dir):
@@ -1429,6 +1447,8 @@ def replace_file(src, dst):
         if not shared:
             raise
         aside = f"{dst}.old-{os.getpid()}-{next(_ASIDE_COUNTER)}"
+        while os.path.lexists(aside):
+            aside = f"{dst}.old-{os.getpid()}-{next(_ASIDE_COUNTER)}"
         try:
             os.replace(dst, aside)
         except OSError as e:
@@ -2023,6 +2043,19 @@ def enumerate_payload(src_root, build_dir, exe_name, pdb_name,
         if require_build and not os.path.isfile(p):
             fail(f"game data payload missing in source: {p}")
         items.append((p, rel, "support"))
+
+    # Optional locally cooked tree art. Keep it out of the stock data and seed.
+    if tree_pack := tree_maker_pack_dir(src_root):
+        pack = Path(tree_pack)
+        manifest = json.loads((pack / "manifest.json").read_text(encoding="utf-8"))
+        assets = {name: row["sha256"] for v in manifest["variants"].values() for name, row in v["files"].items()}
+        assets["models.json"] = manifest["models_sha256"]
+        for name, digest in sorted(assets.items()):
+            if Path(name).name != name or sha256_file(pack / name) != digest:
+                fail(f"tree maker payload hash or path mismatch: {name}")
+            items.append((str(pack / name), f"data/tree_maker/{name}", "support"))
+        items.append((str(pack / "manifest.json"), "data/tree_maker/manifest.json", "support"))
+        items.append((os.path.join(src_root, "data/tree_maker/mapping.json"), "data/tree_maker/mapping.json", "support"))
 
     for path in sorted((Path(src_root) / "data/art").glob("mc2_component_*.tga")):
         items.append((str(path), path.relative_to(src_root).as_posix(), "support"))
@@ -2929,12 +2962,7 @@ def is_v04_game_publish(target, exe_name):
     return same_dir and os.path.basename(str(exe_name)).casefold() in ("mc2", "mc2.exe")
 
 
-# DEPLOY-TARGET-GUARD: deploy ONLY to one of the canonical deploy folders. Each full
-# install is ~5GB; spinning up a per-lane/per-experiment deploy folder (e.g.
-# mc2-<lane>-test) bloats A:/Games/mc2-opengl by tens of GB. Deploy is REFUSED to any
-# target not in this set unless --allow-new-target is passed (deliberate new install /
-# release cut). The folders below are the shared dev deploy targets -- pick a free one
-# (md5-verify after; a sibling may hold the lease).
+# Legacy shared targets accepted without --allow-new-target.
 DEPLOY_ALLOWLIST = {
     "mc2-win64-v0.4",
     "mc2-win64-lane2",
@@ -2947,6 +2975,13 @@ def refuse_golden_target(target):
     if target and any(p.name.casefold() in {"mc2-win64-v0.4c", "mc2-win64-0.4c"}
                       for p in (Path(target), *Path(target).parents, Path(target).resolve(), *Path(target).resolve().parents)):
         fail(f"golden install is never a deploy target: {target}")
+
+
+def require_allowed_target(target, allow_new_target):
+    if not allow_new_target and os.path.basename(os.path.normpath(target)) not in DEPLOY_ALLOWLIST:
+        fail(f"deploy target '{target}' requires --allow-new-target.\n"
+             f"  Lane installs belong under {INSTALL_ROOT}/<branch>.\n"
+             "  Only the orchestrator deploys to owner-test-* installs.")
 
 
 def implicit_target_refusal(src_root, explicit_target):
@@ -3488,7 +3523,7 @@ def main():
                          "instead of enumerating a local build; sha256-verified, no build needed. Pair with --payload-head.")
     ap.add_argument("--payload-head", metavar="SHA", default=None,
                     help="with --from-payload: the candidate head the exe must fingerprint as (default: --source-root HEAD)")
-    ap.add_argument("--warm-pipelines", action="store_true",
+    ap.add_argument("--warm-after", "--warm-pipelines", action="store_true",
                     help="explicitly render missions after deploy to warm this build's Vulkan cache")
     ap.add_argument("--quiet", action="store_true",
                     help="print only verdicts, failures/warnings, artifact paths and the DEPLOY_FINGERPRINT lines; "
@@ -3593,18 +3628,7 @@ def main():
         if refusal:
             fail(refusal)
 
-    # DEPLOY-TARGET-GUARD: force deploys to the canonical deploy folders; never create
-    # or deploy into per-lane ~5GB installs that bloat A:/Games/mc2-opengl.
-    if not args.allow_new_target:
-        base = os.path.basename(os.path.normpath(target))
-        if base not in DEPLOY_ALLOWLIST:
-            fail(f"deploy target '{target}'\n"
-                 f"  basename '{base}' is NOT a canonical deploy folder.\n"
-                 f"  Deploy ONLY to: {sorted(DEPLOY_ALLOWLIST)}\n"
-                 f"  (under A:/Games/mc2-opengl). Each full install is ~5GB -- do NOT spin "
-                 f"up per-lane/per-experiment deploy folders; pick a FREE canonical folder "
-                 f"and md5-verify after.\n"
-                 f"  If you REALLY need a new install (release cut), pass --allow-new-target.")
+    require_allowed_target(target, args.allow_new_target)
 
     bootstrap = args.bootstrap_from
     if bootstrap and not args.allow_new_target:
@@ -3658,10 +3682,12 @@ def main():
             release_folder_lease(target)
 
     if not args.shaders_only:
-        log(f'pipeline cache is now cold for the replaced exe; run: py -3 tools/pipeline_warm.py "{target}"')
-        if args.warm_pipelines:
+        if args.warm_after:
+            log("Pipeline cache: warming with --warm-after.")
             subprocess.run([sys.executable, "-B", os.path.join(src_root, "tools", "pipeline_warm.py"), target],
                            cwd=src_root, check=True, **console_child.child_kwargs(redirected=False))
+        else:
+            log("Pipeline cache: warming skipped (use --warm-after to opt in).")
 
 
 def rebuild_command():
@@ -3885,20 +3911,11 @@ def prepare_seed_delta(items, target, full_verify=False, allow_legacy=False):
         fd, tmp = tempfile.mkstemp(prefix=dst.name + '.private-', dir=dst.parent)
         os.close(fd)
         tmp = Path(tmp)
-        backup = tmp.with_name(tmp.name + '.shared')
         try:
             shutil.copy2(dst, tmp)
-            os.link(dst, backup)
-            try:
-                unlink_for_replace(dst)
-                os.replace(tmp, dst)
-            except OSError:
-                if not dst.exists():
-                    os.rename(backup, dst)
-                raise
+            replace_file(tmp, dst)
         finally:
             unlink_for_replace(tmp)
-            unlink_for_replace(backup)
         return None
 
     # Per-file stat/hash/copy is IO latency bound; four workers (JOBS-sized) overlap it. Distinct files, distinct temps.

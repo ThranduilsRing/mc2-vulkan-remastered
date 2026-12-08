@@ -9,6 +9,7 @@ each slot keeps its warm Ninja tree between lanes.
         # G:/mc2-proofs/stray-diffs first); drops the claim and detaches; retains install/scratch
   py -3 tools/lane_slot.py gc [--hours 72]                         # unclaimed merged/aged installs and slot scratch; archives crashes first
   py -3 tools/lane_slot.py status                                   # shows each claiming lane and its age
+  py -3 tools/lane_slot.py doctor                                   # reports slots with invalid HEAD and their last reflog entry
   py -3 tools/lane_slot.py retire <slot>                            # remove a free, detached, play-merged retiring slot
 
 A slot is free when it exists, is git-clean, is not claimed in the lane registry, and its branch is merged into
@@ -149,6 +150,10 @@ def discard_dirty(path):
     return archive
 
 
+class BrokenSlot(RuntimeError):
+    pass
+
+
 def slot_info(path, claimed):
     info = {"path": path, "exists": os.path.isdir(path), "clean": False, "branch": None, "claimed": norm(path) in claimed, "merged": False}
     if not info["exists"]:
@@ -158,7 +163,7 @@ def slot_info(path, claimed):
         info["exists"] = False   # a directory that is not a worktree (an empty remnant of a retired slot) is not a slot
         return info
     if rc:
-        sys.exit("lane_slot: could not inspect slot status: " + err)
+        raise BrokenSlot(f"{path}: {err}")
     # Only the hook-seeded agent file is ignored. The lane's notes/ count as work: a worktree holding just its state note is
     # a live lane, not a free slot (an exclude in the shared .git/info/exclude hid them in every worktree).
     info["clean"] = status == ""
@@ -305,13 +310,17 @@ def slot_path(arg):
     return arg
 
 
-def known_slots():
-    """Active pool plus surviving/registered retiring worktrees; never used for allocation."""
+def registered_worktrees():
     rc, listing, err = git(MAIN_ROOT, "worktree", "list", "--porcelain")
     if rc:
         sys.exit("lane_slot: cannot list worktrees: " + err)
+    return [line[9:] for line in listing.splitlines() if line.startswith("worktree ")]
+
+
+def known_slots():
+    """Active pool plus surviving/registered retiring worktrees; never used for allocation."""
     candidates = glob.glob("A:/Games/mc2-slot[0-9][0-9]")
-    candidates += [line[9:] for line in listing.splitlines() if line.startswith("worktree ")]
+    candidates += registered_worktrees()
     return sorted(set(SLOT_PATHS) | {slot_path(os.path.basename(norm(p))) for p in candidates
                                    if re.fullmatch(r"a:/games/mc2-slot\d{2}", norm(p))})
 
@@ -497,7 +506,11 @@ def status():
     held = claims()
     print(f"{'slot':<8}{'branch':<44}{'clean':<7}{'claimed':<9}{'merged':<7}{'free':<6}claim")
     for p in known_slots():
-        i = slot_info(p, set(held))
+        try:
+            i = slot_info(p, set(held))
+        except BrokenSlot as error:
+            print(f"BROKEN  {error}")
+            continue
         retiring = p not in SLOT_PATHS
         if not i["exists"]:
             print(f"{os.path.basename(p)[-6:]:<8}" + ("gone" if retiring else "(not created)"))
@@ -507,6 +520,28 @@ def status():
         label = 'RETIRING ' + (i['branch'] or '(detached)') if retiring else (i['branch'] or '(detached)')
         print(f"{os.path.basename(p)[-6:]:<8}{label:<44}{str(i['clean']):<7}{str(i['claimed']):<9}"
               f"{str(i['merged']):<7}{'yes' if not retiring and is_free(i) else 'no':<6}{claim}")
+
+
+def doctor():
+    for path in registered_worktrees():
+        git_dir = Path(path) / ".git"
+        if not git_dir.exists():
+            continue
+        rc, _, error = git(path, "rev-parse", "--verify", "HEAD^{commit}")
+        if not rc:
+            continue
+        try:
+            if git_dir.is_file():
+                pointer = git_dir.read_text(encoding="utf-8").strip()
+                if not pointer.startswith("gitdir: "):
+                    raise ValueError("invalid gitdir pointer")
+                git_dir = Path(path) / pointer.removeprefix("gitdir: ")
+            entries = (git_dir / "logs" / "HEAD").read_bytes().splitlines()
+            last = entries[-1].decode("utf-8", errors="replace") if entries else "(empty)"
+        except (OSError, ValueError):
+            last = "(unavailable)"
+        print(f"BROKEN  {path}: {error}")
+        print(f"        Last HEAD reflog entry: {last}")
 
 
 def main(argv=None):
@@ -522,6 +557,7 @@ def main(argv=None):
     r.add_argument("--discard", action="store_true", help="drop uncommitted changes after saving their diff to " + STRAY_DIR)
     r.add_argument("--no-warm", action="store_true", help="do not start the background warm build at the detached tip")
     sub.add_parser("status")
+    sub.add_parser("doctor", help="inspect broken slot refs and show the last HEAD reflog entry")
     t = sub.add_parser("retire", help="remove a free, detached retiring slot whose HEAD is contained in play")
     t.add_argument("slot")
     g = sub.add_parser("gc", help="delete unclaimed merged/aged installs and slot scratch, or reclaim below 30 GiB free")
@@ -535,6 +571,8 @@ def main(argv=None):
         gc(args.hours)
     elif args.cmd == "retire":
         retire(args.slot)
+    elif args.cmd == "doctor":
+        doctor()
     else:
         status()
     return 0

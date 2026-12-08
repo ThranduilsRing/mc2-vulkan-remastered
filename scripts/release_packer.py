@@ -40,8 +40,14 @@ VOLATILE_ENV = "MC2_RELEASE_VOLATILE"   # comma separated globs of late data fil
 SAND_LAYER = "data/terrain_layers/beach_sand_normal.ktx2"
 SAND_SHA256 = "20e6d023f3b477b79c8599bb71c548f06b645e8636bc7f3a44c0785f4ea6be51"
 LATE_DATA = {SAND_LAYER: SAND_SHA256}
-LATE_DATA_DIR = "G:/mc2-release-inputs/shoreline-sand"   # MC2_RELEASE_LATE_DIR overrides; files are found by basename
+LATE_DATA_DIR = "G:/mc2-release-inputs/shoreline-sand"  # drive-path: ok release host default, overridden by MC2_RELEASE_LATE_DIR
 REPO = Path(__file__).resolve().parents[1]
+# Interface remaster (the project owner's 4x art): loose TGAs shipped in data/art, one input folder + one pin file per set. UI art stays RGBA8
+# (the BC cook skips data/art, tools/assets/bc_cook.py) and the loader reads a loose exact-4x TGA as a 4x-sharp tile. Sets: "loading" (the
+# loading-screen tiles) and "menu" (the main-menu splash frame; the mcl_mm_* sheets are not loadable loose in the base, see the menu SOURCE.txt).
+UI_REMASTER_SETS = ("loading", "menu")
+UI_REMASTER_ROOT = "G:/mc2-release-inputs/ui-remaster-4x"  # drive-path: ok release host default, overridden by MC2_RELEASE_UI_DIR
+UI_REMASTER_PIN_DIR = Path(__file__).resolve().parent        # release-ui-remaster-<set>.sha256: the accepted files, pinned in the repo
 NOTICE_FILES = ("license.txt", "EULA.txt", "LICENSES.md", "THIRD_PARTY_NOTICES.md")
 
 
@@ -132,14 +138,58 @@ def is_volatile(name: str, flagged: tuple[str, ...] = ()) -> bool:
             or any(fnmatch.fnmatchcase(lowered, pattern.casefold()) for pattern in flagged))
 
 
+def ui_remaster_pins(sets: tuple[str, ...] | None = None, pin_dir: Path = UI_REMASTER_PIN_DIR) -> dict[str, str]:
+    """{install path: sha256} of the accepted remaster art of the named sets (default: all), read from the pin files ("<sha256>  <name>" lines).
+    One owner per file: a name pinned by two sets is an error."""
+    found: dict[str, str] = {}
+    for name in sets or UI_REMASTER_SETS:
+        for line in (Path(pin_dir) / f"release-ui-remaster-{name}.sha256").read_text(encoding="utf-8").splitlines():
+            if line.strip():
+                digest, file = line.split(None, 1)
+                rel = f"data/art/{file.strip()}"
+                if rel in found:
+                    raise SystemExit(f"[ui-remaster] FAIL: {rel} is pinned by two sets")
+                found[rel] = digest.lower()
+    return found
+
+
+def stage_ui_remaster_sets(stage: Path, root: Path | None = None) -> int:
+    """Stage every remaster set from <root>/<set>/ (root default: MC2_RELEASE_UI_DIR or UI_REMASTER_ROOT). Returns the file count."""
+    root = Path(root or os.environ.get("MC2_RELEASE_UI_DIR", UI_REMASTER_ROOT))
+    return sum(stage_ui_remaster(stage, root / name, ui_remaster_pins((name,)), name) for name in UI_REMASTER_SETS)
+
+
+def stage_ui_remaster(stage: Path, source: Path, pins: dict[str, str] | None = None, label: str = "loading") -> int:
+    """Copy the pinned remaster art into the staged base data (gamedata/data/art), sha-verified against the repo pin.
+    A missing or different file is fatal: the base install must carry exactly the accepted remaster. Returns the file count."""
+    import hashlib
+    import shutil
+    pins = ui_remaster_pins((label,)) if pins is None else pins
+    for rel, expected in sorted(pins.items()):
+        file = Path(source) / Path(rel).name
+        if not file.is_file():
+            raise SystemExit(f"[ui-remaster] FAIL: {file} does not exist (remaster art is a base release input)")
+        if hashlib.sha256(file.read_bytes()).hexdigest() != expected:
+            raise SystemExit(f"[ui-remaster] FAIL: {file} is not the accepted {rel} (sha256 {expected})")
+        if (Path(stage) / "art" / rel).exists():
+            raise SystemExit(f"[ui-remaster] FAIL: {rel} is already staged by the art tree; one owner per file")
+        target = Path(stage) / "gamedata" / rel
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(file, target)
+    print(f"[ui-remaster] {len(pins)} {label} files staged and verified", flush=True)
+    return len(pins)
+
+
 def engine_uses_sand_layer(repo: Path = REPO) -> bool:
     """True when this engine commit references the sand layer, so a release install must carry the file (MC2_RELEASE_SAND=1/0 forces it)."""
     forced = os.environ.get("MC2_RELEASE_SAND")
     if forced in ("0", "1"):
         return forced == "1"
     import subprocess
-    found = subprocess.run(["git", "-C", str(repo), "grep", "-q", "-I", "beach_sand_normal", "HEAD", "--",
-                            ".", ":!scripts", ":!tests", ":!docs", ":!.claude"], capture_output=True)
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    import console_child
+    found = console_child.run_console(subprocess.run, ["git", "-C", str(repo), "grep", "-q", "-I", "beach_sand_normal", "HEAD", "--",
+                                                       ".", ":!scripts", ":!tests", ":!docs", ":!.claude"], capture_output=True)
     return found.returncode == 0
 
 
@@ -286,17 +336,47 @@ def append_guides(out_dir: Path, repo: Path = REPO) -> None:
         pristine.unlink()
 
 
+def file_sha256(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as source:
+        for chunk in iter(lambda: source.read(1 << 20), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
 def write_sums(out_dir: Path) -> Path:
     lines = []
     for path in sorted([*out_dir.glob("*.zip"), *out_dir.glob("*.tar.gz")]):
-        digest = hashlib.sha256()
-        with open(path, "rb") as source:
-            for chunk in iter(lambda: source.read(1 << 20), b""):
-                digest.update(chunk)
-        lines.append(f"{digest.hexdigest()} *{path.name}\n")
+        lines.append(f"{file_sha256(path)} *{path.name}\n")
     target = out_dir / "SHA256SUMS.txt"
     target.write_text("".join(lines), encoding="utf-8", newline="\n")
     return target
+
+
+def archive_symbols(engine: Path, build: Path, out: Path, crashes: Path, sha: str) -> None:
+    out = out.resolve()
+    game = build / "mc2.exe"
+    launcher = build / "out/tools/editor_launcher/Mission Editor Launcher.exe"
+    editor = build / "out/editor/Mission Editor.exe"
+    files = [engine / "mc2.exe"]
+    for exe, staged in ((game, files[0]), (launcher, engine / "Mission Editor.exe"), (editor, None)):
+        pdb = exe.with_suffix(".pdb")
+        if not pdb.is_file() or not pdb.stat().st_size:
+            raise ValueError(f"missing or empty PDB: {pdb}")
+        # Linker outputs are written together. Compare the original pair, since staging changes mtimes.
+        if abs(pdb.stat().st_mtime - exe.stat().st_mtime) > 10:
+            raise ValueError(f"PDB timestamp does not match {exe}: {pdb}")
+        if staged is not None and file_sha256(exe) != file_sha256(staged):
+            raise ValueError(f"staged executable {staged} does not match symbol build {exe}")
+        files.append(pdb)
+    for folder in (crashes / f"release-{out.name}-{sha[:8]}", out.with_name(out.name + "-symbols")):
+        folder.mkdir(parents=True, exist_ok=True)
+        lines = []
+        for source in files:
+            copied = Path(shutil.copy2(source, folder))
+            lines.append(f"{file_sha256(copied)} *{copied.name}\n")
+        (folder / "SHA256SUMS.txt").write_text("".join(lines), encoding="utf-8", newline="\n")
+        print(f"[symbols] archived {folder}")
 
 
 def main() -> int:

@@ -5,6 +5,15 @@
 #include <utility>
 #include <vector>
 
+// FIRST-USE-MECH-TEXTURE: a paint texture first requested this frame (a chassis that first appears after mission
+// load: reinforcements, dropships) is still decoding and uploading, and the descriptor slot it reserved is not
+// written until the next frame begins, so a run drawn now samples black. collectRuns resolves such a texture to 0
+// until its GPU image is published. A run that has a texture but none resolved yet draws nothing this frame and is
+// re-resolved next frame; a run that never had a texture keeps its instances.
+constexpr uint32_t mechRunInstances(uint32_t resolved, uint32_t textureSlot, uint32_t instances) {
+    return (resolved == 0u && textureSlot != 0u && textureSlot != UINT32_MAX) ? 0u : instances;
+}
+
 // Runs depend on packet selection and live materials; bone poses are uploaded
 // independently. Resolve each texture once per frame, including hot replacements.
 template<class Call> class MechRunCache {

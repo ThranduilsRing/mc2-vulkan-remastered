@@ -51,6 +51,9 @@ def check_doc(label: str, text: str, files: dict[str, int], *, must_list: bool) 
     for name, megabytes in SIZED.findall(text):
         if name in files and abs(float(megabytes) - files[name] / 1e6) > 0.06:
             problems.append(f"{label}: {name} is listed as {megabytes} MB, the file is {files[name] / 1e6:.1f} MB")
+    if label == "INSTALL.txt" and not text.isascii():
+        found = sorted({c for c in text if not c.isascii()})
+        problems.append(f"{label}: not plain ASCII (found {found!r}); Notepad on older Windows shows it as garbage")
     if re.search(r"@[A-Z_]+@", text):
         problems.append(f"{label}: unrendered template token")
     return problems

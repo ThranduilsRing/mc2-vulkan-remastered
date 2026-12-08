@@ -1,0 +1,41 @@
+{
+  "species": "conifer",
+  "form": "pine",
+  "seed": 9907,
+  "trunk": {
+    "height": 15.0,
+    "radius": 0.38,
+    "lean": 0.018
+  },
+  "branches": {
+    "count": 73,
+    "spread": 3.6
+  },
+  "leaf_card_set": {
+    "color": [
+      36,
+      40,
+      34
+    ],
+    "scale": 1.12
+  },
+  "bark_material": {
+    "color": [
+      84,
+      77,
+      66
+    ]
+  },
+  "target_triangles": [
+    16000,
+    4000,
+    1000,
+    4
+  ],
+  "texture_sizes": {
+    "bark": 1024,
+    "leaf": 1024,
+    "far": 256
+  },
+  "max_bytes": 10485760
+}

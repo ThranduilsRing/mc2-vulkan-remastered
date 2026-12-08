@@ -7,11 +7,11 @@ namespace { bool visible(const float*) { return true; } }
 TEST_CASE("beam lights space samples along the segment and keep beam color") {
     Pool pool;
     pool.add({{0, 0, 20}, {220, 0, 20}, 0xff0000, 1, false}, visible);
-    REQUIRE(pool.count == 4);
+    REQUIRE(pool.count == 8);   // 220 units at <= 28 apart: overlapping samples, one continuous glow
     for (unsigned i = 0; i < pool.count; ++i) {
-        CHECK(pool.lights[i].position[0] == doctest::Approx(27.5f + 55.0f * i));
+        CHECK(pool.lights[i].position[0] == doctest::Approx(13.75f + 27.5f * i));
         CHECK(pool.lights[i].position[2] == 20);
-        CHECK(pool.lights[i].color[0] == doctest::Approx(0.12));
+        CHECK(pool.lights[i].color[0] == doctest::Approx(0.12 * 27.5 / 55.0));
         CHECK(pool.lights[i].color[1] == 0);
         CHECK(pool.lights[i].color[2] == 0);
     }
@@ -22,10 +22,10 @@ TEST_CASE("beam lights merge nearby samples, cap a frame, reject offscreen light
     const Segment beam{{0, 0, 0}, {220, 0, 0}, 0x00ff00, 1, false};
     pool.add(beam, visible);
     pool.add(beam, visible);
-    CHECK(pool.count == 4);
-    CHECK(pool.lights[0].color[1] == doctest::Approx(0.12));
+    CHECK(pool.count == 8);
+    CHECK(pool.lights[0].color[1] == doctest::Approx(0.12 * 27.5 / 55.0));
     pool.add(beam, [](const float*) { return false; });
-    CHECK(pool.count == 4);
+    CHECK(pool.count == 8);
     for (unsigned j = 1; j < 100; ++j) {
         auto next = beam;
         next.start[1] = next.end[1] = j * 100.0f;
@@ -49,5 +49,16 @@ TEST_CASE("beam lights fade out with lifetime and impact is short brighter and a
     CHECK(expired.count == 0);
     Pool faded;
     faded.add({{0, 0, 0}, {100, 0, 0}, 0x0000ff, 0.08f, false}, visible);
-    CHECK(faded.lights[0].color[2] == doctest::Approx(0.06));
+    CHECK(faded.lights[0].color[2] == doctest::Approx(0.12 * 0.5 * 25.0 / 55.0));   // 100 units: 4 samples 25 apart
+}
+
+TEST_CASE("beam light gain scales radiance only and defaults to the original strength") {
+    Pool base, boosted;
+    base.add({{0, 0, 20}, {220, 0, 20}, 0xff0000, 1, false}, visible);
+    boosted.add({{0, 0, 20}, {220, 0, 20}, 0xff0000, 1, false, 1.5f}, visible);
+    REQUIRE(base.count == boosted.count);
+    for (unsigned i = 0; i < base.count; ++i) {
+        CHECK(boosted.lights[i].color[0] == doctest::Approx(base.lights[i].color[0] * 1.5f));
+        CHECK(boosted.lights[i].farDistance == base.lights[i].farDistance);
+    }
 }

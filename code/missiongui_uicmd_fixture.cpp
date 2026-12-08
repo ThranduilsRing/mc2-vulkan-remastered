@@ -4,6 +4,7 @@
 #include <optional>
 #include <string_view>
 #include "missiongui_internal.h"
+#include "pilot_drive.h"
 #include "mech_internal.h"
 #include "terrobj.h"
 #include "bldng.h"
@@ -24,6 +25,7 @@
 
 extern bool justStartMission;
 extern char missionName[1024];
+void damageObject (GameObjectPtr victim, float damage);   // missiongui_debugkeys.cpp: the debug-key damage shot
 namespace mc2vk { size_t deferredDestroyDepth(); }
 
 namespace {
@@ -131,6 +133,68 @@ void mc2EquipmentProbeEvent(std::string_view event, unsigned long target) {
     else if (equipmentRecording && equipmentSource && target == equipmentSource->getWatchID(false)) equipmentRefusal = event;
     if (equipmentStarted >= 0.0f && equipmentTarget && event == "intercept" &&
         target == equipmentTarget->getWatchID(false)) ++equipmentIntercepts;
+}
+
+// Test-only (MC2_TEST_SPAWN=1): infwatch <metres>. Puts every home mech <metres> west of the nearest enemy non-mech mover (infantry), then every
+// 30 frames logs what that enemy targets and how much armour the home mechs have lost. The same row runs with pilot mode on and off.
+namespace {
+struct InfWatch { bool on = false; long inf = -1; long frame = 0; long armor0 = 0; };
+InfWatch s_infWatch;
+long homeArmorSum(long homeCmdr) {
+    long sum = 0;
+    for (long i = 0; ObjectManager && i < ObjectManager->getNumMovers(); ++i) {
+        MoverPtr m = ObjectManager->getMover(i);
+        BattleMech* bm = m ? dynamic_cast<BattleMech*>(m) : nullptr;
+        if (!bm || bm->getCommanderId() != homeCmdr) continue;
+        for (int a = 0; a < bm->numArmorLocations; ++a) sum += static_cast<long>(bm->armor[a].curArmor);
+    }
+    return sum;
+}
+}
+
+void mc2InfantryWatchTick() {
+    if (!s_infWatch.on || !ObjectManager) return;
+    if (++s_infWatch.frame % 30) return;
+    GameObjectPtr o = ObjectManager->findByPartId(s_infWatch.inf);
+    if (!o || !o->isMover()) { mc2::fmt::print_out("[INFWATCH] frame={} enemy={} gone\n", s_infWatch.frame, s_infWatch.inf); s_infWatch.on = false; return; }
+    MoverPtr m = static_cast<MoverPtr>(o);
+    MechWarriorPtr p = m->getPilot();
+    const long homeCmdr = Commander::home ? Commander::home->getId() : -1;
+    GameObjectPtr cur = p ? p->getCurrentTarget() : nullptr, atk = p ? p->getAttackTarget() : nullptr, last = p ? p->getLastTarget() : nullptr;
+    int ws[MAX_WEAPONS_PER_MOVER] = {};
+    const long wstat = p && p->getVehicle() && p->getVehicle()->numWeapons <= MAX_WEAPONS_PER_MOVER ? p->getWeaponsStatus(ws) : -99;
+    float nearest = 1e9f;
+    const long infTeam = m->getTeam() ? m->getTeamId() : -1;
+    std::string perMech;
+    for (long i = 0; i < ObjectManager->getNumMovers(); ++i) {
+        MoverPtr h = ObjectManager->getMover(i);
+        if (!h || h->getCommanderId() != homeCmdr) continue;
+        const glm::vec3 d = h->getPosition() - m->getPosition();
+        const float dm = std::sqrt(d.x * d.x + d.y * d.y) / worldUnitsPerMeter;
+        nearest = std::min(nearest, dm * worldUnitsPerMeter);
+        // What the fire trigger (calcWeaponsStatus) tests per weapon: the range window with the cell buffer, then the facing.
+        int rng = 0, lock = 0;
+        for (long w = 0; w < m->numWeapons; ++w) {
+            const long wi = m->numOther + w;
+            rng += m->weaponInRange(wi, dm, MapCellDiagonal) ? 1 : 0;
+            const float rel = m->weaponLocked(wi, h->getPosition());
+            lock += (rel >= -m->getFireArc() && rel <= m->getFireArc()) ? 1 : 0;
+        }
+        perMech += std::format(" {}:{:.0f}m/cs{}/los{}/rng{}/lock{}", static_cast<long>(h->getPartId()), dm, infTeam >= 0 ? h->getContactStatus(infTeam, true) : -1L,
+            m->lineOfSight(h) ? 1 : 0, rng, lock);
+    }
+    mc2::fmt::print_out("[INFWATCH] frame={} enemy={} name={} hp={:.2f} order={} curTarget={} attackTarget={} lastTarget={} wstat={} weapons={} nearestHomeM={:.0f} homeArmorLost={} mechs={}\n",
+        s_infWatch.frame, s_infWatch.inf, mc2::fmt::safe(o->getName() ? o->getName() : "?"), o->getDamage(), p ? static_cast<int>(p->getCurTacOrder()->code) : -1,
+        cur ? static_cast<long>(cur->getPartId()) : -1L, atk ? static_cast<long>(atk->getPartId()) : -1L, last ? static_cast<long>(last->getPartId()) : -1L,
+        wstat, static_cast<int>(m->numWeapons),
+        nearest / worldUnitsPerMeter, s_infWatch.armor0 - homeArmorSum(homeCmdr), perMech);
+}
+
+// A watched enemy's weapon fire (called from GroundVehicle::fireWeapon), so a row can count shots.
+void mc2InfantryWatchShot(Mover& shooter, long weaponIndex, GameObjectPtr target) {
+    if (!s_infWatch.on || shooter.getPartId() != s_infWatch.inf) return;
+    mc2::fmt::print_out("[INFWATCH] shot frame={} enemy={} weapon={} target={} dist={:.0f}\n", s_infWatch.frame, s_infWatch.inf, weaponIndex,
+        target ? static_cast<long>(target->getPartId()) : -1L, target ? shooter.distanceFrom(target->getPosition()) : -1.0f);
 }
 
 void mc2EquipmentProbeTick() {
@@ -440,6 +504,28 @@ bool MissionInterfaceManager::uiCmdFixture(UiCmdCtx& c)
 				abortReload.phase = 1;
 			}
 			c.result = "ok";
+		}
+		return true;
+	}
+	if (c.line.starts_with("wound ") || c.line.starts_with("hurt ")) {
+		// wound <partId> <0..6> | hurt <partId> <damage> (MC2_TEST_SPAWN=1): pilot wounds, or the debug-key damage shot,
+		// without firing a weapon. For proof captures of the mech and pilot health bars.
+		const bool wound = c.line[0] == 'w';
+		long pid = 0; float amount = -1.0f;
+		Mover* unit = nullptr;
+		if (!mc2::gate::get<"MC2_TEST_SPAWN">()) {
+			c.result = "blocked"; c.note = "needs MC2_TEST_SPAWN=1";
+		} else if (!ObjectManager || sscanf(c.line.c_str() + (wound ? 6 : 5), "%ld %f", &pid, &amount) != 2 || amount < 0.0f ||
+		           !(unit = dynamic_cast<Mover*>(ObjectManager->findByPartId(pid))) || !unit->getPilot()) {
+			c.result = "blocked"; c.note = "wound <partId> <0..6> | hurt <partId> <damage>, on a unit with a pilot";
+		} else if (wound) {
+			unit->getPilot()->setWounds(amount);
+			c.result = "ok";
+			c.note = "pilot wounds=" + std::to_string(amount);
+		} else {
+			damageObject(unit, amount);
+			c.result = "ok";
+			c.note = "damage=" + std::to_string(amount);
 		}
 		return true;
 	}
@@ -867,6 +953,97 @@ bool MissionInterfaceManager::uiCmdFixture(UiCmdCtx& c)
 					result = "ok";
 					char b[80]; mc2::fmt::to_buf(b, "teleport {:d} -> ({:.1f},{:.1f})", mc2::fmt::as_i32(pid), x, y); note = b;
 				}
+			}
+		}
+	}
+	//---------------------------------------------------------------------
+	// Test-only (MC2_TEST_SPAWN=1): setarmor <player|enemy> <loc[,loc...]> <fraction>
+	// Sets the current armour of those armour locations (MECH_ARMOR_LOCATION_* numbers) of every mech of that side to
+	// fraction of its maximum, so a damage display can be shown without waiting for a fight.
+	else if (line.compare(0, 9, "infwatch ") == 0) {
+		if (!mc2::gate::get<"MC2_TEST_SPAWN">() || !ObjectManager) { result = "blocked"; note = "needs MC2_TEST_SPAWN=1"; }
+		else {
+			const float metres = static_cast<float>(atof(line.c_str() + 9));
+			const bool solo = line.find("solo") != std::string::npos;   // only one home mech goes near; the others stay where they stand
+			const long homeCmdr = Commander::home ? Commander::home->getId() : -1;
+			// The mech that goes near: the one under pilot control, else the selected one, else the first (the same mech pilot mode's F8 takes).
+			BattleMech* first = nullptr, *owned = nullptr;
+			for (long i = 0; i < ObjectManager->getNumMovers(); ++i) {
+				MoverPtr m = ObjectManager->getMover(i);
+				BattleMech* bm = (m && m->getCommanderId() == homeCmdr) ? dynamic_cast<BattleMech*>(m) : nullptr;
+				if (!bm) continue;
+				if (mc2::pilot::isPossessed(bm)) { owned = bm; break; }
+				if (!owned && m->getSelected()) owned = bm;
+				if (!first) first = bm;
+			}
+			if (!owned) owned = first;
+			MoverPtr firstM = owned;
+			MoverPtr best = nullptr; float bestD = 1e18f;
+			for (long i = 0; firstM && i < ObjectManager->getNumMovers(); ++i) {
+				MoverPtr m = ObjectManager->getMover(i);
+				if (!m || m->getCommanderId() == homeCmdr || dynamic_cast<BattleMech*>(m)) continue;
+				const glm::vec3 d = m->getPosition() - firstM->getPosition();
+				const float dd = d.x * d.x + d.y * d.y;
+				if (!(dd < bestD)) continue;
+				bestD = dd;
+				best = m;
+			}
+			if (!best) { result = "blocked"; note = "no enemy non-mech mover"; }
+			else {
+				const auto park = [&](MoverPtr m, int k) {
+					glm::vec3 pos = best->getPosition();
+					pos.x -= (metres + 12.0f * k) * worldUnitsPerMeter;
+					if (land) pos.z = land->getTerrainElevation(pos);
+					m->setTeleportPosition(pos);
+				};
+				int k = 0;
+				park(owned, k++);
+				if (!solo) for (long i = 0; i < ObjectManager->getNumMovers(); ++i) { MoverPtr m = ObjectManager->getMover(i); if (m && m != owned && m->getCommanderId() == homeCmdr && dynamic_cast<BattleMech*>(m)) park(m, k++); }
+				s_infWatch = InfWatch{true, static_cast<long>(best->getPartId()), 0, homeArmorSum(homeCmdr)};
+				{   // the enemy's reach, logged once: each weapon's table window and the fire ranges its brain's trigger (calcWeaponsStatus) tests against
+					extern float WeaponRanges[NUM_WEAPON_RANGE_TYPES][2];
+					std::string w;
+					for (long i = 0; i < best->numWeapons; ++i) {
+						MasterComponent& mc = MasterComponent::masterList[best->inventory[best->numOther + i].masterID];
+						const long rc = mc.getWeaponRange();
+						w += std::format(" [{} {}..{}m]", mc.getName() ? mc.getName() : "?", WeaponRanges[rc][0], WeaponRanges[rc][1]);
+					}
+					MechWarriorPtr pw = best->getPilot();
+					mc2::fmt::print_out("[INFWATCH] enemy={} name={} class={} fireRange={}..{}m visualRange={}m attackRadius={}m shots0={}\n", best->getPartId(),
+						mc2::fmt::safe(best->getName() ? best->getName() : "?"), mc2::fmt::safe(getObjectClassName(best->getObjectClass())),
+						static_cast<double>(best->getMinFireRange()), static_cast<double>(best->getMaxFireRange()), static_cast<double>(best->getVisualRange()),
+						static_cast<double>(pw ? pw->getAttackRadius() : -1.0f), best->numWeapons > 0 ? best->getWeaponShots(best->numOther) : -1L);
+					mc2::fmt::print_out("[INFWATCH] weapons={}:{}\n", static_cast<int>(best->numWeapons), w);
+				}
+				result = "ok";
+				char b[200]; mc2::fmt::to_buf(b, "infwatch enemy={:d} name={} class={} homeMechs={:d}", mc2::fmt::as_i32(best->getPartId()), mc2::fmt::safe(best->getName() ? best->getName() : "?"), mc2::fmt::safe(getObjectClassName(best->getObjectClass())), mc2::fmt::as_i32(k)); note = b;
+			}
+		}
+	}
+	else if (line.compare(0, 9, "setarmor ") == 0) {
+		if (!mc2::gate::get<"MC2_TEST_SPAWN">()) { result = "blocked"; note = "needs MC2_TEST_SPAWN=1"; }
+		else {
+			char side[16] = {0}, locs[64] = {0}; float frac = 0.0f;
+			if (sscanf(line.c_str() + 9, "%15s %63s %f", side, locs, &frac) != 3 || !ObjectManager) { note = "setarmor <player|enemy> <loc,loc...> <fraction>"; }
+			else {
+				const long homeCmdr = Commander::home ? Commander::home->getId() : -1;
+				const bool wantPlayer = std::string_view(side) == "player";
+				long hit = 0;
+				for (long i = 0; i < ObjectManager->getNumMovers(); i++) {
+					MoverPtr m = ObjectManager->getMover(i);
+					BattleMech* bm = m ? dynamic_cast<BattleMech*>(m) : nullptr;
+					if (!bm || (bm->getCommanderId() == homeCmdr) != wantPlayer) continue;
+					for (const auto* p = locs; *p;) {
+						char* end = nullptr;
+						const long loc = strtol(p, &end, 10);
+						if (end == p) break;
+						if (loc >= 0 && loc < NUM_MECH_ARMOR_LOCATIONS) bm->armor[loc].curArmor = static_cast<decltype(bm->armor[loc].curArmor)>(bm->armor[loc].maxArmor * frac);
+						p = (*end == ',') ? end + 1 : end;
+					}
+					++hit;
+				}
+				result = "ok";
+				char b[64]; mc2::fmt::to_buf(b, "setarmor {} mechs", mc2::fmt::as_i32(hit)); note = b;
 			}
 		}
 	}

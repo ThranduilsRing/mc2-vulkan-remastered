@@ -1,0 +1,285 @@
+// Trigger paths: code/pilot_drive_core.h, code/pilot_journal.h.
+#include "pilot_drive_core.h"
+#include "pilot_journal.h"
+#include "doctest.h"
+
+using namespace mc2::pilot;
+static constexpr float kDt = 1.0f / 30.0f;
+
+TEST_CASE("pilot throttle holds and sweeps at a fixed rate") {
+	State s; Chassis c; Input in;
+	in.throttleKey = 1.0f;
+	for (int i = 0; i < 30; ++i) step(s, in, c, kDt);   // 1 s held
+	CHECK(s.throttle == doctest::Approx(kThrottleRatePerSec).epsilon(0.001));
+	in.throttleKey = 0.0f;
+	for (int i = 0; i < 90; ++i) step(s, in, c, kDt);   // released: the setting HOLDS
+	CHECK(s.throttle == doctest::Approx(kThrottleRatePerSec).epsilon(0.001));
+}
+
+TEST_CASE("pilot throttle gaits: stand, walk floor, run, reverse") {
+	int g; float p;
+	gaitFor(0.0f, true, g, p);  CHECK(g == kGestureStanding);
+	gaitFor(0.01f, true, g, p); CHECK(g == kGestureWalking); CHECK(p >= kMinWalkPct);
+	gaitFor(0.5f, true, g, p);  CHECK(g == kGestureWalking); CHECK(p == doctest::Approx(100.0f));
+	gaitFor(0.75f, true, g, p); CHECK(g == kGestureRunning);
+	gaitFor(0.75f, false, g, p); CHECK(g == kGestureWalking);   // a chassis that cannot run caps at a walk
+	gaitFor(-0.5f, true, g, p); CHECK(g == kGestureReverse); CHECK(p == doctest::Approx(100.0f));
+}
+
+TEST_CASE("pilot throttle: full stop, clamp, reverse limit") {
+	State s; Chassis c; Input in;
+	in.fullThrottle = true; step(s, in, c, kDt); CHECK(s.throttle == 1.0f);
+	in = Input{}; in.fullStop = true; step(s, in, c, kDt); CHECK(s.throttle == 0.0f);
+	in = Input{}; in.throttleKey = -1.0f;
+	for (int i = 0; i < 300; ++i) step(s, in, c, kDt);
+	CHECK(s.throttle == -kMaxReverse);
+}
+
+TEST_CASE("pilot throttle stops at the zero detent between forward and reverse") {
+	State s; Chassis c; Input in; in.throttleKey = -1.0f;
+	s.throttle = 0.01f;
+	step(s, in, c, kDt);   // 0.01 - 0.0167 would cross zero
+	CHECK(s.throttle == 0.0f);
+}
+
+TEST_CASE("pilot leg turn is capped at the chassis rate") {
+	State s; Chassis c; c.turnRateDegPerSec = 36.0f; Input in; in.turn = 5.0f;   // over-range input clamps
+	CHECK(step(s, in, c, kDt).rotate == doctest::Approx(36.0f * kDt));
+	in.turn = -1.0f; CHECK(step(s, in, c, kDt).rotate == doctest::Approx(-36.0f * kDt));
+}
+
+TEST_CASE("pilot pivot: the presented torso heading stays on the aim while the legs sweep") {
+	// A pivot of 4 deg per tick with the aim held: legs 10 -> 14, torso twist 0 -> -4. Legs and twist blend alike between the ticks.
+	const float alphas[] = {0.0f, 0.25f, 0.5f, 0.75f, 1.0f};
+	for (float a : alphas) {
+		const float legs = lerpAngleDeg(10.0f, 14.0f, a);
+		CHECK((legs + lerpAngleDeg(0.0f, -4.0f, a)) == doctest::Approx(10.0f));
+		if (a < 1.0f) CHECK((legs - 4.0f) != doctest::Approx(10.0f));   // the tick's own twist on the blended legs: off by (1 - a) * 4
+	}
+	CHECK(angleDeltaDeg(170.0f, -170.0f) == doctest::Approx(-20.0f));
+	CHECK(lerpAngleDeg(350.0f, 10.0f, 0.5f) == doctest::Approx(360.0f));   // 20 deg the short way round; not normalized, callers sum it
+}
+
+TEST_CASE("presentation blends a reversed clip downward and never across its loop wrap") {
+	CHECK(framesBlend(5.0f, 6.5f, false));      // forward: upward
+	CHECK_FALSE(framesBlend(30.0f, 0.2f, false));
+	CHECK(framesBlend(30.0f, 29.0f, true));     // reversed: downward
+	CHECK_FALSE(framesBlend(0.0f, 30.0f, true));   // the wrap of a reversed loop: a blend would sweep the whole cycle in one tick
+	CHECK_FALSE(framesBlend(12.0f, 12.0f, true));
+}
+
+TEST_CASE("pilot torso twist stays inside the limits") {
+	State s; Chassis c; c.torsoYawLimitDeg = 60.0f; Input in; in.twistKey = 1.0f;
+	for (int i = 0; i < 600; ++i) step(s, in, c, kDt);
+	CHECK(s.torsoDeg == doctest::Approx(60.0f));
+	in.twistKey = -1.0f;
+	for (int i = 0; i < 600; ++i) step(s, in, c, kDt);
+	CHECK(s.torsoDeg == doctest::Approx(-60.0f));
+}
+
+TEST_CASE("pilot aim heading stays put while the legs turn, until the twist limit drags it") {
+	State t; Chassis c; c.torsoYawLimitDeg = 30.0f; c.turnRateDegPerSec = 60.0f; Input in; in.turn = 1.0f;
+	float legs = 0.0f;   // world leg heading, +left
+	for (int i = 0; i < 10; ++i) {   // 10 ticks = 20 deg of leg turn: inside the limit
+		const Output o = step(t, in, c, kDt);
+		legs += o.rotate;
+		CHECK(legs + t.torsoDeg == doctest::Approx(0.0f).epsilon(1e-4));   // world aim heading unchanged
+	}
+	CHECK(legs > 15.0f);
+	for (int i = 0; i < 30; ++i) { const Output o = step(t, in, c, kDt); legs += o.rotate; }
+	CHECK(t.torsoDeg == doctest::Approx(-30.0f));   // at the limit
+	CHECK(legs + t.torsoDeg > 0.0f);                // the aim heading now moves with the legs
+}
+
+TEST_CASE("pilot aim pitch follows the pointer within its limit") {
+	State s; Chassis c; Input in; in.mouseY = 0.5f; step(s, in, c, kDt);
+	CHECK(s.aimPitchDeg == doctest::Approx(22.5f));
+	in.mouseY = 9.0f; step(s, in, c, kDt); CHECK(s.aimPitchDeg == doctest::Approx(45.0f));   // up to +45
+	in.mouseY = -9.0f; step(s, in, c, kDt); CHECK(s.aimPitchDeg == doctest::Approx(-35.0f));   // down to -35 in the cockpit
+	c.aimPitchDownDeg = 45.0f; step(s, in, c, kDt); CHECK(s.aimPitchDeg == doctest::Approx(-45.0f));   // chase looks further down
+}
+
+TEST_CASE("pilot step is deterministic") {
+	auto run = [] { State s; Chassis c; Input in; in.throttleKey = 1; in.turn = 0.3f; in.mouseX = 0.2f; float acc = 0;
+		for (int i = 0; i < 500; ++i) { acc += step(s, in, c, kDt).rotateTorso + s.throttle; } return acc; };
+	CHECK(run() == run());
+}
+
+TEST_CASE("pilot tick journal encodes and decodes every field bit-exact") {
+	TickInput t;
+	t.held.throttleKey = 1.0f; t.held.turn = -1.0f; t.held.twistKey = 0.3333333f; t.held.fullStop = true; t.held.alpha = true;
+	t.held.fireGroups = 5; t.mouseAccX = -0.0123457f; t.mouseAccY = 0.0456789f; t.toggle = true; t.view = true; t.sw = -1;
+	CHECK_FALSE(isIdle(t));
+	const auto d = decodeTick(encodeTick(t));
+	REQUIRE(d);
+	CHECK(d->held.throttleKey == t.held.throttleKey); CHECK(d->held.turn == t.held.turn); CHECK(d->held.twistKey == t.held.twistKey);
+	CHECK(d->held.fullStop); CHECK(d->held.alpha); CHECK_FALSE(d->held.fullThrottle); CHECK_FALSE(d->held.jump);
+	CHECK(d->held.fireGroups == 5);
+	CHECK(d->mouseAccX == t.mouseAccX); CHECK(d->mouseAccY == t.mouseAccY);
+	CHECK(d->toggle); CHECK(d->view); CHECK(d->sw == -1);
+	CHECK(isIdle(TickInput{}));
+	CHECK_FALSE(decodeTick("zz"));
+	CHECK(encodeTick(*decodeTick(encodeTick(t))) == encodeTick(t));
+}
+
+TEST_CASE("pilot jump goal follows the heading, stops at the aim, and backs off water") {
+	auto all = [](float, float) { return true; };
+	const auto full = pickJumpGoal(0, 0, 0, 1, 100, -1, 20, all);
+	REQUIRE(full); CHECK((*full)[0] == 0.0f); CHECK((*full)[1] == doctest::Approx(100));   // no aim: full range
+	const auto aimed = pickJumpGoal(0, 0, 1, 0, 100, 60, 20, all);
+	REQUIRE(aimed); CHECK((*aimed)[0] == doctest::Approx(60));                        // aim nearer than range
+	const auto minimum = pickJumpGoal(0, 0, 1, 0, 100, 5, 20, all);
+	REQUIRE(minimum); CHECK((*minimum)[0] == doctest::Approx(20));                         // never under the minimum hop
+	auto dry = [](float x, float) { return x < 70.0f; };
+	const auto shorter = pickJumpGoal(0, 0, 1, 0, 100, -1, 20, dry);
+	REQUIRE(shorter); CHECK((*shorter)[0] < 70.0f); CHECK((*shorter)[0] > 50.0f);                   // water ahead: shorter hop
+	auto none = [](float, float) { return false; };
+	CHECK_FALSE(pickJumpGoal(0, 0, 1, 0, 100, -1, 20, none).has_value());
+}
+
+TEST_CASE("pilot numpad throttle steps set the setting and ride in the journal word") {
+	for (int n = 0; n < 10; ++n) CHECK(throttleStepOf(opSetThrottle(n)) == n);
+	CHECK(throttleStepOf(0) == -1);                      // no op = no step
+	CHECK(throttleStepOf(0x7FFu) == -1);                 // weapon-group ops (bits 0-10) never read as a step
+	CHECK(throttleForStep(0) == 0.0f);
+	CHECK(throttleForStep(9) == doctest::Approx(1.0f));
+	State s; Chassis c; Input in;
+	in.setThrottle = throttleForStep(3);
+	step(s, in, c, kDt);
+	CHECK(s.throttle == doctest::Approx(1.0f / 3.0f));
+	in.setThrottle = -1.0f; in.fullStop = true;          // full stop still wins when a step is not pressed
+	step(s, in, c, kDt);
+	CHECK(s.throttle == 0.0f);
+}
+
+TEST_CASE("pilot target speed follows the gait the throttle selects") {
+	CHECK(targetSpeedMps(0.0f, true, 5.0f, 10.0f) == 0.0f);
+	CHECK(targetSpeedMps(0.5f, true, 5.0f, 10.0f) == doctest::Approx(5.0f));   // top of the walk
+	CHECK(targetSpeedMps(0.25f, true, 5.0f, 10.0f) == doctest::Approx(5.0f * (kMinWalkPct + (100.0f - kMinWalkPct) * 0.5f) / 100.0f));
+	CHECK(targetSpeedMps(0.9f, true, 5.0f, 10.0f) == doctest::Approx(10.0f));  // a run
+	CHECK(targetSpeedMps(0.9f, false, 5.0f, 5.0f) == doctest::Approx(5.0f));
+	CHECK(targetSpeedMps(-0.5f, true, 5.0f, 10.0f) == doctest::Approx(-5.0f));
+	CHECK(mpsToKph(10.0f) == doctest::Approx(36.0f));
+}
+
+TEST_CASE("pilot centre torso swings back at the twist rate and overrides twist input") {
+	State s; Chassis c; Input in;
+	s.torsoDeg = 60.0f;
+	in.centerTorso = true; in.twistKey = 1.0f;   // twist input is ignored while centring
+	step(s, in, c, kDt);
+	CHECK(s.torsoDeg == doctest::Approx(60.0f - c.torsoYawRateDegPerSec * kDt));
+	for (int i = 0; i < 60; ++i) step(s, in, c, kDt);
+	CHECK(s.torsoDeg == doctest::Approx(0.0f));   // lands on the legs' heading, no overshoot
+	s.torsoDeg = -10.0f;
+	step(s, in, c, kDt);
+	CHECK(s.torsoDeg == doctest::Approx(-7.0f));
+	CHECK(kOpCenterTorso == (1u << 15));
+}
+
+TEST_CASE("pilot WASD keys map to throttle, turn and stop") {
+	MoveKeys k; k.w = true;
+	CHECK(inputFromMoveKeys(k).throttleKey == 1.0f);
+	k = MoveKeys{}; k.s = true; CHECK(inputFromMoveKeys(k).throttleKey == -1.0f);
+	k = MoveKeys{}; k.w = true; k.s = true; CHECK(inputFromMoveKeys(k).throttleKey == 0.0f);
+	k = MoveKeys{}; k.a = true; CHECK(inputFromMoveKeys(k).turn == 1.0f);
+	k = MoveKeys{}; k.d = true; CHECK(inputFromMoveKeys(k).turn == -1.0f);
+	k = MoveKeys{}; k.a = true; k.d = true; CHECK(inputFromMoveKeys(k).turn == 0.0f);
+	k = MoveKeys{}; k.x = true; CHECK(inputFromMoveKeys(k).fullStop);
+	k = MoveKeys{}; k.w = true; k.shift = true; CHECK(inputFromMoveKeys(k).fullThrottle);
+	k = MoveKeys{}; k.shift = true; CHECK_FALSE(inputFromMoveKeys(k).fullThrottle);
+}
+
+TEST_CASE("pilot A/D pivot in place (standing gait) and turn while moving") {
+	State s; Chassis c; MoveKeys k; k.a = true;
+	Output o = step(s, inputFromMoveKeys(k), c, 1.0f / 60.0f);
+	CHECK(o.gesture == kGestureStanding); CHECK(o.rotate > 0.0f);
+	k = MoveKeys{}; k.w = true;
+	for (int i = 0; i < 90; ++i) step(s, inputFromMoveKeys(k), c, 1.0f / 60.0f);
+	k = MoveKeys{}; k.d = true; o = step(s, inputFromMoveKeys(k), c, 1.0f / 60.0f);
+	CHECK(o.gesture != kGestureStanding); CHECK(o.rotate < 0.0f);
+}
+
+TEST_CASE("pilot S slows to zero before reverse") {
+	State s; Chassis c; MoveKeys k; k.w = true;
+	for (int i = 0; i < 60; ++i) step(s, inputFromMoveKeys(k), c, 1.0f / 60.0f);
+	CHECK(s.throttle > 0.0f);
+	k = MoveKeys{}; k.s = true; bool sawZero = false, reversed = false;
+	for (int i = 0; i < 600; ++i) { step(s, inputFromMoveKeys(k), c, 1.0f / 60.0f); if (s.throttle == 0.0f) sawZero = true; if (s.throttle < 0.0f) reversed = true; }
+	CHECK(sawZero); CHECK(reversed);
+}
+
+TEST_CASE("pilot gait follows the actual ground speed: a mech that wants to move but does not translate is blocked and stands") {
+	int stalled = 0;
+	for (int i = 0; i < kStallTicks - 1; ++i) CHECK_FALSE(stallStep(stalled, true, 0.0f));   // starting up is not a stall
+	CHECK(stallStep(stalled, true, 0.0f));
+	stalled = 10;
+	CHECK_FALSE(stallStep(stalled, true, 2.0f));      // moving: the counter resets
+	CHECK(stalled == 0);
+	for (int i = 0; i < 3 * kStallTicks; ++i) CHECK_FALSE(stallStep(stalled, false, 0.0f));   // not asking to move (turning in place, standing)
+	CHECK(gestureFor(kGestureRunning, true) == kGestureStanding);
+	CHECK(gestureFor(kGestureWalking, true) == kGestureStanding);
+	CHECK(gestureFor(kGestureReverse, true) == kGestureStanding);
+	CHECK(gestureFor(kGestureRunning, false) == kGestureRunning);
+}
+
+TEST_CASE("pilot session goes stale when its mech is gone or a new mission starts") {
+	CHECK_FALSE(sessionStale(true, true, 10.0f, 9.0f));
+	CHECK(sessionStale(true, false, 10.0f, 9.0f));      // the mech was removed
+	CHECK(sessionStale(false, false, 1.0f, 300.0f));    // mission clock restarted: a new mission or a load
+	CHECK_FALSE(sessionStale(false, false, 10.0f, 9.0f));
+}
+
+TEST_CASE("slideStep slides along a wall and only stops when boxed in") {
+	auto wallEast = [](float x, float) { return x < 10.0f; };           // impassable for x >= 10
+	float nx = 0, ny = 0;
+	CHECK(slideStep(9.0f, 0.0f, 0.5f, 0.0f, wallEast, nx, ny));        // straight step still fits
+	CHECK(nx == doctest::Approx(9.5f));
+	CHECK(slideStep(9.9f, 0.0f, 0.5f, 0.5f, wallEast, nx, ny));        // diagonal into the wall: slides north-ish, keeps x below 10
+	CHECK(nx < 10.0f);
+	CHECK(ny > 0.0f);
+	CHECK_FALSE(slideStep(9.9f, 0.0f, 0.5f, 0.0f, wallEast, nx, ny));   // head-on into the wall: no slide makes ground, so it is a (reported) stop
+	CHECK(slideStep(9.9f, 0.0f, 0.5f, 0.2f, wallEast, nx, ny));         // a shallow angle still slides
+	auto box = [](float, float) { return false; };
+	CHECK_FALSE(slideStep(0.0f, 0.0f, 1.0f, 0.0f, box, nx, ny));        // boxed in
+	auto onlyBack = [](float x, float) { return x < 0.0f; };
+	CHECK_FALSE(slideStep(0.0f, 0.0f, 1.0f, 0.0f, onlyBack, nx, ny));   // never backwards
+	// A block wider than the mesh: forward cells x in [10,20) are blocked above y=0.5, ground beside it is free. Head-on at the edge, only the sideways escape leaves the cell.
+	auto corner = [](float x, float y) { return !(x >= 10.0f && x < 20.0f && y >= 0.5f); };
+	CHECK(slideStep(15.0f, 0.45f, 0.0f, 0.5f, corner, nx, ny, 10.0f));   // standing at the edge, moving +y into the block: no angled step leaves it, the sideways slide does
+	CHECK(ny == doctest::Approx(0.45f));                    // no ground made forward, only sideways
+	CHECK(nx != doctest::Approx(15.0f));
+	auto longWall = [](float, float y) { return y < 0.5f; };              // blocked ahead for every x: no sideways escape, a stop
+	CHECK_FALSE(slideStep(15.0f, 0.45f, 0.0f, 0.5f, longWall, nx, ny, 10.0f));
+}
+
+TEST_CASE("slideStep keeps one side along a block: no shuffle when the near opening is on the reach boundary") {
+	// Hut 2 cells (20 units) wide at x in [0,20) blocked above y=0; beyond it west the ground opens only at x < -29.5 (just past three cells from x=0.5, cell 10), east at x >= 20.
+	// Walking +y head-on at the hut's west corner used to flip sides every tick; the mech has to leave the block and make ground north.
+	auto world = [](float x, float y) { return !((x >= 0.0f && x < 20.0f && y >= 0.0f) || (x < 0.0f && x > -29.5f && y >= 0.0f)); };
+	float x = 0.5f, y = -0.1f, steps = 0.0f; bool through = false;
+	for (int i = 0; i < 200 && !through; ++i) {
+		float nx = 0.0f, ny = 0.0f;
+		if (!slideStep(x, y, 0.0f, 0.5f, world, nx, ny, 10.0f)) break;   // a stop is a failure here: both sides open within eight cells
+		x = nx; y = ny; steps += 1.0f;
+		through = y > 3.0f;
+	}
+	CHECK(through);
+	CHECK(steps < 150.0f);
+}
+
+TEST_CASE("pilot view keeps mouse events from the stock order code") {
+	CHECK_FALSE(stockMouseReachesGui(pilotOwnsScreen(true, true, false)));   // possessed in a pilot view: no click, drag box or order
+	CHECK(stockMouseReachesGui(pilotOwnsScreen(true, true, true)));          // menu open: the menu gets the mouse
+	CHECK(stockMouseReachesGui(pilotOwnsScreen(true, false, false)));        // tactical view: orders as stock
+	CHECK(stockMouseReachesGui(pilotOwnsScreen(false, true, false)));        // nothing possessed
+}
+
+TEST_CASE("pilot yields screen and keys to the in-mission menu") {
+	CHECK(pilotOwnsScreen(true, true, false));
+	CHECK_FALSE(pilotOwnsScreen(true, true, true));     // menu open: the tactical GUI draws it
+	CHECK_FALSE(pilotOwnsScreen(false, true, false));
+	CHECK(commandKeyPassesInPilotView(true, false, false));    // tactical view: every key
+	CHECK_FALSE(commandKeyPassesInPilotView(false, false, false));   // pilot view: letters stay pilot's
+	CHECK(commandKeyPassesInPilotView(false, false, true));    // Esc opens the menu
+	CHECK(commandKeyPassesInPilotView(false, true, false));    // menu open: all keys reach the menu
+}

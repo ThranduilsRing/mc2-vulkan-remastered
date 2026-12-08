@@ -555,9 +555,12 @@ long GroundVehicle::fireWeapon (GameObjectPtr target, float targetTime, long wea
 		if (recycleTime > 0.0f)
 			return (3);
 	}
-		
 	appearance->setWeaponNodeUsed(sourceHotSpot);
-	
+	{   // test-only (MC2_TEST_SPAWN=1) infantry watch: counts the watched enemy's shots
+		void mc2InfantryWatchShot(Mover& shooter, long weaponIndex, GameObjectPtr target);
+		mc2InfantryWatchShot(*this, weaponIndex, target);
+	}
+
 	long targetHotSpot = 0;
 	if (target && target->getAppearance())
 	{

@@ -46,7 +46,8 @@ inline constexpr uint32_t Timer = 1u << 4;         // artillery: draw the countd
 inline constexpr uint32_t SeenAtExtract = 1u << 5; // artillery: appearance->canBeSeen() when windowsVisible was stamped
 inline constexpr uint32_t BoltGeometry = 1u << 6; // owns copied native beam/laser draw inputs
 inline constexpr uint32_t BombRun = 1u << 7;      // artillery: the bomber run had started at extract
-inline constexpr uint32_t NoTimerText = 1u << 8;  // artillery: sensor strike, the countdown text stays empty
+inline constexpr uint32_t MissileModels = 1u << 9; // bolts: draw the salvo as stock missile models (missileKind/missileCount)
+inline constexpr uint32_t NoTimerText = 1u << 8; // artillery: sensor strike, the countdown text stays empty
 
 // What a mover's render() decided from the sim (contact status vs home, team, isOnGui, status).
 enum class Mode : uint8_t { None, Full, Sensor, SensorText, Fade, Own };
@@ -57,9 +58,11 @@ struct BoltDraw {
     float startUV = 0, uvRepeat = 0, unitLength = 0;
     uint32_t frontRGB = 0, middleRGB = 0, backRGB = 0, midEdgeRGB = 0;
     uint32_t gosTextureHandle = 0xffffffff, mcTextureHandle = 0xffffffff;
+    uint32_t beamPayload = 0;   // beam_vfx.h: procedural-beam profile/phase/period; 0 = classic textured ribbon
     uint8_t boltAlpha = 0, edgeAlpha = 0;
     bool isBeam = false;
     bool energyLight = false;
+    bool ppcArcs = false;   // PPC / ER PPC (effects.csv ppc_trail): the dev look adds lightning arcs (GameOS/gameos/ppc_arcs.h)
     float lightRemaining = 0;
     float impactLightRemaining = 0;
 };
@@ -104,6 +107,10 @@ struct FxPacket {
     uint32_t flags = 0;
     uint32_t watchId = 0;
     Kind kind = Kind::Bolt;
+    int8_t missileKind = -1;   // Bolt: mc2::missile_model::Kind, -1 = classic look
+    uint8_t missileCount = 0;  // Bolt: visual rocket count
+    float missileFlight = 0.0f; // Bolt: seconds the salvo's bolt flies launch->target (ripple-fire timing)
+    float missileLanded = 0.0f;  // Bolt: seconds since a missile salvo's rockets hit (0 in flight); its trail keeps fading
     bool has(uint32_t f) const { return (flags & f) != 0; }
     bool executed(int i) const { return effects[i] && has(EffectLive0 << i); }
 };
@@ -129,6 +136,7 @@ struct HudMover {
     glm::vec3 position{};
     std::string name, pilotName;
     float health = 0, sensorRange = 0;
+    float pilotWounds = -1.0f;   // pilot wounds 0..6 (the roster card's health pips); negative: no pips
     uint16_t groups = 0;
     bool active = false, friendly = false, own = false, neutral = false;
     bool selected = false, onGui = false, shutdown = false, canJump = false;

@@ -96,6 +96,8 @@ public:
 		void rightClick();
 
 		virtual void setDrawBack( bool bSet) { };
+		// Forget the unit (it may be destroyed before this icon): the destructor and update() must not touch it.
+		void detachUnit() { unit = nullptr; }
 
 		static int __cdecl sort( const void* p1, const void* p2 );
 
@@ -140,6 +142,7 @@ protected:
 		static DWORD ForceGroupColors[11];
 
 		void drawBar( float barStatus );
+		void drawPilotPips( float pilotWounds );
 		static void setIconVariables();
 
 

@@ -982,8 +982,7 @@ def test_window_number_without_leading_digits_is_none(name):
     assert laptop_gate.window_number(name) is None
 
 
-def test_merge_gate_window_arg_accepts_lettered_names():
+@pytest.mark.parametrize("name", ["1118a", "rel-012-b"])
+def test_merge_gate_preserves_window_names(name):
     import merge_gate
-    assert merge_gate.window_arg("138f") == 138 and merge_gate.window_arg("138") == 138
-    with pytest.raises(Exception):
-        merge_gate.window_arg("abc")
+    assert merge_gate.build_parser().parse_args(["--window", name]).window == name

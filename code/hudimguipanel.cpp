@@ -12,6 +12,7 @@ See hudimguipanel.h for the coordinate / exemption-bracket / pin-to-legacy contr
 #include "../GameOS/gameos/tune_mode_state.h"
 
 #include <cstdlib>
+#include "RenderCore/HudCanvasRemap.h"
 #include <cstring>
 
 namespace HudImGui
@@ -31,8 +32,8 @@ void hudShrinkPoint( float& hx, float& hy, float centroidHudY )
 {
 	if ( !gos_GetHudScaleActive() )
 		return;
-	const float scale = gos_GetHudScale();
-	if ( scale >= 0.999f )
+	const float scale = gos_GetHudScaleEffective();
+	if ( !mc2::hudScaleActive( scale ) )
 		return;
 
 	const float sw = ( Environment.screenWidth  > 0 ) ? static_cast<float>(Environment.screenWidth)  : 1.f;
@@ -42,8 +43,8 @@ void hudShrinkPoint( float& hx, float& hy, float centroidHudY )
 
 	const float ax = sw * 0.5f;
 	const float ay = sh;
-	hx = ax + ( hx - ax ) * scale;
-	hy = ay + ( hy - ay ) * scale;
+	hx = mc2::hudAnchorForward( hx, ax, scale );
+	hy = mc2::hudAnchorForward( hy, ay, scale );
 }
 
 // Authored HUD px -> display (drawable) px via the HUD canvas box, then

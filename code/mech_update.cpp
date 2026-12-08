@@ -4,6 +4,8 @@
 #include <cmath>  // before any other include: which sqrt/pow overload a call binds must not depend on include order
 #include "math/sim_math.h"
 #include "mech_internal.h"
+#include "pilot_drive.h"
+#include "pilot_drive_core.h"
 #include "radar_filter.h"
 #include "water_wake.h"
 #include "hover_name.h"
@@ -247,6 +249,31 @@ long BattleMech::update (void)
 	
 			newPosition = position + vel;
 			newPosition.z = TerrainRuntime::groundElevation(newPosition);
+			// Free steering does not go through the path planner that keeps AI mechs off blocked cells: stop at the cell edge.
+			if (mc2::pilot::isPossessed(this) && !GameMap->getPassable(newPosition))
+			{
+				// Slide along the blocked cells (the map marks more around buildings than their visible footprint) before giving up.
+				float sx = position.x, sy = position.y;
+				const glm::vec3 wantedPosition = newPosition;
+				glm::vec3 probe = newPosition;
+				const bool slid = mc2::pilot::slideStep(position.x, position.y, vel.x, vel.y,
+					[&](float x, float y) { probe.x = x; probe.y = y; probe.z = TerrainRuntime::groundElevation(probe); return GameMap->getPassable(probe); }, sx, sy);
+				if (slid)
+				{
+					newPosition = glm::vec3(sx, sy, 0.0f);
+					newPosition.z = TerrainRuntime::groundElevation(newPosition);
+					vel = newPosition - position;
+					setVelocity(vel);
+					mc2::pilot::noteSlid(this, wantedPosition.x, wantedPosition.y);
+				}
+				else
+				{
+					newPosition = position;
+					vel = glm::vec3(0.0f);
+					setVelocity(vel);
+					mc2::pilot::noteBlocked(this, wantedPosition.x, wantedPosition.y);
+				}
+			}
 			if ((getMoveType() == MOVETYPE_AIR) &&
 				(newPosition.z < MapData::waterDepth))
 				newPosition.z = MapData::waterDepth;
@@ -320,6 +347,7 @@ long BattleMech::update (void)
 			bool brake = true;
 			if (path && path->numSteps && (path->curStep < path->numSteps))
 				brake = false;
+			if (mc2::pilot::isPossessed(this) && !mc2::pilot::holdsBrake(this)) brake = false;
 			appearance->setBrake(brake);
 			if ((pilot->getCurrentTarget()) || (pilot->getCurTacOrder()->code == TACTICAL_ORDER_ATTACK_OBJECT) || (pilot->getCurTacOrder()->code == TACTICAL_ORDER_ATTACK_POINT))
 				appearance->setCombatMode(true);
@@ -617,7 +645,9 @@ void BattleMech::applyAppearancePush (void)
 		else
 			homeRelations = 1;
 	}
-	appearance->setObjectParameters(position, rotation, TacticalOverview::maskWorldBars(drawFlags), getTeamId(), homeRelations);
+	unsigned long shownFlags = TacticalOverview::maskWorldBars(drawFlags);
+	if (mc2::pilot::isPossessed(this) && mc2::pilot::hidesGui()) shownFlags &= ~static_cast<unsigned long>(DRAW_BARS | DRAW_BRACKETS);   // the pilot's own mech wears the HUD, not the tactical bar
+	appearance->setObjectParameters(position, rotation, shownFlags, getTeamId(), homeRelations);
 
 	if (getMoveType() == MOVETYPE_AIR)
 		appearance->setMoverParameters(torsoRotation,0.0f,0.0f,true);
@@ -646,7 +676,7 @@ void BattleMech::applyAppearancePush (void)
 		// on edge mechs -- sanitizeMechVisual01() maps any non-finite to 0.
 		vs.damage01 = RenderCore::sanitizeMechVisual01(1.0f - getStatusRating());
 		uint32_t flags = 0u;
-		if (getSelected())  flags |= RenderCore::kMechVisualFlag_Selected;
+		if (getSelected() && !(mc2::pilot::isPossessed(this) && mc2::pilot::hidesGui()))  flags |= RenderCore::kMechVisualFlag_Selected;   // the pilot view draws its own HUD, not the selection bar and brackets
 		const long st = getStatus();
 		if (st == OBJECT_STATUS_SHUTDOWN)  flags |= RenderCore::kMechVisualFlag_Shutdown;
 		if (st == OBJECT_STATUS_DISABLED)  flags |= RenderCore::kMechVisualFlag_Disabled;
@@ -969,6 +999,8 @@ long BattleMech::calcHitLocation (GameObjectPtr attacker, long weaponIndex, long
 	long armorLocation = -1;
 
 	long section = MechHitSectionTable[attackSource];
+	if (attackSource == ATTACKSOURCE_WEAPONFIRE && mc2::pilot::forcedSection() >= 0)
+		section = mc2::pilot::forcedSection();   // pilot-aimed shot: the section comes from the ray's impact height
 
 	float entryAngle = 0.0;
 	if (attacker)
@@ -1007,6 +1039,8 @@ long BattleMech::calcHitLocation (GameObjectPtr attacker, long weaponIndex, long
 			break;
 		locationRoll -= MechHitLocationTable[startEntry + armorLocation];
 	}
+	if (attackSource == ATTACKSOURCE_WEAPONFIRE && mc2::pilot::forcedSection() >= 0)
+		mc2::fmt::print_out("[PILOT v1] event=hit part={} section={} arc={} loc={}\n", getPartId(), section, arc, armorLocation);
 	return(armorLocation);
 }
 

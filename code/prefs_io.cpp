@@ -1,4 +1,5 @@
 #include "Platform/NativeFile.hpp"
+#include "diagnostic_trace.h"
 #include "../mclib/campaign_mod_catalogue.h"
 // Copyright (C) Microsoft Corporation. All rights reserved.
 #include "mc2_czstring.h"
@@ -112,7 +113,7 @@ void CPrefs::autoPickGraphics() {
         useShadows = t.objectShadows; useNonWeaponEffects = t.nonWeaponFx; useHighObjectDetail = t.highObjectDetail;
         aq::g_chosen = {true, pick};
     }
-    if (!report) return;
+    if (!report || !(mc2::gate::get<"MC2_DIAG_VERBOSE">() || mc2_diag::tagRequested("AUTO_QUALITY"))) return;
     s_logged = true;
     const auto shown = aq::shownPreset(render, t, dev);
     mc2::fmt::print_err("[AUTO_QUALITY v1] gpu=\"{}\" device_type={} vram_mib={} unified={} rt={} source={} tier={} preset={}{} render_scale={:g} why={}\n",

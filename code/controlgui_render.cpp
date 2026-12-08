@@ -5,6 +5,7 @@
 #include "sim_overlap.h"
 #include "controlgui_internal.h"
 #include "hud_join.h"
+#include "order_feedback.h"
 #include "mc2fmt.h"
 #include "terrain_runtime.h"
 
@@ -525,6 +526,8 @@ void ControlGui::extractHudSnapshot()
         row.moving = m->getMoveDestination(destination);
         if (auto* pilot = m->getPilot()) {
             row.pilot = pilot; row.pilotName = pilot->getName();
+            // Mechs only: their bar folds pilot wounds into one length (BattleMech::getTotalEffectiveness).
+            if (m->getObjectClass() == BATTLEMECH) row.pilotWounds = pilot->getWounds();
             row.messagePlaying = pilot->getMessagePlaying();
             pilot->extractHudPaths(row);
             row.orderStatus = extractMoverHudStatus(m);

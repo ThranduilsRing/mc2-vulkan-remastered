@@ -1,0 +1,12 @@
+{
+  "species": "willow",
+  "form": "broadleaf",
+  "seed": 40129,
+  "trunk": { "height": 8.6, "radius": 0.39, "lean": 0.075 },
+  "branches": { "count": 16, "spread": 5.15 },
+  "leaf_card_set": { "color": [57, 66, 47], "scale": 1.25 },
+  "bark_material": { "color": [96, 84, 70] },
+  "target_triangles": [10000, 3000, 900, 4],
+  "texture_sizes": { "bark": 512, "leaf": 512, "far": 256 },
+  "max_bytes": 10485760
+}

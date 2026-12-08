@@ -361,7 +361,17 @@ long Camera::update (void)
 	}
 	
 	updateGoalPosition(newPosition);
+	if (inMovieMode && land)
+		newPosition.z = mc2cam::scriptedFocusZ(newPosition.z, std::max(land->getTerrainElevation(newPosition), Terrain::waterElevation));
 	updateGoalRotation();
+	{
+		// Dev log of the scripted cinematic camera (MC2_DIAG_TAGS=INTRO_CAM): one line per frame while a mission script holds movie mode.
+		static const bool s_introCam = mc2_diag::tagRequested("INTRO_CAM");
+		if (s_introCam && inMovieMode)
+			mc2::fmt::print_err("[INTRO_CAM v1] turn={} focus={:.1f},{:.1f},{:.1f} goal={:.1f},{:.1f},{:.1f} goalPosT={:.2f} pitch={:.2f} yaw={:.2f} goalRotT={:.2f} alt={:.1f} fov={:.1f} ground={:.1f} simElev={:.1f}\n",
+				turn, position.x, position.y, position.z, goalPosition.x, goalPosition.y, goalPosition.z, goalPosTime, projectionAngle, cameraRotation, goalRotTime, cameraAltitude, camera_fov,
+				TerrainRuntime::sampleVisualHeight(glm::vec3(position.x, position.y, 0.0f)), land ? land->getTerrainElevation(position) : -1.0f);
+	}
 	if (pitchActive) {
 		if (projectionAngle != pitchLast || goalRotTime > 0.0f)
 			pitchActive = false;
@@ -591,6 +601,8 @@ long Camera::update (void)
 			}
 		}
 	}
+
+	scriptedFocusMoved = false;
 
 	return NO_ERR;
 }
