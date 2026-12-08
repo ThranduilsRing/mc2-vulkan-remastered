@@ -21,30 +21,15 @@ import re
 import sys
 import time
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 MAX_WAIT_S = 540.0
 WARM_DONE = r"\[warm\] done rc=0\b"
 WARM_FAIL = r"\[warm\] done rc=(?!0\b)\d+|^Traceback|warm: (?:skipped|yielded|tracked changes|host busy)"
 
 
 def pid_alive(pid: int) -> bool:
-    if os.name == "nt":
-        import ctypes
-        kernel32 = ctypes.windll.kernel32
-        handle = kernel32.OpenProcess(0x1000, False, pid)   # PROCESS_QUERY_LIMITED_INFORMATION
-        if not handle:
-            return False
-        try:
-            code = ctypes.c_ulong()
-            return bool(kernel32.GetExitCodeProcess(handle, ctypes.byref(code))) and code.value == 259   # STILL_ACTIVE
-        finally:
-            kernel32.CloseHandle(handle)
-    try:
-        os.kill(pid, 0)
-    except ProcessLookupError:
-        return False
-    except PermissionError:
-        return True
-    return True
+    from smoke_lib.child_registry import pid_alive as probe   # the one liveness probe: never os.kill on Windows
+    return probe(pid)
 
 
 def read_tail(path: str, limit: int = 2_000_000) -> str:
@@ -71,7 +56,6 @@ def check(args, now=None):
     if args.pid is not None and not pid_alive(args.pid):
         return "DONE", f"pid {args.pid} exited"
     if args.tokens:
-        sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
         import build_tokens
         snap = build_tokens.status()
         if not snap["waiters"]:
