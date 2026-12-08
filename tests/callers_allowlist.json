@@ -353,5 +353,7 @@
   "tools/mc2texcook/cook_beach_sand.py": "Operator-run deterministic cook of the beach sand detail layer (beach_sand_normal.ktx2); the cooked file ships through deploy_payload TERRAIN_LAYER_PAYLOAD.",
   "scripts/test_linux_clean_install.py": "Release-cut check run by scripts/build_release.sh (a shell caller the py-caller scan cannot see): extracts the zips and tarball on the build box and starts the game.",
   "scripts/macos/build_release_deps.sh": "Operator-run on the Mac: builds the LGPL FFmpeg and SDL3_mixer the experimental macOS tarball bundles (documented in docs/RELEASE-PROCESS.md).",
-  "scripts/run-mc2-macos.sh": "Launcher script shipped inside the macOS tarball (copied in by build_release_macos.py as run-mc2); not run from the repo."
+  "scripts/run-mc2-macos.sh": "Launcher script shipped inside the macOS tarball (copied in by build_release_macos.py as run-mc2); not run from the repo.",
+  "tools/mc2texcook/bake_energy_check.py": "Operator-run terrain detail bake energy check (usage in its docstring); no repo caller by design.",
+  "tools/mc2texcook/encode_baked_levels.py": "Operator-run BC7 block-encode step of the terrain detail bake (usage in its docstring, after bake_terrain_detail.py --raw); no repo caller by design."
 }
