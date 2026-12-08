@@ -562,7 +562,7 @@ struct Recipe {
     bool wireLogged=false, wireFailed=false;   // MC2_DIAG_VERBOSE report once per pipeline; a failed line pipeline is not retried
     uint64_t hash=0, warmKey=0;   // warmKey: background-warm manifest key (0 = not replayable)
     void stage(VkPipelineShaderStageCreateInfo info) {
-        if(info.pNext || info.pSpecializationInfo || !info.pName || std::strcmp(info.pName,"main")) reloadable=false;
+        if(info.pNext || !info.pName || std::strcmp(info.pName,"main")) reloadable=false;
         auto it=state().shaders.find(info.module);
         if(it==state().shaders.end()) { reloadable=false; shaders.emplace_back(); }
         else { const auto& [module,sh]=*it; shaders.push_back(sh); hash^=sh.hash; }

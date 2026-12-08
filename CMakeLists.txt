@@ -441,6 +441,7 @@ if(MSVC)
     add_compile_definitions("$<$<CONFIG:RelWithDebInfo>:_MSVC_STL_HARDENING=1>")
 endif()
 add_subdirectory("GuiRuntime")
+add_subdirectory("tools/toy_scene")
 include(cmake/Mc2NarrowingErrors.cmake)  # per-target /we for narrowing codes; after all lib targets exist
 # Standalone ImGui UI Editor: configured always, built only on request (`ninja ui_editor`).
 add_subdirectory("./ui_editor" "./out/ui_editor" EXCLUDE_FROM_ALL)

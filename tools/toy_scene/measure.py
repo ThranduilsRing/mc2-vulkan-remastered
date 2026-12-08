@@ -1,0 +1,387 @@
+#!/usr/bin/env python3
+"""measure.py -- per-pass GPU milliseconds for the toy scene (and, for the equivalence check, for the real game), as JSON.
+
+    py -3 tools/toy_scene/measure.py --gpu xtx --res 1920x1080 --poses inland_low,pulled,close,obl12
+    py -3 tools/toy_scene/measure.py --toggle hex_off --toggle opt:GroundAo=false     # one run per toggle set, plus the baseline
+    py -3 tools/toy_scene/measure.py --ab base hex_off --repeat 3                     # A B A B A B back to back, delta with noise bounds
+    py -3 tools/toy_scene/measure.py --target game --install G:/mc2-installs/pc-lane-03 --mission mc2_01 --poses inland_low
+    py -3 tools/toy_scene/measure.py --watch                                          # keep one toy open, print a number after every shader save
+
+WHAT: runs the toy (or the game, off-screen, through scripts/run_smoke.py) at fixed poses and reads the engine's own `[VK_GPU_PASSES v1]`
+timestamp-query lines (one window mean per 120 frames). A sample is one window; the reported number is the MEDIAN over the windows after the
+warm-up windows, with the spread (min / max / MAD) next to it. Groups: terrain, water, props, shadow, post, mech, total (the GPU span).
+WHY: the toy scene stands in for GPU COST only (docs/toy-scene-perf.md); this is the one command that turns a toy run into numbers and compares
+shader variants without rebuilding the engine.
+
+TOGGLES (--toggle NAME, repeatable, a set = one variant): a name from SHADER_TOGGLES (a text patch of the shipped GLSL, compiled with the same
+glslangValidator + spirv-opt flags the build uses into a private copy of the SPIR-V directory, selected through MC2_VULKAN_SPV_DIR: the shipped
+shaders are never touched), `opt:Key=Value` (an options.cfg key, through MC2_OPTIONS_OVERRIDE), or `ENV:NAME=VALUE` (an engine gate).
+`--patch FILE:OLD=>NEW` (repeatable) is an ad-hoc source patch for an experiment.
+
+Background only: nothing here shows a window (toy: --headless; game: run_smoke off-screen) and a game run first requires whose_mc2.py == 0.
+"""
+import argparse
+import hashlib
+import json
+import os
+import re
+import shutil
+import statistics
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "scripts"))
+try:
+    import console_child  # noqa: E402  (one conhost per child otherwise)
+    CHILD = lambda: console_child.child_kwargs(redirected=True)  # noqa: E731
+except Exception:  # pragma: no cover - the box has no console_child
+    CHILD = lambda: {}  # noqa: E731
+
+TAG = "[VK_GPU_PASSES v1] frame="
+SDK = Path(os.environ.get("VULKAN_SDK", "C:/VulkanSDK/1.4.350.0")) / "Bin"
+SPIRV_OPT_FLAGS = ["-O", "--preserve-bindings", "--preserve-spec-constants", "--target-env=vulkan1.2"]   # GameOS/gameos/CMakeLists.txt MC2_VK_SPIRV_OPT_FLAGS
+
+# --- poses: one definition for the toy and the game -------------------------------------------------------------------------------------
+# look-at world x,y (mission units), yaw/rot degrees, elevation (proj) degrees, distance (alt). The game parks its camera there
+# (MC2_CAMERA_PARK x,y,rot,proj,alt); the toy centres its patch on the same mission vertex and orbits at the same yaw/elevation/distance.
+# NOT a top-down game: every set has a 10-15 degree elevation pose.
+POSES = {
+    "inland_low": dict(x=-1280.0, y=2816.0, yaw=35.0, elev=12.0, dist=420.0, note="inland, low oblique 12 deg (toy_inland.json inland_low)"),
+    "inland_obl15": dict(x=-1280.0, y=2816.0, yaw=35.0, elev=15.0, dist=700.0, note="inland, 15 deg"),
+    "inland_mid": dict(x=-1280.0, y=2816.0, yaw=35.0, elev=40.0, dist=700.0, note="inland, 40 deg"),
+    "pulled": dict(x=-1280.0, y=2816.0, yaw=35.0, elev=30.0, dist=1800.0, note="inland, pulled back 30 deg"),
+    "close": dict(x=-1280.0, y=2816.0, yaw=35.0, elev=25.0, dist=220.0, note="inland, close 25 deg"),
+    "obl12": dict(x=-1280.0, y=2816.0, yaw=215.0, elev=12.0, dist=900.0, note="inland, 12 deg, looking the other way"),
+    "shore_low": dict(x=2816.0, y=2176.0, yaw=35.0, elev=12.0, dist=420.0, note="shoreline spot (mission vertex 72,33), low oblique"),
+    "shore_obl15": dict(x=2816.0, y=2176.0, yaw=35.0, elev=15.0, dist=700.0, note="shoreline spot, 15 deg"),
+}
+DEFAULT_POSES = "inland_low,pulled,close,obl12"
+MAP_HALF_VERTS = 50   # mission vertex = MAP_HALF_VERTS + x / 128 (verified against toy_inland.json); the toy's --center takes the vertex
+STEP = 128.0
+
+# --- toggles -----------------------------------------------------------------------------------------------------------------------------
+# (file relative to shaders/vulkan, regex, replacement).  Applied to a private copy of the GLSL; every toggle is a deletion of one cost, nothing else.
+_HEX = r"(vec4 hexTileGrad\(sampler2DArray tex, float layer, vec2 uv, vec2 dx, vec2 dy, float rotStrength, bool isNormal, vec4 mean, float lowLod\) \{)"
+SHADER_TOGGLES = {
+    "detail_off": [("terrain_tier1.frag", r"#define TS_detailEnabled \(kSp_detailEnabled < 0 \? uT\.detailEnabled : kSp_detailEnabled\)", "#define TS_detailEnabled 0")],
+    "hex_off": [("include/terrain_hex_tiling.glsl", _HEX, r"\1\n    if (true) return textureGrad(tex, vec3(uv, layer), dx, dy);")],
+    "pom_off": [("terrain_tier1.frag", r"#define TERRAIN_CUT_POM \(\(kPlanarReflection != 0 \|\| kLowTerrain != 0\) && kReflectCutPom != 0\)", "#define TERRAIN_CUT_POM true")],
+    "albedo_only": [("terrain_tier1.frag", r"#define TS_lightingEnabled \(kSp_lightingEnabled < 0 \? uT\.lightingEnabled : kSp_lightingEnabled\)", "#define TS_lightingEnabled 0")],
+    "shadows_off": [("terrain_tier1.frag", r"#define TS_enableShadows \(kSp_enableShadows < 0 \? uT\.enableShadows : kSp_enableShadows\)", "#define TS_enableShadows 0"),
+                    ("include/ground_shadow.glsl", r"(float terrainDynamicShadow\(vec3 worldPos,vec3 N\) \{)", r"\1\n    if (true) return 1.0;")],
+}
+# Option toggles: the player options the game reads (render_options.h), so the toy and the game take the same switch.
+OPTION_TOGGLES = {
+    "rt_sun_off": "RtSunShadows=false",          # terrain loses the ray-query sun visibility (the non-RT fragment variant is selected)
+    "rt_tree_off": "RtTreeShadows=false",
+    "ground_ao_off": "GroundAo=false",
+    "aniso0": "TexAnisoTerrain=0",
+    "water_refl_off": "WaterReflections=0",
+    "water_detail_off": "WaterDetail=0",
+    "post_off": "PostCAS=false,SpatialAA=0",
+}
+# Shader variants the terrain island loads (GuiRuntime/TuneMode.cpp table): output name -> (source, defines)
+TERRAIN_VARIANTS = {
+    "terrain_tier1.frag.spv": ("terrain_tier1.frag", []),
+    "terrain_tier1_rt.frag.spv": ("terrain_tier1.frag", ["-DMC2_RT_SUN_SHADOWS=1"]),
+    "terrain_tier1_skirt.frag.spv": ("terrain_tier1.frag", []),
+}
+STAGE_OF = {".frag": "frag", ".vert": "vert", ".comp": "comp"}
+
+# the headline per-pass numbers: the scope that IS the pass (a group sums nested scopes twice, so the headline is one scope)
+HEADLINE = {"terrain": "VKIsl.Terrain.Patches", "water": "VKIsl.Water", "props": "VKIsl.Props", "mech": "VKIsl.Mech"}
+
+
+def parse_log(text, skip_windows, min_frame=0):
+    """{scope: [window mean ms]} plus span list; windows with dropped/overflow timestamps and the first skip_windows are ignored."""
+    scopes, windows = {}, 0
+    for line in text.splitlines():
+        if TAG not in line:
+            continue
+        head, sep, tail = line.partition("|")
+        f = dict(re.findall(r"(\w+)=([\d.]+)", head))
+        if not sep or "n" not in f or "span_ms" not in f:
+            continue
+        windows += 1
+        if windows <= skip_windows or int(f.get("frame", 0)) < min_frame or int(f.get("dropped", 0)) or int(f.get("overflow", 0)):
+            continue
+        scopes.setdefault("Frame.span", []).append(float(f["span_ms"]))
+        for name, val in re.findall(r"(\S+?)=([\d.]+)\(x[\d.]+\)", tail):
+            scopes.setdefault(name, []).append(float(val))
+    return scopes
+
+
+def stats(vals):
+    if not vals:
+        return None
+    med = statistics.median(vals)
+    return {"median": round(med, 4), "min": round(min(vals), 4), "max": round(max(vals), 4),
+            "mad": round(statistics.median([abs(v - med) for v in vals]), 4), "n": len(vals)}
+
+
+def summarize(scopes):
+    out = {"scopes": {k: stats(v) for k, v in sorted(scopes.items())}}
+    groups = {}
+    for gname, head in HEADLINE.items():
+        if head in scopes:
+            groups[gname] = stats(scopes[head])
+    shadow = [k for k in scopes if k.startswith("VKIsl.Shadow") or k in ("VKIsl.Post.Shadow", "VKIsl.Post.ShadowResolve")]
+    post = [k for k in scopes if k.startswith("VKIsl.Post.") and k not in shadow or k.startswith("VKIsl.AA.") or k == "VKIsl.Present.Composite"]
+    for gname, names in (("shadow", shadow), ("post", post)):
+        n = min((len(scopes[k]) for k in names), default=0)
+        if n:
+            groups[gname] = stats([sum(scopes[k][i] for k in names) for i in range(n)])
+    if "Frame.span" in scopes:
+        groups["total"] = stats(scopes["Frame.span"])
+    out["groups"] = groups
+    return out
+
+
+# --- variants --------------------------------------------------------------------------------------------------------------------------
+def variant_dir(base_spv, toggles, extra_patches, scratch):
+    """SPIR-V directory for a toggle set: a private copy of base_spv with the patched terrain fragment variants recompiled. Returns (dir, env, options)."""
+    shader_patches, options, env = [], [], {}
+    for t in toggles:
+        if t in ("base", "baseline", ""):
+            continue
+        if t in SHADER_TOGGLES:
+            shader_patches += SHADER_TOGGLES[t]
+        elif t in OPTION_TOGGLES:
+            options.append(OPTION_TOGGLES[t])
+        elif t.startswith("opt:"):
+            options.append(t[4:])
+        elif t.startswith("ENV:"):
+            k, _, v = t[4:].partition("=")
+            env[k] = v
+        else:
+            raise SystemExit(f"unknown toggle {t!r}; shader: {sorted(SHADER_TOGGLES)}, option: {sorted(OPTION_TOGGLES)}, or opt:Key=Value / ENV:NAME=VALUE")
+    for spec in extra_patches:
+        f, _, rest = spec.partition(":")
+        old, _, new = rest.partition("=>")
+        shader_patches.append((f, re.escape(old), new.replace("\\", "\\\\")))
+    if not shader_patches:
+        return None, env, options
+    key = hashlib.sha1(repr((shader_patches, str(base_spv))).encode()).hexdigest()[:10]
+    out = Path(scratch) / "variants" / key
+    if (out / ".done").exists():
+        return out / "spv", env, options
+    shutil.rmtree(out, ignore_errors=True)
+    src = out / "shaders"
+    shutil.copytree(ROOT / "shaders" / "vulkan", src / "vulkan", ignore=shutil.ignore_patterns("*.spv", "*.tune.spv"))
+    shutil.copytree(ROOT / "shaders" / "include", src / "include")
+    shutil.copytree(Path(base_spv), out / "spv")
+    for f, pat, rep in shader_patches:
+        p = src / "vulkan" / f
+        text = p.read_text(encoding="utf-8")
+        new, n = re.subn(pat, rep, text, count=1)
+        if n != 1:
+            raise SystemExit(f"patch did not apply (pattern not found) in {f}: {pat}")
+        p.write_text(new, encoding="utf-8", newline="")
+    for spv, (srcname, defs) in TERRAIN_VARIANTS.items():
+        dst = out / "spv" / spv
+        tmp = out / (spv + ".raw")
+        cmd = [str(SDK / "glslangValidator"), "-V", "--target-env", "vulkan1.2", *defs, str(src / "vulkan" / srcname), "-o", str(tmp)]
+        r = subprocess.run(cmd, capture_output=True, text=True, **CHILD())
+        if r.returncode:
+            raise SystemExit("glslang failed:\n" + (r.stdout + r.stderr)[-3000:])
+        r = subprocess.run([str(SDK / "spirv-opt"), *SPIRV_OPT_FLAGS, str(tmp), "-o", str(dst)], capture_output=True, text=True, **CHILD())
+        if r.returncode:
+            raise SystemExit("spirv-opt failed:\n" + (r.stdout + r.stderr)[-3000:])
+        tmp.unlink()
+    (out / ".done").write_text("ok")
+    return out / "spv", env, options
+
+
+def gpu_env(gpu):
+    return {"xtx": "7900", "2070": "2070"}.get(gpu, gpu)   # MC2_VK_DEVICE name fragment (the toy has no run_smoke)
+
+
+# --- one run ---------------------------------------------------------------------------------------------------------------------------
+def run_toy(a, pose, toggles, scratch, tag):
+    p = POSES[pose]
+    spv, tenv, topts = variant_dir(Path(a.spv_dir), toggles, a.patch or [], scratch)
+    # Cost-equivalent size: the game's terrain pass costs ~1.6x the toy's per pixel at the same size (2070 SUPER, 1080p: detail_off -2.07 ms game vs
+    # -1.30 toy; hex_off -1.22 vs -0.81; the same ratio at three poses), so the toy draws TOY_PIXEL_SCALE x the pixels. docs/toy-scene-perf.md.
+    k = a.toy_pixel_scale ** 0.5
+    w, h = (int(round(v * k / 2)) * 2 for v in a.res)
+    cx = round(MAP_HALF_VERTS + p["x"] / STEP)
+    cy = round(MAP_HALF_VERTS - p["y"] / STEP)
+    frames = 120 * (a.skip_windows + a.windows) + 2
+    cmd = [str(a.exe), "--headless", "--no-ui", "--frames", str(frames), "--res", f"{w}x{h}", "--hfov", str(a.hfov), "--patch", str(a.patch_side),
+           "--crop", str(a.crop), "--center", f"{cx},{cy}", "--camera", f"{p['yaw']},{p['elev']},{p['dist']}", "--scene", a.scene, "--preset", a.preset,
+           "--time", "0", "--tag", tag]
+    cmd += a.toy_args or []
+    env = dict(os.environ)
+    env["MC2_VULKAN_SPV_DIR"] = str(spv if spv else a.spv_dir)
+    env["MC2_VK_DEVICE"] = gpu_env(a.gpu)
+    opts = list(topts)
+    if opts:
+        env["MC2_OPTIONS_OVERRIDE"] = ",".join(opts)
+    env.update(tenv)
+    t0 = time.time()
+    r = subprocess.run(cmd, cwd=a.cwd, env=env, capture_output=True, text=True, errors="replace", timeout=a.timeout, **CHILD())
+    wall = time.time() - t0
+    log = r.stdout + "\n" + r.stderr
+    (Path(scratch) / f"{tag}.log").write_text(log, encoding="utf-8")
+    if r.returncode:
+        raise SystemExit(f"toy exited {r.returncode}; tail:\n" + log[-2000:])
+    dev = re.search(r'\[BENCH_DEVICE v1\] device="([^"]+)"', log)
+    scopes = parse_log(log, a.skip_windows)
+    res = summarize(scopes)
+    res.update(wall_s=round(wall, 2), device=dev.group(1) if dev else "?", cmd=" ".join(cmd))
+    return res
+
+
+def run_game(a, pose, toggles, scratch, tag):
+    p = POSES[pose]
+    spv, tenv, topts = variant_dir(Path(a.install) / "shaders" / "vulkan", toggles, a.patch or [], scratch)
+    w, h = a.res
+    d = Path(scratch) / tag
+    shutil.rmtree(d, ignore_errors=True)
+    d.mkdir(parents=True)
+    park_frame = a.park_frame
+    env = dict(os.environ, MC2_SMOKE_ARTIFACT_ROOT=str(d), MC2_CAMERA_PARK=f"{p['x']},{p['y']},{p['yaw']},{p['elev']},{p['dist']}@{park_frame}",
+               MC2_WIDTH=str(w), MC2_HEIGHT=str(h))
+    if spv:
+        env["MC2_VULKAN_SPV_DIR"] = str(spv)
+    if topts:
+        env["MC2_OPTIONS_OVERRIDE"] = ",".join(topts)
+    env.update(tenv)
+    exe = Path(a.install) / "mc2.exe"
+    cmd = [sys.executable, str(ROOT / "scripts" / "run_smoke.py"), "--mission", a.mission, "--duration", str(a.duration), "--keep-logs", "--exe", str(exe),
+           "--gpu", a.gpu]   # size: ambient MC2_WIDTH/HEIGHT (run_smoke keeps an explicit pair)
+    t0 = time.time() - 1
+    r = subprocess.run(cmd, env=env, cwd=ROOT, capture_output=True, text=True, errors="replace", timeout=a.timeout, **CHILD())
+    wall = time.time() - t0
+    (d / "run_smoke.out").write_text(r.stdout + r.stderr, encoding="utf-8")
+    log = "\n".join(q.read_text(encoding="utf-8", errors="replace") for q in sorted(d.rglob("*.log")) if q.stat().st_mtime >= t0)
+    park = re.search(r"\[CAMERA_PARK v1\] frame=(\d+)", log)
+    if not park:
+        raise SystemExit("no [CAMERA_PARK v1] line: the park pose did not apply; tail:\n" + (r.stdout + r.stderr)[-2000:])
+    scopes = parse_log(log, a.skip_windows, int(park[1]) + a.settle)
+    res = summarize(scopes)
+    res.update(wall_s=round(wall, 2), rc=r.returncode, cmd=" ".join(cmd))
+    return res
+
+
+def run_one(a, pose, toggles, scratch, tag):
+    return (run_game if a.target == "game" else run_toy)(a, pose, toggles, scratch, tag)
+
+
+def headline(res):
+    g = res["groups"]
+    return {k: g[k]["median"] for k in ("terrain", "water", "props", "mech", "shadow", "post", "total") if k in g}
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--target", choices=("toy", "game"), default="toy")
+    ap.add_argument("--exe", default=str(ROOT / "build64-ninja" / "tools" / "toy_scene" / "mc2_toy_scene.exe"))
+    ap.add_argument("--cwd", default=None, help="toy working directory: an install with data/ (default: the lane install named by MC2_TOY_CWD)")
+    ap.add_argument("--spv-dir", default=str(ROOT / "build64-ninja" / "shaders" / "vulkan"), help="the SPIR-V the build produced (the base of every variant)")
+    ap.add_argument("--install", help="game install (target game)")
+    ap.add_argument("--mission", default="mc2_01")
+    ap.add_argument("--gpu", default="xtx", help="xtx | 2070 | a name fragment MC2_VK_DEVICE matches")
+    ap.add_argument("--res", default="1920x1080", help="the GAME size the numbers stand for (the toy draws --toy-pixel-scale x the pixels)")
+    ap.add_argument("--toy-pixel-scale", type=float, default=1.6, help="toy pixel count / game pixel count (calibration against the game's terrain cost)")
+    ap.add_argument("--poses", default=DEFAULT_POSES)
+    ap.add_argument("--windows", type=int, default=7, help="measured windows of 120 frames per run (the median is taken over these)")
+    ap.add_argument("--skip-windows", type=int, default=3, help="warm-up windows dropped (the terrain colormap cook imports asynchronously)")
+    ap.add_argument("--toggle", action="append", default=[], help="repeat; each --toggle is ONE variant (join several with +: hex_off+aniso0)")
+    ap.add_argument("--ab", nargs=2, metavar=("A", "B"), help="two toggle sets (+ joined, 'base' = none); runs A B A B ... back to back")
+    ap.add_argument("--repeat", type=int, default=3, help="--ab rounds")
+    ap.add_argument("--patch", action="append", help="FILE:OLD=>NEW ad-hoc source patch applied to every run")
+    ap.add_argument("--scene", default="patch")
+    ap.add_argument("--preset", default="day")
+    ap.add_argument("--hfov", type=float, default=65.0)
+    ap.add_argument("--patch-side", type=int, default=65, help="toy terrain patch, vertices per side (128 wu each)")
+    ap.add_argument("--crop", type=int, default=2048, help="toy colormap crop, texels per side")
+    ap.add_argument("--toy-args", nargs=argparse.REMAINDER, help="rest of the command line goes to the toy")
+    ap.add_argument("--park-frame", type=int, default=60)
+    ap.add_argument("--settle", type=int, default=200)
+    ap.add_argument("--duration", type=int, default=30, help="game seconds")
+    ap.add_argument("--timeout", type=int, default=900)
+    ap.add_argument("--out", help="JSON output path (default: stdout only)")
+    ap.add_argument("--scratch", default=os.environ.get("MC2_LANE_SCRATCH", "G:/mc2-tmp/toy-measure"))
+    ap.add_argument("--watch", action="store_true")
+    a = ap.parse_args()
+    a.exe = str(Path(a.exe).resolve()); a.spv_dir = str(Path(a.spv_dir).resolve())
+    a.res = tuple(int(v) for v in a.res.lower().split("x"))
+    a.res = (a.res[0], a.res[1])
+    if a.cwd is None:
+        a.cwd = os.environ.get("MC2_TOY_CWD") or (a.install if a.install else "G:/mc2-installs/pc-lane-03")
+    if a.watch:
+        return watch(a)
+    scratch = Path(a.scratch) / "measure"
+    scratch.mkdir(parents=True, exist_ok=True)
+    poses = a.poses.split(",")
+    for p in poses:
+        if p not in POSES:
+            raise SystemExit(f"unknown pose {p!r}; known: {sorted(POSES)}")
+    result = {"target": a.target, "gpu": a.gpu, "res": f"{a.res[0]}x{a.res[1]}", "poses": {}}
+    if a.ab:
+        sets = [s.split("+") for s in a.ab]
+        for pose in poses:
+            samples = {0: [], 1: []}
+            for rnd in range(a.repeat):
+                for i, ts in enumerate(sets):
+                    res = run_one(a, pose, ts, scratch, f"{pose}_ab{i}_{rnd}")
+                    samples[i].append(res["groups"]["terrain"]["median"] if "terrain" in res["groups"] else res["groups"]["total"]["median"])
+                    samples.setdefault("full", []).append((i, headline(res)))
+            ma, mb = statistics.median(samples[0]), statistics.median(samples[1])
+            noise = max(max(samples[0]) - min(samples[0]), max(samples[1]) - min(samples[1])) / 2
+            result["poses"][pose] = {"A": a.ab[0], "B": a.ab[1], "terrain_A_ms": round(ma, 4), "terrain_B_ms": round(mb, 4), "delta_ms": round(mb - ma, 4),
+                                     "delta_pct": round(100 * (mb - ma) / ma, 2) if ma else None, "noise_ms": round(noise, 4),
+                                     "significant": abs(mb - ma) > 2 * noise, "runs_A": samples[0], "runs_B": samples[1]}
+            print(f"[ab] {pose}: terrain A={ma:.3f} B={mb:.3f} delta={mb - ma:+.3f} ms ({result['poses'][pose]['delta_pct']}%) +-{noise:.3f} "
+                  f"{'SIGNIFICANT' if result['poses'][pose]['significant'] else 'within noise'}", flush=True)
+    else:
+        sets = [["base"]] + [t.split("+") for t in a.toggle]
+        for pose in poses:
+            result["poses"][pose] = {}
+            for ts in sets:
+                name = "+".join(ts)
+                res = run_one(a, pose, ts, scratch, f"{pose}_{name}")
+                result["poses"][pose][name] = res
+                print(f"[{pose} {name}] " + " ".join(f"{k}={v}" for k, v in headline(res).items()) + f"  wall={res['wall_s']}s", flush=True)
+    text = json.dumps(result, indent=1)
+    if a.out:
+        Path(a.out).parent.mkdir(parents=True, exist_ok=True)
+        Path(a.out).write_text(text, encoding="utf-8")
+    else:
+        print(text)
+
+
+def watch(a):
+    """Keep ONE toy open (hot reload) and print the pass numbers after every shader save: the 'edit a line, see the ms' loop."""
+    p = POSES[a.poses.split(",")[0]]
+    cx, cy = round(MAP_HALF_VERTS + p["x"] / STEP), round(MAP_HALF_VERTS - p["y"] / STEP)
+    w, h = (int(round(v * a.toy_pixel_scale ** 0.5 / 2)) * 2 for v in a.res)
+    cmd = [str(a.exe), "--headless", "--no-ui", "--frames", "100000", "--res", f"{w}x{h}", "--hfov", str(a.hfov), "--patch", str(a.patch_side), "--crop", str(a.crop),
+           "--center", f"{cx},{cy}", "--camera", f"{p['yaw']},{p['elev']},{p['dist']}", "--scene", a.scene, "--preset", a.preset, "--time", "0", "--watch-src", str(ROOT / "shaders" / "vulkan")]
+    env = dict(os.environ, MC2_VULKAN_SPV_DIR=a.spv_dir, MC2_VK_DEVICE=gpu_env(a.gpu))
+    env["PATH"] = str(SDK) + os.pathsep + env.get("PATH", "")   # the toy's shader reload spawns glslangValidator / spirv-opt from PATH
+    proc = subprocess.Popen(cmd, cwd=a.cwd, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace", **CHILD())
+    print("[watch] toy running; edit shaders/vulkan/terrain_tier1.frag (or an include) and save; Ctrl+C to stop", flush=True)
+    t_event, windows, last = None, [], {}
+    try:
+        for line in proc.stdout:
+            if "toy_scene watch" in line:
+                t_event = time.time()
+                windows = []
+                print(line.strip(), flush=True)
+            if TAG in line:
+                sc = parse_log(line, 0)
+                windows.append(sc)
+                tp = sc.get("VKIsl.Terrain.Patches", [None])[0]
+                tag = f" (+{time.time() - t_event:.1f}s after the save)" if t_event else ""
+                print(f"[watch] terrain.patches={tp} span={sc.get('Frame.span', [None])[0]}{tag}", flush=True)
+    finally:
+        proc.terminate()
+
+
+if __name__ == "__main__":
+    main()
