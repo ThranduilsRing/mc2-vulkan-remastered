@@ -152,7 +152,7 @@ static void parseMaterials(const json& entry, ModelOverrideRecord& rec) {
 
 // LOD chain entries: each must be an object with integer `lod` >= 1 (strictly ascending; LOD0 is the
 // chain's own source) and a safe source. A bad entry drops only itself (logged).
-static std::vector<ModelOverrideLod> parseLods(const json& e, std::string_view key) {
+static std::vector<ModelOverrideLod> parseLods(const json& e, std::string_view key, const ModelOverrideRecord& owner) {
     std::vector<ModelOverrideLod> out;
     if (!e.contains("lods") || !e["lods"].is_array()) return out;
     int lastLod = 0;
@@ -163,14 +163,23 @@ static std::vector<ModelOverrideLod> parseLods(const json& e, std::string_view k
         if (lod <= lastLod) { logDrop("lods 'lod' not strictly ascending (LOD0=source)", key); continue; }
         std::string lsrc = trimSource(le.value("source", std::string()));
         if (!isSafeSource(lsrc)) { logDrop("lods entry unsafe/non-glTF source", key); continue; }
-        out.push_back({lod, std::move(lsrc), le.value("distance", 0.0f)});
+        ModelOverrideLod entry{lod, std::move(lsrc), le.value("distance", 0.0f), nullptr};
+        if (le.contains("materials")) {
+            auto own = std::make_shared<ModelOverrideRecord>();
+            own->overrideClass = owner.overrideClass;
+            own->appearanceName = owner.appearanceName + "_lod" + std::to_string(lod);
+            own->manifestDir = owner.manifestDir;
+            parseMaterials(le, *own);
+            if (!own->materials.empty()) entry.material = std::move(own);
+        }
+        out.push_back(std::move(entry));
         lastLod = lod;
     }
     return out;
 }
 
 // An optional chain object {"source", "lods"}; an invalid one is dropped (logged), never the record.
-static ModelOverrideChain parseChain(const json& e, std::string_view field, std::string_view key) {
+static ModelOverrideChain parseChain(const json& e, std::string_view field, std::string_view key, const ModelOverrideRecord& owner) {
     ModelOverrideChain chain;
     if (!e.contains(field)) return chain;
     const auto& c = e.at(field);
@@ -179,7 +188,7 @@ static ModelOverrideChain parseChain(const json& e, std::string_view field, std:
     std::string source = trimSource(c.value("source", std::string()));
     if (!isSafeSource(source)) { logDrop("unsafe/non-glTF chain source", where); return chain; }
     chain.sourceRelPath = std::move(source);
-    chain.lods = parseLods(c, where);
+    chain.lods = parseLods(c, where, owner);
     return chain;
 }
 
@@ -231,15 +240,20 @@ static std::vector<ModelOverrideRecord> parseManifest(std::string_view manifestP
             rec.lateCoverageFringe = e.contains("lateCoverageFringe") &&
                 e["lateCoverageFringe"].is_boolean() && e["lateCoverageFringe"].get<bool>();
             parseMaterials(e, rec);
-            rec.lods = parseLods(e, key);
-            rec.destroyed = parseChain(e, "destroyed", key);
+            if (e.contains("upAxis")) {
+                const std::string axis = e["upAxis"].is_string() ? normalizeKey(e["upAxis"].get<std::string>()) : std::string();
+                if (axis == "y") rec.upAxisY = true;
+                else logDrop("upAxis must be \"y\" (record kept, legacy axis)", key);
+            }
+            rec.lods = parseLods(e, key, rec);
+            rec.destroyed = parseChain(e, "destroyed", key, rec);
             if (e.contains("conditions") && e["conditions"].is_object()) {
                 for (const auto& [condName, c] : e["conditions"].items()) {
                     const std::string cn = normalizeKey(condName);
                     if (cn != "worn" && cn != "abandoned") { logDrop("unknown condition " + cn, key); continue; }
                     const json wrapped = {{"intact", c}};
-                    ModelOverrideCondition cond{cn, parseChain(wrapped, "intact", key),
-                                                c.is_object() ? parseChain(c, "destroyed", key) : ModelOverrideChain{}};
+                    ModelOverrideCondition cond{cn, parseChain(wrapped, "intact", key, rec),
+                                                c.is_object() ? parseChain(c, "destroyed", key, rec) : ModelOverrideChain{}};
                     if (!cond.intact.present()) continue;   // parseChain logged why
                     rec.conditions.push_back(std::move(cond));
                 }
@@ -429,6 +443,34 @@ std::vector<std::string> modelOverrideProviderDirs(const std::vector<std::string
         if (std::find(out.begin(), out.end(), dir) == out.end()) out.push_back(dir);
     }
     return out;
+}
+
+bool glbIsTreeMakerOutput(std::string_view glbPath) {
+    std::ifstream in(std::string(glbPath), std::ios::binary);   // path-audit: loose-only (Assimp opens the GLB directly)
+    char head[20];
+    if (!in.read(head, sizeof(head)) || std::string_view(head, 4) != "glTF") return false;
+    uint32_t jsonBytes = 0;
+    for (int i = 3; i >= 0; --i) jsonBytes = (jsonBytes << 8) | static_cast<unsigned char>(head[12 + i]);
+    if (jsonBytes == 0 || jsonBytes > (8u << 20)) return false;
+    std::string json(jsonBytes, '\0');
+    if (!in.read(json.data(), static_cast<std::streamsize>(jsonBytes))) return false;
+    return json.find("\"TreeMakerUnits\"") != std::string::npos;
+}
+
+bool modelOverrideReadsYUp(const ModelOverrideRecord& rec, std::string_view glbPath) {
+    if (rec.upAxisY) return true;
+    return rec.manifestDir.starts_with("mods/") && glbIsTreeMakerOutput(glbPath);
+}
+
+std::vector<std::string> modelOverrideTextureDirs(const ModelOverrideRecord& rec, std::string_view sourceRelPath) {
+    std::vector<std::string> dirs;
+    const std::filesystem::path base(rec.manifestDir);
+    const std::string own = (base / std::filesystem::path(sourceRelPath).parent_path()).generic_string();
+    for (std::string d : {own, base.generic_string()}) {
+        while (d.size() > 1 && d.back() == '/') d.pop_back();
+        if (std::find(dirs.begin(), dirs.end(), d) == dirs.end()) dirs.push_back(std::move(d));
+    }
+    return dirs;
 }
 
 static std::vector<std::string> activeModJsonDeps(std::string_view activeMod) {

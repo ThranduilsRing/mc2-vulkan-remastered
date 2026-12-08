@@ -12,6 +12,7 @@
 
 #include <cmath>  // before any other include: which sqrt/pow overload a call binds must not depend on include order
 #include "texture_assets.h"
+#include "mech_texname_derive.h"
 #include "../GameOS/gameos/gos_profiler.h"
 #include "gvactor_internal.h"
 #include "render_snap.h"
@@ -77,6 +78,8 @@ static uint32_t s_lcSkipCountGV = 0u;
 // the texture via route-2 in txmmgr.cpp.
 static bool textureOrKtxSidecarExists(mc2::czstring tgaPath)
 {
+	if (mech_texname::isSolidColourName(tgaPath))   // synthetic glTF baseColorFactor texture: no file
+		return true;
 	if (fileExists(tgaPath))
 		return true;
 	const bool ktxPrimary = (1 != 0);   // default mode 1

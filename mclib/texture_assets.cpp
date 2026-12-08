@@ -1,4 +1,5 @@
 #include "mc2_czstring.h"
+#include "mech_texname_derive.h"
 #include "../code/tick_commit.h"
 #include "../RenderCore/TextureService.h"
 #include "../RenderCore/StockPbr.h"
@@ -440,9 +441,16 @@ DWORD load(mc2::czstring path, gos_TextureFormat format, DWORD hints, DWORD vari
     if (format==gos_Texture_Alpha && Environment.Renderer==3) format=gos_Texture_Keyed;
     source->format=format;
     File file;
-    const auto open=[&] { ZoneScopedN("TextureSource.Open"); MC2_LOAD_SCOPE("TextureSource.Open"); return file.open(path); }();
+    // A glTF material with only a baseColorFactor: a synthetic 1x1 texture of that colour, no file (BGRA bytes, like the placeholder below).
+    unsigned char solid[4];
+    const bool isSolid=mech_texname::parseSolidColourName(path,solid);
+    const auto open=[&] { ZoneScopedN("TextureSource.Open"); MC2_LOAD_SCOPE("TextureSource.Open"); return isSolid ? NO_ERR : file.open(path); }();
     std::string provider;
-    if (source->name.find("a_compass.tga") == std::string::npos) {
+    if (isSolid) {
+        source->bytes=std::make_shared<const Bytes>(Bytes{solid[2],solid[1],solid[0],solid[3]});
+        source->width=source->height=source->logicalWidth=source->logicalHeight=1;
+        provider="solid-colour";
+    } else if (source->name.find("a_compass.tga") == std::string::npos) {
         const auto sidecar=sidecarPath(source->name);
         RenderCore::KtxImage cooked; Bytes rgba; int w=0,h=0;
         if (txmLoadCooked(path,sidecar.c_str(),1==2,cooked,&provider) &&

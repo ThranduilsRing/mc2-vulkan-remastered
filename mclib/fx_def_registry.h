@@ -60,6 +60,11 @@ struct EffectDef {
     std::string texture;         // relative texture name (as authored; resolved
                                   // through the same MLRTexturePool lookup the
                                   // stock loader uses — no path validation here)
+    // "cloneOf": this def ADDS a new effect named `effect`, copied from the existing (or an
+    // earlier-added) effect `cloneOf`, then retuned by the other fields. Without it the def
+    // overlays an existing effect.
+    bool        hasCloneOf = false;
+    std::string cloneOf;
     bool        hasBlend = false;
     bool        blendAdditive = false;   // true="additive", false="alpha"
     std::vector<CurveOverride> curves;

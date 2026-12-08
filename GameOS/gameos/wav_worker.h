@@ -3,6 +3,7 @@
 #include "../../3rdparty/dr_wav.h"
 #include "audio_resample.h"
 #include "../../mclib/file.h"
+#include "utils/mc2log.h"
 #include <SDL3/SDL.h>
 #include <SDL3_mixer/SDL_mixer.h>
 #include <climits>
@@ -64,16 +65,18 @@ public:
             ZoneScopedN("Audio.Wav.Worker");
             ZoneText(path.c_str(), path.size());
             WavChunk chunk(nullptr, MIX_DestroyAudio);
-            if (!file || file->getLength() > INT_MAX) return chunk;
+            auto fail = [&](std::string_view why) { MC2_LOG(Audio, Warn, "[MOD] streamed audio '{}': {}; it is not played", path, why); return std::move(chunk); };
+            if (!file) return fail("file not found");
+            if (file->getLength() > INT_MAX) return fail("file is too large");
             std::vector<unsigned char> bytes;
             {
                 ZoneScopedN("Audio.Stream.LoadFile.Read");
                 bytes.resize(file->getLength());
-                if (file->read(bytes.data(), static_cast<long>(bytes.size())) != static_cast<long>(bytes.size())) return chunk;
+                if (file->read(bytes.data(), static_cast<long>(bytes.size())) != static_cast<long>(bytes.size())) return fail("read failed");
             }
             ZoneNamedN(decodeZone, "Audio.Stream.LoadFile.Decode", true);
             drwav wav;
-            if (!drwav_init_memory(&wav, bytes.data(), bytes.size(), nullptr)) return chunk;
+            if (!drwav_init_memory(&wav, bytes.data(), bytes.size(), nullptr)) return fail("not a readable wave file");
             struct Uninit { drwav* w; ~Uninit() { drwav_uninit(w); } } uninit{&wav};
             if (wav.channels < 1 || wav.channels > 8 || wav.sampleRate < 1000 || wav.sampleRate > 384000 || !wav.totalPCMFrameCount) return chunk;
             std::vector<float> source(static_cast<size_t>(wav.totalPCMFrameCount) * wav.channels);

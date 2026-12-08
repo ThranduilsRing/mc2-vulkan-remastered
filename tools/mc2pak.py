@@ -271,16 +271,18 @@ def main(argv=None):
             with zipfile.ZipFile(args.pak) as z:
                 aliases = read_aliases(z)
                 items = [i for i in z.infolist() if i.filename not in RESERVED]
+                # The alias table names its targets by key (lower case); a loose pak stores entries under their on-disk case.
+                by_key = {key(i.filename): i for i in items}
                 if args.command == 'list':
                     for i in items:
                         print(f'{i.filename}\t{i.file_size}\tmethod={i.compress_type}\t{i.comment.decode("utf-8")}')
                     for name, (target, src) in aliases.items():
-                        print(f'{name}\t{z.getinfo(target).file_size}\tmethod=alias\t{src}\t-> {target}')
+                        print(f'{name}\t{by_key[target].file_size}\tmethod=alias\t{src}\t-> {target}')
                     result = f'list entries={len(items) + len(aliases)} aliases={len(aliases)}'
                 else:
                     writable(args.outdir)
                     count = 0
-                    jobs = [(i.filename, i) for i in items] + [(n, z.getinfo(t)) for n, (t, _) in aliases.items()]
+                    jobs = [(i.filename, i) for i in items] + [(n, by_key[t]) for n, (t, _) in aliases.items()]
                     for name, i in jobs:
                         if fnmatch.fnmatchcase(name, args.match):
                             target = safe_path(args.outdir, name)

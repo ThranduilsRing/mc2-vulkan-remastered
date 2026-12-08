@@ -64,3 +64,37 @@ TEST_CASE("tree_texture_bindings/present absent alpha sidecar and interleaved mi
     CHECK(next.handles[1] == 0xffffffffu);
     CHECK(next.alpha[1]);
 }
+
+namespace {
+struct TypeShape {
+    std::array<std::uint32_t, 2> handles{0xffffffffu, 7};
+    std::array<bool, 2> alpha{false, false};
+    int handleWrites = 0;
+    std::uint32_t GetTextureHandle(std::uint32_t i) const { return handles[i]; }
+    long SetTextureHandle(std::uint32_t i, std::uint32_t h) { ++handleWrites; handles[i] = h; return 0; }
+    long SetTextureAlpha(std::uint32_t i, bool a) { alpha[i] = a; return 0; }
+};
+struct TwoSlotShape {
+    std::array<std::uint32_t, 2> handles{};
+    long GetNumTextures() const { return 2; }
+    void GetTextureName(long i, char* out, long) { std::strcpy(out, i == 0 ? "A_leaf" : "trunk"); }
+    void SetTextureHandle(long i, std::uint32_t h) { handles[i] = h; }
+    void SetTextureAlpha(long, bool) {}
+};
+}
+
+TEST_CASE("tree_texture_bindings/publishTo syncs a differing shared type and leaves a matching one untouched") {
+    TreeTextureBindings b;
+    TwoSlotShape inst;
+    b.apply(inst, [](const char*, bool alpha) {
+        TreeTextureBindings::Binding r; r.handle = alpha ? 11 : 7; r.present = true; r.alpha = alpha; return r;
+    });
+    TypeShape type;          // slot 0 pinned to a different default, slot 1 already matches
+    b.publishTo(type);
+    CHECK(type.handles[0] == 11);
+    CHECK(type.alpha[0]);
+    CHECK(type.handles[1] == 7);
+    CHECK(type.handleWrites == 1);   // only the differing slot was written
+    b.publishTo(type);
+    CHECK(type.handleWrites == 1);   // idempotent: stock trees pay nothing per instance
+}

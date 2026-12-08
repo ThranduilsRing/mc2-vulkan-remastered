@@ -12,6 +12,7 @@
 #include "spec_library.h"
 #include "fx_trace/fx_trace.h"
 #include <cctype>
+#include <cstring>
 
 namespace mc2 {
 namespace particles {
@@ -133,6 +134,35 @@ gosFX::Effect::Specification* SpecLibrary::Find(mc2::czstring name)
         Verify(spec->m_effectID == i);
     }
     return spec;
+}
+
+gosFX::Effect::Specification* SpecLibrary::CloneAs(mc2::czstring srcName, mc2::czstring newName)
+{
+    if (!srcName || !newName || !newName[0]) return nullptr;
+    const auto src = m_nameIndex.find(std::string_view(srcName));
+    if (src == m_nameIndex.end() || m_nameIndex.count(std::string_view(newName))) return nullptr;
+
+    // Round-trip through the spec's own Save/Create so the copy has the exact subclass and curves.
+    Stuff::DynamicMemoryStream out(1u << 20);
+    out.Rewind();
+    const auto& [srcKey, srcIndex] = *src;
+    (void)srcKey;
+    m_effects[srcIndex]->Save(&out);
+    const size_t used = out.GetBytesUsed();
+    if (!used) return nullptr;
+    std::vector<unsigned char> bytes(used);
+    out.Rewind();
+    std::memcpy(bytes.data(), out.GetPointer(), used);
+    Stuff::MemoryStream in(bytes.data(), static_cast<DWORD>(used));
+    gosFX::Effect::Specification* copy = gosFX::Effect::Specification::Create(&in, gosFX::CurrentGFXVersion);
+    if (!copy) return nullptr;
+    Check_Object(copy);
+
+    copy->m_name = newName;
+    copy->m_effectID = static_cast<unsigned>(m_effects.size());
+    m_effects.emplace_back(copy);
+    m_nameIndex.try_emplace(std::string(newName), copy->m_effectID);
+    return copy;
 }
 
 gosFX::Effect::Specification* SpecLibrary::At(unsigned index)
