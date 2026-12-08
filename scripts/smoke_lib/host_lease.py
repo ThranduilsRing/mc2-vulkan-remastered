@@ -1,6 +1,18 @@
 # scripts/smoke_lib/host_lease.py
 """FIFO engine slots shared across worktrees, with exclusive reservations for timing proofs.
 
+GPU DISCIPLINE (owner 2026-12-08): a lease covers ONE game run. Take it right before the engine launches, give it back the moment the
+engine exits, and queue again for the next run. Builds, unit tests, analysis, image diffs and waiting hold no lease. A batch `hold` is
+only for BACK-TO-BACK game runs of one chain (so another lane cannot interleave a timing proof); it is bounded three ways:
+  * total wall clock: BATCH_MAX_S (default 900 s = 15 min; env MC2_HOST_LEASE_BATCH_MAX_S). `hold` clamps its ttl to it and the
+    holder process releases at that moment with a loud log line; a longer request is shortened, never extended.
+  * merge gates (tag `merge-gate-*`) run a serial exclusive game chain that needs consecutive runs: MERGE_BATCH_MAX_S
+    (default 1200 s; env MC2_HOST_LEASE_MERGE_BATCH_MAX_S). No other tag gets it.
+  * idle between runs: a batch whose owner has launched no engine for BATCH_IDLE_S (default 120 s; env MC2_HOST_LEASE_BATCH_IDLE_S)
+    is reclaimed, so a chain that stopped to build, analyse or think gives the GPU back within two minutes. Plain holders are
+    reclaimed after IDLE_RECLAIM_S (default 300 s; env MC2_HOST_LEASE_IDLE_S).
+Never wrap a whole battery, a build or an analysis in a batch; each launcher takes its own lease per run.
+
 MC2_HOST_CORES_PER_SLOT selects physical cores per slot (default 2).
 Slot count has ONE source for every worktree: 3 while the owner cores 0-1 waiver file (WAIVER_PATH, holds an expiry epoch)
 is live, otherwise 2. MC2_HOST_GAME_SLOTS is honoured only under a private test/farm lease file. Cores 0..1 stay reserved.
@@ -55,8 +67,17 @@ OFF_ENV = "MC2_HOST_LEASE"                # "off" switches leasing off, owner on
 OWNER_ENV = "MC2_OWNER_NO_LEASE"          # "1" authorises OFF_ENV; the same owner switch run_smoke --no-lease needs
 TIMEOUT_ENV = "MC2_HOST_LEASE_TIMEOUT"    # seconds, default 600
 BATCH_ENV = "MC2_HOST_LEASE_BATCH"        # the tag of a `hold` batch lease this process's launches run under
-DEFAULT_BATCH_TTL_S = 7200.0
-MAX_BATCH_TTL_S = 6 * 3600.0              # the lane cap: no batch outlives a lane session
+BATCH_MAX_S = float(os.environ.get("MC2_HOST_LEASE_BATCH_MAX_S") or 900)               # total wall clock of any batch hold (owner 12-08: no lane holds a GPU for an hour)
+MERGE_BATCH_MAX_S = float(os.environ.get("MC2_HOST_LEASE_MERGE_BATCH_MAX_S") or 1200)  # merge gates only: their serial exclusive game chain needs consecutive runs
+DEFAULT_BATCH_TTL_S = BATCH_MAX_S
+MAX_BATCH_TTL_S = BATCH_MAX_S             # old name for the plain cap
+MERGE_BATCH_PREFIX = "merge-gate"
+
+
+def batch_cap_s(tag: str) -> float:
+    """The longest wall clock a batch named `tag` may hold the lease: the named merge-gate cap, else the general 15 minutes."""
+    return MERGE_BATCH_MAX_S if str(tag).startswith(MERGE_BATCH_PREFIX) else BATCH_MAX_S
+
 DEFAULT_TIMEOUT_S = 600.0
 HEARTBEAT_INTERVAL_S = 30.0
 HEARTBEAT_MAX_AGE_S = 120.0
@@ -64,7 +85,8 @@ WAIVER_PATH = Path("A:/Games/mc2-ops/owner_cores_waived_until")
 POLL_S = 2.0
 REPORT_EVERY_S = 30.0
 
-IDLE_RECLAIM_S = float(os.environ.get("MC2_HOST_LEASE_IDLE_S") or 900)   # holder alive but no engine on the host this long -> reclaim
+IDLE_RECLAIM_S = float(os.environ.get("MC2_HOST_LEASE_IDLE_S") or 300)   # holder alive but no engine on the host this long -> reclaim
+BATCH_IDLE_S = float(os.environ.get("MC2_HOST_LEASE_BATCH_IDLE_S") or 120)   # a batch whose owner launched no engine this long between runs -> reclaim
 MERGE_IDLE_TTL_S = 1200.0                # merge holders get at most 20 idle minutes
 
 
@@ -811,14 +833,18 @@ def _reclaim_idle(live, engines, log):
     for p, rec in live:
         cur = _read(p)
         key = f"{rec.get('pid')}:{rec.get('created')}"
-        if not cur or cur.get("legacy_guard") or cur.get("heartbeat") is not None or engines:
+        mine = engines
+        if cur and cur.get("batch") and cur.get("heartbeat") is not None:
+            mine = [e for e in engines if _managed_engine(e[0], [cur])]   # a live batch (it heartbeats): only ITS engines count, another lane's run does not keep it alive
+        if not cur or cur.get("legacy_guard") or mine:
             keep.append((p, rec))
             continue
         if cur.get("batch") and _owner_alive(cur) is False:
             log(f"[host-lease] reclaimed orphan batch holder {_holder_tag(cur)} (owner pid {cur.get('owner_pid')} dead)")
             _remove_records([(p, cur)])
             continue
-        if now - float(seen.get(key, now)) > (MERGE_IDLE_TTL_S if _holder_tag(cur).startswith("merge") else IDLE_RECLAIM_S):
+        limit = MERGE_IDLE_TTL_S if _holder_tag(cur).startswith("merge") else BATCH_IDLE_S if cur.get("batch") else IDLE_RECLAIM_S
+        if now - float(seen.get(key, now)) > limit:
             log(f"[host-lease] reclaimed idle holder {_holder_tag(cur)} after {now - float(seen[key]):.0f} s: {_describe(cur)}")
             _remove_records([(p, cur)])
         else:
@@ -1026,6 +1052,7 @@ def holder_loop(tag: str, ttl_s: float, *, exclusive: Optional[bool] = None, own
     """Body of the holder process: take the lease (waiting as usual), mark it as batch `tag`, keep it until it is released, taken
     away, its owner process dies, or the TTL passes. -> 0 on a normal end, 4 when the lease could not be taken.
     `owner_pid` 0 means unowned (the CLI `hold`, whose caller exits on purpose): then only the TTL and idle reclaim bound it."""
+    ttl_s = min(ttl_s, batch_cap_s(tag))                         # defence in depth: the holder never outlives the cap even when called directly
     owner = int(owner_pid) if owner_pid is not None else 0     # 0 = unowned: no caller process outlives this hold
     owner = owner if owner > 0 else None
     created = owner_created if owner_created not in (None, "", "None") else (
@@ -1048,7 +1075,7 @@ def holder_loop(tag: str, ttl_s: float, *, exclusive: Optional[bool] = None, own
         if not cur or cur.get("pid") != os.getpid() or cur.get("batch") != tag:
             return 0                                   # released (or cleared) from outside
         if clock() >= float(cur.get("expires", 0)):
-            log(f"[host-lease] batch {tag}: TTL reached, releasing")
+            log(f"[host-lease] BATCH CAP: batch {tag} held the lease its full {ttl_s:.0f} s wall clock (a batch may cover only back-to-back game runs), releasing it NOW; re-queue per run")
             release()
             return 0
         if _owner_alive(cur) is False:
@@ -1077,7 +1104,7 @@ def hold(tag: str, ttl_s: float = DEFAULT_BATCH_TTL_S, *, timeout_s: Optional[fl
         import console_child                       # type: ignore
     if not tag or not all(c.isalnum() or c in "-_." for c in tag):
         raise ValueError(f"batch tag {tag!r}: use letters, digits, '-', '_' or '.'")
-    ttl_s = min(max(ttl_s, 1.0), MAX_BATCH_TTL_S)
+    ttl_s = min(max(ttl_s, 1.0), batch_cap_s(tag))   # the wall-clock cap: a longer request is shortened (see the module docstring)
     owner = os.getpid() if owner_pid is None else int(owner_pid)
     inherited = next((r for _, r in _records() if _batch_member(r) and _holder_alive(r)), None)
     if inherited:
@@ -1173,7 +1200,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     h = sub.add_parser("hold", help="hold the lease for a chain of runs: start a holder process, print the env line the chain's runs need")
     h.add_argument("--tag", required=True, help="batch name; runs started with MC2_HOST_LEASE_BATCH=<tag> enter the held lease")
     h.add_argument("--exclusive", action="store_true", default=None)
-    h.add_argument("--ttl", type=float, default=DEFAULT_BATCH_TTL_S, help=f"seconds until the lease lapses (max {MAX_BATCH_TTL_S:.0f})")
+    h.add_argument("--ttl", type=float, default=DEFAULT_BATCH_TTL_S, help=f"seconds until the lease lapses (capped at {BATCH_MAX_S:.0f}, merge-gate-* tags at {MERGE_BATCH_MAX_S:.0f})")
     h.add_argument("--wait-timeout", type=float, default=None, help="seconds to wait for the lease (default MC2_HOST_LEASE_TIMEOUT or 600)")
     r = sub.add_parser("release", help="end a batch lease taken with hold")
     r.add_argument("--tag", required=True)
@@ -1196,7 +1223,7 @@ def main(argv: Optional[List[str]] = None) -> int:
         except (HostLeaseBusy, ValueError) as exc:
             print(f"[host-lease] {exc}", file=sys.stderr)
             return 4
-        print(f"[host-lease] batch {args.tag} held by pid {pid} for at most {min(args.ttl, MAX_BATCH_TTL_S):.0f} s; "
+        print(f"[host-lease] batch {args.tag} held by pid {pid} for at most {min(args.ttl, batch_cap_s(args.tag)):.0f} s; "
               f"run the chain with {BATCH_ENV}={args.tag}, end it with: host_lease release --tag {args.tag}")
         return 0
     if args.cmd == "release":
