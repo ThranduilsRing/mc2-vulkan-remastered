@@ -500,6 +500,8 @@ float waveBreakNoise(vec2 q){
 // pixel's world width (pxW, wu), so there is no band and no pop; the full path is untouched near the camera and wherever a
 // feature is not yet fully faded. farBits (MC2_WATER_DEBUG_MODE 32..63 = 32 + bits, default all) is an A/B switch: 1 mover/RT sun
 // shadow, 2 wave packets (unresolved trains), 4 shore tent blur.
+// Lockstep with kWaterFarDistance in vulkan_water_island_run.cpp: records wholly beyond it are drawn by the no-RT far shader (water_geom_far).
+const float kWaterFarDist = 3000.0;
 const float kFarMoverLo = 16.0, kFarMoverHi = 48.0;   // a mech shadow (~30 wu) is under 2 pixels wide at pxW 16, under 1 at 48
 const float kFarTentLo  = 24.0, kFarTentHi  = 64.0;   // the 3x3 tent (96 wu) is below a pixel pair; screen derivatives of the depth match it
 PREC vec2 waterWaveSlope(PREC vec2 p, float t, float footprint, float gain, float packetSize, int farBits, out float unresolvedVar){
@@ -988,7 +990,9 @@ void main(void)
     if (kLowWater == 0 && debugMode != 4 && waveLOD > 0.0 && moverW > 0.0) {
         float moverLit = moverVisibility(WorldPos,vec3(0.0,0.0,1.0));
 #ifdef MC2_RT_SUN_SHADOWS
-        moverLit = min(moverLit, rtMoverSunVisibility(WorldPos, vec3(0.0,0.0,1.0), moverFrame.sun.xyz));   // mechs are RT-only
+        // The far list (beyond kWaterFarDist) is drawn by water_geom_far, which has no ray queries: fade the RT term out before that distance so the two shaders meet.
+        const float rtNear = 1.0 - smoothstep(0.75 * kWaterFarDist, kWaterFarDist, length(viewVec));
+        if (rtNear > 0.0) moverLit = min(moverLit, mix(1.0, rtMoverSunVisibility(WorldPos, vec3(0.0,0.0,1.0), moverFrame.sun.xyz), rtNear));   // mechs are RT-only
 #endif
         moverLit = mix(1.0, moverLit, moverW);
         col *= mix(moverShadowFloor(0.4),1.0,moverLit);

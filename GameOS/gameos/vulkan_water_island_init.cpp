@@ -326,6 +326,14 @@ bool init_island(WaterIsland* s, int w, int h) {
             vlog("vkCreateGraphicsPipelines early water failed."); return false;
         }
         mc2vk::nameObject(s->device, s->pipeEarly.get(), "water.pipeEarly");
+        s->fragFar = mc2vk::OwnedShaderModule(s->device, load_spv(s->device, spv_dir() + "water_geom_far.frag.spv"));
+        if (!s->fragFar) { setFallback("spv_load_failed"); return false; }
+        stages[1].module = s->fragFar.get();
+        if (!mc2vk::create(s->pipeFar, s->device, [&](VkPipeline* h) { return mc2vk::infra::graphics(s->device, VK_NULL_HANDLE, 1, &gp, nullptr, h); })) {
+            vlog("vkCreateGraphicsPipelines far water failed."); return false;
+        }
+        mc2vk::nameObject(s->device, s->pipeFar.get(), "water.pipeFar");
+        stages[1].module = s->fragEarly.get();
         if (s->sunReady) {
             stages[1].module = s->fragEarlySun.get();
             bool ok = mc2vk::create(s->pipeEarlySun, s->device, [&](VkPipeline* h) { return mc2vk::infra::graphics(s->device, VK_NULL_HANDLE, 1, &gp, nullptr, h); });

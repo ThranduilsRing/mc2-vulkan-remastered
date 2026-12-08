@@ -41,8 +41,9 @@ struct VkWaterCullParams {
     float   clip[16];       // the four columns of u_worldToClipGL: the raw 16 floats the GL path uploads with GL_FALSE
     float   misc0[4];       // waterElevation, frameCos, shoreExt, unused
     int32_t misc1[4];       // recipeCount, maxThinRecords, mapSide, biasLegacy
+    float   cam[4];         // camera position xyz, far-water distance w (0 = no far list)
 };
-static_assert(sizeof(VkWaterCullParams) == 96, "WaterCullParams std140 size (water_cull_pack.comp.slang)");
+static_assert(sizeof(VkWaterCullParams) == 112, "WaterCullParams std140 size (water_cull_pack.comp.slang)");
 
 // Mirror of DrawArgsParams in shaders/vulkan/water_draw_args.comp.slang.
 struct VkDrawArgsParams { int32_t v[4]; };
@@ -57,6 +58,8 @@ struct WaterCullFrame {
     uint32_t mapSide;
     int32_t  biasLegacy;
     int32_t  waterVertices = 6;
+    float    camPos[3] = {0, 0, 0};
+    float    farDistance = 0;   // quads wholly beyond it go to the far list (drawn by the far pipeline); 0 = one list
     uint32_t frameIdx = 0;   // engine frame counter, for the health log only
     uint32_t gateSkips = 0;  // frames since the last record the CPU chunk gate skipped (health log only)
 };
