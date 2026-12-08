@@ -280,28 +280,28 @@ void StaticInfo::init( FitIniFile& file, mc2::czstring blockName, long hiResOffs
 		location[k].y = y;
 		location[k].z = 0.f;
 		location[k].rhw = .5;
-		location[k].u = static_cast<float>(u)/static_cast<float>(textureWidth) + (.1f / static_cast<float>(textureWidth));
-		location[k].v = static_cast<float>(v)/static_cast<float>(textureWidth) + (.1f / static_cast<float>(textureWidth));
+		location[k].u = static_cast<float>(u)/static_cast<float>(textureWidth);
+		location[k].v = static_cast<float>(v)/static_cast<float>(textureWidth);
 	}
 
 	location[3].x = location[2].x = x + width;
 	location[2].y = location[1].y = y + height;
 
-	location[2].u = location[3].u = (static_cast<float>((u + uWidth)))/(static_cast<float>(textureWidth)) + (.1f / static_cast<float>(textureWidth));
-	location[1].v = location[2].v = (static_cast<float>((v + vHeight)))/(static_cast<float>(textureWidth)) + (.1f / static_cast<float>(textureWidth));
+	location[2].u = location[3].u = (static_cast<float>((u + uWidth)))/(static_cast<float>(textureWidth));
+	location[1].v = location[2].v = (static_cast<float>((v + vHeight)))/(static_cast<float>(textureWidth));
 
 	if ( bRotated )
 	{
 
-		location[0].u = (u + uWidth)/static_cast<float>(textureWidth) + (.1f / static_cast<float>(textureWidth));;
-		location[1].u = u/static_cast<float>(textureWidth) + (.1f / static_cast<float>(textureWidth));;
-		location[2].u = u/static_cast<float>(textureWidth) + (.1f / static_cast<float>(textureWidth));
-		location[3].u = (u + uWidth)/static_cast<float>(textureWidth) + (.1f / static_cast<float>(textureWidth));
+		location[0].u = (u + uWidth)/static_cast<float>(textureWidth);;
+		location[1].u = u/static_cast<float>(textureWidth);;
+		location[2].u = u/static_cast<float>(textureWidth);
+		location[3].u = (u + uWidth)/static_cast<float>(textureWidth);
 
-		location[0].v = v/static_cast<float>(textureWidth) + (.1f / static_cast<float>(textureWidth));;
-		location[1].v = v/static_cast<float>(textureWidth) + (.1f / static_cast<float>(textureWidth));;
-		location[2].v = (v + vHeight)/static_cast<float>(textureWidth) + (.1f / static_cast<float>(textureWidth));;
-		location[3].v = (v + vHeight)/static_cast<float>(textureWidth) + (.1f / static_cast<float>(textureWidth));;
+		location[0].v = v/static_cast<float>(textureWidth);;
+		location[1].v = v/static_cast<float>(textureWidth);;
+		location[2].v = (v + vHeight)/static_cast<float>(textureWidth);;
+		location[3].v = (v + vHeight)/static_cast<float>(textureWidth);;
 	}
 	}
 
