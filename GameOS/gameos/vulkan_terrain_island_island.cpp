@@ -431,8 +431,8 @@ mc2vk::OwnedPipeline build_terrain_pipeline(const TerrainPipelineRecipe& r,
     stages[1].sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
     stages[1].stage = VK_SHADER_STAGE_FRAGMENT_BIT; stages[1].module = r.frag; stages[1].pName = "main";
     if (r.planar) cba[1].colorWriteMask = 0;
-    std::array<int32_t, 16> data{};
-    std::array<VkSpecializationMapEntry, 16> entries{};
+    std::array<int32_t, 24> data{};
+    std::array<VkSpecializationMapEntry, 24> entries{};
     unsigned n = 0;
     const auto add = [&](uint32_t id, int32_t value) {
         entries[n] = {id, static_cast<uint32_t>(n * sizeof(int32_t)), sizeof(int32_t)};
@@ -448,6 +448,8 @@ mc2vk::OwnedPipeline build_terrain_pipeline(const TerrainPipelineRecipe& r,
     if (key) {
         const auto values = key->values();
         for (unsigned i = 0; i < values.size(); ++i) add(20 + i, values[i]);
+        const auto quality = key->qualityValues();
+        for (unsigned i = 0; i < quality.size(); ++i) add(32 + i, quality[i]);
     }
     const VkSpecializationInfo spec{n, entries.data(), n * sizeof(int32_t), data.data()};
     stages[1].pSpecializationInfo = n ? &spec : nullptr;

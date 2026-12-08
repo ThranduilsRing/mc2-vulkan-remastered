@@ -16,6 +16,15 @@ static TerrainFrameUBO shipping() {
     u.concreteDetail = 3;
     return u;
 }
+TEST_CASE("terrain_spec/mission-fixed quality states key the pipeline") {
+    auto u = shipping();
+    const auto base = terrainSpecKey(u);
+    CHECK(base.qualityValues() == std::array<int32_t,3>{{0,0,0}});
+    auto v = u; v.bakedDetail = 15; CHECK(terrainSpecKey(v) != base); CHECK(terrainSpecKey(v).qualityValues()[0] == 1);
+    v = u; v.groundAoShape = 0.5f; CHECK(terrainSpecKey(v) != base); CHECK(terrainSpecKey(v).qualityValues()[1] == 1);
+    v = u; v.groundAoMaterial = 0.5f; CHECK(terrainSpecKey(v) != base); CHECK(terrainSpecKey(v).qualityValues()[2] == 1);
+    v = u; v.bakedDetail = 15; auto w = v; w.bakedDetail = 3; CHECK(terrainSpecKey(v) == terrainSpecKey(w));
+}
 TEST_CASE("terrain_spec/key separates every shader state and round trips") {
     auto u = shipping();
     const auto key = terrainSpecKey(u);

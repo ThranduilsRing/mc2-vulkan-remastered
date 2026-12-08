@@ -277,7 +277,7 @@ static float mv_cliffRefLuma = 0.0;
 #undef mv_detailNormal
 // Baked ground detail (terrain_baked_detail.slang): rock/grass/dirt/forest read the cook-time composite in 1-2 fetches each.
 float3 mv_detailNormal(float4 w, float snowWeight, float2 worldXY, float macroNz, float2 uvDx, float2 uvDy) {
-    if (uT.bakedDetail == 0) return mv_detailNormalLegacy(w, snowWeight, worldXY, macroNz, uvDx, uvDy);
+    if (TS_bakedDetail == 0) return mv_detailNormalLegacy(w, snowWeight, worldXY, macroNz, uvDx, uvDy);
     float forestRock = smoothstep(0.75, 0.95, macroNz);
     // The beach takes its share of the natural ground from every class; the sand itself stays on the legacy taps (the legacy call below).
     float sandKeep = 1.0 - mv_sandW;
@@ -291,7 +291,7 @@ float3 mv_detailNormal(float4 w, float snowWeight, float2 worldXY, float macroNz
     c.texelGM = mv_detailTexelGM;
     // The material AO proxy only reads these taps while aoFade (main(), 0 once the turf is 4+ texels per pixel) is above zero; past it the
     // result is a constant, so the fully faded far ground skips the taps it used to force (exact: same pixels as before).
-    c.needAo = uT.groundAoMaterial > 0.0 && log2(max(mv_detailTexelGM * MATV_TILING.y, 1e-6)) < 2.0;
+    c.needAo = TS_aoMatOn && log2(max(mv_detailTexelGM * MATV_TILING.y, 1e-6)) < 2.0;
     BakedAcc acc;
     acc.dN = float2(0.0); acc.cav = float2(0.0); acc.aoSum = 0.0; acc.aoW = 0.0;
     BakedLayer l;
@@ -723,7 +723,7 @@ void main() {
                 !TERRAIN_CUT_DETAIL && uT.detailStrength != 0.0)
                 dN = mv_authoredDetailNormal(v_worldPos.xy, detailUvDx, detailUvDy);
             if (!TS_authoredMaterialsOnly && !TERRAIN_CUT_DETAIL && TS_detailReady != 0 && uT.detailStrength != 0.0) {
-                if (uT.groundAoMaterial > 0.0 || mv_needDetail(baseN, lightDir, detailW, materialSnow, v_worldPos, normalLightFloor)) {
+                if (TS_aoMatOn || mv_needDetail(baseN, lightDir, detailW, materialSnow, v_worldPos, normalLightFloor)) {
                     dN = mv_detailNormal(detailW, materialSnow, v_worldPos.xy + seabedOffset, baseN.z, detailUvDx, detailUvDy);
                 } else {
                     resolveLampNormal = true;
@@ -829,7 +829,7 @@ void main() {
         // GROUND-AO-1: occlusion of the ambient/sky share only. The prelit colour carries ambient and sun together, so the sun's
         // share (the cliff split, zero in shadow) is exempt. Shape = the per-mission baked horizon AO (macro-gradient texture, .b);
         // material = the cooked source AO where the layer carries it (grass turf, normal-texel B), else a cavity proxy from the detail-normal tilt (the stock sets have no AO map).
-        if (uT.groundAoShape > 0.0 || uT.groundAoMaterial > 0.0) {
+        if (TS_aoShapeOn || TS_aoMatOn) {
             float aoShape = mv_macroGradientB;
             float aoMat = 1.0 - 0.45 * clamp(length(mv_cavityNormal.xy * uT.detailStrength) * 1.2, 0.0, 1.0);
             aoMat = lerp(aoMat, lerp(aoMat, mv_srcAoSum / max(mv_srcAoW, 1e-4), clamp(mv_srcAoW, 0.0, 1.0)), uT.groundAoSource);
