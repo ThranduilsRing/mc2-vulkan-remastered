@@ -884,6 +884,7 @@ bool gosPostProcess::runVkPostScreenShadowStaticNative()
         mc2MoverShadowNightFade(&darkness, &sunLum, &ambLum);
         std::memcpy(p.viewProj, viewProj_, 16 * sizeof(float));
         p.soften[0] = 1.0f;
+        p.soften[2] = std::atoi(mc2::gate::str<"MC2_SHADOW_DEBUG_MODE">().c_str()) == 5 ? 1.0f : 0.0f;   // DEBUG
         p.soften[1] = sunLum / std::max(sunLum + ambLum, 1e-3f);
     }
     if (useSun) frame.sunSet.writeTlas(s->device, 0, sunTlas);

@@ -52,7 +52,7 @@ vec3 worldAt(ivec2 c) {
     return p.xyz / p.w;
 }
 void emit(bool obj, float s0, float s) {
-    float f = u.debugMode == 5 ? 1.0 : u.soften.y;   // DEBUG
+    float f = u.soften.z > 0.5 ? 1.0 : u.soften.y;   // DEBUG
     // Half the multiplier: the pipeline blends 2 * src * dst, so a ratio above 1 (lightening the shadow side of an edge) survives a normalized target.
     float m = obj ? s : clamp((1.0 - f + f * s) / max(1.0 - f + f * s0, 1e-3), 0.0, 2.0);
     FragColor = vec4(vec3(0.5 * m), 1.0);
