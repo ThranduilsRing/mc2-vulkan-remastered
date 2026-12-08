@@ -167,10 +167,17 @@ def build(skel_path, lod):
         "asset": {"version": "2.0", "generator": "generate_rigged_box_mech.py (add-a-mech example)"},
         "scene": 0, "scenes": [{"nodes": roots}], "nodes": gnodes, "meshes": meshes,
         "accessors": accessors, "bufferViews": views, "buffers": [{"byteLength": len(binblob)}],
-        "materials": [{"name": "howto_box_mat", "pbrMetallicRoughness": {"baseColorFactor": [0.55, 0.42, 0.18, 1.0],
+        "images": [{"uri": TEXTURE_NAME + ".png"}], "textures": [{"source": 0}],
+        "materials": [{"name": "howto_box_mat", "pbrMetallicRoughness": {"baseColorFactor": [1.0, 1.0, 1.0, 1.0],
+                                                                       "baseColorTexture": {"index": 0},
                                                                        "metallicFactor": 0.0, "roughnessFactor": 1.0}}],
     }
     return doc, binblob, len(keep), len(meshes)
+
+
+# The mech draw path takes its colour from a texture, never from baseColorFactor: the game loads
+# data/tgl/128/<TEXTURE_NAME>.tga for this name. An untextured mesh draws plain white.
+TEXTURE_NAME = "howto_box"
 
 
 def write_glb(path, doc, binblob):
