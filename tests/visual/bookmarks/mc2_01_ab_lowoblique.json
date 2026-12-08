@@ -1,0 +1,9 @@
+{
+  "schema_v": 1,
+  "mission": "mc2_01",
+  "_note": "Default A/B poses (box_run ab): low-oblique, pulled-back views of the airbase bay over open water with the hill tree line (proj 6 = low, near the horizon, per the owner's 360-azimuth 10-90 deg camera). Camera position is that of mc2_01_saved_205644 / mc2_01_owner_lowwide; sea view and the reverse land view.",
+  "bookmarks": [
+    {"name": "ab_lowoblique_sea", "pos": [2453.333, -1984.0001, 411.1892], "rot": -176.75, "proj": 6.0, "alt": 2800.0, "covers": ["terrain", "water", "horizon", "static_prop_alpha"]},
+    {"name": "ab_lowoblique_land", "pos": [2453.333, -1984.0001, 411.1892], "rot": 3.25, "proj": 6.0, "alt": 2800.0, "covers": ["terrain", "water", "horizon", "static_prop_alpha"]}
+  ]
+}
