@@ -136,7 +136,7 @@ def main():
 
     import os
     if args.out:
-        os.makedirs(os.path.dirname(args.out), exist_ok=True)
+        os.makedirs(os.path.dirname(os.path.abspath(args.out)), exist_ok=True)
         with open(args.out, "w") as f:
             for v in V: f.write(f"v {v[0]:.5f} {v[1]:.5f} {v[2]:.5f}\n")
             for a, b, c in F + 1: f.write(f"f {a} {b} {c}\n")
@@ -152,12 +152,12 @@ def write_glb(path, V, UV, F, albedo_png, normal_png, emissive_png, embed_max):
     baseColor (+ optional normal/emissive). The baseColor image is NAMED after
     albedo_png stem so the MC2 importer derives the matching <stem>.tga."""
     import io, os
-    from PIL import Image
     # UVs come straight from the source glTF; same convention on write -> no flip.
     pos = V.astype("<f4").tobytes(); uv = UV.astype("<f4").tobytes(); idx = F.astype("<u4").ravel().tobytes()
 
     def load_png(p):
         if not (p and os.path.exists(p)): return None, None
+        from PIL import Image  # only needed when a texture is embedded
         im = Image.open(p).convert("RGBA")
         if max(im.size) > embed_max: im.thumbnail((embed_max, embed_max), Image.LANCZOS)
         b = io.BytesIO(); im.save(b, "PNG")
@@ -215,8 +215,10 @@ def write_glb(path, V, UV, F, albedo_png, normal_png, emissive_png, embed_max):
     glb = struct.pack("<III", 0x46546C67, 2, 12 + 8 + len(jsb) + 8 + len(blob))
     glb += struct.pack("<II", len(jsb), 0x4E4F534A) + jsb
     glb += struct.pack("<II", len(blob), 0x004E4942) + blob
-    os.makedirs(os.path.dirname(path), exist_ok=True)
-    open(path, "wb").write(glb)
+    # dirname() is '' for a bare filename; makedirs('') raises, which crashed --out_glb with a relative name.
+    os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
+    with open(path, "wb") as f:
+        f.write(glb)
 
 
 if __name__ == "__main__":
