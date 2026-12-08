@@ -102,7 +102,10 @@ void startWorker() {
 
 void violation(std::string_view kind, std::string_view site, bool hard = false) {
     const unsigned n = g_violations.fetch_add(1, std::memory_order_relaxed) + 1;
-    const bool abortNow = hard || mc2::gate::get<"MC2_SIM_OVERLAP_AUDIT">();
+    // Audit >= 2 with MC2_SIM_EARLY_KICK is the read-set listing mode: every distinct site prints once, nothing aborts.
+    const int audit = mc2::gate::get<"MC2_SIM_OVERLAP_AUDIT">();
+    const bool listMode = audit >= 2 && mc2::gate::get<"MC2_SIM_EARLY_KICK">();
+    const bool abortNow = hard || (audit && !listMode);
     std::snprintf(g_lastSite, sizeof g_lastSite, "%.*s %.*s", static_cast<int>(kind.size()), kind.data(),
         static_cast<int>(site.size()), site.data());
     // First hit of each distinct site prints (a read-set list), capped; repeats of a printed site stay silent.
