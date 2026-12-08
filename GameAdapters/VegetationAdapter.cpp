@@ -11,9 +11,11 @@
 #include "../GameOS/gameos/load_scope.h"
 #include "vegetation_noise.h"
 #include "vegetation_clumps.h"
+#include "vegetation_preset.h"
 #include "vegetation_hardsurface.h"
 #include "mc2_diag_verbose.h"
 #include "Gates/gate.h"
+#include "Gates/gate_cold.h"
 
 // Engine side.
 #include "gos_vegetation.h"
@@ -220,6 +222,15 @@ void GameAdapters::Vegetation::missionLoaded(Terrain* land, MissionMap* gameMap)
         "data/vegetation/schemas/grasslands.json", "data/vegetation/schemas/snow.json",
         "data/vegetation/schemas/desert.json", "data/vegetation/schemas/swamp.json"};
     std::optional<FieldRecipe> fieldRecipe;
+    // MC2_GROUND_COVER=<name>: a look preset (grass density/height/clumping/colour/wind, rock scatter). Unset = the shipped meadow.
+    GroundCover cover;
+    if (const auto presetName = mc2::gate::str<"MC2_GROUND_COVER">(); !presetName.empty() &&
+        std::all_of(presetName.begin(), presetName.end(), [](char ch) { return std::isalnum(static_cast<unsigned char>(ch)) || ch == '_' || ch == '-'; })) {
+        std::ifstream in = mc2::platform::OpenDataStream("data/vegetation/presets/" + presetName + ".json");
+        cover = readGroundCover(nlohmann::json::parse(in, nullptr, false));
+        mc2::fmt::print_err("[GROUND_COVER] preset={} loaded={}\n", presetName, cover.active ? 1 : 0);
+    }
+    GosVegetation::setLook(cover.active ? packLook(cover) : kNeutralLook);
     int woodyPlaced = 0, woodyGated = 0, clumpsGated = 0, woodyThinned = 0;   // shrub/sapling counts for the owner sheet
     for (size_t i = 0; i < paths.size(); ++i) {
         std::ifstream input = mc2::platform::OpenDataStream(paths[i]);
@@ -229,10 +240,14 @@ void GameAdapters::Vegetation::missionLoaded(Terrain* land, MissionMap* gameMap)
             if (i == 0) fieldRecipe = readFieldRecipe(doc);   // only the temperate biome carpets its ground
         }
     }
+    if (cover.active) {
+        if (fieldRecipe && cover.fieldSpacing > 0.0f) fieldRecipe->spacing = std::clamp(cover.fieldSpacing, 3.0f, 32.0f);
+        if (fieldRecipe && cover.fieldHeight > 0.0f) fieldRecipe->height = std::clamp(cover.fieldHeight, 1.0f, 12.0f);
+    }
     GosVegetation::UploadInfo uploadInfo;
     uploadInfo.maxInst = static_cast<uint32_t>(maxInst);
     PopulationRecord record;
-    int fieldBlades = 0, fieldSide = 0, fieldGaps = 0, fieldFlowers = 0;
+    int fieldBlades = 0, fieldSide = 0, fieldGaps = 0, fieldFlowers = 0, rocksPlaced = 0;
     std::array<int*,25> counters{&diagCellsTotal,&diagOOB,&diagHard,&diagNotGreen,&diagOverlay,&diagWater,
         &diagWeeds,&diagCoverKept,&instTriedTotal,&instRejWater,&instRejHard,&instRejNoneFringe,&instRejOverlay,&instRejSlope,
         &woodyPlaced,&woodyGated,&clumpsGated,&woodyThinned,&fieldBlades,&fieldSide,&fieldGaps,&fieldFlowers,&hsAlpha,&hsPure,&hsNoImg};
@@ -245,7 +260,7 @@ void GameAdapters::Vegetation::missionLoaded(Terrain* land, MissionMap* gameMap)
     {
         MC2_LOAD_SCOPE("cook.veg.key");
         const auto& exe=vegetationBuildDigest();
-        eligible=cacheAdmission(gameMap!=nullptr,legacy,exe.has_value());
+        eligible=cacheAdmission(gameMap!=nullptr,legacy,exe.has_value()) && !cover.active;   // a preset changes placement: its population never enters the shipped cache
         Digest hsDigest;
         { MC2_LOAD_SCOPE("cook.veg.key.hs"); hsDigest=gos_terrain_indirect_HardSurfaceContentDigest(); }
         uploadInfo.hsHash=fileKey(hsDigest);
@@ -301,7 +316,7 @@ void GameAdapters::Vegetation::missionLoaded(Terrain* land, MissionMap* gameMap)
         uploadInfo.readMs=std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-t).count();
     }
     uploadInfo.cache=eligible ? (hit ? "hit" : "miss") : "bypass";
-    uploadInfo.reason=eligible ? (hit ? "verified" : "absent_or_invalid") : (!gameMap ? "editor" : legacy ? "legacy_surface" : "exe_unknown");
+    uploadInfo.reason=eligible ? (hit ? "verified" : "absent_or_invalid") : (cover.active ? "ground_cover_preset" : !gameMap ? "editor" : legacy ? "legacy_surface" : "exe_unknown");
     uint64_t clumpCount=0, candidateCells=0;
     double fieldMs=0;
     const auto placeT0=std::chrono::steady_clock::now();
@@ -320,6 +335,7 @@ void GameAdapters::Vegetation::missionLoaded(Terrain* land, MissionMap* gameMap)
             const bool isCentre = clumpCentreAccepted(col,row,seed);
             // Sparse grass singles occupy gaps between layered clumps.
             const bool single = !isCentre || clumpRoll(col,row,seed,110) < 0.12f;
+            if (cover.clumpKeep < 1.0f && clumpRoll(col,row,seed,114) >= cover.clumpKeep) { ++diagNotGreen; continue; }
             if (single && clumpRoll(col,row,seed,111) > 0.10f) { ++diagNotGreen; continue; }
             const glm::vec3 pos(wx,wy,0);
             int tr=0,tc=0,sr=0,sc=0;
@@ -388,7 +404,7 @@ void GameAdapters::Vegetation::missionLoaded(Terrain* land, MissionMap* gameMap)
                 // Clustered shrub thinning (owner: ~10x fewer); grass members are untouched.
                 if (member.woody && biome != Biome::Snow) {
                     const float cluster = macroZone(instWx+371.0f+static_cast<float>(seed&511u), instWy-529.0f, 220.0f);
-                    if (clumpRoll(col,row,seed,salt+1000) >= shrubKeepChance(forestCells,cluster,slope)) { ++woodyThinned; continue; }
+                    if (clumpRoll(col,row,seed,salt+1000) >= shrubKeepChance(forestCells,cluster,slope)*cover.woodyKeep) { ++woodyThinned; continue; }
                 }
                 GosVegetation::Instance inst;
                 inst.x = instWx-originX-mapSpan*0.5f;
@@ -443,7 +459,10 @@ void GameAdapters::Vegetation::missionLoaded(Terrain* land, MissionMap* gameMap)
         }
         candidateCells=fieldCells.size();
         const long budget = static_cast<long>(maxInst) - static_cast<long>(instances.size());
-        fieldSide = fieldBladeSide(gridStep, fieldRecipe->spacing, budget, static_cast<long>(fieldCells.size()));
+        // Rocks are placed after the blades: keep room for them in the budget.
+        const long rockReserve = cover.rocksPer100 > 0.0f ? std::min(budget/4, static_cast<long>(cover.rocksPer100*(1.0f+cover.satellites)*1.6f*
+            static_cast<float>(fieldCells.size())*gridStep*gridStep/10000.0f)) : 0;
+        fieldSide = fieldBladeSide(gridStep, fieldRecipe->spacing, budget-rockReserve, static_cast<long>(fieldCells.size()));
         // Terrain-only MOVE rule (shader crBlockedTile): a 128 WU tile whose gameplay rise exceeds 45 degrees.
         const auto terrainBlocked = [&](int r, int c) {
             if (r<0 || c<0 || r+1>=mapSide || c+1>=mapSide) return false;
@@ -506,11 +525,12 @@ void GameAdapters::Vegetation::missionLoaded(Terrain* land, MissionMap* gameMap)
                 // Owner ref 3 (2026-11-10, gameplay camera) over ref 2: a fine, even, continuous
                 // sward. The 14 WU tuft field keeps only small soft dirt gaps (close-up flavour)
                 // and a gentle height swell instead of tall tufts.
-                const float tuft = macroZone(bx+static_cast<float>(seed&1023u), by, 14.0f);
-                const float tuftHeight = fieldTuftHeight(tuft);
+                const float tuft = macroZone(bx+static_cast<float>(seed&1023u), by, cover.active ? cover.gapScale : 14.0f);
+                const float tuftHeight = cover.active ? groundTuftHeight(cover, tuft) : fieldTuftHeight(tuft);
                 if (tuftHeight <= 0.0f) { ++batch.gaps; continue; }
+                if (cover.fieldKeep < 1.0f && hashf(bx*0.73f+19.0f,by*1.11f-5.0f) >= cover.fieldKeep) continue;
                 const bool flower = macroZone(bx+911.0f, by-377.0f+static_cast<float>(seed&2047u), 45.0f) > 0.74f &&
-                                    blade.seed < 0.4f;
+                                    blade.seed < 0.4f*cover.flowers;
                 int ir=0,ic=0,isr=0,isc=0;
                 land->worldToTileCell(bpos,ir,ic,isr,isc);
                 if (ir<0 || ic<0 || ir>=mapSide || ic>=mapSide || fieldHardTile(land->getTerrain(ir,ic))) continue;
@@ -548,6 +568,63 @@ void GameAdapters::Vegetation::missionLoaded(Terrain* land, MissionMap* gameMap)
             });
         fieldGaps = field.gaps;
         fieldFlowers = field.flowers;
+        if (cover.rocksPer100 > 0.0f) {
+            // Rocks: expected count per placement cell from the preset density, clustered by a coarse noise field and boosted on slopes;
+            // each rock passes the same water, road, building and cliff tests as a blade. Boulders may carry pebble satellites.
+            const float cellArea = gridStep*gridStep/10000.0f;
+            const auto tryRock = [&](int col, int row, float rx, float ry, float radius, unsigned type, float rseed) {
+                if (static_cast<int>(instances.size()) >= maxInst) return;
+                const glm::vec3 rpos(originX+static_cast<float>(col)*gridStep+rx, originY-static_cast<float>(row)*gridStep+ry, 0);
+                int ir=0,ic=0,isr=0,isc=0;
+                land->worldToTileCell(rpos,ir,ic,isr,isc);
+                if (ir<0 || ic<0 || ir>=mapSide || ic>=mapSide || fieldHardTile(land->getTerrain(ir,ic))) return;
+                const float elevation = TerrainRuntime::sampleVisibleGroundHeight(rpos);
+                if (elevation <= Terrain::waterElevation+kBeachMarginWU*0.5f) return;
+                if (gameMap && fieldOccupied(rpos)) return;
+                if (gos_terrain_indirect_HardSurfaceCoverageReadOnly(rpos.x,rpos.y) >= kHardFalloffLo) return;
+                if (slopeAt(rpos.x-originX, originY-rpos.y) > 58.0f) return;
+                GosVegetation::Instance inst;
+                inst.x = rpos.x-originX-mapSpan*0.5f;
+                inst.y = rpos.y-originY+mapSpan*0.5f;
+                inst.z = elevation;
+                inst.yaw = hashf(rpos.x*0.37f,rpos.y*0.53f)*6.2831853f;
+                inst.scale = radius;
+                inst.atlasFrame = kRockFrame | type;
+                inst.seed = rseed;
+                instances.push_back(inst);
+                ++rocksPlaced;
+            };
+            for (const auto& [col,row] : fieldCells) {
+                const float cx = originX+(static_cast<float>(col)+0.5f)*gridStep, cy = originY-(static_cast<float>(row)+0.5f)*gridStep;
+                const float patch = macroZone(cx+613.0f+static_cast<float>(seed&511u), cy-211.0f, 90.0f);
+                const float c = cover.rockCluster;
+                const float clustered = std::clamp((patch-0.50f)/0.25f, 0.0f, 1.0f);
+                const float slopeFactor = 1.0f + cover.slopeBoost*smoothstep01(8.0f,30.0f,fieldSlopes[static_cast<size_t>(row)*side+col]);
+                const float expected = cover.rocksPer100*cellArea*slopeFactor*((1.0f-c)+c*3.0f*clustered);
+                int n = static_cast<int>(expected);
+                if (clumpRoll(col,row,seed,400) < expected-static_cast<float>(n)) ++n;
+                for (int k = 0; k < n; ++k) {
+                    const auto salt = static_cast<uint32_t>(410+k*16);
+                    const float rx = clumpRoll(col,row,seed,salt)*gridStep, ry = -clumpRoll(col,row,seed,salt+1)*gridStep;
+                    const bool boulder = clumpRoll(col,row,seed,salt+2) < cover.boulderChance;
+                    const float u = clumpRoll(col,row,seed,salt+3);
+                    const float radius = boulder ? cover.boulderMin+(cover.boulderMax-cover.boulderMin)*u
+                                                 : cover.rockMin+(cover.rockMax-cover.rockMin)*u*u;   // most rocks small
+                    const unsigned type = static_cast<unsigned>(clumpRoll(col,row,seed,salt+4)*4.0f);
+                    const float rseed = clumpRoll(col,row,seed,salt+5);
+                    tryRock(col,row,rx,ry,radius,type,rseed);
+                    if (!boulder) continue;
+                    const int sats = static_cast<int>(cover.satellites*(0.5f+clumpRoll(col,row,seed,salt+6)));
+                    for (int s = 0; s < sats; ++s) {
+                        const auto ss = salt+7+static_cast<uint32_t>(s)*3;
+                        const float ang = clumpRoll(col,row,seed,ss)*6.2831853f, dist = radius*(1.2f+1.6f*clumpRoll(col,row,seed,ss+1));
+                        tryRock(col,row,rx+std::cos(ang)*dist,ry+std::sin(ang)*dist,
+                                cover.rockMin+(cover.rockMax-cover.rockMin)*clumpRoll(col,row,seed,ss+2),
+                                static_cast<unsigned>(clumpRoll(col,row,seed,ss+2)*4.0f), clumpRoll(col,row,seed,ss+2)*0.99f);
+                    }
+                }
+            }
+        }
     }
     fieldMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - fieldT0).count();
     uploadInfo.placeMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now()-placeT0).count();
@@ -570,8 +647,8 @@ void GameAdapters::Vegetation::missionLoaded(Terrain* land, MissionMap* gameMap)
         uploadInfo.writeMs=std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-t).count();
     });
     MC2_DIAGFE(stderr,
-        "[VEG v3] field blades=%d side=%d gaps=%d flowers=%d ms=%.1f shrubs_placed=%d shrubs_moved_off_meadow=%d clumps_gated=%d shrubs_thinned=%d\n",
-        fieldBlades, fieldSide, fieldGaps, fieldFlowers, fieldMs, woodyPlaced, woodyGated, clumpsGated, woodyThinned);
+        "[VEG v3] field blades=%d side=%d gaps=%d flowers=%d ms=%.1f shrubs_placed=%d shrubs_moved_off_meadow=%d clumps_gated=%d shrubs_thinned=%d rocks=%d\n",
+        fieldBlades, fieldSide, fieldGaps, fieldFlowers, fieldMs, woodyPlaced, woodyGated, clumpsGated, woodyThinned, rocksPlaced);
 
     const unsigned instCount = static_cast<unsigned>(hit ? record.population.instances.size() : instances.size());
 

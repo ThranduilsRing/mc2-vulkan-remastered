@@ -10,7 +10,7 @@
 
 namespace mc2::gate::detail {
 
-inline constexpr std::size_t kGateCount = 417;
+inline constexpr std::size_t kGateCount = 418;
 
 inline constexpr IndexEntry kIndex[kGateCount] = {
     {"MC2_ABL_ARG_GUARD", Kind::Bool, Rule::Lead1, {}},
@@ -141,6 +141,7 @@ inline constexpr IndexEntry kIndex[kGateCount] = {
     {"MC2_GPU_GROUND_PICK_PARITY_TAG", Kind::String, Rule::Std, {}},
     {"MC2_GPU_PARTICLES", Kind::Bool, Rule::DefOnLead0, {}},
     {"MC2_GPU_PARTICLES_LOG", Kind::Bool, Rule::Lead1, {}},
+    {"MC2_GROUND_COVER", Kind::String, Rule::Std, {}},
     {"MC2_HDRI_SKY", Kind::Bool, Rule::Lead0Kill, {}},
     {"MC2_HDRI_SKY_AZ_OFFSET", Kind::Float, Rule::Prefix, {}},
     {"MC2_HDR_FORCE", Kind::Bool, Rule::Lead1, {}},
