@@ -88,3 +88,34 @@ def test_deploy_copies_baked_set_only_when_it_matches_the_pins(tmp_path, monkeyp
     monkeypatch.setattr(dp, "ALLOW_STOCK_TREES", True)                              # a pin mismatch is a cook failure, softened here
     assert dp.ensure_baked_detail(str(root), str(src)) == []
     assert dp.ensure_baked_detail(str(root), str(tmp_path / "nowhere")) == []       # no source set: soft WARN
+
+
+# --- shared lighting math: the Slang port must be the GLSL body, token for token (a stale port shipped a different night look) ---
+# Mechanical GLSL -> Slang spellings only; anything else that differs is real drift.
+_SPELLING = [(r"\bvec([234])\b", r"float\1"), (r"\bivec([234])\b", r"int\1"), (r"\buvec([234])\b", r"uint\1"),
+             (r"\bmix\(", "lerp("), (r"\bfract\(", "frac("),
+             (r"sampler2D u_localShadowAtlas", "Sampler2D<float4> u_localShadowAtlas"),
+             (r"textureGather\(u_localShadowAtlas, uv, 0\)", "u_localShadowAtlas.Gather(uv, 0)")]
+
+
+def _code(text, spell):
+    text = re.sub(r"//[^\n]*", "", text)
+    text = re.sub(r"#include\s+\"[^\"]*\"", "", text)
+    text = re.sub(r"#(?:ifndef|define|endif)[ \t]*(?:MC2_LIGHT_POOL_ATTENUATION_HGLSL)?(?=\s)", "", text)
+    if spell:
+        for pat, rep in _SPELLING:
+            text = re.sub(pat, rep, text)
+    return re.sub(r"\s+", " ", text).strip()
+
+
+def test_light_pool_attenuation_slang_matches_glsl():
+    glsl = (ROOT / "shaders/include/light_pool_attenuation.hglsl").read_text(encoding="utf-8")
+    slang = (VK / "terrain/light_pool_attenuation.slang").read_text(encoding="utf-8")
+    assert _code(slang, False) == _code(glsl, True), "light_pool_attenuation.slang drifted from shaders/include/light_pool_attenuation.hglsl: diff the two"
+
+
+def test_terrain_light_pool_slang_carries_main_light_logic():
+    glsl = (ROOT / "shaders/include/terrain_light_pool.hglsl").read_text(encoding="utf-8")
+    slang = (VK / "terrain/terrain_light_pool.slang").read_text(encoding="utf-8")
+    for needle in ("kConedLampGroundGain = 2.5", "poolLights[i]._plPad1,", "plCol *= kConedLampGroundGain"):
+        assert needle in glsl and needle in slang, f"terrain_light_pool: {needle!r} missing from one side"
