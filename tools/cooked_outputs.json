@@ -38,6 +38,16 @@
   {"out": "data/terrain_layers/dirt_albedo.ktx2", "cook": "tools/mc2texcook/cook_terrain_layers.py", "required": false, "provision": "none"},
   {"out": "data/terrain_layers/concrete_albedo.ktx2", "cook": "tools/mc2texcook/cook_terrain_layers.py", "required": false, "provision": "none"},
   {"out": "data/terrain_layers/snow_albedo.ktx2", "cook": "tools/mc2texcook/cook_terrain_layers.py", "required": false, "provision": "none"},
-  {"out": "data/terrain_layers/cliff_albedo.ktx2", "cook": "tools/mc2texcook/cook_terrain_layers.py", "required": false, "provision": "none"}
+  {"out": "data/terrain_layers/cliff_albedo.ktx2", "cook": "tools/mc2texcook/cook_terrain_layers.py", "required": false, "provision": "none"},
+  {"out": "data/terrain_layers/baked/grass_L.ktx2", "cook": "tools/mc2texcook/bake_terrain_detail.py", "required": false, "provision": "none"},
+  {"out": "data/terrain_layers/baked/dirt_L.ktx2", "cook": "tools/mc2texcook/bake_terrain_detail.py", "required": false, "provision": "none"},
+  {"out": "data/terrain_layers/baked/rock_L.ktx2", "cook": "tools/mc2texcook/bake_terrain_detail.py", "required": false, "provision": "none"},
+  {"out": "data/terrain_layers/baked/forest_L.ktx2", "cook": "tools/mc2texcook/bake_terrain_detail.py", "required": false, "provision": "none"},
+  {"out": "data/terrain_layers/baked/grass_D.ktx2", "cook": "tools/mc2texcook/bake_terrain_detail.py", "required": false, "provision": "none"},
+  {"out": "data/terrain_layers/baked/dirt_D.ktx2", "cook": "tools/mc2texcook/bake_terrain_detail.py", "required": false, "provision": "none"},
+  {"out": "data/terrain_layers/baked/rock_D.ktx2", "cook": "tools/mc2texcook/bake_terrain_detail.py", "required": false, "provision": "none"},
+  {"out": "data/terrain_layers/baked/forest_D.ktx2", "cook": "tools/mc2texcook/bake_terrain_detail.py", "required": false, "provision": "none"},
+  {"out": "data/terrain_layers/baked/grass_F.ktx2", "cook": "tools/mc2texcook/bake_terrain_detail.py", "required": false, "provision": "none"},
+  {"out": "data/terrain_layers/baked/dirt_F.ktx2", "cook": "tools/mc2texcook/bake_terrain_detail.py", "required": false, "provision": "none"}
  ]
 }
