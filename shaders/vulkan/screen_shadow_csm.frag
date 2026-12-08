@@ -28,6 +28,8 @@ layout(std140,set=0,binding=3) uniform ScreenShadowParams {
     int debugMode;
     mat4 treeFreeLightMatrix;
     float terrainMaskTexel;
+    mat4 viewProj;   // screen_shadow_soften.frag
+    vec4 soften;     // x: ShadowSoften option (one hard ray here, softened after); y: the sun's share of an unshadowed pixel's light
 } u;
 float objectStaticVisibility(sampler2DShadow map, mat4 lightMatrix, vec3 worldPos) {
     vec4 p=lightMatrix*vec4(worldPos,1.0);
@@ -82,7 +84,7 @@ void main() {
         shadow = mix(shadow, min(baseShadow, rtSunTreeShadow(worldPos, N, 512.0)), treeWeight);
     }
     // Object receivers trace from their own surface, including at ground contact.
-    shadow=min(shadow,rtSunShadowFactorCeil(worldPos,N,moverFrame.sun.xyz,true,shadow));
+    shadow=min(shadow,rtSunShadowFactorCeilEx(worldPos,N,moverFrame.sun.xyz,true,shadow,u.soften.x>0.5));
     // A prop face turned from the live sun gets none of it: the self-shadow fix-2 gave buildings and turrets through the raster map,
     // exact per pixel here. The sun rays skip back faces, and the prop's vertex-baked light (static light direction) would leave
     // such a face sunlit (fog-shadow-fix-3: the compound walls read lit with the sun behind them).

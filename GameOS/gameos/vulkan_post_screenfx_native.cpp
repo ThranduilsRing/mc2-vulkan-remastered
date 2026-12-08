@@ -76,6 +76,7 @@
 #include <cstdarg>
 #include <cstdio>
 #include <cstdlib>
+#include <algorithm>
 #include <cstring>
 #include <chrono>
 #include <string>
@@ -93,6 +94,7 @@ static bool s_screenFxReachedBuild = false;
 extern void gos_GetTerrainLightDir(float* x, float* y, float* z);
 float mc2ShadowMinSunAltDeg();
 float mc2NightLightFactor();   // mclib/camera.cpp: 0 day/evening .. 1 full night
+float mc2MoverShadowNightFade(float* darkness, float* moonLum, float* ambientLum);   // mclib/camera.cpp: the live sun's and the ambient's luminance
 static float s_cloudWaterScale = 0.5f;
 void mc2SetCloudWaterScale(float v) { s_cloudWaterScale = v; }   // visual_tuning_profile cloudWaterScale
 
@@ -183,8 +185,10 @@ struct ScreenFxShadowParams {
     int debugMode;
     float treeFreeLightMatrix[16];
     float terrainMaskTexel, padding[3];
+    float viewProj[16];   // screen_shadow_soften.frag: the screen direction of the light
+    float soften[4];      // x: ShadowSoften (the resolve traces one hard ray); y: the sun's share of an unshadowed pixel's light
 };
-static_assert(sizeof(ScreenFxShadowParams)==224,"ScreenShadowParams std140");
+static_assert(sizeof(ScreenFxShadowParams)==304,"ScreenShadowParams std140");
 
 } // namespace
 
@@ -242,6 +246,8 @@ struct gosPostProcess::VkPostScreenFx {
     mc2vk::OwnedPipeline    shadowPipe;
     mc2vk::OwnedShaderModule sunFrag;
     mc2vk::OwnedPipeline sunPipe;
+    mc2vk::OwnedShaderModule softenFrag;   // screen_shadow_soften.frag: the ShadowSoften pass over the terrain's shadow term
+    mc2vk::OwnedPipeline softenPipe;
 };
 
 namespace {
@@ -628,6 +634,8 @@ bool build_state(gosPostProcess::VkPostScreenFx* s, int w, int h) {
         if (!make_pipeline(s->cloudVert.get(), s->cloudFrag.get(), s->cloudPlayout.get(), s->cloudPipe, "screenfx.cloudPipe")) return false;
         if (!make_pipeline(s->shoreVert.get(), s->shoreFrag.get(), s->shorePlayout.get(), s->shorePipe, "screenfx.shorePipe")) return false;
         if (!make_pipeline(s->shadowVert.get(), s->shadowFrag.get(), s->shadowPlayout.get(), s->shadowPipe, "screenfx.shadowPipe")) return false;
+        s->softenFrag = mc2vk::OwnedShaderModule(s->device, load_spv(s->device, spv_dir() + "screen_shadow_soften.frag.spv"));
+        if (s->softenFrag && !make_pipeline(s->shadowVert.get(), s->softenFrag.get(), s->shadowPlayout.get(), s->softenPipe, "screenfx.softenPipe")) return false;
         if (sunLayouts[1]) {
             s->sunFrag = mc2vk::OwnedShaderModule(s->device, load_spv(s->device, spv_dir() + "screen_shadow_rt.frag.spv"));
             if (!s->sunFrag || !make_pipeline(s->shadowVert.get(), s->sunFrag.get(), s->shadowPlayout.get(), s->sunPipe, "screenfx.sunPipe")) return false;
@@ -763,6 +771,16 @@ bool gosPostProcess::runVkPostScreenShadowStaticNative()
     p.mechSoft=mc2::gate::get<"MC2_SHADOW_MECH_SOFT">();
     p.enableShadows = hasStaticShadow ? 1 : 0;
     p.debugMode = 0;
+    // ShadowSoften: the resolve traces one hard ray and the pass after it softens the ground's shadow edges. The sun's share of an unshadowed pixel's light
+    // turns the change of the shadow term into a change of the scene colour.
+    const bool soften = mc2::options::current().shadowSoften && s->softenPipe;
+    if (soften) {
+        float sunLum = 0.0f, ambLum = 0.0f, darkness = 0.0f;
+        mc2MoverShadowNightFade(&darkness, &sunLum, &ambLum);
+        std::memcpy(p.viewProj, viewProj_, 16 * sizeof(float));
+        p.soften[0] = 1.0f;
+        p.soften[1] = sunLum / std::max(sunLum + ambLum, 1e-3f);
+    }
     const auto sunTlas = mc2vk::rt::scene::sunShadowTlas();
     const bool useSun = sunTlas && s->sunPipe && mc2vk::rt::scene::writeSunCutouts(frame.sunSet);
     if (useSun) frame.sunSet.writeTlas(s->device, 0, sunTlas);
@@ -829,6 +847,13 @@ bool gosPostProcess::runVkPostScreenShadowStaticNative()
         }
         vkCmdDraw(cb, 3, 1, 0, 0);
         gpuScope.end();
+    }
+    if (soften) {
+        MC2_VK_GPU_SCOPE(softenScope, cb, "VKIsl.Post.ShadowSoften");
+        mc2vk::infra::bind(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, s->softenPipe.get());
+        vkCmdBindDescriptorSets(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, s->shadowPlayout.get(), 0, 1, &frame.shadowSet, 0, nullptr);
+        vkCmdDraw(cb, 3, 1, 0, 0);
+        softenScope.end();
     }
 
     g_fx.renderUs = std::chrono::duration<double, std::micro>(clk::now() - t0).count();

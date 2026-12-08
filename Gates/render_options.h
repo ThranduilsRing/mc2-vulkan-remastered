@@ -52,6 +52,7 @@ struct RenderOptions {
     bool rtSunShadows = true; // near-field opaque prop sun contacts; raster fallback
     bool rtTreeShadows = true;
     bool rtLampShadows = true; // night lamps without a shadow-map tile cast ray-traced shadows (needs rtSunShadows)
+    bool shadowSoften = true;  // sun and moon shadows: one hard ray, then a screen-space pass that softens ground shadow edges with distance (spatial, no history)
     int baseQuality = 2;  // 0 Potato, 1 Low, 2 Medium/High; bandwidth/ALU budget
     bool shorelineLegacySuppress = true;    // suppress the legacy shoreline post pass
     int waterReflections = 2; // 0 Off, 1 Sky only, 2 Half-res; spatial, no history
@@ -153,6 +154,7 @@ inline constexpr Option kOptions[] = {
     detail::boolOpt ("RtSunShadows", &RenderOptions::rtSunShadows),
     detail::boolOpt ("RtTreeShadows", &RenderOptions::rtTreeShadows),
     detail::boolOpt ("RtLampShadows", &RenderOptions::rtLampShadows),
+    detail::boolOpt ("ShadowSoften", &RenderOptions::shadowSoften),
     detail::longOpt ("BaseQuality", &RenderOptions::baseQuality, 0, 2),
     detail::longOpt ("WaterReflections", &RenderOptions::waterReflections, 0, 2),
     detail::longOpt ("ReflectionQuality", &RenderOptions::reflectionQuality, 0, 3),

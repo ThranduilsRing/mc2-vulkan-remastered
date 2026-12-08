@@ -230,6 +230,8 @@ ISLANDS = {
         "Vulkan-only reference SMAA 1x weights with upstream area/search lookups; no GL AA counterpart. Matched day/night readability captures grade the chain.",
     "shaders/vulkan/aa_smaa_blend.frag":
         "Vulkan-only reference SMAA 1x neighborhood blending before HUD; no history or GL AA counterpart. Matched day/night readability captures grade the chain.",
+    "shaders/vulkan/screen_shadow_soften.frag":
+        "Vulkan-only screen-space shadow softening (owner 12-08); no GL counterpart. Graded on night/day low-angle captures of a shadow edge near and far.",
     "shaders/vulkan/screen_shadow_csm.frag":
         "native VK tier-1 island (VULKAN-BACKEND-L6/P-ladder): structural rewrite of the GL pass (Vulkan bindings/push-constants/SPIR-V), NOT a text-lockstep sibling. Parity is enforced at runtime pixel level per RendererFeatureRegistry convention (VK arc GL/VK visual capture pairs, VFX-9 2026-07-16 + tier1 smoke), not by RULE4 hash lockstep. Declared island-only at MERGE-WAVE-2 checker reconcile 2026-07-22.",
     "shaders/vulkan/shadow_debug_overlay.frag":
