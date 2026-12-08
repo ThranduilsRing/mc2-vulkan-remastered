@@ -210,9 +210,9 @@ struct WaterIsland : mc2vk::IslandState {
     mc2vk::ResidentTextureRef shHTexture;
     mc2vk::ResidentTextureRef foamTexture;
     mc2vk::ResidentTextureRef shMTexture;
-    mc2vk::OwnedShaderModule vert, frag, fragEarly, fragFar;
+    mc2vk::OwnedShaderModule vert, frag, fragEarly;
     mc2vk::OwnedPipelineLayout playout;
-    mc2vk::OwnedPipeline pipe, pipeEarly, pipeFar, absorption;   // pipeFar: the small far-water shader (no RT, no shore detail) for the far record list
+    mc2vk::OwnedPipeline pipe, pipeEarly, absorption;
     // Water receives the movers' ray traced sun shadow (mechs are RT-only): pipe/pipeEarly again with water_geom_rt and the sun TLAS set 2.
     mc2vk::OwnedShaderModule fragSun, fragEarlySun;
     mc2vk::OwnedPipeline pipeSun, pipeEarlySun;

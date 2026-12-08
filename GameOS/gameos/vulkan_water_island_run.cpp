@@ -102,7 +102,6 @@ bool vk_water_detail::record_reflection(WaterIsland* s, VkCommandBuffer cb, bool
     mc2vk::infra::bind(cb,VK_PIPELINE_BIND_POINT_GRAPHICS,s->maskCoverage.get());
     vkCmdBindDescriptorSets(cb,VK_PIPELINE_BIND_POINT_GRAPHICS,s->playout.get(),0,1,&s->set[par],2,offsets);
     vkCmdDrawIndirect(cb,s->native->drawArgs(par),0,1,16);
-    vkCmdDrawIndirect(cb,s->native->drawArgs(par),16,1,16);
     dr::end(ctx,cb);
     }
     {
@@ -258,10 +257,6 @@ extern "C" int mc2_vk_water_island_prewarm(int w,int h) {
     }, "water_load_dispatch");
     return submitted && recorded ? 1 : 0;
 }
-
-// Records wholly beyond this camera distance (wu) go to the far list and the no-RT far shader. Lockstep with kWaterFarDist in water_geom.frag
-// (the RT mover shadow fades out over its last quarter). Measured: the same GPU saving from 1000 to 3000 wu; 3000 keeps the RT term where mechs are legible.
-static constexpr float kWaterFarDistance = 3000.0f;
 
 static int run_water(
     int w, int h,
@@ -677,10 +672,6 @@ static int run_water(
             wf.mapSide = nat->mapSide; wf.biasLegacy = nat->biasLegacy;
             wf.frameIdx = g_mc2FrameCounter.load(std::memory_order_relaxed); wf.gateSkips = g_gateSkips; g_gateSkips = 0;
             wf.waterVertices = mc2::options::current().shorelineLook == 2 ? 384 : 6;
-            { const auto* fp = static_cast<const WaterFsParams*>(fsParams); wf.camPos[0] = fp->f0[1]; wf.camPos[1] = fp->f0[2]; wf.camPos[2] = fp->f0[3]; }
-            if (ground->visualWaterEligible && mc2::options::current().shorelineLook != 2 && gos_GetWaterFsDebugMode() != 64) {   // the far pipeline is an early-test variant; debug mode 64 = one list (A/B)
-                wf.farDistance = kWaterFarDistance;
-            }
             // D0 must include field-dry recipes: scene depth alone defines submersion.
             if (gos_GetWaterFsDebugMode() == 10) { wf.shoreExt = 1.0e9f; wf.frameCos = 0.0f; }
             if (reflectThisFrame) {
@@ -752,19 +743,14 @@ static int run_water(
             for (const auto& pipeline : s->debugWater) {
                 mc2vk::infra::bind(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline.get());
                 vkCmdDrawIndirect(cb, s->native->drawArgs(par), 0, 1, 16);
-                vkCmdDrawIndirect(cb, s->native->drawArgs(par), 16, 1, 16);
             }
         } else {
             if (mc2::options::current().shorelineLook == 1) {
                 mc2vk::infra::bind(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, s->absorption.get());
                 vkCmdDrawIndirect(cb, s->native->drawArgs(par), 0, 1, 16);
-                vkCmdDrawIndirect(cb, s->native->drawArgs(par), 16, 1, 16);
                 mc2vk::infra::bind(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, shadePipe);
             }
             mc2::battlebench::add(mc2::battlebench::DrawWater), vkCmdDrawIndirect(cb, s->native->drawArgs(par), 0, 1, 16);
-            // Far list (last records of the buffer): the small far shader; empty unless the cull was given a far distance.
-            mc2vk::infra::bind(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, earlyWater ? s->pipeFar.get() : shadePipe);
-            vkCmdDrawIndirect(cb, s->native->drawArgs(par), 16, 1, 16);
         }
         if (profileMode >= 0) {
             vkCmdEndQuery(cb, s->profileSamples.get(), par);
