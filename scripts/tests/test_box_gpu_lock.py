@@ -50,7 +50,7 @@ def run_bash(tmp_path, body, env=None, timeout=120, name="t.sh"):
     e = {"PATH": os.environ["PATH"], "WORK": str(work).replace("\\", "/"), "GL_LOCKS": str(locks).replace("\\", "/"),
          "MC2_BOX_LOCK_POLL": "0.2", "SYSTEMROOT": os.environ.get("SYSTEMROOT", "")}
     e.update(env or {})
-    return subprocess.run([BASH, str(script)], capture_output=True, text=True, timeout=timeout, env=e, **console_child.child_kwargs(redirected=True))  # background-launch: allow bash runs the lock-library test scripts, no engine
+    return subprocess.run([BASH, str(script)], capture_output=True, text=True, timeout=timeout, env=e, **console_child.child_kwargs(redirected=True))
 
 
 def test_lock_is_held_only_during_each_game_launch_never_during_builds_or_compares(tmp_path):
@@ -161,8 +161,8 @@ sleep 0.6; GL_LABEL=c1; take_lock; stamp C_got; sleep 0.3; drop_lock
     (tmp_path / "locks").mkdir(exist_ok=True)
     for s in ("gpu1.s0.lockd", "gpu1.lockd"):
         (tmp_path / "locks" / s).mkdir()
-    pa = subprocess.Popen([BASH, str(tmp_path / "a.sh")], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, env=env, **console_child.child_kwargs(redirected=True))  # background-launch: allow bash runs the lock-library test scripts, no engine
-    pc = subprocess.Popen([BASH, str(tmp_path / "c.sh")], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, env=env, **console_child.child_kwargs(redirected=True))  # background-launch: allow bash runs the lock-library test scripts, no engine
+    pa = subprocess.Popen([BASH, str(tmp_path / "a.sh")], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, env=env, **console_child.child_kwargs(redirected=True))
+    pc = subprocess.Popen([BASH, str(tmp_path / "c.sh")], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, env=env, **console_child.child_kwargs(redirected=True))
     oa, _ = pa.communicate(timeout=60)
     oc, _ = pc.communicate(timeout=60)
     t = {}
@@ -221,5 +221,5 @@ def test_remote_script_has_no_lazy_lock_for_the_whole_invocation():
 
 
 def test_remote_script_parses_in_bash():
-    p = subprocess.run([BASH, "-n"], input=box_run.REMOTE.encode(), capture_output=True, **console_child.child_kwargs(redirected=True))  # background-launch: allow bash -n syntax check, no engine
+    p = subprocess.run([BASH, "-n"], input=box_run.REMOTE.encode(), capture_output=True, **console_child.child_kwargs(redirected=True))
     assert p.returncode == 0, p.stderr.decode()
