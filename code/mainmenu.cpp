@@ -1260,7 +1260,7 @@ bool drawMenuBackdrop(int choice)
 	if (!tried[choice]) {
 		tried[choice] = true;
 		const char name[] = {'d','a','t','a','/','a','r','t','/','m','c','l','_','m','e','n','u','_','b','a','c','k','d','r','o','p','_',
-			static_cast<char>('a' + choice - 1),'.','t','g','a',0};
+			static_cast<char>('a' + choice - 1),'.','k','t','x','2',0};
 		const DWORD asset = mc2::textures::load(name, gos_Texture_Solid, gosHint_DontShrink | gosHint_MipmapFilter0);
 		if (asset != 0 && asset != 0xffffffffu) {
 			mc2::textures::pin(asset);
