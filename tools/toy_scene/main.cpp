@@ -640,6 +640,7 @@ struct Options {
     std::string mission = "mc2_01";   // the mission whose tuning profile the scene runs under (--mission NAME; "toy_scene" = no profile)
     float fogExtent = -1.f;   // map half extent the fog/out-of-bounds passes see; <0 = the patch edge, 0 = fog off
     bool atlasUnorm = true;   // the mission samples its colormap as plain UNORM (box run toy-scene-10: sRGB decode here left the ground 2.4x too dark); --atlas-srgb opts back
+    bool beamsOnly = false;   // FX loop: skip the gosFX layer (muzzle flare, impact sparks, water puffs)
     bool bare = false;        // FX loop: terrain, water and sky only (no mech, props or lamp rig), so an effect sits on what a mission shows
     bool noEye = false;       // bisect: leave the mission camera global null (as the first toy did)
     int debugView = -2;     // terrain debug view (gos_SetTerrainDebugMode: 2 raw colormap, 4 material weights, 10 height normal); -2 = leave
@@ -682,6 +683,7 @@ bool parseArgs(int argc, char** argv, Options& o) {
         else if (a == "--mech-mode") { if (!number(o.mechMode, 0, 2)) return false; }
         else if (a == "--no-eye") o.noEye = true;
         else if (a == "--bare") o.bare = true;
+        else if (a == "--beams-only") o.beamsOnly = true;
         else if (a == "--atlas-unorm") o.atlasUnorm = true;
         else if (a == "--atlas-srgb") o.atlasUnorm = false;
         else if (a == "--env") {   // NAME=VALUE for the engine's gates (e.g. MC2_SHADOW_DEBUG_MODE=6), set before anything reads them
@@ -994,7 +996,17 @@ int main(int argc, char** argv) {
     std::vector<toy_fx::Shot> fxShots;
     if (!options.fx.empty()) {
         fxShots = toy_fx::loadShots(options.fx);
-        std::printf("toy_scene fx shots=%zu (%s)\n", fxShots.size(), options.fx.c_str());
+        // The shots land on the ground (or on the water, where the miss effect is the puff): the lane ends sit at the terrain under them.
+        for (auto& shot : fxShots) {
+            const float ground = groundAt(heights, shot.target.x, shot.target.y);
+            shot.water = !water.recipes.empty() && ground < water.elevation;
+            shot.target.z = shot.water ? water.elevation : ground + 2.f;
+            shot.muzzle.z = groundAt(heights, shot.muzzle.x, shot.muzzle.y) + 14.f;
+        }
+        std::printf("toy_scene fx shots=%zu (%s)
+", fxShots.size(), options.fx.c_str());
+        if (!options.beamsOnly) std::printf("toy_scene fx effects=%d
+", toy_fx::initEffects() ? 1 : 0);
     }
     while (running) {
         if (!options.fxTune.empty() && g_mc2RenderFrame % 10 == 0) {   // live tuning: edit the file, the next frames use it
@@ -1142,7 +1154,8 @@ int main(int argc, char** argv) {
                         { casters.push_back(instance); ++propCasters.back().second; }
                 }
             }
-            if (options.bare) casters.clear();   // no preview sphere either
+            // No visible preview sphere: the prop island still wants one caster to run, so it is parked far below the map.
+            if (options.bare) casters.front().modelMatrix[11] = -50000.f;
             rebuild = false;
         }
         if (options.sweep != 0.f && props[2].loaded && propCasters.size() > 2) {   // the field searchlight turns about its post
@@ -1311,7 +1324,31 @@ int main(int argc, char** argv) {
             mc2_cone_glow::LastFlush(queued, flushed);
             std::printf("toy_scene cone glow: queued_tris=%zu flushed_tris=%zu turn=%ld clock_turn=%d\n", queued, flushed, turn, int(mc2::render_view::clock().turn));
         }
-        if (!fxShots.empty()) toy_fx::drawFrame(fxShots, elapsed);   // beams after the world passes, before the scene closes (gamecam order)
+        if (!fxShots.empty()) {   // beams after the world passes, before the scene closes (gamecam order)
+            // The game camera class builds the MLR clipper's cameraOrigin / cameraToClip from the same orbit the toy renders.
+            toyCamera.screenResolution = glm::vec3(float(gW), float(gH), 0.f);
+            toyCamera.usePerspective = true;
+            toyCamera.camera_fov = gHfov;
+            toyCamera.cameraRotation = camera.yaw * 57.29577951f;
+            toyCamera.projectionAngle = camera.elevation;
+            toyCamera.cameraAltitude = camera.distance;
+            toyCamera.position = glm::vec3(camera.target[0], camera.target[1], camera.target[2]);
+            toyCamera.cameraShift.x = camera.target[0]; toyCamera.cameraShift.y = camera.target[1]; toyCamera.cameraShiftZ = camera.target[2];
+            toyCamera.calculateProjectionConstants();
+            toy_fx::EffectView fxView;
+            fxView.cameraOrigin = &toyCamera.cameraOrigin; fxView.cameraToClip = &toyCamera.cameraToClip;
+            fxView.fogColor = 0xff000000u | (unsigned(preset->sun[0] * .5f) << 16) | (unsigned(preset->sun[1] * .5f) << 8) | unsigned(preset->sun[2] * .5f);
+            const glm::vec3 camRight = glm::normalize(glm::cross(target - eye, up)), camUp = glm::normalize(glm::cross(camRight, target - eye));
+            fxView.right = camRight; fxView.up = camUp;
+            fxView.worldToClip = gos_GetTerrainMVPMat4();
+            fxView.width = gW; fxView.height = gH;
+            if (frameOne || g_mc2RenderFrame == unsigned(options.captureAt)) {   // the placement check: the orbit target must land on the screen centre
+                const glm::vec4 clip = toyCamera.worldToClip * glm::vec4(0, 0, 0, 1);
+                std::printf("toy_scene fx camera target_clip=%.3f,%.3f,%.3f,%.3f
+", clip.x, clip.y, clip.z, clip.w);
+            }
+            toy_fx::drawFrame(fxShots, elapsed, options.beamsOnly ? nullptr : &fxView);
+        }
         mc2_color_prop_island_end_frame();
         post->endScene();
         GuiRuntime::Render();
