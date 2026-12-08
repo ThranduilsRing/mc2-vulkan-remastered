@@ -138,5 +138,5 @@ void main() {
     }
     if (dvMode() == 1 || dvMode() >= 3 || dvHidden(DV_TERRAIN)) discard;   // scene debug views: the ground decals are texture detail (clay, normals, lighting)
     FragColor = c;
-    GBuffer1  = vec4(0.5, 0.5, 1.0, 1.0);                      // rc_gbuffer1_shadowHandled_flatUp
+    GBuffer1  = vec4(0.5, 0.5, 1.0, 0.97 + 0.03 * shadow);     // shadowHandled flat-up; the shadow term rides the fraction (terrain class band) for ShadowSoften
 }
