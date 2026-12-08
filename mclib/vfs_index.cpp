@@ -427,6 +427,9 @@ void buildLocked()
 				mountPack(next, prov, mount);
 			}
 		};
+		// paks/extras.mc2pak (+ extras-2, ...): the release update's data (a point release ships only what changed since the
+		// base). Mounted first so, within the loose rung, it wins over paks/loose.mc2pak; loose files on disk still win over both.
+		mountParts("paks/extras.mc2pak", Provider::Loose, "loose");
 		mountParts("paks/loose.mc2pak", Provider::Loose, "loose");
 		mountPack("paks/sound.mc2pak", Provider::Loose, "sound", true);
 		if (!internal::modsAbsRoot().empty()) {

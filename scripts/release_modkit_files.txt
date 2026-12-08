@@ -17,3 +17,7 @@ tools/content_pipeline/provenance.py
 tools/content_pipeline/texcook.py
 tools/validate_mod_package.py
 scripts/console_child.py
+tools/content_pipeline/package.py
+tools/content_pipeline/gltf_io.py
+tools/content_pipeline/ir.py
+tools/content_pipeline/validate.py
