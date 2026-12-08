@@ -7,7 +7,8 @@
 > scale no longer requires the whole-blob overlay below — see
 > [modding-effects.md](modding-effects.md) for the per-effect `.fxdef.json` sidecar
 > (always loaded; no env var). The whole-blob `mc2.fx` overlay + `tools/mc2fx/` CLI documented in this
-> file are still the only path to **add a brand-new effect name** (Part 2 below).
+> file are the path for a wholly new particle layout. A new **name** that is a retuned copy of an existing
+> effect needs no blob at all: `"cloneOf"` in the sidecar (see [modding-effects.md](modding-effects.md)).
 
 ## Two independent problems
 1. **BIND** an effect to a weapon — pure data edit, **works today**.
