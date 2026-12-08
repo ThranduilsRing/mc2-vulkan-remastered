@@ -59,6 +59,7 @@ def launch(root: Path, env: dict, args: list[str], marker: str, timeout: int, lo
     if not env.get("DISPLAY") and shutil.which("xvfb-run"):
         command = ["xvfb-run", "-a", "-s", "-screen 0 1920x1080x24", *command]
     with log.open("wb") as sink:
+        # background-launch: allow Linux-only (xvfb-run on the box): the game runs headless, never on the Windows desktop
         proc = subprocess.Popen(command, cwd=root, env=env, stdout=sink, stderr=subprocess.STDOUT, start_new_session=True)
         deadline = time.monotonic() + timeout
         reached = False
@@ -138,6 +139,7 @@ def run_on_box(zip_dir: Path, zips: list[str], timeout: int, keep: bool) -> int:
     import box_run  # noqa: E402  (address file, key and ssh options)
     stage = f"/workspace/tmp/clean-install-{os.getpid()}"
     cache = "/workspace/tmp/clean-install-zips"   # zips are 3 GB at ~2 MB/s: kept between cuts, matched by size and sha256
+    # background-launch: allow ssh/scp helpers, spawned from the Linux box runner or the operator shell; this file ships alone to the box
     ssh = lambda cmd: subprocess.run([*box_run.SSH, cmd], capture_output=True, text=True)
     scp = ["scp", "-i", box_run.KEY, "-P", box_run.PORT, "-o", "BatchMode=yes", "-o", "LogLevel=ERROR"]
     if ssh(f"mkdir -p {stage} {cache}").returncode:
@@ -157,6 +159,7 @@ def run_on_box(zip_dir: Path, zips: list[str], timeout: int, keep: bool) -> int:
             ssh(f"ln -sf {cache}/{name} {stage}/{name}")
         remote = (f"cd {stage} && python3 {Path(__file__).name} --zip-dir {stage} --work {stage}/work --timeout {timeout} "
                   f"--zips {' '.join(zips)}")
+        # background-launch: allow ssh to the box (see ssh above)
         result = subprocess.run([*box_run.SSH_STDIN[:-1], box_run.SSH_STDIN[-1], remote], stdin=subprocess.DEVNULL)
         return result.returncode
     finally:

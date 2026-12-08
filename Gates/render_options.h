@@ -26,9 +26,14 @@ struct RenderOptions {
     int vsync = 2; // 0 Off (tears), 1 On (FIFO), 2 Fast (MAILBOX, uncapped without tearing: the default)
     int backgroundMode = 0; // a window that is not visible (minimized/hidden/cloaked) skips presents; 0 keep running, 1 also pause the mission when unfocused
     int cameraView = 2; // 0 Stock, 1 Closer, 2 Wide
+    int uiScale = 1; // in-mission HUD and pause menu scale: 0 75%, 1 100% (the shipped look), 2 125%, 3 150%
+    bool pilotHealthBar = true; // six health pips in a row above the pilot portrait on the roster card
     int cursorSize = 0; // mouse cursor scale: 0 1x, 1 1.5x, 2 2x, 3 3x
     bool remasteredBuildings = false; // bundled building art (default OFF = Classic, owner 2026-11-13); Classic leaves campaign/mod assets intact
     bool updatedTrees = false;
+    int pilotAimAssist = 0; // piloted fire: 0 Off (pure manual aim, default), 1 Lock assist (a shot whose ray strikes nothing goes at the locked target); 2 reserved (widen this range and the panel row to add it)
+    int pilotCamera = 1; // piloted view on taking a mech: 0 Centered chase, 1 Over the shoulder (default), 2 Cockpit
+    bool pilotMode = false; // MW-style pilot mode (F8 possesses a lance mech); default OFF until the owner ships it; env MC2_PILOT_MODE=1 still forces it on
     bool stockOverlayConcrete = false; // concrete look: false = new detail layers + terrain-matched overlay cement (default), true = stock overlay splotches
     // Post-process look.
     bool  postCas          = false;   // contrast-adaptive sharpening on the final image
@@ -73,6 +78,9 @@ struct RenderOptions {
     // 2 full (256 decals).
     int impactDecals = 2;
 
+    // Missile salvos fly as one real missile model per rocket (stock mech-lab component mesh) with exhaust glow and smoke; false = the classic single bolt.
+    bool missileModels = true;
+
     // Texture quality tier (docs/texture-tiers-overlay-pbr-design.md): -1 Auto (by device VRAM, resolved by textureTier()), 0 Low (stock
     // resolution), 1 Medium, 2 High, 3 Ultra.
     int textureQuality = -1;
@@ -99,6 +107,7 @@ struct RenderOptions {
     // Scene resolution relative to the output (0.5..1), upscaled spatially with a native-resolution HUD. 1 = native; the Low preset renders below
     // native so an integrated GPU keeps its frame rate. Applies after a restart.
     float renderScale = 1.0f;   // macOS default scale stays 1.0 until the owner decides
+    bool proceduralBeams = true; // laser beams drawn as resolution-independent profiles in the VFX pass; off = the classic sprite ribbon
     bool operator==(const RenderOptions&) const = default;
 };
 
@@ -152,6 +161,10 @@ inline constexpr Option kOptions[] = {
     detail::boolOpt ("VfxSoftParticles",              &RenderOptions::vfxSoftParticles),
     detail::boolOpt ("VfxLitParticles",               &RenderOptions::vfxLitParticles),
     detail::longOpt ("ImpactDecals",                  &RenderOptions::impactDecals, 0, 2),
+    detail::boolOpt ("PilotMode",                     &RenderOptions::pilotMode),
+    detail::longOpt ("PilotAimAssist",                &RenderOptions::pilotAimAssist, 0, 1),
+    detail::longOpt ("PilotCamera",                   &RenderOptions::pilotCamera, 0, 2),
+    detail::boolOpt ("MissileModels",                 &RenderOptions::missileModels),
     detail::boolOpt ("StockOverlayConcrete",          &RenderOptions::stockOverlayConcrete),
     detail::longOpt ("TextureQuality",                &RenderOptions::textureQuality, -1, 3),
     detail::boolOpt ("MechLabLocations",              &RenderOptions::mechLabLocations),
@@ -160,7 +173,9 @@ inline constexpr Option kOptions[] = {
     detail::longOpt ("AtmosphereQuality",             &RenderOptions::atmosphereQuality, 0, 2),
     detail::longOpt ("ValleyFog",                     &RenderOptions::valleyFog, 0, 2),
     detail::longOpt ("CameraView",                    &RenderOptions::cameraView, 0, 2),
+    detail::boolOpt ("PilotHealthBar",                &RenderOptions::pilotHealthBar),
     detail::boolOpt ("GroundAo",                      &RenderOptions::groundAo),
+    detail::longOpt ("UiScale",                       &RenderOptions::uiScale, 0, 3),
     detail::longOpt ("CursorSize",                    &RenderOptions::cursorSize, 0, 3),
     detail::longOpt ("TexAnisoTerrain",               &RenderOptions::texAnisoTerrain, 0, 4),
     detail::longOpt ("TexAnisoProps",                 &RenderOptions::texAnisoProps, 0, 4),
@@ -169,6 +184,7 @@ inline constexpr Option kOptions[] = {
     detail::boolOpt ("PropSpecularAA",                &RenderOptions::propSpecularAA),
     detail::floatOpt("RenderScale",                   &RenderOptions::renderScale, 0.5, 1.0),
     detail::boolOpt ("UpdatedTrees",                  &RenderOptions::updatedTrees),
+    detail::boolOpt ("ProceduralBeams",               &RenderOptions::proceduralBeams),
 };
 
 inline constexpr std::size_t kOptionCount = sizeof(kOptions) / sizeof(kOptions[0]);

@@ -10,6 +10,7 @@
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
+#include <map>
 #include <memory>
 #include <mutex>
 #include <utility>
@@ -331,6 +332,65 @@ const ModelOverrideRecord* ModelOverrideRegistry::resolve(mc2::czstring override
             return &r;
         }
     return nullptr;
+}
+
+std::vector<ModelOverrideRegistry::TreeMakerVariant> ModelOverrideRegistry::resolveTreeMaker(
+    mc2::czstring appearance, mc2::czstring shape, std::string_view mission) {
+    if (!mc2::options::current().updatedTrees) return {};
+    struct Pack {
+        ModelOverrideRegistry models;
+        std::map<std::string, std::string> mapping;
+        Pack() {
+            constexpr std::string_view root = "data/tree_maker";
+            if (!models.loadFromFile("data/tree_maker/models.json", root)) return;
+            auto file = mc2::platform::OpenDataStream("data/tree_maker/mapping.json");
+            try {
+                mapping = json::parse(file).get<decltype(mapping)>();
+            } catch (const json::exception& error) {
+                logDrop(error.what(), "tree maker mapping");
+            }
+        }
+    };
+    static const Pack pack;
+    const std::string name = normalizeKey(appearance);
+    const std::string mesh = normalizeKey(shape);
+    auto it = pack.mapping.find(mesh);
+    if (it == pack.mapping.end()) it = pack.mapping.find(name);
+    if (it == pack.mapping.end()) return {};
+    const auto& [stockName, mappedSpecies] = *it;
+    if (mappedSpecies.empty()) return {};
+
+    std::vector<TreeMakerVariant> variants;
+    auto append = [&](std::string_view species, unsigned weight) {
+        const std::string prefix = std::string(species) + "_";
+        for (const auto& r : pack.models.records_) {
+            std::string key = r.appearanceName;
+            if (r.overrideClass != "tree" || !key.starts_with(prefix) || !key.ends_with("_l0"))
+                continue;
+            // A species match must end at the numeric seed.
+            const auto seed = std::string_view(key).substr(prefix.size(), key.size() - prefix.size() - 3);
+            if (seed.empty() || seed.find_first_not_of("0123456789") != std::string_view::npos)
+                continue;
+            TreeMakerVariant variant{{}, weight};
+            for (size_t lod = 0; lod < variant.levels.size(); ++lod) {
+                key.back() = static_cast<char>('0' + lod);
+                variant.levels[lod] = pack.models.resolve("tree", key.c_str());
+            }
+            if (std::all_of(variant.levels.begin(), variant.levels.end(), [](auto* level) {
+                    return level != nullptr;
+                }))
+                variants.push_back(variant);
+        }
+    };
+    if (mappedSpecies == "conifer") {
+        const bool firDominant = mission == "mc2_06" || mission == "mc2_16" || mission == "mc2_m09";
+        append("conifer", firDominant ? 19 : 72);
+        append("fir", firDominant ? 72 : 19);
+        append("open_pine", 9);
+    } else {
+        append(mappedSpecies, 1);
+    }
+    return variants;
 }
 
 const ModelOverrideRecord* ModelOverrideRegistry::resolveBuilding(mc2::czstring shapeName) const {

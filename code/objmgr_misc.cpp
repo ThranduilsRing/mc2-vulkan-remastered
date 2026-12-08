@@ -6,6 +6,8 @@
 #include "objmgr_walk_ns.h"
 #include "../mclib/sim_overlap.h"
 #include "impact_presentation.h"
+#include "pilot_drive.h"
+#include "pilot_drive_core.h"
 
 
 //---------------------------------------------------------------------------
@@ -507,6 +509,20 @@ std::vector<InterpPose> s_interpPose;
 uint32_t s_interpStamp = 1;
 float s_presentationAlpha = 1.0f;
 
+// Position and heading of a mover between its pose at the start of the latest tick and its pose now.
+void blendPose(const InterpPose& prev, glm::vec3& pos, float& rot)
+{
+	pos = prev.current; rot = prev.heading;
+	const float a = s_presentationAlpha;
+	pos.x = prev.pos.x + (pos.x - prev.pos.x) * a;
+	pos.y = prev.pos.y + (pos.y - prev.pos.y) * a;
+	pos.z = prev.pos.z + (pos.z - prev.pos.z) * a;
+	float delta = std::fmod(rot - prev.rot, 360.0f);
+	if (delta > 180.0f) delta -= 360.0f;
+	else if (delta < -180.0f) delta += 360.0f;
+	rot = prev.rot + delta * a;
+}
+
 // The pose a mover is DRAWN at: between its pose at the start of the latest tick and its pose now. Presentation only;
 // the sim never sees it (Mission::updateObjectManager re-poses every mover exactly before the next tick).
 void presentationPose(GameObject* object, glm::vec3& pos, float& rot)
@@ -522,19 +538,15 @@ void presentationPose(GameObject* object, glm::vec3& pos, float& rot)
 	appearance->presentAnimation(prev.animation);
 	auto& animation = appearance->unitAnim();
 	mc2::sim::presentImportedAnimation(prev.previousAnimation.imported, animation.imported, s_presentationAlpha);
-	if (animation.currentGestureId == prev.previousAnimation.currentGestureId &&
-        animation.currentFrame >= prev.previousAnimation.currentFrame)
-        animation.currentFrame = prev.previousAnimation.currentFrame +
-            (animation.currentFrame - prev.previousAnimation.currentFrame) * s_presentationAlpha;
-	pos = prev.current; rot = prev.heading;
-	const float a = s_presentationAlpha;
-	pos.x = prev.pos.x + (pos.x - prev.pos.x) * a;
-	pos.y = prev.pos.y + (pos.y - prev.pos.y) * a;
-	pos.z = prev.pos.z + (pos.z - prev.pos.z) * a;
-	float delta = std::fmod(rot - prev.rot, 360.0f);
-	if (delta > 180.0f) delta -= 360.0f;
-	else if (delta < -180.0f) delta += 360.0f;
-	rot = prev.rot + delta * a;
+	if (animation.currentGestureId == prev.previousAnimation.currentGestureId) {
+		// The animation frame blends between the tick-start and tick-end frame; at a reversed clip's loop wrap the tick's own
+		// frame is presented (see framesBlend). The torso twist blends like the legs do: with the tick's own twist the drawn
+		// torso heading sawtoothed by the leg turn on every tick while the legs swept smoothly.
+		if (mc2::pilot::framesBlend(prev.previousAnimation.currentFrame, animation.currentFrame, animation.inReverse))
+			animation.currentFrame = prev.previousAnimation.currentFrame + (animation.currentFrame - prev.previousAnimation.currentFrame) * s_presentationAlpha;
+		animation.torsoRotation = mc2::pilot::lerpAngleDeg(prev.previousAnimation.torsoRotation, animation.torsoRotation, s_presentationAlpha);
+	}
+	blendPose(prev, pos, rot);
 }
 }
 
@@ -770,7 +782,7 @@ void GameObjectManager::updateAppearancesOnly( bool terrain, bool movers, bool o
 					presentationPose(mechs[i], pos, rot); }
 					{
 					int teamID = mechs[i]->getTeamId();
-					mechs[i]->getAppearance()->setObjectParameters(pos,rot,mechs[i]->drawFlags,teamID,Team::getRelation(teamID, Team::home->getId())); }
+					mechs[i]->getAppearance()->setObjectParameters(pos,rot,mc2::pilot::maskDrawFlags(mechs[i], mechs[i]->drawFlags),teamID,Team::getRelation(teamID, Team::home->getId())); }
 					{
 					inView = mechs[i]->getAppearance()->recalcBounds();
                     if (inView) ++moversInView; else ++moversOffscreen;

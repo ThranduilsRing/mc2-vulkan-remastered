@@ -22,7 +22,7 @@ def test_unsupported_version(tmp_path, version):
 def test_current_version(tmp_path):
     path = tmp_path / "replay.txt"
     path.write_text(f'MC2REPLAY 3 "unit" 123 123 123 "content" {"a" * 64}\nH 1 1 2 3 4 5\nE 0 1\n')
-    assert replay.inspect(path) == {"commands": 0, "checkpoints": 1, "first_tick": 1, "last_tick": 1}
+    assert replay.inspect(path) == {"commands": 0, "checkpoints": 1, "first_tick": 1, "last_tick": 1, "pilot_rows": 0}
 
 
 @pytest.mark.parametrize("command", ["teleport 512 -2450 -5500", "spawn clone 512 0 0",

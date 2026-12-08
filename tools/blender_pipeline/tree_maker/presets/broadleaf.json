@@ -1,0 +1,41 @@
+{
+  "species": "broadleaf",
+  "form": "broadleaf",
+  "seed": 34119,
+  "trunk": {
+    "height": 11.0,
+    "radius": 0.43,
+    "lean": 0.045
+  },
+  "branches": {
+    "count": 16,
+    "spread": 3.85
+  },
+  "leaf_card_set": {
+    "color": [
+      60,
+      67,
+      48
+    ],
+    "scale": 1.0
+  },
+  "bark_material": {
+    "color": [
+      107,
+      94,
+      77
+    ]
+  },
+  "target_triangles": [
+    16000,
+    4000,
+    1000,
+    4
+  ],
+  "texture_sizes": {
+    "bark": 1024,
+    "leaf": 1024,
+    "far": 256
+  },
+  "max_bytes": 10485760
+}

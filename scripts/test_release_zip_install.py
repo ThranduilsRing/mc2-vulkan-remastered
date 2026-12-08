@@ -39,6 +39,7 @@ import struct
 import subprocess
 import sys
 import tempfile
+import time
 import zipfile
 from pathlib import Path
 
@@ -119,6 +120,15 @@ def write_install_guide(zip_dir: Path, template: Path, output: Path) -> None:
                              for member in package.infolist() if not member.is_dir())
     download_gb = sum(download.values()) / 1e9
     installed_gb = sum(installed.values()) / 1e9
+    # The base game alone (what a player without the optional campaigns needs): its zips and the files they extract.
+    base_installed = {}
+    for archive in archives:
+        if archive.name not in optional_names:
+            with zipfile.ZipFile(archive) as package:
+                base_installed.update((member.filename.casefold(), member.file_size)
+                                      for member in package.infolist() if not member.is_dir())
+    base_download_gb = sum(size for name, size in download.items() if name not in optional_names) / 1e9
+    base_installed_gb = sum(base_installed.values()) / 1e9
     tokens = {
         '@ZIP_COUNT@': str(len(archives)),
         '@ZIP_LIST@': '\n'.join(
@@ -130,10 +140,17 @@ def write_install_guide(zip_dir: Path, template: Path, output: Path) -> None:
         '@DOWNLOAD_GB@': f'{download_gb:.1f}',
         '@INSTALLED_GB@': f'{installed_gb:.1f}',
         '@FREE_GB@': str(math.ceil(download_gb + installed_gb)),
+        '@BASE_FREE_GB@': str(math.ceil(base_download_gb + base_installed_gb)),
+        '@BASE_DOWNLOAD_GB@': f'{base_download_gb:.1f}',
+        '@BASE_INSTALLED_GB@': f'{base_installed_gb:.1f}',
     }
     guide = template.read_text(encoding='utf-8')
     for token, value in tokens.items():
         guide = guide.replace(token, value)
+    if template.name == 'INSTALL.txt':
+        bad = sorted({c for c in guide if ord(c) > 126 or (ord(c) < 32 and c not in '\r\n\t')})
+        if bad:
+            raise ValueError(f'INSTALL.txt must be plain ASCII (Notepad on older Windows shows other characters as garbage); found {bad!r}')
     output.write_text(guide, encoding='utf-8')
 
 # ---------------------------------------------------------------------------
@@ -227,8 +244,23 @@ def verify_binary_head(exe: Path) -> str | None:
     head = console_child.run_console(subprocess.check_output,
         ["git", "rev-parse", "HEAD"], cwd=REPO_ROOT, text=True).strip()
     sha = fingerprint.get("sha", "")
-    if not fingerprint.get("present") or fingerprint.get("dirty") or len(sha) < 12 or not head.startswith(sha):
+    if not fingerprint.get("present") or fingerprint.get("dirty") or len(sha) < 12:
         return f"Release executable must be built from clean HEAD {head}; found {sha}"
+    if not head.startswith(sha):
+        # Only verifier and Python test edits can follow the cut without invalidating it.
+        try:
+            console_child.run_console(subprocess.check_output,
+                ["git", "merge-base", "--is-ancestor", sha, head], cwd=REPO_ROOT)
+            changed = console_child.run_console(subprocess.check_output,
+                ["git", "diff", "--no-renames", "--name-only", "-z", sha, head, "--"], cwd=REPO_ROOT)
+        except subprocess.CalledProcessError:
+            changed = b""
+        if not changed or not all(
+            name == b"scripts/test_release_zip_install.py"
+            or re.fullmatch(rb"scripts/tests/test_[^/]+\.py", name)
+            for name in changed.removesuffix(b"\0").split(b"\0")
+        ):
+            return f"Release executable must be built from clean HEAD {head}; found {sha}"
     return None
 
 
@@ -380,6 +412,18 @@ def verify_tree(install: Path) -> list[str]:
         elif sha256_file(sand) != release_packer.SAND_SHA256:
             failures.append(f"sand layer differs from the accepted file: {release_packer.SAND_LAYER}")
 
+    missing, differing = [], []
+    for rel, expected in release_packer.ui_remaster_pins().items():
+        art = install / rel
+        if not art.is_file():
+            missing.append(rel)
+        elif sha256_file(art) != expected:
+            differing.append(rel)
+    if missing:
+        failures.append(f"interface remaster art missing ({len(missing)} files, e.g. {missing[0]})")
+    if differing:
+        failures.append(f"interface remaster art differs from the accepted files ({len(differing)}, e.g. {differing[0]})")
+
     for fname in REQUIRED_FILES:
         if not (install / fname).is_file():
             failures.append(f"required file missing: {fname}")
@@ -519,6 +563,39 @@ def first_launch_problem(user_dir: Path, trace: str) -> str | None:
     return None
 
 
+def first_launch_menu(exe: Path, trace_path: Path, base_env: dict, timeout_s: float = 150.0) -> str | None:
+    """Boot the installed game the way a player's first launch does (no smoke mode), parked off-screen on the RTX 2070 SUPER,
+    wait for [MENU_READY v1], end it, and check the log and the written preferences. Returns a problem text or None."""
+    from smoke_lib import host_lease, nofocus
+    if (exe.parent / "options.cfg").exists():
+        return "release contains personal options.cfg instead of factory first-run defaults"
+    env = {k: v for k, v in base_env.items()
+           if k not in {"MC2_SMOKE_MODE", "MC2_BOOT_TO_BAY", "MC2_BOOT_TO_MISSION"}}
+    env.update(MC2_WINDOW_OFFSCREEN="1", MC2_LOG="1", MC2_VK_DEVICE="2070")
+    host_lease.ensure_held("release-first-launch")
+    try:
+        with trace_path.open("w", encoding="utf-8", errors="replace") as sink, nofocus.spawn(
+            [str(exe)], cwd=str(exe.parent), env=env, stdout=sink, stderr=subprocess.STDOUT,
+        ) as proc:
+            deadline = time.monotonic() + timeout_s
+            try:
+                while proc.poll() is None and time.monotonic() < deadline:
+                    if MENU_READY in trace_path.read_text(encoding="utf-8", errors="replace"):
+                        break
+                    time.sleep(0.5)
+            finally:
+                if proc.poll() is None:
+                    proc.terminate()
+                    try:
+                        proc.wait(timeout=15)
+                    except subprocess.TimeoutExpired:
+                        proc.kill()
+                        proc.wait()
+    finally:
+        host_lease.release()
+    return first_launch_problem(exe.parent, trace_path.read_text(encoding="utf-8", errors="replace"))
+
+
 def verify_packs(install: Path) -> list[str]:
     failures = []
     try:
@@ -586,6 +663,12 @@ def run_smoke(exe: Path, output: Path, mode: str, duration: int, campaign=None, 
         cmd.extend(("--duration", str(duration)))
     if campaign:
         cmd.extend(("--allow-any-mission", "--duration", str(duration)))
+    if first_run and mode == "--via-menu" and not campaign:
+        # The via-menu run boots straight into the mech bay (MC2_BOOT_TO_BAY) and never lets the main menu settle, so its log
+        # cannot hold [MENU_READY v1]. The factory first launch (options.cfg absent) is a plain boot that stays on the menu.
+        if problem := first_launch_menu(exe, artifacts / "first_launch.log", env):
+            log(f"FAIL: {problem}")
+            return 1
     log(f"smoke: {' '.join(cmd)}")
     result = subprocess.run(cmd, env=env, **console_child.child_kwargs())
     logs = sorted(artifacts.glob("*/*.log"))
@@ -609,9 +692,6 @@ def run_smoke(exe: Path, output: Path, mode: str, duration: int, campaign=None, 
         if not any(line.endswith(policy) for line in menu_trace.splitlines()):
             log("FAIL: the first stock mission did not activate the Magic Enhanced profile")
             return 1
-        if first_run and (problem := first_launch_problem(exe.parent, menu_trace)):
-            log(f"FAIL: {problem}")
-            return 1
         rows = json.loads((exe.parent / "mods/.release-campaigns.json").read_text(encoding="utf-8"))["campaigns"]             if bundled_campaigns else []
         discovered = {line.partition("[release-campaign] ")[2].strip()
                       for line in menu_trace.splitlines() if "[release-campaign] " in line}
@@ -627,6 +707,15 @@ def run_smoke(exe: Path, output: Path, mode: str, duration: int, campaign=None, 
 # ---------------------------------------------------------------------------
 # Main
 # ---------------------------------------------------------------------------
+
+def run_stock_smokes(exe: Path, output: Path, args, *, bundled_campaigns: bool) -> int:
+    menu_rc = run_smoke(exe, output, "--via-menu", args.duration, first_run=args.first_run,
+                        bundled_campaigns=bundled_campaigns)
+    log(f"--via-menu smoke exited {menu_rc}")
+    lite_rc = run_smoke(exe, output, "--lite", args.duration)
+    log(f"--lite smoke exited {lite_rc}")
+    return menu_rc or lite_rc
+
 
 def check_base_only(zip_dir: Path, base_zips: list[tuple[str, bool, str]], out_dir: Path, args) -> None:
     """The base game must install and play by itself: only the campaign parts are optional downloads (the stock data,
@@ -649,9 +738,7 @@ def check_base_only(zip_dir: Path, base_zips: list[tuple[str, bool, str]], out_d
             fail(f"base-only install: {len(failures)} tree verification failure(s) — see above")
         if args.no_smoke:
             return
-        rc = run_smoke(root / "mc2.exe", out_dir, "--via-menu", args.duration, first_run=args.first_run,
-                       bundled_campaigns=False)
-        rc = max(rc, run_smoke(root / "mc2.exe", out_dir, "--lite", args.duration))
+        rc = run_stock_smokes(root / "mc2.exe", out_dir, args, bundled_campaigns=False)
         if any(p.is_file() for p in (root / "crashes").rglob("*")):
             log("FAIL: base-only crash artifacts present")
             rc = 1
@@ -812,9 +899,7 @@ def main() -> None:
         if not exe.is_file():
             fail("mc2.exe not found in assembled install (should have been caught by verify)")
 
-        rc = run_smoke(exe, out_dir, "--via-menu", args.duration, first_run=args.first_run,
-                       bundled_campaigns=bool(campaign_parts))
-        rc = max(rc, run_smoke(exe, out_dir, "--lite", args.duration))
+        rc = run_stock_smokes(exe, out_dir, args, bundled_campaigns=bool(campaign_parts))
         catalogue = (json.loads((tmp_root / "mods/.release-campaigns.json").read_text(encoding="utf-8"))
                      if campaign_parts else {"campaigns": []})
         for title in (("Carver V (MC2X, R08)", "Carver V (Omnitech,", "Exodus (MC2,", "Magic Expansion (MC2,") if campaign_parts else ()):

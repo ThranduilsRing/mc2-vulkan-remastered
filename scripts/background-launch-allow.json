@@ -21,7 +21,9 @@
     "scripts/run_editor_capture.py": "engine launcher through nofocus.spawn/run (vetted by exe_guard); editor lane viewport capture driver, added in the editor-vk merge",
     "scripts/run_editor_playtest_smoke.py": "engine launcher through nofocus.spawn/run (vetted by exe_guard); launch-site audit 2026-10-10",
     "scripts/run_editor_smoke.py": "engine launcher through nofocus.spawn/run (vetted by exe_guard); launch-site audit 2026-10-10",
+    "scripts/run_pilot_sequence.py": "Runs a pilot fixture off-screen through nofocus.spawn after the exe_guard check.",
     "scripts/run_smoke.py": "engine launcher through nofocus.spawn/run (vetted by exe_guard); launch-site audit 2026-10-10",
+    "scripts/test_release_zip_install.py": "Smoke-checks the extracted release install via nofocus.spawn under the host lease, with output redirected to the run trace.",
     "scripts/run_tool_capture.py": "viewport-tool launcher (asset_viewer, mc2fx_preview, mc2weapon_gui) through nofocus.spawn under the host lease: hidden window, swapchain screenshot, no desktop pixels; step 3.7",
     "scripts/run_smoke_asan.py": "engine launcher through nofocus.spawn/run (vetted by exe_guard); launch-site audit 2026-10-10",
     "scripts/run_visual_capture.py": "engine launcher through nofocus.spawn/run (vetted by exe_guard); launch-site audit 2026-10-10",
@@ -128,6 +130,7 @@
     "tools/blender_pipeline/asset_edit.py": "program is a variable (git, ninja, glslang, ktx, blender, cook tools, python); launch-site audit 2026-10-10: console tool, not the game",
     "tools/blender_pipeline/batch_driver.py": "program is a variable (git, ninja, glslang, ktx, blender, cook tools, python); launch-site audit 2026-10-10: console tool, not the game",
     "tools/blender_pipeline/blender_runner.py": "program is a variable (git, ninja, glslang, ktx, blender, cook tools, python); launch-site audit 2026-10-10: console tool, not the game",
+    "tools/blender_pipeline/tree_maker/generate.py": "Invokes the operator-supplied Blender executable with --background --factory-startup --threads 4 for CPU tree authoring, using console_child.child_kwargs(redirected=True) and a per-species log.",
     "tools/bt2018_import/convert_all_bt2018.py": "program is a variable (git, ninja, glslang, ktx, blender, cook tools, python); launch-site audit 2026-10-10: console tool, not the game",
     "tools/bt2018_import/cook_ao_from_package.py": "program is a variable (git, ninja, glslang, ktx, blender, cook tools, python); launch-site audit 2026-10-10: console tool, not the game",
     "tools/bt2018_import/cook_ktx2_textures.py": "program is a variable (git, ninja, glslang, ktx, blender, cook tools, python); launch-site audit 2026-10-10: console tool, not the game",
@@ -202,7 +205,9 @@
     "tools/overlay_upscale/overlay_tile_upscale_x16.py": "Manual offline art cook: runs only the realesrgan-ncnn-vulkan upscaler (path from --ncnn / MC2_REALESRGAN_EXE); never the game or a visible window.",
     "tools/mc2fx/dist/mc2fx-console.py": "Owner interactive gosFX shell; retains the console.",
     "tools/mc2fx/dist/mc2fx-preview.py": "Owner interactive gosFX previewer; never an unattended game run.",
-    "tools/mc2weapon_gui/dist/mc2weapon-gui.py": "Owner interactive weapon editor; never an unattended game run."
+    "tools/mc2weapon_gui/dist/mc2weapon-gui.py": "Owner interactive weapon editor; never an unattended game run.",
+    "scripts/build_release_macos.py": "macOS-only release bundler: runs otool, install_name_tool and codesign to completion on a Mac; never the game, no Windows window.",
+    "scripts/test_linux_clean_install.py": "Linux-only clean-install check: unzips the release and runs ./run-mc2 headless under xvfb-run on the box (ssh/scp from the operator shell); never a Windows desktop window."
   },
   "input_injection": {
     "scripts/game_auto.py": "synthetic-input driver; keys, chords and clicks gated by keys_allowed()/allow_foreground()",

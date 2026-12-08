@@ -1,5 +1,6 @@
 #include "UiDefs_internal.h"
 #include "Gates/gate.h"
+#include "dropdown_hit_test.h"
 #include "../mclib/texture_assets.h"
 #include <tracy/Tracy.hpp>
 
@@ -657,6 +658,16 @@ void UiDefs::GameOSPage::update(LogisticsScreen* target, int xOffset, int yOffse
         }
     }
 
+    // An open combo popup is modal for the pointer: the buttons it draws over do not hover while the pointer is inside it
+    // (their click is already consumed above). Without this the rows beneath an open drop-down highlight as the pointer moves
+    // down the popup (player 12-06, Game Rules).
+    const UiElement* openCombo = nullptr;
+    for (const UiElement& e : impl->elements)
+        if (e.kind == UiElement::Combo && e.expanded && !e.items.empty()) { openCombo = &e; break; }
+    const bool overPopup = openCombo != nullptr && mc2::dropdown::overList(true,
+        Rect{ openCombo->rect.x, openCombo->rect.y + openCombo->rect.h, openCombo->rect.w, openCombo->popupHeight },
+        static_cast<float>(mx), static_cast<float>(my));
+
     for (UiElement& e : impl->elements) {
         if (e.kind != UiElement::Button)
             continue;
@@ -674,7 +685,7 @@ void UiDefs::GameOSPage::update(LogisticsScreen* target, int xOffset, int yOffse
         }
 
         const bool enabled = isButtonEnabled(target, e);
-        const bool insideElement = pointInRect(e.rect, mx, my) || (e.hasTextRect && pointInRect(e.textRect, mx, my));
+        const bool insideElement = !overPopup && (pointInRect(e.rect, mx, my) || (e.hasTextRect && pointInRect(e.textRect, mx, my)));
         if (!enabled) {
             e.pressed = false;
             e.isHovered = false;

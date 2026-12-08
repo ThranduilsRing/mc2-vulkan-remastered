@@ -97,6 +97,7 @@ add_executable(mc2_tests
     test_soft_splash.cpp
     test_display_fit.cpp   # DISPLAY-FIT: resolutions the display cannot show are hidden; saved-size startup fallback
     test_cursor_map.cpp    # CURSOR-SCALE-1: logical 2D space -> ImGui display mapping of the software cursor
+    test_ui_scale.cpp      # UI-SCALE-1: HUD scale transform, inverse and screen-width clamp
     test_visual_capture_live_settle.cpp  # CAPTURE-LIVE-CLOCK: pose -> run N sim-s -> pause sequencing
     ${MC2_WORKTREE_ROOT}/3rdparty/imgui/imgui.cpp
     ${MC2_WORKTREE_ROOT}/3rdparty/imgui/imgui_draw.cpp
@@ -126,6 +127,7 @@ add_executable(mc2_tests
     test_spawn_tree_clear.cpp
     test_quality_presets.cpp
     test_graphics_panel_model.cpp
+    test_order_feedback.cpp
     test_auto_quality.cpp
     test_campaign_menu.cpp
     test_save_dir.cpp
@@ -182,6 +184,7 @@ add_executable(mc2_tests
     test_frame_ring.cpp  # the Vulkan frame ring offset arithmetic: slots, alignment, growth sizing (offline)
     test_record_pools.cpp  # parallel command recording lanes: per-thread pools, canonical merge order, slot restart (offline)
     test_vfx_draw_plan.cpp  # VFX island draw packing: equal-state merge, additive runs sorted, alpha order kept
+    test_beam_vfx.cpp  # procedural laser beam: sprite-name profile ids, flag packing, soft-cap geometry, thin-ribbon widening
     test_readback.cpp  # the Vulkan readback ring: ticket, tag and generation checks, wrong-tag negative control (offline)
     test_light_pool_culling.cpp
     test_cpu_run_cache.cpp
@@ -249,6 +252,7 @@ add_executable(mc2_tests
     test_equipment_registry.cpp   # EQUIPMENT-REGISTRY-FACADE-1: pure slug (mirrors converter _slug) + form->kind + registry query API (offline)
     test_equipment_id_alias.cpp   # LOADOUT-EQUIPMENT-ID-ALIAS-1 (E5): resolveLoadoutEquipmentRef qualified/numeric/not-found/needs-widen (offline)
     test_fire_executor_registry.cpp  # FIRE-EXECUTOR-REGISTRY-1 (E7): bind/isBound/entryFor/resolve + stock executor set + classify unset/unbound (offline)
+    test_missile_model_core.cpp  # missile salvo render-only presentation core (launcher map, ASE cut, poses)
     test_impact_decals.cpp  # weapon impact decals: event->recipe mapping, count budget, merge/fade/heat, anchors, GPU box, atlas
     test_weapon_presentation_resolve.cpp  # ONE-WEAPON-PRESENTATION-PROOF-1 (E8): pure OnFire/OnMuzzleFlash data-vs-legacy effect-id resolution + asset->id parse (offline)
     test_unit_source_flip.cpp  # UNIT-SOURCE-FLIP-SWITCH-1: MC2_UNIT_DEFINITION_SOURCE gate parse + variant-slug + generated-token facet apply (offline)
@@ -1016,6 +1020,9 @@ mc2_height_slice(edit_scroll gui/aedit.cpp "void\taEdit::makeCursorVisible()" "i
 file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/edit_scroll.inc" CONTENT "${edit_scroll}")
 mc2_height_slice(import_job GuiRuntime/PlayerFrontEnd.cpp "using ImportLaunchResult =" "} importJob;")
 file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/import_job.inc" CONTENT "${import_job}};")
+mc2_height_slice(variant_dialog_instance code/logisticsdialog.cpp
+    "LogisticsVariantDialog::LogisticsVariantDialog(" "// The variant name lives in the v2 page edit box")
+file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/variant_dialog_instance.inc" CONTENT "${variant_dialog_instance}")
 target_sources(mc2_tests PRIVATE test_logistics_ui.cpp)
 set_source_files_properties(test_logistics_ui.cpp "${MC2_WORKTREE_ROOT}/Platform/win32/ImportJobTest.cpp" PROPERTIES INCLUDE_DIRECTORIES "${CMAKE_CURRENT_BINARY_DIR}")
 mc2_height_slice(preview_panel_guard code/simplecamera.cpp
@@ -1115,7 +1122,7 @@ mc2_height_slice(terrain_gesture_status mclib/bdactor.cpp "\t// Check if object 
 file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/terrain_gesture_status.inc" CONTENT "${terrain_gesture_status}")
 set_source_files_properties(test_terrain_dirty_queue.cpp PROPERTIES INCLUDE_DIRECTORIES "${CMAKE_CURRENT_BINARY_DIR}")
 # Header-only economy rule helpers (code/economy_rules.h); before the selected-tier snapshot below so `--only` can select it.
-target_sources(mc2_tests PRIVATE test_economy_rules.cpp test_campaign_economy.cpp test_screen_layer_order.cpp test_techbrain_layer.cpp test_difficulty_estimate.cpp test_attack_goal_rules.cpp)
+target_sources(mc2_tests PRIVATE test_pilot_camera.cpp test_pilot_drive_core.cpp test_pilot_weapon_groups.cpp test_pilot_targeting.cpp test_economy_rules.cpp test_campaign_economy.cpp test_screen_layer_order.cpp test_techbrain_layer.cpp test_difficulty_estimate.cpp test_attack_goal_rules.cpp)
 
 # Campaign supply and vehicle salvage seams: verbatim slices of the production decisions (regenerated on source change); the
 # test's doubles supply only the logistics inventory.

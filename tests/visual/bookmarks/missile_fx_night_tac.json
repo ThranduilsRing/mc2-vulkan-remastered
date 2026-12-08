@@ -1,0 +1,22 @@
+{
+ "schema_v": 1,
+ "mission": "mc2_10",
+ "_note": "missile-models-7: night, tactical camera; use with missile_fx_night_commands.txt",
+ "bookmarks": [
+  {
+   "name": "missile_fx_night_tac",
+   "pos": [
+    -2300,
+    -5080,
+    0.0
+   ],
+   "rot": 270,
+   "proj": 60,
+   "alt": 450,
+   "covers": [
+    "missile",
+    "tube_fx"
+   ]
+  }
+ ]
+}

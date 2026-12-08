@@ -738,15 +738,18 @@ def test_gate_log_includes_child_stdout_and_stderr(tmp_path, monkeypatch, capsys
     monkeypatch.setattr(gate, "plan", lambda *a: [("child", child, {})])
     # A real (non-dry) run, since --dry-run writes no log. main is mocked at the execution boundary: it can only run the
     # synthetic child above, with no journal, verdict, preflight, signal handler or host lease.
-    for name in ("install_stage_watchdog", "log_lease_holders", "write_verdict"):
+    for name in ("install_stage_watchdog", "log_lease_holders"):
         monkeypatch.setattr(gate, name, lambda *a, **k: None)
+    windows = []
+    monkeypatch.setattr(gate, "write_verdict", lambda *a, **k: windows.append(k["window"]))
     monkeypatch.setattr(gate, "preflight", lambda *a, **k: 0)
     monkeypatch.setattr(gate, "gate_journal", lambda *a: nullcontext())
     monkeypatch.setattr(host_lease, "close_gate_window", lambda: None)
     monkeypatch.setattr(gate, "execute_window", lambda steps, head, dry, **k: gate.execute(steps, head))
     log = tmp_path / "proof" / "gate.log"   # --proofs-dir routes the log
     assert gate.main(["--base", "head", "--install", str(tmp_path / "mc2-installs" / "logtest"),
-                      "--proofs-dir", str(tmp_path / "proof")]) == 0
+                      "--proofs-dir", str(tmp_path / "proof"), "--window", "rel-012-b"]) == 0
+    assert windows == ["rel-012-b"]
     for output in (log.read_text(), capsys.readouterr().out):
         assert "child-out" in output and "child-err" in output and "| child | PASS" in output
 
@@ -1152,7 +1155,7 @@ def test_unit_runner_engine_cache_layout_and_required_coverage(tmp_path, generat
 @pytest.mark.parametrize("fail", [False, True])
 def test_game_batch_releases_and_reaps_its_holder(monkeypatch, fail):
     import merge_gate as gate
-    import psutil
+    psutil = pytest.importorskip("psutil")
     from smoke_lib import host_lease
     monkeypatch.delenv(host_lease.BATCH_ENV, raising=False)
     calls = []

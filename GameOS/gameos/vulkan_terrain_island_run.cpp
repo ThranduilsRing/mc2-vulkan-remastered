@@ -1,4 +1,5 @@
 #include "../../mclib/camera.h"  // LightingState before the terrain headers introduce Windows min/max macros.
+namespace graphics { void pump_loading_events(); }
 extern bool g_terrainAuthoredMaterialsOnly;
 extern bool g_terrainAuthoredDetailNormal;
 extern bool g_terrainBiomeArid;   // mclib/terrain_init.cpp: the mission biome asks for the desert cliff/talus/ripple material
@@ -144,16 +145,18 @@ extern "C" int mc2_vk_terrain_island_prewarm(int w, int h) {
     if (!mc2_terrain_tier1_get_load_feed(&feed)) return 0;
     auto* s = parkedIsland();
     if (!snapshot_height(s, feed)) return 0;
-    import_colormap(s, feed);
-    import_cement(s, feed);
+    // Each import is its own wait on the GPU or the disk: pump between them so the loading screen keeps presenting.
+    namespace g = graphics;
+    import_colormap(s, feed); g::pump_loading_events();
+    import_cement(s, feed); g::pump_loading_events();
     snapshot_cement(s, feed);
-    import_shore_mask(s, feed);
-    import_materials(s);
+    import_shore_mask(s, feed); g::pump_loading_events();
+    import_materials(s); g::pump_loading_events();
     import_forest_mask(s);
-    import_concrete_detail(s);
+    import_concrete_detail(s); g::pump_loading_events();
     import_grass_albedo(s);
-    import_matnormal(s, feed);
-    import_baked_detail(s);
+    import_matnormal(s, feed); g::pump_loading_events();
+    import_baked_detail(s); g::pump_loading_events();
     if (feed.visualHeightCpu) snapshot_visual_height(s, feed);
     return 1;
 }

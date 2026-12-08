@@ -10,7 +10,7 @@
 
 namespace mc2::gate::detail {
 
-inline constexpr std::size_t kGateCount = 415;
+inline constexpr std::size_t kGateCount = 416;
 
 inline constexpr IndexEntry kIndex[kGateCount] = {
     {"MC2_ABL_ARG_GUARD", Kind::Bool, Rule::Lead1, {}},
@@ -184,6 +184,7 @@ inline constexpr IndexEntry kIndex[kGateCount] = {
     {"MC2_LIGHT_REALISM_CONE_OPACITY", Kind::Float, Rule::Prefix, {}},
     {"MC2_LIGHT_REALISM_POOL_CORE", Kind::Float, Rule::Prefix, {}},
     {"MC2_LIGHT_REALISM_POOL_SPILL", Kind::Float, Rule::Prefix, {}},
+    {"MC2_LOADING_LIVE", Kind::Bool, Rule::Lead0Kill, {}},
     {"MC2_LOAD_RACE_PROBE_FRAMES", Kind::String, Rule::Std, {}},
     {"MC2_LOAD_RACE_VERDICT_FRAME", Kind::Int, Rule::Prefix, {}},
     {"MC2_LOG", Kind::String, Rule::Std, {}},
@@ -228,6 +229,7 @@ inline constexpr IndexEntry kIndex[kGateCount] = {
     {"MC2_OS_CURSOR", Kind::Bool, Rule::Presence, {}},
     {"MC2_OVERLAY_TILE_HIRES", Kind::String, Rule::Std, {}},
     {"MC2_PAK", Kind::Bool, Rule::Lead0Kill, {}},
+    {"MC2_PILOT_MODE", Kind::Bool, Rule::Std, {}},
     {"MC2_PIPELINE_CACHE_DISCARD", Kind::Bool, Rule::Std, {}},
     {"MC2_PLAYTEST_EXE", Kind::String, Rule::Std, {}},
     {"MC2_PLAY_MISSION", Kind::Bool, Rule::Std, {}},
@@ -337,7 +339,6 @@ inline constexpr IndexEntry kIndex[kGateCount] = {
     {"MC2_TERRAIN_SHORELINE_FOAM_RUN", Kind::Float, Rule::Prefix, {}},
     {"MC2_TERRAIN_SHORELINE_STRENGTH", Kind::Float, Rule::Prefix, {}},
     {"MC2_TERRAIN_SHORELINE_WET_RUN", Kind::Float, Rule::Prefix, {}},
-    {"MC2_TERRAIN_SLANG", Kind::Bool, Rule::Lead0Kill, {}},
     {"MC2_TERRAIN_SNOW_BRIGHTNESS_DAMPEN", Kind::Float, Rule::Prefix, {}},
     {"MC2_TERRAIN_SPEC", Kind::Bool, Rule::Lead0Kill, {}},
     {"MC2_TERRAIN_VISUAL_DISPLACE", Kind::Bool, Rule::Lead0Kill, {}},

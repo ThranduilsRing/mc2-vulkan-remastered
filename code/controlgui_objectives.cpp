@@ -8,6 +8,7 @@
 #include "controlgui_internal.h"
 #include "mc2fmt.h"
 #include "objectives_panel.h"
+#include "RenderCore/HudCanvasRemap.h"
 
 namespace {
 float objectivesPanelScale() {
@@ -481,8 +482,8 @@ void ControlGui::renderTimerImGui( const char* buffer, unsigned long color )
 	const float lw = Environment.screenWidth  > 0 ? static_cast<float>(Environment.screenWidth)  : 800.0f;
 	const float lh = Environment.screenHeight > 0 ? static_cast<float>(Environment.screenHeight) : 600.0f;
 	// same activation condition as flushHUDBatch (scale < 0.999 gate included)
-	const float hud = ( gos_GetHudScaleActive() && gos_GetHudScale() < 0.999f )
-		? gos_GetHudScale() : 1.0f;
+	const float hud = ( gos_GetHudScaleActive() && mc2::hudScaleActive( gos_GetHudScaleEffective() ) )
+		? gos_GetHudScaleEffective() : 1.0f;
 	const float cx = static_cast<float>(bw) / lw;
 	const float cy = static_cast<float>(bh) / lh;
 	const float sx = cx * hud;

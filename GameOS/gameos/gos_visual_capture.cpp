@@ -738,6 +738,7 @@ struct SeqCfg {
     int n = 0;                 // captures after the first
     float a[5] = {0, 0, 0, 0, 0}, b[5] = {0, 0, 0, 0, 0};
     int taken = 0;
+    int every = 0;             // >0: LIVE mode (MC2_CAMERA_PARK="live@F+N/K"): a still every K frames, the camera is left to the mission script (intro pan)
 };
 SeqCfg g_seq;
 
@@ -745,6 +746,13 @@ void parse_seq_cfg() {
     if (g_seq.parsed) return;
     g_seq.parsed = true;
     const std::string text = mc2::gate::str<"MC2_CAMERA_PARK">();
+    long liveF = 0; int liveN = 0, liveK = 0;
+    if (sscanf(text.c_str(), "live@%ld+%d/%d", &liveF, &liveN, &liveK) == 3 && liveN > 0 && liveK > 0) {
+        parse_capture_cfg();
+        if (!g_cap.dir) return;
+        g_seq.startFrame = liveF; g_seq.n = liveN - 1; g_seq.every = liveK; g_seq.enabled = true;
+        return;
+    }
     const size_t gt = text.find('>');
     if (gt == std::string::npos) return;
     parse_capture_cfg();
@@ -770,7 +778,8 @@ bool seq_active() {
 }
 
 void seq_set_pose(int k) {
-    if (!eye) return;
+    if (!eye || gos::visual_capture::gameOwnsCamera) return;
+    if (g_seq.a[4] <= 0.0f) return;   // altitude 0 = record the frames and leave the camera to the game (pilot hand-back checks)
     const float t = g_seq.n > 0 ? static_cast<float>(k) / static_cast<float>(g_seq.n) : 0.0f;
     float v[5];
     for (int i = 0; i < 5; ++i) v[i] = g_seq.a[i] + (g_seq.b[i] - g_seq.a[i]) * t;
@@ -783,6 +792,8 @@ void seq_set_pose(int k) {
 }  // namespace
 
 namespace gos { namespace visual_capture {
+
+bool gameOwnsCamera = false;
 
 bool active() {
     // Parse env once (cached). Unset path is a single int + 2 pointer checks,
@@ -857,6 +868,13 @@ void onPostRenderFrame(unsigned int frame, int sceneW, int sceneH) {
             if (++g_vkReq.heldFrames >= kMaxCaptureHold) {
                 if (mc2_diag::tagRequested("VISUAL_CAPTURE")) mc2::fmt::print_err("[VISUAL_CAPTURE v1] WARN no present readback for {} after {:d} frames -- capture dropped\n", g_vkReq.png.c_str(), mc2::fmt::as_u32(kMaxCaptureHold));
                 g_vkReq.pending = false;
+            }
+        } else if (g_seq.every > 0) {
+            if (static_cast<long>(frame) >= g_seq.startFrame && (static_cast<long>(frame) - g_seq.startFrame) % g_seq.every == 0) {
+                char base[64];
+                mc2::fmt::to_buf(base, "seq_{:04d}", mc2::fmt::as_u32(static_cast<unsigned>(g_seq.taken)));
+                capture_to(g_cap.dir, base, mission, "seq", frame, sceneW, sceneH, static_cast<int>(g_seq.startFrame), /*deterministic=*/false);
+                ++g_seq.taken;
             }
         } else if (static_cast<long>(frame) >= g_seq.startFrame + 2) {   // the park tick sets the first pose at startFrame; its image is the one after
             char base[64];
@@ -1078,7 +1096,7 @@ void cameraParkTick(unsigned int frame)
         buf[sizeof(buf) - 1] = 0;
         if (char* at = strchr(buf, '@')) { s_parkFrame = atol(at + 1); *at = 0; }
         int n = sscanf(buf, "%f,%f,%f,%f,%f", &pv[0], &pv[1], &pv[2], &pv[3], &pv[4]);
-        if (n < 5) s_park = nullptr;  // malformed -> off
+        if (n < 5 || pv[4] <= 0.0f) s_park = nullptr;  // malformed, or altitude 0 (leave the camera to the game) -> off
     }
     if (s_park && !s_parked && static_cast<long>(frame) >= s_parkFrame) {
         s_parked = true;

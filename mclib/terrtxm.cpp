@@ -363,6 +363,7 @@ long TerrainTextures::init (mc2::czstring fileName, mc2::czstring baseName)
 			types[i].baseTXMIndex = terrainTextureIndex;
 
 			initMask(i);
+			graphics::pump_loading_events();
 		}
 		else if (i && (types[i].terrainId == types[0].terrainId))
 		{
@@ -442,6 +443,7 @@ long TerrainTextures::init (mc2::czstring fileName, mc2::czstring baseName)
 		for (long j=0;j<overlays[i].numTextures;j++)
 		{
 			long overlayTextureIndex = initOverlay(i,j,overlays[i].overlayName);
+			graphics::pump_loading_events();   // a tile read and decode each: the loading screen keeps presenting between them
 			if (!j)
 				overlays[i].baseTXMIndex = overlayTextureIndex;
 				
@@ -451,6 +453,7 @@ long TerrainTextures::init (mc2::czstring fileName, mc2::czstring baseName)
 	}
 
 	//------------------------------------------
+	graphics::pump_loading_events();
 	// Read in the Detail Textures
 	for (int i=0;i<numDetails;i++)
 	{
@@ -494,12 +497,14 @@ long TerrainTextures::init (mc2::czstring fileName, mc2::czstring baseName)
 		for (long j=0;j < details[i].numDetails; j++)
 		{
 			long detailTextureIndex = initDetail(i,j);
+			graphics::pump_loading_events();
 			if (j==0)
 				details[i].baseTXMIndex = detailTextureIndex;
 		}
 	}
 
 
+	graphics::pump_loading_events();
 	// Composite at the selected art resolution; preserve native cement and overlay texels.
 	int compositeEdge = TERRAIN_TXM_SIZE;
 	for (int i = 0; i < numOverlays; ++i)
@@ -512,7 +517,7 @@ long TerrainTextures::init (mc2::czstring fileName, mc2::czstring baseName)
 			if (!pixels) return;
 			auto out = static_cast<MemoryPtr>(std::malloc(compositeEdge * compositeEdge * channels));
 			gosASSERT(out != nullptr);
-			for (int y = 0; y < compositeEdge; ++y)
+			for (int y = 0; y < compositeEdge; ++y, (y & 63) ? void() : graphics::pump_loading_events())   // the enlarge is seconds of pixels: keep the load screen presenting
 				for (int x = 0; x < compositeEdge; ++x)
 					memcpy(out + (y * compositeEdge + x) * channels,
 						pixels + ((y * oldEdge / compositeEdge) * oldEdge + x * oldEdge / compositeEdge) * channels, channels);
@@ -548,7 +553,8 @@ long TerrainTextures::init (mc2::czstring fileName, mc2::czstring baseName)
 	}
 
 	txmContentKey = txmSources.key();
-	mc2::vfs::flushContentDigests();
+	{ MC2_LOAD_SCOPE("txm.flushDigests"); mc2::vfs::flushContentDigests(); }
+	graphics::pump_loading_events();
 	quickLoad = !InEditor;
 	txmInputsMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - inputsStart).count();
 	return(NO_ERR);

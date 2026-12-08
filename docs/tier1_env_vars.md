@@ -296,6 +296,8 @@ Present-level transient failures (zero surface extent while minimized, `NATIVE_W
 
 ## Front-end direct boot (pre-existing capture harness; pairs with dev shell)
 
+- `MC2_SCREENSHOT_AT_FRAME=-6` + `MC2_SCREENSHOT_PATH=<stem>` — main-menu capture hook: saves `<stem>.menu1/.menu2/.menu3.tga` on the 8th, 20th and 45th main-menu render after the intro movie, logs `[MENU_SHOT]` lines and quits cleanly after the last shot (`[MENU_SHOT] done`). Use `run_smoke.py --menu-shot --exe <install>/mc2.exe [--gpu 2070] [--resolution WxH] [--menu-intro]`; it sets this env, never sets `MC2_BOOT_TO_BAY`, and passes `MC2_USER_DIR` / `MC2_ACTIVE_MOD` through.
+
 - `MC2_BOOT_TO_BAY=<campaign fit basename>` (e.g. `campaign`) — auto-start that campaign from the main menu, no clicks. Note: campaign mission 1 skips logistics (goes straight to mission); pair with `MC2_BOOT_TO_MISSION`. The boot waits for the main-menu intro movie, and the campaign pre-video / briefing videos play, unless `MC2_MENU_CANARY_SKIP_INTRO=1` (every headless harness sets it; `run_smoke.py --via-menu` leaves it unset so videos are paid like a player, `--skip-intro` opts out).
 - `MC2_BOOT_TO_MISSION=<mission FileName>` (e.g. `mc2_03`) — jump to that mission's logistics stage.
 - `MC2_BOOT_LOAD_SAVE=<save .fit path>` (test hook) — from the main menu, load that save through the normal load path (mod layers mounted from the save, `LogisticsData::load`), then park at `MC2_BOOT_TO_SCREEN` (default bay; `pilots` = deployment team + roster). Point `MC2_SAVE_DIR` at a COPY of the save folder; never at the player's saves.

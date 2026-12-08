@@ -2,6 +2,7 @@
 // Declared in the class headers; shared names in mech_internal.h.
 #include <cmath>  // before any other include: which sqrt/pow overload a call binds must not depend on include order
 #include "mech_internal.h"
+#include "pilot_drive.h"
 #include "world/visibility_input.h"
 #include "mc2fmt.h"
 #include "../GameOS/gameos/utils/mc2log.h"
@@ -529,7 +530,7 @@ bool BattleMechType::handleCollision (GameObjectPtr collidee, GameObjectPtr coll
 				float tonnageClass = collidee->getTonnage();
 				if (tonnageClass < tonnageCollisionThreshold)
 					turnAround = (tonnageCollisionThreshold / tonnageClass) * treeDeflection;
-				if (turnAround > 0.0)
+				if (turnAround > 0.0 && !mc2::pilot::suppressCollisionTurn(static_cast<BattleMechPtr>(collidee), collider, turnAround))
 					collidee->rotate(turnAround);
 
 				soundSystem->playDigitalSample(MECH_COLLIDE,collidee->getPosition());

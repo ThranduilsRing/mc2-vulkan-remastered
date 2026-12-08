@@ -276,6 +276,9 @@ set_target_properties(EditRel PROPERTIES
     OUTPUT_NAME "Mission Editor"
 )
 
+# Same game icon (lowest icon id, so Explorer and the taskbar pick it) and version block as mc2.exe (res/mc2.rc.in).
+mc2_add_win32_resources(EditRel "MechCommander 2 Mission Editor" "Mission Editor.exe")
+
 # Runtime DLLs — must sit next to Mission Editor.exe. Without these the
 # editor launches with a missing-DLL system error and the deploy script
 # is the only thing currently making it runnable. CMake 3.21+ has

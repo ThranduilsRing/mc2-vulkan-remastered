@@ -18,6 +18,13 @@ def _mods_source(tmp_path):
     return src
 
 
+def test_keep_candidate_conflicts_with_a_retained_explicit_install(capsys):
+    with pytest.raises(SystemExit) as exc:
+        gate.build_parser().parse_args(["--keep-candidate", "--install", "lane-install"])
+    assert exc.value.code == 2
+    assert "--install: not allowed with argument --keep-candidate" in capsys.readouterr().err
+
+
 def test_flags_parse_through_argparse(monkeypatch):
     monkeypatch.delenv("MC2_IN_GATE", raising=False)
     dropped, published = [], []

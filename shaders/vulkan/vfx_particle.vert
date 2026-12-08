@@ -103,6 +103,26 @@ void main() {
         v_color = read4(b+3u); v_uv = read2(b+7u); v_flags = words[b+9u];
         if ((v_flags & 128u) != 0u)
             gl_Position.xy += v_uv * vec2(U.camRight.w, U.camUp.w) * gl_Position.w;
+        // Laser beams (bit 12): the muzzle end sits inside the shooter's hull and would fail the depth test, so the first ~120 world
+        // units get a depth-only pull toward the camera (screen position unchanged), fading to none: terrain and buildings
+        // further along still hide the beam.
+        if ((v_flags & 4096u) != 0u) {
+            // Dev depth modes (MC2_BEAM_DEV, flag bits 6/8): 0 default (300u pull held 600u then fading out by 1200u so a lamp head or hull near the muzzle cannot cut the beam, far terrain still hides it), 1 no pull, 2 constant pull, 3 always on top (the old sprite beam).
+            uint dev = ((v_flags >> 6u) & 1u) | (((v_flags >> 8u) & 1u) << 1u);
+            if (dev == 3u) {
+                gl_Position.z = gl_Position.w;
+            } else if (dev != 1u) {
+                float pull = dev == 2u ? 300.0 : 300.0 * (1.0 - smoothstep(600.0, 1200.0, v_uv.x));
+                if (((v_flags >> 13u) & 7u) >= 5u) pull = 12.0;   // PPC arcs/core fly free of the shooter: only a small lift off the ground and tube
+                // The laser tube never lifts more than half its view depth: a point nearer than the pull lands behind the camera and
+                // its lifted depth is garbage.
+                if (((v_flags >> 13u) & 7u) < 5u) pull = min(pull, 0.5 * gl_Position.w);
+                vec3 toCam = normalize(cross(U.camRight.xyz, U.camUp.xyz));
+                vec4 lifted = U.worldToClipGL * vec4(v_worldPos - toCam * pull, 1.0);
+                if (lifted.w > gl_Position.w) lifted = U.worldToClipGL * vec4(v_worldPos + toCam * pull, 1.0);   // pick the direction that approaches the camera
+                gl_Position.z = lifted.z / lifted.w * gl_Position.w;
+            }
+        }
         return;
     }
     // Native mesh/ribbon vertices share the 64-byte frame-ring stride.

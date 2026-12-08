@@ -1,3 +1,4 @@
+#include "pilot_drive.h"
 #include "../GameOS/gameos/hitch_stats.h"
 // MissionInterfaceManager: the per-frame update() and the hover/target pick (updateTarget).
 // Declared in the class headers; shared names in missiongui_shared_internal.h.
@@ -298,8 +299,17 @@ void MissionInterfaceManager::update (void)
 	}
 	else
 	{
-		drawGUIOn = toggledGUI;
-		userInput->mouseOn();
+		mc2::pilot::setMenuOpen(isPaused() && !isPausedWithoutMenu());
+		drawGUIOn = toggledGUI && !mc2::pilot::hidesGui();   // pilot view hides the tactical GUI and command bar
+		if (!mc2::pilot::stockMouseReaches())
+		{
+			// The pilot owns the pointer: no stock cursor (the reticle is the pointer) and no click, drag box, double click or wheel reaches the order / selection code below.
+			userInput->mouseOff();
+			if (userInput->dropPointerEvents())
+				mc2::pilot::noteStockMouseDropped();
+		}
+		else
+			userInput->mouseOn();
 	}
 	
 	if (animationRunning)

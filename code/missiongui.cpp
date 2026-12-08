@@ -1,3 +1,4 @@
+#include "pilot_drive.h"
 #include "render_view.h"
 #include "hover_name.h"
 //--------------------------------------------------------------------------------------
@@ -552,12 +553,20 @@ void MissionInterfaceManager::drawVTOL (void)
 //--------------------------------------------------------------------------------------
 void MissionInterfaceManager::render (void)
 {
+	mc2::pilot::drawHud(&controlGui.tacMap);
 	if (drawGUIOn)
 	{
 		//-------------------------
 		// Draw the dragSelect Box
 		if (isDragging)
 		{
+			// The box corners are raw mouse pixels (dragEnd) and the projected drag origin: full-surface
+			// space like the cursor. Without the exemption the mission 16:9 HUD canvas remap squeezes the
+			// box toward the left on displays wider than 16:9 and the band shrink moves it near the bottom.
+			const bool prevBoxScaleExempt = gos_GetHudScaleExempt();
+			const int prevBoxCanvasMode = gos_GetHudCanvasExemptMode();
+			gos_SetHudScaleExempt( true );
+			gos_SetHudCanvasExemptMode( 1 );
 			gos_VERTEX vertices[5];
 			DWORD color = SB_WHITE;
 			
@@ -629,6 +638,8 @@ void MissionInterfaceManager::render (void)
 			gos_DrawLines(&vertices[2],2);
 			gos_DrawLines(&vertices[3],2);
 			gos_SetRenderState( gos_State_IsHUD, 0 );
+			gos_SetHudCanvasExemptMode( prevBoxCanvasMode );
+			gos_SetHudScaleExempt( prevBoxScaleExempt );
 		}
 
 		if ( userInput->getKeyDown( WAYPOINT_KEY ) || controlGui.getMines() )

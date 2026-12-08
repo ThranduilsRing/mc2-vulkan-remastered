@@ -10,6 +10,7 @@
 //-------------------------------------------------------------------------------------------------
 #include "stdafx.h"
 #include "EditorDebugOverlay.h"
+#include "EditorData.h"
 #include "GuiRuntime.h"   // GuiRuntime::AutoDockActive (skip SetNextWindowPos when docking)
 
 #include "Camera.h"
@@ -206,7 +207,11 @@ namespace
 		unsigned    lightSample   = 0;       // first vert's localRGBLight (aRGB)
 	};
 	ProbeData s_probe;
-	const char* kProbeElevPath = "terrain_gen_out\\genmap.elev.r32";
+	const char* ProbeElevPath()
+	{
+		static const std::string path = EditorData::terrainGenerationScratch() + "\\genmap.elev.r32";
+		return path.c_str();
+	}
 
 	void statsAccum( HeightStats& s, float v )
 	{
@@ -236,7 +241,7 @@ namespace
 		s_probe.chunkPath   = mc2TerrainLodChunkEnabled();
 
 		// (1) elevation file on disk (the last generated one, if present).
-		if ( FILE* ef = fopen( kProbeElevPath, "rb" ) )
+		if ( FILE* ef = fopen( ProbeElevPath(), "rb" ) )
 		{
 			s_probe.fileFound = true;
 			float buf;
@@ -815,7 +820,7 @@ void RenderImGui()
 			// generate would otherwise be silently compared against a loaded .pak.
 			const bool fileCurrent =
 				s_probe.fileFound && s_probe.file.valid && ( s_probe.file.count == s_probe.expectVerts );
-			ImGui::Text( "Elev file: %s%s", kProbeElevPath,
+			ImGui::Text( "Elev file: %s%s", ProbeElevPath(),
 				!s_probe.fileFound ? "  (NOT FOUND)"
 				: fileCurrent      ? ""
 				:                    "  (STALE: vert-count != this map)" );

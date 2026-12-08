@@ -5,6 +5,8 @@ from __future__ import annotations
 import argparse
 import codecs
 import hashlib
+import io
+import json
 from fnmatch import fnmatchcase
 from pathlib import Path, PurePosixPath
 import re
@@ -80,6 +82,105 @@ def tree_payload(name: str) -> bool:
     parts = PurePosixPath(name).parts
     return ((name.startswith("data/model_overrides/") and name.endswith((".glb", ".mci")))
             or "cache" in parts[:-1] or name.endswith(".vpb"))
+
+
+TREE_MAKER_PREFIX = "data/tree_maker/"
+TREE_MAKER_MAX = 150_000_000
+TREE_MAKER_SPECIES_MAX = 10 * 1024**2
+TREE_MAKER_TRIS = (20_000, 5_000, 1_000, 4)
+TREE_MAKER_EDGES = (1024, 512, 256, 256)
+
+
+class TreeMakerPack:
+    """Collect measurements while the release scanner streams each member."""
+
+    def __init__(self):
+        self.files = {}
+        self.manifest = None
+        self.bytes = 0
+
+    def take(self, name, stream):
+        key = name.lower().removeprefix(TREE_MAKER_PREFIX)
+        if key in self.files or "/" in key:
+            raise ValueError(f"duplicate or nested tree maker asset: {name}")
+        data = stream.read(TREE_MAKER_SPECIES_MAX + 1)
+        self.bytes += len(data)
+        if len(data) > TREE_MAKER_SPECIES_MAX or self.bytes >= TREE_MAKER_MAX:
+            raise ValueError(f"tree maker payload byte budget exceeded: {name}")
+        row = {"bytes": len(data), "sha256": hashlib.sha256(data).hexdigest()}
+        if key == "manifest.json":
+            self.manifest = json.loads(data)
+        elif key.endswith(".glb"):
+            magic, version, total, json_size, kind = struct.unpack_from("<4sIII4s", data)
+            if (magic, version, total, kind) != (b"glTF", 2, len(data), b"JSON"):
+                raise ValueError(f"invalid tree maker geometry: {name}")
+            doc = json.loads(data[20:20 + json_size])
+            for image in doc["images"]:
+                if set(image) != {"uri"} or not re.fullmatch(r"(?:a_)?tm_[a-z0-9_]+\.ktx2", image["uri"]):
+                    raise ValueError(f"embedded or external source image in tree maker geometry: {name}")
+            row["triangles"] = sum(
+                doc["accessors"][primitive["indices"]]["count"] // 3
+                for node in doc["nodes"] if "mesh" in node
+                for primitive in doc["meshes"][node["mesh"]]["primitives"]
+                if primitive.get("mode", 4) == 4
+            )
+            row["images"] = {image["uri"] for image in doc["images"]}
+        elif key.endswith(".ktx2"):
+            fmt, typ, w, h, depth, layers, faces, mips, compression = struct.unpack_from("<9I", data, 12)
+            if (data[:12] != b"\xabKTX 20\xbb\r\n\x1a\n" or fmt not in (141, 146)
+                    or (typ, depth, layers, faces, compression) != (1, 0, 0, 1, 0)
+                    or not (0 < w <= 1024 and w == h and w & (w - 1) == 0 and mips == w.bit_length())):
+                raise ValueError(f"invalid tree maker texture: {name}")
+            for level in range(mips):
+                offset, size, raw = struct.unpack_from("<QQQ", data, 80 + 24 * level)
+                blocks = ((w >> level) + 3) // 4
+                if size != blocks**2 * 16 or size != raw or offset < 80 + 24 * mips or offset + size > len(data):
+                    raise ValueError(f"invalid tree maker mip: {name}")
+            row.update(edge=w, mips=mips, format="BC5_UNORM" if fmt == 141 else "BC7_SRGB")
+        elif key not in {"mapping.json", "models.json", "sha256sums"}:
+            raise ValueError(f"unsupported tree maker asset: {name}")
+        self.files[key] = row
+        return _scan_file(name, io.BytesIO(data))
+
+    def verify(self):
+        if not self.files:
+            return
+        manifest = self.manifest
+        if not manifest or manifest["schema_version"] != 1 or not manifest["variants"]:
+            raise ValueError("missing or unsupported tree maker manifest")
+        if self.files["models.json"]["sha256"] != manifest["models_sha256"] or "mapping.json" not in self.files:
+            raise ValueError("tree maker model manifest hash or mapping is missing")
+        expected = {"manifest.json", "models.json", "mapping.json"}
+        if "sha256sums" in self.files:
+            expected.add("sha256sums")
+        species_bytes = {}
+        for key, variant in manifest["variants"].items():
+            species, seed = variant["species"], variant["seed"]
+            if key != f"{species}_{seed}" or not re.fullmatch(r"[a-z][a-z0-9_]*_[0-9]+", key):
+                raise ValueError(f"invalid tree maker variant: {key}")
+            pending = set(variant["files"])
+            for lod, (triangles, edge) in enumerate(zip(TREE_MAKER_TRIS, TREE_MAKER_EDGES)):
+                stem = f"tm_{key}_l{lod}"
+                mesh = f"{stem}.glb"
+                measured = self.files[mesh]
+                if not (0 < measured["triangles"] <= triangles) or (lod == 3 and measured["triangles"] != 4):
+                    raise ValueError(f"tree maker triangle budget exceeded: {mesh}")
+                tier = {mesh, *measured["images"]}
+                for texture in measured["images"]:
+                    if (not re.fullmatch(rf"(?:a_)?{stem}_[0-9]+\.ktx2", texture)
+                            or self.files[texture]["edge"] > edge):
+                        raise ValueError(f"tree maker texture outside LOD budget: {texture}")
+                for name in tier:
+                    row = {k: v for k, v in self.files[name].items() if k != "images"}
+                    if name in expected or row != variant["files"][name]:
+                        raise ValueError(f"tree maker asset hash or measurement mismatch: {name}")
+                    expected.add(name)
+                    pending.remove(name)
+                    species_bytes[species] = species_bytes.get(species, 0) + row["bytes"]
+            if pending or species_bytes[species] > TREE_MAKER_SPECIES_MAX:
+                raise ValueError(f"tree maker variant has extra files or exceeds species budget: {key}")
+        if expected != self.files.keys() or sum(species_bytes.values()) != manifest["asset_bytes"]:
+            raise ValueError("tree maker manifest does not match payload")
 
 
 def _path_reason(name: str) -> str | None:
@@ -248,6 +349,15 @@ def _stock_pak_executable(pak_name, logical, pack, entry) -> bool:
     return digest.hexdigest() == expected
 
 
+def _scan_member(name, stream, trees):
+    if name.lower().startswith(TREE_MAKER_PREFIX):
+        return trees.take(name, stream)
+    violations = _scan_file(name, stream)
+    if tree_payload(name.lower()):
+        violations.append(f"{name}: tree models, caches and vegetation population are not shipped")
+    return violations
+
+
 def _scan_file(name, stream):
     if not name.lower().endswith(".mc2pak"):
         return _inspect(name, stream, reject_archives=True)
@@ -258,6 +368,7 @@ def _scan_file(name, stream):
             shutil.copyfileobj(stream, seekable, CHUNK_SIZE)
             return _scan_file(name, seekable)
     violations = []
+    trees = TreeMakerPack()
     prefix = name.rpartition("/")[0] if name.lower().startswith("mods/") else ""
     if reason := _path_reason(name.lower()):
         violations.append(f"{name}: {reason}")
@@ -273,8 +384,14 @@ def _scan_file(name, stream):
             if unapproved_executable(logical, ()) and not _stock_pak_executable(name, logical, pack, entry):
                 violations.append(f"{name}: {logical}: unapproved executable")
             with pack.open(entry) as payload:
-                violations.extend(f"{name}: {issue}" for issue in
-                                  _inspect(logical, payload, reject_archives=True))
+                if logical.lower().startswith(TREE_MAKER_PREFIX):
+                    issues = trees.take(logical, payload)
+                else:
+                    issues = _inspect(logical, payload, reject_archives=True)
+                    if tree_payload(logical.lower()):
+                        issues.append(f"{logical}: tree models, caches and vegetation population are not shipped")
+                violations.extend(f"{name}: {issue}" for issue in issues)
+    trees.verify()
     return violations
 
 
@@ -291,6 +408,7 @@ class _Head:
 
 
 def _scan_tar(path: Path, violations: list[str], allowed) -> None:
+    trees = TreeMakerPack()
     with tarfile.open(path, "r|*") as archive:
         for member in archive:
             name = member.name.replace("\\", "/").removeprefix("./")
@@ -303,8 +421,6 @@ def _scan_tar(path: Path, violations: list[str], allowed) -> None:
             elif member.isfile():
                 if unapproved_executable(name, allowed):
                     violations.append(f"{name}: unapproved executable")
-                if tree_payload(name.lower()):
-                    violations.append(f"{name}: tree models, caches and vegetation population are not shipped")
                 stream = archive.extractfile(member)
                 if name.lower().endswith(".mc2pak"):
                     with tempfile.TemporaryFile() as seekable:
@@ -312,11 +428,12 @@ def _scan_tar(path: Path, violations: list[str], allowed) -> None:
                         violations.extend(_scan_file(name, seekable))
                     continue
                 peek = _Head(stream)
-                violations.extend(_scan_file(name, peek))
+                violations.extend(_scan_member(name, peek, trees))
                 if peek.head == b"\x7fELF" and name not in LINUX_ELF_ALLOWED:
                     violations.append(f"{name}: unapproved ELF executable")
                 if peek.head in MACHO_MAGICS and name not in MACHO_ALLOWED and not (name.startswith("lib/") and name.endswith(".dylib")):
                     violations.append(f"{name}: unapproved Mach-O executable")
+    trees.verify()
 
 
 def scan(path: str | Path, *, extra_executables=()) -> list[str]:
@@ -325,6 +442,7 @@ def scan(path: str | Path, *, extra_executables=()) -> list[str]:
     violations = []
     allowed = ENGINE_EXECUTABLES.union(extra_executables)
     try:
+        trees = TreeMakerPack()
         if path.name.endswith((".tar.gz", ".tgz", ".tar")):
             _scan_tar(path, violations, allowed)
         elif path.is_dir():
@@ -335,11 +453,9 @@ def scan(path: str | Path, *, extra_executables=()) -> list[str]:
                 elif item.is_file():
                     if unapproved_executable(name, allowed):
                         violations.append(f"{name}: unapproved executable")
-                    if tree_payload(name.lower()):
-                        violations.append(f"{name}: tree models, caches and vegetation population are not shipped")
                     try:
                         with item.open("rb") as stream:
-                            violations.extend(_scan_file(name, stream))
+                            violations.extend(_scan_member(name, stream, trees))
                     except OSError as exc:
                         violations.append(f"{name}: unreadable: {exc}")
         else:
@@ -351,11 +467,11 @@ def scan(path: str | Path, *, extra_executables=()) -> list[str]:
                     elif not member.is_dir():
                         if unapproved_executable(name, allowed):
                             violations.append(f"{name}: unapproved executable")
-                        if tree_payload(name.lower()):
-                            violations.append(f"{name}: tree models, caches and vegetation population are not shipped")
                         with archive.open(member) as stream:
-                            violations.extend(_scan_file(name, stream))
-    except (OSError, ValueError, RuntimeError, EOFError, zipfile.BadZipFile, tarfile.TarError) as exc:
+                            violations.extend(_scan_member(name, stream, trees))
+        trees.verify()
+    except (OSError, ValueError, RuntimeError, EOFError, KeyError, IndexError, TypeError, struct.error,
+            zipfile.BadZipFile, tarfile.TarError) as exc:
         violations.append(f"{path}: scan failed: {exc}")
     return violations
 

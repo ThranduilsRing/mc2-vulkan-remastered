@@ -42,6 +42,24 @@ def test_refused_hardlink_is_renamed_aside_and_pool_untouched(linked, monkeypatc
     assert not list(tmp_path.glob("x.dll.old-*"))
 
 
+def test_seed_privatization_renames_a_locked_dll_aside(linked, monkeypatch, tmp_path):
+    pool, dst, src = linked
+    monkeypatch.setenv("MC2_COOK_CACHE", str(tmp_path / "cook-cache"))
+    monkeypatch.setattr(dp, "seed_receipt_rows", dict)
+    original = os.replace
+
+    def replace(a, b):
+        if Path(b) == dst and ".private-" in Path(a).name and dst.exists():
+            raise PermissionError(13, "mapped DLL", str(dst), 5)
+        return original(a, b)
+
+    monkeypatch.setattr(os, "replace", replace)
+    dp.prepare_seed_delta([(str(src), dst.name, "support")], str(tmp_path), allow_legacy=True)
+    dp.deploy([(str(src), dst.name, "support")], str(tmp_path), False)
+    assert dst.read_bytes() == b"new" and pool.read_bytes() == b"old"
+    assert dst.stat().st_nlink == pool.stat().st_nlink == 1
+
+
 def test_held_aside_is_recorded_and_deleted_by_next_deploy_foreign_survives(linked, monkeypatch, tmp_path):
     pool, dst, src = linked
     foreign = [tmp_path / "mc2.exe.old-1234", tmp_path / "options.cfg.old-2024"]

@@ -1,6 +1,7 @@
 #include "doctest.h"
 #include "RenderCore/CursorMap.h"
 #include "RenderCore/CursorImage.h"
+#include "RenderCore/HudCanvasRemap.h"
 #include <array>
 #include <cmath>
 #include <memory>
@@ -149,12 +150,11 @@ TEST_CASE("edge pan: an off-screen parked window has no unreachable strips") {
 
 // ---- visible area of the window + video panel corner anchor ----
 namespace {
-// HUD canvas box as gos_ComputeHudCanvasBox gives it: bottom-left 16:9 block, full width when narrower.
+// HUD canvas box as gos_ComputeHudCanvasBox gives it: bottom, horizontally centred 16:9 block, full width when narrower.
 struct Box { float x, y, w, h; };
 Box hudBox(float w, float h) {
-    float cw = h * 16.0f / 9.0f, ch = h;
-    if (cw > w) { cw = w; ch = w * 9.0f / 16.0f; }
-    return { 0.0f, h - ch, cw, ch };
+    const mc2::HudCanvasRect r = mc2::hudCanvasRect(static_cast<int>(w), static_cast<int>(h));
+    return { static_cast<float>(r.x), static_cast<float>(r.y), static_cast<float>(r.w), static_cast<float>(r.h) };
 }
 // Right edge of a panel authored 7 px inside the canvas right edge, after the corner shift, in surface pixels.
 float panelRight(float surfW, float surfH, const mc2::VisibleFractions& v) {
@@ -203,4 +203,59 @@ TEST_CASE("video panel corner: 4096x2160 on a 3840x2160 display") {
     CHECK(panelRight(4096, 2160, centred) == doctest::Approx(3968.0f - 7.0f));   // visible right edge is 3968
     const auto left = mc2::visibleWindowFractions(0, 0, 4096, 2160, 0, 0, 3840, 2160);
     CHECK(panelRight(4096, 2160, left) == doctest::Approx(3840.0f - 7.0f));
+}
+
+// ---- drag-select box vs the mission HUD canvas (ultrawide); calls the production canvas code ----
+#include "RenderCore/HudCanvasRemap.h"
+TEST_CASE("hud canvas: wider than 16:9 is centred and inside the surface; narrower fills the width") {
+    const int dims[][2] = { {1600, 1200}, {1920, 1080}, {2560, 1440}, {3440, 1440}, {2560, 1080}, {3840, 1600}, {5120, 1440}, {3840, 1080} };
+    for (const auto& d : dims) {
+        const mc2::HudCanvasRect r = mc2::hudCanvasRect(d[0], d[1]);
+        CHECK(r.x == (d[0] - r.w) / 2);   // reverting the origin to 0 fails here for every wide aspect
+        CHECK(r.x >= 0);
+        CHECK(r.x + r.w <= d[0]);
+        CHECK(r.y == d[1] - r.h);
+        if (d[0] * 9 > d[1] * 16) CHECK(r.x > 0); else CHECK(r.x == 0);
+    }
+}
+TEST_CASE("hud canvas: forward then inverse maps a surface point back (4:3, 16:9, 21:9, 32:9)") {
+    const int dims[][2] = { {1600, 1200}, {2560, 1440}, {3440, 1440}, {3840, 1080} };
+    for (const auto& d : dims) {
+        const mc2::HudCanvasRect r = mc2::hudCanvasRect(d[0], d[1]);
+        const float dw = static_cast<float>(d[0]), dh = static_cast<float>(d[1]);
+        const float lw = 800.0f, lh = 600.0f;   // logical space of the HUD batch
+        for (float fx : { 0.0f, 0.25f, 0.5f, 0.9f, 1.0f }) {
+            const float x = fx * lw, y = fx * lh;
+            const float sx = mc2::hudCanvasRemap(x, lw, dw, static_cast<float>(r.x), static_cast<float>(r.w));
+            const float sy = mc2::hudCanvasRemap(y, lh, dh, static_cast<float>(r.y), static_cast<float>(r.h));
+            CHECK(mc2::hudCanvasInverse(sx, lw, dw, static_cast<float>(r.x), static_cast<float>(r.w)) == doctest::Approx(x).epsilon(1e-4));
+            CHECK(mc2::hudCanvasInverse(sy, lh, dh, static_cast<float>(r.y), static_cast<float>(r.h)) == doctest::Approx(y).epsilon(1e-4));
+        }
+        // the canvas left/right edge lands on the box edges (centred): left edge of authored space at r.x px
+        const float lx = mc2::hudCanvasRemap(0.0f, lw, dw, static_cast<float>(r.x), static_cast<float>(r.w)) * dw / lw;
+        CHECK(lx == doctest::Approx(static_cast<float>(r.x)).epsilon(1e-4));
+    }
+}
+TEST_CASE("hud canvas: a call is full-space when exempt or full-drawable; chrome follows the canvas") {
+    CHECK(mc2::hudCallStaysFullSpace(true, true, false));      // drag-select box, cursor
+    CHECK_FALSE(mc2::hudCallStaysFullSpace(true, false, false)); // HUD chrome
+    CHECK(mc2::hudCallStaysFullSpace(false, false, true));
+    CHECK_FALSE(mc2::hudCallStaysFullSpace(false, true, false)); // menu canvas remaps everything
+}
+TEST_CASE("hud canvas: a window wider than its display centres on the visible part") {
+    // 4096x2160 surface on a 3840 display, window left-aligned: visible = 0 .. 3840/4096
+    const float visR = 3840.0f / 4096.0f;
+    const mc2::HudCanvasRect r = mc2::hudCanvasRect(4096, 2160, 0.0f, visR);
+    CHECK(r.w == 3840);
+    CHECK(r.x == 0);                                  // visible span is exactly the canvas
+    CHECK(r.x + r.w <= 3840);                         // nothing hangs off the display
+    // 21:9 visible span narrower than the surface: centred inside it, canvas stays fully visible
+    const mc2::HudCanvasRect s = mc2::hudCanvasRect(5120, 1440, 0.0f, 3440.0f / 5120.0f);
+    CHECK(s.x == (3440 - s.w) / 2);
+    CHECK(s.x + s.w <= 3440);
+    // a window centred on its display and wider than it: both sides clipped
+    const mc2::HudCanvasRect c = mc2::hudCanvasRect(5120, 1440, 840.0f / 5120.0f, 4280.0f / 5120.0f);
+    CHECK(c.x == 840 + (3440 - c.w) / 2);
+    CHECK(c.x >= 840);
+    CHECK(c.x + c.w <= 4280);
 }

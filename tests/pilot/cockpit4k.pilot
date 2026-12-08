@@ -1,0 +1,14 @@
+# 4K HUD check, cockpit view: possess, F7 to the cockpit, walk.
+wait 330
+keydown F8
+wait 2
+keyup F8
+wait 10
+move 400 300
+wait 5
+move 400 280
+keydown F7
+wait 2
+keyup F7
+keydown W
+wait 200

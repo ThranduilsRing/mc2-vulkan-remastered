@@ -231,7 +231,8 @@ And our fans.
 ThranduilsRing - Remaster and engine work
 alariq - The open-source MC2 engine and OpenGL/Linux port this project builds on (https://github.com/alariq/mc2)
 Alexbeav - D3F fonts, multi-monitor input, SDL events and FMV reference
-Methuselas - Mission Editor and UI Editor
+Methuselas - TechBrain AI, the UI, Mission Editor and UI Editor (https://github.com/Methuselas)
+Night_Thastus (/u/Night_Thastus) - Excellent play-test feedback and bug reports
 
 == MechCommander Omnitech (MCO) ==
 
