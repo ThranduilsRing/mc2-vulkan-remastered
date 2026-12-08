@@ -12,7 +12,7 @@ implements this contract; see `docs/hzb-visibility-mvp.md`.
 | Depth direction     | **Reverse-Z**: near→1.0, far→0.0       | `gameosmain.cpp` `glClearDepth(0.0f)`; `gameos_graphics.cpp` `glDepthFunc(GL_GREATER)`; `appear.h` `HUD_DEPTH 0.9999f` |
 | Clip / NDC depth    | **ZERO_TO_ONE** (mandatory, fail-closed) | `gameosmain.cpp` `glClipControl(GL_LOWER_LEFT, GL_ZERO_TO_ONE)` |
 | Closer means        | **Larger** depth value                 | `terrain_depth_bias.h` "GEQUAL: the LARGER NDC z wins" |
-| Sky / far sentinel  | depth **== 0.0** (clear value)         | `shaders/vulkan/hzb_reduce.frag` and native scene-depth clears all guard `depth >= 1.0`==near, far==0 |
+| Sky / far sentinel  | depth **== 0.0** (clear value)         | `shaders/vulkan/hzb_reduce.comp` and native scene-depth clears all guard `depth >= 1.0`==near, far==0 |
 
 The native HZB samples raw window depth with exact integer texel fetches.
 No depth linearization is needed for its reverse-Z comparisons.
