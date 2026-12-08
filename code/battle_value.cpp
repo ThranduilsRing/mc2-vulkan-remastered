@@ -15,12 +15,14 @@ void nonnegative(double value) {
         throw std::invalid_argument("BV requires finite nonnegative values");
 }
 void validate(const Profile& p) {
-    if (p.version != 1) throw std::invalid_argument("unsupported BV profile");
+    if (p.version != 1 && p.version != 2) throw std::invalid_argument("unsupported BV profile");
     for (double v : {p.armor, p.structure, p.defensiveEquipment, p.defenseSpeed,
                      p.jump, p.offenseSpeed, p.unsustained, p.ammoPerShot, p.ammoCap,
-                     p.vehiclePerRating})
+                     p.vehiclePerRating, p.weaponScale, p.rangeRef, p.rangeShort, p.rangeMedium, p.rangeLong, p.excess, p.ecm, p.sensorCap, p.sensorDivisor})
         nonnegative(v);
     if (p.unsustained >= 1) throw std::invalid_argument("BV heat discount must be below one");
+    if (p.version == 2 && (p.rangeRef <= 0 || p.sensorDivisor <= 0 || p.excess > 1))
+        throw std::invalid_argument("BV v2 range reference, sensor divisor and excess share must be sane");
 }
 } // namespace
 
@@ -41,25 +43,80 @@ std::optional<Profile> readProfile(std::istream& input) {
         const auto [entry, inserted] = values.emplace(key, value);
         if (!inserted) return std::nullopt;
     }
-    const std::vector<std::string> keys{"BvProfile", "Armor", "Structure", "DefensiveEquipment",
-        "DefenseSpeed", "Jump", "OffenseSpeed", "Unsustained", "AmmoPerShot", "AmmoCap", "VehiclePerRating"};
+    if (!values.count("BvProfile")) return std::nullopt;
+    const double version = values.at("BvProfile");
+    std::vector<std::string> keys;
+    if (version == 1)
+        keys = {"BvProfile", "Armor", "Structure", "DefensiveEquipment", "DefenseSpeed", "Jump", "OffenseSpeed",
+                "Unsustained", "AmmoPerShot", "AmmoCap", "VehiclePerRating"};
+    else if (version == 2)
+        keys = {"BvProfile", "Armor", "Structure", "DefenseSpeed", "Jump", "OffenseSpeed", "Ecm", "SensorCap",
+                "SensorDivisor", "WeaponScale", "RangeRef", "ExcessValue", "RangeShort", "RangeMedium", "RangeLong",
+                "VehiclePerRating"};
+    else
+        return std::nullopt;
     // Mod profiles predating VehiclePerRating omit it: default, do not fail closed.
     values.emplace("VehiclePerRating", 1.5);
     if (values.size() != keys.size()) return std::nullopt;
     for (const auto& key : keys) if (!values.count(key)) return std::nullopt;
-    if (values.at("BvProfile") != 1) return std::nullopt;
-    Profile p{1, values.at("Armor"), values.at("Structure"), values.at("DefensiveEquipment"),
-        values.at("DefenseSpeed"), values.at("Jump"), values.at("OffenseSpeed"),
-        values.at("Unsustained"), values.at("AmmoPerShot"), values.at("AmmoCap"), values.at("VehiclePerRating")};
+    Profile p;
+    p.version = static_cast<int>(version);
+    p.armor = values.at("Armor"); p.structure = values.at("Structure");
+    p.defenseSpeed = values.at("DefenseSpeed"); p.jump = values.at("Jump");
+    p.offenseSpeed = values.at("OffenseSpeed"); p.vehiclePerRating = values.at("VehiclePerRating");
+    if (version == 1) {
+        p.defensiveEquipment = values.at("DefensiveEquipment"); p.unsustained = values.at("Unsustained");
+        p.ammoPerShot = values.at("AmmoPerShot"); p.ammoCap = values.at("AmmoCap");
+    } else {
+        p.ecm = values.at("Ecm"); p.sensorCap = values.at("SensorCap"); p.sensorDivisor = values.at("SensorDivisor");
+        p.weaponScale = values.at("WeaponScale"); p.rangeRef = values.at("RangeRef"); p.excess = values.at("ExcessValue");
+        p.rangeShort = values.at("RangeShort"); p.rangeMedium = values.at("RangeMedium"); p.rangeLong = values.at("RangeLong");
+    }
     try { validate(p); } catch (const std::invalid_argument&) { return std::nullopt; }
     return p;
+}
+
+namespace {
+int rounded(double result) {
+    if (!std::isfinite(result) || result >= std::numeric_limits<int>::max())
+        return std::numeric_limits<int>::max();
+    return static_cast<int>(std::floor(result + 0.5));
+}
+// Weapons spend the sink budget in BV-per-heat order at full value; what does not fit keeps `excess` of its value.
+int computeV2(const Layout& layout, const Variant& variant, const Components& components, const Profile& p) {
+    std::vector<Weapon> weapons = components.weapons;
+    for (const auto& w : weapons) { nonnegative(w.rating); nonnegative(w.heat); }
+    std::stable_sort(weapons.begin(), weapons.end(), [](const Weapon& a, const Weapon& b) {
+        const double ra = a.heat > 0 ? a.rating / a.heat : std::numeric_limits<double>::infinity();
+        const double rb = b.heat > 0 ? b.rating / b.heat : std::numeric_limits<double>::infinity();
+        return ra > rb;
+    });
+    double budget = variant.heatBudget, offense = 0;
+    for (const auto& w : weapons) {
+        const double fraction = w.heat > 0 ? std::min(1.0, budget / w.heat) : 1.0;
+        offense += w.rating * (p.excess + (1 - p.excess) * fraction);
+        budget = std::max(0.0, budget - w.heat * fraction);
+    }
+    offense *= (1 + variant.speed * p.offenseSpeed) * (1 + std::min(components.sensor, p.sensorCap) / p.sensorDivisor);
+    const double defense = (layout.armor * p.armor + layout.structure * p.structure) *
+        (1 + variant.speed * p.defenseSpeed + variant.jump * p.jump) * (1 + components.ecm * p.ecm);
+    return rounded(defense + offense);
+}
+} // namespace
+
+double weaponRating(double damage, double volley, double recycle, double maxRange, const Profile& p) {
+    validate(p);
+    for (double v : {damage, volley, maxRange}) nonnegative(v);
+    if (!(recycle > 0) || !std::isfinite(recycle)) throw std::invalid_argument("BV weapon needs a positive recycle time");
+    return p.weaponScale * damage * volley / recycle * std::sqrt(maxRange / p.rangeRef);
 }
 
 int compute(const Layout& layout, const Variant& variant, const Components& components,
             const Profile& p) {
     validate(p);
     for (double v : {layout.armor, layout.structure, variant.speed, variant.jump,
-                     variant.heatBudget, components.defensiveEquipment}) nonnegative(v);
+                     variant.heatBudget, components.defensiveEquipment, components.ecm, components.sensor}) nonnegative(v);
+    if (p.version == 2) return computeV2(layout, variant, components, p);
     std::vector<Weapon> weapons;
     double offense = 0;
     for (const auto& w : components.weapons) {
@@ -128,6 +185,23 @@ int main(int argc, char** argv) {
         unsigned count{};
         if (!(in >> l.armor >> l.structure >> v.speed >> v.jump >> v.heatBudget >>
               c.defensiveEquipment >> count) || count > 1024) return 2;
+        if (profile->version == 2) { // v2 wire: "damage missiles recycle band heat" per weapon, then "ecm sensor"
+            try {
+                for (unsigned i = 0; i < count; ++i) {
+                    double damage{}, missiles{}, recycle{}, heat{};
+                    std::string band;
+                    if (!(in >> damage >> missiles >> recycle >> band >> heat)) return 2;
+                    const double reach = band == "long" ? profile->rangeLong : band == "medium" ? profile->rangeMedium
+                                       : band == "short" ? profile->rangeShort : -1;
+                    if (reach < 0) return 2;
+                    c.weapons.push_back({mc2bv::weaponRating(damage, missiles, recycle, reach, *profile), heat, std::nullopt});
+                }
+                std::string extra2;
+                if (!(in >> c.ecm >> c.sensor) || (in >> extra2)) return 2;
+                std::cout << mc2bv::compute(l, v, c, *profile) << '\n';
+            } catch (const std::invalid_argument&) { return 2; }
+            continue;
+        }
         for (unsigned i = 0; i < count; ++i) {
             mc2bv::Weapon w;
             std::string kind;
