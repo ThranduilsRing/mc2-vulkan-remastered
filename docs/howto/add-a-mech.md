@@ -1,10 +1,10 @@
-<!-- doc-status: current | howto-b 2026-12-07 | status: variant path verified; new chassis path not achieved end to end -->
+<!-- doc-status: partial | mod-chassis-1 2026-12-07 | status: variant path and new-chassis path (stock skeleton and clips) verified in game; own-clip override loads but was not seen to change the walk -->
 # How do I add a mech?
 
 Goal: put a new mech in the game. There are two jobs of very different size:
 
 1. A new variant (a new loadout) of an existing mech. This works today and is worked through below.
-2. A new chassis (a new name, mesh and animations). A modder cannot finish this from the released game alone. The page says how far it gets and lists what is missing.
+2. A new chassis (a new name, your own mesh). This works with a mod folder alone when the mesh borrows a stock mech's skeleton and animations (Part 2, run in game). Your own animation clips (Part 3) load but I could not see them change the walk yet. The page lists what is missing.
 
 Related pages: [add-a-weapon.md](add-a-weapon.md) (the weapons the variant carries), [add-a-mission.md](add-a-mission.md) (field it), [add-a-pilot.md](add-a-pilot.md), [add-an-effect.md](add-an-effect.md), [package-a-mod.md](package-a-mod.md), and the tool page `editors/mech-import.md`.
 
@@ -37,24 +37,51 @@ Check it worked. The run of the example mission reports 0 content errors, and th
 
 I did not open the mech lab or the purchase screen, so the display of the new name and weapons there is unverified.
 
-## Part 2: a new chassis (how far it gets)
+## Part 2: a new chassis (reuse a stock skeleton)
 
-What the game needs for a mech that does not exist yet, as found in the code and the repository's own docs (`tools/mech_import/README.md`, `docs/modding/examples/mech-import/`):
+STATUS: verified in game. Steps 1-4 below were run: the mission `howto_chassis_01` loads with 0 content errors, the log shows `[PACKAGE_CHASSIS] registered howto:boxwalker`, and the Box Walker stands and walks in the mission (screenshot below). Offline tests: `scripts/tests/test_mod_chassis.py`.
 
-1. A mesh. The game loads `data/tgl/<name>.ase`, or a `.glb` or `.fbx` named in an `[Import]` block of `data/tgl/<name>.ini`. Only the first level of detail (LOD0) is imported from a glTF file. If the import fails the game falls back to the `.ase`.
-2. A skeleton and animation. The game uses frame-indexed `Gestures0..N` blocks in the `.ini`. Animation comes from files in the `.ase`/`.agl` naming convention, or from an `anims.json`. glTF animation is ignored and no exporter exists.
-3. A chassis table `data/objects/<name>.csv` (Part 1 format) and a row in `buildings.csv` for the object, with an id at or above the number of packets in `object2.pak`, so the game does not take it for a stock object. The other route is a package chassis (`chassisdef.fit` and the `capabilities` entry in `mod.json`, see `docs/mod-package-format.md`).
-4. Textures and paint schemes, then a pilot and a mission, as in the other pages.
+![The Box Walker (orange, team colour) walking in the Box Walker Ridge mission, low oblique camera](img/add-a-mech-chassis-boxwalker.jpg)
 
-What I did. I tried the mesh part on an existing mech: a mod `howto-mesh` carrying `data/tgl/werewolf.ini` (the stock file plus an `[Import]` block with `st Source = "howto_box"`) and `data/tgl/howto_box.glb` (the 144-vertex placeholder box mech from the repository's generator). I built the mod but did not get a run of it: the test harness did not find the mission through a stacked mod, and I ran out of time. So the mesh swap is untested by me; the repository example `docs/modding/examples/mech-import` documents the same mechanism (it needs `MC2_ASSIMP_MECH_IMPORT=1` or the `imported_mechs` capability).
+The idea: a new chassis does not need an animation exporter if it borrows a stock mech's skeleton. The glb carries the host's node names and parents (the clips bind by node name), and `AnimHost` in the `[Import]` block names the host whose gesture clips and timing are used.
 
-What is missing for a modder with only the released game:
+Engine pieces this relies on (this branch):
+- `mclib/assimp_importer.cpp`: a glb whose empty nodes carry the glTF extra `{"mc2_helper": true}` imports them as TG helper nodes (joints, weapon sockets) next to the mesh shapes, parent first. Stock glb import is unchanged when no such node exists.
+- `mclib/mech3d_type.cpp`: lower LODs and the shadow come from glb files by name: `FileName1 = "<name>_lod1"` loads `data/tgl/<name>_lod1.glb`.
 
-- No complete worked path for a brand-new chassis name. The buildings.csv and object-pack route is described in the code but I did not complete it, so I do not claim it works.
-- No animation exporter. A new mesh needs the old frame-indexed animation of some existing mech, which means the new mech must reuse a host mech's skeleton.
-- No import tool or lint in the released install: `tools/mech_import` and the mod lint are in the source repository only.
-- Only LOD0 comes from glTF; lower levels of detail and the shadow shape keep stock names.
-- Mech paint schemes and decals are not covered here.
+Steps (all scripts are in `docs/howto/examples/add-a-mech/chassis/`; `<game>` is the install):
+1. Build the mod from the stock Werewolf rig (the script reads the host tgl, ini and csv from the game's pak):
+   ```
+   py -3 docs/howto/examples/add-a-mech/chassis/make_chassis_mod.py <game> <game>/mods/howto-chassis
+   ```
+   It writes `howto_box.glb` and `howto_box_lod1.glb` (43 nodes, 12 box meshes), `data/tgl/howto_boxwalker.ini` (`[Import] Source="howto_box"`, `AnimHost="werewolf"`), `data/objects/howto_boxwalker.csv`, `data/defs/chassis/howto/boxwalker/chassisdef.fit` and a `mod.json` with the `imported_mechs` and `package_chassis` capabilities. The ChassisId must be a qualified non-core id (`howto:boxwalker`); the log then shows `[PACKAGE_CHASSIS] registered howto:boxwalker`.
+2. Check the rig: `py -3 tools/mech_import/lint_rig.py <mod>/data/tgl/howto_box.glb --host <extracted werewolf.tgl>` (names unique and at most 24 bytes, host nodes and parents present, LOD siblings carry the same nodes).
+3. Field it. The mission script reads the stock mission files extracted from the game, as in [add-a-mission.md](add-a-mission.md):
+   ```
+   py -3 docs/howto/examples/add-a-mission/extract_stock.py <game> work data/missions/mc2_01.fit data/missions/mc2_01.abl data/missions/mc2_01.pak data/textures/mc2_01.lst data/textures/mc2_01.burnin.tga.ktx2
+   py -3 docs/howto/examples/add-a-mech/chassis/make_chassis_mission.py work <game>/mods/howto-chassis-mission
+   ```
+   The mission is `howto_chassis_01`; its first player mech gets `ul ObjectNumber = 1188`, `st CSVFile = "howto_boxwalker"`, `ul VariantNumber = 0`. A part must name the chassis by object number, and a package chassis has no fixed number: the engine gives it the next free number after the stock ones, in chassis-id order. The log line from step 1 prints it (`objType=1188`). With a different number in your log, pass it as a third argument to the script. Leaving the stock number (45, the Werewolf) fields a stock Werewolf and the Box Walker never loads.
+4. Run with `MC2_ACTIVE_MOD=howto-chassis-mission`.
+
+Your own mesh: replace the box generator output with a glb of your own that keeps the node names (`py -3 tools/mech_import/tgl_nodes.py <host>.tgl` lists them). Level of detail: `<name>.glb` is LOD0, `<name>_lod1.glb` is LOD1, and so on, named in the ini `FileNameN`; the shadow shape loads from the glb named by `ShadowName`.
+
+## Part 3: your own animation (new clips)
+
+`tools/mech_import/gltf_to_agl.py` turns a glTF animation into a stock-format `.agl` clip (per-node rotation per frame, the root also a position; axis map and rules are in its header). Example, with an original walk cycle:
+```
+py -3 docs/howto/examples/add-a-mech/chassis/make_chassis_mod.py <game> <game>/mods/howto-chassis --own-walk
+```
+This also writes `data/anim_overrides/howto_walk.agl` and an `anims.json` that points the `Walk` gesture of `howto_boxwalker` at it ([modding-animations.md](../modding-animations.md)). Frame count must match the stock clip the ini's Gestures block expects (31 for Walk). In game: the mod loads (`[ANIMOVERRIDE] base registry: 1 override(s)`, 0 content errors, the mech walks), but a capture of the mech walking looked the same as with the stock Werewolf clips, so I cannot say the new clip is what plays. Treat Part 3 as unproven. Offline tests cover the clip round trip, axis map and refusals.
+
+## What is left
+
+- Part 3 in game: show that the own Walk clip replaces the host clip on screen.
+- A mission names a package chassis by a runtime object number, not by its `ChassisId`; a name-based mission part is not possible yet.
+- I did not open the mech lab or purchase screens with the Box Walker, so its display there is unchecked.
+- Skeletons other than a stock one: the gesture table in the ini is frame-indexed, so a new skeleton needs its own `Gestures` frame numbers; `gltf_to_agl.py` makes the clips, the ini block is still hand work.
+- `mc2_modlint` (C++) is still not shipped; `lint_rig.py` covers the rig checks.
+- Mech paint schemes and decals are not covered.
 
 ## Common mistakes
 
@@ -68,4 +95,4 @@ What is missing for a modder with only the released game:
 ## Limits
 
 - Variant: tested by log and one screenshot; the mech lab and purchase UI were not opened.
-- New chassis: see the lists above. Treat it as not possible from the released game yet.
+- New chassis: Parts 2 and 3 are offline-tested only; no in-game proof yet.

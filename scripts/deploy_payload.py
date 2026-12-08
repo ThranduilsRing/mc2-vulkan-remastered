@@ -2015,7 +2015,9 @@ def enumerate_payload(src_root, build_dir, exe_name, pdb_name,
     for rel in ("import-campaign.py", "tools/import_campaign.py", "THIRD_PARTY_NOTICES.txt", "docs/modding/IMPORT-CAMPAIGNS.md",
                 "docs/modding/campaign-import-status.md", "docs/modding/campaign-import-window.jpg"):
         items.append((os.path.join(src_root, rel), rel, "support"))
-    for tree in ("tools/mc2_import", "tools/mc2x_import", "tools/mco_import"):
+    # Mech-import kit: a modder adds a chassis from a glTF with these (docs/howto/add-a-mech.md).
+    items.append((os.path.join(src_root, "tools", "validate_mod_package.py"), "tools/validate_mod_package.py", "support"))
+    for tree in ("tools/mc2_import", "tools/mc2x_import", "tools/mco_import", "tools/mech_import"):
         for directory, dirs, files in os.walk(os.path.join(src_root, tree)):
             dirs[:] = [d for d in dirs if d != "__pycache__"]
             for fn in sorted(files):
