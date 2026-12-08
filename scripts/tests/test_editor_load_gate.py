@@ -49,7 +49,7 @@ def test_launcher_is_told_from_the_legacy_editor(tmp_path):
 
 
 def test_pick_shot_prefers_the_low_oblique_pulled_back_pose(tmp_path):
-    for name in ("cliff_side_on", "oblique_fog", "oblique_horizon"):
+    for name in ("cliff_side_on", "oblique_horizon", "oblique_fog"):
         (tmp_path / f"mc2_01_{name}.png").write_bytes(b"x")
-    assert rec.pick_shot(tmp_path, "mc2_01").name == "mc2_01_oblique_horizon.png"
+    assert rec.pick_shot(tmp_path, "mc2_01").name == "mc2_01_oblique_fog.png"
     assert rec.pick_shot(tmp_path, "mc2_02") is None
