@@ -23,6 +23,8 @@ import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "scripts"))
+import console_child  # noqa: E402
 PY = [sys.executable, "-B"]
 
 RUNTIME = re.compile(r"^(code|mclib|GameOS|GameAdapters|RenderCore|shaders|gui|network|audio|GameAdapters|cmake|data|CMakeLists\.txt)(/|$)|\.(cpp|h|hpp|c|slang|glsl|vert|frag|comp|spv)$")
@@ -74,9 +76,13 @@ def _tests_for(path: str) -> list[str]:
     return []
 
 
+def git_out(*a):
+    return subprocess.run(["git", "-C", str(ROOT), *a], capture_output=True, text=True, check=True, **console_child.child_kwargs(redirected=True)).stdout.strip()
+
+
 def changed_files(base: str) -> tuple[list[str], str]:
     def git(*a):
-        return subprocess.run(["git", "-C", str(ROOT), *a], capture_output=True, text=True, check=True).stdout.strip()
+        return subprocess.run(["git", "-C", str(ROOT), *a], capture_output=True, text=True, check=True, **console_child.child_kwargs(redirected=True)).stdout.strip()
     mb = git("merge-base", "HEAD", base)
     names = set(git("diff", "--name-only", f"{mb}..HEAD").splitlines())
     names |= set(git("diff", "--name-only", "HEAD").splitlines())   # uncommitted edits count for an iteration check
@@ -87,7 +93,8 @@ def run_check(row: dict, logdir: Path) -> tuple[str, str, float, Path]:
     log = logdir / (re.sub(r"[^\w.+-]", "_", row["name"]) + ".log")
     t0 = time.monotonic()
     with open(log, "wb") as f:
-        rc = subprocess.run(row["cmd"], cwd=ROOT, stdout=f, stderr=subprocess.STDOUT).returncode
+        # background-launch: allow runs the repo gates (py/bash/box_run), never the game; hidden console via child_kwargs
+        rc = subprocess.run(row["cmd"], cwd=ROOT, stdout=f, stderr=subprocess.STDOUT, **console_child.child_kwargs(redirected=True)).returncode
     return row["name"], "PASS" if rc == 0 else f"FAIL rc={rc}", time.monotonic() - t0, log
 
 
@@ -109,8 +116,8 @@ def main(argv=None) -> int:
     a = ap.parse_args(argv)
     changed, mb = changed_files(a.base)
     rows = plan(changed, a.final, a.box)
-    sha = subprocess.run(["git", "-C", str(ROOT), "rev-parse", "--short=8", "HEAD"], capture_output=True, text=True).stdout.strip()
-    branch = re.sub(r"[^\w.-]", "_", subprocess.run(["git", "-C", str(ROOT), "rev-parse", "--abbrev-ref", "HEAD"], capture_output=True, text=True).stdout.strip())
+    sha = git_out("rev-parse", "--short=8", "HEAD")
+    branch = re.sub(r"[^\w.-]", "_", git_out("rev-parse", "--abbrev-ref", "HEAD"))
     logdir = Path(os.environ.get("MC2_LANE_CHECK_OUT", "G:/mc2-proofs/lane-check")) / branch / sha
     logdir.mkdir(parents=True, exist_ok=True)
     print(f"lane_check: {len(changed)} changed file(s) vs {mb[:8]}; mode={'FINAL' if a.final else 'iteration'}; logs {logdir}")
