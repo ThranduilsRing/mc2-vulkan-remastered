@@ -2,6 +2,7 @@ import os
 import sys
 import multiprocessing
 import subprocess
+import time
 
 import pytest
 
@@ -39,9 +40,9 @@ def test_tokens_are_shared_and_released(tmp_path, monkeypatch):
     d2 = build_tokens.acquire(4, total=4, directory=d)
     assert len(d2) == 4
     d2.close()
-    # A wide request can still run at the floor instead of waiting for its full width.
+    # A wide request runs at the floor once it has waited its full-width allowance (here none).
     with build_tokens.acquire(3, total=6, directory=d):
-        with build_tokens.acquire(6, total=6, directory=d) as partial:
+        with build_tokens.acquire(6, total=6, directory=d, full_wait_s=0) as partial:
             assert len(partial) == 3
 
 
@@ -63,24 +64,276 @@ def test_ninja_pool_keeps_one_ticket_and_requested_width(monkeypatch):
 
 
 @pytest.mark.parametrize("config,floor", [("12\n", 3), ("12 4\n", 4), ("12 bad\n", 3)])
-def test_floor_reservation_caps_small_build_concurrency(tmp_path, monkeypatch, config, floor):
+def test_floor_is_the_least_a_wide_build_accepts_after_the_full_width_wait(tmp_path, monkeypatch, config, floor):
     config_file = tmp_path / "BUILD_POOL"
     config_file.write_text(config)
     monkeypatch.setenv("MC2_BUILD_POOL_FILE", str(config_file))
     assert build_tokens.pool_size() == 12
-    a = build_tokens.acquire(1, total=6, directory=str(tmp_path))
-    try:
-        assert len(a) == floor
-        b = build_tokens.acquire(1, total=6, directory=str(tmp_path), timeout_s=0, poll_s=0.01)
+    with build_tokens.acquire(3, total=6, directory=str(tmp_path)):   # three tokens stay free
+        wide = build_tokens.acquire(6, total=6, directory=str(tmp_path), timeout_s=0, poll_s=0.01, full_wait_s=0)
         try:
-            assert len(b) == (floor if floor == 3 else 0)
+            assert len(wide) == (3 if floor == 3 else 0)
         finally:
-            b.close()
-    finally:
-        a.close()
-    # A tiny configured pool must remain usable, even below the default floor.
-    with build_tokens.acquire(1, total=2, directory=str(tmp_path)) as small:
+            wide.close()
+
+
+def test_small_requests_reserve_only_their_width(tmp_path):
+    d = str(tmp_path)
+    with build_tokens.acquire(1, total=6, directory=d) as one, build_tokens.acquire(2, total=6, directory=d) as two:
+        assert (len(one), len(two)) == (1, 2)
+    with build_tokens.acquire(1, total=2, directory=d) as small:   # a tiny pool stays usable
+        assert len(small) == 1
+
+
+def test_j2_is_admitted_when_two_tokens_are_free(tmp_path):
+    d = str(tmp_path)
+    with build_tokens.acquire(10, total=12, directory=d):
+        with build_tokens.acquire(2, total=12, directory=d, timeout_s=0, poll_s=0.01) as j2:
+            assert len(j2) == 2
+
+
+def test_edge_count_caps_the_reservation(tmp_path):
+    d = str(tmp_path)
+    with build_tokens.acquire(8, total=12, directory=d, edges=2) as small:
         assert len(small) == 2
+    with build_tokens.acquire(8, total=12, directory=d, edges=0) as noop:
+        assert len(noop) == 1
+
+
+def test_full_width_wait_then_partial_start(tmp_path):
+    d = str(tmp_path)
+    with build_tokens.acquire(3, total=6, directory=d):
+        patient = build_tokens.acquire(6, total=6, directory=d, timeout_s=0.2, poll_s=0.02, full_wait_s=60)
+        assert len(patient) == 0   # still inside its full-width allowance
+        waited = build_tokens.acquire(6, total=6, directory=d, timeout_s=5, poll_s=0.02, full_wait_s=0.1)
+        try:
+            assert len(waited) == 3   # allowance over: start with what is free
+        finally:
+            waited.close()
+
+
+def _background(directory, want, out, **kw):
+    import threading
+    started = threading.Event()
+    thread = threading.Thread(target=lambda: out.append(build_tokens.acquire(
+        want, total=6, directory=directory, poll_s=0.02, on_wait=lambda _: started.set(), **kw)))
+    thread.start()
+    assert started.wait(30)
+    return thread
+
+
+def test_backfill_passes_a_blocked_head_until_the_head_is_old(tmp_path):
+    d = str(tmp_path)
+    blocker = build_tokens.acquire(4, total=6, directory=d)
+    head = []
+    thread = _background(d, 6, head, full_wait_s=60)   # the head needs everything and will not settle for less yet
+    try:
+        with build_tokens.acquire(2, total=6, directory=d, timeout_s=10, poll_s=0.02) as small:
+            assert len(small) == 2   # backfilled behind the blocked head
+        # An aged head blocks every backfill: it cannot starve.
+        late = build_tokens.acquire(2, total=6, directory=d, timeout_s=0.2, poll_s=0.02, backfill_age_s=0)
+        assert len(late) == 0
+    finally:
+        blocker.close()
+        thread.join(30)
+    assert len(head[0]) == 6
+    head[0].close()
+
+
+def test_warm_waiters_queue_behind_foreground_and_never_backfill(tmp_path, monkeypatch):
+    live = [(tmp_path / "ticket-1", dict(state="waiter", warm=True)),
+            (tmp_path / "ticket-2", dict(state="waiter", warm=False)),
+            (tmp_path / "ticket-3", dict(state="waiter", warm=False, owner=True)),
+            (tmp_path / "ticket-4", dict(state="demand"))]
+    order = [p.name for p, _ in build_tokens._ordered_waiters(live)]
+    assert order == ["ticket-3", "ticket-2", "ticket-1"]
+    d = str(tmp_path)
+    blocker = build_tokens.acquire(4, total=6, directory=d)
+    head = []
+    thread = _background(d, 6, head, full_wait_s=60)
+    try:
+        monkeypatch.setenv("_MC2_WARM_BUILD", "1")
+        warm = build_tokens.acquire(2, total=6, directory=d, timeout_s=0.3, poll_s=0.02)
+        assert len(warm) == 0   # 2 tokens were free, but a warm build never backfills past a foreground head
+    finally:
+        monkeypatch.delenv("_MC2_WARM_BUILD")
+        blocker.close()
+        thread.join(30)
+    head[0].close()
+
+
+def test_demand_ticket_is_visible_but_takes_no_tokens(tmp_path):
+    d = str(tmp_path)
+    with build_tokens.register_demand(d, tree="T"):
+        snap = build_tokens.status(d, total=6)
+        assert [r["tree"] for r in snap["demand"]] == ["T"] and not snap["holders"] and not snap["waiters"]
+        with build_tokens.acquire(6, total=6, directory=d) as all_six:   # demand never blocks the pool
+            assert len(all_six) == 6
+    assert not build_tokens.status(d, total=6)["demand"]
+
+
+OLD_KEYS = {"pid", "worktree", "requested", "created", "state", "owner", "warm"}
+
+
+def test_old_and_new_clients_share_one_pool(tmp_path):
+    """A pre-rollout client writes tickets with only the original keys; a new client must read them, and its own tickets must carry every
+    original key so an old client reads them too (additive keys only)."""
+    d = str(tmp_path)
+    old_record = {"pid": 4242, "worktree": "A:/old", "requested": 3, "created": time.time() - 1000, "state": "waiter", "owner": False,
+                  "warm": False}
+    with build_tokens._queue_lock(d):
+        _, old_ticket = build_tokens._new_ticket(d, old_record)   # byte-compatible with the old writer: lock, seek(1), JSON
+    try:
+        snap = build_tokens.status(d, total=6)
+        assert [w["pid"] for w in snap["waiters"]] == [4242]
+        held = build_tokens._take(d, 6, 4)   # an old-format holder's four slot locks
+        # the old head wants 3, only 2 are free and it is older than the backfill cap: a new client must not pass it
+        assert len(build_tokens.acquire(2, total=6, directory=d, timeout_s=0.2, poll_s=0.02)) == 0
+    finally:
+        old_ticket.close()
+    with build_tokens.acquire(2, total=6, directory=d, timeout_s=2, poll_s=0.02) as mine:
+        assert len(mine) == 2   # the four slots the old client holds are not taken twice
+        with build_tokens._queue_lock(d):
+            raw = [rec for _, rec in build_tokens._live_tickets(d)]
+        assert raw and all(OLD_KEYS <= set(r) for r in raw)
+        assert {"tokens", "admitted"} <= set(raw[0])
+    for fh in held:
+        fh.close()
+
+
+def test_malformed_cpu_split_is_a_clear_error_not_a_traceback(tmp_path, monkeypatch):
+    (tmp_path / "CPU_SPLIT").write_text("compile=zzz\n")
+    monkeypatch.setattr(build_tokens, "OPS", str(tmp_path))
+    with pytest.raises(SystemExit) as exc:
+        build_tokens.compile_cpu_count()
+    assert "CPU_SPLIT" in str(exc.value) and "malformed" in str(exc.value)
+
+
+def test_pooled_command_sizes_by_edges_and_skips_noops(tmp_path, monkeypatch):
+    monkeypatch.setenv("MC2_BUILD_TOKEN_DIR", str(tmp_path))
+    monkeypatch.setenv("MC2_BUILD_POOL_FILE", str(tmp_path / "missing"))
+    monkeypatch.delenv("MC2_BUILD_TOKENS", raising=False)
+    monkeypatch.delenv(build_tokens.GRANT_ENV, raising=False)
+    cmd = ["cmake", "--build", "tree", "--config", "R", "--target", "t", "--parallel", "6"]
+    monkeypatch.setattr(build_tokens, "count_edges", lambda tree, targets=(): 2)
+    with build_tokens.pooled_command(cmd) as small:
+        assert small[small.index("--parallel") + 1] == "2"
+        assert len(build_tokens.status(str(tmp_path), total=6)["holders"]) == 1
+    monkeypatch.setattr(build_tokens, "count_edges", lambda tree, targets=(): 0)
+    with build_tokens.pooled_command(cmd) as noop:
+        assert noop == cmd and not build_tokens.status(str(tmp_path), total=6)["holders"]
+    monkeypatch.setattr(build_tokens, "count_edges", lambda tree, targets=(): None)
+    with build_tokens.pooled_command(["ninja", "-C", "tree", "-j3", "x"]) as unknown:
+        assert unknown[unknown.index("-C") + 2] == "-j3"
+    with build_tokens.pooled_command(["cmake", "--build", "tree"]) as no_width:   # cmake without --parallel would use every core
+        assert no_width[-2:] == ["--parallel", "2"]
+
+
+def test_grant_gives_children_one_ticket(tmp_path, monkeypatch):
+    monkeypatch.setenv("MC2_BUILD_TOKEN_DIR", str(tmp_path))
+    monkeypatch.setenv("MC2_BUILD_POOL_FILE", str(tmp_path / "missing"))
+    monkeypatch.delenv("MC2_BUILD_TOKENS", raising=False)
+    monkeypatch.delenv(build_tokens.GRANT_ENV, raising=False)
+    with build_tokens.pooled_grant(3):
+        assert os.environ[build_tokens.GRANT_ENV] == "3"
+        for _ in range(3):   # six builds would be six tickets before; under a grant none queues again
+            with build_tokens.pooled_command(["ninja", "-C", "t", "-j8"]) as capped:
+                assert "-j3" in capped
+        assert len(build_tokens.status(str(tmp_path), total=6)["holders"]) == 1
+    assert build_tokens.GRANT_ENV not in os.environ
+
+
+def test_branch_claim_and_reap(tmp_path, monkeypatch, capsys):
+    wt = tmp_path / "wt"
+    (wt / ".git").mkdir(parents=True)
+    (wt / ".git" / "HEAD").write_text("ref: refs/heads/claude/some-lane\n")
+    assert build_tokens._branch_of(wt) == "claude/some-lane"
+    log = wt / "build64-ninja" / ".ninja_log"
+    log.parent.mkdir()
+    log.write_text("x")
+    old = time.time() - 7200
+    os.utime(log, (old, old))
+    assert build_tokens._ninja_log_age(str(wt)) >= 7000
+    held = {"pid": 1, "worktree": str(wt), "tokens": 3, "held_s": 7200, "claim": "", "ninja_log_age_s": 7200, "branch": "b"}
+    live = dict(held, pid=2, claim="lane-x")
+    fresh = dict(held, pid=3, ninja_log_age_s=10)
+    unknown = dict(held, pid=4, claim=None)
+    snap = {"holders": [held, live, fresh, unknown], "waiters": [], "demand": [], "pool_size": 6, "build_floor": 3}
+    assert [r["pid"] for r in build_tokens.reap_candidates(snap, 1800)] == [1]   # no claim and stalled, nobody else
+    monkeypatch.setattr(build_tokens, "lanes_status", lambda *a, **k: snap)
+    assert build_tokens.main(["reap"]) == 0
+    out = capsys.readouterr().out
+    assert "dry-run" in out and "would run: taskkill /PID 1 /T /F" in out and "/PID 2" not in out
+    monkeypatch.delenv("MC2_ORCHESTRATOR", raising=False)
+    with pytest.raises(SystemExit):   # a lane worktree cannot ask for commands
+        build_tokens.main(["reap", "--no-dry-run"])
+    monkeypatch.setenv("MC2_ORCHESTRATOR", "1")
+    assert build_tokens.main(["reap", "--no-dry-run"]) == 0
+    assert "run: taskkill /PID 1" in capsys.readouterr().out
+
+
+def test_status_lanes_columns(tmp_path, monkeypatch, capsys):
+    monkeypatch.setenv("MC2_BUILD_TOKEN_DIR", str(tmp_path))
+    monkeypatch.setenv("MC2_BUILD_POOL_FILE", str(tmp_path / "none"))
+    monkeypatch.setattr(build_tokens, "_claims", lambda: {})
+    with build_tokens.acquire(2, total=6, directory=str(tmp_path)):
+        assert build_tokens.main(["status", "--lanes"]) == 0
+    out = capsys.readouterr().out
+    assert "claim=NONE" in out and "branch=" in out and "ninja_log_age=" in out
+
+
+def test_ninja_j_space_form_is_one_width():
+    import ninja_build
+    assert ninja_build.normalize_jobs(["-j", "4", "mc2"]) == ["-j4", "mc2"]
+    assert ninja_build.normalize_jobs(["-j8", "-j", "x"]) == ["-j8", "-j", "x"]
+    assert ninja_build.job_width(["-j4", "mc2"]) == (0, 4)
+
+
+def test_warm_pool_waits_instead_of_skipping(monkeypatch):
+    import ninja_build
+    seen = {}
+
+    def acquire(want, **kwargs):
+        seen.update(kwargs)
+        return build_tokens.Tokens([object()], 0, 6)
+
+    monkeypatch.setenv("_MC2_WARM_BUILD", "1")
+    monkeypatch.setattr(build_tokens, "acquire", acquire)
+    _, tokens = ninja_build.pool_jobs(["-j2", "mc2"], edges=5, tree="T")
+    assert seen["timeout_s"] >= 60 and seen["edges"] == 5 and callable(seen["sleep"])
+    tokens.handles = []
+
+
+def test_ninja_build_takes_tree_lock_before_tokens(tmp_path, monkeypatch):
+    import ninja_build
+    order = []
+
+    class Lock:
+        def __init__(self, *a): pass
+        def acquire(self, wait): order.append("tree"); return True
+        def close(self): pass
+        def holder(self): return "?"
+
+    monkeypatch.setattr(ninja_build, "TreeLock", Lock)
+    monkeypatch.setattr(ninja_build, "pool_for_build", lambda *a: order.append("tokens") or (a[2], None))
+    monkeypatch.setattr(ninja_build, "ensure_tree", lambda *a: None)
+    monkeypatch.setattr(ninja_build, "pin_compile_cores", lambda *a: 0)
+    monkeypatch.setattr(ninja_build, "build_warning", lambda *a: "")
+    monkeypatch.setattr(ninja_build, "drop_oversize_pdb", lambda *a: False)
+    monkeypatch.setattr(ninja_build, "tree_uses_cache", lambda *a: False)
+    monkeypatch.setattr(ninja_build.deps_guard, "guard_before", lambda *a: None)
+    monkeypatch.setattr(ninja_build.deps_guard, "refusal_after", lambda *a: None)
+    monkeypatch.setattr(ninja_build, "prune_orphan_spv", lambda *a: [])
+    monkeypatch.setattr(ninja_build, "ninja_outputs", lambda *a: set())
+    monkeypatch.setattr(ninja_build, "under_vcvars", lambda *a, **k: 0)
+    monkeypatch.setattr(build_tokens, "register_demand", lambda *a, **k: build_tokens._Demand(None))
+    import provision_deps
+    monkeypatch.setattr(provision_deps, "provision", lambda: None)
+    monkeypatch.setattr(sys, "argv", ["ninja_build.py", "-j", "3", "mc2"])
+    monkeypatch.delenv("MC2_BUILD_TOKENS", raising=False)
+    with pytest.raises(SystemExit) as exc:
+        ninja_build.main()
+    assert exc.value.code == 0 and order == ["tree", "tokens"]
 
 
 def _waiter(directory, index, waiting, admitted, release, results, owner):

@@ -4,12 +4,21 @@ WHY: five lanes compiling at once stretched a 1023-step build past 1.5 h (2026-1
 under A:/Games/mc2-ops/build_tokens (MC2_BUILD_TOKEN_DIR overrides); the OS drops the lock when the holder dies, so a crashed build
 never leaks a token. The pool size is the host-wide number in A:/Games/mc2-ops/BUILD_POOL (MC2_BUILD_POOL_FILE overrides), else cpu_count - 4.
 A:/Games/mc2-ops/JOBS is the per-agent -j number and never sizes the pool.
-A build reserves at least three tokens, even for -j1. Owner builds queue ahead of lane builds, with FIFO within each class.
-BUILD_POOL optionally accepts a second number for this floor (default 3). Ninja never exceeds its requested width.
+A build reserves tokens for the work it really has: its -jN width, capped by the `ninja -n` edge count (a no-op build takes none).
+Owner builds queue ahead of lane builds, with FIFO within each class; warm (pre-warm) builds queue behind everyone and never backfill.
+The head waits up to FULL_WAIT_S for its full width, then starts with what is free (at least the floor: BUILD_POOL's optional second
+number, default 3, never above the request). A request behind a head that cannot start with what is free may backfill at its full
+width until that head is BACKFILL_AGE_S old; after that nobody passes it, so it cannot starve.
+`status --lanes` maps each ticket to worktree, branch, lane claim and .ninja_log age; `reap` lists orphaned holders (orchestrator
+only; it never kills, it prints the command).
+Ticket files keep their original keys (pid, worktree, requested, created, state, owner, warm, tokens, admitted); new keys are additive,
+so builds started by an older client read and write the same pool.
 """
 from __future__ import annotations
 
 import os
+import re
+import subprocess
 import sys
 import time
 import argparse
@@ -20,6 +29,9 @@ from pathlib import Path
 OPS = "A:/Games/mc2-ops"
 OWNER_WORKTREE = Path("A:/Games/mc2-main")  # drive-path: ok canonical PC worktree identity
 OWNER_TOKENS = 6
+FULL_WAIT_S = 60.0       # the head waits this long for its full width, then starts with what is free
+BACKFILL_AGE_S = 300.0   # a head older than this blocks every backfill
+GRANT_ENV = "MC2_POOL_GRANT"   # set while a parent holds one grant for several builds; children use that width instead of queueing again
 
 
 def pool_size(pool_file: str | None = None) -> int:
@@ -45,6 +57,9 @@ def compile_cpu_count() -> int:
             return max(1, bin(parse_cpu_split(fh.read())["compile"]).count("1"))
     except (OSError, ImportError):
         return 12
+    except ValueError as exc:
+        sys.exit(f"[build_tokens] {os.path.join(OPS, 'CPU_SPLIT')} is malformed: {exc}. "
+                 "Fix that file (keys game0, game1, compile; integer masks); builds cannot size the pool until then.")
 
 
 def token_dir() -> str:
@@ -145,65 +160,151 @@ def _write_ticket(ticket, record):
 
 
 def _ordered_waiters(live):
+    """Owners first, then lanes, then warm builds; FIFO (ticket number) inside each class."""
     return sorted(((path, rec) for path, rec in live if rec["state"] == "waiter"),
-                  key=lambda item: (not item[1].get("owner", False), item[0]))
+                  key=lambda item: (not item[1].get("owner", False), bool(item[1].get("warm", False)), item[0]))
+
+
+def _norm(path) -> str:
+    return os.path.normcase(os.path.abspath(str(path))).replace("\\", "/").rstrip("/")
 
 
 def status(directory: str | None = None, total: int | None = None) -> dict:
     directory = directory or token_dir()
     os.makedirs(directory, exist_ok=True)
     now = time.time()
-    holders, waiters = [], []
     with _queue_lock(directory):
         live = _live_tickets(directory)
         holders = [dict(rec, held_s=max(0, now - rec["admitted"])) for _, rec in live if rec["state"] == "holder"]
         waiters = [dict(rec, waiting_s=max(0, now - rec["created"])) for _, rec in _ordered_waiters(live)]
-    return {"pool_size": total or pool_size(), "build_floor": build_floor(), "holders": holders, "waiters": waiters}
+        demand = [dict(rec, waiting_s=max(0, now - rec["created"])) for _, rec in live if rec["state"] == "demand"]
+    return {"pool_size": total or pool_size(), "build_floor": build_floor(), "holders": holders, "waiters": waiters, "demand": demand}
+
+
+def _new_ticket(directory, record):
+    """Called under queue.lock: register a ticket file and write its record; returns (path, handle)."""
+    live = _live_tickets(directory)
+    number = max((int(path.stem.split("-")[1]) for path, _ in live), default=0) + 1
+    path = Path(directory) / f"ticket-{number:020d}.lock"
+    ticket = _lock_file(path)
+    _write_ticket(ticket, record)
+    return path, ticket
+
+
+def _base_record(**extra):
+    rec = {"pid": os.getpid(), "worktree": str(Path(__file__).resolve().parent.parent), "created": time.time(),
+           "warm": os.environ.get('_MC2_WARM_BUILD') == '1'}
+    rec.update(extra)
+    return rec
+
+
+class _Demand:
+    def __init__(self, handle):
+        self.handle = handle
+
+    def close(self):
+        if self.handle is not None:
+            self.handle.close()
+            self.handle = None
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        self.close()
+
+
+def register_demand(directory: str | None = None, tree: str | None = None) -> _Demand:
+    """A foreground build that waits for something other than tokens (its tree lock) says so, so warm builds yield to it.
+    The ticket has state "demand": older clients ignore it, and it never takes tokens."""
+    directory = directory or token_dir()
+    os.makedirs(directory, exist_ok=True)
+    with _queue_lock(directory):
+        _, handle = _new_ticket(directory, _base_record(state="demand", requested=0, owner=False, tree=tree))
+    return _Demand(handle)
+
+
+def count_edges(tree: str, targets=(), timeout: float = 120.0) -> int | None:
+    """Build edges `ninja -n` would run in <tree> for <targets> (0 = nothing to do), or None when it cannot say."""
+    if os.environ.get("MC2_BUILD_EDGES", "1") == "0" or not os.path.isfile(os.path.join(str(tree), "build.ninja")):
+        return None
+    try:
+        import console_child
+        from configure_ninja import NINJA
+        out = subprocess.run([NINJA, "-C", str(tree), "-n", *targets], capture_output=True, text=True, timeout=timeout,
+                             **console_child.child_kwargs(redirected=True))
+    except (OSError, subprocess.SubprocessError, ImportError):
+        return None
+    if out.returncode != 0:
+        return None
+    if "no work to do" in out.stdout:
+        return 0
+    steps = re.findall(r"^\[\d+/(\d+)\]", out.stdout, re.M)
+    return int(steps[-1]) if steps else None
+
+
+def _take(directory, total, limit):
+    held = []
+    for i in range(total):
+        fh = _lock_file(Path(directory) / f"slot{i}.lock")
+        if fh is not None:
+            held.append(fh)
+            if len(held) >= limit:
+                break
+    return held
 
 
 def acquire(want: int, total: int | None = None, directory: str | None = None, poll_s: float = 2.0, timeout_s: float | None = None,
-            on_wait=None, sleep=time.sleep, clock=time.monotonic, *, owner=False, minimum=None) -> Tokens:
-    """Admit the highest-priority live waiter once its floor is available.
+            on_wait=None, sleep=time.sleep, clock=time.monotonic, *, owner=False, minimum=None, edges=None, tree=None,
+            full_wait_s: float | None = None, backfill_age_s: float | None = None) -> Tokens:
+    """Admit this ticket when tokens are free. The head of the queue takes its full width, or after full_wait_s whatever is free (at
+    least the floor). A ticket behind the head may take its full width at once while the head is younger than backfill_age_s.
     A timeout returns an empty set and abandons the ticket.
     """
     total = total or pool_size()
     directory = directory or token_dir()
+    full_wait_s = FULL_WAIT_S if full_wait_s is None else full_wait_s
+    backfill_age_s = BACKFILL_AGE_S if backfill_age_s is None else backfill_age_s
     os.makedirs(directory, exist_ok=True)
     ceiling = min(total, OWNER_TOKENS) if owner else total
     want = max(1, min(want, ceiling))
-    floor = min(ceiling, build_floor() if minimum is None else minimum)
-    reservation = max(want, floor)
-    start, announced = clock(), False
+    if edges is not None:
+        want = max(1, min(want, edges))   # never reserve more workers than the build has edges
+    floor = min(want, build_floor() if minimum is None else minimum)
+    warm = os.environ.get('_MC2_WARM_BUILD') == '1'
+    start, announced, head_since = clock(), False, None
     ticket, held = None, []
     try:
         with _queue_lock(directory):
-            live = _live_tickets(directory)
-            number = max((int(path.stem.split("-")[1]) for path, _ in live), default=0) + 1
-            path = Path(directory) / f"ticket-{number:020d}.lock"
-            ticket = _lock_file(path)
-            record = {"pid": os.getpid(), "worktree": str(Path(__file__).resolve().parent.parent), "requested": want,
-                      "created": time.time(), "state": "waiter", "owner": owner,
-                      "warm": os.environ.get('_MC2_WARM_BUILD') == '1'}
-            _write_ticket(ticket, record)
+            record = _base_record(state="waiter", requested=want, owner=owner, edges=edges, tree=tree)
+            path, ticket = _new_ticket(directory, record)
         while True:
             with _queue_lock(directory):
                 waiters = _ordered_waiters(_live_tickets(directory))
-                if waiters[0][0] == path:
-                    for i in range(total):
-                        fh = _lock_file(Path(directory) / f"slot{i}.lock")
-                        if fh is not None:
-                            held.append(fh)
-                        if len(held) >= reservation:
-                            break
-                    if len(held) >= floor:
-                        record.update(state="holder", tokens=len(held), admitted=time.time())
-                        _write_ticket(ticket, record)
-                        result = Tokens(held, clock() - start, total, ticket)
-                        ticket, held = None, []  # ownership transferred to Tokens
-                        return result
-                    for fh in held:
+                position = next((i for i, (p, _) in enumerate(waiters) if p == path), None)
+                if position == 0:
+                    head_since = clock() if head_since is None else head_since
+                    held = _take(directory, total, want)
+                    ok = len(held) >= want or (clock() - head_since >= full_wait_s and len(held) >= floor)
+                elif position is not None and not warm and time.time() - waiters[0][1]["created"] < backfill_age_s:
+                    # Backfill only while the head cannot start with what is free right now; never jump a head that could.
+                    head_since = None
+                    held = _take(directory, total, total)
+                    ok = len(held) >= want and waiters[0][1].get("requested", 1) > len(held)
+                    for fh in held[want:]:
                         fh.close()
-                    held = []
+                    held = held[:want]
+                else:
+                    head_since, ok = None, False
+                if ok:
+                    record.update(state="holder", tokens=len(held), admitted=time.time())
+                    _write_ticket(ticket, record)
+                    result = Tokens(held, clock() - start, total, ticket)
+                    ticket, held = None, []  # ownership transferred to Tokens
+                    return result
+                for fh in held:
+                    fh.close()
+                held = []
             if timeout_s is not None and clock() - start >= timeout_s:
                 return Tokens([], clock() - start, total)
             if not announced and on_wait:
@@ -217,17 +318,184 @@ def acquire(want: int, total: int | None = None, directory: str | None = None, p
             ticket.close()
 
 
+def _width_of(command):
+    """(index of the width token, requested width, form) in a build command line, or None."""
+    for i, a in enumerate(command):
+        if a == "--parallel" and i + 1 < len(command) and command[i + 1].lstrip("j").isdigit():
+            return i + 1, int(command[i + 1].lstrip("j")), "parallel"
+        if re.fullmatch(r"-j\d+", a):
+            return i, int(a[2:]), "j"
+    return None
+
+
+def _build_tree_and_targets(command):
+    """(tree, targets) of a `cmake --build <tree> --target ...` or `ninja -C <tree> ...` command line."""
+    if "--build" in command:
+        targets = []
+        if "--target" in command:
+            for a in command[command.index("--target") + 1:]:
+                if a.startswith("-"):
+                    break
+                targets.append(a)
+        return command[command.index("--build") + 1], targets
+    if "-C" in command:
+        i = command.index("-C")
+        return command[i + 1], [a for a in command[i + 2:] if not a.startswith("-")]
+    return None, []
+
+
+@contextmanager
+def pooled_command(command, owner=False, label="build"):
+    """Run one build command line (cmake --build or ninja) inside the host pool. Yields the command with its width set to the grant,
+    or unchanged when the pool is off or the build is a no-op. Under a parent's grant it only caps the width."""
+    command = list(command)
+    if os.environ.get("MC2_BUILD_TOKENS", "1") == "0":
+        yield command
+        return
+    found = _width_of(command)
+    want = found[1] if found else int(os.environ.get("MC2_BUILD_JOBS") or 2)
+
+    def apply(width):
+        out = list(command)
+        if found is None:
+            return out + ["--parallel", str(width)] if "--build" in out else out
+        i, _, form = found
+        out[i] = str(width) if form == "parallel" else f"-j{width}"
+        return out
+
+    held = os.environ.get(GRANT_ENV)
+    if held and held.isdigit():
+        yield apply(max(1, min(want, int(held))))
+        return
+    tree, targets = _build_tree_and_targets(command)
+    edges = count_edges(tree, targets) if tree else None
+    if edges == 0:
+        yield command
+        return
+    with acquire(want, owner=owner, edges=edges, tree=tree,
+                 on_wait=lambda total: print(f"[build-tokens] host pool of {total} jobs is busy; queued for {label}", flush=True)) as tokens:
+        width = max(1, len(tokens))
+        if tokens.waited_s >= 1:
+            print(f"[build-tokens] {label} waited {tokens.waited_s:.0f}s, running -j{width}", flush=True)
+        yield apply(width)
+
+
+@contextmanager
+def pooled_grant(want: int, owner=False, label="build steps"):
+    """One ticket for several builds run by this process (lane_finish_check): children see MC2_POOL_GRANT and take that width
+    instead of queueing again. A no-op when the pool is off or a grant is already held."""
+    if os.environ.get("MC2_BUILD_TOKENS", "1") == "0" or os.environ.get(GRANT_ENV):
+        yield
+        return
+    with acquire(want, owner=owner,
+                 on_wait=lambda total: print(f"[build-tokens] host pool of {total} jobs is busy; queued for {label}", flush=True)) as tokens:
+        os.environ[GRANT_ENV] = str(max(1, len(tokens)))
+        try:
+            yield
+        finally:
+            os.environ.pop(GRANT_ENV, None)
+
+
+# ---- orphan visibility and reaping -------------------------------------------------------------------------------------
+
+def _branch_of(worktree) -> str:
+    try:
+        git = Path(worktree) / ".git"
+        gitdir = git
+        if git.is_file():
+            gitdir = (Path(worktree) / git.read_text(encoding="utf-8").split(":", 1)[1].strip()).resolve()
+        head = (gitdir / "HEAD").read_text(encoding="utf-8").strip()
+        return head[len("ref: refs/heads/"):] if head.startswith("ref: refs/heads/") else f"(detached {head[:9]})"
+    except (OSError, IndexError):
+        return "?"
+
+
+def _ninja_log_age(worktree, tree=None, now=None):
+    tree = tree or os.environ.get("MC2_NINJA_TREE") or "build64-ninja"
+    path = tree if os.path.isabs(tree) else os.path.join(worktree, tree)
+    try:
+        return max(0.0, (now or time.time()) - os.path.getmtime(os.path.join(path, ".ninja_log")))
+    except OSError:
+        return None
+
+
+def _claims():
+    """{normalized worktree: lane name} of fresh lane-registry claims, or None when the registry cannot be read."""
+    try:
+        tools = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "tools")
+        if tools not in sys.path:
+            sys.path.append(tools)
+        from repo_intel import lane_registry
+        repo = OWNER_WORKTREE if OWNER_WORKTREE.exists() else Path(__file__).resolve().parent.parent
+        data = lane_registry.list_lanes(repo)
+        return {_norm(l["worktree"]): l["name"] for l in data["lanes"] if not l.get("stale") and l.get("worktree")}
+    except Exception:   # noqa: BLE001 -- an unreadable registry must read as "unknown", never as "no claims"
+        return None
+
+
+def lanes_status(directory=None, total=None, now=None) -> dict:
+    """status() with each ticket mapped to its branch, fresh lane claim ("" = none, None = registry unreadable) and .ninja_log age."""
+    snap = status(directory, total)
+    claims = _claims()
+    for key in ("holders", "waiters", "demand"):
+        for rec in snap[key]:
+            wt = rec.get("worktree", "")
+            rec["branch"] = _branch_of(wt)
+            rec["claim"] = None if claims is None else claims.get(_norm(wt), "")
+            rec["ninja_log_age_s"] = _ninja_log_age(wt, rec.get("tree"), now)
+    return snap
+
+
+def reap_candidates(snap, stall_s: float):
+    """Holders with no live lane claim whose .ninja_log has not advanced for stall_s (no log: held at least stall_s).
+    An unreadable registry (claim None) never qualifies."""
+    out = []
+    for rec in snap["holders"]:
+        if rec.get("claim") != "" or rec["pid"] == os.getpid():
+            continue
+        age = rec.get("ninja_log_age_s")
+        if rec["held_s"] >= stall_s and (age is None or age >= stall_s):
+            out.append(rec)
+    return out
+
+
+def _lane_columns(rec) -> str:
+    claim = "?" if rec["claim"] is None else (rec["claim"] or "NONE")
+    age = rec["ninja_log_age_s"]
+    return f" branch={rec['branch']} claim={claim} ninja_log_age={'n/a' if age is None else f'{age / 60:.0f}min'}"
+
+
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("command", choices=["status"])
-    parser.parse_args(argv)
-    snapshot = status()
+    parser.add_argument("command", choices=["status", "reap"])
+    parser.add_argument("--lanes", action="store_true", help="status: map each ticket to branch, lane claim, hold time and .ninja_log age")
+    parser.add_argument("--stall-min", type=float, default=30.0, help="reap: minutes without .ninja_log progress (default 30)")
+    parser.add_argument("--dry-run", action=argparse.BooleanOptionalAction, default=True,
+                        help="reap: list only (default); --no-dry-run (orchestrator) prints the commands to run. reap never kills anything itself")
+    args = parser.parse_args(argv)
+    if args.command == "reap":
+        if not args.dry_run and Path(__file__).resolve().parent.parent != OWNER_WORKTREE.resolve() and os.environ.get("MC2_ORCHESTRATOR") != "1":
+            sys.exit("reap: orchestrator only (run from A:/Games/mc2-main, or set MC2_ORCHESTRATOR=1); --dry-run is open to everyone")
+        snap = lanes_status()
+        found = reap_candidates(snap, args.stall_min * 60)
+        print(f"reap ({'dry-run' if args.dry_run else 'commands'}): {len(found)} orphan holder(s) of {len(snap['holders'])}; "
+              f"no live lane claim and .ninja_log stalled >= {args.stall_min:g} min")
+        for rec in found:
+            age = rec["ninja_log_age_s"]
+            print(f"  pid={rec['pid']} tokens={rec['tokens']} wt={rec['worktree']} branch={rec['branch']} held {rec['held_s'] / 60:.0f} min, "
+                  f".ninja_log {'absent' if age is None else f'{age / 60:.0f} min old'}")
+            print(f"    {'would run' if args.dry_run else 'run'}: taskkill /PID {rec['pid']} /T /F   (check the pid is that worktree's ninja_build.py first)")
+        return 0
+    snapshot = lanes_status() if args.lanes else status()
+    cols = _lane_columns if args.lanes else (lambda rec: "")
     print(f"Pool: {snapshot['pool_size']} tokens; per-build floor: {snapshot['build_floor']}")
     for holder in snapshot["holders"]:
-        print(f"Holder pid={holder['pid']} worktree={holder['worktree']} tokens={holder['tokens']} held for {holder['held_s']:.1f}s")
+        print(f"Holder pid={holder['pid']} worktree={holder['worktree']} tokens={holder['tokens']} held for {holder['held_s']:.1f}s{cols(holder)}")
     for position, waiter in enumerate(snapshot["waiters"], 1):
         print(f"Waiter {position} pid={waiter['pid']} worktree={waiter['worktree']} requested={waiter['requested']} "
-              f"waiting for {waiter['waiting_s']:.1f}s")
+              f"waiting for {waiter['waiting_s']:.1f}s{cols(waiter)}")
+    for d in snapshot["demand"]:
+        print(f"Demand pid={d['pid']} worktree={d['worktree']} (waiting for its tree lock) for {d['waiting_s']:.1f}s{cols(d)}")
     return 0
 
 
