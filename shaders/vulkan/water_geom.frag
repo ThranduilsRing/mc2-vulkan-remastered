@@ -28,6 +28,7 @@ layout(constant_id = 13) const int kWaterDbgPass = 0;
 layout(constant_id = 14) const int kWaterAbsorption = 0;
 // Low compiles out shoreline detail; reflection quality remains the player's choice.
 layout(constant_id = 15) const int kLowWater = 0;
+layout(constant_id = 16) const int kSwellFade = 0;   // Metal only: fade each swell train by pixel footprint and cap the central-difference step (grazing aliasing is far stronger on KosmicKrisp)
 // Shore swash and breaker foam: MIT-adapted from gokayfem/glsl-studies liquids/lib 08 and 13 (see shaders/PROVENANCE).
 // Study units are scaled to MC2 world units by kSwashScale; the old white lace band is gone (owner 11-28, 11-29).
 const float kSwashScale = 100.0, kSwashAmp = 0.30;
@@ -277,8 +278,8 @@ vec2 gsSwellSlope(vec2 wp, float time, float footprint, float viewDist) {
     vec2 p = wp / kSwellScale;
     float px = max(footprint / kSwellScale, 0.004);
     vec4 k = vec4(0.77, 1.55, 0.57, 1.7);   // wavenumber of each train in study units
-    vec4 w = 1.0 - smoothstep(0.35, 1.0, k * px);
-    vec2 e = vec2(min(px, 0.6), 0.0);
+    vec4 w = kSwellFade != 0 ? 1.0 - smoothstep(0.35, 1.0, k * px) : vec4(1.0);
+    vec2 e = vec2(kSwellFade != 0 ? min(px, 0.6) : px, 0.0);
     vec2 slope = vec2(gsElevation(p + e, t, w) - gsElevation(p - e, t, w), gsElevation(p + e.yx, t, w) - gsElevation(p - e.yx, t, w)) / (2.0 * e.x);
     float keep1 = 1.0 - smoothstep(0.12, 0.30, px * 6.8), keep2 = 1.0 - smoothstep(0.12, 0.30, px * 17.2);
     vec2 rough = vec2(gsSmallWaves(p + e, t, keep2) - gsSmallWaves(p - e, t, keep2),
