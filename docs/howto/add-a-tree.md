@@ -92,6 +92,9 @@ If a texture is missing, the log says `[MODOVERRIDE_TEX] ERROR model '...' textu
 
 ## Status of this page
 
+UPDATE mod-proofs-3 (build 74c08e0d9, proof `G:/mc2-proofs/mod-proofs-3/tree/`): re-run with the glTF `baseColorFactor` now honoured for untextured materials. The picture is unchanged: the oaks still draw as white, bare trees on the horizon, so the cause is NOT the missing base colour (the oaks' materials are textured). The log is clean (`[MODOVERRIDE_TEX] slot=0 name='tm_autumn_oak_7001_l0_1.tga' -> gosHandle=497`, `slot=1 name='a_tm_autumn_oak_7001_l0_3.tga' -> gosHandle=498 alpha=1`, `tree registerStatic name=Palm1 ... lodCount=4`). THIS PAGE DOES NOT WORK AS WRITTEN YET: the mod loads but the trees do not look like orange oaks. Open problem for the static-prop/tree draw path (textures resolve, pixels are white).
+
+
 The engine changes below are proven offline (unit tests, box build). In game (build cd819d319, proof `G:/mc2-proofs/mod-proofs-1/tree/`) the tree mod loads: the log shows the four mesh levels cooked, the textures found (`[MODOVERRIDE_TEX] ... gosHandle=...`, no error line) and `tree registerStatic name=Palm1 ... lodCount=4`. But the picture is NOT right: the palms of mission 1 appear as white, bare, spiky trees on the horizon, not orange oaks with leaves. So this page is NOT verified. The picture above shows the earlier, workaround version. Open problem: the trees draw white although every texture resolved.
 
 What changed: no GLB patch (a mod's tree-maker output is detected from its `TreeMakerUnits` root node and read Y-up as written; any other Y-up model can say `"upAxis": "y"` in its record); textures are looked up beside the model first, then in `data/tgl/128/`; a lod entry may carry its own `materials`, which is what makes the far card draw with its own texture instead of the trunk's.
