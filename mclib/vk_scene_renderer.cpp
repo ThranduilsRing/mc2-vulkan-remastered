@@ -126,6 +126,12 @@ void mc2::VkSceneRenderer::renderLists (RenderSubmissions& submissions)
 	{ ZoneScopedN("RL.renderListsOverlaysOld"); renderListsOverlaysOld(submissions); }
 }
 
+void mc2::VkSceneRenderer::renderLegacyGlow()
+{
+	mc2_cone_glow::FlushFrame();
+	renderListsOverlaysOld(renderSubmissions());
+}
+
 void mc2::VkSceneRenderer::beginFrame()
 {
     renderSubmissions().clearArrays();
