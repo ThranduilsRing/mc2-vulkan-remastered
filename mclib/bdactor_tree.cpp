@@ -744,7 +744,7 @@ void TreeAppearance::selectActiveLOD()
 		if (s_on) {
 			static uint32_t s_hist[MAX_LODS] = {}, s_calls = 0, s_band = 0, s_changes = 0, s_window = 0;
 			++s_hist[_wantLOD]; ++s_calls; s_band += _inBand ? 1u : 0u; s_changes += (_wantLOD != activeLOD) ? 1u : 0u;
-			if (s_calls >= 4096u) {
+			if (s_calls >= 256u) {
 				mc2::fmt::print_err("[TREE_ACTIVE_LOD v1] window={} calls={} lod0={} lod1={} lod2={} in_band_800pm8pct={} switches={}\n",
 					mc2::fmt::as_u32(s_window++), mc2::fmt::as_u32(s_calls), mc2::fmt::as_u32(s_hist[0]), mc2::fmt::as_u32(s_hist[1]), mc2::fmt::as_u32(s_hist[2]),
 					mc2::fmt::as_u32(s_band), mc2::fmt::as_u32(s_changes));
