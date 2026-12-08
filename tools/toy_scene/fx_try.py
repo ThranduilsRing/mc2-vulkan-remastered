@@ -45,7 +45,8 @@ def main():
     ap.add_argument("--edit", required=True, help="FILE:OLD=>NEW text patch applied to --src/FILE")
     ap.add_argument("--fx", default="pulse")
     ap.add_argument("--preset", default="night")
-    ap.add_argument("--camera", default="low")
+    ap.add_argument("--camera", default="45,24,220")
+    ap.add_argument("--scene-args", default="--bare --patch 49 --crop 2560")
     ap.add_argument("--res", default="1280x720")
     ap.add_argument("--frames", type=int, default=240)
     ap.add_argument("--gpu", default="")
@@ -63,7 +64,7 @@ def main():
         return 2
     base = out / "f.png"
     cmd = [str(a.exe), "--headless", "--no-ui", "--scene", "patch", "--fx", a.fx, "--preset", a.preset, "--camera", a.camera, "--res", a.res,
-           "--time", "0.05", "--seq-dt", "0.0", "--capture", str(base), "--capture-at", "20", "--sequence", str(a.frames), "--watch-src", str(a.src)]
+           "--time", "0.05", "--seq-dt", "0.0", "--capture", str(base), "--capture-at", "20", "--sequence", str(a.frames), "--watch-src", str(a.src)] + a.scene_args.split()
     env = dict(os.environ)
     if a.gpu:
         env["MC2_VK_DEVICE"] = {"xtx": "7900", "2070": "2070"}.get(a.gpu, a.gpu)

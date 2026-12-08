@@ -29,7 +29,12 @@ except Exception:  # the box has no console_child
         def child_kwargs(**_):
             return {}
 
-CAMERAS = {"low": "low", "close": "20,10,150"}   # low-oblique pulled back (the game's normal view) and a close-up on the beams
+# game = the mc2_01 combat bookmark (rot 45, proj 24, alt 220: low-oblique, the view a firefight is judged from); low = the toy bookmark, pulled further back;
+# close = a close-up on the beams.
+CAMERAS = {"game": "45,24,220", "low": "low", "close": "20,10,150"}
+# The scene a sheet draws on: the mission's own 48 x 48 vertex ground (colormap crop at native texel density, detail normals) with no mech, props or
+# lamp rig, so an effect is judged on what a mission shows. (A 9 x 9 patch with the toy's synthetic 64-texel colormap was the toy-fx-1 default.)
+SCENE_ARGS = "--bare --patch 49 --crop 2560"
 
 
 def run_toy(a, name, preset, camera, res, out, extra, spv=None, seq=0):
@@ -37,7 +42,7 @@ def run_toy(a, name, preset, camera, res, out, extra, spv=None, seq=0):
            "--res", res, "--capture", str(out), "--time", str(a.time), "--capture-at", "20"]
     if seq:
         cmd += ["--sequence", str(seq), "--seq-dt", str(a.seq_dt)]
-    cmd += extra
+    cmd += a.scene_args.split() + extra
     env = dict(os.environ)
     if a.gpu:
         env["MC2_VK_DEVICE"] = {"xtx": "7900", "2070": "2070"}.get(a.gpu, a.gpu)
@@ -92,7 +97,8 @@ def main():
     ap.add_argument("--out", required=True)
     ap.add_argument("--fx", default="all", help="mlaser,laser,mpulse,pulse,blue | all")
     ap.add_argument("--presets", default="day,night")
-    ap.add_argument("--cameras", default="low;close", help="';'-separated: low | close | yaw,elev,dist")
+    ap.add_argument("--cameras", default="game;close", help="';'-separated: game | low | close | yaw,elev,dist")
+    ap.add_argument("--scene-args", default=SCENE_ARGS, help="toy scene arguments appended to every run")
     ap.add_argument("--res", default="1920x1080", help="WxH[,WxH]")
     ap.add_argument("--time", type=float, default=0.1, help="scene seconds of the still (the beam is on early in its period)")
     ap.add_argument("--strip", type=int, default=0, help="also save N consecutive frames of the first shot")
