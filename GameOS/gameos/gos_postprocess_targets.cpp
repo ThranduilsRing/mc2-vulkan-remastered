@@ -61,8 +61,8 @@ void gosPostProcess::createSceneTargets(int w, int h) {
     describe(RenderResourceId::MainColor,packedColor ? RenderResourceFormat::R11G11B10F : RenderResourceFormat::RGBA16F,
              "MainColor",packedColor ? 4 : 8,sceneColorReady());
     describe(RenderResourceId::MainDepth,RenderResourceFormat::Depth32F,"MainDepth",8,sharedSceneDepth_ != nullptr);
-    describe(RenderResourceId::MainNormal,mc2::options::lowCost() ? RenderResourceFormat::RGBA8 : RenderResourceFormat::RGBA16F,
-             "MainNormal",mc2::options::lowCost() ? 4 : 8,sceneNormalReady());
+    describe(RenderResourceId::MainNormal,mc2::options::leanSceneFormats() ? RenderResourceFormat::RGBA8 : RenderResourceFormat::RGBA16F,
+             "MainNormal",mc2::options::leanSceneFormats() ? 4 : 8,sceneNormalReady());
     describe(RenderResourceId::SceneObjectId,RenderResourceFormat::Unknown,"SceneObjectId",4,sceneObjectIdReady());
     mc2::fmt::print_err("[SCENE_TARGETS] backend=Vulkan extent={:d}x{:d} object_id={:d} output={:d}x{:d}\n",
         mc2::fmt::as_i32(width_),mc2::fmt::as_i32(height_),mc2::fmt::as_i32(sceneObjectIdReady() ? 1 : 0),
