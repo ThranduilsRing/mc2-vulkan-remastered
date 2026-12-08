@@ -1003,10 +1003,8 @@ int main(int argc, char** argv) {
             shot.target.z = shot.water ? water.elevation : ground + 2.f;
             shot.muzzle.z = groundAt(heights, shot.muzzle.x, shot.muzzle.y) + 14.f;
         }
-        std::printf("toy_scene fx shots=%zu (%s)
-", fxShots.size(), options.fx.c_str());
-        if (!options.beamsOnly) std::printf("toy_scene fx effects=%d
-", toy_fx::initEffects() ? 1 : 0);
+        std::printf("toy_scene fx shots=%zu (%s)\n", fxShots.size(), options.fx.c_str());
+        if (!options.beamsOnly) std::printf("toy_scene fx effects=%d\n", toy_fx::initEffects() ? 1 : 0);
     }
     while (running) {
         if (!options.fxTune.empty() && g_mc2RenderFrame % 10 == 0) {   // live tuning: edit the file, the next frames use it
@@ -1343,9 +1341,10 @@ int main(int argc, char** argv) {
             fxView.worldToClip = gos_GetTerrainMVPMat4();
             fxView.width = gW; fxView.height = gH;
             if (frameOne || g_mc2RenderFrame == unsigned(options.captureAt)) {   // the placement check: the orbit target must land on the screen centre
-                const glm::vec4 clip = toyCamera.worldToClip * glm::vec4(0, 0, 0, 1);
-                std::printf("toy_scene fx camera target_clip=%.3f,%.3f,%.3f,%.3f
-", clip.x, clip.y, clip.z, clip.w);
+                const glm::vec4 focus(-camera.target[0], camera.target[2], camera.target[1], 1.f);   // render space
+                const glm::vec4 a = toyCamera.worldToClip * focus, b = focus * toyCamera.worldToClip;
+                std::printf("toy_scene fx camera focus clip(col)=%.3f,%.3f,%.3f,%.3f clip(row)=%.3f,%.3f,%.3f,%.3f
+", a.x, a.y, a.z, a.w, b.x, b.y, b.z, b.w);
             }
             toy_fx::drawFrame(fxShots, elapsed, options.beamsOnly ? nullptr : &fxView);
         }
