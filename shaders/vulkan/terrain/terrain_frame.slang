@@ -43,6 +43,14 @@ struct PoolLight {
 [[vk::binding(19, 0)]] Sampler2D<float4> u_localShadowAtlas;
 #define MC2_LOCAL_SHADOW_ATLAS 1
 #define TLP_CEMENT_WORD(i) uC_cementWordsF[i]
+// Quality states that are fixed for a mission (TerrainSpecKey::quality): specialised so a lean pipeline carries none of the dead branches (VGPR/ICache);
+// -1 keeps the uniform path for generic pipelines.
+[[vk::constant_id(32)]] const int kSp_bakedDetail = -1;
+#define TS_bakedDetail (kSp_bakedDetail < 0 ? uT.bakedDetail : kSp_bakedDetail)
+[[vk::constant_id(33)]] const int kSp_aoShape = -1;
+#define TS_aoShapeOn (kSp_aoShape < 0 ? (uT.groundAoShape > 0.0) : (kSp_aoShape != 0))
+[[vk::constant_id(34)]] const int kSp_aoMat = -1;
+#define TS_aoMatOn (kSp_aoMat < 0 ? (uT.groundAoMaterial > 0.0) : (kSp_aoMat != 0))
 #define TLP_POOL_BUDGET uT._lightPad0   // per-cell pool light cap, 0 = unlimited
 #include "terrain_light_pool.slang"
 // Night ground uses a prelit receiver scale; the weather-dimmed camera ambient
