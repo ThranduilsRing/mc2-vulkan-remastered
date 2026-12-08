@@ -79,6 +79,9 @@ OPTION_TOGGLES = {
     "rt_tree_off": "RtTreeShadows=false",
     "ground_ao_off": "GroundAo=false",
     "aniso0": "TexAnisoTerrain=0",
+    "water_refl_off": "WaterReflections=0",
+    "water_detail_off": "WaterDetail=0",
+    "post_off": "PostCAS=false,SpatialAA=0",
 }
 # Shader variants the terrain island loads (GuiRuntime/TuneMode.cpp table): output name -> (source, defines)
 TERRAIN_VARIANTS = {
