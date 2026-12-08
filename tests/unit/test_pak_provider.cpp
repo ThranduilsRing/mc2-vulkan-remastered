@@ -456,3 +456,37 @@ TEST_CASE("pak/alias table rejects malformed tables") {
     CHECK_FALSE(aliasPakValid(p, "c.txt\ta.txt\tloose\nc.txt\ta.txt\tloose\n")); // duplicate alias
     CHECK_FALSE(aliasPakValid(p, "c.txt\ta.txt\n"));                        // missing field
 }
+
+TEST_CASE("pak/extras pack mounts with no setting and ranks above loose.mc2pak, below loose files") {
+    Scratch s;
+    std::string error;
+    const std::vector<mc2::vfs::PakZip::Source> sources{{"loose", "0000000000000000", 0, 0}};
+    mc2::vfs::PakWriter base("paks/loose.mc2pak", sources);
+    REQUIRE(base.add("data/art/shared.tga", "loose", Bytes{'L'}, &error));
+    REQUIRE(base.add("data/art/base_only.tga", "loose", Bytes{'b'}, &error));
+    REQUIRE(base.finish(&error));
+    mc2::vfs::PakWriter extras("paks/extras.mc2pak", sources);
+    REQUIRE(extras.add("data/art/shared.tga", "loose", Bytes{'E'}, &error));
+    REQUIRE(extras.add("data/tree_maker/models.json", "loose", Bytes{'T'}, &error));
+    REQUIRE(extras.finish(&error));
+    mc2::vfs::PakWriter more("paks/extras-2.mc2pak", sources);
+    REQUIRE(more.add("data/missile_models/part2.ase", "loose", Bytes{'2'}, &error));
+    REQUIRE(more.finish(&error));
+
+    mc2::vfs::rebuild();
+    CHECK(read("data/tree_maker/models.json") == "T");
+    CHECK(read("data/missile_models/part2.ase") == "2");
+    CHECK(read("data/art/base_only.tga") == "b");
+    CHECK(read("data/art/shared.tga") == "E");
+    const auto chain = mc2::vfs::candidates("data/art/shared.tga");
+    REQUIRE(chain.size() == 2);
+    CHECK(chain[0].provider == mc2::vfs::Provider::Loose);
+    CHECK(chain[1].provider == mc2::vfs::Provider::Loose);
+    save("data/art/shared.tga", Bytes{'D'});
+    mc2::vfs::rebuild();
+    CHECK(read("data/art/shared.tga") == "D");
+    fs::remove("paks/extras.mc2pak");
+    fs::remove("data/art/shared.tga");
+    mc2::vfs::rebuild();
+    CHECK(read("data/art/shared.tga") == "L");
+}

@@ -1,0 +1,139 @@
+"""The 0.1.3 update package: previous release + one update zip == the full cut (owner 12-08: ship only the exe and an extras pak)."""
+from __future__ import annotations
+
+import io
+import sys
+import zipfile
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "scripts"))
+
+import release_update as ru  # noqa: E402
+
+pytest.importorskip("numpy")
+
+
+def make_zip(path: Path, files: dict[str, bytes]) -> None:
+    with zipfile.ZipFile(path, "w") as archive:
+        for name, data in files.items():
+            archive.writestr(name, data)
+
+
+@pytest.fixture
+def cut(tmp_path, monkeypatch):
+    prior, current, engine = tmp_path / "prior", tmp_path / "current", tmp_path / "engine"
+    for d in (prior, current, engine / "shaders/vulkan"):
+        d.mkdir(parents=True)
+    old = {"mc2.exe": b"old", "shaders/vulkan/a.spv": b"a1", "shaders/vulkan/gone.spv": b"g", "data/art/stock.tga": b"t",
+           "data/art/changed.tga": b"c1", "paks/loose.mc2pak": b"pak", "license.txt": b"L", "INSTALL.txt": b"old guide"}
+    new = {"mc2.exe": b"new", "shaders/vulkan/a.spv": b"a2", "data/art/stock.tga": b"t", "data/art/changed.tga": b"c2",
+           "data/art/menu.ktx2": b"K" * 2000, "data/art/CREDITS-menu.txt": b"credit", "data/tree_maker/models.json": b"{}",
+           "data/tree_maker/oak.glb": b"G" * 500, "data/missile_models/m.ase": b"mesh", "paks/loose.mc2pak": b"pak",
+           "license.txt": b"L", "INSTALL.txt": b"full cut guide", "tools/old_tool.py": b"x"}
+    make_zip(prior / "mc2-base-pt1.zip", old | {"tools/old_tool.py": b"x"})
+    make_zip(prior / "mc2-campaigns-pt1.zip", {"mods/c/mod.json": b"{}"})
+    make_zip(current / "mc2-base-pt1.zip", new)
+    make_zip(current / "mc2-campaigns-pt1.zip", {"mods/c/mod.json": b"{}"})
+    (engine / "shaders/vulkan/a.spv").write_bytes(b"a2")
+    for name in ru.ENGINE_FILES:
+        (engine / name).write_bytes(b"exe " + name.encode())
+    head = {"modkit/START-HERE.txt": b"start", "modkit/tools/kit.py": b"kit", "CREDITS.txt": b"credits"}
+    monkeypatch.setattr(ru, "head_files", lambda repo: head)
+    monkeypatch.setattr(ru, "check_engine", lambda engine: "a" * 40)
+    out = tmp_path / "out"
+    args = SimpleNamespace(prior=prior, current=current, engine=engine, out=out, version="0.1.3", repo=ROOT, scratch=tmp_path,
+                           base_url="https://example.invalid/releases/vulkan-0.1.2")
+    return args
+
+
+def names(zip_path: Path) -> set[str]:
+    with zipfile.ZipFile(zip_path) as package:
+        return set(package.namelist())
+
+
+def test_update_carries_the_new_exes_loose_files_and_one_extras_pak(cut):
+    assert ru.build(cut) == 0
+    update = cut.out / "mc2-update-0.1.3.zip"
+    loose = names(update)
+    assert {"mc2.exe", "crashpad_handler.exe", "Mission Editor.exe", "shaders/vulkan/a.spv", "data/tree_maker/models.json",
+            "data/art/changed.tga", "data/art/CREDITS-menu.txt", "modkit/START-HERE.txt", "modkit/tools/kit.py", "CREDITS.txt",
+            "INSTALL.txt", "RELEASE_README.md", ru.EXTRAS_PAK} <= loose
+    # unchanged files and the previous release's pak stay out; new data the VFS reads is in the pak, not loose
+    assert not loose & {"data/art/stock.tga", "paks/loose.mc2pak", "data/art/menu.ktx2", "data/tree_maker/oak.glb", "data/missile_models/m.ase"}
+    with zipfile.ZipFile(update) as package:
+        pak = zipfile.ZipFile(io.BytesIO(package.read(ru.EXTRAS_PAK)))
+        assert {"data/art/menu.ktx2", "data/tree_maker/oak.glb", "data/missile_models/m.ase"} <= set(pak.namelist())
+        assert "data/tree_maker/models.json" not in pak.namelist() and "data/art/changed.tga" not in pak.namelist()
+        assert package.read("mc2.exe") == b"exe mc2.exe"
+    assert (cut.out / "SHA256SUMS.txt").read_text().count("mc2-update-0.1.3.zip") == 1
+
+
+def test_a_changed_data_file_stays_loose_so_it_beats_the_older_loose_copy(cut):
+    ru.build(cut)
+    assert "data/art/changed.tga" in names(cut.out / "mc2-update-0.1.3.zip")
+    assert ru.plan_update(ru.index_zips(cut.prior, "*.zip"), ru.index_zips(cut.current, "*.zip"), {}, cut.engine).packed.keys() \
+        == {"data/art/menu.ktx2", "data/tree_maker/oak.glb", "data/missile_models/m.ase"}
+
+
+def test_removed_shaders_are_reported_and_the_previous_files_are_not_deleted_by_the_update(cut, capsys):
+    ru.build(cut)
+    assert "shaders/vulkan/gone.spv" in capsys.readouterr().out
+    plan = ru.plan_update(ru.index_zips(cut.prior, "*.zip"), ru.index_zips(cut.current, "*.zip"), {}, cut.engine)
+    assert plan.removed == ["shaders/vulkan/gone.spv"]
+
+
+def test_verify_fails_when_the_update_misses_a_new_file(cut):
+    ru.build(cut)
+    prior, current = ru.index_zips(cut.prior, "*.zip"), ru.index_zips(cut.current, "*.zip")
+    update = cut.out / "mc2-update-0.1.3.zip"
+    assert ru.verify_update(prior, current, update, ru.head_files(ROOT)) == []
+    broken = cut.out / "broken.zip"
+    with zipfile.ZipFile(update) as source, zipfile.ZipFile(broken, "w") as sink:
+        for info in source.infolist():
+            if info.filename != "shaders/vulkan/a.spv":
+                sink.writestr(info, source.read(info.filename))
+    problems = ru.verify_update(prior, current, broken, ru.head_files(ROOT))
+    assert any("shaders/vulkan/a.spv" in p for p in problems)
+
+
+def test_a_changed_pak_or_changed_campaign_is_refused(cut):
+    make_zip(cut.current / "mc2-base-pt1.zip", {"paks/loose.mc2pak": b"different", "shaders/vulkan/a.spv": b"a2"})
+    with pytest.raises(SystemExit, match="paks changed"):
+        ru.build(cut)
+    make_zip(cut.current / "mc2-campaigns-pt1.zip", {"mods/c/mod.json": b"[]"})
+    with pytest.raises(SystemExit, match="campaigns changed"):
+        ru.build(cut)
+
+
+def test_shader_files_that_differ_from_the_engine_build_are_refused(cut):
+    (cut.engine / "shaders/vulkan/a.spv").write_bytes(b"other")
+    with pytest.raises(SystemExit, match="shader"):
+        ru.build(cut)
+
+
+def test_guides_explain_both_install_paths_and_leave_no_template_tokens():
+    guides = ru.render_guides(ROOT, "0.1.3", "mc2-update-0.1.3.zip", 123_400_000, "https://example.invalid/vulkan-0.1.2")
+    assert set(guides) == {"INSTALL.txt", "RELEASE_README.md"}
+    for name, data in guides.items():
+        text = data.decode("utf-8")
+        assert "mc2-update-0.1.3.zip" in text and "123.4 MB" in text and "https://example.invalid/vulkan-0.1.2" in text, name
+        assert "mc2-base-pt1.zip" in text and "@" not in text.replace("@Methuselas", ""), name
+        assert "Download all" not in text, name
+    assert guides["INSTALL.txt"].decode("ascii")
+    assert "2) Do NOT install" in guides["INSTALL.txt"].decode()
+
+
+def test_check_release_docs_accepts_the_update_only_upload_set(cut):
+    import check_release_docs as docs
+    ru.build(cut)
+    notes = cut.out.parent / "notes.md"
+    size = (cut.out / "mc2-update-0.1.3.zip").stat().st_size / 1e6
+    notes.write_text(f"Download mc2-update-0.1.3.zip ({size:.1f} MB). New players start from mc2-base-pt1.zip and mc2-campaigns-pt1.zip "
+                     "of the 0.1.2 release.\n", encoding="utf-8")
+    assert docs.check(cut.out, [notes], []) == []
+    notes.write_text("There is no update zip named here.\n", encoding="utf-8")
+    assert any("does not name mc2-update-0.1.3.zip" in p for p in docs.check(cut.out, [notes], []))

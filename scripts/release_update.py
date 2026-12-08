@@ -1,0 +1,420 @@
+#!/usr/bin/env python3
+"""Point-release update package: ONE zip that turns the published base release into the new version.
+
+Owner 12-08: "we should be shipping the campaigns as we already have, no updates. same with most of the base game files, we should
+really only be updating the exe and then having an extras.mc2pak". The previous release's base and campaign zips stay exactly as
+published (players who have them keep them; new players download them from that release page); this cut ships
+
+  mc2-update-<version>.zip   extracted over a previous-release install: the new exes, the files the engine reads only from loose
+                             paths, paks/extras.mc2pak with the new data the engine reads through the VFS, the player guides
+
+  release_update.py build --prior DIR --current DIR --engine DIR --out DIR --version X.Y.Z [--repo DIR]
+        --prior    the published previous release's zips (base + campaigns)
+        --current  a full cut of this release (build_release.sh output; its base zips supply every new or changed data file)
+        --engine   the release build's install: mc2.exe, crashpad_handler.exe and "Mission Editor.exe" are taken from here
+                   (they must carry one clean build fingerprint); its shaders/ must equal the cut's
+  release_update.py verify --prior DIR --current DIR --update ZIP [--repo DIR]
+        previous release + update == the full cut, member by member (CRC and size), except the files that are regenerated
+
+Which loader reads a file decides where it goes (mclib/vfs_index.cpp mounts paks/extras.mc2pak, then paks/loose.mc2pak, in the loose
+rung; a loose file on disk still wins over both):
+  - NEW data the engine opens through File / the VFS (textures, meshes, .ase) -> paks/extras.mc2pak
+  - a CHANGED data file stays loose: the older copy sits loose in the install and would win over a pak member
+  - json beside a model pack (data/tree_maker/*.json: OpenDataStream reads the disk), text, tools, modkit, shaders, exes -> loose
+"""
+from __future__ import annotations
+
+import argparse
+import io
+import json
+import re
+import shutil
+import subprocess
+import sys
+import tarfile
+import tempfile
+import zipfile
+import zlib
+from dataclasses import dataclass
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(REPO / "scripts"))
+sys.path.insert(0, str(REPO / "tools"))
+import console_child  # noqa: E402
+import release_packer  # noqa: E402
+
+UPDATE_STEM = "mc2-update"
+EXTRAS_PAK = "paks/extras.mc2pak"
+ENGINE_FILES = ("mc2.exe", "crashpad_handler.exe", "Mission Editor.exe")
+GUIDES = ("INSTALL.txt", "RELEASE_README.md")
+# Read through File / the VFS, so a pak member is as good as a loose file. Everything else under data/ stays loose.
+PACK_EXT = {".ktx2", ".glb", ".gltf", ".tga", ".ase"}
+NOT_PACKED = ("data/missions/", "data/model_overrides/")
+# Notice files every zip carries; never a difference between releases.
+NOTICES = {"license.txt", "eula.txt", "licenses.md", "third_party_notices.md", "third_party_notices.txt"}
+PREVIOUS_NAME = re.compile(r"mc2-(?:base|campaigns)-pt\d+\.zip")
+
+
+@dataclass(frozen=True)
+class Member:
+    name: str
+    size: int
+    crc: int
+    archive: Path | None = None
+
+
+def packable(name: str) -> bool:
+    low = name.lower()
+    return low.startswith("data/") and not low.startswith(NOT_PACKED) and Path(low).suffix in PACK_EXT
+
+
+def index_zips(directory: Path, pattern: str) -> dict[str, Member]:
+    """casefolded name -> member of the zips matching pattern (a later part wins, as it does when extracted in order)."""
+    out: dict[str, Member] = {}
+    for archive in sorted(directory.glob(pattern), key=lambda p: [int(n) if n.isdigit() else n for n in re.split(r"(\d+)", p.name)]):
+        with zipfile.ZipFile(archive) as package:
+            for info in package.infolist():
+                if not info.is_dir():
+                    out[info.filename.casefold()] = Member(info.filename, info.file_size, info.CRC, archive)
+    return out
+
+
+def file_member(name: str, path: Path) -> Member:
+    data = path.read_bytes()
+    return Member(name, len(data), zlib.crc32(data), path)
+
+
+def read_member(member: Member) -> bytes:
+    if member.archive.suffix == ".zip":
+        with zipfile.ZipFile(member.archive) as package:
+            return package.read(member.name)
+    return member.archive.read_bytes()
+
+
+def git_tree(repo: Path, prefix: str, listing: Path) -> dict[str, bytes]:
+    """The tracked files of a path list at HEAD (what build_release.sh unpacks with `git archive`), dotted git metadata dropped."""
+    paths = [l.strip() for l in listing.read_text(encoding="utf-8").splitlines() if l.strip() and not l.startswith("#")]
+    cmd = ["git", "-C", str(repo), "archive", *([f"--prefix={prefix}"] if prefix else []), "HEAD", *paths]
+    # background-launch: allow runs git archive only (no game, no window); console_child keeps it console-less
+    raw = console_child.run_console(subprocess.check_output, cmd)
+    files = {}
+    with tarfile.open(fileobj=io.BytesIO(raw)) as tar:
+        for entry in tar:
+            if entry.isfile() and not any(part.startswith(".git") for part in entry.name.split("/")):
+                files[entry.name] = tar.extractfile(entry).read()
+    return files
+
+
+def head_files(repo: Path) -> dict[str, bytes]:
+    """Everything the release takes from the repository at HEAD rather than from the cut's data: importer tools, the modkit, credits."""
+    files = git_tree(repo, "", repo / "scripts/release_importer_files.txt")
+    files.update(git_tree(repo, "modkit/", repo / "scripts/release_modkit_files.txt"))
+    files["modkit/START-HERE.txt"] = (repo / "scripts/release_modkit_start_here.txt").read_bytes()
+    files["CREDITS.txt"] = (repo / "CREDITS.txt").read_bytes()
+    return files
+
+
+def regenerated(name: str) -> bool:
+    low = name.casefold()
+    return low in {g.casefold() for g in GUIDES} or low in {e.casefold() for e in ENGINE_FILES} or low == "credits.txt" \
+        or low.startswith("modkit/")
+
+
+# ---------------------------------------------------------------------------------------------------------------- guides
+
+INSTALL_STEP = """1) This update (@ZIP@, @MB@ MB) brings MechCommander 2 Remastered to @VERSION@. It needs the 0.1.2 game under it.
+
+   Already playing 0.1.2? Close the game, then extract @ZIP@ into your install folder (the one with
+   mc2.exe) and allow replacement ("Replace the files in the destination") when asked. Your saves, options.cfg and
+   mods are not touched. Do not start the game until the extraction has finished.
+
+   New to the game? Download the 0.1.2 base zips (mc2-base-pt1.zip and mc2-base-pt2.zip, required) and, if you want
+   the community campaigns, mc2-campaigns-pt1.zip and mc2-campaigns-pt2.zip, plus SHA256SUMS.txt, from the 0.1.2 release page:
+
+       @BASE_URL@
+
+   Create a NEW, EMPTY folder (see step 2 for where) and extract the base zips into it, then the campaign zips,
+   then @ZIP@ LAST, allowing replacement. Never extract over an older install (0.1, a test build or a mod
+   folder); keep it and use a new folder.
+
+   Check every download against its SHA256SUMS.txt before extracting. In PowerShell:
+
+       Get-FileHash .\\mc2-*.zip -Algorithm SHA256
+
+   Every hash must have the same letters and digits as its line (upper or lower case does not matter). A partly
+   downloaded zip is the usual cause of "archive is damaged" errors. In PowerShell, extract each zip in that order with
+   -Force (it lets a later zip overwrite the licence files that every zip carries):
+
+       Expand-Archive .\\mc2-base-pt1.zip -DestinationPath C:\\Games\\MC2-Remastered -Force
+
+   This guide (INSTALL.txt) and RELEASE_README.md are inside @ZIP@.
+
+"""
+
+README_STEP = """This release is an update package: @ZIP@ (@MB@ MB). It is extracted over the 0.1.2 game and brings it to @VERSION@.
+
+- **Already playing 0.1.2:** close the game and extract @ZIP@ into your install folder, allowing replacement.
+  Saves, `options.cfg` and mods are not touched.
+- **New to the game:** download the 0.1.2 base archives (`mc2-base-pt1.zip`, `mc2-base-pt2.zip`, required) and, for the
+  community campaigns, `mc2-campaigns-pt1.zip` and `mc2-campaigns-pt2.zip` from the 0.1.2 release page
+  (@BASE_URL@), extract them into one NEW, EMPTY folder, base game first, then extract @ZIP@ over the same folder last.
+
+Verify every download against its release's `SHA256SUMS.txt` (`Get-FileHash .\\mc2-*.zip -Algorithm SHA256` in PowerShell).
+Never extract over an older install (0.1, a test build or a mod folder).
+"""
+
+INSTALL_SPAN = re.compile(r"1\) Download all @BASE_COUNT@.*?(?=2\) Do NOT install)", re.S)
+README_SPAN = re.compile(r"Download all @BASE_COUNT@ base archives.*?or a mod folder\)\.\n", re.S)
+
+
+def render_guides(repo: Path, version: str, zip_name: str, zip_bytes: int, base_url: str) -> dict[str, bytes]:
+    """INSTALL.txt and RELEASE_README.md from the repository templates with the download step swapped for the update's."""
+    out = {}
+    for name, span, step in (("INSTALL.txt", INSTALL_SPAN, INSTALL_STEP), ("RELEASE_README.md", README_SPAN, README_STEP)):
+        text = (repo / name).read_text(encoding="utf-8").replace("\r\n", "\n")
+        if not span.search(text):
+            raise SystemExit(f"[update] FAIL: {name} no longer has the download step this script replaces")
+        step = step.replace("@ZIP@", zip_name).replace("@MB@", f"{zip_bytes / 1e6:.1f}").replace("@VERSION@", version) \
+                   .replace("@BASE_URL@", base_url)
+        text = span.sub(lambda _: step, text, count=1)
+        if re.search(r"@[A-Z_]+@", text):
+            raise SystemExit(f"[update] FAIL: {name} still has an unrendered token after the update step: {re.findall(r'@[A-Z_]+@', text)}")
+        if name == "INSTALL.txt" and not text.isascii():
+            raise SystemExit("[update] FAIL: INSTALL.txt must be plain ASCII")
+        out[name] = text.replace("\n", "\r\n").encode("utf-8")   # the full cut writes these through Windows text mode
+    return out
+
+
+# ---------------------------------------------------------------------------------------------------------------- plan
+
+@dataclass
+class Plan:
+    loose: dict[str, Path | bytes]    # member name -> source file or bytes
+    packed: dict[str, Path | bytes]   # pak key -> source
+    removed: list[str]                # in the previous release, not in this one
+    changed_paks: list[str]
+
+
+def plan_update(prior: dict[str, Member], current: dict[str, Member], head: dict[str, bytes], engine: Path) -> Plan:
+    loose: dict[str, Path | bytes] = {}
+    packed: dict[str, Path | bytes] = {}
+    changed_paks = []
+    for key, member in sorted(current.items()):
+        if key in NOTICES or regenerated(member.name) or member.name in head:
+            continue
+        before = prior.get(key)
+        if before is not None and (before.size, before.crc) == (member.size, member.crc):
+            continue
+        if key.startswith("paks/"):
+            changed_paks.append(member.name)   # a changed pak cannot ride in an extras overlay: refuse, do not guess
+        elif before is None and packable(member.name):
+            packed[member.name] = (member.archive, member.name)
+        else:
+            loose[member.name] = (member.archive, member.name)
+    for name, data in sorted(head.items()):
+        before = prior.get(name.casefold())
+        if before is None or (before.size, before.crc) != (len(data), zlib.crc32(data)):
+            loose[name] = data
+    for name in ENGINE_FILES:
+        loose[name] = engine / name
+    removed = sorted(m.name for k, m in prior.items() if k not in current and not regenerated(m.name))
+    return Plan(loose, packed, removed, changed_paks)
+
+
+def source_bytes(source) -> bytes:
+    if isinstance(source, bytes):
+        return source
+    if isinstance(source, Path):
+        return source.read_bytes()
+    archive, name = source
+    with zipfile.ZipFile(archive) as package:
+        return package.read(name)
+
+
+def check_engine(engine: Path) -> str:
+    """The three exes carry one clean build fingerprint; returns its sha."""
+    import check_release_editor
+    import exe_fingerprint
+    for name in ENGINE_FILES:
+        if not (engine / name).is_file():
+            raise SystemExit(f"[update] FAIL: {engine / name} is missing")
+    bad = check_release_editor.problems(engine)
+    game = exe_fingerprint.extract(engine / "mc2.exe")
+    if game.get("dirty"):
+        bad.append("mc2.exe was built from a dirty tree")
+    if bad:
+        raise SystemExit("[update] FAIL: " + "; ".join(bad))
+    return game.get("sha", "")
+
+
+def check_shaders(engine: Path, current: dict[str, Member]) -> list[str]:
+    """Shader files the engine build has that the cut's copy lacks or holds with other bytes (the cut must carry this build's shaders)."""
+    root = engine / "shaders"
+    problems = []
+    for path in sorted(p for p in root.rglob("*") if p.is_file()) if root.is_dir() else []:
+        name = path.relative_to(engine).as_posix()
+        member = current.get(name.casefold())
+        data = path.read_bytes()
+        if member is None or (member.size, member.crc) != (len(data), zlib.crc32(data)):
+            problems.append(name)
+    return problems
+
+
+# ---------------------------------------------------------------------------------------------------------------- build
+
+def write_zip(path: Path, entries: dict[str, bytes | Path]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with zipfile.ZipFile(path, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=release_packer.LEVEL) as archive:
+        for name in sorted(entries):
+            data = entries[name]
+            info = release_packer.fixed_info(name)
+            info.compress_level = release_packer.LEVEL
+            archive.writestr(info, data if isinstance(data, bytes) else Path(data).read_bytes())
+
+
+def pack_extras(packed: dict[str, object], scratch: Path) -> Path | None:
+    if not packed:
+        return None
+    from assets import pack_assets   # needs Python 3.14 (Zstandard zip entries) and Pillow/numpy
+    members = [(name, source_bytes(source), None) for name, source in sorted(packed.items())]
+    target = scratch / "extras.mc2pak"
+    pack_assets.pack_zip(target, members, "extras")
+    return target
+
+
+def build(args) -> int:
+    prior = index_zips(args.prior, "*.zip")
+    current = index_zips(args.current, "*.zip")
+    if not current:
+        raise SystemExit(f"[update] no zips in {args.current}")
+    camp_prior = {k: (m.size, m.crc) for k, m in index_zips(args.prior, "mc2-campaigns-pt*.zip").items()}
+    camp_now = {k: (m.size, m.crc) for k, m in index_zips(args.current, "mc2-campaigns-pt*.zip").items()}
+    if camp_now and camp_now != camp_prior:
+        raise SystemExit("[update] FAIL: the campaigns changed; the update ships no campaign content (use the previous campaign zips)")
+    sha = check_engine(args.engine)
+    mismatched = check_shaders(args.engine, current)
+    if mismatched:
+        raise SystemExit(f"[update] FAIL: {len(mismatched)} shader file(s) of the engine build differ from the cut: {mismatched[:5]}")
+    head = head_files(args.repo)
+    plan = plan_update(prior, current, head, args.engine)
+    if plan.changed_paks:
+        raise SystemExit(f"[update] FAIL: these paks changed since the previous release and cannot ride in an update: {plan.changed_paks}")
+    zip_name = f"{UPDATE_STEM}-{args.version}.zip"
+    with tempfile.TemporaryDirectory(prefix="mc2-update-", dir=args.scratch) as scratch:
+        scratch = Path(scratch)
+        extras = pack_extras(plan.packed, scratch)
+        extras_bytes = extras.stat().st_size if extras else 0
+        entries = {name: source_bytes(source) for name, source in plan.loose.items()}
+        for notice in release_packer.notice_entries(args.repo):
+            entries[notice.name] = notice.path.read_bytes()
+        if extras is not None:
+            entries[EXTRAS_PAK] = extras
+        # The guides quote the zip's size, which they change: render until the size stops moving.
+        size = 0
+        for _ in range(6):
+            guides = render_guides(args.repo, args.version, zip_name, size, args.base_url)
+            write_zip(scratch / zip_name, {**entries, **guides})
+            now = (scratch / zip_name).stat().st_size
+            if now == size:
+                break
+            size = now
+        else:
+            raise SystemExit("[update] FAIL: the guides did not settle on the zip size")
+        args.out.mkdir(parents=True, exist_ok=True)
+        for old in args.out.glob(f"{UPDATE_STEM}-*.zip"):
+            old.unlink()
+        shutil.copyfile(scratch / zip_name, args.out / zip_name)
+    release_packer.write_sums(args.out)
+    problems = verify_update(prior, current, args.out / zip_name, head)
+    print(f"[update] {zip_name}: {(args.out / zip_name).stat().st_size} bytes, engine sha {sha[:12]}")
+    print(f"[update] loose {len(plan.loose)} files, extras.mc2pak {len(plan.packed)} members "
+          f"({extras_bytes} bytes), previous-release files not in this release: {len(plan.removed)}")
+    for name in plan.removed:
+        print(f"[update]   not in this release (stays on disk for an existing install): {name}")
+    for problem in problems:
+        print(f"[update] FAIL: {problem}", file=sys.stderr)
+    return 1 if problems else 0
+
+
+# ---------------------------------------------------------------------------------------------------------------- verify
+
+def update_members(update: Path) -> dict[str, Member]:
+    """Everything an install holds after the update is extracted: loose members plus the extras pak's members (aliases resolved)."""
+    out: dict[str, Member] = {}
+    with zipfile.ZipFile(update) as package:
+        for info in package.infolist():
+            if info.is_dir():
+                continue
+            out[info.filename.casefold()] = Member(info.filename, info.file_size, info.CRC, update)
+            if info.filename == EXTRAS_PAK:
+                out.update(pak_members(package.read(info.filename)))
+    return out
+
+
+def pak_members(blob: bytes) -> dict[str, Member]:
+    out: dict[str, Member] = {}
+    with zipfile.ZipFile(io.BytesIO(blob)) as pak:
+        infos = {i.filename: i for i in pak.infolist()}
+        for name, info in infos.items():
+            if name not in ("mc2pak.json", "mc2pak.aliases") and not info.is_dir():
+                out[name.casefold()] = Member(name, info.file_size, info.CRC)
+        if "mc2pak.aliases" in infos:
+            for line in pak.read("mc2pak.aliases").decode().splitlines():
+                alias, target, _source = line.split("\t")
+                if target in out:
+                    out[alias] = Member(alias, out[target].size, out[target].crc)
+    return out
+
+
+def verify_update(prior: dict[str, Member], current: dict[str, Member], update: Path, head: dict[str, bytes]) -> list[str]:
+    """previous release + update == this release: every member of the cut is unchanged from the previous release or supplied by the update."""
+    after = update_members(update)
+    problems = []
+    for key, member in sorted(current.items()):
+        if key in NOTICES or regenerated(member.name) or member.name in head:
+            continue
+        have = after.get(key) or prior.get(key)
+        if have is None or (have.size, have.crc) != (member.size, member.crc):
+            problems.append(f"{member.name}: neither unchanged from the previous release nor in the update")
+    for name, data in head.items():
+        have = after.get(name.casefold())
+        if have is None or (have.size, have.crc) != (len(data), zlib.crc32(data)):
+            problems.append(f"{name}: the update does not carry the repository's copy")
+    for name in (*ENGINE_FILES, *GUIDES):
+        if name.casefold() not in after:
+            problems.append(f"{name}: missing from the update")
+    return problems
+
+
+def cmd_verify(args) -> int:
+    prior = index_zips(args.prior, "*.zip")
+    current = index_zips(args.current, "*.zip")
+    problems = verify_update(prior, current, args.update, head_files(args.repo))
+    for problem in problems:
+        print(f"[update] FAIL: {problem}", file=sys.stderr)
+    print(f"[update] verify: {'FAIL ' + str(len(problems)) if problems else 'PASS'}")
+    return 1 if problems else 0
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = parser.add_subparsers(dest="cmd", required=True)
+    build_p = sub.add_parser("build")
+    verify_p = sub.add_parser("verify")
+    for p in (build_p, verify_p):
+        p.add_argument("--prior", type=Path, required=True)
+        p.add_argument("--current", type=Path, required=True)
+        p.add_argument("--repo", type=Path, default=REPO)
+    build_p.add_argument("--engine", type=Path, required=True)
+    build_p.add_argument("--out", type=Path, required=True)
+    build_p.add_argument("--version", required=True)
+    build_p.add_argument("--scratch", type=Path, default=None, help="where the zip is assembled (keep it off the system drive)")
+    build_p.add_argument("--base-url", default="https://github.com/ThranduilsRing/mc2-vulkan-remastered/releases/tag/vulkan-0.1.2")
+    verify_p.add_argument("--update", type=Path, required=True)
+    args = parser.parse_args()
+    return build(args) if args.cmd == "build" else cmd_verify(args)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

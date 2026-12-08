@@ -5,6 +5,9 @@ Every download name in INSTALL.txt, RELEASE_README.md (read from base part 1) an
 the output directory, each zip must be named by every one of them, and the counts, sizes and SHA256SUMS.txt lines must
 match the real files. Owner 12-05: no wrong tests or incomplete instructions.
 
+A point release ships only mc2-update-<version>.zip (scripts/release_update.py): the guides then ride in that zip, and the previous
+release's mc2-base-ptN.zip / mc2-campaigns-ptN.zip may be named (they are downloaded from its release page) without being uploads.
+
   check_release_docs.py --zip-dir DIR [--notes FILE]... [--refer FILE]... [--no-hash]
     --notes  a document that must name every upload (the release notes)
     --refer  a document that may name uploads (INSTALL-LINUX.txt); every name it uses must exist
@@ -22,6 +25,12 @@ NAME = re.compile(r"mc2-[A-Za-z0-9_.-]*?\.(?:zip|tar\.gz)")
 SIZED = re.compile(r"(" + NAME.pattern + r")\s*\(([\d.]+) MB\)")
 COUNT = re.compile(r"(?:ALL|all) (\d+) (?:zips|archives)")
 GUIDES = ("INSTALL.txt", "RELEASE_README.md")
+PREVIOUS = re.compile(r"mc2-(?:base|campaigns)-pt\d+\.zip")
+
+
+def update_only(files: dict[str, int]) -> bool:
+    zips = [name for name in files if name.endswith(".zip")]
+    return bool(zips) and all(name.startswith("mc2-update-") for name in zips)
 
 
 def uploads(zip_dir: Path) -> dict[str, int]:
@@ -33,6 +42,8 @@ def guide_texts(zip_dir: Path) -> dict[str, str]:
     """The guides ride in the last base part, with the other files that still change."""
     parts = sorted(zip_dir.glob("mc2-base-pt*.zip"), key=lambda p: int(p.stem.rsplit("pt", 1)[1]))
     if not parts:
+        parts = sorted(zip_dir.glob("mc2-update-*.zip"))   # an update-only release: the guides ride in the update
+    if not parts:
         return {}
     with zipfile.ZipFile(parts[-1]) as package:
         return {name: package.read(name).decode("utf-8") for name in GUIDES if name in package.namelist()}
@@ -42,7 +53,8 @@ def check_doc(label: str, text: str, files: dict[str, int], *, must_list: bool) 
     problems = []
     zips = {name: size for name, size in files.items() if name.endswith(".zip")}
     named = set(NAME.findall(text))
-    problems += [f"{label}: names {name}, which is not in the upload set" for name in sorted(named - files.keys())]
+    previous = {n for n in named if update_only(files) and PREVIOUS.fullmatch(n)}   # the previous release's zips: named, not uploaded here
+    problems += [f"{label}: names {name}, which is not in the upload set" for name in sorted(named - files.keys() - previous)]
     if must_list:
         problems += [f"{label}: does not name {name}" for name in sorted(zips.keys() - named)]
         for number in COUNT.findall(text):

@@ -1,5 +1,6 @@
 """The base zip ships a modkit/ folder so a zip-only player can follow every how-to page (release 0.1.3)."""
 import ast
+import os
 import re
 import subprocess
 import sys
@@ -14,6 +15,9 @@ LIST = REPO / "scripts/release_modkit_files.txt"
 START_HERE = REPO / "scripts/release_modkit_start_here.txt"
 # Developer-only paths the pages mention as an optional check; the kit says it does not carry them.
 SOURCE_ONLY = {"scripts/run_smoke.py", "scripts/tests/test_mod_chassis.py"}
+# Files a kit script opens by path that the kit leaves out on purpose: blender_runner.py (used only by mech_import/build_marauder.py,
+# which no how-to page names) pins Blender to the owner's second GPU and fails loudly without one.
+DEV_ONLY_REFS = {"tools/blender_pipeline/blender_gpu.py"}
 # Third-party modules the pages tell the modder to install (or Blender provides).
 THIRD_PARTY = {"PIL", "numpy", "bpy", "mathutils"}
 # Directories the kit's scripts put on sys.path (or run from) before importing.
@@ -140,3 +144,59 @@ def test_start_here_and_guides_point_at_the_kit():
     assert "modkit" in making and "github.com/ThranduilsRing/mc2-vulkan-remastered" in making
     howto = (REPO / "docs/howto/README.md").read_text(encoding="utf-8")
     assert "`modkit`" in howto and "are NOT in the zips" not in howto
+
+
+def _path_literals(path):
+    """Files and folders a kit script names relative to its own location (`Path(__file__).parent / "x"`, `HERE / "x"`,
+    `Path(__file__).with_name("x")`): the ones that exist in the repository. 0.1.3 shipped without tools/content_pipeline/package.py,
+    which texcook hashes with `with_name("package.py")`, because the import check above never sees a name that is only opened."""
+    tree = ast.parse(path.read_text(encoding="utf-8", errors="replace"))
+    env = {"Path": Path, "os": os, "sys": sys, "__file__": str(path)}
+    for node in tree.body:   # HERE = Path(__file__).resolve().parent, REPO = ..., and the like
+        if isinstance(node, ast.Assign) and len(node.targets) == 1 and isinstance(node.targets[0], ast.Name) \
+                and "__file__" in ast.unparse(node.value):
+            try:
+                env[node.targets[0].id] = eval(ast.unparse(node.value), env)
+            except Exception:
+                pass
+    found = set()
+    for node in ast.walk(tree):
+        literal = (isinstance(node, ast.BinOp) and isinstance(node.op, ast.Div) and isinstance(node.right, ast.Constant)
+                   and isinstance(node.right.value, str)) or \
+                  (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr == "with_name"
+                   and len(node.args) == 1 and isinstance(node.args[0], ast.Constant))
+        text = ast.unparse(node)
+        if not literal or not any(name in text for name in env if name not in ("Path", "os", "sys")):
+            continue
+        try:
+            target = Path(eval(text, env))
+        except Exception:
+            continue
+        if target.exists() and (REPO in target.resolve().parents or target.resolve() == REPO):
+            found.add(target.resolve().relative_to(REPO).as_posix())
+    return found
+
+
+def test_modkit_carries_every_file_its_tools_hash_or_open_by_path():
+    files = set(packaged())
+    missing = {}
+    for name in sorted(n for n in files if n.endswith(".py")):
+        for ref in _path_literals(REPO / name):
+            if ref not in DEV_ONLY_REFS and not any(n == ref or n.startswith(ref.rstrip("/") + "/") for n in files):
+                missing[ref] = name
+    assert missing == {}
+
+
+def test_a_zip_only_kit_can_compute_the_texture_tool_version(tmp_path):
+    """The kit alone (no repository around it) must run the code path cook.py takes first: the version hash over its own files."""
+    for name in packaged():
+        target = tmp_path / "modkit" / name
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes((REPO / name).read_bytes())
+    code = ("import sys; sys.path[:0] = ['tools', 'scripts']\n"
+            "from content_pipeline import texcook, package\n"
+            "print(texcook.texture_tool_version(False))\n")
+    out = console_child.run_console(subprocess.run, [sys.executable, "-I", "-c", code], cwd=tmp_path / "modkit",
+                                    capture_output=True, text=True)
+    assert out.returncode == 0, out.stderr[-600:]
+    assert len(out.stdout.strip()) == 64
