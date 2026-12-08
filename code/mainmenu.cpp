@@ -1231,7 +1231,7 @@ namespace {
 // 1..4 = the NASA Roman "Carina Nebula Complex" crops A..D (data/art/mcl_menu_backdrop_<a-d>.ktx2, one square 4096 BC7 mip chain
 // each). Change this constant to compare; MC2_MENU_BACKDROP=<0-4> overrides it for a run (dev), MC2_MENU_BACKDROP_DRIFT=1 adds a
 // very slow pan (default off).
-constexpr int kMenuBackdrop = 0;
+constexpr int kMenuBackdrop = 4;   // owner pick 2026-12-07: crop D (only D ships; 1-3 fall back to 0)
 constexpr long kBackdropAnimObjects = 21;   // mcl_sp.fit AnimObjects 0..20: stars, moon, planet tiles; 21+ is the frame
 
 int menuBackdropChoice()
