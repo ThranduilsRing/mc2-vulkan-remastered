@@ -248,3 +248,23 @@ def test_an_overlaid_file_missing_from_the_worktree_fails_the_cut(tmp_path):
     import pytest
     with pytest.raises(SystemExit):
         inc.overlay_repo_data(tmp_path / "lane", tmp_path / "repo", ["data/x.fit"], [])
+
+
+def test_the_tree_pack_hook_stages_the_pack_with_the_repo_mapping_and_the_guard_accepts_the_layout(tmp_path):
+    import pytest
+    pack, repo, lane = tmp_path / "pack", tmp_path / "repo", tmp_path / "lane"
+    pack.mkdir()
+    (repo / "data/tree_maker").mkdir(parents=True)
+    (repo / "data/tree_maker/mapping.json").write_text('{"m": 1}')
+    (lane / "data/tree_maker").mkdir(parents=True)
+    (lane / "data/tree_maker/stale.glb").write_bytes(b"old")
+    with pytest.raises(SystemExit):
+        inc.stage_tree_pack(lane, pack, repo)          # no manifest.json: the wrong input must fail, not ship nothing
+    for name in ("manifest.json", "models.json", "tm_x_1_l0.glb", "tm_x_1_l0_0.ktx2"):
+        (pack / name).write_bytes(name.encode())
+    assert inc.stage_tree_pack(lane, pack, repo) == 5
+    staged = sorted(p.name for p in (lane / "data/tree_maker").iterdir())
+    assert staged == ["manifest.json", "mapping.json", "models.json", "tm_x_1_l0.glb", "tm_x_1_l0_0.ktx2"]
+    assert (lane / "data/tree_maker/mapping.json").read_text() == '{"m": 1}'
+    import release_asset_guard
+    assert not release_asset_guard.tree_payload("data/tree_maker/tm_x_1_l0.glb")   # the pack is not the dropped dev tree models
