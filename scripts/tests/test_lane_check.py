@@ -32,3 +32,11 @@ def test_no_diff_runs_nothing():
 def test_script_maps_to_its_tests():
     assert "scripts/tests/test_lane_check.py" in lane_check._tests_for("scripts/tests/test_lane_check.py")
     assert lane_check._tests_for("tools/box_run.py")   # the test_box_run*.py files
+
+
+def test_final_on_an_empty_diff_does_not_fail(monkeypatch, tmp_path, capsys):
+    monkeypatch.setattr(lane_check, "changed_files", lambda base: ([], "abcdef0123"))
+    monkeypatch.setattr(lane_check, "git_out", lambda *a: "main")
+    monkeypatch.setenv("MC2_LANE_CHECK_OUT", str(tmp_path))
+    assert lane_check.main(["--final"]) == 0
+    assert "PASS" in capsys.readouterr().out

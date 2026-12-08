@@ -1,4 +1,5 @@
 """Pinned Remastered building payload; binary releases live outside git."""
+import contextlib
 import hashlib
 import csv
 import importlib.util
@@ -459,8 +460,11 @@ def build_importer(src_root, jobs=None):
                           "-DCMAKE_BUILD_TYPE=RelWithDebInfo", *flags], env))
     commands.append(([cmake, "--build", str(tree), "--config", "RelWithDebInfo",
                       "--target", "tg_import_dump", "--parallel", jobs], None))
+    import build_tokens
     for command, env in commands:
-        if cn.under_vcvars(subprocess.list2cmdline(command), env):
+        with (build_tokens.pooled_command(command, label="tg_import_dump") if "--build" in command else contextlib.nullcontext(command)) as pooled:
+            failed = cn.under_vcvars(subprocess.list2cmdline(pooled), env)
+        if failed:
             raise ValueError("pinned kit importer build failed")
     tool = tree / "tg_import_dump.exe"
     if not tool.is_file():

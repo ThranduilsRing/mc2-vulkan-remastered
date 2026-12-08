@@ -34,6 +34,7 @@ import time
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.abspath(os.path.join(HERE, ".."))
 sys.path.insert(0, os.path.join(ROOT, "scripts"))
+import build_tokens  # noqa: E402
 import configure_ninja as cn  # noqa: E402
 import console_child  # noqa: E402
 from bootstrap_worktree_build import cache_args, find_cmake  # noqa: E402
@@ -111,8 +112,9 @@ def build_root(args) -> int:
             cmd += ["-k", "0"]
         # Cached mode builds the order seam here too: it links this tree's mc2 objects, so it costs four test TUs and a link.
         cmd += args.targets or ROOT_TARGETS + (["mc2_authored_order_seam"] if cache else [])
-    return bd.run(cmd, ROOT, "root", "build", args.log_dir, vcvars=True,
-                  env=cn.compile_cache_env(root) if cache else None)[0]
+    with build_tokens.pooled_command(cmd, label="root build") as pooled:   # the host pool sizes and queues it like every other build
+        return bd.run(pooled, ROOT, "root", "build", args.log_dir, vcvars=True,
+                      env=cn.compile_cache_env(root) if cache else None)[0]
 
 
 def use_cache(args) -> bool:
@@ -142,9 +144,9 @@ def build_standalone(src: str, tree: str, target: str, jobs: str, preset=None, k
     except RuntimeError as exc:
         print(f"[build_all_targets] FAIL: {exc}", file=sys.stderr)
         return 1
-    rc, _ = bd.run(bd.build_args(cmake, tree_abs, "RelWithDebInfo", [target], jobs, preset or ("ninja" if cache else None),
-                                 keep_going),
-                   ROOT, target, "build", log_dir, vcvars=bool(preset) or cache, env=env)
+    build = bd.build_args(cmake, tree_abs, "RelWithDebInfo", [target], jobs, preset or ("ninja" if cache else None), keep_going)
+    with build_tokens.pooled_command(build, label=target) as pooled:
+        rc, _ = bd.run(pooled, ROOT, target, "build", log_dir, vcvars=bool(preset) or cache, env=env)
     if rc:
         print(f"[build_all_targets] FAIL: build of {src} (rc={rc})", file=sys.stderr)
     return rc
