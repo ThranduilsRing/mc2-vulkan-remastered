@@ -1294,7 +1294,9 @@ bool drawMenuBackdrop(int choice)
 		v[i].u = us[i]; v[i].v = vs[i];
 		v[i].argb = 0xffffffff;
 	}
-	gos_SetRenderState(gos_State_Texture, mc2::textures::sourceId(assets[choice]));
+	const unsigned long backdropGos = mc2::textures::sourceId(assets[choice]);
+	{ static int n = 0; if (n++ < 3) mc2::fmt::print_out("[MENU_BACKDROP_DIAG] asset={} gos={} sw={} sh={}\n", assets[choice], backdropGos, sw, sh); }
+	gos_SetRenderState(gos_State_Texture, backdropGos);
 	gos_SetRenderState(gos_State_Filter, gos_FilterBiLinear);
 	gos_SetRenderState(gos_State_AlphaMode, gos_Alpha_OneZero);
 	gos_SetRenderState(gos_State_ZCompare, 0);
