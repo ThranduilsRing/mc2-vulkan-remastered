@@ -55,7 +55,29 @@ namespace {
 	}
 } // anon namespace
 
+void BldgAppearance::publishStaticLightTint()
+{
+	if (staticReg.lightDataIndex != 0xFFFFFFFFu && staticReg.registered)
+		GpuStaticPropRegistry::staticPropSetActorTint(staticReg.recipeIndex, mc2::prop_light::packWord(mc2PropSlotI(staticReg.lightDataIndex, land && eye ? land->getTerrainLight(position) : 1.0f), 0));
+}
+
+void BldgAppearance::requestLightRebake()
+{
+	if (!staticReg.registered) return;
+	needsFullBakeNextFrame = true;
+	lightRebakeRequested = true;
+	// A settled static building sits outside the terrain walk until marked dirty; without this update() never reaches the bake.
+	markTerrainPresentationDirty();
+}
+
 bool BldgAppearance::isStaticEligible() const
+{
+	return isStaticEligibleInState(unitAnim().bdAnimationState);
+}
+
+// WHAT: the eligibility verdict as it would read with the gesture state `animationState`.
+// WHY: setGesture asks it before the state changes, so a gesture with no animation data does not tombstone a still-valid static recipe.
+bool BldgAppearance::isStaticEligibleInState(long animationState) const
 {
 	// Type-level disqualifiers.
 	if (!appearType)        return false;
@@ -92,7 +114,7 @@ bool BldgAppearance::isStaticEligible() const
 	const bool overrideStatic =
 		appearType->bldgRenderShape && !bldgTypeHasAnimations(appearType) && !hasRotationalNode;
 	const bool activeGestureHasAnimation =
-		unitAnim().bdAnimationState != -1 && bldgGestureHasAnimation(appearType, unitAnim().bdAnimationState);
+		animationState != -1 && bldgGestureHasAnimation(appearType, animationState);
 	if (activeGestureHasAnimation && !overrideStatic) return false;  // currently animating
 	return true;
 }
@@ -479,8 +501,7 @@ bool BldgAppearance::prewarmStaticLightBake(Camera* cam)
 	// Bake light into permanent SSBO slot (MISS path: CacheGpuLightData + mc2WriteStaticLightSlot).
 	mc2CacheOrBakeStaticGpuLight(bldgShape, staticReg.registered, staticReg.recipeIndex, cam->lightContext());
 	staticReg.lightDataIndex = bldgShape->getCachedGpuLightIndex();
-	if (staticReg.lightDataIndex != 0xFFFFFFFFu && staticReg.registered)
-		GpuStaticPropRegistry::staticPropSetActorTint(staticReg.recipeIndex, mc2::prop_light::packWord(mc2PropSlotI(staticReg.lightDataIndex, land && eye ? land->getTerrainLight(position) : 1.0f), 0));
+	publishStaticLightTint();
 
 	if (staticReg.lightDataIndex != 0xFFFFFFFFu) {
 		staticReg.hasValidStaticLight = true;
@@ -737,6 +758,9 @@ void BldgAppearance::invalidateStaticRegistration()
 		mc2shadow::staticCasterSet().ownerInvalidated(static_cast<const Appearance*>(this), staticReg.recipeIndex);
 		GameAdapters::StaticProp::destroyStaticPropByIndex(staticReg.recipeIndex);
 	}
+	// Unregistered, it bakes through update() again, and a freed owner must not be rebaked later.
+	extern void mc2ForgetStaticLightRebake(void* owner);
+	mc2ForgetStaticLightRebake(this);
 	staticReg = {};
 }
 

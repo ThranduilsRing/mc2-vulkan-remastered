@@ -151,6 +151,7 @@ add_executable(mc2_tests
     test_terrain_fine_height_bake.cpp  # terrain_tier1.frag fine-normal fetch: the baked filtered height field equals per-tap cliffVisualHeight (header-only)
     test_shadow_mover_fit.cpp
     test_static_caster_set.cpp
+    test_light_rebake_epoch.cpp  # deferred static-light rebake bookkeeping (header-only)
     ../../GameOS/gameos/static_caster_set.cpp
     ${MC2_WORKTREE_ROOT}/GameOS/gameos/diagnostic_trace.cpp
     test_gate.cpp           # GATE-REGISTRY-G1A: truthiness matrix, slot cache, [CONFIG v1] dump

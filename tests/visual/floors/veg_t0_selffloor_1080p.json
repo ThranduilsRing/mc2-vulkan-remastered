@@ -1,0 +1,115 @@
+{
+ "note": "veg-t0-3 run-to-run self-floor: same tip exe (a257e58e0 source tree, mc2_tip2) captured twice on the RTX 2070 at 1920x1080, 18 poses of mc2_{01,03,10,24}_veg. Every pose is identical to within FLIP mean 5.4e-7 and p99 0 (pixel-identical in the histogram gate), so ab.py --floor-summary passes a pose only if FLIP mean <= 0.002 and p99 <= 0.02 (the epsilon floor).",
+ "gpu": "RTX 2070 SUPER",
+ "res": "1920x1080",
+ "rows": [
+  {
+   "bookmark": "mc2_01_veg",
+   "pose": "mc2_01_veg_f1_lowclose",
+   "flip_mean": 0.0,
+   "flip_p99": 0.0
+  },
+  {
+   "bookmark": "mc2_01_veg",
+   "pose": "mc2_01_veg_f1_lowobl",
+   "flip_mean": 0.0,
+   "flip_p99": 0.0
+  },
+  {
+   "bookmark": "mc2_01_veg",
+   "pose": "mc2_01_veg_f1_pulledback",
+   "flip_mean": 1.767728150525727e-07,
+   "flip_p99": 0.0
+  },
+  {
+   "bookmark": "mc2_01_veg",
+   "pose": "mc2_01_veg_f2_lowclose",
+   "flip_mean": 0.0,
+   "flip_p99": 0.0
+  },
+  {
+   "bookmark": "mc2_01_veg",
+   "pose": "mc2_01_veg_f2_lowobl",
+   "flip_mean": 0.0,
+   "flip_p99": 0.0
+  },
+  {
+   "bookmark": "mc2_01_veg",
+   "pose": "mc2_01_veg_f2_pulledback",
+   "flip_mean": 3.740807485996811e-08,
+   "flip_p99": 0.0
+  },
+  {
+   "bookmark": "mc2_03_veg",
+   "pose": "mc2_03_veg_f1_lowclose",
+   "flip_mean": 0.0,
+   "flip_p99": 0.0
+  },
+  {
+   "bookmark": "mc2_03_veg",
+   "pose": "mc2_03_veg_f1_lowobl",
+   "flip_mean": 0.0,
+   "flip_p99": 0.0
+  },
+  {
+   "bookmark": "mc2_03_veg",
+   "pose": "mc2_03_veg_f1_pulledback",
+   "flip_mean": 0.0,
+   "flip_p99": 0.0
+  },
+  {
+   "bookmark": "mc2_10_veg",
+   "pose": "mc2_10_veg_f1_lowclose",
+   "flip_mean": 0.0,
+   "flip_p99": 0.0
+  },
+  {
+   "bookmark": "mc2_10_veg",
+   "pose": "mc2_10_veg_f1_lowobl",
+   "flip_mean": 0.0,
+   "flip_p99": 0.0
+  },
+  {
+   "bookmark": "mc2_10_veg",
+   "pose": "mc2_10_veg_f1_pulledback",
+   "flip_mean": 0.0,
+   "flip_p99": 0.0
+  },
+  {
+   "bookmark": "mc2_10_veg",
+   "pose": "mc2_10_veg_f2_lowclose",
+   "flip_mean": 0.0,
+   "flip_p99": 0.0
+  },
+  {
+   "bookmark": "mc2_10_veg",
+   "pose": "mc2_10_veg_f2_lowobl",
+   "flip_mean": 0.0,
+   "flip_p99": 0.0
+  },
+  {
+   "bookmark": "mc2_10_veg",
+   "pose": "mc2_10_veg_f2_pulledback",
+   "flip_mean": 3.8433691429418104e-07,
+   "flip_p99": 0.0
+  },
+  {
+   "bookmark": "mc2_24_veg",
+   "pose": "mc2_24_veg_f1_lowclose",
+   "flip_mean": 5.33964396254305e-07,
+   "flip_p99": 0.0
+  },
+  {
+   "bookmark": "mc2_24_veg",
+   "pose": "mc2_24_veg_f1_lowobl",
+   "flip_mean": 0.0,
+   "flip_p99": 0.0
+  },
+  {
+   "bookmark": "mc2_24_veg",
+   "pose": "mc2_24_veg_f1_pulledback",
+   "flip_mean": 0.0,
+   "flip_p99": 0.0
+  }
+ ]
+}

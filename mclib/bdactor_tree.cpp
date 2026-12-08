@@ -92,6 +92,7 @@ void TreeAppearance::init (AppearanceTypePtr tree, GameObjectPtr obj)
 			}
 			return binding;
 		});
+		appearType->textureBindings.publishTo(*treeShape->GetMultiType());
 
 		}
 		static auto* boundsFirst = mc2::load::entry("tree.bounds.first");
@@ -710,6 +711,7 @@ void TreeAppearance::selectActiveLOD()
 	for (int _l = MAX_LODS - 1; _l > 0; --_l)
 		if (staticReg[_l].registered) { _maxAvailLOD = _l; break; }
 	int _wantLOD = activeLOD;   // default: STAY (deadband) — anti-thrash
+	bool _inBand = false;       // [TREE_ACTIVE_LOD v1] window stats only
 	if (_maxAvailLOD >= 1 && eye) {
 		constexpr float s_impostorDist = 800.0f;   // world units: the impostor switch distance
 		// HYSTERESIS: separate near/far thresholds so a tree sitting near the
@@ -736,6 +738,22 @@ void TreeAppearance::selectActiveLOD()
 		}
 	}
 	_wantLOD = std::clamp(_wantLOD, 0, _maxAvailLOD);
+	// [TREE_ACTIVE_LOD v1]: per-window count of selector calls by resulting activeLOD (log only, MC2_DIAG_TAGS=TREE_ACTIVE_LOD).
+	// The batcher's own dither band is counted by [TREE_LOD_STATS] / [TREE_LOD_BAND v1] in the batcher.
+	{
+		static const bool s_on = mc2_diag::tagRequested("TREE_ACTIVE_LOD");
+		if (s_on) {
+			static uint32_t s_hist[MAX_LODS] = {}, s_calls = 0, s_band = 0, s_changes = 0, s_window = 0;
+			++s_hist[_wantLOD]; ++s_calls; s_band += _inBand ? 1u : 0u; s_changes += (_wantLOD != activeLOD) ? 1u : 0u;
+			if (s_calls >= 256u) {
+				mc2::fmt::print_err("[TREE_ACTIVE_LOD v1] window={} calls={} lod0={} lod1={} lod2={} in_band_800pm8pct={} switches={}\n",
+					mc2::fmt::as_u32(s_window++), mc2::fmt::as_u32(s_calls), mc2::fmt::as_u32(s_hist[0]), mc2::fmt::as_u32(s_hist[1]), mc2::fmt::as_u32(s_hist[2]),
+					mc2::fmt::as_u32(s_band), mc2::fmt::as_u32(s_changes));
+				for (auto& h : s_hist) h = 0;
+				s_calls = s_band = s_changes = 0;
+			}
+		}
+	}
 	if (_wantLOD != activeLOD) {
 		activeLOD = _wantLOD;
 		GpuStaticPropRegistry::setRtTreeRecipe(getShadowCasterRecipeIndex(), getStaticRecipeIndex());

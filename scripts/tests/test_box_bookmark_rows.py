@@ -32,3 +32,17 @@ def test_pan_spec_round_trips_the_park_grammar():
     spec = rfs.pan_spec({"pos": [1, 2, 3], "rot": 10, "proj": 50, "alt": 900}, 30, 40, (5, -5), 300)
     head, tail = spec.split("@300>")
     assert head == "1.0000,2.0000,10.0000,50.0000,900.0000" and tail == "6.0000,-3.0000,50.0000,50.0000,900.0000+30"
+
+
+def test_default_ab_set_includes_low_oblique_pulled_back_poses():
+    """The owner camera is 360 azimuth, 10-90 deg elevation, low-angle/cinematic: the default A/B must not be overhead-only."""
+    import re
+    import visual_verify.capture_ab as cab
+    row_default = re.search(r"marks=(\S+?);", box_run.REMOTE).group(1)
+    assert row_default == cab.DEFAULT_BOOKMARKS
+    for stem, mission in (("mc2_01_ab_lowoblique", "mc2_01"), ("mc2_10_ab_night_lowoblique", "mc2_10")):
+        assert stem in row_default.split(",")
+        doc = json.loads((ROOT / "tests" / "visual" / "bookmarks" / f"{stem}.json").read_text(encoding="utf-8"))
+        marks = doc["bookmarks"]
+        assert doc["mission"] == mission and len(marks) >= 2      # single-pose files silently fail
+        assert all(m["proj"] <= 20 and m["alt"] >= 1000 for m in marks)   # low-oblique and pulled back

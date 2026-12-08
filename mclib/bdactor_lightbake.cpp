@@ -6,6 +6,12 @@
 #include <algorithm>
 #include "bdactor_internal.h"
 #include "diagnostic_trace.h"
+#include "../GameOS/gameos/light_rebake_epoch.h"
+
+// Buildings that kept their static recipe through a load-time gesture and still hold a placeholder-lit light row.
+static mc2::LightRebakeEpoch s_lightRebakeEpoch;
+void mc2DeferStaticLightRebake(void* owner) { s_lightRebakeEpoch.defer(owner); }
+void mc2ForgetStaticLightRebake(void* owner) { s_lightRebakeEpoch.forget(owner); }
 
 // [BAKEORD v1] PROP-BAKE-ORDER-VS-TIME-1 -----------------------------------
 // PROP-RECIPE-BAKE-1 measured that among SUNLIT props the orientation-free
@@ -227,6 +233,7 @@ void mc2CacheOrBakeStaticGpuLight(TG_MultiShape* shape,
 				extern void mc2InvalidateBakedStaticLightCache();
 				mc2InvalidateBakedStaticLightCache();
 				s_rebakeDone = true;
+				s_lightRebakeEpoch.settle([](void* owner) { static_cast<BldgAppearance*>(owner)->requestLightRebake(); });
 				if (mc2_diag::tagRequested("LIGHTBAKE"))
 					std::fprintf(stderr, "[LIGHTBAKE v1] event=rebake_on_ready frame=%u\n", static_cast<unsigned>(g_mc2FrameCounter.load(std::memory_order_relaxed)));
 				MC2_DIAGF("[LIGHTBAKE v1] event=rebake_on_ready frame=%u\n",
@@ -471,6 +478,7 @@ void mc2OnMissionLightBakeReset()
 	}
 	s_lightBakeRebakeDone = false;
 	s_lightBakeReadyFrame = 0;
+	s_lightRebakeEpoch.reset();
 }
 
 static std::atomic<unsigned> s_slotIHit{0}, s_slotIFallback{0};

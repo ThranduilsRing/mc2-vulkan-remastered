@@ -66,6 +66,9 @@ class BldgAppearanceType : public AppearanceType
 		// Destroyed-state render override (the cooked "destroyed" chain); NULL = stock bldgDmgShape.
 		std::unique_ptr<TG_TypeMultiShape>	bldgDmgRenderShape;
         const ModelOverrideRecord* propMaterialSource = nullptr; // transient; registry owns it
+		// A LOD's own materials (e.g. a far card) when its record entry carries them; null = propMaterialSource.
+		const ModelOverrideRecord* lodMaterialSource[MAX_TREE_RENDER_LODS] = {};
+		const ModelOverrideRecord* lodMaterial(long lod) const { return lodMaterialSource[lod] ? lodMaterialSource[lod] : propMaterialSource; }
 
 		std::unique_ptr<TG_TypeMultiShape> bldgDmgShape;
 		
@@ -106,6 +109,7 @@ class BldgAppearanceType : public AppearanceType
 			bldgRenderShape = nullptr;   // MODEL-OVERRIDE dual-shape: no override by default
 			bldgDmgRenderShape = nullptr;
             propMaterialSource = nullptr;
+			for (auto& m : lodMaterialSource) m = nullptr;
 			bldgDmgShape = nullptr;
 			
 			for (i=0;i<MAX_BD_ANIMATIONS;i++)
@@ -402,6 +406,12 @@ class BldgAppearance : public ObjectAppearance
 		// can pre-filter at submit time (don't bake a recipe for an animated
 		// or actively-fx'd building — it would never enter the static path).
 		bool isStaticEligible() const;
+		bool isStaticEligibleInState(long animationState) const;
+		// Re-run the light bake on the next update() while keeping the static registration and its baked shadow.
+		void requestLightRebake();
+		// The registry's instance word carries the baked row's I; republish it after any bake of a registered recipe.
+		void publishStaticLightTint();
+		bool lightRebakeRequested = false;
 		void recordStaticUpdateReason() const;
 		// Task 5 (Track B): mission-load bulk registration overrides.
 		virtual void registerStatic()              override;
@@ -602,7 +612,9 @@ class TreeAppearanceType : public AppearanceType
 		std::unique_ptr<TG_TypeMultiShape> treeDmgShape;
         std::unique_ptr<TG_TypeMultiShape> treeDmgRenderShape;
         const ModelOverrideRecord* propMaterialSource = nullptr;
-		
+		const ModelOverrideRecord* lodMaterialSource[MAX_TREE_RENDER_LODS] = {};   // see BldgAppearanceType
+		const ModelOverrideRecord* lodMaterial(long lod) const { return lodMaterialSource[lod] ? lodMaterialSource[lod] : propMaterialSource; }
+
 		TG_AnimateShapePtr			treeAnimData[MAX_BD_ANIMATIONS];
 		bool						isForestClump;
 		
@@ -630,6 +642,7 @@ class TreeAppearanceType : public AppearanceType
 			treeDmgShape = nullptr;
             treeDmgRenderShape.reset();
             propMaterialSource = nullptr;
+			for (auto& m : lodMaterialSource) m = nullptr;
 			textureBindings.clear();
 			loadInstanceObserved = false;
 		}

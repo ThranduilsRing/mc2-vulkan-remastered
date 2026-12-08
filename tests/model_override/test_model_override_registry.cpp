@@ -241,6 +241,69 @@ int main(int argc, char** argv) {
         CHECK(r.hasTreeModels());
         fs::remove_all(root);
     }
+    {   // Mod model gaps: per-LOD materials (far card), Y-up models read as authored, textures beside the model.
+        namespace fs = std::filesystem;
+        const auto root = fs::temp_directory_path() / "mc2-mod-gaps-fixture";
+        fs::remove_all(root);
+        fs::create_directories(root);
+        auto writeGlb = [&](const char* name, const std::string& json) {
+            std::string padded = json;
+            while (padded.size() % 4) padded += ' ';
+            std::ofstream out(root / name, std::ios::binary);
+            auto u32 = [&](uint32_t v) { out.write(reinterpret_cast<const char*>(&v), 4); };
+            out.write("glTF", 4); u32(2); u32(static_cast<uint32_t>(20 + padded.size()));
+            u32(static_cast<uint32_t>(padded.size())); out.write("JSON", 4); out << padded;
+            return (root / name).generic_string();
+        };
+        const auto maker = writeGlb("maker.glb", R"({"asset":{"version":"2.0"},"nodes":[{"name":"TreeMakerUnits","scale":[5.01,5.01,5.01]}]})");
+        const auto plain = writeGlb("plain.glb", R"({"asset":{"version":"2.0"},"nodes":[{"name":"Tower"}]})");
+        CHECK(glbIsTreeMakerOutput(maker));
+        CHECK(!glbIsTreeMakerOutput(plain));
+        CHECK(!glbIsTreeMakerOutput((root / "missing.glb").generic_string()));
+        { std::ofstream out(root / "junk.glb"); out << "not a glb"; }
+        CHECK(!glbIsTreeMakerOutput((root / "junk.glb").generic_string()));
+
+        const auto manifest = root / "models.json";
+        {   std::ofstream out(manifest);
+            out << R"({"overrides":[
+              {"type":"model","class":"tree","replaces":"tree:oak","source":"oak/l0.glb","renderOnly":true,"scale":1.0,"fallback":"stock","upAxis":"y",
+               "materials":{"version":2,"slots":[{"slot":0,"reviewed":true,"class":"wood","albedo":"oak/l0_bark.ktx2"}]},
+               "lods":[{"lod":1,"source":"oak/l1.glb","distance":288.0},
+                       {"lod":3,"source":"oak/l3.glb","distance":600.0,
+                        "materials":{"version":2,"slots":[{"slot":0,"reviewed":true,"class":"dielectric","alphaMode":"MASK","albedo":"oak/l3_card.ktx2"}]}}]},
+              {"type":"model","class":"tree","replaces":"tree:pine","source":"pine/l0.glb","renderOnly":true,"scale":1.0,"fallback":"stock","upAxis":"up"}]})"; }
+        ModelOverrideRegistry r;
+        CHECK(r.mergeFromFile(manifest.generic_string(), "mods/m/data/model_overrides") == 2);
+        const auto* oak = r.resolve("tree", "oak");
+        CHECK(oak && oak->upAxisY);
+        if (oak && oak->lods.size() == 2) {
+            CHECK(!oak->lods[0].material);   // no own materials: the record's apply, as before
+            CHECK(oak->lods[1].material && oak->lods[1].material->materials.size() == 1);
+            if (oak->lods[1].material) {
+                CHECK(oak->lods[1].material->materials[0].albedoPath == "oak/l3_card.ktx2");
+                CHECK(oak->lods[1].material->manifestDir == "mods/m/data/model_overrides");
+                CHECK(oak->materials[0].albedoPath == "oak/l0_bark.ktx2");   // the card's slot never replaces LOD0's
+            }
+        } else CHECK(false);
+        const auto* pine = r.resolve("tree", "pine");
+        CHECK(pine && !pine->upAxisY);   // a bad upAxis is logged and the record stays on the legacy axis
+
+        ModelOverrideRecord rec;
+        rec.manifestDir = "mods/m/data/model_overrides";
+        CHECK(modelOverrideReadsYUp(rec, maker));      // tree-maker output from a mod: read as is
+        CHECK(!modelOverrideReadsYUp(rec, plain));     // any other mod model keeps the legacy axis
+        rec.manifestDir = "data/model_overrides";
+        CHECK(!modelOverrideReadsYUp(rec, maker));     // the install's own records never change
+        rec.upAxisY = true;
+        CHECK(modelOverrideReadsYUp(rec, plain));
+
+        ModelOverrideRecord box;
+        box.manifestDir = "mods/m/data/model_overrides";
+        const auto dirs = modelOverrideTextureDirs(box, "oak/l0.glb");
+        CHECK(dirs.size() == 2 && dirs[0] == "mods/m/data/model_overrides/oak" && dirs[1] == "mods/m/data/model_overrides");
+        CHECK(modelOverrideTextureDirs(box, "flat.glb").size() == 1);
+        fs::remove_all(root);
+    }
     printf(failures ? "TESTS FAILED (%d)\n" : "ALL TESTS PASSED\n", failures);
     return failures ? 1 : 0;
 }
