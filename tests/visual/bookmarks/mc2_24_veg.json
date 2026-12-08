@@ -1,0 +1,52 @@
+{
+  "schema_v": 1,
+  "mission": "mc2_24",
+  "_note": "veg-t0-2 T0c vegetation self-floor poses. Centres are the densest 500-1000 wu tree cells of mc2_24 read from the [TREE_BOUNDS v1] dump of the box determinism run (tree xy equals bookmark pos xy). Each cluster gets a low-oblique (10-12 deg), a pulled-back (40 deg) and a low close pose; this is not a top-down game. Poses are authored from tree positions, not from an in-game dump: view the capture before using one as a floor.",
+  "bookmarks": [
+    {
+      "name": "veg_f1_lowobl",
+      "pos": [
+        -3420.0,
+        -2510.0,
+        0.0
+      ],
+      "rot": 30.0,
+      "proj": 12.0,
+      "alt": 700.0,
+      "covers": [
+        "vegetation_trees",
+        "tree_lod"
+      ]
+    },
+    {
+      "name": "veg_f1_pulledback",
+      "pos": [
+        -3420.0,
+        -2510.0,
+        0.0
+      ],
+      "rot": 200.0,
+      "proj": 40.0,
+      "alt": 3000.0,
+      "covers": [
+        "vegetation_trees",
+        "tree_lod"
+      ]
+    },
+    {
+      "name": "veg_f1_lowclose",
+      "pos": [
+        -3420.0,
+        -2510.0,
+        0.0
+      ],
+      "rot": 120.0,
+      "proj": 10.0,
+      "alt": 350.0,
+      "covers": [
+        "vegetation_trees",
+        "tree_lod"
+      ]
+    }
+  ]
+}

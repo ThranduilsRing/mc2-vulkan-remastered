@@ -54,9 +54,8 @@ Status: not done for this page. The Mission Editor was not driven. If you do thi
 
    The script does these things for you:
 
-   - copies the meshes into `data/model_overrides/` and turns them to the game's axis convention (a mod model is read upside down otherwise)
-   - copies the colour textures into `data/tgl/128/`, where the game looks for them
-   - writes one record per stock name into `data/model_overrides/models.json`, with two mesh levels
+   - copies the meshes and textures into `data/model_overrides/` unchanged (the game reads the maker's Y-up meshes as written and finds the textures beside them)
+   - writes one record per stock name into `data/model_overrides/models.json`, with three more mesh levels, the far card included, each with its own materials
    - writes `mod.json`
 
    A record looks like this:
@@ -66,7 +65,9 @@ Status: not done for this page. The Mission Editor was not driven. If you do thi
      "source": "tm_autumn_oak_7001_l0.glb", "renderOnly": true,
      "scale": 1.0, "fallback": "stock",
      "lods": [ { "lod": 1, "source": "tm_autumn_oak_7001_l1.glb", "distance": 288.0 },
-               { "lod": 2, "source": "tm_autumn_oak_7001_l2.glb", "distance": 432.0 } ] }
+               { "lod": 2, "source": "tm_autumn_oak_7001_l2.glb", "distance": 432.0 },
+               { "lod": 3, "source": "tm_autumn_oak_7001_l3.glb", "distance": 576.0,
+                 "materials": { "version": 2, "slots": [ "..." ] } } ] }
    ```
 
    The `renderOnly`, `scale` and `fallback` values must be exactly as shown. Any other value drops the record. The tree keeps the stock tree's footprint and collision.
@@ -87,13 +88,24 @@ The palms of the beach are now orange oaks. They stand upright, have leaves and 
 
 ![Orange autumn oaks standing on the mission 1 beach](img/add-a-tree.jpg)
 
-If the trace lines say `NOT FOUND`, a texture is missing from `data/tgl/128/`.
+If a texture is missing, the log says `[MODOVERRIDE_TEX] ERROR model '...' texture '...' not found; searched: ...`, with every folder it tried.
+
+## Status of this page
+
+Works. Proof: `G:/mc2-proofs/mod-proofs-5/` (before: white bare trees; after: orange autumn oaks with leaves and bark, low-angle views of mission 1). The earlier white-oak bug was an engine bug, now fixed: a replaced tree whose textures differed from the species' defaults left the batched draw path for an untextured one. Needs a build that includes the `publishTo` fix (`mclib/tree_texture_bindings.h`).
+
+How it was checked: `autumn_oak.json` through `generate.py`, `cook.py` and `make_tree_mod.py` as written above, mod active, mission 1, trace on. The trace shows `tree 'palm1': render override applied`; the picture shows orange oaks where the palms stood.
+
+Engine behaviour worth knowing: no GLB patch (a mod's tree-maker output is detected from its `TreeMakerUnits` root node and read Y-up as written; any other Y-up model can say `"upAxis": "y"` in its record); textures are looked up beside the model first, then in `data/tgl/128/`; a lod entry may carry its own `materials`, which makes the far card draw with its own texture instead of the trunk's.
+
+`modern-tree-pack-v1` is source-only: its output was not loaded in the game, so it is not shipped as a ready mod.
 
 ## Common mistakes
 
-- Trees upside down or buried. The mesh was not turned to the game's axis convention. Use the script, or give the root node scale `-5.01, -5.01, 5.01`. 5.01 is world units per metre.
-- Trees dark red with no leaves. The colour textures are not in `data/tgl/128/`. The log says `[MODOVERRIDE_TEX] ... NOT FOUND`.
-- Brown flat panels in the distance. The far "card" level (`lod3`) of the maker's output draws wrongly from a mod. The example leaves it out. Use only the first three levels.
+- Trees upside down or buried, from a model that is not tree-maker output. Add `"upAxis": "y"` to its record if it is authored Y-up. Stock-style models keep the old convention.
+- Trees dark red with no leaves. The colour textures are not beside the meshes or in `data/tgl/128/`. The log names the missing file.
+- Brown flat panels in the distance. A lod entry has no `materials` of its own, so it borrows level 0's. Give each lod entry the `materials` of its own record in `models.json` (the script does).
+- White or untextured trees with the texture log clean. You are on a build older than the `publishTo` tree fix.
 - Wrong species name. The name after `tree:` must be the stock name exactly. Use the trace to read the names a mission uses.
 - Nothing changed. Check that the mod is active, and that `mod.json` and `models.json` are valid JSON.
 
@@ -101,6 +113,5 @@ If the trace lines say `NOT FOUND`, a texture is missing from `data/tgl/128/`.
 
 - Replacing the species changes every tree of that name in every map. You cannot make one tree different from its neighbours with this route.
 - You cannot add a species that no map uses yet and place it from a mod folder alone. Placing needs the Mission Editor and a saved mission `.pak`. Placing a new tree this way was not verified.
-- The far card level of the maker's output is not usable from a mod today.
 - Needs Blender 5.1 and the tree maker from the source repository. The released game does not include them.
 - The Remastered option is a whole-pack choice. The game's own updated trees are a separate pack in `data/tree_maker`. A mod can replace that pack's files, but only whole files at a time. A mod's own tree record wins over the pack's record.

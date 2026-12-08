@@ -270,7 +270,12 @@ def do_run(a):
     (out / f"{a.name}.txt").write_text(text + "\n", encoding="utf-8")
     print(text)
     measured = any(s["measured"] for p in result["poses"] for s in p["scopes"].values())
-    return 0 if measured else 1
+    if measured:
+        return 0
+    if a.not_measured_ok and all(p["rc"] == 0 for p in result["poses"]):
+        print("[gpu-passes] NOT MEASURED (every pose ran clean; this host is not a ms source): not a failure under --not-measured-ok")
+        return 0
+    return 1
 
 
 def compare(base, tip):
@@ -333,6 +338,7 @@ def main(argv=None):
     r.add_argument("--ref-commit", help="commit the exe was built from when it is not worktree HEAD")
     r.add_argument("--skip-windows", type=int, default=SKIP_WINDOWS)
     r.add_argument("--pose", action="append", help="custom parked pose mission=label=x,y,rot,proj,alt@frame (repeatable; replaces the fixed poses)")
+    r.add_argument("--not-measured-ok", action="store_true", help="A/B rows: every pass NOT MEASURED is reported, not failed; a pose that exits non-zero still fails")
     r.add_argument("--poses", choices=("box", "owner4k"), default="box", help="owner4k = the owner's parked 4K poses (PC/XTX)")
     r.add_argument("--baseline", help="owner4k: stored baseline json of this machine; WARN above +10%% span, a missing one is stored")
     n = sub.add_parser("nvprof", help="fixed-pose NVIDIA Vulkan capture with Nsight Systems")

@@ -1,3 +1,4 @@
+<!-- doc-status: current | mod-pages-1 2026-12-08 | status: verified by doing (build ff9fab9be): the example mod's layer 7 replacement changes the sand in game, control and mod PNGs in G:/mc2-proofs/mod-pages-1/detail_ctl and detail_mod, no [MOD] ERROR lines in the log -->
 # How do I add a terrain detail texture?
 
 Goal: change the fine surface relief of the ground (sand, grass, dirt) with your own detail normal layer.
@@ -26,7 +27,7 @@ The layers come from these files:
 
 In a normal layer, RGB is the tangent-space normal. Layer 7 also uses alpha as a grain value.
 
-All of these ship inside `.mc2pak` archives. A loose file at the same path in a mod shadows the archive entry.
+The stock layers ship inside the game's `.mc2pak` archives; the release also keeps some as loose files (for example `data/terrain_layers/beach_sand_normal.ktx2`). Either way, a loose file at the same path in a mod shadows the stock one.
 
 ## Worked example
 
@@ -61,7 +62,7 @@ A band of round bumps runs along the shoreline, where the beach sand layer is dr
 
 ## Common mistakes
 
-- Wrong size or format. A layer must be exactly 2048 x 2048, RGBA8, with the full mip chain. Anything else is rejected and the stock layer is used. The game does not say so on screen.
+- Wrong size or format. A layer must be exactly 2048 x 2048, RGBA8, with the full mip chain. Anything else is rejected and the stock layer is used. The game logs `[MOD] ERROR terrain detail layer N '<file>' not used: ...` with the numbers to fix, and `mc2mod.py check` prints an `ERROR terrain detail layer` line and exits 1. It does not say so on screen.
 - Wrong folder. Layers 6 and 7 are in `data/terrain_layers/`. Layers 0 to 5 are in `data/textures/`.
 - Layer 7 without layer 6. The beach layer is only used when the forest layer loads. Both ship with the game, so replacing only layer 7 is fine.
 - A flat layer. A normal layer with no relief is RGB `128, 128, 255`.

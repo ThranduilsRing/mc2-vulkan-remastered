@@ -440,6 +440,20 @@ std::optional<std::string> DeriveMC2TextureName(const aiScene* scene, const aiMa
 	return name;
 }
 
+// The texture name a material draws with: its base-colour image, else (no image) a synthetic solid-colour name for a
+// non-white glTF baseColorFactor, else nullopt (the stock "NULLTXM" white). See mech_texname::solidColourName.
+std::optional<std::string> MaterialTextureName(const aiScene* scene, const aiMaterial* mat) {
+	if (auto named = DeriveMC2TextureName(scene, mat))
+		return named;
+	aiColor4D c(1.0f, 1.0f, 1.0f, 1.0f);
+	if (mat->Get(AI_MATKEY_BASE_COLOR, c) != AI_SUCCESS)
+		mat->Get(AI_MATKEY_COLOR_DIFFUSE, c);
+	auto name = mech_texname::solidColourName(c.r, c.g, c.b, c.a);
+	if (name.empty())
+		return std::nullopt;
+	return name;
+}
+
 //-----------------------------------------------------------------------------
 // Build the multi-shape's TG_Texture[] from scene materials. One slot per
 // Assimp material (one-to-one mapping); per-material diffuse texture name is
@@ -451,7 +465,7 @@ std::optional<std::string> DeriveMC2TextureName(const aiScene* scene, const aiMa
 // (existing engine path); the GLB-embedded shadow node is M2.
 void BuildTextureList(const aiScene* scene, mc2::content::Asset& out) {
     for (unsigned i = 0; i < scene->mNumMaterials; ++i)
-        out.materials.push_back({DeriveMC2TextureName(scene, scene->mMaterials[i]).value_or("NULLTXM"), false});
+        out.materials.push_back({MaterialTextureName(scene, scene->mMaterials[i]).value_or("NULLTXM"), false});
 }
 
 //-----------------------------------------------------------------------------
@@ -2196,6 +2210,24 @@ static void CollectContentSockets(const aiNode* node, mc2::content::Asset& asset
     for (unsigned c = 0; c < node->mNumChildren; ++c) CollectContentSockets(node->mChildren[c], asset);
 }
 
+// A flagged empty node ({"extras": {"mc2_helper": true}}) opts a rigid mech glb into the stock-style node tree.
+static bool IsRigHelper(const aiNode* node) {
+	return node->mNumMeshes == 0 && node->mMetaData && node->mMetaData->HasKey("mc2_helper");
+}
+
+static bool HasRigHelperNodes(const aiNode* node) {
+	if (IsRigHelper(node)) return true;
+	for (unsigned c = 0; c < node->mNumChildren; ++c)
+		if (HasRigHelperNodes(node->mChildren[c])) return true;
+	return false;
+}
+
+// Parent-first list of the scene's mesh nodes and flagged helpers (the scene root itself is never listed).
+static void CollectRigNodes(const aiNode* node, const aiNode* root, std::vector<const aiNode*>& out) {
+	if (node != root && (node->mNumMeshes > 0 || IsRigHelper(node))) out.push_back(node);
+	for (unsigned c = 0; c < node->mNumChildren; ++c) CollectRigNodes(node->mChildren[c], root, out);
+}
+
 long ImportGeometryFromFile(mc2::czstring path, TG_TypeMultiShape* out, bool autoGround, bool authoredColors,
                             bool bakeNodeTransforms, bool positiveYUp) {
 	if (!path || !out) return -1;
@@ -2392,7 +2424,7 @@ long ImportGeometryFromFile(mc2::czstring path, TG_TypeMultiShape* out, bool aut
 			if (me->mNumVertices == 0 || me->mNumBones == 0 || skelMeshDropped(me->mName.C_Str())) continue;
 			const aiMaterial* mat = scene->mMaterials[me->mMaterialIndex];
 			aiString matName; mat->Get(AI_MATKEY_NAME, matName);
-			auto nm = DeriveMC2TextureName(scene, mat);
+			auto nm = MaterialTextureName(scene, mat);
 			if (!nm) continue;
 			if (isVariantMat(matName.C_Str())) { baseTex = *nm; gotVariant = true; break; }
 			texVerts[*nm] += me->mNumVertices;
@@ -2432,6 +2464,30 @@ long ImportGeometryFromFile(mc2::czstring path, TG_TypeMultiShape* out, bool aut
 		                             authoredColors, node, &world, axis);
 		if (r != 0) {
 			return r;
+		}
+	}
+	} else if (HasRigHelperNodes(scene->mRootNode)) {
+	// RIGGED RIGID MECH (mod-chassis-1): a glTF whose empty nodes carry extras {"mc2_helper": true} is a
+	// stock-style node tree. Every mesh node becomes a shape, every flagged empty node a helper (joint pivot,
+	// weapon/smoke/foot socket), in parent-first order and named as in the .tgl, so the host's .agl clips bind by name.
+	BuildTextureList(scene, asset);
+	std::vector<const aiNode*> rig;
+	CollectRigNodes(scene->mRootNode, scene->mRootNode, rig);
+	for (const aiNode* node : rig) {
+		const char* parentName = (node->mParent && node->mParent != scene->mRootNode && node->mParent->mName.length > 0)
+			? node->mParent->mName.C_Str() : "None";
+		if (node->mNumMeshes == 0) {
+			aiVector3D pos, scl; aiQuaternion rot;
+			node->mTransformation.Decompose(scl, rot, pos);
+			mc2::content::Node& helper = asset.nodes.emplace_back();
+			helper.name = node->mName.C_Str(); helper.parent = parentName; helper.helper = true;
+			helper.center = helper.relativeCenter = toMC2Pos(pos, axis);
+			continue;
+		}
+		for (unsigned k = 0; k < node->mNumMeshes; ++k) {
+			mc2::content::Node& shape = asset.nodes.emplace_back();
+			long r = ImportShapeFromMesh(scene, node->mMeshes[k], shape, nullptr, nullptr, authoredColors, node);
+			if (r != 0) return r;
 		}
 	}
 	} else {

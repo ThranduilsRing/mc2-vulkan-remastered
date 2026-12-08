@@ -16,6 +16,7 @@
 #include "vfs.h"
 #include "texture_probe_memo.h"
 #include "texture_assets.h"
+#include "mech_texname_derive.h"
 #ifndef BDACTOR_H
 #include <cmath>  // before any other include: which sqrt/pow overload a call binds must not depend on include order
 #include"bdactor.h"
@@ -55,6 +56,8 @@ uint32_t s_animStateToStateGesture = 0;
 static bool textureOrKtxSidecarExistsUncached(mc2::czstring tgaPath)
 {
 	ZoneScopedN("Bldg.TextureExistsProbe");
+	if (mech_texname::isSolidColourName(tgaPath))   // synthetic glTF baseColorFactor texture: no file
+		return true;
 	if (fileExists(tgaPath))
 		return true;
 	const bool ktxPrimary = (1 != 0);   // default mode 1
@@ -717,9 +720,15 @@ void BldgAppearance::setGesture (unsigned long gestureId)
 		// payload. Keep their static registration intact so pure render-static
 		// trees/rocks remain skippable, while real animated/service buildings
 		// still invalidate and wake normally.
-		if (!naturalStaticExempt) {
+		// A gesture with no animation data leaves the building drawing its static pose: the recipe stays valid and its baked shadow stays in the mask.
+		const bool gestureKeepsStatic = isStaticEligibleInState(static_cast<long>(gestureId));
+		if (!naturalStaticExempt && !gestureKeepsStatic) {
 			invalidateStaticRegistration();
 			++s_animStartInvalidated;
+		} else if (!naturalStaticExempt) {
+			// It keeps its recipe, so it never re-enters the bake path: queue its light row for the one rebake once mission lighting is final.
+			extern void mc2DeferStaticLightRebake(void* owner);
+			mc2DeferStaticLightRebake(this);
 		}
 	}
 	// Count all setGesture calls while already in a non-idle state.

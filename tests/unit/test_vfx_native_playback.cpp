@@ -601,3 +601,55 @@ TEST_CASE_FIXTURE(Platform, "fx_playback/controlled nested loops dead-slot reuse
     }
     std::printf("native playback controlled: 9 classes x 8 modes x 4 scenarios, including PertCloud and PointLight: identical\n");
 }
+
+// A mod adds a named effect (fxdef "cloneOf"): the copy takes the next id, nothing stock moves, bad entries change nothing.
+TEST_CASE("fx_clone/added effect takes the next id and no stock id moves") {
+    if (stock_fixture_missing()) return;
+    Platform platform;
+    std::ifstream file(stock_fixture_path, std::ios::binary);
+    REQUIRE(file.is_open());
+    std::vector<uint8_t> bytes{std::istreambuf_iterator<char>(file), {}};
+    Library library(bytes);
+    auto* lib = mc2::particles::SpecLibrary::Instance();
+    const unsigned stock = lib->Count();
+    REQUIRE(stock == 904);
+    std::vector<std::string> names;
+    for (unsigned i = 0; i < stock; ++i) {
+        REQUIRE(lib->At(i)->m_effectID == i);
+        const char* n = static_cast<const char*>(lib->At(i)->m_name);
+        names.push_back(n ? n : "");
+    }
+    auto* source = lib->Find("Fireball");
+    REQUIRE(source);
+
+    SUBCASE("add") {
+        auto* added = lib->CloneAs("Fireball", "Howto_New");
+        REQUIRE(added);
+        CHECK(added->m_effectID == stock);
+        CHECK(lib->Count() == stock + 1);
+        CHECK(lib->Find("howto_new") == added);                 // names are case-insensitive
+        CHECK(lib->At(stock) == added);
+        CHECK(added->GetClassID() == source->GetClassID());
+        CHECK(added->m_lifeSpan.m_value == source->m_lifeSpan.m_value);
+        CHECK(lib->Find("Fireball") == source);                 // the source is untouched
+        for (unsigned i = 0; i < stock; ++i) {
+            CAPTURE(i);
+            CHECK(lib->At(i)->m_effectID == i);
+            const char* n = static_cast<const char*>(lib->At(i)->m_name);
+            CHECK(names[i] == (n ? n : ""));
+        }
+        auto* chained = lib->CloneAs("Howto_New", "Howto_New2");     // a new effect may be cloned from a new effect
+        REQUIRE(chained);
+        CHECK(chained->m_effectID == stock + 1);
+    }
+    SUBCASE("bad entries change nothing") {
+        CHECK(lib->CloneAs("Fireball", "Fireball") == nullptr);          // name already taken
+        CHECK(lib->CloneAs("Fireball", "fIrEbAlL") == nullptr);          // ...in any case
+        CHECK(lib->CloneAs("No_Such_Effect", "Howto_New") == nullptr);   // source missing
+        CHECK(lib->CloneAs("Fireball", "") == nullptr);
+        CHECK(lib->CloneAs(nullptr, "Howto_New") == nullptr);
+        CHECK(lib->CloneAs("Fireball", nullptr) == nullptr);
+        CHECK(lib->Count() == stock);
+        CHECK(lib->Find("Howto_New") == nullptr);
+    }
+}

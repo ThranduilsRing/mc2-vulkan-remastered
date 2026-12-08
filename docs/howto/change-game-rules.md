@@ -1,4 +1,4 @@
-<!-- doc-status: current | mod-rules-1 2026-12-07 | status: partly verified (unit test; in-game run pending) -->
+<!-- doc-status: current | mod-pages-1 2026-12-08 | status: verified by doing (build ff9fab9be): mod rules applied in game, the smoke harness read `salvage=2 cbillMultiplier=150` from the [GAME_RULES] snapshot (proof G:/mc2-proofs/mod-pages-1/rules/smoke_console.log); the Game Rules dialog screenshot was not taken -->
 # How do I change the game rules?
 
 Goal: change how the game plays (heat, called shots, salvage, pay, AI, drop limit) with the Game Rules dialog, set the same choices in a file, ship them as the defaults of a mod, and check which rules a mission actually ran under.
@@ -83,13 +83,13 @@ The same file works for a direct start with the test harness (`--mission`): it p
 
 ## Check it worked
 
-Status: the loader and the precedence are checked by a unit test (`mc2_tests`, case "game rules: mod rules file layers stock < mod < explicit player keys"). The in-game run is still to be done; the steps are:
+Status: verified by doing (build cd819d319). The loader and the precedence are checked by a unit test (`mc2_tests`, case "game rules: mod rules file layers stock < mod < explicit player keys"), and the steps below were run on the 2070 through the harness (proof: `G:/mc2-proofs/mod-proofs-1/rules/`). Steps:
 
 1. Deploy the build to a scratch install and copy `docs/howto/examples/change-game-rules/` to `<install>/mods/howto-rules/`.
 2. Run a direct start with the harness: `py -3 scripts/run_smoke.py --mission mc2_01 --allow-nondefault-rules --exe <install>/mc2.exe` (the flag is needed because the rules are not the defaults).
-3. Expect in the log, once: `[MOD] rules: mod 'howto-rules' sets Salvage=2 CBillMultiplier=150`, then `[GAME_RULES] snapshot networked=false calledShots=1 pilotSkillWeight=100 salvage=2 cbillMultiplier=150`.
+3. Expect in the log (the first `[GAME_RULES] snapshot` line is the stock default, printed before the mods are applied; the second is what the mission runs under): `[MOD] rules: mod 'howto-rules' sets Salvage=2 CBillMultiplier=150`, then `[GAME_RULES] snapshot networked=false calledShots=1 pilotSkillWeight=100 salvage=2 cbillMultiplier=150`.
 4. Same run with `l GameRulesSalvage = 1` added to the install's `options.cfg`: the snapshot shows `salvage=1 cbillMultiplier=150`. Without the mod folder and without that line: the unchanged `salvage=1 cbillMultiplier=100` snapshot and no `[MOD] rules:` line.
-5. Screenshot: start a New Campaign from the menu (or open the mech bay Rules button in a bay run, `--via-menu --via-bay mc2_03`) and capture the Game Rules dialog showing Scarce salvage and 150 %. Not captured yet.
+5. Screenshot of the Game Rules dialog (New Campaign, or the mech bay Rules button in a bay run, `--via-menu --via-bay mc2_03`): not taken; the dialog was not driven. What was seen is the log lines only. The rules were not played through a mission, so the effect on salvage and pay is the snapshot values, not a measured payout.
 
 ## Common mistakes
 

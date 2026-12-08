@@ -1,0 +1,8 @@
+{
+  "id": "howto-plasma",
+  "name": "How-to example: plasma burst laser",
+  "type": "assets",
+  "version": "1.0.0",
+  "description": "Adds a new effect, Howto_Plasma_hit, and points the Burst Laser at it.",
+  "dependencies": ["howto-campaign"]
+}

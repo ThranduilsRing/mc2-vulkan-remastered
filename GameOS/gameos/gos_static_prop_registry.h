@@ -1,6 +1,7 @@
 #pragma once
 #include <cstdint>
 #include <optional>
+#include <string_view>
 #include <vector>
 #include "gos_static_prop_batcher.h"
 
@@ -14,7 +15,7 @@ namespace GpuStaticPropRegistry {
 void init();
 void destroy();
 void bakeForestOcclusion(float sunX, float sunY, float sunUp); // MC2-world surface->sun (x, y, elevation)
-void dumpVegReg(const char* stage); // [VEG_REG v1] registration dump (MC2_DIAG_TAGS=VEG_REG), log only
+void dumpVegReg(std::string_view stage); // [VEG_REG v1] registration dump (MC2_DIAG_TAGS=VEG_REG), log only
 
 // Returns true iff MC2_STATIC_PROP_MISSION_LOAD_REG=1 was set at startup.
 // Gates the mission-load bulk registration walk in GameObjectManager.

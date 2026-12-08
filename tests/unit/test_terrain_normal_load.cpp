@@ -132,3 +132,23 @@ TEST_CASE("TerrainNormalLoad/beach sand is an optional eighth layer stacked on t
     REQUIRE(run(true, true, false, out, accepted));    // the array rejects eight: seven layers
     CHECK(accepted == std::vector<size_t>{8, 7});
 }
+
+TEST_CASE("TerrainNormalLoad/a wrong-size layer is named with the numbers a modder must fix") {
+    struct Img { int width, height; unsigned vkFormat; int mipCount; };
+    const std::array<Img, 3> good{{{2048, 2048, 37, 12}, {2048, 2048, 37, 12}, {2048, 2048, 37, 12}}};
+    CHECK(!mc2::terrain::firstLayerMismatch(std::span<const Img>(good)));
+    auto bad = good;
+    bad[2] = {1024, 1024, 37, 11};
+    const auto size = mc2::terrain::firstLayerMismatch(std::span<const Img>(bad));
+    REQUIRE(size);
+    CHECK(size->index == 2);
+    CHECK(size->text.find("1024x1024") != std::string::npos);
+    CHECK(size->text.find("layer 0 is 2048x2048") != std::string::npos);
+    bad[2] = {2048, 2048, 37, 5};   // right size, truncated mip chain
+    const auto mips = mc2::terrain::firstLayerMismatch(std::span<const Img>(bad));
+    REQUIRE(mips);
+    CHECK(mips->text.find("needs 12 mips") != std::string::npos);
+    bad[2] = {2048, 2048, 145, 12}; // another format than layer 0
+    CHECK(mc2::terrain::firstLayerMismatch(std::span<const Img>(bad)));
+    CHECK(!mc2::terrain::firstLayerMismatch(std::span<const Img>{}));
+}

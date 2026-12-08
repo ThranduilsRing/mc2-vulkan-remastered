@@ -279,7 +279,10 @@ void __stdcall gosAudio_CreateResource( HGOSAUDIO* hgosaudio, enum gosAudio_Reso
         if (g_sound_engine->musicPaths.contains(file_name)) {
             std::unique_ptr<MusicStream> stream;
             { ZoneScopedN("Audio.Stream.LoadFile.MusicOpen"); stream = MusicStream::open(file_name, dst_freq, dst_channels, g_sound_engine->isFloat()); }
-            if (!stream) { *hgosaudio = nullptr; return; }
+            if (!stream) {
+                MC2_LOG(Audio, Warn, "[MOD] streamed audio '{}' could not be opened or is not a readable wave; it is not played", file_name);
+                *hgosaudio = nullptr; return;
+            }
             // A silent carrier lets SDL keep per-channel volume, pause and pan.
             auto silence = std::make_shared<uint8_t[]>(4096);
             auto* audio = gosAudio::makeAudio(dst_fmt, dst_channels, dst_freq, std::move(silence), 4096);

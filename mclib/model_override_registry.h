@@ -13,6 +13,7 @@
 #include "mc2_czstring.h"
 #include <cstdint>
 #include <filesystem>
+#include <memory>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -35,10 +36,15 @@ struct ModelOverrideMaterial {
     float metallic = 0.0f;
 };
 
+struct ModelOverrideRecord;
+
 struct ModelOverrideLod {
     int         lod = 0;          // LOD index (>=1; LOD0 is the chain's own source)
     std::string sourceRelPath;    // .glb/.gltf relative to the manifest dir (validated safe)
     float       distance = 0.0f;  // activation distance; 0 = unset
+    // Optional own "materials" (same schema as the record's). A far card or any LOD whose material slots differ
+    // from LOD0's needs its own; absent = the record's materials apply (the stock behaviour).
+    std::shared_ptr<const ModelOverrideRecord> material;
 };
 
 // One state's geometry: LOD0 source plus ascending lower LODs. Empty source = absent.
@@ -63,6 +69,9 @@ struct ModelOverrideRecord {
     std::string sourceRelPath;    // pristine intact LOD0 (.glb/.gltf, manifest-relative)
     std::string manifestDir;      // directory from which this record's paths resolve
     float       scale = 1.0f;     // must be exactly 1.0
+    // "upAxis":"y" -- the glTF is authored Y-up (Blender, tree maker) and is read as is. Absent = the engine's legacy
+    // override convention (x and y negated). Tree-maker output is detected from the file and needs no field.
+    bool        upAxisY = false;
     bool        sourcePresent = true;   // the install's own tree models: false when the GLB is not installed (the release ships none), so the stock tree draws
     std::vector<ModelOverrideLod> lods;        // pristine intact LOD1.. (ascending)
     ModelOverrideChain destroyed;              // pristine destroyed chain (optional)
@@ -133,3 +142,15 @@ std::vector<std::string> modelOverrideMountOrder(std::string_view activeMod, std
 // data/model_overrides/models.json (one winner would shadow the others). A kit mounted as an
 // explicit dependency still merges when bundled art is off.
 std::vector<std::string> modelOverrideProviderDirs(const std::vector<std::string>& mountOrder);
+
+// True when the .glb was written by the tree maker (its root node is "TreeMakerUnits"). Reads only the JSON chunk.
+bool glbIsTreeMakerOutput(std::string_view glbPath);
+
+// Whether a record's model is read as authored Y-up: the record says "upAxis":"y", or a mod ships tree-maker
+// output (found from the file, so the modder patches nothing). Stock records (not under mods/) keep the legacy
+// convention byte for byte.
+bool modelOverrideReadsYUp(const ModelOverrideRecord& rec, std::string_view glbPath);
+
+// Where a mod model's textures are looked for before the legacy data/tgl/128: the model's own folder, then the
+// record's model_overrides folder. Each is a VFS-style path; the caller probes <dir>/<name>.
+std::vector<std::string> modelOverrideTextureDirs(const ModelOverrideRecord& rec, std::string_view sourceRelPath);

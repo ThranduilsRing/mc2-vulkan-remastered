@@ -320,10 +320,13 @@ extern "C" int mc2_color_prop_island_get_frame_feed(Mc2ColorPropFeed* out) {
                 inst[tier] += vec.size(); tris[tier] += vec.size() * static_cast<uint64_t>(s_types[tid].source->GetNumTypeTriangles());
             };
             for (const auto& [tid, vec] : s_lodOut) countTier(tid, vec);
+            uint64_t blendInst = 0;   // instances in the +-8% dither band (submitted at two LODs)
             for (const auto& [tid, tier] : persistentTiers) {
                 countTier(tid, *tier.exact);
                 countTier(tid, *tier.blend);
+                blendInst += tier.blend->size();
             }
+            if (mc2_diag::tagRequested("TREE_LOD_STATS")) mc2::fmt::print_err("[TREE_LOD_BAND v1] frame={} blend_inst={}\n", mainView.frame, mc2::fmt::as_u64(blendInst));
             mc2::fmt::print_err("[TREE_LOD_STATS] frame={} lodActive={} d={} rowY={} viewport={}x{} inst={} {} {} {} {} tris={} {} {} {} {}\n", mainView.frame, lodActive, maxTreeD, rowY, mainView.viewport[2], mainView.viewport[3], mc2::fmt::as_u64(inst[0]), mc2::fmt::as_u64(inst[1]), mc2::fmt::as_u64(inst[2]), mc2::fmt::as_u64(inst[3]), mc2::fmt::as_u64(inst[4]),
                 mc2::fmt::as_u64(tris[0]), mc2::fmt::as_u64(tris[1]), mc2::fmt::as_u64(tris[2]), mc2::fmt::as_u64(tris[3]), mc2::fmt::as_u64(tris[4]));
         }
