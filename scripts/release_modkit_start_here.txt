@@ -1,0 +1,22 @@
+MODKIT: everything the how-to pages need that is not part of the game itself
+============================================================================
+
+Open docs/howto/README.md first (a plain text editor is fine). It starts with "Before you start".
+
+This folder mirrors the project's source layout, so the paths the pages print work as written:
+  docs/howto/                  the how-to pages and their example scripts (docs/howto/examples/)
+  tools/mc2mod/mc2mod.py       pack, verify and install a mod as one .mc2mod file
+  tools/fxlint/fxlint.py       check an effect definition file
+  tools/mech_import/           mech import helpers (Blender needed for some)
+  tools/blender_pipeline/tree_maker/   the tree maker (Blender 5.1 needed)
+
+Open a Command Prompt IN THIS FOLDER and run the page's commands from here, for example:
+  py -3 docs/howto/examples/replace-a-texture/make_texture.py ...
+Where a page says <game> or mods/... it means your installed game folder (the one with mc2.exe), not this one.
+
+You need Python 3.14 or newer (py -3 --version). The pages say when Pillow, NumPy or Blender are also needed.
+Example finished mods (to copy from) are in ..\examples\mods next to this folder.
+
+Not included here: the game's source code and the developer test harness (scripts/run_smoke.py). Pages that mention
+them say so and give another way to check. The full source is at
+https://github.com/ThranduilsRing/mc2-vulkan-remastered

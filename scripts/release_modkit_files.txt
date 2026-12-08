@@ -1,0 +1,19 @@
+# Files and directories the base zip stages under modkit/ so a zip-only player can follow every how-to in docs/howto.
+# The tree mirrors the repository layout (docs/, tools/, scripts/), so the paths the pages print work when you run
+# them from the modkit folder. scripts/build_release.sh archives exactly these paths from git HEAD (tracked files only:
+# no build output, backups or thumbs.db); scripts/tests/test_release_modkit.py proves the list is import-closed and clean.
+docs/howto
+tools/mc2mod
+tools/mod_install/management.py
+tools/mod_install/resolver.py
+tools/fxlint
+tools/mech_import
+tools/blender_pipeline/tree_maker
+tools/blender_pipeline/blender_runner.py
+tools/tree_glb.py
+tools/content_pipeline/__init__.py
+tools/content_pipeline/cache.py
+tools/content_pipeline/provenance.py
+tools/content_pipeline/texcook.py
+tools/validate_mod_package.py
+scripts/console_child.py

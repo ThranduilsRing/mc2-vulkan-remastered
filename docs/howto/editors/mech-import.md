@@ -8,7 +8,7 @@ For the full steps to add a mech to the game, follow [add-a-mech.md](../add-a-me
 
 ## You need
 
-- A source checkout of the project. `tools/mech_import` is not in the release zip.
+- The `modkit` folder of the release (or a source checkout). `tools/mech_import` is in both.
 - Python 3 with NumPy.
 - Your own mech model. If it is an FBX, convert it to a skinned GLB first with FBX2glTF (`FBX2glTF -i model.fbx -o model -b`).
 

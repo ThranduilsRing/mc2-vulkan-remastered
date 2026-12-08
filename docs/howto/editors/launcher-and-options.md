@@ -64,7 +64,7 @@ Keys a modder will use most:
 | `VSync` | 0 to 2 | Sync mode |
 | `FrameRateLimit` | 0 to 6 | Frame cap steps |
 | `UiScale`, `CursorSize` | 0 to 3 | Interface and cursor size |
-| `UpdatedTrees` | boolean | Use the new tree models |
+| `UpdatedTrees` | boolean | Shown in game as **Trees**: Classic (false) or Remastered (true) |
 
 Values outside the range are rejected or clamped. The same graphics settings are in game under the Graphics Options panel (Ctrl+Shift+G, see [debug-tools.md](debug-tools.md)).
 

@@ -7,7 +7,7 @@ Worked example: the hangar texture mod from [replace-a-texture.md](replace-a-tex
 ## You need
 
 - The released game, installed.
-- To share as one file: `tools/mc2mod/mc2mod.py` from the source repository, and Python 3. A zip of the mod folder also works for people who unpack it by hand.
+- To share as one file: `tools/mc2mod/mc2mod.py` from the `modkit` folder (see "Before you start" in the [index](README.md)), and Python 3. A zip of the mod folder also works for people who unpack it by hand.
 
 ## Folder layout
 
@@ -58,7 +58,7 @@ Activating `howto-pack` also mounts `howto-hangar-texture` underneath it.
 
 ## Switch it on
 
-- In the game menu: put the folder in `mods/`, start the game and pick the mod. Campaign mods are under **New Campaign**. Add-ons are in the mod rows of the game rules dialog. The menu route was not driven for this page.
+- In the game menu: put the folder in `mods/` and start the game. Campaign mods (`"type": "campaign"`) are under **New Campaign**. Add-ons: **New Campaign**, pick a campaign, then in the **Game Rules** screen click the mod's row in the **MODS** column (right side) and press **LAUNCH**. The row shows the mod's `name` from `mod.json`; a mod with no valid `mod.json`, a folder starting with `sample_`, `"hidden": true`, or `"type": "textures"` is not listed. This route is from reading the code; it was not driven for this page. See "Before you start" in the [index](README.md).
 - By environment variable, before starting the game:
 
   ```
@@ -115,4 +115,4 @@ The right-most name wins. The `...` stands for other mods that were mounted in t
 
 - No line-by-line merge. Files shadow whole, except `models.json`.
 - The mod menu route and `MC2_MOD_DEPS` were not driven for this page. The `dependencies` field in `mod.json` was.
-- `mc2mod.py` is in the source repository. The released game does not include it.
+- `mc2mod.py` is in the `modkit` folder (`modkit/tools/mc2mod/`), not in the game folder itself.
