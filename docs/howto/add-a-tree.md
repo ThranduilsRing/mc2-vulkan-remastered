@@ -16,7 +16,7 @@ Worked example: an orange autumn oak that replaces the palm trees of mission 1.
 - Every tree in a map has a species name, such as `palm1`, `palms`, `pine1`, `tc1_1`. The map stores the name. The mesh and textures come from the species.
 - Where trees stand is stored in the mission's `.pak` file. Only the Mission Editor writes it.
 - A mod can give a species a new mesh. The map does not change. Every tree of that species in every map changes.
-- The game's own updated trees are used only when the graphics option **Updated Trees** is on (Options, Graphics; applies on mission load). A tree record in a mod applies in both modes.
+- The game's own updated trees are used only when the graphics option **Trees** is set to **Remastered** (Graphics Options, Display section; applies on mission load; stored as `UpdatedTrees` in `options.cfg`). A tree record in a mod applies in both modes.
 
 ## A. Place an existing species in a map
 
@@ -114,4 +114,4 @@ Engine behaviour worth knowing: no GLB patch (a mod's tree-maker output is detec
 - Replacing the species changes every tree of that name in every map. You cannot make one tree different from its neighbours with this route.
 - You cannot add a species that no map uses yet and place it from a mod folder alone. Placing needs the Mission Editor and a saved mission `.pak`. Placing a new tree this way was not verified.
 - Needs Blender 5.1 and the tree maker from the source repository. The released game does not include them.
-- The Updated Trees option is a whole-pack choice. The game's own updated trees are a separate pack in `data/tree_maker`. A mod can replace that pack's files, but only whole files at a time. A mod's own tree record wins over the pack's record.
+- The Remastered option is a whole-pack choice. The game's own updated trees are a separate pack in `data/tree_maker`. A mod can replace that pack's files, but only whole files at a time. A mod's own tree record wins over the pack's record.
