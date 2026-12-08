@@ -436,5 +436,9 @@
   "tools/video_upscale/text_sheets.py": "Manual RELEASE-04.2 HD movie upscale tooling: run by hand on the rented GPU upscale host (see the tools/video_upscale script headers); nothing in the repo calls it.",
   "tools/video_upscale/vu_batch.py": "Manual RELEASE-04.2 HD movie upscale tooling: run by hand on the rented GPU upscale host (see the tools/video_upscale script headers); nothing in the repo calls it.",
   "tools/video_upscale/vu_run.sh": "Manual RELEASE-04.2 HD movie upscale tooling: run by hand on the rented GPU upscale host (see the tools/video_upscale script headers); nothing in the repo calls it.",
-  "tools/video_upscale/wait_done.sh": "Manual RELEASE-04.2 HD movie upscale tooling: run by hand on the rented GPU upscale host (see the tools/video_upscale script headers); nothing in the repo calls it."
+  "tools/video_upscale/wait_done.sh": "Manual RELEASE-04.2 HD movie upscale tooling: run by hand on the rented GPU upscale host (see the tools/video_upscale script headers); nothing in the repo calls it.",
+  "tools/menu_planet/build_loop.py": "Operator-run provenance of the menu planet loop (usage in its header); no repo caller by design.",
+  "tools/menu_planet/cook_loop.py": "Operator-run provenance of the menu planet loop (usage in its header); no repo caller by design.",
+  "tools/menu_planet/cook_tail.py": "Operator-run provenance of the menu planet loop (usage in its header); no repo caller by design.",
+  "tools/menu_planet/sheet.py": "Operator-run provenance of the menu planet loop (usage in its header); no repo caller by design."
 }
