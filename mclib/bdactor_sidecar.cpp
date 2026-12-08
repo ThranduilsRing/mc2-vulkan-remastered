@@ -171,7 +171,8 @@ void loadBuildingImportSourceWithSidecarAxis(TG_TypeMultiShape* shape, mc2::czst
 // gosTextureHandle=0xFFFFFFFF. The batcher then sees W<=0 and falls back to a
 // borrowed (wrong) layer. Resolve them here, on the type render multishape,
 // immediately after a successful override import — mirrors the stock loaders.
-void LoadOverrideRenderShapeTextures(TG_TypeMultiShape* rs, std::string_view cookedRoot)
+static void loadOverrideRenderShapeTextures(TG_TypeMultiShape* rs, std::string_view cookedRoot,
+                                            const std::vector<std::string>& nearDirs, std::string_view modelPath)
 {
 	if (!rs || !mc2::textures::ready())
 		return;
@@ -192,14 +193,32 @@ void LoadOverrideRenderShapeTextures(TG_TypeMultiShape* rs, std::string_view coo
 		FullPathFileName textureName;
 		textureName.init(texturePath, txmName, "");
 
-		if (textureOrKtxSidecarExists(textureName))
+		// A mod's own folders come first; the legacy tgl folder is the last resort.
+		bool beside = false;
+		std::string searched;
+		for (const auto& dir : nearDirs)
+		{
+			char candidate[1024];
+			mc2::fmt::to_buf(candidate, "{}" PATH_SEPARATOR "", mc2::fmt::safe(dir.c_str()));
+			FullPathFileName besideName;
+			besideName.init(candidate, txmName, "");
+			searched += (searched.empty() ? "" : ", ") + dir;
+			if (textureOrKtxSidecarExists(besideName))
+			{
+				textureName.init(candidate, txmName, "");
+				beside = true;
+				break;
+			}
+		}
+
+		if (beside || textureOrKtxSidecarExists(textureName))
 		{
 			// "a_"-prefixed names are the engine's alpha-channel convention.
 			const bool alpha = (S_strnicmp(txmName, "a_", 2) == 0);
 			DWORD gosTextureHandle = mc2::textures::load(
 				textureName,
 				alpha ? gos_Texture_Alpha : gos_Texture_Solid,
-				cookedRoot.empty() ? gosHint_DisableMipmap | gosHint_DontShrink : gosHint_DontShrink);
+				cookedRoot.empty() && !beside ? gosHint_DisableMipmap | gosHint_DontShrink : gosHint_DontShrink);
 			gosASSERT(gosTextureHandle != 0xffffffff);
 			rs->SetTextureHandle(i, gosTextureHandle);
 			rs->SetTextureAlpha(i, alpha);
@@ -212,13 +231,32 @@ void LoadOverrideRenderShapeTextures(TG_TypeMultiShape* rs, std::string_view coo
 		else
 		{
 			rs->SetTextureHandle(i, 0xffffffff);
-			if (mc2::gate::get<"MC2_MODOVERRIDE_TRACE">())
+			if (!modelPath.empty())
+			{
+				// A mod model with a missing texture draws wrong; say which file to add and where, every time.
+				if (!searched.empty()) searched += ", ";
+				searched += std::string(static_cast<const char*>(textureName));
+				mc2::fmt::print_err("[MODOVERRIDE_TEX] ERROR model '{}' texture '{}' (or its .ktx2) not found; searched: {}\n",
+					mc2::fmt::safe(std::string(modelPath).c_str()), mc2::fmt::safe(txmName), mc2::fmt::safe(searched.c_str()));
+				fflush(stderr);
+			}
+			else if (mc2::gate::get<"MC2_MODOVERRIDE_TRACE">())
 			{
 				mc2::fmt::print_err("[MODOVERRIDE_TEX] slot={:d} name='{}' NOT FOUND (path={})\n", mc2::fmt::as_i32(i), mc2::fmt::safe(txmName), mc2::fmt::safe(static_cast<const char*>(textureName)));
 				fflush(stderr);
 			}
 		}
 	}
+}
+
+void LoadOverrideRenderShapeTextures(TG_TypeMultiShape* rs, std::string_view cookedRoot)
+{
+	loadOverrideRenderShapeTextures(rs, cookedRoot, {}, {});
+}
+
+void LoadOverrideRenderShapeTexturesFrom(TG_TypeMultiShape* rs, const std::vector<std::string>& nearDirs, std::string_view modelPath)
+{
+	loadOverrideRenderShapeTextures(rs, {}, nearDirs, modelPath);
 }
 
 // EDITOR-STATIC-TEXTURE-PREWARM-1: public seam over LoadOverrideRenderShapeTextures.

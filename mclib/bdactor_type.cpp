@@ -83,6 +83,7 @@ static void discardBldgRenderOverrides(BldgAppearanceType& type)
 	for (auto& lod : type.bldgRenderLods) lod.reset();
 	type.bldgDmgRenderShape.reset();
 	type.propMaterialSource = nullptr;
+	for (auto& m : type.lodMaterialSource) m = nullptr;
 }
 
 // Imports one manifest-relative override GLB into shape and resolves its textures; false (logged)
@@ -100,10 +101,15 @@ static bool importOverrideRenderShape(const ModelOverrideRecord& ov, std::string
 		const std::string_view root = ov.manifestDir;
 		const bool treeMaker = root == "data/tree_maker";
 		const long r = ImportGeometryFromFile(overridePath, shape, /*autoGround=*/false, !ov.materials.empty(),
-		                                      /*bakeNodeTransforms=*/true, /*positiveYUp=*/treeMaker);
+		                                      /*bakeNodeTransforms=*/true, /*positiveYUp=*/treeMaker || modelOverrideReadsYUp(ov, overridePath));   // tree-maker output and "upAxis":"y" records are read as authored; the legacy x/y negation stays for the rest
 		if (r == 0 && shape->GetNumShapes() > 0)
 		{
-			LoadOverrideRenderShapeTextures(shape, treeMaker ? root : std::string_view{});
+			if (treeMaker)
+				LoadOverrideRenderShapeTextures(shape, root);
+			else if (root.starts_with("mods/"))   // a mod's textures may sit beside its model, and a missing one is logged loudly
+				LoadOverrideRenderShapeTexturesFrom(shape, modelOverrideTextureDirs(ov, relPath), overridePath);
+			else   // the install's own records keep data/tgl/128 only
+				LoadOverrideRenderShapeTextures(shape);
 			return true;
 		}
 		mc2::fmt::print_err("[MODOVERRIDE] staticProp '{}' {}: import failed ({}), using stock render\n",
@@ -478,6 +484,7 @@ void BldgAppearanceType::init (mc2::czstring fileName)
 					if (importOverrideRenderShape(*ov, lod.sourceRelPath, bldgBaseName, "LOD", shape.get()))
 					{
 						bldgRenderLods[lod.lod] = std::move(shape);
+						lodMaterialSource[lod.lod] = lod.material.get();
 						// A tree chain is switched by the batcher alone: a per-actor swap at the stock distance would re-register every tree.
 						if (treeRecord && lod.lod < MAX_LODS) lodDistance[lod.lod] = 0.0f;
 						else if (lod.lod < MAX_LODS && lodDistance[lod.lod] <= 0) lodDistance[lod.lod] = lod.distance;
@@ -619,7 +626,7 @@ void BldgAppearanceType::registerRenderShapes (void)
 	const int lodSlots = treeRecord ? MAX_TREE_RENDER_LODS : MAX_LODS;
 	for (int i = 0; i < lodSlots; ++i)
 		GpuStaticPropBatcher::instance().registerMultiShape(getBldgRenderShape(i), isOverride,
-			isOverride ? propMaterialSource : nullptr, treeRecord, stockAlphaLighting && !treeRecord);
+			isOverride ? lodMaterial(i) : nullptr, treeRecord, stockAlphaLighting && !treeRecord);
 	if (isOverride) {
 		// Authored LODs: the batcher picks one per instance per frame by camera distance (stock shapes have none).
 		TG_TypeMultiShape* lodShapes[MAX_TREE_RENDER_LODS]{};
@@ -881,6 +888,7 @@ void TreeAppearanceType::init (mc2::czstring fileName)
                     auto shape = import(lod.sourceRelPath, "lod");
                     if (shape) {
                         treeRenderShape[lod.lod] = std::move(shape);
+                        lodMaterialSource[lod.lod] = lod.material.get();
                         renderLodDistance[lod.lod] = lod.distance;
                         treeRenderShapeLodCount = std::max(treeRenderShapeLodCount, static_cast<long>(lod.lod + 1));
                     }
@@ -965,7 +973,7 @@ void TreeAppearanceType::registerRenderShapes()
     const bool overridden = treeRenderShapeLodCount > 0;
     const long count = overridden ? treeRenderShapeLodCount : MAX_LODS;
     for (long lod = 0; lod < count; ++lod) {
-        GpuStaticPropBatcher::instance().registerMultiShape(getTreeRenderShape(lod), overridden, overridden ? propMaterialSource : nullptr, true);
+        GpuStaticPropBatcher::instance().registerMultiShape(getTreeRenderShape(lod), overridden, overridden ? lodMaterial(lod) : nullptr, true);
     }
     if (overridden && treeRenderShapeLodCount > 1) {
         // The batcher re-types each instance to the LOD its main-camera distance selects; instances stay registered as LOD0.

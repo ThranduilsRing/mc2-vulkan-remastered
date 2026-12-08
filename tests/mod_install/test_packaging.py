@@ -201,3 +201,24 @@ def test_conflicts_l1_and_log(tmp_path, monkeypatch):
     lines = conflict_lines(tmp_path, "active", ["second"])
     assert "INFO identical data/art/shared.txt" in lines
     assert "[mod-dup] data/art/shared.txt  winner=[first]  loser=[second]" in lines
+
+
+def ktx2_bytes(width, height, levels, vk=37):
+    import struct
+    return b"\xabKTX 20\xbb\r\n\x1a\n" + struct.pack("<9I", vk, 1, width, height, 0, 0, 1, levels, 0) + bytes(80)
+
+
+def test_check_reports_wrong_size_terrain_layer(tmp_path, capsys):
+    """A detail layer the game rejects is an ERROR line naming the file, size and mips, and check exits 1."""
+    layers = tmp_path / "mods/m/data/terrain_layers"
+    layers.mkdir(parents=True)
+    (tmp_path / "mods/m/mod.json").write_text(json.dumps(dict(id="m")))
+    (layers / "beach_sand_normal.ktx2").write_bytes(ktx2_bytes(1024, 1024, 11))
+    (layers / "forest_floor_normal.ktx2").write_bytes(ktx2_bytes(2048, 2048, 12))
+    lines = conflict_lines(tmp_path, "m")
+    assert lines == ["ERROR terrain detail layer [m] data/terrain_layers/beach_sand_normal.ktx2 is 1024x1024, needs 2048x2048; "
+                     "has 11 mips, needs 12: the game will not use it"]
+    assert main(["check", "--deploy", str(tmp_path), "--active", "m"]) == 1
+    (layers / "beach_sand_normal.ktx2").write_bytes(ktx2_bytes(2048, 2048, 12))
+    assert conflict_lines(tmp_path, "m") == []
+    assert main(["check", "--deploy", str(tmp_path), "--active", "m"]) == 0
