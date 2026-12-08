@@ -211,6 +211,14 @@ def main():
         doc, binblob, nnodes, nmeshes = gen.build(work_tgl, lod)
         gen.write_glb(tgl / f"{name}.glb", doc, binblob)
         print(f"wrote data/tgl/{name}.glb ({nnodes} nodes, {nmeshes} meshes)")
+    # The mech draw path reads colour from a texture only (baseColorFactor is ignored): a solid orange
+    # 8x8 TGA under data/tgl/128/, named after the glb's texture (gen.TEXTURE_NAME).
+    tex = tgl / "128"
+    tex.mkdir(parents=True, exist_ok=True)
+    px = bytes((45, 120, 204, 255)) * 64  # B, G, R, A
+    (tex / f"{gen.TEXTURE_NAME}.tga").write_bytes(
+        bytes((0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 8, 0, 8, 0, 32, 0x28)) + px)
+    print(f"wrote data/tgl/128/{gen.TEXTURE_NAME}.tga")
     (tgl / f"{STEM}.ini").write_bytes(make_ini(files[f"data/tgl/{host}.ini"].decode("latin-1"), host).encode("latin-1"))
 
     (out / "data" / "objects").mkdir(parents=True, exist_ok=True)
