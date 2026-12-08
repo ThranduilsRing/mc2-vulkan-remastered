@@ -13,6 +13,8 @@
 #include <stdexcept>
 #include <mutex>
 #include <random>
+#include <set>
+#include <string>
 #include <thread>
 #include <utility>
 
@@ -103,7 +105,15 @@ void violation(std::string_view kind, std::string_view site, bool hard = false) 
     const bool abortNow = hard || mc2::gate::get<"MC2_SIM_OVERLAP_AUDIT">();
     std::snprintf(g_lastSite, sizeof g_lastSite, "%.*s %.*s", static_cast<int>(kind.size()), kind.data(),
         static_cast<int>(site.size()), site.data());
-    if (n <= 20 || abortNow) {
+    // First hit of each distinct site prints (a read-set list), capped; repeats of a printed site stay silent.
+    bool firstOfSite = false;
+    {
+        static std::mutex m;
+        static std::set<std::string> seen;
+        std::lock_guard<std::mutex> lk(m);
+        if (seen.size() < 400) firstOfSite = seen.emplace(std::string(kind) + " " + std::string(site)).second;
+    }
+    if (firstOfSite || n <= 20 || abortNow) {
         std::fprintf(stderr, "[SIM_OVERLAP v1] VIOLATION %.*s site=%.*s count=%u%s\n",
             static_cast<int>(kind.size()), kind.data(), static_cast<int>(site.size()), site.data(), n, abortNow ? " abort=1" : "");
         std::fflush(stderr);   // smoke/video_decode grep this line: it must be out before the bundle ends the process
@@ -257,6 +267,8 @@ void setSimulationFrame(uint32_t frame) { t_simFrame = frame; }
 
 void assertSimQuiescent(std::string_view site) {
     if (g_inFlight.load(std::memory_order_acquire) && !t_onSimWorker) violation("render-read-while-tick-in-flight", site);
+    // The fence (audit >= 2) holds from the kick to the join even after the tick finished, so a site is flagged every frame, not by luck.
+    else if (t_role == static_cast<int>(Owner::Main) && g_renderFence.load(std::memory_order_relaxed)) violation("main-read-live-sim-inside-render-fence", site);
 }
 
 } // namespace mc2::overlap

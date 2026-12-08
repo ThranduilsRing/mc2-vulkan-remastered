@@ -1,4 +1,5 @@
 #include "Platform/Clock.hpp"
+#include "sim_overlap.h"
 // Terrain: Terrain::render, draw-command flush and the water render paths.
 // Declared in the class headers; shared names in terrain_internal.h.
 #include "terrain_internal.h"
@@ -8,6 +9,7 @@
 //---------------------------------------------------------------------------
 void Terrain::render (void)
 {
+	mc2::overlap::assertSimQuiescent("draw:Terrain::render");   // [SIM-OFFPATH-2 audit] live read inside draw_screen
 	//-----------------------------------
 	// render the cloud layer
 	//-----------------------------------
