@@ -13,6 +13,21 @@ _PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
 _STILL_ACTIVE = 259
 ENGINE_IMAGES = frozenset({"mc2.exe", "mc2-asan.exe", "mc2", "editrel.exe", "mission editor.exe"})
 
+#: Where agents run their own games from (slot scratch, slot worktrees, lane installs). An engine whose image lives here is a LANE's
+#: process, never the owner's: classifying a hung lane editor as the owner's game blocked every lane game for an hour (2026-12-08).
+LANE_ROOTS = ("g:/mc2-tmp/", "e:/mc2-tmp/", "a:/games/mc2-slot", "g:/mc2-installs/")
+#: The owner's own installs sit under a lane root; they stay the owner's.
+OWNER_INSTALL_PREFIXES = ("g:/mc2-installs/owner-test-",)
+
+
+def is_lane_image(path: Optional[str]) -> bool:
+    """True when `path` (an engine image path, any case or slash style) is under a lane root and not an owner install."""
+    if not path:
+        return False
+    norm = str(path).replace("\\", "/").casefold()
+    return norm.startswith(LANE_ROOTS) and not norm.startswith(OWNER_INSTALL_PREFIXES)
+
+
 def _open(pid: int):
     import ctypes
     return ctypes.windll.kernel32.OpenProcess(_PROCESS_QUERY_LIMITED_INFORMATION, 0, int(pid))
