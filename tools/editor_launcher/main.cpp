@@ -6,6 +6,7 @@
 #include <windows.h>
 #include <string>
 #include "build_fingerprint.h"
+#include "Gates/gate_name.h"
 
 // scripts/check_release_editor.py looks for these two literals in the exe bytes: the build fingerprint (same commit as mc2.exe) and the
 // marker that tells this launcher apart from the legacy standalone editor binary.
@@ -14,7 +15,7 @@ static const char kLauncherMarker[] = "MC2EDITORLAUNCHER1";
 // The harness (scripts/smoke_lib/exe_guard.py) refuses to start an exe that does not carry this gate name, because only such an exe
 // can be kept off the owner's screen. The launcher has no window of its own: it hands the setting to the game through the environment
 // it inherits and gives the game the show state it was started with, so a hidden or minimized launch stays hidden or minimized.
-static const char kOffscreenGate[] = "MC2_WINDOW_OFFSCREEN";
+static const char* const kOffscreenGate = mc2::gate::name<"MC2_WINDOW_OFFSCREEN">();
 static const char* volatile g_keep[] = {kBuildFingerprint, kLauncherMarker, kOffscreenGate};   // volatile: the optimizer may not drop the literals
 
 int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
