@@ -108,7 +108,7 @@ struct RenderOptions {
     // Scene resolution relative to the output (0.5..1), upscaled spatially with a native-resolution HUD. 1 = native; the Low preset renders below
     // native so an integrated GPU keeps its frame rate. Applies after a restart.
     float renderScale = 1.0f;   // macOS default scale stays 1.0 until the owner decides
-    bool beamLighting = true;    // night: laser beams and impacts light the ground and nearby mechs (brighter, denser, longer reach); off = the earlier faint beam light
+    bool beamLighting = true;    // laser beams and impacts light the ground and nearby mechs, continuous along the beam by day and night (night: brighter, longer reach); off = the earlier sparse faint beam light
     bool proceduralBeams = true; // laser beams drawn as resolution-independent profiles in the VFX pass; off = the classic sprite ribbon
     // Terrain cost ladder (engine tuning, not a player row): which per-pixel detail the terrain fragment shader pays for. Bit 1 macro-slope
     // relief lighting, 2 detail normals + turf albedo, 4 cliff parallax, 8 concrete + cliff-rock detail, 16 full light-grid walk, 32 ground AO.
