@@ -8,6 +8,7 @@ Worked example: an orange autumn oak that replaces the palm trees of mission 1.
 
 - The released game, installed.
 - For job B only: Blender 5.1 (blender.org), Python 3.14 or newer with NumPy and Pillow, and the tree maker (`tools/blender_pipeline/tree_maker/`, in the `modkit` folder of the release; see "Before you start" in the [index](README.md) and [editors/tree-maker.md](editors/tree-maker.md)). Run the commands below from the `modkit` folder.
+- For job B step 3 (cooking textures): `texconv.exe` from Microsoft's DirectXTex (github.com/microsoft/DirectXTex/releases, the file `texconv.exe`). It is not in the release. Put it anywhere and set `MC2_TEXCONV` to its full path before running `cook.py`; without it `cook.py` stops with `texconv not found`.
 - The example files in `docs/howto/examples/add-a-tree/`: `autumn_oak.json` (the tree preset) and `make_tree_mod.py` (turns the maker's output into a mod).
 - For job A: the Mission Editor. See [editors/mission-editor.md](editors/mission-editor.md).
 
