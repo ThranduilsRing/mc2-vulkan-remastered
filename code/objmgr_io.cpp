@@ -1638,7 +1638,7 @@ void mc2EmitTreeBoundsDump(const char* stage)
 		const float simR = ta->getRadius();
 		const float renderExt = ta->treeShape ? ta->treeShape->GetExtentRadius() : 0.0f;
 		const float renderObb = ta->treeShape
-			? mc2::treebounds::obbRadius(p, ta->treeShape->GetMinBox(), ta->treeShape->GetMaxBox(), ta->treeShape->GetRootNodeCenter(), -1.0f) : 0.0f;
+			? mc2::treebounds::obbRadius(glm::vec3(0.0f), ta->treeShape->GetMinBox(), ta->treeShape->GetMaxBox(), ta->treeShape->GetRootNodeCenter(), -1.0f) : 0.0f;
 		const float oldR = std::max(renderObb, renderExt);   // what getRadius returned before the stock pin
 		const long chain = ta->treeMakerChain ? static_cast<long>(ta->treeMakerChain - ta->appearType->treeMakerChains.data()) : -1;
 		if (bounds)
