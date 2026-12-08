@@ -88,6 +88,7 @@ void main() {
     vec3 w0 = worldAt(c0);
     float pxW = length(worldAt(c0 + ivec2(1, 0)) - w0);
     float stepW = max(pxW, 1e-3) * kRayStepPx;
+    int hitI = 0;
     float blockerW = stepW * float(kRayN);                // no caster seen on screen: a distant one
     for (int i = 1; i <= kRayN; ++i) {
         vec3 p = wd + moverFrame.sun.xyz * (stepW * float(i));
@@ -96,9 +97,10 @@ void main() {
         vec3 n = q.xyz / q.w;
         if (abs(n.x) > 1.0 || abs(n.y) > 1.0) break;
         float d = texelFetch(sceneDepthTex, ivec2((n.xy * 0.5 + 0.5) * gSize), 0).r;
-        if (d > n.z * (1.0 + kRayDepthEps) + 1e-6) { blockerW = stepW * float(i); break; }   // reverse-Z: larger is nearer
+        if (d > n.z * (1.0 + kRayDepthEps) + 1e-6) { blockerW = stepW * float(i); hitI = i; break; }   // reverse-Z: larger is nearer
     }
     float radius = clamp(kPenumbra * blockerW / max(pxW, 1e-3) / scale, kMinRadius, kMaxRadius) * scale;
+    { FragColor = vec4(radius / rMax, float(hitI) / 32.0, 0.3, 1.0); return; }   // DEBUG
     float sum = s0, wsum = 1.0;
     float reach = 2.5 * radius * pxW + 1.0;
     for (int i = 0; i < kTaps; ++i) {
