@@ -33,10 +33,10 @@ const float kGroundMin = 0.9694;   // ground GBuffer1.a = 0.97 + 0.03 * term; tr
 const int kRayN = 32;              // steps of the blocker march
 const float kRayStepPx = 5.0;      // world step of the march, in pixel widths at the receiver
 const float kRayDepthEps = 0.012;  // relative depth margin that counts as a surface in front of the ray
-const float kPenumbra = 0.12;      // penumbra width per unit of blocker distance (tan of the artistic light size)
-const float kMinRadius = 2.0;      // pixels at 1080p: even the contact edge loses its stair-steps
-const float kMaxRadius = 15.0;
-const int kTaps = 40;
+const float kPenumbra = 0.3;      // penumbra width per unit of blocker distance (tan of the artistic light size)
+const float kMinRadius = 3.0;      // pixels at 1080p: even the contact edge loses its stair-steps
+const float kMaxRadius = 30.0;
+const int kTaps = 48;
 const float kEdge = 0.03;
 vec2 gSize;
 // x: the shadow term, y: the receiver kind (0 none, 1 ground, 2 object)
