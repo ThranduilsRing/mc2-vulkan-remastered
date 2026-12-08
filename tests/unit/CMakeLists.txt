@@ -125,6 +125,7 @@ add_executable(mc2_tests
     test_camera_start_pick.cpp
     test_camera_elevation.cpp
     test_spawn_tree_clear.cpp
+    test_tree_sim_bounds.cpp  # tree LOS/contact radius pinned to the stock shape
     test_quality_presets.cpp
     test_graphics_panel_model.cpp
     test_order_feedback.cpp

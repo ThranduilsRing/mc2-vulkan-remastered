@@ -55,6 +55,7 @@ extern uint32_t g_mc2RenderFrame;   // mclib/tgl.cpp
 #include "gos_static_prop_batcher.h"
 #include "../../RenderWorld/RenderWorld.h"   // OBJECT-ID-1: IsObjectIdBufferEnabled, objectIdRawForStaticPropRecipe
 #include "vulkan_color_prop_island.h"
+#include "../../mclib/anim_freeze.h"   // MC2_SMOKE_FREEZE_ANIM: tree sway holds still for pixel self-floors
 #include "vk_rt_scene.h"
 #include "vk_rt_descriptors.h"
 #include "texture_decode.h"
@@ -2509,7 +2510,7 @@ static int run_props(int w, int h, ColorPropIsland* supplied = nullptr,
         // Match the interpolated poses, using only the extracted sim snapshot.
         // Seconds stay seconds: the shader's wind speed and amplitude are unchanged.
         const auto& clock = mc2::render_view::clock();
-        u.sway[0] = std::max(0.0f, clock.scenarioTime -
+        u.sway[0] = mc2::animationsFrozen() ? 0.0f : std::max(0.0f, clock.scenarioTime -
             (1.0f - clock.alpha) * mc2::sim::kTickSecondsF);
         // VK-PROP-AMBIENT-IBL-1: IBL-SH coeffs (std140 vec3[9] tail, .w pad each) +
         // strength + lightingReady. lightingReady gates the vert shader's real

@@ -2,6 +2,7 @@
 // per static-prop type, one per terrain chunk, and the TLAS over the whole registry. Map-load builds block; prop updates use the frame queue. Replacements use new
 // owners and published only when the TLAS over it was built, then the replaced TLAS and BLASes retire through VulkanContext::retire.
 #include "vk_rt_scene.h"
+#include "../../mclib/anim_freeze.h"   // MC2_SMOKE_FREEZE_ANIM: tree sway holds still for pixel self-floors
 #include "vk_rt_descriptors.h"
 #include "visual_tuning_profile.h"
 
@@ -1074,7 +1075,7 @@ bool writeSunCutouts(RayQuerySet& set) {
     const bool lampShadows = night && mc2::options::current().rtLampShadows;
     const uint32_t lampMoverMask = lampShadows && moversLive ? static_cast<uint32_t>(kMaskMover | kMaskLiveProp) : 0u;
     const auto& clock = mc2::render_view::clock();
-    const float sway = std::max(0.0f, clock.scenarioTime - (1.0f - clock.alpha) * mc2::sim::kTickSecondsF);
+    const float sway = mc2::animationsFrozen() ? 0.0f : std::max(0.0f, clock.scenarioTime - (1.0f - clock.alpha) * mc2::sim::kTickSecondsF);
     const uint32_t treesPresent = s.tlas && s.treesPresent && mc2::options::current().rtTreeShadows &&
         !mc2_static_prop_has_gpu_tree_lods() ? 1u : 0u;
     const std::array<uint32_t, 8> params = {static_cast<uint32_t>(s.propVbo), static_cast<uint32_t>(s.propVbo >> 32), s.propStride, moversPresent,
