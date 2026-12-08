@@ -1203,7 +1203,7 @@ void ForceGroupIcon::drawPilotPips( float pilotWounds, float healthFraction )
 	gos_SetRenderState( gos_State_AlphaMode, gos_Alpha_AlphaInvAlpha );
 	gos_SetHudSegmentBar( pips ? fb::kPilotPips : 0, lit, fb::pilotPipColour( lit ), backed ? fb::kPipEmptySolid : fb::kPipEmpty, fb::kPipBacking, variant );
 	gos_SetHudRosterStrip( locationIndex + 1, ( bmpLocation[locationIndex][0].x - cl ) / w, ( pilotRect[locationIndex].left - cl ) / w,
-	                       ( pilotRect[locationIndex].right + 1 - cl ) / w, ( textArea[locationIndex].top - top ) / h, healthFraction,
+	                       ( pilotRect[locationIndex].right - cl ) / w, ( textArea[locationIndex].top - top ) / h, healthFraction,
 	                       SB_GREEN, SB_GREEN & 0x7f7f7f, variant == 0 ? -1 : 0 );
 	gos_DrawQuads( v, 4 );
 }

@@ -18,7 +18,7 @@ struct HudSegmentSpec {
     // [name bar bottom, portrait frame top] and the f* fields are fractions of that span (the HUD transforms are affine).
     bool strip = false;
     int group = 0;                         // matches HudDrawCall::textGroup of the name text to centre in the blue bar
-    float fMechL = 0, fDiv = 0, fPortR = 0; // x: mech-icon column left, portrait frame left edge, portrait right (exclusive)
+    float fMechL = 0, fDiv = 0, fPortR = 0; // x: mech-icon column left, portrait frame left edge, portrait frame's right line
     float fBlueTop = 0;                    // y: top of the blue name bar (negative: above the strip)
     float mechFill = 0;                    // 0..1 of the mech bar
     unsigned mechColor = 0, mechEmpty = 0;

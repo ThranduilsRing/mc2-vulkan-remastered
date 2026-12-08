@@ -553,7 +553,7 @@ void gosRenderer::flushHUDBatch()
             const bool backedS = spec.variant >= 2;
             mc2::HudStripIn in;
             in.cardL = L; in.cardR = R; in.stripT = T; in.stripB = static_cast<int>(std::floor(static_cast<double>(b) * sy));
-            in.mechL = devX(spec.fMechL); in.divider = lineX(spec.fDiv); in.portraitR = lineX(spec.fPortR);
+            in.mechL = devX(spec.fMechL); in.divider = lineX(spec.fDiv); in.portraitR = lineX(spec.fPortR) + 1;   // fPortR is the right frame line itself
             in.drawH = drawHs; in.backed = backedS; in.tall = spec.variant >= 3;
             const mc2::HudStripLayout sl = mc2::hudStripLayout(in);
             if (spec.group > 0 && spec.group < 64) {
