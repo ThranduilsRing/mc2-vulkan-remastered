@@ -39,6 +39,7 @@
     "tools/tracy_capture_compare.py": "engine launcher through nofocus.spawn/run (vetted by exe_guard); launch-site audit 2026-10-10"
   },
   "direct_spawn": {
+    "tools/toy_scene/measure.py": "Runs the standalone toy scene with --headless (no window) or the game through scripts/run_smoke.py off-screen, each to completion with console_child; a game run first requires whose_mc2.py == 0.",
     "tools/pilot_replay_twice.py": "Runs tools/command_replay.py record (twice) to completion with console_child; the game itself is launched by that recorder through the vetted harness, not here.",
     "tools/assets/bc_cook.py": "Runs only the offline bcenc BC7/BC5 block encoder to completion with console_child and redirected stdio; never the game.",
     "scripts/tests/test_release_payload.py": "Runs Git Bash on a copy of build_release.sh promote function against temp directories with console_child; never launches the engine.",

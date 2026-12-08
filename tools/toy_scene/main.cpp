@@ -2,6 +2,7 @@
 #include "Gates/gate_cold.h"
 #include "Gates/render_options_publish.h"
 #include "gameos.hpp"
+#include "diagnostic_trace.h"
 #include "gos_render.h"
 #include "gos_host_vk.h"
 #include "gos_postprocess.h"
@@ -802,7 +803,7 @@ int main(int argc, char** argv) {
             [&](std::span<const RenderCore::KtxImage> layers) { return fields->setMaterialNormals(layers); });
         if (!cookedNormals) fields->setMaterialNormals({});
     }
-    std::printf("[SPLATTING] cooked detail normals: %s\n", cookedNormals ? "cooked sidecars" : "absent, flat detail normals");
+    if (mc2_diag::tagRequested("SPLATTING")) std::printf("[SPLATTING] cooked detail normals: %s\n", cookedNormals ? "cooked sidecars" : "absent, flat detail normals");
     // The lamp mech: the stock model with a SpotLight_ leaf (auto), or the one named; the patch scene keeps the Atlas.
     std::unique_ptr<TG_TypeMultiShape> atlasType;
     std::unique_ptr<TG_AnimateShape> atlasWalk;
