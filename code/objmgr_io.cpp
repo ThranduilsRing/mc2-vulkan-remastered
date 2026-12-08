@@ -1620,8 +1620,7 @@ void mc2EmitTreeBoundsDump(const char* stage)
 			for (int b = 0; b < 4; ++b) bytes.push_back(static_cast<uint8_t>(h >> (8 * b)));
 			forest += c.forest;
 		}
-		std::fprintf(stderr, "[TREE_MARK v1] stage=%s trees=%ld forest_cells=%ld cells_hash=%016llx
-", stage, marked, forest,
+		std::fprintf(stderr, "[TREE_MARK v1] stage=%s trees=%ld forest_cells=%ld cells_hash=%016llx\n", stage, marked, forest,
 			static_cast<unsigned long long>(mc2::content::fastHash(bytes)));
 		if (!bounds && !los) return;
 	}
@@ -1644,7 +1643,7 @@ void mc2EmitTreeBoundsDump(const char* stage)
 		const long chain = ta->treeMakerChain ? static_cast<long>(ta->treeMakerChain - ta->appearType->treeMakerChains.data()) : -1;
 		if (bounds)
 			std::fprintf(stderr, "[TREE_BOUNDS v1] stage=%s h=%ld xy=%.3f,%.3f override=%d chain=%ld sim=%.4f stockExt=%.4f renderExt=%.4f renderObb=%.4f old=%.4f\n",
-				stage, obj->getHandle(), p.x, p.y, ta->appearType->hasTreeRenderOverride() ? 1 : 0, chain, simR,
+				stage, static_cast<long>(obj->getHandle()), p.x, p.y, ta->appearType->hasTreeRenderOverride() ? 1 : 0, chain, simR,
 				stock ? stock->extentRadius : 0.0f, renderExt, renderObb, oldR);
 		if (los && movers > 0 && (trees % 8) == 1 && probed < 1500) {
 			++probed;
