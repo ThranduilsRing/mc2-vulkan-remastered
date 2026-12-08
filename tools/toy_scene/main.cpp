@@ -1,4 +1,5 @@
 #include "ToySceneHost.h"
+#include "toy_fx.h"
 #include "Gates/gate_cold.h"
 #include "Gates/render_options_publish.h"
 #include "gameos.hpp"
@@ -620,6 +621,8 @@ struct Options {
     int debugView = -2;     // terrain debug view (gos_SetTerrainDebugMode: 2 raw colormap, 4 material weights, 10 height normal); -2 = leave
     int mechMode = 2;       // 0 stand, 1 walk in place, 2 walk the loop around the pole lamp (night-lamp scene)
     std::string watchSrc;   // --watch-src DIR: hot-reload the terrain and water shaders whenever a GLSL file under DIR changes (the iteration loop)
+    std::string fx;       // --fx LIST: stock beam weapons (mlaser,laser,mpulse,pulse,blue | all) fired on a loop through the game's own beam draw
+    std::string fxTune;   // --fx-tune FILE: "key=value" lines (vfx.brightness ...) re-read whenever the file changes
     std::string reload;   // shader group to recompile after the scene is up
     int reloadAt = 20;
 };
@@ -681,6 +684,8 @@ bool parseArgs(int argc, char** argv, Options& o) {
         else if (a == "--ui") o.ui = true;
         else if (a == "--no-ui") o.ui = false;
         else if (a == "--tune") o.tune = true;
+        else if (a == "--fx") { if (!value(o.fx)) return false; }
+        else if (a == "--fx-tune") { if (!value(o.fxTune)) return false; }
         else if (a == "--reload") { if (!value(o.reload)) return false; o.tune = true; }
         else if (a == "--watch") { o.watchSrc = "shaders/vulkan"; o.tune = true; }
         else if (a == "--watch-src") { if (!value(o.watchSrc)) return false; o.tune = true; }
@@ -961,7 +966,31 @@ int main(int argc, char** argv) {
     if (options.tune) tune_mode::setActive(true);
     const double assetsMs = msSince(start);
     bool running = true, ok = true;
+    std::vector<toy_fx::Shot> fxShots;
+    if (!options.fx.empty()) {
+        fxShots = toy_fx::loadShots(options.fx);
+        std::printf("toy_scene fx shots=%zu (%s)
+", fxShots.size(), options.fx.c_str());
+    }
     while (running) {
+        if (!options.fxTune.empty() && g_mc2RenderFrame % 10 == 0) {   // live tuning: edit the file, the next frames use it
+            static std::filesystem::file_time_type stamp{};
+            std::error_code ec;
+            const auto t = std::filesystem::last_write_time(options.fxTune, ec);
+            if (!ec && t != stamp) {
+                stamp = t;
+                std::ifstream in(options.fxTune);
+                std::string line;
+                while (std::getline(in, line)) {
+                    const auto eq = line.find('=');
+                    if (eq == std::string::npos || line[0] == '#') continue;
+                    const std::string key = line.substr(0, eq);
+                    const bool known = toy_fx::setTuning(key, std::strtof(line.c_str() + eq + 1, nullptr));
+                    std::printf("toy_scene fx-tune %s=%s%s
+", key.c_str(), line.c_str() + eq + 1, known ? "" : " (unknown key)");
+                }
+            }
+        }
         // One scene clock drives the mech walk, the mech loop, the water and the orbit: fixed by --time, else frame / 60. No wall clock,
         // so two runs of the same command render the same pixels.
         const float elapsed = options.sequence > 0
@@ -1043,7 +1072,7 @@ int main(int argc, char** argv) {
                 }
             if (!primed) { primed = true; seen = newest; TuneMode::setSourceDir(options.watchSrc); }
             else if (newest != seen && newest != requestedFor) {
-                const bool terrain = TuneMode::requestReload("Terrain");
+                const bool terrain = TuneMode::requestReload(options.fx.empty() ? "Terrain" : "Vfx");
                 if (terrain) {
                     statusBefore = TuneMode::reloadStatus();
                     requestedFor = newest; changedAt = std::chrono::steady_clock::now();
@@ -1257,6 +1286,7 @@ int main(int argc, char** argv) {
             mc2_cone_glow::LastFlush(queued, flushed);
             std::printf("toy_scene cone glow: queued_tris=%zu flushed_tris=%zu turn=%ld clock_turn=%d\n", queued, flushed, turn, int(mc2::render_view::clock().turn));
         }
+        if (!fxShots.empty()) toy_fx::drawFrame(fxShots, elapsed);   // beams after the world passes, before the scene closes (gamecam order)
         mc2_color_prop_island_end_frame();
         post->endScene();
         GuiRuntime::Render();

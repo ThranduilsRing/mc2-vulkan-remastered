@@ -189,6 +189,12 @@ std::vector<ShaderGroup>& shaderGroups() {
             {"terrain_decal_tier1.vert.spv", "terrain_decal_tier1.vert", {}},
             {"terrain_decal_tier1.frag.spv", "terrain_decal_tier1.frag", {}},
             {"terrain_decal_tier1_rt.frag.spv", "terrain_decal_tier1.frag", {"-DMC2_RT_SUN_SHADOWS=1", "-DMC2_SUN_TLAS_SET=2"}}}},
+        // Particles, beams, smoke cards: the billboard pipeline and its indexed (tube/ribbon/native FX) twin share one source.
+        {"Vfx", {
+            {"vfx_particle.vert.spv", "vfx_particle.vert", {}},
+            {"vfx_particle.frag.spv", "vfx_particle.frag", {}},
+            {"vfx_indexed.vert.spv", "vfx_particle.vert", {"-DVFX_INDEXED=1"}},
+            {"vfx_indexed.frag.spv", "vfx_particle.frag", {"-DVFX_INDEXED=1"}}}},
     };
     return g;
 }
