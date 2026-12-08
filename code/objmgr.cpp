@@ -1226,38 +1226,9 @@ void GameObjectManager::renderShadows (bool terrain, bool movers, bool other) {
 		gos_SetRenderState(	gos_State_ZWrite, 1);
 	}
 
-	// Terrain appearances' renderShadows are no-ops; the static caster registry
-	// supplies their shadows. Selection flags were consumed by the render extract.
-
-	if (movers) {
-		if (mechs) {
-			for (long i = 0; i < numMechs; i++)
-				if (mechs[i] && mechs[i]->getExists())
-					mechs[i]->renderShadows();
-		}
-
-		if (vehicles) {
-			for (long i = 0; i < numVehicles; i++)
-				if (vehicles[i] && vehicles[i]->getExists())
-					vehicles[i]->renderShadows();
-		}
-#ifdef USE_ELEMENTALS
-		if (elementals) {
-			for (long i = 0; i < numElementals; i++)
-				if (elementals[i] && elementals[i]->getExists())
-					elementals[i]->renderShadows();
-		}
-#endif
-	}
-
-	if (other) {
-		if (carnage) {
-			for (long i = 0; i < numCarnage; i++) {
-				if (carnage[i] && carnage[i]->getExists())
-					carnage[i]->renderShadows();
-			}
-		}
-	}
+	// Every appearance's renderShadows is a no-op (the static caster registry and the modern shadow path supply the shadows),
+	// so the per-object walks that used to follow here only read live movers and drew nothing. Selection flags were consumed
+	// by the render extract.
 
 	gos_SetRenderState( gos_State_Fog, 0);
 }
