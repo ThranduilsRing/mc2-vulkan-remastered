@@ -1,6 +1,7 @@
 # New Campaign -> Game Rules: clicking a MODS row must not change AI BEHAVIOUR or open the AI DIFFICULTY list
 #! timeout 400
 #! watch
+#! expect \[MENU_READY v1\]
 #! nonblank rules_before
 #! nonblank rules_after
 wait 150
