@@ -41,8 +41,8 @@ def test_late_bookmark_rejects_short_duration_before_launch(tmp_path, monkeypatc
     monkeypatch.setattr(rvc, "payload_identity", lambda p: {})
     monkeypatch.setattr(rvc, "guard_exe", lambda p: True)
     monkeypatch.setattr(rvc.nofocus, "spawn", lambda *a, **k: pytest.fail("launched"))
-    assert rvc.default_duration(1, 700, 30) == 54
-    with pytest.raises(ValueError, match="duration 30s.*trigger frame 700.*54"):
+    assert rvc.default_duration(1, 700, 30) == 151   # 5 + 730 frames at the 5 fps floor
+    with pytest.raises(ValueError, match="duration 30s.*trigger frame 700.*151"):
         rvc.run_one(tmp_path / "mc2.exe", "mc2_01", bookmark, tmp_path / "out", 700, 30, 30, True)
 
 
