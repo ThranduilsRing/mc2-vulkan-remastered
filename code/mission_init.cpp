@@ -1,5 +1,6 @@
 #include "brain_execution_policy.h"
 #include "prefs.h"
+#include "utils/mc2log.h"
 #include "content_error.h"
 #include "footprints.h"
 #include "../GameOS/gameos/gos_render.h"
