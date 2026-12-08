@@ -766,7 +766,7 @@ static void refresh_alpha_casters(ShadowIsland* s) {
 static bool mover_shadows_enabled() {
     static const bool enabled=mc2::gate::get<"MC2_SHADOW_ENABLE">();
     const auto* pp=getGosPostProcess();
-    return !mc2::options::lowCost() && enabled && pp && pp->shadowsEnabled_;
+    return !mc2::options::leanShadows() && enabled && pp && pp->shadowsEnabled_;
 }
 
 // Geometry half of the bake inputs, shared by record_bake and the prewarm.
@@ -1229,7 +1229,7 @@ static bool ensure_island(int size) {
 extern "C" int mc2_vk_shadow_island_prewarm(int,int) {
     // No object shadows on Low/Potato: do not duplicate the entire prop VBO/IBO
     // (214 MiB on mc2_10) or prewarm unused bake products in the 512 MiB budget.
-    if (mc2::options::lowCost()) return 1;
+    if (mc2::options::leanShadows()) return 1;
     if (![&] { MC2_LOAD_SCOPE("shadows.init"); return ensure_island(mc2shadow::shadowQuality().mapSide); }()) return 0;
     auto* s=parkedIsland();
     { MC2_LOAD_SCOPE("shadows.geometry"); upload_geometry_once(s); }
@@ -1365,7 +1365,7 @@ extern "C" void mc2_vk_shadow_island_submit_frame() {
 // is retired, or nothing is due for a few steps (inputs not ready: the frames bake as before), or 4 s pass.
 extern "C" int mc2_vk_shadow_island_load_bake(int, int) {
     ShadowIsland* s = parkedIsland();
-    if (!s || s->disabled || !s->inited || mc2::options::lowCost()) return 1;
+    if (!s || s->disabled || !s->inited || mc2::options::leanShadows()) return 1;
     ZoneScopedN("VKIsl.Shadow.LoadBake");
     const auto t0 = std::chrono::steady_clock::now();
     const auto deadline = t0 + std::chrono::seconds(4);

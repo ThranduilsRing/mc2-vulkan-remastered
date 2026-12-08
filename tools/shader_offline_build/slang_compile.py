@@ -84,6 +84,9 @@ def dependencies(src: Path):
             literal = re.fullmatch(r'\s*["<]([^">]+)[">]\s*', include)
             if not literal:
                 raise ValueError(f'{path.name}: only literal includes are supported')
+            # <glm/glm.hpp> inside a dual C++/GLSL header's __cplusplus branch: not a shader dependency.
+            if include.strip().startswith('<') and literal.group(1).endswith(('.hpp', '.h')):
+                continue
             names.append(literal.group(1))
         for name in names:
             target = next((d / name for d in (path.parent, src.parent)
@@ -121,7 +124,16 @@ def resource_bindings(text):
                'line': text.count('\n', 0, m.start()) + 1}
 
 
-def validate_reflection(raw, src, root=ROOT):
+ALLOW_GLSL_RE = re.compile(r'^// slang-allow-glsl\b', re.M)
+
+
+def allows_glsl(src: Path) -> bool:
+    """A `// slang-allow-glsl` line opts a file (or anything it includes) into slangc -allow-glsl: a temporary bridge for
+    GLSL-style globals/includes that are not ported yet. The Slang parts of such a file keep the full checks."""
+    return any(ALLOW_GLSL_RE.search(t) for t in dependencies(src).values())
+
+
+def validate_reflection(raw, src, root=ROOT, allow_glsl=False):
     """Reject implicit/duplicate descriptors, buffer type mismatches and ABI drift."""
     declarations = [r for t in dependencies(src).values() for r in resource_bindings(t)]
     errors = [f"{r['name']}: explicit vk::binding required" for r in declarations
@@ -133,6 +145,8 @@ def validate_reflection(raw, src, root=ROOT):
             if None in slot or slot in seen:
                 errors.append(f"{r.get('name')}: missing or duplicate descriptor {slot}")
             if slot not in {(d['set'], d['binding']) for d in declarations}:
+                if allow_glsl:
+                    continue   # declared by a GLSL-style global of the bridged file; the UBO ABI check below still runs
                 errors.append(f"{r.get('name')}: descriptor {slot} has no explicit source binding")
             seen.add(slot)
             ns = {'ubos': 'ubo', 'ssbos': 'ssbo', 'images': 'image',
@@ -209,7 +223,7 @@ def validate_abi(raw, root=ROOT, check_bindings=False):
 
 
 def compile_slang(exe, src: Path, stage: str, out: Path, entry="main",
-                  profile=DEFAULT_PROFILE, defines=()):
+                  profile=DEFAULT_PROFILE, defines=(), allow_glsl=False):
     """Return (ok, diagnostics). Never leaves a partial `out` behind on failure."""
     if stage not in SLANG_STAGE:
         return False, f"unsupported stage '{stage}' (vert|frag|comp)"
@@ -218,6 +232,8 @@ def compile_slang(exe, src: Path, stage: str, out: Path, entry="main",
            "-matrix-layout-column-major",
            "-stage", SLANG_STAGE[stage], "-entry", entry,
            "-warnings-disable", DISABLED_WARNINGS, "-o", str(out)]
+    if allow_glsl:
+        cmd.insert(2, "-allow-glsl")
     cmd += [f"-D{d}" for d in sorted(defines)]
     try:
         r = subprocess.run(cmd, capture_output=True, text=True,
@@ -255,15 +271,16 @@ def bake(src, out, entry='main', defines=(), exe=None, cross=None, spirv_opt=Non
         # A shader needing wave ops opts in with a `// slang-profile: spirv_1_3` line.
         found = re.search(r'^// slang-profile: (spirv_\d_\d)\s*$',
                           src.read_text(encoding='utf-8', errors='replace'), re.M)
+        glsl = allows_glsl(src)
         ok, diag = compile_slang(exe, src, src.suffixes[-2][1:], out, entry,
                                  profile=found.group(1) if found else DEFAULT_PROFILE,
-                                 defines=defines)
+                                 defines=defines, allow_glsl=glsl)
         if not ok:
             return ok, diag
         raw = json.loads(subprocess.run([cross, str(out), '--reflect'], check=True,
                          capture_output=True, text=True, timeout=60,
                          **console_child.child_kwargs(redirected=True)).stdout)
-        errors = validate_reflection(raw, src)
+        errors = validate_reflection(raw, src, allow_glsl=glsl)
         if not errors:
             if spirv_opt:
                 ok, diag = optimize(spirv_opt, out)

@@ -286,6 +286,48 @@ bool TerrainFieldStore::setMaterialNormals(std::span<const RenderCore::KtxImage>
     return true;
 }
 
+bool TerrainFieldStore::setBakedDetail(std::span<const RenderCore::KtxImage> layers) {
+    bakedDetail_ = {};
+    if (layers.size() != 10) return false;
+    const auto& first = layers.front();
+    int fullChain = 1;
+    for (int edge = first.width; edge > 1; edge >>= 1) ++fullChain;
+    const auto levelBytes = [](int side, int level) {
+        const size_t b = (static_cast<size_t>(std::max(1, side >> level)) + 3) / 4;
+        return b * b * 16u;
+    };
+    for (const auto& l : layers) {
+        bool ok = l.vkFormat == ColormapAtlas::kBc7Unorm && l.isCompressed && l.blockSizeBytes == 16 && l.width > 0 && l.width == l.height &&
+                  l.width == first.width && l.width <= kMaxSide && l.mipCount == fullChain &&
+                  l.mipByteOffsets.size() == static_cast<size_t>(fullChain);
+        size_t offset = 0;
+        for (int level = 0; ok && level < fullChain; ++level) {
+            ok = l.mipByteOffsets[level] == offset;
+            offset += levelBytes(l.width, level);
+        }
+        if (!ok || l.pixels.size() != offset) {
+            if (mc2_diag::tagRequested("TERRAIN_FIELDS"))
+                MC2_LOG(Core, Warn, "[TERRAIN_FIELDS v1] rejected a baked ground-detail layer of {:d}x{:d}, format {:d}, {:d} mips",
+                        mc2::fmt::as_i32(l.width), mc2::fmt::as_i32(l.height), mc2::fmt::as_u32(l.vkFormat), mc2::fmt::as_i32(l.mipCount));
+            return false;
+        }
+    }
+    auto array = std::make_shared<RenderCore::KtxImage>();
+    array->width = array->height = first.width;
+    array->vkFormat = first.vkFormat; array->isCompressed = true; array->blockSizeBytes = 16;
+    array->mipCount = fullChain;
+    for (int level = 0; level < fullChain; ++level) {
+        array->mipByteOffsets.push_back(array->pixels.size());
+        const size_t bytes = levelBytes(first.width, level);
+        for (const auto& l : layers) {
+            const auto begin = l.pixels.begin() + static_cast<ptrdiff_t>(l.mipByteOffsets[level]);
+            array->pixels.insert(array->pixels.end(), begin, begin + static_cast<ptrdiff_t>(bytes));
+        }
+    }
+    bakedDetail_ = {std::move(array), static_cast<uint32_t>(layers.size()), nextVersion()};
+    return true;
+}
+
 bool TerrainFieldStore::setSurfaceAsset(SurfaceAsset asset, uint64_t expectedSource) {
     if (!validSurfaceAsset(asset, expectedSource)) return false;
     surfaceAsset_ = std::move(asset);

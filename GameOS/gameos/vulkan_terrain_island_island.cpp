@@ -331,6 +331,12 @@ void write_descriptors(TerrainIsland* s, int parity) {
     w[n].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET; w[n].dstSet = s->set[i];
     w[n].dstBinding = 21; w[n].descriptorCount = 1;
     w[n].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER; w[n].pImageInfo = &grassInfo; ++n;
+    // TERRAIN-BAKE: binding 23 baked ground-detail array; the legacy array stands in while absent (uT.bakedDetail 0 never samples it).
+    const VkDescriptorImageInfo bakedInfo{s->matNormalSamp.get(), s->bakedDetailTexture ? s->bakedDetailTexture.view() : s->matNormalTexture.view(),
+                                          VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
+    w[n].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET; w[n].dstSet = s->set[i];
+    w[n].dstBinding = 23; w[n].descriptorCount = 1;
+    w[n].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER; w[n].pImageInfo = &bakedInfo; ++n;
     vkUpdateDescriptorSets(s->device, n, w, 0, nullptr);
     s->setRev[i] = mc2vk::nextDescRevision();   // ground-lighting copies of this set are stale
     }   // per-parity set loop
@@ -425,8 +431,8 @@ mc2vk::OwnedPipeline build_terrain_pipeline(const TerrainPipelineRecipe& r,
     stages[1].sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
     stages[1].stage = VK_SHADER_STAGE_FRAGMENT_BIT; stages[1].module = r.frag; stages[1].pName = "main";
     if (r.planar) cba[1].colorWriteMask = 0;
-    std::array<int32_t, 15> data{};
-    std::array<VkSpecializationMapEntry, 15> entries{};
+    std::array<int32_t, 24> data{};
+    std::array<VkSpecializationMapEntry, 24> entries{};
     unsigned n = 0;
     const auto add = [&](uint32_t id, int32_t value) {
         entries[n] = {id, static_cast<uint32_t>(n * sizeof(int32_t)), sizeof(int32_t)};
@@ -439,10 +445,16 @@ mc2vk::OwnedPipeline build_terrain_pipeline(const TerrainPipelineRecipe& r,
         const VkDriverId drv = mc2vk::getOrCreateEngineVulkanContext().driverId();
         if (drv == VK_DRIVER_ID_MESA_KOSMICKRISP || drv == VK_DRIVER_ID_MOLTENVK) add(16, 1);
     }
-    else if (mc2::options::lowCost()) add(15, 1);   // Low preset: the reflected pass's parallax and detail cuts on the main view
+    else if (mc2::options::lowCost() && !mc2::options::terrainLadder(2) && !mc2::options::terrainLadder(4)) add(15, 1);   // Low preset: the reflected pass's parallax and detail cuts on the main view (the GLSL shader has no ladder switches)
+    if (!r.planar) {   // TerrainLadder: the detail-normal and parallax cuts as separate switches (the Low preset above implies both); ids 17/18, 16 is kReflectNoShore
+        if (!mc2::options::terrainLadder(4)) add(17, 1);
+        if (!mc2::options::terrainLadder(2)) add(18, 1);
+    }
     if (key) {
         const auto values = key->values();
         for (unsigned i = 0; i < values.size(); ++i) add(20 + i, values[i]);
+        const auto quality = key->qualityValues();
+        for (unsigned i = 0; i < quality.size(); ++i) add(32 + i, quality[i]);
     }
     const VkSpecializationInfo spec{n, entries.data(), n * sizeof(int32_t), data.data()};
     stages[1].pSpecializationInfo = n ? &spec : nullptr;
@@ -603,7 +615,7 @@ bool init_island(TerrainIsland* s, int w, int h) {
 
     // ---- Descriptor layout: binding0 dynamic UBO (VS+FS), binding1 height SSBO (VS). ----
     {
-        VkDescriptorSetLayoutBinding b[22]{};
+        VkDescriptorSetLayoutBinding b[23]{};
         b[0].binding = 0; b[0].descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC;
         b[0].descriptorCount = 1; b[0].stageFlags = VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT;
         // VK-TERRAIN-DETAIL: binding 1 (height SSBO) is now ALSO read by the FS
@@ -663,9 +675,10 @@ bool init_island(TerrainIsland* s, int w, int h) {
         b[19].descriptorCount = 1; b[19].stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
         b[20] = b[19]; b[20].binding = 21;
         b[21] = b[13]; b[21].binding = 22;
+        b[22] = b[13]; b[22].binding = 23;   // TERRAIN-BAKE: baked ground-detail array
         VkDescriptorSetLayoutCreateInfo lci{};
         lci.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO;
-        lci.bindingCount = 22; lci.pBindings = b;
+        lci.bindingCount = 23; lci.pBindings = b;
         if (!mc2vk::create(s->dsl, s->device, [&](auto* h) { return vkCreateDescriptorSetLayout(s->device, &lci, nullptr, h); })) {
             vlog("vkCreateDescriptorSetLayout failed."); return false;
         }
@@ -675,7 +688,7 @@ bool init_island(TerrainIsland* s, int w, int h) {
         sizes[1].type = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;          sizes[1].descriptorCount = 3 * mc2vk::kMaxFramesInFlight;  // (height + cement + visual-height) x2
         // Image samplers per set: colormap, cement, static shadow, matNormalArray, dyn shadow, csm array, csm full map,
         // shoreline mask, shore field; two sets.
-        sizes[2].type = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;  sizes[2].descriptorCount = 16 * mc2vk::kMaxFramesInFlight;
+        sizes[2].type = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;  sizes[2].descriptorCount = 17 * mc2vk::kMaxFramesInFlight;
         sizes[3].type = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER_DYNAMIC;  sizes[3].descriptorCount = 3 * mc2vk::kMaxFramesInFlight;  // light pool + grid header + grid indices, x2
         sizes[4].type = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER; sizes[4].descriptorCount = 2 * mc2vk::kMaxFramesInFlight;   // mover shadow frame (25) + environment (26)
         VkDescriptorPoolCreateInfo pci{};
@@ -699,7 +712,16 @@ bool init_island(TerrainIsland* s, int w, int h) {
     // from the GL terrain contract (== prop tier1 pipeline). ----
     {
         s->vert = load_spv(s->device, spv_dir() + "terrain_tier1.vert.spv");
-        s->frag = load_spv(s->device, spv_dir() + "terrain_tier1.frag.spv");
+        // TERRAIN-BAKE: the Slang terrain shaders (baked ground detail) are the default; MC2_TERRAIN_SLANG=0, a device without shaderInt64 (the
+        // Slang sun-VBO load needs it), or a missing/unloadable module keeps the old GLSL shaders (which still read the old detail taps).
+        // A missing baked set needs no pipeline switch: the Slang shader then runs the same old taps (UBO bakedDetail 0).
+        bool slang = mc2::gate::get<"MC2_TERRAIN_SLANG">();
+        if (slang && !mc2vk::getOrCreateEngineVulkanContext().shaderInt64Enabled()) {
+            vlog("VK-TERRAIN-BAKE: the device lacks shaderInt64; keeping the GLSL terrain shaders.");
+            slang = false;
+        }
+        if (slang) s->frag = load_spv(s->device, spv_dir() + "terrain_tier1_baked.frag.spv");
+        if (!s->frag) { slang = false; s->frag = load_spv(s->device, spv_dir() + "terrain_tier1.frag.spv"); }
         if (!s->vert || !s->frag) { setFallback("spv_load_failed"); return false; }
 
         VkPipelineLayoutCreateInfo plci{};
@@ -726,7 +748,8 @@ bool init_island(TerrainIsland* s, int w, int h) {
         if (!s->planar) s->pipe = build_terrain_pipeline(recipe);
         if (!s->planar && !s->pipe) { vlog("vkCreateGraphicsPipelines failed."); setFallback("pipeline_failed"); return false; }
         if (setLayouts[1] && !s->planar) {
-            s->sunFrag = load_spv(s->device, spv_dir() + "terrain_tier1_rt.frag.spv");
+            if (slang) s->sunFrag = load_spv(s->device, spv_dir() + "terrain_tier1_baked_rt.frag.spv");
+            if (!s->sunFrag) s->sunFrag = load_spv(s->device, spv_dir() + "terrain_tier1_rt.frag.spv");
             if (!s->sunFrag) return false;
             auto sunRecipe = recipe;
             sunRecipe.frag = s->sunFrag.get();

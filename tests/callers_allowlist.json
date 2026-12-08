@@ -355,5 +355,7 @@
   "scripts/macos/build_release_deps.sh": "Operator-run on the Mac: builds the LGPL FFmpeg and SDL3_mixer the experimental macOS tarball bundles (documented in docs/RELEASE-PROCESS.md).",
   "scripts/run-mc2-macos.sh": "Launcher script shipped inside the macOS tarball (copied in by build_release_macos.py as run-mc2); not run from the repo.",
   "tools/veg_quickload_diff.py": "Operator/box proof: diffs the fresh-load and quickload [VEG_REG v1] blocks of one mission log; run through a box_run sh: row after tools/saveload_roundtrip.py resave.",
-  "tools/visual_verify/veg_quickload_pixels.py": "Operator/box proof: control vs quickload captures at forest bookmarks; run through a box_run gpu: row."
+  "tools/visual_verify/veg_quickload_pixels.py": "Operator/box proof: control vs quickload captures at forest bookmarks; run through a box_run gpu: row.",
+  "tools/mc2texcook/bake_energy_check.py": "Operator-run terrain detail bake energy check (usage in its docstring); no repo caller by design.",
+  "tools/mc2texcook/encode_baked_levels.py": "Operator-run BC7 block-encode step of the terrain detail bake (usage in its docstring, after bake_terrain_detail.py --raw); no repo caller by design."
 }

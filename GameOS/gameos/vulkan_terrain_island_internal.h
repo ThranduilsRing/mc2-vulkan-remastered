@@ -304,6 +304,10 @@ struct TerrainIsland : mc2vk::IslandState {
     uint64_t      matNormalCookedVersion = 0;        // field-store version of the cooked BC7 layers last tried
     uint32_t      matNormalLayers = 0;               // layer count of the imported array
     bool          matNormalReady = false;            // set once the real array is live
+    // TERRAIN-BAKE: binding 23, the baked ground-detail array (tools/mc2texcook/bake_terrain_detail.py); UBO bakedDetail gates the shader.
+    mc2vk::ResidentTextureRef bakedDetailTexture;
+    uint64_t      bakedDetailVersion = 0;            // field-store version of the baked array last imported
+    bool          bakedDetailReady = false;
     // CONCRETE-ROAD-PBR-DETAIL: binding 18, 2-layer RGBA8 array (0 pad concrete, 1 road asphalt): normal xy, roughness, AO.
     mc2vk::ResidentTextureRef concreteDetailTexture;
     mc2vk::OwnedSampler     concreteDetailSamp;
@@ -395,6 +399,7 @@ bool bind_static_shadow(TerrainIsland* s, const Mc2TerrainTier1Feed& feed);
 
 bool ensure_dummy_matnormal(TerrainIsland* s);
 void import_matnormal(TerrainIsland* s, const Mc2TerrainTier1Feed& feed);
+void import_baked_detail(TerrainIsland* s);
 bool ensure_dummy_concrete_detail(TerrainIsland* s);
 void import_concrete_detail(TerrainIsland* s);
 void import_grass_albedo(TerrainIsland* s);

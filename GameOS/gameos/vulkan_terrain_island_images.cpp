@@ -594,7 +594,7 @@ bool ensure_dummy_matnormal(TerrainIsland* s) {
 // at upload), again whenever the slot set is rebuilt. Absent optional slots get the flat normal, as in GL's array.
 // Fail-soft: a slot that is not RGBA8 at slot 0's size is rejected with a log line and the dummy stays bound.
 void import_matnormal(TerrainIsland* s, const Mc2TerrainTier1Feed& feed) {
-    if(mc2::options::lowCost()) return; // Low/Potato keep the flat-normal placeholder.
+    if(!mc2::options::terrainImages()) return; // Low/Potato keep the flat-normal placeholder.
     const auto* fields = gos_TerrainFieldStore();
     if (fields && fields->materialNormals().image) {
         const auto& cooked = fields->materialNormals();
@@ -671,6 +671,32 @@ void import_matnormal(TerrainIsland* s, const Mc2TerrainTier1Feed& feed) {
         vlog("VK-TERRAIN-DETAIL: imported the detail-normal array %ux%u x%u layers from the slot textures.", w, h, kSlots);
     }
     // On failure the dummy stays bound (matNormalReady=false) -> FS uses macro-slope only.
+}
+
+// TERRAIN-BAKE: the baked ground-detail array (grass L, dirt L, rock L, forest L, grass H, dirt H), BC7 with its authored mips. Absent -> the
+// shader keeps the old taps (UBO bakedDetail 0).
+void import_baked_detail(TerrainIsland* s) {
+    const auto* fields = gos_TerrainFieldStore();
+    const auto* baked = (fields && mc2::options::terrainImages()) ? &fields->bakedDetail() : nullptr;
+    if (!baked || !baked->image) {
+        if (s->bakedDetailReady) { s->bakedDetailReady = false; s->bakedDetailVersion = 0; s->bakedDetailTexture = {}; write_descriptors(s); }
+        return;
+    }
+    if (baked->version == s->bakedDetailVersion) return;
+    s->bakedDetailVersion = baked->version;   // latched: a refused array is not retried every frame
+    const uint32_t side = static_cast<uint32_t>(baked->image->width);
+    RenderCore::TextureKey key;
+    key.source = RenderCore::makeTextureSourceId("terrain-baked-detail", "bc7-array", baked->version);
+    key.format = baked->image->vkFormat; key.hints = gosHint_MipmapFilter0;
+    if (auto tex = mc2vk::getOrCreateEngineVulkanContext().textures().acquire(key, baked->image, {side, side, side, side}, baked->layers, true)) {
+        s->bakedDetailTexture = std::move(tex);
+        s->bakedDetailReady = true;
+        write_descriptors(s);
+        vlog("VK-TERRAIN-BAKE: imported the baked ground-detail array %ux%u x%u layers, %d mips.", side, side, baked->layers, baked->image->mipCount);
+    } else {
+        s->bakedDetailReady = false;
+        vlog("VK-TERRAIN-BAKE: the baked ground-detail array was refused; the shader keeps the old taps.");
+    }
 }
 
 // Copy the store's cement words into the VK-owned buffer when the feed version changes
@@ -864,7 +890,7 @@ void import_grass_albedo(TerrainIsland* s) {
         write_descriptors(s);
         vlog("MATERIALS: grass detail albedo is resident and bound.");
     }
-    if (s->grassAlbedoTried || mc2::options::lowCost()) return;
+    if (s->grassAlbedoTried || !mc2::options::terrainImages()) return;
     s->grassAlbedoTried = true;
     constexpr char source[] = "data/terrain_layers/grass_albedo.tga";
     auto image = mc2::textures::loadCookedSidecar(source);
@@ -880,7 +906,7 @@ void import_grass_albedo(TerrainIsland* s) {
 }
 
 void import_concrete_detail(TerrainIsland* s) {
-    if (mc2::options::lowCost()) return; // No unused 2K detail residency on shared DDR4.
+    if (!mc2::options::terrainImages()) return; // No unused 2K detail residency on shared DDR4.
     if (s->concreteDetailPending) {                      // the upload is asynchronous: until it lands the residency service hands out a placeholder view
         auto& tx = mc2vk::getOrCreateEngineVulkanContext().textures();
         if (!tx.ready(s->concreteDetailPending.get())) return;

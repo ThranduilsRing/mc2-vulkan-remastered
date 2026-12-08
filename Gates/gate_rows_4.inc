@@ -3,6 +3,7 @@ G("MC2_TERRAIN_SHORELINE_FILE", String, "", "terrain", "", "", passthrough | ver
 P("MC2_TERRAIN_SHORELINE_FOAM_RUN", Float, 5.0, "terrain", "", "", rangeAbove(0.0, 3.4028234663852886e38) | verified),
 P("MC2_TERRAIN_SHORELINE_STRENGTH", Float, 1.0, "terrain", "", "", clampRange(0.0, 2.0) | verified),
 P("MC2_TERRAIN_SHORELINE_WET_RUN", Float, 16.0, "terrain", "", "", rangeAbove(0.0, 3.4028234663852886e38) | verified),
+L(Lead0Kill, "MC2_TERRAIN_SLANG", Bool, true, "terrain", "", "TERRAIN-BAKE: the Slang terrain shader (baked ground detail); 0 keeps the old GLSL terrain shader until the owner accepts the Slang path.", passthrough | verified),
 P("MC2_TERRAIN_SNOW_BRIGHTNESS_DAMPEN", Float, 0.78, "terrain", "", "Snow brightness dampen: <1 darkens detected-snow fragments.", verified),
 L(Lead0Kill, "MC2_TERRAIN_SPEC", Bool, true, "terrain", "", "Terrain fragment specialization; 0 keeps the generic main and reflection pipelines.", passthrough | registry(Feature, "MC2_TERRAIN_SPEC", -1, true) | verified),
 // TERRAIN-HIRES-NEAR-1: ships ON (temporary kill-switch, =0 disables).
