@@ -770,7 +770,7 @@ void main() {
         else if (kCsmDebugMode == 2) { fragColor = vec4(lightDir * 0.5 + 0.5, 1.0); GBuffer1 = vec4(0.5,0.5,1.0,1.0); return; }
         else if (kCsmDebugMode == 3) { fragColor = vec4(vec3(staticS), 1.0); GBuffer1 = vec4(0.5,0.5,1.0,1.0); return; }
         else if (kCsmDebugMode == 4) { fragColor = vec4(vec3(dynS), 1.0); GBuffer1 = vec4(0.5,0.5,1.0,1.0); return; }
-        else if (kCsmDebugMode == 5) { fragColor = vec4(vec3(shadow), 1.0); GBuffer1 = vec4(0.5,0.5,1.0,1.0); return; }
+        else if (kCsmDebugMode == 5) { fragColor = vec4(vec3(shadow), 1.0); GBuffer1 = vec4(0.5,0.5,1.0,(248.0 + 7.0 * shadow) / 255.0); return; }   // DEBUG
 #ifdef MC2_RT_SUN_SHADOWS
         // Ray-traced sun paths in isolation: 21 the static props (cache or per-pixel rays), 22 the movers TLAS ray (turrets, mechs).
         else if (kCsmDebugMode == 21) { fragColor = vec4(vec3(rtSunVisibilityMasked(v_worldPos, shadowN, moverFrame.sun.xyz, 0x04u, false)), 1.0); GBuffer1 = vec4(0.5,0.5,1.0,1.0); return; }
