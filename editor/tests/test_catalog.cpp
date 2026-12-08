@@ -308,6 +308,40 @@ TEST_CASE("catalog runtime classes cover every supported legacy placement family
     CHECK(catalog.navMarkerObjects() == std::vector<std::uint32_t>{8});
 }
 
+// A release install has no loose data/ and no FST: the catalog lives only in paks/*.mc2pak. With no pack lookup the catalog is empty,
+// so no object id is a nav marker and every mission with NavMarker sections is rejected as marker_count_mismatch.
+TEST_CASE("catalog files that live only in mounted packs still resolve through the external lookup")
+{
+    const auto root = scratch();
+    write(root / "system.cfg", "FITini\n[FastFiles]\nl NumFastFiles = 0\nFITend\n");
+    const std::unordered_map<std::string, std::string> inPack{
+        {"data/art/buildings.csv", "header\n" + row("navmarker", 0, "BUILDING", "NAVMARKER")},
+        {"data/objects/object2.pak", pak({definition(1)})}};
+    auto external = std::make_shared<ExternalFiles>();
+    external->read = [&](std::string_view key) -> std::optional<std::vector<std::byte>> {
+        const auto found = inPack.find(std::string(key));
+        if (found == inPack.end()) return std::nullopt;
+        const auto* first = reinterpret_cast<const std::byte*>(found->second.data());
+        return std::vector<std::byte>(first, first + found->second.size());
+    };
+    external->keys = [&](std::string_view prefix) {
+        std::vector<std::string> keys;
+        for (const auto& [key, text] : inPack) if (key.starts_with(prefix)) keys.push_back(key);
+        return keys;
+    };
+    auto plain = FileResolver::mount({root}); REQUIRE(plain);
+    CHECK(ObjectCatalog::load(*plain, {}).navMarkerObjects().empty());
+    auto packs = FileResolver::mount({.base = root, .external = external}); REQUIRE(packs);
+    CHECK(ObjectCatalog::load(*packs, {}).navMarkerObjects() == std::vector<std::uint32_t>{0});
+    CHECK(packs->keys("data/objects/") == std::vector<std::string>{"data/objects/object2.pak"});
+    const auto file = packs->read("Data\\Art\\Buildings.csv"); REQUIRE(file);
+    CHECK(file->layer == "vfs");
+    // A loose file outranks a pack, as in the game's VFS.
+    write(root / "data/art/buildings.csv", "loose");
+    auto loose = FileResolver::mount({.base = root, .external = external}); REQUIRE(loose);
+    CHECK(bytes(*loose->read("data/art/buildings.csv")) == "loose");
+}
+
 namespace {
 // V1 resolver conformance corpus: the same tests/fixtures/vfs_resolution.json
 // the engine ladder (tests/unit/test_file_family_contract.cpp) and the static

@@ -758,7 +758,10 @@ def foreign_engines() -> List[Tuple[int, str]]:
     """Engines running on the host as (pid, image). Empty under a private lease file: a test never looks at the real host."""
     if redirected():
         return []
-    engines = child_registry.engine_processes()
+    # An engine running from a lane's scratch, slot or install is a lane's process, not the owner's game (a hung lane editor must not
+    # block every other lane); an image path that cannot be read still counts as foreign.
+    engines = [(pid, image) for pid, image in child_registry.engine_processes()
+               if not host_os.is_lane_image(child_registry.image_path(pid))]
     try:
         import psutil
     except ImportError:

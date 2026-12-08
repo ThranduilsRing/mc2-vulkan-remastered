@@ -142,6 +142,15 @@ def _load_bookmarks(path: Path) -> tuple[str, list[dict]]:
     return doc.get("mission", ""), doc.get("bookmarks", [])
 
 
+def is_editor_launcher(exe: Path) -> bool:
+    """True for the shipped "Mission Editor.exe" (tools/editor_launcher), which starts `mc2.exe --editor` itself; False for the
+    legacy standalone editor binary, which has its own capture flags (run_editor_capture.py)."""
+    try:
+        return b"MC2EDITORLAUNCHER1" in Path(exe).read_bytes()
+    except OSError:
+        return False
+
+
 def _kill_existing_mc2() -> None:
     # HARNESS-ISOLATION-1: the harness is now ALWAYS concurrent-safe. It never
     # taskkills foreign/other-session mc2.exe; instead it reaps ONLY its own tracked
@@ -592,7 +601,7 @@ def run_one(exe: Path, mission: str, bookmarks_path: Path, out_dir: Path,
         print(f"[viscap] WARN render option rejected by the engine's grammar: {rj}", file=sys.stderr)
     proc_args = [str(exe), "--profile", "stock", "--mission", mission_token,
                  "--duration", str(duration)]
-    if globals().get("_EDITOR_MODE", False):
+    if globals().get("_EDITOR_MODE", False) and not is_editor_launcher(exe):   # the launcher adds --editor itself
         proc_args.append("--editor")
     if classic_assets:
         proc_args.append("--classic-assets")
@@ -1110,7 +1119,10 @@ def main() -> int:
                          "frames instead of a mission bookmark sweep; delegates to scripts/screen_shot.py")
     args = ap.parse_args()
     _EDITOR_MODE = args.editor
-    if Path(args.exe).name.lower() == "mission editor.exe":
+    is_mission_editor_exe = Path(args.exe).name.lower() == "mission editor.exe"
+    if is_mission_editor_exe and is_editor_launcher(Path(args.exe)):
+        _EDITOR_MODE = True     # the shipped Mission Editor.exe starts mc2.exe --editor; the engine capture below drives it like mc2.exe
+    elif is_mission_editor_exe:
         import run_editor_capture
         sys.argv = [run_editor_capture.__file__, "--exe", args.exe,
                     "--mission", "stock:" + args.mission,
