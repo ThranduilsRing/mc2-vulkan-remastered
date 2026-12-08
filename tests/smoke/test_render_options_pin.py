@@ -21,7 +21,8 @@ def values(**changes):
 
 def test_table_has_the_engines_options_with_their_defaults():
     t = {o.key: o for o in rop.table()}
-    assert len(t) == 72   # +BeamLighting, +ProceduralBeams (65f4181f1f, f44946e678), +ScreenBrightness, +ScreenGamma, +AnimatedMenuPlanet
+    assert len(t) == 73   # +BeamLighting, +ProceduralBeams (65f4181f1f, f44946e678), +ScreenBrightness, +ScreenGamma, +AnimatedMenuPlanet, +MenuStyle
+    assert t["MenuStyle"].default == 0 and (t["MenuStyle"].lo, t["MenuStyle"].hi) == (0, 2)
     assert t["BeamLighting"].default is True and t["ProceduralBeams"].default is True
     assert t["FogOfWarDarkening"].default is False
     assert t["SkyWeather"].default is False   # owner 12-11: sky + weather ships OFF

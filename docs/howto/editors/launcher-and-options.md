@@ -70,6 +70,7 @@ Most graphics settings, the display mode and the graphics card are set in the ga
 | `FrameRateLimit` | `l` | 0 to 6 | frame cap steps |
 | `UiScale`, `CursorSize` | `l` | 0 to 3 | interface and cursor size |
 | `UpdatedTrees` | `b` | `TRUE` or `FALSE` | **Trees**: Classic (`FALSE`) or Remastered (`TRUE`) |
+| `MenuStyle` | `l` | 0 to 2 | **Menu style**: Classic, Remastered clean or Remastered worn (applies after a restart) |
 
 ## How it works
 

@@ -1484,10 +1484,20 @@ bool drawPlanetLoop(int driftX, int driftY)
 	}
 	return true;
 }
+
+// MENU-FRAME-1 (owner 2026-12-08): the top row of frame tiles (mcl_sp.fit AnimObjects 21..24, y 0..37) overlaps the "MechCommander 2" title.
+// Hidden for every menu style; the title stays and nothing else moves.
+void hideTopFramePieces(LogisticsScreen& scene)
+{
+	constexpr long kFirst = 21, kLast = 24;
+	for (long i = kFirst; i <= kLast && i < scene.animObjectsCount; ++i)
+		scene.animObjects[i].showGUIWindow(false);
+}
 } // namespace
 
 void MainMenu::renderPlanetBackground(LogisticsScreen& scene)
 {
+	hideTopFramePieces(scene);
 	// New backdrop: drawn first, full screen, in the UI layer; it replaces only the starfield tiles (AnimObjects 0-11). The moon (12) and
 	// the planet limb draw over it (layout A): the NASA loop once its frames are loaded, the eight stock tiles (13-20) until then.
 	const bool newBackdrop = drawMenuBackdrop(menuBackdropChoice());
