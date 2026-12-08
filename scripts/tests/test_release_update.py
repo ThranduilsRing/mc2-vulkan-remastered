@@ -33,7 +33,8 @@ def cut(tmp_path, monkeypatch):
     new = {"mc2.exe": b"new", "shaders/vulkan/a.spv": b"a2", "data/art/stock.tga": b"t", "data/art/changed.tga": b"c2",
            "data/art/menu.ktx2": b"K" * 2000, "data/art/CREDITS-menu.txt": b"credit", "data/tree_maker/models.json": b"{}",
            "data/tree_maker/oak.glb": b"G" * 500, "data/missile_models/m.ase": b"mesh", "paks/loose.mc2pak": b"pak",
-           "license.txt": b"L", "INSTALL.txt": b"full cut guide", "tools/old_tool.py": b"x"}
+           "license.txt": b"L", "INSTALL.txt": b"full cut guide", "tools/old_tool.py": b"x",
+           "tools/mech_import/.gitignore": b"*.pyc"}
     make_zip(prior / "mc2-base-pt1.zip", old | {"tools/old_tool.py": b"x"})
     make_zip(prior / "mc2-campaigns-pt1.zip", {"mods/c/mod.json": b"{}"})
     make_zip(current / "mc2-base-pt1.zip", new)
@@ -77,6 +78,11 @@ def test_a_changed_data_file_stays_loose_so_it_beats_the_older_loose_copy(cut):
     assert "data/art/changed.tga" in names(cut.out / "mc2-update-0.1.3.zip")
     assert ru.plan_update(ru.index_zips(cut.prior, "*.zip"), ru.index_zips(cut.current, "*.zip"), {}, cut.engine).packed.keys() \
         == {"data/art/menu.ktx2", "data/tree_maker/oak.glb", "data/missile_models/m.ase"}
+
+
+def test_git_metadata_in_the_cut_never_reaches_the_update(cut):
+    ru.build(cut)
+    assert not any(n.endswith(".gitignore") for n in names(cut.out / "mc2-update-0.1.3.zip"))
 
 
 def test_removed_shaders_are_reported_and_the_previous_files_are_not_deleted_by_the_update(cut, capsys):

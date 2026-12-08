@@ -367,13 +367,18 @@ def _stock_pak_executable(pak_name, logical, pack, entry) -> bool:
 def _scan_member(name, stream, trees):
     if name.lower().startswith(TREE_MAKER_PREFIX):
         return trees.take(name, stream)
-    violations = _scan_file(name, stream)
+    violations = _scan_file(name, stream, trees)
     if tree_payload(name.lower()):
         violations.append(f"{name}: tree models, caches and vegetation population are not shipped")
     return violations
 
 
-def _scan_file(name, stream):
+#: The release update's overlay pack: its tree models sit in the pack while the manifest and json stay loose beside it (the engine
+#: opens those from disk), so its tree files are judged together with the outer package's, not against a manifest of their own.
+UPDATE_OVERLAY_PACK = "paks/extras.mc2pak"
+
+
+def _scan_file(name, stream, shared=None):
     if not name.lower().endswith(".mc2pak"):
         return _inspect(name, stream, reject_archives=True)
     if release_junk(name):
@@ -383,9 +388,10 @@ def _scan_file(name, stream):
         # a compressed outer member replay its decompression from the start.
         with tempfile.TemporaryFile() as seekable:
             shutil.copyfileobj(stream, seekable, CHUNK_SIZE)
-            return _scan_file(name, seekable)
+            return _scan_file(name, seekable, shared)
     violations = []
-    trees = TreeMakerPack()
+    overlay = shared is not None and name.lower() == UPDATE_OVERLAY_PACK
+    trees = shared if overlay else TreeMakerPack()
     prefix = name.rpartition("/")[0] if name.lower().startswith("mods/") else ""
     if reason := _path_reason(name.lower()):
         violations.append(f"{name}: {reason}")
@@ -408,7 +414,8 @@ def _scan_file(name, stream):
                     if tree_payload(logical.lower()):
                         issues.append(f"{logical}: tree models, caches and vegetation population are not shipped")
                 violations.extend(f"{name}: {issue}" for issue in issues)
-    trees.verify()
+    if not overlay:
+        trees.verify()
     return violations
 
 

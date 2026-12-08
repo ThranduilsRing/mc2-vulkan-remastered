@@ -42,6 +42,7 @@ REPO = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO / "scripts"))
 sys.path.insert(0, str(REPO / "tools"))
 import console_child  # noqa: E402
+import release_asset_guard  # noqa: E402
 import release_packer  # noqa: E402
 
 UPDATE_STEM = "mc2-update"
@@ -113,6 +114,11 @@ def head_files(repo: Path) -> dict[str, bytes]:
     files["modkit/START-HERE.txt"] = (repo / "scripts/release_modkit_start_here.txt").read_bytes()
     files["CREDITS.txt"] = (repo / "CREDITS.txt").read_bytes()
     return files
+
+
+def junk(name: str) -> bool:
+    """Metadata the release guard refuses (.gitignore ...): the update never carries it, whatever the cut holds."""
+    return release_asset_guard.release_junk(name)
 
 
 def regenerated(name: str) -> bool:
@@ -201,7 +207,7 @@ def plan_update(prior: dict[str, Member], current: dict[str, Member], head: dict
     packed: dict[str, Path | bytes] = {}
     changed_paks = []
     for key, member in sorted(current.items()):
-        if key in NOTICES or regenerated(member.name) or member.name in head:
+        if key in NOTICES or regenerated(member.name) or member.name in head or junk(member.name):
             continue
         before = prior.get(key)
         if before is not None and (before.size, before.crc) == (member.size, member.crc):
@@ -372,7 +378,7 @@ def verify_update(prior: dict[str, Member], current: dict[str, Member], update: 
     after = update_members(update)
     problems = []
     for key, member in sorted(current.items()):
-        if key in NOTICES or regenerated(member.name) or member.name in head:
+        if key in NOTICES or regenerated(member.name) or member.name in head or junk(member.name):
             continue
         have = after.get(key) or prior.get(key)
         if have is None or (have.size, have.crc) != (member.size, member.crc):
