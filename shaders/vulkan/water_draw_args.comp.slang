@@ -1,7 +1,7 @@
 // water_draw_args.comp.slang -- native Vulkan port of shaders/gpu_driven_cmd_patch.comp for the water draw (step 3.4P).
 //
 // One workgroup: turns the cull's atomic visibleCount (header[0]) into a VkDrawIndirectCommand
-// { vertexCount = min(visibleCount, maxThin) * 6, instanceCount = 1, firstVertex = 0, firstInstance = 0 } (command 0, near) and a second command for the far list,
+// { vertexCount = min(visibleCount, maxThin) * 6, instanceCount = 1, firstVertex = 0, firstInstance = 0 },
 // so the water draw consumes the GPU-produced count without a CPU readback.
 //
 // Set 0:
@@ -27,10 +27,4 @@ void main(uint3 tid : SV_DispatchThreadID)
     drawArgs[1] = 1u;
     drawArgs[2] = 0u;
     drawArgs[3] = 0u;
-    // Second command: the far list, the last farCount records of the buffer.
-    uint farCount = min(header[1], uint(P.v.x) - count);
-    drawArgs[4] = farCount * uint(P.v.y);
-    drawArgs[5] = 1u;
-    drawArgs[6] = (uint(P.v.x) - farCount) * uint(P.v.y);
-    drawArgs[7] = 0u;
 }
