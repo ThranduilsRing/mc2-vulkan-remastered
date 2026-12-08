@@ -92,18 +92,20 @@ If a texture is missing, the log says `[MODOVERRIDE_TEX] ERROR model '...' textu
 
 ## Status of this page
 
-UPDATE mod-proofs-3 (build 74c08e0d9, proof `G:/mc2-proofs/mod-proofs-3/tree/`): re-run with the glTF `baseColorFactor` now honoured for untextured materials. The picture is unchanged: the oaks still draw as white, bare trees on the horizon, so the cause is NOT the missing base colour (the oaks' materials are textured). The log is clean (`[MODOVERRIDE_TEX] slot=0 name='tm_autumn_oak_7001_l0_1.tga' -> gosHandle=497`, `slot=1 name='a_tm_autumn_oak_7001_l0_3.tga' -> gosHandle=498 alpha=1`, `tree registerStatic name=Palm1 ... lodCount=4`). THIS PAGE DOES NOT WORK AS WRITTEN YET: the mod loads but the trees do not look like orange oaks. Open problem for the static-prop/tree draw path (textures resolve, pixels are white).
+Works. Proof: `G:/mc2-proofs/mod-proofs-5/` (before: white bare trees; after: orange autumn oaks with leaves and bark, low-angle views of mission 1). The earlier white-oak bug was an engine bug, now fixed: a replaced tree whose textures differed from the species' defaults left the batched draw path for an untextured one. Needs a build that includes the `publishTo` fix (`mclib/tree_texture_bindings.h`).
 
+How it was checked: `autumn_oak.json` through `generate.py`, `cook.py` and `make_tree_mod.py` as written above, mod active, mission 1, trace on. The trace shows `tree 'palm1': render override applied`; the picture shows orange oaks where the palms stood.
 
-The engine changes below are proven offline (unit tests, box build). In game (build cd819d319, proof `G:/mc2-proofs/mod-proofs-1/tree/`) the tree mod loads: the log shows the four mesh levels cooked, the textures found (`[MODOVERRIDE_TEX] ... gosHandle=...`, no error line) and `tree registerStatic name=Palm1 ... lodCount=4`. But the picture is NOT right: the palms of mission 1 appear as white, bare, spiky trees on the horizon, not orange oaks with leaves. So this page is NOT verified. The picture above shows the earlier, workaround version. Open problem: the trees draw white although every texture resolved.
+Engine behaviour worth knowing: no GLB patch (a mod's tree-maker output is detected from its `TreeMakerUnits` root node and read Y-up as written; any other Y-up model can say `"upAxis": "y"` in its record); textures are looked up beside the model first, then in `data/tgl/128/`; a lod entry may carry its own `materials`, which makes the far card draw with its own texture instead of the trunk's.
 
-What changed: no GLB patch (a mod's tree-maker output is detected from its `TreeMakerUnits` root node and read Y-up as written; any other Y-up model can say `"upAxis": "y"` in its record); textures are looked up beside the model first, then in `data/tgl/128/`; a lod entry may carry its own `materials`, which is what makes the far card draw with its own texture instead of the trunk's.
+`modern-tree-pack-v1` is source-only: its output was not loaded in the game, so it is not shipped as a ready mod.
 
 ## Common mistakes
 
 - Trees upside down or buried, from a model that is not tree-maker output. Add `"upAxis": "y"` to its record if it is authored Y-up. Stock-style models keep the old convention.
 - Trees dark red with no leaves. The colour textures are not beside the meshes or in `data/tgl/128/`. The log names the missing file.
 - Brown flat panels in the distance. A lod entry has no `materials` of its own, so it borrows level 0's. Give each lod entry the `materials` of its own record in `models.json` (the script does).
+- White or untextured trees with the texture log clean. You are on a build older than the `publishTo` tree fix.
 - Wrong species name. The name after `tree:` must be the stock name exactly. Use the trace to read the names a mission uses.
 - Nothing changed. Check that the mod is active, and that `mod.json` and `models.json` are valid JSON.
 
