@@ -1881,10 +1881,6 @@ def main():
             # Normal harness launches cannot inherit a dev socket selector.
             cfg.env_extra.update(MC2_BRIDGE="0", MC2_BRIDGE_PORT="0", MC2_BRIDGE_SESSION="")
             result = run_one(cfg)
-        if not args.headless and not args.capture_bookmark:
-            # GPU discipline (owner 12-08): the slot covers the engine run only. Grading, fingerprint scans and the report below hold no GPU;
-            # the next mission (loop top) or any later launch (nofocus.spawn -> ensure_held) queues again.
-            _host_lease.release()
         for _bundle, _reason in crash_watch.new_real():
             print(f"[runner] [CRASH_BUNDLE] {label}: {_bundle} ({_reason})", file=sys.stderr)
             result.verdict.buckets.append("crash_bundle")
