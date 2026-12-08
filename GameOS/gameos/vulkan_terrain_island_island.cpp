@@ -425,15 +425,20 @@ mc2vk::OwnedPipeline build_terrain_pipeline(const TerrainPipelineRecipe& r,
     stages[1].sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
     stages[1].stage = VK_SHADER_STAGE_FRAGMENT_BIT; stages[1].module = r.frag; stages[1].pName = "main";
     if (r.planar) cba[1].colorWriteMask = 0;
-    std::array<int32_t, 14> data{};
-    std::array<VkSpecializationMapEntry, 14> entries{};
+    std::array<int32_t, 15> data{};
+    std::array<VkSpecializationMapEntry, 15> entries{};
     unsigned n = 0;
     const auto add = [&](uint32_t id, int32_t value) {
         entries[n] = {id, static_cast<uint32_t>(n * sizeof(int32_t)), sizeof(int32_t)};
         data[n++] = value;
     };
     if (!r.skirt) add(0, r.csmDebug);
-    if (r.planar) add(10, 1);
+    if (r.planar) {
+        add(10, 1);
+        // Metal (KosmicKrisp / MoltenVK) draws a garbage polygon over water from the shoreline wet/foam band in this pass; other drivers keep it.
+        const VkDriverId drv = mc2vk::getOrCreateEngineVulkanContext().driverId();
+        if (drv == VK_DRIVER_ID_MESA_KOSMICKRISP || drv == VK_DRIVER_ID_MOLTENVK) add(16, 1);
+    }
     else if (mc2::options::lowCost()) add(15, 1);   // Low preset: the reflected pass's parallax and detail cuts on the main view
     if (key) {
         const auto values = key->values();
