@@ -140,7 +140,7 @@ def write_payload_manifest(install, commit):
 
 # Box-wide build semaphore (owner P0 2026-11-10: 10 lanes ran `ninja -j16` at once on a ~17-CPU quota). A FIFO of ticket files in
 # $BQ named <ns-timestamp>.<lane>.<pid>; the first N live tickets build, the rest wait and print their position every 60 s.
-# One build at a time (MC2_BOX_BUILDS overrides) on the dedicated BUILD_CPUS of locks/cores.env, -j = how many cores that list holds, capped at the cgroup quota. Dead tickets (pid gone) are pruned by whoever looks.
+# BUILDS builds at a time (cores.env BUILDS, default 1; MC2_BOX_BUILDS overrides) on the dedicated BUILD_CPUS of locks/cores.env, -j = how many cores that list holds, capped at the cgroup quota. Dead tickets (pid gone) are pruned by whoever looks.
 GAME_CHECK = r'''
 # A free-text row invoking the game (directly or through --exe) must produce a fresh engine log.
 game_not_run() {
@@ -179,7 +179,7 @@ bq_waiting_line() {
 }
 bq_acquire() {
   local n me last=0 now
-  n=${MC2_BOX_BUILDS:-1}; [ "$n" -ge 1 ] || n=1
+  n=${MC2_BOX_BUILDS:-${BUILDS:-1}}; [ "$n" -ge 1 ] || n=1
   mkdir -p "$BQ"; TK="$BQ/$(date +%s%N).$BR.$$"; echo $$ > "$TK"; me=$(basename "$TK")
   while :; do
     bq_scan "$me"
@@ -333,7 +333,7 @@ if [ "${FREE_GB:-0}" -lt "${MC2_BOX_MIN_FREE_GB:-15}" ]; then echo "[box_run] BO
 [ -f /workspace/locks/cores.env ] && . /workspace/locks/cores.env   # the one core map (BUILD_CPUS, GPU<n>_CPUS)
 rm -f "$OUT"/rows.tsv "$OUT"/fingerprints.tsv   # both are append-only: a stale PASS from an earlier run at this sha must never come back
 printf '%s\n' "${ROWS[@]}" > "$OUT/requested.tsv"
-BCPUS=${BUILD_CPUS:-8-$(( $(nproc) - 1 ))}   # builds: the dedicated BUILD_CPUS of cores.env at nice 19, one build at a time (bq_acquire), no GPU lock held (the lock only wraps game rows)
+BCPUS=${BUILD_CPUS:-16-$(( $(nproc) - 1 ))}   # builds: the dedicated BUILD_CPUS of cores.env at nice 19, one build at a time (bq_acquire), no GPU lock held (the lock only wraps game rows)
 BUILD_J=$(bq_j "$BCPUS")
 export GIT_LFS_SKIP_SMUDGE=1
 # source: bundle was fetched into the mirror as refs/lanes/$BR by the Windows half
