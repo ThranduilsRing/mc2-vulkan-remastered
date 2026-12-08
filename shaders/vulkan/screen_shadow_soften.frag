@@ -33,9 +33,9 @@ const float kGroundMin = 247.5 / 255.0;   // ground GBuffer1.a = (248 + 7 * term
 const int kRayN = 32;              // steps of the blocker march
 const float kRayStepPx = 5.0;      // world step of the march, in pixel widths at the receiver
 const float kRayDepthEps = 0.012;  // relative depth margin that counts as a surface in front of the ray
-const float kPenumbra = 0.3;      // penumbra width per unit of blocker distance (tan of the artistic light size)
+const float kPenumbra = 0.14;      // penumbra width per unit of blocker distance (tan of the artistic light size)
 const float kMinRadius = 3.0;      // pixels at 1080p: even the contact edge loses its stair-steps
-const float kMaxRadius = 30.0;
+const float kMaxRadius = 26.0;
 const int kTaps = 48;
 const float kEdge = 0.03;
 vec2 gSize;
@@ -90,7 +90,7 @@ void main() {
     vec3 w0 = worldAt(c0);
     float pxW = length(worldAt(c0 + ivec2(1, 0)) - w0);
     float stepW = max(pxW, 1e-3) * kRayStepPx;
-    float blockerW = stepW * float(kRayN);                // no caster seen on screen: a distant one
+    float blockerW = stepW * float(kRayN) * 0.5;          // no caster seen on screen: one at a middling distance
     for (int i = 1; i <= kRayN; ++i) {
         vec3 p = wd + moverFrame.sun.xyz * (stepW * float(i));
         vec4 q = u.viewProj * vec4(p, 1.0);
