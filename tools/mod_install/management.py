@@ -6,6 +6,7 @@ import os
 from pathlib import Path
 import re
 import shutil
+import struct
 import tempfile
 import uuid
 
@@ -142,6 +143,48 @@ def rollback(args, canonical_guard):
     return 0
 
 
+TERRAIN_LAYER_EDGE = 2048        # every stock detail-normal layer; the game's array needs the same size for all
+TERRAIN_LAYER_MIPS = 12          # 2048 down to 1x1
+TERRAIN_LAYER_FORMATS = {37: "RGBA8", 145: "BC7"}   # VkFormat values the array accepts
+TERRAIN_LAYER_FILES = [f"data/terrain_layers/{n}_normal.ktx2" for n in ("grass_turf", "dirt_sand", "forest_floor", "beach_sand")] + \
+                      [f"data/textures/mat{i}_normal.ktx2" for i in range(6)]
+
+
+def ktx2_header(path):
+    """(vkFormat, width, height, levels) of a KTX2 file, or None when it is not one."""
+    with open(path, "rb") as f:
+        head = f.read(44)
+    if len(head) < 44 or head[:12] != b"\xabKTX 20\xbb\r\n\x1a\n":
+        return None
+    vk, _type_size, width, height = struct.unpack_from("<IIII", head, 12)
+    return vk, width, height, struct.unpack_from("<I", head, 40)[0]
+
+
+def terrain_layer_lines(label, data):
+    """ERROR lines for a mod's terrain detail layers the game will reject (it logs them too, as [MOD] ERROR)."""
+    lines = []
+    root = Path(data).parent
+    for rel in TERRAIN_LAYER_FILES:
+        path = root / rel
+        if not path.is_file():
+            continue
+        header = ktx2_header(path)
+        if header is None:
+            lines.append(f"ERROR terrain detail layer [{label}] {rel}: not a KTX2 file")
+            continue
+        vk, width, height, levels = header
+        problems = []
+        if (width, height) != (TERRAIN_LAYER_EDGE, TERRAIN_LAYER_EDGE):
+            problems.append(f"is {width}x{height}, needs {TERRAIN_LAYER_EDGE}x{TERRAIN_LAYER_EDGE}")
+        if levels != TERRAIN_LAYER_MIPS:
+            problems.append(f"has {levels} mips, needs {TERRAIN_LAYER_MIPS}")
+        if vk not in TERRAIN_LAYER_FORMATS:
+            problems.append(f"has VkFormat {vk}, needs RGBA8 (37) or BC7 (145)")
+        if problems:
+            lines.append(f"ERROR terrain detail layer [{label}] {rel} {'; '.join(problems)}: the game will not use it")
+    return lines
+
+
 def conflict_lines(deploy, active, dependencies=None):
     """Predict through the merged L1 resolver, using live bytes even for legacy mods."""
     # Runtime folder names predate package ids and may contain uppercase letters.
@@ -173,6 +216,7 @@ def conflict_lines(deploy, active, dependencies=None):
             if not label.endswith("#scratch"):
                 lines.append(f"WARN missing dependency: {label}")
             continue
+        lines.extend(terrain_layer_lines(label, data))
         index = {}
         _index_mod_layer(index, {}, str(data), label)
         for key, (path, _) in index.items():
@@ -205,6 +249,8 @@ def check(args):
     lines = conflict_lines(args.deploy, args.active, parse_mod_deps(args.deps))
     for line in lines:
         print(line)
+    if any(line.startswith("ERROR") for line in lines):
+        return 1
     if args.log:
         actual = Counter(re.findall(r"\[mod-dup\] [^\r\n]+", Path(args.log).read_text(encoding="utf-8-sig")))
         predicted = Counter(line for line in lines if line.startswith("[mod-dup]"))

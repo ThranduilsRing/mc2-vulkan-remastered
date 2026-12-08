@@ -33,3 +33,18 @@ def test_bad_tables_rejected(text):
     mod, z = table(text)
     with pytest.raises(ValueError):
         mod.read_aliases(z)
+
+
+def test_extract_alias_to_mixed_case_entry(tmp_path):
+    """A loose pak stores entries under their on-disk case; the alias table names the target by its lower-case key."""
+    mod = importlib.util.module_from_spec(SPEC)
+    SPEC.loader.exec_module(mod)
+    pak = tmp_path / "loose.mc2pak"
+    with zipfile.ZipFile(pak, "w") as z:
+        z.writestr("data/Art/Mixed.PNG.ktx2", b"payload")
+        z.writestr(mod.ALIASES, b"data/art/copy.png.ktx2\tdata/art/mixed.png.ktx2\tdata\n")
+    out = tmp_path / "out"
+    assert mod.main(["extract", str(pak), str(out)]) == 0
+    assert (out / "data/art/copy.png.ktx2").read_bytes() == b"payload"
+    assert (out / "data/Art/Mixed.PNG.ktx2").read_bytes() == b"payload"
+    assert mod.main(["list", str(pak)]) == 0

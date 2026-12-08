@@ -2,7 +2,9 @@
 // Declared in the class headers; shared names in terrtxm2_internal.h.
 #include "Platform/DataPath.hpp"
 #include "mc2_czstring.h"
+#include <array>
 #include <bit>
+#include <string>
 #include "terrtxm2_internal.h"
 #include "content_error.h"
 #include "texture_assets.h"
@@ -674,17 +676,31 @@ long TerrainColorMap::init (char *fileName)
 			grassPath.init(texturePath, normalNames[1], ".tga");
 			dirtPath.init(texturePath, normalNames[2], ".tga");
 			bool turf = false, sand = false;
+			std::array<std::string, 8> layerFile;   // the file each loaded layer came from, to name a rejected one
+			std::array<bool, 8> reported{};
 			usedCooked = mc2::terrain::loadCookedNormals(std::span(cooked), LookupModOwner(grassPath) != nullptr, LookupModOwner(dirtPath) != nullptr,
 				[&](int mat, bool alt) {
 					if (mat == 0 && authoredNormal) return authoredNormal;
 					FullPathFileName nmPath;
 					nmPath.init(texturePath, normalNames[mat], ".tga");
-					auto layer = mc2::textures::loadCookedSidecar(alt ? (mat == 7 ? mc2::terrain::kBeachSandSource : mat == 6 ? mc2::terrain::kForestFloorSource : mat == 1 ? mc2::terrain::kGrassTurfSource : mc2::terrain::kDirtSandSource) : static_cast<const char*>(nmPath));
+					const char* source = alt ? (mat == 7 ? mc2::terrain::kBeachSandSource : mat == 6 ? mc2::terrain::kForestFloorSource : mat == 1 ? mc2::terrain::kGrassTurfSource : mc2::terrain::kDirtSandSource) : static_cast<const char*>(nmPath);
+					auto layer = mc2::textures::loadCookedSidecar(source);
+					if (mat >= 0 && mat < 8) layerFile[static_cast<size_t>(mat)] = source;
 					if (mat == 1) turf = alt && layer.has_value();
 					if (mat == 2) sand = alt && layer.has_value();
 					return layer;
 				},
-				[&](std::span<const RenderCore::KtxImage> layers) { return fields->setMaterialNormals(layers); });
+				[&](std::span<const RenderCore::KtxImage> layers) {
+					const bool ok = fields->setMaterialNormals(layers);
+					if (!ok)
+						if (const auto bad = mc2::terrain::firstLayerMismatch(layers); bad && bad->index < 8 && !reported[bad->index]) {
+							reported[bad->index] = true;   // the stack is retried with fewer layers: say it once
+							mc2::fmt::print_out("[MOD] ERROR terrain detail layer {:d} '{}' not used: {}. Layers must match the stock 2048x2048 layers; the game falls back to its own.\n",
+								mc2::fmt::as_i32(static_cast<int>(bad->index)), mc2::fmt::safe(layerFile[bad->index].c_str()), mc2::fmt::safe(bad->text.c_str()));
+							std::fflush(stdout);
+						}
+					return ok;
+				});
 			if (!usedCooked) fields->setMaterialNormals({});
 			g_terrainAuthoredDetailNormal = usedCooked && authoredNormal.has_value();
 			if (g_terrainAuthoredDetailNormal)
