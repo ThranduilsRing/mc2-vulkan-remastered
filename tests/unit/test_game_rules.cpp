@@ -1036,11 +1036,7 @@ TEST_CASE("advanced: reset to stock, bad values and notes") {
     CHECK(advancedIsStock(g));
     CHECK(g.heat == kHeatHarsh); // only the knobs reset
     GameRules h; std::vector<std::string> ch, pr;
-    applyModRulesText(h, "RangeScale = 1000
-DamageScale = abc
-NoSuchKnob = 5
-HeatDissipation = 150   // faster
-", ch, pr);
+    applyModRulesText(h, "RangeScale = 1000\nDamageScale = abc\nNoSuchKnob = 5\nHeatDissipation = 150   // faster\n", ch, pr);
     CHECK(pr.size() == 3);
     CHECK(h.rangeScale == 100); CHECK(h.damageScale == 100); // a bad line leaves the knob stock
     CHECK(h.heatDissipation == 150);
