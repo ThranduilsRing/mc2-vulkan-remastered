@@ -14,10 +14,10 @@ namespace mc2 {
 class LightRebakeEpoch {
 public:
     // False once the epoch settled: the lighting those owners would bake against is already final.
-    bool defer(void* owner) {
+    bool defer(void* actor) {
         std::lock_guard<std::mutex> g(mu_);
         if (settled_) return false;
-        if (std::find(pending_.begin(), pending_.end(), owner) == pending_.end()) pending_.push_back(owner);
+        if (std::find(pending_.begin(), pending_.end(), actor) == pending_.end()) pending_.push_back(actor);
         return true;
     }
 
