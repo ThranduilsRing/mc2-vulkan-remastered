@@ -102,8 +102,8 @@ TEST_CASE("glTF baseColorFactor of an untextured material becomes a synthetic so
     namespace mt = mech_texname;
     // White factor (the glTF default, and every stock imported material): no name, so the stock NULLTXM path is untouched.
     CHECK(mt::solidColourName(1, 1, 1, 1).empty());
-    // The Box Walker orange (linear 1.0, 0.214, 0.0): factor -> sRGB bytes -> name -> same bytes back.
-    const auto orange = mt::solidColourName(1.0f, 0.2140f, 0.0f, 1.0f);
+    // The Box Walker orange (linear 1.0, 0.216, 0.0): factor -> sRGB bytes -> name -> same bytes back.
+    const auto orange = mt::solidColourName(1.0f, 0.2160f, 0.0f, 1.0f);
     CHECK(orange == "_basecolor_ff8000ff.tga");
     unsigned char rgba[4]{};
     REQUIRE(mt::parseSolidColourName("data/tgl/128/_basecolor_ff8000ff.tga", rgba));
