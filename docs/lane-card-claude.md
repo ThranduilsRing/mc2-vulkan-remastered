@@ -82,13 +82,14 @@ The assignment overrides this card. For a missing detail, search the canonical r
 - Checks are path-scoped: a check runs per merge ONLY when the diff touches the logic it guards; everything else runs nightly.
 
 ## PC load (owner 12-02, after ~26 PC lanes overloaded the desktop)
-- Lane split: 4-6 PC lanes plus 6-10 box lanes.
-- Windows builds and the pytest suite run on the box; the PC is only for Windows-only checks (MSVC build/link of a Windows-only change, a Windows capture).
+- BOX RETIRING (owner 12-08): the box is optional and goes away at exit. With no box, EVERY row runs on the PC: `py -3 tools/box_run.py --local -- <rows>` (or `py -3 tools/pc_run.py -- <rows>`; box_run falls back to it by itself when the box does not answer). Game rows use the RTX 2070 only (MC2_VK_DEVICE=2070), background, one game at a time across lanes (lock A:/Games/mc2-ops/pc_2070.lock, held per launch), after `whose_mc2.py`.
+- Sizing is ONE knob: `py -3 scripts/pc_profile.py` (cores 8: 4 build jobs, 3 pytest workers; cores 16: 8 jobs, 6 workers). Do not hand-edit -j or -n.
+- Lane split: 4-6 PC lanes (8 cores); more only after the 16-core upgrade and `pc_profile.py --apply` by the orchestrator.
 - The owner's promotion build has priority over lane builds in the host build pool.
 
 ## Lane rules added 12-02 (owner, CURRENT)
 - No full installs for test lanes: prove on the box or from the build tree; only a v0.4 promotion deploys a full install.
-- FULL PROOF before handback: Windows + Linux build, doctest, full pytest, check-contracts, box smoke-lite, low-angle captures for visuals, determinism replay for sim; GPUs: box 0-2, PC 2070 SUPER, laptop; never the XTX.
-- Box queue is down: use blocking box_run.py --gpu auto -- <rows>, never --queue/--wait/--status.
+- FULL PROOF before handback: Windows build, doctest (`unit` row), full pytest, check-contracts, smoke-lite (on the box while it exists, else `--local`; the Linux build/clang rows retire with the box), low-angle captures for visuals, determinism replay for sim; GPUs: box 0-2, PC 2070 SUPER, laptop; never the XTX.
+- Box queue is down: use blocking box_run.py --gpu auto -- <rows>, never --queue/--wait/--status. No box: `box_run.py --local -- <rows>`.
 - Big perf lanes are not held to pixel-identical: optimize first, list any fidelity lost with low-angle crops; a paired -fidelity lane wins it back on the new path.
 - Merge windows are short: one gate, about 45 minutes, no fix loops.

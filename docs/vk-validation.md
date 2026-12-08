@@ -50,5 +50,5 @@ is recorded in `.claude/cleanup/lane2-state.md`.
   `vk_validation_raw`.
 - **Known list.** `tests/syncval/known_vuids.json` holds the reviewed hits that do not fail a row. An entry is `{id, props:{hazard_type|command|prior_command|resource: value}, reason, reviewed, expires}`; it matches on the id plus the pinned extra properties, never on message text, and an entry with no props matches nothing. After `expires` the hit is red again.
   It ships empty (the shadow.bake.mask WAW was fixed in vkcore, so a regression is red). No other allowlist.
-- **GPU-AV.** `MC2_VULKAN_VALIDATION=gpu-assisted` (run mode, never default; RESERVE_BINDING_SLOT dropped as obsolete). Box row: `tools/box_run.py -- syncval:gpuav`.
+- **GPU-AV.** `MC2_VULKAN_VALIDATION=gpu-assisted` (run mode, never default; RESERVE_BINDING_SLOT dropped as obsolete). Row: `tools/box_run.py -- syncval:gpuav` (`--local` on the PC 2070; needs the Vulkan SDK validation layer, set MC2_PC_VVL to its layer dir if it is not on the loader path).
 - **Gate.** `scripts/merge_gate.py` stage `syncval`: smoke-lite (mc2_01 day + mc2_10 night) with `MC2_VULKAN_VALIDATION=sync`; the box row `syncval:*` is the same run.

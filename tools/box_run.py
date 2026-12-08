@@ -1510,10 +1510,28 @@ def main():
     ap.add_argument("--deploy-box", action="store_true", help="install tools/box/ on the box (backs up what it replaces); --revert [TS] undoes it")
     ap.add_argument("--revert", metavar="TS", nargs="?", const="", help="with --deploy-box: restore the backup TS (default newest)")
     ap.add_argument("--repo", default=str(Path(__file__).resolve().parents[1]))
+    ap.add_argument("--local", action="store_true", help="run the rows on THIS PC's RTX 2070 via tools/pc_run.py (no box). Also MC2_BOX_LOCAL=1, or automatic when the box does not answer (MC2_BOX_AUTO_LOCAL=0 turns the fallback off)")
     ap.add_argument("rows", nargs="*")
     a = ap.parse_args([x for x in sys.argv[1:] if x != "--"])
     repo = Path(a.repo)
     SSH_REPO = repo
+    local = a.local or os.environ.get("MC2_BOX_LOCAL") == "1"
+    if a.rows and not local and not a.dry_run and not (a.resume or a.probe or a.cleanup or a.deploy_box or a.seed or a.wait or a.status is not None) \
+            and os.environ.get("MC2_BOX_AUTO_LOCAL", "1") != "0" and probe() != 0:
+        print("[box_run] the box does not answer: running the rows locally on the PC (tools/pc_run.py)", file=sys.stderr, flush=True)
+        local = True
+    if local:
+        if a.cleanup or a.deploy_box or a.seed or a.wait or a.resume or a.status is not None or a.queue:
+            print("[box_run] --local: nothing to clean/seed/queue/wait on (the PC runs rows in the foreground); nothing done")
+            return 0 if (a.cleanup or a.deploy_box or a.seed) else 2
+        if a.probe:
+            return 1
+        sys.path.insert(0, str(Path(__file__).resolve().parent))
+        import pc_run
+        rows = a.rows or (GATE_ROWS if a.gate else [])
+        if not rows:
+            ap.error("give at least one row, e.g. smoke-lite")
+        return pc_run.run_rows(rows, repo, dry_run=a.dry_run)
     if a.resume:
         if not re.fullmatch(r"[A-Za-z0-9_-][A-Za-z0-9_.-]*/[0-9a-f]{8}/[0-9a-f]{32}", a.resume):
             ap.error("invalid box run ID")
