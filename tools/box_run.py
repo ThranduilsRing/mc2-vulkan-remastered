@@ -224,6 +224,16 @@ fi
 '''
 
 OVERLAY_LIST = ".data_overlay.json"
+OVERLAY_STAMP = ".data_overlay.stamp"
+
+
+def _sig(path):
+    """[size, mtime_ns] of an existing file, [None, None] when absent"""
+    try:
+        st = Path(path).stat()
+    except OSError:
+        return [None, None]
+    return [st.st_size, st.st_mtime_ns]
 
 
 def apply_data_overlay(repo, base, tip, arm, install, golden, git_run=None):
@@ -249,6 +259,33 @@ def apply_data_overlay(repo, base, tip, arm, install, golden, git_run=None):
         previous = json.loads(listing.read_text())
     except (OSError, ValueError):
         previous = []
+    # Unchanged inputs and an untouched install: the overlay is already in place (re-applying it unlinked and re-wrote ~2300 files through one
+    # `git show` each, ~40 s, on every run of the same sha). Key = the arm's data tree + base + tip + the golden's revision list; every file
+    # the previous apply wrote must still have the size+mtime it was stamped with, so a game that rewrote one forces the full path.
+    stamp_path = install / OVERLAY_STAMP
+    try:   # the data TREES, not the commits: a code-only commit leaves every tree id (and so the overlay) unchanged
+        trees = [git_bytes("rev-parse", f"{x}:data").decode().strip() if x else "" for x in (base, tip, arm)]
+        gold_rev = golden / ".data-revision"
+        key = hashlib.sha1("|".join([*trees, hashlib.sha1(gold_rev.read_bytes() if gold_rev.is_file() else b"").hexdigest()]).encode()).hexdigest()
+    except (subprocess.CalledProcessError, OSError, UnicodeDecodeError):
+        key = None
+    if key:
+        try:
+            st = json.loads(stamp_path.read_text())
+            if st["key"] == key and sorted(st["files"]) == sorted(previous):
+                for rel, (size, mtime_ns, gsize, gmtime_ns) in st["files"].items():
+                    f, g = install / rel, golden / rel
+                    if size is None:
+                        if f.exists():
+                            raise ValueError(rel)
+                    elif (f.stat().st_size, f.stat().st_mtime_ns) != (size, mtime_ns):
+                        raise ValueError(rel)
+                    if (g.stat().st_size, g.stat().st_mtime_ns) != (gsize, gmtime_ns) if g.exists() else gsize is not None:   # the golden moved under it
+                        raise ValueError(rel)
+                print(f"[box_run] data_overlay files={st['n']} bytes={st['bytes']} (unchanged since the last run: skipped)", flush=True)
+                return st["n"], st["bytes"]
+        except (OSError, ValueError, KeyError, TypeError):
+            pass
     for rel in previous:   # undo the last overlay: back to the golden's file (a hardlink again) or absent
         dst, src = install / rel, golden / rel
         dst.unlink(missing_ok=True)
@@ -281,12 +318,26 @@ def apply_data_overlay(repo, base, tip, arm, install, golden, git_run=None):
     changed = sorted(set(changed) | stale)
     files = size = 0
     done = []
+    batch = None if git_run else subprocess.Popen(["git", "-C", repo, "cat-file", "--batch"], stdin=subprocess.PIPE, stdout=subprocess.PIPE)   # one process, not one `git show` per file (~25 ms each)
+
+    def blob_of(rel):
+        if batch is None:
+            try:
+                return git_bytes("show", f"{arm}:{rel}")
+            except subprocess.CalledProcessError:
+                return None   # absent at this arm's revision: the arm has no such file
+        batch.stdin.write((arm + ":" + rel + chr(10)).encode())
+        batch.stdin.flush()
+        head = batch.stdout.readline().split()
+        if len(head) < 3 or head[1] != b"blob":   # "<name> missing"
+            return None
+        data = batch.stdout.read(int(head[2]))
+        batch.stdout.read(1)
+        return data
+
     for rel in changed:
         dst = install / rel
-        try:
-            blob = git_bytes("show", f"{arm}:{rel}")
-        except subprocess.CalledProcessError:
-            blob = None   # absent at this arm's revision: the arm has no such file
+        blob = blob_of(rel)
         dst.unlink(missing_ok=True)
         if blob is not None:
             dst.parent.mkdir(parents=True, exist_ok=True)
@@ -296,7 +347,18 @@ def apply_data_overlay(repo, base, tip, arm, install, golden, git_run=None):
             size += len(blob)
         files += 1
         done.append(rel)
+    if batch is not None:
+        batch.stdin.close()
+        batch.wait()
     listing.write_text(json.dumps(done))
+    if key:
+        try:
+            stamp_path.write_text(json.dumps({"key": key, "n": files, "bytes": size, "files": {
+                rel: [*_sig(install / rel), *_sig(golden / rel)] for rel in done}}))
+        except OSError:
+            stamp_path.unlink(missing_ok=True)
+    else:
+        stamp_path.unlink(missing_ok=True)
     print(f"[box_run] data_overlay files={files} bytes={size}", flush=True)
     return files, size
 
