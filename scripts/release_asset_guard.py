@@ -17,6 +17,8 @@ import tempfile
 import zipfile
 
 CHUNK_SIZE = 1024 * 1024
+BACKUP_PATTERNS = ("*.bak*", "*.old", "*.orig", "*~", "*.fitold", "*_old.*")
+BACKUP_ALLOWLIST = json.loads(Path(__file__).with_name("release-backup-allowlist.json").read_text(encoding="utf-8"))
 EXECUTABLE_SUFFIXES = {".exe", ".bat", ".cmd", ".com", ".scr"}
 ENGINE_EXECUTABLES = {"mc2.exe", "mission editor.exe", "crashpad_handler.exe", "run-editor.bat"}
 # Original game files packed from the stock FSTs that carry an executable suffix. The engine never runs them; they are
@@ -184,6 +186,17 @@ class TreeMakerPack:
             raise ValueError("tree maker manifest does not match payload")
 
 
+def release_junk(name: str) -> bool:
+    """The backup allowlist maps exact install-relative paths to runtime references."""
+    name = PurePosixPath(name.replace("\\", "/")).as_posix().casefold()
+    parts = PurePosixPath(name).parts
+    if any(part == "thumbs.db" or part.startswith(".git") for part in parts):
+        return True
+    return not BACKUP_ALLOWLIST.get(name) and any(
+        fnmatchcase(part, pattern) for part in parts for pattern in BACKUP_PATTERNS
+    )
+
+
 def _path_reason(name: str) -> str | None:
     parts = PurePosixPath(name).parts
     if any(part in {"mc2conversions", "battletech_2018_dump", "_bin",
@@ -208,7 +221,6 @@ def unapproved_executable(name: str, allowed=ENGINE_EXECUTABLES) -> bool:
 
 
 def _legacy_names() -> set[str]:
-    import json
     manifest = Path(__file__).resolve().parents[1] / "docs/testing/mech_glb_external_pack.json"
     entries = json.loads(manifest.read_text(encoding="utf-8"))["entries"]
     names = set()
@@ -225,6 +237,8 @@ LEGACY_NAMES = _legacy_names()
 def _inspect(name: str, stream, *, reject_archives: bool = False) -> list[str]:
     """Bounded reads; overlap catches signatures split across chunk boundaries."""
     name = PurePosixPath(name.replace("\\", "/")).as_posix().lower()
+    if reject_archives and release_junk(name):
+        return [f"{name}: release backup or metadata"]
     if reject_archives and terrain_experiment(name):
         return [f"{name}: local terrain experiment omitted from release"]
     candidate = _text_exception(name)
@@ -362,6 +376,8 @@ def _scan_member(name, stream, trees):
 def _scan_file(name, stream):
     if not name.lower().endswith(".mc2pak"):
         return _inspect(name, stream, reject_archives=True)
+    if release_junk(name):
+        return [f"{name}: release backup or metadata"]
     if isinstance(stream, zipfile.ZipExtFile):
         # ZIP directories and aliases require random access. Backward seeks on
         # a compressed outer member replay its decompression from the start.

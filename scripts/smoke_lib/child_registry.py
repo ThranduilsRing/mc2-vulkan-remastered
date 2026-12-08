@@ -34,8 +34,14 @@ def default_registry_dir(root: Path, platform: str = sys.platform) -> Path:
     a shipped package (no .git) keeps a per-root one. MC2_CHILD_REGISTRY_DIR overrides both."""
     if platform != "win32":
         return Path.home() / ".cache/mc2/smoke_children"
-    if (root / ".git").exists():
-        return Path(root.anchor) / "Games/mc2-opengl/.smoke_children"  # machine-wide dev registry on the checkout's own drive
+    git = root / ".git"
+    if git.is_file():
+        # Linked worktrees can live on a different drive from the main checkout.
+        marker, _, target = git.read_text(encoding="utf-8").strip().partition(": ")
+        if marker == "gitdir" and target:
+            root = (root / target).resolve()
+    if git.exists():
+        return Path(root.anchor) / "Games/mc2-opengl/.smoke_children"
     return root / ".smoke_children"
 
 

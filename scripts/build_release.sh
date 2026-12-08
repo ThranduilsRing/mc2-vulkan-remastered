@@ -430,10 +430,10 @@ if [ -n "$SEED_MANIFEST" ]; then
     py -3 "$REPO/tools/make_pipeline_seed.py" --manifest "$SEED_MANIFEST" --exe "$STAGE/engine/mc2.exe"         --shaders "$STAGE/engine/shaders/vulkan" --force-validate --install "$STAGE/engine/shaders/vulkan"         || { echo "[seed] FAIL: the manifest does not belong to this mc2.exe; record a new one (see --help)"; exit 1; }
 fi
 # The in-game campaign importer's file set lives in one list so the closure test and the packager cannot drift.
-git -C "$REPO" archive HEAD $(grep -v '^#' "$REPO/scripts/release_importer_files.txt") | tar -x -C "$STAGE/engine"
+git -C "$REPO" archive HEAD $(grep -v '^#' "$REPO/scripts/release_importer_files.txt") | tar -x --exclude='.git*' -C "$STAGE/engine"
 # The modkit (how-to pages, example scripts and the pure-Python modding tools they call) rides in the base zip's engine files, so a
 # zip-only player can follow every page. Tracked files only, from one list, so build output and local junk cannot enter.
-git -C "$REPO" archive --prefix=modkit/ HEAD $(grep -v '^#' "$REPO/scripts/release_modkit_files.txt") | tar -x -C "$STAGE/engine"
+git -C "$REPO" archive --prefix=modkit/ HEAD $(grep -v '^#' "$REPO/scripts/release_modkit_files.txt") | tar -x --exclude='.git*' -C "$STAGE/engine"
 cp "$REPO/scripts/release_modkit_start_here.txt" "$STAGE/engine/modkit/START-HERE.txt"
 cp "$REPO/CREDITS.txt" "$STAGE/engine/"
 if [ -d "$DEPLOY/assets" ]; then

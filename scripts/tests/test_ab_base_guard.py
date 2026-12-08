@@ -108,6 +108,22 @@ def test_payload_identity_accepts_short_matching_fingerprint(tmp_path, repo, mon
     assert ab.payload_identity(install)["commit"] == repo[0]
 
 
+def test_release_capture_identity_selects_game_next_to_editor(tmp_path, repo, monkeypatch):
+    install = Path(_install(tmp_path / "release", repo[0]))
+    (install / ".deployed_manifest.csv").unlink()
+    (install / "Mission Editor.exe").touch()
+    shader = install / "shaders/vulkan/x.spv"
+    shader.with_name("SPV-MANIFEST.txt").write_text(
+        f"{hashlib.sha256(shader.read_bytes()).hexdigest()}  x.spv\n"
+    )
+    monkeypatch.setattr(ab, "exe_commit", lambda exe: repo[0][:12] if exe.name == "mc2.exe" else None)
+    assert ab.game_executable(install) == install / "mc2.exe"
+    assert set(ab.payload_identity(install)["payload"]) == {"mc2.exe", "shaders/vulkan/x.spv"}
+    shader.write_bytes(b"changed")
+    with pytest.raises(ValueError, match="manifest mismatch"):
+        ab.payload_identity(install)
+
+
 def test_exe_swap_checks_data_commit_declarations(tmp_path, repo, monkeypatch):
     rel = "data/model_overrides/models.json"
     install = Path(_install(tmp_path / "i", repo[1], data={rel: "lane data"}))
