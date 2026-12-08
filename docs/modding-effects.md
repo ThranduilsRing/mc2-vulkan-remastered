@@ -10,10 +10,10 @@ matching gosFX spec at load time. Companion to
 `fireWeapon` event — see [Graphics modder onboarding](#graphics-modder-onboarding) below).
 
 > Status: **overlay tier (schema v1) ships now** — texture, blend mode, constant-curve color/
-> alpha/scale/lifeSpan retuning, and disabling an effect. Authoring a **brand-new** effect name
-> (not in the stock 904) still requires the whole-blob `mc2.fx` overlay (see
-> [gosfx-modder-dropin-path.md](gosfx-modder-dropin-path.md) Part 2) — FX-DEFS only *overlays
-> existing names*, it does not append new ones (see [Limits](#limits)).
+> alpha/scale/lifeSpan retuning, and disabling an effect. A **brand-new** effect name is added with
+> `"cloneOf"` (see [Adding a new effect](#adding-a-new-effect-cloneof)): the sidecar copies an
+> existing effect under the new name, then retunes it. Only a wholly new particle layout (new
+> emitters) still needs the whole-blob `mc2.fx` route ([gosfx-modder-dropin-path.md](gosfx-modder-dropin-path.md) Part 2).
 
 ---
 
@@ -64,6 +64,7 @@ target CSV row.
 | Field | Type | Meaning |
 |---|---|---|
 | `effect` | string (required) | Name of the spec to overlay. Case-insensitive, must already exist in the loaded `mc2.fx` (this slice overlays, it does not add new names — see [Limits](#limits)). |
+| `cloneOf` | string | Makes this def ADD a new effect named `effect`, copied from the existing effect `cloneOf` (stock, or another new effect of the same mod). The other fields then retune the copy. `effect` must not already exist; see [Adding a new effect](#adding-a-new-effect-cloneof). |
 | `disabled` | bool | `true` forces the effect's lifetime to ~0 (a functional no-op) — use to silence an effect you don't want without editing binding CSVs. |
 | `texture` | string | Relative texture/TGL name. Rebound through the same texture-pool lookup the stock loader itself uses, so any texture resolvable via the normal `data/tgl/` search works. Must be a plain relative name — no absolute paths, no `..`. |
 | `blend` | `"additive"` \| `"alpha"` | Overrides the spec's blend mode. Additive = glow/brighten (fire, sparks, energy); alpha = normal transparency compositing (smoke, dust). |
@@ -139,6 +140,34 @@ That's the whole loop — no rebuild, no engine change, no whole-blob `mc2.fx` c
 
 ---
 
+## Adding a new effect (`cloneOf`)
+
+A def with `"cloneOf"` adds a name instead of overlaying one:
+
+```json
+{ "effect": "Howto_Plasma_hit", "cloneOf": "Lrg_ER_hit", "blend": "additive",
+  "curves": { "red": 0.2, "green": 1.0, "blue": 0.3 } }
+```
+
+- The copy takes the next free effect id (904, 905, ... in name order). No stock id moves, so with no mod loaded the
+  library is the stock library, unchanged.
+- A mod def with `cloneOf` for a name that already exists, or whose source is missing, is skipped; the log says why:
+  `[FXDEF] cloneOf names an effect that already exists ...` / `[FXDEF] cloneOf source effect not found ...`.
+  The game keeps running on stock data.
+- A new effect may be cloned from another new effect of the same mod. Overriding a stock effect by name needs no
+  `cloneOf`: write the plain overlay def.
+- To bind a weapon to the new name, give it a weapon-effect row. A mod adds rows with
+  `data/objects/effects_add.csv` (same columns as `effects.csv`, its own header line). Its rows take the ids after the
+  last stock row (stock has 84 rows, ids 0-83, so the first added row is 84), and a mod `compbas.csv` points the
+  weapon's `Special FX ID` at that id. The stock `effects.csv` is not copied. Log line per row:
+  `[MOD] .../effects_add.csv line 2: added weapon effect row 84 'Howto_Plasma_hit'`.
+- When the game logs `[FXDEF] added new effect 'X' id N (clone of 'Y', from <file>)` the effect exists.
+
+Worked example: `docs/howto/examples/add-an-effect/howto-plasma/` (walked through in
+[howto/add-an-effect.md](howto/add-an-effect.md)).
+
+---
+
 ## Validating your defs (`fxlint`)
 
 `tools/fxlint/fxlint.py` validates the SAME `.fxdef.json` files the engine reads (never a
@@ -162,6 +191,10 @@ Exit 1 = at least one error.
 | `FXD_PARSE_ERROR` | Malformed JSON (trailing comma, unterminated string, …). |
 | `FXD_ROOT_NOT_OBJECT` | Top-level value isn't a JSON object. |
 | `FXD_MISSING_EFFECT_NAME` | `"effect"` missing or empty. |
+| `FXD_CLONE_NAME_EXISTS` | (only with `--catalog`) a def with `cloneOf` names an effect already in the stock catalog. |
+| `FXD_CLONE_SOURCE_UNRESOLVED` | (only with `--catalog`) `cloneOf` names something that is neither stock nor another effect added by the same mod. |
+| `FXD_CLONE_SELF` | `cloneOf` equals `effect`. |
+| `FXD_CLONE_DUPLICATE_NAME` | Two defs add the same new name. |
 | `FXD_EFFECT_NAME_UNRESOLVED` | (only with `--catalog`) the name isn't in the real `mc2.fx` catalog — likely a typo or a not-yet-added effect. |
 | `FXD_BAD_TYPE` | A field has the wrong JSON type (e.g. `"disabled": "yes"`). |
 | `FXD_BAD_BLEND` | `"blend"` isn't `"additive"` or `"alpha"`. |
@@ -217,12 +250,10 @@ recoil gesture + muzzle flash fire on the same `fireWeapon` event), read both do
 
 ## Limits (what doesn't work yet)
 
-- **No net-new effect names.** `.fxdef.json` overlays a name that already exists in the loaded
-  `mc2.fx` (SpecLibrary's array is frozen after Load, per
-  [gosfx-modder-dropin-path.md](gosfx-modder-dropin-path.md)). To add a brand-new effect name,
-  you still need the whole-blob overlay (`mods/<id>/data/effects/mc2.fx`, built via
-  `tools/mc2fx new`/`clone`). Closing this gap is schema v2 (`FX-DEFS-NATIVE-1`, native layered
-  emitters that don't reference a gosFX spec at all).
+- **New effect names are copies.** `cloneOf` adds a name by copying an existing effect and retuning it with the
+  sidecar fields. It cannot add emitters or change an effect's class. A wholly new layout still needs the
+  whole-blob overlay (`mods/<id>/data/effects/mc2.fx`, built via `tools/mc2fx new`/`clone`) or schema v2
+  (`FX-DEFS-NATIVE-1`, native layered emitters that don't reference a gosFX spec at all).
 - **Curve authoring is constant-only.** You can retune a flat value, not author a fade-in/out
   keyframe curve, through the sidecar. Use `tools/mc2fx` for richer curve edits offline, or wait
   for a schema extension.

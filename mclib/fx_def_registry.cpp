@@ -14,6 +14,7 @@
 #include <mlr/mlrtexturepool.hpp>
 
 #include <nlohmann/json.hpp>
+#include <algorithm>
 #include <cctype>
 #include <cstdio>
 #include <cstdlib>
@@ -24,6 +25,7 @@
 #include <optional>
 #include <utility>
 #include <string_view>
+#include <unordered_set>
 #include "Gates/gate.h"
 #include "Gates/gate_cold.h"
 #include "mc2fmt.h"
@@ -91,6 +93,16 @@ std::optional<EffectDef> fxdefParseOne(std::string_view path) {
             out.disabled = root["disabled"].get<bool>();
         } else {
             fxdefLog("'disabled' is not a bool (ignored)", out.effectNameRaw);
+        }
+    }
+
+    if (root.contains("cloneOf")) {
+        if (root["cloneOf"].is_string() && !fxdefTrim(root["cloneOf"].get<std::string>()).empty()) {
+            out.cloneOf = fxdefTrim(root["cloneOf"].get<std::string>());
+            out.hasCloneOf = true;
+        } else {
+            fxdefLog("'cloneOf' is not a non-empty string (def dropped)", std::string(path) + " effect " + out.effectNameRaw);
+            return std::nullopt;
         }
     }
 
@@ -301,7 +313,42 @@ bool fxdefRebindTexture(gosFX::Effect__Specification* spec, mc2::czstring textur
 int EffectDefRegistry::applyAll(mc2::particles::SpecLibrary* lib) const {
     if (!lib || defs_.empty()) return 0;
     int applied = 0;
+
+    // Add the new named effects first (stock ids stay put: each copy takes the next free id).
+    // Sorted by name so ids do not depend on directory order; repeated passes let a new effect
+    // be cloned from another new effect of the same mod.
+    std::vector<const EffectDef*> pending;
+    for (const auto& def : defs_) if (def.hasCloneOf) pending.push_back(&def);
+    std::sort(pending.begin(), pending.end(), [](const EffectDef* a, const EffectDef* b) { return a->effectKey < b->effectKey; });
+    std::unordered_set<const EffectDef*> rejected;
+    for (bool progress = true; progress && !pending.empty();) {
+        progress = false;
+        for (auto it = pending.begin(); it != pending.end();) {
+            const EffectDef& def = **it;
+            if (lib->Find(def.effectNameRaw.c_str())) {
+                fxdefLog("cloneOf names an effect that already exists (drop cloneOf to overlay it); def skipped",
+                         def.effectNameRaw + " (" + def.sourcePath + ")");
+                rejected.insert(&def);
+                it = pending.erase(it);
+            } else if (gosFX::Effect__Specification* added = lib->CloneAs(def.cloneOf.c_str(), def.effectNameRaw.c_str())) {
+                mc2::fmt::print_err("[FXDEF] added new effect '{}' id {:d} (clone of '{}', from {})\n", def.effectNameRaw.c_str(),
+                                    mc2::fmt::as_i32(static_cast<int>(added->m_effectID)), def.cloneOf.c_str(), def.sourcePath.c_str());
+                fflush(stderr);
+                it = pending.erase(it);
+                progress = true;
+            } else {
+                ++it;
+            }
+        }
+    }
+    for (const EffectDef* def : pending) {
+        fxdefLog("cloneOf source effect not found; new effect not added",
+                 def->effectNameRaw + " cloneOf '" + def->cloneOf + "' (" + def->sourcePath + ")");
+        rejected.insert(def);
+    }
+
     for (const auto& def : defs_) {
+        if (rejected.count(&def)) continue;
         gosFX::Effect__Specification* spec = lib->Find(def.effectNameRaw.c_str());
         if (!spec) {
             fxdefLog("effect name not found in loaded SpecLibrary (typo, or not in mc2.fx catalog)",

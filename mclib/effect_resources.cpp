@@ -3,6 +3,8 @@
 #include "render_scene_support.h"
 #include "effect_resources.h"
 #include "particles/batcher.h"
+#include "particles/spec_library.h"
+#include "fx_def_registry.h"
 #include "../GameOS/gameos/gos_particle_bridge.h"
 #include "../GameOS/gameos/gos_vfx_mesh_bridge.h"
 #include "../GameOS/gameos/vulkan_vfx_island.h"
@@ -83,6 +85,8 @@ void mc2::effects::reload()
 
 	InstallEffectStream(effectsData.data(), static_cast<size_t>(effectsSize));
 	gosFX::EffectLibrary::Instance->Load(effectStream);
+	// The boot-time overlay and added effects die with the library; every rebuild re-applies them.
+	mc2fxdefs::EffectDefRegistry::instance().applyAll(mc2::particles::SpecLibrary::Instance());
 
 	gosFX::LightManager::Instance = new gosFX::LightManager();
 
