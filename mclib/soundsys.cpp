@@ -686,8 +686,10 @@ std::optional<long> SoundSystem::startDigitalStream(mc2::czstring streamName)
 	if (useSound && streamName && std::string_view(accepted) == "missing") {
 		// A script or mod names a wave that no layer holds: say so once, instead of staying silent.
 		static std::set<std::string> reported;
-		if (reported.insert(streamName).second)
+		if (!reported.contains(streamName)) {
+			reported.emplace(streamName);
 			MC2_LOG(Audio, Warn, "[MOD] streamed audio '{}' not found (looked for data/sound/<name>.wav in the mods and the game); it is not played", streamName);
+		}
 	}
 
 	objectiveObservationWav(streamName, resourcePath.c_str(), STREAM3CHANNEL, accepted, resourceAccepted);
