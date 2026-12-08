@@ -3,7 +3,7 @@
 
     py -3 tools/lane_check.py                 # iteration: only the checks the diff since the merge-base can affect
     py -3 tools/lane_check.py --final         # hand-back: every gate (lint, contracts, scoped+full pytest), no scoping
-    py -3 tools/lane_check.py --box           # also queue the box rows (unit + smoke-lite when runtime code changed) in the same table
+    py -3 tools/lane_check.py --box           # also run the unit + smoke-lite rows when runtime code changed (on the PC 2070 when the box is gone: box_run falls back to tools/pc_run.py)
     py -3 tools/lane_check.py --plan          # print the plan only
 
 Scoping only chooses WHICH checks run for an iteration: a check whose inputs the diff cannot touch is reported SKIP with the
@@ -26,6 +26,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 import console_child  # noqa: E402
+import pc_profile  # noqa: E402
 PY = [sys.executable, "-B"]
 
 RUNTIME = re.compile(r"^(code|mclib|GameOS|GameAdapters|RenderCore|shaders|gui|network|audio|GameAdapters|cmake|data|CMakeLists\.txt)(/|$)|\.(cpp|h|hpp|c|slang|glsl|vert|frag|comp|spv)$")
@@ -48,7 +49,7 @@ def plan(changed: list[str], final: bool, box: bool) -> list[dict]:
          "run": final or code or scripty or runtime, "why": "no code, script or runtime file changed"},
         {"name": "pytest-scoped", "cmd": PY + ["-m", "pytest", "-q", "-p", "no:cacheprovider", *py_tests],
          "run": bool(py_tests) and not final, "why": "no test maps to the changed files" if not final else "covered by the full suite"},
-        {"name": "pytest-full", "cmd": PY + ["-m", "pytest", "scripts/tests/", "-q", "-p", "no:cacheprovider", "-n", "auto"],
+        {"name": "pytest-full", "cmd": PY + ["-m", "pytest", "scripts/tests/", "-q", "-p", "no:cacheprovider", "-n", str(pc_profile.pytest_workers())],
          "run": final, "why": "iteration runs only the scoped tests; --final runs everything"},
     ]
     if box:
