@@ -61,7 +61,6 @@ void main() {
     vec2 t0 = termAt(c0);
     if (t0.y < 0.5) discard;
     bool obj = t0.y > 1.5;
-    if (!obj) discard;   // EXPERIMENT
     float s0 = t0.x;
     float scale = gSize.y / 1080.0, rMax = kMaxRadius * scale;
     // A shadow edge within the blur's reach: the darkest same-kind pixel of two rings, and the lit level beside it.
