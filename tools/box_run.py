@@ -12,7 +12,7 @@ Steps (each timed, summary printed at the end): lock a GPU, git-bundle HEAD to t
 (big immutable data linked, the rest copied) + deploy_payload, run the rows, copy reports back to
 G:/mc2-proofs/box/<worktree>/<sha8>/<run>/ (MC2_BOX_PROOFS), print the DEPLOY_FINGERPRINT line, release the lock.
 
-Rows: ab:<before-ref>[=<bookmark1>,<bookmark2>][@WxH] (A/B against HEAD, default day mc2_01 + night mc2_10; bookmarks may be files; diff images under ab/compare; plus the gpu-passes ratio table) | gpu-passes (per-pass GPU table, mc2_01/mc2_10/mc2_24; refuses a dirty worktree) | smoke-lite | smoke-tier1 | valsum (Khronos sync + best-practices summary, 4 x 300 s) | syncval[:aa_off|aa_fxaa|aa_cmaa|cold_bake|imgui|resize|nowater|gpuav|canary] | capture:<mission>:<bookmark-stem-or-file>[@WxH] (a bookmark FILE path on this PC is shipped with the row) | seq:<mission>:<bookmark-stem-or-file>[:<frames>[:<drot>[,<dx>,<dy>]]][@WxH] (live-sim frame SEQUENCE with a camera pan: seq_NNNN.png + seq_summary.txt per-frame diff) | screen:<id>[@N] (logistics, campaign_missions, mechbay: front-end screenshot) | determinism:<mission>[:audit] | saveload[:<mission>] | unit | unit-san (doctests under ASan+UBSan, CPU-only) | build | lint | cpu:<command> | sh:<command> (no GPU lock) | gpu:<command> (takes the lock)
+Rows: ab:<before-ref>[=<bookmark1>,<bookmark2>][@WxH] (A/B against HEAD, default day mc2_01 + night mc2_10; bookmarks may be files; diff images under ab/compare; plus the gpu-passes ratio table) | gpu-passes (per-pass GPU table, mc2_01/mc2_10/mc2_24; refuses a dirty worktree) | smoke-lite | smoke-tier1 | valsum (Khronos sync + best-practices summary, 4 x 300 s) | syncval[:aa_off|aa_fxaa|aa_cmaa|cold_bake|imgui|resize|nowater|gpuav|canary] | capture:<mission>:<bookmark-stem-or-file>[@WxH] (a bookmark FILE path on this PC is shipped with the row) | seq:<mission>:<bookmark-stem-or-file>[:<frames>[:<drot>[,<dx>,<dy>]]][@WxH] (live-sim frame SEQUENCE with a camera pan: seq_NNNN.png + seq_summary.txt per-frame diff) | toy:<day|dusk|night>[:<camera>] (standalone toy scene picture, seconds) | scene:<patch|nightlamp|shoreline|detail>[:<camera>[:<day|dusk|night>[:<args, + for spaces>]]] (toy look scene) | screen:<id>[@N] (logistics, campaign_missions, mechbay: front-end screenshot) | determinism:<mission>[:audit] | saveload[:<mission>] | unit | unit-san (doctests under ASan+UBSan, CPU-only) | build | lint | cpu:<command> | sh:<command> (no GPU lock) | gpu:<command> (takes the lock)
 nvprof:<mission>[:<bookmark>] collects a fixed-pose Nsight Systems trace and per-pass GPU table.
 (sh runs in the lane src dir with $INSTALL, $OUT, $GPU_ENV set). Merge gates share the discovered GPUs.
 Legacy capture rows are forced onto GPU 0 by `--gpu auto`.
@@ -556,7 +556,8 @@ for row in "${ROWS[@]}"; do
     screen:*)    sc=${row#screen:}; cmd="python3 scripts/screen_shot.py --screen $sc --exe $I/mc2 --out-dir $(fresh $OUT/$name)" ;;
     bm:*)        bmn=${row#bm:}; bmb=${bmn#*=}; bmn=${bmn%%=*}; cmd="mkdir -p tests/visual/bookmarks && printf %s '$bmb' | base64 -d > tests/visual/bookmarks/$bmn.json" ;;   # an owner bookmark file shipped from the PC with the row
     capture:*)   rw=""; rr=${row}; case $rr in *@*x*) w=${rr##*@}; rr=${rr%@*}; rw="--env-declare MC2_WIDTH=${w%x*} --env-declare MC2_HEIGHT=${w#*x}";; esac
-                 IFS=: read -r _ m b <<< "$rr"; cmd="python3 scripts/run_visual_capture.py --mission $m --bookmarks tests/visual/bookmarks/$b.json --exe $I/mc2 --classic-assets $rw --out-dir $(fresh $OUT/$name)" ;;
+                 IFS=: read -r _ m b cev <<< "$rr"; for kv in ${cev//+/ }; do rw="$rw --env-declare $kv"; done   # optional 4th field NAME=VALUE[+NAME=VALUE]
+                 cmd="python3 scripts/run_visual_capture.py --mission $m --bookmarks tests/visual/bookmarks/$b.json --exe $I/mc2 --classic-assets $rw --out-dir $(fresh $OUT/$name)" ;;
     seq:*)       rw=""; rr=${row}; case $rr in *@*x*) w=${rr##*@}; rr=${rr%@*}; rw="--size $w";; esac
                  IFS=: read -r _ m b sn sp <<< "$rr"; sq="--frames ${sn:-30}"; [ -z "$sp" ] || sq="$sq --drot ${sp%%,*}"; case $sp in *,*) sq="$sq --dpos ${sp#*,}";; esac
                  cmd="python3 scripts/run_frame_sequence.py --mission $m --bookmarks tests/visual/bookmarks/$b.json --exe $I/mc2 --classic-assets $sq $rw --out-dir $(fresh $OUT/$name)" ;;
@@ -584,6 +585,15 @@ for row in "${ROWS[@]}"; do
         cmd="echo 'Expected nvprof:<mission>[:<bookmark-stem>]'; exit 2"
       fi ;;
     build)       cmd="true" ;;   # build-only: the build/install above already ran with no GPU lock; this row just records it
+    toy:*)       # toy:<day|dusk|night>[:<low|cinematic|mid|high|yaw,elev,dist>]: one picture from the standalone toy scene (no mission load); the PNG lands in the run's report dir
+                 IFS=: read -r _ tp tc <<< "$row"; tc=${tc:-low}
+                 cmd="ninja -C build64-ninja -j$BUILD_J mc2_toy_scene && cp -f build64-ninja/tools/toy_scene/mc2_toy_scene $I/ && cd $I && ./mc2_toy_scene --capture $OUT/toy_${tp}_$(printf %s "$tc" | tr -c 'A-Za-z0-9' _).png --preset $tp --camera $tc" ;;
+    scene:*)     # scene:<patch|nightlamp|shoreline|detail>[:<camera|->[:<preset|->[:<extra toy args, '+' for spaces>]]]: one picture from a toy scene
+                 # (e.g. scene:nightlamp:lamp-grazing:night:--time+4  scene:shoreline:shore-grazing:day:--phase+3). The stdout (timings, lamp diagnostics) goes to $OUT/scene_<tag>.log too.
+                 IFS=: read -r _ sn sc sp sx <<< "$row"; sc=${sc:--}; sp=${sp:--}
+                 sargs=""; [ "$sc" = - ] || sargs="$sargs --camera $sc"; [ "$sp" = - ] || sargs="$sargs --preset $sp"; sargs="$sargs ${sx//+/ }"
+                 stag=$(printf %s "${sn}_${sc}_${sp}_${sx}" | tr -c 'A-Za-z0-9' _)
+                 cmd="ninja -C build64-ninja -j$BUILD_J mc2_toy_scene && cp -f build64-ninja/tools/toy_scene/mc2_toy_scene $I/ && cd $I && ./mc2_toy_scene --scene $sn --capture $OUT/scene_${stag}.png $sargs 2>&1 | tee $OUT/scene_${stag}.log; test \${PIPESTATUS[0]} -eq 0" ;;
     sh:*|cpu:*)  cmd="${row#*:}" ;;   # CPU-only command: no GPU lock
     gpu:*)       cmd="${row#gpu:}" ;;   # arbitrary command that runs the game: takes the lock
     syncval*)    # SYNCVAL row type: Khronos sync validation as a standing gate. syncval (= tier1) | syncval:aa_off | :aa_fxaa | :aa_cmaa | :cold_bake | :nowater | :canary
@@ -847,7 +857,7 @@ BACK = ("set -euo pipefail; cd {out}; mkdir -p .tails; for f in *.log; do if [ -
         "find . -mindepth 2 -type f \\( -name '*.log' -o -name '*.txt' \\) -size +@KB@k -not -path './.tails/*' -not -path './.job/*' -print0 | "
         "while IFS= read -r -d '' f; do tail -n 200 \"$f\" > \".tails/$(printf %s \"$f\" | sed 's|^\\./||; s|/|_|g')\"; done; "
         "find . -type f \\( -name '*.tsv' -o -name '*.json' -o -name '*.png' -o -name '*.jpg' "
-        "-o -name '*.nsys-rep' -o -path './nvprof_*/gpu_passes.txt' -o -path './.tails/*' "
+        "-o -name '*_capture.log' -o -name '*.nsys-rep' -o -path './nvprof_*/gpu_passes.txt' -o -path './.tails/*' "
         "-o \\( -path './*/*' \\( -name '*.log' -o -name '*.txt' \\) -size -@KB@k -not -path './.job/*' \\) \\) | tar cf - -T -").replace("@KB@", str(LOGCAP_KB))
 
 # The ordered tar deltas are immutable once published. ctime also catches files
@@ -867,7 +877,7 @@ checkpoint() (
   find . -mindepth 2 -type f \( -name '*.log' -o -name '*.txt' \) -size +@KB@k -cnewer "$job/mark" -not -path './.tails/*' -not -path './.job/*' -print0 |
     while IFS= read -r -d '' f; do tail -n 200 "$f" > ".tails/$(printf %s "$f" | sed 's|^\./||; s|/|_|g')"; done
   find . -type f -cnewer "$job/mark" \( -name '*.tsv' -o -name '*.json' -o -name '*.png' -o -name '*.jpg' \
-    -o -name '*.nsys-rep' -o -path './nvprof_*/gpu_passes.txt' -o -path './.tails/*' \
+    -o -name '*_capture.log' -o -name '*.nsys-rep' -o -path './nvprof_*/gpu_passes.txt' -o -path './.tails/*' \
     -o \( -path './*/*' \( -name '*.log' -o -name '*.txt' \) -size -@KB@k -not -path './.job/*' \) \) -print0 |
     tar cf "$job/$part.tmp" --null -T -
   mv "$job/$part.tmp" "$job/$part.tar"

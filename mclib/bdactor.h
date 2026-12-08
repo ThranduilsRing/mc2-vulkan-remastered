@@ -17,6 +17,7 @@
 #include <algorithm>
 #include <memory>
 #include "tree_texture_bindings.h"
+#include "tree_sim_bounds.h"
 #ifndef APPEAR_H
 #include"appear.h"
 #endif
@@ -678,6 +679,29 @@ class TreeAppearanceType : public AppearanceType
         TG_TypeMultiShape* getTreeDamageRenderShape() { return treeDmgRenderShape ? treeDmgRenderShape.get() : treeDmgShape.get(); }
         void registerRenderShapes();
 		TG_TypeMultiShape* getTreeCollisionShape (long lod) { return treeShape[lod].get(); }
+
+		// Gameplay (LOS/contact) bounds stay on the stock shapes whatever render shape is installed (tree_sim_bounds.h).
+		bool hasTreeRenderOverride (void) const
+		{
+			return !treeMakerChains.empty() || treeRenderShape[0] || treeDmgRenderShape;
+		}
+		// Root node centre of the stock LOD0 shape; a type constant, measured once from a throwaway instance.
+		glm::vec3 getStockRootNodeCenter (void)
+		{
+			if (stockRootCenterFor_ != treeShape[0].get()) {
+				stockRootCenter_ = glm::vec3(0.0f);
+				if (treeShape[0]) {
+					std::unique_ptr<TG_MultiShape> probe(treeShape[0]->CreateFrom());
+					stockRootCenter_ = probe->GetRootNodeCenter();
+				}
+				stockRootCenterFor_ = treeShape[0].get();
+			}
+			return stockRootCenter_;
+		}
+	private:
+		glm::vec3 stockRootCenter_{0.0f};
+		const TG_TypeMultiShape* stockRootCenterFor_ = nullptr;
+	public:
 };
 
 //***********************************************************************
@@ -835,8 +859,17 @@ class TreeAppearance : public ObjectAppearance
 		
 		virtual float getRadius (void)
 		{
-			float ext = treeShape ? treeShape->GetExtentRadius() : 0.0f;
-			return OBBRadius > ext ? OBBRadius : ext;
+			// Sim radius (LOS, contact): the stock shape even when a render override or chain owns treeShape.
+			float ext = 0.0f;
+			if (appearType && appearType->hasTreeRenderOverride()) {
+				const auto* src = mc2::treebounds::gameplayShape<TG_TypeMultiShape>(
+					nullptr, appearType->getTreeCollisionShape(0), appearType->treeDmgShape.get(), true,
+					status == OBJECT_STATUS_DESTROYED || status == OBJECT_STATUS_DISABLED);
+				ext = src ? src->extentRadius : 0.0f;
+			} else if (treeShape) {
+				ext = treeShape->GetExtentRadius();
+			}
+			return mc2::treebounds::gameplayRadius(OBBRadius, ext);
 		}
 
 		virtual void setLightsOut (bool lightFlag)
