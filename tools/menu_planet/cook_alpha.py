@@ -9,7 +9,7 @@ from content_pipeline import texcook
 import numpy as np
 from PIL import Image
 from scipy.ndimage import gaussian_filter
-SKY=np.array([17,30,70],np.float32); FULL=105.0   # colour distance at which the rim is fully opaque
+SKY=np.array([17,30,70],np.float32); FULL=105.0; HALO_Y=11.0; HALO_X=3.0; HALO_GAIN=0.55   # colour distance at which the rim is fully opaque
 out='G:/mc2-tmp/menu-backdrop-4/wt/data/art'  # drive-path: ok operator-run provenance script, paths are the lane layout
 dbg='G:/mc2-assets-src/nasa-earth/carver-loop/frames_alpha'  # drive-path: ok operator-run provenance script, paths are the lane layout
 os.makedirs(dbg,exist_ok=True)
@@ -21,7 +21,16 @@ def rekey(rgba):
     a=np.where(a<0.01,0,a)
     c=SKY+(rgb-SKY)/np.maximum(a,1e-3)[...,None]
     c=np.clip(c,0,255); c[a<0.05]=(105,150,215)   # transparent texels carry glow colour so filtering never darkens the rim
-    return np.dstack([c,a*255]).round().astype(np.uint8)
+    # Atmospheric haze: the planet alpha spread upward by a wide gaussian, coloured by the nearby rim, so the horizon dissolves into
+    # space over ~HALO px like the stock limb tile instead of ending in a crisp blue line.
+    sg=(HALO_Y,HALO_X)
+    pm=gaussian_filter(c*a[...,None],(HALO_Y,HALO_X,0)); ab=gaussian_filter(a,sg)
+    hc=pm/np.maximum(ab,1e-4)[...,None]
+    h=np.clip(ab*HALO_GAIN,0,1)
+    ao=a+(1-a)*h
+    co=(c*a[...,None]+hc*((1-a)*h)[...,None])/np.maximum(ao,1e-4)[...,None]
+    co=np.clip(co,0,255); ao=np.where(ao<0.004,0,ao)
+    return np.dstack([co,ao*255]).round().astype(np.uint8)
 def gpu_bc7(rgba):
     # Same texconv BC7_UNORM settings as texcook._texconv_level (full quality, no quick mode) but on the GPU: ~0.3 s a frame, not minutes.
     import subprocess,tempfile
