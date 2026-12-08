@@ -112,8 +112,9 @@ struct RenderOptions {
     // relief lighting, 2 detail normals + turf albedo, 4 cliff parallax, 8 concrete + cliff-rock detail, 16 full light-grid walk, 32 ground AO.
     // 0 is the Low-preset cost; the Low/Potato presets (lowCost) always run at 0.
     int terrainLadder = 63;
-    // Which terrain detail the lean presets (lowCost) keep anyway: bits 1..32 as terrainLadder, 64 = the detail / baked / turf / concrete images stay
-    // resident. 0 = the Low-preset look (nothing kept). Engine tuning, not a player row.
+    // Which terrain detail the lean presets (lowCost) keep anyway: bits 1..32 as terrainLadder (bit 16 is unused: no terrain shader reads the pool light cap),
+    // 64 = the detail / baked / turf / concrete images stay resident, 128 = the full-width scene colour/normal formats (not R11G11B10 / RGBA8),
+    // 256 = the object/terrain shadow maps. 0 = the Low-preset look (nothing kept). Engine tuning, not a player row.
     int terrainLowKeep = 0;
     bool operator==(const RenderOptions&) const = default;
 };
@@ -193,7 +194,7 @@ inline constexpr Option kOptions[] = {
     detail::boolOpt ("UpdatedTrees",                  &RenderOptions::updatedTrees),
     detail::boolOpt ("ProceduralBeams",               &RenderOptions::proceduralBeams),
     detail::longOpt ("TerrainLadder",                 &RenderOptions::terrainLadder, 0, 63),
-    detail::longOpt ("TerrainLowKeep",                &RenderOptions::terrainLowKeep, 0, 127),
+    detail::longOpt ("TerrainLowKeep",                &RenderOptions::terrainLowKeep, 0, 511),
 };
 
 inline constexpr std::size_t kOptionCount = sizeof(kOptions) / sizeof(kOptions[0]);
@@ -399,6 +400,10 @@ inline bool lowCost() { return current().baseQuality < 2 || current().shadowQual
 inline bool terrainLadder(int bit) { return ((lowCost() ? current().terrainLowKeep : current().terrainLadder) & bit) != 0; }
 // Terrain detail / baked / turf / concrete images resident (the lean presets skip them unless TerrainLowKeep bit 64 keeps them).
 inline bool terrainImages() { return !lowCost() || (current().terrainLowKeep & 64) != 0; }
+// The narrower scene colour/normal formats (R11G11B10F / RGBA8) the lean presets use, unless TerrainLowKeep bit 128 keeps the full-width ones.
+inline bool leanSceneFormats() { return lowCost() && (current().terrainLowKeep & 128) == 0; }
+// Shadow maps off on the lean presets, unless TerrainLowKeep bit 256 keeps them.
+inline bool leanShadows() { return lowCost() && (current().terrainLowKeep & 256) == 0; }
 // Effective scene scale: the lower of the MC2_RENDER_SCALE test knob (pass its value) and the player's RenderScale.
 inline double sceneScale(double gateScale) { return gateScale < current().renderScale ? gateScale : static_cast<double>(current().renderScale); }
 inline bool          g_publishChanged = false;
