@@ -950,9 +950,14 @@ void load() {
     if (!loaded) {
         status = loaded.error().reason;
         std::fprintf(stderr, "Editor document failed: %s\n", status.c_str());
+        std::fprintf(stderr, "[EDITOR_LOAD v1] mission=%s ok=0 reason=%s catalog=%zu markers=%zu\n", missionName, status.c_str(),
+            placementCatalog ? placementCatalog->entries().size() : std::size_t{0}, markers.size());
         return;
     }
     document = std::make_unique<MissionDocument>(std::move(*loaded));
+    // The editor's only load verdict in mc2.log; run_smoke --editor and run_editor_capture key on it.
+    std::fprintf(stderr, "[EDITOR_LOAD v1] mission=%s ok=1 objects=%zu catalog=%zu markers=%zu\n", missionName, document->entities().size(),
+        placementCatalog ? placementCatalog->entries().size() : std::size_t{0}, markers.size());
     history = std::make_unique<CommandHistory>(*document);
     bind();
     for (const auto& entity : document->entities())

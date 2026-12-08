@@ -3705,6 +3705,32 @@
    "count": 1
   },
   {
+   "tag": "EDITOR_LOAD",
+   "ver": 1,
+   "stream": "stderr",
+   "keys": [
+    "mission",
+    "ok",
+    "objects",
+    "catalog",
+    "markers"
+   ],
+   "count": 1
+  },
+  {
+   "tag": "EDITOR_LOAD",
+   "ver": 1,
+   "stream": "stderr",
+   "keys": [
+    "mission",
+    "ok",
+    "reason",
+    "catalog",
+    "markers"
+   ],
+   "count": 1
+  },
+  {
    "tag": "EDITOR_MISSION_CAMERA",
    "ver": 1,
    "stream": "stderr",
@@ -4252,7 +4278,7 @@
    "ver": -1,
    "stream": "stderr",
    "keys": [],
-   "count": 4
+   "count": 5
   },
   {
    "tag": "FX_FORCE_SPAWN",
@@ -4367,7 +4393,7 @@
     "salvage",
     "cbillMultiplier"
    ],
-   "count": 1
+   "count": 2
   },
   {
    "tag": "GEOM_PHASE_SPIKE",
@@ -6798,6 +6824,17 @@
    "count": 2
   },
   {
+   "tag": "MENU_BACKDROP",
+   "ver": -1,
+   "stream": "stdout",
+   "keys": [
+    "choice",
+    "loaded",
+    "drift"
+   ],
+   "count": 1
+  },
+  {
    "tag": "MENU_CANARY",
    "ver": -1,
    "stream": "stdout",
@@ -7150,6 +7187,27 @@
    "count": 1
   },
   {
+   "tag": "MOD",
+   "ver": -1,
+   "stream": "log",
+   "keys": [],
+   "count": 3
+  },
+  {
+   "tag": "MOD",
+   "ver": -1,
+   "stream": "stderr",
+   "keys": [],
+   "count": 2
+  },
+  {
+   "tag": "MOD",
+   "ver": -1,
+   "stream": "stdout",
+   "keys": [],
+   "count": 1
+  },
+  {
    "tag": "MODOVERRIDE",
    "ver": -1,
    "stream": "stderr",
@@ -7174,6 +7232,13 @@
     "slot",
     "id"
    ],
+   "count": 1
+  },
+  {
+   "tag": "MODOVERRIDE_TEX",
+   "ver": -1,
+   "stream": "stderr",
+   "keys": [],
    "count": 1
   },
   {
@@ -11620,7 +11685,7 @@
    "ver": -1,
    "stream": "stdout",
    "keys": [],
-   "count": 6
+   "count": 8
   },
   {
    "tag": "SPLATTING",
@@ -11904,6 +11969,36 @@
    "count": 1
   },
   {
+   "tag": "STRIP",
+   "ver": -1,
+   "stream": "stderr",
+   "keys": [
+    "drawable",
+    "card",
+    "strip",
+    "blue",
+    "bar",
+    "mech",
+    "pips",
+    "div",
+    "mechIcon",
+    "portR"
+   ],
+   "count": 1
+  },
+  {
+   "tag": "STRIPTEXT",
+   "ver": -1,
+   "stream": "stderr",
+   "keys": [
+    "group",
+    "blue",
+    "ink",
+    "dy"
+   ],
+   "count": 1
+  },
+  {
    "tag": "SUBMIT_TYPEHIST",
    "ver": 1,
    "stream": "stderr",
@@ -12177,7 +12272,7 @@
    "ver": 1,
    "stream": "log",
    "keys": [],
-   "count": 7
+   "count": 8
   },
   {
    "tag": "TERRAIN_FIELDS",
@@ -12195,6 +12290,35 @@
    "stream": "stderr",
    "keys": [],
    "count": 2
+  },
+  {
+   "tag": "TERRAIN_LIGHT_DUMP",
+   "ver": 1,
+   "stream": "stderr",
+   "keys": [
+    "n",
+    "light",
+    "shadows",
+    "shadowReady",
+    "detail",
+    "detailReady",
+    "concrete",
+    "lowCost",
+    "colormapReady",
+    "groundAo",
+    "lodFade",
+    "dayGate",
+    "flat",
+    "tintRock",
+    "tintGrass",
+    "tintStrength",
+    "veg",
+    "mottle",
+    "authored",
+    "dir",
+    "pool"
+   ],
+   "count": 1
   },
   {
    "tag": "TERRAIN_OVERLAY",
@@ -12577,6 +12701,24 @@
    "count": 1
   },
   {
+   "tag": "TREE_BOUNDS",
+   "ver": 1,
+   "stream": "stderr",
+   "keys": [
+    "stage",
+    "h",
+    "xy",
+    "override",
+    "chain",
+    "sim",
+    "stockExt",
+    "renderExt",
+    "renderObb",
+    "old"
+   ],
+   "count": 1
+  },
+  {
    "tag": "TREE_IMPORT",
    "ver": -1,
    "stream": "stderr",
@@ -12627,6 +12769,22 @@
    "count": 1
   },
   {
+   "tag": "TREE_LOS",
+   "ver": 1,
+   "stream": "stderr",
+   "keys": [
+    "stage",
+    "trees",
+    "probed",
+    "movers",
+    "rays",
+    "sim_hash",
+    "old_hash",
+    "old_differs"
+   ],
+   "count": 1
+  },
+  {
    "tag": "TREE_MAKER",
    "ver": -1,
    "stream": "stderr",
@@ -12634,6 +12792,18 @@
     "stock_height",
     "remastered_height",
     "remastered_base"
+   ],
+   "count": 1
+  },
+  {
+   "tag": "TREE_MARK",
+   "ver": 1,
+   "stream": "stderr",
+   "keys": [
+    "stage",
+    "trees",
+    "forest_cells",
+    "cells_hash"
    ],
    "count": 1
   },
@@ -15823,6 +15993,7 @@
   "ASSET_PARITY",
   "ASSET_SCALE",
   "AUDIO_START",
+  "BENCH_DEVICE",
   "BRAIN_FREEZE_TRACE",
   "BRAIN_POLICY",
   "BUILD_FINGERPRINT",
@@ -15849,6 +16020,7 @@
   "EDITOR_DOCUMENT",
   "EDITOR_FILE",
   "EDITOR_FILE_LOOP",
+  "EDITOR_LOAD",
   "EDITOR_MODEL",
   "EDITOR_PANEL",
   "EDITOR_PANEL_OPERATION",
@@ -15921,6 +16093,7 @@
   "TOOLVK",
   "UI_SCRIPT",
   "VEG_GPU",
+  "VEG_REG",
   "VEG_SUMMARY",
   "VERIFY",
   "VFS",
@@ -15933,6 +16106,7 @@
   "VK_DEVICE",
   "VK_ENGINE_CONTEXT",
   "VK_GPU_PASSES",
+  "VK_GPU_TRIS",
   "VK_LOAD_RESOURCE",
   "VK_PIPECACHE",
   "VK_PROFILE",
