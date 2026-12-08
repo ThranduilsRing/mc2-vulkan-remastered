@@ -142,7 +142,11 @@ def run_pose(install, out, mission, duration, skip=SKIP_WINDOWS, ref_commit=None
         park = re.search(r"\[CAMERA_PARK v1\] frame=(\d+)", log)
         if not park:
             return 1, {}
-        return p.returncode, parse_log(log, skip, int(park[1]) + PARK_SETTLE)
+        # PF_SETTLE / PF_SKIP: at 1080p+ the box runs ~10 fps and the harness caps a run at 30 s, so the default 200-frame settle and
+        # 2 warm-up windows leave no window; a perf run may shorten both (every window's frame number stays in gpu_lines.tsv).
+        settle = int(os.environ.get("PF_SETTLE", PARK_SETTLE))
+        skip = int(os.environ.get("PF_SKIP", skip))
+        return p.returncode, parse_log(log, skip, int(park[1]) + settle)
     return p.returncode, parse_log(log, skip)
 
 
