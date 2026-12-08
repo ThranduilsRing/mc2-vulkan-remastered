@@ -57,6 +57,13 @@ namespace {
 
 bool BldgAppearance::isStaticEligible() const
 {
+	return isStaticEligibleInState(unitAnim().bdAnimationState);
+}
+
+// WHAT: the eligibility verdict as it would read with the gesture state `animationState`.
+// WHY: setGesture asks it before the state changes, so a gesture with no animation data does not tombstone a still-valid static recipe.
+bool BldgAppearance::isStaticEligibleInState(long animationState) const
+{
 	// Type-level disqualifiers.
 	if (!appearType)        return false;
 	if (mc2WorldMarkerAppearance(appearType->name)) return false;
@@ -92,7 +99,7 @@ bool BldgAppearance::isStaticEligible() const
 	const bool overrideStatic =
 		appearType->bldgRenderShape && !bldgTypeHasAnimations(appearType) && !hasRotationalNode;
 	const bool activeGestureHasAnimation =
-		unitAnim().bdAnimationState != -1 && bldgGestureHasAnimation(appearType, unitAnim().bdAnimationState);
+		animationState != -1 && bldgGestureHasAnimation(appearType, animationState);
 	if (activeGestureHasAnimation && !overrideStatic) return false;  // currently animating
 	return true;
 }

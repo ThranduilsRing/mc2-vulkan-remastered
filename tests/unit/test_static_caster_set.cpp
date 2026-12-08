@@ -436,3 +436,27 @@ TEST_CASE("static caster set: resolve without the hash returns the same leaves")
     REQUIRE(bare.size() == hashed.size());
     for (size_t i = 0; i < bare.size(); ++i) CHECK(bare[i].typeID == hashed[i].typeID);
 }
+
+TEST_CASE("static caster set: a destroyed building's shadow change is one event in the same drain; an untouched caster emits none") {
+    RecipeFeed feed;
+    feed.add(1, 10);   // intact
+    feed.add(2, 20);   // rubble
+    feed.add(3, 30);   // a neighbour nobody touches
+    int building = 0, neighbour = 0;
+    mc2shadow::StaticCasterSet set;
+    set.beginRebuild();
+    set.add({&building, 1, 1});
+    set.add({&neighbour, 3, 1});
+    set.endRebuild();
+    CHECK_FALSE(set.hasEvents());   // a settled load with no change queues no dirty sub-tile
+    set.ownerInvalidated(&building, 1);
+    set.ownerRegistered(&building, 2);
+    const auto events = set.takeEvents();
+    REQUIRE(events.size() == 1);
+    REQUIRE(events[0].before.size() == 1);
+    REQUIRE(events[0].after.size() == 1);
+    CHECK(events[0].before[0].typeID == 10);
+    CHECK(events[0].after[0].typeID == 20);
+    CHECK_FALSE(set.hasEvents());
+    CHECK(set.takeEvents().empty());   // nothing further: the frame after a change is clean
+}
