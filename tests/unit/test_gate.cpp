@@ -1484,7 +1484,7 @@ TEST_CASE("render option keys are unique and findable") {
     CHECK(mo::find("NotAnOption") == nullptr);
     CHECK(mo::find("cpuphongretire") == mo::find("CpuPhongRetire"));   // keys are case-insensitive like options.cfg
     CHECK(mo::find("PostCAS") != mo::find("PostCASSharpness"));
-    CHECK(mo::kOptionCount == 71);
+    CHECK(mo::kOptionCount == 72);
     CHECK(mo::RenderOptions{}.wasdLayout);   // the WASD layout ships ON
     CHECK((mo::RenderOptions{}.missileTrail == 2 && mo::RenderOptions{}.missileArc == 1));   // the accepted salvo look ships as the default
 }
@@ -2297,6 +2297,19 @@ TEST_CASE("advanced graphics options ship at best look and round-trip through op
     CHECK(mo::setFromText(loaded, *mo::find("TexMipBias"), "2") == mo::Verdict::OutOfRange);
     CHECK(mo::cfg::loadFromText(loaded, mo::cfg::set("[MechCommander2]\nFITend\n", *mo::find("PropSpecularAA"), "FALSE")) == 1);
     CHECK_FALSE(loaded.propSpecularAA);
+}
+
+TEST_CASE("AnimatedMenuPlanet ships ON, reads FALSE, and a bad value falls back to ON") {
+    CHECK(mo::RenderOptions{}.animatedMenuPlanet);
+    const auto& option = *mo::find("AnimatedMenuPlanet");
+    mo::RenderOptions loaded;
+    CHECK(mo::cfg::loadFromText(loaded, mo::cfg::set("[MechCommander2]\nFITend\n", option, "FALSE")) == 1);
+    CHECK_FALSE(loaded.animatedMenuPlanet);
+    CHECK(mo::cfg::loadFromText(loaded, mo::cfg::set("[MechCommander2]\nFITend\n", option, "TRUE")) == 1);
+    CHECK(loaded.animatedMenuPlanet);
+    mo::RenderOptions bad;
+    CHECK(mo::setFromText(bad, option, "banana") != mo::Verdict::Ok);
+    CHECK(bad.animatedMenuPlanet);   // a rejected value leaves the shipped default
 }
 
 // mc2_diag::tagRequested parses a set MC2_DIAG_TAGS through function-local tag sets, and atexit summaries (perf counters, LIGHT_CONTRACT) call it

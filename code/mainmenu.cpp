@@ -38,6 +38,7 @@ MainMenu.cpp			: Implementation of the MainMenu component.
 
 #include"prefs.h"
 #include "Gates/gate.h"
+#include "Gates/render_options.h"
 #include "Gates/gate_cold.h"   // str<>()
 #include "gos_screenshot.h"
 #include "mc2fmt.h"
@@ -1430,7 +1431,7 @@ PlanetLoop& planetLoop()
 void planetLoopPump(int perCall)
 {
 	PlanetLoop& pl = planetLoop();
-	if (pl.failed || pl.loaded >= kPlanetFrames) return;
+	if (!mc2::options::current().animatedMenuPlanet || pl.failed || pl.loaded >= kPlanetFrames) return;
 	const auto t0 = std::chrono::steady_clock::now();
 	for (int n = 0; n < perCall && !pl.failed && pl.loaded < kPlanetFrames; ++n) {
 		const int i = pl.loaded;
@@ -1458,7 +1459,7 @@ void planetLoopPump(int perCall)
 bool drawPlanetLoop(int driftX, int driftY)
 {
 	PlanetLoop& pl = planetLoop();
-	if (!pl.ready()) return false;
+	if (!mc2::options::current().animatedMenuPlanet || !pl.ready()) return false;
 	float sx = 1.f, sy = 1.f, ox = 0.f, oy = 0.f;
 	aObject::getCanvasTransform(sx, sy, ox, oy);
 	const float x = ox + static_cast<float>(kPlanetLimbX + driftX) * sx;
