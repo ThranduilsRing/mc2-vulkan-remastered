@@ -240,6 +240,15 @@ extern "C" int mc2_terrain_tier1_get_load_feed(Mc2TerrainTier1Feed* out)
         out->visualDisplaceFar   = terrainVisualDisplaceFarParam();
     }
 
+    mc2_terrain_tier1_fill_shared_params(out, fields);
+    return 1;
+}
+
+// The mission-wide lighting, tint, shoreline and light-pool inputs every terrain frame carries, from the same producers for
+// the game and the toy scene; `fieldStore` may be null (no height/shoreline sidecars).
+extern "C" void mc2_terrain_tier1_fill_shared_params(Mc2TerrainTier1Feed* out, const void* fieldStore)
+{
+    const mc2terrain::TerrainFieldStore* fields = static_cast<const mc2terrain::TerrainFieldStore*>(fieldStore);
     // VK-TERRAIN-LIGHTING sub-slice: hand the sun dir + the STATIC sun shadow map + the
     // static light-space matrix to the island so the VK terrain frag can reproduce the GL
     // NdotL relief band + baked static PCF shadow (terrain_lod_chunk.frag:889-928). Gate
@@ -300,21 +309,21 @@ extern "C" int mc2_terrain_tier1_get_load_feed(Mc2TerrainTier1Feed* out)
         out->shorelineEdgeJitter = k.edgeJitter;
         out->shoreSwashSpeed = k.swashSpeed;          out->shoreSwashRun = k.swashRun;
         out->shoreSwashRunAmp = k.swashRunAmp;
-        const auto& mask = fields->shorelineMask();
-        const bool have = !mask.texels.empty() && mask.width > 0 && mask.height > 0;
-        out->shorelineMaskRgba    = have ? mask.texels.data() : nullptr;
-        out->shorelineMaskW       = have ? mask.width : 0;
-        out->shorelineMaskH       = have ? mask.height : 0;
-        out->shorelineMaskVersion = mask.version; // clearing a field is a versioned replacement too
+        const auto* mask = fields ? &fields->shorelineMask() : nullptr;
+        const bool have = mask && !mask->texels.empty() && mask->width > 0 && mask->height > 0;
+        out->shorelineMaskRgba    = have ? mask->texels.data() : nullptr;
+        out->shorelineMaskW       = have ? mask->width : 0;
+        out->shorelineMaskH       = have ? mask->height : 0;
+        out->shorelineMaskVersion = mask ? mask->version : 0; // clearing a field is a versioned replacement too
         const float* b = gos_TerrainLodChunk_ShorelineMaskBounds();
         for (int i = 0; i < 4; ++i) out->shorelineBounds[i] = b ? b[i] : 0.0f;
         // SHORE-FIELD-1: the water's smooth shore field, so the coastal colormap follows the drawn coast.
-        const auto& sf = fields->waterShoreHeight();
-        const bool haveSf = gos_WaterShoreMode() == 3 && !sf.texels.empty() && sf.width > 1 && sf.height > 1;
-        out->shoreFieldTexels  = haveSf ? sf.texels.data() : nullptr;
-        out->shoreFieldW       = haveSf ? sf.width : 0;
-        out->shoreFieldH       = haveSf ? sf.height : 0;
-        out->shoreFieldVersion = haveSf ? sf.version : 0;
+        const auto* sf = fields ? &fields->waterShoreHeight() : nullptr;
+        const bool haveSf = sf && gos_WaterShoreMode() == 3 && !sf->texels.empty() && sf->width > 1 && sf->height > 1;
+        out->shoreFieldTexels  = haveSf ? sf->texels.data() : nullptr;
+        out->shoreFieldW       = haveSf ? sf->width : 0;
+        out->shoreFieldH       = haveSf ? sf->height : 0;
+        out->shoreFieldVersion = haveSf ? sf->version : 0;
         const bool isSdf = haveSf &&
                            fields->waterShoreHeightKind() == mc2terrain::WaterShoreHeightKind::ShoreSdf;
         out->shoreFieldIsSdf = isSdf ? 1 : 0;
@@ -374,8 +383,6 @@ extern "C" int mc2_terrain_tier1_get_load_feed(Mc2TerrainTier1Feed* out)
     out->cameraPosMC2[0] = cx;
     out->cameraPosMC2[1] = cy;
     out->cameraPosMC2[2] = cz;
-
-    return 1;
 }
 
 extern "C" int mc2_terrain_tier1_get_frame_feed(Mc2TerrainTier1Feed* out)
