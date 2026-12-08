@@ -12562,6 +12562,21 @@
    "count": 1
   },
   {
+   "tag": "TREE_ACTIVE_LOD",
+   "ver": 1,
+   "stream": "stderr",
+   "keys": [
+    "window",
+    "calls",
+    "lod0",
+    "lod1",
+    "lod2",
+    "in_band_800pm8pct",
+    "switches"
+   ],
+   "count": 1
+  },
+  {
    "tag": "TREE_IMPORT",
    "ver": -1,
    "stream": "stderr",
@@ -12583,6 +12598,16 @@
     "area",
     "tris",
     "dist"
+   ],
+   "count": 1
+  },
+  {
+   "tag": "TREE_LOD_BAND",
+   "ver": 1,
+   "stream": "stderr",
+   "keys": [
+    "frame",
+    "blend_inst"
    ],
    "count": 1
   },
@@ -12960,6 +12985,75 @@
    "keys": [
     "wanted",
     "cap"
+   ],
+   "count": 1
+  },
+  {
+   "tag": "VEG_REG",
+   "ver": 1,
+   "stream": "stderr",
+   "keys": [
+    "stage",
+    "base",
+    "count",
+    "tree"
+   ],
+   "count": 1
+  },
+  {
+   "tag": "VEG_REG",
+   "ver": 1,
+   "stream": "stderr",
+   "keys": [
+    "stage",
+    "groups",
+    "members",
+    "tree_recipes",
+    "bake_nonzero",
+    "rt_set",
+    "order_hash",
+    "any_order_hash",
+    "pop_hash"
+   ],
+   "count": 1
+  },
+  {
+   "tag": "VEG_REG",
+   "ver": 1,
+   "stream": "stderr",
+   "keys": [
+    "stage",
+    "type",
+    "canopy",
+    "override",
+    "hot"
+   ],
+   "count": 1
+  },
+  {
+   "tag": "VEG_REG",
+   "ver": 1,
+   "stream": "stderr",
+   "keys": [
+    "stage",
+    "type",
+    "tier",
+    "far",
+    "shadow"
+   ],
+   "count": 1
+  },
+  {
+   "tag": "VEG_REG",
+   "ver": 1,
+   "stream": "stderr",
+   "keys": [
+    "stage",
+    "type",
+    "xyz",
+    "bake",
+    "rt",
+    "noShadow"
    ],
    "count": 1
   },

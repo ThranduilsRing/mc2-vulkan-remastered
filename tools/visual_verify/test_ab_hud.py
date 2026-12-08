@@ -84,3 +84,16 @@ def test_capture_batch_log_dirs_are_not_bookmarks(tmp_path):
         (tmp_path / side / "mc2_01_batch").mkdir(parents=True)   # capture.py's per-mission log dir: no pngs
         (tmp_path / side / "mc2_01_saved_205644").mkdir()
     assert ab.discover_bookmarks(tmp_path / "a", tmp_path / "b") == ["mc2_01_saved_205644"]
+
+
+def test_gate_failures_ceiling_and_floor_epsilon():
+    rows = [{"bookmark": "a", "pose": "a", "flip_mean": 0.020, "flip_p99": 0.05},
+            {"bookmark": "b", "pose": "p2", "flip_mean": 0.0105, "flip_p99": 0.11}]
+    assert ab.gate_failures(rows) == []
+    assert [f[:2] for f in ab.gate_failures(rows, ceiling={"flip_mean": 0.010, "flip_p99": 0.10})] == [
+        ("a", "flip_mean"), ("b/p2", "flip_mean"), ("b/p2", "flip_p99")]
+    floors = {"a": {"flip_mean": 0.016, "flip_p99": 0.04}, "b/p2": {"flip_mean": 0.008, "flip_p99": 0.08}}
+    # 0.016*1.25+0.002 = 0.022 passes; p99 0.04*1.25+0.02 = 0.07 passes for 'a'; b/p2 mean 0.008*1.25+0.002 = 0.012 passes, p99 0.08*1.25+0.02 = 0.12 passes
+    assert ab.gate_failures(rows, floors=floors) == []
+    floors["b/p2"]["flip_p99"] = 0.05   # limit 0.0825 < 0.11
+    assert [f[:2] for f in ab.gate_failures(rows, floors=floors)] == [("b/p2", "flip_p99")]
