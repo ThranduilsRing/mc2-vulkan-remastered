@@ -249,3 +249,6 @@ data/textures/vehicle_pbr/*.ktx2
 .smoke_children/
 
 /3rdparty/sdl3/
+
+# The how-to example mod folders hold .cfg files that are the example.
+!docs/howto/examples/**/*.cfg
