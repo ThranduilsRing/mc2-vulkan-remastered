@@ -1,4 +1,4 @@
-"""The ShadowSoften pass (owner 12-08): the terrain writes its shadow term into GBuffer1.a and screen_shadow_soften.frag reads it back."""
+"""The ShadowSoften pass (owner 12-08): ground receivers write their shadow term into GBuffer1.a, object receivers into the resolve's term target, and screen_shadow_soften.frag reads both back."""
 import re
 from pathlib import Path
 
@@ -19,8 +19,14 @@ def test_terrain_class_band_matches_the_reader_and_clears_other_classes():
         assert base > WATER_CLASS
 
 
+def test_overlay_and_decal_carry_the_same_band():
+    for name, var in (("terrain_overlay_tier1.frag", "shadow"), ("terrain_decal_tier1.frag", "decalTerm")):
+        assert f"GBuffer1  = vec4(0.5, 0.5, 1.0, 0.97 + 0.03 * {var});" in (SHADERS / name).read_text(encoding="utf-8"), name
+
+
 def test_pass_is_spatial_and_the_option_is_not_an_env_gate():
-    assert "sampler2D" in SOFTEN and SOFTEN.count("sampler2D ") == 2   # depth and normal only: no history image
+    assert SOFTEN.count("sampler2D ") == 3   # depth, normal and the object term of this frame: no history image
+    assert "uniform sampler2D objTermTex" in SOFTEN
     assert "MC2_" not in SOFTEN
     cpp = (ROOT / "GameOS" / "gameos" / "vulkan_post_screenfx_native.cpp").read_text(encoding="utf-8")
     assert "options::current().shadowSoften" in cpp and 'gate::get<"MC2_SHADOW_SOFTEN' not in cpp

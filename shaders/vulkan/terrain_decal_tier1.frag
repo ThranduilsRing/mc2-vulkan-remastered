@@ -53,6 +53,7 @@ void main() {
     vec4 c = Color * tex_color;
 
     bool skipInlineShadow = (Texcoord.y < -0.5);
+    float decalTerm = 1.0;
     if (!skipInlineShadow) {
         const vec3 shadowN = vec3(0.0, 0.0, 1.0);
         vec3 lightDir3 = uEnv.sunDirLive.xyz;
@@ -64,7 +65,8 @@ void main() {
         if (uT.enableShadows!=0 && WorldPos.z>=uT.shorelineWaterElev)
             decalStatic=min(decalStatic,rtSunShadowFactorCeil(WorldPos,shadowN,moverFrame.sun.xyz,false,min(decalStatic,decalDyn)));
 #endif
-        c.rgb *= min(decalStatic,decalDyn);
+        decalTerm = min(decalStatic,decalDyn);
+        c.rgb *= decalTerm;
     }
     c.rgb *= uEnv.sceneLight.x * uEnv.sceneLight.yzw;   // LOCAL-LIGHTS-4: same night scale as the ground under it
 
@@ -72,5 +74,5 @@ void main() {
 
     if (dvMode() == 1 || dvMode() >= 3 || dvHidden(DV_TERRAIN)) discard;   // scene debug views: the ground decals are texture detail (clay, normals, lighting)
     FragColor = c;
-    GBuffer1  = vec4(0.5, 0.5, 1.0, 1.0);
+    GBuffer1  = vec4(0.5, 0.5, 1.0, 0.97 + 0.03 * decalTerm);   // shadowHandled flat-up; the shadow term rides the fraction (terrain class band) for ShadowSoften
 }
