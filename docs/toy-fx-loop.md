@@ -78,3 +78,11 @@ Same shader edit, same PC (RTX 2070), 2026-12-08:
 
 The game number is the best case (warm caches, nothing else running, no review time). A game try also costs a build slot and the
 game's load. The toy try is 35 to 100 times faster and you see every effect on one sheet instead of one bookmark.
+
+## toy-fx-2 (parity + effect layer)
+
+- Default scene is now `--bare --patch 49 --crop 2560` at the game camera `45,24,220` (mc2_01 preset); the burnin falls back to the .tga when the install has no .jpg. Parity image: G:/mc2-proofs/toy-fx-2/parity2_game_vs_toy.png (detail layers, water and the tight glow with dashed ground marks now match the game).
+- Detail normals need the cooked sidecars (box install has them; a lean PC install without them renders blurry terrain).
+- gosFX layer (muzzle flash, ground/water miss effects via WeaponEffects) is compiled and runs in the toy, but is NOT yet proven visible: the orbit focus check line is off and no game-vs-toy pair exists for it. PPC, missiles, explosions/smoke: not started.
+- The 4096x2160 box sheet was not produced: the vast box refused SSH (connection refused) during the run.
+- box_run toyfx pre-build now prints compiler errors instead of a 200-line warning tail.
