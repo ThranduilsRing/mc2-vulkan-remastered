@@ -90,3 +90,8 @@ void mc2_save_camera_bookmark(char* outPath, int outPathLen)
     if (outPath && outPathLen > 0) outPath[0] = '\0';
 }
 }
+
+// GameOS/gameos/gameosmain.cpp -> graphics::redraw_loading_screen(). gos_render.cpp (in the linked gameos library) calls it from the
+// loading-live wait ticks; the real body presents the game's loading window. The offline tools have no window and never run a
+// mission load, so the tick is a no-op here; gameosmain.cpp, its only definition, is not linked into the tools.
+namespace graphics { void redraw_loading_screen() {} }
