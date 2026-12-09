@@ -126,7 +126,7 @@ struct RenderOptions {
     // 256 = the object/terrain shadow maps. 0 = the Low-preset look (nothing kept). Engine tuning, not a player row.
     int terrainLowKeep = 0;
     // Bare-rock ground look (owner 12-09, mc2_10 night): bit 1 night exposure (bright prelit ground rolled off and cooled by night), 2 aerial_grass_rock
-    // material, 4 ground parallax from its height, 8 flatter tone, 16 flatter relief. 0 = the earlier look. The owner picks the shipped mix.
+    // material, 4 ground parallax from its height, 8 flatter tone, 16 flatter relief, 32 a gentler night exposure (same roll-off, higher knee and softer curve; wins over bit 1's curve). 0 = the earlier look. The owner picks the shipped mix.
     int groundRockLook = 0;
     bool operator==(const RenderOptions&) const = default;
 };
@@ -199,7 +199,7 @@ inline constexpr Option kOptions[] = {
     detail::longOpt ("ValleyFog",                     &RenderOptions::valleyFog, 0, 2),
     detail::longOpt ("CameraView",                    &RenderOptions::cameraView, 0, 2),
     detail::boolOpt ("PilotHealthBar",                &RenderOptions::pilotHealthBar),
-    detail::longOpt ("GroundRockLook",                &RenderOptions::groundRockLook, 0, 31),
+    detail::longOpt ("GroundRockLook",                &RenderOptions::groundRockLook, 0, 63),
     detail::boolOpt ("GroundAo",                      &RenderOptions::groundAo),
     detail::boolOpt ("GroundPebbles",                 &RenderOptions::groundPebbles),
     detail::longOpt ("UiScale",                       &RenderOptions::uiScale, 0, 3),
