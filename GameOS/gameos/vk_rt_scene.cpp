@@ -430,6 +430,7 @@ std::optional<AccelStructure> buildTlas(VulkanContext& ctx, State& s, const std:
         return std::nullopt;
     }
     s.pendingMaterialBytes = rowCount * sizeof(MaterialRow) + uvBytes;
+    mc2_hitch2::Scope hsRec("rt.tlas.records");
     std::vector<PropPlacement> placements;
     placements.reserve(s.instances.size());
     for (size_t i = 0; i < s.instances.size(); ++i) placements.push_back({s.instances[i].typeID, s.objectIds[i], s.instances[i].modelMatrix, s.instances[i].flags});
@@ -490,6 +491,8 @@ std::optional<AccelStructure> buildTlas(VulkanContext& ctx, State& s, const std:
     s.pendingInst = inst;   // the per-frame mover TLAS carries the same static instances once this snapshot publishes
     AccelStructure tlas;
     if (inst.empty()) return tlas;   // an empty scene: nothing to trace, still a valid (empty) snapshot
+    hsRec.end();
+    mc2_hitch2::Scope hsInst("rt.tlas.instbuf");
     OwnedBuffer buf;
     if (!buf.createFilled(ctx.allocator(), ctx.device(), inst.data(), inst.size() * sizeof(inst[0]), kBuildInput, "rt_scene.instances", kInstanceAddressAlignment)) {
         g_failStage = "instance_buffer";
@@ -499,6 +502,8 @@ std::optional<AccelStructure> buildTlas(VulkanContext& ctx, State& s, const std:
     // Membership changes always use BUILD, including the static publish on mover-less frames.
     BuildFlags flags;
     flags.preferFastTrace = true;   // built once per membership change and traced every frame; the per-frame mover TLAS is the fast-build one
+    hsInst.end();
+    mc2_hitch2::Scope hsTlas("rt.tlas.record");
     bool ok = false;
     auto record = [&](VkCommandBuffer cmd) {
         recordBarrier(ctx, cmd, Phase::Upload, Phase::Tlas);
@@ -1531,7 +1536,9 @@ static void updatePropsNow(uint64_t propVbo) {
 
     std::vector<GpuStaticPropInstance> inst;
     std::vector<int32_t> leafRecipe;
-    GpuStaticPropRegistry::getRtPropInstances(inst, leafRecipe);   // per-leaf recipe: every node of a multi-node prop, not only node 0
+    { mc2_hitch2::Scope hs("rt.collect"); GpuStaticPropRegistry::getRtPropInstances(inst, leafRecipe); }   // per-leaf recipe: every node of a multi-node prop, not only node 0
+    std::vector<GpuStaticPropInstance> warm;   // tree LODs a camera move may switch to: their BLASes are built now, so the switch republishes only the TLAS
+    GpuStaticPropRegistry::getRtPropWarmInstances(warm);
     std::vector<uint32_t> ids(inst.size(), 0);
     for (size_t i = 0; i < inst.size(); ++i) {
         const int32_t recipe = leafRecipe[i];
@@ -1548,7 +1555,7 @@ static void updatePropsNow(uint64_t propVbo) {
     const std::span<const uint32_t> ibo(static_cast<const uint32_t*>(iboCpu), static_cast<size_t>(iboBytes / 4));
     std::vector<uint32_t> types, indices, firstIndex;
     std::vector<float> swayPadding(feed.typeCount);
-    for (const GpuStaticPropInstance& g : inst) {
+    for (const auto* list : {&inst, &warm}) for (const GpuStaticPropInstance& g : *list) {
         if (g.typeID >= feed.typeCount || (g.flags & 6u) != 4u) continue;
         float canopy[3];
         if (!mc2PeekStaticPropTreeCanopy(g.typeID, canopy)) continue;
@@ -1568,7 +1575,7 @@ static void updatePropsNow(uint64_t propVbo) {
         for (const auto& row : cof)
             swayPadding[g.typeID] = std::max(swayPadding[g.typeID], (1.5f * std::abs(row[0]) + 0.9f * std::abs(row[1])) / det);
     }
-    for (const GpuStaticPropInstance& g : inst) {
+    for (const auto* list : {&inst, &warm}) for (const GpuStaticPropInstance& g : *list) {
         const uint32_t ty = g.typeID;
         if (ty >= feed.typeCount || (s.propTried[ty] && swayPadding[ty] <= s.swayPadding[ty]) ||
             std::find(types.begin(), types.end(), ty) != types.end()) continue;
@@ -1589,6 +1596,7 @@ static void updatePropsNow(uint64_t propVbo) {
     }
     // Materials: the colour-prop island's packet routing (layer per packet, alpha class per type, uv crop). A new type waits a bounded number of calls
     // for it, then builds untextured (every geometry opaque).
+    mc2_hitch2::Scope hsRows("rt.rows");
     Mc2ColorPropMaterialFeed mf{};
     const bool haveMat = mc2_color_prop_island_get_material_feed(&mf) && mf.packetAlbedoLayer && mf.typeAlphaClass && mf.packetCount > 0;
     if (!haveMat && !types.empty() && s.matWait < kMatWaitCalls) {
@@ -1748,6 +1756,8 @@ static void updatePropsNow(uint64_t propVbo) {
         refuse("headroom");
         return;
     }
+    hsRows.end();
+    mc2_hitch2::Scope hsBlas("rt.blas");
     OwnedBuffer ib;
     OwnedBuffer boundsBuffer;
     std::vector<VkAabbPositionsKHR> bounds;
@@ -1812,12 +1822,13 @@ static void updatePropsNow(uint64_t propVbo) {
     std::vector<std::pair<uint32_t, AccelStructure>> added;
     for (size_t i = 0; i < built.size(); ++i) added.emplace_back(types[i], std::move(built[i]));
 
+    hsBlas.end();
     // The TLAS reads the new snapshot; on failure the previous instances / records stay published.
     std::swap(s.instances, inst);
     std::swap(s.objectIds, ids);
     uint32_t count = 0, props = 0, dropped = 0;
     std::optional<AccelStructure> tlas;
-    if (ok) tlas = buildTlas(*ctx, s, s.terrainBlas, added, rows, rowBase, uv, count, props, dropped);
+    if (ok) { mc2_hitch2::Scope hs("rt.buildTlas"); tlas = buildTlas(*ctx, s, s.terrainBlas, added, rows, rowBase, uv, count, props, dropped); }
     if (!tlas) {
         std::swap(s.instances, inst);
         std::swap(s.objectIds, ids);
@@ -1839,7 +1850,7 @@ static void updatePropsNow(uint64_t propVbo) {
     s.staticInst = std::move(s.pendingInst);
     s.treesPresent = std::any_of(s.staticInst.begin(), s.staticInst.end(), [](const auto& inst) { return (inst.mask & kMaskTree) != 0; });
     s.moverTlasDirty = true;
-    publishMaterials(*ctx, s);
+    { mc2_hitch2::Scope hs("rt.publishMat"); publishMaterials(*ctx, s); }
     for (auto& [ty, a] : added) {
         if (s.propBlas[ty]) {
             s.sunCasterBounds.erase(s.propBlas[ty].address());

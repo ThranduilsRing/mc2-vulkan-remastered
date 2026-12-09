@@ -1117,7 +1117,8 @@ int gameos_main(int argc, char** argv)
             [] { return mc2::jobs::enabled() && frameJobsEnabled(); },
             [](int count, const std::function<void(int)>& body) {
                 mc2::jobs::parallel_for(mc2::jobs::Domain::Render, count, 1, 100000, [&body](int begin, int end) { for (int i = begin; i < end; ++i) body(i); });
-            }});
+            },
+            [] { return mc2::jobs::workerCount() + 1; }});
         vkCtx.beginFrame();   // frame 1 of the completion tracker
     }
     if (!headless) mc2vk::present_thread::start();

@@ -277,6 +277,7 @@ public:
     struct RecordExecutor {
         bool (*active)() = nullptr;                                               // true while worker threads exist
         void (*run)(int count, const std::function<void(int)>& body) = nullptr;   // body(i) for i in [0,count), any order, joined before return
+        int (*threads)() = nullptr;                                               // threads that execute run() bodies (workers + the caller); null = 1
     };
     void setRecordExecutor(const RecordExecutor& ex) { recordExecutor_ = ex; }
     VkResult submitRecorded(RecordFn rec, RecordDoneFn done, uint64_t* outValue);

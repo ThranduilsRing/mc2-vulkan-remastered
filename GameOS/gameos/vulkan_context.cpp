@@ -53,6 +53,7 @@
 #include <atomic>
 #include <cstring>
 #include <chrono>
+#include <thread>
 #include <memory>
 #include <mutex>
 #include <vector>
@@ -1277,7 +1278,7 @@ void VulkanContext::flushPendingLocked() const {
                    batch_.size(), batch_.firstRecordEntry());
         }
     }
-    if (plan.resolveFirst) resolveRecordsLocked();   // the render thread resolves the recordings (their done() callbacks belong to it)
+    if (plan.resolveFirst) { mc2_hitch2::Scope hs("ctx.resolve"); resolveRecordsLocked(); }   // the render thread resolves the recordings (their done() callbacks belong to it)
     flushPrefixLocked(plan.count);
 }
 
@@ -1344,7 +1345,8 @@ void VulkanContext::flushPrefixLocked(size_t count) const {
     out.pCommandBufferInfos = cbs.data();
     out.signalSemaphoreInfoCount = 1;
     out.pSignalSemaphoreInfos = &sig;
-    VkResult r = queueSubmit2(gfxQueue_, out, VK_NULL_HANDLE);
+    VkResult r;
+    { mc2_hitch2::Scope hs("ctx.queueSubmit"); r = queueSubmit2(gfxQueue_, out, VK_NULL_HANDLE); }
     if (r != VK_SUCCESS) {
         ctxlog("the batched submit failed: VkResult=%d (the timeline value is signalled empty to stay in step).", static_cast<int>(r));
         if (r == VK_ERROR_DEVICE_LOST) { infra::deviceLost(); return; }
@@ -1486,7 +1488,9 @@ VkCommandBuffer VulkanContext::acquireRecordCommandBuffer() {
 }
 
 void VulkanContext::warmRecordCommandBuffers() {
-    for (uint32_t s = 0; s < kMaxFramesInFlight; ++s) {
+    // The calling thread's lane in every frame slot: create its pool, hand out one command buffer, and begin/end it.
+    const auto warmLane = [&] {
+      for (uint32_t s = 0; s < kMaxFramesInFlight; ++s) {
         VkCommandBuffer cb = recordPools_.acquire(s, [&](uint32_t sl, uint32_t participant) -> VkCommandBuffer {
             OwnedCommandPool& pool = recordCmdPools_[sl][participant];
             if (!pool) {
@@ -1506,6 +1510,23 @@ void VulkanContext::warmRecordCommandBuffers() {
         VkCommandBufferBeginInfo bi{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
         bi.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
         if (vkBeginCommandBuffer(cb, &bi) == VK_SUCCESS) vkEndCommandBuffer(cb);
+      }
+    };
+    warmLane();
+    // Every recording worker owns its own lane (vk_record_pools.h): its first begin is the same 5-9 ms driver allocation, paid inside the first mission
+    // frame's flush unless the worker pays it here. Each body waits for the others so that every thread takes exactly one (bounded: a thread that never
+    // joins only leaves its lane cold).
+    if (recordExecutor_.run && recordExecutor_.active && recordExecutor_.active() && recordExecutor_.threads) {
+        const int n = recordExecutor_.threads();
+        if (n > 1) {
+            std::atomic<int> arrived{0};
+            recordExecutor_.run(n, [&](int) {
+                arrived.fetch_add(1, std::memory_order_acq_rel);
+                const auto t0 = std::chrono::steady_clock::now();
+                while (arrived.load(std::memory_order_acquire) < n && std::chrono::steady_clock::now() - t0 < std::chrono::milliseconds(250)) std::this_thread::yield();
+                warmLane();
+            });
+        }
     }
     waitIdle("record_cb_warm");
     // Hand every lane back: the warmed buffers return to the initial state and the slots restart at their first buffer.
