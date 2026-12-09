@@ -558,6 +558,8 @@ void BldgAppearance::captureDrawRecord()
 	drawRecord_.homeTeamRelationship = homeTeamRelationship;
 	drawRecord_.animationState = unitAnim().bdAnimationState;
 	drawRecord_.currentFrame = unitAnim().currentFrame;
+	drawRecord_.inView = inView;
+	drawRecord_.currentLOD = currentLOD;
 	drawRecord_.valid = true;
 }
 

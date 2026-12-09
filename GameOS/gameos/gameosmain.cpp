@@ -1185,7 +1185,8 @@ int gameos_main(int argc, char** argv)
 
         // SIM-OFFPATH-2: with the gate on, the tick starts here and overlaps draw recording; off, it starts after recording.
         // Off stays the default until every live read inside draw_screen is gone (the audit's list).
-        const bool earlyKick = mc2::gate::get<"MC2_SIM_EARLY_KICK">();
+        // The pilot HUD (opt-in) reads the possessed mech and the movers live inside DrawScreen, so a frame that draws it starts its tick after the draw records.
+        const bool earlyKick = mc2::overlap::drawKickEarly(mc2::gate::get<"MC2_SIM_EARLY_KICK">());
         if (earlyKick) mc2::overlap::beginFrameDraw();
         {
             mc2::render_view::DrawFrameScope drawFrame(*snap.draws, &snap.frameArena);

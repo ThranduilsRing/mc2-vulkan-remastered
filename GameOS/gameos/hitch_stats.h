@@ -188,12 +188,22 @@ struct ScopeTable {
         return s;
     }
     void reset() { std::lock_guard<std::mutex> lock(m_); n_ = 0; }
+    // The frame's read: copy and clear under ONE lock hold. snapshot() then reset() lost every scope the present worker added in between.
+    Snapshot take() {
+        std::lock_guard<std::mutex> lock(m_);
+        Snapshot s;
+        for (int i = 0; i < n_; ++i) s.slots[i] = slots_[i];
+        s.n = n_;
+        n_ = 0;
+        return s;
+    }
 private:
     std::mutex m_;
     Slot slots_[kMax];
     int n_ = 0;
 };
-inline ScopeTable& scopes() { static ScopeTable t; return t; }
+// Never destroyed: the present worker can still close a Scope while the process exits, and a destroyed mutex under it is undefined.
+inline ScopeTable& scopes() { static ScopeTable& t = *new ScopeTable; return t; }
 
 struct Scope {
     std::string_view name;

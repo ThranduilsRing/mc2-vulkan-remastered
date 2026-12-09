@@ -30,6 +30,7 @@
 #include "team.h"
 #include "mc2fmt.h"
 #include "../mclib/userinput.h"
+#include "../mclib/sim_overlap.h"
 #include "../GameOS/gameos/utils/mc2log.h"
 #include "Gates/gate.h"
 #include "Gates/render_options.h"
@@ -648,12 +649,15 @@ unsigned long maskDrawFlags(const BattleMech* m, unsigned long f) { return (isPo
 
 // The session holds raw object pointers across frames. A new mission, a load, or a removed mech leaves them dangling, so every entry point
 // first drops them when the mech is no longer in the object manager's list or the mission clock went backwards (a new mission started).
-// The tick entry points read the live clock; the presentation ones (Main, possibly beside an overlapped tick) read the
-// extracted one, each against its own last sample.
-void validateSession(bool presentation = false) {
+// The tick entry points read the live clock; the presentation ones (Main) read the extracted one, each against its own last sample.
+// WHY two entry points and no flag: the presentation one (sampleFrameInput, updateCamera, drawHud) must never name the live
+// `scenarioTime`, and scripts/check-render-live-sim-globals.py scans it to keep it so. sampleFrameInput and updateCamera run in
+// Mission::update after the previous tick was joined (gameosmain: joinTail / waitWorker), so no tick is in flight there
+// (asserted below); drawHud runs inside draw_screen, which a tick overlaps only under MC2_SIM_EARLY_KICK, and
+// the overlap hook drawReadsLiveSim defers that kick while pilot mode is on.
+void validateSessionAt(float now, bool presentation) {
 	static float s_lastSimTime = 0.0f, s_lastPresentTime = 0.0f;
 	float& s_lastTime = presentation ? s_lastPresentTime : s_lastSimTime;
-	const float now = presentation ? mc2::render_view::clock().scenarioTime : scenarioTime;
 	bool inList = false;
 	const bool relInList = [&] {
 		if (!g.relMech) return true;
@@ -670,9 +674,12 @@ void validateSession(bool presentation = false) {
 	g = Session{};
 	g.tick = keepTick;
 }
+void validateSessionSim() { validateSessionAt(scenarioTime, false); }
+void validateSessionPresentation() { validateSessionAt(mc2::render_view::clock().scenarioTime, true); }
 
 void sampleFrameInput() {
-	validateSession(true);
+	mc2::overlap::assertSimQuiescent("pilot::sampleFrameInput");   // Main, logic phase: the input accumulators and the session are the tick's, and no tick may be reading them
+	validateSessionPresentation();
 	if (!enabled() || !userInput) return;
 	if (s_menuOpen) { g.mouseAccX = g.mouseAccY = 0.0f; return; }   // the in-mission menu owns keys and mouse: no steering, no fire
 	{   // frame cost per view: wall time between render frames, averaged over 120-frame windows
@@ -800,7 +807,7 @@ void possess(BattleMech* m) {
 // The option was switched off while a mech is possessed: the AI takes the mech back with a stop order and the tactical screen returns.
 void releaseWhenDisabled() {
 	if (!g.mech) return;
-	validateSession();
+	validateSessionSim();
 	if (!g.mech) return;
 	if (g.mech->getPilot()) g.mech->getPilot()->orderStop(false, true);
 	g.mech->setDrawBars(true); g.mech->setDrawBrackets(true); g.mech->setDrawText(true);
@@ -811,7 +818,7 @@ void releaseWhenDisabled() {
 
 void simTickBegin() {
 	if (!enabled()) { releaseWhenDisabled(); return; }
-	validateSession();
+	validateSessionSim();
 	++g.tick;
 	{   // The tick's whole pilot input in one value: live (journaled while a replay records) or read back from the journal.
 		TickInput t;
@@ -1255,7 +1262,8 @@ static void updateFoliageFade(bool active, camera::Vec3 eyeM, camera::Vec3 targe
 }
 
 void updateCamera(GameCamera& cam) {
-	validateSession(true);
+	mc2::overlap::assertSimQuiescent("pilot::updateCamera");   // Main, logic phase (GameCamera::update): reads the possessed mech and the session
+	validateSessionPresentation();
 	gos::visual_capture::gameOwnsCamera = g.mech && g.view != View::Tactical;
 	g_pilotLiftJumpCull = g.mech && g.view != View::Tactical;
 	g_pilotJumpFlameScale = (g.mech && g.view != View::Tactical) ? 0.7f : 1.0f;   // owner: the jet flame "a tad smaller" in the pilot views; the tactical view keeps the stock size
@@ -1384,7 +1392,7 @@ void updateCamera(GameCamera& cam) {
 
 // Screen-space pilot HUD (ImGui foreground list): reticle with a cannot-bear state, target bracket + range, speed/throttle, heat, armour.
 void drawHud(GameTacMap* radarSource) {
-	validateSession(true);
+	validateSessionPresentation();
 	// The pilot HUD lives in ImGui's foreground draw list, which is drawn after every ImGui window: over the in-mission menu and its
 	// ABORT / EXIT confirm dialog (owner 2026-12-07: "the reticle draws over the exit menu yes/no"). While any of them is up the pilot
 	// yields the screen whole (reticle, lock ring, range text, panels); the menu path already hands keys and pointer back.
@@ -1488,7 +1496,7 @@ void drawHud(GameTacMap* radarSource) {
 				++members;
 				const long w = g.mech->numOther + i;
 				if (g.mech->inventory[w].disabled || !g.mech->inventory[w].health) continue;
-				if (g.mech->inventory[w].readyTime - scenarioTime <= 0.0f) ++ready;
+				if (g.mech->inventory[w].readyTime - mc2::render_view::clock().scenarioTime <= 0.0f) ++ready;
 			}
 			const ImU32 pc = members == 0 ? IM_COL32(60, 70, 62, 160) : ready == members ? IM_COL32(90, 240, 120, 245) : IM_COL32(240, 170, 50, 235);
 			const ImVec2 p0(c.x + r + arm + 10.0f * u, c.y - 22.0f * u + q * 12.0f * u);
@@ -1624,7 +1632,7 @@ void drawHud(GameTacMap* radarSource) {
 			const bool dead = g.mech->inventory[w].disabled || !g.mech->inventory[w].health;
 			const bool reach = g.aimValid && g.mech->weaponInRange(w, g.aimMeters, MapCellDiagonal);
 			const float rt = mc.getWeaponRecycleTime() > 0.0f ? mc.getWeaponRecycleTime() : 1.0f;
-			const float left = g.mech->inventory[w].readyTime - scenarioTime;
+			const float left = g.mech->inventory[w].readyTime - mc2::render_view::clock().scenarioTime;
 			const float ready = dead ? 0.0f : left <= 0.0f ? 1.0f : std::clamp(1.0f - left / rt, 0.0f, 1.0f);
 			const long shots = g.mech->getWeaponShots(w);
 			char ammo[16];

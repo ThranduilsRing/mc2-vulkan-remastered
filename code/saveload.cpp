@@ -4,6 +4,7 @@
 #include "../GameOS/gameos/gos_render.h"
 #include "save_exactness.h"
 #include "net/runtime.h"
+#include "render_view.h"
 #include "saved_objects_check.h"
 #include "save_sections.h"
 #include "unit_stance.h"
@@ -750,6 +751,7 @@ void Mission::loadResetSimState(MissionLoadFrame& f) {
 
 				
 	turn = 0;
+	mc2::render_view::resetClock();
 	restoreCombatClock(*mc2::save::readSavedCombatClock(f.loadFile, f.saveV2));
 	terminationCounterStarted = 0;
 	terminationResult = mis_PLAYING;

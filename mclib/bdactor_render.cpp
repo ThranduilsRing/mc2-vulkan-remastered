@@ -51,7 +51,7 @@ long BldgAppearance::render (long depthFixup)
 	DrawRecord liveRecord;
 	if (!drawRecord_.valid) {
 		mc2::overlap::assertSimQuiescent("draw:BldgAppearance::render");   // [SIM-OFFPATH-2 audit] live read inside draw_screen
-		liveRecord = {position, rotation, selected, teamId, homeTeamRelationship, unitAnim().bdAnimationState, unitAnim().currentFrame, true};
+		liveRecord = {position, rotation, selected, teamId, homeTeamRelationship, unitAnim().bdAnimationState, unitAnim().currentFrame, inView, currentLOD, true};
 	}
 	const DrawRecord& rec = drawRecord_.valid ? drawRecord_ : liveRecord;
 	// These shadow the tick-written members for the rest of the body: every read below is of the extract-time copy.
@@ -60,6 +60,8 @@ long BldgAppearance::render (long depthFixup)
 	const long selected = rec.selected;
 	const long teamId = rec.teamId;
 	const long homeTeamRelationship = rec.homeTeamRelationship;
+	const bool inView = rec.inView;       // recalcBounds writes both on the tick
+	const long currentLOD = rec.currentLOD;
 	if (!eye) return 0;
 	if (appearType && !S_stricmp(appearType->name, "karnov") && mc2_diag::tagRequested("SUPPORT_CRAFT")) {
 		static unsigned frames = 0;
