@@ -48,7 +48,7 @@ def test_run_smoke_default_duration_about_15s():
 
 def test_run_visual_capture_default_duration_about_15s():
     import run_visual_capture as rvc
-    assert rvc.default_duration(1, 120, 30) == 15
+    assert rvc.default_duration(1, 120, 30, min_fps=15) == 15   # 647cd78a4: the default fps floor is 5; the 15 s floor is pinned at 15 fps
     assert rvc.default_duration(2, 431, 30) > 20
 
 
