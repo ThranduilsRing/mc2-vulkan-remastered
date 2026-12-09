@@ -1,0 +1,8 @@
+{
+ "schema_v": 1,
+ "mission": "mc2_24",
+ "_note": "lrm-salvo-1: close low-oblique view of the launch point (the orbit capture put the muzzle bursts at the camera centre of lrm_salvo_mid)",
+ "bookmarks": [
+  {"name": "lrm_salvo_rack", "pos": [-520, 1800, 0.0], "rot": 180, "proj": 15, "alt": 100, "covers": ["missile"]}
+ ]
+}
