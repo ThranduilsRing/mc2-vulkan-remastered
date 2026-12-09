@@ -1,4 +1,6 @@
 {
+  "scripts/install_sky_tiers.py": "Called by scripts/build_release.sh (the sky-tier install and check gates); the call sits in shell, which the caller inventory does not parse.",
+  "tools/cook_sky_tiers.py": "Operator-run cook of the per-mission sky tiers from the 16K masters (usage in its docstring); no repo caller by design.",
   "tools/toy_scene/measure.py": "Operator-run toy-scene GPU cost measurement (usage in its docstring and docs/toy-scene-perf.md); no repo caller by design.",
   "tools/toy_scene/compare.py": "Operator-run toy-vs-game image comparison (usage in its docstring and docs/toy-scene-perf.md); no repo caller by design.",
   "tools/toy_scene/fx_sheet.py": "Operator-run toy FX look sheets (usage in its docstring and docs/toy-fx-loop.md); also driven by the box_run toyfx: row shell string.",
