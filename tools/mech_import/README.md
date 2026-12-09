@@ -1,67 +1,61 @@
-<!-- doc-status: current | reviewed:2026-12-03 -->
-# mech_import — BattleTech-2018 mech → MC2 importer pipeline
+<!-- doc-status: current | reviewed:2026-12-08 -->
+# Mech import tools reference
 
-Converts ripped BattleTech 2018 (HBS) mech assets into MC2-ready GLB + textures.
-Stage 1 = static mesh (proven: Marauder imported as `madcat`). Stage 2 = animation
-(the converted GLB carries all skeletal anim clips; in-engine FK is future work).
+These scripts bring a mech model from another source into MechCommander 2 as a glTF (`.glb`) mesh the game's importer reads, and check and animate it. For a new chassis step by step, follow `docs/howto/add-a-mech.md`; for the tools in order, `docs/howto/editors/mech-import.md`. This page lists what each script does and the rules the game applies to an imported mech.
 
-## Why the indirect path
+## Requirements
 
-The dump's `MadCat/marauder_combined.glb` and per-part `Mesh/*.obj` are **not
-assembled** — mech part vertices live in bone-local space, piled at the origin;
-only the skeleton positions them. Naive geometry import → garbled pile / torso on
-the ground. The authoritative assembly is the FBX **bind pose**.
+| What | Version |
+|---|---|
+| Python | 3.14 or newer, with NumPy (`fk_bake.py`, `gltf_to_agl.py`) and Pillow (`build_marauder.py`) |
+| Blender | 5.1, only for `inspect_fbx.py`, `render_glb.py` and `build_marauder.py`. Found through the `BLENDER_EXECUTABLE` environment variable, then the standard install folders |
+| FBX2glTF | only to convert an FBX source (Blender 5.1's FBX importer fails on some ripped FBX files) |
 
-Blender 5.1's FBX importer crashes on these ripped FBX (`KeyError: ...Model`), so
-we convert with **FBX2glTF**, then bake the rest pose to static geometry with
-`fk_bake.py` (pure numpy, no Blender).
+Run the commands from a Command Prompt in the `modkit` folder (or the source repository folder).
 
-## Pipeline
+## Concepts
+
+- **Rigid import.** An imported mech is a `.glb` whose node names are the shape ids that the mech's animation clips (`.agl`) drive. Each part moves as a whole with its node; there is no skinning in the game.
+- **Opt-in by `[Import]`.** A mech uses the importer only when its `data/tgl/<mech>.ini` has an `[Import]` block with `Source`, and only for its nearest level of detail. Stock mechs, without the block, load exactly as before.
+- **A mod must ask for it.** The game loads an imported mech from a mod only if that mod's `mod.json` lists the `imported_mechs` capability (or `MC2_ASSIMP_MECH_IMPORT=1` is set).
+
+## The scripts
+
+| Script | Does | Needs |
+|---|---|---|
+| `tgl_nodes.py <shape>.tgl [<clip>.agl ...] [--json]` | Lists the node tree of a stock mech shape and the nodes its clips drive, so a new mesh can copy the skeleton | Python |
+| `lint_rig.py` | Checks a mech `.glb` against the node rules of the importer: unique names that fit a node id, every part and weapon socket present | Python |
+| `gltf_to_agl.py` | Exports a glTF animation as a stock-format `.agl` clip | Python, NumPy |
+| `fk_bake.py --src <skinned.glb> --out_glb <out.glb> [--albedo <png>] [--normal <png>] [--emissive <png>] [--embed_max N] [--target_height H] [--drop a,b]` | Bakes a skinned glTF in its rest pose into one static textured `.glb`, scaled to game size; the embedded colour image is named after `--albedo` so the game finds the matching `.tga` | Python, NumPy |
+| `inspect_fbx.py` | Prints the objects, materials, images and UVs of an FBX or GLB | Blender |
+| `render_glb.py` | Renders a GLB to PNG from the front and at three quarters, to look at it | Blender |
+| `build_marauder.py` | One-shot driver for a BattleTech 2018 Marauder from your own game files: geometry pass, then the `.tga` textures. It prints the install steps and copies nothing | Blender, Pillow |
+
+## How the game loads it
+
+The `[Import]` block in the mech's `.ini`, from the stock Marauder example:
 
 ```
-marauder.fbx
-  │  FBX2glTF -i <fbx> -o _fbx/marauder -b      (skinned GLB: geom+skeleton+anims)
-  ▼
-_fbx/marauder.glb
-  │  py -3 fk_bake.py --src _fbx/marauder.glb --out_glb _out/MadCat.glb \
-  │      --albedo <...-Base-alb.png> [--normal <...-nrm.png>] [--emissive <...-ems.png>] \
-  │      [--embed_max 2048] [--target_height 25.44] [--drop blip,uix,_dmg,_explode]
-  ▼
-_out/MadCat.glb   (assembled static mesh, UVs, embedded PBR maps, MC2-scaled)
+[Import]
+st Source = "Madcat"
 ```
 
-`fk_bake.py` reads POSITION/JOINTS_0/WEIGHTS_0 + skin inverseBind + node hierarchy,
-computes each joint's rest global transform via forward kinematics, linear-blend
-skins every vertex once, drops `_dmg`/`_explode`/blip/UI meshes, scales to MC2 size,
-and writes a single-material textured GLB. The embedded baseColor image is **named
-after the source albedo** so MC2's importer derives the matching on-disk `.tga`.
+The game strips any extension from `Source` and looks for `<Source>.glb`, then `<Source>.fbx`, then falls back to the stock `.ase`. Textures are `.tga` files named after the embedded image, in `data/tgl/` and `data/tgl/<ObjectTextureSize>/`. In a mod, all of these go under `mods/<mod>/data/tgl/`.
 
-## Helpers
+Debug settings for orientation: `MC2_GLTF_AXIS` (axis mapping, 0 to 3) and `MC2_GLTF_YAW_DEG` (turn in degrees).
 
-- Blender discovery and headless runs use `tools/blender_pipeline/blender_runner.py`
-  (`BLENDER_EXECUTABLE` env or standard paths).
-- `inspect_fbx.py` — dump objects/materials/UVs of an FBX/GLB (recon).
-- `render_glb.py` — headless WORKBENCH textured render to PNG for QA.
+## Best practices
 
-## Gotchas (learned the hard way)
+**Do**
+- Ship the mech in a mod with `"capabilities": ["imported_mechs"]` (and `"package_chassis"` for a new chassis), as `docs/howto/add-a-mech.md` does.
+- Run `lint_rig.py` before you start the game: a part with a wrong node name never moves, and nothing in the game says why.
 
-- **Do NOT V-flip UVs** in the GLB writer — source glTF and output glTF share the
-  same convention; an added `v = 1 - v` scrambles the texture.
-- glTF **JSON chunk pads with spaces** (0x20), BIN chunk with nulls.
-- 2048² TGAs load fine: the texture loader in `mclib/texture_assets.cpp` sizes its buffers dynamically (the old fixed `MAX_LZ_BUFFER_SIZE` is retired).
-- Base chassis uses only the Base atlas (no Weapons atlas); the dump's separate
-  weapon-mount meshes are a later concern.
+**Don't**
+- Flip V in the UVs: glTF uses the same convention on both sides, and `v = 1 - v` scrambles the texture.
+- Copy imported files into the game's own `data/` folder: the game ignores a loose imported mech there unless `MC2_ASSIMP_MECH_IMPORT=1` is set.
+- Share models from other games. Import them only from your own copy, for yourself.
 
-## Deploy (MC2 mech `[Import]` path)
+## Related
 
-1. `_out/MadCat.glb` → `<game>/data/tgl/MadCat.glb`
-2. albedo `.tga` (name = importer-derived) → `<game>/data/tgl/` + `data/tgl/<ObjectTextureSize>/`
-3. add `[Import]` `st Source = "Madcat"` to `data/tgl/madcat.ini` — this block **is**
-   the opt-in (`[Import] Source=` read in `mclib/mech3d_type.cpp`); only LOD0 of a mech with it uses the importer.
-   The build needs `ENABLE_ASSIMP_IMPORTER` (CMake option, default ON). At runtime the
-   `MC2_ASSIMP_MECH_IMPORT` gate (see `Gates/gate_table.json`) defaults on; a loose
-   override in base data additionally needs the gate set explicitly, or a mod that
-   declares the `imported_mechs` capability. Any extension in `Source` is stripped; the engine
-   probes `.glb` then `.fbx`, falling back to `.ase` (`TG_TypeMultiShape::LoadFromFile` in `mclib/msl_load.cpp`).
-4. run the game; verify in `mc2_24` (no intro cinematic). Debug/tuning env vars:
-   `MC2_GLTF_AXIS` (axis mapping, read in `mclib/assimp_importer.cpp`) and `MC2_GLTF_YAW_DEG` (yaw).
+- `docs/howto/add-a-mech.md`: a new variant or chassis, step by step
+- `docs/howto/editors/mech-import.md`: the tools in order, with a demo model

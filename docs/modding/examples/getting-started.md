@@ -1,165 +1,162 @@
-<!-- doc-status: current | reviewed:2026-12-03 -->
-# Chapter 0 — Getting Started With MC2 Data Mods
+<!-- doc-status: current | reviewed:2026-12-08 -->
+# Make and run your first data mod
 
-> **AVAILABILITY**
-> - **Works on:** this checkout (any branch that has the mod overlay in `mclib/vfs.cpp`, `tools/mc2mod/mc2mod.py`, and the in-game mod picker in `GuiRuntime/PlayerFrontEnd.cpp`). The standalone launcher was retired; its picker now lives in the game's main menu.
-> - **Core env var:** `MC2_ACTIVE_MOD` — unset by default. Unset with no add-ons mounted (`MC2_MOD_DEPS` empty, no installed content pack) = base game, `g_modIndex` stays empty, zero overlay overhead.
-> - **Diagnostics env vars:** `MC2_LOG_FILE_RESOLVE` (0/1/2, default 0 = off), `MC2_RESOLVE_TRACE_FILE` (path, only read when `MC2_LOG_FILE_RESOLVE=2`), `MC2_REBUILD_MOD_CACHE` (any value = force rebuild, default off).
-> - **No build required.** Everything in this chapter is data-only and works against a compiled `mc2.exe` you already have — you never touch `shaders/` or C++ source.
-> - Two env vars you may see referenced elsewhere — `MC2_EQUIPMENT_ADD` and `MC2_UNIT_PROFILE_DATA` — **do not exist on this checkout.** They live only on the unmerged local branch `claude/unit-profile-seam` (tip `59f16541`). If an example doc in this collection marks a feature "Coming soon", that's why.
+A data mod is a folder under the game's `mods/` folder whose `data/` tree holds files that replace stock files at the same paths. This page sets one up, starts the game with it, checks in the log that the game used your file, and packs it as a single `.mc2mod` file to share. Every example in this folder builds on it. No compiler and no C++ are involved.
 
----
+TODO(screenshot): a File Explorer window showing `<game>\mods\my-cool-mod\` with `mod.json` and `data\objects\compbas.csv`.
 
-## 1. Three different things people call "modding MC2"
+## Requirements
 
-This collection is about exactly one of these three:
+| What | Version or place |
+|---|---|
+| The game | MechCommander 2: Vulkan Remaster 0.1.3 or later, installed. `<game>` below is its folder |
+| Python | 3.14 or newer (`py -3 --version`), for `mc2mod.py` |
+| `mc2mod.py` | `tools/mc2mod/` in the modkit or in a source checkout |
+| Where to run | `mc2mod.py` commands: a Command Prompt in the folder that holds `tools/`. Game commands: a Command Prompt in `<game>` |
 
-| Kind | What it touches | Needs a C++ rebuild? | Docs |
-|---|---|---|---|
-| **Data mods** (this collection) | Files under a game's `data/` tree only — CSVs, `.fit` ini-style files, textures, glTF meshes, JSON manifests | No | You're reading it |
-| **Engine-source modding** | C++ engine code, build system, shader compile flags | Yes | [`docs/modding-guide.md`](../../modding-guide.md) |
-| **Renderer contributor docs** | Frame pipeline internals, render-contract buckets, debugging GPU issues | Yes (you're editing the renderer) | [`docs/modding/rendering-overview.md`](../rendering-overview.md), [`docs/modding/renderer-feature-flags.md`](../renderer-feature-flags.md), [`docs/modding/debugging-render-issues.md`](../debugging-render-issues.md) |
+## Concepts
 
-If you just want to swap a weapon stat, add a mech variant, or drop in a replacement building model, you're in the right place and you will never need Visual Studio.
+- **Data mods change files, not code.** Anything under the game's `data/` tree can be replaced: tables, `.fit` files, textures, sounds, models. `shaders/` and `mc2.exe` cannot. Changing the engine is [engine modding](../../modding-guide.md).
+- **Stock data.** A current install keeps its stock files in `paks/stock.mc2pak`. `docs/howto/examples/add-a-mission/extract_stock.py <game> <out> <member>...` copies members out so you can edit them; `--list <text>` finds names.
+- **The active mod.** `MC2_ACTIVE_MOD` names the folder under `mods/` to mount. The folder name must equal the `id` in its `mod.json`.
 
-## 2. What a "mod" is here
+## Walkthrough
 
-A data mod is a folder under the game's `mods/` directory (next to `mc2.exe`) that **shadows** files in the base game's `data/` tree. When the mod is active, any file the mod ships at a given relative path is used *instead of* the base game's file at that same path — whole file, no merging, no diffing. Files the mod doesn't ship fall through to the base game unchanged.
-
-This is implemented in `mclib/vfs.cpp` (`InitModSearchPaths`), which builds an in-memory index (`g_modIndex`) at startup and consults it before any base-game file lookup.
-
-### Folder anatomy
+### 1. Make the mod folder
 
 ```
-<game-folder>/
+<game>/
   mc2.exe
   mods/
     my-cool-mod/
-      mod.json              <- optional but recommended
+      mod.json
       data/
         objects/
-          compbas.csv        <- shadows data/objects/compbas.csv
-        tgl/
-          atlas.ini          <- shadows data/tgl/atlas.ini
-      .modindex-cache        <- auto-generated, do not hand-edit or commit
+          compbas.csv        <- replaces data/objects/compbas.csv
 ```
 
-Only files under `mods/<id>/data/` are indexed and considered for overlay — `mod.json` itself lives one level up, at `mods/<id>/mod.json`, not inside `data/`.
+Only files under `mods/<id>/data/` are used. The game writes `.modindex-cache` next to `mod.json`; leave it alone and do not ship it.
 
-### `mod.json` schema
+### 2. Write `mod.json`
 
 ```json
 {
   "id": "my-cool-mod",
   "name": "My Cool Mod",
-  "type": "campaign",
-  "description": "One-line blurb shown in the mod picker.",
-  "dependencies": ["some-shared-asset-pack"]
+  "type": "assets",
+  "version": "1.0.0",
+  "description": "One-line blurb shown in the mod lists.",
+  "dependencies": []
 }
 ```
 
-| Field | Read by | Required? | Notes |
-|---|---|---|---|
-| `id` | engine (`ReadModJson`, `mclib/vfs.cpp`) + picker | No — falls back to the folder name if `mod.json` is missing or `id` is blank | This is the value you pass to `MC2_ACTIVE_MOD` |
-| `name` | engine (display name) + picker | No | Display name in the picker; the folder name is used when absent |
-| `type` | picker (`GuiRuntime/PlayerFrontEnd.cpp`, `mclib/campaign_mod_catalogue.h`) | No | `"campaign"` mods are listed as campaigns under **New Campaign**. `"dependency"` mods (for example the compatibility bases) are mounted automatically when a campaign that lists them in `dependencies` is selected. A mod without `type: "campaign"` and without a `campaign` key is an add-on the player turns on in the mod rows of the game rules dialog; `"hidden": true` keeps a mod out of that list |
-| `description` | picker | No | Shown under the mod name in the add-on list |
-| `dependencies` | engine (`ReadModJson`, `InitModSearchPaths`) | No | Array of other mod folder names to mount underneath this mod, in the order given |
+| Field | Notes |
+|---|---|
+| `id` | The value of `MC2_ACTIVE_MOD`; must equal the folder name. Without it, the folder name is used |
+| `name` | Shown in the menus |
+| `type` | `"campaign"`: listed under New Campaign, but only when the mod ships a `data/campaign/*.fit`. `"dependency"`: a base other mods name in `dependencies`. Other types, such as `"assets"`, are offered as add-ons in the Game Rules dialog |
+| `version` | Used in the package name `<id>-<version>.mc2mod`; `0.0.0` when missing |
+| `description` | Shown in the menus |
+| `dependencies` | Other mod ids mounted under this one, highest priority first |
+| `capabilities` | Opt-ins, such as `imported_mechs` and `equipment_add` |
+| `hidden` | Read by the menus (`mclib/campaign_mod_catalogue.h`) |
 
-If `mod.json` is entirely missing, the engine still works — it treats the folder name as the mod id; its dependencies then come only from `MC2_MOD_DEPS` (you'll see `[mod] no mod.json for '<name>'; folder name as id, deps from MC2_MOD_DEPS` on stdout).
+### 3. Whole-file shadowing and priority
 
-## 3. Whole-file shadowing and priority
-
-Priority, highest to lowest:
+Copy the whole stock file into the mod and change it there. A mod file replaces the stock file whole; nothing is merged, so changing one row of a table means shipping the whole table. The game picks each file from the first layer that has it:
 
 ```
-active mod  >  dependency[0]  >  dependency[1]  >  ...  >  base data/  >  FastFiles  >  CD
+.scratch  >  active mod  >  dependencies, in order  >  stock data
 ```
 
-- The **active mod** (the one named by `MC2_ACTIVE_MOD`) always wins.
-- Its declared `dependencies` are indexed next, in the order listed in `mod.json` — the first dependency in the array outranks the second, and so on.
-- Anything none of those ship falls through to the base game's `data/` tree, then packed FastFiles, then (practically unreachable on a modern install) the original CD path.
-- Indexing is **first-wins**: once a relative path (e.g. `data/objects/compbas.csv`) is claimed by a higher-priority layer, a lower-priority layer's file at the same path is simply never looked at. There is no field-level or line-level merging — if you want to change one row of a CSV, you ship the *entire* CSV.
-- Matching is case-insensitive and backslash/forward-slash-insensitive (`NormalizeKey`, `mclib/vfs.cpp`).
+Paths match regardless of case and of `/` or `\`. Two mods that ship the same file cannot both win; the log reports it (see "Check it worked").
 
-The overlay is rebuilt on every mount (`InitModSearchPaths` re-reads `MC2_ACTIVE_MOD` and `MC2_MOD_DEPS` each time), which is how the in-game picker switches layers without a restart. Setting the variable in your shell only takes effect at the next `mc2.exe` start.
+### 4. Start the game with the mod
 
-## 4. Setting `MC2_ACTIVE_MOD`
+In a Command Prompt in `<game>`:
 
-### Option A — PowerShell (manual / scripting)
-
-```powershell
-cd <path-to-your-game-folder>
-$env:MC2_ACTIVE_MOD = "my-cool-mod"
-.\mc2.exe
+```
+set MC2_ACTIVE_MOD=my-cool-mod
+mc2.exe
 ```
 
-To go back to the base game in the same shell:
+The variable is read when the game starts. To go back to the stock game, run `set MC2_ACTIVE_MOD=` and start it again. Players can also pick a mod in the game's menus when its `type` puts it in a list (step 2); the choice is saved as `ActiveMod` in `options.cfg`.
 
-```powershell
-Remove-Item Env:MC2_ACTIVE_MOD
-.\mc2.exe
+### 5. Packaging and installing with `mc2mod.py`
+
+```
+py -3 tools/mc2mod/mc2mod.py pack <mod folder> --out <output folder>
+py -3 tools/mc2mod/mc2mod.py verify-lite <output folder>/<id>-<version>.mc2mod
+py -3 tools/mc2mod/mc2mod.py install <output folder>/<id>-<version>.mc2mod --deploy <game>
+py -3 tools/mc2mod/mc2mod.py uninstall <id> --deploy <game>
 ```
 
-The shell variable is read when `mc2.exe` starts (and again on each mount); changing it in your shell while `mc2.exe` is already running does nothing, so restart the process.
+`pack` leaves out names that start with a dot and gives the same hash for the same files every time. `install` checks the package, installs it as `<game>/mods/<id>/` with an `.install-receipt.json`, and keeps the previous version under `mods/.trash/`. `uninstall` uses the receipt and refuses to remove files you changed since, unless you add `--force`. `check --deploy <game> --active <id>` predicts which mod wins each file without starting the game. [package-a-mod.md](../../howto/package-a-mod.md) covers sharing the file.
 
-### Option B — the in-game picker (recommended for players)
+## How it works
 
-`mc2.exe` scans `<install>/mods/*/mod.json` (`GuiRuntime/PlayerFrontEnd.cpp`) and lists the campaign mods under **New Campaign** next to the stock campaign. Picking one mounts the mod and its dependencies and sets `MC2_ACTIVE_MOD` for the session; `type: "dependency"` mods are mounted as the base a campaign asks for and are not listed. Add-ons (mods that are not campaigns) are switched on in the mod rows of the game rules dialog.
-
-Drop your mod folder into `<game-folder>/mods/`, run `mc2.exe`, and pick it from **New Campaign**.
-
-## 5. Packaging and installing with `mc2mod.py`
-
-`tools/mc2mod/mc2mod.py` is the packager/installer for sharing a mod as a single file.
-
-```powershell
-# Pack a mod project directory into <id>-<version>.mc2mod (zip)
-py -3 tools/mc2mod/mc2mod.py pack <mod-dir> --out <output-dir>
-
-# Verify a package's integrity (re-hashes every member against its manifest)
-py -3 tools/mc2mod/mc2mod.py verify-lite <package>.mc2mod
-
-# Install into a deploy directory: extracts to <deploy>/mods/<id>/,
-# writes <deploy>/mods/<id>/.install-receipt.json
-py -3 tools/mc2mod/mc2mod.py install <package>.mc2mod --deploy <your-deploy-dir>
-
-# Uninstall (uses the install receipt as ground truth; refuses if files were
-# hand-edited since install unless you pass --force)
-py -3 tools/mc2mod/mc2mod.py uninstall <id> --deploy <your-deploy-dir> [--force]
-```
-
-**`install` refuses to write into the project's canonical dev deploy roots** (the maintainers' own dev installs, hard-coded as `_CANONICAL_DEPLOY_ROOTS` in `tools/mc2mod/mc2mod.py`). This is a safety rail for this repository's own development lanes, not a general restriction — **point `--deploy` at your own copy of the game folder** (wherever you personally extracted/installed it) and it will work normally. If you get `ERROR: refusing to install into canonical deploy root`, you've pointed `--deploy` at one of those dev installs; use a different folder.
-
-`version` in `mod.json` is optional and defaults to `"0.0.0"` if omitted — the package filename becomes `<id>-<version>.mc2mod`.
-
-## 6. Diagnostics
-
-| Env var | Values | Effect |
-|---|---|---|
-| `MC2_LOG_FILE_RESOLVE` | unset/empty = off; `1` = level-1 stdout tags; `2` = level-1 + JSONL trace file; any other non-numeric value is treated as `1` for backward compatibility | Prints `[mod] ...` lines: load order, per-layer file counts, and `[mod-dup]` lines whenever two mounted layers ship the same relative path (loser is named) |
-| `MC2_RESOLVE_TRACE_FILE` | file path | Only consulted when `MC2_LOG_FILE_RESOLVE=2`. Appends one JSON line per file-resolution attempt: `{"key", "req", "layer", "path", "shadowed"}` where `layer` is one of `mod:<id>`, `base-loose`, `base-strip`, `fastfile`, `cd`, or `MISS` |
-| `MC2_REBUILD_MOD_CACHE` | any non-empty value | Forces a fresh directory scan instead of trusting `mods/<id>/.modindex-cache` |
+- `InitModSearchPaths` (`mclib/vfs.cpp`) reads `MC2_ACTIVE_MOD`, the active mod's `dependencies` and `MC2_MOD_DEPS` (extra mods, comma or semicolon separated), and builds one index of every file under each mod's `data/`. `File::open` (`mclib/file.cpp`) asks that index before the stock data.
+- The menus set `MC2_ACTIVE_MOD` from the saved `ActiveMod` only when the variable is not already set.
 
 ### The index cache
 
-Each mod layer gets a cache file at `mods/<id>/.modindex-cache` (`mclib/vfs.cpp`, `TryLoadModCache`) so a repeat launch does one sequential file read instead of rescanning the whole tree. The cache stores a validity signature (the count of non-dot files and the newest modification time over every file and directory under `data/`, from one recursive walk), recomputed and compared on load. Adding, removing, renaming or editing a file at any depth therefore rebuilds the index on the next launch (`mclib/mod_cache_sig.h`).
+Each mod gets `mods/<id>/.modindex-cache`, so a later start reads one file instead of walking the folder. The cache stores the number of files under `data/` and the newest modification time; a change to either makes the game walk the folder again. Edits, additions, removals and renames at any depth are caught. To force a fresh walk, for example after a tool restored old file times, start once with `set MC2_REBUILD_MOD_CACHE=1`.
 
-If your mod still isn't picking up a change (for example a tool that restores old modification times), force a rebuild:
+## Check it worked
 
-```powershell
-$env:MC2_REBUILD_MOD_CACHE = "1"
-$env:MC2_LOG_FILE_RESOLVE = "1"
-.\mc2.exe
-Remove-Item Env:MC2_REBUILD_MOD_CACHE
+The game discards its log unless `MC2_LOG` is set. In a Command Prompt in `<game>`:
+
+```
+set MC2_ACTIVE_MOD=my-cool-mod
+set MC2_LOG=1
+set MC2_LOG_FILE_RESOLVE=1
+mc2.exe >stderr.log 2>&1
 ```
 
-Watch stdout for `[mod-cache] hit modid='...'` (cache was trusted) vs no such line (fresh scan ran) and for `[mod] [1/N] active '<id>': <count> files` to confirm your file count looks right.
+`stderr.log` then has, among others:
 
-## 7. Hard boundary: only `data/` is moddable
+```
+[mod] load order (lowest to highest priority): ...
+[mod] [1/<n>] active 'my-cool-mod': <count> files
+[mod] ready: active='my-cool-mod' total=<n> files
+[mod-hit] [my-cool-mod] data/objects/compbas.csv -> <the file under mods\my-cool-mod>
+```
 
-The overlay mechanism only indexes `mods/<id>/data/` and only shadows paths under the base game's `data/` tree. **`shaders/` and the `mc2.exe` binary itself are not moddable through this system** — there is no shader- or code-overlay path. If your idea requires changing a shader or engine behavior, that's engine-source modding (see [`docs/modding-guide.md`](../../modding-guide.md)), which needs a full rebuild and cannot ship as a `.mc2mod` package.
+`<count>` counts the files under `data/`. A `[mod-hit]` line appears the first time the game opens each file a mod supplies. `[mod-cache] hit`, `miss` or `refresh` says whether the index cache was used. `[mod-dup]` lines name files that two mounted mods both ship. With no active mod the log says `[mod] base game mode (MC2_ACTIVE_MOD not set, MC2_MOD_DEPS not set)`.
 
-## 8. What's next
+`MC2_LOG_FILE_RESOLVE=2` with `MC2_RESOLVE_TRACE_FILE=<path>` also writes one JSON line per file the game looks up.
 
-See [`mechanism-map.md`](mechanism-map.md) in this same folder for a verified reference table of every specific data-modding mechanism (weapons, mechs, buildings/trees, etc.) with exact source-file anchors — use it to find the entry point for whatever you're trying to change, then check the worked examples alongside this chapter for step-by-step walkthroughs.
+## Best practices
+
+**Do**
+- Give the folder and the `id` the same name, in lower case with dashes.
+- Keep a copy of each stock file you change, to compare later.
+- Use your own copy of the game for testing.
+
+**Don't**
+- Don't edit files in the game folder or its paks; put every change in a mod.
+- Don't ship `.modindex-cache` or anything you did not change.
+
+**Debugging**
+- The log is empty: `MC2_LOG` is not set, or you did not redirect with `>stderr.log 2>&1`.
+- `[mod] no mod.json for '<name>'`: the folder has no `mod.json`, so the folder name is the id and dependencies come only from `MC2_MOD_DEPS`.
+- A different mod is mounted than you expect: `MC2_ACTIVE_MOD` is not set in this window and the menus used the saved `ActiveMod`. Set the variable.
+
+## Limits
+
+- Whole files only: there is no patch format for single rows or keys.
+- `shaders/` and `mc2.exe` cannot be changed by a mod.
+- `install` refuses the maintainers' own development installs, by design.
+- `install` prints a "MATCHED-TUPLE ADVISORY" that lists `exe_sha256` and the shaders as ABSENT; it checks the install's staging folder, so it says nothing about your game folder.
+
+## Verification
+
+- On 2026-12-08, `pack`, `verify-lite`, `install` and `uninstall` were run with every example mod in this folder against an empty game folder.
+- The log lines were read in `mclib/vfs.cpp` and `mclib/vfs_index.cpp`; the `MC2_LOG` redirect in `GameOS/gameos/gameosmain.cpp`.
+- Not run: the game. The log lines are quoted from the code.
+
+## Related
+
+- First time? Start with [docs/howto/README.md](../../howto/README.md) and [package-a-mod.md](../../howto/package-a-mod.md). They cover the same ground for the modkit, with samples that were run in the game. Use this page with the examples in this folder.
+- [README.md](README.md): the examples in this folder, easiest first.
+- [mechanism-map.md](mechanism-map.md): where the game reads each kind of data.

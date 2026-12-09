@@ -1,4 +1,5 @@
 #include "../../RenderCore/TextureService.h"
+#include "hitch_stats.h"
 // vulkan_legacy_shape_island.cpp -- VK-PARITY-F1: VK owner of the legacy MLR
 // solid-object vertex loop (ground vehicles etc.). See the header for the why;
 // structure = vulkan_mech_island.cpp's shared-GBuffer co-write path (LOAD-preserve
@@ -467,6 +468,7 @@ extern "C" int mc2_vk_legacy_shape_island_prewarm(int w,int h) {
 
 extern "C" int mc2_vk_legacy_shape_island_run(int w, int h, const Mc2LegacyMlrFrame* frame) {
     ZoneScopedN("VK-legacy-shape-island");
+    mc2_hitch2::Scope hitchIsland("island.legacyShape");
     // Always consume the queue (even on failure) so it can never grow across frames.
     std::vector<Mc2LegacyMlrDraw> draws;
     draws.swap(g_previewDispatch ? g_previewPending : g_pending);

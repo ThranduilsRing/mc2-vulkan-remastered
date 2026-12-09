@@ -1,0 +1,537 @@
+#!/usr/bin/env python3
+"""pc_run.py -- the box_run row vocabulary, run on THIS PC (no box needed).
+
+    py -3 tools/pc_run.py -- smoke-lite unit lint
+    py -3 tools/box_run.py --local -- smoke-lite            # same thing: box_run hands the rows to this runner
+    py -3 tools/pc_run.py --dry-run -- determinism:mc2_10   # print the commands, run nothing
+
+Why: the vast.ai box is being retired. Every row a lane or gate asked of the box has a Windows equivalent already in the repo (run_smoke,
+run_visual_capture, sim_determinism, ...); this module is the table that maps `row -> command` so lanes keep one vocabulary.
+
+Rules it enforces (lane-rules 6 and the owner's GPU discipline):
+  * Game rows run on the RTX 2070 ONLY (MC2_VK_DEVICE=2070, run_smoke --gpu 2070), never the XTX, background and off-screen through the
+    harness. `whose_mc2.py` is run before the first game row and its verdict is printed (the 2070 is used either way).
+  * ONE game at a time on the 2070 across every lane, through the ONE host lease (scripts/smoke_lib/host_lease.py, the 2070's own slot): the
+    harnesses (run_smoke, run_visual_capture, capture.py) take it themselves; the toy-scene exe is launched here, so pc_run takes the same
+    slot around it. A wait over --lock-wait seconds (default 600 = the 10 minute lane rule) ends the row as LOCK_TIMEOUT 76.
+    Builds, unit, lint, pytest and analysis hold nothing.
+  * Build width = scripts/pc_profile.py (4 jobs at 8 cores, 8 at 16); override with -j / MC2_BUILD_JOBS.
+  * The lane install is G:/mc2-installs/<branch leaf> made by scripts/deploy_payload.py (never hand-copied into).
+
+Rows (same grammar as tools/box_run.py):
+  build | lint | contracts | pytest[:args] | unit[:<only>] | unit-san | cpu:<cmd> | sh:<cmd> | gpu:<cmd> | bm:...
+  smoke-lite | smoke-tier1 | syncval[:aa_off|aa_fxaa|aa_cmaa|cold_bake|nowater|gpuav|imgui|resize|canary] | valsum
+  capture:<mission>:<bookmark-stem-or-FILE>[:K=V+K=V][@WxH] | seq:<mission>:<bookmark>[:frames[:drot[,dx,dy]]][@WxH]
+  screen:<id> | determinism:<mission>[:audit] | saveload[:<mission>] | mission-load:<m1,m2,..> | scripted-moves | gpu-passes
+  toy:<preset>[:<camera>] | scene:<scene>[:<camera>[:<preset>[:<args, + for spaces>]]] | toyfx:<fx|all>[:<presets>[:<WxH,..>[:<strip>]]]
+  ab:<before-ref>[=<bookmark1>,<bookmark2>][@WxH]   (builds the before ref in a scratch worktree, captures both, compares)
+Not available off the box (rc 2, says why): nvprof:* (Nsight Systems on Linux), unit-san (Linux clang ASan+UBSan), syncval:imgui|resize|canary.
+  tools/box_run.py routes to this runner whenever the box is retired, so these are the only rows that still end in a non-zero exit.
+
+Output: G:/mc2-proofs/pc-run/<worktree>/<sha8>/<nonce>/ (MC2_PC_RUN_PROOFS overrides) with rows.tsv, one <row>.log per row, run.log.
+Exit: 0 all rows PASS, 1 a row FAILed, 2 usage / unsupported row, 3 infra (build or deploy failed), 4 NO_BASELINE, 76 LOCK_TIMEOUT.
+"""
+from __future__ import annotations
+
+import argparse
+import contextlib
+import os
+import re
+import shutil
+import subprocess
+import sys
+import time
+import uuid
+from dataclasses import dataclass, field
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "scripts"))
+import console_child  # noqa: E402
+import deploy_coherence_gate  # noqa: E402
+import pc_profile  # noqa: E402
+from smoke_lib import host_lease  # noqa: E402
+
+OPS = Path(os.environ.get("MC2_OPS_DIR") or "A:/Games/mc2-ops")  # drive-path: ok PC-only runner; MC2_OPS_DIR overrides
+INSTALL_ROOT = Path(os.environ.get("MC2_INSTALL_ROOT") or "G:/mc2-installs")  # drive-path: ok PC-only runner; MC2_INSTALL_ROOT overrides
+SEED = INSTALL_ROOT / "_lean-seed"
+PROOFS = Path(os.environ.get("MC2_PC_RUN_PROOFS") or "G:/mc2-proofs/pc-run")  # drive-path: ok PC-only runner; MC2_PC_RUN_PROOFS overrides
+GPU_ENV = {"MC2_VK_DEVICE": "2070", "MC2_HARNESS_GPU": "2070"}
+RC_NO_BASELINE, RC_LOCK_TIMEOUT, RC_UNSUPPORTED, RC_INFRA = 4, 76, 2, 3
+PY = sys.executable
+AB_MARKS = "mc2_01_saved_205644,mc2_10_saved_204523,mc2_01_ab_lowoblique,mc2_10_ab_night_lowoblique"
+SYNCVAL_ARMS = ("tier1", "aa_off", "aa_fxaa", "aa_cmaa", "cold_bake", "nowater", "gpuav", "imgui", "resize", "canary")
+
+
+@dataclass
+class Ctx:
+    repo: Path
+    install: Path
+    out: Path
+    jobs: int
+    sha: str = ""
+    nonce: str = ""
+
+    @property
+    def exe(self) -> str:
+        return str(self.install / "mc2.exe")
+
+    @property
+    def toy_exe(self) -> str:
+        return str(self.repo / "build64-ninja" / "tools" / "toy_scene" / "mc2_toy_scene.exe")
+
+
+@dataclass
+class Step:
+    """One row's work. cmds run in order and stop at the first non-zero rc; kind says what it needs."""
+    row: str
+    name: str
+    kind: str = "cpu"                    # cpu: holds nothing | game: a 2070 game (a self-leasing harness, or the toy exe under the host lease slot) | unsupported
+    cmds: list = field(default_factory=list)   # each: argv list, or {"argv": [...], "env": {...}, "cwd": path, "shell": "bash cmd"}
+    timeout: int = 1800
+    needs_build: bool = True             # the lane install must hold HEAD's exe first
+    needs_toy: bool = False              # mc2_toy_scene must be built
+    note: str = ""
+    prep: str = ""                       # python hook name run before cmds (scratch worktree for ab:)
+
+
+def row_name(row: str) -> str:
+    return re.sub(r"[^A-Za-z0-9._-]", "_", row)[:80]
+
+
+def bookmark_path(repo: Path, tok: str) -> str:
+    """A bookmark FILE on this PC is used in place; a stem names tests/visual/bookmarks/<stem>.json."""
+    if tok.lower().endswith(".json") or "/" in tok or "\\" in tok:
+        return str(Path(tok))
+    return str(repo / "tests" / "visual" / "bookmarks" / f"{tok}.json")
+
+
+def split_capture(row: str):
+    """capture:<mission>:<bookmark>[:cev][@WxH] -> (mission, bookmark, cev, WxH); a bookmark may start with a drive letter (G:/...)."""
+    body = row.split(":", 1)[1]
+    res = ""
+    m = re.search(r"@(\d+x\d+)$", body)
+    if m:
+        res, body = m.group(1), body[:m.start()]
+    mission, _, rest = body.partition(":")
+    drive = re.match(r"^[A-Za-z]:[\\/]", rest)
+    if drive:
+        head, sep, cev = rest[2:].partition(":")
+        return mission, rest[:2] + head, cev, res
+    bm, _, cev = rest.partition(":")
+    return mission, bm, cev, res
+
+
+def env_declares(res: str, cev: str) -> list:
+    args = []
+    if res:
+        w, h = res.split("x")
+        args += ["--env-declare", f"MC2_WIDTH={w}", "--env-declare", f"MC2_HEIGHT={h}"]
+    for kv in filter(None, cev.replace("+", " ").split()):
+        args += ["--env-declare", kv]
+    return args
+
+
+def smoke_cmd(ctx: Ctx, *extra: str) -> list:
+    return [PY, "scripts/run_smoke.py", *extra, "--keep-logs", "--exe", ctx.exe, "--gpu", "2070"]
+
+
+def plan(row: str, ctx: Ctx) -> Step:
+    """Pure: the Step for one row (no process is started here)."""
+    r = row.strip()
+    name = row_name(r)
+    j = f"-j{ctx.jobs}"
+    exe, inst, out = ctx.exe, str(ctx.install), ctx.out
+    env_smoke = {"MC2_SMOKE_ARTIFACT_ROOT": str(out / "smokes" / name)}
+    if r == "build":
+        return Step(r, name, "cpu", [], needs_build=True)
+    if r == "lint":
+        return Step(r, name, "cpu", [[PY, "tools/lane_merge.py", "--lint", "HEAD", "--base", "origin/main"]], 3600, needs_build=False)
+    if r == "contracts":
+        return Step(r, name, "cpu", [{"shell": "bash scripts/check-contracts.sh --quiet"}], 3600, needs_build=False)
+    if r == "pytest" or r.startswith("pytest:"):
+        args = r.partition(":")[2].split() or ["scripts/tests/"]
+        return Step(r, name, "cpu", [[PY, "-B", "-m", "pytest", *args, "-q", "-p", "no:cacheprovider", "-n", str(pc_profile.pytest_workers())]], 3600, needs_build=False)
+    if r == "unit" or r.startswith("unit:"):
+        only = r.partition(":")[2]
+        cmd = [PY, "tools/build_contract_harnesses.py", "--run", "--unit", "--unit-only", "--compile-cache", j, "--build-root", str(ctx.repo / "build-cc-tests")]
+        if only:
+            cmd += ["--only", only]
+        return Step(r, name, "cpu", [cmd], 3600, needs_build=False)
+    if r == "unit-san":
+        return Step(r, name, "unsupported", note="the clang ASan+UBSan sweep was Linux-only; run `unit` for the doctest tier, or by hand "
+                    "`py -3 tools/build_contract_harnesses.py --run --unit --unit-only --asan` for MSVC AddressSanitizer")
+    if r.startswith(("cpu:", "sh:")):
+        return Step(r, f"row-{abs(hash(r)) % 10**8}", "cpu", [{"shell": r.partition(":")[2]}], 1800, needs_build=False)
+    if r.startswith("gpu:"):
+        return Step(r, f"row-{abs(hash(r)) % 10**8}", "game", [{"shell": r[4:], "env": {**GPU_ENV, **env_smoke}}], 1800)
+    if r.startswith("bm:"):
+        return Step(r, name, "cpu", [], needs_build=False, note="bookmark rows are not needed locally: capture/seq/ab read the file in place")
+    if r == "smoke-lite":
+        return Step(r, name, "game", [{"argv": smoke_cmd(ctx, "--lite"), "env": env_smoke}], 900)
+    if r == "smoke-tier1":
+        return Step(r, name, "game", [{"argv": smoke_cmd(ctx, "--tier", "tier1"), "env": env_smoke}], 3600)
+    if r == "syncval" or r.startswith("syncval:"):
+        arm = r.partition(":")[2] or "tier1"
+        sv = {"MC2_VULKAN_VALIDATION": "sync", **env_smoke}
+        if os.environ.get("MC2_PC_VVL"):
+            sv["VK_LAYER_PATH"] = os.environ["MC2_PC_VVL"]
+        if arm not in SYNCVAL_ARMS:
+            return Step(r, name, "unsupported", note=f"unknown syncval arm {arm}")
+        if arm == "tier1":
+            c = [{"argv": smoke_cmd(ctx, "--tier", "tier1"), "env": sv}]
+        elif arm in ("aa_off", "aa_fxaa", "aa_cmaa"):
+            c = [{"argv": smoke_cmd(ctx, "--lite"), "env": {**sv, "MC2_OPTIONS_OVERRIDE": "SpatialAA=" + {"aa_off": "0", "aa_fxaa": "2", "aa_cmaa": "3"}[arm]}}]
+        elif arm == "cold_bake":
+            home = str(out / "coldhome")
+            c = [{"argv": smoke_cmd(ctx, "--lite"), "env": {**sv, "USERPROFILE": home, "APPDATA": home, "LOCALAPPDATA": home, "MC2_USER_DIR": home}}]
+        elif arm == "nowater":
+            c = [{"argv": [PY, "scripts/run_smoke.py", "--mission", "gaea_peaks_01", "--allow-any-mission", "--keep-logs", "--exe", exe, "--gpu", "2070"], "env": sv}]
+        elif arm == "gpuav":
+            c = [{"argv": [PY, "scripts/run_smoke.py", "--mission", "mc2_01", "--duration", "30", "--grace-s", "900", "--keep-logs", "--exe", exe, "--gpu", "2070"],
+                  "env": {**env_smoke, "MC2_VULKAN_VALIDATION": "gpu-assisted"}}]
+        elif arm in ("imgui", "resize"):
+            return Step(r, name, "unsupported", note=f"syncval:{arm} drives a Linux window with xdotool; run syncval (tier1) instead")
+        else:  # canary: the patch+rebuild arm needs a second build of the tree; not wired locally
+            return Step(r, name, "unsupported", note="syncval:canary rebuilds with a deliberate-bug patch; run it on a scratch worktree by hand")
+        return Step(r, name, "game", c, 3600 if arm != "gpuav" else 1500)
+    if r == "valsum":
+        return Step(r, name, "game", [], 3600, prep="valsum", note="2 modes x 2 bookmarks, 300 s each, each capture leases the 2070 slot itself")
+    if r.startswith("capture:"):
+        mission, bm, cev, res = split_capture(r)
+        cmd = [PY, "scripts/run_visual_capture.py", "--mission", mission, "--bookmarks", bookmark_path(ctx.repo, bm), "--exe", exe, "--classic-assets",
+               *env_declares(res, cev), "--out-dir", str(out / name)]
+        return Step(r, name, "game", [{"argv": cmd, "env": env_smoke}], 1500)
+    if r.startswith("seq:"):
+        res = ""
+        body = r
+        m = re.search(r"@(\d+x\d+)$", body)
+        if m:
+            res, body = m.group(1), body[:m.start()]
+        mission, bm, tail, _ = split_capture(body)
+        fields = tail.split(":") if tail else []
+        sq = ["--frames", fields[0] if fields else "30"]
+        if len(fields) > 1 and fields[1]:
+            drot, _, dpos = fields[1].partition(",")
+            sq += ["--drot", drot]
+            if dpos:
+                sq += ["--dpos", dpos]
+        if res:
+            sq += ["--size", res]
+        cmd = [PY, "scripts/run_frame_sequence.py", "--mission", mission, "--bookmarks", bookmark_path(ctx.repo, bm), "--exe", exe, "--classic-assets", *sq, "--out-dir", str(out / name)]
+        return Step(r, name, "game", [{"argv": cmd, "env": env_smoke}], 900)
+    if r.startswith("screen:"):
+        return Step(r, name, "game", [{"argv": [PY, "scripts/screen_shot.py", "--screen", r.partition(":")[2], "--exe", exe, "--out-dir", str(out / name)], "env": env_smoke}], 600)
+    if r.startswith("determinism:"):
+        m = r.partition(":")[2]
+        env = dict(env_smoke)
+        if m.endswith(":audit"):
+            m = m[:-6]
+            env["MC2_SIM_OVERLAP_AUDIT"] = "12"
+        cmd = [PY, "tools/sim_determinism.py", "check", m, "--install", inst, "--headless-both", "--out", str(out / name)]
+        if m == "mc2_24":
+            cmd += ["--ticks", "2600"]
+        return Step(r, name, "cpu", [{"argv": cmd, "env": env}], 900)   # headless: no GPU, no window, no host slot
+    if r == "saveload" or r.startswith("saveload:"):
+        m = r.partition(":")[2] or "mc2_01"
+        cmd = [PY, "tools/saveload_roundtrip.py", "check", "--mission", m, "--install", inst, "--mask", "tools/save_noise_mask.json", "--first-save-only",
+               "--headless", "--out", str(out / name), "--save-dir", str(out / (name + ".savegame"))]
+        return Step(r, name, "cpu", [{"argv": cmd, "env": env_smoke}], 900)
+    if r.startswith("mission-load:"):
+        cmds = [{"argv": [PY, "scripts/run_smoke.py", "--duration", "0", "--mission", m, "--keep-logs", "--exe", exe, "--gpu", "2070", "--wait-timeout", "600"],
+                 "env": {"MC2_SMOKE_ARTIFACT_ROOT": str(out / f"load-{m}")}} for m in r.partition(":")[2].split(",")]
+        return Step(r, name, "game", cmds, 660 * max(1, len(cmds)))
+    if r == "scripted-moves":
+        return Step(r, name, "cpu", [[PY, "scripts/ninja_build.py", "mc2_scripted_moves", j], [PY, "tools/play_mission.py", "--install", inst, "--batch", "issue-10"]], 3600,
+                    note="mc2_scripted_moves is a build target; play_mission drives the lane install")
+    if r == "gpu-passes":
+        return Step(r, name, "game", [{"argv": [PY, "tools/box_gpu_passes.py", "run", "--install", inst, "--out", str(out), "--name", "gpu_passes"], "env": env_smoke}], 1500,
+                    note="2070 numbers are ratio-only (lane rules); ms come from the XTX perf rows the orchestrator runs")
+    if r.startswith("toy:"):
+        _, tp, *tc = r.split(":")
+        tc = (tc[0] if tc else "low")
+        png = str(out / f"toy_{tp}_{re.sub(r'[^A-Za-z0-9]', '_', tc)}.png")
+        return Step(r, name, "game", [{"argv": [ctx.toy_exe, "--capture", png, "--preset", tp, "--camera", tc], "cwd": inst, "env": GPU_ENV}], 600, needs_toy=True)
+    if r.startswith("scene:"):
+        f = (r.split(":") + ["", "", "", ""])[1:5]
+        sn, sc, sp, sx = f[0], f[1] or "-", f[2] or "-", f[3]
+        tag = re.sub(r"[^A-Za-z0-9]", "_", f"{sn}_{sc}_{sp}_{sx}")
+        argv = [ctx.toy_exe, "--scene", sn, "--capture", str(out / f"scene_{tag}.png")]
+        if sc != "-":
+            argv += ["--camera", sc]
+        if sp != "-":
+            argv += ["--preset", sp]
+        argv += [a for a in sx.replace("+", " ").split() if a]
+        return Step(r, name, "game", [{"argv": argv, "cwd": inst, "env": GPU_ENV}], 600, needs_toy=True)
+    if r.startswith("toyfx:"):
+        f = (r.split(":") + ["", "", "", ""])[1:5]
+        argv = [PY, "tools/toy_scene/fx_sheet.py", "--exe", ctx.toy_exe, "--cwd", inst, "--out", str(out / "toyfx"), "--fx", f[0] or "all",
+                "--presets", f[1] or "day,night", "--res", f[2] or "1920x1080", "--strip", f[3] or "0", "--gpu", "2070"]
+        return Step(r, name, "game", [{"argv": argv, "env": GPU_ENV}], 1800, needs_toy=True)
+    if r.startswith("ab:"):
+        return Step(r, name, "game", [], 3600, prep="ab", note="builds the before ref in a scratch worktree (sccache), captures both arms, compares")
+    if r.startswith("nvprof:"):
+        return Step(r, name, "unsupported", note="Nsight Systems traces ran on the Linux box; the PC equivalent is tools/tracy_capture_compare.py (owner4k poses), run by the orchestrator")
+    return Step(r, name, "unsupported", note=f"unknown row {r!r}")
+
+
+# ---------------------------------------------------------------------------------------------------------------- execution
+
+def git(repo: Path, *a: str) -> str:
+    return console_child.run_console(subprocess.run, ["git", "-C", str(repo), *a], capture_output=True, text=True, check=True).stdout.strip()
+
+
+def bash_exe() -> str:
+    g = shutil.which("git")
+    if g and len(Path(g).parents) > 2:
+        cand = Path(g).parents[2] / "bin" / "bash.exe"
+        if cand.is_file():
+            return str(cand)
+    return shutil.which("bash") or "bash"
+
+
+def child_env(extra: dict | None, ctx: Ctx) -> dict:
+    env = dict(os.environ)
+    launcher = shutil.which("py")
+    if launcher:
+        env["PATH"] = str(Path(launcher).parent) + os.pathsep + env.get("PATH", "")
+    env.update({"INSTALL": str(ctx.install), "I": str(ctx.install), "OUT": str(ctx.out), "S": str(ctx.repo), "PYTHONUNBUFFERED": "1"})
+    env.update(extra or {})
+    return env
+
+
+def run_cmd(cmd, ctx: Ctx, log, timeout: int) -> int:
+    spec = cmd if isinstance(cmd, dict) else {"argv": cmd}
+    argv = spec.get("argv")
+    if argv is None:
+        argv = [bash_exe(), "-c", spec["shell"]]
+    cwd = spec.get("cwd") or str(ctx.repo)
+    log.write(f"\n$ {' '.join(map(str, argv))}   (cwd {cwd})\n".encode())
+    log.flush()
+    try:
+        return subprocess.run(argv, cwd=cwd, stdout=log, stderr=subprocess.STDOUT, env=child_env(spec.get("env"), ctx), timeout=timeout,
+                              **console_child.child_kwargs(redirected=True)).returncode
+    except subprocess.TimeoutExpired:
+        log.write(f"\n[pc_run] TIMEOUT after {timeout}s\n".encode())
+        return 124
+
+
+@contextlib.contextmanager
+def lane_2070_slot(label: str, wait_s: int):
+    """The 2070's host-lease slot around a launch pc_run makes itself (the toy exe). Harness rows never call this: run_smoke and
+    run_visual_capture lease the same slot, and a second holder in the parent would deadlock them. Yields False when the wait ran out."""
+    old = os.environ.get("MC2_VK_DEVICE")
+    os.environ["MC2_VK_DEVICE"] = "2070"     # host_lease.device_hint() reads this to pick the 2070's slot, never the XTX's
+    t0 = time.monotonic()
+    got = False
+    try:
+        try:
+            host_lease.acquire(label, timeout_s=wait_s)
+            got = True
+            print(f"[pc_run] 2070 lease slot taken for {label} (waited {time.monotonic() - t0:.0f}s)", flush=True)
+        except host_lease.HostLeaseBusy as exc:
+            print(f"[pc_run] 2070 lease wait ran out for {label}: {exc}", flush=True)
+        yield got
+    finally:
+        if got:
+            host_lease.release()
+            print(f"[pc_run] 2070 lease slot released after {label}", flush=True)
+        if old is None:
+            os.environ.pop("MC2_VK_DEVICE", None)
+        else:
+            os.environ["MC2_VK_DEVICE"] = old
+
+
+def whose_mc2() -> None:
+    p = OPS / "whose_mc2.py"
+    if not p.is_file():
+        print("[pc_run] whose_mc2.py not found; continuing on the 2070 only", flush=True)
+        return
+    r = console_child.run_console(subprocess.run, [PY, str(p)], capture_output=True, text=True)
+    tail = (r.stdout or "").strip().splitlines()[-1:] or [""]
+    print(f"[pc_run] whose_mc2 rc={r.returncode} {tail[0][:160]} ({'owner game running: 2070 only, never the XTX' if r.returncode == 3 else 'no owner game'})", flush=True)
+
+
+def ensure_built(ctx: Ctx, need_toy: bool, dry: bool) -> int:
+    """Build HEAD (ninja_build) and deploy it to the lane install (deploy_payload). 3 on failure."""
+    ctx.out.mkdir(parents=True, exist_ok=True)
+    with open(ctx.out / "build.log", "ab") as log:
+        steps = [[PY, "scripts/ninja_build.py", f"-j{ctx.jobs}"]]
+        if need_toy:
+            steps.append([PY, "scripts/ninja_build.py", "mc2_toy_scene", f"-j{ctx.jobs}"])
+        deploy = [PY, "scripts/deploy_payload.py", str(ctx.install), "--ninja", "--allow-new-target"]
+        if not (ctx.install / "mc2.exe").is_file() and SEED.is_dir():
+            deploy += ["--bootstrap-from", str(SEED)]
+        steps.append(deploy)
+        for s in steps:
+            if dry:
+                print("  would run: " + " ".join(s))
+                continue
+            t0 = time.monotonic()
+            rc = run_cmd({"argv": s}, ctx, log, 7200)
+            print(f"[pc_run] {' '.join(Path(s[1]).name if i == 1 else a for i, a in enumerate(s))[:100]} rc={rc} secs={time.monotonic() - t0:.0f}", flush=True)
+            if rc:
+                return RC_INFRA
+    return 0
+
+
+def prep_valsum(ctx: Ctx, log, wait_s: int) -> int:
+    bad = 0
+    summary = []
+    for mode in ("sync", "best-practices"):
+        for bm in ("mc2_01_saved_205644", "mc2_10_saved_204523"):
+            d = ctx.out / f"val_{mode}_{bm}"
+            cmd = [PY, "tools/visual_verify/capture.py", "--install", str(ctx.install), "--bookmarks", bm, "--duration", "300", "--env-declare", f"MC2_VULKAN_VALIDATION={mode}", "--out", str(d)]
+            run_cmd({"argv": cmd, "env": {**GPU_ENV, "MC2_SMOKE_ARTIFACT_ROOT": str(ctx.out / "smokes" / "valsum")}}, ctx, log, 1500)   # leases itself
+            lines = [ln for f in d.rglob("*") if f.is_file() for ln in f.read_text(errors="replace").splitlines() if "VK_VALIDATION v1" in ln] if d.is_dir() else []
+            err = sum("severity=error" in ln for ln in lines)
+            hz = sum("SYNC-HAZARD" in ln for ln in lines)
+            live = any("id=layer_enabled" in ln for ln in lines)
+            summary.append(f"=== {mode} {bm} total={len(lines)} err={err} hazard={hz} layer_live={live}")
+            if not live or err or hz:
+                bad = 1
+    (ctx.out / "valsum.txt").write_text("\n".join(summary) + "\n")
+    log.write(("\n".join(summary) + "\n").encode())
+    return bad
+
+
+def prep_ab(step: Step, ctx: Ctx, log, wait_s: int, dry: bool) -> int:
+    """ab:<ref>[=marks][@WxH]: the before ref builds in a scratch worktree, both arms capture on the 2070, ab.py compares."""
+    body = step.row[3:]
+    res = ""
+    m = re.search(r"@(\d+x\d+)$", body)
+    if m:
+        res, body = m.group(1), body[:m.start()]
+    ref, _, marks = body.partition("=")
+    marks = marks or AB_MARKS
+    before_sha = git(ctx.repo, "rev-parse", "--verify", ref + "^{commit}")
+    wt = Path(os.environ.get("MC2_PC_AB_TREE") or f"G:/mc2-tmp/pc-ab-{before_sha[:8]}")  # drive-path: ok PC-only scratch tree; MC2_PC_AB_TREE overrides
+    ainst = INSTALL_ROOT / f"{ctx.install.name}-abbefore"
+    log.write(f"[pc_run] ab before={before_sha[:8]} tree={wt} install={ainst}\n".encode())
+    if not (wt / ".git").exists():
+        rc = run_cmd([ "git", "-C", str(ctx.repo), "worktree", "add", "--detach", str(wt), before_sha], ctx, log, 600)
+        if rc:
+            return RC_INFRA
+    sub = Ctx(wt, ainst, ctx.out, ctx.jobs)
+    for s in ([PY, "scripts/ninja_build.py", f"-j{ctx.jobs}"],
+              [PY, "scripts/deploy_payload.py", str(ainst), "--ninja", "--allow-new-target", "--bootstrap-from", str(SEED)]):
+        if run_cmd({"argv": s, "cwd": str(wt)}, sub, log, 7200):
+            return RC_INFRA
+    out_a, out_b = ctx.out / "ab" / "a", ctx.out / "ab" / "b"
+    res_args = [] if not res else ["--env-declare", f"MC2_WIDTH={res.split('x')[0]}", "--env-declare", f"MC2_HEIGHT={res.split('x')[1]}"]
+    for inst, out in ((ainst, out_a), (ctx.install, out_b)):
+        rc = run_cmd({"argv": [PY, "tools/visual_verify/capture.py", "--install", str(inst), "--bookmarks", marks, *res_args, "--out", str(out)], "env": GPU_ENV}, ctx, log, 1500)   # leases itself
+        if rc:
+            return rc
+    return run_cmd([PY, "tools/visual_verify/ab.py", "--compare-only", str(out_a), str(out_b), "--allow-data-delta", "--out-root", str(ctx.out / "ab" / "compare")], ctx, log, 900)
+
+
+def verdict_code(row: str, rc: int, logtext: str) -> int:
+    if rc and row.startswith(("determinism:", "saveload")) and re.search(r"baseline FAIL no baseline at|check: no baseline for", logtext):
+        return RC_NO_BASELINE
+    return rc
+
+
+def run_rows(rows: list, repo: Path, *, install: Path | None = None, jobs: int | None = None, dry_run: bool = False, lock_wait: int = 600,
+             no_build: bool = False) -> int:
+    repo = Path(repo)
+    sha = git(repo, "rev-parse", "HEAD")
+    branch = git(repo, "rev-parse", "--abbrev-ref", "HEAD")
+    leaf = branch.split("/")[-1] if branch not in ("", "HEAD") else f"detached-{sha[:8]}"
+    nonce = uuid.uuid4().hex
+    out = PROOFS / re.sub(r"[^A-Za-z0-9._-]", "_", repo.name) / sha[:8] / nonce
+    ctx = Ctx(repo, Path(install) if install else INSTALL_ROOT / leaf, out, jobs or int(os.environ.get("MC2_BUILD_JOBS") or pc_profile.jobs()), sha, nonce)
+    steps = [plan(r, ctx) for r in rows]
+    print(f"[pc_run] repo={repo.name} branch={branch} sha={sha[:12]} install={ctx.install} jobs={ctx.jobs} reports={out}", flush=True)
+    if dry_run:
+        for s in steps:
+            print(f"[pc_run] row={s.row} kind={s.kind} build={'yes' if s.needs_build else 'no'}" + (f" note: {s.note}" if s.note else ""))
+            for c in s.cmds:
+                spec = c if isinstance(c, dict) else {"argv": c}
+                print("    " + (" ".join(map(str, spec["argv"])) if "argv" in spec else "bash -c " + spec["shell"]) + (f"  env {spec['env']}" if spec.get("env") else ""))
+            if s.prep:
+                print(f"    (prep: {s.prep})")
+        if any(s.needs_build for s in steps):
+            ensure_built(ctx, any(s.needs_toy for s in steps), True)
+        return 0
+    out.mkdir(parents=True, exist_ok=True)
+    dirty = git(repo, "status", "--porcelain", "--untracked-files=no")
+    if dirty:
+        print("[pc_run] note: uncommitted changes are built and tested as-is; the exe fingerprint is tagged -dirty", flush=True)
+    t0 = time.monotonic()
+    results = []
+    if any(s.needs_build for s in steps) and not no_build and not any(s.kind == "unsupported" for s in steps if len(steps) == 1):
+        rc = ensure_built(ctx, any(s.needs_toy for s in steps), False)
+        if rc:
+            print("[pc_run] BUILD/DEPLOY FAILED (see build.log)", flush=True)
+            (out / "rows.tsv").write_text("build\t3\n")
+            return RC_INFRA
+    announced = False
+    for s in steps:
+        t1 = time.monotonic()
+        rc = 0
+        if s.kind == "unsupported":
+            print(f"[pc_run] row={s.row} NOT SUPPORTED on the PC: {s.note}", flush=True)
+            results.append((s.row, RC_UNSUPPORTED))
+            continue
+        if s.kind == "game" and not s.needs_toy:
+            try:   # HARD STOP: exe vs shaders/data from different commits (MC2_ALLOW_INCOHERENT_DEPLOY=1 overrides, logged)
+                deploy_coherence_gate.enforce(ctx.install, f"pc_run row {s.row}", None)
+            except SystemExit as e:
+                results.append((s.row, int(e.code or 2)))
+                continue
+        if s.kind == "game" and not announced:
+            whose_mc2()
+            announced = True
+        logpath = out / f"{s.name}.log"
+        with open(logpath, "wb") as log:
+            if s.note:
+                log.write(f"[pc_run] {s.note}\n".encode())
+            if s.prep == "valsum":
+                rc = prep_valsum(ctx, log, lock_wait)
+            elif s.prep == "ab":
+                rc = prep_ab(s, ctx, log, lock_wait, False)
+            elif s.kind == "game" and s.needs_toy:
+                with lane_2070_slot(s.row, lock_wait) as got:
+                    if not got:
+                        rc = RC_LOCK_TIMEOUT
+                    else:
+                        for c in s.cmds:
+                            rc = run_cmd(c, ctx, log, s.timeout)
+                            if rc:
+                                break
+            else:
+                for c in s.cmds:
+                    rc = run_cmd(c, ctx, log, s.timeout)
+                    if rc:
+                        break
+        text = logpath.read_text(errors="replace")
+        rc = verdict_code(s.row, rc, text)
+        tailsel = [ln for ln in text.splitlines() if re.search(r"DEPLOY_FINGERPRINT|PASS|FAIL|result=|^\| mc2_", ln)][:6]
+        print(f"[pc_run] row={s.row} rc={rc} secs={time.monotonic() - t1:.0f} log={logpath}", flush=True)
+        for ln in tailsel:
+            print("    " + ln[:200], flush=True)
+        results.append((s.row, rc))
+    (out / "rows.tsv").write_text("".join(f"{r}\t{c}\n" for r, c in results))
+    bad = [c for _, c in results if c]
+    final = RC_UNSUPPORTED if any(c == RC_UNSUPPORTED for _, c in results) and len(bad) == sum(c == RC_UNSUPPORTED for _, c in results) else \
+        (RC_LOCK_TIMEOUT if RC_LOCK_TIMEOUT in bad else RC_NO_BASELINE if RC_NO_BASELINE in bad else 1 if bad else 0)
+    print(f"[pc_run] verdict={'PASS' if not bad else 'FAIL'} rows={len(results)} total={time.monotonic() - t0:.0f}s reports={out}", flush=True)
+    return final
+
+
+def main(argv=None) -> int:
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--repo", default=str(ROOT))
+    ap.add_argument("--install", help="lane install (default: INSTALL_ROOT/<branch leaf>)")
+    ap.add_argument("-j", dest="jobs", type=int, help="build jobs (default: scripts/pc_profile.py, 4 at 8 cores)")
+    ap.add_argument("--dry-run", action="store_true", help="print each row's commands and the build steps, run nothing")
+    ap.add_argument("--no-build", action="store_true", help="the install already holds HEAD's exe")
+    ap.add_argument("--lock-wait", type=int, default=600, help="seconds to wait for the 2070 before a row ends as LOCK_TIMEOUT (10 min lane rule)")
+    ap.add_argument("rows", nargs="+")
+    a = ap.parse_args([x for x in (argv if argv is not None else sys.argv[1:]) if x != "--"])
+    return run_rows(a.rows, Path(a.repo), install=Path(a.install) if a.install else None, jobs=a.jobs, dry_run=a.dry_run, lock_wait=a.lock_wait, no_build=a.no_build)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

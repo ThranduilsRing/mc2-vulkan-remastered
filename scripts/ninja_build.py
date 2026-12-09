@@ -177,19 +177,72 @@ class TreeLock:
             self.fh = None
 
 
-def pool_jobs(argv, owner=False):
+def normalize_jobs(argv):
+    """`-j 4` (ninja's space form) becomes `-j4`, so the width is not read as -j2 with "4" as a target."""
+    out, i = [], 0
+    while i < len(argv):
+        if argv[i] == "-j" and i + 1 < len(argv) and argv[i + 1].isdigit():
+            out.append("-j" + argv[i + 1])
+            i += 2
+        else:
+            out.append(argv[i])
+            i += 1
+    return out
+
+
+def job_width(argv):
+    """(index, requested width) of the -jN argument; a bare -j means the default 2."""
+    idx = next(i for i, a in enumerate(argv) if a.startswith("-j"))
+    digits = argv[idx][2:]
+    if digits and not digits.isdigit():
+        sys.exit(f"ninja_build: cannot read the job count in {argv[idx]!r}; use -jN or -j N")
+    return idx, int(digits or "2")
+
+
+def pool_for_build(root, tree, argv, owner):
+    """(argv, tokens) for a build in <root>/<tree>: sized by the real edge count; a no-op build runs without tokens; under a parent's
+    grant (build_tokens.pooled_grant) only the width is capped."""
+    import build_tokens
+    held = os.environ.get(build_tokens.GRANT_ENV, "")
+    if held.isdigit():
+        idx, want = job_width(argv)
+        argv = list(argv)
+        argv[idx] = "-j" + str(max(1, min(want, int(held))))
+        return argv, None
+    edges = build_tokens.count_edges(f"{root}/{tree}", [a for a in argv if not a.startswith("-")])
+    if edges == 0:
+        print("[build-tokens] ninja -n: nothing to build, running without tokens", flush=True)
+        return argv, None
+    return pool_jobs(argv, owner=owner, edges=edges, tree=f"{root}/{tree}")
+
+
+def warm_queue_wait_s():
+    """How long a pre-warm waits in the pool as the lowest-priority waiter before it gives up."""
+    try:
+        return float(os.environ.get("MC2_WARM_QUEUE_WAIT", "1800"))
+    except ValueError:
+        return 1800.0
+
+
+def pool_jobs(argv, owner=False, edges=None, tree=None):
     """Take build tokens from the host-wide pool (scripts/build_tokens.py) and rewrite -jN to the width obtained."""
     import build_tokens
-    idx = next(i for i, a in enumerate(argv) if a.startswith("-j"))
-    want = int(argv[idx][2:] or "2")
+    idx, want = job_width(argv)
+    warm_run = os.environ.get("_MC2_WARM_BUILD") == "1"
     # Keep one ticket for the entire wait; retrying timed-out acquisitions would lose FIFO position.
+    def warm_wait(poll_s):   # a warm holds its tree lock while queued: give the tree back when a foreground build wants it
+        time.sleep(poll_s)
+        if any(d.get("tree") == tree and d["pid"] != os.getpid() for d in build_tokens.status().get("demand", [])):
+            sys.exit("warm: yielded the tree to a foreground build")
+
     tokens = build_tokens.acquire(
-        want, owner=owner, timeout_s=0 if os.environ.get("_MC2_WARM_BUILD") == "1" else None,
+        want, owner=owner, timeout_s=warm_queue_wait_s() if warm_run else None, edges=edges, tree=tree,
+        **({"sleep": warm_wait} if warm_run else {}),
         on_wait=lambda total: print(f"[build-tokens] host pool of {total} jobs is busy; "
-                                    f"queued ({'owner' if owner else 'lane'})", flush=True))
+                                    f"queued ({'warm' if warm_run else 'owner' if owner else 'lane'})", flush=True))
     if not len(tokens):
-        sys.exit('warm: skipped because build pool is busy')
-    width = max(1, min(want, len(tokens)))  # a small build reserves the floor without adding workers
+        sys.exit('warm: skipped because build pool stayed busy')
+    width = max(1, min(want, len(tokens)))
     if tokens.waited_s >= 1:
         print(f"[build-tokens] waited {tokens.waited_s:.0f}s, running -j{width}", flush=True)
     argv = list(argv)
@@ -197,14 +250,18 @@ def pool_jobs(argv, owner=False):
     return argv, tokens
 
 
-def warm_should_yield():
+def warm_should_yield(start=False):
+    """True when a pre-warm must not run: a gate window, or (while it runs) a foreground build waiting for tokens or its tree.
+    At start only the gate window counts: the warm queues in the pool behind foreground waiters instead of skipping."""
     from smoke_lib import host_lease
     import build_tokens
     if host_lease.gate_window_blocks():
         return True
+    if start:
+        return False
     snapshot = build_tokens.status()
     return any(row['pid'] != os.getpid() and not row.get('warm')
-               for row in snapshot['holders'] + snapshot['waiters'])
+               for row in snapshot['waiters'] + snapshot.get('demand', []))
 
 
 def build_warning(root, tree):
@@ -298,10 +355,11 @@ def main():
     if "--warm-run" in argv:
         argv.remove("--warm-run")
         os.environ['_MC2_WARM_BUILD'] = '1'
-        if warm_should_yield():
-            print('warm: skipped for foreground build or gate', flush=True)
+        if warm_should_yield(start=True):
+            print('warm: skipped for gate window', flush=True)
             return
         started = time.monotonic()
+    argv = normalize_jobs(argv)
     if not any(not a.startswith("-") for a in argv):
         argv += DEFAULT_TARGETS
     # MC2_BUILD_JOBS overrides the default width when the caller omits -j.
@@ -310,17 +368,25 @@ def main():
     # MC2_NINJA_TREE names another tree under the repo root (merge verification deliberately uses build64-ninja/ so deploy reuses the verified
     # build); it is configured on first use.
     dry_run = "-n" in argv
-    # Register foreground demand before waiting on a tree held by a warm build.
+    use_pool = not dry_run and os.environ.get("MC2_BUILD_TOKENS", "1") != "0"
     tokens = None
-    if not dry_run and os.environ.get("MC2_BUILD_TOKENS", "1") != "0":
-        argv, tokens = pool_jobs(argv, owner=owner)
     lock = None
     if not dry_run:   # one build per tree: a lane's own build waits for the slot's warm build instead of racing it (sccache / LNK1104)
-        lock = TreeLock(root, tree)
-        if not lock.acquire(float(os.environ.get("MC2_BUILD_LOCK_WAIT", "3600"))):
-            sys.exit(f"[ninja_build] {tree} is being built by another process ({lock.holder()}); not starting a second build in the same tree")
-    if not dry_run:
+        # The tree lock comes BEFORE tokens: waiting for a tree must never sit on pool tokens. While it waits, a foreground build
+        # registers demand so a warm build holding the tree yields to it (the token ticket used to be that signal).
+        import build_tokens
+        demand = build_tokens.register_demand(tree=f"{root}/{tree}") if use_pool and started is None else None
+        try:
+            lock = TreeLock(root, tree)
+            if not lock.acquire(float(os.environ.get("MC2_BUILD_LOCK_WAIT", "3600"))):
+                sys.exit(f"[ninja_build] {tree} is being built by another process ({lock.holder()}); not starting a second build in the same tree")
+        finally:
+            if demand is not None:
+                demand.close()
         ensure_tree(root, tree)
+    if use_pool:
+        argv, tokens = pool_for_build(root, tree, argv, owner)
+    if not dry_run:
         warning = build_warning(root, tree)
         if warning:
             print(warning, flush=True)

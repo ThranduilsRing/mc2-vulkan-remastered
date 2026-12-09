@@ -7,7 +7,7 @@
 #include <optional>
 
 namespace mc2_prop::cache {
-inline constexpr uint32_t kVersion = 1, kVertexStride = 40;
+inline constexpr uint32_t kVersion = 2, kVertexStride = 40;
 // Bump for packing, dedupe, meshoptimizer version/options or material encoding changes.
 inline constexpr uint32_t kProducer = 3; // meshoptimizer 1.3, cache/overdraw(1.05)/fetch, depth-layer dedupe/lift
 // 8192 types keeps several 900-type maps (one MC2X map adds ~922); cap individual outlier types at 128 MiB.
