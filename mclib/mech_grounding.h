@@ -457,9 +457,25 @@ struct FadeReach {
 };
 inline void advanceAnchors(std::array<FootAnchor, 2>& feet, const PlantTrack& track, float phase, float gain,
                            const AnchorStep& step, bool locked, bool sameClip,
-                           const std::array<glm::vec3, 2>* start = nullptr, const FadeReach& fade = {}) {
+                           const std::array<glm::vec3, 2>* start = nullptr, const FadeReach& fade = {}, float tickFrom = -1.0f) {
     if (track.feet.empty() || track.contact.empty()) return;
     const auto clip = track.sample(phase, gain);
+    if (!locked && start && sameClip && tickFrom >= 0.0f) {
+        // The lock begins on a clip that was drawn on its own feet through the last tick (a run clip that was not stride
+        // matched for a tick): seed the feet as that tick left them, on the clip's own feet at the tick's start, and let
+        // this tick plant, step or lift them like any locked tick. Taking the clip's end pose as the planted place instead
+        // walks it back through the tick's turn, which drags a planted foot out of its leg's reach.
+        const auto before = track.sample(tickFrom, gain);
+        for (int side = 0; side < 2; ++side) {
+            FootAnchor& a = feet[side];
+            a = FootAnchor{};
+            a.down = track.stanceAt(tickFrom, side);
+            a.phase = a.previousPhase = tickFrom;
+            a.target = a.previous = before[side];
+            a.offset = glm::vec3(0.0f);
+        }
+        locked = true;
+    }
     if (!locked && start) {
         for (int side = 0; side < 2; ++side) {
             FootAnchor& a = feet[side];
