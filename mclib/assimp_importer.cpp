@@ -1071,6 +1071,64 @@ std::optional<float> clipDurationSec(const aiScene* scene, std::string_view clip
     return std::nullopt;
 }
 
+// Every locomotion clip's travel curve and plant track for a registered mech. One function so the offline drift harness
+// measures exactly what the game builds. Installed MW5 and BT2018 packs carry no distanceCurves (the pack tool's curve
+// postdates the MW5 install; BT never had one): a locomotion clip's travel is derived from its feet (+Z forward), so its
+// phase follows the ground. Every clip gets a plant track: the world lock holds a planted foot from the body's own
+// travel, so it does not depend on a clip's contacts measuring clean. The contact table only picks the clips whose
+// clock is refined from their grounded feet. The knees' hinges come from the most bent pose of all planted clips, so
+// every pose is gathered before any track solves.
+void buildImportedPlants(ImportedAnimEntry& e, const std::string& path) {
+    const aiScene* scene = e.scene;
+    const int feet[2] = {mc2skel::carryingBones(*e.plan, "j_LFoot").bone, mc2skel::carryingBones(*e.plan, "j_RFoot").bone};
+    auto matrix = [](const mc2skel::GpuBone& bone) {
+        glm::mat4 m;
+        for (int r = 0; r < 4; ++r)
+            for (int c = 0; c < 4; ++c) m[c][r] = bone.m[r * 4 + c];
+        return m;
+    };
+    for (unsigned a = 0; a < scene->mNumAnimations && feet[0] >= 0 && feet[1] >= 0; ++a) {
+        const std::string clip = scene->mAnimations[a]->mName.C_Str();
+        if (e.distanceCurves.contains(clip) || (!clip.starts_with("atlas_moveCoreWalk") &&
+            !clip.starts_with("atlas_moveCoreRun") && !clip.starts_with("atlas_moveCoreSprint"))) continue;
+        const auto duration = clipDurationSec(scene, clip);
+        if (!duration || !(*duration > 0)) continue;
+        const int frames = std::max(1, static_cast<int>(std::ceil(*duration * 30.0f)));
+        std::vector<std::array<glm::vec3, 2>> track(frames + 1);
+        std::vector<mc2skel::GpuBone> bones;
+        for (int f = 0; f <= frames; ++f) {
+            if (!mc2skel::EvaluateClipGpuBones(*e.plan, clip, f * *duration * 30.0f / frames, bones) ||
+                static_cast<size_t>(feet[1]) >= bones.size() || static_cast<size_t>(feet[0]) >= bones.size()) {
+                track.clear();
+                break;
+            }
+            for (int k = 0; k < 2; ++k)
+                track[f][k] = glm::vec3(bones[feet[k]].m[3], bones[feet[k]].m[7], bones[feet[k]].m[11]);
+        }
+        if (track.empty()) continue;
+        auto curve = mc2clip::footTravelCurve(track, *duration, clip == "atlas_moveCoreWalkBwd");
+        if (curve.valid()) e.distanceCurves[clip] = std::move(curve);
+    }
+    std::vector<std::pair<std::string, std::vector<std::vector<glm::mat4>>>> clipPoses;
+    for (auto& [clip, curve] : e.distanceCurves) {
+        e.clipHold[clip] = curve.holdFraction();
+        std::vector<std::vector<glm::mat4>> poses;
+        for (size_t f = 0; f < curve.distance.size(); ++f) {
+            std::vector<mc2skel::GpuBone> bones;
+            mc2skel::EvaluateClipGpuBones(*e.plan, clip,
+                static_cast<float>(f) * curve.duration * 30 / static_cast<float>(curve.distance.size() - 1), bones);
+            std::vector<glm::mat4> pose;
+            for (const auto& bone : bones) pose.push_back(matrix(bone));
+            poses.push_back(std::move(pose));
+        }
+        mc2ground::learnHinges(e.grounding, poses);
+        clipPoses.emplace_back(clip, std::move(poses));
+    }
+    for (const auto& [clip, poses] : clipPoses)
+        e.plants[clip] = mc2ground::buildPlants(e.grounding, poses, e.distanceCurves[clip].distance,
+            clip == "atlas_moveCoreWalkBwd", mc2ground::contactCurveAllowed(path, clip));
+}
+
 // 1C/P9: per-frame clip choice lives in mclib/mech_clip_state.h (mc2clip::select): gesture
 // state + measured speed -> clip, one-shot vs loop, stride-matched locomotion.
 
@@ -1383,51 +1441,9 @@ void RegisterImportedAnim(mc2::czstring path, TG_TypeMultiShape* out, const Skel
     // then composes the live shapeToWorld_root for placement.
     // Reuse package travel, but lock the final grounded feet rather than raw ankles.
     {
-        // Installed MW5 and BT2018 packs carry no distanceCurves (the pack tool's curve postdates the MW5 install; BT
-        // never had one): without root travel no plant track is built and the lock never engages. Derive a locomotion
-        // clip's travel from its feet (+Z forward). Every clip gets a travel curve so its phase follows the ground (a BT
-        // clip without one played on the clock and slid), and a plant track: the world lock holds a planted foot from
-        // the body's own travel, so it no longer depends on a clip's contacts measuring clean. The contact table only
-        // picks the clips whose clock is refined from their grounded feet.
+        buildImportedPlants(e, path);
         const int feet[2] = {mc2skel::carryingBones(*e.plan, "j_LFoot").bone,
                              mc2skel::carryingBones(*e.plan, "j_RFoot").bone};
-        for (unsigned a = 0; a < scene->mNumAnimations && feet[0] >= 0 && feet[1] >= 0; ++a) {
-            const std::string clip = scene->mAnimations[a]->mName.C_Str();
-            if (e.distanceCurves.contains(clip) || (!clip.starts_with("atlas_moveCoreWalk") &&
-                !clip.starts_with("atlas_moveCoreRun") && !clip.starts_with("atlas_moveCoreSprint"))) continue;
-            const auto duration = clipDurationSec(scene, clip);
-            if (!duration || !(*duration > 0)) continue;
-            const int frames = std::max(1, static_cast<int>(std::ceil(*duration * 30.0f)));
-            std::vector<std::array<glm::vec3, 2>> track(frames + 1);
-            std::vector<mc2skel::GpuBone> bones;
-            for (int f = 0; f <= frames; ++f) {
-                if (!mc2skel::EvaluateClipGpuBones(*e.plan, clip, f * *duration * 30.0f / frames, bones) ||
-                    static_cast<size_t>(feet[1]) >= bones.size()) { track.clear(); break; }
-                for (int k = 0; k < 2; ++k)
-                    track[f][k] = glm::vec3(bones[feet[k]].m[3], bones[feet[k]].m[7], bones[feet[k]].m[11]);
-            }
-            auto curve = mc2clip::footTravelCurve(track, *duration, clip == "atlas_moveCoreWalkBwd");
-            if (curve.valid()) e.distanceCurves[clip] = std::move(curve);
-        }
-        // Every planted clip's poses first: the knees' hinges come from the most bent of them all, before any track solves.
-        std::vector<std::pair<std::string, std::vector<std::vector<glm::mat4>>>> clipPoses;
-        for (auto& [clip, curve] : e.distanceCurves) {
-            e.clipHold[clip] = curve.holdFraction();
-            std::vector<std::vector<glm::mat4>> poses;
-            for (size_t f = 0; f < curve.distance.size(); ++f) {
-                std::vector<mc2skel::GpuBone> bones;
-                mc2skel::EvaluateClipGpuBones(*e.plan, clip,
-                    static_cast<float>(f) * curve.duration * 30 / static_cast<float>(curve.distance.size() - 1), bones);
-                std::vector<glm::mat4> pose;
-                for (const auto& bone : bones) pose.push_back(matrix(bone));
-                poses.push_back(std::move(pose));
-            }
-            mc2ground::learnHinges(e.grounding, poses);
-            clipPoses.emplace_back(clip, std::move(poses));
-        }
-        for (const auto& [clip, poses] : clipPoses)
-            e.plants[clip] = mc2ground::buildPlants(e.grounding, poses, e.distanceCurves[clip].distance,
-                clip == "atlas_moveCoreWalkBwd", mc2ground::contactCurveAllowed(path, clip));
         // Measured stride per forward clip from its own foot travel, scaled to this mech (world units, metres).
         if (mc2_diag::tagRequested("MECH_STRIDE")) {
             for (const char* clip : {"atlas_moveCoreWalkFwd", "atlas_moveCoreRunFwd", "atlas_moveCoreSprintFwd"}) {
@@ -2108,6 +2124,12 @@ bool sampleActorClip(const ImportedAnimEntry& e, ActorAnimState& s, float dt,
         if (!adopted) matchDistance(s.previousClip, s.previousClipTimeSec, s.previousPlayRate, s.previousGain);
     }
     const bool holdAtEnd = (preview || e.pinnedClip.empty()) && s.mode == mc2clip::Mode::Once;
+    const float fadeFromSec = s.previousClipTimeSec;
+    const auto fadeWeight = [&] {
+        const float duration = mc2clip::fadeDuration(s.previousClip, s.activeClip);
+        return duration > 0.0f ? std::clamp(s.fadeTimeSec / duration, 0.0f, 1.0f) : 1.0f;
+    };
+    const float fadeFromWeight = fadeWeight();
     if (advanceClock) {
         s.clipTimeSec = mc2clip::advanceClipTime(s.clipTimeSec, dt,
             (preview || e.pinnedClip.empty()) ? s.playRate : 1.0f, s.durationSec,
@@ -2139,8 +2161,14 @@ bool sampleActorClip(const ImportedAnimEntry& e, ActorAnimState& s, float dt,
                 haveStart = bone >= 0 && static_cast<size_t>(bone) < globals.size();
                 if (haveStart) start[side] = glm::vec3(globals[bone].m[3], globals[bone].m[7], globals[bone].m[11]);
             }
+            // The pose still fading from the last clip has legs blended from both clips' (their lengths can be animated).
+            mc2ground::FadeReach fade;
+            if (!s.previousClip.empty() && !adopted && s.previousDurationSec > 0.0f)
+                if (const auto from = e.plants.find(s.previousClip); from != e.plants.end())
+                    fade = {&std::get<1>(*from), fadeFromSec / s.previousDurationSec, s.previousClipTimeSec / s.previousDurationSec,
+                            fadeFromWeight, fadeWeight()};
             mc2ground::advanceAnchors(s.anchors, std::get<1>(*plant), s.clipTimeSec / s.durationSec, s.strideGain, bodyStep,
-                                      s.anchorLocked, !adopted, haveStart ? &start : nullptr);
+                                      s.anchorLocked, !adopted, haveStart ? &start : nullptr, fade);
         }
         s.anchorStep = bodyStep;
         s.anchorLocked = locking;
