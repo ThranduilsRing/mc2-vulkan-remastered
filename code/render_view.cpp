@@ -13,6 +13,7 @@
 #include "../mclib/camera.h"
 #include "../mclib/timing.h"
 #include "../GameOS/gameos/beam_lights.h"
+#include "../mclib/gosfx/effect.hpp"
 #include <tracy/Tracy.hpp>
 
 #include <atomic>
@@ -60,6 +61,15 @@ void extractRenderFrame(float tickAlpha)
 		{ ZoneScopedN("ExtractRenderList.Lights"); mc2::beam_lights::appendFrameLights(); }
 		{ ZoneScopedN("ExtractRenderList.Impacts"); impact_presentation::extract(); }
 	}
+	{ ZoneScopedN("ExtractRenderList.Effects");
+	// gosFX snapshot: the draw reads these copies, never the live particle state the tick keeps mutating.
+	auto& clones = mc2::render_view::stagingEffectClones();
+	clones.clear();
+	std::vector<const gosFX::Effect*> roots;
+	gosFX::Effect::CollectExecutedRoots(roots);
+	clones.reserve(roots.size());
+	for (const gosFX::Effect* e : roots) clones.emplace(e, std::shared_ptr<gosFX::Effect>(e->CloneForDraw().release()));
+	}
 	if (auto* ui = MissionInterfaceManager::instance()) { ZoneScopedN("ExtractRenderList.Hud"); MC2_HITCH_CAUSE("ExtractRenderList.Hud"); ui->extractHudSnapshot(); }
 	TracyPlot("RenderList.terrain", static_cast<int64_t>(lists.terrain.size()));
 	TracyPlot("RenderList.movers", static_cast<int64_t>(lists.movers.size()));
@@ -79,6 +89,7 @@ void GameObject::extractRenderView(mc2::render_view::RenderView& view)
 	view.position = position;
 	view.watchId = getWatchID(false);
 	view.objClass = static_cast<uint8_t>(getObjectClass());
+	if (appearance) appearance->captureDrawRecord();   // the draw reads this copy, not the members the tick writes
 }
 
 void GameObject::renderView(const mc2::render_view::RenderView&)

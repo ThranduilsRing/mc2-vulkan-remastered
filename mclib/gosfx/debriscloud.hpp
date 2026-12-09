@@ -226,7 +226,9 @@ namespace gosFX
 		bool
 			HasFinished();
 		void
-			Draw(DrawInfo *info) const;
+			DrawImpl(DrawInfo *info) const override;
+		void
+			CopyDrawState(const Effect& src) override;
 
 	protected:
 		std::vector<DebrisCloud__Particle>

@@ -292,7 +292,7 @@ bool
 
 //------------------------------------------------------------------------------
 //
-void gosFX::ShapeCloud::Draw(DrawInfo *info) const
+void gosFX::ShapeCloud::DrawImpl(DrawInfo *info) const
 {
     Check_Object(this);
     Check_Object(info);
@@ -323,7 +323,7 @@ void gosFX::ShapeCloud::Draw(DrawInfo *info) const
         draw.paintMe = &particle->m_color;
         DrawNativeShape(draw);
     }
-    SpinningCloud::Draw(info);
+    SpinningCloud::DrawImpl(info);
 }
 
 

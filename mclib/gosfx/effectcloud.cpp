@@ -1,4 +1,6 @@
 #include"gosfxheaders.hpp"
+#include <cstring>
+#include <algorithm>
 
 //==========================================================================//
 // File:	 gosFX_EffectCloud.cpp											//
@@ -189,6 +191,7 @@ void
 		).release();
 	Effect *effect = particle->m_effect;
 	Check_Object(effect);
+	effect->m_isChild = true;
 	particle->m_radius = 0.0f;
 
 	//
@@ -287,7 +290,7 @@ void gosFX::EffectCloud::DestroyParticle(unsigned index)
 
 //------------------------------------------------------------------------------
 //
-void gosFX::EffectCloud::Draw(DrawInfo *info) const
+void gosFX::EffectCloud::DrawImpl(DrawInfo *info) const
 {
 	Check_Object(this);
 	Check_Object(info);
@@ -321,7 +324,7 @@ void gosFX::EffectCloud::Draw(DrawInfo *info) const
 		}
 	}
 
-	SpinningCloud::Draw(info);
+	SpinningCloud::DrawImpl(info);
 }
 
 //------------------------------------------------------------------------------
@@ -330,4 +333,18 @@ void
 	gosFX::EffectCloud::TestInstance() const
 {
 	Verify(IsDerivedFrom(DefaultData));
+}
+
+//------------------------------------------------------------------------------
+// The copied particle block holds the source's raw child-effect pointers; each active particle gets its own clone instead.
+void gosFX::EffectCloud::CopyDrawState(const Effect& src)
+{
+	SpinningCloud::CopyDrawState(src);
+	auto& from = const_cast<EffectCloud&>(static_cast<const EffectCloud&>(src));
+	for (int i = 0; i < m_activeParticleCount; ++i)
+	{
+		Particle* particle = GetParticle(i);
+		const Particle* source = from.GetParticle(i);
+		particle->m_effect = source->m_effect ? source->m_effect->CloneForDraw().release() : nullptr;
+	}
 }

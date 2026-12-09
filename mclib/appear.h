@@ -85,6 +85,8 @@ public:
     // Generation of the type registry that issued this holder's appearance type (stamped by init(tree)); 0 = none.
     unsigned registryGeneration = 0;
     bool simulationOwned() const { return simulationOwned_; }
+    // Render extract hook (main, no tick in flight): an appearance whose draw reads tick-written members copies them here.
+    virtual void captureDrawRecord() {}
     const mc2::sim::UnitAnimState& presentedAnimation() const { return renderAnim_; }
     // Clock bookkeeping and zero-rate advancement do not change presentation.
     mc2::sim::UnitAnimState& unitAnim(bool presentationChange = true) { if (!simPresentationPass && presentationChange) markTerrainPresentationDirty(); animSettled_.store(false, std::memory_order_relaxed); return simPresentationPass ? renderAnim_ : *simAnim_; }

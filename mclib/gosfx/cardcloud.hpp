@@ -188,7 +188,7 @@ namespace gosFX
 		void
 			Start(ExecuteInfo *info);
 		void
-			Draw(DrawInfo *info) const;
+			DrawImpl(DrawInfo *info) const override;
 	private:
 		void DrawState(DrawInfo *info) const;
 	};

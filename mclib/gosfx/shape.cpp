@@ -414,7 +414,7 @@ gosFX::Shape*
 
 //------------------------------------------------------------------------------
 //
-void gosFX::Shape::Draw(DrawInfo *info) const
+void gosFX::Shape::DrawImpl(DrawInfo *info) const
 {
 	Check_Object(this);
 	Check_Object(info);
@@ -476,7 +476,7 @@ void gosFX::Shape::Draw(DrawInfo *info) const
 	}
 
 	DrawNativeShape(dinfo);
-    Singleton::Draw(info);
+    Singleton::DrawImpl(info);
 }
 
 //------------------------------------------------------------------------------

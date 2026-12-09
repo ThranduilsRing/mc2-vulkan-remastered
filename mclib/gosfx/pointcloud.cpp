@@ -422,7 +422,7 @@ bool
 
 //------------------------------------------------------------------------------
 //
-void gosFX::PointCloud::Draw(DrawInfo *info) const
+void gosFX::PointCloud::DrawImpl(DrawInfo *info) const
 {
 	Check_Object(this);
 	Check_Object(info);
@@ -473,7 +473,7 @@ void gosFX::PointCloud::Draw(DrawInfo *info) const
             }
         }
 	}
-	ParticleCloud::Draw(info);
+	ParticleCloud::DrawImpl(info);
 }
 
 //------------------------------------------------------------------------------

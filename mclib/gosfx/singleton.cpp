@@ -1,4 +1,6 @@
 #include"gosfxheaders.hpp"
+#include <cstring>
+#include <algorithm>
 
 //==========================================================================//
 // File:	 gosFX_Singleton.cpp										    //
@@ -251,4 +253,15 @@ bool
 	bounds.axisExtents = glm::vec3(0.0f);
 	(*info->m_bounds) = mc2::math::unite(*info->m_bounds, bounds);
 	return true;
+}
+
+//------------------------------------------------------------------------------
+void gosFX::Singleton::CopyDrawState(const Effect& src)
+{
+	Effect::CopyDrawState(src);
+	const auto& from = static_cast<const Singleton&>(src);
+	m_color = from.m_color;
+	m_radius = from.m_radius;
+	m_scale = from.m_scale;
+	std::memcpy(m_data.data(), from.m_data.data(), std::min(m_data.size(), from.m_data.size()));
 }
