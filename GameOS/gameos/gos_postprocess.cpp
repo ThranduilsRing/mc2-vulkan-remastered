@@ -10,6 +10,7 @@
 #include "sim_overlap.h"
 #include "../../RenderCore/EngineView.h"
 #include "tune_mode_state.h"
+#include "hitch_stats.h"
 
 
 
@@ -393,7 +394,7 @@ void gosPostProcess::endScene()
 {
     ZoneScopedN("Render.PostProcess");
     if (!initialized_) return;
-    finishWorldLighting();
+    { mc2_hitch2::Scope hs("post.finishLight"); finishWorldLighting(); }
     int x=0,y=0,w=outputWidth_,h=outputHeight_;
     int bx=0,by=0,bw=0,bh=0;
     if (gos_Compute43Box(outputWidth_,outputHeight_,&bx,&by,&bw,&bh)) { x=bx; y=by; w=bw; h=bh; }
@@ -411,10 +412,12 @@ void gosPostProcess::endScene()
 #ifdef MC2_VULKAN
     auto& present=mc2vk::getOrCreateEnginePresentVk();
     present.setMotionVectorsDebug(showMotionVectors_);
-    if (present.beginNativeComposite()) (void)present.renderNativeCompositeVisual(
+    bool compositeBegun;
+    { mc2_hitch2::Scope hs("post.beginComposite"); compositeBegun = present.beginNativeComposite(); }
+    if (compositeBegun) { mc2_hitch2::Scope hs("post.renderComposite"); (void)present.renderNativeCompositeVisual(
         exposure_,mode,
         sceneObjectIdReady() ? static_cast<int>(RenderWorld::MechHandleIndexBase()) : 0,
-        lowLightGain_,lowLightTint_,casEnabled_,casSharpness_,tonemapMode_,x,y,w,h);
+        lowLightGain_,lowLightTint_,casEnabled_,casSharpness_,tonemapMode_,x,y,w,h); }
 #endif
     drawShadowDebugOverlay();
     gos_InvalidateRenderStateCache();

@@ -2001,6 +2001,11 @@ bool EnginePresentVk::init(VulkanContext& ctx, SDL_Window* window, uint32_t w, u
             cai2.commandPool = s.compositeCmdPool[i].get();
             if (vkAllocateCommandBuffers(s.dev, &cai2, &s.compositeCbufs[i]) != VK_SUCCESS)
                 return fail("vkAllocateCommandBuffers(composite) failed");
+            // The first vkBeginCommandBuffer of a pool is a ~7 ms driver allocation that would land in the first mission frame's composite.
+            VkCommandBufferBeginInfo wbi{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
+            wbi.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
+            if (vkBeginCommandBuffer(s.compositeCbufs[i], &wbi) == VK_SUCCESS) vkEndCommandBuffer(s.compositeCbufs[i]);
+            vkResetCommandPool(s.dev, s.compositeCmdPool[i].get(), 0);
         }
     }
 
@@ -2073,8 +2078,7 @@ bool EnginePresentVk::renderNativeCompositeVisual(float exposure,
     // rather than recording with a framebuffer/AA target of the previous size.
     if (sceneSizeMismatchesPresent(s))
         return false;
-    if (!ensureCompositeObjects(s))
-        return false;
+    { mc2_hitch2::Scope hs("comp.ensure"); if (!ensureCompositeObjects(s)) return false; }
     // The composite's descriptor set always binds the object-id view when that image exists, so the image has to be in the sampled layout for every draw
     // that uses the set, whether or not this view mode reads it.
     VkImageResource* boundObjectId = mc2SharedSceneColorGetResource(MC2_SHARED_SCENE_OBJECT_ID);
@@ -2092,22 +2096,24 @@ bool EnginePresentVk::renderNativeCompositeVisual(float exposure,
     VkImageResource* upDepth = mc2SharedSceneDepthGetResource();
     const bool scaled = static_cast<bool>(s.scaledComposite.image);
     RenderCore::UpscalerFrame upFrame{};
+    mc2_hitch2::Scope hsUp("comp.upscaler");
     RenderCore::IUpscalerProvider* const up = mc2vk::selectUpscaler(
         s.upscaler, *scene, upDepth, !scaled && mc2::options::current().temporalAA(), s.captureFrame, upFrame);
+    hsUp.end();
     mc2vk::infra::materialBiasTick();   // provider failure / AA toggle: log the effective bias; material owners rebuild stale samplers
     const int requestedAA = mc2::options::current().spatialAA;
     const int aaMode = up ? 0 : (s.hdr && requestedAA != 0 ? 2 : requestedAA);
     if (up) casEnabled = false;
     const auto& aaOutput = scaled ? s.scaledComposite : s.sharedImg;
-    const bool aaReady = s.spatialAA.prepare(*s.ctx, aaOutput, aaMode);
+    bool aaReady;
+    { mc2_hitch2::Scope hs("comp.aaPrepare"); aaReady = s.spatialAA.prepare(*s.ctx, aaOutput, aaMode); }
     ZoneNamedN(zCompRec, "VKIsl.Present.CompositeRecord", true);   // VK-ISLAND-TRACY-1 (to fn return)
     VkCommandBuffer cc = s.curCompositeCbuf();
     s.compositePending = false;
     vkResetCommandPool(s.dev, s.compositeCmdPool[s.slot()].get(), 0);   // cc is s.compositeCbufs[slot]
     VkCommandBufferBeginInfo bi{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
     bi.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
-    if (vkBeginCommandBuffer(cc, &bi) != VK_SUCCESS)
-        return false;
+    { mc2_hitch2::Scope hs("comp.begin"); if (vkBeginCommandBuffer(cc, &bi) != VK_SUCCESS) return false; }
 
     // Camera motion vectors (temporal track, docs/plans/2026-11-06-temporal-aa.md), before the
     // composite. Demand-driven: the only consumer so far is the debug inset in the present tail,
