@@ -1480,6 +1480,7 @@ TEST_CASE("render option keys are unique and findable") {
     CHECK(mo::find("PostCAS") != mo::find("PostCASSharpness"));
     CHECK(mo::kOptionCount == 62);
     CHECK(mo::RenderOptions{}.wasdLayout);   // the WASD layout ships ON
+    CHECK((mo::RenderOptions{}.missileTrail == 2 && mo::RenderOptions{}.missileArc == 1));   // the accepted salvo look ships as the default
 }
 TEST_CASE("Pilot mode option defaults off and an old options.cfg without the key keeps it off") {
     namespace mo = mc2::options;
