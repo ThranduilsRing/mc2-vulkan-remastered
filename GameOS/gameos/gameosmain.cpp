@@ -571,8 +571,8 @@ static void draw_screen( void )
             RenderFrameDriver_RenderWorld(rfd);
         } else {
             { ZoneScopedN("Camera.UpdateRenderers gos_RendererBeginFrame"); gos_RendererBeginFrame(); }
-            Environment.UpdateRenderers();
-            { ZoneScopedN("Camera.UpdateRenderers gos_RendererEndFrame"); gos_RendererEndFrame(); }
+            { mc2_hitch2::Scope hitchRenderers("draw.updateRenderers"); Environment.UpdateRenderers(); }
+            { ZoneScopedN("Camera.UpdateRenderers gos_RendererEndFrame"); mc2_hitch2::Scope hitchEnd("draw.rendererEndFrame"); gos_RendererEndFrame(); }
         }
         RenderWorld::frameBannerTick();  // M1 Task 14 (m2 fix: post-EndFrame)
     }
@@ -587,7 +587,7 @@ static void draw_screen( void )
         // inner stages call each other, and GL_TIME_ELAPSED cannot nest.
         render_contract::beginPassScope(render_contract::PassIdentity::PostProcess,
                                         "gosPostProcess_endScene");
-        pp->endScene();
+        { mc2_hitch2::Scope hitchPost("draw.post"); pp->endScene(); }
         render_contract::endPassScope(render_contract::PassIdentity::PostProcess,
                                       "gosPostProcess_endScene");
     }
@@ -610,7 +610,7 @@ static void draw_screen( void )
     projectz_overlay_render(Environment.drawableWidth, Environment.drawableHeight);
 
     // Replay buffered HUD draws to FB 0 (after post-process)
-    gos_RendererFlushHUDBatch();
+    { mc2_hitch2::Scope hitchHud("draw.hudFlush"); gos_RendererFlushHUDBatch(); }
 
 #ifdef MC2_IMGUI
     // FB 0 depth starts at 1.0 (GL default); only sceneFBO_ gets cleared during
@@ -620,7 +620,7 @@ static void draw_screen( void )
 
 
 
-    GuiRuntime::Render();
+    { mc2_hitch2::Scope hitchGui("draw.guiRender"); GuiRuntime::Render(); }
 #endif
 }
 
