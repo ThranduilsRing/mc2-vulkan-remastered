@@ -44,6 +44,21 @@ def load_box_config(path=None):
 
 
 _CFG = load_box_config()
+RETIRED_EXIT = 5   # box_run exit code for "the box is retired": never green, never retried, callers run the row on the PC
+
+
+def box_retired(path=None):
+    """True when the BOX file carries `retired=1` (vast box gone 2026-12-08). MC2_BOX_RETIRED=0/1 overrides the file. Re-read on every
+    call, so editing the file takes effect without a restart."""
+    forced = os.environ.get("MC2_BOX_RETIRED")
+    if forced in ("0", "1"):
+        return forced == "1"
+    return load_box_config(path).get("retired", "").lower() in ("1", "true", "yes")
+
+
+RETIRED_MESSAGE = ("[box_run] RETIRED: the remote box is gone (A:/Games/mc2-ops/BOX retired=1); nothing was contacted. Run the row on the PC: "
+                   "contracts via scripts/check-contracts.sh, unit via tools/build_contract_harnesses.py --only, lint via "
+                   "tools/lane_merge.py --lint HEAD --base origin/main, captures via scripts/run_smoke.py / ab.py --gpu 2070")
 # precedence: environment, then the BOX file, then these constants (the current box)
 KEY = os.environ.get("MC2_BOX_KEY") or _CFG.get("key", "C:/SPB_Data/.ssh/mc2farm_ed25519")
 HOST = os.environ.get("MC2_BOX_HOST") or _CFG.get("host", "root@14.227.95.149")
@@ -936,6 +951,9 @@ def has_vk_headless(repo):
 
 
 def probe():
+    if box_retired():
+        print(RETIRED_MESSAGE, file=sys.stderr)
+        return RETIRED_EXIT
     try:
         r = run(["ssh", "-o", "ConnectTimeout=10", *SSH[1:], "true"], capture_output=True, timeout=15)
     except (OSError, subprocess.SubprocessError) as exc:
@@ -1514,6 +1532,9 @@ def main():
     a = ap.parse_args([x for x in sys.argv[1:] if x != "--"])
     repo = Path(a.repo)
     SSH_REPO = repo
+    if box_retired() and not a.dry_run:
+        print(RETIRED_MESSAGE, file=sys.stderr)
+        return RETIRED_EXIT
     if a.resume:
         if not re.fullmatch(r"[A-Za-z0-9_-][A-Za-z0-9_.-]*/[0-9a-f]{8}/[0-9a-f]{32}", a.resume):
             ap.error("invalid box run ID")

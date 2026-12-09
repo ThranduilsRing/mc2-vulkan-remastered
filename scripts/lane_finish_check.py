@@ -167,6 +167,38 @@ def baseline_receipt(base, kind):
         return None
 
 
+CLAIMED_BASELINES = {}   # lane root name -> the pool root held for its baseline checks; released when check() ends
+
+
+def baseline_tree(root, base):
+    """The tree baseline checks run in. It must be a cache-covered root: a clone at <lane>/build-finish-base is outside every sccache
+    base dir (its paths strip to a different key than the slot's), so its first build compiled everything cold. An existing legacy clone is
+    reused (already paid for); otherwise one pool root (tools/make_wt.py) is claimed for this lane and released when check() ends."""
+    legacy = root / 'build-finish-base'
+    if (legacy / '.git').exists():
+        return legacy
+    held = CLAIMED_BASELINES.get(root.name)
+    if held:
+        return held
+    import make_wt
+    try:
+        path = Path(make_wt.claim('finish-base-' + root.name, base=base))
+    except SystemExit as exc:
+        raise ValueError(f'no cache-covered baseline tree: {exc}') from None
+    CLAIMED_BASELINES[root.name] = path
+    return path
+
+
+def release_baseline(root):
+    path = CLAIMED_BASELINES.pop(root.name, None)
+    if path is not None:
+        try:
+            import make_wt
+            make_wt.release(str(path))
+        except (SystemExit, OSError) as exc:   # a failed release never fails the check; the root frees on the next claim by the same name
+            print(f'lane_finish_check: baseline tree {path} not released: {exc}')
+
+
 def baseline_check(root, base, kind, ids):
     # Compare pytest failures under this run's environment. A saved green
     # receipt from another host or run cannot rule out a baseline failure here.
@@ -175,9 +207,9 @@ def baseline_check(root, base, kind, ids):
         if cached is not None:
             return cached
     # Targeted baseline runs are not full-tip receipts.
-    tree = root / 'build-finish-base'
     saved = Path(PROOF_ROOT) / root.name / 'finish-base' / base / (kind + '.json')
     with TreeLock(str(RECEIPTS / 'finish-base' / (root.name + '.lock')), wait_s=600):
+        tree = baseline_tree(root, base)
         if not (tree / '.git').exists():
             tree.parent.mkdir(parents=True, exist_ok=True)
             console_child.run_console(subprocess.run, ['git', *SCRATCH_CLONE_ARGS, str(root), str(tree)], check=True)
@@ -222,6 +254,13 @@ def default_base(root):
 
 
 def check(root=ROOT, base_ref=None):
+    try:
+        return _check(root, base_ref)
+    finally:
+        release_baseline(root)
+
+
+def _check(root, base_ref):
     def git(*args):
         return console_child.run_console(subprocess.check_output, ['git', '-C', str(root), *args], text=True).strip()
     tip = git('rev-parse', 'HEAD')
