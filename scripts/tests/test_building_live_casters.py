@@ -74,7 +74,7 @@ def test_live_only_types_get_a_blas_for_the_movers_tlas():
 
 def test_sun_cache_answers_only_at_or_under_x_pixels_per_texel():
     # Owner 12-09 ("relax to 2 to 4 pixels"): the footprint limit is a tunable (the bake's header word 6, MC2_VK_SUN_CACHE_PX, default
-    # 2 px), no longer the fixed 1 px of 12-04. At most 4: past it the agreement test would certify wrong answers for texels spanning
+    # 3 px: coarsest with no visible change vs 1 px, 12-09 captures), no longer the fixed 1 px of 12-04. At most 4: past it the agreement test would certify wrong answers for texels spanning
     # many pixels (a thin caster between lit samples, a sunlit gap between dark ones).
     cache = _code("shaders/vulkan/include/rt_terrain_sun_cache.glsl")
     assert "kTerrainSunCacheMaxTexelPx" not in cache

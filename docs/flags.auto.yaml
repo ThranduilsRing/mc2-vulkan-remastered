@@ -3199,7 +3199,7 @@ flags:
     registry: {feature_id: MC2_FEATURE_VK_SHARED_GBUFFER, kind: Feature, order: -1, default_on: true}
   - name: MC2_VK_SUN_CACHE_PX
     kind: Float
-    default: 2
+    default: 3
     rule: Prefix
     owner: vk
     doc: "Terrain sun cache: answers a texel only where it spans at most this many screen pixels (rt_terrain_sun_cache.glsl)."
