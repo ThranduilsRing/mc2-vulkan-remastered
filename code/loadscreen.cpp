@@ -504,7 +504,7 @@ void LoadScreenWrapper::update()
 			s_loadingScreen = Environment.screenWidth == 800 ? enterScreen.get() : exitScreen.get();
 			graphics::set_loading_draw([] {
 				gos_SetUiCanvasActive(true);
-				s_loadingScreen->render(0, 0);
+				if (s_loadingScreen) s_loadingScreen->render(0, 0);   // the warm-up frames outlive the screen object's load
 			});
 		}
 	}
