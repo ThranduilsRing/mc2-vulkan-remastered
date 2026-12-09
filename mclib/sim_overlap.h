@@ -55,6 +55,9 @@ void beginFrameDraw(); // main thread: bank and kick after native recording (no-
 // Audit levels 3..52 sleep 0..(value-2) ms (private RNG) at tick start and before DrawScreen.
 extern std::atomic<bool> g_renderFence;   // armed at audit level >=2 while a tick was kicked this frame
 void fenceRead(std::string_view site);
+// The sim tick of the last render extract (Main, sim quiescent). Diagnostics that run on any thread while a tick is in
+// flight (GPU breadcrumbs) stamp this, never the live `turn`.
+extern std::atomic<long> g_extractedTick;
 inline void assertLiveSimRead(std::string_view site) {
     if (g_renderFence.load(std::memory_order_relaxed)) [[unlikely]] fenceRead(site);
 }
