@@ -1,0 +1,8 @@
+{
+ "schema_v": 1,
+ "mission": "mc2_24",
+ "_note": "lrm-salvo-1: close view of the launchers on the missile fixture's firing line",
+ "bookmarks": [
+  {"name": "lrm_salvo_launch", "pos": [-740, 2380, 0.0], "rot": 232, "proj": 15, "alt": 110, "covers": ["missile"]}
+ ]
+}
