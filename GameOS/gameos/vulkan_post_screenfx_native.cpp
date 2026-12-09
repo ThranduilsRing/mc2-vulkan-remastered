@@ -695,12 +695,14 @@ bool build_state(gosPostProcess::VkPostScreenFx* s, int w, int h) {
             ms.sType = VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO;
             ms.rasterizationSamples = VK_SAMPLE_COUNT_1_BIT;
             VkPipelineColorBlendAttachmentState cba{};
-            cba.blendEnable = blend ? VK_TRUE : VK_FALSE;
+            cba.blendEnable = VK_TRUE;
             cba.srcColorBlendFactor = VK_BLEND_FACTOR_DST_COLOR;
+            cba.dstColorBlendFactor = VK_BLEND_FACTOR_ZERO;
+            cba.colorBlendOp = VK_BLEND_OP_ADD;
+            if (!blend) cba.blendEnable = VK_FALSE;   // the ShadowSoften term pipelines write the term itself
             // dbl: 2 * src * dst. The softened ground ratio can exceed 1 (it lightens the shadow side of an edge) and a normalized target clamps the
             // shader output, so the shader writes half of it.
-            cba.dstColorBlendFactor = dbl ? VK_BLEND_FACTOR_SRC_COLOR : VK_BLEND_FACTOR_ZERO;
-            cba.colorBlendOp = VK_BLEND_OP_ADD;
+            if (dbl) cba.dstColorBlendFactor = VK_BLEND_FACTOR_SRC_COLOR;
             cba.srcAlphaBlendFactor = VK_BLEND_FACTOR_DST_ALPHA;
             cba.dstAlphaBlendFactor = VK_BLEND_FACTOR_ZERO;
             cba.alphaBlendOp = VK_BLEND_OP_ADD;
