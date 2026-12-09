@@ -9,6 +9,7 @@
 #include "load_scope.h"
 #include "load_status.h"
 #include "engine_present_vk.h"
+#include "render_backend_select.h"
 #include "vk_owned.h"
 #include "vk_pipeline_warm.h"
 #include "vk_material_sampler.h"
@@ -1015,7 +1016,15 @@ void prewarm(int width,int height) {
     mc2_vk_overlay_prewarm(width,height);
     ready+=mc2_vk_impact_decals_prewarm(width,height);
     if(auto* post=getGosPostProcess()) { post->prewarmVkFog(); post->prewarmVkScreenFx(); post->prewarmVkHzb(); }
-    ready+=getOrCreateEnginePresentVk().prewarmPipelines() ? 1 : 0;
+    {
+        auto& present=getOrCreateEnginePresentVk();
+        const bool presentReady=present.prewarmPipelines();
+        ready+=presentReady ? 1 : 0;
+        // Fail at load, naming the cause (a missing shader file reads "stale or incomplete install"), not at the first present.
+        if(!presentReady && present.valid())
+            mc2::fatalBackendFailure(("mission load: the present pipelines could not be prepared: "+present.health().fallback_reason
+                +" -- redeploy the install (py -3 scripts/deploy_payload.py <install> --ninja)").c_str());
+    }
     { MC2_LOAD_SCOPE("finishLoading"); mc2::load::StatusScope status(mc2::load::Step::Textures); getOrCreateEngineVulkanContext().textures().finishLoading(); }
     warm("shadow_bake",mc2_vk_shadow_island_load_bake);   // F1: after every family, so the bake inputs (prop geometry, alpha array) are resident
     saveCache();
