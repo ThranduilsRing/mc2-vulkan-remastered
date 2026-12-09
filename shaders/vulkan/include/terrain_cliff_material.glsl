@@ -188,7 +188,7 @@ void crApply(vec3 macroN, vec3 wpDx, vec3 wpDy, vec3 planeLod, float blocked, in
 // face. The mid slope below is talus: scattered broken blocks on scree. Flats get wind ripples that fade with the pixel footprint.
 // Render-only: reads the macro normal and world position, never the sim heights. `px` = world units per pixel on the ground.
 float crHash(vec2 p) { vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
-void crDesert(vec3 macroN, float px, float wpxy, float rippleMask, inout vec3 N, inout vec3 baseColor) {
+void crDesert(vec3 macroN, float px, float wpxy, float rippleMask, bool noBlocks, inout vec3 N, inout vec3 baseColor) {
     vec3 wp = v_worldPos;
     float nz = abs(macroN.z);
     float face = 1.0 - smoothstep(0.30, 0.62, nz);                                // caprock / vertical face
@@ -217,7 +217,7 @@ void crDesert(vec3 macroN, float px, float wpxy, float rippleMask, inout vec3 N,
                    * (1.0 + 0.55 * ledge) * (1.0 - 0.30 * smoothstep(0.55, 0.9, streak));   // ledge tops catch light, undersides and streaks go dark
         baseColor *= mix(vec3(1.0), tone * mix(0.74, 0.58, cap) * vec3(1.0, 0.93, 0.86), face);  // darker, redder weathered caprock
     }
-    if (talus > 0.01) {
+    if (talus > 0.01 && !noBlocks) {   // noBlocks: biome TalusBlocks = 0, the option without the scattered talus lumps
         // Scattered broken rock: two cell scales, each rock a jittered, rotated, elongated lump with a noise-ragged outline, in drifts.
         // Rocks show mostly as lit and shaded flanks (normal bump); albedo shifts only slightly so no dark round spots form.
         float rockTone = 0.0; vec2 bump = vec2(0.0);

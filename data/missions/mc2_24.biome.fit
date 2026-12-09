@@ -1,6 +1,6 @@
 FITini
 
 [TerrainMaterials]
-st Biome = "desert"
+st Biome = "desert_notalus"
 
 FITend
