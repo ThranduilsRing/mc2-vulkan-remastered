@@ -690,6 +690,8 @@ long TerrainColorMap::init (char *fileName)
 					if (mat == 0 && (mc2::options::current().groundRockLook & 2) != 0) {
 						layer = mc2::textures::loadCookedSidecar("data/terrain_layers/rock_aerial_grass_rock_normal.tga");
 						if (layer) source = "data/terrain_layers/rock_aerial_grass_rock_normal.tga";
+						else { static bool warned = false; if (!warned) { warned = true; mc2::fmt::print_out("[GroundRockLook] WARN: data/terrain_layers/rock_aerial_grass_rock_normal.ktx2 missing; stock rock layer kept
+"); } }
 					}
 					if (!layer) layer = mc2::textures::loadCookedSidecar(source);
 					if (mat >= 0 && mat < 8) layerFile[static_cast<size_t>(mat)] = source;
@@ -728,6 +730,11 @@ long TerrainColorMap::init (char *fileName)
 						std::optional<RenderCore::KtxImage> layer;
 						if ((mc2::options::current().groundRockLook & 2) != 0 && name[0] == 'r')
 							layer = mc2::textures::loadCookedSidecar(std::string("data/terrain_layers/baked_agr/") + name + ".tga");
+						if ((mc2::options::current().groundRockLook & 2) != 0 && name[0] == 'r' && !layer) {
+							static bool warned = false;
+							if (!warned) { warned = true; mc2::fmt::print_out("[GroundRockLook] WARN: data/terrain_layers/baked_agr/rock_{L,D}.ktx2 missing; stock baked rock kept
+"); }
+						}
 						if (!layer) layer = mc2::textures::loadCookedSidecar(source);
 						if (!layer) break;
 						layers.push_back(std::move(*layer));
