@@ -24,6 +24,12 @@ bool decodeHdriSnapshot(HdriDecodeInput input, float* sunAz, bool* sunValid, str
 // Retain decoded HDRI bytes and the authored sun azimuth; no context or GPU object is required.
 bool decodeHdriSource(mc2::czstring path, float* outSunAzGL, bool* outSunValid, struct HdriCpuImage* outCpu);
 
+// Start decoding the default menu sky on the prewarm worker now, so the first frame adopts it instead of waiting for it.
+// WHY: the menu sky decode is seconds of CPU; started at the first frame it blocks the intro, started during engine init it overlaps the load zones.
+void gos_PrefetchDefaultSky();
+// The prefetch itself: false when one is already pending.
+bool prefetchHdriSource(mc2::czstring path);
+
 // The decoded HDRI as supplied to native residency, mip 0 first.
 struct HdriCpuImage {
     enum class Format { Rgba16f, Bc6hUfloat, Bc6hSfloat };

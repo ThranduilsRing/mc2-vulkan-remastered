@@ -124,10 +124,18 @@ const HdriCpuImage* gos_GetHdriCpuImage()
     return pp ? pp->getHdriCpu() : nullptr;
 }
 
+static constexpr const char* kDefaultSkyPath = "data/hdr/DaySkyHDRI063B_4K.exr";
+
+void gosPostProcess::prefetchDefaultSky()
+{
+    if (!hdriEnabled_ || hdriCurrentPath_[0] || skyNumber_ >= 1) return;
+    (void)prefetchHdriSource(kDefaultSkyPath);
+}
+
 void gosPostProcess::ensureDefaultSky()
 {
     if (!hdriEnabled_ || hdriCurrentPath_[0] || skyNumber_ >= 1) return;
-    const char* path = "data/hdr/DaySkyHDRI063B_4K.exr";
+    const char* path = kDefaultSkyPath;
     // Remember the attempt too: a missing menu sky must not retry every frame.
     std::strncpy(hdriCurrentPath_, path, sizeof(hdriCurrentPath_) - 1);
     loadHdri(path, &hdriBakedSunAz_, &hdriBakedSunValid_);

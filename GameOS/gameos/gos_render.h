@@ -173,6 +173,8 @@ void set_verbose(bool is_verbose);
 // MC2_WINDOWED). Makes the window resizable for options.cfg-windowed boots
 // too, not only when the MC2_WINDOWED env var is set. Editor ignores it.
 RenderWindowHandle  create_window           (const char* pwinname, int width, int height, bool windowed_hint);
+// A player boot creates its window hidden; the first presented image calls this to map it (no-op for every other launch).
+void                show_window             (RenderWindowHandle rw_handle);
 bool                resize_window           (RenderWindowHandle rw_handle, int width, int height);
 void                get_window_size         (RenderWindowHandle rw_handle, int* width, int* height);
 // may be different than window size (e.g. when switching to fullscreen)
