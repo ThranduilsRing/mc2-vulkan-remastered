@@ -56,9 +56,16 @@ std::optional<std::vector<uint8_t>> readEntry(std::string_view dir, const CacheK
     // E: cook cache by link) is NOT touched: the mtime lives in the shared inode, so touching it would change the size+mtime
     // key the deploy's InodeSums (scripts/kit_payload.py) trusts for every other link. Such an entry keeps its write time.
     std::error_code linkEc;
+    // Skip the touch for an entry used in the last hour: eviction order only needs coarse recency, and a hit-path
+    // metadata write per entry (hundreds per mission load) is an NTFS journal write each.
     if (std::filesystem::hard_link_count(path, linkEc) == 1 && !linkEc) {
         std::error_code touchEc;
-        std::filesystem::last_write_time(path, std::filesystem::file_time_type::clock::now(), touchEc);
+        const auto now = std::filesystem::file_time_type::clock::now();
+        const auto stamp = std::filesystem::last_write_time(path, touchEc);
+        if (touchEc || now - stamp > std::chrono::hours(1)) {
+            touchEc.clear();
+            std::filesystem::last_write_time(path, now, touchEc);
+        }
     }
     return bytes;
 }
