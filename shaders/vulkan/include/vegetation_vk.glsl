@@ -1,33 +1,26 @@
 // Native crossed-card geometry. Instance culling uses the same CPU block/distance inputs.
 #include "vegetation_card_trim.glsl"
-float rockHash(float s, float k) { return fract(sin(s * 91.7 + k * 37.13) * 43758.5453); }
-// A rock is one low faceted pyramid from the card's two eight-vertex strips: even strip vertices are base-ring points (a ring of six,
-// three facets per strip), odd ones are the shared apex. Frame bits 6 and 7 together mark a rock; the low two bits pick the silhouette
-// (round, long, wide slab, tall block). The fragment stage shades each facet flat.
+#include "rock_ellipsoid.glsl"
+// A rock is a camera-facing quad that bounds its ellipsoid (rock_ellipsoid.glsl); the fragment stage ray-traces the stone inside it.
+// Only the first four strip vertices are the quad; the rest repeat the last corner, so the remaining triangles are degenerate.
 void mc2RockVertex(vec3 i_worldPos, float i_yaw, float i_scale, float i_seed, uint i_atlasFrame, float lightZ) {
     uint vi = uint(gl_VertexIndex);
-    uint k = vi & 7u;
-    bool apex = (k & 1u) == 1u;
-    uint ring = vi >= 8u ? (3u + k / 2u) % 6u : k / 2u;
-    uint type = i_atlasFrame & 3u;
-    float a = (float(ring) + (rockHash(i_seed, float(ring)) - 0.5) * 1.1) * 1.0471976;
-    float r = i_scale * (0.55 + 0.9 * rockHash(i_seed, float(ring) + 11.0));
-    float stretch = type == 1u ? 1.55 : (type == 2u ? 1.25 : 1.0);
-    float squash = type == 2u ? 0.55 : (type == 3u ? 1.25 : 0.85);
-    vec2 local = apex ? (vec2(rockHash(i_seed, 21.0), rockHash(i_seed, 22.0)) - 0.5) * 0.9 * i_scale
-                      : vec2(cos(a) * stretch, sin(a)) * r;
-    float cy = cos(i_yaw), sy = sin(i_yaw);
-    float z = apex ? squash * i_scale * (0.8 + 0.4 * rockHash(i_seed, 23.0)) : -0.3 * i_scale;   // the base ring sinks into the ground
-    vec3 worldPos = i_worldPos + vec3(local.x * cy - local.y * sy, local.x * sy + local.y * cy, z);
+    uint k = vi < 4u ? vi : 3u;
+    vec3 radii = rockRadii(i_seed, i_atlasFrame & 3u, i_scale);
+    vec3 centre = rockCentre(i_worldPos, radii, i_seed);
+    float R = max(radii.x, max(radii.y, radii.z)) * 1.04;
+    vec3 right = normalize(vec3(U.worldToClipGL[0][0], U.worldToClipGL[1][0], U.worldToClipGL[2][0]));
+    vec3 up = normalize(vec3(U.worldToClipGL[0][1], U.worldToClipGL[1][1], U.worldToClipGL[2][1]));
+    vec3 worldPos = centre + R * (((k & 1u) == 0u ? -1.0 : 1.0) * right + ((k & 2u) == 0u ? -1.0 : 1.0) * up);
     v_uv = vec2(0.5);
     v_atlasLayer = 0u;
     v_rootPos = i_worldPos;
     v_flags = i_atlasFrame | (D.flags.y & 0xffffff00u);
     v_cardNormal = vec3(0.0, 0.0, 1.0);
-    v_shadowWorld = worldPos;
+    v_shadowWorld = i_worldPos + vec3(0.0, 0.0, 0.3 * i_scale);   // shadow is read once at the stone, not across the quad
     v_worldPos = worldPos;
-    v_vegData = vec4(i_seed, apex ? 0.0 : 1.0, 0.0, lightZ);   // y: 0 at the apex, 1 at the base
-    v_vegAux = vec2(1.0, 0.0);
+    v_vegData = vec4(i_seed, 1.0, 0.0, lightZ);
+    v_vegAux = vec2(i_scale, i_yaw);
     gl_Position = U.worldToClipGL * vec4(worldPos, 1.0);
 }
 void mc2VegetationVertex(vec3 i_worldPos, float i_yaw, float i_scale, float i_seed, uint i_atlasFrame, float lodFade, float windFade, float lightZ, float time, float widthScale, bool nearFoot, bool collapseMid) {
