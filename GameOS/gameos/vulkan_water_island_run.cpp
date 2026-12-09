@@ -598,13 +598,13 @@ static int run_water(
 
     bool wavesOk;
     {
-        ZoneScopedN("VKIsl.Water.WavePackets");
+        ZoneScopedN("VKIsl.Water.WavePackets"); mc2_hitch2::Scope hsWp("water.wavePackets");
         const float patchHalfMap = patchLighting ? static_cast<const WaterVsParams*>(vsParams)->p0[3] : 0.0f;
         wavesOk = prepare_wave_packets(s, par, patchHalfMap);
     }
     if (!wavesOk) { setFallback("wave_packet_bake_failed"); return 0; }
     bool bakeOk;
-    { ZoneScopedN("VKIsl.Water.ReflectBake"); bakeOk = prepare_reflect_bake(s, nat->waterElevation); }
+    { ZoneScopedN("VKIsl.Water.ReflectBake"); mc2_hitch2::Scope hsRb("water.reflectBake"); bakeOk = prepare_reflect_bake(s, nat->waterElevation); }
     if (!bakeOk) setFallback("reflection_bake_failed");
     if (reflect_bake_active()) reflectThisFrame = false;   // the bake replaces the live pass below High
     bind_reflect_bake(s, par, reinterpret_cast<WaterFsParams*>(static_cast<uint8_t*>(uboSpan.ptr) + fsUboOff));
@@ -661,7 +661,7 @@ static int run_water(
         // Declared ahead of the record scope: the bracket opened inside it must be cancelled by any return up to the submit.
         vk_render_pass_timer::CancelUnlessSubmitted timerGuard(gos_render_pass_timer::Pass_Water);
         {
-        ZoneScopedN("VKIsl.Water.Record");   // VK-ISLAND-TRACY-1: command-buffer record
+        mc2_hitch2::Scope hsRec("water.record"); ZoneScopedN("VKIsl.Water.Record");   // VK-ISLAND-TRACY-1: command-buffer record
         vkResetCommandPool(s->device, s->cpool[par].get(), 0);
         VkCommandBufferBeginInfo bi{};
         bi.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO;
@@ -688,7 +688,7 @@ static int run_water(
                 mc2vk::gpuprof::noteWaterReflection(static_cast<uint32_t>(w), static_cast<uint32_t>(h));
             }
             bool nativeRecOk;
-            { ZoneScopedN("VKIsl.Water.NativeRecord"); nativeRecOk = s->native->record(cb, par, snap, wf, false); }
+            { ZoneScopedN("VKIsl.Water.NativeRecord"); mc2_hitch2::Scope hsNr("water.nativeRecord"); nativeRecOk = s->native->record(cb, par, snap, wf, false); }
             if (!nativeRecOk) {
                 // record() fails only before it records a command: close the begun buffer so it is never left open, then fail soft.
                 vkEndCommandBuffer(cb);
@@ -702,7 +702,7 @@ static int run_water(
         const auto maskGroundSet=s->groundLighting.set(par);
         vkCmdBindDescriptorSets(cb,VK_PIPELINE_BIND_POINT_GRAPHICS,s->playout.get(),1,1,&maskGroundSet,4,ground->offsets.data());
         bool reflRecOk;
-        { ZoneScopedN("VKIsl.Water.RecordReflection"); reflRecOk = record_reflection(s,cb,reflectThisFrame,par,uboOffsets); }
+        { ZoneScopedN("VKIsl.Water.RecordReflection"); mc2_hitch2::Scope hsRr("water.recordReflection"); reflRecOk = record_reflection(s,cb,reflectThisFrame,par,uboOffsets); }
         if (!reflRecOk) {
             vkEndCommandBuffer(cb); setFallback("planar_record_failed"); s->disabled = true; return 0;
         }
@@ -784,7 +784,7 @@ static int run_water(
         si.commandBufferCount = 1; si.pCommandBuffers = &cb;
         si.signalSemaphoreCount = 0; si.pSignalSemaphores = nullptr;
         const clk::time_point tSubmit0 = clk::now();
-        { ZoneScopedN("VKIsl.Water.Submit");   // VK-ISLAND-TRACY-1: vkQueueSubmit
+        { ZoneScopedN("VKIsl.Water.Submit"); mc2_hitch2::Scope hsSb("water.submit");   // VK-ISLAND-TRACY-1: vkQueueSubmit
           if (mc2vk::submitGraphics(si, VK_NULL_HANDLE) != VK_SUCCESS) { setFallback("submit_failed"); s->disabled = true; return 0; } }
         s->submitted[par] = slotCtx.tracker().now();
         if (profileMode >= 0) {

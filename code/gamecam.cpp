@@ -97,6 +97,7 @@ extern "C" void mc2_note_particle_effect_pass();
 #include "render_view.h"
 #include "sim_tick_clock.h"
 #include "camera_start_pick.h"
+#include "../GameOS/gameos/hitch_stats.h"
 
 namespace {
 // Marks the quads drawn inside a scope as exempt from the HUD batch's bottom-band shrink, then restores the previous state.
@@ -807,7 +808,7 @@ void GameCamera::render (void)
 		}
 
 		{
-			ZoneScopedN("GameCamera::render terrain");
+			ZoneScopedN("GameCamera::render terrain"); mc2_hitch2::Scope hitchGcT("gc.terrain");
 			GameAdapters::StaticProp::frameBegin();  // Stage 3.C: reset live-instance list
 			land->render();								//render the Terrain
 		}
@@ -824,18 +825,18 @@ void GameCamera::render (void)
 		impact_presentation::frame();				// weapon impact decals (read-only on the sim)
 
 		{
-			ZoneScopedN("GameCamera::render objects");
+			ZoneScopedN("GameCamera::render objects"); mc2_hitch2::Scope hitchGcO("gc.objects");
 			ObjectManager->render(true, true, true);	//render all other objects
 		}
 
 		{
-			ZoneScopedN("GameCamera::render water");
+			ZoneScopedN("GameCamera::render water"); mc2_hitch2::Scope hitchGcW("gc.water");
 			land->renderWater();						//Draw Water Last!
 		}
 
 		if (useShadows && Environment.Renderer != 3)
 		{
-			ZoneScopedN("GameCamera::render shadows");
+			ZoneScopedN("GameCamera::render shadows"); mc2_hitch2::Scope hitchGcS("gc.shadows");
 			ObjectManager->renderShadows(true, true, true);
 		}
 
@@ -860,7 +861,7 @@ void GameCamera::render (void)
 
 		if (!drawOldWay)
 		{
-			ZoneScopedN("GameCamera::render textureManagerRenderLists");
+			ZoneScopedN("GameCamera::render textureManagerRenderLists"); mc2_hitch2::Scope hitchGcL("gc.renderLists");
 			mc2::VkSceneRenderer::renderLists(mc2::renderSubmissions());			//This sends triangles down to the card.  All "rendering" to this point has been setting up tri lists
 			endFrameTexResolve();              // close the per-frame window — clears frameActive,
 			                                   // accumulates resolved-count, emits 600-frame summary
@@ -871,7 +872,7 @@ void GameCamera::render (void)
 			// alpha-blend water on top. No-op when MC2_RENDER_WATER_FASTPATH
 			// is unset; legacy water already drained inside renderLists().
 			if (land) {
-				ZoneScopedN("GameCamera::render waterFastPath");
+				ZoneScopedN("GameCamera::render waterFastPath"); mc2_hitch2::Scope hitchGcF("gc.waterFast");
 				land->renderWaterFastPath();
 				// VFX-CACHE-SYNC-1: the water fast path sets blend/cull/depth via
 				// raw GL that bypasses the gos render-state cache; re-sync so the
@@ -883,7 +884,7 @@ void GameCamera::render (void)
 			// (MC2_VEGETATION_CARDS=1). After renderLists+water, before particles.
 			// Matrix sourced inside flush via gos_GetTerrainMVPMat4() (terrain-chunk space).
 			{
-				ZoneScopedN("GameCamera::render vegetationFlush");
+				ZoneScopedN("GameCamera::render vegetationFlush"); mc2_hitch2::Scope hitchGcV("gc.vegFlush");
 				float lx = 0.0f, ly = 0.0f, lz = 1.0f;
 				gos_GetTerrainLightDir(&lx, &ly, &lz);
 				const float terrainLightDir_4f[4] = { lx, ly, lz, 0.0f };
