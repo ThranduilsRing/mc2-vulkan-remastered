@@ -292,3 +292,19 @@ def test_aa_payload_ships_notices_only(tmp_path):
     aa = [r for _, r, _ in items if r.startswith(("3rdparty/smaa/", "3rdparty/cmaa2/"))]
     assert aa
     assert all(Path(r).name.lower().startswith(("license", "notice", "upstream")) for r in aa)
+
+
+def test_stripped_pdb_ships_under_the_pdb_name_when_the_build_made_one(tmp_path):
+    b = _ninja_tree(tmp_path)
+    (b / "mc2.pdb").write_bytes(b"full")
+    pdbs = lambda: {(Path(s).name, r) for s, r, k in dp.enumerate_payload(str(ROOT), str(b), "mc2.exe", "mc2.pdb") if k == "pdb"}
+    assert pdbs() == {("mc2.pdb", "mc2.pdb")}  # a tree linked before /PDBSTRIPPED ships its full pdb
+    (b / "mc2.stripped.pdb").write_bytes(b"stripped")
+    assert pdbs() == {("mc2.stripped.pdb", "mc2.pdb")}
+    assert dp.stripped_pdb_name("Mission Editor.pdb") == "MissionEditor.stripped.pdb"
+
+
+def test_archive_symbols_is_a_noop_without_a_stripped_pdb_and_never_raises(tmp_path):
+    assert dp.archive_symbols(str(tmp_path), "mc2.exe", "mc2.pdb", "abc") is False
+    (tmp_path / "mc2.stripped.pdb").write_bytes(b"x")
+    assert dp.archive_symbols(str(tmp_path), "mc2.exe", "mc2.pdb", "abc") is False  # no exe to read: a warning, not a failure
