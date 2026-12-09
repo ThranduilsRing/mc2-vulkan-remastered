@@ -2224,6 +2224,7 @@ static int run_props(int w, int h, ColorPropIsland* supplied = nullptr,
     }
     if (!supplied && !islandSlot()) {
         ZoneScopedN("VKIsl.Props.Init");
+        mc2_hitch2::Scope initScope("props.init");
         auto fresh = std::make_unique<ColorPropIsland>();
         (void)mc2vk::takeLastCreateFailure();
         if (!init_island(fresh.get(), w, h)) {
@@ -2589,6 +2590,7 @@ static int run_props(int w, int h, ColorPropIsland* supplied = nullptr,
         ZoneNamedN(zPropRec, "VK-props-record-submit", true);   // VK-FLIP-FIELD-REPORT-1: CPU prepare + reservation in the deferred submit batch
         unsigned long typeRunsRec = 0;
         mc2vk::VulkanContext::RecordFn record;
+        mc2_hitch2::Scope recScope("props.recordProps");
         if (!record_props({s, VK_NULL_HANDLE, w, h, par, nDyn, dynOffsets, ground, hzbCulled, instanceCount, runs}, typeRunsRec, record, target)) { setFallback("record_failed"); s->disabled = true; return 0; }
         if (target) { *reflectedRecord = std::move(record); return 1; }
         g_health.typeRuns = typeRunsRec;
