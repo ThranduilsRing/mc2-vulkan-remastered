@@ -84,7 +84,9 @@ target_include_directories(ui_editor PRIVATE
     ${MC2R_UI_EDITOR_SDL_INCLUDE_DIRS}
 )
 
-target_link_libraries(ui_editor PRIVATE imgui)
+# Image.cpp resolves data files through Platform/DataPath.hpp: mc2_platform_system supplies the repo-root include dir and DataPath.cpp
+# (the same seam the asset viewer gets via mc2_tglloader).
+target_link_libraries(ui_editor PRIVATE imgui mc2_platform_system)
 
 if(TARGET SDL3::SDL3)
     target_link_libraries(ui_editor PRIVATE SDL3::SDL3)
