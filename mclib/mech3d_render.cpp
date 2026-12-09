@@ -420,7 +420,9 @@ bool Mech3DAppearance::recalcBounds (void)
 
 long Mech3DAppearance::render (long depthFixup)
 {
-	mc2::overlap::assertSimQuiescent("draw:Mech3DAppearance::render");   // [SIM-OFFPATH-2 audit] live read inside draw_screen
+	// The draw reads the presented pose (renderAnim_ and the presentation-pass members, settled at extract) and the
+	// frame's gosFX clones. The tick writes only the sim* staging block (simPose*, pendingSim*, simPosition_ ...), which
+	// this function never touches (scripts/tests/test_mover_render_presented_state.py), so it may overlap the tick.
 	if (!eye) return 0;
 	// FX_COUNT one-time init: register the shutdown emit from a code path that
 	// is guaranteed to run (a discardable anon-namespace static can be elided
