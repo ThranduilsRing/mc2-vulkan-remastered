@@ -1276,8 +1276,7 @@ void updateCamera(GameCamera& cam) {
 		static long s_diagFrame = 0;
 		const glm::vec3 sp = g.mech->getPosition();
 		if (oa && ++s_diagFrame % 15 == 0)
-			mc2::fmt::print_out("[PILOTCAM v1] anchor sim={:.1f},{:.1f} drawn={:.1f},{:.1f} app={}
-", sp.x / worldUnitsPerMeter, sp.y / worldUnitsPerMeter, oa->position.x / worldUnitsPerMeter, oa->position.y / worldUnitsPerMeter, g.mech->getAppearance() ? typeid(*g.mech->getAppearance()).name() : "none");
+			mc2::fmt::print_out("[PILOTCAM v1] anchor sim={:.1f},{:.1f} drawn={:.1f},{:.1f} app={}\n", sp.x / worldUnitsPerMeter, sp.y / worldUnitsPerMeter, oa->position.x / worldUnitsPerMeter, oa->position.y / worldUnitsPerMeter, g.mech->getAppearance() ? typeid(*g.mech->getAppearance()).name() : "none");
 	}
 	if (oa) { mp = oa->position; legsRot = oa->rotation; }   // the pose the mech was drawn at last frame (tick-interpolated), not the latest tick's: at a frame rate above the tick rate the latter steps
 	glm::vec3 fv(0.0f, -1.0f, 0.0f);
@@ -1321,8 +1320,7 @@ void updateCamera(GameCamera& cam) {
 			g.armEased = g.armEased < 0.0f ? g.camArm.distance : camera::easeArm(g.armEased, g.camArm.distance);
 			g.camArm.distance = std::min(g.armEased, nominal);
 			static float s_loggedRadius = -1.0f;
-			if (std::fabs(radiusM - s_loggedRadius) > 0.01f) { s_loggedRadius = radiusM; mc2::fmt::print_out("[PILOTCAM v1] size radius={:.2f}m scale={:.2f} zoom={:.2f} arm={:.1f}m
-", radiusM, camera::sizeScale(radiusM), g.zoom, nominal); }
+			if (std::fabs(radiusM - s_loggedRadius) > 0.01f) { s_loggedRadius = radiusM; mc2::fmt::print_out("[PILOTCAM v1] size radius={:.2f}m scale={:.2f} zoom={:.2f} arm={:.1f}m\n", radiusM, camera::sizeScale(radiusM), g.zoom, nominal); }
 		}
 		{   // proof trace: the blockers the arm meets here and where the line enters them, once per new place
 			static camera::Vec3 s_loggedSlot{1.0e9f, 0.0f, 0.0f};
