@@ -82,9 +82,9 @@ struct RenderOptions {
 
     // Missile salvos fly as one real missile model per rocket (stock mech-lab component mesh) with exhaust glow and smoke; false = the classic single bolt.
     bool missileModels = true;
-    // Salvo look options the owner picks between (2026-12-08): smoke trail 0 stock, 1 slim, 2 slimmer; arc 0 stock low, 1 lofted.
-    int missileTrail = 0;
-    int missileArc = 0;
+    // Salvo look options (2026-12-08): smoke trail 0 stock, 1 slim, 2 slimmer; arc 0 stock low, 1 lofted. The owner accepted the slimmer trail + lofted arc as the default (2026-12-09).
+    int missileTrail = 2;
+    int missileArc = 1;
 
     // Texture quality tier (docs/texture-tiers-overlay-pbr-design.md): -1 Auto (by device VRAM, resolved by textureTier()), 0 Low (stock
     // resolution), 1 Medium, 2 High, 3 Ultra.
