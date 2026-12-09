@@ -303,5 +303,20 @@ TEST_CASE("EnvironmentGpu/visible sky shares SH ambient keys and night radiance"
     for (float v : mc2::environment::skyRadianceScale(env)) CHECK(v == doctest::Approx(key));
     env.lighting.night = true;
     for (int c=0; c<3; ++c) env.sky.diffuseSh[0][c] *= 0.02f;
+    // Lighting stays crushed at night; only the visible sky backdrop is exposed as authored.
     for (float v : mc2::environment::skyRadianceScale(env)) CHECK(v == doctest::Approx(0.02f * key));
+    for (float v : mc2::environment::skyDisplayScale(env)) CHECK(v == doctest::Approx(mc2::environment::kNightSkyExposure));
+    EnvironmentUBO gpu;
+    mc2::environment::fillGpu(env, 1.0f, gpu);
+    CHECK(gpu.shDiffuse[0][0] == doctest::Approx(env.sky.diffuseSh[0][0] * key));
+}
+
+TEST_CASE("EnvironmentGpu/day sky display scale equals the radiance scale") {
+    RenderCore::MissionEnvironment env;
+    for (int i=0; i<9; ++i) for (int c=0; c<3; ++c)
+        env.sky.diffuseSh[i][c] = RenderCore::kIblShCoeffs[i][c];
+    env.lighting.ambientRatio = 0.5f;
+    const auto radiance = mc2::environment::skyRadianceScale(env);
+    const auto display = mc2::environment::skyDisplayScale(env);
+    for (int c = 0; c < 3; ++c) CHECK(display[c] == doctest::Approx(radiance[c]));
 }
