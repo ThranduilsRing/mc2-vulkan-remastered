@@ -837,6 +837,7 @@ TEST_CASE("clip grounding: a planted foot stays where it touched down through th
     // planted foot in the world, at the ticks or at any draw between two of them.
     const float turns[] = {0, 0, 24, 21, 0, 0, -24, -24, -24, -18, 0, 5.5f, 0, 0, 24, 0, -7, 0, 0, 0};
     for (const float speed : {0.6f, 1.0f, 1.7f}) {
+        INFO("speed ", speed);
         std::array<mc2ground::FootAnchor, 2> feet{};
         Body body;
         std::array<glm::vec3, 2> landed{};
@@ -871,7 +872,8 @@ TEST_CASE("clip grounding: a planted foot stays where it touched down through th
                 }
             }
         }
-        CHECK(held > 40);
+        // Slow, a stance spans enough of the corners' turn that the foot steps rather than twist past kStepYaw.
+        CHECK(held > 24);
     }
 }
 
@@ -1301,41 +1303,7 @@ bool load(const std::filesystem::path& glb, Pack& pack) {
         }
         if (leg.sole.empty()) return false;
     }
-    const int feet[2] = {e.grounding.legs[0].foot, e.grounding.legs[1].foot};
-    for (unsigned a = 0; a < scene->mNumAnimations; ++a) {
-        const std::string clip = scene->mAnimations[a]->mName.C_Str();
-        if (!clip.starts_with("atlas_moveCoreWalk") && !clip.starts_with("atlas_moveCoreRun") &&
-            !clip.starts_with("atlas_moveCoreSprint")) continue;
-        const auto duration = clipDurationSec(scene, clip);
-        if (!duration || !(*duration > 0)) continue;
-        const int frames = std::max(1, static_cast<int>(std::ceil(*duration * 30.0f)));
-        std::vector<std::array<glm::vec3, 2>> track(frames + 1);
-        std::vector<mc2skel::GpuBone> bones;
-        for (int f = 0; f <= frames; ++f) {
-            if (!mc2skel::EvaluateClipGpuBones(*e.plan, clip, f * *duration * 30.0f / frames, bones)) { track.clear(); break; }
-            for (int k = 0; k < 2; ++k) track[f][k] = glm::vec3(bones[feet[k]].m[3], bones[feet[k]].m[7], bones[feet[k]].m[11]);
-        }
-        if (track.empty()) continue;
-        auto curve = mc2clip::footTravelCurve(track, *duration, clip == "atlas_moveCoreWalkBwd");
-        if (curve.valid()) e.distanceCurves[clip] = std::move(curve);
-    }
-    std::vector<std::pair<std::string, std::vector<std::vector<glm::mat4>>>> clipPoses;
-    for (auto& [clip, curve] : e.distanceCurves) {
-        e.clipHold[clip] = curve.holdFraction();
-        std::vector<std::vector<glm::mat4>> poses;
-        for (size_t f = 0; f < curve.distance.size(); ++f) {
-            std::vector<mc2skel::GpuBone> bones;
-            mc2skel::EvaluateClipGpuBones(*e.plan, clip, static_cast<float>(f) * curve.duration * 30 / static_cast<float>(curve.distance.size() - 1), bones);
-            std::vector<glm::mat4> pose;
-            for (const auto& bone : bones) pose.push_back(boneMatrix(bone));
-            poses.push_back(std::move(pose));
-        }
-        mc2ground::learnHinges(e.grounding, poses);
-        clipPoses.emplace_back(clip, std::move(poses));
-    }
-    for (const auto& [clip, poses] : clipPoses)
-        e.plants[clip] = mc2ground::buildPlants(e.grounding, poses, e.distanceCurves[clip].distance,
-                                                clip == "atlas_moveCoreWalkBwd", mc2ground::contactCurveAllowed(e.sourcePath, clip));
+    buildImportedPlants(e, e.sourcePath);
     return true;
 }
 float endVel(const Pack& pack, int gesture) {
@@ -1348,6 +1316,8 @@ struct Leg { int ticks, gesture; float speedFactor, heading; };
 struct Drift {
     float peak = 0, sum = 0, miss = 0;   // worst stance drift, sum of per-stance worst (world units); worst lock miss (clip units)
     int stances = 0, frames = 0, unlocked = 0;   // unlocked: draws of a gait clip with no plant track
+    int steps = 0;      // forced steps (a held foot left its reach or turned too far)
+    float skid = 0;     // worst ground travel of a forced step: foot moving between draws no higher than 1 cm over the ground
     std::string clips;
 };
 constexpr float kSimWorldUnitsPerMetre = 5.01f;   // terrain.cpp worldUnitsPerMeter: EndVel metres/s to sim world units/s
@@ -1364,6 +1334,11 @@ Drift drive(const Pack& pack, const std::vector<Leg>& legs, int warmup, std::FIL
     std::array<float, 2> drawnPhase{};
     std::string drawnClip;
     std::array<float, 2> stance{};
+    std::array<bool, 2> air{};
+    std::array<float, 2> plantHeight{1e30f, 1e30f}, liftHeight{}, lastHeight{};
+    // Each draw of a step: the higher of its and the last draw's ankle, and its ground travel (a move on the ground starts
+    // and ends there; one between draws that land on either side of a lift is the swing).
+    std::array<std::vector<std::pair<float, float>>, 2> stepMoves;
     int tick = 0;
     for (const Leg& leg : legs)
         for (int t = 0; t < leg.ticks; ++t, ++tick) {
@@ -1405,16 +1380,37 @@ Drift drive(const Pack& pack, const std::vector<Leg>& legs, int warmup, std::FIL
                     const auto& m = bones[e.grounding.legs[side].foot].m;
                     glm::vec3 world = drawnBody + yawed(glm::vec3(m[3], m[7], m[11]) * e.scale, drawnHeading);
                     world.y = 0;
-                    bool down = false, lifted = false;
+                    bool down = false, lifted = false, stepping = false;
                     const float phase = draw.clipTimeSec / draw.durationSec;
                     if (lock) {
                         const auto& plants = std::get<1>(*track);
-                        down = plants.stanceAt(phase, side);
+                        // A forced step lifts the foot out of the clip's stance: it may move only while it is in the air.
+                        stepping = mc2ground::steppingAt(draw.anchors[side], phase);
+                        down = plants.stanceAt(phase, side) && !stepping;
                         // A swing of a frame or two can fall between two draws: the clip lifted the foot, a new stance.
                         lifted = planted[side] && drawnClip == draw.activeClip &&
                                  mc2ground::stanceBoundary(plants, drawnPhase[side], phase, side, false) >= 0.0f;
                     }
                     drawnPhase[side] = phase;
+                    const float height = m[7] * e.scale;
+                    if (stepping) {
+                        if (!air[side]) { ++out.steps; stepMoves[side].clear(); liftHeight[side] = lastHeight[side]; }
+                        if (plantHeight[side] < 1e29f)
+                            stepMoves[side].push_back({std::max(height, lastHeight[side]), glm::length(world - previous[side])});
+                    } else {
+                        if (air[side]) {
+                            // The ground under a step is the lowest of any stance's ankle (a rolling foot raises the ankle
+                            // late), where it lifted and where it ended.
+                            const float ground = std::min({plantHeight[side], liftHeight[side], height});
+                            float slid = 0;
+                            for (const auto& [h, move] : stepMoves[side])
+                                if (h - ground < 0.01f * mc2mechscale::worldUnitsPerMetre) slid += move;
+                            out.skid = std::max(out.skid, slid);
+                        }
+                        if (down) plantHeight[side] = std::min(plantHeight[side], height);
+                    }
+                    air[side] = stepping;
+                    lastHeight[side] = height;
                     if (down && planted[side] && !lifted) {
                         stance[side] = std::max(stance[side], glm::length(world - touchdown[side]));
                         out.miss = std::max(out.miss, draw.anchorMiss[side]);
@@ -1425,8 +1421,13 @@ Drift drive(const Pack& pack, const std::vector<Leg>& legs, int warmup, std::FIL
                         }
                         touchdown[side] = world; stance[side] = 0;
                     }
-                    if (trace) std::fprintf(trace, "%d %.2f %d %s %.4f %d %.3f %.3f %.3f %.3f\n", tick, alpha, side, draw.activeClip.c_str(),
-                        phase, int(down), world.x, world.z, heading, draw.anchorMiss[side]);
+                    if (trace) {
+                        const auto& a = draw.anchors[side];
+                        std::fprintf(trace, "%d %.2f %d %s %.4f %d %.3f %.3f %.3f %.3f %d %.3f ev=%d@%.4f/%.2f off=%.4f held=%d prev=%.4f lift=%.4f+%.4f step=%d\n",
+                            tick, alpha, side, draw.activeClip.c_str(), phase, int(down), world.x, world.z, heading, draw.anchorMiss[side] * e.scale,
+                            int(stepping), height, int(a.event), a.eventPhase, a.eventAlpha, a.offPhase, int(a.held), a.previousPhase,
+                            a.liftPhase, a.liftSpan, int(a.stepping));
+                    }
                     previous[side] = world; planted[side] = down;
                     if (side == 1) drawnClip = draw.activeClip;
                 }
@@ -1456,10 +1457,11 @@ TEST_CASE("imported walk: planted feet stay put through the game's speeds and he
             Pack pack;
             if (!load(glb, pack)) continue;
             ++packs;
-            // Straight at speeds inside the gait's band (bounded: 2 cm), then reported only: a grid path with 45 and 90
-            // degree corners, where the sim pivots the legs 24 degrees a tick and a held foot can leave its leg's reach,
-            // and a walk-run switch, whose clip changes can land a foot on a stride the new clip does not reach.
-            struct Scenario { const char* name; std::vector<Leg> legs; bool bounded; };
+            // Straight at speeds inside the gait's band, where a held foot never needs to step; a grid path with 45 and
+            // 90 degree corners, where the sim pivots the legs 24 degrees a tick and a held foot steps when it would
+            // leave its leg's reach or turn too far; and a walk-run switch, whose clip changes and fades move the reach.
+            // All: planted feet within 2 cm, and a forced step moves the foot only while it is lifted.
+            struct Scenario { const char* name; std::vector<Leg> legs; bool straight; };
             std::vector<Scenario> scenarios;
             for (int gesture : {kGestureWalk, kGestureRun})
                 for (float k : {0.6f, 0.8f, 1.0f})
@@ -1478,16 +1480,17 @@ TEST_CASE("imported walk: planted feet stay put through the game's speeds and he
                     trace = std::fopen((std::string(dump) + "/" + pack.stem + "_" + scenario.name + ".txt").c_str(), "w");
                 const Drift d = drive(pack, scenario.legs, 60, trace);
                 if (trace) std::fclose(trace);
-                std::printf("IMPWALK %s %s %s clips=%s stances=%d frames=%d max_cm=%.2f mean_cm=%.2f miss_cm=%.1f\n", pack.family.c_str(),
-                    pack.stem.c_str(), scenario.name, d.clips.c_str(), d.stances, d.frames, d.peak * cm,
-                    d.stances ? d.sum / d.stances * cm : 0.0f, d.miss * pack.e.scale * cm);
-                if (!scenario.bounded) continue;
+                std::printf("IMPWALK %s %s %s clips=%s stances=%d frames=%d max_cm=%.2f mean_cm=%.2f miss_cm=%.1f steps=%d skid_cm=%.2f\n",
+                    pack.family.c_str(), pack.stem.c_str(), scenario.name, d.clips.c_str(), d.stances, d.frames, d.peak * cm,
+                    d.stances ? d.sum / d.stances * cm : 0.0f, d.miss * pack.e.scale * cm, d.steps, d.skid * cm);
                 worst = std::max(worst, d.peak * cm);
                 ++rows;
                 INFO(pack.family, " ", pack.stem, " ", scenario.name);
                 if (d.unlocked) ++unlocked;
                 CHECK(d.unlocked == 0);   // every gait clip is held: one without a plant track would slide unmeasured
                 CHECK(d.peak * cm <= 2.0f);
+                CHECK(d.skid * cm <= 2.0f);
+                if (scenario.straight) CHECK(d.steps == 0);
             }
         }
     }
