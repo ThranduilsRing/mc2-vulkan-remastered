@@ -2400,7 +2400,7 @@ static int run_props(int w, int h, ColorPropIsland* supplied = nullptr,
         views[mc2::prop_buckets::kMaxBuckets + b] = cp_alpha_on_view(s, b);
     }
     if (s->descriptorsDirty[par] || s->boundTextures[par]!=views) {
-        write_descriptors(s,static_cast<int>(par)); s->boundTextures[par]=views;
+        mc2_hitch2::Scope wdScope("props.writeDesc"); write_descriptors(s,static_cast<int>(par)); s->boundTextures[par]=views;
     }
     void* hzbMask = nullptr;
     uint64_t hzbMaskGeneration = 0;
