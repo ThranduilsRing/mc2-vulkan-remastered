@@ -1514,7 +1514,7 @@ void MissionInterfaceManager::syncWasdLayout()
 	long keys[MAX_COMMAND];
 	for ( int i = 0; i < MAX_COMMAND; i++ )
 		keys[i] = commands[i].key;
-	mc2::wasdkeys::sync( keys, wasdMoved, MAX_COMMAND, mc2::options::current().wasdLayout );
+	mc2::wasdkeys::sync( std::span<long>( keys ), std::span<bool>( wasdMoved ), mc2::options::current().wasdLayout );
 	for ( int i = 0; i < MAX_COMMAND; i++ )
 		commands[i].key = keys[i];
 }
@@ -1535,7 +1535,7 @@ int MissionInterfaceManager::wasdPan()
 	for ( size_t k = 0; k < mc2::wasdkeys::kPanAliasCount; k++ )
 	{
 		const auto& a = mc2::wasdkeys::kPanAliases[k];
-		const bool held = mc2::wasdkeys::panAliasActive( keys, MAX_COMMAND, a ) && userInput->getKeyDown( gosEnum_KeyIndex(a.key) );
+		const bool held = mc2::wasdkeys::panAliasActive( std::span<const long>( keys ), a ) && userInput->getKeyDown( gosEnum_KeyIndex(a.key) );
 		if ( held && commands[a.cmd].function && (this->*commands[a.cmd].function)() )
 			acted = 1;
 		if ( held != wasHeld[k] )	// proof trace: where the camera is when a pan key goes down / up

@@ -6,6 +6,7 @@
 #pragma once
 
 #include <cstddef>
+#include <span>
 
 namespace mc2::wasdkeys {
 
@@ -29,18 +30,19 @@ inline constexpr PanAlias kPanAliases[] = {
 inline constexpr std::size_t kPanAliasCount = sizeof(kPanAliases) / sizeof(kPanAliases[0]);
 
 // True when any command is bound to exactly this key (modifiers included).
-inline bool keyTaken(const long* keys, int n, long key) {
-	for (int i = 0; i < n; ++i) if (keys[i] == key) return true;
+inline bool keyTaken(std::span<const long> keys, long key) {
+	for (long k : keys) if (k == key) return true;
 	return false;
 }
 
 // Moves the stock WASD commands (layout on) or puts back only the ones this layout moved (layout off). `moved` remembers what
 // the layout moved, so a binding the user chose to be Z/X/R/K themselves is never rewritten.
-inline void sync(long* keys, bool* moved, int n, bool on) {
+inline void sync(std::span<long> keys, std::span<bool> moved, bool on) {
+	const int n = static_cast<int>(keys.size());
 	for (const Remap& r : kRemaps) {
 		if (r.cmd >= n) continue;
 		if (on) {
-			if (keys[r.cmd] == r.stock && !keyTaken(keys, n, r.wasd)) { keys[r.cmd] = r.wasd; moved[r.cmd] = true; }
+			if (keys[r.cmd] == r.stock && !keyTaken(keys, r.wasd)) { keys[r.cmd] = r.wasd; moved[r.cmd] = true; }
 		} else if (moved[r.cmd]) {
 			if (keys[r.cmd] == r.wasd) keys[r.cmd] = r.stock;
 			moved[r.cmd] = false;
@@ -55,6 +57,6 @@ inline long persistedKey(long key, bool moved, int cmd) {
 }
 
 // A bare WASD letter pans only while no command (stock or user-bound) owns that exact key.
-inline bool panAliasActive(const long* keys, int n, const PanAlias& a) { return !keyTaken(keys, n, a.key); }
+inline bool panAliasActive(std::span<const long> keys, const PanAlias& a) { return !keyTaken(keys, a.key); }
 
 }  // namespace mc2::wasdkeys

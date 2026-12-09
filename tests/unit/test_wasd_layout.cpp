@@ -80,7 +80,7 @@ std::vector<long> layout(std::vector<long> keys, std::vector<char>& moved, bool 
 	std::vector<char> m(moved);
 	bool flags[256] = {};
 	for (size_t i = 0; i < m.size(); ++i) flags[i] = m[i] != 0;
-	mc2::wasdkeys::sync(keys.data(), flags, static_cast<int>(keys.size()), on);
+	mc2::wasdkeys::sync(keys, flags, on);
 	for (size_t i = 0; i < m.size(); ++i) moved[i] = flags[i];
 	return keys;
 }
@@ -113,9 +113,9 @@ TEST_CASE("wasd layout on: no duplicate bindings, every command still bound, WAS
 	for (size_t i = 0; i < on.size(); ++i) if (on[i] != t.keys[i]) ++changed;
 	CHECK(changed == 4);
 	for (const auto& r : mc2::wasdkeys::kRemaps) { CHECK(on[r.cmd] == r.wasd); CHECK(!contains(t.keys, r.wasd)); }
-	for (const auto& a : mc2::wasdkeys::kPanAliases) CHECK(mc2::wasdkeys::panAliasActive(on.data(), static_cast<int>(on.size()), a));
+	for (const auto& a : mc2::wasdkeys::kPanAliases) CHECK(mc2::wasdkeys::panAliasActive(on, a));
 	// Stock: the letters belong to commands, so a pan alias would be inactive without the move.
-	for (const auto& a : mc2::wasdkeys::kPanAliases) CHECK_FALSE(mc2::wasdkeys::panAliasActive(t.keys.data(), static_cast<int>(t.keys.size()), a));
+	for (const auto& a : mc2::wasdkeys::kPanAliases) CHECK_FALSE(mc2::wasdkeys::panAliasActive(t.keys, a));
 }
 
 TEST_CASE("wasd layout off is the byte-identical stock table, also after being on") {
@@ -141,7 +141,7 @@ TEST_CASE("wasd layout: explicit user bindings win") {
 		std::vector<char> moved(keys.size(), 0);
 		auto on = layout(keys, moved, true);
 		CHECK(on[kShortAttack] == 'S');
-		CHECK_FALSE(panAliasActive(on.data(), static_cast<int>(on.size()), kPanAliases[2]));
+		CHECK_FALSE(panAliasActive(on, kPanAliases[2]));
 		CHECK(dupCount(on) == dupCount(t.keys));
 	}
 	{   // a user who bound short attack to Z themselves keeps it when the layout is turned off
