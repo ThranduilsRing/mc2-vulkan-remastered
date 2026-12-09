@@ -40,6 +40,7 @@ def main():
     if a.screen == "mission":
         declared = {"MC2_BOOT_LOAD_SAVE": str(save), "MC2_SAVE_DIR": str(savedir) + "/", "MC2_SOAK_AUTOWIN": "1"}
     # MC2_* behaviour knobs are scrubbed unless declared (mc2_env_pin): the save hooks must be declared to reach the engine
+    declared["MC2_DEV"] = "1"   # without it the engine ignores every MC2_* test hook (ENV_POLICY), as a player build does
     env, _ = ss.build_env(shot, tga, declared=declared)
     for k in ("MC2_BOOT_TO_BAY", "MC2_BOOT_TO_MISSION"):   # the save names the mission; a boot-to-mission would replace the loaded campaign
         env.pop(k, None)
