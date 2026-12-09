@@ -11,6 +11,7 @@
 #include "mc2str.h"
 #include "objective_text.h"
 #include "purchase_catalog.h"
+#include "inventory_restore.h"
 #include "economy_rules.h"
 #include "gvehicl.h"
 #include "objmgr.h"
@@ -340,6 +341,8 @@ std::expected<void, long> LogisticsData::load( FitIniFile& file )
 
 	mc2::rules::publish(mc2::rules::readFit(file, mc2::rules::legacyCampaignMods));
 	resetCampaignRoster();
+	restoreReport = {};
+	loadNotice.clear();
 	resourcePoints = 0;
 	for (auto& variant : savedVariants)
 		variants.push_back(std::move(variant));
@@ -392,17 +395,28 @@ std::expected<void, long> LogisticsData::load( FitIniFile& file )
 		}
 	}
 
-	// load inventory
+	// load inventory: a mech that cannot come back as saved is reported, never dropped silently
 	int count = 0;
 	for (int i = 0; i < inventoryCount; i++ )
 	{
 		mc2::fmt::to_buf(tmp, "Inventory{:d}", mc2::fmt::as_i32(i)) ;
 		if ( NO_ERR != file.seekBlock( tmp ) )
 		{
-			gosASSERT( 0 );
+			restoreReport.dropped.push_back( tmp );
+			MC2_LOG(Core, Error, "logistics: saved inventory block {} is missing; that mech cannot be restored", tmp);
+			continue;
 		}
 
-		loadMech( file, count );
+		(void)loadMech( file, count );   // the outcome is recorded in restoreReport
+	}
+	restoreReport.inventoryEntries = inventoryCount;
+	restoreReport.loaded = static_cast<long>( std::ssize( inventory ) );
+	if ( mc2::inventory_restore::needsNotice( restoreReport ) )
+	{
+		loadNotice = mc2::inventory_restore::noticeText( restoreReport );
+		MC2_LOG(Core, restoreReport.loaded == 0 ? mc2::log::Level::Error : mc2::log::Level::Warn,
+			"logistics: save restored with changes: entries={} loaded={} stock_fallback={} dropped={}",
+			inventoryCount, restoreReport.loaded, std::ssize( restoreReport.replaced ), std::ssize( restoreReport.dropped ));
 	}
 
 	vehicleStock.held.clear();
@@ -610,29 +624,38 @@ std::expected<void, long> LogisticsData::readSavedVariant(
 
 std::expected<void, long> LogisticsData::loadMech( FitIniFile& file, int& count )
 {
-	auto mIter = mc2purchase::loadInventoryVariant(file, variants, mc2purchase::chassisSource);
-	if ( mIter == variants.end() )
+	namespace ir = mc2::inventory_restore;
+	ir::Saved saved;
+	saved.variant = objective_text::readPlain( file, "Variant" ).value_or( std::string() );
+	saved.chassis = objective_text::readPlain( file, "Chassis" ).value_or( std::string() );
+	saved.pack = objective_text::readPlain( file, "PurchasePack" );
+	bool designerFlag = false;
+	if ( file.readIdBoolean( "Designer", designerFlag ) == NO_ERR )
+		saved.designer = designerFlag;
+	std::vector<ir::Candidate> candidates;
+	candidates.reserve( variants.size() );
+	for ( const auto& v : variants )
+		candidates.push_back( { mc2purchase::chassisSource( v->getFileName() ), v->getFileName(), v->getName(), v->isDesignerMech() } );
+	const ir::Decision decision = ir::decide( saved, candidates );
+	auto mIter = variants.end();
+	const std::string label = saved.variant + " (" + ( saved.chassis.empty() ? std::string( "unknown chassis" ) : ir::chassisStem( saved.chassis ) ) + ")";
+	if ( decision.kind != ir::Match::Dropped )
+		mIter = std::next( variants.begin(), static_cast<std::ptrdiff_t>( decision.index ) );
+	if ( decision.kind == ir::Match::StockFallback )
 	{
-		// The saved variant no longer exists (a pack recipe dropped it). The mech is kept on its chassis' first designer variant
-		// and the change is reported, instead of the mech silently vanishing from the inventory.
-		const std::string saved = objective_text::readPlain( file, "Variant" ).value_or( std::string() );
-		const auto chassisKey = objective_text::readPlain( file, "Chassis" );
-		const auto pack = objective_text::readPlain( file, "PurchasePack" );
-		if ( chassisKey )
-			for ( auto it = variants.begin(); it != variants.end(); ++it )
-				if ( (*it)->isDesignerMech() && mc2purchase::identityMatches( mc2purchase::chassisSource( (*it)->getFileName() ), (*it)->getFileName(), pack, *chassisKey ) )
-				{
-					mIter = it;
-					break;
-				}
-		if ( mIter != variants.end() )
-		{
-			LayoutNote note;
-			note.name = saved;
-			note.replacedWith = (*mIter)->getName();
-			mc2::fmt::print_err( "[LOADOUT_MIGRATE] variant-replaced saved=\"{}\" now=\"{}\"\n", note.name, note.replacedWith );
-			layoutNotes.push_back( std::move( note ) );
-		}
+		// The saved loadout no longer exists (a pack recipe dropped it, or its mod is not installed): the mech keeps its chassis on the stock loadout.
+		LayoutNote note;
+		note.name = saved.variant;
+		note.replacedWith = (*mIter)->getName();
+		mc2::fmt::print_err( "[LOADOUT_MIGRATE] variant-replaced saved=\"{}\" now=\"{}\"\n", note.name, note.replacedWith );
+		MC2_LOG(Core, Warn, "logistics: saved variant '{}' not found; mech kept on the stock loadout '{}'", saved.variant, note.replacedWith);
+		layoutNotes.push_back( std::move( note ) );
+		restoreReport.replaced.push_back( label );
+	}
+	else if ( decision.kind == ir::Match::Dropped )
+	{
+		MC2_LOG(Core, Error, "logistics: saved mech '{}' matches no chassis in the catalog and cannot be restored", label);
+		restoreReport.dropped.push_back( label );
 	}
 	if ( mIter != variants.end() )
 	{

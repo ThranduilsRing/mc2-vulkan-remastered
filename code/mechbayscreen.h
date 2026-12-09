@@ -72,6 +72,7 @@ private:
 	bool				styleReloadPending = false;
 	std::string			fitPath;
 	void				reloadStyle();
+	bool				noticeOpen = false;	// the load notice (mechs restored with changes) is up over the bay
 	bool				rulesOpen = false;	// the Game Rules dialog is up over the bay (rules stay editable between missions)
 	long				forceGroupCount;
 

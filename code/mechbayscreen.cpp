@@ -229,6 +229,18 @@ void MechBayScreen::begin()
 
 	pDragMech = nullptr;
 
+	// A saved game that came back with changes (stock loadouts, mechs that could not be restored) says so here, the first screen after the load.
+	const std::string loadNotice = LogisticsData::instance->takeLoadNotice();
+	if ( !loadNotice.empty() && mc2::gate::get<"MC2_SOAK_AUTOWIN">() )   // the soak walk must not be blocked by a modal
+		mc2::fmt::print_err( "[LOADOUT_MIGRATE] load-notice-skipped-soak {}\n", loadNotice );
+	else if ( !loadNotice.empty() )
+	{
+		LogisticsOneButtonDialog::instance()->setText( loadNotice.c_str() );
+		LogisticsOneButtonDialog::instance()->begin();
+		noticeOpen = true;
+		mc2::fmt::print_err( "[LOADOUT_MIGRATE] load-notice-shown {}\n", loadNotice );
+	}
+
 	mechListBox.removeAllItems( true );
 	reinitMechs();	
 
@@ -411,4 +423,6 @@ void MechBayScreen::render(int xOffset, int yOffset)
 		dragIcon.render();
 
 
+	if ( noticeOpen )
+		LogisticsOneButtonDialog::instance()->render();
 }
