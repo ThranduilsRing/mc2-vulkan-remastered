@@ -331,9 +331,6 @@ struct FootAnchor {
 };
 // Turn of the body over a planted foot (degrees) past which the foot steps rather than twist further on the ground.
 inline constexpr float kStepYaw = 30.0f;
-// Turn of the body in ONE tick (degrees) past which every planted foot steps: a heading snap carries a held foot about
-// the body in a single frame, past what the leg reaches, and the solve would drag the foot there instead of planting it.
-inline constexpr float kStepSnapTurn = 6.0f;
 // A forced step takes this share of the foot's own swing in the clip, and no more than kStepLongest of a cycle (a run's
 // swing can fill most of its cycle).
 inline constexpr float kStepShare = 0.5f;
@@ -684,15 +681,14 @@ inline void advanceAnchors(std::array<FootAnchor, 2>& feet, const PlantTrack& tr
             return false;
         };
         bool forced = false;
-        const bool snap = std::abs(step.turn) > kStepSnapTurn;
         if (a.held) {
-            forced = snap || std::abs(a.yaw) > kStepYaw ||
+            forced = std::abs(a.yaw) > kStepYaw ||
                      (sameClip ? outside(a.previous, 0.0f, from, phase) || ahead(a.previous, 0.0f)
                                : track.outsideReach(a.target, phase, side) > 0.0f);
         } else if (locked && sameClip && a.event == FootAnchor::Event::Lifted) {
             forced = outside(a.previous, 0.0f, from, a.eventPhase);
         } else if (locked && sameClip && a.event == FootAnchor::Event::Landed) {
-            forced = snap || outside(a.landed, a.eventAlpha, a.eventPhase, a.offPhase >= 0.0f ? a.offPhase : phase) ||
+            forced = outside(a.landed, a.eventAlpha, a.eventPhase, a.offPhase >= 0.0f ? a.offPhase : phase) ||
                      (a.offPhase < 0.0f && ahead(a.landed, a.eventAlpha));
         }
         if (forced) {
