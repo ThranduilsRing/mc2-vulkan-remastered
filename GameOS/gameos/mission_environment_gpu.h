@@ -16,6 +16,14 @@ void fillGpu(const RenderCore::MissionEnvironment& env, float sceneLightScale, E
 // Visible HDRI radiance follows the same evaluated SH L0, without scene exposure.
 std::array<float,3> skyRadianceScale(const RenderCore::MissionEnvironment& env);
 
+// Exposure of a night sky's HDRI as authored: the visible backdrop is a picture of the night sky and stays readable
+// while the ambient that lights the scene stays dim.
+constexpr float kNightSkyExposure = 1.0f;
+
+// What the sky backdrop is drawn with. Day and dusk follow skyRadianceScale; night blends to kNightSkyExposure
+// (the night factor weights the blend) so the stars and moon are visible. Scene lighting keeps the SH and never reads this.
+std::array<float,3> skyDisplayScale(const RenderCore::MissionEnvironment& env);
+
 // The L0 chroma multiplier fillGpu applies for an ambient colour (exposed for the doctest).
 void missionL0Chroma(const std::array<float,3>& ambient, float out[3]);
 

@@ -82,4 +82,11 @@ std::array<float,3> skyRadianceScale(const RenderCore::MissionEnvironment& env) 
     return scale;
 }
 
+std::array<float,3> skyDisplayScale(const RenderCore::MissionEnvironment& env) {
+    std::array<float,3> scale = skyRadianceScale(env);
+    const float night = env.lighting.night ? 1.0f : std::clamp(env.lighting.nightFactor, 0.0f, 1.0f);
+    for (float& v : scale) v = v * (1.0f - night) + kNightSkyExposure * night;
+    return scale;
+}
+
 }
