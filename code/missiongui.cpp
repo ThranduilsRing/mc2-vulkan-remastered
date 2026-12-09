@@ -1,4 +1,5 @@
 #include "pilot_drive.h"
+#include "sim_overlap.h"
 #include "render_view.h"
 #include "hover_name.h"
 //--------------------------------------------------------------------------------------
@@ -553,6 +554,7 @@ void MissionInterfaceManager::drawVTOL (void)
 //--------------------------------------------------------------------------------------
 void MissionInterfaceManager::render (void)
 {
+	mc2::overlap::assertSimQuiescent("draw:MissionInterfaceManager::render");   // [SIM-OFFPATH-2 audit] live read inside draw_screen
 	mc2::pilot::drawHud(&controlGui.tacMap);
 	if (drawGUIOn)
 	{

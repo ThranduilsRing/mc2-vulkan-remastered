@@ -3,9 +3,9 @@
 # Where each gate is read, what the smoke runner forwards and what tier1_env_vars.md says are not here: ask
 # tools/repo_intel (env_var, gate_status), which scan the sources.
 generator_version: "3.0.0"
-gate_count: 417
+gate_count: 418
 registry_entry_count: 120
-verified_count: 404
+verified_count: 405
 flags:
   - name: MC2_ABL_ARG_GUARD
     kind: Bool
@@ -2133,6 +2133,14 @@ flags:
     rule: Std
     owner: code
     doc: "Proof tool: screenshot a front-end screen (<id>[@N]: campaign_missions, logistics, mechbay, ...) after N settled frames, then exit."
+    smoke_passthrough: true
+    verified: true
+  - name: MC2_SIM_EARLY_KICK
+    kind: Bool
+    default: false
+    rule: Std
+    owner: code
+    doc: "SIM-OFFPATH-2: start the banked sim tick before DrawScreen so it overlaps draw recording (needs MC2_SIM_OVERLAP); off = tick starts after recording."
     smoke_passthrough: true
     verified: true
   - name: MC2_SIM_FAULT_INJECT

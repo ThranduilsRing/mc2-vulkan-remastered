@@ -1,4 +1,5 @@
 #include "Platform/NativeFile.hpp"
+#include "sim_overlap.h"
 #include "../GameOS/gameos/hitch_stats.h"
 #include "../GameOS/gameos/tune_mode_state.h"
 #include "footprints.h"
@@ -702,6 +703,7 @@ void GameCamera::renderFadeQuad() {
 // are member helpers declared in gamecam.h, run in the original order.
 void GameCamera::render (void)
 {
+	mc2::overlap::assertSimQuiescent("draw:GameCamera::render");   // [SIM-OFFPATH-2 audit] live read inside draw_screen
 	//------------------------------------------------------
 	// At present, these actually draw.  Later they will 
 	// add elements to the draw list and sort and draw.

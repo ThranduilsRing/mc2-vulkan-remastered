@@ -335,7 +335,7 @@ void Mission::updateFrontEnd() {
 
 // The path manager serves queued path requests: sim, once per tick.
 void Mission::updatePathManager() {
-	{ ZoneScopedN("GameLogic.PathManager"); MisScope _ms(MS_PATHMGR); PathManager->update(); }
+	{ ZoneScopedN("GameLogic.PathManager"); MisScope _ms(MS_PATHMGR); mc2::diagnostic::SimPhaseSpan _ph(mc2::diagnostic::SimPhase::PathMgr); PathManager->update(); }
 }
 
 // Presentation consumes the last completed tick's snapshots, including during pause.
@@ -394,7 +394,7 @@ void Mission::advanceCombatClock(float seconds)
 // Begin the GPU cull frame and update the objects, or only their appearances while frozen.
 void Mission::updateObjectManager() {
 	if (mc2SimTickFrozen(missionInterface) && !MPlayer) return;
-	{ ZoneScopedN("GameLogic.Mission.TickPrep");
+	{ ZoneScopedN("GameLogic.Mission.TickPrep"); mc2::diagnostic::SimPhaseSpan _ph(mc2::diagnostic::SimPhase::TickPrep);
 	ObjectManager->snapshotMoverPoses();
 	updateMissionTest(false);
 	beginOrderSimulationTick();
@@ -436,12 +436,12 @@ void Mission::updateDisplacementDamp() {
 
 // Update sensors and collisions.
 void Mission::updateSimSystems() {
-	{ ZoneScopedN("GameLogic.Mission.VTol"); MisScope _ms(MS_VTOL); missionInterface->updateVTol(); }
+	{ ZoneScopedN("GameLogic.Mission.VTol"); MisScope _ms(MS_VTOL); mc2::diagnostic::SimPhaseSpan _ph(mc2::diagnostic::SimPhase::Vtol); missionInterface->updateVTol(); }
 	if (useSensors && ( !mc2SimTickFrozen(missionInterface) || MPlayer ) )
-		{ ZoneScopedN("GameLogic.Mission.Sensors"); SensorManager->update(); }
+		{ ZoneScopedN("GameLogic.Mission.Sensors"); mc2::diagnostic::SimPhaseSpan _ph(mc2::diagnostic::SimPhase::Sensors); SensorManager->update(); }
 
 	if (useCollisions && ( !mc2SimTickFrozen(missionInterface) || MPlayer ) )
-		{ ZoneScopedN("GameLogic.Mission.Collisions"); ObjectManager->updateCollisions(); }
+		{ ZoneScopedN("GameLogic.Mission.Collisions"); mc2::diagnostic::SimPhaseSpan _ph(mc2::diagnostic::SimPhase::Collisions); ObjectManager->updateCollisions(); }
 }
 
 // Flush the ABL trace and emit the mover bridge, the identity hash and the coherence audit.
@@ -1183,8 +1183,9 @@ bool Mission::updatePass(bool tickMode, bool runFrame, bool runSim, bool advance
 		MCTimeAnimationCalc = 0;
 #endif
 		simLength();
+		mc2::diagnostic::g_simPhasesOn = s_misSplit;
 		if (timerManager)
-			timerManager->update();
+		{ mc2::diagnostic::SimPhaseSpan _ph(mc2::diagnostic::SimPhase::Timers); timerManager->update(); }
 	}
 
 	if (runFrame)
@@ -1230,7 +1231,7 @@ bool Mission::updatePass(bool tickMode, bool runFrame, bool runSim, bool advance
 			{
 				mc2_abl_trace::FireScope ablFire("mission", -1);
 				long ablStmts;
-				{ ZoneScopedN("GameLogic.AI.BrainExecute"); ablStmts = missionBrain->execute(); }
+				{ ZoneScopedN("GameLogic.AI.BrainExecute"); mc2::diagnostic::SimPhaseSpan _ph(mc2::diagnostic::SimPhase::MissionBrain); ablStmts = missionBrain->execute(); }
 				ablFire.record(ablStmts, NumStateTransitions);
 				long missionResult = missionBrain->getInteger();
 				if (missionResult == 9999)
@@ -1256,7 +1257,7 @@ bool Mission::updatePass(bool tickMode, bool runFrame, bool runSim, bool advance
 			}
 		}
 
-		{ ZoneScopedN("GameLogic.Mission.RenderSnapshots"); ObjectManager->extractRenderSnapshots(); }
+		{ ZoneScopedN("GameLogic.Mission.RenderSnapshots"); mc2::diagnostic::SimPhaseSpan _ph(mc2::diagnostic::SimPhase::RenderSnapshots); ObjectManager->extractRenderSnapshots(); }
 		updateTraceHooks();
 		updateTermination();
 	}
@@ -1277,6 +1278,7 @@ bool Mission::updatePass(bool tickMode, bool runFrame, bool runSim, bool advance
 	orderTickCompletion.reset();
 	if (runSim) updateMissionTest(true);
 	frameLen();
+	if (runSim) mc2::diagnostic::simPhaseTickEnd();
 
 #ifdef LAB_ONLY
 	MCTimeMissionTotal 		= MCTimeTerrainUpdate +

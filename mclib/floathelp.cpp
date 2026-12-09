@@ -11,6 +11,7 @@
 // Include Files
 #ifndef FLOATHELP_H
 #include"floathelp.h"
+#include "sim_overlap.h"
 #endif
 
 #ifndef HEAP_H
@@ -69,6 +70,8 @@ void FloatHelp::resetAll (void)
 //-----------------------------------------------------------------------------------------
 void FloatHelp::renderAll (void)
 {
+	// Main-owned: every writer (setFloatHelp from the draw, resetAll and the frame-rate text in the frame half) runs on Main,
+	// so the early-kick audit has nothing to flag here.
 	for (long i=0;i<MAX_FLOAT_HELPS;i++)
 		floatHelps[i].render();
 }
