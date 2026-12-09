@@ -8,6 +8,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <mutex>
+#include <new>
 
 #include "diagnostic_trace.h"
 #include <string_view>
@@ -203,7 +204,11 @@ private:
     int n_ = 0;
 };
 // Never destroyed: the present worker can still close a Scope while the process exits, and a destroyed mutex under it is undefined.
-inline ScopeTable& scopes() { static ScopeTable& t = *new ScopeTable; return t; }
+inline ScopeTable& scopes() {
+    alignas(ScopeTable) static unsigned char storage[sizeof(ScopeTable)];
+    static ScopeTable* t = ::new (static_cast<void*>(storage)) ScopeTable;
+    return *t;
+}
 
 struct Scope {
     std::string_view name;
