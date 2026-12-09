@@ -598,7 +598,12 @@ void ShadowBake::retire(uint64_t epoch) {
     const bool completedMask=recordedMask_;
     recordedMask_ = false;
     // Object-only rebuilds share the dirty path's retained window/encoder images.
-    if (completedMask) releaseTransients();
+    // The first (load) mask bake keeps its transients and builds the dirty-path buffers now: the caster events of the first frames
+    // otherwise allocate ~70 MB of images plus the encoder inside frame 3. The idle path releases them kStartHoldFrames after the last use.
+    if (completedMask && (startHold_ || !startHeldOnce_) && ensureTransients() && ensureIncremental()) {
+        startHold_ = startHeldOnce_ = true;
+        lastIncEpoch_ = epoch;
+    } else if (completedMask) releaseTransients();
 }
 
 bool ShadowBake::readHeightGrid() {
@@ -1256,8 +1261,9 @@ bool ShadowBake::updateIncremental(VkCommandBuffer cb, uint64_t epoch, const Sha
             if (eventsSinceDrain_ && diagOn()) diagRequest_ = true;
             eventsSinceDrain_ = false;
         }
-        const uint64_t idleFrames=mc2shadow::shadowQuality().level==0?60:kDirtyIdleFrames;
+        const uint64_t idleFrames=startHold_?kStartHoldFrames:mc2shadow::shadowQuality().level==0?60:kDirtyIdleFrames;
         if (!incActive_ && incParams_ && epoch >= lastIncEpoch_ + idleFrames) {
+            startHold_ = false;
             releaseTransients();
             releaseIncremental();
             mc2::fmt::print_err("[SHADOW_BAKE] dirty path idle {} frames: transients released\n", idleFrames);
