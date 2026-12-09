@@ -696,7 +696,8 @@ uint64_t contentDigest(std::string_view path, bool verify)
 				loadDigestsLocked();
 				const auto it = g_digestMemo.find(fastKey);
 				if (it != g_digestMemo.end()) {
-					const auto& [memoStamp, memoDigest] = it->second;
+					const auto& [memoKey, memoEntry] = *it;
+					const auto& [memoStamp, memoDigest] = memoEntry;
 					if (memoStamp.size == fsize && memoStamp.mtime == static_cast<int64_t>(fmt.time_since_epoch().count())) return memoDigest;
 				}
 			}
