@@ -12,6 +12,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import screen_shot as ss  # noqa: E402
+from smoke_lib import nofocus  # noqa: E402
 
 FIXTURE = HERE.parent / "tests" / "fixtures" / "saves" / "gulag_0_5_1_mc2_10.fit"
 MAGIC = ("magic-ballistic-weapons", "magic-gamesys-tweaks")
@@ -57,7 +58,7 @@ def main():
                 moved.append((q, p))
     try:
         with open(log, "w", encoding="utf-8", errors="replace") as fp:
-            proc = subprocess.Popen([str(exe)], stdout=fp, stderr=subprocess.STDOUT, cwd=str(exe.parent), env=env)
+            proc = nofocus.spawn([str(exe)], stdout=fp, stderr=subprocess.STDOUT, cwd=str(exe.parent), env=env, show_window=False, small_window=False)
             try:
                 proc.wait(timeout=a.timeout)
             except subprocess.TimeoutExpired:

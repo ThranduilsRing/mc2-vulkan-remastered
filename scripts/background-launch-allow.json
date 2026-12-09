@@ -1,6 +1,7 @@
 {
   "_about": "Hand-maintained. check-background-launch.py RULE 14/15 fail on a launcher, injector or blanket kill that is not listed here, and on a listed entry that no longer does it. --write never edits this file.",
   "nofocus_callers": {
+    "scripts/gulag_save_repro.py": "Gulag save repro: launches the engine only through nofocus.spawn, off-screen, with the screen_shot env; own-PID kill on timeout.",
     "scripts/run_frame_sequence.py": "Box/PC frame-sequence capture: launches the engine only through the run_visual_capture env pin and nofocus.spawn, off-screen, in the harness child registry.",
     "scripts/tests/test_vk_device_fault.py": "Runs only a compiled synthetic device-fault fixture through nofocus.run; no engine or GPU is launched.",
     "scripts/run_mp_loopback_proof.py": "Explicitly authorized co-op proof: two nofocus off-screen peers at BelowNormal, one shared XTX lease for rendered peers, private user directories and only own-PID timeout cleanup.",
