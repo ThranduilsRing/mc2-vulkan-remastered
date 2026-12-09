@@ -1,0 +1,8 @@
+{
+ "schema_v": 1,
+ "mission": "mc2_24",
+ "_note": "lrm-salvo-1: pulled-back low-oblique side view of the missile fixture's firing line (launchers ~(-760,2400) -> impacts ~(-277,1216)); MC2_UI_COMMAND_FILE=tests/visual/missile_fx_combat_commands.txt MC2_TEST_SPAWN=1",
+ "bookmarks": [
+  {"name": "lrm_salvo_side", "pos": [-520, 1800, 0.0], "rot": 232, "proj": 15, "alt": 420, "covers": ["missile"]}
+ ]
+}
