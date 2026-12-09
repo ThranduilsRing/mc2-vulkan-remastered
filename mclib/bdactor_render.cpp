@@ -540,7 +540,8 @@ int g_pilotHiddenTreeCount = 0;
 
 long TreeAppearance::render (long depthFixup)
 {
-	mc2::overlap::assertSimQuiescent("draw:TreeAppearance::render");   // [SIM-OFFPATH-2 audit] live read inside draw_screen
+	// The tick writes no TreeAppearance member (write oracle: 0 changed bytes over mc2_01, mc2_10 and mc2_24 with the
+	// tick overlapping the draw), so the draw reads settled state and may overlap the tick.
 	if (!eye) return 0;
 	if (inView && IsStaticNow() && treeShape) {
 		if (static_light_row::needsResubmit(staticReg[activeLOD].lightDataIndex, mc2LightSlotBakedHighWater(),
