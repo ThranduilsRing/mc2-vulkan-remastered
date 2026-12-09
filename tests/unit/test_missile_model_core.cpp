@@ -117,7 +117,7 @@ TEST_CASE("missile model: the bolts of one salvo ripple as one") {
     in.firstRocket = 0; CHECK(mm::salvoRockets(in, r, mm::kMaxRockets) == 2);
     in.firstRocket = 1; CHECK(mm::salvoRockets(in, r, mm::kMaxRockets) == 1); CHECK(r[0].index == 1);
     in.firstRocket = 2; CHECK(mm::salvoRockets(in, r, mm::kMaxRockets) == 0);   // the last bolt's rocket is still in its tube
-    in.current = in.target;
+    in.current = in.target; in.firstRocket = 4;
     CHECK(mm::salvoRockets(in, r, mm::kMaxRockets) == 1); CHECK(glm::length(r[0].pos - in.target) < 0.5f);
     in.firstRocket = 9; CHECK(mm::salvoRockets(in, r, mm::kMaxRockets) == 1);   // a stale index cannot run past the salvo
 }
