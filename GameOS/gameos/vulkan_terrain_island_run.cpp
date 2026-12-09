@@ -219,7 +219,9 @@ extern "C" int mc2_vk_terrain_island_prewarm(int w, int h) {
         mc2vk::rt::scene::prewarmTerrainSunVisibility(feed, s->visualHeightReady);
     }
     warm_patch_meshes(s, feed);
-    warm_command_buffers(s, w, h);    return 1;
+    warm_command_buffers(s, w, h);
+    mc2vk::getOrCreateEngineVulkanContext().warmRecordCommandBuffers();
+    return 1;
 }
 
 // VK-PARITY-TERRAIN-2: stage this frame's light pool + grid into slot [par] (same

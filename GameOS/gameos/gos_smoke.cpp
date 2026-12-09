@@ -208,7 +208,8 @@ void samplePerf(double frameMs) {
             s_cpu0 = sampleCpu();
             s_base = mc2_hitch2::takeSnapshot();
             mc2_hitch2::beginWaitWindow();
-            s_otherMc2 = otherMc2Count().value_or(-1);   // the process snapshot costs ms: take it here, not in a window frame
+            // The process snapshot costs ~30 ms inside the first window frame: only a HITCH diagnosis pays it, never a player or a plain FIRST60 run.
+            s_otherMc2 = mc2_diag::tagRequested("HITCH") ? otherMc2Count().value_or(-1) : -1;
         } else if (g_missionReadyT && s_n < kN) {
             s_ms[s_n++] = frameMs;
             if (s_n == kN && mc2_diag::tagRequested("FIRST60")) {

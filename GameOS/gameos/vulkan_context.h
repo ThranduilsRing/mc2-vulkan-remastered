@@ -259,6 +259,10 @@ public:
     // failed (record on main instead). The caller keeps the buffers in its own canonical order and appends them to the submit batch from main.
     VkCommandBuffer acquireRecordCommandBuffer();
 
+    // Load-time warm, main thread, no frame recording: gives the calling thread's lane in EVERY frame slot one command buffer and begins/ends it, so the
+    // driver's first-begin allocation (5-9 ms) is not paid inside a mission frame. Idles the device, then resets the pools: the buffers are initial again.
+    void warmRecordCommandBuffers();
+
     // Recorded islands: an island whose inputs are frozen (staged into the frame ring and its descriptor sets on main) hands its recording over as a
     // callback. submitRecorded() reserves the island's place in the deferred submit batch and its timeline value NOW (queue order = call order, as
     // with submit()), and the recording runs later, at the next flush point (poll, wait, waitIdle, endFrame, a submit that carries a fence or a
