@@ -1187,6 +1187,12 @@ def status() -> dict:
             "slots": records, "engines": engines, "off": disabled(lambda m: None), "private": redirected()}
 
 
+def slots_free() -> bool:
+    """True when fewer live holders than game slots: a launch could be admitted now. Read-only: queues nothing, takes nothing."""
+    live = sum(1 for _, r in _records() if r and _holder_alive(r))
+    return live < slot_count()
+
+
 def clear_dead() -> Tuple[bool, Optional[dict]]:
     """Remove a lease whose holder process is gone. -> (removed, the record). A live holder is left alone: that lane is running."""
     with _queue_lock():
@@ -1221,6 +1227,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     ap = argparse.ArgumentParser(prog="host_lease", description="the host-wide engine lease")
     sub = ap.add_subparsers(dest="cmd", required=True)
     sub.add_parser("status", help="holder, whether it is alive, engines running (exit 0 free / 1 held / 2 held by a dead process)")
+    sub.add_parser("free", help="exit 0 when a game slot can be admitted now (fewer live holders than slots), 1 when every slot is held; takes no ticket (box_run uses it to avoid holding a GPU while waiting for this lease)")
     sub.add_parser("clear-dead", help="remove the lease when its holder process is dead; a live holder is left alone")
     h = sub.add_parser("hold", help="hold the lease for a chain of runs: start a holder process, print the env line the chain's runs need")
     h.add_argument("--tag", required=True, help="batch name; runs started with MC2_HOST_LEASE_BATCH=<tag> enter the held lease")
@@ -1239,6 +1246,8 @@ def main(argv: Optional[List[str]] = None) -> int:
     args = ap.parse_args(argv)
     if args.cmd == "status":
         return _print_status(status())
+    if args.cmd == "free":
+        return 0 if slots_free() else 1
     if args.cmd == "_holder":
         return holder_loop(args.tag, args.ttl, exclusive=args.exclusive, owner_pid=args.owner_pid,
                            owner_created=args.owner_created)

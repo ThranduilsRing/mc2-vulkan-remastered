@@ -30,18 +30,18 @@ def test_miss_then_success(monkeypatch, capsys):
     calls, waits = _setup(monkeypatch, [subprocess.TimeoutExpired("ssh", 30), 0])
     assert box_run.probe() == 0
     assert len(calls) == 2 and len(waits) == 1
-    assert "probe miss 1/3" in capsys.readouterr().err
-    assert "ConnectTimeout=20" in calls[0][0] and calls[0][1]["timeout"] == 30
+    assert "probe miss 1/5" in capsys.readouterr().err
+    assert "ConnectTimeout=30" in calls[0][0] and calls[0][1]["timeout"] == 40
 
 
 def test_three_misses_fail_and_log_each(monkeypatch, capsys):
-    calls, waits = _setup(monkeypatch, [subprocess.TimeoutExpired("ssh", 30), 255, subprocess.TimeoutExpired("ssh", 30)])
+    calls, waits = _setup(monkeypatch, [subprocess.TimeoutExpired("ssh", 40), 255, subprocess.TimeoutExpired("ssh", 40), 255, 255])
     assert box_run.probe() != 0
     err = capsys.readouterr().err
-    assert len(calls) == 3 and len(waits) == 2
-    assert all(f"probe miss {n}/3" in err for n in (1, 2, 3))
+    assert len(calls) == 5 and len(waits) == 4
+    assert all(f"probe miss {n}/5" in err for n in (1, 2, 3, 4, 5))
 
 
-def test_fallback_line_is_loud():
+def test_unreachable_line_is_loud_and_names_allow_local():
     src = Path(box_run.__file__).read_text(encoding="utf-8")
-    assert "the box probe failed 3 times, so these rows went to the PC" in src
+    assert "BOX_UNREACHABLE" in src and "--allow-local" in src

@@ -1,0 +1,167 @@
+"""box_run robustness (lane box-run-robust-1): no silent PC fallback, probe retry/backoff, SSH-drop tolerant polling, host lease before GPU."""
+from __future__ import annotations
+
+import re
+import subprocess
+import sys
+from pathlib import Path
+from types import SimpleNamespace
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "tools"))
+sys.path.insert(0, str(ROOT / "scripts"))
+import box_run  # noqa: E402
+
+
+def _main(monkeypatch, *argv, probe_rc=1):
+    monkeypatch.setattr(box_run, "box_retired", lambda *a, **k: False)
+    monkeypatch.setattr(box_run, "probe", lambda: probe_rc)
+    monkeypatch.delenv("MC2_BOX_LOCAL", raising=False)
+    monkeypatch.delenv("MC2_BOX_AUTO_LOCAL", raising=False)
+    monkeypatch.setattr(sys, "argv", ["box_run.py", "--repo", str(ROOT), *argv])
+    return box_run.main()
+
+
+def _pc_run(monkeypatch):
+    import pc_run
+    seen = []
+    monkeypatch.setattr(pc_run, "run_rows", lambda rows, repo, **k: seen.append(list(rows)) or 0)
+    return seen
+
+
+def test_box_requested_probe_fails_is_loud_failure_not_pc(monkeypatch, capsys):
+    seen = _pc_run(monkeypatch)
+    assert _main(monkeypatch, "--gpu", "auto", "--", "unit") == box_run.UNREACHABLE_EXIT == 6
+    assert seen == [] and "BOX_UNREACHABLE" in capsys.readouterr().err
+
+
+def test_queue_and_gate_and_numeric_gpu_also_fail_loudly(monkeypatch):
+    seen = _pc_run(monkeypatch)
+    for argv in (["--queue", "--", "unit"], ["--gate"], ["--gpu", "2", "--", "smoke-lite"]):
+        assert _main(monkeypatch, *argv) == box_run.UNREACHABLE_EXIT, argv
+    assert seen == []
+
+
+def test_allow_local_opts_into_pc_fallback(monkeypatch, capsys):
+    seen = _pc_run(monkeypatch)
+    assert _main(monkeypatch, "--allow-local", "--", "unit") == 0
+    assert seen == [["unit"]] and "--allow-local" in capsys.readouterr().err
+
+
+def test_old_auto_local_default_is_gone_but_env_opt_in_works(monkeypatch):
+    seen = _pc_run(monkeypatch)
+    assert _main(monkeypatch, "--", "unit") == box_run.UNREACHABLE_EXIT
+    monkeypatch.setenv("MC2_BOX_AUTO_LOCAL", "1")
+    monkeypatch.setattr(box_run, "probe", lambda: 1)
+    monkeypatch.setattr(sys, "argv", ["box_run.py", "--repo", str(ROOT), "--", "unit"])
+    assert box_run.main() == 0 and seen == [["unit"]]
+
+
+def test_explicit_local_still_runs_on_pc_without_probe(monkeypatch):
+    seen = _pc_run(monkeypatch)
+    monkeypatch.setattr(box_run, "box_retired", lambda *a, **k: False)
+    monkeypatch.setattr(box_run, "probe", lambda: (_ for _ in ()).throw(AssertionError("no probe for --local")))
+    monkeypatch.setattr(sys, "argv", ["box_run.py", "--repo", str(ROOT), "--local", "--", "unit"])
+    assert box_run.main() == 0 and seen == [["unit"]]
+
+
+def _probe_setup(monkeypatch, results):
+    calls, waits = [], []
+    monkeypatch.setattr(box_run, "box_retired", lambda *a, **k: False)
+    monkeypatch.setattr(box_run, "_backoff", waits.append)
+
+    def fake_run(cmd, **kw):
+        calls.append((cmd, kw))
+        r = results[len(calls) - 1]
+        if isinstance(r, Exception):
+            raise r
+        return SimpleNamespace(returncode=r)
+    monkeypatch.setattr(box_run, "run", fake_run)
+    return calls, waits
+
+
+def test_probe_retries_five_times_with_growing_backoff_and_loaded_host_timeouts(monkeypatch):
+    calls, waits = _probe_setup(monkeypatch, [subprocess.TimeoutExpired("ssh", 40), 255, 255, 255, 255])
+    assert box_run.probe() != 0
+    assert len(calls) == 5 and waits == [5, 10, 15, 20]
+    cmd, kw = calls[0]
+    assert "ConnectTimeout=30" in cmd and "BatchMode=yes" in cmd and cmd[-1] == "true" and kw["timeout"] == 40
+
+
+def test_probe_succeeds_on_late_attempt(monkeypatch):
+    calls, _ = _probe_setup(monkeypatch, [255, 255, 255, 0])
+    assert box_run.probe() == 0 and len(calls) == 4
+
+
+def test_poll_survives_a_long_ssh_drop_then_reports_link_lost(monkeypatch, capsys):
+    waits, n = [], []
+    monkeypatch.setattr(box_run, "_backoff", waits.append)
+
+    def drop(cmd, **kw):
+        n.append(1)
+        return SimpleNamespace(returncode=255, stderr=b"broken pipe", stdout=b"")
+    monkeypatch.setattr(box_run, "run", drop)
+    try:
+        box_run.retry_ssh(["ssh", "x"], attempts=box_run.POLL_ATTEMPTS, backoff_cap=30, capture_output=True)
+    except box_run.LinkLost:
+        pass
+    else:
+        raise AssertionError("LinkLost expected")
+    assert len(n) == box_run.POLL_ATTEMPTS and max(waits) == 30 and sum(waits) >= 150
+
+
+def test_link_lost_prints_resume_command_and_exit_7(monkeypatch, capsys):
+    monkeypatch.setattr(box_run, "box_retired", lambda *a, **k: False)
+    monkeypatch.setattr(box_run, "attach_job", lambda *a, **k: (_ for _ in ()).throw(box_run.LinkLost("down")))
+    rid = "lane-x/0123abcd/" + "f" * 32
+    monkeypatch.setattr(sys, "argv", ["box_run.py", "--repo", str(ROOT), "--wait", rid])   # --wait RUN_ID is --resume
+    assert box_run.main() == box_run.LINK_LOST_EXIT == 7
+    assert f"--resume {rid}" in capsys.readouterr().err
+
+
+def test_remote_script_takes_host_lease_check_before_gpu_in_gl_run():
+    body = box_run.GPU_LOCK_LIB
+    gl_run = body[body.index("gl_run() {"):]
+    assert gl_run.index("take_lock; own=1") < gl_run.index("gl_lease_gate") < gl_run.index("gl_prefix")
+    gate = body[body.index("gl_lease_gate() {"):body.index("gl_run() {")]
+    # busy lease: the GPU is dropped (drop_lock) BEFORE sleeping, then re-queued by take_lock
+    assert gate.index("drop_lock") < gate.index("sleep") < gate.index("take_lock")
+    assert "HOST_LEASE_FIRST" in gate and "MC2_BOX_LEASE_PRE_S" in gate
+
+
+def test_lease_gate_shell_releases_gpu_while_busy_then_retakes():
+    import shutil
+    bash = shutil.which("bash")
+    if not bash:
+        return
+    lib = box_run.GPU_LOCK_LIB
+    gate = lib[lib.index("gl_lease_free() {"):lib.index("gl_run() {")]
+    script = r'''
+SECONDS=0; GOT=1; n=0; log=""
+drop_lock() { GOT=""; log="$log drop"; }
+take_lock() { GOT=1; log="$log take"; }
+gl_lease_free() { n=$((n+1)); [ $n -ge 3 ]; }
+sleep() { :; }
+''' + gate[gate.index("gl_lease_gate() {"):] + '''
+gl_lease_gate; echo "$log|$GOT|$GL_RETAKEN"
+'''
+    r = subprocess.run([bash, "-c", script], capture_output=True, text=True)
+    last = r.stdout.strip().splitlines()[-1]
+    assert last == " drop take|1|1", r.stdout + r.stderr
+
+
+def test_host_lease_free_subcommand(tmp_path, monkeypatch):
+    from smoke_lib import host_lease
+    monkeypatch.setenv("MC2_HOST_LEASE_PATH", str(tmp_path / "lease.json"))
+    monkeypatch.setenv("MC2_HOST_GAME_SLOTS", "1")
+    assert host_lease.main(["free"]) == 0
+    monkeypatch.setattr(host_lease, "_records", lambda: [(tmp_path / "x", {"pid": 1})])
+    monkeypatch.setattr(host_lease, "_holder_alive", lambda rec: True)
+    assert host_lease.main(["free"]) == 1
+    monkeypatch.setattr(host_lease, "_holder_alive", lambda rec: False)
+    assert host_lease.main(["free"]) == 0
+
+
+def test_help_documents_exit_codes_and_flags():
+    src = Path(box_run.__file__).read_text(encoding="utf-8")
+    assert re.search(r"--allow-local", src) and "--detach" in src and "Exit 6 = box unreachable" in src
