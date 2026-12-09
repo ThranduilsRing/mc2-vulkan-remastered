@@ -161,7 +161,13 @@ mc2tex::TextureArrayCpu cardsFromAtlas(const mc2tex::DecodedTexture& decoded) {
 }
 
 }
-bool GosVegetation::isEnabled() { return !mc2::options::lowCost() && (mc2::gate::get<"MC2_VEGETATION_CARDS">() || !mc2::gate::str<"MC2_GROUND_COVER">().empty()); }
+std::string GosVegetation::groundCoverName() {
+    std::string name = mc2::gate::str<"MC2_GROUND_COVER">();
+    if (name == "off") return {};
+    if (!name.empty()) return name;
+    return !mc2::gate::get<"MC2_VEGETATION_CARDS">() && mc2::options::current().groundPebbles ? "pebbles" : std::string();
+}
+bool GosVegetation::isEnabled() { return !mc2::options::lowCost() && (mc2::gate::get<"MC2_VEGETATION_CARDS">() || !groundCoverName().empty()); }
 void GosVegetation::setLook(uint32_t packed) { lookBytes = packed; }
 uint32_t GosVegetation::instanceCount() { return populationCount; }
 void GosVegetation::setAtlasPath(mc2::czstring path) { atlasOverride = path; }

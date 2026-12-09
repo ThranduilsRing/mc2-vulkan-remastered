@@ -34,6 +34,7 @@ def test_table_has_the_engines_options_with_their_defaults():
     assert t["MechBayExperimental"].default is False
     assert t["StockOverlayConcrete"].default is False
     assert t["GroundAo"].default is True
+    assert t["GroundPebbles"].default is True
     assert t["TextureQuality"].default == -1 and (t["TextureQuality"].lo, t["TextureQuality"].hi) == (-1, 3)
     assert t["BaseQuality"].default == 2 and (t["BaseQuality"].lo, t["BaseQuality"].hi) == (0, 2)
     assert t["RemasteredBuildings"].default is False

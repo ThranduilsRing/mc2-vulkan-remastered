@@ -97,6 +97,8 @@ struct RenderOptions {
     int valleyFog = 2;
     // Ground ambient occlusion: terrain-shape AO (baked once per mission from the heightfield) and the ground material cavity; ambient only. A player setting; ships ON.
     bool groundAo = true;
+    // Scattered ground pebbles (small stones on open ground; the grass look is untouched). A player setting; ships ON.
+    bool groundPebbles = true;
     // Advanced texture filtering, per texture class: anisotropy level 0 trilinear, 1..4 = 2x/4x/8x/16x (clamped to the device). Ships at 16x.
     int texAnisoTerrain = 4;
     int texAnisoProps = 4;
@@ -185,6 +187,7 @@ inline constexpr Option kOptions[] = {
     detail::longOpt ("CameraView",                    &RenderOptions::cameraView, 0, 2),
     detail::boolOpt ("PilotHealthBar",                &RenderOptions::pilotHealthBar),
     detail::boolOpt ("GroundAo",                      &RenderOptions::groundAo),
+    detail::boolOpt ("GroundPebbles",                 &RenderOptions::groundPebbles),
     detail::longOpt ("UiScale",                       &RenderOptions::uiScale, 0, 3),
     detail::longOpt ("CursorSize",                    &RenderOptions::cursorSize, 0, 3),
     detail::longOpt ("TexAnisoTerrain",               &RenderOptions::texAnisoTerrain, 0, 4),

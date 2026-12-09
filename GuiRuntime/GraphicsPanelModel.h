@@ -68,6 +68,7 @@ inline constexpr Row kRows[] = {
     {Section::Effects, "Atmosphere", "Distance haze and sun glow. Low keeps the haze only.", Ctl::Choice, "AtmosphereQuality", nullptr, &RenderOptions::atmosphereQuality, nullptr, nullptr, 0, 3, {"Off", "Low", "High"}},
     {Section::Effects, "Valley fog banks", "Low-lying fog on missions that have it.", Ctl::Choice, "ValleyFog", nullptr, &RenderOptions::valleyFog, nullptr, nullptr, 0, 3, {"Off", "Low", "High"}},
     {Section::Effects, "Ground ambient occlusion", "Darkens ambient light in hollows and ground crevices. Never affects direct sun.", Ctl::Check, "GroundAo", &RenderOptions::groundAo},
+    {Section::Effects, "Ground pebbles", "Small scattered stones on open ground. Off removes them; the grass and terrain look are unchanged.", Ctl::Check, "GroundPebbles", &RenderOptions::groundPebbles},
     {Section::Effects, "Impact decals", "Scorch marks from weapon impacts. Low keeps fewer and no unit scars.", Ctl::Choice, "ImpactDecals", nullptr, &RenderOptions::impactDecals, nullptr, nullptr, 0, 3, {"Off", "Low", "Full"}},
     {Section::Effects, "Soft particles", "Smoke and dust fade where they meet the scene.", Ctl::Check, "VfxSoftParticles", &RenderOptions::vfxSoftParticles},
     {Section::Effects, "Procedural laser beams", "Laser beams drawn sharp at your display resolution, hidden behind terrain and buildings. Off uses the original sprite beams.", Ctl::Check, "ProceduralBeams", &RenderOptions::proceduralBeams},
