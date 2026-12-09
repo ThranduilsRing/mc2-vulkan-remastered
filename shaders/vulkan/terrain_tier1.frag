@@ -677,6 +677,7 @@ void main() {
     base = dvAlbedo(base);
     vec3 lit = base;
     vec3 gbufN = vec3(0.0, 0.0, 1.0);   // GBuffer1 rgb: the lit surface normal (flat-up when lighting is off)
+    float gbufShadow = 1.0;             // the sun/moon shadow term, kept for screen_shadow_soften.frag
     if (TS_lightingEnabled != 0) {
         vec3 lightDir = uEnv.sunDirLive.xyz;
         // Colormaps are prelit: authored burnins, or sources baked by the loader.
@@ -761,6 +762,7 @@ void main() {
             staticS=min(staticS,rtSunShadowFactorCeil(v_worldPos,shadowN,moverFrame.sun.xyz,false,min(staticS,dynS)));
 #endif
         float shadow = min(mix(staticS, mix(1.0, staticS, cliffSun), cliffShare), dynS);
+        gbufShadow = shadow;
         // CSM-BLACKOUT-RECON-1: one-shot debug viz (env MC2_SHADOW_DEBUG_MODE=N).
         // Resolve before local lighting so the debug inputs do not stay live through its loop. Bypasses the normal composite so each channel can be inspected in
         // isolation on a live capture. No effect when kCsmDebugMode==0.
@@ -943,5 +945,5 @@ void main() {
 
     // ★TERRAIN GBuffer1: the real shading normal in rgb (guide buffer for temporal/denoise consumers) and
     // a=1.0 (handles own shadow, the class every consumer keys on; screen_shadow skips a>0.5 before reading rgb).
-    GBuffer1 = vec4(gbufN * 0.5 + 0.5, 1.0);
+    GBuffer1 = vec4(gbufN * 0.5 + 0.5, (248.0 + 7.0 * gbufShadow) / 255.0);   // 248..255 of 255 (terrain class, shadow term in the low levels): above trees 247, water 0.875 and the 0.75 / 0.5 thresholds; an 8-bit target keeps it apart from trees
 }

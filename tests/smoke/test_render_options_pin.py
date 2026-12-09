@@ -21,7 +21,7 @@ def values(**changes):
 
 def test_table_has_the_engines_options_with_their_defaults():
     t = {o.key: o for o in rop.table()}
-    assert len(t) == 62
+    assert len(t) == 63
     assert t["WasdLayout"].default is True
     assert t["MissileTrail"].default == 2 and t["MissileArc"].default == 1   # the owner-accepted salvo look ships as the default
     assert t["TerrainLadder"].default == 63 and (t["TerrainLadder"].lo, t["TerrainLadder"].hi) == (0, 63)
@@ -29,6 +29,7 @@ def test_table_has_the_engines_options_with_their_defaults():
     assert t["PilotMode"].default is False
     assert t["RtTreeShadows"].default is True
     assert t["RtLampShadows"].default is True
+    assert t["ShadowSoften"].default is True
     assert t["UpdatedTrees"].default is False
     assert t["CameraView"].default == 2 and (t["CameraView"].lo, t["CameraView"].hi) == (0, 2)
     assert t["HdrOutput"].default == 0 and (t["HdrOutput"].lo, t["HdrOutput"].hi) == (0, 1)

@@ -32,6 +32,7 @@
     "postprocess_visual": {"stages": ["shaders/vulkan/postprocess_visual.frag", "shaders/vulkan/postprocess_visual.vert"], "includes": []},
     "present_encode": {"stages": ["shaders/vulkan/present_encode.frag", "shaders/vulkan/fullscreen_tri.vert"], "includes": []},
     "screen_shadow_csm": {"stages": ["shaders/vulkan/screen_shadow_csm.frag", "shaders/vulkan/fullscreen_tri.vert"], "includes": []},
+    "screen_shadow_soften": {"stages": ["shaders/vulkan/screen_shadow_soften.frag", "shaders/vulkan/fullscreen_tri.vert"], "includes": []},
     "shadow_bake_bc4": {"stages": ["shaders/vulkan/shadow_bake_bc4.comp"], "includes": []},
     "shadow_bake_pcss": {"stages": ["shaders/vulkan/shadow_bake_pcss.comp"], "includes": []},
     "rt_terrain_sun_bake": {"stages": ["shaders/vulkan/rt_terrain_sun_bake.comp"], "includes": []},

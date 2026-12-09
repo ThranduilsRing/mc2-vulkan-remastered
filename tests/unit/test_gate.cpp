@@ -1438,6 +1438,7 @@ TEST_CASE("render options default to what the gate rows they replaced defaulted 
     CHECK(d.rtSunShadows);
     CHECK(d.rtTreeShadows);
     CHECK(d.rtLampShadows);
+    CHECK(d.shadowSoften);
     CHECK(d.waterReflections == 2);
     CHECK(d.shorelineLegacySuppress);
     CHECK(d.cpuPhongRetire);
@@ -1478,7 +1479,7 @@ TEST_CASE("render option keys are unique and findable") {
     CHECK(mo::find("NotAnOption") == nullptr);
     CHECK(mo::find("cpuphongretire") == mo::find("CpuPhongRetire"));   // keys are case-insensitive like options.cfg
     CHECK(mo::find("PostCAS") != mo::find("PostCASSharpness"));
-    CHECK(mo::kOptionCount == 62);
+    CHECK(mo::kOptionCount == 63);
     CHECK(mo::RenderOptions{}.wasdLayout);   // the WASD layout ships ON
     CHECK((mo::RenderOptions{}.missileTrail == 2 && mo::RenderOptions{}.missileArc == 1));   // the accepted salvo look ships as the default
 }
