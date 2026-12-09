@@ -4,6 +4,8 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstdio>
+#include <cstdlib>
 #include <vector>
 #include "math/mc2_xform.h"
 
@@ -448,7 +450,10 @@ inline PlantTrack buildPlants(const Rig& rig, const std::vector<std::vector<glm:
         for (int f = 0; f < n; ++f) sum += poses[f][rig.legs[side].thigh][3].z;
         track.pivotZ[side] = sum / n;
     }
-    for (float gain = 1.0f; gain <= kMaxStrideGain + 1e-4f; gain += 0.05f) {
+    // The authored stance already sits inside the reach the planter allows (the anchor search keeps feet within 99% of
+    // it), so no authored foot is rejected at gain 1: a stretched stance only has to stay within that same limit.
+    float debugRatio[2] = {0, 0};
+    for (float gain = 1.0f + 0.05f; gain <= kMaxStrideGain + 1e-4f; gain += 0.05f) {
         bool inside = true;
         for (int f = 0; f < n && inside; ++f)
             for (int side = 0; side < 2 && inside; ++side) {
@@ -457,14 +462,18 @@ inline PlantTrack buildPlants(const Rig& rig, const std::vector<std::vector<glm:
                 const auto& leg = rig.legs[side];
                 const glm::vec3 hip(pose[leg.thigh][3]), foot = track.feet[f][side];
                 const float reach = (glm::length(glm::vec3(pose[leg.calf][3]) - hip) +
-                                     glm::length(glm::vec3(pose[leg.foot][3]) - glm::vec3(pose[leg.calf][3]))) * .95f;
+                                     glm::length(glm::vec3(pose[leg.foot][3]) - glm::vec3(pose[leg.calf][3])));
                 const float dy = foot.y - hip.y;
                 const glm::vec2 offset(foot.x - hip.x, track.stretch(foot.z, side, gain) - hip.z);
-                inside = dy * dy + glm::dot(offset, offset) <= reach * reach;
+                const float dist = std::sqrt(dy * dy + glm::dot(offset, offset));
+                debugRatio[side] = std::max(debugRatio[side], dist / std::max(reach, 1e-6f));
+                inside = dist <= reach * 0.99f;
             }
         if (!inside) break;
         track.maxGain = gain;
     }
+    if (std::getenv("MC2_PLANT_DEBUG"))
+        std::fprintf(stderr, "[PLANT_DEBUG] n=%d maxGain=%.2f reachRatio=%.3f,%.3f\n", n, track.maxGain, debugRatio[0], debugRatio[1]);
     return track;
 }
 } // namespace mc2ground
