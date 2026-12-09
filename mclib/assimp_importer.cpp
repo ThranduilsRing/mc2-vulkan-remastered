@@ -918,7 +918,7 @@ struct ImportedAnimEntry {
     struct Drift {
         std::array<glm::vec3, 2> previous{}, touchdown{};
         std::array<bool, 2> contact{};
-        std::array<float, 2> velocity{}, stance{}, miss{};
+        std::array<float, 2> velocity{}, stance{}, miss{}, jump{};
         std::chrono::steady_clock::time_point last{}, report{};
     };
     std::map<const void*, Drift> drift;
@@ -1729,6 +1729,7 @@ void mc2mechanim::CopyImportedActorPose(const void* source, const void* destinat
                             // Sliding is the foot's travel ALONG the ground (render Y is up); the rise and fall of a foot over
                             // uneven ground is reported separately as the lift and the anchor miss.
                             const glm::vec3 along(1.0f, 0.0f, 1.0f);
+                            audit.jump[side] = std::max(audit.jump[side], glm::length((world - audit.previous[side]) * along));
                             audit.velocity[side] = std::max(audit.velocity[side], glm::length((world - audit.previous[side]) * along) / dt);
                             audit.stance[side] = std::max(audit.stance[side], glm::length((world - audit.touchdown[side]) * along));
                         } else audit.touchdown[side] = world;
@@ -1740,16 +1741,16 @@ void mc2mechanim::CopyImportedActorPose(const void* source, const void* destinat
                     entry.driftPeakTurn = std::max(entry.driftPeakTurn, std::abs(draw.turnRate));
                     if (std::chrono::duration<float>(now - audit.report).count() >= 1 && mc2_diag::tagRequested("MECH_STRIDE")) {
                         const float cm = 100.0f / mc2mechscale::worldUnitsPerMetre;
-                        mc2::fmt::print_err("[FOOT_DRIFT] actor={} chassis={} clip={} lock={} gpu={} curve={} scale={:.4f} rate={:.3f} gain={:.2f} phase={:.4f} contact={},{} velocity_cm_s={:.3f},{:.3f} stance_cm={:.3f},{:.3f} turn_deg_s={:.1f} peak_turn_deg_s={:.1f} speed={:.1f} weight={:.2f} miss_cm={:.3f},{:.3f} lift_cm={:.3f},{:.3f}\n",
+                        mc2::fmt::print_err("[FOOT_DRIFT] actor={} chassis={} clip={} lock={} gpu={} curve={} scale={:.4f} rate={:.3f} gain={:.2f} phase={:.4f} contact={},{} velocity_cm_s={:.3f},{:.3f} stance_cm={:.3f},{:.3f} turn_deg_s={:.1f} peak_turn_deg_s={:.1f} speed={:.1f} weight={:.2f} miss_cm={:.3f},{:.3f} lift_cm={:.3f},{:.3f} jump_cm={:.3f},{:.3f}\n",
                             destination, entry.sourcePath, draw.activeClip, lock, entry.gpuMode,
                             mc2ground::contactCurveAllowed(entry.sourcePath, draw.activeClip), entry.scale, draw.playRate, draw.strideGain,
                             draw.clipTimeSec / draw.durationSec, audit.contact[0], audit.contact[1],
                             audit.velocity[0] * cm, audit.velocity[1] * cm, audit.stance[0] * cm, audit.stance[1] * cm,
                             draw.turnRate, entry.driftPeakTurn, draw.groundSpeed, draw.lockWeight,
                             audit.miss[0] * entry.scale * cm, audit.miss[1] * entry.scale * cm,
-                            draw.anchorLift[0] * entry.scale * cm, draw.anchorLift[1] * entry.scale * cm);
+                            draw.anchorLift[0] * entry.scale * cm, draw.anchorLift[1] * entry.scale * cm, audit.jump[0] * cm, audit.jump[1] * cm);
                         entry.driftPeakTurn = 0;
-                        audit.report = now; audit.velocity = {}; audit.stance = {}; audit.miss = {};
+                        audit.report = now; audit.velocity = {}; audit.stance = {}; audit.miss = {}; audit.jump = {};
                     }
                 }
             }
