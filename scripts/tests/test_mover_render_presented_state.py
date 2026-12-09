@@ -14,6 +14,7 @@ ROOT = Path(__file__).resolve().parents[2]
 RENDER_FUNCTIONS = [
     ("mclib/mech3d_render.cpp", "long Mech3DAppearance::render"),
     ("mclib/gvactor_render.cpp", "long GVAppearance::render"),
+    ("mclib/bdactor_render.cpp", "long TreeAppearance::render"),   # the tick writes no Tree member (oracle: 0 bytes)
 ]
 
 SIM_STAGING = re.compile(

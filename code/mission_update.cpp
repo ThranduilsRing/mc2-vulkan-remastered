@@ -1341,11 +1341,8 @@ OverlapPre s_pre;
 // After frame N's extract, main thread: bank frame N+1's ticks and start them on the sim worker.
 // Not eligible (the serial path runs them at the top of the next frame): first frame, multiplayer, paused or frozen,
 // a pending in-mission save or load.
-void mc2_simWriteOracleCapture();
-void mc2_simWriteOracleCompare(const char*);
 void Mission::overlapKick()
 {
-	if (!mc2::gate::get<"MC2_SIM_EARLY_KICK">()) mc2_simWriteOracleCompare("draw");
 	// Keep live lighting ticks on the main thread: they publish camera/world-light members
 	// still read directly by rendering, so worker overlap would race those reads.
 	if (mc2::sim::g_renderHooks.liveLighting && mc2::sim::g_renderHooks.liveLighting()) return;
@@ -1400,7 +1397,6 @@ namespace {
 void overlapKickHook() { if (mission) mission->overlapKick(); }
 void overlapJoinHook() {
 	mc2::overlap::waitWorker();
-	if (mc2::gate::get<"MC2_SIM_EARLY_KICK">()) mc2_simWriteOracleCompare("tick+draw");
 	s_tickClock.defer(std::exchange(s_pre.deferred, 0));
 	MOVE_bindPathFindMaps(0);
 	g_mc2FrameCounter += std::exchange(s_pre.extraFrames, 0u);
@@ -1408,7 +1404,7 @@ void overlapJoinHook() {
 }
 // G7b K3: the frame's render view is taken at ExtractRenderSnapshot (after the frame part, before DrawScreen and the
 // early kick); the presentation side lives in code/render_view.cpp, this sim unit only hands it the tick alpha.
-void overlapExtractHook() { extractRenderFrame(static_cast<float>(s_tickClock.alpha())); mc2_simWriteOracleCapture(); }
+void overlapExtractHook() { extractRenderFrame(static_cast<float>(s_tickClock.alpha())); }
 }
 
 // The overlap hook table is installed from code/sim_render_hooks_install.cpp (one deterministic, logged install), not from a
