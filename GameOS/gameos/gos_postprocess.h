@@ -276,6 +276,16 @@ public:
     float fogHorizonFadeStartSin_ = 0.0f;    // sin(0deg)
     float fogHorizonFadeEndSin_   = 0.08716f;// sin(5deg); recomputed from env in ctor
 
+    // SKY-SHIP-1 (owner 12-08 "make the sky visible"): the OOB sea-of-clouds fog has its OWN, lower elevation band so it no longer
+    // washes the lowest 5 degrees of the HDRI sky white. Full cloud sea at/below oobFadeStart (below the horizon, where the
+    // out-of-bounds ground is), then a power-1.5 tail that leaves a haze skirt (a bit over half at the horizon, gone by oobFadeEnd)
+    // so distant edge-fogged terrain meets the sky through a gradient instead of a line, even under a dark dusk sky.
+    // The edge fog on terrain keeps fogHorizonFade* above.
+    float oobFadeStartDeg_ = -3.0f;
+    float oobFadeEndDeg_   = 5.0f;
+    float oobFadeStartSin_ = -0.05234f;      // sin(-3deg)
+    float oobFadeEndSin_   = 0.087156f;      // sin(5deg)
+
     // Vulkan render-only culling; MC2_HZB_BUILD=0 keeps every color instance.
     bool   hzbEnabled_ = true;
     int    getHzbMipCount() const { return hzbMipCount_; }

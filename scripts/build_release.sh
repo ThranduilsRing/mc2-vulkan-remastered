@@ -239,6 +239,10 @@ promote_release_set() {   # $1=fresh cut dir  $2=release dir: replace the old se
     rmdir "$new"
 }
 
+# Per-mission HDRI skies (owner 12-08 "yes B and D"): the cooked 8K BC6H tiers go into $DEPLOY/data/hdr so the packer carries them
+# (pack_assets.is_release_excluded_sky keeps *_8k/_4k.ktx2 and drops the 16K masters). Manifest-verified, never hand-copied.
+py -3 "$REPO/scripts/install_sky_tiers.py" "$DEPLOY" --tier "${MC2_RELEASE_SKY_TIER:-8}" || { echo "[sky] FAIL: sky tiers not installable"; exit 1; }
+
 # Stage a clean tree we can shape, so we can exclude stock-resolution burnins
 # from gamedata without touching the deployed install.
 STAGE="$(mktemp -d)"
@@ -333,10 +337,13 @@ else
         --deploy "$STAGE/gamedata" --release-zip-dir "$OUTDIR"
 fi
 # The paks, gamedata data/, art, movies and engine trees are packed together into mc2-base-ptN.zip below.
-# data/hdr does not ship (owner 12-04; pack_assets.is_release_excluded_sky drops it from the stage and the paks).
-if [ -d "$STAGE/gamedata/data/hdr" ] && [ -n "$(ls -A "$STAGE/gamedata/data/hdr")" ]; then
-    echo "[gamedata] FAIL: data/hdr survived the release pack"; exit 1
+# data/hdr ships only the cooked sky tiers (owner 12-08; pack_assets.is_release_excluded_sky drops the 16K masters, the EXR
+# sources and the licence texts from the stage and the paks). The 16K masters must never ship; every picked sky must.
+if [ -d "$STAGE/gamedata/data/hdr" ] && ls "$STAGE/gamedata/data/hdr" | grep -i -E '_16k|\.exr$|\.txt$' | grep -q .; then
+    echo "[gamedata] FAIL: a 16K master, EXR or licence text survived in data/hdr"; exit 1
 fi
+py -3 "$REPO/scripts/install_sky_tiers.py" "$STAGE/gamedata" --tier "${MC2_RELEASE_SKY_TIER:-8}" --check >/dev/null \
+    || { echo "[gamedata] FAIL: the cooked sky tiers are missing or altered in the release stage"; exit 1; }
 # Sanity: the staged gamedata must NOT carry loose burnin tgas or .BIK movies.
 if find "$STAGE/gamedata/data" -iname "*.burnin.tga" -print -quit | grep -q .; then
     echo "[gamedata] FAIL - burnin.tga leaked into the gamedata stage"; exit 1
