@@ -375,10 +375,27 @@ def archive_symbols(engine: Path, build: Path, out: Path, crashes: Path, sha: st
         folder.mkdir(parents=True, exist_ok=True)
         lines = []
         for source in files:
-            copied = Path(shutil.copy2(source, folder))
+            # The crash archive keeps the FULL pdb; the folder shipped beside the zips carries the public-symbols-only one (link
+            # /PDBSTRIPPED, same GUID+age) under the same name, when the build made it.
+            stripped = source.with_name(source.stem.replace(" ", "") + ".stripped.pdb")
+            if source.suffix == ".pdb" and folder.name.endswith("-symbols") and stripped.is_file():
+                dst = folder / source.name
+                shutil.copy2(stripped, dst)
+                copied = dst
+            else:
+                copied = Path(shutil.copy2(source, folder))
             lines.append(f"{file_sha256(copied)} *{copied.name}\n")
         (folder / "SHA256SUMS.txt").write_text("".join(lines), encoding="utf-8", newline="\n")
         print(f"[symbols] archived {folder}")
+    # Symbol store (tools/symstore.py): keyed by PDB GUID+age so any dump from this release symbolizes; pinned, never pruned.
+    store = Path(__file__).resolve().parent.parent / "tools"
+    sys.path.insert(0, str(store))
+    try:
+        import symstore
+        for exe in (game, editor):
+            symstore.archive(str(exe), str(exe.with_suffix(".pdb")), sha=sha, pin=True)
+    except (SystemExit, Exception) as exc:  # the crash folder above already holds the full pdbs
+        print(f"[symbols] WARNING: symbol store archive failed: {exc}", flush=True)
 
 
 def main() -> int:
