@@ -94,7 +94,7 @@ constexpr IblHdriSkyEntry kSkyNumberHdriMap[] = {
     {  5, "night_moon" }, // H=359° S=0.26 V=0.04 dark_frac=0.92 — 92% near-black, red tinge; moonlit night
     {  6, "day_clear"  }, // H=239° S=0.18 V=0.82 — blue, medium sat, bright; clear daytime
     {  7, "overcast"   }, // H=291° S=0.10 V=0.75 — purple cast but very low sat; overcast grey
-    {  8, "night_stars"}, // H=332° S=0.18 V=0.06 dark_frac=0.86 — 86% near-black; dark night with stars
+    {  8, "night_moon" }, // sky 8 = mc2_21 + mc2_23 only: moonlit HDRI 007 (owner 12-09); sky TGA was H=332° S=0.18 V=0.06 dark_frac=0.86
     {  9, "sunset"    }, // H=33°  S=0.52 V=0.65 — fiery orange, high saturation; dramatic sunset
     { 10, "day_clear" }, // H=251° S=0.08 V=0.87 — blue-white, low sat, very bright; hazy clear sky
     { 11, "overcast"  }, // H=230° S=0.02 V=0.71 — near-zero saturation blue-grey; heavy overcast
