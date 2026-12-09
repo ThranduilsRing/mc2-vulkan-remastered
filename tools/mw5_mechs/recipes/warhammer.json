@@ -153,6 +153,13 @@
       "normal_source": "native:Warhammer_Body_NRM"
     }
   },
+  "cockpit_interior": {
+    "mesh": "/Game/Objects/Mechs/Warhammer/Model/Cockpit/Warhammer_Cockpit_SKM.Warhammer_Cockpit_SKM",
+    "glass": "/Game/Objects/Mechs/Warhammer/Model/Cockpit/Warhammer_CockpitGlass_STM.Warhammer_CockpitGlass_STM",
+    "scale": 0.35,
+    "offset_cm": [1.233, 21.3173, 20.4316],
+    "camera_cm": [0, 0, 1]
+  },
   "cockpit": {
     "bone": "j_COCKPIT",
     "drop_glass": false,

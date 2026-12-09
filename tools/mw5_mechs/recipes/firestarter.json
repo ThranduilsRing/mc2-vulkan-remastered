@@ -153,6 +153,13 @@
       "normal_source": "native:Firestarter_Body_NRM"
     }
   },
+  "cockpit_interior": {
+    "mesh": "/Game/Objects/Mechs/Firestarter/Model/Cockpit/Firestarter_Cockpit_SKM.Firestarter_Cockpit_SKM",
+    "glass": "/Game/Objects/Mechs/Firestarter/Model/Cockpit/Firestarter_CockpitGlass_STM.Firestarter_CockpitGlass_STM",
+    "scale": 0.4,
+    "offset_cm": [1.2325, 13.593, -8.6865],
+    "camera_cm": [0, 0, 1]
+  },
   "cockpit": {
     "bone": "j_COCKPIT",
     "drop_glass": false,

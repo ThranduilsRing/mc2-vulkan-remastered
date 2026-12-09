@@ -154,6 +154,13 @@
       "normal_source": "native:Hunchback_Body_NRM"
     }
   },
+  "cockpit_interior": {
+    "mesh": "/Game/Objects/Mechs/Hunchback/Model/Cockpit/Hunchback_Cockpit_SKM.Hunchback_Cockpit_SKM",
+    "glass": "/Game/Objects/Mechs/Hunchback/Model/Cockpit/Hunchback_CockpitGlass_STM.Hunchback_CockpitGlass_STM",
+    "scale": 0.6,
+    "offset_cm": [0, 55.7866, -29.2223],
+    "camera_cm": [0, 0, 1]
+  },
   "cockpit": {
     "bone": "j_COCKPIT",
     "drop_glass": false,

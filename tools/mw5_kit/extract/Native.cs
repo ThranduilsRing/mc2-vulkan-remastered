@@ -110,6 +110,14 @@ public static class Native
             Keys([[0,0,0,1],[0,0,.70710677f,.70710677f]], [0,2], 2), empty)]));
         Json(Path.Combine(dir, "sockets.json"), new[] { new {
             name="muzzle", bone="weapon", translation=new[]{0f,0,50}, rotation=new[]{0f,0,0,1}, scale=new[]{1f,1,1} } });
+        // A static mesh row (cockpit glass shape): one influence on bone 0, two sections, the --static writer's layout.
+        Directory.CreateDirectory(Path.Combine(dir, "statics"));
+        Mesh(Path.Combine(dir, "statics", "glass.bin"), [
+            new([0,0,0], [0,0,1], [0,0], [new(0,1)]), new([200,0,0], [0,0,1], [1,0], [new(0,1)]),
+            new([0,100,0], [0,0,1], [0,1], [new(0,1)]), new([200,100,50], [0,0,1], [1,1], [new(0,1)])], [0,1,2,2,1,3]);
+        Json(Path.Combine(dir, "statics.json"), new[] { new { asset="/Game/Fixture/Glass_STM.Glass_STM", file="statics/glass.bin",
+            space="UE_LH_Z_UP_CM", slots=new[] { new { slot="glass", material="/Game/Fixture/Glass_MTL" } },
+            sections=new[] { new { material=0, firstIndex=0, indexCount=3 }, new { material=0, firstIndex=3, indexCount=3 } } } });
         Json(Path.Combine(dir, "materials.json"), Array.Empty<object>());
         Json(Path.Combine(dir, "loadout.json"), Array.Empty<object>());
         Json(Path.Combine(dir, "bridge.json"), Array.Empty<object>());

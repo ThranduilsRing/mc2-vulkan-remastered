@@ -152,6 +152,13 @@
       "normal_source": "native:Jenner_Body_NRM"
     }
   },
+  "cockpit_interior": {
+    "mesh": "/Game/Objects/Mechs/Jenner/Model/Cockpit/Jenner_Cockpit_SKM.Jenner_Cockpit_SKM",
+    "glass": "/Game/Objects/Mechs/Jenner/Model/Cockpit/Jenner_CockpitGlass_STM.Jenner_CockpitGlass_STM",
+    "scale": 0.4,
+    "offset_cm": [0.398, 4.3534, 20.4556],
+    "camera_cm": [0, 0, 1]
+  },
   "cockpit": {
     "bone": "j_COCKPIT",
     "drop_glass": false,

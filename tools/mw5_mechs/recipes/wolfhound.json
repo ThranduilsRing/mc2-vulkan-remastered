@@ -155,6 +155,13 @@
       "normal_source": "native:Wolfhound_Body_NRM"
     }
   },
+  "cockpit_interior": {
+    "mesh": "/Game/Objects/Mechs/Wolfhound/Model/Cockpit/Wolfhound_Cockpit_SKM.Wolfhound_Cockpit_SKM",
+    "glass": "/Game/Objects/Mechs/Wolfhound/Model/Cockpit/Wolfhound_CockpitGlass_STM.Wolfhound_CockpitGlass_STM",
+    "scale": 0.5,
+    "offset_cm": [0, 0, 0],
+    "camera_cm": [0, 0, 1]
+  },
   "cockpit": {
     "bone": "j_COCKPIT",
     "drop_glass": true,

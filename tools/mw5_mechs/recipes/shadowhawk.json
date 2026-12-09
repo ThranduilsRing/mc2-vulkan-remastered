@@ -153,6 +153,13 @@
       "normal_source": "native:Shadowhawk_Body_NRM"
     }
   },
+  "cockpit_interior": {
+    "mesh": "/Game/Objects/Mechs/Shadowhawk/Model/Cockpit/Shadowhawk_Cockpit_SKM.Shadowhawk_Cockpit_SKM",
+    "glass": "/Game/Objects/Mechs/Shadowhawk/Model/Cockpit/Shadowhawk_CockpitGlass_STM.Shadowhawk_CockpitGlass_STM",
+    "scale": 0.5,
+    "offset_cm": [0, 0, 0],
+    "camera_cm": [0, 0, 1]
+  },
   "cockpit": {
     "bone": "j_COCKPIT",
     "drop_glass": false,

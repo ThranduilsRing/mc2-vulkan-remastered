@@ -158,6 +158,13 @@
       "normal_source": "native:Catapult_Body_NRM"
     }
   },
+  "cockpit_interior": {
+    "mesh": "/Game/Objects/Mechs/Catapult/Model/Cockpit/Catapult_Cockpit_SKM.Catapult_Cockpit_SKM",
+    "glass": "/Game/Objects/Mechs/Catapult/Model/Cockpit/Catapult_CockpitGlass_STM.Catapult_CockpitGlass_STM",
+    "scale": 0.4,
+    "offset_cm": [-17.7671, 0, 0],
+    "camera_cm": [0, 0, 1]
+  },
   "cockpit": {
     "bone": "j_COCKPIT",
     "drop_glass": true,

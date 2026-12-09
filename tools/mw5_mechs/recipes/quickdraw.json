@@ -154,6 +154,13 @@
       "normal_source": "native:Quickdraw_Body_NRM"
     }
   },
+  "cockpit_interior": {
+    "mesh": "/Game/Objects/Mechs/Quickdraw/Model/Cockpit/Quickdraw_Cockpit_SKM.Quickdraw_Cockpit_SKM",
+    "glass": "/Game/Objects/Mechs/Quickdraw/Model/Cockpit/Quickdraw_CockpitGlass_STM.Quickdraw_CockpitGlass_STM",
+    "scale": 0.35,
+    "offset_cm": [1.2329, 30, 11],
+    "camera_cm": [0, 0, 1]
+  },
   "cockpit": {
     "bone": "j_COCKPIT",
     "drop_glass": false,
