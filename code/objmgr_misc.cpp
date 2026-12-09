@@ -1030,13 +1030,13 @@ void mc2_simWriteOracleCapture()
 void mc2_simWriteOracleCompare(const char* phase)
 {
 	if (!oracleOn() || !ObjectManager) return;
-	bool printed = false;
+	bool printed = false; static unsigned long long calls = 0, objs = 0; ++calls;
 	for (long i = 0; i < ObjectManager->getNumMovers(); ++i) {
 		auto* mover = ObjectManager->getMover(i);
 		if (!mover || !mover->getExists() || !mover->getAppearance()) continue;
 		auto* a = mover->getAppearance();
 		auto it = g_oracleBefore.find(a);
-		if (it == g_oracleBefore.end()) continue;
+		if (it == g_oracleBefore.end()) continue; ++objs;
 		const auto& rec = it->second;
 		const unsigned char* now = (const unsigned char*)a;
 		for (size_t b = 0; b < rec.bytes.size(); ++b) {
@@ -1045,6 +1045,7 @@ void mc2_simWriteOracleCompare(const char* phase)
 			if (++g_oracleHits[key] == 1) { std::fprintf(stderr, "[SIM_WRITES v1] phase=%s class=%s off=%zu\n", phase, rec.cls, b); printed = true; }
 		}
 	}
+	if (calls == 1 || calls % 200 == 0) { std::fprintf(stderr, "[SIM_WRITES v1] stats phase=%s compares=%llu objects=%llu\n", phase, calls, objs); printed = true; }
 	if (printed) std::fflush(stderr);
 	g_oracleBefore.clear();
 }
