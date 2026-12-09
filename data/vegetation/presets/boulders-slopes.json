@@ -1,0 +1,8 @@
+{
+  "name": "boulders-slopes",
+  "plain": "Short thin grass; boulders and rock clusters gather on slopes and at the foot of cliffs.",
+  "clumps": {"keep": 0.3, "woody_keep": 0.0},
+  "field": {"spacing": 8.0, "height": 2.6, "keep": 0.65, "gap_below": 0.25, "gap_scale": 18.0, "height_low": 0.75, "height_high": 1.05, "ramp_width": 0.4, "flowers": 0.2},
+  "rocks": {"per100": 5.0, "min": 1.0, "max": 3.5, "boulder_chance": 0.18, "boulder_min": 6.0, "boulder_max": 16.0, "satellites": 5.0, "slope_boost": 6.0, "cluster": 0.7},
+  "look": {"wind": 0.8, "dry": 0.1, "variation": 1.0, "lift": 1.0}
+}

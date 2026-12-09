@@ -1,0 +1,8 @@
+{
+  "name": "clumps-bare",
+  "plain": "Grass in separate clumps and patches with bare dirt between them; a few small stones.",
+  "clumps": {"keep": 0.6, "woody_keep": 0.4},
+  "field": {"spacing": 4.0, "height": 5.5, "keep": 1.0, "gap_below": 0.52, "gap_scale": 55.0, "height_low": 0.55, "height_high": 1.25, "ramp_width": 0.18, "flowers": 0.5},
+  "rocks": {"per100": 5.0, "min": 1.0, "max": 3.0, "cluster": 0.6},
+  "look": {"wind": 1.0, "dry": 0.1, "variation": 1.4, "lift": 1.0}
+}
