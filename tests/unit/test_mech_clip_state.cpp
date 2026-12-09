@@ -41,6 +41,7 @@ struct ActorAnimState : mc2::sim::ImportedAnimState {
     std::array<float, 2> anchorYaw{}, anchorTurn{}, anchorMiss{}, anchorLift{}, anchorStep{};
     std::array<bool, 2> anchorDown{};
     float lockWeight = 1.0f;
+    float strideGain = 1.0f, previousGain = 1.0f;
     std::vector<mc2skel::GpuBone> lastGlobals;
 };
 struct ImportedAnimEntry {
@@ -52,6 +53,7 @@ struct ImportedAnimEntry {
     std::string pinnedClip, showcaseClip;
     std::map<std::string, float> strideSpeed;
     std::map<std::string, mc2clip::DistanceCurve> distanceCurves;
+    std::map<std::string, float> clipHold;
     std::vector<aiMatrix4x4> invMWrest;
     float scale = 1;
 };
