@@ -261,12 +261,9 @@ void TreeAppearance::setObjectParameters (const glm::vec3 &pos, float Rot, long 
             OBBRadius = std::max(OBBRadius, stock->extentRadius);
     }
 
-	selected = sel;
-
 	actualRotation = Rot;
 
-	teamId = team;
-	homeTeamRelationship = homeRelations;
+	setDrawParameters(sel, team, homeRelations);
 }
 
 void TreeAppearance::setMoverParameters (float pitchAngle, float lArmRot, float rArmRot, bool isAirborne)

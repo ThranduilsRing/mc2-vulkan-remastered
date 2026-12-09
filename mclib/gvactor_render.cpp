@@ -7,6 +7,7 @@
 #include "Gates/gate.h"
 #include "prop_light_contract.h"
 #include "../RenderCore/axis_convert.h"
+#include "../code/render_view.h"
 #include "../RenderCore/water_reactive.h"
 
 extern std::atomic<uint32_t> g_mc2FrameCounter;
@@ -48,7 +49,7 @@ long GVAppearance::render (long depthFixup)
 		? gpu_cull::readback_isActorVisibleLagged(static_cast<uint32_t>(actorHandle_))
 		: inView;
 	// The render gate (GPU-lagged when the cull lifecycle is on), not the CPU inView, says whether the body is drawn.
-	mc2::waterreactive::buffer().submit(reinterpret_cast<uintptr_t>(this), scenarioTime,
+	mc2::waterreactive::buffer().submit(reinterpret_cast<uintptr_t>(this), mc2::render_view::clock().scenarioTime,
 		position.x, position.y, getRadius() * 0.35f, presentedAnimation().wakeRequested && status == OBJECT_STATUS_NORMAL,
 		visible && gvShouldRender && mc2_vis::meshDrawn(visibility), true);
 	if (gvShouldRender)

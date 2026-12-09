@@ -179,7 +179,7 @@ bool GameTacMap::animate (long objectiveId, long nFlashes)
 
 void GameTacMap::render()
 {
-	if (turn < 2)		//Terrain not setup yet.  Left,Right,Top,Bottom are poopy!
+	if (mc2::render_view::clock().turn < 2)		//Terrain not setup yet.  Left,Right,Top,Bottom are poopy!
 		return;
 
 	if ( usingImGui() && renderImGui() )

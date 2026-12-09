@@ -191,6 +191,7 @@ void checkOwner(Owner domain, std::string_view site, bool hard) {
 } // namespace
 
 std::atomic<bool> g_renderFence{false};
+std::atomic<long> g_extractedTick{0};
 
 void fenceRead(std::string_view site) {
     if (t_role == static_cast<int>(Owner::Main)) violation("main-read-live-sim-inside-render-fence", site);
