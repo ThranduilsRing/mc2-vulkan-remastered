@@ -48,6 +48,9 @@
   {"out": "data/terrain_layers/baked/rock_D.ktx2", "cook": "tools/mc2texcook/bake_terrain_detail.py", "required": false, "provision": "none"},
   {"out": "data/terrain_layers/baked/forest_D.ktx2", "cook": "tools/mc2texcook/bake_terrain_detail.py", "required": false, "provision": "none"},
   {"out": "data/terrain_layers/baked/grass_F.ktx2", "cook": "tools/mc2texcook/bake_terrain_detail.py", "required": false, "provision": "none"},
-  {"out": "data/terrain_layers/baked/dirt_F.ktx2", "cook": "tools/mc2texcook/bake_terrain_detail.py", "required": false, "provision": "none"}
+  {"out": "data/terrain_layers/baked/dirt_F.ktx2", "cook": "tools/mc2texcook/bake_terrain_detail.py", "required": false, "provision": "none"},
+  {"out": "data/terrain_layers/rock_aerial_grass_rock_normal.ktx2", "cook": "tools/mc2texcook/cook_rock_aerial.py", "required": false, "provision": "none"},
+  {"out": "data/terrain_layers/baked_agr/rock_L.ktx2", "cook": "tools/mc2texcook/bake_terrain_detail.py", "required": false, "provision": "none"},
+  {"out": "data/terrain_layers/baked_agr/rock_D.ktx2", "cook": "tools/mc2texcook/bake_terrain_detail.py", "required": false, "provision": "none"}
  ]
 }
