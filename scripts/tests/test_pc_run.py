@@ -1,0 +1,104 @@
+"""tools/pc_run.py and scripts/pc_profile.py: the PC-only replacement for the box rows. Pure planning, no process is started."""
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "tools"))
+sys.path.insert(0, str(ROOT / "scripts"))
+import pc_profile  # noqa: E402
+import pc_run  # noqa: E402
+
+
+def ctx(tmp_path):
+    return pc_run.Ctx(tmp_path / "repo", tmp_path / "inst", tmp_path / "out", 4)
+
+
+def flat(step):
+    return [" ".join(map(str, (c["argv"] if isinstance(c, dict) and "argv" in c else c.get("shell") if isinstance(c, dict) else c))) for c in step.cmds]
+
+
+def test_profile_8_and_16_cores():
+    p8, p16 = pc_profile.profile(8), pc_profile.profile(16)
+    assert (p8["jobs"], p8["build_pool"], p8["pytest_workers"]) == (4, 12, 3)
+    assert (p16["jobs"], p16["build_pool"], p16["pytest_workers"]) == (8, 16, 6)
+    assert p8["compile_mask"] == 0xFFF0 and p16["compile_mask"] == 0xFFFFFFF0
+
+
+def test_profile_env_beats_file(monkeypatch):
+    monkeypatch.setenv("MC2_PC_CORES", "12")
+    assert pc_profile.cores() == 12
+
+
+def test_game_rows_pin_the_2070(tmp_path):
+    c = ctx(tmp_path)
+    for row in ("smoke-lite", "smoke-tier1", "syncval", "capture:mc2_01:mc2_01_saved_205644", "seq:mc2_01:mc2_01_saved_205644:10",
+                "screen:main_menu", "gpu-passes", "toy:day", "scene:s1", "toyfx:all"):
+        s = pc_run.plan(row, c)
+        assert s.kind == "game", row
+        text = " ".join(flat(s)) + str([x.get("env") for x in s.cmds if isinstance(x, dict)])
+        assert "2070" in text and "xtx" not in text.lower(), row
+
+
+def test_headless_rows_hold_no_gpu(tmp_path):
+    c = ctx(tmp_path)
+    for row in ("determinism:mc2_10", "saveload:mc2_01", "unit", "lint", "contracts", "pytest"):
+        assert pc_run.plan(row, c).kind == "cpu", row
+    assert "--headless-both" in flat(pc_run.plan("determinism:mc2_10", c))[0]
+    assert "--headless" in flat(pc_run.plan("saveload", c))[0]
+
+
+def test_determinism_mc2_24_ticks_and_audit(tmp_path):
+    c = ctx(tmp_path)
+    assert "--ticks 2600" in flat(pc_run.plan("determinism:mc2_24", c))[0]
+    assert pc_run.plan("determinism:mc2_10:audit", c).cmds[0]["env"]["MC2_SIM_OVERLAP_AUDIT"] == "12"
+
+
+def test_capture_resolution_and_env(tmp_path):
+    s = pc_run.plan("capture:mc2_10:mc2_10_night:MC2_FOO=1+MC2_BAR=2@3840x2160", ctx(tmp_path))
+    t = flat(s)[0]
+    assert "MC2_WIDTH=3840" in t and "MC2_HEIGHT=2160" in t and "MC2_FOO=1" in t and "MC2_BAR=2" in t
+    assert "mc2_10_night.json" in t
+
+
+def test_capture_bookmark_file_with_drive_letter(tmp_path):
+    mission, bm, cev, res = pc_run.split_capture("capture:mc2_01:G:/x/y/z.json:A=1@1920x1080")
+    assert (mission, bm, cev, res) == ("mc2_01", "G:/x/y/z.json", "A=1", "1920x1080")
+
+
+def test_build_width_follows_jobs(tmp_path):
+    c = ctx(tmp_path)
+    c.jobs = 8
+    assert "-j8" in flat(pc_run.plan("unit", c))[0]
+
+
+def test_unsupported_rows_say_why(tmp_path):
+    for row in ("nvprof:mc2_01", "syncval:imgui", "syncval:canary", "bogus"):
+        s = pc_run.plan(row, ctx(tmp_path))
+        assert s.kind == "unsupported" and s.note, row
+
+
+def test_toy_rows_need_toy_build(tmp_path):
+    for row in ("toy:day", "scene:s1:low:day:a+b", "toyfx:all:day:1920x1080:0"):
+        assert pc_run.plan(row, ctx(tmp_path)).needs_toy, row
+    s = pc_run.plan("scene:s1:low:day:--x+--y", ctx(tmp_path))
+    assert "--x" in s.cmds[0]["argv"] and "--y" in s.cmds[0]["argv"]
+
+
+def test_lint_row_needs_no_build(tmp_path):
+    assert not pc_run.plan("lint", ctx(tmp_path)).needs_build
+    assert pc_run.plan("smoke-lite", ctx(tmp_path)).needs_build
+
+
+def test_no_baseline_maps_to_4():
+    assert pc_run.verdict_code("determinism:mc2_10", 1, "x\nbaseline FAIL no baseline at foo") == 4
+    assert pc_run.verdict_code("smoke-lite", 1, "baseline FAIL no baseline at foo") == 1
+
+
+def test_gpu_lock_is_exclusive_and_times_out(tmp_path, monkeypatch):
+    monkeypatch.setattr(pc_run, "GPU_LOCK", tmp_path / "gpu.lock")
+    with pc_run.gpu_launch_lock("a", 1) as got:
+        assert got
+        with pc_run.gpu_launch_lock("b", 1) as got2:
+            assert not got2
+    with pc_run.gpu_launch_lock("c", 1) as got3:
+        assert got3

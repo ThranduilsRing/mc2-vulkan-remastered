@@ -40,7 +40,7 @@ py -3 tools/toy_scene/fx_sheet.py ... --ab "base=" "wide=--env NAME=VALUE" --ab-
 Writes one PNG per preset x camera (`low`, `close`) x resolution, `contact.png` (all of them tiled), `strip.png` (N consecutive frames of the first
 shot, `--seq-dt` apart) and, with `--ab`, `ab.png` (each variant side by side: extra toy args and/or a shader directory through `MC2_VULKAN_SPV_DIR`).
 
-On the box: `py -3 tools/box_run.py --gpu auto -- "toyfx:laser,pulse:day,night:1920x1080,4096x2160:8"`; the sheets land under the run's report dir (`toyfx/`).
+On the box (or on the PC 2070 with `--local`): `py -3 tools/box_run.py --gpu auto -- "toyfx:laser,pulse:day,night:1920x1080,4096x2160:8"`; the sheets land under the run's report dir (`toyfx/`).
 On the PC use the 2070 only (`--gpu 2070`, `MC2_VK_DEVICE=2070`), headless and offscreen.
 
 ## The loop for a look lane
