@@ -892,7 +892,7 @@ long Mech3DAppearance::render (long depthFixup)
 					}
 				}
 				
-				if ((unitAnim().currentGestureId == GestureJump) && unitAnim().inJump && jumpJetEffect && jumpJetEffect->IsExecuted())
+				if ((presentedAnimation().currentGestureId == GestureJump) && presentedAnimation().inJump && jumpJetEffect && jumpJetEffect->IsExecuted())
 				{
 					long jumpNodeId = mechType->numSmokeNodes + mechType->numWeaponNodes;
 					glm::vec3 jumpNodePos = getNodePosition(jumpNodeId);
@@ -1041,7 +1041,7 @@ long Mech3DAppearance::render (long depthFixup)
 		}
 	}
 
-	if (contactView.model && unitAnim().rightArmOff && rightArm && rightArmInView)
+	if (contactView.model && presentedAnimation().rightArmOff && rightArm && rightArmInView)
 	{
 		Camera::HazeFactor = rightArmHazeFactor;
 
@@ -1085,7 +1085,7 @@ long Mech3DAppearance::render (long depthFixup)
 		}
 	}
  	
-	if (contactView.model && unitAnim().leftArmOff && leftArm && leftArmInView)
+	if (contactView.model && presentedAnimation().leftArmOff && leftArm && leftArmInView)
 	{
 		Camera::HazeFactor = leftArmHazeFactor;
 
