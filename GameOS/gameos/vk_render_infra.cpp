@@ -1,5 +1,6 @@
 #define NOMINMAX
 #include "vk_render_infra.h"
+#include "../../mclib/sim_overlap.h"
 #include "build_identity.h"
 #include "hitch_stats.h"
 #include "gos_profiler.h"
@@ -51,7 +52,6 @@ extern uint32_t g_mc2RenderFrame;   // mclib/tgl.cpp
 #include <utility>
 #include "mc2fmt.h"
 
-extern long turn;
 extern "C" int mc2_vk_terrain_island_prewarm(int,int);
 extern "C" int mc2_vk_sky_island_prewarm(int,int);
 extern "C" int mc2_vk_mech_island_prewarm(int,int);
@@ -497,7 +497,7 @@ void panel() {
 void breadcrumb(std::string_view kind,std::string_view name,uint64_t hash,VkCommandBuffer cb, uint64_t frame) {
     auto& s=state(); const LONG sequence=InterlockedIncrement(&s.cursor); auto& crumb=s.crumbs[static_cast<uint32_t>(sequence)%s.crumbs.size()];
     if(InterlockedCompareExchange(&crumb.writing,1,0)!=0) return;
-    std::snprintf(crumb.text,sizeof(crumb.text),"seq=%ld tick=%ld frame=%llu kind=%.*s name=%.*s hash=%016llx",sequence,::turn,(frame == UINT64_MAX ? engineVulkanContextNoWait().tracker().frameNo() : frame),static_cast<int>(kind.size()),kind.data(),static_cast<int>(std::min<size_t>(name.size(),230)),name.data(),hash);
+    std::snprintf(crumb.text,sizeof(crumb.text),"seq=%ld tick=%ld frame=%llu kind=%.*s name=%.*s hash=%016llx",sequence,mc2::overlap::g_extractedTick.load(std::memory_order_relaxed),(frame == UINT64_MAX ? engineVulkanContextNoWait().tracker().frameNo() : frame),static_cast<int>(kind.size()),kind.data(),static_cast<int>(std::min<size_t>(name.size(),230)),name.data(),hash);
     InterlockedExchange(&crumb.writing,0);
     auto retain=[&](auto& ring,volatile LONG& cursor) {
         auto& entry=ring[static_cast<uint32_t>(InterlockedIncrement(&cursor))%ring.size()];

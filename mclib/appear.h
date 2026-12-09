@@ -162,6 +162,8 @@ public:
         float pitch = 0.0f, roll = 0.0f;   // vehicles: body pitch/roll request while wrecked
     };
     virtual void setSimInput(const SimInput&) {}
+    // Main at the render extract (no tick in flight): publishes draw-only parameters the tick wrote while the draw could run.
+    virtual void commitSimDrawState() {}
     std::shared_ptr<mc2::sim::SimPose> simPose = std::make_shared<mc2::sim::SimPose>();
 
 	//Data Members

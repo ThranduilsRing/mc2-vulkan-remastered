@@ -173,14 +173,27 @@ inline void noteBake(std::string_view state, int dirtyBatch, int objRecord, std:
 struct ScopeTable {
     struct Slot { std::string_view name; double ms; };
     static constexpr int kMax = 160;
-    Slot slots[kMax];
-    int n = 0;
+    struct Snapshot { Slot slots[kMax]; int n = 0; };
+    // The frame thread and the present worker (texture residency pump) both open scopes: a mutex, region-level calls only.
     void add(std::string_view name, double ms) {
-        for (int i = 0; i < n; ++i) if (slots[i].name == name) { slots[i].ms += ms; return; }
-        if (n < kMax) slots[n++] = {name, ms};
+        std::lock_guard<std::mutex> lock(m_);
+        for (int i = 0; i < n_; ++i) if (slots_[i].name == name) { slots_[i].ms += ms; return; }
+        if (n_ < kMax) slots_[n_++] = {name, ms};
     }
+    Snapshot snapshot() {
+        std::lock_guard<std::mutex> lock(m_);
+        Snapshot s;
+        for (int i = 0; i < n_; ++i) s.slots[i] = slots_[i];
+        s.n = n_;
+        return s;
+    }
+    void reset() { std::lock_guard<std::mutex> lock(m_); n_ = 0; }
+private:
+    std::mutex m_;
+    Slot slots_[kMax];
+    int n_ = 0;
 };
-inline ScopeTable& scopes() { static ScopeTable t; return t; }   // render thread only
+inline ScopeTable& scopes() { static ScopeTable t; return t; }
 
 struct Scope {
     std::string_view name;

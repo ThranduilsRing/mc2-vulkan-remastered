@@ -1,0 +1,37 @@
+# ThreadSanitizer suppressions for the MC2_TSAN build (cmake -DMC2_TSAN=ON; ENGINE-ARCH-01.2).
+# THIRD-PARTY CODE ONLY: GPU drivers, the Vulkan loader and layers, SDL, X11/Mesa/ALSA. Nothing from our own sources is
+# suppressed here; a race in engine code must show up in the report.
+# Use: TSAN_OPTIONS="suppressions=<src>/tsan.supp" ./mc2 ...
+
+# Vulkan loader, ICDs and validation layers (uninstrumented, internal locking TSan cannot model)
+called_from_lib:libvulkan.so.1
+called_from_lib:libGLX_nvidia.so.0
+called_from_lib:libnvidia-glcore.so
+called_from_lib:libnvidia-eglcore.so
+called_from_lib:libnvidia-vulkan-producer.so
+called_from_lib:libnvidia-rtcore.so
+called_from_lib:libnvidia-glvkspirv.so
+called_from_lib:libnvidia-gpucomp.so
+called_from_lib:libnvidia-nvvm.so
+called_from_lib:libGLX_mesa.so.0
+called_from_lib:libvulkan_lvp.so
+called_from_lib:libvulkan_radeon.so
+called_from_lib:libVkLayer_khronos_validation.so
+called_from_lib:libVkLayer_MESA_device_select.so
+
+# SDL (windowing, audio thread, joystick), X11 and audio backends
+called_from_lib:libSDL3.so.0
+called_from_lib:libSDL3_mixer.so.0
+called_from_lib:libSDL3_ttf.so.0
+called_from_lib:libX11.so.6
+called_from_lib:libxcb.so.1
+called_from_lib:libXext.so.6
+called_from_lib:libasound.so.2
+called_from_lib:libpulse.so.0
+called_from_lib:libdbus-1.so.3
+
+# Statically linked third-party code (matched by frame function name)
+race:^SDL_
+race:^X11_
+race:^ALSA_
+race:^Pulse

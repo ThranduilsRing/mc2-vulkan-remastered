@@ -12,6 +12,7 @@
 #include "Gates/gate.h"
 #include "../mclib/camera.h"
 #include "../mclib/timing.h"
+#include "../mclib/sim_overlap.h"
 #include "../GameOS/gameos/beam_lights.h"
 #include "../mclib/gosfx/effect.hpp"
 #include <tracy/Tracy.hpp>
@@ -28,6 +29,7 @@ void extractRenderFrame(float tickAlpha)
 	{ ZoneScopedN("ExtractRenderList.Clock");
 	auto& clk = mc2::render_view::stagingClock();
 	clk.turn = static_cast<int32_t>(turn);
+	mc2::overlap::g_extractedTick.store(turn, std::memory_order_relaxed);
 	clk.scenarioTime = scenarioTime;
 	clk.dt = frameLength;
 	clk.frame = g_mc2FrameCounter;
@@ -89,7 +91,8 @@ void GameObject::extractRenderView(mc2::render_view::RenderView& view)
 	view.position = position;
 	view.watchId = getWatchID(false);
 	view.objClass = static_cast<uint8_t>(getObjectClass());
-	if (appearance) appearance->captureDrawRecord();   // the draw reads this copy, not the members the tick writes
+	if (appearance) appearance->commitSimDrawState();   // the tick's draw-only appearance parameters, now that it is quiescent
+	if (appearance) appearance->captureDrawRecord();   // the draw reads this copy, not the members the tick writes; after the commit so it holds the published values
 }
 
 void GameObject::renderView(const mc2::render_view::RenderView&)

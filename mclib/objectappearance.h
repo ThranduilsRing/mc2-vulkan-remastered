@@ -21,6 +21,7 @@ ObjectAppearance.h	: Interface for the ObjectAppearance component, building and 
 #endif
 
 #include "mc2_czstring.h"
+#include "sim_overlap.h"
 #include<memory>
 #include<string>
 
@@ -107,8 +108,30 @@ class ObjectAppearance: public Appearance
 		}
 
 		virtual ~ObjectAppearance(){}
-	
+
+		// The draw-only half of setObjectParameters for appearances the tick drives directly (buildings, trees): on the sim
+		// worker the values wait in the pending copy and reach selected/teamId/homeTeamRelationship at the render extract,
+		// so an overlapped draw never reads them mid-write. Everywhere else they land at once.
+		void setDrawParameters (long sel, long team, long homeRelations)
+		{
+			if (mc2::overlap::onSimWorker())
+			{
+				pendingSelected_ = sel; pendingTeamId_ = team; pendingHomeRelation_ = homeRelations; pendingDraw_ = true;
+				return;
+			}
+			selected = sel; teamId = team; homeTeamRelationship = homeRelations;
+			pendingDraw_ = false;
+		}
+		void commitSimDrawState() override
+		{
+			if (!pendingDraw_) return;
+			selected = pendingSelected_; teamId = pendingTeamId_; homeTeamRelationship = pendingHomeRelation_;
+			pendingDraw_ = false;
+		}
+
 	protected:
+		long	pendingSelected_ = 0, pendingTeamId_ = -1, pendingHomeRelation_ = 0;
+		bool	pendingDraw_ = false;
 		
 		long	highlightColor;
 		ObjectAppearance(){	highlightColor = 0; damage = 0; lightIntensity = rotation = 0.0; selected = 0; pilotName[0] = 0;}

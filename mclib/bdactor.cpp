@@ -811,12 +811,9 @@ void BldgAppearance::setObjectParameters (const glm::vec3 &pos, float Rot, long 
 
 	position = pos;
 
-	selected = sel;
-
 	actualRotation = Rot;
 
-	teamId = team;
-	homeTeamRelationship = homeRelations;
+	setDrawParameters(sel, team, homeRelations);
 }
 
 bool BldgAppearance::isMouseOver (float px, float py)

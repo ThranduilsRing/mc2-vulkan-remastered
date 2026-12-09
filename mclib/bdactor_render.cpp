@@ -4,6 +4,7 @@
 #include "sim_overlap.h"
 #include <array>
 #include "../RenderCore/axis_convert.h"
+#include "../code/render_view.h"
 #include "mc2fmt.h"
 #include "Gates/gate.h"
 #include "diagnostic_trace.h"
@@ -66,7 +67,7 @@ long BldgAppearance::render (long depthFixup)
 			const auto lo = bldgShape->GetMinBox();
 			const auto hi = bldgShape->GetMaxBox();
 			mc2::fmt::print_err("[SUPPORT_CRAFT] event=appearance turn={} shape={:016X} inView={} lod={} anim={} pos={},{},{} bounds={},{},{}:{},{},{} radius={}\n",
-				turn, mc2::fmt::as_ptr(static_cast<void*>(bldgShape)), inView, currentLOD, rec.currentFrame,
+				mc2::render_view::clock().turn, mc2::fmt::as_ptr(static_cast<void*>(bldgShape)), inView, currentLOD, rec.currentFrame,
 				position.x, position.y, position.z, lo.x, lo.y, lo.z, hi.x, hi.y, hi.z, bldgShape->GetExtentRadius());
 		}
 	}
