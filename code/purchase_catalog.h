@@ -92,11 +92,39 @@ inline int missionNumber(std::string_view path) {
     return n >= 1 && n <= 24 ? n : 0;
 }
 
-inline bool sameStem(std::string_view a, std::string_view b) {
+inline bool sameStemExact(std::string_view a, std::string_view b) {
     return a.size() == b.size() && std::equal(a.begin(), a.end(), b.begin(), [](char x, char y) {
         const auto lower = [](char c) { return c >= 'A' && c <= 'Z' ? c + ('a' - 'A') : c; };
         return lower(x) == lower(y);
     });
+}
+
+// Stock data spells the Javelin chassis "jevelin" (buildings.csv row and unlocks.fit Unit174) while installed packs ship
+// javelin.csv, so the two spellings name one chassis. Returns the other spelling, or empty when the stem has no alias.
+inline std::string_view aliasStem(std::string_view stem) {
+    if (sameStemExact(stem, "jevelin")) return "javelin";
+    if (sameStemExact(stem, "javelin")) return "jevelin";
+    return {};
+}
+
+inline bool sameStem(std::string_view a, std::string_view b) {
+    if (sameStemExact(a, b)) return true;
+    const auto alias = aliasStem(a);
+    return !alias.empty() && sameStemExact(alias, b);
+}
+
+// A chassis CSV path with its stem swapped for the alias spelling ("data/objects/jevelin.csv" -> ".../javelin.csv"),
+// empty when the stem has no alias. Used to retry a chassis open that missed under the stock spelling.
+inline std::string aliasChassisPath(std::string_view path) {
+    const auto slash = path.find_last_of("/\\");
+    const auto dir = slash == path.npos ? std::string_view{} : path.substr(0, slash + 1);
+    const auto file = path.substr(dir.size());
+    const auto dot = file.rfind('.');
+    const auto stem = file.substr(0, dot);
+    const auto ext = dot == file.npos ? std::string_view{} : file.substr(dot);
+    const auto alias = aliasStem(stem);
+    if (alias.empty()) return {};
+    return std::string(dir) + std::string(alias) + std::string(ext);
 }
 
 inline bool unlocked(std::string_view chassis, int mission, const std::vector<Unlock>& table) {
