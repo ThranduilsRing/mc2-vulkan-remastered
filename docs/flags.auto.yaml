@@ -2140,7 +2140,7 @@ flags:
     default: false
     rule: Std
     owner: code
-    doc: "SIM-OFFPATH-2: start the banked sim tick before DrawScreen so it overlaps draw recording (needs MC2_SIM_OVERLAP); off = tick starts after recording."
+    doc: "SIM-OFFPATH-2: start the banked sim tick before DrawScreen so it overlaps draw recording (needs MC2_SIM_OVERLAP); off = the tick starts after recording."
     smoke_passthrough: true
     verified: true
   - name: MC2_SIM_FAULT_INJECT
