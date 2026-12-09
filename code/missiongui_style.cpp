@@ -17,6 +17,8 @@
 #include <cstring>
 #include "../GuiRuntime/GuiRuntime.h"
 #include "mc2_czstring.h"
+#include "wasd_layout.h"
+#include "Gates/render_options.h"
 
 namespace {
 // Bounded, NUL-terminated copy (replaces MSVC-only strncpy_s(_TRUNCATE) so the Linux box build compiles).
@@ -1392,6 +1394,7 @@ int MissionInterfaceManager::update( bool leftClickedClick, bool rightClickedCli
 
 	int i = 0;
 	int last = MAX_COMMAND;
+	syncWasdLayout();
 
 	if ( controlGui.updateChat() )
 	{
@@ -1498,5 +1501,49 @@ int MissionInterfaceManager::update( bool leftClickedClick, bool rightClickedCli
 		}
 	}
 
+	if ( last == MAX_COMMAND && wasdPan() )	// not while the chat box has the keyboard
+		bRetVal = 1;
+
 	return bRetVal;
+}
+
+bool MissionInterfaceManager::wasdMoved[MAX_COMMAND] = {};
+
+void MissionInterfaceManager::syncWasdLayout()
+{
+	long keys[MAX_COMMAND];
+	for ( int i = 0; i < MAX_COMMAND; i++ )
+		keys[i] = commands[i].key;
+	mc2::wasdkeys::sync( std::span<long>( keys ), std::span<bool>( wasdMoved ), mc2::options::current().wasdLayout );
+	for ( int i = 0; i < MAX_COMMAND; i++ )
+		commands[i].key = keys[i];
+}
+
+// W/A/S/D drive the scroll commands while no command owns the bare letter. A pilot view keeps the letters for driving
+// (commandKeyPasses), and a held modifier means a different chord, so neither pans.
+int MissionInterfaceManager::wasdPan()
+{
+	if ( !mc2::options::current().wasdLayout || userInput->shift() || userInput->ctrl() || userInput->alt() )
+		return 0;
+	if ( !mc2::pilot::commandKeyPasses( false ) )
+		return 0;
+	long keys[MAX_COMMAND];
+	for ( int i = 0; i < MAX_COMMAND; i++ )
+		keys[i] = commands[i].key;
+	int acted = 0;
+	static bool wasHeld[mc2::wasdkeys::kPanAliasCount] = {};
+	for ( size_t k = 0; k < mc2::wasdkeys::kPanAliasCount; k++ )
+	{
+		const auto& a = mc2::wasdkeys::kPanAliases[k];
+		const bool held = mc2::wasdkeys::panAliasActive( std::span<const long>( keys ), a ) && userInput->getKeyDown( gosEnum_KeyIndex(a.key) );
+		if ( held && commands[a.cmd].function && (this->*commands[a.cmd].function)() )
+			acted = 1;
+		if ( held != wasHeld[k] )	// proof trace: where the camera is when a pan key goes down / up
+		{
+			const glm::vec3 p = eye->getPosition();
+			mc2::fmt::print_out("[WASD v1] key={} {} eye={:.1f},{:.1f},{:.1f}\n", static_cast<char>(a.key), held ? "down" : "up", p.x, p.y, p.z);
+			wasHeld[k] = held;
+		}
+	}
+	return acted;
 }

@@ -272,11 +272,29 @@ def pack_mod(mod_dir: str, out_dir: Path) -> Path:
     return package_path
 
 
+def precook_mod(mod_dir: str, install: str, mod_load: str) -> None:
+    """Build <mod_dir>/precooked.mc2pc with the engine's own cooker so the package ships the mod's shapes in the runtime format
+    (the game then loads them with no cook). The mod must be installed in <install>/mods/<id>; mc2_mod_load must be the shipped sha."""
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+    try:
+        import precook_pack  # noqa: E402  (tools/precook_pack.py; the repo's engine tooling, not part of the modkit)
+    except ImportError as exc:
+        raise SystemExit("--precook-install needs tools/precook_pack.py from the engine repo") from exc
+    mod_id, _name, _version = _read_mod_json(mod_dir)
+    stats = precook_pack.build_mod_pack(Path(install), Path(mod_load), mod_id, Path(mod_dir))
+    print(f"precook: {mod_id}: {stats['entries']} entries, {stats['raw_bytes']} raw -> {stats['bytes']} bytes")
+
+
 def cmd_pack(args: argparse.Namespace) -> int:
     mod_dir = str(Path(args.mod_dir).resolve())
     if not os.path.isdir(mod_dir):
         print(f"ERROR: mod directory not found: {mod_dir}", file=sys.stderr)
         return 1
+    if bool(args.precook_install) != bool(args.precook_mod_load):
+        print("ERROR: --precook-install and --precook-mod-load go together", file=sys.stderr)
+        return 1
+    if args.precook_install:
+        precook_mod(mod_dir, args.precook_install, args.precook_mod_load)
     out_dir = Path(args.out).resolve() if args.out else Path(mod_dir).parent
     package_path = pack_mod(mod_dir, out_dir)
     mod_id, _name, version = _read_mod_json(mod_dir)
@@ -810,6 +828,9 @@ def _build_parser() -> argparse.ArgumentParser:
     p_pack = sub.add_parser("pack", help="Pack a mod directory into a .mc2mod archive")
     p_pack.add_argument("mod_dir", help="Path to the mod project directory")
     p_pack.add_argument("--out", metavar="DIR", help="Output directory (default: parent of mod_dir)")
+    p_pack.add_argument("--precook-install", metavar="DIR", help="Cook the mod's shapes first and ship <mod_dir>/precooked.mc2pc in the package "
+                        "(a deploy root with the mod installed in mods/<id>; needs --precook-mod-load)")
+    p_pack.add_argument("--precook-mod-load", metavar="EXE", help="mc2_mod_load.exe built at the same sha as the install's mc2.exe")
 
     # verify-lite
     p_verify = sub.add_parser("verify-lite", help="Verify archive integrity vs embedded package.json")

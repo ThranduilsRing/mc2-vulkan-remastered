@@ -1,4 +1,5 @@
 #include "Platform/Clock.hpp"
+#include "sim_overlap.h"
 // Terrain: Terrain::render, draw-command flush and the water render paths.
 // Declared in the class headers; shared names in terrain_internal.h.
 #include "terrain_internal.h"
@@ -8,6 +9,10 @@
 //---------------------------------------------------------------------------
 void Terrain::render (void)
 {
+	// Reads Main-owned state only on the default path (quadList and the eye lighting are written by the frame part of the
+	// update, which never overlaps a tick). The mine cells are written by the tick: the default static-bake path reads them
+	// at the extract (RebuildMineStaticVBOIfDirty), so only the legacy per-quad mine path and the debug cell overlays below
+	// still read them live, and they carry their own markers.
 	//-----------------------------------
 	// render the cloud layer
 	//-----------------------------------
@@ -122,6 +127,7 @@ void Terrain::render (void)
 	    && quadList
 	    && numberQuads > 0)
 	{
+		mc2::overlap::assertSimQuiescent("draw:Terrain::render legacy mine cells");   // MC2_TERRAIN_INDIRECT_MINE=0 only
 		ZoneScopedN("Terrain::render lodChunkMineEnqueue");
 		TerrainQuad::enqueueMinesFromGrid(quadList, numberQuads);
 	}
@@ -148,6 +154,7 @@ void Terrain::render (void)
 	if (drawTerrainGrid || DrawDebugCells || drawLOSGrid)
 	{
 		ZoneScopedN("Terrain::render debugOverlays");
+		mc2::overlap::assertSimQuiescent("draw:Terrain::render debug cell overlays");   // reads live cell flags; debug toggles only
 		TerrainQuadPtr currentQuad = quadList;
 		for (long i = 0; i < numberQuads; i++)
 		{

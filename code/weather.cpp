@@ -28,6 +28,7 @@
 
 #include <algorithm>
 #include <cstdlib>
+#include "render_view.h"
 #include <vector>   // MC2_RAIN_BATCH staging buffer
 #include "sim_trace.h"
 #include "mc2fmt.h"
@@ -205,6 +206,7 @@ void Weather::init (DWORD maxDrops, float startingRain, float brChance, float lt
 //----------------------------------------------------------------------------------
 void Weather::update (void)
 {
+	mc2::overlap::assertMainThread("Weather::update");   // writes the eye lighting and the terrain rain light the draw reads
 	if (!weatherActive)
 		return;
 		
@@ -435,23 +437,40 @@ void Weather::update (void)
 }
 		
 //----------------------------------------------------------------------------------
-void Weather::render (void)
+void Weather::extractRenderDraw (mc2::render_view::WeatherDraw& out) const
 {
+	out.clear();
+	out.active = weatherActive;
 	if (!weatherActive)
 		return;
-		
- 	if (rainLevel >= 1.0f)
+	out.rainLevel = rainLevel;
+	if (rainLevel < 1.0f || !eye)
+		return;
+	float ambientFactor = eye->ambientRed + eye->ambientBlue + eye->ambientGreen;
+	ambientFactor /= 3.0f;
+	if (ambientFactor < 170.0f)
+		ambientFactor += ambientFactor * 0.5f;
+	else
+		ambientFactor = 255.0f;
+	out.ambientFactor = std::max(ambientFactor, 96.0f);
+	out.drops.resize(currentRainDrops);
+	for (DWORD i = 0; i < currentRainDrops; ++i)
+		out.drops[i] = {rainDrops[i].position, rainDrops[i].length};
+}
+
+//----------------------------------------------------------------------------------
+void Weather::render (void)
+{
+	const mc2::render_view::WeatherDraw& wx = mc2::render_view::weatherDraw();
+	if (!wx.active)
+		return;
+
+	if (wx.rainLevel >= 1.0f)
 	{
-		float ambientFactor = eye->ambientRed + eye->ambientBlue + eye->ambientGreen;
-		ambientFactor /= 3.0f;
-		
-		if (ambientFactor < 170.0f)
-			ambientFactor += ambientFactor * 0.5f;
-		else
-			ambientFactor = 255.0f;
-			
-		ambientFactor = std::max(ambientFactor, 96.0f);
-		
+		const float ambientFactor = wx.ambientFactor;
+		const long currentRainDrops = static_cast<long>(wx.drops.size());
+		const mc2::render_view::RainStreak* rainDrops = wx.drops.data();
+
 		gos_SetRenderState( gos_State_AlphaMode, gos_Alpha_AlphaInvAlpha);
 		gos_SetRenderState( gos_State_ShadeMode, gos_ShadeGouraud);
 		gos_SetRenderState( gos_State_MonoEnable, 0);
@@ -488,7 +507,8 @@ void Weather::render (void)
 				Stuff::Vector4D screen1, screen2;
 				// [PROJECTZ:Both id=weather_raindrop_top]
 				PROJECTZ_SITE("weather_raindrop_top", "Both");
-				bool onScreen = eye->projectForEffectAdmission(rainDrops[i].position, screen1);
+				glm::vec3 topPos = rainDrops[i].position;
+				bool onScreen = eye->projectForEffectAdmission(topPos, screen1);
 				if (onScreen)
 				{
 					glm::vec3  botPos = rainDrops[i].position;
@@ -537,7 +557,8 @@ void Weather::render (void)
 				Stuff::Vector4D screen1, screen2;
 				// [PROJECTZ:Both id=weather_raindrop_top]
 				PROJECTZ_SITE("weather_raindrop_top", "Both");
-				bool onScreen = eye->projectForEffectAdmission(rainDrops[i].position,screen1);
+				glm::vec3 topPos = rainDrops[i].position;
+				bool onScreen = eye->projectForEffectAdmission(topPos,screen1);
 				if (onScreen)
 				{
 					glm::vec3  botPos = rainDrops[i].position;

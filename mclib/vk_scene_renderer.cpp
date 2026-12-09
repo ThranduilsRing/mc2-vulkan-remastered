@@ -4,6 +4,7 @@
 #include "vk_scene_renderer_internal.h"
 #include "mc2fmt.h"
 #include "effect_resources.h"
+#include "../GameOS/gameos/hitch_stats.h"
 #include "../GameOS/gameos/vulkan_vfx_island.h"  // mission-unload sprite descriptor pool chain reset
 
 // --- Shadow shape collection (file-scope global, no struct layout impact) ---
@@ -112,18 +113,18 @@ void mc2::VkSceneRenderer::renderLists (RenderSubmissions& submissions)
 	// MC2_ISSPOTLGT batch. Must run before the ISSPOTLGT consumer loop below
 	// and AFTER every legacy addVertices for the frame (all of which happen in
 	// the object render pass, before renderLists). See mclib/cone_glow.cpp.
-	{ ZoneScopedN("RL.ConeGlow"); mc2_cone_glow::FlushFrame(); }
-	{ ZoneScopedN("RL.renderListsPreamble"); renderListsPreamble(submissions); }
-	{ ZoneScopedN("RL.renderListsSceneDataUpload"); renderListsSceneDataUpload(submissions); }
-	{ ZoneScopedN("RL.renderListsPostObjectsStateRestore"); renderListsPostObjectsStateRestore(submissions); }
-	renderListsStaticPropRegistryFlush(submissions);
-	{ ZoneScopedN("RL.renderListsDynamicShadowPass"); renderListsDynamicShadowPass(submissions); }
+	{ ZoneScopedN("RL.ConeGlow"); mc2_hitch2::Scope hs("rl.coneGlow"); mc2_cone_glow::FlushFrame(); }
+	{ ZoneScopedN("RL.renderListsPreamble"); mc2_hitch2::Scope hs("rl.preamble"); renderListsPreamble(submissions); }
+	{ ZoneScopedN("RL.renderListsSceneDataUpload"); mc2_hitch2::Scope hs("rl.sceneData"); renderListsSceneDataUpload(submissions); }
+	{ ZoneScopedN("RL.renderListsPostObjectsStateRestore"); mc2_hitch2::Scope hs("rl.stateRestore"); renderListsPostObjectsStateRestore(submissions); }
+	{ mc2_hitch2::Scope hs("rl.staticPropFlush"); renderListsStaticPropRegistryFlush(submissions); }
+	{ ZoneScopedN("RL.renderListsDynamicShadowPass"); mc2_hitch2::Scope hs("rl.dynShadow"); renderListsDynamicShadowPass(submissions); }
 	// Terrain samples the current mover map, after its producer has submitted.
-	{ ZoneScopedN("RL.TerrainFlush"); Terrain::flushDrawCommands(); }
-	{ ZoneScopedN("RL.renderListsTerrainSolid"); renderListsTerrainSolid(submissions); }
-	{ ZoneScopedN("RL.renderListsGpuStaticProps"); renderListsGpuStaticProps(submissions); }
-	{ ZoneScopedN("RL.renderListsOverlayBatches"); renderListsOverlayBatches(submissions); }
-	{ ZoneScopedN("RL.renderListsOverlaysOld"); renderListsOverlaysOld(submissions); }
+	{ ZoneScopedN("RL.TerrainFlush"); mc2_hitch2::Scope hs("rl.terrainFlush"); Terrain::flushDrawCommands(); }
+	{ ZoneScopedN("RL.renderListsTerrainSolid"); mc2_hitch2::Scope hs("rl.terrainSolid"); renderListsTerrainSolid(submissions); }
+	{ ZoneScopedN("RL.renderListsGpuStaticProps"); mc2_hitch2::Scope hs("rl.gpuStaticProps"); renderListsGpuStaticProps(submissions); }
+	{ ZoneScopedN("RL.renderListsOverlayBatches"); mc2_hitch2::Scope hs("rl.overlayBatches"); renderListsOverlayBatches(submissions); }
+	{ ZoneScopedN("RL.renderListsOverlaysOld"); mc2_hitch2::Scope hs("rl.overlaysOld"); renderListsOverlaysOld(submissions); }
 }
 
 void mc2::VkSceneRenderer::renderLegacyGlow()

@@ -27,6 +27,27 @@ inline constexpr float groundFootprintRadius(float extentRadius, bool jumping, b
     return jumping || airborne ? 0.0f : (extentRadius < 4.0f ? 4.0f : extentRadius);
 }
 
+// Weather::extractRenderDraw, at the render extract: the rain the frame draws. Weather::update moves the drops on the
+// sim tick, so the draw never reads Weather's own arrays.
+struct RainStreak { glm::vec3 position{0.0f}; float length = 0.0f; };
+struct WeatherDraw {
+    bool active = false;       // weatherActive
+    float rainLevel = 0.0f;
+    float ambientFactor = 0.0f; // mean camera ambient, sampled with the drops
+    std::vector<RainStreak> drops;
+    void clear() { active = false; rainLevel = ambientFactor = 0.0f; drops.clear(); }
+};
+
+// Footprints::extractRenderDraw and GameCamera::extractArcOverlay, at the render extract: the scene-draw inputs the tick
+// writes (the footprint ring grows on the mech update; a selected mover's ranges and facing move with the tick).
+struct FootprintPrint { long shape = 0; glm::vec3 corners[4]{}; };
+struct ArcRow { glm::vec3 position{0.0f}; float maxRange = 0.0f, optimalRange = 0.0f, minRange = 0.0f, rotation = 0.0f, fireArc = 0.0f; };
+struct SceneDraw {
+    std::vector<FootprintPrint> footprints;
+    std::vector<ArcRow> arcs;  // selected movers; filled only while MC2_TACTICAL_ARC_OVERLAY is on
+    void clear() { footprints.clear(); arcs.clear(); }
+};
+
 struct RenderClock {
     int32_t turn = 0;
     float scenarioTime = 0.0f;
@@ -192,6 +213,10 @@ const HudSnapshot& hud();
 void drawHudWaypoints(const HudMover& row);
 void drawHudOverviewPath(const HudMover& row, unsigned long color);
 
+WeatherDraw& stagingWeather();
+const WeatherDraw& weatherDraw();
+SceneDraw& stagingScene();
+const SceneDraw& sceneDraw();
 RenderClock& stagingClock();
 RenderList& stagingList();
 const RenderClock& clock();
@@ -204,6 +229,8 @@ struct FrameDraws {
     RenderClock clock;
     RenderList list;
     HudSnapshot hud;
+    WeatherDraw weather;
+    SceneDraw scene;
 };
 std::shared_ptr<const FrameDraws> freezeDrawFrame(uint64_t sequence);
 RenderCore::FrameArena* drawArena(); // retained CPU sequence; null for inline tools

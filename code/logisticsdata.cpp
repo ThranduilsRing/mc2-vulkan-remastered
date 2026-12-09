@@ -81,6 +81,11 @@ void LogisticsData::publishRules() const
 	const mc2::rules::GameRules published = mc2::rules::rulesToPublish( networked, rules() );
 	mc2::rules::publish( published );
 	MC2_LOG(Io, Info, "[GAME_RULES] snapshot networked={} calledShots={} pilotSkillWeight={} salvage={} cbillMultiplier={}", networked, published.calledShots, published.pilotSkillWeight, published.salvage, published.cbillMultiplier);
+	// Logged only for a custom ruleset, so a stock run's log is unchanged. A networked game plays stock whatever the campaign holds.
+	if (!mc2::rules::advancedIsStock( published ))
+		MC2_LOG(Io, Info, "[GAME_RULES] advanced range={} damage={} heatGen={} heatDiss={} bv={}/{}/{}/{}", published.rangeScale, published.damageScale, published.heatGeneration, published.heatDissipation, published.bvWeapon, published.bvArmor, published.bvStructure, published.bvExcess);
+	else if (networked && !mc2::rules::advancedIsStock( rules() ))
+		MC2_LOG(Io, Warn, "[GAME_RULES] networked game: the campaign's custom Advanced ruleset is ignored, every peer plays stock");
 #else
 	mc2::rules::publish( rules() );
 #endif

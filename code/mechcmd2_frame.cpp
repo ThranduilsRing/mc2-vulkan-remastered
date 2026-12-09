@@ -9,6 +9,7 @@
 #include "game_editor.h"
 #include "render_resource_owners.h"
 #include "prewarm.h"
+#include "../GameOS/gameos/hitch_stats.h"
 #include "Gates/gate.h"
 #include "mc2fmt.h"
 #include "screen_settle_capture.h"
@@ -71,6 +72,7 @@ void __stdcall UpdateRenderers()
 		if (mission && (!optionsScreenWrapper || optionsScreenWrapper->isDone() ) )
 		{
 			ZoneScopedN("UpdateRenderers missionRender");
+			mc2_hitch2::Scope hitchMission("draw.missionRender");
 			mission->render();
 			game_editor::draw();
 		}
@@ -105,6 +107,9 @@ void __stdcall UpdateRenderers()
 			ZoneScopedN("UpdateRenderers uiRender");
 			gos_SetRenderState( gos_State_Filter, gos_FilterNone );
 			gos_SetRenderState( gos_State_IsHUD, 1 );
+			// The frame's logic is done: the OS cursor takes the final shape once, not every intermediate set.
+			if (userInput)
+				userInput->presentNativeCursor();
 			// CURSOR-TOPMOST-1: when the ImGui pass will run this frame, the cursor is painted
 			// by it (foreground draw list = last 2D draw); the HUD-batch copy would sit
 			// under every ImGui HUD panel, so skip it.

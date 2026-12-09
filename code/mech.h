@@ -15,6 +15,7 @@
 #include <span>
 #include <string_view>
 #include "heat_model.h"
+#include "game_rules.h"
 #ifndef MCLIB_H
 #include"mclib.h"
 #endif
@@ -485,7 +486,7 @@ class BattleMech : public Mover {
 		virtual float weaponLocked (long weaponIndex, glm::vec3 targetPosition);
 
 		virtual float getWeaponHeat (long weaponIndex) {
-			return(MasterComponent::masterList[inventory[weaponIndex].masterID].getWeaponHeat());
+			return(mc2::heat::scaleHeat(MasterComponent::masterList[inventory[weaponIndex].masterID].getWeaponHeat(), mc2::rules::current().heatGeneration));
 		}
 
 		virtual void pilotingCheck (unsigned long situation = 0, float modifier = 0.0);

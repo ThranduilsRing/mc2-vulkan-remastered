@@ -527,6 +527,7 @@ static void draw_screen( void )
 		mc2resFrameAudit(viewport_w, viewport_h);
 
     if (pp) {
+        mc2_hitch2::Scope hitchBegin("draw.ppBeginScene");
         pp->resize(viewport_w, viewport_h);
         pp->beginScene();
     }
@@ -546,8 +547,11 @@ static void draw_screen( void )
             mc2_vk_terrain_set_native_prefix_clear_color(0.0f, 0.0f, 0.0f, 1.0f);
         // No terrain last frame (menu, loading, mech bay): nothing will clear the shared scene before the first island draws, so clear it now. A frame
         // with terrain is cleared by the terrain pass, or by the terrain flush's own guarantee.
-        if (!blueGrey) (void)mc2_vk_scene_clear(ppClear ? ppClear->getWidth() : viewport_w,
+        if (!blueGrey) {
+            mc2_hitch2::Scope hitchClear("draw.sceneClear");
+            (void)mc2_vk_scene_clear(ppClear ? ppClear->getWidth() : viewport_w,
                                               ppClear ? ppClear->getHeight() : viewport_h);
+        }
     }
 
     // Skybox disabled — terrain fog provides atmosphere, bright sky looked jarring
@@ -570,11 +574,11 @@ static void draw_screen( void )
             rfd.host = RenderHostKind::Game;
             RenderFrameDriver_RenderWorld(rfd);
         } else {
-            { ZoneScopedN("Camera.UpdateRenderers gos_RendererBeginFrame"); gos_RendererBeginFrame(); }
-            Environment.UpdateRenderers();
-            { ZoneScopedN("Camera.UpdateRenderers gos_RendererEndFrame"); gos_RendererEndFrame(); }
+            { ZoneScopedN("Camera.UpdateRenderers gos_RendererBeginFrame"); mc2_hitch2::Scope hitchBeginFrame("draw.rendererBeginFrame"); gos_RendererBeginFrame(); }
+            { mc2_hitch2::Scope hitchRenderers("draw.updateRenderers"); Environment.UpdateRenderers(); }
+            { ZoneScopedN("Camera.UpdateRenderers gos_RendererEndFrame"); mc2_hitch2::Scope hitchEnd("draw.rendererEndFrame"); gos_RendererEndFrame(); }
         }
-        RenderWorld::frameBannerTick();  // M1 Task 14 (m2 fix: post-EndFrame)
+        { mc2_hitch2::Scope hitchBanner("draw.banner"); RenderWorld::frameBannerTick(); }  // M1 Task 14 (m2 fix: post-EndFrame)
     }
 
 
@@ -587,7 +591,7 @@ static void draw_screen( void )
         // inner stages call each other, and GL_TIME_ELAPSED cannot nest.
         render_contract::beginPassScope(render_contract::PassIdentity::PostProcess,
                                         "gosPostProcess_endScene");
-        pp->endScene();
+        { mc2_hitch2::Scope hitchPost("draw.post"); pp->endScene(); }
         render_contract::endPassScope(render_contract::PassIdentity::PostProcess,
                                       "gosPostProcess_endScene");
     }
@@ -596,6 +600,7 @@ static void draw_screen( void )
     // default framebuffer holds scene+post-process, but BEFORE projectz_overlay
     // and HUD replay so neither leaks into the captured TGA. Default-off
     // (early-return when MC2_VISUAL_DIFF_CAPTURE is unset).
+    mc2_hitch2::Scope hitchDiag("draw.diagTicks");
     VisualDiff::onFrameTick();
 
     // Tier 5: in-process RenderDoc capture trigger. Default-off; activates
@@ -608,9 +613,10 @@ static void draw_screen( void )
     // AFTER post-process composite and BEFORE HUD replay so it sits over the
     // scene but below the HUD. No-op when overlay is off (default).
     projectz_overlay_render(Environment.drawableWidth, Environment.drawableHeight);
+    hitchDiag.end();
 
     // Replay buffered HUD draws to FB 0 (after post-process)
-    gos_RendererFlushHUDBatch();
+    { mc2_hitch2::Scope hitchHud("draw.hudFlush"); gos_RendererFlushHUDBatch(); }
 
 #ifdef MC2_IMGUI
     // FB 0 depth starts at 1.0 (GL default); only sceneFBO_ gets cleared during
@@ -620,7 +626,7 @@ static void draw_screen( void )
 
 
 
-    GuiRuntime::Render();
+    { mc2_hitch2::Scope hitchGui("draw.guiRender"); GuiRuntime::Render(); }
 #endif
 }
 
@@ -1155,11 +1161,15 @@ int gameos_main(int argc, char** argv)
         mc2_debug_state::maybeWriteRenderState(snap);
     frameEmitDrawPackets(snap);
 
+        // SIM-OFFPATH-2: with the gate on, the tick starts here and overlaps draw recording; off, it starts after recording.
+        // Off stays the default until every live read inside draw_screen is gone (the audit's list).
+        const bool earlyKick = mc2::gate::get<"MC2_SIM_EARLY_KICK">();
+        if (earlyKick) mc2::overlap::beginFrameDraw();
         {
             mc2::render_view::DrawFrameScope drawFrame(*snap.draws, &snap.frameArena);
             // RenderView still borrows appearances and gosFX particle arrays.
             // Record their native draw commands before the next tick can mutate them.
-            mc2::overlap::assertSimQuiescent("DrawScreen");
+            if (!earlyKick) mc2::overlap::assertSimQuiescent("DrawScreen");
             ZoneScopedN("DrawScreen");
             mc2_hitch::HitchScope _hitchRender(mc2_hitch::HitchSpanKind::PhaseRender);
 
@@ -1167,18 +1177,22 @@ int gameos_main(int argc, char** argv)
             vk_render_pass_timer::Arm();   // frame top, outside every submit lock (see Arm)
 #endif
             graphics::main_phase("draw");
-            draw_screen();
+            { mc2::battlebench::WaitScope drawRec(mc2::battlebench::DrawRecordNs); draw_screen(); }
         }
         // Release copied containers and marker holders on Main before retiring
         // their CPU sequence and draining typed resource destruction.
-        snap.draws.reset();
-        RetireRenderSnapshot(packetSequence);
-        RenderCore::framePackets().retire(packetSequence);
+        // Early kick: the holders (waypoint marker appearances) and the retire run after the join below, never with a tick in flight.
+        const auto releaseFrameHolders = [&] {
+            snap.draws.reset();
+            RetireRenderSnapshot(packetSequence);
+            RenderCore::framePackets().retire(packetSequence);
+        };
+        if (!earlyKick) releaseFrameHolders();
 
         // Only the recorded native commands are independent of mutable simulation state.
-        mc2::overlap::beginFrameDraw();
+        if (!earlyKick) mc2::overlap::beginFrameDraw();
         // Submit while the next tick runs; recording and holder release above stay quiescent.
-        if (mc2vk::engineVulkanContextValid()) mc2vk::getOrCreateEngineVulkanContext().kick();
+        if (mc2vk::engineVulkanContextValid()) { mc2_hitch2::Scope hitchKick("draw.kick"); mc2vk::getOrCreateEngineVulkanContext().kick(); }
 
         // Wait before probes and frame counters touch live state;
         // the battle CPU timer includes any uncovered tick time rather than hiding it behind the frame cap.
@@ -1191,6 +1205,7 @@ int gameos_main(int argc, char** argv)
             mc2::overlap::waitWorker();
             mc2_hitch2::stats().simJoinNs.fetch_add(static_cast<uint64_t>(std::chrono::duration<double, std::nano>(std::chrono::steady_clock::now() - joinT0).count()), std::memory_order_relaxed);
         }
+        if (earlyKick) releaseFrameHolders();
         // Drain the graveyard only once the sim worker is joined: its commands destroy appearances and effects that
         // the worker may be referencing (AppearanceTypeList refcounts are not atomic).
         mc2::tick::retireRenderPacket(packetSequence);
@@ -1267,12 +1282,13 @@ int gameos_main(int argc, char** argv)
 
         FrameMark;
 #ifdef MC2_VULKAN
-        mc2vk::reportDescWrites();
+        { mc2_hitch2::Scope hitchDesc("tail.reportDescWrites"); mc2vk::reportDescWrites(); }
 #endif
-        mc2::gpumem::tick(static_cast<unsigned long>(g_mc2FrameCounter.load(std::memory_order_relaxed)));   // VRAM.Process.MB plot beside the frame marks
+        { mc2_hitch2::Scope hitchMem("tail.gpumemTick"); mc2::gpumem::tick(static_cast<unsigned long>(g_mc2FrameCounter.load(std::memory_order_relaxed))); }   // VRAM.Process.MB plot beside the frame marks
 
         {
             ZoneScopedN("Frame.ExitCheck");
+            mc2_hitch2::Scope hitchExit("tail.exitCheck");
             g_exit |= gosExitGameOS();
         }
 

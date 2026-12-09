@@ -6,8 +6,10 @@ import os
 from pathlib import Path
 import re
 from shutil import copy2
+import shutil
 import subprocess
 import sys
+import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
@@ -170,6 +172,7 @@ def _run_mission(mission, install, seconds, batch, invulnerable, sim_speed, goto
         if objectives := ISSUE_10_OBJECTIVES.get(mission):
             env["MC2_PLAY_MISSION_GOTO"] = "complete:" + ",".join(map(str, objectives))
         cmd.append("--allow-any-mission")
+    xdg_config = None
     options = Path(install) / "options.cfg"
     original = options.read_bytes() if ai is not None else None
     if ai is not None:
@@ -178,6 +181,11 @@ def _run_mission(mission, install, seconds, batch, invulnerable, sim_speed, goto
         text = re.sub(r"(?im)^\s*l\s+GameRulesAI\s*=.*$", "", original.decode("latin1"))
         text = text.replace("[MechCommander2]", "[MechCommander2]\r\nl GameRulesAI = " + str(int(ai == "smarter")), 1)
         options.write_bytes(text.encode("latin1"))
+        if os.name != "nt":
+            # Off Windows the engine reads options.cfg from its XDG config dir, into which the install's file is copied once
+            # (skip_existing): a stale copy there would ignore the AI choice written above, so give the run an empty config dir.
+            xdg_config = tempfile.mkdtemp(prefix="play_mission_xdg_")
+            env["XDG_CONFIG_HOME"] = xdg_config
     sys.path.insert(0, str(ROOT / "scripts"))
     import console_child
     try:
@@ -187,6 +195,8 @@ def _run_mission(mission, install, seconds, batch, invulnerable, sim_speed, goto
     finally:
         if original is not None:
             options.write_bytes(original)
+        if xdg_config:
+            shutil.rmtree(xdg_config, ignore_errors=True)
     text = result.stdout
     artifacts = re.findall(r"^\[runner\] artifacts: (.+)$", text, re.MULTILINE)
     if artifacts:
@@ -241,6 +251,7 @@ def main(argv=None):
     missions.add_argument("--mission")
     missions.add_argument("--batch", nargs="+", help="mission names, or issue-10 for the scripted-movement regression under both AI rules")
     ap.add_argument("--install", default=DEFAULT_INSTALL)
+    ap.add_argument("--only", metavar="MISSION[,MISSION]", help="with --batch issue-10: run only these scripted-move missions (triage)")
     ap.add_argument("--ai", choices=("smarter", "stock"), help="select and verify warrior AI, restoring options.cfg after each run")
     ap.add_argument("--minutes", type=float)
     # headless already runs uncapped; sim-speed only helps windowed runs
@@ -258,6 +269,9 @@ def main(argv=None):
         ap.error("--batch must contain at least one mission")
     seconds = max(1, round(minutes * 60))
     if scripted_moves:
+        scripted_missions = [m for m in ISSUE_10_WAYPOINTS if not args.only or m in args.only.split(",")]
+        if not scripted_missions:
+            ap.error("--only names no issue-10 mission")
         install = Path(args.install).resolve()
         profile = install / "mods/magic-brain-1.45/data/missions/corebrain.abx"
         if os.name != "nt" and not profile.is_file():
@@ -269,8 +283,8 @@ def main(argv=None):
         passed = sum(run_mission(mission, install, seconds,
                                  batch=True, invulnerable=True,
                                  ai=ai, scripted_moves=True)
-                     for ai in ("stock", "smarter") for mission in ISSUE_10_WAYPOINTS)
-        return 0 if passed == 2 * len(ISSUE_10_WAYPOINTS) else 1
+                     for ai in ("stock", "smarter") for mission in scripted_missions)
+        return 0 if passed == 2 * len(scripted_missions) else 1
     passed = sum(run_mission(name, args.install, seconds, bool(args.batch), **({"ai": args.ai} if args.ai else {}), **({"invulnerable": True} if args.invulnerable else {}), **({"sim_speed": args.sim_speed} if args.sim_speed != 1 else {}), **({"goto": args.goto} if args.goto else {}), **({"mod": args.mod} if args.mod else {})) for name in names)
     if args.batch:
         print(f"[MISSION_BATCH v1] passed={passed} failed={len(names) - passed} total={len(names)}", flush=True)

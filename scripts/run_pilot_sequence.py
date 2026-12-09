@@ -66,6 +66,8 @@ def main() -> int:
     exe = a.exe.resolve()
     if not rvc.guard_exe(exe):
         raise SystemExit(f"[pilotseq] exe guard refused {exe}")
+    import deploy_coherence_gate  # hard stop on an exe/shaders mismatch; MC2_ALLOW_INCOHERENT_DEPLOY=1 overrides (logged)
+    deploy_coherence_gate.enforce(exe.parent, "run_pilot_sequence", exe.name)
     env, _rec = rvc.build_capture_env(a.bookmarks, out, a.start_frame, 30, True, declared)
     for k in ("MC2_VISUAL_BOOKMARK_CAPTURE", "MC2_VISUAL_CAPTURE_FRAME"):
         env.pop(k, None)

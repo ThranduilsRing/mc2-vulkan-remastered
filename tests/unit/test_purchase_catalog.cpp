@@ -276,3 +276,18 @@ TEST_CASE("purchase_catalog/list shows only units the player can buy now") {
     CHECK(shock->icon == 27);
     CHECK(mc2purchase::tableVehicle(table, "warhammer") == nullptr);
 }
+
+TEST_CASE("purchase_catalog/jevelin and javelin name one chassis") {
+    // Stock unlocks.fit Unit174 and the buildings.csv row spell it "jevelin"; installed packs ship javelin.csv.
+    const std::vector<mc2purchase::Unlock> table{{"jevelin", 1}};
+    CHECK(mc2purchase::sameStem("jevelin", "javelin"));
+    CHECK(mc2purchase::sameStem("Javelin", "JEVELIN"));
+    CHECK_FALSE(mc2purchase::sameStem("jevelin", "jenner"));
+    CHECK(mc2purchase::unlocked("javelin", 1, table));
+    CHECK(mc2purchase::unlocked("jevelin", 1, table));
+    CHECK_FALSE(mc2purchase::unlocked("javelin", 0, table));
+    CHECK(mc2purchase::aliasChassisPath("data/objects/jevelin.csv") == "data/objects/javelin.csv");
+    CHECK(mc2purchase::aliasChassisPath("data\\objects\\javelin.csv") == "data\\objects\\jevelin.csv");
+    CHECK(mc2purchase::aliasChassisPath("jevelin.csv") == "javelin.csv");
+    CHECK(mc2purchase::aliasChassisPath("data/objects/jenner.csv").empty());
+}

@@ -10,6 +10,7 @@
 #include "mc2fmt.h"
 #include "content_error.h"
 #include "logistics_csv.h"
+#include "purchase_catalog.h"
 #include "../GameOS/gameos/diagnostic_trace.h"
 #include "package_chassis.h"
 #include "unit_display_name.h"
@@ -578,7 +579,15 @@ mc2::prewarm::Sequence LogisticsData::loadVariants()
 		co_yield 0;
 		const auto openStart = Clock::now();
 		CSVFile mechFile;
-		const long openResult = mechFile.open(job.path.c_str());
+		long openResult = mechFile.open(job.path.c_str());
+		if (openResult != NO_ERR) {
+			// Stock names the chassis "jevelin"; packs ship "javelin.csv" (mc2purchase::aliasStem).
+			const std::string alias = mc2purchase::aliasChassisPath(job.path);
+			if (!alias.empty() && mechFile.open(alias.c_str()) == NO_ERR) {
+				job.path = alias;
+				openResult = NO_ERR;
+			}
+		}
 		const auto chassisStart = Clock::now();
 		lap.open += chassisStart - openStart;
 		lap.maxStep = std::max(lap.maxStep, chassisStart - openStart);

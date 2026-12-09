@@ -113,13 +113,46 @@ TEST_CASE("WaveSamples: bounded playback chunks preserve sample offsets")
 	}
 }
 
+TEST_CASE("WaveSamples: a RIFF size past the packet end is clamped (sound.pak sfx_sensorcontact6-22m layout)")
+{
+	// Layout of the shipped 89620-byte clip: fmt(20, PCM mono 22050) + inst(7, odd, padded) + data; the RIFF size says
+	// 4 bytes more than the packet holds. It used to be rejected ("no readable wave header") and the ping was silent.
+	std::vector<unsigned char> b;
+	auto put32 = [&](unsigned v) { for (int i = 0; i < 4; ++i) b.push_back(static_cast<unsigned char>(v >> (8 * i))); };
+	auto put16 = [&](unsigned v) { b.push_back(static_cast<unsigned char>(v)); b.push_back(static_cast<unsigned char>(v >> 8)); };
+	b.insert(b.end(), {'R', 'I', 'F', 'F'});
+	put32(0);
+	b.insert(b.end(), {'W', 'A', 'V', 'E', 'f', 'm', 't', ' '});
+	put32(20); put16(1); put16(1); put32(22050); put32(44100); put16(2); put16(16); put16(0); put16(0);
+	b.insert(b.end(), {'i', 'n', 's', 't'});
+	put32(7);
+	for (int i = 0; i < 8; ++i) b.push_back(0);			// 7 payload bytes + pad
+	b.insert(b.end(), {'d', 'a', 't', 'a'});
+	put32(8);
+	for (int i = 0; i < 8; ++i) b.push_back(static_cast<unsigned char>(i));
+	const unsigned honest = static_cast<unsigned>(b.size() - 8);
+	for (unsigned stated : {honest, honest + 4, 0x7fffffffu})
+	{
+		for (int i = 0; i < 4; ++i)
+			b[4 + i] = static_cast<unsigned char>(stated >> (8 * i));
+		const auto view = parseWaveSamples(b);
+		REQUIRE(view.has_value());
+		CHECK(view->format.size() == 20);
+		CHECK(view->samples.size() == 8);
+		CHECK(view->samples.data() == b.data() + b.size() - 8);
+	}
+	// Clamping must not let a data chunk run past the packet.
+	b[b.size() - 8 - 4] = 9;
+	CHECK_FALSE(parseWaveSamples(b).has_value());
+}
+
 TEST_CASE("WaveSamples: reject hostile chunk sizes and missing format")
 {
 	auto bytes = wavHeader(176400, 4);
 	bytes.insert(bytes.end(), {1, 2, 3, 4});
 	bytes[4] = 40;
 	REQUIRE(parseWaveSamples(bytes).has_value());
-	for (std::size_t field : {std::size_t{4}, std::size_t{16}, std::size_t{40}})
+	for (std::size_t field : {std::size_t{16}, std::size_t{40}})
 	{
 		auto bad = bytes;
 		std::memset(bad.data() + field, 0xff, 4);

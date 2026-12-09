@@ -11,6 +11,7 @@
 #include "vk_scene_readback.h"
 #include "terrain_field_store.h"
 #include "texture_decode.h"
+#include "hitch_stats.h"
 
 
 // Throttle while the window is invisible, then run the game logic and the event pumps.
@@ -47,7 +48,7 @@ void frameThrottleLogicEvents() {
         }
 
 #ifdef MC2_IMGUI
-        if (!SmokeMode::state().headless) GuiRuntime::NewFrame();
+        if (!SmokeMode::state().headless) { mc2_hitch2::Scope hitchNew("logic.guiNewFrame"); GuiRuntime::NewFrame(); }
 #endif
 
         {
@@ -58,6 +59,7 @@ void frameThrottleLogicEvents() {
             } else {
                 // One logic pass per frame; Mission::update runs 0..N fixed 30 Hz sim ticks inside it (sim_tick_clock.h).
                 graphics::main_phase("game_logic");
+                mc2_hitch2::Scope hitchLogic("logic.doGameLogic");
                 Environment.DoGameLogic();
             }
         }
@@ -65,6 +67,7 @@ void frameThrottleLogicEvents() {
         {
             ZoneScopedN("Frame.ProcessEvents");
             graphics::main_phase("process_events");
+            mc2_hitch2::Scope hitchEv("logic.processEvents");
             process_events();
         }
 
@@ -596,8 +599,10 @@ void frameSwapWindow(graphics::RenderWindowHandle win) {
             {
                 ZoneScopedN("SwapWindow.SDL");
                 // The shared host present (Vulkan composite + present, or the GL swap): also the editor's.
+                mc2_hitch2::Scope hitchPresent("swap.presentOrSwap");
                 gos::host::presentOrSwap(win, g_mc2RenderFrame);
             }
+            mc2_hitch2::Scope hitchTick("swap.ticks");
             render_contract::renderPassTelemetryFrameTick();  // [RENDER_PASS v1] frame boundary
             render_contract::renderPassScopeFrameBoundary();   // ENFORCEMENT-1 missing-end flush
             static bool s_first_frame_logged = false;
@@ -606,6 +611,7 @@ void frameSwapWindow(graphics::RenderWindowHandle win) {
                 startup_phase("first_frame_presented");
                 if (graphics::loading_phase() == "startup_first_frame") graphics::end_loading_events();   // the startup load (gameosmain.cpp) is over
             }
+            hitchTick.end();
             // Smoke mode: per-frame perf sample.
             {
                 static uint64_t s_lastFrameT = SDL_GetPerformanceCounter();
@@ -613,6 +619,7 @@ void frameSwapWindow(graphics::RenderWindowHandle win) {
                 double ms = 1000.0 * static_cast<double>((now - s_lastFrameT)) /
                             static_cast<double>(SDL_GetPerformanceFrequency());
                 s_lastFrameT = now;
+                mc2_hitch2::Scope hitchSample("swap.samplePerf");
                 SmokeMode::samplePerf(ms);
             }
             // Heartbeat: every ~1s emit a frame-count marker so we can tell

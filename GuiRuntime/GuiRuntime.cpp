@@ -14,6 +14,7 @@
 #include <optional>
 #include "mc2fmt.h"
 #include "../GameOS/gameos/debug_renderer.h"
+#include "../GameOS/gameos/hitch_stats.h"
 
 
 // Live cliff mesh-decal tuning panel.
@@ -453,7 +454,7 @@ static void BuildEditorDockspace() {
 void GuiRuntime::NewFrame() {
     if (!g_imguiInitialized) return;
 #ifdef MC2_VULKAN
-    mc2vk::getOrCreateEnginePresentVk().prepareImguiVulkanFrame();
+    { mc2_hitch2::Scope hitchPrep("gui.prepareVulkanFrame"); mc2vk::getOrCreateEnginePresentVk().prepareImguiVulkanFrame(); }
 #endif
     // Keep SDL's OS capture/warp path disabled even when synthetic input is active.
     if (gos_NoUserPresentRequested()) ImGui::GetIO().ConfigFlags |= ImGuiConfigFlags_NoMouse;
@@ -464,6 +465,15 @@ void GuiRuntime::NewFrame() {
     if (SDL_GetWindowFlags(graphics::getSDLWindow()) & SDL_WINDOW_EXTERNAL)
         ImGui::GetIO().DisplayFramebufferScale = ImVec2(1.0f, 1.0f);
     if (!s_editorMode) {
+        // Game UI lays out in drawable pixels (see NotifyResize), but the SDL backend just reset
+        // DisplaySize to window points and FramebufferScale to the pixel density. On a HiDPI display
+        // (macOS Retina, density 2) that drew the whole menu at 2x, cropped to the top-left.
+        int dw = 0, dh = 0;
+        gos_GetEnvironmentDrawableSize(&dw, &dh);
+        if (dw > 0 && dh > 0) {
+            ImGui::GetIO().DisplaySize = ImVec2(static_cast<float>(dw), static_cast<float>(dh));
+            ImGui::GetIO().DisplayFramebufferScale = ImVec2(1.0f, 1.0f);
+        }
         const float scale = gui_window_policy::scaleForHeight(ImGui::GetIO().DisplaySize.y);
         ImGui::GetIO().FontDefault->Scale = scale;
         ImGui::GetStyle() = s_unscaledStyle;
@@ -542,7 +552,7 @@ void GuiRuntime::NewFrame() {
     const bool liftNoMouse = input::scriptActive() && (ImGui::GetIO().ConfigFlags & ImGuiConfigFlags_NoMouse);
     if (liftNoMouse) ImGui::GetIO().ConfigFlags &= ~ImGuiConfigFlags_NoMouse;
     ui_script::frame();
-    ImGui::NewFrame();
+    { mc2_hitch2::Scope hitchImgui("gui.imguiNewFrame"); ImGui::NewFrame(); }
     if (liftNoMouse) ImGui::GetIO().ConfigFlags |= ImGuiConfigFlags_NoMouse;
     if (!s_editorMode) {
         const ImGuiViewport* vp = ImGui::GetMainViewport();
