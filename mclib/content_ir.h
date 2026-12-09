@@ -55,9 +55,12 @@ void reportLoadLaps(std::string_view stage, double stageMs, std::string_view mis
 // Pack-build mode: with an emit directory set, loadCached never hits and cook() writes every blob it produces to
 // <dir>/<key>.bin plus one line per blob in <dir>/index.tsv (tools/precook/precook_pack.py assembles the pack).
 void setPrecookEmitDir(std::string_view dir);
-// Entry lookup, exposed for the unit test: the blob for (pack file, source-relative path, cook parameters), or nothing.
-// sourceSize 0 skips the "source changed since packing" check; a pack entry with a recorded size must match it.
-std::optional<std::vector<uint8_t>> precookRead(std::string_view packPath, std::string_view rel, uint64_t paramHash, uint64_t sourceSize);
+// The source's current stamp. size 0 skips the "source changed since packing" check (sources inside a pak/FST).
+// Otherwise a pack entry with a recorded size must match it, and unless the mtime equals the packed one the content digest of
+// digestPath (vfs::contentDigest, persisted per path/size/mtime) must equal the packed digest: a same-size edit is a miss.
+struct PrecookSource { uint64_t size = 0; int64_t mtime = 0; std::string digestPath; };
+// Entry lookup, exposed for the unit test: the decompressed blob for (pack file, source-relative path, cook parameters), or nothing.
+std::optional<std::vector<uint8_t>> precookRead(std::string_view packPath, std::string_view rel, uint64_t paramHash, const PrecookSource& source);
 void precookForgetPacksForTest();
 // Hash of the cook parameters that, with the source-relative path, name a pack entry.
 uint64_t precookParamHash(const Asset& asset);

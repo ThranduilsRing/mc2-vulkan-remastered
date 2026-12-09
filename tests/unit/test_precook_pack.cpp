@@ -4,7 +4,10 @@
 
 #include "content_ir.h"
 #include "fast_hash.h"
+#include "../../3rdparty/zstd/zstd_prefix.h"
+#include "../../3rdparty/zstd/zstd.h"
 
+#include <chrono>
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
@@ -29,20 +32,33 @@ void writeText(const fs::path& p, const std::string& text) { std::ofstream(p, st
 
 void le(std::vector<uint8_t>& out, uint64_t v, unsigned n) { for (unsigned i = 0; i < n; ++i) out.push_back(static_cast<uint8_t>(v >> (8 * i))); }
 
-struct PackItem { uint64_t key; std::vector<uint8_t> blob; uint64_t sourceSize = 0, sourceDigest = 0; };
+struct PackItem { uint64_t key; std::vector<uint8_t> blob; uint64_t sourceSize = 0, sourceDigest = 0; int64_t sourceMtime = 0; };
 
-std::vector<uint8_t> packBytes(std::vector<PackItem> items, uint32_t version = 1, uint32_t cooker = cookerVersion) {
-    std::vector<uint8_t> out{'M', 'C', '2', 'P', 'C', 'K', '0', '1'};
-    le(out, version, 4); le(out, cooker, 4); le(out, sizeof(TG_TypeVertex), 4); le(out, sizeof(TG_TypeTriangle), 4);
-    le(out, items.size(), 4); le(out, 0, 4);
-    uint64_t offset = 32 + 40 * items.size();
-    for (const auto& i : items) {
-        le(out, i.key, 8); le(out, offset, 8); le(out, i.blob.size(), 8); le(out, i.sourceSize, 8); le(out, i.sourceDigest, 8);
-        offset += i.blob.size();
-    }
-    for (const auto& i : items) out.insert(out.end(), i.blob.begin(), i.blob.end());
+std::vector<uint8_t> zstdFrame(const std::vector<uint8_t>& raw) {
+    std::vector<uint8_t> out(ZSTD_compressBound(raw.size()));
+    out.resize(ZSTD_compress(out.data(), out.size(), raw.data(), raw.size(), 3));
     return out;
 }
+
+// The v2 layout: 56-byte entries, one zstd frame per blob (codec 1).
+std::vector<uint8_t> packBytes(std::vector<PackItem> items, uint32_t version = 2, uint32_t cooker = cookerVersion, uint32_t codec = 1) {
+    std::vector<uint8_t> out{'M', 'C', '2', 'P', 'C', 'K', '0', '1'};
+    le(out, version, 4); le(out, cooker, 4); le(out, sizeof(TG_TypeVertex), 4); le(out, sizeof(TG_TypeTriangle), 4);
+    le(out, items.size(), 4); le(out, codec, 4);
+    std::vector<std::vector<uint8_t>> stored;
+    for (const auto& i : items) stored.push_back(zstdFrame(i.blob));
+    uint64_t offset = 32 + 56 * items.size();
+    for (size_t n = 0; n < items.size(); ++n) {
+        const auto& i = items[n];
+        le(out, i.key, 8); le(out, offset, 8); le(out, stored[n].size(), 8); le(out, i.blob.size(), 8); le(out, i.sourceSize, 8);
+        le(out, static_cast<uint64_t>(i.sourceMtime), 8); le(out, i.sourceDigest, 8);
+        offset += stored[n].size();
+    }
+    for (const auto& s : stored) out.insert(out.end(), s.begin(), s.end());
+    return out;
+}
+
+int64_t mtimeOf(const fs::path& p) { return static_cast<int64_t>(fs::last_write_time(p).time_since_epoch().count()); }
 
 void writeBytes(const fs::path& p, const std::vector<uint8_t>& b) {
     std::ofstream(p, std::ios::binary | std::ios::trunc).write(reinterpret_cast<const char*>(b.data()), static_cast<std::streamsize>(b.size()));
@@ -62,16 +78,18 @@ Asset sample() {
     return a;
 }
 
-struct Emitted { std::string pack, rel, key; uint64_t size = 0, digest = 0; std::vector<uint8_t> blob; };
+struct Emitted { std::string pack, rel, key; uint64_t size = 0, digest = 0; int64_t mtime = 0; std::vector<uint8_t> blob;
+                PackItem item() const { return {std::stoull(key, nullptr, 16), blob, size, digest, mtime}; } };
 Emitted emitOne(const fs::path& emitDir) {
     std::ifstream tsv(emitDir / "index.tsv");
     Emitted e;
     std::string line;
     REQUIRE(std::getline(tsv, line));
     std::istringstream row(line);
-    std::string size, digest;
+    std::string size, digest, mtime;
     std::getline(row, e.pack, '\t'); std::getline(row, e.rel, '\t'); std::getline(row, e.key, '\t'); std::getline(row, size, '\t'); std::getline(row, digest, '\t');
-    e.size = std::stoull(size); e.digest = std::stoull(digest);
+    std::getline(row, mtime, '\t');
+    e.size = std::stoull(size); e.digest = std::stoull(digest); e.mtime = std::stoll(mtime);
     std::ifstream bin(emitDir / (e.key + ".bin"), std::ios::binary);
     e.blob.assign(std::istreambuf_iterator<char>(bin), {});
     return e;
@@ -91,7 +109,8 @@ TEST_CASE("precook: an emitted blob packed into mods/<id>/precooked.mc2pc loads 
     CHECK(e.rel == "data/x.tgl");
     CHECK(e.size == 3);
     REQUIRE(!e.blob.empty());
-    writeBytes(e.pack, packBytes({{std::stoull(e.key, nullptr, 16), e.blob, e.size, e.digest}}));
+    CHECK(e.mtime == mtimeOf(source));
+    writeBytes(e.pack, packBytes({e.item()}));
 
     SUBCASE("hit: decoded asset equals the cooked one and cook() skips it") {
         Asset loaded;
@@ -115,26 +134,57 @@ TEST_CASE("precook: an emitted blob packed into mods/<id>/precooked.mc2pc loads 
         loaded.parameters = "axis:2";
         CHECK_FALSE(loadCached(loaded, source));
     }
+    SUBCASE("a same-size edit with a new mtime is a miss (the packed digest no longer matches)") {
+        writeText(source, "abd");
+        fs::last_write_time(source, fs::last_write_time(source) + std::chrono::seconds(2));
+        Asset loaded;
+        loaded.parameters = "axis:2";
+        CHECK_FALSE(loadCached(loaded, source));
+    }
+    SUBCASE("the same bytes with a new mtime (re-extracted install) still hit, by digest") {
+        writeText(source, "abc");
+        fs::last_write_time(source, fs::last_write_time(source) + std::chrono::seconds(2));
+        Asset loaded;
+        loaded.parameters = "axis:2";
+        REQUIRE(loadCached(loaded, source));
+        CHECK(loaded.precooked);
+    }
     SUBCASE("a pack from another cooker version is ignored whole") {
-        writeBytes(e.pack, packBytes({{std::stoull(e.key, nullptr, 16), e.blob, e.size, e.digest}}, 1, cookerVersion + 1));
+        writeBytes(e.pack, packBytes({e.item()}, 2, cookerVersion + 1));
         precookForgetPacksForTest();
         Asset loaded;
         loaded.parameters = "axis:2";
         // The user cache cook() filled above may still serve it (the fallback): the pack must never be the source.
         if (loadCached(loaded, source)) CHECK_FALSE(loaded.precooked);
     }
-    SUBCASE("a pack format version this build does not know is ignored whole") {
-        writeBytes(e.pack, packBytes({{std::stoull(e.key, nullptr, 16), e.blob, e.size, e.digest}}, 2));
+    SUBCASE("an old uncompressed v1 pack, or a codec this build does not know, is ignored whole") {
+        writeBytes(e.pack, packBytes({e.item()}, 1));
         precookForgetPacksForTest();
         Asset loaded;
         loaded.parameters = "axis:2";
         // The user cache cook() filled above may still serve it (the fallback): the pack must never be the source.
+        if (loadCached(loaded, source)) CHECK_FALSE(loaded.precooked);
+        writeBytes(e.pack, packBytes({e.item()}, 2, cookerVersion, 9));
+        precookForgetPacksForTest();
+        Asset other;
+        other.parameters = "axis:2";
+        if (loadCached(other, source)) CHECK_FALSE(other.precooked);
+    }
+    SUBCASE("a damaged compressed frame falls back") {
+        auto bytes = packBytes({e.item()});
+        bytes[bytes.size() - 5] ^= 0x55;
+        writeBytes(e.pack, bytes);
+        precookForgetPacksForTest();
+        Asset loaded;
+        loaded.parameters = "axis:2";
         if (loadCached(loaded, source)) CHECK_FALSE(loaded.precooked);
     }
     SUBCASE("a damaged blob fails its own hash and falls back") {
         auto damaged = e.blob;
         damaged[damaged.size() / 2] ^= 0x55;
-        writeBytes(e.pack, packBytes({{std::stoull(e.key, nullptr, 16), damaged, e.size, e.digest}}));
+        auto item = e.item();
+        item.blob = damaged;
+        writeBytes(e.pack, packBytes({item}));
         precookForgetPacksForTest();
         Asset loaded;
         loaded.parameters = "axis:2";
@@ -155,25 +205,25 @@ TEST_CASE("precook: pack file validation") {
     SUBCASE("lookup by key; the size check applies only when both sizes are known") {
         const std::string rel = "data/x.tgl";
         const uint64_t key = fastHash(std::span<const uint8_t>(reinterpret_cast<const uint8_t*>(rel.data()), rel.size()), precookParamHash(sample()));
-        writeBytes("p.mc2pc", packBytes({{key, blob, 10, 0}}));
-        const auto hit = precookRead("p.mc2pc", rel, precookParamHash(sample()), 10);
+        writeBytes("p.mc2pc", packBytes({{key, blob, 10, 0, 5}}));
+        const auto hit = precookRead("p.mc2pc", rel, precookParamHash(sample()), {10, 5, ""});
         REQUIRE(hit.has_value());
         CHECK(*hit == blob);
-        CHECK(precookRead("p.mc2pc", rel, precookParamHash(sample()), 0).has_value());
-        CHECK_FALSE(precookRead("p.mc2pc", rel, precookParamHash(sample()), 11).has_value());
-        CHECK_FALSE(precookRead("p.mc2pc", "data/y.tgl", precookParamHash(sample()), 10).has_value());
+        CHECK(precookRead("p.mc2pc", rel, precookParamHash(sample()), {}).has_value());
+        CHECK_FALSE(precookRead("p.mc2pc", rel, precookParamHash(sample()), {11, 5, ""}).has_value());
+        CHECK_FALSE(precookRead("p.mc2pc", "data/y.tgl", precookParamHash(sample()), {10, 5, ""}).has_value());
     }
     SUBCASE("unsorted index rejects the pack") {
         writeBytes("p.mc2pc", packBytes({{9, blob}, {5, blob}}));
-        CHECK_FALSE(precookRead("p.mc2pc", "data/x.tgl", 1, 0).has_value());
+        CHECK_FALSE(precookRead("p.mc2pc", "data/x.tgl", 1, {}).has_value());
     }
     SUBCASE("truncated pack rejects") {
         auto bytes = packBytes({{5, blob}});
         bytes.resize(bytes.size() - 4);
         writeBytes("p.mc2pc", bytes);
-        CHECK_FALSE(precookRead("p.mc2pc", "data/x.tgl", 1, 0).has_value());
+        CHECK_FALSE(precookRead("p.mc2pc", "data/x.tgl", 1, {}).has_value());
     }
     SUBCASE("missing pack is a miss") {
-        CHECK_FALSE(precookRead("nope.mc2pc", "data/x.tgl", 1, 0).has_value());
+        CHECK_FALSE(precookRead("nope.mc2pc", "data/x.tgl", 1, {}).has_value());
     }
 }
