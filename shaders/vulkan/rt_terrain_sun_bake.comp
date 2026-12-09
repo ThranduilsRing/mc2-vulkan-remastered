@@ -19,6 +19,7 @@ layout(push_constant) uniform BakeChunk {
     uint side;
     uint chunk;
     uint firstRow;
+    uint pass;   // 0: trace the strip's samples into the scratch chunk; 1: reduce the finished scratch chunk to cell words
 } pc;
 
 #define uT pc
@@ -47,8 +48,35 @@ float receiverHeight(vec2 p) {
     return mix(h, heightAt(p * 4.0, pc.visualSide, true), pc.visualBlend * edgeWeight);
 }
 
+// A cell's word from the 4x4 samples around it (the cell's corners and the eight neighbours' samples must agree) and its corner heights.
+void bakeCell(uvec2 ij) {
+    uint cells = terrainSunCellBase(pc.side * pc.side, pc.chunk);
+    uint scratch = terrainSunScratchBase(pc.side * pc.side);
+    uint word = 0u;
+    if (all(greaterThan(ij, uvec2(0u))) && all(lessThan(ij, uvec2(kTerrainSunIntervals - 1u)))) {
+        bool lit = true, dark = true;
+        float heightMin = 1.0e30, heightMax = -1.0e30;
+        for (uint y = ij.y - 1u; y <= ij.y + 2u; ++y)
+            for (uint x = ij.x - 1u; x <= ij.x + 2u; ++x) {
+                vec2 v = unpackHalf2x16(terrainSun[scratch + x + y * kTerrainSunSide]);
+                lit = lit && v.x > 0.999;
+                dark = dark && v.x < 0.001;
+                if (x >= ij.x && x <= ij.x + 1u && y >= ij.y && y <= ij.y + 1u) {
+                    heightMin = min(heightMin, v.y);
+                    heightMax = max(heightMax, v.y);
+                }
+            }
+        if (lit || dark) word = terrainSunCellWord(lit, heightMin, heightMax);
+    }
+    terrainSun[cells + ij.x + ij.y * kTerrainSunIntervals] = word;
+}
+
 void main() {
     uvec2 xy = gl_GlobalInvocationID.xy + uvec2(0, pc.firstRow);
+    if (pc.pass == 1u) {
+        if (all(lessThan(xy, uvec2(kTerrainSunIntervals)))) bakeCell(xy);
+        return;
+    }
     if (any(greaterThanEqual(xy, uvec2(kTerrainSunSide)))) return;
     uvec2 chunkXY = uvec2(pc.chunk % pc.side, pc.chunk / pc.side);
     vec2 grid = (vec2(chunkXY) + vec2(xy) / float(kTerrainSunIntervals)) * (kTerrainSunChunkWorld / 128.0);
@@ -59,6 +87,6 @@ void main() {
     vec3 world = vec3((grid * 128.0 - pc.halfMap) * vec2(1.0, -1.0), h);
     SunRing ring = rtSunRing(world, normal, pc.sun.xyz, 0.0, pc.sun.w);
     float visibility = rtSunVisibilityRing(ring, 0.0, 1.0);
-    uint index = terrainSunBase(pc.side * pc.side, pc.chunk) + xy.x + xy.y * kTerrainSunSide;
+    uint index = terrainSunScratchBase(pc.side * pc.side) + xy.x + xy.y * kTerrainSunSide;
     terrainSun[index] = packHalf2x16(vec2(visibility, h));
 }
