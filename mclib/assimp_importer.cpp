@@ -1615,12 +1615,6 @@ void groundActorPose(const ImportedAnimEntry& e, ActorAnimState& s,
         // FOOT-GROUNDING-1 (draw side): each leg rides as far above the shared floor as the surface under its foot is
         // above the surface under the root. Clip Y is model Y before the import scale.
         float legLift[2] = {0.0f, 0.0f};
-        if (ground && !e.grounding.legs[0].sole.empty() && !e.grounding.legs[1].sole.empty())
-            for (int side = 0; side < 2; ++side) {
-                const glm::vec3 ankle(pose[e.grounding.legs[side].foot][3]);
-                const aiVector3D model = e.AS1 * aiVector3D(ankle.x, ankle.y, ankle.z);
-                legLift[side] = ground->under(ground->ctx, &model.x) / e.scale;
-            }
         std::array<glm::vec3, 2> targets;
         std::array<glm::quat, 2> rotations;
         const auto plant = e.plants.find(s.activeClip);
@@ -1638,6 +1632,15 @@ void groundActorPose(const ImportedAnimEntry& e, ActorAnimState& s,
             // feet as drawn (advanceAnchors), so the lock holds in full from its first frame: a fade-in dragged the feet.
             s.lockWeight = 1.0f;
         }
+        // A locked foot stands on the ground under its ANCHOR, not under the authored ankle: the ankle moves with the
+        // body while the anchor stays put in the world, and a lift sampled under the moving ankle rode the planted foot
+        // up and down every slope the body crossed (sliding it, and pushing it out of the leg's reach).
+        if (ground && !e.grounding.legs[0].sole.empty() && !e.grounding.legs[1].sole.empty())
+            for (int side = 0; side < 2; ++side) {
+                const glm::vec3 at = locking ? targets[side] : glm::vec3(pose[e.grounding.legs[side].foot][3]);
+                const aiVector3D model = e.AS1 * aiVector3D(at.x, at.y, at.z);
+                legLift[side] = ground->under(ground->ctx, &model.x) / e.scale;
+            }
         mc2ground::solve(e.grounding, pose, ground ? legLift : nullptr, locking ? &targets : nullptr,
             locking ? &rotations : nullptr);
         if (locking) for (int side = 0; side < 2; ++side) {
@@ -1718,11 +1721,16 @@ void mc2mechanim::CopyImportedActorPose(const void* source, const void* destinat
                             const auto& contacts = track->contact;
                             const float phase = draw.clipTimeSec / draw.durationSec;
                             const size_t f = static_cast<size_t>((phase - std::floor(phase)) * contacts.size()) % contacts.size();
-                            planted = contacts[f][side] && contacts[(f + 1) % contacts.size()][side];
+                            // A step the body forced is the foot leaving its stance on purpose, not a planted foot sliding.
+                            planted = contacts[f][side] && contacts[(f + 1) % contacts.size()][side] &&
+                                      !mc2ground::steppingAt(draw.anchors[side], phase);
                         }
                         if (planted && audit.contact[side] && dt > 0 && dt < .5f) {
-                            audit.velocity[side] = std::max(audit.velocity[side], glm::length(world - audit.previous[side]) / dt);
-                            audit.stance[side] = std::max(audit.stance[side], glm::length(world - audit.touchdown[side]));
+                            // Sliding is the foot's travel ALONG the ground (render Y is up); the rise and fall of a foot over
+                            // uneven ground is reported separately as the lift and the anchor miss.
+                            const glm::vec3 along(1.0f, 0.0f, 1.0f);
+                            audit.velocity[side] = std::max(audit.velocity[side], glm::length((world - audit.previous[side]) * along) / dt);
+                            audit.stance[side] = std::max(audit.stance[side], glm::length((world - audit.touchdown[side]) * along));
                         } else audit.touchdown[side] = world;
                         audit.previous[side] = world;
                         audit.contact[side] = planted;
