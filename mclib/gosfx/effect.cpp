@@ -861,7 +861,7 @@ void gosFX::Effect::CollectExecutedRoots(std::vector<const Effect*>& out)
 {
 	std::lock_guard<std::mutex> lock(g_registryMutex);
 	for (const Effect* effect : g_registry)
-		if (!effect->m_isChild && (effect->m_flags & ExecuteFlag))
+		if (!effect->m_isChild)   // every root, executing or not: the draw also reaches a finished effect that is not yet destroyed
 			out.push_back(effect);
 }
 
