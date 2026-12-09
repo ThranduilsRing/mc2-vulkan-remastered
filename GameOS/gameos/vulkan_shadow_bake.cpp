@@ -487,22 +487,25 @@ bool ShadowBake::update(VkCommandBuffer cb, uint64_t epoch, const ShadowBakeInpu
     if (coldPending_) { mc2_hitch2::noteBake("cold", 0, 0, "miss");
         // Bound warm-up to about 100 frames on a 400-tile map, so the live
         // caster fallback gives way to the cheaper mask promptly.
+        mc2_hitch2::Scope coldScope("shadow.bake.cold");
         for (uint32_t tile = 0; tile < 4 && coldPending_; ++tile)
             if (!recordColdTile(cb, in)) return false;
         recorded_ = true; submitted_ = false; recordedEpoch_ = epoch;
         return true;
     }
     if (cacheLoad_.valid() && cacheLoad_.wait_for(std::chrono::seconds(0)) != std::future_status::ready) return false;
-    const std::optional<BakeKeys> keys = inputsReady(in);
+    std::optional<BakeKeys> keys;
+    { mc2_hitch2::Scope inputsScope("shadow.bake.inputs"); keys = inputsReady(in); }
     if (!keys) return false;
     const uint64_t key = keys->mask, objectKey = keys->object;
     const bool needMask = key != bakedKey_ || diagForceFull_;
     const bool needObject = needMask || objectKey != objectKey_;
-    if (!needMask && !needObject) return updateIncremental(cb, epoch, in);
+    if (!needMask && !needObject) { mc2_hitch2::Scope incScope("shadow.bake.incremental"); return updateIncremental(cb, epoch, in); }
     if (incActive_ && epoch < lastIncEpoch_ + 2) return false;   // a dirty batch still in flight shares the transients
     recordedKey_ = key;
     recordedObjectKey_ = objectKey;
     recordedMask_ = needMask;
+    mc2_hitch2::Scope recordScope("shadow.bake.record");
     if (!recordBake(cb, in)) {
         if (cacheLoad_.valid()) return false;   // cache I/O is pending, not a failed bake
         // A failed input is not retried every frame: the keys are taken; a producer edit (new caster set, sun, map) asks again.
