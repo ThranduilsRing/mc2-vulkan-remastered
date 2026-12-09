@@ -53,8 +53,9 @@ py -3 rebuild.py --repo <mc2 checkout> bake smallfueltank --output-root <out fol
 ```
 
 `bake` writes `<out>/<building>/pbr/` with the three LOD glTF files and the baked PNG atlases. Cycles runs on the CPU by
-default (`BLENDER_CYCLES_DEVICE=GPU` to use a GPU; one small building takes a few minutes on the CPU). To turn the output into
-mod files: write each LOD into `data/model_overrides/<name>/pristine_intact_lod<N>.glb`, convert the atlases to KTX2
+default (`BLENDER_CYCLES_DEVICE=GPU` to use a GPU). Checked 2026-12-08: `smallfueltank` baked in 245 s on a 4-thread CPU,
+giving three LOD glTF files that embed PNG atlases (about 12 MB each; the shipped, cooked files are about 1 MB because the
+cook step re-encodes textures as KTX2). To turn the output into mod files: write each LOD into `data/model_overrides/<name>/pristine_intact_lod<N>.glb`, convert the atlases to KTX2
 (`detail/<slot>_normal.ktx2`, `<slot>_orm.ktx2`; BC5 for normals), and add the entry to `data/model_overrides/models.json`
 (see an existing entry; format described in `docs/modding/examples/building-import/README.md` of the game repository).
 
@@ -83,6 +84,12 @@ bake tree (about 2.7 GB of IR JSON and every intermediate bake) is kept by the m
   of its owners. This add-on needs the game's own data to run and is not a standalone asset pack.
 * Licence of the code and meshes in this folder: same as the repository (see `LICENSES.md` there). Confirm before
   redistributing the built `data/` separately from the game.
+
+## Known look issues (seen 2026-12-08, mc2_01 airport, low-oblique)
+
+* The hangar has an arched roof where the stock one is gabled (silhouette differs; collision stays stock).
+* Corrugated barricades render near-white where stock is blue-grey.
+* Overall the remakes read flatter and slightly darker than stock textures; the owner has not signed off the look.
 
 ## Verification record
 
