@@ -287,7 +287,7 @@ TEST_CASE("purchase_catalog/jevelin and javelin name one chassis") {
     CHECK(mc2purchase::unlocked("jevelin", 1, table));
     CHECK_FALSE(mc2purchase::unlocked("javelin", 0, table));
     CHECK(mc2purchase::aliasChassisPath("data/objects/jevelin.csv") == "data/objects/javelin.csv");
-    CHECK(mc2purchase::aliasChassisPath("data\objects\javelin.csv") == "data\objects\jevelin.csv");
+    CHECK(mc2purchase::aliasChassisPath("data\\objects\\javelin.csv") == "data\\objects\\jevelin.csv");
     CHECK(mc2purchase::aliasChassisPath("jevelin.csv") == "javelin.csv");
     CHECK(mc2purchase::aliasChassisPath("data/objects/jenner.csv").empty());
 }
