@@ -675,3 +675,14 @@ def test_release_trees_keep_directories_a_retained_record_names(tmp_path):
     assert not (directory / "pines").exists()
     assert (directory / "shared/bark.tga").is_file() and (directory / "shared/tree.glb").is_file()
     assert (directory / "hut/hut.glb").is_file()
+
+
+def test_release_sky_rule_keeps_cooked_tiers_and_drops_masters():
+    # Owner 12-08 ("yes B and D"): the picked skies ship as cooked 4K/8K BC6H tiers; masters, EXR and licences stay out.
+    keep = ['data/hdr/pizzo_pernice_puresky_8k.ktx2', 'data/hdr/NightSkyHDRI007_4k.ktx2', 'data/hdr/DaySkyHDRI063B_4K.ktx2',
+            'data\hdr\mud_road_puresky_8k.ktx2']
+    drop = ['data/hdr/pizzo_pernice_puresky_16k.ktx2', 'data/hdr/pizzo_pernice_puresky_16k.exr', 'data/hdr/DaySkyHDRI063B_4K.exr',
+            'data/hdr/DaySkyHDRI063B_LICENSE.txt', 'data/hdr/sky.ktx2', 'data/hdr/sub/x_8k.ktx2']
+    assert not any(pa.is_release_excluded_sky(rel) for rel in keep)
+    assert all(pa.is_release_excluded_sky(rel) for rel in drop)
+    assert not pa.is_release_excluded_sky('data/tgl/128/a.tga')

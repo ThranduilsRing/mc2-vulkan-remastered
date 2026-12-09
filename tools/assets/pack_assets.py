@@ -1697,10 +1697,17 @@ def is_release_loose_sky_or_burnin(rel):
 EXCLUDED_SKY = "HDRI skies excluded"
 
 
+RELEASE_SKY_TIER = re.compile(r"data/hdr/[^/]+_(4|8)k\.ktx2")
+
+
 def is_release_excluded_sky(rel):
-    """Owner 12-04 (final): the HDRI skies under data/hdr are not visible in play and do not ship, loose or packed.
-    The engine treats a missing sky source as HDRI unavailable (GameOS/gameos/gos_postprocess.cpp setSkyNumber)."""
-    return rel.replace(chr(92), "/").lower().startswith("data/hdr/")
+    """Owner 12-04 excluded everything under data/hdr (the 16K skies were not visible in play). Owner 12-08 ("yes B and D"):
+    each mission's picked sky ships again, but only as the cooked 4K/8K BC6H tiers (tools/cook_sky_tiers.py, names *_4k /
+    *_8k .ktx2; the 4K menu/fallback sky is DaySkyHDRI063B_4K.ktx2). Everything else under data/hdr stays out: the 16K
+    masters (kept in G:/mc2-release-inputs/sky-ship-1/masters-16k), the EXR sources and the licence texts.
+    The engine loads the highest tier present (RenderCore/IblHdriRegistry.h hdriTierPath)."""
+    low = rel.replace(chr(92), "/").lower()
+    return low.startswith("data/hdr/") and RELEASE_SKY_TIER.fullmatch(low) is None
 
 
 EXCLUDED_TREES = "Updated Trees content excluded"
