@@ -3,7 +3,7 @@ cands = glob.glob('./**/compile_commands.json', recursive=False) + glob.glob('./
 print('cands', cands, 'cwd', os.getcwd())
 f = cands[0]
 d = json.load(open(f))
-for fname, cls in (('mclib/mech3d_render.cpp', 'Mech3DAppearance'), ('mclib/gvactor_render.cpp', 'GVAppearance')):
+for fname, cls in (('mclib/bdactor_render.cpp', 'BldgAppearance'),):
     e = [x for x in d if x['file'].replace('\\', '/').endswith(fname)][0]
     cmd = e['command']
     cmd = re.sub(r' -o \S+', ' ', cmd)
