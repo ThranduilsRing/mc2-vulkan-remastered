@@ -144,7 +144,8 @@ std::atomic<bool> g_emitting{false};
 std::mutex g_emitMutex;
 std::string g_emitDir;
 
-std::shared_ptr<Pack> openPack(const std::string& path) {
+std::shared_ptr<Pack> openPack(std::string_view pathView) {
+    const std::string path(pathView);
     std::lock_guard lock(g_packsMutex);
     auto& slot = g_packs[path];
     if (slot) return slot;
