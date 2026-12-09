@@ -158,12 +158,12 @@ void main() {
         rockN = normalize(facetN);
         if (rockN.z < 0.0) rockN = -rockN;
         float pickTone = fract(v_vegData.x * 9.17);
-        vec3 stone = mix(vec3(0.30, 0.28, 0.25), vec3(0.50, 0.46, 0.39), pickTone);                       // warm grey-brown
-        stone = mix(stone, vec3(0.34, 0.35, 0.36), step(0.62, fract(v_vegData.x * 5.31)));                 // some cool grey rocks
+        vec3 stone = mix(vec3(0.46, 0.42, 0.36), vec3(0.72, 0.67, 0.58), pickTone);                       // warm grey-brown
+        stone = mix(stone, vec3(0.52, 0.53, 0.55), step(0.62, fract(v_vegData.x * 5.31)));                 // some cool grey rocks
         float grain = fract(sin(dot(floor(v_worldPos * 2.2), vec3(12.9898, 78.233, 37.719))) * 43758.5453);
         stone *= 1.0 + (grain - 0.5) * 0.30 * wpnFade(footprintWU, 0.6);                                    // fine grain, gone where sub-pixel
-        stone *= mix(1.0, 0.55, v_vegData.y);                                                               // darker toward the ground
-        albedo = mix(stone, groundTone, 0.18) * clamp(groundValue / kPaletteGround, 0.45, 1.2) * lookLift;
+        stone *= mix(1.0, 0.78, v_vegData.y);                                                               // darker toward the ground
+        albedo = mix(stone, groundTone, 0.18) * clamp(groundValue / kPaletteGround, 0.7, 1.3) * lookLift;
     }
     vec3 rootN = rootNormal();
     vec3 cardN = normalize(dot(v_cardNormal, uEnv.sunDirLive.xyz) >= 0.0 ? v_cardNormal : -v_cardNormal);

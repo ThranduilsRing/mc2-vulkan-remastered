@@ -3,6 +3,6 @@
   "plain": "Sparse low tufts with a lot of bare ground showing between them, small pebbles scattered over everything.",
   "clumps": {"keep": 0.35, "woody_keep": 0.0},
   "field": {"spacing": 9.0, "height": 2.0, "keep": 0.55, "gap_below": 0.30, "gap_scale": 10.0, "height_low": 0.7, "height_high": 1.0, "ramp_width": 0.4, "flowers": 0.25},
-  "rocks": {"per100": 7.0, "min": 0.3, "max": 1.0, "cluster": 0.2},
+  "rocks": {"per100": 18.0, "min": 0.6, "max": 1.8, "cluster": 0.2},
   "look": {"wind": 0.8, "dry": 0.15, "variation": 1.0, "lift": 1.0}
 }
