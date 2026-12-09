@@ -134,7 +134,7 @@ constexpr size_t packHeaderBytes = 32, packEntryBytes = 40;
 struct PackEntry { uint64_t key, offset, size, sourceSize, sourceDigest; };
 struct Pack {
     std::mutex mutex;
-    std::ifstream file;
+    std::ifstream file;  // path-audit: loose-only (pre-cooked pack beside the content cache, never in the VFS)
     std::vector<PackEntry> index;
     bool usable = false;
 };
