@@ -437,7 +437,7 @@ def build_engine_cache(cache: Path, build: Path, build64: Path, base_install: Pa
     place_rel('cache/content-model')  # deploy-cooked recipes; no first-mission Assimp cook
     place_rel(HDR_TREE, keep=lambda p: p.stat().st_size <= HDR_MAX_BYTES and not_stock(p))
     for dll in sorted(base_install.glob('*.dll')):
-        # runtime DLLs the build dir does not carry (SDL2*, glew, zlib, mc2res_64)
+        # runtime DLLs the build dir does not carry (SDL3*, glew, zlib, mc2res_64)
         if not (cache / dll.name).is_file():
             place_file(dll, cache / dll.name)
             summary['dlls'].append(dll.name)
@@ -454,7 +454,7 @@ def build_engine_cache(cache: Path, build: Path, build64: Path, base_install: Pa
         if src.is_file():
             place_file(src, cache / name, link_ok=src.suffix.lower() in IMMUTABLE_SUFFIXES)
             summary['configs'].append(name)
-    required = ['mc2.exe', 'SDL2.dll', 'mc2res_64.dll'] + list(STOCK_FSTS) + list(CONFIG_FILES)
+    required = ['mc2.exe', 'SDL3.dll', 'mc2res_64.dll'] + list(STOCK_FSTS) + list(CONFIG_FILES)
     missing = [n for n in required if not (cache / n).is_file()]
     if missing:
         raise FileNotFoundError('engine payload incomplete, missing: ' + ', '.join(missing))
