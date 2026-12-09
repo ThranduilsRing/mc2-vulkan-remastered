@@ -2767,6 +2767,18 @@
    "count": 1
   },
   {
+   "tag": "CURSOR_SHAPE",
+   "ver": -1,
+   "stream": "log",
+   "keys": [
+    "t",
+    "state",
+    "frame",
+    "visible"
+   ],
+   "count": 1
+  },
+  {
    "tag": "DEBUGDRAW",
    "ver": 1,
    "stream": "stderr",
@@ -5093,6 +5105,17 @@
     "wh",
     "asset",
     "ready"
+   ],
+   "count": 1
+  },
+  {
+   "tag": "HUD_LOAD_PREPARE",
+   "ver": -1,
+   "stream": "stderr",
+   "keys": [
+    "mirror_sets",
+    "pool_max_sets",
+    "handle"
    ],
    "count": 1
   },
@@ -9149,6 +9172,29 @@
    "count": 1
   },
   {
+   "tag": "PILOTCAM",
+   "ver": 1,
+   "stream": "stdout",
+   "keys": [
+    "radius",
+    "scale",
+    "zoom",
+    "arm"
+   ],
+   "count": 1
+  },
+  {
+   "tag": "PILOTCAM",
+   "ver": 1,
+   "stream": "stdout",
+   "keys": [
+    "sim",
+    "drawn",
+    "app"
+   ],
+   "count": 1
+  },
+  {
    "tag": "PILOTS",
    "ver": -1,
    "stream": "stdout",
@@ -11226,6 +11272,15 @@
    "keys": [
     "site",
     "count"
+   ],
+   "count": 2
+  },
+  {
+   "tag": "SIM_PHASES",
+   "ver": 1,
+   "stream": "buffer",
+   "keys": [
+    "ticks"
    ],
    "count": 1
   },
@@ -15529,6 +15584,16 @@
     "calls",
     "ns_per_call",
     "total_ms"
+   ],
+   "count": 1
+  },
+  {
+   "tag": "WASD",
+   "ver": 1,
+   "stream": "stdout",
+   "keys": [
+    "key",
+    "eye"
    ],
    "count": 1
   },
