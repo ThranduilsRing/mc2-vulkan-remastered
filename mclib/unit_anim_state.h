@@ -63,9 +63,10 @@ struct ImportedAnimState {
 // Match root interpolation between the two published ticks, including clip wrap.
 inline void presentImportedAnimation(const ImportedAnimState& previous, ImportedAnimState& draw, float alpha) {
     draw.presentTravel = false;
+    // The body is drawn this share of its tick even when the clip changed: planted feet follow the body, not the clip.
+    draw.presentAlpha = std::clamp(alpha, 0.0f, 1.0f);
     if (previous.activeClip != draw.activeClip || previous.mode != draw.mode) return;
     draw.presentTravel = draw.locomotion && previous.locomotion && draw.travelStep > 0;
-    draw.presentAlpha = std::clamp(alpha, 0.0f, 1.0f);
     draw.previousTickClipTimeSec = previous.clipTimeSec;
     const auto sampleTime = [alpha](float from, float to, float duration, mc2clip::Mode mode) {
         if (mode == mc2clip::Mode::Loop && to < from) to += duration;
