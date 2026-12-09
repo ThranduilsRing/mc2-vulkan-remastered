@@ -37,7 +37,7 @@ constexpr float kEyeMarginM = 1.5f;        // the eye stops this far short of a 
 // Size scaling: the rig above is tuned for a stock medium mech. A bigger mech (an MW5 assault is half again a stock medium's height) is framed
 // like one by scaling the arm, the framing height and the shoulder offset by its size over the reference; a smaller mech keeps the stock rig.
 // `radiusM` is the model's bounding radius (from its box, not its tonnage). The owner's wheel zoom multiplies on top, within sane limits.
-constexpr float kRefRadiusM = 9.0f;        // bounding radius of the stock medium the rig is tuned for
+constexpr float kRefRadiusM = 7.5f;  // the stock medium's model radius (7.53 m measured on the possessed mc2_01 stock mech): it frames at scale 1, a bigger mech scales the rig by its radius ratio
 constexpr float kSizeMax = 2.2f;           // largest automatic scale (an assault); the wheel can add on top
 constexpr float kZoomMin = 0.6f, kZoomMax = 1.8f;   // the wheel's multiplier range
 inline float sizeScale(float radiusM) { return radiusM > 0.0f ? clampf(radiusM / kRefRadiusM, 1.0f, kSizeMax) : 1.0f; }
