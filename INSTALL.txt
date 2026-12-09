@@ -114,9 +114,10 @@ start"). The same pages are on GitHub:
    https://github.com/ThranduilsRing/mc2-vulkan-remastered/tree/main/docs/howto
 
 The pages need Python 3.14 or newer; the tree maker also needs Blender 5.1.
-Finished example mods to copy from are in the "examples\mods" folder. To switch
+Small sample mods to copy from are in the "examples\mods" folder. To switch
 a mod on in the game: New Campaign, pick a campaign, then the MODS column of the
-Game Rules screen.
+Game Rules screen, or set MC2_ACTIVE_MOD=<mod folder> before starting mc2.exe
+(package-a-mod.md says when you need which).
 
 IMPORTING YOUR OWN CAMPAIGNS
 ----------------------------

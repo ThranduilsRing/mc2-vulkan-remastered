@@ -52,14 +52,18 @@ def test_warm_yields_to_gate_and_foreground_tickets(monkeypatch):
     import build_tokens
     from smoke_lib import host_lease
     monkeypatch.setattr(host_lease, 'gate_window_blocks', lambda: False)
-    snapshot = dict(holders=[], waiters=[])
+    snapshot = dict(holders=[], waiters=[], demand=[])
     monkeypatch.setattr(build_tokens, 'status', lambda: snapshot)
     assert not ninja_build.warm_should_yield()
-    snapshot['holders'] = [dict(pid=os.getpid() + 1, warm=True)]
+    snapshot['holders'] = [dict(pid=os.getpid() + 1, warm=False)]   # a foreground holder alone does not stop a warm: the pool arbitrates
     assert not ninja_build.warm_should_yield()
     snapshot['waiters'] = [dict(pid=os.getpid() + 2, warm=False)]
-    assert ninja_build.warm_should_yield()
+    assert ninja_build.warm_should_yield()                 # a running warm yields to a foreground waiter
+    assert not ninja_build.warm_should_yield(start=True)   # but a starting one queues behind it instead of skipping
     snapshot['waiters'] = []
+    snapshot['demand'] = [dict(pid=os.getpid() + 3, warm=False)]
+    assert ninja_build.warm_should_yield()
+    snapshot['demand'] = []
     monkeypatch.setattr(host_lease, 'gate_window_blocks', lambda: True)
     assert ninja_build.warm_should_yield()
 

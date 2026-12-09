@@ -1,4 +1,5 @@
 #include "../../RenderCore/TextureService.h"
+#include "hitch_stats.h"
 // vulkan_mech_island.cpp — VK-P14 MECH TIER-1: the FIRST VK-native SKINNED mech region.
 // =============================================================================
 // Co-writes the GL mech batcher's visible instances IN-PLACE into the SHARED scene
@@ -939,7 +940,8 @@ bool g_objectMotionWritten = false;
 extern "C" int mc2_vk_mech_island_object_motion_written(void) { return g_objectMotionWritten ? 1 : 0; }
 
 extern "C" int mc2_vk_mech_island_run(int w, int h) {
-    ZoneScopedN("VK-mech-island");   // VK-FLIP-FIELD-REPORT-1 coarse region zone
+    ZoneScopedN("VK-mech-island");
+    mc2_hitch2::Scope hitchIsland("island.mech");   // VK-FLIP-FIELD-REPORT-1 coarse region zone
     g_objectMotionWritten = false;
     if (w <= 0 || h <= 0) return 0;
 

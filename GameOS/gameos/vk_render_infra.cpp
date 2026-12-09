@@ -9,6 +9,7 @@
 #include "load_scope.h"
 #include "load_status.h"
 #include "engine_present_vk.h"
+#include "render_backend_select.h"
 #include "vk_owned.h"
 #include "vk_pipeline_warm.h"
 #include "vk_material_sampler.h"
@@ -150,7 +151,19 @@ uint64_t spirvDigest(uint32_t* modules) {
     std::string dir=mc2::gate::str<"MC2_VULKAN_SPV_DIR">();
     if(!dir.empty() && dir.back()!='/' && dir.back()!='\\') dir+='/';
     std::vector<std::filesystem::path> files; std::error_code ec;
-    for(std::filesystem::directory_iterator it(dir,ec),end; !ec && it!=end; it.increment(ec)) if(it->path().extension()==".spv") files.push_back(it->path());
+    // A release install lists its shipped shaders in SPV-MANIFEST.txt ("<sha256>  <name>"). That list, not the folder, defines the
+    // set: an update extracted over an older install cannot delete the .spv files this build dropped, and they must not change the
+    // id (the pipeline seed shipped in the release is keyed on the clean set). Without a manifest (dev installs) every .spv counts.
+    std::ifstream manifest(std::filesystem::path(dir)/"SPV-MANIFEST.txt"); // data-path-seam: the engine's own shader list, never mod data
+    if(manifest) {
+        for(std::string line; std::getline(manifest,line); ) {
+            while(!line.empty() && (line.back()=='\r' || line.back()==' ')) line.pop_back();
+            if(line.size()<=66 || line[64]!=' ' || (line[65]!=' ' && line[65]!='*')) continue;
+            const std::filesystem::path f=std::filesystem::path(dir)/line.substr(66);
+            if(f.extension()==".spv" && std::filesystem::is_regular_file(f,ec)) files.push_back(f);
+        }
+    } else
+        for(std::filesystem::directory_iterator it(dir,ec),end; !ec && it!=end; it.increment(ec)) if(it->path().extension()==".spv") files.push_back(it->path());
     std::sort(files.begin(),files.end());
     uint64_t digest=14695981039346656037ull; std::vector<char> bytes;
     for(const auto& f:files) {
@@ -1003,7 +1016,15 @@ void prewarm(int width,int height) {
     mc2_vk_overlay_prewarm(width,height);
     ready+=mc2_vk_impact_decals_prewarm(width,height);
     if(auto* post=getGosPostProcess()) { post->prewarmVkFog(); post->prewarmVkScreenFx(); post->prewarmVkHzb(); }
-    ready+=getOrCreateEnginePresentVk().prewarmPipelines() ? 1 : 0;
+    {
+        auto& present=getOrCreateEnginePresentVk();
+        const bool presentReady=present.prewarmPipelines();
+        ready+=presentReady ? 1 : 0;
+        // Fail at load, naming the cause (a missing shader file reads "stale or incomplete install"), not at the first present.
+        if(!presentReady && present.valid())
+            mc2::fatalBackendFailure(("mission load: the present pipelines could not be prepared: "+present.health().fallback_reason
+                +" -- redeploy the install (py -3 scripts/deploy_payload.py <install> --ninja)").c_str());
+    }
     { MC2_LOAD_SCOPE("finishLoading"); mc2::load::StatusScope status(mc2::load::Step::Textures); getOrCreateEngineVulkanContext().textures().finishLoading(); }
     warm("shadow_bake",mc2_vk_shadow_island_load_bake);   // F1: after every family, so the bake inputs (prop geometry, alpha array) are resident
     saveCache();

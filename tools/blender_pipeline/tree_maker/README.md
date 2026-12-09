@@ -1,64 +1,69 @@
-﻿# Procedural tree maker
+﻿# Tree maker reference
 
-Build a broadleaf, conifer or palm from one JSON preset. The host Python process bakes the UV-space material maps. Background Blender creates the meshes, exports the GLBs, reimports them, and uses Cycles on four CPU threads for the impostor captures and proof renders. The default invocation processes all three example presets.
+The tree maker builds a tree species (a broadleaf, a pine or a palm) from one JSON preset. Python bakes the bark and leaf textures; Blender, run in the background, builds the meshes, exports them as glTF (`.glb`) and renders the far-distance card. The output is a measured package that `cook.py` turns into game files. For the full job, from preset to a tree in the game, follow `docs/howto/add-a-tree.md`; for the tool itself, `docs/howto/editors/tree-maker.md`.
 
-## Generate the examples
+## Requirements
 
-Run in PowerShell from the assigned worktree. The authoring host uses Python 3 with NumPy and Pillow 10.1 or later. The command below was exercised with Blender 5.1.1. The checker itself uses the Python standard library.
+| What | Version |
+|---|---|
+| Python | 3.14 or newer, with NumPy and Pillow 10.1 or newer |
+| Blender | 5.1 (tested with 5.1.1), with its bundled glTF add-on |
+| `texconv.exe` | only for `cook.py`: Microsoft DirectXTex, with `MC2_TEXCONV` set to its full path |
 
-```powershell
-Set-Location 'A:/Games/mc2-slot01'
-$maker = 'tools/blender_pipeline/tree_maker'
-$blender = 'C:/Program Files/Blender Foundation/Blender 5.1/blender.exe'
-$assets = 'G:/mc2-release-inputs/tree-maker-1'
-$scratch = 'G:/mc2-tmp/tree-maker-1'
-$proof = 'G:/mc2-proofs/tree-maker-1/species_sheet.png'
-New-Item -ItemType Directory -Force $scratch | Out-Null
-$env:TEMP = $scratch
-$env:TMP = $scratch
-$env:PYTHONDONTWRITEBYTECODE = '1'
-py -3 A:/Games/mc2-ops/idle_run.py -- py -3 -B "$maker/generate.py" --blender $blender --output $assets --scratch $scratch --sheet $proof
+Run the commands from a Command Prompt in the `modkit` folder (or the source repository folder).
+
+## Concepts
+
+- **Preset.** One JSON file describes one species. The fields and their limits are in [preset.schema.json](preset.schema.json); copy a file from [presets](presets/) to start.
+- **Package.** `generate.py` writes one folder per species, `<output>/<species>/`, with four mesh levels (`lod0.glb` to `lod3.glb`), lossless PNG textures with full mip chains, and a `manifest.json` that records what was measured. A `SHA256SUMS` file in `<output>` covers every package.
+- **Cook.** `cook.py` turns packages into the meshes, KTX2 textures and `models.json` records the game reads.
+
+## Commands
+
+Make one species:
+
+```
+py -3 tools/blender_pipeline/tree_maker/generate.py --blender "<path to blender.exe>" --output work/out --scratch work/scratch --preset tools/blender_pipeline/tree_maker/presets/palm.json
 ```
 
-To build a single example, use the same variables and command with a preset. Dropping the sheet skips the proof views. Each species still needs its two far-card renders.
+`--preset` may be given more than once. Without it, every preset in `presets/` is built. `--sheet <file>.png` also renders a proof sheet of all built species. Intermediate renders and Blender logs stay in the `--scratch` folder. Use a fresh `--output` folder when you change texture sizes, so old mip files cannot end up in the new package.
 
-```powershell
-py -3 A:/Games/mc2-ops/idle_run.py -- py -3 -B "$maker/generate.py" --blender $blender --output "$scratch/single" --scratch "$scratch/single-work" --preset "$maker/presets/palm.json"
+Check a package against its preset (standard-library Python only):
+
+```
+py -3 tools/blender_pipeline/tree_maker/budget.py work/out/palm --preset tools/blender_pipeline/tree_maker/presets/palm.json
 ```
 
-The GLBs and lossless PNGs land under `<output>/<species>/`. Each package includes a measured `manifest.json`. The root `SHA256SUMS` covers the assets and manifests. Intermediate proof frames, framing data and Blender logs stay under the scratch directory. Use a fresh output root for experiments with a different texture pyramid so old mip files cannot enter the new package.
+The check rebuilds the expected file list from the preset, validates every PNG (chunk lengths and CRCs) and GLB (triangle counts, embedded image sizes, every mip level), rejects extra files and verifies the SHA-256 values in the manifest. The manifest format is in [manifest.schema.json](manifest.schema.json).
 
-## Author a preset
+Cook packages for the game (output folder first, then one or more package folders):
 
-Copy one of the three files in [presets](presets/). The complete field constraints are in [preset.schema.json](preset.schema.json).
+```
+py -3 tools/blender_pipeline/tree_maker/cook.py work/pack work/out/palm --cache work/cache
+```
+
+## Preset fields
 
 | Setting | Effect |
 |---|---|
-| `species`, `form`, `seed` | Output directory identifier, branching algorithm (`broadleaf`, `pine`, `palm`), integer random seed. |
-| `trunk.height`, `radius`, `lean` | Height and base radius in metres. Lean controls horizontal displacement as a fraction of height. |
-| `branches.count`, `spread` | Number of primary limbs, pine whorl branches or palm fronds, and their radial reach in metres. |
-| `leaf_card_set.color`, `scale` | RGB bytes and spray size multiplier. Each form supplies four seeded atlas cells of broadleaf sprays, needle shoots or palm leaflets. |
-| `bark_material.color` | Base bark RGB bytes. The material bake uses tileable furrows or palm rings and derives a tangent-space normal from the relief. |
-| `target_triangles` | Four descending ceilings. Mesh levels allocate trunk and branches first and use the remainder for bent leaf strips. The two far quads require four triangles. |
-| `texture_sizes.bark`, `leaf`, `far` | Square power-of-two sizes for the two UV bakes and the impostor captures. The first three mesh levels embed the material maps at full, half and quarter size. |
-| `max_bytes` | Limit for all GLBs plus all exported PNGs, including duplicated embedded images and loose mip files. Manifest and root checksum text are additional disk bytes. |
+| `species`, `form`, `seed` | Output folder name, branching style (`broadleaf`, `pine` or `palm`), and the integer random seed. |
+| `trunk.height`, `radius`, `lean` | Height and base radius in metres. `lean` is the sideways shift as a fraction of the height. |
+| `branches.count`, `spread` | Number of main limbs, pine whorl branches or palm fronds, and their reach in metres. |
+| `leaf_card_set.color`, `scale` | Leaf colour as RGB bytes, and a size multiplier for the leaf sprays. |
+| `bark_material.color` | Base bark colour as RGB bytes. |
+| `target_triangles` | Four falling triangle ceilings, one per level. The last level is the far card and needs 4 triangles. |
+| `texture_sizes.bark`, `leaf`, `far` | Square power-of-two sizes for the bark and leaf textures and the far-card renders. |
+| `max_bytes` | Limit for all GLBs and PNGs of the package together. |
 
-The bark and leaf albedo, tangent-space normal and opacity maps are procedural UV bakes. They use periodic functions and rasterized leaf shapes, with a full mip pyramid down to one pixel. Leaf albedo also embeds alpha for portable glTF MASK materials. Coarser normal mips are renormalized. Colour and opacity mips use box filtering; coverage-preserving compressed cutouts need a separate engine texture cook.
+## How it works
 
-The four-triangle impostor uses two orthographic RGBA views of LOD0. The quads are trimmed to the canopy bounds and intersect along the leaning trunk. Each view includes colour and opacity mip chains and uses a glTF unlit material with lighting fixed at capture time. The far material does not use normals. Day/night relighting, in-game LOD selection and engine-space scale remain integration work. The proof sheet shows triangle edges on the full card surfaces, including their transparent areas.
+- Bark and leaf colour, normal and opacity maps are procedural: periodic functions and drawn leaf shapes, with a full mip chain down to 1 pixel. Normal mips are renormalised; colour and opacity mips are box-filtered.
+- Each mesh level spends its triangle budget on the trunk and branches first and uses the rest for bent leaf strips.
+- The far card is two crossing quads with two orthographic RGBA renders of level 0, trimmed to the canopy and unlit (its lighting is fixed when it is rendered).
+- The same Blender build, CPU settings, Pillow and NumPy versions give the same bytes; another Blender version may not.
 
-## Check a package
+## Related
 
-The checker rebuilds the inventory from the supplied preset, validates PNG chunk lengths and CRCs, and reads indexed triangle counts and embedded image sizes from each GLB. It checks every required mip, rejects extra assets and verifies the per-file SHA-256 measurements in the manifest. The manifest format is in [manifest.schema.json](manifest.schema.json).
-
-```powershell
-foreach ($species in 'broadleaf','conifer','palm') {
-    py -3 -B "$maker/budget.py" "$assets/$species" --preset "$maker/presets/$species.json"
-    if ($LASTEXITCODE) { throw "Budget check failed for $species" }
-}
-py -3 A:/Games/mc2-ops/idle_run.py -- py -3 -B scripts/run_scripts_tests.py --no-cache --jobs 1 test_tree_maker
-```
-
-For a repeatability check, run the three-species command using a second output and scratch directory. Compare the two root checksum files. Byte reproducibility was checked with the same Blender executable, CPU settings, Pillow and NumPy versions. Blender and its exporter may change their output across versions.
-
-The generator, geometry rules and texture patterns are original repository code. It uses the installed Blender application and its glTF add-on. Blender documents ownership of user-generated artwork in its [licensing FAQ](https://www.blender.org/support/faq/).
+- `docs/howto/add-a-tree.md`: a new species in the game, step by step
+- `docs/howto/editors/tree-maker.md`: the tree maker page of the editors index
+- The generator, geometry rules and texture patterns are original code of this project. Blender's [licensing FAQ](https://www.blender.org/support/faq/) covers the ownership of artwork made with it.

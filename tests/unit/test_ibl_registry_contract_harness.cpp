@@ -117,6 +117,28 @@ TEST_CASE("ibl_registry_contract_harness/out_of_range_returns_default") {
     return;
 }
 
+TEST_CASE("ibl_registry_contract_harness/hdri_tier_paths") {
+    char out[256];
+    REQUIRE(rc::hdriTierPath("data/hdr/pizzo_pernice_puresky_16k.exr", 8, out));
+    CHECK(std::string(out) == "data/hdr/pizzo_pernice_puresky_8k.exr");
+    REQUIRE(rc::hdriTierPath("data/hdr/NightSkyHDRI007_16k.exr", 4, out));
+    CHECK(std::string(out) == "data/hdr/NightSkyHDRI007_4k.exr");
+    REQUIRE(rc::hdriTierPath("data/hdr/NightSkyHDRI007_16k.exr", 16, out));
+    CHECK(std::string(out) == "data/hdr/NightSkyHDRI007_16k.exr");
+    // The 4K default has no 16k tag: single tier, the caller uses the registry path.
+    CHECK_FALSE(rc::hdriTierPath("data/hdr/DaySkyHDRI063B_4K.exr", 8, out));
+    // Too small an output buffer is refused, never truncated.
+    char tiny[16];
+    CHECK_FALSE(rc::hdriTierPath("data/hdr/pizzo_pernice_puresky_16k.exr", 8, tiny));
+    // Tiers are ordered highest first and every 16k registry entry has all of them.
+    CHECK(rc::kHdriTierK[0] == 16);
+    CHECK(rc::kHdriTierK[rc::kHdriTierCount - 1] == 4);
+    for (const auto& set : rc::kIblHdriSets) {
+        if (!std::strstr(set.exrPath, "_16k.")) continue;
+        for (int k : rc::kHdriTierK) CHECK(rc::hdriTierPath(set.exrPath, k, out));
+    }
+}
+
 TEST_CASE("ibl_registry_contract_harness/no_duplicate_hdri_set_names") {
     std::set<std::string> seen;
     for (size_t i = 0; i < rc::kIblHdriSetCount; ++i) {

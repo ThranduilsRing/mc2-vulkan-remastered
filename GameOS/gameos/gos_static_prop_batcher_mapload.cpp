@@ -252,7 +252,8 @@ void GpuStaticPropBatcher::registerType(TG_TypeShape* typeShape, TG_TypeMultiSha
 
     // Stock self-lit card (every vertex 0xffffffff); imported overrides default to that too, so they are excluded.
     const bool selfLitTwoSided = mc2_prop::isSelfLitTwoSidedCard(
-        typeShape->importedMesh, std::span<const TG_TypeVertex>(typeShape->listOfTypeVertices, typeShape->numTypeVertices));
+        typeShape->importedMesh && !mc2_prop::isCoilNodeName(typeShape->getNodeId()),
+        std::span<const TG_TypeVertex>(typeShape->listOfTypeVertices, typeShape->numTypeVertices));
     if (selfLitTwoSided) {
         static uint32_t s_doubledTypes = 0, s_doubledTris = 0;
         s_doubledTris += numTris;
@@ -368,7 +369,9 @@ void GpuStaticPropBatcher::registerType(TG_TypeShape* typeShape, TG_TypeMultiSha
                 // get_base_light() decodes the magic via its expected B,G,R,A
                 // byte order on little-endian x86, matching memory/mc2_argb_packing.md.
                 // Raw DWORD memcpy preserves the exact bit pattern.
-                std::memcpy(vert + 36, &src.aRGBLight,  4);
+                // A self-lit card carries its own tag (mc2_prop::kSelfLitCardTag): the shader draws it as an emitter, not as authored light.
+                const uint32_t lightTag = selfLitTwoSided ? mc2_prop::kSelfLitCardTag : src.aRGBLight;
+                std::memcpy(vert + 36, &lightTag,  4);
                 const auto candidate = static_cast<uint32_t>(s_stagingVbo.size() / kVertexStride - baseVertex);
                 static_assert(kVertexStride == mc2_prop::kPackedVertexBytes);
                 mc2_prop::PackedVertexKey key;
@@ -602,7 +605,7 @@ void GpuStaticPropBatcher::registerMultiShape(TG_TypeMultiShape* multiShape, boo
         if (!shape->numTypeTriangles || !shape->listOfTypeTriangles || !shape->listOfTypeVertices) continue;
         auto decode = [prepared, i, shape] {
             ZoneScopedN("props.prefetchMeshBlob");
-            const bool selfLit = mc2_prop::isSelfLitTwoSidedCard(shape->importedMesh,
+            const bool selfLit = mc2_prop::isSelfLitTwoSidedCard(shape->importedMesh && !mc2_prop::isCoilNodeName(shape->getNodeId()),
                 std::span<const TG_TypeVertex>(shape->listOfTypeVertices, shape->numTypeVertices));
             Prepared result;
             auto& [blobKey, cached] = result;

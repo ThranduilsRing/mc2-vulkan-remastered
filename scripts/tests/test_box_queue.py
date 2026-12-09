@@ -232,7 +232,7 @@ def queued_main(monkeypatch, tmp_path, argv, stdout="12\n", picked="2"):
     monkeypatch.setattr(box_run, "run", fake_run)
     monkeypatch.setattr(box_run, "git", lambda *a, repo=None: ("br" if "--abbrev-ref" in a else "deadbeef" * 5) if a[0] == "rev-parse" else "")
     if picked is not None:
-        monkeypatch.setattr(box_run, "pick_gpu", lambda: picked)
+        monkeypatch.setattr(box_run, "pick_gpu", lambda gate=False: picked)
         monkeypatch.setattr(box_run, "gpu_ids", lambda: ["0", "1", "2"])
     monkeypatch.setattr(box_run.subprocess, "run", lambda cmd, **kw: SimpleNamespace(stdout="deadbeef" * 5, returncode=0))
     monkeypatch.setattr(sys, "argv", ["box_run.py", "--repo", str(tmp_path), *argv])
@@ -507,7 +507,7 @@ def test_build_and_unit_rows_queue_in_the_build_group_and_hold_no_gpu_slot(monke
 
 def test_build_runs_before_the_gpu_lock_and_on_the_build_cores():
     r = box_run.REMOTE
-    assert r.index("ninja -C build64-ninja") < r.index("take_lock; LOCKED=1") < r.index("$RUN env")
+    assert r.index("ninja -C build64-ninja") < r.index("{ GL_LABEL=$row; take_lock; }") < r.index("$RUN env")
     # box-queue-stall/box-health-fix: BUILD_CPUS comes from cores.env, -j from the build semaphore (bq_j), not a fixed 32-63 / -j16
     assert "BCPUS=${BUILD_CPUS:-" in r and "BUILD_J=$(bq_j \"$BCPUS\")" in r and "-j$BUILD_J mc2" in r
     assert "    build)" in r
@@ -534,7 +534,7 @@ def test_only_game_rows_take_the_lock_cpu_rows_run_first_under_timeout():
     r = box_run.REMOTE
     assert "case $r in build|unit|unit-san|lint|cpu:*|sh:*|bm:*|determinism:*|saveload*|scripted-moves) CR+=" in r and 'ROWS=("${CR[@]}" "${GR[@]}")' in r   # cpu rows first
     assert "unit-san)" in r and "build64-tests-san" in r and "-fsanitize=address,undefined" in r   # sanitizer row: own tree
-    assert "build|unit|unit-san|lint|cpu:*|sh:*|bm:*) RUN=grc;; determinism:*|saveload*|scripted-moves) RUN=grh;; *) RUN=gr; [ -z \"$LOCKED\" ] && { take_lock" in r      # lock lazily, game rows only
+    assert "build|unit|unit-san|lint|cpu:*|sh:*|bm:*) RUN=grc;; determinism:*|saveload*|scripted-moves) RUN=grh;; *) RUN=gr;; esac" in r and '[ "$RUN" = gr ] && [ "$row" != valsum ] && { GL_LABEL=$row; take_lock; }' in r      # lock per launch, game rows only
     # r7 finding 3: the headless determinism/saveload rows (no window, no device) run on the build cores and never take the GPU lock
     assert 'grh() { nice -n 19 taskset -c "$BCPUS" xvfb-run' in r
     assert "$RUN env" in r and "timeout -k 30 $TMO bash -c" in r and "unit) TMO=1200" in r and "smoke*|screen:*) TMO=600;; capture:*) TMO=1500" in r and "*) TMO=1800" in r
@@ -575,11 +575,11 @@ def test_lint_row_is_cpu_only_and_skips_the_build():
 def test_gpu_lock_is_a_counting_semaphore_of_slot_files():
     r = box_run.REMOTE
     assert "KS=${MC2_BOX_GPU_SLOTS:-${GPU_SLOTS:-3}}" in r                       # default 3, cores.env GPU_SLOTS, env override
-    assert "exec 9>>/workspace/locks/gpu$c.s$k; flock -n 9" in r and "SB=gpu$c.s$k" in r
-    assert 'echo "$$ $BR $SHA $(date -Is)" > /workspace/locks/$SB.owner' in r    # owner/row files are per slot
-    assert 'echo "$row" > /workspace/locks/$SB.row' in r
+    assert 'lk_try 9 "$GL_LOCKS/gpu$c.s$k"' in r and "SB=gpu$c.s$k" in r
+    assert 'echo "$$ $BR $SHA $(date -Is)" > "$GL_LOCKS/$SB.owner"' in r    # owner/row files are per slot
+    assert 'echo "${GL_LABEL:-launch}" > "$GL_LOCKS/$SB.row"' in r
     assert "gpu=$GPU slot=$SLOT locked lock_wait_secs=" in r                    # the old grep key survives
-    assert "timeout 1 tail -f /dev/null" in r and "timeout 3 tail" not in r      # 1 s poll
+    assert "GL_POLL=${MC2_BOX_LOCK_POLL:-1}" in r and "timeout \"$GL_POLL\" tail -f /dev/null" in r and "timeout 3 tail" not in r      # 1 s poll
     assert "GATE_GPU" not in r[r.index("try_slot() {"):r.index("release_slots()")]  # the gate GPU takes slots like any GPU (it was one exclusive legacy lock: k=1, rc 76 timeouts)
     assert "EXCL=${MC2_BOX_GATE:+1}" in r and "ab:*|gpu-passes|nvprof:*) EXCL=1" in r
     assert "SB=gpu$c; return 0" in r and "SLOT=all" in r                          # exclusive: the legacy gpu<c> file (the supervisor's gate guard) plus every slot

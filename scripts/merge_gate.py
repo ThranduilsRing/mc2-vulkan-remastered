@@ -1313,7 +1313,18 @@ def box_command(root, *args):
     return [sys.executable, str(Path(root, "tools/box_run.py")), "--repo", str(root), "--gpu", "auto", *args]
 
 
+def box_retired():
+    """The remote box is retired (A:/Games/mc2-ops/BOX retired=1): every box row runs on the PC, and no probe is spent finding that out."""
+    try:
+        import box_run
+    except ImportError:
+        return False
+    return box_run.box_retired()
+
+
 def box_available(root, env, runner):
+    if box_retired():
+        return False
     return runner(box_command(root, "--probe"), cwd=root, env=env).returncode == 0
 
 

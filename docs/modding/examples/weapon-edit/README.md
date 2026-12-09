@@ -1,66 +1,63 @@
-<!-- doc-status: current | reviewed:2026-12-03 -->
-# Example Mod — Edit Weapon Stats (Double PPC Damage)
+<!-- doc-status: current | reviewed:2026-12-08 -->
+# Edit a weapon's stats
 
-> **AVAILABILITY**
-> - **Works on:** this checkout (any build that has the mod overlay in `mclib/vfs.cpp` (`InitModSearchPaths`) and `mclib/cmponent.cpp`'s `MasterComponent::loadMasterList`/`initEXCEL`). Both were re-checked against the code on 2026-12-03. This is a pure data-mod technique — no experimental engine feature is involved.
-> - **Core env var:** `MC2_ACTIVE_MOD` — unset by default. Unset = base game, stock `compbas.csv` values apply.
-> - **Diagnostics env vars:** `MC2_LOG_FILE_RESOLVE` (0/1/2, default 0 = off), `MC2_REBUILD_MOD_CACHE` (any value = force rebuild, default off). See [Troubleshooting](#troubleshooting) below.
-> - **No build required.** This is a whole-file CSV shadow. You never touch `shaders/` or C++ source, and you never touch the `mc2.exe` binary.
-> - This doc does **not** use `MC2_EQUIPMENT_ADD` or `MC2_UNIT_PROFILE_DATA`. Both exist in the gate table but are experimental and default off, and they are irrelevant here. Editing an *existing* weapon's stats needs none of that; it's plain whole-file overlay.
+This example doubles the damage of the stock PPC. The mod ships one file, a copy of the weapon table `data/objects/compbas.csv` with one number changed. Use it when you want to rebalance a weapon the game already has; nothing else in the game changes.
 
-Before you start, read [Chapter 0 — Getting Started](../getting-started.md) (mod folder anatomy, `MC2_ACTIVE_MOD`, the in-game mod picker, `mc2mod.py` packaging, diagnostics) and skim the [Mechanism Map](../mechanism-map.md) row for `compbas.csv`. This doc assumes you already know what `mods/<id>/data/...` means.
+TODO(screenshot): a PPC hit in mission 1 with the mod on, from a low camera angle, with the target's armour readout showing the larger damage.
 
-## What you'll do
+## Requirements
 
-Double the `PPC`'s damage stat by shipping a modified copy of `data/objects/compbas.csv` in a mod folder. The mod-overlay mechanism ([Chapter 0 §3](../getting-started.md#3-whole-file-shadowing-and-priority)) is a **whole-file** shadow — there's no per-row or per-field patch format, so your mod ships the *entire* 255-row weapon table with one value changed.
+| What | Version or place |
+|---|---|
+| The game | MechCommander 2: Vulkan Remaster 0.1.3 or later, installed. `<game>` below is its folder |
+| A source checkout | This repository. The example folders under `docs/modding/examples/` are not in the modkit |
+| Python | 3.14 or newer (`py -3 --version`) |
+| Where to run | Repository commands: a Command Prompt at the repository root. Game commands: a Command Prompt in `<game>` |
 
-## 1. Why the whole file, and where the "truth" column names come from
+## Concepts
 
-`compbas.csv` is the master component/weapon table, loaded by `MasterComponent::loadMasterList` (`mclib/cmponent.cpp`) into a **fixed-size 255-row array** — the row count is hard-coded at the call sites (`loadMasterList(..., 255, ...)` in `code/logisticsdata_init.cpp`, `code/mission_init.cpp` and `code/saveload.cpp`), not read from the file. The loader reads and discards line 1 (the header) unconditionally, then reads exactly 255 more lines and hands each one to `MasterComponent::initEXCEL` (same file), which parses it with `strtok(..., ",")` — positional, not name-based. This means:
+- **Whole-file shadowing.** A file in a mod replaces the stock file with the same path, whole ([getting-started.md](../getting-started.md#3-whole-file-shadowing-and-priority)). To change one value in `compbas.csv` you ship all of `compbas.csv`.
+- **The component table.** `compbas.csv` holds every weapon, ammo box and piece of equipment, one row each. It is read by position, so the row order and the column order must stay as they are.
+- **Strings win over the `Name` column.** A weapon's display name comes from the string table, not from this file. Changing `Name` does not rename the PPC.
 
-- Your mod's `compbas.csv` **must** have the header line + exactly 255 data rows, same column order, or the row-index-to-`masterID` mapping breaks.
-- The header row's actual text is cosmetic — `initEXCEL` never reads it — but it documents the intended column names, and I'm using it below because it matches the field order `initEXCEL` actually consumes.
+## Walkthrough
 
-Verified column mapping (header text from the stock file, cross-referenced field-by-field against `initEXCEL`):
+### 1. Find the row
 
-| # | Header text (stock CSV, row 1) | Parsed into | Notes |
-|---|---|---|---|
-| 0 | `Component Table` | `masterID` | Must equal the row's own position (0-based); row `N` in the data section is component `N` |
-| 1 | `Type` | `form` (`ComponentFormType`) | Must be one of the strings in `ComponentFormString[]` (`mclib/cmponent.cpp`), e.g. `EnergyWeapon`, `BallisticWeapon`, `MissileWeapon`, `Ammo`. The literal `undefined` marks the row free/unused: it is not in `ComponentFormString[]`, so `initEXCEL` returns -1 and `loadMasterList` resets that row to the sentinel state (`masterID` -1, empty name). The rest of the row is never read |
-| 2 | `Name` | display name, **fallback only** | **Trap:** the in-game display name and abbreviation come first from string resources `32000+masterID` / `33000+masterID` (`COMPONENT_NAME_START`/`COMPONENT_ABBR_START` in `mclib/cmponent.cpp`, loaded via `cLoadString`). `initEXCEL` uses this CSV column only when the name slot has no usable text (blank, `undefined` or a missing-string placeholder), and the abbreviation then falls back to the name. For a stock weapon such as the PPC the string slot already has real text, so **editing this column does not rename it.** Renaming such a weapon is a separate string-resource edit — out of scope for this doc |
-| 3 | `crit hits` | `size` | "# of total spaces used" (`mclib/cmponent.h`) — total critical-slot cost for mechlab inventory purposes |
-| 4 | `Recycle (if ammo = #shots)` | `recycleTime` | Weapon reload/cycle time (or shots-per-ton for ammo rows) |
-| 5 | `Heat` | `heat` | Heat generated per shot |
-| 6 | `Weight` | `tonnage` | |
-| 7 | `Damage (if ammo = explosive dam)` | `damage` → `stats.weapon.damage` | **This is the column this tutorial edits.** For weapon-form rows (`COMPONENT_FORM_WEAPON_ENERGY`/`_MISSILE`/`_BALLISTIC`) this becomes per-shot damage (`stats.weapon.damage` in `initEXCEL`) |
-| 8 | `BR` | `CV` | Comment in the header only says "CV for this component" (`mclib/cmponent.h`) — used as a value/cost field, exact consumer not traced in this pass |
-| 9 | `RP` | `resourcePoints` | |
-| 10 | `Range` | weapon range bucket | Must be `short`/`medium`/`long` (case-insensitive) or `0` |
-| 11–18 | `Location Head` … `Location RL` (8 columns) | `criticalSpacesReq[0..7]` | Per-body-location slot requirement. `No` = can't mount there, `Yes` = mounts, uses 0 slots, or a number = exact slot count |
-| 19 | `Missile type (0=Energy,1=Ballistic,LRM,ST,SRM)` | ammo-type bucket | |
-| 20 | `Fields (1=streak,2=inferno,4=LBX,8=Artillery)` | component flags | |
-| 21 | `Special FX ID` | `stats.weapon.specialEffect` | Binds to `effects.csv` — see [Part 1 of gosFX Modder Drop-In](../../../gosfx-modder-dropin-path.md#part-1--binding-works-today-csv-only) for the full weapon→effect chain. **Not covered here** to avoid duplicating that doc |
-| 22 | `Ammo Master ID` | `stats.weapon.ammoMasterId` | `masterID` of the ammo row this weapon consumes |
-| 23–28 | `Logistics Icon 1`, `Logistics Icon 2`, `String Index`, `Mechlipidia String`, `Icon X`, `Icon Y` | *(none — not consumed)* | Confirmed by grep: no member named for any of these appears anywhere in `cmponent.h`/`cmponent.cpp`. `initEXCEL` never calls `strtok` for them. Leftover columns from the original data table; safe to leave untouched |
+The stock table is in the game's packed data, `paks/stock.mc2pak`. Extract it with the how-to helper:
 
-The **PPC**'s stock row (`masterID` 145) is:
+```
+py -3 docs/howto/examples/add-a-mission/extract_stock.py <game> work data/objects/compbas.csv
+```
+
+It writes `work/data/objects/compbas.csv`: 1 header line and 255 rows, numbered 0 to 254. Row `N` is on file line `N + 2`. The PPC is row 145, on line 147:
 
 ```
 145,EnergyWeapon,PPC,3,6.67,10.00,6.00,7.00,441.04,5700,medium,No,Yes,Yes,Yes,Yes,Yes,No,No,0,0,4,0,MCL_MC_PPC.tga,MCL_MC_PPC,32145,34145,1,3
 ```
 
-Column 7 (`Damage`) is `7.00`. This mod ships the same row with column 7 changed to `14.00` — everything else byte-identical.
+The eighth field (column 7, counted from 0) is `Damage`: `7.00`.
 
-**Where the stock reference came from:** this repo does not ship a loose `data/objects/compbas.csv` — in a real install it's packed inside a FastFile (`.fst`). The stock values above (and the full 255-row file in this mod) were taken from a known-good reference copy of the stock table that matches the engine's expected row count (255 data rows + 1 header = 256 lines) and column layout; that copy is not part of this repository and was not re-checked on 2026-12-03. If your own install has a different stock table (mod conflicts, prior edits), diff against your own extracted copy instead of assuming this one is authoritative for you.
+### 2. Change one value
 
-## 2. The payload in this folder
+The mod's copy, `mod/data/objects/compbas.csv`, is the stock file with that one field set to `14.00`:
+
+```
+145,EnergyWeapon,PPC,3,6.67,10.00,6.00,14.00,441.04,5700,medium,No,Yes,Yes,Yes,Yes,Yes,No,No,0,0,4,0,MCL_MC_PPC.tga,MCL_MC_PPC,32145,34145,1,3
+```
+
+To make your own edit, change the extracted file the same way and save it with the same line endings.
+
+### 3. Lay out the mod
+
+The finished mod is in `docs/modding/examples/weapon-edit/mod/`:
 
 ```
 mod/
   mod.json
   data/
     objects/
-      compbas.csv   <- whole-file shadow of data/objects/compbas.csv, PPC row's Damage column doubled
+      compbas.csv
 ```
 
 `mod/mod.json`:
@@ -75,70 +72,110 @@ mod/
 }
 ```
 
-## 3. Install it into your own game folder
+### 4. Install it
 
-**Do not point this at the engine developers' own deploy folders** — `mc2mod.py install` refuses those anyway ([Chapter 0 §5](../getting-started.md#5-packaging-and-installing-with-mc2modpy)). Use your own copy of the game.
+Copy the folder into the game, named after the mod's `id`:
 
-### Option A — copy the folder directly (fastest for iterating)
-
-```powershell
-Copy-Item -Recurse "<this-repo>\docs\modding\examples\weapon-edit\mod" "<your-game-folder>\mods\weapon-edit-example"
+```
+xcopy /e /i /y docs\modding\examples\weapon-edit\mod <game>\mods\weapon-edit-example
 ```
 
-### Option B — package + install with `mc2mod.py`
+Or pack it and install the package (see [getting-started.md](../getting-started.md#5-packaging-and-installing-with-mc2modpy)):
 
-```powershell
-cd <this-repo>
-py -3 tools\mc2mod\mc2mod.py pack docs\modding\examples\weapon-edit\mod --out .\dist
-py -3 tools\mc2mod\mc2mod.py verify-lite .\dist\weapon-edit-example-0.0.0.mc2mod
-py -3 tools\mc2mod\mc2mod.py install .\dist\weapon-edit-example-0.0.0.mc2mod --deploy "<your-game-folder>"
+```
+py -3 tools/mc2mod/mc2mod.py pack docs/modding/examples/weapon-edit/mod --out work
+py -3 tools/mc2mod/mc2mod.py install work/weapon-edit-example-0.0.0.mc2mod --deploy <game>
 ```
 
-## 4. Activate and verify
+`pack` prints `id=weapon-edit-example  version=0.0.0  files=2  sha256=8a7c56aa151917b438cf6d56c6285b4972c759acc5169c6859a7ade4fc59c4c3`. Packing is reproducible, so the same folder always gives that hash.
 
-### Option A — PowerShell
+### 5. Start the game with the mod
 
-```powershell
-cd <your-game-folder>
-$env:MC2_ACTIVE_MOD = "weapon-edit-example"
-.\mc2.exe
+In a Command Prompt in `<game>`:
+
+```
+set MC2_ACTIVE_MOD=weapon-edit-example
+mc2.exe
 ```
 
-### Option B — the in-game picker
+Then play any mission in which a mech carries a PPC.
 
-Start `mc2.exe` normally. Because this mod's `type` is `campaign`, it appears under **New Campaign**; pick **Weapon Edit Example (Double PPC Damage)** and the Game Rules dialog that follows starts it. (Add-on style mods are chosen in the mod rows of the Game Rules dialog instead.) The game mounts the mod itself; you do not set the env var. The choice is stored as `ActiveMod` in `options.cfg`.
+## How it works
 
-### What you should see
+`MasterComponent::loadMasterList` (`mclib/cmponent.cpp`) opens `data/objects/compbas.csv` through the mod layers, skips the header and reads exactly 255 rows into a fixed table. The size comes from the callers (`code/logisticsdata_init.cpp`, `code/mission_init.cpp`, `code/saveload.cpp`), not from the file. `MasterComponent::initEXCEL` splits each row on commas and reads the fields in order:
 
-Start (or load) any mission where you or an enemy fields a mech carrying a stock **PPC** (not ER PPC or Clan ER PPC — those are separate rows, unedited by this mod). Fire it at a target and compare damage-per-hit against a base-game run: it should be roughly double. The cleanest side-by-side check is the mechlab loadout screen if your build's UI surfaces per-weapon damage numbers, or a controlled single-PPC-vs-armor test in a skirmish/instant-action mission.
-
-## 5. Troubleshooting
-
-| Symptom | Likely cause | Fix |
+| Column | Header text | Read as |
 |---|---|---|
-| Damage looks unchanged | Mod not active, or wrong folder name | Confirm `mods/weapon-edit-example/mod.json` exists and `MC2_ACTIVE_MOD=weapon-edit-example` (must match `mod.json`'s `id`, or the folder name if `mod.json` is missing) |
-| Damage looks unchanged, mod *is* active | Stale mod index cache | `$env:MC2_REBUILD_MOD_CACHE = "1"` then relaunch (see [Chapter 0 — the index cache](../getting-started.md#the-index-cache)) — mostly relevant if you're editing files repeatedly, not on first install |
-| Not sure if your file is even being picked up | — | `$env:MC2_LOG_FILE_RESOLVE = "1"` then relaunch; watch stdout for a `[mod-hit]` line resolving `data/objects/compbas.csv` to the `weapon-edit-example` owner and for `[mod] [1/N] active 'weapon-edit-example': <count> files` |
-| Game crashes or weapons look wildly wrong on load | Row count mismatch, or a row corrupted by editing | Your `compbas.csv` must have exactly 1 header line + 255 data rows, comma-delimited, same column count per row. Diff your file against the shipped one in this folder — only the PPC row's 8th column should differ |
-| Renamed the weapon in the `Name` column but it still shows "PPC" in-game | Expected — see the `Name` column note in §1 | The PPC's string slot already has text, so the string resource wins; the CSV `Name` only fills in rows whose string slot is empty or a placeholder. Out of scope for this doc |
+| 0 | `Component Table` | the row number; it must equal the row's position |
+| 1 | `Type` | the form: `EnergyWeapon`, `BallisticWeapon`, `MissileWeapon`, `Ammo` and so on; `undefined` marks a free row |
+| 2 | `Name` | the display name, used only when the string slot has no real text |
+| 3 | `crit hits` | slots the item takes |
+| 4 | `Recycle (if ammo = #shots)` | seconds between shots (shots per ton for ammo) |
+| 5 | `Heat` | heat per shot |
+| 6 | `Weight` | tons |
+| 7 | `Damage (if ammo = explosive dam)` | damage per shot |
+| 8 | `BR` | the component's `CV` value |
+| 9 | `RP` | resource-point cost |
+| 10 | `Range` | `short`, `medium`, `long` or `0` |
+| 11-18 | `Location Head` ... `Location RL` | `No`, `Yes` or a slot count per body location |
+| 19 | `Missile type (0=Energy,1=Ballistic,LRM,ST,SRM)` | ammo kind |
+| 20 | `Fields (1=streak,2=inferno,4=LBX,8=Artillery)` | flags |
+| 21 | `Special FX ID` | row in `data/objects/effects.csv` |
+| 22 | `Ammo Master ID` | row of the ammo this weapon uses |
+| 23-28 | `Logistics Icon 1` ... `Icon Y` | not read by `initEXCEL` |
 
-## 6. Related mechanisms (not covered here)
+The display name and abbreviation come from string ids `32000 + row` and `33000 + row` (`COMPONENT_NAME_START`, `COMPONENT_ABBR_START`).
 
-- **Weapon → visual effect binding** (which muzzle flash / hit effect a weapon uses) is a separate `Special FX ID` → `effects.csv` chain — see [Part 1 of `gosfx-modder-dropin-path.md`](../../../gosfx-modder-dropin-path.md#part-1--binding-works-today-csv-only) rather than duplicating it here.
-- **Adding a new weapon beyond the fixed 255 rows** is not possible. What you *can* do is fill an `undefined` row with new stats, which behaves like "adding" a weapon within the existing table; see the [weapon-add example](../weapon-add/README.md). (`MC2_EQUIPMENT_ADD` is an experimental, default-off gate and is not needed for that.)
-- **Renaming a weapon or changing mechlab display text** requires a string entry for `COMPONENT_NAME_START+masterID` / `COMPONENT_ABBR_START+masterID` (see the weapon-add example), not this CSV — not covered further here.
+## Check it worked
 
-## Validator output (run against this folder's payload)
-
-> **Note on the `sha256` value below:** `pack` is reproducible on this checkout — every zip member's timestamp and permissions are pinned (`_write_zip_member` / `_REPRO_ZIP_DATE` in `tools/mc2mod/mc2mod.py`), so packing this exact, unmodified payload always produces the same package bytes and therefore the same `sha256`. The hash in the transcript below should match yours **exactly**; if it doesn't, your `mod/` folder's bytes differ from this one's — diff the payload, don't suspect the tool. (Earlier versions of this doc described per-run hash drift caused by wall-clock zip timestamps; that was real on older checkouts and was fixed by pinning the timestamps. If you're on a checkout whose `mc2mod.py` has no `_REPRO_ZIP_DATE`, you'll still see a different hash on every run — in that case fall back to checking `id=`, `version=`, `files=`, and the `verify-lite PASS` verdict.)
+Start the game with the log on:
 
 ```
-$ py -3 tools/mc2mod/mc2mod.py pack docs/modding/examples/weapon-edit/mod --out <tmp>
-pack: <tmp>/weapon-edit-example-0.0.0.mc2mod
-  id=weapon-edit-example  version=0.0.0  files=2  sha256=8a7c56aa151917b438cf6d56c6285b4972c759acc5169c6859a7ade4fc59c4c3
-
-$ py -3 tools/mc2mod/mc2mod.py verify-lite <tmp>/weapon-edit-example-0.0.0.mc2mod
-verify-lite PASS: id=weapon-edit-example  version=0.0.0  files=2  pkg_sha256=8a7c56aa151917b438cf6d56c6285b4972c759acc5169c6859a7ade4fc59c4c3
+set MC2_ACTIVE_MOD=weapon-edit-example
+set MC2_LOG=1
+set MC2_LOG_FILE_RESOLVE=1
+mc2.exe >stderr.log 2>&1
 ```
 
-Also confirmed with `tools/mod_install/resolver.py` (the offline replica of the resolution ladder in `mclib/vfs.cpp` / `mclib/vfs_index.cpp`) against a synthetic deploy tree: requesting `data/objects/compbas.csv` with `active_mod="weapon-edit-example"` resolves to layer `mod:weapon-edit-example` with `base-loose` recorded as shadowed — i.e. this mod's file wins over a stock `data/objects/compbas.csv`, exactly as the whole-file-shadow mechanism promises.
+Without `MC2_LOG` the game discards its log output. After you reach a mission, `stderr.log` has:
+
+```
+[mod] [1/<n>] active 'weapon-edit-example': 1 files
+[mod-hit] [weapon-edit-example] data/objects/compbas.csv -> <the file under mods\weapon-edit-example>
+```
+
+In a fight, a PPC hit takes about twice the armour it takes without the mod. The ER PPC and Clan ER PPC are other rows and are unchanged.
+
+## Best practices
+
+**Do**
+- Start from the stock file you extracted, so your copy has all 255 rows.
+- Keep the folder name in `mods/` equal to the `id` in `mod.json`.
+
+**Don't**
+- Don't add, remove or reorder rows; every other system finds a component by its row number.
+- Don't edit the `Name` column to rename a stock weapon; ship a string file instead ([add-a-weapon.md](../../../howto/add-a-weapon.md)).
+
+**Debugging**
+- No `[mod]` lines at all: `MC2_LOG` was not set, or the output was not redirected.
+- No `[mod-hit]` line for `compbas.csv`: the folder name or path is wrong. After changing files in a mod that was loaded before, start once with `set MC2_REBUILD_MOD_CACHE=1`.
+- Wrong stats on many weapons: a row was lost or split. Compare your file with the extracted stock file; only the lines you meant to change should differ.
+
+## Limits
+
+- The table has exactly 255 rows. A new weapon has to take over a free row ([weapon-add](../weapon-add/README.md)).
+- Two mods that both ship `compbas.csv` do not combine; the higher-priority one wins whole.
+- `mod.json` says `"type": "campaign"` but the mod has no campaign file, so the game's menus do not list it. Start it with `MC2_ACTIVE_MOD`.
+
+## Verification
+
+- `pack` and `verify-lite` were run on this folder on 2026-12-08 and gave the hash above; `install` and `uninstall` were run into a scratch folder.
+- The payload was compared with `compbas.csv` from `paks/stock.mc2pak` of a current install: only row 145, column 7 differs.
+- Not run: the game with this mod. The in-game result is read from the code.
+
+## Related
+
+- First time? Start with [add-a-weapon.md](../../../howto/add-a-weapon.md): the same table, a full worked mod, and it was loaded in the game. This page is the smallest possible edit.
+- [weapon-add](../weapon-add/README.md): fill a free row with a new weapon.
+- [Part 1 of gosfx-modder-dropin-path.md](../../../gosfx-modder-dropin-path.md#part-1--binding-works-today-csv-only): how `Special FX ID` picks a weapon's look.
+- [mechanism-map.md](../mechanism-map.md#weapons--equipment-compbascsv): the `compbas.csv` entry points.
