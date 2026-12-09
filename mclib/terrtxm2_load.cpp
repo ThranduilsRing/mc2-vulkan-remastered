@@ -11,6 +11,7 @@
 #include "mc2fmt.h"
 #include "tga_scratch.h"
 #include "terrain_normal_load.h"
+#include "Gates/render_options.h"
 #include "../GameOS/gameos/terrain_field_store.h"
 #include "../GameOS/gameos/gos_render.h"
 #include "../GameOS/gameos/load_scope.h"
@@ -684,7 +685,13 @@ long TerrainColorMap::init (char *fileName)
 					FullPathFileName nmPath;
 					nmPath.init(texturePath, normalNames[mat], ".tga");
 					const char* source = alt ? (mat == 7 ? mc2::terrain::kBeachSandSource : mat == 6 ? mc2::terrain::kForestFloorSource : mat == 1 ? mc2::terrain::kGrassTurfSource : mc2::terrain::kDirtSandSource) : static_cast<const char*>(nmPath);
-					auto layer = mc2::textures::loadCookedSidecar(source);
+					std::optional<RenderCore::KtxImage> layer;
+					// GroundRockLook bit 2: the aerial_grass_rock ground rock (tools/mc2texcook/cook_rock_aerial.py); a missing file keeps the stock layer.
+					if (mat == 0 && (mc2::options::current().groundRockLook & 2) != 0) {
+						layer = mc2::textures::loadCookedSidecar("data/terrain_layers/rock_aerial_grass_rock_normal.tga");
+						if (layer) source = "data/terrain_layers/rock_aerial_grass_rock_normal.tga";
+					}
+					if (!layer) layer = mc2::textures::loadCookedSidecar(source);
 					if (mat >= 0 && mat < 8) layerFile[static_cast<size_t>(mat)] = source;
 					if (mat == 1) turf = alt && layer.has_value();
 					if (mat == 2) sand = alt && layer.has_value();
@@ -717,7 +724,11 @@ long TerrainColorMap::init (char *fileName)
 					std::vector<RenderCore::KtxImage> layers;
 					for (const char* name : kBaked) {
 						const std::string source = std::string("data/terrain_layers/baked/") + name + ".tga";
-						auto layer = mc2::textures::loadCookedSidecar(source);
+						// GroundRockLook bit 2: the rock pair baked from aerial_grass_rock; missing -> the stock pair.
+						std::optional<RenderCore::KtxImage> layer;
+						if ((mc2::options::current().groundRockLook & 2) != 0 && name[0] == 'r')
+							layer = mc2::textures::loadCookedSidecar(std::string("data/terrain_layers/baked_agr/") + name + ".tga");
+						if (!layer) layer = mc2::textures::loadCookedSidecar(source);
 						if (!layer) break;
 						layers.push_back(std::move(*layer));
 					}

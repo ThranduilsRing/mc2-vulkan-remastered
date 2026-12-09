@@ -116,12 +116,39 @@ float crTerrainCliff(float2 xy) {
     return lerp(lerp(cliff.w, cliff.z, f.x), lerp(cliff.x, cliff.y, f.x), f.y);
 }
 #define CN_TS uT.normalSlopePeriod
+// GroundRockLook bit 4: parallax of the ground rock from its layer height (alpha), the cliff march's loop on the flat plane. The shift
+// (world XY) moves the rock detail lookups and the albedo relief; fades out with distance.
+static float2 mv_groundPomShift = float2(0.0);
+float2 mv_groundParallax(float2 worldXY, float lod) {
+    float3 camW = mc2ToRender(uT.cameraPosMC2.xyz);
+    float3 toEye = camW - v_worldPos;
+    float fade = 1.0 - smoothstep(300.0, 1100.0, length(toEye));
+    if (fade <= 0.0 || TERRAIN_CUT_POM) return float2(0.0);
+    float2 vp = normalize(toEye).xy / max(abs(normalize(toEye).z), 0.25);
+    float uvScale = (uT.detailTiling / MATV_WU_PER_TILE) * (MATV_TILING.x / 3.0);
+    const float kSteps = 12.0;
+    float2 stepWU = -vp * (2.5 * fade) / kSteps;   // 2.5 wu of relief depth at the rock tile's scale
+    float2 cur = worldXY;
+    float layerDepth = 1.0 / kSteps, curDepth = 0.0;
+    float curH = 1.0 - u_matNormalArray.SampleLevel(float3(cur * uvScale, float(MAT_LAYER_ROCK)), lod).a, prevH = curH;
+    for (int i = 0; i < 12; ++i) {
+        if (curDepth >= curH) break;
+        prevH = curH;
+        cur += stepWU;
+        curDepth += layerDepth;
+        curH = 1.0 - u_matNormalArray.SampleLevel(float3(cur * uvScale, float(MAT_LAYER_ROCK)), lod).a;
+    }
+    float afterH = curH - curDepth, beforeH = prevH - (curDepth - layerDepth);
+    float t = afterH / (afterH - beforeH + 1e-5);
+    return lerp(cur, cur - stepWU, clamp(t, 0.0, 1.0)) - worldXY;
+}
 // Separate ground-rock asset (mat0).
 // Low-contrast height colour preserves the authored palette rather than stamping the cliff scan.
 void crNavigable(float3 macroN, float3 dx, float3 dy, float weight, inout float3 N, inout float3 color) {
     if (weight <= 0.01) return;
     // Triplanar (steep ground rock no longer smears down the slope), hex-tiled, at the cliff scan's texel density.
     float3 wp = v_worldPos;
+    wp.xy += mv_groundPomShift;
     float3 w = abs(macroN); w *= w; w *= w; w /= (w.x + w.y + w.z + 1e-5);
     float h = 0.0, used = 0.0; float3 tilt = float3(0.0);
     for (int i = 0; i < 3; ++i) {
@@ -137,8 +164,11 @@ void crNavigable(float3 macroN, float3 dx, float3 dy, float weight, inout float3
     // TERRAIN-NORMAL-UNIFORM: colour classes that merely failed the grass/dirt thresholds (sand hue drift) land here on FLAT ground; there the
     // cliff-like contrast halves so the rock class does not stand out against sand. Slopes keep the full contrast.
     float contrast = lerp(0.5, 1.0, smoothstep(0.95, 0.75, abs(macroN.z)));
-    color *= lerp(1.0, lerp(1.0, (0.78 + 0.44 * h) * (0.9 + 0.2 * wpn_value(wp.xy / 900.0)), contrast), weight);   // macro variation + cliff-like contrast
-    N = normalize(lerp(N, normalize(macroN + tilt * 0.4 * uT.normalSlopeStrength), weight * 0.8));
+    float toneK = (uT.groundRockLook & 8) != 0 ? 0.4 : 1.0;      // GroundRockLook bit 8: flatter tone (less blotchy contrast)
+    float reliefK = (uT.groundRockLook & 16) != 0 ? 0.45 : 1.0;  // GroundRockLook bit 16: flatter relief (smoother surface)
+    float toneMul = lerp(1.0, (0.78 + 0.44 * h) * (0.9 + 0.2 * wpn_value(wp.xy / 900.0)), toneK);
+    color *= lerp(1.0, lerp(1.0, toneMul, contrast), weight);   // macro variation + cliff-like contrast
+    N = normalize(lerp(N, normalize(macroN + tilt * 0.4 * uT.normalSlopeStrength * reliefK), weight * 0.8));
 }
 void crApply(float3 macroN, float3 wpDx, float3 wpDy, float3 planeLod, float blocked, inout float3 N, inout float3 baseColor) {
     float cb = cliffRockWeight(abs(macroN.z));
