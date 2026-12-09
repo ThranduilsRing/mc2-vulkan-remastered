@@ -25,7 +25,7 @@ struct GroundCover {
     float wind = 1.0f, dry = 0.0f, variation = 1.0f, lift = 1.0f;
 };
 
-[[nodiscard]] inline float presetNumber(const nlohmann::json& o, const char* key, float fallback, float lo, float hi) {
+[[nodiscard]] inline float presetNumber(const nlohmann::json& o, std::string_view key, float fallback, float lo, float hi) {
     if (!o.is_object() || !o.contains(key) || !o[key].is_number()) return fallback;
     return std::clamp(o[key].get<float>(), lo, hi);
 }
@@ -35,7 +35,7 @@ struct GroundCover {
     if (!doc.is_object()) return g;
     g.active = true;
     static const nlohmann::json none = nlohmann::json::object();
-    const auto sub = [&](const char* key) -> const nlohmann::json& { return doc.contains(key) && doc[key].is_object() ? doc[key] : none; };
+    const auto sub = [&](std::string_view key) -> const nlohmann::json& { return doc.contains(key) && doc[key].is_object() ? doc[key] : none; };
     const auto& c = sub("clumps"); const auto& f = sub("field"); const auto& r = sub("rocks"); const auto& l = sub("look");
     g.clumpKeep = presetNumber(c, "keep", g.clumpKeep, 0, 1);
     g.woodyKeep = presetNumber(c, "woody_keep", g.woodyKeep, 0, 1);
