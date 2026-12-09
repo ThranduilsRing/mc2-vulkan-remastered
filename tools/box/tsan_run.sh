@@ -2,10 +2,11 @@
 # ThreadSanitizer run of the sim-overlap build on the box (lavapipe, CPU only: no GPU lock needed).
 #   py -3 tools/box_run.py --gpu auto --detach -- "sh:bash tools/box/tsan_run.sh"
 # Runs in the lane src dir with $INSTALL and $OUT set (box_run's sh: rows). Builds build64-tsan (clang-20 + libc++, -DMC2_TSAN=ON),
-# then runs each mission in TSAN_MISSIONS (default "mc2_01 mc2_24") in parallel with the sim overlap and the early kick ON.
+# then runs each mission in TSAN_MISSIONS (default "mc2_01 mc2_24"), TSAN_RUNS attempts each (default 3), one game at a time, with the sim overlap and the early kick ON.
 # Reports: $OUT/tsan/tsan-<mission>.<pid>; the game log: $OUT/tsan/game-<mission>.log; "[PRESENT_THREAD] STALL" in it means the present
 # worker rolled back to the inline present (tsan.supp-independent: present_thread.cpp scales kStall under MC2_TSAN so it should not).
-# Env: TSAN_D (game seconds, 60), TSAN_T (hard timeout s, 1500), TSAN_J (build jobs, 6), TSAN_SUPP (suppression file, default tsan.supp).
+# A TSan+lavapipe game runs ~0.3 frames/s and can hang or SEGV inside the software ICD (known, tsan-overlap-1): hence several short attempts.
+# Env: TSAN_RUNS (3), TSAN_D (game seconds, 60), TSAN_T (hard timeout s per attempt, 240), TSAN_J (build jobs, 6), TSAN_SUPP (suppression file, default tsan.supp).
 S=$(pwd); T=$S/build64-tsan; I=$INSTALL; R=$OUT/tsan; mkdir -p "$R"
 export CCACHE_BASEDIR=/workspace CCACHE_NOHASHDIR=1 CCACHE_SLOPPINESS=time_macros
 [ -f "$T/build.ninja" ] || nice -n 19 cmake -S . -B "$T" -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo \
@@ -18,19 +19,15 @@ rm -f "$I/mc2-tsan"; cp -f "$T/mc2" "$I/mc2-tsan"
 cd "$I" || exit 6
 SUPP=${TSAN_SUPP:-$S/tsan.supp}
 run_one() {
-  local m=$1
-  TSAN_OPTIONS="suppressions=$SUPP:log_path=$R/tsan-$m:history_size=5:exitcode=0:report_thread_leaks=0:halt_on_error=0:second_deadlock_stack=1:print_suppressions=1:ignore_noninstrumented_modules=1:verbosity=0" \
-  MC2_SIM_OVERLAP=1 MC2_SIM_EARLY_KICK=1 LP_NUM_THREADS=1 MC2_HDR_FORCE=1 MC2_WIDTH=320 MC2_HEIGHT=180 MC2_VK_DEVICE=llvmpipe \
-  VK_DRIVER_FILES=/usr/share/vulkan/icd.d/lvp_icd.json VK_ICD_FILENAMES=/usr/share/vulkan/icd.d/lvp_icd.json MC2_MISSION_SPLIT=1 MC2_DEV=1 \
-  MC2_SMOKE_MODE=1 MC2_LOG=1 MC2_HEARTBEAT=1 MC2_NO_CURSOR_GRAB=1 MC2_WINDOWED=1 MC2_WINDOW_OFFSCREEN=1 MC2_NO_LAUNCHER=1 MC2_LAUNCHER_ENV_JSON=0 \
-  MC2_SMOKE_SEED=0xC0FFEE SDL_AUDIODRIVER=dummy MC2_FORCE_ALL_VISIBLE=1 \
-  timeout -k 20 "${TSAN_T:-1500}" xvfb-run -a "$I/mc2-tsan" --profile stock --mission "$m" --duration "${TSAN_D:-60}" > "$R/game-$m.log" 2>&1
-  echo "rc=$?" >> "$R/game-$m.log"
+  local m=$1 k=$2
+  TSAN_OPTIONS="suppressions=$SUPP:log_path=$R/tsan-$m-$k:history_size=5:exitcode=0:report_thread_leaks=0:halt_on_error=0:second_deadlock_stack=1:print_suppressions=1:ignore_noninstrumented_modules=1:verbosity=0"   MC2_SIM_OVERLAP=1 MC2_SIM_EARLY_KICK=1 LP_NUM_THREADS=1 MC2_HDR_FORCE=1 MC2_WIDTH=320 MC2_HEIGHT=180 MC2_VK_DEVICE=llvmpipe   VK_DRIVER_FILES=/usr/share/vulkan/icd.d/lvp_icd.json VK_ICD_FILENAMES=/usr/share/vulkan/icd.d/lvp_icd.json MC2_MISSION_SPLIT=1 MC2_DEV=1   MC2_SMOKE_MODE=1 MC2_LOG=1 MC2_HEARTBEAT=1 MC2_NO_CURSOR_GRAB=1 MC2_WINDOWED=1 MC2_WINDOW_OFFSCREEN=1 MC2_NO_LAUNCHER=1 MC2_LAUNCHER_ENV_JSON=0   MC2_SMOKE_SEED=0xC0FFEE SDL_AUDIODRIVER=dummy MC2_FORCE_ALL_VISIBLE=1   timeout -k 10 "${TSAN_T:-240}" xvfb-run -a "$I/mc2-tsan" --profile stock --mission "$m" --duration "${TSAN_D:-60}" > "$R/game-$m-$k.log" 2>&1
+  echo "rc=$?" >> "$R/game-$m-$k.log"
+  pkill -9 -f "$I/mc2-tsan" 2>/dev/null   # nothing of ours may outlive the attempt (a hung TSan game blocked cleanup for 2 h once)
 }
 unset DISPLAY
-for m in ${TSAN_MISSIONS:-mc2_01 mc2_24}; do run_one "$m" & done
-wait
-pkill -f "$I/mc2-tsan" 2>/dev/null   # nothing of ours may outlive the row (a hung TSan game blocked cleanup for 2 h once)
 for m in ${TSAN_MISSIONS:-mc2_01 mc2_24}; do
-  echo "$m: tsan report files: $(ls "$R" | grep -c "tsan-$m") ; present-thread stalls: $(grep -c 'PRESENT_THREAD\] STALL' "$R/game-$m.log"); $(tail -1 "$R/game-$m.log")"
+  for k in $(seq 1 "${TSAN_RUNS:-3}"); do
+    run_one "$m" "$k"
+    echo "$m#$k: tsan report files: $(ls "$R" | grep -c "tsan-$m-$k\.") ; last frame: $(grep -a -o 'frame=[0-9]*' "$R/game-$m-$k.log" | tail -1) ; present-thread stalls: $(grep -a -c 'PRESENT_THREAD\] STALL' "$R/game-$m-$k.log") ; segv: $(grep -a -c DEADLYSIGNAL "$R/game-$m-$k.log") ; $(tail -1 "$R/game-$m-$k.log")"
+  done
 done
