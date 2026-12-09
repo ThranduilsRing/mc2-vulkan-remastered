@@ -754,6 +754,9 @@ add_dependencies(mc2_build_identity build_fingerprint)
 
 add_executable(mc2 WIN32 ${SOURCES} ${MAIN_SRC}
     "${CMAKE_SOURCE_DIR}/Platform/$<IF:$<PLATFORM_ID:Windows>,win32,posix>/VideoDelayLoad.cpp")
+if(MC2_TSAN)
+    target_sources(mc2 PRIVATE GameOS/gameos/tsan_support.cpp)
+endif()
 mc2_add_win32_resources(mc2 "MechCommander 2 Vulkan Remaster" "mc2.exe")
 mc2_slim_pdb(mc2 mc2)
 
