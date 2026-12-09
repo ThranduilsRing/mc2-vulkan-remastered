@@ -719,6 +719,7 @@ bool VulkanContext::init(bool wantPresent) {
             mc2::options::DeviceInfo info;
             info.name = dp.deviceName; info.type = static_cast<int>(dp.deviceType); info.vramBytes = pick->vram; info.rayQuery = rtSel_.rayQuery;
             info.unifiedMemory = dp.deviceType == VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU || dp.deviceType == VK_PHYSICAL_DEVICE_TYPE_CPU || dm.memoryHeapCount == 1;
+            info.apple = dp.vendorID == 0x106B || std::strncmp(dp.deviceName, "Apple", 5) == 0;   // 0x106B is Apple's PCI vendor id
             mc2::options::setDevice(std::move(info));
         }
         profileLog(profile::formatRtLine(caps, rtSel_));

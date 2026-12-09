@@ -11,7 +11,7 @@ namespace mc2::options::autoquality {
 
 namespace gp = mc2::options::gfxpanel;
 
-enum class Tier { Unknown, Software, Minimum, Standard, UltraAutoTextures, Ultra };
+enum class Tier { Unknown, Software, Minimum, Standard, UltraAutoTextures, Ultra, Apple };
 
 inline constexpr unsigned long long kMiB = 1024ull * 1024ull;
 // Cards report a little under their marketing size; the slack keeps a "6 GB" and a "3 GB" card in their class.
@@ -22,7 +22,17 @@ struct Pick {
     gp::Preset preset = gp::Preset::High;
     bool textureAuto = false;   // Ultra with the texture quality left on Auto (cards under 6 GiB), so a 4 GB card is not pushed past its memory
     const char* why = "";
+    // Tier-specific cost cuts on top of the preset (engine tuning, not player rows). 0 / -1 = the preset's own value.
+    float renderScale = 0.f;
+    int terrainLadder = -1;
 };
+
+// Apple GPUs (every Mac): the M1 Air held 24 fps on mc2_01 and 16 on mc2_10 at full scale, with the terrain fragment pass 75% of the GPU frame.
+// Owner 2026-12-08: 60 fps beats terrain detail on the Mac and a 70% render scale is acceptable there.
+// M1 measurements (mc2_10, 70% scale): the terrain pass is 24 ms with the full ladder and 7 ms without ladder bit 2 (the detail normals and turf albedo
+// in the terrain fragment shader); bits 1, 4, 8, 32 cost almost nothing and anisotropy is not the cost. So the tier drops only bit 2: 63 - 2.
+inline constexpr float kAppleRenderScale = 0.7f;
+inline constexpr int kAppleTerrainLadder = 61;
 
 // Data behind the thresholds: Intel HD 630 ran mc2_01 at 42 fps and Apple M1 at 30-43 fps on High; a GTX 1050 Ti (4 GB) ran 120-146 fps on High.
 // Integrated and unified-memory GPUs therefore stay on High (Ultra adds texture tier 3, soft + lit particles and sharpening on top of it);
@@ -30,6 +40,7 @@ struct Pick {
 inline Pick pickPreset(const DeviceInfo& d) {
     if (!d.known) return {Tier::Unknown, gp::Preset::High, false, "device unknown"};
     if (d.type == 4) return {Tier::Software, gp::Preset::Low, false, "software device"};
+    if (d.apple) return {Tier::Apple, gp::Preset::High, false, "Apple GPU: 70% render scale, lean terrain shading", kAppleRenderScale, kAppleTerrainLadder};
     if (d.type != 2 && d.type != 3) return {Tier::Standard, gp::Preset::High, false, "integrated or unified memory"};
     const unsigned long long mib = d.vramBytes / kMiB;
     if (mib >= kUltraTexturesMiB) return {Tier::Ultra, gp::Preset::Ultra, false, "discrete, 6 GiB or more"};
@@ -38,10 +49,16 @@ inline Pick pickPreset(const DeviceInfo& d) {
     return {Tier::Minimum, gp::Preset::Medium, false, "discrete, under 1.5 GiB"};
 }
 
+inline void applyTierCuts(const Pick& p, RenderOptions& r) {
+    if (p.renderScale > 0.f) r.renderScale = p.renderScale;
+    if (p.terrainLadder >= 0) r.terrainLadder = p.terrainLadder;
+}
+
 // Apply the pick to the settings. Ray tracing stays on in every tier (the Low and Medium presets turn it off; the owner wants it on wherever the
 // card supports it, and publish() forces it off where it does not).
 inline void applyPick(const Pick& p, RenderOptions& r, gp::Toggles& t) {
     gp::applyPreset(p.preset, r, t);
+    applyTierCuts(p, r);
     if (p.textureAuto) r.textureQuality = -1;
     r.rtSunShadows = true;
     r.rtTreeShadows = true;
@@ -63,6 +80,11 @@ inline Shown shownPreset(const RenderOptions& r, const gp::Toggles& t, const Dev
         gp::applyPreset(static_cast<gp::Preset>(i), r2, t2);
         clampToDevice(r2, d);
         if (r2 == r && t2 == t) return {static_cast<gp::Preset>(i), false};
+        if (static_cast<gp::Preset>(i) == pickPreset(d).preset) {   // the preset as the card's tier tunes it
+            RenderOptions r3 = r2;
+            applyTierCuts(pickPreset(d), r3);
+            if (r3 == r && t2 == t) return {static_cast<gp::Preset>(i), false};
+        }
         if (i == 3 && r.textureQuality == -1) {
             r2.textureQuality = -1;
             if (r2 == r && t2 == t) return {gp::Preset::Ultra, true};
