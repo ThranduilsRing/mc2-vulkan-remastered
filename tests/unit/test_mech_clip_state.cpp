@@ -50,7 +50,7 @@ struct ImportedAnimEntry {
     const aiScene* scene = nullptr;
     std::shared_ptr<const mc2skel::SkelPlan> plan;
     mc2skel::LocalRotation torsoTwist;
-    std::string pinnedClip, showcaseClip;
+    std::string pinnedClip, showcaseClip, sourcePath;
     std::map<std::string, float> strideSpeed;
     std::map<std::string, mc2clip::DistanceCurve> distanceCurves;
     std::map<std::string, float> clipHold;
