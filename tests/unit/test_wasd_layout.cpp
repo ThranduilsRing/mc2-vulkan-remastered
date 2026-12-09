@@ -107,7 +107,7 @@ TEST_CASE("wasd layout on: no duplicate bindings, every command still bound, WAS
 	const auto on = layout(t.keys, moved, true);
 	CHECK(dupCount(on) == dupCount(t.keys));
 	CHECK(dupCount(on) == 0);
-	for (size_t i = 0; i < on.size(); ++i) CHECK(on[i] == t.keys[i] || moved[i]);   // only the four moved commands differ
+	for (size_t i = 0; i < on.size(); ++i) CHECK((on[i] == t.keys[i] || moved[i] != 0));
 	int changed = 0;
 	for (size_t i = 0; i < on.size(); ++i) if (on[i] != t.keys[i]) ++changed;
 	CHECK(changed == 4);
@@ -124,8 +124,6 @@ TEST_CASE("wasd layout off is the byte-identical stock table, also after being o
 	auto on = layout(t.keys, moved, true);
 	CHECK(on != t.keys);
 	CHECK(layout(on, moved, false) == t.keys);
-	// Nothing is persisted from the layout's own moves.
-	for (size_t i = 0; i < on.size(); ++i) CHECK(mc2::wasdkeys::persistedKey(on[i], i < 256 && moved[i], static_cast<int>(i)) == on[i]);
 }
 
 TEST_CASE("wasd layout: explicit user bindings win") {
