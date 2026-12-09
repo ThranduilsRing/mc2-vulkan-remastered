@@ -782,7 +782,7 @@ void GameRulesDialog::drawAdvanced()
 		++shown;
 		if ( ImGui::Selectable( entry.path().stem().string().c_str() ) )
 		{
-			std::ifstream in( entry.path(), std::ios::binary );
+			std::ifstream in( entry.path(), std::ios::binary ); // data-path-seam: the player's own saved ruleset in the user data folder // path-audit: loose-only
 			std::stringstream text;
 			text << in.rdbuf();
 			rules::GameRules loaded = working;
