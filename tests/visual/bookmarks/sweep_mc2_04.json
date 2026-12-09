@@ -3,7 +3,7 @@
   "mission": "mc2_04",
   "_note": "sweep-fixes-1: near-hill pose from box-sweep-1 atlas_b (rot 215, proj 6) with the player mech 0 as focus; run with MC2_CAPTURE_FOCUS=mech:0 and MC2_CAPTURE_FOCUS_ZOOM=2800 (pulled back) or 1200 (low oblique)",
   "bookmarks": [
-    {"name": "atlas_b", "pos": [0.0, 0.0, 0.0], "rot": 215.0, "proj": 6.0, "alt": 2800.0},
-    {"name": "atlas_c", "pos": [0.0, 0.0, 0.0], "rot": 160.0, "proj": 6.0, "alt": 2800.0}
+    {"name": "atlas_b", "pos": [0.0, 0.0, 0.0], "rot": 215.0, "proj": 6.0, "alt": 2800.0, "covers": ["player_mech", "near_hill"]},
+    {"name": "atlas_c", "pos": [0.0, 0.0, 0.0], "rot": 160.0, "proj": 6.0, "alt": 2800.0, "covers": ["player_mech", "near_hill"]}
   ]
 }
