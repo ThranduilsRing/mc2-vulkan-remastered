@@ -28,6 +28,8 @@ layout(std140,set=0,binding=3) uniform ScreenShadowParams {
     int debugMode;
     mat4 treeFreeLightMatrix;
     float terrainMaskTexel;
+    mat4 viewProj;   // screen_shadow_soften.frag
+    vec4 soften;     // x: ShadowSoften option (one hard ray here, softened after); y: the sun's share of an unshadowed pixel's light
 } u;
 float objectStaticVisibility(sampler2DShadow map, mat4 lightMatrix, vec3 worldPos) {
     vec4 p=lightMatrix*vec4(worldPos,1.0);
@@ -102,7 +104,7 @@ void main() {
     // A mech is in the movers TLAS itself: its mover ray leaves the facet and fades in over the facet's terminator (the mechSoft fade the
     // raster mover map applies below), so a low-poly facet turning past the sun fades instead of flipping dark/lit whole.
     float moverWeight = prop || u.mechSoft <= 0.0 ? 1.0 : smoothstep(0.0, 0.15 + 0.30 * u.mechSoft, max(dot(Nf, moverFrame.sun.xyz), 0.0));
-    shadow=min(shadow,rtSunShadowFactorCeilMover(worldPos,N,Nf,moverWeight,moverFrame.sun.xyz,true,shadow));
+    shadow=min(shadow,rtSunShadowFactorCeilMover(worldPos,N,Nf,moverWeight,moverFrame.sun.xyz,true,shadow,u.soften.x>0.5));
     // A prop face turned from the live sun gets none of it: the self-shadow fix-2 gave buildings and turrets through the raster map,
     // exact per pixel here. The sun rays skip back faces, and the prop's vertex-baked light (static light direction) would leave
     // such a face sunlit (fog-shadow-fix-3: the compound walls read lit with the sun behind them).

@@ -20,7 +20,7 @@ def test_ground_receivers_keep_rt_and_mover_terms():
     for name, mover_term in RECEIVERS.items():
         text = (SHADERS / name).read_text(encoding="utf-8")
         assert "rt_sun_shadow.glsl" in text, name
-        applied = len(re.findall(r"rtSunShadowFactor(?:Ex|Ceil|CeilMover)?\(", text))
+        applied = len(re.findall(r"rtSunShadowFactor(?:Ex|Ceil|CeilEx|CeilMover)?\(", text))
         assert applied == 1, (name, applied)   # the sun ray is applied once per receiver (a second call doubles the cost and the shadow)
         assert mover_term in text, name
 
@@ -32,11 +32,11 @@ def test_sun_rays_trace_props_movers_and_trees():
     assert float(re.search(r"const float kSunMoverRayReach = ([0-9.]+);", text).group(1)) >= 2048.0   # a low-sun shadow never ends at the ray's reach
     assert "0x20u : 0u" in text and "rtSunMoverRayBlockedMask(g.origin, g.L, mask)" in text   # live props (0x20) share the mech's ONE hard ray (owner 12-05)
     assert "rtSunLivePropVisibility" not in text   # no 16-ray ring for turrets
-    assert "rtSunMoverRayBlockedMask(origin, dir, (sunMoversPresent & 4u) != 0u ? 0x20u : 0x22u)" in text   # the fog's hard ray sees both
+    assert "rtSunMoverRayBlockedMask(origin, dir, 0x22u)" in text   # the fog's hard ray sees both
     assert re.search(r"sunPropTlas, gl_RayFlagsTerminateOnFirstHitEXT, 0x10", text)   # trees: a dedicated query into the static snapshot
     assert len(re.findall(r"rayQueryInitializeEXT\(", text)) == 5   # sun: props, movers, trees; night lamps: props, movers
     assert "sunMoversPresent == 0u" in text   # no mover in the TLAS: the mover ray is skipped
-    assert "(sunMoversPresent & 4u) != 0u" in text   # night (bit 4): mechs cast no moon shadow, vehicles and live props (0x20) still do
+    assert "sunMoversPresent & 4u" not in text   # the moon traces the sun's casters: no night mask swap (owner 12-08)
     assert "(sunMoversPresent & 1u) != 0u" in text and "(sunMoversPresent & 2u) != 0u" in text   # each ray kind skips an absent set
     assert "moverShadowFloor(0.4)" in text   # a mover keeps the moon at night like the raster mover shadow
     assert "sunCutoutKeeps(" in text   # alpha-cutout props (fence, windows) run the alpha test
@@ -66,7 +66,7 @@ def test_penumbra_ray_set_is_full_and_early_out_spans_it():
     # Only the static-prop ring: 16 rays and the early out. Movers (mechs, live props) are one hard ray, never a ring.
     assert len(re.findall(r"for \(int k = 0; k < kSunRays; \+\+k\)", text)) == 1 and "const int kSunRays = 16;" in text
     assert len(re.findall(r"k == 3", text)) == 1
-    assert "0x20u : 0x02u) : 0u" in text   # mechs: ONE hard unjittered ray along the true sun direction (owner 11-28)
+    assert "? 0x02u : 0u) |" in text   # mechs: ONE hard unjittered ray along the true sun direction (owner 11-28)
 
 
 def test_surface_penumbra_is_a_fixed_pattern_fog_keeps_cell_rotation():
@@ -78,7 +78,7 @@ def test_surface_penumbra_is_a_fixed_pattern_fog_keeps_cell_rotation():
     assert len(re.findall(r"rtSunRing\(worldPos, Nf, sun, 0\.0, moverFrame\.sun\.w\)", text)) == 1   # the mover ray off the facet normal
     assert "rtSunCellRotation(lit)" in (SHADERS / "valley_fog.frag").read_text(encoding="utf-8")
     # self-shadow-pop-1 (owner 12-08): the object receiver's mover ray leaves the facet normal Nf and fades over the facet terminator.
-    assert "rtSunShadowFactorCeilMover(worldPos,N,Nf,moverWeight,moverFrame.sun.xyz,true,shadow)" in (SHADERS / "screen_shadow_csm.frag").read_text(encoding="utf-8")
+    assert "rtSunShadowFactorCeilMover(worldPos,N,Nf,moverWeight,moverFrame.sun.xyz,true,shadow,u.soften.x>0.5)" in (SHADERS / "screen_shadow_csm.frag").read_text(encoding="utf-8")
 
 
 def test_trees_and_water_trace_movers():

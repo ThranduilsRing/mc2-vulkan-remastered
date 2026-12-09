@@ -1068,10 +1068,10 @@ bool writeSunCutouts(RayQuerySet& set) {
         s.sunParamsFrame = frame;
     }
     const bool night = visualTuning_environment().lighting.night;
-    const uint32_t moversPresent = sunMoversPresentBits(static_cast<bool>(s.moverTlas), s.moverTlasDirty, s.moverLive - s.moverLiveProps, s.moverLiveProps, night);
+    const uint32_t moversPresent = sunMoversPresentBits(static_cast<bool>(s.moverTlas), s.moverTlasDirty, s.moverLive - s.moverLiveProps, s.moverLiveProps);
     const bool moversLive = s.moverTlas && (s.moverTlasDirty || s.moverLive != 0);
     // LOCAL-LIGHTS-RT (rt_sun_shadow.glsl lpa_rtLampVisibility): at night the lamps without an atlas tile trace the
-    // props and every mover (mechs too: they block the lamps even though they cast no moon shadow).
+    // props and every mover.
     const bool lampShadows = night && mc2::options::current().rtLampShadows;
     const uint32_t lampMoverMask = lampShadows && moversLive ? static_cast<uint32_t>(kMaskMover | kMaskLiveProp) : 0u;
     const auto& clock = mc2::render_view::clock();
