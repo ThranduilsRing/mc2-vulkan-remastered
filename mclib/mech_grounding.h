@@ -158,6 +158,7 @@ struct PlantTrack {
     // stance stays planted. maxGain is the largest gain at which every stance foot stays inside the leg's comfortable reach.
     std::array<float, 2> pivotZ{};
     float maxGain = 1.0f;
+    float legLength = 0.0f;   // hip-knee-ankle length of the rest rig (clip units), sizes a mech's natural cadence
     float stretch(float z, int side, float gain) const { return pivotZ[side] + gain * (z - pivotZ[side]); }
     // World lock through a turn. A stance's foot landed where the clip put it at touchdown: feet[frame] - travel, travel
     // being the clip's travel (model units, along its direction) since that touchdown (stanceTurn). The body yawed
@@ -447,6 +448,16 @@ inline PlantTrack buildPlants(const Rig& rig, const std::vector<std::vector<glm:
         float sum = 0;
         for (int f = 0; f < n; ++f) sum += poses[f][rig.legs[side].thigh][3].z;
         track.pivotZ[side] = sum / n;
+    }
+    if (n > 0) {
+        float sum = 0;
+        for (int side = 0; side < 2; ++side) {
+            const auto& pose = poses[0];
+            const auto& leg = rig.legs[side];
+            sum += glm::length(glm::vec3(pose[leg.calf][3]) - glm::vec3(pose[leg.thigh][3])) +
+                   glm::length(glm::vec3(pose[leg.foot][3]) - glm::vec3(pose[leg.calf][3]));
+        }
+        track.legLength = sum * 0.5f;
     }
     // The authored stance already sits inside the reach the planter allows (the anchor search keeps feet within 99% of
     // it), so no authored foot is rejected at gain 1: a stretched stance only has to stay within that same limit.
