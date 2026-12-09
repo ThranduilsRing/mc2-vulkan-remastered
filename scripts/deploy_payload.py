@@ -582,6 +582,9 @@ TERRAIN_LAYER_PAYLOAD = [
     "data/terrain_layers/baked/grass_D.ktx2", "data/terrain_layers/baked/dirt_D.ktx2",
     "data/terrain_layers/baked/rock_D.ktx2", "data/terrain_layers/baked/forest_D.ktx2",
     "data/terrain_layers/baked/grass_F.ktx2", "data/terrain_layers/baked/dirt_F.ktx2",
+    # GroundRockLook bit 2: Poly Haven aerial_grass_rock (CC0), the rock layer + its baked pair (tools/box_lane_data.json pins the bytes)
+    "data/terrain_layers/rock_aerial_grass_rock_normal.ktx2",
+    "data/terrain_layers/baked_agr/rock_L.ktx2", "data/terrain_layers/baked_agr/rock_D.ktx2",
 ]
 
 # The two concrete/road detail KTX2s are generated, not tracked (about 1.4 MB each): cooked on demand at deploy time when absent.
@@ -672,6 +675,37 @@ def ensure_baked_detail(src_root, set_src=BAKED_DETAIL_SRC):
         copied.append(name)
     if copied:
         log(f"baked ground detail: copied {len(copied)} KTX2s from {set_src}")
+    return copied
+
+
+# GroundRockLook: the CC0 Poly Haven aerial_grass_rock layer + baked pair. Bytes are pinned by tools/box_lane_data.json (the same manifest the box
+# lane installs use); a missing or mismatching source is a soft WARN and the install keeps the stock rock (the option then logs a WARN too).
+ROCK_AERIAL_MANIFEST = "tools/box_lane_data.json"
+
+
+def ensure_rock_aerial(src_root):
+    """Copy the pinned aerial_grass_rock files into src_root/data/terrain_layers when missing or stale. Returns the rels it copied."""
+    try:
+        files = json.loads(Path(src_root, ROCK_AERIAL_MANIFEST).read_text(encoding="utf-8")).get("files", [])
+    except (OSError, ValueError):
+        return []
+    copied = []
+    for f in files:
+        dst = os.path.join(src_root, f["rel"])
+        if os.path.isfile(dst) and _file_sha256(dst) == f["sha256"]:
+            continue
+        src = f["src"]
+        if not os.path.isfile(src):
+            log(f"[DEPLOY] WARN: aerial_grass_rock {f['rel']} absent and no pinned source at {src}: the install keeps the stock rock")
+            continue
+        if _file_sha256(src) != f["sha256"]:
+            cook_failed(f"aerial_grass_rock source {src} does not match {ROCK_AERIAL_MANIFEST}")
+            continue
+        os.makedirs(os.path.dirname(dst), exist_ok=True)
+        shutil.copyfile(src, dst)
+        copied.append(f["rel"])
+    if copied:
+        log(f"aerial_grass_rock: copied {len(copied)} KTX2s")
     return copied
 
 
@@ -2208,6 +2242,7 @@ def enumerate_payload(src_root, build_dir, exe_name, pdb_name,
         if os.path.isfile(p):
             items.append((p, rel, "support"))
     ensure_baked_detail(src_root)
+    ensure_rock_aerial(src_root)
     ensure_grass_turf(src_root)
     ensure_dirt_sand(src_root)
     ensure_forest_floor(src_root)

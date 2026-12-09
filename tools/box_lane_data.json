@@ -1,0 +1,8 @@
+{
+ "comment": "Untracked data/ files this lane's box install carries (tools/box_run.py: push_lane_data uploads them, apply_data_overlay lays them over the INSTALL, never the golden). Poly Haven aerial_grass_rock, CC0 (https://polyhaven.com/a/aerial_grass_rock), cooked by tools/mc2texcook/cook_rock_aerial.py (rock layer) and bake_terrain_detail.py + encode_baked_levels.py (baked pair); the set is held in G:/mc2-release-inputs/aerial-grass-rock-1 and shipped to releases by scripts/deploy_payload.py ensure_rock_aerial. Never put a non-CC0/licensed asset here.",
+ "files": [
+  {"rel": "data/terrain_layers/rock_aerial_grass_rock_normal.ktx2", "sha256": "a42b2d537605b09af3c3f4f9bc3edc65ca9283a0629abb8f1bcada2fb0e0d5a3", "src": "G:/mc2-release-inputs/aerial-grass-rock-1/rock_aerial_grass_rock_normal.ktx2"},
+  {"rel": "data/terrain_layers/baked_agr/rock_L.ktx2", "sha256": "ed0d39991a1fb5c97ba9876bc9994097b302a9c36d185f339e04384b7c9a2b78", "src": "G:/mc2-release-inputs/aerial-grass-rock-1/baked_agr/rock_L.ktx2"},
+  {"rel": "data/terrain_layers/baked_agr/rock_D.ktx2", "sha256": "89bf9ed5c6cac84489595b69dce58ffd9b9d528451b09c90b36dbf56588f6e16", "src": "G:/mc2-release-inputs/aerial-grass-rock-1/baked_agr/rock_D.ktx2"}
+ ]
+}
