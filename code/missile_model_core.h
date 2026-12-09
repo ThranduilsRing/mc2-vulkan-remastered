@@ -203,7 +203,10 @@ inline void bakeAlbedo(Mesh& m, const Image& im) { for (auto& v : m.tris) v.albe
 // ---- salvo geometry (MC2 world: x, y ground, z up) ----
 inline constexpr int kMaxRockets = 24;
 inline constexpr int kMaxPuffs = 189;             // the puffs one rocket leaves in 2.1 s of flight (then a sentinel)
-inline constexpr float kRippleSeconds = 0.065f;   // one rocket leaves the launcher every 65 ms (owner 2026-12-06: 40-80 ms)
+// One rocket leaves the launcher every 30 ms, and the whole salvo is out of the rack by kRippleWindow of the flight (owner
+// 2026-12-08: "the lrms need to fire faster ... they are still firing when the first are hitting"; was 65 ms and 0.7).
+inline constexpr float kRippleSeconds = 0.030f;
+inline constexpr float kRippleWindow = 0.40f;
 inline constexpr float kSmokeSeconds = 1.5f;      // a puff is gone this long after the rocket passed it (round 6: was 2 s)
 inline constexpr float kMuzzleSeconds = 0.3f;     // a rocket's launch bloom lasts this long after it left the rack
 // Ages along a rocket's own flight (seconds) at which it leaves a smoke puff: every 1.25 puff radii (3 ms at the nozzle;
@@ -244,18 +247,43 @@ static_assert(sizeof(kStyles) / sizeof(kStyles[0]) == static_cast<size_t>(Kind::
 inline const Style& styleFor(Kind k) { return kStyles[std::clamp(static_cast<int>(k), 0, static_cast<int>(Kind::Count) - 1)]; }
 
 // Puff radius: two rocket diameters across where it is born, eight across (LRM) two seconds later.
-inline float puffRadius(float since, float diameter) {
-    return diameter * (1.0f + 3.2f * (1.0f - std::exp(-since / 0.45f)));
+inline constexpr float kPuffGrowth = 3.2f;   // the stock look; the player's trail option picks a slimmer one (trailLook)
+inline float puffRadius(float since, float diameter, float growth = kPuffGrowth) {
+    return diameter * (1.0f + growth * (1.0f - std::exp(-since / 0.45f)));
+}
+
+// Player options (RenderOptions MissileTrail / MissileArc). Trail: how wide the smoke grows, how long it lasts and how wide the
+// salvo fans out. Arc: how high the salvo lofts. Index 0 is the look the owner had on 2026-12-08.
+struct TrailLook { float growth; float smokeScale; float fan; };
+inline constexpr TrailLook kTrailLooks[] = {{kPuffGrowth, 1.0f, 1.0f}, {1.3f, 0.75f, 0.55f}, {0.6f, 0.55f, 0.3f}};
+inline const TrailLook& trailLook(int option) { return kTrailLooks[std::clamp(option, 0, 2)]; }
+// How a launcher family flies (visual only; the sim's hit time and point are fixed): the arc's apex as a fraction of the launch->aim
+// distance (clamped in world units), the part of the flight spent boosting off the rail, and the sideways launch scatter that the
+// guidance then steers out. SRMs stay flat and direct; arcOption 1 lofts the LRM family.
+struct FlightStyle { float apexFrac, apexMin, apexMax, boost, fan; };
+inline FlightStyle flightFor(int kind, int arcOption) {
+    switch (kind) {
+        case static_cast<int>(Kind::Srm): case static_cast<int>(Kind::Streak): case static_cast<int>(Kind::ClanStreak):
+            return {0.02f, 1.5f, 6.0f, 0.07f, 0.6f};
+        case static_cast<int>(Kind::Thunderbolt): case static_cast<int>(Kind::Arrow):
+            return {0.08f, 6.0f, 40.0f, 0.15f, 0.0f};
+        default:
+            return arcOption > 0 ? FlightStyle{0.17f, 10.0f, 90.0f, 0.12f, 1.0f} : FlightStyle{0.05f, 4.0f, 20.0f, 0.12f, 1.0f};
+    }
 }
 
 struct SalvoInput {
     uint32_t seed = 0;            // bolt watch id
-    glm::vec3 launch{0.0f};       // bolt sim position (launcher hard point)
-    glm::vec3 target{0.0f};       // resolved aim point
-    glm::vec3 current{0.0f};      // the bolt's drawn position (centre of the salvo)
+    glm::vec3 launch{0.0f};       // where the salvo left the launcher (fixed at launch)
+    glm::vec3 aim{0.0f};          // the sim's aim point, locked at launch: the straight chord every rocket is flown along
+    glm::vec3 target{0.0f};       // the live hit point on the target: the guidance steers the last of the flight onto it
+    glm::vec3 current{0.0f};      // the bolt's sim position: only its progress along the chord is read (the visual path lands with it)
     int count = 1;                // rockets in the whole salvo
     int firstRocket = 0;          // index of this bolt's first rocket (the bolts of one salvo ripple as one)
     float flight = 0.0f;          // seconds the bolt flies launch->target; 0 = every rocket leaves with it
+    float fan = 1.0f;             // scale of the sideways launch scatter (flight style x trail option)
+    float apex = 0.0f;            // height of the arc's top over the chord, world units
+    float boost = 0.0f;           // fraction of the flight spent accelerating off the rail
 };
 // flight: the rocket's own flight seconds (later rockets fly faster so the salvo lands together); age: seconds since it left.
 struct Rocket { glm::vec3 pos{0.0f}; glm::vec3 dir{1.0f, 0.0f, 0.0f}; float launched = 0.0f; float flight = 0.0f; float age = 0.0f; int index = 0; };
@@ -265,7 +293,7 @@ inline float hash01(uint32_t x) { return static_cast<float>(hash32(x) & 0xFFFFFF
 
 // Flight fraction of the salvo centre along launch->target (ground distance, like missilePresentationPosition).
 inline float salvoProgress(const SalvoInput& in) {
-    const glm::vec2 chord(in.target.x - in.launch.x, in.target.y - in.launch.y);
+    const glm::vec2 chord(in.aim.x - in.launch.x, in.aim.y - in.launch.y);
     const float len = glm::length(chord);
     if (len < 0.001f) return 1.0f;
     return std::clamp(glm::length(glm::vec2(in.current.x - in.launch.x, in.current.y - in.launch.y)) / len, 0.0f, 1.0f);
@@ -274,25 +302,40 @@ inline float salvoProgress(const SalvoInput& in) {
 // Ripple fire: the bolt fraction between two rockets leaving the launcher. The last rocket still leaves with time to fly.
 inline float rippleStep(const SalvoInput& in, int n) {
     if (in.flight <= 0.0f || n < 2) return 0.0f;
-    return std::min(kRippleSeconds / in.flight, 0.7f / static_cast<float>(n - 1));
+    return std::min(kRippleSeconds / in.flight, kRippleWindow / static_cast<float>(n - 1));
 }
 
-// Position of rocket i when it has flown fraction q of the chord (q < 0: not yet launched).
+// Distance flown along the path (0..1) after the fraction tau (0..1) of the flight time: the rocket leaves the rail at 30 % of its
+// cruise speed and accelerates over the first `boost` of the flight, then cruises. It still arrives at tau = 1, so the sim's impact
+// time is untouched.
+inline float boostWarp(float tau, float boost) {
+    const float tb = std::clamp(boost, 0.0f, 0.5f);
+    if (tb <= 1e-4f) return tau;
+    const float vc = 1.0f / (1.0f - 0.35f * tb);
+    return tau < tb ? vc * (0.3f * tau + 0.35f * tau * tau / tb) : vc * (tau - 0.35f * tb);
+}
+
+// Position of rocket i when it has flown fraction q of its flight time (q < 0: not yet launched). Visual only. Every rocket starts
+// at the launcher and ends on the live hit point, along the sim's locked chord: it climbs out on a launch arc, leaves the rail at a
+// small angle off the chord (per-rocket scatter), and the guidance curves it back onto the target (the scatter decays as
+// s (1 - s)^2, so the path turns toward the target and arrives head-on); the last of the flight also steers onto the live hit point.
 inline glm::vec3 rocketAt(const SalvoInput& in, int i, float q) {
-    const glm::vec3 chord = in.target - in.launch;
+    const glm::vec3 chord = in.aim - in.launch;
     const float clen = std::max(glm::length(chord), 1.0f);
     const glm::vec3 d = chord / clen;
     glm::vec3 r = glm::cross(d, glm::vec3(0.0f, 0.0f, 1.0f));
     r = glm::length(r) < 1e-4f ? glm::vec3(1.0f, 0.0f, 0.0f) : glm::normalize(r);
     const glm::vec3 u = glm::cross(r, d);
-    const glm::vec3 lift = in.current - (in.launch + chord * salvoProgress(in));   // the arc / visual-target correction at the centre
-    const float qc = std::clamp(q, 0.0f, 1.0f);
-    const float radius = std::clamp(0.03f * clen, 5.0f, 18.0f) * (0.45f + 0.55f * hash01(in.seed * 131u + i * 7u + 1u));
-    const float env = std::min(1.0f, qc * 6.0f) * (1.0f - qc);          // spread out of the launcher, converge on the target
+    const float tau = std::clamp(q, 0.0f, 1.0f);
+    const float s = boostWarp(tau, in.boost);
+    const float radius = std::clamp(0.03f * clen, 5.0f, 18.0f) * (0.45f + 0.55f * hash01(in.seed * 131u + i * 7u + 1u)) * in.fan;
+    const float bulge = 6.75f * s * (1.0f - s) * (1.0f - s);              // 1 at a third of the way, 0 at both ends
     const float ang = 6.2831853f * (static_cast<float>(i) / static_cast<float>(std::max(in.count, 1)) + hash01(in.seed * 17u));
-    // A slight weave per rocket, zero at both ends: a volley's trails are not parallel ruler lines.
-    const float weave = (1.6f * std::sin(7.0f * qc + 6.2831853f * hash01(in.seed * 29u + i * 13u))) * env;
-    return in.launch + chord * q + lift + (r * std::cos(ang) + u * std::sin(ang)) * (radius * env) + (u * 0.6f + r * 0.8f) * weave;
+    // A faint weave so a volley's trails are not parallel ruler lines (was 1.6, which read as the missiles "moving around").
+    const float weave = 0.3f * std::sin(7.0f * tau + 6.2831853f * hash01(in.seed * 29u + i * 13u)) * bulge * in.fan;
+    const glm::vec3 arc(0.0f, 0.0f, 4.0f * in.apex * s * (1.0f - s));
+    const glm::vec3 steer = (in.target - in.aim) * (s * s * s);
+    return in.launch + chord * s + arc + steer + (r * std::cos(ang) + u * std::sin(ang)) * (radius * bulge) + (u * 0.6f + r * 0.8f) * weave;
 }
 
 // Fills out[] with the rockets that have left the launcher. Ripple fire is presentation only: rocket i leaves at bolt fraction
@@ -312,7 +355,7 @@ inline int salvoRockets(const SalvoInput& in, Rocket* out, int maxOut) {
         Rocket& r = out[w++];
         r.pos = rocketAt(in, i, q);
         const glm::vec3 ahead = rocketAt(in, i, std::min(q + 0.004f, 1.0f)) - r.pos;
-        const glm::vec3 chord = in.target - in.launch;
+        const glm::vec3 chord = in.aim - in.launch;
         const glm::vec3 d = glm::length(ahead) > 1e-3f ? ahead : chord;
         r.dir = glm::length(d) > 1e-6f ? glm::normalize(d) : glm::vec3(1.0f, 0.0f, 0.0f);
         r.launched = q;
@@ -328,7 +371,7 @@ struct Puff { glm::vec3 pos{0.0f}; glm::vec3 drift{0.0f}; float radius = 0.0f; f
 
 // The puffs behind a rocket of age seconds (its own flight time, plus the time since it landed): newest first, every
 // stride-th of them, at most maxOut.
-inline int trailPuffs(const SalvoInput& in, const Rocket& r, float age, float diameter, int stride, Puff* out, int maxOut, float smoke = kSmokeSeconds) {
+inline int trailPuffs(const SalvoInput& in, const Rocket& r, float age, float diameter, int stride, Puff* out, int maxOut, float smoke = kSmokeSeconds, float growth = kPuffGrowth) {
     if (r.flight <= 0.0f || age < 0.0f) return 0;
     const float flown = std::min(age, r.flight);
     int j = 0;
@@ -342,7 +385,7 @@ inline int trailPuffs(const SalvoInput& in, const Rocket& r, float age, float di
         const glm::vec3 h(hash01(k), hash01(g + 104729u), hash01(g + 1299709u));
         Puff& p = out[n++];
         p.pos = rocketAt(in, r.index, puffAgeAt(j) / r.flight);
-        p.radius = puffRadius(since, diameter) * (0.8f + 0.4f * hash01(g)) * (0.92f + 0.16f * h.x);
+        p.radius = puffRadius(since, diameter, growth) * (0.8f + 0.4f * hash01(g)) * (0.92f + 0.16f * h.x);
         p.alpha = std::pow(1.0f - since / smoke, 1.5f);
         // Lit warm only in the flare's reach: under ripple fire every point of the path is passed again every 65 ms, so a
         // longer warm zone paints the whole trail orange.
