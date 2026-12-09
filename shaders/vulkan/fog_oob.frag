@@ -59,6 +59,8 @@ void main()
         float elevSin = -worldDir.z;
         if (elevSin >= u_horizonFadeEndSin) { outFog = vec4(0.0); return; }
         skyFade = 1.0 - smoothstep(u_horizonFadeStartSin, u_horizonFadeEndSin, elevSin);
+        // Squared tail: dense below the horizon, a thin haze skirt just above it, so the sky reads to the horizon.
+        skyFade *= skyFade;
     } else {
         // Legacy: worldDir.z < 0 = sky. Fade in from just-above-horizon.
         if (worldDir.z < -0.22) { outFog = vec4(0.0); return; }
