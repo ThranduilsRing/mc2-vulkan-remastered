@@ -29,6 +29,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 sys.path.insert(0, str(HERE.parents[1]))
 sys.path.insert(0, str(HERE.parents[1] / "scripts"))
+import console_child  # noqa: E402
 from build_glb import trs_mat  # noqa: E402
 from from_native import basis, read_mesh, read_statics  # noqa: E402
 from sockets import load_glb  # noqa: E402
@@ -238,7 +239,7 @@ def build_interior_glb(native, cfg, body_glb, out_glb, slots=None):
 
 
 def _ktx(ktx, *args):
-    r = subprocess.run([str(ktx), *map(str, args)], capture_output=True, text=True)
+    r = subprocess.run([str(ktx), *map(str, args)], capture_output=True, text=True, **console_child.child_kwargs(redirected=True))
     if r.returncode:
         raise RuntimeError(f"ktx {args[0]} failed: {(r.stdout + r.stderr).strip()[:200]}")
 
