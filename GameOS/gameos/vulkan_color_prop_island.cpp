@@ -2393,6 +2393,7 @@ static int run_props(int w, int h, ColorPropIsland* supplied = nullptr,
             mc2vk::noteDescWrites(1,0);
         } else mc2vk::noteDescWrites(0,1);
     }
+    mc2_hitch2::Scope texScope("props.texViews");
     std::array<VkImageView,2 * mc2::prop_buckets::kMaxBuckets> views{};
     for (uint32_t b = 0; b < mc2::prop_buckets::kMaxBuckets; ++b) {
         views[b] = cp_alpha_off_view(s, b);
@@ -2479,6 +2480,8 @@ static int run_props(int w, int h, ColorPropIsland* supplied = nullptr,
     const unsigned long f0b = g_forbidden.glGetTexImage;
     const unsigned long f0c = g_forbidden.glReadPixels;
 
+    texScope.end();
+    mc2_hitch2::Scope stageScope("props.stageUbo");
     const clk::time_point tStage0 = clk::now();
     // ---- 2) Upload the per-frame UBO (worldToClipGL + bias; instBase=0). ----
     {
@@ -2560,7 +2563,10 @@ static int run_props(int w, int h, ColorPropIsland* supplied = nullptr,
         std::memcpy(mainPtr, &u, sizeof(u));
     }
     // set[par] follows the buffers the spans came from; the draw passes the offsets (bindings 0, 1, then 4 when declared).
+    stageScope.end();
+    mc2_hitch2::Scope syncScope("props.syncRing");
     sync_ring_bindings(s, par, mainSpan, lightSpan);
+    syncScope.end();
     uint32_t dynOffsets[3];
     uint32_t nDyn = 0;
     dynOffsets[nDyn++] = static_cast<uint32_t>(mainSpan.offset);
