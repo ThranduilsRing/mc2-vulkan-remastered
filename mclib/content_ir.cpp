@@ -7,6 +7,7 @@
 #include "../GameOS/gameos/load_scope.h"
 #include "../GameOS/gameos/diagnostic_trace.h"
 #include "mc2fmt.h"
+#include "../3rdparty/basisu/zstd/zstd.h"
 #include <algorithm>
 #include <cstring>
 #include <filesystem>
@@ -125,13 +126,15 @@ std::optional<Asset> decodeBlob(std::span<const uint8_t> bytes, const Asset& wan
 
 // ---- pre-cooked packs -------------------------------------------------------------------------------------------------
 // Layout (little endian): "MC2PCK01" | u32 packVersion | u32 cookerVersion | u32 sizeof(TG_TypeVertex) | u32 sizeof(TG_TypeTriangle)
-// | u32 count | u32 0 | count x {u64 key, u64 offset, u64 size, u64 sourceSize, u64 sourceDigest} sorted by key | blobs.
+// | u32 count | u32 codec (1 = one zstd frame per blob) | count x {u64 key, u64 offset, u64 size (stored), u64 rawSize, u64 sourceSize,
+// i64 sourceMtime, u64 sourceDigest} sorted by key | stored blobs.
 // key = fastHash(source-relative vfs key, seeded with precookParamHash). A header that does not match this build rejects the
-// whole pack; an entry whose source changed size, or whose blob fails its own hash, is a miss. Never a wrong load.
+// whole pack (a v1 uncompressed pack included); an entry whose source changed, or whose blob fails its own hash, is a miss.
+// Never a wrong load. Source staleness: size, then (mtime == packed mtime -> hit) else the source's content digest must equal sourceDigest.
 constexpr char packMagic[8] = {'M', 'C', '2', 'P', 'C', 'K', '0', '1'};
-constexpr uint32_t packVersion = 1;
-constexpr size_t packHeaderBytes = 32, packEntryBytes = 40;
-struct PackEntry { uint64_t key, offset, size, sourceSize, sourceDigest; };
+constexpr uint32_t packVersion = 2, packCodecZstd = 1;
+constexpr size_t packHeaderBytes = 32, packEntryBytes = 56;
+struct PackEntry { uint64_t key, offset, size, rawSize, sourceSize; int64_t sourceMtime; uint64_t sourceDigest; };
 struct Pack {
     std::mutex mutex;
     std::ifstream file;  // path-audit: loose-only (pre-cooked pack beside the content cache, never in the VFS)
@@ -157,7 +160,8 @@ std::shared_ptr<Pack> openPack(std::string_view pathView) {
     uint8_t header[packHeaderBytes];
     if (!slot->file.read(reinterpret_cast<char*>(header), packHeaderBytes) || std::memcmp(header, packMagic, 8) != 0) return slot;
     const auto word = [&](size_t at) { return mc2cache::getLE(std::span<const uint8_t>(header), at, 4); };
-    if (word(8) != packVersion || word(12) != cookerVersion || word(16) != sizeof(TG_TypeVertex) || word(20) != sizeof(TG_TypeTriangle)) {
+    if (word(8) != packVersion || word(12) != cookerVersion || word(16) != sizeof(TG_TypeVertex) || word(20) != sizeof(TG_TypeTriangle) ||
+        word(28) != packCodecZstd) {
         mc2::fmt::print_err("[PRECOOK] pack={} status=rejected reason=version pack={}/{} build={}/{}\n", path, word(8), word(12), packVersion, cookerVersion);
         return slot;
     }
@@ -170,8 +174,10 @@ std::shared_ptr<Pack> openPack(std::string_view pathView) {
     for (uint64_t i = 0; i < count; ++i) {
         const size_t at = static_cast<size_t>(i) * packEntryBytes;
         const PackEntry e{mc2cache::getLE(view, at, 8), mc2cache::getLE(view, at + 8, 8), mc2cache::getLE(view, at + 16, 8),
-                          mc2cache::getLE(view, at + 24, 8), mc2cache::getLE(view, at + 32, 8)};
-        if (e.offset < packHeaderBytes + raw.size() || e.size > size || e.offset > size - e.size || (i && e.key <= slot->index.back().key)) {
+                          mc2cache::getLE(view, at + 24, 8), mc2cache::getLE(view, at + 32, 8),
+                          static_cast<int64_t>(mc2cache::getLE(view, at + 40, 8)), mc2cache::getLE(view, at + 48, 8)};
+        if (e.offset < packHeaderBytes + raw.size() || e.size > size || e.offset > size - e.size || e.rawSize > (1ull << 31) ||
+            (i && e.key <= slot->index.back().key)) {
             slot->index.clear();
             return slot;
         }
@@ -219,6 +225,11 @@ void emitBlob(const Asset& asset, std::string_view sourcePath, const std::vector
     const uint64_t key = hash(std::span<const uint8_t>(reinterpret_cast<const uint8_t*>(loc->rel.data()), loc->rel.size()), precookParamHash(asset));
     std::error_code ec;
     const uint64_t size = loc->physical.empty() ? 0 : std::filesystem::file_size(loc->physical, ec);
+    int64_t mtime = 0;
+    if (!ec && !loc->physical.empty()) {
+        const auto mt = std::filesystem::last_write_time(loc->physical, ec);
+        if (!ec) mtime = static_cast<int64_t>(mt.time_since_epoch().count());
+    }
     const uint64_t digest = mc2::vfs::contentDigest(std::string(sourcePath));
     std::lock_guard lock(g_emitMutex);
     const auto dir = std::filesystem::path(g_emitDir);
@@ -228,7 +239,7 @@ void emitBlob(const Asset& asset, std::string_view sourcePath, const std::vector
     std::ofstream out(dir / (std::string(hex) + ".bin"), std::ios::binary | std::ios::trunc);
     out.write(reinterpret_cast<const char*>(blob.data()), static_cast<std::streamsize>(blob.size()));
     std::ofstream index(dir / "index.tsv", std::ios::app);
-    index << loc->pack << '\t' << loc->rel << '\t' << hex << '\t' << (ec ? 0 : size) << '\t' << digest << '\n';
+    index << loc->pack << '\t' << loc->rel << '\t' << hex << '\t' << (ec ? 0 : size) << '\t' << digest << '\t' << mtime << '\n';
 }
 }
 
@@ -250,18 +261,37 @@ void precookForgetPacksForTest() {
     g_packs.clear();
 }
 
-std::optional<std::vector<uint8_t>> precookRead(std::string_view packPath, std::string_view rel, uint64_t paramHash, uint64_t sourceSize) {
+std::optional<std::vector<uint8_t>> precookRead(std::string_view packPath, std::string_view rel, uint64_t paramHash, const PrecookSource& source) {
     const auto pack = openPack(std::string(packPath));
     if (!pack->usable) return {};
     const uint64_t key = hash(std::span<const uint8_t>(reinterpret_cast<const uint8_t*>(rel.data()), rel.size()), paramHash);
     const auto it = std::lower_bound(pack->index.begin(), pack->index.end(), key, [](const PackEntry& e, uint64_t k) { return e.key < k; });
     if (it == pack->index.end() || it->key != key) return {};
-    if (it->sourceSize && sourceSize && it->sourceSize != sourceSize) { g_laps.precookStale++; return {}; }
-    std::vector<uint8_t> bytes(static_cast<size_t>(it->size));
-    std::lock_guard lock(pack->mutex);
-    pack->file.clear();
-    pack->file.seekg(static_cast<std::streamoff>(it->offset));
-    if (!pack->file.read(reinterpret_cast<char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()))) return {};
+    if (it->sourceSize && source.size) {
+        // Same size and same mtime as at pack time: the same file, no read. Otherwise the content digest (persisted by
+        // path/size/mtime, so only the first sight of a changed or freshly installed file reads it) must match the packed one.
+        bool fresh = it->sourceSize == source.size;
+        if (fresh && !(it->sourceMtime && it->sourceMtime == source.mtime) && it->sourceDigest && !source.digestPath.empty()) {
+            const uint64_t t0 = nowNs();
+            fresh = mc2::vfs::contentDigest(source.digestPath) == it->sourceDigest;
+            g_laps.digest += nowNs() - t0;
+        }
+        if (!fresh) { g_laps.precookStale++; return {}; }
+    }
+    std::vector<uint8_t> stored(static_cast<size_t>(it->size));
+    {
+        std::lock_guard lock(pack->mutex);
+        pack->file.clear();
+        pack->file.seekg(static_cast<std::streamoff>(it->offset));
+        if (!pack->file.read(reinterpret_cast<char*>(stored.data()), static_cast<std::streamsize>(stored.size()))) return {};
+    }
+    // One decoder context per thread (a ZSTD_DCtx costs ~100 KB to create).
+    struct Dctx { ZSTD_DCtx* p = ZSTD_createDCtx(); ~Dctx() { ZSTD_freeDCtx(p); p = nullptr; } };
+    thread_local Dctx dctx;
+    std::vector<uint8_t> bytes(static_cast<size_t>(it->rawSize));
+    if (!dctx.p) return {};
+    const size_t got = ZSTD_decompressDCtx(dctx.p, bytes.data(), bytes.size(), stored.data(), stored.size());
+    if (ZSTD_isError(got) || got != bytes.size()) return {};
     return bytes;
 }
 
@@ -282,11 +312,16 @@ bool loadCached(Asset& asset, std::string_view sourcePath) {
     const uint64_t t0 = nowNs();
     // Shipped pre-cooked blob first: no source digest, no per-entry file open.
     if (const auto loc = locate(sourcePath)) {
-        uint64_t size = 0;
+        PrecookSource stamp;
         std::error_code ec;
-        if (loc->checkSize) size = std::filesystem::file_size(loc->physical, ec);
+        if (loc->checkSize) {
+            stamp.size = std::filesystem::file_size(loc->physical, ec);
+            const auto mt = ec ? std::filesystem::file_time_type{} : std::filesystem::last_write_time(loc->physical, ec);
+            stamp.mtime = static_cast<int64_t>(mt.time_since_epoch().count());
+            stamp.digestPath = std::string(sourcePath);
+        }
         if (!ec) {
-            if (const auto blob = precookRead(loc->pack, loc->rel, precookParamHash(asset), size)) {
+            if (const auto blob = precookRead(loc->pack, loc->rel, precookParamHash(asset), stamp)) {
                 const uint64_t t1 = nowNs();
                 g_laps.read += t1 - t0;
                 struct DecodeTimer { uint64_t t; ~DecodeTimer() { g_laps.decode += nowNs() - t; } } decodeTimer{t1};
