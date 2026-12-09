@@ -107,6 +107,8 @@ namespace gosFX
 	public:
 		bool
 			Execute(ExecuteInfo *info);
+		void
+			CopyDrawState(const Effect& src) override;
 
 	protected:
 		Stuff::RGBAColor

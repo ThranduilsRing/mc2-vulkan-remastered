@@ -150,6 +150,6 @@ namespace gosFX
 		bool
 			Execute(ExecuteInfo *info);
 		void
-			Draw(DrawInfo *info) const;
+			DrawImpl(DrawInfo *info) const override;
 	};
 }

@@ -13,6 +13,8 @@
 #include <cstdio>
 #include <cstdlib>
 #include <string_view>
+#include <mutex>
+#include <vector>
 #include "Gates/gate.h"
 #include "mc2fmt.h"
 #include "Platform/Memory.hpp"
@@ -22,6 +24,12 @@ namespace {
     std::atomic<long long> g_effectDestroys{0};
     std::atomic<long long> g_effectAlivePeak{0};
     std::atomic<long long> g_effectAliveNow{0};
+
+    // Every live effect made outside a CloneForDraw, for the render extract (CollectExecutedRoots). Made and freed on the
+    // tick worker and on Main, so the table is locked; a draw clone never joins it.
+    std::mutex g_registryMutex;
+    std::vector<const gosFX::Effect*> g_registry;
+    thread_local int t_cloning = 0;
 
     long long g_diagFrameCount = 0;
     bool      g_diagEnabledChecked = false;
@@ -419,8 +427,16 @@ gosFX::Effect::Effect(
 	m_lastRan = -1.0f;
 	m_localToParent = glm::mat4(1.0f);
 
+	if (!t_cloning)
+	{
+		std::lock_guard<std::mutex> lock(g_registryMutex);
+		m_registryIndex = g_registry.size();
+		g_registry.push_back(this);
+	}
+
 	// [B1 C16] (diagnostic) Effect create counter — increments for every
 	// gosFX::Effect subclass via base ctor. Env-gated read inside DiagFrameTick.
+	if (!t_cloning)
 	{
 		long long now = ++g_effectAliveNow;
 		++g_effectCreates;
@@ -436,12 +452,23 @@ gosFX::Effect::Effect(
 gosFX::Effect::~Effect()
 {
 	Check_Object(this);
+	if (m_registryIndex != ~size_t{0})
+	{
+		std::lock_guard<std::mutex> lock(g_registryMutex);
+		const Effect* last = g_registry.back();
+		g_registry[m_registryIndex] = last;
+		const_cast<Effect*>(last)->m_registryIndex = m_registryIndex;
+		g_registry.pop_back();
+	}
 	m_children.clear();
 
 	// [B1 C16] (diagnostic) Effect destroy counter: a finished child released in
 	// Execute and the children cleared above both end in this dtor.
-	--g_effectAliveNow;
-	++g_effectDestroys;
+	if (!m_drawClone)
+	{
+		--g_effectAliveNow;
+		++g_effectDestroys;
+	}
 }
 
 //------------------------------------------------------------------------------
@@ -625,6 +652,7 @@ bool gosFX::Effect::Execute(ExecuteInfo *info)
 				flags
 			)};
 		Effect* effect = owned.get();
+		effect->m_isChild = true;
 		Register_Object(effect);
 		m_children.push_back(std::move(owned));
 		++m_event;
@@ -755,7 +783,22 @@ void gosFX::Effect::Kill()
 //
 void gosFX::Effect::Draw(DrawInfo *info) const
 {
-	mc2::overlap::assertSimQuiescent("draw:gosFX::Effect::Draw");   // [SIM-OFFPATH-2 audit] live read inside draw_screen
+	if (!m_drawClone)
+	{
+		// The frame drew-from copy taken at the render extract: no live particle state is read while the tick runs.
+		if (s_drawCloneLookup)
+			if (const Effect* clone = s_drawCloneLookup(this))
+			{
+				clone->DrawImpl(info);
+				return;
+			}
+		mc2::overlap::assertSimQuiescent("draw:gosFX::Effect::Draw");   // [SIM-OFFPATH-2 audit] a live effect read inside draw_screen
+	}
+	DrawImpl(info);
+}
+
+void gosFX::Effect::DrawImpl(DrawInfo *info) const
+{
 	Check_Object(this);
 	Check_Pointer(info);
 
@@ -782,6 +825,47 @@ void gosFX::Effect::Draw(DrawInfo *info) const
 		Check_Object(child.get());
 		child->Draw(&new_info);
 	}
+}
+
+//------------------------------------------------------------------------------
+//
+gosFX::EffectPtr gosFX::Effect::CloneForDraw() const
+{
+	Check_Object(this);
+	// The class factory builds the same layout (particle arrays sized by the spec); CopyDrawState then overwrites its state.
+	// A clone is private to the frame: it never joins the live-effect table and never counts in the effect diagnostics.
+	auto* classData = static_cast<Effect__ClassData*>(GetClassData());
+	++t_cloning;
+	EffectPtr copy{classData->effectFactory(m_specification, m_flags)};
+	copy->m_drawClone = true;
+	copy->CopyDrawState(*this);
+	--t_cloning;
+	return copy;
+}
+
+// Render extract: the executed top-level effects. Taken under the lock, cloned outside it.
+void gosFX::Effect::CollectExecutedRoots(std::vector<const Effect*>& out)
+{
+	std::lock_guard<std::mutex> lock(g_registryMutex);
+	for (const Effect* effect : g_registry)
+		if (!effect->m_isChild && (effect->m_flags & ExecuteFlag))
+			out.push_back(effect);
+}
+
+void gosFX::Effect::CopyDrawState(const Effect& src)
+{
+	m_localToWorld = src.m_localToWorld;
+	m_localToParent = src.m_localToParent;
+	m_lastRan = src.m_lastRan;
+	m_age = src.m_age;
+	m_ageRate = src.m_ageRate;
+	m_seed = src.m_seed;
+	m_flags = src.m_flags;
+	m_event = src.m_event;
+	m_children.clear();
+	m_children.reserve(src.m_children.size());
+	for (const EffectPtr& child : src.m_children)
+		m_children.push_back(child->CloneForDraw());
 }
 
 //------------------------------------------------------------------------------

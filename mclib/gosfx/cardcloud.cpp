@@ -456,7 +456,7 @@ void gosFX::CardCloud::DestroyParticle(unsigned index)
 
 //------------------------------------------------------------------------------
 //
-void gosFX::CardCloud::Draw(DrawInfo *info) const
+void gosFX::CardCloud::DrawImpl(DrawInfo *info) const
 {
 	if (!mc2::particles::Batcher::is_log_enabled())
 	{
@@ -810,7 +810,7 @@ void gosFX::CardCloud::DrawState(DrawInfo *info) const
 		}
 	}
 
-	SpinningCloud::Draw(info);
+	SpinningCloud::DrawImpl(info);
 }
 
 //------------------------------------------------------------------------------

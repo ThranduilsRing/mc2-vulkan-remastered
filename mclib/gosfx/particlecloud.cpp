@@ -1,4 +1,6 @@
 #include"gosfxheaders.hpp"
+#include <cstring>
+#include <algorithm>
 #include <algorithm>
 #include <tracy/Tracy.hpp>          // Q2-S0 coarse CPU zone
 //==========================================================================//
@@ -618,4 +620,15 @@ void
 	gosFX::ParticleCloud::TestInstance() const
 {
 	Verify(IsDerivedFrom(DefaultData));
+}
+
+//------------------------------------------------------------------------------
+// Draw clone: the active count, the birth clock and the whole particle block (the clone's own m_P_ pointers stay valid).
+void gosFX::ParticleCloud::CopyDrawState(const Effect& src)
+{
+	Effect::CopyDrawState(src);
+	const auto& from = static_cast<const ParticleCloud&>(src);
+	m_activeParticleCount = from.m_activeParticleCount;
+	m_birthAccumulator = from.m_birthAccumulator;
+	std::memcpy(m_data.data(), from.m_data.data(), std::min(m_data.size(), from.m_data.size()));
 }

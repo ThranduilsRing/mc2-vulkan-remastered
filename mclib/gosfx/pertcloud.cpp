@@ -358,7 +358,7 @@ void
 //
 //------------------------------------------------------------------------------
 //
-void gosFX::PertCloud::Draw(DrawInfo *info) const
+void gosFX::PertCloud::DrawImpl(DrawInfo *info) const
 {
 	Check_Object(this);
 	Check_Object(info);
@@ -634,7 +634,7 @@ void gosFX::PertCloud::Draw(DrawInfo *info) const
         }
 	}
 
-	SpinningCloud::Draw(info);
+	SpinningCloud::DrawImpl(info);
 }
 
 //------------------------------------------------------------------------------
