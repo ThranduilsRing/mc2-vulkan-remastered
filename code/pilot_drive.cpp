@@ -16,6 +16,7 @@
 #include "../mclib/camera_elevation.h"   // mc2cam::floorLift: the engine's camera floor lift, predicted for the chase view
 #include "../mclib/terrain_runtime.h"   // TerrainRuntime::sampleVisualHeight: the same floor the engine's camera clamp uses
 #include "gamecam.h"
+#include "render_view.h"
 #include "mover.h"
 #include "terrain.h"
 #include "heat_model.h"
@@ -647,8 +648,12 @@ unsigned long maskDrawFlags(const BattleMech* m, unsigned long f) { return (isPo
 
 // The session holds raw object pointers across frames. A new mission, a load, or a removed mech leaves them dangling, so every entry point
 // first drops them when the mech is no longer in the object manager's list or the mission clock went backwards (a new mission started).
-void validateSession() {
-	static float s_lastTime = 0.0f;
+// The tick entry points read the live clock; the presentation ones (Main, possibly beside an overlapped tick) read the
+// extracted one, each against its own last sample.
+void validateSession(bool presentation = false) {
+	static float s_lastSimTime = 0.0f, s_lastPresentTime = 0.0f;
+	float& s_lastTime = presentation ? s_lastPresentTime : s_lastSimTime;
+	const float now = presentation ? mc2::render_view::clock().scenarioTime : scenarioTime;
 	bool inList = false;
 	const bool relInList = [&] {
 		if (!g.relMech) return true;
@@ -656,8 +661,8 @@ void validateSession() {
 		return false;
 	}();
 	if (g.mech) for (int i = 0; ObjectManager && i < ObjectManager->numMechs; ++i) if (ObjectManager->getMech(i) == g.mech) { inList = true; break; }
-	const bool stale = sessionStale(g.mech != nullptr, inList, scenarioTime, s_lastTime) || !relInList;
-	s_lastTime = scenarioTime;
+	const bool stale = sessionStale(g.mech != nullptr, inList, now, s_lastTime) || !relInList;
+	s_lastTime = now;
 	if (!stale) return;
 	mc2::fmt::print_out("[PILOT v1] tick={} event=session_reset\n", g.tick);
 	const long keepTick = g.tick;
@@ -667,7 +672,7 @@ void validateSession() {
 }
 
 void sampleFrameInput() {
-	validateSession();
+	validateSession(true);
 	if (!enabled() || !userInput) return;
 	if (s_menuOpen) { g.mouseAccX = g.mouseAccY = 0.0f; return; }   // the in-mission menu owns keys and mouse: no steering, no fire
 	{   // frame cost per view: wall time between render frames, averaged over 120-frame windows
@@ -1250,7 +1255,7 @@ static void updateFoliageFade(bool active, camera::Vec3 eyeM, camera::Vec3 targe
 }
 
 void updateCamera(GameCamera& cam) {
-	validateSession();
+	validateSession(true);
 	gos::visual_capture::gameOwnsCamera = g.mech && g.view != View::Tactical;
 	g_pilotLiftJumpCull = g.mech && g.view != View::Tactical;
 	g_pilotJumpFlameScale = (g.mech && g.view != View::Tactical) ? 0.7f : 1.0f;   // owner: the jet flame "a tad smaller" in the pilot views; the tactical view keeps the stock size
@@ -1379,7 +1384,7 @@ void updateCamera(GameCamera& cam) {
 
 // Screen-space pilot HUD (ImGui foreground list): reticle with a cannot-bear state, target bracket + range, speed/throttle, heat, armour.
 void drawHud(GameTacMap* radarSource) {
-	validateSession();
+	validateSession(true);
 	// The pilot HUD lives in ImGui's foreground draw list, which is drawn after every ImGui window: over the in-mission menu and its
 	// ABORT / EXIT confirm dialog (owner 2026-12-07: "the reticle draws over the exit menu yes/no"). While any of them is up the pilot
 	// yields the screen whole (reticle, lock ring, range text, panels); the menu path already hands keys and pointer back.

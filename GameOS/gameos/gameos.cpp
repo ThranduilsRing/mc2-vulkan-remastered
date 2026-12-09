@@ -147,6 +147,7 @@ double __stdcall gos_GetHiResTime()
 #define MC2_DELETE_NOEXCEPT noexcept
 #endif
 
+#ifndef MC2_TSAN // the ThreadSanitizer C++ runtime (libclang_rt.tsan_cxx) supplies operator new/delete over the intercepted malloc; a second definition fails the link
 void* operator new(size_t sz) {
     // A replaced operator new must not return null: callers (and the compiler) assume the result is valid.
     void* p = gos_Malloc(sz ? sz : 1);
@@ -189,6 +190,7 @@ void operator delete(void* ptr, size_t, std::align_val_t) MC2_DELETE_NOEXCEPT { 
 void operator delete[](void* ptr, size_t, std::align_val_t) MC2_DELETE_NOEXCEPT { mc2a_check_owned(ptr, "delete"); mc2a_aligned_free(ptr); }
 void operator delete(void* ptr, std::align_val_t, const std::nothrow_t&) noexcept { mc2a_check_owned(ptr, "delete"); mc2a_aligned_free(ptr); }
 void operator delete[](void* ptr, std::align_val_t, const std::nothrow_t&) noexcept { mc2a_check_owned(ptr, "delete"); mc2a_aligned_free(ptr); }
+#endif // MC2_TSAN
 
 void* __stdcall gos_Malloc(size_t bytes)
 {

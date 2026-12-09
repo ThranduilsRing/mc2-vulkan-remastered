@@ -12,13 +12,15 @@
 #include <cstdlib>
 #include <string_view>
 
-#if defined(MC2_ASAN) || defined(__SANITIZE_ADDRESS__)
+// MC2_TSAN (Linux clang -fsanitize=thread build) takes the CRT route too: TSan models happens-before through the malloc/free
+// it intercepts, so mimalloc's recycled blocks would show false races.
+#if defined(MC2_ASAN) || defined(MC2_TSAN) || defined(__SANITIZE_ADDRESS__)
 #include "Platform/Memory.hpp"
 #else
 #include <mimalloc.h>
 #endif
 
-#if defined(MC2_ASAN) || defined(__SANITIZE_ADDRESS__)
+#if defined(MC2_ASAN) || defined(MC2_TSAN) || defined(__SANITIZE_ADDRESS__)
 inline void* mc2a_malloc(size_t n) { return std::malloc(n); }
 inline void* mc2a_aligned(size_t n, size_t al) { return mc2::platform::AllocateAlignedCrt(n, al); }
 inline void  mc2a_free(void* p) { std::free(p); }
