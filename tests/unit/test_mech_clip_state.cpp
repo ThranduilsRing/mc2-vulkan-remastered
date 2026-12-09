@@ -1707,36 +1707,36 @@ TEST_CASE("clip state: cadence band picks the clip whose cadence is natural for 
     using namespace mc2clip;
     // Cycle lengths (world units): a short walk, a longer run, a long sprint. Leg scale 1, no gain headroom.
     const CadenceClip clips[3] = {{"walk", 40.0f, 1.0f, false}, {"run", 80.0f, 1.0f, false}, {"sprint", 140.0f, 1.0f, false}};
-    CHECK(pickCadenceClip(clips, 3, 0, 40.0f, 1.0f, -1) == 0);    // 1.0 Hz walk
-    CHECK(pickCadenceClip(clips, 3, 0, 60.0f, 1.0f, -1) == 0);    // 1.5 Hz walk, still inside the band
-    CHECK(pickCadenceClip(clips, 3, 0, 100.0f, 1.0f, -1) == 1);   // walk would be 2.5 Hz: run (1.25 Hz)
-    CHECK(pickCadenceClip(clips, 3, 0, 250.0f, 1.0f, -1) == 2);   // run would be 3.1 Hz: sprint (1.8 Hz)
-    CHECK(pickCadenceClip(clips, 3, 0, 900.0f, 1.0f, -1) == 2);   // nothing fits: the last clip
-    CHECK(pickCadenceClip(clips, 3, 1, 40.0f, 1.0f, -1) == 1);    // a run gesture starts at the run clip
-    CHECK(pickCadenceClip(clips, 3, 0, 0.0f, 1.0f, -1) == -1);
+    CHECK(pickCadenceClip(clips, 0, 40.0f, 1.0f) == 0);    // 1.0 Hz walk
+    CHECK(pickCadenceClip(clips, 0, 60.0f, 1.0f) == 0);    // 1.5 Hz walk, still inside the band
+    CHECK(pickCadenceClip(clips, 0, 100.0f, 1.0f) == 1);   // walk would be 2.5 Hz: run (1.25 Hz)
+    CHECK(pickCadenceClip(clips, 0, 250.0f, 1.0f) == 2);   // run would be 3.1 Hz: sprint (1.8 Hz)
+    CHECK(pickCadenceClip(clips, 0, 900.0f, 1.0f) == 2);   // nothing fits: the last clip
+    CHECK(pickCadenceClip(clips, 1, 40.0f, 1.0f) == 1);    // a run gesture starts at the run clip
+    CHECK(!pickCadenceClip(clips, 0, 0.0f, 1.0f));
     // Short legs step quicker: the same speed stays on the walk clip at scale 1.4.
-    CHECK(pickCadenceClip(clips, 3, 0, 100.0f, 1.4f, -1) == 0);
+    CHECK(pickCadenceClip(clips, 0, 100.0f, 1.4f) == 0);
     // A hold-heavy clip is skipped; an absent clip is skipped.
     const CadenceClip held[3] = {{"walk", 40.0f, 1.0f, true}, {"run", 80.0f, 1.0f, false}, {"sprint", 0.0f, 1.0f, false}};
-    CHECK(pickCadenceClip(held, 3, 0, 40.0f, 1.0f, -1) == 1);
+    CHECK(pickCadenceClip(held, 0, 40.0f, 1.0f) == 1);
     // Stride gain lowers the cadence: 120 u/s on a 40 u cycle is 3 Hz, 1.4 Hz at gain 2.14.
     const CadenceClip gained[3] = {{"walk", 40.0f, 3.0f, false}, {"run", 80.0f, 1.0f, false}, {"sprint", 0.0f, 1.0f, false}};
     CHECK(clipCadence(120.0f, gained[0]) == doctest::Approx(1.4f));
-    CHECK(pickCadenceClip(gained, 3, 0, 120.0f, 1.0f, -1) == 0);
+    CHECK(pickCadenceClip(gained, 0, 120.0f, 1.0f) == 0);
 }
 
 TEST_CASE("clip state: cadence band hysteresis does not flicker at a band edge") {
     using namespace mc2clip;
     const CadenceClip clips[3] = {{"walk", 40.0f, 1.0f, false}, {"run", 80.0f, 1.0f, false}, {"sprint", 140.0f, 1.0f, false}};
     // 74 u/s is 1.85 Hz on the walk clip: just past the 1.8 Hz edge. Fresh pick moves to run; staying on walk is kept.
-    CHECK(pickCadenceClip(clips, 3, 0, 74.0f, 1.0f, -1) == 1);
-    CHECK(pickCadenceClip(clips, 3, 0, 74.0f, 1.0f, 0) == 0);
+    CHECK(pickCadenceClip(clips, 0, 74.0f, 1.0f) == 1);
+    CHECK(pickCadenceClip(clips, 0, 74.0f, 1.0f, 0) == 0);
     // Wobbling across the edge never changes the pick once on a clip.
-    int cur = 0;
-    for (float speed : {70.0f, 74.0f, 71.0f, 76.0f, 72.0f}) cur = pickCadenceClip(clips, 3, 0, speed, 1.0f, cur);
+    std::optional<int> cur = 0;
+    for (float speed : {70.0f, 74.0f, 71.0f, 76.0f, 72.0f}) cur = pickCadenceClip(clips, 0, speed, 1.0f, cur);
     CHECK(cur == 0);
     // Well past the widened band it does move (2.16 Hz at 86 u/s > 1.8 * 1.2).
-    CHECK(pickCadenceClip(clips, 3, 0, 90.0f, 1.0f, 0) == 1);
+    CHECK(pickCadenceClip(clips, 0, 90.0f, 1.0f, 0) == 1);
 }
 
 TEST_CASE("clip state: rate is speed over stride and the planted foot does not drift inside the bounds") {
