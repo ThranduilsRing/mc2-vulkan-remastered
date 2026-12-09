@@ -6,8 +6,10 @@ import os
 from pathlib import Path
 import re
 from shutil import copy2
+import shutil
 import subprocess
 import sys
+import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
@@ -170,6 +172,7 @@ def _run_mission(mission, install, seconds, batch, invulnerable, sim_speed, goto
         if objectives := ISSUE_10_OBJECTIVES.get(mission):
             env["MC2_PLAY_MISSION_GOTO"] = "complete:" + ",".join(map(str, objectives))
         cmd.append("--allow-any-mission")
+    xdg_config = None
     options = Path(install) / "options.cfg"
     original = options.read_bytes() if ai is not None else None
     if ai is not None:
@@ -178,6 +181,11 @@ def _run_mission(mission, install, seconds, batch, invulnerable, sim_speed, goto
         text = re.sub(r"(?im)^\s*l\s+GameRulesAI\s*=.*$", "", original.decode("latin1"))
         text = text.replace("[MechCommander2]", "[MechCommander2]\r\nl GameRulesAI = " + str(int(ai == "smarter")), 1)
         options.write_bytes(text.encode("latin1"))
+        if os.name != "nt":
+            # Off Windows the engine reads options.cfg from its XDG config dir, into which the install's file is copied once
+            # (skip_existing): a stale copy there would ignore the AI choice written above, so give the run an empty config dir.
+            xdg_config = tempfile.mkdtemp(prefix="play_mission_xdg_")
+            env["XDG_CONFIG_HOME"] = xdg_config
     sys.path.insert(0, str(ROOT / "scripts"))
     import console_child
     try:
@@ -187,6 +195,8 @@ def _run_mission(mission, install, seconds, batch, invulnerable, sim_speed, goto
     finally:
         if original is not None:
             options.write_bytes(original)
+        if xdg_config:
+            shutil.rmtree(xdg_config, ignore_errors=True)
     text = result.stdout
     artifacts = re.findall(r"^\[runner\] artifacts: (.+)$", text, re.MULTILINE)
     if artifacts:
