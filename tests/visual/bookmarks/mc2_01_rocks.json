@@ -1,0 +1,10 @@
+{
+  "schema_v": 1,
+  "mission": "mc2_01",
+  "bookmarks": [
+    {"name":"a_calib","pos":[2453.333,-1984.0001,411.1892],"rot":-176.75,"proj":20.0,"alt":350.0,"covers":["mech"]},
+    {"name":"b_lowclose","pos":[2453.333,-1984.0001,411.1892],"rot":-176.75,"proj":20.0,"alt":900.0,"covers":["mech"]},
+    {"name":"c_pulledback","pos":[2453.333,-1984.0001,411.1892],"rot":-176.75,"proj":25.0,"alt":2200.0,"covers":["mech"]},
+    {"name":"d_pulledback_dup","pos":[2453.333,-1984.0001,411.1892],"rot":-176.75,"proj":25.0,"alt":2200.0,"covers":["mech"]}
+  ]
+}
