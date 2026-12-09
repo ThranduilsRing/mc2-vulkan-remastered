@@ -191,7 +191,7 @@ float longestRangeM(BattleMech* m, bool lockOnly) {
 		const long w = m->numOther + i;
 		if (m->inventory[w].disabled || !m->inventory[w].health) continue;
 		if (lockOnly && !lockRequired(m, w)) continue;
-		best = std::max(best, WeaponRanges[MasterComponent::masterList[m->inventory[w].masterID].getWeaponRange()][1]);
+		best = std::max(best, weaponMaxRange(m->inventory[w].masterID));
 	}
 	return best;
 }
@@ -1638,7 +1638,7 @@ void drawHud(GameTacMap* radarSource) {
 			std::snprintf(nm, sizeof(nm), "%.14s", mc.getName());
 			text(ImVec2(wx + 100.0f * u, y), tc, nm);
 			text(ImVec2(wx, y), tc, ammo);
-			{ char rg[16]; std::snprintf(rg, sizeof(rg), "%d", static_cast<int>(WeaponRanges[mc.getWeaponRange()][1])); text(ImVec2(wx + 50.0f * u, y), tc, rg); }
+			{ char rg[16]; std::snprintf(rg, sizeof(rg), "%d", static_cast<int>(weaponMaxRange(mc.getMasterID()))); text(ImVec2(wx + 50.0f * u, y), tc, rg); }
 			const float bx0 = wx + 224.0f * u, bw0 = 70.0f * u;
 			dl->AddRectFilled(ImVec2(bx0, y + 3.0f * u), ImVec2(bx0 + bw0, y + rowH - 6.0f * u), IM_COL32(0, 0, 0, 160));
 			dl->AddRectFilled(ImVec2(bx0, y + 3.0f * u), ImVec2(bx0 + bw0 * ready, y + rowH - 6.0f * u), ready >= 1.0f ? IM_COL32(90, 230, 120, 220) : IM_COL32(240, 190, 60, 220));

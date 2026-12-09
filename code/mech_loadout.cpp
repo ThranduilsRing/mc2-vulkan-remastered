@@ -403,7 +403,7 @@ long BattleMech::initFromChassis(DWORD variantNum, std::string_view chassis)
 					inventory[realItemNum].bodyLocation = 255;
 					inventory[realItemNum].effectiveness = static_cast<short>((MasterComponent::masterList[inventory[realItemNum].masterID].getWeaponDamage() * 10.0 /	// damage over 10 seconds
 													 MasterComponent::masterList[inventory[realItemNum].masterID].getWeaponRecycleTime()));
-					inventory[realItemNum].effectiveness *= WeaponRanges[MasterComponent::masterList[inventory[realItemNum].masterID].getWeaponRange()][1] / 24;
+					inventory[realItemNum].effectiveness *= weaponMaxRange(inventory[realItemNum].masterID) / 24;
 					ItemLocationToInvLocation[curItem] = realItemNum;
 					realItemNum++;
 					
@@ -1084,7 +1084,7 @@ bool BattleMech::resetComponents (long totalComponents, long *componentList)
 					inventory[realItemNum].bodyLocation = 255;
 					inventory[realItemNum].effectiveness = static_cast<short>((MasterComponent::masterList[inventory[realItemNum].masterID].getWeaponDamage() * 10.0 /	// damage over 10 seconds
 													 MasterComponent::masterList[inventory[realItemNum].masterID].getWeaponRecycleTime()));
-					inventory[realItemNum].effectiveness *= WeaponRanges[MasterComponent::masterList[inventory[realItemNum].masterID].getWeaponRange()][1] / 24;
+					inventory[realItemNum].effectiveness *= weaponMaxRange(inventory[realItemNum].masterID) / 24;
 					ItemLocationToInvLocation[curItem] = realItemNum;
 					realItemNum++;
 					
