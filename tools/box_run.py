@@ -953,16 +953,33 @@ def has_vk_headless(repo):
     return console_child.run_console(subprocess.run, ["git", "-C", str(repo), "merge-base", "--is-ancestor", "eac614635", "HEAD"], capture_output=True).returncode == 0
 
 
+PROBE_ATTEMPTS, PROBE_CONNECT_TIMEOUT, PROBE_TIMEOUT, PROBE_BACKOFF_S = 3, 20, 30, 5
+
+
+def _backoff(seconds):
+    time.sleep(seconds)
+
+
 def probe():
     if box_retired():
         print(RETIRED_MESSAGE, file=sys.stderr)
         return RETIRED_EXIT
-    try:
-        r = run(["ssh", "-o", "ConnectTimeout=10", *SSH[1:], "true"], capture_output=True, timeout=15)
-    except (OSError, subprocess.SubprocessError) as exc:
-        print(f"[box_run] SSH probe failed: {exc}", file=sys.stderr)
-        return 1
-    return r.returncode
+    # The box's load average (17-31 from lane builds) can push one SSH handshake past a short timeout; a single miss used to send the
+    # rows to the PC, which is at its cap. Try PROBE_ATTEMPTS times with backoff and log every miss.
+    rc = 1
+    for attempt in range(1, PROBE_ATTEMPTS + 1):
+        try:
+            r = run(["ssh", "-o", f"ConnectTimeout={PROBE_CONNECT_TIMEOUT}", *SSH[1:], "true"], capture_output=True, timeout=PROBE_TIMEOUT)
+            rc = r.returncode
+            if rc == 0:
+                return 0
+            print(f"[box_run] SSH probe miss {attempt}/{PROBE_ATTEMPTS}: ssh exited {rc}", file=sys.stderr, flush=True)
+        except (OSError, subprocess.SubprocessError) as exc:
+            rc = 1
+            print(f"[box_run] SSH probe miss {attempt}/{PROBE_ATTEMPTS}: {exc}", file=sys.stderr, flush=True)
+        if attempt < PROBE_ATTEMPTS:
+            _backoff(PROBE_BACKOFF_S * attempt)
+    return rc
 
 
 def golden_files(root):
@@ -1545,7 +1562,7 @@ def main():
     if retired and not (a.local or os.environ.get("MC2_BOX_LOCAL") == "1"):
         print("[box_run] the BOX file carries retired=1 (A:/Games/mc2-ops/BOX): running the rows on the PC 2070 via tools/pc_run.py", file=sys.stderr, flush=True)
     elif a.rows and not local and not a.dry_run and not box_only and os.environ.get("MC2_BOX_AUTO_LOCAL", "1") != "0" and probe() != 0:
-        print("[box_run] the box does not answer: running the rows locally on the PC (tools/pc_run.py)", file=sys.stderr, flush=True)
+        print("[box_run] LOUD: the box probe failed 3 times, so these rows went to the PC (tools/pc_run.py), not the box; the PC is at its lane cap", file=sys.stderr, flush=True)
         local = True
     if local:
         if box_only or a.queue:
