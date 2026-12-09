@@ -37,6 +37,8 @@ class LogisticsComponent
 		inline float getDamage() const { return damage; }
 		inline float getRecycleTime() const { return recycleTime; }
 		inline int getAmmo() const { return Ammo; }
+		// Missiles one volley lands (a streak rack lands whole, other racks half rounded up); 1 for every other weapon.
+		inline float getMissilesOnHit() const { return missilesOnHit; }
 		void		setAmmo(int newAmmo) { Ammo = newAmmo; }
 		inline float getWeight() const { return weight; }
 		inline int getCost() const { return cost; }
@@ -104,6 +106,7 @@ class LogisticsComponent
 		float damage;
 		float recycleTime;
 		int Ammo;
+		float missilesOnHit = 1.0f;
 		float weight;
 		int cost;
 		float heat;

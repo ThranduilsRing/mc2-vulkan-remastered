@@ -1,15 +1,23 @@
 FITini
 [BattleValue]
-// MC2 informational rating v1. All coefficients authored for this project.
-l BvProfile = 1
-f Armor = 2.0
+// MC2 informational rating, profile v2 (DPS-weighted). All coefficients authored for this project; docs/battle-value.md.
+// weapon BV = WeaponScale * damage * missiles-on-hit / recycle * sqrt(longest band reach / RangeRef)
+// defense   = (Armor * armor + Structure * structure) * (1 + DefenseSpeed * speed + Jump * jumpjet) * (1 + Ecm * ecm strength)
+// offense   = sum(weapon BV, a weapon past the sink budget keeps ExcessValue) * (1 + OffenseSpeed * speed) * (1 + min(sensor, SensorCap) / SensorDivisor)
+l BvProfile = 2
+f Armor = 2.5
 f Structure = 1.5
-f DefensiveEquipment = 1.0
 f DefenseSpeed = 0.01
-f Jump = 0.05
+f Jump = 0.1
 f OffenseSpeed = 0.005
-f Unsustained = 0.25
-f AmmoPerShot = 0.002
-f AmmoCap = 0.10
-f VehiclePerRating = 1.5  // vehicle profile: BV per authored BattleRating
+f Ecm = 0.1
+f SensorCap = 800
+f SensorDivisor = 16000
+f WeaponScale = 100
+f RangeRef = 60
+f ExcessValue = 0.5
+f RangeShort = 60    // meters; the longest reach of each weapon band, from gamesys.fit [WeaponRanges]
+f RangeMedium = 120
+f RangeLong = 180
+f VehiclePerRating = 1.13 // vehicle profile: BV per authored BattleRating (calibrated by tools/difficulty_table.py)
 FITend

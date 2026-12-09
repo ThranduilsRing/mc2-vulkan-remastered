@@ -2,6 +2,8 @@
 #include "battle_value.h"
 
 #include <algorithm>
+#include <cstdlib>
+#include <cstring>
 #include <fstream>
 #include <limits>
 #include <sstream>
@@ -12,6 +14,13 @@ mc2bv::Profile profile() {
     const auto p = mc2bv::readProfile(file);
     REQUIRE(p.has_value());
     return *p;
+}
+// Profile v1 (ammo-aware), the rule set the golden classes below were pinned under; the shipped profile is v2.
+mc2bv::Profile v1Profile() {
+    mc2bv::Profile p;
+    p.version = 1; p.armor = 2.0; p.structure = 1.5; p.defensiveEquipment = 1.0; p.defenseSpeed = 0.01; p.jump = 0.05;
+    p.offenseSpeed = 0.005; p.unsustained = 0.25; p.ammoPerShot = 0.002; p.ammoCap = 0.10; p.vehiclePerRating = 1.5;
+    return p;
 }
 struct Fixture {
     const char* name;
@@ -53,7 +62,7 @@ std::vector<Fixture> fixtures() {
 }
 
 TEST_CASE("battle_value/golden stock classes, Clan and bt2018") {
-    const auto p = profile();
+    const auto p = v1Profile();
     const auto f = fixtures();
     for (const auto& v : f) {
         INFO(v.name);
@@ -64,7 +73,7 @@ TEST_CASE("battle_value/golden stock classes, Clan and bt2018") {
 }
 
 TEST_CASE("battle_value/armor and usable weapons monotonic even when overheated") {
-    const auto p = profile();
+    const auto p = v1Profile();
     for (const auto& v : fixtures()) {
         const auto base = mc2bv::compute(v.layout, v.variant, v.components, p);
         CHECK(mc2bv::compute(v.layout, v.variant, {}, p) > 0);
@@ -82,7 +91,7 @@ TEST_CASE("battle_value/armor and usable weapons monotonic even when overheated"
 }
 
 TEST_CASE("battle_value/heat discount, ammo usability and per weapon cap") {
-    const auto p = profile();
+    const auto p = v1Profile();
     const mc2bv::Layout l{100, 50};
     const mc2bv::Components c{{{100, 10, std::nullopt}}, 0};
     CHECK(mc2bv::compute(l, {19, 0, 0}, c, p) < mc2bv::compute(l, {19, 0, 10}, c, p));
@@ -97,7 +106,7 @@ TEST_CASE("battle_value/heat discount, ammo usability and per weapon cap") {
 
 TEST_CASE("battle_value/profile and invalid input validation") {
     const auto p = profile();
-    CHECK(p.version == 1);
+    CHECK(p.version == 2);
     for (const char* text : {"", "l BvProfile = 2", "l BvProfile = 1\nl BvProfile = 1", "f Armor = nan"}) {
         std::istringstream in(text);
         CHECK_FALSE(mc2bv::readProfile(in).has_value());
@@ -111,7 +120,8 @@ TEST_CASE("battle_value/profile and invalid input validation") {
     REQUIRE(lp.has_value());
     CHECK(lp->vehiclePerRating == 1.5);
     CHECK_THROWS_AS(mc2bv::compute({-1, 0}, {}, {}, p), std::invalid_argument);
-    CHECK_THROWS_AS(mc2bv::compute({}, {}, {{{1, 0, -1}}, 0}, p), std::invalid_argument);
+    CHECK_THROWS_AS(mc2bv::compute({}, {}, {{{1, -1, std::nullopt}}, 0}, p), std::invalid_argument);
+    CHECK_THROWS_AS(mc2bv::compute({}, {}, {{{1, 0, -1}}, 0}, v1Profile()), std::invalid_argument);
     CHECK_THROWS_AS(mc2bv::compute({std::numeric_limits<double>::infinity(), 0}, {}, {}, p), std::invalid_argument);
     CHECK(mc2bv::compute({1e300, 0}, {}, {}, p) == std::numeric_limits<int>::max());
 }
@@ -120,6 +130,73 @@ TEST_CASE("battle_value/vehicle profile rates a BattleRating on the mech scale")
     const auto p = profile();
     CHECK(p.vehiclePerRating > 0);
     CHECK(mc2bv::vehicleValue(0, p) == 0);
-    CHECK(mc2bv::vehicleValue(100, p) == 2 * mc2bv::vehicleValue(50, p));
+    CHECK(std::abs(mc2bv::vehicleValue(100, p) - 2 * mc2bv::vehicleValue(50, p)) <= 1); // linear in rating; each side rounds to an int
     CHECK_THROWS_AS(mc2bv::vehicleValue(-1, p), std::invalid_argument);
+}
+
+namespace {
+// One stock weapon row: damage, missiles landing per volley, recycle, band, lab heat (compbas.csv columns).
+struct Gun { double damage, missiles, recycle; const char* band; double heat; int count; };
+int stockValue(const std::vector<Gun>& guns, double armor, double structure, double speed, double jump, double budget) {
+    const auto p = profile();
+    mc2bv::Components c;
+    c.sensor = 1; // Standard Sensors
+    for (const auto& g : guns) {
+        const double reach = !std::strcmp(g.band, "long") ? p.rangeLong : !std::strcmp(g.band, "medium") ? p.rangeMedium : p.rangeShort;
+        for (int i = 0; i < g.count; ++i)
+            c.weapons.push_back({mc2bv::weaponRating(g.damage, g.missiles, g.recycle, reach, p), g.heat, std::nullopt});
+    }
+    return mc2bv::compute({armor, structure}, {speed, jump, budget}, c, p);
+}
+}
+
+// The three units the owner named, from the stock chassis CSVs. Python tools/battle_value.py pins the same totals
+// (scripts/tests/test_battle_value.py::test_atlas_madcat_urbanmech_are_pinned), so the two implementations cannot drift.
+TEST_CASE("battle_value/v2 pins Atlas, Mad Cat and Urbanmech to the offline tool") {
+    CHECK(stockValue({{3, 3, 9.5, "long", 2, 4}, {2, 2, 3.3, "short", 2, 4}, {2.5, 1, 4.2, "medium", 5, 4},
+                      {12, 1, 5.88, "short", 7, 1}, {1, 1, 2.5, "short", 0, 3}}, 304, 152, 15, 0, 43) == 3073);
+    CHECK(stockValue({{7, 1, 4.55, "long", 15, 2}, {2.5, 1, 3.3, "medium", 5, 3}, {3, 3, 4.75, "long", 4, 4},
+                      {1, 1, 2.5, "short", 0, 4}}, 226, 114, 23, 0, 61) == 3500);
+    CHECK(stockValue({{2.5, 1, 4.2, "short", 3, 2}, {6, 1, 5.7, "medium", 2, 1}}, 80, 51, 15, 1, 15) == 634);
+}
+
+TEST_CASE("battle_value/v2 weapon value is damage rate and reach, a missile volley is the rack that lands") {
+    const auto p = profile();
+    // 100 * damage / recycle * sqrt(range / 60): doubling reach by four doubles the value, a half recycle doubles it.
+    CHECK(mc2bv::weaponRating(2, 1, 1, 60, p) == doctest::Approx(200));
+    CHECK(mc2bv::weaponRating(2, 1, 1, 240, p) == doctest::Approx(400));
+    CHECK(mc2bv::weaponRating(2, 1, 0.5, 60, p) == doctest::Approx(400));
+    CHECK(mc2bv::weaponRating(2, 3, 1, 60, p) == doctest::Approx(600));
+    CHECK_THROWS_AS(mc2bv::weaponRating(1, 1, 0, 60, p), std::invalid_argument);
+}
+
+TEST_CASE("battle_value/v2 heat past the sink budget keeps half value, and never lowers the total") {
+    const auto p = profile();
+    const mc2bv::Layout l{100, 50};
+    const mc2bv::Components one{{{1000, 10, std::nullopt}}};
+    const int fits = mc2bv::compute(l, {19, 0, 10}, one, p);
+    const int overheated = mc2bv::compute(l, {19, 0, 0}, one, p);
+    const int none = mc2bv::compute(l, {19, 0, 10}, {}, p);
+    CHECK(overheated > none);
+    CHECK(fits - none == doctest::Approx(2 * (overheated - none)).epsilon(0.01));
+    // Adding a weapon never reduces the value, whatever the order.
+    mc2bv::Components two = one;
+    two.weapons.push_back({1, 40, std::nullopt});
+    CHECK(mc2bv::compute(l, {19, 0, 10}, two, p) >= fits);
+    // Ammo plays no part in v2.
+    mc2bv::Components ammo{{{1000, 10, 0.0}}};
+    CHECK(mc2bv::compute(l, {19, 0, 10}, ammo, p) == fits);
+}
+
+TEST_CASE("battle_value/v2 ecm and sensors raise defense and offense, sensors cap") {
+    const auto p = profile();
+    const mc2bv::Layout l{100, 50};
+    mc2bv::Components base{{{1000, 0, std::nullopt}}};
+    const int plain = mc2bv::compute(l, {}, base, p);
+    auto ecm = base; ecm.ecm = 2;
+    CHECK(mc2bv::compute(l, {}, ecm, p) > plain);
+    auto sensor = base; sensor.sensor = 800;
+    auto capped = base; capped.sensor = 5000;
+    CHECK(mc2bv::compute(l, {}, sensor, p) > plain);
+    CHECK(mc2bv::compute(l, {}, capped, p) == mc2bv::compute(l, {}, sensor, p));
 }

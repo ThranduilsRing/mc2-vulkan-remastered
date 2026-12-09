@@ -54,6 +54,14 @@ struct Salvo {
     }
 };
 
+// The Advanced rules' heat knobs (code/game_rules.h), as percents of stock. At 100 both return their input unchanged, so stock play is bit-identical.
+inline float scaleHeat(float points, long percent) { return percent == 100 ? points : points * static_cast<float>(percent) / 100.0f; }
+inline int scaleCoolSeconds(int coolSeconds, long percent) {
+    if (percent == 100) return coolSeconds;
+    const double seconds = coolSeconds * 100.0 / std::clamp(static_cast<double>(percent), 1.0, 1e6);
+    return static_cast<int>(std::clamp(std::lround(seconds), 1L, static_cast<long>(std::numeric_limits<int>::max())));
+}
+
 inline int32_t dissipate(int32_t heatMilli, int32_t capacity, int coolSeconds) {
     const int64_t ticks = int64_t{std::max(1, coolSeconds)} * ticksPerSecond;
     const int64_t loss = std::max<int64_t>(1, capacity / ticks);
