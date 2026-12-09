@@ -29,8 +29,10 @@ struct Pick {
 
 // Apple GPUs (every Mac): the M1 Air held 24 fps on mc2_01 and 16 on mc2_10 at full scale, with the terrain fragment pass 75% of the GPU frame.
 // Owner 2026-12-08: 60 fps beats terrain detail on the Mac and a 70% render scale is acceptable there.
+// M1 measurements (mc2_10, 70% scale): the terrain pass is 24 ms with the full ladder and 7 ms without ladder bit 2 (the detail normals and turf albedo
+// in the terrain fragment shader); bits 1, 4, 8, 32 cost almost nothing and anisotropy is not the cost. So the tier drops only bit 2: 63 - 2.
 inline constexpr float kAppleRenderScale = 0.7f;
-inline constexpr int kAppleTerrainLadder = 63;
+inline constexpr int kAppleTerrainLadder = 61;
 
 // Data behind the thresholds: Intel HD 630 ran mc2_01 at 42 fps and Apple M1 at 30-43 fps on High; a GTX 1050 Ti (4 GB) ran 120-146 fps on High.
 // Integrated and unified-memory GPUs therefore stay on High (Ultra adds texture tier 3, soft + lit particles and sharpening on top of it);
