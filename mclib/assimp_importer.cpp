@@ -1078,7 +1078,7 @@ std::optional<float> clipDurationSec(const aiScene* scene, std::string_view clip
 // travel, so it does not depend on a clip's contacts measuring clean. The contact table only picks the clips whose
 // clock is refined from their grounded feet. The knees' hinges come from the most bent pose of all planted clips, so
 // every pose is gathered before any track solves.
-void buildImportedPlants(ImportedAnimEntry& e, const std::string& path) {
+void buildImportedPlants(ImportedAnimEntry& e, std::string_view path) {
     const aiScene* scene = e.scene;
     const int feet[2] = {mc2skel::carryingBones(*e.plan, "j_LFoot").bone, mc2skel::carryingBones(*e.plan, "j_RFoot").bone};
     auto matrix = [](const mc2skel::GpuBone& bone) {
