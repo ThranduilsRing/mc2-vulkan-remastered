@@ -48,7 +48,7 @@ RETIRED_EXIT = 5   # box_run exit code for "the box is retired": never green, ne
 
 
 def box_retired(path=None):
-    """True when the BOX file carries `retired=1` (vast box gone 2026-12-08). MC2_BOX_RETIRED=0/1 overrides the file. Re-read on every
+    """True when the BOX file carries `retired=1` (the BOX file's `retired=1` is the only retirement mechanism). MC2_BOX_RETIRED=0/1 overrides the file. Re-read on every
     call, so editing the file takes effect without a restart."""
     forced = os.environ.get("MC2_BOX_RETIRED")
     if forced in ("0", "1"):
@@ -56,7 +56,7 @@ def box_retired(path=None):
     return load_box_config(path).get("retired", "").lower() in ("1", "true", "yes")
 
 
-RETIRED_MESSAGE = ("[box_run] RETIRED: the remote box is gone (A:/Games/mc2-ops/BOX retired=1); nothing was contacted. Proof rows (`box_run.py -- <rows>`) run on the PC 2070 through tools/pc_run.py by themselves; "
+RETIRED_MESSAGE = ("[box_run] RETIRED: the BOX file carries retired=1 (A:/Games/mc2-ops/BOX), so box_run contacted nothing. Proof rows (`box_run.py -- <rows>`) run on the PC 2070 through tools/pc_run.py by themselves; "
                    "this command has no PC form. By hand: contracts via scripts/check-contracts.sh, unit via tools/build_contract_harnesses.py --only, lint via "
                    "tools/lane_merge.py --lint HEAD --base origin/main, captures via scripts/run_smoke.py / ab.py --gpu 2070")
 # precedence: environment, then the BOX file, then these constants (the current box)
@@ -152,6 +152,9 @@ def write_payload_manifest(install, commit):
         raise ValueError("Linux payload has no compiled shaders")
     deploy.check_hardlink_isolation([(None, deploy.MANIFEST_NAME, "manifest")], str(install))
     deploy.write_manifest(str(install), hashes, commit)
+
+    import deploy_coherence_gate  # HARD STOP before any game row runs on this payload; MC2_ALLOW_INCOHERENT_DEPLOY=1 overrides (logged)
+    deploy_coherence_gate.enforce(install, "box_run payload", "mc2")
 
 # Box-wide build semaphore (owner P0 2026-11-10: 10 lanes ran `ninja -j16` at once on a ~17-CPU quota). A FIFO of ticket files in
 # $BQ named <ns-timestamp>.<lane>.<pid>; the first N live tickets build, the rest wait and print their position every 60 s.
@@ -1540,7 +1543,7 @@ def main():
         return RETIRED_EXIT
     local = a.local or os.environ.get("MC2_BOX_LOCAL") == "1" or retired
     if retired and not (a.local or os.environ.get("MC2_BOX_LOCAL") == "1"):
-        print("[box_run] the box is retired (A:/Games/mc2-ops/BOX retired=1): running the rows on the PC 2070 via tools/pc_run.py", file=sys.stderr, flush=True)
+        print("[box_run] the BOX file carries retired=1 (A:/Games/mc2-ops/BOX): running the rows on the PC 2070 via tools/pc_run.py", file=sys.stderr, flush=True)
     elif a.rows and not local and not a.dry_run and not box_only and os.environ.get("MC2_BOX_AUTO_LOCAL", "1") != "0" and probe() != 0:
         print("[box_run] the box does not answer: running the rows locally on the PC (tools/pc_run.py)", file=sys.stderr, flush=True)
         local = True
