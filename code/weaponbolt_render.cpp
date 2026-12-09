@@ -139,7 +139,9 @@ void WeaponBolt::extractFxPacket (mc2::render_view::RenderList& list)
 		{
 			const long count = mc2::missile_model::rocketCountForName(master.getName());
 			// A missile bolt travels at twice the type's velocity: its flight time paces the ripple fire.
-			view.missileFlight = std::clamp(glm::length(view.aux[1] - position) / std::max(2.0f * type->velocity, 1.0f), 0.3f, 20.0f);
+			// The packet carries where it left the launcher: the live hard point moves on with the firing unit.
+			view.missileLaunch = glm::dot(launchPoint, launchPoint) > 0.0f ? launchPoint : position;
+			view.missileFlight = std::clamp(glm::length(view.aux[2] - view.missileLaunch) / std::max(2.0f * type->velocity, 1.0f), 0.3f, 20.0f);
 			view.missileLanded = hitTarget ? std::max(type->afterHitTime - hitLeft, 0.0f) : 0.0f;
 			view.missileKind = static_cast<int8_t>(kind);
 			view.missileCount = static_cast<uint8_t>(std::clamp<long>(count, 1, mc2::missile_model::kMaxRockets));
@@ -232,7 +234,13 @@ void WeaponBolt::drawPacket (const mc2::render_view::FxPacket& view, const mc2::
 				const mm::Loaded& model = loaded->get();
 				modelsDrawn = true;
 				mm::SalvoInput in;
-				in.seed = view.watchId; in.launch = position; in.target = view.aux[1]; in.current = laserPosition;
+				in.seed = view.watchId; in.launch = view.missileLaunch; in.aim = view.aux[2]; in.target = view.aux[1]; in.current = laserPosition;
+					const auto& opts = mc2::options::current();
+					const mm::TrailLook& look = mm::trailLook(opts.missileTrail);
+					const mm::FlightStyle flightStyle = mm::flightFor(view.missileKind, opts.missileArc);
+					in.apex = std::clamp(flightStyle.apexFrac * glm::length(in.aim - in.launch), flightStyle.apexMin, flightStyle.apexMax);
+					in.boost = flightStyle.boost;
+					in.fan = flightStyle.fan * look.fan;
 				// One salvo is several bolts fired together: they ripple as one, in watch id order.
 				int siblings = 0, before = 0;
 				for (const auto& other : list.fx)
@@ -504,9 +512,10 @@ void WeaponBolt::drawPacket (const mc2::render_view::FxPacket& view, const mc2::
 					{
 						const int m = landed ? 0 : mm::muzzlePuffs(in, rockets[r], rockets[r].age, trailD, puffs, 3);
 						const float age = rockets[r].age + landed;
-						int t = mm::trailPuffs(in, rockets[r], age, trailD, 1, puffs + m, mm::kMaxPuffs, style.smokeSeconds * kSmokeLifeScale);
+						const float smoke = style.smokeSeconds * kSmokeLifeScale * look.smokeScale;
+						int t = mm::trailPuffs(in, rockets[r], age, trailD, 1, puffs + m, mm::kMaxPuffs, smoke, look.growth);
 						const int stride = std::max((t + perRocket - 1) / perRocket, 1);   // over budget: every stride-th puff, that much wider
-						if (stride > 1) t = mm::trailPuffs(in, rockets[r], age, trailD, stride, puffs + m, mm::kMaxPuffs, style.smokeSeconds * kSmokeLifeScale);
+						if (stride > 1) t = mm::trailPuffs(in, rockets[r], age, trailD, stride, puffs + m, mm::kMaxPuffs, smoke, look.growth);
 						const float widen = 1.0f + 0.5f * static_cast<float>(stride - 1);
 						for (int k = m + t - 1; k >= m; --k) puffDisc(puffs[k], widen);   // oldest first
 						for (int k = 0; k < m; ++k) puffDisc(puffs[k], 1.0f);

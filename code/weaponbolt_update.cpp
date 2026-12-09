@@ -73,7 +73,8 @@ long WeaponBolt::update (void)
 			position.y += (static_cast<int>((getWatchID(false) / 5) % 4) - 1) * 1.5f;
 		}
 		laserPosition = position;
-		
+		launchPoint = position;
+
 		glm::vec3 ownerPosition = laserPosition;
 		glm::vec3 actualPosition;
 		mc2ToRender(actualPosition, laserPosition);
