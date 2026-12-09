@@ -57,7 +57,7 @@ def test_rt_prop_faces_turned_from_the_sun_self_shadow():
     csm = _code("shaders/vulkan/screen_shadow_csm.frag")
     rt = csm.split("float treeWeight", 1)[1].split("#endif", 1)[0]
     assert "if (prop && dot(N, moverFrame.sun.xyz) <= 0.0) shadow = min(shadow, sunShadowFloor(0.4));" in rt
-    assert rt.index("rtSunShadowFactorCeil(") < rt.index("if (prop && dot(N, moverFrame.sun.xyz) <= 0.0)")
+    assert rt.index("rtSunShadowFactorCeilMover(") < rt.index("if (prop && dot(N, moverFrame.sun.xyz) <= 0.0)")
 
 
 def test_live_only_types_get_a_blas_for_the_movers_tlas():
