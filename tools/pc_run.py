@@ -11,8 +11,9 @@ run_visual_capture, sim_determinism, ...); this module is the table that maps `r
 Rules it enforces (lane-rules 6 and the owner's GPU discipline):
   * Game rows run on the RTX 2070 ONLY (MC2_VK_DEVICE=2070, run_smoke --gpu 2070), never the XTX, background and off-screen through the
     harness. `whose_mc2.py` is run before the first game row and its verdict is printed (the 2070 is used either way).
-  * ONE game at a time on the 2070 across every lane: a lock file (A:/Games/mc2-ops/pc_2070.lock) held for exactly ONE game launch, then
-    released; the next row queues again. A wait over --lock-wait seconds (default 600 = the 10 minute lane rule) ends the row as LOCK_TIMEOUT 76.
+  * ONE game at a time on the 2070 across every lane, through the ONE host lease (scripts/smoke_lib/host_lease.py, the 2070's own slot): the
+    harnesses (run_smoke, run_visual_capture, capture.py) take it themselves; the toy-scene exe is launched here, so pc_run takes the same
+    slot around it. A wait over --lock-wait seconds (default 600 = the 10 minute lane rule) ends the row as LOCK_TIMEOUT 76.
     Builds, unit, lint, pytest and analysis hold nothing.
   * Build width = scripts/pc_profile.py (4 jobs at 8 cores, 8 at 16); override with -j / MC2_BUILD_JOBS.
   * The lane install is G:/mc2-installs/<branch leaf> made by scripts/deploy_payload.py (never hand-copied into).
@@ -24,7 +25,8 @@ Rows (same grammar as tools/box_run.py):
   screen:<id> | determinism:<mission>[:audit] | saveload[:<mission>] | mission-load:<m1,m2,..> | scripted-moves | gpu-passes
   toy:<preset>[:<camera>] | scene:<scene>[:<camera>[:<preset>[:<args, + for spaces>]]] | toyfx:<fx|all>[:<presets>[:<WxH,..>[:<strip>]]]
   ab:<before-ref>[=<bookmark1>,<bookmark2>][@WxH]   (builds the before ref in a scratch worktree, captures both, compares)
-Not available off the box (rc 2, says why): nvprof:* (Nsight Systems on Linux), unit-san under clang (the PC row uses MSVC ASan).
+Not available off the box (rc 2, says why): nvprof:* (Nsight Systems on Linux), unit-san (Linux clang ASan+UBSan), syncval:imgui|resize|canary.
+  tools/box_run.py routes to this runner whenever the box is retired, so these are the only rows that still end in a non-zero exit.
 
 Output: G:/mc2-proofs/pc-run/<worktree>/<sha8>/<nonce>/ (MC2_PC_RUN_PROOFS overrides) with rows.tsv, one <row>.log per row, run.log.
 Exit: 0 all rows PASS, 1 a row FAILed, 2 usage / unsupported row, 3 infra (build or deploy failed), 4 NO_BASELINE, 76 LOCK_TIMEOUT.
@@ -47,9 +49,9 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 import console_child  # noqa: E402
 import pc_profile  # noqa: E402
+from smoke_lib import host_lease  # noqa: E402
 
 OPS = Path(os.environ.get("MC2_OPS_DIR") or "A:/Games/mc2-ops")  # drive-path: ok PC-only runner; MC2_OPS_DIR overrides
-GPU_LOCK = Path(os.environ.get("MC2_PC_GPU_LOCK") or OPS / "pc_2070.lock")
 INSTALL_ROOT = Path(os.environ.get("MC2_INSTALL_ROOT") or "G:/mc2-installs")  # drive-path: ok PC-only runner; MC2_INSTALL_ROOT overrides
 SEED = INSTALL_ROOT / "_lean-seed"
 PROOFS = Path(os.environ.get("MC2_PC_RUN_PROOFS") or "G:/mc2-proofs/pc-run")  # drive-path: ok PC-only runner; MC2_PC_RUN_PROOFS overrides
@@ -83,7 +85,7 @@ class Step:
     """One row's work. cmds run in order and stop at the first non-zero rc; kind says what it needs."""
     row: str
     name: str
-    kind: str = "cpu"                    # cpu: holds nothing | game: one launch under the 2070 lock (or a self-leasing harness) | unsupported
+    kind: str = "cpu"                    # cpu: holds nothing | game: a 2070 game (a self-leasing harness, or the toy exe under the host lease slot) | unsupported
     cmds: list = field(default_factory=list)   # each: argv list, or {"argv": [...], "env": {...}, "cwd": path, "shell": "bash cmd"}
     timeout: int = 1800
     needs_build: bool = True             # the lane install must hold HEAD's exe first
@@ -156,9 +158,8 @@ def plan(row: str, ctx: Ctx) -> Step:
             cmd += ["--only", only]
         return Step(r, name, "cpu", [cmd], 3600, needs_build=False)
     if r == "unit-san":
-        return Step(r, name, "cpu", [[PY, "tools/build_contract_harnesses.py", "--run", "--unit", "--unit-only", "--asan", j,
-                                      "--build-root", str(ctx.repo / "build-asan-tests")]], 3600, needs_build=False,
-                    note="MSVC AddressSanitizer on the PC (the box row was clang ASan+UBSan)")
+        return Step(r, name, "unsupported", note="the clang ASan+UBSan sweep was Linux-only; run `unit` for the doctest tier, or by hand "
+                    "`py -3 tools/build_contract_harnesses.py --run --unit --unit-only --asan` for MSVC AddressSanitizer")
     if r.startswith(("cpu:", "sh:")):
         return Step(r, f"row-{abs(hash(r)) % 10**8}", "cpu", [{"shell": r.partition(":")[2]}], 1800, needs_build=False)
     if r.startswith("gpu:"):
@@ -194,7 +195,7 @@ def plan(row: str, ctx: Ctx) -> Step:
             return Step(r, name, "unsupported", note="syncval:canary rebuilds with a deliberate-bug patch; run it on a scratch worktree by hand")
         return Step(r, name, "game", c, 3600 if arm != "gpuav" else 1500)
     if r == "valsum":
-        return Step(r, name, "game", [], 3600, prep="valsum", note="2 modes x 2 bookmarks, 300 s each, one lock per launch")
+        return Step(r, name, "game", [], 3600, prep="valsum", note="2 modes x 2 bookmarks, 300 s each, each capture leases the 2070 slot itself")
     if r.startswith("capture:"):
         mission, bm, cev, res = split_capture(r)
         cmd = [PY, "scripts/run_visual_capture.py", "--mission", mission, "--bookmarks", bookmark_path(ctx.repo, bm), "--exe", exe, "--classic-assets",
@@ -315,33 +316,29 @@ def run_cmd(cmd, ctx: Ctx, log, timeout: int) -> int:
 
 
 @contextlib.contextmanager
-def gpu_launch_lock(label: str, wait_s: int):
-    """ONE game at a time on the 2070 across every lane: held for one launch only. Yields False when the wait ran out."""
-    import msvcrt
-    GPU_LOCK.parent.mkdir(parents=True, exist_ok=True)
-    fh = GPU_LOCK.open("a+b")
+def lane_2070_slot(label: str, wait_s: int):
+    """The 2070's host-lease slot around a launch pc_run makes itself (the toy exe). Harness rows never call this: run_smoke and
+    run_visual_capture lease the same slot, and a second holder in the parent would deadlock them. Yields False when the wait ran out."""
+    old = os.environ.get("MC2_VK_DEVICE")
+    os.environ["MC2_VK_DEVICE"] = "2070"     # host_lease.device_hint() reads this to pick the 2070's slot, never the XTX's
     t0 = time.monotonic()
     got = False
     try:
-        while True:
-            fh.seek(0)
-            try:
-                msvcrt.locking(fh.fileno(), msvcrt.LK_NBLCK, 1)
-                got = True
-                break
-            except OSError:
-                if time.monotonic() - t0 > wait_s:
-                    break
-                time.sleep(1)
-        if got:
-            print(f"[pc_run] 2070 locked for {label} (waited {time.monotonic() - t0:.0f}s)", flush=True)
+        try:
+            host_lease.acquire(label, timeout_s=wait_s)
+            got = True
+            print(f"[pc_run] 2070 lease slot taken for {label} (waited {time.monotonic() - t0:.0f}s)", flush=True)
+        except host_lease.HostLeaseBusy as exc:
+            print(f"[pc_run] 2070 lease wait ran out for {label}: {exc}", flush=True)
         yield got
     finally:
         if got:
-            fh.seek(0)
-            msvcrt.locking(fh.fileno(), msvcrt.LK_UNLCK, 1)
-            print(f"[pc_run] 2070 released after {label}", flush=True)
-        fh.close()
+            host_lease.release()
+            print(f"[pc_run] 2070 lease slot released after {label}", flush=True)
+        if old is None:
+            os.environ.pop("MC2_VK_DEVICE", None)
+        else:
+            os.environ["MC2_VK_DEVICE"] = old
 
 
 def whose_mc2() -> None:
@@ -384,10 +381,7 @@ def prep_valsum(ctx: Ctx, log, wait_s: int) -> int:
         for bm in ("mc2_01_saved_205644", "mc2_10_saved_204523"):
             d = ctx.out / f"val_{mode}_{bm}"
             cmd = [PY, "tools/visual_verify/capture.py", "--install", str(ctx.install), "--bookmarks", bm, "--duration", "300", "--env-declare", f"MC2_VULKAN_VALIDATION={mode}", "--out", str(d)]
-            with gpu_launch_lock(f"valsum:{mode}:{bm}", wait_s) as got:
-                if not got:
-                    return RC_LOCK_TIMEOUT
-                run_cmd({"argv": cmd, "env": {**GPU_ENV, "MC2_SMOKE_ARTIFACT_ROOT": str(ctx.out / "smokes" / "valsum")}}, ctx, log, 1500)
+            run_cmd({"argv": cmd, "env": {**GPU_ENV, "MC2_SMOKE_ARTIFACT_ROOT": str(ctx.out / "smokes" / "valsum")}}, ctx, log, 1500)   # leases itself
             lines = [ln for f in d.rglob("*") if f.is_file() for ln in f.read_text(errors="replace").splitlines() if "VK_VALIDATION v1" in ln] if d.is_dir() else []
             err = sum("severity=error" in ln for ln in lines)
             hz = sum("SYNC-HAZARD" in ln for ln in lines)
@@ -425,10 +419,7 @@ def prep_ab(step: Step, ctx: Ctx, log, wait_s: int, dry: bool) -> int:
     out_a, out_b = ctx.out / "ab" / "a", ctx.out / "ab" / "b"
     res_args = [] if not res else ["--env-declare", f"MC2_WIDTH={res.split('x')[0]}", "--env-declare", f"MC2_HEIGHT={res.split('x')[1]}"]
     for inst, out in ((ainst, out_a), (ctx.install, out_b)):
-        with gpu_launch_lock(f"ab:{out.name}", wait_s) as got:
-            if not got:
-                return RC_LOCK_TIMEOUT
-            rc = run_cmd({"argv": [PY, "tools/visual_verify/capture.py", "--install", str(inst), "--bookmarks", marks, *res_args, "--out", str(out)], "env": GPU_ENV}, ctx, log, 1500)
+        rc = run_cmd({"argv": [PY, "tools/visual_verify/capture.py", "--install", str(inst), "--bookmarks", marks, *res_args, "--out", str(out)], "env": GPU_ENV}, ctx, log, 1500)   # leases itself
         if rc:
             return rc
     return run_cmd([PY, "tools/visual_verify/ab.py", "--compare-only", str(out_a), str(out_b), "--allow-data-delta", "--out-root", str(ctx.out / "ab" / "compare")], ctx, log, 900)
@@ -493,8 +484,8 @@ def run_rows(rows: list, repo: Path, *, install: Path | None = None, jobs: int |
                 rc = prep_valsum(ctx, log, lock_wait)
             elif s.prep == "ab":
                 rc = prep_ab(s, ctx, log, lock_wait, False)
-            elif s.kind == "game":
-                with gpu_launch_lock(s.row, lock_wait) as got:
+            elif s.kind == "game" and s.needs_toy:
+                with lane_2070_slot(s.row, lock_wait) as got:
                     if not got:
                         rc = RC_LOCK_TIMEOUT
                     else:

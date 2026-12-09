@@ -72,7 +72,7 @@ def test_build_width_follows_jobs(tmp_path):
 
 
 def test_unsupported_rows_say_why(tmp_path):
-    for row in ("nvprof:mc2_01", "syncval:imgui", "syncval:canary", "bogus"):
+    for row in ("nvprof:mc2_01", "syncval:imgui", "syncval:resize", "syncval:canary", "unit-san", "bogus"):
         s = pc_run.plan(row, ctx(tmp_path))
         assert s.kind == "unsupported" and s.note, row
 
@@ -94,11 +94,23 @@ def test_no_baseline_maps_to_4():
     assert pc_run.verdict_code("smoke-lite", 1, "baseline FAIL no baseline at foo") == 1
 
 
-def test_gpu_lock_is_exclusive_and_times_out(tmp_path, monkeypatch):
-    monkeypatch.setattr(pc_run, "GPU_LOCK", tmp_path / "gpu.lock")
-    with pc_run.gpu_launch_lock("a", 1) as got:
+def test_2070_serialisation_is_the_host_lease_not_a_second_lock():
+    assert not hasattr(pc_run, "GPU_LOCK") and not hasattr(pc_run, "gpu_launch_lock")
+
+
+def test_the_2070_slot_wrapper_pins_the_2070_and_times_out(monkeypatch):
+    calls = []
+    monkeypatch.setenv("MC2_VK_DEVICE", "xtx")
+    monkeypatch.setattr(pc_run.host_lease, "acquire", lambda label, timeout_s=None, **k: calls.append((label, timeout_s, pc_run.os.environ["MC2_VK_DEVICE"])))
+    monkeypatch.setattr(pc_run.host_lease, "release", lambda: calls.append("release"))
+    with pc_run.lane_2070_slot("toy:day", 5) as got:
         assert got
-        with pc_run.gpu_launch_lock("b", 1) as got2:
-            assert not got2
-    with pc_run.gpu_launch_lock("c", 1) as got3:
-        assert got3
+    assert calls == [("toy:day", 5, "2070"), "release"] and pc_run.os.environ["MC2_VK_DEVICE"] == "xtx"
+
+    def busy(*a, **k):
+        raise pc_run.host_lease.HostLeaseBusy("held by another lane")
+    calls.clear()
+    monkeypatch.setattr(pc_run.host_lease, "acquire", busy)
+    with pc_run.lane_2070_slot("toy:day", 1) as got:
+        assert not got
+    assert calls == []          # nothing acquired, nothing released
