@@ -21,7 +21,7 @@ def values(**changes):
 
 def test_table_has_the_engines_options_with_their_defaults():
     t = {o.key: o for o in rop.table()}
-    assert len(t) == 64
+    assert len(t) == 65
     assert t["WasdLayout"].default is True
     assert t["MissileTrail"].default == 2 and t["MissileArc"].default == 1   # the owner-accepted salvo look ships as the default
     assert t["TerrainLadder"].default == 63 and (t["TerrainLadder"].lo, t["TerrainLadder"].hi) == (0, 63)
@@ -37,6 +37,7 @@ def test_table_has_the_engines_options_with_their_defaults():
     assert t["MechBayExperimental"].default is False
     assert t["StockOverlayConcrete"].default is False
     assert t["GroundAo"].default is True
+    assert t["GroundPebbles"].default is True
     assert t["TextureQuality"].default == -1 and (t["TextureQuality"].lo, t["TextureQuality"].hi) == (-1, 3)
     assert t["BaseQuality"].default == 2 and (t["BaseQuality"].lo, t["BaseQuality"].hi) == (0, 2)
     assert t["RemasteredBuildings"].default is False

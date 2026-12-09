@@ -1,0 +1,63 @@
+{
+  "schema_v": 1,
+  "mission": "mc2_01",
+  "bookmarks": [
+    {
+      "name": "a_calib",
+      "pos": [
+        2453.333,
+        -1984.0001,
+        411.1892
+      ],
+      "rot": -176.75,
+      "proj": 20.0,
+      "alt": 350.0,
+      "covers": [
+        "mech"
+      ]
+    },
+    {
+      "name": "b_lowclose",
+      "pos": [
+        2453.333,
+        -1984.0001,
+        411.1892
+      ],
+      "rot": -176.75,
+      "proj": 20.0,
+      "alt": 900.0,
+      "covers": [
+        "mech"
+      ]
+    },
+    {
+      "name": "c_pulledback",
+      "pos": [
+        2453.333,
+        -1984.0001,
+        411.1892
+      ],
+      "rot": -176.75,
+      "proj": 25.0,
+      "alt": 2200.0,
+      "covers": [
+        "mech"
+      ]
+    },
+    {
+      "name": "d_pulledback_dup",
+      "pos": [
+        2453.333,
+        -1984.0001,
+        411.1892
+      ],
+      "rot": -176.75,
+      "proj": 25.0,
+      "alt": 2200.0,
+      "covers": [
+        "mech"
+      ]
+    }
+  ],
+  "_note": "GROUND-COVER option views on mc2_01: poses a_calib (low-oblique close, alt 350), b_lowclose (alt 900), c_pulledback (alt 2200), all at the start-mech position so the three mechs are in frame; derived from saved_parEclose with proj 20/25. They frame mechs and the surrounding grass/rock ground; framing was verified by opening the captures. d_ is a duplicate (single-pose files fail)."
+}

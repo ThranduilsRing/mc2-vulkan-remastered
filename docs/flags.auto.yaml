@@ -1016,6 +1016,14 @@ flags:
     doc: ""
     smoke_passthrough: true
     verified: true
+  - name: MC2_GROUND_COVER
+    kind: String
+    default: ""
+    rule: Std
+    owner: gameos
+    doc: "Ground-cover look preset name (data/vegetation/presets/<name>.json); turns the vegetation cards on."
+    smoke_passthrough: true
+    verified: true
   - name: MC2_HDRI_SKY
     kind: Bool
     default: true

@@ -1,0 +1,21 @@
+{
+  "schema_v": 1,
+  "mission": "mc2_01",
+  "_note": "Ground pebbles proof poses on mc2_01: the start-mech position (from saved_parEclose), low-oblique close (proj 20, alt 900) and pulled back (proj 25, alt 2200); both frame the three start mechs on open ground. Verified by opening the captures.",
+  "bookmarks": [
+    {
+      "name": "low_close",
+      "pos": [
+        2453.333,
+        -1984.0001,
+        411.1892
+      ],
+      "rot": -176.75,
+      "proj": 20.0,
+      "alt": 900.0,
+      "covers": [
+        "mech"
+      ]
+    }
+  ]
+}
