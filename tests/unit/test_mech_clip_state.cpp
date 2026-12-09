@@ -44,6 +44,7 @@ struct ActorAnimState : mc2::sim::ImportedAnimState {
     std::array<float, 2> anchorMiss{}, anchorLift{};
     float lockWeight = 1.0f;
     float strideGain = 1.0f, previousGain = 1.0f;
+    float tickEndPhase = -1.0f;
     std::vector<mc2skel::GpuBone> lastGlobals;
 };
 struct ImportedAnimEntry {
