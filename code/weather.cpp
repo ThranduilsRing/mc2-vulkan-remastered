@@ -206,6 +206,7 @@ void Weather::init (DWORD maxDrops, float startingRain, float brChance, float lt
 //----------------------------------------------------------------------------------
 void Weather::update (void)
 {
+	mc2::overlap::assertMainThread("Weather::update");   // writes the eye lighting and the terrain rain light the draw reads
 	if (!weatherActive)
 		return;
 		
