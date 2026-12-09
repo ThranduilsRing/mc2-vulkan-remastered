@@ -7,6 +7,7 @@
   "tools/toy_scene/fx_sheet.py": "Operator-run toy FX look sheets (usage in its docstring and docs/toy-fx-loop.md); also driven by the box_run toyfx: row shell string.",
   "tools/toy_scene/fx_try.py": "Operator-run toy FX try timer: shader edit to first changed frame (usage in its docstring and docs/toy-fx-loop.md); no repo caller by design.",
   "tools/pilot_replay_twice.py": "Operator-run pilot-mode determinism proof (usage in its docstring): records one pilot script twice through tools/command_replay.py and compares the sim digests; no repo caller by design.",
+  "tools/box/tga2png.py": "Box proof helper: run as a trailing step of a gpu: row (python3 tools/box/tga2png.py $OUT/<dir>) so TGA screenshots come home as PNG; row text, not a repo caller.",
   "tools/box/ui_scale_proof.sh": "Box proof rig for the UiScale option, run as 'gpu:bash tools/box/ui_scale_proof.sh <W> <H> <UiScale> <tag> [shots|clicks]' through tools/box_run.py row text.",
   "tools/ui_menu_hires_cut.py": "Operator-run asset cut: builds the 4x main-menu widget files from the owner's 4x mcl_mm sheets (usage in its docstring); no repo caller by design.",
   "tools/assets/bcenc/build.sh": "Operator-run Linux build of the pinned bcenc encoder; named in bc_cook.py's missing-encoder error and the pytest skip reason, no repo caller by design.",
