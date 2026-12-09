@@ -146,14 +146,17 @@ def test_world_hud_markers_composite_over_water_and_grass():
 ], ids=["zero-strength", "fractional-strength", "band-edge", "above-band", "waterline", "horizontal-edge"])
 def test_terrain_stranded_froth(strength, height, distance, gain):
     shader = source("shaders/vulkan/terrain_tier1.frag")
-    block = shader.split("// Stranded froth on the draining film", 1)[1]
+    before, block = shader.split("// Stranded froth on the draining film", 1)
+    # fbc842dd8 (beach sand layer, owner-accepted look) hoisted the band conditions into an enclosing swash-froth branch;
+    # the froth body keeps only the strength test. The band and distance limits are pinned on that enclosing branch.
+    outer = re.findall(r"\n\s*if \(([^\n]+)\) \{", before)[-1]
+    assert set(outer.split(" && ")) == {
+        "TS_shorelineOn == 2", "horizDist < 60.0", "aboveWater > 0.0", "aboveWater < 1.0",
+    }
     match = re.search(r"\n\s*if \(([^\n]+)\) \{(.*?)\n                \}", block, re.S)
     assert match is not None
     condition, residual = match.groups()
-    assert set(condition.split(" && ")) == {
-        "uT.shorelineFoamStrength > 0.0", "horizDist < 60.0",
-        "aboveWater > 0.0", "aboveWater < 1.0",
-    }
+    assert condition == "uT.shorelineFoamStrength > 0.0"
     final_blend = re.search(
         r"lit = mix\(lit, vec3\(0.82, 0.84, 0.74\) \* lumR, "
         r"clamp\(uT.shorelineFoamStrength \* ([\d.]+) \* residual \* above, 0.0, 1.0\)\);",

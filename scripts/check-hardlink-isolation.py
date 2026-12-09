@@ -165,6 +165,8 @@ MUTATED_ROOTS = (
     "data/art/mechicons", "data/art/missionmaps", "data/art/ui", "data/art/pilots",
     "data/art/gui",   # campaign-globe (W147): the campaign chrome sheets (mcl_cm_*, mcl_mn_4) GAME_DATA_PAYLOAD rewrites on every deploy
     "data/fonts",     # game-rules-ui-2: the UI TTFs (data/fonts/ui) GAME_DATA_PAYLOAD rewrites on every deploy
+    "data/missile_models",   # b81550c03 / ae95437de: GAME_LOOSE_ART_TREES loose missile meshes + textures deploy rewrites
+    "data/tree_maker",       # a38dfbf87: the cooked tree pack (support payload) deploy ships by default and rewrites
     "saved_bookmarks",
     "cache/content-model",
 )
