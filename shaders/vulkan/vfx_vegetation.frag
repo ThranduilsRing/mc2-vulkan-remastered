@@ -184,11 +184,11 @@ void main() {
         // The stone is the terrain's own colour, desaturated a little and varied per stone, so it sits in the ground instead of popping bright.
         float pickTone = fract(v_vegData.x * 9.17);
         float lum = dot(macro, vec3(0.299, 0.587, 0.114));
-        vec3 stone = mix(macro, vec3(lum), 0.35) * mix(0.70, 1.05, pickTone);
+        vec3 stone = mix(macro, vec3(lum), 0.35) * mix(1.00, 1.45, pickTone);
         stone *= mix(vec3(1.04, 1.0, 0.94), vec3(0.95, 0.98, 1.04), step(0.62, fract(v_vegData.x * 5.31)));   // warm or cool
         float grain = fract(sin(dot(floor(rockP * 2.2), vec3(12.9898, 78.233, 37.719))) * 43758.5453);
         stone *= 1.0 + (grain - 0.5) * 0.24 * wpnFade(footprintWU, 0.6);                                       // fine grain, gone where sub-pixel
-        stone *= mix(0.80, 1.0, smoothstep(-0.6, 0.3, rockUp));                                                  // darker where it meets the ground
+        stone *= mix(0.85, 1.0, smoothstep(-0.6, 0.3, rockUp));                                                  // darker where it meets the ground
         albedo = stone * lookLift;
     }
     vec3 rootN = rootNormal();
