@@ -17,9 +17,10 @@ at +900 order move 3700 -1505 run
 EOF
 echo "wait 3000" > "$O/idle.pilot"
 START=${PROBE_START:-700}
+EXTRA=(); for kv in ${PROBE_ENV:-}; do EXTRA+=(--env "$kv"); done   # PROBE_ENV: space-separated KEY=VAL (e.g. MC2_PLANT_DEBUG=1)
 py -3 scripts/run_pilot_sequence.py --mission mc2_01 --script "$O/idle.pilot" --exe "$I/mc2.exe" --classic-assets \
   --commands "$O/cmds.txt" --frames "${PROBE_FRAMES:-60}" --start-frame "$START" --run-seconds "${PROBE_SECONDS:-60}" --budget 300 \
-  --env MC2_DIAG_TAGS=MECH_STRIDE ${PROBE_ENV:+--env $PROBE_ENV} \
+  --env MC2_DIAG_TAGS=MECH_STRIDE --env MC2_VISUAL_CAPTURE_CLEAN=1 "${EXTRA[@]}" \
   --env "MC2_CAMERA_PARK=${PROBE_CAM:-2600,-1505,90,12,700}@$START>${PROBE_CAM_END:-2800,-1505,90,12,700}+${PROBE_FRAMES:-60}" \
   --out-dir "$O/run" || true
 grep -a -E "FOOT_DRIFT|MECH_STRIDE|MECH_GAIN|PLANT_DEBUG" "$O/run/mc2_01_pilot.log" > "$O/stride.log" || true
