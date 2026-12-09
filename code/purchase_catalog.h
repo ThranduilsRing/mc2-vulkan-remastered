@@ -92,6 +92,35 @@ inline int missionNumber(std::string_view path) {
     return n >= 1 && n <= 24 ? n : 0;
 }
 
+// Stock mission mc2_NN awards data/missions/PurBonusNN.fit (extra components, e.g. the Clan lasers of PurBonus11 that four of mission 24's
+// eight chassis mount) when its technology objective is done. A save that reached a later mission without carrying that award lists only
+// the chassis whose weapons the mission's own purchase file covers. Empty for any name that is not a stock mission.
+inline std::string bonusFileName(std::string_view mission) {
+    if (mission.size() > 4 && mission.substr(mission.size() - 4) == ".fit") mission.remove_suffix(4);
+    if (mission.size() != 6 || mission.substr(0, 4) != "mc2_" || mission[4] < '0' || mission[4] > '9' || mission[5] < '0' || mission[5] > '9')
+        return {};
+    return "PurBonus" + std::string(mission.substr(4)) + ".fit";
+}
+
+// The bonus files of the missions the campaign has passed that the save does not hold yet, as dir + name.
+template<class Exists>
+std::vector<std::string> missingBonusFiles(const std::vector<std::string>& passedMissions, const std::vector<std::string>& held,
+                                           std::string_view dir, Exists exists) {
+    const auto lower = [](std::string_view s) {
+        std::string out(s.substr(s.find_last_of("/\\") == s.npos ? 0 : s.find_last_of("/\\") + 1));
+        for (auto& c : out) c = c >= 'A' && c <= 'Z' ? c + ('a' - 'A') : c;
+        return out;
+    };
+    std::vector<std::string> out;
+    for (const auto& mission : passedMissions) {
+        const auto name = bonusFileName(mission);
+        if (name.empty() || std::any_of(held.begin(), held.end(), [&](const std::string& h) { return lower(h) == lower(name); })) continue;
+        const auto path = std::string(dir) + name;
+        if (exists(path)) out.push_back(path);
+    }
+    return out;
+}
+
 inline bool sameStemExact(std::string_view a, std::string_view b) {
     return a.size() == b.size() && std::equal(a.begin(), a.end(), b.begin(), [](char x, char y) {
         const auto lower = [](char c) { return c >= 'A' && c <= 'Z' ? c + ('a' - 'A') : c; };

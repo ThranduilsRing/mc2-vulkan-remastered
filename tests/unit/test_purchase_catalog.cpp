@@ -291,3 +291,13 @@ TEST_CASE("purchase_catalog/jevelin and javelin name one chassis") {
     CHECK(mc2purchase::aliasChassisPath("jevelin.csv") == "javelin.csv");
     CHECK(mc2purchase::aliasChassisPath("data/objects/jenner.csv").empty());
 }
+
+TEST_CASE("purchase_catalog/a save that passed stock missions regains their bonus files once") {
+    const auto exists = [](const std::string& p) { return p != "data/missions/PurBonus02.fit"; };   // mc2_02 awards none
+    const std::vector<std::string> passed{"mc2_02", "mc2_11", "mc2_13.fit", "mc2_17", "carver_01"};
+    const auto got = mc2purchase::missingBonusFiles(passed, {"data\\missions\\PURBONUS13.fit"}, "data/missions/", exists);
+    CHECK(got == std::vector<std::string>{"data/missions/PurBonus11.fit", "data/missions/PurBonus17.fit"});   // 13 held, 02 absent, custom skipped
+    CHECK(mc2purchase::missingBonusFiles({}, {}, "data/missions/", exists).empty());   // a new campaign has passed nothing
+    CHECK(mc2purchase::bonusFileName("mc2_24") == "PurBonus24.fit");
+    CHECK(mc2purchase::bonusFileName("mc2_x4").empty());
+}
