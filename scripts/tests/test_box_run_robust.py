@@ -146,7 +146,7 @@ sleep() { :; }
 gl_lease_gate; echo "$log|$GOT|$GL_RETAKEN"
 '''
     import console_child
-    r = console_child.run_console(subprocess.run, [bash, "-c", script], capture_output=True, text=True)  # background-launch: allow runs a bash snippet of the lease gate, never the game
+    r = console_child.run_console(subprocess.run, [bash, "-c", script], capture_output=True, text=True)
     last = r.stdout.strip().splitlines()[-1]
     assert last == " drop take|1|1", r.stdout + r.stderr
 
