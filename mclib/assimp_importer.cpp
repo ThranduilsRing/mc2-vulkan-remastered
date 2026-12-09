@@ -1422,6 +1422,26 @@ void RegisterImportedAnim(mc2::czstring path, TG_TypeMultiShape* out, const Skel
             e.plants[clip] = mc2ground::buildPlants(e.grounding, poses, curve.distance,
                 clip == "atlas_moveCoreWalkBwd", mc2ground::contactCurveAllowed(path, clip));
         }
+        if (mc2_diag::tagRequested("MECH_STRIDE")) {
+            // Measured stride per forward clip from its own foot travel, scaled to this mech (world units, metres).
+            for (const char* clip : {"atlas_moveCoreWalkFwd", "atlas_moveCoreRunFwd", "atlas_moveCoreSprintFwd"}) {
+                const auto curve = e.distanceCurves.find(clip);
+                const auto plant = e.plants.find(clip);
+                const auto dur = clipDurationSec(scene, clip);
+                if (curve == e.distanceCurves.end()) {
+                    mc2::fmt::print_err("[STRIDE_MEASURED] chassis={} clip={} curve=none feet={},{} duration={}\n", path, clip, feet[0], feet[1],
+                                        dur ? *dur : -1.0f);
+                    continue;
+                }
+                const auto& c = std::get<1>(*curve);
+                const float cycle = c.distance.back() * e.scale, wu = mc2mechscale::worldUnitsPerMetre;
+                const float leg = plant != e.plants.end() ? std::get<1>(*plant).legLength * e.scale / wu : 0.0f;
+                mc2::fmt::print_err("[STRIDE_MEASURED] chassis={} clip={} valid={} cycle_world={:.1f} cycle_m={:.2f} stride_speed={:.1f} "
+                                    "duration={:.3f} leg_m={:.2f} hold={:.2f} max_gain={:.2f} plant={}\n", path, clip, c.valid(), cycle,
+                                    cycle / wu, cycle / c.duration, c.duration, leg, c.holdFraction(),
+                                    plant != e.plants.end() ? std::get<1>(*plant).maxGain : 0.0f, plant != e.plants.end());
+            }
+        }
     }
     if (mechImportGpuEnabled() && !bake.rest.empty()) {
         e.gpuMode = true;
@@ -1968,42 +1988,32 @@ bool sampleActorClip(const ImportedAnimEntry& e, ActorAnimState& s, float dt,
             [&](std::string_view name) { return clipDurationSec(e.scene, std::string(name)).has_value(); }).data();
         want.clip = mc2clip::standingClip(want.clip,
             [&](std::string_view name) { return clipDurationSec(e.scene, std::string(name)).has_value(); }).data();
-        // Forward gestures play the pack's forward clip nearest the gesture's declared speed (mc2clip::nearestForwardClip).
-        if (motion.gestureId == mc2clip::kGestureWalk || motion.gestureId == mc2clip::kGestureRun)
-            want.clip = mc2clip::nearestForwardClip(want.clip, motion.gestureSpeed, [&](std::string_view clip) {
-                const auto found = e.distanceCurves.find(std::string(clip));
-                if (found != e.distanceCurves.end() && std::get<1>(*found).valid()) {
-                    const auto& curve = std::get<1>(*found);
-                    return curve.distance.back() / curve.duration * e.scale;
-                }
-                const auto stride = e.strideSpeed.find(std::string(clip));
-                return stride != e.strideSpeed.end() ? std::get<1>(*stride) : 0.0f;
-            }).data();
-        // A forward clip that pauses its feet for a good part of the cycle (a tiny Walk) gives way to the moving clip
-        // nearest the declared speed.
+        // Forward gestures play the walk/run/sprint clip whose cadence (speed / stride, with the render stride gain) sits in
+        // that gait's natural band for this mech's leg length (mc2clip::pickCadenceClip); the rate then follows from
+        // stride and speed.
         if (motion.gestureId == mc2clip::kGestureWalk || motion.gestureId == mc2clip::kGestureRun) {
-            const auto holds = [&](std::string_view clip) {
-                const auto h = e.clipHold.find(std::string(clip));
-                if (h == e.clipHold.end()) return false;
-                const auto& [holdName, fraction] = *h;
-                return fraction >= mc2clip::kHoldClipLimit;
-            };
-            if (holds(want.clip)) {
-                const char* pick = nullptr;
-                float best = 1e30f;
-                for (const char* clip : {"atlas_moveCoreWalkFwd", "atlas_moveCoreRunFwd", "atlas_moveCoreSprintFwd"}) {
-                    const auto found = e.distanceCurves.find(clip);
-                    if (found == e.distanceCurves.end() || holds(clip) || motion.gestureSpeed <= 1e-3f) continue;
-                    const auto& [foundName, foundCurve] = *found;
-                    if (!foundCurve.valid()) continue;
-                    const float authored = foundCurve.distance.back() / foundCurve.duration * e.scale;
-                    const float off = authored > 1e-3f ? std::fabs(std::log(motion.gestureSpeed / authored)) : 1e30f;
-                    const bool better = off < best;
-                    best = std::min(best, off);
-                    if (better) pick = clip;
+            static constexpr const char* kForward[3] = {"atlas_moveCoreWalkFwd", "atlas_moveCoreRunFwd", "atlas_moveCoreSprintFwd"};
+            mc2clip::CadenceClip clips[3];
+            int current = -1;
+            float legLength = 0.0f;
+            for (int i = 0; i < 3; ++i) {
+                const auto curve = e.distanceCurves.find(kForward[i]);
+                if (curve == e.distanceCurves.end() || !std::get<1>(*curve).valid()) continue;
+                clips[i].name = kForward[i];
+                clips[i].cycleWorld = std::get<1>(*curve).distance.back() * e.scale;
+                const auto plant = e.plants.find(kForward[i]);
+                if (plant != e.plants.end()) {
+                    clips[i].maxGain = std::get<1>(*plant).maxGain;
+                    legLength = std::max(legLength, std::get<1>(*plant).legLength);
                 }
-                if (pick) want.clip = pick;
+                const auto hold = e.clipHold.find(kForward[i]);
+                clips[i].hold = hold != e.clipHold.end() && std::get<1>(*hold) >= mc2clip::kHoldClipLimit;
+                if (s.activeClip == kForward[i]) current = i;
             }
+            const float legMetres = legLength * e.scale / mc2mechscale::worldUnitsPerMetre;
+            const int pick = mc2clip::pickCadenceClip(clips, 3, motion.gestureId == mc2clip::kGestureRun ? 1 : 0,
+                                                      motion.gestureSpeed, mc2clip::cadenceLegScale(legMetres), current);
+            if (pick >= 0) want.clip = clips[pick].name.data();
         }
         auto adopt = [&](const mc2clip::Choice& c, bool restart) {
             if (auto nd = clipDurationSec(e.scene, c.clip)) {

@@ -353,6 +353,46 @@ inline std::string_view nearestForwardClip(std::string_view gestureClip, float d
     return pick;
 }
 
+// Cadence-band clip pick. A forward gesture plays the walk, run or sprint clip whose cadence (cycles per second =
+// speed / stride-per-cycle, with the render stride gain applied) lands in that gait's natural band, scaled by leg length
+// (short legs step quicker). The rate then follows from stride and speed alone, so the planted foot stays planted.
+struct CadenceClip {
+    std::string_view name;
+    float cycleWorld = 0;   // ground travelled per cycle at gain 1 (world units)
+    float maxGain = 1.0f;   // largest render stride gain the leg reaches
+    bool hold = false;      // pauses its feet mid-cycle
+};
+struct CadenceBand { float lo, hi; };
+inline constexpr CadenceBand kCadenceBands[3] = {{1.0f, 1.8f}, {1.4f, 2.6f}, {1.8f, 3.6f}};   // walk, run, sprint (Hz)
+inline constexpr float kCadenceHysteresis = 0.2f;
+inline constexpr float kReferenceLegMetres = 5.0f;
+inline float cadenceLegScale(float legMetres) {
+    return legMetres > 0 ? std::clamp(std::sqrt(kReferenceLegMetres / legMetres), 0.7f, 1.5f) : 1.0f;
+}
+inline float clipCadence(float speed, const CadenceClip& c) {
+    if (!(speed > 0) || !(c.cycleWorld > 0)) return 0.0f;
+    return speed / (c.cycleWorld * strideGain(speed, c.cycleWorld, c.maxGain));
+}
+// clips: walk, run, sprint in that order (cycleWorld <= 0 = absent). startGait: 0 walk gesture, 1 run gesture.
+// Returns the index picked, or -1 when no clip is usable.
+inline int pickCadenceClip(const CadenceClip* clips, int count, int startGait, float speed, float legScale, int current) {
+    if (count <= 0 || !(speed > 0)) return -1;
+    const auto usable = [&](int i) { return clips[i].cycleWorld > 0 && !clips[i].hold; };
+    if (current >= 0 && current < count && usable(current)) {
+        const float hz = clipCadence(speed, clips[current]);
+        const CadenceBand b = kCadenceBands[std::min(current, 2)];
+        if (hz >= b.lo * legScale * (1 - kCadenceHysteresis) && hz <= b.hi * legScale * (1 + kCadenceHysteresis)) return current;
+    }
+    int last = -1;
+    for (int i = std::clamp(startGait, 0, count - 1); i < count; ++i) {
+        if (!usable(i)) continue;
+        last = i;
+        if (clipCadence(speed, clips[i]) <= kCadenceBands[std::min(i, 2)].hi * legScale) return i;
+    }
+    for (int i = 0; last < 0 && i < count; ++i) if (usable(i)) last = i;
+    return last;
+}
+
 // Walk/run clips have different durations; preserve the planted leg on adoption.
 inline float locomotionPhase(float clipSec, float oldDuration, float newDuration) {
     return oldDuration > 0 && newDuration > 0 ? std::fmod(clipSec / oldDuration, 1.0f) * newDuration : 0.0f;
