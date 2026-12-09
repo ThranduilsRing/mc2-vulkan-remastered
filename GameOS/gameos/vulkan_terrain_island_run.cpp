@@ -341,9 +341,9 @@ void fill_frame_ubo(TerrainIsland* s, const Mc2TerrainTier1Feed& feed,
     std::memcpy(u.tintSnow,     feed.tintSnow,     sizeof(u.tintSnow));
     u.tintStrengthScale    = feed.tintStrengthScale;
     u.snowBrightnessDampen = feed.snowBrightnessDampen;
-    u.groundMottleOn = GosVegetation::isEnabled() && GosVegetation::instanceCount() != 0 ? 1 : 0;
+    u.groundMottleOn = GosVegetation::groundMottleWanted() && GosVegetation::instanceCount() != 0 ? 1 : 0;
     u.edgeFeatherStrength  = feed.edgeFeatherStrength;
-    u.vegetationEnabled     = GosVegetation::isEnabled() ? 1 : 0;   // the green ground mottle is vegetation: off with it
+    u.vegetationEnabled     = GosVegetation::groundMottleWanted() ? 1 : 0;   // the green ground mottle is vegetation: off with it
     // Preserve zero/off and one/current; 2..4 carry the same look as water f3.w.
     u.shorelineOn           = feed.shorelineOn ? 1 + mc2::options::current().shorelineLook : 0;
     u.shorelineHasMask      = s->shoreMaskReady ? 1 : 0;
