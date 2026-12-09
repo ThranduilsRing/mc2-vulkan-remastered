@@ -29,6 +29,29 @@ private:
     bool valid_ = false;
 };
 
+// Inactive movers park their light at (-999999,...). They reach no ground, and
+// including them in the grid bounding box stretches it to one map-sized cell.
+inline constexpr float kGridParkedLimit = 1.0e5f;
+inline bool GridLightParked(const GpuTerrainLight& l) {
+    return !(std::fabs(l.position[0]) <= kGridParkedLimit && std::fabs(l.position[1]) <= kGridParkedLimit &&
+             std::fabs(l.position[2]) <= kGridParkedLimit);   // NaN-safe: NaN is parked too
+}
+struct GridBounds { float minX, minY, maxX, maxY; uint32_t live; };
+// XY bounds of the lights' influence circles; same live rules as the grid stamp passes.
+template<class Radius>
+inline GridBounds ComputeGridBounds(std::span<const GpuTerrainLight> lights, Radius radius) {
+    GridBounds b{3.0e38f, 3.0e38f, -3.0e38f, -3.0e38f, 0};
+    for (const auto& L : lights) {
+        if (L.lightType == 0u || GridLightParked(L)) continue;
+        const float r = radius(L);
+        if (!(r > 0.0f)) continue;
+        ++b.live;
+        b.minX = std::min(b.minX, L.position[0] - r); b.minY = std::min(b.minY, L.position[1] - r);
+        b.maxX = std::max(b.maxX, L.position[0] + r); b.maxY = std::max(b.maxY, L.position[1] + r);
+    }
+    return b;
+}
+
 // Registration tags own source classification. Rebuild their pointer lookup
 // only after a lifecycle mutation; active/FoW filtering remains per frame.
 class RegisteredMoverLights {

@@ -167,3 +167,21 @@ TEST_CASE("Thousand local lights retain contribution across small camera and rec
         previous=selected;
     }
 }
+
+TEST_CASE("Parked mover lights do not stretch the light grid bounds") {
+    std::vector<GpuTerrainLight> lights;
+    for (int i = 0; i < 8; ++i) { auto l = light(float(i) * 100.0f, 50.0f, 1, 1, 1); l.lightType = 1u; l.farDistance = 70.0f; lights.push_back(l); }
+    const auto radius = [](const GpuTerrainLight& l) { return l.farDistance; };
+    const auto clean = ComputeGridBounds(lights, radius);
+    for (int i = 0; i < 4; ++i) {
+        auto p = light(-999999.0f, -999999.0f, 1, 1, 1); p.position[2] = -999999.0f; p.lightType = 2u; p.farDistance = 550.0f;
+        lights.push_back(p);
+    }
+    const auto with = ComputeGridBounds(lights, radius);
+    CHECK(with.live == clean.live);
+    CHECK(with.minX == clean.minX); CHECK(with.minY == clean.minY);
+    CHECK(with.maxX == clean.maxX); CHECK(with.maxY == clean.maxY);
+    CHECK(with.maxX - with.minX < 1000.0f);
+    CHECK(GridLightParked(lights.back()));
+    CHECK_FALSE(GridLightParked(lights.front()));
+}
