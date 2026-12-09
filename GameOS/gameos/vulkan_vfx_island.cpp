@@ -1,4 +1,5 @@
 #include "mission_environment_gpu.h"
+#include "hitch_stats.h"
 #include "visual_tuning_profile.h"
 #include "../../mclib/camera.h"
 // vulkan_vfx_island.cpp â€” VK-FIELD-VFX-1.
@@ -991,6 +992,7 @@ static int run_vfx(
 extern "C" int mc2_vk_vfx_island_run(const void* particles, uint32_t count,
     const VfxParticleDraw* draws, uint32_t drawCount, const float* mvp,
     const float* right, const float* up, int w, int h) {
+    mc2_hitch2::Scope hitchIsland("island.vfx");
     return run_vfx(particles, count, draws, drawCount, mvp, right, up, w, h);
 }
 int mc2_vk_vfx_indexed_run(const void* vertices, uint32_t vertexCount,

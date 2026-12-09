@@ -1,6 +1,7 @@
 // VK terrain island: the terrain overlay and decal island: textures, pipeline init, submit, run, reset and the island destroy.
 // Declared in the class headers; shared names in vulkan_terrain_island_internal.h.
 #include "vk_owned.h"
+#include "hitch_stats.h"
 #include "vk_island_fail_policy.h"
 #include "vulkan_terrain_island_internal.h"
 #include "vulkan_mover_shadow.h"
@@ -366,6 +367,7 @@ extern "C" int mc2_vk_overlay_prewarm(int w,int h) {
 
 extern "C" int mc2_vk_overlay_run(int w, int h) {
     ZoneScopedN("VK-terrain-overlay");
+    mc2_hitch2::Scope hitchIsland("island.overlay");
     std::vector<OvlPending> pending;
     pending.swap(g_ovlPending);                       // always consume
     if (pending.empty() || !mc2_vk_overlay_enabled() || w <= 0 || h <= 0) return 0;

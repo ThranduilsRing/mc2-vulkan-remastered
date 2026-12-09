@@ -254,7 +254,7 @@ void samplePerf(double frameMs) {
         const auto cause = mc2_hitch2::takeCause();
         if (g_missionReadyT) {
             if (mc2_diag::tagRequested("HITCH")) startOtherMc2Sampler();
-            if (frameMs > 10.0 && mc2_diag::tagRequested("HITCH")) {
+            if ((frameMs > 10.0 || s_all.size() < 8) && mc2_diag::tagRequested("HITCH")) {   // the first frames after mission_ready always report
                 std::vector<float> tmp(s_all);
                 double med = 0.0;
                 if (!tmp.empty()) { std::nth_element(tmp.begin(), tmp.begin() + tmp.size() / 2, tmp.end()); med = tmp[tmp.size() / 2]; }
@@ -262,7 +262,7 @@ void samplePerf(double frameMs) {
                 mc2_hitch2::gpuMax4(gspan, gbusy);
                 int idx[mc2_hitch2::ScopeTable::kMax];
                 for (int i = 0; i < sc.n; ++i) idx[i] = i;
-                const int top = sc.n < 5 ? sc.n : 5;
+                const int top = sc.n < 12 ? sc.n : 12;
                 std::partial_sort(idx, idx + top, idx + sc.n, [&](int a, int b) { return sc.slots[a].ms > sc.slots[b].ms; });
                 std::string scopes;
                 for (int i = 0; i < top; ++i) scopes += std::string(sc.slots[idx[i]].name) + "=" + std::to_string(sc.slots[idx[i]].ms).substr(0, 5) + (i + 1 < top ? "," : "");
