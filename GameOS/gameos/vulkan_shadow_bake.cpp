@@ -1245,6 +1245,7 @@ bool ShadowBake::updateIncremental(VkCommandBuffer cb, uint64_t epoch, const Sha
             recordedKey_ = bakedKey_;
             recordedObjectKey_ = objectKey_;
             recordedMask_ = false;
+            mc2_hitch2::Scope objectScope("shadow.inc.objectMap");
             if (!recordBake(cb, in)) return false;
             objectDirty_ = false;
             recorded_ = true;

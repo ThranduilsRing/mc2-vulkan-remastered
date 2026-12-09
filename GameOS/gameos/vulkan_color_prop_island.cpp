@@ -2244,9 +2244,10 @@ static int run_props(int w, int h, ColorPropIsland* supplied = nullptr,
     // whose guard is 'disabled || !inited' with directChain unconditional-native.
     if (s->disabled || !s->inited) return 0;  // VK-RUNG8-ITEM5: direct-chain-native only
 
-    if (!prepare_mission_resources(s)) return 0;
+    { mc2_hitch2::Scope missionScope("props.missionRes"); if (!prepare_mission_resources(s)) return 0; }
     if (!target && mc2vk::rt::scene::demanded()) {
         ZoneScopedN("VKIsl.Props.RtPrepare");
+        mc2_hitch2::Scope rtScope("props.rtPrepare");
         mc2vk::rt::scene::updateProps(s->vbo.deviceAddress());
     }
 
@@ -2270,6 +2271,7 @@ static int run_props(int w, int h, ColorPropIsland* supplied = nullptr,
     const uint32_t par = rctx.frameContext().slot;
     {
         ZoneScopedN("VKIsl.Props.FenceWait"); mc2::battlebench::WaitScope gpuWait1(mc2::battlebench::WaitGpuMainNs);
+        mc2_hitch2::Scope fenceScope("props.fenceWait");
         if (!vk_island_util::waitStrike(s->waitStrikes, s->disabled, rctx.wait(s->submitted[par], 5000000000ull, "prop submission slot"), "VK_PROP")) {
             setFallback("submission_slot_timeout"); vlog("LOUD: submission slot wait timed out (5 s); skipping this frame, will retry next frame."); return 0;
         }
@@ -2304,6 +2306,7 @@ static int run_props(int w, int h, ColorPropIsland* supplied = nullptr,
     const clk::time_point tInstanceUpload0 = clk::now();
     {
         ZoneScopedN("VK-props-instance-upload");   // VK-FLIP-FIELD-REPORT-1: instance SSBO staging
+        mc2_hitch2::Scope uploadScope("props.instUpload");
         auto& g = s->gpu[par];
         if (!g.instances || feed.instanceGeneration == 0 || g.instanceGeneration != feed.instanceGeneration) {
             if (!g.instances || instBytes > g.instanceCap) {
