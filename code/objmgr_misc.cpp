@@ -1010,7 +1010,7 @@ namespace {
 struct OracleRec { const char* cls; std::vector<unsigned char> bytes; std::vector<unsigned char> bones; };
 std::unordered_map<const void*, OracleRec> g_oracleBefore;
 std::map<std::pair<std::string, size_t>, unsigned long long> g_oracleHits;
-bool oracleOn() { static const bool on = std::getenv("MC2_SIM_WRITE_ORACLE") != nullptr; return on; }
+bool oracleOn() { static const bool on = std::getenv("SEP_WRITE_ORACLE") != nullptr; return on; }
 }
 void mc2_simWriteOracleCapture()
 {
