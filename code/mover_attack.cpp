@@ -67,8 +67,8 @@ float Mover::calcAttackChance (GameObjectPtr target, long aimLocation, float tar
 			*range = FIRERANGE_LONG;
 	}
 	
-	float weaponMinRange = WeaponRanges[MasterComponent::masterList[inventory[weaponIndex].masterID].getWeaponRange()][0];
-	float weaponLongRange = WeaponRanges[MasterComponent::masterList[inventory[weaponIndex].masterID].getWeaponRange()][1];
+	float weaponMinRange = 0.0f, weaponLongRange = 0.0f;
+	weaponRangeWindow(inventory[weaponIndex].masterID, weaponMinRange, weaponLongRange);   // the band's window, or the Advanced rules' per-class reach
 
 	if (distanceToTarget <= (weaponMinRange - MapCellDiagonal))
 		return(-1.0);

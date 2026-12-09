@@ -229,7 +229,7 @@ TEST_CASE("game rules: options.cfg keys round trip garbage and out-of-range valu
     bool sawKey = false;
     for (const auto& v : snapshot) sawKey |= v.key == "GameRulesHeat" && v.text == "2" && v.type == 'l';
     CHECK(sawKey);
-    CHECK(snapshot.size() == base + kRuleCount + 1);
+    CHECK(snapshot.size() == base + kRuleCount + kRangeSlots + 1);
     const std::string text = rewritePreferences("", {}, snapshot);
     GameRules reloaded;
     loadCfgText(reloaded, text);
@@ -999,18 +999,18 @@ TEST_CASE("game rules: mod rules file layers stock < mod < explicit player keys"
 TEST_CASE("advanced: every knob defaults to stock and a stock ruleset is recognised") {
     const GameRules g;
     CHECK(advancedIsStock(g));
-    CHECK(g.rangeScale == 100); CHECK(g.damageScale == 100); CHECK(g.heatGeneration == 100); CHECK(g.heatDissipation == 100);
+    CHECK(rangesAreStock(g.weaponRange)); CHECK(g.damageScale == 100); CHECK(g.heatGeneration == 100); CHECK(g.heatDissipation == 100);
     CHECK(g.bvWeapon == 100); CHECK(g.bvArmor == 100); CHECK(g.bvStructure == 100); CHECK(g.bvExcess == 50);
     for (const Rule& r : kAdvancedRules) CHECK(r.lo <= getLong(g, r)); // the stock value is inside every range
     for (const Rule& r : kAdvancedRules) CHECK(getLong(g, r) <= r.hi);
-    static_assert(kAdvancedCount == 8);
+    static_assert(kAdvancedCount == 7);
     for (std::size_t i = 0; i < kAdvancedCount; ++i) CHECK(kAdvancedInfo[i].key == kAdvancedRules[i].key);
 }
 
 TEST_CASE("advanced: a ruleset file round-trips every rule and every knob") {
     GameRules g = newCampaignDefaults();
     g.dropLimitMode = kDropBattleValue; g.pilotSkillWeight = 150; g.purchaseVehicles = true;
-    g.rangeScale = 130; g.damageScale = 75; g.heatGeneration = 0; g.heatDissipation = 250;
+    g.weaponRange[rangeSlot(0, 0)] = 70; g.weaponRange[rangeSlot(1, 2)] = 300; g.damageScale = 75; g.heatGeneration = 0; g.heatDissipation = 250;
     g.bvWeapon = 120; g.bvArmor = 80; g.bvStructure = 90; g.bvExcess = 20;
     const std::string text = rulesetText(g);
     GameRules back;
@@ -1023,24 +1023,24 @@ TEST_CASE("advanced: a ruleset file round-trips every rule and every knob") {
     GameRules viaMod; std::vector<std::string> c2, p2;
     applyModRulesText(viaMod, text, c2, p2);
     CHECK(p2.empty());
-    CHECK(viaMod.rangeScale == 130);
+    CHECK(viaMod.weaponRange[rangeSlot(0, 0)] == 70); CHECK(viaMod.weaponRange[rangeSlot(1, 2)] == 300);
     // Saving what was loaded gives the same file.
     back.mods.clear(); g.mods.clear();
     CHECK(rulesetText(back) == rulesetText(g));
 }
 
 TEST_CASE("advanced: reset to stock, bad values and notes") {
-    GameRules g; g.rangeScale = 300; g.bvExcess = 5; g.heat = kHeatHarsh;
+    GameRules g; g.weaponRange[rangeSlot(2, 1)] = 300; g.bvExcess = 5; g.heat = kHeatHarsh;
     CHECK_FALSE(advancedIsStock(g));
     resetAdvanced(g);
     CHECK(advancedIsStock(g));
     CHECK(g.heat == kHeatHarsh); // only the knobs reset
     GameRules h; std::vector<std::string> ch, pr;
-    applyModRulesText(h, "RangeScale = 1000\nDamageScale = abc\nNoSuchKnob = 5\nHeatDissipation = 150   // faster\n", ch, pr);
+    applyModRulesText(h, "RangeLaserShort = 1000\nDamageScale = abc\nNoSuchKnob = 5\nHeatDissipation = 150   // faster\n", ch, pr);
     CHECK(pr.size() == 3);
-    CHECK(h.rangeScale == 100); CHECK(h.damageScale == 100); // a bad line leaves the knob stock
+    CHECK(rangesAreStock(h.weaponRange)); CHECK(h.damageScale == 100); // a bad line leaves the knob stock
     CHECK(h.heatDissipation == 150);
-    GameRules s; s.rangeScale = 9999; s.damageScale = 0;
+    GameRules s; s.weaponRange[rangeSlot(0, 0)] = 9999; s.damageScale = 0;
     CHECK(sanitize(s) == 2);
     CHECK(advancedIsStock(s));
 }
@@ -1056,19 +1056,19 @@ TEST_CASE("advanced: the heat helpers are identities at stock") {
 }
 
 TEST_CASE("advanced: networked games publish stock knobs") {
-    GameRules g; g.rangeScale = 150; g.damageScale = 200;
+    GameRules g; g.weaponRange[rangeSlot(0, 2)] = 250; g.damageScale = 200;
     CHECK(advancedIsStock(rulesToPublish(true, g)));
-    CHECK(rulesToPublish(false, g).rangeScale == 150);
+    CHECK(rulesToPublish(false, g).weaponRange[rangeSlot(0, 2)] == 250);
 }
 
 TEST_CASE("advanced: non-stock knobs ride the campaign save, a stock-knob save carries none, a ruleset file reloads") {
     Unpublished guard;
-    const char* const knobKeys[] = {"RangeScale", "DamageScale", "HeatGeneration", "HeatDissipation", "BvWeapon", "BvArmor", "BvStructure", "BvExcess"};
+    const char* const knobKeys[] = {"RangeLaserShort", "RangePPCLong", "DamageScale", "HeatGeneration", "HeatDissipation", "BvWeapon", "BvArmor", "BvStructure", "BvExcess"};
     const auto fileText = [](const std::filesystem::path& path) { std::ifstream f(path, std::ios::binary); std::stringstream s; s << f.rdbuf(); return s.str(); };
 
     // Non-stock knobs: written to the save, restored on load over a stale stock campaign.
     GameRules custom = battleTechPreset();
-    custom.rangeScale = 130; custom.damageScale = 75; custom.heatGeneration = 0; custom.heatDissipation = 250;
+    custom.weaponRange[rangeSlot(0, 0)] = 70; custom.weaponRange[rangeSlot(1, 2)] = 300; custom.damageScale = 75; custom.heatGeneration = 0; custom.heatDissipation = 250;
     custom.bvWeapon = 120; custom.bvArmor = 80; custom.bvStructure = 90; custom.bvExcess = 20;
     LogisticsMissionInfo withKnobs;
     withKnobs.setRules(custom);
@@ -1082,7 +1082,8 @@ TEST_CASE("advanced: non-stock knobs ride the campaign save, a stock-knob save c
     CHECK(reloaded.load(in).has_value());
     in.close();
     std::remove(knobSave.c_str());
-    CHECK(reloaded.getRules().rangeScale == 130); CHECK(reloaded.getRules().damageScale == 75);
+    CHECK(reloaded.getRules().weaponRange[rangeSlot(0, 0)] == 70); CHECK(reloaded.getRules().weaponRange[rangeSlot(1, 2)] == 300);
+    CHECK(reloaded.getRules().damageScale == 75);
     CHECK(reloaded.getRules().heatGeneration == 0); CHECK(reloaded.getRules().heatDissipation == 250);
     CHECK(reloaded.getRules().bvWeapon == 120); CHECK(reloaded.getRules().bvArmor == 80);
     CHECK(reloaded.getRules().bvStructure == 90); CHECK(reloaded.getRules().bvExcess == 20);
@@ -1108,10 +1109,128 @@ TEST_CASE("advanced: non-stock knobs ride the campaign save, a stock-knob save c
     applyModRulesText(loadedRules, fileText(rsPath), changed, problems);
     std::remove(rsPath.c_str());
     CHECK(problems.empty());
-    CHECK(loadedRules.rangeScale == 130); CHECK(loadedRules.damageScale == 75); CHECK(loadedRules.bvExcess == 20);
+    CHECK(loadedRules.weaponRange[rangeSlot(0, 0)] == 70); CHECK(loadedRules.damageScale == 75); CHECK(loadedRules.bvExcess == 20);
     CHECK(loadedRules.heatDissipation == 250); CHECK(loadedRules.dropLimitMode == custom.dropLimitMode);
 
     // Networked games publish stock knobs whatever the campaign holds.
     CHECK(advancedIsStock(rulesToPublish(true, custom)));
-    CHECK(rulesToPublish(false, custom).rangeScale == 130);
+    CHECK(rulesToPublish(false, custom).weaponRange[rangeSlot(0, 0)] == 70);
+}
+
+// ---- Weapon ranges: per class Short / Medium / Long in meters (code/weapon_range_rules.h) ----
+namespace {
+const StockBands kStock{};   // 0-60, 30-120, 60-180 (gamesys.fit)
+}
+
+TEST_CASE("weapon ranges: stock rules give the stock window of every weapon, bit for bit") {
+    const RangeValues stockRanges{};
+    for (long id = 0; id < 300; ++id)
+        for (long band = 0; band < 3; ++band) {
+            const Window w = weaponWindow(stockRanges, id, band, kStock);
+            CHECK(w.lo == kStock.lo[band]); CHECK(w.hi == kStock.hi[band]);
+            CHECK(overriddenReach(stockRanges, id, band, kStock) == -1.0f);
+        }
+    CHECK(weaponWindow(stockRanges, 140, 3, kStock).hi == 0.0f);   // the mixed bands carry no window
+    CHECK(weaponWindow(stockRanges, 140, -1, kStock).hi == 0.0f);
+}
+
+TEST_CASE("weapon ranges: the class table covers the stock weapons and nothing else") {
+    CHECK(rangeClassOf(140) == 0); CHECK(rangeClassOf(156) == 0); CHECK(rangeClassOf(145) == 1); CHECK(rangeClassOf(154) == 1);
+    CHECK(rangeClassOf(120) == 2); CHECK(rangeClassOf(124) == 3); CHECK(rangeClassOf(125) == 4); CHECK(rangeClassOf(135) == 4);
+    CHECK(rangeClassOf(101) == 5); CHECK(rangeClassOf(104) == 6); CHECK(rangeClassOf(114) == 7); CHECK(rangeClassOf(160) == 8);
+    CHECK(rangeClassOf(161) == 8); CHECK(rangeClassOf(155) == 9);
+    CHECK(rangeClassOf(98) == 6); CHECK(rangeClassOf(105) == 7); CHECK(rangeClassOf(107) == 5); CHECK(rangeClassOf(121) == 2);   // rows the magic-ballistic-weapons mod restores
+    CHECK(rangeClassOf(133) == 3); CHECK(rangeClassOf(136) == 4); CHECK(rangeClassOf(126) == 8); CHECK(rangeClassOf(148) == 0);
+    for (long id : {0L, 1L, 106L, 115L, 127L, 162L, 255L, 256L, 1000L, -1L}) CHECK(rangeClassOf(id) == -1);   // anti-missile systems, undefined and out of table
+    int covered = 0;
+    for (long id = 0; id < 256; ++id) if (rangeClassOf(id) >= 0) ++covered;
+    CHECK(covered == 13 + 3 + 7 + 3 + 3 + 13 + 4 + 2 + 3 + 1);
+}
+
+TEST_CASE("weapon ranges: a class override changes only that class and scales the band minimum") {
+    RangeValues r{};
+    r[rangeSlot(0, 0)] = 90;   // Laser Short 60 -> 90
+    r[rangeSlot(0, 1)] = 150;  // Laser Medium 120 -> 150
+    const Window laserMed = weaponWindow(r, 140, 1, kStock);
+    CHECK(laserMed.hi == 150.0f);
+    CHECK(laserMed.lo == doctest::Approx(30.0f * 150.0f / 120.0f));
+    CHECK(weaponWindow(r, 156, 0, kStock).hi == 90.0f);
+    CHECK(weaponWindow(r, 156, 0, kStock).lo == 0.0f);
+    CHECK(weaponWindow(r, 141, 2, kStock).hi == 180.0f);      // Laser Long untouched: its slot is 0 -> stock reach (a class with any slot set keeps stock for the others)
+    CHECK(weaponWindow(r, 145, 1, kStock).hi == 120.0f);      // PPC is another class: stock
+    CHECK(weaponWindow(r, 999, 1, kStock).hi == 120.0f);      // a mod's weapon: stock
+    CHECK(overriddenReach(r, 140, 1, kStock) == 150.0f);
+    CHECK(overriddenReach(r, 145, 1, kStock) == -1.0f);
+}
+
+TEST_CASE("weapon ranges: Short < Medium < Long is enforced on read and on edit") {
+    RangeValues r{};
+    r[rangeSlot(3, 0)] = 200;  // SRM Short past the stock Medium (120) and Long (180)
+    const ClassReach reach = resolveClassReach(r, 3, kStock);
+    CHECK(reach.hi[0] == 200.0f); CHECK(reach.hi[1] == 205.0f); CHECK(reach.hi[2] == 210.0f);
+    CHECK(reach.hi[0] < reach.hi[1]); CHECK(reach.hi[1] < reach.hi[2]);
+    // The slider edit stops a step short of the neighbour and snaps to the step grid.
+    const float eff[3] = {60.0f, 120.0f, 180.0f};
+    CHECK(editedRangeValue(500, 0, eff, 60.0f) == 115);        // Short capped at Medium - 5
+    CHECK(editedRangeValue(1, 1, eff, 120.0f) == 65);          // Medium floored at Short + 5
+    CHECK(editedRangeValue(124, 1, eff, 120.0f) == 125);       // snaps to 5
+    CHECK(editedRangeValue(9999, 2, eff, 180.0f) == kRangeMax);
+    CHECK(editedRangeValue(5, 0, eff, 60.0f) == kRangeMin);
+    CHECK(editedRangeValue(60, 0, eff, 60.0f) == 0);           // equal to stock = stock (0): the row reads MC2 Default again
+    CHECK(editedRangeValue(180, 2, eff, 180.0f) == 0);
+}
+
+TEST_CASE("weapon ranges: save block, options.cfg and ruleset file round-trip custom values, stock writes nothing") {
+    Unpublished guard;
+    GameRules g; g.weaponRange[rangeSlot(0, 0)] = 70; g.weaponRange[rangeSlot(4, 2)] = 400; g.weaponRange[rangeSlot(9, 1)] = 40;
+    CHECK_FALSE(advancedIsStock(g));
+    // options.cfg: loading the text restores them.
+    std::string cfg;
+    for (const CfgEntry& e : cfgEntries(g)) cfg += std::string(1, e.type) + " " + e.key + " = " + e.text + "\n";
+    GameRules fromCfg; loadCfgText(fromCfg, cfg);
+    CHECK(fromCfg.weaponRange == g.weaponRange);
+    CHECK(cfg.find("GameRulesRangeLaserShort = 70") != std::string::npos);
+    CHECK(cfg.find("GameRulesRangePPCShort = 0") != std::string::npos);   // every slot is listed so a reset overwrites an older custom line
+    // A garbage or out-of-range cfg value keeps stock.
+    GameRules bad; loadCfgText(bad, "l GameRulesRangeLaserShort = abc\nl GameRulesRangePPCLong = 99999\nl GameRulesRangeLRMShort = 7\n");
+    CHECK(rangesAreStock(bad.weaponRange));
+    // Campaign save: written only when not stock, read back.
+    LogisticsMissionInfo info; info.setRules(g);
+    const std::string path = saveToFile(info, "game_rules_ranges_save");
+    std::ifstream f(path, std::ios::binary); std::stringstream s; s << f.rdbuf(); f.close();
+    CHECK(s.str().find("RangeLaserShort") != std::string::npos);
+    CHECK(s.str().find("RangePPCShort") == std::string::npos);   // untouched slots are not written
+    LogisticsMissionInfo back; back.setRules(GameRules{});
+    FitIniFile in; REQUIRE(in.open(path.c_str()) == NO_ERR);
+    CHECK(back.load(in).has_value()); in.close();
+    std::remove(path.c_str());
+    CHECK(back.getRules().weaponRange == g.weaponRange);
+    LogisticsMissionInfo plain; plain.setRules(GameRules{});
+    const std::string stockPath = saveToFile(plain, "game_rules_ranges_stock");
+    std::ifstream f2(stockPath, std::ios::binary); std::stringstream s2; s2 << f2.rdbuf(); f2.close();
+    std::remove(stockPath.c_str());
+    CHECK(s2.str().find("RangeLaser") == std::string::npos);
+    CHECK(s2.str().find("RangeFlamer") == std::string::npos);
+    // Ruleset file.
+    GameRules viaFile; std::vector<std::string> changed, problems;
+    applyModRulesText(viaFile, rulesetText(g), changed, problems);
+    CHECK(problems.empty());
+    CHECK(viaFile.weaponRange == g.weaponRange);
+    // Networked games play stock; solo plays the campaign's.
+    CHECK(rangesAreStock(rulesToPublish(true, g).weaponRange));
+    CHECK(rulesToPublish(false, g).weaponRange == g.weaponRange);
+    CHECK(rangeSummary(g) == "Laser 70/0/0 Streak 0/0/400 Flamer 0/40/0");
+    CHECK(rangeSummary(GameRules{}).empty());
+}
+
+TEST_CASE("weapon ranges: reset to stock clears every range and a stock key set is stock") {
+    GameRules g; g.weaponRange[rangeSlot(5, 1)] = 150; g.weaponRange[rangeSlot(6, 2)] = 500;
+    CHECK_FALSE(advancedIsStock(g));
+    resetAdvanced(g);
+    CHECK(advancedIsStock(g)); CHECK(g == GameRules{});
+    GameRules sane; sane.weaponRange[0] = 3; sane.weaponRange[1] = 700;
+    CHECK(sanitize(sane) == 2); CHECK(rangesAreStock(sane.weaponRange));
+    for (int s = 0; s < kRangeSlots; ++s) { const auto key = rangeSlotKey(s); CHECK(findRangeSlot(key) == s); CHECK(findRangeSlot("GameRules" + key) == std::nullopt); }
+    CHECK(findRangeSlot("rangelaserShort") == 0);   // keys are case-insensitive
+    CHECK(findRangeSlot("RangeScale") == std::nullopt);
 }

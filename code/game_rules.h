@@ -11,6 +11,7 @@
 
 #include <charconv>
 #include "../mclib/campaign_mods.h"
+#include "weapon_range_rules.h"
 #include <cstddef>
 #include <optional>
 #include <string>
@@ -48,7 +49,7 @@ struct GameRules {
     long combatMovement       = 1;
     // ADVANCED (the Advanced panel of the Game Rules dialog; kAdvancedRules below): numbers the simulation already reads, as percents of
     // stock. Every default is the stock value, so a game that never touches them plays, saves and hashes exactly as before.
-    long rangeScale           = 100;            // weapon reach: every range band and the optimal-range points
+    RangeValues weaponRange{};                      // per weapon class Short/Medium/Long maximum reach in meters (weapon_range_rules.h); 0 = the gamesys.fit value
     long damageScale          = 100;            // damage of every hit, on top of the difficulty setting
     long heatGeneration       = 100;            // heat a shot adds to a mech's alpha-strike heat
     long heatDissipation      = 100;            // how fast that heat bleeds off
@@ -134,10 +135,10 @@ inline constexpr Rule kRules[] = {
 
 // The Advanced panel's knobs. Same descriptor type as kRules, but they are not rows of the page and not options.cfg keys: they are saved with
 // the campaign ([GameRules] block, only when not stock) and travel in a ruleset file (rulesetText below, also valid as a mod's game_rules.cfg).
-// A percent of 100 is stock, except BvExcess (stock 50). Each effect is a hook the simulation already has: range bands (WeaponRanges),
+// A percent of 100 is stock, except BvExcess (stock 50). Weapon range is not a percent: it is per weapon class in meters (GameRules::weaponRange,
+// weapon_range_rules.h), saved and loaded below beside these. Each effect is a hook the simulation already has: range bands (WeaponRanges),
 // applyDifficultyWeapon, getWeaponHeat, heatState.tick, and the BV profile coefficients (data/defs/rules/battle_value.fit).
 inline constexpr Rule kAdvancedRules[] = {
-    detail::pctRule("RangeScale",      &GameRules::rangeScale,      25, 400),
     detail::pctRule("DamageScale",     &GameRules::damageScale,     10, 500),
     detail::pctRule("HeatGeneration",  &GameRules::heatGeneration,  0, 500),
     detail::pctRule("HeatDissipation", &GameRules::heatDissipation, 25, 500),
@@ -150,7 +151,6 @@ inline constexpr std::size_t kAdvancedCount = sizeof(kAdvancedRules) / sizeof(kA
 
 struct AdvancedInfo { std::string_view key, group, label, help; };
 inline constexpr AdvancedInfo kAdvancedInfo[kAdvancedCount] = {
-    {"RangeScale", "RANGE", "Weapon range", "How far every weapon reaches, as a percent of stock. Scales each range band and the optimal-range points."},
     {"DamageScale", "DAMAGE", "Damage per hit", "Damage of every hit, both sides, as a percent of stock (after the difficulty setting)."},
     {"HeatGeneration", "HEAT", "Heat generated", "Heat each shot adds to a mech's alpha-strike heat. 0% fires cold; 200% overheats twice as fast."},
     {"HeatDissipation", "HEAT", "Heat dissipation", "How fast stored heat bleeds off. 200% cools twice as fast; 50% half as fast."},
@@ -303,6 +303,42 @@ inline std::optional<Rule> findAny(std::string_view key) {
     return std::nullopt;
 }
 
+// The per-class range slots (weapon_range_rules.h) are keyed "Range<Class><Band>", e.g. "RangeLaserShort", in every file that carries rules
+// (ruleset, mod game_rules.cfg, options.cfg as "GameRulesRangeLaserShort", the save block).
+inline std::string rangeSlotKey(int slot) {
+    return "Range" + std::string(kRangeClassKeys[slot / kRangeBands]) + std::string(kRangeBandKeys[slot % kRangeBands]);
+}
+inline std::optional<int> findRangeSlot(std::string_view key) {
+    if (!detail::equalsNoCase(key.substr(0, 5), "Range")) return std::nullopt;
+    for (int s = 0; s < kRangeSlots; ++s)
+        if (detail::equalsNoCase(key, rangeSlotKey(s))) return s;
+    return std::nullopt;
+}
+// "Laser 70/0/0 PPC 0/0/300": the classes a player changed, meters per band (0 = stock), for the log. Empty at stock.
+inline std::string rangeSummary(const GameRules& g) {
+    std::string out;
+    for (int c = 0; c < kRangeClassCount; ++c) {
+        if (rangeClassIsStock(g.weaponRange, c)) continue;
+        if (!out.empty()) out += ' ';
+        out += std::string(kRangeClassKeys[c]);
+        for (int b = 0; b < kRangeBands; ++b) out += (b ? "/" : " ") + std::to_string(g.weaponRange[static_cast<std::size_t>(rangeSlot(c, b))]);
+    }
+    return out;
+}
+// 0 (stock) or a distance inside [kRangeMin, kRangeMax] in meters; anything else is refused and the slot stays as it was.
+inline Verdict setRangeSlot(GameRules& g, int slot, long v) {
+    if (!rangeValueValid(v)) return Verdict::OutOfRange;
+    g.weaponRange[static_cast<std::size_t>(slot)] = v;
+    return Verdict::Ok;
+}
+inline Verdict setRangeSlotFromText(GameRules& g, int slot, std::string_view text) {
+    text = detail::trim(text);
+    long v = 0;
+    const auto res = std::from_chars(text.data(), text.data() + text.size(), v);
+    if (text.empty() || res.ec != std::errc{} || res.ptr != text.data() + text.size()) return Verdict::Garbage;
+    return setRangeSlot(g, slot, v);
+}
+
 // A rejected value leaves the field untouched. Bool rules take 0/1, the others a value inside [lo, hi].
 inline Verdict setLong(GameRules& g, const Rule& r, long v) {
     if (v < r.lo || v > r.hi) return Verdict::OutOfRange;
@@ -317,13 +353,14 @@ inline long getLong(const GameRules& g, const Rule& r) { return r.kind == Kind::
 inline void resetAdvanced(GameRules& g) {
     const GameRules stock;
     for (const Rule& r : kAdvancedRules) setLong(g, r, getLong(stock, r));
+    g.weaponRange = stock.weaponRange;
 }
-// True while every Advanced knob is at its stock value: the simulation then runs exactly the unmodified code.
+// True while every Advanced knob and every weapon range is at its stock value: the simulation then runs exactly the unmodified code.
 inline bool advancedIsStock(const GameRules& g) {
     const GameRules stock;
     for (const Rule& r : kAdvancedRules)
         if (getLong(g, r) != getLong(stock, r)) return false;
-    return true;
+    return rangesAreStock(g.weaponRange);
 }
 
 // "Key=Value" text form: booleans TRUE/FALSE/1/0 in any case, numbers must parse in full.
@@ -357,6 +394,8 @@ inline int sanitize(GameRules& g) {
             ++reset;
         }
     }
+    for (long& v : g.weaponRange)
+        if (!rangeValueValid(v)) { v = 0; ++reset; }
     return reset;
 }
 
@@ -373,6 +412,9 @@ inline std::vector<CfgEntry> cfgEntries(const GameRules& g) {
         if (r.kind == Kind::Bool) out.push_back({key, g.*(r.b) ? "TRUE" : "FALSE", 'b'});
         else out.push_back({key, std::to_string(g.*(r.l)), 'l'});
     }
+    // The weapon ranges, in meters; 0 is stock. Every slot is listed so a reset to stock overwrites an older custom line.
+    for (int s = 0; s < kRangeSlots; ++s)
+        out.push_back({"GameRules" + rangeSlotKey(s), std::to_string(g.weaponRange[static_cast<std::size_t>(s)]), 'l'});
     out.push_back({"GameRulesMods", g.mods.empty() ? "\"\"" : "\"" + g.mods + "\"", 's'});   // no selection made: empty; "-" is the explicit empty one
     return out;
 }
@@ -380,6 +422,7 @@ inline std::vector<CfgEntry> cfgEntries(const GameRules& g) {
 inline void loadCfgText(GameRules& g, std::string_view text) {
     constexpr std::string_view prefix = "GameRules";
     bool seen[kRuleCount] = {};
+    bool seenRange[kRangeSlots] = {};
     while (!text.empty()) {
         const std::size_t nl = text.find('\n');
         std::string_view line = detail::trim(text.substr(0, nl));
@@ -396,6 +439,10 @@ inline void loadCfgText(GameRules& g, std::string_view text) {
             if (value.size() >= 2 && value.front() == '"' && value.back() == '"') value = value.substr(1, value.size() - 2);
             g.mods = value == "-" ? "-" : "";
             for (const auto& id : mc2::mods::split(value)) { if (!g.mods.empty()) g.mods += ','; g.mods += id; }
+            continue;
+        }
+        if (const auto slot = findRangeSlot(name.substr(prefix.size()))) {
+            if (!seenRange[*slot]) { seenRange[*slot] = true; setRangeSlotFromText(g, *slot, line.substr(eq + 1)); }
             continue;
         }
         const auto idx = find(name.substr(prefix.size()));
@@ -424,9 +471,16 @@ inline void applyModRulesText(GameRules& g, std::string_view text, std::vector<s
         if (sp != std::string_view::npos) name = name.substr(sp + 1);
         if (name.size() > prefix.size() && detail::equalsNoCase(name.substr(0, prefix.size()), prefix)) name.remove_prefix(prefix.size());
         const std::optional<Rule> rule = findAny(name);
-        if (!rule) { problems.push_back("'" + std::string(line) + "': unknown rule '" + std::string(name) + "'"); continue; }
+        const std::optional<int> slot = rule ? std::nullopt : findRangeSlot(name);
+        if (!rule && !slot) { problems.push_back("'" + std::string(line) + "': unknown rule '" + std::string(name) + "'"); continue; }
         std::string_view value = line.substr(eq + 1);
-        if (const std::size_t note = value.find("//"); note != std::string_view::npos) value = value.substr(0, note);   // "RangeScale = 120  // stock 100"
+        if (const std::size_t note = value.find("//"); note != std::string_view::npos) value = value.substr(0, note);   // "HeatDissipation = 120  // stock 100"
+        if (slot) {
+            const Verdict rv = setRangeSlotFromText(g, *slot, value);
+            if (rv != Verdict::Ok) { problems.push_back("'" + std::string(line) + "': value is " + (rv == Verdict::OutOfRange ? "out of range" : "not a number")); continue; }
+            changed.push_back(rangeSlotKey(*slot) + "=" + std::to_string(g.weaponRange[static_cast<std::size_t>(*slot)]));
+            continue;
+        }
         const Verdict v = setFromText(g, *rule, value);
         if (v != Verdict::Ok) { problems.push_back("'" + std::string(line) + "': value is " + (v == Verdict::OutOfRange ? "out of range" : "not a number")); continue; }
         changed.push_back(std::string(rule->key) + "=" + std::to_string(getLong(g, *rule)));
@@ -452,6 +506,9 @@ void writeFit(File& file, const GameRules& g, bool force = false) {
     const GameRules stock;
     for (const Rule& r : kAdvancedRules)
         if (getLong(g, r) != getLong(stock, r)) file.writeIdLong(r.key, g.*(r.l));
+    // Weapon ranges (meters), only the slots a player changed.
+    for (int s = 0; s < kRangeSlots; ++s)
+        if (g.weaponRange[static_cast<std::size_t>(s)] != 0) file.writeIdLong(rangeSlotKey(s).c_str(), g.weaponRange[static_cast<std::size_t>(s)]);
 }
 
 // Returns the rules found in `file` (defaults when the block or a key is missing). The file position is left inside the block when it exists.
@@ -476,6 +533,10 @@ GameRules readFit(File& file) {
     for (const Rule& r : kAdvancedRules) {   // absent in every save that never changed them: stock
         long v = 0;
         if (file.readIdLong(r.key, v) == 0) setLong(g, r, v);
+    }
+    for (int s = 0; s < kRangeSlots; ++s) {   // absent unless a player changed it: stock
+        long v = 0;
+        if (file.readIdLong(rangeSlotKey(s).c_str(), v) == 0) setRangeSlot(g, s, v);
     }
     return g;
 }
@@ -531,6 +592,10 @@ inline std::string rulesetText(const GameRules& g) {
         if (kAdvancedInfo[i].group != group) { group = kAdvancedInfo[i].group; out += "\n// Advanced: " + std::string(group) + "\n"; }
         line(kAdvancedRules[i]);
     }
+    out += "\n// Advanced: weapon ranges. Maximum reach in meters of each weapon class's Short / Medium / Long band; 0 = stock (the game data's\n"
+           "// value), otherwise " + std::to_string(kRangeMin) + ".." + std::to_string(kRangeMax) + " in steps of " + std::to_string(kRangeStep) + ", each band longer than the one before.\n";
+    for (int s = 0; s < kRangeSlots; ++s)
+        out += rangeSlotKey(s) + " = " + std::to_string(g.weaponRange[static_cast<std::size_t>(s)]) + "\n";
     return out;
 }
 

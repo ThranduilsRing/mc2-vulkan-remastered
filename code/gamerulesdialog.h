@@ -5,6 +5,7 @@
 // (a defs-only screen: it has no legacy FIT). An enum/bool row's value button cycles the rule (the AI rule is two rows: AI BEHAVIOUR, three
 // boxes, and AI DIFFICULTY, a TechBrain level drop-down; PurchaseVehicles lives on the MODS panel; AMMUNITION edits the UnlimitedAmmo preference);
 // a numeric row is a snapping slider (drag, click, left/right); LAUNCH / DEFAULTS / BATTLETECH PRESET / BACK.
+// The ADVANCED panel has two pages: the percent knobs, and WEAPON RANGES (per weapon class Short / Medium / Long reach in meters, code/weapon_range_rules.h).
 #include <memory>
 #include "logisticsdialog.h"
 #include "game_rules.h"
@@ -25,8 +26,8 @@ public:
 
 	const mc2::rules::GameRules& rules() const { return working; }
 	// The Advanced panel (range, damage, heat, Battle Value knobs; Save / Load ruleset). Opened by the ADVANCED button; callable for the screenshot harness.
-	void openAdvanced() { advancedOpen = true; advancedNotice.clear(); }
-	void openAdvancedSample();	// front-end screenshots: the panel with a few knobs away from stock
+	void openAdvanced() { advancedOpen = true; advancedNotice.clear(); advancedTabWanted = 0; stockLoaded = false; }
+	void openAdvancedSample();	// front-end screenshots: the Weapon ranges page with a few ranges and knobs away from stock
 	bool advancedIsOpen() const { return advancedOpen; }
 
 	GameRulesDialog();
@@ -70,7 +71,11 @@ private:
 	bool advancedOpen = false;		// the modal Advanced panel is up: it takes all input, the page behind is drawn but idle
 	std::string advancedNotice;		// result line of the last Save / Load ruleset
 	char rulesetName[48] = "custom";	// file name (without folder or extension) Save ruleset writes
+	int advancedTabWanted = -1;		// page to switch to on the next frame (0 = the percent knobs, 1 = the per-class weapon ranges); -1 = leave it
+	bool stockLoaded = false;		// stockBands holds the gamesys.fit [WeaponRanges] read when the panel opened
+	mc2::rules::StockBands stockBands;
 	void drawAdvanced();
+	void drawRanges( float em );
 
 	mc2::rules::GameRules working;
 	static std::unique_ptr<GameRulesDialog> s_instance;

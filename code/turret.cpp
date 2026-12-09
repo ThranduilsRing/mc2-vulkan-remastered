@@ -2202,9 +2202,8 @@ long Turret::calcFireRanges (void) {
 	numFunctionalWeapons = 0;
 	for (long weaponMasterId : (static_cast<TurretTypePtr>(getObjectType()))->weaponMasterId) {
 		if (weaponMasterId != -1) {
-			long range = MasterComponent::masterList[weaponMasterId].getWeaponRange();
-			float minWeaponRange = WeaponRanges[range][0];
-			float maxWeaponRange = WeaponRanges[range][1];
+			float minWeaponRange = 0.0f, maxWeaponRange = 0.0f;
+			weaponRangeWindow(weaponMasterId, minWeaponRange, maxWeaponRange);   // the band's window, or the Advanced rules' per-class reach
 			maxRange = std::max(maxRange, maxWeaponRange);
 			minRange = std::min(minRange, minWeaponRange);
 			numFunctionalWeapons++;
