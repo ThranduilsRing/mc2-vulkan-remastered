@@ -183,9 +183,12 @@ def test_bench_scrub_preserves_overlap_ab_gate(tmp_path, monkeypatch):
 
 def test_visual_capture_default_duration_is_about_15s_and_grows_only_for_big_sweeps():
     capture = bench.capture
-    assert capture.default_duration(1, 120, 30) == 15
-    assert capture.default_duration(6, 120, 30) == 25
-    assert capture.default_duration(1, 120, 30) <= 15 < capture.default_duration(12, 120, 30)
+    # 647cd78a4: the budget assumes a 5 fps floor by default (the box renders ~9 fps), so the 15 s floor and the growth with the
+    # sweep size are pinned at an explicit 15 fps; the default floor is checked separately.
+    assert capture.default_duration(1, 120, 30, min_fps=15) == 15
+    assert capture.default_duration(6, 120, 30, min_fps=15) == 25
+    assert capture.default_duration(1, 120, 30, min_fps=15) <= 15 < capture.default_duration(12, 120, 30, min_fps=15)
+    assert capture.default_duration(1, 120, 30, min_fps=5) == 35
 
 
 def test_run_smoke_falls_back_to_15s():
