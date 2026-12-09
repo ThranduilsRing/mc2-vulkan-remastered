@@ -140,6 +140,31 @@ extern "C" int mc2_vk_terrain_island_prepare(int w, int h) {
     return ensure_island_ready(w, h) ? 1 : 0;
 }
 
+// Builds the patch and skirt meshes the load feed's patches will draw (the same lookups as the record cache's resolve), so the first drawn frame
+// finds them cached; it cost 10 ms there. A patch set that differs at the first frame just builds its own on demand.
+static void warm_patch_meshes(TerrainIsland* s, const Mc2TerrainTier1Feed& feed) {
+    if (!feed.patches || feed.patchCount == 0) return;
+    const bool visualReady = s->visualHeightReady && feed.visualSide > 1;
+    const bool diagLive = feed.visualHeightCpu && feed.visualSide > 1 && s->visualHeightReady
+        && feed.waterShoreCellsCpu
+        && static_cast<uint64_t>(feed.visualHeightBytes) >= static_cast<uint64_t>(feed.visualSide) * feed.visualSide * sizeof(float);
+    if (diagLive && s->diagPatchVersion != feed.visualHeightVersion) {
+        if (!s->diagPatchCache.empty()) return;   // a rebake mid-load: leave the idle-wait rebuild to the draw path
+        s->diagPatchVersion = feed.visualHeightVersion;
+    }
+    for (uint32_t i = 0; i < feed.patchCount; ++i) {
+        const Mc2TerrainTier1Patch& pr = feed.patches[i];
+        const int32_t mode = resolveVisualMode(pr, visualReady);
+        const int32_t meshQX = mode == 1 ? pr.quadCountX * 4 : pr.quadCountX;
+        const int32_t meshQY = mode == 1 ? pr.quadCountY * 4 : pr.quadCountY;
+        const PatchMesh* pm = (mode == 1 && diagLive)
+            ? getOrBuildPatch(s, meshQX, meshQY, pr.lodStep, feed.visualHeightCpu, feed.visualSide, pr.blockOriginX, pr.blockOriginY)
+            : getOrBuildPatch(s, meshQX, meshQY, pr.lodStep);
+        if (!pm || pm->indexCount == 0) continue;
+        if (pr.skirtDepth > 0.0f && pr.skirtEdgeMask != 0u) (void)getOrBuildSkirtMesh(s, meshQX, meshQY, pr.lodStep);
+    }
+}
+
 extern "C" int mc2_vk_terrain_island_prewarm(int w, int h) {
     if (!ensure_island_ready(w, h)) return 0;
     Mc2TerrainTier1Feed feed{};
@@ -162,7 +187,11 @@ extern "C" int mc2_vk_terrain_island_prewarm(int w, int h) {
     // The light-grid compute pipeline otherwise compiles inside the first drawn frame.
     if (mc2::gate::get<"MC2_LIGHT_GRID">()) (void)s->lightLists.prewarm(mc2vk::getOrCreateEngineVulkanContext());
     // Likewise the RT terrain-sun bake pipeline and descriptor sets (created in the first frame the bake runs).
-    if (feed.shadowsEnabled) (void)mc2vk::rt::scene::prewarmTerrainSun();
+    if (feed.shadowsEnabled) {
+        (void)mc2vk::rt::scene::prewarmTerrainSun();
+        mc2vk::rt::scene::prewarmTerrainSunVisibility(feed, s->visualHeightReady);
+    }
+    warm_patch_meshes(s, feed);
     return 1;
 }
 
@@ -901,6 +930,7 @@ static int run_terrain(int w, int h, TerrainIsland* supplied = nullptr,
             [&](const Mc2TerrainTier1Patch& pr, TerrainDraw& d) {
                 // TERRAIN-HIRES-NEAR-1: mode 1 (LOD0) draws a 4x-density mesh whose local offsets are
                 // in bake (fine) units; uint16 indices cap it at 255x255 verts, else fall back to mode 2.
+                mc2_hitch2::Scope patchScope("terrain.patchMesh");
                 const int32_t mode = resolveVisualMode(pr, visualReady);
                 const int32_t meshQX = mode == 1 ? pr.quadCountX * 4 : pr.quadCountX;
                 const int32_t meshQY = mode == 1 ? pr.quadCountY * 4 : pr.quadCountY;

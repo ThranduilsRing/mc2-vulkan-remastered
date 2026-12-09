@@ -1197,6 +1197,64 @@ bool prewarmTerrainSun() {
     return true;
 }
 
+// The visibility buffer and chunk order for this height/sun pair; false once the bake is unavailable. Rebuilt only when the pair changes.
+static bool ensureSunVisibility(VulkanContext& ctx, TerrainSunBake& bake, const Mc2TerrainTier1Feed& feed,
+                                const std::array<uint64_t, 2>& heightVersions, const std::array<float, 4>& direction) {
+    const uint32_t side = (static_cast<uint32_t>(feed.mapSide) - 2) / kSunChunkQuads + 1;
+    const uint32_t count = side * side;
+    if (bake.visibility && bake.heightVersions == heightVersions && bake.sun == direction && bake.order.size() == count) return true;
+    // A buffer no dispatch has touched (the load prewarm's) is reset in place; its heights and sun only name what the next bake covers.
+    if (bake.visibility && bake.batch == 0 && bake.order.size() == count) {
+        bake.next = bake.firstGroup = 0;
+        bake.snapshot = {};
+        bake.casters.clear();
+        bake.ready.assign(count, 0);
+        bake.heightVersions = heightVersions;
+        bake.sun = direction;
+        return true;
+    }
+    mc2_hitch2::Scope hitchAlloc("sun.alloc");
+    const VkDevice dev = ctx.device();
+    if (bake.visibility) ctx.retire(std::move(bake.visibility));
+    bake.next = bake.firstGroup = bake.batch = 0;
+    bake.snapshot = {};
+    bake.casters.clear();
+    bake.ready.assign(count, 0);
+    bake.heightVersions = heightVersions;
+    bake.sun = direction;
+    VkPhysicalDeviceProperties props{};
+    vkGetPhysicalDeviceProperties(ctx.physicalDevice(), &props);
+    const VkDeviceSize bytes = (kSunHeaderWords + count * (1ull + kSunChunkSamples * kSunChunkSamples)) * sizeof(uint32_t);
+    if (bytes > props.limits.maxStorageBufferRange ||
+        !bake.visibility.createDeviceLocal(ctx.allocator(), dev, bytes, kStorage | VK_BUFFER_USAGE_TRANSFER_DST_BIT, "rt_scene.terrain_sun")) {
+        bake.unavailable = true;
+        return false;
+    }
+    bake.order.resize(count);
+    std::iota(bake.order.begin(), bake.order.end(), 0u);
+    const float chunkWorld = kSunChunkQuads * 128.0f;
+    const float cameraX = (feed.halfMap - feed.cameraPosMC2[0]) / chunkWorld;
+    const float cameraY = (feed.halfMap - feed.cameraPosMC2[2]) / chunkWorld;
+    auto distance2 = [&](uint32_t chunk) {
+        const float dx = static_cast<float>(chunk % side) + 0.5f - cameraX;
+        const float dy = static_cast<float>(chunk / side) + 0.5f - cameraY;
+        return dx * dx + dy * dy;
+    };
+    std::stable_sort(bake.order.begin(), bake.order.end(), [&](uint32_t a, uint32_t b) { return distance2(a) < distance2(b); });
+    bake.timestampNs = props.limits.timestampPeriod;
+    return true;
+}
+
+// Load-time: allocate the visibility buffer before the first gameplay frame needs it (8 ms there). The mover sun only exists once frames run, so
+// the buffer is left unkeyed (zero sun) and the first bake resets it in place.
+void prewarmTerrainSunVisibility(const Mc2TerrainTier1Feed& feed, bool fineHeights) {
+    VulkanContext* ctx = rayContext();
+    if (!ctx || feed.mapSide <= 1) return;
+    auto& bake = State::instance().sunBake;
+    if (bake.unavailable) return;
+    (void)ensureSunVisibility(*ctx, bake, feed, {feed.heightVersion, fineHeights ? feed.visualHeightVersion : 0}, {0.0f, 0.0f, 0.0f, 0.0f});
+}
+
 void bakeTerrainSun(const Mc2TerrainTier1Feed& feed, VkBuffer heights, VkBuffer fineHeights) {
     VulkanContext* ctx = rayContext();
     if (!ctx || !State::exists() || feed.mapSide <= 1 || !heights) return;
@@ -1217,44 +1275,18 @@ void bakeTerrainSun(const Mc2TerrainTier1Feed& feed, VkBuffer heights, VkBuffer 
     const std::array<float, 4> direction{sun[0], sun[1], sun[2], sun[3]};
     const uint32_t side = (static_cast<uint32_t>(feed.mapSide) - 2) / kSunChunkQuads + 1;
     const uint32_t count = side * side;
-    if (!bake.visibility || bake.heightVersions != heightVersions || bake.sun != direction || bake.order.size() != count) {
-        if (bake.visibility) ctx->retire(std::move(bake.visibility));
-        bake.next = bake.firstGroup = bake.batch = 0;
-        bake.snapshot = {};
-        bake.casters.clear();
-        bake.ready.assign(count, 0);
-        bake.heightVersions = heightVersions;
-        bake.sun = direction;
-        VkPhysicalDeviceProperties props{};
-        vkGetPhysicalDeviceProperties(ctx->physicalDevice(), &props);
-        const VkDeviceSize bytes = (kSunHeaderWords + count * (1ull + kSunChunkSamples * kSunChunkSamples)) * sizeof(uint32_t);
-        if (bytes > props.limits.maxStorageBufferRange ||
-            !bake.visibility.createDeviceLocal(ctx->allocator(), dev, bytes, kStorage | VK_BUFFER_USAGE_TRANSFER_DST_BIT, "rt_scene.terrain_sun")) {
-            bake.unavailable = true;
-            return;
-        }
-        bake.order.resize(count);
-        std::iota(bake.order.begin(), bake.order.end(), 0u);
-        const float chunkWorld = kSunChunkQuads * 128.0f;
-        const float cameraX = (feed.halfMap - feed.cameraPosMC2[0]) / chunkWorld;
-        const float cameraY = (feed.halfMap - feed.cameraPosMC2[2]) / chunkWorld;
-        auto distance2 = [&](uint32_t chunk) {
-            const float dx = static_cast<float>(chunk % side) + 0.5f - cameraX;
-            const float dy = static_cast<float>(chunk / side) + 0.5f - cameraY;
-            return dx * dx + dy * dy;
-        };
-        std::stable_sort(bake.order.begin(), bake.order.end(), [&](uint32_t a, uint32_t b) { return distance2(a) < distance2(b); });
-        bake.timestampNs = props.limits.timestampPeriod;
-    }
+    if (!ensureSunVisibility(*ctx, bake, feed, heightVersions, direction)) return;
     const bool first = bake.batch == 0;
     const bool sceneChanged = bake.snapshot != bake.published;
     if (!sceneChanged && !bake.firstGroup &&
         std::all_of(bake.ready.begin(), bake.ready.end(), [](uint8_t ready) { return ready != 0; })) return;
+    mc2_hitch2::Scope hitchSlot("sun.slotCutouts");
     if (!ensureSunBakeSlot(*ctx, bake, slot)) {
         bake.unavailable = true;
         return;
     }
     if (!writeSunCutouts(slot.set)) return;
+    hitchSlot.end();
     slot.set.writeTlas(dev, 0, s.tlas.get());
     slot.set.writeBuffer(dev, 13, bake.visibility.get());
     slot.set.writeBuffer(dev, 14, heights);

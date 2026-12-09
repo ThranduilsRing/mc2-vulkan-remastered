@@ -322,14 +322,14 @@ static int run_water(
     // (VK-WATER-FENCE-DEFER-1 — the old "previous frame's fence was waited
     // inline" guarantee is gone under the deferred retire).
     bool hdriOk;
-    { ZoneScopedN("VKIsl.Water.EnsureHdri"); hdriOk = ensure_hdri(s, hdriGeneration); }
+    { ZoneScopedN("VKIsl.Water.EnsureHdri"); mc2_hitch2::Scope hs("water.ensureHdri"); hdriOk = ensure_hdri(s, hdriGeneration); }
     if (!hdriOk) {
         setFallback("hdri_binding_setup_failed"); s->disabled = true; return 0;
     }
 
     // VK-PARITY-WATER-SHORE-1: shore height/mask copy-once import (binding 3/4).
     bool shoreOk;
-    { ZoneScopedN("VKIsl.Water.EnsureShore"); shoreOk = ensure_shore(s); }
+    { ZoneScopedN("VKIsl.Water.EnsureShore"); mc2_hitch2::Scope hs("water.ensureShore"); shoreOk = ensure_shore(s); }
     if (!shoreOk) {
         setFallback("shore_binding_setup_failed"); s->disabled = true; return 0;
     }
@@ -358,7 +358,7 @@ static int run_water(
     const clk::time_point tFence0 = clk::now();
     // GPU-FRONTIER-1: engine frame slot + this island's own previous submit (see the sky island); no shared scene-color fence ring.
     const uint32_t par = slotCtx.frameContext().slot;
-    { ZoneScopedN("VKIsl.Water.FenceWait"); mc2::battlebench::WaitScope gpuWait1(mc2::battlebench::WaitGpuMainNs);   // VK-ISLAND-TRACY-1: deferred retire of the slot
+    { ZoneScopedN("VKIsl.Water.FenceWait"); mc2_hitch2::Scope hs("water.fenceWait"); mc2::battlebench::WaitScope gpuWait1(mc2::battlebench::WaitGpuMainNs);   // VK-ISLAND-TRACY-1: deferred retire of the slot
       if (!vk_island_util::waitStrike(s->waitStrikes, s->disabled, slotCtx.wait(s->submitted[par], 5000000000ull, "water submission slot"), "VK_WATER")) { setFallback("submission_slot_timeout"); vlog("LOUD: submission slot wait timed out (5 s); skipping this frame, will retry next frame."); return 0; } }
     us_fence_wait = usSince(tFence0);
     // Read only after this slot's previous water submission has retired. Queries
@@ -434,6 +434,7 @@ static int run_water(
     ZoneScopedN("VKIsl.Water.Feed");   // VK-ISLAND-TRACY-1: recipe/thin/UBO staging (steps 1-3)
     // ---- 1) Upload recipe SSBO once (mission-static), into device-local memory (the cull compute reads it every frame). ----
     if (!s->recipeUploaded) {
+        mc2_hitch2::Scope hs("water.recipes");
         if (!upload_recipes_device(s, recipes, recipeCount)) { s->disabled = true; return 0; }
         s->recipeUploaded = true;
         g_health.recipeCount = recipeCount;
@@ -461,9 +462,12 @@ static int run_water(
                       ? reinterpret_cast<VkImageView>(mc2_vk_shadow_island_get_bake_mask_view()) : VK_NULL_HANDLE;
     // The shore rebake rewrites every descriptor, so it runs after the mask refresh.
     bool shoreSurfOk;
-    { ZoneScopedN("VKIsl.Water.ShoreSurface"); shoreSurfOk = ensure_shore_surface(s); }
+    { ZoneScopedN("VKIsl.Water.ShoreSurface"); mc2_hitch2::Scope hs("water.shoreSurface"); shoreSurfOk = ensure_shore_surface(s); }
     if (!shoreSurfOk) { setFallback("shore_surface_bake_failed"); s->disabled = true; return 0; }
-    if (!prepare_shore_fft(s,par,uboSpan.buffer)) {
+    mc2_hitch2::Scope fftScope("water.shoreFft");
+    const bool fftOk = prepare_shore_fft(s,par,uboSpan.buffer);
+    fftScope.end();
+    if (!fftOk) {
         setFallback("shore_fft_prepare_failed"); s->disabled=true; return 0;
     }
 

@@ -527,6 +527,7 @@ static void draw_screen( void )
 		mc2resFrameAudit(viewport_w, viewport_h);
 
     if (pp) {
+        mc2_hitch2::Scope hitchBegin("draw.ppBeginScene");
         pp->resize(viewport_w, viewport_h);
         pp->beginScene();
     }
@@ -546,8 +547,11 @@ static void draw_screen( void )
             mc2_vk_terrain_set_native_prefix_clear_color(0.0f, 0.0f, 0.0f, 1.0f);
         // No terrain last frame (menu, loading, mech bay): nothing will clear the shared scene before the first island draws, so clear it now. A frame
         // with terrain is cleared by the terrain pass, or by the terrain flush's own guarantee.
-        if (!blueGrey) (void)mc2_vk_scene_clear(ppClear ? ppClear->getWidth() : viewport_w,
+        if (!blueGrey) {
+            mc2_hitch2::Scope hitchClear("draw.sceneClear");
+            (void)mc2_vk_scene_clear(ppClear ? ppClear->getWidth() : viewport_w,
                                               ppClear ? ppClear->getHeight() : viewport_h);
+        }
     }
 
     // Skybox disabled — terrain fog provides atmosphere, bright sky looked jarring
@@ -570,11 +574,11 @@ static void draw_screen( void )
             rfd.host = RenderHostKind::Game;
             RenderFrameDriver_RenderWorld(rfd);
         } else {
-            { ZoneScopedN("Camera.UpdateRenderers gos_RendererBeginFrame"); gos_RendererBeginFrame(); }
+            { ZoneScopedN("Camera.UpdateRenderers gos_RendererBeginFrame"); mc2_hitch2::Scope hitchBeginFrame("draw.rendererBeginFrame"); gos_RendererBeginFrame(); }
             { mc2_hitch2::Scope hitchRenderers("draw.updateRenderers"); Environment.UpdateRenderers(); }
             { ZoneScopedN("Camera.UpdateRenderers gos_RendererEndFrame"); mc2_hitch2::Scope hitchEnd("draw.rendererEndFrame"); gos_RendererEndFrame(); }
         }
-        RenderWorld::frameBannerTick();  // M1 Task 14 (m2 fix: post-EndFrame)
+        { mc2_hitch2::Scope hitchBanner("draw.banner"); RenderWorld::frameBannerTick(); }  // M1 Task 14 (m2 fix: post-EndFrame)
     }
 
 
@@ -596,6 +600,7 @@ static void draw_screen( void )
     // default framebuffer holds scene+post-process, but BEFORE projectz_overlay
     // and HUD replay so neither leaks into the captured TGA. Default-off
     // (early-return when MC2_VISUAL_DIFF_CAPTURE is unset).
+    mc2_hitch2::Scope hitchDiag("draw.diagTicks");
     VisualDiff::onFrameTick();
 
     // Tier 5: in-process RenderDoc capture trigger. Default-off; activates
@@ -608,6 +613,7 @@ static void draw_screen( void )
     // AFTER post-process composite and BEFORE HUD replay so it sits over the
     // scene but below the HUD. No-op when overlay is off (default).
     projectz_overlay_render(Environment.drawableWidth, Environment.drawableHeight);
+    hitchDiag.end();
 
     // Replay buffered HUD draws to FB 0 (after post-process)
     { mc2_hitch2::Scope hitchHud("draw.hudFlush"); gos_RendererFlushHUDBatch(); }
@@ -1178,7 +1184,7 @@ int gameos_main(int argc, char** argv)
         // Only the recorded native commands are independent of mutable simulation state.
         mc2::overlap::beginFrameDraw();
         // Submit while the next tick runs; recording and holder release above stay quiescent.
-        if (mc2vk::engineVulkanContextValid()) mc2vk::getOrCreateEngineVulkanContext().kick();
+        if (mc2vk::engineVulkanContextValid()) { mc2_hitch2::Scope hitchKick("draw.kick"); mc2vk::getOrCreateEngineVulkanContext().kick(); }
 
         // Wait before probes and frame counters touch live state;
         // the battle CPU timer includes any uncovered tick time rather than hiding it behind the frame cap.
@@ -1267,12 +1273,13 @@ int gameos_main(int argc, char** argv)
 
         FrameMark;
 #ifdef MC2_VULKAN
-        mc2vk::reportDescWrites();
+        { mc2_hitch2::Scope hitchDesc("tail.reportDescWrites"); mc2vk::reportDescWrites(); }
 #endif
-        mc2::gpumem::tick(static_cast<unsigned long>(g_mc2FrameCounter.load(std::memory_order_relaxed)));   // VRAM.Process.MB plot beside the frame marks
+        { mc2_hitch2::Scope hitchMem("tail.gpumemTick"); mc2::gpumem::tick(static_cast<unsigned long>(g_mc2FrameCounter.load(std::memory_order_relaxed))); }   // VRAM.Process.MB plot beside the frame marks
 
         {
             ZoneScopedN("Frame.ExitCheck");
+            mc2_hitch2::Scope hitchExit("tail.exitCheck");
             g_exit |= gosExitGameOS();
         }
 
