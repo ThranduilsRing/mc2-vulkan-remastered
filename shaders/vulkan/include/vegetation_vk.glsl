@@ -10,11 +10,11 @@ void mc2RockVertex(vec3 i_worldPos, float i_yaw, float i_scale, float i_seed, ui
     bool apex = (k & 1u) == 1u;
     uint ring = vi >= 8u ? (3u + k / 2u) % 6u : k / 2u;
     uint type = i_atlasFrame & 3u;
-    float a = (float(ring) + (rockHash(i_seed, float(ring)) - 0.5) * 0.7) * 1.0471976;
-    float r = i_scale * (0.72 + 0.56 * rockHash(i_seed, float(ring) + 11.0));
+    float a = (float(ring) + (rockHash(i_seed, float(ring)) - 0.5) * 1.1) * 1.0471976;
+    float r = i_scale * (0.55 + 0.9 * rockHash(i_seed, float(ring) + 11.0));
     float stretch = type == 1u ? 1.55 : (type == 2u ? 1.25 : 1.0);
     float squash = type == 2u ? 0.55 : (type == 3u ? 1.25 : 0.85);
-    vec2 local = apex ? (vec2(rockHash(i_seed, 21.0), rockHash(i_seed, 22.0)) - 0.5) * 0.5 * i_scale
+    vec2 local = apex ? (vec2(rockHash(i_seed, 21.0), rockHash(i_seed, 22.0)) - 0.5) * 0.9 * i_scale
                       : vec2(cos(a) * stretch, sin(a)) * r;
     float cy = cos(i_yaw), sy = sin(i_yaw);
     float z = apex ? squash * i_scale * (0.8 + 0.4 * rockHash(i_seed, 23.0)) : -0.3 * i_scale;   // the base ring sinks into the ground
