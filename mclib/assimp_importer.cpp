@@ -1984,17 +1984,23 @@ bool sampleActorClip(const ImportedAnimEntry& e, ActorAnimState& s, float dt,
         if (motion.gestureId == mc2clip::kGestureWalk || motion.gestureId == mc2clip::kGestureRun) {
             const auto holds = [&](std::string_view clip) {
                 const auto h = e.clipHold.find(std::string(clip));
-                return h != e.clipHold.end() && h->second >= mc2clip::kHoldClipLimit;
+                if (h == e.clipHold.end()) return false;
+                const auto& [holdName, fraction] = *h;
+                return fraction >= mc2clip::kHoldClipLimit;
             };
             if (holds(want.clip)) {
                 const char* pick = nullptr;
                 float best = 1e30f;
                 for (const char* clip : {"atlas_moveCoreWalkFwd", "atlas_moveCoreRunFwd", "atlas_moveCoreSprintFwd"}) {
                     const auto found = e.distanceCurves.find(clip);
-                    if (found == e.distanceCurves.end() || !found->second.valid() || holds(clip) || motion.gestureSpeed <= 1e-3f) continue;
-                    const float authored = found->second.distance.back() / found->second.duration * e.scale;
+                    if (found == e.distanceCurves.end() || holds(clip) || motion.gestureSpeed <= 1e-3f) continue;
+                    const auto& [foundName, foundCurve] = *found;
+                    if (!foundCurve.valid()) continue;
+                    const float authored = foundCurve.distance.back() / foundCurve.duration * e.scale;
                     const float off = authored > 1e-3f ? std::fabs(std::log(motion.gestureSpeed / authored)) : 1e30f;
-                    if (off < best) { best = off; pick = clip; }
+                    const bool better = off < best;
+                    best = std::min(best, off);
+                    if (better) pick = clip;
                 }
                 if (pick) want.clip = pick;
             }
@@ -2073,19 +2079,21 @@ bool sampleActorClip(const ImportedAnimEntry& e, ActorAnimState& s, float dt,
             const auto plant = e.plants.find(s.activeClip);
             const bool forward = s.activeClip == "atlas_moveCoreWalkFwd" || s.activeClip == "atlas_moveCoreRunFwd" ||
                                  s.activeClip == "atlas_moveCoreSprintFwd";
-            if (forward && curve != e.distanceCurves.end() && plant != e.plants.end() && curve->second.valid() && e.scale > 0 &&
-                (motion.gestureId == mc2clip::kGestureWalk || motion.gestureId == mc2clip::kGestureRun))
-                s.strideGain = mc2clip::strideGain(motion.gestureSpeed, curve->second.distance.back() * e.scale,
-                                                    plant->second.maxGain);
-            if (forward && curve != e.distanceCurves.end() && curve->second.valid() && e.scale > 0 && speed > 1.0f) {
+            if (forward && curve != e.distanceCurves.end() && e.scale > 0) {
+                const auto& [curveName, curveData] = *curve;
+                const float cycleWorld = curveData.distance.empty() ? 0.0f : curveData.distance.back() * e.scale;
+                float maxGain = 1.0f;
+                if (plant != e.plants.end()) {
+                    const auto& [plantName, plantTrack] = *plant;
+                    maxGain = plantTrack.maxGain;
+                }
+                if (plant != e.plants.end() && curveData.valid() &&
+                    (motion.gestureId == mc2clip::kGestureWalk || motion.gestureId == mc2clip::kGestureRun))
+                    s.strideGain = mc2clip::strideGain(motion.gestureSpeed, cycleWorld, maxGain);
                 static unsigned gainLogTick = 0;
-                const float cycleWorld = curve->second.distance.back() * e.scale;
-                if ((++gainLogTick % 60u) == 0 && mc2_diag::tagRequested("MECH_STRIDE"))
-                    mc2::fmt::print_err("[MECH_GAIN] chassis={} clip={} speed={:.1f} cycle_world={:.1f} gain={:.2f} max_gain={:.2f} hold={:.2f} cadence_hz={:.2f}\n",
-                        e.sourcePath, s.activeClip, speed, cycleWorld, s.strideGain,
-                        plant != e.plants.end() ? plant->second.maxGain : 0.0f,
-                        e.clipHold.contains(s.activeClip) ? e.clipHold.at(s.activeClip) : 0.0f,
-                        cycleWorld > 0 ? speed / (s.strideGain * cycleWorld) : 0.0f);
+                if (speed > 1.0f && cycleWorld > 0 && (++gainLogTick % 60u) == 0 && mc2_diag::tagRequested("MECH_STRIDE"))
+                    mc2::fmt::print_err("[MECH_GAIN] chassis={} clip={} speed={:.1f} cycle_world={:.1f} gain={:.2f} max_gain={:.2f} cadence_hz={:.2f}\n",
+                        e.sourcePath, s.activeClip, speed, cycleWorld, s.strideGain, maxGain, speed / (s.strideGain * cycleWorld));
             }
             matchDistance(s.activeClip, s.clipTimeSec, s.playRate, s.strideGain);
             if (curve != e.distanceCurves.end() && e.scale > 0) s.travelStep = speed * dt / s.strideGain;
