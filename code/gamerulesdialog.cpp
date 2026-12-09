@@ -714,16 +714,32 @@ std::string cleanName( std::string_view raw )
 }
 }  // namespace
 
+void GameRulesDialog::openAdvancedSample()
+{
+	openAdvanced();
+	std::vector<std::string> changed, problems;
+	mc2::rules::applyModRulesText( working, "RangeScale = 130\nDamageScale = 150\nHeatGeneration = 60\nHeatDissipation = 200\nBvExcess = 80\n", changed, problems );
+}
+
 void GameRulesDialog::drawAdvanced()
 {
 	if ( !advancedOpen || !ImGui::GetCurrentContext() ) return;
 	namespace rules = mc2::rules;
 	const auto* viewport = ImGui::GetMainViewport();
-	const float scale = viewport->WorkSize.y / 1080.0f;
+	// Everything is sized in font heights, because the UI already scales its font with the display: a second window font scale made the panel
+	// twice as tall as the screen at 4096x2160.
+	const float em = ImGui::GetFontSize();
+	float labelW = 0.0f;
+	for ( std::size_t i = 0; i < rules::kAdvancedCount; ++i ) labelW = std::max( labelW, ImGui::CalcTextSize( std::string( rules::kAdvancedInfo[i].label ).c_str() ).x );
+	labelW += em;
+	const float sliderW = 30.0f * em;
+	const float panelW = std::min( labelW + sliderW + 14.0f * em, viewport->WorkSize.x * 0.95f );
+	// A dimmed screen behind the panel, so the page's own text does not read through it.
+	ImGui::GetBackgroundDrawList()->AddRectFilled( viewport->WorkPos, ImVec2( viewport->WorkPos.x + viewport->WorkSize.x, viewport->WorkPos.y + viewport->WorkSize.y ), IM_COL32( 0, 0, 0, 215 ) );
 	ImGui::SetNextWindowPos( ImVec2( viewport->WorkPos.x + viewport->WorkSize.x * 0.5f, viewport->WorkPos.y + viewport->WorkSize.y * 0.5f ), ImGuiCond_Always, ImVec2( 0.5f, 0.5f ) );
-	ImGui::SetNextWindowSize( ImVec2( 1040 * scale, 860 * scale ) );
-	ImGui::Begin( "ADVANCED RULES##gamerules_advanced", nullptr, ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove );
-	ImGui::SetWindowFontScale( scale );
+	ImGui::SetNextWindowSizeConstraints( ImVec2( panelW, 0.0f ), ImVec2( panelW, viewport->WorkSize.y * 0.96f ) );
+	ImGui::SetNextWindowBgAlpha( 1.0f );
+	ImGui::Begin( "ADVANCED RULES##gamerules_advanced", nullptr, ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_AlwaysAutoResize );
 	ImGui::TextWrapped( "Numbers the simulation already reads, as a percent of stock. Single player and campaigns only: multiplayer always plays stock." );
 	ImGui::Separator();
 	const rules::GameRules stock;
@@ -743,9 +759,15 @@ void GameRulesDialog::drawAdvanced()
 		ImGui::PushID( static_cast<int>( i ) );
 		ImGui::AlignTextToFramePadding();
 		ImGui::Text( "%s", std::string( info.label ).c_str() );
-		ImGui::SameLine( 300 * scale );
-		ImGui::SetNextItemWidth( 440 * scale );
+		ImGui::SameLine( labelW );
+		ImGui::SetNextItemWidth( sliderW );
 		if ( ImGui::SliderInt( "##v", &v, static_cast<int>( r.lo ), static_cast<int>( r.hi ), "%d%%" ) ) rules::setLong( working, r, v );
+		{	// A tick at the stock value: the ranges differ per knob, so equal handle positions would mean different things.
+			const ImVec2 lo = ImGui::GetItemRectMin(), hi = ImGui::GetItemRectMax();
+			const float t = ( static_cast<float>( s ) - static_cast<float>( r.lo ) ) / static_cast<float>( r.hi - r.lo );
+			const float x = lo.x + 2.0f + t * ( hi.x - lo.x - 4.0f );
+			ImGui::GetWindowDrawList()->AddLine( ImVec2( x, lo.y + 1.0f ), ImVec2( x, hi.y - 1.0f ), IM_COL32( 255, 255, 255, 200 ), 2.0f );
+		}
 		ImGui::SameLine();
 		ImGui::TextDisabled( "stock %ld%%", s );
 		if ( v != s ) { ImGui::SameLine(); ImGui::TextColored( ImVec4( 0.78f, 0.40f, 0.0f, 1.0f ), "changed" ); }
@@ -757,7 +779,7 @@ void GameRulesDialog::drawAdvanced()
 	ImGui::Separator();
 	if ( ImGui::Button( "Reset to stock" ) ) { rules::resetAdvanced( working ); advancedNotice = "Advanced rules reset to stock."; }
 	ImGui::SameLine();
-	ImGui::SetNextItemWidth( 260 * scale );
+	ImGui::SetNextItemWidth( 14.0f * em );
 	ImGui::InputText( "##name", rulesetName, sizeof( rulesetName ) );
 	ImGui::SameLine();
 	if ( ImGui::Button( "Save ruleset..." ) )

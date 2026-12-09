@@ -26,6 +26,7 @@ public:
 	const mc2::rules::GameRules& rules() const { return working; }
 	// The Advanced panel (range, damage, heat, Battle Value knobs; Save / Load ruleset). Opened by the ADVANCED button; callable for the screenshot harness.
 	void openAdvanced() { advancedOpen = true; advancedNotice.clear(); }
+	void openAdvancedSample();	// front-end screenshots: the panel with a few knobs away from stock
 	bool advancedIsOpen() const { return advancedOpen; }
 
 	GameRulesDialog();
