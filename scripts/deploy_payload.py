@@ -536,6 +536,13 @@ GAME_DATA_PAYLOAD = [
     "data/vegetation/schemas/snow.json",
     "data/vegetation/schemas/desert.json",
     "data/vegetation/schemas/swamp.json",
+    "data/vegetation/presets/pebbles.json",
+    "data/vegetation/presets/tufts-pebbles.json",
+    "data/vegetation/presets/knee-field.json",
+    "data/vegetation/presets/clumps-bare.json",
+    "data/vegetation/presets/boulders-slopes.json",
+    "data/vegetation/presets/savanna-dry.json",
+    "data/vegetation/presets/meadow-mixed.json",
 
 
 ]

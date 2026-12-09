@@ -11,6 +11,7 @@
 #include "mc2_diag_verbose.h"  // QUIET-DEFAULT-BUILD-1
 #include "utils/mc2log.h"       // LOGGING-FACADE-P2: MC2_EVENT for the structured [TAG vN] lines
 #include "Gates/gate.h"          // typed gate registry: gate::get<"MC2_X">()
+#include "Gates/render_options.h"
 
 #include "gos_profiler.h"  // ZoneScopedN, TracyGpuZone
 
@@ -159,20 +160,10 @@ static void BuildLightGrid(uint32_t numLights) {
     const auto radius = [](const gos_terrain_lighting::GpuTerrainLight& l) {
         return l.farDistance * (l._pad1 > 0.5f && moverScale < 0.999f ? std::max(moverScale, 0.05f) : 1.0f);
     };
-    float minX =  3.0e38f, minY =  3.0e38f;
-    float maxX = -3.0e38f, maxY = -3.0e38f;
-    uint32_t live = 0;
-    for (uint32_t i = 0; i < numLights; ++i) {
-        const gos_terrain_lighting::GpuTerrainLight& L = s_lightBuf[i];
-        if (L.lightType == 0u) continue;      // shader skips these too
-        const float r = radius(L);
-        if (!(r > 0.0f)) continue;            // NaN-safe: excludes r<=0 and NaN
-        ++live;
-        minX = std::min(minX, L.position[0] - r);
-        minY = std::min(minY, L.position[1] - r);
-        maxX = std::max(maxX, L.position[0] + r);
-        maxY = std::max(maxY, L.position[1] + r);
-    }
+    const auto bounds = gos_terrain_lighting::ComputeGridBounds(
+        std::span<const gos_terrain_lighting::GpuTerrainLight>(s_lightBuf.data(), numLights), radius);
+    const float minX = bounds.minX, minY = bounds.minY, maxX = bounds.maxX, maxY = bounds.maxY;
+    const uint32_t live = bounds.live;
     if (live < kLightGridMinLights) return;
     const float spanX = maxX - minX, spanY = maxY - minY;
     if (!(spanX > 0.0f) || !(spanY > 0.0f)) return;   // degenerate -> linear
@@ -212,7 +203,7 @@ static void BuildLightGrid(uint32_t numLights) {
     uint32_t total = 0;
     for (uint32_t i = 0; i < numLights; ++i) {
         const gos_terrain_lighting::GpuTerrainLight& L = s_lightBuf[i];
-        if (L.lightType == 0u || !(L.farDistance > 0.0f)) continue;
+        if (L.lightType == 0u || !(L.farDistance > 0.0f) || gos_terrain_lighting::GridLightParked(L)) continue;
         int x0, y0, x1, y1; cellRange(L, x0, y0, x1, y1);
         for (int y = y0; y <= y1; ++y)
             for (int x = x0; x <= x1; ++x) {
@@ -236,7 +227,7 @@ static void BuildLightGrid(uint32_t numLights) {
     std::fill(s_gridCounts.begin(), s_gridCounts.end(), 0u);
     for (uint32_t i = 0; i < numLights; ++i) {
         const gos_terrain_lighting::GpuTerrainLight& L = s_lightBuf[i];
-        if (L.lightType == 0u || !(L.farDistance > 0.0f)) continue;
+        if (L.lightType == 0u || !(L.farDistance > 0.0f) || gos_terrain_lighting::GridLightParked(L)) continue;
         int x0, y0, x1, y1; cellRange(L, x0, y0, x1, y1);
         for (int y = y0; y <= y1; ++y)
             for (int x = x0; x <= x1; ++x) {
@@ -856,17 +847,31 @@ void PackAndDispatch() {
 void mc2::beam_lights::appendFrameLights() {
     if (!eye || !s_vkSnapValid) return;
     Pool beams;
-    const auto visible = [](const float p[3]) {
-        glm::vec3 point(p[0], p[1], p[2]);
-        Stuff::Vector4D screen;
-        eye->projectForScreenXY(point, screen);
-        const auto res = eye->getScreenRes();
-        constexpr float margin = 160.0f;
-        return screen.w > 0 && screen.x >= -margin && screen.y >= -margin &&
-            screen.x <= res.x + margin && screen.y <= res.y + margin;
+    // BeamLighting on: every beam the extract marked Visible lights the scene (a beam's glow reaches ground its muzzle is not
+    // over). No screen test (the legacy projectForScreenXY maps through the camera's own 800x600 screenResolution and rejected
+    // nearly every sample); samples are culled by plain XY distance from the eye so far-away fights do not spend pool slots.
+    // On, day included: dense sampling, so the ground light is one continuous glow instead of a patch per sample (owner 12-08).
+    // BeamLighting off: the earlier look exactly (legacy screen test, 32 lights, 10 samples per beam, night gain 2 at night, 1 by day).
+    const bool beamLighting = mc2::options::current().beamLighting;
+    const auto eyePos = eye->getPosition();
+    constexpr float kBeamLightReach = 1800.0f;
+    const auto visible = [&](const float* p) {
+        if (!beamLighting) {
+            glm::vec3 point(p[0], p[1], p[2]);
+            Stuff::Vector4D screen;
+            eye->projectForScreenXY(point, screen);
+            const auto res = eye->getScreenRes();
+            constexpr float margin = 160.0f;
+            return screen.w > 0 && screen.x >= -margin && screen.y >= -margin &&
+                screen.x <= res.x + margin && screen.y <= res.y + margin;
+        }
+        const float dx = p[0] - eyePos.x, dy = p[1] - eyePos.y;
+        return dx * dx + dy * dy <= kBeamLightReach * kBeamLightReach;
     };
+    if (!beamLighting) { beams.budget = kLegacyBudget; beams.maxSamples = kLegacyMaxSamples; }
     // Night-only look gain (tuning key beamNightLightScale). Day keeps 1.
-    const float nightGain = !eye->isNight ? 1.0f : visualTuning_environment().legacyTuning.at("beamNightLightScale");
+    const float nightGain = !eye->isNight ? 1.0f
+        : (beamLighting ? visualTuning_environment().legacyTuning.at("beamNightLightScale") : kLegacyGain);
     const float nightRadius = 1.0f;
     for (const auto& fx : mc2::render_view::list().fx) {
         if (fx.kind != mc2::render_view::FxPacket::Kind::Bolt ||

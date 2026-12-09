@@ -1,0 +1,8 @@
+{
+  "name": "savanna-dry",
+  "plain": "Dry, sun-bleached straw-coloured grass, fairly tall and thin, blowing hard in the wind, a few rocks.",
+  "clumps": {"keep": 0.4, "woody_keep": 0.1},
+  "field": {"spacing": 5.0, "height": 6.5, "keep": 0.8, "gap_below": 0.10, "gap_scale": 24.0, "height_low": 0.8, "height_high": 1.2, "ramp_width": 0.5, "flowers": 0.0},
+  "rocks": {"per100": 2.0, "min": 1.0, "max": 3.5, "cluster": 0.3},
+  "look": {"wind": 1.6, "dry": 0.85, "variation": 0.7, "lift": 1.08}
+}

@@ -38,6 +38,7 @@ int frameDraws = 0, sessionDraws = 0;
 const char* reason = "no_call";
 const char* atlasOverride = nullptr;
 bool trimCards = false;
+uint32_t lookBytes = 128u | 128u << 16 | 128u << 24;   // neutral: wind x1, dry 0, variation x1, lift x1
 
 // One log line when a card cannot be loaded: its layer reuses a neighbouring card instead of
 // switching every card off (a lean install without the newer cards still draws vegetation).
@@ -160,7 +161,15 @@ mc2tex::TextureArrayCpu cardsFromAtlas(const mc2tex::DecodedTexture& decoded) {
 }
 
 }
-bool GosVegetation::isEnabled() { return !mc2::options::lowCost() && mc2::gate::get<"MC2_VEGETATION_CARDS">(); }
+std::string GosVegetation::groundCoverName() {
+    std::string name = mc2::gate::str<"MC2_GROUND_COVER">();
+    if (name == "off") return {};
+    if (!name.empty()) return name;
+    return !mc2::gate::get<"MC2_VEGETATION_CARDS">() && mc2::options::current().groundPebbles ? "pebbles" : std::string();
+}
+bool GosVegetation::isEnabled() { return !mc2::options::lowCost() && (mc2::gate::get<"MC2_VEGETATION_CARDS">() || !groundCoverName().empty()); }
+bool GosVegetation::groundMottleWanted() { return isEnabled() && groundCoverName() != "pebbles"; }
+void GosVegetation::setLook(uint32_t packed) { lookBytes = packed; }
 uint32_t GosVegetation::instanceCount() { return populationCount; }
 void GosVegetation::setAtlasPath(mc2::czstring path) { atlasOverride = path; }
 void GosVegetation::init() {
@@ -296,6 +305,7 @@ void GosVegetation::flush(float lx, float ly, float lz, float lw, float time,
     cp.grid[2]=static_cast<float>(visibilityBlocks); cp.grid[3]=static_cast<float>(footprintCount);
     cp.counts[3]=chunkSide>0 ? static_cast<uint32_t>(chunkSide) : 0u;
     cp.flags[0]=force ? 1u : 0u;
+    cp.flags[1]=lookBytes;
     cp.flags[2]=trimCards ? 1u : 0u;
     if (!RenderCore::sceneCategoryVisible(RenderCore::kSceneTrees)) reason="debug_view_hidden";
     else if (mc2_vk_vfx_vegetation_run(cp,mvp,visibility,pp->getWidth(),pp->getHeight())) {

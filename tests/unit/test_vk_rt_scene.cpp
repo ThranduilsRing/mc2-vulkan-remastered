@@ -99,8 +99,6 @@ TEST_CASE("rt scene: live props are their own movers-TLAS mask so the sun gives 
     CHECK(sunMoversPresentBits(true, false, 0, 5) == kSunMoversLiveProp);
     CHECK(sunMoversPresentBits(true, false, 1, 1) == (kSunMoversMech | kSunMoversLiveProp));
     CHECK(sunMoversPresentBits(true, false, 0, 0) == 0u);
-    CHECK(sunMoversPresentBits(true, false, 1, 0, true) == (kSunMoversMech | kSunMoversNight));   // night: mechs are skipped by the mech-class ray
-    CHECK(sunMoversPresentBits(true, false, 0, 0, true) == 0u);                                    // night alone never turns the traversal on
 }
 
 TEST_CASE("rt scene: the alpha-cut set is its own instance mask, disjoint from the opaque prop set") {

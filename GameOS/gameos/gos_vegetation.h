@@ -2,6 +2,7 @@
 #include "mc2_czstring.h"
 #include <cstdint>
 #include <span>
+#include <string>
 #include <vector>
 #include <cstring>
 #include <functional>
@@ -77,7 +78,14 @@ namespace GosVegetation {
     // Called by the engine at mission end / shutdown when MC2_VEGETATION_CARDS=1.
     void emitSummary();
 
-    [[nodiscard]] bool isEnabled();       // checks MC2_VEGETATION_CARDS env var
+    // True when the green natural-ground mottle belongs to the active look: pebbles-only keeps the terrain exactly as without vegetation.
+    [[nodiscard]] bool groundMottleWanted();
+    [[nodiscard]] bool isEnabled();       // MC2_VEGETATION_CARDS, or an active ground-cover preset (a named look implies the cards are on)
+    // The ground-cover preset to load: MC2_GROUND_COVER=<name> (or "off"), else "pebbles" while the GroundPebbles player option is on and the
+    // vegetation cards are not forced on by their own gate; empty = no preset.
+    [[nodiscard]] std::string groundCoverName();
+    // The four look bytes of the active ground-cover preset (wind, dry, variation, lift; vegetation_preset.h packLook). Sent to the shaders each frame.
+    void setLook(uint32_t packed);
     [[nodiscard]] uint32_t instanceCount();
 
 } // namespace GosVegetation

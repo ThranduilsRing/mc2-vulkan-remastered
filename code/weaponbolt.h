@@ -431,6 +431,7 @@ class WeaponBolt : public GameObject
 		bool presentationStarted = false;
 		bool presentationImpactStarted = false;
 		glm::vec3 visualPosition = glm::vec3(0.0f);
+		glm::vec3 launchPoint = glm::vec3(0.0f);   // where the bolt left the launcher (render only; not saved)
         void armRetireDeadline();
         void traceRetireDeadline(std::string_view reason, std::string_view metadata);
         void traceCombat(std::string_view event, std::string_view reason = "",

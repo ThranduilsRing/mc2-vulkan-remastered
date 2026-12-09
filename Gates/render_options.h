@@ -53,6 +53,7 @@ struct RenderOptions {
     bool rtSunShadows = true; // near-field opaque prop sun contacts; raster fallback
     bool rtTreeShadows = true;
     bool rtLampShadows = true; // night lamps without a shadow-map tile cast ray-traced shadows (needs rtSunShadows)
+    bool shadowSoften = true;  // sun and moon shadows: one hard ray, then a screen-space pass that softens ground shadow edges with distance (spatial, no history)
     int baseQuality = 2;  // 0 Potato, 1 Low, 2 Medium/High; bandwidth/ALU budget
     bool shorelineLegacySuppress = true;    // suppress the legacy shoreline post pass
     int waterReflections = 2; // 0 Off, 1 Sky only, 2 Half-res; spatial, no history
@@ -82,6 +83,9 @@ struct RenderOptions {
 
     // Missile salvos fly as one real missile model per rocket (stock mech-lab component mesh) with exhaust glow and smoke; false = the classic single bolt.
     bool missileModels = true;
+    // Salvo look options (2026-12-08): smoke trail 0 stock, 1 slim, 2 slimmer; arc 0 stock low, 1 lofted. The owner accepted the slimmer trail + lofted arc as the default (2026-12-09).
+    int missileTrail = 2;
+    int missileArc = 1;
 
     // Texture quality tier (docs/texture-tiers-overlay-pbr-design.md): -1 Auto (by device VRAM, resolved by textureTier()), 0 Low (stock
     // resolution), 1 Medium, 2 High, 3 Ultra.
@@ -98,6 +102,8 @@ struct RenderOptions {
     int valleyFog = 2;
     // Ground ambient occlusion: terrain-shape AO (baked once per mission from the heightfield) and the ground material cavity; ambient only. A player setting; ships ON.
     bool groundAo = true;
+    // Scattered ground pebbles (small stones on open ground; the grass look is untouched). A player setting; ships ON.
+    bool groundPebbles = true;
     // Advanced texture filtering, per texture class: anisotropy level 0 trilinear, 1..4 = 2x/4x/8x/16x (clamped to the device). Ships at 16x.
     int texAnisoTerrain = 4;
     int texAnisoProps = 4;
@@ -109,6 +115,7 @@ struct RenderOptions {
     // Scene resolution relative to the output (0.5..1), upscaled spatially with a native-resolution HUD. 1 = native; the Low preset renders below
     // native so an integrated GPU keeps its frame rate. Applies after a restart.
     float renderScale = 1.0f;   // macOS default scale stays 1.0 until the owner decides
+    bool beamLighting = true;    // laser beams and impacts light the ground and nearby mechs, continuous along the beam by day and night (night: brighter, longer reach); off = the earlier sparse faint beam light
     bool proceduralBeams = true; // laser beams drawn as resolution-independent profiles in the VFX pass; off = the classic sprite ribbon
     // Terrain cost ladder (engine tuning, not a player row): which per-pixel detail the terrain fragment shader pays for. Bit 1 macro-slope
     // relief lighting, 2 detail normals + turf albedo, 4 cliff parallax, 8 concrete + cliff-rock detail, 16 full light-grid walk, 32 ground AO.
@@ -154,6 +161,7 @@ inline constexpr Option kOptions[] = {
     detail::boolOpt ("RtSunShadows", &RenderOptions::rtSunShadows),
     detail::boolOpt ("RtTreeShadows", &RenderOptions::rtTreeShadows),
     detail::boolOpt ("RtLampShadows", &RenderOptions::rtLampShadows),
+    detail::boolOpt ("ShadowSoften", &RenderOptions::shadowSoften),
     detail::longOpt ("BaseQuality", &RenderOptions::baseQuality, 0, 2),
     detail::longOpt ("WaterReflections", &RenderOptions::waterReflections, 0, 2),
     detail::longOpt ("ReflectionQuality", &RenderOptions::reflectionQuality, 0, 3),
@@ -176,6 +184,8 @@ inline constexpr Option kOptions[] = {
     detail::longOpt ("PilotAimAssist",                &RenderOptions::pilotAimAssist, 0, 1),
     detail::longOpt ("PilotCamera",                   &RenderOptions::pilotCamera, 0, 2),
     detail::boolOpt ("MissileModels",                 &RenderOptions::missileModels),
+    detail::longOpt ("MissileTrail",                  &RenderOptions::missileTrail, 0, 2),
+    detail::longOpt ("MissileArc",                    &RenderOptions::missileArc, 0, 1),
     detail::longOpt ("PilotSteering",                 &RenderOptions::pilotSteering, 0, 1),
     detail::boolOpt ("StockOverlayConcrete",          &RenderOptions::stockOverlayConcrete),
     detail::longOpt ("TextureQuality",                &RenderOptions::textureQuality, -1, 3),
@@ -187,6 +197,7 @@ inline constexpr Option kOptions[] = {
     detail::longOpt ("CameraView",                    &RenderOptions::cameraView, 0, 2),
     detail::boolOpt ("PilotHealthBar",                &RenderOptions::pilotHealthBar),
     detail::boolOpt ("GroundAo",                      &RenderOptions::groundAo),
+    detail::boolOpt ("GroundPebbles",                 &RenderOptions::groundPebbles),
     detail::longOpt ("UiScale",                       &RenderOptions::uiScale, 0, 3),
     detail::longOpt ("CursorSize",                    &RenderOptions::cursorSize, 0, 3),
     detail::longOpt ("TexAnisoTerrain",               &RenderOptions::texAnisoTerrain, 0, 4),
@@ -196,6 +207,7 @@ inline constexpr Option kOptions[] = {
     detail::boolOpt ("PropSpecularAA",                &RenderOptions::propSpecularAA),
     detail::floatOpt("RenderScale",                   &RenderOptions::renderScale, 0.5, 1.0),
     detail::boolOpt ("UpdatedTrees",                  &RenderOptions::updatedTrees),
+    detail::boolOpt ("BeamLighting",                  &RenderOptions::beamLighting),
     detail::boolOpt ("ProceduralBeams",               &RenderOptions::proceduralBeams),
     detail::longOpt ("TerrainLadder",                 &RenderOptions::terrainLadder, 0, 63),
     detail::longOpt ("TerrainLowKeep",                &RenderOptions::terrainLowKeep, 0, 511),
