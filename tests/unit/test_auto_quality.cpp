@@ -8,9 +8,9 @@ namespace gp = mc2::options::gfxpanel;
 namespace mo = mc2::options;
 
 namespace {
-mo::DeviceInfo dev(const char* name, int type, unsigned long long mib, bool rt, bool unified = false) {
+mo::DeviceInfo dev(const char* name, int type, unsigned long long mib, bool rt, bool unified = false, bool apple = false) {
     mo::DeviceInfo d;
-    d.known = true; d.name = name; d.type = type; d.vramBytes = mib * aq::kMiB; d.rayQuery = rt; d.unifiedMemory = unified;
+    d.known = true; d.name = name; d.type = type; d.vramBytes = mib * aq::kMiB; d.rayQuery = rt; d.unifiedMemory = unified; d.apple = apple;
     return d;
 }
 }  // namespace
@@ -23,7 +23,8 @@ TEST_CASE("auto quality/tier table over device descriptions") {
         {dev("RTX 2070 SUPER", 2, 8192, true),         aq::Tier::Ultra, gp::Preset::Ultra, false},
         {dev("RX 7900 XTX", 2, 24576, true),           aq::Tier::Ultra, gp::Preset::Ultra, false},
         {dev("RTX 4060", 2, 8188, true),               aq::Tier::Ultra, gp::Preset::Ultra, false},
-        {dev("Apple M1", 1, 10922, false, true),       aq::Tier::Standard, gp::Preset::High, false},
+        {dev("Apple M1", 1, 10922, false, true, true), aq::Tier::Apple, gp::Preset::High, false},
+        {dev("Apple M1 (not flagged)", 1, 10922, false, true), aq::Tier::Standard, gp::Preset::High, false},
         {dev("2 GB discrete", 2, 2048, false),         aq::Tier::Standard, gp::Preset::High, false},
         {dev("1 GB discrete", 2, 1024, false),         aq::Tier::Minimum, gp::Preset::Medium, false},
         {dev("llvmpipe", 4, 16000, false, true),       aq::Tier::Software, gp::Preset::Low, false},
@@ -48,6 +49,7 @@ TEST_CASE("auto quality/only the software tier lowers the render scale; ray trac
         CHECK(r.rtSunShadows);
         CHECK(r.rtTreeShadows);
         CHECK((r.renderScale < 1.f) == (p.tier == aq::Tier::Software));
+        CHECK(r.terrainLadder == mo::RenderOptions{}.terrainLadder);
     }
 }
 
@@ -130,4 +132,22 @@ TEST_CASE("auto quality/override channel can ask a harness run for the automatic
     CHECK(mo::g_autoQualityForced);
     mo::applyOverrides(o, "AutoQuality=0", rejects);
     CHECK_FALSE(mo::g_autoQualityForced);
+}
+
+TEST_CASE("auto quality/an Apple GPU starts at 70 percent render scale with the lean terrain ladder, shown as its preset, and no other tier changes") {
+    const auto m1 = dev("Apple M1", 1, 10922, false, true, true);
+    mo::RenderOptions r; gp::Toggles t;
+    const aq::Pick p = aq::pickPreset(m1);
+    aq::applyPick(p, r, t);
+    CHECK(r.renderScale == doctest::Approx(0.7f));
+    CHECK(r.terrainLadder == aq::kAppleTerrainLadder);
+    CHECK(aq::shownPreset(r, t, m1).preset == p.preset);   // the tuned preset still reads as its preset on the options screen
+    r.renderScale = 1.f;
+    CHECK(aq::shownPreset(r, t, m1).preset == gp::Preset::Custom);   // a player change of the scale is Custom
+    for (const auto& d : {dev("RTX 4060", 2, 8188, true), dev("GTX 1050 Ti", 2, 4096, false), dev("Intel HD 630", 1, 8192, false, true), dev("RX 7900 XTX", 2, 24576, true)}) {
+        mo::RenderOptions o; gp::Toggles tt;
+        aq::applyPick(aq::pickPreset(d), o, tt);
+        CHECK(o.renderScale == 1.f);   // Windows and Linux cards keep full scale
+        CHECK(o.terrainLadder == mo::RenderOptions{}.terrainLadder);
+    }
 }

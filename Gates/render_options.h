@@ -443,6 +443,7 @@ struct DeviceInfo {
     unsigned long long vramBytes = 0;   // device-local memory
     bool unifiedMemory = false;         // integrated/software device, or one heap shared with the host
     bool rayQuery = false;              // inline ray queries usable (what every RT option needs)
+    bool apple = false;                 // an Apple GPU (Metal underneath, tile-based, shared memory): the Mac tier keys on it
 };
 inline DeviceInfo g_device;
 inline bool rtSupported(const DeviceInfo& d = g_device) { return !d.known || d.rayQuery; }
