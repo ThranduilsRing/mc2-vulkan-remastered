@@ -2347,12 +2347,12 @@ static int run_props(int w, int h, ColorPropIsland* supplied = nullptr,
     const double instanceUploadUs = usSince(tInstanceUpload0);
 
     const std::span<const PropInstanceRun> runs(feed.runs, feed.runCount);
-    const uint64_t typeGeneration = [&] { ZoneScopedN("VKIsl.Props.TypeGeneration"); return s->typeSource.updateRuns(runs, [](uint32_t type) {
+    const uint64_t typeGeneration = [&] { ZoneScopedN("VKIsl.Props.TypeGeneration"); mc2_hitch2::Scope typeScope("props.typeGen"); return s->typeSource.updateRuns(runs, [](uint32_t type) {
             return (static_cast<uint64_t>(type) << 32) |
                 static_cast<uint32_t>(GpuStaticPropRegistry::getRecipeIndexForType(type));
         }); }();
     s->recordKey = {typeGeneration, s->materialGeneration, s->resourceGeneration};
-    { ZoneScopedN("VKIsl.Props.Samplers"); cp_refresh_samplers(s); }
+    { ZoneScopedN("VKIsl.Props.Samplers"); mc2_hitch2::Scope samplerScope("props.samplers"); cp_refresh_samplers(s); }
     // Props do not depend on terrain readiness: with no ground-lighting frame this frame (terrain not inited, fell back, or a different frame) reuse
     // the last frame's offsets over the descriptors this island's own set already holds; only a run that never had one skips the draw.
     auto groundNow = target ? std::optional<Mc2GroundLightingFrame>(target->ground) : mc2_vk_ground_lighting_frame();
@@ -2403,7 +2403,7 @@ static int run_props(int w, int h, ColorPropIsland* supplied = nullptr,
     void* hzbMask = nullptr;
     uint64_t hzbMaskGeneration = 0;
     gosPostProcess* pp = getGosPostProcess();
-    const bool hzbCulled = [&] { ZoneScopedN("VKIsl.Props.HzbPrepare"); MC2_HITCH_CAUSE("VKIsl.Props.HzbPrepare");
+    const bool hzbCulled = [&] { ZoneScopedN("VKIsl.Props.HzbPrepare"); mc2_hitch2::Scope hzbScope("props.hzb"); MC2_HITCH_CAUSE("VKIsl.Props.HzbPrepare");
         return !target && pp && pp->runVkPostHzbNative(feed, s->mapGeneration, reinterpret_cast<void*>(s->gpu[par].instances.get()), &hzbMask, &hzbMaskGeneration); }();
     VkDescriptorBufferInfo maskInfo{hzbCulled ? reinterpret_cast<VkBuffer>(hzbMask) : s->hotBuf.get(),0,VK_WHOLE_SIZE};
     VkWriteDescriptorSet maskWrite{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};
@@ -2424,7 +2424,7 @@ static int run_props(int w, int h, ColorPropIsland* supplied = nullptr,
                          mc2::fmt::as_u64(static_cast<unsigned long long>(calls - unchanged)), mc2::fmt::as_u32(instanceCount));
     }
     if (!maskUnchanged) {
-        ZoneScopedN("VKIsl.Props.MaskDescriptorWrite");
+        ZoneScopedN("VKIsl.Props.MaskDescriptorWrite"); mc2_hitch2::Scope maskScope("props.maskDesc");
         vkUpdateDescriptorSets(s->device,1,&maskWrite,0,nullptr);
         boundMask = {maskWrite.dstSet, maskInfo, hzbMaskGeneration, s->mapGeneration};
     }
@@ -2464,7 +2464,7 @@ static int run_props(int w, int h, ColorPropIsland* supplied = nullptr,
             prop_light_vertex_probe(static_cast<const uint8_t*>(lightFeed.lights.data), lbytes, feed);
             s->lightingReady = true;
         } else {
-            ZoneScopedN("VKIsl.Props.LightFeed");   // VK-ISLAND-TRACY-1: per-frame LightsData CPU->VK copy (own-span path)
+            ZoneScopedN("VKIsl.Props.LightFeed"); mc2_hitch2::Scope lightScope("props.lightFeed");   // VK-ISLAND-TRACY-1: per-frame LightsData CPU->VK copy (own-span path)
             lightSpan = rctx.frameAlloc(lbytes);
             if (lightSpan) {
                 std::memcpy(lightSpan.ptr, lightFeed.lights.data, static_cast<size_t>(lbytes));
@@ -2600,7 +2600,7 @@ static int run_props(int w, int h, ColorPropIsland* supplied = nullptr,
             vk_render_pass_timer::Cancel(gos_render_pass_timer::Pass_SpColor);
             setFallback("record_failed"); s->disabled = true;
         };
-        { ZoneScopedN("VKIsl.Props.Submit");   // the reservation in the deferred submit batch
+        { ZoneScopedN("VKIsl.Props.Submit"); mc2_hitch2::Scope submitScope("props.submit");   // the reservation in the deferred submit batch
           if (slotCtx.submitRecorded(std::move(record), std::move(done), nullptr) != VK_SUCCESS) return 0; }   // done(false) already disabled the island
         s->submitted[par] = rctx.tracker().now();
 

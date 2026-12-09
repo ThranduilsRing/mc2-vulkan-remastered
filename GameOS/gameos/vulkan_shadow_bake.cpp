@@ -678,6 +678,7 @@ bool ShadowBake::recordBake(VkCommandBuffer cb, const ShadowBakeInputs& in) {
     }
     // Object-only caster updates reuse the same terrain snapshot as dirty sub-tiles.
     const auto tHeight = clk::now();
+    mc2_hitch2::Scope recHeights("shadow.rec.heights");
     if ((recordedMask_ || heightsMoved_ || heights_.empty() || readHeightVersion_ != store->heightVersion()) && !readHeightGrid()) { blog("height field malformed: no bake."); return false; }
     terrainTop_ = -1e30f;
     terrainMin_ = 1e30f;
@@ -688,10 +689,13 @@ bool ShadowBake::recordBake(VkCommandBuffer cb, const ShadowBakeInputs& in) {
     const double heightMs = std::chrono::duration<double, std::milli>(clk::now() - tHeight).count();
     if (recordedMask_) bakedHeightVersion_ = store->heightVersion();
 
+    recHeights.end();
+    mc2_hitch2::Scope recProducts("shadow.rec.products");
     if (!ensureProducts(layout_.texels > 0 ? layout_.texels : maskTexels_)) return false;
     if (typeBounds_.empty() && in.vbo != VK_NULL_HANDLE && !computeTypeBounds(in)) { blog("static-prop geometry not readable: no bake."); return false; }
 
-    // Casters: the gameplay set resolved to registry leaves, each with its world box and light-space box.
+    recProducts.end();
+    mc2_hitch2::Scope recResolve("shadow.rec.resolve");
     const clk::time_point tResolve = clk::now();
     // Snapshot only on the first mask of this set; subsequent rebakes key and render the live state.
     mc2shadow::StaticCasterSet& casters=mc2shadow::staticCasterSet();
@@ -744,7 +748,8 @@ bool ShadowBake::recordBake(VkCommandBuffer cb, const ShadowBakeInputs& in) {
     appendRuns(objectRuns_, objTypes, 0);
     const double resolveMs = std::chrono::duration<double, std::milli>(clk::now() - tResolve).count();
 
-    // A mask whose inputs a cooked asset already covers is uploaded, not baked.
+    recResolve.end();
+    mc2_hitch2::Scope recRest("shadow.rec.rest");
     std::optional<mc2shadow::ShadowMaskAsset> cached;
     bool warm = false;
     double warmReadMs = 0.0;
