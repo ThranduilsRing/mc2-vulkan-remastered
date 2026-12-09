@@ -31,11 +31,11 @@ def test_miss_then_success(monkeypatch, capsys):
     assert box_run.probe() == 0
     assert len(calls) == 2 and len(waits) == 1
     assert "probe miss 1/5" in capsys.readouterr().err
-    assert "ConnectTimeout=30" in calls[0][0] and calls[0][1]["timeout"] == 40
+    assert "ConnectTimeout=90" in calls[0][0] and calls[0][1]["timeout"] == 120
 
 
 def test_three_misses_fail_and_log_each(monkeypatch, capsys):
-    calls, waits = _setup(monkeypatch, [subprocess.TimeoutExpired("ssh", 40), 255, subprocess.TimeoutExpired("ssh", 40), 255, 255])
+    calls, waits = _setup(monkeypatch, [subprocess.TimeoutExpired("ssh", 120), 255, subprocess.TimeoutExpired("ssh", 120), 255, 255])
     assert box_run.probe() != 0
     err = capsys.readouterr().err
     assert len(calls) == 5 and len(waits) == 4

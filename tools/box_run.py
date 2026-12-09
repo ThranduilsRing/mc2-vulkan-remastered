@@ -967,6 +967,8 @@ def run(cmd, *, long_lived=False, **kw):
         socket = (SSH_POOL / hashlib.sha256(identity.encode()).hexdigest()[:20]).as_posix()
         cmd = [cmd[0], "-o", f"ControlPath={socket}", "-o", "ControlMaster=auto",
                "-o", "ControlPersist=15s", *cmd[1:]]
+    global SSH_CALLS
+    SSH_CALLS += 1
     check = kw.pop("check", False)
     capture_error = kw.get("capture_output") or kw.get("stderr") == subprocess.PIPE
     if not kw.get("capture_output"):
@@ -1002,7 +1004,13 @@ def has_vk_headless(repo):
     return console_child.run_console(subprocess.run, ["git", "-C", str(repo), "merge-base", "--is-ancestor", "eac614635", "HEAD"], capture_output=True).returncode == 0
 
 
-PROBE_ATTEMPTS, PROBE_CONNECT_TIMEOUT, PROBE_TIMEOUT, PROBE_BACKOFF_S = 5, 30, 40, 5   # a load-40 box can take 20+ s to answer one handshake; 5 tries with 5/10/15/20 s backoff is ~2-4 min
+# MEASURED 12-09: one ssh call through the vast.ai proxy (ssh5.vast.ai) takes ~40 s wall under box load while the remote command itself takes 0.03 s: the time is connection
+# setup. Every timeout therefore sits well above 40 s. ControlMaster with Git's MSYS ssh was tried: "mux_client_request_session: send fds failed" on first use and 10-15 s per call
+# afterwards, so it stays off; the answer is fewer round trips (probe + mirror listing are ONE call, gpu ids are asked once).
+PROBE_ATTEMPTS, PROBE_CONNECT_TIMEOUT, PROBE_TIMEOUT, PROBE_BACKOFF_S = 5, 90, 120, 5
+SSH_CALL_TIMEOUT = 180   # retry_ssh per-call timeout (was 60: a 40 s handshake plus a loaded command timed out at random)
+MIRROR_REFS = None       # set by the probe: the mirror's ref tips, so bundle_exclusions/box_has need no further ssh call
+SSH_CALLS = 0            # ssh/scp invocations this process made (printed at exit of a submit: the round-trip budget)
 UNREACHABLE_EXIT = 6   # box requested, probe failed every retry, no --allow-local: never a silent PC run
 POLL_ATTEMPTS = 10     # polling a detached run rides out an SSH drop of ~3 min (1+2+4+8+16+30+30+30+30 s) before giving up
 LINK_LOST_EXIT = 7     # the SSH link stayed down while polling a detached run: the run lives on, `--resume RUN_ID` collects it
@@ -1012,19 +1020,44 @@ def _backoff(seconds):
     time.sleep(seconds)
 
 
+def probe_once():
+    """One ssh call that proves the box answers AND lists the mirror's ref tips (saves a second round trip later). -> (rc, refs or None, wall_s, command_s)"""
+    cmd = (f"s=$(date +%s.%N); r=$(git -C {MIRROR} for-each-ref --format='%(objectname)' 2>/dev/null); e=$(date +%s.%N); "
+           "echo \"@@T $s $e\"; printf '%s\\n' \"$r\"")
+    t0 = time.monotonic()
+    # BatchMode never prompts; the command is two date calls and one git listing (no heavy remote work)
+    r = run(["ssh", "-o", f"ConnectTimeout={PROBE_CONNECT_TIMEOUT}", "-o", "BatchMode=yes", *SSH[1:], cmd], capture_output=True, text=True, timeout=PROBE_TIMEOUT)
+    wall = time.monotonic() - t0
+    refs, cmd_s = None, 0.0
+    if r.returncode == 0:
+        lines = (getattr(r, "stdout", None) or "").splitlines()
+        for i, ln in enumerate(lines):
+            m = re.fullmatch(r"@@T (\S+) (\S+)", ln.strip())
+            if m:
+                try:
+                    cmd_s = float(m.group(2)) - float(m.group(1))
+                except ValueError:
+                    pass
+                refs = [x.strip() for x in lines[i + 1:] if re.fullmatch(r"[0-9a-f]{40}", x.strip())]
+                break
+    return r.returncode, refs, wall, cmd_s
+
+
 def probe():
+    global MIRROR_REFS
     if box_retired():
         print(RETIRED_MESSAGE, file=sys.stderr)
         return RETIRED_EXIT
-    # The box's load average (17-31 from lane builds) can push one SSH handshake past a short timeout; a single miss used to send the
+    # The box's load average (17-55 from lane builds) and the proxy's ~40 s connection setup can push one SSH handshake past a short timeout; a single miss used to send the
     # rows to the PC, which is at its cap. Try PROBE_ATTEMPTS times with backoff and log every miss.
     rc = 1
     for attempt in range(1, PROBE_ATTEMPTS + 1):
         try:
-            # `true` is a shell builtin on the far side (no remote process spawn beyond sshd's own shell); BatchMode never prompts
-            r = run(["ssh", "-o", f"ConnectTimeout={PROBE_CONNECT_TIMEOUT}", "-o", "BatchMode=yes", *SSH[1:], "true"], capture_output=True, timeout=PROBE_TIMEOUT)
-            rc = r.returncode
+            rc, refs, wall, cmd_s = probe_once()
             if rc == 0:
+                if refs:
+                    MIRROR_REFS = set(refs)
+                print(f"[box_run] probe ok: wall={wall:.1f}s command={cmd_s:.2f}s handshake={max(wall - cmd_s, 0):.1f}s mirror_refs={len(refs) if refs is not None else '?'}", file=sys.stderr, flush=True)
                 return 0
             print(f"[box_run] SSH probe miss {attempt}/{PROBE_ATTEMPTS}: ssh exited {rc}", file=sys.stderr, flush=True)
         except (OSError, subprocess.SubprocessError) as exc:
@@ -1303,7 +1336,7 @@ class LinkLost(OSError):
 def retry_ssh(cmd, attempts=4, backoff_cap=None, **kwargs):
     for attempt in range(attempts):
         try:
-            result = run(cmd, timeout=60, **kwargs)
+            result = run(cmd, timeout=SSH_CALL_TIMEOUT, **kwargs)
             if result.returncode:
                 raise OSError(f"ssh rc={result.returncode}: {result.stderr!r}"[-400:])
             return result.stdout
@@ -1515,6 +1548,8 @@ def check_behind_box_fix(repo):
 
 
 def box_has(sha):
+    if MIRROR_REFS is not None and sha in MIRROR_REFS:
+        return True   # a ref tip the probe already listed: no round trip
     cmd = (f"git -C {MIRROR} rev-parse --git-dir >/dev/null && "
            f"{{ if git -C {MIRROR} cat-file -e {sha}^{{commit}} 2>/dev/null; then echo present; fi; }}")
     return retry_ssh([*SSH, cmd], capture_output=True, text=True).strip() == "present"
@@ -1526,8 +1561,8 @@ def bundle_exclusions(repo):
     back to a local base the box is known to have; with neither, refuse instead of sending full history."""
     for attempt in range(3):
         try:
-            have = retry_ssh([*SSH, f"git -C {MIRROR} for-each-ref --format='%(objectname)'"],
-                             capture_output=True, text=True).split()
+            have = list(MIRROR_REFS) if (attempt == 0 and MIRROR_REFS) else retry_ssh(
+                [*SSH, f"git -C {MIRROR} for-each-ref --format='%(objectname)'"], capture_output=True, text=True).split()
         except OSError:
             break  # Transport retries exhausted. Try a known base below.
         excl = ["^" + h for h in have if console_child.run_console(subprocess.run, ["git", "-C", str(repo), "cat-file", "-e", h + "^{commit}"], capture_output=True).returncode == 0]
@@ -1780,6 +1815,7 @@ def main():
         err = r.stderr.decode(errors="replace") if isinstance(r.stderr, bytes) else r.stderr
         tid = out.strip().splitlines()[-1] if r.returncode == 0 and out.strip() else ""
         print(f"[box_run] queued task={tid} group={grp} sha={sha[:12]} reports={local_out}" if tid else f"[box_run] queue submit FAILED rc={r.returncode} {err.strip()[-200:]}")
+        print(f"[box_run] ssh calls this submit: {SSH_CALLS}", flush=True)
         return 0 if tid else 1
     t1 = time.time()
     nonce = uuid.uuid4().hex
