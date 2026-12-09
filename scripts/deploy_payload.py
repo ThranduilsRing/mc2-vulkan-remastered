@@ -3760,6 +3760,10 @@ def main():
             _ASIDE_TARGET[0] = None
             release_folder_lease(target)
 
+    # A finished deploy must itself be coherent (exe sha == shaders/data sha); MC2_ALLOW_INCOHERENT_DEPLOY=1 overrides (logged).
+    import deploy_coherence_gate
+    deploy_coherence_gate.enforce(target, "deploy_payload", exe_name)
+
     if not args.shaders_only:
         if args.warm_after:
             log("Pipeline cache: warming with --warm-after.")
