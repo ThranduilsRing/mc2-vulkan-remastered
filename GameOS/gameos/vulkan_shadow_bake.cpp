@@ -850,7 +850,11 @@ bool ShadowBake::recordBake(VkCommandBuffer cb, const ShadowBakeInputs& in) {
         objectRuns_.clear(); appendRuns(objectRuns_, objTypes, 0);
     }
     // Uploads.
+    recRest.end();
+    mc2_hitch2::Scope recEnsure("shadow.rec.ensure");
     if (recordedMask_ && !(warm ? ensureEncoder() : ensureTransients())) return false;
+    recEnsure.end();
+    mc2_hitch2::Scope recUploads("shadow.rec.uploads");
     const uint32_t tileCount = static_cast<uint32_t>(tiles_.size());
     if (!makeHostBuffer(casterUbo_, allocator_, device_, (tileCount + 1) * kSlice, VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT, "shadow.bake.casterUbo") ||
         !makeHostBuffer(instances_, allocator_, device_, (std::max<size_t>)(tileInst.size(), 1) * sizeof(GpuStaticPropInstance), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, "shadow.bake.instances") ||
@@ -920,6 +924,8 @@ bool ShadowBake::recordBake(VkCommandBuffer cb, const ShadowBakeInputs& in) {
         vkUpdateDescriptorSets(device_, 10, w, 0, nullptr);
     }
 
+    recUploads.end();
+    mc2_hitch2::Scope recQueries("shadow.rec.queries");
     // Timestamps: five per tile, then mips (2) and the object map (2).
     queryCount_ = 0;
     if (timed_) {
@@ -932,6 +938,8 @@ bool ShadowBake::recordBake(VkCommandBuffer cb, const ShadowBakeInputs& in) {
         else vkCmdResetQueryPool(cb, queries_.get(), 0, queryCount_);
     }
     auto stamp = [&](uint32_t q) { if (queryCount_) vkCmdWriteTimestamp(cb, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, queries_.get(), q); };
+    recQueries.end();
+    mc2_hitch2::Scope recRecordObj("shadow.rec.record");
 
     if (recordedMask_ && warm) {
         stamp(0);
@@ -1582,7 +1590,10 @@ bool ShadowBake::recordObjectMap(VkCommandBuffer cb, const ShadowBakeInputs& in,
     ZoneScopedN("ShadowBake.ObjectMap");
     const mc2terrain::TerrainFieldStore* store = gos_TerrainFieldStore();
     if (!store) return false;
-    if (terrainIndexCount_ == 0 || objectHeightVersion_ != store->heightVersion() || recordedObjectMatrix_ != objectMatrix_) {
+    // The mesh is world-space positions and the rows are light-basis boxes: only a height edit or a sun (basis) change invalidates them. A caster-top change
+    // only moves the object window (the matrix), which the pass re-uploads; rebuilding the 2.4 M-index mesh for it cost 32 ms at mission start.
+    const bool sameBasis = terrainRowsBasis_.toward.x == basis_.toward.x && terrainRowsBasis_.toward.y == basis_.toward.y && terrainRowsBasis_.toward.z == basis_.toward.z;
+    if (terrainIndexCount_ == 0 || objectHeightVersion_ != store->heightVersion() || !sameBasis) {
         const bool visual = terrainVisualDisplaceGateOn() && !store->visualHeight().empty() && store->visualSide() == (store->mapSide() - 1) * 4 + 1;
         const int side = visual ? store->visualSide() : store->mapSide();
         const auto height = mc2shadow::maskHeightGrid(visual ? store->visualHeight() : store->height(), side, side - 1,
@@ -1624,6 +1635,7 @@ bool ShadowBake::recordObjectMap(VkCommandBuffer cb, const ShadowBakeInputs& in,
             terrainRows_.push_back(mc2shadow::lightBox(basis_, lo, hi));
         }
         objectHeightVersion_ = store->heightVersion();
+        terrainRowsBasis_ = basis_;
     }
     if (queryCount_) vkCmdWriteTimestamp(cb, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, queries_.get(), queryBase);
     MC2_VK_GPU_SCOPE(gpuScope, cb, "VKIsl.Shadow.BakeObjectMap");
