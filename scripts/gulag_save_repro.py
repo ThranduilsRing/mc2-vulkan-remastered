@@ -36,15 +36,16 @@ def main():
     shot = a.screen if a.screen != "mission" else "bay"
     tga = out / f"screen_{a.screen}.tga"
     log = out / f"screen_{a.screen}.log"
-    env, _ = ss.build_env(shot, tga)
-    for k in ("MC2_BOOT_TO_BAY", "MC2_BOOT_TO_MISSION"):
+    declared = {"MC2_BOOT_LOAD_SAVE": str(save), "MC2_SAVE_DIR": str(savedir) + "/", "MC2_BOOT_TO_SCREEN": shot}
+    if a.screen == "mission":
+        declared = {"MC2_BOOT_LOAD_SAVE": str(save), "MC2_SAVE_DIR": str(savedir) + "/", "MC2_SOAK_AUTOWIN": "1"}
+    # MC2_* behaviour knobs are scrubbed unless declared (mc2_env_pin): the save hooks must be declared to reach the engine
+    env, _ = ss.build_env(shot, tga, declared=declared)
+    for k in ("MC2_BOOT_TO_BAY", "MC2_BOOT_TO_MISSION"):   # the save names the mission; a boot-to-mission would replace the loaded campaign
         env.pop(k, None)
-    env.update({"MC2_BOOT_LOAD_SAVE": str(save), "MC2_SAVE_DIR": str(savedir) + "/", "MC2_BOOT_TO_SCREEN": shot,
-                "MC2_MENU_CANARY_SKIP_INTRO": "1", "MC2_LOG": "1"})
     if a.screen == "mission":
         for k in ("MC2_SHOT_SCREEN", "MC2_SCREENSHOT_PATH", "MC2_BOOT_TO_SCREEN"):
             env.pop(k, None)
-        env["MC2_SOAK_AUTOWIN"] = "1"
     moved = []
     if a.mods == "absent":
         for m in MAGIC:
