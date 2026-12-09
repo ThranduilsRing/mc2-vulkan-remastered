@@ -3,13 +3,10 @@
   "GameOS/gameos/gameos_graphics_hud.cpp": 4,
   "GameOS/gameos/gameos_input.cpp": 2,
   "GameOS/gameos/gameosmain.cpp": 12,
-  "GameOS/gameos/gameosmain_init.cpp": 16,
-  "GameOS/gameos/gos_postprocess.cpp": 2,
+  "GameOS/gameos/gameosmain_init.cpp": 14,
   "mclib/camera_matrix.cpp": 13,
   "mclib/camera_update.cpp": 2,
   "mclib/debugging.cpp": 2,
-  "mclib/mlr/mlrsorter.cpp": 4,
-  "mclib/mouse.cpp": 4,
-  "mclib/userinput.cpp": 5,
-  "mclib/utilities.cpp": 22
+  "mclib/userinput.cpp": 4,
+  "mclib/utilities.cpp": 10
 }

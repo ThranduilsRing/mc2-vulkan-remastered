@@ -232,21 +232,24 @@ void initResolutionFromConfig() {
                     const SDL_DisplayMode* dm = SDL_GetDesktopDisplayMode(SDL_GetPrimaryDisplay());
                     if (dm && dm->w > 0 && dm->h > 0)
                     {
+                        // The saved size, read once: the fit test, the mode choice and the log line all use it.
+                        const int savedW = Environment.screenWidth;
+                        const int savedH = Environment.screenHeight;
                         std::vector<mc2::displayfit::Mode> offered;
                         // The mode list is only read when the saved size does not fit: listing every mode of a 4K display costs about two
                         // seconds, all of it before the window exists.
-                        if (!mc2::displayfit::fits(Environment.screenWidth, Environment.screenHeight, dm->w, dm->h))
+                        if (!mc2::displayfit::fits(savedW, savedH, dm->w, dm->h))
                         {
                             int nModes = 0;
                             SDL_DisplayMode** modes = SDL_GetFullscreenDisplayModes(SDL_GetPrimaryDisplay(), &nModes);
                             for (int i = 0; modes && i < nModes; ++i) offered.push_back({ modes[i]->w, modes[i]->h, 0 });
                             SDL_free(modes);
                         }
-                        const auto pick = mc2::displayfit::chooseStartup(Environment.screenWidth, Environment.screenHeight, offered, dm->w, dm->h);
+                        const auto pick = mc2::displayfit::chooseStartup(savedW, savedH, offered, dm->w, dm->h);
                         if (pick.fellBack)
                         {
                             mc2::fmt::print_out("[RESOLUTION] saved {:d}x{:d} is not available on this display ({:d}x{:d}); running {:d}x{:d} (options.cfg unchanged)\n",
-                                mc2::fmt::as_i32(Environment.screenWidth), mc2::fmt::as_i32(Environment.screenHeight),
+                                mc2::fmt::as_i32(savedW), mc2::fmt::as_i32(savedH),
                                 mc2::fmt::as_i32(dm->w), mc2::fmt::as_i32(dm->h), mc2::fmt::as_i32(pick.w), mc2::fmt::as_i32(pick.h));
                             Environment.screenWidth = pick.w;
                             Environment.screenHeight = pick.h;
