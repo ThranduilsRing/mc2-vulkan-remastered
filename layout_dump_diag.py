@@ -8,11 +8,12 @@ for fname, cls in (('mclib/mech3d_render.cpp', 'Mech3DAppearance'), ('mclib/gvac
     cmd = e['command']
     cmd = re.sub(r' -o \S+', ' ', cmd)
     cmd = re.sub(r' -c ', ' -fsyntax-only -Xclang -fdump-record-layouts-complete ', cmd, count=1)
-    out = subprocess.run(cmd, shell=True, cwd=e['directory'], capture_output=True, text=True).stdout
+    out = subprocess.run(cmd, shell=True, cwd=e['directory'], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True).stdout
+    print('dumped', fname, len(out), 'bytes')
     blocks = out.split('*** Dumping AST Record Layout')
     for b in blocks:
         first = b.split('\n', 3)
-        if len(first) > 2 and re.search(r'\b(class|struct) ' + cls + r'\b', first[2]):
+        if len(first) > 1 and re.search(r'\b(class|struct) ' + cls + r'\s*$', first[1].strip()):
             print('=====', cls)
             print(b)
             break
