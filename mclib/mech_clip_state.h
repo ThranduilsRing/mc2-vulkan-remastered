@@ -60,7 +60,28 @@ struct DistanceCurve {
     float advanceWorld(float clipSec, float moved, float modelScale) const {
         return modelScale > 0 ? advance(clipSec, moved / modelScale) : clipSec;
     }
+    // Share of the cycle's samples with next to no foot travel (a clip that pauses its feet mid-cycle).
+    float holdFraction() const {
+        if (distance.size() < 2) return 0.0f;
+        const float mean = distance.back() / static_cast<float>(distance.size() - 1);
+        int held = 0;
+        for (size_t i = 1; i < distance.size(); ++i) held += distance[i] - distance[i - 1] < 0.05f * mean;
+        return static_cast<float>(held) / static_cast<float>(distance.size() - 1);
+    }
 };
+
+// Render-only stride gain. Planting the feet to a gesture speed the clip was not authored for forces the cycle rate up
+// (cycles per second = world speed / world stride per cycle); imported light mechs reached 4-10 Hz and shuffled. The
+// draw lengthens the stride (the foot targets and the distance the clock covers per cycle) until the cadence is at most
+// the target, within the leg's reach (maxGain, mc2ground::PlantTrack). Gain is never below 1: slow mechs keep their
+// natural stride. The sim's speed is untouched.
+inline constexpr float kTargetCadenceHz = 1.4f;
+inline float strideGain(float declaredWorldSpeed, float cycleWorld, float maxGain, float targetHz = kTargetCadenceHz) {
+    if (!(declaredWorldSpeed > 0) || !(cycleWorld > 0) || !(maxGain > 1.0f) || !(targetHz > 0)) return 1.0f;
+    return std::clamp(declaredWorldSpeed / (targetHz * cycleWorld), 1.0f, maxGain);
+}
+// Hold-heavy forward clips (>= this share of cycle samples with no foot travel) lose to a clip that keeps moving.
+inline constexpr float kHoldClipLimit = 0.15f;
 
 // Root travel for a pack built before the pack tool wrote distanceCurves (the installed
 // MW5 packs): cumulative ground travel per 30 Hz sample along the declared +Z forward axis,
