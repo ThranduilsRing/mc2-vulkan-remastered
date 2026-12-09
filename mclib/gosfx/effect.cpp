@@ -792,19 +792,6 @@ void gosFX::Effect::Draw(DrawInfo *info) const
 				clone->DrawImpl(info);
 				return;
 			}
-		{   // DIAG (sep-fx): why this live effect had no clone
-			static const bool diag = std::getenv("SEP_FX_DIAG") != nullptr;
-			static std::atomic<int> logged{0};
-			static std::atomic<long> byKind[4]{};
-			if (diag) {
-				const int kind = m_isChild ? 3 : (m_registryIndex == ~size_t{0} ? 2 : ((m_flags & ExecuteFlag) ? 1 : 0));
-				const long n = ++byKind[kind];
-				if (logged.fetch_add(1) < 40 || n % 500 == 0)
-					std::fprintf(stderr, "[SEP_FX_DIAG] fallback kind=%s n=%ld spec=%s age=%.3f\n",
-						kind == 0 ? "registered_not_executing" : kind == 1 ? "executing_no_clone(spawned_after_extract)" : kind == 2 ? "unregistered_root" : "child_of_unclone",
-						n, m_specification ? static_cast<const char*>(m_specification->m_name) : "(no_spec)", static_cast<double>(m_age));
-			}
-		}
 		mc2::overlap::assertSimQuiescent("draw:gosFX::Effect::Draw");   // [SIM-OFFPATH-2 audit] a live effect read inside draw_screen
 	}
 	DrawImpl(info);
@@ -856,7 +843,7 @@ gosFX::EffectPtr gosFX::Effect::CloneForDraw() const
 	return copy;
 }
 
-// Render extract: the executed top-level effects. Taken under the lock, cloned outside it.
+// Render extract: every top-level effect, executing or finished-but-alive (the name predates that). Taken under the lock, cloned outside it.
 void gosFX::Effect::CollectExecutedRoots(std::vector<const Effect*>& out)
 {
 	std::lock_guard<std::mutex> lock(g_registryMutex);

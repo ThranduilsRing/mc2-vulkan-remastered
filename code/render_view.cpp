@@ -17,10 +17,6 @@
 #include <tracy/Tracy.hpp>
 
 #include <atomic>
-#include <chrono>
-#include <cstdio>
-#include <cstdlib>
-#include <algorithm>
 extern std::atomic<uint32_t> g_mc2FrameCounter;
 extern unsigned long scenarioResult;
 
@@ -72,19 +68,7 @@ void extractRenderFrame(float tickAlpha)
 	std::vector<const gosFX::Effect*> roots;
 	gosFX::Effect::CollectExecutedRoots(roots);
 	clones.reserve(roots.size());
-	const auto cloneT0 = std::chrono::steady_clock::now();   // DIAG (sep-fx)
 	for (const gosFX::Effect* e : roots) clones.emplace(e, std::shared_ptr<gosFX::Effect>(e->CloneForDraw().release()));
-	{
-		static const bool diag = std::getenv("SEP_FX_DIAG") != nullptr;
-		static double sumMs = 0, maxMs = 0; static long frames = 0, rootsSum = 0;
-		if (diag) {
-			const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - cloneT0).count();
-			sumMs += ms; maxMs = std::max(maxMs, ms); rootsSum += static_cast<long>(roots.size());
-			if (++frames % 240 == 0) {
-				std::fprintf(stderr, "[SEP_FX_DIAG] clone_cost frames=%ld avg_ms=%.4f max_ms=%.4f avg_roots=%.1f\n", frames, sumMs / frames, maxMs, static_cast<double>(rootsSum) / frames);
-			}
-		}
-	}
 	}
 	if (auto* ui = MissionInterfaceManager::instance()) { ZoneScopedN("ExtractRenderList.Hud"); MC2_HITCH_CAUSE("ExtractRenderList.Hud"); ui->extractHudSnapshot(); }
 	TracyPlot("RenderList.terrain", static_cast<int64_t>(lists.terrain.size()));

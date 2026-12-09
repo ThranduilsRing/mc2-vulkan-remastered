@@ -59,3 +59,17 @@ def test_guard_catches_a_staging_read():
     found = {m.group(0).strip() for m in SIM_STAGING.finditer(code_only(function_body(bad, "long X::render")))}
     assert found == {"unitAnim(", "simPosition_", "pendingSimRot_"}
     assert not SIM_STAGING.search("presentedAnimation().inJump + position.x + hazeFactor")
+
+
+def test_bldg_render_reads_its_extract_record_not_the_tick_members():
+    """BldgAppearance::render: the tick writes position, rotation, selected, teamId, homeTeamRelationship and the animation
+    state, so the body reads them only through drawRecord_ (locals shadow the members) and never calls the live IsStaticNow()."""
+    text = (ROOT / "mclib/bdactor_render.cpp").read_text(encoding="utf-8", errors="replace")
+    body = code_only(function_body(text, "long BldgAppearance::render"))
+    for name, member in (("position", "rec.position"), ("rotation", "rec.rotation"), ("selected", "rec.selected"),
+                         ("teamId", "rec.teamId"), ("homeTeamRelationship", "rec.homeTeamRelationship")):
+        assert re.search(rf"const\s+\w+(?:::\w+)?\s+{name}\s*=\s*{re.escape(member)}\s*;", body), f"{name} must shadow the member with the record copy"
+    assert not re.search(r"\bIsStaticNow\s*\(", body), "render must use isStaticNowInState(rec.animationState)"
+    # unitAnim() is allowed once: filling the fallback record for a draw that never went through an extract
+    assert len(re.findall(r"\bunitAnim\s*\(", body)) == 2, "unitAnim() only in the no-extract fallback record"
+    assert "!drawRecord_.valid" in body
