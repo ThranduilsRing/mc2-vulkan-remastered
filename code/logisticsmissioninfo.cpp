@@ -10,6 +10,7 @@ LogisticsMissionInfo.cpp			: Implementation of the LogisticsMissionInfo componen
 #include "mc2fmt.h"
 #include "mc2str.h"
 #include "objective_text.h"
+#include "purchase_catalog.h"
 #include "../GameOS/gameos/utils/mc2log.h"
 
 #include <algorithm>
@@ -476,6 +477,24 @@ std::expected<void, long> LogisticsMissionInfo::load( FitIniFile& file )
 		}
 
 
+	}
+
+	// Bonus tech of the stock missions this save has already passed: an older save, or one that jumped stages, may not hold it.
+	{
+		std::vector<std::string> passed, held;
+		for ( long g = 0; g < groupCount; g++ )
+			for ( const auto& info : groups[g].infos )
+				if ( g < currentStage || ( g == currentStage && info->completed ) )
+					passed.push_back( info->fileName );
+		for ( const auto& f : additionalPurchaseFiles )
+			held.emplace_back( f.get() );
+		for ( const auto& path : mc2purchase::missingBonusFiles( passed, held, missionPath,
+				[]( const std::string& p ) { return fileExists( p.c_str() ) != 0; } ) )
+		{
+			auto pfName = std::make_unique_for_overwrite<char[]>( path.size() + 1 );
+			strcpy( pfName.get(), path.c_str() );
+			additionalPurchaseFiles.push_back( std::move( pfName ) );
+		}
 	}
 
 	rulesHaveAi = mc2::rules::fitHasAi( file ); rules = mc2::rules::readFit( file, mc2::rules::legacyCampaignMods );	// optional block: an older save has none and plays under today's rules
