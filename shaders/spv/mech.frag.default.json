@@ -6,33 +6,33 @@
   "specializationParams": [],
   "artifact": "mech.frag.default.dbbae7d3.spv",
   "spv_dir": "shaders/spv",
-  "source_sha256": "6709073afb26f958269ede2ce8d77d82439dadbce5c1bd4dd4da9931391f8dfb",
-  "spirv_sha256": "5392a897459f16e3c35599d8d2a0db21a559b3048b752fcd60f236a4b62bdc89",
+  "source_sha256": "2c91483bbe5358cfe95ad9c9f873458342ee0808a4472880def238dbd502d23d",
+  "spirv_sha256": "f4c561dd99c4b87f7f77f085578d17693f3f7269093284f80c1876eeaa09c4de",
   "bindings": {
     "ubos": [
       {
-        "type": "_850",
+        "type": "_1038",
         "name": "TerrainFrameUBO",
         "block_size": 576,
         "set": 1,
         "binding": 0
       },
       {
-        "type": "_1248",
+        "type": "_1434",
         "name": "MechFrameUBO",
         "block_size": 272,
         "set": 0,
         "binding": 0
       },
       {
-        "type": "_1313",
+        "type": "_1498",
         "name": "EnvironmentUBO",
         "block_size": 416,
         "set": 0,
         "binding": 26
       },
       {
-        "type": "_1887",
+        "type": "_2072",
         "name": "MoverShadowFrame",
         "block_size": 14544,
         "set": 0,
@@ -41,7 +41,7 @@
     ],
     "ssbos": [
       {
-        "type": "_740",
+        "type": "_907",
         "name": "TerrainLightPoolVK",
         "readonly": true,
         "block_size": 0,
@@ -49,7 +49,7 @@
         "binding": 11
       },
       {
-        "type": "_906",
+        "type": "_1094",
         "name": "TerrainLightGridHeaderVK",
         "readonly": true,
         "block_size": 0,
@@ -57,7 +57,7 @@
         "binding": 12
       },
       {
-        "type": "_945",
+        "type": "_1133",
         "name": "TerrainLightGridIndicesVK",
         "readonly": true,
         "block_size": 0,
@@ -65,7 +65,7 @@
         "binding": 13
       },
       {
-        "type": "_1895",
+        "type": "_2080",
         "name": "TerrainCementBuf",
         "readonly": true,
         "block_size": 0,
@@ -127,7 +127,56 @@
     "images": []
   },
   "types": {
-    "_137": {
+    "_61": {
+      "name": "LpaShadowBasis",
+      "members": [
+        {
+          "name": "lightPos",
+          "type": "vec3"
+        },
+        {
+          "name": "f",
+          "type": "vec3"
+        },
+        {
+          "name": "r",
+          "type": "vec3"
+        },
+        {
+          "name": "u",
+          "type": "vec3"
+        },
+        {
+          "name": "tanHalf",
+          "type": "float"
+        },
+        {
+          "name": "kNear",
+          "type": "float"
+        },
+        {
+          "name": "A",
+          "type": "float"
+        },
+        {
+          "name": "B",
+          "type": "float"
+        },
+        {
+          "name": "tileOrigin",
+          "type": "vec2"
+        },
+        {
+          "name": "tile1",
+          "type": "uint"
+        },
+        {
+          "name": "contact",
+          "type": "bool"
+        }
+      ]
+    },
+    "_157": {
       "name": "SurfaceMaterial",
       "members": [
         {
@@ -164,7 +213,7 @@
         }
       ]
     },
-    "_738": {
+    "_905": {
       "name": "PoolLight",
       "members": [
         {
@@ -209,12 +258,12 @@
         }
       ]
     },
-    "_740": {
+    "_907": {
       "name": "TerrainLightPoolVK",
       "members": [
         {
           "name": "poolLights",
-          "type": "_738",
+          "type": "_905",
           "array": [
             0
           ],
@@ -226,7 +275,7 @@
         }
       ]
     },
-    "_850": {
+    "_1038": {
       "name": "TerrainFrameUBO",
       "members": [
         {
@@ -788,7 +837,7 @@
         }
       ]
     },
-    "_906": {
+    "_1094": {
       "name": "TerrainLightGridHeaderVK",
       "members": [
         {
@@ -805,7 +854,7 @@
         }
       ]
     },
-    "_945": {
+    "_1133": {
       "name": "TerrainLightGridIndicesVK",
       "members": [
         {
@@ -822,7 +871,7 @@
         }
       ]
     },
-    "_1194": {
+    "_1380": {
       "name": "MechRunPC",
       "members": [
         {
@@ -852,7 +901,7 @@
         }
       ]
     },
-    "_1248": {
+    "_1434": {
       "name": "MechFrameUBO",
       "members": [
         {
@@ -929,7 +978,7 @@
         }
       ]
     },
-    "_1313": {
+    "_1498": {
       "name": "EnvironmentUBO",
       "members": [
         {
@@ -1028,7 +1077,7 @@
         }
       ]
     },
-    "_1887": {
+    "_2072": {
       "name": "MoverShadowFrame",
       "members": [
         {
@@ -1076,7 +1125,7 @@
         }
       ]
     },
-    "_1895": {
+    "_2080": {
       "name": "TerrainCementBuf",
       "members": [
         {
