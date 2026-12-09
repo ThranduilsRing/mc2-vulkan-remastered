@@ -224,7 +224,7 @@ void GameAdapters::Vegetation::missionLoaded(Terrain* land, MissionMap* gameMap)
     std::optional<FieldRecipe> fieldRecipe;
     // MC2_GROUND_COVER=<name>: a look preset (grass density/height/clumping/colour/wind, rock scatter). Unset = the shipped meadow.
     GroundCover cover;
-    if (const auto presetName = mc2::gate::str<"MC2_GROUND_COVER">(); !presetName.empty() &&
+    if (const auto presetName = GosVegetation::groundCoverName(); !presetName.empty() &&
         std::all_of(presetName.begin(), presetName.end(), [](char ch) { return std::isalnum(static_cast<unsigned char>(ch)) || ch == '_' || ch == '-'; })) {
         std::ifstream in = mc2::platform::OpenDataStream("data/vegetation/presets/" + presetName + ".json");
         cover = readGroundCover(nlohmann::json::parse(in, nullptr, false));

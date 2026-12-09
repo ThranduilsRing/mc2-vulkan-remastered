@@ -1,0 +1,23 @@
+{
+  "name": "pebbles",
+  "plain": "Small scattered stones on open ground; no grass cards, so the grass and terrain look stay exactly as shipped. The default.",
+  "clumps": {
+    "keep": 0.0,
+    "woody_keep": 0.0
+  },
+  "field": {
+    "keep": 0.0
+  },
+  "rocks": {
+    "per100": 18.0,
+    "min": 1.5,
+    "max": 4.0,
+    "cluster": 0.2
+  },
+  "look": {
+    "wind": 1.0,
+    "dry": 0.0,
+    "variation": 1.0,
+    "lift": 1.0
+  }
+}
