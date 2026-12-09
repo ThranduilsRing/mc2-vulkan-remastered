@@ -18,20 +18,21 @@ WHOLE_FILES = [
     "mclib/mech3d_render.cpp", "mclib/gvactor_render.cpp", "mclib/bdactor_render.cpp", "mclib/terrain_render.cpp",
     "code/weaponbolt_render.cpp", "code/gametacmap.cpp", "code/controlgui_render.cpp", "GameOS/gameos/vk_render_infra.cpp",
 ]
-# (file, function-name regex): only that function body is draw-side.
-FUNCTIONS = [("code/pilot_drive.cpp", r"\bdrawHud\s*\(")]
+# The pilot's presentation entry points (Main): the HUD, the frame input sampler, the camera and the session check they share.
+# The tick-side twin validateSessionSim is deliberately not listed: it is the one place the session reads the live clock.
+FUNCTIONS = [("code/pilot_drive.cpp", rf"\b{name}\s*\(") for name in
+             ("drawHud", "sampleFrameInput", "updateCamera", "validateSessionPresentation", "validateSessionAt")]
 # Live reads that still exist: (file, stripped line text). Each needs a snapshot of its own, then leaves this list.
-KNOWN = {
-    ("code/pilot_drive.cpp", "if (g.mech->inventory[w].readyTime - scenarioTime <= 0.0f) ++ready;"),   # pilot HUD reads live mech state too
-    ("code/pilot_drive.cpp", "const float left = g.mech->inventory[w].readyTime - scenarioTime;"),
-}
+KNOWN: set[tuple[str, str]] = set()
 LIVE = re.compile(r"(?<![\w.>:])(?:::)?(turn|scenarioTime)\b(?!\s*\()")   # not a member (x.turn, p->turn, T::turn); ::turn is the global
+
+# Blanked before scanning, in order: block comment, line comment, raw string, string, char literal. A brace or a word inside any
+# of them must not reach function_bodies() (its brace count) or LIVE. The char literal covers '{', '}', '\n', '\x41'.
+_BLANK = re.compile(r"""/\*.*?\*/|//[^\n]*|R"([^()\\ \n]{0,16})\(.*?\)\1"|"(?:\\.|[^"\\\n])*"|'(?:\\[^'\n]*|[^'\\\n])'""", re.S)
 
 
 def strip(text: str) -> str:
-    def blank(m: re.Match) -> str:
-        return re.sub(r"[^\n]", " ", m.group(0))
-    return re.sub(r'/\*.*?\*/|//[^\n]*|"(?:\\.|[^"\\\n])*"', blank, text, flags=re.S)
+    return _BLANK.sub(lambda m: re.sub(r"[^\n]", " ", m.group(0)), text)
 
 
 def function_bodies(code: str, name_re: str):

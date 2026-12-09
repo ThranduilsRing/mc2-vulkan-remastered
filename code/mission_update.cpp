@@ -1409,7 +1409,7 @@ void overlapExtractHook() { extractRenderFrame(static_cast<float>(s_tickClock.al
 
 // The overlap hook table is installed from code/sim_render_hooks_install.cpp (one deterministic, logged install), not from a
 // static initialiser in this unit.
-mc2::overlap::Hooks mc2::sim::overlapHookTable() { return {overlapKickHook, overlapJoinHook, overlapExtractHook}; }
+mc2::overlap::Hooks mc2::sim::overlapHookTable() { return {overlapKickHook, overlapJoinHook, overlapExtractHook, [] { return mc2::pilot::enabled(); }}; }
 
 // Per-frame mission update. Normal play runs on the fixed 30 Hz sim tick (code/sim_tick_clock.h): the frame's
 // real time x game speed is banked, whole ticks run out of the bank, and a frame that banks no tick only redraws the

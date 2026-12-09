@@ -418,6 +418,8 @@ class BldgAppearance : public ObjectAppearance
 			long homeTeamRelationship = 0;
 			long animationState = 0;
 			float currentFrame = 0.0f;
+			bool inView = false;   // recalcBounds writes these two on the tick (updateTerrainObjects)
+			long currentLOD = 0;
 			bool valid = false;
 		};
 		DrawRecord drawRecord_;

@@ -12,12 +12,15 @@
 namespace mc2::overlap {
 
 // The mission code installs these; the main loop kicks after recording and joins after present.
-struct Hooks { void (*kick)(); void (*join)(); void (*extract)() = nullptr; };
+// drawReadsLiveSim: true while draw_screen still reads live sim objects (the opt-in pilot HUD), so MC2_SIM_EARLY_KICK defers the
+// tick past DrawScreen for that frame (drawKickEarly).
+struct Hooks { void (*kick)(); void (*join)(); void (*extract)() = nullptr; bool (*drawReadsLiveSim)() = nullptr; };
 void installHooks(const Hooks& hooks);
 // Idempotent: routes SIGABRT and the CRT invalid-parameter handler into crashbundle_fatal. Called from crashbundle_init.
 void installFatalHandlers(void (*fatalSink)(std::string_view));
 void extractRender(); // main thread, at ExtractRenderSnapshot: builds the frame's render list/clock (G7b K3)
 void joinTail();   // main thread: wait for the sim worker to finish (no-op if none is in flight)
+bool drawKickEarly(bool earlyKickGate);   // main thread, before DrawScreen: may the tick start before the draw records? (the gate, unless a live-reading draw is up)
 
 // Sim worker.
 void runOnWorker(std::function<void()> job);   // main thread only; one job at a time
