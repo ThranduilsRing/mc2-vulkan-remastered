@@ -208,7 +208,8 @@ void samplePerf(double frameMs) {
             s_cpu0 = sampleCpu();
             s_base = mc2_hitch2::takeSnapshot();
             mc2_hitch2::beginWaitWindow();
-            s_otherMc2 = otherMc2Count().value_or(-1);   // the process snapshot costs ms: take it here, not in a window frame
+            // The process snapshot costs ~30 ms inside the first window frame: only a HITCH diagnosis pays it, never a player or a plain FIRST60 run.
+            s_otherMc2 = mc2_diag::tagRequested("HITCH") ? otherMc2Count().value_or(-1) : -1;
         } else if (g_missionReadyT && s_n < kN) {
             s_ms[s_n++] = frameMs;
             if (s_n == kN && mc2_diag::tagRequested("FIRST60")) {
@@ -254,7 +255,7 @@ void samplePerf(double frameMs) {
         const auto cause = mc2_hitch2::takeCause();
         if (g_missionReadyT) {
             if (mc2_diag::tagRequested("HITCH")) startOtherMc2Sampler();
-            if ((frameMs > 10.0 || s_all.size() < 8) && mc2_diag::tagRequested("HITCH")) {   // the first frames after mission_ready always report
+            if (((frameMs > 10.0 || s_all.size() < 8) && mc2_diag::tagRequested("HITCH")) || (frameMs > 15.0 && mc2_diag::tagRequested("HITCHSLOW"))) {   // HITCH: first frames always report; HITCHSLOW: only frames over 15 ms, with no sampler thread and no early prints (they would perturb frame 2)
                 std::vector<float> tmp(s_all);
                 double med = 0.0;
                 if (!tmp.empty()) { std::nth_element(tmp.begin(), tmp.begin() + tmp.size() / 2, tmp.end()); med = tmp[tmp.size() / 2]; }
@@ -262,11 +263,10 @@ void samplePerf(double frameMs) {
                 mc2_hitch2::gpuMax4(gspan, gbusy);
                 int idx[mc2_hitch2::ScopeTable::kMax];
                 for (int i = 0; i < sc.n; ++i) idx[i] = i;
-                const int top = sc.n < 12 ? sc.n : 12;
+                const int top = sc.n < 40 ? sc.n : 40;
                 std::partial_sort(idx, idx + top, idx + sc.n, [&](int a, int b) { return sc.slots[a].ms > sc.slots[b].ms; });
                 std::string scopes;
                 for (int i = 0; i < top; ++i) scopes += std::string(sc.slots[idx[i]].name) + "=" + std::to_string(sc.slots[idx[i]].ms).substr(0, 5) + (i + 1 < top ? "," : "");
-                if (mc2_diag::tagRequested("HITCH"))
                 mc2::fmt::print_err("[HITCH v2] frame={} ms={:.1f} median={:.1f} waitidle_n={} waitidle_ms={:.2f} fence_n={} fence_ms={:.2f} staged_kb={} pipelines={} upload_kb={} objmap_records={} dirty_batches={} bake_state={} bake_cache={} sim_join_ms={:.2f} slot_ms={:.2f} acquire_ms={:.2f} composite_wait_ms={:.2f} gpu_span4_ms={:.2f} gpu_busy4_ms={:.2f} other_mc2={} scopes={} cause={}:{:.3f}\n",
                     mc2::fmt::as_u64(g_mc2RenderFrame), frameMs, med, mc2::fmt::as_u64(wic - s_wic), (win - s_win) / 1e6,
                     mc2::fmt::as_u64(fc - s_fc), (fn - s_fn) / 1e6, mc2::fmt::as_u64((sb - s_sb) / 1024), mc2::fmt::as_u64(pc - s_pc), mc2::fmt::as_u64((ub - s_ub) / 1024),

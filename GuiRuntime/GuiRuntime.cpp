@@ -14,6 +14,7 @@
 #include <optional>
 #include "mc2fmt.h"
 #include "../GameOS/gameos/debug_renderer.h"
+#include "../GameOS/gameos/hitch_stats.h"
 
 
 // Live cliff mesh-decal tuning panel.
@@ -453,7 +454,7 @@ static void BuildEditorDockspace() {
 void GuiRuntime::NewFrame() {
     if (!g_imguiInitialized) return;
 #ifdef MC2_VULKAN
-    mc2vk::getOrCreateEnginePresentVk().prepareImguiVulkanFrame();
+    { mc2_hitch2::Scope hitchPrep("gui.prepareVulkanFrame"); mc2vk::getOrCreateEnginePresentVk().prepareImguiVulkanFrame(); }
 #endif
     // Keep SDL's OS capture/warp path disabled even when synthetic input is active.
     if (gos_NoUserPresentRequested()) ImGui::GetIO().ConfigFlags |= ImGuiConfigFlags_NoMouse;
@@ -551,7 +552,7 @@ void GuiRuntime::NewFrame() {
     const bool liftNoMouse = input::scriptActive() && (ImGui::GetIO().ConfigFlags & ImGuiConfigFlags_NoMouse);
     if (liftNoMouse) ImGui::GetIO().ConfigFlags &= ~ImGuiConfigFlags_NoMouse;
     ui_script::frame();
-    ImGui::NewFrame();
+    { mc2_hitch2::Scope hitchImgui("gui.imguiNewFrame"); ImGui::NewFrame(); }
     if (liftNoMouse) ImGui::GetIO().ConfigFlags |= ImGuiConfigFlags_NoMouse;
     if (!s_editorMode) {
         const ImGuiViewport* vp = ImGui::GetMainViewport();

@@ -63,6 +63,7 @@ extern "C" int mc2_vk_shadow_island_prewarm(int,int);
 extern "C" int mc2_vk_shadow_island_load_bake(int,int);
 extern "C" int mc2_vk_overlay_prewarm(int,int);
 extern "C" int mc2_vk_impact_decals_prewarm(int,int);
+extern "C" int mc2_vk_imgui_prewarm(int,int);
 
 namespace mc2vk::infra {
 namespace {
@@ -1015,6 +1016,7 @@ void prewarm(int width,int height) {
     ready+=warm("shadows",mc2_vk_shadow_island_prewarm);
     mc2_vk_overlay_prewarm(width,height);
     ready+=mc2_vk_impact_decals_prewarm(width,height);
+    ready+=warm("imgui",mc2_vk_imgui_prewarm);
     if(auto* post=getGosPostProcess()) { post->prewarmVkFog(); post->prewarmVkScreenFx(); post->prewarmVkHzb(); }
     {
         auto& present=getOrCreateEnginePresentVk();
