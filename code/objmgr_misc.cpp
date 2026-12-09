@@ -1002,3 +1002,49 @@ void mc2BenchWalk(GameObjectManager& om, int rounds)
 	}
 	std::fflush(stderr);
 }
+
+// ---- DIAG (lane sep-movers-fx-1, not for merge): byte-diff write oracle for mover appearance objects. TSan substitute. ----
+#include <map>
+#include <unordered_map>
+namespace {
+struct OracleRec { const char* cls; std::vector<unsigned char> bytes; std::vector<unsigned char> bones; };
+std::unordered_map<const void*, OracleRec> g_oracleBefore;
+std::map<std::pair<std::string, size_t>, unsigned long long> g_oracleHits;
+bool oracleOn() { static const bool on = std::getenv("MC2_SIM_WRITE_ORACLE") != nullptr; return on; }
+}
+void mc2_simWriteOracleCapture()
+{
+	if (!oracleOn() || !ObjectManager) return;
+	g_oracleBefore.clear();
+	for (long i = 0; i < ObjectManager->getNumMovers(); ++i) {
+		auto* mover = ObjectManager->getMover(i);
+		if (!mover || !mover->getExists() || !mover->getAppearance()) continue;
+		auto* a = mover->getAppearance();
+		OracleRec rec;
+		if (dynamic_cast<Mech3DAppearance*>(a)) { rec.cls = "Mech3D"; rec.bytes.assign((unsigned char*)a, (unsigned char*)a + sizeof(Mech3DAppearance)); }
+		else if (dynamic_cast<GVAppearance*>(a)) { rec.cls = "GV"; rec.bytes.assign((unsigned char*)a, (unsigned char*)a + sizeof(GVAppearance)); }
+		else continue;
+		g_oracleBefore[a] = std::move(rec);
+	}
+}
+void mc2_simWriteOracleCompare(const char* phase)
+{
+	if (!oracleOn() || !ObjectManager) return;
+	bool printed = false;
+	for (long i = 0; i < ObjectManager->getNumMovers(); ++i) {
+		auto* mover = ObjectManager->getMover(i);
+		if (!mover || !mover->getExists() || !mover->getAppearance()) continue;
+		auto* a = mover->getAppearance();
+		auto it = g_oracleBefore.find(a);
+		if (it == g_oracleBefore.end()) continue;
+		const auto& rec = it->second;
+		const unsigned char* now = (const unsigned char*)a;
+		for (size_t b = 0; b < rec.bytes.size(); ++b) {
+			if (rec.bytes[b] == now[b]) continue;
+			const auto key = std::make_pair(std::string(phase) + ":" + rec.cls, b);
+			if (++g_oracleHits[key] == 1) { std::fprintf(stderr, "[SIM_WRITES v1] phase=%s class=%s off=%zu\n", phase, rec.cls, b); printed = true; }
+		}
+	}
+	if (printed) std::fflush(stderr);
+	g_oracleBefore.clear();
+}
