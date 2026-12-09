@@ -152,6 +152,13 @@
       "normal_source": "native:Crab_Body_NRM"
     }
   },
+  "cockpit_interior": {
+    "mesh": "/Game/Objects/Mechs/Crab/Model/Cockpit/Crab_Cockpit_SKM.Crab_Cockpit_SKM",
+    "glass": "/Game/Objects/Mechs/Crab/Model/Cockpit/Crab_CockpitGlass_STM.Crab_CockpitGlass_STM",
+    "scale": 0.4,
+    "offset_cm": [-1, 1.4594, 24.9677],
+    "camera_cm": [0, 0, 1]
+  },
   "cockpit": {
     "bone": "j_COCKPIT",
     "drop_glass": false,

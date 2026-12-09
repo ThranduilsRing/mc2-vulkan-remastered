@@ -6,6 +6,7 @@ using CUE4Parse.UE4.Assets.Exports;
 using CUE4Parse.UE4.Assets.Exports.Animation;
 using CUE4Parse.UE4.Assets.Exports.Material;
 using CUE4Parse.UE4.Assets.Exports.SkeletalMesh;
+using CUE4Parse.UE4.Assets.Exports.StaticMesh;
 using CUE4Parse.UE4.Assets.Exports.Texture;
 using CUE4Parse.UE4.Objects.Core.Math;
 using CUE4Parse.UE4.Objects.Core.Misc;
@@ -18,7 +19,7 @@ using SkiaSharp;
 
 namespace Mw5Extract;
 
-public record Request(string mesh, string[]? clips, string[]? materials, string[]? loadouts, string[]? textures, string[]? packages = null);
+public record Request(string mesh, string[]? clips, string[]? materials, string[]? loadouts, string[]? textures, string[]? packages = null, string[]? statics = null);
 public static class Program
 {
     static float[] V(FVector v) => [v.X,v.Y,v.Z];
@@ -35,8 +36,8 @@ public static class Program
         try
         {
             if (args is ["--fixture", var fixture]) { Native.Fixture(fixture); return 0; }
-            if (args.Length < 8 || args.Length % 2 != 0)
-                throw new ArgumentException("--install DIR --paks DIR --request JSON --out DIR [--ue 4.26|5.5] [--usmap FILE] [--aes HEX]");
+            if (args.Length < 6 || args.Length % 2 != 0)
+                throw new ArgumentException("--install DIR --paks DIR (--request JSON | --static OBJ[,OBJ...]) --out DIR [--ue 4.26|5.5] [--usmap FILE] [--aes HEX]");
             var a = Enumerable.Range(0,args.Length/2).ToDictionary(i=>args[2*i],i=>args[2*i+1]);
             string install = Path.GetFullPath(a["--install"]), output = Path.GetFullPath(a["--out"]);
             if (!Directory.Exists(install)) throw new DirectoryNotFoundException("Player install is missing");
@@ -67,7 +68,13 @@ public static class Program
             provider.Initialize(); provider.Mount();
             if (a.TryGetValue("--aes",out var aes)) provider.SubmitKey(new FGuid(),new FAesKey(aes));
             provider.PostMount();
-            var request = JsonConvert.DeserializeObject<Request>(File.ReadAllText(a["--request"])) ?? throw new InvalidDataException("Empty request");
+            if (!a.ContainsKey("--request") && !a.ContainsKey("--static")) throw new ArgumentException("Need --request or --static");
+            var request = a.TryGetValue("--request",out var requestFile)
+                ? JsonConvert.DeserializeObject<Request>(File.ReadAllText(requestFile)) ?? throw new InvalidDataException("Empty request")
+                : new Request("",[],[],[],[]);
+            // --static: UStaticMesh objects (cockpit glass, joystick, throttle) are exported beside any skeletal mesh.
+            if (a.TryGetValue("--static",out var staticList))
+                request = request with { statics = (request.statics ?? []).Concat(staticList.Split(',',StringSplitOptions.RemoveEmptyEntries)).ToArray() };
             Directory.CreateDirectory(output);
             var reader = new Reader(provider,output);
             reader.Extract(request);
@@ -102,6 +109,9 @@ public static class Program
                     var exports = provider.LoadPackage(path).GetExports().ToList();
                     Save(Path.GetFileNameWithoutExtension(path) + ".exports.json", exports);
                 });
+                var staticRows = new List<object>();
+                foreach (var path in r.statics ?? []) Attempt("static_mesh",path,()=>StaticMesh(path,staticRows));
+                if (staticRows.Count > 0) Save("statics.json",staticRows);
                 foreach (var path in r.clips ?? []) Attempt("animation",path,()=>Animation(provider.LoadPackageObject<UAnimSequence>(path)));
                 foreach (var path in r.materials ?? []) Attempt("material",path,()=>Material(provider.LoadPackageObject(path)));
                 var loadouts = new List<object>();
@@ -153,8 +163,32 @@ public static class Program
                     translation=V(s.RelativeLocation),rotation=Q(s.RelativeRotation.Quaternion()),scale=V(s.RelativeScale) };
             });
             Save("sockets.json",sockets.Values);
+            // Slot order = section material index; materials.json is deduplicated and unordered, so keep the table.
+            Save("mesh_materials.json",(m.Materials ?? []).Select(mat=>mat?.ToString()));
             foreach (var mat in m.Materials ?? []) if (mat != null) Attempt("material",mat.ToString()!,()=>Material(
-                mat.Load<UObject>() ?? throw new InvalidDataException("Material unresolved")));
+                mat.Load<UObject>() ?? throw new InvalidDataException("Material unresolved"),true));
+        }
+
+        // A static mesh has no skeleton: every vertex gets the single influence (bone 0, weight 1) so the native
+        // MW5M reader and from_native.read_mesh accept it unchanged. Sections keep the slot -> material mapping.
+        void StaticMesh(string path,List<object> rows)
+        {
+            var m = provider.LoadPackageObject<UStaticMesh>(path);
+            if (!m.TryConvert(out var converted) || converted.LODs.Count == 0)
+                throw new InvalidDataException("No readable static mesh LOD");
+            var lod = converted.LODs[0];
+            var vertices = lod.Verts.Select(v=>new Vertex(V(v.Position),[v.Normal.X,v.Normal.Y,v.Normal.Z],
+                [v.UV.U,v.UV.V],[new Influence(0,1)])).ToArray();
+            var ib = lod.Indices.Value;
+            uint[] indices = ib.Indices32.Length > 0 ? ib.Indices32 : ib.Indices16.Select(x=>(uint)x).ToArray();
+            Directory.CreateDirectory(Path.Combine(output,"statics"));
+            string id = Native.Id(m.GetPathName()), file = "statics/"+id+".bin";
+            Native.Mesh(Path.Combine(output,file),vertices,indices);
+            var slots = (m.StaticMaterials ?? []).Select(s=>new { slot=s.MaterialSlotName.Text, material=s.MaterialInterface?.ToString() }).ToArray();
+            rows.Add(new { asset=m.GetPathName(), file, space="UE_LH_Z_UP_CM", slots,
+                sections=lod.Sections.Value.Select(s=>new { material=s.MaterialIndex, firstIndex=s.FirstIndex, indexCount=s.NumFaces*3 }) });
+            foreach (var mat in m.StaticMaterials ?? []) if (mat.MaterialInterface != null) Attempt("material",mat.MaterialInterface.ToString()!,()=>Material(
+                mat.MaterialInterface.Load<UObject>() ?? throw new InvalidDataException("Material unresolved"),true));
         }
 
         void Animation(UAnimSequence a)
@@ -193,10 +227,26 @@ public static class Program
         static FVector AnimationScale(FVector scale) =>
             Math.Abs(scale.X-1) > .001f || Math.Abs(scale.Y-1) > .001f || Math.Abs(scale.Z-1) > .001f ? scale : new FVector(1);
 
-        void Material(UObject obj)
+        // A mesh slot that holds a base UMaterial (not an instance) keeps the texture defaults of its parameter table
+        // (the Hunchback cockpit's Standardized_Frametile slot). Parents stay on the bridge: only slots are decoded.
+        void BaseMaterial(UMaterial um,string path)
+        {
+            var table = Newtonsoft.Json.Linq.JObject.Parse(JsonConvert.SerializeObject(um))["Properties"]?["CachedExpressionData"]?["Parameters"];
+            var names = table?["RuntimeEntries[2]"]?["ParameterInfos"]?.Select(p=>(string?)p["Name"]).ToArray() ?? [];
+            var assets = table?["TextureValues"]?.Select(p=>(string?)p["ObjectPath"]).ToArray() ?? [];
+            if (names.Length != assets.Length) throw new InvalidDataException("Base material texture table does not line up");
+            var list = names.Zip(assets,(n,a)=>new { name=n, asset=a == null ? null : a[..a.LastIndexOf('.')] + "." + a[..a.LastIndexOf('.')].Split('/')[^1] }).ToArray();
+            materials[path] = new { asset=path, parent=(string?)null, baseMaterial=true, scalars=Array.Empty<object>(), vectors=Array.Empty<object>(),
+                textures=list };
+            foreach (var t in list.Where(t=>t.asset != null && !t.asset.StartsWith("Engine/"))) Attempt("texture",t.asset!,()=>Texture(
+                provider.LoadPackageObject<UTexture2D>(t.asset!)));
+        }
+
+        void Material(UObject obj,bool slot=false)
         {
             string path = obj.GetPathName();
             if (materials.ContainsKey(path)) return;
+            if (slot && obj is UMaterial um) { BaseMaterial(um,path); return; }
             if (obj is not UMaterialInstanceConstant m) throw new InvalidDataException("Only material instances decoded; base material stays on bridge");
             // Retain local overrides and parent chain, including MTI/SKN names and static switches.
             materials[path] = new { asset=path, parent=m.Parent?.GetPathName(), scalars=m.ScalarParameterValues,

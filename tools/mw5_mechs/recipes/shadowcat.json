@@ -156,6 +156,13 @@
       "normal_source": "native:ShadowCat_Body_NRM"
     }
   },
+  "cockpit_interior": {
+    "mesh": "/Game/DLC7/Objects/Mechs/CLANS/ShadowCat/Model/Cockpit/ShadowCat_Cockpit_SKM.ShadowCat_Cockpit_SKM",
+    "glass": "/Game/DLC7/Objects/Mechs/CLANS/ShadowCat/Model/Cockpit/ShadowCat_CockpitGlass_STM.ShadowCat_CockpitGlass_STM",
+    "scale": 0.4,
+    "offset_cm": [0, -0.5, -0.43],
+    "camera_cm": [0, 0, 1]
+  },
   "cockpit": {
     "bone": "j_COCKPIT",
     "drop_glass": false,

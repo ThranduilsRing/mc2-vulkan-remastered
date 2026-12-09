@@ -157,6 +157,13 @@
       "normal_source": "native:Stormcrow_Body_NRM"
     }
   },
+  "cockpit_interior": {
+    "mesh": "/Game/DLC7/Objects/Mechs/CLANS/Stormcrow/Model/Cockpit/Stormcrow_Cockpit_SKM.Stormcrow_Cockpit_SKM",
+    "glass": "/Game/DLC7/Objects/Mechs/CLANS/Stormcrow/Model/Cockpit/Stormcrow_CockpitGlass_STM.Stormcrow_CockpitGlass_STM",
+    "scale": 0.4,
+    "offset_cm": [0, 0.33, 60.9442],
+    "camera_cm": [0, 0, 1]
+  },
   "cockpit": {
     "bone": "j_COCKPIT",
     "drop_glass": true,

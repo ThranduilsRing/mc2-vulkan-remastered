@@ -246,6 +246,28 @@ def convert(source):
     return g.doc
 
 
+def read_statics(source):
+    """statics.json rows from the kit's --static mode, geometry in glTF RH Y-up metres (same basis and winding as the skinned mesh).
+
+    Returns {asset: {"positions", "normals", "uvs", "indices", "sections", "slots"}}; empty when the extraction had no statics."""
+    source = Path(source)
+    listing = source/"statics.json"
+    if not listing.exists():
+        return {}
+    out = {}
+    for row in json.loads(listing.read_text()):
+        if row.get("space") != "UE_LH_Z_UP_CM":
+            raise ValueError("native static space mismatch")
+        vertices, indices = read_mesh(source/row["file"], 1)
+        for s in row["sections"]:
+            if s["firstIndex"] < 0 or s["indexCount"] <= 0 or s["firstIndex"] + s["indexCount"] > len(indices):
+                raise ValueError("invalid static section")
+        out[row["asset"]] = {"positions": [v[0] for v in vertices], "normals": [v[1] for v in vertices],
+                             "uvs": [tuple(v[2]) for v in vertices], "indices": indices,
+                             "sections": row["sections"], "slots": row["slots"]}
+    return out
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("source", type=Path)

@@ -153,6 +153,13 @@
       "normal_source": "native:Vulcan_Body_NRM"
     }
   },
+  "cockpit_interior": {
+    "mesh": "/Game/DLC1/Objects/Mechs/Vulcan/Model/Cockpit/Vulcan_Cockpit_SKM.Vulcan_Cockpit_SKM",
+    "glass": "/Game/DLC1/Objects/Mechs/Vulcan/Model/Cockpit/Vulcan_CockpitGlass_STM.Vulcan_CockpitGlass_STM",
+    "scale": 0.4,
+    "offset_cm": [0.432, 0.0002, 32.5517],
+    "camera_cm": [0, 0, 1]
+  },
   "cockpit": {
     "bone": "j_COCKPIT",
     "drop_glass": false,

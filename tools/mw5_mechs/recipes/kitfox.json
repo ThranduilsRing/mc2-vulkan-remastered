@@ -158,6 +158,13 @@
       "normal_source": "native:KitFox_Body_NRM"
     }
   },
+  "cockpit_interior": {
+    "mesh": "/Game/DLC7/Objects/Mechs/CLANS/KitFox/Model/Cockpit/Kitfox_Cockpit_SKM.Kitfox_Cockpit_SKM",
+    "glass": "/Game/DLC7/Objects/Mechs/CLANS/KitFox/Model/Cockpit/Kitfox_CockpitGlass_STM.Kitfox_CockpitGlass_STM",
+    "scale": 0.4,
+    "offset_cm": [0.015, -0.21, 0.19],
+    "camera_cm": [0, 0, 1]
+  },
   "cockpit": {
     "bone": "j_COCKPIT",
     "drop_glass": true,

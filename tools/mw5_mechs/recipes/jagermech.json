@@ -153,6 +153,13 @@
       "normal_source": "native:Jagermech_Body_NRM"
     }
   },
+  "cockpit_interior": {
+    "mesh": "/Game/Objects/Mechs/Jagermech/Model/Cockpit/Jagermech_Cockpit_SKM.Jagermech_Cockpit_SKM",
+    "glass": "/Game/Objects/Mechs/Jagermech/Model/Cockpit/Jagermech_CockpitGlass_STM.Jagermech_CockpitGlass_STM",
+    "scale": 0.5,
+    "offset_cm": [0, -54.5533, 23.2254],
+    "camera_cm": [0, 0, 1]
+  },
   "cockpit": {
     "bone": "j_COCKPIT",
     "drop_glass": true,

@@ -153,6 +153,13 @@
       "normal_source": "native:Victor_Body_NRM"
     }
   },
+  "cockpit_interior": {
+    "mesh": "/Game/Objects/Mechs/Victor/Model/Cockpit/Victor_Cockpit_SKM.Victor_Cockpit_SKM",
+    "glass": "/Game/Objects/Mechs/Victor/Model/Cockpit/Victor_CockpitGlass_STM.Victor_CockpitGlass_STM",
+    "scale": 0.4,
+    "offset_cm": [-1.7671, 70, -10],
+    "camera_cm": [0, 0, 1]
+  },
   "cockpit": {
     "bone": "j_COCKPIT",
     "drop_glass": false,

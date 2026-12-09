@@ -44,6 +44,8 @@ FORBIDDEN_NAMES = [
     "Umodel.exe", "FModel.exe", "CUE4Parse.dll", "oo2core_9_win64.dll", "Oodle.dll",
     "Weapon_Mech_fake.glb", "fake_SKM.glb", "fake_MSK.tga", "fake_MTI.json",
     "Timberwolf_fake.glb", "TBR_fake.glb",
+    "cockpit_interior.glb", "cockpit_interior.json", "mods/mw5_mechs/data/cockpit_interior/javelin/cockpit_interior_0_nrm.ktx2",
+    "data/cockpit_interior/atlas/x.ktx2", "Cockpit_Interior.GLB",
     "tools/mw5_mechs/work/recipe.json", "tools/mw5_kit/_bin/tool.exe",
 ]
 

@@ -107,6 +107,7 @@ NAME_PATTERNS = (
     "*.psk", "*.pskx", "*.psa", "*.uemodel", "*.ueanim",
     "umodel*", "fmodel*", "cue4parse*", "oo2core*", "oodle*", "weapon_mech_*",
     "*_skm.*", "*_msk.*", "*_mti.*", "timberwolf_*", "tbr_*",
+    "cockpit_interior*",
 )
 
 
