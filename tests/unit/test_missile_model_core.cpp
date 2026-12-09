@@ -113,10 +113,10 @@ TEST_CASE("missile model: ripple fire spaces the launches and the last rocket la
 TEST_CASE("missile model: the bolts of one salvo ripple as one") {
     mm::SalvoInput in; in.seed = 7; in.launch = {0, 0, 10}; in.target = in.aim = {600, 0, 10}; in.flight = 4.0f; in.count = 5;
     mm::Rocket r[mm::kMaxRockets];
-    in.current = {30, 0, 10};                                       // 5 % into the flight: rockets 0-3 have left
-    in.firstRocket = 0; CHECK(mm::salvoRockets(in, r, mm::kMaxRockets) == 4);
-    in.firstRocket = 3; CHECK(mm::salvoRockets(in, r, mm::kMaxRockets) == 1); CHECK(r[0].index == 3);
-    in.firstRocket = 4; CHECK(mm::salvoRockets(in, r, mm::kMaxRockets) == 0);   // the last bolt's rocket is still in its tube
+    in.current = {6, 0, 10};                                        // 1 % into the flight: rockets 0 and 1 have left (30 ms apart)
+    in.firstRocket = 0; CHECK(mm::salvoRockets(in, r, mm::kMaxRockets) == 2);
+    in.firstRocket = 1; CHECK(mm::salvoRockets(in, r, mm::kMaxRockets) == 1); CHECK(r[0].index == 1);
+    in.firstRocket = 2; CHECK(mm::salvoRockets(in, r, mm::kMaxRockets) == 0);   // the last bolt's rocket is still in its tube
     in.current = in.target;
     CHECK(mm::salvoRockets(in, r, mm::kMaxRockets) == 1); CHECK(glm::length(r[0].pos - in.target) < 0.5f);
     in.firstRocket = 9; CHECK(mm::salvoRockets(in, r, mm::kMaxRockets) == 1);   // a stale index cannot run past the salvo
