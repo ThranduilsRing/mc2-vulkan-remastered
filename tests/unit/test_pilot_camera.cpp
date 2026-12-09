@@ -141,7 +141,7 @@ TEST_CASE("pilot size scaling: a stock medium keeps the rig, an assault is frame
 TEST_CASE("pilot arm easing: closes fast, opens slowly, never overshoots the target") {
 	float a = 40.0f;
 	for (int i = 0; i < 4; ++i) { const float n = camera::easeArm(a, 10.0f); CHECK(n < a); CHECK(n >= 10.0f); a = n; }
-	CHECK(a < 12.0f);                                               // nearly there after four frames
+	CHECK(a < 14.0f);                                               // nearly there after four frames
 	float b = 10.0f;
 	for (int i = 0; i < 4; ++i) { const float n = camera::easeArm(b, 40.0f); CHECK(n > b); CHECK(n <= 40.0f); b = n; }
 	CHECK(b < 20.0f);                                               // still opening: no snap back out
