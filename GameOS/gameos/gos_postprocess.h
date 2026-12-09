@@ -208,7 +208,9 @@ public:
     // destroyVkPostFogNative(): torn down from destroyFBOs() (resize; the shared
     // GBuffer it borrows is rebuilt) and destroy(). Defined in
     // vulkan_post_fog_native.cpp (Vulkan renderer).
-    bool  runVkPostFogNative();
+    // injectOnly: record only the night froxel inject, at the head of the post chain, before any chain render pass opens (the later full call
+    // finds it done and records the fog draws in the one chain pass).
+    bool  runVkPostFogNative(bool injectOnly = false);
     void  destroyVkPostFogNative();
     struct VkPostFogNative;             // defined in vulkan_post_fog_native.cpp
     // Owner of the state: releases through destroy_state (idles the GPU first), defined next to the state.
