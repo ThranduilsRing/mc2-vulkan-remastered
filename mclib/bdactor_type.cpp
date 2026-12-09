@@ -106,8 +106,8 @@ static long importOverrideGeometry(const ModelOverrideRecord& ov, std::string_vi
 long Bldg_PrecookModelOverrideShapes()
 {
 	long imported = 0;
-	const auto importChain = [&](const ModelOverrideRecord& ov, const std::string& source, const std::vector<ModelOverrideLod>& lods) {
-		const auto one = [&](const std::string& rel) {
+	const auto importChain = [&](const ModelOverrideRecord& ov, std::string_view source, const std::vector<ModelOverrideLod>& lods) {
+		const auto one = [&](std::string_view rel) {
 			if (rel.empty()) return;
 			try {
 				TG_TypeMultiShape shape;
