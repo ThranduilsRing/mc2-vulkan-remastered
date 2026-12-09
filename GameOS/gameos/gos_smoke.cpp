@@ -262,7 +262,7 @@ void samplePerf(double frameMs) {
                 mc2_hitch2::gpuMax4(gspan, gbusy);
                 int idx[mc2_hitch2::ScopeTable::kMax];
                 for (int i = 0; i < sc.n; ++i) idx[i] = i;
-                const int top = sc.n < 12 ? sc.n : 12;
+                const int top = sc.n < 40 ? sc.n : 40;
                 std::partial_sort(idx, idx + top, idx + sc.n, [&](int a, int b) { return sc.slots[a].ms > sc.slots[b].ms; });
                 std::string scopes;
                 for (int i = 0; i < top; ++i) scopes += std::string(sc.slots[idx[i]].name) + "=" + std::to_string(sc.slots[idx[i]].ms).substr(0, 5) + (i + 1 < top ? "," : "");

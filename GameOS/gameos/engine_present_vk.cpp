@@ -3356,3 +3356,10 @@ EnginePresentVk& getOrCreateEnginePresentVk() {
 
 }  // namespace mc2vk
 
+// Load-time prewarm: the ImGui Vulkan backend builds its font texture (a queue-idle wait plus a direct submit) on the first prepare. Left to
+// the first gameplay frame it cost ~24 ms of the first main-loop frame; the loading screen only drives it when it draws ImGui text.
+extern "C" int mc2_vk_imgui_prewarm(int, int) {
+    if (!ImGui::GetCurrentContext()) return 0;
+    return mc2vk::getOrCreateEnginePresentVk().prepareImguiVulkanFrame() ? 1 : 0;
+}
+
