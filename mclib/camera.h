@@ -374,7 +374,11 @@ class Camera
 		static constexpr int    kDefaultPreset = mc2::options::RenderOptions{}.cameraView;
 		static float            DefaultFov;				//horizontal degrees
 		static float            DefaultPitchDelta;
-		static void				applyPreset (int preset);
+		static void				applyPreset (int preset, float fovOption = 0.0f);
+		// The lens a preset plus the player's Field of view option give: fovOption 0 keeps the preset's own, else it is clamped to 30..90.
+		static float            effectiveFov (int preset, float fovOption);
+		// Applies the Field of view option to the camera in play at once (Graphics options); the preset's altitude and pitch stay.
+		void                    applyFovOption (int preset, float fovOption);
 		static float            presetFov (int preset);
 		static float            presetAltScale (int preset);
 		static float            presetPitchDelta (int preset);

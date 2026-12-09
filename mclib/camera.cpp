@@ -117,10 +117,23 @@ float Camera::DefaultPitchDelta = 0.0f;
 float Camera::presetFov (int preset) { return kCameraPresets[clampPreset(preset)].fov; }
 float Camera::presetAltScale (int preset) { return kCameraPresets[clampPreset(preset)].altScale; }
 float Camera::presetPitchDelta (int preset) { return kCameraPresets[clampPreset(preset)].pitchDelta; }
-void Camera::applyPreset (int preset)
+float Camera::effectiveFov (int preset, float fovOption)
+{
+	if (!(fovOption > 0.0f)) return presetFov(preset);
+	return fovOption < 30.0f ? 30.0f : (fovOption > 90.0f ? 90.0f : fovOption);
+}
+void Camera::applyFovOption (int preset, float fovOption)
+{
+	DefaultFov = effectiveFov(preset, fovOption);
+	if (!usePerspective) return;
+	camera_fov = DefaultFov;
+	goalFOVTime = 0.0f;
+	cosHalfFOV = cos(camera_fov * 0.7071f * DEGREES_TO_RADS);	//same view-cone constant as init
+}
+void Camera::applyPreset (int preset, float fovOption)
 {
 	const CameraPresetRow& row = kCameraPresets[clampPreset(preset)];
-	DefaultFov = row.fov;
+	DefaultFov = effectiveFov(preset, fovOption);
 	DefaultPitchDelta = row.pitchDelta;
 	AltitudeDefault = kStockAltitudeDefault * row.altScale;
 }
@@ -614,7 +627,7 @@ long Camera::init (FitIniFilePtr cameraFile )
 	//-------------------------------------------
 	// To get it working again.
 	usePerspective = true;
-	applyPreset(mc2::options::current().cameraView);
+	applyPreset(mc2::options::current().cameraView, mc2::options::current().cameraFov);
 	camera_fov = DefaultFov;
 	cosHalfFOV = cos(camera_fov * 0.7071f * DEGREES_TO_RADS);				//Cosine of half the FOV for view cone.
 	
