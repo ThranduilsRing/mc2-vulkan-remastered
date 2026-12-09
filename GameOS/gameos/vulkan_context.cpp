@@ -74,12 +74,17 @@ std::unique_lock<std::timed_mutex> lockSubmit(std::timed_mutex& m) {
     if (lock.owns_lock()) return lock;
     ZoneScopedN("VK.QueueLockWait");
     if (present_thread::onWorker()) { lock.lock(); return lock; }
-    auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(30);
+#ifdef MC2_TSAN   // ThreadSanitizer + software Vulkan: a frame takes seconds, which is not a hang
+    constexpr auto kSubmitHung = std::chrono::seconds(1800);
+#else
+    constexpr auto kSubmitHung = std::chrono::seconds(30);
+#endif
+    auto deadline = std::chrono::steady_clock::now() + kSubmitHung;
     while (!lock.try_lock_for(std::chrono::milliseconds(2))) {
         present_thread::pumpWindowMessages();
         if (std::chrono::steady_clock::now() < deadline) continue;
         present_thread::hungWait("submitMutex_ held >30s by the present worker");
-        deadline = std::chrono::steady_clock::now() + std::chrono::seconds(30);
+        deadline = std::chrono::steady_clock::now() + kSubmitHung;
     }
     return lock;
 }

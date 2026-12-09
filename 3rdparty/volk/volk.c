@@ -120,9 +120,15 @@ VkResult volkInitialize(void)
 	vkGetInstanceProcAddr = (PFN_vkGetInstanceProcAddr)dlsym(module, "vkGetInstanceProcAddr");
 	VOLK_RESTORE_GCC_PEDANTIC_WARNINGS
 #else
-	void* module = dlopen("libvulkan.so.1", RTLD_NOW | RTLD_LOCAL | RTLD_DEEPBIND);
+#if defined(MC2_TSAN)
+	/* MC2_TSAN build: the sanitizer runtime aborts a dlopen carrying RTLD_DEEPBIND. */
+	#define MC2_VOLK_DLOPEN_FLAGS (RTLD_NOW | RTLD_LOCAL)
+#else
+	#define MC2_VOLK_DLOPEN_FLAGS (RTLD_NOW | RTLD_LOCAL | RTLD_DEEPBIND)
+#endif
+	void* module = dlopen("libvulkan.so.1", MC2_VOLK_DLOPEN_FLAGS);
 	if (!module)
-		module = dlopen("libvulkan.so", RTLD_NOW | RTLD_LOCAL | RTLD_DEEPBIND);
+		module = dlopen("libvulkan.so", MC2_VOLK_DLOPEN_FLAGS);
 	if (!module)
 		return VK_ERROR_INITIALIZATION_FAILED;
 	VOLK_DISABLE_GCC_PEDANTIC_WARNINGS
