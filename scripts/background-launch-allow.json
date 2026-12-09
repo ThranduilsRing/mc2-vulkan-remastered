@@ -40,6 +40,7 @@
     "tools/tracy_capture_compare.py": "engine launcher through nofocus.spawn/run (vetted by exe_guard); launch-site audit 2026-10-10"
   },
   "direct_spawn": {
+    "scripts/tests/test_box_run_robust.py": "Runs a bash snippet of box_run's lease gate to completion with console_child kwargs and captured stdio; no engine, game or editor is launched.",
     "scripts/tests/test_box_lease_per_gpu.py": "Runs generated bash lease scripts and a python helper under tmp_path with console_child kwargs and captured stdio; no engine, game or editor is launched.",
     "tools/precook_pack.py": "Runs the headless mc2_mod_load cooker to completion with console_child kwargs; it opens no window, never the game or the editor.",
     "tools/lane_check.py": "Runs the lane gates (lane_merge --lint, check-contracts, pytest, box_run) to completion with hidden console_child kwargs; never the game or the editor.",
