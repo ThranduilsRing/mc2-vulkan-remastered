@@ -913,8 +913,8 @@ bool gosPostProcess::runVkPostFogNative()
             std::memcpy(p.u_fogColor, oobFogColor_, sizeof(p.u_fogColor));
         p.u_fogOpacity  = oobFogOpacity_;
         p.u_horizonClampEnabled = fogHorizonClampEnabled_ ? 1 : 0;
-        p.u_horizonFadeStartSin = fogHorizonFadeStartSin_;
-        p.u_horizonFadeEndSin   = fogHorizonFadeEndSin_;
+        p.u_horizonFadeStartSin = oobFadeStartSin_;   // SKY-SHIP-1: own band, the sky above the horizon is not fogged
+        p.u_horizonFadeEndSin   = oobFadeEndSin_;
         p.u_time = animTime;
         if (void* m = frame.oobUbo.map()) {
             std::memcpy(m, &p, sizeof(p));
