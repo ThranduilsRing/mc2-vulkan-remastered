@@ -40,6 +40,8 @@ static const bool s_legacyKtx2Registered = (mc2::vfs::setLegacyKtx2Converter(&mc
 #include <zlib.h>
 
 extern void startup_phase(std::string_view name);
+namespace graphics { void pump_loading_events(); }
+void gos_PrefetchDefaultSky();
 
 // Each engine-init step answers the OS at its edges (the window was created before init: an unpumped window is ghosted "not
 // responding" after about 5 s) and names itself in the log when it takes 100 ms or more.
@@ -53,7 +55,8 @@ struct StartupZone {
 		const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t).count();
 		if (ms >= 100.0) mc2::fmt::print_out("[STARTUP_ZONE] {} {:.0f} ms\n", name, ms);
 	}
-	static void pump() { if (mc2::load::checkpoint) mc2::load::checkpoint(); }
+	// Answers the OS and re-presents the splash behind the load (the redraw is rate-limited inside).
+	static void pump() { if (mc2::load::checkpoint) graphics::pump_loading_events(); }
 };
 #define STARTUP_ZONE_CAT2(a, b) a##b
 #define STARTUP_ZONE_CAT(a, b) STARTUP_ZONE_CAT2(a, b)
@@ -1151,6 +1154,7 @@ void __stdcall InitializeGameEngine()
 			int param = log_SPLASH;
 			if ( MPlayer && MPlayer->launchedFromLobby )
 				param = log_ZONE;
+			gos_PrefetchDefaultSky();
 			{ ZoneScopedN("InitializeGameEngine logistics.start");
 			logistics->start( param);				//Always start with logistics in Splash Screen Mode
 			}

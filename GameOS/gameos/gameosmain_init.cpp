@@ -233,10 +233,15 @@ void initResolutionFromConfig() {
                     if (dm && dm->w > 0 && dm->h > 0)
                     {
                         std::vector<mc2::displayfit::Mode> offered;
-                        int nModes = 0;
-                        SDL_DisplayMode** modes = SDL_GetFullscreenDisplayModes(SDL_GetPrimaryDisplay(), &nModes);
-                        for (int i = 0; modes && i < nModes; ++i) offered.push_back({ modes[i]->w, modes[i]->h, 0 });
-                        SDL_free(modes);
+                        // The mode list is only read when the saved size does not fit: listing every mode of a 4K display costs about two
+                        // seconds, all of it before the window exists.
+                        if (!mc2::displayfit::fits(Environment.screenWidth, Environment.screenHeight, dm->w, dm->h))
+                        {
+                            int nModes = 0;
+                            SDL_DisplayMode** modes = SDL_GetFullscreenDisplayModes(SDL_GetPrimaryDisplay(), &nModes);
+                            for (int i = 0; modes && i < nModes; ++i) offered.push_back({ modes[i]->w, modes[i]->h, 0 });
+                            SDL_free(modes);
+                        }
                         const auto pick = mc2::displayfit::chooseStartup(Environment.screenWidth, Environment.screenHeight, offered, dm->w, dm->h);
                         if (pick.fellBack)
                         {
