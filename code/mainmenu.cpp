@@ -1232,7 +1232,8 @@ namespace {
 // each). Change this constant to compare; MC2_MENU_BACKDROP=<0-4> overrides it for a run (dev), MC2_MENU_BACKDROP_DRIFT=1 adds a
 // very slow pan (default off).
 constexpr int kMenuBackdrop = 4;   // owner pick 2026-12-07: crop D (only D ships; 1-3 fall back to 0)
-constexpr long kBackdropAnimObjects = 21;   // mcl_sp.fit AnimObjects 0..20: stars, moon, planet tiles; 21+ is the frame
+constexpr long kBackdropAnimObjects = 21;   // mcl_sp.fit AnimObjects 0..20: stars (0-11), moon (12), planet tiles (13-20); 21+ is the frame
+constexpr long kBackdropFirstBody = 12;     // first AnimObject kept over the new backdrop (the moon)
 
 int menuBackdropChoice()
 {
@@ -1316,24 +1317,42 @@ bool drawMenuBackdrop(int choice)
 
 void MainMenu::renderPlanetBackground(LogisticsScreen& scene)
 {
-	// New backdrop: drawn first, full screen; the original stars/moon/planet tiles are hidden while it shows.
+	// New backdrop: drawn first, full screen, in the UI layer; it replaces only the starfield tiles (AnimObjects 0-11). The moon (12) and
+	// the eight planet tiles (13-20) draw over it.
 	const bool newBackdrop = drawMenuBackdrop(menuBackdropChoice());
-	const long hidden = std::min(kBackdropAnimObjects, scene.animObjectsCount);
-	if (newBackdrop)
-		for (long i = 0; i < hidden; ++i)
-			scene.animObjects[i].showGUIWindow(false);
+	const long animCount = scene.animObjectsCount;
+	const long lastBody = std::min(kBackdropAnimObjects, animCount);
 	// The eight Planet tiles move together; the stars and menu frame stay fixed.
 	const double driftTime = gos_GetElapsedTime();
 	const int driftX = static_cast<int>(std::lround(6.0 * std::sin(driftTime / 90.0)));
 	const int driftY = static_cast<int>(std::lround(3.0 * std::sin(driftTime / 120.0)));
-	for (long i = 13; i < std::min(21L, scene.animObjectsCount); ++i)
+	if (newBackdrop)
+	{
+		// The legacy scene draws as GameOS quads, which composite before the UI layer and so would sit under the backdrop. Hide
+		// 0-20 there and draw the moon and planet through the UI-layer bridge, in order, right after the backdrop.
+		for (long i = 0; i < lastBody; ++i)
+			scene.animObjects[i].showGUIWindow(false);
+		scene.render();
+		aObject::beginGuiBridgeCanvas();
+		for (long i = kBackdropFirstBody; i < lastBody; ++i)
+		{
+			const bool drift = i >= 13;
+			scene.animObjects[i].showGUIWindow(true);
+			if (drift) scene.animObjects[i].move(driftX, driftY);
+			scene.animObjects[i].render();
+			if (drift) scene.animObjects[i].move(-driftX, -driftY);
+			scene.animObjects[i].showGUIWindow(false);
+		}
+		aObject::endGuiBridge();
+		for (long i = 0; i < lastBody; ++i)
+			scene.animObjects[i].showGUIWindow(true);
+		return;
+	}
+	for (long i = 13; i < std::min(21L, animCount); ++i)
 		scene.animObjects[i].move(driftX, driftY);
 	scene.render();
-	for (long i = 13; i < std::min(21L, scene.animObjectsCount); ++i)
+	for (long i = 13; i < std::min(21L, animCount); ++i)
 		scene.animObjects[i].move(-driftX, -driftY);
-	if (newBackdrop)
-		for (long i = 0; i < hidden; ++i)
-			scene.animObjects[i].showGUIWindow(true);
 }
 
 // Last menu shot written (or failed): log it and quit the way the Exit prompt does.
