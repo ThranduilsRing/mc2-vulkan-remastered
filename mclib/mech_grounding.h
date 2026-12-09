@@ -8,6 +8,7 @@
 #include "math/mc2_xform.h"
 
 namespace mc2ground {
+constexpr float kMaxStrideGain = 2.5f;
 // These are Assimp/glTF joint globals, before the MC2 axis conjugation. Keep
 // their column convention explicit when crossing the engine's row adapters.
 inline glm::mat4 columnRotation(const glm::quat& q) {
@@ -151,6 +152,13 @@ struct PlantTrack {
     std::vector<std::array<glm::quat, 2>> rotations;
     float direction = 1.0f;            // +1 forward clips, -1 reverse
     std::vector<std::array<float, 2>> turn;   // per frame and foot: travel (model units) back to that foot's stance anchor, blended over swing
+    // Stride gain (render only). A clip's stride per authored cycle is short for its mech's gesture speed, so locking the
+    // feet to the ground forces a quick shuffle. The draw may lengthen the stride by `gain`: every foot target moves
+    // along the clip's travel axis to pivotZ + gain * (z - pivotZ), the clip's phase advances by travel / gain, and a
+    // stance stays planted. maxGain is the largest gain at which every stance foot stays inside the leg's comfortable reach.
+    std::array<float, 2> pivotZ{};
+    float maxGain = 1.0f;
+    float stretch(float z, int side, float gain) const { return pivotZ[side] + gain * (z - pivotZ[side]); }
     // World lock through a turn. A stance's foot landed where the clip put it at touchdown: feet[frame] - travel, travel
     // being the clip's travel (model units, along its direction) since that touchdown (stanceTurn). The body yawed
     // since by `degrees` (stanceYaw, see advanceAnchorYaw), so the place it landed sits turned back by that angle in the
@@ -159,7 +167,7 @@ struct PlantTrack {
     // turn between the two samples that bracket the phase.
     // A function of the clip phase and the body's yaw since each touchdown only: no previous-frame foot position.
     void unturn(std::array<glm::vec3, 2>& targets, std::array<glm::quat, 2>& yaws, float phase, float kappa,
-                const std::array<float, 2>& stanceYaw, const std::array<float, 2>& stanceTurn) const {
+                const std::array<float, 2>& stanceYaw, const std::array<float, 2>& stanceTurn, float gain = 1.0f) const {
         if (turn.empty()) return;
         const size_t n = feet.size();
         const float f = (phase - std::floor(phase)) * n;
@@ -173,7 +181,9 @@ struct PlantTrack {
         for (int k = 0; k < 2; ++k) {
             const size_t frame = k ? j : i;
             for (int side = 0; side < 2; ++side) {
-                const glm::vec3 travel(0.0f, 0.0f, direction * (turn[frame][side] - stanceTurn[side]));
+                const glm::vec3 travel(0.0f, 0.0f, direction * gain * (turn[frame][side] - stanceTurn[side]));
+                glm::vec3 foot = feet[frame][side];
+                foot.z = stretch(foot.z, side, gain);
                 // A stance keeps the frame of its touchdown; through the swing the foot passes back to the clip's own frame.
                 float degrees = stanceYaw[side];
                 // A contact frame that follows a swing frame is the next stance's touchdown, in the clip's own frame.
@@ -183,10 +193,10 @@ struct PlantTrack {
                     while (since < static_cast<int>(n) && !contact[(static_cast<int>(frame) - since + static_cast<int>(n)) % static_cast<int>(n)][side]) ++since;
                     while (until < static_cast<int>(n) && !contact[(frame + until) % n][side]) ++until;
                     degrees *= static_cast<float>(until - 1) / std::max(1, since + until - 2);
-                } else degrees += kappa * (turn[frame][side] - (turn[i][side] + (turn[j][side] - turn[i][side]) * t));
+                } else degrees += kappa * gain * (turn[frame][side] - (turn[i][side] + (turn[j][side] - turn[i][side]) * t));
                 const float yaw = degrees * (3.14159265f / 180.0f);
                 const float chord = std::abs(yaw) < 1e-3f ? 1.0f : std::sin(yaw * .5f) / (yaw * .5f);
-                at[k][side] = rot(feet[frame][side] - travel, yaw) + rot(travel, yaw * .5f) * chord;
+                at[k][side] = rot(foot - travel, yaw) + rot(travel, yaw * .5f) * chord;
                 back[k][side] = glm::angleAxis(yaw, glm::vec3(0, 1, 0));
             }
         }
@@ -203,11 +213,14 @@ struct PlantTrack {
             out[side] = glm::slerp(rotations[i][side], rotations[j][side], f - std::floor(f));
         return out;
     }
-    std::array<glm::vec3, 2> sample(float phase) const {
+    std::array<glm::vec3, 2> sample(float phase, float gain = 1.0f) const {
         const float f = (phase - std::floor(phase)) * feet.size();
         const size_t i = static_cast<size_t>(f) % feet.size(), j = (i + 1) % feet.size();
         std::array<glm::vec3, 2> out;
-        for (int side = 0; side < 2; ++side) out[side] = glm::mix(feet[i][side], feet[j][side], f - std::floor(f));
+        for (int side = 0; side < 2; ++side) {
+            out[side] = glm::mix(feet[i][side], feet[j][side], f - std::floor(f));
+            out[side].z = stretch(out[side].z, side, gain);
+        }
         return out;
     }
 };
@@ -428,6 +441,29 @@ inline PlantTrack buildPlants(const Rig& rig, const std::vector<std::vector<glm:
             track.turn[f % n][side] = toAnchor[f];
             track.feet[f % n][side] = original[f % n][side] + delta;
         }
+    }
+    // Stride gain headroom: the largest gain at which every stance foot stays inside 95% of the leg's reach.
+    for (int side = 0; side < 2; ++side) {
+        float sum = 0;
+        for (int f = 0; f < n; ++f) sum += poses[f][rig.legs[side].thigh][3].z;
+        track.pivotZ[side] = sum / n;
+    }
+    for (float gain = 1.0f; gain <= kMaxStrideGain + 1e-4f; gain += 0.05f) {
+        bool inside = true;
+        for (int f = 0; f < n && inside; ++f)
+            for (int side = 0; side < 2 && inside; ++side) {
+                if (!track.contact[f][side]) continue;
+                const auto& pose = poses[f];
+                const auto& leg = rig.legs[side];
+                const glm::vec3 hip(pose[leg.thigh][3]), foot = track.feet[f][side];
+                const float reach = (glm::length(glm::vec3(pose[leg.calf][3]) - hip) +
+                                     glm::length(glm::vec3(pose[leg.foot][3]) - glm::vec3(pose[leg.calf][3]))) * .95f;
+                const float dy = foot.y - hip.y;
+                const glm::vec2 offset(foot.x - hip.x, track.stretch(foot.z, side, gain) - hip.z);
+                inside = dy * dy + glm::dot(offset, offset) <= reach * reach;
+            }
+        if (!inside) break;
+        track.maxGain = gain;
     }
     return track;
 }

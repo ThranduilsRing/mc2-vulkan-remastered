@@ -1451,3 +1451,39 @@ TEST_CASE("imported grounding: draw-side pose inputs do not read visibility or s
     for (const char* camera : {"readback_isActorVisibleLagged", "inView", "lowerRight", "upperLeft", "solveFeet"})
         CHECK_MESSAGE(body.find(camera) == std::string::npos, "grounding input: ", camera);
 }
+
+TEST_CASE("clip state: stride gain lengthens a short stride to the target cadence within the leg's reach") {
+    // A 40 u cycle at a 120 u/s gesture locks to 3 Hz; the gain brings it to the target.
+    const float gain = mc2clip::strideGain(120.0f, 40.0f, 5.0f);
+    CHECK(gain == doctest::Approx(120.0f / (mc2clip::kTargetCadenceHz * 40.0f)));
+    CHECK(120.0f / (gain * 40.0f) == doctest::Approx(mc2clip::kTargetCadenceHz));
+    CHECK(mc2clip::strideGain(120.0f, 40.0f, 1.5f) == doctest::Approx(1.5f));   // the leg's reach caps it
+    CHECK(mc2clip::strideGain(30.0f, 40.0f, 5.0f) == doctest::Approx(1.0f));    // a slow gait is never shortened
+    CHECK(mc2clip::strideGain(120.0f, 40.0f, 1.0f) == doctest::Approx(1.0f));   // no headroom
+    CHECK(mc2clip::strideGain(0.0f, 40.0f, 5.0f) == doctest::Approx(1.0f));
+    CHECK(mc2clip::strideGain(120.0f, 0.0f, 5.0f) == doctest::Approx(1.0f));
+}
+
+TEST_CASE("clip state: a clip that pauses its feet reports its hold share") {
+    mc2clip::DistanceCurve curve;
+    curve.duration = 1.0f;
+    curve.distance = {0, 1, 2, 2.001f, 2.002f, 3, 4};
+    CHECK(curve.holdFraction() == doctest::Approx(2.0f / 6.0f));
+    curve.distance = {0, 1, 2, 3, 4};
+    CHECK(curve.holdFraction() == doctest::Approx(0.0f));
+}
+
+TEST_CASE("imported grounding: stride gain stretches a stance about the hip and keeps it planted") {
+    mc2ground::PlantTrack track;
+    track.pivotZ = {1.0f, 2.0f};
+    CHECK(track.stretch(3.0f, 0, 2.0f) == doctest::Approx(5.0f));
+    CHECK(track.stretch(5.0f, 1, 1.0f) == doctest::Approx(5.0f));
+    // A planted foot slides back by D(phase) in the body's frame. With the clock advancing by travel / gain, the
+    // stretched foot slides back by gain * D, which is the travel of the body: it stays put in the world.
+    const float gain = 1.8f, anchor = 0.7f, travelPerPhase = 0.25f;
+    for (float phase : {0.0f, 0.1f, 0.2f}) {
+        const float foot = anchor - travelPerPhase * phase;
+        const float worldTravel = gain * travelPerPhase * phase;
+        CHECK(track.stretch(foot, 0, gain) + worldTravel == doctest::Approx(track.stretch(anchor, 0, gain)));
+    }
+}

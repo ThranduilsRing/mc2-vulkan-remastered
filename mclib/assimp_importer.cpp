@@ -903,6 +903,8 @@ struct ActorAnimState : mc2::sim::ImportedAnimState {
     std::array<float, 2> anchorYaw{}, anchorTurn{}, anchorMiss{}, anchorLift{}, anchorStep{};
     std::array<bool, 2> anchorDown{};
     float lockWeight = 1.0f;
+    // Render-only stride gain of the active and the fading-out clip (mc2clip::strideGain); 1 = authored stride.
+    float strideGain = 1.0f, previousGain = 1.0f;
     // P9 jump/land memory (phase), Once-clip hold (mode) and stride-matched playback (locomotion) live in ImportedAnimState: they are serialized sim state.
     std::vector<mc2skel::GpuBone> lastGlobals;  // 1A: last-frame clip bone GLOBALS (FK),
                                                 // parallel to ImportedAnimEntry::names —
@@ -932,6 +934,7 @@ struct ImportedAnimEntry {
     std::map<std::string, std::string> groundingRoles; // package clip -> feet/body/none
     std::map<std::string, float> strideSpeed;  // P9: locomotion clip -> planted-foot speed (world units/s)
     std::map<std::string, mc2clip::DistanceCurve> distanceCurves;
+    std::map<std::string, float> clipHold;     // locomotion clip -> share of samples with no foot travel (before refinement)
     std::map<std::string, std::string> nodeManifest;  // 1A: MC2 node name -> source joint
     std::map<std::string, aiVector3D> socketOffsets;  // P10: socket name -> point in its joint's local frame
                                             // (from bt2018_mech_package.json "nodes").
@@ -1380,8 +1383,9 @@ void RegisterImportedAnim(mc2::czstring path, TG_TypeMultiShape* out, const Skel
     {
         // Installed MW5 and BT2018 packs carry no distanceCurves (the pack tool's curve postdates the MW5 install; BT
         // never had one): without root travel no plant track is built and the lock never engages. Derive a locomotion
-        // clip's travel from its feet (+Z forward). The contact table refines MW5; BT has no package playback, so
-        // only its table pairs (measured clean) get a curve and the lock.
+        // clip's travel from its feet (+Z forward). The contact table refines MW5; every clip gets a travel curve so
+        // its phase follows the ground (a BT clip without one played on the clock and slid), but only a BT table pair
+        // (measured clean) also gets the plant track and the lock.
         const bool measured = scene->mRootNode->FindNode("mw5_forward") != nullptr;
         const int feet[2] = {mc2skel::carryingBones(*e.plan, "j_LFoot").bone,
                              mc2skel::carryingBones(*e.plan, "j_RFoot").bone};
@@ -1389,7 +1393,6 @@ void RegisterImportedAnim(mc2::czstring path, TG_TypeMultiShape* out, const Skel
             const std::string clip = scene->mAnimations[a]->mName.C_Str();
             if (e.distanceCurves.contains(clip) || (!clip.starts_with("atlas_moveCoreWalk") &&
                 !clip.starts_with("atlas_moveCoreRun") && !clip.starts_with("atlas_moveCoreSprint"))) continue;
-            if (!measured && !mc2ground::contactCurveAllowed(path, clip)) continue;
             const auto duration = clipDurationSec(scene, clip);
             if (!duration || !(*duration > 0)) continue;
             const int frames = std::max(1, static_cast<int>(std::ceil(*duration * 30.0f)));
@@ -1405,6 +1408,8 @@ void RegisterImportedAnim(mc2::czstring path, TG_TypeMultiShape* out, const Skel
             if (curve.valid()) e.distanceCurves[clip] = std::move(curve);
         }
         for (auto& [clip, curve] : e.distanceCurves) {
+            e.clipHold[clip] = curve.holdFraction();
+            if (!measured && !mc2ground::contactCurveAllowed(path, clip)) continue;
             std::vector<std::vector<glm::mat4>> poses;
             for (size_t f = 0; f < curve.distance.size(); ++f) {
                 std::vector<mc2skel::GpuBone> bones;
@@ -1589,7 +1594,7 @@ void groundActorPose(const ImportedAnimEntry& e, ActorAnimState& s,
         const bool locking = allowLock && s.locomotion && track && !track->feet.empty();
         if (locking) {
             const float phase = s.clipTimeSec / s.durationSec;
-            targets = track->sample(phase);
+            targets = track->sample(phase, s.strideGain);
             rotations = track->sampleRotations(phase);
             // Planted feet stay where they touched down in the WORLD while the body yaws. Curves are in source units, so
             // kappa (degrees of yaw per unit of travel) is turn rate over ground speed in source units a second.
@@ -1597,7 +1602,7 @@ void groundActorPose(const ImportedAnimEntry& e, ActorAnimState& s,
             // The tick's heading step is already in anchorYaw, but the body is drawn only presentAlpha of the way along it.
             auto yawNow = s.anchorYaw;
             for (int side = 0; side < 2; ++side) yawNow[side] -= (1.0f - s.presentAlpha) * s.anchorStep[side];
-            track->unturn(targets, rotations, phase, kappa, yawNow, s.anchorTurn);
+            track->unturn(targets, rotations, phase, kappa, yawNow, s.anchorTurn, s.strideGain);
             const float weight = s.previousClip.empty() ? 1.0f : std::clamp(s.fadeTimeSec /
                 mc2clip::fadeDuration(s.previousClip, s.activeClip), 0.0f, 1.0f);
             s.lockWeight = weight;
@@ -1700,9 +1705,9 @@ void mc2mechanim::CopyImportedActorPose(const void* source, const void* destinat
                     entry.driftPeakTurn = std::max(entry.driftPeakTurn, std::abs(draw.turnRate));
                     if (std::chrono::duration<float>(now - audit.report).count() >= 1 && mc2_diag::tagRequested("MECH_STRIDE")) {
                         const float cm = 100.0f / mc2mechscale::worldUnitsPerMetre;
-                        mc2::fmt::print_err("[FOOT_DRIFT] actor={} chassis={} clip={} lock={} gpu={} curve={} scale={:.4f} rate={:.3f} phase={:.4f} contact={},{} velocity_cm_s={:.3f},{:.3f} stance_cm={:.3f},{:.3f} turn_deg_s={:.1f} peak_turn_deg_s={:.1f} speed={:.1f} weight={:.2f} miss_cm={:.3f},{:.3f} lift_cm={:.3f},{:.3f}\n",
+                        mc2::fmt::print_err("[FOOT_DRIFT] actor={} chassis={} clip={} lock={} gpu={} curve={} scale={:.4f} rate={:.3f} gain={:.2f} phase={:.4f} contact={},{} velocity_cm_s={:.3f},{:.3f} stance_cm={:.3f},{:.3f} turn_deg_s={:.1f} peak_turn_deg_s={:.1f} speed={:.1f} weight={:.2f} miss_cm={:.3f},{:.3f} lift_cm={:.3f},{:.3f}\n",
                             destination, entry.sourcePath, draw.activeClip, lock, entry.gpuMode,
-                            mc2ground::contactCurveAllowed(entry.sourcePath, draw.activeClip), entry.scale, draw.playRate,
+                            mc2ground::contactCurveAllowed(entry.sourcePath, draw.activeClip), entry.scale, draw.playRate, draw.strideGain,
                             draw.clipTimeSec / draw.durationSec, audit.contact[0], audit.contact[1],
                             audit.velocity[0] * cm, audit.velocity[1] * cm, audit.stance[0] * cm, audit.stance[1] * cm,
                             draw.turnRate, entry.driftPeakTurn, draw.groundSpeed, draw.lockWeight,
@@ -1974,6 +1979,26 @@ bool sampleActorClip(const ImportedAnimEntry& e, ActorAnimState& s, float dt,
                 const auto stride = e.strideSpeed.find(std::string(clip));
                 return stride != e.strideSpeed.end() ? std::get<1>(*stride) : 0.0f;
             }).data();
+        // A forward clip that pauses its feet for a good part of the cycle (a tiny Walk) gives way to the moving clip
+        // nearest the declared speed.
+        if (motion.gestureId == mc2clip::kGestureWalk || motion.gestureId == mc2clip::kGestureRun) {
+            const auto holds = [&](std::string_view clip) {
+                const auto h = e.clipHold.find(std::string(clip));
+                return h != e.clipHold.end() && h->second >= mc2clip::kHoldClipLimit;
+            };
+            if (holds(want.clip)) {
+                const char* pick = nullptr;
+                float best = 1e30f;
+                for (const char* clip : {"atlas_moveCoreWalkFwd", "atlas_moveCoreRunFwd", "atlas_moveCoreSprintFwd"}) {
+                    const auto found = e.distanceCurves.find(clip);
+                    if (found == e.distanceCurves.end() || !found->second.valid() || holds(clip) || motion.gestureSpeed <= 1e-3f) continue;
+                    const float authored = found->second.distance.back() / found->second.duration * e.scale;
+                    const float off = authored > 1e-3f ? std::fabs(std::log(motion.gestureSpeed / authored)) : 1e30f;
+                    if (off < best) { best = off; pick = clip; }
+                }
+                if (pick) want.clip = pick;
+            }
+        }
         auto adopt = [&](const mc2clip::Choice& c, bool restart) {
             if (auto nd = clipDurationSec(e.scene, c.clip)) {
                 const float nextTime = mc2clip::locomotionPhase(s.clipTimeSec, s.durationSec, *nd);
@@ -1997,6 +2022,8 @@ bool sampleActorClip(const ImportedAnimEntry& e, ActorAnimState& s, float dt,
                 }
                 mc2skel::BeginActorClipFade(*e.plan, s);
                 adopted = true;
+                s.previousGain = s.strideGain;
+                s.strideGain = 1.0f;
                 s.activeClip = c.clip;
                 s.durationSec = *nd > 1e-4f ? *nd : 1.0f;
                 s.mode = c.mode;
@@ -2031,19 +2058,29 @@ bool sampleActorClip(const ImportedAnimEntry& e, ActorAnimState& s, float dt,
         }
         // Curves are in source metres. Convert measured ground travel using the
         // same pack scale as the skeleton. Both sides of a walk/run fade match it.
-        const auto matchDistance = [&](std::string_view clip, float& time, float& rate) {
+        const auto matchDistance = [&](std::string_view clip, float& time, float& rate, float gain) {
             const auto it = e.distanceCurves.find(std::string(clip));
             if (it == e.distanceCurves.end() || e.scale <= 0) return;
             const auto& [name, curve] = *it;
-            time = curve.advanceWorld(time, speed * dt, e.scale);
+            time = curve.advanceWorld(time, speed * dt / gain, e.scale);
             rate = 0;
         };
         s.travelStep = 0.0f;
+        s.strideGain = 1.0f;
         if (s.locomotion) {
-            matchDistance(s.activeClip, s.clipTimeSec, s.playRate);
-            if (e.distanceCurves.contains(s.activeClip) && e.scale > 0) s.travelStep = speed * dt;
+            // Stride gain: lengthen a planted forward clip's stride so a light mech's cycle is not a shuffle.
+            const auto curve = e.distanceCurves.find(s.activeClip);
+            const auto plant = e.plants.find(s.activeClip);
+            const bool forward = s.activeClip == "atlas_moveCoreWalkFwd" || s.activeClip == "atlas_moveCoreRunFwd" ||
+                                 s.activeClip == "atlas_moveCoreSprintFwd";
+            if (forward && curve != e.distanceCurves.end() && plant != e.plants.end() && curve->second.valid() && e.scale > 0 &&
+                (motion.gestureId == mc2clip::kGestureWalk || motion.gestureId == mc2clip::kGestureRun))
+                s.strideGain = mc2clip::strideGain(motion.gestureSpeed, curve->second.distance.back() * e.scale,
+                                                    plant->second.maxGain);
+            matchDistance(s.activeClip, s.clipTimeSec, s.playRate, s.strideGain);
+            if (curve != e.distanceCurves.end() && e.scale > 0) s.travelStep = speed * dt / s.strideGain;
         }
-        if (!adopted) matchDistance(s.previousClip, s.previousClipTimeSec, s.previousPlayRate);
+        if (!adopted) matchDistance(s.previousClip, s.previousClipTimeSec, s.previousPlayRate, s.previousGain);
     }
     const bool holdAtEnd = (preview || e.pinnedClip.empty()) && s.mode == mc2clip::Mode::Once;
     if (advanceClock) {
