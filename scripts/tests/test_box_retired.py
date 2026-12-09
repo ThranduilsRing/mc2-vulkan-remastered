@@ -40,13 +40,37 @@ def test_probe_fails_fast_without_touching_ssh(tmp_path, monkeypatch, capsys):
     assert "RETIRED" in capsys.readouterr().err
 
 
-def test_every_box_command_is_refused_when_retired(tmp_path, monkeypatch, capsys):
+def test_every_box_only_command_is_refused_when_retired(tmp_path, monkeypatch, capsys):
     _box_file(tmp_path, monkeypatch, "retired=1\n")
     monkeypatch.setattr(box_run, "run", lambda *a, **k: (_ for _ in ()).throw(AssertionError("no ssh")))
-    for argv in (["--probe"], ["--status"], ["--seed"], ["--cleanup", "x"], ["smoke-lite"]):
+    for argv in (["--probe"], ["--status"], ["--seed"], ["--cleanup", "x"], ["--resume", "a/b/c"], ["--wait", "1"]):
         monkeypatch.setattr(sys, "argv", ["box_run.py", "--repo", str(ROOT), *argv])
         assert box_run.main() == box_run.RETIRED_EXIT, argv
     assert "RETIRED" in capsys.readouterr().err
+
+
+def test_rows_route_to_pc_run_by_default_when_retired_with_no_ssh_probe(tmp_path, monkeypatch, capsys):
+    _box_file(tmp_path, monkeypatch, "retired=1\n")
+    monkeypatch.setattr(box_run, "run", lambda *a, **k: (_ for _ in ()).throw(AssertionError("no ssh")))
+    monkeypatch.setattr(box_run, "probe", lambda: (_ for _ in ()).throw(AssertionError("no probe when retired")))
+    import pc_run
+    seen = []
+    monkeypatch.setattr(pc_run, "run_rows", lambda rows, repo, **k: seen.append((list(rows), k)) or 0)
+    monkeypatch.setattr(sys, "argv", ["box_run.py", "--repo", str(ROOT), "--", "smoke-lite", "unit"])
+    assert box_run.main() == 0
+    assert seen == [(["smoke-lite", "unit"], {"dry_run": False})]
+    assert "retired" in capsys.readouterr().err
+
+
+def test_rows_pc_run_cannot_do_end_in_an_explicit_nonzero_when_retired(tmp_path, monkeypatch, capsys):
+    _box_file(tmp_path, monkeypatch, "retired=1\n")
+    monkeypatch.setattr(box_run, "run", lambda *a, **k: (_ for _ in ()).throw(AssertionError("no ssh")))
+    import pc_run
+    monkeypatch.setattr(pc_run, "PROOFS", tmp_path / "proofs")
+    for row in ("nvprof:mc2_01", "syncval:imgui", "syncval:resize", "syncval:canary", "unit-san"):
+        monkeypatch.setattr(sys, "argv", ["box_run.py", "--repo", str(ROOT), "--", row])
+        assert box_run.main() == 2, row
+    assert "NOT SUPPORTED on the PC" in capsys.readouterr().out
 
 
 def test_merge_gate_never_probes_a_retired_box_and_falls_back_to_the_pc(tmp_path, monkeypatch):
