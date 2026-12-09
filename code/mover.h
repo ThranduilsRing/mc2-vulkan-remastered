@@ -15,6 +15,7 @@
 #include "unit_anim_state.h"
 #include "mech_death_policy.h"
 #include "contact_visibility.h"
+#include "weapon_ranges.h"
 
 #ifndef MCLIB_H
 #include"mclib.h"
