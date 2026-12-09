@@ -2459,10 +2459,13 @@ static int run_props(int w, int h, ColorPropIsland* supplied = nullptr,
         // the pre-slice per-island copy below (zone VKIsl.Props.LightFeed)
         // unchanged.
         const VkDeviceSize lbytes = static_cast<VkDeviceSize>(lightFeed.lights.bytes);
+        mc2_hitch2::Scope acqScope("props.lightAcquire");
         lightSpan = mc2vkSharedLightFeedAcquire(lightFeed.lights);
+        acqScope.end();
         if (lightSpan) {
             // Probe reads the CPU source -- byte-identical to the ring copy
             // (single-threaded copy of the same array this same frame).
+            mc2_hitch2::Scope probeScope("props.lightProbe");
             prop_light_vertex_probe(static_cast<const uint8_t*>(lightFeed.lights.data), lbytes, feed);
             s->lightingReady = true;
         } else {
