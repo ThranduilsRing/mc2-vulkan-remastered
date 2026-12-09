@@ -673,6 +673,18 @@ void graphics::set_loading_draw(void (*draw)()) { g_loadingDraw = draw; }
 
 static const bool kLoadingRepresent = true;
 
+// The first image of a launch: the engine loads for a few seconds before the intro movie can play, so the (full-screen) window is
+// mapped only once this is presented, and it keeps presenting through the load.
+static void startupSplashDraw()
+{
+    float w = 0.0f, h = 0.0f;
+    if (!GuiRuntime::GetDisplaySize(w, h)) return;
+    GuiRuntime::DrawUiText(0.0f, h * 0.5f - 60.0f, w, 72.0f, "MECHCOMMANDER 2", 0xFFD8D8D8, 48, 2, "agency_bold");
+    const unsigned dots = graphics::loading_dots(SDL_GetTicks());
+    const std::string label = "LOADING " + std::string(dots, '.') + std::string(3 - dots, ' ');   // fixed width: the text stays centred
+    GuiRuntime::DrawUiText(0.0f, h * 0.5f + 20.0f, w, 28.0f, label.c_str(), 0xFF7A7A7A, 20, 2, "agency");
+}
+
 void graphics::redraw_loading_screen()
 {
     if (!kLoadingRepresent || !g_loadingWindow || !g_loadingDraw || loading_phase().empty()) return;
@@ -687,7 +699,9 @@ void graphics::redraw_loading_screen()
     // Only explicit safe checkpoints enter here: no world update, input or resource-loading callback.
     mc2vk::present_thread::waitSealed();
     auto* pp = getGosPostProcess();
-    if (pp) pp->beginScene();
+    // The startup splash stays off the scene begin: it would decode the 4K menu sky before the first image, a multi-second wait.
+    const bool splash = (g_loadingDraw == startupSplashDraw);
+    if (pp && !splash) pp->beginScene();
     (void)mc2_vk_scene_clear(pp ? pp->getWidth() : Environment.drawableWidth,
                             pp ? pp->getHeight() : Environment.drawableHeight);
     gos_RendererBeginFrame();
@@ -1071,9 +1085,17 @@ int gameos_main(int argc, char** argv)
     AssetScale::init("data/art/asset_sizes.csv");
     // Engine init is a synchronous load on the window thread: open it as a load so the window keeps pumping (no "not responding"
     // ghost) until the first frame is presented (gameosmain_frame.cpp closes it there).
-    if (!headless) { graphics::begin_loading_events(); graphics::loading_events_phase("startup_engine_init"); }
+    if (!headless) {
+        graphics::begin_loading_events();
+        graphics::loading_events_phase("startup_engine_init");
+        graphics::set_loading_draw(startupSplashDraw);
+        graphics::redraw_loading_screen();
+        graphics::show_window(win);
+        startup_phase("splash_presented");
+    }
     try { Environment.InitializeGameEngine(); }
     catch (const mc2::net::SessionStopped&) { g_exit = true; }
+    if (!headless) { graphics::set_loading_draw(nullptr); graphics::show_window(win); }
     if (!headless) {
         if (graphics::loading_phase().empty()) graphics::begin_loading_events();   // the main menu's begin() closes a load it finds open
         graphics::loading_events_phase("startup_first_frame");
