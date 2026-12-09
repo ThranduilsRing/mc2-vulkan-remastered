@@ -2081,8 +2081,7 @@ bool sampleActorClip(const ImportedAnimEntry& e, ActorAnimState& s, float dt,
                 static unsigned gainLogTick = 0;
                 const float cycleWorld = curve->second.distance.back() * e.scale;
                 if ((++gainLogTick % 60u) == 0 && mc2_diag::tagRequested("MECH_STRIDE"))
-                    mc2::fmt::print_err("[MECH_GAIN] chassis={} clip={} speed={:.1f} cycle_world={:.1f} gain={:.2f} max_gain={:.2f} hold={:.2f} cadence_hz={:.2f}
-",
+                    mc2::fmt::print_err("[MECH_GAIN] chassis={} clip={} speed={:.1f} cycle_world={:.1f} gain={:.2f} max_gain={:.2f} hold={:.2f} cadence_hz={:.2f}\n",
                         e.sourcePath, s.activeClip, speed, cycleWorld, s.strideGain,
                         plant != e.plants.end() ? plant->second.maxGain : 0.0f,
                         e.clipHold.contains(s.activeClip) ? e.clipHold.at(s.activeClip) : 0.0f,
