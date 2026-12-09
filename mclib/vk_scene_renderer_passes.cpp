@@ -10,6 +10,7 @@
 #include "../GameOS/gameos/vk_rt_scene.h"
 #include <cstring>
 #include "../RenderCore/EngineView.h"
+#include "../GameOS/gameos/hitch_stats.h"
 
 extern bool     g_loadRaceTrace;
 extern long     g_loadRaceTerrainFirstResidentFrame;
@@ -22,16 +23,16 @@ void mc2::VkSceneRenderer::renderListsDynamicShadowPass (RenderSubmissions& subm
 
 		// Publish this frame's poses before fitting or drawing the mover map.
 		// The colour island consumes this same snapshot after terrain.
-		{ ZoneScopedN("DSP.MechBatcherFlush"); GpuMechBatcher::instance().flush(); }
+		{ ZoneScopedN("DSP.MechBatcherFlush"); mc2_hitch2::Scope hs("dsp.mechFlush"); GpuMechBatcher::instance().flush(); }
 		if (gos_IsModernShadowPathActive()) {
-			mc2vk::rt::scene::recordFrame();
+			{ mc2_hitch2::Scope hs("dsp.rtRecordFrame"); mc2vk::rt::scene::recordFrame(); }
 			const glm::mat4 camera=eye->worldToClipGL();
 			float rows[16];
 			std::memcpy(rows,&camera,sizeof(rows)); // Camera::projectModernClipGL uses these four explicit rows
 			float sun[3]; gos_GetTerrainLightDir(&sun[0],&sun[1],&sun[2]);
 			static std::vector<GpuStaticPropInstance> movers;
 			static std::vector<GpuStaticPropInstance> buildingLeaves;
-			{ ZoneScopedN("DSP.RegistryPrepare");
+			{ ZoneScopedN("DSP.RegistryPrepare"); mc2_hitch2::Scope hsReg("dsp.registryPrepare");
 			static std::vector<GpuStaticPropInstance> registryMovers;
 			static std::vector<GpuStaticPropInstance> coldCasters;
 			static uint64_t registryGeneration=~0ull, casterVersion=~0ull, casterDelta=~0ull;
@@ -55,14 +56,14 @@ void mc2::VkSceneRenderer::renderListsDynamicShadowPass (RenderSubmissions& subm
 				registryGeneration=generation; casterVersion=set.version(); casterDelta=set.deltaVersion();
 				registryMaskReady=maskReady;
 			}
-			{ ZoneScopedN("DSP.MoverFeed");
+			{ ZoneScopedN("DSP.MoverFeed"); mc2_hitch2::Scope hsMf("dsp.moverFeed");
 			movers=registryMovers;
 			set.appendMoverLeaves(movers,g_mc2FrameCounter.load(std::memory_order_relaxed));
 			mc2shadow::moverPropFeed().append(movers,g_mc2FrameCounter.load(std::memory_order_relaxed)); }
 			}
-			{ ZoneScopedN("DSP.RunMovers"); mc2_vk_shadow_island_run_movers(rows,sun,movers.data(),static_cast<unsigned int>(movers.size()),buildingLeaves.data(),static_cast<unsigned int>(buildingLeaves.size())); }
+			{ ZoneScopedN("DSP.RunMovers"); mc2_hitch2::Scope hsRm("dsp.runMovers"); mc2_vk_shadow_island_run_movers(rows,sun,movers.data(),static_cast<unsigned int>(movers.size()),buildingLeaves.data(),static_cast<unsigned int>(buildingLeaves.size())); }
 		}
-		{ ZoneScopedN("DSP.SubmitFrame"); mc2_vk_shadow_island_submit_frame(); }
+		{ ZoneScopedN("DSP.SubmitFrame"); mc2_hitch2::Scope hsSf("dsp.submitFrame"); mc2_vk_shadow_island_submit_frame(); }
 		g_numShadowShapes.store(0,std::memory_order_relaxed);
 		return;
 
@@ -189,7 +190,7 @@ void mc2::VkSceneRenderer::renderListsGpuStaticProps (RenderSubmissions& submiss
 			// base-instance table or its static cull prefix. Only actors with handles
 			// need the lagged visibility dispatch below.
 			if (gpu_cull::compute_isEnabled()) {
-				ZoneScopedN("GpuSP.CullDispatch");
+				ZoneScopedN("GpuSP.CullDispatch"); mc2_hitch2::Scope hsCd("gsp.cullDispatch");
 				gpu_cull::compute_dispatch();
 			}
 
@@ -213,8 +214,8 @@ void mc2::VkSceneRenderer::renderListsGpuStaticProps (RenderSubmissions& submiss
 
 			{
 				ZoneScopedN("GpuSP.BatcherFlush");
-				GpuStaticPropBatcher::instance().flush(getLastRenderSnapshot());
-				mc2vk::rt::scene::recordFrame();
+				{ mc2_hitch2::Scope hs("gsp.batcherFlush"); GpuStaticPropBatcher::instance().flush(getLastRenderSnapshot()); }
+				{ mc2_hitch2::Scope hs("gsp.rtRecordFrame"); mc2vk::rt::scene::recordFrame(); }
 			}
 		};
 
@@ -222,7 +223,7 @@ void mc2::VkSceneRenderer::renderListsGpuStaticProps (RenderSubmissions& submiss
 		// flush, inside renderLists(submissions) so terrain has already been emitted by the
 		// patch stream and the depth state is set up. Pass_Mechs is a disjoint GL_TIME_ELAPSED scope.
 		auto runMechFlushUnit = []() {
-			ZoneScopedN("Render.GpuMechs");
+			ZoneScopedN("Render.GpuMechs"); mc2_hitch2::Scope hsGm("gsp.mechs");
 			// [RENDER_PASS v1] advisory telemetry (env-gated, rate-limited).
 			// MECHOPAQUE-NOTE-RELOCATE-1: note fires at the real mech GPU draw
 			// site (after shadow, after static-prop flush) — NOT at the preamble.

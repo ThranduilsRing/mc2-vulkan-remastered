@@ -1959,6 +1959,29 @@ def check_exe_fresh(exe_src, build_dir, allow_stale_exe, build64_root=None):
             fail(msg + "\n  (override: --allow-stale-exe)")
 
 
+def stripped_pdb_name(pdb_name):
+    """Name of the /PDBSTRIPPED output beside the exe (cmake/Mc2PdbSlim.cmake): spaces dropped, a link option cannot carry them."""
+    return pdb_name[:-4].replace(" ", "") + ".stripped.pdb"
+
+
+def archive_symbols(build_dir, exe_name, pdb_name, sha, pin=False):
+    """Store the build's FULL pdb + exe in the symbol store before a stripped pdb ships, so a crash dump from the install still
+    symbolizes with file:line. Never fatal: a failed archive is a loud warning (the full pdb is still in the build tree)."""
+    stripped = os.path.join(build_dir, stripped_pdb_name(pdb_name))
+    full = os.path.join(build_dir, pdb_name)
+    if not os.path.isfile(stripped):
+        return False  # the full pdb ships; nothing is lost
+    try:
+        spec = importlib.util.spec_from_file_location("symstore", os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "tools", "symstore.py"))
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        mod.archive(os.path.join(build_dir, exe_name), full, sha=sha, pin=pin)
+        return True
+    except (SystemExit, Exception) as e:  # symstore reports refusals (disk, GUID mismatch) via SystemExit
+        log(f"WARNING: symbol archive FAILED ({e}); this install's pdb is stripped and its full pdb is only in {build_dir}")
+        return False
+
+
 def enumerate_payload(src_root, build_dir, exe_name, pdb_name,
                       require_build=True, build64_root=None, code_only=False, cook=None,
                       no_example_mods=False):
@@ -1991,7 +2014,10 @@ def enumerate_payload(src_root, build_dir, exe_name, pdb_name,
 
     pdb_src = os.path.join(build_dir, pdb_name)
     if not native:
-        items.append((pdb_src, pdb_name, "pdb"))  # presence checked later
+        # Installs and releases carry the public-symbols-only PDB (same GUID+age as the full one, which stays in the build tree and
+        # the symbol store, tools/symstore.py); a tree linked before /PDBSTRIPPED has no such file and ships the full PDB.
+        stripped = os.path.join(build_dir, stripped_pdb_name(pdb_name))
+        items.append((stripped if os.path.isfile(stripped) else pdb_src, pdb_name, "pdb"))  # presence checked later
 
     for dll in (() if native else RUNTIME_DLLS):
         p = os.path.join(build_dir, dll)
@@ -3734,6 +3760,10 @@ def main():
             _ASIDE_TARGET[0] = None
             release_folder_lease(target)
 
+    # A finished deploy must itself be coherent (exe sha == shaders/data sha); MC2_ALLOW_INCOHERENT_DEPLOY=1 overrides (logged).
+    import deploy_coherence_gate
+    deploy_coherence_gate.enforce(target, "deploy_payload", exe_name)
+
     if not args.shaders_only:
         if args.warm_after:
             log("Pipeline cache: warming with --warm-after.")
@@ -4482,6 +4512,8 @@ def _run_deploy(args, src_root, build_dir, target, exe_name, pdb_name):
     source_head = git_head(src_root)
     src_commit = source_head
     fp = require_head_exe(os.path.join(build_dir, exe_name), src_commit, src_root)
+    if exe_name.lower().endswith(".exe") and not os.environ.get("MC2_NO_SYMBOL_ARCHIVE"):
+        archive_symbols(build_dir, exe_name, pdb_name, fp["sha"] + ("-dirty" if fp["dirty"] else ""), pin=v04)
     if fp["dirty"]:
         msg = (f"embedded fingerprint says dirty build at {fp['sha']}. "
                f"COMMIT FIRST, rebuild ({rebuild_command()}), then deploy.")

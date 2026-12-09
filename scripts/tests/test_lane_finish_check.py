@@ -15,6 +15,12 @@ import merge_gate as gate
 import lane_merge
 
 
+@pytest.fixture(autouse=True)
+def no_live_pool(monkeypatch):
+    """check() takes a pool grant; a test must never queue in the real host pool."""
+    monkeypatch.setenv('MC2_BUILD_TOKENS', '0')
+
+
 def pytest_failure(reason='AssertionError: old', phase='FAILED'):
     return ('=== FAILURES ===\nscripts/tests/test_x.py:2: in test_old\n'
             f'E   {reason}\n=== short test summary info ===\n'
@@ -207,7 +213,8 @@ def test_finish_runs_every_target_and_only_new_fails(tmp_path, monkeypatch, new)
                         ([] if new else finish.failures('pytest', 1, pytest_failure()), tmp_path, 'base.json'))
     assert finish.check(tmp_path) == int(new)
     doc = json.loads(finish.receipt_path(sha).read_text())
-    assert len(seen) == 8 and finish.valid_receipt(doc, sha) == (not new)
+    # one ninja call for the four ninja targets (one pool ticket), then tests/importer builds, pytest and contracts
+    assert len(seen) == 5 and sum('scripts/ninja_build.py' in c for c in seen) == 1 and finish.valid_receipt(doc, sha) == (not new)
     assert doc['rows'][-2]['status'] == ('NEW' if new else 'INHERITED')
 
 
@@ -304,3 +311,27 @@ def test_default_base_is_lane_merges_merge_target(tmp_path, monkeypatch):
     import lane_merge
     monkeypatch.setattr(lane_merge, 'merge_target', lambda root, base=None: 'target-sha')
     assert finish.default_base(tmp_path) == 'target-sha'
+
+
+def test_build_phase_takes_one_pool_grant_and_one_ninja_call(tmp_path, monkeypatch):
+    import build_tokens
+    calls, entered = [], []
+    monkeypatch.setattr(finish, 'run', lambda root, cmd, log: calls.append(cmd) or (0, ''))
+    real = build_tokens.pooled_grant
+    monkeypatch.setattr(build_tokens, 'pooled_grant', lambda *a, **k: entered.append(1) or real(*a, **k))
+    results = finish.build_phase(tmp_path, tmp_path / 'proof')
+    ninja = [c for c in calls if any('ninja_build.py' in part for part in c)]
+    assert len(ninja) == 1 and entered == [1]
+    assert all(kind in ninja[0] for kind in finish.NINJA_KINDS)
+    assert set(results) == set(finish.TARGETS) and all(rc == 0 for rc, _ in results.values())
+
+
+def test_build_phase_reruns_per_target_only_when_the_combined_call_fails(tmp_path, monkeypatch):
+    calls = []
+
+    def run(root, cmd, log):
+        calls.append(cmd)
+        return (1, 'boom') if len(calls) == 1 else (0, '')
+    monkeypatch.setattr(finish, 'run', run)
+    finish.build_phase(tmp_path, tmp_path / 'proof')
+    assert sum(any('ninja_build.py' in p for p in c) for c in calls) == 1 + len(finish.NINJA_KINDS)

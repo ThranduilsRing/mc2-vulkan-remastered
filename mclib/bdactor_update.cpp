@@ -92,21 +92,34 @@ void BldgAppearance::updateFrameEffects()
 			mc2::math::buildRotation(lightToWorldMatrix, mc2::math::Euler(0.0f,0.0f,0.0f));
 			pointLight->SetLightToWorld(&lightToWorldMatrix);
 			pointLight->SetPosition(&position);
+			bool coilLit = false;
 			// LOCAL-LIGHTS-5: a building with a self-lit spinning leaf (the power
 			// generator's Coil) throws its light from that leaf, swept around with it.
 			if (const int litLeaf = mc2_cone_glow::SelfLitLeaf(bldgShape); litLeaf >= 0)
 			{
-				glm::vec3 c, axis;
-				if (mc2_cone_glow::SelfLitLeafPose(bldgShape, litLeaf, c, axis))
+				glm::vec3 c, axisUnused;
+				// The lamp hangs at the Coil's height aimed down in a wide cone: a lit pool on the
+				// ground and the walls around it, with a shadow tile like the street lamps. Until the
+				// leaf has been posed it hangs above the building origin.
+				glm::vec3 lamp = position + glm::vec3(0.0f, 0.0f, 40.0f);
+				const bool posed = mc2_cone_glow::SelfLitLeafPose(bldgShape, litLeaf, c, axisUnused);
+				if (posed)
 				{
-					glm::vec3 orbit = c + glm::vec3(axis.x, axis.y, 0.0f) * 30.0f;
-					orbit.z = position.z;
-					pointLight->SetPosition(&orbit);
+					lamp = c;
+					lamp.z = std::max(c.z, position.z) + 40.0f;   // the leaf origin sits at ground level
 				}
+				pointLight->SetPosition(&lamp);
+				pointLight->spotDir = glm::vec3(0.0f, 0.0f, -1.0f);
+				pointLight->spotCosOuter = 0.02f;
+				pointLight->SetFalloffDistances(0.0f, 220.0f);
+				pointLight->lightType = TG_LIGHT_POINT;   // a lamp, like the street lamps (not a terrain-vertex light)
+				pointLight->SetaRGB(0xffd0e8ff);   // blue-white; stock 0x99cccc is too dim at the 1.0 intensity ceiling
+				coilLit = true;
 			}
 			// LIGHTS-R3: occupancy spill, not a stage light -- several of these overlap in a
 			// base centre (owner: "too bright in the middle compared to the ambient").
-			const float buildingLightIntensity = appearType->stockTerrainLamp
+			// The Coil's lamp is a real light (street-lamp family), not occupancy spill.
+			const float buildingLightIntensity = coilLit ? 1.0f : appearType->stockTerrainLamp
 				? std::min(appearType->terrainLightIntensity * 1.5f, 0.15f) : appearType->terrainLightIntensity;
 			pointLight->SetIntensity(buildingLightIntensity * eye->getNightFactor() *
                 visualTuning_environment().buildingSpillIntensityScale);

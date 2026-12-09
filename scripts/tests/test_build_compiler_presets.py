@@ -442,6 +442,8 @@ def test_compile_cache_real_pc_stats(monkeypatch, mismatch):
     shown = shown.replace("e:/mc2-installs/_precheck/tree", cn._norm_root(cn.INSTALL_ROOT) + "/_precheck/tree")
     # The captured server predates the nightly root (the fixed list grew); keep the rest of the capture as taken.
     shown = shown.replace("a:/games/mc2-main/,", "a:/games/mc2-main/, a:/games/mc2-nightly/,", 1)
+    # ... and the wt-pool roots (the fixed list grew again 12-08).
+    shown = shown.replace("a:/games/mc2-main/,", "a:/games/mc2-main/, " + ", ".join(r.lower() + "/" for r in cn.WT_POOL_ROOTS) + ",", 1)
     shown = re.sub(r"a:/games/mc2-slot(\d{2})/, ",
                    lambda m: m[0] if int(m[1]) <= cn.SLOT_COUNT else "", shown)
     assert cn.server_base_dirs(shown.lower()) == {cn._norm_root(r) for r in cn.SCCACHE_FIXED_ROOTS}

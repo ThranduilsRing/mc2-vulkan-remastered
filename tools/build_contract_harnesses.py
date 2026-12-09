@@ -15,6 +15,7 @@ import os
 from pathlib import Path
 import re
 import shutil
+import contextlib
 import subprocess
 import sys
 import tempfile
@@ -24,6 +25,7 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO_ROOT / "scripts"))
 import console_child
 from proc import kill_tree as _kill_tree
+import build_tokens
 import configure_ninja as cn
 from ninja_build import TreeLock
 sys.path.insert(0, str(REPO_ROOT / "cmake"))
@@ -271,13 +273,14 @@ def _configure_and_build(commands, cache, preset, log_dir, jobs, keep_going, cac
                 print("[contracts] configure reused (build system tracks inputs)")
             continue
         phase_started = time.monotonic()
-        if cache or preset or log_dir is not None or jobs or keep_going:
-            rc, output = bd.run(command, REPO_ROOT, "mc2_tests", stage, log_dir,
-                                vcvars=bool(preset) or cache, capture=True, env=cache_env)
-        else:
-            result = subprocess.run(command, capture_output=True, text=True, cwd=REPO_ROOT,
-                                    **console_child.child_kwargs(redirected=True))
-            rc, output = result.returncode, result.stdout + result.stderr
+        with (build_tokens.pooled_command(command, label="mc2_tests") if stage == "build" else contextlib.nullcontext(command)) as command:
+            if cache or preset or log_dir is not None or jobs or keep_going:
+                rc, output = bd.run(command, REPO_ROOT, "mc2_tests", stage, log_dir,
+                                    vcvars=bool(preset) or cache, capture=True, env=cache_env)
+            else:
+                result = subprocess.run(command, capture_output=True, text=True, cwd=REPO_ROOT,
+                                        **console_child.child_kwargs(redirected=True))
+                rc, output = result.returncode, result.stdout + result.stderr
         timings[stage] = time.monotonic() - phase_started
         if only:
             print(f"[contracts] {stage} seconds={timings[stage]:.3f}")
@@ -368,7 +371,9 @@ def build_and_run_order_seam(run, cache=False, jobs=None, seam_tree=None, seam_p
         ]
     for command in commands:
         if cache:
-            rc, output = bd.run(command, REPO_ROOT, "order_seam", "cached", None, vcvars=True, capture=True, env=cache_env)
+            with (build_tokens.pooled_command(command, label="order seam") if "--build" in command
+                  else contextlib.nullcontext(command)) as command:
+                rc, output = bd.run(command, REPO_ROOT, "order_seam", "cached", None, vcvars=True, capture=True, env=cache_env)
             if rc:
                 print(output)
                 return False

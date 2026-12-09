@@ -1,4 +1,5 @@
 #include "steady_ticks.h"
+#include "game_rules.h"
 #include "footprints.h"
 #include "vk_scene_renderer.h"
 #include <atomic>
@@ -34,6 +35,7 @@
 #include <algorithm>
 #include <limits>
 #include <imgui.h>
+#include "../GameOS/gameos/hitch_stats.h"
 
 namespace {
 struct MissionOrderAccess {
@@ -816,7 +818,7 @@ long Mission::render (void)
 	if (mc2::render_view::clock().missionActive)   // the extracted flag: the overlapped tick can end the mission mid-draw
 	{
 		if (KillAmbientLight) eye->setKillAmbient(true);   // a modulator of the camera's light (a time-of-day curve cannot override it)
-		{ ZoneScopedN("Camera.UpdateRenderers eye.render"); eye->render(); }
+		{ ZoneScopedN("Camera.UpdateRenderers eye.render"); mc2_hitch2::Scope hitchEye("mission.eyeRender"); eye->render(); }
 
 		//-----------------------------------------------------
 		// FOG time.  Set Render state to FOG on!
@@ -839,6 +841,7 @@ long Mission::render (void)
 		if (missionInterface && !editorMode)
 		{
 			ZoneScopedN("Camera.UpdateRenderers missionInterface.render");
+			mc2_hitch2::Scope hitchGui("mission.interface");
 			missionInterface->render();
 		}
 
@@ -920,6 +923,10 @@ float applyDifficultyWeapon (float dmg, bool isPlayer)
 				break;
 		}
 	}
+
+	// Advanced rule: damage as a percent of stock; at 100 this is skipped and the value is untouched.
+	if (const long scale = mc2::rules::current().damageScale; scale != 100)
+		dmg *= static_cast<float>(scale) / 100.0f;
 
 	//------------------------------------------------------------------
 	// Must keep damage an integral part of .25 or bad things happen

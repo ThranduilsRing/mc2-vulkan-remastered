@@ -1,93 +1,114 @@
-# How do I change graphics options, go windowed, or find saves and logs?
+# Change graphics options, go windowed, and find saves and logs
 
-Goal: edit `options.cfg` safely, and know where the game keeps saves, logs and crash reports.
+Most graphics settings, the display mode and the graphics card are set in the game's own **OPTIONS** screen. The same settings, and a few more, live in the text file `options.cfg` in the game folder. This page switches the game to a window both ways, lists the keys a modder uses, and says where the game keeps saves, logs and crash reports.
 
-Status: reading the real `options.cfg` and the file locations is **verified by doing** in a scratch install. Changing values and watching the game react is **from code reading, not performed**.
+![The OPTIONS screen, GRAPHICS tab, with the Resolution, Video card and Display mode rows](../images/launcher-and-options.jpg)
 
-## You need
+*The picture is from an earlier build; current builds also have **Trees** and **UI scale** rows.*
 
-- The released game, 0.1.2 or later.
-- A plain text editor.
-- The game must be closed while you edit.
+## Requirements
 
-## Where things are
+| What | Detail |
+|---|---|
+| The game | Release 0.1.2 or later. |
+| An editor | Any plain text editor, for `options.cfg`. |
+
+## Concepts
+
+- **`options.cfg`.** The game's settings file, in the game folder. If it is missing at start, the game copies `hiprefs.cfg` (or `minprefs.cfg`) to make it.
+- **Line format.** Each line is a type letter, the key, `=` and the value, under the `[MechCommander2]` header. `b` is a true/false value, `l` a whole number, `f` a decimal number and `st` a text string in quotes.
+- **The game writes the file.** It saves `options.cfg` when you accept the OPTIONS screen and when it closes, and it keeps lines it does not know.
 
 | What | Where |
 |---|---|
 | Options | `options.cfg` in the game folder |
-| Saves and user data | `%USERPROFILE%/.mechcommander2` |
-| Crash reports | `crashes/` in the game folder, one folder per crash |
-| Log | `stderr.log`, made by the command below |
+| Saves and user data | `%USERPROFILE%\.mechcommander2` |
+| Crash reports | `crashes\crashpad` in the game folder |
+| Log | `stderr.log`, made by the command in step 2 below |
 | Editor log | `editor-stderr.log`, made by `run-editor.bat` |
-| Camera bookmarks | `saved_bookmarks/` in the game folder |
+| Camera bookmarks | `saved_bookmarks\` in the game folder (see [debug-tools.md](debug-tools.md)) |
 
-On first launch `hiprefs.cfg` seeds `options.cfg`, and the first resolution comes from your desktop.
+## Using the tool
 
-## The file format
+### 1. Go windowed from the OPTIONS screen
 
-`options.cfg` is a text file. Each line is a type letter, the key, `=` and the value. `b` is a boolean, `l` an integer, `st` a string. All keys sit under `[MechCommander2]`:
+1. On the main menu, open **OPTIONS** and the **GRAPHICS** tab.
+2. Set **Display mode** to **Windowed** and pick a **Resolution**. **Video card** chooses the graphics card when you have more than one.
+3. Press **ACCEPT**. These three rows apply only then.
 
-```
-[MechCommander2]
-b Shadows = FALSE
-b FullScreen = TRUE
-l Difficulty = 1
-```
-
-The game keeps unknown lines when it saves the file, and it logs bad entries when `MC2_LOG=1` is set.
-
-## Worked example: windowed mode and a log
+### 2. Or go windowed in `options.cfg`
 
 1. Close the game. Copy `options.cfg` to `options.cfg.bak`.
 2. Open `options.cfg`. Change `b FullScreen = TRUE` to `b FullScreen = FALSE`.
-3. To set a size, add `l ResolutionX = 1600` and `l ResolutionY = 900` under `[MechCommander2]`. The game reads both keys.
-4. Open Command Prompt in the game folder and run:
+3. To set the size, add these lines under `[MechCommander2]` (or change them if they are there):
+
+   ```
+   l ResolutionX = 1600
+   l ResolutionY = 900
+   ```
+
+4. Start the game from a Command Prompt in the game folder, with a log:
 
    ```
    set MC2_LOG=1
    mc2.exe >stderr.log 2>&1
    ```
 
-Keys a modder will use most:
+### Keys a modder uses most
 
-| Key | Values | Meaning |
-|---|---|---|
-| `FullScreen` | `TRUE`/`FALSE` | Full screen or windowed |
-| `ResolutionX`, `ResolutionY` | integers | Window size |
-| `Shadows` | boolean | Stock shadow switch |
-| `Difficulty` | integer | Game difficulty |
-| `UnlimitedAmmo` | boolean | Ammo cheat |
-| `ShadowQuality` | 0 to 2 | Shadow detail |
-| `TextureQuality` | -1 to 3 | Texture size |
-| `DrawDistance` | 0 to 3 | How far things draw |
-| `RenderScale` | 0.5 to 1.0 | Render resolution scale |
-| `VSync` | 0 to 2 | Sync mode |
-| `FrameRateLimit` | 0 to 6 | Frame cap steps |
-| `UiScale`, `CursorSize` | 0 to 3 | Interface and cursor size |
-| `UpdatedTrees` | boolean | Shown in game as **Trees**: Classic (false) or Remastered (true) |
+| Key | Type | Values | Shown in game as |
+|---|---|---|---|
+| `FullScreen` | `b` | `TRUE` or `FALSE` | **Display mode** |
+| `ResolutionX`, `ResolutionY` | `l` | pixels | **Resolution** |
+| `Difficulty` | `l` | whole number | game difficulty |
+| `UnlimitedAmmo` | `b` | `TRUE` or `FALSE` | ammo cheat |
+| `ShadowQuality` | `l` | 0 to 2 | shadow detail |
+| `TextureQuality` | `l` | -1 to 3 | texture size |
+| `DrawDistance` | `l` | 0 to 3 | how far things draw |
+| `RenderScale` | `f` | 0.5 to 1.0 | render resolution scale |
+| `VSync` | `l` | 0 to 2 | sync mode |
+| `FrameRateLimit` | `l` | 0 to 6 | frame cap steps |
+| `UiScale`, `CursorSize` | `l` | 0 to 3 | interface and cursor size |
+| `UpdatedTrees` | `b` | `TRUE` or `FALSE` | **Trees**: Classic (`FALSE`) or Remastered (`TRUE`) |
 
-Values outside the range are rejected or clamped. The same graphics settings are in game under the Graphics Options panel (Ctrl+Shift+G, see [debug-tools.md](debug-tools.md)).
+## How it works
 
-To pick a graphics card, set the environment variable `MC2_VK_DEVICE` to part of its name, for example `set MC2_VK_DEVICE=2070`.
-
-## The launcher
-
-The release does not ship a separate options launcher. `Mission Editor.exe` is the only launcher exe, and it starts `mc2.exe --editor`. Start the game with `mc2.exe` or the `.bat` files in the folder.
+At start the game reads `options.cfg` once. The graphics keys are checked against the ranges above: a value outside its range, or of the wrong type, is refused and the setting keeps its previous value (with `MC2_LOG=1` set, the log says so). The OPTIONS screen and the **Graphics Options** debug panel (Ctrl+Shift+G, see [debug-tools.md](debug-tools.md)) change the same settings and write them back.
 
 ## Check it worked
 
-Start the game. A windowed game shows a window with a title bar. After a run with `MC2_LOG=1`, `stderr.log` exists and lists renderer lines. I did not capture a screenshot of a windowed run.
+The game opens in a window with a title bar, at the size you set. After a run with `MC2_LOG=1`, `stderr.log` exists in the game folder and holds the start-up lines.
 
-## Common mistakes
+TODO(screenshot): the game running windowed at 1600x900, title bar visible.
 
-- Editing while the game runs. The game rewrites the file when it closes.
-- Wrong type letter. `FullScreen = FALSE` without the `b` is ignored.
-- Opening Command Prompt elsewhere. Run `mc2.exe` from the game folder.
+## Best practices
+
+**Do**
+- Close the game before you edit `options.cfg`, and keep a backup copy.
+- Prefer the OPTIONS screen; it cannot write a bad line.
+
+**Don't**
+- Edit the file while the game runs: the game rewrites it when it closes.
+- Drop the type letter. `FullScreen = FALSE` without the `b` is ignored.
+
+**Debugging**
+- A setting did not change: check the type letter and the range, then run with `MC2_LOG=1` and read `stderr.log`.
+- The game will not start after an edit: put `options.cfg.bak` back, or delete `options.cfg` and the game makes a fresh one.
+- No `stderr.log`: the Command Prompt was not in the game folder.
 
 ## Limits
 
-- Windowed mode can get stuck at 800x600 (open issue 49 in the release notes).
-- Widescreen and ultrawide monitors can render distorted (open issue 45).
-- No OpenGL fallback exists. The game needs Vulkan.
+- The release has no separate options launcher. `Mission Editor.exe` starts the game's editor (see [mission-editor.md](mission-editor.md)); start the game itself with `mc2.exe`.
+- The game needs Vulkan. There is no OpenGL fallback.
 
-Back to the [editors index](README.md).
+## Verification
+
+- Seen in an install: the `options.cfg` format, the seeding from `hiprefs.cfg`, and the file locations in the table.
+- Seen in an earlier build: the OPTIONS > GRAPHICS screen (picture above).
+- Read in code, not run: the windowed edit, the key ranges and the refusal of bad values.
+
+## Related
+
+- [debug-tools.md](debug-tools.md): the debug panels and what to put in a bug report
+- [mission-editor.md](mission-editor.md): the in-game Mission Editor
+- [Editors and tools index](README.md)

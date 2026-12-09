@@ -54,6 +54,14 @@ static TEXTUREPTR lockIconPage(unsigned long handle)
     return page;
 }
 
+// A mod-referenced stub ObjectType can carry no appearance name; the icon lookup takes "" (no named icon) instead of a null string.
+static const char* iconAppearanceName(Mover* mover)
+{
+    auto* type = mover ? mover->getObjectType() : nullptr;
+    const char* name = type ? type->getAppearanceTypeName() : nullptr;
+    return name ? name : "";
+}
+
 static const char* hudSheet(bool vehicle)
 {
     return unit_icons::hudIconSource(Environment.drawableWidth, Environment.screenWidth, vehicle).sheet;
@@ -343,7 +351,7 @@ void MechIcon::setDrawBack(bool bSet)
     if (!mechicon_package_hud::blit(unit, unitIconX, unitIconY, true, dest, page.Width, static_cast<int>(unitIconX), static_cast<int>(unitIconY)))
         unit_icons::blit(hudSheet(false), unit->getIconPictureIndex(), true,
                          reinterpret_cast<uint32_t*>(dest), page.Width, static_cast<int>(unitIconX), static_cast<int>(unitIconY),
-                         unit->getObjectType() ? unit->getObjectType()->getAppearanceTypeName() : "");
+                         iconAppearanceName(unit));
     std::mdspan<DWORD, std::dextents<size_t, 2>> pixels(page.pTexture, page.Height, page.Width);
     // Only the rear torso colours belong in the back paperdoll.
     for (int y = 0; y < unitIconY; ++y)
@@ -419,7 +427,7 @@ bool MechIcon::init( long whichIndex )
     DWORD* const dest = page.pTexture + rect.y * page.Width + rect.x;
     if (!mechicon_package_hud::blit(unit, unitIconX, unitIconY, false, dest, page.Width, static_cast<int>(unitIconX), static_cast<int>(unitIconY)))
         unit_icons::blit(hudSheet(false), whichIndex, false, reinterpret_cast<uint32_t*>(dest),
-                         page.Width, static_cast<int>(unitIconX), static_cast<int>(unitIconY), (unit && unit->getObjectType()) ? unit->getObjectType()->getAppearanceTypeName() : "");
+                         page.Width, static_cast<int>(unitIconX), static_cast<int>(unitIconY), iconAppearanceName(unit));
     carveDamageGaps(dest, page.Width, static_cast<int>(unitIconX), static_cast<int>(unitIconY), damageColors);
     gos_UnLockTexture(handle);
 
@@ -1032,7 +1040,7 @@ bool VehicleIcon::init( Mover* pMover )
     DWORD* dest = textureData.pTexture + rect.y * textureData.Width + rect.x;
     if (!mechicon_package_hud::blit(pMover, unitIconX, unitIconY, false, dest, textureData.Width, static_cast<int>(unitIconX), static_cast<int>(unitIconY)))
         unit_icons::blit(hudSheet(true), pMover->getIconPictureIndex(), false, reinterpret_cast<uint32_t*>(dest),
-                     textureData.Width, static_cast<int>(unitIconX), static_cast<int>(unitIconY), pMover->getObjectType()->getAppearanceTypeName());
+                     textureData.Width, static_cast<int>(unitIconX), static_cast<int>(unitIconY), iconAppearanceName(pMover));
     gos_UnLockTexture(textureHandle);
 	unit = pMover;
 

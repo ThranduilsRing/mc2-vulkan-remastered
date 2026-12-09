@@ -6,6 +6,11 @@
 #include "gamerulesdialog.h"
 #include "mainmenu.h"
 #include "imgui.h"
+#include "net/user_paths.h"
+#include <filesystem>
+#include <fstream>
+#include <string_view>
+#include <sstream>
 #include "../GuiRuntime/GuiRuntime.h"
 #include "../gui/dropdown_hit_test.h"
 #include <algorithm>
@@ -29,7 +34,7 @@ constexpr unsigned long kAiStock = 120, kAiMagic = 121, kAiTech = 122, kAiOption
 const char* const kAiKeys[] = { "ai_stock", "ai_magic", "ai_tech", "ai_opt0", "ai_opt1", "ai_opt2", "ai_opt3" };
 std::string aiKey( std::string_view name ) { return std::string( "game.mcl_gamerules.button." ).append( name ); }
 std::string upper( std::string_view v ) { std::string t( v ); for ( char& c : t ) c = static_cast<char>( std::toupper( static_cast<unsigned char>( c ) ) ); return t; }
-constexpr unsigned long kLaunch = 90, kDefaults = 91, kPreset = 92, kBack = 93;
+constexpr unsigned long kLaunch = 90, kDefaults = 91, kPreset = 92, kBack = 93, kAdvanced = 94;
 
 std::string sliderKey( std::size_t row ) { return std::string( "game.mcl_gamerules.slider.row" ).append( std::to_string( row ) ); }
 std::string valueKey( std::size_t row ) { return std::string( "game.mcl_gamerules.text.value" ).append( std::to_string( row ) ); }
@@ -171,6 +176,9 @@ bool GameRulesDialog::init()
 	d->modsPanel.owner = d.get();
 	d->modsPanel.setDefsElementVisible("game.mcl_gamerules.button.accept", false);
 	d->modsPanel.setDefsElementVisible("game.mcl_gamerules.button.back", false);
+	// A hidden button still hit-tests: the mods column's copy of ADVANCED is hidden AND disabled, so it can never open the panel from there.
+	d->modsPanel.setDefsElementVisible("game.mcl_gamerules.button.advanced", false);
+	d->modsPanel.setDefsElementDisabled("game.mcl_gamerules.button.advanced", true);
 	d->setDefsElementVisible("game.mcl_gamerules.text.description", true);
 	d->setDefsElementText( rowKey( "text", kDifficultySlot ), "AI DIFFICULTY" );	// a fixed label: refreshRows never writes this row
 	for ( const char* k : kAiKeys ) { d->setDefsElementVisible( aiKey( k ), false ); d->modsPanel.setDefsElementVisible( aiKey( k ), false ); }
@@ -203,6 +211,8 @@ void GameRulesDialog::begin( const mc2::rules::GameRules& start, bool campaignSt
 	modsTitle = "MODS - BASE: " + (base.empty() ? std::string("NONE") : base);
 	status = RUNNING;
 	bDone = false;
+	advancedOpen = false;
+	advancedNotice.clear();
 	refreshRows();
 	soundSystem->playDigitalSample( LOG_MAINMENUBUTTON );
 	gos_KeyboardFlush();
@@ -470,6 +480,11 @@ int GameRulesDialog::handleMessage( unsigned long, unsigned long who )
 		working = editMods ? mc2::rules::newCampaignDefaults() : mc2::rules::GameRules{};
 		working.mods = std::move(mods);
 	}
+	else if ( who == kAdvanced )
+	{
+		openAdvanced();
+		soundSystem->playDigitalSample( LOG_MAINMENUBUTTON );
+	}
 	else if ( who == kPreset )
 	{
 		auto mods = working.mods;
@@ -533,6 +548,14 @@ void GameRulesDialog::update()
 {
 	if ( bDone ) return;
 	menuBackground.update();
+	if ( advancedOpen )
+	{
+		// Modal: the panel (drawAdvanced) owns the pointer; the page behind neither highlights nor clicks. Esc closes the panel, not the dialog.
+		userInput->mouseOn();
+		userInput->setMouseCursor( mState_NORMAL );
+		if ( gos_GetKeyStatus( KEY_ESCAPE ) == KEY_RELEASED ) advancedOpen = false;
+		return;
+	}
 	userInput->mouseOn();
 	userInput->setMouseCursor( mState_NORMAL );
 	if ( aiHold > 0 && --aiHold == 0 ) refreshAi();
@@ -650,6 +673,7 @@ void GameRulesDialog::render()
         drawDefsRect(hx - 2, hy, 540 * hw / 290, hh, kActiveValueColor, false);
 	gos_SetHudScaleExempt( false );
 	modsPanel.render(0, 0);
+	drawAdvanced();
     if (highlightedMod >= modOffset && highlightedMod < modOffset + static_cast<int>(kModRows) && modsPanel.getDefsElementScreenRect(rowKey("text", highlightedMod - modOffset), hx, hy, hw, hh))
         drawDefsRect(hx - 2, hy, 540 * hw / 290, hh, kActiveValueColor, false);
 	float x, y, w, h;
@@ -673,4 +697,130 @@ bool GameRulesDialog::modsTrack(float& x, float& y, float& w, float& h)
 	y = by;
 	h = ly + lh - by;
 	return true;
+}
+
+// ---- The Advanced panel -------------------------------------------------------------------------------------------------------------------
+// WHAT: one slider per mc2::rules::kAdvancedRules entry (grouped, each with its stock value and a help line), Reset to stock, and Save / Load
+// ruleset against <user data>/rulesets/<name>.cfg (the format of docs/game-rulesets.md, also a valid mod game_rules.cfg).
+// WHY: a modal ImGui window over the page, so it adds no hit-testing boxes to the defs page; the page behind is idle while it is up.
+namespace {
+std::filesystem::path rulesetFolder() { return std::filesystem::path( mc2::net::userFile( "rulesets" ) ); }
+std::string cleanName( std::string_view raw )
+{
+	std::string out;
+	for ( const char c : raw )
+		if ( std::isalnum( static_cast<unsigned char>( c ) ) || c == '-' || c == '_' || c == ' ' ) out += c;
+	return out;
+}
+}  // namespace
+
+void GameRulesDialog::openAdvancedSample()
+{
+	openAdvanced();
+	std::vector<std::string> changed, problems;
+	mc2::rules::applyModRulesText( working, "RangeScale = 130\nDamageScale = 150\nHeatGeneration = 60\nHeatDissipation = 200\nBvExcess = 80\n", changed, problems );
+}
+
+void GameRulesDialog::drawAdvanced()
+{
+	if ( !advancedOpen || !ImGui::GetCurrentContext() ) return;
+	namespace rules = mc2::rules;
+	const auto* viewport = ImGui::GetMainViewport();
+	// Everything is sized in font heights, because the UI already scales its font with the display: a second window font scale made the panel
+	// twice as tall as the screen at 4096x2160.
+	const float em = ImGui::GetFontSize();
+	float labelW = 0.0f;
+	for ( std::size_t i = 0; i < rules::kAdvancedCount; ++i ) labelW = std::max( labelW, ImGui::CalcTextSize( std::string( rules::kAdvancedInfo[i].label ).c_str() ).x );
+	labelW += em;
+	const float sliderW = 30.0f * em;
+	const float panelW = std::min( labelW + sliderW + 14.0f * em, viewport->WorkSize.x * 0.95f );
+	// A dimmed screen behind the panel, so the page's own text does not read through it.
+	ImGui::GetBackgroundDrawList()->AddRectFilled( viewport->WorkPos, ImVec2( viewport->WorkPos.x + viewport->WorkSize.x, viewport->WorkPos.y + viewport->WorkSize.y ), IM_COL32( 0, 0, 0, 215 ) );
+	ImGui::SetNextWindowPos( ImVec2( viewport->WorkPos.x + viewport->WorkSize.x * 0.5f, viewport->WorkPos.y + viewport->WorkSize.y * 0.5f ), ImGuiCond_Always, ImVec2( 0.5f, 0.5f ) );
+	ImGui::SetNextWindowSizeConstraints( ImVec2( panelW, 0.0f ), ImVec2( panelW, viewport->WorkSize.y * 0.96f ) );
+	ImGui::SetNextWindowBgAlpha( 1.0f );
+	ImGui::Begin( "ADVANCED RULES##gamerules_advanced", nullptr, ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_AlwaysAutoResize );
+	ImGui::TextWrapped( "Numbers the simulation already reads, as a percent of stock. Single player and campaigns only: multiplayer always plays stock." );
+	ImGui::Separator();
+	const rules::GameRules stock;
+	std::string_view group;
+	for ( std::size_t i = 0; i < rules::kAdvancedCount; ++i )
+	{
+		const rules::Rule& r = rules::kAdvancedRules[i];
+		const rules::AdvancedInfo& info = rules::kAdvancedInfo[i];
+		if ( info.group != group )
+		{
+			group = info.group;
+			ImGui::Spacing();
+			ImGui::TextColored( ImVec4( 0.78f, 0.40f, 0.0f, 1.0f ), "%s", std::string( group ).c_str() );
+		}
+		int v = static_cast<int>( rules::getLong( working, r ) );
+		const long s = rules::getLong( stock, r );
+		ImGui::PushID( static_cast<int>( i ) );
+		ImGui::AlignTextToFramePadding();
+		ImGui::Text( "%s", std::string( info.label ).c_str() );
+		ImGui::SameLine( labelW );
+		ImGui::SetNextItemWidth( sliderW );
+		if ( ImGui::SliderInt( "##v", &v, static_cast<int>( r.lo ), static_cast<int>( r.hi ), "%d%%" ) ) rules::setLong( working, r, v );
+		{	// A tick at the stock value: the ranges differ per knob, so equal handle positions would mean different things.
+			const ImVec2 lo = ImGui::GetItemRectMin(), hi = ImGui::GetItemRectMax();
+			const float t = ( static_cast<float>( s ) - static_cast<float>( r.lo ) ) / static_cast<float>( r.hi - r.lo );
+			const float x = lo.x + 2.0f + t * ( hi.x - lo.x - 4.0f );
+			ImGui::GetWindowDrawList()->AddLine( ImVec2( x, lo.y + 1.0f ), ImVec2( x, hi.y - 1.0f ), IM_COL32( 255, 255, 255, 200 ), 2.0f );
+		}
+		ImGui::SameLine();
+		ImGui::TextDisabled( "stock %ld%%", s );
+		if ( v != s ) { ImGui::SameLine(); ImGui::TextColored( ImVec4( 0.78f, 0.40f, 0.0f, 1.0f ), "changed" ); }
+		ImGui::PushTextWrapPos();
+		ImGui::TextDisabled( "%s", std::string( info.help ).c_str() );
+		ImGui::PopTextWrapPos();
+		ImGui::PopID();
+	}
+	ImGui::Separator();
+	if ( ImGui::Button( "Reset to stock" ) ) { rules::resetAdvanced( working ); advancedNotice = "Advanced rules reset to stock."; }
+	ImGui::SameLine();
+	ImGui::SetNextItemWidth( 14.0f * em );
+	ImGui::InputText( "##name", rulesetName, sizeof( rulesetName ) );
+	ImGui::SameLine();
+	if ( ImGui::Button( "Save ruleset..." ) )
+	{
+		const std::string name = cleanName( rulesetName );
+		if ( name.empty() ) advancedNotice = "Type a file name first.";
+		else
+		{
+			std::error_code ec;
+			std::filesystem::create_directories( rulesetFolder(), ec );
+			const auto path = rulesetFolder() / ( name + ".cfg" );
+			std::ofstream out( path, std::ios::binary );
+			out << rules::rulesetText( working );
+			advancedNotice = out ? "Saved " + path.string() : "Could not write " + path.string();
+		}
+	}
+	ImGui::Text( "Saved rulesets (click to load):" );
+	std::error_code ec;
+	int shown = 0;
+	for ( const auto& entry : std::filesystem::directory_iterator( rulesetFolder(), ec ) )
+	{
+		if ( ec || entry.path().extension() != ".cfg" || shown >= 8 ) continue;
+		++shown;
+		if ( ImGui::Selectable( entry.path().stem().string().c_str() ) )
+		{
+			std::ifstream in( entry.path(), std::ios::binary ); // data-path-seam: the player's own saved ruleset in the user data folder // path-audit: loose-only
+			std::stringstream text;
+			text << in.rdbuf();
+			rules::GameRules loaded = working;
+			std::vector<std::string> changed, problems;
+			rules::applyModRulesText( loaded, text.str(), changed, problems );
+			const std::string keepMods = working.mods;
+			working = loaded;
+			working.mods = keepMods;
+			refreshRows();
+			advancedNotice = "Loaded " + entry.path().filename().string() + ": " + std::to_string( changed.size() ) + " rules" + ( problems.empty() ? "" : ", " + std::to_string( problems.size() ) + " bad line(s) skipped" );
+		}
+	}
+	if ( !shown ) ImGui::TextDisabled( "none yet" );
+	if ( !advancedNotice.empty() ) ImGui::TextWrapped( "%s", advancedNotice.c_str() );
+	ImGui::Separator();
+	if ( ImGui::Button( "Close (Esc)" ) ) advancedOpen = false;
+	ImGui::End();
 }

@@ -398,3 +398,22 @@ TEST_CASE("R1 double buffer: extract of N+1 and N+2 never touch the frame N a re
     stagingHud() = {};
     stagingClock() = {};
 }
+
+TEST_CASE("SceneDraw: the draw reads the frozen footprint and arc rows, not the staging copy") {
+    using namespace mc2::render_view;
+    stagingScene().clear();
+    stagingScene().footprints.push_back({3, {}});
+    stagingScene().arcs.push_back({glm::vec3(1, 2, 3), 400.0f, 300.0f, 50.0f, 0.5f, 1.0f});
+    auto frame = freezeDrawFrame(201);
+    CHECK(stagingScene().footprints.empty());   // the freeze moved the rows out of staging
+    {
+        DrawFrameScope scope(*frame);
+        REQUIRE(sceneDraw().footprints.size() == 1);
+        CHECK(sceneDraw().footprints[0].shape == 3);
+        REQUIRE(sceneDraw().arcs.size() == 1);
+        CHECK(sceneDraw().arcs[0].position == glm::vec3(1, 2, 3));
+        CHECK(sceneDraw().arcs[0].maxRange == 400.0f);
+    }
+    frame.reset();
+    stagingScene().clear();
+}

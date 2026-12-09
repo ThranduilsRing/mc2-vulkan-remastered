@@ -232,6 +232,7 @@ add_executable(mc2_tests
     test_logistics_save_version.cpp  # MECHLAB-LOC-1: save version 10005 + variant chassis key boundary for revised layouts (offline)
     test_package_chassis.cpp  # BT2018-FIRST-CLASS P3/P7: package chassis regions/mounts/payload + type-number allocation (offline)
     test_purchase_catalog.cpp
+    test_inventory_restore.cpp  # GULAG-SAVE-1: saved inventory mechs restore by chassis stem, fall back to stock loadout, never vanish silently
     test_dropweight_rules.cpp
     test_mech_clip_state.cpp  # BT2018-FIRST-CLASS P9: imported-mech clip state machine + stride matching (offline)
     test_mech_wreck.cpp
@@ -338,6 +339,8 @@ add_executable(mc2_tests
     test_terrain_surface_asset.cpp
     ${MC2_WORKTREE_ROOT}/GameOS/gameos/terrain_surface_asset.cpp
     ${MC2_WORKTREE_ROOT}/GameOS/gameos/cook_cache.cpp
+    test_precook_pack.cpp  # pre-cooked content packs: hit, stale source, foreign cooker version, damaged blob, emit mode
+    ${MC2_WORKTREE_ROOT}/mclib/content_ir.cpp
     test_prop_mesh_cache.cpp
     ${MC2_WORKTREE_ROOT}/GameOS/gameos/prop_mesh_cache.cpp
     test_shadow_mask_asset.cpp  # the shadow mask cook: header/payload validation, BC4 block packing, cold/warm/changed/healed cache
@@ -1125,7 +1128,7 @@ mc2_height_slice(terrain_gesture_status mclib/bdactor.cpp "\t// Check if object 
 file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/terrain_gesture_status.inc" CONTENT "${terrain_gesture_status}")
 set_source_files_properties(test_terrain_dirty_queue.cpp PROPERTIES INCLUDE_DIRECTORIES "${CMAKE_CURRENT_BINARY_DIR}")
 # Header-only economy rule helpers (code/economy_rules.h); before the selected-tier snapshot below so `--only` can select it.
-target_sources(mc2_tests PRIVATE test_pilot_camera.cpp test_pilot_drive_core.cpp test_pilot_weapon_groups.cpp test_pilot_targeting.cpp test_economy_rules.cpp test_campaign_economy.cpp test_screen_layer_order.cpp test_techbrain_layer.cpp test_difficulty_estimate.cpp test_attack_goal_rules.cpp)
+target_sources(mc2_tests PRIVATE test_pilot_camera.cpp test_pilot_drive_core.cpp test_pilot_weapon_groups.cpp test_pilot_targeting.cpp test_economy_rules.cpp test_campaign_economy.cpp test_screen_layer_order.cpp test_techbrain_layer.cpp test_difficulty_estimate.cpp test_attack_goal_rules.cpp test_wasd_layout.cpp)
 
 # Campaign supply and vehicle salvage seams: verbatim slices of the production decisions (regenerated on source change); the
 # test's doubles supply only the logistics inventory.

@@ -36,6 +36,9 @@ public:
     // Dirty rows update once per frame slot. Empty means the caller copies privately.
     FrameAlloc acquire(VulkanContext& ctx, const mc2::vkLights::Feed& feed);
 
+    // Allocate and first-touch every frame slot's buffer for this feed's size at load, so the first frame does not pay for it.
+    void prewarm(VulkanContext& ctx, const mc2::vkLights::Feed& feed);
+
     // Called after device idle, before the allocator is released.
     void release() {
         frame_ = ~0ull; span_ = FrameAlloc{}; bytes_ = 0;
@@ -49,6 +52,7 @@ private:
         VkDeviceSize capacity = 0;
         LightFeedSyncState sync;   // LIGHTING-CPU-CUT: rows this slot mirrors
     };
+    bool ensureSlot(VulkanContext& ctx, Slot& slot, uint64_t cpuBytes);
     Slot slots_[mc2vk::kMaxFramesInFlight];
     LightFeedSyncStats syncStats_;
     uint64_t revision_ = 0;
@@ -63,6 +67,9 @@ private:
 
 // Killswitch resolver: MC2_VK_LIGHTFEED_DEDUP explicit "0" disables (per-island copies restored); anything else = ON. Latched on first call.
 bool mc2vkSharedLightFeedEnabled();
+
+// Load-time warm of the per-slot buffers (no-op when the killswitch is off or the feed is empty).
+void mc2vkSharedLightFeedPrewarm(const mc2::vkLights::Feed& feed);
 
 // Acquire this frame's immutable light version, or fall back to a private copy.
 mc2vk::FrameAlloc mc2vkSharedLightFeedAcquire(const mc2::vkLights::Feed& feed);

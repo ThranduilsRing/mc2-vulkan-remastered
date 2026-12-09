@@ -7,6 +7,7 @@
 #include "terrain_diagonal.h"
 #include "vk_dynamic_rendering.h"
 #include <cstdlib>
+#include "hitch_stats.h"
 
 
 #include <bit>
@@ -92,21 +93,26 @@ const PatchMesh* getOrBuildPatch(TerrainIsland* s, int qcX, int qcY, int lodStep
 
     // Indices: two CCW triangles per quad, TL-BR diagonal (== getOrBuildPatch
     // bottomRight default): {TL,BL,BR} + {TL,BR,TR}; with `fine`, per quad the flatter diagonal.
-    std::vector<uint16_t> indices;
+    const size_t quadsX = nx > 1 ? static_cast<size_t>(nx - 1) : 0;
+    const size_t quadsY = ny > 1 ? static_cast<size_t>(ny - 1) : 0;
+    std::vector<uint16_t> indices(quadsX * quadsY * 6);
+    uint16_t* out = indices.data();
     const int W = nx;
     for (int j = 0; j < ny - 1; ++j) {
-        for (int i = 0; i < nx - 1; ++i) {
+        for (int i = 0; i < nx - 1; ++i, out += 6) {
             uint16_t tl = static_cast<uint16_t>((j * W + i));
             uint16_t tr = static_cast<uint16_t>((j * W + i + 1));
             uint16_t bl = static_cast<uint16_t>(((j + 1) * W + i));
             uint16_t br = static_cast<uint16_t>(((j + 1) * W + i + 1));
-            if (fine && mc2terrain::quadSplitsTrBl(fineH(xs[i], ys[j]), fineH(xs[i + 1], ys[j]), fineH(xs[i], ys[j + 1]), fineH(xs[i + 1], ys[j + 1])))
-                indices.insert(indices.end(), {tl, bl, tr, bl, br, tr});   // TR-BL diagonal, same CCW winding
-            else
-                indices.insert(indices.end(), {tl, bl, br, tl, br, tr});
+            if (fine && mc2terrain::quadSplitsTrBl(fineH(xs[i], ys[j]), fineH(xs[i + 1], ys[j]), fineH(xs[i], ys[j + 1]), fineH(xs[i + 1], ys[j + 1]))) {
+                out[0] = tl; out[1] = bl; out[2] = tr; out[3] = bl; out[4] = br; out[5] = tr;   // TR-BL diagonal, same CCW winding
+            } else {
+                out[0] = tl; out[1] = bl; out[2] = br; out[3] = tl; out[4] = br; out[5] = tr;
+            }
         }
     }
 
+    mc2_hitch2::Scope hitchAlloc("patch.alloc");
     PatchMesh pm;
     pm.indexCount = static_cast<uint32_t>(indices.size());
     const VkDeviceSize vboBytes = verts.size() * sizeof(LocalVertex);

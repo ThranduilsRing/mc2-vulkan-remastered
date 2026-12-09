@@ -39,6 +39,16 @@ struct WeatherDraw {
     void clear() { active = false; rainLevel = ambientFactor = 0.0f; drops.clear(); }
 };
 
+// Footprints::extractRenderDraw and GameCamera::extractArcOverlay, at the render extract: the scene-draw inputs the tick
+// writes (the footprint ring grows on the mech update; a selected mover's ranges and facing move with the tick).
+struct FootprintPrint { long shape = 0; glm::vec3 corners[4]{}; };
+struct ArcRow { glm::vec3 position{0.0f}; float maxRange = 0.0f, optimalRange = 0.0f, minRange = 0.0f, rotation = 0.0f, fireArc = 0.0f; };
+struct SceneDraw {
+    std::vector<FootprintPrint> footprints;
+    std::vector<ArcRow> arcs;  // selected movers; filled only while MC2_TACTICAL_ARC_OVERLAY is on
+    void clear() { footprints.clear(); arcs.clear(); }
+};
+
 struct RenderClock {
     int32_t turn = 0;
     float scenarioTime = 0.0f;
@@ -207,6 +217,8 @@ void drawHudOverviewPath(const HudMover& row, unsigned long color);
 WeatherDraw& stagingWeather();
 std::unordered_map<const gosFX::Effect*, std::shared_ptr<gosFX::Effect>>& stagingEffectClones();
 const WeatherDraw& weatherDraw();
+SceneDraw& stagingScene();
+const SceneDraw& sceneDraw();
 RenderClock& stagingClock();
 RenderList& stagingList();
 const RenderClock& clock();
@@ -222,6 +234,7 @@ struct FrameDraws {
     WeatherDraw weather;
     // gosFX snapshot (ENGINE-ARCH-01.6): draw-time copy of every effect executed at extract, keyed by the live effect.
     std::unordered_map<const gosFX::Effect*, std::shared_ptr<gosFX::Effect>> effectClones;
+    SceneDraw scene;
 };
 std::shared_ptr<const FrameDraws> freezeDrawFrame(uint64_t sequence);
 RenderCore::FrameArena* drawArena(); // retained CPU sequence; null for inline tools

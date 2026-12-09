@@ -1,63 +1,88 @@
-# How do I use the debug panels and what do I send with a bug report?
+# Use the debug panels and send a good bug report
 
-Goal: open the in-game debug panels, save a camera bookmark and collect the files a bug report needs.
+The game has in-game debug panels, opened with Ctrl+Shift key chords: an Object Inspector, graphics and frame-time panels, and a camera bookmark you can save. This page picks an object, copies what the inspector says about it, saves a camera bookmark and lists the files a bug report needs.
 
-Status: **from code reading, not performed**, apart from the crash folder layout and the saved bookmark file format, which I saw in a scratch install. I did not drive the panels.
+TODO(screenshot): the Object Inspector after Ctrl+Shift+click on a building in mc2_01, showing **Copy All** and **Save Camera Bookmark**.
 
-## You need
+## Requirements
 
-- The released game, 0.1.2 or later, running a mission.
+| What | Detail |
+|---|---|
+| The game | Release 0.1.2 or later, with a mission loaded. |
+| A Command Prompt | For the logged run (see [the starting notes](../README.md)). |
 
-## Panels and key chords
+## Concepts
 
-Press the chord while a mission is on screen.
+- **Chords.** Each panel opens with a Ctrl+Shift chord while a mission is on screen.
+- **Picking.** Ctrl+Shift+click selects the object under the cursor; the Object Inspector then shows its fields.
+- **Camera bookmark.** A small JSON file with the mission name and the camera's position, rotation, projection and altitude, so someone else can look from the same place.
 
 | Chord | Opens |
 |---|---|
-| Ctrl+Shift+G | Graphics Options, plus the GPU Passes window (per-pass GPU milliseconds) |
-| Ctrl+Shift+F | Renderer Features (a read-only table of switches, plus a scene debug view) |
 | Ctrl+Shift+I | Object Inspector |
-| Ctrl+Shift+P | Frame Inspector (per-pass time, draws, instances) |
+| Ctrl+Shift+click | Picks the object under the cursor for the Object Inspector |
+| Ctrl+Shift+G | Graphics Options, plus the GPU Passes window (GPU time per pass) |
+| Ctrl+Shift+F | Renderer Features (a read-only table of switches, plus a scene debug view) |
+| Ctrl+Shift+P | Frame Inspector (time, draws and instances per pass) |
 | Ctrl+Shift+T | Tune Mode (Escape leaves it) |
-| Ctrl+Shift+click | Picks the object under the cursor and feeds it to the Object Inspector |
 
-The Object Inspector has a **Copy All** button. Paste its text into your report.
+## Using the tool
 
-## Worked example: report a wrong object
+1. Start the game with a log, from a Command Prompt in the game folder:
 
-1. Start the game with `set MC2_LOG=1`, then `mc2.exe >stderr.log 2>&1`.
+   ```
+   set MC2_LOG=1
+   mc2.exe >stderr.log 2>&1
+   ```
+
 2. Load the mission and move the camera to the problem.
 3. Press Ctrl+Shift+I, then Ctrl+Shift+click the object.
-4. Click **Copy All** and paste it into your report.
-5. Use **Save Camera Bookmark** in the inspector. The game writes a JSON file to `saved_bookmarks/` in the game folder. It holds the mission name, camera position, rotation, projection and altitude. Keep at least two entries in the file, a file with one is skipped.
+4. Click **Copy All** and paste the text into your report. The button appears once an object is picked.
+5. Click **Save Camera Bookmark**. The inspector shows `wrote: saved_bookmarks/<mission>_saved_<time>.json`.
+
+## How it works
+
+The Object Inspector reads the picked object from the renderer's own records, so its text names the mesh, material, level of detail and draw path the game actually used. The bookmark goes to `saved_bookmarks\` in the game folder, or to the folder named by the environment variable `MC2_BOOKMARK_SAVE_DIR`. The game writes two identical entries in each file, because a bookmark file with only one entry is skipped by the tools that replay it.
 
 ## Check it worked
 
-The inspector window shows the object's name and fields, and `saved_bookmarks/` has a new file.
+The inspector shows the object's kind, world position and mesh fields, and `saved_bookmarks\` holds a new `.json` file.
 
-## Screenshots
+## Best practices
 
-Use a screenshot of the window with the panel visible. Include a low-angle view and a pulled-back view when the problem is about look, since the camera turns through 360 degrees and tilts from low to high.
+**Do**
+- Attach the log as well as a screenshot.
+- For a problem with looks, add a low-angle view and a pulled-back view as well as the close one: the camera turns all the way round and tilts from low to high, and many problems show only at some angles.
+- Name your mods, and say whether the problem happens with them all switched off.
 
-## What to attach to a bug report
+**Don't**
+- Send a screenshot alone.
+- Edit a saved bookmark down to one entry.
+
+**Debugging**
+- Nothing opens: click the game window first so it has the keyboard, and make sure a mission is loaded.
+- **Copy All** or **Save Camera Bookmark** is missing: pick an object first.
+
+### What to attach to a bug report
 
 - `stderr.log` from a run with `MC2_LOG=1`.
-- The newest folder under `crashes/`, if the game crashed (it holds the dump).
+- The newest crash report under `crashes\crashpad\`, if the game crashed.
 - The mission name and your bookmark file.
 - The Object Inspector text.
 - Your `options.cfg` (see [launcher-and-options.md](launcher-and-options.md)).
-- Your GPU and driver version.
+- Your graphics card and driver version.
 - For editor problems, `editor-stderr.log`.
-
-## Common mistakes
-
-- Pressing the chord on the main menu. The panels need a loaded mission.
-- Sending a screenshot only. Attach the log as well.
-- Leaving out your mod list.
 
 ## Limits
 
-- The chords come from the project's debug notes. I did not confirm each panel opens in this release.
-- The panels are read-only tools for diagnosis. They do not change saved files, except the bookmark file.
+- The panels are for looking. They change no saved files, apart from the bookmark file and the settings you change in Graphics Options.
 
-Back to the [editors index](README.md).
+## Verification
+
+- Seen in an install: the crash folder layout and the bookmark file format.
+- Read in code, not run: the chords, picking, **Copy All**, **Save Camera Bookmark** and the bookmark folder.
+
+## Related
+
+- [launcher-and-options.md](launcher-and-options.md): `options.cfg`, saves and log locations
+- [Editors and tools index](README.md)

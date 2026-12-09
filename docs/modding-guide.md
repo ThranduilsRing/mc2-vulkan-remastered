@@ -1,416 +1,212 @@
-<!-- doc-status: current | reviewed:2026-12-03 -->
-# MC2 Vulkan Modding and Development Guide
+<!-- doc-status: current | reviewed:2026-12-08 -->
+# Modding and development guide
 
-To play downloaded Magic, Omnitech or Wolfman campaigns, start with
-[Import community campaigns](modding/IMPORT-CAMPAIGNS.md) and the
-[campaign status table](modding/campaign-import-status.md).
+This page is the map of everything you can change in MechCommander 2: Vulkan Remaster. It names the right page for each job, explains the mod system that every job shares, and keeps the reference that applies to all mods in one place: how a mod is switched on, the switches that make unit and weapon data live, the example mods, and the debug keys. The second half is for contributors who build the engine from source.
 
-A practical guide to modifying the MechCommander 2 renderer and content. Covers building, shader editing, texture upscaling, debug tools, and development workflows.
+If you want to play downloaded Magic, Omnitech or Wolfman campaigns, read [Import community campaigns](modding/IMPORT-CAMPAIGNS.md) and the [campaign status table](modding/campaign-import-status.md) instead.
 
-> **Renderer note.** The renderer is Vulkan only; the OpenGL backend was removed. Sections 2, 3 and 7 below still describe the former OpenGL pipeline (GL shader names, G-buffer attachments, driver quirks) and are kept as background on the algorithms, not as current file names or API. Shader sources now live in `shaders/vulkan/` (GLSL and Slang) and are compiled offline to SPIR-V at build time. For the current structure see [render-pipeline-map.md](render-pipeline-map.md), [render-contract.md](render-contract.md) and [shaders-slang.md](shaders-slang.md).
+## Concepts
 
----
+- **A mod is a folder.** It sits in `mods/` in the game folder, next to `mc2.exe`, and holds a `mod.json` and a `data/` tree. A file in the mod's `data/` replaces the game's file at the same path, whole. Only `data/model_overrides/models.json` is combined across mods. See [howto/package-a-mod.md](howto/package-a-mod.md).
+- **Load order is first match wins:** the active mod, then its `dependencies` in the order listed, then the extra layers in `MC2_MOD_DEPS`, then the base game (loose files, then the `.mc2pak` archives). The order the game used is printed as a `[mod] load order (lowest to highest priority): ...` line.
+- **Some data needs a switch.** New weapons written as equipment definitions, and edits to existing ones, only take effect with the unit and equipment switches below. A plain replacement `.csv` or `.fit` needs no switch.
+- **The how-to pages are the tutorials.** Each one is one job with a runnable example. This page does not repeat them.
 
-## 1. Quick Start
+## Where to start
 
-### Prerequisites
+| You want to | Read |
+|---|---|
+| Lay out, switch on, share and check a mod | [howto/package-a-mod.md](howto/package-a-mod.md) |
+| Replace a texture | [howto/replace-a-texture.md](howto/replace-a-texture.md) |
+| Add a tree, a prop or a terrain detail texture | [howto/add-a-tree.md](howto/add-a-tree.md), [howto/add-a-prop.md](howto/add-a-prop.md), [howto/add-a-detail-texture.md](howto/add-a-detail-texture.md) |
+| Add a mech, a weapon or a pilot | [howto/add-a-mech.md](howto/add-a-mech.md), [howto/add-a-weapon.md](howto/add-a-weapon.md), [howto/add-a-pilot.md](howto/add-a-pilot.md) |
+| Add a mission or a campaign | [howto/add-a-mission.md](howto/add-a-mission.md), [howto/add-a-campaign.md](howto/add-a-campaign.md) |
+| Change an effect, a sound or the game rules | [howto/add-an-effect.md](howto/add-an-effect.md), [howto/add-a-sound.md](howto/add-a-sound.md), [howto/change-game-rules.md](howto/change-game-rules.md) |
+| Use the editors and debug tools | [howto/editors/README.md](howto/editors/README.md) |
+| Read every effect field, or replace animation clips | [modding-effects.md](modding-effects.md), [modding-animations.md](modding-animations.md), [gosfx-modder-dropin-path.md](gosfx-modder-dropin-path.md) |
+| Read every weapon definition field | [modding-weapons.md](modding-weapons.md) |
+| Try the example unit and equipment mods | [examples/mods/README.md](../examples/mods/README.md) |
+| Know the `.mc2mod` package and `package.json` format | [mod-package-format.md](mod-package-format.md) |
 
-See [BUILD-WIN.md](../BUILD-WIN.md) for the full list (Visual Studio 2022 Build Tools, Vulkan SDK, Git LFS, Python 3.14+, CMake 3.25+). Versions of every dependency are in the README.md "Dependencies" table.
+## Switching a mod on
+
+There are three ways. They can be combined.
+
+| Way | What it does |
+|---|---|
+| In the game: **New Campaign**, pick a campaign, then the **MODS** column of the **Game Rules** screen, then **LAUNCH** | Lists the add-ons in `mods/` and saves your picks as `ModDeps` in `options.cfg`. Folders whose name starts with `sample_`, mods with `"hidden": true`, texture packs (`"type": "textures"`) and campaign mods are not listed here. A new campaign starts with `magic-ballistic-weapons` and `magic-gamesys-tweaks` switched on. |
+| `set MC2_ACTIVE_MOD=<folder>` before `mc2.exe` | Makes that folder the active mod, the top layer. |
+| `set MC2_MOD_DEPS=<folder>,<folder>` before `mc2.exe` | Adds extra layers by folder name (not a path), separated by commas or semicolons, highest priority first. They go below the active mod's own `dependencies`. |
+
+A mod's `mod.json` may also carry an `"env"` object. When the mod is mounted, the game sets each `MC2_*` key in it, so a mod can switch on what it needs.
+
+## Unit and equipment switches
+
+All of these are off by default. With them off, stock data plays as shipped.
+
+| Goal | Set before `mc2.exe` | Worked example |
+|---|---|---|
+| Add a weapon by replacing the whole component table | none | [howto/add-a-weapon.md](howto/add-a-weapon.md) |
+| Add a new spawnable mech variant by replacing a chassis `.csv` | none | `sample_new_variant` in [examples/mods](../examples/mods/README.md) |
+| Add a new weapon as an equipment definition on a free row | `MC2_UNIT_PROFILE_DATA=1` and `MC2_EQUIPMENT_ADD=1` | `sample_equipment` |
+| Make a dormant stock weapon purchasable | `MC2_UNIT_PROFILE_DATA=1` | `core_unlocks` |
+| Change the stats of an existing stock weapon from a definition | `MC2_UNIT_PROFILE_DATA=1` and `MC2_EQUIPMENT_DEFINITION_SOURCE=generated` | none |
+
+The **Generated unit/equipment definitions** checkbox under **Player settings** in Graphics Options (Ctrl+Shift+G) saves `GeneratedDefinitions=1` in `options.cfg`. At the next start it sets `MC2_UNIT_PROFILE_DATA=1`, `MC2_UNIT_DEFINITION_SOURCE=generated` and `MC2_EQUIPMENT_DEFINITION_SOURCE=generated`. It does not set `MC2_EQUIPMENT_ADD`.
+
+The offline checker for these definitions, `mc2_modlint` (`tools/mc2_modlint/`), is not in the release. It is built from source as part of the developer unit-test build. See [examples/mods/README.md](../examples/mods/README.md#check-it-worked).
+
+## Example mods
+
+The release has five small example mods in `examples/mods/` in the game folder: `sample_equipment`, `sample_variant`, `sample_new_variant`, `core_unlocks` and `sample_bad_mod`. They sit outside `mods/`, so they never change a game until you copy one into `mods/`. [examples/mods/README.md](../examples/mods/README.md) says what each one shows and how to run it.
+
+The release also ships three mods in `mods/`:
+
+- `magic-ballistic-weapons`: rebalanced ballistic weapons and new equipment (double heat sinks, Clan SRMs) through `data/objects/compbas.csv` and `data/objects/effects.csv`. By magic (MechCommander Omnitech).
+- `magic-gamesys-tweaks`: `data/missions/gamesys.fit` tuning (longer line of sight and weapon ranges, a live basic sensor, rebalanced difficulty). By magic.
+- `magic-brain-1.45`: the AI script library that the **Magic Enhanced** AI choice on the Game Rules screen uses. The game never mounts it as an add-on or as the active mod.
+
+The source repository has two more:
+
+- `mods/my-explosions/`: the effect worked example. One file, `data/effects/defs/Fireball.fxdef.json`, retunes the stock `Fireball` explosion. See [modding-effects.md](modding-effects.md).
+- `mods/modern-tree-pack-v1/`: source only, not usable. It is the recipe for modern tree models cooked through the asset pipeline; its cooked meshes and third-party source models are not in the repository.
+
+## Debug keys
+
+The player panels (Graphics Options, Renderer Features, Object Inspector, Frame Inspector, Tune Mode) open with Ctrl+Shift chords; see [howto/editors/debug-tools.md](howto/editors/debug-tools.md).
+
+These developer toggles work with either Alt key while a mission runs. Each prints its new state to the log.
+
+| Key | Toggles |
+|---|---|
+| Alt+F2 | Shadow debug view (CSM view or off) |
+| Alt+F3 | Shadows on or off |
+| Alt+F5 | Terrain drawing on or off |
+| Alt+1 | Cement diagnostic view on terrain |
+| Alt+4 | Screen shadows: on, then debug colours, then off |
+| Alt+5 | HUD scale: 1.0, 0.90, 0.85, 0.80, back to 1.0 |
+| Alt+7 | Shorelines on or off |
+| Alt+8 | Terrain debug views (depth, colour map, blurred colour map, material weights, normal lighting, shadow factor, cloud factor, off) |
+| Alt+9 | Static-prop debug views (address gradient, address hash, white, colour only, texture only, highlight only, texture plus highlight, normal) |
+| Alt+D | Debug draw calls |
+| Alt+P | The projection debug overlay |
+| Right Alt+Escape | Quit. Left Alt+Escape is a Windows shortcut and does not quit. |
+
+## Examples
+
+`mods/my-explosions/mod.json`, the smallest complete mod in the repository:
+
+```json
+{
+  "schema": "mc2-mod/1",
+  "id": "my-explosions",
+  "name": "My Explosions (FX-DEFS worked example)",
+  "version": "1.0.0",
+  "type": "assets",
+  "dependencies": [],
+  ...
+}
+```
+
+Its only data file, `mods/my-explosions/data/effects/defs/Fireball.fxdef.json`:
+
+```json
+{
+  "effect": "Fireball",
+  "blend": "additive",
+  "curves": {
+    "red": 1.0,
+    "green": 0.55,
+    "blue": 0.15,
+    "alpha": 0.9
+  }
+}
+```
+
+## Developer section: building the engine
+
+Everything below needs the source repository and a build toolchain. Players and modders working from the release do not need it.
 
 ### Build
 
-Always use `RelWithDebInfo`; Debug is too slow to run missions.
+The prerequisites are in [BUILD-WIN.md](../BUILD-WIN.md): Visual Studio 2022 Build Tools (MSVC v143), the LunarG Vulkan SDK, Git with Git LFS, Python 3.14 or newer and CMake 3.25 or newer. The versions are in the **Dependencies** table of the repository README. Build `RelWithDebInfo`; a Debug build is too slow to play a mission.
 
 ```bat
 py -3 scripts/configure_ninja.py --no-compile-cache --build
 py -3 scripts/ninja_build.py
 ```
 
-Output: `build64-ninja/mc2.exe`. Full options, the Visual Studio generator and Linux are covered in [BUILD-WIN.md](../BUILD-WIN.md) and [linux-build.md](linux-build.md).
+The result is `build64-ninja/mc2.exe`. [BUILD-WIN.md](../BUILD-WIN.md) covers the Visual Studio generator and [linux-build.md](linux-build.md) covers Linux.
 
 ### Deploy
 
-The game runs from a separate deployment directory, not the source tree. The exe and compiled shaders must stay in lockstep (an exe-only or shader-only copy silently drifts the two apart), so deploy only with `scripts/deploy_payload.py`, which copies the exe together with the shaders and the rest of the payload and verifies the result against a manifest. Commit first: the exe embeds the git SHA it was built from.
+The game runs from a separate game folder, not the source tree. The exe and the compiled shaders must match, so copy them only with `scripts/deploy_payload.py`. It copies the exe, the shaders and the rest of the payload and checks the result against a manifest. Commit first: the exe records the commit it was built from.
 
 ```bat
-py -3 scripts/deploy_payload.py <deploy-dir> --target game --ninja --allow-new-target
+py -3 scripts/deploy_payload.py <game folder> --target game --ninja --allow-new-target
 ```
 
-Leave out `--ninja` for a Visual Studio-generator build. `--allow-new-target` confirms a folder the script does not already know. Shader-only changes can be redeployed with `--shaders-only`.
+Leave out `--ninja` for a Visual Studio build. `--allow-new-target` accepts a folder the script has not seen before. `--shaders-only` redeploys only the shaders.
 
 ### Run
 
-```bash
-cd "<deploy-dir>"
-./mc2.exe                          # normal gameplay
-./mc2.exe -mission mc2_01          # skip menus, load mission directly
-./mc2.exe --validate --frames 60   # validation mode (see Section 8)
+From a Command Prompt in the game folder:
+
+```bat
+mc2.exe
+mc2.exe -mission mc2_01
+mc2.exe --validate --frames 60
 ```
 
----
+`-mission mc2_01` skips the menus and loads that mission.
 
-## 2. Rendering Pipeline
+### Validation mode and profiling
 
-### Render Order
+`--validate` runs a set number of frames, writes a small JSON report and exits. The options, from `GameOS/gameos/gos_validate.cpp`:
 
-Each frame renders in this order:
+| Option | Default | Meaning |
+|---|---|---|
+| `--frames <n>` | 60 | Frames to render before exiting |
+| `--log <file>` | `validate.json` | Where the report goes |
+| `--screenshot <file>` | none | Saves the last frame |
+| `--enable <name>`, `--disable <name>` | none | Forces `bloom`, `shadows`, `fxaa` or `grass` on or off |
 
-1. **Skybox** -- procedural gradient with sun disc (`skybox.frag`)
-2. **Terrain** -- tessellated PBR splatting (`gos_terrain.frag`, `.vert`, `.tcs`, `.tes`)
-3. **Overlays** -- roads, cement, decals (`gos_tex_vertex.frag`)
-4. **Water** -- separate overlay, not part of terrain splatting (`gos_tex_vertex.frag`). Water uses the same generic shader as roads/decals and is rendered as an alpha-blended quad on top of terrain -- it does **not** participate in the PBR splat map and does not write the normal buffer's "is terrain" alpha flag.
-5. **3D Objects** -- mechs, buildings, vehicles (`gos_tex_vertex_lighted.frag`); static props (`static_prop.frag`)
-6. **Particles** -- gosFX effects (`gos_tex_vertex.frag`)
-7. **Post-processing** -- bloom, shadow pass, FXAA, tonemapping (`postprocess.frag`, etc.)
-8. **HUD/UI** -- 2D overlays (`gos_tex_vertex.frag`, `gos_text.frag`)
+The report has `frames`, `avg_frame_ms`, `max_frame_ms`, `shader_errors`, `screenshot` (only when asked for) and `exit_code`. `exit_code` is 1 when a shader failed to compile, else 0. The log also gets a `VALIDATE: Results written to ...` line.
 
-### G-Buffer / MRT
-
-The renderer uses a minimal G-buffer with two render targets:
-
-- **GL_COLOR_ATTACHMENT0** -- standard color output (RGBA8)
-- **GL_COLOR_ATTACHMENT1** -- normal buffer (RGBA16F). Terrain writes real surface normals with alpha=1. Overlays/objects write a flat default with alpha=0. The alpha channel flags "is terrain" for the post-process shadow pass.
-- **Depth** -- sampleable depth texture (was renderbuffer, converted for world-position reconstruction)
-
-### Shadow Pipeline
-
-Two independent shadow maps:
-
-**Static terrain shadows** (4096x4096):
-- World-fixed orthographic projection covering the visible map
-- Multi-frame accumulation: doesn't clear after frame 1, accumulates as camera pans
-- Re-renders when camera moves >100 units from last render position
-- Ortho size uses `sqrt(2) * 1.05` factor for diagonal coverage
-
-**Dynamic mech shadows** (4096x4096):
-- Centered on ray-ground intersection point with 0.80 bias toward camera, radius 1200
-- Direct GPU draw via `glUseProgram` + `glDrawElements` (bypasses material system)
-- Forces `glDepthMask(GL_TRUE)` after shader bind (material system would override this)
-- ~184us per frame (3.05% of frame time)
-
-**Post-process shadow pass**:
-- Fullscreen pass after all scene rendering
-- Reconstructs world position from depth via inverse view-projection matrix
-- Samples both static and dynamic shadow maps
-- Darkens non-terrain pixels via multiplicative blending (terrain flagged by normal alpha)
-
-### Post-Processing Chain
-
-```
-Scene FBO --> Bloom Threshold --> Gaussian Blur (2-pass) --> Composite
-         --> Shadow Screen Pass (depth reconstruction + shadow sampling)
-         --> FXAA
-         --> ACES Filmic Tonemapping + Gamma Correction
-         --> Default Framebuffer
-```
-
-All post-processing is managed by `gosPostProcess` in `gos_postprocess.cpp/.h`.
-
----
-
-## 3. Shader Modding
-
-### Shader File Map
-
-| File | Purpose |
-|------|---------|
-| `gos_terrain.frag/vert/tcs/tes` | Terrain rendering: PBR splatting, normal mapping, POM, cloud shadows, height fog, triplanar cliffs, shadow sampling |
-| `gos_tex_vertex.frag/vert` | Generic textured: overlays, water, particles, UI |
-| `gos_tex_vertex_lighted.frag` | Lit textured vertices |
-| `gos_vertex.frag/vert` | Untextured colored vertices |
-| `gos_vertex_lighted.frag` | Lit untextured vertices |
-| `gos_text.frag` | Text rendering (drawn to default FB after post-process composite) |
-| `skybox.frag/vert` | Procedural sky gradient + sun disc |
-| `bloom_threshold.frag` | Bright-pass extraction for bloom |
-| `bloom_blur.frag` | Gaussian blur (horizontal + vertical) |
-| `postprocess.frag` | Final composite, FXAA, tonemapping |
-| `shadow_depth.frag` | Shadow map depth pass |
-| `shadow_terrain.frag/vert/tcs/tes` | Terrain shadow pre-pass |
-| `include/shadow.hglsl` | Shared shadow sampling (Poisson PCF) |
-
-### Critical Rules
-
-**No `#version` in shader files.** The version directive is passed as a prefix string to `makeProgram()`:
 ```cpp
-glsl_program::makeProgram("terrain", "gos_terrain.vert", "gos_terrain.frag", "#version 430\n");
+mc2::fmt::print(f, "  \"frames\": {:d},\n", mc2::fmt::as_i32(s_telemetry.framesRendered));
+mc2::fmt::print(f, "  \"avg_frame_ms\": {:.1f},\n", avgMs);
+mc2::fmt::print(f, "  \"max_frame_ms\": {:.1f},\n", s_telemetry.maxFrameMs);
+mc2::fmt::print(f, "  \"shader_errors\": [");
+...
+mc2::fmt::print(f, "  \"exit_code\": {:d}\n", mc2::fmt::as_i32(s_telemetry.exitCode));
 ```
 
-Putting `#version` directly in the file causes compile errors because the prefix is prepended first.
+A short loop for a code change: build, deploy, run `mc2.exe --validate --frames 60 --log validate.json`, read `exit_code` and `shader_errors`, fix and repeat. The report does not catch rendering mistakes that compile; look at the picture for those.
 
-**Hot-reload fails silently.** If a shader fails to compile, the old shader stays active. Always check `stderr` for `SHADER COMPILE ERROR` or `SHADER LINK ERROR` messages.
+**Tracy.** The Tracy profiler client is built in (`TRACY_ENABLE`, on-demand, except in ASan builds). Start the game, then connect the [Tracy](https://github.com/wolfpld/tracy/releases) profiler to localhost. CPU zones use `ZoneScopedN("Name")` from `GameOS/gameos/gos_profiler.h`, for example `Render.TerrainSolid` and `Render.PostProcess`. GPU zones go through `mc2vk::gpuprof::Scope` in `GameOS/gameos/vk_gpu_profile.h` and are named `VKIsl.<Island>[.<Part>]`.
 
-**Uniform API: deferred before `apply()`.** Use `prog->setFloat()`/`setInt()` before the draw call (flushed during `apply()`). If you need direct GL uniforms, call them after `apply()`:
-```cpp
-// Deferred (before draw):
-material->setFloat("myParam", 1.0f);
-// ... draw call happens, apply() flushes these
+### Renderer and shaders
 
-// Direct (after manual apply):
-material->apply();
-glUniform1f(glGetUniformLocation(prog, "myParam"), 1.0f);
-```
+The renderer is Vulkan only. Shaders are in `shaders/vulkan/` (GLSL and Slang) and are compiled to SPIR-V at build time. Start with [modding/rendering-overview.md](modding/rendering-overview.md), then [render-pipeline-map.md](render-pipeline-map.md), [render-contract.md](render-contract.md) and [shaders-slang.md](shaders-slang.md). Switches are in [modding/renderer-feature-flags.md](modding/renderer-feature-flags.md). Driver rules are in [amd-driver-rules.md](amd-driver-rules.md) and open problems in [known_issues.md](known_issues.md).
 
-### Adding a New Post-Process Effect
+### Texture loading
 
-1. Write your fragment shader (e.g., `my_effect.frag`)
-2. In `gos_postprocess.h`, add an FBO/texture pair and an enable flag
-3. In `gos_postprocess.cpp`:
-   - Create the shader in `init()` using `glsl_program::makeProgram()`
-   - Create FBO + texture in `resize()`
-   - Add your pass between existing passes in `endScene()`
-   - Bind previous pass output as input, render fullscreen quad
-4. Optionally add a debug hotkey toggle in `gameosmain.cpp`
+Loose files in the game folder's `data/` (for example `data/art/`, `data/tgl/`) are found before the `.mc2pak` archives, but for your own changes use a mod: see [howto/replace-a-texture.md](howto/replace-a-texture.md). The texture loader in `mclib/texture_assets.cpp` accepts source files up to 512 MiB (`kMaxSourceBytes`). The AI upscaling script an older version of this page described (`upscale_gpu.py`) is not in the repository.
 
----
+### Coordinate spaces
 
-## 4. Debug Hotkeys
+MC2 uses two coordinate spaces that must not be mixed.
 
-All debug toggles use Right Alt as modifier to avoid conflicts with game controls.
+- **Raw MC2** (shadows, terrain, light direction): x = east, y = north, z = elevation (Z up).
+- **Stuff/MLR** (camera, vertex transforms): x = left, y = elevation, z = forward (Y up).
+- **Conversion:** `MC2.x = -Stuff.x`, `MC2.y = Stuff.z`, `MC2.z = Stuff.y`.
 
-| Key | Function |
-|-----|----------|
-| RAlt+F1 | Toggle bloom |
-| RAlt+F2 | Cycle shadow debug overlay (static -> dynamic -> off) |
-| RAlt+F3 | Toggle shadows on/off |
-| RAlt+F5 | Toggle terrain draw (killswitch) |
-| RAlt+4 | Cycle screen shadow modes |
-| RAlt+5 | Cycle HUD scale (1.0 -> 0.90 -> 0.85 -> 0.80 -> 1.0) |
-| RAlt+6 | Toggle god rays |
-| RAlt+7 | Toggle shoreline foam |
-| RAlt+9 | Cycle GPU static-prop fragment debug modes (addr-gradient / addr-hash / WHITE / ARGB-only / TEX-only / HIGHLIGHT-only / normal) |
-| RAlt+D | Toggle debug draw calls |
-| RAlt+Escape | Quit |
-| F6-F12 | Tessellation parameters (no modifier needed) |
-| [ / ] | Decrease/increase shadow softness |
+A wrong conversion usually draws nothing at all, because the geometry lands outside the view. If objects vanish or a shadow map is empty, check the conversion first.
 
-**Never use Alt+F4** -- it closes the window via Windows OS, not a game hotkey.
+## Related
 
----
-
-## 5. Effects & Animations
-
-MC2 has two parallel content-modding paths that both hang off the same weapon-fire event:
-
-- **Effects** (muzzle flashes, explosions, smoke trails, sparks) -- retune or replace a stock
-  effect's texture/blend/color/scale via a per-effect JSON sidecar
-  (`data/effects/defs/<EffectName>.fxdef.json`), no engine rebuild, no whole-blob `mc2.fx` copy.
-  Ships with `fxlint` (offline validator, file:line:key findings) and a worked example
-  (`mods/my-explosions/` retunes the stock `Fireball`). See
-  **[modding-effects.md](modding-effects.md)** for the full field reference, validation loop,
-  and limits.
-- **Animations** (walk/run/idle/hit-reaction clips) -- replace a mech's gesture clips via direct
-  `.ase`/`.agl` drop-in or a declarative `anims.json` remap, no rebuild. See
-  **[modding-animations.md](modding-animations.md)**.
-- Binding an effect or an animation to a specific weapon/mech is a **separate, pre-existing data
-  edit** (`compbas.csv`/`effects.csv` for effects; mech name + gesture filename convention for
-  animations) -- see [gosfx-modder-dropin-path.md](gosfx-modder-dropin-path.md) Part 1 for the
-  effect binding chain.
-
----
-
-## 6. Texture Upscaling
-
-### Overview
-
-The texture upscaling pipeline uses AI super-resolution to upscale MC2's original textures from ~64x64 to 256x256 (4x). This dramatically improves terrain and object detail.
-
-### Setup
-
-1. Download [realesrgan-ncnn-vulkan](https://github.com/xinntao/Real-ESRGAN-ncnn-vulkan/releases) and extract to `realesrgan-ncnn-vulkan/` in the repo root
-2. Place model files (e.g., `4x-UltraSharpV2.safetensors`) in `esrgan_models/`
-3. Run the upscaler:
-
-```bash
-python upscale_gpu.py --input data/art/ --output mc2srcdata/art_4x_gpu/ --scale 4
-```
-
-### Deploying Upscaled Textures
-
-MC2 has a loose file override system. Files in `data/` directories override the FST archive:
-
-- `data/art/` overrides art textures
-- `data/tgl/` overrides TGL model textures
-- `data/objects/` overrides object textures
-
-`File::open()` tries disk first, falls back to FastFile archive.
-
-Copy upscaled textures to the deploy directory:
-```bash
-cp -f mc2srcdata/art_4x_gpu/*.tga "$DEPLOY/data/art/"
-```
-
-### Buffer Size Fix
-
-Upscaled textures are larger. The current source loader in `mclib/texture_assets.cpp` uses dynamically sized buffers with a 512 MiB source limit (`kMaxSourceBytes`); the former fixed `MAX_LZ_BUFFER_SIZE` buffer has been retired.
-
----
-
-## 7. Known Issues and Driver Quirks
-
-### Known Issues
-
-- **Post-processing applies to HUD**: Bloom, FXAA, and tonemapping affect the HUD/UI because scene and HUD share the same framebuffer. Fix requires rendering the scene and HUD into separate FBOs.
-- **Shadow banding shifts with camera rotation**: Terrain geometry is view-dependent (tessellation varies with camera angle), causing shadow edge positions to shift when rotating.
-- **SSAO disabled by default**: The half-resolution 16-sample hemisphere approach produces visible noise/banding at steep camera angles and has minimal visual impact at standard RTS zoom distances. Infrastructure is kept for future experimentation (RAlt+9 to toggle).
-
-### AMD Driver Rules (RX 7900 XTX / RDNA3)
-
-These quirks were discovered on AMD drivers and may affect other AMD GPUs:
-
-- **sampler2DArray crash**: Declaring `sampler2DArray` in a shader that doesn't use it can crash the driver. Only declare samplers that are actually sampled.
-- **Attribute 0 must be used**: If vertex attribute 0 is declared but not used in the vertex shader, AMD drivers may produce incorrect results or crash. Always use attribute 0 for position.
-- **gl_FragDepth precision**: Writing `gl_FragDepth` in a fragment shader on AMD requires careful precision handling. Inconsistent depth writes can cause z-fighting.
-- **Feedback loops**: Reading from a texture that is also bound as a render target (even a different mip/layer) triggers undefined behavior on AMD. Always use separate textures for read and write.
-
----
-
-## 8. Autonomous Development
-
-### Validation Mode
-
-The `--validate` flag enables autonomous build-test iteration. The game loads a mission, renders N frames, captures telemetry and an optional screenshot, then exits with a status code.
-
-```bash
-mc2.exe --validate --frames 60 --log validate.json --screenshot validate.tga
-```
-
-**Telemetry output** (`validate.json`):
-```json
-{
-  "frames": 60,
-  "avg_frame_ms": 16.2,
-  "max_frame_ms": 34.1,
-  "gl_errors": [],
-  "shader_errors": [],
-  "screenshot": "validate.tga",
-  "exit_code": 0
-}
-```
-
-**Exit codes**: 0 = success, 1 = error (shader compile failure or graphics API errors).
-
-**Feature overrides**:
-```bash
-mc2.exe --validate --disable bloom --enable shadows --frames 30
-```
-
-### Autonomous Iteration Workflow
-
-For AI-assisted development (e.g., with Claude Code):
-
-1. Edit shader or C++ source
-2. Build: `py -3 scripts/ninja_build.py`
-3. Deploy: `py -3 scripts/deploy_payload.py <deploy-dir> --target game --ninja`
-4. Validate: `mc2.exe --validate --frames 60 --log validate.json`
-5. Read `validate.json` -- check `exit_code`, `shader_errors`, `avg_frame_ms`
-6. If errors: diagnose from shader error messages, fix, repeat from step 1
-7. If clean: the change is safe, commit
-
-No screenshot evaluation is needed for most changes -- the JSON telemetry catches crashes, shader failures, and graphics API errors automatically.
-
-### Tracy Profiler
-
-Tracy is always compiled in (`TRACY_ENABLE`). To profile:
-
-1. Download [Tracy Profiler](https://github.com/wolfpld/tracy/releases) GUI
-2. Launch mc2.exe
-3. Connect Tracy GUI to localhost
-4. See real-time flame charts with 18 CPU+GPU zones
-
-Key zones to watch:
-- `Shadow.StaticBatch` / `Shadow.DynPass` -- shadow rendering cost
-- `Render.TerrainSolid` -- terrain draw cost
-- `Render.PostProcess` -- post-processing cost
-- `Render.3DObjects` -- mech/building rendering
-
-Add new zones with:
-```cpp
-#include "gos_profiler.h"
-ZoneScopedN("MyZone");           // CPU zone
-TracyGpuZone("MyGPUZone");      // GPU zone (timer query)
-```
-
----
-
-## 9. Modding gameplay content (units / weapons / variants)
-
-Everything above is *engine/asset* modding (shaders, effects, textures). To mod
-**gameplay content** — new weapons, new mech variants, enabling dormant stock
-equipment — use the shipped mod system (`mod.json` / `MC2_MOD_DEPS`) plus the
-generated-definition overlay/ADD paths. Start here:
-
-- **`examples/mods/README.md`** — five worked, real mods (equipment ADD, variant
-  ADD, dormant-weapon enable, a validator fixture) with the per-mod env-gate
-  table, conflict semantics, and the `mod.json` manifest reference.
-- **`docs/modding-weapons.md`** — annotated `equipmentdef.fit` field reference
-  (every block/token, the `FireExecutor`/`RangeBucket` vocabularies, the
-  facts-JSON schema, and the `EQV_*` validator codes).
-- **`examples/mods/README.md`** — the worked example mods for the ADD paths
-  (S1 enable wire, S2 equipment ADD, S4 variant ADD).
-
-### Env-gate quick table
-
-All default OFF → unset = byte-identical stock. Activate a mod with EITHER the
-in-game MODS column of the Game Rules screen (New Campaign, pick a campaign) / `MC2_ACTIVE_MOD=<id>` OR `MC2_MOD_DEPS=<abs path>`
-(alternatives). The standalone launcher is retired.
-
-| goal | gates |
-|---|---|
-| add a NEW weapon (free ordinal, live + purchasable) | `MC2_UNIT_PROFILE_DATA=1` `MC2_EQUIPMENT_ADD=1` |
-| enable a DORMANT stock weapon | `MC2_UNIT_PROFILE_DATA=1` |
-| re-stat an EXISTING stock weapon (overlay) | `MC2_UNIT_PROFILE_DATA=1` `MC2_EQUIPMENT_DEFINITION_SOURCE=generated` |
-| add a NEW spawnable variant (CSV shadow) | *(none — pure data)* |
-
-Validate any mod offline before launching: `mc2_modlint --manifest`,
-`--equipment`, `--unit`, or `--mod` (see `examples/mods/README.md`).
-
----
-
-## 10. Example mods (shipped in `examples/mods/`)
-
-The release ships five small worked example mods under `examples/mods/`
-(`sample_equipment`, `sample_variant`, `sample_new_variant`, `core_unlocks`,
-`sample_bad_mod`), outside the active `mods/` folder so they cannot alter stock
-missions; `examples/mods/README.md` says what each proves. The source tree also
-carries four real, working mods under `mods/` (the first two ship in the release zips,
-switched on for a new campaign; the other two are repository-only) —
-read them as living examples of the `mod.json` mod system:
-
-- **`mods/magic-ballistic-weapons/`** — gameplay data mod: rebalanced
-  ballistic weapons + new equipment (double heat sinks, Clan SRMs) via
-  `compbas.csv`/`effects.csv`. By magic (MechCommander Omnitech).
-- **`mods/magic-gamesys-tweaks/`** — gameplay data mod: `Gamesys.FIT` tuning
-  (longer line-of-sight and weapon ranges, live basic sensor, rebalanced
-  difficulty multipliers). By magic.
-- **`mods/modern-tree-pack-v1/`** — SOURCE-ONLY, not ready to use: the recipe
-  for modern GLB tree replacements cooked through the asset pipeline (see its
-  `docs/README.md` and `cook_report.json`). Its cooked meshes and third-party
-  source models are not in the repository, so it does not load from a clone.
-- **`mods/my-explosions/`** — the FX-DEFS worked example: retunes the stock
-  `Fireball` explosion via a single `data/effects/defs/Fireball.fxdef.json`
-  sidecar — no C++, no `mc2.fx` rebuild. Companion to
-  [modding-effects.md](modding-effects.md).
-
-Activate any of them from the MODS column of the in-game Game Rules screen (or
-`MC2_ACTIVE_MOD=<id>`). For building your own, see section 9 above and
-`examples/mods/README.md`.
-
-> **Step-by-step tutorials:** worked how-to pages with runnable example mods are in
-> `docs/howto/` (index: `docs/howto/README.md`). Each page's first line says whether it
-> was proved in game, and the effects page says plainly that its colour change is not yet seen.
-
----
-
-## Appendix: Coordinate Spaces
-
-MC2 uses two coordinate spaces that must not be mixed:
-
-**Raw MC2** (used in shadow code, terrain, light direction):
-- x = east, y = north, z = elevation (Z-up)
-
-**Swizzled GL / Stuff/MLR** (used in camera, vertex transforms):
-- x = left, y = elevation, z = forward (Y-up)
-
-**Transform**: `MC2.x = -Stuff.x`, `MC2.y = Stuff.z`, `MC2.z = Stuff.y`
-
-Getting the swizzle wrong doesn't produce garbled output -- it produces *nothing*, because geometry ends up outside the frustum. If you see all-magenta in a shadow map or objects disappear, check the coordinate space conversion first.
+- [howto/README.md](howto/README.md): the how-to index and "Before you start".
+- [howto/STYLE.md](howto/STYLE.md): how these pages are written.
+- [modding/IMPORT-CAMPAIGNS.md](modding/IMPORT-CAMPAIGNS.md): import community campaigns.
+- [tier1_env_vars.md](tier1_env_vars.md): every `MC2_*` switch, for contributors.

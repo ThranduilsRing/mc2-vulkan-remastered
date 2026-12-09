@@ -389,6 +389,10 @@ void setConsumer(Consumer consumer, bool registered);
 // The static snapshot TLAS (props only, built once per membership change); binding 0 of the sun set. Null while unavailable or disabled.
 VkAccelerationStructureKHR_T* sunShadowTlas();
 void bakeTerrainSun(const Mc2TerrainTier1Feed& feed, VkBuffer_T* heights, VkBuffer_T* fineHeights);
+// Mission load: builds the sun-bake compute pipeline and every frame slot's descriptor set so the first drawn frame creates none. True when nothing is needed.
+bool prewarmTerrainSun();
+// Mission load: allocates the sun-bake visibility buffer and chunk order for the mission's sun and heights (otherwise 8 ms in the first drawn frame).
+void prewarmTerrainSunVisibility(const Mc2TerrainTier1Feed& feed, bool fineHeights);
 // Writes the sun ray's alpha-cutout resources (kSunShadowBindings 1..11, binding 3 also says whether any mover is in the movers TLAS) and the movers-only TLAS (12) into `set`; false (set unusable this frame) until the prop materials, VBO and
 // colour-prop alpha arrays exist. Call beside writeTlas, for the set drawn this frame.
 bool writeSunCutouts(RayQuerySet& set);

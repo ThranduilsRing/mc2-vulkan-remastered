@@ -326,6 +326,20 @@ static ImGuiViewport* ImGui_ImplSDL3_GetViewportForWindowID(SDL_WindowID window_
 // - When io.WantCaptureMouse is true, do not dispatch mouse input data to your main application, or clear/overwrite your copy of the mouse data.
 // - When io.WantCaptureKeyboard is true, do not dispatch keyboard input data to your main application, or clear/overwrite your copy of the keyboard data.
 // Generally you may always pass all inputs to dear imgui, and hide them from your application based on those two flags.
+// MC2: the game sets io.DisplaySize to drawable pixels, not SDL window points; SDL reports the
+// mouse in points, so a HiDPI display (macOS Retina) needs it scaled into DisplaySize space.
+// Identity whenever DisplaySize equals the window size (Windows, editor).
+static void ImGui_ImplSDL3_ScaleToDisplay(SDL_Window* window, ImVec2& p)
+{
+    int w = 0, h = 0;
+    if (!window || !SDL_GetWindowSize(window, &w, &h) || w <= 0 || h <= 0) return;
+    const ImGuiIO& io = ImGui::GetIO();
+    if (io.DisplaySize.x > 0.0f && io.DisplaySize.y > 0.0f) {
+        p.x *= io.DisplaySize.x / (float)w;
+        p.y *= io.DisplaySize.y / (float)h;
+    }
+}
+
 bool ImGui_ImplSDL3_ProcessEvent(const SDL_Event* event)
 {
     ImGui_ImplSDL3_Data* bd = ImGui_ImplSDL3_GetBackendData();
@@ -339,6 +353,7 @@ bool ImGui_ImplSDL3_ProcessEvent(const SDL_Event* event)
             if (ImGui_ImplSDL3_GetViewportForWindowID(event->motion.windowID) == nullptr)
                 return false;
             ImVec2 mouse_pos((float)event->motion.x, (float)event->motion.y);
+            ImGui_ImplSDL3_ScaleToDisplay(SDL_GetWindowFromID(event->motion.windowID), mouse_pos);
             if (io.ConfigFlags & ImGuiConfigFlags_ViewportsEnable)
             {
                 int window_x, window_y;
@@ -673,7 +688,9 @@ static void ImGui_ImplSDL3_UpdateMouseData()
                 mouse_x -= window_x;
                 mouse_y -= window_y;
             }
-            io.AddMousePosEvent((float)mouse_x, (float)mouse_y);
+            ImVec2 mouse_pos(mouse_x, mouse_y);
+            ImGui_ImplSDL3_ScaleToDisplay(focused_window, mouse_pos);
+            io.AddMousePosEvent(mouse_pos.x, mouse_pos.y);
         }
     }
 
