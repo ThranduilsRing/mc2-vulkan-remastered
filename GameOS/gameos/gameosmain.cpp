@@ -1,4 +1,5 @@
 #include "mc2_czstring.h"
+#include "mission_warmup.h"
 #include "mc2_dialog.h"
 #include "Platform/DataPath.hpp"
 #include "../../code/net/runtime.h"
@@ -576,6 +577,11 @@ static void draw_screen( void )
         } else {
             { ZoneScopedN("Camera.UpdateRenderers gos_RendererBeginFrame"); mc2_hitch2::Scope hitchBeginFrame("draw.rendererBeginFrame"); gos_RendererBeginFrame(); }
             { mc2_hitch2::Scope hitchRenderers("draw.updateRenderers"); Environment.UpdateRenderers(); }
+            if (mc2::warmup::warming() && mc2::warmup::g_overlay) {   // warm-up frame: the loading screen stays over the world
+                gos_SetRenderState(gos_State_IsHUD, 1);
+                mc2::warmup::g_overlay();
+                gos_SetRenderState(gos_State_IsHUD, 0);
+            }
             { ZoneScopedN("Camera.UpdateRenderers gos_RendererEndFrame"); mc2_hitch2::Scope hitchEnd("draw.rendererEndFrame"); gos_RendererEndFrame(); }
         }
         { mc2_hitch2::Scope hitchBanner("draw.banner"); RenderWorld::frameBannerTick(); }  // M1 Task 14 (m2 fix: post-EndFrame)
@@ -802,6 +808,15 @@ extern "C" void mission_phase_report()
 {
     mc2::vfs::reportPakIo();
     graphics::end_loading_events();
+    if (!SmokeMode::state().headless && g_loadingWindow) {
+        // The frames from here are rendered behind the loading screen, sim paused, until they run steady (mission_warmup.h).
+        mc2::warmup::g_overlay = g_loadingDraw;
+        mc2::warmup::g_frames = 0;
+        mc2::warmup::g_minMs = 1e30;
+        mc2::warmup::g_lastMs = 0.0;
+        mc2::warmup::g_t0 = SDL_GetPerformanceCounter();
+        mc2::warmup::g_state = mc2::warmup::State::Warming;
+    }
     graphics::set_loading_draw(nullptr);
     if (g_sdl_window)
         graphics::apply_os_cursor_policy("mission_ready", !g_focus_lost);
@@ -1317,6 +1332,13 @@ int gameos_main(int argc, char** argv)
 
 		const double dt = timing_math::ticks_to_ms_fractional(
 			SDL_GetPerformanceCounter() - frameClockStart, SDL_GetPerformanceFrequency());
+		if (mc2::warmup::warming()) {
+			const double wallMs = 1000.0 * static_cast<double>(SDL_GetPerformanceCounter() - mc2::warmup::g_t0) / static_cast<double>(SDL_GetPerformanceFrequency());
+			if (mc2::warmup::frameDone(dt, wallMs / 1000.0)) {
+				mc2::fmt::print_out("[WARMUP v1] frames={} last_ms={:.2f} best_ms={:.2f} wall_ms={:.1f}\n", mc2::warmup::g_frames, mc2::warmup::g_lastMs, mc2::warmup::g_minMs, wallMs);
+				mc2::warmup::g_state = mc2::warmup::State::Done;
+			}
+		}
 		// S9D: pin the per-frame animation clock too. frameRate feeds
 		// frameLength (= 1/frameRate) in mechcmd2.cpp, which drives ALL mech /
 		// object / GOSFX motion and animation deltas. Without this, fixing
