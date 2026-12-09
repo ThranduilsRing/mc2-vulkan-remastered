@@ -1174,7 +1174,13 @@ endif()
 # against them; --exclude-libs keeps their symbols out of the dynamic table so Mesa/driver libstdc++ is unaffected.
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CMAKE_CXX_COMPILER_ID STREQUAL "Clang" AND CMAKE_CXX_FLAGS MATCHES "stdlib=libc[+][+]")
     cmake_policy(SET CMP0079 NEW)   # crashpad_handler is created in the sentry-native subdirectory
-    target_link_options(mc2 PRIVATE -nostdlib++ -Wl,--exclude-libs,ALL)
+    # MC2_TSAN: the sanitizer runtime's malloc/free must stay in the dynamic table so libc's own allocations (strdup, getcwd) go through it;
+    # hiding ALL archive symbols leaves libc on glibc malloc and the first free() of such a block aborts the TSan allocator.
+    if(MC2_TSAN)
+        target_link_options(mc2 PRIVATE -nostdlib++ -Wl,--exclude-libs,libc++.a:libc++abi.a:libunwind.a)
+    else()
+        target_link_options(mc2 PRIVATE -nostdlib++ -Wl,--exclude-libs,ALL)
+    endif()
     target_link_libraries(mc2 -Wl,-Bstatic c++ c++abi unwind -Wl,-Bdynamic)
     target_link_options(crashpad_handler PRIVATE -nostdlib++ -Wl,--exclude-libs,ALL)
     target_link_libraries(crashpad_handler PRIVATE -Wl,-Bstatic c++ c++abi unwind -Wl,-Bdynamic)

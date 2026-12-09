@@ -50,7 +50,11 @@ std::vector<uint32_t> retiredHudTextures;
 // Past kStall the session rolls back to the inline present (as before). Past kHung the worker is not coming back: a frozen game is worse
 // than an exit that names the wait, so leave unless a debugger holds the worker.
 constexpr auto kStall = std::chrono::seconds(5);
+#ifdef MC2_TSAN   // ThreadSanitizer + software Vulkan (lavapipe): a frame takes seconds, which is not a hang
+constexpr auto kHung = std::chrono::seconds(1800);
+#else
 constexpr auto kHung = std::chrono::seconds(30);
+#endif
 
 // Cap sleep. std::this_thread::sleep_until rounds to the 1 ms system tick: a 165 fps cap (6.06 ms) slept to 7.0 ms (143 fps), which main
 // saw as ~4 ms of Frame.WaitSealed per frame. A high-resolution waitable timer covers all but the last 300 us, a short spin the rest.
