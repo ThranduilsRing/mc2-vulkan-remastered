@@ -486,6 +486,15 @@ for cfg in minprefs.cfg orgprefs.cfg prefs.cfg system.cfg; do
     cp "$DEPLOY/$cfg" "$STAGE/engine/"
 done
 cp "$REPO/res/hiprefs.cfg" "$STAGE/engine/"
+# Pre-cooked content (owner 12-08: shipped content is cooked in the runtime format, the game only loads it): the stock shapes cooked by
+# THIS cut's cooker (mc2_mod_load must carry the same sha as $DEPLOY/mc2.exe, precook_pack.py checks) and written beside the exe as
+# precooked.mc2pc. Sources the release does not ship (model_overrides, stripped above) are left out. MC2_RELEASE_NO_PRECOOK=1 = explicit opt-out.
+if [ "${MC2_RELEASE_NO_PRECOOK:-0}" != "1" ]; then
+    MOD_LOAD="${MC2_MOD_LOAD:-$REPO/build64-ninja/mc2_mod_load.exe}"
+    [ -f "$MOD_LOAD" ] || { echo "[precook] FAIL: $MOD_LOAD missing; build target mc2_mod_load at the release sha (or MC2_RELEASE_NO_PRECOOK=1)"; exit 1; }
+    py -3.14 "$REPO/tools/precook_pack.py" run --install "$DEPLOY" --mod-load "$MOD_LOAD" --only base --out-root "$STAGE/engine"         --exclude-prefix data/model_overrides/ || { echo "[precook] FAIL: base pack"; exit 1; }
+    [ -s "$STAGE/engine/precooked.mc2pc" ] || { echo "[precook] FAIL: no precooked.mc2pc staged"; exit 1; }
+fi
 py -3 "$REPO/scripts/release_asset_guard.py" "$STAGE/engine"
 py -3 - "$REPO" "$STAGE/engine" <<'PY'
 import sys
