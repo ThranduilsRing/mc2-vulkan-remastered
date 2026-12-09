@@ -3,9 +3,9 @@
 # Where each gate is read, what the smoke runner forwards and what tier1_env_vars.md says are not here: ask
 # tools/repo_intel (env_var, gate_status), which scan the sources.
 generator_version: "3.0.0"
-gate_count: 419
+gate_count: 420
 registry_entry_count: 120
-verified_count: 406
+verified_count: 407
 flags:
   - name: MC2_ABL_ARG_GUARD
     kind: Bool
@@ -3197,6 +3197,14 @@ flags:
     smoke_passthrough: true
     verified: true
     registry: {feature_id: MC2_FEATURE_VK_SHARED_GBUFFER, kind: Feature, order: -1, default_on: true}
+  - name: MC2_VK_SUN_CACHE_PX
+    kind: Float
+    default: 2
+    rule: Prefix
+    owner: vk
+    doc: "Terrain sun cache: answers a texel only where it spans at most this many screen pixels (rt_terrain_sun_cache.glsl)."
+    range: {lo: 0.5, hi: 8, style: clamp}
+    verified: true
   - name: MC2_VSYNC
     kind: Bool
     default: false

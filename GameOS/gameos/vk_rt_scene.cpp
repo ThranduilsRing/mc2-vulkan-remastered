@@ -64,7 +64,9 @@ constexpr uint32_t kNoRow = ~0u;
 constexpr uint32_t kMatWaitCalls = 120;        // updateProps calls a new type waits for the colour-prop material feed before building without materials
 constexpr uint32_t kMatProbeWaitCalls = 600;   // MC2_VK_RT_SELFTEST: calls the material probe waits for the island's albedo arrays before it FAILs
 constexpr VkBufferUsageFlags kStorage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT;
-constexpr uint32_t kSunChunkQuads = 20, kSunChunkSamples = 1025, kSunHeaderWords = 6;
+constexpr uint32_t kSunChunkQuads = 20, kSunChunkSamples = 1025, kSunHeaderWords = 7;
+constexpr uint32_t kSunChunkCells = (kSunChunkSamples - 1) * (kSunChunkSamples - 1);   // one 32-bit cell word per cell (rt_terrain_sun_cache.glsl)
+constexpr uint32_t kSunCellGroups = (kSunChunkSamples - 1) / 8;
 constexpr uint32_t kSunChunkGroups = (kSunChunkSamples + 7) / 8;
 constexpr uint32_t kSunMissionGroups = 8, kSunLoadGroups = 32;
 // Include the ray's 512-unit reach and the receiver's half-unit normal offset.
@@ -74,9 +76,9 @@ struct SunChunkPush {
     float sun[4];
     float halfMap, visualBlend;
     int32_t mapSide, fineSide;
-    uint32_t side, chunk, firstRow;
+    uint32_t side, chunk, firstRow, pass;   // pass 0: sample strip into the scratch chunk; 1: reduce the finished scratch chunk to cell words
 };
-static_assert(sizeof(SunChunkPush) == 44);
+static_assert(sizeof(SunChunkPush) == 48);
 
 struct SunBakeSlot {
     RayQuerySet set;
@@ -94,6 +96,7 @@ struct TerrainSunBake {
     OwnedPipeline pipeline;
     std::array<SunBakeSlot, kMaxFramesInFlight> slots;
     std::vector<uint32_t> order;
+    int32_t orderCameraChunk[2]{INT32_MIN, INT32_MIN};   // the camera chunk `order` was sorted for
     std::vector<uint8_t> ready;
     std::vector<SunCaster> casters;
     std::array<uint64_t, 2> heightVersions{};
@@ -1204,6 +1207,23 @@ bool prewarmTerrainSun() {
     return true;
 }
 
+// Nearest chunk to the camera first, so the chunks on screen finish before the far ones. Re-run whenever the camera crosses into another chunk
+// while no chunk is part-way through its strips: a sort of a few hundred ids, and only a ready flag decides what is baked next.
+static void sortSunOrder(TerrainSunBake& bake, const Mc2TerrainTier1Feed& feed, uint32_t side) {
+    const float chunkWorld = kSunChunkQuads * 128.0f;
+    const float cameraX = (feed.halfMap - feed.cameraPosMC2[0]) / chunkWorld;
+    const float cameraY = (feed.halfMap - feed.cameraPosMC2[2]) / chunkWorld;
+    bake.orderCameraChunk[0] = static_cast<int32_t>(std::floor(cameraX));
+    bake.orderCameraChunk[1] = static_cast<int32_t>(std::floor(cameraY));
+    auto distance2 = [&](uint32_t chunk) {
+        const float dx = static_cast<float>(chunk % side) + 0.5f - cameraX;
+        const float dy = static_cast<float>(chunk / side) + 0.5f - cameraY;
+        return dx * dx + dy * dy;
+    };
+    std::stable_sort(bake.order.begin(), bake.order.end(), [&](uint32_t a, uint32_t b) { return distance2(a) < distance2(b); });
+    bake.next = 0;
+}
+
 // The visibility buffer and chunk order for this height/sun pair; false once the bake is unavailable. Rebuilt only when the pair changes.
 static bool ensureSunVisibility(VulkanContext& ctx, TerrainSunBake& bake, const Mc2TerrainTier1Feed& feed,
                                 const std::array<uint64_t, 2>& heightVersions, const std::array<float, 4>& direction) {
@@ -1231,7 +1251,7 @@ static bool ensureSunVisibility(VulkanContext& ctx, TerrainSunBake& bake, const 
     bake.sun = direction;
     VkPhysicalDeviceProperties props{};
     vkGetPhysicalDeviceProperties(ctx.physicalDevice(), &props);
-    const VkDeviceSize bytes = (kSunHeaderWords + count * (1ull + kSunChunkSamples * kSunChunkSamples)) * sizeof(uint32_t);
+    const VkDeviceSize bytes = (kSunHeaderWords + count * (1ull + kSunChunkCells) + kSunChunkSamples * kSunChunkSamples) * sizeof(uint32_t);   // + one chunk of raw samples
     if (bytes > props.limits.maxStorageBufferRange ||
         !bake.visibility.createDeviceLocal(ctx.allocator(), dev, bytes, kStorage | VK_BUFFER_USAGE_TRANSFER_DST_BIT, "rt_scene.terrain_sun")) {
         bake.unavailable = true;
@@ -1239,15 +1259,7 @@ static bool ensureSunVisibility(VulkanContext& ctx, TerrainSunBake& bake, const 
     }
     bake.order.resize(count);
     std::iota(bake.order.begin(), bake.order.end(), 0u);
-    const float chunkWorld = kSunChunkQuads * 128.0f;
-    const float cameraX = (feed.halfMap - feed.cameraPosMC2[0]) / chunkWorld;
-    const float cameraY = (feed.halfMap - feed.cameraPosMC2[2]) / chunkWorld;
-    auto distance2 = [&](uint32_t chunk) {
-        const float dx = static_cast<float>(chunk % side) + 0.5f - cameraX;
-        const float dy = static_cast<float>(chunk / side) + 0.5f - cameraY;
-        return dx * dx + dy * dy;
-    };
-    std::stable_sort(bake.order.begin(), bake.order.end(), [&](uint32_t a, uint32_t b) { return distance2(a) < distance2(b); });
+    sortSunOrder(bake, feed, side);
     bake.timestampNs = props.limits.timestampPeriod;
     return true;
 }
@@ -1316,6 +1328,12 @@ void bakeTerrainSun(const Mc2TerrainTier1Feed& feed, VkBuffer heights, VkBuffer 
     const bool missionReady = mc2_hitch2::stats().missionReady.load(std::memory_order_relaxed);
     const uint32_t groups = std::min(kSunChunkGroups - bake.firstGroup, missionReady ? kSunMissionGroups : kSunLoadGroups);
     const auto clear = sceneChanged ? invalidateSunChunks(s, feed.halfMap, side) : std::vector<uint32_t>{};
+    if (!bake.firstGroup) {   // between chunks: the camera may have moved on, so the nearest unbaked chunk goes first
+        const float chunkWorld = kSunChunkQuads * 128.0f;
+        if (bake.orderCameraChunk[0] != static_cast<int32_t>(std::floor((feed.halfMap - feed.cameraPosMC2[0]) / chunkWorld)) ||
+            bake.orderCameraChunk[1] != static_cast<int32_t>(std::floor((feed.halfMap - feed.cameraPosMC2[2]) / chunkWorld)))
+            sortSunOrder(bake, feed, side);
+    }
     // Continue the current strip, or rotate to the next dirty chunk. A
     // frequently modified chunk cannot repeatedly jump ahead of the others.
     for (uint32_t i = 0; i < count && bake.ready[bake.order[bake.next]]; ++i)
@@ -1330,8 +1348,10 @@ void bakeTerrainSun(const Mc2TerrainTier1Feed& feed, VkBuffer heights, VkBuffer 
     const VkDescriptorSet set = slot.set.set();
     const VkPipelineLayout layout = slot.set.pipelineLayout();
     const VkQueryPool query = slot.timings.get();
+    // The footprint rule's tunable: the cache answers texels up to this many screen pixels wide (header word 6).
+    static const float sunCachePx = std::clamp(mc2::gate::get<"MC2_VK_SUN_CACHE_PX">(), 0.5f, 8.0f);
     SunChunkPush push{{sun[0], sun[1], sun[2], sun[3]}, feed.halfMap, std::clamp(feed.visualDisplaceFar, 0.0f, 1.0f),
-                      feed.mapSide, fineHeights ? feed.visualSide : 0, side, bake.order[bake.next], bake.firstGroup * 8};
+                      feed.mapSide, fineHeights ? feed.visualSide : 0, side, bake.order[bake.next], bake.firstGroup * 8, 0};
     auto record = [=](VkCommandBuffer cb) {
         VkCommandBufferBeginInfo begin{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
         begin.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
@@ -1350,7 +1370,7 @@ void bakeTerrainSun(const Mc2TerrainTier1Feed& feed, VkBuffer heights, VkBuffer 
         if (first) {
             const uint32_t header[]{std::bit_cast<uint32_t>(push.halfMap), push.side,
                 std::bit_cast<uint32_t>(push.sun[0]), std::bit_cast<uint32_t>(push.sun[1]),
-                std::bit_cast<uint32_t>(push.sun[2]), std::bit_cast<uint32_t>(push.sun[3])};
+                std::bit_cast<uint32_t>(push.sun[2]), std::bit_cast<uint32_t>(push.sun[3]), std::bit_cast<uint32_t>(sunCachePx)};
             vkCmdUpdateBuffer(cb, buffer, 0, sizeof(header), header);
             vkCmdFillBuffer(cb, buffer, sizeof(header), sizeof(uint32_t) * count, 0);
         } else {
@@ -1368,7 +1388,14 @@ void bakeTerrainSun(const Mc2TerrainTier1Feed& feed, VkBuffer heights, VkBuffer 
         vkCmdBindDescriptorSets(cb, VK_PIPELINE_BIND_POINT_COMPUTE, layout, 0, 1, &set, 0, nullptr);
         vkCmdPushConstants(cb, layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(push), &push);
         vkCmdDispatch(cb, kSunChunkGroups, groups, 1);
-        if (chunkReady) {
+        if (chunkReady) {   // the scratch chunk is complete: reduce it to cell words
+            barrier(VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_WRITE_BIT,
+                    VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_STORAGE_READ_BIT);
+            SunChunkPush cells = push;
+            cells.firstRow = 0;
+            cells.pass = 1;
+            vkCmdPushConstants(cb, layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(cells), &cells);
+            vkCmdDispatch(cb, kSunCellGroups, kSunCellGroups, 1);
             const uint32_t ready = 1;
             vkCmdUpdateBuffer(cb, buffer, sizeof(uint32_t) * (kSunHeaderWords + push.chunk), sizeof(ready), &ready);
         }
