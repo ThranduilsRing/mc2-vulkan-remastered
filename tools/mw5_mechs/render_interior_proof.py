@@ -17,6 +17,8 @@ BLENDER = r"C:\Program Files\Blender Foundation\Blender 5.1\blender.exe"
 def driver():
     import argparse
     sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
+    import console_child
     from tools.mw5_mechs import cockpit_interior as ci
 
     ap = argparse.ArgumentParser()
@@ -35,7 +37,7 @@ def driver():
     cfg = Path(a.out) / f"{a.name}_spec.json"
     Path(a.out).mkdir(parents=True, exist_ok=True)
     cfg.write_text(json.dumps(spec))
-    r = subprocess.run([BLENDER, "--background", "--python", __file__, "--", a.body, a.interior, str(cfg), a.out, a.name], capture_output=True, text=True)
+    r = subprocess.run([BLENDER, "--background", "--python", __file__, "--", a.body, a.interior, str(cfg), a.out, a.name], capture_output=True, text=True, **console_child.child_kwargs(redirected=True))
     print(r.stdout[-600:], r.stderr[-600:])
     cfg.unlink()
 
