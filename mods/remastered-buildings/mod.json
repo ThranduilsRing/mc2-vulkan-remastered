@@ -1,0 +1,9 @@
+{
+  "schema": "mc2-mod/1",
+  "id": "remastered-buildings",
+  "name": "Remastered Buildings (experimental)",
+  "version": "0.1.0",
+  "type": "assets",
+  "dependencies": [],
+  "description": "EXPERIMENTAL. 231 stock buildings, walls, gates and turrets redrawn as PBR glTF models with 3 levels of detail. Render-only: collision, pathing and the minimap stay stock. Off by default; switch it on in the MODS column of the Game Rules screen. Source (Blender generator) is in source/."
+}
