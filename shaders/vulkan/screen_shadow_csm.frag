@@ -51,10 +51,11 @@ void main() {
     // Converting a mech twice suppresses body reception through mechSoft.
     vec3 decodedNormal=normalize(normalData.rgb*2.0-1.0);
     vec3 N=prop?mc2ToRender(decodedNormal):decodedNormal;
-    if (prop) {
-        // A static prop's stored normal is the shading normal (smooth, normal-mapped): on a faceted rock it can face the
-        // sun where the facet does not, and the shadow lookup then lands inside the rock as dark facet-shaped wedges
-        // (the shadow terminator). The shadow lookups take the facet's own normal, rebuilt from the depth neighbours.
+    // The stored normal is the shading normal (smooth, normal-mapped): on a faceted rock or a low-poly mech it can face the sun where the
+    // facet does not, and the shadow lookup then lands inside the surface as dark facet-shaped wedges (the shadow terminator). The facet's
+    // own normal, rebuilt from the depth neighbours, replaces it for a static prop's lookups and carries a mech's mover ray.
+    vec3 Nf = N;
+    {
         vec2 px = 1.0 / vec2(textureSize(sceneDepthTex, 0));
         vec3 pr = vec3(0.0), pl = vec3(0.0), pu = vec3(0.0), pd = vec3(0.0);
         float dr = texture(sceneDepthTex, TexCoord + vec2(px.x, 0.0)).r, dl = texture(sceneDepthTex, TexCoord - vec2(px.x, 0.0)).r;
@@ -64,15 +65,31 @@ void main() {
         q = u.inverseViewProj * vec4((TexCoord - vec2(px.x, 0.0)) * 2.0 - 1.0, dl, 1.0); pl = q.xyz / q.w;
         q = u.inverseViewProj * vec4((TexCoord - vec2(0.0, px.y)) * 2.0 - 1.0, du, 1.0); pu = q.xyz / q.w;
         q = u.inverseViewProj * vec4((TexCoord + vec2(0.0, px.y)) * 2.0 - 1.0, dd, 1.0); pd = q.xyz / q.w;
-        vec3 ex = (abs(dr - depth) < abs(dl - depth)) ? pr - worldPos : worldPos - pl;
-        vec3 ey = (abs(dd - depth) < abs(du - depth)) ? pd - worldPos : worldPos - pu;
+        bool right = abs(dr - depth) < abs(dl - depth), down = abs(dd - depth) < abs(du - depth), facetFound = true;
+        if (!prop) {
+            // On a mech the nearer-depth neighbour beside a crease, silhouette or mesh crack can lie on the next facet, whose normal then
+            // lights or darkens a dotted seam along that edge. Depth is linear in screen space across a plane, so the side whose two pixels
+            // extrapolate to this pixel's depth lies on this pixel's own facet; with neither side planar the shading normal is kept.
+            float dr2 = texture(sceneDepthTex, TexCoord + vec2(2.0 * px.x, 0.0)).r, dl2 = texture(sceneDepthTex, TexCoord - vec2(2.0 * px.x, 0.0)).r;
+            float du2 = texture(sceneDepthTex, TexCoord - vec2(0.0, 2.0 * px.y)).r, dd2 = texture(sceneDepthTex, TexCoord + vec2(0.0, 2.0 * px.y)).r;
+            float eR = abs(2.0 * dr - dr2 - depth), eL = abs(2.0 * dl - dl2 - depth);
+            float eD = abs(2.0 * dd - dd2 - depth), eU = abs(2.0 * du - du2 - depth);
+            right = eR < eL;
+            down = eD < eU;
+            float tolX = 0.1 * abs((right ? dr : dl) - depth) + 4e-7 * depth;
+            float tolY = 0.1 * abs((down ? dd : du) - depth) + 4e-7 * depth;
+            facetFound = min(eR, eL) <= tolX && min(eD, eU) <= tolY;
+        }
+        vec3 ex = right ? pr - worldPos : worldPos - pl;
+        vec3 ey = down ? pd - worldPos : worldPos - pu;
         vec3 Ng = cross(ex, ey);
-        if (dot(Ng, Ng) > 1e-12) {
+        if (facetFound && dot(Ng, Ng) > 1e-12) {
             Ng = normalize(Ng);
             if (dot(Ng, N) < 0.0) Ng = -Ng;
-            if (dot(Ng, N) > 0.3) N = Ng;
+            if (dot(Ng, N) > 0.3) Nf = Ng;
         }
     }
+    if (prop) N = Nf;
     float shadow=u.enableShadows!=0 && !prop?objectStaticVisibility(shadowMap,u.lightSpaceMatrix,worldPos):1.0;
 #ifdef MC2_RT_SUN_SHADOWS
     // Buildings keep the same live tree reception at every camera distance.
@@ -82,7 +99,10 @@ void main() {
         shadow = mix(shadow, min(baseShadow, rtSunTreeShadow(worldPos, N, 512.0)), treeWeight);
     }
     // Object receivers trace from their own surface, including at ground contact.
-    shadow=min(shadow,rtSunShadowFactorCeil(worldPos,N,moverFrame.sun.xyz,true,shadow));
+    // A mech is in the movers TLAS itself: its mover ray leaves the facet and fades in over the facet's terminator (the mechSoft fade the
+    // raster mover map applies below), so a low-poly facet turning past the sun fades instead of flipping dark/lit whole.
+    float moverWeight = prop || u.mechSoft <= 0.0 ? 1.0 : smoothstep(0.0, 0.15 + 0.30 * u.mechSoft, max(dot(Nf, moverFrame.sun.xyz), 0.0));
+    shadow=min(shadow,rtSunShadowFactorCeilMover(worldPos,N,Nf,moverWeight,moverFrame.sun.xyz,true,shadow));
     // A prop face turned from the live sun gets none of it: the self-shadow fix-2 gave buildings and turrets through the raster map,
     // exact per pixel here. The sun rays skip back faces, and the prop's vertex-baked light (static light direction) would leave
     // such a face sunlit (fog-shadow-fix-3: the compound walls read lit with the sun behind them).

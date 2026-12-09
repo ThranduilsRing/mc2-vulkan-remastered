@@ -265,20 +265,26 @@ float rtMoverSunVisibility(vec3 worldPos, vec3 N, vec3 sun) {   // raw visibilit
 }
 // min(ceiling, the sun shadow factor with floors applied). `ceiling` is what the receiver's raster shadow terms already cap the result at: a term whose
 // floor is at or above it cannot lower the result (a term is never below its floor), so its rays are skipped. ceiling = 1.0 is the plain factor.
-float rtSunShadowFactorCeil(vec3 worldPos, vec3 N, vec3 sun, bool objectAnchored, float ceiling) {
+// A receiver whose own body is in the movers TLAS (a mech) passes Nf, its facet normal, and moverWeight, a fade over that facet's own terminator:
+// the mover ray leaves along Nf and its shadow fades in with the facet. A hard ray from the smooth shading normal hit the body's own neighbouring
+// facets, so low-poly facets near the terminator flipped dark/lit whole as the mech turned (self-shadow pop, owner 12-08). Nf = N, moverWeight = 1
+// is the plain factor.
+float rtSunShadowFactorCeilMover(vec3 worldPos, vec3 N, vec3 Nf, float moverWeight, vec3 sun, bool objectAnchored, float ceiling) {
     float sf = sunShadowFloor(0.4), mf = moverShadowFloor(0.4);
-    bool needS = sf < ceiling && sf < 0.999 && RT_SUN_PROP_MASK != 0, needM = mf < ceiling && mf < 0.999;
+    bool needS = sf < ceiling && sf < 0.999 && RT_SUN_PROP_MASK != 0 && dot(N, sun) > 0.0;
+    bool needM = mf < ceiling && mf < 0.999 && moverWeight > 0.0 && dot(Nf, sun) > 0.0;
     float f = ceiling;
-    if (!needS && !needM) return f;
-    if (dot(N, sun) <= 0.0) return f;
-    SunRing g = rtSunRing(worldPos, N, sun, 0.0, moverFrame.sun.w);
-    if (needM) f = min(f, mix(mf, 1.0, rtSunMoverVisibility(g)));
+    if (needM) f = min(f, mix(mf, 1.0, mix(1.0, rtSunMoverVisibility(rtSunRing(worldPos, Nf, sun, 0.0, moverFrame.sun.w)), moverWeight)));
     if (needS && sf < f) {
+        SunRing g = rtSunRing(worldPos, N, sun, 0.0, moverFrame.sun.w);
         float visibility = objectAnchored ? -1.0 : terrainSunVisibility(worldPos, moverFrame.sun);
         if (visibility < 0.0) visibility = rtSunVisibilityRing(g, sf, f);
         f = min(f, mix(sf, 1.0, visibility));
     }
     return f;
+}
+float rtSunShadowFactorCeil(vec3 worldPos, vec3 N, vec3 sun, bool objectAnchored, float ceiling) {
+    return rtSunShadowFactorCeilMover(worldPos, N, N, 1.0, sun, objectAnchored, ceiling);
 }
 float rtSunShadowFactorEx(vec3 worldPos, vec3 N, vec3 sun, bool objectAnchored) { return rtSunShadowFactorCeil(worldPos, N, sun, objectAnchored, 1.0); }
 float rtSunShadowFactor(vec3 worldPos, vec3 N, vec3 sun) { return rtSunShadowFactorEx(worldPos, N, sun, false); }
