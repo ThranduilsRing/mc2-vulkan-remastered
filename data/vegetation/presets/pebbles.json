@@ -1,0 +1,24 @@
+{
+  "name": "pebbles",
+  "plain": "Small rounded stones in loose clumps, more on slope breaks; no grass cards, so the grass and terrain look stay exactly as shipped. The default.",
+  "clumps": {
+    "keep": 0.0,
+    "woody_keep": 0.0
+  },
+  "field": {
+    "keep": 0.0
+  },
+  "rocks": {
+    "per100": 16.0,
+    "min": 1.8,
+    "max": 4.6,
+    "slope_boost": 3.0,
+    "cluster": 0.85
+  },
+  "look": {
+    "wind": 1.0,
+    "dry": 0.0,
+    "variation": 1.0,
+    "lift": 1.0
+  }
+}

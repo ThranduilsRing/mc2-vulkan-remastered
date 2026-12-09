@@ -76,6 +76,7 @@
 #include <cstdarg>
 #include <cstdio>
 #include <cstdlib>
+#include <algorithm>
 #include <cstring>
 #include <chrono>
 #include <string>
@@ -183,8 +184,10 @@ struct ScreenFxShadowParams {
     int debugMode;
     float treeFreeLightMatrix[16];
     float terrainMaskTexel, padding[3];
+    float viewProj[16];   // screen_shadow_soften.frag: the screen direction of the light
+    float soften[4];      // x: ShadowSoften (the resolve traces one hard ray)
 };
-static_assert(sizeof(ScreenFxShadowParams)==224,"ScreenShadowParams std140");
+static_assert(sizeof(ScreenFxShadowParams)==304,"ScreenShadowParams std140");
 
 } // namespace
 
@@ -242,6 +245,18 @@ struct gosPostProcess::VkPostScreenFx {
     mc2vk::OwnedPipeline    shadowPipe;
     mc2vk::OwnedShaderModule sunFrag;
     mc2vk::OwnedPipeline sunPipe;
+    mc2vk::OwnedShaderModule softenFrag;   // screen_shadow_soften.frag: the ShadowSoften pass over the terrain's shadow term
+    mc2vk::OwnedPipeline softenPipe;
+    // ShadowSoften's object receivers: the resolve writes its term into this R8 target (cleared to lit) instead of multiplying it into color0, and the
+    // soften pass applies the softened term. Declared after what it is used with so it is released before it.
+    VkImageResource termRes;
+    mc2vk::OwnedRenderPass  termPass;              // CLEAR 1.0 / STORE -> SHADER_READ_ONLY
+    mc2vk::OwnedFramebuffer termFb;
+    mc2vk::OwnedDescriptorSetLayout termDsl;       // set 1 of the soften pipeline: binding 0 = the term
+    mc2vk::OwnedPipelineLayout softenPlayout;
+    mc2vk::OwnedPipeline shadowTermPipe, sunTermPipe;   // the two resolve pipelines, writing the term target without a blend
+    VkDescriptorSet termSet = VK_NULL_HANDLE;
+    bool termReady = false;
 };
 
 namespace {
@@ -402,6 +417,61 @@ bool build_state(gosPostProcess::VkPostScreenFx* s, int w, int h) {
         if (r != VK_SUCCESS) { vlog("vkCreateFramebuffer failed (%d).", static_cast<int>(r)); return false; }
     }
 
+    // ShadowSoften's term target for the object receivers. Optional: without it the pass is off and the resolve multiplies as before.
+    if (vkImageResourceCreate(&s->termRes, s->device, s->phys, static_cast<uint32_t>(w), static_cast<uint32_t>(h), VK_FORMAT_R8_UNORM,
+                              VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT, "screenfx.shadowTerm")) {
+        VkAttachmentDescription att{};
+        att.format = VK_FORMAT_R8_UNORM;
+        att.samples = VK_SAMPLE_COUNT_1_BIT;
+        att.loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
+        att.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
+        att.stencilLoadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE;
+        att.stencilStoreOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
+        att.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+        att.finalLayout   = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+        VkAttachmentReference ref{0, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL};
+        VkSubpassDescription sub{};
+        sub.pipelineBindPoint = VK_PIPELINE_BIND_POINT_GRAPHICS;
+        sub.colorAttachmentCount = 1; sub.pColorAttachments = &ref;
+        VkSubpassDependency deps[2]{};
+        deps[0].srcSubpass = VK_SUBPASS_EXTERNAL; deps[0].dstSubpass = 0;
+        deps[0].srcStageMask  = VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT;
+        deps[0].srcAccessMask = 0;
+        deps[0].dstStageMask  = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
+        deps[0].dstAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
+        deps[1].srcSubpass = 0; deps[1].dstSubpass = VK_SUBPASS_EXTERNAL;
+        deps[1].srcStageMask  = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
+        deps[1].srcAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
+        deps[1].dstStageMask  = VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT;
+        deps[1].dstAccessMask = VK_ACCESS_SHADER_READ_BIT;
+        VkRenderPassCreateInfo rpci{};
+        rpci.sType = VK_STRUCTURE_TYPE_RENDER_PASS_CREATE_INFO;
+        rpci.attachmentCount = 1; rpci.pAttachments = &att;
+        rpci.subpassCount = 1; rpci.pSubpasses = &sub;
+        rpci.dependencyCount = 2; rpci.pDependencies = deps;
+        VkResult tr = mc2vk::createChecked(s->termPass, s->device, [&](auto* h) { return vkCreateRenderPass(s->device, &rpci, nullptr, h); });
+        if (tr == VK_SUCCESS) {
+            VkFramebufferCreateInfo fci{};
+            fci.sType = VK_STRUCTURE_TYPE_FRAMEBUFFER_CREATE_INFO;
+            fci.renderPass = s->termPass.get();
+            const VkImageView termAttachment = s->termRes.view.get();
+            fci.attachmentCount = 1; fci.pAttachments = &termAttachment;
+            fci.width = static_cast<uint32_t>(w); fci.height = static_cast<uint32_t>(h); fci.layers = 1;
+            tr = mc2vk::createChecked(s->termFb, s->device, [&](auto* h) { return vkCreateFramebuffer(s->device, &fci, nullptr, h); });
+        }
+        if (tr == VK_SUCCESS) {
+            VkDescriptorSetLayoutBinding tb{};
+            tb.binding = 0; tb.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+            tb.descriptorCount = 1; tb.stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
+            VkDescriptorSetLayoutCreateInfo tl{};
+            tl.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO;
+            tl.bindingCount = 1; tl.pBindings = &tb;
+            tr = mc2vk::createChecked(s->termDsl, s->device, [&](auto* h) { return vkCreateDescriptorSetLayout(s->device, &tl, nullptr, h); });
+        }
+        s->termReady = (tr == VK_SUCCESS);
+        if (!s->termReady) vlog("ShadowSoften term target unavailable (%d): the pass stays off.", static_cast<int>(tr));
+    } else vlog("ShadowSoften term image unavailable: the pass stays off.");
+
     // Descriptor layouts / pool / sets.
     // Cloud (cloud_shadow.frag): 0=depth sampler, 1=UBO.
     // Shore (shoreline.frag):    0=depth sampler (declared-unused, interface
@@ -448,11 +518,11 @@ bool build_state(gosPostProcess::VkPostScreenFx* s, int w, int h) {
         if (r != VK_SUCCESS) { vlog("vkCreateDescriptorSetLayout(shadow) failed (%d).", static_cast<int>(r)); return false; }
 
         VkDescriptorPoolSize sizes[2]{};
-        sizes[0].type = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER; sizes[0].descriptorCount = 8 * mc2vk::kMaxFramesInFlight;
+        sizes[0].type = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER; sizes[0].descriptorCount = 8 * mc2vk::kMaxFramesInFlight + 1;
         sizes[1].type = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;         sizes[1].descriptorCount = 4 * mc2vk::kMaxFramesInFlight;
         VkDescriptorPoolCreateInfo pci{};
         pci.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO;
-        pci.maxSets = 3 * mc2vk::kMaxFramesInFlight; pci.poolSizeCount = 2; pci.pPoolSizes = sizes;
+        pci.maxSets = 3 * mc2vk::kMaxFramesInFlight + 1; pci.poolSizeCount = 2; pci.pPoolSizes = sizes;
         r = mc2vk::createChecked(s->pool, s->device, [&](auto* h) { return vkCreateDescriptorPool(s->device, &pci, nullptr, h); });
         if (r != VK_SUCCESS) { vlog("vkCreateDescriptorPool failed (%d).", static_cast<int>(r)); return false; }
     }
@@ -529,6 +599,27 @@ bool build_state(gosPostProcess::VkPostScreenFx* s, int w, int h) {
         vkUpdateDescriptorSets(s->device, 9, writes, 0, nullptr);
     }
 
+    if (s->termReady) {   // the soften pass's set 1: the term target, written once (the image is the same every frame)
+        VkDescriptorSetAllocateInfo dsai{};
+        dsai.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO;
+        dsai.descriptorPool = s->pool.get(); dsai.descriptorSetCount = 1;
+        const VkDescriptorSetLayout termDslHandle = s->termDsl.get();
+        dsai.pSetLayouts = &termDslHandle;
+        r = MC2_VK_ALLOC_SETS(s->device, &dsai, &s->termSet);
+        if (r != VK_SUCCESS) { vlog("MC2_VK_ALLOC_SETS(term) failed (%d): ShadowSoften stays off.", static_cast<int>(r)); s->termReady = false; }
+        else {
+            VkDescriptorImageInfo ti{};
+            ti.sampler = s->gbufSampler.get(); ti.imageView = s->termRes.view.get();
+            ti.imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+            VkWriteDescriptorSet w{};
+            w.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+            w.dstSet = s->termSet; w.dstBinding = 0; w.descriptorCount = 1;
+            w.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+            w.pImageInfo = &ti;
+            vkUpdateDescriptorSets(s->device, 1, &w, 0, nullptr);
+        }
+    }
+
     // Two pipelines — fullscreen tri, no vertex input, cull none, MULTIPLY
     // blend (DST_COLOR/ZERO color, DST_ALPHA/ZERO alpha — GL's
     // glBlendFunc(GL_DST_COLOR, GL_ZERO) BLENDMODE-MULTIPLY-1 rows for BOTH
@@ -567,9 +658,18 @@ bool build_state(gosPostProcess::VkPostScreenFx* s, int w, int h) {
         }
         r = mc2vk::createChecked(s->shadowPlayout, s->device, [&](auto* h) { return vkCreatePipelineLayout(s->device, &plci, nullptr, h); });
         if (r != VK_SUCCESS) { vlog("vkCreatePipelineLayout(shadow) failed (%d).", static_cast<int>(r)); return false; }
+        if (s->termReady) {
+            VkDescriptorSetLayout softenLayouts[2] = {shadowDslForLayout, s->termDsl.get()};
+            VkPipelineLayoutCreateInfo slci{};
+            slci.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
+            slci.setLayoutCount = 2; slci.pSetLayouts = softenLayouts;
+            r = mc2vk::createChecked(s->softenPlayout, s->device, [&](auto* h) { return vkCreatePipelineLayout(s->device, &slci, nullptr, h); });
+            if (r != VK_SUCCESS) { vlog("vkCreatePipelineLayout(soften) failed (%d): ShadowSoften stays off.", static_cast<int>(r)); s->termReady = false; }
+        }
 
         auto make_pipeline = [&](VkShaderModule vmod, VkShaderModule fmod,
-                                 VkPipelineLayout layout, mc2vk::OwnedPipeline& out, std::string_view name) -> bool {
+                                 VkPipelineLayout layout, mc2vk::OwnedPipeline& out, std::string_view name,
+                                 VkRenderPass pass = VK_NULL_HANDLE, bool blend = true, bool dbl = false) -> bool {
             VkPipelineShaderStageCreateInfo stages[2]{};
             stages[0].sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
             stages[0].stage = VK_SHADER_STAGE_VERTEX_BIT; stages[0].module = vmod; stages[0].pName = "main";
@@ -599,6 +699,10 @@ bool build_state(gosPostProcess::VkPostScreenFx* s, int w, int h) {
             cba.srcColorBlendFactor = VK_BLEND_FACTOR_DST_COLOR;
             cba.dstColorBlendFactor = VK_BLEND_FACTOR_ZERO;
             cba.colorBlendOp = VK_BLEND_OP_ADD;
+            if (!blend) cba.blendEnable = VK_FALSE;   // the ShadowSoften term pipelines write the term itself
+            // dbl: 2 * src * dst. The softened ground ratio can exceed 1 (it lightens the shadow side of an edge) and a normalized target clamps the
+            // shader output, so the shader writes half of it.
+            if (dbl) cba.dstColorBlendFactor = VK_BLEND_FACTOR_SRC_COLOR;
             cba.srcAlphaBlendFactor = VK_BLEND_FACTOR_DST_ALPHA;
             cba.dstAlphaBlendFactor = VK_BLEND_FACTOR_ZERO;
             cba.alphaBlendOp = VK_BLEND_OP_ADD;
@@ -617,7 +721,7 @@ bool build_state(gosPostProcess::VkPostScreenFx* s, int w, int h) {
             gp.pMultisampleState = &ms;
             gp.pColorBlendState = &cb;
             gp.layout = layout;
-            gp.renderPass = s->rpass.get();
+            gp.renderPass = pass ? pass : s->rpass.get();
             gp.subpass = 0;
             if (!mc2vk::create(out, s->device, [&](VkPipeline* h) { return mc2vk::infra::graphics(s->device, VK_NULL_HANDLE, 1, &gp, nullptr, h); })) {
                 vlog("vkCreateGraphicsPipelines failed."); return false;
@@ -628,9 +732,15 @@ bool build_state(gosPostProcess::VkPostScreenFx* s, int w, int h) {
         if (!make_pipeline(s->cloudVert.get(), s->cloudFrag.get(), s->cloudPlayout.get(), s->cloudPipe, "screenfx.cloudPipe")) return false;
         if (!make_pipeline(s->shoreVert.get(), s->shoreFrag.get(), s->shorePlayout.get(), s->shorePipe, "screenfx.shorePipe")) return false;
         if (!make_pipeline(s->shadowVert.get(), s->shadowFrag.get(), s->shadowPlayout.get(), s->shadowPipe, "screenfx.shadowPipe")) return false;
+        s->softenFrag = mc2vk::OwnedShaderModule(s->device, load_spv(s->device, spv_dir() + "screen_shadow_soften.frag.spv"));
+        if (s->softenFrag && s->termReady) {
+            if (!make_pipeline(s->shadowVert.get(), s->softenFrag.get(), s->softenPlayout.get(), s->softenPipe, "screenfx.softenPipe", VK_NULL_HANDLE, true, true)) return false;
+            if (!make_pipeline(s->shadowVert.get(), s->shadowFrag.get(), s->shadowPlayout.get(), s->shadowTermPipe, "screenfx.shadowTermPipe", s->termPass.get(), false)) return false;
+        }
         if (sunLayouts[1]) {
             s->sunFrag = mc2vk::OwnedShaderModule(s->device, load_spv(s->device, spv_dir() + "screen_shadow_rt.frag.spv"));
             if (!s->sunFrag || !make_pipeline(s->shadowVert.get(), s->sunFrag.get(), s->shadowPlayout.get(), s->sunPipe, "screenfx.sunPipe")) return false;
+            if (s->softenPipe && !make_pipeline(s->shadowVert.get(), s->sunFrag.get(), s->shadowPlayout.get(), s->sunTermPipe, "screenfx.sunTermPipe", s->termPass.get(), false)) return false;
         }
     }
 
@@ -763,8 +873,16 @@ bool gosPostProcess::runVkPostScreenShadowStaticNative()
     p.mechSoft=mc2::gate::get<"MC2_SHADOW_MECH_SOFT">();
     p.enableShadows = hasStaticShadow ? 1 : 0;
     p.debugMode = 0;
+    // ShadowSoften: the resolve traces one hard ray and the pass after it softens the ground's and the objects' shadow edges.
     const auto sunTlas = mc2vk::rt::scene::sunShadowTlas();
     const bool useSun = sunTlas && s->sunPipe && mc2vk::rt::scene::writeSunCutouts(frame.sunSet);
+    // The resolve writes the term target in its own render pass ahead of the chain's colour pass, so the chain must not have that pass open yet.
+    const bool soften = mc2::options::current().shadowSoften && s->softenPipe && s->termReady && !mc2vk::postchain::chain().rpOpen &&
+                        (useSun ? s->sunTermPipe : s->shadowTermPipe);
+    if (soften) {
+        std::memcpy(p.viewProj, viewProj_, 16 * sizeof(float));
+        p.soften[0] = 1.0f;
+    }
     if (useSun) frame.sunSet.writeTlas(s->device, 0, sunTlas);
     const auto treeFree = useSun ? reinterpret_cast<VkImageView>(
         mc2_vk_shadow_island_get_tree_free_object_view(p.treeFreeLightMatrix, &p.terrainMaskTexel)) : VK_NULL_HANDLE;
@@ -818,17 +936,40 @@ bool gosPostProcess::runVkPostScreenShadowStaticNative()
     // Depth and normal are in sampleable layouts for the whole chain. The cascade images are NOT transitioned here: the shadow island
     // hands them over in DEPTH_STENCIL_READ_ONLY (its render pass final layout) and the descriptors name that layout (VUID-vkCmdDraw-None-09600
     // if a barrier assumed the attachment layout). Their visibility comes from the shadow render pass's external dependency.
-    mc2vk::postchain::beginPass(s->rpass.get(), s->fb.get(), static_cast<uint32_t>(s->width), static_cast<uint32_t>(s->height));
-    {
-        MC2_VK_GPU_SCOPE(gpuScope, cb, "VKIsl.Post.ShadowResolve");
-        mc2vk::infra::bind(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, useSun ? s->sunPipe.get() : s->shadowPipe.get());
+    auto resolveDraw = [&](VkPipeline pipe) {
+        mc2vk::infra::bind(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, pipe);
         vkCmdBindDescriptorSets(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, s->shadowPlayout.get(), 0, 1, &frame.shadowSet, 0, nullptr);
         if (useSun) {
             const VkDescriptorSet sunSet = frame.sunSet.set();
             vkCmdBindDescriptorSets(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, s->shadowPlayout.get(), 1, 1, &sunSet, 0, nullptr);
         }
         vkCmdDraw(cb, 3, 1, 0, 0);
+    };
+    if (soften) {   // the resolve's term for the object receivers goes to the term target; the soften pass below applies it
+        MC2_VK_GPU_SCOPE(gpuScope, cb, "VKIsl.Post.ShadowResolve");
+        VkClearValue lit{}; lit.color = {{1.0f, 1.0f, 1.0f, 1.0f}};
+        VkRenderPassBeginInfo rbi{};
+        rbi.sType = VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO;
+        rbi.renderPass = s->termPass.get(); rbi.framebuffer = s->termFb.get();
+        rbi.renderArea = {{0, 0}, {static_cast<uint32_t>(s->width), static_cast<uint32_t>(s->height)}};
+        rbi.clearValueCount = 1; rbi.pClearValues = &lit;
+        vkCmdBeginRenderPass(cb, &rbi, VK_SUBPASS_CONTENTS_INLINE);
+        resolveDraw(useSun ? s->sunTermPipe.get() : s->shadowTermPipe.get());
+        vkCmdEndRenderPass(cb);
         gpuScope.end();
+    }
+    mc2vk::postchain::beginPass(s->rpass.get(), s->fb.get(), static_cast<uint32_t>(s->width), static_cast<uint32_t>(s->height));
+    if (!soften) {
+        MC2_VK_GPU_SCOPE(gpuScope, cb, "VKIsl.Post.ShadowResolve");
+        resolveDraw(useSun ? s->sunPipe.get() : s->shadowPipe.get());
+        gpuScope.end();
+    } else {
+        MC2_VK_GPU_SCOPE(softenScope, cb, "VKIsl.Post.ShadowSoften");
+        mc2vk::infra::bind(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, s->softenPipe.get());
+        const VkDescriptorSet softenSets[2] = {frame.shadowSet, s->termSet};
+        vkCmdBindDescriptorSets(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, s->softenPlayout.get(), 0, 2, softenSets, 0, nullptr);
+        vkCmdDraw(cb, 3, 1, 0, 0);
+        softenScope.end();
     }
 
     g_fx.renderUs = std::chrono::duration<double, std::micro>(clk::now() - t0).count();

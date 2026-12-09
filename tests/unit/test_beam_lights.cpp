@@ -62,3 +62,38 @@ TEST_CASE("beam light gain scales radiance only and defaults to the original str
         CHECK(boosted.lights[i].farDistance == base.lights[i].farDistance);
     }
 }
+
+TEST_CASE("a 12-mech fight of long beams plus impacts fits the budget") {
+    Pool pool;
+    for (unsigned m = 0; m < 12; ++m) {
+        pool.add({{0, m * 90.0f, 20}, {400, m * 90.0f, 20}, 0xff0000, 1, false}, visible);
+        pool.add({{0, m * 90.0f, 20}, {400, m * 90.0f, 20}, 0xff0000, 1, true}, visible);
+    }
+    CHECK(pool.count == 12 * (15 + 1));   // 400 wu at <= 28 apart: 15 samples plus the impact
+    CHECK(pool.count <= kBudget);
+}
+
+TEST_CASE("a 600 wu beam keeps its sample spacing inside the light radius") {
+    Pool pool;
+    pool.add({{0, 0, 20}, {600, 0, 20}, 0xff0000, 1, false}, visible);
+    REQUIRE(pool.count > 0);
+    CHECK(pool.count <= kMaxSamples);
+    CHECK(600.0f / pool.count <= 28.0f);
+}
+
+TEST_CASE("samples beyond the distance cull are dropped per sample") {
+    Pool pool;
+    pool.add({{0, 0, 20}, {2400, 0, 20}, 0xff0000, 1, false}, [](const float* p) { return p[0] <= 1800.0f; });
+    REQUIRE(pool.count > 0);
+    for (unsigned i = 0; i < pool.count; ++i) CHECK(pool.lights[i].position[0] <= 1800.0f);
+}
+
+TEST_CASE("BeamLighting off keeps the legacy caps") {
+    Pool pool;
+    pool.budget = kLegacyBudget;
+    pool.maxSamples = kLegacyMaxSamples;
+    pool.add({{0, 0, 20}, {600, 0, 20}, 0xff0000, 1, false}, visible);
+    CHECK(pool.count == kLegacyMaxSamples);
+    for (unsigned j = 1; j < 100; ++j) pool.add({{0, j * 100.0f, 20}, {400, j * 100.0f, 20}, 0xff0000, 1, false}, visible);
+    CHECK(pool.count == kLegacyBudget);
+}

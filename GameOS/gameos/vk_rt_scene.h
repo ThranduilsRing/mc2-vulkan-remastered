@@ -79,14 +79,12 @@ static_assert(kMaskSunTrace == 0x0E);
 inline constexpr uint8_t kMaskLiveProp = 0x20;
 static_assert((kMaskLiveProp & (kMaskStatic | kMaskMover | kMaskSunProp | kMaskCutout | kMaskTree)) == 0);
 // The sun set's binding-3 movers word: which ray kinds the movers TLAS can answer, so a receiver skips the traversal it cannot hit.
-// kSunMoversNight (bit 4): at night a mech casts no moon shadow (it carries its own lamp shadow), so the mech-class ray and the fog ray trace only
-// vehicles and live props (both carry kMaskLiveProp). rt_sun_shadow.glsl mirrors the bit.
-inline constexpr uint32_t kSunMoversMech = 1u, kSunMoversLiveProp = 2u, kSunMoversNight = 4u;
-constexpr uint32_t sunMoversPresentBits(bool haveTlas, bool dirty, uint32_t moverInstances, uint32_t livePropInstances, bool night = false) {
+// The moon shadow is the sun shadow (owner 12-08): night traces the same casters as day, only the floors fade.
+inline constexpr uint32_t kSunMoversMech = 1u, kSunMoversLiveProp = 2u;
+constexpr uint32_t sunMoversPresentBits(bool haveTlas, bool dirty, uint32_t moverInstances, uint32_t livePropInstances) {
     if (!haveTlas) return 0u;
-    const uint32_t bits = dirty ? (kSunMoversMech | kSunMoversLiveProp)   // rebuilt this frame: membership not known yet
+    return dirty ? (kSunMoversMech | kSunMoversLiveProp)   // rebuilt this frame: membership not known yet
         : (moverInstances != 0 ? kSunMoversMech : 0u) | (livePropInstances != 0 ? kSunMoversLiveProp : 0u);
-    return bits != 0u && night ? bits | kSunMoversNight : bits;
 }
 static_assert((kMaskSunProp & kMaskCutout) == 0);
 

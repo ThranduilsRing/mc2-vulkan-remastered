@@ -69,6 +69,20 @@
           "name": "terrainMaskTexel",
           "offset": 208,
           "type": "float"
+        },
+        {
+          "array_stride": null,
+          "matrix_stride": 16,
+          "name": "viewProj",
+          "offset": 224,
+          "type": "mat4"
+        },
+        {
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "soften",
+          "offset": 288,
+          "type": "vec4"
         }
       ],
       "name": "ScreenShadowParams"

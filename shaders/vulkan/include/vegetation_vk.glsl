@@ -1,6 +1,31 @@
 // Native crossed-card geometry. Instance culling uses the same CPU block/distance inputs.
 #include "vegetation_card_trim.glsl"
+#include "rock_ellipsoid.glsl"
+// A rock is a camera-facing quad that bounds its ellipsoid (rock_ellipsoid.glsl); the fragment stage ray-traces the stone inside it.
+// Only the first four strip vertices are the quad; the rest repeat the last corner, so the remaining triangles are degenerate.
+void mc2RockVertex(vec3 i_worldPos, float i_yaw, float i_scale, float i_seed, uint i_atlasFrame, float lightZ) {
+    uint vi = uint(gl_VertexIndex);
+    uint k = vi < 4u ? vi : 3u;
+    vec3 radii = rockRadii(i_seed, i_atlasFrame & 3u, i_scale);
+    vec3 centre = rockCentre(i_worldPos, radii, i_seed);
+    float R = max(radii.x, max(radii.y, radii.z)) * 1.04;
+    vec3 right = normalize(vec3(U.worldToClipGL[0][0], U.worldToClipGL[1][0], U.worldToClipGL[2][0]));
+    vec3 up = normalize(vec3(U.worldToClipGL[0][1], U.worldToClipGL[1][1], U.worldToClipGL[2][1]));
+    vec3 worldPos = centre + R * (((k & 1u) == 0u ? -1.0 : 1.0) * right + ((k & 2u) == 0u ? -1.0 : 1.0) * up);
+    v_uv = vec2(0.5);
+    v_atlasLayer = 0u;
+    v_rootPos = i_worldPos;
+    v_flags = i_atlasFrame | (D.flags.y & 0xffffff00u);
+    v_cardNormal = vec3(0.0, 0.0, 1.0);
+    v_shadowWorld = i_worldPos + vec3(0.0, 0.0, 0.3 * i_scale);   // shadow is read once at the stone, not across the quad
+    v_worldPos = worldPos;
+    v_vegData = vec4(i_seed, 1.0, 0.0, lightZ);
+    v_vegAux = vec2(i_scale, i_yaw);
+    gl_Position = U.worldToClipGL * vec4(worldPos, 1.0);
+}
 void mc2VegetationVertex(vec3 i_worldPos, float i_yaw, float i_scale, float i_seed, uint i_atlasFrame, float lodFade, float windFade, float lightZ, float time, float widthScale, bool nearFoot, bool collapseMid) {
+    if ((i_atlasFrame & 192u) == 192u) { mc2RockVertex(i_worldPos, i_yaw, i_scale, i_seed, i_atlasFrame, lightZ); return; }
+    float windScale = float(D.flags.y & 255u) * (1.0 / 128.0);   // the preset's wind (1 = shipped)
     uint vi = uint(gl_VertexIndex);
     uint row = (vi%8u)/2u;
     // A card under ~1.5 px tall: its middle rows land on the top row, so four of the six strip triangles are degenerate and dropped before raster.
@@ -16,7 +41,7 @@ void mc2VegetationVertex(vec3 i_worldPos, float i_yaw, float i_scale, float i_se
     v_atlasLayer = atlasIdx;
     v_rootPos = i_worldPos;
     v_vegData.w=lightZ;
-    v_flags=i_atlasFrame;
+    v_flags=i_atlasFrame | (D.flags.y & 0xffffff00u);   // the preset's colour bytes ride in the upper bits
     // Card role from bits 4-5 of i_atlasFrame:
     //   0 = vertical    (~40% of instances, 0° tilt)
     //   1 = tilted      (~25% of instances, 45° from vertical)
@@ -62,6 +87,7 @@ void mc2VegetationVertex(vec3 i_worldPos, float i_yaw, float i_scale, float i_se
     float windStr    = (cardRole == 3u) ? 0.0           // ground cover: no sway
                      : (cardRole == 2u) ? 0.05           // top/cap: gentle
                      : 0.10;                             // vertical/tilted: full
+    windStr *= windScale;
     // Quadratic sway: tip bends most (y²=1), mid-row less (y²=0.11/0.44), base fixed (y²=0).
     float sway = windNoise * a_card.y * a_card.y * windStr * effectiveScale * windFade * vertFactor;
 
@@ -87,7 +113,7 @@ void mc2VegetationVertex(vec3 i_worldPos, float i_yaw, float i_scale, float i_se
             float jitter = (i_seed - 0.5) * 0.7;                       // per-blade lean direction spread
             vec2 lean = vec2(W.x * cos(jitter) - W.y * sin(jitter), W.x * sin(jitter) + W.y * cos(jitter));
             float bend = (fieldBlade ? 0.32 : 0.18) + (0.50 + flutter) * gust;  // tip offset per unit height
-            bend *= windFade * vertFactor;
+            bend *= windFade * vertFactor * windScale;
             float h2 = a_card.y * a_card.y;
             worldPos.xy += lean * (bend * h2 * effectiveScale);
             worldPos.z -= upFromY * effectiveScale * 0.35 * bend * h2;   // a bent blade is shorter, not stretched

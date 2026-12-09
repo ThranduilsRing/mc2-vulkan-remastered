@@ -42,6 +42,7 @@ G("MC2_GPU_GROUND_PICK_PARITY_TAG", String, "", "code", "", "", passthrough | ve
 // history: docs/gate-history.md#MC2_GPU_PARTICLES
 L(DefOnLead0, "MC2_GPU_PARTICLES", Bool, true, "code", "", "Native Card/CardCloud rendering; =0 suppresses these draws (CPU routes retired).", passthrough | registry(Feature, "MC2_GPU_PARTICLES", -1, true) | verified),
 L(Lead1, "MC2_GPU_PARTICLES_LOG", Bool, false, "code", "", "", passthrough | verified),
+G("MC2_GROUND_COVER", String, "", "gameos", "", "Ground-cover look preset name (data/vegetation/presets/<name>.json); turns the vegetation cards on.", passthrough | verified),
 // GvLightsOutClear (VEHICLE-NIGHT-LIT-2)
 L(Lead0Kill, "MC2_HDRI_SKY", Bool, true, "post", "", "", verified),
 P("MC2_HDRI_SKY_AZ_OFFSET", Float, 0.0, "post", "", "", verified),

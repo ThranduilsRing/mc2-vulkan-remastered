@@ -1,0 +1,8 @@
+{
+  "name": "meadow-mixed",
+  "plain": "Medium meadow with strong colour variation (greens, straw, flowers), lively wind sway, a scatter of small rocks in loose groups.",
+  "clumps": {"keep": 0.8, "woody_keep": 0.5},
+  "field": {"spacing": 4.0, "height": 5.0, "keep": 1.0, "gap_below": 0.12, "gap_scale": 20.0, "height_low": 0.8, "height_high": 1.2, "ramp_width": 0.5, "flowers": 1.0},
+  "rocks": {"per100": 3.0, "min": 0.8, "max": 3.0, "cluster": 0.5},
+  "look": {"wind": 1.7, "dry": 0.2, "variation": 1.8, "lift": 1.0}
+}

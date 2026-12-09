@@ -68,7 +68,7 @@ TEST_CASE("missile model: ASE cut keeps the wanted welded components, centred, s
 }
 
 TEST_CASE("missile model: salvo poses are a pure function of the bolt, ripple out of the launcher, land with the bolt") {
-    mm::SalvoInput in; in.seed = 1234; in.launch = {0, 0, 10}; in.target = {600, 0, 10}; in.count = 5;
+    mm::SalvoInput in; in.seed = 1234; in.launch = {0, 0, 10}; in.target = in.aim = {600, 0, 10}; in.count = 5;
     in.flight = 4.0f; in.current = {300, 0, 10};
     mm::Rocket a[mm::kMaxRockets], b[mm::kMaxRockets];
     const int na = mm::salvoRockets(in, a, mm::kMaxRockets), nb = mm::salvoRockets(in, b, mm::kMaxRockets);
@@ -84,10 +84,10 @@ TEST_CASE("missile model: salvo poses are a pure function of the bolt, ripple ou
 }
 
 TEST_CASE("missile model: ripple fire spaces the launches and the last rocket lands with the bolt") {
-    mm::SalvoInput in; in.seed = 7; in.launch = {0, 0, 10}; in.target = {600, 0, 10}; in.count = 20; in.flight = 4.0f;
+    mm::SalvoInput in; in.seed = 7; in.launch = {0, 0, 10}; in.target = in.aim = {600, 0, 10}; in.count = 20; in.flight = 4.0f;
     const float step = mm::rippleStep(in, 20);
-    CHECK(std::abs(step * in.flight - mm::kRippleSeconds) < 1e-5f);                 // one rocket every 65 ms ...
-    CHECK(std::abs(step * 19.0f * in.flight - 1.235f) < 1e-4f);                      // ... an LRM20 empties in about 1.2 s
+    CHECK(std::abs(step * in.flight - mm::kRippleSeconds) < 1e-5f);                 // one rocket every 30 ms ...
+    CHECK(std::abs(step * 19.0f * in.flight - 0.57f) < 1e-4f);                      // ... an LRM20 empties in about 0.6 s, before the first impact
     int launched[40] = {};
     mm::Rocket r[mm::kMaxRockets];
     for (int k = 0; k <= 400; ++k) {
@@ -103,7 +103,7 @@ TEST_CASE("missile model: ripple fire spaces the launches and the last rocket la
     }
     CHECK(launched[0] == 1);   // the launch instant: the bolt is still in the launcher CHECK(launched[1] > 0); CHECK(launched[20] > 0);
     in.flight = 0.5f;                                                                // a close shot: the ripple compresses
-    CHECK(mm::rippleStep(in, 20) * 19.0f <= 0.7f + 1e-6f);
+    CHECK(mm::rippleStep(in, 20) * 19.0f <= 0.4f + 1e-6f);
     in.flight = 0.0f;
     CHECK(mm::rippleStep(in, 20) == 0.0f);
     in.current = {3, 0, 10};
@@ -111,19 +111,19 @@ TEST_CASE("missile model: ripple fire spaces the launches and the last rocket la
 }
 
 TEST_CASE("missile model: the bolts of one salvo ripple as one") {
-    mm::SalvoInput in; in.seed = 7; in.launch = {0, 0, 10}; in.target = {600, 0, 10}; in.flight = 4.0f; in.count = 5;
+    mm::SalvoInput in; in.seed = 7; in.launch = {0, 0, 10}; in.target = in.aim = {600, 0, 10}; in.flight = 4.0f; in.count = 5;
     mm::Rocket r[mm::kMaxRockets];
-    in.current = {30, 0, 10};                                       // 5 % into the flight: rockets 0-3 have left
-    in.firstRocket = 0; CHECK(mm::salvoRockets(in, r, mm::kMaxRockets) == 4);
-    in.firstRocket = 3; CHECK(mm::salvoRockets(in, r, mm::kMaxRockets) == 1); CHECK(r[0].index == 3);
-    in.firstRocket = 4; CHECK(mm::salvoRockets(in, r, mm::kMaxRockets) == 0);   // the last bolt's rocket is still in its tube
-    in.current = in.target;
+    in.current = {6, 0, 10};                                        // 1 % into the flight: rockets 0 and 1 have left (30 ms apart)
+    in.firstRocket = 0; CHECK(mm::salvoRockets(in, r, mm::kMaxRockets) == 2);
+    in.firstRocket = 1; CHECK(mm::salvoRockets(in, r, mm::kMaxRockets) == 1); CHECK(r[0].index == 1);
+    in.firstRocket = 2; CHECK(mm::salvoRockets(in, r, mm::kMaxRockets) == 0);   // the last bolt's rocket is still in its tube
+    in.current = in.target; in.firstRocket = 4;
     CHECK(mm::salvoRockets(in, r, mm::kMaxRockets) == 1); CHECK(glm::length(r[0].pos - in.target) < 0.5f);
     in.firstRocket = 9; CHECK(mm::salvoRockets(in, r, mm::kMaxRockets) == 1);   // a stale index cannot run past the salvo
 }
 
 TEST_CASE("missile model: the smoke trail is stateless: each puff is born where the rocket passed, stays there, widens and fades") {
-    mm::SalvoInput in; in.seed = 3; in.launch = {0, 0, 10}; in.target = {600, 0, 10}; in.count = 5; in.flight = 4.0f; in.current = {300, 0, 10};
+    mm::SalvoInput in; in.seed = 3; in.launch = {0, 0, 10}; in.target = in.aim = {600, 0, 10}; in.count = 5; in.flight = 4.0f; in.current = {300, 0, 10};
     mm::Rocket r[mm::kMaxRockets]; mm::Puff p[mm::kMaxPuffs], q[mm::kMaxPuffs];
     mm::salvoRockets(in, r, mm::kMaxRockets);
     const auto bornBy = [](float t) { int c = 0; while (mm::kPuffAge[c] <= t) ++c; return c; };
@@ -153,9 +153,37 @@ TEST_CASE("missile model: class styles scale the trail, and a long flight still 
     CHECK(mm::styleFor(mm::Kind::Arrow).trailWidth > mm::styleFor(mm::Kind::Thunderbolt).trailWidth);
     // Past the 2.1 s of the birth table the puffs keep being born.
     CHECK(mm::puffAgeAt(mm::kMaxPuffs + 10) > mm::puffAgeAt(mm::kMaxPuffs - 1));
-    mm::SalvoInput in; in.seed = 7; in.launch = glm::vec3(0.0f); in.target = glm::vec3(3000.0f, 0.0f, 0.0f); in.current = glm::vec3(3000.0f, 0.0f, 0.0f);
+    mm::SalvoInput in; in.seed = 7; in.launch = glm::vec3(0.0f); in.target = in.aim = glm::vec3(3000.0f, 0.0f, 0.0f); in.current = glm::vec3(3000.0f, 0.0f, 0.0f);
     in.count = 1; in.flight = 6.0f;
     mm::Rocket r; r.pos = in.target; r.flight = 6.0f; r.age = 5.5f; r.index = 0;
     mm::Puff puffs[mm::kMaxPuffs];
     CHECK(mm::trailPuffs(in, r, 5.5f, 1.4f, 1, puffs, mm::kMaxPuffs) > 20);
+}
+
+TEST_CASE("missile model: rockets leave the launcher, the path ignores where the bolt strays, and it arrives on the live hit point") {
+    mm::SalvoInput in; in.seed = 9; in.launch = {10, 20, 30}; in.aim = {610, 20, 30}; in.target = {610, 20, 30}; in.count = 5; in.flight = 4.0f;
+    in.apex = 40.0f; in.boost = 0.12f; in.fan = 1.0f;
+    in.current = {10, 20, 30};
+    CHECK(mm::rocketAt(in, 2, 0.0f) == in.launch);                         // spawns on the launcher, not above or ahead of it
+    in.current = {310, 20, 30};
+    const glm::vec3 a = mm::rocketAt(in, 2, 0.5f);
+    in.current = {310, 80, 90};                                            // the sim bolt's own arc / lead must not move the path
+    CHECK(mm::rocketAt(in, 2, 0.5f) == a);
+    in.target = {640, 50, 30};                                             // the target walked off: the last of the flight follows it
+    CHECK(glm::length(mm::rocketAt(in, 2, 1.0f) - in.target) < 0.01f);
+    CHECK(glm::length(mm::rocketAt(in, 2, 0.2f) - mm::rocketAt(in, 2, 0.0f)) < 0.35f * 600.0f);
+}
+
+TEST_CASE("missile model: boost leaves the rail slowly and still arrives on time; the lofted arc peaks above the flat one") {
+    CHECK(mm::boostWarp(0.0f, 0.12f) == 0.0f);
+    CHECK(std::abs(mm::boostWarp(1.0f, 0.12f) - 1.0f) < 1e-5f);
+    CHECK(mm::boostWarp(0.05f, 0.12f) < 0.05f);                            // behind a constant-speed rocket early on
+    float prev = 0.0f;
+    for (int k = 1; k <= 100; ++k) { const float w = mm::boostWarp(k / 100.0f, 0.12f); CHECK(w > prev); prev = w; }
+    mm::SalvoInput in; in.seed = 1; in.launch = {0, 0, 0}; in.aim = {400, 0, 0}; in.target = in.aim; in.count = 1; in.flight = 3.0f;
+    in.fan = 0.0f; in.boost = 0.0f;
+    const mm::FlightStyle flat = mm::flightFor(static_cast<int>(mm::Kind::Lrm), 0), lofted = mm::flightFor(static_cast<int>(mm::Kind::Lrm), 1);
+    CHECK(lofted.apexFrac > flat.apexFrac);
+    CHECK(mm::flightFor(static_cast<int>(mm::Kind::Srm), 1).apexFrac < flat.apexFrac);   // SRMs stay direct whatever the arc option
+    in.apex = 68.0f; CHECK(std::abs(mm::rocketAt(in, 0, 0.5f).z - 68.0f) < 0.01f);
 }

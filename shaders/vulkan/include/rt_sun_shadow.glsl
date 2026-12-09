@@ -102,7 +102,7 @@ float lpa_rtLampVisibility(vec3 wp, vec3 lightPos, float len, uint packed) {
 }
 #endif
 // sunMoversPresent bits (vk_rt_scene.h sunMoversPresentBits): 1 = a mech / vehicle (mask 0x02), 2 = a live rigid prop (mask 0x20, kMaskLiveProp),
-// 4 = night: a mech casts no moon shadow, so the mech-class ray traces mask 0x20 (vehicles carry it too, 0x22) instead of 0x02.
+// Night traces the same casters as day: the moon shadow is the sun shadow with the night fade on its floor (owner 12-08).
 // The movers TLAS holds a few dozen instances, so its rays reach 2048 wu (a 60 wu caster down to a 1.7 degree sun) for the cost of a 512 wu
 // one: a long low-sun shadow of a mech or turret never ends at the ray's reach, and no raster fallback is needed for far receivers.
 const float kSunMoverRayReach = 2048.0;
@@ -115,7 +115,7 @@ bool rtSunMoverRayBlockedMask(vec3 origin, vec3 dir, uint mask) {
 // One hard ray against everything in the movers TLAS (mechs and live props): the valley fog's beam samples.
 bool rtSunMoverRayBlocked(vec3 origin, vec3 dir) {
     if (sunMoversPresent == 0u) return false;   // no mover in the movers TLAS: no traversal
-    return rtSunMoverRayBlockedMask(origin, dir, (sunMoversPresent & 4u) != 0u ? 0x20u : 0x22u);
+    return rtSunMoverRayBlockedMask(origin, dir, 0x22u);
 }
 // Soft sun shadow: rays spread over the sun disk (half-angle tan = moverFrame.sun.w, the raster mover penumbra's own value) on one
 // fixed 16-ray Vogel spiral. A surface receiver takes no rotation: a rotation that changed per 2 world-unit cell drew the penumbra as
@@ -244,7 +244,7 @@ float rtSunMoverHardVisibility(SunRing g) { return rtSunMoverRayBlocked(g.origin
 // (turrets, 0x20) alike (owner 12-05: "one hard ray looks the same as soft to me"; the 16-ray ring cost +1.6-1.9 ms on terrain). Only the kinds
 // present are asked, so an absent set costs no traversal. Keeps the mover floor (a moon shadow at night).
 float rtSunMoverVisibility(SunRing g) {
-    uint mask = ((sunMoversPresent & 1u) != 0u ? ((sunMoversPresent & 4u) != 0u ? 0x20u : 0x02u) : 0u) | ((sunMoversPresent & 2u) != 0u ? 0x20u : 0u);
+    uint mask = ((sunMoversPresent & 1u) != 0u ? 0x02u : 0u) | ((sunMoversPresent & 2u) != 0u ? 0x20u : 0u);
     return (mask != 0u && rtSunMoverRayBlockedMask(g.origin, g.L, mask)) ? 0.0 : 1.0;
 }
 float rtSunVisibilityMasked(vec3 worldPos, vec3 N, vec3 sun, uint rayMask, bool objectAnchored) {
@@ -258,28 +258,34 @@ float rtSunVisibilityMasked(vec3 worldPos, vec3 N, vec3 sun, uint rayMask, bool 
     if ((rayMask & 0x02u) != 0u && v > 0.0) v = min(v, rtSunMoverVisibility(g));
     return v;
 }
-// Props and movers fade with the sun at night; vehicles and live props keep the moon (moverShadowFloor), night mechs cast none (owner 12-04).
+// Props and movers fade with the sun at night through their floors (sunShadowFloor, moverShadowFloor); mechs cast like by day (owner 12-08).
 float rtMoverSunVisibility(vec3 worldPos, vec3 N, vec3 sun) {   // raw visibility, applied with moverShadowFloor
     if (moverShadowFloor(0.4) >= 0.999) return 1.0;
     return rtSunVisibilityMasked(worldPos, N, sun, sunShadowFloor(0.4) >= 0.999 ? 0x02u : 0x06u, false);
 }
 // min(ceiling, the sun shadow factor with floors applied). `ceiling` is what the receiver's raster shadow terms already cap the result at: a term whose
 // floor is at or above it cannot lower the result (a term is never below its floor), so its rays are skipped. ceiling = 1.0 is the plain factor.
-float rtSunShadowFactorCeil(vec3 worldPos, vec3 N, vec3 sun, bool objectAnchored, float ceiling) {
+// A receiver whose own body is in the movers TLAS (a mech) passes Nf, its facet normal, and moverWeight, a fade over that facet's own terminator:
+// the mover ray leaves along Nf and its shadow fades in with the facet. A hard ray from the smooth shading normal hit the body's own neighbouring
+// facets, so low-poly facets near the terminator flipped dark/lit whole as the mech turned (self-shadow pop, owner 12-08). Nf = N, moverWeight = 1
+// is the plain factor.
+// singleRay: the static-prop term is one hard ray along the sun (screen_soften's penumbra replaces the 16-ray ring; sun and moon alike).
+float rtSunShadowFactorCeilMover(vec3 worldPos, vec3 N, vec3 Nf, float moverWeight, vec3 sun, bool objectAnchored, float ceiling, bool singleRay) {
     float sf = sunShadowFloor(0.4), mf = moverShadowFloor(0.4);
-    bool needS = sf < ceiling && sf < 0.999 && RT_SUN_PROP_MASK != 0, needM = mf < ceiling && mf < 0.999;
+    bool needS = sf < ceiling && sf < 0.999 && RT_SUN_PROP_MASK != 0 && dot(N, sun) > 0.0;
+    bool needM = mf < ceiling && mf < 0.999 && moverWeight > 0.0 && dot(Nf, sun) > 0.0;
     float f = ceiling;
-    if (!needS && !needM) return f;
-    if (dot(N, sun) <= 0.0) return f;
-    SunRing g = rtSunRing(worldPos, N, sun, 0.0, moverFrame.sun.w);
-    if (needM) f = min(f, mix(mf, 1.0, rtSunMoverVisibility(g)));
+    if (needM) f = min(f, mix(mf, 1.0, mix(1.0, rtSunMoverVisibility(rtSunRing(worldPos, Nf, sun, 0.0, moverFrame.sun.w)), moverWeight)));
     if (needS && sf < f) {
+        SunRing g = rtSunRing(worldPos, N, sun, 0.0, moverFrame.sun.w);
         float visibility = objectAnchored ? -1.0 : terrainSunVisibility(worldPos, moverFrame.sun);
-        if (visibility < 0.0) visibility = rtSunVisibilityRing(g, sf, f);
+        if (visibility < 0.0) visibility = singleRay ? (rtSunRayBlocked(g.origin, g.L) ? 0.0 : 1.0) : rtSunVisibilityRing(g, sf, f);
         f = min(f, mix(sf, 1.0, visibility));
     }
     return f;
 }
+float rtSunShadowFactorCeilEx(vec3 worldPos, vec3 N, vec3 sun, bool objectAnchored, float ceiling, bool singleRay) { return rtSunShadowFactorCeilMover(worldPos, N, N, 1.0, sun, objectAnchored, ceiling, singleRay); }
+float rtSunShadowFactorCeil(vec3 worldPos, vec3 N, vec3 sun, bool objectAnchored, float ceiling) { return rtSunShadowFactorCeilEx(worldPos, N, sun, objectAnchored, ceiling, false); }
 float rtSunShadowFactorEx(vec3 worldPos, vec3 N, vec3 sun, bool objectAnchored) { return rtSunShadowFactorCeil(worldPos, N, sun, objectAnchored, 1.0); }
 float rtSunShadowFactor(vec3 worldPos, vec3 N, vec3 sun) { return rtSunShadowFactorEx(worldPos, N, sun, false); }
 #endif

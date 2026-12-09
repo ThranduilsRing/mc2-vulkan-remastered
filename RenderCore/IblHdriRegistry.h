@@ -88,7 +88,7 @@ struct IblHdriSkyEntry {
 
 constexpr IblHdriSkyEntry kSkyNumberHdriMap[] = {
     {  1, "day_clear" }, // H=330° S=0.06 V=0.73 — near-white, bright; beach/coastal day (user override)
-    {  2, "sunset"    }, // H=7°   S=0.24 V=0.77 — warm orange-red, medium sat; classic sunset palette
+    {  2, "day_clear" }, // mc2_m04 (sky 2 only): its stock colormap is white noon light on snow, so a clear day; the sky TGA read as sunset (H=7° S=0.24 V=0.77)
     {  3, "dramatic"  }, // H=284° S=0.43 V=0.30 — purple, high saturation, dim; used in dark dramatic missions
     {  4, "overcast"  }, // H=59°  S=0.12 V=0.87 — yellow-tinted bright grey; featureless overcast day
     {  5, "night_moon" }, // H=359° S=0.26 V=0.04 dark_frac=0.92 — 92% near-black, red tinge; moonlit night
