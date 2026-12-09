@@ -34,6 +34,7 @@
 #include <algorithm>
 #include <limits>
 #include <imgui.h>
+#include "../GameOS/gameos/hitch_stats.h"
 
 namespace {
 struct MissionOrderAccess {
@@ -816,7 +817,7 @@ long Mission::render (void)
 	if (mc2::render_view::clock().missionActive)   // the extracted flag: the overlapped tick can end the mission mid-draw
 	{
 		if (KillAmbientLight) eye->setKillAmbient(true);   // a modulator of the camera's light (a time-of-day curve cannot override it)
-		{ ZoneScopedN("Camera.UpdateRenderers eye.render"); eye->render(); }
+		{ ZoneScopedN("Camera.UpdateRenderers eye.render"); mc2_hitch2::Scope hitchEye("mission.eyeRender"); eye->render(); }
 
 		//-----------------------------------------------------
 		// FOG time.  Set Render state to FOG on!
@@ -839,6 +840,7 @@ long Mission::render (void)
 		if (missionInterface && !editorMode)
 		{
 			ZoneScopedN("Camera.UpdateRenderers missionInterface.render");
+			mc2_hitch2::Scope hitchGui("mission.interface");
 			missionInterface->render();
 		}
 

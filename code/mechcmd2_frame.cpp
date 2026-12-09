@@ -9,6 +9,7 @@
 #include "game_editor.h"
 #include "render_resource_owners.h"
 #include "prewarm.h"
+#include "../GameOS/gameos/hitch_stats.h"
 #include "Gates/gate.h"
 #include "mc2fmt.h"
 #include "screen_settle_capture.h"
@@ -71,6 +72,7 @@ void __stdcall UpdateRenderers()
 		if (mission && (!optionsScreenWrapper || optionsScreenWrapper->isDone() ) )
 		{
 			ZoneScopedN("UpdateRenderers missionRender");
+			mc2_hitch2::Scope hitchMission("draw.missionRender");
 			mission->render();
 			game_editor::draw();
 		}
