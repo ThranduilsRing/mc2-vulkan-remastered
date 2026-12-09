@@ -414,8 +414,9 @@ std::expected<void, long> LogisticsData::load( FitIniFile& file )
 	if ( mc2::inventory_restore::needsNotice( restoreReport ) )
 	{
 		loadNotice = mc2::inventory_restore::noticeText( restoreReport );
-		MC2_LOG(Core, restoreReport.loaded == 0 ? mc2::log::Level::Error : mc2::log::Level::Warn,
-			"logistics: save restored with changes: entries={} loaded={} stock_fallback={} dropped={}",
+		if ( restoreReport.loaded == 0 )
+			MC2_LOG(Core, Error, "logistics: save has {} inventory entries but none could be restored", inventoryCount);
+		MC2_LOG(Core, Warn, "logistics: save restored with changes: entries={} loaded={} stock_fallback={} dropped={}",
 			inventoryCount, restoreReport.loaded, std::ssize( restoreReport.replaced ), std::ssize( restoreReport.dropped ));
 	}
 
