@@ -1,6 +1,7 @@
 // GVAppearance: shadow and body rendering (reads the vehicle-lit-path gate).
 // Declared in the class headers; shared names in gvactor_internal.h.
 #include <atomic>
+#include "sim_overlap.h"
 #include <array>
 #include "gvactor_internal.h"
 #include "Gates/gate.h"
@@ -28,6 +29,7 @@ static const bool s_vehicleLitPath = mc2::gate::get<"MC2_VEHICLE_LIT_PATH">();
 
 long GVAppearance::render (long depthFixup)
 {
+	mc2::overlap::assertSimQuiescent("draw:GVAppearance::render");   // [SIM-OFFPATH-2 audit] live read inside draw_screen
 	if (!eye) return 0;
 	TG_MultiShape* drawShape = renderShape ? renderShape.get() : gvShape;
 	const auto visibility = buildVisState();

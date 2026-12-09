@@ -7,6 +7,7 @@
 #include "objmgr_internal.h"
 #include "sim_world_trace.h"
 #include "sim_overlap.h"
+#include "sim_tick_cost.h"
 #include "mc2fmt.h"
 #include <utility>
 #include "diagnostic_trace.h"
@@ -729,6 +730,7 @@ void GameObjectManager::updateMoverWalk(MoverPtr (&removeList)[MAX_MOVERS], long
 		ZoneScopedN("GameLogic.Units.Mechs");
 		// Moving mechs capture their simulation pose during the walk; the batch evaluates them across the Sim job domain and
 		// publishes in walk order before anything after the walk reads a pose (see Mech3DAppearance::flushSimPoseBatch).
+		mc2::diagnostic::SimPhaseSpan _ph(mc2::diagnostic::SimPhase::MechWalk);
 		Mech3DAppearance::beginSimPoseBatch();
 		for (long i = 0; i < numMechs; i++)
 		{
@@ -745,12 +747,13 @@ void GameObjectManager::updateMoverWalk(MoverPtr (&removeList)[MAX_MOVERS], long
 					removeList[numRemoved++] = mover;
 			}
 		}
-		Mech3DAppearance::flushSimPoseBatch();
+		{ mc2::diagnostic::SimPhaseSpan _phf(mc2::diagnostic::SimPhase::MechPoseFlush); Mech3DAppearance::flushSimPoseBatch(); }
 	}
 
 	if (vehicles)
 	{
 		ZoneScopedN("GameLogic.Units.Vehicles");
+		mc2::diagnostic::SimPhaseSpan _ph(mc2::diagnostic::SimPhase::VehicleWalk);
 		for (long i = 0; i < maxVehicles; i++)
 		{
 			MoverPtr mover = vehicles[i];
@@ -947,6 +950,7 @@ void GameObjectManager::update (bool terrain, bool movers, bool other)
 
 		ZoneScopedN("GameLogic.Units.TerrainObjects");
 		gomcost::Span _gomStaticTouch(gomcost::Phase::kStaticTouch); // [GOM_UPDATE_COST v1]
+		mc2::diagnostic::SimPhaseSpan _ph(mc2::diagnostic::SimPhase::TerrainObjs);
 		updateTerrainObjects(frameJobsPrePassCount);
 	}
 	
@@ -961,11 +965,12 @@ void GameObjectManager::update (bool terrain, bool movers, bool other)
 			mission->removeMover(removeList[i]);
 		} // [GOM_UPDATE_COST v1] end mover_update span
 
-		updateBrainCommit();
+		{ mc2::diagnostic::SimPhaseSpan _ph(mc2::diagnostic::SimPhase::BrainCommit); updateBrainCommit(); }
 	}
 
 	if (other) {
 		gomcost::Span _gomOtherFx(gomcost::Phase::kOtherFx); // [GOM_UPDATE_COST v1] turrets/weapons/carnage/lights/artillery
+		mc2::diagnostic::SimPhaseSpan _ph(mc2::diagnostic::SimPhase::OtherFx);
 		updateOtherFx();
 	}
 

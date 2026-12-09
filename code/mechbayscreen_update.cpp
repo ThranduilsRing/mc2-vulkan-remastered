@@ -99,6 +99,13 @@ void MechBayScreen::updateDifficulty()
 
 void MechBayScreen::update()
 {
+	if ( noticeOpen )
+	{
+		LogisticsOneButtonDialog::instance()->update();
+		if ( LogisticsOneButtonDialog::instance()->isDone() )
+			noticeOpen = false;
+		return;
+	}
 	if ( styleReloadPending )
 		reloadStyle();
 	if ( !rulesOpen && !pDragMech && userInput->isLeftClick() &&

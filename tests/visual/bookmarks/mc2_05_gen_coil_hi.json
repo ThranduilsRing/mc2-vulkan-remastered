@@ -1,0 +1,8 @@
+{
+  "schema_v": 1,
+  "mission": "mc2_05",
+  "_note": "generator-coil-1: night close-up of the stock power generator Coil, high angle",
+  "bookmarks": [
+    {"name": "gen_coil_hi", "pos": [-832, 4928, 201], "rot": -145.25, "proj": 45.0, "alt": 380.0, "covers": ["generator", "coil"]}
+  ]
+}

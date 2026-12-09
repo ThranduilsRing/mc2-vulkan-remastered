@@ -9,6 +9,7 @@ cmake_policy(SET CMP0079 NEW)
 include(cmake/Mc2Vcpkg.cmake)
 project(mc2 VERSION 0.1.3)
 include(cmake/Mc2WinResources.cmake)  # enable_language(RC) on Windows + mc2_add_win32_resources()
+include(cmake/Mc2PdbSlim.cmake)       # mc2_slim_pdb(): fresh PDB per link + stripped PDB for installs and releases
 
 # Shared compile cache: scripts/configure_ninja.py turns it ON by default (opt out: --no-compile-cache); the option itself defaults OFF.
 # sccache cannot cache a compile that writes the shared compiler PDB (/Zi + /Fd), so the cached tree swaps /Zi for /Z7 (debug info
@@ -741,6 +742,7 @@ add_dependencies(mc2_build_identity build_fingerprint)
 add_executable(mc2 WIN32 ${SOURCES} ${MAIN_SRC}
     "${CMAKE_SOURCE_DIR}/Platform/$<IF:$<PLATFORM_ID:Windows>,win32,posix>/VideoDelayLoad.cpp")
 mc2_add_win32_resources(mc2 "MechCommander 2 Vulkan Remaster" "mc2.exe")
+mc2_slim_pdb(mc2 mc2)
 
 # mc2_sim: the sim translation units (the scripts/sim_include_scope.json set minus mclib/cmponent.cpp, which stays in mclib) as their own
 # static library, so the sim kernel has a link-level boundary. Same definitions and include directories as mc2 (they are directory-wide);

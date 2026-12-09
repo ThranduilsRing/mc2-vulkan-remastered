@@ -15,6 +15,7 @@
 #include "../mclib/lighting_tod_json.h"
 #include "mission_catalog.h"
 #include "vfs.h"
+#include "pak_zip.h"
 #include "../editor/document/CommandHistory.h"
 #include "../editor/document/FileResolver.h"
 #include "../editor/document/ObjectCatalog.h"
@@ -73,6 +74,34 @@ mc2::missions::Mission saveMission;
 char saveAsName[80]{};
 
 bool hasEdits() { return document && (document->modified() || todEdited || !sunEdits.empty()); }
+// A release install keeps its stock data (the object catalog, text tables) only inside the mounted paks/*.mc2pak archives.
+// The portable resolver indexes loose files and FST archives, so without this it finds no catalog and no nav-marker object ids.
+// Mods stay with the resolver's own mod layers.
+std::shared_ptr<const ExternalFiles> packFiles() {
+    auto files = std::make_shared<ExternalFiles>();
+    files->read = [](std::string_view key) -> std::optional<std::vector<std::byte>> {
+        for (const auto& candidate : mc2::vfs::candidates(key)) {
+            if (candidate.provider == mc2::vfs::Provider::Mod) return std::nullopt;
+            if (!candidate.pak) continue;
+            const auto* member = candidate.pak->find(candidate.member());
+            if (!member) continue;
+            auto bytes = candidate.pak->read(*member);
+            if (!bytes) continue;
+            const auto* first = reinterpret_cast<const std::byte*>(bytes->data());
+            return std::vector<std::byte>(first, first + bytes->size());
+        }
+        return std::nullopt;
+    };
+    files->keys = [](std::string_view prefix) {
+        std::vector<std::string> result;
+        const auto slash = prefix.rfind('/');
+        const auto directory = prefix.substr(0, slash == prefix.npos ? 0 : slash + 1);
+        for (const auto& entry : mc2::vfs::enumerate(directory, {}, true))
+            if (entry.pak && entry.provider != mc2::vfs::Provider::Mod && entry.key.starts_with(prefix)) result.push_back(entry.key);
+        return result;
+    };
+    return files;
+}
 std::string missionKey(std::string_view name, std::string_view ext) {
     return mc2::vfs::key(std::string(missionPath) + std::string(name) + std::string(ext));
 }
@@ -895,7 +924,8 @@ void load() {
     placementArmed = false;
     placementEntry = nullptr;
     placementCatalog.reset(); placementPolicy.reset();
-    auto resolver = FileResolver::mount({std::filesystem::current_path(), "mods", mc2::gate::str<"MC2_ACTIVE_MOD">()});
+    auto resolver = FileResolver::mount({.base = std::filesystem::current_path(), .mods = "mods",
+        .activeMod = mc2::gate::str<"MC2_ACTIVE_MOD">(), .external = packFiles()});
     if (resolver) {
         placementCatalog = ObjectCatalog::load(*resolver, {});
         if (auto policy = PlacementPolicy::load(*resolver)) placementPolicy = std::move(*policy);
@@ -920,9 +950,14 @@ void load() {
     if (!loaded) {
         status = loaded.error().reason;
         std::fprintf(stderr, "Editor document failed: %s\n", status.c_str());
+        std::fprintf(stderr, "[EDITOR_LOAD v1] mission=%s ok=0 reason=%s catalog=%zu markers=%zu\n", missionName, status.c_str(),
+            placementCatalog ? placementCatalog->entries().size() : std::size_t{0}, markers.size());
         return;
     }
     document = std::make_unique<MissionDocument>(std::move(*loaded));
+    // The editor's only load verdict in mc2.log; run_smoke --editor and run_editor_capture key on it.
+    std::fprintf(stderr, "[EDITOR_LOAD v1] mission=%s ok=1 objects=%zu catalog=%zu markers=%zu\n", missionName, document->entities().size(),
+        placementCatalog ? placementCatalog->entries().size() : std::size_t{0}, markers.size());
     history = std::make_unique<CommandHistory>(*document);
     bind();
     for (const auto& entity : document->entities())

@@ -143,7 +143,10 @@ std::vector<std::string> FileResolver::keys(std::string_view prefix) const
     std::vector<std::string> result;
     const auto folded = normalize(prefix);
     for (const auto& [key, location] : files_) if (key.starts_with(folded)) result.push_back(key);
+    if (config_.external && config_.external->keys)
+        for (auto& key : config_.external->keys(folded)) if (key.starts_with(folded)) result.push_back(normalize(key));
     std::ranges::sort(result);
+    result.erase(std::unique(result.begin(), result.end()), result.end());
     return result;
 }
 
@@ -258,6 +261,9 @@ std::expected<ResolvedFile, LoadError> FileResolver::read(std::string_view input
     const auto key = normalize(input);
     if (!relative(key)) return failure(key, "invalid_key");
     const auto it = files_.find(key);
+    // A mod or loose file wins; the mounted packs outrank the FST archives exactly as they do in the game's VFS.
+    if (config_.external && config_.external->read && (it == files_.end() || it->second.layer == "fastfile"))
+        if (auto bytes = config_.external->read(key)) return ResolvedFile{std::move(*bytes), key, "vfs", {}};
     if (it == files_.end()) return failure(key, "missing_file");
     const auto& location = it->second;
     auto bytes = location.archive ? readBytes(location.path, location.offset, location.encoded) : readBytes(location.path);

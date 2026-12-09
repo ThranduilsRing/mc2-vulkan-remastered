@@ -105,7 +105,7 @@ ResourceStrings ResourceStrings::load(const FileResolver& resolver, Diagnostic l
     auto names = std::make_shared<Names>();
     std::vector<ResolvedFile> files;
     // Runtime loads base tables before sorted mod text, including shadowed base filenames.
-    auto base = FileResolver::mount({resolver.config().base});
+    auto base = FileResolver::mount({.base = resolver.config().base, .external = resolver.config().external});
     if (!base) {
         if (log) log("[EDITOR_RESOURCE_REJECT v1] file=base reason=" + base.error().reason);
         return {};

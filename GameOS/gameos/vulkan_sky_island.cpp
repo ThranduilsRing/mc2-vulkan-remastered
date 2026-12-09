@@ -4,6 +4,7 @@
 
 
 #include "mission_environment_gpu.h"
+#include "hitch_stats.h"
 #include "visual_tuning_profile.h"
 #include <volk.h>
 #include "load_scope.h"
@@ -271,6 +272,7 @@ extern "C" int mc2_vk_sky_island_prewarm(int w,int h) {
 
 extern "C" int mc2_vk_sky_island_run(int w, int h) {
     ZoneScopedN("VK-sky-island");
+    mc2_hitch2::Scope hitchIsland("island.sky");
     Pending p = g_pending;
     g_pending.valid = false;   // consume: a frame with no sky submit draws no sky
     if (g_sessionDeclined || !p.valid || w <= 0 || h <= 0) return 0;

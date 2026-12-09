@@ -243,3 +243,23 @@ def test_default_wait_times_out_with_holder_details(lease, monkeypatch):
     with pytest.raises(host_lease.HostLeaseBusy, match=r"600 s: .*batch other.*age=.*heartbeat_age=.*other-worktree"):
         host_lease.acquire("waiter", clock=lambda: now, sleep=sleep, scan=lambda: [], log=lambda _: None)
     assert 600 <= now < 600 + host_lease.POLL_S
+
+
+def test_batch_cap_is_15_minutes_and_merge_gates_get_the_named_longer_cap():
+    assert host_lease.batch_cap_s("pipeline-warm") == host_lease.BATCH_MAX_S == 900
+    assert host_lease.batch_cap_s("merge-gate-abc") == host_lease.MERGE_BATCH_MAX_S == 1200
+    assert host_lease.BATCH_IDLE_S <= 120 and host_lease.BATCH_IDLE_S < host_lease.IDLE_RECLAIM_S
+
+
+def test_holder_releases_at_the_wall_clock_cap_even_when_asked_for_an_hour(lease):
+    now = [1000.0]
+    logs = []
+
+    def sleep(s):
+        now[0] += 400.0                                  # simulated wall clock: 400 s per poll
+
+    rc = host_lease.holder_loop("proof-cap", 3600.0, owner_pid=0, log=logs.append, sleep=sleep, clock=lambda: now[0])
+    assert rc == 0
+    assert any("BATCH CAP" in m for m in logs), logs
+    assert now[0] - 1000.0 <= host_lease.BATCH_MAX_S + 400.0   # released within one poll after the 900 s cap, not at 3600
+    assert not any(r for _, r in host_lease._records())

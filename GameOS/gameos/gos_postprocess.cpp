@@ -66,7 +66,20 @@ void gosPostProcess::setSkyNumber(int skyNumber)
 
     float newSunAz = 0.0f;
     bool  newSunValid = false;
-    loadHdri(newPath, &newSunAz, &newSunValid);   // deletes the old texture first
+    // Highest resolution present wins: dev installs carry the 16K masters, releases ship the cooked 8K (or 4K) tiers.
+    // The registry path stays the identity (reload check above); only the file that is read changes.
+    char tierPath[256];
+    for (size_t t = 0; t < RenderCore::kHdriTierCount; ++t) {
+        if (!RenderCore::hdriTierPath(newPath, RenderCore::kHdriTierK[t], tierPath)) {
+            loadHdri(newPath, &newSunAz, &newSunValid);   // single-tier asset (the 4K default); deletes the old texture first
+            break;
+        }
+        loadHdri(tierPath, &newSunAz, &newSunValid);
+        if (hdriCpu_) {
+            MC2_DIAGFE(stderr, "[HDRI_SKY v1] sky=%d tier=%dk path=%s\n", skyNumber, RenderCore::kHdriTierK[t], tierPath);
+            break;
+        }
+    }
 
     if (hdriCpu_) {
         hdriBakedSunAz_   = newSunAz;

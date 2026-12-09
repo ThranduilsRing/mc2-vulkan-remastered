@@ -1,0 +1,9 @@
+{
+  "schema_v": 1,
+  "mission": "mc2_05",
+  "_note": "generator-light-2: night power generator (stock Coil + light), high and low poses from the generator-glow-1 owner bookmark site",
+  "bookmarks": [
+    {"name": "gen_hi", "pos": [-832, 4928, 201], "rot": -145.25, "proj": 45.0, "alt": 700.0, "covers": ["night lights", "generator"]},
+    {"name": "gen_low", "pos": [-832, 4928, 201], "rot": -145.25, "proj": 12.0, "alt": 500.0, "covers": ["night lights", "generator"]}
+  ]
+}
