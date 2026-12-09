@@ -737,7 +737,7 @@ void main() {
                 else if (TS_detailReady >= 2) mv_cliffMaterial(baseN, cliffLod, blocked, N, baseColor);
                 if (TS_detailReady != 0) crNavigable(baseN, cliffDx * MATV_CLIFF_TS, cliffDy * MATV_CLIFF_TS,
                                                    (1.0 - blocked) * max(detailW.x, cliffRockWeight(abs(baseN.z))), N, baseColor);
-                if ((TS_concreteDetail & 4) != 0) crDesert(baseN, max(length(cliffDx), length(cliffDy)) * MATV_CLIFF_TS, gmFootprint, (1.0 - blocked) * (1.0 - pureConcrete), N, baseColor);
+                if ((TS_concreteDetail & 4) != 0) crDesert(baseN, max(length(cliffDx), length(cliffDy)) * MATV_CLIFF_TS, gmFootprint, (1.0 - blocked) * (1.0 - pureConcrete), (TS_concreteDetail & 16) != 0, N, baseColor);
             }
             else if ((TS_concreteDetail & 8) != 0)   // authored-only biome (moon): its crater rock on the steep faces, everything else stays authored
                 crApply(baseN, cliffDx * MATV_CLIFF_TS, cliffDy * MATV_CLIFF_TS, cliffLod, crTerrainCliff(v_worldPos.xy), N, baseColor);

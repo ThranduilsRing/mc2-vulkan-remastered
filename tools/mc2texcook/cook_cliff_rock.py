@@ -38,6 +38,7 @@ SETS = {
                                                 "arm": "textures/marble_cliff_01_arm_2k.jpg", "disp@": "marble_cliff_01_disp_4k.png"}),
     "riverbed": ("dry_riverbed_rock_2k.blend.zip", {"diff": "textures/dry_riverbed_rock_diff_2k.jpg", "nor": "textures/dry_riverbed_rock_nor_gl_2k.exr",
                                                     "rough": "textures/dry_riverbed_rock_rough_2k.exr", "disp": "textures/dry_riverbed_rock_disp_2k.png"}),
+    "cliffside": ("loose:cliff_side", {"diff": "cliff_side_diff.jpg", "nor": "cliff_side_nor.jpg", "rough": "cliff_side_rough.jpg", "disp": "cliff_side_disp.png"}),
     "moon": ("rocks_ground_06_2k.blend.zip", {"diff": "textures/rocks_ground_06_diff_2k.jpg", "nor": "textures/rocks_ground_06_nor_gl_2k.exr",
                                               "rough": "textures/rocks_ground_06_rough_2k.jpg", "disp": "textures/rocks_ground_06_disp_2k.png"}),
     "rocks05": ("rocks_ground_05_4k.blend.zip", {"diff": "textures/rocks_ground_05_diff_4k.jpg", "nor": "textures/rocks_ground_05_nor_gl_4k.exr",
@@ -80,7 +81,7 @@ def noise_wrap(rng, sigma, aspect=1.0):
     return (b - b.min()) / max(float(b.max() - b.min()), 1e-6)
 
 
-def gen_sandstone():
+def gen_sandstone(pit_mode="round"):
     """Tileable layered sandstone: hard bands stand proud, soft bands erode and pit, thin vertical joints, warm banded colour.
     Rows run top-down and the strata are horizontal (the shader maps image up = world up)."""
     rng = np.random.default_rng(11271)
@@ -96,9 +97,13 @@ def gen_sandstone():
     band_h = hard[idx]
     band_h = cv2.GaussianBlur(np.tile(band_h, (3, 1)), (0, 0), sigmaX=0.1, sigmaY=2.5)[SIZE:2 * SIZE]   # sloped lip, not a step
     grain = noise_wrap(rng, 1.2)
-    pits = noise_wrap(rng, 5.0)
+    pits = noise_wrap(rng, 5.0)                               # sigma-5 value noise = ROUND blobs: the owner's "circles" (mc2_24, 12-08)
     joint = cv2.GaussianBlur((np.abs(noise_wrap(rng, 3.0, aspect=30.0) - 0.5) < 0.004).astype(np.float32), (0, 0), 1.2) * 2.0
     joint = np.clip(joint, 0.0, 1.0)
+    if pit_mode == "none":
+        pits = np.full_like(pits, 0.5)                        # bands, grain and joints only
+    elif pit_mode == "ledge":
+        pits = noise_wrap(np.random.default_rng(5), 16.0, aspect=0.06)   # erosion runs ALONG the beds: wide thin ledges, no round blobs
     frac = (v - edges[idx]) / np.maximum(edges[idx + 1] - edges[idx], 1e-4)   # 0 at a band's top, 1 at its foot: weathered slope inside a band
     h = band_h * 0.55 + (1.0 - frac) * 0.22 * band_h + (pits - 0.5) * 0.6 * (1.1 - band_h) + (grain - 0.5) * 0.16 - joint * 0.2
     h = cv2.GaussianBlur(h.astype(np.float32), (0, 0), 0.8)
@@ -111,10 +116,12 @@ def gen_sandstone():
     n3 = np.dstack([-gx * 9.0, gy * 9.0, np.ones_like(h)])               # GL normal: +y = image up
     n3 /= np.linalg.norm(n3, axis=2, keepdims=True)
     rough = np.clip(0.80 + 0.15 * grain - 0.1 * band_h, 0.0, 1.0)
-    return {"diff": diff.astype(np.float32), "disp": h, "nor": (n3 * 0.5 + 0.5).astype(np.float32), "rough": rough.astype(np.float32)}
+    return {"diff": diff.astype(np.float32), "disp": h, "nor": (n3 * 0.5 + 0.5).astype(np.float32), "rough": rough.astype(np.float32),
+            "cavity": {"round": 1.0, "ledge": 0.5, "none": 0.0}[pit_mode]}
 
 
-PROCEDURAL = {"sandstone": gen_sandstone}   # no source files: nothing to license
+OPTION_SETS = ("sandstone_nopit", "sandstone_ledge", "cliffside")   # CLIFF-CIRCLES-1 owner-pick options (MC2_CLIFF_OPT); cooked on request only, not by the deploy default
+PROCEDURAL = {"sandstone": gen_sandstone, "sandstone_nopit": lambda: gen_sandstone("none"), "sandstone_ledge": lambda: gen_sandstone("ledge")}   # no source files: nothing to license
 
 
 def load_set(src, name):
@@ -122,6 +129,11 @@ def load_set(src, name):
         return PROCEDURAL[name]()
     pack, files = SETS[name]
     m = {}
+    if pack.startswith("loose:"):   # Poly Haven 2k maps downloaded loose into <src>/<asset>/ (cliff_side, CC0)
+        for k, f in files.items():
+            with open(os.path.join(src, pack[6:], f), "rb") as fh:
+                m[k] = decode(fh.read(), f)
+        return m
     with zipfile.ZipFile(os.path.join(src, pack)) as z:
         for k, f in files.items():
             if k.endswith("@"):
@@ -147,7 +159,7 @@ def cook_set(m):
     else:
         rough = gray(m["rough"])
         cav = blur_wrap(h, 12.0) - h                          # cavity: below the local mean height
-        ao = np.clip(1.0 - np.maximum(cav, 0.0) * 2.5, 0.35, 1.0)
+        ao = np.clip(1.0 - np.maximum(cav, 0.0) * 2.5 * m.get("cavity", 1.0), 0.35, 1.0)
     ah = np.dstack([np.clip(ratio * 0.5, 0.0, 1.0), h])
     nra = np.dstack([nx, ny, rough, ao])
     return ah, nra
@@ -167,7 +179,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--src", default="", help="Poly Haven source folder (not needed for the procedural sets)")
     ap.add_argument("--out", required=True)
-    ap.add_argument("--sets", default=",".join(list(SETS) + list(PROCEDURAL)))
+    ap.add_argument("--sets", default=",".join(n for n in list(SETS) + list(PROCEDURAL) if n not in OPTION_SETS))
     ap.add_argument("--select", default="", help="also write this set under the engine's names")
     ap.add_argument("--ktx-exe", default=KTX)
     a = ap.parse_args()

@@ -5,6 +5,7 @@
 #include "vk_gpu_profile.h"   // VK-GPU-ZONES: MC2_VK_GPU_SCOPE
 #include "vk_island_util.h"
 #include "vulkan_context.h"
+#include "hitch_stats.h"
 #include "vk_barrier_batch_vk.h"
 #include "mc2_diag_verbose.h"
 #include <vk_mem_alloc.h>
@@ -126,14 +127,15 @@ NativeCullSubmit nativeCullSubmit(uint32_t i, std::span<const GpuActorRecord> re
     auto* s=state();
     if (!s || i>=3 || !mvp || records.empty() || records.size()>s->capacity) return NativeCullSubmit::Failed;
     auto& ctx=mc2vk::getOrCreateEngineVulkanContext(); auto& slot=s->slots[i];
-    ctx.poll();
+    { mc2_hitch2::Scope hs("cull.poll"); ctx.poll(); }
     if (slot.submitted && !ctx.isComplete(slot.ticket)) return NativeCullSubmit::Busy;
     CullParams params{}; std::memcpy(params.mvp,mvp,sizeof(params.mvp));
     params.counts[0]=static_cast<uint32_t>(records.size()); params.counts[1]=frame; params.options[0]=dilation;
+    { mc2_hitch2::Scope hs("cull.upload");
     if (!slot.records.upload(records.data(),records.size_bytes()) || !slot.params.upload(&params,sizeof(params)) ||
-        vkResetCommandPool(ctx.device(),slot.pool.get(),0)!=VK_SUCCESS) return NativeCullSubmit::Failed;
+        vkResetCommandPool(ctx.device(),slot.pool.get(),0)!=VK_SUCCESS) return NativeCullSubmit::Failed; }
     VkCommandBufferBeginInfo begin{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO}; begin.flags=VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
-    if (vkBeginCommandBuffer(slot.cb,&begin)!=VK_SUCCESS) return NativeCullSubmit::Failed;
+    { mc2_hitch2::Scope hs("cull.begin"); if (vkBeginCommandBuffer(slot.cb,&begin)!=VK_SUCCESS) return NativeCullSubmit::Failed; }
     // Host writes before vkQueueSubmit are visible to the submit: no HOST->COMPUTE barriers for records/params.
     // Only this slot is reused. A device-wide ALL_COMMANDS memory barrier also
     // joins every unrelated image and descriptor history under sync validation.
@@ -165,7 +167,7 @@ NativeCullSubmit nativeCullSubmit(uint32_t i, std::span<const GpuActorRecord> re
     if (vkEndCommandBuffer(slot.cb)!=VK_SUCCESS) return NativeCullSubmit::Failed;
     VkSubmitInfo submit{VK_STRUCTURE_TYPE_SUBMIT_INFO}; submit.commandBufferCount=1; submit.pCommandBuffers=&slot.cb;
     uint64_t ticket=0;
-    if (ctx.submit(submit,VK_NULL_HANDLE,&ticket)!=VK_SUCCESS) return NativeCullSubmit::Failed;
+    { mc2_hitch2::Scope hs("cull.submit"); if (ctx.submit(submit,VK_NULL_HANDLE,&ticket)!=VK_SUCCESS) return NativeCullSubmit::Failed; }
     slot.ticket={ticket,0}; slot.submitted=true; slot.count=params.counts[0]; slot.frame=frame;
     for (uint32_t j=0;j<slot.count;++j) slot.ids[j]=records[j].actorId;
     return NativeCullSubmit::Submitted;

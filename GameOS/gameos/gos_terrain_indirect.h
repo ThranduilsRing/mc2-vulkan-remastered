@@ -264,6 +264,7 @@ void  ResetMineStaticVBO();
 void  ResetMineTextureArray();
 void  MarkMineDirty();
 void  RebuildMineStaticVBOIfDirty();
+void  ExtractMines();   // Main, at the render extract: bake the tick's mine cells so the draw never reads GameMap
 void  BuildMineStaticVBO();
 void  BuildMineTextureArray();
 unsigned int GetMineStaticVBO_GL();

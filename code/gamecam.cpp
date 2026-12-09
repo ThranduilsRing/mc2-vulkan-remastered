@@ -98,6 +98,7 @@ extern "C" void mc2_note_particle_effect_pass();
 #include "render_view.h"
 #include "sim_tick_clock.h"
 #include "camera_start_pick.h"
+#include "../GameOS/gameos/hitch_stats.h"
 
 namespace {
 // Marks the quads drawn inside a scope as exempt from the HUD batch's bottom-band shrink, then restores the previous state.
@@ -449,18 +450,15 @@ void GameCamera::renderTacticalArcOverlay() {
 	// debug renderer's own MC2_DEBUG_RENDERER gate must also be ON for
 	// these prims to actually flush. Read-only; no gameplay coupling.
 	{
-		static const bool s_tacArcOverlay = mc2::gate::get<"MC2_TACTICAL_ARC_OVERLAY">();
-		if (s_tacArcOverlay && ObjectManager) {
-			const long nMovers = ObjectManager->getNumMovers();
-			for (long mi = 0; mi < nMovers; ++mi) {
-				MoverPtr mover = ObjectManager->getMover(mi);
-				if (!mover || !mover->getSelected()) continue;
-				glm::vec3 p = mover->getPosition();
+		// The rows are the selected movers' values at the render extract (render_view SceneDraw), never live movers.
+		{
+			for (const auto& mover : mc2::render_view::sceneDraw().arcs) {
+				glm::vec3 p = mover.position;
 				// Stuff (x=east, y=north, z=elevation) -> debug-renderer
 				// world (x=east, y=up, z=north); matches the
 				// EditorInspector selection crosshair convention.
 				DebugRenderer::Vec3 center{ p.x, p.z, p.y };
-				const float maxR = mover->getMaxFireRange();
+				const float maxR = mover.maxRange;
 				// TACTICAL-OVERLAY-SELECTED-MECH-DATA-1: concentric weapon
 				// range bands from the selected mover's cached fire ranges
 				// (Mover::calcFireRanges()). All public getters, real data,
@@ -468,17 +466,17 @@ void GameCamera::renderTacticalArcOverlay() {
 				// rings read on top.
 				if (maxR > 0.0f)
 					DebugRenderer::drawRingWorld(center, maxR, 64, 0x4080FFFFu); // blue  = max range
-				const float optR = mover->getOptimalFireRange();
+				const float optR = mover.optimalRange;
 				if (optR > 0.0f && optR < maxR)
 					DebugRenderer::drawRingWorld(center, optR, 56, 0x40FFC0FFu); // cyan  = optimal range
-				const float minR = mover->getMinFireRange();
+				const float minR = mover.minRange;
 				if (minR > 0.0f && minR < maxR)
 					DebugRenderer::drawRingWorld(center, minR, 48, 0xFF8040FFu); // amber = min (dead) range
 				// Facing heading tick (best-effort: MC2 rotation deg,
 				// 0=north=+z). Capped length so it reads as a tick, not a
 				// full-range spoke. Verify sign visually; ring is the
 				// rotation-independent primary cue.
-				const float th  = mover->getRotation() * 0.01745329252f; // deg->rad
+				const float th  = mover.rotation * 0.01745329252f; // deg->rad
 				const float len = (maxR > 0.0f) ? fminf(maxR, 40.0f) : 20.0f;
 				DebugRenderer::drawLineWorld(center,
 					DebugRenderer::Vec3{ center.x + sinf(th) * len, center.y, center.z + cosf(th) * len },
@@ -489,7 +487,7 @@ void GameCamera::renderTacticalArcOverlay() {
 				// exactly as Mover::getWeaponsLocked() tests it. Truthful cue
 				// for where weapons can bear; no arc primitive in DebugRenderer
 				// so the two edge spokes stand in for the wedge.
-				const float arcDeg = mover->getFireArc();
+				const float arcDeg = mover.fireArc;
 				if (arcDeg > 0.0f && arcDeg < 180.0f && maxR > 0.0f) {
 					const float arcRad = arcDeg * 0.01745329252f;
 					const float thL = th - arcRad;
@@ -703,7 +701,9 @@ void GameCamera::renderFadeQuad() {
 // are member helpers declared in gamecam.h, run in the original order.
 void GameCamera::render (void)
 {
-	mc2::overlap::assertSimQuiescent("draw:GameCamera::render");   // [SIM-OFFPATH-2 audit] live read inside draw_screen
+	// No live-sim read of its own: the eye and the lighting (nightFactor, rain light, lightening) are written only by the frame part
+	// of the update on Main (Camera::update and Weather::update assert it), the footprints, arc overlay, rain and mines come from the
+	// frame's draw snapshot, and the callees that read objects carry their own markers.
 	//------------------------------------------------------
 	// At present, these actually draw.  Later they will 
 	// add elements to the draw list and sort and draw.
@@ -809,7 +809,7 @@ void GameCamera::render (void)
 		}
 
 		{
-			ZoneScopedN("GameCamera::render terrain");
+			ZoneScopedN("GameCamera::render terrain"); mc2_hitch2::Scope hitchGcT("gc.terrain");
 			GameAdapters::StaticProp::frameBegin();  // Stage 3.C: reset live-instance list
 			land->render();								//render the Terrain
 		}
@@ -826,18 +826,18 @@ void GameCamera::render (void)
 		impact_presentation::frame();				// weapon impact decals (read-only on the sim)
 
 		{
-			ZoneScopedN("GameCamera::render objects");
+			ZoneScopedN("GameCamera::render objects"); mc2_hitch2::Scope hitchGcO("gc.objects");
 			ObjectManager->render(true, true, true);	//render all other objects
 		}
 
 		{
-			ZoneScopedN("GameCamera::render water");
+			ZoneScopedN("GameCamera::render water"); mc2_hitch2::Scope hitchGcW("gc.water");
 			land->renderWater();						//Draw Water Last!
 		}
 
 		if (useShadows && Environment.Renderer != 3)
 		{
-			ZoneScopedN("GameCamera::render shadows");
+			ZoneScopedN("GameCamera::render shadows"); mc2_hitch2::Scope hitchGcS("gc.shadows");
 			ObjectManager->renderShadows(true, true, true);
 		}
 
@@ -862,7 +862,7 @@ void GameCamera::render (void)
 
 		if (!drawOldWay)
 		{
-			ZoneScopedN("GameCamera::render textureManagerRenderLists");
+			ZoneScopedN("GameCamera::render textureManagerRenderLists"); mc2_hitch2::Scope hitchGcL("gc.renderLists");
 			mc2::VkSceneRenderer::renderLists(mc2::renderSubmissions());			//This sends triangles down to the card.  All "rendering" to this point has been setting up tri lists
 			endFrameTexResolve();              // close the per-frame window — clears frameActive,
 			                                   // accumulates resolved-count, emits 600-frame summary
@@ -873,7 +873,7 @@ void GameCamera::render (void)
 			// alpha-blend water on top. No-op when MC2_RENDER_WATER_FASTPATH
 			// is unset; legacy water already drained inside renderLists().
 			if (land) {
-				ZoneScopedN("GameCamera::render waterFastPath");
+				ZoneScopedN("GameCamera::render waterFastPath"); mc2_hitch2::Scope hitchGcF("gc.waterFast");
 				land->renderWaterFastPath();
 				// VFX-CACHE-SYNC-1: the water fast path sets blend/cull/depth via
 				// raw GL that bypasses the gos render-state cache; re-sync so the
@@ -885,7 +885,7 @@ void GameCamera::render (void)
 			// (MC2_VEGETATION_CARDS=1). After renderLists+water, before particles.
 			// Matrix sourced inside flush via gos_GetTerrainMVPMat4() (terrain-chunk space).
 			{
-				ZoneScopedN("GameCamera::render vegetationFlush");
+				ZoneScopedN("GameCamera::render vegetationFlush"); mc2_hitch2::Scope hitchGcV("gc.vegFlush");
 				float lx = 0.0f, ly = 0.0f, lz = 1.0f;
 				gos_GetTerrainLightDir(&lx, &ly, &lz);
 				const float terrainLightDir_4f[4] = { lx, ly, lz, 0.0f };

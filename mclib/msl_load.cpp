@@ -7,6 +7,7 @@
 #include "content_ir.h"
 #include "vfs.h"
 #include "../GameOS/gameos/load_scope.h"
+#include <chrono>
 #include <filesystem>
 
 
@@ -86,6 +87,11 @@ mc2::content::Asset TG_TypeMultiShape::ExtractContentIR()
 
 long TG_TypeMultiShape::BuildContentIR(mc2::content::Asset&& asset, std::string_view sourcePath, float* groundDy)
 {
+    const auto buildT0 = std::chrono::steady_clock::now();
+    struct BuildLap {
+        std::chrono::steady_clock::time_point t0;
+        ~BuildLap() { mc2::content::addLap("build", static_cast<uint64_t>(std::chrono::duration<double, std::nano>(std::chrono::steady_clock::now() - t0).count())); }
+    } buildLap{buildT0};
     const std::string sourceStorage(sourcePath);
     const char* source = sourceStorage.c_str();
     if (!mc2::content::cook(asset, source)) {

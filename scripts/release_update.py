@@ -81,6 +81,12 @@ def index_zips(directory: Path, pattern: str) -> dict[str, Member]:
     return out
 
 
+def index_current(directory: Path) -> dict[str, Member]:
+    """The full cut, member by member. Every zip carries the licence notices, and the campaign zips are the previous release's bytes
+    (the update ships no campaign content), so their copies of the notices are the old ones: the base zips decide."""
+    return {**index_zips(directory, "mc2-campaigns-pt*.zip"), **index_zips(directory, "mc2-base-pt*.zip")}
+
+
 def file_member(name: str, path: Path) -> Member:
     data = path.read_bytes()
     return Member(name, len(data), zlib.crc32(data), path)
@@ -291,7 +297,7 @@ def pack_extras(packed: dict[str, object], scratch: Path) -> Path | None:
 
 def build(args) -> int:
     prior = index_zips(args.prior, "*.zip")
-    current = index_zips(args.current, "*.zip")
+    current = index_current(args.current)
     if not current:
         raise SystemExit(f"[update] no zips in {args.current}")
     camp_prior = {k: (m.size, m.crc) for k, m in index_zips(args.prior, "mc2-campaigns-pt*.zip").items()}
@@ -395,7 +401,7 @@ def verify_update(prior: dict[str, Member], current: dict[str, Member], update: 
 
 def cmd_verify(args) -> int:
     prior = index_zips(args.prior, "*.zip")
-    current = index_zips(args.current, "*.zip")
+    current = index_current(args.current)
     problems = verify_update(prior, current, args.update, head_files(args.repo))
     for problem in problems:
         print(f"[update] FAIL: {problem}", file=sys.stderr)

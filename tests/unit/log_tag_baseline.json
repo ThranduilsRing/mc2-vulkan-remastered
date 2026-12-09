@@ -2597,7 +2597,7 @@
     "sockets",
     "version"
    ],
-   "count": 2
+   "count": 3
   },
   {
    "tag": "CONTENT_COOK_ERROR",
@@ -2764,6 +2764,18 @@
    "ver": -1,
    "stream": "stdout",
    "keys": [],
+   "count": 1
+  },
+  {
+   "tag": "CURSOR_SHAPE",
+   "ver": -1,
+   "stream": "log",
+   "keys": [
+    "t",
+    "state",
+    "frame",
+    "visible"
+   ],
    "count": 1
   },
   {
@@ -3705,6 +3717,32 @@
    "count": 1
   },
   {
+   "tag": "EDITOR_LOAD",
+   "ver": 1,
+   "stream": "stderr",
+   "keys": [
+    "mission",
+    "ok",
+    "objects",
+    "catalog",
+    "markers"
+   ],
+   "count": 1
+  },
+  {
+   "tag": "EDITOR_LOAD",
+   "ver": 1,
+   "stream": "stderr",
+   "keys": [
+    "mission",
+    "ok",
+    "reason",
+    "catalog",
+    "markers"
+   ],
+   "count": 1
+  },
+  {
    "tag": "EDITOR_MISSION_CAMERA",
    "ver": 1,
    "stream": "stderr",
@@ -4252,7 +4290,7 @@
    "ver": -1,
    "stream": "stderr",
    "keys": [],
-   "count": 4
+   "count": 5
   },
   {
    "tag": "FX_FORCE_SPAWN",
@@ -4343,7 +4381,7 @@
    "ver": -1,
    "stream": "log",
    "keys": [],
-   "count": 2
+   "count": 3
   },
   {
    "tag": "GAME_RULES",
@@ -4366,6 +4404,19 @@
     "pilotSkillWeight",
     "salvage",
     "cbillMultiplier"
+   ],
+   "count": 2
+  },
+  {
+   "tag": "GAME_RULES",
+   "ver": -1,
+   "stream": "log",
+   "keys": [
+    "range",
+    "damage",
+    "heatGen",
+    "heatDiss",
+    "bv"
    ],
    "count": 1
   },
@@ -5067,6 +5118,17 @@
     "wh",
     "asset",
     "ready"
+   ],
+   "count": 1
+  },
+  {
+   "tag": "HUD_LOAD_PREPARE",
+   "ver": -1,
+   "stream": "stderr",
+   "keys": [
+    "mirror_sets",
+    "pool_max_sets",
+    "handle"
    ],
    "count": 1
   },
@@ -5854,7 +5916,7 @@
    "ver": -1,
    "stream": "stderr",
    "keys": [],
-   "count": 2
+   "count": 4
   },
   {
    "tag": "LOADOUT_MIGRATE",
@@ -6043,7 +6105,12 @@
     "read_ms",
     "decode_ms",
     "cook_ms",
-    "cook_read_ms"
+    "cook_read_ms",
+    "precook_hits",
+    "precook_stale",
+    "assimp_ms",
+    "convert_ms",
+    "build_ms"
    ],
    "count": 1
   },
@@ -6798,6 +6865,17 @@
    "count": 2
   },
   {
+   "tag": "MENU_BACKDROP",
+   "ver": -1,
+   "stream": "stdout",
+   "keys": [
+    "choice",
+    "loaded",
+    "drift"
+   ],
+   "count": 1
+  },
+  {
    "tag": "MENU_CANARY",
    "ver": -1,
    "stream": "stdout",
@@ -7150,6 +7228,27 @@
    "count": 1
   },
   {
+   "tag": "MOD",
+   "ver": -1,
+   "stream": "log",
+   "keys": [],
+   "count": 3
+  },
+  {
+   "tag": "MOD",
+   "ver": -1,
+   "stream": "stderr",
+   "keys": [],
+   "count": 2
+  },
+  {
+   "tag": "MOD",
+   "ver": -1,
+   "stream": "stdout",
+   "keys": [],
+   "count": 1
+  },
+  {
    "tag": "MODOVERRIDE",
    "ver": -1,
    "stream": "stderr",
@@ -7174,6 +7273,13 @@
     "slot",
     "id"
    ],
+   "count": 1
+  },
+  {
+   "tag": "MODOVERRIDE_TEX",
+   "ver": -1,
+   "stream": "stderr",
+   "keys": [],
    "count": 1
   },
   {
@@ -9084,6 +9190,29 @@
    "count": 1
   },
   {
+   "tag": "PILOTCAM",
+   "ver": 1,
+   "stream": "stdout",
+   "keys": [
+    "radius",
+    "scale",
+    "zoom",
+    "arm"
+   ],
+   "count": 1
+  },
+  {
+   "tag": "PILOTCAM",
+   "ver": 1,
+   "stream": "stdout",
+   "keys": [
+    "sim",
+    "drawn",
+    "app"
+   ],
+   "count": 1
+  },
+  {
    "tag": "PILOTS",
    "ver": -1,
    "stream": "stdout",
@@ -9283,6 +9412,31 @@
     "handle",
     "team",
     "sensor_index"
+   ],
+   "count": 1
+  },
+  {
+   "tag": "PRECOOK",
+   "ver": -1,
+   "stream": "stderr",
+   "keys": [
+    "pack",
+    "status",
+    "entries",
+    "bytes"
+   ],
+   "count": 1
+  },
+  {
+   "tag": "PRECOOK",
+   "ver": -1,
+   "stream": "stderr",
+   "keys": [
+    "pack",
+    "status",
+    "reason",
+    "pack",
+    "build"
    ],
    "count": 1
   },
@@ -11162,6 +11316,15 @@
     "site",
     "count"
    ],
+   "count": 2
+  },
+  {
+   "tag": "SIM_PHASES",
+   "ver": 1,
+   "stream": "buffer",
+   "keys": [
+    "ticks"
+   ],
    "count": 1
   },
   {
@@ -11620,7 +11783,7 @@
    "ver": -1,
    "stream": "stdout",
    "keys": [],
-   "count": 6
+   "count": 8
   },
   {
    "tag": "SPLATTING",
@@ -11762,6 +11925,22 @@
    "count": 1
   },
   {
+   "tag": "STATIC_CASTER_EVENT",
+   "ver": -1,
+   "stream": "stderr",
+   "keys": [
+    "handle",
+    "kind",
+    "object_class",
+    "before",
+    "after",
+    "d",
+    "types",
+    "settled"
+   ],
+   "count": 1
+  },
+  {
    "tag": "STATIC_CASTER_MOVE",
    "ver": -1,
    "stream": "stderr",
@@ -11900,6 +12079,36 @@
     "delta_seen",
     "delta_run",
     "delta_skip"
+   ],
+   "count": 1
+  },
+  {
+   "tag": "STRIP",
+   "ver": -1,
+   "stream": "stderr",
+   "keys": [
+    "drawable",
+    "card",
+    "strip",
+    "blue",
+    "bar",
+    "mech",
+    "pips",
+    "div",
+    "mechIcon",
+    "portR"
+   ],
+   "count": 1
+  },
+  {
+   "tag": "STRIPTEXT",
+   "ver": -1,
+   "stream": "stderr",
+   "keys": [
+    "group",
+    "blue",
+    "ink",
+    "dy"
    ],
    "count": 1
   },
@@ -12177,7 +12386,7 @@
    "ver": 1,
    "stream": "log",
    "keys": [],
-   "count": 7
+   "count": 8
   },
   {
    "tag": "TERRAIN_FIELDS",
@@ -12195,6 +12404,35 @@
    "stream": "stderr",
    "keys": [],
    "count": 2
+  },
+  {
+   "tag": "TERRAIN_LIGHT_DUMP",
+   "ver": 1,
+   "stream": "stderr",
+   "keys": [
+    "n",
+    "light",
+    "shadows",
+    "shadowReady",
+    "detail",
+    "detailReady",
+    "concrete",
+    "lowCost",
+    "colormapReady",
+    "groundAo",
+    "lodFade",
+    "dayGate",
+    "flat",
+    "tintRock",
+    "tintGrass",
+    "tintStrength",
+    "veg",
+    "mottle",
+    "authored",
+    "dir",
+    "pool"
+   ],
+   "count": 1
   },
   {
    "tag": "TERRAIN_OVERLAY",
@@ -12577,6 +12815,24 @@
    "count": 1
   },
   {
+   "tag": "TREE_BOUNDS",
+   "ver": 1,
+   "stream": "stderr",
+   "keys": [
+    "stage",
+    "h",
+    "xy",
+    "override",
+    "chain",
+    "sim",
+    "stockExt",
+    "renderExt",
+    "renderObb",
+    "old"
+   ],
+   "count": 1
+  },
+  {
    "tag": "TREE_IMPORT",
    "ver": -1,
    "stream": "stderr",
@@ -12627,6 +12883,22 @@
    "count": 1
   },
   {
+   "tag": "TREE_LOS",
+   "ver": 1,
+   "stream": "stderr",
+   "keys": [
+    "stage",
+    "trees",
+    "probed",
+    "movers",
+    "rays",
+    "sim_hash",
+    "old_hash",
+    "old_differs"
+   ],
+   "count": 1
+  },
+  {
    "tag": "TREE_MAKER",
    "ver": -1,
    "stream": "stderr",
@@ -12634,6 +12906,18 @@
     "stock_height",
     "remastered_height",
     "remastered_base"
+   ],
+   "count": 1
+  },
+  {
+   "tag": "TREE_MARK",
+   "ver": 1,
+   "stream": "stderr",
+   "keys": [
+    "stage",
+    "trees",
+    "forest_cells",
+    "cells_hash"
    ],
    "count": 1
   },
@@ -15363,6 +15647,16 @@
    "count": 1
   },
   {
+   "tag": "WASD",
+   "ver": 1,
+   "stream": "stdout",
+   "keys": [
+    "key",
+    "eye"
+   ],
+   "count": 1
+  },
+  {
    "tag": "WATCHDOG",
    "ver": -1,
    "stream": "buffer",
@@ -15823,6 +16117,7 @@
   "ASSET_PARITY",
   "ASSET_SCALE",
   "AUDIO_START",
+  "BENCH_DEVICE",
   "BRAIN_FREEZE_TRACE",
   "BRAIN_POLICY",
   "BUILD_FINGERPRINT",
@@ -15849,6 +16144,7 @@
   "EDITOR_DOCUMENT",
   "EDITOR_FILE",
   "EDITOR_FILE_LOOP",
+  "EDITOR_LOAD",
   "EDITOR_MODEL",
   "EDITOR_PANEL",
   "EDITOR_PANEL_OPERATION",
@@ -15921,6 +16217,7 @@
   "TOOLVK",
   "UI_SCRIPT",
   "VEG_GPU",
+  "VEG_REG",
   "VEG_SUMMARY",
   "VERIFY",
   "VFS",
@@ -15933,6 +16230,7 @@
   "VK_DEVICE",
   "VK_ENGINE_CONTEXT",
   "VK_GPU_PASSES",
+  "VK_GPU_TRIS",
   "VK_LOAD_RESOURCE",
   "VK_PIPECACHE",
   "VK_PROFILE",

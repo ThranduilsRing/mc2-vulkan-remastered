@@ -9,6 +9,8 @@ LogisticsComponent.cpp			: Implementation of the LogisticsComponent component.
 #include"logistics_csv.h"
 #include<gameos.hpp>
 #include"cmponent.h"
+#include"component_rules.h"
+#include<algorithm>
 
 #include"../resource.h"
 #include"utilities.h"
@@ -177,11 +179,23 @@ std::expected<int, int> LogisticsComponent::init( char* dataLine )
 	extractString( pLine, pBuffer, 1024 );
 	bLegs = S_stricmp( pBuffer, "Yes" ) ? false : true;
 	
-	// ignore the next 4 columns
+	// Columns 18-21: only the streak marker (19) and the weapon flag bits (20) matter, to the missile volley.
+	char streakMark[16] = "";
+	int weaponFlags = 0;
 	for ( i = 0; i < 4; ++i )
+	{
 		extractString( pLine, pBuffer, 1024 );
+		if ( i == 1 ) { strncpy( streakMark, pBuffer, sizeof( streakMark ) - 1 ); streakMark[sizeof( streakMark ) - 1] = '\0'; }
+		if ( i == 2 ) weaponFlags = atoi( pBuffer );
+	}
 
 	Ammo = extractInt( pLine );
+	if ( Type == COMPONENT_FORM_WEAPON_MISSILE )
+	{
+		const int rack = mc2::components::rackSize( authoredName );
+		const bool streak = !S_stricmp( streakMark, "ST" ) || ( weaponFlags & WEAPON_FLAG_STREAK );
+		missilesOnHit = static_cast<float>( streak ? rack : std::clamp( static_cast<int>( rack / 2.0 + 0.5 ), 1, rack ) );
+	}
 
 	// now read in icon info
 	extractString( pLine, pBuffer, 1024 );

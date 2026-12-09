@@ -172,7 +172,7 @@ inline void noteBake(std::string_view state, int dirtyBatch, int objRecord, std:
 // A coarse named scope for the per-frame "worst scopes" list (one steady_clock pair, ~40 ns; keep it at region level, never per element).
 struct ScopeTable {
     struct Slot { std::string_view name; double ms; };
-    static constexpr int kMax = 24;
+    static constexpr int kMax = 160;
     Slot slots[kMax];
     int n = 0;
     void add(std::string_view name, double ms) {
@@ -185,8 +185,14 @@ inline ScopeTable& scopes() { static ScopeTable t; return t; }   // render threa
 struct Scope {
     std::string_view name;
     std::chrono::steady_clock::time_point t0 = std::chrono::steady_clock::now();
+    bool ended = false;
     explicit Scope(std::string_view n) : name(n) {}
-    ~Scope() { scopes().add(name, std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count()); }
+    void end() {   // closes the scope early so a long function can be split into consecutive named spans
+        if (ended) return;
+        ended = true;
+        scopes().add(name, std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count());
+    }
+    ~Scope() { end(); }
 };
 
 }  // namespace mc2_hitch2

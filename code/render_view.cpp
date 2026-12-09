@@ -7,6 +7,9 @@
 #include "mission.h"
 #include "impact_presentation.h"
 #include "weather.h"
+#include "footprints.h"
+#include "../GameOS/gameos/gos_terrain_indirect.h"
+#include "Gates/gate.h"
 #include "../mclib/camera.h"
 #include "../mclib/timing.h"
 #include "../GameOS/gameos/beam_lights.h"
@@ -33,6 +36,24 @@ void extractRenderFrame(float tickAlpha)
 	clk.alpha = tickAlpha;
 	}
 	{ ZoneScopedN("ExtractRenderList.Weather"); if (weather) weather->extractRenderDraw(mc2::render_view::stagingWeather()); else mc2::render_view::stagingWeather().clear(); }
+	{
+		// The scene draw reads the footprint ring (grown by the mech update) and, with the overlay on, the selected movers.
+		ZoneScopedN("ExtractRenderList.Scene");
+		auto& scene = mc2::render_view::stagingScene();
+		scene.clear();
+		Footprints::extractRenderDraw(scene);
+		if (gos_terrain_indirect::IsFrameMineArmed()) gos_terrain_indirect::ExtractMines();
+		static const bool s_tacArcOverlay = mc2::gate::get<"MC2_TACTICAL_ARC_OVERLAY">();
+		if (s_tacArcOverlay && ObjectManager) {
+			const long nMovers = ObjectManager->getNumMovers();
+			for (long mi = 0; mi < nMovers; ++mi) {
+				MoverPtr mover = ObjectManager->getMover(mi);
+				if (!mover || !mover->getSelected()) continue;
+				scene.arcs.push_back({mover->getPosition(), mover->getMaxFireRange(), mover->getOptimalFireRange(),
+					mover->getMinFireRange(), mover->getRotation(), mover->getFireArc()});
+			}
+		}
+	}
 	auto& lists = mc2::render_view::stagingList();
 	lists.clear();
 	if (eye && eye->active && turn > 1) {

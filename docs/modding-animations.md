@@ -1,145 +1,190 @@
-<!-- doc-status: current | reviewed:2026-10-11 -->
-# Modding Mech Animations (Drop-In)
+<!-- doc-status: current | reviewed:2026-12-08 -->
+# Replace a mech animation
 
-How to **replace a mech's animation clips** (walk, run, idle, hit reactions, …) without
-recompiling the engine. This works **today** through the mod-overlay file system — no engine
-change required. Companion to [gosfx-modder-dropin-path.md](gosfx-modder-dropin-path.md) (which
-covers swapping weapon/explosion **FX**).
+A mod can replace any animation clip of a mech, such as its walk, run, idle or hit reactions, without rebuilding the engine. You either drop a clip in under the stock file name, or point one gesture of one mech at your own clip with an `anims.json` entry. New clips can come from Blender through glTF and `tools/mech_import/gltf_to_agl.py`.
 
-> Status: animation **drop-in / replacement** works now. Authoring new clips from Blender/GLTF
-> does **not** yet (no `.ase`/`.agl` exporter exists — see [Gaps](#gaps)). For now you replace
-> with `.ase`/`.agl` files you already have (e.g. from another mech, or hand-edited).
+TODO(screenshot): a stock Mad Cat walking next to the same mech with a replaced `Walk` clip, low camera angle, both mid-stride.
 
----
+## Requirements
 
-## How MC2 animations work (the 30-second model)
+| Need | Version and notes |
+|---|---|
+| The game | Release 0.1.3 or newer, with the `modkit` folder |
+| Python | 3.14 or newer, standard library only, for `gltf_to_agl.py` |
+| Blender | 5.1, only if you author a new clip; export it as glTF binary (`.glb`) |
+| Where commands run | The `modkit` folder; the game's mods are in `..\mods\` |
 
-- MC2 mechs are **TGL** meshes (`mclib/msl.*`, `mclib/tgl.*`), animated by class `TG_AnimateShape`.
-- An animation is **per-node TRS keyframes** — for each mesh node, a list of
-  `quaternion[frame]` (rotation) + `point3D[frame]` (position), plus a frame rate. It is **not**
-  a skinned skeleton and **not** per-vertex morph. (`_TG_Animation`, `mclib/msl.cpp:2458-2516`.)
-- Source format is 3DS-MAX **`.ase`** (ASCII Scene Export). The engine **cooks** it to a binary
-  **`.agl`** on first load and reuses that.
+## Concepts
 
-## The cook (why editing an `.ase` "just works")
+- **Per-node clip.** A mech animation is a list of keyframes per mesh node: one rotation per frame, and a position per frame on the root. It is not a skinned skeleton and not a vertex morph. The clip binds to nodes by name (`_TG_Animation`, `mclib/msl.cpp`).
+- **`.ase` and `.agl`.** `.ase` is the 3ds Max ASCII export the original clips came from. `.agl` is the binary form, version `0xBADDECAF`. `gltf_to_agl.py` writes `.agl`.
+- **Gesture.** Each mech has 25 gestures. Each one loads the clip `<base><suffix>`, where the suffix comes from `MechAnimationNames` in `mclib/mech3d.h`. A missing clip is not an error: the mech holds still for that gesture and moves on.
+- **Gesture block.** The mech's `.ini` has a `[Gestures<N>]` block per gesture with speeds, a start frame and the foot-down frames. The blocks are indexed by frame, so a replacement clip must keep the stock frame count.
+- **Mod overlay.** Files under `mods/<id>/data/` replace the game's files of the same path when the mod is mounted. See [modding-guide.md](modding-guide.md).
 
-`TG_AnimateShape::LoadTGMultiShapeAnimationFromASE` (`mclib/msl_anim.cpp:171`):
+## Walkthrough
 
-1. If a matching `.agl` exists **and** its version == `CURRENT_ANIM_VERSION` (`0xBADDECAF`),
-   load the binary `.agl` directly (fast path).
-2. Otherwise parse the `.ase` and **write a fresh `.agl`** next to it.
+### 1. Find the clip name
 
-The check is **mtime + version gated**, so if you edit/replace the `.ase`, the stale `.agl` is
-re-cooked automatically. (If you ship a pre-cooked `.agl`, it's used as-is — fastest, but must be
-the current version.)
-
-## Naming convention = the implicit manifest
-
-Each mech loads its clips by **filename convention** (`mclib/mech3d.cpp:550-578`):
-
-```
-<tglPath>/<mechName><GestureSuffix>.ase     (or .agl)
-```
-
-`<mechName>` is the mech's TGL base name (e.g. `madcat`). `<GestureSuffix>` comes from
-`MechAnimationNames[]` (`mclib/mech3d.cpp:265-294`). A missing file is **not an error** — the mech
-just freezes on that gesture and moves on.
+The clip name is the mech's base name plus the gesture suffix:
 
 | Gesture | Suffix | Example file |
 |---|---|---|
-| Stand (idle pose) | *(empty)* | `madcat.ase` |
-| Park / power-down | `StandToPark` | `madcatStandToPark.ase` |
-| Park → stand | `ParkToStand` | `madcatParkToStand.ase` |
-| Stand → walk | `STtoWK` | `madcatSTtoWK.ase` |
-| **Walk** | `Walk` | `madcatWalk.ase` |
-| Walk → run | `WKtoRN` | `madcatWKtoRN.ase` |
-| **Run** | `Run` | `madcatRun.ase` |
-| Run → walk | `RNToWK` | `madcatRNToWK.ase` |
-| Stand → reverse | `WKtoST` | `madcatWKtoST.ase` |
+| Stand | *(empty)* | `madcat.ase` |
+| Stand to park | `StandToPark` | `madcatStandToPark.ase` |
+| Park to stand | `ParkToStand` | `madcatParkToStand.ase` |
+| Stand to walk | `STtoWK` | `madcatSTtoWK.ase` |
+| Walk; reverse plays it backwards | `Walk` | `madcatWalk.ase` |
+| Walk to run | `WKtoRN` | `madcatWKtoRN.ase` |
+| Run | `Run` | `madcatRun.ase` |
+| Run to walk | `RNToWK` | `madcatRNToWK.ase` |
+| Stand to reverse | `WKtoST` | `madcatWKtoST.ase` |
 | Limp left / right | `LimpLeft` / `LimpRight` | `madcatLimpLeft.ase` |
-| **Idle** (fidget) | `Idle` | `madcatIdle.ase` |
+| Idle fidget | `Idle` | `madcatIdle.ase` |
 | Fall backward / forward | `FallBackward` / `FallForward` | `madcatFallForward.ase` |
-| Hit front/back/left/right | `HitFront`/`HitBack`/`HitLeft`/`HitRight` | `madcatHitFront.ase` |
-| **Jump** | `Jump` | `madcatJump.ase` |
-| Get up (from back / front) | `GetupBack` / `GetupFront` | `madcatGetupBack.ase` |
-| Destroyed (back / forward) | `FallBackwardDam` / `FallForwardDam` | `madcatFallForwardDam.ase` |
+| Hit front / back / left / right | `HitFront` / `HitBack` / `HitLeft` / `HitRight` | `madcatHitFront.ase` |
+| Jump | `Jump` | `madcatJump.ase` |
+| Get up from back / front | `GetupBack` / `GetupFront` | `madcatGetupBack.ase` |
+| Destroyed, backward / forward | `FallBackwardDam` / `FallForwardDam` | `madcatFallForwardDam.ase` |
 
-(Gesture IDs in `mclib/mech3d.h:64-88`. Foot-down frames in the clip drive pathing, so keep the
-contact frames sensible.)
+The base is the mech's `.ini` file name in `data/tgl/`. An imported chassis with `[Import] Source` and `AnimHost = "<mech>"` takes its clips from the host mech's names instead (`mclib/mech3d_type.cpp`); see [howto/add-a-mech.md](howto/add-a-mech.md).
 
----
+### 2. Make the clip
 
-## Replace an animation (step by step)
+Copy a clip from a mech of the same chassis family (the node names must match), or export one from glTF. The exporter's own help, from `tools/mech_import/gltf_to_agl.py`:
 
-1. Make / obtain the replacement clip as `<mechName><Suffix>.ase` (or a current-version `.agl`).
-2. Put it in your mod under the TGL data path:
-   ```
-   mods/<yourMod>/mod.json
-   mods/<yourMod>/data/tgl/madcatWalk.ase        # the new walk clip
-   ```
-   `mod.json` (minimal):
-   ```json
-   { "schema": "mc2-mod/1", "id": "yourMod", "name": "Your Mod", "version": "1.0.0", "dependencies": [] }
-   ```
-3. Launch with your mod active:
-   ```
-   MC2_ACTIVE_MOD=yourMod
-   ```
-   The overlay (`mclib/file.cpp` `TryModOpen`, precedence **base < dependency < active**) resolves
-   `data/tgl/madcatWalk.ase` from your mod first. The engine re-cooks it to `.agl` on load.
-
-That's it — no rebuild. To revert, remove the file or unset `MC2_ACTIVE_MOD`.
-
-### Declarative remap (anims.json) — rename-free swap
-
-If you'd rather not match the stock filename, declare the remap in a manifest and
-point a gesture at any clip name. Put `anims.json` in your mod:
 ```
-mods/<yourMod>/data/anim_overrides/anims.json
-mods/<yourMod>/data/anim_overrides/my_strut.ase     # your clip (cooks to .agl here)
+py -3 tools/mech_import/gltf_to_agl.py walk.glb howto_boxwalkerWalk.agl [--animation Walk] [--fps 30] [--frames 31]
+
+Rules the file must follow (checked, with a message, before anything is written):
+  * the animation targets nodes by name; rotation channels become the per-frame rotation, a translation channel on
+    a node becomes its per-frame position (stock clips only position the root)
+  * interpolation LINEAR or STEP (CUBICSPLINE is refused); scale channels are ignored with a warning
+  * the rest pose of the rig (node rotations in the glb) is identity, as stock rigs are: a clip rotation REPLACES
+    the rest rotation, it is not added to it
+  * --frames must equal the frame count of the stock clip the mech's `Gestures` block in the .ini names, because
+    the gesture table is frame-indexed; the default is the clip length at --fps (30)
 ```
+
+On success it prints `[GLTF_TO_AGL] wrote <out>: <N> node tracks, <F> frames at 30 fps`.
+
+### 3. Put the clip in the mod
+
+**By name.** Name the file after the stock clip and put it under `data/tgl/`. This replaces that gesture for every mech that uses the name:
+
+```
+mods/my-anims/mod.json
+mods/my-anims/data/tgl/madcatWalk.agl
+```
+
+**By `anims.json`.** To change one gesture of one mech, and keep your own file name, add a manifest. The engine reads this one from the active mod only. Every field is required; `type` must be `anim` and `fallback` must be `stock` (`mclib/anim_override_registry.cpp`):
+
 ```json
-{ "overrides": [
-  { "type": "anim", "replaces": "mech:madcat", "gesture": "Walk",
-    "source": "my_strut.ase", "fallback": "stock" }
-] }
+{
+  "overrides": [
+    {
+      "type": "anim",
+      "replaces": "mech:madcat",
+      "gesture": "Walk",
+      "source": "my_strut.ase",
+      "fallback": "stock"
+    }
+  ]
+}
 ```
-- `replaces` = `mech:<mechName>`; `gesture` = a suffix from the table above (case-insensitive).
-- `source` = a relative `.ase`/`.agl` in the manifest dir (no absolute paths / `..`).
-- A matched (mech,gesture) loads your clip; everything else stays stock. Invalid entries are
-  logged `[ANIMOVERRIDE] dropped ...` and ignored (never fatal). Launch with `MC2_ACTIVE_MOD`.
-- This is additive over a base `data/anim_overrides/anims.json`; mod entries win on duplicate key.
 
-### Tips
-- Ship the **`.ase`** (human-diffable, auto-recooks) unless you specifically pre-cooked a
-  current-version `.agl`. A stale-version `.agl` is ignored and re-derived from the `.ase`.
-- You can copy another mech's clip — animations are keyed by node, so retargeting only works if
-  the node names line up (same chassis family). Mismatched nodes are skipped (partial freeze).
+Save it as `mods/my-anims/data/anim_overrides/anims.json`, with `my_strut.ase` beside it. `replaces` is `mech:<base>` and `gesture` is a suffix from the table, both case-insensitive. `source` is a relative `.ase` or `.agl` name, with no drive and no `..`.
 
----
+With an `.agl` source, ship it twice: beside the manifest (`data/anim_overrides/my_strut.agl`), where the engine checks that the clip exists, and as `data/tgl/my_strut.agl`, where the loader reads binary clips. Read in code (`mclib/mech3d_type.cpp`, `mclib/msl_anim.cpp`); not run.
 
-## Swapping FX too (pointer)
+### 4. Make the mod active
 
-Weapon/explosion FX swap through a parallel path — a per-effect JSON sidecar
-(`data/effects/defs/<EffectName>.fxdef.json`, always loaded, no env var) for retuning/replacing an
-**existing** effect's texture/blend/color/scale, no `mc2.fx` rebuild required. See
-[modding-effects.md](modding-effects.md) (field reference, `fxlint`, worked example) for that
-path, or [gosfx-modder-dropin-path.md](gosfx-modder-dropin-path.md) for the whole-blob overlay +
-`tools/mc2fx/` CLI (`dump`/`build`/`clone`/`new`) needed to add a **brand-new** effect name.
-Bind a weapon to a different effect via `compbas.csv` "Special FX ID" → `effects.csv` names, or
-a `<weapon>.fit` `HitEffect=`/`MissEffect=`.
-Note: gosFX particles are **default-disabled in the current beta** (`MC2_DISABLE_GOSFX=1`).
+A minimal `mod.json`:
 
----
+```json
+{ "schema": "mc2-mod/1", "id": "my-anims", "name": "My animations", "version": "1.0.0", "dependencies": [] }
+```
 
-## Gaps (what doesn't work yet)
+A clip swapped by name loads whenever the mod is mounted, as the active mod or as an add-on. An `anims.json` is read from the active mod only: the one named by `ActiveMod` in `options.cfg`, or by `MC2_ACTIVE_MOD=my-anims` set before starting `mc2.exe` (read in code). How mods are mounted is in [howto/package-a-mod.md](howto/package-a-mod.md). To undo the change, remove the file or switch the mod off.
 
-- **No `.ase`/`.agl` exporter.** You can *replace* clips with existing files but can't easily
-  *author* new ones from Blender/Maya/GLTF — there's no tool to bake arbitrary animation into the
-  per-node `.agl` format keyed to TGL node names. This is the biggest authoring gap.
-- **GLTF import ignores animation.** The modern `[Import] Source=<glb>` mesh path
-  (`mclib/mech3d.cpp:367-449` → `assimp_importer.cpp:483`) loads geometry only; it logs but does
-  **not** read `scene->mNumAnimations`. GLB swaps the *mesh*, not the *animation*.
-- ~~No declarative override registry~~ — **shipped**: see
-  [Declarative remap (anims.json)](#declarative-remap-animsjson--rename-free-swap) above. Still
-  loads existing `.ase`/`.agl` files only (no authoring/retarget tool).
+## How it works
+
+For each gesture, `mclib/mech3d_type.cpp` asks the `anims.json` registry for a remap, keyed by the mech's `.ini` name and the suffix. With a remap it loads `<manifest folder>/<source>`; without one it loads `data/tgl/<base><suffix>`. It loads only if an `.ase` or `.agl` of that name exists.
+
+`TG_AnimateShape::LoadTGMultiShapeAnimationFromASE` (`mclib/msl_anim.cpp`) then picks the file:
+
+```cpp
+	FullPathFileName binaryFileName;
+	binaryFileName.init(tglPath,name,".agl");
+
+	if( !forceMakeBinary )
+	{
+		if (fileExists(binaryFileName) && !fileExists(fileName))
+		{
+			File binFile;
+
+			long result = binFile.open(binaryFileName);
+```
+
+- If the `.ase` exists, it is parsed every time, and a binary copy is written to `data/tgl/<name>.agl`.
+- The `.agl` is loaded only when there is no `.ase` and the version is `0xBADDECAF`.
+- The binary is always looked for in `data/tgl/`, which is why an `.agl`-only remap needs the second copy.
+
+The registry reads the game's `data/anim_overrides/anims.json`, then merges `mods/<active mod>/data/anim_overrides/anims.json`; a mod entry wins over a base entry with the same mech and gesture. It prints to stderr:
+
+| Line | Meaning |
+|---|---|
+| `[ANIMOVERRIDE] base registry: N override(s)` | the game's own manifest had entries |
+| `[ANIMOVERRIDE] mod '<id>': N override(s) merged (total N)` | your manifest was read |
+| `[ANIMOVERRIDE] dropped '<mech>/<gesture>': <why>` | an entry was skipped, for example `type!=anim`, `fallback!=stock`, `unsafe/non-.ase/.agl source path` or `duplicate key (first entry wins)` |
+| `[ANIMOVERRIDE] parse error in <file>: ...` | the manifest is not valid JSON |
+
+A bad entry is skipped and the rest still load; nothing here stops a mission from starting.
+
+## Check it worked
+
+1. From the game folder, with your mod active, start the game with logging on:
+
+   ```
+   set MC2_LOG=1
+   mc2.exe >stderr.log 2>&1
+   ```
+
+2. With `anims.json`, look in `stderr.log` for `[ANIMOVERRIDE] mod 'my-anims': 1 override(s) merged (total 1)` and no `dropped` line.
+3. Start a mission with the mech, make it perform the gesture, and watch it from a low camera angle. A swap by name prints no log line, so the motion itself is the check.
+
+## Best practices
+
+**Do**
+- Keep the stock frame count, and keep the foot-down frames where the `[Gestures<N>]` block expects them. Footprints are placed on those frames (`mclib/mech3d_geometry.cpp`).
+- Check node names against the target mech before you export. `tools/mech_import/tgl_nodes.py` lists them.
+- Prefer `anims.json` when you change one mech, so other mechs that share a name or an `AnimHost` keep their clips.
+
+**Don't**
+- Don't ship an `.agl` where the game or another mod has an `.ase` of the same name: the `.ase` wins.
+- Don't use an absolute path or `..` in `source`; the entry is dropped.
+- Don't expect a scale channel to do anything; scale is ignored.
+
+**Debugging**
+- The mech freezes on one gesture: the clip was not found, or its nodes do not match. Check the file name, the folder, and for `.agl` both copies.
+- The `anims.json` line is missing: the mod is not the active one, or `MC2_LOG` is not set.
+- Footprints land in the wrong place or the gesture chain stutters: the frame count or the foot-down frames do not match the gesture block.
+
+## Limits
+
+- A rigid imported chassis (`[Import] Source=<glb>`) takes its geometry from the glb, not its animations. Its clips come from `.ase`/`.agl` files, so convert them with `gltf_to_agl.py`. The skinned import path in `mclib/assimp_importer.cpp` plays the clips stored in its own glb; this page does not cover it.
+- A new skeleton needs its own `[Gestures<N>]` blocks in the `.ini`, written by hand.
+- `anims.json` remaps whole clips per gesture. It cannot blend clips, retarget a clip to different node names, or add gestures.
+
+## Verification
+
+- Offline at release 0.1.3 code: `scripts/tests/test_mod_chassis.py` passes (13 tests), which covers `gltf_to_agl.py` through the add-a-mech chassis builder. The exporter help is quoted from the script.
+- Read in code only: the load order, the `.ase`/`.agl` rule, the `data/tgl/` binary lookup, the manifest fields and the log lines.
+- Not run for this page: a clip swap in game, by name or by `anims.json`.
+
+## Related
+
+- [howto/add-a-mech.md](howto/add-a-mech.md): build a chassis on a borrowed skeleton, with its own walk clip.
+- [modding-guide.md](modding-guide.md): the mod folder, `mod.json` and the overlay.
+- [modding-effects.md](modding-effects.md): weapon and explosion effects, which are separate from the animations.
+- [gosfx-modder-dropin-path.md](gosfx-modder-dropin-path.md): which effect a weapon plays.

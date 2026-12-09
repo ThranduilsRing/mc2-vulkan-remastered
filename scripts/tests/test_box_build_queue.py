@@ -130,8 +130,8 @@ def test_cores_env_must_match_the_hardware(tmp_path):
     assert any("GPU 3" in p for p in probs) and any("GATE_GPU=3" in p for p in probs)
     assert not any("GPU 9" in p for p in probs)          # a comment is not config
     probs = []
-    bhr.cores_check(probs, [0], nproc=36, path=str(ROOT / "tools/box/cores.env"))
-    assert probs == []                                    # the tracked map fits this box (36 cores, GPU 0)
+    bhr.cores_check(probs, [0, 1, 2, 3], nproc=64, path=str(ROOT / "tools/box/cores.env"))
+    assert probs == []                                    # the tracked map fits this box (64 threads)
 
 
 def test_filler_gpus_and_device_name_come_from_cores_env(tmp_path, monkeypatch):

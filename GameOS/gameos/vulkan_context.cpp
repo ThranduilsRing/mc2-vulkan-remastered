@@ -1479,6 +1479,34 @@ VkCommandBuffer VulkanContext::acquireRecordCommandBuffer() {
     });
 }
 
+void VulkanContext::warmRecordCommandBuffers() {
+    for (uint32_t s = 0; s < kMaxFramesInFlight; ++s) {
+        VkCommandBuffer cb = recordPools_.acquire(s, [&](uint32_t sl, uint32_t participant) -> VkCommandBuffer {
+            OwnedCommandPool& pool = recordCmdPools_[sl][participant];
+            if (!pool) {
+                VkCommandPoolCreateInfo pci{VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO};
+                pci.flags = VK_COMMAND_POOL_CREATE_TRANSIENT_BIT;
+                pci.queueFamilyIndex = gfxFamily_;
+                if (!create(pool, device_, [&](VkCommandPool* h) { return vkCreateCommandPool(device_, &pci, nullptr, h); })) return VK_NULL_HANDLE;
+            }
+            VkCommandBufferAllocateInfo ai{VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO};
+            ai.commandPool = pool.get();
+            ai.level = VK_COMMAND_BUFFER_LEVEL_PRIMARY;
+            ai.commandBufferCount = 1;
+            VkCommandBuffer fresh = VK_NULL_HANDLE;
+            return vkAllocateCommandBuffers(device_, &ai, &fresh) == VK_SUCCESS ? fresh : VK_NULL_HANDLE;
+        });
+        if (!cb) continue;
+        VkCommandBufferBeginInfo bi{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
+        bi.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
+        if (vkBeginCommandBuffer(cb, &bi) == VK_SUCCESS) vkEndCommandBuffer(cb);
+    }
+    waitIdle("record_cb_warm");
+    // Hand every lane back: the warmed buffers return to the initial state and the slots restart at their first buffer.
+    for (uint32_t s = 0; s < kMaxFramesInFlight; ++s)
+        recordPools_.beginFrame(s, true, [&](uint32_t slot, uint32_t participant) { vkResetCommandPool(device_, recordCmdPools_[slot][participant].get(), 0); });
+}
+
 void VulkanContext::drainDeferred(std::string_view why) {
     if (deferred_.size() == 0) return;
     waitIdle(why);

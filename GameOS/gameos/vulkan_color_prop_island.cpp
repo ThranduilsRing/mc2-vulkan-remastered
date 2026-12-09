@@ -1747,6 +1747,7 @@ extern "C" int mc2_vk_color_prop_island_prewarm(int w,int h) {
     { MC2_LOAD_SCOPE("props.rtScene"); mc2vk::rt::scene::updateProps(s->vbo.deviceAddress()); }
     ::graphics::pump_loading_events();
     { MC2_LOAD_SCOPE("props.hzb"); if (auto* post = getGosPostProcess()) post->prewarmVkHzb(s->mapGeneration); }
+    { MC2_LOAD_SCOPE("props.lightFeed"); Mc2ColorPropLightFeed lf{}; if (mc2_color_prop_island_get_light_feed(&lf) && lf.lights.data) mc2vkSharedLightFeedPrewarm(lf.lights); }
     return 1;
 }
 
@@ -2224,6 +2225,7 @@ static int run_props(int w, int h, ColorPropIsland* supplied = nullptr,
     }
     if (!supplied && !islandSlot()) {
         ZoneScopedN("VKIsl.Props.Init");
+        mc2_hitch2::Scope initScope("props.init");
         auto fresh = std::make_unique<ColorPropIsland>();
         (void)mc2vk::takeLastCreateFailure();
         if (!init_island(fresh.get(), w, h)) {
@@ -2244,9 +2246,10 @@ static int run_props(int w, int h, ColorPropIsland* supplied = nullptr,
     // whose guard is 'disabled || !inited' with directChain unconditional-native.
     if (s->disabled || !s->inited) return 0;  // VK-RUNG8-ITEM5: direct-chain-native only
 
-    if (!prepare_mission_resources(s)) return 0;
+    { mc2_hitch2::Scope missionScope("props.missionRes"); if (!prepare_mission_resources(s)) return 0; }
     if (!target && mc2vk::rt::scene::demanded()) {
         ZoneScopedN("VKIsl.Props.RtPrepare");
+        mc2_hitch2::Scope rtScope("props.rtPrepare");
         mc2vk::rt::scene::updateProps(s->vbo.deviceAddress());
     }
 
@@ -2270,6 +2273,7 @@ static int run_props(int w, int h, ColorPropIsland* supplied = nullptr,
     const uint32_t par = rctx.frameContext().slot;
     {
         ZoneScopedN("VKIsl.Props.FenceWait"); mc2::battlebench::WaitScope gpuWait1(mc2::battlebench::WaitGpuMainNs);
+        mc2_hitch2::Scope fenceScope("props.fenceWait");
         if (!vk_island_util::waitStrike(s->waitStrikes, s->disabled, rctx.wait(s->submitted[par], 5000000000ull, "prop submission slot"), "VK_PROP")) {
             setFallback("submission_slot_timeout"); vlog("LOUD: submission slot wait timed out (5 s); skipping this frame, will retry next frame."); return 0;
         }
@@ -2304,6 +2308,7 @@ static int run_props(int w, int h, ColorPropIsland* supplied = nullptr,
     const clk::time_point tInstanceUpload0 = clk::now();
     {
         ZoneScopedN("VK-props-instance-upload");   // VK-FLIP-FIELD-REPORT-1: instance SSBO staging
+        mc2_hitch2::Scope uploadScope("props.instUpload");
         auto& g = s->gpu[par];
         if (!g.instances || feed.instanceGeneration == 0 || g.instanceGeneration != feed.instanceGeneration) {
             if (!g.instances || instBytes > g.instanceCap) {
@@ -2344,12 +2349,12 @@ static int run_props(int w, int h, ColorPropIsland* supplied = nullptr,
     const double instanceUploadUs = usSince(tInstanceUpload0);
 
     const std::span<const PropInstanceRun> runs(feed.runs, feed.runCount);
-    const uint64_t typeGeneration = [&] { ZoneScopedN("VKIsl.Props.TypeGeneration"); return s->typeSource.updateRuns(runs, [](uint32_t type) {
+    const uint64_t typeGeneration = [&] { ZoneScopedN("VKIsl.Props.TypeGeneration"); mc2_hitch2::Scope typeScope("props.typeGen"); return s->typeSource.updateRuns(runs, [](uint32_t type) {
             return (static_cast<uint64_t>(type) << 32) |
                 static_cast<uint32_t>(GpuStaticPropRegistry::getRecipeIndexForType(type));
         }); }();
     s->recordKey = {typeGeneration, s->materialGeneration, s->resourceGeneration};
-    { ZoneScopedN("VKIsl.Props.Samplers"); cp_refresh_samplers(s); }
+    { ZoneScopedN("VKIsl.Props.Samplers"); mc2_hitch2::Scope samplerScope("props.samplers"); cp_refresh_samplers(s); }
     // Props do not depend on terrain readiness: with no ground-lighting frame this frame (terrain not inited, fell back, or a different frame) reuse
     // the last frame's offsets over the descriptors this island's own set already holds; only a run that never had one skips the draw.
     auto groundNow = target ? std::optional<Mc2GroundLightingFrame>(target->ground) : mc2_vk_ground_lighting_frame();
@@ -2389,18 +2394,19 @@ static int run_props(int w, int h, ColorPropIsland* supplied = nullptr,
             mc2vk::noteDescWrites(1,0);
         } else mc2vk::noteDescWrites(0,1);
     }
+    mc2_hitch2::Scope texScope("props.texViews");
     std::array<VkImageView,2 * mc2::prop_buckets::kMaxBuckets> views{};
     for (uint32_t b = 0; b < mc2::prop_buckets::kMaxBuckets; ++b) {
         views[b] = cp_alpha_off_view(s, b);
         views[mc2::prop_buckets::kMaxBuckets + b] = cp_alpha_on_view(s, b);
     }
     if (s->descriptorsDirty[par] || s->boundTextures[par]!=views) {
-        write_descriptors(s,static_cast<int>(par)); s->boundTextures[par]=views;
+        mc2_hitch2::Scope wdScope("props.writeDesc"); write_descriptors(s,static_cast<int>(par)); s->boundTextures[par]=views;
     }
     void* hzbMask = nullptr;
     uint64_t hzbMaskGeneration = 0;
     gosPostProcess* pp = getGosPostProcess();
-    const bool hzbCulled = [&] { ZoneScopedN("VKIsl.Props.HzbPrepare"); MC2_HITCH_CAUSE("VKIsl.Props.HzbPrepare");
+    const bool hzbCulled = [&] { ZoneScopedN("VKIsl.Props.HzbPrepare"); mc2_hitch2::Scope hzbScope("props.hzb"); MC2_HITCH_CAUSE("VKIsl.Props.HzbPrepare");
         return !target && pp && pp->runVkPostHzbNative(feed, s->mapGeneration, reinterpret_cast<void*>(s->gpu[par].instances.get()), &hzbMask, &hzbMaskGeneration); }();
     VkDescriptorBufferInfo maskInfo{hzbCulled ? reinterpret_cast<VkBuffer>(hzbMask) : s->hotBuf.get(),0,VK_WHOLE_SIZE};
     VkWriteDescriptorSet maskWrite{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};
@@ -2421,7 +2427,7 @@ static int run_props(int w, int h, ColorPropIsland* supplied = nullptr,
                          mc2::fmt::as_u64(static_cast<unsigned long long>(calls - unchanged)), mc2::fmt::as_u32(instanceCount));
     }
     if (!maskUnchanged) {
-        ZoneScopedN("VKIsl.Props.MaskDescriptorWrite");
+        ZoneScopedN("VKIsl.Props.MaskDescriptorWrite"); mc2_hitch2::Scope maskScope("props.maskDesc");
         vkUpdateDescriptorSets(s->device,1,&maskWrite,0,nullptr);
         boundMask = {maskWrite.dstSet, maskInfo, hzbMaskGeneration, s->mapGeneration};
     }
@@ -2454,14 +2460,17 @@ static int run_props(int w, int h, ColorPropIsland* supplied = nullptr,
         // the pre-slice per-island copy below (zone VKIsl.Props.LightFeed)
         // unchanged.
         const VkDeviceSize lbytes = static_cast<VkDeviceSize>(lightFeed.lights.bytes);
+        mc2_hitch2::Scope acqScope("props.lightAcquire");
         lightSpan = mc2vkSharedLightFeedAcquire(lightFeed.lights);
+        acqScope.end();
         if (lightSpan) {
             // Probe reads the CPU source -- byte-identical to the ring copy
             // (single-threaded copy of the same array this same frame).
+            mc2_hitch2::Scope probeScope("props.lightProbe");
             prop_light_vertex_probe(static_cast<const uint8_t*>(lightFeed.lights.data), lbytes, feed);
             s->lightingReady = true;
         } else {
-            ZoneScopedN("VKIsl.Props.LightFeed");   // VK-ISLAND-TRACY-1: per-frame LightsData CPU->VK copy (own-span path)
+            ZoneScopedN("VKIsl.Props.LightFeed"); mc2_hitch2::Scope lightScope("props.lightFeed");   // VK-ISLAND-TRACY-1: per-frame LightsData CPU->VK copy (own-span path)
             lightSpan = rctx.frameAlloc(lbytes);
             if (lightSpan) {
                 std::memcpy(lightSpan.ptr, lightFeed.lights.data, static_cast<size_t>(lbytes));
@@ -2475,6 +2484,8 @@ static int run_props(int w, int h, ColorPropIsland* supplied = nullptr,
     const unsigned long f0b = g_forbidden.glGetTexImage;
     const unsigned long f0c = g_forbidden.glReadPixels;
 
+    texScope.end();
+    mc2_hitch2::Scope stageScope("props.stageUbo");
     const clk::time_point tStage0 = clk::now();
     // ---- 2) Upload the per-frame UBO (worldToClipGL + bias; instBase=0). ----
     {
@@ -2556,7 +2567,10 @@ static int run_props(int w, int h, ColorPropIsland* supplied = nullptr,
         std::memcpy(mainPtr, &u, sizeof(u));
     }
     // set[par] follows the buffers the spans came from; the draw passes the offsets (bindings 0, 1, then 4 when declared).
+    stageScope.end();
+    mc2_hitch2::Scope syncScope("props.syncRing");
     sync_ring_bindings(s, par, mainSpan, lightSpan);
+    syncScope.end();
     uint32_t dynOffsets[3];
     uint32_t nDyn = 0;
     dynOffsets[nDyn++] = static_cast<uint32_t>(mainSpan.offset);
@@ -2586,6 +2600,7 @@ static int run_props(int w, int h, ColorPropIsland* supplied = nullptr,
         ZoneNamedN(zPropRec, "VK-props-record-submit", true);   // VK-FLIP-FIELD-REPORT-1: CPU prepare + reservation in the deferred submit batch
         unsigned long typeRunsRec = 0;
         mc2vk::VulkanContext::RecordFn record;
+        mc2_hitch2::Scope recScope("props.recordProps");
         if (!record_props({s, VK_NULL_HANDLE, w, h, par, nDyn, dynOffsets, ground, hzbCulled, instanceCount, runs}, typeRunsRec, record, target)) { setFallback("record_failed"); s->disabled = true; return 0; }
         if (target) { *reflectedRecord = std::move(record); return 1; }
         g_health.typeRuns = typeRunsRec;
@@ -2597,7 +2612,7 @@ static int run_props(int w, int h, ColorPropIsland* supplied = nullptr,
             vk_render_pass_timer::Cancel(gos_render_pass_timer::Pass_SpColor);
             setFallback("record_failed"); s->disabled = true;
         };
-        { ZoneScopedN("VKIsl.Props.Submit");   // the reservation in the deferred submit batch
+        { ZoneScopedN("VKIsl.Props.Submit"); mc2_hitch2::Scope submitScope("props.submit");   // the reservation in the deferred submit batch
           if (slotCtx.submitRecorded(std::move(record), std::move(done), nullptr) != VK_SUCCESS) return 0; }   // done(false) already disabled the island
         s->submitted[par] = rctx.tracker().now();
 

@@ -1,0 +1,21 @@
+FITini
+
+; Desert biome, cliff option nopit (CLIFF-CIRCLES-1: pick by naming it in data/missions/<mission>.biome.fit).
+; Palette tints pull the colormap's grass, dirt and rock toward dry scrub, sand and sandstone; the cliff rock is the
+; procedural layered sandstone (tools/mc2texcook/cook_cliff_rock.py --sets sandstone).
+[TerrainBiome]
+st CliffAlbedo = "data/terrain_layers/cliff_rock_sandstone_nopit_ah.ktx2"
+st CliffNra = "data/terrain_layers/cliff_rock_sandstone_nopit_nra.ktx2"
+f TintRockR = 0.66
+f TintRockG = 0.46
+f TintRockB = 0.28
+f TintGrassR = 0.56
+f TintGrassG = 0.48
+f TintGrassB = 0.27
+f TintDirtR = 0.68
+f TintDirtG = 0.55
+f TintDirtB = 0.36
+f TintStrengthScale = 1.7
+f Arid = 1
+
+FITend
