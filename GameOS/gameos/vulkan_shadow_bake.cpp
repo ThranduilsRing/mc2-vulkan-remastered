@@ -1171,6 +1171,7 @@ bool ShadowBake::updateIncremental(VkCommandBuffer cb, uint64_t epoch, const Sha
         }
     }
     if (!events.empty()) {
+        mc2_hitch2::Scope eventsScope("shadow.inc.events");
         for (const auto& ev : events) {
             if (excludeTrees_ && std::none_of(ev.before.begin(), ev.before.end(), [this](const auto& leaf) { return acceptsCaster(leaf); }) &&
                 std::none_of(ev.after.begin(), ev.after.end(), [this](const auto& leaf) { return acceptsCaster(leaf); })) continue;
@@ -1268,10 +1269,12 @@ bool ShadowBake::updateIncremental(VkCommandBuffer cb, uint64_t epoch, const Sha
     // CPU state the sub-tiles read: the heights (re-read after a patch) and the live casters (re-resolved after an event).
     if (heightsMoved_ || heights_.empty() || readHeightVersion_ != store->heightVersion()) {
         ZoneScopedN("ShadowBake.Dirty.ReadHeights");
+        mc2_hitch2::Scope heightsScope("shadow.inc.readHeights");
         if (!readHeightGrid()) return false;
     }
-    if (liveStale_) { ZoneScopedN("ShadowBake.Dirty.RebuildLive"); rebuildLive(); }
-    if (!ensureTransients() || !ensureIncremental()) return false;
+    if (liveStale_) { ZoneScopedN("ShadowBake.Dirty.RebuildLive"); mc2_hitch2::Scope liveScope("shadow.inc.rebuildLive"); rebuildLive(); }
+    { mc2_hitch2::Scope ensureScope("shadow.inc.ensure"); if (!ensureTransients() || !ensureIncremental()) return false; }
+    mc2_hitch2::Scope planScope("shadow.inc.planRecord");
     mc2shadow::DirtyBatch pendingBatch(dirty_, kSubTilesPerFrame);
     const auto& batch = pendingBatch.tiles;
     const float tanT = std::tan(mc2shadow::kSunAngularRadiusDeg * 0.01745329252f);
