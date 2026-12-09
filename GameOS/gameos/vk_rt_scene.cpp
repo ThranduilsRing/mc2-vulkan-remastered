@@ -1173,6 +1173,30 @@ static std::vector<uint32_t> invalidateSunChunks(State& s, float halfMap, uint32
     return clear;
 }
 
+// The slot's descriptor set and the shared compute pipeline; false when either cannot be built.
+static bool ensureSunBakeSlot(VulkanContext& ctx, TerrainSunBake& bake, SunBakeSlot& slot) {
+    const VkDevice dev = ctx.device();
+    if (!slot.set.set() && !slot.set.create(ctx, kSunBakeBindings, sizeof(SunChunkPush))) return false;
+    if (bake.pipeline) return true;
+    OwnedShaderModule shader(dev, vk_island_util::loadSpv(dev, vk_island_util::spvDir() + "rt_terrain_sun_bake.comp.spv", nullptr));
+    VkComputePipelineCreateInfo ci{VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO};
+    ci.stage = {VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO};
+    ci.stage.stage = VK_SHADER_STAGE_COMPUTE_BIT;
+    ci.stage.module = shader.get();
+    ci.stage.pName = "main";
+    ci.layout = slot.set.pipelineLayout();
+    return shader && mc2vk::create(bake.pipeline, dev, [&](VkPipeline* p) { return infra::compute(dev, VK_NULL_HANDLE, 1, &ci, nullptr, p); });
+}
+
+bool prewarmTerrainSun() {
+    VulkanContext* ctx = rayContext();
+    if (!ctx) return true;   // no ray query on this device: the bake never runs
+    auto& bake = State::instance().sunBake;
+    for (auto& slot : bake.slots)
+        if (!ensureSunBakeSlot(*ctx, bake, slot)) return false;
+    return true;
+}
+
 void bakeTerrainSun(const Mc2TerrainTier1Feed& feed, VkBuffer heights, VkBuffer fineHeights) {
     VulkanContext* ctx = rayContext();
     if (!ctx || !State::exists() || feed.mapSide <= 1 || !heights) return;
@@ -1226,22 +1250,9 @@ void bakeTerrainSun(const Mc2TerrainTier1Feed& feed, VkBuffer heights, VkBuffer 
     const bool sceneChanged = bake.snapshot != bake.published;
     if (!sceneChanged && !bake.firstGroup &&
         std::all_of(bake.ready.begin(), bake.ready.end(), [](uint8_t ready) { return ready != 0; })) return;
-    if (!slot.set.set() && !slot.set.create(*ctx, kSunBakeBindings, sizeof(SunChunkPush))) {
+    if (!ensureSunBakeSlot(*ctx, bake, slot)) {
         bake.unavailable = true;
         return;
-    }
-    if (!bake.pipeline) {
-        OwnedShaderModule shader(dev, vk_island_util::loadSpv(dev, vk_island_util::spvDir() + "rt_terrain_sun_bake.comp.spv", nullptr));
-        VkComputePipelineCreateInfo ci{VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO};
-        ci.stage = {VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO};
-        ci.stage.stage = VK_SHADER_STAGE_COMPUTE_BIT;
-        ci.stage.module = shader.get();
-        ci.stage.pName = "main";
-        ci.layout = slot.set.pipelineLayout();
-        if (!shader || !mc2vk::create(bake.pipeline, dev, [&](VkPipeline* p) { return infra::compute(dev, VK_NULL_HANDLE, 1, &ci, nullptr, p); })) {
-            bake.unavailable = true;
-            return;
-        }
     }
     if (!writeSunCutouts(slot.set)) return;
     slot.set.writeTlas(dev, 0, s.tlas.get());
