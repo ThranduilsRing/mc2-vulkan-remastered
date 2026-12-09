@@ -983,6 +983,12 @@ void getRtPropInstances(std::vector<GpuStaticPropInstance>& out, std::vector<int
     }
 }
 
+void getRtPropWarmInstances(std::vector<GpuStaticPropInstance>& out) {
+    out.clear();
+    for (const RecipeRange& rng : s_recipeRanges)
+        if (rng.noShadow && rng.population == static_cast<uint8_t>(GpuStaticPropPopulation::Tree)) appendRecipeLeaves(rng, out);
+}
+
 void setRtTreeRecipe(int32_t base, int32_t active) {
     if (!recipeValid(base)) return;
     int32_t& selected = s_recipeRanges[static_cast<size_t>(base)].rtTreeRecipe;

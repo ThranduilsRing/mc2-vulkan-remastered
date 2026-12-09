@@ -109,6 +109,9 @@ int32_t getRecipeIndexForType(uint32_t typeID);
 
 // RT scene prop set (buildings, then castable non-buildings) with each leaf's owning recipe index (multi-node props: every node maps, not only node 0).
 void getRtPropInstances(std::vector<GpuStaticPropInstance>& out, std::vector<int32_t>& recipeOfLeaf);
+// The leaves setRtTreeRecipe() can swap in (every tree LOD above the first): not part of the RT set until a tree switches to one, but their BLASes
+// belong in the load-time build so a LOD switch is a TLAS-only republish.
+void getRtPropWarmInstances(std::vector<GpuStaticPropInstance>& out);
 void setRtTreeRecipe(int32_t base, int32_t active);
 uint64_t getRtPropGeneration();
 

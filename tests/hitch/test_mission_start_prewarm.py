@@ -54,3 +54,30 @@ def test_vfx_plain_pipes_built_at_load_on_every_device():
     text = src("vulkan_vfx_island.cpp")
     assert "if (!s->indexed && !ensure_plain_pipes(s))" not in text
     assert re.search(r"if \(!ensure_plain_pipes\(s\)\)", text)
+
+
+def test_record_command_buffer_warm_covers_every_recording_worker():
+    """Each recording worker owns a lane whose first vkBeginCommandBuffer is a 5-9 ms driver allocation: the load warm must run on them all."""
+    text = src("vulkan_context.cpp")
+    fn = body(text, "void VulkanContext::warmRecordCommandBuffers()")
+    assert "recordExecutor_.run(" in fn and "recordExecutor_.threads()" in fn
+    assert "warmLane()" in fn
+    assert "[] { return mc2::jobs::workerCount() + 1; }" in src("gameosmain.cpp")
+
+
+def test_rt_scene_builds_blas_for_every_tree_lod_at_load():
+    """A tree LOD switch must republish only the TLAS: the LOD leaves' types get their BLAS in the load-time build."""
+    scene = src("vk_rt_scene.cpp")
+    assert "getRtPropWarmInstances(warm)" in scene
+    assert scene.count("for (const auto* list : {&inst, &warm})") == 2   # sway padding and the types-to-build list
+    reg = src("gos_static_prop_registry.cpp")
+    fn = body(reg, "void getRtPropWarmInstances(")
+    assert "GpuStaticPropPopulation::Tree" in fn and "rng.noShadow" in fn
+
+
+def test_composite_command_buffers_are_begun_once_at_creation():
+    """The composite cbuf's first vkBeginCommandBuffer cost ~7 ms inside the first mission frame (comp.begin): create-time warm."""
+    text = src("engine_present_vk.cpp")
+    start = text.index("vkAllocateCommandBuffers(composite) failed")
+    window = text[start:start + 900]
+    assert "vkBeginCommandBuffer(s.compositeCbufs[i]" in window and "vkResetCommandPool(s.dev, s.compositeCmdPool[i]" in window
