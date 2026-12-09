@@ -1398,6 +1398,8 @@ EnginePresentVk::Impl::HudTextureMirror* ensureHudTextureMirror(EnginePresentVk:
     }
     }
     if (!m.set) {
+        // Callers run ensureHudTexObjects first; a null pool or layout here reaches the driver as a null dereference, not a VkResult.
+        if (!s.hudTexPool || !s.hudTexDsl) return nullptr;
         VkDescriptorSetAllocateInfo ai{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO};
         ai.descriptorPool = s.hudTexPool.get();
         ai.descriptorSetCount = 1;
@@ -2317,7 +2319,13 @@ bool EnginePresentVk::prepareHudTexture(const VkHudDraw& draw) {
         draw.textureRgba->size() != static_cast<size_t>(draw.textureWidth) * draw.textureHeight * 4u)
         return false;
     ZoneScopedN("HUD.LoadPrepare");
+    // prewarmPipelines stops at its first failed step (e.g. a missing composite shader) before the HUD texture objects, and the mission
+    // prepare runs regardless: create the pool and layout here, as the draw path does, instead of allocating from a pool that was never made.
+    if (!ensureHudTexObjects(*impl_)) return false;
     auto* mirror = ensureHudTextureMirror(*impl_, draw, nullptr);
+    if (mc2_diag::tagRequested("HUD_LOAD_PREPARE"))
+        std::fprintf(stderr, "[HUD_LOAD_PREPARE] mirror_sets=%zd pool_max_sets=512 handle=%u\n", std::count_if(impl_->hudTextureMirrors.begin(),
+            impl_->hudTextureMirrors.end(), [](const auto& entry) { const auto& [identity, m] = entry; return m.set != VK_NULL_HANDLE; }), draw.textureHandle);
     if (!mirror) return false;
     mirror->preparedSource = draw.textureRgba;
     mirror->pinned = true;
