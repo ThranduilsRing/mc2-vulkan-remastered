@@ -157,6 +157,19 @@ endif()
 #     If a custom slab returns, annotate it with __asan_poison_memory_region.
 # ---------------------------------------------------------------------------
 option(MC2_ASAN "Build with Windows AddressSanitizer (parallel dev build)" OFF)
+# MC2_TSAN: Linux clang ThreadSanitizer build (ENGINE-ARCH-01.2: the exact sim-worker / render-thread read set).
+# Run with: TSAN_OPTIONS="suppressions=<src>/tsan.supp:history_size=4" MC2_SIM_OVERLAP=1 MC2_SIM_EARLY_KICK=1 ./mc2 ...
+# Engine allocations go to the CRT malloc (GameOS/gameos/mc2_alloc_backend.h) so TSan sees every malloc/free edge.
+option(MC2_TSAN "Build with clang -fsanitize=thread (Linux only; third-party suppressions in tsan.supp)" OFF)
+if(MC2_TSAN)
+    if(NOT CMAKE_SYSTEM_NAME STREQUAL "Linux" OR NOT CMAKE_CXX_COMPILER_ID MATCHES "Clang")
+        message(FATAL_ERROR "MC2_TSAN needs clang on Linux (MSVC has no ThreadSanitizer)")
+    endif()
+    message(STATUS "MC2_TSAN=ON -- building with -fsanitize=thread; engine allocator = CRT malloc")
+    add_compile_definitions(MC2_TSAN)
+    add_compile_options(-fsanitize=thread -fno-omit-frame-pointer)
+    add_link_options(-fsanitize=thread)
+endif()
 # Precompiled standard-library header (cmake/pch/mc2_std_pch.h) for the three big targets: gameos, mclib, mc2.
 option(MC2_PCH "Precompile the standard-library headers for the gameos, mclib and mc2 targets" OFF)
 function(mc2_enable_pch target)
