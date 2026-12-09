@@ -1356,7 +1356,9 @@ void updateCamera(GameCamera& cam) {
 		pin = true;
 	}
 	rot.y = g.camYaw;
-	cam.setPosition(focus, false);
+	// Camera::setPosition clamps the focus to the map's visible square: near the map edge (or a mech walking past it) that froze the whole rig while the
+	// mech walked on ("the camera just stayed"). The pilot rig follows the mech wherever it goes, so it sets the focus unclamped.
+	cam.setPositionUnclamped(focus);
 	if (pin) cam.overrideFocusZ(pinZ);
 	cam.setRotation(rot);
 	{
