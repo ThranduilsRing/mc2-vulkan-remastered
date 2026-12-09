@@ -1016,29 +1016,27 @@ void mc2_simWriteOracleCapture()
 {
 	if (!oracleOn() || !ObjectManager) return;
 	g_oracleBefore.clear();
-	for (long i = 0; i < ObjectManager->getNumMovers(); ++i) {
-		auto* mover = ObjectManager->getMover(i);
-		if (!mover || !mover->getExists() || !mover->getAppearance()) continue;
-		auto* a = mover->getAppearance();
+	auto add = [](Appearance* a) {
+		if (!a) return;
 		OracleRec rec;
 		if (dynamic_cast<Mech3DAppearance*>(a)) { rec.cls = "Mech3D"; rec.bytes.assign((unsigned char*)a, (unsigned char*)a + sizeof(Mech3DAppearance)); }
 		else if (dynamic_cast<GVAppearance*>(a)) { rec.cls = "GV"; rec.bytes.assign((unsigned char*)a, (unsigned char*)a + sizeof(GVAppearance)); }
-		else continue;
+		else if (dynamic_cast<TreeAppearance*>(a)) { rec.cls = "Tree"; rec.bytes.assign((unsigned char*)a, (unsigned char*)a + sizeof(TreeAppearance)); }
+		else if (dynamic_cast<BldgAppearance*>(a)) { rec.cls = "Bldg"; rec.bytes.assign((unsigned char*)a, (unsigned char*)a + sizeof(BldgAppearance)); }
+		else return;
 		g_oracleBefore[a] = std::move(rec);
-	}
+	};
+	for (long i = 0; i < ObjectManager->getNumMovers(); ++i) { auto* o = ObjectManager->getMover(i); if (o && o->getExists()) add(o->getAppearance()); }
+	for (long i = 0; i < ObjectManager->getNumBuildings(); ++i) { auto* o = ObjectManager->getBuilding(i); if (o && o->getExists()) add(o->getAppearance()); }
+	for (long i = 0; i < ObjectManager->getNumTerrainObjects(); ++i) { auto* o = ObjectManager->getTerrainObject(i); if (o && o->getExists()) add(o->getAppearance()); }
 }
 void mc2_simWriteOracleCompare(const char* phase)
 {
 	if (!oracleOn() || !ObjectManager) return;
 	bool printed = false; static unsigned long long calls = 0, objs = 0; ++calls;
-	for (long i = 0; i < ObjectManager->getNumMovers(); ++i) {
-		auto* mover = ObjectManager->getMover(i);
-		if (!mover || !mover->getExists() || !mover->getAppearance()) continue;
-		auto* a = mover->getAppearance();
-		auto it = g_oracleBefore.find(a);
-		if (it == g_oracleBefore.end()) continue; ++objs;
-		const auto& rec = it->second;
-		const unsigned char* now = (const unsigned char*)a;
+	for (const auto& [ptr, rec] : g_oracleBefore) {
+		++objs;
+		const unsigned char* now = (const unsigned char*)ptr;
 		for (size_t b = 0; b < rec.bytes.size(); ++b) {
 			if (rec.bytes[b] == now[b]) continue;
 			const auto key = std::make_pair(std::string(phase) + ":" + rec.cls, b);
