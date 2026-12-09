@@ -6,11 +6,11 @@
 set -e
 I=$1; O=$2
 mkdir -p "$O"
-cat > "$O/cmds.txt" <<'EOF'
-spawn mw5:longbow 2300 -1400
-spawn bt2018:locust 2300 -1470
-spawn bt2018:commando 2300 -1540
-spawn mw5:assassin 2300 -1610
+LANCE=${PROBE_LANCE:-"mw5:longbow bt2018:locust bt2018:commando mw5:assassin"}   # pack:chassis, one lane each, 70 apart
+: > "$O/cmds.txt"
+y=-1400
+for m in $LANCE; do echo "spawn $m 2300 $y" >> "$O/cmds.txt"; y=$((y - 70)); done
+cat >> "$O/cmds.txt" <<'EOF'
 at +90 select all
 at +100 order move 2900 -1505 walk
 at +900 order move 3700 -1505 run
