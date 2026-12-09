@@ -81,11 +81,11 @@ def _probe_setup(monkeypatch, results):
 
 
 def test_probe_retries_five_times_with_growing_backoff_and_loaded_host_timeouts(monkeypatch):
-    calls, waits = _probe_setup(monkeypatch, [subprocess.TimeoutExpired("ssh", 40), 255, 255, 255, 255])
+    calls, waits = _probe_setup(monkeypatch, [subprocess.TimeoutExpired("ssh", 120), 255, 255, 255, 255])
     assert box_run.probe() != 0
     assert len(calls) == 5 and waits == [5, 10, 15, 20]
     cmd, kw = calls[0]
-    assert "ConnectTimeout=30" in cmd and "BatchMode=yes" in cmd and cmd[-1] == "true" and kw["timeout"] == 40
+    assert "ConnectTimeout=90" in cmd and "BatchMode=yes" in cmd and "for-each-ref" in cmd[-1] and kw["timeout"] == 120
 
 
 def test_probe_succeeds_on_late_attempt(monkeypatch):
@@ -166,3 +166,26 @@ def test_host_lease_free_subcommand(tmp_path, monkeypatch):
 def test_help_documents_exit_codes_and_flags():
     src = Path(box_run.__file__).read_text(encoding="utf-8")
     assert re.search(r"--allow-local", src) and "--detach" in src and "Exit 6 = box unreachable" in src
+
+
+def test_probe_is_one_call_that_also_lists_mirror_refs_and_logs_handshake_vs_command(monkeypatch, capsys):
+    sha_a, sha_b = "a" * 40, "b" * 40
+    out = f"banner\n@@T 100.000 100.030\n{sha_a}\n{sha_b}\n"
+    calls = []
+    monkeypatch.setattr(box_run, "box_retired", lambda *a, **k: False)
+    monkeypatch.setattr(box_run, "MIRROR_REFS", None)
+    monkeypatch.setattr(box_run, "run", lambda cmd, **kw: calls.append(cmd) or SimpleNamespace(returncode=0, stdout=out))
+    assert box_run.probe() == 0
+    err = capsys.readouterr().err
+    assert len(calls) == 1 and "command=0.03s" in err and "handshake=" in err and "mirror_refs=2" in err
+    assert box_run.MIRROR_REFS == {sha_a, sha_b}
+    # ref tips need no further round trip
+    assert box_run.box_has(sha_a) is True and len(calls) == 1
+    monkeypatch.setattr(box_run, "run", lambda *a, **k: (_ for _ in ()).throw(AssertionError("bundle_exclusions must use the probe's listing")))
+    monkeypatch.setattr(box_run.console_child, "run_console", lambda *a, **k: SimpleNamespace(returncode=0))
+    have, excl = box_run.bundle_exclusions(ROOT)
+    assert set(have) == {sha_a, sha_b} and set(excl) == {"^" + sha_a, "^" + sha_b}
+
+
+def test_ssh_call_timeout_is_far_above_the_measured_40s_handshake():
+    assert box_run.SSH_CALL_TIMEOUT >= 150 and box_run.PROBE_TIMEOUT >= 100 and box_run.PROBE_CONNECT_TIMEOUT >= 60
