@@ -30,14 +30,16 @@ layout(std140,set=0,binding=3) uniform ScreenShadowParams {
 layout(set=1,binding=0) uniform sampler2D objTermTex;   // the resolve's term for the object receivers
 
 const float kGroundMin = 247.5 / 255.0;   // ground GBuffer1.a = (248 + 7 * term) / 255; trees are 247 / 255
-const int kRayN = 32;              // steps of the blocker march
-const float kRayStepPx = 5.0;      // world step of the march, in pixel widths at the receiver
+const int kRayN = 16;              // steps of the blocker march
+const float kRayStepPx = 10.0;     // world step of the march, in pixel widths at the receiver (the same 160 px reach as 32 steps of 5)
 const float kRayDepthEps = 0.012;  // relative depth margin that counts as a surface in front of the ray
 const float kPenumbra = 0.14;      // penumbra width per unit of blocker distance (tan of the artistic light size)
 const float kMinRadius = 3.0;      // pixels at 1080p: even the contact edge loses its stair-steps
 const float kMaxRadius = 26.0;
-const int kTaps = 48;
+const int kTaps = 20;
 const float kEdge = 0.03;
+const int kRing = 8;               // edge-search taps, on one ring
+const float kRingAt = 0.7;         // that ring's radius, in blur radii
 vec2 gSize;
 // x: the shadow term, y: the receiver kind (0 none, 1 ground, 2 object)
 vec2 termAt(ivec2 c) {
@@ -66,18 +68,15 @@ void main() {
     bool obj = t0.y > 1.5;
     float s0 = t0.x;
     float scale = gSize.y / 1080.0, rMax = kMaxRadius * scale;
-    // A shadow edge within the blur's reach: the darkest same-kind pixel of two rings, and the lit level beside it.
+    // A shadow edge within the blur's reach: the darkest same-kind pixel of one ring, and the lit level beside it.
     ivec2 dark = c0; float darkT = s0, hi = s0;
-    for (int k = 0; k < 2; ++k) {
-        float rr = rMax * (k == 0 ? 0.4 : 1.0);
-        for (int i = 0; i < 8; ++i) {
-            float a = 0.785398163 * float(i) + 0.3926990817 * float(k);
-            ivec2 c = c0 + ivec2(round(vec2(cos(a), sin(a)) * rr));
-            vec2 t = termAt(c);
-            if (t.y != t0.y) continue;
-            hi = max(hi, t.x);
-            if (t.x < darkT) { darkT = t.x; dark = c; }
-        }
+    for (int i = 0; i < kRing; ++i) {
+        float a = 6.283185307 / float(kRing) * float(i) + 0.3926990817;
+        ivec2 c = c0 + ivec2(round(vec2(cos(a), sin(a)) * (rMax * kRingAt)));
+        vec2 t = termAt(c);
+        if (t.y != t0.y) continue;
+        hi = max(hi, t.x);
+        if (t.x < darkT) { darkT = t.x; dark = c; }
     }
     if (hi - darkT < kEdge) {
         if (obj) emit(obj, s0, s0);
