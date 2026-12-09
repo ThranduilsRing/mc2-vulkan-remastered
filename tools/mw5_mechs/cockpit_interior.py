@@ -17,6 +17,7 @@ twist and pitch because the bone sits under Torso_Twist > Torso_Animation > Tors
 cooks its own textures: BC7 base colour / ORM / emissive, BC5 normals, full mip chains, KTX2.
 """
 import json
+import math
 import struct
 import subprocess
 import sys
@@ -54,20 +55,40 @@ def config(recipe):
             raise ValueError(f"cockpit_interior needs {key}")
     if not 0.05 <= cfg["scale"] <= 2.0:
         raise ValueError("cockpit_interior scale out of range")
+    if not -180.0 <= cfg.get("yaw_deg", 0.0) <= 180.0:
+        raise ValueError("cockpit_interior yaw_deg out of range")
     return cfg
+
+
+def forward_yaw_deg(skeleton):
+    """Yaw (deg, UE sense about the vertical) that turns the interior mesh's own forward onto the -Y convention the attach uses.
+
+    The pak interior's forward is its Root bone's +X (the HUD and TargetInfo sockets sit at +X of Root). Javelin and Hunchback ship the Root
+    turned -90 deg (forward = mesh -Y); the Atlas ships it unturned (forward = mesh +X), so its whole interior needs -90 deg. The blueprint's own
+    CockpitCamera yaw (-90, identical on every chassis) and the cockpit component rotation (none) do not carry that difference."""
+    x, y, z, w = skeleton["bones"][0]["rotation"]
+    root_yaw = math.degrees(math.atan2(2 * (w * z + x * y), 1 - 2 * (y * y + z * z)))
+    yaw = -90.0 - root_yaw
+    return round((yaw + 180.0) % 360.0 - 180.0, 3)
+
+
+def yaw_matrix(yaw_deg):
+    """Rotation about the vertical in the glTF basis (x, y up, z = UE y): UE yaw turns +X toward +Y, so it turns glTF +X toward +Z."""
+    c, s = math.cos(math.radians(yaw_deg)), math.sin(math.radians(yaw_deg))
+    return np.array([[c, 0, -s], [0, 1, 0], [s, 0, c]])
 
 
 def attach_matrix(cfg):
     """4x4 from the interior mesh frame (glTF basis, m) to the j_COCKPIT bone frame."""
     m = np.eye(4)
-    m[:3, :3] *= cfg["scale"]
+    m[:3, :3] = cfg["scale"] * yaw_matrix(cfg.get("yaw_deg", 0.0))
     m[:3, 3] = basis(cfg["offset_cm"], 0.01)
     return m
 
 
 def eye_in_bone(cfg):
     """Pilot eye (the blueprint's CockpitCamera) in the bone frame, metres."""
-    return np.asarray(basis(cfg["offset_cm"], 0.01)) + cfg["scale"] * np.asarray(basis(cfg["camera_cm"], 0.01))
+    return np.asarray(basis(cfg["offset_cm"], 0.01)) + cfg["scale"] * (yaw_matrix(cfg.get("yaw_deg", 0.0)) @ np.asarray(basis(cfg["camera_cm"], 0.01)))
 
 
 def _parents(nodes):
@@ -181,6 +202,9 @@ def build_interior_glb(native, cfg, body_glb, out_glb, slots=None):
     chain = bone_chain(body)
     world = bone_world(body["nodes"])
     skeleton = json.loads((native / "skeleton.json").read_text())
+    derived = forward_yaw_deg(skeleton)
+    if abs(cfg.get("yaw_deg", 0.0) - derived) > 0.5:
+        raise ValueError(f"recipe yaw_deg {cfg.get('yaw_deg', 0.0)} disagrees with the pak's Root bone forward ({derived})")
     vertices, indices = read_mesh(native / "mesh.bin", len(skeleton["bones"]))
     sections = json.loads((native / "lods.json").read_text())[0]["sections"]
     slots = slot_materials(native) if slots is None else slots
@@ -231,7 +255,7 @@ def build_interior_glb(native, cfg, body_glb, out_glb, slots=None):
     g.doc["scene"] = 0
     eye_w = eye_world(body["nodes"], cfg)
     manifest = {"bone": BONE, "scale": cfg["scale"], "offset_cm": cfg["offset_cm"], "camera_cm": cfg["camera_cm"],
-                "eye_in_bone_m": eye_in_bone(cfg).tolist(), "eye_bind_world_m": eye_w.tolist(), "forward_in_bone": [0, 0, -1],
+                "eye_in_bone_m": eye_in_bone(cfg).tolist(), "eye_bind_world_m": eye_w.tolist(), "forward_in_bone": [0, 0, -1], "yaw_deg": cfg.get("yaw_deg", 0.0),
                 "slots": manifest_slots, "glass": bool(glass), "local_only": True}
     g.doc["extras"] = manifest
     g.write(out_glb)
