@@ -9,6 +9,7 @@
 #include "net/user_paths.h"
 #include <filesystem>
 #include <fstream>
+#include <string_view>
 #include <sstream>
 #include "../GuiRuntime/GuiRuntime.h"
 #include "../gui/dropdown_hit_test.h"
@@ -704,11 +705,11 @@ bool GameRulesDialog::modsTrack(float& x, float& y, float& w, float& h)
 // WHY: a modal ImGui window over the page, so it adds no hit-testing boxes to the defs page; the page behind is idle while it is up.
 namespace {
 std::filesystem::path rulesetFolder() { return std::filesystem::path( mc2::net::userFile( "rulesets" ) ); }
-std::string cleanName( const char* raw )
+std::string cleanName( std::string_view raw )
 {
 	std::string out;
-	for ( const char* c = raw; *c; ++c )
-		if ( std::isalnum( static_cast<unsigned char>( *c ) ) || *c == '-' || *c == '_' || *c == ' ' ) out += *c;
+	for ( const char c : raw )
+		if ( std::isalnum( static_cast<unsigned char>( c ) ) || c == '-' || c == '_' || c == ' ' ) out += c;
 	return out;
 }
 }  // namespace

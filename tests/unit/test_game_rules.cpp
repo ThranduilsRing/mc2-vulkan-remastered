@@ -1064,7 +1064,7 @@ TEST_CASE("advanced: networked games publish stock knobs") {
 TEST_CASE("advanced: non-stock knobs ride the campaign save, a stock-knob save carries none, a ruleset file reloads") {
     Unpublished guard;
     const char* const knobKeys[] = {"RangeScale", "DamageScale", "HeatGeneration", "HeatDissipation", "BvWeapon", "BvArmor", "BvStructure", "BvExcess"};
-    const auto fileText = [](const std::string& path) { std::ifstream f(path, std::ios::binary); std::stringstream s; s << f.rdbuf(); return s.str(); };
+    const auto fileText = [](const std::filesystem::path& path) { std::ifstream f(path, std::ios::binary); std::stringstream s; s << f.rdbuf(); return s.str(); };
 
     // Non-stock knobs: written to the save, restored on load over a stale stock campaign.
     GameRules custom = battleTechPreset();
