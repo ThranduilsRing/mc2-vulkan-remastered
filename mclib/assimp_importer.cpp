@@ -2077,6 +2077,17 @@ bool sampleActorClip(const ImportedAnimEntry& e, ActorAnimState& s, float dt,
                 (motion.gestureId == mc2clip::kGestureWalk || motion.gestureId == mc2clip::kGestureRun))
                 s.strideGain = mc2clip::strideGain(motion.gestureSpeed, curve->second.distance.back() * e.scale,
                                                     plant->second.maxGain);
+            if (forward && curve != e.distanceCurves.end() && curve->second.valid() && e.scale > 0 && speed > 1.0f) {
+                static unsigned gainLogTick = 0;
+                const float cycleWorld = curve->second.distance.back() * e.scale;
+                if ((++gainLogTick % 60u) == 0 && mc2_diag::tagRequested("MECH_STRIDE"))
+                    mc2::fmt::print_err("[MECH_GAIN] chassis={} clip={} speed={:.1f} cycle_world={:.1f} gain={:.2f} max_gain={:.2f} hold={:.2f} cadence_hz={:.2f}
+",
+                        e.sourcePath, s.activeClip, speed, cycleWorld, s.strideGain,
+                        plant != e.plants.end() ? plant->second.maxGain : 0.0f,
+                        e.clipHold.contains(s.activeClip) ? e.clipHold.at(s.activeClip) : 0.0f,
+                        cycleWorld > 0 ? speed / (s.strideGain * cycleWorld) : 0.0f);
+            }
             matchDistance(s.activeClip, s.clipTimeSec, s.playRate, s.strideGain);
             if (curve != e.distanceCurves.end() && e.scale > 0) s.travelStep = speed * dt / s.strideGain;
         }
