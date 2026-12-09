@@ -1,0 +1,8 @@
+{
+ "schema_v": 1,
+ "mission": "mc2_24",
+ "_note": "lrm-salvo-1: pulled-back low-oblique wide view that frames both the launchers and the impact point",
+ "bookmarks": [
+  {"name": "lrm_salvo_wide", "pos": [-560, 1900, 0.0], "rot": 232, "proj": 15, "alt": 800, "covers": ["missile"]}
+ ]
+}
