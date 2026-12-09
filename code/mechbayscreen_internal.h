@@ -20,6 +20,7 @@
 #include"../GuiRuntime/GuiRuntime.h"
 #include "Gates/gate.h"
 #include "gamerulesdialog.h"
+#include "logisticsdialog.h"
 #include "net/runtime.h"
 #include "../Gates/render_options.h"
 #include "logistics_blank_rects.h"

@@ -8,6 +8,7 @@
 //-----------------------------------------------------------------------------
 long GenericAppearance::render (long depthFixup)
 {
+	mc2::overlap::assertSimQuiescent("draw:GenericAppearance::render");   // [SIM-OFFPATH-2 audit] live read inside draw_screen
 	if (!eye) return 0;
 	if (inView)
 	{

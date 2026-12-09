@@ -1180,10 +1180,21 @@ def report_lint_row(label: str, rc: int, secs: float, tail: str, hint: str) -> N
 REGEN_WORKERS = 4   # regenerate_all's inner pool; counted against a lint's CPU budget
 
 
+def integration_ref(root: str) -> str | None:
+    """The ref lanes integrate into (scripts/integration_ref.py: A:/Games/mc2-ops/INTEGRATION_REF, origin/main); None when it does not
+    resolve in this repo (a fixture repo without that remote keeps the legacy play/nifty chain below)."""
+    import integration_ref as _ir
+    return _ir.resolve(root)
+
+
 def merge_target(root: str, base: str | None = None) -> str:
-    """Explicit target, active play branch, documented play branch, then legacy nifty."""
+    """Explicit target, then the integration ref (origin/main), then legacy: active play branch, documented play branch, nifty.
+    The play/nifty pins no longer decide anything in the real repo (12eec0e49 was 1327 commits behind main)."""
     if base:
         return git_out(root, "rev-parse", base + "^{commit}")
+    integration = integration_ref(root)
+    if integration:
+        return git_out(root, "rev-parse", integration + "^{commit}")
     branch = git(root, "symbolic-ref", "--quiet", "--short", "HEAD").stdout.strip()
     if branch.startswith("claude/play-"):
         return git_out(root, "rev-parse", branch + "^{commit}")
@@ -1326,7 +1337,7 @@ def missing_receipts(root: str, refs: list[str]) -> list[str]:
                     break
                 lane, play = parents
                 if play_history is None:
-                    history = git(root, "rev-list", "--first-parent", "refs/heads/claude/play-1113")
+                    history = git(root, "rev-list", "--first-parent", integration_ref(root) or "refs/heads/claude/play-1113")
                     play_history = set(lines(history.stdout)) if history.returncode == 0 else set()
                 if play not in play_history:
                     break
@@ -1672,7 +1683,7 @@ def pre_gate(root: str, exe: str | None = None, nightly_proofs: str | None = Non
     if board.is_file():
         import contracts_cache as cc
         import merge_gate
-        base = git_out(root, "rev-parse", "claude/play-1113").strip()
+        base = git_out(root, "rev-parse", (integration_ref(root) or "claude/play-1113") + "^{commit}").strip()
         paths = lines(git_out(root, "diff", "--name-only", base, "HEAD"))
         rows = cc.affected_rows(root, paths) & set(re.findall(r'^run_check(?:_tri)?\s+"([^"]+)"', board.read_text(encoding="utf-8"), re.M))
         steps += [("harnesses", py + [os.path.join(root, "tools/build_contract_harnesses.py"), "--compile-cache", "--run", "--unit"])]

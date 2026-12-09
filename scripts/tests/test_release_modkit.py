@@ -13,8 +13,9 @@ import release_asset_guard as guard  # noqa: E402
 
 LIST = REPO / "scripts/release_modkit_files.txt"
 START_HERE = REPO / "scripts/release_modkit_start_here.txt"
-# Developer-only paths the pages mention as an optional check; the kit says it does not carry them.
-SOURCE_ONLY = {"scripts/run_smoke.py", "scripts/tests/test_mod_chassis.py"}
+# Developer-only paths the pages mention as an optional check or a source-build step (the asset viewer is built from source);
+# the pages say the kit does not carry them.
+SOURCE_ONLY = {"scripts/run_smoke.py", "scripts/tests/test_mod_chassis.py", "scripts/configure_ninja.py"}
 # Files a kit script opens by path that the kit leaves out on purpose: blender_runner.py (used only by mech_import/build_marauder.py,
 # which no how-to page names) pins Blender to the owner's second GPU and fails loudly without one.
 DEV_ONLY_REFS = {"tools/blender_pipeline/blender_gpu.py"}

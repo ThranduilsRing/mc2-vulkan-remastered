@@ -1326,6 +1326,13 @@ def main():
                     print(f"[runner] [PREFLIGHT-CACHE] save skipped: {_pse}",
                           file=sys.stderr)
 
+    # HARD STOP on an incoherent install (exe sha != shaders/data sha). The advisory above warned and carried on; a stale-shader
+    # install then produced a day of bad measurements and a crash. Runs outside the preflight cache so a hit cannot hide it.
+    # MC2_ALLOW_INCOHERENT_DEPLOY=1 overrides (logged); see scripts/deploy_coherence_gate.py.
+    if args.exe and Path(args.exe).stem != "mc2_toy_scene":
+        from scripts import deploy_coherence_gate as _dcg
+        _dcg.enforce(Path(args.exe).resolve().parent, "run_smoke", Path(args.exe).name)
+
     # Concurrency lock: prevent two smoke runners from stepping on each other.
     # A second invocation with --kill-existing would taskkill the first run's
     # owned mc2.exe (image-name kill, not PID-specific), producing crash_silent
@@ -1717,6 +1724,7 @@ def main():
             # manifest (allow_asset_oob analog for registered marker rows).
             marker_overrides=e.marker_overrides,
             show_window=args.show_window,
+            editor=args.editor,
             ticks=max(args.ticks, 2600) if finale_audit else args.ticks,
             headless=args.headless,
             env_extra={

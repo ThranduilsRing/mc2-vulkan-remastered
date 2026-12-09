@@ -298,7 +298,7 @@ class SoundSystem
 		virtual void destroy (void);
 		
 		void preloadSoundBite (long sampleId);
-		static bool createWaveResource (HGOSAUDIO *handle, const std::vector<uint8_t>& wave);	//false (nothing created) when the wave header is unreadable
+		static bool createWaveResource (HGOSAUDIO *handle, const std::vector<uint8_t>& wave, const std::string& label = {});	//false (nothing created) when the wave header is unreadable
 		long findOpenChannel (long start, long end);
 
 		long playDigitalSample (unsigned long sampleId, glm::vec3 pos = glm::vec3(-9999.0f,-9999.0,-9999.0f), bool allowDupes = false);

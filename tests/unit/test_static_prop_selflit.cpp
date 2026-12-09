@@ -27,3 +27,11 @@ TEST_CASE("selflit: any other vertex light, or an empty shape, is not a card") {
     CHECK_FALSE(mc2_prop::isSelfLitTwoSidedCard<V>(false, std::span<const V>(v)));
     CHECK_FALSE(mc2_prop::isSelfLitTwoSidedCard<V>(false, {}));
 }
+
+TEST_CASE("selflit: the Coil node name is recognised, anything else is not") {
+    CHECK(mc2_prop::isCoilNodeName("Coil"));
+    CHECK(mc2_prop::isCoilNodeName("coil"));
+    CHECK_FALSE(mc2_prop::isCoilNodeName("Coil2"));
+    CHECK_FALSE(mc2_prop::isCoilNodeName("Body"));
+    CHECK_FALSE(mc2_prop::isCoilNodeName(nullptr));
+}

@@ -5,9 +5,20 @@
 
 namespace mc2_prop {
 
+// Vertex light tag the static-prop batcher writes into a self-lit card (shaders/vulkan/color_prop_tier1.vert reads the same value).
+inline constexpr uint32_t kSelfLitCardTag = 0xfcffffffu;
+
 // A stock self-lit card (the power generator's spinning Coil) tags every vertex 0xffffffff
 // ("other light, add as authored"). An imported override (GLB/FBX, or the load placeholder) also
 // defaults to 0xffffffff when it has no authored colours, so imports are never cards.
+// The stock generator Coil reaches the batcher through the imported-mesh loader, so it is told apart from a
+// real GLB/FBX override by its node name rather than by that flag.
+inline bool isCoilNodeName(const char* id)
+{
+    return id && (id[0] == 'C' || id[0] == 'c') && (id[1] == 'o' || id[1] == 'O') && (id[2] == 'i' || id[2] == 'I')
+        && (id[3] == 'l' || id[3] == 'L') && id[4] == '\0';
+}
+
 template <class Vertex>
 inline bool isSelfLitTwoSidedCard(bool importedMesh, std::span<const Vertex> verts)
 {

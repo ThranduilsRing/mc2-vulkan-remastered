@@ -15,6 +15,7 @@ from lane_precheck import SCRATCH_CLONE_ARGS, Stop, TreeLock
 from smoke_lib.paths import PROOF_ROOT
 
 TARGETS = ('mc2', 'mc2_asset_viewer', 'mc2_tests', 'mc2_authored_order_seam', 'EditRel', 'build-cc-tgdump')
+NINJA_KINDS = ('mc2', 'mc2_asset_viewer', 'mc2_authored_order_seam', 'EditRel')   # one tree: built by ONE ninja call
 RECEIPTS = Path(os.environ.get('MC2_PRECHECK_RECEIPTS', 'A:/Games/mc2-ops/precheck'))
 SCHEMA = 2
 
@@ -100,7 +101,36 @@ def command(kind, ids=()):
                 "import sys; sys.path.insert(0, 'scripts'); import kit_payload; kit_payload.build_importer('.', jobs=3)"]
     if kind == 'mc2_tests':
         return [sys.executable, '-B', 'tools/build_contract_harnesses.py', '--compile-cache', '--unit-only', '-j', '3']
-    return [sys.executable, '-B', 'scripts/ninja_build.py', '-j3', kind]
+    return [sys.executable, '-B', 'scripts/ninja_build.py', '-j3', *(NINJA_KINDS if kind == 'ninja-all' else (kind,))]
+
+
+def build_phase(root, proof):
+    """Run every build row under ONE pool grant (one ticket, not six). The four ninja targets are one ninja call; only when it fails
+    does each target run alone, so each row names its own failure. Returns {kind: (rc, output)}."""
+    import build_tokens
+    results = {}
+    proof.mkdir(parents=True, exist_ok=True)
+
+    def one(kind, cmd, log):
+        try:
+            return run(root, cmd, log)
+        except OSError as exc:
+            log.parent.mkdir(parents=True, exist_ok=True)
+            log.write_text(str(exc), encoding='utf-8')
+            return 1, str(exc)
+
+    with build_tokens.pooled_grant(3, label='lane_finish_check builds'):
+        rc, output = one('ninja-all', command('ninja-all'), proof / 'ninja-all.log')
+        for kind in NINJA_KINDS:
+            if rc:
+                results[kind] = one(kind, command(kind), proof / (kind + '.log'))
+            else:
+                note = 'built by ninja-all.log (one ninja call for ' + ', '.join(NINJA_KINDS) + ')\n'
+                (proof / (kind + '.log')).write_text(note, encoding='utf-8')
+                results[kind] = (0, note)
+        for kind in ('mc2_tests', 'build-cc-tgdump'):
+            results[kind] = one(kind, command(kind), proof / (kind + '.log'))
+    return results
 
 
 def write_json(path, doc):
@@ -137,6 +167,38 @@ def baseline_receipt(base, kind):
         return None
 
 
+CLAIMED_BASELINES = {}   # lane root name -> the pool root held for its baseline checks; released when check() ends
+
+
+def baseline_tree(root, base):
+    """The tree baseline checks run in. It must be a cache-covered root: a clone at <lane>/build-finish-base is outside every sccache
+    base dir (its paths strip to a different key than the slot's), so its first build compiled everything cold. An existing legacy clone is
+    reused (already paid for); otherwise one pool root (tools/make_wt.py) is claimed for this lane and released when check() ends."""
+    legacy = root / 'build-finish-base'
+    if (legacy / '.git').exists():
+        return legacy
+    held = CLAIMED_BASELINES.get(root.name)
+    if held:
+        return held
+    import make_wt
+    try:
+        path = Path(make_wt.claim('finish-base-' + root.name, base=base))
+    except SystemExit as exc:
+        raise ValueError(f'no cache-covered baseline tree: {exc}') from None
+    CLAIMED_BASELINES[root.name] = path
+    return path
+
+
+def release_baseline(root):
+    path = CLAIMED_BASELINES.pop(root.name, None)
+    if path is not None:
+        try:
+            import make_wt
+            make_wt.release(str(path))
+        except (SystemExit, OSError) as exc:   # a failed release never fails the check; the root frees on the next claim by the same name
+            print(f'lane_finish_check: baseline tree {path} not released: {exc}')
+
+
 def baseline_check(root, base, kind, ids):
     # Compare pytest failures under this run's environment. A saved green
     # receipt from another host or run cannot rule out a baseline failure here.
@@ -145,9 +207,9 @@ def baseline_check(root, base, kind, ids):
         if cached is not None:
             return cached
     # Targeted baseline runs are not full-tip receipts.
-    tree = root / 'build-finish-base'
     saved = Path(PROOF_ROOT) / root.name / 'finish-base' / base / (kind + '.json')
     with TreeLock(str(RECEIPTS / 'finish-base' / (root.name + '.lock')), wait_s=600):
+        tree = baseline_tree(root, base)
         if not (tree / '.git').exists():
             tree.parent.mkdir(parents=True, exist_ok=True)
             console_child.run_console(subprocess.run, ['git', *SCRATCH_CLONE_ARGS, str(root), str(tree)], check=True)
@@ -192,6 +254,13 @@ def default_base(root):
 
 
 def check(root=ROOT, base_ref=None):
+    try:
+        return _check(root, base_ref)
+    finally:
+        release_baseline(root)
+
+
+def _check(root, base_ref):
     def git(*args):
         return console_child.run_console(subprocess.check_output, ['git', '-C', str(root), *args], text=True).strip()
     tip = git('rev-parse', 'HEAD')
@@ -204,14 +273,19 @@ def check(root=ROOT, base_ref=None):
     started = time.monotonic()
     # Bound all child build/lease waits; never launch a game.
     os.environ.update(MC2_BUILD_JOBS='3', MC2_BUILD_LOCK_WAIT='600', PYTHONDONTWRITEBYTECODE='1')
+    proof.mkdir(parents=True, exist_ok=True)
+    built = build_phase(root, proof)
     for kind in (*TARGETS, 'pytest', 'contracts'):
         log = proof / (kind + '.log')
-        try:
-            rc, output = run(root, command(kind), log)
-        except OSError as exc:
-            rc, output = 1, str(exc)
-            log.parent.mkdir(parents=True, exist_ok=True)
-            log.write_text(output, encoding='utf-8')
+        if kind in built:
+            rc, output = built[kind]
+        else:
+            try:
+                rc, output = run(root, command(kind), log)
+            except OSError as exc:
+                rc, output = 1, str(exc)
+                log.parent.mkdir(parents=True, exist_ok=True)
+                log.write_text(output, encoding='utf-8')
         ids = failures(kind, rc, output)
         row = dict(name=kind, status='PASS' if not rc else 'NEW', failures=ids, log=str(log))
         if rc and '<runner>' not in ids:

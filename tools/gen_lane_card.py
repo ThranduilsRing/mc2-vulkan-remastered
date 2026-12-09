@@ -4,6 +4,18 @@ from pathlib import Path
 
 SOURCE = Path('A:/Games/mc2-ops/lane-rules.md')  # drive-path: ok assignment's canonical source, generation on PC only
 OUTPUT = Path(__file__).resolve().parents[1] / 'docs/lane-card-claude.md'
+# The card must stay under 10000 bytes (test_committed_lane_card_and_agent_allowlists). History, box-only and superseded text lives
+# in the full rules; a line over LINE_CAP keeps its leading clauses and says so.
+SKIP_SECTIONS = ('## BOX CAPTURE ROWS', '## BOX TERRAIN LOOKS', '## MISTAKES OF')
+SKIP_LINES = ('- (SUPERSEDED', '- HISTORY:')
+LINE_CAP = 170
+
+
+def cap(line):
+    if len(line) <= LINE_CAP:
+        return line
+    cut = max(line.rfind(sep, 0, LINE_CAP) for sep in ('; ', ', ', ': '))
+    return line[:cut if cut > LINE_CAP // 2 else LINE_CAP].rstrip(' ,;:') + ' ...'
 
 
 def generate(source):
@@ -20,15 +32,17 @@ def generate(source):
             section = 'hosts'
         elif line.startswith('## '):
             section = line
-        if section == 'hosts':
+        if section == 'hosts' or section.startswith(SKIP_SECTIONS):
             continue
         if line.startswith('## '):
-            result.extend(['', line])
+            result.extend(['', re.sub(r' \([^()]*\)', '', line).split(' (', 1)[0]])   # dates, quotes and origins stay in the full rules
         elif line.startswith('- '):
             if line.startswith(('- Perf briefs', '- Mods:', '- Tracy runs', '- Cost is', '- Briefs quote')):
                 continue
+            if line.startswith(SKIP_LINES):
+                continue
             if line.startswith(('- **Tooling test', '- Priority:', '- Game-run defaults:')):
-                result.append(line)
+                result.append(cap(line))
                 continue
             # Retain exceptions; discard attribution and incidental examples.
             line = re.sub(r'\([^()]*\)', lambda m: m[0] if re.search(
@@ -38,7 +52,7 @@ def generate(source):
             sentences = re.split(r'(?<=[.!?]) (?=[A-Z`])', line)
             keep = [s for i, s in enumerate(sentences) if i == 0 or
                     re.search(r'Never |No bare |Lanes cap |Before your 15th|After a second|Hard cap:|Scratch:|Before deleting|Release slots|Nothing over', s)]
-            result.append(' '.join(keep).strip())
+            result.append(cap(' '.join(keep).strip()))
     return '\n'.join(result).rstrip() + '\n'
 
 

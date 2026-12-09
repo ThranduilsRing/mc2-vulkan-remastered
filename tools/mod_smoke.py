@@ -1181,7 +1181,7 @@ def battery(args) -> int:
               f'elapsed={time.monotonic() - engine_started:.1f}s', flush=True)
         layer_cache = {}
         # Staging stays serial: shared extraction/cache writes have one owner.
-        # The children run under the battery's one host lease (MC2_HOST_LEASE_BATCH, see battery_leased).
+        # Each child takes the host lease per game run (battery_leased holds none); an inherited batch from the gate still applies.
         with ThreadPoolExecutor(max_workers=workers) as pool:
             for entry in plan:
                 display, folder, layers, picks = entry
@@ -1228,22 +1228,10 @@ def battery(args) -> int:
 
 
 def battery_leased(args) -> int:
-    """Hold ONE host lease across the whole battery. run_smoke/capture children join it through MC2_HOST_LEASE_BATCH
-    (host_lease.holds), so they never queue again. A lease that is never obtained is NOT RUN, not a per-mission FAIL."""
-    if os.environ.get(host_lease.BATCH_ENV) or host_lease.disabled():
-        return battery(args)    # an outer batch (the gate) already holds it, or the owner switched leasing off
-    tag = f'mod-smoke-{os.getpid()}'
-    try:
-        host_lease.hold(tag, timeout_s=float(os.environ.get('MC2_HOST_LEASE_TIMEOUT') or 1200))
-    except host_lease.HostLeaseBusy as exc:
-        print(f'[mod_smoke] NOT RUN: battery host lease never obtained ({exc})', flush=True)
-        return 3
-    os.environ[host_lease.BATCH_ENV] = tag
-    try:
-        return battery(args)
-    finally:
-        os.environ.pop(host_lease.BATCH_ENV, None)
-        host_lease.release_batch(tag)
+    """GPU discipline (owner 2026-12-08): the battery holds NO host lease of its own. Each run_smoke/capture child takes the
+    lease for its own game run and gives it back when the engine exits, so a many-mission battery never keeps a GPU for its whole
+    length (the old one-batch-for-everything hold ran for hours). An inherited batch (the gate) still covers its children."""
+    return battery(args)
 
 
 def main() -> int:

@@ -27,6 +27,17 @@ inline constexpr float groundFootprintRadius(float extentRadius, bool jumping, b
     return jumping || airborne ? 0.0f : (extentRadius < 4.0f ? 4.0f : extentRadius);
 }
 
+// Weather::extractRenderDraw, at the render extract: the rain the frame draws. Weather::update moves the drops on the
+// sim tick, so the draw never reads Weather's own arrays.
+struct RainStreak { glm::vec3 position{0.0f}; float length = 0.0f; };
+struct WeatherDraw {
+    bool active = false;       // weatherActive
+    float rainLevel = 0.0f;
+    float ambientFactor = 0.0f; // mean camera ambient, sampled with the drops
+    std::vector<RainStreak> drops;
+    void clear() { active = false; rainLevel = ambientFactor = 0.0f; drops.clear(); }
+};
+
 struct RenderClock {
     int32_t turn = 0;
     float scenarioTime = 0.0f;
@@ -192,6 +203,8 @@ const HudSnapshot& hud();
 void drawHudWaypoints(const HudMover& row);
 void drawHudOverviewPath(const HudMover& row, unsigned long color);
 
+WeatherDraw& stagingWeather();
+const WeatherDraw& weatherDraw();
 RenderClock& stagingClock();
 RenderList& stagingList();
 const RenderClock& clock();
@@ -204,6 +217,7 @@ struct FrameDraws {
     RenderClock clock;
     RenderList list;
     HudSnapshot hud;
+    WeatherDraw weather;
 };
 std::shared_ptr<const FrameDraws> freezeDrawFrame(uint64_t sequence);
 RenderCore::FrameArena* drawArena(); // retained CPU sequence; null for inline tools

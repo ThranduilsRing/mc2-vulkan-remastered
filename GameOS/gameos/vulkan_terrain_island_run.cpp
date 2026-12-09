@@ -2,6 +2,7 @@
 namespace graphics { void pump_loading_events(); }
 extern bool g_terrainAuthoredMaterialsOnly;
 extern bool g_terrainAuthoredDetailNormal;
+extern bool g_terrainBiomeNoTalusBlocks;   // mclib/terrain_init.cpp: biome TalusBlocks = 0
 extern bool g_terrainBiomeArid;   // mclib/terrain_init.cpp: the mission biome asks for the desert cliff/talus/ripple material
 #include "diagnostic_trace.h"
 #include "Gates/gate_cold.h"
@@ -159,6 +160,10 @@ extern "C" int mc2_vk_terrain_island_prewarm(int w, int h) {
     import_matnormal(s, feed); g::pump_loading_events();
     import_baked_detail(s); g::pump_loading_events();
     if (feed.visualHeightCpu) snapshot_visual_height(s, feed);
+    // The light-grid compute pipeline otherwise compiles inside the first drawn frame.
+    if (mc2::gate::get<"MC2_LIGHT_GRID">()) (void)s->lightLists.prewarm(mc2vk::getOrCreateEngineVulkanContext());
+    // Likewise the RT terrain-sun bake pipeline and descriptor sets (created in the first frame the bake runs).
+    if (feed.shadowsEnabled) (void)mc2vk::rt::scene::prewarmTerrainSun();
     return 1;
 }
 
@@ -255,6 +260,7 @@ void fill_frame_ubo(TerrainIsland* s, const Mc2TerrainTier1Feed& feed,
     if (u.concreteDetail && s->cliffRockPresent) u.concreteDetail |= 2;   // TERRAIN-CLIFF-ROCK (bit 2: rock layers 2/3 bound)
     if (u.concreteDetail && (u.concreteDetail & 2) && g_terrainAuthoredMaterialsOnly && !s->concreteDetailRockKey.empty()) u.concreteDetail |= 8;   // TERRAIN-BIOME (bit 8: biome cliff rock on an authored-only mission)
     if (u.concreteDetail && g_terrainBiomeArid) u.concreteDetail |= 4;    // TERRAIN-BIOME (bit 4: arid cliff/talus/ripple material)
+    if (u.concreteDetail && g_terrainBiomeArid && g_terrainBiomeNoTalusBlocks) u.concreteDetail |= 16;   // bit 16: no scattered talus lumps
     u.concreteDetailStrength = 0.15f;   // normal gain over the cooked 2K sets; tuned in a viewed RTS-zoom montage
     u.detailTiling   = feed.detailTiling;
     u.detailStrength = feed.detailStrength;
@@ -702,7 +708,9 @@ static int run_terrain(int w, int h, TerrainIsland* supplied = nullptr,
 
     // Snapshot the height field (only re-copies when the feed version changes).
     { ZoneScopedN("VK-terrain-interop-height");   // VK-FLIP-FIELD-REPORT-1: GL->VK height copy
+    mc2_hitch2::Scope hs("terrain.height");
     if (!snapshot_height(s, feed)) { setFallback("height_snapshot_failed"); return 0; } }
+    mc2_hitch2::Scope copiesScope("terrain.copies");
 
     // VK-FLIP-FIELD-REPORT-1: atlas + per-frame shadow-map interop copies grouped in
     // one coarse zone (colormap/cement copy-once; static copy-once-per-generation since
@@ -749,6 +757,7 @@ static int run_terrain(int w, int h, TerrainIsland* supplied = nullptr,
     }
 
     } // texture imports and shadow-mask binding
+    copiesScope.end();
 
     // CPU staging cost so far (copies + snapshots); the per-parity UBO fill below is
     // added after the beginFrame wait so stageUs never absorbs the deferred retire.
@@ -802,11 +811,14 @@ static int run_terrain(int w, int h, TerrainIsland* supplied = nullptr,
     // Resolve on the render owner, before record_terrain copies a deferred plan.
     // A miss uses generic immediately, even when readiness changes mid-compile.
     const auto specBegin = std::chrono::steady_clock::now();
+    mc2_hitch2::Scope specScope("terrain.spec");
     const auto specKey = mc2::terrain::terrainSpecKey(common, target != nullptr,
         {static_cast<uint32_t>(s->colorRes->format), static_cast<uint32_t>(s->normalRes->format), static_cast<uint32_t>(s->depthRes->format)});
     const auto sunTlas = target ? nullptr : mc2vk::rt::scene::sunShadowTlas();
-    if (sunTlas && s->sunPipe && feed.shadowsEnabled)
+    if (sunTlas && s->sunPipe && feed.shadowsEnabled) {
+        mc2_hitch2::Scope bakeSunScope("terrain.bakeSun");
         mc2vk::rt::scene::bakeTerrainSun(feed, s->heightBuf.get(), s->visualHeightReady ? s->visualHeightBuf.get() : VK_NULL_HANDLE);
+    }
     const bool useSun = sunTlas && s->sunPipe && mc2vk::rt::scene::writeSunCutouts(s->sunSets[par]);
     s->sunSet = VK_NULL_HANDLE;
     if (useSun) {
@@ -835,7 +847,9 @@ static int run_terrain(int w, int h, TerrainIsland* supplied = nullptr,
         s->specLoggedCompiling = s->specVariants.compiling();
     }
 
-    sync_ring_bindings(s, par, uboSpan, lpSpans);
+    specScope.end();
+    { mc2_hitch2::Scope syncScope("terrain.syncRing");
+    sync_ring_bindings(s, par, uboSpan, lpSpans); }
     s->groundFrame.visualWaterEligible = common.visualMode != 0 && common.visualSide > 1;
     if (mc2_terrain_feed_observation_enabled()) {
         // Preserve the observation boundary's expanded legacy feed for exact A/B.
@@ -884,6 +898,7 @@ static int run_terrain(int w, int h, TerrainIsland* supplied = nullptr,
         | (diagLive ? (static_cast<uint64_t>(feed.visualHeightVersion) << 2) : 0ull);
     {
         ZoneScopedN("VKIsl.Terrain.RecordCache");
+        mc2_hitch2::Scope recCacheScope("terrain.recordCache");
         rec.cache.update(std::span<const Mc2TerrainTier1Patch>(feed.patches, patchCount), cacheKey, feed.cameraPosMC2[0], feed.cameraPosMC2[2],
             [&](const Mc2TerrainTier1Patch& pr, TerrainDraw& d) {
                 // TERRAIN-HIRES-NEAR-1: mode 1 (LOD0) draws a 4x-density mesh whose local offsets are
@@ -913,7 +928,8 @@ static int run_terrain(int w, int h, TerrainIsland* supplied = nullptr,
     if (!target) g_sceneClearedRenderFrame = g_mc2RenderFrame + 1u;   // main-view clear only
     unsigned long drawn = 0, skirtDrawn = 0;
     mc2vk::VulkanContext::RecordFn record;
-    if (!record_terrain(s, rctx, par, w, h, dynOffs, rec, drawn, skirtDrawn, record, target)) { setFallback("record_failed"); s->disabled = true; return 0; }
+    { mc2_hitch2::Scope recordScope("terrain.recordTerrain");
+    if (!record_terrain(s, rctx, par, w, h, dynOffs, rec, drawn, skirtDrawn, record, target)) { setFallback("record_failed"); s->disabled = true; return 0; } }
     if (target) {
         target->ground = s->groundFrame;
         *reflectedRecord = std::move(record);

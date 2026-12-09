@@ -120,3 +120,29 @@ TEST_CASE("pilot foliage fade: a crown on the eye-to-mech line is hit, one besid
 	CHECK_FALSE(camera::segmentTouchesCrown({20.0f, 30.0f, 10.0f}, {20.0f, 0.0f, 6.0f}, crown, 0.5f)); // passes 20 m to the side
 	CHECK_FALSE(camera::segmentTouchesCrown({0.0f, 30.0f, 3.0f}, {0.0f, 0.0f, 3.0f}, crown, 0.5f));   // runs under the crown, through the trunk height only
 }
+
+TEST_CASE("pilot size scaling: a stock medium keeps the rig, an assault is framed like one, a light is not pulled in") {
+	CHECK(camera::sizeScale(camera::kRefRadiusM) == doctest::Approx(1.0f));
+	CHECK(camera::sizeScale(5.0f) == doctest::Approx(1.0f));        // a light keeps the stock rig
+	CHECK(camera::sizeScale(0.0f) == doctest::Approx(1.0f));        // no model radius: stock
+	CHECK(camera::sizeScale(100.0f) == doctest::Approx(camera::kSizeMax));
+	const float size = camera::sizeScale(16.0f);                    // an MW5 assault
+	CHECK(size > 1.5f);
+	const camera::Rig medium = camera::chaseRig({0, 0, 0}, 0.0f, 0.0f, 0.0f, 0.0f);
+	const camera::Rig big = camera::chaseRig({0, 0, 0}, 0.0f, 0.0f, 0.0f, 0.0f, size);
+	// same frame slot: eye and framing height scale together, so the pitch and the mech's place on screen do not change, only its size
+	CHECK(big.pitchDeg == doctest::Approx(medium.pitchDeg).epsilon(kEps));
+	CHECK(big.eye.y == doctest::Approx(medium.eye.y * size).epsilon(kEps));
+	CHECK(big.slot.z == doctest::Approx(medium.slot.z * size).epsilon(kEps));
+	CHECK(camera::len(camera::sub(big.focus, big.eye)) == doctest::Approx(camera::kFocusAheadM).epsilon(kEps));
+	CHECK(big.pitchDeg < 60.0f);                                    // pulled back, never top-down
+}
+
+TEST_CASE("pilot arm easing: closes fast, opens slowly, never overshoots the target") {
+	float a = 40.0f;
+	for (int i = 0; i < 4; ++i) { const float n = camera::easeArm(a, 10.0f); CHECK(n < a); CHECK(n >= 10.0f); a = n; }
+	CHECK(a < 14.0f);                                               // nearly there after four frames
+	float b = 10.0f;
+	for (int i = 0; i < 4; ++i) { const float n = camera::easeArm(b, 40.0f); CHECK(n > b); CHECK(n <= 40.0f); b = n; }
+	CHECK(b < 20.0f);                                               // still opening: no snap back out
+}

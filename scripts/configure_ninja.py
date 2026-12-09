@@ -42,12 +42,18 @@ SCCACHE_DIR = os.environ.get("SCCACHE_DIR", "G:/mc2-build/compile-cache")
 LAUNCHER_SCRIPT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "cc_launcher.py").replace("\\", "/")
 
 
-# The permanent checkout roots. Registered temporary worktrees are added by compile_cache_env.
-SLOT_COUNT = 7
+# The permanent checkout roots: main, nightly, the lane slot pool and the scratch worktree pool. Nothing else shares the compile cache
+# (a root outside this list builds cold: see ensure_cache_server). The list is constant so the cache server never needs a restart while
+# lanes build (it used to be rebuilt from every registered worktree: 39 roots wanted, 37 on the server, and a restart only ever happens idle).
+SLOT_COUNT = 7                      # tools/lane_slot.py pool: A:/Games/mc2-slot01..07
+RETIRING_SLOT_NUMBERS = (11,)       # still on disk, never handed out; tools/lane_slot.py retire removes them
+WT_POOL_COUNT = 8                   # tools/make_wt.py pool of cache-covered scratch worktrees: G:/mc2-tmp/wt-pool-01..08
+WT_POOL_DIR = "G:/mc2-tmp"  # drive-path: ok fixed PC pool identity
+WT_POOL_ROOTS = [f"{WT_POOL_DIR}/wt-pool-{n:02d}" for n in range(1, WT_POOL_COUNT + 1)]
 from smoke_lib.paths import INSTALL_ROOT
 
 SCCACHE_FIXED_ROOTS = (["A:/Games/mc2-main", "A:/Games/mc2-nightly"] + [f"A:/Games/mc2-slot{n:02d}" for n in range(1, SLOT_COUNT + 1)]  # drive-path: ok fixed PC cache identities
-                       + [(INSTALL_ROOT + '/_precheck/tree')])
+                       + [(INSTALL_ROOT + '/_precheck/tree')] + WT_POOL_ROOTS)
 
 
 def _norm_root(p):
@@ -61,13 +67,7 @@ def root_in_fixed_list(root, roots=SCCACHE_FIXED_ROOTS):
 
 def compile_cache_env(root):
     """Share cache keys by stripping each checkout's own root from compiler inputs."""
-    roots = list(SCCACHE_FIXED_ROOTS)
-    if os.name == "nt" and os.path.isdir(root):
-        worktrees = console_child.run_console(subprocess.run, ["git", "-C", root, "worktree", "list", "--porcelain"],
-                                              capture_output=True, text=True)
-        if worktrees.returncode == 0:
-            paths = [line[len("worktree "):] for line in worktrees.stdout.splitlines() if line.startswith("worktree ")]
-            roots.extend(sorted({path for path in paths if _norm_root(path).startswith("g:/mc2-tmp/wt-")}))
+    roots = list(SCCACHE_FIXED_ROOTS)   # constant, independent of `root` and of the registered worktrees
     legacy = SCCACHE_DIR.replace("\\", "/").rstrip("/").lower() == "e:/mc2-compile-cache"
     return {"SCCACHE_DIR": "G:/mc2-build/compile-cache" if legacy else SCCACHE_DIR,
             "SCCACHE_CACHE_SIZE": "50G" if legacy else os.environ.get("SCCACHE_CACHE_SIZE", "50G"),
@@ -87,8 +87,12 @@ def ensure_cache_server(root, env_extra):
     """Apply changed cache roots on an idle server; leave active compilers alone."""
     roots = env_extra.get("SCCACHE_BASEDIRS", ";".join(SCCACHE_FIXED_ROOTS)).split(";")
     if not root_in_fixed_list(root, roots):
-        print(f"[sccache] WARNING: {root} is NOT in the fixed base-dir list; it will not share the compile cache "
-              "(cold build). Use tools/lane_slot.py acquire to get a slot worktree.", flush=True)
+        # A cold full build is 10-20 h/week of lane time (tooling-robustness-review-1 finding 3): refuse it, do not just warn.
+        if os.environ.get("MC2_ALLOW_COLD") != "1":
+            sys.exit(f"[sccache] REFUSED: {root} is outside the cache-covered roots, so every compile would be cold (a full rebuild). "
+                     "Work in a slot (`py -3 tools/lane_slot.py acquire`) or a pool worktree (`py -3 tools/make_wt.py claim --name <lane>` "
+                     f"-> {WT_POOL_DIR}/wt-pool-NN). MC2_ALLOW_COLD=1 overrides this for a one-off cold build.")
+        print(f"[sccache] WARNING: MC2_ALLOW_COLD=1: {root} is outside the cache-covered roots; this build is cold.", flush=True)
     env = dict(os.environ, **env_extra)
     shown = subprocess.run([SCCACHE_EXE, "-s"], env=env, capture_output=True, text=True,
                            **console_child.child_kwargs(redirected=True)).stdout.lower()
@@ -99,14 +103,45 @@ def ensure_cache_server(root, env_extra):
                 active = proc.names()
             except OSError:
                 # An unknown inventory must never authorize a restart while another lane may compile.
-                print("[sccache] restart deferred: process inventory unavailable", flush=True)
+                print("[sccache] restart deferred: process inventory unavailable" + _uncovered_note(root, shown), flush=True)
                 return
             if active & {"ninja.exe", "cl.exe", "link.exe"}:
-                print("[sccache] restart deferred: a ninja/cl/link process is running", flush=True)
+                print("[sccache] restart deferred: a ninja/cl/link process is running" + _uncovered_note(root, shown), flush=True)
                 return
         subprocess.run([SCCACHE_EXE, "--stop-server"], env=env, capture_output=True, **console_child.child_kwargs(redirected=True))
         subprocess.run([SCCACHE_EXE, "--start-server"], env=env, capture_output=True, **console_child.child_kwargs(redirected=True))
         pin_cache_server()
+
+
+def _uncovered_note(root, shown):
+    """When the restart is deferred, say if the RUNNING server still lacks this root (the build is then cold despite the fixed list)."""
+    if root_in_fixed_list(root, server_base_dirs(shown)):
+        return ""
+    return (f"; WARNING the running cache server does not cover {root}, so this build is cold until it is restarted on an idle host "
+            "(orchestrator: `py -3 scripts/configure_ninja.py --restart-cache-server`)")
+
+
+def restart_cache_server(force=False):
+    """Orchestrator tool: restart the cache server with the current fixed roots. Refuses while ninja/cl/link run unless force (a restart
+    during a compile fails the in-flight wrapper calls). -> process exit code."""
+    env = dict(os.environ, **compile_cache_env(os.getcwd()))
+    if os.name == "nt" and not force:
+        try:
+            active = proc.names()
+        except OSError:
+            print("[sccache] not restarted: process inventory unavailable (--force overrides)")
+            return 2
+        if active & {"ninja.exe", "cl.exe", "link.exe"}:
+            print("[sccache] not restarted: a ninja/cl/link process is running (retry when idle, or --force)")
+            return 2
+    subprocess.run([SCCACHE_EXE, "--stop-server"], env=env, capture_output=True, **console_child.child_kwargs(redirected=True))
+    subprocess.run([SCCACHE_EXE, "--start-server"], env=env, capture_output=True, **console_child.child_kwargs(redirected=True))
+    pin_cache_server()
+    shown = subprocess.run([SCCACHE_EXE, "-s"], env=env, capture_output=True, text=True,
+                           **console_child.child_kwargs(redirected=True)).stdout.lower()
+    ok = server_base_dirs(shown) == {_norm_root(r) for r in SCCACHE_FIXED_ROOTS}
+    print(f"[sccache] restarted; server base dirs {'match' if ok else 'DO NOT match'} the {len(SCCACHE_FIXED_ROOTS)} fixed roots")
+    return 0 if ok else 1
 
 
 def pin_cache_server():
@@ -233,7 +268,12 @@ def main():
     ap.add_argument("--no-compile-cache", action="store_true",
                     help="opt out of the default: build through sccache (shared G:/mc2-build/compile-cache; SCCACHE_DIR overrides), /Zi -> /Z7, PCH off")
     ap.add_argument("--cache-pch", action="store_true", help="keep the precompiled header on (the cached tree defaults to PCH off)")
+    ap.add_argument("--restart-cache-server", action="store_true",
+                    help="orchestrator, idle host only: restart the sccache server so it covers every fixed root (slots, wt-pool-01..08)")
+    ap.add_argument("--force", action="store_true", help="with --restart-cache-server: restart even while ninja/cl/link run")
     a = ap.parse_args()
+    if a.restart_cache_server:
+        sys.exit(restart_cache_server(a.force))
     root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     tree = configure(root, a.build_dir, not a.no_compile_cache, a.cache_pch)
     print(f"[configure_ninja] configured -> {tree}")

@@ -14,6 +14,7 @@ namespace {
 RenderClock g_clock;
 RenderList g_list;
 HudSnapshot g_hud;
+WeatherDraw g_weather;
 std::mutex g_poolMutex;
 std::vector<std::unique_ptr<FrameDraws>> g_pool;   // recycled frames: vectors keep their capacity
 thread_local const FrameDraws* g_drawFrame = nullptr;
@@ -32,6 +33,11 @@ HudSnapshot& stagingHud() {
     mc2::overlap::assertMainThread("stagingHud");
     return g_hud;
 }
+WeatherDraw& stagingWeather() {
+    mc2::overlap::assertMainThread("stagingWeather");
+    return g_weather;
+}
+const WeatherDraw& weatherDraw() { return g_drawFrame ? g_drawFrame->weather : g_weather; }
 const RenderClock& clock() { return g_drawFrame ? g_drawFrame->clock : g_clock; }
 const RenderList& list() { return g_drawFrame ? g_drawFrame->list : g_list; }
 const HudSnapshot& hud() { return g_drawFrame ? g_drawFrame->hud : g_hud; }
@@ -68,10 +74,12 @@ std::shared_ptr<const FrameDraws> freezeDrawFrame(uint64_t sequence) {
     frame->list.fx.swap(g_list.fx);
     frame->list.effects.swap(g_list.effects);
     std::swap(frame->hud, g_hud);
+    std::swap(frame->weather, g_weather);
     return std::shared_ptr<const FrameDraws>(frame, [](const FrameDraws* done) {
         auto* f = const_cast<FrameDraws*>(done);   // sole owner here; empty the streams (marker holders release on this thread) and recycle
         f->list.clear();
         f->hud.clear();
+        f->weather.clear();
         std::lock_guard<std::mutex> lock(g_poolMutex);
         g_pool.emplace_back(f);
     });
