@@ -1060,3 +1060,58 @@ TEST_CASE("advanced: networked games publish stock knobs") {
     CHECK(advancedIsStock(rulesToPublish(true, g)));
     CHECK(rulesToPublish(false, g).rangeScale == 150);
 }
+
+TEST_CASE("advanced: non-stock knobs ride the campaign save, a stock-knob save carries none, a ruleset file reloads") {
+    Unpublished guard;
+    const char* const knobKeys[] = {"RangeScale", "DamageScale", "HeatGeneration", "HeatDissipation", "BvWeapon", "BvArmor", "BvStructure", "BvExcess"};
+    const auto fileText = [](const std::string& path) { std::ifstream f(path, std::ios::binary); std::stringstream s; s << f.rdbuf(); return s.str(); };
+
+    // Non-stock knobs: written to the save, restored on load over a stale stock campaign.
+    GameRules custom = battleTechPreset();
+    custom.rangeScale = 130; custom.damageScale = 75; custom.heatGeneration = 0; custom.heatDissipation = 250;
+    custom.bvWeapon = 120; custom.bvArmor = 80; custom.bvStructure = 90; custom.bvExcess = 20;
+    LogisticsMissionInfo withKnobs;
+    withKnobs.setRules(custom);
+    const std::string knobSave = saveToFile(withKnobs, "game_rules_adv_knobs");
+    const std::string knobText = fileText(knobSave);
+    for (const char* k : knobKeys) CHECK(knobText.find(k) != std::string::npos);
+    LogisticsMissionInfo reloaded;
+    reloaded.setRules(GameRules{});
+    FitIniFile in;
+    REQUIRE(in.open(knobSave.c_str()) == NO_ERR);
+    CHECK(reloaded.load(in).has_value());
+    in.close();
+    std::remove(knobSave.c_str());
+    CHECK(reloaded.getRules().rangeScale == 130); CHECK(reloaded.getRules().damageScale == 75);
+    CHECK(reloaded.getRules().heatGeneration == 0); CHECK(reloaded.getRules().heatDissipation == 250);
+    CHECK(reloaded.getRules().bvWeapon == 120); CHECK(reloaded.getRules().bvArmor == 80);
+    CHECK(reloaded.getRules().bvStructure == 90); CHECK(reloaded.getRules().bvExcess == 20);
+    CHECK_FALSE(advancedIsStock(reloaded.getRules()));
+
+    // A stock-knob save (page rules changed, even with the block forced by a running game) names no knob key.
+    for (bool published : {false, true}) {
+        g_published = published;
+        g_current = GameRules{};
+        LogisticsMissionInfo stockKnobs;
+        stockKnobs.setRules(battleTechPreset());
+        const std::string stockSave = saveToFile(stockKnobs, "game_rules_adv_stock");
+        const std::string stockText = fileText(stockSave);
+        std::remove(stockSave.c_str());
+        CHECK(stockText.find("[GameRules]") != std::string::npos);
+        for (const char* k : knobKeys) CHECK(stockText.find(k) == std::string::npos);
+    }
+
+    // A ruleset file on disk: save, read back, load; the knobs come back and the file is also a valid mod rules file.
+    const std::string rsPath = "game_rules_adv_ruleset.cfg";
+    { std::ofstream out(rsPath, std::ios::binary); out << rulesetText(custom); }
+    GameRules loadedRules; std::vector<std::string> changed, problems;
+    applyModRulesText(loadedRules, fileText(rsPath), changed, problems);
+    std::remove(rsPath.c_str());
+    CHECK(problems.empty());
+    CHECK(loadedRules.rangeScale == 130); CHECK(loadedRules.damageScale == 75); CHECK(loadedRules.bvExcess == 20);
+    CHECK(loadedRules.heatDissipation == 250); CHECK(loadedRules.dropLimitMode == custom.dropLimitMode);
+
+    // Networked games publish stock knobs whatever the campaign holds.
+    CHECK(advancedIsStock(rulesToPublish(true, custom)));
+    CHECK(rulesToPublish(false, custom).rangeScale == 130);
+}
