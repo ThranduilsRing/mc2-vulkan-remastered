@@ -604,11 +604,13 @@ void main() {
         baseColor *= lerp(1.0, uT.snowBrightnessDampen, f3Snow);
         // GroundRockLook bit 1 (owner 12-09, "isn't it night?"): by night the prelit colormap's bright ground (bare rock, snow) rolls off toward
         // moonlit grey-blue; dark ground is untouched. Pools, mechs and props light separately.
-        if ((uT.groundRockLook & 1) != 0 && uEnv.sceneLight.x < 1.0) {
+        // Bit 32 is the gentler step of the same roll-off (higher knee, softer curve: bare rock stays readable as moonlit rock instead of near black).
+        if ((uT.groundRockLook & 33) != 0 && uEnv.sceneLight.x < 1.0) {
             float night = saturate((1.0 - uEnv.sceneLight.x) / 0.45);   // 0 by day, 1 at full night (kNightGroundScale 0.55)
             float gl = dot(baseColor, float3(0.299, 0.587, 0.114));
-            const float kKnee = 0.18;
-            float gc = gl > kKnee ? kKnee * pow(gl / kKnee, 0.25) : gl;
+            const bool gentle = (uT.groundRockLook & 32) != 0;
+            const float kKnee = gentle ? 0.32 : 0.18;
+            float gc = gl > kKnee ? kKnee * pow(gl / kKnee, gentle ? 0.55 : 0.25) : gl;
             const float3 kMoonTint = float3(0.80, 0.93, 1.15);
             float3 moonCol = baseColor * (gc / max(gl, 1e-4)) * (kMoonTint / dot(kMoonTint, float3(0.299, 0.587, 0.114)));
             baseColor = lerp(baseColor, moonCol, night * (1.0 - F3pc));
