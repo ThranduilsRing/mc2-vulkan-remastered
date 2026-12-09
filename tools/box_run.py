@@ -6,6 +6,8 @@
     py -3 tools/box_run.py --gpu 0 -- smoke-lite capture:mc2_01:mc2_01_saved_205644 determinism:mc2_10
     py -3 tools/box_run.py --seed          # once: build the golden install on the box (needs the Windows golden)
     py -3 tools/box_run.py --resume RUN_ID
+    py -3 tools/box_run.py --detach -- <rows>   # anything over ~5 min: prints RUN_ID at once; then --wait RUN_ID (the pueue --queue/--wait path needs the box queue, which is down)
+Exit 6 = box unreachable (no silent PC fallback; --allow-local opts in), 7 = SSH link lost while polling (run lives on: --resume RUN_ID).
 
 Steps (each timed, summary printed at the end): lock a GPU, git-bundle HEAD to the box mirror, clang build in
 /workspace/lanes/box-lane-NN/src (worktree slot, reused across branches), install = hardlink copy of the golden install
@@ -311,9 +313,22 @@ drop_lock() {   # give the GPU back the moment the launch ends; the next launch 
   rm -f "$GL_LOCKS/$SB.owner" "$GL_LOCKS/$SB.row"
   release_slots; GOT=""; SB=""; SLOT=""
 }
+gl_lease_free() { [ -f scripts/smoke_lib/host_lease.py ] || return 0; python3 scripts/smoke_lib/host_lease.py free >/dev/null 2>&1; rc=$?; [ $rc -ne 1 ]; }   # only exit 1 (every slot held) is busy: unreadable lease state counts as free, never wedge a row on a broken check
+gl_lease_gate() {   # HOST LEASE BEFORE GPU: the harness inside a game launch queues on the per-GPU host lease; waiting there holds the GPU for nothing (a gpu: row sat 750 s, then hit GPU_HOLD_CAP). Here the GPU is released while the lease is busy, then re-queued.
+  local t0=$SECONDS lim=${MC2_BOX_LEASE_PRE_S:-1200} dropped="" rc
+  while ! gl_lease_free; do
+    if [ -n "$GOT" ]; then drop_lock; dropped=1; echo "[box_run] HOST_LEASE_FIRST: host lease busy, GPU released while waiting"; fi
+    [ $((SECONDS - t0)) -ge "$lim" ] && { echo "[box_run] HOST_LEASE_WAIT: lease still busy after ${lim}s; launching anyway (the harness queues on it)"; break; }
+    sleep $((3 + RANDOM % 4))
+  done
+  [ -n "$dropped" ] && echo "[box_run] host lease free after $((SECONDS - t0))s: re-queueing for a GPU"
+  [ -z "$GOT" ] && { take_lock; GL_RETAKEN=1; }
+  return 0
+}
 gl_run() {   # gl_run <command...>: ONE game launch. Holds the lock for this command only (takes it if the caller has not), kills the game at the hold cap
   local own="" rc t0 cap=${GL_ROWCAP:-$GL_CAP}
   [ -z "$GOT" ] && { take_lock; own=1; }
+  GL_RETAKEN=""; gl_lease_gate; [ -n "$GL_RETAKEN" ] && own=1   # a lock the gate re-took is this launch's own
   [ -n "$SB" ] && echo "${GL_LABEL:-launch}" > "$GL_LOCKS/$SB.row"   # STATUS.json shows the row the GPU is on
   gl_prefix
   t0=$SECONDS
@@ -987,7 +1002,10 @@ def has_vk_headless(repo):
     return console_child.run_console(subprocess.run, ["git", "-C", str(repo), "merge-base", "--is-ancestor", "eac614635", "HEAD"], capture_output=True).returncode == 0
 
 
-PROBE_ATTEMPTS, PROBE_CONNECT_TIMEOUT, PROBE_TIMEOUT, PROBE_BACKOFF_S = 3, 20, 30, 5
+PROBE_ATTEMPTS, PROBE_CONNECT_TIMEOUT, PROBE_TIMEOUT, PROBE_BACKOFF_S = 5, 30, 40, 5   # a load-40 box can take 20+ s to answer one handshake; 5 tries with 5/10/15/20 s backoff is ~2-4 min
+UNREACHABLE_EXIT = 6   # box requested, probe failed every retry, no --allow-local: never a silent PC run
+POLL_ATTEMPTS = 10     # polling a detached run rides out an SSH drop of ~3 min (1+2+4+8+16+30+30+30+30 s) before giving up
+LINK_LOST_EXIT = 7     # the SSH link stayed down while polling a detached run: the run lives on, `--resume RUN_ID` collects it
 
 
 def _backoff(seconds):
@@ -1003,7 +1021,8 @@ def probe():
     rc = 1
     for attempt in range(1, PROBE_ATTEMPTS + 1):
         try:
-            r = run(["ssh", "-o", f"ConnectTimeout={PROBE_CONNECT_TIMEOUT}", *SSH[1:], "true"], capture_output=True, timeout=PROBE_TIMEOUT)
+            # `true` is a shell builtin on the far side (no remote process spawn beyond sshd's own shell); BatchMode never prompts
+            r = run(["ssh", "-o", f"ConnectTimeout={PROBE_CONNECT_TIMEOUT}", "-o", "BatchMode=yes", *SSH[1:], "true"], capture_output=True, timeout=PROBE_TIMEOUT)
             rc = r.returncode
             if rc == 0:
                 return 0
@@ -1277,18 +1296,22 @@ def local_reports(repo, sha8):
     return Path(os.environ.get("MC2_BOX_PROOFS", (PROOF_ROOT + '/box'))) / Path(repo).resolve().name / sha8
 
 
-def retry_ssh(cmd, **kwargs):
-    for attempt in range(4):
+class LinkLost(OSError):
+    """The SSH link to the box stayed down through every retry."""
+
+
+def retry_ssh(cmd, attempts=4, backoff_cap=None, **kwargs):
+    for attempt in range(attempts):
         try:
             result = run(cmd, timeout=60, **kwargs)
             if result.returncode:
                 raise OSError(f"ssh rc={result.returncode}: {result.stderr!r}"[-400:])
             return result.stdout
         except (OSError, subprocess.TimeoutExpired) as exc:
-            if attempt == 3:
-                raise OSError(f"box transfer failed after 4 attempts: {exc}") from exc
+            if attempt == attempts - 1:
+                raise LinkLost(f"box transfer failed after {attempts} attempts: {exc}") from exc
             print(f"[box_run] SSH retry {attempt + 1}: {exc}", flush=True)
-            time.sleep(2 ** attempt)
+            _backoff(min(2 ** attempt, backoff_cap or 2 ** attempt))
 
 
 def launch_job(job, script, args, out_remote):
@@ -1351,7 +1374,7 @@ def poll_job(job, local_out):
     deadline = time.monotonic() + 60
     while True:
         rc, parts = None, []
-        for line in retry_ssh([*SSH, poll], capture_output=True, text=True).splitlines():
+        for line in retry_ssh([*SSH, poll], attempts=POLL_ATTEMPTS, backoff_cap=30, capture_output=True, text=True).splitlines():
             name, _, size = line.partition(" ")
             if line == "pending":
                 if time.monotonic() >= deadline:
@@ -1596,7 +1619,9 @@ def main():
     ap.add_argument("--deploy-box", action="store_true", help="install tools/box/ on the box (backs up what it replaces); --revert [TS] undoes it")
     ap.add_argument("--revert", metavar="TS", nargs="?", const="", help="with --deploy-box: restore the backup TS (default newest)")
     ap.add_argument("--repo", default=str(Path(__file__).resolve().parents[1]))
-    ap.add_argument("--local", action="store_true", help="run the rows on THIS PC's RTX 2070 via tools/pc_run.py (no box). Also MC2_BOX_LOCAL=1, or automatic when the box does not answer (MC2_BOX_AUTO_LOCAL=0 turns the fallback off)")
+    ap.add_argument("--allow-local", action="store_true", help="only with this flag may an unreachable box send the rows to the PC 2070 (tools/pc_run.py); without it a failed probe exits 6 (also MC2_BOX_AUTO_LOCAL=1)")
+    ap.add_argument("--detach", action="store_true", help="launch the run on the box and print its RUN_ID at once (no SSH link needed afterwards); collect with --wait RUN_ID (or --resume RUN_ID). Works without the pueue queue")
+    ap.add_argument("--local", action="store_true", help="run the rows on THIS PC's RTX 2070 via tools/pc_run.py (no box). Also MC2_BOX_LOCAL=1. An unanswered box does NOT fall back to the PC unless --allow-local")
     ap.add_argument("rows", nargs="*")
     a = ap.parse_args([x for x in sys.argv[1:] if x != "--"])
     repo = Path(a.repo)
@@ -1609,8 +1634,12 @@ def main():
     local = a.local or os.environ.get("MC2_BOX_LOCAL") == "1" or retired
     if retired and not (a.local or os.environ.get("MC2_BOX_LOCAL") == "1"):
         print("[box_run] the BOX file carries retired=1 (A:/Games/mc2-ops/BOX): running the rows on the PC 2070 via tools/pc_run.py", file=sys.stderr, flush=True)
-    elif a.rows and not local and not a.dry_run and not box_only and os.environ.get("MC2_BOX_AUTO_LOCAL", "1") != "0" and probe() != 0:
-        print("[box_run] LOUD: the box probe failed 3 times, so these rows went to the PC (tools/pc_run.py), not the box; the PC is at its lane cap", file=sys.stderr, flush=True)
+    elif (a.rows or a.gate) and not local and not a.dry_run and not box_only and probe() != 0:
+        if not (a.allow_local or os.environ.get("MC2_BOX_AUTO_LOCAL") == "1"):
+            print(f"[box_run] BOX_UNREACHABLE: the box probe failed {PROBE_ATTEMPTS} times (SSH {HOST}:{PORT}); the rows were NOT run anywhere. "
+                  "The PC is at its lane cap, so there is no silent fallback: retry in a minute, or pass --allow-local to run on the PC 2070 deliberately.", file=sys.stderr, flush=True)
+            return UNREACHABLE_EXIT
+        print(f"[box_run] LOUD: --allow-local: the box probe failed {PROBE_ATTEMPTS} times, so these rows go to the PC (tools/pc_run.py), not the box", file=sys.stderr, flush=True)
         local = True
     if local:
         if box_only or a.queue:
@@ -1622,13 +1651,19 @@ def main():
         if not rows:
             ap.error("give at least one row, e.g. smoke-lite")
         return pc_run.run_rows(rows, repo, dry_run=a.dry_run)
+    if a.wait and "/" in a.wait and not a.resume:
+        a.resume, a.wait = a.wait, None   # --wait takes a --detach RUN_ID as well as a queued task id
     if a.resume:
         if not re.fullmatch(r"[A-Za-z0-9_-][A-Za-z0-9_.-]*/[0-9a-f]{8}/[0-9a-f]{32}", a.resume):
             ap.error("invalid box run ID")
         lane, sha8, nonce = a.resume.split("/")
         local_out = local_reports(repo, sha8) / nonce
         print(f"[box_run] run={a.resume} reports={local_out}", flush=True)
-        rc = attach_job(f"/workspace/lanes/{lane}/out/{sha8}/{nonce}/.job", local_out)
+        try:
+            rc = attach_job(f"/workspace/lanes/{lane}/out/{sha8}/{nonce}/.job", local_out)
+        except LinkLost as exc:
+            print(f"[box_run] LINK_LOST: {exc}; the run continues on the box. Collect it with: py -3 tools/box_run.py --resume {a.resume}", file=sys.stderr, flush=True)
+            return LINK_LOST_EXIT
         name, code = verdict(rc, row_codes(local_out / "rows.tsv"))
         print(f"[box_run] verdict={name}")
         return code
@@ -1757,7 +1792,14 @@ def main():
                     (script, gpu, branch, sha, out_remote, str(cap0), rows_b64(a.rows), identity))
     print(f"[box_run] run={run_id} reports={local_out}", flush=True)
     launch_job(job, script, f"{runner} {args}", out_remote)
-    rc = attach_job(job, local_out)
+    if a.detach:
+        print(f"[box_run] DETACHED run={run_id}: collect with  py -3 tools/box_run.py --wait {run_id}", flush=True)
+        return 0
+    try:
+        rc = attach_job(job, local_out)
+    except LinkLost as exc:
+        print(f"[box_run] LINK_LOST: {exc}; the run continues on the box. Collect it with: py -3 tools/box_run.py --resume {run_id}", file=sys.stderr, flush=True)
+        return LINK_LOST_EXIT
     t["remote + copy-back"] = time.time() - t1
     print(f"[box_run] gpu={gpu} (see run log for the one taken) sha={sha[:12]} rc={rc} reports={local_out}")
     print("[box_run] timings: " + ", ".join(f"{k}={v:.0f}s" for k, v in t.items()) + f", total={time.time() - t0:.0f}s")
