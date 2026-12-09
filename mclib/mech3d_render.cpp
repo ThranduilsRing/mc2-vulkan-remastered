@@ -420,7 +420,9 @@ bool Mech3DAppearance::recalcBounds (void)
 
 long Mech3DAppearance::render (long depthFixup)
 {
-	mc2::overlap::assertSimQuiescent("draw:Mech3DAppearance::render");   // [SIM-OFFPATH-2 audit] live read inside draw_screen
+	// The draw reads the presented pose (renderAnim_ and the presentation-pass members, settled at extract) and the
+	// frame's gosFX clones. The tick writes only the sim* staging block (simPose*, pendingSim*, simPosition_ ...), which
+	// this function never touches (scripts/tests/test_mover_render_presented_state.py), so it may overlap the tick.
 	if (!eye) return 0;
 	// FX_COUNT one-time init: register the shutdown emit from a code path that
 	// is guaranteed to run (a discardable anon-namespace static can be elided
@@ -892,7 +894,7 @@ long Mech3DAppearance::render (long depthFixup)
 					}
 				}
 				
-				if ((unitAnim().currentGestureId == GestureJump) && unitAnim().inJump && jumpJetEffect && jumpJetEffect->IsExecuted())
+				if ((presentedAnimation().currentGestureId == GestureJump) && presentedAnimation().inJump && jumpJetEffect && jumpJetEffect->IsExecuted())
 				{
 					long jumpNodeId = mechType->numSmokeNodes + mechType->numWeaponNodes;
 					glm::vec3 jumpNodePos = getNodePosition(jumpNodeId);
@@ -1041,7 +1043,7 @@ long Mech3DAppearance::render (long depthFixup)
 		}
 	}
 
-	if (contactView.model && unitAnim().rightArmOff && rightArm && rightArmInView)
+	if (contactView.model && presentedAnimation().rightArmOff && rightArm && rightArmInView)
 	{
 		Camera::HazeFactor = rightArmHazeFactor;
 
@@ -1085,7 +1087,7 @@ long Mech3DAppearance::render (long depthFixup)
 		}
 	}
  	
-	if (contactView.model && unitAnim().leftArmOff && leftArm && leftArmInView)
+	if (contactView.model && presentedAnimation().leftArmOff && leftArm && leftArmInView)
 	{
 		Camera::HazeFactor = leftArmHazeFactor;
 

@@ -172,6 +172,8 @@ namespace gosFX
 	public:
 		void
 			TestInstance() const;
+		void
+			CopyDrawState(const Effect& src) override;
 
 	//----------------------------------------------------------------------------
 	// API

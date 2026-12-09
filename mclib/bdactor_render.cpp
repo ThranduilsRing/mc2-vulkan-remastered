@@ -45,7 +45,20 @@ uint32_t captureForcedBuildingHighlight()
 
 long BldgAppearance::render (long depthFixup)
 {
-	mc2::overlap::assertSimQuiescent("draw:BldgAppearance::render");   // [SIM-OFFPATH-2 audit] live read inside draw_screen
+	// The draw reads the record copied at the render extract. Only a draw that never went through an extract (no record yet)
+	// falls back to the live members, and that is the one read the overlap audit still flags.
+	DrawRecord liveRecord;
+	if (!drawRecord_.valid) {
+		mc2::overlap::assertSimQuiescent("draw:BldgAppearance::render");   // [SIM-OFFPATH-2 audit] live read inside draw_screen
+		liveRecord = {position, rotation, selected, teamId, homeTeamRelationship, unitAnim().bdAnimationState, unitAnim().currentFrame, true};
+	}
+	const DrawRecord& rec = drawRecord_.valid ? drawRecord_ : liveRecord;
+	// These shadow the tick-written members for the rest of the body: every read below is of the extract-time copy.
+	const glm::vec3 position = rec.position;
+	const float rotation = rec.rotation;
+	const long selected = rec.selected;
+	const long teamId = rec.teamId;
+	const long homeTeamRelationship = rec.homeTeamRelationship;
 	if (!eye) return 0;
 	if (appearType && !S_stricmp(appearType->name, "karnov") && mc2_diag::tagRequested("SUPPORT_CRAFT")) {
 		static unsigned frames = 0;
@@ -53,7 +66,7 @@ long BldgAppearance::render (long depthFixup)
 			const auto lo = bldgShape->GetMinBox();
 			const auto hi = bldgShape->GetMaxBox();
 			mc2::fmt::print_err("[SUPPORT_CRAFT] event=appearance turn={} shape={:016X} inView={} lod={} anim={} pos={},{},{} bounds={},{},{}:{},{},{} radius={}\n",
-				turn, mc2::fmt::as_ptr(static_cast<void*>(bldgShape)), inView, currentLOD, unitAnim().currentFrame,
+				turn, mc2::fmt::as_ptr(static_cast<void*>(bldgShape)), inView, currentLOD, rec.currentFrame,
 				position.x, position.y, position.z, lo.x, lo.y, lo.z, hi.x, hi.y, hi.z, bldgShape->GetExtentRadius());
 		}
 	}
@@ -61,9 +74,9 @@ long BldgAppearance::render (long depthFixup)
 		static unsigned culled = 0;
 		if ((culled++ < 8 || culled % 600 == 0) && mc2_diag::tagRequested("SUPPORT_CRAFT"))
 			mc2::fmt::print_err("[SUPPORT_CRAFT] event=culled name={} x={} y={} z={} frame={}\n",
-				mc2::fmt::safe(appearType->name), position.x, position.y, position.z, unitAnim().currentFrame);
+				mc2::fmt::safe(appearType->name), position.x, position.y, position.z, rec.currentFrame);
 	}
-	if (inView && IsStaticNow() && bldgShape) {
+	if (inView && isStaticNowInState(rec.animationState) && bldgShape) {
 		// Settled presentation can skip touch/update. Refresh dynamic lighting before
 		// stamping render liveness, or that stamp would certify a retired row.
 		if (static_light_row::needsResubmit(staticReg.lightDataIndex, mc2LightSlotBakedHighWater(),
@@ -145,7 +158,7 @@ long BldgAppearance::render (long depthFixup)
 			static uint64_t s_diag_static_now_false_other = 0;
 			static uint64_t s_diag_dyn_submit = 0;
 			++s_diag_render_calls;
-			const bool isnow = IsStaticNow();
+			const bool isnow = isStaticNowInState(rec.animationState);
 			// [SEAMPROBE] stage 10: per-render admission gate for the override
 			// building (hangar). Logs IsStaticNow() components so we can see why
 			// markVisible() never fires for the prop while it fires for trees.
@@ -155,7 +168,7 @@ long BldgAppearance::render (long depthFixup)
 				if (s_seamRender && appearType && appearType->bldgRenderShape
 				        && s_seamRenderLogged < 12) {
 					++s_seamRenderLogged;
-					mc2::fmt::print_err("[SEAMPROBE] sample=first12 bldg render name={} isnow={:d} reg={:d} shapeMatch={:d} needBake={:d} elig={:d} recipeIdx={:d} | spin={:d} drawFlash={:d} destructFX={:d} activity={:d} activity1={:d} animState={:d}\n", mc2::fmt::safe(appearType->name), mc2::fmt::as_i32(static_cast<int>(isnow)), mc2::fmt::as_i32(static_cast<int>(staticReg.registered)), mc2::fmt::as_i32(static_cast<int>((staticReg.shape == bldgShape))), mc2::fmt::as_i32(static_cast<int>(needsFullBakeNextFrame)), mc2::fmt::as_i32(static_cast<int>(isStaticEligible())), mc2::fmt::as_i32(staticReg.recipeIndex), mc2::fmt::as_i32((appearType?appearType->spinMe:-1)), mc2::fmt::as_i32(static_cast<int>((drawFlash!=0))), mc2::fmt::as_i32(static_cast<int>((destructFX!=nullptr))), mc2::fmt::as_i32(static_cast<int>((activity!=nullptr))), mc2::fmt::as_i32(static_cast<int>((activity1!=nullptr))), mc2::fmt::as_i32(static_cast<int>(unitAnim().bdAnimationState)));
+					mc2::fmt::print_err("[SEAMPROBE] sample=first12 bldg render name={} isnow={:d} reg={:d} shapeMatch={:d} needBake={:d} elig={:d} recipeIdx={:d} | spin={:d} drawFlash={:d} destructFX={:d} activity={:d} activity1={:d} animState={:d}\n", mc2::fmt::safe(appearType->name), mc2::fmt::as_i32(static_cast<int>(isnow)), mc2::fmt::as_i32(static_cast<int>(staticReg.registered)), mc2::fmt::as_i32(static_cast<int>((staticReg.shape == bldgShape))), mc2::fmt::as_i32(static_cast<int>(needsFullBakeNextFrame)), mc2::fmt::as_i32(static_cast<int>(isStaticEligibleInState(rec.animationState))), mc2::fmt::as_i32(staticReg.recipeIndex), mc2::fmt::as_i32((appearType?appearType->spinMe:-1)), mc2::fmt::as_i32(static_cast<int>((drawFlash!=0))), mc2::fmt::as_i32(static_cast<int>((destructFX!=nullptr))), mc2::fmt::as_i32(static_cast<int>((activity!=nullptr))), mc2::fmt::as_i32(static_cast<int>((activity1!=nullptr))), mc2::fmt::as_i32(static_cast<int>(rec.animationState)));
 					fflush(stderr);
 				}
 			}
@@ -344,8 +357,8 @@ long BldgAppearance::render (long depthFixup)
 			static unsigned draws = 0;
 			if ((draws++ < 8 || draws % 600 == 0) && mc2_diag::tagRequested("SUPPORT_CRAFT"))
 				mc2::fmt::print_err("[SUPPORT_CRAFT] event=draw name={} gpu={} static={} x={} y={} z={} frame={}\n",
-					mc2::fmt::safe(appearType->name), submittedToGpu, IsStaticNow(),
-					position.x, position.y, position.z, unitAnim().currentFrame);
+					mc2::fmt::safe(appearType->name), submittedToGpu, isStaticNowInState(rec.animationState),
+					position.x, position.y, position.z, rec.currentFrame);
 		}
 
 		if (selected & DRAW_BARS)
@@ -540,7 +553,8 @@ int g_pilotHiddenTreeCount = 0;
 
 long TreeAppearance::render (long depthFixup)
 {
-	mc2::overlap::assertSimQuiescent("draw:TreeAppearance::render");   // [SIM-OFFPATH-2 audit] live read inside draw_screen
+	// The tick writes no TreeAppearance member (write oracle: 0 changed bytes over mc2_01, mc2_10 and mc2_24 with the
+	// tick overlapping the draw), so the draw reads settled state and may overlap the tick.
 	if (!eye) return 0;
 	if (inView && IsStaticNow() && treeShape) {
 		if (static_light_row::needsResubmit(staticReg[activeLOD].lightDataIndex, mc2LightSlotBakedHighWater(),
