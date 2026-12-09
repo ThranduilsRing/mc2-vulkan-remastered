@@ -731,7 +731,7 @@ long TerrainColorMap::init (char *fileName)
 							layer = mc2::textures::loadCookedSidecar(std::string("data/terrain_layers/baked_agr/") + name + ".tga");
 						if ((mc2::options::current().groundRockLook & 2) != 0 && name[0] == 'r' && !layer) {
 							static bool warned = false;
-							if (!warned) { warned = true; mc2::fmt::print_out("[GroundRockLook] WARN: data/terrain_layers/baked_agr/rock_{L,D}.ktx2 missing; stock baked rock kept\n"); }
+							if (!warned) { warned = true; mc2::fmt::print_out("[GroundRockLook] WARN: data/terrain_layers/baked_agr/rock_L and rock_D .ktx2 missing; stock baked rock kept\n"); }
 						}
 						if (!layer) layer = mc2::textures::loadCookedSidecar(source);
 						if (!layer) break;
