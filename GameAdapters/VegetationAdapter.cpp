@@ -228,7 +228,7 @@ void GameAdapters::Vegetation::missionLoaded(Terrain* land, MissionMap* gameMap)
         std::all_of(presetName.begin(), presetName.end(), [](char ch) { return std::isalnum(static_cast<unsigned char>(ch)) || ch == '_' || ch == '-'; })) {
         std::ifstream in = mc2::platform::OpenDataStream("data/vegetation/presets/" + presetName + ".json");
         cover = readGroundCover(nlohmann::json::parse(in, nullptr, false));
-        mc2::fmt::print_err("[GROUND_COVER] preset={} loaded={}\n", presetName, cover.active ? 1 : 0);
+        if (mc2_diag::tagRequested("GROUND_COVER")) mc2::fmt::print_err("[GROUND_COVER] preset={} loaded={}\n", presetName, cover.active ? 1 : 0);
     }
     GosVegetation::setLook(cover.active ? packLook(cover) : kNeutralLook);
     int woodyPlaced = 0, woodyGated = 0, clumpsGated = 0, woodyThinned = 0;   // shrub/sapling counts for the owner sheet
