@@ -1,4 +1,5 @@
 {
+  "tools/mech_import/walk_probe.sh": "Operator-run imported-mech walk/run probe on the PC (usage in its header); needs the personal-use packs, so no repo caller by design.",
   "tools/toy_scene/measure.py": "Operator-run toy-scene GPU cost measurement (usage in its docstring and docs/toy-scene-perf.md); no repo caller by design.",
   "tools/toy_scene/compare.py": "Operator-run toy-vs-game image comparison (usage in its docstring and docs/toy-scene-perf.md); no repo caller by design.",
   "tools/toy_scene/fx_sheet.py": "Operator-run toy FX look sheets (usage in its docstring and docs/toy-fx-loop.md); also driven by the box_run toyfx: row shell string.",
