@@ -1911,11 +1911,11 @@ void recordFrame() {
     const VkCommandBuffer cmd = ctx.acquireRecordCommandBuffer();
     VkCommandBufferBeginInfo bi{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
     bi.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
-    if (!cmd || vkBeginCommandBuffer(cmd, &bi) != VK_SUCCESS) return;
+    { mc2_hitch2::Scope hs("rt.begin"); if (!cmd || vkBeginCommandBuffer(cmd, &bi) != VK_SUCCESS) return; }
     s.frameCmd = cmd;
     s.frameWork = false;
     recordBarrier(ctx, cmd, frameRebuildBarrier());
-    updatePropsNow(s.queuedVbo);
+    { mc2_hitch2::Scope hs("rt.updatePropsNow"); updatePropsNow(s.queuedVbo); }
     s.queuedVbo = 0;
     s.frameCmd = VK_NULL_HANDLE;
     if (vkEndCommandBuffer(cmd) != VK_SUCCESS) { invalidateProps(); return; }
@@ -1923,9 +1923,9 @@ void recordFrame() {
     VkSubmitInfo si{VK_STRUCTURE_TYPE_SUBMIT_INFO};
     si.commandBufferCount = 1;
     si.pCommandBuffers = &cmd;
-    if (ctx.submit(si, VK_NULL_HANDLE) != VK_SUCCESS) { invalidateProps(); return; }
-    probe(ctx, s);
-    probeMaterials(ctx, s);
+    { mc2_hitch2::Scope hs("rt.submit"); if (ctx.submit(si, VK_NULL_HANDLE) != VK_SUCCESS) { invalidateProps(); return; } }
+    { mc2_hitch2::Scope hs("rt.probe"); probe(ctx, s); }
+    { mc2_hitch2::Scope hs("rt.probeMaterials"); probeMaterials(ctx, s); }
 }
 
 void invalidateProps() {
