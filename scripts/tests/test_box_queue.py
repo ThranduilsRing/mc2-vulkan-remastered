@@ -232,7 +232,7 @@ def queued_main(monkeypatch, tmp_path, argv, stdout="12\n", picked="2"):
     monkeypatch.setattr(box_run, "run", fake_run)
     monkeypatch.setattr(box_run, "git", lambda *a, repo=None: ("br" if "--abbrev-ref" in a else "deadbeef" * 5) if a[0] == "rev-parse" else "")
     if picked is not None:
-        monkeypatch.setattr(box_run, "pick_gpu", lambda: picked)
+        monkeypatch.setattr(box_run, "pick_gpu", lambda gate=False: picked)
         monkeypatch.setattr(box_run, "gpu_ids", lambda: ["0", "1", "2"])
     monkeypatch.setattr(box_run.subprocess, "run", lambda cmd, **kw: SimpleNamespace(stdout="deadbeef" * 5, returncode=0))
     monkeypatch.setattr(sys, "argv", ["box_run.py", "--repo", str(tmp_path), *argv])
