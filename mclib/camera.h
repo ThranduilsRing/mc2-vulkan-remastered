@@ -1286,6 +1286,8 @@ class Camera
 		float getCameraShiftZ (void) { return cameraShiftZ; }
 		// Pilot cockpit view: the focus height is normally the terrain under the focus; a first-person eye needs it pinned.
 		void overrideFocusZ (float z) { cameraShiftZ = goalPositionZ = position.z = z; }
+		// The focus as given, without setPosition's map-edge clamp (the pilot rig follows its mech past the edge); the caller pins the focus z.
+		void setPositionUnclamped (glm::vec3 p) { position = p; }
 
 		void updateDaylight (bool bInitialize = false);
 		

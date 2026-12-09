@@ -55,7 +55,8 @@ def is_data(name: str) -> bool:
 
 
 def engine_skip(name: str) -> bool:
-    return name.lower().endswith(WINDOWS_ONLY_SUFFIXES) or name in WINDOWS_ONLY_NAMES or name.startswith("shaders/")
+    return (name.lower().endswith(WINDOWS_ONLY_SUFFIXES) or name in WINDOWS_ONLY_NAMES or name.startswith("shaders/")
+            or name.rsplit("/", 1)[-1] == ".gitattributes")  # repo metadata the 0.1.2 base zip carried by mistake
 
 
 def zip_names(archive: Path) -> list[str]:

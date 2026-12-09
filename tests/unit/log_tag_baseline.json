@@ -2597,7 +2597,7 @@
     "sockets",
     "version"
    ],
-   "count": 2
+   "count": 3
   },
   {
    "tag": "CONTENT_COOK_ERROR",
@@ -2764,6 +2764,18 @@
    "ver": -1,
    "stream": "stdout",
    "keys": [],
+   "count": 1
+  },
+  {
+   "tag": "CURSOR_SHAPE",
+   "ver": -1,
+   "stream": "log",
+   "keys": [
+    "t",
+    "state",
+    "frame",
+    "visible"
+   ],
    "count": 1
   },
   {
@@ -3701,6 +3713,32 @@
     "saved",
     "removed",
     "reopened"
+   ],
+   "count": 1
+  },
+  {
+   "tag": "EDITOR_LOAD",
+   "ver": 1,
+   "stream": "stderr",
+   "keys": [
+    "mission",
+    "ok",
+    "objects",
+    "catalog",
+    "markers"
+   ],
+   "count": 1
+  },
+  {
+   "tag": "EDITOR_LOAD",
+   "ver": 1,
+   "stream": "stderr",
+   "keys": [
+    "mission",
+    "ok",
+    "reason",
+    "catalog",
+    "markers"
    ],
    "count": 1
   },
@@ -5084,6 +5122,17 @@
    "count": 1
   },
   {
+   "tag": "HUD_LOAD_PREPARE",
+   "ver": -1,
+   "stream": "stderr",
+   "keys": [
+    "mirror_sets",
+    "pool_max_sets",
+    "handle"
+   ],
+   "count": 1
+  },
+  {
    "tag": "HUD_SYNC_FALLBACK",
    "ver": -1,
    "stream": "stderr",
@@ -5867,7 +5916,7 @@
    "ver": -1,
    "stream": "stderr",
    "keys": [],
-   "count": 2
+   "count": 4
   },
   {
    "tag": "LOADOUT_MIGRATE",
@@ -6056,7 +6105,12 @@
     "read_ms",
     "decode_ms",
     "cook_ms",
-    "cook_read_ms"
+    "cook_read_ms",
+    "precook_hits",
+    "precook_stale",
+    "assimp_ms",
+    "convert_ms",
+    "build_ms"
    ],
    "count": 1
   },
@@ -9136,6 +9190,29 @@
    "count": 1
   },
   {
+   "tag": "PILOTCAM",
+   "ver": 1,
+   "stream": "stdout",
+   "keys": [
+    "radius",
+    "scale",
+    "zoom",
+    "arm"
+   ],
+   "count": 1
+  },
+  {
+   "tag": "PILOTCAM",
+   "ver": 1,
+   "stream": "stdout",
+   "keys": [
+    "sim",
+    "drawn",
+    "app"
+   ],
+   "count": 1
+  },
+  {
    "tag": "PILOTS",
    "ver": -1,
    "stream": "stdout",
@@ -9335,6 +9412,31 @@
     "handle",
     "team",
     "sensor_index"
+   ],
+   "count": 1
+  },
+  {
+   "tag": "PRECOOK",
+   "ver": -1,
+   "stream": "stderr",
+   "keys": [
+    "pack",
+    "status",
+    "entries",
+    "bytes"
+   ],
+   "count": 1
+  },
+  {
+   "tag": "PRECOOK",
+   "ver": -1,
+   "stream": "stderr",
+   "keys": [
+    "pack",
+    "status",
+    "reason",
+    "pack",
+    "build"
    ],
    "count": 1
   },
@@ -11214,6 +11316,15 @@
     "site",
     "count"
    ],
+   "count": 2
+  },
+  {
+   "tag": "SIM_PHASES",
+   "ver": 1,
+   "stream": "buffer",
+   "keys": [
+    "ticks"
+   ],
    "count": 1
   },
   {
@@ -11811,6 +11922,22 @@
    "ver": -1,
    "stream": "stdout",
    "keys": [],
+   "count": 1
+  },
+  {
+   "tag": "STATIC_CASTER_EVENT",
+   "ver": -1,
+   "stream": "stderr",
+   "keys": [
+    "handle",
+    "kind",
+    "object_class",
+    "before",
+    "after",
+    "d",
+    "types",
+    "settled"
+   ],
    "count": 1
   },
   {
@@ -15520,6 +15647,16 @@
    "count": 1
   },
   {
+   "tag": "WASD",
+   "ver": 1,
+   "stream": "stdout",
+   "keys": [
+    "key",
+    "eye"
+   ],
+   "count": 1
+  },
+  {
    "tag": "WATCHDOG",
    "ver": -1,
    "stream": "buffer",
@@ -16007,6 +16144,7 @@
   "EDITOR_DOCUMENT",
   "EDITOR_FILE",
   "EDITOR_FILE_LOOP",
+  "EDITOR_LOAD",
   "EDITOR_MODEL",
   "EDITOR_PANEL",
   "EDITOR_PANEL_OPERATION",

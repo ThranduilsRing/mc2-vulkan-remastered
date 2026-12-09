@@ -269,6 +269,7 @@ bool make_buffer(WaterIsland* s, mc2vk::OwnedBuffer& out, VkDeviceSize size, VkB
                  std::string_view name, int i0 = -1, int i1 = -1);
 void write_descriptors(WaterIsland* s, int only = -1);
 bool ensure_shore_surface(WaterIsland* s);
+bool ensure_shore_fft(WaterIsland* s);   // mission load: the FFT pipeline, buffers and descriptors, so the first drawn frame builds none
 bool prepare_shore_fft(WaterIsland* s, uint32_t par, VkBuffer ring);
 void record_shore_fft(WaterIsland* s, VkCommandBuffer cb, uint32_t par, uint32_t frameOffset);
 void refresh_hdri_sampler(WaterIsland* s);   // rebuild the mip-biased sampler when the effective resolve state changed

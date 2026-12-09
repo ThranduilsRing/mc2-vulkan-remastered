@@ -40,6 +40,7 @@ struct Row {
 
 inline constexpr Row kRows[] = {
     // Display (Resolution, Video card and Display mode are drawn by the screen itself: they need the display mode list.)
+    {Section::Display, "WASD camera keys", "W/A/S/D pan the camera like the arrow keys (arrows still work). Short-range attack moves from S to Z, energy weapons from A to X, default attack from D to R, conserve ammo from W to K; the F1 key list shows them. Keys you rebound yourself stay as you set them. While you pilot a mech W/A/S/D drive it instead. Applies at once.", Ctl::Check, "WasdLayout", &RenderOptions::wasdLayout},
     {Section::Display, "Camera view", "Starting camera distance for the next mission.", Ctl::Choice, "CameraView", nullptr, &RenderOptions::cameraView, nullptr, nullptr, 0, 3, {"Stock", "Closer", "Wide"}},
     {Section::Display, "HDR output", "Auto uses the display's HDR when it has it. Off forces standard output.", Ctl::Choice, "HdrOutput", nullptr, &RenderOptions::hdrOutput, nullptr, nullptr, 0, 2, {"Auto", "Off"}},
     {Section::Display, "HDR paper white", "Brightness of white UI and text on an HDR display, in nits.", Ctl::Slider, "HdrPaperWhiteNits", nullptr, nullptr, &RenderOptions::hdrPaperWhiteNits, nullptr, 0, 0, {}, 80.f, 500.f},

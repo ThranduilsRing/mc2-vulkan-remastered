@@ -27,6 +27,13 @@ class LightLists {
 public:
     static constexpr uint32_t kDim = 64;
     float minInv[4]{};
+    // Mission load: create the compute pipeline and descriptor sets stage() would otherwise build inside the first drawn frame.
+    bool prewarm(VulkanContext& ctx) {
+        if (!pipeline_ && !pipeline_.create(ctx.device(), "shaders/vulkan/light_lists.comp.spv",
+            {{0, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC}, {1, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER_DYNAMIC},
+             {2, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER_DYNAMIC}, {3, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER_DYNAMIC}}, "light_lists", false)) return false;
+        return sets_.set(0) || sets_.create(ctx.device(), pipeline_, kMaxFramesInFlight, "light_lists", false);
+    }
     bool stage(VulkanContext& ctx, const void* pool, uint32_t count, float moverScale, FrameAlloc (&out)[3], const char*& failure) {
         const auto frame = ctx.tracker().frameNo();
         if (frame != frame_) {

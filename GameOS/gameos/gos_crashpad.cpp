@@ -133,7 +133,9 @@ void write_main_phase_history(void* fileHandle)
 void end_frame_phases(uint64_t frameMs, uint32_t frame, bool asyncPresent, bool parked)
 {
     s_phaseClock.charge(phase_now_ms());
-    if (frameMs >= mc2::hung::PhaseClock::kSlowFrameMs) {
+    // MC2_DIAG_TAGS=HITCH lowers the bar to 25 ms so a mission-start frame 3x its neighbours names its phases too.
+    const uint64_t slowMs = mc2_diag::tagRequested("HITCH") ? 25 : mc2::hung::PhaseClock::kSlowFrameMs;
+    if (frameMs >= slowMs) {
         std::string data = std::format("{{\"frame_ms\":{},\"present\":\"{}\",\"parked\":{},\"phases\":{{", frameMs, asyncPresent ? "async" : "inline",
                                        parked ? "true" : "false");
         for (int i = 0; i < s_phaseClock.count; ++i)

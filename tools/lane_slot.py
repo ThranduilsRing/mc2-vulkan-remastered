@@ -3,8 +3,9 @@
 each slot keeps its warm Ninja tree between lanes.
 
   py -3 tools/lane_slot.py acquire --branch <name> [--base <ref>] [--reset-branch] [--no-warm]
-        # pick/create a free slot; new branch = created at --base (default nifty); EXISTING branch = checked out at its own tip,
-        # never moved (a differing --base is refused unless --reset-branch); prints HEAD, starts the warm build (pid in <tree>/warm.pid)
+        # pick/create a free slot; new branch = created at --base (default origin/main); EXISTING branch = checked out at its own tip,
+        # never moved (a differing --base is refused unless --reset-branch); when it is already checked out in a clean, unclaimed pool slot
+        # that slot is reused (continuing a lane keeps its warm tree); prints HEAD, starts the warm build (pid in <tree>/warm.pid)
   py -3 tools/lane_slot.py release <slot|slot03|path> [--discard]   # refuses a dirty slot (--discard archives the diff to
         # G:/mc2-proofs/stray-diffs first); drops the claim and detaches; retains install/scratch
   py -3 tools/lane_slot.py gc [--hours 72]                         # unclaimed merged/aged installs and slot scratch; archives crashes first
@@ -12,8 +13,10 @@ each slot keeps its warm Ninja tree between lanes.
   py -3 tools/lane_slot.py doctor                                   # reports slots with invalid HEAD and their last reflog entry
   py -3 tools/lane_slot.py retire <slot>                            # remove a free, detached, play-merged retiring slot
 
-A slot is free when it exists, is git-clean, is not claimed in the lane registry, and its branch is merged into
-claude/nifty-mendeleev (or has a refs/archive/<branch> ref) or it is detached. Never touches owner-test-*, v0.4c, mods or drive I:.
+A slot is free when it exists, is git-clean, is not claimed in the lane registry, and its branch is an ancestor of the integration ref
+(origin/main, scripts/integration_ref.py; or has a refs/archive/<branch> ref) or it is detached. Slots 1..SLOT_COUNT are the pool;
+RETIRING_SLOTS (slot11) are listed as RETIRING, never handed out, and only `retire` removes them.
+Never touches owner-test-*, v0.4c, mods or drive I:.
 """
 import argparse
 import datetime
@@ -33,11 +36,14 @@ sys.path.insert(0, os.path.join(HERE, "..", "scripts"))
 sys.path.insert(0, os.path.join(HERE, "repo_intel"))
 import configure_ninja  # noqa: E402
 import console_child  # noqa: E402  (BELOW_NORMAL + CREATE_NO_WINDOW for every child)
+import integration_ref  # noqa: E402
 
-NIFTY = "claude/nifty-mendeleev"
-PLAY = "claude/play-1113"
+NIFTY = "claude/nifty-mendeleev"   # legacy: only the fallback for a repo whose integration ref does not resolve (fixtures)
+PLAY = "claude/play-1113"          # legacy: dead pin (12eec0e49), fallback only
 MAX_SLOTS = configure_ninja.SLOT_COUNT
 SLOT_PATHS = [f"A:/Games/mc2-slot{n:02d}" for n in range(1, MAX_SLOTS + 1)]
+RETIRING_SLOTS = [f"A:/Games/mc2-slot{n:02d}" for n in configure_ninja.RETIRING_SLOT_NUMBERS]
+assert not set(SLOT_PATHS) & set(RETIRING_SLOTS), "a slot cannot be both pooled and retiring"
 MAIN_ROOT = "A:/Games/mc2-main"
 from smoke_lib.paths import CRASH_ROOT, INSTALL_ROOT, SCRATCH_ROOT, STRAY_ROOT
 
@@ -51,6 +57,35 @@ CRASH_ARCHIVE = CRASH_ROOT
 def git(root, *args):
     r = console_child.run_console(subprocess.run, ["git", "-C", root, *args], capture_output=True, text=True, stdin=subprocess.DEVNULL)
     return r.returncode, r.stdout.strip(), r.stderr.strip()
+
+
+def integration(root=None):
+    """The ref a lane merges into and a released slot detaches at: origin/main (scripts/integration_ref.py). A repo where it does not
+    resolve (a fixture) falls back to the legacy play, then nifty branch."""
+    root = root or MAIN_ROOT
+    ref = integration_ref.resolve(root)
+    if ref:
+        return ref
+    for legacy in (PLAY, NIFTY):
+        if git(root, "rev-parse", "--verify", "-q", legacy + "^{commit}")[0] == 0:
+            return legacy
+    return integration_ref.name()
+
+
+def refresh_integration(root=None):
+    """Best-effort `git fetch origin main` so ancestry checks see what the orchestrator just pushed; a failure changes nothing."""
+    git(root or MAIN_ROOT, "fetch", "--quiet", "origin", "main")
+
+
+def host_busy():
+    """True while a ninja/cl/link process runs on this host: a warm build started now would only queue behind (or starve) a lane's build."""
+    if os.name != "nt":
+        return False
+    try:
+        import proc  # noqa: PLC0415
+        return bool(proc.names() & {"ninja.exe", "cl.exe", "link.exe"})
+    except Exception:  # noqa: BLE001 -- unknown inventory: assume busy, never start the warm build
+        return True
 
 
 STALE_EXCLUDES = (".claude/agents/mc2-lane.md", "notes/")   # hid notes-only worktrees (clean/free) and notes from untracked.tar
@@ -170,7 +205,7 @@ def slot_info(path, claimed):
     rc, branch, _ = git(path, "symbolic-ref", "--short", "-q", "HEAD")
     info["branch"] = branch if rc == 0 and branch else None
     b = info["branch"]
-    info["merged"] = (b is None or git(path, "merge-base", "--is-ancestor", b, NIFTY)[0] == 0
+    info["merged"] = (b is None or git(path, "merge-base", "--is-ancestor", b, integration(path))[0] == 0
                       or git(path, "rev-parse", "--verify", "-q", f"refs/archive/{b}")[0] == 0)
     return info
 
@@ -192,11 +227,11 @@ def pick_slot(infos):
 
 def branch_plan(branch, base, reset_branch, root=None):
     """-> (switch args, start ref). An existing branch is NEVER moved: it is checked out at its own tip; a --base that
-    differs from that tip is refused unless --reset-branch (2026-11-07: `switch -C` wiped rt-scene-1). A new branch is created at base (default nifty)."""
+    differs from that tip is refused unless --reset-branch (2026-11-07: `switch -C` wiped rt-scene-1). A new branch is created at base (default origin/main)."""
     root = root or MAIN_ROOT
     rc, tip, _ = git(root, "rev-parse", "--verify", "-q", f"refs/heads/{branch}")
     if rc:
-        return ["switch", "-c", branch, base or NIFTY], base or NIFTY
+        return ["switch", "-c", branch, base or integration(root)], base or integration(root)
     if base:
         rc, want, err = git(root, "rev-parse", "--verify", "-q", f"{base}^{{commit}}")
         if rc:
@@ -226,10 +261,25 @@ def acquire(branch, base=None, reset_branch=False, no_warm=False):
     return _warm_slot(path, no_warm)
 
 
+def _continuation_slot(infos, branch):
+    """(path, create) when `branch` is already checked out in a pool slot: that slot is reused when clean and unclaimed (its warm tree
+    is this lane's); a claimed or dirty one is refused by name. git cannot check one branch out in two worktrees, so picking another
+    slot used to fail with 'already checked out'. None when no slot holds the branch."""
+    for i in infos:
+        if i["exists"] and i.get("branch") == branch:
+            if i["claimed"]:
+                sys.exit(f"acquire: {branch} is checked out in {i['path']}, which another lane claims (`lane_slot.py status`)")
+            if not i["clean"]:
+                sys.exit(f"acquire: {branch} is checked out in {i['path']} with uncommitted changes; commit, or `release {i['path']} --discard`")
+            return i["path"], False
+    return None
+
+
 def _claim_slot(branch, base, reset_branch):
     strip_stale_excludes()
     claimed = claimed_worktrees()
-    picked = pick_slot([slot_info(p, claimed) for p in SLOT_PATHS])
+    infos = [slot_info(p, claimed) for p in SLOT_PATHS]
+    picked = _continuation_slot(infos, branch) or pick_slot(infos)
     if not picked:
         sys.exit(f"acquire: all {MAX_SLOTS} slots are busy (dirty, claimed or unmerged); run `lane_slot.py status`")
     path, create = picked
@@ -321,7 +371,7 @@ def known_slots():
     """Active pool plus surviving/registered retiring worktrees; never used for allocation."""
     candidates = glob.glob("A:/Games/mc2-slot[0-9][0-9]")
     candidates += registered_worktrees()
-    return sorted(set(SLOT_PATHS) | {slot_path(os.path.basename(norm(p))) for p in candidates
+    return sorted(set(SLOT_PATHS) | set(RETIRING_SLOTS) | {slot_path(os.path.basename(norm(p))) for p in candidates
                                    if re.fullmatch(r"a:/games/mc2-slot\d{2}", norm(p))})
 
 
@@ -365,8 +415,8 @@ def retire(path):
     rc, _, _ = git(path, "symbolic-ref", "--quiet", "HEAD")
     if rc != 1:
         sys.exit(f"retire: {path} must be detached")
-    if git(path, "merge-base", "--is-ancestor", "HEAD", PLAY)[0]:
-        sys.exit(f"retire: {path} HEAD is not contained in {PLAY}")
+    if git(path, "merge-base", "--is-ancestor", "HEAD", integration(path))[0]:
+        sys.exit(f"retire: {path} HEAD is not contained in {integration(path)}")
     rc, _, err = git(MAIN_ROOT, "worktree", "remove", "--force", path)
     if rc:
         sys.exit("retire: worktree remove failed: " + err)
@@ -387,9 +437,10 @@ def release(path, discard=False, warm=False):
         if not discard:
             sys.exit(f"release: {path} has uncommitted changes; commit them, or pass --discard to archive the diff under {STRAY_DIR} and drop them")
         print(f"[lane_slot] discarded uncommitted changes, diff saved to {discard_dirty(path)}")
-    rc, _, err = git(path, "switch", "--detach", PLAY)
+    target = integration(path)
+    rc, _, err = git(path, "switch", "--detach", target)
     if rc:
-        sys.exit("release: detach at play tip failed: " + err)
+        sys.exit(f"release: detach at {target} failed: " + err)
     dropped = drop_claims(path)
     print(f"released {path} (was {info['branch']}); registry claims dropped: {dropped or 'none'}; install and build tree kept")
     if re.fullmatch(r"mc2-slot\d\d", os.path.basename(norm(path))):  # the slot's own scratch roots go with the release
@@ -398,7 +449,9 @@ def release(path, discard=False, warm=False):
             scratch_reap.reap_slot(os.path.basename(norm(path)), apply=True, released=True, size=False)
         except Exception as e:  # noqa: BLE001 -- a failed reap never blocks a release
             print(f"[lane_slot] WARNING: scratch reap failed: {e}", file=sys.stderr)
-    if warm and norm(path) in {norm(p) for p in SLOT_PATHS}:
+    if warm and norm(path) in {norm(p) for p in SLOT_PATHS} and host_busy():
+        print("[lane_slot] host is building (ninja/cl/link running): no warm build started; the next acquire or build warms this tree")
+    elif warm and norm(path) in {norm(p) for p in SLOT_PATHS}:
         try:
             _start_warm(path)
         except Exception as e:  # noqa: BLE001 -- a failed warm never blocks a release
@@ -439,7 +492,7 @@ def _gc(entries, hours):
     for branch in refs.splitlines():
         if branch == NIFTY or branch in names:
             continue
-        merged = git(MAIN_ROOT, "merge-base", "--is-ancestor", branch, NIFTY)[0] == 0
+        merged = git(MAIN_ROOT, "merge-base", "--is-ancestor", branch, integration())[0] == 0
         for d in install_dirs(branch):
             candidates[d] = (branch, merged, INSTALLS)
     # Orphaned branch installs still age out after the branch ref has been removed.
@@ -504,6 +557,7 @@ def _gc(entries, hours):
 def status():
     strip_stale_excludes()
     held = claims()
+    print(f"integration ref: {integration()} (merged = ancestor of it)")
     print(f"{'slot':<8}{'branch':<44}{'clean':<7}{'claimed':<9}{'merged':<7}{'free':<6}claim")
     for p in known_slots():
         try:
@@ -563,6 +617,8 @@ def main(argv=None):
     g = sub.add_parser("gc", help="delete unclaimed merged/aged installs and slot scratch, or reclaim below 30 GiB free")
     g.add_argument("--hours", type=float, default=72)
     args = ap.parse_args(argv)
+    if args.cmd in ("acquire", "release", "status", "retire", "gc"):
+        refresh_integration()   # CLI only: ancestry checks must see what was just pushed to origin/main
     if args.cmd == "acquire":
         acquire(args.branch, args.base, args.reset_branch, args.no_warm)
     elif args.cmd == "release":

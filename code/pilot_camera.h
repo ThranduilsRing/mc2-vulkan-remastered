@@ -34,21 +34,29 @@ constexpr float kFocusAheadM = 71.0345f;    // sqrt(70^2 + 12^2): the walking ri
 constexpr float kMinEyeDistanceM = 8.0f;   // spring arm minimum: the eye stays clear of the own mech and its near plane
 constexpr float kEyeMarginM = 1.5f;        // the eye stops this far short of a blocker
 
+// Size scaling: the rig above is tuned for a stock medium mech. A bigger mech (an MW5 assault is half again a stock medium's height) is framed
+// like one by scaling the arm, the framing height and the shoulder offset by its size over the reference; a smaller mech keeps the stock rig.
+// `radiusM` is the model's bounding radius (from its box, not its tonnage). The owner's wheel zoom multiplies on top, within sane limits.
+constexpr float kRefRadiusM = 7.5f;  // the stock medium's model radius (7.53 m measured on the possessed mc2_01 stock mech): it frames at scale 1, a bigger mech scales the rig by its radius ratio
+constexpr float kSizeMax = 2.2f;           // largest automatic scale (an assault); the wheel can add on top
+constexpr float kZoomMin = 0.6f, kZoomMax = 1.8f;   // the wheel's multiplier range
+inline float sizeScale(float radiusM) { return radiusM > 0.0f ? clampf(radiusM / kRefRadiusM, 1.0f, kSizeMax) : 1.0f; }
+
 struct Rig { Vec3 anchor, slot, eye, focus, forward; float pitchDeg = 0.0f; float yawDeg = 0.0f; };
 
 // The chase rig for a mech at `ground` (metres), camera yaw `yawDeg` (MC2 convention: the view runs along (sin, -cos)), aim pitch
 // `aimPitchDeg` (+ up), `liftM` over the standing pose (a jump) and `shoulderM` (signed: the axis passes this far beside the cockpit).
 // slot: the point over the mech the view axis is aimed beside; the spring arm runs from it to the nominal eye.
-inline Rig chaseRig(Vec3 ground, float yawDeg, float aimPitchDeg, float liftM, float shoulderM) {
+inline Rig chaseRig(Vec3 ground, float yawDeg, float aimPitchDeg, float liftM, float shoulderM, float size = 1.0f) {
 	const float p = rad(clampf(kNeutralPitchDeg - aimPitchDeg, kPitchMinDeg, kPitchMaxDeg));
 	const float y = rad(yawDeg), cp = std::cos(p);
 	Rig r;
 	r.forward = Vec3{std::sin(y) * cp, -std::cos(y) * cp, -std::sin(p)};
 	r.pitchDeg = deg(p);
 	r.yawDeg = yawDeg;
-	r.slot = Vec3{ground.x, ground.y, ground.z + kAnchorHeightM + liftM};
-	r.anchor = add(r.slot, Vec3{-std::cos(y) * shoulderM, -std::sin(y) * shoulderM, 0.0f});
-	r.eye = sub(r.anchor, mul(r.forward, kArmLengthM));
+	r.slot = Vec3{ground.x, ground.y, ground.z + kAnchorHeightM * size + liftM};
+	r.anchor = add(r.slot, Vec3{-std::cos(y) * shoulderM * size, -std::sin(y) * shoulderM * size, 0.0f});
+	r.eye = sub(r.anchor, mul(r.forward, kArmLengthM * size));
 	r.focus = add(r.eye, mul(r.forward, kFocusAheadM));
 	return r;
 }
@@ -124,6 +132,12 @@ inline Arm springArm(Vec3 a, Vec3 u, float nominal, float minimum, float margin,
 	arm.distance = clampf(d, minimum, nominal);
 	for (const Blocker& b : bs) { const float t = entryDistance(a, u, b); arm.blocked = t >= 0.0f && t < arm.distance; if (arm.blocked) break; }
 	return arm;
+}
+
+// The arm length eased toward the swept one: a shorter arm (something came between) closes quickly, a longer one (it cleared) opens slowly,
+// so walking past a wall or between mechs never snaps the view. Per rendered frame.
+inline float easeArm(float current, float target) {
+	return current + (target - current) * (target < current ? 0.45f : 0.07f);
 }
 
 // Foliage fade: a tree's leafy crown as an upright cylinder (foot xy, radius, z range in metres). The pilot view hides a whole tree while the line from

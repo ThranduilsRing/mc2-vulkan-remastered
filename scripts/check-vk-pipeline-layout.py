@@ -563,6 +563,10 @@ def _nearest_dsl(clean, groups, before):
 def _nearest_pcr(clean, pcr_decls, before, sym, path):
     cands = [d for d in pcr_decls if d.start() < before]
     if not cands:
+        # A pipeline helper defined above the function that builds the shared layout (mech-lab preview pipes, f6521ffe5)
+        # still uses that layout at run time: take the file's first range instead of reporting none.
+        cands = pcr_decls[:1]
+    if not cands:
         return None
     d = cands[-1]
     init = d.group(2)

@@ -318,6 +318,8 @@ void main() {
         if (uPropMaterials.materials[uPacket.materialId].metadata.x == SURF_CLASS_EMISSIVE && (vMaterialFlags & 3u) == 0u)
             rgb = propAddWindowEmission(rgb, propDecodeColor(materialAlbedo) * uEnv.nightState.z);
     }
+    // Self-lit card: the albedo itself is the light (marker set by the vertex shader), whatever the material pass did.
+    if (haveAlbedo && vMaterialSeed.r > 1.5) rgb = materialAlbedo * 1.5;
     if (treeMaterial) {
         bool foliage = uPacket.packetAlphaTest != 0;
         float baseBlend = clamp((1.0 - vTree.y) * 2.5, 0.0, 1.0);   // root plate / flare: see color_prop_tier1.vert
@@ -452,5 +454,7 @@ void main() {
     // on the feed; it is not required for class correctness and is NOT done here.
     // Trees handle their own shadow, but must occlude ground HUD separately from terrain (1.0).
     oGBuffer1 = vec4(normalize(treeMaterial ? mc2ToRender(outputNormalStuff) : outputNormalStuff) * 0.5 + 0.5, treeMaterial ? 0.96875 : alphaTestClass ? 0.1875 : 0.25);
+    // A self-lit card is a light source: it takes no screen shadow (the generator's Coil turns inside its own housing's shadow).
+    if (haveAlbedo && vMaterialSeed.r > 1.5) oGBuffer1.a = 0.96875;
     oObjectId = uint(uPacket.objectId);
 }

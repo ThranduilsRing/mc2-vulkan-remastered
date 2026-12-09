@@ -9,6 +9,7 @@
 // Pure (no GameOS, no device): the doctest in tests/unit/test_script_music.cpp pins the semantics.
 #pragma once
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <span>
@@ -32,9 +33,13 @@ inline std::optional<WaveSampleView> parseWaveSamples(std::span<const unsigned c
 	};
 	if (u32(0) != 0x46464952 || u32(8) != 0x45564157)
 		return std::nullopt;
-	const std::size_t riffSize = u32(4);
-	if (riffSize < 4 || riffSize > bytes.size() - 8)
+	std::size_t riffSize = u32(4);
+	if (riffSize < 4)
 		return std::nullopt;
+	// A RIFF size larger than the packet is clamped, not rejected: shipped sound.pak samples (the four sfx_sensorcontact*
+	// pings and sfx_highlightbuttons2) state a size 4 bytes past their own end, and the original loader never checked it.
+	// Every chunk read below is still bounded by the clamped end, so a hostile size cannot read past the packet.
+	riffSize = std::min(riffSize, bytes.size() - 8);
 	const std::size_t end = 8 + riffSize;
 	WaveSampleView found;
 	bool haveData = false;

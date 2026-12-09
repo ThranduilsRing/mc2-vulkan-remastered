@@ -3,6 +3,7 @@
 #include "missiongui_shared_internal.h"
 #include "net/runtime.h"
 #include "mc2fmt.h"
+#include "wasd_layout.h"
 #include "Gates/render_options_cfg.h"
 
 
@@ -516,7 +517,7 @@ bool MissionInterfaceManager::selectionIsHelicopters( )
 unsigned long long MissionInterfaceManager::hotKeysFingerprint() {
     unsigned long long hash = 14695981039346656037ull;
     auto add = [&](unsigned long long value) { hash ^= value; hash *= 1099511628211ull; };
-    for (auto & command : commands) add(command.key);
+    for (int i = 0; i < MAX_COMMAND; ++i) add(mc2::wasdkeys::persistedKey(commands[i].key, wasdMoved[i], i));
     add(WAYPOINT_KEY); add(useLeftRightMouseProfile);
     return hash;
 }
@@ -525,7 +526,7 @@ int MissionInterfaceManager::saveHotKeys(std::string& text) {
         text = mc2::options::cfg::setRaw(std::move(text), "Keyboard", key, type, std::string(value));
     };
     set("KeyboardVersion", 'l', std::to_string(MAX_COMMAND));
-    for (int i = 0; i < MAX_COMMAND; ++i) set("Key" + std::to_string(i), 'l', std::to_string(static_cast<long>(commands[i].key)));
+    for (int i = 0; i < MAX_COMMAND; ++i) set("Key" + std::to_string(i), 'l', std::to_string(mc2::wasdkeys::persistedKey(commands[i].key, wasdMoved[i], i)));   // the layout's own moves are not saved
     set("WayPointKey", 'l', std::to_string(static_cast<long>(WAYPOINT_KEY)));
     set("UseLeftRightMouseProfile", 'b', useLeftRightMouseProfile ? "TRUE" : "FALSE");
     return 0;
@@ -556,6 +557,7 @@ int MissionInterfaceManager::loadHotKeys( FitIniFile& file )
 			char header[256];
 			mc2::fmt::to_buf(header, "Key{:d}", mc2::fmt::as_i32(i));
 			file.readIdLong( header, commands[i].key );
+			wasdMoved[i] = false;	// the file holds the user's bindings; syncWasdLayout re-applies the layout on top
 		}
 
 		long tmp;

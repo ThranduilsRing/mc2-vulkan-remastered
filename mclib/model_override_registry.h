@@ -112,6 +112,7 @@ public:
     // broadleafs are buildings that reuse the stock tree shapes).
     const ModelOverrideRecord* resolveBuilding(mc2::czstring shapeName) const;
     int count() const { return static_cast<int>(records_.size()); }
+    const std::vector<ModelOverrideRecord>& records() const { return records_; }   // pack build: every declared model
     // True when at least one install tree model is on disk. False in a release install: Updated Trees then has nothing to switch to.
     bool hasTreeModels() const { return treeModels_; }
     // Marks each install tree record by whether its GLB exists under `root`/<manifestDir>.

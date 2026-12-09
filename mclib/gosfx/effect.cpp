@@ -1,4 +1,5 @@
 #include"gosfxheaders.hpp"
+#include "sim_overlap.h"
 #include"fx_trace/fx_trace.h"
 #include <algorithm>
 #include <tracy/Tracy.hpp>          // Q2-S0 coarse CPU zones
@@ -754,6 +755,7 @@ void gosFX::Effect::Kill()
 //
 void gosFX::Effect::Draw(DrawInfo *info) const
 {
+	mc2::overlap::assertSimQuiescent("draw:gosFX::Effect::Draw");   // [SIM-OFFPATH-2 audit] live read inside draw_screen
 	Check_Object(this);
 	Check_Pointer(info);
 

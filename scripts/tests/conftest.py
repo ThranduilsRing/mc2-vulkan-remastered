@@ -19,6 +19,10 @@ for _p in (os.path.dirname(_SCRIPTS), _SCRIPTS):   # repo root (scripts.deploy_p
 os.environ["MC2_CURSOR_GUARD_OFF"] = "1"
 os.environ.setdefault("MC2_LINT_SLOTS_DIR", os.path.join(tempfile.gettempdir(), f"mc2-lint-slots-test-{os.getpid()}"))   # lint tests never share the real host slots
 os.environ["MC2_NO_CPU_PIN"] = "1"
+# A private build-token pool per test process: a test that reaches ninja_build or a harness build queues in a fake pool, never in the lanes' live one.
+os.environ["MC2_BUILD_TOKEN_DIR"] = os.path.join(tempfile.gettempdir(), f"mc2-build-tokens-test-{os.getpid()}")
+os.environ["MC2_BUILD_POOL_FILE"] = os.path.join(tempfile.gettempdir(), f"mc2-build-pool-test-{os.getpid()}")   # absent file: cpu_count - 4
+os.environ["MC2_BUILD_EDGES"] = "0"   # no `ninja -n` probes from tests
 os.environ["MC2_BOX_INFRA_STATE"] = os.path.join(tempfile.gettempdir(), f"mc2-box-infra-test-{os.getpid()}.json")   # gate tests never touch the real BOX_INFRA memory
 os.environ["MC2_BOX_PROOFS"] = os.path.join(tempfile.gettempdir(), f"mc2-box-proofs-test-{os.getpid()}")   # box_run tests never write the real proofs archive
 
@@ -88,6 +92,20 @@ def deploy_modules_named_by(module):
 def _no_live_one_card_switch(monkeypatch):
     """The owner's live A:/Games/mc2-ops/GPU_ONE_CARD must not change slot counts in tests (it reddened merge-1121n attempt 1)."""
     monkeypatch.setenv("MC2_TEST_NO_ONE_CARD", "1")
+
+
+@pytest.fixture(autouse=True)
+def _tests_build_in_temp_roots(monkeypatch):
+    """Tests configure trees under tmp_path, outside the cache-covered roots; configure_ninja refuses that unless MC2_ALLOW_COLD=1
+    (the refusal itself is tested with the variable removed)."""
+    monkeypatch.setenv("MC2_ALLOW_COLD", "1")
+
+
+@pytest.fixture(autouse=True)
+def _box_not_retired_in_tests(monkeypatch):
+    """The live A:/Games/mc2-ops/BOX says retired=1 (12-08); the box_run/merge_gate row tests drive a fake box, so they never read it
+    (test_box_retired.py reads its own BOX file with the variable removed)."""
+    monkeypatch.setenv("MC2_BOX_RETIRED", "0")
 
 
 @pytest.fixture(autouse=True)

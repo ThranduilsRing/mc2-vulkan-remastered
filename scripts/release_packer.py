@@ -34,7 +34,9 @@ FIRST_PART_RESERVE = 1 << 20   # the generated player guides are appended to par
 BASE_STEM = "mc2-base"
 # Planning room kept free in the last base part for everything the engine build still changes (exes, DLLs, shaders,
 # guides, notices, tools): their size may move between cuts without moving a single stable entry into another part.
-VOLATILE_RESERVE = 256 * 1024**2
+# The pre-cooked base pack (precooked.mc2pc: the stock shapes, ~6 MB; the stripped model_overrides trees are not in it) rides with the engine.
+PRECOOK_RESERVE = 64 * 1024**2
+VOLATILE_RESERVE = 256 * 1024**2 + PRECOOK_RESERVE
 STABLE_ROOTS = ("data/", "paks/")   # content frozen with the recooked inputs; everything else is engine or guide
 VOLATILE_ENV = "MC2_RELEASE_VOLATILE"   # comma separated globs of late data files that still change
 # Loose data files that land after the inputs froze: always volatile, staged by the incremental cut and checked by the
@@ -375,10 +377,27 @@ def archive_symbols(engine: Path, build: Path, out: Path, crashes: Path, sha: st
         folder.mkdir(parents=True, exist_ok=True)
         lines = []
         for source in files:
-            copied = Path(shutil.copy2(source, folder))
+            # The crash archive keeps the FULL pdb; the folder shipped beside the zips carries the public-symbols-only one (link
+            # /PDBSTRIPPED, same GUID+age) under the same name, when the build made it.
+            stripped = source.with_name(source.stem.replace(" ", "") + ".stripped.pdb")
+            if source.suffix == ".pdb" and folder.name.endswith("-symbols") and stripped.is_file():
+                dst = folder / source.name
+                shutil.copy2(stripped, dst)
+                copied = dst
+            else:
+                copied = Path(shutil.copy2(source, folder))
             lines.append(f"{file_sha256(copied)} *{copied.name}\n")
         (folder / "SHA256SUMS.txt").write_text("".join(lines), encoding="utf-8", newline="\n")
         print(f"[symbols] archived {folder}")
+    # Symbol store (tools/symstore.py): keyed by PDB GUID+age so any dump from this release symbolizes; pinned, never pruned.
+    store = Path(__file__).resolve().parent.parent / "tools"
+    sys.path.insert(0, str(store))
+    try:
+        import symstore
+        for exe in (game, editor):
+            symstore.archive(str(exe), str(exe.with_suffix(".pdb")), sha=sha, pin=True)
+    except (SystemExit, Exception) as exc:  # the crash folder above already holds the full pdbs
+        print(f"[symbols] WARNING: symbol store archive failed: {exc}", flush=True)
 
 
 def main() -> int:

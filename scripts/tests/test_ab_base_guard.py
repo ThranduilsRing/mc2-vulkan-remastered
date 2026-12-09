@@ -541,3 +541,17 @@ def test_unknown_candidate_commit_does_not_crash(monkeypatch):
     monkeypatch.setattr(ab.asset_parity, "intentional_changes", lambda *x: {})
     a, b = _build_output_manifests(**{"mc2res_64.dll": 1})
     assert [p for p, _ in ab.candidate_mismatches(a, b, None, commit_a="a" * 40)] == ["mc2res_64.dll"]
+
+
+def test_release_identity_ignores_shaders_an_update_left_behind(tmp_path, repo, monkeypatch):
+    """0.1.3 is an update extracted over 0.1.2: .spv files 0.1.3 dropped stay on disk and are not in SPV-MANIFEST.txt."""
+    install = Path(_install(tmp_path / "release", repo[0]))
+    (install / ".deployed_manifest.csv").unlink()
+    shader = install / "shaders/vulkan/x.spv"
+    shader.with_name("SPV-MANIFEST.txt").write_text(f"{hashlib.sha256(shader.read_bytes()).hexdigest()}  x.spv\n")
+    monkeypatch.setattr(ab, "exe_commit", lambda exe: repo[0][:12])
+    (install / "shaders/vulkan/dropped_in_013.vert.spv").write_bytes(b"0.1.2 shader")
+    assert set(ab.payload_identity(install)["payload"]) == {"mc2.exe", "shaders/vulkan/x.spv"}
+    shader.unlink()   # a listed shader that is missing still fails
+    with pytest.raises(ValueError):
+        ab.payload_identity(install)
