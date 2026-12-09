@@ -241,6 +241,7 @@ def main(argv=None):
     missions.add_argument("--mission")
     missions.add_argument("--batch", nargs="+", help="mission names, or issue-10 for the scripted-movement regression under both AI rules")
     ap.add_argument("--install", default=DEFAULT_INSTALL)
+    ap.add_argument("--only", metavar="MISSION[,MISSION]", help="with --batch issue-10: run only these scripted-move missions (triage)")
     ap.add_argument("--ai", choices=("smarter", "stock"), help="select and verify warrior AI, restoring options.cfg after each run")
     ap.add_argument("--minutes", type=float)
     # headless already runs uncapped; sim-speed only helps windowed runs
@@ -258,6 +259,9 @@ def main(argv=None):
         ap.error("--batch must contain at least one mission")
     seconds = max(1, round(minutes * 60))
     if scripted_moves:
+        scripted_missions = [m for m in ISSUE_10_WAYPOINTS if not args.only or m in args.only.split(",")]
+        if not scripted_missions:
+            ap.error("--only names no issue-10 mission")
         install = Path(args.install).resolve()
         profile = install / "mods/magic-brain-1.45/data/missions/corebrain.abx"
         if os.name != "nt" and not profile.is_file():
@@ -269,8 +273,8 @@ def main(argv=None):
         passed = sum(run_mission(mission, install, seconds,
                                  batch=True, invulnerable=True,
                                  ai=ai, scripted_moves=True)
-                     for ai in ("stock", "smarter") for mission in ISSUE_10_WAYPOINTS)
-        return 0 if passed == 2 * len(ISSUE_10_WAYPOINTS) else 1
+                     for ai in ("stock", "smarter") for mission in scripted_missions)
+        return 0 if passed == 2 * len(scripted_missions) else 1
     passed = sum(run_mission(name, args.install, seconds, bool(args.batch), **({"ai": args.ai} if args.ai else {}), **({"invulnerable": True} if args.invulnerable else {}), **({"sim_speed": args.sim_speed} if args.sim_speed != 1 else {}), **({"goto": args.goto} if args.goto else {}), **({"mod": args.mod} if args.mod else {})) for name in names)
     if args.batch:
         print(f"[MISSION_BATCH v1] passed={passed} failed={len(names) - passed} total={len(names)}", flush=True)
