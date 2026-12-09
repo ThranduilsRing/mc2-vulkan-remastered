@@ -66,6 +66,12 @@ def main():
     finally:
         for q, p in moved:
             q.rename(p)
+    try:   # the report copy-back skips .tga: keep a png beside the log when PIL is there
+        from PIL import Image
+        if tga.is_file():
+            Image.open(tga).convert("RGB").save(tga.with_suffix(".png"))
+    except Exception as e:  # noqa: BLE001
+        print(f"[gulag_repro] no png: {e}")
     print(f"[gulag_repro] screen={a.screen} mods={a.mods} rc={proc.returncode} log={log} mods_moved={len(moved)}")
     return 0
 

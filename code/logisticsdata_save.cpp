@@ -411,6 +411,7 @@ std::expected<void, long> LogisticsData::load( FitIniFile& file )
 	}
 	restoreReport.inventoryEntries = inventoryCount;
 	restoreReport.loaded = static_cast<long>( std::ssize( inventory ) );
+	MC2_LOG(Core, Info, "logistics: save inventory restored entries={} loaded={}", inventoryCount, restoreReport.loaded);
 	if ( mc2::inventory_restore::needsNotice( restoreReport ) )
 	{
 		loadNotice = mc2::inventory_restore::noticeText( restoreReport );
