@@ -46,9 +46,9 @@ std::unordered_map<const gosFX::Effect*, std::shared_ptr<gosFX::Effect>>& stagin
 }
 namespace {
 const gosFX::Effect* lookupDrawClone(const gosFX::Effect* live) {
-    if (!g_drawFrame) return nullptr;
-    auto it = g_drawFrame->effectClones.find(live);
-    return it == g_drawFrame->effectClones.end() ? nullptr : it->second.get();
+    const gosFX::Effect* clone = nullptr;
+    if (g_drawFrame && g_drawFrame->effectClones.count(live) != 0) clone = g_drawFrame->effectClones.at(live).get();
+    return clone;
 }
 struct InstallCloneLookup { InstallCloneLookup() { gosFX::Effect::s_drawCloneLookup = &lookupDrawClone; } } g_installCloneLookup;
 }  // namespace

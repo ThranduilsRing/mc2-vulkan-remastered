@@ -5,6 +5,7 @@
 #include <memory>
 #include "FramePackets.h"
 #include "../../code/render_view.h"
+#include "../../mclib/gosfx/effect.hpp"
 
 using namespace RenderCore;
 
