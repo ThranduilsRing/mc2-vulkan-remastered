@@ -39,6 +39,7 @@ extern std::atomic<uint32_t> g_mc2FrameCounter;   // gameosmain.cpp; global scop
 SDL_Window* g_sdl_window = nullptr;
 static bool g_mouse_grabbed = false;
 static bool g_fullscreen_pending = false;
+static bool g_show_deferred = false;   // a player boot keeps its window hidden until the first image is ready (show_window)
 static SDL_ThreadID g_window_thread = 0;
 
 // GPU-VENDOR-DETECT-1: -1 = not yet probed, 0 = not NVIDIA, 1 = NVIDIA.
@@ -142,6 +143,13 @@ void loading_work(const std::function<void()>& work)
         return;
     }
     mc2vk::present_thread::detail::workPumping(work, loading_live_tick);
+}
+
+void show_window(RenderWindowHandle rw_handle)
+{
+    if (!g_show_deferred) return;
+    g_show_deferred = false;
+    if (auto* rw = static_cast<RenderWindow*>(rw_handle)) SDL_ShowWindow(rw->window_);
 }
 
 static LoadPresentStats s_loadPresents;
@@ -577,6 +585,12 @@ RenderWindow* create_window(const char* pwinname, int width, int height, bool wi
             // the caller also remembering MC2_WINDOWED.
             winFlags &= ~static_cast<SDL_WindowFlags>(SDL_WINDOW_FULLSCREEN);
         }
+        // A player's full-screen boot is created full screen: a windowed border box that later flips to full screen (when the
+        // first frame replays options.cfg) is a visible flash. Unattended and offscreen runs keep the deferred mode change.
+        const bool playerBoot = !window_offscreen_requested() && !gos_UnattendedRunRequested() && !gos_NoUserPresentRequested();
+        if (playerBoot && !windowed_hint)
+            winFlags |= SDL_WINDOW_FULLSCREEN;
+        g_show_deferred = playerBoot;
         window = SDL_CreateWindow(pwinname ? pwinname : "--", width, height, winFlags | SDL_WINDOW_HIDDEN)
         ; if (window) SDL_SetWindowPosition(window, winX, winY);
 #ifndef PLATFORM_WINDOWS
@@ -627,7 +641,7 @@ RenderWindow* create_window(const char* pwinname, int width, int height, bool wi
         // mapped, so there is no interval in which an unattended window could
         // be Alt-Tabbed to and eat the user's keystrokes.
         apply_unattended_window_styles(window);
-        SDL_ShowWindow(window);
+        if (!g_show_deferred) SDL_ShowWindow(window);
         apply_offscreen_position(window);
         if (window_offscreen_requested() && mc2::gate::get<"MC2_RES_DIAG">()) {
             int px = 0, py = 0;

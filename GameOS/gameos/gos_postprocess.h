@@ -63,6 +63,7 @@ public:
     uint64_t getHdriGeneration() const { return hdriCpu_ ? hdriCpuGeneration_ : 0; }
     const struct HdriCpuImage* getHdriCpu() const { return hdriCpu_.get(); }
     void ensureDefaultSky();
+    void prefetchDefaultSky();   // same conditions and path as ensureDefaultSky; the decode runs ahead on the worker
     // Main-only adoption boundary; caller chooses the path and readiness policy.
     bool adoptHdriCpuImage(std::shared_ptr<struct HdriCpuImage> image, float sunAz, bool sunValid);
 

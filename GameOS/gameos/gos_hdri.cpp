@@ -28,6 +28,7 @@
 #include "sim_overlap.h"
 #include "gos_render.h"   // graphics::pump_loading_events
 #include "prewarm.h"
+#include "gos_postprocess.h"   // getGosPostProcess
 #include <tracy/Tracy.hpp>
 
 // HDRI-SKY Item 2: scan a decoded equirect RGBA-float buffer for the dominant
@@ -218,8 +219,66 @@ HdriDecodeInput snapshotHdriSource(mc2::czstring path)
     return input;
 }
 
+namespace {
+// One decode started ahead of its consumer; owned by Main, the worker touches only the shared result.
+struct HdriPrefetch {
+    struct Result { bool ready = false; float az = 0.0f; bool valid = false; HdriCpuImage image; };
+    std::string path;
+    std::shared_ptr<Result> result;
+    mc2::prewarm::Job job;
+};
+HdriPrefetch g_hdriPrefetch;
+
+void startHdriPrefetch(mc2::czstring path)
+{
+    auto input = snapshotHdriSource(path);
+    if (hdriBc6hOn()) input.cooked = mc2::textures::loadCookedSidecar(path);
+    const bool usable = input.cooked && input.cooked->isCompressed &&
+        (input.cooked->vkFormat == 143 || input.cooked->vkFormat == 144);
+    if (!usable || !input.cooked->hasSunMetadata) input.exr = snapshotExr(path);
+    auto res = std::make_shared<HdriPrefetch::Result>();
+    g_hdriPrefetch.path = path;
+    g_hdriPrefetch.result = res;
+    g_hdriPrefetch.job = mc2::prewarm::service().submit([input = std::move(input), res]() mutable {
+        auto cpu = std::make_shared<HdriCpuImage>();
+        float az = 0.0f;
+        bool valid = false;
+        const bool decoded = decodeHdriSnapshot(std::move(input), &az, &valid, cpu.get());
+        return [cpu, decoded, az, valid, res] {
+            res->ready = decoded;
+            res->image = std::move(*cpu);
+            res->az = az;
+            res->valid = valid;
+        };
+    });
+}
+}  // namespace
+
+void gos_PrefetchDefaultSky()
+{
+    if (gosPostProcess* pp = getGosPostProcess()) pp->prefetchDefaultSky();
+}
+
+bool prefetchHdriSource(mc2::czstring path)
+{
+    if (!path || !*path || g_hdriPrefetch.job) return false;
+    startHdriPrefetch(path);
+    return true;
+}
+
 bool decodeHdriSource(mc2::czstring path, float* sunAz, bool* sunValid, HdriCpuImage* image)
 {
+    if (g_hdriPrefetch.job && path && g_hdriPrefetch.path == path) {
+        auto job = std::move(g_hdriPrefetch.job);
+        auto res = std::move(g_hdriPrefetch.result);
+        g_hdriPrefetch.job = {};
+        mc2::prewarm::finish(job, graphics::pump_loading_events);
+        MC2_DIAGFE(stderr, "[HDRI_SKY v1] decoded=%d path=%s prefetched=1\n", res->ready, path);
+        if (image) *image = std::move(res->image);
+        if (sunAz) *sunAz = res->az;
+        if (sunValid) *sunValid = res->valid;
+        return res->ready;
+    }
     auto input = snapshotHdriSource(path);
     // Engine providers remain Main-only. Do not move File/FST or the texture cache
     // onto the worker; only owned bytes cross this boundary.
