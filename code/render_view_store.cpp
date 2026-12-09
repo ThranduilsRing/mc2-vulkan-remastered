@@ -28,6 +28,10 @@ RenderClock& stagingClock() {
     mc2::overlap::assertMainThread("stagingRenderClock");
     return g_clock;
 }
+void resetClock() {
+    mc2::overlap::assertMainThread("resetRenderClock");
+    g_clock = RenderClock{};
+}
 RenderList& stagingList() {
     mc2::overlap::assertMainThread("stagingRenderList");
     return g_list;

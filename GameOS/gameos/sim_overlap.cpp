@@ -229,6 +229,7 @@ void beginFrameDraw() {
     jitterSleep();
 }
 void joinTail() { if (g_hooks.join) g_hooks.join(); }
+bool drawKickEarly(bool earlyKickGate) { return earlyKickGate && !(g_hooks.drawReadsLiveSim && g_hooks.drawReadsLiveSim()); }
 
 void runOnWorker(std::function<void()> job) {
     {

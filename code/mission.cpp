@@ -1132,6 +1132,7 @@ void Mission::resetTeamsAndCommanders()
 void Mission::destroy (bool initLogistics)
 {
 	ZoneScopedN("Mission.Destroy");
+    mc2::render_view::resetClock();
     mc2::net::endMission();
     extern void gosRendererReleaseHudTextures(uint32_t);
     gosRendererReleaseHudTextures(0);

@@ -19,3 +19,18 @@ def test_tree_is_clean():
 def test_live_reads_are_found_members_and_comments_are_not():
     assert found("if (turn < 2) return; f(::scenarioTime);") == ["turn", "scenarioTime"]
     assert found("a.turn; p->scenarioTime; render_view::clock().turn; // turn\nlog(\"turn\"); X::turn;") == []
+
+
+def test_char_literals_and_raw_strings_do_not_confuse_the_scanner():
+    # A '{' or '}' literal used to move function_bodies()'s brace count; a quoted word must stay blanked.
+    src = "void f() { char o = '{'; char c = '}'; char q = '\''; auto r = R\"(turn { scenarioTime)\"; use(turn); }"
+    assert found(src) == ["turn"]
+    bodies = list(chk.function_bodies(chk.strip(src), r"\bf\s*\("))
+    assert len(bodies) == 1 and bodies[0][1].rstrip().endswith("}") and bodies[0][1].count("{") == 1
+
+
+def test_pilot_presentation_entry_points_are_scanned_and_the_known_list_is_empty():
+    names = " ".join(rx for _, rx in chk.FUNCTIONS)
+    for fn in ("drawHud", "sampleFrameInput", "updateCamera", "validateSessionPresentation", "validateSessionAt"):
+        assert fn in names
+    assert not chk.KNOWN

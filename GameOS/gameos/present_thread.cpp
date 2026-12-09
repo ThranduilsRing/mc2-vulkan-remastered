@@ -49,10 +49,12 @@ std::vector<uint32_t> retiredHudTextures;
 
 // Past kStall the session rolls back to the inline present (as before). Past kHung the worker is not coming back: a frozen game is worse
 // than an exit that names the wait, so leave unless a debugger holds the worker.
-constexpr auto kStall = std::chrono::seconds(5);
-#ifdef MC2_TSAN   // ThreadSanitizer + software Vulkan (lavapipe): a frame takes seconds, which is not a hang
+#ifdef MC2_TSAN   // ThreadSanitizer + software Vulkan (lavapipe): a frame takes seconds, which is neither a stall nor a hang.
+// kStall scales with kHung: a 5 s stall under TSan rolled the present worker back to the inline present, and the run lost its Main-vs-worker overlap.
+constexpr auto kStall = std::chrono::seconds(900);
 constexpr auto kHung = std::chrono::seconds(1800);
 #else
+constexpr auto kStall = std::chrono::seconds(5);
 constexpr auto kHung = std::chrono::seconds(30);
 #endif
 

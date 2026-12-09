@@ -241,10 +241,10 @@ void TreeAppearance::setObjStatus (long oStatus)
 
 void TreeAppearance::setObjectParameters (const glm::vec3 &pos, float Rot, long sel, long team, long homeRelations)
 {
-	rotation = Rot;
+	// Store only a change: a tree is rewritten with the same pose every update (write oracle: 0 changed bytes), and the overlapped draw reads these.
+	if (rotation != Rot) rotation = Rot;
 
-	if (position != pos) markTerrainPresentationDirty();
-	position = pos;
+	if (position != pos) { markTerrainPresentationDirty(); position = pos; }
     if (treeMakerChain && !treeMakerPlacementChosen) {
         treeMakerPlacementChosen = true;
         const auto* chosen = appearType->chooseTreeMaker(pos);
@@ -258,10 +258,10 @@ void TreeAppearance::setObjectParameters (const glm::vec3 &pos, float Rot, long 
             }
         }
         if (const auto* stock = appearType->getTreeCollisionShape(0))
-            OBBRadius = std::max(OBBRadius, stock->extentRadius);
+            if (stock->extentRadius > OBBRadius) OBBRadius = stock->extentRadius;
     }
 
-	actualRotation = Rot;
+	if (actualRotation != Rot) actualRotation = Rot;
 
 	setDrawParameters(sel, team, homeRelations);
 }

@@ -75,8 +75,8 @@ class ObjectAppearance: public Appearance
 		glm::vec3								position;
 		float										rotation;
 		long										selected; // actually a bit field...
-		long										teamId;
-		long										homeTeamRelationship;
+		long										teamId = -1;   // no team until setObjectParameters / the extract commit: the draw indexes its colour tables by these
+		long										homeTeamRelationship = 0;
 		float										actualRotation;
 		long										objectNameId;
 		long										damage;

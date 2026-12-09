@@ -221,6 +221,9 @@ const WeatherDraw& weatherDraw();
 SceneDraw& stagingScene();
 const SceneDraw& sceneDraw();
 RenderClock& stagingClock();
+// Main: back to the zero clock at a mission load, a save load and a mission teardown. Until the new mission's first extract the clock
+// otherwise still holds the previous mission's turn / scenarioTime, which the logic-phase readers (pilot session, camera) take for "now".
+void resetClock();
 RenderList& stagingList();
 const RenderClock& clock();
 const RenderList& list();
