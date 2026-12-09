@@ -907,6 +907,7 @@ struct ActorAnimState : mc2::sim::ImportedAnimState {
     float lockWeight = 1.0f;
     // Render-only stride gain of the active and the fading-out clip (mc2clip::strideGain); 1 = authored stride.
     float strideGain = 1.0f, previousGain = 1.0f;
+    float tickEndPhase = -1.0f;   // clip phase the last tick ended at: this tick's start, whether or not the lock ran then
     // P9 jump/land memory (phase), Once-clip hold (mode) and stride-matched playback (locomotion) live in ImportedAnimState: they are serialized sim state.
     std::vector<mc2skel::GpuBone> lastGlobals;  // 1A: last-frame clip bone GLOBALS (FK),
                                                 // parallel to ImportedAnimEntry::names —
@@ -2177,8 +2178,9 @@ bool sampleActorClip(const ImportedAnimEntry& e, ActorAnimState& s, float dt,
                     fade = {&std::get<1>(*from), fadeFromSec / s.previousDurationSec, s.previousClipTimeSec / s.previousDurationSec,
                             fadeFromWeight, fadeWeight()};
             mc2ground::advanceAnchors(s.anchors, std::get<1>(*plant), s.clipTimeSec / s.durationSec, s.strideGain, bodyStep,
-                                      s.anchorLocked, !adopted, haveStart ? &start : nullptr, fade);
+                                      s.anchorLocked, !adopted, haveStart ? &start : nullptr, fade, adopted ? -1.0f : s.tickEndPhase);
         }
+        s.tickEndPhase = s.durationSec > 0.0f ? s.clipTimeSec / s.durationSec : -1.0f;
         s.anchorStep = bodyStep;
         s.anchorLocked = locking;
     }
