@@ -158,6 +158,7 @@
     "mesh": "/Game/Objects/Mechs/Atlas/Model/Cockpit/Atlas_Cockpit_SKM.Atlas_Cockpit_SKM",
     "glass": "/Game/Objects/Mechs/Atlas/Model/Cockpit/Atlas_CockpitGlass_STM.Atlas_CockpitGlass_STM",
     "scale": 0.4,
+    "yaw_deg": -90,
     "offset_cm": [-17.7671, 0, 0],
     "camera_cm": [0, 0, 1]
   },

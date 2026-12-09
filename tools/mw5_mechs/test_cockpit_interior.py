@@ -117,6 +117,27 @@ class AttachTests(unittest.TestCase):
         self.assertTrue(np.allclose(w[:3, :3] @ [0, 1, 0], [0, 1, 0]))
 
 
+class ForwardYawTests(unittest.TestCase):
+    """The Atlas interior ships facing +X, the Javelin and Hunchback facing -Y; the attach turns every mesh onto -Y."""
+
+    ROOT = {"javelin": [-2.16e-17, 2.16e-17, -0.7071046, 0.7071089], "hunchback": [-2.16e-17, 2.16e-17, -0.7071046, 0.7071089],
+            "atlas": [-3.06e-17, -2.68e-24, 8.74e-08, 1.0]}     # recorded pak Root_bone reference rotations (x, y, z, w)
+
+    def test_yaw_from_the_root_bone(self):
+        got = {n: ci.forward_yaw_deg({"bones": [{"rotation": q}]}) for n, q in self.ROOT.items()}
+        self.assertEqual(got, {"javelin": 0.0, "hunchback": 0.0, "atlas": -90.0})
+        self.assertEqual({n: recipe(n)["cockpit_interior"].get("yaw_deg", 0.0) for n in self.ROOT}, got)
+
+    def test_atlas_forward_x_lands_on_mech_forward(self):
+        cfg = recipe("atlas")["cockpit_interior"]
+        d = ci.attach_matrix(cfg)[:3, :3] @ np.array([1.0, 0, 0])      # mesh +X, scaled
+        self.assertTrue(np.allclose(d / np.linalg.norm(d), [0, 0, -1], atol=1e-9))
+        up = ci.attach_matrix(cfg)[:3, :3] @ np.array([0, 1.0, 0])
+        self.assertTrue(np.allclose(up / np.linalg.norm(up), [0, 1, 0], atol=1e-9))   # stays level
+        j = ci.attach_matrix(recipe("javelin")["cockpit_interior"])[:3, :3] @ np.array([0, 0, -1.0])
+        self.assertTrue(np.allclose(j / np.linalg.norm(j), [0, 0, -1], atol=1e-9))     # a -Y mesh is untouched
+
+
 class EyeInHeadTests(unittest.TestCase):
     """The eye lands where the body hull has a head around it, and the whole interior sits inside the local hull."""
 
