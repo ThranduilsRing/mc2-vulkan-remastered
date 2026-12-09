@@ -141,3 +141,20 @@ def test_release_script_wires_the_check():
     s = (REPO / "scripts" / "build_release.sh").read_text()
     assert "MC2_RELEASE_SEED_MANIFEST" in s and "MC2_RELEASE_NO_SEED" in s
     assert re.search(r"make_pipeline_seed\.py.*--exe", s, re.S)
+
+
+def test_manifest_defines_the_shader_set(tmp_path):
+    """A release install's SPV-MANIFEST.txt, not the folder, is the shipped set: leftover files of an older version do not change the id."""
+    import hashlib
+    exe, sh = fake_install(tmp_path)
+    listing = "".join(f"{hashlib.sha256(p.read_bytes()).hexdigest()}  {p.name}\n" for p in sorted(sh.glob("*.spv")))
+    (sh / "SPV-MANIFEST.txt").write_text(listing, encoding="utf-8")
+    clean = real_def(sh)
+    (sh / "old_stage.vert.spv").write_bytes(b"left over from 0.1.2")   # extracted over an older install: never deleted
+    assert real_def(sh) == clean
+    mf = tmp_path / "m.bin"
+    mf.write_bytes(manifest(clean))
+    out, *_ = mps.make_seed(mf, sh, True, exe=exe, shaders=sh)
+    assert out.name == "pipeline_recipes.seed"
+    (sh / "SPV-MANIFEST.txt").unlink()   # a dev install has no manifest: every .spv counts
+    assert real_def(sh) != clean

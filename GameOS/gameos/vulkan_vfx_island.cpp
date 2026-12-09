@@ -1,4 +1,5 @@
 #include "mission_environment_gpu.h"
+#include "hitch_stats.h"
 #include "visual_tuning_profile.h"
 #include "../../mclib/camera.h"
 // vulkan_vfx_island.cpp â€” VK-FIELD-VFX-1.
@@ -417,8 +418,8 @@ mc2vk::OwnedPipeline make_pipeline(VfxIsland* s, int w, int h, bool additive, bo
     return pipe;
 }
 
-// The non-indexed pipeline set draws only when native indexed geometry is present or a call exceeds the page table, so a descriptor-indexed device
-// builds each member on its first draw instead of at mission load.
+// The non-indexed pipeline set draws only when native indexed geometry is present or a call exceeds the page table, but every member is still built at
+// mission load (init_island) so no first draw compiles one; this accessor is the lazy fallback.
 mc2vk::OwnedPipeline& plain_pipe(VfxIsland* s, uint32_t additive) {
     mc2vk::OwnedPipeline& p = additive == VFX_ADD_ONE_ONE ? s->oneOnePipe : additive == VFX_ADD_SRC_ALPHA ? s->addPipe :
         additive == 4 ? s->oneAlphaPipe : additive == 5 ? s->oneInvAlphaPipe : additive == 3 ? s->opaquePipe : s->alphaPipe;
@@ -594,7 +595,8 @@ bool init_island(VfxIsland* s, int w, int h) {
         s->indexed = mc2vk::profile::featureEnabled(ctx.profile(), "shaderSampledImageArrayNonUniformIndexing") &&
             props.limits.maxPerStageDescriptorSamplers >= kSpritePagesPerPool + 7 &&
             props.limits.maxPerStageDescriptorSampledImages >= kSpritePagesPerPool + 7;
-        if (!s->indexed && !ensure_plain_pipes(s)) { setFallback("pipeline_create_failed"); return false; }   // the non-indexed set draws every call here
+        // Built at load on every device: a descriptor-indexed device otherwise compiled these inside the first frame that drew smoke or weapon fire (a 36 ms hitch).
+        if (!ensure_plain_pipes(s)) { setFallback("pipeline_create_failed"); return false; }
         if (s->indexed) {
             s->indexedVert = mc2vk::OwnedShaderModule(s->device, load_spv(s->device, spv_dir() + "vfx_indexed.vert.spv"));
             s->indexedFrag = mc2vk::OwnedShaderModule(s->device, load_spv(s->device, spv_dir() + "vfx_indexed.frag.spv"));
@@ -990,6 +992,7 @@ static int run_vfx(
 extern "C" int mc2_vk_vfx_island_run(const void* particles, uint32_t count,
     const VfxParticleDraw* draws, uint32_t drawCount, const float* mvp,
     const float* right, const float* up, int w, int h) {
+    mc2_hitch2::Scope hitchIsland("island.vfx");
     return run_vfx(particles, count, draws, drawCount, mvp, right, up, w, h);
 }
 int mc2_vk_vfx_indexed_run(const void* vertices, uint32_t vertexCount,

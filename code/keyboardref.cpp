@@ -13,6 +13,8 @@ KeyboardRef.cpp			: Implementation of the KeyboardRef component.
 #include"utilities.h"
 #include "../GameOS/gameos/utils/mc2log.h"
 #include "mc2fmt.h"
+#include "wasd_layout.h"
+#include "Gates/render_options.h"
 
 constexpr auto CTRL = 0x10000000;
 constexpr auto SHIFT = 0x01000000;
@@ -137,15 +139,22 @@ void KeyboardRef::reseed( MissionInterfaceManager::Command* commands )
 		}
 	}
 
-	for (int i = 0; i <= MAX_COMMAND; i++ )
+	// WASD layout: a pan row, plus the two moved commands that have no stock help text, so every moved key is listed.
+	const bool wasdOn = mc2::options::current().wasdLayout;
+	for (int i = 0; i <= (wasdOn ? MAX_COMMAND + 3 : MAX_COMMAND); i++ )
 	{
 		const bool wheel = i == MAX_COMMAND;
-		if ( wheel || commands[i].hotKeyDescriptionText != -1 )
+		const bool pan = i == MAX_COMMAND + 1;
+		const int extraCmd = i == MAX_COMMAND + 2 ? mc2::wasdkeys::kDefaultAttack : i == MAX_COMMAND + 3 ? mc2::wasdkeys::kConserveAmmo : -1;
+		const bool noKey = wheel || pan;
+		if ( wheel || pan || extraCmd >= 0 || commands[i].hotKeyDescriptionText != -1 )
 		{
 			if (wheel) strcpy(descText, "Zoom in / out (mouse wheel only)");
+			else if (pan) strcpy(descText, "Pan camera (arrow keys too)");
+			else if (extraCmd >= 0) strcpy(descText, extraCmd == mc2::wasdkeys::kDefaultAttack ? "Default attack" : "Conserve ammo");
 			else cLoadString( commands[i].hotKeyDescriptionText, descText, 127 );
-			long key = wheel ? 0 : commands[i].key;
-			const char* pKey = wheel ? "Mouse wheel" : gos_DescribeKey( (key & 0x000fffff) << 8 );
+			long key = noKey ? 0 : commands[extraCmd >= 0 ? extraCmd : i].key;
+			const char* pKey = wheel ? "Mouse wheel" : pan ? "W / A / S / D" : gos_DescribeKey( (key & 0x000fffff) << 8 );
 			strcpy( keysString, pKey );
 
 			if ( ((key & SHIFT)) )

@@ -186,6 +186,10 @@ terrain_gen_test/
 
 # Oversized cooked 16k HDRIs — exceed GitHub 100MB limit; ship as release assets, regenerate via tools/cook_bc6h_hdri.py
 data/hdr/*_16k.ktx2
+# Cooked 8K/4K sky tiers (tools/cook_sky_tiers.py): generated, installed into releases by scripts/install_sky_tiers.py from
+# G:/mc2-release-inputs/sky-ship-1/hdr-tiers (sha256 manifest beside it)
+data/hdr/*puresky_[48]k.ktx2
+data/hdr/NightSkyHDRI*_[48]k.ktx2
 
 # Example-mod payloads must stay tracked (global *.tga/*.cfg rules would silently drop them)
 !docs/modding/examples/**

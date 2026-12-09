@@ -38,9 +38,9 @@ HEAD = {
 # Lines a lane type does not carry, as (section_key, line-body prefix). The section key is the
 # section number as a string or "owner"; the body is the line without a leading "- ".
 # Each section that loses lines gets a pointer to it.
-_PC = ("6", "PC (8 cores")
+_PC = ("6", "(SUPERSEDED: TWO GPUs since 12-02")   # lane-rules.md 12-08: the old PC line is kept as a SUPERSEDED bullet under the CURRENT hosts block
 _AB = ("6", "A/B:")
-_LAPTOP = ("6", "Laptop (GTX 1050 Ti)")
+_LAPTOP = ("6", "(SUPERSEDED: merges run on the PC and the box now) Laptop (GTX 1050 Ti)")
 _STARTUP = ("6", "At the first startup timeout")
 _C7 = [("7", p) for p in ("| C++, not sim", "| Sim-visible", "| Shader", "| Pixels change", "| Windows-only", "| Shared header")]
 _ROWS7 = _C7 + [("7", p) for p in ("| Docs |", "| Tooling", "| Data / art |", "| Change |", "|---|")]

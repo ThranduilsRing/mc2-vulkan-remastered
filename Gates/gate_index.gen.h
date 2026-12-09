@@ -10,7 +10,7 @@
 
 namespace mc2::gate::detail {
 
-inline constexpr std::size_t kGateCount = 417;
+inline constexpr std::size_t kGateCount = 418;
 
 inline constexpr IndexEntry kIndex[kGateCount] = {
     {"MC2_ABL_ARG_GUARD", Kind::Bool, Rule::Lead1, {}},
@@ -280,6 +280,7 @@ inline constexpr IndexEntry kIndex[kGateCount] = {
     {"MC2_SHADOW_MOVER_SAMPLES", Kind::Int, Rule::Prefix, {}},
     {"MC2_SHOT_RESULTS", Kind::Bool, Rule::Presence, {}},
     {"MC2_SHOT_SCREEN", Kind::String, Rule::Std, {}},
+    {"MC2_SIM_EARLY_KICK", Kind::Bool, Rule::Std, {}},
     {"MC2_SIM_FAULT_INJECT", Kind::Int, Rule::Std, {}},
     {"MC2_SIM_IDENTITY_TRACE", Kind::Bool, Rule::Std, {}},
     {"MC2_SIM_IDENTITY_TRACE_DETAIL", Kind::Bool, Rule::Std, {}},

@@ -235,6 +235,12 @@ extern "C" int mc2_vk_water_island_prewarm(int w,int h) {
         if (![&] { MC2_LOAD_SCOPE("water.planarProps"); return mc2::waterplanar::prewarmProps(s->planarProps, w, h); }()) return 0;
         MC2_LOAD_SCOPE("water.planarTerrain"); (void)mc2::waterplanar::prewarmTerrain(s->planarTerrain, w, h);
     }
+    // The shore FFT pipeline and the wave-packet bake are otherwise built inside the first drawn frame (the draw path retries on failure).
+    {
+        MC2_LOAD_SCOPE("water.fftWaves");
+        if (!ensure_shore_fft(s)) return 0;
+        if (s->mapHasWater) (void)prepare_wave_packets(s, 0, 0.0f);
+    }
     MC2_LOAD_SCOPE("water.warmDispatch");
     // Exercise cull/args now as well as creating their pipelines: the first
     // gameplay dispatch must not pay driver first-use work or buffer clears.
@@ -836,6 +842,7 @@ extern "C" int mc2_vk_water_island_run(
     int w, int h, const void* recipes, unsigned int recipeCount,
     const void* vsParams, const void* fsParams, uint64_t hdriGeneration,
     const void* nativeInputs) {
+    mc2_hitch2::Scope hitchIsland("island.water");
     return run_water(w, h, recipes, recipeCount, vsParams, fsParams, hdriGeneration, nativeInputs, nullptr);
 }
 

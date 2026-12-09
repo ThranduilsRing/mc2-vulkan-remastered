@@ -464,6 +464,15 @@ void GuiRuntime::NewFrame() {
     if (SDL_GetWindowFlags(graphics::getSDLWindow()) & SDL_WINDOW_EXTERNAL)
         ImGui::GetIO().DisplayFramebufferScale = ImVec2(1.0f, 1.0f);
     if (!s_editorMode) {
+        // Game UI lays out in drawable pixels (see NotifyResize), but the SDL backend just reset
+        // DisplaySize to window points and FramebufferScale to the pixel density. On a HiDPI display
+        // (macOS Retina, density 2) that drew the whole menu at 2x, cropped to the top-left.
+        int dw = 0, dh = 0;
+        gos_GetEnvironmentDrawableSize(&dw, &dh);
+        if (dw > 0 && dh > 0) {
+            ImGui::GetIO().DisplaySize = ImVec2(static_cast<float>(dw), static_cast<float>(dh));
+            ImGui::GetIO().DisplayFramebufferScale = ImVec2(1.0f, 1.0f);
+        }
         const float scale = gui_window_policy::scaleForHeight(ImGui::GetIO().DisplaySize.y);
         ImGui::GetIO().FontDefault->Scale = scale;
         ImGui::GetStyle() = s_unscaledStyle;

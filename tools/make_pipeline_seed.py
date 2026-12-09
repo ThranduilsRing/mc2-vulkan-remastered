@@ -29,10 +29,21 @@ def _fnv(data, h=FNV_OFFSET):
     return h
 
 
+def shipped_spv(shader_dir):
+    """The .spv files that define a build: those SPV-MANIFEST.txt lists when the folder has one (a release install: an update extracted
+    over an older install cannot delete the shaders this build dropped), else every .spv in the folder (a dev install)."""
+    root = pathlib.Path(shader_dir)
+    manifest = root / 'SPV-MANIFEST.txt'
+    if not manifest.is_file():
+        return sorted(root.glob('*.spv'), key=lambda q: q.name)
+    listed = (re.fullmatch(r'[0-9a-fA-F]{64} [ *](.+)', line.rstrip()) for line in manifest.read_text(encoding='utf-8').splitlines())
+    return sorted((root / m[1] for m in listed if m and m[1].endswith('.spv') and (root / m[1]).is_file()), key=lambda q: q.name)
+
+
 def spirv_digest(shader_dir):
     """Mirror of spirvDigest() in GameOS/gameos/vk_render_infra.cpp."""
     d = FNV_OFFSET
-    for f in sorted(pathlib.Path(shader_dir).glob('*.spv'), key=lambda q: q.name):
+    for f in shipped_spv(shader_dir):
         d = ((d ^ _fnv(f.name.encode())) * FNV_PRIME) & MASK
         d = ((d ^ _fnv(f.read_bytes())) * FNV_PRIME) & MASK
     return d

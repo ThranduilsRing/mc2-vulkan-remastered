@@ -252,6 +252,8 @@ class LogSummary:
     abl_failures: int = 0
     content_errors: int = 0
     content_summaries: int = 0
+    editor_load_ok: int = 0           # [EDITOR_LOAD v1] ... ok=1 lines (the in-game editor opened a mission document)
+    editor_load_fail: Optional[str] = None   # first [EDITOR_LOAD v1] ok=0 line
     content_counts: dict = field(default_factory=dict)
     missing_files: int = 0
     crash_handler_hit: bool = False
@@ -416,6 +418,9 @@ def parse_log(text: str,
             if p.search(line): s.shader_errors += 1; break
         if "[ABL_FALLBACK]" in line or "[ABL_FATAL]" in line:
             s.abl_failures += 1
+        if "[EDITOR_LOAD v1]" in line:
+            if " ok=1" in line: s.editor_load_ok += 1
+            elif s.editor_load_fail is None: s.editor_load_fail = line.strip()[:300]
         if "[CONTENT_SUMMARY]" in line:
             values = dict(re.findall(r"(\w+)=(\d+)", line))
             kinds = {"texture", "shape", "objtype", "ammo", "movetype", "sound", "missiondata"}

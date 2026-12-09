@@ -8,6 +8,7 @@
 #include "gos_static_prop_finalize_frame.h"
 #include "mc2fmt.h"
 #include "vegetation_cutout.h"
+#include "gos_static_prop_selflit.h"
 #include "prop_array_buckets.h"
 #include "diagnostic_trace.h"
 #include "cook_cache.h"
@@ -46,6 +47,21 @@ bool GpuStaticPropBatcher::buildTextureArrays(StaticPropFinalizeFrame& f) {
         // The cooked BC7 chain the layer came from, set only when it needs no per-texel edit: no clear texel, authored mips present.
         std::shared_ptr<const std::vector<uint8_t>> blocks;
     };
+
+    // Textures a spinning self-lit Coil card is drawn from. The power generator's housing uses the same texture, and its pill
+    // slots are windows ONTO that rotor: they must stay cut (BUILDING-GLASS-1 below would fill them as dark glass and hide it).
+    std::unordered_set<uint32_t> rotorWindowTextures;
+    for (const auto& type : s_types) {
+        const TG_TypeShape* src = type.source;
+        if (!src || !src->listOfTextures || !mc2_prop::isCoilNodeName(const_cast<TG_TypeShape*>(src)->getNodeId())) continue;
+        for (uint32_t p = 0; p < type.packetCount; ++p) {
+            const auto& pkt = s_packets[type.firstPacket + p];
+            if (pkt.textureSlot >= src->numTextures) continue;
+            const DWORD nodeIdx = src->listOfTextures[pkt.textureSlot].mcTextureNodeIndex;
+            rotorWindowTextures.insert(static_cast<uint32_t>((mc2::textures::ready() && nodeIdx != 0xFFFFFFFFu)
+                ? mc2::textures::sourceId(nodeIdx) : src->listOfTextures[pkt.textureSlot].gosTextureHandle));
+        }
+    }
 
     static uint32_t s_albedoKeySerial = 0;
     for (uint8_t group = 0; group <= 1; ++group) {
@@ -258,6 +274,7 @@ bool GpuStaticPropBatcher::buildTextureArrays(StaticPropFinalizeFrame& f) {
               fields.clear();
               for (uint32_t v : {static_cast<uint32_t>(uniques[k].w), static_cast<uint32_t>(uniques[k].h), static_cast<uint32_t>(uniques[k].tree)})
                   mc2cache::putLE(fields, v, 4);
+              if (rotorWindowTextures.count(uniques[k].sourceHandle)) mc2cache::putLE(fields, 0x726f746fu, 4);   // glass fill skipped: a different bake
               arrayKey = mc2::content::fastHash(fields, arrayKey);
               arrayKey = mc2::content::fastHash(nativeBlocks ? *uniques[k].blocks : *uniques[k].rgba, arrayKey);
           }
@@ -301,7 +318,7 @@ bool GpuStaticPropBatcher::buildTextureArrays(StaticPropFinalizeFrame& f) {
         for (size_t k = 0; k < layerTexels.size(); ++k) {
             if (mc2::load::checkpoint) mc2::load::checkpoint();   // per-layer CPU passes: the load progress keeps pumping
             const auto& u = uniques[members[k]];
-            if (u.tree) continue;
+            if (u.tree || rotorWindowTextures.count(u.sourceHandle)) continue;
             bool anyClear = false;
             for (size_t i = 3; i < layerTexels[k].size() && !anyClear; i += 4) anyClear = layerTexels[k][i] < 128;
             if (!anyClear || !mc2::vegetation::isSolidCutout(layerTexels[k], cpuArray.width, cpuArray.height,

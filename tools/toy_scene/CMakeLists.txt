@@ -2,7 +2,7 @@ if(NOT TARGET mc2_tool_vk)
     add_subdirectory("${CMAKE_SOURCE_DIR}/tools/common" "${CMAKE_BINARY_DIR}/tools_common")
 endif()
 # Developer executable: deliberately absent from install/package manifests.
-add_executable(mc2_toy_scene main.cpp)
+add_executable(mc2_toy_scene main.cpp toy_fx.cpp)
 if(TARGET mc2_vulkan_shaders)
     add_dependencies(mc2_toy_scene mc2_vulkan_shaders)
 endif()

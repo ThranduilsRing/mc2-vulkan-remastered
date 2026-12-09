@@ -1,4 +1,5 @@
 #include "footprints.h"
+#include "sim_overlap.h"
 // Camera: the camera goal updates, Camera::update and render.
 // Declared in the class headers; shared names in camera_internal.h.
 #include <cmath>  // before any other include: which sqrt/pow overload a call binds must not depend on include order
@@ -613,6 +614,7 @@ bool lastZoom = FALSE;
 //---------------------------------------------------------------------------
 void Camera::render (void)
 {
+	mc2::overlap::assertSimQuiescent("draw:Camera::render");   // [SIM-OFFPATH-2 audit] live read inside draw_screen
 	//------------------------------------------------------
 	// At present, these actually draw.  Later they will 
 	// add elements to the draw list and sort and draw.

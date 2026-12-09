@@ -1,252 +1,155 @@
-<!-- doc-status: current | reviewed:2026-12-03 -->
-# Example Mod — Edit a Mission (mc2_01 Remixed)
+<!-- doc-status: current | reviewed:2026-12-08 -->
+# Edit a stock mission
 
-> **AVAILABILITY**
-> - **Works on:** this checkout (any build that has the mod overlay in `mclib/vfs.cpp` and `Mission::init` in `code/mission_init.cpp`). Both were re-checked against the code on 2026-12-03. This is a pure data-mod technique — no experimental engine feature is involved.
-> - **Core env var:** `MC2_ACTIVE_MOD` — unset by default. Unset = base game, stock `mc2_01.fit` applies.
-> - **Diagnostics env vars:** `MC2_LOG_FILE_RESOLVE` (0/1/2, default 0 = off), `MC2_REBUILD_MOD_CACHE` (any value = force rebuild, default off). See [Troubleshooting](#8-troubleshooting) below.
-> - **No build required.** This is a whole-file FIT shadow. You never touch `shaders/`, C++ source, or the `mc2.exe` binary.
-> - **Honest verification status:** every mechanism claim below is source-verified (file and function names; line numbers drift too fast to quote), and the payload passed the full offline pipeline (pack, verify-lite, install/uninstall roundtrip, resolution-replica check — transcripts at the bottom, pack and install/uninstall re-run on 2026-12-03). **No live in-game capture was taken for this doc** — the four edits' expected in-game results are described from the verified code paths, and are marked for user verification the same way the sibling `weapon-add` example handled it.
+This example ships a changed copy of `data/missions/mc2_01.fit`, the definition file of the first campaign mission. It makes four changes, each showing one part of a mission file: a 15-minute time limit, more resource points, a renamed first objective, and red paint on the enemy units. It changes 32 lines and leaves the map, the script and everything else stock.
 
-Before you start, read [Chapter 0 — Getting Started](../getting-started.md) (mod folder anatomy, `MC2_ACTIVE_MOD`, the in-game mod picker, `mc2mod.py` packaging, diagnostics) and skim the [Mechanism Map](../mechanism-map.md). This doc assumes you already know what `mods/<id>/data/...` means.
+TODO(screenshot): mc2_01 with the mod on, from a low camera angle: the 15:00 countdown on the HUD and a red enemy mech in view.
 
-## What you'll do
+## Requirements
 
-Ship a modified copy of `data/missions/mc2_01.fit` — the first campaign mission's definition file — in a mod folder. Four visible changes, each teaching one mission-modding mechanism:
-
-1. **Time limit:** none → 15 minutes (an on-HUD countdown appears, with voice warnings at 2:00 and 0:30).
-2. **Resource points:** 22,000 → 42,000 (a bigger in-mission support budget).
-3. **Objective rename:** the first objective becomes "1. Investigate Abandoned Airfield (MODDED)" — and teaches the resource-string trap on the way.
-4. **Enemy roster recolor:** every enemy unit's base paint color becomes bright red — and teaches why the same edit on *your own* units would silently do nothing.
-
-The mod-overlay mechanism ([Chapter 0 §3](../getting-started.md#3-whole-file-shadowing-and-priority)) is a **whole-file** shadow — there's no per-block or per-field patch format, so your mod ships the *entire* mission `.fit` with 32 lines changed and everything else byte-identical to stock.
-
-## 1. How a mission actually loads (and which files you can shadow)
-
-`Mission::init` (`code/mission_init.cpp`) builds the path `data/missions/<stem>.fit` and opens it with `FitIniFile::open` → `File::open`. `File::open` consults the mod index **before** the base game's loose files and FastFiles: its read-open is `mc2::vfs::openRead` (`mclib/vfs.h`, `mclib/vfs_index.cpp`), with the ladder mod > loose > size-stripped loose > FST. The overlay itself is built by `InitModSearchPaths` (`mclib/vfs.cpp`), which reads `MC2_ACTIVE_MOD` (plus the active mod's `mod.json` dependencies and `MC2_MOD_DEPS`). The in-game picker re-mounts the overlay when you choose content, so no relaunch is needed.
-
-A mission is not one file, though. The full set, and whether each is mod-shadowable:
-
-| File | Path | How the path is derived | Open path | Mod-overlay covered? |
-|---|---|---|---|---|
-| Mission definition | `data/missions/<stem>.fit` | mission name | `FitIniFile::open` → `File::open` (`Mission::init`) | **Yes** |
-| Terrain + object placement | `data/missions/<stem>.pak` | **derived from the mission stem** — not a field in the `.fit` (`terrainFileName.init(missionPath, missionName, ".pak")` in `code/mission_init.cpp`) | `PacketFile::open` → `File::open` | **Yes** |
-| Mission script (objectives logic, triggers) | `data/missions/<script>.abl` | `[Script]` block, `ScenarioScript` key (`Mission::init`, `code/mission_init.cpp`) | ABL file-open callback `ablFileOpenCB` → `File` (`code/ablmc2.cpp`) | **Yes** |
-| Shared ABL libraries | `data/missions/orders.abx`, `miscfunc.abx`, optional `corebrain.abx` / `mc2xcore.abx` | fixed names (`Mission::initAblCoreLibs`, `code/mission_init.cpp`) | same ABL callback | **Yes** |
-| Pilot profiles | `data/missions/profiles/<profile>.fit` | `[WarriorN]` block, `Profile` key (`code/mission_init_load.cpp`; `warriorPath` in `mclib/paths.cpp`) | `FitIniFile::open` | **Yes** |
-| Pilot AI brains | `data/missions/profiles/<brain>.abl` | `[WarriorN]` block, `Brain` key (`code/mission_init_load.cpp`) | ABL callback | **Yes** |
-
-(`Mission::init` also runs a per-mission brain policy, `mc2::brainpolicy::decide`, that chooses between the legacy ABL brains and the newer TechBrain. This example uses the stock ABL path and does not exercise it.)
-
-Every row funnels through the same mod-aware `File::open`, so **any** of these files can be shadowed from `mods/<id>/data/...`. Shadowing is per-file: this example ships *only* the `.fit`; the `.pak`, `.abl`, and everything else fall through to the base game's `mission.fst` untouched. That's exactly what the offline resolution replica confirms (transcript at the bottom): `data/missions/mc2_01.fit` resolves to `mod:mission-edit-example`, while `mc2_01.pak` and `mc2_01.abl` miss the mod index and fall through.
-
-**The stem-derived `.pak` is the fact to internalize before dreaming bigger:** a mission named `foo` *requires* `data/missions/foo.pak`. You can't point a mission `.fit` at a different map by editing a key — there is no such key. (Consequence for new-mission ambitions: see [§9](#9-whats-out-of-scope-honestly).)
-
-## 2. Where the stock mission file came from
-
-This repo does not ship loose stock mission files — in a real install they're packed inside `mission.fst`, and this repo's tooling can list FST members (`tools/mod_install/fst_listing.py`) but not extract them (the stock `mission.fst` uses the LZSS FastFile variant; there's no decompressor tool here).
-
-The copy in this mod came from the git-clean source-data tree that the stock FastFiles are built from (not part of this repository). When this doc was written, the entry table of a stock `mission.fst` declared `data/missions/mc2_01.fit` at exactly **50,027 bytes**, `mc2_01.pak` at 171,423 and `mc2_01.abl` at 25,369, matching the source files' sizes. The `.fit` size still matches this folder's stock copy (50,027 bytes); the `.pak` and `.abl` sizes were not re-checked on 2026-12-03. (That's a size match, not a decompressed-content match — stated plainly so you know precisely how far the verification goes.) The unmodified copy ships in this folder as `mod/source/mc2_01_stock.fit` so you can diff the payload against it:
-
-```powershell
-cd <this-repo>\docs\modding\examples\mission-edit
-git diff --no-index mod/source/mc2_01_stock.fit mod/data/missions/mc2_01.fit
-```
-
-32 changed lines, nothing else. If your own install's stock mission differs (prior mods, different game version), your baseline is your own file, not this one.
-
-## 3. Edit 1 — Time limit
-
-```
-[MissionSettings]
-f TimeLimit = -1.000000        ->  f TimeLimit = 900.000000
-```
-
-Read in `Mission::init` (`readIdFloat("TimeLimit", ...)`, `code/mission_init_load.cpp`): `-1.0` means the mission never times out; any positive value is a limit in **seconds**. Consumers, all verified:
-
-- The in-mission GUI draws a countdown whenever the time limit is positive (the timer panel in `code/controlgui_render.cpp`), and plays the "two minutes remaining" / "thirty seconds" Betty voice samples (`BETTY_TWO_MIN_LEFT`, `BETTY_THIRTY_LEFT`) at those thresholds.
-- When the clock runs out, the mission terminates as a loss — `mis_PLAYER_LOST_BIG`, with a short grace period (the time-limit check in `Mission::update`, `code/mission_update.cpp`). One nuance: guard-a-structure objectives treat surviving to the time limit as *success* (`CGuardSpecificStructure::Status`, `code/objective.cpp` — returns `OS_SUCCESSFUL` when the limit expires with the building alive and uncaptured); mc2_01's objectives aren't guard-type, so here the timeout is simply a loss.
-- Multiplayer ignores the `.fit` value entirely (`m_timeLimit = MPlayer->missionSettings.timeLimit` in the same time-limit read, `code/mission_init_load.cpp`) — this edit is single-player only.
-
-**Expected result:** a `15:00` countdown on the mission HUD from the moment the mission starts. *(User verification pending — described from code, not from a live capture.)*
-
-## 4. Edit 2 — Resource points
-
-```
-[MissionSettings]
-l ResourcePoints = 22000       ->  l ResourcePoints = 42000
-```
-
-Read in `Mission::init` (`readIdLong("ResourcePoints", numRPoints)`, `code/mission_init.cpp`) and handed to `LogisticsData::instance->setResourcePoints(numRPoints)` — this is the in-mission support budget (air strikes, sensor probes, salvage, etc.). Two overrides to know about, both verified:
-
-- A `-rps <N>` command-line value overrides the `.fit` (`MaxResourcePoints`, default `-1` = no override, set by the `-rps` handler in `code/mechcmd2_cmdline.cpp`; applied in `Mission::init`). If you start the game from a script, make sure it isn't passing `-rps`.
-- Multiplayer replaces the value with the host's session setting (the same block of `Mission::init`).
-
-**Expected result:** the resource-point counter in the in-mission support palette starts at 42,000 instead of 22,000. *(User verification pending.)*
-
-## 5. Edit 3 — Objective rename (the resource-string trap)
-
-```
-[Team0Objective0]
-st Title = "1. Investigate Abandoned Airfield"        ->  st Title = "1. Investigate Abandoned Airfield (MODDED)"
-b TitleUseResourceString = TRUE                        ->  b TitleUseResourceString = FALSE
-st Description = "1. Investigate Abandoned Airfield"  ->  st Description = "1. Investigate Abandoned Airfield (MODDED)"
-b DescriptionUseResourceString = TRUE                  ->  b DescriptionUseResourceString = FALSE
-```
-
-Objectives live in `[Team0Objectives]` (`NumObjectives`, then one `[Team0ObjectiveN]` block each, plus per-objective `...ConditionN`/`...ActionN` blocks). They're loaded per team by `Team::home->objectives.Read(missionFile)` (`code/mission_init_load.cpp`) → `CObjectives::Read` (the `Team<N>Objectives` block name is formatted in `code/objective.cpp`) → `CObjective::Read`.
-
-**The trap — same shape as the weapon `Name` column trap in [`weapon-edit`](../weapon-edit/README.md):** the loader reads *both* the literal `Title` string *and* the `TitleUseResourceString`/`TitleResourceStringID` pair (`CObjective::Read`, `code/objective.cpp`). At display time, `CObjective::LocalizedTitle()` checks the boolean **first** — if it's `TRUE`, the literal string you edited is ignored and the text comes from the string-resource table instead (`loadResourceString(TitleResourceStringID())`; `LocalizedDescription()` has the same logic). Stock missions ship with the boolean `TRUE`. So: **editing only the `st Title` line changes nothing in-game.** Flip the boolean to `FALSE` in the same block, as this payload does.
-
-The mission's own *name* has the identical dual mechanism — `MissionName` / `MissionNameUseResourceString` / `MissionNameResourceStringID` in `[MissionSettings]`, resolved the same way when mission-select and briefing screens read it (the mission-select and briefing code in `code/logisticsdialog.cpp` and `code/logisticsmissioninfo.cpp`). This payload leaves the mission name stock; rename it the same way if you want.
-
-**Expected result:** the first objective reads "1. Investigate Abandoned Airfield (MODDED)" in the mission-start objectives display and the in-mission objectives review. *(User verification pending.)*
-
-## 6. Edit 4 — Enemy roster recolor (and the player-color trap)
-
-```
-[Part4] .. [Part29] (every block whose TeamID = 1, 26 total)
-ul BaseColor = -1944008   ->  ul BaseColor = -65536     (20 parts)
-ul BaseColor = -5232600   ->  ul BaseColor = -65536     (6 parts — stock enemies ship two different base colors)
-```
-
-`-65536` is `0xFFFF0000` — opaque red in the ARGB packing these fields use (the stock player-mech green is `-16711936` = `0xFF00FF00`).
-
-The unit roster is the `[Parts]`/`[PartN]` + `[Warriors]`/`[WarriorN]` block family. Per-part colors are read in `code/mission_init_parts.cpp` (`BaseColor`, `HighlightColor1`, `HighlightColor2`, each falling back to player prefs if absent — or unconditionally in multiplayer) and applied to the spawned unit's appearance via `resetPaintScheme(...)` in `code/mission_movers.cpp` (`BATTLEMECH` and `GROUNDVEHICLE` cases).
-
-**The trap:** look one branch up, in the same `code/mission_movers.cpp` apply step — units belonging to *your own* commander are **always** painted with your player-preference colors (`prefs.baseColor` etc., guarded by `mover->getCommanderId() == Commander::home->getId()`), and the `.fit` part colors are ignored. The `.fit` colors only apply to units that are *not* on the home commander: enemies and allies. That's why this payload paints the **enemy** lance red instead of trying to recolor your own mechs — the player-mech version of this edit would silently do nothing, and you'd waste an evening suspecting your mod setup. (Recoloring your own units is an options-screen feature, not a mission-mod mechanism.)
-
-For reference when making your own roster edits, the fields each `[PartN]` block feeds (all read in `code/mission_init_parts.cpp`):
-
-| Key | Meaning / notes |
+| What | Version or place |
 |---|---|
-| `ObjectNumber` | Which object (from the mission's object table) this part spawns. Don't change casually — it must exist for this mission |
-| `ControlType`, `ControlDataType` | Player vs AI control |
-| `ObjectProfile` | Object profile name (max 9 chars read) |
-| `CSVFile` | Variant CSV name (e.g. `"Werewolf"`) — also used as a mod-tolerance fallback for the appearance name |
-| `VariantNumber` | Loadout variant index into the chassis CSV — the same variant blocks [`variant-add`](../variant-add/README.md) teaches |
-| `Pilot` | 1-based index into this file's `[WarriorN]` blocks |
-| `PositionX/Y`, `Rotation` | Spawn placement |
-| `TeamId`, `CommanderId` | Allegiance. In single player, `TeamId = 2` (allied) is folded to team 0 |
-| `BaseColor`, `HighlightColor1/2` | Paint scheme — with the home-commander trap above |
-| `Active`, `Exists` | Spawn state (a missing field fails the mission load) |
-| `Damage` | `>= 1.0` spawns the part destroyed |
-| `MyIcon`, `Captureable` | Icon index; capture flag (defaults `FALSE`) |
+| The game | MechCommander 2: Vulkan Remaster 0.1.3 or later, installed. `<game>` below is its folder |
+| A source checkout | This repository. The example folders under `docs/modding/examples/` are not in the modkit |
+| Python | 3.14 or newer (`py -3 --version`) |
+| Where to run | Repository commands: a Command Prompt at the repository root. Game commands: a Command Prompt in `<game>` |
 
-Warriors (`[WarriorN]`, read in `code/mission_init_load.cpp`): `Profile` names a pilot file under `data/missions/profiles/`, `Brain` names the AI brain `.abl` there (player-controlled parts conventionally use `"PBrain"`).
+## Concepts
 
-**Expected result:** the enemy mechs and vehicles you fight in mc2_01 — 4 Centipedes, 4 Harassers, 2 UrbanMechs, 7 LRM carriers, and the lone Starslayer — render with bright-red base paint. The roster's 8 enemy *Infantry* parts also carry the edit, but the verified `resetPaintScheme` apply covers only the mech and vehicle object classes (the part-colour switch in `code/mission_movers.cpp` has exactly two cases, `BATTLEMECH` and `GROUNDVEHICLE`), so whether infantry visibly recolor is unverified — expect them stock-colored and don't debug your mod if they are. *(User verification pending.)*
+- **A mission is several files.** `data/missions/<stem>.fit` holds settings, objectives and the unit roster. `<stem>.pak` holds the terrain and object placement; its name comes from the stem, not from a key in the `.fit`. The `[Script]` block names the mission's `.abl` script, and `[WarriorN]` blocks name pilot files under `data/missions/profiles/`. A mod can replace any of them.
+- **Whole-file shadowing.** The mod ships the whole `.fit` with its changes ([getting-started.md](../getting-started.md#3-whole-file-shadowing-and-priority)). There is no per-key patch format.
+- **Resource strings.** Many texts in a mission file come in two forms: a literal string and the id of a string in the game's string tables. A `...UseResourceString` flag picks which one is shown.
 
-> **Safe-edit vs. risky-edit line, honestly drawn:** the four edits this payload ships (settings values, objective text, part colors) touch fields whose full read-and-consume paths were verified above and which can't change the mission's object population. **Adding or removing** `[PartN]`/`[WarriorN]` blocks is a different risk class: `NumParts`/`NumWarriors` (`code/mission_init_parts.cpp`, `code/mission_init_load.cpp`) drive strict loops whose reads fail the mission load (`MC2_VERIFY` / `gosASSERT`) on any missing block or field, `Pilot` indices must stay consistent, and `ObjectNumber` must be valid for this mission. The pattern is mechanically obvious (bump the count, append complete blocks), but it was **not** exercised for this doc — treat it as unverified territory, keep the stock file open beside you, and expect a load failure (not silent breakage) when you get it wrong. The in-repo mission editor is the real tool for roster surgery.
+## Walkthrough
 
-## 7. Install and run it
+### 1. Get the stock file
 
-The payload in this folder:
+```
+py -3 docs/howto/examples/add-a-mission/extract_stock.py <game> work data/missions/mc2_01.fit
+```
+
+The example keeps an unchanged copy as `mod/source/mc2_01_stock.fit`. Compare the two with `git diff --no-index docs/modding/examples/mission-edit/mod/source/mc2_01_stock.fit docs/modding/examples/mission-edit/mod/data/missions/mc2_01.fit`.
+
+### 2. Add a time limit and resource points
+
+In `[MissionSettings]` of `mod/data/missions/mc2_01.fit`:
+
+```
+f TimeLimit = 900.000000
+l ResourcePoints = 42000
+```
+
+Stock has `TimeLimit = -1.000000` (no limit) and `ResourcePoints = 22000`. The time limit is in seconds.
+
+### 3. Rename the first objective
+
+In `[Team0Objective0]`, change the text and turn off the resource strings, or the game keeps showing the stock text:
+
+```
+st Title = "1. Investigate Abandoned Airfield (MODDED)"
+b TitleUseResourceString = FALSE
+st Description = "1. Investigate Abandoned Airfield (MODDED)"
+b DescriptionUseResourceString = FALSE
+```
+
+### 4. Paint the enemies red
+
+In each `[PartN]` block with `TeamID = 1` (26 blocks, `[Part4]` to `[Part29]`), set:
+
+```
+ul BaseColor = -65536
+```
+
+`-65536` is `0xFFFF0000`, opaque red. Stock enemies use `-1944008` or `-5232600`.
+
+### 5. Lay out the mod
 
 ```
 mod/
   mod.json
   data/
     missions/
-      mc2_01.fit        <- whole-file shadow, 32 lines changed vs stock
+      mc2_01.fit
   source/
-    mc2_01_stock.fit    <- unmodified stock copy, for diffing (ships in the package too; harmless — the engine only reads data/)
+    mc2_01_stock.fit
 ```
 
-**Do not point this at the engine developers' own deploy folders** — `mc2mod.py install` refuses those anyway ([Chapter 0 §5](../getting-started.md#5-packaging-and-installing-with-mc2modpy)). Use your own copy of the game.
+The game reads only `data/`; `source/` is there for comparing. `mod/mod.json` sets `"id": "mission-edit-example"`, `"type": "campaign"` and `"version": "1.0.0"`.
 
-### Option A — copy the folder directly (fastest for iterating)
-
-```powershell
-Copy-Item -Recurse "<this-repo>\docs\modding\examples\mission-edit\mod" "<your-game-folder>\mods\mission-edit-example"
-```
-
-### Option B — package + install with `mc2mod.py`
-
-```powershell
-cd <this-repo>
-py -3 tools\mc2mod\mc2mod.py pack docs\modding\examples\mission-edit\mod --out .\dist
-py -3 tools\mc2mod\mc2mod.py verify-lite .\dist\mission-edit-example-1.0.0.mc2mod
-py -3 tools\mc2mod\mc2mod.py install .\dist\mission-edit-example-1.0.0.mc2mod --deploy "<your-game-folder>"
-```
-
-### Activate
-
-```powershell
-cd <your-game-folder>
-$env:MC2_ACTIVE_MOD = "mission-edit-example"
-```
-
-…or run `mc2.exe` and pick **Mission Edit Example (mc2_01 Remixed)** under **New Campaign**; the Game Rules dialog that follows starts it (the in-game picker sets `MC2_ACTIVE_MOD` and stores `ActiveMod` in `options.cfg` for you).
-
-### Test it without replaying the campaign: the `-mission` quick-start flag
-
-You don't have to click through logistics to see your edits. The engine has a shipped quick-start path — the `-mission` argument is parsed in `code/mechcmd2_cmdline.cpp` and the mission is started with `MISSION_LOAD_SP_QUICKSTART` (`code/mechcmd2.cpp`, `code/mechcmd2_frame.cpp`), which bypasses the mech-bay/logistics screens entirely:
-
-```powershell
-$env:MC2_ACTIVE_MOD = "mission-edit-example"
-.\mc2.exe -mission mc2_01
-```
-
-The overlay is process-wide (initialized before any mission loads), so quick-start picks up your mod exactly like the campaign flow does.
-
-What quick-start does to your campaign progress: it never enters the logistics/save flow at all — the mission is initialized directly (`mission->init(...)` with `MISSION_LOAD_SP_QUICKSTART`) instead of via the campaign screens where saves are managed. No code path was found that writes campaign-save state from a quick-started mission, but this wasn't exhaustively verified — if you have an irreplaceable in-progress campaign, back up your save files before experimenting, on general principle.
-
-**Spelling matters:** it's `-mission` (one dash, game quick-start). `--mission` (two dashes) belongs to the smoke-test harness and is *refused* unless `MC2_SMOKE_MODE` is set (argument parsing in `GameOS/gameos/gos_smoke.cpp`) — if you typo it, you'll get a `[SMOKE v1] ... argv_error` line and an instant exit, not a mission.
-
-### What you should see (all four at once)
-
-Mission loads onto the stock mc2_01 map with your stock starting lance — then: a **15:00 countdown** on the HUD, **42,000 resource points** in the support palette, the first objective titled **"…(MODDED)"**, and **red enemies**. Clear the mission inside 15 minutes or watch the time-out loss fire — either way you've verified two mechanisms with one clock. *(As flagged in the availability banner: expected results are code-derived; no live capture was taken for this doc.)*
-
-## 8. Troubleshooting
-
-| Symptom | Likely cause | Fix |
-|---|---|---|
-| Everything looks stock | Mod not active, or wrong id | Confirm `mods/mission-edit-example/mod.json` exists in your game folder and `MC2_ACTIVE_MOD=mission-edit-example` (must match `mod.json`'s `id`, or the folder name if `mod.json` is missing) |
-| Still stock, mod *is* active | Stale mod index cache (only if you added/removed files after first launch) | `$env:MC2_REBUILD_MOD_CACHE = "1"` then relaunch ([Chapter 0 — the index cache](../getting-started.md#the-index-cache)). Note: *content* edits to an already-indexed file are always picked up fresh — the cache stores paths, not bytes |
-| Not sure your file is even being read | — | `$env:MC2_LOG_FILE_RESOLVE = "1"` then relaunch; watch stdout for `[mod-hit] [mission-edit-example] data/missions/mc2_01.fit -> ...` during mission load |
-| Renamed the objective but it still shows the stock text | Forgot to flip the boolean | `TitleUseResourceString`/`DescriptionUseResourceString` must be `FALSE` for the literal strings to win — see [§5](#5-edit-3--objective-rename-the-resource-string-trap) |
-| Recolored a unit but it stayed player-colored | It's one of *your* units | Home-commander units always use your prefs colors, never the `.fit` colors (`code/mission_movers.cpp`) — see [§6](#6-edit-4--enemy-roster-recolor-and-the-player-color-trap) |
-| Resource points ignore your value | `-rps` on the command line, or multiplayer | Both override the `.fit` (`Mission::init`) |
-| No countdown in multiplayer | Expected | MP takes the session's time limit, not the `.fit`'s (`code/mission_init_load.cpp`) |
-| Game asserts/fails the load at mission load after your own further edits | Structural damage: removed/renamed a block or key inside the strict loops | Diff against `mod/source/mc2_01_stock.fit`; the Parts/Warriors loops fail the load on missing fields ([§6](#6-edit-4--enemy-roster-recolor-and-the-player-color-trap) safe/risky note) |
-| `--mission` prints `[SMOKE v1] ... argv_error` and exits | Two dashes = smoke-harness flag | Use single-dash `-mission` ([§7](#test-it-without-replaying-the-campaign-the--mission-quick-start-flag)) |
-
-## 9. What's out of scope (honestly)
-
-- **Creating a brand-new mission from scratch** — the hard part is the terrain `.pak` (binary terrain + object placement), which is authored with the in-repo mission editor, a separate tool with its own workflow. No tutorial for it exists in this collection yet. Until one does, "mission modding" here means *editing* missions, not creating them.
-- **Adding a new mission under a new stem** — mechanically closer than you'd think, and the seams are verified: a mod *can* ship `data/missions/mymission.fit` + `mymission.pak` + `mymission.abl` (all three resolve through the mod overlay — [§1](#1-how-a-mission-actually-loads-and-which-files-you-can-shadow)'s table), and a mod *can* add a whole new campaign: the campaign catalog (`mclib/mission_catalog.h`, `mclib/campaign_mods.h`, `mclib/campaign_mod_catalogue.h`) finds campaigns **by content** (any `data/campaign` `.fit` with a `[Campaign]` block and `GroupCount`, enumerated through `mc2::vfs::enumerate`), and the New Campaign list in the main menu shows them; the campaign `.fit` structure is `GroupCount`, then `Group<i>`/`Group<i>Mission<j>` blocks with `FileName` keys (`code/logisticsmissioninfo.cpp`). But no worked, payload-backed example of that pipeline exists yet — it needs a donor `.pak` you have the rights to redistribute and an end-to-end live test, neither of which this doc has. Documented here so you know the door is open; not walked through.
-- **Mission script (`.abl`) editing** — the mission's objective/trigger logic is an ABL program (`data/missions/<script>.abl`), overlay-covered like everything else, but ABL is a programming language and out of scope for a data-edit tutorial.
-- **Multiplayer missions** — MP overrides several of the fields this doc edits (time limit, resource points, colors); everything above is single-player scoped.
-
-## Validator output (run against this folder's payload)
-
-The pack, verify-lite and install/uninstall transcripts below are real output from this checkout (re-run 2026-12-03), and the sha256 is reproducible — `pack` pins zip member timestamps, so packing this exact payload always yields this hash.
+### 6. Install it and start the mission
 
 ```
-$ py -3 tools/mc2mod/mc2mod.py pack docs/modding/examples/mission-edit/mod --out <tmp>
-pack: <tmp>/mission-edit-example-1.0.0.mc2mod
-  id=mission-edit-example  version=1.0.0  files=3  sha256=75fb9bbbe5840b48a376f48ee654c3fd4b9acd79a6a4dc9a1cc6d12b0a9b9e73
-
-$ py -3 tools/mc2mod/mc2mod.py verify-lite <tmp>/mission-edit-example-1.0.0.mc2mod
-verify-lite PASS: id=mission-edit-example  version=1.0.0  files=3  pkg_sha256=75fb9bbbe5840b48a376f48ee654c3fd4b9acd79a6a4dc9a1cc6d12b0a9b9e73
-
-$ py -3 tools/mc2mod/mc2mod.py install <tmp>/mission-edit-example-1.0.0.mc2mod --deploy <scratch-deploy>
-install: mission-edit-example v1.0.0 -> <scratch-deploy>/mods/mission-edit-example
-  files installed : 3
-
-$ py -3 tools/mc2mod/mc2mod.py uninstall mission-edit-example --deploy <scratch-deploy>
-uninstall: mission-edit-example from <scratch-deploy>
-  files removed   : 3
-  dirs removed    : 4        (mods/ left empty — clean roundtrip)
+xcopy /e /i /y docs\modding\examples\mission-edit\mod <game>\mods\mission-edit-example
 ```
 
-Resolution replica (`tools/mod_install/resolver.py`, the offline mirror of the ladder in `mclib/vfs.cpp` / `mclib/vfs_index.cpp`) against a synthetic deploy tree with this mod installed and `active_mod="mission-edit-example"`:
+Then, in a Command Prompt in `<game>`, start the mission directly, without the campaign screens:
 
 ```
-data/missions/mc2_01.fit -> layer 'mod:mission-edit-example'  (base-loose recorded as shadowed)
-data/missions/mc2_01.pak -> layer 'MISS'  (expected — not shipped; falls through to mission.fst in a real deploy)
-data/missions/mc2_01.abl -> layer 'MISS'  (same)
+set MC2_ACTIVE_MOD=mission-edit-example
+mc2.exe -mission mc2_01
 ```
 
-Payload self-check: `mod/data/missions/mc2_01.fit` and `mod/source/mc2_01_stock.fit` are both 2,345 lines (CRLF), differing on exactly 32 lines — 1 `TimeLimit`, 1 `ResourcePoints`, 4 objective-text lines, 26 enemy `BaseColor` lines. Nothing else.
+`-mission` has one dash. `--mission` belongs to the test harness and exits at once with an `argv_error` line. Starting the stock campaign with the mod active also works, since mc2_01 is its first mission.
+
+## How it works
+
+- `Mission::init` (`code/mission_init.cpp`) opens `data/missions/<stem>.fit` through the game's file layer, which looks in the active mod before the stock data. The `.pak`, the `.abl` script and the pilot files go through the same layer, so the mod's `.fit` is used and the rest comes from the stock data.
+- `TimeLimit` is read in `code/mission_init_load.cpp`. A positive value draws a countdown (`code/controlgui_render.cpp`) with voice warnings at 2:00 and 0:30, and running out is a loss (`code/mission_update.cpp`). A guard-a-building objective instead counts surviving to the limit as success; mc2_01 has none.
+- `ResourcePoints` is read in `Mission::initMissionSettings` (`code/mission_init.cpp`). A `-rps <N>` command-line value replaces it.
+- `CObjective::LocalizedTitle()` (`code/objective.cpp`) checks `TitleUseResourceString` first and, when it is `TRUE`, shows the string-table text instead of `Title`. `LocalizedDescription()` works the same way, as do `MissionName` and `MissionNameUseResourceString`.
+- Part colours are read in `code/mission_init_parts.cpp` and applied in `code/mission_movers.cpp`, for mechs and ground vehicles only. Units of the player's own commander always use the player's colour settings, so this edit works on enemies and allies, never on your own units.
+
+## Check it worked
+
+```
+set MC2_ACTIVE_MOD=mission-edit-example
+set MC2_LOG=1
+set MC2_LOG_FILE_RESOLVE=1
+mc2.exe -mission mc2_01 >stderr.log 2>&1
+```
+
+Without `MC2_LOG` the game discards its log output. After the mission loads, `stderr.log` has:
+
+```
+[mod] [1/<n>] active 'mission-edit-example': 1 files
+[mod-hit] [mission-edit-example] data/missions/mc2_01.fit -> <the file under mods\mission-edit-example>
+```
+
+There is no `[mod-hit]` line for `mc2_01.pak` or `mc2_01.abl`; they come from the stock data. In the mission you should see a 15:00 countdown, 42,000 resource points, the first objective ending in "(MODDED)", and red enemy mechs and vehicles.
+
+## Best practices
+
+**Do**
+- Keep the stock file beside yours and compare often.
+- Change values inside existing blocks first; that cannot change which units exist.
+- When you rename anything, flip its `...UseResourceString` flag in the same block.
+
+**Don't**
+- Don't add or remove `[PartN]` or `[WarriorN]` blocks by hand unless you also fix `NumParts`/`NumWarriors` and the `Pilot` indexes. The loaders stop the mission load on a missing block or key. Use the mission editor for roster changes.
+- Don't try to recolour your own units here; it is a player setting.
+
+**Debugging**
+- No `[mod-hit]` line: check the folder name and `MC2_ACTIVE_MOD`. A mod saved as `ActiveMod` in `options.cfg` is used when `MC2_ACTIVE_MOD` is not set, so a different mod can be mounted without you noticing; the `[mod] [1/<n>] active` line names it.
+- The objective shows the stock text: the `...UseResourceString` flag is still `TRUE`.
+- The resource points ignore your value: something passes `-rps`, or the game is multiplayer.
+- After adding files to a mod that was loaded before, start once with `set MC2_REBUILD_MOD_CACHE=1` ([the index cache](../getting-started.md#the-index-cache)).
+
+## Limits
+
+- Multiplayer uses its session settings for the time limit, resource points and colours; these edits are single-player.
+- Enemy infantry carry the colour edit, but the colour is applied only to mechs and vehicles, so expect infantry in stock colours.
+- `mod.json` says `"type": "campaign"` but the mod has no campaign file, so the New Campaign list does not show it. Start it with `MC2_ACTIVE_MOD`.
+
+## Verification
+
+- `pack` and `verify-lite` were run on this folder on 2026-12-08: `id=mission-edit-example  version=1.0.0  files=3  sha256=75fb9bbbe5840b48a376f48ee654c3fd4b9acd79a6a4dc9a1cc6d12b0a9b9e73`.
+- `mod/data/missions/mc2_01.fit` and `mod/source/mc2_01_stock.fit` differ in exactly 32 lines: `TimeLimit`, `ResourcePoints`, 4 objective lines and 26 `BaseColor` lines.
+- The reads named in "How it works" were checked in the code on 2026-12-08, and `-mission` in `code/mechcmd2_cmdline.cpp`.
+- Not run: the game with this mod. The four in-game results are expected from the code, not seen.
+
+## Related
+
+- First time making missions? Start with [add-a-mission.md](../../../howto/add-a-mission.md). It builds a new mission and was run in the game. Use this page when you only want to change a stock mission.
+- [add-a-campaign.md](../../../howto/add-a-campaign.md): put missions in a campaign of your own, listed under New Campaign.
+- [variant-add](../variant-add/README.md): the variant blocks that `VariantNumber` in a `[PartN]` block picks.
+- [mechanism-map.md](../mechanism-map.md#missions): every mission file and where the game reads it.

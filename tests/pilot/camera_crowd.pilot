@@ -1,0 +1,10 @@
+# Camera proof: possess, walk forward through a pack of spawned clones (frames are render frames).
+wait 330
+keydown F8
+wait 2
+keyup F8
+wait 60
+keydown W
+wait 400
+keyup W
+wait 30

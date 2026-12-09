@@ -6,6 +6,7 @@
 #include "missiongui.h"
 #include "mission.h"
 #include "impact_presentation.h"
+#include "weather.h"
 #include "../mclib/camera.h"
 #include "../mclib/timing.h"
 #include "../GameOS/gameos/beam_lights.h"
@@ -30,6 +31,7 @@ void extractRenderFrame(float tickAlpha)
 	clk.missionActive = mission && mission->isActive();
 	clk.alpha = tickAlpha;
 	}
+	{ ZoneScopedN("ExtractRenderList.Weather"); if (weather) weather->extractRenderDraw(mc2::render_view::stagingWeather()); else mc2::render_view::stagingWeather().clear(); }
 	auto& lists = mc2::render_view::stagingList();
 	lists.clear();
 	if (eye && eye->active && turn > 1) {

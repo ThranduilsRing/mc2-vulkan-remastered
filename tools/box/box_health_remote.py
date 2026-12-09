@@ -177,6 +177,15 @@ def cores_check(problems, gpu_indices, nproc=None, path=None):
             problems.append(f"cores.env GATE_GPU={v} but nvidia-smi lists {sorted(have)}")
 
 
+def _cores_env_int(key):
+    """An integer key of locks/cores.env (0 when absent or unreadable)."""
+    for ln in read(f"{sup.LOCKS}/cores.env").splitlines():
+        k, _, v = ln.partition("=")
+        if k.strip() == key and v.strip().strip('"').isdigit():
+            return int(v.strip().strip('"'))
+    return 0
+
+
 def build_queue(now, warnings):
     """The box-wide build semaphore (box_run's bq_acquire): tickets <ns>.<lane>.<pid> in locks/buildq, oldest first. Holders are the first
     `slots` live tickets; orphans are lane scripts (.box_lane_<lane>.sh) reparented to init: their ssh client is gone and nothing is waiting for them."""
@@ -191,7 +200,7 @@ def build_queue(now, warnings):
         except OSError:
             age = 0
         tickets.append({"lane": name.split(".")[1] if name.count(".") >= 2 else name, "pid": pid, "age_s": age})
-    slots = int(os.environ.get("MC2_BOX_BUILDS") or 1)   # one build at a time (box_run bq_acquire)
+    slots = int(os.environ.get("MC2_BOX_BUILDS") or _cores_env_int("BUILDS") or 1)   # concurrent builds (box_run bq_acquire)
     holders, waiters = tickets[:slots], tickets[slots:]
     orphans = []
     for pid in sup.all_pids():

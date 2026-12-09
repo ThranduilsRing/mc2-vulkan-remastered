@@ -1,4 +1,5 @@
 #include "render_snap.h"
+#include "sim_overlap.h"
 #include "mech_texname_derive.h"
 #include "terrain_runtime.h"
 #include <algorithm>
@@ -419,6 +420,7 @@ bool Mech3DAppearance::recalcBounds (void)
 
 long Mech3DAppearance::render (long depthFixup)
 {
+	mc2::overlap::assertSimQuiescent("draw:Mech3DAppearance::render");   // [SIM-OFFPATH-2 audit] live read inside draw_screen
 	if (!eye) return 0;
 	// FX_COUNT one-time init: register the shutdown emit from a code path that
 	// is guaranteed to run (a discardable anon-namespace static can be elided

@@ -86,6 +86,48 @@ static void discardBldgRenderOverrides(BldgAppearanceType& type)
 	for (auto& m : type.lodMaterialSource) m = nullptr;
 }
 
+// The geometry import every override render shape starts with. The pack build (Bldg_PrecookModelOverrideShapes) calls the same
+// function, so a precooked blob is keyed by the cook parameters the runtime will ask for.
+constexpr long kImporterDisabled = 1;   // any non-zero result: the caller treats the import as failed
+static long importOverrideGeometry(const ModelOverrideRecord& ov, std::string_view relPath, TG_TypeMultiShape* shape)
+{
+#ifdef ENABLE_ASSIMP_IMPORTER
+	char overridePath[1024];
+	mc2::fmt::to_buf(overridePath, "{}/{}", ov.manifestDir.c_str(), relPath);
+	const bool treeMaker = std::string_view(ov.manifestDir) == "data/tree_maker";
+	return ImportGeometryFromFile(overridePath, shape, /*autoGround=*/false, !ov.materials.empty(),
+	                              /*bakeNodeTransforms=*/true, /*positiveYUp=*/treeMaker || modelOverrideReadsYUp(ov, overridePath));   // tree-maker output and "upAxis":"y" records are read as authored; the legacy x/y negation stays for the rest
+#else
+	(void)ov; (void)relPath; (void)shape;
+	return kImporterDisabled;
+#endif
+}
+
+long Bldg_PrecookModelOverrideShapes()
+{
+	long imported = 0;
+	const auto importChain = [&](const ModelOverrideRecord& ov, std::string_view source, const std::vector<ModelOverrideLod>& lods) {
+		const auto one = [&](std::string_view rel) {
+			if (rel.empty()) return;
+			try {
+				TG_TypeMultiShape shape;
+				if (importOverrideGeometry(ov, rel, &shape) == 0) ++imported;
+			} catch (...) {}
+		};
+		one(source);
+		for (const auto& lod : lods) one(lod.sourceRelPath);
+	};
+	for (const auto& ov : ModelOverrideRegistry::instance().records()) {
+		importChain(ov, ov.sourceRelPath, ov.lods);
+		importChain(ov, ov.destroyed.sourceRelPath, ov.destroyed.lods);
+		for (const auto& condition : ov.conditions) {
+			importChain(ov, condition.intact.sourceRelPath, condition.intact.lods);
+			importChain(ov, condition.destroyed.sourceRelPath, condition.destroyed.lods);
+		}
+	}
+	return imported;
+}
+
 // Imports one manifest-relative override GLB into shape and resolves its textures; false (logged)
 // on any failure, and the caller frees the shape and keeps stock. Static-prop overrides carry
 // their pivot already (no auto-ground) and have node transforms applied.
@@ -100,8 +142,7 @@ static bool importOverrideRenderShape(const ModelOverrideRecord& ov, std::string
 	{
 		const std::string_view root = ov.manifestDir;
 		const bool treeMaker = root == "data/tree_maker";
-		const long r = ImportGeometryFromFile(overridePath, shape, /*autoGround=*/false, !ov.materials.empty(),
-		                                      /*bakeNodeTransforms=*/true, /*positiveYUp=*/treeMaker || modelOverrideReadsYUp(ov, overridePath));   // tree-maker output and "upAxis":"y" records are read as authored; the legacy x/y negation stays for the rest
+		const long r = importOverrideGeometry(ov, relPath, shape);
 		if (r == 0 && shape->GetNumShapes() > 0)
 		{
 			if (treeMaker)

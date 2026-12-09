@@ -1,8 +1,11 @@
 // Offline ObjectTypeManager sweep. Run from an isolated, overlaid mod install.
 #include "objtype.h"
+#include "content_ir.h"
+#include "bdactor.h"
 #include "inifile.h"
 #include "fastfile.h"
 #include "paths.h"
+#include "vfs.h"
 #include "utils/mc2log.h"
 #include <nlohmann/json.hpp>
 #include <cstdio>
@@ -27,8 +30,11 @@ int main(int argc, char** argv)
     _dup2(_fileno(capture), _fileno(stderr));
     mc2::log::setSpec("*:info");
     try {
-        if (argc != 2) throw std::runtime_error("usage: mc2_mod_load <install>");
+        if (argc != 2 && argc != 3) throw std::runtime_error("usage: mc2_mod_load <install> [precook-emit-dir]");
+        // Pack-build mode (tools/precook/precook_pack.py): every shape is cooked and its blob written under the emit directory.
+        const auto emit = argc == 3 ? std::filesystem::absolute(argv[2]).string() : std::string();
         std::filesystem::current_path(argv[1]);
+        mc2::content::setPrecookEmitDir(emit);
         FitIniFile config;
         if (config.open("system.cfg") != NO_ERR) throw std::runtime_error("system.cfg open failed");
         if (config.seekBlock("systemPaths") == NO_ERR)
@@ -76,6 +82,16 @@ int main(int argc, char** argv)
             else report["loaded"] = report["loaded"].get<int>() + 1;
         }
         if (report["loaded"] == 0) report["failures"].push_back("no object types loaded");
+        if (!emit.empty()) {
+            // Pack build: cook every stock .tgl the way a shape load does, then every declared override GLB the way a building type imports it.
+            int stock = 0;
+            for (const auto& entry : mc2::vfs::enumerate("data/tgl/", ".tgl")) {
+                TG_TypeMultiShape shape;
+                if (shape.LoadBinaryCopy(entry.key.c_str()) == NO_ERR) ++stock;
+            }
+            report["precook_stock_shapes"] = stock;
+            report["precook_override_shapes"] = Bldg_PrecookModelOverrideShapes();
+        }
     } catch (const std::exception& e) {
         report["failures"].push_back(e.what());
     }

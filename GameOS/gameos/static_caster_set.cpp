@@ -208,6 +208,11 @@ void StaticCasterSet::ownerRegistered(const void* owner, int32_t newRecipe) {
         events_.push_back(std::move(ev));
         return;
     }
+    if (mc2_diag::tagRequested("HITCH") && !ev.before.empty() && !ev.after.empty())
+        mc2::fmt::print_err("[STATIC_CASTER_EVENT] handle={} kind={} object_class={} before={} after={} d=({:.2f},{:.2f},{:.2f}) types={}->{} settled={}\n",
+                            e.gameHandle, static_cast<unsigned>(e.kind), e.objectClass, ev.before.size(), ev.after.size(),
+                            ev.after[0].modelMatrix[3] - ev.before[0].modelMatrix[3], ev.after[0].modelMatrix[7] - ev.before[0].modelMatrix[7],
+                            ev.after[0].modelMatrix[11] - ev.before[0].modelMatrix[11], ev.before[0].typeID, ev.after[0].typeID, settled_);
     ++deltaVersion_;
     events_.push_back(std::move(ev));
 }
