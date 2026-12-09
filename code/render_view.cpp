@@ -105,6 +105,7 @@ void GameObject::extractRenderView(mc2::render_view::RenderView& view)
 	view.position = position;
 	view.watchId = getWatchID(false);
 	view.objClass = static_cast<uint8_t>(getObjectClass());
+	if (appearance) appearance->captureDrawRecord();   // the draw reads this copy, not the members the tick writes
 }
 
 void GameObject::renderView(const mc2::render_view::RenderView&)
