@@ -2,6 +2,7 @@
 namespace graphics { void pump_loading_events(); }
 extern bool g_terrainAuthoredMaterialsOnly;
 extern bool g_terrainAuthoredDetailNormal;
+extern bool g_terrainBiomeNoTalusBlocks;   // mclib/terrain_init.cpp: biome TalusBlocks = 0
 extern bool g_terrainBiomeArid;   // mclib/terrain_init.cpp: the mission biome asks for the desert cliff/talus/ripple material
 #include "diagnostic_trace.h"
 #include "Gates/gate_cold.h"
@@ -255,6 +256,7 @@ void fill_frame_ubo(TerrainIsland* s, const Mc2TerrainTier1Feed& feed,
     if (u.concreteDetail && s->cliffRockPresent) u.concreteDetail |= 2;   // TERRAIN-CLIFF-ROCK (bit 2: rock layers 2/3 bound)
     if (u.concreteDetail && (u.concreteDetail & 2) && g_terrainAuthoredMaterialsOnly && !s->concreteDetailRockKey.empty()) u.concreteDetail |= 8;   // TERRAIN-BIOME (bit 8: biome cliff rock on an authored-only mission)
     if (u.concreteDetail && g_terrainBiomeArid) u.concreteDetail |= 4;    // TERRAIN-BIOME (bit 4: arid cliff/talus/ripple material)
+    if (u.concreteDetail && g_terrainBiomeArid && g_terrainBiomeNoTalusBlocks) u.concreteDetail |= 16;   // bit 16: no scattered talus lumps
     u.concreteDetailStrength = 0.15f;   // normal gain over the cooked 2K sets; tuned in a viewed RTS-zoom montage
     u.detailTiling   = feed.detailTiling;
     u.detailStrength = feed.detailStrength;
