@@ -168,6 +168,7 @@ std::string GosVegetation::groundCoverName() {
     return !mc2::gate::get<"MC2_VEGETATION_CARDS">() && mc2::options::current().groundPebbles ? "pebbles" : std::string();
 }
 bool GosVegetation::isEnabled() { return !mc2::options::lowCost() && (mc2::gate::get<"MC2_VEGETATION_CARDS">() || !groundCoverName().empty()); }
+bool GosVegetation::groundMottleWanted() { return isEnabled() && groundCoverName() != "pebbles"; }
 void GosVegetation::setLook(uint32_t packed) { lookBytes = packed; }
 uint32_t GosVegetation::instanceCount() { return populationCount; }
 void GosVegetation::setAtlasPath(mc2::czstring path) { atlasOverride = path; }
