@@ -105,6 +105,9 @@ void __stdcall UpdateRenderers()
 			ZoneScopedN("UpdateRenderers uiRender");
 			gos_SetRenderState( gos_State_Filter, gos_FilterNone );
 			gos_SetRenderState( gos_State_IsHUD, 1 );
+			// The frame's logic is done: the OS cursor takes the final shape once, not every intermediate set.
+			if (userInput)
+				userInput->presentNativeCursor();
 			// CURSOR-TOPMOST-1: when the ImGui pass will run this frame, the cursor is painted
 			// by it (foreground draw list = last 2D draw); the HUD-batch copy would sit
 			// under every ImGui HUD panel, so skip it.
