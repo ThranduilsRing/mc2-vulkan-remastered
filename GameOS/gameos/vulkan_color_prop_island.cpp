@@ -1747,6 +1747,7 @@ extern "C" int mc2_vk_color_prop_island_prewarm(int w,int h) {
     { MC2_LOAD_SCOPE("props.rtScene"); mc2vk::rt::scene::updateProps(s->vbo.deviceAddress()); }
     ::graphics::pump_loading_events();
     { MC2_LOAD_SCOPE("props.hzb"); if (auto* post = getGosPostProcess()) post->prewarmVkHzb(s->mapGeneration); }
+    { MC2_LOAD_SCOPE("props.lightFeed"); Mc2ColorPropLightFeed lf{}; if (mc2_color_prop_island_get_light_feed(&lf) && lf.lights.data) mc2vkSharedLightFeedPrewarm(lf.lights); }
     return 1;
 }
 
