@@ -9,6 +9,7 @@
 #include <vector>
 #include <string>
 #include <memory>
+#include <unordered_map>
 #include <type_traits>
 #include <type_traits>
 #include "math/glm_config.h"
@@ -204,6 +205,7 @@ void drawHudWaypoints(const HudMover& row);
 void drawHudOverviewPath(const HudMover& row, unsigned long color);
 
 WeatherDraw& stagingWeather();
+std::unordered_map<const gosFX::Effect*, std::shared_ptr<gosFX::Effect>>& stagingEffectClones();
 const WeatherDraw& weatherDraw();
 RenderClock& stagingClock();
 RenderList& stagingList();
@@ -218,6 +220,8 @@ struct FrameDraws {
     RenderList list;
     HudSnapshot hud;
     WeatherDraw weather;
+    // gosFX snapshot (ENGINE-ARCH-01.6): draw-time copy of every effect executed at extract, keyed by the live effect.
+    std::unordered_map<const gosFX::Effect*, std::shared_ptr<gosFX::Effect>> effectClones;
 };
 std::shared_ptr<const FrameDraws> freezeDrawFrame(uint64_t sequence);
 RenderCore::FrameArena* drawArena(); // retained CPU sequence; null for inline tools
