@@ -92,3 +92,28 @@ TEST_CASE("record_pools/threads_beyond_the_lane_budget_get_no_lane") {
     CHECK(refused == 4);
     CHECK(pools.participants() == kMaxRecordParticipants);
 }
+
+TEST_CASE("record_pools/warming_every_thread_lane_leaves_the_first_frame_nothing_to_mint") {
+    // The load-time warm (VulkanContext::warmRecordCommandBuffers) acquires once per frame slot on every recording thread, then restarts the slots.
+    RecordPools<uint64_t> pools;
+    std::atomic<uint64_t> minted{0};
+    constexpr int kThreads = 4;
+    std::atomic<int> phase{0}, done{0};
+    std::vector<std::thread> ts;
+    for (int t = 0; t < kThreads; ++t)
+        ts.emplace_back([&] {
+            for (int p = 1; p <= 2; ++p) {   // phase 1 = the warm, phase 2 = the first real frame, on the same threads
+                while (phase.load() < p) std::this_thread::yield();
+                for (uint32_t s = 0; s < kMaxFramesInFlight; ++s) pools.acquire(s, [&](uint32_t, uint32_t) { return ++minted; });
+                done.fetch_add(1);
+            }
+        });
+    phase = 1;
+    while (done.load() < kThreads) std::this_thread::yield();
+    const uint64_t warmed = minted.load();
+    CHECK(warmed == static_cast<uint64_t>(kThreads) * kMaxFramesInFlight);
+    for (uint32_t s = 0; s < kMaxFramesInFlight; ++s) pools.beginFrame(s, true, [](uint32_t, uint32_t) {});
+    phase = 2;
+    for (auto& th : ts) th.join();
+    CHECK(minted.load() == warmed);   // every lane handed out its warmed buffer
+}
