@@ -65,10 +65,25 @@ void main() {
         q = u.inverseViewProj * vec4((TexCoord - vec2(px.x, 0.0)) * 2.0 - 1.0, dl, 1.0); pl = q.xyz / q.w;
         q = u.inverseViewProj * vec4((TexCoord - vec2(0.0, px.y)) * 2.0 - 1.0, du, 1.0); pu = q.xyz / q.w;
         q = u.inverseViewProj * vec4((TexCoord + vec2(0.0, px.y)) * 2.0 - 1.0, dd, 1.0); pd = q.xyz / q.w;
-        vec3 ex = (abs(dr - depth) < abs(dl - depth)) ? pr - worldPos : worldPos - pl;
-        vec3 ey = (abs(dd - depth) < abs(du - depth)) ? pd - worldPos : worldPos - pu;
+        bool right = abs(dr - depth) < abs(dl - depth), down = abs(dd - depth) < abs(du - depth), facetFound = true;
+        if (!prop) {
+            // On a mech the nearer-depth neighbour beside a crease, silhouette or mesh crack can lie on the next facet, whose normal then
+            // lights or darkens a dotted seam along that edge. Depth is linear in screen space across a plane, so the side whose two pixels
+            // extrapolate to this pixel's depth lies on this pixel's own facet; with neither side planar the shading normal is kept.
+            float dr2 = texture(sceneDepthTex, TexCoord + vec2(2.0 * px.x, 0.0)).r, dl2 = texture(sceneDepthTex, TexCoord - vec2(2.0 * px.x, 0.0)).r;
+            float du2 = texture(sceneDepthTex, TexCoord - vec2(0.0, 2.0 * px.y)).r, dd2 = texture(sceneDepthTex, TexCoord + vec2(0.0, 2.0 * px.y)).r;
+            float eR = abs(2.0 * dr - dr2 - depth), eL = abs(2.0 * dl - dl2 - depth);
+            float eD = abs(2.0 * dd - dd2 - depth), eU = abs(2.0 * du - du2 - depth);
+            right = eR < eL;
+            down = eD < eU;
+            float tolX = 0.1 * abs((right ? dr : dl) - depth) + 4e-7 * depth;
+            float tolY = 0.1 * abs((down ? dd : du) - depth) + 4e-7 * depth;
+            facetFound = min(eR, eL) <= tolX && min(eD, eU) <= tolY;
+        }
+        vec3 ex = right ? pr - worldPos : worldPos - pl;
+        vec3 ey = down ? pd - worldPos : worldPos - pu;
         vec3 Ng = cross(ex, ey);
-        if (dot(Ng, Ng) > 1e-12) {
+        if (facetFound && dot(Ng, Ng) > 1e-12) {
             Ng = normalize(Ng);
             if (dot(Ng, N) < 0.0) Ng = -Ng;
             if (dot(Ng, N) > 0.3) Nf = Ng;
