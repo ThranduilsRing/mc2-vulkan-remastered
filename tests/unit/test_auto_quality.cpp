@@ -144,7 +144,10 @@ TEST_CASE("auto quality/an Apple GPU starts at 70 percent render scale with the 
     mo::clampToDevice(r, m1);   // what the game reads on a card without ray queries
     CHECK(aq::shownPreset(r, t, m1).preset == p.preset);   // the tuned preset still reads as its preset on the options screen
     r.renderScale = 1.f;
-    CHECK(aq::shownPreset(r, t, m1).preset == gp::Preset::Custom);   // a player change of the scale is Custom
+    r.terrainLadder = mo::RenderOptions{}.terrainLadder;
+    CHECK(aq::shownPreset(r, t, m1).preset == gp::Preset::High);   // scale 1 with the full ladder is the plain preset
+    r.renderScale = 0.9f;
+    CHECK(aq::shownPreset(r, t, m1).preset == gp::Preset::Custom);   // any other scale is Custom
     for (const auto& d : {dev("RTX 4060", 2, 8188, true), dev("GTX 1050 Ti", 2, 4096, false), dev("Intel HD 630", 1, 8192, false, true), dev("RX 7900 XTX", 2, 24576, true)}) {
         mo::RenderOptions o; gp::Toggles tt;
         aq::applyPick(aq::pickPreset(d), o, tt);
