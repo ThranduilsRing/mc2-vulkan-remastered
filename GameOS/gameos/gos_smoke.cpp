@@ -251,7 +251,7 @@ void samplePerf(double frameMs) {
                        om = hs.objMapRecords.load(), db = hs.dirtyBatches.load(), sj = hs.simJoinNs.load(),
                        fc = hs.wait[0].count.load() + hs.wait[1].count.load(), fn = hs.wait[0].ns.load() + hs.wait[1].ns.load(), sb = hs.stagedBytes.load(),
                        sl = hs.wait[mc2_hitch2::kSlot].ns.load(), aq = hs.acquireNs.load(), cw = hs.compositeWaitNs.load();
-        const auto sc = mc2_hitch2::scopes().snapshot();
+        const auto sc = mc2_hitch2::scopes().take();
         const auto cause = mc2_hitch2::takeCause();
         if (g_missionReadyT) {
             if (mc2_diag::tagRequested("HITCH")) startOtherMc2Sampler();
@@ -278,7 +278,6 @@ void samplePerf(double frameMs) {
         }
         s_fc = fc; s_fn = fn; s_sb = sb; s_sl = sl; s_aq = aq; s_cw = cw;
         s_wic = wic; s_win = win; s_pc = pc; s_ub = ub; s_om = om; s_db = db; s_sj = sj;
-        mc2_hitch2::scopes().reset();
     }
     if (!g_state.enabled) return;
     if (!g_firstFrameSeen) {

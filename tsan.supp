@@ -1,9 +1,18 @@
 # ThreadSanitizer suppressions for the MC2_TSAN build (cmake -DMC2_TSAN=ON; ENGINE-ARCH-01.2).
-# THIRD-PARTY CODE ONLY: GPU drivers, the Vulkan loader and layers, SDL, X11/Mesa/ALSA. Nothing from our own sources is
-# suppressed here; a race in engine code must show up in the report.
+# THIRD-PARTY CODE ONLY, and as narrow as the matcher allows. A race in engine code must show up in the report.
 # Use: TSAN_OPTIONS="suppressions=<src>/tsan.supp" ./mc2 ...
+#
+# Matcher rules that decide the shape of this file (LLVM compiler-rt tsan):
+#   race:            matches a pattern against EVERY frame of BOTH stacks of a report, so it also hides our own code that has
+#                    the pattern anywhere above it (a callback an SDL thread calls into). Not used here.
+#   race_top:        matches only the top (innermost) frame of either access. This is the one for third-party symbols.
+#   called_from_lib: hides any report with a frame in that library, again including our code called back from it. Kept ONLY for
+#                    the GPU driver stack below (see the note there); not used for SDL, X11, audio or dbus.
 
-# Vulkan loader, ICDs and validation layers (uninstrumented, internal locking TSan cannot model)
+# GPU driver stack: Vulkan loader, ICDs, validation layers. These are uninstrumented, synchronise through fences and driver locks
+# TSan cannot model, and lavapipe executes shaders on CPU threads that read memory the engine wrote before a fence wait.
+# Known cost: an engine callback the loader or a layer invokes (the debug-utils messenger) is hidden while it is on such a stack. The
+# messenger only prints; if it ever shares state, give it its own coverage instead of widening this list.
 called_from_lib:libvulkan.so.1
 called_from_lib:libGLX_nvidia.so.0
 called_from_lib:libnvidia-glcore.so
@@ -19,19 +28,8 @@ called_from_lib:libvulkan_radeon.so
 called_from_lib:libVkLayer_khronos_validation.so
 called_from_lib:libVkLayer_MESA_device_select.so
 
-# SDL (windowing, audio thread, joystick), X11 and audio backends
-called_from_lib:libSDL3.so.0
-called_from_lib:libSDL3_mixer.so.0
-called_from_lib:libSDL3_ttf.so.0
-called_from_lib:libX11.so.6
-called_from_lib:libxcb.so.1
-called_from_lib:libXext.so.6
-called_from_lib:libasound.so.2
-called_from_lib:libpulse.so.0
-called_from_lib:libdbus-1.so.3
-
-# Statically linked third-party code (matched by frame function name)
-race:^SDL_
-race:^X11_
-race:^ALSA_
-race:^Pulse
+# Statically linked third-party code: SDL's own symbols (window, event, audio backends), anchored, top frame only.
+race_top:^SDL_
+race_top:^X11_
+race_top:^ALSA_
+race_top:^PULSEAUDIO_

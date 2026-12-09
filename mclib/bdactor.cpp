@@ -807,11 +807,13 @@ void BldgAppearance::setObjectParameters (const glm::vec3 &pos, float Rot, long 
 		simRotation_ = Rot;
 	}
 
-	rotation = Rot;
+	// Store only a change: a settled building is rewritten with the same pose every tick, and the overlapped draw reads these
+	// members (it reads the extract-time record, but the other readers of an appearance are not all converted).
+	if (rotation != Rot) rotation = Rot;
 
-	position = pos;
+	if (position != pos) position = pos;
 
-	actualRotation = Rot;
+	if (actualRotation != Rot) actualRotation = Rot;
 
 	setDrawParameters(sel, team, homeRelations);
 }

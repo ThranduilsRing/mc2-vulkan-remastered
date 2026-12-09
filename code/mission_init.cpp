@@ -8,6 +8,7 @@
 #include "mission_internal.h"
 #include "command_replay.h"
 #include "net/runtime.h"
+#include "render_view.h"
 #include "unit_stance.h"
 #include "mission_init_frame.h"
 #include "mission_commander_team.h"
@@ -158,6 +159,7 @@ void Mission::initTeamRelations(MissionLoadType loadType) {
 	}
 				
 	turn = 0;
+	mc2::render_view::resetClock();   // the previous mission's clock must not outlive its mission
 	resetCombatClock();
 	terminationCounterStarted = 0;
 	// A forced outcome belongs only to the mission that requested it.
