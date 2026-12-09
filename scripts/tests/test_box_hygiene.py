@@ -352,7 +352,8 @@ def cand(gpu, cap0=0, strict=0, count=3):
     a = box_run.REMOTE.index('  if [ "$GPU" != auto ]; then\n    case " $AVAILABLE "')
     snip = box_run.REMOTE[a:box_run.REMOTE.index('\n  [ -n "$EXCL" ] && kind=X', a)]   # the candidate-GPU choice inside take_lock
     avail = " ".join(str(i) for i in range(count)) + " "
-    return bash(f'f() {{ local o kind=S\n{snip}\n}}\nGPU={gpu}; CAP0={cap0}; MC2_GPU_STRICT={strict}; AVAILABLE="{avail}"; f; echo "$cand"').stdout.strip()
+    nogate = next(ln for ln in box_run.REMOTE.splitlines() if ln.startswith("gl_nogate() {"))   # the real helper; GG empty = no gate GPU reserved here
+    return bash(f'{nogate}\nGG=""; GL_ISGATE=""\nf() {{ local o kind=S\n{snip}\n}}\nGPU={gpu}; CAP0={cap0}; MC2_GPU_STRICT={strict}; AVAILABLE="{avail}"; f; echo "$cand"').stdout.strip()
 
 
 def test_busy_gpu_falls_back_to_the_others_unless_strict():
