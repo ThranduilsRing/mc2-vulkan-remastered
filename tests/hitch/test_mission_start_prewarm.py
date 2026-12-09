@@ -81,3 +81,16 @@ def test_composite_command_buffers_are_begun_once_at_creation():
     start = text.index("vkAllocateCommandBuffers(composite) failed")
     window = text[start:start + 900]
     assert "vkBeginCommandBuffer(s.compositeCbufs[i]" in window and "vkResetCommandPool(s.dev, s.compositeCmdPool[i]" in window
+
+
+def test_mission_start_frames_are_rendered_behind_the_loading_screen_with_the_sim_paused():
+    """Warm-up frames: armed at mission_ready, loading draw painted over them, no logic pass, never counted as player frames."""
+    main = src("gameosmain.cpp")
+    assert "mc2::warmup::g_state = mc2::warmup::State::Warming" in main
+    assert main.count("mc2::warmup::g_overlay()") == 1
+    assert "!SmokeMode::state().headless" in body(main, 'extern "C" void mission_phase_report')   # determinism harness never warms
+    frame = src("gameosmain_frame.cpp")
+    assert frame.index("if (mc2::warmup::warming()) return;") < frame.index("Environment.DoGameLogic()")
+    assert "mc2::warmup::warming() && s_loadFrameSeen" in src("gos_smoke.cpp")
+    hdr = src("mission_warmup.h")
+    assert "kMaxFrames = 8" in hdr and "kMaxSeconds = 1.0" in hdr and "2.0 * g_minMs" in hdr

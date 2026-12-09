@@ -12,6 +12,7 @@
 #include "terrain_field_store.h"
 #include "texture_decode.h"
 #include "hitch_stats.h"
+#include "mission_warmup.h"
 
 
 // Throttle while the window is invisible, then run the game logic and the event pumps.
@@ -50,6 +51,9 @@ void frameThrottleLogicEvents() {
 #ifdef MC2_IMGUI
         if (!SmokeMode::state().headless) { mc2_hitch2::Scope hitchNew("logic.guiNewFrame"); GuiRuntime::NewFrame(); }
 #endif
+
+        // A warm-up frame redraws the mission start view behind the loading screen: no logic pass, no tick, no events.
+        if (mc2::warmup::warming()) return;
 
         {
             ZoneScopedN("GameLogic");
