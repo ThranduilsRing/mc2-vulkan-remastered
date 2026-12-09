@@ -675,6 +675,33 @@ uint64_t contentDigest(std::string_view path, bool verify)
             return mc2::content::fastHash(bytes);
         }
     }
+	// Memo-hit fast path for loose/mod files: pick the winner with a stat-only readability probe so a hit never opens the
+	// source (the strict probe below opens an ifstream per candidate, a CreateFile + AV scan per call on a 20 MB glb).
+	// A miss, `verify`, a pak or an FST winner falls through to the strict ladder, so which file serves is unchanged
+	// except for a regular but unreadable top candidate that still has a valid memo.
+	if (!verify) {
+		const auto fast = resolve(k, [](const Entry& candidate) {
+			if (candidate.pak || candidate.provider == Provider::Fst) return true;
+			std::error_code ec;
+			return std::filesystem::is_regular_file(candidate.physicalPath, ec); // path-audit: loose-only; stat probe of the normalized ladder candidate's physical file.
+		});
+		if (fast && !fast->pak && fast->provider != Provider::Fst) {
+			std::error_code ec;
+			const auto fsize = std::filesystem::file_size(fast->physicalPath, ec);
+			const auto fmt = ec ? std::filesystem::file_time_type{} : std::filesystem::last_write_time(fast->physicalPath, ec);
+			const auto fabs = ec ? std::filesystem::path{} : std::filesystem::absolute(fast->physicalPath, ec).lexically_normal();
+			if (!ec) {
+				const std::string fastKey = "file:" + fabs.generic_string();
+				std::lock_guard<std::mutex> dl(g_digestMutex);
+				loadDigestsLocked();
+				const auto it = g_digestMemo.find(fastKey);
+				if (it != g_digestMemo.end()) {
+					const auto& [memoStamp, memoDigest] = it->second;
+					if (memoStamp.size == fsize && memoStamp.mtime == static_cast<int64_t>(fmt.time_since_epoch().count())) return memoDigest;
+				}
+			}
+		}
+	}
 	// Follow provider precedence with stat probes; memo hits must not open the source.
 	std::string physical;
 	bool fst = false;
