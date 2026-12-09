@@ -736,6 +736,16 @@ bool ensureCompositeObjects(EnginePresentVk::Impl& s) {
             if (!mc2vk::create(s.hdrProofPipe, s.dev, [&](auto* h) { return mc2vk::infra::graphics(s.dev, VK_NULL_HANDLE, 1, &gp, nullptr, h); })) return false;
         }
         mc2vk::nameObject(s.dev, s.compositePipe.get(), "present.compositePipe");
+        // The lean variants differ only in two specialization constants (shaders/vulkan/postprocess_visual.frag CAS_PATH, CUBIC_PATH). A variant that
+        // fails to build is skipped: compositePipeFor falls back to the full pipeline, which draws the same image.
+        for (int i = 0; i < 3; ++i) {
+            const uint32_t leanData[4] = {static_cast<uint32_t>(outputMode), 1u, (i & 1) ? 1u : 0u, (i & 2) ? 1u : 0u};   // OUTPUT_MODE, OUTPUT_DITHER (its default), CAS_PATH, CUBIC_PATH
+            const VkSpecializationMapEntry leanEntries[4]{{0, 0, 4}, {1, 4, 4}, {2, 8, 4}, {3, 12, 4}};
+            const VkSpecializationInfo leanSpec{4, leanEntries, sizeof(leanData), leanData};
+            st[1].pSpecializationInfo = &leanSpec;
+            if (mc2vk::create(s.compositeLean[i], s.dev, [&](auto* h) { return mc2vk::infra::graphics(s.dev, VK_NULL_HANDLE, 1, &gp, nullptr, h); }))
+                mc2vk::nameObject(s.dev, s.compositeLean[i].get(), "present.compositeLean");
+        }
     }
     return true;
 }
@@ -1811,6 +1821,7 @@ bool buildSharedImage(EnginePresentVk::Impl& s, uint32_t w, uint32_t h, std::str
     if (s.hdrOffscreen.image) vkImageResourceDestroy(&s.hdrOffscreen, s.dev);
     if (s.sharedImg.format != s.presentFmt) {
         s.compositePipe.reset(); s.compositeRenderPass.reset();
+        for (auto& lean : s.compositeLean) lean.reset();
         s.shadowDebugPipe.reset(); s.shadowDebugRenderPass.reset();
     }
     if (s.sharedImg.image) vkImageResourceDestroy(&s.sharedImg, s.dev);
@@ -1843,6 +1854,7 @@ bool buildSharedImage(EnginePresentVk::Impl& s, uint32_t w, uint32_t h, std::str
                     "present.hdrProof")) { reason = "HDR proof allocation failed"; return false; }
             // Recreate the pipeline together with its proof specialization at prewarm.
             s.compositePipe.reset();
+            for (auto& lean : s.compositeLean) lean.reset();
         }
     }
     // Startup and every HDR rebuild must finish encoding resources before any frame records.
@@ -2181,7 +2193,7 @@ bool EnginePresentVk::renderNativeCompositeVisual(float exposure,
     }
     vkCmdSetViewport(cc, 0, 1, &vp);
     vkCmdSetScissor(cc, 0, 1, &sc);
-    mc2vk::infra::bind(cc, VK_PIPELINE_BIND_POINT_GRAPHICS, s.compositePipe.get());
+    mc2vk::infra::bind(cc, VK_PIPELINE_BIND_POINT_GRAPHICS, s.compositePipeFor(!scaled && casEnabled, false));
     vkCmdBindDescriptorSets(cc, VK_PIPELINE_BIND_POINT_GRAPHICS, s.compositeLayout.get(),
                             0, 1, &sceneSet, 0, nullptr);
     const auto& output = visualTuning_environment().output;
@@ -2253,7 +2265,7 @@ bool EnginePresentVk::renderNativeCompositeVisual(float exposure,
         vp = {static_cast<float>(viewportX), static_cast<float>(viewportY), static_cast<float>(viewportW), static_cast<float>(viewportH), 0.0f, 1.0f};
         sc = {{viewportX, viewportY}, {static_cast<uint32_t>(viewportW), static_cast<uint32_t>(viewportH)}};
         vkCmdSetViewport(cc, 0, 1, &vp); vkCmdSetScissor(cc, 0, 1, &sc);
-        mc2vk::infra::bind(cc, VK_PIPELINE_BIND_POINT_GRAPHICS, s.compositePipe.get());
+        mc2vk::infra::bind(cc, VK_PIPELINE_BIND_POINT_GRAPHICS, s.compositePipeFor(casEnabled, upscale && cubicUpscale));
         vkCmdBindDescriptorSets(cc, VK_PIPELINE_BIND_POINT_GRAPHICS, s.compositeLayout.get(),
                                0, 1, &s.upscaleSet, 0, nullptr);
         pc[3] = (upscale && cubicUpscale) ? 1.0f : 0.0f;

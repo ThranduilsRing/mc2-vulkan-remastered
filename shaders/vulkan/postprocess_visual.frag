@@ -69,8 +69,13 @@ vec3 upscaleColor(vec2 uv) {
     return gradeSample(max(color, vec3(0.0)), uv);
 }
 
+// Which reconstruction a pipeline can run, fixed at pipeline creation. The CAS path inlines nine reconstructions (81 fetches with the cubic upscale), so a
+// pipeline that never sharpens or never upscales compiles them out instead of carrying their registers into every pixel.
+layout(constant_id = 2) const bool CAS_PATH = true;
+layout(constant_id = 3) const bool CUBIC_PATH = true;
+
 vec3 reconstructedColor(vec2 uv) {
-    return u.p0.w != 0.0 ? upscaleColor(uv) : gradeColor(uv);
+    return (CUBIC_PATH && u.p0.w != 0.0) ? upscaleColor(uv) : gradeColor(uv);
 }
 
 // Options.cfg PostCAS: contrast adaptive sharpening (AMD FidelityFX CAS) on the graded colour. Adaptive weight from the local min/max of the
@@ -154,7 +159,7 @@ float ignTriangle(vec2 p) {
 #include "output_transform.glsl"
 
 void main() {
-    vec3 color = (u.p1.w != 0.0) ? casFilter(TexCoord)
+    vec3 color = (CAS_PATH && u.p1.w != 0.0) ? casFilter(TexCoord)
                : reconstructedColor(TexCoord);
     if (u.p1.x != 0.0) {
         FragColor = vec4(outputTransform(color, true), 1.0);

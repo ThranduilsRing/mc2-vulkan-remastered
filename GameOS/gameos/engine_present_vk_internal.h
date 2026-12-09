@@ -229,7 +229,13 @@ struct EnginePresentVk::Impl {
     mc2vk::OwnedDescriptorPool compositePool;
     VkDescriptorSet  compositeSet = VK_NULL_HANDLE;
     mc2vk::OwnedPipelineLayout compositeLayout;
-    mc2vk::OwnedPipeline       compositePipe;
+    mc2vk::OwnedPipeline       compositePipe;   // every reconstruction path compiled in (CAS over the cubic upscale)
+    // The same shader with the CAS and/or cubic-upscale paths compiled out, indexed (cas ? 1 : 0) | (cubic ? 2 : 0); slot 3 is compositePipe.
+    mc2vk::OwnedPipeline       compositeLean[3];
+    VkPipeline compositePipeFor(bool cas, bool cubic) const {
+        const int i = (cas ? 1 : 0) | (cubic ? 2 : 0);
+        return i < 3 && compositeLean[i] ? compositeLean[i].get() : compositePipe.get();
+    }
     mc2vk::OwnedShaderModule   compositeVert;
     mc2vk::OwnedShaderModule   compositeFrag;
 

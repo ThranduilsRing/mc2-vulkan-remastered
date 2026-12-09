@@ -379,6 +379,8 @@ void gosPostProcess::finishWorldLighting()
 {
     if (!initialized_ || worldLightingFinished_) return;
     worldLightingFinished_ = true;
+    // The night froxel inject is a compute dispatch: recorded first, it runs before the chain's render pass opens, so the pass is never ended and restarted around it.
+    runVkPostFogNative(true);
     if (vkPostScreenFxNativeEnabled()) {
         runVkPostScreenShadowStaticNative();
         if (RenderCore::sceneCategoryVisible(RenderCore::kSceneFogPost)) runVkPostScreenFxNative();

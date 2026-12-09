@@ -339,6 +339,7 @@ struct gosPostProcess::VkPostFogNative {
     mc2vk::OwnedPipeline   valleyPipe, valleySunPipe;
     mc2vk::OwnedSampler froxelSampler;
     mc2vk::OwnedPipeline froxelCompute, froxelComposite;
+    uint64_t injectFrame = ~0ull;   // the frame whose chain already holds this frame's froxel inject
     mc2veg::GroundLighting groundLighting;   // set 1 of the valley fog: the terrain's frame UBO and live environment
     // VALLEY-FOG (ground-fog-4): the loaded mission's fog floor (TerrainFieldStore::fogFloor), re-uploaded when the height
     // field's version changes.
@@ -833,7 +834,7 @@ void gosPostProcess::fillWorldFogParams(EdgeFogParams& p) const {
     if (!sceneHasTerrain_ || !edgeFogEnabled_) { p.u_fogMax = 0.0f; p.u_atmoParams[0] = 0.0f; p.u_halfExtent = 0.0f; }
 }
 
-bool gosPostProcess::runVkPostFogNative()
+bool gosPostProcess::runVkPostFogNative(bool injectOnly)
 {
     ZoneScopedN("VKIsl.Post.Fog");
     if (!RenderCore::sceneCategoryVisible(RenderCore::kSceneFogPost)) return true;   // scene debug view: fog hidden
@@ -850,6 +851,7 @@ bool gosPostProcess::runVkPostFogNative()
     const bool useFroxels = froxelWanted && ground.has_value();
     fog.valley = fog.valley && ground.has_value();
     if (!fog.edge && !fog.oob && !fog.valley && !useFroxels) return false;
+    if (injectOnly && !useFroxels) return false;
     // The GL fog passes' stencil sky-exclusion (SKYBOX-FOG-EXCLUDE-1) has no VK port, but
     // with the horizon clamp both fog passes are exactly zero above fogHorizonFadeEnd
     // (5 deg), the only elevations the exclusion would touch, so native fog runs without
@@ -890,7 +892,7 @@ bool gosPostProcess::runVkPostFogNative()
         mc2vk::islandInitFailures(mc2vk::IslandKind::Fog).reset();
     }
 
-    ++g_pf.attempted;
+    if (!injectOnly) ++g_pf.attempted;
     using clk = std::chrono::steady_clock;
     const clk::time_point t0 = clk::now();
 
@@ -898,7 +900,7 @@ bool gosPostProcess::runVkPostFogNative()
     const float animTime = SmokeMode::fixedTimestepEnabled()
                                ? static_cast<float>(SmokeMode::fixedClockSeconds())
                                : static_cast<float>(SDL_GetTicks()) / 1000.0f;
-    if (fog.edge) {
+    if (fog.edge && !injectOnly) {
         EdgeFogParams p{};
         fillWorldFogParams(p);
         if (void* m = frame.edgeUbo.map()) {
@@ -906,7 +908,7 @@ bool gosPostProcess::runVkPostFogNative()
             frame.edgeUbo.unmap();
         }
     }
-    if (fog.oob) {
+    if (fog.oob && !injectOnly) {
         FogOobParams p{};
         std::memcpy(p.invViewProj, inverseViewProj_, 16 * sizeof(float));
         if (!visualTuning_environment().lighting.night)
@@ -924,7 +926,7 @@ bool gosPostProcess::runVkPostFogNative()
     bool useValleySun = false;
     const auto slot = mc2vk::getOrCreateEngineVulkanContext().frameContext().slot;
     if (fog.valley || useFroxels) s->groundLighting.copy(s->device, slot, *ground);
-    if (fog.valley) {
+    if (fog.valley && !injectOnly) {
         ValleyFogParams p{};
         std::memcpy(p.invViewProj, inverseViewProj_, sizeof(p.invViewProj));
         // Each pixel reconstructs its own near-plane ray origin in the shader.
@@ -965,8 +967,11 @@ bool gosPostProcess::runVkPostFogNative()
         }
     }
 
+    // The inject runs once per frame: the head-of-chain call records it, the full call only draws the composite.
+    const uint64_t frameNo = mc2vk::getOrCreateEngineVulkanContext().tracker().frameNo();
+    const bool injectedEarly = !injectOnly && s->injectFrame == frameNo && mc2vk::postchain::chain().open;
     FroxelParams froxel{};
-    if (useFroxels) {
+    if (useFroxels && !injectedEarly) {
         std::memcpy(froxel.invViewProj, inverseViewProj_, sizeof(froxel.invViewProj));
         froxel.grid[0] = kFroxelExtent.width;
         froxel.grid[1] = kFroxelExtent.height;
@@ -1002,7 +1007,7 @@ bool gosPostProcess::runVkPostFogNative()
     if (!cb) { setFallback("record_failed"); s->disabled = true; return false; }
     mc2vk::postchain::addTicket(&frame.ticket);
 
-    if (useFroxels) {
+    if (useFroxels && !injectedEarly) {
         auto& chain = mc2vk::postchain::chain();
         if (chain.rpOpen) {
             vkCmdEndRenderPass(cb);
@@ -1027,7 +1032,9 @@ bool gosPostProcess::runVkPostFogNative()
             VK_IMAGE_LAYOUT_GENERAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
             VK_ACCESS_SHADER_WRITE_BIT, VK_ACCESS_SHADER_READ_BIT,
             VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT);
+        s->injectFrame = frameNo;
     }
+    if (injectOnly) return true;
 
     // Fog blends over the shadowed scene inside the chain's render pass; depth is already in the sampleable layout (read once for the chain).
     mc2vk::postchain::beginPass(s->rpass.get(), s->fb.get(), static_cast<uint32_t>(s->width), static_cast<uint32_t>(s->height));
