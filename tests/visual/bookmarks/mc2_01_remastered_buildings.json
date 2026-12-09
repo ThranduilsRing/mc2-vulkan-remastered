@@ -1,0 +1,10 @@
+{
+  "schema_v": 1,
+  "mission": "mc2_01",
+  "_note": "remastered-buildings-1: stock vs remastered-buildings mod A/B. Low-oblique (proj 22 = 22 deg elevation), pulled-back views of the mc2_01 airport (hangar, quonsets, barracks area), centred ~ (3571,-872) as in mc2_01_buildings.json. Run once stock and once with MC2_MOD_DEPS=remastered-buildings.",
+  "bookmarks": [
+    { "name": "airport_pullback_nw", "pos": [3571.0, -872.0, 0.0], "rot": -135.0, "proj": 22.0, "alt": 1100.0, "covers": ["static_prop", "buildings"] },
+    { "name": "airport_pullback_se", "pos": [3571.0, -872.0, 0.0], "rot": 45.0,   "proj": 22.0, "alt": 1100.0, "covers": ["static_prop", "buildings"] },
+    { "name": "airport_mid_low",     "pos": [3300.0, -750.0, 0.0], "rot": -60.0,  "proj": 16.0, "alt": 700.0,  "covers": ["static_prop", "buildings"] }
+  ]
+}

@@ -1,0 +1,98 @@
+{
+ "data/textures/vehicle_pbr/aerospotter_normal.ktx2": {
+  "ktx2_sha256": "e7559d036bdaefc9ef77b8c4e4d80558fbc02b73a0a3ba51a3aad869c050d106"
+ },
+ "data/textures/vehicle_pbr/aerospotter_orm.ktx2": {
+  "ktx2_sha256": "a22abd2a2e155f792571f5402ec17c8df3eb9abcd3f22a4c734d7e4b1c49457c"
+ },
+ "data/textures/vehicle_pbr/ambulance_normal.ktx2": {
+  "ktx2_sha256": "0ee79e27bbf24ef00ae009cbaacb38a14e85cce303dfeb60feba4b07489fd9a7"
+ },
+ "data/textures/vehicle_pbr/ambulance_orm.ktx2": {
+  "ktx2_sha256": "ee059d934da31e4e6a00ff2830b0e32d27a979038c26db23acd54e8c14c01cda"
+ },
+ "data/textures/vehicle_pbr/armoredcar_normal.ktx2": {
+  "ktx2_sha256": "a8c50e6b4de149a3704f7d1548fab639709144c8e9bdb845e8374203a982b949"
+ },
+ "data/textures/vehicle_pbr/armoredcar_orm.ktx2": {
+  "ktx2_sha256": "790476b734c901182d0c4e68c82343addd77d1fce8b973d822e92e83601ed66d"
+ },
+ "data/textures/vehicle_pbr/drillson_normal.ktx2": {
+  "ktx2_sha256": "2be686cc8355ce5d96b7491aed910b8d88f0fcf1469259d39696ca93f51a3d87"
+ },
+ "data/textures/vehicle_pbr/drillson_orm.ktx2": {
+  "ktx2_sha256": "509ceba3de5640da9a47cd795454908fac37b67bd72fb3d7c26314771383ee32"
+ },
+ "data/textures/vehicle_pbr/hetzer_normal.ktx2": {
+  "ktx2_sha256": "7d3870e3c3b1d671bfaea552bbc838a4691e2ca38b9b84a59525e0c2dfb93302"
+ },
+ "data/textures/vehicle_pbr/hetzer_orm.ktx2": {
+  "ktx2_sha256": "7b75382503632b9f927c7b5af92d73741322bb41bf58b34d6c8a24558f40560b"
+ },
+ "data/textures/vehicle_pbr/hunter_normal.ktx2": {
+  "ktx2_sha256": "9ddffefd9249f84a76d69136f9158bccb3dcbe2b276d850a10eba8b19dec4f18"
+ },
+ "data/textures/vehicle_pbr/hunter_orm.ktx2": {
+  "ktx2_sha256": "5dc341b26b2ac00c8d2cd4555802abca54c0749207d6bde8a09bb71a6e2d614f"
+ },
+ "data/textures/vehicle_pbr/jeep_normal.ktx2": {
+  "ktx2_sha256": "0877cb792012f0c01b623fe6c0e6bda2550bcb58da9cec1125fdad70a7c729b3"
+ },
+ "data/textures/vehicle_pbr/jeep_orm.ktx2": {
+  "ktx2_sha256": "7a18e4bab372275397e38520bef5835f5afe45facb6e41e6d334f5b7aef946d1"
+ },
+ "data/textures/vehicle_pbr/mobilehq_normal.ktx2": {
+  "ktx2_sha256": "8be229fb06fbb8a17761f93acdc2bb335cf04276de212fc385a2dc614773e942"
+ },
+ "data/textures/vehicle_pbr/mobilehq_orm.ktx2": {
+  "ktx2_sha256": "8c237b0c6e2a82da96ce481304ac995760b5b671017585d0d5724b74429a2d70"
+ },
+ "data/textures/vehicle_pbr/monsoon_normal.ktx2": {
+  "ktx2_sha256": "ad464a8137aa9fde356d8ebf5dd3229398650938324b67d71fd5e23597283812"
+ },
+ "data/textures/vehicle_pbr/monsoon_orm.ktx2": {
+  "ktx2_sha256": "e27d7cf20b4c18d5725ad6ea95f255d8ae7bdb435411055ea4f49e57a1735249"
+ },
+ "data/textures/vehicle_pbr/partisan_normal.ktx2": {
+  "ktx2_sha256": "eb43c2e78bd03ea17829a0301dea6e66312f0ca2950a2aa51c4afee4bd1c8e6d"
+ },
+ "data/textures/vehicle_pbr/partisan_orm.ktx2": {
+  "ktx2_sha256": "37c3e4b236a0b62fd19e3856d1e818655396a60d0272ae1ef7a6d02d7d1b5649"
+ },
+ "data/textures/vehicle_pbr/smalltruckmap_normal.ktx2": {
+  "ktx2_sha256": "b097a31584a4e138089bbeec262662f1d3ee5b6b74548bc5d3bc5e62b551437b"
+ },
+ "data/textures/vehicle_pbr/smalltruckmap_orm.ktx2": {
+  "ktx2_sha256": "0b654643f6e4cadc7b92050f8f3dd0ef6f9287c137b8e713b46f4a214ba5ea98"
+ },
+ "data/textures/vehicle_pbr/srmc_normal.ktx2": {
+  "ktx2_sha256": "d6e182e088459a7b74774e9c086601a0e2a58cc3cb3794bfa7a04f09fbfdd1d4"
+ },
+ "data/textures/vehicle_pbr/srmc_orm.ktx2": {
+  "ktx2_sha256": "fbc3eae4701293d32a59e357ded32fab2ba44c25c40ad19ad424b8e2517eac2b"
+ },
+ "data/textures/vehicle_pbr/storm_normal.ktx2": {
+  "ktx2_sha256": "6e3ce415f4d971ac22c80ce80da0f420b380536fb86c746a1485654dc944c116"
+ },
+ "data/textures/vehicle_pbr/storm_orm.ktx2": {
+  "ktx2_sha256": "1a6b88194d279f69ad3ddc159eab2ede08468aa4722091c63d7e729f937f54a8"
+ },
+ "data/textures/vehicle_pbr/trooptransport_normal.ktx2": {
+  "ktx2_sha256": "af8107b898baf1e9fb3f3510fb39811eed1b53e2a4b2712bba080db0472e4fe7"
+ },
+ "data/textures/vehicle_pbr/trooptransport_orm.ktx2": {
+  "ktx2_sha256": "0557c531d24b3ccf5987a6d2efc87389177ded0106145c0c20989cefc391cb35"
+ },
+ "data/textures/vehicle_pbr/vedette_normal.ktx2": {
+  "ktx2_sha256": "7235470f2624060a069dce72cc31dab08068fd3ab04a88a615017f0a8e5b81d7"
+ },
+ "data/textures/vehicle_pbr/vedette_orm.ktx2": {
+  "ktx2_sha256": "0cfd4e472717e28a4c2773768efffd22b92736f351498760cd11f8313f991596"
+ },
+ "data/textures/vehicle_pbr/vtolrgb_normal.ktx2": {
+  "ktx2_sha256": "ddd06371c16e0f319a761c83d727c0436c44747b696fe99d51b32228e642604d"
+ },
+ "data/textures/vehicle_pbr/vtolrgb_orm.ktx2": {
+  "ktx2_sha256": "c921d4e6340e59cfeb34c5dd3b1aedec57b270153a0b879a80350fb3dc604047"
+ }
+}

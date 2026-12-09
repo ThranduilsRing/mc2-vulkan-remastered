@@ -1,0 +1,5 @@
+# Built outputs (1.9 GB) live outside git; see README.md "Getting the built mod".
+/data/
+/content/
+/_build/
+!source/tools/scifi_kit/art/assets/
