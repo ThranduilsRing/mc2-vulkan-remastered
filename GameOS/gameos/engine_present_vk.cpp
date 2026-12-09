@@ -150,13 +150,16 @@ void noteWsiResult(VkResult r, std::string_view where) {
 
 std::string spv_dir() { return vk_island_util::spvDir(); }
 
+// The last shader file loadSpv could not use: prewarmPipelines folds it into its failure reason so the load-time fatal names the file.
+std::string g_lastBadSpv;
+
 mc2vk::OwnedShaderModule loadSpv(VkDevice device, const std::string& path) {
     std::FILE* f = std::fopen(path.c_str(), "rb");
-    if (!f) { plog("cannot open spv '%s'.", path.c_str()); return {}; }
+    if (!f) { g_lastBadSpv = path; plog("cannot open spv '%s'.", path.c_str()); return {}; }
     std::fseek(f, 0, SEEK_END);
     long len = std::ftell(f);
     std::fseek(f, 0, SEEK_SET);
-    if (len <= 0 || (len % 4) != 0) { std::fclose(f); return {}; }
+    if (len <= 0 || (len % 4) != 0) { g_lastBadSpv = path; std::fclose(f); return {}; }
     std::vector<uint32_t> code(static_cast<size_t>(len) / 4);
     size_t got = std::fread(code.data(), 1, static_cast<size_t>(len), f);
     std::fclose(f);
@@ -2346,6 +2349,7 @@ bool EnginePresentVk::prewarmPipelines() {
     Impl& s=*impl_;
     // A failure names its step: callers fold health_.fallback_reason into the failure log, which read "resize: " with no cause.
     const char* failedStep = nullptr;
+    g_lastBadSpv.clear();
     if (!ensureCompositeObjects(s)) failedStep = "composite objects";
     else if (!ensureHdrEncode(s)) failedStep = "hdr encode";
     else if (!ensureHudColorObjects(s)) failedStep = "hud color objects";
@@ -2356,6 +2360,7 @@ bool EnginePresentVk::prewarmPipelines() {
         failedStep = "spatial AA";
     if (failedStep) {
         health_.fallback_reason = std::string("prewarm: ") + failedStep;
+        if (!g_lastBadSpv.empty()) health_.fallback_reason += " (missing or unreadable shader file: " + g_lastBadSpv + ")";
         plog("prewarmPipelines failed at %s", failedStep);
         return false;
     }

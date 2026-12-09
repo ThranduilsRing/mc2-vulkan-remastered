@@ -48,6 +48,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 import console_child  # noqa: E402
+import deploy_coherence_gate  # noqa: E402
 import pc_profile  # noqa: E402
 from smoke_lib import host_lease  # noqa: E402
 
@@ -473,6 +474,12 @@ def run_rows(rows: list, repo: Path, *, install: Path | None = None, jobs: int |
             print(f"[pc_run] row={s.row} NOT SUPPORTED on the PC: {s.note}", flush=True)
             results.append((s.row, RC_UNSUPPORTED))
             continue
+        if s.kind == "game" and not s.needs_toy:
+            try:   # HARD STOP: exe vs shaders/data from different commits (MC2_ALLOW_INCOHERENT_DEPLOY=1 overrides, logged)
+                deploy_coherence_gate.enforce(ctx.install, f"pc_run row {s.row}", None)
+            except SystemExit as e:
+                results.append((s.row, int(e.code or 2)))
+                continue
         if s.kind == "game" and not announced:
             whose_mc2()
             announced = True
