@@ -9,6 +9,7 @@
 #include "command_replay.h"
 
 #include <cmath>
+#include <typeinfo>
 #include <unordered_map>
 
 #include "../mclib/bdactor.h"   // TreeAppearance: a tree's shape box for the chase eye's blockers
@@ -99,6 +100,8 @@ struct Session {
 	camera::Arm camArm;                          // last chase eye placement: distance from the slot, pulled in, still blocked (proof trace)
 	glm::vec3 camEye;                            // the placed chase eye (world units), for the proof trace
 	float liftSmooth = 0.0f;                    // chase camera rise over a jump (world units), eased
+	float zoom = 1.0f;                          // the wheel's multiplier on the size-scaled chase rig (render only, not journaled)
+	float armEased = -1.0f;                     // the chase arm length as drawn (eased toward the swept one); <0 = restart from the swept one
 	float torsoLimitDeg = 0.0f;
 	BattleMech* relMech = nullptr;   // the mech just handed back: its first ticks under AI are logged
 	int relTicks = 0;
@@ -775,7 +778,7 @@ void possess(BattleMech* m) {
 	g.state = State{};
 	g.lockId = 0; g.lockTarget = nullptr; g.mlock = MissileLock{}; g.mlockTarget = nullptr; g.lanceMode = LanceOrder::None;
 	loadGroups(m);
-	g.camValid = false;
+	g.camValid = false; g.armEased = -1.0f;
 	{ const int pc = std::clamp(mc2::options::current().pilotCamera, 0, 2); g.view = pc == 2 ? View::Cockpit : View::Chase; g.shoulder = pc == 1; g.shoulderSide = 1.0f; }   // the option picks the first view
 	logHuts();
 	mc2::fmt::print_out("[PILOT v1] tick={} event=possess part={} jets={} canRun={} maxMps={:.2f} walkMps={:.2f} runMps={:.2f} wupm={:.2f}\n", g.tick, m->getPartId(), m->canJump() ? 1 : 0, m->canRun() ? 1 : 0, m->calcMaxSpeed(),
@@ -867,7 +870,7 @@ void simTickBegin() {
 	if (g.cur.view) {
 		if (g.mech) if (g.view == View::Chase && g.shoulder) g.shoulder = false; else if (g.view == View::Tactical) { g.view = View::Chase; g.shoulder = true; } else g.view = (g.view == View::Chase) ? View::Cockpit : View::Tactical;
 		if (g.mech && g.view == View::Tactical) { g.recenter = true; g.recenterPos = g.mech->getPosition(); }
-		g.camValid = false;
+		g.camValid = false; g.armEased = -1.0f;
 		mc2::fmt::print_out("[PILOT v1] tick={} event=view view={}\n", g.tick, g.view == View::Chase ? "chase" : g.view == View::Cockpit ? "cockpit" : "tactical");
 	}
 	if (g.mech && g.view != View::Tactical) {
@@ -1155,9 +1158,9 @@ static void treeBoundsM(TerrainObject* o, float& top, float& radius) {
 // What the chase eye must not enter within reach of the anchor (metres): a building as an upright cylinder of its extent up to its top
 // (else a sphere, like the aim ray's model in traceAim), a tree as its trunk, the leafy top of its crown and the crown's inner part.
 // The trees met are logged once per new place (proof rows).
-static std::vector<camera::Blocker> chaseBlockers(camera::Vec3 anchor, float wupm) {
+static std::vector<camera::Blocker> chaseBlockers(camera::Vec3 anchor, float wupm, float armM, BattleMech* self) {
 	std::vector<camera::Blocker> bs;
-	const float reach = camera::kArmLengthM + 2.0f * kMechSphereMeters;
+	const float reach = armM + 2.0f * kMechSphereMeters;
 	static camera::Vec3 s_loggedAt{1.0e9f, 0.0f, 0.0f};
 	const bool log = std::fabs(anchor.x - s_loggedAt.x) > 30.0f || std::fabs(anchor.y - s_loggedAt.y) > 30.0f;
 	auto inReach = [&](const glm::vec3& p, float rM) {
@@ -1185,11 +1188,20 @@ static std::vector<camera::Blocker> chaseBlockers(camera::Vec3 anchor, float wup
 		if (cls == TREE || cls == TREEBUILDING) treeBoundsM(o, top, radius);
 		if (top <= 0.0f || radius <= 0.0f) { structure(o); continue; }
 		if (!inReach(p, radius)) continue;
+		// Only the trunk is solid. The crown is not a wall the arm stops at (that dragged the eye in to the mech at every canopy and put it
+		// inside a big mech): updateFoliageFade hides the crowns near the eye instead.
 		const float x = p.x / wupm, y = p.y / wupm, z = p.z / wupm, leafy = std::clamp(0.5f * radius, 2.5f, 0.4f * top);
 		bs.push_back({{x, y, z}, 1.0f, top - leafy});                                                 // trunk
-		bs.push_back({{x, y, z + top - leafy}, radius, leafy});                                        // leafy top
-		bs.push_back({{x, y, z + 0.45f * top}, 0.6f * radius, std::max(0.55f * top - leafy, 0.0f)});   // inner crown
 		if (log) mc2::fmt::print_out("[PILOTCAM v1] tree name={} pos={:.1f},{:.1f} class={} extent={:.1f}m top={:.1f}m radius={:.1f}m\n", o->getName() ? o->getName() : "?", p.x, p.y, static_cast<int>(cls), o->getExtentRadius() / wupm, top, radius);
+	}
+	// Other mechs are solid too: a sphere about the model's own bounding radius, so the eye never ends up inside a pack of mechs.
+	for (long i = 0, n = ObjectManager->numMechs; i < n; ++i) {
+		BattleMech* m = ObjectManager->getMech(i);
+		if (!m || m == self) continue;
+		const glm::vec3 p = m->getPosition();
+		const float rM = m->getAppearance() ? std::max(m->getAppearance()->getRadius(), kMechSphereMeters * wupm) / wupm : kMechSphereMeters;
+		if (!inReach(p, rM)) continue;
+		bs.push_back({{p.x / wupm, p.y / wupm, p.z / wupm + 0.5f * rM}, 0.6f * rM, 0.0f});
 	}
 	if (log) s_loggedAt = anchor;
 	return bs;
@@ -1260,6 +1272,13 @@ void updateCamera(GameCamera& cam) {
 	float legsRot = g.mech->getRotation();
 	auto* oa = static_cast<const ObjectAppearance*>(g.mech->getAppearance());
 	const mc2::sim::UnitAnimState* drawn = oa ? &oa->presentedAnimation() : nullptr;   // what the mech was drawn as last frame (tick-interpolated): legs rotation, torso twist, gesture frame
+	{   // diag: the camera anchors on the drawn pose; a drawn position that parts from the sim's is the "camera does not follow" signature
+		static long s_diagFrame = 0;
+		const glm::vec3 sp = g.mech->getPosition();
+		if (oa && ++s_diagFrame % 15 == 0)
+			mc2::fmt::print_out("[PILOTCAM v1] anchor sim={:.1f},{:.1f} drawn={:.1f},{:.1f} app={}
+", sp.x / worldUnitsPerMeter, sp.y / worldUnitsPerMeter, oa->position.x / worldUnitsPerMeter, oa->position.y / worldUnitsPerMeter, g.mech->getAppearance() ? typeid(*g.mech->getAppearance()).name() : "none");
+	}
 	if (oa) { mp = oa->position; legsRot = oa->rotation; }   // the pose the mech was drawn at last frame (tick-interpolated), not the latest tick's: at a frame rate above the tick rate the latter steps
 	glm::vec3 fv(0.0f, -1.0f, 0.0f);
 	Rotate(fv, -legsRot);   // legs heading in world xy, as GameObject::getRotationVector
@@ -1286,11 +1305,25 @@ void updateCamera(GameCamera& cam) {
 		// The rig orbits the mech (whole rig, focus included, rises by the lift: the mech keeps its walking screen position through a jump)
 		// and its pitch stays in the pilot range. Then the spring arm slides the eye along the slot-to-eye line: pulled in toward the mech
 		// while a building or a tree stands between, never nearer than the minimum distance (no near-plane clipping through the mech).
-		const camera::Rig rig = camera::chaseRig({mp.x / wupm, mp.y / wupm, mp.z / wupm}, g.camYaw, g.state.aimPitchDeg, std::max(0.0f, g.liftSmooth) / wupm, g.shoulder ? kShoulderMeters * g.shoulderSide : 0.0f);
-		const std::vector<camera::Blocker> blockers = chaseBlockers(rig.slot, wupm);
+		// A bigger mech is framed like a stock medium: the whole rig (arm, framing height, shoulder) scales with the model's bounding radius.
+		const float radiusM = g.mech->getAppearance() ? g.mech->getAppearance()->getRadius() / wupm : 0.0f;
+		{
+			const int wheel = userInput ? static_cast<int>(userInput->getMouseWheelDelta()) : 0;   // > 0 = toward the user = out
+			if (wheel) g.zoom = std::clamp(g.zoom * (wheel > 0 ? 1.1f : 1.0f / 1.1f), camera::kZoomMin, camera::kZoomMax);
+		}
+		const float size = camera::sizeScale(radiusM) * g.zoom;
+		const camera::Rig rig = camera::chaseRig({mp.x / wupm, mp.y / wupm, mp.z / wupm}, g.camYaw, g.state.aimPitchDeg, std::max(0.0f, g.liftSmooth) / wupm, g.shoulder ? kShoulderMeters * g.shoulderSide : 0.0f, size);
+		const std::vector<camera::Blocker> blockers = chaseBlockers(rig.slot, wupm, camera::kArmLengthM * size, g.mech);
 		const camera::Vec3 toEye = camera::sub(rig.eye, rig.slot);
 		const float nominal = camera::len(toEye);
-		g.camArm = camera::springArm(rig.slot, camera::mul(toEye, 1.0f / nominal), nominal, camera::kMinEyeDistanceM, camera::kEyeMarginM, blockers);
+		g.camArm = camera::springArm(rig.slot, camera::mul(toEye, 1.0f / nominal), nominal, camera::kMinEyeDistanceM * std::max(size, 1.0f), camera::kEyeMarginM, blockers);
+		{   // eased: closes fast when something comes between, opens slowly once it clears (no snapping through a forest or a crowd)
+			g.armEased = g.armEased < 0.0f ? g.camArm.distance : camera::easeArm(g.armEased, g.camArm.distance);
+			g.camArm.distance = std::min(g.armEased, nominal);
+			static float s_loggedRadius = -1.0f;
+			if (std::fabs(radiusM - s_loggedRadius) > 0.01f) { s_loggedRadius = radiusM; mc2::fmt::print_out("[PILOTCAM v1] size radius={:.2f}m scale={:.2f} zoom={:.2f} arm={:.1f}m
+", radiusM, camera::sizeScale(radiusM), g.zoom, nominal); }
+		}
 		{   // proof trace: the blockers the arm meets here and where the line enters them, once per new place
 			static camera::Vec3 s_loggedSlot{1.0e9f, 0.0f, 0.0f};
 			if (std::fabs(rig.slot.x - s_loggedSlot.x) > 30.0f || std::fabs(rig.slot.y - s_loggedSlot.y) > 30.0f) {
