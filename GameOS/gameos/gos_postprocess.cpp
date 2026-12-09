@@ -70,7 +70,7 @@ void gosPostProcess::setSkyNumber(int skyNumber)
     // The registry path stays the identity (reload check above); only the file that is read changes.
     char tierPath[256];
     for (size_t t = 0; t < RenderCore::kHdriTierCount; ++t) {
-        if (!RenderCore::hdriTierPath(newPath, RenderCore::kHdriTierK[t], tierPath, sizeof(tierPath))) {
+        if (!RenderCore::hdriTierPath(newPath, RenderCore::kHdriTierK[t], tierPath)) {
             loadHdri(newPath, &newSunAz, &newSunValid);   // single-tier asset (the 4K default); deletes the old texture first
             break;
         }

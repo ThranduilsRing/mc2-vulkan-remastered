@@ -21,7 +21,7 @@ import shutil
 import sys
 from pathlib import Path
 
-SOURCE = Path("G:/mc2-release-inputs/sky-ship-1")
+SOURCE = Path("G:/mc2-release-inputs/sky-ship-1")  # drive-path: ok release inputs live on the cut machine's G: drive; --source overrides
 MANIFEST = "hdr-tiers.manifest"
 # Sky files the registry names (RenderCore/IblHdriRegistry.h), without the _16k suffix.
 STEMS = ("pizzo_pernice_puresky", "citrus_orchard_puresky", "belfast_sunset_puresky", "mud_road_puresky",

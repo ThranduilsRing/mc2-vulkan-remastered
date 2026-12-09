@@ -24,6 +24,7 @@
 #include <cstddef>
 #include <cstdio>
 #include <cstring>
+#include <span>
 
 namespace RenderCore {
 
@@ -162,8 +163,10 @@ constexpr size_t kHdriTierCount = sizeof(kHdriTierK) / sizeof(kHdriTierK[0]);
 
 // Writes the path of tier `tierK` (16, 8 or 4) for a registry path into out. Returns false when the registry path has no
 // "_16k." tier suffix (single-tier asset: use the path as is) or out is too small.
-inline bool hdriTierPath(const char* exrPath, int tierK, char* out, size_t outLen)
+inline bool hdriTierPath(const char* exrPath, int tierK, std::span<char> outBuf)
 {
+    char* const out = outBuf.data();
+    const size_t outLen = outBuf.size();
     if (!exrPath || !out || outLen == 0) return false;
     const char* tag = std::strstr(exrPath, "_16k.");
     if (!tag) return false;
