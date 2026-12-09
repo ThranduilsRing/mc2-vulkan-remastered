@@ -898,10 +898,12 @@ struct ActorAnimState : mc2::sim::ImportedAnimState {
     std::vector<float> modelDelta;          // jointCount*16 row-major (placement-free)
     float gpuLift = 0.0f;                    // world-up foot-ground lift (per-frame)
     float turnRate = 0.0f, groundSpeed = 0.0f;   // draw side: last tick's heading rate (deg/s) and ground speed (world units/s)
-    // World lock through turns (mc2ground::advanceAnchorYaw): each foot's body yaw since its stance anchor. anchorMiss,
-    // anchorLift and lockWeight only feed the MECH_STRIDE foot-drift audit.
-    std::array<float, 2> anchorYaw{}, anchorTurn{}, anchorMiss{}, anchorLift{}, anchorStep{};
-    std::array<bool, 2> anchorDown{};
+    // World lock of the planted feet (mc2ground::advanceAnchors): per-foot anchors, the last tick's body travel and turn,
+    // and whether the lock ran at that tick. anchorMiss, anchorLift and lockWeight only feed the MECH_STRIDE audit.
+    std::array<mc2ground::FootAnchor, 2> anchors{};
+    mc2ground::AnchorStep anchorStep;
+    bool anchorLocked = false;
+    std::array<float, 2> anchorMiss{}, anchorLift{};
     float lockWeight = 1.0f;
     // Render-only stride gain of the active and the fading-out clip (mc2clip::strideGain); 1 = authored stride.
     float strideGain = 1.0f, previousGain = 1.0f;
@@ -1383,10 +1385,10 @@ void RegisterImportedAnim(mc2::czstring path, TG_TypeMultiShape* out, const Skel
     {
         // Installed MW5 and BT2018 packs carry no distanceCurves (the pack tool's curve postdates the MW5 install; BT
         // never had one): without root travel no plant track is built and the lock never engages. Derive a locomotion
-        // clip's travel from its feet (+Z forward). The contact table refines MW5; every clip gets a travel curve so
-        // its phase follows the ground (a BT clip without one played on the clock and slid), but only a BT table pair
-        // (measured clean) also gets the plant track and the lock.
-        const bool measured = scene->mRootNode->FindNode("mw5_forward") != nullptr;
+        // clip's travel from its feet (+Z forward). Every clip gets a travel curve so its phase follows the ground (a BT
+        // clip without one played on the clock and slid), and a plant track: the world lock holds a planted foot from
+        // the body's own travel, so it no longer depends on a clip's contacts measuring clean. The contact table only
+        // picks the clips whose clock is refined from their grounded feet.
         const int feet[2] = {mc2skel::carryingBones(*e.plan, "j_LFoot").bone,
                              mc2skel::carryingBones(*e.plan, "j_RFoot").bone};
         for (unsigned a = 0; a < scene->mNumAnimations && feet[0] >= 0 && feet[1] >= 0; ++a) {
@@ -1407,9 +1409,10 @@ void RegisterImportedAnim(mc2::czstring path, TG_TypeMultiShape* out, const Skel
             auto curve = mc2clip::footTravelCurve(track, *duration, clip == "atlas_moveCoreWalkBwd");
             if (curve.valid()) e.distanceCurves[clip] = std::move(curve);
         }
+        // Every planted clip's poses first: the knees' hinges come from the most bent of them all, before any track solves.
+        std::vector<std::pair<std::string, std::vector<std::vector<glm::mat4>>>> clipPoses;
         for (auto& [clip, curve] : e.distanceCurves) {
             e.clipHold[clip] = curve.holdFraction();
-            if (!measured && !mc2ground::contactCurveAllowed(path, clip)) continue;
             std::vector<std::vector<glm::mat4>> poses;
             for (size_t f = 0; f < curve.distance.size(); ++f) {
                 std::vector<mc2skel::GpuBone> bones;
@@ -1419,9 +1422,12 @@ void RegisterImportedAnim(mc2::czstring path, TG_TypeMultiShape* out, const Skel
                 for (const auto& bone : bones) pose.push_back(matrix(bone));
                 poses.push_back(std::move(pose));
             }
-            e.plants[clip] = mc2ground::buildPlants(e.grounding, poses, curve.distance,
-                clip == "atlas_moveCoreWalkBwd", mc2ground::contactCurveAllowed(path, clip));
+            mc2ground::learnHinges(e.grounding, poses);
+            clipPoses.emplace_back(clip, std::move(poses));
         }
+        for (const auto& [clip, poses] : clipPoses)
+            e.plants[clip] = mc2ground::buildPlants(e.grounding, poses, e.distanceCurves[clip].distance,
+                clip == "atlas_moveCoreWalkBwd", mc2ground::contactCurveAllowed(path, clip));
         if (mc2_diag::tagRequested("MECH_STRIDE")) {
             // Measured stride per forward clip from its own foot travel, scaled to this mech (world units, metres).
             for (const char* clip : {"atlas_moveCoreWalkFwd", "atlas_moveCoreRunFwd", "atlas_moveCoreSprintFwd"}) {
@@ -1614,22 +1620,11 @@ void groundActorPose(const ImportedAnimEntry& e, ActorAnimState& s,
         const bool locking = allowLock && s.locomotion && track && !track->feet.empty();
         if (locking) {
             const float phase = s.clipTimeSec / s.durationSec;
-            targets = track->sample(phase, s.strideGain);
-            rotations = track->sampleRotations(phase);
-            // Planted feet stay where they touched down in the WORLD while the body yaws. Curves are in source units, so
-            // kappa (degrees of yaw per unit of travel) is turn rate over ground speed in source units a second.
-            const float kappa = s.groundSpeed > 1.0f && e.scale > 0.0f ? s.turnRate * e.scale / s.groundSpeed : 0.0f;
-            // The tick's heading step is already in anchorYaw, but the body is drawn only presentAlpha of the way along it.
-            auto yawNow = s.anchorYaw;
-            for (int side = 0; side < 2; ++side) yawNow[side] -= (1.0f - s.presentAlpha) * s.anchorStep[side];
-            track->unturn(targets, rotations, phase, kappa, yawNow, s.anchorTurn, s.strideGain);
-            const float weight = s.previousClip.empty() ? 1.0f : std::clamp(s.fadeTimeSec /
-                mc2clip::fadeDuration(s.previousClip, s.activeClip), 0.0f, 1.0f);
-            s.lockWeight = weight;
-            for (int side = 0; side < 2; ++side) {
-                targets[side] = glm::mix(glm::vec3(pose[e.grounding.legs[side].foot][3]), targets[side], weight);
-                rotations[side] = glm::slerp(mc2ground::columnQuaternion(pose[e.grounding.legs[side].foot]), rotations[side], weight);
-            }
+            // Planted feet stay where they touched down in the WORLD; the body is drawn presentAlpha of the way along its tick.
+            mc2ground::anchorTargets(s.anchors, s.anchorStep, *track, phase, s.strideGain, s.presentAlpha, targets, rotations);
+            // The anchors carry on through a clip change, and a lock that starts from an unlocked clip starts from the
+            // feet as drawn (advanceAnchors), so the lock holds in full from its first frame: a fade-in dragged the feet.
+            s.lockWeight = 1.0f;
         }
         mc2ground::solve(e.grounding, pose, ground ? legLift : nullptr, locking ? &targets : nullptr,
             locking ? &rotations : nullptr);
@@ -1941,7 +1936,7 @@ bool sampleActorClip(const ImportedAnimEntry& e, ActorAnimState& s, float dt,
     // paused frame (geometry/skinning still runs) instead of striding in place.
     auto* preview = motion.preview ? mc2mechanim::previewAnimation : nullptr;
     bool adopted = false;
-    float headingStep = 0.0f;   // heading turned this tick (deg): feeds the planted feet's frame through a turn
+    mc2ground::AnchorStep bodyStep;   // this tick's body travel and turn, in the clip's frame: carries the planted feet
     if (preview) {
         const auto clip = mc2clip::resolveClip(preview->clip, s.activeClip,
             [&](std::string_view name) { return clipDurationSec(e.scene, std::string(name)).has_value(); });
@@ -1970,8 +1965,14 @@ bool sampleActorClip(const ImportedAnimEntry& e, ActorAnimState& s, float dt,
             while (dh > 180.0f) dh -= 360.0f;
             while (dh < -180.0f) dh += 360.0f;
             turnRate = dh / dt;
-            // The frame's yaw is the body's turn since touchdown, turned back into the body (hence minus).
-            headingStep = -dh;
+            // The sim moves the body along its heading before it turns (BattleMech::update, then updateDynamics), so the
+            // travel is read in the frame of the last heading: forward (sin h, -cos h) is the clip's +Z, (cos h, sin h)
+            // its +X. A world point turns back against the body's turn (hence minus).
+            if (e.scale > 0.0f) {
+                const float h = s.prevHeading * (3.14159265f / 180.0f);
+                bodyStep.travel = glm::vec3(ddx * std::cos(h) + ddy * std::sin(h), 0.0f, ddx * std::sin(h) - ddy * std::cos(h)) / e.scale;
+            }
+            bodyStep.turn = -dh;
         }
         s.prevPx = motion.px; s.prevPy = motion.py; s.prevPz = motion.pz;
         s.prevHeading = motion.legHeadingDeg; s.havePrev = true;
@@ -2121,12 +2122,6 @@ bool sampleActorClip(const ImportedAnimEntry& e, ActorAnimState& s, float dt,
                 s.previousOnce ? mc2clip::Mode::Once : mc2clip::Mode::Loop);
             s.fadeTimeSec += dt;
         }
-        // World lock through turns: each planted foot keeps the frame of its stance anchor.
-        const auto plant = e.plants.find(s.activeClip);
-        if (s.locomotion && plant != e.plants.end()) {
-            const auto& [name, track] = *plant;
-            mc2ground::advanceAnchorYaw(s.anchorYaw, s.anchorTurn, s.anchorDown, track, s.clipTimeSec / s.durationSec, headingStep, &s.anchorStep);
-        }
     }
     if (preview) {
         preview->active = s.activeClip; preview->time = s.clipTimeSec; preview->duration = s.durationSec;
@@ -2134,7 +2129,27 @@ bool sampleActorClip(const ImportedAnimEntry& e, ActorAnimState& s, float dt,
     }
     auto twist = e.torsoTwist;
     twist.degrees = motion.torsoYawDeg;
-    return mc2skel::EvaluateActorClipGpuBones(*e.plan, s, globals, &twist);
+    const bool evaluated = mc2skel::EvaluateActorClipGpuBones(*e.plan, s, globals, &twist);
+    if (advanceClock) {
+        // World lock: each planted foot stays where it touched down, through the body's travel and turn. A lock that
+        // begins now starts from the feet of the pose as drawn (any fade from the last clip included).
+        const auto plant = e.plants.find(s.activeClip);
+        const bool locking = s.locomotion && plant != e.plants.end() && !std::get<1>(*plant).feet.empty();
+        if (locking) {
+            std::array<glm::vec3, 2> start{};
+            bool haveStart = !s.anchorLocked && evaluated;
+            for (int side = 0; side < 2 && haveStart; ++side) {
+                const int bone = e.grounding.legs[side].foot;
+                haveStart = bone >= 0 && static_cast<size_t>(bone) < globals.size();
+                if (haveStart) start[side] = glm::vec3(globals[bone].m[3], globals[bone].m[7], globals[bone].m[11]);
+            }
+            mc2ground::advanceAnchors(s.anchors, std::get<1>(*plant), s.clipTimeSec / s.durationSec, s.strideGain, bodyStep,
+                                      s.anchorLocked, !adopted, haveStart ? &start : nullptr);
+        }
+        s.anchorStep = bodyStep;
+        s.anchorLocked = locking;
+    }
+    return evaluated;
 }
 
 // Build the GPU per-bone MODEL delta from sampled globals into s.modelDelta, plus the

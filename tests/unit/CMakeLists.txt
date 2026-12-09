@@ -868,7 +868,8 @@ file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/imported_node.inc" CONTENT "${
 file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/imported_los.inc" CONTENT "glm::vec3 Mover::getLOSPosition() {\n${imported_los}")
 mc2_height_slice(imported_sample mclib/assimp_importer.cpp "bool sampleActorClip(" "// Build the GPU per-bone MODEL delta")
 mc2_height_slice(imported_duration mclib/assimp_importer.cpp "std::optional<float> clipDurationSec(" "// 1C/P9: per-frame clip choice")
-file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/imported_sample.inc" CONTENT "${imported_duration}${imported_sample}")
+mc2_height_slice(imported_ground mclib/assimp_importer.cpp "void groundActorPose(" "// FOOT-GROUNDING-1 (draw side): extra lift for a fallen clip.")
+file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/imported_sample.inc" CONTENT "${imported_duration}${imported_sample}${imported_ground}")
 set_source_files_properties(test_mech_clip_state.cpp PROPERTIES INCLUDE_DIRECTORIES "${CMAKE_CURRENT_BINARY_DIR}")
 mc2_height_slice(layout_flat code/logisticsvariant_stats.cpp
     "int\tLogisticsVariant::getComponents( long& count, long* array )"

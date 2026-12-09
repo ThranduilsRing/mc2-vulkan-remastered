@@ -23,8 +23,32 @@ struct Leg {
     glm::mat4 restFoot{1.0f};
     std::vector<Point> sole;
     std::vector<int> children;
+    // The knee's hinge axis in the thigh bone's frame, from the most bent pose seen (learnHinges), and that pose's bend
+    // (sine of the knee angle). A leg the clip holds straight has no bend plane of its own; the knee bends about this.
+    glm::vec3 hinge{0.0f};
+    float hingeBend = 0.0f;
 };
 struct Rig { std::array<Leg, 2> legs; float floor = 0.0f; };
+
+// Below this bend (sine of the knee angle) a leg's own knee plane gives way to its hinge axis.
+inline constexpr float kStraightLeg = 0.05f;
+// Learn each knee's hinge axis from a clip's poses (Assimp joint globals, column convention): the most bent pose of all
+// the clips given wins, so call it for every clip before building any track.
+inline void learnHinges(Rig& rig, const std::vector<std::vector<glm::mat4>>& poses) {
+    for (const auto& pose : poses)
+        for (auto& leg : rig.legs) {
+            if (leg.thigh < 0 || leg.calf < 0 || leg.foot < 0 || static_cast<size_t>(std::max({leg.thigh, leg.calf, leg.foot})) >= pose.size())
+                continue;
+            const glm::vec3 hip(pose[leg.thigh][3]), knee(pose[leg.calf][3]), ankle(pose[leg.foot][3]);
+            const glm::vec3 axis = glm::cross(knee - hip, ankle - knee);
+            const float lengths = glm::length(knee - hip) * glm::length(ankle - knee);
+            if (!(lengths > 0.0f)) continue;
+            const float bend = glm::length(axis) / lengths;
+            if (bend <= leg.hingeBend) continue;
+            leg.hinge = glm::normalize(glm::inverse(glm::mat3(pose[leg.thigh])) * axis);
+            leg.hingeBend = bend;
+        }
+}
 
 inline auto between(glm::vec3 a, glm::vec3 b) {
     a = glm::normalize(a); b = glm::normalize(b);
@@ -127,9 +151,21 @@ inline void solve(const Rig& rig, std::vector<glm::mat4>& pose, const float* leg
         // Bend inside the authored leg plane on the authored side; the knee's offset
         // from the NEW hip-ankle line changes sign when the target moves far, which
         // flipped a reverse knee forward.
-        const glm::vec3 plane = glm::cross(knee - hip, ankle - knee);
+        glm::vec3 plane = glm::cross(knee - hip, ankle - knee);
         glm::vec3 bend = glm::cross(plane, direction);
         if (glm::dot(glm::cross(plane, ankle - hip), knee - hip) < 0.0f) bend = -bend;
+        // A leg the clip holds (nearly) straight: its own plane is noise, and so is the knee's side, and the leg was left
+        // unsolved with the foot off its target. The knee bends about its hinge instead, the leg's own plane taking
+        // over as it bends.
+        const float planeLength = glm::length(plane), straight = kStraightLeg * upper * lower;
+        if (planeLength < straight && glm::dot(leg.hinge, leg.hinge) > 0.0f) {
+            const glm::vec3 axis = glm::normalize(glm::mat3(original[leg.thigh]) * leg.hinge);
+            glm::vec3 own = planeLength > 0.0f ? plane / planeLength : glm::vec3(0.0f);
+            if (glm::dot(own, axis) < 0.0f) own = -own;
+            const float t = planeLength / straight;
+            plane = axis * (1.0f - t) + own * t;
+            bend = glm::cross(direction, plane);
+        }
         if (glm::dot(plane, plane) < 1e-12f || glm::dot(bend, bend) < 1e-12f) continue;
         bend = glm::normalize(bend);
         const float along = (upper * upper - lower * lower + distance * distance) / (2 * distance);
@@ -151,7 +187,6 @@ struct PlantTrack {
     std::vector<std::array<bool, 2>> contact;
     std::vector<std::array<glm::quat, 2>> rotations;
     float direction = 1.0f;            // +1 forward clips, -1 reverse
-    std::vector<std::array<float, 2>> turn;   // per frame and foot: travel (model units) back to that foot's stance anchor, blended over swing
     // Stride gain (render only). A clip's stride per authored cycle is short for its mech's gesture speed, so locking the
     // feet to the ground forces a quick shuffle. The draw may lengthen the stride by `gain`: every foot target moves
     // along the clip's travel axis to pivotZ + gain * (z - pivotZ), the clip's phase advances by travel / gain, and a
@@ -159,52 +194,41 @@ struct PlantTrack {
     std::array<float, 2> pivotZ{};
     float maxGain = 1.0f;
     float legLength = 0.0f;   // hip-knee-ankle length of the rest rig (clip units), sizes a mech's natural cadence
+    // The clock's cumulative travel per frame (the curve the phase advances on). The body moves evenly through a tick
+    // in travel, not in phase, so a toe-off or touchdown inside a tick falls at its share of the tick's travel.
+    std::vector<float> distance;
     float stretch(float z, int side, float gain) const { return pivotZ[side] + gain * (z - pivotZ[side]); }
-    // World lock through a turn. A stance's foot landed where the clip put it at touchdown: feet[frame] - travel, travel
-    // being the clip's travel (model units, along its direction) since that touchdown (stanceTurn). The body yawed
-    // since by `degrees` (stanceYaw, see advanceAnchorYaw), so the place it landed sits turned back by that angle in the
-    // body's frame and the travel since is the chord: a one-tick heading step is neither held as a rate for the rest of
-    // the stance nor forgotten. kappa (degrees of yaw per model unit of travel, the rate of this tick) only spreads a
-    // turn between the two samples that bracket the phase.
-    // A function of the clip phase and the body's yaw since each touchdown only: no previous-frame foot position.
-    void unturn(std::array<glm::vec3, 2>& targets, std::array<glm::quat, 2>& yaws, float phase, float kappa,
-                const std::array<float, 2>& stanceYaw, const std::array<float, 2>& stanceTurn, float gain = 1.0f) const {
-        if (turn.empty()) return;
-        const size_t n = feet.size();
-        const float f = (phase - std::floor(phase)) * n;
-        const size_t i = static_cast<size_t>(f) % n, j = (i + 1) % n;
-        const float t = f - std::floor(f);
-        const auto rot = [](glm::vec3 v, float a) {
-            return glm::vec3(v.x * std::cos(a) + v.z * std::sin(a), v.y, -v.x * std::sin(a) + v.z * std::cos(a));
+    // Travel from `from` forward to `to` (clip units); the phase share when there is no curve.
+    float travelBetween(float from, float to) const {
+        const float span = to - from - std::floor(to - from);
+        if (distance.size() < 2) return span;
+        const auto at = [&](float phase) {
+            const float f = (phase - std::floor(phase)) * static_cast<float>(distance.size() - 1);
+            const size_t i = std::min(static_cast<size_t>(f), distance.size() - 2);
+            return distance[i] + (distance[i + 1] - distance[i]) * (f - static_cast<float>(i));
         };
-        std::array<std::array<glm::vec3, 2>, 2> at;
-        std::array<std::array<glm::quat, 2>, 2> back;
-        for (int k = 0; k < 2; ++k) {
-            const size_t frame = k ? j : i;
-            for (int side = 0; side < 2; ++side) {
-                const glm::vec3 travel(0.0f, 0.0f, direction * gain * (turn[frame][side] - stanceTurn[side]));
-                glm::vec3 foot = feet[frame][side];
-                foot.z = stretch(foot.z, side, gain);
-                // A stance keeps the frame of its touchdown; through the swing the foot passes back to the clip's own frame.
-                float degrees = stanceYaw[side];
-                // A contact frame that follows a swing frame is the next stance's touchdown, in the clip's own frame.
-                if (k == 1 && !contact.empty() && contact[frame][side] && !contact[i][side]) degrees = 0.0f;
-                if (!contact.empty() && !contact[frame][side]) {
-                    int since = 0, until = 0;
-                    while (since < static_cast<int>(n) && !contact[(static_cast<int>(frame) - since + static_cast<int>(n)) % static_cast<int>(n)][side]) ++since;
-                    while (until < static_cast<int>(n) && !contact[(frame + until) % n][side]) ++until;
-                    degrees *= static_cast<float>(until - 1) / std::max(1, since + until - 2);
-                } else degrees += kappa * gain * (turn[frame][side] - (turn[i][side] + (turn[j][side] - turn[i][side]) * t));
-                const float yaw = degrees * (3.14159265f / 180.0f);
-                const float chord = std::abs(yaw) < 1e-3f ? 1.0f : std::sin(yaw * .5f) / (yaw * .5f);
-                at[k][side] = rot(foot - travel, yaw) + rot(travel, yaw * .5f) * chord;
-                back[k][side] = glm::angleAxis(yaw, glm::vec3(0, 1, 0));
-            }
+        const float d = at(to) - at(from);
+        return d < 0.0f || (d == 0.0f && span > 0.5f) ? d + distance.back() : d;
+    }
+    // A foot is in a stance while this frame and the next both have contact (the FOOT_DRIFT audit reads it the same way).
+    bool stance(size_t frame, int side) const {
+        const size_t n = contact.size();
+        return n > 0 && contact[frame % n][side] && contact[(frame + 1) % n][side];
+    }
+    bool stanceAt(float phase, int side) const {
+        return !contact.empty() && stance(static_cast<size_t>((phase - std::floor(phase)) * contact.size()) % contact.size(), side);
+    }
+    // Share of a cycle from `phase` to the start of the foot's next stance; 0 when the foot never lands.
+    float untilTouchdown(float phase, int side) const {
+        const size_t n = contact.size();
+        if (n == 0) return 0.0f;
+        const float at = (phase - std::floor(phase)) * n;
+        const size_t frame = static_cast<size_t>(at) % n;
+        for (size_t k = 1; k <= n; ++k) {
+            const size_t g = (frame + k) % n;
+            if (stance(g, side) && !stance(g + n - 1, side)) return (static_cast<float>(frame + k) - at) / n;
         }
-        for (int side = 0; side < 2; ++side) {
-            targets[side] = glm::mix(at[0][side], at[1][side], t);
-            yaws[side] = glm::slerp(back[0][side], back[1][side], t) * yaws[side];
-        }
+        return 0.0f;
     }
     std::array<glm::quat, 2> sampleRotations(float phase) const {
         const float f = (phase - std::floor(phase)) * rotations.size();
@@ -226,24 +250,193 @@ struct PlantTrack {
     }
 };
 
-// Per foot, the body's yaw since it touched down (degrees, unturn's kappa sign), the clip's turn[] at that touchdown
-// and whether that foot is in a stance. A touchdown starts from zero and every later tick adds the heading the body
-// actually turned: the stance keeps the frame the foot landed in, whatever the rate was or becomes.
-inline void advanceAnchorYaw(std::array<float, 2>& yaw, std::array<float, 2>& touchdown, std::array<bool, 2>& down,
-                             const PlantTrack& track, float phase, float headingStep,
-                             std::array<float, 2>* applied = nullptr) {
-    if (track.contact.empty()) return;
+// A body-frame vector seen from a body that yawed by `degrees` (clip axes, Y up; a positive sim heading step is a
+// negative angle here). Shared by the anchor update and the draw so the two agree exactly.
+inline glm::vec3 yawBody(const glm::vec3& v, float degrees) {
+    const float a = degrees * (3.14159265f / 180.0f), c = std::cos(a), s = std::sin(a);
+    return glm::vec3(v.x * c + v.z * s, v.y, -v.x * s + v.z * c);
+}
+// Share of a cycle from `from` forward to `to` (0 to 1).
+inline float phaseSince(float to, float from) { const float d = to - from; return d - std::floor(d); }
+
+// World lock of the planted feet (render only, advanced once a sim tick). A planted foot stays where it touched down in
+// the world: each tick carries that place back into the body's frame by the body's actual travel and heading step,
+// exactly, whatever the path (a grid corner turns the legs 24 degrees in one tick). The clip supplies only the planted
+// foot's height and where the next touchdown lands. A lifted foot keeps the offset it had from the clip at toe-off and
+// sheds it over its swing, so it lands on the clip's own touchdown. Toe-off and touchdown fall between two ticks: the
+// draw holds the foot up to the toe-off and from the touchdown, so no part of a tick drags a planted foot.
+struct FootAnchor {
+    enum class Event : unsigned char { None, Lifted, Landed };   // what happened to the foot inside the last tick
+    glm::vec3 target{}, previous{};   // body-frame foot target (clip units) at this tick and at the last one
+    glm::vec3 offset{};               // target minus the clip's own target at this tick
+    glm::vec3 lift{};                 // offset at toe-off, shed over the swing
+    glm::vec3 landed{};               // body-frame target at the touchdown inside the last tick
+    float yaw = 0.0f, previousYaw = 0.0f, liftYaw = 0.0f, landedYaw = 0.0f;   // foot yaw against the clip's (yawBody's sign)
+    float phase = 0.0f, previousPhase = 0.0f;   // clip phase at this tick and the last one
+    float liftPhase = 0.0f, liftSpan = 0.0f;    // toe-off phase, and toe-off to touchdown (share of a cycle)
+    float eventPhase = 0.0f, eventAlpha = 0.0f; // the toe-off or touchdown inside the last tick: its phase and tick share
+    Event event = Event::None;
+    bool down = false;   // in a stance this tick
+    bool held = false;   // planted for the whole of the last tick: the draw holds it exactly
+};
+// One sim tick of the body: travel in the body's frame before the tick's turn (clip units), and the turn (yawBody sign).
+struct AnchorStep { glm::vec3 travel{}; float turn = 0.0f; };
+
+// How much of the toe-off offset a lifted foot still carries at `phase`: all of it up to toe-off, none from touchdown on.
+inline float swingCarry(const FootAnchor& a, float phase) {
+    // Measured forward from toe-off only: a swing can fill most of a cycle (over 80% of some run clips), and a window
+    // reaching back before toe-off would wrap onto the touchdown and land the foot still carrying its offset.
+    if (a.liftSpan <= 0.0f) return 0.0f;
+    const float since = phaseSince(phase, a.liftPhase);
+    if (since >= a.liftSpan) return 0.0f;
+    const float t = 1.0f - since / a.liftSpan;
+    return t * t * (3.0f - 2.0f * t);
+}
+// The first frame boundary after `from`, up to `to`, at which the foot's stance starts (`landing`) or ends; -1 if none.
+inline float stanceBoundary(const PlantTrack& track, float from, float to, int side, bool landing) {
     const size_t n = track.contact.size();
-    const size_t f = static_cast<size_t>((phase - std::floor(phase)) * n) % n;
+    if (n == 0) return -1.0f;
+    const float span = phaseSince(to, from), start = (from - std::floor(from)) * n;
+    for (size_t k = 1; k <= n; ++k) {
+        const size_t g = (static_cast<size_t>(start) + k) % n;
+        const float at = static_cast<float>(static_cast<size_t>(start) + k) / n;
+        if (phaseSince(at, from) > span) break;
+        if (track.stance(g, side) == landing && track.stance(g + n - 1, side) != landing) return at - std::floor(at);
+    }
+    return -1.0f;
+}
+// The body-frame place a foot held at `from` (at tick share `fromAlpha`) has at tick share `alpha` of the step.
+inline glm::vec3 heldAt(const glm::vec3& from, float fromAlpha, const AnchorStep& step, float alpha) {
+    return yawBody(from - step.travel * (alpha - fromAlpha), step.turn * (alpha - fromAlpha));
+}
+
+// The tick: `locked` says the lock ran at the last tick too (any locked clip), `sameClip` that the clip did not change.
+// `start` (body frame, clip units): where the drawn pose has the feet at this tick, for a lock that begins now (from an
+// unlocked clip): a foot in a stance is planted right there, a lifted one sheds the difference over its swing, so the
+// lock takes over without a fade that would drag the feet.
+inline void advanceAnchors(std::array<FootAnchor, 2>& feet, const PlantTrack& track, float phase, float gain,
+                           const AnchorStep& step, bool locked, bool sameClip,
+                           const std::array<glm::vec3, 2>* start = nullptr) {
+    if (track.feet.empty() || track.contact.empty()) return;
+    const auto clip = track.sample(phase, gain);
+    if (!locked && start) {
+        for (int side = 0; side < 2; ++side) {
+            FootAnchor& a = feet[side];
+            const glm::vec3 at = (*start)[side];
+            a = FootAnchor{};
+            a.down = track.stanceAt(phase, side);
+            a.phase = a.previousPhase = phase;
+            if (a.down) {
+                // Planted through the whole tick: the place at the tick's start that the tick carries onto `at`.
+                a.landed = yawBody(at, -step.turn) + step.travel;
+                a.event = FootAnchor::Event::Landed;
+                a.eventPhase = phase;
+                a.target = glm::vec3(at.x, clip[side].y, at.z);
+                a.yaw = step.turn;
+            } else {
+                a.lift = glm::vec3(at.x - clip[side].x, 0.0f, at.z - clip[side].z);
+                a.liftPhase = phase;
+                a.liftSpan = track.untilTouchdown(phase, side);
+                a.target = clip[side] + a.lift * swingCarry(a, phase);
+            }
+            a.previous = a.target;
+            a.offset = a.target - clip[side];
+        }
+        return;
+    }
     for (int side = 0; side < 2; ++side) {
-        const bool stance = track.contact[f][side] && track.contact[(f + 1) % n][side];
-        // A foot in the air grows no yaw: the swing keeps the last stance's, which unturn fades out frame by frame, and
-        // the next touchdown starts from zero.
-        float step = 0.0f;
-        if (stance && !down[side]) { yaw[side] = 0.0f; touchdown[side] = track.turn[f][side]; }
-        else if (stance) { yaw[side] += headingStep; step = headingStep; }
-        if (applied) (*applied)[side] = step;
-        down[side] = stance;
+        FootAnchor& a = feet[side];
+        const bool stance = track.stanceAt(phase, side);
+        const bool wasDown = locked && a.down;
+        const float from = a.phase, span = phaseSince(phase, from);
+        const glm::vec3 kept = heldAt(a.target, 0.0f, step, 1.0f);   // the last target, still where the world has it
+        const float travel = track.travelBetween(from, phase);
+        const auto share = [&](float at) {
+            return span > 1e-6f && travel > 0.0f ? std::clamp(track.travelBetween(from, at) / travel, 0.0f, 1.0f) : 1.0f;
+        };
+        a.previous = a.target;
+        a.previousYaw = a.yaw;
+        a.previousPhase = from;
+        a.event = FootAnchor::Event::None;
+        // A foot that stays down through the tick (or across a clip change) stays put.
+        a.held = locked && (sameClip ? wasDown && stance && stanceBoundary(track, from, phase, side, false) < 0.0f : stance);
+        if (!locked) { a.lift = glm::vec3(0.0f); a.liftYaw = 0.0f; a.liftSpan = 0.0f; }
+        else if (!sameClip && !stance) {
+            // A clip change mid-swing: shed from where the foot is now, against the new clip.
+            a.lift = kept - clip[side];
+            a.lift.y = 0.0f;
+            a.liftYaw = a.yaw;
+            a.liftPhase = phase;
+            a.liftSpan = track.untilTouchdown(phase, side);
+        } else if (sameClip && wasDown && !a.held) {
+            // Toe-off inside the tick: held up to it, then the swing sheds the offset it had there.
+            const float at = stanceBoundary(track, from, phase, side, false);
+            const float alpha = at < 0.0f ? 0.0f : share(at);
+            const float lifted = at < 0.0f ? from : at;
+            a.lift = heldAt(a.previous, 0.0f, step, alpha) - track.sample(lifted, gain)[side];
+            a.lift.y = 0.0f;
+            a.liftYaw = a.previousYaw + step.turn * alpha;
+            a.liftPhase = lifted;
+            a.liftSpan = track.untilTouchdown(lifted, side);
+            a.event = FootAnchor::Event::Lifted;
+            a.eventPhase = lifted;
+            a.eventAlpha = alpha;
+        }
+        if (a.held) {
+            a.target = glm::vec3(kept.x, clip[side].y, kept.z);
+            a.yaw += step.turn;
+        } else if (locked && sameClip && stance) {
+            // Touchdown inside the tick (after any toe-off): planted where the swing put it, held from there.
+            const float at = stanceBoundary(track, a.event == FootAnchor::Event::Lifted ? a.eventPhase : from, phase, side, true);
+            const float touched = at < 0.0f ? phase : at, alpha = share(touched);
+            const float carry = swingCarry(a, touched);
+            a.landed = track.sample(touched, gain)[side] + a.lift * carry;
+            a.landedYaw = a.liftYaw * carry;
+            a.event = FootAnchor::Event::Landed;
+            a.eventPhase = touched;
+            a.eventAlpha = alpha;
+            const glm::vec3 now = heldAt(a.landed, alpha, step, 1.0f);
+            a.target = glm::vec3(now.x, clip[side].y, now.z);
+            a.yaw = a.landedYaw + step.turn * (1.0f - alpha);
+        } else {
+            const float carry = swingCarry(a, phase);
+            a.target = clip[side] + a.lift * carry;
+            a.yaw = a.liftYaw * carry;
+        }
+        a.offset = a.target - clip[side];
+        a.down = stance;
+        a.phase = phase;
+    }
+}
+
+// The draw, `alpha` of the way from the last tick to this one at clip `phase`: a planted foot is carried by that share
+// of the tick's travel and turn, exactly as the body is drawn; a lifted foot is the clip's target plus what it still
+// carries of its toe-off offset.
+inline void anchorTargets(const std::array<FootAnchor, 2>& feet, const AnchorStep& step, const PlantTrack& track,
+                          float phase, float gain, float alpha, std::array<glm::vec3, 2>& targets,
+                          std::array<glm::quat, 2>& rotations) {
+    const auto clip = track.sample(phase, gain);
+    rotations = track.sampleRotations(phase);
+    for (int side = 0; side < 2; ++side) {
+        const FootAnchor& a = feet[side];
+        const bool beforeEvent = phaseSince(phase, a.previousPhase) < phaseSince(a.eventPhase, a.previousPhase);
+        float yaw;
+        glm::vec3 at;
+        bool planted = true;
+        if (a.held || (a.event == FootAnchor::Event::Lifted && beforeEvent)) {
+            at = heldAt(a.previous, 0.0f, step, alpha);
+            yaw = a.previousYaw + step.turn * alpha;
+        } else if (a.event == FootAnchor::Event::Landed && !beforeEvent) {
+            at = heldAt(a.landed, a.eventAlpha, step, alpha);
+            yaw = a.landedYaw + step.turn * (alpha - a.eventAlpha);
+        } else {
+            const float carry = swingCarry(a, phase);
+            at = clip[side] + a.lift * carry;
+            yaw = a.liftYaw * carry;
+            planted = false;
+        }
+        targets[side] = planted ? glm::vec3(at.x, clip[side].y, at.z) : at;
+        rotations[side] = glm::angleAxis(yaw * (3.14159265f / 180.0f), glm::vec3(0, 1, 0)) * rotations[side];
     }
 }
 
@@ -283,7 +476,7 @@ inline PlantTrack buildPlants(const Rig& rig, const std::vector<std::vector<glm:
     if (poses.size() < 3 || poses.size() != distance.size() ||
         rig.legs[0].sole.empty() || rig.legs[1].sole.empty()) return track;
     const int n = static_cast<int>(poses.size()) - 1;
-    track.feet.resize(n); track.contact.resize(n); track.rotations.resize(n); track.turn.resize(n);
+    track.feet.resize(n); track.contact.resize(n); track.rotations.resize(n);
     track.direction = reverse ? -1.0f : 1.0f;
     std::vector<std::array<glm::vec3, 2>> original(n);
     std::vector<std::array<float, 2>> height(n);
@@ -359,7 +552,6 @@ inline PlantTrack buildPlants(const Rig& rig, const std::vector<std::vector<glm:
     const auto originalRotations = track.rotations;
     for (int side = 0; side < 2; ++side) {
         std::vector<glm::vec3> correction(3 * n);
-        std::vector<float> toAnchor(3 * n, 0.0f);
         int boundary = 0;
         while (boundary < n && track.contact[boundary][side]) ++boundary;
         for (int f = boundary; f < boundary + n;) {
@@ -417,7 +609,6 @@ inline PlantTrack buildPlants(const Rig& rig, const std::vector<std::vector<glm:
                 target.z -= direction * travel(k);
                 for (int cycle = 0; cycle < 3; ++cycle) {
                     correction[k % n + cycle * n] = target - original[k % n][side];
-                    toAnchor[k % n + cycle * n] = travel(anchor) - travel(k);
                 }
                 track.rotations[k % n][side] = originalRotations[anchor % n][side];
             }
@@ -437,9 +628,7 @@ inline PlantTrack buildPlants(const Rig& rig, const std::vector<std::vector<glm:
                     track.rotations[before % n][side], edge(f - before));
                 track.rotations[f % n][side] = glm::slerp(track.rotations[f % n][side],
                     track.rotations[after % n][side], edge(after - f));
-                toAnchor[f] = toAnchor[before] * edge(f - before) + toAnchor[after] * edge(after - f);
             }
-            track.turn[f % n][side] = toAnchor[f];
             track.feet[f % n][side] = original[f % n][side] + delta;
         }
     }
@@ -479,6 +668,7 @@ inline PlantTrack buildPlants(const Rig& rig, const std::vector<std::vector<glm:
         if (!inside) break;
         track.maxGain = gain;
     }
+    track.distance = distance;
     return track;
 }
 } // namespace mc2ground
