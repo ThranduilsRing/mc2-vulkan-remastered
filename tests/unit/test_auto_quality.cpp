@@ -141,6 +141,7 @@ TEST_CASE("auto quality/an Apple GPU starts at 70 percent render scale with the 
     aq::applyPick(p, r, t);
     CHECK(r.renderScale == doctest::Approx(0.7f));
     CHECK(r.terrainLadder == aq::kAppleTerrainLadder);
+    mo::clampToDevice(r, m1);   // what the game reads on a card without ray queries
     CHECK(aq::shownPreset(r, t, m1).preset == p.preset);   // the tuned preset still reads as its preset on the options screen
     r.renderScale = 1.f;
     CHECK(aq::shownPreset(r, t, m1).preset == gp::Preset::Custom);   // a player change of the scale is Custom
