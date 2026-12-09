@@ -144,6 +144,10 @@
       "status": "keep",
       "reason": "mclib/content_ir.cpp: one line per content-cache cook/hit (cache=hit|miss); scripts/kit_payload.py parses key= from it. Printed only when a glTF/FBX shape goes through the content cache, never in a stock default run."
     },
+    "PRECOOK": {
+      "status": "keep",
+      "reason": "mclib/content_ir.cpp: one line per pre-cooked pack opened (status=ok) or rejected for a version mismatch (status=rejected, the fail-loud case that falls back to cooking). Printed only when a precooked.mc2pc exists; no pack ships in a stock default run."
+    },
     "MOD": {
       "status": "keep",
       "reason": "Mod loud-fail lines (bad streamed wav, bad weapon-effect row, mod rules applied or skipped): printed only when a mod is active and one of its files is bad or sets rules; silent with no mod. docs/howto pages tell modders to read them."

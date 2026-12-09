@@ -1,0 +1,179 @@
+// Pre-cooked content packs (mclib/content_ir.cpp): the pack is read before any digest or cook, and a stale, foreign or damaged
+// pack is a miss that falls back to cooking, never a wrong load. Scratch files only; the working directory is restored.
+#include "doctest.h"
+
+#include "content_ir.h"
+#include "fast_hash.h"
+
+#include <cstdio>
+#include <filesystem>
+#include <fstream>
+#include <iterator>
+#include <span>
+#include <sstream>
+#include <string>
+#include <vector>
+
+namespace fs = std::filesystem;
+using namespace mc2::content;
+
+namespace {
+struct Scratch {
+    fs::path old = fs::current_path();
+    fs::path dir = fs::temp_directory_path() / "mc2_precook_test";
+    Scratch() { fs::remove_all(dir); fs::create_directories(dir / "mods/pk/data"); fs::current_path(dir); precookForgetPacksForTest(); }
+    ~Scratch() { setPrecookEmitDir(""); precookForgetPacksForTest(); fs::current_path(old); std::error_code ec; fs::remove_all(dir, ec); }
+};
+
+void writeText(const fs::path& p, const std::string& text) { std::ofstream(p, std::ios::binary | std::ios::trunc) << text; }
+
+void le(std::vector<uint8_t>& out, uint64_t v, unsigned n) { for (unsigned i = 0; i < n; ++i) out.push_back(static_cast<uint8_t>(v >> (8 * i))); }
+
+struct PackItem { uint64_t key; std::vector<uint8_t> blob; uint64_t sourceSize = 0, sourceDigest = 0; };
+
+std::vector<uint8_t> packBytes(std::vector<PackItem> items, uint32_t version = 1, uint32_t cooker = cookerVersion) {
+    std::vector<uint8_t> out{'M', 'C', '2', 'P', 'C', 'K', '0', '1'};
+    le(out, version, 4); le(out, cooker, 4); le(out, sizeof(TG_TypeVertex), 4); le(out, sizeof(TG_TypeTriangle), 4);
+    le(out, items.size(), 4); le(out, 0, 4);
+    uint64_t offset = 32 + 40 * items.size();
+    for (const auto& i : items) {
+        le(out, i.key, 8); le(out, offset, 8); le(out, i.blob.size(), 8); le(out, i.sourceSize, 8); le(out, i.sourceDigest, 8);
+        offset += i.blob.size();
+    }
+    for (const auto& i : items) out.insert(out.end(), i.blob.begin(), i.blob.end());
+    return out;
+}
+
+void writeBytes(const fs::path& p, const std::vector<uint8_t>& b) {
+    std::ofstream(p, std::ios::binary | std::ios::trunc).write(reinterpret_cast<const char*>(b.data()), static_cast<std::streamsize>(b.size()));
+}
+
+Asset sample() {
+    Asset a;
+    a.parameters = "axis:2";
+    a.materials.push_back({"tex", false});
+    Node n;
+    n.name = "body";
+    n.vertices.resize(3);
+    for (int i = 0; i < 3; ++i) { n.vertices[i].position = glm::vec3(float(i), 1.0f, 2.0f); n.vertices[i].normal = glm::vec3(0, 1, 0); n.vertices[i].aRGBLight = 0xff00ff00u; }
+    n.triangles.resize(1);
+    n.triangles[0].Vertices[0] = 0; n.triangles[0].Vertices[1] = 1; n.triangles[0].Vertices[2] = 2;
+    a.nodes.push_back(std::move(n));
+    return a;
+}
+
+struct Emitted { std::string pack, rel, key; uint64_t size = 0, digest = 0; std::vector<uint8_t> blob; };
+Emitted emitOne(const fs::path& emitDir) {
+    std::ifstream tsv(emitDir / "index.tsv");
+    Emitted e;
+    std::string line;
+    REQUIRE(std::getline(tsv, line));
+    std::istringstream row(line);
+    std::string size, digest;
+    std::getline(row, e.pack, '\t'); std::getline(row, e.rel, '\t'); std::getline(row, e.key, '\t'); std::getline(row, size, '\t'); std::getline(row, digest, '\t');
+    e.size = std::stoull(size); e.digest = std::stoull(digest);
+    std::ifstream bin(emitDir / (e.key + ".bin"), std::ios::binary);
+    e.blob.assign(std::istreambuf_iterator<char>(bin), {});
+    return e;
+}
+}  // namespace
+
+TEST_CASE("precook: an emitted blob packed into mods/<id>/precooked.mc2pc loads without a cook and is rejected when stale") {
+    Scratch s;
+    const std::string source = "mods/pk/data/x.tgl";
+    writeText(source, "abc");
+    setPrecookEmitDir((s.dir / "emit").string());
+    Asset original = sample();
+    REQUIRE(cook(original, source));
+    setPrecookEmitDir("");
+    const auto e = emitOne(s.dir / "emit");
+    CHECK(e.pack == "mods/pk/precooked.mc2pc");
+    CHECK(e.rel == "data/x.tgl");
+    CHECK(e.size == 3);
+    REQUIRE(!e.blob.empty());
+    writeBytes(e.pack, packBytes({{std::stoull(e.key, nullptr, 16), e.blob, e.size, e.digest}}));
+
+    SUBCASE("hit: decoded asset equals the cooked one and cook() skips it") {
+        Asset loaded;
+        loaded.parameters = "axis:2";
+        REQUIRE(loadCached(loaded, source));
+        CHECK(loaded.precooked);
+        REQUIRE(loaded.nodes.size() == 1);
+        CHECK(loaded.nodes[0].vertices.size() == 3);
+        CHECK(loaded.nodes[0].vertices[2].position == original.nodes[0].vertices[2].position);
+        CHECK(loaded.materials[0].textureName == "tex");
+        CHECK(cook(loaded, source));
+    }
+    SUBCASE("other cook parameters are a miss") {
+        Asset other;
+        other.parameters = "axis:3";
+        CHECK_FALSE(loadCached(other, source));
+    }
+    SUBCASE("the source changed size since packing: miss") {
+        writeText(source, "abcd");
+        Asset loaded;
+        loaded.parameters = "axis:2";
+        CHECK_FALSE(loadCached(loaded, source));
+    }
+    SUBCASE("a pack from another cooker version is ignored whole") {
+        writeBytes(e.pack, packBytes({{std::stoull(e.key, nullptr, 16), e.blob, e.size, e.digest}}, 1, cookerVersion + 1));
+        precookForgetPacksForTest();
+        Asset loaded;
+        loaded.parameters = "axis:2";
+        // The user cache cook() filled above may still serve it (the fallback): the pack must never be the source.
+        if (loadCached(loaded, source)) CHECK_FALSE(loaded.precooked);
+    }
+    SUBCASE("a pack format version this build does not know is ignored whole") {
+        writeBytes(e.pack, packBytes({{std::stoull(e.key, nullptr, 16), e.blob, e.size, e.digest}}, 2));
+        precookForgetPacksForTest();
+        Asset loaded;
+        loaded.parameters = "axis:2";
+        // The user cache cook() filled above may still serve it (the fallback): the pack must never be the source.
+        if (loadCached(loaded, source)) CHECK_FALSE(loaded.precooked);
+    }
+    SUBCASE("a damaged blob fails its own hash and falls back") {
+        auto damaged = e.blob;
+        damaged[damaged.size() / 2] ^= 0x55;
+        writeBytes(e.pack, packBytes({{std::stoull(e.key, nullptr, 16), damaged, e.size, e.digest}}));
+        precookForgetPacksForTest();
+        Asset loaded;
+        loaded.parameters = "axis:2";
+        // The user cache cook() filled above still serves it: the point is the pack never yields the damaged payload.
+        if (loadCached(loaded, source)) CHECK_FALSE(loaded.precooked);
+    }
+    SUBCASE("emit mode never hits, so a rebuild cooks everything") {
+        setPrecookEmitDir((s.dir / "emit2").string());
+        Asset loaded;
+        loaded.parameters = "axis:2";
+        CHECK_FALSE(loadCached(loaded, source));
+    }
+}
+
+TEST_CASE("precook: pack file validation") {
+    Scratch s;
+    const std::vector<uint8_t> blob{1, 2, 3, 4, 5, 6, 7, 8};
+    SUBCASE("lookup by key; the size check applies only when both sizes are known") {
+        const std::string rel = "data/x.tgl";
+        const uint64_t key = fastHash(std::span<const uint8_t>(reinterpret_cast<const uint8_t*>(rel.data()), rel.size()), precookParamHash(sample()));
+        writeBytes("p.mc2pc", packBytes({{key, blob, 10, 0}}));
+        const auto hit = precookRead("p.mc2pc", rel, precookParamHash(sample()), 10);
+        REQUIRE(hit.has_value());
+        CHECK(*hit == blob);
+        CHECK(precookRead("p.mc2pc", rel, precookParamHash(sample()), 0).has_value());
+        CHECK_FALSE(precookRead("p.mc2pc", rel, precookParamHash(sample()), 11).has_value());
+        CHECK_FALSE(precookRead("p.mc2pc", "data/y.tgl", precookParamHash(sample()), 10).has_value());
+    }
+    SUBCASE("unsorted index rejects the pack") {
+        writeBytes("p.mc2pc", packBytes({{9, blob}, {5, blob}}));
+        CHECK_FALSE(precookRead("p.mc2pc", "data/x.tgl", 1, 0).has_value());
+    }
+    SUBCASE("truncated pack rejects") {
+        auto bytes = packBytes({{5, blob}});
+        bytes.resize(bytes.size() - 4);
+        writeBytes("p.mc2pc", bytes);
+        CHECK_FALSE(precookRead("p.mc2pc", "data/x.tgl", 1, 0).has_value());
+    }
+    SUBCASE("missing pack is a miss") {
+        CHECK_FALSE(precookRead("nope.mc2pc", "data/x.tgl", 1, 0).has_value());
+    }
+}
