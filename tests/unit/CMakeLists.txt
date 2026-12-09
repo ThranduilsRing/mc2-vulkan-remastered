@@ -232,6 +232,7 @@ add_executable(mc2_tests
     test_logistics_save_version.cpp  # MECHLAB-LOC-1: save version 10005 + variant chassis key boundary for revised layouts (offline)
     test_package_chassis.cpp  # BT2018-FIRST-CLASS P3/P7: package chassis regions/mounts/payload + type-number allocation (offline)
     test_purchase_catalog.cpp
+    test_inventory_restore.cpp  # GULAG-SAVE-1: saved inventory mechs restore by chassis stem, fall back to stock loadout, never vanish silently
     test_dropweight_rules.cpp
     test_mech_clip_state.cpp  # BT2018-FIRST-CLASS P9: imported-mech clip state machine + stride matching (offline)
     test_mech_wreck.cpp
