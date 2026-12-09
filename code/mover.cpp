@@ -8,6 +8,8 @@
 #include <cmath>  // before any other include: which sqrt/pow overload a call binds must not depend on include order
 #include <optional>
 #include "mover_internal.h"
+#include "game_rules.h"
+#include "weapon_ranges.h"
 #include "terrain_runtime.h"
 
 #include "object_shared_constants.h"
@@ -153,6 +155,31 @@ float OptimalRangePoints[NUM_WEAPON_RANGE_TYPES] = {
 };
 
 bool OptimalRangePointInRange[NUM_WEAPON_RANGE_TYPES][3];
+
+// The stock bands (gamesys.fit, as read at mission load) and the published rules' per-class overrides on top (code/weapon_range_rules.h).
+// Computed per call from the published snapshot: it needs no cache to invalidate when a save load or a new mission publishes other rules.
+static mc2::rules::StockBands stockBandsNow() {
+	mc2::rules::StockBands s;
+	for (int b = 0; b < mc2::rules::kRangeBands; ++b) { s.lo[b] = WeaponRanges[b][0]; s.hi[b] = WeaponRanges[b][1]; }
+	return s;
+}
+
+bool weaponRangesCustom() {
+	return !mc2::rules::rangesAreStock(mc2::rules::current().weaponRange);
+}
+
+void weaponRangeWindow(long masterId, float& lo, float& hi) {
+	weaponBandWindow(masterId, MasterComponent::masterList[masterId].getWeaponRange(), lo, hi);
+}
+
+void weaponBandWindow(long masterId, long band, float& lo, float& hi) {
+	if (band < 0 || band >= NUM_WEAPON_RANGE_TYPES) { lo = hi = 0.0f; return; }
+	const mc2::rules::RangeValues& custom = mc2::rules::current().weaponRange;
+	if (band >= mc2::rules::kRangeBands || mc2::rules::rangesAreStock(custom)) { lo = WeaponRanges[band][0]; hi = WeaponRanges[band][1]; return; }
+	const mc2::rules::Window w = mc2::rules::weaponWindow(custom, masterId, band, stockBandsNow());
+	lo = w.lo;
+	hi = w.hi;
+}
 
 unsigned char OptimalRangeTieTable[32] = {
 	255, 0, 1, 1,

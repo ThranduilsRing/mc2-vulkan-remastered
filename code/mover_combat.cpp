@@ -639,10 +639,9 @@ float Mover::weaponLocked (long weaponIndex, glm::vec3 targetPosition) {
 
 bool Mover::weaponInRange (long weaponIndex, float metersToTarget, float buffer) {
 
-	MasterComponentPtr weapon = &MasterComponent::masterList[inventory[weaponIndex].masterID];
-
-	return mc2_fx_aim::weaponRangeAccepts(WeaponRanges[weapon->getWeaponRange()][0], WeaponRanges[weapon->getWeaponRange()][1],
-		metersToTarget, buffer);
+	float lo = 0.0f, hi = 0.0f;
+	weaponRangeWindow(inventory[weaponIndex].masterID, lo, hi);
+	return mc2_fx_aim::weaponRangeAccepts(lo, hi, metersToTarget, buffer);
 }
 
 long Mover::getWeaponsReady (int* list, int listSize) {
@@ -897,9 +896,8 @@ long Mover::calcFireRanges (void) {
 	numFunctionalWeapons = 0;
 	for (long curWeapon = numOther; curWeapon < (numOther + numWeapons); curWeapon++) {
 		if (!inventory[curWeapon].disabled && (getWeaponShots(curWeapon) > 0)) {
-			long range = MasterComponent::masterList[inventory[curWeapon].masterID].getWeaponRange();
-			float minWeaponRange = WeaponRanges[range][0];
-			float maxWeaponRange = WeaponRanges[range][1];
+			float minWeaponRange = 0.0f, maxWeaponRange = 0.0f;
+			weaponRangeWindow(inventory[curWeapon].masterID, minWeaponRange, maxWeaponRange);
 			maxRange = std::max(maxRange, maxWeaponRange);
 			minRange = std::min(minRange, minWeaponRange);
 			numFunctionalWeapons++;
@@ -907,14 +905,25 @@ long Mover::calcFireRanges (void) {
 	}
 
 	float rangeTotals[NUM_WEAPON_RANGE_TYPES] = {0, 0, 0, 0, 0};
+	// Advanced rules: the optimal-range points are tied to the stock bands, so a class given a longer or shorter reach moves the point of the
+	// weapons voting for it by the same ratio (their damage-over-time weighted). Untouched at stock.
+	const bool customRanges = weaponRangesCustom();
+	float rangeRatioWeighted[NUM_WEAPON_RANGE_TYPES] = {0, 0, 0, 0, 0};
 	mc2::Scored ranked[NUM_WEAPON_RANGE_TYPES];
 	for (int curWeapon = numOther; curWeapon < (numOther + numWeapons); curWeapon++) {
 		MasterComponent* weapon = &MasterComponent::masterList[inventory[curWeapon].masterID];
 		if (!inventory[curWeapon].disabled && (getWeaponShots(curWeapon) > 0)) {
 			float damageTimeRating = weapon->getWeaponDamage() / weapon->getWeaponRecycleTime();
+			float ratio = 1.0f;
+			if (customRanges) {
+				const float stockMax = WeaponRanges[weapon->getWeaponRange()][1];
+				if (stockMax > 0.0f) ratio = weaponMaxRange(inventory[curWeapon].masterID) / stockMax;
+			}
 			for (long i = 0; i < 5; i++)
-				if (OptimalRangePointInRange[i][weapon->getWeaponRange()])
+				if (OptimalRangePointInRange[i][weapon->getWeaponRange()]) {
 					rangeTotals[i] += damageTimeRating;
+					rangeRatioWeighted[i] += damageTimeRating * ratio;
+				}
 		}
 	}
 	float lastOptimalRange = optimalRange;
@@ -950,7 +959,9 @@ long Mover::calcFireRanges (void) {
 
 	}
 	optimalRange = OptimalRangePoints[optimalRangeType];
-	
+	if (customRanges && rangeTotals[optimalRangeType] > 0.0f)
+		optimalRange *= rangeRatioWeighted[optimalRangeType] / rangeTotals[optimalRangeType];
+
 	return(optimalRange != lastOptimalRange);
 }
 

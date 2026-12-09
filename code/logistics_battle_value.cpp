@@ -46,6 +46,7 @@ static Profile tunedProfile(const Profile& stock) {
 int variantValue(LogisticsVariant& variant) {
     const Profile* stockProfile = loadedProfile();
     if (!stockProfile) return 0;
+    const mc2::rules::GameRules& rules = LogisticsData::instance ? LogisticsData::instance->rules() : mc2::rules::current();
     const Profile tuned = stockProfile->version == 2 ? tunedProfile(*stockProfile) : *stockProfile;
     const Profile* profile = &tuned;
     LogisticsComponent* parts[64];
@@ -63,8 +64,15 @@ int variantValue(LogisticsVariant& variant) {
     for (long i = 0; i < count; ++i) {
         LogisticsComponent& c = *parts[i];
         if (c.isWeapon()) {
-            const double reach = c.getRangeType() == LogisticsComponent::LONG ? profile->rangeLong
-                               : c.getRangeType() == LogisticsComponent::MEDIUM ? profile->rangeMedium : profile->rangeShort;
+            double reach = c.getRangeType() == LogisticsComponent::LONG ? profile->rangeLong
+                         : c.getRangeType() == LogisticsComponent::MEDIUM ? profile->rangeMedium : profile->rangeShort;
+            // The Advanced rules' per-class reach replaces the band's for its weapons (the sqrt(reach / RangeRef) term of the weapon value).
+            if (profile->version == 2 && c.getRangeType() <= LogisticsComponent::LONG) {
+                mc2::rules::StockBands bands;
+                bands.hi[0] = static_cast<float>(profile->rangeShort); bands.hi[1] = static_cast<float>(profile->rangeMedium); bands.hi[2] = static_cast<float>(profile->rangeLong);
+                const float custom = mc2::rules::overriddenReach(rules.weaponRange, c.getID(), c.getRangeType(), bands);
+                if (custom > 0.0f) reach = custom;
+            }
             if (c.getRecycleTime() <= 0) continue;
             comps.weapons.push_back({weaponRating(c.getDamage(), c.getMissilesOnHit(), c.getRecycleTime(), reach, *profile),
                                      std::trunc(c.getHeat())});

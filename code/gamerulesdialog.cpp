@@ -718,8 +718,30 @@ void GameRulesDialog::openAdvancedSample()
 {
 	openAdvanced();
 	std::vector<std::string> changed, problems;
-	mc2::rules::applyModRulesText( working, "RangeScale = 130\nDamageScale = 150\nHeatGeneration = 60\nHeatDissipation = 200\nBvExcess = 80\n", changed, problems );
+	mc2::rules::applyModRulesText( working, "RangeLaserShort = 70\nRangeLaserMedium = 140\nRangeLaserLong = 260\nRangePPCLong = 300\nRangeLRMMedium = 200\nRangeAutocannonShort = 40\n"
+		"RangeFlamerShort = 25\nDamageScale = 150\nHeatGeneration = 60\nHeatDissipation = 200\nBvExcess = 80\n", changed, problems );
+	advancedTabWanted = 1;
 }
+
+// The gamesys.fit [WeaponRanges] windows in effect (the "MC2 Default" the range rows compare against). The first Short/Medium/Long entries, as
+// Mission::init reads them; the compiled-in 60/120/180 stands when the file cannot be read.
+namespace {
+mc2::rules::StockBands readStockBands()
+{
+	mc2::rules::StockBands s;
+	FullPathFileName path;
+	path.init( missionPath, "gamesys", ".fit" );
+	FitIniFile file;
+	if ( file.open( path ) != NO_ERR || file.seekBlock( "WeaponRanges" ) != NO_ERR ) return s;
+	static const char* const kIds[mc2::rules::kRangeBands] = { "Short", "Medium", "Long" };
+	for ( int b = 0; b < mc2::rules::kRangeBands; ++b )
+	{
+		float span[2] = {};
+		if ( file.readIdFloatArray( kIds[b], span, 2 ) == NO_ERR ) { s.lo[b] = span[0]; s.hi[b] = span[1]; }
+	}
+	return s;
+}
+}  // namespace
 
 void GameRulesDialog::drawAdvanced()
 {
@@ -733,16 +755,23 @@ void GameRulesDialog::drawAdvanced()
 	for ( std::size_t i = 0; i < rules::kAdvancedCount; ++i ) labelW = std::max( labelW, ImGui::CalcTextSize( std::string( rules::kAdvancedInfo[i].label ).c_str() ).x );
 	labelW += em;
 	const float sliderW = 30.0f * em;
-	const float panelW = std::min( labelW + sliderW + 14.0f * em, viewport->WorkSize.x * 0.95f );
+	float panelW = std::max( labelW + sliderW + 14.0f * em, 92.0f * em );   // the Weapon ranges table is 12 + 3 x 25 em wide
+	panelW = std::min( panelW, viewport->WorkSize.x * 0.95f );
+	if ( !stockLoaded ) { stockBands = readStockBands(); stockLoaded = true; }
 	// A dimmed screen behind the panel, so the page's own text does not read through it.
 	ImGui::GetBackgroundDrawList()->AddRectFilled( viewport->WorkPos, ImVec2( viewport->WorkPos.x + viewport->WorkSize.x, viewport->WorkPos.y + viewport->WorkSize.y ), IM_COL32( 0, 0, 0, 215 ) );
 	ImGui::SetNextWindowPos( ImVec2( viewport->WorkPos.x + viewport->WorkSize.x * 0.5f, viewport->WorkPos.y + viewport->WorkSize.y * 0.5f ), ImGuiCond_Always, ImVec2( 0.5f, 0.5f ) );
 	ImGui::SetNextWindowSizeConstraints( ImVec2( panelW, 0.0f ), ImVec2( panelW, viewport->WorkSize.y * 0.96f ) );
 	ImGui::SetNextWindowBgAlpha( 1.0f );
 	ImGui::Begin( "ADVANCED RULES##gamerules_advanced", nullptr, ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_AlwaysAutoResize );
-	ImGui::TextWrapped( "Numbers the simulation already reads, as a percent of stock. Single player and campaigns only: multiplayer always plays stock." );
-	ImGui::Separator();
+	ImGui::TextWrapped( "Numbers the simulation already reads. Single player and campaigns only: multiplayer always plays stock." );
+	if ( !ImGui::BeginTabBar( "##advanced_tabs" ) ) { ImGui::End(); return; }
+	const int wanted = advancedTabWanted;
+	advancedTabWanted = -1;
 	const rules::GameRules stock;
+	if ( ImGui::BeginTabItem( "Combat and battle value", nullptr, wanted == 0 ? ImGuiTabItemFlags_SetSelected : 0 ) )
+	{
+	ImGui::TextDisabled( "As a percent of stock." );
 	std::string_view group;
 	for ( std::size_t i = 0; i < rules::kAdvancedCount; ++i )
 	{
@@ -776,6 +805,14 @@ void GameRulesDialog::drawAdvanced()
 		ImGui::PopTextWrapPos();
 		ImGui::PopID();
 	}
+	ImGui::EndTabItem();
+	}
+	if ( ImGui::BeginTabItem( "Weapon ranges", nullptr, wanted == 1 ? ImGuiTabItemFlags_SetSelected : 0 ) )
+	{
+		drawRanges( em );
+		ImGui::EndTabItem();
+	}
+	ImGui::EndTabBar();
 	ImGui::Separator();
 	if ( ImGui::Button( "Reset to stock" ) ) { rules::resetAdvanced( working ); advancedNotice = "Advanced rules reset to stock."; }
 	ImGui::SameLine();
@@ -823,4 +860,71 @@ void GameRulesDialog::drawAdvanced()
 	ImGui::Separator();
 	if ( ImGui::Button( "Close (Esc)" ) ) advancedOpen = false;
 	ImGui::End();
+}
+
+// The WEAPON RANGES page: per weapon class the maximum reach of the Short, Medium and Long band, in meters (the unit the mech lab shows).
+// A value at the game data's own number reads "MC2 Default (N m)"; one the player moved reads "N m (stock M)" and marks its row.
+// Short < Medium < Long always: a slider stops one step short of its neighbour.
+void GameRulesDialog::drawRanges( float em )
+{
+	namespace rules = mc2::rules;
+	const ImVec4 orange( 0.78f, 0.40f, 0.0f, 1.0f );
+	ImGui::PushTextWrapPos();
+	ImGui::TextDisabled( "Maximum reach in meters of each weapon class's Short, Medium and Long range. Each weapon keeps its own band; its minimum range scales with the "
+		"band. Weapons a mod adds follow their band." );
+	ImGui::PopTextWrapPos();
+	const ImGuiTableFlags flags = ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerH | ImGuiTableFlags_PadOuterX;
+	if ( !ImGui::BeginTable( "##weapon_ranges", 4, flags ) ) return;
+	const float sliderW = 8.0f * em;   // the value text sits to the right of the slider so the grab handle never covers it
+	const float textW = 16.0f * em;
+	ImGui::TableSetupColumn( "WEAPON", ImGuiTableColumnFlags_WidthFixed, 12.0f * em );
+	for ( int b = 0; b < rules::kRangeBands; ++b ) ImGui::TableSetupColumn( std::string( rules::kRangeBandLabels[b] ).c_str(), ImGuiTableColumnFlags_WidthFixed, sliderW + textW + em );
+	ImGui::TableHeadersRow();
+	static const long kSliderMax[rules::kRangeBands] = { 300, 450, rules::kRangeMax };
+	for ( int c = 0; c < rules::kRangeClassCount; ++c )
+	{
+		ImGui::TableNextRow();
+		ImGui::PushID( c );
+		const bool changed = !rules::rangeClassIsStock( working.weaponRange, c );
+		const rules::ClassReach reach = rules::resolveClassReach( working.weaponRange, c, stockBands );
+		ImGui::TableSetColumnIndex( 0 );
+		ImGui::AlignTextToFramePadding();
+		ImGui::TextColored( changed ? orange : ImGui::GetStyle().Colors[ImGuiCol_Text], "%s", std::string( rules::kRangeClassLabels[c] ).c_str() );
+		if ( ImGui::IsItemHovered() ) ImGui::SetTooltip( "%s", std::string( rules::kRangeClassHelp[c] ).c_str() );
+		for ( int b = 0; b < rules::kRangeBands; ++b )
+		{
+			ImGui::TableSetColumnIndex( 1 + b );
+			const std::size_t slot = static_cast<std::size_t>( rules::rangeSlot( c, b ) );
+			const bool atStock = working.weaponRange[slot] == 0;
+			const long stockHi = static_cast<long>( stockBands.hi[b] + 0.5f );
+			int v = static_cast<int>( reach.hi[b] + 0.5f );
+			// A value the Short < Medium < Long rule moved off what is stored is not the game's own number, whatever the slot says.
+			const long wanted = atStock ? stockHi : working.weaponRange[slot];
+			const bool forced = v != wanted;
+			std::string label;
+			if ( forced ) label = std::to_string( v ) + " m (raised above " + std::string( rules::kRangeBandLabels[b > 0 ? b - 1 : 0] ) + ")";
+			else if ( atStock ) label = "MC2 Default (" + std::to_string( v ) + " m)";
+			else label = std::to_string( v ) + " m (stock " + std::to_string( stockHi ) + ")";
+			ImGui::PushID( b );
+			ImGui::SetNextItemWidth( sliderW );
+			if ( ImGui::SliderInt( "##r", &v, static_cast<int>( rules::kRangeMin ), static_cast<int>( kSliderMax[b] ), "" ) )
+				working.weaponRange[slot] = rules::editedRangeValue( v, b, reach.hi, stockBands.hi[b] );
+			{	// A tick at the stock value, as on the percent knobs.
+				const ImVec2 lo = ImGui::GetItemRectMin(), hi = ImGui::GetItemRectMax();
+				const float t = ( static_cast<float>( stockHi ) - static_cast<float>( rules::kRangeMin ) ) / static_cast<float>( kSliderMax[b] - rules::kRangeMin );
+				const float x = lo.x + 2.0f + std::clamp( t, 0.0f, 1.0f ) *( hi.x - lo.x - 4.0f );
+				ImGui::GetWindowDrawList()->AddLine( ImVec2( x, lo.y + 1.0f ), ImVec2( x, hi.y - 1.0f ), IM_COL32( 255, 255, 255, 200 ), 2.0f );
+			}
+			ImGui::SameLine();
+			ImGui::AlignTextToFramePadding();
+			if ( forced ) ImGui::TextColored( orange, "%s", label.c_str() );
+			else ImGui::TextUnformatted( label.c_str() );
+			ImGui::PopID();
+		}
+		ImGui::PopID();
+	}
+	ImGui::EndTable();
+	ImGui::PushTextWrapPos();
+	ImGui::TextDisabled( "Ctrl+click a slider to type a number. The Short, Medium and Long range-specialist pilot bonuses and the Short/Medium/Long attack orders keep their fixed distances." );
+	ImGui::PopTextWrapPos();
 }

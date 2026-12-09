@@ -618,7 +618,7 @@ long BattleMech::init (FitIniFile* mechFile) {
 		inventory[curItem].bodyLocation = 255;
 		inventory[curItem].effectiveness = static_cast<short>((MasterComponent::masterList[inventory[curItem].masterID].getWeaponDamage() * 10.0 /	// damage over 10 seconds
 										   MasterComponent::masterList[inventory[curItem].masterID].getWeaponRecycleTime()));
-		inventory[curItem].effectiveness *= WeaponRanges[MasterComponent::masterList[inventory[curItem].masterID].getWeaponRange()][1] / 24;
+		inventory[curItem].effectiveness *= weaponMaxRange(inventory[curItem].masterID) / 24;
 
 		
 		curItem++;
