@@ -9,7 +9,10 @@
 #include "mc2fmt.h"
 #include <algorithm>
 #include <cstring>
+#include <filesystem>
+#include <fstream>
 #include <limits>
+#include <memory>
 #include <mutex>
 #include <span>
 #include <unordered_map>
@@ -19,7 +22,8 @@
 namespace mc2::content {
 namespace {
 // [LOAD_LAPS v1] accumulators (nanoseconds), summed over every shape load in a mission load.
-struct Laps { std::atomic<uint64_t> digest{0}, read{0}, decode{0}, cookTotal{0}, cookRead{0}, loads{0}, hits{0}, cooks{0}; } g_laps;
+struct Laps { std::atomic<uint64_t> digest{0}, read{0}, decode{0}, cookTotal{0}, cookRead{0}, loads{0}, hits{0}, cooks{0},
+    precookHits{0}, precookStale{0}, assimp{0}, convert{0}, build{0}; } g_laps;
 uint64_t nowNs() { return static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch()).count()); }
 
 // The deployed jacaranda LOD0 recipe is 303 MiB; keep it readable instead of recooking on every load.
@@ -40,10 +44,7 @@ uint64_t sourceKey(const Asset& asset, std::string_view sourcePath) {
     const std::string sourceStorage(sourcePath);
     const char* source = sourceStorage.empty() ? nullptr : sourceStorage.c_str();
     if (!source) return 0;
-    std::vector<uint8_t> params;
-    append(params, cookerVersion); append(params, asset.legacyBounds); append(params, asset.ground);
-    text(params, asset.parameters);
-    uint64_t key = hash(params);
+    uint64_t key = precookParamHash(asset);
     // Content identity comes from the VFS: the digest of the bytes the winning candidate serves, memoised by
     // (path, size, mtime) and cleared on every VFS rebuild; never by path+size alone.
     const uint64_t digest = mc2::vfs::contentDigest(sourceStorage);
@@ -79,33 +80,19 @@ uint64_t sourceBytesDigest(std::string_view, std::span<const uint8_t> bytes) {
     return fastHash(bytes);
 }
 
-bool loadCached(Asset& asset, std::string_view sourcePath) {
-    const std::string sourceStorage(sourcePath);
-    const char* source = sourceStorage.empty() ? nullptr : sourceStorage.c_str();
-    // glTF may have external buffers: its decoded IR contributes to the key after
-    // resolving them. The self-contained formats can bypass decoding on a cache hit.
-    if (!source || std::string_view(source).ends_with(".gltf") || std::string_view(source).ends_with(".fbx")) return false;
-    g_laps.loads++;
-    const uint64_t t0 = nowNs();
-    const auto key = sourceKey(asset, sourcePath);
-    const uint64_t t1 = nowNs();
-    g_laps.digest += t1 - t0;
-    if (!key) return false;
-    auto bytes = mc2cache::readEntry(directory, kind, key);
-    if (!bytes) bytes = mc2cache::readEntry("data/model_overrides/cooked", kind, key);
-    const uint64_t t2 = nowNs();
-    g_laps.read += t2 - t1;
-    if (!bytes || bytes->size() < 8) return false;
-    struct DecodeTimer { uint64_t t; ~DecodeTimer() { g_laps.decode += nowNs() - t; } } decodeTimer{t2};
-    Reader r{*bytes};
+namespace {
+// Decodes one cooked blob (cook()'s recipe prefixed by its hash). Rejects any layout/version mismatch or truncation.
+std::optional<Asset> decodeBlob(std::span<const uint8_t> bytes, const Asset& want) {
+    if (bytes.size() < 8) return std::nullopt;
+    Reader r{bytes};
     const auto digest = r.get<uint64_t>();
     if (hash(r.data.subspan(8)) != digest || r.get<uint32_t>() != cookerVersion ||
-        r.get<uint32_t>() != sizeof(TG_TypeVertex) || r.get<uint32_t>() != sizeof(TG_TypeTriangle)) return false;
+        r.get<uint32_t>() != sizeof(TG_TypeVertex) || r.get<uint32_t>() != sizeof(TG_TypeTriangle)) return std::nullopt;
     const auto nodes = r.get<uint32_t>(), materials = r.get<uint32_t>();
     const auto sockets = r.get<uint32_t>();
-    if (!nodes || nodes > kMaxMultiShapeNodes || materials > kMaxShapeTextures || sockets > kMaxMultiShapeNodes) return false;
+    if (!nodes || nodes > kMaxMultiShapeNodes || materials > kMaxShapeTextures || sockets > kMaxMultiShapeNodes) return std::nullopt;
     Asset decoded;
-    decoded.legacyBounds = r.get<bool>(); decoded.ground = r.get<int>(); decoded.parameters = asset.parameters;
+    decoded.legacyBounds = r.get<bool>(); decoded.ground = r.get<int>(); decoded.parameters = want.parameters;
     for (uint32_t i = 0; i < materials && r.ok; ++i) {
         Material m; m.textureName = r.string(); m.alpha = r.get<bool>(); decoded.materials.push_back(std::move(m));
     }
@@ -122,7 +109,7 @@ bool loadCached(Asset& asset, std::string_view sourcePath) {
         n.center = r.get<glm::vec3>(); n.relativeCenter = r.get<glm::vec3>(); n.helper = r.get<bool>();
         const auto nv = r.get<uint32_t>(), nt = r.get<uint32_t>();
         if (nv > kMaxShapeVertices || nt > kMaxShapeTriangles || static_cast<uint64_t>(nv) * 28 + static_cast<uint64_t>(nt) * 56 > r.data.size() - r.pos)
-            return false;
+            return std::nullopt;
         n.vertices.resize(nv); n.triangles.resize(nt);
         for (auto& v : n.vertices) { v.position = r.get<glm::vec3>(); v.normal = r.get<glm::vec3>(); v.aRGBLight = r.get<DWORD>(); }
         for (auto& t : n.triangles) {
@@ -132,9 +119,200 @@ bool loadCached(Asset& asset, std::string_view sourcePath) {
         }
         decoded.nodes.push_back(std::move(n));
     }
-    if (!r.ok || r.pos != r.data.size()) return false;
-    decoded.verifiedCacheKey = key;
-    asset = std::move(decoded);
+    if (!r.ok || r.pos != r.data.size()) return std::nullopt;
+    return decoded;
+}
+
+// ---- pre-cooked packs -------------------------------------------------------------------------------------------------
+// Layout (little endian): "MC2PCK01" | u32 packVersion | u32 cookerVersion | u32 sizeof(TG_TypeVertex) | u32 sizeof(TG_TypeTriangle)
+// | u32 count | u32 0 | count x {u64 key, u64 offset, u64 size, u64 sourceSize, u64 sourceDigest} sorted by key | blobs.
+// key = fastHash(source-relative vfs key, seeded with precookParamHash). A header that does not match this build rejects the
+// whole pack; an entry whose source changed size, or whose blob fails its own hash, is a miss. Never a wrong load.
+constexpr char packMagic[8] = {'M', 'C', '2', 'P', 'C', 'K', '0', '1'};
+constexpr uint32_t packVersion = 1;
+constexpr size_t packHeaderBytes = 32, packEntryBytes = 40;
+struct PackEntry { uint64_t key, offset, size, sourceSize, sourceDigest; };
+struct Pack {
+    std::mutex mutex;
+    std::ifstream file;
+    std::vector<PackEntry> index;
+    bool usable = false;
+};
+std::mutex g_packsMutex;
+std::unordered_map<std::string, std::shared_ptr<Pack>> g_packs;
+std::atomic<bool> g_emitting{false};
+std::mutex g_emitMutex;
+std::string g_emitDir;
+
+std::shared_ptr<Pack> openPack(const std::string& path) {
+    std::lock_guard lock(g_packsMutex);
+    auto& slot = g_packs[path];
+    if (slot) return slot;
+    slot = std::make_shared<Pack>();
+    std::error_code ec;
+    const uint64_t size = std::filesystem::file_size(path, ec);
+    if (ec || size < packHeaderBytes) return slot;
+    slot->file.open(path, std::ios::binary);
+    uint8_t header[packHeaderBytes];
+    if (!slot->file.read(reinterpret_cast<char*>(header), packHeaderBytes) || std::memcmp(header, packMagic, 8) != 0) return slot;
+    const auto word = [&](size_t at) { return mc2cache::getLE(std::span<const uint8_t>(header), at, 4); };
+    if (word(8) != packVersion || word(12) != cookerVersion || word(16) != sizeof(TG_TypeVertex) || word(20) != sizeof(TG_TypeTriangle)) {
+        mc2::fmt::print_err("[PRECOOK] pack={} status=rejected reason=version pack={}/{} build={}/{}\n", path, word(8), word(12), packVersion, cookerVersion);
+        return slot;
+    }
+    const uint64_t count = word(24);
+    if (count > (size - packHeaderBytes) / packEntryBytes) return slot;
+    std::vector<uint8_t> raw(static_cast<size_t>(count) * packEntryBytes);
+    if (!raw.empty() && !slot->file.read(reinterpret_cast<char*>(raw.data()), static_cast<std::streamsize>(raw.size()))) return slot;
+    const std::span<const uint8_t> view(raw);
+    slot->index.reserve(static_cast<size_t>(count));
+    for (uint64_t i = 0; i < count; ++i) {
+        const size_t at = static_cast<size_t>(i) * packEntryBytes;
+        const PackEntry e{mc2cache::getLE(view, at, 8), mc2cache::getLE(view, at + 8, 8), mc2cache::getLE(view, at + 16, 8),
+                          mc2cache::getLE(view, at + 24, 8), mc2cache::getLE(view, at + 32, 8)};
+        if (e.offset < packHeaderBytes + raw.size() || e.size > size || e.offset > size - e.size || (i && e.key <= slot->index.back().key)) {
+            slot->index.clear();
+            return slot;
+        }
+        slot->index.push_back(e);
+    }
+    slot->usable = true;
+    mc2::fmt::print_err("[PRECOOK] pack={} status=ok entries={} bytes={}\n", path, count, size);
+    return slot;
+}
+
+struct Location { std::string pack, rel, physical; bool checkSize = false; };
+// Which pack a source belongs to: the mod that serves it (explicit mods/<id>/ paths, or the VFS winner when it is a mod), else
+// the base pack. A source shadowed by another provider than the pack's own never reaches the wrong pack.
+std::optional<Location> locate(std::string_view sourcePath) {
+    const std::string k = mc2::vfs::key(sourcePath);
+    Location l;
+    if (k.starts_with("mods/")) {
+        const auto slash = k.find('/', 5);
+        if (slash == std::string::npos) return {};
+        l.pack = (std::filesystem::path(k.substr(0, slash)) / "precooked.mc2pc").generic_string();
+        l.rel = k.substr(slash + 1);
+        l.physical = std::string(sourcePath);
+        l.checkSize = true;
+        return l;
+    }
+    const auto e = mc2::vfs::lookup(k);
+    if (!e) return {};
+    l.rel = e->key;
+    if (e->provider == mc2::vfs::Provider::Mod) {
+        if (e->mountName.empty() || e->mountName.find('#') != std::string::npos) return {};
+        l.pack = (std::filesystem::path("mods") / e->mountName / "precooked.mc2pc").generic_string();
+    } else {
+        l.pack = "precooked.mc2pc";
+    }
+    if (e->provider == mc2::vfs::Provider::Mod || e->provider == mc2::vfs::Provider::Loose) {
+        l.physical = e->physicalPath;
+        l.checkSize = !l.physical.empty();
+    }
+    return l;
+}
+
+void emitBlob(const Asset& asset, std::string_view sourcePath, const std::vector<uint8_t>& blob) {
+    const auto loc = locate(sourcePath);
+    if (!loc) return;
+    const uint64_t key = hash(std::span<const uint8_t>(reinterpret_cast<const uint8_t*>(loc->rel.data()), loc->rel.size()), precookParamHash(asset));
+    std::error_code ec;
+    const uint64_t size = loc->physical.empty() ? 0 : std::filesystem::file_size(loc->physical, ec);
+    const uint64_t digest = mc2::vfs::contentDigest(std::string(sourcePath));
+    std::lock_guard lock(g_emitMutex);
+    const auto dir = std::filesystem::path(g_emitDir);
+    std::filesystem::create_directories(dir, ec);
+    char hex[20];
+    mc2::fmt::to_buf(hex, "{:016x}", key);
+    std::ofstream out(dir / (std::string(hex) + ".bin"), std::ios::binary | std::ios::trunc);
+    out.write(reinterpret_cast<const char*>(blob.data()), static_cast<std::streamsize>(blob.size()));
+    std::ofstream index(dir / "index.tsv", std::ios::app);
+    index << loc->pack << '\t' << loc->rel << '\t' << hex << '\t' << (ec ? 0 : size) << '\t' << digest << '\n';
+}
+}
+
+uint64_t precookParamHash(const Asset& asset) {
+    std::vector<uint8_t> params;
+    append(params, cookerVersion); append(params, asset.legacyBounds); append(params, asset.ground);
+    text(params, asset.parameters);
+    return hash(params);
+}
+
+void setPrecookEmitDir(std::string_view dir) {
+    std::lock_guard lock(g_emitMutex);
+    g_emitDir = std::string(dir);
+    g_emitting.store(!g_emitDir.empty());
+}
+
+void precookForgetPacksForTest() {
+    std::lock_guard lock(g_packsMutex);
+    g_packs.clear();
+}
+
+std::optional<std::vector<uint8_t>> precookRead(std::string_view packPath, std::string_view rel, uint64_t paramHash, uint64_t sourceSize) {
+    const auto pack = openPack(std::string(packPath));
+    if (!pack->usable) return {};
+    const uint64_t key = hash(std::span<const uint8_t>(reinterpret_cast<const uint8_t*>(rel.data()), rel.size()), paramHash);
+    const auto it = std::lower_bound(pack->index.begin(), pack->index.end(), key, [](const PackEntry& e, uint64_t k) { return e.key < k; });
+    if (it == pack->index.end() || it->key != key) return {};
+    if (it->sourceSize && sourceSize && it->sourceSize != sourceSize) { g_laps.precookStale++; return {}; }
+    std::vector<uint8_t> bytes(static_cast<size_t>(it->size));
+    std::lock_guard lock(pack->mutex);
+    pack->file.clear();
+    pack->file.seekg(static_cast<std::streamoff>(it->offset));
+    if (!pack->file.read(reinterpret_cast<char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()))) return {};
+    return bytes;
+}
+
+void addLap(std::string_view name, uint64_t ns) {
+    if (name == "assimp") g_laps.assimp += ns;
+    else if (name == "convert") g_laps.convert += ns;
+    else if (name == "build") g_laps.build += ns;
+}
+
+bool loadCached(Asset& asset, std::string_view sourcePath) {
+    const std::string sourceStorage(sourcePath);
+    const char* source = sourceStorage.empty() ? nullptr : sourceStorage.c_str();
+    // glTF may have external buffers: its decoded IR contributes to the key after
+    // resolving them. The self-contained formats can bypass decoding on a cache hit.
+    if (!source || std::string_view(source).ends_with(".gltf") || std::string_view(source).ends_with(".fbx")) return false;
+    g_laps.loads++;
+    if (g_emitting.load()) return false;   // pack-build mode cooks everything so every blob is emitted
+    const uint64_t t0 = nowNs();
+    // Shipped pre-cooked blob first: no source digest, no per-entry file open.
+    if (const auto loc = locate(sourcePath)) {
+        uint64_t size = 0;
+        std::error_code ec;
+        if (loc->checkSize) size = std::filesystem::file_size(loc->physical, ec);
+        if (!ec) {
+            if (const auto blob = precookRead(loc->pack, loc->rel, precookParamHash(asset), size)) {
+                const uint64_t t1 = nowNs();
+                g_laps.read += t1 - t0;
+                struct DecodeTimer { uint64_t t; ~DecodeTimer() { g_laps.decode += nowNs() - t; } } decodeTimer{t1};
+                if (auto decoded = decodeBlob(*blob, asset)) {
+                    decoded->precooked = true;
+                    asset = std::move(*decoded);
+                    g_laps.hits++; g_laps.precookHits++;
+                    return true;
+                }
+            }
+        }
+    }
+    const uint64_t t1 = nowNs();
+    const auto key = sourceKey(asset, sourcePath);
+    const uint64_t t2 = nowNs();
+    g_laps.digest += t2 - t1;
+    if (!key) return false;
+    auto bytes = mc2cache::readEntry(directory, kind, key);
+    if (!bytes) bytes = mc2cache::readEntry("data/model_overrides/cooked", kind, key);
+    const uint64_t t3 = nowNs();
+    g_laps.read += t3 - t2;
+    if (!bytes) return false;
+    struct DecodeTimer { uint64_t t; ~DecodeTimer() { g_laps.decode += nowNs() - t; } } decodeTimer{t3};
+    auto decoded = decodeBlob(*bytes, asset);
+    if (!decoded) return false;
+    decoded->verifiedCacheKey = key;
+    asset = std::move(*decoded);
     g_laps.hits++;
     return true;
 }
@@ -146,6 +324,12 @@ bool cook(Asset& asset, std::string_view sourcePath) {
     const char* source = sourceStorage.empty() ? nullptr : sourceStorage.c_str();
     if (asset.nodes.empty() || asset.nodes.size() > kMaxMultiShapeNodes || asset.materials.size() > kMaxShapeTextures)
         return false;
+    if (asset.precooked) {
+        // Shipped pre-cooked pack entry: it passed this function's validation when the pack was built and decoded under its own hash.
+        mc2::fmt::print_err("[CONTENT_COOK] source={} key=0000000000000000 cache=precooked nodes={} materials={} sockets={} version={}\n",
+            source ? source : "", asset.nodes.size(), asset.materials.size(), asset.sockets.size(), cookerVersion);
+        return true;
+    }
     if (asset.verifiedCacheKey) {
         // Payload came from a digest-verified cache entry under this same source key: it already passed this
         // function's validation when written and the entry is byte-identical by construction. Nothing to publish.
@@ -203,6 +387,7 @@ bool cook(Asset& asset, std::string_view sourcePath) {
         key = hash(recipe, key);
     std::vector<uint8_t> blob;
     append(blob, hash(recipe)); blob.insert(blob.end(), recipe.begin(), recipe.end());
+    if (g_emitting.load()) emitBlob(asset, sourcePath, blob);
     const uint64_t tr = nowNs();
     const auto cached = mc2cache::readEntry(directory, kind, key);
     g_laps.cookRead += nowNs() - tr;
@@ -223,7 +408,9 @@ void reportLoadLaps(std::string_view stage, double stageMs, std::string_view mis
     const auto n = [](std::atomic<uint64_t>& a) { return static_cast<unsigned long long>(a.exchange(0)); };
     const double digest = ms(g_laps.digest), read = ms(g_laps.read), decode = ms(g_laps.decode);
     const double cookTotal = ms(g_laps.cookTotal), cookRead = ms(g_laps.cookRead);
-    mc2::fmt::print_err("[LOAD_LAPS v1] stage={} mission={} stage_ms={:.0f} loads={} load_hits={} cooks={} digest_ms={:.0f} read_ms={:.0f} decode_ms={:.0f} cook_ms={:.0f} cook_read_ms={:.0f}\n",
-        std::string(stage), std::string(mission), stageMs, n(g_laps.loads), n(g_laps.hits), n(g_laps.cooks), digest, read, decode, cookTotal, cookRead);
+    const double assimp = ms(g_laps.assimp), convert = ms(g_laps.convert), build = ms(g_laps.build);
+    mc2::fmt::print_err("[LOAD_LAPS v1] stage={} mission={} stage_ms={:.0f} loads={} load_hits={} cooks={} digest_ms={:.0f} read_ms={:.0f} decode_ms={:.0f} cook_ms={:.0f} cook_read_ms={:.0f} precook_hits={} precook_stale={} assimp_ms={:.0f} convert_ms={:.0f} build_ms={:.0f}\n",
+        std::string(stage), std::string(mission), stageMs, n(g_laps.loads), n(g_laps.hits), n(g_laps.cooks), digest, read, decode, cookTotal, cookRead,
+        n(g_laps.precookHits), n(g_laps.precookStale), assimp, convert, build);
 }
 }

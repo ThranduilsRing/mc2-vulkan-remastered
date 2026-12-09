@@ -911,4 +911,9 @@ class TreeAppearance : public ObjectAppearance
 // invisible body. The helper stays static; this wrapper is the only export.
 void Bldg_ForceRenderShapeTexturesResident(TG_TypeMultiShape* rs);
 
+// Pack build (tools/precook_pack.py): imports every GLB the model-override registry declares (intact, LODs, destroyed and condition
+// chains) through the exact call a building type makes, so content::cook sees the runtime's cook parameters and emits its blob.
+// Imports only: no textures are resolved. Returns the number of shapes imported.
+long Bldg_PrecookModelOverrideShapes();
+
 #endif

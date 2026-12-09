@@ -39,6 +39,7 @@
     "tools/tracy_capture_compare.py": "engine launcher through nofocus.spawn/run (vetted by exe_guard); launch-site audit 2026-10-10"
   },
   "direct_spawn": {
+    "tools/precook_pack.py": "Runs the headless mc2_mod_load cooker to completion with console_child kwargs; it opens no window, never the game or the editor.",
     "tools/lane_check.py": "Runs the lane gates (lane_merge --lint, check-contracts, pytest, box_run) to completion with hidden console_child kwargs; never the game or the editor.",
     "scripts/release_update.py": "Runs only git archive of the release commit to completion with console_child; never the game or the editor.",
     "tools/toy_scene/measure.py": "Runs the standalone toy scene with --headless (no window) or the game through scripts/run_smoke.py off-screen, each to completion with console_child; a game run first requires whose_mc2.py == 0.",

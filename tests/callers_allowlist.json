@@ -1,4 +1,5 @@
 {
+  "tools/precook_pack.py": "Pack-time tool: runs mc2_mod_load over a mod or the base install and writes precooked.mc2pc (usage in its docstring); release_packer integration is the follow-up, until then an operator or mod author runs it.",
   "tools/toy_scene/measure.py": "Operator-run toy-scene GPU cost measurement (usage in its docstring and docs/toy-scene-perf.md); no repo caller by design.",
   "tools/toy_scene/compare.py": "Operator-run toy-vs-game image comparison (usage in its docstring and docs/toy-scene-perf.md); no repo caller by design.",
   "tools/toy_scene/fx_sheet.py": "Operator-run toy FX look sheets (usage in its docstring and docs/toy-fx-loop.md); also driven by the box_run toyfx: row shell string.",
@@ -259,6 +260,7 @@
   "tools/terrain_gen/terrain_gen.py": "Existing script at 97949f0f5 with no resolved executable caller; retained pending coordinator cull review. This exception does not certify live use.",
   "tools/terrain_gen/terrain_recipe.py": "Existing script at 97949f0f5 with no resolved executable caller; retained pending coordinator cull review. This exception does not certify live use.",
   "tools/terrain_gen/test_banding_seam.py": "Dynamically discovered pytest/script-style module through scripts/run_tools_tests.py:70-85 (tools_tests); no literal caller names the module.",
+  "tools/test_precook_pack.py": "Dynamically discovered pytest/script-style module through scripts/run_tools_tests.py:70-85 (tools_tests); no literal caller names the module.",
   "tools/test_abl_writer_census.py": "Dynamically discovered pytest/script-style module through scripts/run_tools_tests.py:70-85 (tools_tests); no literal caller names the module.",
   "tools/test_brief_check.py": "Dynamically discovered pytest/script-style module through scripts/run_tools_tests.py:70-85 (tools_tests); no literal caller names the module.",
   "tools/test_campaign_save_roundtrip.py": "Dynamically discovered pytest/script-style module through scripts/run_tools_tests.py:70-85 (tools_tests); no literal caller names the module.",
