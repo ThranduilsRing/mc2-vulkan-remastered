@@ -1,0 +1,4 @@
+spawn clone 2300 -1400 1
+spawn clone 2330 -1420 1
+spawn clone 2360 -1380 1
+spawn clone 2390 -1400 1
