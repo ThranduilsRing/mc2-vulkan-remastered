@@ -24,6 +24,10 @@ public:
 	virtual int handleMessage( unsigned long, unsigned long );
 
 	const mc2::rules::GameRules& rules() const { return working; }
+	// The Advanced panel (range, damage, heat, Battle Value knobs; Save / Load ruleset). Opened by the ADVANCED button; callable for the screenshot harness.
+	void openAdvanced() { advancedOpen = true; advancedNotice.clear(); }
+	void openAdvancedSample();	// front-end screenshots: the panel with a few knobs away from stock
+	bool advancedIsOpen() const { return advancedOpen; }
 
 	GameRulesDialog();
 	virtual ~GameRulesDialog();
@@ -63,6 +67,10 @@ private:
 	bool ammoUnlimited = true;		// the AMMUNITION row: written to the UnlimitedAmmo preference when the dialog is accepted
 	bool editMods = false;
 	bool showFocus = false;			// the focus outline appears only after keyboard use
+	bool advancedOpen = false;		// the modal Advanced panel is up: it takes all input, the page behind is drawn but idle
+	std::string advancedNotice;		// result line of the last Save / Load ruleset
+	char rulesetName[48] = "custom";	// file name (without folder or extension) Save ruleset writes
+	void drawAdvanced();
 
 	mc2::rules::GameRules working;
 	static std::unique_ptr<GameRulesDialog> s_instance;

@@ -64,11 +64,12 @@ def native_blend_issues(text: str) -> list[str]:
         "cba[0].dstColorBlendFactor=additive?VK_BLEND_FACTOR_ONE:VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA;",
         "cba[0].srcAlphaBlendFactor=oneOne?VK_BLEND_FACTOR_ONE:VK_BLEND_FACTOR_SRC_ALPHA;",
         "cba[0].dstAlphaBlendFactor=additive?VK_BLEND_FACTOR_ONE:VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA;",
-        "s->alphaPipe=make_pipeline(s,w,h,false);",
-        "s->addPipe=make_pipeline(s,w,h,true);",
-        "s->oneOnePipe=make_pipeline(s,w,h,true,true);",
-        "s->oneAlphaPipe=make_pipeline(s,w,h,false,false,false,4);",
-        "s->oneInvAlphaPipe=make_pipeline(s,w,h,false,false,false,5);",
+        # f7f3249da: the plain pipeline set is built lazily per member in plain_pipe(); pin the
+        # member selection, the additive/oneOne flags and the tube mode it passes to make_pipeline.
+        "additive==VFX_ADD_ONE_ONE?s->oneOnePipe:additive==VFX_ADD_SRC_ALPHA?s->addPipe:additive==4?s->oneAlphaPipe:additive==5?s->oneInvAlphaPipe:additive==3?s->opaquePipe:s->alphaPipe;",
+        "constbooladd=&p==&s->addPipe||&p==&s->oneOnePipe;",
+        "constunsignedmode=&p==&s->oneAlphaPipe?4u:&p==&s->oneInvAlphaPipe?5u:&p==&s->opaquePipe?3u:0u;",
+        "p=make_pipeline(s,s->w,s->h,add,&p==&s->oneOnePipe,false,mode);",
         "tubeMode==4?VK_BLEND_FACTOR_SRC_ALPHA:VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA;",
     ]
     return ["Vulkan VFX blend contract missing: " + clause for clause in required if clause not in compact]

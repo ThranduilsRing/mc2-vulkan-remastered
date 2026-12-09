@@ -36,6 +36,7 @@ ALLOW = {
     # path: reason
     "code/game_editor.cpp": "builds the column-convention view/grid/gizmo matrices ImGuizmo consumes; no engine matrix",
     "editor/EditorInterface_gizmo.cpp": "builds the column-convention gizmo matrices ImGuizmo consumes; no engine matrix",
+    "tools/toy_scene/main.cpp": "standalone harness camera: glm::perspectiveRH_ZO/lookAtRH build the column-convention view-projection it transposes for gos_SetWorldToClipGL (db85e2129, fe64278bf), and glm::quat(1,0,0,0) is the identity handed to TransformMultiShape_HierarchyOnly (edfac07f8); no engine matrix is built with a glm helper",
 }
 FORBIDDEN = re.compile(
     r"\bglm::(?:translate|rotate|scale|lookAt\w*|perspective\w*|ortho\w*|frustum\w*|mat4_cast|mat3_cast|toMat4|toMat3|"

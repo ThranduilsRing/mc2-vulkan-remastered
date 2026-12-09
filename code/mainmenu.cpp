@@ -896,8 +896,14 @@ void MainMenu::update()
 		return;
 	}
 
-	if ( !introMovie && !bRulesDlg && (intro.allAnimObjectsDone() || introOver) && mc2::gate::str<"MC2_BOOT_TO_SCREEN">() == "game_rules" )
+	if ( !introMovie && !bRulesDlg && (intro.allAnimObjectsDone() || introOver) &&
+		(mc2::gate::str<"MC2_BOOT_TO_SCREEN">() == "game_rules" || mc2::gate::str<"MC2_BOOT_TO_SCREEN">() == "game_rules_advanced" || mc2::gate::str<"MC2_BOOT_TO_SCREEN">() == "game_rules_advanced_custom") )
+	{
 		beginCampaignRules("campaign");
+		// Front-end screenshot of the Advanced panel (scripts/screen_shot.py game_rules_advanced).
+		if ( bRulesDlg && mc2::gate::str<"MC2_BOOT_TO_SCREEN">() == "game_rules_advanced" ) GameRulesDialog::instance()->openAdvanced();
+		if ( bRulesDlg && mc2::gate::str<"MC2_BOOT_TO_SCREEN">() == "game_rules_advanced_custom" ) GameRulesDialog::instance()->openAdvancedSample();
+	}
 	if ( bRulesDlg )
 	{
 		GameRulesDialog* dlg = GameRulesDialog::instance();
@@ -1232,7 +1238,8 @@ namespace {
 // each). Change this constant to compare; MC2_MENU_BACKDROP=<0-4> overrides it for a run (dev), MC2_MENU_BACKDROP_DRIFT=1 adds a
 // very slow pan (default off).
 constexpr int kMenuBackdrop = 4;   // owner pick 2026-12-07: crop D (only D ships; 1-3 fall back to 0)
-constexpr long kBackdropAnimObjects = 21;   // mcl_sp.fit AnimObjects 0..20: stars, moon, planet tiles; 21+ is the frame
+constexpr long kBackdropAnimObjects = 21;   // mcl_sp.fit AnimObjects 0..20: stars (0-11), moon (12), planet tiles (13-20); 21+ is the frame
+constexpr long kBackdropFirstBody = 12;     // first AnimObject kept over the new backdrop (the moon); 0-11 are the star tiles it replaces
 
 int menuBackdropChoice()
 {
@@ -1316,23 +1323,25 @@ bool drawMenuBackdrop(int choice)
 
 void MainMenu::renderPlanetBackground(LogisticsScreen& scene)
 {
-	// New backdrop: drawn first, full screen; the original stars/moon/planet tiles are hidden while it shows.
+	// New backdrop: drawn first, full screen, in the UI layer; it replaces only the starfield tiles (AnimObjects 0-11). The moon (12) and
+	// the eight planet tiles (13-20) draw over it.
 	const bool newBackdrop = drawMenuBackdrop(menuBackdropChoice());
-	const long hidden = std::min(kBackdropAnimObjects, scene.animObjectsCount);
+	const long animCount = scene.animObjectsCount;
+	const long stars = std::min(kBackdropFirstBody, animCount);
 	if (newBackdrop)
-		for (long i = 0; i < hidden; ++i)
+		for (long i = 0; i < stars; ++i)
 			scene.animObjects[i].showGUIWindow(false);
-	// The eight Planet tiles move together; the stars and menu frame stay fixed.
+	// The eight Planet tiles move together; the moon, stars and menu frame stay fixed.
 	const double driftTime = gos_GetElapsedTime();
 	const int driftX = static_cast<int>(std::lround(6.0 * std::sin(driftTime / 90.0)));
 	const int driftY = static_cast<int>(std::lround(3.0 * std::sin(driftTime / 120.0)));
-	for (long i = 13; i < std::min(21L, scene.animObjectsCount); ++i)
+	for (long i = 13; i < std::min(kBackdropAnimObjects, animCount); ++i)
 		scene.animObjects[i].move(driftX, driftY);
 	scene.render();
-	for (long i = 13; i < std::min(21L, scene.animObjectsCount); ++i)
+	for (long i = 13; i < std::min(kBackdropAnimObjects, animCount); ++i)
 		scene.animObjects[i].move(-driftX, -driftY);
 	if (newBackdrop)
-		for (long i = 0; i < hidden; ++i)
+		for (long i = 0; i < stars; ++i)
 			scene.animObjects[i].showGUIWindow(true);
 }
 

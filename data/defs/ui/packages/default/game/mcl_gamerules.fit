@@ -533,6 +533,33 @@ GuiButton {
 }
 
 GuiButton {
+    key = "game.mcl_gamerules.button.advanced"
+    pageKey = "game.mcl_gamerules"
+    role = "button"
+    layer = "control"
+    rect = "557,524,113,40"
+    controlRect = "557,524,113,40"
+    hitRect = "557,524,113,40"
+    textRect = "557,524,113,40"
+    visibleText = "ADVANCED"
+    legacyId = 94
+    font = "Agency Regular"
+    fontSize = 16
+    textAlign = "center"
+    textAnchor = "center"
+    wrapText = false
+    normalTextColorArgb = "0xffc66600"
+    colorArgb = "0xffc66600"
+    pressedTextColorArgb = "0xffffffff"
+    highlightTextColorArgb = "0xffffffff"
+    disabledTextColorArgb = "0xff373737"
+    fillColorArgb = "0xff101c28"
+    borderColorArgb = "0xff005392"
+    legacyAnimateBmp = false
+    legacyAnimateText = false
+}
+
+GuiButton {
     key = "game.mcl_gamerules.button.back"
     pageKey = "game.mcl_gamerules"
     role = "button"

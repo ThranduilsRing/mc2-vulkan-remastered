@@ -20,6 +20,7 @@ REPO = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO))
 sys.path.insert(0, str(REPO / "scripts"))
 import console_child  # noqa: E402  (windowless helper child; scripts/console_child.py)
+import tools.battle_value as battle_value  # noqa: E402
 from tools.mc2x_import.fst import fst_entries, decompress_entry
 
 
@@ -71,48 +72,41 @@ def variants(tables):
                         items.append(comps[ordinal])
             armor, heat = number(rows[5][4]), number(rows[3][4])
             speed, jump = number(rows[6][4]), 0
-            weapons, defensive = [], 0
-            ammo = {}
-            for c in items:
-                if c[1].lower() == "ammo":
-                    ammo[int(c[0])] = ammo.get(int(c[0]), 0) + number(c[4])
-            users = {}
-            for c in items:
-                if "weapon" in c[1].lower() and int(c[22]) != 0:
-                    users[int(c[22])] = users.get(int(c[22]), 0) + 1
+            weapons, ecm, sensor, fixed_heat = [], 0.0, 0.0, 0
             for c in items:
                 kind = c[1].lower()
                 if kind == "bulk":
-                    armor += number(c[7]) or 32
+                    armor += number(c[7])
                 elif kind == "heatsink":
-                    heat += number(c[7])
+                    heat += int(number(c[7]))
                 elif kind == "jumpjet":
                     jump = 1
+                    fixed_heat += int(number(c[5]))
                 elif kind == "engine" and int(c[0]) != 1:
                     ladder = [5, 10, 15, 19, 23, 27, 31, 35]
                     speed = next((b for a, b in zip(ladder, ladder[1:]) if speed <= a), speed)
                 elif "weapon" in kind:
-                    ammo_id = int(c[22])
-                    shots = ammo.get(ammo_id, 0) / users[ammo_id] if ammo_id else None
-                    weapons.append((number(c[8]), number(c[5]), shots))
-                elif kind in {"ecm", "ams"}:
-                    defensive += number(c[8])
-            heat = max(0, heat - sum(number(c[5]) for c in items if "weapon" not in c[1].lower()))
+                    weapons.append((number(c[7]), battle_value.missiles_on_hit(c), number(c[4]),
+                                    c[10].strip().lower(), int(number(c[5]))))
+                elif kind == "ecm":
+                    ecm = max(ecm, number(c[7]))
+                elif kind == "sensors":
+                    sensor = max(sensor, number(c[7]))
+            heat = max(0, heat - fixed_heat)
             legacy = int(number(rows[9][4]) + sum(number(c[8]) for c in items))
             price = number(rows[10][4]) + sum(number(c[9]) for c in items)
             yield {"chassis": chassis, "stem": stem, "variant": row[1].strip(),
                    "armor": armor, "structure": structure, "speed": speed,
-                   "jump": jump, "heat": heat, "defensive": defensive,
+                   "jump": jump, "heat": heat, "ecm": ecm, "sensor": sensor,
                    "weapons": weapons, "legacy_cv": legacy, "cbills": price}
 
 
 def wire(v):
-    values = [v[k] for k in ("armor", "structure", "speed", "jump", "heat", "defensive")]
-    values.append(len(v["weapons"]))
-    for br, heat, shots in v["weapons"]:
-        values.extend([br, heat, "energy" if shots is None else "ammo"])
-        if shots is not None:
-            values.append(shots)
+    """One evaluator row (profile v2): chassis terms, then weapons as damage, missiles on hit, recycle, band, heat, then ecm and sensor."""
+    values = [v[k] for k in ("armor", "structure", "speed", "jump", "heat")] + [0, len(v["weapons"])]
+    for weapon in v["weapons"]:
+        values.extend(weapon)
+    values.extend([v["ecm"], v["sensor"]])
     return " ".join(map(str, values))
 
 
@@ -172,7 +166,7 @@ def main():
         writer = csv.DictWriter(f, fieldnames=list(rows[0]))
         writer.writeheader()
         writer.writerows(rows)
-    summary = {"profile": 1, "variants": len(rows), "chassis": len({r['stem'] for r in rows}),
+    summary = {"profile": 2, "variants": len(rows), "chassis": len({r['stem'] for r in rows}),
                "published_comparison": "chassis median proxy; MC2 loadouts are not canon variants",
                "catalog_license": "CC BY-NC-SA 4.0; external calibration input only",
                "correlations": correlations}

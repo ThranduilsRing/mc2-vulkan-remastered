@@ -48,7 +48,7 @@ RETIRED_EXIT = 5   # box_run exit code for "the box is retired": never green, ne
 
 
 def box_retired(path=None):
-    """True when the BOX file carries `retired=1` (vast box gone 2026-12-08). MC2_BOX_RETIRED=0/1 overrides the file. Re-read on every
+    """True when the BOX file carries `retired=1` (the BOX file's `retired=1` is the only retirement mechanism). MC2_BOX_RETIRED=0/1 overrides the file. Re-read on every
     call, so editing the file takes effect without a restart."""
     forced = os.environ.get("MC2_BOX_RETIRED")
     if forced in ("0", "1"):
@@ -56,7 +56,7 @@ def box_retired(path=None):
     return load_box_config(path).get("retired", "").lower() in ("1", "true", "yes")
 
 
-RETIRED_MESSAGE = ("[box_run] RETIRED: the remote box is gone (A:/Games/mc2-ops/BOX retired=1); nothing was contacted. Proof rows (`box_run.py -- <rows>`) run on the PC 2070 through tools/pc_run.py by themselves; "
+RETIRED_MESSAGE = ("[box_run] RETIRED: the BOX file carries retired=1 (A:/Games/mc2-ops/BOX), so box_run contacted nothing. Proof rows (`box_run.py -- <rows>`) run on the PC 2070 through tools/pc_run.py by themselves; "
                    "this command has no PC form. By hand: contracts via scripts/check-contracts.sh, unit via tools/build_contract_harnesses.py --only, lint via "
                    "tools/lane_merge.py --lint HEAD --base origin/main, captures via scripts/run_smoke.py / ab.py --gpu 2070")
 # precedence: environment, then the BOX file, then these constants (the current box)
@@ -153,6 +153,9 @@ def write_payload_manifest(install, commit):
     deploy.check_hardlink_isolation([(None, deploy.MANIFEST_NAME, "manifest")], str(install))
     deploy.write_manifest(str(install), hashes, commit)
 
+    import deploy_coherence_gate  # HARD STOP before any game row runs on this payload; MC2_ALLOW_INCOHERENT_DEPLOY=1 overrides (logged)
+    deploy_coherence_gate.enforce(install, "box_run payload", "mc2")
+
 # Box-wide build semaphore (owner P0 2026-11-10: 10 lanes ran `ninja -j16` at once on a ~17-CPU quota). A FIFO of ticket files in
 # $BQ named <ns-timestamp>.<lane>.<pid>; the first N live tickets build, the rest wait and print their position every 60 s.
 # BUILDS builds at a time (cores.env BUILDS, default 1; MC2_BOX_BUILDS overrides) on the dedicated BUILD_CPUS of locks/cores.env, -j = how many cores that list holds, capped at the cgroup quota. Dead tickets (pid gone) are pruned by whoever looks.
@@ -175,11 +178,17 @@ GPU_LOCK_LIB = r'''
 # Fairness: flock is not FIFO, so a waiter writes a ticket in locks/queue (name = nanosecond clock, content = kind and candidate GPUs, mtime = last poll)
 # and never takes a GPU that an OLDER live ticket may still take. A lane that releases and re-queues therefore goes behind everyone already waiting,
 # and a waiter cannot be starved by a lane that keeps re-taking. An exclusive ticket blocks younger ones only after it has waited GL_EXCL_PATIENCE_S.
+# MERGE PRIORITY (box-lease-1): the gate GPU (cores.env GATE_GPU, GPU 3) belongs to merge rows (box_run --gate, MC2_BOX_GATE/MC2_BOX_MERGE/MC2_IN_GATE=1).
+# A merge row waits as kind G: it ignores the lane tickets queued before it, every lane row yields to a live G ticket (older or younger) on that GPU,
+# and `--gpu auto` never hands a lane row the gate GPU. A game that is already running is never killed: the merge row starts when it ends.
+# PER-GPU HOST LEASE: scripts/smoke_lib/host_lease.py (run_smoke / run_visual_capture) was ONE host-wide file plus a scan for "foreign engines" (any mc2 not
+# under the Windows lane roots), so one lane's game on any GPU blocked every other lane's launch and ate its 600 s row timeout (rc=124). Every launch now
+# points MC2_HOST_LEASE_PATH at its own GPU's file under locks/hostlease/gpu<N>: games on different GPUs never meet, same-GPU games still serialise.
 GL_LOCKS=${GL_LOCKS:-/workspace/locks}
 GL_CAP=${MC2_BOX_HOLD_CAP_S:-900}
 GL_EXCL_PATIENCE_S=${MC2_BOX_EXCL_PATIENCE_S:-60}
 GL_POLL=${MC2_BOX_LOCK_POLL:-1}
-QTK=""; GL_LABEL=""; GL_CAPPED=""; GL_T0=0; GL_E0=0; EXCL=${EXCL:-}; GL_ROWCAP=${GL_ROWCAP:-}; GL_BLK=" "
+GL_ISGATE=""; QTK=""; GL_LABEL=""; GL_CAPPED=""; GL_T0=0; GL_E0=0; EXCL=${EXCL:-}; GL_ROWCAP=${GL_ROWCAP:-}; GL_BLK=" "
 lk_try() {   # lk_try <fd> <file>: open the file on that fd and take it exclusively without waiting; the fd stays open only on success
   eval "exec $1>>\"$2\""; flock -n "$1" || { eval "exec $1>&-"; return 1; }
 }
@@ -193,17 +202,37 @@ gl_setup() {   # once: which GPUs exist, the slot count, whether this invocation
   KS=${MC2_BOX_GPU_SLOTS:-${GPU_SLOTS:-3}}   # game slots per GPU (cores.env GPU_SLOTS; env MC2_BOX_GPU_SLOTS overrides)
   case $KS in ''|*[!0-9]*|0) KS=1;; esac
   [ "$KS" -gt 5 ] && KS=5   # exclusive launches keep slots on fds 11-15
+  GG=${GATE_GPU:-}   # the gate GPU (cores.env); empty when it does not exist or is the only GPU (then there is nothing to reserve)
+  case " $AVAILABLE " in *" $GG "*) [ "$(echo $AVAILABLE | wc -w)" -gt 1 ] || GG="";; *) GG="";; esac
   GL_SETUP_DONE=1
 }
-gl_blocked() {   # GL_BLK = the GPUs an older live waiter may still take (this lane yields them); also drops dead tickets
-  GL_BLK=" "; local f n now mt kind cands age mine=${QTK##*/}
+gl_nogate() { local o r=""; for o in $1; do [ "$o" = "${GG:--}" ] || r="$r $o"; done; echo $r; }   # the candidates without the gate GPU
+gl_who() {   # who holds the candidate GPUs: lane, row and start time of every owner file, plus the tickets queued ahead of this lane
+  local c f row pid lane sha at n=0 q kind cs
+  for c in $cand; do for f in "$GL_LOCKS"/gpu$c.owner "$GL_LOCKS"/gpu$c.s*.owner; do
+    [ -f "$f" ] || continue; read -r pid lane sha at < "$f"; row=$(cat "${f%.owner}.row" 2>/dev/null)
+    echo "[box_run]   gpu$c holder: lane=${lane:-?} row=${row:-?} started=${at:-?} pid=${pid:-?} (${f##*/})"
+  done; done
+  for q in $(ls "$GL_LOCKS/queue" 2>/dev/null | sort); do
+    [ "$q" = "${QTK##*/}" ] && break
+    read -r kind cs < "$GL_LOCKS/queue/$q" 2>/dev/null || continue; n=$((n+1)); echo "[box_run]   queued ahead: kind=$kind gpus=$cs lane=${q#*-}"
+  done
+}
+gl_blocked() {   # GL_BLK = the GPUs a live waiter that outranks this lane may still take (this lane yields them); also drops dead tickets
+  GL_BLK=" "; local f mt kind cands age now older=1 mine=${QTK##*/}
   now=$(date +%s)
   for f in $(ls "$GL_LOCKS/queue" 2>/dev/null | sort); do
-    [ -n "$mine" ] && [ "$f" = "$mine" ] && break          # names sort by time: everything after my own ticket is younger
+    [ -n "$mine" ] && [ "$f" = "$mine" ] && { older=""; continue; }   # names sort by time: everything after my own ticket is younger
     mt=$(stat -c %Y "$GL_LOCKS/queue/$f" 2>/dev/null) || continue
     [ $((now - mt)) -gt 20 ] && { rm -f "$GL_LOCKS/queue/$f"; continue; }   # a waiter touches its ticket every poll: a quiet one is dead
     read -r kind cands < "$GL_LOCKS/queue/$f" 2>/dev/null || continue
-    if [ "$kind" = X ]; then age=$((now - ${f%%-*} / 1000000000)); [ "$age" -lt "$GL_EXCL_PATIENCE_S" ] && continue; fi
+    if [ "$kind" = G ]; then
+      [ -n "${GL_ISGATE:-}" ] && [ -z "$older" ] && continue   # a merge row yields only to merge rows queued before it
+    else
+      [ -n "${GL_ISGATE:-}" ] && continue                      # a merge row never waits behind a lane row's ticket (it preempts the queue order)
+      [ -z "$older" ] && continue                          # a lane row yields to older lane tickets and to every merge ticket (the G branch above)
+      if [ "$kind" = X ]; then age=$((now - ${f%%-*} / 1000000000)); [ "$age" -lt "$GL_EXCL_PATIENCE_S" ] && continue; fi
+    fi
     GL_BLK="$GL_BLK$cands "
   done
 }
@@ -228,20 +257,26 @@ take_lock() {   # the GPU lock for ONE game launch (no-op when this shell alread
   fi
   LW0=$SECONDS   # the 30 min wait is measured from here
   local o kind=S
-  if [ "$GPU" = auto ]; then cand="$AVAILABLE"
+  GL_ISGATE=""; { [ "${MC2_BOX_GATE:-}" = 1 ] || [ "${MC2_BOX_MERGE:-}" = 1 ] || [ "${MC2_IN_GATE:-}" = 1 ]; } && GL_ISGATE=1
+  if [ "$GPU" = auto ]; then
+    if [ -n "${GL_ISGATE:-}" ] && [ -n "$GG" ]; then cand=$GG                 # merge rows run on the gate GPU
+    else cand=$AVAILABLE; [ -n "${GL_ISGATE:-}" ] || cand=$(gl_nogate "$AVAILABLE")   # lane rows never auto-pick the gate GPU
+    fi
     if [ "$CAP0" = 1 ]; then
       case " $AVAILABLE " in *" 0 "*) cand=0;; *) echo "[box_run] capture GPU 0 does not exist"; exit 77;; esac
     fi
   elif [ "${MC2_GPU_STRICT:-0}" = 1 ]; then cand=$GPU
-  else cand=$GPU; for o in $AVAILABLE; do [ "$o" = "$GPU" ] && continue; [ "$CAP0" = 1 ] && [ "$o" != 0 ] && continue; cand="$cand $o"; done; fi
-  [ -n "$EXCL" ] && kind=X
+  else cand=$GPU; for o in $AVAILABLE; do [ "$o" = "$GPU" ] && continue; [ "$CAP0" = 1 ] && [ "$o" != 0 ] && continue; [ -z "${GL_ISGATE:-}" ] && [ "$o" = "${GG:--}" ] && continue; cand="$cand $o"; done; fi
+  [ -n "$EXCL" ] && kind=X; [ -n "${GL_ISGATE:-}" ] && kind=G
   QTK=""; gl_blocked; try_slot
   if [ -z "$GOT" ]; then
     local g=${cand%% *}; WANTF=$GL_LOCKS/gpu$g.want
-    echo "[box_run] all of ($cand) busy; waiting on GPU $g (up to 30 min)"
+    echo "[box_run] all of ($cand) busy; waiting on GPU $g (up to 30 min)${GL_ISGATE:+ as a MERGE row (priority over lane rows)}"
     mkdir -p "$GL_LOCKS/queue"; QTK=$GL_LOCKS/queue/$(date +%s%N)-$BR-$$; echo "$kind $cand" > "$QTK"
+    gl_who; WHO0=$SECONDS
     while [ -z "$GOT" ]; do   # retry every candidate each second behind the older tickets
       touch "$WANTF" "$LWANT" "$QTK"
+      [ $((SECONDS - WHO0)) -ge "${MC2_BOX_WHO_EVERY:-60}" ] && { echo "[box_run] still waiting ($((SECONDS - LW0)) s of 1800) for GPU ($cand); holders:"; gl_who; WHO0=$SECONDS; }
       gl_blocked; try_slot && break
       [ $((SECONDS - LW0)) -gt 1800 ] && { echo "[box_run] LOCK_TIMEOUT: gave up waiting for a GPU"; printf "gpu-lock\t76\n" >> "$OUT/rows.tsv"; exit 76; }
       timeout "$GL_POLL" tail -f /dev/null
@@ -258,6 +293,8 @@ take_lock() {   # the GPU lock for ONE game launch (no-op when this shell alread
   uuid=$(nvidia-smi --query-gpu=uuid --format=csv,noheader -i "$N")
   [[ $uuid =~ ^GPU-[0-9a-fA-F-]{36}$ ]] || { echo "[box_run] cannot resolve UUID for GPU $N"; exit 77; }
   export DRI_PRIME="pci-$(echo "$bus" | tr ':.' '__')" MESA_VK_DEVICE_SELECT_FORCE_DEFAULT_DEVICE=1
+  export MC2_HOST_LEASE_PATH="${MC2_BOX_LEASE_DIR:-$GL_LOCKS/hostlease}/gpu$N/host_game_lease.json" MC2_HOST_GAME_SLOTS=$((KS > 3 ? 3 : KS))   # this GPU's own host lease (see the header): never shared with another GPU
+  mkdir -p "${MC2_HOST_LEASE_PATH%/*}"
   export MC2_VK_DEVICE="NVIDIA@${uuid#GPU-}" SDL_VIDEODRIVER=x11 SDL_AUDIODRIVER=dummy OMP_NUM_THREADS=1 MC2_LOG=1 TMPDIR=$L/tmp
   mkdir -p $TMPDIR; cv=GPU${N}_CPUS; CPUS=${!cv:-"$((4*N))-$((4*N+3))"}   # cores.env GPU<n>_CPUS, else 4 per GPU
   CORES=(); for r in ${CPUS//,/ }; do for c in $(seq "${r%-*}" "${r#*-}"); do CORES+=("$c"); done; done
@@ -950,16 +987,33 @@ def has_vk_headless(repo):
     return console_child.run_console(subprocess.run, ["git", "-C", str(repo), "merge-base", "--is-ancestor", "eac614635", "HEAD"], capture_output=True).returncode == 0
 
 
+PROBE_ATTEMPTS, PROBE_CONNECT_TIMEOUT, PROBE_TIMEOUT, PROBE_BACKOFF_S = 3, 20, 30, 5
+
+
+def _backoff(seconds):
+    time.sleep(seconds)
+
+
 def probe():
     if box_retired():
         print(RETIRED_MESSAGE, file=sys.stderr)
         return RETIRED_EXIT
-    try:
-        r = run(["ssh", "-o", "ConnectTimeout=10", *SSH[1:], "true"], capture_output=True, timeout=15)
-    except (OSError, subprocess.SubprocessError) as exc:
-        print(f"[box_run] SSH probe failed: {exc}", file=sys.stderr)
-        return 1
-    return r.returncode
+    # The box's load average (17-31 from lane builds) can push one SSH handshake past a short timeout; a single miss used to send the
+    # rows to the PC, which is at its cap. Try PROBE_ATTEMPTS times with backoff and log every miss.
+    rc = 1
+    for attempt in range(1, PROBE_ATTEMPTS + 1):
+        try:
+            r = run(["ssh", "-o", f"ConnectTimeout={PROBE_CONNECT_TIMEOUT}", *SSH[1:], "true"], capture_output=True, timeout=PROBE_TIMEOUT)
+            rc = r.returncode
+            if rc == 0:
+                return 0
+            print(f"[box_run] SSH probe miss {attempt}/{PROBE_ATTEMPTS}: ssh exited {rc}", file=sys.stderr, flush=True)
+        except (OSError, subprocess.SubprocessError) as exc:
+            rc = 1
+            print(f"[box_run] SSH probe miss {attempt}/{PROBE_ATTEMPTS}: {exc}", file=sys.stderr, flush=True)
+        if attempt < PROBE_ATTEMPTS:
+            _backoff(PROBE_BACKOFF_S * attempt)
+    return rc
 
 
 def golden_files(root):
@@ -1190,16 +1244,30 @@ def gpu_ids():
     return ids
 
 
-def pick_gpu():
-    """Least queued+running tasks among GPUs that actually exist (ties: lowest index)."""
+def choose_gpu(ids, load, gate_gpu="", gate=False):
+    """The GPU `--gpu auto` picks: a merge row takes the gate GPU (when it exists); a lane row takes the least queued+running of the others and never the
+    gate GPU (unless it is the only GPU). Ties: lowest index."""
+    ids = list(ids)
+    gg = gate_gpu if gate_gpu in ids and len(ids) > 1 else ""
+    if gate and gg:
+        return gg
+    pool = [g for g in ids if g != gg] or ids
+    return min(pool, key=lambda g: (load.get(g, 99), int(g)))
+
+
+def pick_gpu(gate=False):
+    """Least queued+running tasks among GPUs that actually exist (see choose_gpu for the gate GPU rule)."""
     ids = gpu_ids()
-    out = ssh_out(f"for g in {' '.join(ids)}; do echo $g $({PUEUE} status -g gpu$g --json | jq '[.tasks[]|select(.status|tostring|test(\"Queued|Running\"))]|length'); done")
-    load = {}
+    out = ssh_out(f"for g in {' '.join(ids)}; do echo $g $({PUEUE} status -g gpu$g --json | jq '[.tasks[]|select(.status|tostring|test(\"Queued|Running\"))]|length'); done; "
+                  "echo GATE $(. /workspace/locks/cores.env 2>/dev/null; echo ${GATE_GPU:-})")
+    load, gate_gpu = {}, ""
     for line in out.splitlines():
         p = line.split()
-        if len(p) == 2 and p[1].isdigit():
+        if len(p) == 2 and p[0] == "GATE":
+            gate_gpu = p[1]
+        elif len(p) == 2 and p[1].isdigit():
             load[p[0]] = int(p[1])
-    return min(ids, key=lambda g: (load.get(g, 99), int(g)))
+    return choose_gpu(ids, load, gate_gpu, gate)
 
 
 from smoke_lib.paths import PROOF_ROOT
@@ -1540,9 +1608,9 @@ def main():
         return RETIRED_EXIT
     local = a.local or os.environ.get("MC2_BOX_LOCAL") == "1" or retired
     if retired and not (a.local or os.environ.get("MC2_BOX_LOCAL") == "1"):
-        print("[box_run] the box is retired (A:/Games/mc2-ops/BOX retired=1): running the rows on the PC 2070 via tools/pc_run.py", file=sys.stderr, flush=True)
+        print("[box_run] the BOX file carries retired=1 (A:/Games/mc2-ops/BOX): running the rows on the PC 2070 via tools/pc_run.py", file=sys.stderr, flush=True)
     elif a.rows and not local and not a.dry_run and not box_only and os.environ.get("MC2_BOX_AUTO_LOCAL", "1") != "0" and probe() != 0:
-        print("[box_run] the box does not answer: running the rows locally on the PC (tools/pc_run.py)", file=sys.stderr, flush=True)
+        print("[box_run] LOUD: the box probe failed 3 times, so these rows went to the PC (tools/pc_run.py), not the box; the PC is at its lane cap", file=sys.stderr, flush=True)
         local = True
     if local:
         if box_only or a.queue:
@@ -1644,6 +1712,8 @@ def main():
     runner = "env MC2_GPU_STRICT=1 bash" if a.gpu_strict else "bash"
     if a.gate:   # a gate run holds every slot of its GPU (exclusive), like the perf rows
         runner = f"env MC2_BOX_GATE=1 {runner}"
+    if a.gate or os.environ.get("MC2_IN_GATE") == "1":   # merge priority on the gate GPU (remote gl_blocked kind G); MC2_IN_GATE alone does not make the rows exclusive
+        runner = f"env MC2_BOX_MERGE=1 {runner}"
     if os.environ.get("MC2_BOX_GPU_SLOTS", "").isdigit():   # K override for this run only (the box default is GPU_SLOTS in cores.env)
         runner = f"env MC2_BOX_GPU_SLOTS={os.environ['MC2_BOX_GPU_SLOTS']} {runner}"   # a busy --gpu N falls back to auto unless --gpu-strict
     if a.queue:   # submit to the pueue group and return the task id; --wait/--status give the verdict later
@@ -1654,7 +1724,7 @@ def main():
                     return 2
                 gpu = "0"
             else:
-                gpu = pick_gpu()
+                gpu = pick_gpu(gate=a.gate)
         elif any(x not in NO_GPU_ROWS for x in a.rows) and gpu not in gpu_ids():
             print(f"[box_run] GPU {gpu} does not exist on the box")
             return 2

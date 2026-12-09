@@ -22,7 +22,9 @@
 
 #pragma once
 #include <cstddef>
+#include <cstdio>
 #include <cstring>
+#include <span>
 
 namespace RenderCore {
 
@@ -151,6 +153,34 @@ inline const IblHdriSet& lookupHdriForSkyNumber(int skyNumber) {
         }
     }
     return kIblHdriSets[0]; // "default"
+}
+
+// Resolution tiers of one sky. The registry names the 16K master ("..._16k.exr"); releases ship the cooked 8K/4K BC6H
+// tiers instead ("..._8k.ktx2", "..._4k.ktx2": tools/cook_sky_tiers.py) and keep the masters out. The loader tries the
+// tiers highest first and uses the first one present. Paths without "_16k." (the 4K default) have a single tier.
+constexpr int kHdriTierK[] = { 16, 8, 4 };
+constexpr size_t kHdriTierCount = sizeof(kHdriTierK) / sizeof(kHdriTierK[0]);
+
+// Writes the path of tier `tierK` (16, 8 or 4) for a registry path into out. Returns false when the registry path has no
+// "_16k." tier suffix (single-tier asset: use the path as is) or out is too small.
+inline bool hdriTierPath(const char* exrPath, int tierK, std::span<char> outBuf)
+{
+    char* const out = outBuf.data();
+    const size_t outLen = outBuf.size();
+    if (!exrPath || !out || outLen == 0) return false;
+    const char* tag = std::strstr(exrPath, "_16k.");
+    if (!tag) return false;
+    const size_t head = static_cast<size_t>(tag - exrPath);
+    const char* tail = tag + 4; // ".exr" onwards, keeps the extension
+    char mid[16];
+    const int n = std::snprintf(mid, sizeof(mid), "_%dk", tierK);
+    if (n <= 0 || n >= static_cast<int>(sizeof(mid))) return false;
+    const size_t total = head + static_cast<size_t>(n) + std::strlen(tail) + 1;
+    if (total > outLen) return false;
+    std::memcpy(out, exrPath, head);
+    std::memcpy(out + head, mid, static_cast<size_t>(n));
+    std::memcpy(out + head + n, tail, std::strlen(tail) + 1);
+    return true;
 }
 
 } // namespace RenderCore

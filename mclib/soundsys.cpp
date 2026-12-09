@@ -86,7 +86,7 @@ void preloadSupportSample(unsigned id)
     if (size <= 0 || size > MAX_SOUND_PACKET_BYTES) return;
     std::vector<uint8_t> wave(size);
     if (supportPreloadFile->readPacket(id, wave.data()))
-        SoundSystem::createWaveResource(&supportResources[id], wave);
+        SoundSystem::createWaveResource(&supportResources[id], wave, "support.pak/" + std::to_string(id));
     if (supportResources[id])
         std::fprintf(stderr, "[AUDIO_CUE] resource=%p path=packet:support.pak/%lu caller=preloadSupport\n", static_cast<void*>(supportResources[id]), static_cast<unsigned long>(id));
 }
@@ -298,7 +298,7 @@ long SoundSystem::init (mc2::czstring soundFileName)
 //---------------------------------------------------------------------------
 // Creates the audio resource for a wave held in memory. A wave without a readable header creates nothing and is logged, so a
 // damaged sample is silent instead of read past its buffer.
-bool SoundSystem::createWaveResource (HGOSAUDIO *handle, const std::vector<uint8_t>& wave)
+bool SoundSystem::createWaveResource (HGOSAUDIO *handle, const std::vector<uint8_t>& wave, const std::string& label)
 {
 	const auto view = parseWaveSamples(wave);
 	MC2_WAVEFORMATEX waveFormat{};
@@ -306,7 +306,7 @@ bool SoundSystem::createWaveResource (HGOSAUDIO *handle, const std::vector<uint8
 		std::memcpy(&waveFormat, view->format.data(), std::min(sizeof(waveFormat), view->format.size()));
 	if (waveFormat.nChannels == 0)
 	{
-		MC2_LOG(Audio, Warn, "sound: a sample of {} bytes has no readable wave header; it is not played", wave.size());
+		MC2_LOG(Audio, Warn, "sound: sample {} ({} bytes) has no readable wave header; it is not played", label.empty() ? "?" : label, wave.size());
 		return false;
 	}
 
@@ -360,7 +360,7 @@ void SoundSystem::preloadSoundBite (long soundId)
 			return;
 		}
 		
-		if (!createWaveResource(&thisSoundBite->resourceHandle,thisSoundBite->biteData))
+		if (!createWaveResource(&thisSoundBite->resourceHandle,thisSoundBite->biteData,"sound.pak/" + std::to_string(soundId)))
 			thisSoundBite->resourceHandle = nullptr;
 		if (thisSoundBite->resourceHandle)
 			std::fprintf(stderr, "[AUDIO_CUE] resource=%p path=packet:sfx/%ld caller=SoundSystem::preloadSoundBite\n", static_cast<void*>(thisSoundBite->resourceHandle), soundId);
@@ -736,7 +736,7 @@ long SoundSystem::playBettySample (unsigned long bettySampleId)
 			return(-1);
 		}
 		
-		if (!createWaveResource(&bettyHandle,bettySoundBite))
+		if (!createWaveResource(&bettyHandle,bettySoundBite,"betty.pak/" + std::to_string(bettySampleId)))
 		{
 			bettySoundBite.clear();
 			return(-1);
@@ -810,7 +810,7 @@ long SoundSystem::playSupportSample (unsigned long supportSampleId, mc2::czstrin
 			}
 		}
 		
-		if (!createWaveResource(&supportHandle,supportSoundBite))
+		if (!createWaveResource(&supportHandle,supportSoundBite,"support.pak/" + std::to_string(supportSampleId)))
 		{
 			supportSoundBite.clear();
 			return -1;

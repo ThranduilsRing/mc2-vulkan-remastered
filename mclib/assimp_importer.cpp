@@ -2362,6 +2362,8 @@ long ImportGeometryFromFile(mc2::czstring path, TG_TypeMultiShape* out, bool aut
 		aiProcess_ValidateDataStructure |
 		aiProcess_SortByPType);
 	const auto readMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - importT0).count();
+	mc2::content::addLap("assimp", static_cast<uint64_t>(readMs * 1e6));
+	const auto convertT0 = std::chrono::steady_clock::now();
 
 	if (!scene) {
 		PAUSE(("[importer] %s: Assimp ReadFile failed: %s",
@@ -2624,6 +2626,7 @@ long ImportGeometryFromFile(mc2::czstring path, TG_TypeMultiShape* out, bool aut
 		                bake.partsSingleBone, bake.partsOffsetBaked, bake.droppedParts);
 	}
 
+	mc2::content::addLap("convert", static_cast<uint64_t>(std::chrono::duration<double, std::nano>(std::chrono::steady_clock::now() - convertT0).count()));
 	if (out->BuildContentIR(std::move(asset), path, &groundDyApplied) != NO_ERR) return -1;
 	if (autoGround && !bake.simVertices.empty()) {
 		float minY = 1e30f;

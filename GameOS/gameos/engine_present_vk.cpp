@@ -150,13 +150,16 @@ void noteWsiResult(VkResult r, std::string_view where) {
 
 std::string spv_dir() { return vk_island_util::spvDir(); }
 
+// The last shader file loadSpv could not use: prewarmPipelines folds it into its failure reason so the load-time fatal names the file.
+std::string g_lastBadSpv;
+
 mc2vk::OwnedShaderModule loadSpv(VkDevice device, const std::string& path) {
     std::FILE* f = std::fopen(path.c_str(), "rb");
-    if (!f) { plog("cannot open spv '%s'.", path.c_str()); return {}; }
+    if (!f) { g_lastBadSpv = path; plog("cannot open spv '%s'.", path.c_str()); return {}; }
     std::fseek(f, 0, SEEK_END);
     long len = std::ftell(f);
     std::fseek(f, 0, SEEK_SET);
-    if (len <= 0 || (len % 4) != 0) { std::fclose(f); return {}; }
+    if (len <= 0 || (len % 4) != 0) { g_lastBadSpv = path; std::fclose(f); return {}; }
     std::vector<uint32_t> code(static_cast<size_t>(len) / 4);
     size_t got = std::fread(code.data(), 1, static_cast<size_t>(len), f);
     std::fclose(f);
@@ -1398,6 +1401,8 @@ EnginePresentVk::Impl::HudTextureMirror* ensureHudTextureMirror(EnginePresentVk:
     }
     }
     if (!m.set) {
+        // Callers run ensureHudTexObjects first; a null pool or layout here reaches the driver as a null dereference, not a VkResult.
+        if (!s.hudTexPool || !s.hudTexDsl) return nullptr;
         VkDescriptorSetAllocateInfo ai{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO};
         ai.descriptorPool = s.hudTexPool.get();
         ai.descriptorSetCount = 1;
@@ -2317,7 +2322,13 @@ bool EnginePresentVk::prepareHudTexture(const VkHudDraw& draw) {
         draw.textureRgba->size() != static_cast<size_t>(draw.textureWidth) * draw.textureHeight * 4u)
         return false;
     ZoneScopedN("HUD.LoadPrepare");
+    // prewarmPipelines stops at its first failed step (e.g. a missing composite shader) before the HUD texture objects, and the mission
+    // prepare runs regardless: create the pool and layout here, as the draw path does, instead of allocating from a pool that was never made.
+    if (!ensureHudTexObjects(*impl_)) return false;
     auto* mirror = ensureHudTextureMirror(*impl_, draw, nullptr);
+    if (mc2_diag::tagRequested("HUD_LOAD_PREPARE"))
+        std::fprintf(stderr, "[HUD_LOAD_PREPARE] mirror_sets=%zd pool_max_sets=512 handle=%u\n", std::count_if(impl_->hudTextureMirrors.begin(),
+            impl_->hudTextureMirrors.end(), [](const auto& entry) { const auto& [identity, m] = entry; return m.set != VK_NULL_HANDLE; }), draw.textureHandle);
     if (!mirror) return false;
     mirror->preparedSource = draw.textureRgba;
     mirror->pinned = true;
@@ -2346,6 +2357,7 @@ bool EnginePresentVk::prewarmPipelines() {
     Impl& s=*impl_;
     // A failure names its step: callers fold health_.fallback_reason into the failure log, which read "resize: " with no cause.
     const char* failedStep = nullptr;
+    g_lastBadSpv.clear();
     if (!ensureCompositeObjects(s)) failedStep = "composite objects";
     else if (!ensureHdrEncode(s)) failedStep = "hdr encode";
     else if (!ensureHudColorObjects(s)) failedStep = "hud color objects";
@@ -2356,6 +2368,7 @@ bool EnginePresentVk::prewarmPipelines() {
         failedStep = "spatial AA";
     if (failedStep) {
         health_.fallback_reason = std::string("prewarm: ") + failedStep;
+        if (!g_lastBadSpv.empty()) health_.fallback_reason += " (missing or unreadable shader file: " + g_lastBadSpv + ")";
         plog("prewarmPipelines failed at %s", failedStep);
         return false;
     }
@@ -3355,4 +3368,11 @@ EnginePresentVk& getOrCreateEnginePresentVk() {
 }
 
 }  // namespace mc2vk
+
+// Load-time prewarm: the ImGui Vulkan backend builds its font texture (a queue-idle wait plus a direct submit) on the first prepare. Left to
+// the first gameplay frame it cost ~24 ms of the first main-loop frame; the loading screen only drives it when it draws ImGui text.
+extern "C" int mc2_vk_imgui_prewarm(int, int) {
+    if (!ImGui::GetCurrentContext()) return 0;
+    return mc2vk::getOrCreateEnginePresentVk().prepareImguiVulkanFrame() ? 1 : 0;
+}
 

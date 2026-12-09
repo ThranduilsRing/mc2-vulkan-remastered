@@ -1,6 +1,7 @@
 {
   "_about": "Hand-maintained. check-background-launch.py RULE 14/15 fail on a launcher, injector or blanket kill that is not listed here, and on a listed entry that no longer does it. --write never edits this file.",
   "nofocus_callers": {
+    "scripts/gulag_save_repro.py": "Gulag save repro: launches the engine only through nofocus.spawn, off-screen, with the screen_shot env; own-PID kill on timeout.",
     "scripts/run_frame_sequence.py": "Box/PC frame-sequence capture: launches the engine only through the run_visual_capture env pin and nofocus.spawn, off-screen, in the harness child registry.",
     "scripts/tests/test_vk_device_fault.py": "Runs only a compiled synthetic device-fault fixture through nofocus.run; no engine or GPU is launched.",
     "scripts/run_mp_loopback_proof.py": "Explicitly authorized co-op proof: two nofocus off-screen peers at BelowNormal, one shared XTX lease for rendered peers, private user directories and only own-PID timeout cleanup.",
@@ -39,6 +40,8 @@
     "tools/tracy_capture_compare.py": "engine launcher through nofocus.spawn/run (vetted by exe_guard); launch-site audit 2026-10-10"
   },
   "direct_spawn": {
+    "scripts/tests/test_box_lease_per_gpu.py": "Runs generated bash lease scripts and a python helper under tmp_path with console_child kwargs and captured stdio; no engine, game or editor is launched.",
+    "tools/precook_pack.py": "Runs the headless mc2_mod_load cooker to completion with console_child kwargs; it opens no window, never the game or the editor.",
     "tools/lane_check.py": "Runs the lane gates (lane_merge --lint, check-contracts, pytest, box_run) to completion with hidden console_child kwargs; never the game or the editor.",
     "scripts/release_update.py": "Runs only git archive of the release commit to completion with console_child; never the game or the editor.",
     "tools/toy_scene/measure.py": "Runs the standalone toy scene with --headless (no window) or the game through scripts/run_smoke.py off-screen, each to completion with console_child; a game run first requires whose_mc2.py == 0.",
@@ -152,7 +155,8 @@
     "tools/comment_guard.py": "program is a variable (git, ninja, glslang, ktx, blender, cook tools, python); launch-site audit 2026-10-10: console tool, not the game",
     "tools/content_pipeline/texcook.py": "program is a variable (DirectXTex texconv path); console tool, not the game",
     "tools/cook/veg_card_cook.py": "Offline card cooker invokes only the supplied local KTX CLI (create/transcode), never the game; captured console output uses console_child.child_kwargs.",
-    "tools/cook_bc6h_hdri.py": "program is a variable (git, ninja, glslang, ktx, blender, cook tools, python); launch-site audit 2026-10-10: console tool, not the game",
+    "tools/cook_sky_tiers.py": "program is a variable (the DirectXTex texconv path via cook_bc6h_hdri); console tool, not the game",
+    "tools/cook_bc6h_hdri.py":"program is a variable (git, ninja, glslang, ktx, blender, cook tools, python); launch-site audit 2026-10-10: console tool, not the game",
     "tools/cxx17_ratchet/cxx17_ratchet.py": "program is a variable (git, ninja, glslang, ktx, blender, cook tools, python); launch-site audit 2026-10-10: console tool, not the game",
     "tools/cxx17_ratchet/test_cxx17_ratchet.py": "program is a variable (git, ninja, glslang, ktx, blender, cook tools, python); launch-site audit 2026-10-10: console tool, not the game",
     "tools/dup_check.py": "program is a variable (git, ninja, glslang, ktx, blender, cook tools, python); launch-site audit 2026-10-10: console tool, not the game",

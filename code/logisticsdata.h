@@ -12,6 +12,8 @@ LogisticsData.h			: Interface for the LogisticsData component.  This thing holds
 #include "mc2_czstring.h"
 #include <expected>
 #include <optional>
+#include <utility>
+#include "inventory_restore.h"
 #include <functional>
 #include"stuff/stuff.hpp"
 #include <string>
@@ -181,6 +183,8 @@ public:
 	};
 	// The notes of the last load()/loadVariant, handed out once (the mech lab shows them on entry).
 	std::vector<LayoutNote>	takeLayoutNotes() { return std::move( layoutNotes ); }
+	// The one-line notice of a load that restored mechs with changes (stock loadout, or a mech that could not come back), handed out once.
+	std::string				takeLoadNotice() { return std::exchange( loadNotice, std::string() ); }
 
 	void				setMissionCompleted();
 	long				updateAvailability();
@@ -367,6 +371,8 @@ private:
 	std::expected<void, long> readSavedVariants(FitIniFile& file, VARIANT_LIST& destination, std::vector<LayoutNote>& notes);
 	std::expected<void, long> readSavedVariant(FitIniFile& file, VARIANT_LIST& destination, std::vector<LayoutNote>& notes);
 	std::vector<LayoutNote>	layoutNotes;
+	mc2::inventory_restore::Report restoreReport;   // what the last load() could not return as saved
+	std::string				loadNotice;             // the player-visible line for it, handed out once
 
 
 	

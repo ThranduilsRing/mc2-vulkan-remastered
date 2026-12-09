@@ -28,6 +28,13 @@ bool mc2vkSharedLightFeedEnabled()
     return s_state == 1;
 }
 
+void mc2vkSharedLightFeedPrewarm(const mc2::vkLights::Feed& feed)
+{
+    if (!mc2vkSharedLightFeedEnabled()) return;
+    mc2vk::VulkanContext& ctx = mc2vk::getOrCreateEngineVulkanContext();
+    if (ctx.valid()) ctx.lightFeed().prewarm(ctx, feed);
+}
+
 mc2vk::FrameAlloc mc2vkSharedLightFeedAcquire(const mc2::vkLights::Feed& feed)
 {
     if (!mc2vkSharedLightFeedEnabled()) return {};
@@ -37,6 +44,44 @@ mc2vk::FrameAlloc mc2vkSharedLightFeedAcquire(const mc2::vkLights::Feed& feed)
 }
 
 namespace mc2vk {
+
+bool SharedLightFeed::ensureSlot(VulkanContext& ctx, Slot& slot, uint64_t cpuBytes)
+{
+    if (slot.capacity >= cpuBytes) return true;
+    {
+            VkPhysicalDeviceProperties properties{};
+            vkGetPhysicalDeviceProperties(ctx.physicalDevice(), &properties);
+            const VkDeviceSize limit = properties.limits.maxStorageBufferRange;
+            if (cpuBytes > limit) { ++fallbacks_; return false; }
+            const VkDeviceSize capacity = (std::min)(std::bit_ceil(cpuBytes), limit);
+            OwnedBuffer fresh;
+            VkBufferCreateInfo bci{VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO};
+            bci.size = capacity;
+            bci.usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT;
+            VmaAllocationCreateInfo aci{};
+            aci.usage = VMA_MEMORY_USAGE_AUTO;
+            aci.flags = VMA_ALLOCATION_CREATE_HOST_ACCESS_SEQUENTIAL_WRITE_BIT | VMA_ALLOCATION_CREATE_MAPPED_BIT;
+            aci.requiredFlags = VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;
+            aci.preferredFlags = VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT;
+            if (!fresh.create(ctx.allocator(), ctx.device(), bci, aci, "lightfeed")) { ++fallbacks_; return false; }
+            VmaAllocationInfo info{};
+            vmaGetAllocationInfo(ctx.allocator(), fresh.allocation(), &info);
+            if (!info.pMappedData) { ++fallbacks_; return false; }
+            if (slot.buffer) ctx.retire(std::move(slot.buffer), slot.capacity);
+            slot.buffer = std::move(fresh);
+            slot.mapped = info.pMappedData;
+            slot.capacity = capacity;
+            slot.sync.invalidate();
+            std::memset(slot.mapped, 0, static_cast<size_t>(capacity));   // first-touch the pages at load, not on the first prop frame
+    }
+    return true;
+}
+
+void SharedLightFeed::prewarm(VulkanContext& ctx, const mc2::vkLights::Feed& feed)
+{
+    if (feed.data == nullptr || feed.bytes < 3600ull) return;
+    for (auto& slot : slots_) (void)ensureSlot(ctx, slot, feed.bytes);
+}
 
 FrameAlloc SharedLightFeed::acquire(VulkanContext& ctx, const mc2::vkLights::Feed& feed)
 {
@@ -66,31 +111,7 @@ FrameAlloc SharedLightFeed::acquire(VulkanContext& ctx, const mc2::vkLights::Fee
         // beginFrame retired this frame slot. Its persistent rows are never
         // changed again after the first acquire; same-frame edits fall back.
         auto& slot = slots_[ctx.frameContext().slot];
-        if (slot.capacity < cpuBytes) {
-            VkPhysicalDeviceProperties properties{};
-            vkGetPhysicalDeviceProperties(ctx.physicalDevice(), &properties);
-            const VkDeviceSize limit = properties.limits.maxStorageBufferRange;
-            if (cpuBytes > limit) { ++fallbacks_; return {}; }
-            const VkDeviceSize capacity = (std::min)(std::bit_ceil(cpuBytes), limit);
-            OwnedBuffer fresh;
-            VkBufferCreateInfo bci{VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO};
-            bci.size = capacity;
-            bci.usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT;
-            VmaAllocationCreateInfo aci{};
-            aci.usage = VMA_MEMORY_USAGE_AUTO;
-            aci.flags = VMA_ALLOCATION_CREATE_HOST_ACCESS_SEQUENTIAL_WRITE_BIT | VMA_ALLOCATION_CREATE_MAPPED_BIT;
-            aci.requiredFlags = VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;
-            aci.preferredFlags = VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT;
-            if (!fresh.create(ctx.allocator(), ctx.device(), bci, aci, "lightfeed")) { ++fallbacks_; return {}; }
-            VmaAllocationInfo info{};
-            vmaGetAllocationInfo(ctx.allocator(), fresh.allocation(), &info);
-            if (!info.pMappedData) { ++fallbacks_; return {}; }
-            if (slot.buffer) ctx.retire(std::move(slot.buffer), slot.capacity);
-            slot.buffer = std::move(fresh);
-            slot.mapped = info.pMappedData;
-            slot.capacity = capacity;
-            slot.sync.invalidate();
-        }
+        if (!ensureSlot(ctx, slot, cpuBytes)) return {};
         // LIGHTING-CPU-CUT: revision fast exit, else the journaled rows since this slot's
         // last sync, else the full generation scan (light_feed_sync.h).
         const auto* src = static_cast<const uint8_t*>(cpuData);

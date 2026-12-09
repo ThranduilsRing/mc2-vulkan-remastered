@@ -114,6 +114,9 @@ public:
 
 		static Command		commands[MAX_COMMAND];
 		static long			OldKeys[MAX_COMMAND];
+		static bool			wasdMoved[MAX_COMMAND];	// commands the WASD layout moved off their stock key (code/wasd_layout.h)
+		static void			syncWasdLayout();		// applies the WasdLayout option to commands[]
+		int					wasdPan();				// W/A/S/D pan; true if a pan key acted
 
 		long terrainLineChanged;
 

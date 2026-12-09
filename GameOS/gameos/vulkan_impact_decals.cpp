@@ -16,6 +16,7 @@
 // Decals" in Wolfire's and Bungie's talks), on MC2's own depth reconstruction (the screen-shadow passes).
 
 #include "vulkan_impact_decals.h"
+#include "hitch_stats.h"
 #include "vk_render_infra.h"
 
 #include "../../RenderCore/ImpactDecals.h"
@@ -333,6 +334,7 @@ extern "C" int mc2_vk_impact_decals_prewarm(int w, int h) {
 }
 
 extern "C" int mc2_vk_impact_decals_run(int w, int h) {
+    mc2_hitch2::Scope hitchIsland("island.impactDecals");
     const uint32_t count = static_cast<uint32_t>(g_frame.size());
     g_health.lastCount = count; g_health.lastHot = g_frameHot;
     if (count == 0) { ++g_health.framesEmpty; return 0; }

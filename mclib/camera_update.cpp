@@ -1,4 +1,5 @@
 #include "footprints.h"
+#include "sim_overlap.h"
 // Camera: the camera goal updates, Camera::update and render.
 // Declared in the class headers; shared names in camera_internal.h.
 #include <cmath>  // before any other include: which sqrt/pow overload a call binds must not depend on include order
@@ -180,6 +181,7 @@ glm::vec3 Camera::sunDirectionFor (float lightPitch, float lightYaw)
 
 long Camera::update (void)
 {
+	mc2::overlap::assertMainThread("Camera::update");   // the frame part of the update; the render reads the eye while a tick runs
 	// Measure the actual cadence of the scripted fly-in, independent of the
 	// fixed sim clock and the clamped presentation delta. Bound storage and
 	// emit each 120-frame window plus the final partial window.
@@ -613,6 +615,7 @@ bool lastZoom = FALSE;
 //---------------------------------------------------------------------------
 void Camera::render (void)
 {
+	// No live-sim read: the eye is Main-written (Camera::update asserts it) and the footprints come from the frame's draw snapshot.
 	//------------------------------------------------------
 	// At present, these actually draw.  Later they will 
 	// add elements to the draw list and sort and draw.

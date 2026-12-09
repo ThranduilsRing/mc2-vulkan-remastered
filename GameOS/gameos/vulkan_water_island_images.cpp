@@ -16,8 +16,7 @@
 
 namespace vk_water_detail {
 
-bool prepare_shore_fft(WaterIsland* s, uint32_t par, VkBuffer ring) {
-    ZoneScopedN("VKIsl.Water.prepare_shore_fft"); MC2_HITCH_CAUSE("VKIsl.Water.prepare_shore_fft");
+bool ensure_shore_fft(WaterIsland* s) {
     if (!s->fftCompute) {
         if (!s->fftCompute.create(s->device, spv_dir()+"water_fft.comp.spv",
                 {{0,VK_DESCRIPTOR_TYPE_STORAGE_BUFFER},{1,VK_DESCRIPTOR_TYPE_STORAGE_BUFFER},
@@ -39,6 +38,12 @@ bool prepare_shore_fft(WaterIsland* s, uint32_t par, VkBuffer ring) {
         }
         write_descriptors(s);
     }
+    return true;
+}
+
+bool prepare_shore_fft(WaterIsland* s, uint32_t par, VkBuffer ring) {
+    ZoneScopedN("VKIsl.Water.prepare_shore_fft"); MC2_HITCH_CAUSE("VKIsl.Water.prepare_shore_fft");
+    if (!ensure_shore_fft(s)) return false;
     for (uint32_t axis=0;axis<2;++axis)
         s->fftSets.write(s->device,2*par+axis,2,VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC,ring,32);
     return true;

@@ -14,6 +14,7 @@
 #ifndef MCLIB_H
 #include"mclib.h"
 #endif
+namespace mc2::render_view { struct WeatherDraw; }   // render_view.h pulls the render clock and arena: sim files must not see it through this header
 
 //----------------------------------------------------------------------------------
 // Macro Definitions
@@ -136,7 +137,10 @@ class Weather
 		
 		void update (void);
 		
-		void render (void);
+		void render (void);   // draws the frame's WeatherDraw only (render_view.h); never this object's own state
+
+		// Main thread at the render extract, sim quiescent: copies what render() draws.
+		void extractRenderDraw (mc2::render_view::WeatherDraw& out) const;
 
 		void save (FitIniFile *file);
 		void load (FitIniFile *file);

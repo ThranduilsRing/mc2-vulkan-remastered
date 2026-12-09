@@ -289,7 +289,7 @@ long i;
 bool GameSoundSystem::playClip (const RadioClip& clip)
 {
 	gosAudio_DestroyResource(&radioHandle);
-	if (!createWaveResource(&radioHandle,clip.bytes))
+	if (!createWaveResource(&radioHandle,clip.bytes,"radio clip"))
 		return false;
 	
 	if (isChannelPlaying(BETTY_CHANNEL))

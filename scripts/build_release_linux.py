@@ -54,7 +54,8 @@ def lf_bytes(data: bytes) -> bytes:
 
 def expected_shaders(zip_dir: Path) -> list[str]:
     """The .spv names the build produced, from the manifest release zips carry; a missing manifest fails closed."""
-    for archive in sorted(zip_dir.glob("*.zip")):
+    # The newest zip wins (the update zip installs last and replaces the base zips' older manifest).
+    for archive in sorted(zip_dir.glob("*.zip"), reverse=True):
         with zipfile.ZipFile(archive) as package:
             if SPV_MANIFEST in package.namelist():
                 return sorted(zip_install.parse_spv_manifest(package.read(SPV_MANIFEST).decode("utf-8")))
@@ -99,7 +100,8 @@ def data_zips(zip_dir: Path) -> list[Path]:
 def engine_skip(name: str) -> bool:
     # shaders ship from the Linux install so they stay with their executable
     return (name.lower().endswith(WINDOWS_ONLY_SUFFIXES) or name in WINDOWS_ONLY_NAMES
-            or name.startswith("shaders/"))
+            or name.startswith("shaders/")
+            or name.rsplit("/", 1)[-1] == ".gitattributes")   # repo metadata the 0.1.2 base zip carried by mistake
 
 
 def stage_linux_files(stage: Path, install: Path, editor: Path | None, shaders: list[str]) -> None:
@@ -144,12 +146,16 @@ def write_install_notes(stage: Path, zip_dir: Path, bundled: bool) -> None:
     def unzip(name: str) -> str:
         return f"   unzip -o {name} 'data/*' 'paks/*' 'mods/*' 'art/*'"
 
-    base = [name for name in order if "campaigns" not in name]
+    updates = [name for name in order if "update" in name]   # installs last, over the base and campaign zips (as on Windows)
+    base = [name for name in order if "campaigns" not in name and name not in updates]
     optional = [name for name in order if "campaigns" in name]
     data = "\n".join(map(unzip, base)) if order else "   (no data archives were found next to this build)"
     if optional:   # the community campaigns are optional downloads, as in the Windows release
         data += ("\n\n   Optional: the community campaigns. Download and extract them too if you want them:\n"
                  + "\n".join(map(unzip, optional)))
+    if updates:
+        data += ("\n\n   Last, over everything above, the update (it replaces files from the zips above):\n"
+                 + "\n".join(map(unzip, updates)))
     data += "\n\n   Check each download first:  sha256sum -c SHA256SUMS.txt --ignore-missing"
     template = (REPO / "INSTALL-LINUX.txt").read_bytes().decode("utf-8")
     where = ("This tarball already contains the game data; skip step 2." if bundled else

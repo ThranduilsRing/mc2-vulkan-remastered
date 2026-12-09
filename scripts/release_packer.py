@@ -34,7 +34,9 @@ FIRST_PART_RESERVE = 1 << 20   # the generated player guides are appended to par
 BASE_STEM = "mc2-base"
 # Planning room kept free in the last base part for everything the engine build still changes (exes, DLLs, shaders,
 # guides, notices, tools): their size may move between cuts without moving a single stable entry into another part.
-VOLATILE_RESERVE = 256 * 1024**2
+# The pre-cooked base pack (precooked.mc2pc: the stock shapes, ~6 MB; the stripped model_overrides trees are not in it) rides with the engine.
+PRECOOK_RESERVE = 64 * 1024**2
+VOLATILE_RESERVE = 256 * 1024**2 + PRECOOK_RESERVE
 STABLE_ROOTS = ("data/", "paks/")   # content frozen with the recooked inputs; everything else is engine or guide
 VOLATILE_ENV = "MC2_RELEASE_VOLATILE"   # comma separated globs of late data files that still change
 # Loose data files that land after the inputs froze: always volatile, staged by the incremental cut and checked by the

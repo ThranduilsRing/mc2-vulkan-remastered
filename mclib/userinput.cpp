@@ -244,13 +244,13 @@ bool UserInput::getKeyDown (gosEnum_KeyIndex index)
 void UserInput::mouseOn (void)				//Draw Mouse Cursor
 {
 	drawMouse = true;
-	syncNativeCursor();
+	nativeCursorDirty = true;
 }
 
 void UserInput::mouseOff (void)				//Don't Draw Mouse Cursor
 {
 	drawMouse = false;
-	syncNativeCursor();
+	syncNativeCursor();		// hiding is never a transient: apply now, loads run without frames
 }
 
 void UserInput::setMouseCursor (long state)
@@ -266,12 +266,22 @@ void UserInput::setMouseCursor (long state)
     */
 
 	mouseState = state;
-	syncNativeCursor();
+	nativeCursorDirty = true;
 }
 
 void UserInput::syncNativeCursor()
 {
-	graphics::set_native_cursor(cursors ? cursors->nativeCursors.get(mouseState, mouseFrame) : nullptr, drawMouse);
+	nativeCursorDirty = false;
+	SDL_Cursor* const native = cursors ? cursors->nativeCursors.get(mouseState, mouseFrame) : nullptr;
+	if (mc2_diag::tagRequested("CURSOR")) {
+		static SDL_Cursor* s_last = nullptr;
+		static bool s_lastVis = false;
+		if (native != s_last || drawMouse != s_lastVis) {
+			s_last = native; s_lastVis = drawMouse;
+			MC2_LOG(Ui, Info, "[CURSOR_SHAPE] t={:d} state={:d} frame={:d} visible={:d}", mc2::fmt::as_i32(static_cast<long>(SDL_GetTicks() & 0x7fffffff)), mc2::fmt::as_i32(mouseState), mc2::fmt::as_i32(mouseFrame), mc2::fmt::as_i32(drawMouse ? 1 : 0));
+		}
+	}
+	graphics::set_native_cursor(native, drawMouse);
 }
 
 //---------------------------------------------------------------------------

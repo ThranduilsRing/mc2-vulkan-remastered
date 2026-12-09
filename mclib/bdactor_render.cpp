@@ -1,6 +1,7 @@
 // BldgAppearance / TreeAppearance: BldgAppearance and TreeAppearance render and renderShadows.
 // Declared in the class headers; shared names in bdactor_internal.h.
 #include "bdactor_internal.h"
+#include "sim_overlap.h"
 #include <array>
 #include "../RenderCore/axis_convert.h"
 #include "mc2fmt.h"
@@ -44,6 +45,7 @@ uint32_t captureForcedBuildingHighlight()
 
 long BldgAppearance::render (long depthFixup)
 {
+	mc2::overlap::assertSimQuiescent("draw:BldgAppearance::render");   // [SIM-OFFPATH-2 audit] live read inside draw_screen
 	if (!eye) return 0;
 	if (appearType && !S_stricmp(appearType->name, "karnov") && mc2_diag::tagRequested("SUPPORT_CRAFT")) {
 		static unsigned frames = 0;
@@ -538,6 +540,7 @@ int g_pilotHiddenTreeCount = 0;
 
 long TreeAppearance::render (long depthFixup)
 {
+	mc2::overlap::assertSimQuiescent("draw:TreeAppearance::render");   // [SIM-OFFPATH-2 audit] live read inside draw_screen
 	if (!eye) return 0;
 	if (inView && IsStaticNow() && treeShape) {
 		if (static_light_row::needsResubmit(staticReg[activeLOD].lightDataIndex, mc2LightSlotBakedHighWater(),

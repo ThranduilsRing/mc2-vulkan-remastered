@@ -248,6 +248,7 @@ private:
     bool liveStale_ = true;
     uint32_t liveRebuilds_ = 0;
     double cpuStage_[3] = {0, 0, 0};   // cold bake CPU ms: resolve, content key, tile planning
+    bool startHold_ = false, startHeldOnce_ = false;   // the load bake kept its transients so the caster events of the first frames do not allocate them mid-frame
     bool incActive_ = false, heightsMoved_ = false, eventsSinceDrain_ = false, objectDirty_ = false;
     uint64_t objectMapRecords_ = 0, dirtyBatches_ = 0, localTileRebakes_ = 0, statsEpoch_ = 0;
     uint64_t lastIncEpoch_ = 0, incRecordedEpoch_ = ~0ull, heightsGen_ = 1, incHeightsGen_[mc2vk::kMaxFramesInFlight] = {0, 0};
@@ -293,6 +294,7 @@ private:
     OwnedBuffer terrainVbo_, terrainIbo_;
     uint32_t terrainIndexCount_ = 0;
     uint64_t objectHeightVersion_ = ~0ull;
+    mc2shadow::LightBasis terrainRowsBasis_{};   // the light basis terrainRows_ were boxed in; the mesh itself is world-space and survives a window change
     OwnedBuffer objectInstances_, objectUbo_;
 
     // Transients (one bake).
