@@ -842,6 +842,7 @@ extern "C" int mc2_vk_water_island_run(
     int w, int h, const void* recipes, unsigned int recipeCount,
     const void* vsParams, const void* fsParams, uint64_t hdriGeneration,
     const void* nativeInputs) {
+    mc2_hitch2::Scope hitchIsland("island.water");
     return run_water(w, h, recipes, recipeCount, vsParams, fsParams, hdriGeneration, nativeInputs, nullptr);
 }
 

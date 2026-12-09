@@ -294,6 +294,7 @@ private:
     OwnedBuffer terrainVbo_, terrainIbo_;
     uint32_t terrainIndexCount_ = 0;
     uint64_t objectHeightVersion_ = ~0ull;
+    mc2shadow::LightBasis terrainRowsBasis_{};   // the light basis terrainRows_ were boxed in; the mesh itself is world-space and survives a window change
     OwnedBuffer objectInstances_, objectUbo_;
 
     // Transients (one bake).
