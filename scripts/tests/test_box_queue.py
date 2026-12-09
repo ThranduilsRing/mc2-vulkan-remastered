@@ -591,8 +591,8 @@ def test_gpu_lock_is_a_counting_semaphore_of_slot_files():
 def _slot_harness(tmp_path, k, name, excl=""):
     """the real try_slot() from REMOTE against a temp lock dir (one GPU, which is also the gate GPU): prints 'gpu slot' of the slot it got, or 'none'"""
     r = box_run.REMOTE
-    fn = r[r.index("try_slot() {"):r.index("try_slot\nif [ -z")]
-    script = (f'cand=0; KS={k}; GOT=""; EXCL={excl}; GATE_GPU=0; {fn}\n'.replace("/workspace/locks", tmp_path.as_posix())
+    fn = r[r.index("lk_try() {"):r.index("take_lock() {")]   # lk_try .. try_slot; GL_LOCKS is pinned to the temp dir, never the live /workspace/locks
+    script = (f'GL_LOCKS={tmp_path.as_posix()}; GL_BLK=" "; cand=0; KS={k}; GOT=""; EXCL={excl}; GATE_GPU=0; {fn}\n'
               + 'if try_slot; then echo "$GOT $SLOT"; else echo none; fi; [ -n "$HOLD" ] && read -t 5 _x <&0\n')
     return script
 

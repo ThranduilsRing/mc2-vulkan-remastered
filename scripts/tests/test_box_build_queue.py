@@ -111,6 +111,7 @@ def test_health_reports_holders_waiters_and_orphans(tmp_path, monkeypatch):
     monkeypatch.setattr(bhr, "CGROUP", str(cg))
     monkeypatch.setenv("MC2_BOX_BUILDQ", str(q))
     monkeypatch.delenv("MC2_BOX_BUILDS", raising=False)
+    monkeypatch.setattr(sup, "LOCKS", str(tmp_path / "locks"))   # no cores.env here: the live box's BUILDS=2 must not leak in
     warns = []
     bq = bhr.build_queue(__import__("time").time(), warns)
     assert bq["slots"] == 1
