@@ -165,6 +165,33 @@ static void warm_patch_meshes(TerrainIsland* s, const Mc2TerrainTier1Feed& feed)
     }
 }
 
+// The driver allocates a command buffer's backing memory at its first vkBeginCommandBuffer: 5-7 ms for each of the scene-clear buffers, which the first three
+// frames (one per slot) paid on the render thread. An empty begin/end here makes it a load cost; the real record resets the pool first.
+static bool record_scene_clear(mc2vk::VulkanContext& cctx, VkCommandBuffer cb, int w, int h, const VkImageResource* colorRes,
+                               const VkImageResource* normalRes, const VkImageResource* depthRes);
+// The scene clear's first use of each slot also costs ~3 ms of driver work on the shared images; submitting one real clear per slot pays it here.
+static void warm_command_buffers(TerrainIsland* s, int w, int h) {
+    for (uint32_t i = 0; i < 2 * mc2vk::kMaxFramesInFlight; ++i) {
+        if (!s->cbuf[i] || !s->slotPool[i]) continue;
+        vkResetCommandPool(s->device, s->slotPool[i].get(), 0);
+        VkCommandBufferBeginInfo bi{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
+        bi.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
+        if (vkBeginCommandBuffer(s->cbuf[i], &bi) == VK_SUCCESS) (void)vkEndCommandBuffer(s->cbuf[i]);
+    }
+    if (!s->colorRes || !s->normalRes || !s->depthRes) return;
+    mc2vk::VulkanContext& cctx = mc2vk::getOrCreateEngineVulkanContext();
+    bool any = false;
+    for (uint32_t i = 0; i < mc2vk::kMaxFramesInFlight; ++i) {
+        const uint32_t k = mc2vk::kMaxFramesInFlight + i;
+        vkResetCommandPool(s->device, s->slotPool[k].get(), 0);
+        if (!record_scene_clear(cctx, s->cbuf[k], w, h, s->colorRes, s->normalRes, s->depthRes)) continue;
+        VkSubmitInfo si{VK_STRUCTURE_TYPE_SUBMIT_INFO};
+        si.commandBufferCount = 1; si.pCommandBuffers = &s->cbuf[k];
+        any |= mc2vk::submitGraphics(si, VK_NULL_HANDLE) == VK_SUCCESS;
+    }
+    if (any) cctx.waitIdle("terrain_clear_warm");
+}
+
 extern "C" int mc2_vk_terrain_island_prewarm(int w, int h) {
     if (!ensure_island_ready(w, h)) return 0;
     Mc2TerrainTier1Feed feed{};
@@ -192,7 +219,7 @@ extern "C" int mc2_vk_terrain_island_prewarm(int w, int h) {
         mc2vk::rt::scene::prewarmTerrainSunVisibility(feed, s->visualHeightReady);
     }
     warm_patch_meshes(s, feed);
-    return 1;
+    warm_command_buffers(s, w, h);    return 1;
 }
 
 // VK-PARITY-TERRAIN-2: stage this frame's light pool + grid into slot [par] (same
@@ -748,6 +775,7 @@ static int run_terrain(int w, int h, TerrainIsland* supplied = nullptr,
     // COLORMAP-BASE: copy-once import of the GL colormap atlas (no-op once imported;
     // no-op while the atlas isn't built -> FS falls back to olive). Must run while the
     // GL context is current (this entry point is called on the GL/render thread).
+    mc2_hitch2::Scope hsImp("copies.imports");
     if (s->planar) {
         if (!borrow_terrain_images(s)) return 0;
     } else {
@@ -766,10 +794,14 @@ static int run_terrain(int w, int h, TerrainIsland* supplied = nullptr,
     // VK-TERRAIN-VISUALDISPLACE-FAR-1: version-gated mission-load snapshot of the 4x
     // visual-height bake (no-op unless the sub-gate armed the feed fields AND the bake
     // version changed). Fail-soft: not-ready -> UBO visualMode forced 0 (undisplaced).
-    if (feed.visualHeightCpu)
+    hsImp.end();
+    if (feed.visualHeightCpu) {
+        mc2_hitch2::Scope hsVis("copies.visualHeight");
         snapshot_visual_height(s, feed);
+    }
 
-    bind_static_shadow(s,feed);
+    { mc2_hitch2::Scope hsBss("copies.bindStaticShadow"); bind_static_shadow(s,feed); }
+    mc2_hitch2::Scope hsMask("copies.maskDescriptors");
     const auto mask=s->staticVisibilityExternalView;
     const auto treeFree = reinterpret_cast<VkImageView>(mc2_vk_shadow_island_get_tree_free_mask_view());
     if (mask!=s->staticVisibilityBoundView || treeFree!=s->treeFreeVisibilityBoundView) {
@@ -783,6 +815,7 @@ static int run_terrain(int w, int h, TerrainIsland* supplied = nullptr,
         write_descriptors(s);
     }
 
+    hsMask.end();
     } // texture imports and shadow-mask binding
     copiesScope.end();
 
@@ -1034,7 +1067,11 @@ bool prewarmTerrain(std::unique_ptr<mc2vk::IslandState>& state, int w, int h) {
     }
     Mc2TerrainTier1Feed feed{};
     if (!mc2_terrain_tier1_get_load_feed(&feed)) return false;
-    if (!snapshot_height(static_cast<PlanarTerrain*>(state.get()), feed)) return false;
+    auto* s = static_cast<PlanarTerrain*>(state.get());
+    if (!snapshot_height(s, feed)) return false;
+    // The reflection view owns its own copies of these; their first run copied the visual-height bake (3 ms) in the first frame with water.
+    snapshot_cement(s, feed);
+    if (feed.visualHeightCpu) snapshot_visual_height(s, feed);
     return true;
 }
 bool prepareTerrain(std::unique_ptr<mc2vk::IslandState>& state, Target& target, mc2vk::VulkanContext::RecordFn& record) {
@@ -1061,11 +1098,12 @@ static bool record_scene_clear(mc2vk::VulkanContext& cctx, VkCommandBuffer cb, i
     VkCommandBufferBeginInfo bi{};
     bi.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO;
     bi.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
-    if (vkBeginCommandBuffer(cb, &bi) != VK_SUCCESS) return false;
+    { mc2_hitch2::Scope hs("clear.begin"); if (vkBeginCommandBuffer(cb, &bi) != VK_SUCCESS) return false; }
 
     // OBJECT-ID-1: the terrain island is the first owner of the shared scene images, so it zeroes the object-id image
     // (0 = invalid handle = background) once per frame; the prop island then writes real handles over it (LOAD pass).
     if (const VkImageResource* idRes = mc2SharedSceneColorGetResource(MC2_SHARED_SCENE_OBJECT_ID); idRes && idRes->image) {
+        mc2_hitch2::Scope hsId("clear.idImage");
         VkImageMemoryBarrier ib{VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER};
         ib.srcQueueFamilyIndex = ib.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
         ib.image = idRes->image.get();
@@ -1082,9 +1120,11 @@ static bool record_scene_clear(mc2vk::VulkanContext& cctx, VkCommandBuffer cb, i
     }
 
     MC2_VK_GPU_SCOPE(gpuScope, cb, "VKIsl.SceneClear");
+    { mc2_hitch2::Scope hs("clear.pass");
     terrain_begin_scene_pass(cctx, cb, w, h, g_prefixClearColor, colorRes->view.get(), normalRes->view.get(), depthRes->view.get(), depthRes->format);
-    mc2vk::dynrender::end(cctx, cb);
+    mc2vk::dynrender::end(cctx, cb); }
     gpuScope.end();
+    mc2_hitch2::Scope hsEnd("clear.end");
     return vkEndCommandBuffer(cb) == VK_SUCCESS;
 }
 
@@ -1143,20 +1183,23 @@ static int pre_island_scene_clear(int w, int h) {
 extern "C" int mc2_vk_scene_clear(int w, int h) {
     if (w <= 0 || h <= 0) return 0;
     if (g_sceneClearedRenderFrame == g_mc2RenderFrame + 1u) return 1;
-    if (!islandSlot()) return pre_island_scene_clear(w, h);
-    if (!ensure_island_ready(w, h)) return 0;
+    if (!islandSlot()) { mc2_hitch2::Scope hs("clear.preIsland"); return pre_island_scene_clear(w, h); }
+    { mc2_hitch2::Scope hs("clear.ensureReady"); if (!ensure_island_ready(w, h)) return 0; }
     TerrainIsland* s = parkedIsland();
     if (!s || s->disabled || !s->inited) return 0;
 
     mc2vk::VulkanContext& cctx = mc2vk::getOrCreateEngineVulkanContext();
     const uint32_t par = cctx.frameContext().slot;
-    if (!vk_island_util::waitStrike(s->waitStrikes, s->disabled, cctx.wait(s->clearSubmitted[par], 5000000000ull, "scene clear slot"), "VK_TERRAIN_ISLAND")) { setFallback("clear_slot_timeout"); vlog("[VK_TERRAIN_ISLAND] LOUD: scene clear slot wait timed out (5 s); skipping this frame, will retry next frame."); return 0; }
+    { mc2_hitch2::Scope hs("clear.wait");
+    if (!vk_island_util::waitStrike(s->waitStrikes, s->disabled, cctx.wait(s->clearSubmitted[par], 5000000000ull, "scene clear slot"), "VK_TERRAIN_ISLAND")) { setFallback("clear_slot_timeout"); vlog("[VK_TERRAIN_ISLAND] LOUD: scene clear slot wait timed out (5 s); skipping this frame, will retry next frame."); return 0; } }
     VkCommandBuffer cb = s->cbuf[mc2vk::kMaxFramesInFlight + par];
     vkResetCommandPool(s->device, s->slotPool[mc2vk::kMaxFramesInFlight + par].get(), 0);
-    if (!record_scene_clear(cctx, cb, w, h, s->colorRes, s->normalRes, s->depthRes)) { setFallback("clear_record_failed"); s->disabled = true; return 0; }
+    { mc2_hitch2::Scope hs("clear.record");
+    if (!record_scene_clear(cctx, cb, w, h, s->colorRes, s->normalRes, s->depthRes)) { setFallback("clear_record_failed"); s->disabled = true; return 0; } }
     VkSubmitInfo si{};
     si.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO;
     si.commandBufferCount = 1; si.pCommandBuffers = &cb;
+    mc2_hitch2::Scope hsSubmit("clear.submit");
     if (mc2vk::submitGraphics(si, VK_NULL_HANDLE) != VK_SUCCESS) { setFallback("clear_submit_failed"); s->disabled = true; return 0; }
     s->clearSubmitted[par] = cctx.tracker().now();
     g_sceneClearedRenderFrame = g_mc2RenderFrame + 1u;
