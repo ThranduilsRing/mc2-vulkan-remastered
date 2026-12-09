@@ -19,7 +19,9 @@ layout(early_fragment_tests) in;
 #include "include/rt_sun_shadow.glsl"
 #endif
 #include "include/ground_lighting.glsl"
-#include "include/world_patch_noise.glsl"   // the ground's patch field and palette (terrain_tier1.frag uses the same)
+#include "include/world_patch_noise.glsl"
+#include "../include/axis.hglsl"   // mc2ToRender: cameraPosMC2 is in Stuff space
+#include "include/rock_ellipsoid.glsl"   // the ground's patch field and palette (terrain_tier1.frag uses the same)
 layout(set = 1, binding = 0) uniform sampler2DArray uAtlas;
 layout(set = 3, binding = 16) uniform sampler2D u_macroGradient;
 layout(location = 0) in vec2 v_uv;
@@ -68,8 +70,31 @@ void main() {
 #ifdef MC2_RT_SUN_SHADOWS
     rtSunPixelWorld = rtSunFinestPixelWorld(dFdx(v_worldPos.xy), dFdy(v_worldPos.xy));   // sun cache screen-footprint switch
 #endif
-    vec3 facetN = cross(dFdx(v_worldPos), dFdy(v_worldPos));   // a rock's flat facet normal (derivatives stay before any discard)
     bool rock = (v_flags & 192u) == 192u;
+    // A rock is an ellipsoid ray-traced inside its billboard: outside it the quad is discarded; inside, hit point and smooth normal replace the quad's.
+    vec3 rockP = v_worldPos;
+    vec3 rockNrm = vec3(0.0, 0.0, 1.0);
+    float rockUp = 0.0;
+    if (rock) {
+        vec3 radii = rockRadii(v_vegData.x, v_flags & 3u, v_vegAux.x);
+        vec3 centre = rockCentre(v_rootPos, radii, v_vegData.x);
+        float cy = cos(v_vegAux.y), sy = sin(v_vegAux.y);
+        vec3 ro = mc2ToRender(uT.cameraPosMC2.xyz);
+        vec3 rd = normalize(v_worldPos - ro);
+        vec3 o = ro - centre;
+        vec3 oL = vec3(o.x * cy + o.y * sy, -o.x * sy + o.y * cy, o.z) / radii;
+        vec3 dL = vec3(rd.x * cy + rd.y * sy, -rd.x * sy + rd.y * cy, rd.z) / radii;
+        float qa = dot(dL, dL), qb = dot(oL, dL), qc = dot(oL, oL) - 1.0;
+        float disc = qb * qb - qa * qc;
+        if (disc < 0.0) discard;
+        float t = (-qb - sqrt(disc)) / qa;
+        vec3 hL = oL + dL * t;                                    // on the unit sphere in the stone's scaled frame
+        vec3 nL = normalize(hL / radii);
+        if (hL.z * radii.z + centre.z < v_rootPos.z - 0.02 * v_vegAux.x) discard;   // the part under the ground
+        rockNrm = normalize(vec3(nL.x * cy - nL.y * sy, nL.x * sy + nL.y * cy, nL.z));
+        rockP = ro + rd * t;
+        rockUp = hL.z;
+    }
     // The ground-cover preset's colour bytes (vegetation_preset.h packLook); all zero (no preset) reads as neutral.
     uint lookBits = v_flags >> 8u;
     float lookDry = float(lookBits & 255u) * (1.0 / 255.0);
@@ -155,15 +180,16 @@ void main() {
     }
     vec3 rockN = vec3(0.0, 0.0, 1.0);
     if (rock) {
-        rockN = normalize(facetN);
-        if (rockN.z < 0.0) rockN = -rockN;
+        rockN = rockNrm;
+        // The stone is the terrain's own colour, desaturated a little and varied per stone, so it sits in the ground instead of popping bright.
         float pickTone = fract(v_vegData.x * 9.17);
-        vec3 stone = mix(vec3(0.46, 0.42, 0.36), vec3(0.72, 0.67, 0.58), pickTone);                       // warm grey-brown
-        stone = mix(stone, vec3(0.52, 0.53, 0.55), step(0.62, fract(v_vegData.x * 5.31)));                 // some cool grey rocks
-        float grain = fract(sin(dot(floor(v_worldPos * 2.2), vec3(12.9898, 78.233, 37.719))) * 43758.5453);
-        stone *= 1.0 + (grain - 0.5) * 0.30 * wpnFade(footprintWU, 0.6);                                    // fine grain, gone where sub-pixel
-        stone *= mix(1.0, 0.78, v_vegData.y);                                                               // darker toward the ground
-        albedo = mix(stone, groundTone, 0.18) * clamp(groundValue / kPaletteGround, 0.7, 1.3) * lookLift;
+        float lum = dot(macro, vec3(0.299, 0.587, 0.114));
+        vec3 stone = mix(macro, vec3(lum), 0.35) * mix(0.70, 1.05, pickTone);
+        stone *= mix(vec3(1.04, 1.0, 0.94), vec3(0.95, 0.98, 1.04), step(0.62, fract(v_vegData.x * 5.31)));   // warm or cool
+        float grain = fract(sin(dot(floor(rockP * 2.2), vec3(12.9898, 78.233, 37.719))) * 43758.5453);
+        stone *= 1.0 + (grain - 0.5) * 0.24 * wpnFade(footprintWU, 0.6);                                       // fine grain, gone where sub-pixel
+        stone *= mix(0.80, 1.0, smoothstep(-0.6, 0.3, rockUp));                                                  // darker where it meets the ground
+        albedo = stone * lookLift;
     }
     vec3 rootN = rootNormal();
     vec3 cardN = normalize(dot(v_cardNormal, uEnv.sunDirLive.xyz) >= 0.0 ? v_cardNormal : -v_cardNormal);
@@ -183,7 +209,7 @@ void main() {
     if (grass) normalLight += 0.10 * bladeFade * tip * tip * abs(dot(cardN, uEnv.sunDirLive.xyz));
     const vec3 dvSrcAlbedo = albedo;
     albedo = dvAlbedo(albedo);   // scene debug views: clay / lighting only
-    vec3 lit = uT.lightingEnabled != 0 ? shadeGround(albedo, rock ? N : rootN, normalLight, shadow, 0.0, v_worldPos, rootN, false, 0.0) : albedo;
+    vec3 lit = uT.lightingEnabled != 0 ? shadeGround(albedo, rock ? N : rootN, normalLight, shadow, 0.0, rock ? rockP : v_worldPos, rootN, false, 0.0) : albedo;
     vec3 dvRgb;
     if (dvUnlit(dvSrcAlbedo, N, dvRgb)) lit = dvRgb;
     o_color = vec4(lit, kFringe ? coverage : 1.0);
