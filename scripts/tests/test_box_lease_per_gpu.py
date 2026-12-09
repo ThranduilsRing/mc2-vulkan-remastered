@@ -59,6 +59,15 @@ def start(path, env):
                             **console_child.child_kwargs(redirected=True))
 
 
+def kill_tree(p):
+    """Kill bash AND its children: Popen.kill() on Windows ends only bash, and the script's `sleep` keeps the stdout pipe open, so the
+    following communicate() hangs forever (the old 60 s / infinite stall of these tests on a Windows host)."""
+    if os.name == "nt":
+        subprocess.run(["taskkill", "/F", "/T", "/PID", str(p.pid)], capture_output=True, timeout=30, **console_child.child_kwargs(redirected=True))
+    else:
+        p.kill()
+
+
 def stamps(*outs):
     t = {}
     for line in "\n".join(outs).splitlines():
@@ -149,7 +158,7 @@ GPU=3; MC2_GPU_STRICT=1; GL_LABEL=lane-row; take_lock; echo "GOT=$GOT"; drop_loc
         out, _ = p.communicate(timeout=3)
         raise AssertionError("a lane row took the gate GPU while a merge ticket was queued: " + out)
     except subprocess.TimeoutExpired:
-        p.kill()
+        kill_tree(p)
         out, _ = p.communicate()
     assert "GOT=" not in out and "waiting on GPU 3" in out, out
     # the same lane row on GPU 2 is not held up by the merge ticket
@@ -182,7 +191,7 @@ GPU=auto; MC2_BOX_GATE=1; EXCL=1; GL_LABEL=merge; take_lock; echo "MERGE_GOT=$GO
         out, _ = p.communicate(timeout=3)
         raise AssertionError("a lane row fell onto the gate GPU: " + out)
     except subprocess.TimeoutExpired:
-        p.kill()
+        kill_tree(p)
         out, _ = p.communicate()
     assert "LANE_GOT=" not in out and "all of (0 1 2) busy" in out, out
 

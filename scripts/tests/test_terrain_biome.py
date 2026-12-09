@@ -28,7 +28,10 @@ def test_every_mission_biome_names_an_existing_shipped_set():
 
 def test_biome_sets_carry_tints_and_a_shipped_cliff_rock_pair():
     shipped = set(deploy_payload.TERRAIN_LAYER_PAYLOAD)
+    in_payload = set(deploy_payload.GAME_DATA_PAYLOAD)
     for biome in (ROOT / 'data/biomes').glob('*.fit'):
+        if f'data/biomes/{biome.name}' not in in_payload:
+            continue   # owner-pick cliff option sets (nopit, ledge, cliffside) are dev-only until a mission names one (the test above then fails)
         f = _fields(biome)
         assert {'TintRockR', 'TintGrassG', 'TintDirtB'} <= set(f), biome.name
         assert f['CliffAlbedo'] in shipped and f['CliffNra'] in shipped, biome.name
