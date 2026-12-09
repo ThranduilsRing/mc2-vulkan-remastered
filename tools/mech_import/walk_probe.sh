@@ -24,5 +24,5 @@ python3 scripts/run_pilot_sequence.py --mission mc2_01 --script "$O/idle.pilot" 
   --env MC2_DIAG_TAGS=MECH_STRIDE \
   --env "MC2_CAMERA_PARK=${PROBE_CAM:-2600,-1505,90,12,700}@$START>${PROBE_CAM_END:-2800,-1505,90,12,700}+${PROBE_FRAMES:-60}" \
   --out-dir "$O/run" || true
-grep -a -E "FOOT_DRIFT|MECH_STRIDE" "$O/run/mc2_01_pilot.log" > "$O/stride.log" || true
+grep -a -E "FOOT_DRIFT|MECH_STRIDE|MECH_GAIN" "$O/run/mc2_01_pilot.log" > "$O/stride.log" || true
 wc -l "$O/stride.log"
