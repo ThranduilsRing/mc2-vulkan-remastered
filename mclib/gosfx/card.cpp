@@ -3,6 +3,8 @@
 //===========================================================================//
 
 #include"gosfxheaders.hpp"
+#include <cstring>
+#include <algorithm>
 
 // B1 Stage 2' C8: subclass-Start routing into the GPU particle pipeline
 // (replaces C7 EffectAdapter-at-MakeEffect, which only caught top-level
@@ -448,7 +450,7 @@ void
 
 //------------------------------------------------------------------------------
 //
-void gosFX::Card::Draw(DrawInfo *info) const
+void gosFX::Card::DrawImpl(DrawInfo *info) const
 {
 	Check_Object(this);
 	Check_Object(info);
@@ -531,7 +533,7 @@ void gosFX::Card::Draw(DrawInfo *info) const
 			batcher.Emit(vertex);
 		}
 	}
-	Singleton::Draw(info);
+	Singleton::DrawImpl(info);
 }
 
 //------------------------------------------------------------------------------
@@ -540,4 +542,15 @@ void
 	gosFX::Card::TestInstance() const
 {
 	Verify(IsDerivedFrom(DefaultData));
+}
+
+//------------------------------------------------------------------------------
+void gosFX::Card::CopyDrawState(const Effect& src)
+{
+	Singleton::CopyDrawState(src);
+	const auto& from = static_cast<const Card&>(src);
+	m_halfX = from.m_halfX;
+	m_halfY = from.m_halfY;
+	std::copy(std::begin(from.m_vertices), std::end(from.m_vertices), std::begin(m_vertices));
+	std::copy(std::begin(from.m_uvs), std::end(from.m_uvs), std::begin(m_uvs));
 }

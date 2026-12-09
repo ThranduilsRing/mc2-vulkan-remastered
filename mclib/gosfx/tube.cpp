@@ -1,4 +1,6 @@
 #include"gosfxheaders.hpp"
+#include <cstring>
+#include <algorithm>
 #include <algorithm>
 #include<mlr/mlrindexedtrianglecloud.hpp>
 #include <tracy/Tracy.hpp>          // Q2-S0 coarse CPU zone
@@ -1161,7 +1163,7 @@ void gosFX::Tube::DestroyProfile(unsigned index)
 
 //------------------------------------------------------------------------------
 //
-void gosFX::Tube::Draw(DrawInfo *info) const
+void gosFX::Tube::DrawImpl(DrawInfo *info) const
 {
 	Check_Object(this);
 	Check_Object(info);
@@ -1370,7 +1372,7 @@ void gosFX::Tube::Draw(DrawInfo *info) const
 		}
 	}
 
-	Effect::Draw(info);
+	Effect::DrawImpl(info);
 }
 
 //------------------------------------------------------------------------------
@@ -1379,4 +1381,20 @@ void
 	gosFX::Tube::TestInstance() const
 {
 	Verify(IsDerivedFrom(DefaultData));
+}
+
+//------------------------------------------------------------------------------
+// The copy keeps its own mesh object (built by its constructor over its own block); the block carries the vertex streams.
+void gosFX::Tube::CopyDrawState(const Effect& src)
+{
+	Effect::CopyDrawState(src);
+	const auto& from = static_cast<const Tube&>(src);
+	m_headProfile = from.m_headProfile;
+	m_tailProfile = from.m_tailProfile;
+	m_activeProfileCount = from.m_activeProfileCount;
+	m_triangleCount = from.m_triangleCount;
+	m_vertexCount = from.m_vertexCount;
+	m_birthAccumulator = from.m_birthAccumulator;
+	m_profiles = from.m_profiles;
+	std::memcpy(m_data.data(), from.m_data.data(), std::min(m_data.size(), from.m_data.size()));
 }

@@ -1,4 +1,6 @@
 #include <algorithm>
+#include <cstring>
+#include <algorithm>
 
 #include"gosfxheaders.hpp"
 //==========================================================================//
@@ -778,7 +780,7 @@ void
 
 //------------------------------------------------------------------------------
 //
-void gosFX::DebrisCloud::Draw(DrawInfo *info) const
+void gosFX::DebrisCloud::DrawImpl(DrawInfo *info) const
 {
 	Check_Object(this);
 	Check_Object(info);
@@ -841,7 +843,7 @@ void gosFX::DebrisCloud::Draw(DrawInfo *info) const
 	// Let our parent do its thing
 	//----------------------------
 	//
-	Effect::Draw(info);
+	Effect::DrawImpl(info);
 }
 
 //------------------------------------------------------------------------------
@@ -850,4 +852,11 @@ void
 	gosFX::DebrisCloud::TestInstance() const
 {
 	Verify(IsDerivedFrom(DefaultData));
+}
+
+//------------------------------------------------------------------------------
+void gosFX::DebrisCloud::CopyDrawState(const Effect& src)
+{
+	Effect::CopyDrawState(src);
+	debrisPieces = static_cast<const DebrisCloud&>(src).debrisPieces;
 }

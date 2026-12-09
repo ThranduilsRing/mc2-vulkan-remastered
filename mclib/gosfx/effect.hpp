@@ -279,6 +279,11 @@ namespace gosFX
 		// Index of the next event of m_specification->m_events to fire; at or past the end, none are left.
 		size_t
 			m_event = 0;
+		// What Draw does for this class; the base walks the children.
+		virtual void DrawImpl(DrawInfo *info) const;
+		// Live-effect table the render extract walks (guarded by a lock: effects are made and freed on the tick and on Main).
+		size_t m_registryIndex = ~size_t{0};   // ~0: not listed (draw clones)
+		bool m_isChild = false;                // owned by a parent effect: cloned with it, never on its own
 
 	//----------------------------------------------------------------------------
 	// Testing
@@ -295,7 +300,18 @@ namespace gosFX
 		void Stop();
 		virtual bool Execute(ExecuteInfo *info);
 		virtual void Kill();
-		virtual void Draw(DrawInfo *info) const;
+		// Draws this effect, or the frame's clone of it when the render extract took one (see CloneForDraw). Derived classes
+		// override DrawImpl; every caller keeps calling Draw.
+		void Draw(DrawInfo *info) const;
+		// A deep copy of everything Draw reads, taken at the render extract while the sim tick is quiescent. The frame draws
+		// the copy, so the tick's Execute never races the draw. Same class (spec factory), then CopyDrawState fills it.
+		EffectPtr CloneForDraw() const;
+		bool IsDrawClone() const { return m_drawClone; }
+		virtual void CopyDrawState(const Effect& src);
+		// Render extract (Main, tick quiescent): every executed top-level effect (registry order, unspecified). Children come with their parent.
+		static void CollectExecutedRoots(std::vector<const Effect*>& out);
+		// Set by the frame store: the clone of a live effect for the frame being drawn (null when none was taken).
+		static inline const Effect* (*s_drawCloneLookup)(const Effect*) = nullptr;
 		virtual bool HasFinished();
 
 		static constexpr int ExecuteFlag = 1;
@@ -369,6 +385,8 @@ namespace gosFX
 			m_seed;
 		unsigned
 			m_flags;
+		bool
+			m_drawClone = false;   // a CloneForDraw copy: owned by the frame, never executed, no sim writer
 	};
 
 	// Class-registry factories are stored as base-class function pointers. Registering a derived Make through a

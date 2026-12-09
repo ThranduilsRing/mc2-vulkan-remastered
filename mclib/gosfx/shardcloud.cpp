@@ -268,7 +268,7 @@ void
 
 //------------------------------------------------------------------------------
 //
-void gosFX::ShardCloud::Draw(DrawInfo *info) const
+void gosFX::ShardCloud::DrawImpl(DrawInfo *info) const
 {
 	Check_Object(this);
 	Check_Object(info);
@@ -589,7 +589,7 @@ void gosFX::ShardCloud::Draw(DrawInfo *info) const
         }
 	}
 
-	SpinningCloud::Draw(info);
+	SpinningCloud::DrawImpl(info);
 }
 
 //------------------------------------------------------------------------------
