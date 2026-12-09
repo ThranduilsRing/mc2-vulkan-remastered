@@ -1,6 +1,7 @@
 // GameOS/gameos/gos_smoke.cpp
 #include "mc2_czstring.h"
 #include "gos_smoke.h"
+#include "mission_warmup.h"
 
 #include <algorithm>
 #include <atomic>
@@ -201,6 +202,8 @@ void samplePerf(double frameMs) {
         static CpuSample s_cpu0;
         static mc2_hitch2::Snapshot s_base;   // every counter as it stood when the window opened: the window is now minus this
         static int s_otherMc2 = -1;
+        // Warm-up frames (behind the loading screen) are not the player's frames: the window opens after them.
+        if (mc2::warmup::warming() && s_loadFrameSeen) return;
         if (g_missionReadyT && !s_loadFrameSeen) {
             // The frame that was running when mission_ready fired contains the whole mission load; it is reported apart, not in the window.
             s_loadFrameSeen = true;
