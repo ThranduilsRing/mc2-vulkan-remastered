@@ -1428,23 +1428,19 @@ void RegisterImportedAnim(mc2::czstring path, TG_TypeMultiShape* out, const Skel
         for (const auto& [clip, poses] : clipPoses)
             e.plants[clip] = mc2ground::buildPlants(e.grounding, poses, e.distanceCurves[clip].distance,
                 clip == "atlas_moveCoreWalkBwd", mc2ground::contactCurveAllowed(path, clip));
+        // Measured stride per forward clip from its own foot travel, scaled to this mech (world units, metres).
         if (mc2_diag::tagRequested("MECH_STRIDE")) {
-            // Measured stride per forward clip from its own foot travel, scaled to this mech (world units, metres).
             for (const char* clip : {"atlas_moveCoreWalkFwd", "atlas_moveCoreRunFwd", "atlas_moveCoreSprintFwd"}) {
-                const auto curve = e.distanceCurves.find(clip);
+                const auto found = e.distanceCurves.find(clip);
                 const auto plant = e.plants.find(clip);
                 const auto dur = clipDurationSec(scene, clip);
-                if (curve == e.distanceCurves.end()) {
-                    mc2::fmt::print_err("[STRIDE_MEASURED] chassis={} clip={} curve=none feet={},{} duration={}\n", path, clip, feet[0], feet[1],
-                                        dur ? *dur : -1.0f);
-                    continue;
-                }
-                const auto& c = std::get<1>(*curve);
-                const float cycle = c.distance.back() * e.scale, wu = mc2mechscale::worldUnitsPerMetre;
+                const mc2clip::DistanceCurve* c = found != e.distanceCurves.end() ? &std::get<1>(*found) : nullptr;
+                const float cycle = c ? c->distance.back() * e.scale : 0.0f, wu = mc2mechscale::worldUnitsPerMetre;
                 const float leg = plant != e.plants.end() ? std::get<1>(*plant).legLength * e.scale / wu : 0.0f;
-                mc2::fmt::print_err("[STRIDE_MEASURED] chassis={} clip={} valid={} cycle_world={:.1f} cycle_m={:.2f} stride_speed={:.1f} "
-                                    "duration={:.3f} leg_m={:.2f} hold={:.2f} max_gain={:.2f} plant={}\n", path, clip, c.valid(), cycle,
-                                    cycle / wu, cycle / c.duration, c.duration, leg, c.holdFraction(),
+                mc2::fmt::print_err("[STRIDE_MEASURED] chassis={} clip={} curve={} feet={},{} duration={:.3f} valid={} cycle_world={:.1f} "
+                                    "cycle_m={:.2f} stride_speed={:.1f} leg_m={:.2f} hold={:.2f} max_gain={:.2f} plant={}\n", path, clip,
+                                    c ? "derived" : "none", feet[0], feet[1], c ? c->duration : (dur ? *dur : -1.0f), c && c->valid(),
+                                    cycle, cycle / wu, c && c->duration > 0 ? cycle / c->duration : 0.0f, leg, c ? c->holdFraction() : 0.0f,
                                     plant != e.plants.end() ? std::get<1>(*plant).maxGain : 0.0f, plant != e.plants.end());
             }
         }
@@ -1995,7 +1991,7 @@ bool sampleActorClip(const ImportedAnimEntry& e, ActorAnimState& s, float dt,
         if (motion.gestureId == mc2clip::kGestureWalk || motion.gestureId == mc2clip::kGestureRun) {
             static constexpr const char* kForward[3] = {"atlas_moveCoreWalkFwd", "atlas_moveCoreRunFwd", "atlas_moveCoreSprintFwd"};
             mc2clip::CadenceClip clips[3];
-            int current = -1;
+            std::optional<int> current;   // the forward clip playing now, if any
             float legLength = 0.0f;
             for (int i = 0; i < 3; ++i) {
                 const auto curve = e.distanceCurves.find(kForward[i]);
@@ -2012,9 +2008,9 @@ bool sampleActorClip(const ImportedAnimEntry& e, ActorAnimState& s, float dt,
                 if (s.activeClip == kForward[i]) current = i;
             }
             const float legMetres = legLength * e.scale / mc2mechscale::worldUnitsPerMetre;
-            const int pick = mc2clip::pickCadenceClip(clips, 3, motion.gestureId == mc2clip::kGestureRun ? 1 : 0,
-                                                      motion.gestureSpeed, mc2clip::cadenceLegScale(legMetres), current);
-            if (pick >= 0) want.clip = clips[pick].name.data();
+            const auto pick = mc2clip::pickCadenceClip(clips, motion.gestureId == mc2clip::kGestureRun ? 1 : 0,
+                motion.gestureSpeed, mc2clip::cadenceLegScale(legMetres), current);
+            if (pick) want.clip = clips[*pick].name.data();
         }
         auto adopt = [&](const mc2clip::Choice& c, bool restart) {
             if (auto nd = clipDurationSec(e.scene, c.clip)) {

@@ -26,6 +26,8 @@
 #include <string_view>
 #include <vector>
 #include <map>
+#include <optional>
+#include <span>
 #include <string>
 
 namespace mc2clip {
@@ -374,13 +376,15 @@ inline float clipCadence(float speed, const CadenceClip& c) {
     return speed / (c.cycleWorld * strideGain(speed, c.cycleWorld, c.maxGain));
 }
 // clips: walk, run, sprint in that order (cycleWorld <= 0 = absent). startGait: 0 walk gesture, 1 run gesture.
-// Returns the index picked, or -1 when no clip is usable.
-inline int pickCadenceClip(const CadenceClip* clips, int count, int startGait, float speed, float legScale, int current) {
-    if (count <= 0 || !(speed > 0)) return -1;
+// Returns the index picked; none when no clip is usable. `current`: the clip playing now, if it is one of them.
+inline std::optional<int> pickCadenceClip(std::span<const CadenceClip> clips, int startGait, float speed, float legScale,
+                                          std::optional<int> current = std::nullopt) {
+    const int count = static_cast<int>(clips.size());
+    if (count <= 0 || !(speed > 0)) return std::nullopt;
     const auto usable = [&](int i) { return clips[i].cycleWorld > 0 && !clips[i].hold; };
-    if (current >= 0 && current < count && usable(current)) {
-        const float hz = clipCadence(speed, clips[current]);
-        const CadenceBand b = kCadenceBands[std::min(current, 2)];
+    if (current && *current >= 0 && *current < count && usable(*current)) {
+        const float hz = clipCadence(speed, clips[*current]);
+        const CadenceBand b = kCadenceBands[std::min(*current, 2)];
         if (hz >= b.lo * legScale * (1 - kCadenceHysteresis) && hz <= b.hi * legScale * (1 + kCadenceHysteresis)) return current;
     }
     int last = -1;
@@ -390,7 +394,7 @@ inline int pickCadenceClip(const CadenceClip* clips, int count, int startGait, f
         if (clipCadence(speed, clips[i]) <= kCadenceBands[std::min(i, 2)].hi * legScale) return i;
     }
     for (int i = 0; last < 0 && i < count; ++i) if (usable(i)) last = i;
-    return last;
+    return last < 0 ? std::nullopt : std::optional<int>(last);
 }
 
 // Walk/run clips have different durations; preserve the planted leg on adoption.
