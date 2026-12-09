@@ -1,4 +1,5 @@
 #include "brain_execution_policy.h"
+#include "game_rules.h"
 #include "content_error.h"
 #include "footprints.h"
 #include "../GameOS/gameos/gos_render.h"
@@ -217,6 +218,17 @@ void Mission::initGameSystemRanges(MissionInitFrame& f) {
 
 	result = gameSystemFile->readIdFloatArray("OptimalRangePoints", OptimalRangePoints, 5);
 	MC2_VERIFY(result == NO_ERR, "Mission::init: [WeaponRanges] missing OptimalRangePoints");
+
+	// Advanced rule: weapon reach as a percent of stock. Only the bands just read are scaled (the file is re-read every mission, so
+	// the scale never compounds); at 100 nothing runs and the values stay exactly as authored.
+	if (const long scale = mc2::rules::current().rangeScale; scale != 100) {
+		const float k = static_cast<float>(scale) / 100.0f;
+		for (long band : {WEAPON_RANGE_SHORT, WEAPON_RANGE_MEDIUM, WEAPON_RANGE_LONG}) {
+			WeaponRanges[band][0] *= k;
+			WeaponRanges[band][1] *= k;
+		}
+		for (long i = 0; i < 5; i++) OptimalRangePoints[i] *= k;
+	}
 
 	for (long i = 0; i < 5; i++)
 		for (long j = 0; j < 3; j++) {

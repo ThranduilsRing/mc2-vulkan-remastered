@@ -2597,7 +2597,7 @@
     "sockets",
     "version"
    ],
-   "count": 2
+   "count": 3
   },
   {
    "tag": "CONTENT_COOK_ERROR",
@@ -4381,7 +4381,7 @@
    "ver": -1,
    "stream": "log",
    "keys": [],
-   "count": 2
+   "count": 3
   },
   {
    "tag": "GAME_RULES",
@@ -4406,6 +4406,19 @@
     "cbillMultiplier"
    ],
    "count": 2
+  },
+  {
+   "tag": "GAME_RULES",
+   "ver": -1,
+   "stream": "log",
+   "keys": [
+    "range",
+    "damage",
+    "heatGen",
+    "heatDiss",
+    "bv"
+   ],
+   "count": 1
   },
   {
    "tag": "GEOM_PHASE_SPIKE",
@@ -5903,7 +5916,7 @@
    "ver": -1,
    "stream": "stderr",
    "keys": [],
-   "count": 2
+   "count": 4
   },
   {
    "tag": "LOADOUT_MIGRATE",
@@ -6092,7 +6105,12 @@
     "read_ms",
     "decode_ms",
     "cook_ms",
-    "cook_read_ms"
+    "cook_read_ms",
+    "precook_hits",
+    "precook_stale",
+    "assimp_ms",
+    "convert_ms",
+    "build_ms"
    ],
    "count": 1
   },
@@ -9398,6 +9416,31 @@
    "count": 1
   },
   {
+   "tag": "PRECOOK",
+   "ver": -1,
+   "stream": "stderr",
+   "keys": [
+    "pack",
+    "status",
+    "entries",
+    "bytes"
+   ],
+   "count": 1
+  },
+  {
+   "tag": "PRECOOK",
+   "ver": -1,
+   "stream": "stderr",
+   "keys": [
+    "pack",
+    "status",
+    "reason",
+    "pack",
+    "build"
+   ],
+   "count": 1
+  },
+  {
    "tag": "PRESENT_THREAD",
    "ver": -1,
    "stream": "stderr",
@@ -11879,6 +11922,22 @@
    "ver": -1,
    "stream": "stdout",
    "keys": [],
+   "count": 1
+  },
+  {
+   "tag": "STATIC_CASTER_EVENT",
+   "ver": -1,
+   "stream": "stderr",
+   "keys": [
+    "handle",
+    "kind",
+    "object_class",
+    "before",
+    "after",
+    "d",
+    "types",
+    "settled"
+   ],
    "count": 1
   },
   {
