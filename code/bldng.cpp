@@ -1080,6 +1080,7 @@ void Building::setCommanderId (long _commanderId) {
 // the draw (renderView) only touches the appearance.
 void Building::extractRenderView (mc2::render_view::RenderView& view) {
 	GameObject::extractRenderView(view);
+	if (appearance) appearance->captureDrawRecord();   // the draw reads this copy, not the members the tick writes
 
 	if (!getFlag(OBJECT_FLAG_JUSTCREATED))
 	{

@@ -407,6 +407,21 @@ class BldgAppearance : public ObjectAppearance
 		// or actively-fx'd building — it would never enter the static path).
 		bool isStaticEligible() const;
 		bool isStaticEligibleInState(long animationState) const;
+		bool isStaticNowInState(long animationState) const;
+		// WHAT: the tick-written values the draw reads, copied at the render extract (main, no tick in flight).
+		// WHY: the tick writes position, rotation, selection, team and animation state while the draw runs; the draw reads only this record.
+		struct DrawRecord {
+			glm::vec3 position{0.0f};
+			float rotation = 0.0f;
+			long selected = 0;
+			long teamId = -1;
+			long homeTeamRelationship = 0;
+			long animationState = 0;
+			float currentFrame = 0.0f;
+			bool valid = false;
+		};
+		DrawRecord drawRecord_;
+		void captureDrawRecord() override;
 		// Re-run the light bake on the next update() while keeping the static registration and its baked shadow.
 		void requestLightRebake();
 		// The registry's instance word carries the baked row's I; republish it after any bake of a registered recipe.

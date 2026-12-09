@@ -536,11 +536,29 @@ void BldgAppearance::recordStaticUpdateReason() const
 
 bool BldgAppearance::IsStaticNow() const
 {
+	return isStaticNowInState(unitAnim().bdAnimationState);
+}
+
+// WHAT: IsStaticNow with the animation state supplied by the caller. WHY: the draw passes its extract-time copy instead of reading the tick's.
+bool BldgAppearance::isStaticNowInState(long animationState) const
+{
 	return staticReg.registered
 		&& currentLOD == desiredRenderLOD()
 		&& staticReg.shape == bldgShape
 		&& !needsFullBakeNextFrame
-		&& isStaticEligible();
+		&& isStaticEligibleInState(animationState);
+}
+
+void BldgAppearance::captureDrawRecord()
+{
+	drawRecord_.position = position;
+	drawRecord_.rotation = rotation;
+	drawRecord_.selected = selected;
+	drawRecord_.teamId = teamId;
+	drawRecord_.homeTeamRelationship = homeTeamRelationship;
+	drawRecord_.animationState = unitAnim().bdAnimationState;
+	drawRecord_.currentFrame = unitAnim().currentFrame;
+	drawRecord_.valid = true;
 }
 
 void BldgAppearance::touch()
