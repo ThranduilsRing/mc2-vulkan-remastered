@@ -1473,6 +1473,7 @@ TEST_CASE("imported walk: planted feet stay put through the game's speeds and he
                     {{60, gesture, 1, 0}, {40, gesture, 1, 45}, {40, gesture, 1, 90}, {40, gesture, 1, 45},
                      {40, gesture, 1, -45}, {40, gesture, 1, 45}, {40, gesture, 1, 45}}, false});
             scenarios.push_back({"walk-run", {{90, kGestureWalk, 1, 0}, {90, kGestureRun, 1, 0}, {90, kGestureWalk, 1, 0}}, false});
+            scenarios.push_back({"run-reverse", {{80, kGestureRun, 1, 0}, {80, kGestureRun, 1, 180}, {60, kGestureRun, 1, 60}}, false});
             for (const auto& scenario : scenarios) {
                 if (endVel(pack, scenario.legs[0].gesture) <= 0) continue;
                 std::FILE* trace = nullptr;
