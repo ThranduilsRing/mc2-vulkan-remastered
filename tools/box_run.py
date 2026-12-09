@@ -56,8 +56,8 @@ def box_retired(path=None):
     return load_box_config(path).get("retired", "").lower() in ("1", "true", "yes")
 
 
-RETIRED_MESSAGE = ("[box_run] RETIRED: the remote box is gone (A:/Games/mc2-ops/BOX retired=1); nothing was contacted. Run the row on the PC: "
-                   "contracts via scripts/check-contracts.sh, unit via tools/build_contract_harnesses.py --only, lint via "
+RETIRED_MESSAGE = ("[box_run] RETIRED: the remote box is gone (A:/Games/mc2-ops/BOX retired=1); nothing was contacted. Proof rows (`box_run.py -- <rows>`) run on the PC 2070 through tools/pc_run.py by themselves; "
+                   "this command has no PC form. By hand: contracts via scripts/check-contracts.sh, unit via tools/build_contract_harnesses.py --only, lint via "
                    "tools/lane_merge.py --lint HEAD --base origin/main, captures via scripts/run_smoke.py / ab.py --gpu 2070")
 # precedence: environment, then the BOX file, then these constants (the current box)
 KEY = os.environ.get("MC2_BOX_KEY") or _CFG.get("key", "C:/SPB_Data/.ssh/mc2farm_ed25519")
@@ -1528,13 +1528,32 @@ def main():
     ap.add_argument("--deploy-box", action="store_true", help="install tools/box/ on the box (backs up what it replaces); --revert [TS] undoes it")
     ap.add_argument("--revert", metavar="TS", nargs="?", const="", help="with --deploy-box: restore the backup TS (default newest)")
     ap.add_argument("--repo", default=str(Path(__file__).resolve().parents[1]))
+    ap.add_argument("--local", action="store_true", help="run the rows on THIS PC's RTX 2070 via tools/pc_run.py (no box). Also MC2_BOX_LOCAL=1, or automatic when the box does not answer (MC2_BOX_AUTO_LOCAL=0 turns the fallback off)")
     ap.add_argument("rows", nargs="*")
     a = ap.parse_args([x for x in sys.argv[1:] if x != "--"])
     repo = Path(a.repo)
     SSH_REPO = repo
-    if box_retired() and not a.dry_run:
-        print(RETIRED_MESSAGE, file=sys.stderr)
+    retired = box_retired()
+    box_only = bool(a.resume or a.probe or a.cleanup or a.deploy_box or a.seed or a.wait or a.status is not None)
+    if retired and box_only and not a.dry_run:
+        print(RETIRED_MESSAGE, file=sys.stderr)   # nothing on a retired box to probe, clean, seed, resume or wait on
         return RETIRED_EXIT
+    local = a.local or os.environ.get("MC2_BOX_LOCAL") == "1" or retired
+    if retired and not (a.local or os.environ.get("MC2_BOX_LOCAL") == "1"):
+        print("[box_run] the box is retired (A:/Games/mc2-ops/BOX retired=1): running the rows on the PC 2070 via tools/pc_run.py", file=sys.stderr, flush=True)
+    elif a.rows and not local and not a.dry_run and not box_only and os.environ.get("MC2_BOX_AUTO_LOCAL", "1") != "0" and probe() != 0:
+        print("[box_run] the box does not answer: running the rows locally on the PC (tools/pc_run.py)", file=sys.stderr, flush=True)
+        local = True
+    if local:
+        if box_only or a.queue:
+            print("[box_run] --local: nothing to clean/seed/queue/wait on (the PC runs rows in the foreground); nothing done")
+            return 0 if (a.cleanup or a.deploy_box or a.seed) else 2
+        sys.path.insert(0, str(Path(__file__).resolve().parent))
+        import pc_run
+        rows = a.rows or (GATE_ROWS if a.gate else [])
+        if not rows:
+            ap.error("give at least one row, e.g. smoke-lite")
+        return pc_run.run_rows(rows, repo, dry_run=a.dry_run)
     if a.resume:
         if not re.fullmatch(r"[A-Za-z0-9_-][A-Za-z0-9_.-]*/[0-9a-f]{8}/[0-9a-f]{32}", a.resume):
             ap.error("invalid box run ID")
