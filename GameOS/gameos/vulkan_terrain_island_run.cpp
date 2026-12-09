@@ -160,6 +160,10 @@ extern "C" int mc2_vk_terrain_island_prewarm(int w, int h) {
     import_matnormal(s, feed); g::pump_loading_events();
     import_baked_detail(s); g::pump_loading_events();
     if (feed.visualHeightCpu) snapshot_visual_height(s, feed);
+    // The light-grid compute pipeline otherwise compiles inside the first drawn frame.
+    if (mc2::gate::get<"MC2_LIGHT_GRID">()) (void)s->lightLists.prewarm(mc2vk::getOrCreateEngineVulkanContext());
+    // Likewise the RT terrain-sun bake pipeline and descriptor sets (created in the first frame the bake runs).
+    if (feed.shadowsEnabled) (void)mc2vk::rt::scene::prewarmTerrainSun();
     return 1;
 }
 

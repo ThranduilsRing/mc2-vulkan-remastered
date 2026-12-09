@@ -487,22 +487,25 @@ bool ShadowBake::update(VkCommandBuffer cb, uint64_t epoch, const ShadowBakeInpu
     if (coldPending_) { mc2_hitch2::noteBake("cold", 0, 0, "miss");
         // Bound warm-up to about 100 frames on a 400-tile map, so the live
         // caster fallback gives way to the cheaper mask promptly.
+        mc2_hitch2::Scope coldScope("shadow.bake.cold");
         for (uint32_t tile = 0; tile < 4 && coldPending_; ++tile)
             if (!recordColdTile(cb, in)) return false;
         recorded_ = true; submitted_ = false; recordedEpoch_ = epoch;
         return true;
     }
     if (cacheLoad_.valid() && cacheLoad_.wait_for(std::chrono::seconds(0)) != std::future_status::ready) return false;
-    const std::optional<BakeKeys> keys = inputsReady(in);
+    std::optional<BakeKeys> keys;
+    { mc2_hitch2::Scope inputsScope("shadow.bake.inputs"); keys = inputsReady(in); }
     if (!keys) return false;
     const uint64_t key = keys->mask, objectKey = keys->object;
     const bool needMask = key != bakedKey_ || diagForceFull_;
     const bool needObject = needMask || objectKey != objectKey_;
-    if (!needMask && !needObject) return updateIncremental(cb, epoch, in);
+    if (!needMask && !needObject) { mc2_hitch2::Scope incScope("shadow.bake.incremental"); return updateIncremental(cb, epoch, in); }
     if (incActive_ && epoch < lastIncEpoch_ + 2) return false;   // a dirty batch still in flight shares the transients
     recordedKey_ = key;
     recordedObjectKey_ = objectKey;
     recordedMask_ = needMask;
+    mc2_hitch2::Scope recordScope("shadow.bake.record");
     if (!recordBake(cb, in)) {
         if (cacheLoad_.valid()) return false;   // cache I/O is pending, not a failed bake
         // A failed input is not retried every frame: the keys are taken; a producer edit (new caster set, sun, map) asks again.
@@ -595,7 +598,12 @@ void ShadowBake::retire(uint64_t epoch) {
     const bool completedMask=recordedMask_;
     recordedMask_ = false;
     // Object-only rebuilds share the dirty path's retained window/encoder images.
-    if (completedMask) releaseTransients();
+    // The first (load) mask bake keeps its transients and builds the dirty-path buffers now: the caster events of the first frames
+    // otherwise allocate ~70 MB of images plus the encoder inside frame 3. The idle path releases them kStartHoldFrames after the last use.
+    if (completedMask && (startHold_ || !startHeldOnce_) && ensureTransients() && ensureIncremental()) {
+        startHold_ = startHeldOnce_ = true;
+        lastIncEpoch_ = epoch;
+    } else if (completedMask) releaseTransients();
 }
 
 bool ShadowBake::readHeightGrid() {
@@ -670,6 +678,7 @@ bool ShadowBake::recordBake(VkCommandBuffer cb, const ShadowBakeInputs& in) {
     }
     // Object-only caster updates reuse the same terrain snapshot as dirty sub-tiles.
     const auto tHeight = clk::now();
+    mc2_hitch2::Scope recHeights("shadow.rec.heights");
     if ((recordedMask_ || heightsMoved_ || heights_.empty() || readHeightVersion_ != store->heightVersion()) && !readHeightGrid()) { blog("height field malformed: no bake."); return false; }
     terrainTop_ = -1e30f;
     terrainMin_ = 1e30f;
@@ -680,10 +689,13 @@ bool ShadowBake::recordBake(VkCommandBuffer cb, const ShadowBakeInputs& in) {
     const double heightMs = std::chrono::duration<double, std::milli>(clk::now() - tHeight).count();
     if (recordedMask_) bakedHeightVersion_ = store->heightVersion();
 
+    recHeights.end();
+    mc2_hitch2::Scope recProducts("shadow.rec.products");
     if (!ensureProducts(layout_.texels > 0 ? layout_.texels : maskTexels_)) return false;
     if (typeBounds_.empty() && in.vbo != VK_NULL_HANDLE && !computeTypeBounds(in)) { blog("static-prop geometry not readable: no bake."); return false; }
 
-    // Casters: the gameplay set resolved to registry leaves, each with its world box and light-space box.
+    recProducts.end();
+    mc2_hitch2::Scope recResolve("shadow.rec.resolve");
     const clk::time_point tResolve = clk::now();
     // Snapshot only on the first mask of this set; subsequent rebakes key and render the live state.
     mc2shadow::StaticCasterSet& casters=mc2shadow::staticCasterSet();
@@ -736,7 +748,8 @@ bool ShadowBake::recordBake(VkCommandBuffer cb, const ShadowBakeInputs& in) {
     appendRuns(objectRuns_, objTypes, 0);
     const double resolveMs = std::chrono::duration<double, std::milli>(clk::now() - tResolve).count();
 
-    // A mask whose inputs a cooked asset already covers is uploaded, not baked.
+    recResolve.end();
+    mc2_hitch2::Scope recRest("shadow.rec.rest");
     std::optional<mc2shadow::ShadowMaskAsset> cached;
     bool warm = false;
     double warmReadMs = 0.0;
@@ -1168,6 +1181,7 @@ bool ShadowBake::updateIncremental(VkCommandBuffer cb, uint64_t epoch, const Sha
         }
     }
     if (!events.empty()) {
+        mc2_hitch2::Scope eventsScope("shadow.inc.events");
         for (const auto& ev : events) {
             if (excludeTrees_ && std::none_of(ev.before.begin(), ev.before.end(), [this](const auto& leaf) { return acceptsCaster(leaf); }) &&
                 std::none_of(ev.after.begin(), ev.after.end(), [this](const auto& leaf) { return acceptsCaster(leaf); })) continue;
@@ -1236,6 +1250,7 @@ bool ShadowBake::updateIncremental(VkCommandBuffer cb, uint64_t epoch, const Sha
             recordedKey_ = bakedKey_;
             recordedObjectKey_ = objectKey_;
             recordedMask_ = false;
+            mc2_hitch2::Scope objectScope("shadow.inc.objectMap");
             if (!recordBake(cb, in)) return false;
             objectDirty_ = false;
             recorded_ = true;
@@ -1252,8 +1267,9 @@ bool ShadowBake::updateIncremental(VkCommandBuffer cb, uint64_t epoch, const Sha
             if (eventsSinceDrain_ && diagOn()) diagRequest_ = true;
             eventsSinceDrain_ = false;
         }
-        const uint64_t idleFrames=mc2shadow::shadowQuality().level==0?60:kDirtyIdleFrames;
+        const uint64_t idleFrames=startHold_?kStartHoldFrames:mc2shadow::shadowQuality().level==0?60:kDirtyIdleFrames;
         if (!incActive_ && incParams_ && epoch >= lastIncEpoch_ + idleFrames) {
+            startHold_ = false;
             releaseTransients();
             releaseIncremental();
             mc2::fmt::print_err("[SHADOW_BAKE] dirty path idle {} frames: transients released\n", idleFrames);
@@ -1265,10 +1281,12 @@ bool ShadowBake::updateIncremental(VkCommandBuffer cb, uint64_t epoch, const Sha
     // CPU state the sub-tiles read: the heights (re-read after a patch) and the live casters (re-resolved after an event).
     if (heightsMoved_ || heights_.empty() || readHeightVersion_ != store->heightVersion()) {
         ZoneScopedN("ShadowBake.Dirty.ReadHeights");
+        mc2_hitch2::Scope heightsScope("shadow.inc.readHeights");
         if (!readHeightGrid()) return false;
     }
-    if (liveStale_) { ZoneScopedN("ShadowBake.Dirty.RebuildLive"); rebuildLive(); }
-    if (!ensureTransients() || !ensureIncremental()) return false;
+    if (liveStale_) { ZoneScopedN("ShadowBake.Dirty.RebuildLive"); mc2_hitch2::Scope liveScope("shadow.inc.rebuildLive"); rebuildLive(); }
+    { mc2_hitch2::Scope ensureScope("shadow.inc.ensure"); if (!ensureTransients() || !ensureIncremental()) return false; }
+    mc2_hitch2::Scope planScope("shadow.inc.planRecord");
     mc2shadow::DirtyBatch pendingBatch(dirty_, kSubTilesPerFrame);
     const auto& batch = pendingBatch.tiles;
     const float tanT = std::tan(mc2shadow::kSunAngularRadiusDeg * 0.01745329252f);

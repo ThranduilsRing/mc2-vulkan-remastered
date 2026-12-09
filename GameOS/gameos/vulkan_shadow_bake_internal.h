@@ -20,6 +20,7 @@ constexpr VkFormat kWorkFmt = VK_FORMAT_R8_UNORM;          // a tile's resolved 
 constexpr uint32_t kTileLevels = 6;                        // levels 0..5 of a tile (512..16) or a sub-tile (128..4) are encoded where they lie
 constexpr uint32_t kTopLevel = 5;                          // the coarse top image is mask level 5; the levels below it are re-derived from it
 constexpr uint32_t kSubTilesPerFrame = 2;                  // the dirty-update budget: about 0.12 ms of GPU each on the 7900 XTX (0.3 ms target)
+constexpr uint64_t kStartHoldFrames = 240;               // mission-start hold of the load bake's transients
 constexpr uint64_t kDirtyIdleFrames = 1800;               // the dirty path's transients go after this long without a batch (about 30 s)
 constexpr int kDirtyGrowTexels = 24;                       // the blurred fade (16) and the 3x3 resolve (1) read this far past a change
 constexpr uint32_t kSliceSubTile = kTileLevels;            // encoder parameter slices: 0..5 tile levels, 6..11 sub-tile levels, then the top
