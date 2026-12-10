@@ -368,5 +368,6 @@
   "tools/mc2texcook/encode_baked_levels.py": "Operator-run BC7 block-encode step of the terrain detail bake (usage in its docstring, after bake_terrain_detail.py --raw); no repo caller by design.",
   "scripts/gulag_release_fetch.sh": "Box-side fetch+unpack of the public 0.1.3 release for the gulag save repro; operator-run via box_run (usage in its header); no repo caller by design.",
   "scripts/gulag_release_rows.sh": "Box-side release-build rows for the gulag save repro; operator-run via box_run; no repo caller by design.",
-  "scripts/profile_4k.py": "Operator-run 4K CPU+GPU frame profile of the battle bench and mc2_01/10/24 sweeps (usage in its docstring); no repo caller by design."
+  "scripts/profile_4k.py": "Operator-run 4K CPU+GPU frame profile of the battle bench and mc2_01/10/24 sweeps (usage in its docstring); no repo caller by design.",
+  "tools/box/tsan_run.sh": "Box TSan overlap run, operator-run as 'sh:bash tools/box/tsan_run.sh' through tools/box_run.py row text (usage in its header); no repo caller by design."
 }
