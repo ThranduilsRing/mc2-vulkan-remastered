@@ -1179,6 +1179,10 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CMAKE_CXX_COMPILER_ID STREQUAL "Clang"
         target_link_options(mc2 PRIVATE -nostdlib++ -Wl,--exclude-libs,ALL)
     endif()
     target_link_libraries(mc2 -Wl,-Bstatic c++ c++abi unwind -Wl,-Bdynamic)
-    target_link_options(crashpad_handler PRIVATE -nostdlib++ -Wl,--exclude-libs,ALL)
+    if(MC2_TSAN)   # crashpad_handler is instrumented too (root -fsanitize=thread): the same allocator rule applies to it
+        target_link_options(crashpad_handler PRIVATE -nostdlib++ -Wl,--exclude-libs,libc++.a:libc++abi.a:libunwind.a)
+    else()
+        target_link_options(crashpad_handler PRIVATE -nostdlib++ -Wl,--exclude-libs,ALL)
+    endif()
     target_link_libraries(crashpad_handler PRIVATE -Wl,-Bstatic c++ c++abi unwind -Wl,-Bdynamic)
 endif()
