@@ -41,6 +41,7 @@ def slot(tmp_path, monkeypatch):
     monkeypatch.setattr(lane_slot, "SCRATCH", str(tmp_path / "scratch"))
     monkeypatch.setattr(lane_slot, "INSTALLS", str(tmp_path / "inst"))
     monkeypatch.setattr(lane_slot, "STRAY_DIR", str(tmp_path / "stray"))
+    monkeypatch.setattr(lane_slot, "MIN_FREE_GB", (0, 0))   # the host's real free space is not under test unless a test sets it
     return r
 
 
@@ -103,6 +104,35 @@ def test_release_retiring_slot_never_starts_warm(slot, monkeypatch):
     monkeypatch.setattr(lane_slot, "SLOT_PATHS", [])
     monkeypatch.setattr(lane_slot, "_start_warm", lambda p: pytest.fail("retiring slot warmed"))
     lane_slot.release(slot, warm=True)
+
+
+def test_release_prunes_slot_scratch_and_non_warm_trees_only(slot):
+    ignores = Path(slot, ".git", "info", "exclude")
+    ignores.write_text("scratch/\nbuild*/\n")
+    for name in ("scratch", "build-finish-base", "build-clang-rel", "build64-tests", "build-alltargets", "build64-ninja", "build-cc-tests"):
+        Path(slot, name).mkdir()
+        (Path(slot, name) / "f.bin").write_bytes(b"x")
+    assert sorted(lane_slot.prune_slot_tree(slot)) == sorted(lane_slot.RELEASE_PRUNE)   # release calls this for every mc2-slotNN
+    assert [n for n in lane_slot.RELEASE_PRUNE if Path(slot, n).exists()] == []
+    assert Path(slot, "build64-ninja", "f.bin").exists() and Path(slot, "build-cc-tests", "f.bin").exists()
+
+
+def test_prune_never_deletes_a_tree_with_tracked_files(slot):
+    Path(slot, "scratch").mkdir()
+    Path(slot, "scratch", "kept.txt").write_text("tracked")
+    _git(slot, "add", "-f", "scratch/kept.txt")
+    _git(slot, "commit", "-qm", "track")
+    assert lane_slot.prune_slot_tree(slot) == []
+    assert Path(slot, "scratch", "kept.txt").exists()
+
+
+def test_acquire_refuses_a_new_lane_under_the_disk_floor(slot, monkeypatch):
+    monkeypatch.setattr(lane_slot, "MIN_FREE_GB", (50, 25))
+    monkeypatch.setattr(lane_slot.shutil, "disk_usage", lambda p: SimpleNamespace(free=10 * 2**30))
+    with pytest.raises(SystemExit, match="under the 50 GiB floor"):
+        lane_slot.acquire("claude/lane-x", no_warm=True)
+    monkeypatch.setenv("MC2_MIN_FREE_GB", "5,5")
+    lane_slot.check_disk_budget()   # the env override lowers the floor below the 10 GiB free
 
 
 def test_release_and_reacquire_keep_install_and_scratch(slot):
