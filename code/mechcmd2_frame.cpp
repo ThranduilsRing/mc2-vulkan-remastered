@@ -49,11 +49,13 @@ void __stdcall UpdateRenderers()
 
 		{
 			ZoneScopedN("UpdateRenderers setupStates");
+#ifdef MC2_IMGUI
             int x=0,y=0,w=0,h=0;
             float displayW=0,displayH=0;
             if (GuiRuntime::EditorSceneRect(x,y,w,h) && GuiRuntime::GetDisplaySize(displayW,displayH) && displayW>0 && displayH>0)
                 gos_SetupViewport(1,1.0,1,bColor, x/displayW,y/displayH,(x+w)/displayW,(y+h)/displayH);
             else
+#endif
 			    gos_SetupViewport(1,1.0,1,bColor, 0.0, 0.0, 1.0, 1.0 );
 			gos_SetRenderState( gos_State_Filter, gos_FilterBiLinear );
 
@@ -405,7 +407,11 @@ void __stdcall DoGameLogic()
 			{
 				long result = logistics->update();
 				const auto coopMission = mc2::net::takeLobbyStart();
-				if (!coopMission.empty() || (GuiRuntime::IsEditorMode() && !mission->isActive())) {
+				if (!coopMission.empty()
+#ifdef MC2_IMGUI
+					|| (GuiRuntime::IsEditorMode() && !mission->isActive())
+#endif
+					) {
 					if (!coopMission.empty()) logistics->getMissionBegin()->end();
 					logistics->stop();
 					if (!coopMission.empty()) std::snprintf(missionName, sizeof(missionName), "%s", coopMission.c_str());
