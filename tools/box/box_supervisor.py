@@ -10,12 +10,15 @@ Every 30 s (one tick; `--once` runs one tick and exits):
             /workspace/locks/gpu<N>.stopped) and SIGCONT when the gate ends or this starts. BOX_GPU3_ENFORCE=log only logs. A gate-GPU lock
             held by anything but a box_run lane script is a problem
   repin     Blender / asset scripts (blender-5, scene2.py, micro.py) onto BUILD_CPUS (cores.env), off the game cores
+  pin games every PIN_EVERY_S (5 s, so a wrong pin is fixed within 10 s): any GPU game under /workspace/lanes/<lane>/install/mc2 is pinned to the cores of its GPU
+            slot (GPU<n>_CPUS k-th core + GAME_SIBLING_OFFSET sibling; the whole GPU for an exclusive row), whichever box_run version started it
+            (an old client left games on the PC's masks, 12-10). Every move is logged and kept in state["pin_fixes"] (box_health reports it as corrected)
   status    /workspace/STATUS.json (filler/status.py), /workspace/supervisor.heartbeat, /workspace/supervisor.state.json
   autosync  when the mirror's nifty tip is ahead of the filler's current_sha: queue `bash /workspace/filler/sync.sh --mirror` in pueue group build
             (one try per sha, 10 min apart)
 Log: /workspace/logs/box-supervisor.log (every restart, reap, stop and resume). Liveness is /proc/<pid> only (never a signal 0).
 """
-import json, os, signal, subprocess, sys, time
+import json, os, re, signal, subprocess, sys, time
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.realpath(__file__)), "filler"))
 import status   # noqa: E402  (tools/box/filler/status.py; the release dir keeps this file and filler/ side by side)
@@ -34,6 +37,8 @@ MIRROR = W + "/toolchains/mirror.git"
 PUEUE = W + "/toolchains/pueue/pueue"
 NIFTY = "refs/heads/claude/nifty-mendeleev"
 INTERVAL = 30
+PIN_EVERY_S = 5
+GAME_RE = re.compile(r"^" + re.escape(W) + r"/lanes/([^/]+)/install/mc2$")
 STALE_OWNER_S = 60
 STALE_WANT_S = 600
 FLAP_N, FLAP_WINDOW_S = 5, 600
@@ -446,6 +451,108 @@ def repin():
             subprocess.run(["taskset", "-apc", bc, str(pid)], capture_output=True, timeout=10)
 
 
+def cores_env():
+    out = {}
+    try:
+        with open(f"{LOCKS}/cores.env") as f:
+            for ln in f:
+                k, sep, v = ln.strip().partition("=")
+                if sep and not k.startswith("#"):
+                    out[k] = v.strip().strip('"')
+    except OSError:
+        pass
+    return out
+
+
+def cpu_list(spec):
+    out = []
+    for part in (spec or "").split(","):
+        a, _, b = part.strip().partition("-")
+        if a.isdigit() and (not b or b.isdigit()):
+            out += list(range(int(a), int(b or a) + 1))
+    return out
+
+
+def cpu_spec(cpus):
+    return ",".join(str(c) for c in sorted(set(cpus)))
+
+
+def game_cpus(env, gpu, slot):
+    """Cores of one game: slot k of GPU n = its k-th core c and the SMT sibling c+GAME_SIBLING_OFFSET (box_run's gl_lock rule); slot None = the whole GPU set"""
+    cores = cpu_list(env.get(f"GPU{gpu}_CPUS", ""))
+    if not cores:
+        return None
+    off = int(env["GAME_SIBLING_OFFSET"]) if env.get("GAME_SIBLING_OFFSET", "").isdigit() else 0
+    pick = [cores[slot % len(cores)]] if slot is not None else cores
+    return sorted(set(pick) | ({c + off for c in pick} if off else set()))
+
+
+def slot_owners():
+    """{owner pid: (gpu, slot or None)} for every live gpu<n>[.s<k>].owner (a legacy gpu<n>.owner = exclusive = slot None)"""
+    out = {}
+    try:
+        names = os.listdir(LOCKS)
+    except OSError:
+        return out
+    for n in names:
+        m = re.fullmatch(r"gpu(\d+)(?:\.s(\d+))?\.owner", n)
+        pid = read_pidfile(f"{LOCKS}/{n}") if m else None
+        if m and alive(pid):
+            out[pid] = (int(m.group(1)), int(m.group(2)) if m.group(2) else None)
+    return out
+
+
+def allowed_cpus(pid):
+    try:
+        with open(f"{PROC}/{pid}/status") as f:
+            for ln in f:
+                if ln.startswith("Cpus_allowed_list:"):
+                    return cpu_list(ln.split(":", 1)[1].strip())
+    except OSError:
+        pass
+    return None
+
+
+def pin_games(state, now, query=nvidia_query, run=subprocess.run):
+    """Every GPU game of a lane (/workspace/lanes/<lane>/install/mc2, not --headless) is pinned to its GPU slot's cores. The GPU comes from the gpu lock owner
+    above the game (box_run's lane script), else from nvidia-smi's bus of that pid; no GPU = a CPU row, left alone. Returns the list of fixes made."""
+    env = cores_env()
+    cands = []
+    for pid in all_pids():
+        c = cmdline(pid).split()
+        m = GAME_RE.match(c[0]) if c else None
+        if m and "--headless" not in c:
+            cands.append((pid, m.group(1)))
+    if not cands:
+        return []
+    owners = slot_owners()
+    bus_gpu = None
+    fixes = []
+    for pid, lane in cands:
+        tgt = next(((g, k) for o, (g, k) in owners.items() if descends(pid, o)), None)
+        if tgt is None:
+            if bus_gpu is None:
+                buses, apps = query()
+                inv = {b: g for g, b in (buses or {}).items()}
+                bus_gpu = {p: inv.get(b) for b, p, _, _ in (apps or [])}
+            g = bus_gpu.get(pid)
+            tgt = (g, None) if g is not None else None
+        if tgt is None:
+            continue
+        want = game_cpus(env, *tgt)
+        got = allowed_cpus(pid)
+        if not want or got is None or sorted(got) == want:
+            continue
+        r = run(["taskset", "-apc", cpu_spec(want), str(pid)], capture_output=True, timeout=10)
+        fix = {"t": int(now), "pid": pid, "lane": lane, "gpu": tgt[0], "slot": tgt[1], "was": cpu_spec(got), "now": cpu_spec(want), "rc": r.returncode}
+        log(f"pin: game pid {pid} lane {lane} GPU {tgt[0]} slot {tgt[1]}: cpus {fix['was']} -> {fix['now']} (taskset rc {r.returncode})")
+        fixes.append(fix)
+    if fixes:
+        state["pin_fixes"] = (state.get("pin_fixes", []) + fixes)[-50:]
+        state["pin_fixed_total"] = state.get("pin_fixed_total", 0) + len(fixes)
+    return fixes
+
+
 def git_mirror(*a):
     r = console_child.run_console(subprocess.run, ["git", "--git-dir", MIRROR, *a], capture_output=True, text=True, timeout=30)  # background-launch: allow runs on the Linux box only (supervisor child: filler worker/pueue/git); never this desktop
     return r.returncode, r.stdout.strip()
@@ -514,6 +621,7 @@ def tick(state, now=None):
             problems.append(f"filler worker{k} in restart backoff")
     try:
         repin()
+        pin_games(state, now)
     except (OSError, subprocess.TimeoutExpired):
         pass
     try:
@@ -542,14 +650,21 @@ def main(argv=None):
     if "--once" not in argv:
         resume_stopped("supervisor start")   # a restart never leaves an intruder frozen; the next tick stops it again if a gate still runs
         log(f"box-supervisor start pid {os.getpid()}")
+    last = 0.0
     while True:
         try:
-            tick(state)
+            if time.time() - last >= INTERVAL or "--once" in argv:
+                last = time.time()
+                tick(state)
+            else:   # between full ticks: only the game pin, so a mis-pinned game is fixed within PIN_EVERY_S
+                pin_games(state, time.time())
+                state["pin_tick"] = time.time()
+                write_json(STATE, state)
         except Exception as ex:   # the watchdog must outlive one bad tick; supervisord restarts it if it dies anyway
             log(f"tick error: {type(ex).__name__}: {ex}")
         if "--once" in argv:
             return 0
-        time.sleep(INTERVAL)
+        time.sleep(PIN_EVERY_S)
 
 
 if __name__ == "__main__":
