@@ -491,7 +491,7 @@ def job_command(action, args):
             owner = set_lane_lease(directory, lane, now)
             metadata.write_text(json.dumps({"lane": lane, "id": owner["id"]}))
             env = dict(os.environ, MC2_BOX_LANE=lane, MC2_BOX_JOB_ID=job, MC2_BOX_LEASE_ID=owner["id"])
-            console_child.run_console(subprocess.Popen, command, env=env, start_new_session=True)
+            console_child.run_console(subprocess.Popen, ["bash", *command], env=env, start_new_session=True)
     return 0
 
 
