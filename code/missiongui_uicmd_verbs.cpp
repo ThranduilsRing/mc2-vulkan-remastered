@@ -245,7 +245,15 @@ void MissionInterfaceManager::commandVerbsTick()
 {
 	printWatches();
 	if (s_pinnedId >= 0 && ObjectManager) {
-		if (GameObjectPtr o = ObjectManager->findByPartId(s_pinnedId); o && !o->isMover()) { o->setSelected(true); o->setTargeted(true); }
+		if (GameObjectPtr o = ObjectManager->findByPartId(s_pinnedId); o && !o->isMover()) {
+			o->setSelected(true);
+			o->setTargeted(true);
+			// The sim worker's update may already have run this frame with the flags cleared by the last extract; push the
+			// state straight into the appearance so the next extract commits it (what the cursor hover reaches via update).
+			if (auto* app = o->getAppearance())
+				app->setObjectParameters(o->getPosition(), o->getRotation(), DRAW_BARS | DRAW_TEXT | DRAW_BRACKETS | DRAW_COLORED,
+					o->getTeamId(), Team::getRelation(o->getTeamId(), Team::home->getId()));
+		}
 		else s_pinnedId = -1;
 	}
 	if (!s_walk.active || !ObjectManager) return;
