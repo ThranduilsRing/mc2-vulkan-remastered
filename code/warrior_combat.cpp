@@ -34,13 +34,15 @@ extern long MovePathManager_getFrameCounter (void);
 // weapon's minimum, so LRMs were refused every volley and never showed a launch. The summary is logged once per capture.
 struct FxFixtureVolley { int fired = 0, recycle = 0, other = 0; };
 
-static FxFixtureVolley fxFireBankAlongFacing (MoverPtr mech, float time) {
+// onlySlot >= 0 (MC2_FX_FORCE_SPAWN=3..8 -> weapon slot 0..5): fire that one weapon of the bank, so a capture isolates one weapon's effect.
+static FxFixtureVolley fxFireBankAlongFacing (MoverPtr mech, float time, long onlySlot = -1) {
 	FxFixtureVolley v;
 	const glm::vec3 pos = mech->getPosition();
 	glm::vec3 facing = mech->getRotationVector();
 	facing.z = 0.0f;
 	for (long cw = 0; cw < mech->numWeapons; cw++) {
 		const long wi = mech->numOther + cw;
+		if (onlySlot >= 0 && cw != onlySlot) continue;
 		const float meters = mc2_fx_aim::fixtureAimDistance(WeaponRanges, NUM_WEAPON_RANGE_TYPES,
 			MasterComponent::masterList[mech->inventory[wi].masterID].getWeaponRange());
 		glm::vec3 targetPoint = pos + facing * (meters * worldUnitsPerMeter);
@@ -442,11 +444,18 @@ void MechWarrior::updateActions (void) {
     if (mc2::gate::is<"MC2_FX_FORCE_SPAWN", "9">())
         gosFX::PointCloud::PrepareOracle();
 
+	// =3..8: only the first mech that fires, and only its weapon slot 0..5 (an isolated-weapon capture); loop / 2 / 9 fire every mech's whole bank.
+	static const long s_fxOnlySlot = mc2::gate::is<"MC2_FX_FORCE_SPAWN", "3">() ? 0 : mc2::gate::is<"MC2_FX_FORCE_SPAWN", "4">() ? 1 :
+		mc2::gate::is<"MC2_FX_FORCE_SPAWN", "5">() ? 2 : mc2::gate::is<"MC2_FX_FORCE_SPAWN", "6">() ? 3 :
+		mc2::gate::is<"MC2_FX_FORCE_SPAWN", "7">() ? 4 : mc2::gate::is<"MC2_FX_FORCE_SPAWN", "8">() ? 5 : -1;
 	if (s_fxLoop) {
 		static float s_nextFire = 0.0f;
-		if (myVehicle && scenarioTime > 5.0f && scenarioTime >= s_nextFire && myVehicle->canFireWeapons()) {
+		static long s_firstWid = -1;
+		if (myVehicle && s_fxOnlySlot >= 0 && s_firstWid >= 0 && myVehicle->getWatchID() != s_firstWid) {}
+		else if (myVehicle && scenarioTime > 5.0f && scenarioTime >= s_nextFire && myVehicle->canFireWeapons()) {
 			glm::vec3 pos = myVehicle->getPosition();
-			const int firedCount = fxFireBankAlongFacing(myVehicle, scenarioTime).fired;
+			const int firedCount = fxFireBankAlongFacing(myVehicle, scenarioTime, s_fxOnlySlot).fired;
+			if (firedCount > 0 && s_fxOnlySlot >= 0 && s_firstWid < 0) s_firstWid = myVehicle->getWatchID();
 			if (firedCount > 0) {
 				s_nextFire = scenarioTime + 0.05f;   // ~20 volleys/sec -> a live bolt every frame
 				mc2::fmt::print_out("[FX_FORCE_SPAWN loop] event=mech_fire wid={:d} weapons={:d} pos={:.0f},{:.0f},{:.0f} scenarioTime={:.2f}\n",
