@@ -9,12 +9,13 @@ usage: box-health [--floor-gb 15] [--rows 12]     exit 0 = healthy, 1 = at least
   cpu         nproc, the cgroup quota (cpu.max), load and load / quota, throttling
   toolchain   clang-20 / cmake / ninja / driver versions, VVL dir
   rows        the last N box_run rows (lane, sha, row, rc) and the latest filler results and failures
-Never reads the process environment or /etc/environment (they hold credentials): every field comes from files or tool output listed above.
+Process ownership diagnostics report lane, job and lease metadata.
 """
 import argparse, glob, hashlib, json, os, re, subprocess, sys, time
 
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
 import box_supervisor as sup   # noqa: E402
+import box_qc as qc            # noqa: E402
 import console_child           # noqa: E402  (box_supervisor put the release on sys.path)
 import status                  # noqa: E402  (box_supervisor put filler/ on sys.path)
 
@@ -537,7 +538,9 @@ def corrected(now, problems):
     if not shim_ok:
         problems.append(f"ninja shim missing at {shim}: an old client's -j30 build would run unclamped (deploy: py -3 tools/box_run.py --deploy-box)")
     qc = read_json(os.environ.get("MC2_BOX_QC_JSON", sup.W + "/state/qc.json")) or {}
-    return {"game_pins": pins, "ninja_clamps": clamps, "ninja_shim": shim_ok, "ninja_kills": [e for e in qc.get("events", []) if isinstance(e, str)][-10:],
+    ninja_kills = [e for e in qc.get("events", []) if isinstance(e, str) and
+                   ("exceeds BUILD_JOBS" in e or "killed ninja" in e)]
+    return {"game_pins": pins, "ninja_clamps": clamps, "ninja_shim": shim_ok, "ninja_kills": ninja_kills[-10:],
             "note": "corrected automatically, not problems"}
 
 
@@ -601,8 +604,31 @@ def main(argv=None):
     ap.add_argument("--for", dest="purpose", choices=("merge", "lane"), default="merge")
     a = ap.parse_args(argv)
     doc = build(a.floor_gb, a.rows, purpose=a.purpose)
+    if a.purpose == "merge" and not doc["ok"]:
+        qc.reap_once()
+        doc = build(a.floor_gb, a.rows, purpose=a.purpose)
+        if not doc["ok"]:
+            explain_processes(doc)
     print(json.dumps(doc, indent=1))
     return 0 if doc["ok"] else 1
+
+
+def explain_processes(doc):
+    now = time.time()
+    with qc.lane_lock() as directory:
+        plist = qc.procs(qc.PROC)
+        stats, tags = qc.process_owners(plist, qc.PROC)
+        details = qc.proc_details(plist, stats, tags, directory, now, qc.PROC)
+    pids = {p["pid"] for g in doc["gpus"] for p in g["procs"]}
+    pids.update(p["pid"] for key in ("holders", "orphans") for p in doc["build_queue"][key])
+    pids.update(pid for pid, argv in plist if qc.workload(argv))
+    doc["admission_processes"] = []
+    for pid in sorted(pids):
+        detail = details.get(pid, {"pid": pid, "lane": None, "lease_age_s": None})
+        doc["admission_processes"].append(detail)
+        age = detail["lease_age_s"]
+        doc["problems"].append(f"pid {pid} lane={detail['lane'] or 'unknown'} "
+                               f"lease_age={str(age) + 's' if age is not None else 'unknown'}")
 
 
 if __name__ == "__main__":

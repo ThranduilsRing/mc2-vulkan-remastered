@@ -75,12 +75,10 @@ def test_box_qc_sample_flags_wide_ninja_bad_pin_stacked_games_and_stale_pc_heart
     plist = [(10, ["ninja", "-C", "b", "-j30"]), (11, ["ninja", "-C", "c", "-j30"]),
              (20, ["/w/lanes/a/install/mc2"]), (21, ["/w/lanes/b/install/mc2"])]
     util = {0: {"util": 0, "bus": "A"}, 1: {"util": 0, "bus": "B"}, 3: {"util": 0, "bus": "D"}}
-    killed = []
     doc = box_qc.sample(now=NOW, plist=plist, util=util, apps={20: "A", 21: "A"}, cores_text=CORES, affinity=lambda pid: {8, 9} if pid == 20 else {0, 1},
-                        kill=lambda pid, sig: killed.append(pid), prev_events=[])
+                        dead={10, 11}, previous={})
     text = " | ".join(doc["alarms"])
-    # box-enforce-1: an over-wide ninja is TERMed by box-qc (so it no longer shows as a standing width alarm); the bad pin and stacked games still alarm
-    assert sorted(killed) == [10, 11] and "ninja -j sum" not in text
+    assert "ninja -j sum" not in text
     assert "affinity [8, 9] outside GPU 0" in text and "2+ while another has 0" in text
     assert "PC watchdog heartbeat missing" in text
 
