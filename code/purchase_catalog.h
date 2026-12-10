@@ -116,7 +116,7 @@ std::vector<std::string> missingBonusFiles(const std::vector<std::string>& passe
         const auto name = bonusFileName(mission);
         if (name.empty() || std::any_of(held.begin(), held.end(), [&](std::string_view h) { return lower(h) == lower(name); })) continue;
         const auto path = std::string(dir) + name;
-        if (exists(path)) out.push_back(path);
+        if (exists(path) && std::find(out.begin(), out.end(), path) == out.end()) out.push_back(path);   // a mission listed twice must not restore its file twice
     }
     return out;
 }
