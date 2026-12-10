@@ -321,6 +321,7 @@ void gosRenderer::drawText(mc2::czstring text, bool singleLine) {
             call.scaleExempt = s_hud_scale_exempt;
         call.canvasExempt = (s_hud_canvas_exempt_mode < 0)
             ? s_hud_scale_exempt : (s_hud_canvas_exempt_mode != 0);
+            call.postOffsetFx = g_hudPostOffsetFx; call.postOffsetFy = g_hudPostOffsetFy;   // text follows its panel's anchor
             call.textGroup = s_hud_text_group;
             s_hud_text_group = 0;
             hudBatch_.push_back(std::move(call));
