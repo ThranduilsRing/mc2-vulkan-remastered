@@ -103,6 +103,14 @@ def test_a_caller_that_already_holds_a_ticket_is_clamped_but_not_charged_twice(s
     assert len([ln for ln in r.stdout.splitlines() if ln.startswith("TICKET")]) == 1   # only the caller's ticket; the shim took none
 
 
+def test_an_older_clients_ticket_without_a_class_prefix_counts_as_the_callers(shim):
+    # 12-10: box-lane-04's older client holds <ns>.<lane>.<pid>; the shim must not queue a second ticket behind it (that stalled the lane's own build)
+    pre = f'mkdir -p "{posix(shim.q)}"; echo $$ > "{posix(shim.q)}/1796935486701660887.box-lane-04.$$"; '
+    r = shim.run("-C build64-ninja -j30 mc2", prefix=pre)
+    assert "caller's ticket" in r.stderr and "REAL-NINJA -C build64-ninja mc2 -j8" in r.stdout, r.stdout + r.stderr
+    assert len([ln for ln in r.stdout.splitlines() if ln.startswith("TICKET")]) == 1
+
+
 def test_a_merge_ticket_owns_the_whole_compile_budget(shim):
     pre = f'mkdir -p "{posix(shim.q)}"; echo $$ > "{posix(shim.q)}/01111.merge-x.$$.merge"; '
     r = shim.run("-j4 mc2", prefix=pre)
