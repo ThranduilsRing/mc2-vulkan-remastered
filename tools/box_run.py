@@ -28,6 +28,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "scripts"))
 import console_child  # noqa: E402
 import build_tokens  # noqa: E402
+import integration_ref  # noqa: E402
 
 BOX_FILE = os.environ.get("MC2_BOX_FILE", "A:/Games/mc2-ops/BOX")   # the one address file: host=, port=, key= lines
 
@@ -826,6 +827,8 @@ if [ -z "$SOURCE_ONLY" ]; then
 fi
 tick install
 export INSTALL=$I OUT
+# Busy 4K captures ran at ~2.4 fps. Completed poses still exit early.
+export MC2_CAPTURE_MIN_FPS=${MC2_CAPTURE_MIN_FPS:-2}
 export TMPDIR=$L/tmp; mkdir -p $TMPDIR
 grc() { nice -n 19 taskset -c "$BCPUS" "$@" 8>&- 16>&-; }   # CPU rows (build, unit, cpu:, sh:): BUILD_CPUS, no GPU lock
 #@@GPU_LOCK_LIB@@
@@ -1612,6 +1615,26 @@ def check_behind_box_fix(repo):
     return r.returncode
 
 
+def stale_sim_pins(repo, rows, sha):
+    """Find requested pins changed upstream since this lane forked."""
+    pins = set()
+    for row in rows:
+        parts = row.split(":")
+        if parts[0] == "determinism" and len(parts) > 1:
+            pins.add(f"tests/smoke/sim_determinism/{parts[1]}.json")
+        elif parts[0] == "saveload":
+            pins.add(f"tests/saveload/baselines/linux/{parts[1] if len(parts) > 1 else 'mc2_01'}.json")
+    ref = integration_ref.resolve(repo) if pins else None
+    if not ref:
+        return None, []
+    upstream = git("rev-parse", ref, repo=repo)
+    fork = git("merge-base", sha, upstream, repo=repo)
+    updated = git("diff", "--name-only", fork, upstream, "--", *sorted(pins), repo=repo).splitlines()
+    if not updated:
+        return ref, []
+    return ref, git("diff", "--name-only", sha, upstream, "--", *updated, repo=repo).splitlines()
+
+
 def box_has(sha):
     if MIRROR_REFS is not None and sha in MIRROR_REFS:
         return True   # a ref tip the probe already listed: no round trip
@@ -1798,6 +1821,11 @@ def main():
     if a.dry_run:
         print(f"[box_run] lane=/workspace/lanes/{branch} branch={abbrev} sha={sha} rows={a.rows} reports={local_reports(repo, sha[:8])}")
         return 0
+    ref, stale = stale_sim_pins(repo, a.rows, sha)
+    if stale:
+        print(f"[box_run] REFUSED: requested baseline pins changed on {ref} since this lane forked. "
+              f"Rebase onto {ref} before running these rows: {', '.join(stale)}", file=sys.stderr)
+        return 2
     check_behind_box_fix(repo)
     t = {}
     t0 = time.time()
