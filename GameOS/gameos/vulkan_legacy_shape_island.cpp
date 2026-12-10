@@ -132,6 +132,7 @@ struct TexEntry {
 // parked island ahead of the device).
 struct Island : mc2vk::IslandState {
     bool inited = false, disabled = false, preview = false, previewPublished = false;
+    int  waitStrikes = 0;   // consecutive submission-slot wait timeouts (vk_island_util::waitStrike)
     mc2vk::GpuTicket previewTicket;
     mc2vk::ResidentTextureRef previewColor;
     mc2vk::OwnedImage previewNormal, previewDepth;
@@ -536,8 +537,9 @@ extern "C" int mc2_vk_legacy_shape_island_run(int w, int h, const Mc2LegacyMlrFr
     const uint32_t par = s->nextSlot;
     {
         ZoneScopedN("VKIsl.Legacy.FenceWait"); mc2::battlebench::WaitScope gpuWait1(mc2::battlebench::WaitGpuMainNs);
-        if (!rctx.wait(s->submitted[par], 5000000000ull, "legacy submission slot")) {
-            setFallback("submission_slot_timeout"); s->disabled = true; return 0;
+        // One 5 s timeout skips the frame and retries; only kMaxWaitTimeouts in a row (device lost) disables the island.
+        if (!vk_island_util::waitStrike(s->waitStrikes, s->disabled, rctx.wait(s->submitted[par], 5000000000ull, "legacy submission slot"), "VK_LEGACY_SHAPE")) {
+            setFallback("submission_slot_timeout"); return 0;
         }
     }
 

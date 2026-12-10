@@ -313,6 +313,13 @@ bool ovl_init(TerrainIsland* s, OvlState* o, int w, int h) {
 
 }  // namespace
 
+// A permanent overlay failure: also decline, so mc2_vk_overlay_enabled() turns off and the GL producers draw again
+// (the same contract as an init failure); a bare o->disabled left the overlays and decals undrawn for the session.
+static void ovl_disable(OvlState* o) {
+    o->disabled = true;
+    g_ovlDeclined = true;
+}
+
 extern "C" int mc2_vk_overlay_enabled() {
     return g_ovlDeclined ? 0 : 1;
 }
@@ -402,7 +409,7 @@ extern "C" int mc2_vk_overlay_run(int w, int h) {
     for (const OvlPending& p : pending) if (!p.isStatic) dynBytes += static_cast<VkDeviceSize>(p.vertCount) * kOvlVertStride;
 
     // Persistent static bake: upload only changed vertices, retiring the preceding version.
-    if (!ovl_prepare_static(s, o, pending)) { o->disabled = true; return 0; }
+    if (!ovl_prepare_static(s, o, pending)) { ovl_disable(o); return 0; }
     // Draw list in submission order; dynamic verts packed back to back.
     VkDeviceSize dynOff = 0;
     std::vector<std::pair<const OvlPending*, uint32_t>> dynRuns;   // (pending, first vertex in the dyn stream)
@@ -495,7 +502,7 @@ extern "C" int mc2_vk_overlay_run(int w, int h) {
     VkCommandBufferBeginInfo bi{};
     bi.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO;
     bi.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
-    if (vkBeginCommandBuffer(cb, &bi) != VK_SUCCESS) { o->disabled = true; return 0; }
+    if (vkBeginCommandBuffer(cb, &bi) != VK_SUCCESS) { ovl_disable(o); return 0; }
     {
         MC2_VK_GPU_SCOPE(listsScope, cb, "VKIsl.LightLists");
         s->lightLists.record(rctx, cb, par);
@@ -567,12 +574,12 @@ extern "C" int mc2_vk_overlay_run(int w, int h) {
     flushPending();
     mc2vk::dynrender::end(rctx, cb);
     gpuScope.end();
-    if (vkEndCommandBuffer(cb) != VK_SUCCESS) { o->disabled = true; return 0; }
+    if (vkEndCommandBuffer(cb) != VK_SUCCESS) { ovl_disable(o); return 0; }
     VkSubmitInfo si{};
     si.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO;
     si.commandBufferCount = 1; si.pCommandBuffers = &cb;
     { ZoneScopedN("VKIsl.Overlay.Submit");
-      if (mc2vk::submitGraphics(si, VK_NULL_HANDLE) != VK_SUCCESS) { o->disabled = true; return 0; } }
+      if (mc2vk::submitGraphics(si, VK_NULL_HANDLE) != VK_SUCCESS) { ovl_disable(o); return 0; } }
     s->ovlSubmitted[par] = rctx.tracker().now();
     for (const auto& item : items)
         if (item.kind & 4u) o->statics[item.kind & 3u].used = true;
