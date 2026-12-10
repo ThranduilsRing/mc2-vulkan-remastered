@@ -1,58 +1,27 @@
-# MC2 Vulkan — mc2-main (canonical, branch `claude/nifty-mendeleev`)
+# MC2 Vulkan remaster: project rules
 
-MechCommander 2 engine port: Vulkan-only engine renderer, PBR terrain, shadows, ImGui UI, mod support.
+MechCommander 2 engine port: Vulkan-only renderer, PBR terrain, shadows, ImGui UI, mod support.
+Standing goal (owner 12-02, do not remove): approach the theoretical maximum frame rate; ask "what would it take" against the hardware floor, never "not reachable".
 
-**[DO NOT REMOVE] Standing goal (owner 12-02):** approach the theoretical maximum render speed / frame rate. Frame perf as "what would it take" against the hardware floor (RX 7900 XTX), never "not reachable".
+## Integration and tools
+- Integration branch is `origin/main` (name in `A:/Games/mc2-ops/INTEGRATION_REF`). Lanes branch from it; merges push to it.
+- Run tools (`tools/box_run.py`, `lane_slot.py`, `lane_merge.py`) from `A:/Games/mc2-maintools`, a worktree kept at origin/main. `A:/Games/mc2-main` is parked on an old branch: not main, not a source of tools.
+- Lane rules for every agent and model: `A:/Games/mc2-ops/lane-rules.md` (current text only). Models: lanes Sol medium (gpt-6.2-sol), reviews GLM 5.4; Opus only owner-named or RCA-CRASH.
 
-## Operating mode (invariants; every new rule replaces one)
+## Invariants
+- One writer per worktree. Lanes commit locally on their own branch, stage by explicit path, never push; merges push. Never touch `README.md`.
+- Vulkan only (the GL backend is gone). Features ship ON; an `MC2_*` gate is a temporary kill-switch (`docs/flags.auto.yaml`).
+- Never trade looks for speed unless the owner agrees: optimize first, win looks back on the fast path.
+- Proof: offline checks first (unit tests, `scripts/lane_finish_check.py` PASS at the final commit); a game run only for what pixels or runtime alone can show. Visual change: open the montage yourself. "Delivered" = rendering in the owner's install.
+- The owner's installs (`A:/Games/mc2-opengl/`, golden `mc2-win64-v0.4c/`) are never overwritten or deployed to while the owner plays.
 
-- **Lane rules (every agent, every model):** `A:/Games/mc2-ops/lane-rules.md`. Read it first. Parallelism: `A:/Games/mc2-ops/JOBS`.
-- **Parallel lanes** work in their own worktree (a `tools/lane_slot.py` slot), one writer per worktree. Merges happen only in merge windows, into the active play branch when one exists (now `claude/play-1113`; `claude/nifty-mendeleev` is fast-forwarded to the gated play tip) (`tools/lane_merge.py --batch`), each followed by an adversarial review. **Architecture first:** asks the owner adds mid-session go on the backlog (memory `process/project-architecture-backlog-2026-10-27.md`). Never stop or deprioritize running architecture lanes for them unless the owner says it's urgent.
-- **Model/effort:** Sol medium lanes and merges, Astra medium reviews, Sonnet medium as fallback; details in the runbook Standing rules (`A:/Games/mc2-ops/orchestrator-runbook-sonnet.md`). Avoid Haiku for build loops.
-- **Game runs / perf:** defaults, off-screen rule and perf routing are in lane-rules; benches use `--acceptance` only in the orchestrator's quiet window.
-- **Acceptance:** visual changes per lane-rules section 7 (montage opened by you, MAD is not a pass signal). "Delivered" means present and rendering in the owner's install. A second failed proof of the same class goes to the owner as a question, not to another continuation (orchestrator; lanes take the safe default).
-- **Basics over process.** A check red on nifty for more than a week gets fixed or deleted.
-- **Features ship ON or not at all.** An `MC2_*` gate is a temporary kill-switch, not a parking spot (legacy gates: `docs/flags.auto.yaml`).
-- **Vulkan only.** The GL backend is removed (`MC2_RENDER_BACKEND=gl` is ignored with a `[RENDER_BACKEND]` log line); don't add GL paths or GL A/B arms.
-- **Mods:** nightly slim non-blocking `mods-slim` check; a break gets a dedicated fix lane; details in lane-rules and `docs/merge-queue-v2.md`.
-- **Lanes commit locally on their own branch and never push or open PRs; merges push.** Merges to ThranduilsRing main are pushed by the orchestrator or merge agents (owner 12-07; the old "local commits only" rule was retired 12-08). GitHub releases, tags, uploads and issue changes need the owner's explicit go. `README.md` holds owner edits: never touch, stage or commit it; commit by explicit path, never `-a`.
-
-## Paths
-
-- Source: `A:/Games/mc2-main/` → dev build `build64-ninja/mc2.exe` (Ninja). VS release/fallback tree and CMake path: `docs/repo-intel.md`.
-- Owner's play install and gate target: `A:/Games/mc2-opengl/mc2-win64-v0.4/` (no deploy or game run there while the owner plays) · Golden: `mc2-win64-v0.4c/` (never overwrite)
-
-## Build → deploy
-
+## Build and deploy
 ```bash
-py -3 scripts/ninja_build.py                     # dev build (fresh tree: py -3 scripts/configure_ninja.py)
-py -3 tools/lane_slot.py acquire --branch <name> [--base <ref>] [--reset-branch] [--no-warm]   # existing branch keeps its tip; release <slot> [--discard] | status
-py -3 scripts/ninja_build.py --warm --base <ref> -j3   # after a base switch: detach at <ref>, build in the background (log build64-ninja/warm.log)
-py -3 scripts/deploy_payload.py <assigned install> --ninja --allow-new-target   # lane; sha256-verified; COMMIT FIRST
-py -3 scripts/deploy_payload.py --target game --ninja                         # mc2-main / merge gate only (v0.4)
+py -3 scripts/ninja_build.py                      # dev build (fresh tree: py -3 scripts/configure_ninja.py)
+py -3 tools/lane_slot.py acquire --branch <name>  # lane worktree slot; release <slot> when done
+py -3 scripts/deploy_payload.py <install> --ninja --allow-new-target   # COMMIT FIRST
 ```
-
-## Proof
-
-**Before you merge** (every agent and model): `CONTRIBUTING.md` section "Before you merge". `py -3 scripts/lane_finish_check.py` must PASS at your final commit, and a test your change makes stale is fixed in the same change. Proof ladder (offline first), lane proof rules and default run lengths: lane-rules section 7. Merge candidate and schedule run the full board:
-
-```bash
-bash scripts/check-contracts.sh                                # full board (~50-90 s)
-py -3 tools/build_contract_harnesses.py --run --unit           # C++ harnesses + doctest tier
-py -3 -B -m pytest scripts/tests/ -q -p no:cacheprovider -n auto   # full suite, parallel (xdist; cap workers: PYTEST_XDIST_AUTO_NUM_WORKERS=<JOBS>)
-```
-
-**Runtime change:** one smoke-lite on your own install, `py -3 scripts/run_smoke.py --lite --keep-logs --exe <install>/mc2.exe` (mc2_10 night + mc2_01 day, 10 s each, all gates incl. shader_error and the deploy fingerprint `[DEPLOY_FINGERPRINT] OK: exe sha=… matches worktree HEAD`). None for docs/tests/tools/scripts. Full tier1, the gate tiers (per merge / `--nightly` / `--weekly`) and the nightly schedule: `docs/merge-queue-v2.md`.
 
 ## Where things are
-
-- `docs/README.md` (docs index) · `docs/tier1_env_vars.md` (`MC2_*` knobs) · `docs/known_issues.md` · `docs/cxx17-coding-rules.md` · `docs/GLOSSARY.md`
-- Gate registry: `RenderCore/RendererFeatureRegistry.h` (generated view: `docs/flags.auto.yaml`) · live design docs: `docs/superpowers/strategy/`
-- Repo intel (rg, clangd, graphify, `repo_query.py`, `ab.py`): `docs/repo-intel.md`
-- Memory (maintainer machine): orchestrator rules in `~/.claude/projects/a--Games-mc2-main/memory/MEMORY.md` (auto-loaded); domain root causes in `~/.claude/projects/A--Games-mc2-opengl-src/memory/MEMORY.md`. Before domain work, read its "Topic sub-indexes" table and the matching `INDEX-*.md`; past root causes live there.
-
-## Code rules
-
-- C++23 (`MC2_CXX_STANDARD=23`, MSVC `/std:c++23preview`), RelWithDebInfo. Full relink after class-layout changes.
-- Tracy zones: 100ns floor, none in per-element hot loops.
-- No emoji in code or logs.
+`docs/README.md` index, `docs/tier1_env_vars.md`, `docs/known_issues.md`, `docs/cxx17-coding-rules.md`, `docs/repo-intel.md`, `CONTRIBUTING.md` ("Before you merge"), `docs/merge-queue-v2.md`.
+Code: C++23, RelWithDebInfo, no emoji in code or logs.
