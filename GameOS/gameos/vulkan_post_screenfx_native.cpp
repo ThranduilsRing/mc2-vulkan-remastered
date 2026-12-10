@@ -51,6 +51,8 @@
 
 
 #include <volk.h>
+#include "Gates/render_options.h"
+#include "visual_tuning_profile.h"
 
 #include <vk_mem_alloc.h>
 
@@ -96,6 +98,19 @@ float mc2ShadowMinSunAltDeg();
 float mc2NightLightFactor();   // mclib/camera.cpp: 0 day/evening .. 1 full night
 static float s_cloudWaterScale = 0.5f;
 void mc2SetCloudWaterScale(float v) { s_cloudWaterScale = v; }   // visual_tuning_profile cloudWaterScale
+static float s_fowCircles[64][4];
+static int   s_fowCount = -1;          // < 0: no home team, FoW off
+static float s_fowStrength = 0.15f, s_fowScale = 1.0f;
+void gos_SetFogOfWarCircles(std::span<const float> xyr, bool on, float strengthScale)
+{
+    s_fowCount = !on ? -1 : static_cast<int>(std::min<size_t>(xyr.size() / 3, 64));
+    for (int i = 0; i < s_fowCount; ++i) {
+        s_fowCircles[i][0] = xyr[i * 3]; s_fowCircles[i][1] = xyr[i * 3 + 1];
+        s_fowCircles[i][2] = xyr[i * 3 + 2]; s_fowCircles[i][3] = 0.f;
+    }
+    s_fowScale = strengthScale;
+}
+extern "C" void gos_SetFogOfWarStrength(float strength) { s_fowStrength = strength; }
 
 namespace {
 
@@ -167,8 +182,10 @@ struct ScreenFxCloudParams {
     float cloudWaterScale;   // off 104 (multiplier on the darkening where depth-world z is at the water plane)
     int   _pad2;             // off 108
     float sunDirCloudH[4];   // off 112 (xyz unit toward sun Z-up, w cloud-base height wu)
+    float fowParams[4];      // off 128 (count, strength, feather, 0)
+    float fowCircles[64][4]; // off 144 (x, y, radius wu, 0)
 };
-static_assert(sizeof(ScreenFxCloudParams) == 128, "ScreenFxCloudParams std140 offsets drifted");
+static_assert(sizeof(ScreenFxCloudParams) == 1168, "ScreenFxCloudParams std140 offsets drifted");
 
 struct ScreenFxShoreParams {
     float screenSize[2];     // off 0
@@ -994,8 +1011,10 @@ unsigned gosPostProcess::runVkPostScreenFxNative()
 {
     ZoneScopedN("VKIsl.Post.ScreenFx");
     // Per-pass parity guards — EXACT mirrors of the GL bodies' early-outs.
-    const bool wantCloud = g_fx.cloudGate != 0
+    const bool wantFow = g_fx.cloudGate != 0 && sceneHasTerrain_ && s_fowCount >= 0 && s_fowStrength * s_fowScale > 0.f;
+    const bool cloudReal = g_fx.cloudGate != 0
         && enableCloudShadow_ && sceneHasTerrain_;
+    const bool wantCloud = cloudReal || wantFow;
     const bool wantShore = g_fx.shoreGate != 0
         && shorelineEnabled_ && sceneHasTerrain_
         && !shorelineSuppressedByTerrainMask_;
@@ -1056,7 +1075,14 @@ unsigned gosPostProcess::runVkPostScreenFxNative()
         // Cloud shadows are sun shadows: they fade at night like the others (vulkan_mover_shadow.cpp).
         p.cloudStrength = cloudStrength_ * (1.0f - 0.85f * mc2NightLightFactor());
         p.cloudOctaves  = cloudOctaves_;
-        p.cloudEnable   = 1;   // gated in C++ above; 1 inside the pass (GL parity)
+        // The sky + weather module's player switch (GameAdapters/SkyWeatherModule.h) selects the volumetric shadow; off keeps the classic one.
+        const bool volumetric = mc2::options::current().skyWeather && mc2::options::current().atmosphereQuality > 0 && skyNumber_ > 0
+            && !visualTuning_environment().lighting.night;
+        p.cloudEnable = cloudReal ? (volumetric ? 2 : 1) : 0;
+        p.fowParams[0] = wantFow ? static_cast<float>(s_fowCount) : -1.f;
+        p.fowParams[1] = s_fowStrength * s_fowScale;
+        p.fowParams[2] = 0.15f;
+        std::memcpy(p.fowCircles, s_fowCircles, sizeof(p.fowCircles));
         p.cloudWaterElev = getWaterElevation();
         p.cloudWaterScale = s_cloudWaterScale;
         {
@@ -1065,7 +1091,7 @@ unsigned gosPostProcess::runVkPostScreenFxNative()
             const float len = std::sqrt(lx * lx + ly * ly + lz * lz);
             if (len > 1e-6f) { lx /= len; ly /= len; lz /= len; } else { lx = ly = 0.f; lz = 1.f; }
             const float minSin = std::sin(mc2ShadowMinSunAltDeg() * 0.0174532925f);
-            if (lz < minSin) {  // clamp elevation to the shadow sun's floor, keep azimuth
+            if (!volumetric && lz < minSin) {  // Legacy shadow floor for the authored sky.
                 const float h = std::sqrt(lx * lx + ly * ly);
                 const float k = h > 1e-6f ? std::sqrt(1.f - minSin * minSin) / h : 0.f;
                 lx *= k; ly *= k; lz = minSin;

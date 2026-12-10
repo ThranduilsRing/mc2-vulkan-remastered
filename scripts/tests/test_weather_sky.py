@@ -1,3 +1,6 @@
+import json
+from pathlib import Path
+
 import pytest
 
 from tools.weather_sky.weather import evaluate, validate
@@ -43,7 +46,6 @@ def test_timeline_order_and_preset_identity():
         validate({**mission(), "preset": "../clear"})
 
 
-@pytest.mark.xfail(strict=True, raises=NotImplementedError, reason="weather-sky: fixed-tick evaluation")
 def test_authored_transition_end_on_game_and_preview_clocks():
     docs = {p["id"]: p for p in [preset(), preset("cold_rain", 12)]}
     for hz in (10, 30):
@@ -52,3 +54,39 @@ def test_authored_transition_end_on_game_and_preview_clocks():
         assert sample(9).rain_mm_h == 0
         assert 0 < sample(12).rain_mm_h < 12
         assert sample(14).rain_mm_h == 12
+
+
+def test_fixture_pause_fast_forward_and_reload():
+    root = Path(__file__).resolve().parents[2] / "tests/fixtures/mods/weather-sky/data"
+    doc = json.loads((root / "missions/mc2_01.weather.json").read_text())
+    presets = {p["id"]: p for path in (root / "weather/presets").glob("*/*.json")
+               if (p := json.loads(path.read_text()))}
+
+    def sample(tick, hz=30):
+        return evaluate(doc, presets, tick=tick, tick_hz=hz, east_north_m=(0, 0))
+
+    assert sample(0).rain_mm_h == 0
+    assert sample(120).rain_mm_h == 50
+    assert sample(120).clouds["low"] == (130, 500, pytest.approx(0.45))
+    saved_tick = json.loads(json.dumps({"tick": 600}))["tick"]
+    assert sample(saved_tick) == sample(600) == sample(200, hz=10)
+    assert sample(660).rain_mm_h == 0
+    assert 0 < sample(900).wetness_mm < sample(660).wetness_mm
+
+
+def test_interrupted_transition_and_resolve_future_targets():
+    doc = mission()
+    doc["timeline"].append({"atSeconds": 12, "to": "carver/clear", "blendSeconds": 2})
+    presets = {p["id"]: p for p in (preset(), preset("cold_rain", 12))}
+
+    def sample(seconds):
+        return evaluate(doc, presets, tick=seconds * 30, tick_hz=30, east_north_m=(0, 0))
+
+    assert [sample(s).rain_mm_h for s in (11, 12, 13, 14)] == [3, 6, 3, 0]
+    doc["timeline"][-1]["to"] = "carver/unknown"
+    with pytest.raises(ValueError, match="unknown"):
+        sample(0)
+    doc["timeline"].clear()
+    doc["overrides"] = {"environment": "airless", "rainMmH": 4}
+    with pytest.raises(ValueError, match="airless"):
+        sample(0)

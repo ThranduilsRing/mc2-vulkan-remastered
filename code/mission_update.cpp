@@ -273,6 +273,7 @@ void Mission::updateTickClock(bool advanceTime) {
 	if (advanceTime)
 	{
 		scenarioTime += mc2::sim::kTickSecondsF;
+		if (weather) weather->advanceMissionWeather();
 		// Counts the ticks that advanced the clock, so SIMID frame N means tick N under the harness clock.
 		if (mc2::sim::g_renderHooks.smokeFixedTimestepEnabled && mc2::sim::g_renderHooks.smokeFixedTimestepEnabled())
 			mc2::sim::g_renderHooks.smokeFixedTimestepOnSimFrame(static_cast<double>(scenarioTime));

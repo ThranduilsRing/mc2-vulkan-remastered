@@ -5,6 +5,8 @@
 
 namespace mc2::environment {
 
+void setWeatherMaterial(float wetness, float snow, float rain, float seconds);
+
 // The one producer of the per-frame EnvironmentUBO (TERRAIN_RESOURCE_SET binding 26). Pure: the
 // resolved MissionEnvironment record plus the camera's prelit-ground scale in, the GPU block out.
 // Per-mission SH: the sky's directional SH shape is kept and only the L0 hue follows the mission's

@@ -34,6 +34,8 @@
 #include "mc2fmt.h"
 #include "Gates/gate.h"
 #include "det_rng.h"
+#include "sim_tick_clock.h"
+#include "../GameAdapters/MissionEnvironmentAdapter.h"
 
 //----------------------------------------------------------------------------------
 // Macro Definitions
@@ -50,9 +52,48 @@ void Weather::destroy (void)
 }
 		
 //----------------------------------------------------------------------------------
+struct Weather::AuthoredWeather {
+	RenderCore::MissionWeather definition;
+	RenderCore::WeatherSample sample;
+	unsigned long tick;
+};
+static_assert(mc2::sim::kTickSeconds == 1.0 / RenderCore::kMissionWeatherTickHz);
+
+Weather::Weather() { init(); }
+Weather::~Weather() { destroy(); }
+
+void Weather::bindMissionWeather(std::string_view mission, FitIniFile* save)
+{
+	auto definition = GameAdapters::Environment::readMissionWeather(mission);
+	if (!definition) {
+		authoredWeather.reset();
+		GameAdapters::Environment::publishWeather({}, 0);
+		return;
+	}
+	const auto tick = save ? GameAdapters::Environment::readSavedWeatherTick(*save) : 0;
+	auto sample = definition->sample(tick, RenderCore::kMissionWeatherTickHz);
+	authoredWeather = std::make_unique<AuthoredWeather>(AuthoredWeather{std::move(*definition), std::move(sample), tick});
+	GameAdapters::Environment::publishWeather(authoredWeather->sample, tick);
+}
+
+void Weather::advanceMissionWeather()
+{
+	if (!authoredWeather) return;
+	auto& [definition, sample, tick] = *authoredWeather;
+	sample = definition.sample(++tick, RenderCore::kMissionWeatherTickHz);
+	GameAdapters::Environment::publishWeather(sample, tick);
+}
+
+void Weather::queueMissionPrecipitation() const
+{
+	if (authoredWeather && eye)
+		GameAdapters::Environment::queuePrecipitation(*eye, authoredWeather->sample, authoredWeather->tick);
+}
+
 void Weather::save (FitIniFile *missionFile)
 {
 	missionFile->writeBlock("Weather");
+	if (authoredWeather) GameAdapters::Environment::writeSavedWeatherTick(*missionFile, authoredWeather->tick);
 	missionFile->writeIdULong("MaxRainDrops",totalRainDrops);
 	missionFile->writeIdFloat("StartingRainLevel",rainLevel);
 	missionFile->writeIdLong("ChanceOfRain",baseRainChance);
@@ -207,6 +248,7 @@ void Weather::init (DWORD maxDrops, float startingRain, float brChance, float lt
 void Weather::update (void)
 {
 	mc2::overlap::assertMainThread("Weather::update");   // writes the eye lighting and the terrain rain light the draw reads
+	if (authoredWeather) return;
 	if (!weatherActive)
 		return;
 		
@@ -441,6 +483,7 @@ void Weather::extractRenderDraw (mc2::render_view::WeatherDraw& out) const
 {
 	out.clear();
 	out.active = weatherActive;
+	if (authoredWeather) return;
 	if (!weatherActive)
 		return;
 	out.rainLevel = rainLevel;

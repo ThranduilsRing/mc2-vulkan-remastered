@@ -7,8 +7,10 @@ add_library(gameadapters STATIC
     StaticPropRenderAdapter.cpp
     MechRenderAdapter.cpp
     SkyRenderAdapter.cpp
+    SkyWeatherModule.cpp
     VegetationAdapter.cpp
     MissionEnvironmentAdapter.cpp
+    WeatherPrecipitation.cpp
 )
 
 target_link_libraries(gameadapters PUBLIC rendercore renderworld)

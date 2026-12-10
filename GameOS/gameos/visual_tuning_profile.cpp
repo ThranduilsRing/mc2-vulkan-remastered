@@ -9,6 +9,7 @@
 #include "ibl_sh_runtime.h"
 #include "gos_postprocess.h"
 void mc2SetCloudWaterScale(float v);   // vulkan_post_screenfx_native.cpp
+extern "C" void gos_SetFogOfWarStrength(float strength);   // vulkan_post_screenfx_native.cpp
 #include "../../RenderCore/IblHdriRegistry.h"
 #include "../../RenderCore/IblShRegistry.h"
 #include <algorithm>
@@ -92,7 +93,7 @@ std::map<std::string, float> engineDefaults() {
         {"mechNightLightIntensityScale",2.4f}, {"beamNightLightScale",4.0f},
         {"exposure",1}, {"shadowSoftness",2.5f}, {"staticPropIblStrength",0.5f}, {"moverShadowSharpness",3.0f},
         {"waterSkyTintStrength",0}, {"waterGlintWarm",0}, {"waterWaveBreakup",0}, {"waterReflections",static_cast<float>(mc2::options::current().waterReflections)},
-        {"vfxBrightness",1}, {"vfxAdditiveBrightness",1},
+        {"vfxBrightness",1}, {"vfxAdditiveBrightness",1}, {"fogOfWarStrength",0.15f},
         {"vfxLitStrength",0.7f}, {"mechSpecularStrength",0.05f},
         {"cloudStrength",0.30f}, {"cloudCoverage",0.20f}, {"cloudSoftness",0.12f}, {"cloudWaterScale",0.5f},
         {"atmoDensity",1.0f}, {"atmoHeightFalloff",8e-4f}, {"atmoSunScatter",0.35f}, {"atmoAnisotropy",0.55f},
@@ -138,6 +139,7 @@ bool validValue(std::string_view key, double value) {
     else if (key == "staticPropIblStrength" || key == "moverShadowSharpness") hi = 3;
     else if (key == "mechSpecularStrength") hi = 4;
     else if (key == "vfxBrightness" || key == "vfxAdditiveBrightness") hi = 8;
+    else if (key == "fogOfWarStrength") hi = 0.5f;
     else if (key == "vfxLitStrength" || key == "cloudStrength" || key == "cloudCoverage" || key == "cloudSoftness" || key == "cloudWaterScale") hi = 1;
     else if (key == "atmoHeightFalloff") hi = 0.01f;
     else if (key == "atmoAnisotropy") hi = 0.95f;
@@ -389,6 +391,9 @@ static void applyKey(mc2::czstring key, float val, int& count) {
             gos_SetWaterSkyTintStrength(val);
             count++;
         }
+    } else if (strcmp(key, "fogOfWarStrength") == 0) {
+        gos_SetFogOfWarStrength(val);
+        count++;
     } else if (strcmp(key, "vfxBrightness") == 0) {
         gos_vfx_setBrightness(val);
         count++;
