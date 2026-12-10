@@ -265,6 +265,7 @@ public:
     uint64_t propVbo = 0, propGen = kNone, propGenFailed = kNone;
     uint64_t propNeedFailed = 0;                    // bytes the last refused prop build asked for: no retry until the budget has that much room
     bool propBackoffLogged = false;
+    bool warmSkip = false;                          // the warm (camera-move LOD) types were given up for this map: a build with them did not fit
     uint64_t terrainKeyLive = kNone, terrainKeyFailed = kNone;
     std::vector<ProbePoint> terrainProbe;
     uint32_t tlasInstances = 0, tlasProps = 0, dropped = 0;
@@ -1538,7 +1539,7 @@ static void updatePropsNow(uint64_t propVbo) {
     std::vector<int32_t> leafRecipe;
     { mc2_hitch2::Scope hs("rt.collect"); GpuStaticPropRegistry::getRtPropInstances(inst, leafRecipe); }   // per-leaf recipe: every node of a multi-node prop, not only node 0
     std::vector<GpuStaticPropInstance> warm;   // tree LODs a camera move may switch to: their BLASes are built now, so the switch republishes only the TLAS
-    GpuStaticPropRegistry::getRtPropWarmInstances(warm);
+    if (!s.warmSkip) GpuStaticPropRegistry::getRtPropWarmInstances(warm);
     std::vector<uint32_t> ids(inst.size(), 0);
     for (size_t i = 0; i < inst.size(); ++i) {
         const int32_t recipe = leafRecipe[i];
@@ -1753,6 +1754,13 @@ static void updatePropsNow(uint64_t propVbo) {
         }
     };
     if (need > mc2vk::infra::headroom()) {
+        // The speculative warm types are the first thing to give up under memory pressure: build only the types the scene draws, and keep the
+        // warm ones off for the rest of this map (a refused build would otherwise leave the map without its props at all).
+        if (!s.warmSkip && !warm.empty()) {
+            s.warmSkip = true;
+            updatePropsNow(propVbo);
+            return;
+        }
         refuse("headroom");
         return;
     }
@@ -1967,6 +1975,7 @@ void invalidateProps() {
     s.propGen = s.propGenFailed = kNone;
     s.propNeedFailed = 0;
     s.propBackoffLogged = false;
+    s.warmSkip = false;
     s.tlasInstances = s.tlasProps = s.dropped = 0;
     s.probed = false;
     // The material table references the prop rows: it goes with the TLAS.

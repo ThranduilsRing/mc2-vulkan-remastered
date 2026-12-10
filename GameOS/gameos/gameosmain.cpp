@@ -760,8 +760,16 @@ namespace {
     static int g_loadPhaseCount = 0;
 }
 
+// The mission ended (Mission::destroy): the warm-up state and the spare host-memory reservation belong to that mission.
+extern "C" void mission_phase_unload()
+{
+    mc2::warmup::reset();
+    if (mc2vk::engineVulkanContextValid()) mc2vk::getOrCreateEngineVulkanContext().releaseSpareHostBlock();
+}
+
 extern "C" void mission_phase_begin()
 {
+    mission_phase_unload();   // a load that began without a clean end (a failed load, a multiplayer drop) leaves nothing behind either
     if (SmokeMode::state().enabled)
         if (const int hold = mc2::gate::get<"MC2_SMOKE_MISSION_HOLD_SECS">(); hold > 0) SDL_Delay(static_cast<Uint32>(hold) * 1000u);
     mc2::vfs::reportPakIo("before_mission");   // everything since process start (startup, menus, earlier loads)
@@ -810,13 +818,9 @@ extern "C" void mission_phase_report()
     graphics::end_loading_events();
     if (!SmokeMode::state().headless && g_loadingWindow) {
         // The frames from here are rendered behind the loading screen, sim paused, until they run steady (mission_warmup.h).
-        mc2::warmup::g_overlay = g_loadingDraw;
-        mc2::warmup::g_frames = 0;
-        mc2::warmup::g_minMs = 1e30;
-        mc2::warmup::g_lastMs = 0.0;
-        mc2::warmup::g_t0 = SDL_GetPerformanceCounter();
-        mc2::warmup::g_state = mc2::warmup::State::Warming;
+        // The reservation comes first: its ~100 ms is not a warm frame's time.
         if (mc2vk::engineVulkanContextValid()) mc2vk::getOrCreateEngineVulkanContext().reserveSpareHostBlock();   // a new memory block mid-play is a ~90 ms frame
+        mc2::warmup::arm(g_loadingDraw, SDL_GetPerformanceCounter());
     }
     graphics::set_loading_draw(nullptr);
     if (g_sdl_window)
@@ -1336,9 +1340,10 @@ int gameos_main(int argc, char** argv)
 			SDL_GetPerformanceCounter() - frameClockStart, SDL_GetPerformanceFrequency());
 		if (mc2::warmup::warming()) {
 			const double wallMs = 1000.0 * static_cast<double>(SDL_GetPerformanceCounter() - mc2::warmup::g_t0) / static_cast<double>(SDL_GetPerformanceFrequency());
+			const bool hadOverlay = mc2::warmup::g_overlay != nullptr;
 			if (mc2::warmup::frameDone(dt, wallMs / 1000.0)) {
-				mc2::fmt::print_out("[WARMUP v1] frames={} last_ms={:.2f} best_ms={:.2f} wall_ms={:.1f}\n", mc2::warmup::g_frames, mc2::warmup::g_lastMs, mc2::warmup::g_minMs, wallMs);
-				mc2::warmup::g_state = mc2::warmup::State::Done;
+				mc2::fmt::print_out("[WARMUP v1] frames={} last_ms={:.2f} best_ms={:.2f} wall_ms={:.1f} overlay={}\n", mc2::warmup::g_frames, mc2::warmup::g_lastMs, mc2::warmup::g_minMs, wallMs, hadOverlay ? 1 : 0);
+				mc2::warmup::finish();
 			}
 		}
 		// S9D: pin the per-frame animation clock too. frameRate feeds
