@@ -835,11 +835,10 @@ gosFX::EffectPtr gosFX::Effect::CloneForDraw() const
 	// The class factory builds the same layout (particle arrays sized by the spec); CopyDrawState then overwrites its state.
 	// A clone is private to the frame: it never joins the live-effect table and never counts in the effect diagnostics.
 	auto* classData = static_cast<Effect__ClassData*>(GetClassData());
-	++t_cloning;
+	struct CloningScope { CloningScope() { ++t_cloning; } ~CloningScope() { --t_cloning; } } cloning;   // a throwing factory or copy must not leave later live effects looking like clones
 	EffectPtr copy{classData->effectFactory(m_specification, m_flags)};
 	copy->m_drawClone = true;
 	copy->CopyDrawState(*this);
-	--t_cloning;
 	return copy;
 }
 

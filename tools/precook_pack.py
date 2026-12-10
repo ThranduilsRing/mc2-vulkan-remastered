@@ -186,7 +186,11 @@ def build_mod_pack(install: Path, mod_load: Path, mod_id: str, mod_dir: Path, de
         if pack not in stats:
             raise SystemExit(f"{mod_id}: the cooker emitted no entries for this mod (is it installed in {install}/mods and does it declare models?)")
         os.replace(mod_dir / pack, mod_dir / "precooked.mc2pc")
-        shutil.rmtree(mod_dir / "mods", ignore_errors=True)
+        shutil.rmtree(mod_dir / "mods" / mod_id, ignore_errors=True)   # only what write_packs staged, never a sibling folder of the mod
+        try:
+            (mod_dir / "mods").rmdir()
+        except OSError:
+            pass   # not empty: it holds something that is not ours
         return stats[pack]
     finally:
         shutil.rmtree(emit, ignore_errors=True)
@@ -199,6 +203,8 @@ def run_cooker(install: Path, mod_load: Path, emit_dir: Path, deps: str) -> None
     env = dict(os.environ)
     if deps:
         env["MC2_MOD_DEPS"] = deps
+    else:
+        env.pop("MC2_MOD_DEPS", None)   # a base cook must not inherit the caller's mod mounts
     emit_dir.mkdir(parents=True, exist_ok=True)
     proc = subprocess.run([str(mod_load), str(install), str(emit_dir)], env=env, capture_output=True, text=True, **console_child.child_kwargs())
     print(proc.stdout.strip()[-2000:])
