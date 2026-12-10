@@ -268,10 +268,15 @@ def main(argv=None):
     if not names:
         ap.error("--batch must contain at least one mission")
     seconds = max(1, round(minutes * 60))
+    if args.only is not None and not scripted_moves:
+        ap.error("--only applies to --batch issue-10 only")
     if scripted_moves:
-        scripted_missions = [m for m in ISSUE_10_WAYPOINTS if not args.only or m in args.only.split(",")]
-        if not scripted_missions:
-            ap.error("--only names no issue-10 mission")
+        only = [m.strip() for m in args.only.split(",") if m.strip()] if args.only is not None else None
+        if only is not None:
+            unknown = [m for m in only if m not in ISSUE_10_WAYPOINTS]
+            if not only or unknown:
+                ap.error(f"--only names no issue-10 mission: {unknown or args.only!r} (known: {', '.join(ISSUE_10_WAYPOINTS)})")
+        scripted_missions = [m for m in ISSUE_10_WAYPOINTS if only is None or m in only]
         install = Path(args.install).resolve()
         profile = install / "mods/magic-brain-1.45/data/missions/corebrain.abx"
         if os.name != "nt" and not profile.is_file():
