@@ -393,9 +393,14 @@ void openLobby(bool host, std::string_view address, std::string_view mission) {
 void pumpLobby() {
     if (lobbyReading) {
         try {
-            // Keep cold content IO out of the button handler and yield between batches.
-            const auto end = (std::min)(lobbyReadIndex + 8, lobbyEntries.size());
-            while (lobbyReadIndex < end) readSimFile(lobbyEntries[lobbyReadIndex++], lobbyFiles, lobbyReadBytes);
+            // Keep cold content IO out of the button handler and yield between batches. A fixed 8 files a frame took
+            // thousands of frames (about 12 minutes at the 5 fps a rendered loopback pair gets); a per-frame time
+            // budget stays responsive and finishes in seconds. At least 8 files a frame so a slow disk still advances.
+            const auto began = std::chrono::steady_clock::now();
+            const auto minimum = (std::min)(lobbyReadIndex + 8, lobbyEntries.size());
+            while (lobbyReadIndex < lobbyEntries.size() &&
+                   (lobbyReadIndex < minimum || std::chrono::steady_clock::now() - began < std::chrono::milliseconds(6)))
+                readSimFile(lobbyEntries[lobbyReadIndex++], lobbyFiles, lobbyReadBytes);
             if (lobbyReadIndex == lobbyEntries.size()) {
                 lobbyIdentity.content = simDataHash(lobbyFiles);
                 lobbyTransport = std::make_unique<Session>();
