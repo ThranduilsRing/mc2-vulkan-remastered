@@ -26,6 +26,8 @@
 #include "../../code/logistics_csv.h"
 
 #include <cstdio>
+#include <filesystem>
+#include <vector>
 #include <cstring>
 #include <string>
 
@@ -368,9 +370,17 @@ TEST_CASE("FitIniFile::open(buffer,len) rejects NULL / empty input")
 	CHECK(fit.open(dummy, 0) != NO_ERR);
 }
 
-TEST_CASE("MPJoin/synced packet FIT reads match disk reads") {
-    const auto path = scratchPath("synced.pak");
-    const std::string text = "FITini\r\n[ObjectClass]\r\nl ObjectTypeNum = 5\r\nFITend\r\n";
+namespace {
+// Clears the process-wide match cache (and its files) even when a REQUIRE aborts the test body.
+struct MatchCacheGuard {
+    std::vector<std::string> files;
+    ~MatchCacheGuard() {
+        mc2::vfs::clearMatchData();
+        for (const auto& file : files) std::remove(file.c_str());
+    }
+};
+std::vector<unsigned char> writeKindPacket(const std::string& path, long kind) {
+    const std::string text = "FITini\r\n[ObjectClass]\r\nl ObjectTypeNum = " + std::to_string(kind) + "\r\nFITend\r\n";
     {
         PacketFile out;
         REQUIRE(out.create(path.c_str()) == NO_ERR);
@@ -382,21 +392,48 @@ TEST_CASE("MPJoin/synced packet FIT reads match disk reads") {
     std::vector<unsigned char> bytes(source.getLength());
     REQUIRE(source.read(bytes.data(), bytes.size()) == bytes.size());
     source.close();
-    for (bool synced : {false, true}) {
-        INFO("synced=" << synced);
-        if (synced) mc2::vfs::setMatchData({{path, bytes}}, +[](std::string_view) { return true; });
-        PacketFile packet;
-        REQUIRE(packet.open(path.c_str()) == NO_ERR);
-        REQUIRE(packet.seekPacket(0) == NO_ERR);
-        FitIniFile fit;
-        REQUIRE(fit.open(&packet, packet.getPacketSize()) == NO_ERR);
-        REQUIRE(fit.seekBlock("ObjectClass") == NO_ERR);
-        long kind = 0;
-        REQUIRE(fit.readIdLong("ObjectTypeNum", kind) == NO_ERR);
-        CHECK(kind == 5);
-    }
+    return bytes;
+}
+long readKind(const char* path) {
+    PacketFile packet;
+    REQUIRE(packet.open(path) == NO_ERR);
+    REQUIRE(packet.seekPacket(0) == NO_ERR);
+    FitIniFile fit;
+    REQUIRE(fit.open(&packet, packet.getPacketSize()) == NO_ERR);
+    REQUIRE(fit.seekBlock("ObjectClass") == NO_ERR);
+    long kind = 0;
+    REQUIRE(fit.readIdLong("ObjectTypeNum", kind) == NO_ERR);
+    return kind;
+}
+}
+
+// Each source answers with a different object type, so the read proves WHICH source served the packet: the
+// local file (5), the in-memory match cache (6) or the fd-backed, disk-rooted match cache (7).
+TEST_CASE("MPJoin/synced packet FIT reads come from the selected source: disk, in-memory cache, disk-backed cache") {
+    MatchCacheGuard guard;
+    const auto path = scratchPath("synced.pak");
+    guard.files.push_back(path);
+    writeKindPacket(path, 5);
+    CHECK(readKind(path.c_str()) == 5);
+
+    const auto memoryBytes = writeKindPacket(path + ".mem", 6);
+    guard.files.push_back(path + ".mem");
+    mc2::vfs::setMatchData({{path, memoryBytes}}, +[](std::string_view) { return true; });
+    CHECK(readKind(path.c_str()) == 6);
     mc2::vfs::clearMatchData();
-    std::remove(path.c_str());
+
+    const std::string root = scratchPath("cache-root");
+    std::filesystem::create_directories(root);
+    const auto cached = root + "/" + path;
+    const auto diskBytes = writeKindPacket(cached, 7);
+    guard.files.push_back(cached);
+    // The directory is removed through the lease, as a real client cache is.
+    std::shared_ptr<void> lease(nullptr, [root](void*) { std::error_code ec; std::filesystem::remove_all(root, ec); });
+    mc2::vfs::setMatchData({{path, diskBytes}}, +[](std::string_view) { return true; }, nullptr, root, lease);
+    CHECK(readKind(path.c_str()) == 7);
+    CHECK(fileExists(path.c_str(), 2) == 2);
+    mc2::vfs::clearMatchData();
+    CHECK(readKind(path.c_str()) == 5);
 }
 
 TEST_CASE("PacketFile write/read round-trip")
@@ -631,11 +668,13 @@ TEST_CASE("MPJoin/editor empty sparse and out-of-order packet tables remain read
         REQUIRE(ram.open(path.c_str()) == NO_ERR);
         PacketFile packet;
         REQUIRE(packet.open(&ram, static_cast<unsigned long>(bytes.size() * 4)) == NO_ERR);
-        if (packet.getNumPackets()) {
+        if (bytes.size() == 2) CHECK(packet.getNumPackets() == 0);
+        else {
+            REQUIRE(packet.getNumPackets() == 3);
             CHECK(packet.seekPacket(0) == NO_ERR); CHECK(packet.getPacketSize() == 0);
             CHECK(packet.seekPacket(1) == NO_ERR); CHECK(packet.getPacketSize() == 4);
             CHECK(packet.seekPacket(2) == NO_ERR); CHECK(packet.getPacketSize() == 4);
-        } else CHECK(packet.getNumPackets() == 0);
+        }
         packet.close(); ram.close(); std::remove(path.c_str());
     }
 }

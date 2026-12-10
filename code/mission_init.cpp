@@ -990,6 +990,7 @@ void Mission::initMissionScript(MissionInitFrame& f) {
 	brainFileName.init(missionPath, missionScriptName, ".abl");
 	
 	missionScriptHandle = ABLi_preProcess(brainFileName, &numErrors, &numLinesProcessed);
+	if (missionScriptHandle < 0 || numErrors != 0) mc2::content::error(mc2::content::Kind::MissionData, static_cast<const char*>(brainFileName), missionScriptHandle < 0 ? "mission ABL failed to load" : "mission ABL compiled with errors");
 	if (missionScriptHandle < 0) {
 		missionBrain = nullptr;
 		missionBrainParams = nullptr;

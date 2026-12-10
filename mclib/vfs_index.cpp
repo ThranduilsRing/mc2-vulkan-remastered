@@ -65,6 +65,23 @@ bool (*matchOwns)(std::string_view) = nullptr;
 bool (*matchLocalOnly)(std::string_view) = nullptr;
 std::string matchDiskRoot;
 std::shared_ptr<void> matchLease;
+// True while the synced match cache answers for k itself. A local-only key whose local bytes passed the
+// match check is not served from the cache: it resolves through the ordinary mod/loose/archive ladder.
+// Caller holds g_indexMutex.
+bool matchServes(const std::string& k)
+{
+	return matchOwns && matchOwns(k) && !(matchLocalOnly && matchLocalOnly(k) && matchData.contains(k));
+}
+// The disk-backed cache root is UTF-8 text; both forms below keep non-ANSI Windows directories intact.
+std::filesystem::path matchDiskFile(const std::string& k)
+{
+	return std::filesystem::path(std::u8string(matchDiskRoot.begin(), matchDiskRoot.end())) / k;
+}
+std::string matchDiskFileUtf8(const std::string& k)
+{
+	const auto text = matchDiskFile(k).generic_u8string();
+	return std::string(text.begin(), text.end());
+}
 
 // Content-digest memo: provider identity -> stat stamp + digest, persisted between runs.
 struct DigestStamp { uint64_t size = 0; int64_t mtime = 0; };
@@ -571,10 +588,10 @@ std::vector<Entry> candidates(std::string_view logicalKey)
 	std::lock_guard<std::mutex> lk(g_indexMutex);
 	if (!g_index.built) buildLocked();
 	const std::string k = key(logicalKey);
-	if (matchOwns && matchOwns(k) && !(matchLocalOnly && matchLocalOnly(k) && matchData.contains(k))) {
+	if (matchServes(k)) {
         if (matchData.find(k) != matchData.end()) {
             Entry entry; entry.key = k; entry.provider = Provider::Mod; entry.mountName = "match-cache";
-        if (!matchDiskRoot.empty() && !(matchLocalOnly && matchLocalOnly(k))) entry.physicalPath = (std::filesystem::path(matchDiskRoot) / k).generic_string();
+        if (!matchDiskRoot.empty() && !(matchLocalOnly && matchLocalOnly(k))) entry.physicalPath = matchDiskFileUtf8(k);
             entry.name = k.substr(k.rfind('/') + 1); out.push_back(std::move(entry));
         }
         return out;
@@ -672,12 +689,12 @@ uint64_t contentDigest(std::string_view path, bool verify)
 	const std::string k = key(path);
     {
         std::lock_guard<std::mutex> lk(g_indexMutex);
-        if (matchOwns && matchOwns(k) && !(matchLocalOnly && matchLocalOnly(k) && matchData.contains(k))) {
+        if (matchServes(k)) {
             const auto it = matchData.find(k);
             if (it == matchData.end()) return 0;
             const auto& [name, bytes] = *it;
             if (matchDiskRoot.empty()) return mc2::content::fastHash(bytes);
-            std::ifstream input((std::filesystem::path(matchDiskRoot) / k).generic_string(), std::ios::binary | std::ios::ate); // path-audit: loose-only; private match cache
+            std::ifstream input(matchDiskFile(k), std::ios::binary | std::ios::ate); // path-audit: loose-only; private match cache
             if (!input || input.tellg() < 0 || input.tellg() > 64 * 1024 * 1024) return 0;
             std::vector<uint8_t> data(static_cast<std::size_t>(input.tellg())); input.seekg(0);
             if (!input.read(reinterpret_cast<char*>(data.data()), data.size())) return 0;
@@ -875,15 +892,18 @@ OpenedFile openRead(const char* path, const char* req, bool probeOnly)
 	const std::string k = key(path);
     {
         std::lock_guard<std::mutex> lk(g_indexMutex);
-        if (matchOwns && matchOwns(k) && !(matchLocalOnly && matchLocalOnly(k) && matchData.contains(k))) {
+        if (matchServes(k)) {
             r.layer = r.owner = "match-cache";
             const auto it = matchData.find(k);
             if (it != matchData.end()) {
                 const auto& [name, bytes] = *it;
                 if (matchDiskRoot.empty()) r.pakBytes = probeOnly ? std::vector<uint8_t>{} : bytes;
                 else {
-                    r.physicalPath = (std::filesystem::path(matchDiskRoot) / k).generic_string();
-                    r.fd = _open(r.physicalPath.c_str(), _O_RDONLY | _O_BINARY); // path-audit: loose-only; private match cache
+                    r.physicalPath = matchDiskFileUtf8(k);
+                    const int fd = mc2::platform::OpenLooseRead(r.physicalPath.c_str(), true); // path-audit: loose-only; private match cache
+                    // A probe reports existence the way the in-memory cache does (empty pakBytes) and never hands out a descriptor.
+                    if (fd != -1 && probeOnly) { mc2::platform::CloseLooseFile(fd); r.pakBytes = std::vector<uint8_t>{}; }
+                    else r.fd = fd;
                 }
             }
             return r;
@@ -1020,14 +1040,14 @@ std::vector<Entry> enumerate(std::string_view dirKey, std::string_view ext, bool
 		if (k.compare(0, dir.size(), dir) != 0) break;
 		if (!recursive && k.find('/', dir.size()) != std::string::npos) continue;
 		if (!e.empty() && (k.size() < dir.size() + e.size() || k.compare(k.size() - e.size(), e.size(), e) != 0)) continue;
-		if (matchOwns && matchOwns(k)) continue;
-		out.push_back(entries.front());   // the winner; one entry per key
+		if (matchServes(k)) continue;     // the match cache lists these below
+		out.push_back(entries.front());   // the winner; one entry per key (a local-only key resolves here, as in candidates())
 	}
     for (const auto& [k, bytes] : matchData) {
         if (!k.starts_with(dir) || (!recursive && k.find('/', dir.size()) != std::string::npos) ||
-            (!e.empty() && !k.ends_with(e))) continue;
+            (!e.empty() && !k.ends_with(e)) || !matchServes(k)) continue;
         Entry entry; entry.key = k; entry.provider = Provider::Mod; entry.mountName = "match-cache";
-        if (!matchDiskRoot.empty() && !(matchLocalOnly && matchLocalOnly(k))) entry.physicalPath = (std::filesystem::path(matchDiskRoot) / k).generic_string();
+        if (!matchDiskRoot.empty()) entry.physicalPath = matchDiskFileUtf8(k);
         entry.name = k.substr(k.rfind('/') + 1); out.push_back(std::move(entry));
     }
     std::ranges::sort(out, {}, &Entry::key);

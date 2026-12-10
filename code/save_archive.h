@@ -295,6 +295,19 @@ struct PartSection {
 };
 } // namespace development
 
+// Incremental SHA-256 for inputs too large to hold in memory; sha256() is the one-shot form of the same transform.
+class Sha256 {
+public:
+    void update(std::span<const std::uint8_t> bytes);
+    Digest finish();
+private:
+    void compress(const std::uint8_t* block);
+    std::array<std::uint32_t, 8> state_{0x6a09e667,0xbb67ae85,0x3c6ef372,0xa54ff53a,
+                                        0x510e527f,0x9b05688c,0x1f83d9ab,0x5be0cd19};
+    std::array<std::uint8_t, 64> buffer_{};
+    std::size_t used_ = 0;
+    std::uint64_t length_ = 0;
+};
 Digest sha256(std::span<const std::uint8_t> bytes);
 bool encode(Document document, Bytes& output, Diagnostic diagnostic = {});
 bool decode(std::span<const std::uint8_t> bytes, const Compatibility& compatibility,

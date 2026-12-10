@@ -82,13 +82,19 @@ def test_sim_code_identity_ignores_renderer_but_tracks_gate_axis_and_assimp(tmp_
     cmake = shutil.which("cmake") or str(Path("C:/Program Files (x86)/Microsoft Visual Studio/2022/BuildTools/Common7/IDE/CommonExtensions/Microsoft/CMake/CMake/bin/cmake.exe"))
     root = tmp_path / "src"
     inputs = {
-        "CMakeLists.txt": '\"code/artlry.cpp\"\n\"code/weather.cpp\"',
-        "mclib/CMakeLists.txt": "",
+        # sim_render.cpp sits inside the legacy simulation segment and terrain_render.cpp matches the mclib allowlist
+        # (terrain*); both are renderer sources the identity must exclude. terrain_update.cpp is the included control.
+        "CMakeLists.txt": '\"code/artlry.cpp\"\n\"code/sim_render.cpp\"\n\"code/weather.cpp\"',
+        "mclib/CMakeLists.txt": "terrain_render.cpp\nterrain_update.cpp\n",
         "scripts/sim_include_scope.json": '{"translation_units": []}',
         "scripts/build_inputs.txt": "code\n",
+        "cmake/pipeline_definition_sources.txt": "# no pipeline sources in this fixture\n",
         "code/artlry.cpp": '#include "sim.h"\n',
         "code/sim.h": 'MC2_MECH_SKEL_HEIGHT',
         "code/weather.cpp": "simulation",
+        "code/sim_render.cpp": "renderer",
+        "mclib/terrain_render.cpp": "renderer",
+        "mclib/terrain_update.cpp": "terrain simulation",
         "mclib/vk_scene_renderer.cpp": "renderer",
         "Gates/gate_rows_2.inc": 'P("MC2_MECH_SKEL_HEIGHT", Float, 50.0, "code"),',
         "RenderCore/axis_convert.h": "axis",
@@ -108,10 +114,35 @@ def test_sim_code_identity_ignores_renderer_but_tracks_gate_axis_and_assimp(tmp_
         return (out.parent / "sim_code_identity.h").read_text()
 
     first = identity()
-    (root / "mclib/vk_scene_renderer.cpp").write_text("new rendering")
-    assert identity() == first
-    for name in ("Gates/gate_rows_2.inc", "RenderCore/axis_convert.h", "3rdparty/assimp/CMakeLists.txt", "code/sim.h"):
+    # The fixture must be able to see a listed sim source before "unchanged" means anything for the renderer ones.
+    for name in ("code/sim_render.cpp", "mclib/terrain_render.cpp", "mclib/vk_scene_renderer.cpp"):
+        (root / name).write_text("new rendering")
+        assert identity() == first, name
+    for name in ("code/sim_render.cpp", "mclib/terrain_render.cpp", "mclib/vk_scene_renderer.cpp"):
+        (root / name).write_text(inputs[name])
+    for name in ("Gates/gate_rows_2.inc", "RenderCore/axis_convert.h", "3rdparty/assimp/CMakeLists.txt", "code/sim.h", "mclib/terrain_update.cpp"):
         path = root / name
         path.write_text(inputs[name].replace("50.0", "51.0") if name.startswith("Gates/") else inputs[name] + " changed")
         assert identity() != first, name
         path.write_text(inputs[name])
+
+
+def test_sim_code_identity_fails_when_the_simulation_range_markers_are_gone(tmp_path):
+    import shutil
+    import subprocess
+    from scripts import console_child
+
+    cmake = shutil.which("cmake") or str(Path("C:/Program Files (x86)/Microsoft Visual Studio/2022/BuildTools/Common7/IDE/CommonExtensions/Microsoft/CMake/CMake/bin/cmake.exe"))
+    root = tmp_path / "src"
+    (root / "scripts").mkdir(parents=True)
+    (root / "mclib").mkdir()
+    (root / "CMakeLists.txt").write_text('"code/artlry.cpp"\n')  # weather.cpp renamed away
+    (root / "mclib/CMakeLists.txt").write_text("")
+    (root / "scripts/sim_include_scope.json").write_text('{"translation_units": []}')
+    # background-launch: allow CMake script-only fingerprint fixture; no game or console window.
+    result = subprocess.run([cmake, f"-DOUT={tmp_path / 'out' / 'fingerprint.h'}", f"-DSRC_DIR={root}", "-P",
+                             str(ROOT / "cmake/GenerateBuildFingerprint.cmake")], capture_output=True, text=True,
+                            **console_child.child_kwargs(redirected=True))
+    assert result.returncode != 0
+    assert "range markers" in result.stderr
+    assert not (tmp_path / "out" / "sim_code_identity.h").exists()

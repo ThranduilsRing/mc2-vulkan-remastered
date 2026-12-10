@@ -120,6 +120,12 @@ std::vector<vfs::Entry> simEntries() {
     return entries;
 #endif
 }
+// An explicit --mp-user-dir owns its peer's files, the downloaded match cache included; otherwise the transfer picks the system temp directory.
+std::string matchCacheBase() {
+    if (!explicitUserDirectory || userDirectory.empty()) return {};
+    const auto text = (userDirectory / "cache").generic_u8string();
+    return std::string(text.begin(), text.end());
+}
 void readSimFile(const vfs::Entry& entry, SimFiles& files, std::size_t& total) {
 #ifdef MC2_NET_RUNTIME_TESTS
     (void)total;
@@ -129,17 +135,30 @@ void readSimFile(const vfs::Entry& entry, SimFiles& files, std::size_t& total) {
     File file;
     if (file.open(entry.key.c_str()) != 0) fail("cannot open simulation data: " + entry.key);
     const auto size = file.fileSize();
-    if (!localSimAsset(entry.key)) total += size;
+    if (localSimAsset(entry.key)) {
+        // Local models and clips never travel, only their SHA-256 does: the per-file and total byte caps
+        // belong to the bytes that are transferred, so a large model is hashed in chunks instead of loaded whole.
+        if (total > maxSimDataBytes || files.size() >= 8192) fail("simulation data exceeds transfer limit");
+        save::Sha256 hash;
+        std::vector<std::uint8_t> chunk(1u << 20);
+        for (std::size_t offset = 0; offset < size;) {
+            const auto count = (std::min)(chunk.size(), static_cast<std::size_t>(size) - offset);
+            if (file.read(chunk.data(), static_cast<long>(count)) != static_cast<long>(count))
+                fail("cannot read simulation data: " + entry.key);
+            hash.update({chunk.data(), count});
+            offset += count;
+        }
+        const auto digest = hash.finish();
+        total += digest.size();
+        files.emplace(entry.key, save::Bytes(digest.begin(), digest.end()));
+        return;
+    }
+    total += size;
     if (size > save::maxFileBytes || total > maxSimDataBytes || files.size() >= 8192)
         fail("simulation data exceeds transfer limit");
     save::Bytes bytes(size);
     if (size && file.read(bytes.data(), static_cast<long>(size)) != static_cast<long>(size))
         fail("cannot read simulation data: " + entry.key);
-    if (localSimAsset(entry.key)) {
-        const auto digest = save::sha256(bytes);
-        total += digest.size();
-        bytes = save::Bytes(digest.begin(), digest.end());
-    }
     files.emplace(entry.key, std::move(bytes));
 #endif
 }
@@ -361,7 +380,7 @@ void pumpLobby() {
             if (lobbyReadIndex == lobbyEntries.size()) {
                 lobbyIdentity.content = simDataHash(lobbyFiles);
                 lobbyTransport = std::make_unique<Session>();
-                lobbyTransport->open(lobby.hosting, endpoint, lobbyIdentity, std::move(lobbyFiles));
+                lobbyTransport->open(lobby.hosting, endpoint, lobbyIdentity, std::move(lobbyFiles), matchCacheBase());
                 lobbyReading = false;
                 lobbyEntries.clear();
             }
@@ -457,7 +476,7 @@ void beginMission(std::string_view mission, std::uint32_t seed) {
         fromLobby = false;
     } else {
         session = std::make_unique<Session>();
-        try { session->open(hosting, endpoint, identity, std::move(files)); }
+        try { session->open(hosting, endpoint, identity, std::move(files), matchCacheBase()); }
         catch (const std::exception& error) { fail(error.what()); }
         session->missionLoading(true);
         trace << "LISTENING\n" << std::flush;

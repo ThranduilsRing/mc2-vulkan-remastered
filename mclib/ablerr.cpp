@@ -175,9 +175,11 @@ void ABL_Assert (bool test, long errCode, mc2::czstring s) {
 	int code = std::to_underlying(errCode);
 	if (code < 0 || code >= std::to_underlying(SyntaxErrorType::NUM_ABL_SYNTAX_ERRORS))
 		code = std::to_underlying(SyntaxErrorType::ABL_ERR_SYNTAX_UNEXPECTED_TOKEN);
-	mc2::content::error(mc2::content::Kind::MissionData, SourceFiles[FileNumber], syntaxErrorMessages[code]);
+	// Not recorded as a content error here: an ABL compile can fail outside any mission (the logistics script, a tool),
+	// and the process-wide counter would then abort the next MP prepareTick. Each mission-side loader records its own failure.
+	const char* const sourceFile = (FileNumber >= 0 && FileNumber < MAX_SOURCE_FILES) ? SourceFiles[FileNumber] : "unavailable";
 	mc2::fmt::print_err("SYNTAX ERROR {} [line {:d}] - (type {:d}) {}\n",
-		mc2::fmt::safe(SourceFiles[FileNumber]), mc2::fmt::as_i32(lineNumber),
+		mc2::fmt::safe(sourceFile), mc2::fmt::as_i32(lineNumber),
 		mc2::fmt::as_i32(code), mc2::fmt::safe(syntaxErrorMessages[code]));
 	errorCount = 1;
 	throw ABLSyntaxFailure{};
