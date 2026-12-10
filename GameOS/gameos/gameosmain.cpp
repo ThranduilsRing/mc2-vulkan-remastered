@@ -1339,6 +1339,7 @@ int gameos_main(int argc, char** argv)
 		const double dt = timing_math::ticks_to_ms_fractional(
 			SDL_GetPerformanceCounter() - frameClockStart, SDL_GetPerformanceFrequency());
 		if (mc2::warmup::warming()) {
+			if (mc2::warmup::g_skipLoadFrame) mc2::warmup::g_t0 = SDL_GetPerformanceCounter();   // the load frame's own tail is not warm-up time: the wall cap counts the warm frames only
 			const double wallMs = 1000.0 * static_cast<double>(SDL_GetPerformanceCounter() - mc2::warmup::g_t0) / static_cast<double>(SDL_GetPerformanceFrequency());
 			const bool hadOverlay = mc2::warmup::g_overlay != nullptr;
 			if (mc2::warmup::frameDone(dt, wallMs / 1000.0)) {
