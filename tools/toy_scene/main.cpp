@@ -78,12 +78,13 @@ extern long maxFastFiles;
 extern long turn;
 
 namespace {
+// misc.fst carries data/objects/effects.csv and compbas.csv: stock installs ship no loose copy, and a loose one would change the sim data fingerprint.
 struct StockArchives {
     StockArchives() {
-        maxFastFiles = 3;
+        maxFastFiles = 4;
         fastFiles = static_cast<FastFile**>(std::calloc(maxFastFiles, sizeof(*fastFiles)));
         if (fastFiles) {
-            for (const auto* path : {"mission.fst", "tgl.fst", "textures.fst"})
+            for (const auto* path : {"mission.fst", "tgl.fst", "textures.fst", "misc.fst"})
                 if (std::filesystem::is_regular_file(path)) FastFileInit(path);
         }
     }
