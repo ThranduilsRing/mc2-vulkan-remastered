@@ -162,8 +162,9 @@ void mc2::render_view::logFxPacket(const FxPacket& p)
 	const unsigned frame = clock().frame;
 	const auto& b = p.bolt;
 	constexpr std::string_view tag = "[FX_PACKET]";
+	const bool primaryEffect = p.effects[0] != 0 || (p.kind == FxPacket::Kind::MechSmoke && p.has(EffectLive0));
 	mc2::fmt::print_err("{} frame={} time={:.9g} kind={} id={} flags={:#x} effects={},{},{},{},{} heading={:.9g} yaw={:.9g}\n",
-		tag, frame, clock().scenarioTime, static_cast<unsigned>(p.kind), p.watchId, p.flags, p.effects[0] != 0, p.effects[1] != 0,
+		tag, frame, clock().scenarioTime, static_cast<unsigned>(p.kind), p.watchId, p.flags, primaryEffect, p.effects[1] != 0,
 		p.effects[2] != 0, p.effects[3] != 0, p.effects[4] != 0, p.value[0], p.value[1]);
 	const auto vec = [&](std::string_view field, unsigned index, const glm::vec3& v) {
 		mc2::fmt::print_err("{} frame={} id={} {}[{}]={:.9g},{:.9g},{:.9g}\n",
