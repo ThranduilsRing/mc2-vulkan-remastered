@@ -223,8 +223,8 @@ def parser():
     ap.add_argument("--lobby", action="store_true", help="drive the rendered 1080p loopback lobby widgets")
     ap.add_argument("--wall-clock", action="store_true", help="normal clock, at least 900 ticks, assert 30 Hz +/-5%%")
     ap.add_argument("--out", required=True, type=Path)
-    ap.add_argument("--ticks", type=int, default=18000)
-    ap.add_argument("--port", type=int, default=23460 + 10 * int(os.environ.get("MC2_SLOT", "0")))
+    ap.add_argument("--ticks", type=int)
+    ap.add_argument("--port", type=int)
     ap.add_argument("--timeout", type=int, default=1200)
     ap.add_argument("--render", choices=("none", "host", "client", "both"), default="none")
     ap.add_argument("--force-desync", type=int, default=0)
@@ -233,9 +233,13 @@ def parser():
     return ap
 
 
-def arguments(argv=None):
+def arguments(argv=None, *, combat_ticks=18000, lobby_ticks=18000):
     ap = parser()
     args = ap.parse_args(argv)
+    if args.ticks is None:
+        args.ticks = lobby_ticks if args.lobby else combat_ticks if args.combat else 18000
+    if args.port is None:
+        args.port = 23460 if args.lobby else 23460 + 10 * int(os.environ.get("MC2_SLOT", "0"))
     if args.endpoint:
         try:
             args.address, port = args.endpoint.rsplit(":", 1)

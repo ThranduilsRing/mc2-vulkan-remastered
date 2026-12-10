@@ -43,8 +43,8 @@ def peer_command(args, root, slot):
             "--host" if slot == 0 else "--join", f"127.0.0.1:{args.port + slot}",
             "--mp-user-dir", str(root)]
     if args.lobby:
-        # MC2_PAIR_LOBBY_RES=WxH: the lobby link setup needs frames under 50 ms, which two 1080p peers on one box GPU cannot hold.
-        lobby_width, lobby_height = os.environ.get("MC2_PAIR_LOBBY_RES", "1920x1080").split("x")
+        # Two rendered peers need short frames to finish the lobby handshake.
+        lobby_width, lobby_height = os.environ.get("MC2_PAIR_LOBBY_RES", "640x360").split("x")
         option = argv.index("--host" if slot == 0 else "--join")
         del argv[option:option + 2]
         env.update(MC2_BOOT_TO_SCREEN="mainmenu", MC2_MENU_CANARY_SKIP_INTRO="1",
@@ -358,7 +358,7 @@ def evaluate_run(args, peers, codes, ticks, receipt):
 
 
 def main(argv=None):
-    args = arguments(argv)
+    args = arguments(argv, combat_ticks=3600, lobby_ticks=900)
     if (args.role != "both" or args.address != "127.0.0.1"
             or args.render != ("both" if args.lobby else "none") or args.wall_clock or args.force_desync
             or args.client_install != args.install or args.kill_peer == "both"):

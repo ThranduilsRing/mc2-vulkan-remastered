@@ -88,4 +88,9 @@ bq_guard() {   # bq_guard <log> <marker>; run in the background, stop with bq_un
   done
 }
 bq_unguard() { [ -n "${WD:-}" ] && { kill "$WD" 2>/dev/null; wait "$WD" 2>/dev/null; }; WD=""; }
-bq_release() { [ -n "$TK" ] && rm -f "$TK"; TK=""; }
+bq_release() {
+  if [ -n "$TK" ] && rm -f "$TK"; then
+    echo "[box_run] build slot released"
+  fi
+  TK=""
+}

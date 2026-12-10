@@ -1,5 +1,13 @@
 # The owned document and SDL shell have no MFC or engine allocation dependencies.
 include(${CMAKE_CURRENT_LIST_DIR}/../cmake/Mc2Zlib.cmake)
+if(APPLE)
+    execute_process(COMMAND xcrun --show-sdk-path
+        OUTPUT_VARIABLE editor_sdk OUTPUT_STRIP_TRAILING_WHITESPACE)
+    if(EXISTS "${editor_sdk}/usr/include/c++/v1/version")
+        add_compile_options("SHELL:-idirafter '${editor_sdk}/usr/include/c++/v1'")
+    endif()
+endif()
+
 add_library(editor_document STATIC
     document/MissionDocument.cpp
     document/ObjectiveFields.cpp
@@ -79,6 +87,11 @@ target_compile_features(editor_resource_tests PRIVATE cxx_std_23)
 target_include_directories(editor_resource_tests PRIVATE
     "${CMAKE_SOURCE_DIR}/GameOS/gameos" "${CMAKE_SOURCE_DIR}/GameOS/include")
 target_link_libraries(editor_resource_tests PRIVATE editor_document mc2_gate SDL3::SDL3)
+if(APPLE)
+    target_sources(editor_resource_tests PRIVATE "${CMAKE_SOURCE_DIR}/Platform/FileSystem.cpp")
+    target_include_directories(editor_resource_tests PRIVATE "${CMAKE_SOURCE_DIR}/Platform")
+    target_link_libraries(editor_resource_tests PRIVATE mc2_platform_system)
+endif()
 
 add_executable(editor_panel_tests tests/test_main.cpp tests/test_panels.cpp tests/test_files.cpp shell/EntityPanels.cpp shell/BrainPathPanel.cpp shell/ObjectivePanel.cpp shell/ObjectivePresentation.cpp shell/PanelProof.cpp shell/ObjectiveProof.cpp shell/FileWorkflow.cpp shell/FileProof.cpp
     "${CMAKE_SOURCE_DIR}/3rdparty/imgui/misc/cpp/imgui_stdlib.cpp")
