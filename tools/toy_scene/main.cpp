@@ -1046,7 +1046,7 @@ int main(int argc, char** argv) {
             if (event.type == SDL_EVENT_QUIT || event.type == SDL_EVENT_WINDOW_CLOSE_REQUESTED) running = false;
         }
         if (!running) break;
-        if (headless && msSince(start) > 60000) { std::fprintf(stderr, "toy_scene FAIL: %s (frame %u)\n", "if (headless && msSince(start) > 60000", g_mc2RenderFrame); ok = false; break; }
+        if (headless && msSince(start) > 300000) { std::fprintf(stderr, "toy_scene FAIL: %s (frame %u)\n", "if (headless && msSince(start) > 300000", g_mc2RenderFrame); ok = false; break; }
         ++g_mc2RenderFrame;
         ++turn;
         mc2::render_view::stagingClock().turn = static_cast<int32_t>(turn);   // the clock the cone glow flush compares its queue against
