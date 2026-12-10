@@ -121,7 +121,7 @@ def run(argv, timeout, cwd=None):
     """(rc, stdout+stderr) of a child; rc None on timeout/launch failure. Console-child rules: no window, no focus."""
     try:
         kw = dict(capture_output=True, text=True, encoding="utf-8", errors="replace", stdin=subprocess.DEVNULL, timeout=timeout, cwd=cwd)
-        r = console_child.run_console(subprocess.run, argv, **kw) if console_child else subprocess.run(argv, **kw)
+        r = console_child.run_console(subprocess.run, argv, **kw) if console_child else subprocess.run(argv, **kw)  # background-launch: allow fallback only when console_child is unavailable; watchdog children are ssh/git/python tools, never the game
         return r.returncode, (r.stdout or "") + (r.stderr or "")
     except subprocess.TimeoutExpired:
         return None, f"timed out after {timeout}s"

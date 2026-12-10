@@ -19,7 +19,7 @@ def main():
         cmd = [sys.executable, "-m", "PyInstaller", "--noconfirm", "--onefile", "--console", "--name", "claudewatch", "--distpath", work + "/dist",
                "--workpath", work + "/work", "--specpath", work, "--paths", str(HERE.parent / "ops"), "--hidden-import", "win32timezone",
                "--hidden-import", "servicemanager", "--hidden-import", "win32ts", str(HERE / "claudewatch.py")]
-        subprocess.run(cmd, check=True, stdin=subprocess.DEVNULL)
+        subprocess.run(cmd, check=True, stdin=subprocess.DEVNULL)  # background-launch: allow operator-run offline PyInstaller build; never launches the game
         os.makedirs(a.out, exist_ok=True)
         shutil.copy2(work + "/dist/claudewatch.exe", Path(a.out) / "claudewatch.exe")
         (Path(a.out) / "claudewatch.json").write_text(json.dumps({"python": sys.executable}, indent=1), encoding="utf-8")
