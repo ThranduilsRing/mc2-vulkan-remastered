@@ -6,6 +6,7 @@
 #include "logisticsmissioninfo.h"
 #undef private
 #include "inifile.h"
+#include "paths.h"
 
 #include <cstdio>
 #include <fstream>
@@ -85,6 +86,24 @@ TEST_CASE("campaign results use the completed mission's salvage and pilot review
     CHECK(info.getLastMission() == "chosen");
     CHECK_FALSE(info.skipSalvageScreen());
     CHECK_FALSE(info.skipPilotReview());
+}
+
+TEST_CASE("solo mission loads the player's lance: logistics is played, not quickstarted") {
+    // beginMission takes MISSION_LOAD_SP_QUICKSTART (the mission's authored default lance) when skipLogistics() is true,
+    // ignoring what the player picked in the mech bay and pilot screens. A solo mission must therefore not skip logistics.
+    const std::string path = writeFit("lmi_solo_mission",
+        "[MissionSettings]\r\nst MissionName = \"Honor Guard\"\r\nst Blurb2 = \"b\"\r\nf DropWeightLimit = 200\r\n");
+    char saved[80];
+    std::snprintf(saved, sizeof saved, "%s", missionPath);
+    missionPath[0] = '\0';
+
+    LogisticsMissionInfo info;
+    info.setSingleMission("lmi_solo_mission");
+    CHECK(info.isSingleMission());
+    CHECK_FALSE(info.skipLogistics());
+
+    std::snprintf(missionPath, sizeof saved, "%s", saved);
+    std::remove(path.c_str());
 }
 
 // Game global the campaign class reads (defined in the game executable, not in the unit support set).
