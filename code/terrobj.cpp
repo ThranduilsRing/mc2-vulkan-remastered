@@ -351,8 +351,8 @@ void TerrainObjectType::initMiscTerrObj (long objTypeNum) {
 	// used for the various miscTerrainTypes are hardcoded, based on
 	// MC1 ship values. If we need to modify 'em, then try adding new
 	// object types to the packet file!
-	explosionObject = 0xFFFFFFFF;
-	destroyedObject = 0xFFFFFFFF;
+	explosionObject = -1;
+	destroyedObject = -1;
 	extentRadius = -1.0;
 	keepMe = true;
 	iconNumber = -1;
