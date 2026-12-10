@@ -38,6 +38,8 @@ class TerrainDirtyQueue {
     // The last render visit submitted this handle to the static registry and nothing has marked it since;
     // the render extract may skip it. Implies resident_; any mark drops it.
     std::vector<unsigned char> renderResident_;
+    // Per-handle count of marks ever taken (debug audit: "did anything mark this handle since I last looked").
+    std::vector<unsigned> markSeq_;
     bool lockedQuiescentReads_ = false;
     std::atomic<unsigned> quiescentViolations_{0};
     std::atomic<unsigned> markAllCount_{0};
@@ -47,7 +49,12 @@ public:
         marked_.assign(handleCount, 0);
         resident_.assign(handleCount, 0);
         renderResident_.assign(handleCount, 0);
+        markSeq_.assign(handleCount, 0);
         pending_.clear();
+    }
+    unsigned markSeq(long handle) {
+        const std::lock_guard lock(mutex_);
+        return handle >= 0 && static_cast<std::size_t>(handle) < markSeq_.size() ? markSeq_[handle] : 0u;
     }
     void mark(long handle) {
         if (handle < 0) return;
@@ -55,6 +62,7 @@ public:
         if (handle < 0 || static_cast<std::size_t>(handle) >= marked_.size()) return;
         resident_[handle] = 0;
         renderResident_[handle] = 0;
+        ++markSeq_[handle];
         if (marked_[handle]) return;
         marked_[handle] = 1;
         pending_.push_back(handle);
@@ -80,6 +88,7 @@ public:
             if (marked_[handle] || (resident_[handle] && !wake(handle))) continue;
             if (!resident_[handle] && skip(handle)) continue;
             resident_[handle] = renderResident_[handle] = 0;
+            ++markSeq_[handle];
             bind(handle);
             marked_[handle] = 1;
             pending_.push_back(handle);
@@ -140,6 +149,7 @@ public:
         for (std::size_t i = 1; i < marked_.size(); ++i) {
             resident_[i] = 0;
             renderResident_[i] = 0;
+            ++markSeq_[i];
             if (marked_[i]) continue;
             marked_[i] = 1;
             pending_.push_back(static_cast<long>(i));
