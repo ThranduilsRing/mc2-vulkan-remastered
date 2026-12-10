@@ -1133,6 +1133,7 @@ void Mission::destroy (bool initLogistics)
 {
 	ZoneScopedN("Mission.Destroy");
     mc2::render_view::resetClock();
+    mission_phase_unload();   // the warm-up state and the spare host-memory reservation end with the mission
     mc2::net::endMission();
     extern void gosRendererReleaseHudTextures(uint32_t);
     gosRendererReleaseHudTextures(0);

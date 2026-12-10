@@ -86,21 +86,27 @@ def test_composite_command_buffers_are_begun_once_at_creation():
 def test_mission_start_frames_are_rendered_behind_the_loading_screen_with_the_sim_paused():
     """Warm-up frames: armed at mission_ready, loading draw painted over them, no logic pass, never counted as player frames."""
     main = src("gameosmain.cpp")
-    assert "mc2::warmup::g_state = mc2::warmup::State::Warming" in main
+    assert "mc2::warmup::arm(g_loadingDraw" in main
     assert main.count("mc2::warmup::g_overlay()") == 1
     assert "!SmokeMode::state().headless" in body(main, 'extern "C" void mission_phase_report')   # determinism harness never warms
     frame = src("gameosmain_frame.cpp")
-    assert frame.index("if (mc2::warmup::warming()) return;") < frame.index("Environment.DoGameLogic()")
+    assert frame.index("if (mc2::warmup::warming()) { graphics::pump_window_events(); return; }") < frame.index("Environment.DoGameLogic()")
     assert "mc2::warmup::warming() && s_loadFrameSeen" in src("gos_smoke.cpp")
     hdr = src("mission_warmup.h")
     assert "kMinFrames = 5" in hdr and "kMaxFrames = 12" in hdr and "kMaxSeconds = 1.5" in hdr and "2.0 * g_minMs" in hdr
     assert "g_frames >= kMinFrames" in hdr   # every frame-in-flight slot has drawn the real view before the done test can pass
+    assert "g_savedFrameCounter" not in hdr   # the frame counter is never rewound: GPU handle retirement reads it
+    assert "mission_phase_unload();" in src("../../code/mission.cpp") and "mc2::warmup::reset();" in main
+    assert "if (mc2::warmup::warming()) return;" in src("sim_overlap.cpp")
 
 
 def test_warmup_frames_draw_the_real_start_view():
     """With no tick run (turn 0) the extract and the camera draw skipped every object, so the warm frames cost ~1 ms against 5-8 ms real ones."""
-    assert "turn > 1 || mc2::warmup::warming()" in src("../../code/render_view.cpp")
-    assert "turn > 1 || mc2::warmup::warming()" in src("../../code/gamecam.cpp")
+    rv = src("../../code/render_view.cpp")
+    assert "turn > 1 || mc2::warmup::drawsWorld()" in rv   # drawsWorld persists after Done: no unrendered frames before the first real turn
+    assert "turn > 1 || mc2::warmup::drawsWorld()" in src("../../code/gamecam.cpp")
+    # A warm frame neither fills the beam light pool nor drains the impact queue.
+    assert rv.index("if (turn > 1) {") < rv.index("appendFrameLights()") < rv.index("impact_presentation::extract()")
 
 
 def test_dirty_bake_height_copies_exist_for_every_slot_at_load():
@@ -115,3 +121,19 @@ def test_a_spare_host_memory_block_is_made_and_mapped_behind_the_loading_screen(
     fn = body(src("vulkan_context.cpp"), "void VulkanContext::reserveSpareHostBlock()")
     assert "VMA_ALLOCATION_CREATE_MAPPED_BIT" in fn and "spareHostPin_[i].create(" in fn
     assert "reserveSpareHostBlock()" in body(src("gameosmain.cpp"), 'extern "C" void mission_phase_report')
+
+
+def test_the_spare_block_pins_are_budget_checked_and_released_with_the_mission():
+    fn = body(src("vulkan_context.cpp"), "void VulkanContext::reserveSpareHostBlock()")
+    assert "vmaGetHeapBudgets" in fn and "vmaFindMemoryTypeIndexForBufferInfo" in fn and "4 * kBytes" in fn
+    assert "void VulkanContext::releaseSpareHostBlock()" in src("vulkan_context.cpp")
+
+
+def test_the_shadow_bake_start_hold_is_per_map():
+    assert "startHold_ = startHeldOnce_ = false;" in body(src("vulkan_shadow_bake.cpp"), "void ShadowBake::invalidate()")
+
+
+def test_rt_prop_build_gives_up_warm_types_before_refusing():
+    scene = src("vk_rt_scene.cpp")
+    assert "if (!s.warmSkip) GpuStaticPropRegistry::getRtPropWarmInstances(warm);" in scene
+    assert scene.index("s.warmSkip = true;") < scene.index('refuse("headroom");')

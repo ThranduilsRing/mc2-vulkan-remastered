@@ -60,11 +60,15 @@ void extractRenderFrame(float tickAlpha)
 	}
 	auto& lists = mc2::render_view::stagingList();
 	lists.clear();
-	// The warm-up (no tick has run, turn is still 0) extracts the real start view so its first draws, uploads and memory blocks are paid behind the loading screen.
-	if (eye && eye->active && (turn > 1 || mc2::warmup::warming())) {
+	// The warm-up (no tick has run, turn is still 0) extracts the real start view so its first draws, uploads and memory blocks are paid behind the loading screen;
+	// the frames after it keep drawing it while turn is still below 2, so the reveal has no unrendered gap.
+	if (eye && eye->active && (turn > 1 || mc2::warmup::drawsWorld())) {
 		if (ObjectManager) { ZoneScopedN("ExtractRenderList.Objects"); MC2_HITCH_CAUSE("ExtractRenderList.Objects"); ObjectManager->extractRenderList(lists); }
-		{ ZoneScopedN("ExtractRenderList.Lights"); mc2::beam_lights::appendFrameLights(); }
-		{ ZoneScopedN("ExtractRenderList.Impacts"); impact_presentation::extract(); }
+		// The beam light pool and the impact queue keep their original turn gate: a warm frame (turn 0) neither fills nor drains them.
+		if (turn > 1) {
+			{ ZoneScopedN("ExtractRenderList.Lights"); mc2::beam_lights::appendFrameLights(); }
+			{ ZoneScopedN("ExtractRenderList.Impacts"); impact_presentation::extract(); }
+		}
 	}
 	{ ZoneScopedN("ExtractRenderList.Effects");
 	// gosFX snapshot: the draw reads these copies, never the live particle state the tick keeps mutating.

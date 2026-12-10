@@ -263,6 +263,7 @@ void ShadowBake::invalidate() {
     maskReady_ = objectReady_ = false;
     recorded_ = submitted_ = recordedMask_ = false;
     releaseIncremental();
+    startHold_ = startHeldOnce_ = false;   // the next map's load bake gets its own start hold: the once-flag is per map, not per process
     incQueries_.reset();
     incActive_ = heightsMoved_ = eventsSinceDrain_ = objectDirty_ = false;
     objectMapRecords_ = dirtyBatches_ = localTileRebakes_ = statsEpoch_ = 0;
