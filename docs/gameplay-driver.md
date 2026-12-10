@@ -283,6 +283,21 @@ A terrain floor that is *clamped* shows a luma curve that flattens at low
 altitude while `lightPitch` keeps moving — that divergence is the measurement.
 Freeze movers first, or movers in frame add their own variation to every sample.
 
+### Scenario verbs for play-condition proofs (need `MC2_TEST_SPAWN=1`)
+
+`destroy-building <partId|name|nearest>`, `kill-generator <partId|nearest>`,
+`select-object <partId|off>`, `walk-unit-offscreen <unit> <x,y>`; see
+`docs/tier1_env_vars.md`. One-line scenario (box, 1080p, low angle, per-frame JPG):
+
+```
+MC2_SEQ_ARCHIVE_JPG=1 py -3 tools/box_run.py --gpu auto -- 'gpu:python3 scripts/run_frame_sequence.py --mission mc2_10 --bookmarks tests/visual/bookmarks/mc2_10_command_verbs.json --exe $I/mc2 --classic-assets --start-frame 700 --frames 220 --drot 0 --commands tests/scenarios/command_verbs_proof.txt --out-dir $OUT/proof'
+```
+
+With `MC2_DIAG_TAGS=CMD_VERB` (the `--commands` option adds it) each verb prints a
+`[CMD_VERB]` line and a per-frame `watch` line for 24 frames: object status, selected
+flag, the draw record the last render extract copied, `IsStaticNow`, and the terrain
+`markAll` dirty counter. `ui_ack.txt` holds the render frame each verb ran on.
+
 ### `animate <partId> <gestureId|damaged|normal>` (needs `MC2_TEST_SPAWN=1`)
 
 ```
