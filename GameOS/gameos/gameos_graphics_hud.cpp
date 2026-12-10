@@ -19,9 +19,23 @@ void gos_EndHudPanel(size_t firstDraw, float scale) {
     g_gos_renderer->endHudPanel(firstDraw, scale);
 }
 
+// Floating panels sit at the left edge of the screen, not of the 16:9 canvas: the shift (a fraction of the surface
+// width, applied after the canvas remap) that puts the canvas-left edge on the visible left edge. 0 on 16:9.
+static float hudPanelLeftAnchorFx() {
+    int bx = 0, by = 0, bw = 0, bh = 0;
+    if (!gos_ComputeHudCanvasBox(Environment.drawableWidth, Environment.drawableHeight, &bx, &by, &bw, &bh) ||
+        Environment.drawableWidth <= 0)
+        return 0.0f;
+    float vl = 0.0f, vt = 0.0f, vr = 1.0f, vb = 1.0f;
+    gos_GetVisibleRectFractions(&vl, &vt, &vr, &vb);
+    return vl - static_cast<float>(bx) / static_cast<float>(Environment.drawableWidth);
+}
+
 void gosRenderer::endHudPanel(size_t firstDraw, float scale) {
+    const float anchorFx = hudPanelLeftAnchorFx();
     for (size_t i = firstDraw; i < hudBatch_.size(); ++i) {
         auto& call = hudBatch_[i];
+        call.postOffsetFx = anchorFx;
         for (auto& vertex : call.vertices) {
             vertex.x *= scale;
             vertex.y *= scale;
