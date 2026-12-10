@@ -611,8 +611,11 @@ void main() {
             const bool gentle = (uT.groundRockLook & 32) != 0;
             const float kKnee = gentle ? 0.32 : 0.18;
             float gc = gl > kKnee ? kKnee * pow(gl / kKnee, gentle ? 0.55 : 0.25) : gl;
-            const float3 kMoonTint = float3(0.80, 0.93, 1.15);
-            float3 moonCol = baseColor * (gc / max(gl, 1e-4)) * (kMoonTint / dot(kMoonTint, float3(0.299, 0.587, 0.114)));
+            // Owner 12-10 "night ground too blue": the tint was (0.80, 0.93, 1.15), B/R 1.44. Now half the authored hue is kept (the rock's warm brown
+            // would otherwise sit under any cool tint) and the moon tint is a faint cool (B/R 1.07), so the lit ground reads neutral grey (B/R ~1.0).
+            const float3 kMoonTint = float3(0.97, 1.0, 1.04);
+            float3 moonBase = lerp(baseColor, float3(gl), 0.5);
+            float3 moonCol = moonBase * (gc / max(gl, 1e-4)) * (kMoonTint / dot(kMoonTint, float3(0.299, 0.587, 0.114)));
             baseColor = lerp(baseColor, moonCol, night * (1.0 - F3pc));
         }
         // GroundRockLook bits 64 / 128 (owner 12-09, "good except the actual ground being too bright"): the ground's own unlit night body is
