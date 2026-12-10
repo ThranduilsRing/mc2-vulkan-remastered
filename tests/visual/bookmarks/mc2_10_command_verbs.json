@@ -1,0 +1,8 @@
+{
+  "schema_v": 1,
+  "mission": "mc2_10",
+  "_note": "Command-verbs proof pose: low-angle (12 deg) view over the mc2_10 airbase buildings and generator (L_TurretGenerator 50441 at 3648,4928).",
+  "bookmarks": [
+    {"name": "cmdverbs_lowangle", "pos": [3700.0, 4850.0, 107.8056], "rot": -30.0, "proj": 12.0, "alt": 700.0, "covers": ["command_verbs"]}
+  ]
+}
