@@ -753,6 +753,8 @@ TEST_CASE("net simulation path rules accept stock names and refuse aliases of ot
         "data/objects/aux/x.csv", "data/objects/aux.x.csv", "data/objects/com1.csv", "data/objects/lpt9.fit",
         "data/objects/a:b.csv", "data/objects/a|b.csv", "data/objects/a?b.csv", "data/objects/a*b.csv",
         "data/objects/a<b.csv", "data/objects/a\"b.csv", "data/objects/x.csv\n", "data/objects/x.csv\x7f",
+        // Short-name and superscript aliases: bytes >= 0x80, "~", a space inside a name.
+        "data/objects/compbas~1.csv", "data/objects/com\xc2\xb9.csv", "data/objects/caf\xc3\xa9.csv", "data/objects/a b.csv",
         "data/objects/" + std::string(256, 'a') + ".csv", "data/objects/" + std::string(600, 'a') + ".csv", ""};
     bad.push_back(std::string("data/objects/x.csv\0y", 20));
     for (const auto& path : bad) CHECK_FALSE_MESSAGE(net::simDataPath(path), path);
@@ -989,4 +991,33 @@ TEST_CASE("vfs enumerate lists the same keys that lookup resolves for local-only
     CHECK(sim.front().key == "data/objects/a.csv");
     CHECK(sim.front().mountName == "match-cache");
     CHECK(sim.front().physicalPath.empty());      // in-memory cache: bytes, not a file
+}
+
+TEST_CASE("net bare --host listens on every interface and --join still needs an address") {
+    CHECK(net::endpointArgument(true, "10.1.2.3:4000") == "10.1.2.3:4000");
+    CHECK(net::endpointArgument(true, nullptr) == "0.0.0.0:23460");
+    CHECK(net::endpointArgument(false, "10.1.2.3:4000") == "10.1.2.3:4000");
+    CHECK_THROWS(net::endpointArgument(false, nullptr));
+}
+
+TEST_CASE("net cached simulation files are re-verified when they are read back") {
+    net::SimFiles source{{"data/objects/compbas.csv", save::Bytes(150000, 7)}, {"data/missions/mc2_01.fit", {1, 2}}};
+    net::SimTransfer host(true, source), client(false, {});
+    auto packet = host.begin();
+    unsigned exchanges = 0;
+    while (!host.ready && exchanges++ < 100) {
+        REQUIRE_FALSE(packet.empty());
+        auto reply = client.receive(packet);
+        REQUIRE(client.error.empty());
+        packet = reply.empty() ? host.stream() : host.receive(reply);
+        REQUIRE(host.error.empty());
+    }
+    REQUIRE(client.ready);
+    CHECK(client.readFiles() == source);
+    const auto path = std::filesystem::path(client.cacheRoot) / "data/objects/compbas.csv";
+    {
+        std::fstream out(path, std::ios::in | std::ios::out | std::ios::binary);
+        out.seekp(100); out.put(static_cast<char>(8));   // same size, one byte changed after verification
+    }
+    CHECK_THROWS(client.readFiles());
 }
