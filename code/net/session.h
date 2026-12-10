@@ -17,10 +17,16 @@ inline constexpr std::size_t maxSimDataBytes = 71855778;
 save::Digest simDataHash(const SimFiles& files);
 // Build-generated identity of the legacy simulation's source trees.
 save::Digest simCodeHash();
+// Dotted-quad IPv4 addresses of this machine, read fresh on every call; never touches ENet.
 std::vector<std::string> lanAddresses();
+// "0.0.0.0:<port>" for the port of a typed "ip:port" (23460 when it has none): the endpoint to pass to
+// Session::open when the caller wants a host that listens on every interface.
+std::string allInterfacesEndpoint(std::string_view endpoint);
 class SimTransfer {
 public:
-    explicit SimTransfer(bool host, SimFiles files);
+    // A client keeps its downloaded files in a private mp-<process id>-... directory below cacheBase (UTF-8;
+    // empty or unusable falls back to the system temp directory) and removes it, and the orphans of dead processes, itself.
+    explicit SimTransfer(bool host, SimFiles files, std::string cacheBase = {});
     save::Bytes begin();
     SimFiles readFiles() const;
     std::string cacheRoot;
@@ -113,9 +119,13 @@ public:
     virtual ~Session();
     Session(const Session&) = delete;
     Session& operator=(const Session&) = delete;
-    // Hosting binds all interfaces; joining requires a numeric IPv4 endpoint.
-    void open(bool host, std::string_view endpoint, Identity identity, SimFiles files = {});
+    // Both sides need a numeric IPv4 "ip:port". A host listens on exactly that address ("0.0.0.0" = every
+    // interface, see allInterfacesEndpoint); an empty endpoint is 127.0.0.1:23460. cacheBase is SimTransfer's.
+    void open(bool host, std::string_view endpoint, Identity identity, SimFiles files = {}, std::string cacheBase = {});
+    // "ip:port" this host listens on; empty for a joining session or before open().
+    std::string localEndpoint() const;
     bool dataReady() const;
+    // Both gate on the published dataReady(); mounting is idempotent and matchFiles() is unavailable once mounted.
     SimFiles matchFiles() const;
     save::Digest mountMatchData();
     virtual std::vector<save::Bytes> pump();

@@ -29,6 +29,11 @@ endif()
 file(READ "${SRC_DIR}/CMakeLists.txt" _main_cmake)
 string(FIND "${_main_cmake}" "\"code/artlry.cpp\"" _start)
 string(FIND "${_main_cmake}" "\"code/weather.cpp\"" _end)
+# The legacy simulation list is bracketed by these two source names; a rename must fail the build, not silently
+# fingerprint an empty or garbage range.
+if(_start LESS 0 OR _end LESS _start)
+    message(FATAL_ERROR "GenerateBuildFingerprint: ${SRC_DIR}/CMakeLists.txt no longer lists code/artlry.cpp before code/weather.cpp; update the simulation range markers")
+endif()
 math(EXPR _length "${_end} - ${_start} + 18")
 string(SUBSTRING "${_main_cmake}" ${_start} ${_length} _legacy_sim)
 string(REGEX MATCHALL "code/[A-Za-z0-9_./]+[.]cpp" _sim_inputs "${_legacy_sim}")
@@ -52,7 +57,6 @@ file(GLOB_RECURSE _detmath RELATIVE "${SRC_DIR}" "${SRC_DIR}/3rdparty/detmath/*"
 list(APPEND _sim_inputs ${_detmath})
 set(_pending ${_sim_inputs})
 set(_seen "")
-set(_gate_names "")
 while(_pending)
     list(POP_FRONT _pending _input)
     if(_input IN_LIST _seen OR NOT EXISTS "${SRC_DIR}/${_input}")
@@ -60,10 +64,6 @@ while(_pending)
     endif()
     list(APPEND _seen "${_input}")
     file(READ "${SRC_DIR}/${_input}" _text)
-    if(_input MATCHES "^(code|mclib)/")
-        string(REGEX MATCHALL "MC2_[A-Z0-9_]+" _names "${_text}")
-        list(APPEND _gate_names ${_names})
-    endif()
     string(REGEX MATCHALL "#[ \t]*include[ \t]*[\"<][A-Za-z0-9_./-]+[\">]" _includes "${_text}")
     get_filename_component(_dir "${_input}" DIRECTORY)
     foreach(_include IN LISTS _includes)
@@ -98,8 +98,6 @@ set(_sim_gates
     MC2_SOAK_AUTOWIN MC2_SOAK_AUTOWIN_COUNTDOWN MC2_SOAK_KILL_ENEMY MC2_SOAK_PILOT_PROMOTE
     MC2_SOAK_SALVAGE_TRADEMOVER MC2_SOAK_WIN_AFTER_SEC MC2_TACTIC_WEIGHTS
     MC2_UNIT_DEFINITION_SOURCE MC2_UNIT_PROFILE_DATA)
-list(REMOVE_DUPLICATES _gate_names)
-list(SORT _gate_names)
 file(GLOB _gate_tables "${SRC_DIR}/Gates/gate_rows_*.inc")
 set(_gate_rows "")
 foreach(_table IN LISTS _gate_tables)
@@ -108,10 +106,9 @@ foreach(_table IN LISTS _gate_tables)
 endforeach()
 set(_resolved_gate_names "")
 set(_sim_manifest "${CMAKE_HOST_SYSTEM_NAME}\n")
-foreach(_name IN LISTS _gate_names)
-    if(NOT _name IN_LIST _sim_gates)
-        continue()
-    endif()
+# Each simulation gate's registered row (default and attributes) is part of the identity, so changing a default
+# or adding an axis changes the handshake. A gate without a row in this tree contributes nothing.
+foreach(_name IN LISTS _sim_gates)
     string(REGEX MATCH "[^\n]*\"${_name}\"[^\n]*(\n[ \t]+[.][^\n]*)*" _row "${_gate_rows}")
     if(_row)
         string(APPEND _sim_manifest "${_row}\n")
@@ -122,36 +119,6 @@ list(SORT _seen)
 foreach(_input IN LISTS _seen)
     file(SHA256 "${SRC_DIR}/${_input}" _digest)
     string(APPEND _sim_manifest "${_input}:${_digest}\n")
-endforeach()
-set(_sim_gates
-    MC2_ABL_ARG_GUARD MC2_ABL_RUNTIME_SOFTFAIL MC2_ABL_SKIP_ERRORED_MODULES
-    MC2_AIMED_FIRE_FIXTURE MC2_ASSIMP_MECH_IMPORT MC2_BLDG_TYPE_ANIM_STATIC_ELIGIBLE
-    MC2_BRAIN_MISSION_SEED MC2_BRAIN_POLICY MC2_BRAIN_RUNTIME_FORCE_MODE MC2_BRAIN_SPECIAL_FIT
-    MC2_BRIDGE_MOVER_STATE MC2_CALLED_SHOT_FIX MC2_DETERMINISTIC_RNG MC2_DIRECT_FIRE_STRAIGHT
-    MC2_EQUIPMENT_ADD MC2_EQUIPMENT_DEFINITION_SOURCE MC2_FIXTURE_ORDER_LIVENESS
-    MC2_FORCE_ALL_VISIBLE MC2_FRAME_JOBS MC2_FRAME_JOBS_BATCH MC2_FRAME_JOBS_WORKERS
-    MC2_GLTF_AXIS MC2_GLTF_YAW_DEG MC2_JUMPJETS_ALL
-    MC2_MECH_IMPORT_ANIMATE MC2_MECH_IMPORT_FORCE_BONE MC2_MECH_IMPORT_FORCE_CLIP
-    MC2_MECH_IMPORT_FORCE_FRAME MC2_MECH_IMPORT_FORCE_POSE MC2_MECH_SKEL_HEIGHT
-    MC2_MISSION_SPLIT MC2_MOVER_FIXTURE MC2_PLAY_MISSION_GOTO MC2_PLAY_MISSION_INVULNERABLE
-    MC2_PLAY_MISSION_SKIP_CINEMATICS MC2_PROJECTILE_SPEED_MULT MC2_RNG_SEED
-    MC2_SIM_OVERLAP MC2_SIM_SPEED MC2_SMOKE_FREEZE_ANIM MC2_SMOKE_MODE
-    MC2_SOAK_AUTOWIN MC2_SOAK_AUTOWIN_COUNTDOWN MC2_SOAK_KILL_ENEMY MC2_SOAK_PILOT_PROMOTE
-    MC2_SOAK_SALVAGE_TRADEMOVER MC2_SOAK_WIN_AFTER_SEC MC2_TACTIC_WEIGHTS
-    MC2_UNIT_DEFINITION_SOURCE MC2_UNIT_PROFILE_DATA)
-file(GLOB _gate_tables "${SRC_DIR}/Gates/gate_rows_*.inc")
-set(_gate_rows "")
-foreach(_table IN LISTS _gate_tables)
-    file(READ "${_table}" _rows)
-    string(APPEND _gate_rows "${_rows}\n")
-endforeach()
-set(_resolved_gate_names "")
-foreach(_name IN LISTS _sim_gates)
-    string(REGEX MATCH "[^\n]*\"${_name}\"[^\n]*(\n[ \t]+[.][^\n]*)*" _row "${_gate_rows}")
-    if(_row)
-        string(APPEND _sim_manifest "${_row}\n")
-        string(APPEND _resolved_gate_names "\"${_name}\",")
-    endif()
 endforeach()
 string(SHA256 _sim_hash "${_sim_manifest}")
 get_filename_component(_generated_dir "${OUT}" DIRECTORY)

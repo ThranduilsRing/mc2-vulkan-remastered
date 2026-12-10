@@ -308,8 +308,16 @@ def test_generated_identity_commit_dirty_and_noop(tmp_path):
     (src / "code").mkdir()
     marker = src / "code/input.cpp"
     marker.write_text("// baseline\n")
+    # The generator brackets the legacy simulation sources by code/artlry.cpp .. code/weather.cpp in the root list.
+    (src / "CMakeLists.txt").write_text('"code/artlry.cpp"\n"code/input.cpp"\n"code/weather.cpp"\n')
+    (src / "mclib").mkdir()
+    (src / "mclib/CMakeLists.txt").write_text("")
+    (src / "scripts/sim_include_scope.json").write_text('{"translation_units": []}')
+    (src / "code/artlry.cpp").write_text('#include "sim.h"\n')
+    (src / "code/weather.cpp").write_text("// weather\n")
     _identity_run("git", "init", str(src))
-    _identity_run("git", "add", "scripts/build_inputs.txt", "code/input.cpp", cwd=src)
+    _identity_run("git", "add", "scripts/build_inputs.txt", "code/input.cpp", "CMakeLists.txt", "mclib/CMakeLists.txt",
+                  "scripts/sim_include_scope.json", "code/artlry.cpp", "code/weather.cpp", cwd=src)
     commit = ["git", "-c", "user.name=Fingerprint Test", "-c", "user.email=fingerprint@example.invalid", "commit"]
     _identity_run(*commit, "-m", "baseline", cwd=src)
     out = tmp_path / "build_fingerprint.h"

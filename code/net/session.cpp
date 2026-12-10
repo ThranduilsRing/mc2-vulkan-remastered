@@ -8,14 +8,21 @@
 #ifdef _WIN32
 #include <ws2tcpip.h>
 #else
+#include <arpa/inet.h>
 #include <netdb.h>
+#include <netinet/in.h>
+#include <signal.h>
+#include <sys/socket.h>
 #include <unistd.h>
 #endif
+#include <cerrno>
 #include <charconv>
+#include <cstdlib>
 #include <stdexcept>
 #include <algorithm>
 #include <mutex>
 #include <condition_variable>
+#include <system_error>
 #include <thread>
 #include <chrono>
 
@@ -25,23 +32,34 @@ enum class Wire : std::uint8_t { Hello = 1, Sync, Timing, Loaded, Application };
 }
 std::vector<std::string> lanAddresses() {
     std::vector<std::string> result;
-    if (enet_initialize() != 0) return result;
+    // Plain sockets, not ENet: the UI thread must not initialize or tear down the transport a session worker may be using.
+#ifdef _WIN32
+    WSADATA wsa{};
+    if (WSAStartup(MAKEWORD(2, 2), &wsa) != 0) return result;
+#endif
     char hostname[256]{};
     addrinfo hints{}, *addresses = nullptr;
     hints.ai_family = AF_INET;
     hints.ai_socktype = SOCK_DGRAM;
     if (gethostname(hostname, sizeof(hostname)) == 0 && getaddrinfo(hostname, nullptr, &hints, &addresses) == 0) {
         for (auto* entry = addresses; entry; entry = entry->ai_next) {
-            ENetAddress address{};
-            address.host = reinterpret_cast<const sockaddr_in*>(entry->ai_addr)->sin_addr.s_addr;
-            char ip[64]{};
-            if (enet_address_get_host_ip(&address, ip, sizeof(ip)) == 0 &&
+            if (entry->ai_family != AF_INET || !entry->ai_addr) continue;
+            char ip[INET_ADDRSTRLEN]{};
+            if (inet_ntop(AF_INET, &reinterpret_cast<const sockaddr_in*>(entry->ai_addr)->sin_addr, ip, sizeof(ip)) &&
                 std::string_view(ip).substr(0, 4) != "127." && std::ranges::find(result, ip) == result.end()) result.emplace_back(ip);
         }
         freeaddrinfo(addresses);
     }
-    enet_deinitialize();
+#ifdef _WIN32
+    WSACleanup();
+#endif
     return result;
+}
+std::string allInterfacesEndpoint(std::string_view endpoint) {
+    const auto colon = endpoint.rfind(':');
+    const auto port = colon == endpoint.npos ? std::string_view{} : endpoint.substr(colon + 1);
+    const bool numeric = !port.empty() && port.size() <= 5 && std::ranges::all_of(port, [](char c) { return c >= '0' && c <= '9'; });
+    return "0.0.0.0:" + (numeric ? std::string(port) : std::string("23460"));
 }
 namespace {
 constexpr std::uint32_t magic = 0x314e324d; // M2N1, little endian fields
@@ -123,8 +141,21 @@ bool simDataPath(std::string_view path) {
         {"data/tgl/", "|ini|tgl|agl|ase|glb|fbx|bin|json|"},
         {"data/anim_overrides/", "|json|ase|agl|"},
     };
-    if (path.find("..") != path.npos || path.find_first_of("\\:") != path.npos) return false;
-    if (std::ranges::any_of(path, [](unsigned char c) { return c < 32 || (c >= 'A' && c <= 'Z'); })) return false;
+    if (path.size() > 512 || path.find("..") != path.npos || path.find_first_of("\\:") != path.npos) return false;
+    if (std::ranges::any_of(path, [](unsigned char c) { return c < 32 || c == 127 || (c >= 'A' && c <= 'Z') || std::string_view("<>\"|?*").find(static_cast<char>(c)) != std::string_view::npos; })) return false;
+    // Every component must name one ordinary file or directory on every platform: no empty or "." parts, no trailing
+    // dot or space (Windows drops them, aliasing another name) and no Windows device names (a file called con.csv opens the console).
+    for (std::size_t begin = 0; begin <= path.size();) {
+        auto end = path.find('/', begin);
+        if (end == path.npos) end = path.size();
+        const auto part = path.substr(begin, end - begin);
+        if (part.empty() || part == "." || part.size() > 255 || part.back() == '.' || part.back() == ' ') return false;
+        auto stem = part.substr(0, part.find('.'));
+        while (!stem.empty() && stem.back() == ' ') stem.remove_suffix(1);
+        if (stem == "con" || stem == "prn" || stem == "aux" || stem == "nul") return false;
+        if (stem.size() == 4 && (stem.starts_with("com") || stem.starts_with("lpt")) && stem[3] >= '1' && stem[3] <= '9') return false;
+        begin = end + 1;
+    }
     const auto dot = path.rfind('.');
     if (dot == path.npos) return false;
     const auto extension = "|" + std::string(path.substr(dot + 1)) + "|";
@@ -175,27 +206,92 @@ struct MatchCache {
 constexpr std::uint32_t simChunkBytes = 60 * 1024;
 constexpr std::size_t simTotalBytes = maxSimDataBytes;
 save::Bytes simControl(std::uint32_t kind) { save::Archive a; a(kind); return a.bytes(); }
+// The cache root travels as UTF-8 text (the VFS match cache opens it through the UTF-8 path ladder), so a
+// Windows profile or temp directory with non-ANSI characters still works.
+std::filesystem::path fromUtf8(std::string_view text) { return std::filesystem::path(std::u8string(text.begin(), text.end())); }
+std::string toUtf8(const std::filesystem::path& path) {
+    const auto text = path.generic_u8string();
+    return std::string(text.begin(), text.end());
 }
-SimTransfer::SimTransfer(bool host, SimFiles source) : files(std::move(source)), host_(host) {
+unsigned long currentProcessId() {
+#ifdef _WIN32
+    return GetCurrentProcessId();
+#else
+    return static_cast<unsigned long>(getpid());
+#endif
+}
+bool processAlive(unsigned long id) {
+#ifdef _WIN32
+    const HANDLE process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, static_cast<DWORD>(id));
+    if (!process) return GetLastError() != ERROR_INVALID_PARAMETER; // access denied: it exists
+    DWORD code = 0;
+    const bool alive = GetExitCodeProcess(process, &code) && code == STILL_ACTIVE;
+    CloseHandle(process);
+    return alive;
+#else
+    return kill(static_cast<pid_t>(id), 0) == 0 || errno != ESRCH;
+#endif
+}
+// A killed or crashed peer never ran ~MatchCache. Its directory name carries the owning process id, so the
+// next join removes the trees whose owner is gone (a reused id only keeps an orphan a little longer).
+void sweepOrphanCaches(const std::filesystem::path& base) {
+    std::error_code ec;
+    for (std::filesystem::directory_iterator it(base, ec), end; !ec && it != end; it.increment(ec)) {
+        const auto name = toUtf8(it->path().filename());
+        if (!name.starts_with("mp-")) continue;
+        unsigned long owner = 0;
+        const auto parsed = std::from_chars(name.data() + 3, name.data() + name.size(), owner);
+        if (parsed.ec != std::errc{} || parsed.ptr == name.data() + name.size() || *parsed.ptr != '-') continue;
+        if (owner == currentProcessId() || processAlive(owner)) continue;
+        std::error_code removal;
+        std::filesystem::remove_all(it->path(), removal);
+    }
+}
+// requested may be empty or unusable (read-only install, odd working directory): fall back to the system temp
+// directory with bounded attempts; only a machine with no writable location fails the join.
+std::filesystem::path createCacheDirectory(std::string_view requested) {
+    std::vector<std::filesystem::path> bases;
+    std::error_code ec;
+    if (!requested.empty()) bases.push_back(fromUtf8(requested));
+    if (const auto temp = std::filesystem::temp_directory_path(ec); !ec) bases.push_back(temp / "mc2-mp-cache");
+    for (auto& base : bases) {
+        if (auto absolute = std::filesystem::absolute(base, ec); !ec) base = std::move(absolute);
+        std::filesystem::create_directories(base, ec);
+        if (ec || !std::filesystem::is_directory(base, ec)) continue;
+        sweepOrphanCaches(base);
+        const auto stamp = std::chrono::system_clock::now().time_since_epoch().count();
+        for (unsigned i = 0; i < 64; ++i) {
+            const auto path = base / ("mp-" + std::to_string(currentProcessId()) + "-" + std::to_string(stamp) + "-" + std::to_string(i));
+            if (std::filesystem::create_directory(path, ec) && !ec) return path;
+        }
+    }
+    throw std::runtime_error("cannot create a simulation data cache directory");
+}
+// Joins the cache root and a manifest name, refusing anything that is not a valid name or would leave the root.
+std::filesystem::path cacheFile(const std::string& root, const std::string& name) {
+    if (root.empty() || !simDataPath(name)) throw std::runtime_error("unsafe simulation data name");
+    const auto base = fromUtf8(root).lexically_normal();
+    auto path = (base / fromUtf8(name)).lexically_normal();
+    const auto relative = path.lexically_relative(base);
+    if (relative.empty() || relative.is_absolute() || *relative.begin() == "..") throw std::runtime_error("simulation data name escapes the cache");
+    return path;
+}
+}
+SimTransfer::SimTransfer(bool host, SimFiles source, std::string cacheBase) : files(std::move(source)), host_(host) {
     for (const auto& [name, bytes] : files) {
         total_ += bytes.size();
         if (!simDataPath(name) || name.size() > 512 || bytes.size() > save::maxFileBytes || total_ > simTotalBytes)
             throw std::runtime_error("invalid or oversized simulation data");
         installedDigests_.emplace(name, save::sha256(bytes));
     }
-    if (!host_) {
-        // A private install-local cache, held alive by the mounted VFS snapshot.
-        for (unsigned i = 0; ; ++i) {
-            const auto path = std::filesystem::absolute("cache/mp-" + std::to_string(enet_time_get()) + "-" + std::to_string(i));
-            std::filesystem::create_directories(path.parent_path());
-            if (!std::filesystem::create_directory(path)) continue;
-            cacheRoot = path.generic_string();
-            cacheLease = std::make_shared<MatchCache>(path);
-            break;
-        }
-    }
     if (files.size() > 8192) throw std::runtime_error("simulation manifest exceeds file limit");
     total_ = 0;
+    if (!host_) {
+        // A private cache, held alive by the mounted VFS snapshot and removed with it.
+        const auto path = createCacheDirectory(cacheBase);
+        cacheRoot = toUtf8(path);
+        cacheLease = std::make_shared<MatchCache>(path);
+    }
 }
 save::Bytes SimTransfer::begin() { return host_ ? next() : save::Bytes{}; }
 void SimTransfer::entryFields(save::Archive& a, Entry& entry) {
@@ -208,7 +304,7 @@ void SimTransfer::prepareChunk() {
     name_ = entry.name; size_ = entry.size; digest_ = entry.digest; offset_ = 0;
     incoming_.reset();
     if (!host_) {
-        const auto path = std::filesystem::path(cacheRoot) / name_;
+        const auto path = cacheFile(cacheRoot, name_);
         std::filesystem::create_directories(path.parent_path());
         auto stream = std::make_shared<std::ofstream>(path, std::ios::binary | std::ios::trunc); // path-audit: loose-only; private match cache
         if (!*stream) throw std::runtime_error("cannot create match cache file");
@@ -301,7 +397,7 @@ save::Bytes SimTransfer::receive(std::span<const std::uint8_t> packet) {
                 if (!missing) {
                     if (localSimAsset(name)) accepted_.emplace(name, std::move(bytes));
                     else {
-                        const auto path = std::filesystem::path(cacheRoot) / name;
+                        const auto path = cacheFile(cacheRoot, name);
                         std::filesystem::create_directories(path.parent_path());
                         std::ofstream output(path, std::ios::binary); // path-audit: loose-only; private match cache
                         output.write(reinterpret_cast<const char*>(bytes.data()), bytes.size());
@@ -338,7 +434,7 @@ save::Bytes SimTransfer::receive(std::span<const std::uint8_t> packet) {
             incoming_->flush();
             if (!*incoming_) { error = "cannot flush match cache"; return {}; }
             incoming_.reset();
-            std::ifstream input(std::filesystem::path(cacheRoot) / name_, std::ios::binary); // path-audit: loose-only; private match cache
+            std::ifstream input(cacheFile(cacheRoot, name_), std::ios::binary); // path-audit: loose-only; private match cache
             save::Bytes verified(size_);
             if (!input.read(reinterpret_cast<char*>(verified.data()), size_) || save::sha256(verified) != digest_) {
                 error = "simulation data SHA-256 mismatch"; return {};
@@ -367,7 +463,7 @@ SimFiles SimTransfer::readFiles() const {
     auto result = files;
     if (!cacheRoot.empty()) for (auto& [name, bytes] : result) {
         if (localSimAsset(name)) continue;
-        std::ifstream input(std::filesystem::path(cacheRoot) / name, std::ios::binary | std::ios::ate); // path-audit: loose-only; private match cache
+        std::ifstream input(cacheFile(cacheRoot, name), std::ios::binary | std::ios::ate); // path-audit: loose-only; private match cache
         if (!input || input.tellg() < 0 || input.tellg() > static_cast<std::streamoff>(save::maxFileBytes)) throw std::runtime_error("invalid match cache file");
         bytes.resize(static_cast<std::size_t>(input.tellg())); input.seekg(0);
         if (!input.read(reinterpret_cast<char*>(bytes.data()), bytes.size())) throw std::runtime_error("cannot read match cache");
@@ -501,7 +597,7 @@ struct Session::Impl {
     ENetPeer* peer = nullptr;
     Identity identity;
     std::unique_ptr<SimTransfer> transfer;
-    bool transferStarted = false, transferReady = false, closing = false;
+    bool transferStarted = false, transferReady = false, matchMounted = false, closing = false;
     std::string error;
     bool initialized = false;
     LinkSetup setup;
@@ -560,13 +656,13 @@ Session::Session(Timeouts timeouts) : impl_(std::make_unique<Impl>()) {
     impl_->timeouts = timeouts;
 }
 Session::~Session() = default;
-void Session::open(bool hosting, std::string_view endpoint, Identity identity, SimFiles files) {
+void Session::open(bool hosting, std::string_view endpoint, Identity identity, SimFiles files, std::string cacheBase) {
     if (impl_->host) throw std::runtime_error("MP session already open");
     (void)hello(identity); // Reject invalid local identities inside the startup error boundary.
     if (enet_initialize() != 0) throw std::runtime_error("ENet initialization failed");
     impl_->initialized = true;
     impl_->identity = std::move(identity);
-    if (impl_->identity.syncData) impl_->transfer = std::make_unique<SimTransfer>(hosting, std::move(files));
+    if (impl_->identity.syncData) impl_->transfer = std::make_unique<SimTransfer>(hosting, std::move(files), std::move(cacheBase));
     impl_->setup.hosting = hosting;
     if (endpoint.empty()) endpoint = "127.0.0.1:23460";
     const auto colon = endpoint.find(':');
@@ -581,7 +677,6 @@ void Session::open(bool hosting, std::string_view endpoint, Identity identity, S
     if (!port || port > 65535 || enet_address_set_host_ip(&address, ip.c_str()) != 0 ||
         (!hosting && address.host == ENET_HOST_ANY)) throw std::runtime_error("invalid MP endpoint (numeric IP:port required)");
     address.port = static_cast<enet_uint16>(port);
-    if (hosting) address.host = ENET_HOST_ANY;
     impl_->host = enet_host_create(hosting ? &address : nullptr, 1, 2, 0, 0);
     if (!impl_->host) throw std::runtime_error("ENet host creation failed");
     impl_->host->maximumPacketSize = maxPacketBytes + 1;
@@ -735,17 +830,31 @@ bool Session::dataReady() const {
     std::lock_guard lock(impl_->mutex);
     return impl_->transferReady && impl_->error.empty();
 }
+// transferReady is published under the mutex after the worker relocks; transfer->ready is written while the
+// worker has the lock released, so only the published flag may gate a reader of transfer->files.
 SimFiles Session::matchFiles() const {
     std::lock_guard lock(impl_->mutex);
-    if (!impl_->transfer || !impl_->transfer->ready) throw std::runtime_error("simulation data not ready");
+    if (!impl_->transfer || !impl_->transferReady) throw std::runtime_error("simulation data not ready");
+    if (impl_->matchMounted) throw std::runtime_error("simulation data already mounted");
     return impl_->transfer->readFiles();
 }
 save::Digest Session::mountMatchData() {
     std::lock_guard lock(impl_->mutex);
-    if (!impl_->transfer || !impl_->transfer->ready) throw std::runtime_error("simulation data not ready");
+    if (!impl_->transfer || !impl_->transferReady) throw std::runtime_error("simulation data not ready");
     auto& transfer = *impl_->transfer;
-    vfs::setMatchData(std::move(transfer.files), simDataPath, localSimAsset, transfer.cacheRoot, transfer.cacheLease);
+    // Idempotent: a second mount must not replace the mounted data with the moved-from (empty) file map.
+    if (!impl_->matchMounted) {
+        vfs::setMatchData(std::move(transfer.files), simDataPath, localSimAsset, transfer.cacheRoot, transfer.cacheLease);
+        impl_->matchMounted = true;
+    }
     return transfer.contentHash;
+}
+std::string Session::localEndpoint() const {
+    std::lock_guard lock(impl_->mutex);
+    if (!impl_->host || !impl_->setup.hosting) return {};
+    char ip[64]{};
+    if (enet_address_get_host_ip(&impl_->host->address, ip, sizeof(ip)) != 0) return {};
+    return std::string(ip) + ":" + std::to_string(impl_->host->address.port);
 }
 Session::LoadSnapshot Session::loadSnapshot() const {
     std::lock_guard lock(impl_->mutex);

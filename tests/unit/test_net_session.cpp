@@ -7,7 +7,14 @@
 #include "../../mclib/file.h"
 #include "Gates/gate_cold.h"
 #include <chrono>
+#include <filesystem>
+#include <fstream>
 #include <thread>
+#ifdef _WIN32
+#include <process.h>
+#else
+#include <unistd.h>
+#endif
 using namespace mc2;
 namespace mc2::net {
 void testLobbyPeerLoss();
@@ -683,4 +690,300 @@ TEST_CASE("net simulation manifest truncation oversized counts and garbage stay 
         net::SimTransfer client(false, {});
         CHECK(client.receive(bad).empty()); CHECK_FALSE(client.error.empty());
     }
+}
+
+namespace {
+unsigned long ownProcessId() {
+#ifdef _WIN32
+    return static_cast<unsigned long>(_getpid());
+#else
+    return static_cast<unsigned long>(getpid());
+#endif
+}
+std::filesystem::path scratchDirectory(const char* name) {
+    static unsigned counter = 0;
+    auto path = std::filesystem::temp_directory_path() / ("mc2-net-test-" + std::to_string(ownProcessId()) + "-" + name + std::to_string(counter++));
+    std::error_code ec;
+    std::filesystem::remove_all(path, ec);
+    std::filesystem::create_directories(path);
+    return path;
+}
+struct RemoveTree {
+    std::filesystem::path path;
+    ~RemoveTree() { std::error_code ec; std::filesystem::remove_all(path, ec); }
+};
+std::filesystem::path fromUtf8(const std::string& text) { return std::filesystem::path(std::u8string(text.begin(), text.end())); }
+std::string utf8(const std::filesystem::path& path) {
+    const auto text = path.generic_u8string();
+    return std::string(text.begin(), text.end());
+}
+std::size_t regularFiles(const std::filesystem::path& root) {
+    std::size_t count = 0;
+    std::error_code ec;
+    for (std::filesystem::recursive_directory_iterator it(root, ec), end; !ec && it != end; it.increment(ec))
+        if (it->is_regular_file(ec)) ++count;
+    return count;
+}
+// A wire-format manifest batch: what a hostile host could send in place of SimTransfer::next().
+save::Bytes entryPacket(const std::vector<std::pair<std::string, std::uint32_t>>& entries) {
+    save::Archive a;
+    std::uint32_t kind = 0x53494d01, count = static_cast<std::uint32_t>(entries.size());
+    a(kind, count);
+    for (const auto& [name, size] : entries) {
+        std::uint32_t length = static_cast<std::uint32_t>(name.size()), bytes = size;
+        a(length);
+        for (const unsigned char c : name) { std::uint8_t byte = c; a(byte); }
+        save::Digest digest{};
+        a(bytes, digest);
+    }
+    REQUIRE(a.good());
+    return a.bytes();
+}
+}
+
+TEST_CASE("net simulation path rules accept stock names and refuse aliases of other files") {
+    for (const auto* path : {"data/objects/compbas.csv", "data/missions/mc2_01.fit", "data/tgl/madcat.glb",
+            "data/objects/a.b.csv", "data/objects/conx.csv", "data/objects/com10.csv", "data/objects/lpt0.csv"})
+        CHECK_MESSAGE(net::simDataPath(path), path);
+    std::vector<std::string> bad{
+        "data/objects/../../x.csv", "data/objects/..x.csv", "/data/objects/x.csv", "data/objects//x.csv",
+        "data/objects/./x.csv", "data\\objects\\x.csv", "C:/data/objects/x.csv", "data/objects/C:x.csv",
+        "data/objects/x.csv.", "data/objects/x.csv ", "data/objects/ /x.csv",
+        "data/objects/con.csv", "data/objects/CON.csv", "data/objects/nul.csv", "data/objects/prn.fit",
+        "data/objects/aux/x.csv", "data/objects/aux.x.csv", "data/objects/com1.csv", "data/objects/lpt9.fit",
+        "data/objects/a:b.csv", "data/objects/a|b.csv", "data/objects/a?b.csv", "data/objects/a*b.csv",
+        "data/objects/a<b.csv", "data/objects/a\"b.csv", "data/objects/x.csv\n", "data/objects/x.csv\x7f",
+        "data/objects/" + std::string(256, 'a') + ".csv", "data/objects/" + std::string(600, 'a') + ".csv", ""};
+    bad.push_back(std::string("data/objects/x.csv\0y", 20));
+    for (const auto& path : bad) CHECK_FALSE_MESSAGE(net::simDataPath(path), path);
+}
+
+TEST_CASE("net simulation entries from a peer cannot name files outside the private cache") {
+    const auto root = scratchDirectory("entries");
+    RemoveTree cleanup{root};
+    const auto cache = utf8(root / "cache");
+    const std::vector<std::string> hostile{
+        "data/objects/../../x.csv", "data/objects/../escape.csv", "/data/objects/x.csv", "data/objects//x.csv",
+        "data/objects/./x.csv", "data\\objects\\x.csv", "C:/data/objects/x.csv", "data/objects/x.csv.",
+        "data/objects/con.csv", "data/objects/aux/x.csv", "data/objects/nul.csv", "data/objects/a:b.csv",
+        "Data/objects/a.csv", "mods.cfg", std::string("data/objects/x.csv\0y", 20),
+        "data/objects/" + std::string(520, 'a') + ".csv"};
+    for (const auto& name : hostile) {
+        net::SimTransfer client(false, {}, cache);
+        const auto cacheRoot = fromUtf8(client.cacheRoot);
+        CHECK(client.receive(entryPacket({{name, 3}})).empty());
+        CHECK_FALSE_MESSAGE(client.error.empty(), name);
+        CHECK_FALSE(client.ready);
+        // Nothing was created: not inside the cache, not beside it, and not through the name.
+        CHECK(regularFiles(root) == 0);
+        CHECK(std::filesystem::is_directory(cacheRoot));
+    }
+    CHECK_FALSE(std::filesystem::exists(root / "x.csv"));
+    CHECK_FALSE(std::filesystem::exists(root / "escape.csv"));
+}
+
+TEST_CASE("net simulation entries enforce file size, total size, count and ordering caps") {
+    const auto root = scratchDirectory("caps");
+    RemoveTree cleanup{root};
+    const auto cache = utf8(root);
+    const auto rejected = [&](std::vector<std::pair<std::string, std::uint32_t>> entries) {
+        net::SimTransfer client(false, {}, cache);
+        const auto reply = client.receive(entryPacket(entries));
+        return reply.empty() && !client.error.empty() && !client.ready;
+    };
+    CHECK(rejected({{"data/objects/a.csv", static_cast<std::uint32_t>(save::maxFileBytes) + 1}}));
+    CHECK(rejected({{"data/objects/a.csv", 0xffffffffu}}));
+    // Three files below the per-file cap whose sum is above the transfer cap.
+    CHECK(rejected({{"data/objects/a.csv", 30000000}, {"data/objects/b.csv", 30000000}, {"data/objects/c.csv", 30000000}}));
+    CHECK(rejected({{"data/objects/b.csv", 1}, {"data/objects/a.csv", 1}}));      // not strictly ascending
+    CHECK(rejected({{"data/objects/a.csv", 1}, {"data/objects/a.csv", 1}}));      // duplicate
+    CHECK(rejected({}));                                                          // empty batch
+    {
+        // Beyond the 128-entry batch bound, as the receiving side reads the declared count.
+        auto packet = entryPacket({{"data/objects/a.csv", 1}});
+        packet[4] = 200;
+        net::SimTransfer client(false, {}, cache);
+        CHECK(client.receive(packet).empty());
+        CHECK_FALSE(client.error.empty());
+    }
+    {
+        // The control: the same helper produces a packet an honest client answers with a request for the file.
+        net::SimTransfer client(false, {}, cache);
+        CHECK_FALSE(client.receive(entryPacket({{"data/objects/a.csv", 1}})).empty());
+        CHECK(client.error.empty());
+    }
+    CHECK_THROWS(net::SimTransfer(true, {{"data/objects/con.csv", {1}}}));
+    CHECK_THROWS(net::SimTransfer(true, {{"data/objects/x.csv.", {1}}}));
+}
+
+TEST_CASE("net simulation cache lives below the requested base and is removed with its owner") {
+    const auto root = scratchDirectory("cache");
+    RemoveTree cleanup{root};
+    std::filesystem::path cacheRoot;
+    {
+        net::SimTransfer client(false, {}, utf8(root / "user" / "cache"));
+        cacheRoot = fromUtf8(client.cacheRoot);
+        CHECK(std::filesystem::is_directory(cacheRoot));
+        CHECK(cacheRoot.parent_path() == std::filesystem::path(root / "user" / "cache"));
+        CHECK(cacheRoot.filename().string().starts_with("mp-" + std::to_string(ownProcessId()) + "-"));
+        std::ofstream(cacheRoot / "sentinel.bin", std::ios::binary) << "x";
+        CHECK(client.cacheLease);
+    }
+    CHECK_FALSE(std::filesystem::exists(cacheRoot));
+    CHECK(std::filesystem::is_directory(root / "user" / "cache"));
+}
+
+TEST_CASE("net simulation cache falls back to the system temp directory when the base is unusable") {
+    const auto root = scratchDirectory("fallback");
+    RemoveTree cleanup{root};
+    const auto blocker = root / "not-a-directory";
+    std::ofstream(blocker, std::ios::binary) << "x";
+    for (const auto& base : {utf8(blocker / "cache"), std::string{}}) {
+        net::SimTransfer client(false, {}, base);
+        const auto cacheRoot = fromUtf8(client.cacheRoot);
+        CHECK(std::filesystem::is_directory(cacheRoot));
+        CHECK(cacheRoot.parent_path().filename() == "mc2-mp-cache");
+    }
+}
+
+TEST_CASE("net simulation cache removes the trees of dead processes and keeps everything else") {
+    const auto root = scratchDirectory("orphans");
+    RemoveTree cleanup{root};
+    const auto make = [&](const std::string& name) {
+        std::filesystem::create_directories(root / name);
+        std::ofstream(root / name / "data.bin", std::ios::binary) << "x";
+    };
+    make("mp-2147483001-1-0");                                       // a process that cannot be running
+    make("mp-" + std::to_string(ownProcessId()) + "-1-0");           // this process: a concurrent session of ours
+    make("mp-notanumber-1-0");
+    make("mp-123");                                                  // not our name shape
+    make("user-data");
+    net::SimTransfer client(false, {}, utf8(root));
+    CHECK_FALSE(std::filesystem::exists(root / "mp-2147483001-1-0"));
+    CHECK(std::filesystem::exists(root / ("mp-" + std::to_string(ownProcessId()) + "-1-0")));
+    CHECK(std::filesystem::exists(root / "mp-notanumber-1-0"));
+    CHECK(std::filesystem::exists(root / "mp-123"));
+    CHECK(std::filesystem::exists(root / "user-data"));
+    CHECK(std::filesystem::is_directory(fromUtf8(client.cacheRoot)));
+}
+
+TEST_CASE("net session honours the typed host address instead of binding every interface") {
+    CHECK(net::allInterfacesEndpoint("192.168.1.5:23460") == "0.0.0.0:23460");
+    CHECK(net::allInterfacesEndpoint("127.0.0.1:41234") == "0.0.0.0:41234");
+    CHECK(net::allInterfacesEndpoint("41234") == "0.0.0.0:23460");
+    CHECK(net::allInterfacesEndpoint("host:") == "0.0.0.0:23460");
+    CHECK(net::allInterfacesEndpoint("1.2.3.4:abc") == "0.0.0.0:23460");
+    CHECK(net::allInterfacesEndpoint("1.2.3.4:123456") == "0.0.0.0:23460");
+    CHECK(net::allInterfacesEndpoint("") == "0.0.0.0:23460");
+
+    const net::Identity identity{{}, {}, "mc2_01", 7};
+    {
+        net::Session loopback;
+        CHECK(loopback.localEndpoint().empty());
+        loopback.open(true, "127.0.0.1:23492", identity);
+        CHECK(loopback.localEndpoint() == "127.0.0.1:23492");
+    }
+    {
+        net::Session everywhere;
+        everywhere.open(true, net::allInterfacesEndpoint("127.0.0.1:23493"), identity);
+        CHECK(everywhere.localEndpoint() == "0.0.0.0:23493");
+    }
+    {
+        net::Session joining;
+        joining.open(false, "127.0.0.1:23494", identity);
+        CHECK(joining.localEndpoint().empty());
+    }
+    net::Session invalid;
+    CHECK_THROWS(invalid.open(false, "0.0.0.0:23495", identity));
+}
+
+TEST_CASE("net LAN address listing is numeric, non-loopback, repeatable and leaves ENet alone") {
+    REQUIRE(enet_initialize() == 0);
+    ENetHost* host = enet_host_create(nullptr, 1, 1, 0, 0);
+    REQUIRE(host);
+    const auto first = net::lanAddresses();
+    const auto second = net::lanAddresses();
+    CHECK(first == second);
+    for (const auto& address : first) {
+        ENetAddress parsed{};
+        CHECK_MESSAGE(enet_address_set_host_ip(&parsed, address.c_str()) == 0, address);
+        CHECK_MESSAGE(address.rfind("127.", 0) != 0, address);
+    }
+    ENetEvent event{};
+    CHECK(enet_host_service(host, &event, 0) == 0);   // the transport is still serviceable after the listing
+    enet_host_destroy(host);
+    enet_deinitialize();
+}
+
+TEST_CASE("net session mounts received simulation data once and only after it is published ready") {
+    struct Cleanup { ~Cleanup() { vfs::clearMatchData(); } } cleanup;
+    net::Session host, client;
+    net::Identity a{net::simCodeHash(), {}, "mc2_01", 12345};
+    a.syncData = true;
+    const net::SimFiles source{{"data/objects/compbas.csv", save::Bytes(2048, 42)}};
+    a.content = net::simDataHash(source);
+    auto b = a; b.content[0] ^= 1;
+    host.open(true, "127.0.0.1:23496", a, source);
+    client.open(false, "127.0.0.1:23496", b, {{"data/objects/compbas.csv", {9}}});
+    CHECK_THROWS(client.matchFiles());                // nothing transferred yet
+    CHECK_THROWS(client.mountMatchData());
+    REQUIRE(until([&] { return host.dataReady() && client.dataReady(); }, [&] { host.pump(); client.pump(); }, 10000));
+    const auto first = client.mountMatchData();
+    CHECK(first == net::simDataHash(source));
+    CHECK(client.mountMatchData() == first);          // a second mount keeps the data and the digest
+    CHECK(vfs::matchDataActive());
+    File file;
+    REQUIRE(file.open("data/objects/compbas.csv") == 0);
+    unsigned char byte = 0;
+    REQUIRE(file.read(&byte, 1) == 1);
+    CHECK(byte == 42);
+    CHECK_THROWS(client.matchFiles());                // the files moved into the VFS snapshot
+}
+
+TEST_CASE("vfs disk-backed match cache probes without descriptors and reads from a non-ANSI cache root") {
+    struct Cleanup { ~Cleanup() { vfs::clearMatchData(); } } cleanup;
+    const auto base = scratchDirectory("vfs");
+    RemoveTree tree{base};
+    // U+4E2D and U+00FC are outside the ANSI code page of most Windows installs: the root must travel as UTF-8.
+    const auto root = base / std::filesystem::path(std::u8string(u8"cache-中-ü"));
+    std::filesystem::create_directories(root / "data" / "objects");
+    {
+        std::ofstream out(root / "data" / "objects" / "compbas.csv", std::ios::binary);
+        out.put(static_cast<char>(42));
+    }
+    vfs::setMatchData({{"data/objects/compbas.csv", {42}}}, net::simDataPath, nullptr, utf8(root));
+
+    // More probes than a process has descriptors: a probe that kept its fd open would start failing.
+    for (unsigned i = 0; i < 2000; ++i) {
+        const auto probe = vfs::openRead("data/objects/compbas.csv", nullptr, true);
+        REQUIRE(probe.layer == "match-cache");
+        REQUIRE(probe.fd == -1);
+        REQUIRE(probe.pakBytes.has_value());
+    }
+    CHECK(fileExists("data/objects/compbas.csv") != 0);
+    CHECK(fileExists("data/objects/missing.csv") == 0);
+    CHECK(vfs::contentDigest("data/objects/compbas.csv") != 0);
+    File file;
+    REQUIRE(file.open("data/objects/compbas.csv") == 0);
+    unsigned char byte = 0;
+    REQUIRE(file.read(&byte, 1) == 1);
+    CHECK(byte == 42);
+    const auto listing = vfs::enumerate("data/objects", ".csv");
+    REQUIRE(listing.size() == 1);
+    CHECK(listing.front().mountName == "match-cache");
+    CHECK_FALSE(listing.front().physicalPath.empty());
+}
+
+TEST_CASE("vfs enumerate lists the same keys that lookup resolves for local-only assets") {
+    struct Cleanup { ~Cleanup() { vfs::clearMatchData(); } } cleanup;
+    // data/tgl models are local-only: the peer's bytes are checked by hash and the local file is what loads.
+    vfs::setMatchData({{"data/tgl/madcat.glb", {44}}, {"data/objects/a.csv", {1}}}, net::simDataPath, net::localSimAsset);
+    const auto models = vfs::enumerate("data/tgl", ".glb");
+    for (const auto& entry : models) CHECK(entry.mountName != "match-cache");
+    CHECK(models.size() == (vfs::lookup("data/tgl/madcat.glb") ? 1u : 0u));
+    const auto sim = vfs::enumerate("data/objects", ".csv");
+    REQUIRE(sim.size() == 1);
+    CHECK(sim.front().key == "data/objects/a.csv");
+    CHECK(sim.front().mountName == "match-cache");
+    CHECK(sim.front().physicalPath.empty());      // in-memory cache: bytes, not a file
 }

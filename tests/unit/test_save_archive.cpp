@@ -122,6 +122,39 @@ TEST_CASE("SHA256 known wire digests and block boundaries") {
     CHECK(hex(sha256(Bytes(1000000, 'a'))) == "cdc76e5c9914fb9281a1c7e284d73e67f1809a48a497200e046d39ccc7112cd0");
 }
 
+TEST_CASE("streamed SHA256 equals the one-shot digest for every split of every block boundary") {
+    Bytes data(300);
+    for (std::size_t i = 0; i < data.size(); ++i) data[i] = static_cast<std::uint8_t>(i * 31 + 7);
+    for (const std::size_t length : {std::size_t{0}, std::size_t{1}, std::size_t{55}, std::size_t{56}, std::size_t{63},
+            std::size_t{64}, std::size_t{65}, std::size_t{119}, std::size_t{120}, std::size_t{128}, std::size_t{300}}) {
+        const std::span<const std::uint8_t> whole(data.data(), length);
+        const auto expected = sha256(whole);
+        for (const std::size_t step : {std::size_t{1}, std::size_t{7}, std::size_t{63}, std::size_t{64}, std::size_t{65}, std::size_t{1000}}) {
+            Sha256 hash;
+            for (std::size_t offset = 0; offset < length; offset += step)
+                hash.update(whole.subspan(offset, (std::min)(step, length - offset)));
+            CHECK_MESSAGE(hash.finish() == expected, "length=" << length << " step=" << step);
+        }
+    }
+}
+TEST_CASE("streamed SHA256 known vectors and a megabyte fed in chunks") {
+    Sha256 empty;
+    CHECK(hex(empty.finish()) == "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855");
+    Sha256 abc;
+    const Bytes text{'a', 'b', 'c'};
+    abc.update(text);
+    CHECK(hex(abc.finish()) == "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
+    Sha256 million;
+    const Bytes chunk(1 << 12, 'a');
+    std::size_t fed = 0;
+    while (fed < 1000000) {
+        const auto count = (std::min)(chunk.size(), std::size_t{1000000} - fed);
+        million.update({chunk.data(), count});
+        fed += count;
+    }
+    CHECK(hex(million.finish()) == "cdc76e5c9914fb9281a1c7e284d73e67f1809a48a497200e046d39ccc7112cd0");
+}
+
 TEST_CASE("Part fixed field order is independent of native layout") {
     auto part = samplePart();
     Archive writer;

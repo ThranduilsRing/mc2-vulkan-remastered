@@ -156,7 +156,11 @@ void drawCoopLobby() {
     if (!ImGui::GetCurrentContext()) return;
     const auto* viewport = ImGui::GetMainViewport();
     const float scale = viewport->WorkSize.y / 1080.0f;
-    if (!coopOpen) return;
+    // Adapters and DHCP leases change between visits: read this PC's addresses again each time the lobby opens.
+    static bool addressesRead = false;
+    static std::vector<std::string> addresses;
+    if (!coopOpen) { addressesRead = false; return; }
+    if (!addressesRead) { addresses = mc2::net::lanAddresses(); addressesRead = true; }
     mc2::net::pumpLobby();
     ImGui::SetNextWindowPos(ImVec2(viewport->WorkPos.x + viewport->WorkSize.x * 0.5f,
         viewport->WorkPos.y + viewport->WorkSize.y * 0.5f), ImGuiCond_Always, ImVec2(0.5f, 0.5f));
@@ -171,7 +175,6 @@ void drawCoopLobby() {
     if (!state.offered && !mc2::net::lobbyConnected()) {
         ImGui::InputText("IP:port", endpoint, sizeof(endpoint));
         ImGui::TextWrapped("Host: listens on all interfaces at this port. Join: enter the host's LAN IPv4 address and port.");
-        static const auto addresses = mc2::net::lanAddresses();
         for (const auto& address : addresses) ImGui::Text("This PC: %s", address.c_str());
         const auto missionName = [](int index) {
             char name[16]; std::snprintf(name, sizeof(name), "mc2_%02d", index + 1);
@@ -183,7 +186,8 @@ void drawCoopLobby() {
             ImGui::EndCombo();
         }
         if (ImGui::Button("Host game")) {
-            mc2::net::openLobby(true, endpoint, missionName(selected));
+            // The page promises every interface at the typed port; the transport binds exactly the address it is given.
+            mc2::net::openLobby(true, mc2::net::allInterfacesEndpoint(endpoint), missionName(selected));
             if (state.error.empty() && mc2_diag::tagRequested("COOP_UI")) std::fprintf(stderr, "[COOP_UI] Listening 0 0\n");
         }
         coopProofItem("Host");
