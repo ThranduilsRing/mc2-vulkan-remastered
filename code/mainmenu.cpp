@@ -414,6 +414,7 @@ void MainMenu::end()
 {
 	endAnim.end();
 	bHostLeftDlg = 0;
+	mc2::career::closePreview();   // leaving the menu always closes the preview window
 
 }
 
@@ -689,7 +690,7 @@ void MainMenu::skipIntro()
 
 void MainMenu::update()
 {
-    if (coopOpen || mc2::career::previewVisible) return;
+    if (coopOpen || mc2::career::suppressMenuUpdate()) return;
 	{	// via-menu timing marker (scripts/run_smoke.py --via-menu reads its wallclock stamp): the first time the main menu runs
 		static bool s_menuMarked = false;
 		if ( !s_menuMarked ) { s_menuMarked = true; mc2::fmt::print_out("[VIA_MENU v1] event=main_menu\n"); }

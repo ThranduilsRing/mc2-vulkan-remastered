@@ -1,103 +1,189 @@
+// Trigger: code/career_state.h, code/career_archive.h, LogisticsData::save/load career block (code/logisticsdata_save.cpp).
+// Everything below goes through the REAL FitIniFile (disk parse and write), not a stand-in.
 #include "doctest.h"
 #include "career_archive.h"
-#include <map>
+#include "inifile.h"
+#include <cstdio>
+#include <fstream>
+#include <iterator>
+
+using namespace mc2::career;
 
 namespace {
-// Same field operations as the game's FitIniFile; no engine, renderer or filesystem.
-struct CareerFile {
-    bool present = false;
-    std::map<std::string, long> numbers;
-    std::map<std::string, std::string> strings;
-    long seekBlock(const char*) { return present ? 0 : 1; }
-    long writeBlock(const char* k) { present = true; return static_cast<long>(std::string(k).size() + 6); }
-    long writeIdLong(std::string_view k, long v) { numbers[std::string(k)] = v; return static_cast<long>(std::format("l {} = {}\r\n", k, v).size()); }
-    long readIdLong(std::string_view key, long& v) {
-        const std::string k(key);
-        if (!numbers.contains(k)) return 1;
-        v = numbers[k]; return 0;
-    }
-    long writeIdString(const char* k, const char* v) { strings[k] = v; return static_cast<long>(std::format("st {} = \"{}\"\r\n", k, v).size()); }
-    long readIdString(std::string_view key, char* v, unsigned long n) {
-        const std::string k(key);
-        if (!strings.contains(k) || strings[k].size() >= n) return 1;
-        std::copy(strings[k].begin(), strings[k].end(), v); v[strings[k].size()] = 0; return 0;
-    }
-};
-using namespace mc2::career;
 const std::array<MissionSource, 1> catalog{{{"fixture-mod", "fixture_mission", "fixture-sha256",
     "Ember Quay Cooperative", "Reach extraction", 25000, true}}};
+
+// Stand-in for the rest of a logistics save: blocks the career code must never touch.
+void legacyBody(FitIniFile& f) {
+    f.writeBlock("Version"); f.writeIdLong("VersionNumber", 10005);
+    f.writeBlock("General"); f.writeIdLong("PilotCount", 3); f.writeIdString("ActiveMod", "-");
+    f.writeBlock("VehicleStockpile"); f.writeIdLong("Kinds", 0);
+}
+struct Scratch {
+    std::string path;
+    explicit Scratch(const char* name) : path(std::string("career_scratch_") + name + ".fit") { std::remove(path.c_str()); }
+    ~Scratch() { std::remove(path.c_str()); }
+    std::string bytes() const { std::ifstream in(path, std::ios::binary); return {std::istreambuf_iterator<char>(in), {}}; }
+};
+// Writes legacyBody then `tail(file)`; returns the file's bytes.
+template<class Tail> std::string build(const char* name, Tail tail) {
+    Scratch s(name);
+    {
+        FitIniFile f; REQUIRE(f.create(s.path.c_str()) == NO_ERR);
+        legacyBody(f); tail(f); f.close();
+    }
+    return s.bytes();
+}
+// Opens bytes as a FIT file and runs fn on it.
+template<class Fn> void withFile(const char* name, const std::string& bytes, Fn fn) {
+    Scratch s(name);
+    { std::ofstream out(s.path, std::ios::binary); out.write(bytes.data(), static_cast<std::streamsize>(bytes.size())); }
+    FitIniFile f; REQUIRE(f.open(s.path.c_str()) == NO_ERR);
+    fn(f); f.close();
+}
+std::string replaceOnce(std::string text, const std::string& from, const std::string& to) {
+    const auto at = text.find(from); REQUIRE(at != std::string::npos);
+    return text.replace(at, from.size(), to);
+}
+State rosterCompany() {
+    State s; REQUIRE(s.start("Test Company", 100000));
+    s.pilots.push_back({"pilot-a", 0}); s.pilots.push_back({"pilot-b", 2});
+    s.mechs.push_back({"mech-a", "pilot-a", 0}); s.mechs.push_back({"mech-b", "", 1});
+    return s;
+}
 }
 
-TEST_CASE("Career: finish settle save accept second contract") {
-    State company;
-    REQUIRE(company.start("Test Company", 100000));
-    company.pilots.push_back({"pilot-a", 0});
-    company.mechs.push_back({"mech-a", "pilot-a", 0});
+TEST_CASE("Career: finish settle save accept second contract, through a real FIT file") {
+    State company = rosterCompany();
     CatalogGenerator generator(catalog);
     REQUIRE(company.accept(generator.offers(company).at(0)));
     const auto id = company.contract->id;
     CHECK_FALSE(company.settle(id));
     REQUIRE(company.launch(catalog[0]));
     REQUIRE(company.finish(id, {true, 3000}));
-    CareerFile file;
-    REQUIRE(archive(file, company, false)); // interrupted at debrief
+    // Interrupted at debrief: save, reload, settle, save, reload.
+    const auto first = build("loop1", [&](FitIniFile& f) { REQUIRE(save(f, company, "") == Save::wrote); });
     State restored;
-    REQUIRE(archive(file, restored, true));
+    withFile("loop1r", first, [&](FitIniFile& f) { REQUIRE(read(f, restored) == Read::ok); });
     REQUIRE(restored.settle(id));
     CHECK(restored.funds == 122000);
     CHECK(restored.day == 1);
     CHECK(restored.reputation == 1);
     CHECK_FALSE(restored.settle(id));
-    REQUIRE(archive(file, restored, false));
-    State second;
-    REQUIRE(archive(file, second, true));
-    CHECK(second.pilots.at(0).id == "pilot-a");
-    CHECK(second.mechs.at(0).pilot == "pilot-a");
-    CHECK_FALSE(second.settle(id));
-    REQUIRE(second.accept(generator.offers(second).at(0)));
-    CHECK(second.contract->id == id + 1);
-    CHECK(second.funds == 122000);
-    REQUIRE(second.launch(catalog[0]));
-    REQUIRE(second.finish(id + 1, {false, 5000}));
-    REQUIRE(second.settle(id + 1));
-    CHECK(second.funds == 117000);
-    CHECK(second.reputation == 0);
+    const auto second = build("loop2", [&](FitIniFile& f) { REQUIRE(save(f, restored, "") == Save::wrote); });
+    State again;
+    withFile("loop2r", second, [&](FitIniFile& f) { REQUIRE(read(f, again) == Read::ok); });
+    CHECK(again.pilots.at(0).id == "pilot-a");
+    CHECK(again.pilots.at(1).readyDay == 2);
+    CHECK(again.mechs.at(0).pilot == "pilot-a");
+    CHECK(again.mechs.at(1).pilot.empty());
+    CHECK_FALSE(again.settle(id));
+    REQUIRE(again.accept(generator.offers(again).at(0)));
+    CHECK(again.contract->id == id + 1);
+    REQUIRE(again.launch(catalog[0]));
+    REQUIRE(again.finish(id + 1, {false, 5000}));
+    REQUIRE(again.settle(id + 1));
+    CHECK(again.funds == 117000);
+    CHECK(again.reputation == 0);
 }
 
-TEST_CASE("Career: reject changed content stale events and unqualified preview") {
-    State company;
-    REQUIRE(company.start("Company", 100000));
-    CatalogGenerator generator(catalog);
-    const auto offer = generator.offers(company).at(0);
-    REQUIRE(company.accept(offer));
-    CHECK_FALSE(company.accept(offer));
-    auto changed = catalog[0]; changed.fingerprint = "changed";
-    CHECK_FALSE(company.launch(changed));
-    changed = catalog[0]; changed.approved = false;
-    CHECK_FALSE(company.launch(changed));
-    REQUIRE(company.launch(catalog[0]));
-    CHECK_FALSE(company.finish(999, {true, 0}));
-    CHECK_FALSE(company.finish(1, {true, -1}));
-    REQUIRE(company.finish(1, {true, 0}));
-    CHECK_FALSE(company.finish(1, {false, 999}));
-    CHECK(CatalogGenerator(std::span(&reduxPreview, 1)).offers(State{}).empty());
+TEST_CASE("Career: an inactive career writes nothing (a no-career save is byte-identical)") {
+    const auto without = build("none_a", [](FitIniFile&) {});
+    const auto withCall = build("none_b", [](FitIniFile& f) { CHECK(save(f, State{}, "") == Save::nothing); });
+    CHECK(without == withCall);
+    CHECK(without.find("[Career]") == std::string::npos);
+    State untouched; untouched.company = "keep"; untouched.funds = 7;
+    withFile("none_r", without, [&](FitIniFile& f) { CHECK(read(f, untouched) == Read::absent); });
+    CHECK(untouched.company == "keep");   // a legacy save with no block leaves the caller's state to the caller
+    CHECK(untouched.funds == 7);
 }
 
-TEST_CASE("Career: optional versioned block fails transactionally") {
-    State company;
-    REQUIRE(company.start("Keep Me", 500));
-    CareerFile file;
-    REQUIRE(archive(file, company, false));
-    file.numbers["Version"] = 2;
-    CHECK_FALSE(archive(file, company, true));
-    CHECK(company.company == "Keep Me");
-    file.numbers["Version"] = 1; file.numbers["PilotCount"] = -1;
-    CHECK_FALSE(archive(file, company, true));
-    CHECK(company.funds == 500);
-    file.numbers["PilotCount"] = 0; file.numbers.erase("Funds");
-    CHECK_FALSE(archive(file, company, true));
-    CareerFile legacy;
-    REQUIRE(archive(legacy, company, true));
-    CHECK(company.phase == Phase::inactive);
-    CHECK(company.company.empty());
+TEST_CASE("Career: an unreadable block never fails the load, is kept raw, and is written back verbatim") {
+    const State company = rosterCompany();
+    const auto good = build("bad_good", [&](FitIniFile& f) { REQUIRE(save(f, company, "") == Save::wrote); });
+    const std::vector<std::pair<const char*, std::string>> damaged{
+        {"future version", replaceOnce(good, "l Version = 1", "l Version = 2")},
+        {"negative count", replaceOnce(good, "l PilotCount = 2", "l PilotCount = -1")},
+        {"missing key", replaceOnce(good, "l Funds = 100000", "l Fundz = 100000")},
+        {"dangling pilot", replaceOnce(good, "st MechPilot0 = \"pilot-a\"", "st MechPilot0 = \"nobody\"")},
+        {"unknown sector", replaceOnce(good, "ember_quay", "nowhere")},
+    };
+    for (const auto& [why, bytes] : damaged) {
+        CAPTURE(why);
+        State state; state.company = "untouched";
+        std::string raw;
+        withFile("bad_r", bytes, [&](FitIniFile& f) {
+            CHECK(read(f, state) == Read::bad);
+            raw = captureRaw(f);
+        });
+        CHECK(state.company == "untouched");          // transactional: nothing half-applied
+        REQUIRE_FALSE(raw.empty());
+        CHECK(raw.find("[") == std::string::npos);     // the body only, ends before any next block
+        CHECK(raw.find("FITend") == std::string::npos);
+        // Next save with the career inactive re-emits the kept block; the file after that still carries every original line.
+        const auto resaved = build("bad_w", [&](FitIniFile& f) { CHECK(save(f, State{}, raw) == Save::kept_raw); });
+        State viaResave;
+        withFile("bad_rr", resaved, [&](FitIniFile& f) { CHECK(read(f, viaResave) == Read::bad); });   // still unreadable, not "healed" or dropped
+        std::string raw2;
+        withFile("bad_rc", resaved, [&](FitIniFile& f) { raw2 = captureRaw(f); });
+        CHECK(raw2 == raw);
+    }
+}
+
+TEST_CASE("Career: invariants are checked before the first byte is written") {
+    State bad = rosterCompany();
+    bad.mechs.push_back({"mech-c", "pilot-a", 0});     // one pilot, two mechs
+    CHECK_FALSE(valid(bad));
+    const auto baseline = build("inv_a", [](FitIniFile&) {});
+    const auto attempt = build("inv_b", [&](FitIniFile& f) { CHECK(save(f, bad, "") == Save::invalid); });
+    CHECK(attempt == baseline);                         // no partial block, nothing at all
+    State dup = rosterCompany(); dup.pilots.push_back({"pilot-a", 0});
+    CHECK_FALSE(valid(dup));
+    State dangling = rosterCompany(); dangling.mechs[1].pilot = "ghost";
+    CHECK_FALSE(valid(dangling));
+    State many = rosterCompany();
+    for (int i = 0; i < 300; ++i) many.pilots.push_back({"p" + std::to_string(i), 0});
+    CHECK_FALSE(valid(many));
+    State quote = rosterCompany(); quote.company = "Bad \"Name\"";
+    CHECK_FALSE(valid(quote));
+    State later = rosterCompany(); later.pilots.back().id = "ok\nnot";   // a late bad string must not leave a half block
+    CHECK_FALSE(valid(later));
+    CHECK(valid(rosterCompany()));
+}
+
+TEST_CASE("Career: mutators keep the state inside what the archive accepts") {
+    State s;
+    CHECK_FALSE(s.start("bad\"name", 1));
+    CHECK_FALSE(s.start("", 1));
+    s.day = 40; s.reputation = 9; s.pilots.push_back({"stale", 0});
+    REQUIRE(s.start("Fresh", 5));                       // a start never leaks earlier fields
+    CHECK(s.day == 0); CHECK(s.reputation == 0); CHECK(s.pilots.empty());
+    Contract c{1, catalog[0], 1};
+    auto unapproved = c; unapproved.source.approved = false;
+    CHECK_FALSE(s.accept(unapproved));                  // an unqualified source can never be frozen
+    auto badText = c; badText.source.employer = "two\nlines";
+    CHECK_FALSE(s.accept(badText));
+    REQUIRE(s.accept(c));
+    REQUIRE(s.launch(catalog[0]));
+    REQUIRE(s.finish(1, {true, 0}));
+    s.reputation = maxReputation;
+    CHECK_FALSE(s.settle(1));                           // a settle that would pass the archive bound is refused
+    s.reputation = 0;
+    REQUIRE(s.settle(1));
+    CHECK(valid(s));
+}
+
+TEST_CASE("Career: catalog offers filter approval and fingerprint, and rotate deterministically") {
+    MissionSource a{"m", "one", "fp1", "e", "o", 1, true}, b{"m", "two", "fp2", "e", "o", 2, true};
+    MissionSource unapproved{"m", "three", "fp3", "e", "o", 3, false}, nofp{"m", "four", "", "e", "o", 4, true};
+    const std::array<MissionSource, 4> all{{a, unapproved, b, nofp}};
+    State board; REQUIRE(board.start("Co", 0));
+    const auto offers = CatalogGenerator(all).offers(board);
+    REQUIRE(offers.size() == 2);                          // only approved + fingerprinted
+    CHECK(offers[0].source.mission == "two");             // seed 1 + nextId 1 - 1 = 1 -> offset 1 of 2
+    CHECK(offers[1].source.mission == "one");
+    board.seed = 2;
+    CHECK(CatalogGenerator(all).offers(board)[0].source.mission == "one");
+    CHECK(CatalogGenerator(std::span(&reduxPreview, 1)).offers(board).empty());   // the preview source is unapproved with no fingerprint
+    CHECK(CatalogGenerator(all).offers(State{}).empty());                         // phase gate
 }
