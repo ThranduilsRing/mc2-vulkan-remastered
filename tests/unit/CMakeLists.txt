@@ -878,10 +878,6 @@ mc2_height_slice(imported_duration mclib/assimp_importer.cpp "std::optional<floa
 mc2_height_slice(imported_ground mclib/assimp_importer.cpp "void groundActorPose(" "// FOOT-GROUNDING-1 (draw side): extra lift for a fallen clip.")
 file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/imported_sample.inc" CONTENT "${imported_duration}${imported_sample}${imported_ground}")
 set_source_files_properties(test_mech_clip_state.cpp PROPERTIES INCLUDE_DIRECTORIES "${CMAKE_CURRENT_BINARY_DIR}")
-mc2_height_slice(join_chassis_remap code/logisticsdata_init.cpp
-    "void LogisticsData::remapPackageChassis()" "// MP_JOIN_REMAP_END")
-file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/join_chassis_remap.inc" CONTENT "${join_chassis_remap}")
-set_source_files_properties(test_package_chassis.cpp PROPERTIES INCLUDE_DIRECTORIES "${CMAKE_CURRENT_BINARY_DIR}")
 mc2_height_slice(layout_flat code/logisticsvariant_stats.cpp
     "int\tLogisticsVariant::getComponents( long& count, long* array )"
     "std::expected<void, int> LogisticsVariant::removeComponent")
