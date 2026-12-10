@@ -163,7 +163,10 @@ bool MissionInterfaceManager::uiCmdVerbs(UiCmdCtx& c)
 		if (!testGate(c)) return true;
 		const std::string arg = line.substr(line.find(' ') + 1);
 		const auto b = findBuilding(arg, gen);
-		if (!b) { c.result = "blocked"; c.note = std::string(b.error()); }
+		if (!b) {
+			c.result = "blocked";
+			c.note = std::string(b.error()) + (gen ? " (power sources registered in this mission: " + std::to_string(ObjectManager ? ObjectManager->numPowerGenerators : 0) + ")" : "");
+		}
 		else kill(*b, c, gen);
 		return true;
 	}
