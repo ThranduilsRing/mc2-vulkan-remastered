@@ -4,6 +4,8 @@
 #   - inside a build ticket (locks/build.queue, the same semaphore as box_run's bq_acquire; a caller that already holds one is not charged twice),
 #   - at the ticketed -j (bq_j: BUILD_JOBS / BUILDS, capped by the cgroup quota), whatever -j / -l it passed,
 #   - on BUILD_CPUS at nice 19.
+# A build with NO ticket (an old client) that asks for an explicit -j above BUILD_JOBS is refused (exit 9, STALE_CLIENT) and never starts (owner 12-10: "Any j30
+# needs to die"); a caller that already holds a ticket is clamped instead, so a running lane's build is never killed. box-qc kills any -j > BUILD_JOBS that bypasses this.
 # Anything else (ninja -t ..., --version, a build outside /workspace/lanes) runs the real ninja untouched. Fails open (real ninja unchanged) when the
 # core map or the deployed build_sem.sh is missing, so a broken deploy never blocks a build. Corrections are logged to /workspace/logs/ninja-shim.log
 # (box_health reports them as corrected) and printed on stderr, so the lane's own build.log shows the clamp.
@@ -61,7 +63,16 @@ holds_ticket() {   # an ancestor of this process owns a live ticket in ANY forma
 how="own ticket"
 TKH=""; W=""
 if holds_ticket; then how="caller's ticket"; case $TKH in *.merge) W=merge ;; esac
-else bq_acquire >&2; [ "${MC2_BOX_MERGE:-}" = 1 ] && W=merge; fi
+else
+  if [[ ${asked:-} =~ ^[0-9]+$ ]] && [ -n "${BUILD_JOBS:-}" ] && [ "$asked" -gt "$BUILD_JOBS" ]; then
+    mkdir -p "$(dirname "$SHIMLOG")" 2>/dev/null
+    echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) lane=$BR pid=$$ asked=$asked REFUSED (no ticket, BUILD_JOBS $BUILD_JOBS)" >> "$SHIMLOG" 2>/dev/null
+    echo "[box_ninja] STALE_CLIENT: refused ninja -j$asked in lane $BR (no build ticket; the box's compile budget is BUILD_JOBS $BUILD_JOBS). Exit 9." >&2
+    echo "[box_ninja] This box_run.py is older than the box: run main's copy:  py -3 A:/Games/mc2-main/tools/box_run.py <same arguments>" >&2
+    exit 9
+  fi
+  bq_acquire >&2; [ "${MC2_BOX_MERGE:-}" = 1 ] && W=merge
+fi
 J=$(bq_j "$W")   # a merge ticket owns the whole compile budget (box-speed-1), a lane ticket BUILD_JOBS / BUILDS
 if [ "${asked:-$J}" != "$J" ] || [ "$how" = "own ticket" ]; then
   echo "[box_ninja] lane=$BR asked -j${asked:-default}, running -j$J on cpus $BUILD_CPUS at nice 19 ($how)" >&2
