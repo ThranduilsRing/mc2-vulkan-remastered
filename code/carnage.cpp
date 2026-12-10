@@ -853,6 +853,7 @@ void Carnage::extractFxPacket (mc2::render_view::RenderList& list)
 
 void Carnage::drawPacket (const mc2::render_view::FxPacket& view, const mc2::render_view::RenderList& list)
 {
+	mc2::render_view::logFxPacket(view);
 	auto* const gosEffect = list.effect(view.effects[0]);
 	if (view.has(mc2::render_view::Visible))
 	{
