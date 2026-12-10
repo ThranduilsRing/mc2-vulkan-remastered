@@ -72,7 +72,7 @@ def test_lobby_argv_environment(tmp_path, slot):
     assert {key: env[key] for key in ("MC2_BOOT_TO_SCREEN", "MC2_MENU_CANARY_SKIP_INTRO",
             "MC2_DIAG_TAGS", "MC2_WIDTH", "MC2_HEIGHT", "MC2_INPUT_SCRIPT")} == dict(
             MC2_BOOT_TO_SCREEN="mainmenu", MC2_MENU_CANARY_SKIP_INTRO="1", MC2_DIAG_TAGS="COOP_UI",
-            MC2_WIDTH="1920", MC2_HEIGHT="1080", MC2_INPUT_SCRIPT=str(tmp_path / "lobby.script"))
+            MC2_WIDTH="640", MC2_HEIGHT="360", MC2_INPUT_SCRIPT=str(tmp_path / "lobby.script"))
     assert (tmp_path / "lobby.script").read_text() == "wait 180\n"
 
 
