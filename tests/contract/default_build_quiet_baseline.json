@@ -68,6 +68,10 @@
       "status": "keep",
       "reason": "scripts/smoke_lib/logparse.py parses avg_fps/p50_ms/p99_ms (oracle_report.py and smoke_with_screenshots.py, the other readers, were retired 2026-10-09 and 2026-10-12). This is the perf regression signal."
     },
+    "DRAW_RECORD v1": {
+      "status": "keep",
+      "reason": "Prints only at MC2_SIM_OVERLAP_AUDIT>=2 (an audit run, never in a default run): per-frame static-appearance draw-record hit vs live-fallback census that proves the record path is the one drawn."
+    },
     "QUADSETUP_SKIP v1": {
       "status": "keep",
       "reason": "Human-readable smoke oracle (fullyArmed=/skip=). Its parser smoke_lib/oracleparse.py was retired 2026-10-11 (owner ruling 2026-10-09 #11) with no replacement; the line stays until a gate owns it."
