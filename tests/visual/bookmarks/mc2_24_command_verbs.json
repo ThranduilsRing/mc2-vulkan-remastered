@@ -1,0 +1,8 @@
+{
+  "schema_v": 1,
+  "mission": "mc2_24",
+  "_note": "Command-verbs proof pose: low-angle view over the mc2_24 power-generator compound (PowerGenerator 35163/35169/32283/32289 near -2965,5900). Pose format copied from mc2_24_camera.json (z=0, proj 10).",
+  "bookmarks": [
+    {"name": "cmdverbs_generators_low", "pos": [-2965.0, 5900.0, 0], "rot": 30, "proj": 10, "alt": 300, "covers": ["command_verbs"]}
+  ]
+}

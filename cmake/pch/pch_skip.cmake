@@ -97,6 +97,7 @@ set(MC2_PCH_SKIP_mc2
     "code/missiongui_orders.cpp"
     "code/missiongui_uicmd.cpp"
     "code/missiongui_uicmd_fixture.cpp"
+    "code/missiongui_uicmd_verbs.cpp"
     "code/missiongui_uicmd_probe.cpp"
     "code/missiongui_update.cpp"
     "code/missionselectionscreen.cpp"
