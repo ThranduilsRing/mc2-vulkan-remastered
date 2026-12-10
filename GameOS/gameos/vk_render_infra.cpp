@@ -494,10 +494,12 @@ void panel() {
     ImGui::Text("Deferred entries: %zu; allocation denials: %llu",getOrCreateEngineVulkanContext().deferred().size(),s.denied);
     ImGui::TextUnformatted("Live includes resources awaiting GPU completion and transition overlap.");
 }
+// xtick is the newest EXTRACTED sim tick, not the tick the recorded frame was built from: the present worker can still be recording
+// frame N-1 when extract has already stamped N. Read it as "sim was at least this far"; the frame= field names the GPU frame.
 void breadcrumb(std::string_view kind,std::string_view name,uint64_t hash,VkCommandBuffer cb, uint64_t frame) {
     auto& s=state(); const LONG sequence=InterlockedIncrement(&s.cursor); auto& crumb=s.crumbs[static_cast<uint32_t>(sequence)%s.crumbs.size()];
     if(InterlockedCompareExchange(&crumb.writing,1,0)!=0) return;
-    std::snprintf(crumb.text,sizeof(crumb.text),"seq=%ld tick=%ld frame=%llu kind=%.*s name=%.*s hash=%016llx",sequence,mc2::overlap::g_extractedTick.load(std::memory_order_relaxed),(frame == UINT64_MAX ? engineVulkanContextNoWait().tracker().frameNo() : frame),static_cast<int>(kind.size()),kind.data(),static_cast<int>(std::min<size_t>(name.size(),230)),name.data(),hash);
+    std::snprintf(crumb.text,sizeof(crumb.text),"seq=%ld xtick=%ld frame=%llu kind=%.*s name=%.*s hash=%016llx",sequence,mc2::overlap::g_extractedTick.load(std::memory_order_relaxed),(frame == UINT64_MAX ? engineVulkanContextNoWait().tracker().frameNo() : frame),static_cast<int>(kind.size()),kind.data(),static_cast<int>(std::min<size_t>(name.size(),230)),name.data(),hash);
     InterlockedExchange(&crumb.writing,0);
     auto retain=[&](auto& ring,volatile LONG& cursor) {
         auto& entry=ring[static_cast<uint32_t>(InterlockedIncrement(&cursor))%ring.size()];

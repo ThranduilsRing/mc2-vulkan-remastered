@@ -79,11 +79,17 @@ std::unique_lock<std::timed_mutex> lockSubmit(std::timed_mutex& m) {
 #else
     constexpr auto kSubmitHung = std::chrono::seconds(30);
 #endif
+    // A window callback the pump dispatches may itself reach lockSubmit: that inner wait must not pump again (the stack would nest once
+    // per callback and the callback could wait on a lock this outer frame holds), it just waits for the worker to release the mutex.
+    thread_local bool pumping = false;
+    if (pumping) { lock.lock(); return lock; }
     auto deadline = std::chrono::steady_clock::now() + kSubmitHung;
     while (!lock.try_lock_for(std::chrono::milliseconds(2))) {
+        pumping = true;
         present_thread::pumpWindowMessages();
+        pumping = false;
         if (std::chrono::steady_clock::now() < deadline) continue;
-        present_thread::hungWait("submitMutex_ held >30s by the present worker");
+        present_thread::hungWait("submitMutex_ held past the hung threshold by the present worker");
         deadline = std::chrono::steady_clock::now() + kSubmitHung;
     }
     return lock;
