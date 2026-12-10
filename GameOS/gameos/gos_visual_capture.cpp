@@ -1083,8 +1083,12 @@ void cameraParkTick(unsigned int frame, bool afterRender)
 {
     static const std::string s_parkText = mc2::gate::str<"MC2_CAMERA_PARK">();   // "" when unset or empty
     static const char* s_park = mc2::gate::isSet<"MC2_CAMERA_PARK">() ? s_parkText.c_str() : nullptr;
-    static const bool s_sequence = s_parkText.find('>') != std::string::npos;
-    if (!s_park || !eye || s_sequence != afterRender)
+    static const bool s_movingSequence = [] {
+        if (s_parkText.find('>') == std::string::npos) return false;
+        parse_seq_cfg();
+        return !g_seq.enabled || !std::equal(g_seq.a, g_seq.a + 5, g_seq.b);
+    }();
+    if (!s_park || !eye || s_movingSequence != afterRender)
         return;
     static bool s_parked = false;
     static long s_parkFrame = 300;
@@ -1099,7 +1103,7 @@ void cameraParkTick(unsigned int frame, bool afterRender)
         int n = sscanf(buf, "%f,%f,%f,%f,%f", &pv[0], &pv[1], &pv[2], &pv[3], &pv[4]);
         if (n < 5 || pv[4] <= 0.0f) s_park = nullptr;  // malformed, or altitude 0 (leave the camera to the game) -> off
     }
-    if (s_park && (!s_sequence || !s_parked) && static_cast<long>(frame) >= s_parkFrame) {
+    if (s_park && (!s_movingSequence || !s_parked) && static_cast<long>(frame) >= s_parkFrame) {
         glm::vec3 p; p.x = pv[0]; p.y = pv[1]; p.z = 0.0f;
         eye->setPosition(p, false);
         glm::vec3 rot; rot.x = pv[3]; rot.y = pv[2]; rot.z = pv[4];
