@@ -1,7 +1,7 @@
 #!/bin/bash
 # Box idle filler worker for one GPU: worker.sh <gpu 0-2> (/workspace/filler/worker.sh; started by run.sh, restarted by box-supervisor).
 # Lanes always win: a job starts only when EVERY game slot of the GPU (gpuN.s0..s<K-1>) is free (it then holds all of them), no lane waits for the GPU (gpuN.want), the GPU is idle, no quiet-slot
-# perf row runs (/workspace/locks/quiet), and at most two GPUs fill while lanes are active. A deploy flips the script under it: the loop
+# perf row runs (/workspace/locks/quiet), and at most FILLER_MAX_ACTIVE (default 3 = every GPU 0-2) GPUs fill while lanes are active. A deploy flips the script under it: the loop
 # re-execs itself between jobs when the resolved script path changes, so new code lands without killing a job.
 # set -u only: this daemon loop branches on return codes (no -e), and its `tr | grep -q` probes must not turn a match into a SIGPIPE
 # failure (no pipefail).
@@ -11,6 +11,7 @@ F=/workspace/filler
 [ -f /workspace/locks/cores.env ] && . /workspace/locks/cores.env
 cv=GPU${G}_CPUS; [ -n "${!cv:-}" ] || { echo "worker.sh: GPU $G is not in locks/cores.env (no $cv)"; exit 2; }
 KS=${MC2_BOX_GPU_SLOTS:-${GPU_SLOTS:-3}}; case $KS in ''|*[!0-9]*|0) KS=1;; esac   # same K as box_run
+MAXF=${FILLER_MAX_ACTIVE:-3}; case $MAXF in ''|*[!0-9]*) MAXF=3;; esac   # concurrent filler GPUs while lanes run (others counted): 3 = no cap on GPUs 0-2; lanes still win via the slot locks and gpuN.want
 SELF=$(readlink -f "$0")
 mkdir -p /workspace/locks
 echo $$ > $F/worker$G.pid
@@ -43,7 +44,7 @@ one_job() {   # exit 1 = lock held by a lane, 2 = GPU busy / lane waiting / quie
   flock -s -n 8 || return 2
   ( flock 5
     n=$(ls $F/active.* 2>/dev/null | grep -vc "active.$G\$")
-    if [ "$n" -ge 2 ] && [ -n "$(find $F/lane_seen -mmin -15 2>/dev/null)" ]; then exit 1; fi
+    if [ "$n" -ge "$MAXF" ] && [ -n "$(find $F/lane_seen -mmin -15 2>/dev/null)" ]; then exit 1; fi
     : > $F/active.$G ) 5>$F/cap.lock || return 2
   local rc=0
   if merge_pending /workspace/locks; then rm -f $F/active.$G; return 2; fi
