@@ -50,8 +50,11 @@ inline void arm(void (*overlay)(), std::uint64_t nowTicks) {
 
 // Called once per frame while warming, with that frame's wall time. True when the warm-up is over.
 // Converged = the last two frames are both under 2x the best frame seen (steady within a factor of two).
-inline bool frameDone(double frameMs, double elapsedSeconds) {
+// `drew` false = the window was minimized or hidden: nothing reached the GPU, so the frame warms nothing and is not counted (the wall cap still
+// ends the warm-up, so a window kept minimized never holds the mission back).
+inline bool frameDone(double frameMs, double elapsedSeconds, bool drew = true) {
     if (g_skipLoadFrame) { g_skipLoadFrame = false; return false; }   // the load frame itself is not a warm frame
+    if (!drew) return elapsedSeconds >= kMaxSeconds;
     ++g_frames;
     g_minMs = std::min(g_minMs, std::clamp(frameMs, kMinFrameFloorMs, 1e30));
     const bool settled = g_frames >= kMinFrames && frameMs < 2.0 * g_minMs && g_lastMs < 2.0 * g_minMs;

@@ -1342,7 +1342,8 @@ int gameos_main(int argc, char** argv)
 			if (mc2::warmup::g_skipLoadFrame) mc2::warmup::g_t0 = SDL_GetPerformanceCounter();   // the load frame's own tail is not warm-up time: the wall cap counts the warm frames only
 			const double wallMs = 1000.0 * static_cast<double>(SDL_GetPerformanceCounter() - mc2::warmup::g_t0) / static_cast<double>(SDL_GetPerformanceFrequency());
 			const bool hadOverlay = mc2::warmup::g_overlay != nullptr;
-			if (mc2::warmup::frameDone(dt, wallMs / 1000.0)) {
+			const bool drew = !g_sdl_window || (SDL_GetWindowFlags(g_sdl_window) & (SDL_WINDOW_MINIMIZED | SDL_WINDOW_HIDDEN)) == 0;   // a minimized window presents nothing
+			if (mc2::warmup::frameDone(dt, wallMs / 1000.0, drew)) {
 				mc2::fmt::print_out("[WARMUP v1] frames={} last_ms={:.2f} best_ms={:.2f} wall_ms={:.1f} overlay={}\n", mc2::warmup::g_frames, mc2::warmup::g_lastMs, mc2::warmup::g_minMs, wallMs, hadOverlay ? 1 : 0);
 				mc2::warmup::finish();
 			}

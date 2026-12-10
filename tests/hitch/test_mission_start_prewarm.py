@@ -134,6 +134,49 @@ def test_the_shadow_bake_start_hold_is_per_map():
 
 
 def test_rt_prop_build_gives_up_warm_types_before_refusing():
+    """Both refusal points (headroom estimate, an allocation the estimate missed) drop the warm types and retry once before refusing."""
     scene = src("vk_rt_scene.cpp")
-    assert "if (!s.warmSkip) GpuStaticPropRegistry::getRtPropWarmInstances(warm);" in scene
-    assert scene.index("s.warmSkip = true;") < scene.index('refuse("headroom");')
+    assert "if (!s.warmSkip && !s.warmDone) GpuStaticPropRegistry::getRtPropWarmInstances(warm);" in scene
+    fn = body(scene, "static void updatePropsNow(")
+    assert fn.index("auto retryWithoutWarm") < fn.index('refuse("headroom");') < fn.index('refuse("build");')
+    assert fn.count("if (retryWithoutWarm()) return;") == 2
+    # The retry runs before the refusal at both points, so a refused build is only the second failure.
+    assert fn.index("if (retryWithoutWarm()) return;") < fn.index('refuse("headroom");')
+    assert fn.rindex("if (retryWithoutWarm()) return;") < fn.index('refuse("build");')
+    # The retry must see the live types the first pass cleared, and must not run nested inside the first pass's rt.rows span.
+    assert "s.liveTypesWanted = liveWanted;" in fn and "const std::vector<uint32_t> liveWanted = s.liveTypesWanted;" in fn
+    head = fn[fn.index("if (need > mc2vk::infra::headroom()) {"):]
+    assert head.index("hsRows.end();") < head.index("retryWithoutWarm()")
+    assert "s.warmSkip = s.warmDone = false;" in body(scene, "void invalidateProps()")
+
+
+def test_rt_warm_types_are_collected_once_per_map():
+    """A tree LOD switch rebuilds the prop snapshot on the main thread: it must not copy every inactive LOD leaf again once their BLASes exist."""
+    fn = body(src("vk_rt_scene.cpp"), "static void updatePropsNow(")
+    assert "if (!warm.empty()) s.warmDone = true;" in fn
+    assert fn.index("if (!warm.empty()) s.warmDone = true;") > fn.index("s.propGen = gen;")   # only after the build published
+
+
+def test_dirty_bake_height_upload_keeps_the_old_copy_on_failure():
+    fn = body(src("vulkan_shadow_bake.cpp"), "bool ShadowBake::uploadIncHeights(")
+    assert "OwnedBuffer fresh;" in fn and "makeGpuReadBuffer(fresh," in fn
+    assert fn.index("return false;") < fn.index("incHeights_[par] = std::move(fresh);") < fn.index("incHeightsGen_[par] = heightsGen_;")
+    assert "makeGpuReadBuffer(incHeights_[par]" not in fn   # never reset the live copy before the new one exists
+
+
+def test_a_minimized_window_does_not_satisfy_the_warm_up_floor():
+    hdr = src("mission_warmup.h")
+    fn = body(hdr, "inline bool frameDone(")
+    assert "bool drew = true" in fn and fn.index("if (!drew)") < fn.index("++g_frames;")
+    assert "SDL_WINDOW_MINIMIZED | SDL_WINDOW_HIDDEN" in src("gameosmain.cpp") and "frameDone(dt, wallMs / 1000.0, drew)" in src("gameosmain.cpp")
+
+
+def test_the_last_warm_frame_is_sampled_as_a_warm_frame_and_first60_is_per_process():
+    """samplePerf runs in frameSwapWindow, before the end-of-frame warm-up verdict flips the state: the final warm frame never reaches the player window.
+    markMissionReady fires once per process, so s_loadFrameSeen (also once) and the FIRST60 window describe the first mission only, by design."""
+    main = src("gameosmain.cpp")
+    assert main.index("frameSwapWindow(win);") < main.index("mc2::warmup::frameDone(")
+    assert "SmokeMode::samplePerf(ms);" in body(src("gameosmain_frame.cpp"), "void frameSwapWindow(")
+    smoke = src("gos_smoke.cpp")
+    assert "void markMissionReady() {\n    if (!g_missionReadyT) {" in smoke
+    assert smoke.count("uint64_t g_missionReadyT = 0;") == 1 and smoke.count("g_missionReadyT = ") == 2   # the initializer and the one set
