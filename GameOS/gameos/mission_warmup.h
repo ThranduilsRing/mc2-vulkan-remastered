@@ -19,9 +19,12 @@ inline int g_frames = 0;
 inline double g_minMs = 1e30, g_lastMs = 0.0;
 inline std::uint64_t g_t0 = 0;
 
-// Caps: about 8 frames or 1 s of wall time.
-inline constexpr int kMaxFrames = 8;
-inline constexpr double kMaxSeconds = 1.0;
+// The warm frames draw the real start view (objects extracted, no tick), so they cost what a real frame costs.
+// Floor: every frame-in-flight slot (3) has drawn the real view once, plus two to show it steady.
+// Caps: about 12 frames or 1.5 s of wall time.
+inline constexpr int kMinFrames = 5;
+inline constexpr int kMaxFrames = 12;
+inline constexpr double kMaxSeconds = 1.5;
 
 inline bool warming() { return g_state == State::Warming; }
 
@@ -30,7 +33,7 @@ inline bool warming() { return g_state == State::Warming; }
 inline bool frameDone(double frameMs, double elapsedSeconds) {
     ++g_frames;
     g_minMs = std::min(g_minMs, frameMs);
-    const bool settled = g_frames >= 3 && frameMs < 2.0 * g_minMs && g_lastMs < 2.0 * g_minMs;
+    const bool settled = g_frames >= kMinFrames && frameMs < 2.0 * g_minMs && g_lastMs < 2.0 * g_minMs;
     g_lastMs = frameMs;
     return settled || g_frames >= kMaxFrames || elapsedSeconds >= kMaxSeconds;
 }

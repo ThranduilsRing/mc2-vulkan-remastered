@@ -158,6 +158,7 @@ private:
     mc2shadow::Rect grownForDirty(mc2shadow::Rect r) const;
     bool updateIncremental(VkCommandBuffer cb, uint64_t epoch, const ShadowBakeInputs& in);
     bool ensureIncremental();
+    bool uploadIncHeights(uint32_t par);
     void writeIncrementalSets(uint32_t par);
     void retireIncremental(uint64_t epoch);
     void releaseIncremental();

@@ -579,7 +579,7 @@ static bool record_terrain(TerrainIsland* s, mc2vk::VulkanContext& rctx, uint32_
     // Prepare half (main): the record cache, the draw-buffer growth and upload, the light-list descriptors and the gpu-timer pool claim. The recording is
     // returned as a callback over copied handles (VulkanContext::submitRecorded): it touches nothing of the island.
     TerrainRecPlan plan;
-    plan.lightLists = s->lightLists.claim(rctx, par);
+    { mc2_hitch2::Scope c("terrain.rt.lightLists"); plan.lightLists = s->lightLists.claim(rctx, par); }
     if (!reflected) { plan.timerCount = s->gpuTimer.count; plan.timerPool = s->gpuTimer.claim(); }
     std::copy_n(g_prefixClearColor, 4, plan.clearColor);
     { float jpx[2]; RenderCore::temporal::sceneJitterPixels(g_mc2RenderFrame, jpx); plan.jx = jpx[0]; plan.jy = jpx[1]; }   // temporal AA: sub-pixel viewport offset, zero with no consumer
@@ -612,6 +612,7 @@ static bool record_terrain(TerrainIsland* s, mc2vk::VulkanContext& rctx, uint32_
     // H8: records, commands and runs are rebuilt only when the cached draw sequence changed (a new generation); each engine slot
     // re-uploads only when its copy is older than the cached records.
     if (st.builtGen != st.cache.generation()) {
+        mc2_hitch2::Scope c("terrain.rt.rebuildRuns");
         const std::vector<TerrainDraw>& draws = st.cache.draws();
         std::vector<const SkirtMesh*> skirtMeshOf;         // per skirt record
         st.recs.clear(); st.cmds.clear(); st.patchRuns.clear(); st.skirtRuns.clear();
@@ -645,12 +646,14 @@ static bool record_terrain(TerrainIsland* s, mc2vk::VulkanContext& rctx, uint32_
         const VkDeviceSize need = recBytes + static_cast<VkDeviceSize>(totalN) * sizeof(TerrainCmd);
         if (s->drawBufCap[par] < need || !s->drawBuf[par]) {
             const VkDeviceSize cp = std::max<VkDeviceSize>(need + need / 2, 4096);
+            mc2_hitch2::Scope c("terrain.rt.drawBufMake");
             s->drawBuf[par].reset();
             st.uploadedGen[par] = UINT64_MAX;
             if (!make_buffer(s, s->drawBuf[par], cp, VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT | VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT, true, "terrain.drawRecs", static_cast<int>(par))) return false;
             s->drawBufCap[par] = cp;
         }
         if (st.uploadedGen[par] != st.builtGen) {
+            mc2_hitch2::Scope c("terrain.rt.drawBufUpload");
             if (!s->drawBuf[par].upload(st.recs.data(), recBytes, 0) || !s->drawBuf[par].upload(st.cmds.data(), totalN * sizeof(TerrainCmd), recBytes)) return false;
             st.uploadedGen[par] = st.builtGen;
         }
