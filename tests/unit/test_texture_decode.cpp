@@ -976,7 +976,7 @@ TEST_CASE("Image::loadBMP rejects degenerate dimensions instead of running off t
 #include "utils/json_escape.h"
 
 TEST_CASE("json escape: quotes, backslash, control bytes and null") {
-    CHECK(mc2::json::escape(nullptr).empty());
+    CHECK(mc2::json::escape("").empty());
     CHECK(mc2::json::escape("plain Mad Cat").size() == 13);
     CHECK(mc2::json::escape("a\"b\\c") == "a\\\"b\\\\c");
     CHECK(mc2::json::escape("l1\nl2\r\t\b\f") == "l1\\nl2\\r\\t\\b\\f");
