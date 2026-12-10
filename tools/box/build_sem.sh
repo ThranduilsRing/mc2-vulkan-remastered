@@ -57,7 +57,8 @@ bq_acquire() {
     bq_scan "$me"
     limit=$n
     if [ "$cls" = 1 ]; then limit=1; fi
-    case "$QHOLD" in 0*.merge|1*) [ "$cls" = 2 ] && limit=0;; esac
+    # a merge ticket is <class digit><19-digit ns>.<lane>.<pid>[.merge]; an older client's <19-digit ns>.<lane>.<pid> (no class digit) is a plain lane ticket, never a merge
+    if [ "$cls" = 2 ] && ! [[ $QHOLD =~ ^[0-9]{19}\. ]]; then case "$QHOLD" in 0*.merge|1*) limit=0;; esac; fi
     if [ "$QPOS" -le "$limit" ] && [ "$QPOS" -ge 1 ]; then
       g="$BQ/0${me#?}"
       if [ "$cls" = 1 ]; then g="$g.merge"; fi

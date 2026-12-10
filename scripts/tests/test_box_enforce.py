@@ -111,6 +111,20 @@ def test_an_older_clients_ticket_without_a_class_prefix_counts_as_the_callers(sh
     assert len([ln for ln in r.stdout.splitlines() if ln.startswith("TICKET")]) == 1
 
 
+def test_an_old_format_ticket_is_not_mistaken_for_a_waiting_merge(tmp_path):
+    # 12-10: an older client's ticket 1796935486701660887.box-lane-04.N looked like class 1 (merge) and starved every lane build behind it
+    q = tmp_path / "q"
+    q.mkdir()
+    (q / "1796935486701660887.box-lane-04.1").write_text("1")
+    script = tmp_path / "t.sh"
+    script.write_text("BR=lane-a\n" + box_run.BUILD_SEM + 'bq_acquire; echo GRANTED\n', newline="\n")
+    env = dict(os.environ, MC2_BOX_BUILDQ=posix(q), MC2_BOX_BUILDQ_POLL="0.2", BUILDS="2", BUILD_JOBS="16", MC2_BOX_QUOTA_CPUS="30")
+    # the older client's ticket names a live pid: the test's own bash
+    r = subprocess.run([BASH, "-c", f'echo $$ > "{posix(q)}/1796935486701660887.box-lane-04.1"; bash "{posix(script)}"'], capture_output=True, text=True, timeout=30, env=env,
+                       **console_child.child_kwargs(redirected=True))
+    assert "GRANTED" in r.stdout, r.stdout + r.stderr
+
+
 def test_a_merge_ticket_owns_the_whole_compile_budget(shim):
     pre = f'mkdir -p "{posix(shim.q)}"; echo $$ > "{posix(shim.q)}/01111.merge-x.$$.merge"; '
     r = shim.run("-j4 mc2", prefix=pre)
