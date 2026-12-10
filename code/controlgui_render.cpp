@@ -9,6 +9,7 @@
 #include "mc2fmt.h"
 #include "terrain_runtime.h"
 #include "vis_semantics.h"
+#include "Gates/render_options.h"
 
 
 // Sensor view: standalone toggle (F7), works at all zooms. Draws sensor coverage
@@ -494,7 +495,7 @@ void ControlGui::extractHudSnapshot()
     hud.objectiveStatus = OS_SUCCESSFUL;
     hud.objectiveCount = Team::home ? Team::home->objectives.Count() : 0;
     float fow[64 * 3]; int fowN = 0;
-    const bool fowOff = mc2_vis::force_all_visible();   // smoke/A-B env: FoW off, pixels unchanged
+    const bool fowOff = mc2_vis::force_all_visible() || !mc2::options::current().fogOfWarDarkening;   // smoke/A-B env or the player's option: FoW off, pixels unchanged
     if (!Team::home || !ObjectManager || fowOff) gos_SetFogOfWarCircles({}, false, 0.f);
     if (!Team::home || !ObjectManager) return;
     const auto barStatuses = mc2::hud_join::barStatusIndex(mc2::render_view::list().movers,
