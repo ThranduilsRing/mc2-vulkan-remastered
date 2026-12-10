@@ -61,6 +61,30 @@ MoveInfo PauseWindow::moveInfo[8] =
 	3.00f,  661.f
 };
 
+// The panel hangs off the right of the 16:9 HUD canvas. On a wider window the canvas is centred, so the panel would
+// float inside the screen: this is the shift (a fraction of the surface width, applied after the canvas remap) that puts
+// the canvas-right edge on the visible right edge, where the right button cluster sits. 0 on 16:9 and 4:3.
+static float pausePanelRightShiftFx()
+{
+	int bx = 0, by = 0, bw = Environment.drawableWidth, bh = Environment.drawableHeight;
+	gos_ComputeHudCanvasBox( Environment.drawableWidth, Environment.drawableHeight, &bx, &by, &bw, &bh );
+	mc2::VisibleFractions vis{ 0.0f, 0.0f, 1.0f, 1.0f };
+	gos_GetVisibleRectFractions( &vis.left, &vis.top, &vis.right, &vis.bottom );
+	return mc2::videoPanelCornerShift( vis, static_cast<float>(bx), static_cast<float>(by), static_cast<float>(bw),
+		static_cast<float>(bh), static_cast<float>(Environment.drawableWidth), static_cast<float>(Environment.drawableHeight) ).fx;
+}
+
+// The same shift in the pre-canvas authored space the panel rects and hud-inverse mouse points live in (x units).
+static float pausePanelRightShiftHudX()
+{
+	int bx = 0, by = 0, bw = Environment.drawableWidth, bh = Environment.drawableHeight;
+	gos_ComputeHudCanvasBox( Environment.drawableWidth, Environment.drawableHeight, &bx, &by, &bw, &bh );
+	if ( bw <= 0 || Environment.drawableWidth <= 0 )
+		return 0.0f;
+	const float canvasFx = static_cast<float>(bw) / static_cast<float>(Environment.drawableWidth);
+	return pausePanelRightShiftFx() * static_cast<float>(Environment.screenWidth) / canvasFx;
+}
+
 PauseWindow::PauseWindow()
 {
 	buttons = nullptr;
@@ -162,6 +186,7 @@ void PauseWindow::update()
 	float mouseX = userInput->normMouseX() * Environment.screenWidth;
 	float mouseY = userInput->normMouseY() * Environment.screenHeight;
 	gos_HudInverseMousePoint(mouseX, mouseY);
+	mouseX -= pausePanelRightShiftHudX();   // the panel is drawn shifted to the visible right edge
 	if ( mc2::pilot::enabled() && mc2::pilot::menuOpen() )
 	{
 		// Trace only: the pointer in pause-menu space, and the dialog buttons in the raw space aButton::update tests.
@@ -395,12 +420,6 @@ bool PauseWindow::renderImGui()
 	if ( !gos_ComputeHudCanvasBox( Environment.drawableWidth, Environment.drawableHeight,
 			&bx, &by, &bw, &bh ) )
 	{ bx = 0; by = 0; bw = Environment.drawableWidth; bh = Environment.drawableHeight; }
-	// The panel hangs off the right of the canvas: on a wider screen it sits at the screen's right edge, not the 16:9 block's.
-	{
-		float vl = 0.0f, vt = 0.0f, vr = 1.0f, vb = 1.0f;
-		gos_GetVisibleRectFractions( &vl, &vt, &vr, &vb );
-		bx += static_cast<int>( vr * Environment.drawableWidth ) - ( bx + bw );
-	}
 	const float sx = static_cast<float>(bw) / 800.0f;
 	const float sy = static_cast<float>(bh) / 600.0f;
 	const float px = bx + 638.0f * sx;
@@ -802,6 +821,8 @@ void PauseWindow::render()
 	if ( !currentTime )
 		return;
 
+	// Panel draws hang off the visible right edge; the confirm dialog below stays centred in the canvas.
+	gos_SetHudPostOffset( pausePanelRightShiftFx(), 0.0f );
 	drawRect( backgrounds[0], 0xff000000 );
 	drawRect( backgrounds[1], 0xff000000 );
 
@@ -822,7 +843,7 @@ void PauseWindow::render()
 		backgrounds[1].right - backgrounds[1].left,
 		backgrounds[1].bottom - backgrounds[1].top,
 		0xff5c96c2, 0, 3 );
-		
+	gos_SetHudPostOffset( 0.0f, 0.0f );
 
 	if ( bPromptToQuit || bPromptToAbort )
 	{
@@ -980,6 +1001,7 @@ void PauseWindow::handleClick( int id )
 
 bool PauseWindow::inRect( int mouseX, int mouseY )
 {
+	mouseX -= static_cast<int>( pausePanelRightShiftHudX() );   // mouse is in hud-inverse space; the panel draws shifted right
 	return ( mouseX >= backgrounds[0].left && mouseX <= backgrounds[0].right &&
 		 mouseY >= backgrounds[0].top && mouseY <= backgrounds[0].bottom );
 
