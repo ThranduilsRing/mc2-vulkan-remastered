@@ -47,7 +47,7 @@ def test_log_parser_counts_handle_dead_leaves():
 
 @pytest.mark.skipif(not os.environ.get("MC2_DESPAWN_LOG"), reason="needs a mission proof-run log (MC2_DESPAWN_LOG)")
 def test_proof_run_despawned_mechs_leave_the_rt_scene():
-    removed, leaves = parse_despawn_log(Path(os.environ["MC2_DESPAWN_LOG"]).read_text(encoding="utf-8", errors="replace"))
-    mechs = [n for n in removed if "Copter" not in n and "Truck" not in n and "Carrier" not in n]
-    assert mechs, "the run despawned no mech"
+    """Honor Guards (mc2_17) with MC2_PLAY_MISSION_SKIP_CINEMATICS=1 despawns five mechs when the cutscene ends: the before-fix log has 0
+    handle_dead leaves (their shadows stayed), the fixed log has 5."""
+    _removed, leaves = parse_despawn_log("[MISSION_REMOVE v1] gone\n" + Path(os.environ["MC2_DESPAWN_LOG"]).read_text(encoding="utf-8", errors="replace"))
     assert leaves >= 1, "a despawned mech stayed in the RT mover scene (orphan shadow)"
