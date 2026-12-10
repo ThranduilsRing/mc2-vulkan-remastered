@@ -380,13 +380,14 @@ bq_games_cpu() {   # CPU a box full of games may use: ceil(1.25 x GPU_SLOTS x GP
 }
 # bq_j: -j of ONE build = the box-wide compile width BUILD_JOBS / BUILDS, capped so that BUILDS x j fits the cgroup quota after the games and infra
 # (quota - games - 3). NEVER the BUILD_CPUS thread count: the quota is CPU time, not core numbers (the old per-build -j30 x 2 builds ran 60 compiles on 30.72 CPUs).
-# The argument is ignored (kept for the old call sites). BUILD_JOBS unset (an old cores.env): the quota budget alone.
+# A merge takes the entire compile budget. BUILD_JOBS unset: use the quota budget alone.
 bq_j() {
   local nb tot q bud j
   nb=${MC2_BOX_BUILDS:-${BUILDS:-1}}; [ "$nb" -ge 1 ] 2>/dev/null || nb=1
   q=$(bq_quota); [ "$q" -ge 1 ] 2>/dev/null || q=1
   bud=$(( q - $(bq_games_cpu) - 3 )); [ "$bud" -ge "$nb" ] || bud=$nb
   tot=${BUILD_JOBS:-$bud}; [ "$tot" -le "$bud" ] || tot=$bud
+  [ "${1:-}" = merge ] && { echo "$tot"; return; }
   j=$(( tot / nb )); [ "$j" -ge 1 ] || j=1; echo "$j"
 }
 bq_now() { echo "${MC2_BOX_NOW:-$(date +%s)}"; }   # the clock; a test sets MC2_BOX_NOW (fake clock)
@@ -418,17 +419,26 @@ bq_waiting_line() {
 # Ticket names sort the queue: <class><ns>.<lane>.<pid>, class 0 = granted (a build in progress), 1 = merge row waiting, 2 = lane row waiting. A merge row goes
 # ahead of every waiting lane build (the PC's "owner builds first") and never ahead of a build that already runs; a grant renames the ticket to class 0.
 bq_acquire() {
-  local n me last=0 now cls=2 g
+  local n me last=0 now cls=2 g width="" limit
   n=${MC2_BOX_BUILDS:-${BUILDS:-1}}; [ "$n" -ge 1 ] || n=1
-  { [ "${MC2_BOX_GATE:-}" = 1 ] || [ "${MC2_BOX_MERGE:-}" = 1 ] || [ "${MC2_IN_GATE:-}" = 1 ]; } && cls=1
+  if [ "${MC2_BOX_GATE:-}" = 1 ] || [ "${MC2_BOX_MERGE:-}" = 1 ] || [ "${MC2_IN_GATE:-}" = 1 ]; then cls=1; width=merge; fi
   mkdir -p "$BQ"; TK="$BQ/$cls$(date +%s%N).$BR.$$"; echo $$ > "$TK"; me=$(basename "$TK")
   while :; do
     bq_scan "$me"
-    if [ "$QPOS" -le "$n" ] && [ "$QPOS" -ge 1 ]; then
-      g="$BQ/0${me#?}"; ln "$TK" "$g" 2>/dev/null && rm -f "$TK" && TK=$g; touch "$TK"; echo "[box_run] build slot granted (n=$n)"; return 0   # link first: a scan in between sees the ticket twice (safe), never zero times
+    limit=$n
+    if [ "$cls" = 1 ]; then limit=1; fi
+    case "$QHOLD" in 0*.merge|1*) [ "$cls" = 2 ] && limit=0;; esac
+    if [ "$QPOS" -le "$limit" ] && [ "$QPOS" -ge 1 ]; then
+      g="$BQ/0${me#?}"
+      if [ "$cls" = 1 ]; then g="$g.merge"; fi
+      if ln "$TK" "$g" 2>/dev/null; then
+        rm -f "$TK"; TK=$g; touch "$TK"
+        echo "[box_run] build slot granted (n=$n) -j$(bq_j "$width")"
+        return 0
+      fi
     fi
     now=$(bq_now)
-    if [ $((now - last)) -ge 60 ]; then bq_waiting_line "$((QPOS - n))" "$QHOLD" "$now"; last=$now; fi
+    if [ $((now - last)) -ge 60 ]; then bq_waiting_line "$((QPOS - limit))" "$QHOLD" "$now"; last=$now; fi
     sleep "${MC2_BOX_BUILDQ_POLL:-5}"
   done
 }
@@ -628,7 +638,12 @@ T0=$(date +%s); tick() { echo "[box_run] stage=$1 secs=$(( $(date +%s) - T0 )) t
 #@@END_LANE_FLOOR@@
 mkdir -p /workspace/locks $L $OUT
 export I OUT S   # free-text rows (sh:/cpu:/gpu:) run in a child bash and use $I (the install) and $OUT (this run's report dir): unexported they were empty and `cd $I` went home
-GOT=""; SB=""; WANTF=""; LWANT=/workspace/locks/$BR.want; trap '[ -n "${TK:-}" ] && rm -f "$TK"; [ -n "${QTK:-}" ] && rm -f "$QTK"; rm -f "$LWANT"; [ -n "$WANTF" ] && rm -f "$WANTF"; [ -n "$SB" ] && rm -f /workspace/locks/$SB.owner /workspace/locks/$SB.row' EXIT   # a dead run must not leave a stale owner file
+PURPOSE=lane; MERGE_RUN=""
+if [ "${MC2_BOX_GATE:-}" = 1 ] || [ "${MC2_BOX_MERGE:-}" = 1 ] || [ "${MC2_IN_GATE:-}" = 1 ]; then
+  PURPOSE=merge; MERGE_RUN=/workspace/locks/merge.$$
+fi
+GOT=""; SB=""; WANTF=""; LWANT=/workspace/locks/$BR.want; trap '[ -n "${TK:-}" ] && rm -f "$TK"; [ -n "${QTK:-}" ] && rm -f "$QTK"; rm -f "$LWANT"; [ -z "$MERGE_RUN" ] || rm -f "$MERGE_RUN"; [ -n "$WANTF" ] && rm -f "$WANTF"; [ -n "$SB" ] && rm -f /workspace/locks/$SB.owner /workspace/locks/$SB.row' EXIT
+[ -z "$MERGE_RUN" ] || : > "$MERGE_RUN"
 exec 8>$L/.lane.lock; flock 8   # one run per lane at a time: src, install and out are shared (fd 8 is not passed on to rows)
 find $L/out -mindepth 1 -maxdepth 1 -type d -mmin +${MC2_BOX_OUT_KEEP_MIN:-720} -not -path "$(dirname $OUT)" -not -path "$OUT" -exec rm -rf {} + 2>/dev/null   # this lane's report dirs older than 12 h (copied back to the PC already)
 #@@DISK_GUARD@@
@@ -636,11 +651,16 @@ FREE_GB=$(df -BG --output=avail /workspace | tail -1 | tr -dc 0-9)
 if [ "${FREE_GB:-0}" -lt "${MC2_BOX_MIN_FREE_GB:-15}" ]; then echo "[box_run] BOX_INFRA: ${FREE_GB:-0} GB free on /workspace, floor ${MC2_BOX_MIN_FREE_GB:-15} GB: not starting a build"; exit 77; fi
 #@@END_DISK_GUARD@@
 [ -f /workspace/locks/cores.env ] && . /workspace/locks/cores.env   # the one core map (BUILD_CPUS, GPU<n>_CPUS)
+if ! /workspace/bin/box-health --for "$PURPOSE" --rows 0 > "$OUT/health.json"; then
+  echo "[box_run] BOX_INFRA: $PURPOSE admission failed"
+  python3 -c 'import json,sys; print(*json.load(sys.stdin)["problems"], sep="\n")' < "$OUT/health.json"
+  exit 77
+fi
 rm -f "$OUT"/rows.tsv "$OUT"/fingerprints.tsv   # both are append-only: a stale PASS from an earlier run at this sha must never come back
 printf '%s\n' "${ROWS[@]}" > "$OUT/requested.tsv"
 BCPUS=${BUILD_CPUS:-}   # builds: the dedicated BUILD_CPUS of cores.env at nice 19, BUILDS at a time (bq_acquire), no GPU lock held (the lock only wraps game rows). No default: a map sized from nproc was the bug (nproc 64, quota 30.72)
 [ -n "$BCPUS" ] || { echo "[box_run] BOX_INFRA: /workspace/locks/cores.env has no BUILD_CPUS (deploy: py -3 tools/box_run.py --deploy-box)"; exit 77; }
-BUILD_J=$(bq_j "$BCPUS")
+BUILD_J=$(bq_j "$PURPOSE")
 export GIT_LFS_SKIP_SMUDGE=1
 # source: bundle was fetched into the mirror as refs/lanes/$BR by the Windows half
 git -C $MIRROR worktree prune 2>/dev/null   # an evicted lane dir leaves a dangling worktree record that blocks `worktree add`

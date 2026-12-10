@@ -70,8 +70,10 @@ echo $$ > "$BQ/2102.lane-w2.$$"
 def test_a_merge_ticket_queued_after_two_lane_tickets_is_granted_first(tmp_path):
     # R10: before, the queue was plain FIFO: a merge build waited behind every lane build
     tail = 'bq_acquire; echo "TK=$(basename "$TK")"; ls "$BQ" | cut -d. -f2 | tr "\\n" " "'
-    r = run_sem(tmp_path, QUEUE + tail, extra_env={"MC2_BOX_BUILDS": "2", "MC2_BOX_GATE": "1"})
-    assert "build slot granted (n=2)" in r.stdout and "TK=0" in r.stdout, r.stdout + r.stderr   # granted at once and renamed to class 0
+    queue = QUEUE + '(sleep 0.5; rm "$BQ/0100.running1.$$") &\n'
+    r = run_sem(tmp_path, queue + tail, extra_env=dict(BOX_MAP, MC2_BOX_GATE="1", MC2_BOX_QUOTA_CPUS="30"))
+    assert "waiting: position 1, holder running1" in r.stdout, r.stdout + r.stderr
+    assert "build slot granted (n=2) -j16" in r.stdout and "TK=0" in r.stdout, r.stdout + r.stderr
     (tmp_path / "x").mkdir()
     lane = 'echo $$ > "$BQ/2999.lane-new.$$"; bq_scan "2999.lane-new.$$"; echo "LANE-POS=$QPOS"'
     r = run_sem(tmp_path / "x", QUEUE + lane, extra_env={"MC2_BOX_BUILDS": "2"})
@@ -82,6 +84,14 @@ def test_a_waiting_merge_ticket_never_jumps_a_running_build(tmp_path):
     merge = 'echo $$ > "$BQ/1200.merge.$$"; bq_scan "1200.merge.$$"; echo "MERGE-POS=$QPOS HOLDER=$QHOLD"'
     r = run_sem(tmp_path, QUEUE + merge, extra_env={"MC2_BOX_BUILDS": "1"})
     assert "MERGE-POS=2 HOLDER=0100.running1." in r.stdout, r.stdout + r.stderr   # behind the running build (class 0), ahead of the lane tickets
+
+
+def test_filler_yields_to_a_merge_ticket(tmp_path):
+    worker = (ROOT / "tools/box/filler/worker.sh").read_text()
+    check = worker[worker.index("merge_pending()"):worker.index("one_job()")]
+    body = check + 'mkdir -p "$BQ"; echo $$ > "$BQ/1.merge.$$"; merge_pending "${BQ%/*}"'
+    r = run_sem(tmp_path, body.replace('"$BQ"', '"${BQ%/*}/build.queue"').replace('$BQ/1.', '${BQ%/*}/build.queue/1.'))
+    assert r.returncode == 0, r.stdout + r.stderr
 
 
 def test_every_ninja_in_the_remote_half_runs_after_a_build_ticket():
