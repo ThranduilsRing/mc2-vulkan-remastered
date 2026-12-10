@@ -663,6 +663,9 @@ bool swapModules(const std::vector<Shader>& updates,std::string& why,size_t& swa
         if(!match) continue; ++affected;
         if(!r->reloadable || !ok) { ok=false; break; }
         auto updated=r->shaders; std::vector<VkShaderModule> modules; r->wire();
+        // The recipe keeps the caller's original module handles (the Wireframe twin recompiles from them); the temporary
+        // modules below are destroyed after pipeline creation, so the originals are restored whatever the outcome.
+        std::vector<VkShaderModule> originals; originals.reserve(r->stages.size()); for(const auto& st:r->stages) originals.push_back(st.module);
         for(size_t i=0;i<updated.size();++i) {
             if(const Shader* u=updateFor(updated[i].path)) { updated[i].code=u->code; updated[i].hash=u->hash; }
             VkShaderModuleCreateInfo ci{VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO}; ci.codeSize=updated[i].code.size()*4; ci.pCode=updated[i].code.data(); VkShaderModule m=VK_NULL_HANDLE;
@@ -671,6 +674,8 @@ bool swapModules(const std::vector<Shader>& updates,std::string& why,size_t& swa
         }
         r->wire(); VkPipeline replacement=VK_NULL_HANDLE;
         if(ok) ok=(r->isCompute?vkCreateComputePipelines(s.dev,s.cache,1,&r->c,nullptr,&replacement):vkCreateGraphicsPipelines(s.dev,s.cache,1,&r->g,nullptr,&replacement))==VK_SUCCESS;
+        for(size_t i=0;i<originals.size();++i) r->stages[i].module=originals[i];
+        r->wire();
         for(auto m:modules) vkDestroyShaderModule(s.dev,m,nullptr);
         if(replacement) pending.push_back({r.get(),replacement,std::move(updated)});
         if(!ok) break;
