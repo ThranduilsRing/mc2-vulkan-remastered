@@ -3,3 +3,4 @@
 /content/
 /_build/
 !source/tools/scifi_kit/art/assets/
+__pycache__/
