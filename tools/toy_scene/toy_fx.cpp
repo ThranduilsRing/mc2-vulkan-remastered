@@ -46,11 +46,12 @@ constexpr Preset kPresets[] = {
 // Single effects (no beam), named by --fx but never part of "all": effects.csv row 39 Mech_Explosion, row 48 Mech_Smoking (weaponfx.h).
 // ppc / missile: effects.csv rows 4 (ppc_trail / PPC_flare / ppc_hit) and 8 (srm_trail / Missile_flare / missile_hit); a projectile that flies `flight` s.
 // A projectile's flight time is the game's (weaponbolt_update.cpp): distance / Velocity (a missile bolt travels at twice the type's velocity).
-// boltPacket = the effects.csv "Object Number" (467 PPC, 14 SRM); missileCount > 0 draws the stock rocket models (an SRM6 salvo).
-struct StaticPreset { const char* name; int row; bool loop; float period; float flight; int boltPacket; int missileCount; };
+// boltPacket is the effects.csv "Object Number" (467 PPC, 14 SRM).
+struct StaticPreset { const char* name; int row; bool loop; float period; float flight; int boltPacket; const char* missileWeapon; };
 constexpr StaticPreset kStaticPresets[] = {
-    {"explosion", MECH_EXPLOSION_ID, false, 3.0f, 0, 0, 0}, {"smoke", MECH_SMOKE_ID, true, 1000.0f, 0, 0, 0},
-    {"ppc", 4, false, 3.0f, 1.0f, 467, 0}, {"missile", 8, false, 3.5f, 1.0f, 14, 6},
+    {"explosion", MECH_EXPLOSION_ID, false, 3.0f, 0, 0, nullptr}, {"smoke", MECH_SMOKE_ID, true, 1000.0f, 0, 0, nullptr},
+    {"ppc", 4, false, 3.0f, 1.0f, 467, nullptr}, {"missile", 8, false, 3.5f, 1.0f, 14, "SRM6 Pack"},
+    {"streak", 8, false, 3.5f, 1.0f, 14, "Streak SRM Pack"},
 };
 
 unsigned bgrToRgb(unsigned c) { return ((c & 0x00ff0000u) >> 16) + (c & 0x0000ff00u) + ((c & 0x000000ffu) << 16); }   // the game's bgrTorgb
@@ -80,10 +81,15 @@ bool readBolt(Shot& s) {
 
 // Seconds from fire to the bolt's arrival (hitTarget): the beam's duration, or the projectile's distance over its speed (WeaponBolt::update, MissileModels flight).
 float hitSeconds(const Shot& s) {
-    if (s.beam) return std::max(s.duration, 0.05f);
+    if (s.beam) return s.duration;
     if (s.flight <= 0) return 0.0f;
     const float dist = glm::length(s.target - s.muzzle);
-    return s.missileCount > 0 ? std::clamp(dist / std::max(2.0f * s.velocity, 1.0f), 0.3f, 20.0f) : dist / std::max(s.velocity, 1.0f);
+    const float speed = s.velocity * (s.missileCount > 0 ? 2.0f : 1.0f);
+    return dist / std::max(speed, 1.0f);
+}
+
+float shotAge(const Shot& s, float time) {
+    return s.oneShot ? time : std::fmod(time, s.period);
 }
 
 bool readShot(Shot& s) {
@@ -130,7 +136,8 @@ std::vector<Shot> loadShots(const std::string& list) {
             s.effectRow = p.row;
             s.flight = p.flight;
             s.boltPacket = p.boltPacket;
-            s.missileCount = p.missileCount;
+            s.missileWeapon = p.missileWeapon;
+            if (s.missileWeapon) s.missileCount = mc2::missile_model::rocketCountForName(s.missileWeapon);
             if (p.boltPacket && !readBolt(s)) { std::fprintf(stderr, "toy_fx: bolt packet %d (%s) unreadable\n", p.boltPacket, p.name); continue; }
             if (p.flight > 0) { s.muzzle.y += 28.0f * float(row); s.target.y += 28.0f * float(row); }   // a projectile flies across its lane like a beam
             else s.muzzle = s.target = {0, 28.0f * float(row), 6};
@@ -165,9 +172,9 @@ void queueLights(const std::vector<Shot>& shots, float time, bool night) {
     const auto visible = [](const float*) { return true; };
     for (const auto& s : shots) {
         if (!s.beam) continue;
-        const float phase = std::fmod(time, s.period);
-        if (phase > std::max(s.duration, 0.05f)) continue;
-        const float left = std::max(s.duration, 0.05f) - phase;
+        const float phase = shotAge(s, time);
+        if (phase >= s.duration) continue;
+        const float left = s.duration - phase;
         const uint32_t rgb = s.middle ? s.middle : 0x80bfffu;
         pool.add({{s.muzzle.x, s.muzzle.y, s.muzzle.z}, {s.target.x, s.target.y, s.target.z}, rgb, left, false, gain, 1.0f}, visible);
         pool.add({{s.target.x, s.target.y, s.target.z}, {s.target.x, s.target.y, s.target.z}, rgb,
@@ -256,7 +263,7 @@ void stepEffects(const std::vector<Shot>& shots, float time) {
         const Shot& s = shots[i];
         auto& st = g_shotFx[i];
         if (s.effectRow < 0) continue;
-        const int cycle = int(std::floor(time / s.period));
+        const int cycle = s.oneShot ? 0 : int(std::floor(time / s.period));
         const double cycleStart = double(cycle) * s.period;
         const float seed = 0.25f + 0.1f * float(i);   // fixed per shot: two runs of one command draw the same sparks
         const float hitAt = hitSeconds(s);
@@ -365,7 +372,7 @@ namespace {
 // a beam's edges straddle its axis by the bulge width; a projectile is a head, a bulge and a tail along its flight.
 void recordBolt(mc2::render_view::RenderList& list, const Shot& s, size_t index, float time, const ShotFx* fx) {
     namespace rv = mc2::render_view;
-    const float phase = std::fmod(time, s.period);
+    const float phase = shotAge(s, time);
     const float hitAt = hitSeconds(s);
     const bool hit = phase >= hitAt;
     rv::FxPacket packet;
@@ -395,18 +402,21 @@ void recordBolt(mc2::render_view::RenderList& list, const Shot& s, size_t index,
     b.edgeAlpha = s.edgeAlpha;
     b.uvRepeat = s.uvRepeat;
     b.unitLength = s.unitLength;
-    b.startUV = s.uvRate * time;
+    b.startUV = s.uvRate * phase;
     if (s.beam) {
         packet.aux[0] = s.muzzle;
         glm::vec3 dir = s.target - s.muzzle;
-        dir.z = 0;
         const float len = std::max(glm::length(dir), 1e-4f);
         dir /= len;
         glm::vec3 wiggle(0);
-        if (s.wiggle > 0) {   // deterministic per-frame wiggle: a hash of the frame, so captures repeat
-            unsigned h = unsigned(time * 60.0f) * 2654435761u;
-            const auto r = [&] { h ^= h << 13; h ^= h >> 17; h ^= h << 5; return (float(h & 0xffff) / 65535.0f - 0.5f) * 2.0f * s.wiggle; };
-            wiggle = {r(), r(), r()};
+        const unsigned wiggleSteps = static_cast<unsigned>(std::max(s.wiggle * 2.0f, 0.0f));
+        if (wiggleSteps > 0) {   // the game's integer wiggle offsets, sampled reproducibly at the shot age
+            unsigned h = (1u + unsigned(phase * 60.0f)) * 2654435761u;
+            const auto offset = [&] {
+                h ^= h << 13; h ^= h >> 17; h ^= h << 5;
+                return float(h % wiggleSteps) - s.wiggle;
+            };
+            wiggle = {offset(), offset(), offset()};
         }
         const glm::vec3 end = s.target + wiggle;
         for (int e = 0; e < 2; ++e) {
@@ -438,10 +448,10 @@ void recordBolt(mc2::render_view::RenderList& list, const Shot& s, size_t index,
         b.ppcArcs = s.missileCount == 0 && s.effectRow == 4;   // gpu_trail_kind PpcBolt: effects.csv ppc_trail (row 4 PPC)
         b.energyLight = s.missileCount == 0;
         if (s.missileCount > 0 && !hit && mc2::missile_model::enabled()) {   // the salvo of stock rocket models
-            const auto kind = mc2::missile_model::Kind::Srm;
+            const auto kind = mc2::missile_model::kindForMissileWeapon(s.missileWeapon);
             if (mc2::missile_model::load(kind)) {
                 packet.missileLaunch = s.muzzle;
-                packet.missileFlight = hitAt;
+                packet.missileFlight = std::clamp(hitAt, 0.3f, 20.0f);
                 packet.missileLanded = 0.0f;
                 packet.missileKind = static_cast<int8_t>(kind);
                 packet.missileCount = static_cast<uint8_t>(s.missileCount);

@@ -1022,6 +1022,7 @@ int main(int argc, char** argv) {
             shot.target.z = shot.water ? water.elevation : ground + 2.f;
             shot.muzzle.z = groundAt(heights, shot.muzzle.x, shot.muzzle.y) + 14.f;
             if (options.hasFxLine) {   // an explicit line (a game capture's muzzle and aim point): heights are above the terrain under each end
+                shot.oneShot = options.time >= 0.0f;
                 const float* l = options.fxLines[std::min(shotIndex, options.fxLines.size() - 1)].data();
                 shot.muzzle = {l[0], l[1], groundAt(heights, l[0], l[1]) + l[2]};
                 const float g = groundAt(heights, l[3], l[4]);
