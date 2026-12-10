@@ -54,12 +54,53 @@ struct LayoutDesc {
         for (auto& s : sets) s.ser(a);
     }
 };
+// A legacy render pass described by content, so a worker can build an equivalent one: pipelines are compatible with any render pass of the same
+// attachment formats, sample counts and subpass structure, and the driver compiles against that structure, not the handle.
+struct SubpassDesc {
+    uint32_t flags = 0, bindPoint = 0, hasDepth = 0; VkAttachmentReference depth{};
+    std::vector<VkAttachmentReference> input, color, resolve; std::vector<uint32_t> preserve;
+    void ser(Ar& a) { a.pod(flags); a.pod(bindPoint); a.pod(hasDepth); a.pod(depth); a.vec(input); a.vec(color); a.vec(resolve); a.vec(preserve); }
+};
+struct RenderPassDesc {
+    VkRenderPassCreateFlags flags = 0; std::vector<VkAttachmentDescription> attachments; std::vector<SubpassDesc> subpasses; std::vector<VkSubpassDependency> deps;
+    void ser(Ar& a) {
+        a.pod(flags); a.vec(attachments); a.vec(deps);
+        uint32_t n = static_cast<uint32_t>(subpasses.size()); a.pod(n);
+        if (!a.writing) { if (n > 16) { a.bad = true; n = 0; } subpasses.assign(n, SubpassDesc{}); }
+        for (auto& s : subpasses) s.ser(a);
+    }
+};
 struct LayoutTables {
     std::mutex m; std::unordered_map<VkDescriptorSetLayout, SetLayoutDesc> sets; std::unordered_map<VkPipelineLayout, LayoutDesc> layouts;
+    std::unordered_map<VkRenderPass, RenderPassDesc> passes;
 };
 LayoutTables& tables() { static auto* t = new LayoutTables; return *t; }
 PFN_vkCreateDescriptorSetLayout origCreateSet = nullptr; PFN_vkDestroyDescriptorSetLayout origDestroySet = nullptr;
 PFN_vkCreatePipelineLayout origCreateLayout = nullptr; PFN_vkDestroyPipelineLayout origDestroyLayout = nullptr;
+PFN_vkCreateRenderPass origCreatePass = nullptr; PFN_vkDestroyRenderPass origDestroyPass = nullptr;
+VKAPI_ATTR VkResult VKAPI_CALL hookCreatePass(VkDevice d, const VkRenderPassCreateInfo* ci, const VkAllocationCallbacks* al, VkRenderPass* out) {
+    const VkResult r = origCreatePass(d, ci, al, out);
+    if (r != VK_SUCCESS) return r;
+    RenderPassDesc desc; bool ok = ci->pNext == nullptr; desc.flags = ci->flags;   // a pNext (multiview, fragment density) is not described: that pass is not replayable
+    if (ci->attachmentCount) desc.attachments.assign(ci->pAttachments, ci->pAttachments + ci->attachmentCount);
+    if (ci->dependencyCount) desc.deps.assign(ci->pDependencies, ci->pDependencies + ci->dependencyCount);
+    for (uint32_t i = 0; i < ci->subpassCount; ++i) {
+        const VkSubpassDescription& s = ci->pSubpasses[i]; SubpassDesc d2; d2.flags = s.flags; d2.bindPoint = s.pipelineBindPoint;
+        if (s.inputAttachmentCount) d2.input.assign(s.pInputAttachments, s.pInputAttachments + s.inputAttachmentCount);
+        if (s.colorAttachmentCount) d2.color.assign(s.pColorAttachments, s.pColorAttachments + s.colorAttachmentCount);
+        if (s.pResolveAttachments) d2.resolve.assign(s.pResolveAttachments, s.pResolveAttachments + s.colorAttachmentCount);
+        if (s.pDepthStencilAttachment) { d2.hasDepth = 1; d2.depth = *s.pDepthStencilAttachment; }
+        if (s.preserveAttachmentCount) d2.preserve.assign(s.pPreserveAttachments, s.pPreserveAttachments + s.preserveAttachmentCount);
+        desc.subpasses.push_back(std::move(d2));
+    }
+    auto& t = tables(); std::lock_guard l(t.m);
+    if (ok) t.passes[*out] = std::move(desc); else t.passes.erase(*out);
+    return r;
+}
+VKAPI_ATTR void VKAPI_CALL hookDestroyPass(VkDevice d, VkRenderPass h, const VkAllocationCallbacks* al) {
+    { auto& t = tables(); std::lock_guard l(t.m); t.passes.erase(h); }
+    origDestroyPass(d, h, al);
+}
 VKAPI_ATTR VkResult VKAPI_CALL hookCreateSet(VkDevice d, const VkDescriptorSetLayoutCreateInfo* ci, const VkAllocationCallbacks* al, VkDescriptorSetLayout* out) {
     const VkResult r = origCreateSet(d, ci, al, out);
     if (r != VK_SUCCESS) return r;
@@ -102,7 +143,7 @@ struct StageDesc {
     uint32_t stage = 0, flags = 0; uint64_t hash = 0; std::vector<VkSpecializationMapEntry> map; std::vector<uint8_t> data;
     void ser(Ar& a) { a.pod(stage); a.pod(flags); a.pod(hash); a.vec(map); a.vec(data); }
 };
-constexpr uint32_t H_VI = 1, H_IA = 2, H_TESS = 4, H_VP = 8, H_RS = 16, H_MS = 32, H_DS = 64, H_BLEND = 128, H_DYN = 256, H_RENDER = 512;
+constexpr uint32_t H_VI = 1, H_IA = 2, H_TESS = 4, H_VP = 8, H_RS = 16, H_MS = 32, H_DS = 64, H_BLEND = 128, H_DYN = 256, H_RENDER = 512, H_PASS = 1024;
 }  // namespace
 
 // Pointer members of the Vulkan structs are always nulled here; the replay re-wires them from the vectors.
@@ -117,6 +158,7 @@ struct Entry {
     VkPipelineColorBlendStateCreateInfo blend{}; std::vector<VkPipelineColorBlendAttachmentState> attachments;
     VkPipelineDynamicStateCreateInfo dyn{}; std::vector<VkDynamicState> dynamics;
     VkPipelineRenderingCreateInfo rendering{}; std::vector<VkFormat> formats;
+    RenderPassDesc pass; uint32_t subpass = 0;   // H_PASS: a legacy render pass pipeline, replayed against an equivalent pass
     uint64_t prio = UINT64_MAX;   // first-bind sequence of the run that wrote it; unbound pipelines sort last
     uint64_t key = 0;
     void ser(Ar& a) {
@@ -126,6 +168,7 @@ struct Entry {
         for (auto& s : stages) s.ser(a);
         a.pod(vi); a.vec(vib); a.vec(via); a.pod(ia); a.pod(tess); a.pod(vp); a.vec(viewports); a.vec(scissors);
         a.pod(rs); a.pod(ms); a.vec(sampleMask); a.pod(ds); a.pod(blend); a.vec(attachments); a.pod(dyn); a.vec(dynamics); a.pod(rendering); a.vec(formats);
+        if (has & H_PASS) { pass.ser(a); a.pod(subpass); }
     }
     void finish() { std::vector<uint8_t> b; Ar a{true, &b}; ser(a); key = fnv(b.data(), b.size()); }
 };
@@ -166,7 +209,12 @@ ShaderFn recording(const ShaderFn& inner) {
 
 EntryPtr captureGraphics(const VkGraphicsPipelineCreateInfo& in, const ShaderFn& shaders) {
     EntryPtr p(new Entry); Entry& e = *p; const ShaderFn rec = recording(shaders); Capture c{rec, e};
-    if (in.renderPass || (in.flags & VK_PIPELINE_CREATE_DERIVATIVE_BIT) || in.basePipelineHandle) return nullptr;
+    if ((in.flags & VK_PIPELINE_CREATE_DERIVATIVE_BIT) || in.basePipelineHandle) return nullptr;
+    if (in.renderPass) {
+        auto& t = tables(); std::lock_guard g(t.m); const bool seen = t.passes.count(in.renderPass) != 0;
+        if (!seen || in.pNext) return nullptr;   // a pass this layer did not see created, or a pass plus dynamic rendering: not replayable
+        e.pass = t.passes.at(in.renderPass); e.subpass = in.subpass; e.has |= H_PASS;
+    }
     e.flags = in.flags;
     for (uint32_t i = 0; i < in.stageCount; ++i) c.stage(in.pStages[i]);
     c.layout(in.layout);
@@ -321,6 +369,24 @@ const char* validate(const Entry& e) {
         }
         if (e.rendering.viewMask) return "multiview";
     }
+    if (e.has & H_PASS) {
+        if (e.subpass >= e.pass.subpasses.size() || e.pass.flags != 0) return "render_pass";
+        for (auto& at : e.pass.attachments) {
+            if (at.flags != 0 || at.samples != VK_SAMPLE_COUNT_1_BIT) return "render_pass_attachment";
+            VkFormatProperties fp{}; vkGetPhysicalDeviceFormatProperties(d.phys, at.format, &fp);
+            if (!(fp.optimalTilingFeatures & (VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT | VK_FORMAT_FEATURE_DEPTH_STENCIL_ATTACHMENT_BIT))) return "render_pass_format";
+        }
+        const SubpassDesc& sp = e.pass.subpasses[e.subpass];
+        for (size_t ai = 0; ai < e.attachments.size(); ++ai) if (e.attachments[ai].blendEnable) {
+            const uint32_t ref = ai < sp.color.size() ? sp.color[ai].attachment : VK_ATTACHMENT_UNUSED;
+            if (ref != VK_ATTACHMENT_UNUSED && ref < e.pass.attachments.size()) {
+                VkFormatProperties fp{}; vkGetPhysicalDeviceFormatProperties(d.phys, e.pass.attachments[ref].format, &fp);
+                if (!(fp.optimalTilingFeatures & VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BLEND_BIT)) return "blend_format";
+            }
+            for (VkBlendFactor f : {e.attachments[ai].srcColorBlendFactor, e.attachments[ai].dstColorBlendFactor, e.attachments[ai].srcAlphaBlendFactor, e.attachments[ai].dstAlphaBlendFactor})
+                if (f >= VK_BLEND_FACTOR_SRC1_COLOR && f <= VK_BLEND_FACTOR_ONE_MINUS_SRC1_ALPHA) return "dual_source_blend";
+        }
+    }
     for (auto& a : e.via) { VkFormatProperties fp{}; vkGetPhysicalDeviceFormatProperties(d.phys, a.format, &fp); if (!(fp.bufferFeatures & VK_FORMAT_FEATURE_VERTEX_BUFFER_BIT)) return "vertex_format"; }
     if ((e.has & H_RS) && e.rs.depthClampEnable && !c.depthClamp) return "depth_clamp";
     if ((e.has & H_RS) && e.rs.polygonMode != VK_POLYGON_MODE_FILL && !c.fillModeNonSolid) return "polygon_mode";
@@ -335,7 +401,7 @@ const char* validate(const Entry& e) {
 }
 
 bool replay(Pool& p, const Entry& e) {
-    std::vector<VkShaderModule> modules; std::vector<VkDescriptorSetLayout> sets; VkPipelineLayout pl = VK_NULL_HANDLE; VkPipeline pipe = VK_NULL_HANDLE; bool ok = true;
+    std::vector<VkShaderModule> modules; std::vector<VkDescriptorSetLayout> sets; VkPipelineLayout pl = VK_NULL_HANDLE; VkPipeline pipe = VK_NULL_HANDLE; VkRenderPass rp = VK_NULL_HANDLE; bool ok = true;
     std::vector<std::shared_ptr<const std::vector<uint32_t>>> codes;
     {   auto& s = store(); std::lock_guard l(s.m);
         for (auto& st : e.stages) { const auto it = s.byHash.find(st.hash); if (it == s.byHash.end()) ok = false; else codes.push_back(it->second); } }
@@ -364,6 +430,23 @@ bool replay(Pool& p, const Entry& e) {
         VkComputePipelineCreateInfo ci{VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO}; ci.flags = e.flags; ci.stage = stages[0]; ci.layout = pl;
         ok = vkCreateComputePipelines(p.dev, p.cache, 1, &ci, nullptr, &pipe) == VK_SUCCESS;
     } else if (ok) {
+        if (e.has & H_PASS) {   // an equivalent render pass: compatible by structure, so the driver compiles the same pipeline
+            std::vector<VkSubpassDescription> subs(e.pass.subpasses.size());
+            for (size_t i = 0; i < subs.size(); ++i) {
+                const SubpassDesc& sd = e.pass.subpasses[i]; VkSubpassDescription& s = subs[i];
+                s.flags = sd.flags; s.pipelineBindPoint = static_cast<VkPipelineBindPoint>(sd.bindPoint);
+                s.inputAttachmentCount = static_cast<uint32_t>(sd.input.size()); s.pInputAttachments = sd.input.data();
+                s.colorAttachmentCount = static_cast<uint32_t>(sd.color.size()); s.pColorAttachments = sd.color.data();
+                s.pResolveAttachments = sd.resolve.empty() ? nullptr : sd.resolve.data();
+                s.pDepthStencilAttachment = sd.hasDepth ? &sd.depth : nullptr;
+                s.preserveAttachmentCount = static_cast<uint32_t>(sd.preserve.size()); s.pPreserveAttachments = sd.preserve.data();
+            }
+            VkRenderPassCreateInfo rci{VK_STRUCTURE_TYPE_RENDER_PASS_CREATE_INFO}; rci.flags = e.pass.flags;
+            rci.attachmentCount = static_cast<uint32_t>(e.pass.attachments.size()); rci.pAttachments = e.pass.attachments.data();
+            rci.subpassCount = static_cast<uint32_t>(subs.size()); rci.pSubpasses = subs.data();
+            rci.dependencyCount = static_cast<uint32_t>(e.pass.deps.size()); rci.pDependencies = e.pass.deps.data();
+            ok = origCreatePass(p.dev, &rci, nullptr, &rp) == VK_SUCCESS;
+        }
         // Local copies: the stored structs get their pointers wired here.
         auto vi = e.vi; auto vp = e.vp; auto ms = e.ms; auto blend = e.blend; auto dyn = e.dyn; auto rendering = e.rendering;
         vi.pVertexBindingDescriptions = e.vib.data(); vi.pVertexAttributeDescriptions = e.via.data();
@@ -372,6 +455,7 @@ bool replay(Pool& p, const Entry& e) {
         rendering.pColorAttachmentFormats = e.formats.data();
         VkGraphicsPipelineCreateInfo g{VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO}; g.flags = e.flags; g.stageCount = static_cast<uint32_t>(stages.size()); g.pStages = stages.data(); g.layout = pl;
         if (e.has & H_RENDER) g.pNext = &rendering;
+        g.renderPass = rp; g.subpass = e.subpass;
         if (e.has & H_VI) g.pVertexInputState = &vi;
         if (e.has & H_IA) g.pInputAssemblyState = &e.ia;
         if (e.has & H_TESS) g.pTessellationState = &e.tess;
@@ -381,9 +465,10 @@ bool replay(Pool& p, const Entry& e) {
         if (e.has & H_DS) g.pDepthStencilState = &e.ds;
         if (e.has & H_BLEND) g.pColorBlendState = &blend;
         if (e.has & H_DYN) g.pDynamicState = &dyn;
-        ok = vkCreateGraphicsPipelines(p.dev, p.cache, 1, &g, nullptr, &pipe) == VK_SUCCESS;
+        if (ok) ok = vkCreateGraphicsPipelines(p.dev, p.cache, 1, &g, nullptr, &pipe) == VK_SUCCESS;
     }
     if (pipe) vkDestroyPipeline(p.dev, pipe, nullptr);
+    if (rp) origDestroyPass(p.dev, rp, nullptr);
     if (pl) origDestroyLayout(p.dev, pl, nullptr);
     for (auto l : sets) origDestroySet(p.dev, l, nullptr);
     for (auto m : modules) vkDestroyShaderModule(p.dev, m, nullptr);
@@ -429,8 +514,10 @@ std::optional<uint64_t> loadManifest(Pool& p, const std::filesystem::path& file,
 void installHooks() {
     if (origCreateSet) return;
     origCreateSet = vkCreateDescriptorSetLayout; origDestroySet = vkDestroyDescriptorSetLayout; origCreateLayout = vkCreatePipelineLayout; origDestroyLayout = vkDestroyPipelineLayout;
-    if (!origCreateSet || !origDestroySet || !origCreateLayout || !origDestroyLayout) { origCreateSet = nullptr; return; }
+    origCreatePass = vkCreateRenderPass; origDestroyPass = vkDestroyRenderPass;
+    if (!origCreateSet || !origDestroySet || !origCreateLayout || !origDestroyLayout || !origCreatePass || !origDestroyPass) { origCreateSet = nullptr; return; }
     vkCreateDescriptorSetLayout = hookCreateSet; vkDestroyDescriptorSetLayout = hookDestroySet; vkCreatePipelineLayout = hookCreateLayout; vkDestroyPipelineLayout = hookDestroyLayout;
+    vkCreateRenderPass = hookCreatePass; vkDestroyRenderPass = hookDestroyPass;
 }
 
 static std::atomic<void (*)()> g_waitPump{nullptr};
