@@ -83,7 +83,7 @@ std::unique_lock<std::timed_mutex> lockSubmit(std::timed_mutex& m) {
     while (!lock.try_lock_for(std::chrono::milliseconds(2))) {
         present_thread::pumpWindowMessages();
         if (std::chrono::steady_clock::now() < deadline) continue;
-        present_thread::hungWait("submitMutex_ held >30s by the present worker");
+        present_thread::hungWait("submitMutex_ held >" + std::to_string(kSubmitHung.count()) + "s by the present worker");   // the deadline differs under MC2_TSAN
         deadline = std::chrono::steady_clock::now() + kSubmitHung;
     }
     return lock;
