@@ -40,6 +40,12 @@ constexpr Preset kPresets[] = {
     {"mlaser", 456, 12}, {"laser", 457, 15}, {"mpulse", 463, 13}, {"pulse", 465, 16}, {"blue", 888, -1},
 };
 
+// Single effects (no beam), named by --fx but never part of "all": effects.csv row 39 Mech_Explosion, row 48 Mech_Smoking (weaponfx.h).
+struct StaticPreset { const char* name; int row; bool loop; float period; };
+constexpr StaticPreset kStaticPresets[] = {
+    {"explosion", MECH_EXPLOSION_ID, false, 3.0f}, {"smoke", MECH_SMOKE_ID, true, 1000.0f},
+};
+
 bool readShot(Shot& s) {
     PacketFile pak;
     if (pak.open("data/objects/object2.pak") != NO_ERR || pak.seekPacket(s.packet) != NO_ERR) return false;
@@ -74,6 +80,18 @@ std::vector<Shot> loadShots(const std::string& list) {
         if (comma == std::string::npos) comma = list.size();
         const std::string name = list.substr(at, comma - at);
         at = comma + 1;
+        for (const auto& p : kStaticPresets) {
+            if (name != p.name) continue;
+            Shot s;
+            s.name = p.name;
+            s.beam = false;
+            s.loop = p.loop;
+            s.period = p.period;
+            s.effectRow = p.row;
+            s.muzzle = s.target = {0, 28.0f * float(row), 6};
+            ++row;
+            out.push_back(s);
+        }
         for (const auto& p : kPresets) {
             if (!all && name != p.name) continue;
             Shot s;
@@ -101,6 +119,7 @@ void queueLights(const std::vector<Shot>& shots, float time, bool night) {
     const float gain = night ? visualTuning_environment().legacyTuning.at("beamNightLightScale") : 1.0f;
     const auto visible = [](const float*) { return true; };
     for (const auto& s : shots) {
+        if (!s.beam) continue;
         const float phase = std::fmod(time, s.period);
         if (phase > std::max(s.duration, 0.05f)) continue;
         const float left = std::max(s.duration, 0.05f) - phase;
@@ -128,11 +147,11 @@ struct ShotFx {
 };
 std::vector<ShotFx> g_shotFx;
 
-gosFX::EffectPtr makeEffect(const char* name) {
+gosFX::EffectPtr makeEffect(const char* name, unsigned flags = gosFX::Effect::ExecuteFlag) {
     if (!name || !std::strcmp(name, "NONE") || !gosFX::EffectLibrary::Instance) return nullptr;
     auto* spec = gosFX::EffectLibrary::Instance->Find(name);
     if (!spec) { std::fprintf(stderr, "toy_fx: effect '%s' not in mc2.fx\n", name); return nullptr; }
-    auto effect = gosFX::EffectLibrary::Instance->MakeEffect(spec->m_effectID, gosFX::Effect::ExecuteFlag);
+    auto effect = gosFX::EffectLibrary::Instance->MakeEffect(spec->m_effectID, flags);
     MidLevelRenderer::MLRTexturePool::Instance->LoadImages();
     return effect;
 }
@@ -172,8 +191,14 @@ void stepEffects(const std::vector<Shot>& shots, float time) {
             retire(st.muzzle); retire(st.impact);
             st.cycle = cycle;
             st.last = cycleStart;
-            st.muzzle = makeEffect(g_weaponEffects.GetEffectMuzzleFlashName(s.effectRow));
-            st.impact = s.water ? makeEffect(g_weaponEffects.GetEffectName(WATER_MISS_FX)) : makeEffect(g_weaponEffects.GetEffectMissName(s.effectRow));
+            if (!s.beam) {   // explosion / smoke: the game's carnage and Mech3DAppearance::startSmoking start the named effect at the object (smoke loops)
+                st.muzzle = nullptr;
+                st.impact = makeEffect(g_weaponEffects.GetEffectName(s.effectRow),
+                                       s.loop ? (gosFX::Effect::ExecuteFlag | gosFX::Effect::LoopFlag) : gosFX::Effect::ExecuteFlag);
+            } else {
+                st.muzzle = makeEffect(g_weaponEffects.GetEffectMuzzleFlashName(s.effectRow));
+                st.impact = s.water ? makeEffect(g_weaponEffects.GetEffectName(WATER_MISS_FX)) : makeEffect(g_weaponEffects.GetEffectMissName(s.effectRow));
+            }
             st.muzzleOrigin = muzzleOrigin(s);
             st.impactOrigin = impactOrigin(s);
             mc2::math::Obb bounds{};
@@ -263,6 +288,7 @@ void drawFrame(const std::vector<Shot>& shots, float time, const EffectView* vie
         mc2::particles::Batcher::Instance().FlushNative(fxView);
     }
     for (const auto& s : shots) {
+        if (!s.beam) continue;
         // The beam is on for its duration at the top of each period, as a fired weapon is.
         const float phase = std::fmod(time, s.period);
         if (phase > std::max(s.duration, 0.05f)) continue;
