@@ -255,6 +255,9 @@ void LogisticsMissionInfo::setSingleMission( mc2::czstring missionFileName )
 	pInfo->completed = 0;
 	pInfo->playMissionSelection = 0;
 	pInfo->playPurchasing = true;
+	// A solo mission runs the mech bay and pilot screens, so it must load the player's lance; a false flag (the MissionInfo default since
+	// ffc879042) made beginMission take the quickstart path and spawn the mission's authored default lance instead.
+	pInfo->playLogistics = true;
 	pInfo->playSalvage = 0;
 	pInfo->playPilotPromotion = 0;
 
