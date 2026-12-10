@@ -415,7 +415,7 @@ void WeaponBolt::splitSalvo(GameObjectPtr source, GameObjectPtr dest, long sourc
 	if (weaponShot.masterId < 0) return;
 	auto& component = MasterComponent::masterList[weaponShot.masterId];
 	if (component.getForm() != COMPONENT_FORM_WEAPON_MISSILE || component.isDefensiveWeapon()) return;
-	const long count = component.getWeaponAmmoAmount();
+	const long count = component.getWeaponRackSize();
 	if (count <= 1) return;
 	weaponShot.damage /= static_cast<float>(count);
 	for (long round = 1; round < count; ++round) {

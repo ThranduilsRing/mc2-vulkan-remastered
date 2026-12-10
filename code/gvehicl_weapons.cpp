@@ -6,6 +6,7 @@
 #include "Gates/gate.h"
 #include "called_shot_floor.h"
 #include "game_rules.h"
+#include "component_rules.h"
 #include "mc2fmt.h"
 #include "net/runtime.h"
 
@@ -580,14 +581,7 @@ long GroundVehicle::fireWeapon (GameObjectPtr target, float targetTime, long wea
 		
 		if (MasterComponent::masterList[inventory[weaponIndex].masterID].getForm() == COMPONENT_FORM_WEAPON_MISSILE) {
 			long missileAmount = MasterComponent::masterList[inventory[weaponIndex].masterID].getWeaponAmmoAmount();
-			long numMissiles;
-			if (isStreakMissile)
-				numMissiles = missileAmount;
-			else {
-				numMissiles = (static_cast<float>(missileAmount) / 2.0) + 0.5;
-				numMissiles = std::max<long>(numMissiles, 1);
-				numMissiles = std::min(numMissiles, missileAmount);
-			}
+			const long numMissiles = mc2::components::missilesPerHit(missileAmount, isStreakMissile);
 
 			//-----------------------------------------------
 			// a MissileGen Object is ALL of the clusters.
@@ -773,9 +767,7 @@ long GroundVehicle::fireWeapon (GameObjectPtr target, float targetTime, long wea
 			if (MasterComponent::masterList[inventory[weaponIndex].masterID].getForm() == COMPONENT_FORM_WEAPON_MISSILE)
 			{
 				long missileAmount = MasterComponent::masterList[inventory[weaponIndex].masterID].getWeaponAmmoAmount();
-				long numMissiles = (static_cast<float>(missileAmount) / 2.0) + 0.5;
-				numMissiles = std::max<long>(numMissiles, 1);
-				numMissiles = std::min(numMissiles, missileAmount);
+				const long numMissiles = mc2::components::missilesPerHit(missileAmount, false);
 
 				if (numMissiles) {
 					WeaponShotInfo curShotInfo;
