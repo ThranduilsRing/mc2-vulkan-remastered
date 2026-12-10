@@ -36,10 +36,10 @@ COMPS = {int(k): v for k, v in COMPS.items()}
 
 
 def test_missile_volley_is_what_the_engine_delivers():
-    # code/mech_weapons.cpp: a streak lands its whole rack; any other rack lands trunc(rack/2 + 0.5), at least 1.
-    assert [missiles_on_hit(COMPS[o]) for o in (120, 130, 125, 124, 161, 156)] == [3, 3, 2, 1, 1, 1]
-    assert weapon_value(COMPS[120], BANDS) == pytest.approx(100 * 3 * 3 / 9.5 * math.sqrt(3))
-    assert weapon_value(COMPS[125], BANDS) == pytest.approx(100 * 2 * 2 / 3.3)
+    # e79d5e45d: ammoAmount is stock 1, so every missile row delivers one per-hit damage unit regardless of rack size.
+    assert [missiles_on_hit(COMPS[o]) for o in (120, 130, 125, 124, 161, 156)] == [1, 1, 1, 1, 1, 1]
+    assert weapon_value(COMPS[120], BANDS) == pytest.approx(100 * 3 / 9.5 * math.sqrt(3))
+    assert weapon_value(COMPS[125], BANDS) == pytest.approx(100 * 2 / 3.3)
     assert weapon_value(COMPS[124], BANDS) == pytest.approx(100 * 1 / 3.57)
     assert weapon_value(COMPS[161], BANDS) == pytest.approx(100 * 13 / 6 * math.sqrt(2))
     assert [rack_size(n) for n in ("LRM5 Rack", "Swarm LRM5 Rack", "SRM2 Pack", "Thunderbolt Missile", "LRM/15", "Long Tom Cannon")] == [5, 5, 2, 1, 15, 1]
@@ -48,7 +48,7 @@ def test_missile_volley_is_what_the_engine_delivers():
 # Hand arithmetic, not generated expectations. Lab heat budget = Heat Index + sink Damage; weapons within it keep full value.
 FIRE_ANT = (120 + 3 * 100 * 3.5 / 5.8)                       # 3 machine guns (no heat) + 3 medium lasers: 22 heat <= budget 22
 HUNCHBACK = 2 * 100 * 2.5 / 4.2 + 100 * 12 / 5.88            # 2 lasers + AC20: 13 heat, jump jets take 7 of 24 -> 17 left: all full
-ATLAS = (4 * 100 * 2.5 / 4.2 * math.sqrt(2) + 4 * 100 * 9 / 9.5 * math.sqrt(3) + 4 * 100 * 4 / 3.3
+ATLAS = (4 * 100 * 2.5 / 4.2 * math.sqrt(2) + 4 * 100 * 3 / 9.5 * math.sqrt(3) + 4 * 100 * 2 / 3.3
          + 100 * 12 / 5.88 + 3 * 40)                         # 4 ER lasers, 4 LRM5, 4 Streak SRM2, AC20, 3 MG: heat 20+8+8+7 = 43 = index
 
 
@@ -308,10 +308,10 @@ HEAD = [1, 22, 4, 4, 5, 5, 6, 35, 33, 33, 34, 34, 13]
 @pytest.mark.parametrize("name,unit,bv,offense,defense", [
     ("Atlas Prime", dict(tonnage=100, armor=80, structure=152, speed=15, heat=43, base_cost=49000,
                          items=HEAD + [143]*4 + [120]*2 + [125]*2 + [220]*2 + [225]*2 + [102, 202] + [120]*2 + [125]*2 + [220]*2 + [225]*2 + [114]*3 + [25]*7),
-     3073.475079566438, 1937.2750795664383, 1136.2),
+     2342.434796689966, 1206.234796689966, 1136.2),
     ("Mad Cat Prime", dict(tonnage=75, armor=130, structure=114, speed=23, heat=61, base_cost=47750,
                            items=HEAD + [154, 152, 154, 152, 130, 130, 230, 230, 114, 114, 130, 130, 230, 230, 114, 114, 152, 25, 25, 25]),
-     3500.117495038413, 2594.837495038413, 905.28),
+     2524.2737799748593, 1618.9937799748593, 905.28),
     ("Urbanmech Prime", dict(tonnage=30, armor=80, structure=51, speed=15, heat=22, base_cost=19000,
                              items=HEAD + [10, 156, 156, 101, 201]),
      633.6486202538636, 288.02362025386356, 345.625),
