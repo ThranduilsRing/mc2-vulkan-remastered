@@ -404,24 +404,25 @@ def cores_drift(warnings):
     return a == b
 
 
-def cpu(warnings, problems=None, now=None):
+def cpu(warnings, problems=None, now=None, pressure=None):
     n = os.cpu_count() or 0
     mx = read(f"{CGROUP}/cpu.max").split()
     quota = round(int(mx[0]) / int(mx[1]), 1) if len(mx) == 2 and mx[0].isdigit() and mx[1].isdigit() else None
     load = [round(x, 1) for x in os.getloadavg()]
     stat = dict(ln.split() for ln in read(f"{CGROUP}/cpu.stat").splitlines() if len(ln.split()) == 2)
     lvq = round(load[0] / quota, 2) if quota else None
+    pressure = warnings if pressure is None else pressure
     if lvq and lvq > 1:
-        warnings.append(f"load {load[0]} > cpu quota {quota} (runs are throttled; timings unreliable)")
+        pressure.append(f"load {load[0]} > cpu quota {quota} (runs are throttled; timings unreliable)")
     psi = psi_some_avg60()
     share = None
     if problems is not None:
         if psi is not None and psi > PSI_PROBLEM:
-            problems.append(f"cpu pressure: some avg60 {psi:g}% > {PSI_PROBLEM:g}% (something waits for CPU about that much of the time)")
+            pressure.append(f"cpu pressure: some avg60 {psi:g}% > {PSI_PROBLEM:g}% (something waits for CPU about that much of the time)")
         if stat.get("nr_periods", "").isdigit() and stat.get("nr_throttled", "").isdigit():
             share = throttle_trend(time.time() if now is None else now, int(stat["nr_periods"]), int(stat["nr_throttled"]), sup.W + "/health-cpu-trend.json")
             if share is not None and share > THROTTLE_PROBLEM:
-                problems.append(f"cgroup throttling: {share * 100:.1f}% of periods throttled over the last 10 min (> {THROTTLE_PROBLEM * 100:g}%)")
+                pressure.append(f"cgroup throttling: {share * 100:.1f}% of periods throttled over the last 10 min (> {THROTTLE_PROBLEM * 100:g}%)")
         budget_check(problems, warnings, quota)
     return {"psi_some_avg60": psi, "throttled_share_10m": share, "nproc": n, "quota_cpus": quota, "load": load, "load_vs_nproc": round(load[0] / n, 2) if n else None, "load_vs_quota": lvq,
             "nr_throttled": int(stat["nr_throttled"]) if stat.get("nr_throttled", "").isdigit() else None}
@@ -469,24 +470,28 @@ def filler_rows(n):
     return {"ok": [os.path.basename(p)[:-5] for p in res], "failed": [os.path.basename(p)[:-4] for p in bad]}
 
 
-def build(floor=15.0, nrows=12, now=None):
+def build(floor=15.0, nrows=12, now=None, purpose="merge"):
     now = time.time() if now is None else now
-    problems, warnings = [], []
+    problems, warnings, pressure = [], [], []
     doc = {"time": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(now))}
     doc["gpus"] = gpus(now, problems)
     cores_check(problems, [g["index"] for g in doc["gpus"]])
     doc["filler"] = filler(problems)
     doc["supervisor"] = supervisor(now, problems)
     doc["disk"] = disk(floor, problems, warnings)
-    doc["cpu"] = cpu(warnings, problems, now)
+    doc["cpu"] = cpu(warnings, problems, now, pressure)
     doc["ninja_j_sum"] = ninja_width(problems)
     engine_affinity(problems, warnings)
     game_spread(doc["gpus"], warnings)
     cores_drift(warnings)
     doc["toolchain"] = toolchain(problems)
     doc["build_queue"] = build_queue(now, warnings)
+    if doc["build_queue"]["orphans"]:
+        problems.append("orphan lane builds (see build_queue.orphans)")
     doc["rows"] = rows(nrows)
     doc["filler_rows"] = filler_rows(nrows)
+    doc["pressure"] = pressure
+    (problems if purpose == "lane" else warnings).extend(pressure)
     doc["problems"] = list(dict.fromkeys(problems))
     doc["warnings"] = warnings
     doc["ok"] = not doc["problems"]
@@ -497,8 +502,9 @@ def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--floor-gb", type=float, default=15.0, help="free-disk floor; below it the box is unhealthy (box_run's DISK_GUARD is 15)")
     ap.add_argument("--rows", type=int, default=12)
+    ap.add_argument("--for", dest="purpose", choices=("merge", "lane"), default="merge")
     a = ap.parse_args(argv)
-    doc = build(a.floor_gb, a.rows)
+    doc = build(a.floor_gb, a.rows, purpose=a.purpose)
     print(json.dumps(doc, indent=1))
     return 0 if doc["ok"] else 1
 

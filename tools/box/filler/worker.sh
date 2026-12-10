@@ -22,6 +22,16 @@ lane_mc2() { local p; for p in $(pgrep -x mc2); do tr '\0' '\n' < /proc/$p/envir
 busy() { local p u; for p in $(pgrep -x mc2); do tr '\0' '\n' < /proc/$p/environ 2>/dev/null | grep -qx "DRI_PRIME=$TAG" && return 0; done
   u=$(nvidia-smi --query-gpu=utilization.gpu --format=csv,noheader,nounits -i "$G" 2>/dev/null | tr -d ' '); [ "${u:-0}" -gt 25 ] && return 0; return 1; }
 quiet_on() { local qp _r; [ -f /workspace/locks/quiet ] && read -r qp _r < /workspace/locks/quiet && [ -n "$qp" ] && [ -d "/proc/$qp" ]; }
+merge_pending() {
+  local f p
+  for f in "$1"/merge.*; do
+    [ -f "$f" ] && kill -0 "${f##*.}" 2>/dev/null && return 0
+  done
+  for f in "$1"/build.queue/1* "$1"/build.queue/0*.merge; do
+    [ -f "$f" ] && read -r p < "$f" && kill -0 "$p" 2>/dev/null && return 0
+  done
+  return 1
+}
 one_job() {   # exit 1 = lock held by a lane, 2 = GPU busy / lane waiting / quiet slot / cap, 3 = no install yet, else run_job.py's rc
   local k   # take every slot (fds 10..): a lane slot held means a lane runs here; the job inherits the fds and so keeps lanes out until it ends
   for k in $(seq 0 $((KS-1))); do eval "exec $((10+k))>>/workspace/locks/gpu$G.s$k"; flock -n $((10+k)) || return 1; done
@@ -35,6 +45,7 @@ one_job() {   # exit 1 = lock held by a lane, 2 = GPU busy / lane waiting / quie
     if [ "$n" -ge 2 ] && [ -n "$(find $F/lane_seen -mmin -15 2>/dev/null)" ]; then exit 1; fi
     : > $F/active.$G ) 5>$F/cap.lock || return 2
   local rc=0
+  if merge_pending /workspace/locks; then rm -f $F/active.$G; return 2; fi
   python3 $F/run_job.py "$G" >> $F/logs/gpu$G.log 2>&1 || rc=$?
   rm -f $F/active.$G
   return $rc
