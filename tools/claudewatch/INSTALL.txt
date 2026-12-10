@@ -1,0 +1,21 @@
+claudewatch: install / uninstall (Windows service ClaudeWatch + box program box-qc)
+
+BUILD (PC):      py -3 tools/claudewatch/build.py            -> A:\Games\mc2-ops\claudewatch\claudewatch.exe + claudewatch.json
+TEST:            A:\Games\mc2-ops\claudewatch\claudewatch.exe once      (one pass; prints WATCHDOG lines; writes state\claudewatch.html)
+                 claudewatch.exe once --inject box_idle                 (synthetic fault: ALARM line + toast; the next real pass CLEARs it)
+
+INSTALL (elevated cmd.exe, once; needs the owner's go):
+  sc.exe create ClaudeWatch binPath= "\"A:\Games\mc2-ops\claudewatch\claudewatch.exe\" service" start= auto obj= LocalSystem DisplayName= "ClaudeWatch QC watchdog"
+  sc.exe description ClaudeWatch "MC2 orchestration QC watchdog: alarms only, never kills processes"
+  sc.exe failure ClaudeWatch reset= 86400 actions= restart/10000/restart/10000/restart/60000
+  sc.exe failureflag ClaudeWatch 1
+  sc.exe start ClaudeWatch
+STATUS:          sc.exe query ClaudeWatch      |  type A:\Games\mc2-ops\state\ALARMS  |  open A:\Games\mc2-ops\state\claudewatch.html
+UNINSTALL:       sc.exe stop ClaudeWatch  &  sc.exe delete ClaudeWatch  (then delete A:\Games\mc2-ops\claudewatch\)
+Notes: starts at boot, restarts itself on failure, no window; toasts are launched into the active console user's session (WTSQueryUserToken).
+       The service runs the box tools through the python named in claudewatch.json; the ssh key is read from the path box_run.py names.
+
+BOX (supervisord program box-qc; the box has no systemd):
+  py -3 tools/box_run.py --deploy-box        (from a tree that contains box-speed-1 0a9ebbfc6 so that deploy does not roll it back)
+  uninstall: py -3 tools/box_run.py --deploy-box --revert [TS]   or on the box: supervisorctl stop box-qc; rm /etc/supervisor/conf.d/box-qc.conf; supervisorctl update
+Heartbeats: box writes /workspace/state/qc.json every 60 s; the PC writes /workspace/state/pc-heartbeat every 5 min. Each side alarms past 10 min.

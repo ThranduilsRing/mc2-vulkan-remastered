@@ -26,8 +26,10 @@ L:filler/stop.sh=/workspace/filler/stop.sh
 L:box_supervisor.py=/workspace/bin/box-supervisor
 L:box_health_remote.py=/workspace/bin/box-health
 L:quiet_slot.py=/workspace/bin/quiet-slot
+L:box_qc.py=/workspace/bin/box-qc
 C:mc2-box-hygiene.cron=/etc/cron.d/mc2-box-hygiene
 C:box-supervisor.conf=/etc/supervisor/conf.d/box-supervisor.conf
+C:box-qc.conf=/etc/supervisor/conf.d/box-qc.conf
 R:-=/workspace/filler/repin.sh"
 
 die() { echo "[deploy] $*" >&2; exit 2; }
@@ -59,6 +61,7 @@ restart() {
   supervisorctl update >/dev/null 2>&1 || echo "[deploy] supervisorctl update failed"
   supervisorctl restart diskwatch >/dev/null 2>&1 || echo "[deploy] diskwatch not restarted (supervisorctl failed)"
   supervisorctl restart box-supervisor >/dev/null 2>&1 || echo "[deploy] box-supervisor not restarted (supervisorctl failed)"
+  supervisorctl restart box-qc >/dev/null 2>&1 || echo "[deploy] box-qc not restarted (supervisorctl failed)"
   return 0
 }
 
