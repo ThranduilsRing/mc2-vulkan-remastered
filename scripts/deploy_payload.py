@@ -1990,6 +1990,16 @@ def archive_symbols(build_dir, exe_name, pdb_name, sha, pin=False):
         return False
 
 
+EDITOR_LAUNCHER_DEST = "Mission Editor.exe"
+EDITOR_LAUNCHER_BUILT = "Mission Editor Launcher.exe"
+
+
+def editor_launcher_source(build_dir):
+    """The built editor launcher of a ninja tree (build_dir is the tree's build64-ninja), or None when it was not built."""
+    path = os.path.join(build_dir, "out", "tools", "editor_launcher", EDITOR_LAUNCHER_BUILT)
+    return path if os.path.isfile(path) else None
+
+
 def enumerate_payload(src_root, build_dir, exe_name, pdb_name,
                       require_build=True, build64_root=None, code_only=False, cook=None,
                       no_example_mods=False):
@@ -2019,6 +2029,12 @@ def enumerate_payload(src_root, build_dir, exe_name, pdb_name,
         if require_build and not os.path.isfile(handler_src):
             fail(f"crashpad handler not found: {handler_src}")
         items.append((handler_src, handler_name, "exe"))
+        if not native:
+            # "Mission Editor.exe" is the editor launcher, as build_release.sh ships it. A deploy that skipped it left an install whose
+            # editor was written by hand (12-08), with no manifest row, and DEPLOY_COHERENCE hard-stopped on the drift.
+            launcher = editor_launcher_source(build_dir)
+            if launcher:
+                items.append((launcher, EDITOR_LAUNCHER_DEST, "exe"))
 
     pdb_src = os.path.join(build_dir, pdb_name)
     if not native:

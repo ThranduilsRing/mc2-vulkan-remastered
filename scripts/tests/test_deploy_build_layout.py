@@ -120,6 +120,15 @@ def test_enumerate_payload_needs_only_game(tmp_path):
     assert not any("__pycache__" in r or r.endswith((".pyc", ".pyo")) for r in rel)
 
 
+def test_editor_launcher_ships_as_mission_editor_exe(tmp_path):
+    b = _ninja_tree(tmp_path)
+    rel = {r for _s, r, _k in dp.enumerate_payload(str(ROOT), str(b), "mc2.exe", "mc2.pdb")}
+    assert "Mission Editor.exe" not in rel  # launcher not built: nothing to ship
+    _touch(b / "out/tools/editor_launcher/Mission Editor Launcher.exe")
+    items = {r: s for s, r, _k in dp.enumerate_payload(str(ROOT), str(b), "mc2.exe", "mc2.pdb")}
+    assert Path(items["Mission Editor.exe"]).name == "Mission Editor Launcher.exe"
+
+
 def test_magic_gameplay_mods_ship_without_corebrain():
     payload = {rel for _, rel, _ in dp.example_mods_payload(str(ROOT))}
     assert {
