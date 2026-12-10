@@ -148,6 +148,13 @@ def test_rt_prop_build_gives_up_warm_types_before_refusing():
     head = fn[fn.index("if (need > mc2vk::infra::headroom()) {"):]
     assert head.index("hsRows.end();") < head.index("retryWithoutWarm()")
     assert "s.warmSkip = s.warmDone = false;" in body(scene, "void invalidateProps()")
+    # The retry is bounded (it sets the skip flag before it recurses), runs only when the warm list added a type, and runs at both failure points.
+    retry = fn[fn.index("auto retryWithoutWarm"):fn.index("if (need > mc2vk::infra::headroom()) {")]
+    assert retry.index("if (s.warmSkip || !warmAdded) return false;") < retry.index("s.warmSkip = true;") < retry.index("updatePropsNow(propVbo);")
+    assert "warmAdded |= list == &warm;" in fn
+    assert fn.index("hsRows.end();") < fn.index("if (retryWithoutWarm()) return;")
+    # A new map's VBO resets the per-map flags with everything else built from the old VBO.
+    assert "invalidateProps();" in fn[:fn.index("getRtPropGeneration()")]
 
 
 def test_rt_warm_types_are_collected_once_per_map():
@@ -167,7 +174,9 @@ def test_dirty_bake_height_upload_keeps_the_old_copy_on_failure():
 def test_a_minimized_window_does_not_satisfy_the_warm_up_floor():
     hdr = src("mission_warmup.h")
     fn = body(hdr, "inline bool frameDone(")
-    assert "bool drew = true" in fn and fn.index("if (!drew)") < fn.index("++g_frames;")
+    assert "bool drew = true" in fn and fn.index("if (g_skipLoadFrame)") < fn.index("if (!drew)") < fn.index("++g_frames;")   # the load frame is consumed first, minimized or not
+    assert "return elapsedSeconds >= kMaxSeconds;" in fn[fn.index("if (!drew)"):fn.index("++g_frames;")]
+    assert "mc2::warmup::g_frames ? mc2::warmup::g_minMs : 0.0" in src("gameosmain.cpp")   # a minimized timeout reports no best frame, not the 1e30 sentinel
     assert "SDL_WINDOW_MINIMIZED | SDL_WINDOW_HIDDEN" in src("gameosmain.cpp") and "frameDone(dt, wallMs / 1000.0, drew)" in src("gameosmain.cpp")
 
 
