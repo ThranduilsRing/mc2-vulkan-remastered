@@ -786,6 +786,11 @@ def holds() -> bool:
     return any(_ours(rec) for _, rec in _records())
 
 
+def holds_xtx_timing() -> bool:
+    return any(_ours(rec) and rec.get("exclusive") and rec.get("label") == "profile-4k XTX timing"
+               for _, rec in _records())
+
+
 def _batch_member(rec: Optional[dict]) -> bool:
     """True when `rec` is a batch lease whose tag this process carries in MC2_HOST_LEASE_BATCH."""
     tag = os.environ.get(BATCH_ENV, "")
