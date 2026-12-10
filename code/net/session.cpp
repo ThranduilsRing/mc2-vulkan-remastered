@@ -145,6 +145,7 @@ std::string unsafeSimNamesError(const std::vector<std::string>& keys) {
     std::string names;
     std::size_t count = 0;
     for (const auto& key : keys) {
+        // No backslash fold: the keys are VFS keys, which fst_normalize_loose_key already turned into '/', so a backslash key cannot arrive.
         std::string folded = key;
         for (auto& c : folded) if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
         // Windows drops trailing dots and spaces, so "a.fit." still names a synced file.

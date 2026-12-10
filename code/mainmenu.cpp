@@ -44,6 +44,7 @@ MainMenu.cpp			: Implementation of the MainMenu component.
 #include "net/runtime.h"
 #include "diagnostic_trace.h"
 #include "utils/mc2log.h"
+#include <map>
 #include <set>
 #include <optional>
 extern CPrefs prefs;
@@ -65,10 +66,20 @@ bool& coopOpen = mc2::net::lobbyVisible();
 // Report real hit regions to the tailed mouse script; never activate controls here.
 void coopProofWidget(std::string_view name, float left, float top, float right, float bottom, float width, float height) {
     if (mc2::gate::str<"MC2_INPUT_SCRIPT">().empty()) return;
-    static std::set<std::string> reported;
-    const auto [position, inserted] = reported.emplace(name);
-    if (inserted && mc2_diag::tagRequested("COOP_UI"))
-        std::fprintf(stderr, "[COOP_UI] %.*s %.3f %.3f\n", static_cast<int>(name.size()), name.data(), (left + right) * 400 / width, (top + bottom) * 300 / height);
+    // Report a region only once it has held still for a few frames, and again if it later moves: the first frame of a
+    // window lays out differently from the settled one, and a small window (a 640x360 pair) puts that stale position
+    // outside the real button.
+    struct Seen { std::string position, printed; int stable = 0; };
+    static std::map<std::string, Seen> seen;
+    char position[48];
+    std::snprintf(position, sizeof(position), "%.3f %.3f", (left + right) * 400 / width, (top + bottom) * 300 / height);
+    auto& item = seen[std::string(name)];
+    item.stable = item.position == position ? item.stable + 1 : 0;
+    item.position = position;
+    if (item.stable >= 5 && item.printed != position && mc2_diag::tagRequested("COOP_UI")) {
+        item.printed = position;
+        std::fprintf(stderr, "[COOP_UI] %.*s %s\n", static_cast<int>(name.size()), name.data(), position);
+    }
 }
 // Every installed campaign, pack and save plays in this session (owner 11-28: no relaunch). Mounting other layers rebuilds what was
 // read from the old ones and kept: the VFS index, the string catalog, the model/anim/effect override registries, the appearance types,

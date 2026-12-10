@@ -13,6 +13,7 @@
 #include <set>
 #include <algorithm>
 #include <chrono>
+#include <tuple>
 #include <deque>
 #include <cstdio>
 #include <cstdlib>
@@ -390,12 +391,21 @@ void openLobby(bool host, std::string_view address, std::string_view mission) {
         restoreUserDirectory();
     }
 }
+// Reads the next lobby files in manifest order: at least 8, then more while the time budget lasts.
+void readLobbyBatch(std::chrono::milliseconds budget) {
+    const auto began = std::chrono::steady_clock::now();
+    const auto minimum = (std::min)(lobbyReadIndex + 8, lobbyEntries.size());
+    while (lobbyReadIndex < lobbyEntries.size() &&
+           (lobbyReadIndex < minimum || std::chrono::steady_clock::now() - began < budget))
+        readSimFile(lobbyEntries[lobbyReadIndex++], lobbyFiles, lobbyReadBytes);
+}
 void pumpLobby() {
     if (lobbyReading) {
         try {
-            // Keep cold content IO out of the button handler and yield between batches.
-            const auto end = (std::min)(lobbyReadIndex + 8, lobbyEntries.size());
-            while (lobbyReadIndex < end) readSimFile(lobbyEntries[lobbyReadIndex++], lobbyFiles, lobbyReadBytes);
+            // Keep cold content IO out of the button handler and yield between batches. A fixed 8 files a frame took
+            // thousands of frames (about 12 minutes at the 5 fps a rendered loopback pair gets); a per-frame time
+            // budget stays responsive and finishes in seconds. At least 8 files a frame so a slow disk still advances.
+            readLobbyBatch(std::chrono::milliseconds(6));
             if (lobbyReadIndex == lobbyEntries.size()) {
                 lobbyIdentity.content = simDataHash(lobbyFiles);
                 lobbyTransport = std::make_unique<Session>();
@@ -411,7 +421,15 @@ void pumpLobby() {
         }
     }
     if (!lobbyTransport || lobby.started) return;
-    if (!matchDataMounted && lobbyTransport->dataReady()) useMatchData(*lobbyTransport, lobbyIdentity);
+    if (!matchDataMounted && lobbyTransport->dataReady()) {
+        // mountMatchData re-hashes the cache and throws when a file changed: a lobby error, not an uncaught exception.
+        try { useMatchData(*lobbyTransport, lobbyIdentity); }
+        catch (const std::exception& error) {
+            lobby.error = error.what();
+            lobbyTransport.reset(); restoreUserDirectory();
+            return;
+        }
+    }
     for (const auto& packet : lobbyTransport->pump()) {
         if (lobby.started) lobbyPending.push_back(packet);
         else lobby.receive(packet);
@@ -507,7 +525,8 @@ void beginMission(std::string_view mission, std::uint32_t seed) {
                 fail("simulation data sync timeout (600 seconds)");
             std::this_thread::sleep_for(std::chrono::milliseconds(10));
         }
-        useMatchData(*session, identity);
+        try { useMatchData(*session, identity); }
+        catch (const std::exception& error) { fail(error.what()); }   // a changed match cache stops the match like open() above
         trace << "SIM_DATA verified=" << digestText(identity.content) << '\n' << std::flush;
 #endif
     }
@@ -686,6 +705,27 @@ void testContentLoadFailure() {
     }
     content::resetMission();
     status = 0;
+}
+void testLobbyReadBatching() {
+    // The time budget only changes how many files a frame reads, never which files or the digest over them.
+    std::vector<vfs::Entry> entries;
+    for (unsigned i = 0; i != 100; ++i) { vfs::Entry e; e.key = "data/objects/file" + std::to_string(i) + ".csv"; entries.push_back(e); }
+    auto readAll = [&](std::chrono::milliseconds budget) {
+        lobbyEntries = entries; lobbyFiles.clear(); lobbyReadIndex = lobbyReadBytes = 0;
+        unsigned frames = 0;
+        while (lobbyReadIndex < lobbyEntries.size()) { readLobbyBatch(budget); ++frames; }
+        const auto digest = simDataHash(lobbyFiles);
+        const auto count = lobbyFiles.size();
+        lobbyEntries.clear(); lobbyFiles.clear(); lobbyReadIndex = lobbyReadBytes = 0;
+        return std::make_tuple(digest, count, frames);
+    };
+    const auto fixed = readAll(std::chrono::milliseconds(0));        // the old 8-files-a-frame loop
+    const auto budgeted = readAll(std::chrono::milliseconds(6));
+    CHECK(std::get<2>(fixed) == 13);
+    CHECK(std::get<1>(fixed) == 100);
+    CHECK(std::get<0>(fixed) == std::get<0>(budgeted));
+    CHECK(std::get<1>(fixed) == std::get<1>(budgeted));
+    CHECK(std::get<2>(budgeted) <= std::get<2>(fixed));
 }
 void testLobbyPeerLoss() {
     vfs::setMatchData({{"data/objects/compbas.csv", {42}}}, simDataPath);

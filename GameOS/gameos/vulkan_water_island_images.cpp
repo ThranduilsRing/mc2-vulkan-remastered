@@ -17,11 +17,13 @@
 namespace vk_water_detail {
 
 bool ensure_shore_fft(WaterIsland* s) {
-    if (!s->fftCompute) {
-        if (!s->fftCompute.create(s->device, spv_dir()+"water_fft.comp.spv",
+    // Complete only when the LAST resource below exists; a partial failure leaves fftCompute set, so it must not read as done.
+    if (!s->fftSurface[mc2vk::kMaxFramesInFlight-1]) {
+        if (!s->fftCompute &&
+            !s->fftCompute.create(s->device, spv_dir()+"water_fft.comp.spv",
                 {{0,VK_DESCRIPTOR_TYPE_STORAGE_BUFFER},{1,VK_DESCRIPTOR_TYPE_STORAGE_BUFFER},
-                 {2,VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC},{3,VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER}}, "water.fft") ||
-            !s->fftSets.create(s->device,s->fftCompute,2*mc2vk::kMaxFramesInFlight,"water.fft")) return false;
+                 {2,VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC},{3,VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER}}, "water.fft")) return false;
+        if (!s->fftSets.create(s->device,s->fftCompute,2*mc2vk::kMaxFramesInFlight,"water.fft")) return false;
         for (uint32_t axis=0;axis<2;++axis) {
             const uint32_t p[4]{axis,0,0,0};
             if (!s->fftPass[axis].createFilled(s->allocator,s->device,p,sizeof(p),VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT,"water.fft.pass")) return false;
