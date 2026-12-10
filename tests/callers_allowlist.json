@@ -191,8 +191,6 @@
   "tools/overlay_upscale/overlay_tile_upscale.py": "Existing script at 97949f0f5 with no resolved executable caller; retained pending coordinator cull review. This exception does not certify live use.",
   "tools/overlay_upscale/overlay_tile_upscale_x16.py": "Manual offline art cook: py -3 tools/overlay_upscale/overlay_tile_upscale_x16.py --tex <data/textures> --out <dir>; regenerates 512/1024 overlay and cement tiles from the 256 art via realesrgan; never run by the engine or gates.",
   "tools/perf/__init__.py": "Package marker for tools.perf; run_visual_capture imports tools.perf.main_busy to avoid the system Linux perf bindings.",
-  "tools/perf/_census_analyze.py": "Manual census analyzer: prints MAIN_BUSY, exclusive-cost columns and PERF_COUNTERS means from proofs/census2; run by hand after _census_run.py.",
-  "tools/perf/_census_run.py": "Manual census driver: runs the installed exe over mc2_01/03/10/17/24 and the bench_walk modes, writes proofs/census2; run by hand for a perf census (see docs/perf/2026-11-02-census-v2.md).",
   "tools/perf/_census_v3.py": "Operator-run census driver (python tools/perf/_census_v3.py run|walk|battle|analyze); documented in docs/perf/2026-11-02-census-v3.md.",
   "tools/perf/tracy_table.py": "Manual Tracy capture attribution table requested by perf-attrib; CLI usage is documented in its module docstring and docs/plans/perf-attrib-state.md.",
   "tools/perf_baseline_report.py": "Existing script at 97949f0f5 with no resolved executable caller; retained pending coordinator cull review. This exception does not certify live use.",
