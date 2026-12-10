@@ -18,6 +18,7 @@
 using namespace mc2;
 namespace mc2::net {
 void testLobbyPeerLoss();
+void testLobbyReadBatching();
 void testContentLoadFailure();
 void testMissionLifecycle();
 void testUserDirectoryLifecycle();
@@ -27,6 +28,7 @@ TEST_CASE("NetLobby/front-end eligibility rejects campaign logistics") {
     CHECK_FALSE(net::lobbyFrontEndEligible(false));
 }
 TEST_CASE("NetRuntime/automatic user directory lifecycle") { net::testUserDirectoryLifecycle(); }
+TEST_CASE("NetLobby/budgeted lobby read batching hashes identically to the fixed 8-file loop") { net::testLobbyReadBatching(); }
 TEST_CASE("NetLobby/peer loss after offer restores Host-Join controls") { net::testLobbyPeerLoss(); }
 TEST_CASE("NetRuntime/content load errors abort before LOADED or a simulation tick") { net::testContentLoadFailure(); }
 TEST_CASE("NetRuntime/lobby MP teardown SP teardown second MP has no retained mission state") { net::testMissionLifecycle(); }
@@ -202,7 +204,7 @@ TEST_CASE("net session handshake accepts only identical protocol/executable/cont
 }
 
 TEST_CASE("net session rejects changed heat profile content without data sync") {
-    CHECK(net::protocolVersion == 8);
+    CHECK(net::protocolVersion == 9);
     net::Identity local, remote;
     local.mission = "mc2_01";
     const save::Bytes heatFit{1, 20, 60, 0};
@@ -1074,6 +1076,30 @@ TEST_CASE("net bare --host listens on every interface and --join still needs an 
     CHECK(net::endpointArgument(true, std::nullopt) == "0.0.0.0:23460");
     CHECK(net::endpointArgument(false, "10.1.2.3:4000") == "10.1.2.3:4000");
     CHECK_THROWS(net::endpointArgument(false, std::nullopt));
+}
+
+TEST_CASE("net session mount of a tampered client cache throws and stays unmounted") {
+    const auto root = scratchDirectory("session-tamper");
+    RemoveTree removeRoot{root};
+    struct Cleanup { ~Cleanup() { vfs::clearMatchData(); } } cleanup;
+    net::Session host, client;
+    net::Identity a{net::simCodeHash(), {}, "mc2_01", 12345};
+    a.syncData = true;
+    const net::SimFiles source{{"data/objects/compbas.csv", save::Bytes(2048, 42)}};
+    a.content = net::simDataHash(source);
+    auto b = a; b.content[0] ^= 1;
+    host.open(true, "127.0.0.1:23497", a, source);
+    client.open(false, "127.0.0.1:23497", b, {{"data/objects/compbas.csv", {9}}}, utf8(root / "cache"));
+    REQUIRE(until([&] { return host.dataReady() && client.dataReady(); }, [&] { host.pump(); client.pump(); }, 10000));
+    std::filesystem::path cached;
+    for (const auto& entry : std::filesystem::recursive_directory_iterator(root))
+        if (entry.is_regular_file() && entry.path().filename() == "compbas.csv") cached = entry.path();
+    REQUIRE_FALSE(cached.empty());
+    { std::ofstream out(cached, std::ios::binary | std::ios::app); out.put('x'); } // path-audit: test tamper of the private cache
+    CHECK_THROWS(client.mountMatchData());
+    CHECK_FALSE(vfs::matchDataActive());
+    CHECK_THROWS(client.mountMatchData());   // still refused, never half-mounted
+    CHECK_FALSE(vfs::matchDataActive());
 }
 
 TEST_CASE("net cached simulation files are re-verified when they are read back") {
