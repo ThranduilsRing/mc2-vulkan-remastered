@@ -626,8 +626,8 @@ L=/workspace/lanes/$BR; S=$L/src; I=$L/install; GOLD=/workspace/golden-install; 
 #@@FRESH_FN@@
 T0=$(date +%s); tick() { echo "[box_run] stage=$1 secs=$(( $(date +%s) - T0 )) total"; T0=$(date +%s); }
 #@@LANE_FLOOR@@
-[ -f /workspace/lanes/EVICTIONS.log ] && grep -F " removed $BR " /workspace/lanes/EVICTIONS.log | tail -1 | sed 's/^/[box_run] this lane dir was removed earlier: /'   # a lane that was evicted sees why
-{   # new OR existing lane dir: below the floor, evict (branches merged into nifty first, then oldest; never this lane, running, queued in pueue, wanted or recent)
+[ -f /workspace/lanes/EVICTIONS.log ] && grep -F " removed $BR " /workspace/lanes/EVICTIONS.log | tail -1 | sed 's/^/[box_run] earlier eviction for this lane: /'
+{   # Below the floor, reclaim idle build dirs, oldest first.
   LFLOOR=${MC2_BOX_LANE_FLOOR_GB:-30}; FREE_GB=$(df -BG --output=avail /workspace | tail -1 | tr -dc 0-9)
   if [ "${FREE_GB:-0}" -lt "$LFLOOR" ]; then
     bash /workspace/mc2-box/lane_cleanup.sh evict "$LFLOOR" "$BR"
@@ -1575,7 +1575,10 @@ def bundle_exclusions(repo):
                 [*SSH, f"git -C {MIRROR} for-each-ref --format='%(objectname)'"], capture_output=True, text=True).split()
         except OSError:
             break  # Transport retries exhausted. Try a known base below.
-        excl = ["^" + h for h in have if console_child.run_console(subprocess.run, ["git", "-C", str(repo), "cat-file", "-e", h + "^{commit}"], capture_output=True).returncode == 0]
+        known = console_child.run_console(
+            subprocess.run, ["git", "-C", str(repo), "cat-file", "--batch-check"],
+            input="".join(h + "^{commit}\n" for h in have), capture_output=True, text=True, check=True)
+        excl = ["^" + line.split()[0] for line in known.stdout.splitlines() if " commit " in line]
         if excl:
             return have, excl
         if attempt < 2:
@@ -1626,7 +1629,7 @@ def box_status():
 
 
 def box_cleanup(branch, dry_run):
-    """remove a lane on the box (dir, .box_lane script, mirror ref, worktree entry); refuses a lane a live process uses"""
+    """Remove a lane's install and outputs. Refuse if it is in use."""
     key = lane_key(branch, "0" * 40)
     r = run([*SSH, f"bash /workspace/mc2-box/lane_cleanup.sh one {key}" + (" --dry-run" if dry_run else "")], capture_output=True, text=True)
     print((r.stdout or "").rstrip() or (r.stderr or "").rstrip())
@@ -1658,7 +1661,7 @@ def main():
     ap.add_argument("--wait", metavar="RUN_ID", help="collect a --detach run (same as --resume RUN_ID); the pueue task-id form is gone, the box has no pueue")
     ap.add_argument("--status", action="store_true", help="print the box's STATUS.json (GPU lock holders, load, free disk); there is no per-task status, use --detach/--wait RUN_ID")
     ap.add_argument("--gpu-strict", action="store_true", help="wait for --gpu N only; otherwise fall back to another discovered GPU")
-    ap.add_argument("--cleanup", metavar="BRANCH", help="remove BRANCH's lane on the box (dir, runner script, mirror ref, worktree entry); refuses a lane a live process uses")
+    ap.add_argument("--cleanup", metavar="BRANCH", help="remove BRANCH's install and outputs on the box")
     ap.add_argument("--dry-run", action="store_true", help="print run paths without contacting the box; with --cleanup: print removals")
     ap.add_argument("--deploy-box", action="store_true", help="install tools/box/ on the box (backs up what it replaces); --revert [TS] undoes it")
     ap.add_argument("--revert", metavar="TS", nargs="?", const="", help="with --deploy-box: restore the backup TS (default newest)")
@@ -1748,14 +1751,10 @@ def main():
     t0 = time.time()
     # bundle: exclude every commit the mirror already has
     have, excl = bundle_exclusions(repo)
-    parent = run(["git", "-C", str(repo), "rev-parse", "--verify", "-q", "HEAD^"],
-                 capture_output=True, text=True).stdout.strip()
-    if parent and parent not in have and box_has(parent) and "^" + parent not in excl:
-        excl.append("^" + parent)
     ref = f"refs/box-run/{branch}"
     git("update-ref", ref, sha, repo=repo)
     bundle = Path(tempfile.gettempdir()) / f"box_{branch}.bundle"
-    present = sha in have or box_has(sha)   # also true when sha is an ancestor of the mirror refs: an excluded-everything bundle would be empty
+    present = sha in have
     if not present:
         try:
             p = run(["git", "-C", str(repo), "bundle", "create", "-q", str(bundle), ref, *excl], capture_output=True, text=True)
@@ -1766,15 +1765,16 @@ def main():
                     git("update-ref", "-d", ref, repo=repo)
                     return 1
             else:
-                run([*SCP, str(bundle), f"{HOST}:/workspace/lanes_{branch}.bundle"], check=True)
+                remote = (f"set -e; tmp=$(mktemp /workspace/lanes_XXXXXX.bundle); "
+                          f"cat > \"$tmp\"; GIT_LFS_SKIP_SMUDGE=1 git -C {MIRROR} fetch -q -f \"$tmp\" "
+                          f"+{ref}:refs/lanes/{branch}; rm \"$tmp\"")
+                with bundle.open("rb") as payload:
+                    run([*SSH_STDIN, remote], stdin=payload, long_lived=True, check=True)
         finally:
             bundle.unlink(missing_ok=True)
     git("update-ref", "-d", ref, repo=repo)
     if present:   # mirror already has this commit: just point the lane ref at it
         run([*SSH, f"git -C {MIRROR} update-ref refs/lanes/{branch} {sha}"], check=True)
-    else:   # delete + '+' force: a stale refs/lanes/<lane> (rewound or unrelated history) must never break the fetch
-        run([*SSH, f"mkdir -p /workspace/lanes && git -C {MIRROR} update-ref -d refs/lanes/{branch}; GIT_LFS_SKIP_SMUDGE=1 git -C {MIRROR} fetch -q -f /workspace/lanes_{branch}.bundle "
-                   f"+{ref}:refs/lanes/{branch} && rm /workspace/lanes_{branch}.bundle"], check=True)
     t["bundle+push"] = time.time() - t0
     sync_nifty(repo)
     # gpu choice

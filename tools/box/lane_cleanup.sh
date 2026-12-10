@@ -1,15 +1,13 @@
 #!/bin/bash
 # Box lane hygiene. Tracked copy: tools/box/lane_cleanup.sh (deployed to /workspace/mc2-box/lane_cleanup.sh by `box_run.py --deploy-box`).
-#   lane_cleanup.sh one <key> [--dry-run]     remove a lane: dir, .box_lane script, mirror ref, worktree entry
+#   lane_cleanup.sh one <key> [--dry-run]     remove a lane's install and outputs
 #   lane_cleanup.sh outs <minutes> [--dry-run] delete out/<sha8> dirs older than <minutes> in lanes with no live process
-#   lane_cleanup.sh daily [--dry-run]          outs older than 24 h + idle lane dirs whose branch is merged into nifty
+#   lane_cleanup.sh daily [--dry-run]          prune old outputs and unused pooled cache files
 #   lane_cleanup.sh mirror [--dry-run]         worktree prune, repack --geometric=2, delete merged refs/lanes/*
-#   lane_cleanup.sh evict <gb> [keep] [--dry-run]  below <gb> free: remove the oldest evictable lane dirs one by one, each logged by name to lanes/EVICTIONS.log.
+#   lane_cleanup.sh evict <gb> [keep] [--dry-run]  below <gb> free: remove build dirs from the oldest idle lanes, logging each lane to lanes/EVICTIONS.log.
 #                                                   NEVER evicted: a lane with a process, a held lock, a queued/running pueue task (command or path names the lane),
 #                                                   a locks/<key>.want file, or activity in the last IDLE_MIN minutes. If the pueue queue cannot be read, nothing is evicted.
 #   lane_cleanup.sh holders                         table of lane dirs: unique MB (hardlinks once), age, last activity, why each is not evictable
-#   lane_cleanup.sh idle <hours> [--dry-run]       remove every lane dir (slot dirs too) that is not busy and had no activity for <hours> (box_run re-provisions on demand; ccache keeps the rebuild cheap)
-#   lane_cleanup.sh trim <hours> [--dry-run]       idle lanes keep their dir, install and configured trees but lose the object files (*.o) of build64-*: the largest regenerable part of a warm lane
 #   lane_cleanup.sh pool [--dry-run]               share the content-addressed install/cache/content-model/model-*.mci files between lanes by hardlink (one copy in /workspace/cache-pool);
 #                                                   new installs are seeded from the pool (box_run); pool files no lane links any more are dropped after POOL_KEEP_DAYS (default 3)
 # <key> is box-lane-NN for slots (legacy: branch with / replaced by _). A lane is LIVE (never touched) when any of: a process command line
@@ -38,7 +36,7 @@ orphan_x() {   # orphan_x <pid>: 0 for an Xvfb/crashpad_handler whose parent is 
   case "$c" in Xvfb|crashpad_handler) ;; *) return 1;; esac
   pp=$(awk '{print $4}' "/proc/$1/stat" 2>/dev/null); [ "$pp" = 1 ]
 }
-live() {   # live <key>: 0 when a process uses the lane (an orphaned Xvfb/crashpad_handler in its dir does not count: `one` reaps those)
+live() {   # live <key>: 0 when a live job uses the lane
   local k=$1 L=$LANES/$1 p c pid parent command owner_pid owner_lane
   for p in "$LOCKS"/gpu*.owner; do
     [ -f "$p" ] || continue
@@ -107,19 +105,15 @@ activity_epoch() {   # last use (evict is LRU on this): newest mtime in the lane
 log_removal() { [ $DRY = 1 ] || printf '%s removed %s reason=%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$1" "${REASON:-cleanup}" >> "$EVLOG"; }
 
 one() {
-  local k=$1 L=$LANES/$1 why p c
+  local k=$1 L=$LANES/$1 why
   case "$k" in ''|*/*|.*|*..*) echo "[lane_cleanup] bad lane key '$k'"; return 2;; esac
   why=$(hard_busy "$k"); if [ -n "$why" ]; then echo "[lane_cleanup] $k: $why (the lane is in use or has queued work); refusing"; return 3; fi
-  [ -d "$L" ] || echo "[lane_cleanup] $k: no lane dir (ref and script only)"
-  if [ "${NO_PROC_SCAN:-0}" != 1 ]; then   # a finished run's orphaned Xvfb/crashpad_handler (parent gone) would hold the dir "RUNNING" forever: end it
-    for p in /proc/[0-9]*; do c=$(readlink "$p/cwd" 2>/dev/null) || continue
-      case "$c" in "$L"|"$L"/*) orphan_x "${p#/proc/}" && act kill "${p#/proc/}";; esac; done
-  fi
-  log_removal "$k"
-  act rm -rf "$L"
-  act rm -f "$LANES/.box_lane_$k.sh"
-  act git -C "$MIRROR" update-ref -d "refs/lanes/$k"
-  act git -C "$MIRROR" worktree prune
+  [ -d "$L" ] || return 0
+  if [ "$DRY" = 1 ]; then act rm -rf -- "$L/install" "$L/out"; return; fi
+  (
+    flock -n 9 || exit 3
+    act rm -rf -- "$L/install" "$L/out"
+  ) 9>>"$L/.lane.lock"
 }
 
 outs() {
@@ -135,16 +129,6 @@ daily() {
   prune_imported_bundles
   outs 1440
   pool
-  idle "${IDLE_HOURS:-24}"   # any lane (the fixed slots too) untouched for a day
-  local n k; n=$(nifty_ref)
-  [ -z "$n" ] && { echo "[lane_cleanup] no nifty ref in the mirror: merged-lane cleanup skipped"; return 0; }
-  for k in $(lane_dirs); do
-    [ "$k" = "$NIFTY_KEY" ] && continue
-    [[ "$k" =~ ^box-lane-[0-9]{2}$ ]] && continue   # retained slots: only disk-pressure eviction removes them
-    [ -n "$(hard_busy "$k")" ] && continue
-    [ -n "$(find "$LANES/$k" -maxdepth 1 -mmin -"$IDLE_MIN" 2>/dev/null)" ] && continue   # touched recently: not idle
-    merged "$k" "$n" && REASON="daily-merged" one "$k"
-  done
 }
 
 mirror() {
@@ -154,6 +138,7 @@ mirror() {
   if [ -n "$n" ]; then
     for r in $(git -C "$MIRROR" for-each-ref --format='%(refname)' refs/lanes/); do
       k=${r#refs/lanes/}; [ "$k" = "$NIFTY_KEY" ] && continue
+      [ -e "$LANES/$k/src/.git" ] && continue
       [ -n "$(hard_busy "$k")" ] && continue
       merged "$k" "$n" && act git -C "$MIRROR" update-ref -d "$r"
     done
@@ -183,49 +168,36 @@ holders() {   # table of the lane dirs holding space: unique size, age, last act
   done | sort -n | cut -f2-
 }
 
-evict() {   # evict <floor_gb> [keep_key]: free space up to the floor by removing the OLDEST idle lane dirs (never one that is running, queued in pueue, wanted, or active in the last IDLE_MIN), each logged by name
-  local floor=$1 keep=${2:-} free k n=0 est gone=" " d m nref
-  free=$(free_gb); [ "${free:-0}" -lt "$floor" ] || { echo "[lane_cleanup] evict: $free GB free (floor $floor GB), 0 lane dir(s) evicted"; return 0; }
-  scan_lanes; nref=$(nifty_ref)
-  while [ "${free:-0}" -lt "$floor" ]; do
-    k=$(for d in $(lane_dirs); do m=1; { [ -n "$nref" ] && merged "$d" "$nref"; } && m=0; printf '%s %s %s\n' "$m" "${ACT[$d]}" "$d"; done | sort -k1,1n -k2,2n | while read -r _ _ d; do   # branches already merged into nifty first, then oldest
-          [ "$d" = "$keep" ] && continue; case "$gone" in *" $d "*) continue;; esac; [ -n "${WHY[$d]}" ] && continue; echo "$d"; break; done)
-    if [ -z "$k" ]; then echo "[lane_cleanup] evict: $free GB free, floor $floor GB, and no evictable lane dir left (all are running, queued, wanted or recently active):"; holders; return 1; fi
-    est=$(( ${SZ[$k]:-0} / 1024 ))
-    echo "[lane_cleanup] evict: removing lane dir $k (free $free GB < floor $floor GB, unique ${SZ[$k]:-?} MB, last activity $(( ($(date +%s) - ${ACT[$k]}) / 60 )) min ago)"
-    if [ $DRY = 1 ]; then gone="$gone$k "; free=$(( free + est ))
-    else REASON="evict floor=${floor}GB free=${free}GB unique_mb=${SZ[$k]:-?} last_activity_min=$(( ($(date +%s) - ${ACT[$k]}) / 60 ))" one "$k" >/dev/null || return 1; free=$(free_gb); fi
-    n=$((n+1))
-  done
-  echo "[lane_cleanup] evict: $free GB free (floor $floor GB), $n lane dir(s) evicted"
-}
-
-idle() {   # idle <hours>: remove lane dirs (slot dirs included) that are not busy and had no activity for <hours>, each logged
-  local h=${1:-12} k now; now=$(date +%s)
-  scan_lanes
-  for k in $(lane_dirs); do
-    [ -n "${WHY[$k]}" ] && continue
-    [ $(( now - ${ACT[$k]} )) -ge $(( h * 3600 )) ] || continue
-    echo "[lane_cleanup] idle: removing lane dir $k (unique ${SZ[$k]:-?} MB, idle $(( (now - ${ACT[$k]}) / 3600 )) h >= $h h)"
-    REASON="idle ${h}h unique_mb=${SZ[$k]:-?}" one "$k" >/dev/null || true
-  done
-}
-
-trim() {   # trim <hours>: idle lanes lose the *.o files of their build trees (the biggest regenerable part); the next build re-compiles them out of ccache
-  local h=${1:-3} k now t n; now=$(date +%s)
-  scan_lanes
-  for k in $(lane_dirs); do
-    [ -n "${WHY[$k]}" ] && continue
-    [ $(( now - ${ACT[$k]} )) -ge $(( h * 3600 )) ] || continue
-    n=0; for t in "$LANES/$k"/src/build64-*; do [ -d "$t" ] || continue; n=$(( n + $(find "$t" -name '*.o' -type f -printf '%s\n' 2>/dev/null | awk '{s+=$1} END{printf "%d", s/1048576}') )); done
-    [ "$n" -gt 0 ] || continue
-    echo "[lane_cleanup] trim: $k drops $n MB of object files (idle $(( (now - ${ACT[$k]}) / 3600 )) h >= $h h)"
-    [ $DRY = 1 ] && continue
-    (   # the lane lock keeps a starting run out while the objects go (box_run holds it for a whole run)
-      flock -n 9 || exit 0
-      for t in "$LANES/$k"/src/build64-*; do [ -d "$t" ] && find "$t" -name '*.o' -type f -delete; done
-    ) 9>>"$LANES/$k/.lane.lock"   # append-open: taking the lock must not refresh the lane's activity time (idle eviction reads it)
-  done
+evict() {
+  local floor=$1 keep=${2:-} free k d n=0
+  local -a builds
+  free=$(free_gb)
+  if [ "${free:-0}" -lt "$floor" ]; then
+    scan_lanes
+    while read -r _ k; do
+      [ "$k" = "$keep" ] && continue
+      [ -n "${WHY[$k]}" ] && continue
+      builds=()
+      for d in "$LANES/$k"/src/build64-*; do [ ! -d "$d" ] || builds+=("$d"); done
+      [ "${#builds[@]}" -gt 0 ] || continue
+      if [ "$DRY" = 1 ]; then echo "[lane_cleanup] would remove build dirs in $k"; continue; fi
+      (
+        flock -n 9 || exit 3
+        free=$(free_gb)
+        [ "${free:-0}" -lt "$floor" ] || exit 3
+        echo "[lane_cleanup] evict: removing build dirs in $k (free $free GB < floor $floor GB)"
+        act rm -rf -- "${builds[@]}" &&
+          REASON="evict floor=${floor}GB free=${free}GB builds" log_removal "$k"
+      ) 9>>"$LANES/$k/.lane.lock" || continue
+      n=$((n+1))
+      free=$(free_gb)
+      [ "${free:-0}" -lt "$floor" ] || break
+    done < <(for k in $(lane_dirs); do printf '%s %s\n' "${ACT[$k]}" "$k"; done | sort -n)
+  fi
+  echo "[lane_cleanup] evict: $free GB free (floor $floor GB), $n lane build(s) evicted"
+  if [ "$DRY" = 0 ] && [ "${free:-0}" -lt "$floor" ]; then
+    echo "[lane_cleanup] evict: no evictable lane build left"; holders; return 1
+  fi
 }
 
 POOL=${POOL:-$W/cache-pool/content-model}
@@ -250,13 +222,11 @@ pool() {   # model-*.mci are content-addressed and published by atomic replace (
 
 case "${ARGS[0]:-}" in
   holders) scan_lanes; holders ;;
-  idle) idle "${ARGS[1]:-12}" ;;
-  trim) trim "${ARGS[1]:-3}" ;;
   pool) pool ;;
   evict) evict "${ARGS[1]:-30}" "${ARGS[2]:-}" ;;
   one) one "${ARGS[1]:-}" ;;
   outs) outs "${ARGS[1]:-1440}" ;;
   daily) daily ;;
   mirror) mirror ;;
-  *) echo "usage: lane_cleanup.sh one <key>|outs <minutes>|daily|mirror|holders|idle <hours>|trim <hours>|pool|evict <floor_gb> [keep_key] [--dry-run]"; exit 2 ;;
+  *) echo "usage: lane_cleanup.sh one <key>|outs <minutes>|daily|mirror|holders|pool|evict <floor_gb> [keep_key] [--dry-run]"; exit 2 ;;
 esac
