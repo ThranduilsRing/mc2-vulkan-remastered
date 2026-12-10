@@ -940,3 +940,46 @@ TEST_CASE("BC7 array from cooked chains: authored mips go through, members sit u
     mc2tex::TextureArrayCpu c; c.width = 4; c.height = 4; c.layers = 2;
     CHECK_FALSE(mc2tex::buildBc7ArrayFromChains(c, oversize));
 }
+
+namespace {
+// A BMP with a 54-byte header and `payload` bytes of pixel data.
+bool loadCraftedBmp(Image& img, uint32_t w, uint32_t h, uint16_t bpp, size_t payload) {
+    std::vector<uint8_t> f(54 + payload, 0);
+    f[0] = 'B'; f[1] = 'M';
+    const uint32_t off = 54, bi = 40;
+    std::memcpy(&f[10], &off, 4);
+    std::memcpy(&f[14], &bi, 4);
+    std::memcpy(&f[18], &w, 4);
+    std::memcpy(&f[22], &h, 4);
+    const uint16_t planes = 1;
+    std::memcpy(&f[26], &planes, 2);
+    std::memcpy(&f[28], &bpp, 2);
+    FILE* fp = std::tmpfile();
+    REQUIRE(fp);
+    std::fwrite(f.data(), 1, f.size(), fp);
+    std::rewind(fp);
+    return img.loadBMP(fp); // closes fp
+}
+}  // namespace
+
+TEST_CASE("Image::loadBMP rejects degenerate dimensions instead of running off the buffer") {
+    for (const uint16_t bpp : {8, 24, 32}) {
+        Image a; CHECK_FALSE(loadCraftedBmp(a, 0, 4, bpp, 4096));
+        Image b; CHECK_FALSE(loadCraftedBmp(b, 4, 0, bpp, 4096));
+        Image c; CHECK_FALSE(loadCraftedBmp(c, 0xFFFFFFFFu, 4, bpp, 4096)); // negative width
+        Image d; CHECK_FALSE(loadCraftedBmp(d, 4, 0xFFFFFFFCu, bpp, 4096)); // top-down height
+    }
+    Image ok;
+    CHECK(loadCraftedBmp(ok, 2, 2, 24, 2 * 2 * 3));
+}
+
+#include "utils/json_escape.h"
+
+TEST_CASE("json escape: quotes, backslash, control bytes and null") {
+    CHECK(mc2::json::escape(nullptr).empty());
+    CHECK(mc2::json::escape("plain Mad Cat").size() == 13);
+    CHECK(mc2::json::escape("a\"b\\c") == "a\\\"b\\\\c");
+    CHECK(mc2::json::escape("l1\nl2\r\t\b\f") == "l1\\nl2\\r\\t\\b\\f");
+    CHECK(mc2::json::escape("\x01\x1f") == "\\u0001\\u001f");
+    CHECK(mc2::json::escape("\xc3\xa9") == "\xc3\xa9");   // UTF-8 bytes pass through
+}
