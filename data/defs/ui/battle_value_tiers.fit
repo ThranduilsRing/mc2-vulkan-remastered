@@ -1,0 +1,288 @@
+FITini
+
+// Stock mission tier table (GAMEPLAY-09.2 first slice): a read-only, informational data model; nothing in the game reads it yet.
+// Loader and reference test: code/battle_value_tiers.cpp, tests/unit/test_battle_value_tiers.cpp. Local display data, never synced or sim-visible.
+// ReferenceLance = ReferenceMechs copies of mech [Mech<ReferenceMech>] at ReferenceSkill gunnery and piloting; the tier of a mission is the first
+// [Tier] row whose MinRatio the ratio  lance / (LegacyBv * EngagementShare * AiMultiplier[ai])  reaches (same maths as code/difficulty_estimate.h).
+// Per mission: Units and LegacyBv are the table the live estimator uses today (tools/difficulty_table.py: every non-player Part, a rating 25 stands in
+//   for objects with no file, vehicles are BattleRating * VehiclePerRating). MobileBv / StaticBv / WaveBv are the offline model (tools/battle_value.py
+//   --stock, role split by turret / dormant-or-wave-brain / other): vehicles are rated from their own armor and weapons, so the two totals differ
+//   (reconciliation is the next GAMEPLAY-09.2 slice; the owner picks which model is authoritative).
+// Regenerate Mech rows from tools/battle_value.py mechs.csv, Mission rows from missions.csv (side=total) and the legacy table in difficulty_estimate.h.
+
+[Table]
+l TableVersion = 1
+l ReferenceMechs = 4
+l ReferenceMech = 3
+f ReferenceSkill = 50
+f EngagementShare = 0.22
+f SkillFloor = 0.8
+f SkillSpan = 0.4
+f AiMultiplier0 = 1.0
+f AiMultiplier1 = 1.1
+f AiMultiplier2 = 1.1
+f AiMultiplier3 = 1.25
+f AiMultiplier4 = 1.4
+f AiMultiplier5 = 1.6
+l TierCount = 5
+l MechCount = 5
+l MissionCount = 24
+
+// Stock mech anchors: BV from the offline model (tools/battle_value.py mechs.csv, profile v2); the unit test recomputes each from its stock weapon rows.
+[Mech0]
+st Name = "Fire Ant Prime"
+f Bv = 692.850493
+
+[Mech1]
+st Name = "Hunchback Prime"
+f Bv = 978.853645
+
+[Mech2]
+st Name = "Urbanmech Prime"
+f Bv = 633.64862
+
+[Mech3]
+st Name = "Mad Cat Prime"
+f Bv = 3500.117495
+
+[Mech4]
+st Name = "Atlas Prime"
+f Bv = 3073.47508
+
+[Tier0]
+st Name = "Green"
+f MinRatio = 1.8
+
+[Tier1]
+st Name = "Regular"
+f MinRatio = 1.2
+
+[Tier2]
+st Name = "Veteran"
+f MinRatio = 0.8
+
+[Tier3]
+st Name = "Elite"
+f MinRatio = 0.5
+
+[Tier4]
+st Name = "Ace"
+f MinRatio = 0.0
+
+[Mission0]
+st Id = "mc2_01"
+l Units = 26
+l LegacyBv = 3520
+f MobileBv = 12047.847
+f StaticBv = 0.000
+f WaveBv = 496.000
+st Tier = "Green"
+
+[Mission1]
+st Id = "mc2_02"
+l Units = 42
+l LegacyBv = 5595
+f MobileBv = 16209.287
+f StaticBv = 8948.864
+f WaveBv = 1333.205
+st Tier = "Green"
+
+[Mission2]
+st Id = "mc2_03"
+l Units = 34
+l LegacyBv = 11724
+f MobileBv = 10193.501
+f StaticBv = 3931.828
+f WaveBv = 8569.719
+st Tier = "Green"
+
+[Mission3]
+st Id = "mc2_04"
+l Units = 68
+l LegacyBv = 16254
+f MobileBv = 30577.776
+f StaticBv = 8096.591
+f WaveBv = 0.000
+st Tier = "Green"
+
+[Mission4]
+st Id = "mc2_05"
+l Units = 41
+l LegacyBv = 10853
+f MobileBv = 28510.660
+f StaticBv = 5887.470
+f WaveBv = 0.000
+st Tier = "Green"
+
+[Mission5]
+st Id = "mc2_06"
+l Units = 44
+l LegacyBv = 19312
+f MobileBv = 2254.164
+f StaticBv = 2877.027
+f WaveBv = 37840.904
+st Tier = "Green"
+
+[Mission6]
+st Id = "mc2_07"
+l Units = 52
+l LegacyBv = 11655
+f MobileBv = 23248.595
+f StaticBv = 4456.300
+f WaveBv = 0.000
+st Tier = "Green"
+
+[Mission7]
+st Id = "mc2_08"
+l Units = 66
+l LegacyBv = 17094
+f MobileBv = 33844.467
+f StaticBv = 21199.288
+f WaveBv = 0.000
+st Tier = "Green"
+
+[Mission8]
+st Id = "mc2_09"
+l Units = 59
+l LegacyBv = 20537
+f MobileBv = 44000.340
+f StaticBv = 13707.900
+f WaveBv = 0.000
+st Tier = "Green"
+
+[Mission9]
+st Id = "mc2_10"
+l Units = 28
+l LegacyBv = 15990
+f MobileBv = 21184.029
+f StaticBv = 6818.182
+f WaveBv = 0.000
+st Tier = "Green"
+
+[Mission10]
+st Id = "mc2_11"
+l Units = 35
+l LegacyBv = 35390
+f MobileBv = 41566.854
+f StaticBv = 29866.976
+f WaveBv = 978.854
+st Tier = "Regular"
+
+[Mission11]
+st Id = "mc2_12"
+l Units = 81
+l LegacyBv = 23896
+f MobileBv = 43597.774
+f StaticBv = 18334.836
+f WaveBv = 0.000
+st Tier = "Green"
+
+[Mission12]
+st Id = "mc2_13"
+l Units = 44
+l LegacyBv = 22468
+f MobileBv = 30527.933
+f StaticBv = 12670.312
+f WaveBv = 0.000
+st Tier = "Green"
+
+[Mission13]
+st Id = "mc2_14"
+l Units = 35
+l LegacyBv = 8132
+f MobileBv = 17949.342
+f StaticBv = 24539.839
+f WaveBv = 0.000
+st Tier = "Green"
+
+[Mission14]
+st Id = "mc2_15"
+l Units = 58
+l LegacyBv = 28262
+f MobileBv = 59013.862
+f StaticBv = 13770.603
+f WaveBv = 0.000
+st Tier = "Green"
+
+[Mission15]
+st Id = "mc2_16"
+l Units = 46
+l LegacyBv = 25270
+f MobileBv = 40642.636
+f StaticBv = 10576.849
+f WaveBv = 0.000
+st Tier = "Green"
+
+[Mission16]
+st Id = "mc2_17"
+l Units = 37
+l LegacyBv = 59952
+f MobileBv = 59948.834
+f StaticBv = 5750.849
+f WaveBv = 0.000
+st Tier = "Veteran"
+
+[Mission17]
+st Id = "mc2_18"
+l Units = 67
+l LegacyBv = 50644
+f MobileBv = 69042.609
+f StaticBv = 12720.608
+f WaveBv = 0.000
+st Tier = "Regular"
+
+[Mission18]
+st Id = "mc2_19"
+l Units = 82
+l LegacyBv = 67469
+f MobileBv = 84925.854
+f StaticBv = 23173.072
+f WaveBv = 4290.369
+st Tier = "Veteran"
+
+[Mission19]
+st Id = "mc2_20"
+l Units = 74
+l LegacyBv = 50703
+f MobileBv = 65481.658
+f StaticBv = 9152.746
+f WaveBv = 8955.461
+st Tier = "Regular"
+
+[Mission20]
+st Id = "mc2_21"
+l Units = 35
+l LegacyBv = 28495
+f MobileBv = 37153.973
+f StaticBv = 10427.419
+f WaveBv = 0.000
+st Tier = "Green"
+
+[Mission21]
+st Id = "mc2_22"
+l Units = 64
+l LegacyBv = 71169
+f MobileBv = 79816.413
+f StaticBv = 42111.410
+f WaveBv = 9548.966
+st Tier = "Veteran"
+
+[Mission22]
+st Id = "mc2_23"
+l Units = 76
+l LegacyBv = 58534
+f MobileBv = 73675.667
+f StaticBv = 6995.239
+f WaveBv = 9907.016
+st Tier = "Veteran"
+
+[Mission23]
+st Id = "mc2_24"
+l Units = 64
+l LegacyBv = 59425
+f MobileBv = 66680.573
+f StaticBv = 15648.293
+f WaveBv = 0.000
+st Tier = "Veteran"
+
+FITend
