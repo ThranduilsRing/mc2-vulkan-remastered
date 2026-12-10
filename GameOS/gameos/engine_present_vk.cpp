@@ -163,7 +163,7 @@ mc2vk::OwnedShaderModule loadSpv(VkDevice device, const std::string& path) {
     std::vector<uint32_t> code(static_cast<size_t>(len) / 4);
     size_t got = std::fread(code.data(), 1, static_cast<size_t>(len), f);
     std::fclose(f);
-    if (got != static_cast<size_t>(len)) return {};
+    if (got != static_cast<size_t>(len)) { g_lastBadSpv = path; return {}; }
     VkShaderModuleCreateInfo ci{VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO};
     ci.codeSize = static_cast<size_t>(len);
     ci.pCode = code.data();
