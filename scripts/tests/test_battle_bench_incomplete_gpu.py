@@ -1,5 +1,6 @@
 """--acceptance bench: a few frames with incomplete GPU timestamps (load-in, a stall) no longer abort the whole run."""
 import json
+import subprocess
 import sys
 from pathlib import Path
 
@@ -9,6 +10,45 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts"))
 
 import run_battle_bench as bench  # noqa: E402
+import profile_4k  # noqa: E402
+
+
+def test_timing_clocks_restore_on_capture_error(monkeypatch, tmp_path):
+    modes = []
+
+    def set_clocks(args, **kwargs):
+        mode = args[-1].capitalize()
+        modes.append(mode)
+        return subprocess.CompletedProcess(args, 0,
+            f"Using GPU [0]: AMD Radeon RX 7900 XTX\nCurrent clock mode: Normal\nClock mode set to: {mode}\n", "")
+
+    monkeypatch.setattr(profile_4k.subprocess, "run", set_clocks)
+    with pytest.raises(RuntimeError, match="capture failed"):
+        with profile_4k.timing_clocks(True, tmp_path):
+            raise RuntimeError("capture failed")
+    assert modes == ["Stable", "Normal"]
+
+
+@pytest.mark.parametrize("spacing", [1, 2])
+def test_sweep_trims_to_views_and_rejects_still_frames(monkeypatch, tmp_path, spacing):
+    start, count = 10, profile_4k.SWEEP_FRAMES
+    end = start + (count - 1) * spacing
+    rows = [{"type": kind, "frame": frame, "ms": 1, "recorded": 1, "valid": 1}
+            for frame in range(end + 2) for kind in ("cpu", "gpu")]
+    rows.append({"type": "view", "frame": 0})
+    for i in range(count):
+        pose = profile_4k.sweep_pose({"pos": [0, 0, 0]}, i / count)
+        rows.append({"type": "view", "frame": start + i * spacing, "pos": pose["pos"],
+                     "yaw": pose["rot"], "alt": pose["alt"], "pitch": pose["proj"]})
+    monkeypatch.setattr(bench, "read_frames", lambda _: rows)
+
+    if spacing == 2:
+        with pytest.raises(ValueError, match="moving frames"):
+            profile_4k.load_scene(tmp_path, sweep=True)
+    else:
+        cpu, gpu, views = profile_4k.load_scene(tmp_path, sweep=True)
+        assert set(cpu) == set(gpu) == set(range(start, end + 1))
+        assert len(views) == count
 
 
 def _summarize(tmp_path, frames, bad):

@@ -530,12 +530,14 @@ def spawn(argv: Sequence[str], *, show_window: bool = False,
         if child_env.get("MC2_VK_DEVICE"):   # two identical XTXs: preserve the acquired slot's UUID
             child_env["MC2_VK_DEVICE"] = host_lease.pin_device(child_env["MC2_VK_DEVICE"])
         engine = any(exe_guard.engine_kind(a) is not None for a in argv)
+        timing = engine and sys.platform == "win32" and host_lease.holds_xtx_timing()
+        priority = 0x8000 if timing else 0x4000
         if engine:
             ensure_save_dir(child_env)
         if engine and sys.platform == "win32":
             # Games must not inherit the lane harness's Idle priority. Replace
             # any caller priority bits while preserving window/console flags.
-            kw["creationflags"] = (kw.get("creationflags", 0) & ~0xC1E0) | 0x4000
+            kw["creationflags"] = (kw.get("creationflags", 0) & ~0xC1E0) | priority
         if engine and not engine_default_workers and not child_env.get("MC2_FRAME_JOBS_WORKERS"):
             width = host_lease.frame_jobs_workers()   # the lane host's game cores, not the whole machine
             if width:
@@ -550,12 +552,12 @@ def spawn(argv: Sequence[str], *, show_window: bool = False,
                 kernel.GetPriorityClass.argtypes = [wintypes.HANDLE]
                 kernel.GetPriorityClass.restype = wintypes.DWORD
                 actual = kernel.GetPriorityClass(int(proc._handle))
-                print(f"[host-priority] pid={proc.pid} class={actual:#x} expected=0x4000 (BelowNormal)",
+                print(f"[host-priority] pid={proc.pid} class={actual:#x} expected={priority:#x}",
                       file=sys.stderr, flush=True)
-                if actual != 0x4000:
+                if actual != priority:
                     proc.kill()
                     proc.wait()
-                    raise RuntimeError(f"engine priority mismatch: expected BelowNormal, got {actual:#x}")
+                    raise RuntimeError(f"engine priority mismatch: expected {priority:#x}, got {actual:#x}")
             host_lease.apply_affinity(proc)
     return proc
 
