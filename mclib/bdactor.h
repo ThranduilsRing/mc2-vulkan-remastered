@@ -421,6 +421,20 @@ class BldgAppearance : public ObjectAppearance
 			bool valid = false;
 		};
 		DrawRecord drawRecord_;
+		// Debug audit (MC2_SIM_OVERLAP_AUDIT >= 2): everything the draw reads at the previous extract, and the terrain mark count
+		// then, so the next extract can flag a draw-input change that nothing marked dirty (the resident skip would hide it).
+		struct DrawAuditSnapshot {
+			DrawRecord rec;
+			long status = 0;
+			bool drawFlash = false, destructFX = false, activity = false, activity1 = false, frameLights = false, forceLightsOut = false;
+			DWORD flashColor = 0;
+			long currentLOD = 0;
+			const void* shape = nullptr;
+			unsigned markSeq = 0;
+			bool valid = false;
+		};
+		DrawAuditSnapshot drawAudit_;
+		void auditDrawInputs();
 		void captureDrawRecord() override;
 		// Re-run the light bake on the next update() while keeping the static registration and its baked shadow.
 		void requestLightRebake();
