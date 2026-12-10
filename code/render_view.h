@@ -153,6 +153,7 @@ struct RenderList {
 };
 
 void logFxPacket(const FxPacket& packet);
+void drawGosEffect(const FxPacket& packet, const gosFX::Effect* effect);
 
 // G7b K4: copied at the render extract; pointers are identity keys only.
 struct HudMover {
