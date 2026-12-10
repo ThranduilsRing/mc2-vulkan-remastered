@@ -44,16 +44,39 @@ uint32_t captureForcedBuildingHighlight()
 }
 }  // namespace
 
+bool BldgAppearance::drawRecordCurrent() const
+{
+	return drawRecord_.valid && drawRecord_.frame == mc2::render_view::clock().frame;
+}
+
+// WHAT: the highlight a building's shape carries this frame. WHY: the draw used to set it from drawFlash, flashColor and
+// highlightColor, which the tick writes; the render extract commits it once the tick is quiescent.
+void BldgAppearance::commitDrawHighLight()
+{
+	if (!bldgShape) return;
+	uint32_t highLight = 0x007f7f7f;
+	if ((teamId > -1) && (teamId < 8)) {
+		static std::array<unsigned long, 3> highLightTable = {0x00007f00, 0x0000007f, 0x007f0000};
+		highLight = static_cast<uint32_t>(highLightTable[homeTeamRelationship]);
+	}
+	uint32_t argb = (selected & DRAW_COLORED) ? highLight : static_cast<uint32_t>(highlightColor);
+	if (drawFlash) argb = flashColor;
+	if (const uint32_t forced = captureForcedBuildingHighlight()) argb = forced;
+	bldgShape->SetARGBHighLight(argb);
+	drawRecord_.argbHighLight = argb;
+}
+
 long BldgAppearance::render (long depthFixup)
 {
 	// The draw reads the record copied at the render extract. Only a draw that never went through an extract (no record yet)
 	// falls back to the live members, and that is the one read the overlap audit still flags.
 	DrawRecord liveRecord;
-	if (!drawRecord_.valid) {
+	const bool haveRecord = drawRecordCurrent();
+	if (!haveRecord) {
 		mc2::overlap::assertSimQuiescent("draw:BldgAppearance::render");   // [SIM-OFFPATH-2 audit] live read inside draw_screen
 		liveRecord = {position, rotation, selected, teamId, homeTeamRelationship, unitAnim().bdAnimationState, unitAnim().currentFrame, inView, currentLOD, true};
 	}
-	const DrawRecord& rec = drawRecord_.valid ? drawRecord_ : liveRecord;
+	const DrawRecord& rec = haveRecord ? drawRecord_ : liveRecord;
 	// These shadow the tick-written members for the rest of the body: every read below is of the extract-time copy.
 	const glm::vec3 position = rec.position;
 	const float rotation = rec.rotation;
@@ -87,8 +110,9 @@ long BldgAppearance::render (long depthFixup)
 			bldgShape->ResubmitCachedGpuLightData();
 			staticReg.lightDataIndex = bldgShape->getCachedGpuLightIndex();
 		}
-		// Static presentation has settled; render owns registry frame liveness.
-		bldgShape->Touch();
+		// Static presentation has settled; render owns registry frame liveness. The turn stamp is the commit's
+		// (captureDrawRecord); only a draw with no record stamps it, from the extract clock.
+		if (!haveRecord) bldgShape->Touch(static_cast<DWORD>(mc2::render_view::clock().turn));
 		bldgShape->setCachedFrame(g_mc2FrameCounter.load(std::memory_order_relaxed));
 	}
 	// World markers keep world depth and colour, but never enter a caster feed.
@@ -110,29 +134,15 @@ long BldgAppearance::render (long depthFixup)
 	if (inView)
 	{
 		uint32_t color = SD_BLUE;
-		uint32_t highLight = 0x007f7f7f;
 		if ((teamId > -1) && (teamId < 8)) {
-			static std::array<unsigned long, 3> highLightTable = {0x00007f00, 0x0000007f, 0x007f0000};
 			static std::array<uint32_t, 3> colorTable = {SB_GREEN | 0xff000000, SB_BLUE | 0xff000000, SB_RED| 0xff000000};
 			color = colorTable[homeTeamRelationship];
-			highLight = highLightTable[homeTeamRelationship];
 		}
 
-		if (selected & DRAW_COLORED)
-		{
-			bldgShape->SetARGBHighLight(highLight);
-		}
-		else
-		{
-			bldgShape->SetARGBHighLight(highlightColor);
-		}
+		// The highlight (selection colour, damage flash, capture override) is set by the extract commit (commitDrawHighLight)
+		// from the tick's values; only a draw with no record sets it here.
+		if (!haveRecord) commitDrawHighLight();
 		
-		if (drawFlash)
-		{
-			bldgShape->SetARGBHighLight(flashColor);
-		}
-		if (const uint32_t forced = captureForcedBuildingHighlight())
-			bldgShape->SetARGBHighLight(forced);
 
 		// Call Multi-shape render stuff here.
 		// Static-prop batcher path. No cull bypass; submitMultiShape
@@ -554,10 +564,45 @@ std::optional<int32_t> TreeAppearance::residentRenderRecipe() const
 const void* g_pilotHiddenTrees[32];   // TreeAppearance* the pilot view hides this frame (set by code/pilot_drive.cpp before the draw)
 int g_pilotHiddenTreeCount = 0;
 
+bool TreeAppearance::drawRecordCurrent() const
+{
+	return drawRecord_.valid && drawRecord_.frame == mc2::render_view::clock().frame;
+}
+
+void TreeAppearance::captureDrawRecord()
+{
+	drawRecord_.position = position;
+	drawRecord_.selected = selected;
+	drawRecord_.teamId = teamId;
+	drawRecord_.homeTeamRelationship = homeTeamRelationship;
+	drawRecord_.inView = inView;
+	drawRecord_.activeLOD = activeLOD;
+	drawRecord_.objectNameId = objectNameId;
+	drawRecord_.valid = true;
+	drawRecord_.frame = g_mc2FrameCounter.load(std::memory_order_relaxed);   // the extract clock's frame
+	// The render-liveness turn stamp the draw used to write from the live `turn`.
+	if (inView && treeShape && IsStaticNow()) treeShape->Touch(static_cast<DWORD>(turn));
+}
+
 long TreeAppearance::render (long depthFixup)
 {
-	// The tick writes no TreeAppearance member (write oracle: 0 changed bytes over mc2_01, mc2_10 and mc2_24 with the
-	// tick overlapping the draw), so the draw reads settled state and may overlap the tick.
+	// The draw reads the record copied at the render extract. Only a draw with no record for this frame falls back to the live
+	// members, and that is the read the overlap audit flags; so are the selection overlays below, which read live bounds.
+	DrawRecord liveRecord;
+	const bool haveRecord = drawRecordCurrent();
+	if (!haveRecord) {
+		mc2::overlap::assertSimQuiescent("draw:TreeAppearance::render");   // [SIM-OFFPATH-2 audit] live read inside draw_screen
+		liveRecord = {position, selected, teamId, homeTeamRelationship, inView, activeLOD, objectNameId, true, 0};
+	}
+	const DrawRecord& rec = haveRecord ? drawRecord_ : liveRecord;
+	// These shadow the tick-written members for the rest of the body: every read below is of the extract-time copy.
+	const glm::vec3 position = rec.position;
+	const long selected = rec.selected;
+	const long teamId = rec.teamId;
+	const long homeTeamRelationship = rec.homeTeamRelationship;
+	const bool inView = rec.inView;
+	const long activeLOD = rec.activeLOD;
+	const long objectNameId = rec.objectNameId;
 	if (!eye) return 0;
 	if (inView && IsStaticNow() && treeShape) {
 		if (static_light_row::needsResubmit(staticReg[activeLOD].lightDataIndex, mc2LightSlotBakedHighWater(),
@@ -565,7 +610,7 @@ long TreeAppearance::render (long depthFixup)
 			treeShape->ResubmitCachedGpuLightData();
 			staticReg[activeLOD].lightDataIndex = treeShape->getCachedGpuLightIndex();
 		}
-		treeShape->Touch();
+		if (!haveRecord) treeShape->Touch(static_cast<DWORD>(mc2::render_view::clock().turn));   // with a record the commit stamped it
 		treeShape->setCachedFrame(g_mc2FrameCounter.load(std::memory_order_relaxed));
 	}
 	if (gos_IsModernShadowPathActive() && shadowIsMoving()) GpuStaticPropBatcher::instance().captureMoverShadowShape(static_cast<const Appearance*>(this),treeShape);
@@ -766,6 +811,9 @@ long TreeAppearance::render (long depthFixup)
 			MC2_LEGACY_SITE("tree_cpu_fallback");
 			treeShape->Render(eye->getViewUniforms());
 		}
+
+		if (haveRecord && (selected & (DRAW_BARS | DRAW_BRACKETS)))
+			mc2::overlap::assertSimQuiescent("draw:TreeAppearance::render selection overlay");   // bars/brackets read live bounds, not the record
 
 		if (selected & DRAW_BARS)
 		{

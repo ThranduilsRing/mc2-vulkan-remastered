@@ -196,6 +196,22 @@ class GenericAppearance : public ObjectAppearance
 		virtual long update (bool animate = true);
 		void setSimInput(const SimInput&) override { update(); }
 		virtual long render (long depthFixup = 0);
+		// WHAT: every tick-written member GenericAppearance::render reads, copied at the render extract (main, no tick in flight).
+		// WHY: the draw reads only this record; the selection overlays (bars, brackets) still read live bounds and are flagged by the audit.
+		struct DrawRecord {
+			bool inView = false;
+			bool visible = false;
+			long selected = 0;
+			long teamId = -1;
+			long homeTeamRelationship = 0;
+			long objectNameId = -1;
+			Stuff::Vector4D screenPos;
+			bool valid = false;
+			uint32_t frame = 0;
+		};
+		DrawRecord drawRecord_;
+		bool drawRecordCurrent() const;
+		void captureDrawRecord() override;
 
 		virtual long renderShadows (void);
 
