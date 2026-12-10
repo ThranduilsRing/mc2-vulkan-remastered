@@ -826,7 +826,7 @@ void BattleMech::renderView (const mc2::render_view::RenderView& view)
 	appearance->contactView = mc2::radar::worldContact(view.contact, getObjectClass(), hasNullSignature());
 	appearance->setSensorLevel(view.contact.sensorLevel());
 	appearance->publishBodyHidden(!view.contact.model);
-	appearance->settleOffscreenPose(position);
+	appearance->settleOffscreenPose(view.position);
 	// Native opaque bodies cannot implement the old alpha fade. Admit model
 	// and HUD atomically on visual acquisition, including the first frame.
 	appearance->setAlphaValue(view.contact.model ? 0xff : 0);
