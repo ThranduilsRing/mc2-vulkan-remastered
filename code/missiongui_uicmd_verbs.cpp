@@ -21,6 +21,7 @@
 #include "Gates/gate.h"
 #include "mc2fmt.h"
 #include "net/runtime.h"
+#include "terrain_dirty_queue.h"
 
 void damageObject (GameObjectPtr victim, float damage);   // missiongui_debugkeys.cpp: the debug-key damage shot
 extern std::atomic<uint32_t> g_mc2FrameCounter;
@@ -84,10 +85,13 @@ void kill(Building* b, UiCmdCtx& c, const char* verb) {
 	const bool power = b->isPowerSource();
 	const glm::vec3 p = b->getPosition();
 	const float level = static_cast<BuildingTypePtr>(b->getObjectType())->getDamageLevel();
+	const unsigned markAllBefore = mc2::terrainDirtyQueue().markAllCount();
+	const long handle = b->getAppearance()->terrainPresentationHandle;
 	damageObject(b, level * 2.0f + 1.0f);   // the sim's own death path: explosion, LOS/subareas, appearance status, dirty marks
-	char buf[200];
-	mc2::fmt::to_buf(buf, "{} id={:d} power={:d} pos=({:.1f},{:.1f}) destroyed={:d}", mc2::fmt::safe(verb), mc2::fmt::as_i32(pid),
-		mc2::fmt::as_i32(power ? 1 : 0), p.x, p.y, mc2::fmt::as_i32(b->isDestroyed() ? 1 : 0));
+	char buf[260];
+	mc2::fmt::to_buf(buf, "{} id={:d} power={:d} pos=({:.1f},{:.1f}) destroyed={:d} terrainHandle={:d} markAll={:d}->{:d}", mc2::fmt::safe(verb), mc2::fmt::as_i32(pid),
+		mc2::fmt::as_i32(power ? 1 : 0), p.x, p.y, mc2::fmt::as_i32(b->isDestroyed() ? 1 : 0), mc2::fmt::as_i32(handle),
+		mc2::fmt::as_u32(markAllBefore), mc2::fmt::as_u32(mc2::terrainDirtyQueue().markAllCount()));
 	c.result = b->isDestroyed() ? "ok" : "blocked";
 	c.note = buf;
 	if (mc2_diag::tagRequested("CMD_VERB"))

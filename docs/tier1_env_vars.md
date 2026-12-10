@@ -679,6 +679,16 @@ lights should remain visible at every angle instead of blinking out.
   `ClearAnimation()` and leave the object on the static path, which looks like success.
   The ack reports `animStartInvalidated` before→after, so a scenario can assert the
   object really left the static batch.
+- Scenario verbs (gated by `MC2_TEST_SPAWN=1`, refused in a network session and during
+  command recording; log tag `CMD_VERB`; code/missiongui_uicmd_verbs.cpp):
+  `destroy-building <partId|name-substring|nearest>` (real `handleWeaponHit` death path;
+  `nearest` = nearest live building to the camera), `kill-generator <partId|nearest>` (same,
+  power sources only; the ack reports the terrain `markAll` count before->after),
+  `select-object <partId|off>` (a mover: the click path, roster cleared then `setSelected`;
+  any other object: selected+targeted flags re-asserted every frame because the extract
+  clears them), `walk-unit-offscreen <unit partId|name> <x,y>` (select, WALK order via the
+  normal `order move` dispatcher, then an automatic return order when it arrives or after
+  6000 frames). Stage with `at +N <verb>`; read the `.ack` for the render frame each ran on.
 - `set_light <phase|0..1>` / `set_light alt <deg> [yaw]` (verb, ungated) — one named
   front door for the sun (`dawn`/`morning`/`day`/`noon`/`afternoon`/`dusk`/`sunset`/
   `night`/`midnight`), delegating to the same `Camera::setDaylightFraction` /
