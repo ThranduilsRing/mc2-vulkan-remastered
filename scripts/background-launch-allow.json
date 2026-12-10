@@ -1,6 +1,7 @@
 {
   "_about": "Hand-maintained. check-background-launch.py RULE 14/15 fail on a launcher, injector or blanket kill that is not listed here, and on a listed entry that no longer does it. --write never edits this file.",
   "nofocus_callers": {
+    "tools/local_syncval.py": "Box-exit syncval rows: launches mc2.exe only through nofocus.spawn (host lease, offscreen, no focus) on the 2070 with the sync-validation layer.",
     "scripts/gulag_save_repro.py": "Gulag save repro: launches the engine only through nofocus.spawn, off-screen, with the screen_shot env; own-PID kill on timeout.",
     "scripts/run_frame_sequence.py": "Box/PC frame-sequence capture: launches the engine only through the run_visual_capture env pin and nofocus.spawn, off-screen, in the harness child registry.",
     "scripts/tests/test_vk_device_fault.py": "Runs only a compiled synthetic device-fault fixture through nofocus.run; no engine or GPU is launched.",
@@ -40,6 +41,8 @@
     "tools/tracy_capture_compare.py": "engine launcher through nofocus.spawn/run (vetted by exe_guard); launch-site audit 2026-10-10"
   },
   "direct_spawn": {
+    "tools/local_canary.py": "Runs git, ninja, deploy and python children through console_child only; never launches the game itself (that goes through tools/local_syncval.py).",
+    "tools/unit_san.py": "Runs git and wsl children through console_child only; no game is launched.",
     "scripts/tests/test_box_run_robust.py": "Runs a bash snippet of box_run's lease gate to completion with console_child kwargs and captured stdio; no engine, game or editor is launched.",
     "scripts/tests/test_box_lease_per_gpu.py": "Runs generated bash lease scripts and a python helper under tmp_path with console_child kwargs and captured stdio; no engine, game or editor is launched.",
     "tools/precook_pack.py": "Runs the headless mc2_mod_load cooker to completion with console_child kwargs; it opens no window, never the game or the editor.",
@@ -55,7 +58,6 @@
     "scripts/tests/test_release_payload.py": "Runs Git Bash on a copy of build_release.sh promote function against temp directories with console_child; never launches the engine.",
     "scripts/lane_finish_check.py": "Offline lane hand-off runs only Ninja targets, the deploy importer builder, pytest, contracts and git; console_child suppresses child windows. No engine launch.",
     "tools/difficulty_table.py": "Runs only the offline battle-value evaluator executable to completion with console_child and captured stdio; never the game.",
-    "scripts/tests/test_sim_fingerprint_sidecars.py": "Runs only CMake script-mode fingerprint fixtures with console_child and captured output; never the game.",
     "tools/import_mechs.py": "Runs only dotnet build/extraction, ktx, umodel and Python asset builders with console_child and redirected output; never launches the game.",
     "scripts/tests/test_hdr_ui_blend.py": "Offline HDR UI proof: runs only glslangValidator and spirv-val through shader_common.find_tool with hidden console children; never the game.",
     "tools/bt2018_mechs/stack_weapons_atlas.py": "Runs only the ktx texture tool to completion with captured stdio; never the game.",

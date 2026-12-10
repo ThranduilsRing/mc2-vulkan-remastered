@@ -1,0 +1,8 @@
+# UBSan suppressions for tools/unit_san.py (asan-ubsan). One narrow entry per known legacy finding; real new findings stay red.
+# MLRShape::Make calls the per-class Make functions through a pointer typed for the base class (clang-20 -fsanitize=function, legacy 1990s design;
+# harmless on x86-64, a real C++ UB). Reported to the orchestrator, fix = a typed factory table.
+function:mclib/mlr/mlrshape.cpp
+# Vendored third-party code, not patched here: enet header-offset arithmetic and 1<<31 shifts, zstd pointer arithmetic.
+null:3rdparty/enet/protocol.c
+shift-base:3rdparty/enet/protocol.c
+pointer-overflow:3rdparty/basisu/zstd/zstddeclib.c

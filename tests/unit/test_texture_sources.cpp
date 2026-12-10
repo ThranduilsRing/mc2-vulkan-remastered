@@ -4,7 +4,7 @@
 #include "../../mclib/texture_sources_internal.h"
 #include "../../mclib/texture_ref.h"
 #include "../../mclib/sim_overlap.h"
-#include <barrier>
+#include "tsan_barrier.h"
 #include <future>
 #include "../../GameOS/gameos/load_scope.h"
 
@@ -90,7 +90,7 @@ TEST_CASE("source admission overlaps named lookup byte interning and snapshots")
     const auto base=s.add("concurrent/base");
     auto bytes=std::make_shared<const std::vector<uint8_t>>(std::vector<uint8_t>{1,2,3,4});
     const auto interned=s.index->internBytes("concurrent/shared",bytes);
-    std::barrier start(2);
+    mc2test::Barrier start(2);
     auto run=[&](unsigned worker) {
         start.arrive_and_wait();
         for (unsigned i=0;i<512;++i) {

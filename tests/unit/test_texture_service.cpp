@@ -8,7 +8,7 @@
 #include "TextureStream.h"
 #include "../../GameOS/gameos/vk_texture_pending.h"
 #include <future>
-#include <barrier>
+#include "tsan_barrier.h"
 #include <thread>
 #include "../../GameOS/gameos/vk_completion_tracker.h"
 
@@ -255,7 +255,7 @@ TEST_CASE("material admission overlaps lookups without invalidating keys") {
     const auto firstKey = matKey(1, 0, TextureHandle::make(1, 1));
     const auto first = registry.acquire(firstKey);
     const auto* saved = registry.keyOf(first);
-    std::barrier start(4);
+    mc2test::Barrier start(4);
     std::vector<std::future<bool>> workers;
     for (unsigned worker = 0; worker < 4; ++worker) {
         workers.push_back(std::async(std::launch::async, [&, worker] {
