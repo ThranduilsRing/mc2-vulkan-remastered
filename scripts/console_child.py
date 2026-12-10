@@ -155,6 +155,9 @@ def run_console(launch, argv, /, **kwargs):
     return launch(argv, **child_kwargs(redirected=redirected, **kwargs))
 
 
+_PRIORITY_CLASSES = 0x20 | 0x40 | 0x80 | 0x100 | 0x4000 | 0x8000   # NORMAL, IDLE, HIGH, REALTIME, BELOW_NORMAL, ABOVE_NORMAL
+
+
 def child_kwargs(*, redirected: bool = False, **extra) -> dict:
     """Kwargs to splat into a console-child subprocess call.
 
@@ -179,7 +182,8 @@ def child_kwargs(*, redirected: bool = False, **extra) -> dict:
             pass
     if sys.platform != "win32":
         return kw
-    kw["creationflags"] = kw.get("creationflags", 0) | subprocess.BELOW_NORMAL_PRIORITY_CLASS
+    if not kw.get("creationflags", 0) & _PRIORITY_CLASSES:   # a caller that names a priority class keeps it (status checks must not starve)
+        kw["creationflags"] = kw.get("creationflags", 0) | subprocess.BELOW_NORMAL_PRIORITY_CLASS
     if not _SHARED_CONSOLE:
         if has_console():
             return kw
