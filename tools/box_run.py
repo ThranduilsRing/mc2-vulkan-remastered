@@ -79,6 +79,7 @@ SSH_STDIN = ["ssh", *_SSH_OPTS]        # the two calls that pipe the remote scri
 RC_LOCK_TIMEOUT = 76    # waited 30 min for a GPU lock (was 75, the same code as other failures)
 RC_BOX_INFRA = 77       # the box refused to start: /workspace has less than the free-disk floor (MC2_BOX_MIN_FREE_GB, default 15)
 RC_STALLED = 79         # a build/unit row held the box build ticket with no log progress for 10 min (own child ended, ticket released)
+RC_STALE_CLIENT = 9      # this box_run is older than the release deployed on the box: refused (a lane whose branch predates the box tooling must run main's copy)
 RC_NO_BASELINE = 78    # determinism/saveload row refused: no Linux baseline file recorded
 NEWEST_BOX_CLANG_FIX = "ee183497d"   # last nifty commit that kept the Linux clang build green (BRIDGE diag tag); older tips cannot build on the box
 SCP = ["scp", "-B", "-i", KEY, "-P", PORT, "-o", "ConnectTimeout=15", "-o", "ServerAliveInterval=30", "-o", "StrictHostKeyChecking=accept-new"]
@@ -375,101 +376,9 @@ gl_run() {   # gl_run <command...>: ONE game launch. Holds the lock for this com
 '''
 
 
-BUILD_SEM = r'''
-BQ=${MC2_BOX_BUILDQ:-/workspace/locks/build.queue}; TK=""
-bq_ncpu() { local n=0 r a b; for r in ${1//,/ }; do a=${r%-*}; b=${r#*-}; n=$((n + b - a + 1)); done; echo "$n"; }   # "8-35" -> 28, "0-3,8" -> 5
-bq_quota() { if [ -n "${MC2_BOX_QUOTA_CPUS:-}" ]; then echo "$MC2_BOX_QUOTA_CPUS"; return; fi   # cgroup CPU quota (cpu.max), else unlimited
-  awk '$1 ~ /^[0-9]+$/ && $2 > 0 { printf "%d", $1 / $2; found = 1 } END { exit !found }' /sys/fs/cgroup/cpu.max 2>/dev/null || echo 9999; }
-bq_games_cpu() {   # CPU a box full of games may use: ceil(1.25 x GPU_SLOTS x GPUs); the GPUs are the GPU<n>_CPUS of the one core map (MC2_BOX_NGPU overrides)
-  local g=${MC2_BOX_NGPU:-$(compgen -A variable | grep -c '^GPU[0-9][0-9]*_CPUS$')} k=${MC2_BOX_GPU_SLOTS:-${GPU_SLOTS:-2}}
-  [ "$g" -ge 1 ] 2>/dev/null || g=1; echo $(( (5 * k * g + 3) / 4 ))
-}
-# bq_j: -j of ONE build = the box-wide compile width BUILD_JOBS / BUILDS, capped so that BUILDS x j fits the cgroup quota after the games and infra
-# (quota - games - 3). NEVER the BUILD_CPUS thread count: the quota is CPU time, not core numbers (the old per-build -j30 x 2 builds ran 60 compiles on 30.72 CPUs).
-# A merge takes the entire compile budget. BUILD_JOBS unset: use the quota budget alone.
-bq_j() {
-  local nb tot q bud j
-  nb=${MC2_BOX_BUILDS:-${BUILDS:-1}}; [ "$nb" -ge 1 ] 2>/dev/null || nb=1
-  q=$(bq_quota); [ "$q" -ge 1 ] 2>/dev/null || q=1
-  bud=$(( q - $(bq_games_cpu) - 3 )); [ "$bud" -ge "$nb" ] || bud=$nb
-  tot=${BUILD_JOBS:-$bud}; [ "$tot" -le "$bud" ] || tot=$bud
-  [ "${1:-}" = merge ] && { echo "$tot"; return; }
-  j=$(( tot / nb )); [ "$j" -ge 1 ] || j=1; echo "$j"
-}
-bq_now() { echo "${MC2_BOX_NOW:-$(date +%s)}"; }   # the clock; a test sets MC2_BOX_NOW (fake clock)
-bq_stalled() { [ $(( $1 - $2 )) -ge "${MC2_BOX_STALL_SECS:-600}" ]; }   # bq_stalled <now> <last-progress>: true after 10 min (default) without progress
-bq_alive() { local p; p=$(cat "$1" 2>/dev/null); [ -n "$p" ] && kill -0 "$p" 2>/dev/null; }
-# bq_scan: prune dead tickets (a reclaimed ticket is announced), set QPOS (my position, 0 if absent), QM (live tickets), QHOLD (first live ticket name)
-bq_scan() {
-  local t gone=1
-  while [ -n "$gone" ]; do   # a ticket that vanishes mid-scan was just granted (renamed to class 0): scan again rather than miscount
-    gone=""; QPOS=0; QM=0; QHOLD=""
-    for t in $(ls "$BQ" 2>/dev/null | sort); do
-      [ -e "$BQ/$t" ] || { gone=1; break; }
-      if ! bq_alive "$BQ/$t"; then
-        [ -e "$BQ/$t" ] || { gone=1; break; }
-        rm -f "$BQ/$t"; echo "[box_run] reclaimed stale build ticket $t (its pid is dead)"; continue
-      fi
-      QM=$((QM + 1)); [ -z "$QHOLD" ] && QHOLD=$t; [ "$t" = "$1" ] && QPOS=$QM
-    done
-  done
-}
-# bq_waiting_line <position> <holder ticket> <now>: the one status line a waiting lane sees (holder lane, queued-at time, seconds since its last progress heartbeat)
-bq_waiting_line() {
-  local lane ns prog line; lane=$(echo "$2" | cut -d. -f2); ns=${2%%.*}; ns=${ns#?}   # the first character is the ticket class (0 granted, 1 merge, 2 lane)
-  prog=$(( $3 - $(stat -c %Y "$BQ/$2" 2>/dev/null || echo "$3") ))
-  line="[box_run] waiting: position $1, holder $lane since $(date -d "@$((ns / 1000000000))" +%H:%M:%S 2>/dev/null || echo "$ns"), last progress ${prog}s ago"
-  bq_stalled "$3" "$(( $3 - prog ))" && line="$line (HOLDER STALE: its own watchdog ends it, nothing is killed from here)"
-  echo "$line"
-}
-# Ticket names sort the queue: <class><ns>.<lane>.<pid>, class 0 = granted (a build in progress), 1 = merge row waiting, 2 = lane row waiting. A merge row goes
-# ahead of every waiting lane build (the PC's "owner builds first") and never ahead of a build that already runs; a grant renames the ticket to class 0.
-bq_acquire() {
-  local n me last=0 now cls=2 g width="" limit
-  n=${MC2_BOX_BUILDS:-${BUILDS:-1}}; [ "$n" -ge 1 ] || n=1
-  if [ "${MC2_BOX_GATE:-}" = 1 ] || [ "${MC2_BOX_MERGE:-}" = 1 ] || [ "${MC2_IN_GATE:-}" = 1 ]; then cls=1; width=merge; fi
-  mkdir -p "$BQ"; TK="$BQ/$cls$(date +%s%N).$BR.$$"; echo $$ > "$TK"; me=$(basename "$TK")
-  while :; do
-    bq_scan "$me"
-    limit=$n
-    if [ "$cls" = 1 ]; then limit=1; fi
-    case "$QHOLD" in 0*.merge|1*) [ "$cls" = 2 ] && limit=0;; esac
-    if [ "$QPOS" -le "$limit" ] && [ "$QPOS" -ge 1 ]; then
-      g="$BQ/0${me#?}"
-      if [ "$cls" = 1 ]; then g="$g.merge"; fi
-      if ln "$TK" "$g" 2>/dev/null; then
-        rm -f "$TK"; TK=$g; touch "$TK"
-        echo "[box_run] build slot granted (n=$n) -j$(bq_j "$width")"
-        return 0
-      fi
-    fi
-    now=$(bq_now)
-    if [ $((now - last)) -ge 60 ]; then bq_waiting_line "$((QPOS - limit))" "$QHOLD" "$now"; last=$now; fi
-    sleep "${MC2_BOX_BUILDQ_POLL:-5}"
-  done
-}
-# Stall watchdog (STALLED rc 79): while this lane holds the ticket, build/test log growth is the heartbeat (it also touches the ticket for waiters).
-# No growth for MC2_BOX_STALL_SECS (600) -> write the marker, print the last log line and end THIS lane's own child (pkill -P $$). Never another lane's process.
-bq_guard() {   # bq_guard <log> <marker>; run in the background, stop with bq_unguard
-  local log=$1 mark=$2 last=-1 lt now sz
-  lt=$(bq_now)
-  while :; do
-    sleep "${MC2_BOX_BUILDQ_POLL:-5}"; sz=$(stat -c %s "$log" 2>/dev/null || echo 0); now=$(bq_now)
-    if [ "$sz" != "$last" ]; then last=$sz; lt=$now; [ -n "$TK" ] && touch "$TK"; continue; fi
-    if bq_stalled "$now" "$lt"; then
-      echo "[box_run] STALLED: no log progress for $((now - lt))s while holding the build ticket; last line: $(tail -c 300 "$log" 2>/dev/null | tail -n 1 | cut -c1-200)" | tee "$mark"
-      pkill -TERM -P $$ 2>/dev/null; return 0
-    fi
-  done
-}
-bq_unguard() { [ -n "${WD:-}" ] && { kill "$WD" 2>/dev/null; wait "$WD" 2>/dev/null; }; WD=""; }
-bq_release() {
-  if [ -n "$TK" ] && rm -f "$TK"; then
-    echo "[box_run] build slot released"
-  fi
-  TK=""
-}
-'''
+# The box-wide build semaphore lives in tools/box/build_sem.sh (the box ninja shim sources the deployed copy, so every client version takes the same tickets).
+BUILD_SEM = '\n' + (Path(__file__).resolve().parent / 'box' / 'build_sem.sh').read_text(encoding='utf-8').replace('\r\n', '\n')
+
 
 # Retain the watchdog for direct foreground callers. Blocking box_run jobs
 # have their own session and explicitly opt out.
@@ -1174,6 +1083,7 @@ def has_vk_headless(repo):
 # afterwards, so it stays off; the answer is fewer round trips (probe + mirror listing are ONE call, gpu ids are asked once).
 PROBE_ATTEMPTS, PROBE_CONNECT_TIMEOUT, PROBE_TIMEOUT, PROBE_BACKOFF_S = 5, 90, 120, 5
 SSH_CALL_TIMEOUT = 180   # retry_ssh per-call timeout (was 60: a 40 s handshake plus a loaded command timed out at random)
+BOX_RELEASE = None        # set by the probe: (release id, git sha the release was deployed from or "") of /workspace/mc2-box/current
 MIRROR_REFS = None       # set by the probe: the mirror's ref tips, so bundle_exclusions/box_has need no further ssh call
 SSH_CALLS = 0            # ssh/scp invocations this process made (printed at exit of a submit: the round-trip budget)
 UNREACHABLE_EXIT = 6   # box requested, probe failed every retry, no --allow-local: never a silent PC run
@@ -1188,6 +1098,7 @@ def _backoff(seconds):
 def probe_once():
     """One ssh call that proves the box answers AND lists the mirror's ref tips (saves a second round trip later). -> (rc, refs or None, wall_s, command_s)"""
     cmd = (f"s=$(date +%s.%N); r=$(git -C {MIRROR} for-each-ref --format='%(objectname)' 2>/dev/null); e=$(date +%s.%N); "
+           "echo \"@@R $(readlink /workspace/mc2-box/current 2>/dev/null | sed 's:.*/::') $(cat /workspace/mc2-box/current/RELEASE_SHA 2>/dev/null)\"; "
            "echo \"@@T $s $e\"; printf '%s\\n' \"$r\"")
     t0 = time.monotonic()
     # BatchMode never prompts; the command is two date calls and one git listing (no heavy remote work)
@@ -1197,6 +1108,10 @@ def probe_once():
     if r.returncode == 0:
         lines = (getattr(r, "stdout", None) or "").splitlines()
         for i, ln in enumerate(lines):
+            rel = re.fullmatch(r"@@R (\S+)(?: ([0-9a-f]{40}))?", ln.strip())
+            if rel:
+                global BOX_RELEASE
+                BOX_RELEASE = (rel.group(1), rel.group(2) or "")
             m = re.fullmatch(r"@@T (\S+) (\S+)", ln.strip())
             if m:
                 try:
@@ -1663,6 +1578,24 @@ def stale_sim_pins(repo, rows, sha):
     return ref, git("diff", "--name-only", sha, upstream, "--", *updated, repo=repo).splitlines()
 
 
+STALE_CLIENT_MESSAGE = ("[box_run] STALE_CLIENT: this box_run.py is older than the release deployed on the box ({rel}, deployed from {sha}; this tree does not contain that commit). "
+                        "An old client submits builds and games the box no longer allows (the box now clamps them, but the run would not match the box's queue, core map or release). "
+                        "Run main's copy instead:  py -3 A:/Games/mc2-main/tools/box_run.py <same arguments>   (it bundles THIS worktree's HEAD; or merge origin/main into your branch). Exit {rc}.")
+
+
+def check_stale_client(repo, release=None):
+    """Refuse (exit 9) when the box's deployed release was built from a commit this tree lacks, i.e. this client is older than the box tooling.
+    No recorded sha (a release deployed before RELEASE_SHA existed) or MC2_BOX_ALLOW_STALE=1: no check. Returns 0 or RC_STALE_CLIENT."""
+    rel = BOX_RELEASE if release is None else release
+    if not rel or not rel[1] or os.environ.get("MC2_BOX_ALLOW_STALE") == "1":
+        return 0
+    r = console_child.run_console(subprocess.run, ["git", "-C", str(repo), "merge-base", "--is-ancestor", rel[1], "HEAD"], capture_output=True)
+    if r.returncode == 0:
+        return 0
+    print(STALE_CLIENT_MESSAGE.format(rel=rel[0], sha=rel[1][:9], rc=RC_STALE_CLIENT), file=sys.stderr)
+    return RC_STALE_CLIENT
+
+
 def box_has(sha):
     if MIRROR_REFS is not None and sha in MIRROR_REFS:
         return True   # a ref tip the probe already listed: no round trip
@@ -1750,6 +1683,10 @@ def deploy_box(revert=None):
         with tarfile.open(fileobj=buf, mode="w") as tf:
             tf.add(src, arcname=".", filter=lambda ti: (setattr(ti, "uid", 0), setattr(ti, "gid", 0), ti)[2])
             tf.add(Path(console_child.__file__), arcname="console_child.py")
+            sha = git("rev-parse", "HEAD", repo=src.parent.parent).encode() + b"\n"   # RELEASE_SHA: check_stale_client compares a submitting client's HEAD with it
+            ti = tarfile.TarInfo("RELEASE_SHA")
+            ti.size, ti.mode, ti.mtime = len(sha), 0o644, int(time.time())
+            tf.addfile(ti, io.BytesIO(sha))
         r = run([*SSH_STDIN, "rm -rf /workspace/mc2-box.incoming && mkdir -p /workspace/mc2-box.incoming && tar xf - -C /workspace/mc2-box.incoming && bash /workspace/mc2-box.incoming/deploy.sh apply"], input=buf.getvalue())
         return r.returncode
     return run([*SSH, f"bash /workspace/mc2-box.incoming/deploy.sh revert {revert}".rstrip()]).returncode
@@ -1857,6 +1794,8 @@ def main():
         print(f"[box_run] REFUSED: requested baseline pins changed on {ref} since this lane forked. "
               f"Rebase onto {ref} before running these rows: {', '.join(stale)}", file=sys.stderr)
         return 2
+    if check_stale_client(repo):
+        return RC_STALE_CLIENT
     check_behind_box_fix(repo)
     t = {}
     t0 = time.time()

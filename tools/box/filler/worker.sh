@@ -28,6 +28,7 @@ merge_pending() {
     [ -f "$f" ] && kill -0 "${f##*.}" 2>/dev/null && return 0
   done
   for f in "$1"/build.queue/1* "$1"/build.queue/0*.merge; do
+    b=${f##*/}; b=${b%%.*}; [ ${#b} -ge 20 ] || continue   # old clients write class-less <ns> tickets (19 chars): not merges
     [ -f "$f" ] && read -r p < "$f" && kill -0 "$p" 2>/dev/null && return 0
   done
   return 1

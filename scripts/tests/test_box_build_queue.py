@@ -86,12 +86,20 @@ def test_a_waiting_merge_ticket_never_jumps_a_running_build(tmp_path):
     assert "MERGE-POS=2 HOLDER=0100.running1." in r.stdout, r.stdout + r.stderr   # behind the running build (class 0), ahead of the lane tickets
 
 
-def test_filler_yields_to_a_merge_ticket(tmp_path):
+def _filler_yields(tmp_path, ticket):
     worker = (ROOT / "tools/box/filler/worker.sh").read_text()
     check = worker[worker.index("merge_pending()"):worker.index("one_job()")]
-    body = check + 'mkdir -p "$BQ"; echo $$ > "$BQ/1.merge.$$"; merge_pending "${BQ%/*}"'
-    r = run_sem(tmp_path, body.replace('"$BQ"', '"${BQ%/*}/build.queue"').replace('$BQ/1.', '${BQ%/*}/build.queue/1.'))
-    assert r.returncode == 0, r.stdout + r.stderr
+    body = check + 'Q="${BQ%/*}/build.queue"; mkdir -p "$Q"; echo $$ > "$Q/' + ticket + '"; merge_pending "${BQ%/*}"'
+    return run_sem(tmp_path, body).returncode == 0
+
+
+def test_filler_yields_to_a_merge_ticket(tmp_path):
+    assert _filler_yields(tmp_path, "10000000000000000001.merge-x.$$.merge")        # class 1 + 19-digit ns
+
+
+def test_filler_ignores_an_old_clients_classless_ticket(tmp_path):
+    # old clients write <19-digit ns>.<lane>.<pid>: it starts with 1 but is a lane build, not a merge
+    assert not _filler_yields(tmp_path, "1796935486701660887.box-lane-04.$$")
 
 
 def test_every_ninja_in_the_remote_half_runs_after_a_build_ticket():

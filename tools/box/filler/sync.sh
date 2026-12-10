@@ -11,10 +11,12 @@ mkdir -p $F/incoming $F/results $F/tmp $F/logs
 exec 7>$F/sync.lock
 flock -n 7 || { echo "sync already running"; exit 3; }
 
-[ -e $F/src/.git ] || git clone -q /workspace/gamerun/src $F/src
+MIRROR=${MC2_FILLER_MIRROR:-/workspace/toolchains/mirror.git}
+# Bootstrap with nothing else on the box: the source clone comes from the mirror (gamerun/src is a legacy fallback and may not exist)
+[ -e $F/src/.git ] || git clone -q "$MIRROR" $F/src 2>/dev/null || git clone -q /workspace/gamerun/src $F/src
 cd $F/src
-if [ "${1:-}" = --mirror ]; then   # box-supervisor autosync: the nifty tip that box_run already pushed into the mirror (no bundle needed)
-  git fetch -q /workspace/toolchains/mirror.git "+refs/heads/claude/nifty-mendeleev:refs/filler/nifty"
+if [ "${1:-}" = --mirror ]; then   # box-supervisor autosync: the main tip that box_run already pushed into the mirror (no bundle needed)
+  git fetch -q "$MIRROR" "+refs/heads/main:refs/filler/nifty"   # ref name kept (lane_cleanup + status read it); it holds MAIN
   SHA=$(git rev-parse refs/filler/nifty)
 elif [ -f "$B" ]; then
   git fetch -q "$B" "+claude/nifty-mendeleev:refs/filler/nifty" "+claude/box-clang-green:refs/filler/green" 2>/dev/null || git fetch -q "$B" "+claude/nifty-mendeleev:refs/filler/nifty"
@@ -48,7 +50,9 @@ exec 6>$F/install.lock
 flock -x 6        # waits for running jobs (they hold it shared), blocks new ones for the few seconds of the swap
 I=$F/install
 if [ ! -d $I ]; then
-  cp -al /workspace/gamerun/install $I
+  SEED=; for c in "${MC2_FILLER_SEED:-/workspace/gamerun/install}" /workspace/golden-install /workspace/seed-install; do [ -d "$c" ] && { SEED=$c; break; }; done
+  [ -n "$SEED" ] || { echo "[filler-sync] no seed install (gamerun/install, golden-install, seed-install all missing)"; exit 1; }
+  cp -al "$SEED" $I; mkdir -p $I/scripts
   for f in $I/*; do
     [ -f "$f" ] && [ "$(basename "$f")" != mc2 ] && { cp -p "$f" "$f.tmp"; mv -f "$f.tmp" "$f"; }
   done
