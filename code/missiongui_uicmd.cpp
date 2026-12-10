@@ -593,6 +593,16 @@ bool MissionInterfaceManager::uiCmdWorld(UiCmdCtx& c)
 			note = sb;
 		}
 	}
+	else if (line.compare(0, 9, "info_tab ") == 0) {
+		// info_tab <partId>: show that mover in the info tab (info-window capture proof).
+		GameObjectPtr obj = ObjectManager->findByPartId(strtol(line.c_str() + 9, nullptr, 10));
+		if (!obj || !obj->isMover()) { result = "blocked"; note = "no such mover"; }
+		else {
+			controlGui.pressInfoButton();
+			controlGui.setInfoWndMover(static_cast<Mover*>(obj));
+			result = "ok";
+		}
+	}
 	else if (line.compare(0, 11, "order jump ") == 0) {
 		float x = 0, y = 0;
 		if (sscanf(line.c_str() + 11, "%f %f", &x, &y) != 2) {
