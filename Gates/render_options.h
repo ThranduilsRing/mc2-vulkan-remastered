@@ -199,7 +199,7 @@ inline constexpr Option kOptions[] = {
     detail::longOpt ("ValleyFog",                     &RenderOptions::valleyFog, 0, 2),
     detail::longOpt ("CameraView",                    &RenderOptions::cameraView, 0, 2),
     detail::boolOpt ("PilotHealthBar",                &RenderOptions::pilotHealthBar),
-    detail::longOpt ("GroundRockLook",                &RenderOptions::groundRockLook, 0, 63),
+    detail::longOpt ("GroundRockLook",                &RenderOptions::groundRockLook, 0, 255),
     detail::boolOpt ("GroundAo",                      &RenderOptions::groundAo),
     detail::boolOpt ("GroundPebbles",                 &RenderOptions::groundPebbles),
     detail::longOpt ("UiScale",                       &RenderOptions::uiScale, 0, 3),

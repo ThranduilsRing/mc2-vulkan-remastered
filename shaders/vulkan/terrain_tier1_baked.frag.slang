@@ -615,6 +615,12 @@ void main() {
             float3 moonCol = baseColor * (gc / max(gl, 1e-4)) * (kMoonTint / dot(kMoonTint, float3(0.299, 0.587, 0.114)));
             baseColor = lerp(baseColor, moonCol, night * (1.0 - F3pc));
         }
+        // GroundRockLook bits 64 / 128 (owner 12-09, "good except the actual ground being too bright"): the ground's own unlit night body is
+        // scaled down (x0.55 / x0.35). Lamp pools are added after the lit body, so cones stay bright against the darker ground.
+        if ((uT.groundRockLook & 192) != 0 && uEnv.sceneLight.x < 1.0) {
+            float night = saturate((1.0 - uEnv.sceneLight.x) / 0.45);
+            baseColor *= lerp(1.0, (uT.groundRockLook & 128) != 0 ? 0.35 : 0.55, night * (1.0 - F3pc));
+        }
     }
     // GROUND-MOTTLE-REF3 (owner ref 3): a world-space olive / yellow-green sward mottled with dry straw patches
     // (5-30 m) on natural ground, straw toward the coast, never on concrete/roads/runway, rock, cliffs, snow or
