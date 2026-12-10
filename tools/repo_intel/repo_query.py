@@ -40,6 +40,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
 # OWNER RULE: no window for any child process (hidden_kwargs: CREATE_NO_WINDOW + SW_HIDE).
 from smoke_lib import nofocus  # noqa: E402
 import console_child  # noqa: E402
+import integration_ref  # noqa: E402
 
 # Allow sibling modules (env_index, etc.) to be imported when running as script
 sys.path.insert(0, str(Path(__file__).parent))
@@ -424,7 +425,7 @@ def preflight(repo_root: Path, claude_md_path: Path, expect_branch: str = None,
 # ---------------------------------------------------------------------------
 
 def slice_preflight(repo_root, *, slice_name=None, symbols=None, paths=None,
-                    base=None, nifty="claude/nifty-mendeleev"):
+                    base=None, nifty=None):
     """Read-only gate to run BEFORE a recon-derived fix slice. Answers
     'should I proceed, or did someone already fix this / has my base gone stale?'
 
@@ -435,6 +436,12 @@ def slice_preflight(repo_root, *, slice_name=None, symbols=None, paths=None,
     paths   = paths or []
     findings = []
     verdict  = "PASS"
+    # The mainline is the integration ref (origin/main, A:/Games/mc2-ops/INTEGRATION_REF), not the frozen claude/nifty-mendeleev
+    # (1,681 commits behind since 12-03: its drift range was empty so STOP never fired). `nifty` stays the parameter name for callers.
+    nifty = nifty or integration_ref.name()
+    if not base:
+        mb, mrc = git(["merge-base", "HEAD", nifty], cwd=repo_root)
+        base = mb if mrc == 0 and mb else None   # default base = where this branch forked from the mainline
     _rank = {"PASS": 0, "WARN": 1, "STOP": 2}
 
     def bump(v):
@@ -868,7 +875,7 @@ def main():
         rest = args[1:]
         slice_name = None
         base = None
-        nifty = "claude/nifty-mendeleev"
+        nifty = None   # default: the integration ref
         symbols = []
         paths = []
         i = 0

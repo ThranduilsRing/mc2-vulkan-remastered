@@ -224,7 +224,7 @@ def preflight(expect_branch: str = "", expect_root: str = "") -> str:
 
 @mcp.tool()
 def slice_preflight(slice: str = "", symbols: str = "", paths: str = "",
-                    base: str = "", nifty: str = "claude/nifty-mendeleev") -> str:
+                    base: str = "", nifty: str = "") -> str:
     """
     Anti-rediscovery / stale-base gate to run BEFORE writing a recon-derived fix
     slice. Answers "should I proceed, or did a parallel lane already fix this /
@@ -238,7 +238,7 @@ def slice_preflight(slice: str = "", symbols: str = "", paths: str = "",
                  them since you forked?).
       paths    — comma/space-separated repo-relative paths your slice will touch.
       base     — the commit/branch your branch was cut from (enables drift checks).
-      nifty    — mainline ref (default claude/nifty-mendeleev).
+      nifty    — mainline ref (default: the integration ref, origin/main).
 
     Returns JSON with verdict: PASS / WARN / STOP.
       STOP  = a target symbol changed on the mainline since base -> RE-RECON
@@ -256,7 +256,7 @@ def slice_preflight(slice: str = "", symbols: str = "", paths: str = "",
         symbols    = syms,
         paths      = pth,
         base       = base or None,
-        nifty      = nifty or "claude/nifty-mendeleev",
+        nifty      = nifty or None,
     )
     return _j(result)
 
@@ -555,7 +555,7 @@ def lane_status(canonical: str = "", base: str = "") -> str:
       wrong-base — (only with base=) lane does NOT descend from the required base
 
     Args:
-      canonical — canonical branch (default claude/nifty-mendeleev).
+      canonical — canonical branch (default: the integration ref, origin/main).
       base      — optional required-base ref; lanes not descending from it are
                   marked wrong-base (e.g. base=9cfdc7aa for terrain executors).
 
