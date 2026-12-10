@@ -573,6 +573,22 @@ TEST_CASE("rt scene movers: a hidden vehicle is keyed by its shape pointer, the 
     CHECK(k.empty());
 }
 
+TEST_CASE("rt scene movers: an undrawn mover keeps its held pose until it walks away from it (no orphan shadow)") {
+    using mc2::movers::OffscreenPoseTracker;
+    OffscreenPoseTracker t;
+    CHECK_FALSE(t.settle(false, 100.f, 100.f, 0.f));           // never drawn: nothing held, nothing stale
+    CHECK_FALSE(t.settle(true, 100.f, 100.f, 0.f));            // drawn: the pose is held here
+    CHECK_FALSE(t.settle(false, 100.5f, 100.f, 0.f));          // off screen, standing still (within tolerance): keeps casting
+    CHECK_FALSE(t.settle(false, 101.f, 100.f, 1.f));
+    CHECK(t.settle(false, 110.f, 100.f, 0.f));                 // walked away while off screen: the held shadow is false
+    CHECK(t.settle(false, 100.f, 100.f, 0.f) == false);        // back at the held pose: consistent again
+    CHECK_FALSE(t.settle(true, 110.f, 100.f, 0.f));            // drawn again: the held pose is renewed
+    CHECK_FALSE(t.settle(false, 110.f, 100.f, 0.f));
+    mc2::movers::HiddenKeys k;
+    k.set(0x00100005u, true);
+    CHECK(k.contains(0x00100005u));
+}
+
 TEST_CASE("rt scene: a 3-node prop yields 3 instances under one recipe, an unknown type still drops with a count") {
     float m[16];
     model(0, 0, 0, m);

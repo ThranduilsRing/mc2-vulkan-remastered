@@ -204,6 +204,16 @@ class GVAppearance : public ObjectAppearance
 			if (gvShape) mc2::movers::hiddenKeys().set(mc2::movers::shapePointerKey(gvShape), hidden);
 		}
 
+		// An undrawn vehicle that has walked off from the pose the RT mover scene holds must leave it (its held shadow would be an orphan).
+		virtual void settleOffscreenPose (const glm::vec3& currentPosition)
+		{
+			const bool moved = offscreenPose_.settle(bodySubmitted_, currentPosition.x, currentPosition.y, currentPosition.z);
+			bodySubmitted_ = false;
+			if (gvShape) mc2::movers::movedOffscreenKeys().set(mc2::movers::shapePointerKey(gvShape), moved);
+		}
+		mc2::movers::OffscreenPoseTracker offscreenPose_;
+		bool bodySubmitted_ = false;   // render() handed the body to a batcher since the last settle
+
 		// gvShape is also rebound temporarily to renderShape during paint setup.
 		std::unique_ptr<TG_MultiShape> gvShapeOwner_;
 		std::unique_ptr<TG_MultiShape> gvShadowShapeOwner_;

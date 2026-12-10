@@ -49,4 +49,32 @@ inline HiddenKeys& hiddenKeys() {
     return keys;
 }
 
+// The movers that left the pose the RT mover scene holds: an off-screen mover keeps its last drawn pose (its shadow may still reach the screen),
+// but once it has walked away from that pose the held shadow lies where no unit stands (an orphan shadow). The scene drops such a mover until
+// it is drawn again.
+inline HiddenKeys& movedOffscreenKeys() {
+    static HiddenKeys keys;
+    return keys;
+}
+
+// How far (MC2 world units) an undrawn mover may stray from its last drawn pose before the held pose is a false shadow.
+inline constexpr float kOffscreenPoseTolerance = 2.0f;
+
+// The decision shared by every mover class: the held pose is stale once the unit's current position is farther than the tolerance from the
+// position it was last drawn at.
+inline bool offscreenPoseStale(float dx, float dy, float dz) {
+    return dx * dx + dy * dy + dz * dz > kOffscreenPoseTolerance * kOffscreenPoseTolerance;
+}
+
+// Per-mover bookkeeping behind movedOffscreenKeys(): called once per frame with the unit's current position and whether its body was drawn
+// since the last call. Returns the new "moved away while undrawn" state for the caller to publish.
+struct OffscreenPoseTracker {
+    float last[3] = {0, 0, 0};
+    bool valid = false;
+    bool settle(bool drawnSinceLast, float x, float y, float z) {
+        if (drawnSinceLast) { last[0] = x; last[1] = y; last[2] = z; valid = true; return false; }
+        return valid && offscreenPoseStale(x - last[0], y - last[1], z - last[2]);
+    }
+};
+
 }  // namespace mc2::movers

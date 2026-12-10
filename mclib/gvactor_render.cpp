@@ -150,6 +150,7 @@ long GVAppearance::render (long depthFixup)
 					gpuHighlight = static_cast<uint32_t>(flashColor);
 				submitted = submitToMechBatcher(gpuHighlight);
 			}
+			if (submitted) bodySubmitted_ = true;
 			if (!submitted) {
 				// Declined (fading alpha, a type no batcher holds): CPU fallback from the update-time hierarchy, lit by this
 				// actor's own terrain light colour.

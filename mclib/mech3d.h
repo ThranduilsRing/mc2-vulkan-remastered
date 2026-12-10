@@ -950,6 +950,17 @@ class Mech3DAppearance: public ObjectAppearance
 			mc2::movers::hiddenKeys().set(mechRenderHandle.raw(), hidden);
 		}
 
+		// An undrawn mech keeps its last drawn pose in the RT mover scene (its shadow may still reach the screen); one that has walked off
+		// from that pose must leave, or the held shadow lies where no mech stands.
+		virtual void settleOffscreenPose (const glm::vec3& currentPosition)
+		{
+			const bool moved = offscreenPose_.settle(bodySubmitted_, currentPosition.x, currentPosition.y, currentPosition.z);
+			bodySubmitted_ = false;
+			mc2::movers::movedOffscreenKeys().set(mechRenderHandle.raw(), moved);
+		}
+		mc2::movers::OffscreenPoseTracker offscreenPose_;
+		bool bodySubmitted_ = false;   // render() handed the body to the mech batcher since the last settle
+
 		// VISIBILITY-SEMANTICS-1: snapshot of everything the four separated
 		// predicates need. `meshAlpha` is read from the shape because that is
 		// the ONLY place the fade lives — the appearance never stores it.

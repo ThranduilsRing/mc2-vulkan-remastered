@@ -700,6 +700,13 @@ public:
 		virtual void publishBodyHidden (bool hidden)
 		{
 		}
+
+		// Once per frame from the mover's render view: an undrawn body that has walked away from the pose the RT mover scene holds must not
+		// keep casting its shadow there.
+		virtual void settleOffscreenPose (const glm::vec3& currentPosition)
+		{
+			(void)currentPosition;
+		}
 		
 		virtual void hitFront (void)
 		{
