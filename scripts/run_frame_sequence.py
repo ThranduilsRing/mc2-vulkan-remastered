@@ -146,6 +146,9 @@ def main() -> int:
                 proc.wait(timeout=10)
             except subprocess.TimeoutExpired:
                 proc.kill()
+    _ack = out / "ui_commands.txt.ack"
+    if a.commands and _ack.exists():
+        (out / "ui_ack.txt").write_text(_ack.read_text(encoding="utf-8", errors="replace"), encoding="utf-8")   # .ack is not a copied-back extension on the box
     pngs = sorted(out.glob("seq_*.png"))
     diffs = frame_diffs(pngs) if pngs else []
     summary = {"mission": mission, "park": spec, "wall_s": round(time.time() - t0, 1), "pngs": len(pngs), "wanted": a.frames + 1,

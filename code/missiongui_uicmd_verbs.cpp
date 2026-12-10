@@ -14,8 +14,13 @@
 #include <atomic>
 #include <cctype>
 #include <cmath>
+#include <charconv>
 #include <cstdio>
+#include <expected>
+#include <optional>
 #include <string>
+#include <string_view>
+#include <utility>
 #include "missiongui_internal.h"
 #include "bldng.h"
 #include "Gates/gate.h"
@@ -39,33 +44,33 @@ struct WalkLeg {
 
 constexpr uint32_t kWalkFrameCap = 6000;   // a leg that never arrives still turns around
 
-std::string upper(std::string s) {
+std::string upper(std::string_view sv) {
+	std::string s(sv);
 	for (auto& ch : s) ch = static_cast<char>(toupper(static_cast<unsigned char>(ch)));
 	return s;
 }
 
-bool parseId(const std::string& s, long& id) {
-	char* end = nullptr;
-	id = strtol(s.c_str(), &end, 10);
-	return !s.empty() && end && *end == '\0';
+std::optional<long> parseId(std::string_view s) {
+	long id = 0;
+	const auto [end, ec] = std::from_chars(s.data(), s.data() + s.size(), id);
+	if (s.empty() || ec != std::errc{} || end != s.data() + s.size()) return std::nullopt;
+	return id;
 }
 
 // Building lookup shared by destroy-building and kill-generator: "nearest" (to the camera), a partId, or a name substring.
-Building* findBuilding(const std::string& arg, bool generatorOnly, std::string& why) {
-	if (!ObjectManager) { why = "no object manager"; return nullptr; }
-	long id = -1;
+std::expected<Building*, std::string_view> findBuilding(std::string_view arg, bool generatorOnly) {
+	if (!ObjectManager) return std::unexpected("no object manager");
 	const bool nearest = (arg == "nearest");
-	const bool byId = !nearest && parseId(arg, id);
+	const std::optional<long> id = nearest ? std::nullopt : parseId(arg);
 	const std::string needle = upper(arg);
 	const glm::vec3 cam = eye ? eye->getPosition() : glm::vec3(0.0f);
-	Building* best = nullptr;
-	float bestD = 1e30f;
+	std::pair<float, Building*> best{1e30f, nullptr};
 	for (long i = 0; i < ObjectManager->getNumBuildings(); ++i) {
 		Building* b = ObjectManager->getBuilding(i);
 		if (!b || !b->getExists() || b->isDestroyed() || !b->getAppearance()) continue;
 		if (generatorOnly && !b->isPowerSource()) continue;
-		if (byId) {
-			if (b->getPartId() == id) return b;
+		if (id) {
+			if (b->getPartId() == *id) return b;
 			continue;
 		}
 		if (!nearest) {
@@ -73,11 +78,10 @@ Building* findBuilding(const std::string& arg, bool generatorOnly, std::string& 
 			if (upper(nm ? nm : "").find(needle) == std::string::npos) continue;
 		}
 		const glm::vec3 p = b->getPosition();
-		const float d = (p.x - cam.x) * (p.x - cam.x) + (p.y - cam.y) * (p.y - cam.y);
-		if (d < bestD) { bestD = d; best = b; }
+		best = std::min(best, {(p.x - cam.x) * (p.x - cam.x) + (p.y - cam.y) * (p.y - cam.y), b});
 	}
-	if (!best) why = byId ? "no such live building" : "no matching live building";
-	return best;
+	if (!best.second) return std::unexpected(id ? "no such live building" : "no matching live building");
+	return best.second;
 }
 
 void kill(Building* b, UiCmdCtx& c, const char* verb) {
@@ -104,10 +108,9 @@ bool testGate(UiCmdCtx& c) {
 	return true;
 }
 
-Mover* findMover(const std::string& arg) {
+Mover* findMover(std::string_view arg) {
 	if (!ObjectManager) return nullptr;
-	long id = -1;
-	if (parseId(arg, id)) return dynamic_cast<Mover*>(ObjectManager->findByPartId(id));
+	if (const auto id = parseId(arg)) return dynamic_cast<Mover*>(ObjectManager->findByPartId(*id));
 	const std::string needle = upper(arg);
 	for (long i = 0; i < ObjectManager->getNumMovers(); ++i) {
 		Mover* m = ObjectManager->getMover(i);
@@ -124,10 +127,9 @@ bool MissionInterfaceManager::uiCmdVerbs(UiCmdCtx& c)
 		const bool gen = line[0] == 'k';
 		if (!testGate(c)) return true;
 		const std::string arg = line.substr(line.find(' ') + 1);
-		std::string why;
-		Building* b = findBuilding(arg, gen, why);
-		if (!b) { c.result = "blocked"; c.note = why; }
-		else kill(b, c, gen ? "kill-generator" : "destroy-building");
+		const auto b = findBuilding(arg, gen);
+		if (!b) { c.result = "blocked"; c.note = std::string(b.error()); }
+		else kill(*b, c, gen ? "kill-generator" : "destroy-building");
 		return true;
 	}
 	if (line.starts_with("select-object ")) {
@@ -140,8 +142,9 @@ bool MissionInterfaceManager::uiCmdVerbs(UiCmdCtx& c)
 			c.result = "ok"; c.note = "selection pin cleared";
 			return true;
 		}
-		long id = -1;
-		GameObjectPtr obj = (parseId(arg, id) && ObjectManager) ? ObjectManager->findByPartId(id) : nullptr;
+		const auto parsed = parseId(arg);
+		const long id = parsed.value_or(-1);
+		GameObjectPtr obj = (parsed && ObjectManager) ? ObjectManager->findByPartId(id) : nullptr;
 		if (!obj) { c.result = "blocked"; c.note = "select-object <partId|off>; no such object"; return true; }
 		if (obj->isMover()) {
 			// A click on a friendly mover: clear the home roster's selection, then setSelected(true) (missiongui_style.cpp).
