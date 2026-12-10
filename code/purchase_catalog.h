@@ -156,6 +156,34 @@ inline std::string aliasChassisPath(std::string_view path) {
     return std::string(dir) + std::string(alias) + std::string(ext);
 }
 
+// The chassis stem of a "data/objects/<stem>.csv" key, empty for any other key.
+inline std::string_view objectCsvStem(std::string_view key) {
+    constexpr std::string_view dir = "data/objects/", ext = ".csv";
+    if (key.size() <= dir.size() + ext.size() || key.substr(0, dir.size()) != dir || key.substr(key.size() - ext.size()) != ext) return {};
+    const auto stem = key.substr(dir.size(), key.size() - dir.size() - ext.size());
+    return stem.find('/') == stem.npos ? stem : std::string_view{};
+}
+
+// A stock campaign with an MC2X/MCO compat kit mounts the kit's mech art only. A mech the kit models but stock does not
+// own also needs its chassis CSV, or Purchase All has nothing to list. A stock chassis CSV (or its alias spelling) is never replaced.
+template<class HasModel, class InStock>
+bool mountsCompatChassisCsv(std::string_view key, HasModel&& hasModel, InStock&& inStock) {
+    const auto stem = objectCsvStem(key);
+    if (stem.empty() || !hasModel(stem) || inStock(std::string(key))) return false;
+    const auto alias = aliasStem(stem);
+    return alias.empty() || !inStock("data/objects/" + std::string(alias) + ".csv");
+}
+
+// The compat chassis stems that are not already a chassis row of the stock table (same chassis under its alias spelling counts).
+inline std::vector<std::string> compatOnlyStems(const std::vector<std::string>& candidates, const std::vector<std::string>& taken) {
+    std::vector<std::string> out;
+    for (const auto& stem : candidates) {
+        const auto same = [&](const std::string& other) { return sameStem(stem, other); };
+        if (std::none_of(taken.begin(), taken.end(), same) && std::none_of(out.begin(), out.end(), same)) out.push_back(stem);
+    }
+    return out;
+}
+
 inline bool unlocked(std::string_view chassis, int mission, const std::vector<Unlock>& table) {
     // Every installed MW5 chassis is purchasable from the start, including vehicles.
     if (chassis.substr(0, 4) == "mw5_") return true;
