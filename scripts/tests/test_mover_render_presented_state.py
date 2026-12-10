@@ -84,6 +84,9 @@ def test_bldg_render_reads_its_extract_record_not_the_tick_members():
                          ("teamId", "rec.teamId"), ("homeTeamRelationship", "rec.homeTeamRelationship")):
         assert re.search(rf"const\s+\w+(?:::\w+)?\s+{name}\s*=\s*{re.escape(member)}\s*;", body), f"{name} must shadow the member with the record copy"
     assert not re.search(r"\bIsStaticNow\s*\(", body), "render must use isStaticNowInState(rec.animationState)"
-    # unitAnim() is allowed once: filling the fallback record for a draw that never went through an extract
-    assert len(re.findall(r"\bunitAnim\s*\(", body)) == 2, "unitAnim() only in the no-extract fallback record"
-    assert "!drawRecord_.valid" in body
+    assert "isStaticNowInState(rec.animationState)" in body, "the static test must read the record's animation state"
+    # unitAnim() is allowed in one statement (two reads): filling the fallback record for a draw that never went through an extract
+    fallback = re.search(r"if\s*\(\s*!drawRecord_\.valid\s*\)\s*\{(.*?)\n\t\}", body, re.S)
+    assert fallback, "the no-extract fallback block is gone"
+    assert len(re.findall(r"\bunitAnim\s*\(", body)) == 2 == len(re.findall(r"\bunitAnim\s*\(", fallback.group(1))), \
+        "unitAnim() only inside the `if (!drawRecord_.valid)` fallback record"
