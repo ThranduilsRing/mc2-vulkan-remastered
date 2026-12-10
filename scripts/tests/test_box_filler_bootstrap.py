@@ -44,7 +44,7 @@ def test_lane_cleanup_merged_into_main():
 
 def test_syntax_of_shell_scripts():
     for f in (BOX / "filler" / "sync.sh", BOX / "lane_cleanup.sh"):
-        assert subprocess.run(["bash", "-n"], input=f.read_bytes().replace(b"\r\n", b"\n")).returncode == 0
+        assert subprocess.run(["bash", "-n"], input=f.read_bytes().replace(b"\r\n", b"\n")).returncode == 0  # background-launch: allow bash -n syntax check of a repo script; test only, never the game
 
 
 def test_autosync_bootstraps_without_current_sha(tmp_path, monkeypatch):
