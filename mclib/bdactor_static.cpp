@@ -8,6 +8,8 @@ extern uint32_t mc2LightSlotBakedHighWater();
 #include "../RenderCore/axis_convert.h"
 #include "mc2fmt.h"
 #include "../code/render_view.h"
+#include "Gates/gate.h"
+#include "../code/terrain_dirty_queue.h"
 #include "battle_bench_sink.h"
 #include "building_static_eligibility.h"
 #include "../GameOS/gameos/static_caster_set.h"   // shadow-bake caster events
@@ -550,15 +552,85 @@ bool BldgAppearance::isStaticNowInState(long animationState) const
 		&& isStaticEligibleInState(animationState);
 }
 
+namespace {
+// Debug audit totals (MC2_SIM_OVERLAP_AUDIT >= 2): extracts compared, extracts where a draw input differed from the previous
+// extract, and those that differed with no terrain-dirty mark in between (violations), per field.
+struct BldgDrawAuditTotals {
+	std::atomic<unsigned long> captures{0}, changes{0}, violations{0};
+	std::array<std::atomic<unsigned long>, 16> field{};
+	std::array<std::atomic<unsigned long>, 16> changedField{};
+	void print(std::string_view when) const {
+		mc2::fmt::print_err("[BLDG_DRAW_AUDIT v1] {} captures={} changed={} violations={} pos={} rot={} selected={} team={} home={} anim={} frame={} status={} flash={} fx={} lights={} lod_shape={} | changed: pos={} rot={} selected={} team={} home={} anim={} frame={} status={} flash={} fx={} lights={} lod_shape={}\n",
+			when, captures.load(), changes.load(), violations.load(), field[0].load(), field[1].load(), field[2].load(), field[3].load(), field[4].load(),
+			field[5].load(), field[6].load(), field[7].load(), field[8].load(), field[9].load(), field[10].load(), field[11].load(),
+			changedField[0].load(), changedField[1].load(), changedField[2].load(), changedField[3].load(), changedField[4].load(), changedField[5].load(),
+			changedField[6].load(), changedField[7].load(), changedField[8].load(), changedField[9].load(), changedField[10].load(), changedField[11].load());
+	}
+	~BldgDrawAuditTotals() { if (captures.load()) print("final"); }
+};
+BldgDrawAuditTotals s_bldgDrawAudit;
+}
+
+void BldgAppearance::auditDrawInputs()
+{
+	DrawAuditSnapshot cur;
+	cur.rec = drawRecord_;
+	cur.status = status;
+	cur.drawFlash = drawFlash;
+	cur.flashColor = flashColor;
+	cur.destructFX = destructFX != nullptr;
+	cur.activity = activity != nullptr;
+	cur.activity1 = activity1 != nullptr;
+	cur.frameLights = hasFrameLights();
+	cur.forceLightsOut = forceLightsOut;
+	cur.currentLOD = currentLOD;
+	cur.shape = bldgShape;
+	cur.markSeq = mc2::terrainDirtyQueue().markSeq(terrainPresentationHandle);
+	const unsigned long n = s_bldgDrawAudit.captures.fetch_add(1) + 1;
+	if (drawAudit_.valid) {
+		const DrawAuditSnapshot& p = drawAudit_;
+		const std::array<bool, 12> diff = {
+			cur.rec.position != p.rec.position, cur.rec.rotation != p.rec.rotation, cur.rec.selected != p.rec.selected,
+			cur.rec.teamId != p.rec.teamId, cur.rec.homeTeamRelationship != p.rec.homeTeamRelationship,
+			cur.rec.animationState != p.rec.animationState, cur.rec.currentFrame != p.rec.currentFrame, cur.status != p.status,
+			cur.drawFlash != p.drawFlash || cur.flashColor != p.flashColor,
+			cur.destructFX != p.destructFX || cur.activity != p.activity || cur.activity1 != p.activity1,
+			cur.frameLights != p.frameLights || cur.forceLightsOut != p.forceLightsOut,
+			cur.currentLOD != p.currentLOD || cur.shape != p.shape};
+		static constexpr std::array<const char*, 12> names = {"position", "rotation", "selected", "teamId", "homeTeamRelationship", "animationState",
+			"currentFrame", "status", "drawFlash/flashColor", "destructFX/activity", "frameLights/forceLightsOut", "currentLOD/shape"};
+		bool any = false;
+		for (int i = 0; i < 12; ++i) {
+			if (!diff[i]) continue;
+			any = true;
+			s_bldgDrawAudit.changedField[i].fetch_add(1);
+			if (cur.markSeq == p.markSeq) {
+				s_bldgDrawAudit.violations.fetch_add(1);
+				const unsigned long v = s_bldgDrawAudit.field[i].fetch_add(1);
+				if (v < 5)
+					mc2::fmt::print_err("[BLDG_DRAW_AUDIT v1] VIOLATION field={} handle={} type={} frame={}\n", names[i], terrainPresentationHandle,
+						appearType ? appearType->name : "?", mc2::fmt::as_u32(g_mc2FrameCounter.load(std::memory_order_relaxed)));
+			}
+		}
+		if (any) s_bldgDrawAudit.changes.fetch_add(1);
+	}
+	drawAudit_ = cur;
+	drawAudit_.valid = true;
+	if (n % 4000 == 0) s_bldgDrawAudit.print("running");
+}
+
 void BldgAppearance::captureDrawRecord()
 {
+	// Const read: the non-const unitAnim() marks the terrain presentation dirty and clears animSettled_; at extract
+	// (simPresentationPass false) that re-queued and un-settled every extracted building every frame.
+	const auto& anim = std::as_const(*this).unitAnim();
 	drawRecord_.position = position;
 	drawRecord_.rotation = rotation;
 	drawRecord_.selected = selected;
 	drawRecord_.teamId = teamId;
 	drawRecord_.homeTeamRelationship = homeTeamRelationship;
-	drawRecord_.animationState = unitAnim().bdAnimationState;
-	drawRecord_.currentFrame = unitAnim().currentFrame;
+	drawRecord_.animationState = anim.bdAnimationState;
+	drawRecord_.currentFrame = anim.currentFrame;
 	drawRecord_.inView = inView;
 	drawRecord_.currentLOD = currentLOD;
 	drawRecord_.valid = true;
@@ -568,6 +640,8 @@ void BldgAppearance::captureDrawRecord()
 		commitDrawHighLight();
 		if (isStaticNowInState(drawRecord_.animationState)) bldgShape->Touch(static_cast<DWORD>(mc2::render_view::stagingClock().turn));
 	}
+	static const bool s_audit = mc2::gate::get<"MC2_SIM_OVERLAP_AUDIT">() >= 2;
+	if (s_audit) auditDrawInputs();
 }
 
 void BldgAppearance::touch()

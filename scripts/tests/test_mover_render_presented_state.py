@@ -85,8 +85,22 @@ def test_bldg_render_reads_its_extract_record_not_the_tick_members():
         assert re.search(rf"const\s+\w+(?:::\w+)?\s+{name}\s*=\s*{re.escape(member)}\s*;", body), f"{name} must shadow the member with the record copy"
     assert not re.search(r"\bIsStaticNow\s*\(", body), "render must use isStaticNowInState(rec.animationState)"
     assert "isStaticNowInState(rec.animationState)" in body, "the static test must read the record's animation state"
-    # unitAnim() is allowed in one statement (two reads): filling the fallback record for a draw that never went through an extract
+    # unitAnim() is allowed once (a const read): filling the fallback record for a draw that never went through an extract
     fallback = re.search(r"if\s*\(\s*!drawRecord_\.valid\s*\)\s*\{(.*?)\n\t\}", body, re.S)
     assert fallback, "the no-extract fallback block is gone"
-    assert len(re.findall(r"\bunitAnim\s*\(", body)) == 2 == len(re.findall(r"\bunitAnim\s*\(", fallback.group(1))), \
+    assert len(re.findall(r"\bunitAnim\s*\(", body)) == 1 == len(re.findall(r"\bunitAnim\s*\(", fallback.group(1))), \
         "unitAnim() only inside the `if (!drawRecord_.valid)` fallback record"
+
+
+def test_bldg_extract_reads_unit_anim_const():
+    """The non-const unitAnim() marks the terrain presentation dirty and clears animSettled_. captureDrawRecord runs at
+    the extract for every object every frame, so a non-const read there kept every extracted building out of the
+    static-resident set (marked again before the draw could settle it). Both record readers use the const overload."""
+    sources = (("mclib/bdactor_static.cpp", "void BldgAppearance::captureDrawRecord"),
+               ("mclib/bdactor_render.cpp", "long BldgAppearance::render"))
+    for rel, signature in sources:
+        body = code_only(function_body((ROOT / rel).read_text(encoding="utf-8", errors="replace"), signature))
+        calls = list(re.finditer(r"\bunitAnim\s*\(", body))
+        assert calls, f"{signature}: expected one unitAnim() read"
+        for m in calls:
+            assert body[:m.start()].rstrip().endswith("std::as_const(*this)."), f"{signature}: unitAnim() must go through std::as_const(*this)"

@@ -376,6 +376,8 @@ void destroy_state(gosPostProcess::VkPostFogNative* s) {
 
 // Set once build_state is past its readiness checks (device, shared GBuffer at this size): a failure before that waits, not degrades.
 static bool s_fogReachedBuild = false;
+// The frame whose init attempt failed, so the frame's second call (inject, then full) does not attempt and count it again.
+static uint64_t s_fogInitFailedFrame = ~0ull;
 
 bool build_state(gosPostProcess::VkPostFogNative* s, int w, int h) {
     s->width = w; s->height = h;
@@ -879,9 +881,14 @@ bool gosPostProcess::runVkPostFogNative(bool injectOnly)
                  g_pf.waitUsAccum / static_cast<double>(g_pf.waitSamples), g_pf.waitSamples);
     }
     if (!s->inited || s->width != width_ || s->height != height_) {
+        // The head-of-chain inject call and the full call both reach this block each frame; a build that failed in the first is
+        // one failed frame, not two (a second count turned the policy's single transient Retry into Degrade within one frame).
+        const uint64_t initFrame = mc2vk::getOrCreateEngineVulkanContext().tracker().frameNo();
+        if (s_fogInitFailedFrame == initFrame) return false;
         if (s->inited) destroy_state(s);
         (void)mc2vk::takeLastCreateFailure();
         if (!build_state(s, width_, height_)) {
+            s_fogInitFailedFrame = initFrame;
             // Fog is optional: a build failure degrades to no fog for this process (one transient-VkResult retry).
             const mc2vk::IslandInitAction action = mc2vk::onIslandInitFailure(mc2vk::IslandKind::Fog, s_fogReachedBuild,
                 mc2vk::takeLastCreateFailure(), g_pf.fallbackReason[0] ? g_pf.fallbackReason : "unknown");
