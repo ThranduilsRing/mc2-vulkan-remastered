@@ -61,6 +61,11 @@ void fenceRead(std::string_view site);
 // The sim tick of the last render extract (Main, sim quiescent). Diagnostics that run on any thread while a tick is in
 // flight (GPU breadcrumbs) stamp this, never the live `turn`.
 extern std::atomic<long> g_extractedTick;
+// Static-appearance draw-record census: each Bldg/Tree/Generic render notes whether it drew from the extract-time record (hit) or fell
+// back to the live read. MC2_SIM_OVERLAP_AUDIT>=2 prints one "[DRAW_RECORD v1]" line per frame (main thread, at the extract).
+enum class DrawRecordClass : uint8_t { Bldg = 0, Tree = 1, Generic = 2 };
+void noteDrawRecord(DrawRecordClass c, bool hit);
+void flushDrawRecordCounts(uint32_t frame);
 inline void assertLiveSimRead(std::string_view site) {
     if (g_renderFence.load(std::memory_order_relaxed)) [[unlikely]] fenceRead(site);
 }

@@ -48,6 +48,7 @@ long GenericAppearance::render (long depthFixup)
 	// members, and that is the read the overlap audit flags; so are the selection overlays below, which read live bounds.
 	DrawRecord liveRecord;
 	const bool haveRecord = drawRecordCurrent();
+	mc2::overlap::noteDrawRecord(mc2::overlap::DrawRecordClass::Generic, haveRecord);
 	if (!haveRecord) {
 		mc2::overlap::assertSimQuiescent("draw:GenericAppearance::render");   // [SIM-OFFPATH-2 audit] live read inside draw_screen
 		liveRecord = {inView, visible, selected, teamId, homeTeamRelationship, objectNameId, screenPos, true, 0};
