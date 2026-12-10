@@ -27,8 +27,9 @@ if [ "${1:-}" = "-h" ] || [ "${1:-}" = "--help" ]; then
     cat <<'HELP'
 build_release.sh: package the release zips from a staged install (configuration is by environment, see the header of this file).
 
-Pipeline seed (Windows cut; REQUIRED, the cut fails without one of the two):
-  MC2_RELEASE_SEED_MANIFEST=<pipeline_recipes.bin>  a manifest recorded by THIS build's exe. The cut recomputes the staged exe's
+Pipeline seed (Windows cut; always present: recorded by the cut itself unless you opt out):
+  (nothing set)             the cut records the seed by playing $DEPLOY (tools/record_pipeline_seed.py; needs a GPU), then checks it against the staged exe.
+  MC2_RELEASE_SEED_MANIFEST=<pipeline_recipes.bin>  or bring a manifest recorded by THIS build's exe. The cut recomputes the staged exe's
                             pipeline fingerprint (exe_def), refuses a manifest from any other build, and ships it as
                             shaders/vulkan/pipeline_recipes.seed so the first mission load does not wait on a driver-cold compile.
   MC2_RELEASE_NO_SEED=1     explicit opt-out: ship without a seed (and drop any stale seed from the install).
@@ -93,7 +94,8 @@ if [ "${MC2_RELEASE_NO_SEED:-0}" = "1" ]; then
     echo "[seed] MC2_RELEASE_NO_SEED=1: this cut ships WITHOUT a pipeline seed (first mission load compiles cold)"
     SEED_MANIFEST=""
 elif [ -z "$SEED_MANIFEST" ]; then
-    echo "[seed] FAIL: set MC2_RELEASE_SEED_MANIFEST=<pipeline_recipes.bin recorded by this exe> or MC2_RELEASE_NO_SEED=1 (see --help)"; exit 1
+    # Every cut records its own seed (a seed from any other build is refused below, so a hand-carried one can never be stale).
+    SEED_MANIFEST="AUTO"; echo "[seed] no MC2_RELEASE_SEED_MANIFEST: this cut records the seed itself by playing \$DEPLOY (tools/record_pipeline_seed.py)"
 elif [ ! -f "$SEED_MANIFEST" ]; then
     echo "[seed] FAIL: MC2_RELEASE_SEED_MANIFEST not found: $SEED_MANIFEST"; exit 1
 fi
@@ -445,6 +447,10 @@ fi
 (cd "$STAGE/engine/shaders/vulkan" && sha256sum -- *.spv) > "$STAGE/engine/shaders/vulkan/SPV-MANIFEST.txt"
 # Pipeline seed: ships beside the shaders, tied to this exe. A manifest from another build fails the cut (it would be ignored at runtime).
 rm -f "$STAGE/engine/shaders/vulkan/pipeline_recipes.seed"
+if [ "$SEED_MANIFEST" = "AUTO" ]; then
+    SEED_MANIFEST="$(mktemp -d)/pipeline_recipes.bin"
+    py -3 "$REPO/tools/record_pipeline_seed.py" --install "$DEPLOY" --out "$SEED_MANIFEST" || { echo "[seed] FAIL: could not record the seed (needs a GPU on this machine); set MC2_RELEASE_NO_SEED=1 to ship without one"; exit 1; }
+fi
 if [ -n "$SEED_MANIFEST" ]; then
     py -3 "$REPO/tools/make_pipeline_seed.py" --manifest "$SEED_MANIFEST" --exe "$STAGE/engine/mc2.exe"         --shaders "$STAGE/engine/shaders/vulkan" --force-validate --install "$STAGE/engine/shaders/vulkan"         || { echo "[seed] FAIL: the manifest does not belong to this mc2.exe; record a new one (see --help)"; exit 1; }
 fi
