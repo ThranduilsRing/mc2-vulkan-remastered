@@ -98,115 +98,6 @@ def test_remote_script_truncates_the_append_only_tsvs_and_prints_lock_wait():
     assert "lock_wait" in box_run.REMOTE
 
 
-@pytest.mark.parametrize("status,state,rc", [
-    ({"Running": {"start": "x"}}, "Running", None),
-    ("Queued", "Queued", None),
-    ({"Done": {"result": "Success"}}, "Done", 0),
-    ({"Done": {"result": {"Failed": 3}}}, "Done", 3),
-    ({"Done": "Success"}, "Done", 0),
-    ({"Done": {"Failed": 1}}, "Done", 1),
-    ({"Done": "Killed"}, "Done", 77),
-])
-def test_task_state_reads_pueue_status_json(monkeypatch, status, state, rc):
-    monkeypatch.setattr(box_run, "ssh_out", lambda cmd: tasks(**{"7": {"status": status, "label": "box_run:b:abcd1234:gpu1"}}))
-    assert box_run.task_state(7) == (state, rc, "box_run:b:abcd1234:gpu1")
-
-
-def test_task_state_missing_task(monkeypatch):
-    monkeypatch.setattr(box_run, "ssh_out", lambda cmd: tasks())
-    assert box_run.task_state(9)[0] == "missing"
-
-
-def test_status_prints_one_line_and_exit_code_2_while_running(monkeypatch, capsys, tmp_path):
-    monkeypatch.setattr(box_run, "ssh_out", lambda cmd: tasks(**{"4": {"status": {"Running": {}}, "label": "box_run:b:abcd1234:gpu0"}}))
-    assert box_run.task_verdict(4, tmp_path, wait=False) == 2
-    assert capsys.readouterr().out.strip().splitlines() == ["[box_run] task=4 state=Running rc=-"]
-
-
-def test_wait_blocks_fetches_reports_and_prints_one_verdict_line(monkeypatch, capsys, tmp_path):
-    calls = []
-    monkeypatch.setattr(box_run, "run", lambda cmd, **kw: (calls.append(cmd[-1]), SimpleNamespace(returncode=0))[1])
-    monkeypatch.setattr(box_run, "ssh_out", lambda cmd: tasks(**{"5": {"status": {"Done": {"result": "Success"}}, "label": "box_run:br:abcd1234:gpu2"}}))
-
-    def fake_fetch(out_remote, local_out):
-        assert out_remote == "/workspace/lanes/br/out/abcd1234"
-        (Path(local_out) / "rows.tsv").write_text("smoke-lite\t0\ncapture\t1\n")
-    monkeypatch.setattr(box_run, "fetch_back", fake_fetch)
-    assert box_run.task_verdict(5, tmp_path, wait=True) == 1   # a row failed although the script rc was 0: never PASS
-    assert any("pueue wait 5" in c for c in calls)
-    lines = capsys.readouterr().out.strip().splitlines()
-    assert len(lines) == 1 and "state=Done rc=0 rows=1/2" in lines[0]
-
-
-def test_unlabelled_task_is_infra(monkeypatch, tmp_path):
-    monkeypatch.setattr(box_run, "ssh_out", lambda cmd: tasks(**{"6": {"status": {"Done": {"result": {"Failed": 1}}}, "label": "x"}}))
-    assert box_run.task_verdict(6, tmp_path, wait=False) == 77
-
-
-def test_pick_gpu_takes_the_least_loaded(monkeypatch):
-    monkeypatch.setattr(box_run, "gpu_ids", lambda: ["0", "1", "2"])
-    monkeypatch.setattr(box_run, "ssh_out", lambda cmd: "0 2\n1 0\n2 1\n")
-    assert box_run.pick_gpu() == "1"
-
-
-def test_one_gpu_busy_submissions_stay_on_gpu_zero(monkeypatch):
-    seen = []
-
-    def fake_ssh(cmd):
-        seen.append(cmd)
-        return "GPU 0: NVIDIA GeForce RTX 4060 (UUID: GPU-fake)\n" if cmd == "nvidia-smi -L" else "0 1\n"
-
-    monkeypatch.setattr(box_run, "ssh_out", fake_ssh)
-    assert box_run.pick_gpu() == "0"
-    assert box_run.pick_gpu() == "0"  # the second task queues in the same gpu0 group
-    assert all("for g in 0;" in cmd for cmd in seen if cmd != "nvidia-smi -L")
-
-
-def test_no_discovered_gpu_fails_closed(monkeypatch):
-    monkeypatch.setattr(box_run, "ssh_out", lambda cmd: "")
-    with pytest.raises(RuntimeError, match="no GPUs discovered"):
-        box_run.pick_gpu()
-@pytest.mark.parametrize("result,tsv,expected,word", [
-    ("Success", "sh:true\t0\nsh:exit 0\t0\n", 0, "PASS"),
-    ({"Failed": 1}, "sh:true\t0\nsh:false\t1\n", 1, "sh:false"),
-    ({"Failed": 2}, "sh:true\t0\n", 77, "BOX_INFRA"),
-    ({"Failed": 1}, "determinism:mc2_01\t78\n", 4, "NO_BASELINE"),
-    ("Success", "", 77, "BOX_INFRA"),
-    ({"Failed": 76}, "", 76, "LOCK_TIMEOUT"),
-    ({"Failed": 77}, "", 77, "BOX_INFRA"),
-])
-def test_wait_real_pueue_shapes_and_row_table(monkeypatch, tmp_path, capsys, result, tsv, expected, word):
-    monkeypatch.setattr(box_run, "run", lambda *a, **kw: SimpleNamespace(returncode=0))
-    monkeypatch.setattr(box_run, "ssh_out", lambda cmd: tasks(**{"5": {"status": {"Done": result}, "label": "box_run:br:abcd1234:build"}}))
-    monkeypatch.setattr(box_run, "local_reports", lambda *a: tmp_path)
-    monkeypatch.setattr(box_run, "fetch_back", lambda remote, local: (local / "rows.tsv").write_text(tsv))
-    assert box_run.task_verdict(5, tmp_path, wait=True) == expected
-    lines = capsys.readouterr().out.strip().splitlines()
-    assert len(lines) == 1 and word in lines[0] and "table=" in lines[0]
-    assert json.loads(lines[0].split("table=", 1)[1]) == [ln.split("\t") for ln in tsv.splitlines()]
-
-
-def test_wait_rejects_missing_requested_row(monkeypatch, tmp_path, capsys):
-    monkeypatch.setattr(box_run, "ssh_out", lambda cmd: tasks(**{"5": {"status": {"Done": "Success"}, "label": "box_run:br:abcd1234:build"}}))
-    monkeypatch.setattr(box_run, "local_reports", lambda *a: tmp_path)
-    def fetch(remote, local):
-        (local / "rows.tsv").write_text("sh:true\t0\n")
-        (local / "requested.tsv").write_text("sh:true\nsh:false\n")
-    monkeypatch.setattr(box_run, "fetch_back", fetch)
-    assert box_run.task_verdict(5, tmp_path, wait=False) == 77
-    assert "missing requested rows" in capsys.readouterr().out
-
-
-def test_copy_back_failure_cannot_reuse_stale_green_rows(monkeypatch, tmp_path, capsys):
-    (tmp_path / "rows.tsv").write_text("sh:true\t0\n")
-    monkeypatch.setattr(box_run, "ssh_out", lambda cmd: tasks(**{"5": {"status": {"Done": "Success"}, "label": "box_run:br:abcd1234:build"}}))
-    monkeypatch.setattr(box_run, "local_reports", lambda *a: tmp_path)
-    monkeypatch.setattr(box_run.subprocess, "run", lambda *a, **kw: SimpleNamespace(returncode=255, stdout=b"", stderr=b""))
-    assert box_run.task_verdict(5, tmp_path, wait=False) == 77
-    assert not (tmp_path / "rows.tsv").exists()
-    assert "copy-back failed" in capsys.readouterr().out
-
-
 def test_fetch_back_extracts_what_the_box_tarred(monkeypatch, tmp_path):
     buf = io.BytesIO()
     with tarfile.open(fileobj=buf, mode="w") as tf:
@@ -232,37 +123,11 @@ def queued_main(monkeypatch, tmp_path, argv, stdout="12\n", picked="2"):
     monkeypatch.setattr(box_run, "run", fake_run)
     monkeypatch.setattr(box_run, "git", lambda *a, repo=None: ("br" if "--abbrev-ref" in a else "deadbeef" * 5) if a[0] == "rev-parse" else "")
     if picked is not None:
-        monkeypatch.setattr(box_run, "pick_gpu", lambda gate=False: picked)
         monkeypatch.setattr(box_run, "gpu_ids", lambda: ["0", "1", "2"])
     monkeypatch.setattr(box_run.subprocess, "run", lambda cmd, **kw: SimpleNamespace(stdout="deadbeef" * 5, returncode=0))
+    monkeypatch.setattr(box_run, "attach_job", lambda *a: 0)
     monkeypatch.setattr(sys, "argv", ["box_run.py", "--repo", str(tmp_path), *argv])
     return box_run.main(), sent
-
-
-def test_one_gpu_queue_uses_existing_busy_group(monkeypatch, tmp_path):
-    monkeypatch.setattr(box_run, "ssh_out", lambda cmd: "GPU 0: RTX 4060 (UUID: GPU-fake)\n" if cmd == "nvidia-smi -L" else "0 1\n")
-    for _ in range(2):
-        rc, sent = queued_main(monkeypatch, tmp_path, ["--queue", "gpu:true"], picked=None)
-        assert rc == 0
-        assert any("-g gpu0 -a 12" in cmd for cmd, _ in sent)
-        assert not any("-g gpu1" in cmd or "-g gpu2" in cmd for cmd, _ in sent)
-
-
-def test_queue_submits_one_ssh_to_the_group_and_returns_the_task_id(monkeypatch, tmp_path, capsys):
-    rc, sent = queued_main(monkeypatch, tmp_path, ["--queue", "--gpu", "1", "determinism"])
-    assert rc == 0
-    pueue = [s for s in sent if "pueue add" in s[0]]
-    assert len(pueue) == 2   # build task (build group, no GPU slot) then the GPU task that waits on it
-    assert "-g build " in pueue[0][0] and base64.b64encode(b"build").decode() in pueue[0][0]
-    cmd, stdin = pueue[1]
-    assert "-g gpu1 -a 12 --print-task-id" in cmd and stdin == box_run.REMOTE.encode()
-    assert base64.b64encode(b"determinism").decode() in cmd
-    assert "queued task=12 group=gpu1" in capsys.readouterr().out
-
-
-def test_queue_gate_goes_to_the_gate_group(monkeypatch, tmp_path):
-    rc, sent = queued_main(monkeypatch, tmp_path, ["--queue", "--gate"])
-    assert rc == 0 and any("-g gate -a 12 --print-task-id" in s[0] for s in sent)
 
 
 def test_blocking_mode_launches_one_detached_job(monkeypatch, tmp_path):
@@ -342,7 +207,7 @@ def harness(monkeypatch, tmp_path, argv, have="", box_has_rc=0, bundle_rc=0, abb
             return SimpleNamespace(returncode=0, stdout=have)
         if cmd[0] == "git" and "bundle" in cmd:
             return SimpleNamespace(returncode=bundle_rc, stdout="", stderr="fatal: Refusing to create empty bundle.")
-        stdout = "9\n" if "pueue add" in last else ""
+        stdout = ""
         if "cat-file -e" in last and box_has_rc == 0:
             stdout = "present\n"
         return SimpleNamespace(returncode=0, stdout=stdout, stderr="")
@@ -460,13 +325,6 @@ def test_lock_timeout_is_a_distinct_rc_and_verdict(tmp_path, capsys):
     assert box_run.gate_verdict(rec) == 3   # not green; no product verdict, the gate falls back to the Windows rows
 
 
-def test_task_status_line_carries_the_verdict(monkeypatch, capsys, tmp_path):
-    monkeypatch.setattr(box_run, "ssh_out", lambda cmd: tasks(**{"8": {"status": {"Done": {"result": {"Failed": 76}}}, "label": "box_run:b:abcd1234:gpu0"}}))
-    monkeypatch.setattr(box_run, "fetch_back", lambda *a: None)
-    assert box_run.task_verdict(8, tmp_path, wait=False) == 76
-    assert "verdict=LOCK_TIMEOUT" in capsys.readouterr().out
-
-
 def test_sh_rows_with_spaces_and_slashes_are_passed_as_argv_not_spliced(tmp_path):
     # The generated script text is checked, not executed (no bash spawn).
     assert """bash -c 'cd "$1" && eval "$2"' _ "$S" "$cmd" """.strip() in box_run.REMOTE   # the row travels as argv, never spliced into the command line
@@ -497,12 +355,6 @@ def test_unit_row_configures_the_doctest_tier_with_the_box_clang_toolchain():
     i = box_run.REMOTE.index("    unit)")
     row = box_run.REMOTE[i:box_run.REMOTE.index("    build)", i)]
     assert "-S \\$PWD/tests/unit" in row and "box_exclude.txt" in row and "-DCMAKE_CXX_COMPILER=clang++-20" in row and "-DCMAKE_C_COMPILER=clang-20" in row and "mc2_tests" in row and "-stdlib=libc++" in row
-
-
-def test_build_and_unit_rows_queue_in_the_build_group_and_hold_no_gpu_slot(monkeypatch, tmp_path):
-    rc, sent = queued_main(monkeypatch, tmp_path, ["--queue", "--gpu", "1", "build"])
-    pueue = [s for s in sent if "pueue add" in s[0]]
-    assert rc == 0 and len(pueue) == 1 and "-g build --print-task-id" in pueue[0][0] and "-g gpu" not in pueue[0][0]
 
 
 def test_build_runs_before_the_gpu_lock_and_on_the_build_cores():
@@ -553,14 +405,15 @@ def test_exit_trap_clears_the_owner_file_and_lane_lock_serialises_runs():
 def test_ssh_options_fail_fast_and_script_is_uploaded_under_a_temp_name(monkeypatch, tmp_path):
     o = " ".join(box_run.SSH)
     assert "BatchMode=yes" in o and "ConnectTimeout=15" in o and "StrictHostKeyChecking=accept-new" in o
-    rc, sent = queued_main(monkeypatch, tmp_path, ["--queue", "--gpu", "1", "determinism"])
-    assert all(".new.$$ && mv -f" in c for c, _ in sent if "pueue add" in c)
+    rc, sent = queued_main(monkeypatch, tmp_path, ["--gpu", "1", "determinism"])
+    launches = [c for c, _ in sent if "setsid -f bash" in c]
+    assert launches and all(".new.$$" in c and "mv " in c for c in launches)
 
 
 def test_cap0_is_dropped_once_head_contains_the_headless_present_fix(monkeypatch, tmp_path):
     monkeypatch.setattr(box_run, "has_vk_headless", lambda repo: True)
-    rc, sent = queued_main(monkeypatch, tmp_path, ["--queue", "--gpu", "1", "smoke-lite"])
-    cmd = [c for c, _ in sent if "pueue add" in c][-1]
+    rc, sent = queued_main(monkeypatch, tmp_path, ["--gpu", "1", "smoke-lite"])
+    cmd = [c for c, _ in sent if "setsid -f bash" in c][-1]
     assert " 1 " + base64.b64encode(b"smoke-lite").decode() not in cmd and " 0 " + base64.b64encode(b"smoke-lite").decode() in cmd
 
 

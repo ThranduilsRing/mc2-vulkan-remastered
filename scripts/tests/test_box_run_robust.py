@@ -37,7 +37,7 @@ def test_box_requested_probe_fails_is_loud_failure_not_pc(monkeypatch, capsys):
 
 def test_queue_and_gate_and_numeric_gpu_also_fail_loudly(monkeypatch):
     seen = _pc_run(monkeypatch)
-    for argv in (["--queue", "--", "unit"], ["--gate"], ["--gpu", "2", "--", "smoke-lite"]):
+    for argv in (["--detach", "--", "unit"], ["--gate"], ["--gpu", "2", "--", "smoke-lite"]):
         assert _main(monkeypatch, *argv) == box_run.UNREACHABLE_EXIT, argv
     assert seen == []
 

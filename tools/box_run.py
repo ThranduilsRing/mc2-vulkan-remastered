@@ -6,7 +6,7 @@
     py -3 tools/box_run.py --gpu 0 -- smoke-lite capture:mc2_01:mc2_01_saved_205644 determinism:mc2_10
     py -3 tools/box_run.py --seed          # once: build the golden install on the box (needs the Windows golden)
     py -3 tools/box_run.py --resume RUN_ID
-    py -3 tools/box_run.py --detach -- <rows>   # anything over ~5 min: prints RUN_ID at once; then --wait RUN_ID (the pueue --queue/--wait path needs the box queue, which is down)
+    py -3 tools/box_run.py --detach -- <rows>   # anything over ~5 min: prints RUN_ID at once; then --wait RUN_ID (there is no pueue queue on the box: --queue and --status ID are gone)
 Exit 6 = box unreachable (no silent PC fallback; --allow-local opts in), 7 = SSH link lost while polling (run lives on: --resume RUN_ID).
 
 Steps (each timed, summary printed at the end): lock a GPU, git-bundle HEAD to the box mirror, clang build in
@@ -954,7 +954,11 @@ REMOTE = REMOTE.replace("#@@FRESH_FN@@", FRESH_FN + BUILD_SEM + GAME_CHECK).repl
 
 @lru_cache(maxsize=1)
 def ssh_mux_supported():
-    # Native OpenSSH lacks ControlMaster and Git for Windows can reset the mux socket.
+    # Native OpenSSH lacks ControlMaster and Git for Windows can reset the mux socket (12-09: ~40 s handshake per call through the vast.ai proxy);
+    # MC2_BOX_SSH_MUX=1 opts a Windows host in (ControlPersist keeps ONE connection for every call that follows), =0 opts a POSIX host out.
+    forced = os.environ.get("MC2_BOX_SSH_MUX")
+    if forced in ("0", "1"):
+        return forced == "1"
     return os.name != "nt"
 
 
@@ -966,7 +970,7 @@ def run(cmd, *, long_lived=False, **kw):
         identity = f"{SSH_REPO.resolve()}:{HOST}:{PORT}:{KEY}"
         socket = (SSH_POOL / hashlib.sha256(identity.encode()).hexdigest()[:20]).as_posix()
         cmd = [cmd[0], "-o", f"ControlPath={socket}", "-o", "ControlMaster=auto",
-               "-o", "ControlPersist=15s", *cmd[1:]]
+               "-o", "ControlPersist=120s", *cmd[1:]]
     global SSH_CALLS
     SSH_CALLS += 1
     check = kw.pop("check", False)
@@ -1191,7 +1195,8 @@ def seed(check_only):
     return 0
 
 
-PUEUE = "/workspace/toolchains/pueue/pueue"   # queue: see box-game-runs.md "Queue"
+# kept only for tools/box_filler_push.py (its own pueue use; box_run itself no longer queues: --queue / --status ID are gone)
+PUEUE = "/workspace/toolchains/pueue/pueue"
 # copy-back: *.tsv, *.json, images, and the logs: the last 200 lines of each top-level log, every *.log/*.txt below a sub-directory whole when it is under
 # LOGCAP_KB (smoke and row diagnostics; two lanes lost theirs on 2026-12-07 when only json/png came back) and the last 200 lines of the bigger ones
 LOGCAP_KB = 4096
@@ -1305,21 +1310,6 @@ def choose_gpu(ids, load, gate_gpu="", gate=False):
         return gg
     pool = [g for g in ids if g != gg] or ids
     return min(pool, key=lambda g: (load.get(g, 99), int(g)))
-
-
-def pick_gpu(gate=False):
-    """Least queued+running tasks among GPUs that actually exist (see choose_gpu for the gate GPU rule)."""
-    ids = gpu_ids()
-    out = ssh_out(f"for g in {' '.join(ids)}; do echo $g $({PUEUE} status -g gpu$g --json | jq '[.tasks[]|select(.status|tostring|test(\"Queued|Running\"))]|length'); done; "
-                  "echo GATE $(. /workspace/locks/cores.env 2>/dev/null; echo ${GATE_GPU:-})")
-    load, gate_gpu = {}, ""
-    for line in out.splitlines():
-        p = line.split()
-        if len(p) == 2 and p[0] == "GATE":
-            gate_gpu = p[1]
-        elif len(p) == 2 and p[1].isdigit():
-            load[p[0]] = int(p[1])
-    return choose_gpu(ids, load, gate_gpu, gate)
 
 
 from smoke_lib.paths import PROOF_ROOT
@@ -1445,21 +1435,6 @@ def fetch_back(out_remote, local_out):
         tf.extractall(local_out, filter="data")
 
 
-def task_state(tid):
-    """(state, rc or None, label) of a pueue task; state is Queued/Running/Done/... or missing"""
-    d = json.loads(ssh_out(f"{PUEUE} status --json") or "{}").get("tasks", {})
-    t = d.get(str(tid))
-    if not t:
-        return "missing", None, ""
-    st = t["status"]
-    state, body = next(iter(st.items())) if isinstance(st, dict) else (st, None)
-    # Pueue serializes Done as the result itself ("Success" or {"Failed": n}).
-    # Accept the older nested fixture shape too, but never guess FAIL for an unknown result.
-    res = body.get("result", body) if isinstance(body, dict) else body
-    rc = None if state != "Done" else (0 if res == "Success" else res.get("Failed", RC_BOX_INFRA) if isinstance(res, dict) else RC_BOX_INFRA)
-    return state, rc, t.get("label", "")
-
-
 def row_codes(tsv):
     return [ln.rpartition("\t")[2].strip() for ln in tsv.read_text().splitlines()] if tsv.exists() else []
 
@@ -1479,47 +1454,6 @@ def verdict(rc, codes=()):
     if str(RC_NO_BASELINE) in codes and all(c in ("0", str(RC_NO_BASELINE)) for c in codes):
         return "NO_BASELINE", 4
     return "FAIL", 1
-
-
-def task_verdict(tid, repo, wait):
-    """ONE line: box_run task=<id> state=<..> rc=<..> rows=<pass>/<total>. --wait blocks, then copies the reports back."""
-    state, rc, rows, table, detail = "unknown", None, "", [], ""
-    try:
-        if wait:
-            w = run([*SSH, f"{PUEUE} wait {tid} >/dev/null 2>&1"], long_lived=True)
-            if w.returncode:
-                raise OSError(f"pueue wait failed rc={w.returncode}")
-        state, rc, label = task_state(tid)
-        parts = label.split(":")   # box_run:<lane>:<sha8>:<group>[:<branch>]
-        name, code = ("", 2)
-        if state == "Done":
-            if len(parts) not in (4, 5) or parts[0] != "box_run":
-                raise OSError("task has no box_run report label")
-            local_out = local_reports(repo, parts[2])
-            local_out.mkdir(parents=True, exist_ok=True)
-            fetch_back(f"/workspace/lanes/{parts[1]}/out/{parts[2]}", local_out)
-            tsv = local_out / "rows.tsv"
-            table = [ln.rsplit("\t", 1) for ln in tsv.read_text().splitlines()] if tsv.exists() else []
-            if any(len(r) != 2 or not r[1].isdigit() for r in table):
-                raise OSError("invalid rows.tsv")
-            v = [r[1] for r in table]
-            rows = f" rows={sum(x == '0' for x in v)}/{len(v)} reports={local_out}"
-            name, code = verdict(rc, v)
-            requested = local_out / "requested.tsv"
-            if requested.exists() and code not in (RC_LOCK_TIMEOUT, RC_BOX_INFRA):
-                from collections import Counter
-                missing = Counter(requested.read_text().splitlines()) - Counter(r[0] for r in table)
-                if missing:
-                    raise OSError(f"missing requested rows: {list(missing)}")
-            if name == "BOX_INFRA":
-                detail = "wrapper failed outside rows or row evidence missing"
-        elif state == "missing" or wait:
-            raise OSError(f"task did not complete: {state}")
-    except (OSError, ValueError, tarfile.TarError, subprocess.SubprocessError) as exc:
-        name, code, detail = "BOX_INFRA", RC_BOX_INFRA, str(exc)
-    print(f"[box_run] task={tid} state={state} rc={'-' if rc is None else rc}{rows}" + (f" verdict={name} exit={code}" if name else "")
-          + (f" detail={json.dumps(detail)}" if detail else "") + (f" table={json.dumps(table)}" if name else ""))
-    return code
 
 
 def refuse_dirty(rows):
@@ -1644,10 +1578,9 @@ def main():
     ap.add_argument("--gate", action="store_true", help="merge gate rows and queue priority, using available GPUs")
     ap.add_argument("--seed", action="store_true", help="sync PC golden assets (with --dry-run: check parity only)")
     ap.add_argument("--probe", action="store_true", help="exit 0 if the box answers SSH (merge_gate uses this to choose its host)")
-    ap.add_argument("--queue", action="store_true", help="submit to the box's pueue group (gpuN, or gate with --gate) and print the task id at once instead of blocking")
     ap.add_argument("--resume", metavar="RUN_ID", help="reattach to a detached run and retrieve its remaining reports")
-    ap.add_argument("--wait", metavar="ID", help="wait, fetch reports and print row table: 0 PASS, 1 row FAIL, 4 NO_BASELINE, 76 LOCK_TIMEOUT, 77 BOX_INFRA")
-    ap.add_argument("--status", metavar="ID", nargs="?", const="", help="with ID: ONE state line for queued task ID (exit 0 done+ok, 1 failed, 2 queued/running); with no ID: print the box's STATUS.json (GPU lock holders, load, free disk)")
+    ap.add_argument("--wait", metavar="RUN_ID", help="collect a --detach run (same as --resume RUN_ID); the pueue task-id form is gone, the box has no pueue")
+    ap.add_argument("--status", action="store_true", help="print the box's STATUS.json (GPU lock holders, load, free disk); there is no per-task status, use --detach/--wait RUN_ID")
     ap.add_argument("--gpu-strict", action="store_true", help="wait for --gpu N only; otherwise fall back to another discovered GPU")
     ap.add_argument("--cleanup", metavar="BRANCH", help="remove BRANCH's lane on the box (dir, runner script, mirror ref, worktree entry); refuses a lane a live process uses")
     ap.add_argument("--dry-run", action="store_true", help="print run paths without contacting the box; with --cleanup: print removals")
@@ -1662,7 +1595,7 @@ def main():
     repo = Path(a.repo)
     SSH_REPO = repo
     retired = box_retired()
-    box_only = bool(a.resume or a.probe or a.cleanup or a.deploy_box or a.seed or a.wait or a.status is not None)
+    box_only = bool(a.resume or a.probe or a.cleanup or a.deploy_box or a.seed or a.wait or a.status)
     if retired and box_only and not a.dry_run:
         print(RETIRED_MESSAGE, file=sys.stderr)   # nothing on a retired box to probe, clean, seed, resume or wait on
         return RETIRED_EXIT
@@ -1677,8 +1610,8 @@ def main():
         print(f"[box_run] LOUD: --allow-local: the box probe failed {PROBE_ATTEMPTS} times, so these rows go to the PC (tools/pc_run.py), not the box", file=sys.stderr, flush=True)
         local = True
     if local:
-        if box_only or a.queue:
-            print("[box_run] --local: nothing to clean/seed/queue/wait on (the PC runs rows in the foreground); nothing done")
+        if box_only:
+            print("[box_run] --local: nothing to clean/seed/wait on (the PC runs rows in the foreground); nothing done")
             return 0 if (a.cleanup or a.deploy_box or a.seed) else 2
         sys.path.insert(0, str(Path(__file__).resolve().parent))
         import pc_run
@@ -1686,8 +1619,10 @@ def main():
         if not rows:
             ap.error("give at least one row, e.g. smoke-lite")
         return pc_run.run_rows(rows, repo, dry_run=a.dry_run)
-    if a.wait and "/" in a.wait and not a.resume:
-        a.resume, a.wait = a.wait, None   # --wait takes a --detach RUN_ID as well as a queued task id
+    if a.wait and not a.resume:
+        if "/" not in a.wait:
+            ap.error("--wait takes the RUN_ID that --detach printed (lane/sha8/nonce); there is no pueue task queue on the box")
+        a.resume, a.wait = a.wait, None
     if a.resume:
         if not re.fullmatch(r"[A-Za-z0-9_-][A-Za-z0-9_.-]*/[0-9a-f]{8}/[0-9a-f]{32}", a.resume):
             ap.error("invalid box run ID")
@@ -1708,10 +1643,8 @@ def main():
         return box_cleanup(a.cleanup, a.dry_run)
     if a.deploy_box:
         return deploy_box(a.revert)
-    if a.status == "":
+    if a.status:
         return box_status()
-    if a.wait or a.status:
-        return task_verdict(a.wait or a.status, repo, wait=bool(a.wait))
     if a.seed:
         return seed(a.dry_run)
     if a.gate and not a.rows:
@@ -1786,37 +1719,6 @@ def main():
         runner = f"env MC2_BOX_MERGE=1 {runner}"
     if os.environ.get("MC2_BOX_GPU_SLOTS", "").isdigit():   # K override for this run only (the box default is GPU_SLOTS in cores.env)
         runner = f"env MC2_BOX_GPU_SLOTS={os.environ['MC2_BOX_GPU_SLOTS']} {runner}"   # a busy --gpu N falls back to auto unless --gpu-strict
-    if a.queue:   # submit to the pueue group and return the task id; --wait/--status give the verdict later
-        if gpu == "auto":
-            if cap0:
-                if "0" not in gpu_ids():
-                    print("[box_run] capture GPU 0 does not exist on the box")
-                    return 2
-                gpu = "0"
-            else:
-                gpu = pick_gpu(gate=a.gate)
-        elif any(x not in NO_GPU_ROWS for x in a.rows) and gpu not in gpu_ids():
-            print(f"[box_run] GPU {gpu} does not exist on the box")
-            return 2
-        grp = "gate" if a.gate else f"gpu{gpu}"
-        if all(x in NO_GPU_ROWS for x in a.rows):
-            grp = "build"   # build-only / unit-only: never touches a GPU, so it queues in the build group and holds no gpuN slot
-        label = f"box_run:{branch}:{sha[:8]}:{grp}" + (f":{identity}" if identity != branch else "")
-        after = ""
-        if grp != "build":   # GPU rows: build first in the build group (BUILD_CPUS), then the GPU task, which finds the tree built and only takes the lock for the rows
-            rb = run([*SSH_STDIN, f"cat > {script}.new.$$ && mv -f {script}.new.$$ {script} && {PUEUE} add -g build --print-task-id -l box_run:{branch}:{sha[:8]}:build:{identity} -- bash {script} {gpu} {branch} {sha} {out_remote} {cap0} {rows_b64(['build'])} {identity}"],
-                     input=REMOTE.encode(), capture_output=True)
-            bt = (rb.stdout.decode(errors="replace") if isinstance(rb.stdout, bytes) else rb.stdout).strip().splitlines()
-            if rb.returncode == 0 and bt and bt[-1].isdigit():
-                after = f"-a {bt[-1]} "
-        r = run([*SSH_STDIN, f"cat > {script}.new.$$ && mv -f {script}.new.$$ {script} && {PUEUE} add -g {grp} {after}--print-task-id -l {label} -- {runner} {script} {gpu} {branch} {sha} {out_remote} {cap0} {rows_b64(a.rows)} {identity}"],
-                input=REMOTE.encode(), capture_output=True)   # bytes: text mode would turn LF into CRLF on Windows and bash chokes on the CR
-        out = r.stdout.decode(errors="replace") if isinstance(r.stdout, bytes) else r.stdout
-        err = r.stderr.decode(errors="replace") if isinstance(r.stderr, bytes) else r.stderr
-        tid = out.strip().splitlines()[-1] if r.returncode == 0 and out.strip() else ""
-        print(f"[box_run] queued task={tid} group={grp} sha={sha[:12]} reports={local_out}" if tid else f"[box_run] queue submit FAILED rc={r.returncode} {err.strip()[-200:]}")
-        print(f"[box_run] ssh calls this submit: {SSH_CALLS}", flush=True)
-        return 0 if tid else 1
     t1 = time.time()
     nonce = uuid.uuid4().hex
     run_id = f"{branch}/{sha[:8]}/{nonce}"
