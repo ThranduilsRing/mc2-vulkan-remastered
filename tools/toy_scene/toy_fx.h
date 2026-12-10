@@ -19,6 +19,7 @@ struct Shot {
     glm::vec3 muzzle{-90, -10, 14}, target{90, 20, 6};
     float period = 1.5f;
     bool beam = true;      // false: no beam, one gosFX effect (explosion / smoke) started at `target` from effects.csv row `effectRow`
+    float flight = 0;      // > 0: a projectile (PPC / missile): the trail effect flies muzzle -> target over `flight` s, the hit effect starts at arrival
     bool loop = false;     // the effect loops (smoke) instead of playing out once per period
     int effectRow = -1;    // data/objects/effects.csv row: names the muzzle flash, hit and miss gosFX effects (-1: none)
     bool water = false;    // the target is on water: the water-miss puff replaces the ground hit (set by the scene)
