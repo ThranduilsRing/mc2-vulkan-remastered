@@ -41,7 +41,7 @@ def slot(tmp_path, monkeypatch):
     monkeypatch.setattr(lane_slot, "SCRATCH", str(tmp_path / "scratch"))
     monkeypatch.setattr(lane_slot, "INSTALLS", str(tmp_path / "inst"))
     monkeypatch.setattr(lane_slot, "STRAY_DIR", str(tmp_path / "stray"))
-    monkeypatch.setattr(lane_slot, "MIN_FREE_GB", (0, 0))   # the host's real free space is not under test unless a test sets it
+    monkeypatch.setattr(lane_slot, "MIN_FREE_GB", (0, 0, 0))   # the host's real free space is not under test unless a test sets it
     return r
 
 
@@ -112,9 +112,19 @@ def test_release_prunes_slot_scratch_and_non_warm_trees_only(slot):
     for name in ("scratch", "build-finish-base", "build-clang-rel", "build64-tests", "build-alltargets", "build64-ninja", "build-cc-tests"):
         Path(slot, name).mkdir()
         (Path(slot, name) / "f.bin").write_bytes(b"x")
+    Path(slot, "scratch", "old").mkdir()
+    _age(Path(slot, "scratch", "old", "f.bin"))
+    Path(slot, "scratch", "f.bin").unlink()
     assert sorted(lane_slot.prune_slot_tree(slot)) == sorted(lane_slot.RELEASE_PRUNE)   # release calls this for every mc2-slotNN
     assert [n for n in lane_slot.RELEASE_PRUNE if Path(slot, n).exists()] == []
     assert Path(slot, "build64-ninja", "f.bin").exists() and Path(slot, "build-cc-tests", "f.bin").exists()
+
+
+def _age(p, secs=3600):
+    p.write_bytes(b"x")
+    t = time.time() - secs
+    os.utime(p, (t, t))
+    os.utime(p.parent, (t, t))
 
 
 def test_prune_never_deletes_a_tree_with_tracked_files(slot):
@@ -126,13 +136,71 @@ def test_prune_never_deletes_a_tree_with_tracked_files(slot):
     assert Path(slot, "scratch", "kept.txt").exists()
 
 
-def test_acquire_refuses_a_new_lane_under_the_disk_floor(slot, monkeypatch):
-    monkeypatch.setattr(lane_slot, "MIN_FREE_GB", (50, 25))
+@pytest.mark.parametrize("failure", ["rc", "timeout"])
+def test_prune_keeps_every_tree_when_git_fails(slot, monkeypatch, failure):
+    """ls-files failing (index.lock, timeout) must read as 'unknown', never as 'nothing tracked'."""
+    for name in lane_slot.RELEASE_PRUNE:
+        Path(slot, name).mkdir()
+        _age(Path(slot, name, "f.bin"))
+    monkeypatch.setattr(lane_slot, "git", lambda *a, **k: (128 if failure == "rc" else lane_slot.TIMED_OUT, "", "index.lock"))
+    assert lane_slot.prune_slot_tree(slot) == []
+    assert all(Path(slot, n, "f.bin").exists() for n in lane_slot.RELEASE_PRUNE)
+
+
+def test_prune_skips_recent_folders_and_archives_crash_files(slot, monkeypatch, tmp_path):
+    monkeypatch.setattr(lane_slot, "CRASH_ARCHIVE", str(tmp_path / "crashes"))
+    s = Path(slot, "scratch")
+    (s / "live").mkdir(parents=True)
+    (s / "live" / "now.txt").write_text("being written")                 # newer than RECENT_SECS: an agent may still run
+    (s / "dead" / "sub").mkdir(parents=True)
+    _age(s / "dead" / "sub" / "a.log")
+    _age(s / "dead" / "sub" / "crash.dmp")
+    _age(s / "dead" / "mc2.pdb")
+    lane_slot.prune_slot_tree(slot)
+    assert (s / "live" / "now.txt").exists() and not (s / "dead").exists()
+    kept = sorted(p.name for p in (tmp_path / "crashes").rglob("*") if p.is_file())
+    assert kept == ["crash.dmp", "mc2.pdb"]
+
+
+def test_prune_continues_past_a_failing_folder_and_a_junction(slot, monkeypatch, tmp_path, capsys):
+    s = Path(slot, "scratch")
+    for n in ("a", "b"):
+        (s / n).mkdir(parents=True)
+        _age(s / n / "f.bin")
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (outside / "keep.txt").write_text("not ours")
+    try:
+        os.symlink(outside, s / "link", target_is_directory=True)
+    except (OSError, NotImplementedError):
+        pytest.skip("cannot create a link here")
+    real = lane_slot.shutil.rmtree
+
+    def boom(path, **kw):
+        if str(path).endswith("a"):
+            raise PermissionError("locked")
+        return real(path, **kw)
+    monkeypatch.setattr(lane_slot.shutil, "rmtree", boom)
+    assert lane_slot.prune_slot_tree(slot) == []   # scratch not fully gone
+    assert (s / "a").exists() and not (s / "b").exists() and (outside / "keep.txt").exists()
+    assert "kept" in capsys.readouterr().out
+
+
+def test_acquire_refuses_a_new_lane_under_the_disk_floor(slot, monkeypatch, capsys):
+    monkeypatch.setattr(lane_slot, "MIN_FREE_GB", (50, 40, 40))
     monkeypatch.setattr(lane_slot.shutil, "disk_usage", lambda p: SimpleNamespace(free=10 * 2**30))
     with pytest.raises(SystemExit, match="under the 50 GiB floor"):
         lane_slot.acquire("claude/lane-x", no_warm=True)
-    monkeypatch.setenv("MC2_MIN_FREE_GB", "5,5")
-    lane_slot.check_disk_budget()   # the env override lowers the floor below the 10 GiB free
+    monkeypatch.setenv("MC2_MIN_FREE_GB", "5,5,5")
+    lane_slot.check_disk_budget()   # the override lowers every floor below the 10 GiB free, and says so
+    assert "override in effect" in capsys.readouterr().out
+
+
+def test_acquire_checks_the_c_floor(slot, monkeypatch):
+    monkeypatch.setattr(lane_slot, "MIN_FREE_GB", (0, 0, 40))
+    monkeypatch.setattr(lane_slot.shutil, "disk_usage", lambda p: SimpleNamespace(free=10 * 2**30))
+    with pytest.raises(SystemExit, match=r"C: \(system\)"):
+        lane_slot.check_disk_budget()
 
 
 def test_release_and_reacquire_keep_install_and_scratch(slot):

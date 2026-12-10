@@ -41,7 +41,7 @@ def test_branch_plan_never_moves_an_existing_branch(tmp_path):
 
 @pytest.fixture(autouse=True)
 def _no_disk_floor(monkeypatch):
-    monkeypatch.setattr(lane_slot, "MIN_FREE_GB", (0, 0))   # the host's real free space is not under test here
+    monkeypatch.setattr(lane_slot, "MIN_FREE_GB", (0, 0, 0))   # the host's real free space is not under test here
 
 
 def test_release_takes_short_names():

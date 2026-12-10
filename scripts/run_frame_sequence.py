@@ -49,10 +49,11 @@ def frame_diffs(pngs: "list[Path]") -> "list[dict]":
 
 
 def compact_sequence(pngs: "list[Path]") -> int:
-    """Re-encode each seq_NNNN.png as seq_NNNN.jpg (q92) and drop the PNG; returns the bytes freed. The per-pair diffs are computed from
-    the PNGs first, so only the viewing copy is lossy. A 1080p sequence was ~5.7 MB a frame (136 GB of box proofs); MC2_SEQ_KEEP_PNG=1 keeps them."""
+    """ARCHIVAL ONLY: re-encode each seq_NNNN.png as seq_NNNN.jpg (q92) and drop the PNG; returns the bytes freed. Runs only when
+    MC2_SEQ_ARCHIVE_JPG=1 (set it for a run whose verdict is already in; main-vs-tip diffs and look metrics need the PNGs, so the default
+    keeps them); MC2_SEQ_KEEP_PNG=1 always wins. Never applied to existing proofs. A 1080p frame is ~5.7 MB (136 GB of box proofs)."""
     import os
-    if os.environ.get("MC2_SEQ_KEEP_PNG") == "1":
+    if os.environ.get("MC2_SEQ_ARCHIVE_JPG") != "1" or os.environ.get("MC2_SEQ_KEEP_PNG") == "1":
         return 0
     from PIL import Image
     freed = 0
