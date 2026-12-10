@@ -335,7 +335,8 @@ def test_sh_rows_with_spaces_and_slashes_are_passed_as_argv_not_spliced(tmp_path
     # The generated script text is checked, not executed (no bash spawn).
     assert """bash -c 'cd "$1" && eval "$2"' _ "$S" "$cmd" """.strip() in box_run.REMOTE   # the row travels as argv, never spliced into the command line
     assert "tr -c 'A-Za-z0-9._-' _" in box_run.REMOTE                                      # the log name is sanitised (spaces, quotes, slashes)
-    assert 'sh:*|cpu:*)  cmd="${row#*:}"' in box_run.REMOTE
+    assert 'sh:*)        cmd="trap bq_release EXIT; ${row#*:}"' in box_run.REMOTE
+    assert 'cpu:*)       cmd="${row#*:}"' in box_run.REMOTE
 
 
 def test_presubmit_warns_when_the_tip_lacks_the_box_clang_fix(monkeypatch, capsys):
@@ -397,7 +398,7 @@ def test_only_game_rows_take_the_lock_cpu_rows_run_first_under_timeout():
     assert 'grh() { nice -n 19 taskset -c "$BCPUS" xvfb-run' in r
     assert "$RUN env" in r and "timeout -k 30 $TMO bash -c" in r and "unit) TMO=1200" in r and "smoke*|screen:*) TMO=600;; capture:*) TMO=1500" in r and "*) TMO=1800" in r
     assert r.count("gr timeout -k 30 1500 python3 tools/visual_verify/capture.py") == 2   # the ab capture arms outlast a 600 s lease wait + 1080p load at ~9 fps
-    assert "sh:*|cpu:*)  cmd=" in r and "gpu:*)" in r
+    assert "sh:*)" in r and "cpu:*)" in r and "gpu:*)" in r
     assert "(SECONDS - LW0)" in r   # the 30 min lock wait is not eaten by the build
 
 

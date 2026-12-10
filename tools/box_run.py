@@ -462,7 +462,12 @@ bq_guard() {   # bq_guard <log> <marker>; run in the background, stop with bq_un
   done
 }
 bq_unguard() { [ -n "${WD:-}" ] && { kill "$WD" 2>/dev/null; wait "$WD" 2>/dev/null; }; WD=""; }
-bq_release() { [ -n "$TK" ] && rm -f "$TK"; TK=""; }
+bq_release() {
+  if [ -n "$TK" ] && rm -f "$TK"; then
+    echo "[box_run] build slot released"
+  fi
+  TK=""
+}
 '''
 
 # Retain the watchdog for direct foreground callers. Blocking box_run jobs
@@ -735,6 +740,8 @@ printf '%s\n' "${ROWS[@]}" > "$OUT/requested.tsv"
 BCPUS=${BUILD_CPUS:-}   # builds: the dedicated BUILD_CPUS of cores.env at nice 19, BUILDS at a time (bq_acquire), no GPU lock held (the lock only wraps game rows). No default: a map sized from nproc was the bug (nproc 64, quota 30.72)
 [ -n "$BCPUS" ] || { echo "[box_run] BOX_INFRA: /workspace/locks/cores.env has no BUILD_CPUS (deploy: py -3 tools/box_run.py --deploy-box)"; exit 77; }
 BUILD_J=$(bq_j "$PURPOSE")
+export BQ BR BUILDS BUILD_J
+export -f bq_acquire bq_release bq_scan bq_alive bq_now bq_waiting_line bq_stalled
 export GIT_LFS_SKIP_SMUDGE=1
 # source: bundle was fetched into the mirror as refs/lanes/$BR by the Windows half
 git -C $MIRROR worktree prune 2>/dev/null   # an evicted lane dir leaves a dangling worktree record that blocks `worktree add`
@@ -1023,7 +1030,8 @@ for row in "${ROWS[@]}"; do
                  # contact.png and a motion strip, all under $OUT/toyfx. e.g. toyfx:laser,pulse:day,night:1920x1080,4096x2160:8
                  IFS=: read -r _ fxl fxp fxr fxs <<< "$row"
                  cmd="python3 tools/toy_scene/fx_sheet.py --exe $I/mc2_toy_scene --cwd $I --out $OUT/toyfx --fx ${fxl:-all} --presets ${fxp:-day,night} --res ${fxr:-1920x1080} --strip ${fxs:-0}" ;;
-    sh:*|cpu:*)  cmd="${row#*:}" ;;   # CPU-only command: no GPU lock
+    sh:*)        cmd="trap bq_release EXIT; ${row#*:}" ;;
+    cpu:*)       cmd="${row#*:}" ;;   # CPU-only command: no GPU lock
     gpu:*)       cmd="${row#gpu:}" ;;   # arbitrary command that runs the game: takes the lock
     syncval*)    # SYNCVAL row type: Khronos sync validation as a standing gate. syncval (= tier1) | syncval:aa_off | :aa_fxaa | :aa_cmaa | :cold_bake | :nowater | :canary
                  # Every arm fails on any SYNC-HAZARD / severity=error line (run_smoke's vk_validation grade, MC2_VULKAN_VALIDATION=sync, layer_enabled required).
