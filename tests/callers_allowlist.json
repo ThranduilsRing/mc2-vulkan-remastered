@@ -369,5 +369,6 @@
   "tools/box/tsan_run.sh": "Box TSan overlap run, operator-run as 'sh:bash tools/box/tsan_run.sh' through tools/box_run.py row text (usage in its header); no repo caller by design.",
   "tools/brief_lint.py": "Called by A:/Games/mc2-ops/brief.py (outside the repo) when a brief is admitted; also operator-run (py -3 tools/brief_lint.py <brief.md>).",
   "tools/test_brief_lint.py": "Dynamically discovered pytest module through scripts/run_tools_tests.py (tools_tests); no literal caller names the module.",
-  "tools/lane_liveness.py": "Operator/tick-run lane liveness check (py -3 tools/lane_liveness.py [--hours N]); exit 1 lists dead claimed lanes; no in-repo caller by design."
+  "tools/lane_liveness.py": "Operator/tick-run lane liveness check (py -3 tools/lane_liveness.py [--hours N]); exit 1 lists dead claimed lanes; no in-repo caller by design.",
+  "tools/main_red_alarm.py": "Operator/tick-run post-push main check (guard, verify, check subcommands; usage in its docstring); no in-repo caller by design."
 }
