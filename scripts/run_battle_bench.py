@@ -540,7 +540,7 @@ def main():
     parser.add_argument("--ref-commit", help="resolved historical SHA for --stock-corner")
     parser.add_argument("--out", type=Path)
     parser.add_argument("--runs", type=int, default=None, help="default 1 (2 with --acceptance)")
-    parser.add_argument("--duration", type=int, default=None, help="default 20 (30 with --acceptance)")
+    parser.add_argument("--duration", type=int, default=None, help="seconds per run, 20..300; default 20 (30 with --acceptance); over 30 is a soak")
     parser.add_argument("--acceptance", action="store_true",
                         help="orchestrator acceptance bench in a quiet window: hold the exclusive host lease around each launch "
                              "(without it launches use a normal slot and the numbers are provisional)")
@@ -556,8 +556,8 @@ def main():
     if args.stock_corner:
         return stock_main(args)
     args.runs, args.duration = resolve_lengths(args.runs, args.duration, args.acceptance)
-    if args.runs < 1 or not 20 <= args.duration <= 30:
-        parser.error("--runs >=1 and --duration 20..30 required")
+    if args.runs < 1 or not 20 <= args.duration <= 300 or (args.acceptance and args.duration > 30):
+        parser.error("--runs >=1 and --duration 20..300 required (acceptance: 20..30; longer is a soak, see scripts/profile_4k.py soak tables)")
     started = time.monotonic()
     scenario = json.loads(SCENARIO.read_text(encoding="utf-8"))
     identity = ms.identity_block(generator="battle_bench", exe_path=args.exe, repo_root=ROOT, deploy_target=args.exe.parent)

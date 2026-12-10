@@ -11,10 +11,12 @@ every pass). Output: <out>/profile-4k.json (per-frame lists kept), profile-4k.md
 from __future__ import annotations
 
 import argparse
+import contextlib
 import json
 import math
 import os
 import statistics
+import subprocess
 import sys
 import threading
 from pathlib import Path
@@ -195,6 +197,80 @@ def write_reports(out, sha, scenes, note):
     return ranked
 
 
+ONSCREEN_LOCK = Path("G:/mc2-tmp/onscreen.lock")
+WHOSE_MC2 = Path("A:/Games/mc2-ops/whose_mc2.py")
+
+
+def onscreen_setup():
+    """Fullscreen on the real monitor (owner 2026-12-09 20:45): lift the runner's windowed/offscreen forcing for this process only."""
+    os.environ["MC2_HARNESS_ALLOW_FOREGROUND"] = "1"
+    rbb.runner.FORCED_ENV.pop("MC2_WINDOW_OFFSCREEN", None)
+    rbb.runner.FORCED_ENV["MC2_WINDOWED"] = "0"
+
+
+class OnscreenLock:
+    """G:/mc2-tmp/onscreen.lock: created only if absent, deleted on exit; one on-screen run at a time across lanes."""
+
+    def __enter__(self):
+        pause = threading.Event()
+        while True:
+            rc = subprocess.run([sys.executable, str(WHOSE_MC2)], capture_output=True, text=True).returncode
+            if rc == 3:
+                print("[profile-4k] whose_mc2 exit 3 (owner game): waiting", flush=True)
+                pause.wait(30)
+                continue
+            try:
+                fd = os.open(ONSCREEN_LOCK, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+            except FileExistsError:
+                print("[profile-4k] onscreen.lock held by another lane: waiting", flush=True)
+                pause.wait(20)
+                continue
+            os.write(fd, f"perf-4k-profile-2 pid={os.getpid()}\n".encode())
+            os.close(fd)
+            return self
+
+    def __exit__(self, *exc):
+        ONSCREEN_LOCK.unlink(missing_ok=True)
+
+
+def soak_stats(directory):
+    """Frame-time drift and memory growth over a long run: 10 s windows of CPU/GPU frame time plus the sampled memory rows."""
+    rows = rbb.read_frames(directory)
+    clock = next((r["frame"] for r in rows if r["type"] == "clock"), 0)
+    cpu = [r for r in rows if r["type"] == "cpu" and r["frame"] >= clock]
+    gpu = {r["frame"]: r["ms"] for r in rows if r["type"] == "gpu" and r["frame"] >= clock and r.get("recorded") == r.get("valid")}
+    windows, acc, span, elapsed = [], [], 0.0, 0.0
+    for r in cpu:
+        acc.append(r)
+        span += r["ms"]
+        if span >= 10000:
+            c = sorted(x["ms"] for x in acc)
+            g = [gpu[x["frame"]] for x in acc if x["frame"] in gpu]
+            windows.append({"t_s": round(elapsed / 1000, 1), "frames": len(acc), "cpu_p50": round(statistics.median(c), 3),
+                            "cpu_p99": round(c[int(0.99 * (len(c) - 1))], 3), "cpu_max": round(c[-1], 2),
+                            "gpu_p50": round(statistics.median(g), 3) if g else None})
+            elapsed += span
+            acc, span = [], 0.0
+    mem = [r for r in rows if r["type"] == "memory" and r["frame"] >= clock]
+    out = {"windows": windows, "memory_samples": len(mem)}
+    if mem:
+        ws = [r["working_set_peak_bytes"] / 2**20 for r in mem]
+        vk = [r["gpu"]["vk_allocated_mb"] for r in mem]
+        pd = [r["gpu"]["proc_dedicated_mb"] for r in mem]
+        out["memory"] = {"working_set_peak_mib_first_last": [round(ws[0]), round(ws[-1])], "vk_allocated_mib_first_last_max": [vk[0], vk[-1], max(vk)],
+                         "proc_dedicated_mib_first_last_max": [pd[0], pd[-1], max(pd)]}
+    return out
+
+
+def write_soak(out, name, stats):
+    md = [f"# Soak {name}", "", "| window start s | frames | CPU p50 | CPU p99 | CPU max | GPU p50 |", "|---:|---:|---:|---:|---:|---:|"]
+    md += [f"| {w['t_s']} | {w['frames']} | {w['cpu_p50']} | {w['cpu_p99']} | {w['cpu_max']} | {w['gpu_p50']} |" for w in stats["windows"]]
+    md += ["", f"Memory rows: {stats['memory_samples']}; {json.dumps(stats.get('memory'))}",
+           "(working set is the OS lifetime peak, so it only shows growth; vk_allocated / proc_dedicated are live.)"]
+    (out / f"soak-{name}.md").write_text("\n".join(md) + "\n", encoding="utf-8")
+    (out / f"soak-{name}.json").write_text(json.dumps(stats, indent=1), encoding="utf-8")
+
+
 def run(args):
     os.environ.setdefault("MC2_HARNESS_GPU", args.gpu)   # the XTX timing owner: RX 7900 XTX, engine not core-pinned
     os.environ.setdefault("MC2_NO_CPU_PIN", "1")
@@ -204,21 +280,24 @@ def run(args):
     scenario = json.loads(rbb.SCENARIO.read_text(encoding="utf-8"))
     size = (args.width, args.height)
     names = args.scenes.split(",")
-    results = []
+    if args.onscreen:
+        onscreen_setup()
     for name in names:
         d = out / name
         if (d / "frames.jsonl").exists():
             print(f"[profile-4k] {name}: kept", flush=True)
             continue
         print(f"[profile-4k] {name} {size}", flush=True)
-        with rbb.host_lease.shared_window():
-            rbb.host_lease.acquire("profile-4k")
-            with rbb.hold_install(exe.parent):
-                if name.startswith("battle-"):
-                    rbb.verify_runtime = lambda log, sha: None   # exe sha is recorded, not forced to HEAD
-                    rbb.perf_run(exe, d, scenario, name.split("-")[1], size, args.duration, "0" * 40)
-                else:
-                    stock_scene(exe, d, name, size, args.dwell)
+        with (OnscreenLock() if args.onscreen else contextlib.nullcontext()):
+            with rbb.host_lease.shared_window():
+                rbb.host_lease.acquire("profile-4k")
+                with rbb.hold_install(exe.parent):
+                    if name.startswith("battle-"):
+                        rbb.verify_runtime = lambda log, sha: None   # exe sha is recorded, not forced to HEAD
+                        seconds = args.soak_s if name.endswith("-soak") else args.duration
+                        rbb.perf_run(exe, d, scenario, name.split("-")[1], size, seconds, "0" * 40)
+                    else:
+                        stock_scene(exe, d, name, size, args.dwell)
     return analyze(args)
 
 
@@ -229,9 +308,13 @@ def analyze(args):
     for name in args.scenes.split(","):
         d = out / name
         if (d / "frames.jsonl").exists():
+            if name.endswith("-soak"):
+                write_soak(out, name, soak_stats(d))
             scenes.append(analyze_scene(name, d, {"width": args.width, "height": args.height, "dwell_s": args.dwell}))
-    note = (f"{args.width}x{args.height} windowed off-screen on the lane GPU (render cost identical to fullscreen, present excluded from GPU span); first {SKIP_S:.0f} s "
-            f"after the mission clock dropped. CPU = frame work before the FPS cap (cap disabled, vsync off).")
+    where = (f"{args.width}x{args.height} FULLSCREEN ON-SCREEN on the real monitor, GPU {args.gpu.upper()} (RX 7900 XTX)" if args.onscreen and args.gpu == "xtx"
+             else f"{args.width}x{args.height} FULLSCREEN ON-SCREEN, GPU {args.gpu}" if args.onscreen
+             else f"{args.width}x{args.height} windowed off-screen on the lane GPU (present excluded from GPU span)")
+    note = f"{where}; first {SKIP_S:.0f} s after the mission clock dropped. CPU = frame work before the FPS cap (cap disabled, vsync off)."
     ranked = write_reports(out, sha, scenes, note)
     for g in ranked[:6]:
         print(f"[profile-4k] hitch {g['kind']} {g['zone']}: n={g['count']} excess={g['excess']:.1f}ms worst={g['max_ms']:.1f}")
@@ -251,6 +334,8 @@ def main():
         s.add_argument("--dwell", type=float, default=8.0, help="seconds per camera pose on the stock scenes")
         s.add_argument("--duration", type=int, default=30, help="battle scenes: seconds (the bench cycles its 4 views over it)")
         s.add_argument("--gpu", default="xtx", choices=("xtx", "2070"))
+        s.add_argument("--onscreen", action="store_true", help="fullscreen on the real monitor (owner-approved overnight; holds G:/mc2-tmp/onscreen.lock)")
+        s.add_argument("--soak-s", type=int, default=120, help="seconds for battle-day-soak / battle-night-soak scenes")
         s.add_argument("--sha", help="main sha the exe was built from, recorded in the report")
     args = p.parse_args()
     return run(args) if args.cmd == "run" else analyze(args)
