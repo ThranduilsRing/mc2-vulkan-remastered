@@ -6,11 +6,12 @@ The toy and the game share the camera, the effect and its age, not the terrain, 
 
   mask      = pixels whose delta exceeds --thr in any channel (minus pixels that already change between two no-fire frames: HUD, idle animation)
   px_diff   = 1 - sum(min(|dg|,|dt|)) / sum(max(|dg|,|dt|)) over the union of both masks, on the luma of the delta  (0 = identical effect pixels)
+  px_over_8 = percentage of the mask union with an RGB delta difference greater than 8 in any channel
   iou       = |game mask & toy mask| / |game mask | toy mask|
   length    = the longest distance between two mask pixels (the bolt's visible length, px), per image
 
   fx_parity.py compare --game FIRE.png --game-bg BG.png [BG2.png ...] --toy FIRE.png --toy-bg BG.png --out DIR --name NAME [--thr 12]
-Writes DIR/NAME_pick.png (toy | game | toy mask | game mask | difference) and prints one JSON line of the numbers.
+Writes DIR/NAME_pick.png (toy | game | difference) and prints one JSON line of the numbers.
 """
 from __future__ import annotations
 
@@ -20,7 +21,7 @@ import sys
 from pathlib import Path
 
 import numpy as np
-from PIL import Image
+from PIL import Image, ImageDraw
 
 
 def load(path: str) -> np.ndarray:
@@ -65,31 +66,29 @@ def compare(game: str, game_bg: "list[str]", toy: str, toy_bg: "list[str]", thr:
     dg, mg = effect(load(game), [load(p) for p in game_bg], thr)
     dt, mt = effect(load(toy), [load(p) for p in toy_bg], thr)
     union = mg | mt
+    residual = np.abs(dg - dt)
     lg, lt = luma(dg), luma(dt)
     den = float(np.maximum(lg, lt)[union].sum())
     num = float(np.minimum(lg, lt)[union].sum())
     return {
         "game_px": int(mg.sum()), "toy_px": int(mt.sum()), "iou": round(float((mg & mt).sum() / max(union.sum(), 1)), 4),
         "px_diff_pct": round(100.0 * (1.0 - num / den), 2) if den > 0 else None,
+        "px_over_8_pct": round(100.0 * (residual[union].max(axis=1) > 8).mean(), 4) if union.any() else None,
         "game_len_px": round(extent(mg), 1), "toy_len_px": round(extent(mt), 1),
-        "_dg": dg, "_dt": dt, "_mg": mg, "_mt": mt,
+        "_residual": residual, "_union": union,
     }
 
 
 def sheet(game: str, toy: str, r: dict, out: Path) -> None:
-    def tile(a): return Image.fromarray(a.astype(np.uint8))
-    def gain(d): return np.clip(np.abs(d) * 3, 0, 255)
-    mg, mt = r["_mg"], r["_mt"]
-    diff = np.zeros(mg.shape + (3,), np.uint8)
-    diff[mt & ~mg] = (60, 120, 255)      # toy only: blue
-    diff[mg & ~mt] = (255, 90, 60)       # game only: red
-    diff[mt & mg] = (230, 230, 230)      # both: white
-    tiles = [Image.open(toy).convert("RGB"), Image.open(game).convert("RGB"), tile(gain(r["_dt"])), tile(gain(r["_dg"])), Image.fromarray(diff)]
+    diff = np.clip(r["_residual"] * 3, 0, 255).astype(np.uint8)
+    diff[~r["_union"]] = 0
+    tiles = [Image.open(toy).convert("RGB"), Image.open(game).convert("RGB"), Image.fromarray(diff)]
     w, h = tiles[0].size
-    s = 0.5
-    sheet_im = Image.new("RGB", (int(w * s) * 3, int(h * s) * 2))
-    for i, t in enumerate(tiles):
-        sheet_im.paste(t.resize((int(w * s), int(h * s))), ((i % 3) * int(w * s), (i // 3) * int(h * s)))
+    sheet_im = Image.new("RGB", (w * 3, h + 22))
+    labels = ImageDraw.Draw(sheet_im)
+    for i, (label, tile) in enumerate(zip(("Toy", "Game", "Diff (3x)"), tiles)):
+        labels.text((i * w + 5, 4), label, fill="white")
+        sheet_im.paste(tile, (i * w, 22))
     sheet_im.save(out)
 
 
