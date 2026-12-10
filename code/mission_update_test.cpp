@@ -167,20 +167,21 @@ void Mission::updateMissionTest(bool report) {
                     Seen& seen = listed[wid];
                     if (fresh) seen.name = m->getName() ? m->getName() : "";
                     seen.x = m->getPosition().x; seen.y = m->getPosition().y; seen.present = true;
-                    if (fresh)
+                    if (fresh && mc2_diag::tagRequested("MISSION_REMOVE"))
                         mc2::fmt::print_err("[MISSION_REMOVE v1] mover t={:.2f} wid={} name={} pos={:.0f},{:.0f} movie={}\n", scenarioTime, wid, mc2::fmt::safe(m->getName()), seen.x, seen.y, eye && eye->inMovieMode ? 1 : 0);
                 }
             std::erase_if(listed, [&](const auto& entry) {
                 const auto& [wid, seen] = entry;
                 if (seen.present) return false;
-                mc2::fmt::print_err("[MISSION_REMOVE v1] gone t={:.2f} wid={} name={} last={:.0f},{:.0f}\n", scenarioTime, wid, seen.name.c_str(), seen.x, seen.y);
+                if (mc2_diag::tagRequested("MISSION_REMOVE"))
+                    mc2::fmt::print_err("[MISSION_REMOVE v1] gone t={:.2f} wid={} name={} last={:.0f},{:.0f}\n", scenarioTime, wid, seen.name.c_str(), seen.x, seen.y);
                 return true;
             });
             if (!removed && scenarioTime >= at) {
                 for (long i = 0; i < ObjectManager->getNumMovers(); ++i) {
                     auto* m = ObjectManager->getMover(i);
                     if (m && m->getExists() && (std::to_string(m->getWatchID()) == want || std::string_view(m->getName() ? m->getName() : "").find(want) != std::string_view::npos)) {
-                        if (log)
+                        if (log && mc2_diag::tagRequested("MISSION_REMOVE"))
                             mc2::fmt::print_err("[MISSION_REMOVE v1] t={:.2f} wid={} name={} pos={:.0f},{:.0f}\n", scenarioTime, static_cast<long>(m->getWatchID()), mc2::fmt::safe(m->getName()), m->getPosition().x, m->getPosition().y);
                         mission->removeMover(m);
                         removed = true;
