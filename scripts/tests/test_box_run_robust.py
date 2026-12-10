@@ -306,3 +306,36 @@ def test_box_has_miss_asks_the_box_and_every_attempt_counts_as_an_ssh_call(monke
     monkeypatch.setattr(box_run.subprocess, "run", lambda *a, **k: SimpleNamespace(returncode=next(rcs), stderr=b"timed out during banner exchange", stdout=b""))
     box_run.run(["ssh", "x"], capture_output=True)
     assert box_run.SSH_CALLS == 3
+
+
+def _stale_git(monkeypatch, ancestor, behind):
+    monkeypatch.delenv("MC2_BOX_ALLOW_STALE", raising=False)
+    monkeypatch.setattr(box_run.integration_ref, "resolve", lambda repo: "origin/main")
+
+    def fake_run(fn, cmd, **kw):
+        if "--is-ancestor" in cmd:
+            return SimpleNamespace(returncode=0 if ancestor else 1, stdout="")
+        return SimpleNamespace(returncode=0, stdout=f"{behind}\n")
+    monkeypatch.setattr(box_run.console_child, "run_console", fake_run)
+
+
+def test_stale_client_refuses_diverged_and_far_behind(monkeypatch, tmp_path):
+    _stale_git(monkeypatch, ancestor=False, behind=363)
+    msg = box_run.stale_client(tmp_path)
+    assert msg and "A:/Games/mc2-maintools" in msg and "exit 9" in msg
+
+
+def test_stale_client_allows_ancestor_or_near_tip(monkeypatch, tmp_path):
+    _stale_git(monkeypatch, ancestor=True, behind=363)
+    assert box_run.stale_client(tmp_path) is None
+    _stale_git(monkeypatch, ancestor=False, behind=20)
+    assert box_run.stale_client(tmp_path) is None
+
+
+def test_stale_client_override_and_no_ref(monkeypatch, tmp_path):
+    _stale_git(monkeypatch, ancestor=False, behind=363)
+    monkeypatch.setenv("MC2_BOX_ALLOW_STALE", "1")
+    assert box_run.stale_client(tmp_path) is None
+    monkeypatch.delenv("MC2_BOX_ALLOW_STALE")
+    monkeypatch.setattr(box_run.integration_ref, "resolve", lambda repo: None)
+    assert box_run.stale_client(tmp_path) is None
