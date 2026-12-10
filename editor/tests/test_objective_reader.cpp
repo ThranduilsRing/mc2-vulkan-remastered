@@ -377,7 +377,10 @@ TEST_CASE("reader/condition fields match decimal saturation hex wrap rounding an
                     {"1.401298464324817e-45", static_cast<double>(std::numeric_limits<float>::denorm_min())},
                     {"1e-50", 0.0}, {"-1e-50", -0.0}};
             for (const auto& [wire, expected] : cases) {
-                CAPTURE(spec.name, field.key, list, wire);
+                CAPTURE(spec.name);
+                CAPTURE(field.key);
+                CAPTURE(list);
+                CAPTURE(wire);
                 auto fit = doc->fitBytes();
                 const auto* source = doc->find(*entry, field.key); REQUIRE(source);
                 fit.replace(source->syntax.begin, source->syntax.end - source->syntax.begin, wire);
@@ -694,7 +697,8 @@ TEST_CASE("reader/objective prefixes and imported multiline semantics match FitI
         } else { REQUIRE(objective_text::read(reader, key.c_str())); }
     }
     for (const auto key : {"ResourcePoints", "MarkerX", "ModelScale"}) for (const auto wire : {"7 // 0xff", "0X16", "0x-1", "0.1"}) {
-        CAPTURE(key, wire);
+        CAPTURE(key);
+        CAPTURE(wire);
         const auto* field = doc->find(doc->objectives()[1].section, key); REQUIRE(field);
         auto variant = original;
         variant.replace(field->syntax.begin, field->syntax.end - field->syntax.begin, wire);
