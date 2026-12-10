@@ -424,7 +424,9 @@ SimFiles SimTransfer::readFiles() const {
         if (!input.read(reinterpret_cast<char*>(bytes.data()), bytes.size())) throw std::runtime_error("cannot read match cache");
         // The cache is only trusted for what it held when it was verified.
         const auto expected = verifiedDigests_.find(name);
-        if (expected == verifiedDigests_.end() || save::sha256(bytes) != expected->second) throw std::runtime_error("match cache file changed after verification: " + name);
+        if (expected == verifiedDigests_.end()) throw std::runtime_error("match cache file was never verified: " + name);
+        const auto& [verifiedName, verifiedDigest] = *expected;
+        if (save::sha256(bytes) != verifiedDigest) throw std::runtime_error("match cache file changed after verification: " + verifiedName);
     }
     return result;
 }

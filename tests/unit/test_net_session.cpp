@@ -995,9 +995,9 @@ TEST_CASE("vfs enumerate lists the same keys that lookup resolves for local-only
 
 TEST_CASE("net bare --host listens on every interface and --join still needs an address") {
     CHECK(net::endpointArgument(true, "10.1.2.3:4000") == "10.1.2.3:4000");
-    CHECK(net::endpointArgument(true, nullptr) == "0.0.0.0:23460");
+    CHECK(net::endpointArgument(true, std::nullopt) == "0.0.0.0:23460");
     CHECK(net::endpointArgument(false, "10.1.2.3:4000") == "10.1.2.3:4000");
-    CHECK_THROWS(net::endpointArgument(false, nullptr));
+    CHECK_THROWS(net::endpointArgument(false, std::nullopt));
 }
 
 TEST_CASE("net cached simulation files are re-verified when they are read back") {
