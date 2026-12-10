@@ -194,7 +194,7 @@ Component Table,Type,Name,crit hits,Recycle (if ammo = #shots),Heat,Weight,Damag
 192,undefined,undefined,0,na,na,0,na,0,0,0,0,0,0,0,0,0,0,0,na,0,0,0,0,0,32192,34192,,
 193,undefined,undefined,0,na,na,0,na,0,0,0,0,0,0,0,0,0,0,0,na,0,0,0,0,0,32193,34193,,
 194,undefined,undefined,0,na,na,0,na,0,0,0,0,0,0,0,0,0,0,0,na,0,0,0,0,0,32194,34194,,
-195,undefined,undefined,0,na,na,0,na,0,0,0,0,0,0,0,0,0,0,0,na,0,0,0,0,0,32195,34195,,
+195,Ammo,Swarm LRM5 Rack Ammo,1,24,NA,0,1,NA,NA,0,Yes,Yes,Yes,Yes,Yes,Yes,Yes,Yes,na,0,0,0,0,0,32195,34195,0,0
 196,undefined,undefined,0,na,na,0,na,0,0,0,0,0,0,0,0,0,0,0,na,0,0,0,0,0,32196,34196,,
 197,undefined,undefined,0,na,na,0,na,0,0,0,0,0,0,0,0,0,0,0,na,0,0,0,0,0,32197,34197,,
 198,Ammo,Rail Gun Ammo,1,5,na,5,15,0,0,0,Yes,Yes,Yes,Yes,Yes,Yes,Yes,Yes,na,0,0,0,0,0,32198,34198,,
