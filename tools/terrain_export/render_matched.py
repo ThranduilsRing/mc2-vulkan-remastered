@@ -53,7 +53,7 @@ def main() -> int:
         r0, r1 = letterbox_band(game)
         w, h = game.width // a.scale_down, (r1 - r0) // a.scale_down
         bl = out / f"blender_{label}.png"
-        cmd = [a.blender, "-b", "--python", str(HERE / "render_blender.py"), "--", "--glb", a.glb, "--out", str(bl),
+        cmd = [a.blender, "-b", "--threads", "8", "--python", str(HERE / "render_blender.py"), "--", "--glb", a.glb, "--out", str(bl),
                "--res", str(w), str(h), "--samples", str(a.samples), "--cam-bookmark", *cam_args(side), *a.extra]
         subprocess.run(cmd, check=True, creationflags=BELOW_NORMAL, stdout=subprocess.DEVNULL)  # background-launch: allow headless blender -b, CREATE_NO_WINDOW in BELOW_NORMAL
         g = game.crop((0, r0, game.width, r1)).resize((w, h), Image.LANCZOS)
