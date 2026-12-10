@@ -6,7 +6,6 @@
 
 #include "mc2_czstring.h"
 #include "package_chassis.h"
-#include "logisticsdata.h"
 #include "inifile.h"
 #include "file.h"
 #include "qualified_id.h"
@@ -149,7 +148,6 @@ void packageChassisEnsureRegistry(long firstFreeTypeNum, long limitExclusive) {
         mc2::fmt::print_out("[PACKAGE_CHASSIS] {:d} chassis got no object-type number (table full)\n",
                             mc2::fmt::as_size(found.size() - n));
     g_chassis = std::move(found);
-    if (LogisticsData::instance) LogisticsData::instance->remapPackageChassis();
 }
 
 const std::vector<mc2pkg::PackageChassis>& packageChassisAll() { return g_chassis; }

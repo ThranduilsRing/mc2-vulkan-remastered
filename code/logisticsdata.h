@@ -54,7 +54,6 @@ public:
 	bool			rpJustAdded;
 
 	static LogisticsData*		instance;
-	void remapPackageChassis();
 
 	std::optional<std::reference_wrapper<LogisticsComponent>> getComponent( int componentID );
 	LogisticsPilot*		getPilot( int pilotID );

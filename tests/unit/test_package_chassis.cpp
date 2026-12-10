@@ -270,37 +270,3 @@ TEST_CASE("package chassis: synthetic mount mixes take exactly their own weapons
         for (const auto& k : kinds) CHECK(checkAdd(c, held, item(0, 3, 1, 1, k.m, 100, 1)) == Verdict::NoFreeMount);   // all mounts taken
     }
 }
-
-// Compile the production remap body against a small logistics ownership fixture.
-#include <filesystem>
-#include <memory>
-#include <optional>
-namespace joinRemap {
-struct LogisticsChassis {
-    const PackageChassis* package = nullptr;
-    std::string fileName;
-    long fitID = 0;
-    std::optional<int> layoutCache = 7;
-    bool layoutCacheLoaded = true;
-};
-struct Variant { LogisticsChassis* chassis; const LogisticsChassis* getChassis() const { return chassis; } };
-struct LogisticsData { std::vector<std::unique_ptr<Variant>> variants; void remapPackageChassis(); };
-static std::vector<PackageChassis> registry;
-const PackageChassis* packageChassisByStem(std::string_view stem) {
-    for (const auto& row : registry) if (row.stem == stem) return &row;
-    return nullptr;
-}
-#include "join_chassis_remap.inc"
-TEST_CASE("MPJoin/mount remaps earlier logistics variants and drops replaced registry pointers") {
-    PackageChassis old;
-    LogisticsChassis kept{&old, "data/objects/kept.csv", 1200}, gone{&old, "data/objects/gone.csv", 1201};
-    registry = {PackageChassis{}}; registry[0].stem = "kept"; registry[0].objTypeNum = 1300;
-    LogisticsData data;
-    data.variants.push_back(std::make_unique<Variant>(Variant{&kept}));
-    data.variants.push_back(std::make_unique<Variant>(Variant{&gone}));
-    data.remapPackageChassis();
-    CHECK(kept.fitID == 1300); CHECK(kept.package == &registry[0]);
-    CHECK(gone.fitID == -1); CHECK(gone.package == nullptr);
-    CHECK_FALSE(kept.layoutCache); CHECK_FALSE(kept.layoutCacheLoaded);
-}
-}
