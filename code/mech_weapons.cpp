@@ -6,6 +6,7 @@
 #include "Gates/gate.h"
 #include "called_shot_floor.h"
 #include "game_rules.h"
+#include "component_rules.h"
 #include "mc2fmt.h"
 #include "../GameOS/gameos/diagnostic_trace.h"
 #include "net/runtime.h"
@@ -242,14 +243,7 @@ long BattleMech::fireWeapon (GameObjectPtr target, float targetTime, long weapon
 
 		if (MasterComponent::masterList[inventory[weaponIndex].masterID].getForm() == COMPONENT_FORM_WEAPON_MISSILE) {
 			long missileAmount = MasterComponent::masterList[inventory[weaponIndex].masterID].getWeaponAmmoAmount();
-			long numMissiles = 0;
-			if (isStreakMissile)
-				numMissiles = missileAmount;
-			else {
-				numMissiles = static_cast<long>((missileAmount / 2.0 + 0.5));
-				numMissiles = std::max(numMissiles, 1L);
-				numMissiles = std::min(numMissiles, missileAmount);
-			}
+			const long numMissiles = mc2::components::missilesPerHit(missileAmount, isStreakMissile);
 
 			unsigned char effectType = MasterComponent::masterList[inventory[weaponIndex].masterID].getWeaponSpecialEffect();
 
@@ -434,9 +428,7 @@ long BattleMech::fireWeapon (GameObjectPtr target, float targetTime, long weapon
 			if (MasterComponent::masterList[inventory[weaponIndex].masterID].getForm() == COMPONENT_FORM_WEAPON_MISSILE)
 			{
 				long missileAmount = MasterComponent::masterList[inventory[weaponIndex].masterID].getWeaponAmmoAmount();
-				long numMissiles = (static_cast<float>(missileAmount) / 2.0) + 0.5;
-				numMissiles = std::max(numMissiles, 1L);
-				numMissiles = std::min(numMissiles, missileAmount);
+				const long numMissiles = mc2::components::missilesPerHit(missileAmount, false);
 
 				if (numMissiles > 0) {
 						WeaponShotInfo curShotInfo;

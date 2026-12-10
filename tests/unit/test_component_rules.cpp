@@ -90,6 +90,29 @@ TEST_CASE("components/rack sizes and single-missile weapons") {
     CHECK(rackSize("LRM99999999") == 1);
 }
 
+// Trigger: missile fire paths (mech/vehicle/turret) and MasterComponent::initEXCEL. The rack size is visual only.
+TEST_CASE("components/missile hit damage is the damage column; rack size only sets the visual count") {
+    using namespace mc2::components;
+    struct Row { const char* name; float damage; bool streak; float hit; int visual; };
+    const Row rows[] = {
+        {"LRM5 Rack", 3.0f, false, 3.0f, 5},          // stock compbas 120
+        {"Swarm LRM5 Rack", 3.0f, false, 3.0f, 5},    // stock compbas 123
+        {"Clan LRM5 Rack", 3.0f, false, 3.0f, 5},     // stock compbas 130
+        {"SRM2 Pack", 1.0f, false, 1.0f, 2},          // stock compbas 124
+        {"Streak SRM2 Pack", 2.0f, true, 2.0f, 2},    // stock compbas 125
+        {"Clan Streak SRM2 Pack", 2.0f, true, 2.0f, 2},
+        {"LRM20", 7.5f, false, 7.5f, 20},             // mod row: hit is its damage column
+        {"LR Missile/15", 4.0f, false, 4.0f, 15},
+        {"Thunderbolt Missile", 13.0f, false, 13.0f, 1},
+    };
+    for (const auto& r : rows) {
+        const MissileRow m = missileRow(r.name);
+        CHECK(m.ammoAmount == 1);
+        CHECK(missileHitDamage(m.ammoAmount, r.damage, r.streak) == r.hit);
+        CHECK(m.rackSize == r.visual);
+    }
+}
+
 TEST_CASE("components/XL moves exactly one speed class") {
     using mc2::components::nextSpeedClass;
     const float base[] = {5, 10, 15, 19, 23, 27, 31, 35};

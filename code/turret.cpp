@@ -16,6 +16,7 @@
 #include"mclib.h"
 #endif
 #include "warrior.h"
+#include "component_rules.h"
 
 #ifndef TURRET_H
 #include"turret.h"
@@ -1389,14 +1390,7 @@ void Turret::fireWeapon (GameObjectPtr target, long weaponId) {
 			// It's a missile weapon. We need to determine how many hit
 			// (and missed) the target, and in how many clusters...
 			long missileAmount = MasterComponent::masterList[weaponMasterId].getWeaponAmmoAmount();
-			long numMissiles;
-			if (isStreakMissile)
-				numMissiles = missileAmount;
-			else {
-				numMissiles = (static_cast<float>(missileAmount) / 2.0) + 0.5;
-				numMissiles = std::max<long>(numMissiles, 1);
-				numMissiles = std::min(numMissiles, missileAmount);
-			}
+			const long numMissiles = mc2::components::missilesPerHit(missileAmount, isStreakMissile);
 
 			//-----------------------------------------------------------------------------
 			// Is the missile short-range(SRM) or long-range(LRM)? SRMs are handled with
@@ -1574,9 +1568,7 @@ void Turret::fireWeapon (GameObjectPtr target, long weaponId) {
 				// It's a missile weapon. We need to determine how many hit
 				// (and missed) the target, and in how many clusters...
 				long missileAmount = MasterComponent::masterList[weaponMasterId].getWeaponAmmoAmount();
-				long numMissiles = (static_cast<float>(missileAmount) / 2.0) + 0.5;
-				numMissiles = std::max<long>(numMissiles, 1);
-				numMissiles = std::min(numMissiles, missileAmount);
+				const long numMissiles = mc2::components::missilesPerHit(missileAmount, false);
 
 				//-----------------------------------------------------------------------------
 				// Is the missile short-range(SRM) or long-range(LRM)? SRMs are handled with

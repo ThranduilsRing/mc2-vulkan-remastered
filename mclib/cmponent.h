@@ -129,7 +129,8 @@ union ComponentStats {
 		float				heat;			// how much heat does it generate?
 		float				damage;			// amount of damage
 		float				recycleTime;	// in seconds
-		long				ammoAmount;		// amount of ammo per shot
+		long				ammoAmount;		// amount of ammo per shot (stock: 1; the only input to per-hit damage)
+		long				rackSize;		// authored launcher size: projectile count only, never damage
 		unsigned char		ammoType;		// 0 = unlimited, 1 = finite amount (e.g. bullets)
 		unsigned char		ammoMasterId;	// ammo used by this weapon
 		unsigned char		range;			// short, med or long
@@ -314,6 +315,10 @@ class MasterComponent {
 
 		long getWeaponAmmoAmount (void) {
 			return(stats.weapon.ammoAmount);
+		}
+
+		long getWeaponRackSize (void) {
+			return(stats.weapon.rackSize);
 		}
 
 		void setWeaponAmmoAmount (long weaponAmmo)

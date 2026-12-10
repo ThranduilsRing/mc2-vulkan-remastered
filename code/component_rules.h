@@ -155,6 +155,24 @@ inline int rackSize(std::string_view name) {
     return count > 0 ? count : 1;
 }
 
+// Missile rows keep two independent numbers. ammoAmount is the stock "ammo per shot" (always 1) and is the ONLY
+// input to per-hit damage; rackSize is the authored launcher size and is visual (projectile count) only.
+// Folding the rack size into ammoAmount tripled LRM5 and doubled Streak SRM2 damage (262321c50).
+struct MissileRow { long ammoAmount; long rackSize; };
+inline MissileRow missileRow(std::string_view name) { return {1, rackSize(name)}; }
+
+// Projectile multiplier applied to the damage column on a hit: half the ammo per shot rounded up, all of it for streaks.
+inline long missilesPerHit(long ammoAmount, bool streak) {
+    if (streak) return ammoAmount;
+    long n = static_cast<long>(static_cast<double>(ammoAmount) / 2.0 + 0.5);
+    if (n < 1) n = 1;
+    return n < ammoAmount ? n : ammoAmount;
+}
+
+inline float missileHitDamage(long ammoAmount, float damage, bool streak) {
+    return static_cast<float>(missilesPerHit(ammoAmount, streak)) * damage;
+}
+
 inline float nextSpeedClass(float speed) {
     constexpr float ladder[] = {5, 10, 15, 19, 23, 27, 31, 35};
     for (int i = 0; i < 7; ++i)

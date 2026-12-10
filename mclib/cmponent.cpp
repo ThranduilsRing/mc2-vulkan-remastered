@@ -90,7 +90,7 @@ long MasterComponent::initEXCEL (char* dataLine, float baseSensorRange) {
 	// fields common to all components...
 	char* field = strtok(dataLine, ",");
 
-	int ammoAmount = 1;
+	mc2::components::MissileRow missile{1, 1};
 
 	health = 1;
 
@@ -115,7 +115,7 @@ long MasterComponent::initEXCEL (char* dataLine, float baseSensorRange) {
 	form = static_cast<ComponentFormType>(formIndex);
 	
 	field = strtok(nullptr, ","); // authored component name, independent of localized strings
-	ammoAmount = mc2::components::rackSize(field);
+	missile = mc2::components::missileRow(field);
 	// A mod row keeps its master ID's stock slot, which the stock table never filled: the name is the author's.
 	if ( field && !mc2::names::usable( name ) && mc2::names::usable( field ) )
 	{
@@ -253,7 +253,8 @@ long MasterComponent::initEXCEL (char* dataLine, float baseSensorRange) {
 				stats.weapon.flags |= 16; // defensive, inferred from existing damage/range data
 				stats.weapon.range = WEAPON_RANGE_SHORT; // valid index for inventory bookkeeping
 			}
-			stats.weapon.ammoAmount = form == COMPONENT_FORM_WEAPON_MISSILE ? ammoAmount : 1;
+			stats.weapon.ammoAmount = missile.ammoAmount;
+			stats.weapon.rackSize = form == COMPONENT_FORM_WEAPON_MISSILE ? missile.rackSize : 1;
 			break;
 		case COMPONENT_FORM_AMMO:
 			stats.ammo.ammoPerTon = recycleTime;
