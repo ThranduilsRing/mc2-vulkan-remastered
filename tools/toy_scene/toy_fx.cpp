@@ -375,7 +375,8 @@ void recordBolt(mc2::render_view::RenderList& list, const Shot& s, size_t index,
     packet.position = s.muzzle;
     packet.aux[1] = packet.aux[2] = s.target;
     const auto frame = muzzlePresentationFrame(nullptr, s.muzzle, s.target, 0.0f);
-    packet.value[0] = -world_angle_between(s.muzzle, s.target);   // extractFxPacket: -world_angle_between(visualPosition, aim)
+    glm::vec3 from = s.muzzle, to = s.target;
+    packet.value[0] = -world_angle_between(from, to);   // extractFxPacket: -world_angle_between(visualPosition, aim)
     packet.value[1] = frame.yawDeg;                                // the owner's facing: the toy shooter faces its aim
     if (fx) {
         gosFX::Effect* const e[5] = {fx->gos.get(), fx->muzzle.get(), fx->hit.get(), fx->miss.get(), fx->water.get()};
