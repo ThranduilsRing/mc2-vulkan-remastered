@@ -818,7 +818,8 @@ save::Bytes entryPacket(const std::vector<std::pair<std::string, std::uint32_t>>
 
 TEST_CASE("net simulation path rules accept stock names and refuse aliases of other files") {
     for (const auto* path : {"data/objects/compbas.csv", "data/missions/mc2_01.fit", "data/tgl/madcat.glb",
-            "data/objects/a.b.csv", "data/objects/conx.csv", "data/objects/com10.csv", "data/objects/lpt0.csv"})
+            "data/objects/a.b.csv", "data/objects/conx.csv", "data/objects/com10.csv", "data/objects/lpt0.csv",
+            "data/objects/a b.csv"})  // an inner space is an ordinary name (stock: gray death dropship.ini), not an alias
         CHECK_MESSAGE(net::simDataPath(path), path);
     std::vector<std::string> bad{
         "data/objects/../../x.csv", "data/objects/..x.csv", "/data/objects/x.csv", "data/objects//x.csv",
@@ -828,8 +829,8 @@ TEST_CASE("net simulation path rules accept stock names and refuse aliases of ot
         "data/objects/aux/x.csv", "data/objects/aux.x.csv", "data/objects/com1.csv", "data/objects/lpt9.fit",
         "data/objects/a:b.csv", "data/objects/a|b.csv", "data/objects/a?b.csv", "data/objects/a*b.csv",
         "data/objects/a<b.csv", "data/objects/a\"b.csv", "data/objects/x.csv\n", "data/objects/x.csv\x7f",
-        // Short-name and superscript aliases: bytes >= 0x80, "~", a space inside a name.
-        "data/objects/compbas~1.csv", "data/objects/com\xc2\xb9.csv", "data/objects/caf\xc3\xa9.csv", "data/objects/a b.csv",
+        // Short-name and superscript aliases: bytes >= 0x80, "~".
+        "data/objects/compbas~1.csv", "data/objects/com\xc2\xb9.csv", "data/objects/caf\xc3\xa9.csv",
         "data/objects/" + std::string(256, 'a') + ".csv", "data/objects/" + std::string(600, 'a') + ".csv", ""};
     bad.push_back(std::string("data/objects/x.csv\0y", 20));
     for (const auto& path : bad) CHECK_FALSE_MESSAGE(net::simDataPath(path), path);
