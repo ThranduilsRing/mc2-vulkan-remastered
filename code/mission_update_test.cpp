@@ -7,6 +7,7 @@
 #include "brain_execution_policy.h"
 #include "jump_target.h"
 #include "net/runtime.h"
+#include <set>
 
 extern float worldUnitsPerMeter;
 namespace {
@@ -153,13 +154,11 @@ void Mission::updateMissionTest(bool report) {
             const auto colon = rest.rfind(':');
             const std::string want = rest.substr(0, colon);
             const float at = colon == std::string::npos ? 0.0f : static_cast<float>(std::atof(rest.c_str() + colon + 1));
-            static bool listed = false;
-            if (!removed && !listed && scenarioTime >= at && eye && !eye->inMovieMode) {
-                listed = true;
-                for (long i = 0; i < ObjectManager->getNumMovers(); ++i)
-                    if (auto* m = ObjectManager->getMover(i); m && m->getExists())
-                        mc2::fmt::print_err("[MISSION_REMOVE v1] mover wid={} name={} pos={:.0f},{:.0f}\n", static_cast<long>(m->getWatchID()), mc2::fmt::safe(m->getName()), m->getPosition().x, m->getPosition().y);
-            }
+            // Every mover is listed once, the first time it exists (a scripted unit may only appear mid-mission).
+            static std::set<long> listed;
+            for (long i = 0; i < ObjectManager->getNumMovers(); ++i)
+                if (auto* m = ObjectManager->getMover(i); m && m->getExists() && listed.insert(static_cast<long>(m->getWatchID())).second)
+                    mc2::fmt::print_err("[MISSION_REMOVE v1] mover t={:.2f} wid={} name={} pos={:.0f},{:.0f} movie={}\n", scenarioTime, static_cast<long>(m->getWatchID()), mc2::fmt::safe(m->getName()), m->getPosition().x, m->getPosition().y, eye && eye->inMovieMode ? 1 : 0);
             if (!removed && scenarioTime >= at && eye && !eye->inMovieMode) {
                 for (long i = 0; i < ObjectManager->getNumMovers(); ++i) {
                     auto* m = ObjectManager->getMover(i);
