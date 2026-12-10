@@ -141,6 +141,8 @@ def test_release_script_wires_the_check():
     s = (REPO / "scripts" / "build_release.sh").read_text()
     assert "MC2_RELEASE_SEED_MANIFEST" in s and "MC2_RELEASE_NO_SEED" in s
     assert re.search(r"make_pipeline_seed\.py.*--exe", s, re.S)
+    # With no manifest given the cut records its own, then the same check refuses it unless it belongs to the staged exe.
+    assert 'SEED_MANIFEST="AUTO"' in s and s.index("record_pipeline_seed.py") < s.rindex("make_pipeline_seed.py")
 
 
 def test_manifest_defines_the_shader_set(tmp_path):
