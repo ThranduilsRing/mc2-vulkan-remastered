@@ -89,7 +89,7 @@ void initVulkanBackend(graphics::RenderWindowHandle win, int w, int h) {
         // Interop-capable device: request the external-memory/-semaphore exts so
         // P6/P8/P14 can import/export shared images against this device.
         mc2vk::VulkanContext& vkctx = mc2vk::getOrCreateEngineVulkanContext();
-        const bool vkok = vkctx.init(/*wantPresent=*/true);
+        const bool vkok = vkctx.init(/*wantPresent=*/!mc2::gate::get<"MC2_HEADLESS_PRESENT">());
         vkctx.logHealth();
         mc2::platform::LogLoadedGraphicsModules();
         if (!vkok || !vkctx.valid()) {

@@ -118,6 +118,8 @@ def main():
                MC2_DETERMINISTIC_RNG="1", MC2_SMOKE_SEED="0xC0FFEE",
                MC2_RNG_SEED="0xC0FFEE", MC2_VK_GPU_TIMESTAMPS="0", MC2_FPS_CAP="0", MC2_VSYNC="0", MC2_WIDTH="1920", MC2_HEIGHT="1080",
                MC2_LAUNCHER_ENV_JSON="0", MC2_FORCE_ALL_VISIBLE="0", MC2_SMOKE_MODE="1", MC2_LOG="1", MC2_DIAG_TAGS=DIAG_TAGS, FILLER_GPU=str(gpu))
+    env["MC2_DEV"] = "1"
+    env.setdefault("MC2_HEADLESS_PRESENT", "1")
     # env.sh pins DRI_PRIME + cores; display 290+N (lanes use :90+N and :190+N)
     script = (f"source /workspace/gamerun/env.sh $FILLER_GPU; export TMPDIR={d}; cd {F}/install; "
               f"exec timeout 300 taskset -c $GR_CPUS xvfb-run -n $((290+FILLER_GPU)) -s '-screen 0 1920x1080x24' "
