@@ -1,6 +1,7 @@
 #include "Platform/NativeFile.hpp"
 #include "sim_overlap.h"
 #include "../GameOS/gameos/hitch_stats.h"
+#include "../GameOS/gameos/mission_warmup.h"
 #include "../GameOS/gameos/tune_mode_state.h"
 #include "footprints.h"
 #include "vk_scene_renderer.h"
@@ -765,7 +766,7 @@ void GameCamera::render (void)
 	std::unique_ptr<gosFX::PertCloud::Specification> oraclePert;
 	std::vector<gosFX::EffectPtr> oracleMeshes;
 
-	if (active && mc2::render_view::clock().turn > 1)   // G7b K3: the extracted turn, not the live one
+	if (active && (mc2::render_view::clock().turn > 1 || mc2::warmup::warming()))   // warm-up: see extractRenderFrame; G7b K3: the extracted turn, not the live one
 	{
 		ZoneScopedN("GameCamera::render activeScene");
 		//----------------------------------------------------------

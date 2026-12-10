@@ -116,6 +116,9 @@ public:
     VkQueue          presentQueue()  const { return presentQueue_; }
     uint32_t         graphicsFamily() const { return gfxFamily_; }
     VmaAllocator     allocator()     const { return allocator_; }
+    // Makes sure a spare empty host-visible device-memory block exists. A new 256 MB block costs ~90 ms (vkAllocateMemory), and the first tiny
+    // buffer made after the existing blocks fill (a terrain patch mesh, a per-frame upload) pays it mid-play; call behind the loading screen.
+    void reserveSpareHostBlock();
     bool swapchainColorspaceEnabled() const { return swapchainColorspace_; }
     bool hdrMetadataEnabled() const { return hdrMetadata_; }
     bool deviceFaultEnabled() const { return deviceFault_; }   // VK_EXT_device_fault: vkGetDeviceFaultInfoEXT is legal once the device is lost
@@ -327,6 +330,7 @@ private:
     mutable CompletionTracker tracker_;
     mutable uint64_t hostSyncedGfx_ = 0;   // highest graphics value the host reached through vkWaitSemaphores / vkDeviceWaitIdle (see hostSynced)
     FrameRing        frameRing_;
+    OwnedBuffer      spareHostPin_[2];   // tiny live buffers that keep the reserved spare blocks non-empty (the allocator deletes empty blocks)
     RecordPools<VkCommandBuffer> recordPools_;
     std::array<std::array<OwnedCommandPool, kMaxRecordParticipants>, kMaxFramesInFlight> recordCmdPools_;   // [slot][participant]; a lane's pool is touched by its owner thread only
     uint32_t         framesInFlight_ = 1;

@@ -1324,12 +1324,7 @@ bool ShadowBake::updateIncremental(VkCommandBuffer cb, uint64_t epoch, const Sha
     for (InstRun& r : runs) r.firstInstance += static_cast<uint32_t>(par * incInstanceCap_);
     if (!incParams_.upload(tp.data(), tp.size(), parBase) || !incCasterUbo_.upload(ubo.data(), ubo.size(), parBase) ||
         (!inst.empty() && !incInstances_.upload(inst.data(), inst.size() * sizeof(GpuStaticPropInstance), instBase))) return false;
-    if (incHeightsGen_[par] != heightsGen_) {
-        ZoneScopedN("ShadowBake.Dirty.HeightUpload");
-        if (!makeGpuReadBuffer(incHeights_[par], allocator_, device_, heights_.size() * sizeof(float), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, "shadow.bake.dirtyHeights") ||
-            !incHeights_[par].upload(heights_.data(), heights_.size() * sizeof(float))) return false;
-        incHeightsGen_[par] = heightsGen_;
-    }
+    if (incHeightsGen_[par] != heightsGen_ && !uploadIncHeights(par)) return false;
     writeIncrementalSets(par);
     pendingBatch.commit();
 
@@ -1406,6 +1401,20 @@ bool ShadowBake::ensureIncremental() {
     incPass_ = std::move(passBuffer);
     incInstances_ = std::move(instances);
     incParams_ = std::move(params);
+    // The height-grid copy of every frame-in-flight parity is made now. Made lazily, the third parity's first copy landed in the third
+    // frame of the mission and cost 80-100 ms (first touch of a fresh GPU-read memory block); here it is behind the loading screen.
+    if (!heights_.empty())
+        for (uint32_t par = 0; par < mc2vk::kMaxFramesInFlight; ++par)
+            if (!uploadIncHeights(par)) break;   // a refusal leaves that parity's generation stale: its first batch makes it, as before
+    return true;
+}
+
+// One parity's copy of the height grid the dirty batches read.
+bool ShadowBake::uploadIncHeights(uint32_t par) {
+    mc2_hitch2::Scope heightsScope("shadow.inc.heightUpload");
+    if (!makeGpuReadBuffer(incHeights_[par], allocator_, device_, heights_.size() * sizeof(float), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, "shadow.bake.dirtyHeights") ||
+        !incHeights_[par].upload(heights_.data(), heights_.size() * sizeof(float))) return false;
+    incHeightsGen_[par] = heightsGen_;
     return true;
 }
 
