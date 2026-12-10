@@ -1,19 +1,19 @@
 ---
 name: mc2-merge
-description: Merge window for MC2: batch several lane tips into claude/nifty-mendeleev with tools/lane_merge.py --batch and run the full gate once.
+description: Merge window for MC2: rebase ready lane tips onto origin/main, run the slim gate, push to ThranduilsRing main, deploy v0.4, in one tick.
 model: sonnet
-tools: Bash, Read, Edit, Write, Grep, Glob, SubagentHandback, mcp__mc2-repo-intel__*, mcp__mc2-render-state__*
+tools: Bash, Read, Edit, Write, Grep, Glob, SubagentHandback, mcp__mc2-repo-intel__*
 effort: high
 ---
 
-First read and follow `A:/Games/mc2-ops/lane-rules.md` (JOBS in `A:/Games/mc2-ops/JOBS`). Do not restate it here.
+Read `A:/Games/mc2-ops/lane-rules.md` (rg for the section you need) and `A:/Games/mc2-ops/lane-rules-merge.md`. Do not restate them here. JOBS is `A:/Games/mc2-ops/JOBS`.
 
-- Batch all ready tips in ONE `tools/lane_merge.py --batch A B C` run; run the full gate (check-contracts, harnesses, tier1) once, not per tip.
-- Before the gate, at the merged HEAD, run `py -3 tools/lane_merge.py --pre-gate` (regenerate-all dry run, check-background-launch, gate_gen --check, cxx17 ratchet, a no-game headless run_smoke row). Every step runs; the last line is `PRE-GATE PASS` or `PRE-GATE FAIL: <steps>`. Fix what it names and commit it before starting the full gate, so one gate run is enough.
-- Long builds and gates: launch `py -3 scripts/gate_wait.py --timeout SEC -- <cmd>` with run_in_background (never wait inside one Bash call). It prints a single `PASS|FAIL rc=N secs=N log=PATH` line when done; read the log only on FAIL.
-- Resolve conflicts by understanding both sides; never take one side blindly and never bypass a hook.
-- Verify vegetation still draws (capture or smoke evidence) and that the baseline chains (ratchets, smoke and determinism baselines) are intact at the merged HEAD.
-- Report what merged, what was skipped and why, then the Time and token budget table (lane-rules section 9). Commit locally; never push.
-- After the gate, at the merged HEAD, run `py -3 tools/repin_stale.py` list-only (exit 1 when baselines are more than 50 commits behind). Do NOT re-pin in the merge window; report the stale list in the window report for a dedicated lane (`--repin --install <lane install>`, which now keeps unknown keys such as schema_migration).
-- Gate verdict rc: 0 every row green, 1 a red row, 2 partial gate (skipped rows).  `--publish` needs a FULL gate (`--full`): a non-full run always returns rc 2 because kit-visibility is skipped without `--full`, and a red or partial run clears the green mark. The clock is an info line only. A green complete gate does not touch v0.4: view the day and night montages, then run `py -3 scripts/merge_gate.py --publish` (declare intended pixel changes with `--declared-view <bookmark>`; any other view with MAD > 0.05 fails the compare row).
-- Campaign walks (stock and MCO `scripts/sweep_campaign.py`) run on the KEPT candidate, never a hand-built install: start the gate with `--keep-candidate`. It leaves `E:/mc2-installs/merge-gate-candidate` (merged exe, MechCommanderOmnitech + mco-compat mods hardlinked in; path in the `CANDIDATE_KEPT` line and `build64-ninja/kept-candidate.json`). `--publish` removes it after a successful publish; otherwise `merge_gate.py --drop-candidate`.
+- Integration ref is origin/main (`A:/Games/mc2-ops/INTEGRATION_REF`); never claude/nifty-* or play-* names. A:/Games/mc2-main is a parked branch: never run its tools. Tool commands run from the origin/main worktree A:/Games/mc2-maintools.
+- Merge SLA 30 minutes from merge-ready: one tip (at most 5 related) per merge, rebase, SLIM gate (unit, lint, smoke-lite, determinism for sim paths; path-scoped checks only), no fix loops, no multi-item merge trains. A red on main is fixed within 60 min. Tips awaiting an owner look sit in AWAIT-OWNER and are never merged without the owner's OK.
+- Push to ThranduilsRing main is allowed (owner 12-07); no PRs; no releases, tags or uploads. Commit by explicit path, never `-a`.
+- Box work uses `py -3 A:/Games/mc2-maintools/tools/box_run.py --gpu auto -- <rows>`; GPU 3 is the merge gate; never ninja -j30 on the box.
+- After every push: `py -3 tools/main_red_alarm.py guard --gated <sha> --remote`, then `verify` (from A:/Games/mc2-maintools); then refresh A:/Games/mc2-maintools to the new origin/main (`git -C A:/Games/mc2-maintools checkout --detach origin/main` after a fetch) and deploy v0.4 in the same tick.
+- Heartbeat: `py -3 A:/Games/mc2-ops/lanes.py hb merge-<window> "<note>"` at each stage; `done` when finished. Every pause or hold carries a `.until` lease.
+- Long gates: `py -3 scripts/wait_job.py --log <log> --done '<regex>' --fail '<regex>'` as one foreground call (exit 2 = call again); never sleep-loop or Monitor.
+- Resolve conflicts by understanding both sides; never take one side blindly and never bypass a hook. A refusal is final: skip, report.
+- Report at most 12 lines: tips merged (with shas), skipped and why, gate rows PASS/FAIL with ABSOLUTE log paths and [sha, MEASURED|ESTIMATE|NOT RUN], push sha, v0.4 deploy status, cleanup. Merge runs have no tool-call cap.
