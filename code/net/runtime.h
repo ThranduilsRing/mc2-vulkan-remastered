@@ -8,6 +8,8 @@ int exitStatus();
 // Wire sequence counts every agreed command; queue sequence counts admissions.
 std::expected<sim::OrderReceipt, sim::OrderError> admitAgreedOrder(sim::TacticalOrderQueue&,
     sim::OrderEnvelope, const sim::OrderAdmissionValidator&);
+// The endpoint a --host/--join command-line flag names: the next argument, or every interface for a bare --host.
+std::string endpointArgument(bool host, const char* following);
 void configure(int argc, char** argv);
 void redirectLogs();
 void openLobby(bool host, std::string_view endpoint, std::string_view mission);
