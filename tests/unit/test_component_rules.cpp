@@ -105,6 +105,10 @@ TEST_CASE("components/missile hit damage is the damage column; rack size only se
         {"LR Missile/15", 4.0f, false, 4.0f, 15},
         {"Thunderbolt Missile", 13.0f, false, 13.0f, 1},
     };
+    CHECK(missilesPerHit(1, false) == 1);
+    CHECK(missilesPerHit(5, false) == 3);   // the regressed LRM5 multiplier: must never be fed from the rack size
+    CHECK(missilesPerHit(2, true) == 2);
+    CHECK(missilesPerHit(0, false) == 0);
     for (const auto& r : rows) {
         const MissileRow m = missileRow(r.name);
         CHECK(m.ammoAmount == 1);

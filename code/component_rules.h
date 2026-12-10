@@ -164,9 +164,7 @@ inline MissileRow missileRow(std::string_view name) { return {1, rackSize(name)}
 // Projectile multiplier applied to the damage column on a hit: half the ammo per shot rounded up, all of it for streaks.
 inline long missilesPerHit(long ammoAmount, bool streak) {
     if (streak) return ammoAmount;
-    long n = static_cast<long>(static_cast<double>(ammoAmount) / 2.0 + 0.5);
-    if (n < 1) n = 1;
-    return n < ammoAmount ? n : ammoAmount;
+    return ammoAmount <= 0 ? ammoAmount : (ammoAmount + 1) / 2;
 }
 
 inline float missileHitDamage(long ammoAmount, float damage, bool streak) {
