@@ -35,7 +35,8 @@ STATE = W + "/supervisor.state.json"
 HEARTBEAT = W + "/supervisor.heartbeat"
 MIRROR = W + "/toolchains/mirror.git"
 PUEUE = W + "/toolchains/pueue/pueue"
-NIFTY = "refs/heads/claude/nifty-mendeleev"
+TRACK = "refs/heads/main"   # the filler tracks main (the nifty branch is retired)
+NIFTY = TRACK   # legacy name
 INTERVAL = 30
 PIN_EVERY_S = 5
 GAME_RE = re.compile(r"^" + re.escape(W) + r"/lanes/([^/]+)/install/mc2$")
@@ -563,7 +564,7 @@ def autosync(state, now, holders=None):
         with open(f"{FILLER}/current_sha") as f:
             cur = f.read().strip()
     except OSError:
-        return "no current_sha"
+        cur = ""   # no current_sha = no install (wiped): bootstrap from the mirror tip instead of idling forever
     rc, tip = git_mirror("rev-parse", "-q", "--verify", NIFTY + "^{commit}")
     a = state.setdefault("autosync", {})
     a.update(mirror_sha=tip if rc == 0 else None, current_sha=cur)
@@ -571,7 +572,7 @@ def autosync(state, now, holders=None):
         return "up to date" if tip == cur else "no mirror ref"
     if tip in state["synced_tried"] or now - a.get("last_try", 0) < SYNC_GAP_S or os.path.exists(f"{FILLER}/STOP"):
         return "waiting"
-    if git_mirror("merge-base", "--is-ancestor", cur, tip)[0] != 0:
+    if cur and git_mirror("merge-base", "--is-ancestor", cur, tip)[0] != 0:
         return "mirror tip is not ahead of current_sha"
     holders = status.lock_holders() if holders is None else holders
     try:
@@ -583,7 +584,7 @@ def autosync(state, now, holders=None):
                        capture_output=True, text=True, timeout=30)
     state["synced_tried"] = (state["synced_tried"] + [tip])[-20:]
     a["last_try"] = now
-    log(f"autosync: filler {cur[:9]} -> mirror nifty {tip[:9]}: pueue add rc={r.returncode} {r.stdout.strip()[-80:]}")
+    log(f"autosync: filler {cur[:9] or 'none'} -> mirror main {tip[:9]}: pueue add rc={r.returncode} {r.stdout.strip()[-80:]}")
     return "queued"
 
 
