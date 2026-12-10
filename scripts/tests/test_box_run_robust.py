@@ -216,7 +216,8 @@ def test_probe_is_one_call_that_also_lists_mirror_refs_and_logs_handshake_vs_com
     # ref tips need no further round trip
     assert box_run.box_has(sha_a) is True and len(calls) == 1
     monkeypatch.setattr(box_run, "run", lambda *a, **k: (_ for _ in ()).throw(AssertionError("bundle_exclusions must use the probe's listing")))
-    monkeypatch.setattr(box_run.console_child, "run_console", lambda *a, **k: SimpleNamespace(returncode=0))
+    monkeypatch.setattr(box_run.console_child, "run_console",
+                        lambda *a, **k: SimpleNamespace(stdout=f"{sha_a} commit 123\n{sha_b} commit 456\n"))
     have, excl = box_run.bundle_exclusions(ROOT)
     assert set(have) == {sha_a, sha_b} and set(excl) == {"^" + sha_a, "^" + sha_b}
 

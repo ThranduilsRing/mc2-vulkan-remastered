@@ -335,7 +335,7 @@ def test_installed_cores_env_must_equal_the_deployed_copy(box):
     assert bhr.cores_drift(warns) is False and "differs from the deployed" in warns[0]
 
 
-def test_psi_and_throttle_trend_are_problems(box, tmp_path, monkeypatch):
+def test_psi_and_throttle_hold_back_only_lane_admission(box, tmp_path, monkeypatch):
     psi = tmp_path / "psi"
     psi.write_text("some avg10=53.00 avg60=51.00 avg300=43.00 total=1\nfull avg10=0.00 avg60=0.00 avg300=0.00 total=0\n")
     monkeypatch.setattr(bhr, "PSI", str(psi))
@@ -348,8 +348,11 @@ def test_psi_and_throttle_trend_are_problems(box, tmp_path, monkeypatch):
     (cg / "cpu.max").write_text("3071999 100000\n")
     (cg / "cpu.stat").write_text("nr_periods 3000\nnr_throttled 100\nthrottled_usec 1\n")
     monkeypatch.setattr(bhr, "CGROUP", str(cg))
-    monkeypatch.setattr(os, "getloadavg", lambda: (1.0, 1.0, 1.0), raising=False)   # Windows has none
-    probs, warns = [], []
-    bhr.cpu(warns, probs, now=1200.0)
-    assert any("cpu pressure" in p and "51" in p for p in probs)
-    assert any("cgroup throttling" in p for p in probs)
+    monkeypatch.setattr(os, "getloadavg", lambda: (55.0, 1.0, 1.0), raising=False)
+    for name in ("gpus", "filler", "supervisor", "disk", "cores_check", "ninja_width", "engine_affinity", "cores_drift", "toolchain", "rows", "filler_rows"):
+        monkeypatch.setattr(bhr, name, lambda *args: [])
+    for purpose in ("merge", "lane"):
+        doc = bhr.build(now=1200.0, purpose=purpose)
+        assert doc["ok"] == (purpose == "merge"), doc
+        for message in ("cpu pressure", "cgroup throttling", "load 55"):
+            assert any(message in p for p in doc["pressure"])
