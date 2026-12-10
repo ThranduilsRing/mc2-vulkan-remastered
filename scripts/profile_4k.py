@@ -47,9 +47,22 @@ def camera_poses(mission):
     return [by[n] | {"name": n} for n in CAMERA_SET]
 
 
-def stock_scene(exe, directory, mission, size, dwell_s):
-    """Live mission (native lighting, sim running), camera cycling the CAMERA_SET, 4K."""
+SWEEP_LEAD_S, SWEEP_S, SWEEP_STEP_S = 6.0, 14.0, 0.008
+
+
+def sweep_pose(base, u):
+    """Continuous low-angle camera move, u in 0..1: a full 360 azimuth turn, pitch 12 -> 45 -> 12, altitude 150 -> 600 -> 150, 800 units of travel."""
+    tri = 1.0 - abs(2.0 * u - 1.0)
+    heading = math.radians(base["rot"])
+    return base | {"rot": base["rot"] + 360.0 * u, "proj": 12 + 33 * tri, "alt": 150 + 450 * tri,
+                   "pos": [base["pos"][0] + 800.0 * u * math.sin(heading), base["pos"][1] + 800.0 * u * math.cos(heading), 0]}
+
+
+def stock_scene(exe, directory, mission, size, dwell_s, sweep=False):
+    """Live mission (native lighting, sim running), camera cycling the CAMERA_SET, 4K; sweep=True: one continuous moving-camera sweep instead."""
     poses = camera_poses(mission)
+    if sweep:
+        poses = [p for p in poses if p["name"] == "low_horizon_0"]
     directory.mkdir(parents=True, exist_ok=True)
     channel = directory / "commands.txt"
     channel.write_text(f"bench_output {directory / 'frames.jsonl'}\n{rbb.view_command(poses[0])}\n", encoding="utf-8")
@@ -59,7 +72,7 @@ def stock_scene(exe, directory, mission, size, dwell_s):
     env, record = rbb.capture.build_capture_env(rbb.SCENARIO, directory, 0, 30, False, declared)
     for key in ("MC2_VISUAL_BOOKMARK_CAPTURE", "MC2_VISUAL_CAPTURE_DIR", "MC2_VISUAL_CAPTURE_FRAME", "MC2_VISUAL_SETTLE"):
         env.pop(key, None)
-    duration = int(dwell_s * len(poses)) + 4
+    duration = int(SWEEP_LEAD_S + SWEEP_S) + 6 if sweep else int(dwell_s * len(poses)) + 4
     scenario = {"bookmarks": poses}
     done, errors = threading.Event(), []
     ack = channel.with_suffix(channel.suffix + ".ack")
@@ -68,6 +81,20 @@ def stock_scene(exe, directory, mission, size, dwell_s):
         while not done.wait(0.1):
             if ack.exists() and "bench_view" in ack.read_text(encoding="utf-8", errors="replace") and "-> ok" in ack.read_text(encoding="utf-8", errors="replace"):
                 break
+        if sweep:
+            if done.wait(SWEEP_LEAD_S):
+                return
+            t0 = time.monotonic()
+            while not done.wait(SWEEP_STEP_S):
+                u = (time.monotonic() - t0) / SWEEP_S
+                if u > 1.0:
+                    return
+                try:
+                    channel.write_text(rbb.view_command(sweep_pose(poses[0], u)) + "\n", encoding="utf-8")
+                except Exception as exc:  # noqa: BLE001
+                    errors.append(str(exc))
+                    return
+            return
         for mark in poses[1:]:
             if done.wait(dwell_s):
                 return
@@ -328,7 +355,7 @@ def run(args):
                         seconds = args.soak_s if name.endswith("-soak") else args.duration
                         rbb.perf_run(exe, d, scenario, name.split("-")[1], size, seconds, "0" * 40)
                     else:
-                        stock_scene(exe, d, name, size, args.dwell)
+                        stock_scene(exe, d, name.removesuffix("-sweep"), size, args.dwell, sweep=name.endswith("-sweep"))
                     (d / "machine-load.json").write_text(json.dumps({"quiet_gate_passed": quiet, "before": load_before, "after": rbb.machine_load()}, indent=1), encoding="utf-8")
     return analyze(args)
 
