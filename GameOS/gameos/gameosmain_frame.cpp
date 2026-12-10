@@ -569,6 +569,8 @@ void frameLoadRaceProbes() {
 
 void frameCameraPark(graphics::RenderWindowHandle win) {
         {
+            gos::visual_capture::cameraParkTick(g_mc2FrameCounter.load(std::memory_order_relaxed), true);
+
             // [VISUAL_CAPTURE v1] S9: deterministic PNG + capture-tuple sidecar,
             // and bookmark teleport/settle/capture replay. Reuses the same
             // offscreen scene FBO source as [SCREENSHOT v1] above (robust to a

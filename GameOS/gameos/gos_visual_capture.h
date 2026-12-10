@@ -54,7 +54,8 @@ bool cleanFrame();
 // CAMERA-PARK-1 (ported from vk branch 4b69ef78): MC2_CAMERA_PARK=
 // "x,y,rot,proj,alt[@frame]" reapplies the live camera pose from @frame
 // (default 300), after scripted writers and before the camera builds its matrices.
-void cameraParkTick(unsigned int frame);
+// Capture sequences apply their initial pose once at the post-render boundary.
+void cameraParkTick(unsigned int frame, bool afterRender = false);
 
 // Set by the game while it drives the camera itself (pilot mode): the frame-sequence capture then records the frames
 // without overwriting the camera pose with its pan.
