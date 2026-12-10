@@ -145,6 +145,27 @@ void Mission::updateMissionTest(bool report) {
             return;
         }
 #endif
+        // "remove:<watch id|name>:<seconds>": once, at that mission time, the first matching mover is removed exactly as the ABL ObjectRemove call does
+        // (Mission::removeMover). Proof hook for "a forcibly despawned unit leaves nothing behind" (its shadow, its RT scene entry).
+        if (gotoSpec.starts_with("remove:")) {
+            static bool removed = false;
+            const std::string rest = gotoSpec.substr(7);
+            const auto colon = rest.rfind(':');
+            const std::string want = rest.substr(0, colon);
+            const float at = colon == std::string::npos ? 0.0f : static_cast<float>(std::atof(rest.c_str() + colon + 1));
+            if (!removed && scenarioTime >= at && eye && !eye->inMovieMode) {
+                for (long i = 0; i < ObjectManager->getNumMovers(); ++i) {
+                    auto* m = ObjectManager->getMover(i);
+                    if (m && m->getExists() && (std::to_string(m->getWatchID()) == want || std::string_view(m->getName() ? m->getName() : "").find(want) != std::string_view::npos)) {
+                        mc2::fmt::print_err("[MISSION_REMOVE v1] t={:.2f} wid={} name={} pos={:.0f},{:.0f}\n", scenarioTime, static_cast<long>(m->getWatchID()), mc2::fmt::safe(m->getName()), m->getPosition().x, m->getPosition().y);
+                        mission->removeMover(m);
+                        removed = true;
+                        break;
+                    }
+                }
+            }
+            return;
+        }
         static int gotoTick = 0;
         // "attack:<name>": the home lance gets the classic player attack order on the first enemy whose name contains <name>.
         if (gotoSpec.starts_with("attack:") && eye && !eye->inMovieMode) {
