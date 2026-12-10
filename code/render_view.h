@@ -152,6 +152,8 @@ struct RenderList {
     gosFX::Effect* effect(EffectId id) const { return id && id <= effects.size() ? effects[id - 1] : nullptr; }
 };
 
+void logFxPacket(const FxPacket& packet);
+
 // G7b K4: copied at the render extract; pointers are identity keys only.
 struct HudMover {
     const GameObject* object = nullptr;
