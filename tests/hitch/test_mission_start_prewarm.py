@@ -106,7 +106,7 @@ def test_warmup_frames_draw_the_real_start_view():
     assert "turn > 1 || mc2::warmup::drawsWorld()" in rv   # drawsWorld persists after Done: no unrendered frames before the first real turn
     assert "turn > 1 || mc2::warmup::drawsWorld()" in src("../../code/gamecam.cpp")
     # A warm frame neither fills the beam light pool nor drains the impact queue.
-    assert rv.index("if (turn > 1) {") < rv.index("appendFrameLights()") < rv.index("impact_presentation::extract()")
+    assert rv.index("if (turn > 1 && !mc2::warmup::warming()) {") < rv.index("appendFrameLights()") < rv.index("impact_presentation::extract()")
 
 
 def test_dirty_bake_height_copies_exist_for_every_slot_at_load():
@@ -125,7 +125,7 @@ def test_a_spare_host_memory_block_is_made_and_mapped_behind_the_loading_screen(
 
 def test_the_spare_block_pins_are_budget_checked_and_released_with_the_mission():
     fn = body(src("vulkan_context.cpp"), "void VulkanContext::reserveSpareHostBlock()")
-    assert "vmaGetHeapBudgets" in fn and "vmaFindMemoryTypeIndexForBufferInfo" in fn and "4 * kBytes" in fn
+    assert "vmaGetHeapBudgets" in fn and "vmaFindMemoryTypeIndexForBufferInfo" in fn and "6 * kBytes" in fn
     assert "void VulkanContext::releaseSpareHostBlock()" in src("vulkan_context.cpp")
 
 
