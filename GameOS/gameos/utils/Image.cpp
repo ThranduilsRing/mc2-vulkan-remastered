@@ -442,6 +442,14 @@ bool Image::loadBMP(FILE* file)
     // seek to start of image data
     fseek(file, header.bfOffBits, SEEK_SET);
 
+	// Degenerate dimensions make the row loops run off the buffer (swapChannels
+	// and the palette expand are do/while on a zero count). The fields are
+	// unsigned, so a negative (top-down) height also lands in the reject range.
+	if (header.biWidth == 0 || header.biHeight == 0 || header.biWidth > 65536 || header.biHeight > 65536){
+		fclose(file);
+		return false;
+	}
+
 	width    = header.biWidth;
 	height   = header.biHeight;
 

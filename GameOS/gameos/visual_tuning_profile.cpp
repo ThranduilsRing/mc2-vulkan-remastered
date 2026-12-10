@@ -42,6 +42,7 @@ float gos_GetWaterAbsorptionDensity(); void gos_SetWaterAbsorptionDensity(float 
 void gos_GetTerrainMatNormalBoost(float* r, float* g, float* d, float* c); void gos_SetTerrainMatNormalBoost(float r, float g, float d, float c);
 void gos_GetTerrainMatTiling(float* r, float* g, float* d, float* c, float* s); void gos_SetTerrainMatTiling(float r, float g, float d, float c, float s);
 void gos_SetTerrainTintStrengthScale(float s);
+void gos_SetTerrainShadowSoftness(float s);
 float gos_GetWaterMaxAlpha();          void gos_SetWaterMaxAlpha(float v);
 float gos_GetWaterRippleGain();        void gos_SetWaterRippleGain(float v);
 float gos_GetWaterGlintGain();         void gos_SetWaterGlintGain(float v);
@@ -361,6 +362,11 @@ static void applyKey(mc2::czstring key, float val, int& count) {
         // This is the shipped value of the SH-IBL probe strength: it runs on
         // every mission load and replaces the batcher's pre-mission fallback.
         g_iblShStrength = val < 0.0f ? 0.0f : (val > 3.0f ? 3.0f : val);
+        count++;
+    } else if (strcmp(key, "shadowSoftness") == 0) {
+        // Seeded in engineDefaults and authored in visual_tuning.json: route it to the renderer's stored value
+        // (the F-key nudge in mission_update reads it back) instead of the unknown-key warning.
+        gos_SetTerrainShadowSoftness(val);
         count++;
     } else if (strcmp(key, "moverShadowSharpness") == 0) {
         g_moverShadowSharpness = val < 0.0f ? 0.0f : (val > 3.0f ? 3.0f : val);
