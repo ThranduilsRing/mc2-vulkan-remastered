@@ -357,6 +357,7 @@ def timing_clocks(cli, directory):
         return
 
     def set_mode(mode):
+        # background-launch: allow Radeon Developer Panel CLI only, with redirected hidden console
         result = subprocess.run([cli, "--mode", "clocks", "--gpu-index", "0", "--clock-mode", mode],
                                 capture_output=True, text=True, timeout=15,
                                 **console_child.child_kwargs(redirected=True))
@@ -388,6 +389,7 @@ def run(args):
                    or os.environ.get("MC2_HOST_LEASE_BATCH")):
         raise RuntimeError("XTX timing needs the shared host lease and CPU_SPLIT affinity")
     if clock_cli:
+        # background-launch: allow Radeon Developer Panel CLI hardware query, with redirected hidden console
         info = subprocess.run([clock_cli, "--system-info"], check=True, capture_output=True, text=True,
                               timeout=15, **console_child.child_kwargs(redirected=True)).stdout
         if "GPUs (1):" not in info or "AMD Radeon RX 7900 XTX" not in info:
