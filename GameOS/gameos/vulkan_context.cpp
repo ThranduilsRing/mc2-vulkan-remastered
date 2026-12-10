@@ -1514,16 +1514,24 @@ void VulkanContext::warmRecordCommandBuffers() {
     };
     warmLane();
     // Every recording worker owns its own lane (vk_record_pools.h): its first begin is the same 5-9 ms driver allocation, paid inside the first mission
-    // frame's flush unless the worker pays it here. Each body waits for the others so that every thread takes exactly one (bounded: a thread that never
-    // joins only leaves its lane cold).
+    // frame's flush unless the worker pays it here. Each body waits for the others so that every thread takes exactly one; a thread warms once per call
+    // (a body that lands on a thread twice, or on the caller, returns at once), and the wait has one shared deadline, so a thread that never joins costs
+    // the call at most 50 ms and only leaves its own lane cold.
     if (recordExecutor_.run && recordExecutor_.active && recordExecutor_.active() && recordExecutor_.threads) {
         const int n = recordExecutor_.threads();
         if (n > 1) {
             std::atomic<int> arrived{0};
+            std::mutex warmedMutex;
+            std::vector<std::thread::id> warmed{std::this_thread::get_id()};   // the caller's lane is warm already
+            const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(50);
             recordExecutor_.run(n, [&](int) {
+                {
+                    std::lock_guard<std::mutex> lock(warmedMutex);
+                    if (std::find(warmed.begin(), warmed.end(), std::this_thread::get_id()) != warmed.end()) return;
+                    warmed.push_back(std::this_thread::get_id());
+                }
                 arrived.fetch_add(1, std::memory_order_acq_rel);
-                const auto t0 = std::chrono::steady_clock::now();
-                while (arrived.load(std::memory_order_acquire) < n && std::chrono::steady_clock::now() - t0 < std::chrono::milliseconds(250)) std::this_thread::yield();
+                while (arrived.load(std::memory_order_acquire) < n - 1 && std::chrono::steady_clock::now() < deadline) std::this_thread::yield();
                 warmLane();
             });
         }
@@ -1726,19 +1734,36 @@ void VulkanContext::reserveSpareHostBlock() {
     // One flavour per host-access mode the engine uses. A ~100 MB buffer fits in none of the full blocks, so the allocator makes a new one now; the
     // buffer stays alive (the allocator deletes a block the moment it is empty), and the rest of that block takes the small buffers that would
     // have made a block mid-play.
+    // The pins live from here to the mission's end (releaseSpareHostBlock): the engine allocates from VMA's default pools, so only a live buffer
+    // in the default pool's own block keeps that block (and its mapping) for the buffers that follow; a custom pool would reserve a block nothing allocates from.
+    releaseSpareHostBlock();
     constexpr VkDeviceSize kBytes = 100ull * 1024 * 1024;
     constexpr VkBufferUsageFlags kUsage = VK_BUFFER_USAGE_TRANSFER_SRC_BIT | VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_INDEX_BUFFER_BIT | VK_BUFFER_USAGE_VERTEX_BUFFER_BIT;
+    VkPhysicalDeviceMemoryProperties memProps{};
+    vkGetPhysicalDeviceMemoryProperties(phys_, &memProps);
+    VmaBudget budgets[VK_MAX_MEMORY_HEAPS] = {};
+    vmaGetHeapBudgets(allocator_, budgets);
+    uint32_t pinnedType = UINT32_MAX;
     for (int i = 0; i < 2; ++i) {
         VmaAllocationCreateInfo aci{};
         aci.usage = VMA_MEMORY_USAGE_AUTO;
         // MAPPED: the block is mapped once, here; the first map of a fresh block maps all of it (~50 ms), which the first small buffer would pay.
         aci.flags = (i == 0 ? VMA_ALLOCATION_CREATE_HOST_ACCESS_RANDOM_BIT : VMA_ALLOCATION_CREATE_HOST_ACCESS_SEQUENTIAL_WRITE_BIT) | VMA_ALLOCATION_CREATE_MAPPED_BIT;
-        spareHostPin_[i].reset();
         VkBufferCreateInfo bci{VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO};
         bci.usage = kUsage;
         bci.size = kBytes;
-        spareHostPin_[i].create(allocator_, device_, bci, aci, "reserve.spareHostPin");   // no room to spare: nothing is reserved
+        uint32_t type = 0;
+        if (vmaFindMemoryTypeIndexForBufferInfo(allocator_, &bci, &aci, &type) != VK_SUCCESS) continue;
+        if (type == pinnedType) continue;   // both modes pick one memory type (UMA, ReBAR): one pin makes and maps its block, a second would only fill it
+        // Only where the heap has room for two such pins on top of what is in use (a small BAR heap or a tight budget keeps its memory for the game).
+        const VmaBudget& heap = budgets[memProps.memoryTypes[type].heapIndex];
+        if (heap.budget < heap.usage || heap.budget - heap.usage < 4 * kBytes) continue;
+        if (spareHostPin_[i].create(allocator_, device_, bci, aci, "reserve.spareHostPin")) pinnedType = type;   // no room to spare: nothing is reserved
     }
+}
+
+void VulkanContext::releaseSpareHostBlock() {
+    for (auto& pin : spareHostPin_) pin.reset();   // never used by the GPU: freed at once
 }
 
 }  // namespace mc2vk
