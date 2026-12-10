@@ -159,7 +159,7 @@ void mc2::render_view::logFxPacket(const FxPacket& p)
 	if (!enabled || !p.has(Visible) || !eye)
 		return;
 
-	const unsigned frame = g_mc2FrameCounter.load(std::memory_order_relaxed);
+	const unsigned frame = clock().frame;
 	const auto& b = p.bolt;
 	constexpr std::string_view tag = "[FX_PACKET]";
 	mc2::fmt::print_err("{} frame={} time={:.9g} kind={} id={} flags={:#x} effects={},{},{},{},{} heading={:.9g} yaw={:.9g}\n",
@@ -188,6 +188,13 @@ void mc2::render_view::logFxPacket(const FxPacket& p)
 	for (unsigned i = 0; i < 4; ++i)
 		mc2::fmt::print_err("{} frame={} id={} camera[{}]={:.9g},{:.9g},{:.9g},{:.9g}\n",
 			tag, frame, p.watchId, i, camera[i][0], camera[i][1], camera[i][2], camera[i][3]);
+	if (const float* native = gos_GetTerrainMVPMat4()) {
+		for (unsigned i = 0; i < 4; ++i) {
+			const float* row = native + 4 * i;
+			mc2::fmt::print_err("{} frame={} id={} native[{}]={:.9g},{:.9g},{:.9g},{:.9g}\n",
+				tag, frame, p.watchId, i, row[0], row[1], row[2], row[3]);
+		}
+	}
 	mc2::fmt::print_err("{} frame={} id={} viewport={:.9g},{:.9g},{:.9g},{:.9g} perspective={}\n",
 		tag, frame, p.watchId, eye->viewMulX, eye->viewMulY, eye->viewAddX, eye->viewAddY, eye->getUsePerspective());
 }

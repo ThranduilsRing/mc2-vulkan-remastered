@@ -17,6 +17,7 @@ struct Shot {
     unsigned char edgeAlpha = 255, boltAlpha = 255;
     std::string texture;
     glm::vec3 muzzle{-90, -10, 14}, target{90, 20, 6};
+    glm::vec3 launch{};
     glm::vec3 missionOrigin{0.0f}; // world position removed when the terrain patch was rebased
     float period = 1.5f;
     bool oneShot = false;

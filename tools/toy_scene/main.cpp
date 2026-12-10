@@ -661,9 +661,13 @@ struct Options {
     std::string watchSrc;   // --watch-src DIR: hot-reload the terrain and water shaders whenever a GLSL file under DIR changes (the iteration loop)
     std::string fx;       // --fx LIST: stock beam weapons (mlaser,laser,mpulse,pulse,blue | all) fired on a loop through the game's own beam draw
     bool hasFxLine = false, hasCamTarget = false;   // FX loop: --fx-line puts every shot on one explicit line; --cam-target aims the orbit camera (a game capture's geometry)
-    std::vector<std::array<float, 6>> fxLines;   // --fx-line (repeatable; line i is shot i, a single line serves every shot): muzzle x,y,height-above-ground, target x,y,height-above-ground (toy world units, game axes)
+    struct FxLine {
+        std::array<float, 6> endpoints{};   // muzzle and target x,y,height above terrain
+        std::optional<glm::vec3> launch;     // optional stock projectile launch point, with absolute patch-local z
+    };
+    std::vector<FxLine> fxLines;
     float camTarget[3] = {0, 0, 0};         // orbit target x,y,height-above-ground
-    std::string fxTune;   // --fx-tune FILE: "key=value" lines (vfx.brightness ...) re-read whenever the file changes
+    std::string fxTune;   // --fx-tune FILE: "key=value" lines, including optional shot.root_seed and shot.muzzle_seed
     std::string reload;   // shader group to recompile after the scene is up
     int reloadAt = 20;
 };
@@ -713,7 +717,19 @@ bool parseArgs(int argc, char** argv, Options& o) {
             setenv(v.substr(0, eq).c_str(), v.c_str() + eq + 1, 1);
 #endif
         }
-        else if (a == "--fx-line") { std::string v; std::array<float, 6> l{}; if (!value(v) || std::sscanf(v.c_str(), "%f,%f,%f,%f,%f,%f", &l[0], &l[1], &l[2], &l[3], &l[4], &l[5]) != 6) return false; o.fxLines.push_back(l); o.hasFxLine = true; }
+        else if (a == "--fx-line") {
+            std::string v;
+            if (!value(v)) return false;
+            Options::FxLine line;
+            auto& l = line.endpoints;
+            glm::vec3 launch;
+            const int n = std::sscanf(v.c_str(), "%f,%f,%f,%f,%f,%f,%f,%f,%f", &l[0], &l[1], &l[2], &l[3], &l[4], &l[5],
+                &launch.x, &launch.y, &launch.z);
+            if (n != 6 && n != 9) return false;
+            if (n == 9) line.launch = launch;
+            o.fxLines.push_back(line);
+            o.hasFxLine = true;
+        }
         else if (a == "--cam-target") { std::string v; if (!value(v) || std::sscanf(v.c_str(), "%f,%f,%f", &o.camTarget[0], &o.camTarget[1], &o.camTarget[2]) != 3) return false; o.hasCamTarget = true; }
         else if (a == "--center") {   // mission vertex column,row the patch is centred on (the stock map is 100 x 100)
             std::string v; if (!value(v)) return false;
@@ -765,6 +781,7 @@ int main(int argc, char** argv) {
             "Usage: mc2_toy_scene [--capture out.png] [--scene patch|nightlamp|shoreline|detail] [--frames N] [--capture-at N] "
             "[--preset day|dusk|night] [--camera <bookmark>|yaw,elev,dist] [--time S] [--phase 0..1 (fraction of a swash cycle)] [--yaw-rate DEG_PER_S] "
             "[--mech auto|<name>] [--mech-mode 0|1|2] [--no-glow] [--debug-view N] [--no-ui|--ui] [--tune] [--reload Terrain|Water --reload-at N] "
+            "[--fx PRESET] [--fx-line mx,my,mh,tx,ty,th[,lx,ly,lz]] [--fx-tune FILE] "
             "[--headless --frames N --screenshot file.ppm]\n");
         return 2;
     }
@@ -1026,13 +1043,16 @@ int main(int argc, char** argv) {
             shot.water = !water.recipes.empty() && ground < water.elevation;
             shot.target.z = shot.water ? water.elevation : ground + 2.f;
             shot.muzzle.z = groundAt(heights, shot.muzzle.x, shot.muzzle.y) + 14.f;
+            shot.launch = shot.muzzle;
             if (options.hasFxLine) {   // an explicit line (a game capture's muzzle and aim point): heights are above the terrain under each end
                 shot.oneShot = options.time >= 0.0f;
-                const float* l = options.fxLines[std::min(shotIndex, options.fxLines.size() - 1)].data();
+                const auto& line = options.fxLines[std::min(shotIndex, options.fxLines.size() - 1)];
+                const auto& l = line.endpoints;
                 shot.muzzle = {l[0], l[1], groundAt(heights, l[0], l[1]) + l[2]};
                 const float g = groundAt(heights, l[3], l[4]);
                 shot.water = !water.recipes.empty() && g < water.elevation;
                 shot.target = {l[3], l[4], shot.water ? water.elevation : g + l[5]};
+                shot.launch = line.launch.value_or(shot.muzzle);
             }
         }
         if (options.focusMuzzle && !fxShots.empty()) camera.target = {fxShots[0].muzzle.x, fxShots[0].muzzle.y, fxShots[0].muzzle.z};
@@ -1216,19 +1236,15 @@ int main(int argc, char** argv) {
         if (options.yawRate != 0.f) camera.yaw = yawBase + options.yawRate * 0.01745329252f * elapsed;
         if (followMech) camera.target = {{mechAt.x, mechAt.y, mechAt.z + 12.f}};
         const auto view = camera.view();
-        glm::vec3 eye, target, up;
-        mc2ToRender(eye, glm::vec3(view.eye[0], view.eye[1], view.eye[2]));
-        mc2ToRender(target, glm::vec3(camera.target[0], camera.target[1], camera.target[2]));
-        mc2ToRender(up, glm::vec3(view.up[0], view.up[1], view.up[2]));
-        const auto projection = glm::perspectiveRH_ZO(2.f * std::atan(std::tan(glm::radians(gHfov) * .5f) * float(gH) / float(gW)), float(gW) / float(gH), 5000.f, 1.f);
-        const auto vp = projection * glm::lookAtRH(eye, target, up);
+        toyCamera.orbit(float(gW), float(gH), gHfov, camera.yaw, camera.elevation, camera.distance, camera.target.data());
         // worldToClipGL consumes MC2 (z-up) world positions in every pass; shapes carry render-space transforms and the shaders convert.
         const glm::mat4 mc2ToRenderMatrix(glm::vec4(-1, 0, 0, 0), glm::vec4(0, 0, 1, 0), glm::vec4(0, 1, 0, 0), glm::vec4(0, 0, 0, 1));
-        const glm::mat4 vpMc2 = vp * mc2ToRenderMatrix;
-        const auto vpRows = glm::transpose(vpMc2);
+        const auto vpRows = toyCamera.worldToClipGL();
+        const auto vpMc2 = glm::transpose(vpRows);
+        const auto vp = vpMc2 * mc2ToRenderMatrix;
         lighting.apply(*preset);
         const glm::vec3 lightDir(lighting.dir[0], lighting.dir[1], lighting.dir[2]);
-        gos_SetWorldToClipGL(glm::transpose(vpMc2));
+        gos_SetWorldToClipGL(vpRows);
         gos_SetTerrainCameraPos(view.eye[0], view.eye[1], view.eye[2]);
         if (auto* packets = RenderCore::framePackets().begin(g_mc2RenderFrame)) {
             RenderCore::ViewPacket packet;
@@ -1357,15 +1373,16 @@ int main(int argc, char** argv) {
             std::printf("toy_scene cone glow: queued_tris=%zu flushed_tris=%zu turn=%ld clock_turn=%d\n", queued, flushed, turn, int(mc2::render_view::clock().turn));
         }
         if (!fxShots.empty()) {   // beams after the world passes, before the scene closes (gamecam order)
-            // The game camera class builds the MLR clipper's cameraOrigin / cameraToClip from the same orbit the toy renders.
-            toyCamera.orbit(float(gW), float(gH), gHfov, camera.yaw, camera.elevation, camera.distance, camera.target.data());
+            auto& clock = mc2::render_view::stagingClock();
+            clock.frame = g_mc2RenderFrame;
+            clock.scenarioTime = elapsed;
             toy_fx::EffectView fxView;
             fxView.cameraOrigin = &toyCamera.originM(); fxView.cameraToClip = &toyCamera.toClipM();
             fxView.fogColor = 0xff000000u | (unsigned(preset->sun[0] * .5f) << 16) | (unsigned(preset->sun[1] * .5f) << 8) | unsigned(preset->sun[2] * .5f);
-            const glm::vec3 camRight = glm::normalize(glm::cross(target - eye, up)), camUp = glm::normalize(glm::cross(camRight, target - eye));
-            fxView.right = camRight; fxView.up = camUp;
+            mc2ToRender(fxView.right, mc2::math::localRightInWorld(toyCamera.originM()));
+            mc2ToRender(fxView.up, mc2::math::localUpInWorld(toyCamera.originM()));
             fxView.worldToClip = gos_GetTerrainMVPMat4();
-            fxView.width = gW; fxView.height = gH;
+            fxView.width = post->getWidth(); fxView.height = post->getHeight();
             if (frameOne || g_mc2RenderFrame == unsigned(options.captureAt)) {   // the placement check: the orbit target must land on the screen centre
                 const glm::vec4 focus(-camera.target[0], camera.target[2], camera.target[1], 1.f);   // render space
                 const glm::vec4 a = toyCamera.worldToClipM() * focus, b = focus * toyCamera.worldToClipM();
