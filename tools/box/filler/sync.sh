@@ -64,6 +64,7 @@ rm -rf $I/shaders.new; mkdir -p $I/shaders.new
 (cd shaders && tar cf - --exclude=./fixtures .) | tar xf - -C $I/shaders.new
 mkdir -p $I/shaders.new/vulkan; cp build64-ninja/shaders/vulkan/*.spv $I/shaders.new/vulkan/
 rm -rf $I/shaders.old; [ -d $I/shaders ] && mv $I/shaders $I/shaders.old; mv $I/shaders.new $I/shaders; rm -rf $I/shaders.old
+mkdir -p $I/scripts   # an install older than console_child.py has no scripts/: the cp below failed and current_sha never advanced (box-health-3)
 [ -f scripts/console_child.py ] && { cp scripts/console_child.py $I/scripts/console_child.py.new; mv -f $I/scripts/console_child.py.new $I/scripts/console_child.py; }
 echo "$PORT" > $F/current_port
 echo "$SHA" > $F/current_sha.tmp; mv -f $F/current_sha.tmp $F/current_sha
