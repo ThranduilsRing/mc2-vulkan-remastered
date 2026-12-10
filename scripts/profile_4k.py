@@ -23,6 +23,7 @@ import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import console_child  # noqa: E402
 import run_battle_bench as rbb  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -198,8 +199,8 @@ def write_reports(out, sha, scenes, note):
     return ranked
 
 
-ONSCREEN_LOCK = Path("G:/mc2-tmp/onscreen.lock")
-WHOSE_MC2 = Path("A:/Games/mc2-ops/whose_mc2.py")
+ONSCREEN_LOCK = Path("G:/mc2-tmp/onscreen.lock")  # drive-path: ok on-screen runs happen only on the owner PC, where the cross-lane lock lives on G:
+WHOSE_MC2 = Path("A:/Games/mc2-ops/whose_mc2.py")  # drive-path: ok owner-state probe lives in the ops folder on A: of the owner PC
 
 
 def onscreen_setup():
@@ -228,7 +229,7 @@ class OnscreenLock:
     def __enter__(self):
         pause = threading.Event()
         while True:
-            rc = subprocess.run([sys.executable, str(WHOSE_MC2)], capture_output=True, text=True).returncode
+            rc = subprocess.run([sys.executable, str(WHOSE_MC2)], capture_output=True, text=True, **console_child.child_kwargs(redirected=True)).returncode
             if rc == 3:
                 print("[profile-4k] whose_mc2 exit 3 (owner game): waiting", flush=True)
                 pause.wait(30)
@@ -365,7 +366,7 @@ def main():
         s.add_argument("--dwell", type=float, default=8.0, help="seconds per camera pose on the stock scenes")
         s.add_argument("--duration", type=int, default=30, help="battle scenes: seconds (the bench cycles its 4 views over it)")
         s.add_argument("--gpu", default="xtx", choices=("xtx", "2070"))
-        s.add_argument("--onscreen", action="store_true", help="fullscreen on the real monitor (owner-approved overnight; holds G:/mc2-tmp/onscreen.lock)")
+        s.add_argument("--onscreen", action="store_true", help="fullscreen on the real monitor (owner-approved overnight; holds the cross-lane onscreen.lock)")
         s.add_argument("--soak-s", type=int, default=120, help="seconds for battle-day-soak / battle-night-soak scenes")
         s.add_argument("--quiet-pct", type=float, default=0, help="wait for machine CPU load under this percent before each scene (0 = no gate)")
         s.add_argument("--quiet-wait-s", type=float, default=1800, help="give up waiting for the quiet gate after this long and run anyway (recorded)")
