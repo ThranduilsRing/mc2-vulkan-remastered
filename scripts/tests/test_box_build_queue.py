@@ -330,3 +330,40 @@ def test_stalled_has_its_own_verdict_and_exit_code():
     assert box_run.verdict(79, []) == ("STALLED", 79)
     assert box_run.verdict(1, ["0", "79"]) == ("STALLED", 79)
     assert "bq_guard" in box_run.REMOTE and "exit 79" in box_run.REMOTE
+
+
+# --- filler cap (box-fill-2): every GPU without a lane game fills; the cap is only an env override ---------------------------
+
+def _filler_cap_blocks(tmp_path, others, maxf_env):
+    """run worker.sh's cap block (the `n>=MAXF && lane_seen fresh` test) with `others` other active.* files and a fresh lane_seen"""
+    worker = (ROOT / "tools/box/filler/worker.sh").read_text()
+    maxf = worker[worker.index("MAXF="):worker.index("\n", worker.index("MAXF="))]
+    blk = worker[worker.index("    n=$(ls $F/active.*"):worker.index("    : > $F/active.$G")]
+    f = tmp_path / "filler"
+    f.mkdir()
+    (f / "lane_seen").write_text("")
+    for g in range(others):
+        (f / f"active.{g + 1}").write_text("")
+    body = f'F={str(f).replace(chr(92), "/")}\nG=0\n{maxf}\n( \n{blk}\nexit 0 )\n'
+    env = {"PATH": __import__("os").environ["PATH"], **({"FILLER_MAX_ACTIVE": maxf_env} if maxf_env is not None else {})}
+    script = tmp_path / "cap.sh"
+    script.write_text("set -u\n" + body, newline="\n")
+    return subprocess.run([BASH, str(script)], capture_output=True, text=True, timeout=30, env=env, **console_child.child_kwargs(redirected=True)).returncode == 1
+
+
+def test_filler_cap_default_lets_every_gpu_0_2_fill_while_lanes_run(tmp_path):
+    assert not _filler_cap_blocks(tmp_path, 2, None)      # GPUs 1 and 2 already filling: GPU 0 still starts (the old cap of 2 refused it)
+
+
+def test_filler_cap_env_override_still_caps(tmp_path):
+    assert _filler_cap_blocks(tmp_path, 2, "2")
+    (tmp_path / "x").mkdir()
+    assert not _filler_cap_blocks(tmp_path / "x", 1, "2")
+
+
+def test_filler_cap_bad_env_falls_back_to_default(tmp_path):
+    assert not _filler_cap_blocks(tmp_path, 2, "abc")
+
+
+def test_run_job_no_longer_refuses_gpu_0():
+    assert "if gpu == 0" not in (ROOT / "tools/box/filler/run_job.py").read_text()
