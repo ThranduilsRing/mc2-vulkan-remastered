@@ -260,13 +260,14 @@ EntryPtr captureCompute(const VkComputePipelineCreateInfo& in, const ShaderFn& s
 
 namespace {
 // ---- session + manifest + workers ----
-struct Job { std::unique_ptr<Entry> e; int state = 0; };   // 0 pending, 1 in flight, 2 done or claimed by the main thread
+struct Job { std::unique_ptr<Entry> e; int state = 0; bool stale = false; };   // 0 pending, 1 in flight, 2 done or claimed by the main thread
 struct Pool {
     std::mutex m; std::condition_variable cv;
     VkDevice dev = VK_NULL_HANDLE; VkPipelineCache cache = VK_NULL_HANDLE;
     std::filesystem::path path; uint64_t buildId = 0; bool running = false, stopping = false;
     std::vector<Job> jobs; std::unordered_map<uint64_t, size_t> byKey; size_t next = 0;
     std::vector<std::thread> threads; Stats st;
+    std::atomic<bool> firstJobLogged{false}; std::chrono::steady_clock::time_point startedAt{};
     // This run: key -> entry, with the order pipelines were first bound.
     std::map<uint64_t, std::unique_ptr<Entry>> session; uint64_t bindSeq = 0; bool changed = false;
 };
@@ -484,30 +485,38 @@ void workerMain() {
             if (p.stopping || p.next >= p.jobs.size()) return;
             job = &p.jobs[p.next++]; job->state = 1; }
         const auto t0 = std::chrono::steady_clock::now();
+        if (!p.firstJobLogged.exchange(true) && (mc2::gate::get<"MC2_DIAG_VERBOSE">() || mc2_diag::tagRequested("VK_BG_PIPE")))
+            std::fprintf(stderr, "[VK_BG_PIPE v1] first_worker_job_ms_after_device_init=%.1f jobs=%zu\n", std::chrono::duration<double, std::milli>(t0 - p.startedAt).count(), p.jobs.size());
         const bool ok = replay(p, *job->e);
         const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
         {   std::lock_guard l(p.m); job->state = 2; ++(ok ? p.st.compiled : p.st.failed); p.st.workerMs += ms; }
         p.cv.notify_all();
     }
 }
-std::optional<uint64_t> loadManifest(Pool& p, const std::filesystem::path& file, std::vector<std::unique_ptr<Entry>>& out) {
+std::optional<uint64_t> loadManifest(Pool& p, const std::filesystem::path& file, std::vector<std::unique_ptr<Entry>>& out, const std::unordered_set<uint64_t>& current, bool& stale) {
+    stale = false;
     std::ifstream in(file, std::ios::binary | std::ios::ate); if (!in) return std::nullopt; // data-path-seam: own cache/seed manifest file, not game data
     const auto size = static_cast<size_t>(in.tellg()); if (size < 24 || size > (256u << 20)) return std::nullopt;
     std::vector<uint8_t> buf(size); in.seekg(0); in.read(reinterpret_cast<char*>(buf.data()), static_cast<std::streamsize>(size)); if (!in) return std::nullopt;
     Ar a{false, &buf}; uint32_t magic = 0, ver = 0, nShaders = 0, nEntries = 0; uint64_t build = 0, capsHash = 0;
     a.pod(magic); a.pod(ver); a.pod(build); a.pod(capsHash); a.pod(nShaders); a.pod(nEntries);
-    if (a.bad || magic != kMagic || ver != kVersion || build != p.buildId || nShaders > (1u << 16) || nEntries > (1u << 16)) return std::nullopt;
+    if (a.bad || magic != kMagic || ver != kVersion || nShaders > (1u << 16) || nEntries > (1u << 16)) return std::nullopt;
+    stale = build != p.buildId;
+    if (stale && current.empty()) return std::nullopt;
     auto& s = store(); std::lock_guard l(s.m);
     for (uint32_t i = 0; i < nShaders && !a.bad; ++i) {
         uint64_t h = 0; std::vector<uint32_t> code; a.pod(h); a.vec(code);
+        if (stale && !current.count(h)) continue;   // a module this build no longer ships: its recipes are dropped below
         if (!a.bad && !s.byHash.count(h)) s.byHash[h] = std::make_shared<const std::vector<uint32_t>>(std::move(code));
     }
     for (uint32_t i = 0; i < nEntries && !a.bad; ++i) {
         auto e = std::make_unique<Entry>(); e->ser(a); a.pod(e->prio);
-        if (!a.bad) { e->finish(); out.push_back(std::move(e)); }
+        if (a.bad) break;
+        if (stale) { bool all = true; for (auto& st : e->stages) all = all && current.count(st.hash) && s.byHash.count(st.hash); if (!all) continue; }
+        e->finish(); out.push_back(std::move(e));
     }
     if (a.bad) return std::nullopt;
-    return capsHash;
+    return stale ? 0 : capsHash;   // a stale recipe is never trusted as this device's own: it goes through validate()
 }
 }  // namespace
 
@@ -544,7 +553,7 @@ void created(EntryPtr entry) {
     Pool& p = pool(); std::lock_guard l(p.m);
     const uint64_t key = entry->key; if (p.session.count(key)) return;
     entry->prio = UINT64_MAX; p.session[key] = std::unique_ptr<Entry>(entry.release());
-    if (!p.byKey.count(key)) p.changed = true;   // a pipeline the manifest lacks
+    if (!p.byKey.count(key) || p.jobs[p.byKey.at(key)].stale) p.changed = true;   // a pipeline the manifest lacks, or one it only has from an older build
 }
 void firstBound(uint64_t key) {
     Pool& p = pool(); std::lock_guard l(p.m);
@@ -573,20 +582,21 @@ void setDeviceCaps(VkPhysicalDevice physical, const DeviceCaps& caps) {
     uint64_t h = fnv(&p2.properties.vendorID, sizeof(uint32_t)); h = fnv(&p2.properties.deviceID, sizeof(uint32_t), h); h = fnv(&p2.properties.driverVersion, sizeof(uint32_t), h);
     h = fnv(&p2.properties.apiVersion, sizeof(uint32_t), h); h = fnv(&caps, sizeof caps, h); d.capsHash = h;
 }
-void start(VkDevice device_, VkPipelineCache cache, const std::filesystem::path& manifest, const std::filesystem::path& seed, uint64_t buildId, bool enabled) {
+void start(VkDevice device_, VkPipelineCache cache, const std::filesystem::path& manifest, const std::filesystem::path& seed, uint64_t buildId, bool enabled, const std::unordered_set<uint64_t>& currentShaders) {
     Pool& p = pool();
+    p.startedAt = std::chrono::steady_clock::now();
     { std::lock_guard l(p.m); p.dev = device_; p.cache = cache; p.path = manifest; p.buildId = buildId; p.running = true; p.stopping = false; }
     if (!origCreateSet || !device().set) return;
     // A recipe recorded by this same device and configuration is trusted; anything else must pass validate().
-    std::vector<std::unique_ptr<Entry>> loaded; uint32_t fromUser = 0, fromSeed = 0, dropped = 0; std::map<std::string, uint32_t> reasons;
+    std::vector<std::unique_ptr<Entry>> loaded; uint32_t fromUser = 0, fromSeed = 0, dropped = 0, fromOlderBuild = 0; std::map<std::string, uint32_t> reasons; std::unordered_set<uint64_t> staleKeys;
     for (int pass = 0; pass < 2; ++pass) {
-        std::vector<std::unique_ptr<Entry>> raw;
-        const auto capsHash = loadManifest(p, pass ? seed : manifest, raw);
+        std::vector<std::unique_ptr<Entry>> raw; bool stale = false;
+        const auto capsHash = loadManifest(p, pass ? seed : manifest, raw, currentShaders, stale);
         if (!capsHash) continue;
         const bool trusted = *capsHash == device().capsHash;
         for (auto& e : raw) {
             if (!trusted) if (const char* why = validate(*e)) { ++dropped; ++reasons[why]; continue; }
-            (pass ? fromSeed : fromUser) += 1; loaded.push_back(std::move(e));
+            (pass ? fromSeed : fromUser) += 1; if (stale) { ++fromOlderBuild; staleKeys.insert(e->key); } loaded.push_back(std::move(e));
         }
     }
     if (dropped && (mc2::gate::get<"MC2_DIAG_VERBOSE">() || mc2_diag::tagRequested("VK_BG_PIPE"))) {
@@ -594,9 +604,11 @@ void start(VkDevice device_, VkPipelineCache cache, const std::filesystem::path&
         std::fprintf(stderr, "[VK_BG_PIPE v1] dropped=%u (recipe not runnable on this device: %s) user=%u seed=%u\n", dropped, r.c_str(), fromUser, fromSeed); }
     std::stable_sort(loaded.begin(), loaded.end(), [](const auto& a, const auto& b) { return a->prio < b->prio; });
     {   std::lock_guard l(p.m); p.st.dropped = dropped;
-        for (auto& e : loaded) { if (p.byKey.count(e->key)) continue; p.byKey[e->key] = p.jobs.size(); p.jobs.push_back(Job{std::move(e), 0}); } }
+        for (auto& e : loaded) { if (p.byKey.count(e->key)) continue; p.byKey[e->key] = p.jobs.size(); const bool st = staleKeys.count(e->key) != 0; p.jobs.push_back(Job{std::move(e), 0, st}); } }
     // Workers leave two cores to the game; with two or fewer cores the warm-up stays off so loading is never slower.
     const unsigned cores = usableCores(), n = cores > 2 ? std::min(4u, cores - 2) : 0u;
+    if (mc2::gate::get<"MC2_DIAG_VERBOSE">() || mc2_diag::tagRequested("VK_BG_PIPE"))
+        std::fprintf(stderr, "[VK_BG_PIPE v1] when=start enabled=%d manifest_jobs=%zu user=%u seed=%u older_build=%u dropped=%u workers=%u\n", enabled ? 1 : 0, p.jobs.size(), fromUser, fromSeed, fromOlderBuild, dropped, (enabled && !p.jobs.empty()) ? n : 0u);
     if (!enabled || p.jobs.empty() || !n) return;
     p.st.workers = n;
     for (unsigned i = 0; i < n; ++i) p.threads.emplace_back(workerMain);
@@ -615,7 +627,7 @@ void save() {
     std::vector<const Entry*> order;
     for (auto& [k, e] : p.session) order.push_back(e.get());
     std::stable_sort(order.begin(), order.end(), [](const Entry* a, const Entry* b) { return a->prio < b->prio; });
-    for (auto& j : p.jobs) if (!p.session.count(j.e->key)) order.push_back(j.e.get());
+    for (auto& j : p.jobs) if (!j.stale && !p.session.count(j.e->key)) order.push_back(j.e.get());   // an older build's recipe this run never built is not carried forward
     std::vector<uint8_t> out; Ar a{true, &out};
     uint32_t magic = kMagic, ver = kVersion, nShaders = 0, nEntries = static_cast<uint32_t>(order.size()); uint64_t build = p.buildId;
     std::map<uint64_t, std::shared_ptr<const std::vector<uint32_t>>> used;

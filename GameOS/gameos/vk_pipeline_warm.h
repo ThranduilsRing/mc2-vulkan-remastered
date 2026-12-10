@@ -8,6 +8,7 @@
 #include <filesystem>
 #include <functional>
 #include <memory>
+#include <unordered_set>
 #include <vector>
 
 namespace mc2vk::warm {
@@ -44,7 +45,10 @@ void setDeviceCaps(VkPhysicalDevice physical, const DeviceCaps& caps);   // once
 
 // Loads the user manifest and the shipped seed (each ignored when its build id differs), drops every recipe this device cannot run, and starts the
 // workers (none on <= 2 usable cores). `buildId` is the pipeline definition fingerprint.
-void start(VkDevice device, VkPipelineCache cache, const std::filesystem::path& manifest, const std::filesystem::path& seed, uint64_t buildId, bool enabled);
+// A manifest or seed recorded by an OLDER build (build id differs) is not discarded: its recipes carry their own SPIR-V, so each one whose every stage hash is in
+// `currentShaders` (the content hashes of this build's shipped modules) still names a pipeline this build builds, and is replayed. Empty set = old behaviour (reject).
+void start(VkDevice device, VkPipelineCache cache, const std::filesystem::path& manifest, const std::filesystem::path& seed, uint64_t buildId, bool enabled,
+           const std::unordered_set<uint64_t>& currentShaders = {});
 void save();   // merge this run's pipelines into the user manifest when the set changed
 void stop();   // joins the workers; call before the pipeline cache and device go away
 // Counters for the diagnostic row.

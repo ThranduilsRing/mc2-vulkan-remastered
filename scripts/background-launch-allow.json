@@ -41,6 +41,7 @@
     "tools/tracy_capture_compare.py": "engine launcher through nofocus.spawn/run (vetted by exe_guard); launch-site audit 2026-10-10"
   },
   "direct_spawn": {
+    "tools/record_pipeline_seed.py": "Runs scripts/run_smoke.py (python) through console_child; the harness launches the game off-screen through nofocus itself.",
     "tools/local_canary.py": "Runs git, ninja, deploy and python children through console_child only; never launches the game itself (that goes through tools/local_syncval.py).",
     "tools/unit_san.py": "Runs git and wsl children through console_child only; no game is launched.",
     "scripts/tests/test_box_run_robust.py": "Runs a bash snippet of box_run's lease gate to completion with console_child kwargs and captured stdio; no engine, game or editor is launched.",
