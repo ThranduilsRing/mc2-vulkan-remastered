@@ -266,6 +266,7 @@ public:
     uint64_t propNeedFailed = 0;                    // bytes the last refused prop build asked for: no retry until the budget has that much room
     bool propBackoffLogged = false;
     bool warmSkip = false;                          // the warm (camera-move LOD) types were given up for this map: a build with them did not fit
+    bool warmDone = false;                          // the warm types have their BLASes: later builds do not collect them again
     uint64_t terrainKeyLive = kNone, terrainKeyFailed = kNone;
     std::vector<ProbePoint> terrainProbe;
     uint32_t tlasInstances = 0, tlasProps = 0, dropped = 0;
@@ -1539,7 +1540,7 @@ static void updatePropsNow(uint64_t propVbo) {
     std::vector<int32_t> leafRecipe;
     { mc2_hitch2::Scope hs("rt.collect"); GpuStaticPropRegistry::getRtPropInstances(inst, leafRecipe); }   // per-leaf recipe: every node of a multi-node prop, not only node 0
     std::vector<GpuStaticPropInstance> warm;   // tree LODs a camera move may switch to: their BLASes are built now, so the switch republishes only the TLAS
-    if (!s.warmSkip) GpuStaticPropRegistry::getRtPropWarmInstances(warm);
+    if (!s.warmSkip && !s.warmDone) GpuStaticPropRegistry::getRtPropWarmInstances(warm);   // once per map: every later LOD switch would copy them all again
     std::vector<uint32_t> ids(inst.size(), 0);
     for (size_t i = 0; i < inst.size(); ++i) {
         const int32_t recipe = leafRecipe[i];
@@ -1604,6 +1605,7 @@ static void updatePropsNow(uint64_t propVbo) {
         ++s.matWait;
         return;
     }
+    const std::vector<uint32_t> liveWanted = s.liveTypesWanted;   // a retry without the warm types asks for them again
     s.liveTypesWanted.clear();   // in this build; a refusal leaves them raster-cast (liveAsked) until the next map load
     auto packetMaterial = [&](uint32_t ty, uint32_t pk) {
         PacketMaterial m;
@@ -1753,14 +1755,18 @@ static void updatePropsNow(uint64_t propVbo) {
                       why, need, mc2vk::infra::headroom(), mc2vk::infra::physicalBudget(), types.size());
         }
     };
+    // The speculative warm types are the first thing to give up under memory pressure: build only the types the scene draws, and keep the
+    // warm ones off for the rest of this map (a refused build would otherwise leave the map without its props at all). True: the retry ran.
+    auto retryWithoutWarm = [&]() {
+        if (s.warmSkip || warm.empty()) return false;
+        s.warmSkip = true;
+        s.liveTypesWanted = liveWanted;
+        updatePropsNow(propVbo);
+        return true;
+    };
     if (need > mc2vk::infra::headroom()) {
-        // The speculative warm types are the first thing to give up under memory pressure: build only the types the scene draws, and keep the
-        // warm ones off for the rest of this map (a refused build would otherwise leave the map without its props at all).
-        if (!s.warmSkip && !warm.empty()) {
-            s.warmSkip = true;
-            updatePropsNow(propVbo);
-            return;
-        }
+        hsRows.end();   // the retry opens its own spans: nested, this one would count the whole second build
+        if (retryWithoutWarm()) return;
         refuse("headroom");
         return;
     }
@@ -1842,8 +1848,10 @@ static void updatePropsNow(uint64_t propVbo) {
         std::swap(s.objectIds, ids);
         for (auto& [ty, a] : added)
             if (a) ctx->retire(std::move(a));
+        MC2_EVENT(Vk, "VK_RT_SCENE", 1, "FAIL prop build gen={} types={} instances={} stage={} why={}; {}", gen, types.size(), inst.size(), g_failStage, g_failWhy,
+                  s.warmSkip || warm.empty() ? "keeping the last snapshot" : "retrying without the warm types");
+        if (retryWithoutWarm()) return;   // an allocation the headroom estimate did not see (fragmentation, scratch) failed: the warm types go first
         refuse("build");
-        MC2_EVENT(Vk, "VK_RT_SCENE", 1, "FAIL prop build gen={} types={} instances={} stage={} why={}; keeping the last snapshot", gen, types.size(), inst.size(), g_failStage, g_failWhy);
         return;
     }
     if (s.tlas) ctx->retire(std::move(s.tlas));
@@ -1898,6 +1906,7 @@ static void updatePropsNow(uint64_t propVbo) {
     s.propGen = gen;
     s.propGenFailed = kNone;
     s.propNeedFailed = 0;
+    if (!warm.empty()) s.warmDone = true;
     s.tlasInstances = count;
     s.tlasProps = props;
     s.dropped = dropped;
@@ -1975,7 +1984,7 @@ void invalidateProps() {
     s.propGen = s.propGenFailed = kNone;
     s.propNeedFailed = 0;
     s.propBackoffLogged = false;
-    s.warmSkip = false;
+    s.warmSkip = s.warmDone = false;
     s.tlasInstances = s.tlasProps = s.dropped = 0;
     s.probed = false;
     // The material table references the prop rows: it goes with the TLAS.
