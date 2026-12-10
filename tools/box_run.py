@@ -196,6 +196,20 @@ lk_try() {   # lk_try <fd> <file>: open the file on that fd and take it exclusiv
 }
 lk_free() { local f; for f in "$@"; do eval "exec $f>&-"; done; }
 release_slots() { lk_free 9 11 12 13 14 15; }
+# CPU-ROW TOKENS (box-reset-1): headless engine rows, lint, cpu: and sh: rows run on BUILD_CPUS and used to count against nothing. CPU_ROW_TOKENS (cores.env) 1-CPU
+# tokens, a counting flock (cpurow.<k> on fd 16, like the GPU slots), cap how many run at once so builds + games + these rows fit the cgroup quota.
+# Unset/0 = no limit (an old cores.env). After MC2_BOX_CPUROW_WAIT_S (3600) the row runs anyway: a stuck token must never wedge a lane.
+cr_acquire() {
+  local n=${MC2_BOX_CPU_ROW_TOKENS:-${CPU_ROW_TOKENS:-0}} k t0=$SECONDS last=0 lim=${MC2_BOX_CPUROW_WAIT_S:-3600}
+  CRK=""; [ "$n" -ge 1 ] 2>/dev/null || return 0
+  while :; do
+    for k in $(seq 0 $((n - 1))); do lk_try 16 "$GL_LOCKS/cpurow.$k" && { CRK=$k; return 0; }; done
+    [ $((SECONDS - t0)) -ge "$lim" ] && { echo "[box_run] CPU_ROW_WAIT: no CPU-row token after ${lim}s; running anyway"; return 0; }
+    [ $((SECONDS - last)) -ge 60 ] && { echo "[box_run] waiting for a CPU-row token ($n in use box-wide), $((SECONDS - t0)) s"; last=$SECONDS; }
+    sleep "${MC2_BOX_CPUROW_POLL:-2}"
+  done
+}
+cr_release() { lk_free 16; CRK=""; }
 gl_setup() {   # once: which GPUs exist, the slot count, whether this invocation is exclusive
   [ -n "${GL_SETUP_DONE:-}" ] && return 0
   CAP0=${5:-0}
@@ -240,15 +254,21 @@ gl_blocked() {   # GL_BLK = the GPUs a live waiter that outranks this lane may s
 }
 try_slot() {   # first free (gpu, slot) among the candidates this lane may take now: fd 9 keeps the winner's flock; an exclusive launch holds gpu<c> on fd 9 and every slot on fds 11.., all or nothing
   local c k ok
-  for c in $cand; do
-    case "$GL_BLK" in *" $c "*) continue;; esac   # an older waiter goes first on this GPU
-    if [ -n "$EXCL" ]; then
+  if [ -n "$EXCL" ]; then
+    for c in $cand; do
+      case "$GL_BLK" in *" $c "*) continue;; esac   # an older waiter goes first on this GPU
       lk_try 9 "$GL_LOCKS/gpu$c" || continue
       ok=1; for k in $(seq 0 $((KS-1))); do lk_try $((11+k)) "$GL_LOCKS/gpu$c.s$k" || { ok=""; break; }; done
       [ -n "$ok" ] && { GOT=$c; SLOT=all; SB=gpu$c; return 0; }
-      release_slots; continue
-    fi
-    for k in $(seq 0 $((KS-1))); do lk_try 9 "$GL_LOCKS/gpu$c.s$k" && { GOT=$c; SLOT=$k; SB=gpu$c.s$k; return 0; }; done
+      release_slots
+    done
+    return 1
+  fi
+  for k in $(seq 0 $((KS-1))); do   # SLOT-MAJOR: slot 0 of every candidate GPU before slot 1 of any, so games spread over the GPUs instead of packing GPU 0 (candidates keep their order within a slot)
+    for c in $cand; do
+      case "$GL_BLK" in *" $c "*) continue;; esac
+      lk_try 9 "$GL_LOCKS/gpu$c.s$k" && { GOT=$c; SLOT=$k; SB=gpu$c.s$k; return 0; }
+    done
   done; return 1
 }
 take_lock() {   # the GPU lock for ONE game launch (no-op when this shell already holds one). Re-taking prefers the GPU used last (A/B arms), MC2_GPU_STRICT insists on it.
@@ -298,10 +318,16 @@ take_lock() {   # the GPU lock for ONE game launch (no-op when this shell alread
   export MC2_HOST_LEASE_PATH="${MC2_BOX_LEASE_DIR:-$GL_LOCKS/hostlease}/gpu$N/host_game_lease.json" MC2_HOST_GAME_SLOTS=$((KS > 3 ? 3 : KS))   # this GPU's own host lease (see the header): never shared with another GPU
   mkdir -p "${MC2_HOST_LEASE_PATH%/*}"
   export MC2_VK_DEVICE="NVIDIA@${uuid#GPU-}" SDL_VIDEODRIVER=x11 SDL_AUDIODRIVER=dummy OMP_NUM_THREADS=1 MC2_LOG=1 TMPDIR=$L/tmp
-  mkdir -p $TMPDIR; cv=GPU${N}_CPUS; CPUS=${!cv:-"$((4*N))-$((4*N+3))"}   # cores.env GPU<n>_CPUS, else 4 per GPU
+  mkdir -p $TMPDIR; cv=GPU${N}_CPUS; CPUS=${!cv:-}
+  [ -n "$CPUS" ] || { echo "[box_run] BOX_INFRA: cores.env has no $cv: the core map names every GPU explicitly (there is no default)"; exit 77; }
   CORES=(); for r in ${CPUS//,/ }; do for c in $(seq "${r%-*}" "${r#*-}"); do CORES+=("$c"); done; done
-  SLOTN=${SLOT:-0}; if [ "$SLOTN" = all ]; then SLOTN=0; fi   # an exclusive (gate) run holds every slot: SLOT=all is not a number
-  CORE=${CORES[$(( SLOTN % ${#CORES[@]} ))]}   # one core per actual game run: the slot index picks it from this GPU's cores (owner 2026-11-10)
+  SIB=${GAME_SIBLING_OFFSET:-0}   # slot k of GPU n = the k-th PHYSICAL core of GPU<n>_CPUS: its thread c AND the SMT sibling c+GAME_SIBLING_OFFSET (PC parity: one whole core per game)
+  if [ "$SLOT" = all ]; then   # an exclusive (gate/perf) run holds every slot: it gets the whole set, siblings included
+    CORE=""; for c in "${CORES[@]}"; do CORE="$CORE,$c"; [ "$SIB" -gt 0 ] && CORE="$CORE,$((c + SIB))"; done; CORE=${CORE#,}
+  else
+    c=${CORES[$(( ${SLOT:-0} % ${#CORES[@]} ))]}; CORE=$c; [ "$SIB" -gt 0 ] && CORE="$c,$((c + SIB))"
+  fi
+  export MC2_SLOT=${SLOT/all/0}   # tells host_lease.apply_affinity the slot's cores are already pinned (taskset above): it must not re-pin a box engine with the PC's masks
 }
 drop_lock() {   # give the GPU back the moment the launch ends; the next launch queues again
   [ -n "$GOT" ] || return 0
@@ -332,7 +358,7 @@ gl_run() {   # gl_run <command...>: ONE game launch. Holds the lock for this com
   [ -n "$SB" ] && echo "${GL_LABEL:-launch}" > "$GL_LOCKS/$SB.row"   # STATUS.json shows the row the GPU is on
   gl_prefix
   t0=$SECONDS
-  timeout -k 30 "$cap" "${GLP[@]}" "$@" 9>&- 11>&- 12>&- 13>&- 14>&- 15>&- 8>&-; rc=$?   # fds 9 and 11-15 (the GPU lock) and 8 (the lane lock) are not inherited by the game
+  timeout -k 30 "$cap" "${GLP[@]}" "$@" 9>&- 11>&- 12>&- 13>&- 14>&- 15>&- 16>&- 8>&-; rc=$?   # fds 9 and 11-15 (the GPU lock), 16 (a CPU-row token) and 8 (the lane lock) are not inherited by the game
   if [ $((SECONDS - t0)) -ge $((cap - 1)) ] && [ "$rc" != 0 ]; then
     GL_CAPPED=1
     echo "[box_run] GPU_HOLD_CAP: GPU ${GOT:-?} slot ${SLOT:-?} reached the ${cap}s hold cap in launch '${GL_LABEL:-?}': the game was KILLED (rc $rc)"
@@ -348,33 +374,59 @@ BQ=${MC2_BOX_BUILDQ:-/workspace/locks/build.queue}; TK=""
 bq_ncpu() { local n=0 r a b; for r in ${1//,/ }; do a=${r%-*}; b=${r#*-}; n=$((n + b - a + 1)); done; echo "$n"; }   # "8-35" -> 28, "0-3,8" -> 5
 bq_quota() { if [ -n "${MC2_BOX_QUOTA_CPUS:-}" ]; then echo "$MC2_BOX_QUOTA_CPUS"; return; fi   # cgroup CPU quota (cpu.max), else unlimited
   awk '$1 ~ /^[0-9]+$/ && $2 > 0 { printf "%d", $1 / $2; found = 1 } END { exit !found }' /sys/fs/cgroup/cpu.max 2>/dev/null || echo 9999; }
-bq_j() { local n q; n=$(bq_ncpu "$1"); q=$(bq_quota); [ "$q" -ge 1 ] 2>/dev/null || q=1; [ "$n" -le "$q" ] || n=$q; [ "$n" -ge 1 ] || n=1; echo "$n"; }   # -j = BUILD_CPUS count, capped at the quota
+bq_games_cpu() {   # CPU a box full of games may use: ceil(1.25 x GPU_SLOTS x GPUs); the GPUs are the GPU<n>_CPUS of the one core map (MC2_BOX_NGPU overrides)
+  local g=${MC2_BOX_NGPU:-$(compgen -A variable | grep -c '^GPU[0-9][0-9]*_CPUS$')} k=${MC2_BOX_GPU_SLOTS:-${GPU_SLOTS:-2}}
+  [ "$g" -ge 1 ] 2>/dev/null || g=1; echo $(( (5 * k * g + 3) / 4 ))
+}
+# bq_j: -j of ONE build = the box-wide compile width BUILD_JOBS / BUILDS, capped so that BUILDS x j fits the cgroup quota after the games and infra
+# (quota - games - 3). NEVER the BUILD_CPUS thread count: the quota is CPU time, not core numbers (the old per-build -j30 x 2 builds ran 60 compiles on 30.72 CPUs).
+# The argument is ignored (kept for the old call sites). BUILD_JOBS unset (an old cores.env): the quota budget alone.
+bq_j() {
+  local nb tot q bud j
+  nb=${MC2_BOX_BUILDS:-${BUILDS:-1}}; [ "$nb" -ge 1 ] 2>/dev/null || nb=1
+  q=$(bq_quota); [ "$q" -ge 1 ] 2>/dev/null || q=1
+  bud=$(( q - $(bq_games_cpu) - 3 )); [ "$bud" -ge "$nb" ] || bud=$nb
+  tot=${BUILD_JOBS:-$bud}; [ "$tot" -le "$bud" ] || tot=$bud
+  j=$(( tot / nb )); [ "$j" -ge 1 ] || j=1; echo "$j"
+}
 bq_now() { echo "${MC2_BOX_NOW:-$(date +%s)}"; }   # the clock; a test sets MC2_BOX_NOW (fake clock)
 bq_stalled() { [ $(( $1 - $2 )) -ge "${MC2_BOX_STALL_SECS:-600}" ]; }   # bq_stalled <now> <last-progress>: true after 10 min (default) without progress
 bq_alive() { local p; p=$(cat "$1" 2>/dev/null); [ -n "$p" ] && kill -0 "$p" 2>/dev/null; }
 # bq_scan: prune dead tickets (a reclaimed ticket is announced), set QPOS (my position, 0 if absent), QM (live tickets), QHOLD (first live ticket name)
 bq_scan() {
-  local t; QPOS=0; QM=0; QHOLD=""
-  for t in $(ls "$BQ" 2>/dev/null | sort); do
-    if ! bq_alive "$BQ/$t"; then rm -f "$BQ/$t"; echo "[box_run] reclaimed stale build ticket $t (its pid is dead)"; continue; fi
-    QM=$((QM + 1)); [ -z "$QHOLD" ] && QHOLD=$t; [ "$t" = "$1" ] && QPOS=$QM
+  local t gone=1
+  while [ -n "$gone" ]; do   # a ticket that vanishes mid-scan was just granted (renamed to class 0): scan again rather than miscount
+    gone=""; QPOS=0; QM=0; QHOLD=""
+    for t in $(ls "$BQ" 2>/dev/null | sort); do
+      [ -e "$BQ/$t" ] || { gone=1; break; }
+      if ! bq_alive "$BQ/$t"; then
+        [ -e "$BQ/$t" ] || { gone=1; break; }
+        rm -f "$BQ/$t"; echo "[box_run] reclaimed stale build ticket $t (its pid is dead)"; continue
+      fi
+      QM=$((QM + 1)); [ -z "$QHOLD" ] && QHOLD=$t; [ "$t" = "$1" ] && QPOS=$QM
+    done
   done
 }
 # bq_waiting_line <position> <holder ticket> <now>: the one status line a waiting lane sees (holder lane, queued-at time, seconds since its last progress heartbeat)
 bq_waiting_line() {
-  local lane ns prog line; lane=$(echo "$2" | cut -d. -f2); ns=${2%%.*}
+  local lane ns prog line; lane=$(echo "$2" | cut -d. -f2); ns=${2%%.*}; ns=${ns#?}   # the first character is the ticket class (0 granted, 1 merge, 2 lane)
   prog=$(( $3 - $(stat -c %Y "$BQ/$2" 2>/dev/null || echo "$3") ))
   line="[box_run] waiting: position $1, holder $lane since $(date -d "@$((ns / 1000000000))" +%H:%M:%S 2>/dev/null || echo "$ns"), last progress ${prog}s ago"
   bq_stalled "$3" "$(( $3 - prog ))" && line="$line (HOLDER STALE: its own watchdog ends it, nothing is killed from here)"
   echo "$line"
 }
+# Ticket names sort the queue: <class><ns>.<lane>.<pid>, class 0 = granted (a build in progress), 1 = merge row waiting, 2 = lane row waiting. A merge row goes
+# ahead of every waiting lane build (the PC's "owner builds first") and never ahead of a build that already runs; a grant renames the ticket to class 0.
 bq_acquire() {
-  local n me last=0 now
+  local n me last=0 now cls=2 g
   n=${MC2_BOX_BUILDS:-${BUILDS:-1}}; [ "$n" -ge 1 ] || n=1
-  mkdir -p "$BQ"; TK="$BQ/$(date +%s%N).$BR.$$"; echo $$ > "$TK"; me=$(basename "$TK")
+  { [ "${MC2_BOX_GATE:-}" = 1 ] || [ "${MC2_BOX_MERGE:-}" = 1 ] || [ "${MC2_IN_GATE:-}" = 1 ]; } && cls=1
+  mkdir -p "$BQ"; TK="$BQ/$cls$(date +%s%N).$BR.$$"; echo $$ > "$TK"; me=$(basename "$TK")
   while :; do
     bq_scan "$me"
-    if [ "$QPOS" -le "$n" ] && [ "$QPOS" -ge 1 ]; then touch "$TK"; echo "[box_run] build slot granted (n=$n)"; return 0; fi
+    if [ "$QPOS" -le "$n" ] && [ "$QPOS" -ge 1 ]; then
+      g="$BQ/0${me#?}"; ln "$TK" "$g" 2>/dev/null && rm -f "$TK" && TK=$g; touch "$TK"; echo "[box_run] build slot granted (n=$n)"; return 0   # link first: a scan in between sees the ticket twice (safe), never zero times
+    fi
     now=$(bq_now)
     if [ $((now - last)) -ge 60 ]; then bq_waiting_line "$((QPOS - n))" "$QHOLD" "$now"; last=$now; fi
     sleep "${MC2_BOX_BUILDQ_POLL:-5}"
@@ -586,7 +638,8 @@ if [ "${FREE_GB:-0}" -lt "${MC2_BOX_MIN_FREE_GB:-15}" ]; then echo "[box_run] BO
 [ -f /workspace/locks/cores.env ] && . /workspace/locks/cores.env   # the one core map (BUILD_CPUS, GPU<n>_CPUS)
 rm -f "$OUT"/rows.tsv "$OUT"/fingerprints.tsv   # both are append-only: a stale PASS from an earlier run at this sha must never come back
 printf '%s\n' "${ROWS[@]}" > "$OUT/requested.tsv"
-BCPUS=${BUILD_CPUS:-16-$(( $(nproc) - 1 ))}   # builds: the dedicated BUILD_CPUS of cores.env at nice 19, one build at a time (bq_acquire), no GPU lock held (the lock only wraps game rows)
+BCPUS=${BUILD_CPUS:-}   # builds: the dedicated BUILD_CPUS of cores.env at nice 19, BUILDS at a time (bq_acquire), no GPU lock held (the lock only wraps game rows). No default: a map sized from nproc was the bug (nproc 64, quota 30.72)
+[ -n "$BCPUS" ] || { echo "[box_run] BOX_INFRA: /workspace/locks/cores.env has no BUILD_CPUS (deploy: py -3 tools/box_run.py --deploy-box)"; exit 77; }
 BUILD_J=$(bq_j "$BCPUS")
 export GIT_LFS_SKIP_SMUDGE=1
 # source: bundle was fetched into the mirror as refs/lanes/$BR by the Windows half
@@ -700,14 +753,14 @@ fi
 tick install
 export INSTALL=$I OUT
 export TMPDIR=$L/tmp; mkdir -p $TMPDIR
-grc() { nice -n 19 taskset -c "$BCPUS" "$@" 8>&-; }   # CPU rows (build, unit, cpu:, sh:): BUILD_CPUS, no GPU lock
+grc() { nice -n 19 taskset -c "$BCPUS" "$@" 8>&- 16>&-; }   # CPU rows (build, unit, cpu:, sh:): BUILD_CPUS, no GPU lock
 #@@GPU_LOCK_LIB@@
 gl_prefix() { GLP=(taskset -c "$CORE" xvfb-run -a -s "-screen 0 1920x1080x24"); }   # one core per run (CORE comes from the slot just taken); -a: a free display per run
 gr() { gl_run "$@"; }   # ONE game launch: holds the GPU lock only for this command (see the GPU lock library above)
 # CPU rows first, then game rows: the GPU lock is only ever held around ONE game launch (take_lock before, drop_lock right after; owner 2026-12-08)
 # determinism:* and saveload* run the engine with --headless (no window, no device: gameos_graphics.cpp), so they are CPU rows too (r7 finding 3)
 CR=(); GR=(); for r in "${ROWS[@]}"; do case $r in build|unit|unit-san|lint|cpu:*|sh:*|bm:*|determinism:*|saveload*|scripted-moves) CR+=("$r");; *) GR+=("$r");; esac; done; ROWS=("${CR[@]}" "${GR[@]}")
-grh() { nice -n 19 taskset -c "$BCPUS" xvfb-run -a -s "-screen 0 640x480x24" "$@" 9>&- 8>&-; }   # headless engine rows: build cores, no GPU lock, private xvfb (SDL init only)
+grh() { nice -n 19 taskset -c "$BCPUS" xvfb-run -a -s "-screen 0 640x480x24" "$@" 9>&- 8>&- 16>&-; }   # headless engine rows: build cores, no GPU lock, private xvfb (SDL init only)
 RES=0
 FPPY='import sys, json, os
 sys.path.insert(0, "tools")
@@ -820,8 +873,9 @@ for row in "${ROWS[@]}"; do
     *) PRE="" ;;
   esac
   case $row in build|unit|unit-san|lint|cpu:*|sh:*|bm:*) RUN=grc;; determinism:*|saveload*|scripted-moves) RUN=grh;; *) RUN=gr;; esac
-  if [ -n "$PRE" ]; then   # a build the row needs: CPU cores, no GPU lock (it used to run inside the hold)
-    grc timeout -k 30 1800 bash -c 'cd "$1" && eval "$2"' _ "$S" "$PRE" > $OUT/$name.pre.log 2>&1; prerc=$?
+  if [ -n "$PRE" ]; then   # a build the row needs: CPU cores, no GPU lock (it used to run inside the hold); it is a ninja build, so it takes a build ticket like every other build
+    bq_acquire
+    grc timeout -k 30 1800 bash -c 'cd "$1" && eval "$2"' _ "$S" "$PRE" > $OUT/$name.pre.log 2>&1; prerc=$?; bq_release
     [ $prerc = 0 ] || { echo "[box_run] row=$row PRE-BUILD FAILED rc=$prerc (see $name.pre.log)"; printf "%s\t%s\n" "$row" "$prerc" >> $OUT/rows.tsv; RES=1; continue; }
   fi
   [ "$RUN" = gr ] && [ "$row" != valsum ] && { GL_LABEL=$row; take_lock; }   # taken right before the launch, dropped right after it (below)
@@ -919,13 +973,15 @@ for row in "${ROWS[@]}"; do
   esac
   [ -n "$GOT" ] && [ "$RUN" = gr ] && echo "$row" > /workspace/locks/$SB.row   # STATUS.json shows the row the GPU is on
   RMARK=$OUT/.rowmark; touch $RMARK
-  case $row in unit|unit-san) bq_acquire; rm -f $OUT/.stalled; : > $OUT/$name.log; bq_guard $OUT/$name.log $OUT/.stalled & WD=$!;; esac   # unit builds queue behind every other build on the box (and are stall-watched)
+  case $row in lint|cpu:*|sh:*|determinism:*|saveload*) cr_acquire;; esac   # CPU rows on BUILD_CPUS take a CPU-row token (cores.env CPU_ROW_TOKENS)
+  case $row in unit|unit-san|scripted-moves) bq_acquire; rm -f $OUT/.stalled; : > $OUT/$name.log; bq_guard $OUT/$name.log $OUT/.stalled & WD=$!;; esac   # unit builds queue behind every other build on the box (and are stall-watched)
   # smoke artifacts (engine logs) land under $OUT, so they copy back and GAME_NOT_RUN finds the engine log (run_smoke's default is the source tree)
   if [ "$row" = valsum ]; then valsum_row > $OUT/$name.log 2>&1; rc=$?
   else $RUN env "MC2_SMOKE_ARTIFACT_ROOT=${MC2_SMOKE_ARTIFACT_ROOT:-$OUT/smokes/$name}" timeout -k 30 $TMO bash -c 'cd "$1" && eval "$2"' _ "$S" "$cmd" > $OUT/$name.log 2>&1; rc=$?; fi
   [ "$RUN" = gr ] && drop_lock   # the GPU goes back to the queue the moment the game exits; result handling below holds nothing
 
-  case $row in unit|unit-san) bq_unguard; bq_release; [ -s $OUT/.stalled ] && rc=79;; esac
+  case $row in unit|unit-san|scripted-moves) bq_unguard; bq_release; [ -s $OUT/.stalled ] && rc=79;; esac
+  case $row in lint|cpu:*|sh:*|determinism:*|saveload*) cr_release;; esac
   case $row in gpu:*|sh:*|cpu:*) game_not_run "$cmd" $rc "$OUT" "$RMARK" && { echo "[box_run] row=$row GAME_NOT_RUN: the command names mc2 but no engine log (VK_ENGINE_CONTEXT) was written; is \$I set and ./mc2 launched?"; rc=81; };; esac   # eval from argv: a row may carry spaces, quotes, slashes
   case $row in determinism:*|saveload*) [ $rc != 0 ] && grep -aq "baseline FAIL no baseline at\|check: no baseline for" $OUT/$name.log && rc=78;; esac   # NO_BASELINE: own verdict, never a plain FAIL
   echo "[box_run] row=$row rc=$rc"

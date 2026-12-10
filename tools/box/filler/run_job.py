@@ -149,7 +149,7 @@ def main():
         "sha": sha, "sha_time": int(console_child.run_console(subprocess.run, ["git", "-C", str(F / "src"), "log", "-1", "--format=%ct", sha], capture_output=True, text=True).stdout.strip() or 0),
         "port": (F / "current_port").read_text().strip() if (F / "current_port").exists() else "none",
         "pose": pose, "mission": mission, "bookmark": bkn, "gpu": gpu, "gpu_model": device, "run": n, "res": "1920x1080", "gpu_timestamps": 0,
-        "duration_s": DURATION, "started_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(t0)), "wall_s": round(wall, 1), "cores": env.get("GR_CPUS", f"{8*gpu}-{8*gpu+7}"),
+        "duration_s": DURATION, "started_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(t0)), "wall_s": round(wall, 1), "cores": env.get("GR_CPUS", "?"),
         "frames": len(cpu), "frame_ms": stats(ms),
         "main_busy_ms": stats([r["ms"] - r.get("wait_gpu_main_ms", 0.0) for r in cpu]),
         "main_exec_ms": stats([r["ms"] - r["wait_sealed_ms"] - r.get("wait_sim_ms", 0.0) - r.get("wait_gpu_main_ms", 0.0) for r in cpu]),

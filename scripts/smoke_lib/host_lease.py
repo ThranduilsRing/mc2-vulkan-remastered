@@ -496,7 +496,7 @@ def _set_affinity(handle, pid, mask) -> None:
         if actual.value != mask:
             raise RuntimeError(f"engine affinity mismatch: requested {mask:#x}, applied {actual.value:#x}")
     elif hasattr(os, "sched_setaffinity"):
-        os.sched_setaffinity(pid, {i for i in range(16) if mask & (1 << i)})
+        os.sched_setaffinity(pid, {i for i in range(max(os.cpu_count() or 0, mask.bit_length()) ) if mask & (1 << i)})   # every logical CPU of the host, never a fixed 16 (the box has 64)
     priority = "BELOW_NORMAL" if sys.platform == "win32" else "inherited"
     print(f"[host-affinity] pid={pid} mask={mask:#x} logical_cpus={mask.bit_count()} priority={priority}", file=sys.stderr, flush=True)
 
