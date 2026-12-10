@@ -329,14 +329,19 @@ static ImGuiViewport* ImGui_ImplSDL3_GetViewportForWindowID(SDL_WindowID window_
 // MC2: the game sets io.DisplaySize to drawable pixels, not SDL window points; SDL reports the
 // mouse in points, so a HiDPI display (macOS Retina) needs it scaled into DisplaySize space.
 // Identity whenever DisplaySize equals the window size (Windows, editor).
+// NewFrame resets io.DisplaySize to window points before UpdateMouseData runs, so the size the game
+// set last frame is remembered here; without it the polled-position fallback scaled by 1 and the
+// ImGui option panels still hit-tested at half the position on Retina.
+static ImVec2 s_McGameDisplaySize(0.0f, 0.0f);
 static void ImGui_ImplSDL3_ScaleToDisplay(SDL_Window* window, ImVec2& p)
 {
     int w = 0, h = 0;
     if (!window || !SDL_GetWindowSize(window, &w, &h) || w <= 0 || h <= 0) return;
     const ImGuiIO& io = ImGui::GetIO();
-    if (io.DisplaySize.x > 0.0f && io.DisplaySize.y > 0.0f) {
-        p.x *= io.DisplaySize.x / (float)w;
-        p.y *= io.DisplaySize.y / (float)h;
+    const ImVec2 ds = (s_McGameDisplaySize.x > 0.0f && s_McGameDisplaySize.y > 0.0f) ? s_McGameDisplaySize : io.DisplaySize;
+    if (ds.x > 0.0f && ds.y > 0.0f) {
+        p.x *= ds.x / (float)w;
+        p.y *= ds.y / (float)h;
     }
 }
 
@@ -893,6 +898,8 @@ void ImGui_ImplSDL3_NewFrame()
     if (SDL_GetWindowFlags(bd->Window) & SDL_WINDOW_MINIMIZED)
         w = h = 0;
     SDL_GetWindowSizeInPixels(bd->Window, &display_w, &display_h);
+    if (io.DisplaySize.x > 0.0f && io.DisplaySize.y > 0.0f)
+        s_McGameDisplaySize = io.DisplaySize;
     io.DisplaySize = ImVec2((float)w, (float)h);
     if (w > 0 && h > 0)
         io.DisplayFramebufferScale = ImVec2((float)display_w / w, (float)display_h / h);
