@@ -170,7 +170,7 @@ authority from that dump.
 ## 4. T1: pin the tree sim radius to the stock shape (mirror of `397053dff`)
 
 **Scope matches the running lane `claude/veg-t1-1`** (R2 Opus change 1). Files: `mclib/bdactor.h`,
-`mclib/bdactor_tree.cpp`, a new unit test, `tests/callers.json` entries, and a short `docs/stock-tree-gameplay.md`
+`mclib/bdactor_tree.cpp`, a new unit test, `tests/callers_allowlist.json` entries, and a short `docs/stock-tree-gameplay.md`
 (or a "Trees" section in `docs/stock-building-gameplay.md`). Nothing in `objmgr_update.cpp`, `pilot_drive.cpp`,
 `terrobj.h` or the batcher changes.
 
@@ -190,7 +190,7 @@ tree record, or a mod tree record), three places put render geometry into the si
 |---|---|
 | `BldgAppearance::init` computes `OBBRadius` from a temporary `getBldgCollisionShape(0)->CreateFrom()` when a render override exists (`bdactor.cpp:380-384`) | `TreeAppearance::init` computes `OBBRadius` from a temporary `getTreeCollisionShape(0)->CreateFrom()` (`bdactor.h:673`) when a render override or chain exists; otherwise the code path is untouched |
 | `BldgAppearance::getRadius` reads `getBldgCollisionShape(0)` (or `bldgDmgShape` when destroyed) when an override exists (`bdactor.h:484-494`) | `TreeAppearance::getRadius` reads `getTreeCollisionShape(0)` (or the stock `treeDmgShape` when destroyed or disabled and the type has one) when an override or chain exists; the no-override formula is unchanged |
-| render clone stays render | `treeShape` (the instance clone) stays the render shape for raster, the CPU angular cull (`:345-347`), registration and the pilot camera; a comment at the member and a `tests/callers.json` rule say that sim code never reads it |
+| render clone stays render | `treeShape` (the instance clone) stays the render shape for raster, the CPU angular cull (`:345-347`), registration and the pilot camera; a comment at the member and a `tests/callers_allowlist.json` rule say that sim code never reads it |
 | - | delete the `OBBRadius` raise at `:291` (the chain pick stays) |
 | `docs/stock-building-gameplay.md` consumer table | the same table for trees: LOS readers (C1), editor picking (C16, intended), CPU cull and pilot camera (render, unchanged), `markLOS` (`:638`, already stock) |
 
@@ -494,7 +494,7 @@ gates.
 
 | # | Step | Touches | Proof |
 |---|---|---|---|
-| **T1** | sim radius pinned to stock (section 4). **Lane `veg-t1-1`, running tonight** | `bdactor.h`, `bdactor_tree.cpp`, unit test, `tests/callers.json`, doc | `test_tree_sim_bounds`; D-vs-R SIMID equal; M-remastered equal to D; M-classic change named; D pixels unchanged |
+| **T1** | sim radius pinned to stock (section 4). **Lane `veg-t1-1`, running tonight** | `bdactor.h`, `bdactor_tree.cpp`, unit test, `tests/callers_allowlist.json`, doc | `test_tree_sim_bounds`; D-vs-R SIMID equal; M-remastered equal to D; M-classic change named; D pixels unchanged |
 | **T0a** | tree sway freeze (raster + RT) + the D-vs-R SIMID harness. **Same lane, tonight** (R2 Opus change 6) | `vulkan_color_prop_island.cpp` (sway clock, 2 lines), `vk_rt_scene.cpp` (sway clock, 2 lines), SIMID script/tool | two frozen captures identical; SIMID tool self-test (D vs D equal) |
 | T0b | log-only dumps (`[VEG_REG]`, forest-bake hash, population hash, `activeLOD` histogram) + **quickload `bakeForestOcclusion` one-line fix** | batcher mapload (log), registry (log), `VegetationAdapter` (log), `bdactor_tree.cpp` (log), `saveload_load.cpp` (1 line) | two runs of one build: dumps identical; bake hash fresh != quickload before the fix, == after; R-vs-D dump differs where trees differ (it sees trees) |
 | T0c | self-floors: bookmarks (tactical, pilot P4 poses, look P1-P8), floors under D, R, S, ceiling check | `tests/visual/bookmarks/veg_*`, `ab.py` (ceiling + epsilon rule) | floors recorded; any bookmark over the ceiling is fixed or dropped |
@@ -570,7 +570,7 @@ the remainder (the quickload fix and any missing dump). If its scope differs fro
 
 The extraction changes no pixels, except the named quickload forest-bake fix. Turning vegetation back on is a separate,
 owner-gated track. Its levers are the module's fields, variation tables and per-view parameters. Its source is
-`G:/mc2-tmp/veg-review/LOOK-STUDY.md`, copied into the repo as `docs/vegetation-look-target.md` by look lane 1.
+`G:/mc2-tmp/veg-review/LOOK-STUDY.md`, copied into the repo as the vegetation look-target doc (docs/vegetation-look-target, to be added) by look lane 1.
 
 ### 10.1 Honesty first: what is sourced and what is a guess
 
@@ -676,7 +676,7 @@ trees are measured as differences:
 
 | Gate | Trees | Ground cover (and rocks) | Evidence |
 |---|---|---|---|
-| L0 target | LOOK-STUDY adopted as provisional target (done) | same | `docs/vegetation-look-target.md` |
+| L0 target | LOOK-STUDY adopted as provisional target (done) | same | the vegetation look-target doc (docs/vegetation-look-target, to be added) |
 | L1 cost measured | arms A/B/C at P1, P2, P4 and the 6.6 poses | S on/off, K on/off at the same poses | numbers + RGP in the handback |
 | L2 looks delivered | metrics reported per gap (1-8) at P1-P8 with triptychs | gap 9 metrics at P3, P4 | captures + metrics + a side-by-side page |
 | L3 budget | trees within their share, all vegetation <= 0.5 ms at every pose (Q1), Classic unchanged | cover + rocks within their share | the L1 method on the L2 build |
@@ -754,7 +754,7 @@ O2 = R2 Opus, A2 = R2 Astra. "Verified" = checked by this lane at `d7780a56d` (o
 | A2-M2a | T1 audit: TREEBUILDING overrides same leak? | **rejected**: `BldgAppearance::getRadius` was pinned by `397053dff` (`bdactor.h:484-494`, verified) | C4 |
 | A2-M2b | shadow caster set, CPU frustum cull, picking read `getRadius`/`OBBRadius` | adopted-modified: caster set does not read it (verified `objmgr_io.cpp`); CPU cull reads the render extent and stays; game picking skips trees; **editor picking does read it** (C16, intended) | 3.4, 4 |
 | A2-M2c | pilot_drive reads the box; keep an AABB query, not a scalar | adopted: T1 leaves `pilot_drive` untouched | C3, 4 |
-| A2-M2d | swapped `treeShape` is a trap for direct sim readers | adopted: member comment + `tests/callers.json` rule | 4 |
+| A2-M2d | swapped `treeShape` is a trap for direct sim readers | adopted: member comment + `tests/callers_allowlist.json` rule | 4 |
 | A2-M2e | render radius needs a scale envelope for variation | adopted-modified: no render radius exists after the rescope; when `variationFor` scales trees, the CPU angular cull's extent must include it (look-track item) | 6.6 gaps, 10.4 |
 | A2-M3 | hooks scattered; `onContent` fails on tree-less missions; editor sites; re-entrancy | adopted: one sequence, content load at B0 regardless of trees, editor callers included | 6.1 |
 | A2-M4 | rocks merged into GroundScatter is wrong; share a helper + lifecycle; separate passes | adopted (same as O2-N4) | 5, T5 |
