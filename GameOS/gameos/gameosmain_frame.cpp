@@ -52,8 +52,11 @@ void frameThrottleLogicEvents() {
         if (!SmokeMode::state().headless) { mc2_hitch2::Scope hitchNew("logic.guiNewFrame"); GuiRuntime::NewFrame(); }
 #endif
 
-        // A warm-up frame redraws the mission start view behind the loading screen: no logic pass, no tick, no events.
-        if (mc2::warmup::warming()) return;
+        // A warm-up frame redraws the mission start view behind the loading screen: no logic pass, no tick, no input dispatch. The OS
+        // messages are still pumped (the window never reads as not responding, as during the load); the NewFrame above is closed by the
+        // frame's own draw_screen (GuiRuntime::Render), and the sim worker is idle (the load ran on this thread and the previous frame
+        // joined it; assertSimQuiescent runs in every frame's extract).
+        if (mc2::warmup::warming()) { graphics::pump_window_events(); return; }
 
         {
             ZoneScopedN("GameLogic");

@@ -202,8 +202,14 @@ void samplePerf(double frameMs) {
         static CpuSample s_cpu0;
         static mc2_hitch2::Snapshot s_base;   // every counter as it stood when the window opened: the window is now minus this
         static int s_otherMc2 = -1;
-        // Warm-up frames (behind the loading screen) are not the player's frames: the window opens after them.
-        if (mc2::warmup::warming() && s_loadFrameSeen) return;
+        // Warm-up frames (behind the loading screen) are not the player's frames: the window (counter snapshot, CPU baseline, wait window)
+        // restarts after each of them, so it opens where the last one ends. The load frame itself is handled below, once.
+        if (mc2::warmup::warming() && s_loadFrameSeen) {
+            s_cpu0 = sampleCpu();
+            s_base = mc2_hitch2::takeSnapshot();
+            mc2_hitch2::beginWaitWindow();
+            return;
+        }
         if (g_missionReadyT && !s_loadFrameSeen) {
             // The frame that was running when mission_ready fired contains the whole mission load; it is reported apart, not in the window.
             s_loadFrameSeen = true;

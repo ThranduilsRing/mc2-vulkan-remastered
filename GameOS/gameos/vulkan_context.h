@@ -118,7 +118,9 @@ public:
     VmaAllocator     allocator()     const { return allocator_; }
     // Makes sure a spare empty host-visible device-memory block exists. A new 256 MB block costs ~90 ms (vkAllocateMemory), and the first tiny
     // buffer made after the existing blocks fill (a terrain patch mesh, a per-frame upload) pays it mid-play; call behind the loading screen.
+    // The reservation is two ~100 MB pins held for the mission (released at its end, skipped where the heap has under 400 MB spare).
     void reserveSpareHostBlock();
+    void releaseSpareHostBlock();
     bool swapchainColorspaceEnabled() const { return swapchainColorspace_; }
     bool hdrMetadataEnabled() const { return hdrMetadata_; }
     bool deviceFaultEnabled() const { return deviceFault_; }   // VK_EXT_device_fault: vkGetDeviceFaultInfoEXT is legal once the device is lost

@@ -19,6 +19,7 @@
 #include <utility>
 
 #include "Gates/gate.h"
+#include "mission_warmup.h"
 #ifdef TRACY_ENABLE
 #include <tracy/Tracy.hpp>
 #endif
@@ -223,6 +224,7 @@ void installFatalHandlers(void (*fatalSink)(std::string_view)) {
 void installHooks(const Hooks& hooks) { g_hooks = hooks; }
 void extractRender() { if (g_hooks.extract) g_hooks.extract(); }
 void beginFrameDraw() {
+    if (mc2::warmup::warming()) return;   // a warm-up frame banks no tick and starts no worker job: the sim has not started
     if (g_hooks.kick) g_hooks.kick();
     if (g_inFlight.load(std::memory_order_acquire) && mc2::gate::get<"MC2_SIM_OVERLAP_AUDIT">() >= 2)
         g_renderFence.store(true, std::memory_order_release);

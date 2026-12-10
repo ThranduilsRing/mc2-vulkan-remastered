@@ -236,6 +236,7 @@ extern float OneOverProcessorSpeed;
 extern "C" void mission_phase_begin();
 extern "C" void mission_phase_mark(mc2::czstring name);
 extern "C" void mission_phase_report();
+extern "C" void mission_phase_unload();
 extern long GameVisibleVertices;
 extern float BaseHeadShotElevation;
 extern bool DisplayCameraAngle;
