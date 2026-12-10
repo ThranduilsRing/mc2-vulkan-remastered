@@ -117,14 +117,14 @@ def queued_main(monkeypatch, tmp_path, argv, stdout="12\n", picked="2"):
     def fake_run(cmd, **kw):
         sent.append((cmd[-1], kw.get("input")))
         if "for-each-ref" in cmd[-1]:
-            return SimpleNamespace(returncode=0, stdout=SHA, stderr="")
+            return SimpleNamespace(returncode=0, stdout=f"@@T 0 0\n{SHA}\n", stderr="")
         reply = stdout if "pueue add" in cmd[-1] else "present\n" if "cat-file -e" in cmd[-1] else ""
         return SimpleNamespace(returncode=0, stdout=reply, stderr="")
     monkeypatch.setattr(box_run, "run", fake_run)
     monkeypatch.setattr(box_run, "git", lambda *a, repo=None: ("br" if "--abbrev-ref" in a else "deadbeef" * 5) if a[0] == "rev-parse" else "")
     if picked is not None:
         monkeypatch.setattr(box_run, "gpu_ids", lambda: ["0", "1", "2"])
-    monkeypatch.setattr(box_run.subprocess, "run", lambda cmd, **kw: SimpleNamespace(stdout="deadbeef" * 5, returncode=0))
+    monkeypatch.setattr(box_run.subprocess, "run", lambda cmd, **kw: SimpleNamespace(stdout=f"{SHA} commit 123\n", returncode=0))
     monkeypatch.setattr(box_run, "attach_job", lambda *a: 0)
     monkeypatch.setattr(sys, "argv", ["box_run.py", "--repo", str(tmp_path), *argv])
     return box_run.main(), sent
@@ -199,13 +199,17 @@ def test_lane_key_obeys_pool_count(tmp_path):
 def harness(monkeypatch, tmp_path, argv, have="", box_has_rc=0, bundle_rc=0, abbrev="br"):
     """Mocked ssh/git/scp: returns (rc, calls) where calls = [(argv, stdin)] for every box_run.run and subprocess.run."""
     calls = []
+    monkeypatch.setattr(box_run.tempfile, "gettempdir", lambda: str(tmp_path))
+    bundle = b"incremental bundle"
 
     def fake_run(cmd, **kw):
-        calls.append((cmd, kw.get("input")))
+        calls.append((cmd, kw["stdin"].read() if "stdin" in kw else kw.get("input")))
         last = cmd[-1]
         if "for-each-ref" in last:
-            return SimpleNamespace(returncode=0, stdout=have)
+            return SimpleNamespace(returncode=0, stdout=f"@@T 0 0\n{have}\n")
         if cmd[0] == "git" and "bundle" in cmd:
+            if not bundle_rc:
+                Path(cmd[cmd.index("-q") + 1]).write_bytes(bundle)
             return SimpleNamespace(returncode=bundle_rc, stdout="", stderr="fatal: Refusing to create empty bundle.")
         stdout = ""
         if "cat-file -e" in last and box_has_rc == 0:
@@ -214,7 +218,7 @@ def harness(monkeypatch, tmp_path, argv, have="", box_has_rc=0, bundle_rc=0, abb
 
     def fake_subprocess(cmd, **kw):
         calls.append((cmd, None))
-        return SimpleNamespace(stdout=have, returncode=0)
+        return SimpleNamespace(stdout=f"{have} commit 123\n", returncode=0)
     monkeypatch.setattr(box_run, "run", fake_run)
     monkeypatch.setattr(box_run.subprocess, "run", fake_subprocess)
     monkeypatch.setattr(box_run, "git", lambda *a, repo=None: (abbrev if "--abbrev-ref" in a else SHA) if a[0] == "rev-parse" else "")
@@ -228,8 +232,7 @@ def remote_cmds(calls):
 
 
 def test_sha_already_on_the_box_sends_no_bundle(monkeypatch, tmp_path):
-    # defect 1: sha is an ancestor of the excluded mirror refs (not a ref tip): the bundle would be empty; the box has the commit, so send nothing
-    rc, calls = harness(monkeypatch, tmp_path, ["--gpu", "0", "sh:true"], have="a" * 40, box_has_rc=0)
+    rc, calls = harness(monkeypatch, tmp_path, ["--gpu", "0", "sh:true"], have=SHA)
     assert not any("bundle" in c[0] for c in calls if c[0][0] == "git")
     assert any(f"update-ref refs/lanes/br {SHA}" in c for c in remote_cmds(calls))
 
@@ -240,10 +243,13 @@ def test_failed_bundle_prints_stderr_and_stops_when_the_box_lacks_the_sha(monkey
     assert "Refusing to create empty bundle" in capsys.readouterr().err
 
 
-def test_fetch_force_updates_and_prunes_the_stale_lane_ref(monkeypatch, tmp_path):
-    rc, calls = harness(monkeypatch, tmp_path, ["--gpu", "0", "sh:true"], have="a" * 40, box_has_rc=1, bundle_rc=0)
-    fetch = [c for c in remote_cmds(calls) if " fetch " in c and "refs/lanes/br" in c]
-    assert len(fetch) == 1 and "update-ref -d refs/lanes/br" in fetch[0] and "fetch -q -f" in fetch[0] and "+refs/box-run/br:refs/lanes/br" in fetch[0]
+def test_fetch_streams_only_missing_commits_and_force_updates_the_lane_ref(monkeypatch, tmp_path):
+    _, calls = harness(monkeypatch, tmp_path, ["--gpu", "0", "sh:true"], have="a" * 40, box_has_rc=1, bundle_rc=0)
+    assert any("bundle" in cmd and ("^" + "a" * 40) in cmd for cmd, _ in calls)
+    fetch, = [(cmd[-1], stdin) for cmd, stdin in calls if " fetch " in cmd[-1] and "refs/lanes/br" in cmd[-1]]
+    assert "fetch -q -f" in fetch[0] and "+refs/box-run/br:refs/lanes/br" in fetch[0]
+    assert fetch[1] == b"incremental bundle"
+    assert not any(cmd[0] == "scp" and "lanes_br.bundle" in cmd[-1] for cmd, _ in calls)
 
 
 def test_detached_head_gets_its_own_lane_dir():
@@ -361,7 +367,7 @@ def test_build_runs_before_the_gpu_lock_and_on_the_build_cores():
     r = box_run.REMOTE
     assert r.index("ninja -C build64-ninja") < r.index("{ GL_LABEL=$row; take_lock; }") < r.index("$RUN env")
     # box-queue-stall/box-health-fix: BUILD_CPUS comes from cores.env, -j from the build semaphore (bq_j), not a fixed 32-63 / -j16
-    assert "BCPUS=${BUILD_CPUS:-" in r and "BUILD_J=$(bq_j \"$BCPUS\")" in r and "-j$BUILD_J mc2" in r
+    assert "BCPUS=${BUILD_CPUS:-" in r and 'BUILD_J=$(bq_j "$PURPOSE")' in r and "-j$BUILD_J mc2" in r
     assert "    build)" in r
 
 
