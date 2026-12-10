@@ -505,10 +505,10 @@ target_sources(mc2_tests PRIVATE ${MC2_WORKTREE_ROOT}/Platform/DataPath.cpp ${MC
     ${MC2_WORKTREE_ROOT}/Platform/SdlServices.cpp
     ${MC2_WORKTREE_ROOT}/Platform/LegacyFile.cpp)
 if(WIN32)
-    target_sources(mc2_tests PRIVATE ${MC2_WORKTREE_ROOT}/Platform/win32/System.cpp ${MC2_WORKTREE_ROOT}/Platform/win32/Dialog.cpp ${MC2_WORKTREE_ROOT}/Platform/win32/ImportJobTest.cpp)
-    target_link_libraries(mc2_tests PRIVATE winmm psapi shell32)
+    target_sources(mc2_tests PRIVATE ${MC2_WORKTREE_ROOT}/Platform/win32/System.cpp ${MC2_WORKTREE_ROOT}/Platform/win32/Dialog.cpp ${MC2_WORKTREE_ROOT}/Platform/win32/ImportJobTest.cpp ${MC2_WORKTREE_ROOT}/Platform/win32/Network.cpp)
+    target_link_libraries(mc2_tests PRIVATE winmm psapi shell32 ws2_32)
 else()
-    target_sources(mc2_tests PRIVATE ${MC2_WORKTREE_ROOT}/Platform/posix/System.cpp ${MC2_WORKTREE_ROOT}/Platform/posix/Dialog.cpp)
+    target_sources(mc2_tests PRIVATE ${MC2_WORKTREE_ROOT}/Platform/posix/System.cpp ${MC2_WORKTREE_ROOT}/Platform/posix/Dialog.cpp ${MC2_WORKTREE_ROOT}/Platform/posix/Network.cpp)
 endif()
 
 # Match main build's preprocessor environment so engine headers parse the

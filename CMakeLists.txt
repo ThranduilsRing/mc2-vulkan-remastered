@@ -1100,6 +1100,7 @@ if(CMAKE_CXX_COMPILER_ID MATCHES "Clang")
 endif()
 target_link_libraries(mc2 enet)
 target_sources(mc2 PRIVATE code/net/session.cpp code/net/lockstep.cpp code/net/runtime.cpp)
+target_sources(mc2 PRIVATE Platform/${MC2_SYSTEM_BACKEND}/Network.cpp)
 set_source_files_properties(code/net/session.cpp code/net/lockstep.cpp code/net/runtime.cpp PROPERTIES SKIP_PRECOMPILE_HEADERS ON)
 
 target_sources(mc2 PRIVATE code/command_replay.cpp

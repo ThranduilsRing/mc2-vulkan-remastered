@@ -2,19 +2,11 @@
 #include "sim_code_identity.h"
 #include "Gates/gate_cold.h"
 #include "../../mclib/vfs.h"
+#include "Platform/Network.hpp"
+#include "Platform/Process.hpp"
 #include <filesystem>
 #include <fstream>
 #include <enet/enet.h>
-#ifdef _WIN32
-#include <ws2tcpip.h>
-#else
-#include <arpa/inet.h>
-#include <netdb.h>
-#include <netinet/in.h>
-#include <signal.h>
-#include <sys/socket.h>
-#include <unistd.h>
-#endif
 #include <cerrno>
 #include <charconv>
 #include <cstdlib>
@@ -30,31 +22,7 @@ namespace mc2::net {
 namespace {
 enum class Wire : std::uint8_t { Hello = 1, Sync, Timing, Loaded, Application };
 }
-std::vector<std::string> lanAddresses() {
-    std::vector<std::string> result;
-    // Plain sockets, not ENet: the UI thread must not initialize or tear down the transport a session worker may be using.
-#ifdef _WIN32
-    WSADATA wsa{};
-    if (WSAStartup(MAKEWORD(2, 2), &wsa) != 0) return result;
-#endif
-    char hostname[256]{};
-    addrinfo hints{}, *addresses = nullptr;
-    hints.ai_family = AF_INET;
-    hints.ai_socktype = SOCK_DGRAM;
-    if (gethostname(hostname, sizeof(hostname)) == 0 && getaddrinfo(hostname, nullptr, &hints, &addresses) == 0) {
-        for (auto* entry = addresses; entry; entry = entry->ai_next) {
-            if (entry->ai_family != AF_INET || !entry->ai_addr) continue;
-            char ip[INET_ADDRSTRLEN]{};
-            if (inet_ntop(AF_INET, &reinterpret_cast<const sockaddr_in*>(entry->ai_addr)->sin_addr, ip, sizeof(ip)) &&
-                std::string_view(ip).substr(0, 4) != "127." && std::ranges::find(result, ip) == result.end()) result.emplace_back(ip);
-        }
-        freeaddrinfo(addresses);
-    }
-#ifdef _WIN32
-    WSACleanup();
-#endif
-    return result;
-}
+std::vector<std::string> lanAddresses() { return platform::LocalIpv4Addresses(); }
 std::string allInterfacesEndpoint(std::string_view endpoint) {
     const auto colon = endpoint.rfind(':');
     const auto port = colon == endpoint.npos ? std::string_view{} : endpoint.substr(colon + 1);
@@ -213,25 +181,8 @@ std::string toUtf8(const std::filesystem::path& path) {
     const auto text = path.generic_u8string();
     return std::string(text.begin(), text.end());
 }
-unsigned long currentProcessId() {
-#ifdef _WIN32
-    return GetCurrentProcessId();
-#else
-    return static_cast<unsigned long>(getpid());
-#endif
-}
-bool processAlive(unsigned long id) {
-#ifdef _WIN32
-    const HANDLE process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, static_cast<DWORD>(id));
-    if (!process) return GetLastError() != ERROR_INVALID_PARAMETER; // access denied: it exists
-    DWORD code = 0;
-    const bool alive = GetExitCodeProcess(process, &code) && code == STILL_ACTIVE;
-    CloseHandle(process);
-    return alive;
-#else
-    return kill(static_cast<pid_t>(id), 0) == 0 || errno != ESRCH;
-#endif
-}
+unsigned long currentProcessId() { return static_cast<unsigned long>(platform::ProcessId()); }
+bool processAlive(unsigned long id) { return id <= 0x7fffffffu && platform::ProcessAlive(static_cast<int>(id)); }
 // A killed or crashed peer never ran ~MatchCache. Its directory name carries the owning process id, so the
 // next join removes the trees whose owner is gone (a reused id only keeps an orphan a little longer).
 void sweepOrphanCaches(const std::filesystem::path& base) {
@@ -268,7 +219,7 @@ std::filesystem::path createCacheDirectory(std::string_view requested) {
     throw std::runtime_error("cannot create a simulation data cache directory");
 }
 // Joins the cache root and a manifest name, refusing anything that is not a valid name or would leave the root.
-std::filesystem::path cacheFile(const std::string& root, const std::string& name) {
+std::filesystem::path cacheFile(std::string_view root, std::string_view name) {
     if (root.empty() || !simDataPath(name)) throw std::runtime_error("unsafe simulation data name");
     const auto base = fromUtf8(root).lexically_normal();
     auto path = (base / fromUtf8(name)).lexically_normal();

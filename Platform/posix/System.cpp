@@ -390,6 +390,11 @@ ReadOnlyMapping::~ReadOnlyMapping() { if (data) munmap(const_cast<uint8_t*>(data
 
 int mc2::platform::ProcessId() { return getpid(); }
 
+bool mc2::platform::ProcessAlive(int pid)
+{
+    return pid > 0 && (kill(static_cast<pid_t>(pid), 0) == 0 || errno != ESRCH);
+}
+
 bool mc2::platform::ReplaceNativeFile(const std::filesystem::path& source, const std::filesystem::path& destination)
 {
     std::error_code ec;

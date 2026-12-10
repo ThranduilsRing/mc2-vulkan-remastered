@@ -68,16 +68,16 @@ std::shared_ptr<void> matchLease;
 // True while the synced match cache answers for k itself. A local-only key whose local bytes passed the
 // match check is not served from the cache: it resolves through the ordinary mod/loose/archive ladder.
 // Caller holds g_indexMutex.
-bool matchServes(const std::string& k)
+bool matchServes(std::string_view k)
 {
-	return matchOwns && matchOwns(k) && !(matchLocalOnly && matchLocalOnly(k) && matchData.contains(k));
+	return matchOwns && matchOwns(k) && !(matchLocalOnly && matchLocalOnly(k) && matchData.contains(std::string(k)));
 }
 // The disk-backed cache root is UTF-8 text; both forms below keep non-ANSI Windows directories intact.
-std::filesystem::path matchDiskFile(const std::string& k)
+std::filesystem::path matchDiskFile(std::string_view k)
 {
 	return std::filesystem::path(std::u8string(matchDiskRoot.begin(), matchDiskRoot.end())) / k;
 }
-std::string matchDiskFileUtf8(const std::string& k)
+std::string matchDiskFileUtf8(std::string_view k)
 {
 	const auto text = matchDiskFile(k).generic_u8string();
 	return std::string(text.begin(), text.end());
