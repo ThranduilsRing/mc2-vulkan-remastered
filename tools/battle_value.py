@@ -53,12 +53,8 @@ def rack_size(name):
 
 
 def missiles_on_hit(row):
-    """Missiles one volley delivers (code/mech_weapons.cpp): a streak lands its whole rack, other racks half rounded up."""
-    if "missile" not in row[1].lower():
-        return 1
-    rack = rack_size(row[2])
-    streak = row[19].strip().upper() == "ST" or int(number(row[20])) & 1
-    return rack if streak else min(rack, max(1, int(rack / 2 + 0.5)))
+    """Missiles one hit delivers: ammoAmount is stock 1 and rack size is visual only (e79d5e45d, missilesPerHit)."""
+    return 1
 
 
 def weapon_value(row, bands):

@@ -802,7 +802,9 @@ float			damage = 0;
 		{
 			// It's a missile weapon. We need to determine how many hit
 			// (and missed) the target, and in how many clusters...
-			long numMissiles = MasterComponent::masterList[inventory[curWeapon].masterID].getWeaponAmmoAmount() / 2;
+			// Same per-hit rule as the fire paths (e79d5e45d): ammoAmount is stock 1, rack size is visual only.
+			MasterComponent& missileComponent = MasterComponent::masterList[inventory[curWeapon].masterID];
+			long numMissiles = mc2::components::missilesPerHit(missileComponent.getWeaponAmmoAmount(), missileComponent.getWeaponStreak());
 			switch (MasterComponent::masterList[inventory[curWeapon].masterID].getWeaponAmmoType())
 			{
 				case WEAPON_AMMO_SRM:
