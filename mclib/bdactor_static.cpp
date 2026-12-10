@@ -551,13 +551,16 @@ bool BldgAppearance::isStaticNowInState(long animationState) const
 
 void BldgAppearance::captureDrawRecord()
 {
+	// Const read: the non-const unitAnim() marks the terrain presentation dirty and clears animSettled_; at extract
+	// (simPresentationPass false) that re-queued and un-settled every extracted building every frame.
+	const auto& anim = std::as_const(*this).unitAnim();
 	drawRecord_.position = position;
 	drawRecord_.rotation = rotation;
 	drawRecord_.selected = selected;
 	drawRecord_.teamId = teamId;
 	drawRecord_.homeTeamRelationship = homeTeamRelationship;
-	drawRecord_.animationState = unitAnim().bdAnimationState;
-	drawRecord_.currentFrame = unitAnim().currentFrame;
+	drawRecord_.animationState = anim.bdAnimationState;
+	drawRecord_.currentFrame = anim.currentFrame;
 	drawRecord_.valid = true;
 }
 
