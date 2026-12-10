@@ -1260,8 +1260,9 @@ void MissionInterfaceManager::updateTarget( bool bGui)
 			{
 				int nameID = target->isMover() ? hoverName : target->getAppearance()->getObjectNameId();
 
-				helpTextHeaderID = nameID;
 				helpTextID = target->isMover() ? hoverName : descID;
+				// A mover's name is its only text; a header equal to the body draws the name twice.
+				helpTextHeaderID = (target->isMover() && nameID == helpTextID) ? 0 : nameID;
 			}
 			// Only objects that own a name: movers and the building classes. Scenery terrain objects (fences, lights,
 			// tents) keep the appearance default (the Processing Plant string) and have no name of their own.
