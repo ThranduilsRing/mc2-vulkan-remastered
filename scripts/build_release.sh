@@ -145,6 +145,9 @@ PY
 # carried in $DEPLOY. Built from $REPO's HEAD, the same commit verify_binary_head just required of mc2.exe.
 echo "[editor] building the editor launcher and standalone editor at $(git -C "$REPO" rev-parse --short=12 HEAD)"
 (cd "$REPO" && py -3 scripts/ninja_build.py mc2_editor_launcher EditRel)
+# $DEPLOY is written below: a dev install (it holds .deployed_manifest.csv) must never be it. The 12-08 cut most likely wrote this
+# launcher over v0.4's Mission Editor.exe, which left the install manifest and its seed disagreeing with the exe on disk.
+[ ! -e "$DEPLOY/.deployed_manifest.csv" ] || { echo "[editor] FAIL: DEPLOY is a deployed dev install ($DEPLOY has .deployed_manifest.csv); stage a release lane and point DEPLOY at it"; exit 1; }
 cp "$REPO/build64-ninja/out/tools/editor_launcher/Mission Editor Launcher.exe" "$DEPLOY/Mission Editor.exe"
 py -3 "$REPO/scripts/check_release_editor.py" "$DEPLOY"
 
