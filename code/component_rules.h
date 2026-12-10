@@ -139,20 +139,33 @@ inline std::optional<std::size_t> pickWeaponAmmoSlot(const Table (&table)[N], st
 }
 
 // Rack sizes are authored in the CSV name, never the localized display string.
-// Unnumbered missiles (Thunderbolt) are single projectiles.
+// A numbered rack (LRM10, SRM6, MRM40, "Missile/15") is that many projectiles, up to kMaxRack.
+// An unnumbered rack takes its family size from the mods' own tables: plain "LRM Rack" damage is ~5x a
+// missile of its LRM10/LRM20 siblings, "SRM Pack" and "SR Missile Pack" match the SRM2 pack, and the
+// unnumbered MRM racks have no numbered sibling in their own table, so they take the smallest MRM rack
+// the numbered tables ship (MRM10). Other unnumbered missiles (Thunderbolt, bombs, rockets) are single projectiles.
+inline constexpr int kMaxRack = 40;
 inline int rackSize(std::string_view name) {
-    auto marker = name.find("LRM");
-    if (marker == name.npos) marker = name.find("SRM");
-    if (marker == name.npos) marker = name.find("Missile/");
-    if (marker == name.npos) return 1;
-    auto digit = name.find_first_of("0123456789", marker);
-    if (digit == name.npos) return 1;
-    int count = 0;
-    while (digit < name.size() && name[digit] >= '0' && name[digit] <= '9') {
-        count = count * 10 + name[digit++] - '0';
-        if (count > 32) return 1;
+    struct Family { std::string_view marker; int unnumbered; };
+    constexpr Family families[] = {{"LRM", 5}, {"SRM", 2}, {"MRM", 10}, {"Missile/", 1}, {"SR Missile", 2}};
+    for (const auto& family : families) {
+        const auto marker = name.find(family.marker);
+        if (marker == name.npos) continue;
+        auto digit = name.find_first_of("0123456789", marker);
+        if (digit == name.npos) return family.unnumbered;
+        int count = 0;
+        while (digit < name.size() && name[digit] >= '0' && name[digit] <= '9') {
+            count = count * 10 + name[digit++] - '0';
+            if (count > kMaxRack) return 1;
+        }
+        return count > 0 ? count : 1;
     }
-    return count > 0 ? count : 1;
+    return 1;
+}
+
+// A salvo splits one shot's damage across the projectiles that actually launched.
+inline float salvoShare(float damage, int launched) {
+    return launched > 1 ? damage / static_cast<float>(launched) : damage;
 }
 
 // Missile rows keep two independent numbers. ammoAmount is the stock "ammo per shot" (always 1) and is the ONLY

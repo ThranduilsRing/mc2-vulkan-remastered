@@ -83,11 +83,42 @@ TEST_CASE("components/rack sizes and single-missile weapons") {
     CHECK(rackSize("SRM4 Pack") == 4);
     CHECK(rackSize("SRM6 Pack") == 6);
     CHECK(rackSize("Swarm LRM5 Rack") == 5);
-    CHECK(rackSize("C SR Missile Pack") == 1);
+    CHECK(rackSize("C SR Missile Pack") == 2);
     CHECK(rackSize("C ST-SR Missile/6") == 6);
     CHECK(rackSize("Thunderbolt Missile") == 1);
     CHECK(rackSize("Anti-Missile System") == 1);
     CHECK(rackSize("LRM99999999") == 1);
+}
+
+// Every missile name in the 18 installed mods (briefs/missile-salvo-1-scan.py) with its authored rack.
+TEST_CASE("components/rack sizes for every installed-mod missile name") {
+    using mc2::components::rackSize;
+    struct Row { const char* name; int rack; };
+    constexpr Row rows[] = {
+        {"MRM10 Rack", 10}, {"Clan MRM10 Rack", 10}, {"MRM20 Rack", 20}, {"MRM30 Rack", 30}, {"MRM40 Rack", 40},
+        {"LRM Rack", 5}, {"Clan LRM Rack", 5}, {"Swarm LRM Rack", 5}, {"SRM Pack", 2}, {"Clan SRM Pack", 2},
+        {"Streak SRM Pack", 2}, {"Clan Streak SRM Pack", 2}, {"MRM Rack", 10}, {"Clan MRM Rack", 10},
+        {"Streak MRM Rack", 10}, {"Clan Streak MRM Rack", 10},
+        {"Clan LRM5 Rack", 5}, {"LRM10 Rack", 10}, {"Clan LRM10 Rack", 10}, {"LRM20 Rack", 20}, {"Clan LRM20 Rack", 20},
+        {"SRM2 Pack", 2}, {"Clan SRM2 Pack", 2}, {"SRM6 Pack", 6}, {"Clan SRM6 Pack", 6}, {"Clan SRM6", 6},
+        {"Streak SRM6 Pack", 6}, {"Clan Streak SRM2 Pack", 2}, {"Clan Streak SRM6 Pack", 6},
+        {"Swarm LRM5 Rack", 5}, {"C LR Missile/15", 15}, {"C LR Missile/20", 20}, {"C SR Missile/6", 6},
+        {"LR Missile/15", 15}, {"LR Missile/20", 20},
+        {"Thunderbolt", 1}, {"Thunderbolt Missile", 1}, {"Heavy Thunderbolt", 1}, {"Scott Rockets", 1},
+        {"Quake", 1}, {"TangoBlue", 1}, {"Explosive", 1}, {"Striker Bomb", 1}, {"Hellfire Bomb", 1},
+        {"Anti-Missile System", 1}, {"C Anti-Missile System", 1},
+    };
+    for (const auto& row : rows) CHECK_MESSAGE(rackSize(row.name) == row.rack, row.name);
+}
+
+TEST_CASE("components/a salvo splits damage across the bolts that actually launched") {
+    using mc2::components::salvoShare;
+    CHECK(salvoShare(10.0f, 5) == doctest::Approx(2.0f));
+    CHECK(salvoShare(10.0f, 2) == doctest::Approx(5.0f));
+    // A pool miss mid-salvo: 3 of 5 launched, so each carries a third and the shot's damage is whole.
+    CHECK(salvoShare(9.0f, 3) * 3 == doctest::Approx(9.0f));
+    CHECK(salvoShare(7.5f, 1) == doctest::Approx(7.5f));
+    CHECK(salvoShare(7.5f, 0) == doctest::Approx(7.5f));
 }
 
 // Trigger: missile fire paths (mech/vehicle/turret) and MasterComponent::initEXCEL. The rack size is visual only.

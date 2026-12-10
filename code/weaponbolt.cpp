@@ -11,6 +11,7 @@
 
 #include "weaponbolt_internal.h"
 #include "soft_splash.h"
+#include "component_rules.h"
 #include "carnage.h"
 #include "gvehicl.h"
 #include "warrior.h"
@@ -18,6 +19,7 @@
 #include "../mclib/texture_assets.h"
 #include "mc2fmt.h"
 #include "save_archive.h"
+#include <algorithm>
 #include <bit>
 #include <cstring>
 #include "diagnostic_trace.h"
@@ -415,14 +417,20 @@ void WeaponBolt::splitSalvo(GameObjectPtr source, GameObjectPtr dest, long sourc
 	if (weaponShot.masterId < 0) return;
 	auto& component = MasterComponent::masterList[weaponShot.masterId];
 	if (component.getForm() != COMPONENT_FORM_WEAPON_MISSILE || component.isDefensiveWeapon()) return;
-	const long count = component.getWeaponRackSize();
+	const long count = std::min<long>(component.getWeaponRackSize(), mc2::components::kMaxRack);
 	if (count <= 1) return;
-	weaponShot.damage /= static_cast<float>(count);
+	// Create first, divide by what launched: a pool miss must not drop the rest of the rack's damage.
+	decltype(ObjectManager->createWeaponBolt(effectId)) extra[mc2::components::kMaxRack];
+	long launched = 1;
 	for (long round = 1; round < count; ++round) {
 		auto* bolt = ObjectManager->createWeaponBolt(effectId);
 		if (!bolt) break;
-		if (dest) bolt->connect(source, dest, &weaponShot, sourceHS, targetHS, false);
-		else bolt->connect(source, *targetPosition, &weaponShot, sourceHS, false);
+		extra[launched++ - 1] = bolt;
+	}
+	weaponShot.damage = mc2::components::salvoShare(weaponShot.damage, static_cast<int>(launched));
+	for (long i = 0; i < launched - 1; ++i) {
+		if (dest) extra[i]->connect(source, dest, &weaponShot, sourceHS, targetHS, false);
+		else extra[i]->connect(source, *targetPosition, &weaponShot, sourceHS, false);
 	}
 }
 
