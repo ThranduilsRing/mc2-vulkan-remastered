@@ -1479,7 +1479,7 @@ TEST_CASE("render option keys are unique and findable") {
     CHECK(mo::find("NotAnOption") == nullptr);
     CHECK(mo::find("cpuphongretire") == mo::find("CpuPhongRetire"));   // keys are case-insensitive like options.cfg
     CHECK(mo::find("PostCAS") != mo::find("PostCASSharpness"));
-    CHECK(mo::kOptionCount == 68);
+    CHECK(mo::kOptionCount == 69);
     CHECK(mo::RenderOptions{}.wasdLayout);   // the WASD layout ships ON
     CHECK((mo::RenderOptions{}.missileTrail == 2 && mo::RenderOptions{}.missileArc == 1));   // the accepted salvo look ships as the default
 }
@@ -2221,6 +2221,23 @@ TEST_CASE("camera view defaults to Wide and all presets round-trip through optio
     CHECK(mo::setFromText(loaded, *option, "3") == mo::Verdict::OutOfRange);
     CHECK(mo::setFromText(loaded, *option, "-1") == mo::Verdict::OutOfRange);
     CHECK(loaded.cameraView == 2);
+}
+
+TEST_CASE("field of view defaults to Auto (0) and round-trips through options.cfg") {
+    namespace mo = mc2::options;
+    CHECK(mo::RenderOptions{}.cameraFov == 0.0f);
+    const auto* option = mo::find("CameraFov");
+    REQUIRE(option);
+    for (const char* text : {"0", "30", "65", "90"}) {
+        const std::string cfg = mo::cfg::set("[MechCommander2]\nFITend\n", *option, text);
+        mo::RenderOptions loaded;
+        CHECK(mo::cfg::loadFromText(loaded, cfg) == 1);
+        CHECK(loaded.cameraFov == doctest::Approx(std::stof(text)));
+    }
+    mo::RenderOptions loaded;
+    CHECK(mo::setFromText(loaded, *option, "91") == mo::Verdict::OutOfRange);
+    CHECK(mo::setFromText(loaded, *option, "-1") == mo::Verdict::OutOfRange);
+    CHECK(loaded.cameraFov == 0.0f);
 }
 
 TEST_CASE("spatial AA defaults on and all five modes round-trip through options.cfg") {

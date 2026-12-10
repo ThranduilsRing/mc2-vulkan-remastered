@@ -23,6 +23,8 @@ OptionsArea.cpp			: Implementation of the OptionsArea component.
 #include "../resource.h"
 #include"prefs.h"
 #include"missiongui.h"
+#include"gamecam.h"
+#include <cmath>
 #include "logisticsdata.h"
 #include "net/runtime.h"
 #include"logisticsdialog.h"
@@ -586,9 +588,12 @@ namespace {
 // Publish, then push the post-FX options (sharpening, tone mapping) that the post-process holds outside RenderOptions, so they apply live too.
 void publishGraphics( const mc2::options::RenderOptions& opts )
 {
+	const float previousFov = mc2::options::current().cameraFov;
 	mc2::options::publish( opts );
 	const auto& live = mc2::options::current();
 	gos_SetPostFxOptions( live.postCas ? 1 : 0, live.postCasSharpness, live.tonemapMode );
+	if ( eye && live.cameraFov != previousFov )	// Field of view applies at once to the camera in play
+		eye->applyFovOption( live.cameraView, live.cameraFov );
 }
 }  // namespace
 
@@ -887,6 +892,17 @@ void OptionsGraphics::drawPanel()
 					else
 					{
 						float& v = opts.*row.rf;
+						if (std::string_view(row.key) == "CameraFov")
+						{
+							// 0..29 is the Auto stop: the camera keeps the Camera view preset's own lens.
+							const bool autoStop = v < 30.f;
+							if (ImGui::SliderFloat("##v", &v, row.lo, row.hi, autoStop ? "Auto" : "%.0f deg"))
+							{
+								v = v < 30.f ? 0.f : std::round(v);
+								changed = true;
+							}
+						}
+						else
 						changed |= ImGui::SliderFloat("##v", &v, row.lo, row.hi, row.hi > 10.f ? "%.0f" : "%.2f");
 					}
 					endRow();
