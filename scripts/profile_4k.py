@@ -19,6 +19,7 @@ import statistics
 import subprocess
 import sys
 import threading
+import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -206,6 +207,19 @@ def onscreen_setup():
     os.environ["MC2_HARNESS_ALLOW_FOREGROUND"] = "1"
     rbb.runner.FORCED_ENV.pop("MC2_WINDOW_OFFSCREEN", None)
     rbb.runner.FORCED_ENV["MC2_WINDOWED"] = "0"
+    build = rbb.capture.build_capture_env
+
+    def on_screen_env(*a, **k):   # the capture env pins windowed + parked-offscreen and wins over the runner (it is env_extra)
+        env, record = build(*a, **k)
+        env["MC2_WINDOWED"] = "0"
+        env.pop("MC2_WINDOW_OFFSCREEN", None)
+        for section in record.values():
+            if isinstance(section, dict):
+                if "MC2_WINDOWED" in section:
+                    section["MC2_WINDOWED"] = "0"
+                section.pop("MC2_WINDOW_OFFSCREEN", None)
+        return env, record
+    rbb.capture.build_capture_env = on_screen_env
 
 
 class OnscreenLock:
@@ -271,6 +285,18 @@ def write_soak(out, name, stats):
     (out / f"soak-{name}.json").write_text(json.dumps(stats, indent=1), encoding="utf-8")
 
 
+def wait_quiet(max_pct, timeout_s):
+    """Block until the machine's CPU load (other lanes' builds and games) is under max_pct for 3 consecutive 5 s samples; False on timeout."""
+    import psutil
+    pause, t0, ok = threading.Event(), time.monotonic(), 0
+    while time.monotonic() - t0 < timeout_s:
+        ok = ok + 1 if psutil.cpu_percent(interval=5) < max_pct else 0
+        if ok >= 3:
+            return True
+        pause.wait(5)
+    return False
+
+
 def run(args):
     os.environ.setdefault("MC2_HARNESS_GPU", args.gpu)   # the XTX timing owner: RX 7900 XTX, engine not core-pinned
     os.environ.setdefault("MC2_NO_CPU_PIN", "1")
@@ -288,16 +314,21 @@ def run(args):
             print(f"[profile-4k] {name}: kept", flush=True)
             continue
         print(f"[profile-4k] {name} {size}", flush=True)
+        quiet = wait_quiet(args.quiet_pct, args.quiet_wait_s) if args.quiet_pct else None
+        print(f"[profile-4k] {name} machine quiet gate (<{args.quiet_pct}% CPU): {quiet}", flush=True)
         with (OnscreenLock() if args.onscreen else contextlib.nullcontext()):
             with rbb.host_lease.shared_window():
                 rbb.host_lease.acquire("profile-4k")
                 with rbb.hold_install(exe.parent):
+                    d.mkdir(parents=True, exist_ok=True)
+                    load_before = rbb.machine_load()
                     if name.startswith("battle-"):
                         rbb.verify_runtime = lambda log, sha: None   # exe sha is recorded, not forced to HEAD
                         seconds = args.soak_s if name.endswith("-soak") else args.duration
                         rbb.perf_run(exe, d, scenario, name.split("-")[1], size, seconds, "0" * 40)
                     else:
                         stock_scene(exe, d, name, size, args.dwell)
+                    (d / "machine-load.json").write_text(json.dumps({"quiet_gate_passed": quiet, "before": load_before, "after": rbb.machine_load()}, indent=1), encoding="utf-8")
     return analyze(args)
 
 
@@ -336,6 +367,8 @@ def main():
         s.add_argument("--gpu", default="xtx", choices=("xtx", "2070"))
         s.add_argument("--onscreen", action="store_true", help="fullscreen on the real monitor (owner-approved overnight; holds G:/mc2-tmp/onscreen.lock)")
         s.add_argument("--soak-s", type=int, default=120, help="seconds for battle-day-soak / battle-night-soak scenes")
+        s.add_argument("--quiet-pct", type=float, default=0, help="wait for machine CPU load under this percent before each scene (0 = no gate)")
+        s.add_argument("--quiet-wait-s", type=float, default=1800, help="give up waiting for the quiet gate after this long and run anyway (recorded)")
         s.add_argument("--sha", help="main sha the exe was built from, recorded in the report")
     args = p.parse_args()
     return run(args) if args.cmd == "run" else analyze(args)

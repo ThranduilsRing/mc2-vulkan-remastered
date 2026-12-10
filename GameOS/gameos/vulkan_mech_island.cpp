@@ -1038,8 +1038,10 @@ extern "C" int mc2_vk_mech_island_run(int w, int h) {
     g_health.instRecords = feed.instanceCount;
     g_health.boneRecords = feed.boneCount;
     const size_t instBytes64 = static_cast<size_t>(feed.instanceCount) * 64;   // pre-skin plan: flags skinnable instances in the ring copy only
+    mc2_hitch2::Scope hsPlan("mech.skinPlan");
     s->skin.plan(par, {feed.runs, feed.runCount}, {static_cast<const uint8_t*>(feed.instances64), instBytes64}, {mainPtr + instOff, instBytes64}, s->vboBytes / (s->vertexStride ? s->vertexStride : 1));
 
+    hsPlan.end();
     // VK-MECH-MATERIAL-LIGHTING-1: per-frame copy of the CPU LightsData array (the byte source of the GL SSBO upload) into a frame-ring span (binding 4)
     // so calc_light reads the same ObjectLights[] the GL mech VS does. If the CPU array is not ready this frame, lighting is simply not marked ready
     // (the shader falls back to flat-lit via u.lightingReady=0). Binding 4 still names a valid span (the main one) then.
@@ -1062,8 +1064,9 @@ extern "C" int mc2_vk_mech_island_run(int w, int h) {
     // No descriptor allocation or cache eviction may happen inside the recorded pass.
     std::vector<MechRunPC> materials(feed.runCount);
     s->materialReady = false;
+    { mc2_hitch2::Scope hsRes("mech.resolveRuns");
     for (uint32_t r=0; r<feed.runCount; ++r)
-        if (feed.runs[r].indexCount && feed.runs[r].instanceCount) materials[r] = resolve_run(s, feed.runs[r], par);
+        if (feed.runs[r].indexCount && feed.runs[r].instanceCount) materials[r] = resolve_run(s, feed.runs[r], par); }
 
     // Upload UBO.
     { MechFrameUBO u{};
@@ -1130,8 +1133,9 @@ extern "C" int mc2_vk_mech_island_run(int w, int h) {
     plan.runs.assign(feed.runs, feed.runs + feed.runCount); plan.frameSet = s->frameSets[par]; plan.materials = std::move(materials); plan.textureSet = rctx.textures().table().set(rctx.frameContext().slot);
     plan.poolN = poolN; plan.w = w; plan.h = h;
     plan.timerCount = s->gpuTimer.count; plan.timerPool = s->gpuTimer.claim();   // the pool is taken here, on main; the recording only issues commands on it
+    { mc2_hitch2::Scope hsSkin("mech.skinFreeze");
     s->skin.writeDescriptors(s->vbo.get(), s->vboBytes, mainSpan.buffer, mainSpan.range);
-    plan.skin = s->skin.freeze();
+    plan.skin = s->skin.freeze(); }
     unsigned long runsRec = 0;
     for (const Mc2MechDrawRun& run : plan.runs) if (run.indexCount != 0 && run.instanceCount != 0) ++runsRec;
     // The retained feed counts actor/node pairs once, across material packets and idle-frame reuse.
@@ -1143,7 +1147,8 @@ extern "C" int mc2_vk_mech_island_run(int w, int h) {
         VkCommandBuffer cb = s->cbuf[par];
         vkResetCommandPool(s->device, s->cpool[par].get(), 0);   // cb is s->cbuf[par]
         vk_render_pass_timer::CancelUnlessSubmitted timerGuard(gos_render_pass_timer::Pass_Mechs);
-        if (!record_mech_cmds(plan, cb, s, &feed, par)) { setFallback("record_failed"); s->disabled = true; return 0; }
+        { mc2_hitch2::Scope hsRec("mech.recordInline");
+        if (!record_mech_cmds(plan, cb, s, &feed, par)) { setFallback("record_failed"); s->disabled = true; return 0; } }
         VkSubmitInfo si{};
         si.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO;
         si.commandBufferCount = 1; si.pCommandBuffers = &cb;
