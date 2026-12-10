@@ -1577,11 +1577,13 @@ static void updatePropsNow(uint64_t propVbo) {
         for (const auto& row : cof)
             swayPadding[g.typeID] = std::max(swayPadding[g.typeID], (1.5f * std::abs(row[0]) + 0.9f * std::abs(row[1])) / det);
     }
+    bool warmAdded = false;   // the warm list put a type into this build: only then can dropping it make the build smaller
     for (const auto* list : {&inst, &warm}) for (const GpuStaticPropInstance& g : *list) {
         const uint32_t ty = g.typeID;
         if (ty >= feed.typeCount || (s.propTried[ty] && swayPadding[ty] <= s.swayPadding[ty]) ||
             std::find(types.begin(), types.end(), ty) != types.end()) continue;
         types.push_back(ty);
+        warmAdded |= list == &warm;   // the scene's own instances come first: a type pushed from the warm list is one only the warm list asked for
     }
     for (uint32_t ty : s.liveTypesWanted)
         if (ty < feed.typeCount && !s.propTried[ty] && std::find(types.begin(), types.end(), ty) == types.end()) types.push_back(ty);
@@ -1758,7 +1760,7 @@ static void updatePropsNow(uint64_t propVbo) {
     // The speculative warm types are the first thing to give up under memory pressure: build only the types the scene draws, and keep the
     // warm ones off for the rest of this map (a refused build would otherwise leave the map without its props at all). True: the retry ran.
     auto retryWithoutWarm = [&]() {
-        if (s.warmSkip || warm.empty()) return false;
+        if (s.warmSkip || !warmAdded) return false;
         s.warmSkip = true;
         s.liveTypesWanted = liveWanted;
         updatePropsNow(propVbo);
@@ -1849,7 +1851,7 @@ static void updatePropsNow(uint64_t propVbo) {
         for (auto& [ty, a] : added)
             if (a) ctx->retire(std::move(a));
         MC2_EVENT(Vk, "VK_RT_SCENE", 1, "FAIL prop build gen={} types={} instances={} stage={} why={}; {}", gen, types.size(), inst.size(), g_failStage, g_failWhy,
-                  s.warmSkip || warm.empty() ? "keeping the last snapshot" : "retrying without the warm types");
+                  s.warmSkip || !warmAdded ? "keeping the last snapshot" : "retrying without the warm types");
         if (retryWithoutWarm()) return;   // an allocation the headroom estimate did not see (fragmentation, scratch) failed: the warm types go first
         refuse("build");
         return;
