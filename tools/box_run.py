@@ -473,6 +473,54 @@ fi
 
 OVERLAY_LIST = ".data_overlay.json"
 OVERLAY_STAMP = ".data_overlay.stamp"
+# LANE-DATA: untracked (gitignored, large) data/ files a lane needs in its box install, e.g. a cooked CC0 texture. The tracked manifest
+# lists {rel, sha256, src}; box_run uploads each file once to a content-addressed store on the box and apply_data_overlay copies it
+# over the install (sha-checked) for every arm whose revision carries the manifest. The golden is never written.
+LANE_DATA_MANIFEST = "tools/box_lane_data.json"
+LANE_DATA_STORE = "/workspace/lane-data"
+
+
+def parse_lane_data(raw):
+    """[{rel, sha256, src}] from the manifest bytes (empty for none/blank); every rel must be a data/ path."""
+    if not raw:
+        return []
+    files = json.loads(raw).get("files", [])
+    for f in files:
+        if not str(f.get("rel", "")).startswith("data/") or ".." in str(f["rel"]).split("/") or len(str(f.get("sha256", ""))) != 64:
+            raise ValueError(f"{LANE_DATA_MANIFEST}: bad entry {f!r}")
+    return files
+
+
+def _sha256_file(path):
+    h = hashlib.sha256()
+    with open(path, "rb") as fh:
+        for chunk in iter(lambda: fh.read(1 << 20), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def push_lane_data(repo, sha):
+    """Upload the lane-data files the manifest at SHA names that the box store lacks. Returns the number sent."""
+    try:
+        files = parse_lane_data(git("show", f"{sha}:{LANE_DATA_MANIFEST}", repo=repo))
+    except subprocess.CalledProcessError:
+        return 0
+    if not files:
+        return 0
+    have = set(run([*SSH, f"mkdir -p {LANE_DATA_STORE}; cd {LANE_DATA_STORE}; ls"], capture_output=True, text=True, check=True).stdout.split())
+    sent = 0
+    for f in files:
+        if f["sha256"] in have:
+            continue
+        src = Path(f["src"])
+        if not src.is_file() or _sha256_file(src) != f["sha256"]:
+            raise SystemExit(f"[box_run] lane data {f['rel']}: source {src} is missing or does not match its pinned sha256")
+        run([*SCP, str(src), f"{HOST}:{LANE_DATA_STORE}/{f['sha256']}.part"], check=True)
+        run([*SSH, f"cd {LANE_DATA_STORE} && mv {f['sha256']}.part {f['sha256']}"], check=True)
+        have.add(f["sha256"])
+        sent += 1
+    print(f"[box_run] lane_data files={len(files)} uploaded={sent} (store {LANE_DATA_STORE})", flush=True)
+    return sent
 
 
 def _sig(path):
@@ -484,13 +532,14 @@ def _sig(path):
     return [st.st_size, st.st_mtime_ns]
 
 
-def apply_data_overlay(repo, base, tip, arm, install, golden, git_run=None):
+def apply_data_overlay(repo, base, tip, arm, install, golden, store=None, git_run=None):
     """Make the lane install carry the arm's own tracked data (box installs start as the golden's data).
 
     The overlay set is every data/ path the lane changed (git diff --name-only base..tip -- data/); each arm gets those
     files as they are AT ITS OWN revision (the before arm gets the base's version, the after arm the lane's), so an A/B of
     a data change is not blind. Install data is hardlinked from the golden: files are unlinked before the write, and the
     previous run's overlay is restored from the golden first (the install is reused across arms and runs).
+    STORE (the box's lane-data store) also lays down the arm's LANE_DATA_MANIFEST files over the install (never the golden).
     Returns (files, bytes); an empty/unknown base gives (0, 0)."""
     install, golden, repo = Path(install), Path(golden), str(repo)
 
@@ -502,6 +551,12 @@ def apply_data_overlay(repo, base, tip, arm, install, golden, git_run=None):
             raise subprocess.CalledProcessError(r.returncode, args, r.stdout, r.stderr)
         return r.stdout
 
+    lane_data = []
+    if store:
+        try:
+            lane_data = parse_lane_data(git_bytes("show", f"{arm}:{LANE_DATA_MANIFEST}"))
+        except subprocess.CalledProcessError:
+            lane_data = []   # this arm's revision carries no manifest (e.g. the before arm)
     listing = install / OVERLAY_LIST
     try:
         previous = json.loads(listing.read_text())
@@ -514,7 +569,8 @@ def apply_data_overlay(repo, base, tip, arm, install, golden, git_run=None):
     try:   # the data TREES, not the commits: a code-only commit leaves every tree id (and so the overlay) unchanged
         trees = [git_bytes("rev-parse", f"{x}:data").decode().strip() if x else "" for x in (base, tip, arm)]
         gold_rev = golden / ".data-revision"
-        key = hashlib.sha1("|".join([*trees, hashlib.sha1(gold_rev.read_bytes() if gold_rev.is_file() else b"").hexdigest()]).encode()).hexdigest()
+        key = hashlib.sha1("|".join([*trees, hashlib.sha1(gold_rev.read_bytes() if gold_rev.is_file() else b"").hexdigest(),
+                                   *sorted(f["rel"] + f["sha256"] for f in lane_data)]).encode()).hexdigest()
     except (subprocess.CalledProcessError, OSError, UnicodeDecodeError):
         key = None
     if key:
@@ -598,6 +654,19 @@ def apply_data_overlay(repo, base, tip, arm, install, golden, git_run=None):
     if batch is not None:
         batch.stdin.close()
         batch.wait()
+    for f in lane_data:   # untracked files shipped by the lane: copied from the box store, sha-checked, listed so the next run restores the golden's file
+        dst, src = install / f["rel"], Path(store) / f["sha256"]
+        if not src.is_file() or _sha256_file(src) != f["sha256"]:
+            raise RuntimeError(f"lane data {f['rel']}: store file {src} missing or corrupt (box_run uploads it before the run)")
+        dst.unlink(missing_ok=True)
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(src, dst)
+        if _sha256_file(dst) != f["sha256"]:
+            raise RuntimeError(f"lane data sha mismatch after copy: {f['rel']}")
+        if f["rel"] not in done:
+            done.append(f["rel"])
+            files += 1
+        size += dst.stat().st_size
     listing.write_text(json.dumps(done))
     if key:
         try:
@@ -719,7 +788,7 @@ mkdir -p $I/shaders && cp -a $S/shaders/. $I/shaders/ && cp -a build64-ninja/sha
 # Use the tip's tooling for both arms, including when the before revision predates it.
 git -C $S checkout -q -f --detach $SHA || exit 6
 # data overlay: the arm's own tracked data/ changes (lane diff vs the base) go over the golden's data, before the manifest hashes them
-python3 -c 'from tools.box_run import apply_data_overlay; import sys; apply_data_overlay(".", *sys.argv[1:4], sys.argv[4], "/workspace/golden-install")' "$OVL_BASE" "$SHA" "$BUILD_SHA" "$I" || { echo "[box_run] DEPLOY FAILED: data overlay"; exit 6; }
+python3 -c 'from tools.box_run import apply_data_overlay; import sys; apply_data_overlay(".", *sys.argv[1:4], sys.argv[4], "/workspace/golden-install", "/workspace/lane-data")' "$OVL_BASE" "$SHA" "$BUILD_SHA" "$I" || { echo "[box_run] DEPLOY FAILED: data overlay"; exit 6; }
 PYTHONPATH=scripts python3 - "$I" <<'PY' || { echo "[box_run] DEPLOY FAILED: Magic AI profile"; exit 6; }
 import shutil
 import sys
@@ -1762,6 +1831,7 @@ def main():
         run([*SSH, f"mkdir -p /workspace/lanes && git -C {MIRROR} update-ref -d refs/lanes/{branch}; GIT_LFS_SKIP_SMUDGE=1 git -C {MIRROR} fetch -q -f /workspace/lanes_{branch}.bundle "
                    f"+{ref}:refs/lanes/{branch} && rm /workspace/lanes_{branch}.bundle"], check=True)
     t["bundle+push"] = time.time() - t0
+    push_lane_data(repo, sha)
     sync_nifty(repo)
     # gpu choice
     # TODO: drop cap0 (smoke/capture rows forced onto GPU 0) once claude/vk-headless-present (eac614635) is in the base
