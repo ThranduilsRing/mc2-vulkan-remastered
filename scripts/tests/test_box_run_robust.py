@@ -13,6 +13,33 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tools"))
 sys.path.insert(0, str(ROOT / "scripts"))
 import box_run  # noqa: E402
+import run_visual_capture  # noqa: E402
+
+
+def test_box_rejects_only_requested_pins_changed_since_fork(monkeypatch, tmp_path):
+    mc10 = "tests/smoke/sim_determinism/mc2_10.json"
+    saveload = "tests/saveload/baselines/linux/mc2_01.json"
+    mc24 = "tests/smoke/sim_determinism/mc2_24.json"
+    monkeypatch.setattr(box_run.integration_ref, "resolve", lambda repo: "origin/main")
+    replies = {
+        ("rev-parse", "origin/main"): "upstream",
+        ("merge-base", "lane", "upstream"): "fork",
+        ("diff", "--name-only", "fork", "upstream", "--", saveload, mc10, mc24): f"{mc10}\n{saveload}",
+        ("diff", "--name-only", "lane", "upstream", "--", mc10, saveload): mc10,
+    }
+    monkeypatch.setattr(box_run, "git", lambda *args, repo: replies[args])
+    assert box_run.stale_sim_pins(tmp_path, ["determinism:mc2_10:audit", "saveload",
+                                             "determinism:mc2_24", "capture:mc2_01:foo"], "lane") == (
+        "origin/main", [mc10])
+    assert box_run.stale_sim_pins(tmp_path, ["capture:mc2_01:foo"], "lane") == (None, [])
+
+
+def test_box_capture_budget_covers_observed_slow_4k_run(monkeypatch):
+    default = re.search(r"export MC2_CAPTURE_MIN_FPS=\$\{MC2_CAPTURE_MIN_FPS:-(\d+)\}", box_run.REMOTE)
+    assert default
+    monkeypatch.setenv("MC2_CAPTURE_MIN_FPS", default[1])
+    # The old 98 s budget ended at frame 300 at about 2.4 fps.
+    assert run_visual_capture.default_duration(1, 431, 30) > (431 + 30) / 2.4
 
 
 def _main(monkeypatch, *argv, probe_rc=1):
