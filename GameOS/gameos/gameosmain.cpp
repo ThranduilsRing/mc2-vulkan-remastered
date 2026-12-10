@@ -761,7 +761,7 @@ namespace {
 }
 
 // The mission ended (Mission::destroy): the warm-up state and the spare host-memory reservation belong to that mission.
-extern "C" void mission_phase_unload()
+static void mission_phase_unload()
 {
     mc2::warmup::reset();
     if (mc2vk::engineVulkanContextValid()) mc2vk::getOrCreateEngineVulkanContext().releaseSpareHostBlock();
@@ -791,6 +791,7 @@ extern "C" void mission_phase_begin()
 
 extern "C" void mission_phase_mark(mc2::czstring name)
 {
+    if (strcmp(name, "mission_destroy") == 0) { mission_phase_unload(); return; }   // Mission::destroy: not a load phase, no load metrics
     mission_load_pump();
     graphics::loading_events_phase(name);
     auto& pumpScope = mc2::loadpump::meter.mission;
