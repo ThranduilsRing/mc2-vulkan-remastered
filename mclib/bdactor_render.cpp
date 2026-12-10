@@ -11,6 +11,7 @@
 
 #include <cstdlib>
 #include <string>
+#include <utility>
 #include "../GameOS/gameos/static_caster_set.h"   // shadow-bake caster events
 extern uint32_t mc2LightSlotBakedHighWater();
 
@@ -51,7 +52,8 @@ long BldgAppearance::render (long depthFixup)
 	DrawRecord liveRecord;
 	if (!drawRecord_.valid) {
 		mc2::overlap::assertSimQuiescent("draw:BldgAppearance::render");   // [SIM-OFFPATH-2 audit] live read inside draw_screen
-		liveRecord = {position, rotation, selected, teamId, homeTeamRelationship, unitAnim().bdAnimationState, unitAnim().currentFrame, true};
+		const auto& anim = std::as_const(*this).unitAnim();   // const: the non-const accessor dirties terrain presentation and clears animSettled_
+		liveRecord = {position, rotation, selected, teamId, homeTeamRelationship, anim.bdAnimationState, anim.currentFrame, true};
 	}
 	const DrawRecord& rec = drawRecord_.valid ? drawRecord_ : liveRecord;
 	// These shadow the tick-written members for the rest of the body: every read below is of the extract-time copy.
