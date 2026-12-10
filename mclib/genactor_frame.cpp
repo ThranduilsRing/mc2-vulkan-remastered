@@ -8,15 +8,7 @@
 //-----------------------------------------------------------------------------
 long GenericAppearance::render (long depthFixup)
 {
-	// The draw reads the record copied at the render extract; only a draw that never went through an extract falls back to the live flags.
-	DrawRecord liveRecord;
-	if (!drawRecord_.valid) {
-		mc2::overlap::assertSimQuiescent("draw:GenericAppearance::render");   // [SIM-OFFPATH-2 audit] live read inside draw_screen
-		liveRecord = {inView, visible, true};
-	}
-	const DrawRecord& rec = drawRecord_.valid ? drawRecord_ : liveRecord;
-	const bool inView = rec.inView;     // shadow the tick-written members for the rest of the body
-	const bool visible = rec.visible;
+	mc2::overlap::assertSimQuiescent("draw:GenericAppearance::render");   // [SIM-OFFPATH-2 audit] live read inside draw_screen
 	if (!eye) return 0;
 	if (inView)
 	{
@@ -462,11 +454,4 @@ void GenericAppearance::markTerrain (_ScenarioMapCellInfo* pInfo, int type, int 
 //-----------------------------------------------------------------------------
 void GenericAppearance::markMoveMap (bool passable)
 {
-}
-
-void GenericAppearance::captureDrawRecord()
-{
-	drawRecord_.inView = inView;
-	drawRecord_.visible = visible;
-	drawRecord_.valid = true;
 }
