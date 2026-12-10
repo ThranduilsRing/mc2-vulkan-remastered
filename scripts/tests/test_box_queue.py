@@ -134,7 +134,7 @@ def test_blocking_mode_launches_one_detached_job(monkeypatch, tmp_path):
     monkeypatch.setattr(box_run, "attach_job", lambda *a: 0)
     rc, sent = queued_main(monkeypatch, tmp_path, ["--gpu", "0", "determinism"])
     assert not any("pueue" in s[0] for s in sent)
-    assert sum("setsid -f bash" in s[0] for s in sent) == 1
+    assert sum(("job_command" in s[0] and " box-job " in s[0]) for s in sent) == 1
 
 
 def test_resume_skips_copied_rows_and_retries_from_partial_byte_offset(monkeypatch, tmp_path):
@@ -154,6 +154,8 @@ def test_resume_skips_copied_rows_and_retries_from_partial_byte_offset(monkeypat
 
     def ssh(cmd, **kwargs):
         if cmd[-1].startswith("rm -f "):   # poll_job drops the box tar copies after the final checkpoint
+            return SimpleNamespace(returncode=0, stdout="", stderr="")
+        if "lane.json" in cmd[-1]:   # lease renew
             return SimpleNamespace(returncode=0, stdout="", stderr="")
         if "stat -c" in cmd[-1]:
             rc, stdout = next(polls)
@@ -277,7 +279,7 @@ def test_slot_submission_reuses_checkout_build_and_install(monkeypatch, tmp_path
     repo.mkdir()
     for branch in ("claude/first", "claude/second"):
         rc, calls = harness(monkeypatch, repo, ["--gpu", "0", "build"], have=SHA, abbrev=branch)
-        cmd = next(c for c in remote_cmds(calls) if "setsid -f bash" in c)
+        cmd = next(c for c in remote_cmds(calls) if ("job_command" in c and " box-job " in c))
         assert ".box_lane_box-lane-02.sh" in cmd
         assert "/workspace/lanes/box-lane-02/out/deadbeef" in cmd
         assert f" {branch.replace('/', '_')} </dev/null" in cmd
@@ -286,7 +288,7 @@ def test_slot_submission_reuses_checkout_build_and_install(monkeypatch, tmp_path
 
 def test_detached_run_uses_the_detached_lane_in_every_path(monkeypatch, tmp_path):
     rc, calls = harness(monkeypatch, tmp_path, ["--gpu", "0", "sh:true"], have=SHA, abbrev="HEAD")
-    run_cmd = next(c for c in remote_cmds(calls) if "setsid -f bash" in c)
+    run_cmd = next(c for c in remote_cmds(calls) if ("job_command" in c and " box-job " in c))
     assert ".box_lane_detached-deadbeef.sh" in run_cmd and "/workspace/lanes/detached-deadbeef/out/deadbeef" in run_cmd
 
 
@@ -413,14 +415,14 @@ def test_ssh_options_fail_fast_and_script_is_uploaded_under_a_temp_name(monkeypa
     o = " ".join(box_run.SSH)
     assert "BatchMode=yes" in o and "ConnectTimeout=15" in o and "StrictHostKeyChecking=accept-new" in o
     rc, sent = queued_main(monkeypatch, tmp_path, ["--gpu", "1", "determinism"])
-    launches = [c for c, _ in sent if "setsid -f bash" in c]
+    launches = [c for c, _ in sent if ("job_command" in c and " box-job " in c)]
     assert launches and all(".new.$$" in c and "mv " in c for c in launches)
 
 
 def test_cap0_is_dropped_once_head_contains_the_headless_present_fix(monkeypatch, tmp_path):
     monkeypatch.setattr(box_run, "has_vk_headless", lambda repo: True)
     rc, sent = queued_main(monkeypatch, tmp_path, ["--gpu", "1", "smoke-lite"])
-    cmd = [c for c, _ in sent if "setsid -f bash" in c][-1]
+    cmd = [c for c, _ in sent if ("job_command" in c and " box-job " in c)][-1]
     assert " 1 " + base64.b64encode(b"smoke-lite").decode() not in cmd and " 0 " + base64.b64encode(b"smoke-lite").decode() in cmd
 
 
