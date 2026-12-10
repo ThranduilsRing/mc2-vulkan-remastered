@@ -11,6 +11,9 @@
 #include "content_error.h"
 #include "logistics_csv.h"
 #include "purchase_catalog.h"
+#include "game_rules.h"
+#include "campaign_mods.h"
+#include "vfs.h"
 #include "../GameOS/gameos/diagnostic_trace.h"
 #include "package_chassis.h"
 #include "unit_display_name.h"
@@ -459,6 +462,7 @@ mc2::prewarm::Sequence LogisticsData::loadVariants()
 		LogisticsChassis* chassis = nullptr;
 		std::vector<std::unique_ptr<LogisticsVariant>> varList;
 		bool package = false;
+		bool compat = false;	// a compat-kit chassis with no stock table row; skipped unless it parses as a chassis CSV
 	};
 	std::vector<MechJob> mechJobs;
 
@@ -562,6 +566,31 @@ mc2::prewarm::Sequence LogisticsData::loadVariants()
 		mechJobs.back().package = true;
 	}
 
+	// Purchase All with an MC2X/MCO compat kit on a stock campaign: the kit's mech chassis the stock table does not own
+	// (vfs mounts their CSVs beside the kit's art) join as extra chassis. They need no table row: a fitID past the pak is
+	// a CSV-stub object type, and the mission spawns the chosen CSV (mission_movers.cpp). Without Purchase All nothing is added.
+	if ( !mc2::gate::isNonEmpty<"MC2_ACTIVE_MOD">() && mc2::rules::campaignToggle( "@purchase-all", mc2::gate::get<"MC2_PURCHASE_ALL">() ) )
+	{
+		std::vector<std::string> candidates, taken;
+		for ( const auto& job : mechJobs )
+			taken.push_back( std::filesystem::path( job.path ).stem().string() );
+		for ( const mc2pkg::PackageChassis& pc : packageChassisAll() )
+			taken.push_back( pc.stem );
+		for ( const auto& entry : mc2::vfs::enumerate( "data/objects/", ".csv" ) )
+			if ( mc2::mods::stockCompatModels( true, entry.mountName ) )
+				candidates.emplace_back( mc2purchase::objectCsvStem( entry.key ) );
+		long nextType = pakFile.getNumPackets();
+		for ( const mc2pkg::PackageChassis& pc : packageChassisAll() )
+			nextType = std::max( nextType, pc.objTypeNum + 1 );
+		for ( const std::string& stem : mc2purchase::compatOnlyStems( candidates, taken ) )
+		{
+			if ( stem.empty() || nextType >= mc2pkg::kPackageTypeLimit )
+				continue;
+			mechJobs.push_back({ std::string(objectPath) + stem + ".csv", nextType++, 1.0f, chassisID++ });
+			mechJobs.back().compat = true;
+		}
+	}
+
 	// The mech CSVs are parsed on this thread, one after another. WHY: a FastFile archive reads through one shared FILE*
 	// (seek then read) and one shared LZ buffer, so parsing them concurrently let one thread's seek land between another's
 	// seek and read. Under host load a chassis file then failed to parse, its variants were missing, and every mech of that
@@ -597,6 +626,15 @@ mc2::prewarm::Sequence LogisticsData::loadVariants()
 			continue;
 		}
 
+		if ( job.compat )
+		{
+			// Not every CSV in a kit is a chassis (pilots, effects, component lists).
+			char head[64] = "";
+			char variantName[64] = "";
+			if ( mechFile.readString( 0, 0, head, sizeof( head ) ) != NO_ERR || S_stricmp( head, "BaseChassisInfo" ) != 0 ||
+				mechFile.readString( 23, 2, variantName, sizeof( variantName ) ) != NO_ERR )
+				continue;
+		}
 		job.chassis = new LogisticsChassis();
 		job.chassis->init(&mechFile, job.chassisId);
 		job.chassis->setFitID(job.fitID);
@@ -632,7 +670,7 @@ mc2::prewarm::Sequence LogisticsData::loadVariants()
 		std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - parseStart).count());
 	// Serial merge in original buildings.csv order.
 	for (auto& job : mechJobs) {
-		if (job.chassis) {
+		if (job.chassis && !(job.compat && job.chassis->isVehicle())) {
 			// One object fit per chassis, opened on the first unarmed variant and shared by the rest.
 			FitIniFile fit;
 			bool tried = false, opened = false;

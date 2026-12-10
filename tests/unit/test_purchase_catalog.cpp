@@ -9,6 +9,7 @@
 #include <filesystem>
 #include <fstream>
 #include <iterator>
+#include <set>
 
 TEST_CASE("purchase_catalog/third party chassis outside the unlock table stay available") {
     const std::vector<mc2purchase::Unlock> table{{"mw5_atlas", 9}};
@@ -300,4 +301,24 @@ TEST_CASE("purchase_catalog/a save that passed stock missions regains their bonu
     CHECK(mc2purchase::missingBonusFiles({}, {}, "data/missions/", exists).empty());   // a new campaign has passed nothing
     CHECK(mc2purchase::bonusFileName("mc2_24") == "PurBonus24.fit");
     CHECK(mc2purchase::bonusFileName("mc2_x4").empty());
+}
+
+TEST_CASE("purchase_catalog/stock campaign mounts the chassis CSV of a compat mech that stock does not own") {
+    const std::set<std::string> stock{"data/objects/atlas.csv", "data/objects/jevelin.csv"};
+    const std::set<std::string> modelled{"anubis", "atlas", "javelin", "pilots"};
+    const auto hasModel = [&](std::string_view stem) { return modelled.contains(std::string(stem)) && stem != "pilots"; };
+    const auto inStock = [&](const std::string& key) { return stock.contains(key); };
+    CHECK(mc2purchase::mountsCompatChassisCsv("data/objects/anubis.csv", hasModel, inStock));        // MC2X-only mech
+    CHECK_FALSE(mc2purchase::mountsCompatChassisCsv("data/objects/atlas.csv", hasModel, inStock));   // stock chassis is never replaced
+    CHECK_FALSE(mc2purchase::mountsCompatChassisCsv("data/objects/javelin.csv", hasModel, inStock)); // stock owns it as jevelin
+    CHECK_FALSE(mc2purchase::mountsCompatChassisCsv("data/objects/pilots.csv", hasModel, inStock));  // no model: not a mech
+    CHECK_FALSE(mc2purchase::mountsCompatChassisCsv("data/tgl/anubis.ini", hasModel, inStock));
+    CHECK(mc2purchase::objectCsvStem("data/objects/anubis.csv") == "anubis");
+    CHECK(mc2purchase::objectCsvStem("data/objects/sub/anubis.csv").empty());
+}
+
+TEST_CASE("purchase_catalog/compat mechs join the stock table once, alias spellings included") {
+    const auto got = mc2purchase::compatOnlyStems({"anubis", "atlas", "javelin", "anubis", "bloodasp"}, {"atlas", "jevelin"});
+    CHECK(got == std::vector<std::string>{"anubis", "bloodasp"});
+    CHECK(mc2purchase::compatOnlyStems({}, {"atlas"}).empty());
 }

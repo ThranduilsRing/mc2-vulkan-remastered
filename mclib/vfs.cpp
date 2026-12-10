@@ -1190,7 +1190,14 @@ static void BuildModLayers(ModLayerState& state, mc2::czstring modsRoot) {
         size_t before = state.index.size();
         if (mc2::mods::stockCompatModels(stockMode, dep)) {
             for (const auto& [key, entry] : compatLayers[i]) {
-                if (!mechAssets.contains(key) && !stockCompatTexture(key, state.compatTextures)) continue;
+                if (!mechAssets.contains(key) && !stockCompatTexture(key, state.compatTextures) &&
+                    !mc2purchase::mountsCompatChassisCsv(key,
+                        [&](std::string_view stem) { return mechAssets.contains("data/tgl/" + std::string(stem) + ".ini"); },
+                        [](const std::string& path) {
+                            long handle = -1;
+                            std::error_code ec;
+                            return std::filesystem::exists(path, ec) || FastFileFind(path.c_str(), handle) != nullptr;
+                        })) continue;
                 const auto [where, inserted] = state.index.try_emplace(key, entry);
                 if (!inserted)
                     state.shadowedBy[key].push_back(dep);
