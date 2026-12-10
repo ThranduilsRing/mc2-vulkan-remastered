@@ -7,7 +7,7 @@
 #include <deque>
 
 namespace mc2::net {
-inline constexpr std::uint32_t protocolVersion = 8;
+inline constexpr std::uint32_t protocolVersion = 9;
 inline constexpr std::size_t maxPacketBytes = 256 * 1024;
 using SimFiles = std::map<std::string, save::Bytes>;
 bool simDataPath(std::string_view path);
