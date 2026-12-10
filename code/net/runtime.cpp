@@ -238,8 +238,8 @@ void scriptOrders() {
     }
 }
 }
-std::string endpointArgument(bool host, const char* following) {
-    if (following) return following;
+std::string endpointArgument(bool host, std::optional<std::string_view> following) {
+    if (following) return std::string(*following);
     // A bare --host listens for LAN peers, like the lobby Host button; only --join needs an address.
     if (!host) throw std::runtime_error("--join requires IP:port");
     return allInterfacesEndpoint({});
@@ -252,7 +252,7 @@ void configure(int argc, char** argv) {
             if (enabled) throw std::runtime_error("choose --host or --join");
             enabled = true; hosting = arg == "--host";
             const bool given = i + 1 < argc && argv[i + 1][0] != '-';
-            endpoint = endpointArgument(hosting, given ? argv[i + 1] : nullptr);
+            endpoint = endpointArgument(hosting, given ? std::optional<std::string_view>(argv[i + 1]) : std::nullopt);
             if (given) ++i;
         } else if (arg == "--mp-user-dir") {
             if (i + 1 == argc) throw std::runtime_error("missing MP argument value");

@@ -9,7 +9,7 @@ int exitStatus();
 std::expected<sim::OrderReceipt, sim::OrderError> admitAgreedOrder(sim::TacticalOrderQueue&,
     sim::OrderEnvelope, const sim::OrderAdmissionValidator&);
 // The endpoint a --host/--join command-line flag names: the next argument, or every interface for a bare --host.
-std::string endpointArgument(bool host, const char* following);
+std::string endpointArgument(bool host, std::optional<std::string_view> following);
 void configure(int argc, char** argv);
 void redirectLogs();
 void openLobby(bool host, std::string_view endpoint, std::string_view mission);
