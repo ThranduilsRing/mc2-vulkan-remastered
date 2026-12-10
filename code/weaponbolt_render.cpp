@@ -5,6 +5,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include "weaponbolt_internal.h"
+#include "Gates/gate.h"
 #include "../RenderCore/axis_convert.h"
 #include "cmponent.h"
 #include "../GameOS/gameos/beam_lights.h"
@@ -159,6 +160,15 @@ void WeaponBolt::drawPacket (const mc2::render_view::FxPacket& view, const mc2::
 	auto* const waterMissEffect = list.effect(view.effects[4]);
 	if (view.has(mc2::render_view::Visible))
 	{
+		// MC2_FX_FORCE_SPAWN fixtures only: the packet's world geometry, a few lines per run, so a toy shot can be placed on the same line.
+		{
+			static const bool s_fixture = mc2::gate::isSet<"MC2_FX_FORCE_SPAWN">();
+			static int s_logged = 0;
+			if (s_fixture && s_logged < 400 && (s_logged++ % 40) < 6)
+				mc2::fmt::print_out("[FX_FORCE_SPAWN packet] kind=bolt pos={:.1f},{:.1f},{:.1f} tip={:.1f},{:.1f},{:.1f} hit={:.1f},{:.1f},{:.1f} aim={:.1f},{:.1f},{:.1f} heading={:.2f} flags={:#x}\n",
+					view.position.x, view.position.y, view.position.z, view.aux[0].x, view.aux[0].y, view.aux[0].z,
+					view.aux[1].x, view.aux[1].y, view.aux[1].z, view.aux[2].x, view.aux[2].y, view.aux[2].z, view.value[0], mc2::fmt::as_u32(view.flags));
+		}
 		// Extract copies under the member names, so the draw body below reads the view.
 		const glm::vec3 position = view.position;
 		const glm::vec3 laserPosition = view.aux[0];
