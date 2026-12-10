@@ -148,7 +148,7 @@ uint64_t hashBytes(const void* data, size_t n) {
     return h;
 }
 // Digest of every shipped SPIR-V module (name and bytes, in name order): half of the pipeline definition fingerprint that keys the on-disk cache.
-uint64_t spirvDigest(uint32_t* modules) {
+uint64_t spirvDigest(uint32_t* modules, std::unordered_set<uint64_t>* moduleHashes=nullptr) {
     std::string dir=mc2::gate::str<"MC2_VULKAN_SPV_DIR">();
     if(!dir.empty() && dir.back()!='/' && dir.back()!='\\') dir+='/';
     std::vector<std::filesystem::path> files; std::error_code ec;
@@ -171,7 +171,9 @@ uint64_t spirvDigest(uint32_t* modules) {
         const std::string name=f.filename().generic_string(); digest^=hashBytes(name.data(),name.size()); digest*=1099511628211ull;
         std::ifstream in(f,std::ios::binary|std::ios::ate); if(!in) continue;   // data-path-seam: the engine's own SPIR-V files, never mod data
         bytes.resize(static_cast<size_t>(in.tellg())); in.seekg(0); in.read(bytes.data(),static_cast<std::streamsize>(bytes.size()));
-        digest^=hashBytes(bytes.data(),bytes.size()); digest*=1099511628211ull;
+        const uint64_t content=hashBytes(bytes.data(),bytes.size());
+        if(moduleHashes) moduleHashes->insert(content);   // the module hash a pipeline recipe names (Shader::hash)
+        digest^=content; digest*=1099511628211ull;
     }
     if(modules) *modules=static_cast<uint32_t>(files.size());
     return digest;
@@ -294,7 +296,8 @@ void init(VkDevice device, VkPhysicalDevice physical, uint32_t extKey) {
     if (mc2::gate::get<"MC2_DIAG_VERBOSE">()) mc2::fmt::print_err("[VK_PIPELINE_CACHE v1] file={} ext_key={:08x}\n",mc2::fmt::safe(s.cachePath.filename().string().c_str()),mc2::fmt::as_u32(extKey));
     std::vector<unsigned char> data; const char* status="cold"; const char* reason="none"; uint64_t fileBuild=0; bool dropFile=false;
     uint32_t spvModules=0;
-    s.identity.buildId=mc2vk::profile::pipelineDefinitionFingerprint(spirvDigest(&spvModules),MC2_PIPELINE_SRC_HASH);
+    std::unordered_set<uint64_t> spvHashes;
+    s.identity.buildId=mc2vk::profile::pipelineDefinitionFingerprint(spirvDigest(&spvModules,&spvHashes),MC2_PIPELINE_SRC_HASH);
     const bool discardRequested=mc2::gate::get<"MC2_PIPELINE_CACHE_DISCARD">();   // escape hatch: a cache that misrenders is recompiled from scratch
     { std::ifstream in(s.cachePath,std::ios::binary|std::ios::ate); if(in) {
         const auto total=in.tellg(); in.seekg(0); CacheHeader h{}; in.read(reinterpret_cast<char*>(&h),sizeof(h));
@@ -330,7 +333,7 @@ void init(VkDevice device, VkPhysicalDevice physical, uint32_t extKey) {
     mc2vk::warm::setWaitPump(&::graphics::loading_live_tick);   // a claim that waits on a worker keeps the loading screen presenting
     {   // The seed ships beside the SPIR-V (tools/make_pipeline_seed.py writes it at release time); the user manifest wins where both name a pipeline.
         const std::filesystem::path seed=std::filesystem::path(mc2::gate::str<"MC2_VULKAN_SPV_DIR">())/"pipeline_recipes.seed";
-        mc2vk::warm::start(device,s.cache,cacheDir/"pipeline_recipes.bin",seed,s.identity.buildId,mc2::gate::get<"MC2_BG_PIPELINE_COMPILE">());
+        mc2vk::warm::start(device,s.cache,cacheDir/"pipeline_recipes.bin",seed,s.identity.buildId,mc2::gate::get<"MC2_BG_PIPELINE_COMPILE">(),spvHashes);
     }
     bool amd=false;
     for(auto& e:extensions) {
