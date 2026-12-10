@@ -284,6 +284,7 @@ def test_corrected_lists_pins_and_clamps_and_requires_the_shim(box, monkeypatch,
 def test_filler_stop_needs_a_live_lease(box, monkeypatch, tmp_path):
     f = tmp_path / "filler"
     f.mkdir()
+    (f / "install").mkdir(); (f / "current_sha").write_text("0" * 40)   # turnload-code-1: a missing filler install / current_sha is itself a health problem
     monkeypatch.setattr(sup, "FILLER", str(f))
     monkeypatch.setattr(sup, "filler_gpus", lambda: ())
     monkeypatch.setattr(bhr, "sh", lambda *a, **k: (1, ""))
