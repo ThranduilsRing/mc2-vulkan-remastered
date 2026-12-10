@@ -174,6 +174,7 @@ bool MissionInterfaceManager::uiCmdVerbs(UiCmdCtx& c)
 		if (!testGate(c)) return true;
 		const std::string arg = line.substr(14);
 		Team* pTeam = Team::home;
+		long recBefore = -1;   // drawRecord_.selected before the pin (what the last extract copied)
 		if (arg == "off") {
 			if (GameObjectPtr o = (s_pinnedId >= 0 && ObjectManager) ? ObjectManager->findByPartId(s_pinnedId) : nullptr) { o->setTargeted(false); o->setSelected(false); }
 			s_pinnedId = -1;
@@ -197,12 +198,13 @@ bool MissionInterfaceManager::uiCmdVerbs(UiCmdCtx& c)
 			if (s_pinnedId >= 0 && s_pinnedId != id)
 				if (GameObjectPtr prev = ObjectManager->findByPartId(s_pinnedId)) { prev->setTargeted(false); prev->setSelected(false); }
 			s_pinnedId = id;
+			if (const auto* ba = dynamic_cast<BldgAppearance*>(obj->getAppearance())) recBefore = ba->drawRecord_.selected;
 			watch(id, "select-object");
 			obj->setSelected(true);
 			obj->setTargeted(true);
 		}
-		char buf[96];
-		mc2::fmt::to_buf(buf, "id={:d} class={} selected={:d}", mc2::fmt::as_i32(id), mc2::fmt::safe(getObjectClassName(obj->getObjectClass())), mc2::fmt::as_i32(obj->getSelected() ? 1 : 0));
+		char buf[128];
+		mc2::fmt::to_buf(buf, "id={:d} class={} selected={:d} rec.selected.before={:d}", mc2::fmt::as_i32(id), mc2::fmt::safe(getObjectClassName(obj->getObjectClass())), mc2::fmt::as_i32(obj->getSelected() ? 1 : 0), mc2::fmt::as_i32(recBefore));
 		c.result = "ok"; c.note = buf;
 		if (mc2_diag::tagRequested("CMD_VERB"))
 			mc2::fmt::print(stderr, "[CMD_VERB] f={:d} select-object {}\n", mc2::fmt::as_u32(static_cast<unsigned long>(g_mc2FrameCounter.load(std::memory_order_relaxed))), buf);
