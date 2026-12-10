@@ -553,8 +553,7 @@ void created(EntryPtr entry) {
     Pool& p = pool(); std::lock_guard l(p.m);
     const uint64_t key = entry->key; if (p.session.count(key)) return;
     entry->prio = UINT64_MAX; p.session[key] = std::unique_ptr<Entry>(entry.release());
-    const auto known = p.byKey.find(key);
-    if (known == p.byKey.end() || p.jobs[known->second].stale) p.changed = true;   // a pipeline the manifest lacks, or one it only has from an older build
+    if (!p.byKey.count(key) || p.jobs[p.byKey.at(key)].stale) p.changed = true;   // a pipeline the manifest lacks, or one it only has from an older build
 }
 void firstBound(uint64_t key) {
     Pool& p = pool(); std::lock_guard l(p.m);
