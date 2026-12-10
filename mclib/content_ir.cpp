@@ -233,7 +233,8 @@ void emitBlob(const Asset& asset, std::string_view sourcePath, const std::vector
     const uint64_t digest = mc2::vfs::contentDigest(std::string(sourcePath));
     std::lock_guard lock(g_emitMutex);
     const auto dir = std::filesystem::path(g_emitDir);
-    std::filesystem::create_directories(dir, ec);
+    std::error_code dirEc;   // not `ec`: a successful create_directories would clear a failed file_size and record the size as -1
+    std::filesystem::create_directories(dir, dirEc);
     char hex[20];
     mc2::fmt::to_buf(hex, "{:016x}", key);
     std::ofstream out(dir / (std::string(hex) + ".bin"), std::ios::binary | std::ios::trunc);
@@ -288,8 +289,11 @@ std::optional<std::vector<uint8_t>> precookRead(std::string_view packPath, std::
     // One decoder context per thread (a ZSTD_DCtx costs ~100 KB to create).
     struct Dctx { ZSTD_DCtx* p = ZSTD_createDCtx(); ~Dctx() { ZSTD_freeDCtx(p); p = nullptr; } };
     thread_local Dctx dctx;
-    std::vector<uint8_t> bytes(static_cast<size_t>(it->rawSize));
     if (!dctx.p) return {};
+    // A pack entry's rawSize is only a claim: the frame header states the real size, so a tiny hostile frame cannot make us allocate 2 GiB first.
+    const unsigned long long frameSize = ZSTD_getFrameContentSize(stored.data(), stored.size());
+    if (frameSize == ZSTD_CONTENTSIZE_ERROR || (frameSize != ZSTD_CONTENTSIZE_UNKNOWN && frameSize != it->rawSize)) return {};
+    std::vector<uint8_t> bytes(static_cast<size_t>(it->rawSize));
     const size_t got = ZSTD_decompressDCtx(dctx.p, bytes.data(), bytes.size(), stored.data(), stored.size());
     if (ZSTD_isError(got) || got != bytes.size()) return {};
     return bytes;
