@@ -7,6 +7,8 @@ import sys
 from pathlib import Path
 from types import SimpleNamespace
 
+import pytest
+
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tools"))
 sys.path.insert(0, str(ROOT / "scripts"))
@@ -133,7 +135,7 @@ def test_lease_gate_shell_releases_gpu_while_busy_then_retakes():
     import shutil
     bash = shutil.which("bash")
     if not bash:
-        return
+        pytest.skip("bash not available")
     lib = box_run.GPU_LOCK_LIB
     gate = lib[lib.index("gl_lease_free() {"):lib.index("gl_run() {")]
     script = r'''
@@ -149,6 +151,28 @@ gl_lease_gate; echo "$log|$GOT|$GL_RETAKEN"
     r = console_child.run_console(subprocess.run, [bash, "-c", script], capture_output=True, text=True)
     last = r.stdout.strip().splitlines()[-1]
     assert last == " drop take|1|1", r.stdout + r.stderr
+
+
+def test_lease_gate_shell_rechecks_the_lease_after_a_blocking_retake():
+    """take_lock blocks on the GPU queue: a lease that turned busy while it waited must send the GPU back, not launch on it."""
+    import shutil
+    bash = shutil.which("bash")
+    if not bash:
+        pytest.skip("bash not available")
+    lib = box_run.GPU_LOCK_LIB
+    gate = lib[lib.index("gl_lease_free() {"):lib.index("gl_run() {")]
+    script = r'''
+SECONDS=0; GOT=""; n=0; log=""
+drop_lock() { GOT=""; log="$log drop"; }
+take_lock() { GOT=1; log="$log take"; }
+gl_lease_free() { n=$((n+1)); [ $n -ne 2 ]; }   # free, busy right after the take, then free again
+sleep() { :; }
+''' + gate[gate.index("gl_lease_gate() {"):] + '''
+gl_lease_gate; echo "$log|$GOT|$GL_RETAKEN"
+'''
+    import console_child
+    r = console_child.run_console(subprocess.run, [bash, "-c", script], capture_output=True, text=True)
+    assert r.stdout.strip().splitlines()[-1] == " take drop take|1|1", r.stdout + r.stderr
 
 
 def test_host_lease_free_subcommand(tmp_path, monkeypatch):
@@ -168,10 +192,20 @@ def test_help_documents_exit_codes_and_flags():
     assert re.search(r"--allow-local", src) and "--detach" in src and "Exit 6 = box unreachable" in src
 
 
+def _slow_clock(monkeypatch, step=5.0):
+    """box_run.time.monotonic advances `step` s per call: a probe then has a real wall time (the command time is clamped to it)."""
+    t = [0.0]
+    def mono():
+        t[0] += step
+        return t[0]
+    monkeypatch.setattr(box_run.time, "monotonic", mono)
+
+
 def test_probe_is_one_call_that_also_lists_mirror_refs_and_logs_handshake_vs_command(monkeypatch, capsys):
     sha_a, sha_b = "a" * 40, "b" * 40
     out = f"banner\n@@T 100.000 100.030\n{sha_a}\n{sha_b}\n"
     calls = []
+    _slow_clock(monkeypatch)
     monkeypatch.setattr(box_run, "box_retired", lambda *a, **k: False)
     monkeypatch.setattr(box_run, "MIRROR_REFS", None)
     monkeypatch.setattr(box_run, "run", lambda cmd, **kw: calls.append(cmd) or SimpleNamespace(returncode=0, stdout=out))
@@ -189,3 +223,58 @@ def test_probe_is_one_call_that_also_lists_mirror_refs_and_logs_handshake_vs_com
 
 def test_ssh_call_timeout_is_far_above_the_measured_40s_handshake():
     assert box_run.SSH_CALL_TIMEOUT >= 150 and box_run.PROBE_TIMEOUT >= 100 and box_run.PROBE_CONNECT_TIMEOUT >= 60
+
+
+def test_retry_ssh_and_probe_pass_the_audited_timeouts_to_run(monkeypatch):
+    seen = []
+    def fake(cmd, **kw):
+        seen.append(kw.get("timeout"))
+        return SimpleNamespace(returncode=0, stdout="@@T 1.0 1.1\n")
+    monkeypatch.setattr(box_run, "run", fake)
+    monkeypatch.setattr(box_run, "box_retired", lambda *a, **k: False)
+    box_run.retry_ssh(["ssh", "x"], capture_output=True)
+    assert box_run.probe() == 0
+    assert seen == [box_run.SSH_CALL_TIMEOUT, box_run.PROBE_TIMEOUT]
+
+
+def test_poll_job_asks_retry_ssh_for_the_drop_tolerant_attempts(monkeypatch, tmp_path):
+    got = {}
+    def fake(cmd, **kw):
+        got.update(kw)
+        return f"rc {box_run.RC_BOX_INFRA}"
+    monkeypatch.setattr(box_run, "retry_ssh", fake)
+    box_run.poll_job("job", tmp_path)
+    assert got["attempts"] == box_run.POLL_ATTEMPTS and got["backoff_cap"] == 30
+
+
+def test_probe_clears_the_mirror_listing_and_handles_missing_marker_and_clock_steps(monkeypatch, capsys):
+    sha = "c" * 40
+    _slow_clock(monkeypatch)
+    monkeypatch.setattr(box_run, "box_retired", lambda *a, **k: False)
+
+    def probe_with(stdout):
+        monkeypatch.setattr(box_run, "run", lambda cmd, **kw: SimpleNamespace(returncode=0, stdout=stdout))
+        return box_run.probe()
+    monkeypatch.setattr(box_run, "MIRROR_REFS", {sha})
+    assert probe_with("banner only, no marker\n") == 0
+    assert box_run.MIRROR_REFS is None   # the earlier listing is gone: box_has no longer trusts it
+    assert probe_with("@@T 1.0 1.0\n") == 0 and box_run.MIRROR_REFS is None   # empty listing
+    capsys.readouterr()
+    assert probe_with("@@T 200.0 100.0\n" + sha + "\n") == 0   # the box clock stepped back: the command time is clamped, not negative
+    assert "command=0.00s" in capsys.readouterr().err and box_run.MIRROR_REFS == {sha}
+
+
+def test_box_has_miss_asks_the_box_and_every_attempt_counts_as_an_ssh_call(monkeypatch):
+    monkeypatch.setattr(box_run, "MIRROR_REFS", {"a" * 40})
+    calls = []
+    monkeypatch.setattr(box_run, "retry_ssh", lambda cmd, **kw: calls.append(cmd) or "present\n")
+    assert box_run.box_has("b" * 40) is True and len(calls) == 1
+    monkeypatch.setattr(box_run, "ssh_mux_supported", lambda: False)
+    monkeypatch.setattr(box_run, "SSH_CALLS", 0)
+    monkeypatch.setattr(box_run.build_tokens, "acquire", lambda *a, **k: __import__("contextlib").nullcontext(1))
+    monkeypatch.setattr(box_run, "_backoff", lambda s: None)
+    monkeypatch.setattr(box_run.time, "sleep", lambda s: None)
+    rcs = iter([255, 255, 0])
+    monkeypatch.setattr(box_run.subprocess, "run", lambda *a, **k: SimpleNamespace(returncode=next(rcs), stderr=b"timed out during banner exchange", stdout=b""))
+    box_run.run(["ssh", "x"], capture_output=True)
+    assert box_run.SSH_CALLS == 3

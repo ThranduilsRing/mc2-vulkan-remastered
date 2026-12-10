@@ -1531,19 +1531,12 @@ int MissionInterfaceManager::wasdPan()
 	for ( int i = 0; i < MAX_COMMAND; i++ )
 		keys[i] = commands[i].key;
 	int acted = 0;
-	static bool wasHeld[mc2::wasdkeys::kPanAliasCount] = {};
 	for ( size_t k = 0; k < mc2::wasdkeys::kPanAliasCount; k++ )
 	{
 		const auto& a = mc2::wasdkeys::kPanAliases[k];
 		const bool held = mc2::wasdkeys::panAliasActive( std::span<const long>( keys ), a ) && userInput->getKeyDown( gosEnum_KeyIndex(a.key) );
 		if ( held && commands[a.cmd].function && (this->*commands[a.cmd].function)() )
 			acted = 1;
-		if ( held != wasHeld[k] )	// proof trace: where the camera is when a pan key goes down / up
-		{
-			const glm::vec3 p = eye->getPosition();
-			mc2::fmt::print_out("[WASD v1] key={} {} eye={:.1f},{:.1f},{:.1f}\n", static_cast<char>(a.key), held ? "down" : "up", p.x, p.y, p.z);
-			wasHeld[k] = held;
-		}
 	}
 	return acted;
 }

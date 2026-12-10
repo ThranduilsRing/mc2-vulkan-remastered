@@ -81,11 +81,13 @@ def problems(install, exe_name: str | None = None, repo_root=ROOT) -> list[str]:
         fp = fpmod.extract(exe)
         esha = fp.get("sha") if fp.get("present") else None
         if esha and not fp.get("dirty"):
-            bad = {}
+            bad, current = {}, {}   # build_current runs git per call: ask once per distinct commit, not once per manifest row
             for rel, commit in _manifest_commits(rep["manifest_path"]).items():
                 if fpmod.sha_agrees(esha, commit) is True:
                     continue
-                if not fpmod.build_current(esha, commit, repo_root, False):
+                if commit not in current:
+                    current[commit] = fpmod.build_current(esha, commit, repo_root, False)
+                if not current[commit]:
                     bad.setdefault(commit, []).append(rel)
             for commit, rels in sorted(bad.items()):
                 found.append(f"exe is build {esha[:12]} but {len(rels)} deployed file(s) come from {commit[:12]} "
@@ -124,9 +126,12 @@ def main(argv=None) -> int:
     ap.add_argument("--exe-name")
     a = ap.parse_args(argv)
     try:
-        enforce(a.install, "check", a.exe_name)
+        overridden = enforce(a.install, "check", a.exe_name)
     except SystemExit as e:
         return int(e.code or 0)
+    if overridden:   # enforce() already printed the findings: do not follow them with a "coherent" line
+        print(f"{PREFIX} INCOHERENT but overridden ({OVERRIDE_ENV}=1): {a.install}")
+        return 0
     print(f"{PREFIX} coherent (or no manifest to compare): {a.install}")
     return 0
 

@@ -229,3 +229,24 @@ def test_scripted_move_guard_units_that_die_holding_pass_but_others_do_not(monke
     assert driver.check_waypoints(_mover_log(guard), "t", "stock", 1200)
     survivor = guard[:2]  # a guard still alive at the deadline never reached its waypoint
     assert not driver.check_waypoints(_mover_log(survivor), "t", "stock", 1200)
+
+
+@pytest.mark.parametrize("argv", [
+    ["--batch", "issue-10", "--only", ""],            # an empty list used to mean "everything"
+    ["--batch", "issue-10", "--only", "nonesuch"],    # an unknown token used to be dropped silently
+    ["--batch", "issue-10", "--only", " , "],
+    ["--mission", "mc2_01", "--only", "mc2_03"],      # --only used to be ignored outside the scripted batch
+])
+def test_only_is_validated_instead_of_silently_widening_or_ignored(monkeypatch, argv):
+    monkeypatch.setattr(driver.subprocess, "run", lambda *a, **k: pytest.fail("a rejected --only must not launch the game"))
+    with pytest.raises(SystemExit) as e:
+        driver.main(argv)
+    assert e.value.code == 2
+
+
+def test_only_tolerates_spaces_around_known_missions(monkeypatch):
+    ran = []
+    monkeypatch.setattr(driver, "run_mission", lambda mission, *a, **k: ran.append(mission) or True)
+    first = next(iter(driver.ISSUE_10_WAYPOINTS))
+    assert driver.main(["--batch", "issue-10", "--only", f" {first} ,"]) == 0
+    assert set(ran) == {first} and len(ran) == 2   # stock + smarter

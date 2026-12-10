@@ -19,11 +19,15 @@ RENDER_FUNCTIONS = [
 
 SIM_STAGING = re.compile(
     r"\bsim[A-Z]\w*_\b|\bpendingSim\w*|\bbuildingSimPose_\b|\bsimulationAnimation\s*\(|\bpinnedSimulationAnimation\s*\("
-    r"|\bsimAnim_\b|\bsimStatusView\s*\(|\bunitAnim\s*\(|\bupdateSimPose\s*\(")
+    r"|\bsimAnim_\b|\bsimStatusView\s*\(|\bunitAnim\s*\(|\bupdateSimPose\s*\("
+    r"|\bsimulation\w*_\b|\bsettleSimPose\s*\(")   # simulationShape_/simulationSource_ (mech3d.h, gvactor.h): `sim` followed by a lower-case letter
 
 
 def function_body(text: str, signature: str) -> str:
-    start = text.index(signature)
+    # The signature must be followed by its parameter list: "long GVAppearance::render" alone also matches the earlier renderShadows definition.
+    m = re.search(re.escape(signature) + r"\s*\(", text)
+    assert m, f"no definition of {signature}( found"
+    start = m.start()
     brace = text.index("{", start)
     depth = 0
     for i in range(brace, len(text)):
@@ -39,6 +43,15 @@ def function_body(text: str, signature: str) -> str:
 def code_only(body: str) -> str:
     body = re.sub(r"/\*.*?\*/", "", body, flags=re.S)
     return re.sub(r"//[^\n]*", "", body)
+
+
+def test_the_extracted_bodies_are_the_real_render_functions():
+    """A body of a few characters means the extraction found a stub or the wrong function and every check below passes vacuously."""
+    for rel, signature in RENDER_FUNCTIONS:
+        body = code_only(function_body((ROOT / rel).read_text(encoding="utf-8", errors="replace"), signature))
+        assert len(body) > 200, f"{signature}: extracted body is {len(body)} characters"
+    gv = (ROOT / "mclib/gvactor_render.cpp").read_text(encoding="utf-8", errors="replace")
+    assert function_body(gv, "long GVAppearance::render") != function_body(gv, "long GVAppearance::renderShadows")
 
 
 def test_mover_render_reads_no_sim_staging():
@@ -59,6 +72,7 @@ def test_guard_catches_a_staging_read():
     found = {m.group(0).strip() for m in SIM_STAGING.finditer(code_only(function_body(bad, "long X::render")))}
     assert found == {"unitAnim(", "simPosition_", "pendingSimRot_"}
     assert not SIM_STAGING.search("presentedAnimation().inJump + position.x + hazeFactor")
+    assert SIM_STAGING.search("draw(simulationShape_, simulationSource_)") and SIM_STAGING.search("settleSimPose(x)")
 
 
 def test_bldg_render_reads_its_extract_record_not_the_tick_members():
@@ -70,6 +84,9 @@ def test_bldg_render_reads_its_extract_record_not_the_tick_members():
                          ("teamId", "rec.teamId"), ("homeTeamRelationship", "rec.homeTeamRelationship")):
         assert re.search(rf"const\s+\w+(?:::\w+)?\s+{name}\s*=\s*{re.escape(member)}\s*;", body), f"{name} must shadow the member with the record copy"
     assert not re.search(r"\bIsStaticNow\s*\(", body), "render must use isStaticNowInState(rec.animationState)"
-    # unitAnim() is allowed once: filling the fallback record for a draw that never went through an extract
-    assert len(re.findall(r"\bunitAnim\s*\(", body)) == 2, "unitAnim() only in the no-extract fallback record"
-    assert "!drawRecord_.valid" in body
+    assert "isStaticNowInState(rec.animationState)" in body, "the static test must read the record's animation state"
+    # unitAnim() is allowed in one statement (two reads): filling the fallback record for a draw that never went through an extract
+    fallback = re.search(r"if\s*\(\s*!drawRecord_\.valid\s*\)\s*\{(.*?)\n\t\}", body, re.S)
+    assert fallback, "the no-extract fallback block is gone"
+    assert len(re.findall(r"\bunitAnim\s*\(", body)) == 2 == len(re.findall(r"\bunitAnim\s*\(", fallback.group(1))), \
+        "unitAnim() only inside the `if (!drawRecord_.valid)` fallback record"

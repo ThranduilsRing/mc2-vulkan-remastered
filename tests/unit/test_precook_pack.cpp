@@ -32,7 +32,7 @@ void writeText(const fs::path& p, const std::string& text) { std::ofstream(p, st
 
 void le(std::vector<uint8_t>& out, uint64_t v, unsigned n) { for (unsigned i = 0; i < n; ++i) out.push_back(static_cast<uint8_t>(v >> (8 * i))); }
 
-struct PackItem { uint64_t key; std::vector<uint8_t> blob; uint64_t sourceSize = 0, sourceDigest = 0; int64_t sourceMtime = 0; };
+struct PackItem { uint64_t key; std::vector<uint8_t> blob; uint64_t sourceSize = 0, sourceDigest = 0; int64_t sourceMtime = 0; uint64_t rawSizeClaim = 0; };   // rawSizeClaim != 0 writes a lie into the entry
 
 std::vector<uint8_t> zstdFrame(const std::vector<uint8_t>& raw) {
     std::vector<uint8_t> out(ZSTD_compressBound(raw.size()));
@@ -50,7 +50,7 @@ std::vector<uint8_t> packBytes(std::vector<PackItem> items, uint32_t version = 2
     uint64_t offset = 32 + 56 * items.size();
     for (size_t n = 0; n < items.size(); ++n) {
         const auto& i = items[n];
-        le(out, i.key, 8); le(out, offset, 8); le(out, stored[n].size(), 8); le(out, i.blob.size(), 8); le(out, i.sourceSize, 8);
+        le(out, i.key, 8); le(out, offset, 8); le(out, stored[n].size(), 8); le(out, i.rawSizeClaim ? i.rawSizeClaim : i.blob.size(), 8); le(out, i.sourceSize, 8);
         le(out, static_cast<uint64_t>(i.sourceMtime), 8); le(out, i.sourceDigest, 8);
         offset += stored[n].size();
     }
@@ -213,15 +213,28 @@ TEST_CASE("precook: pack file validation") {
         CHECK_FALSE(precookRead("p.mc2pc", rel, precookParamHash(sample()), {11, 5, ""}).has_value());
         CHECK_FALSE(precookRead("p.mc2pc", "data/y.tgl", precookParamHash(sample()), {10, 5, ""}).has_value());
     }
+    // The queries below use the entry's REAL key, so only a whole-pack rejection can turn the hit into a miss.
+    const std::string rel = "data/x.tgl";
+    const uint64_t realKey = fastHash(std::span<const uint8_t>(reinterpret_cast<const uint8_t*>(rel.data()), rel.size()), precookParamHash(sample()));
     SUBCASE("unsorted index rejects the pack") {
-        writeBytes("p.mc2pc", packBytes({{9, blob}, {5, blob}}));
-        CHECK_FALSE(precookRead("p.mc2pc", "data/x.tgl", 1, {}).has_value());
+        writeBytes("p.mc2pc", packBytes({{realKey - 1, blob}, {realKey, blob}}));
+        REQUIRE(precookRead("p.mc2pc", rel, precookParamHash(sample()), {}).has_value());   // the same entries sorted: a hit
+        precookForgetPacksForTest();
+        writeBytes("p.mc2pc", packBytes({{realKey, blob}, {realKey - 1, blob}}));
+        CHECK_FALSE(precookRead("p.mc2pc", rel, precookParamHash(sample()), {}).has_value());
     }
     SUBCASE("truncated pack rejects") {
-        auto bytes = packBytes({{5, blob}});
+        auto bytes = packBytes({{realKey, blob}});
+        writeBytes("p.mc2pc", bytes);
+        REQUIRE(precookRead("p.mc2pc", rel, precookParamHash(sample()), {}).has_value());   // intact: a hit
+        precookForgetPacksForTest();
         bytes.resize(bytes.size() - 4);
         writeBytes("p.mc2pc", bytes);
-        CHECK_FALSE(precookRead("p.mc2pc", "data/x.tgl", 1, {}).has_value());
+        CHECK_FALSE(precookRead("p.mc2pc", rel, precookParamHash(sample()), {}).has_value());
+    }
+    SUBCASE("an entry whose rawSize disagrees with its zstd frame is a miss, not an allocation of the claimed size") {
+        writeBytes("p.mc2pc", packBytes({{realKey, blob, 0, 0, 0, (1ull << 30)}}));
+        CHECK_FALSE(precookRead("p.mc2pc", rel, precookParamHash(sample()), {}).has_value());
     }
     SUBCASE("missing pack is a miss") {
         CHECK_FALSE(precookRead("nope.mc2pc", "data/x.tgl", 1, {}).has_value());

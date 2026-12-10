@@ -316,13 +316,18 @@ drop_lock() {   # give the GPU back the moment the launch ends; the next launch 
 gl_lease_free() { [ -f scripts/smoke_lib/host_lease.py ] || return 0; python3 scripts/smoke_lib/host_lease.py free >/dev/null 2>&1; rc=$?; [ $rc -ne 1 ]; }   # only exit 1 (every slot held) is busy: unreadable lease state counts as free, never wedge a row on a broken check
 gl_lease_gate() {   # HOST LEASE BEFORE GPU: the harness inside a game launch queues on the per-GPU host lease; waiting there holds the GPU for nothing (a gpu: row sat 750 s, then hit GPU_HOLD_CAP). Here the GPU is released while the lease is busy, then re-queued.
   local t0=$SECONDS lim=${MC2_BOX_LEASE_PRE_S:-1200} dropped="" rc
-  while ! gl_lease_free; do
-    if [ -n "$GOT" ]; then drop_lock; dropped=1; echo "[box_run] HOST_LEASE_FIRST: host lease busy, GPU released while waiting"; fi
-    [ $((SECONDS - t0)) -ge "$lim" ] && { echo "[box_run] HOST_LEASE_WAIT: lease still busy after ${lim}s; launching anyway (the harness queues on it)"; break; }
-    sleep $((3 + RANDOM % 4))
+  while :; do
+    while ! gl_lease_free; do
+      if [ -n "$GOT" ]; then drop_lock; dropped=1; echo "[box_run] HOST_LEASE_FIRST: host lease busy, GPU released while waiting"; fi
+      [ $((SECONDS - t0)) -ge "$lim" ] && break
+      sleep $((3 + RANDOM % 4))
+    done
+    [ -n "$dropped" ] && echo "[box_run] host lease free after $((SECONDS - t0))s: re-queueing for a GPU"
+    [ -z "$GOT" ] && { take_lock; GL_RETAKEN=1; }   # take_lock blocks on the GPU queue: the lease can turn busy while it waits
+    gl_lease_free && break
+    if [ $((SECONDS - t0)) -ge "$lim" ]; then echo "[box_run] HOST_LEASE_WAIT: lease still busy after ${lim}s; launching anyway (the harness queues on it)"; break; fi
+    drop_lock; dropped=1; echo "[box_run] HOST_LEASE_FIRST: host lease went busy while queueing for the GPU, GPU released"
   done
-  [ -n "$dropped" ] && echo "[box_run] host lease free after $((SECONDS - t0))s: re-queueing for a GPU"
-  [ -z "$GOT" ] && { take_lock; GL_RETAKEN=1; }
   return 0
 }
 gl_run() {   # gl_run <command...>: ONE game launch. Holds the lock for this command only (takes it if the caller has not), kills the game at the hold cap
@@ -972,7 +977,6 @@ def run(cmd, *, long_lived=False, **kw):
         cmd = [cmd[0], "-o", f"ControlPath={socket}", "-o", "ControlMaster=auto",
                "-o", "ControlPersist=120s", *cmd[1:]]
     global SSH_CALLS
-    SSH_CALLS += 1
     check = kw.pop("check", False)
     capture_error = kw.get("capture_output") or kw.get("stderr") == subprocess.PIPE
     if not kw.get("capture_output"):
@@ -984,6 +988,7 @@ def run(cmd, *, long_lived=False, **kw):
         with pool as tokens:
             if not long_lived and not tokens:
                 raise TimeoutError(f"SSH token pool {SSH_POOL} exhausted after 120 seconds")
+            SSH_CALLS += 1   # each attempt is a real ssh handshake, so a retry counts
             result = subprocess.run(cmd, **console_child.child_kwargs(redirected=True, **kw))
         stderr = result.stderr
         message = stderr.decode(errors="replace") if isinstance(stderr, bytes) else (stderr or "")
@@ -1039,7 +1044,7 @@ def probe_once():
             m = re.fullmatch(r"@@T (\S+) (\S+)", ln.strip())
             if m:
                 try:
-                    cmd_s = float(m.group(2)) - float(m.group(1))
+                    cmd_s = min(max(float(m.group(2)) - float(m.group(1)), 0.0), wall)   # a remote clock step must not give a negative or longer-than-wall command time
                 except ValueError:
                     pass
                 refs = [x.strip() for x in lines[i + 1:] if re.fullmatch(r"[0-9a-f]{40}", x.strip())]
@@ -1055,6 +1060,7 @@ def probe():
     # The box's load average (17-55 from lane builds) and the proxy's ~40 s connection setup can push one SSH handshake past a short timeout; a single miss used to send the
     # rows to the PC, which is at its cap. Try PROBE_ATTEMPTS times with backoff and log every miss.
     rc = 1
+    MIRROR_REFS = None   # a listing from an earlier probe must not outlive a probe that returns none (box_has would trust a removed or rebuilt tip)
     for attempt in range(1, PROBE_ATTEMPTS + 1):
         try:
             rc, refs, wall, cmd_s = probe_once()
@@ -1495,7 +1501,7 @@ def bundle_exclusions(repo):
     back to a local base the box is known to have; with neither, refuse instead of sending full history."""
     for attempt in range(3):
         try:
-            have = list(MIRROR_REFS) if (attempt == 0 and MIRROR_REFS) else retry_ssh(
+            have = sorted(MIRROR_REFS) if (attempt == 0 and MIRROR_REFS) else retry_ssh(
                 [*SSH, f"git -C {MIRROR} for-each-ref --format='%(objectname)'"], capture_output=True, text=True).split()
         except OSError:
             break  # Transport retries exhausted. Try a known base below.

@@ -66,11 +66,11 @@ def reach_gain(feet, planted_frames, axis, hips, legs):
         for foot, hip, leg, frames in zip(feet, hips, legs, planted_frames):
             reach = REACH_FRACTION * leg
             for f in frames:
-                p = foot[f]
-                off = [p[i] - hip[i] for i in range(3)]
-                off[axis] *= gain
-                if sum(c * c for c in off) > reach * reach:
-                    return best
+                for p in (foot[f], foot[min(f + 1, len(foot) - 1)]):   # a planted frame is the segment f -> f+1: both ends are stance samples
+                    off = [p[i] - hip[i] for i in range(3)]
+                    off[axis] *= gain
+                    if sum(c * c for c in off) > reach * reach:
+                        return best
         best = gain
         gain += 0.05
     return best
@@ -107,7 +107,7 @@ def curve_for(asset, clip, hips, legs):
     mean = total / max(1, len(steps))
     hold = sum(1 for s in steps if s < 0.05 * mean) / max(1, len(steps))
     max_gain = reach_gain(feet, stance, axis, hips, legs) if hips else 1.0
-    return dur, total, total / dur, seam, hold, axis, max_gain
+    return dur, total, (total / dur if dur > 0 else 0.0), seam, hold, axis, max_gain   # a one-key clip has no duration
 
 
 def choose(gesture_clip, declared, speeds, holds=None):
@@ -170,19 +170,21 @@ def audit(glb, ini, hmap):
             c = cur.get(pick)
             t = tag + suffix
             row[t + "_clip"] = pick.replace("atlas_moveCore", "").replace("Fwd", "")
-            if not c or scale <= 0 or sim <= 0:
+            if not c:
                 for k in ("_T", "_stride_h", "_rate", "_cadence", "_seam", "_hold", "_gain", "_cadence_gain"):
                     row[t + k] = 0.0
                 continue
             dur, travel, _mean_speed, seam, hold, _axis, max_gain = c
+            row[t + "_T"], row[t + "_seam"], row[t + "_hold"] = dur, seam, hold   # clip-intrinsic: a mech with no .ini or scale still reports them
             cycle_wu = travel * scale
+            if scale <= 0 or sim <= 0 or dur <= 0 or cycle_wu <= 0:
+                for k in ("_stride_h", "_rate", "_cadence", "_gain", "_cadence_gain"):
+                    row[t + k] = 0.0
+                continue
             gain = strike(sim, cycle_wu, max_gain)
-            row[t + "_T"] = dur
             row[t + "_stride_h"] = cycle_wu / height_wu           # travel per authored cycle, in mech heights
             row[t + "_rate"] = sim / (travel / dur * scale)       # clip playback rate to hold the planted feet
             row[t + "_cadence"] = sim / cycle_wu                  # cycles per second, stride-locked
-            row[t + "_seam"] = seam
-            row[t + "_hold"] = hold
             row[t + "_gain"] = gain
             row[t + "_cadence_gain"] = sim / (cycle_wu * gain)    # cycles per second with the stride gain
     return row
@@ -192,6 +194,9 @@ def rank(rows, key="run_cadence", out=print):
     ok = [r for r in rows if "error" not in r]
     out("errors: %s" % [(r["mech"], r["error"]) for r in rows if "error" in r])
     out("missing walk/run/turn: %s" % [r["mech"] for r in ok if not (r["has_walk"] and r["has_run"] and r["has_turn"])])
+    incomplete = [r for r in ok if r["walk_cadence"] <= 0 or r["run_cadence"] <= 0]   # no scale/.ini/clip: zero-filled, would drag every median down
+    out("incomplete (excluded from the stats): %s" % [r["mech"] for r in incomplete])
+    ok = [r for r in ok if r not in incomplete]
     out("high seam (>1 frame step): %s" % [(r["mech"], round(max(r["walk_seam"], r["run_seam"]), 2)) for r in ok
                                           if max(r["walk_seam"], r["run_seam"]) > 1.0])
     out("hold (no-travel steps): %s" % [(r["mech"], round(max(r["walk_hold"], r["run_hold"]), 2)) for r in ok

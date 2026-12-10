@@ -428,6 +428,7 @@ TEST_CASE("gosFX draw clones travel with the frozen frame and resolve only insid
     stagingEffectClones().clear();
     stagingEffectClones().emplace(live, std::shared_ptr<gosFX::Effect>(clone, [](gosFX::Effect*) {}));
     auto frame = freezeDrawFrame(301);
+    REQUIRE(frame != nullptr);
     CHECK(stagingEffectClones().empty());   // the freeze moved the clones out of staging: the next extract starts empty
     CHECK(gosFX::Effect::s_drawCloneLookup(live) == nullptr);   // outside a draw scope the draw has no clone and falls back to the live effect
     {
@@ -436,7 +437,9 @@ TEST_CASE("gosFX draw clones travel with the frozen frame and resolve only insid
         CHECK(gosFX::Effect::s_drawCloneLookup(clone) == nullptr);   // a clone is never looked up again (it is drawn directly)
         stagingEffectClones().emplace(clone, std::shared_ptr<gosFX::Effect>(live, [](gosFX::Effect*) {}));   // the next extract does not disturb this frame
         CHECK(gosFX::Effect::s_drawCloneLookup(live) == clone);
+        CHECK(gosFX::Effect::s_drawCloneLookup(clone) == nullptr);   // the staged entry keyed by `clone` is invisible to the draw: it reads only the frozen frame
     }
+    CHECK(gosFX::Effect::s_drawCloneLookup(live) == nullptr);   // the scope popped the frame: no lookup stays bound to it while it is still alive
     stagingEffectClones().clear();
     frame.reset();
 }
