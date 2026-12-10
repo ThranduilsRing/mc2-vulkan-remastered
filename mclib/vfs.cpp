@@ -93,8 +93,8 @@ int logFileResolve = 0;
 // ("[file-resolve] opens=N misses=M"). Unconditional integer bumps (no
 // output unless the gate is on); opens = successful File::open resolutions,
 // misses = full-ladder misses from File::open AND fileExists probes.
-unsigned long g_resolveOpens = 0;
-unsigned long g_resolveMisses = 0;
+std::atomic<unsigned long> g_resolveOpens = 0;
+std::atomic<unsigned long> g_resolveMisses = 0;
 
 // Level-2 JSONL trace state (all guarded by logFileResolve >= 2).
 static FILE* g_traceFile = nullptr;
@@ -989,7 +989,7 @@ static void BuildModLayers(ModLayerState& state, mc2::czstring modsRoot) {
             s_summaryRegistered = true;
             atexit([]() {
                 mc2::fmt::print_out("[file-resolve] opens={:d} misses={:d}\n",
-                       mc2::fmt::as_ulong(g_resolveOpens), mc2::fmt::as_ulong(g_resolveMisses));
+                       mc2::fmt::as_ulong(g_resolveOpens.load(std::memory_order_relaxed)), mc2::fmt::as_ulong(g_resolveMisses.load(std::memory_order_relaxed)));
                 fflush(stdout);
             });
         }
