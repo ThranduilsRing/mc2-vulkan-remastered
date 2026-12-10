@@ -156,27 +156,32 @@ void Mission::updateMissionTest(bool report) {
             const float at = colon == std::string::npos ? 0.0f : static_cast<float>(std::atof(rest.c_str() + colon + 1));
             // Every mover is listed once, the first time it exists (a scripted unit may only appear mid-mission).
             // A mover that leaves the list (the game's own despawn, or this hook) is logged with its last position.
+            const bool log = mc2_diag::tagRequested("MISSION_REMOVE");
             struct Seen { std::string name; float x, y; bool present; };
             static std::map<long, Seen> listed;
             for (auto& [wid, seen] : listed) seen.present = false;
-            for (long i = 0; i < ObjectManager->getNumMovers(); ++i)
+            for (long i = 0; log && i < ObjectManager->getNumMovers(); ++i)
                 if (auto* m = ObjectManager->getMover(i); m && m->getExists()) {
                     const long wid = static_cast<long>(m->getWatchID());
-                    auto [it, fresh] = listed.try_emplace(wid, Seen{m->getName() ? m->getName() : "", 0, 0, true});
-                    it->second.x = m->getPosition().x; it->second.y = m->getPosition().y; it->second.present = true;
+                    const bool fresh = !listed.contains(wid);
+                    Seen& seen = listed[wid];
+                    if (fresh) seen.name = m->getName() ? m->getName() : "";
+                    seen.x = m->getPosition().x; seen.y = m->getPosition().y; seen.present = true;
                     if (fresh)
-                        mc2::fmt::print_err("[MISSION_REMOVE v1] mover t={:.2f} wid={} name={} pos={:.0f},{:.0f} movie={}\n", scenarioTime, wid, mc2::fmt::safe(m->getName()), it->second.x, it->second.y, eye && eye->inMovieMode ? 1 : 0);
+                        mc2::fmt::print_err("[MISSION_REMOVE v1] mover t={:.2f} wid={} name={} pos={:.0f},{:.0f} movie={}\n", scenarioTime, wid, mc2::fmt::safe(m->getName()), seen.x, seen.y, eye && eye->inMovieMode ? 1 : 0);
                 }
-            for (auto it = listed.begin(); it != listed.end();) {
-                if (it->second.present) { ++it; continue; }
-                mc2::fmt::print_err("[MISSION_REMOVE v1] gone t={:.2f} wid={} name={} last={:.0f},{:.0f}\n", scenarioTime, it->first, it->second.name.c_str(), it->second.x, it->second.y);
-                it = listed.erase(it);
-            }
+            std::erase_if(listed, [&](const auto& entry) {
+                const auto& [wid, seen] = entry;
+                if (seen.present) return false;
+                mc2::fmt::print_err("[MISSION_REMOVE v1] gone t={:.2f} wid={} name={} last={:.0f},{:.0f}\n", scenarioTime, wid, seen.name.c_str(), seen.x, seen.y);
+                return true;
+            });
             if (!removed && scenarioTime >= at) {
                 for (long i = 0; i < ObjectManager->getNumMovers(); ++i) {
                     auto* m = ObjectManager->getMover(i);
                     if (m && m->getExists() && (std::to_string(m->getWatchID()) == want || std::string_view(m->getName() ? m->getName() : "").find(want) != std::string_view::npos)) {
-                        mc2::fmt::print_err("[MISSION_REMOVE v1] t={:.2f} wid={} name={} pos={:.0f},{:.0f}\n", scenarioTime, static_cast<long>(m->getWatchID()), mc2::fmt::safe(m->getName()), m->getPosition().x, m->getPosition().y);
+                        if (log)
+                            mc2::fmt::print_err("[MISSION_REMOVE v1] t={:.2f} wid={} name={} pos={:.0f},{:.0f}\n", scenarioTime, static_cast<long>(m->getWatchID()), mc2::fmt::safe(m->getName()), m->getPosition().x, m->getPosition().y);
                         mission->removeMover(m);
                         removed = true;
                         break;
