@@ -18,9 +18,10 @@ using EntryPtr = std::unique_ptr<Entry, EntryDeleter>;
 // Resolves a live shader module to {content hash, SPIR-V words}; false when the module is not registered with the infra layer.
 using ShaderFn = std::function<bool(VkShaderModule, uint64_t& hash, const uint32_t*& code, size_t& words)>;
 
-// Wraps vkCreate/DestroyDescriptorSetLayout and vkCreate/DestroyPipelineLayout so layouts can be described by content. Call once after volkLoadDevice.
+// Wraps vkCreate/DestroyDescriptorSetLayout, vkCreate/DestroyPipelineLayout and vkCreate/DestroyRenderPass so layouts and legacy render passes can be described by content
+// (a worker replays a render-pass pipeline against an equivalent pass: pipelines are compatible by structure). Call once after volkLoadDevice, before any of them is created.
 void installHooks();
-// Describe a pipeline about to be created. Null when it cannot be replayed (render pass, unknown pNext, immutable samplers, unregistered module).
+// Describe a pipeline about to be created. Null when it cannot be replayed (a render pass the hooks did not see, unknown pNext, immutable samplers, unregistered module).
 EntryPtr captureGraphics(const VkGraphicsPipelineCreateInfo& info, const ShaderFn& shaders);
 EntryPtr captureCompute(const VkComputePipelineCreateInfo& info, const ShaderFn& shaders);
 uint64_t keyOf(const Entry&);
