@@ -120,7 +120,7 @@ struct RenderView {
 using EffectId = uint32_t;                        // 0 = none, else RenderList::effects[id - 1]
 inline constexpr uint32_t EffectLive0 = 1u << 16; // bit 16+i: effects[i] was executed at extract
 struct FxPacket {
-    enum class Kind : uint8_t { Bolt, Carnage };
+    enum class Kind : uint8_t { Bolt, Carnage, MechSmoke };
     BoltDraw bolt;             // Bolt: copied beam/laser geometry and resource handles
     glm::vec3 position{0.0f};  // sim position
     glm::vec3 aux[3]{};        // Bolt: laser tip, resolved hit point, raw target point

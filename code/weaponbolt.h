@@ -316,6 +316,12 @@ class WeaponBolt : public GameObject
 		// Extract (main, sim quiescent) appends a self-contained FxPacket; drawPacket reads only the packet.
 		void extractFxPacket (mc2::render_view::RenderList& list);
 		static void drawPacket (const mc2::render_view::FxPacket& view, const mc2::render_view::RenderList& list);
+		static void buildBeamVertices(glm::vec3* edge, glm::vec3* side, const glm::vec3& start,
+			const glm::vec3& end, const glm::vec3& direction, float width);
+		static void buildProjectileVertices(glm::vec3* edge, const glm::vec3& head,
+			const glm::vec3& direction, float width, float bulgeLength, float length);
+		static glm::vec3 beamWiggleOffset(float width);
+		static glm::vec3 flightStep(glm::vec3 velocity, float distance, float dt, bool arcing, bool firstFrame);
 		
 		virtual void init (bool create, ObjectTypePtr _type);
 		

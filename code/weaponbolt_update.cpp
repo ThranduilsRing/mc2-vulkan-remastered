@@ -486,23 +486,7 @@ long WeaponBolt::update (void)
 	// Otherwise, weapon moves one time of flight distant
 	if (!hitTarget)
 	{
-		float tmpZ = laserVelocity.z;
-		if (isArcing)
-		{
-			laserVelocity.z = 0.0f;
-			tmpZ *= frameLength;
-		}
-		
-		if (glm::length(laserVelocity) != 0.0)
-			laserVelocity = glm::normalize(laserVelocity);
-	
-		if (moveThisFrame)
-		{
-			laserVelocity *= velMag;
-			if (isArcing)
-				laserVelocity.z = tmpZ;
-		}
-		
+		laserVelocity = flightStep(laserVelocity, velMag, frameLength, isArcing, !moveThisFrame);
 		laserPosition += laserVelocity;
 	
 		laserDirection = -laserVelocity;
@@ -514,6 +498,54 @@ long WeaponBolt::update (void)
 	// Gameplay retirement never reads particle completion or visibility.
 	return !(hitTarget && retireDeadline.armed &&
 	         mission->getCombatClock().ticks >= retireDeadline.tick);
+}
+
+glm::vec3 WeaponBolt::flightStep(glm::vec3 velocity, float distance, float dt, bool arcing, bool firstFrame)
+{
+	float height = 0.0f;
+	if (arcing) {
+		height = velocity.z * dt;
+		velocity.z = 0.0f;
+	}
+	if (glm::length(velocity) != 0.0f)
+		velocity = glm::normalize(velocity);
+	if (!firstFrame) {
+		velocity *= distance;
+		if (arcing) velocity.z = height;
+	}
+	return velocity;
+}
+
+glm::vec3 WeaponBolt::beamWiggleOffset(float width)
+{
+	return {mc2_appearance_rng::randomNumber(width * 2) - width,
+		mc2_appearance_rng::randomNumber(width * 2) - width,
+		mc2_appearance_rng::randomNumber(width * 2) - width};
+}
+
+void WeaponBolt::buildBeamVertices(glm::vec3* edge, glm::vec3* side, const glm::vec3& start,
+	const glm::vec3& end, const glm::vec3& direction, float width)
+{
+	for (int i = 0; i < 4; i += 2) {
+		edge[i] = edge[i + 1] = side[i] = side[i + 1] = i == 0 ? start : end;
+		edge[i].x -= direction.y * width;
+		edge[i].y += direction.x * width;
+		edge[i + 1].x += direction.y * width;
+		edge[i + 1].y -= direction.x * width;
+		side[i].z += width;
+		side[i + 1].z -= width;
+	}
+}
+
+void WeaponBolt::buildProjectileVertices(glm::vec3* edge, const glm::vec3& head,
+	const glm::vec3& direction, float width, float bulgeLength, float length)
+{
+	edge[0] = edge[1] = edge[3] = head + direction * bulgeLength;
+	edge[1].x += direction.y * width;
+	edge[1].y -= direction.x * width;
+	edge[0].x -= direction.y * width;
+	edge[0].y += direction.x * width;
+	edge[2] = head + direction * length;
 }
 
 void WeaponBolt::updatePresentation()
@@ -657,20 +689,9 @@ void WeaponBolt::updatePresentation()
 		// LaserPosition is front of projectile, laserVertices[0] is top vertex of bulge.
 		// LaserVertices[1] is bottom vertex of bulge, laservertices[2] is back of projectile,
 		// and laservertices[3] is the middle of the bulge.	
-		glm::vec3 lDir(laserDirection);
-		lDir *= (static_cast<WeaponBoltTypePtr>(getObjectType()))->bulgeLength;
-		laserVertices[0] = visualPosition + lDir;
-		laserVertices[1] = laserVertices[0];
-		laserVertices[3] = laserVertices[0];
-		
-		laserVertices[1].x += laserDirection.y * (static_cast<WeaponBoltTypePtr>(getObjectType()))->bulgeWidth;
-		laserVertices[1].y -= laserDirection.x * (static_cast<WeaponBoltTypePtr>(getObjectType()))->bulgeWidth;
-		
-		laserVertices[0].x -= laserDirection.y * (static_cast<WeaponBoltTypePtr>(getObjectType()))->bulgeWidth;
-		laserVertices[0].y += laserDirection.x * (static_cast<WeaponBoltTypePtr>(getObjectType()))->bulgeWidth;
-	
-		laserDirection *= (static_cast<WeaponBoltTypePtr>(getObjectType()))->projLength;
-		laserVertices[2] = visualPosition + laserDirection;
+		const auto* type = static_cast<WeaponBoltTypePtr>(getObjectType());
+		buildProjectileVertices(laserVertices, visualPosition, laserDirection, type->bulgeWidth,
+			type->bulgeLength, type->projLength);
 	
 		if (allowLight && (static_cast<WeaponBoltTypePtr>(getObjectType()))->lightSource && !pointLight && (lightId != -1))
 		{
@@ -687,20 +708,6 @@ void WeaponBolt::updatePresentation()
 	}
 	else if (!hitTarget && (static_cast<WeaponBoltTypePtr>(getObjectType()))->isBeam)
 	{
-		laserVertices[0] = position;
-		laserVertices[1] = position;
-		laserSide[0] = position;
-		laserSide[1] = position;
-		
-		laserVertices[0].x -= laserDirection.y * (static_cast<WeaponBoltTypePtr>(getObjectType()))->bulgeWidth;
-		laserVertices[0].y += laserDirection.x * (static_cast<WeaponBoltTypePtr>(getObjectType()))->bulgeWidth;
- 		
-		laserVertices[1].x += laserDirection.y * (static_cast<WeaponBoltTypePtr>(getObjectType()))->bulgeWidth;
-		laserVertices[1].y -= laserDirection.x * (static_cast<WeaponBoltTypePtr>(getObjectType()))->bulgeWidth;
-
-		laserSide[0].z += (static_cast<WeaponBoltTypePtr>(getObjectType()))->bulgeWidth;
-		laserSide[1].z -= (static_cast<WeaponBoltTypePtr>(getObjectType()))->bulgeWidth;
-
    		hsPos = *targetPosition;
    		if (target)
 		{
@@ -718,26 +725,10 @@ void WeaponBolt::updatePresentation()
 		}
 
 		float beamWiggle = (static_cast<WeaponBoltTypePtr>(getObjectType()))->beamWiggle;
-		glm::vec3 offset(beamWiggle,beamWiggle,beamWiggle);
-		offset.x = mc2_appearance_rng::randomNumber(offset.x * 2) - offset.x;
-		offset.y = mc2_appearance_rng::randomNumber(offset.y * 2) - offset.y;
-		offset.z = mc2_appearance_rng::randomNumber(offset.z * 2) - offset.z;
-		hsPos += offset;
+		hsPos += beamWiggleOffset(beamWiggle);
 
-		laserVertices[2] = hsPos;
-		laserVertices[3] = hsPos;
-		
-		laserSide[2] = hsPos;
-		laserSide[3] = hsPos;
-		
-		laserVertices[2].x -= laserDirection.y * (static_cast<WeaponBoltTypePtr>(getObjectType()))->bulgeWidth;
-		laserVertices[2].y += laserDirection.x * (static_cast<WeaponBoltTypePtr>(getObjectType()))->bulgeWidth;
- 		
-		laserVertices[3].x += laserDirection.y * (static_cast<WeaponBoltTypePtr>(getObjectType()))->bulgeWidth;
-		laserVertices[3].y -= laserDirection.x * (static_cast<WeaponBoltTypePtr>(getObjectType()))->bulgeWidth;
-		
-		laserSide[2].z += (static_cast<WeaponBoltTypePtr>(getObjectType()))->bulgeWidth;
-		laserSide[3].z -= (static_cast<WeaponBoltTypePtr>(getObjectType()))->bulgeWidth;
+		buildBeamVertices(laserVertices, laserSide, position, hsPos, laserDirection,
+			(static_cast<WeaponBoltTypePtr>(getObjectType()))->bulgeWidth);
  	}
 
 	if (pointLight)
