@@ -22,5 +22,11 @@ void main()
     vec4 b = sampleLut(froxelOffset + min(slice + 1, froxelSlices - 1) * plane, froxelSize, TexCoord);
     vec4 air = mix(a, b, fract(z));
     // atmo.fade: 1 by day, 0 at night. The aerial term has no skylight, so it must leave the dusk to the legacy haze.
-    color = vec4(air.rgb * atmo.fade, (1.0 - air.a) * atmo.fade);
+    // Owner 12-10 "much too blue": Rayleigh in-scatter alone is B/R ~2-3 over water and distant ground (sea B/R 1.0 -> 1.6, far land 1.3 -> 2.0).
+    // Keep its brightness, but take 75% of its hue from the mission's authored ambient so the haze matches the scene's own sky.
+    const vec3 lumaW = vec3(0.299, 0.587, 0.114);
+    float hazeLuma = dot(air.rgb, lumaW);
+    vec3 ambTint = atmo.ambient.rgb / max(dot(atmo.ambient.rgb, lumaW), 1e-4);
+    vec3 haze = mix(air.rgb, hazeLuma * ambTint, 0.75);
+    color = vec4(haze * atmo.fade, (1.0 - air.a) * atmo.fade);
 }
