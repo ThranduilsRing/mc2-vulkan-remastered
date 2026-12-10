@@ -8,6 +8,7 @@
 #include <atomic>
 #include <chrono>
 #include "../GameAdapters/SkyRenderAdapter.h"
+#include "../GameAdapters/SkyWeatherModule.h"
 // Mission: the second half of the Mission::init load sequence -- warriors and brains, movers and parts,
 // terrain objects, commanders, the HUD and the geometry finalize. The first half and the orchestrator are in mission_init.cpp.
 #include "mission_internal.h"
@@ -1074,7 +1075,7 @@ void Mission::initFinalizeGeometry() {
 			std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - vegetationStart).count());
     // Camera activation selects this same source later. Select it before the
     // load barrier so sky/water upload the mission HDRI rather than the boot sky.
-    GameAdapters::Sky::setSkyNumber(static_cast<int>(theSkyNumber));
+    GameAdapters::SkyWeather::missionLoaded(static_cast<int>(theSkyNumber));
     // The load barrier bakes the static shadows (F1); they key on the terrain sun, which the first frame's camera sets. Set the same one now.
     // Bake reference = the state at load (Camera::bakeReferenceLighting): the forest bake and the shadow bake read the load-time sun.
     { const glm::vec3 sun = eye->sunDirection(); gos_SetTerrainLightDir(sun.x, sun.y, sun.z);

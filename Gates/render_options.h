@@ -104,6 +104,8 @@ struct RenderOptions {
     bool groundAo = true;
     // Scattered ground pebbles (small stones on open ground; the grass look is untouched). A player setting; ships ON.
     bool groundPebbles = true;
+    // Sky + weather engine module (GameAdapters/SkyWeatherModule.h): the visible sky, cloud shadows and precipitation. Off = black sky, no cloud shadow, no rain drawn. Ships ON.
+    bool skyWeather = true;
     // Advanced texture filtering, per texture class: anisotropy level 0 trilinear, 1..4 = 2x/4x/8x/16x (clamped to the device). Ships at 16x.
     int texAnisoTerrain = 4;
     int texAnisoProps = 4;
@@ -198,6 +200,7 @@ inline constexpr Option kOptions[] = {
     detail::boolOpt ("PilotHealthBar",                &RenderOptions::pilotHealthBar),
     detail::boolOpt ("GroundAo",                      &RenderOptions::groundAo),
     detail::boolOpt ("GroundPebbles",                 &RenderOptions::groundPebbles),
+    detail::boolOpt ("SkyWeather",                    &RenderOptions::skyWeather),
     detail::longOpt ("UiScale",                       &RenderOptions::uiScale, 0, 3),
     detail::longOpt ("CursorSize",                    &RenderOptions::cursorSize, 0, 3),
     detail::longOpt ("TexAnisoTerrain",               &RenderOptions::texAnisoTerrain, 0, 4),
