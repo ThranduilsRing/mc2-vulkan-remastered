@@ -1,68 +1,110 @@
 #pragma once
 #include "career_state.h"
 #include <format>
+#include <string>
 
 namespace mc2::career {
-// Versioned optional block alongside LogisticsData's existing roster/save path.
-// Read transactionally: malformed/future career data must not reset a company.
-template<class File> bool archive(File& file, State& state, bool reading) {
-    State value = state;
-    if (reading && file.seekBlock("Career") != 0) { state = {}; return true; }
-    if (!reading && file.writeBlock("Career") != 12) return false;
-    auto number = [&](std::string_view key, long& n) {
-        if (reading) return file.readIdLong(key, n) == 0;
+// The optional [Career] block that rides at the end of a logistics save. Policy:
+//  * An inactive career writes NOTHING, so a save without a career is byte-identical to one from a build without this block.
+//  * Every invariant (valid(State)) is checked before the first byte is written: a bad state never leaves a partial block.
+//  * A block that cannot be read (bad, unknown version, truncated) never fails the load: the campaign loads, the career is inactive,
+//    and the block's raw text is kept and written back verbatim by the next save, so a newer or damaged career is not destroyed.
+enum class Read { absent, ok, bad };
+enum class Save { nothing, wrote, kept_raw, invalid, io_error };
+inline constexpr long archiveVersion = 1;
+inline constexpr std::size_t maxRawBytes = 1 << 20;   // a kept unreadable block larger than this is dropped (and logged by the caller)
+
+template<class File> bool write(File& file, const State& state) {
+    if (!valid(state)) return false;
+    auto number = [&](std::string_view key, long n) {
         return file.writeIdLong(key, n) == static_cast<long>(std::format("l {} = {}\r\n", key, n).size());
     };
+    auto text = [&](std::string_view key, std::string_view s) {
+        return file.writeIdString(std::string(key).c_str(), std::string(s).c_str()) == static_cast<long>(std::format("st {} = \"{}\"\r\n", key, s).size());
+    };
+    if (file.writeBlock("Career") != 12) return false;
+    bool ok = number("Version", archiveVersion) && number("Phase", static_cast<long>(state.phase)) && text("Company", state.company) &&
+        text("Location", state.location) && number("Funds", state.funds) && number("Reputation", state.reputation) &&
+        number("Day", state.day) && number("Seed", state.seed) && number("NextId", state.nextId) &&
+        number("HasContract", state.contract ? 1 : 0) && number("Won", state.result.won ? 1 : 0) && number("Fees", state.result.fees);
+    if (ok && state.contract) {
+        const auto& c = *state.contract;
+        ok = number("ContractId", c.id) && number("Days", c.days) && number("Payout", c.source.payout) &&
+            number("Approved", c.source.approved ? 1 : 0) && text("Mod", c.source.mod) && text("Mission", c.source.mission) &&
+            text("Fingerprint", c.source.fingerprint) && text("Employer", c.source.employer) && text("Objective", c.source.objective);
+    }
+    ok = ok && number("PilotCount", std::ssize(state.pilots)) && number("MechCount", std::ssize(state.mechs));
+    for (long i = 0; ok && i < std::ssize(state.pilots); ++i)
+        ok = text(std::format("Pilot{}", i), state.pilots[i].id) && number(std::format("PilotReady{}", i), state.pilots[i].readyDay);
+    for (long i = 0; ok && i < std::ssize(state.mechs); ++i)
+        ok = text(std::format("Mech{}", i), state.mechs[i].id) && text(std::format("MechPilot{}", i), state.mechs[i].pilot) &&
+            number(std::format("MechReady{}", i), state.mechs[i].readyDay);
+    return ok;
+}
+
+// Parses into a copy and replaces `state` only on Read::ok; a bad block leaves `state` untouched.
+template<class File> Read read(File& file, State& state) {
+    if (file.seekBlock("Career") != 0) return Read::absent;
+    State v;
+    auto number = [&](std::string_view key, long& n) { return file.readIdLong(key, n) == 0; };
     auto text = [&](std::string_view key, std::string& s) {
-        if (!reading) return s.size() < 512 && s.find_first_of("\"\r\n") == std::string::npos &&
-            file.writeIdString(key.data(), s.c_str()) == static_cast<long>(std::format("st {} = \"{}\"\r\n", key, s).size());
-        char buffer[512]{};
+        char buffer[maxText]{};
         if (file.readIdString(key, buffer, sizeof(buffer)) != 0) return false;
         s = buffer; return true;
     };
-    long version = 1, phase = static_cast<long>(value.phase);
-    long hasContract = value.contract ? 1 : 0, won = value.result.won ? 1 : 0;
-    if (!number("Version", version) || version != 1 || !number("Phase", phase) ||
-        phase < 0 || phase > 5 || !text("Company", value.company) || !text("Location", value.location) ||
-        !number("Funds", value.funds) || !number("Reputation", value.reputation) ||
-        !number("Day", value.day) || !number("Seed", value.seed) || !number("NextId", value.nextId) ||
-        !number("HasContract", hasContract) || hasContract < 0 || hasContract > 1 ||
-        !number("Won", won) || won < 0 || won > 1 || !number("Fees", value.result.fees)) return false;
-    value.phase = static_cast<Phase>(phase); value.result.won = won != 0;
-    if (reading) value.contract = hasContract ? std::optional<Contract>(Contract{}) : std::nullopt;
+    long version = 0, phase = 0, hasContract = 0, won = 0, pilotCount = 0, mechCount = 0;
+    if (!number("Version", version) || version != archiveVersion || !number("Phase", phase) || phase < 0 || phase > 5 ||
+        !text("Company", v.company) || !text("Location", v.location) || !number("Funds", v.funds) ||
+        !number("Reputation", v.reputation) || !number("Day", v.day) || !number("Seed", v.seed) || !number("NextId", v.nextId) ||
+        !number("HasContract", hasContract) || hasContract < 0 || hasContract > 1 || !number("Won", won) || won < 0 || won > 1 ||
+        !number("Fees", v.result.fees)) return Read::bad;
+    v.phase = static_cast<Phase>(phase); v.result.won = won != 0;
     if (hasContract) {
-        auto& c = *value.contract;
-        long approved = c.source.approved ? 1 : 0;
-        if (!number("ContractId", c.id) || !number("Days", c.days) ||
-            !number("Payout", c.source.payout) || !number("Approved", approved) || approved < 0 || approved > 1 ||
-            !text("Mod", c.source.mod) || !text("Mission", c.source.mission) ||
-            !text("Fingerprint", c.source.fingerprint) || !text("Employer", c.source.employer) ||
-            !text("Objective", c.source.objective) || c.id < 1 || c.id != value.nextId - 1 ||
-            c.days < 1 || c.days > 365 || c.source.payout < 0 || c.source.payout > 100000000 ||
-            c.source.mission.empty() || c.source.fingerprint.empty()) return false;
+        Contract c; long approved = 0;
+        if (!number("ContractId", c.id) || !number("Days", c.days) || !number("Payout", c.source.payout) ||
+            !number("Approved", approved) || approved < 0 || approved > 1 || !text("Mod", c.source.mod) ||
+            !text("Mission", c.source.mission) || !text("Fingerprint", c.source.fingerprint) ||
+            !text("Employer", c.source.employer) || !text("Objective", c.source.objective)) return Read::bad;
         c.source.approved = approved != 0;
+        v.contract = std::move(c);
     }
-    long pilotCount = static_cast<long>(value.pilots.size()), mechCount = static_cast<long>(value.mechs.size());
     if (!number("PilotCount", pilotCount) || !number("MechCount", mechCount) ||
-        pilotCount < 0 || pilotCount > 256 || mechCount < 0 || mechCount > 256) return false;
-    if (reading) { value.pilots.resize(pilotCount); value.mechs.resize(mechCount); }
-    for (long i = 0; i < pilotCount; ++i) {
-        auto& p = value.pilots[i];
-        if (!text(std::format("Pilot{}", i).c_str(), p.id) || p.id.empty() ||
-            !number(std::format("PilotReady{}", i).c_str(), p.readyDay) || p.readyDay < 0) return false;
+        pilotCount < 0 || pilotCount > maxRoster || mechCount < 0 || mechCount > maxRoster) return Read::bad;
+    v.pilots.resize(pilotCount); v.mechs.resize(mechCount);
+    for (long i = 0; i < pilotCount; ++i)
+        if (!text(std::format("Pilot{}", i), v.pilots[i].id) || !number(std::format("PilotReady{}", i), v.pilots[i].readyDay)) return Read::bad;
+    for (long i = 0; i < mechCount; ++i)
+        if (!text(std::format("Mech{}", i), v.mechs[i].id) || !text(std::format("MechPilot{}", i), v.mechs[i].pilot) ||
+            !number(std::format("MechReady{}", i), v.mechs[i].readyDay)) return Read::bad;
+    if (!valid(v)) return Read::bad;
+    state = std::move(v);
+    return Read::ok;
+}
+
+// The body of the [Career] block as it sits in the file (header line excluded), for write-back when it cannot be read.
+template<class File> std::string captureRaw(File& file) {
+    if (file.seekBlock("Career") != 0) return {};
+    const unsigned long start = file.getLogicalPosition(), end = file.getLength();
+    if (end <= start || end - start > maxRawBytes * 2) return {};
+    std::string body(end - start, '\0');
+    if (file.read(start, reinterpret_cast<unsigned char*>(body.data()), static_cast<long>(body.size())) != static_cast<long>(body.size())) return {};
+    for (std::size_t at = 0; at < body.size(); ) {                 // the block ends where the next block or the FITend terminator begins
+        if (body[at] == '[' || body.compare(at, 6, "FITend") == 0) { body.resize(at); break; }   // next block, or the file terminator close() appends
+        const auto eol = body.find('\n', at);
+        if (eol == std::string::npos) break;
+        at = eol + 1;
     }
-    for (long i = 0; i < mechCount; ++i) {
-        auto& m = value.mechs[i];
-        if (!text(std::format("Mech{}", i).c_str(), m.id) || m.id.empty() ||
-            !text(std::format("MechPilot{}", i).c_str(), m.pilot) ||
-            !number(std::format("MechReady{}", i).c_str(), m.readyDay) || m.readyDay < 0) return false;
+    return body.size() > maxRawBytes ? std::string{} : body;
+}
+
+// Called once at the end of LogisticsData::save. `raw` is the unreadable block kept by the last load (empty when none).
+template<class File> Save save(File& file, const State& state, std::string_view raw) {
+    if (state.active()) {
+        if (!valid(state)) return Save::invalid;
+        return write(file, state) ? Save::wrote : Save::io_error;
     }
-    if (value.day < 0 || value.day > 1000000 || value.nextId < 1 || value.nextId > 1000000 ||
-        value.funds < -1000000000 || value.funds > 1000000000 || value.result.fees < 0 || value.result.fees > 100000000 ||
-        value.reputation < -1000000 || value.reputation > 1000000 ||
-        (phase > 0 && value.company.empty()) || (phase >= 2) != (hasContract != 0) ||
-        std::none_of(sector.begin(), sector.end(), [&](auto s) { return value.location == s.id; })) return false;
-    if (reading) state = std::move(value);
-    return true;
+    if (raw.empty()) return Save::nothing;
+    if (file.writeBlock("Career") != 12) return Save::io_error;
+    return file.write(reinterpret_cast<unsigned char*>(const_cast<char*>(raw.data())), raw.size()) == static_cast<long>(raw.size()) ? Save::kept_raw : Save::io_error;
 }
 }

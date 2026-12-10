@@ -141,6 +141,8 @@ bool				LogisticsData::startNewCampaign( mc2::czstring fileName )
 #endif
 
 	resetCampaignRoster();
+	career = {};   // a new campaign is a new save: no company or kept career block carries over
+	careerRaw.clear();
 	resourcePoints = 0;
 
 	if ( !missionInfo->init( file ) )

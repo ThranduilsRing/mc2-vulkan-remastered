@@ -33,6 +33,7 @@ template<class P, class F> void forEachPreference(P& p, F&& f) {
     f("BitDepth", p.bitDepth, 'c');
     f("SaveTranscripts", p.saveTranscripts, 'b');
     f("Tutorials", p.tutorials, 'b');
+    f("CareerPreview", p.careerPreview, 'b');
     f("ScrollSpeedMult", p.scrollSpeedMult, 'f');
     f("ZoomSpeedMult", p.zoomSpeedMult, 'f');
     f("InsigniaFile", p.insigniaFile, 's');

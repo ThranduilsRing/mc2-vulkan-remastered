@@ -30,6 +30,7 @@ struct Preferences {
     char bitDepth = 32;
     bool saveTranscripts = false;
     bool tutorials = true;
+    bool careerPreview = false;   // shows the main-menu 'Career (Preview)' window; off until the owner decides (options.cfg CareerPreview)
     float scrollSpeedMult = 2.0f;
     float zoomSpeedMult = 2.0f;
     char insigniaFile[256]{};

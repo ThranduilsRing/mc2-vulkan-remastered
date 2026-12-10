@@ -3,8 +3,10 @@
 #include <array>
 #include <cstdint>
 #include <optional>
+#include <set>
 #include <span>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace mc2::career {
@@ -18,6 +20,23 @@ inline constexpr std::array<System, 4> sector{{
     {"quiet_anvil", "Quiet Anvil", "An independent foundry cooperative."},
     {"reedfall", "Reedfall", "Marsh farms and a weather station."}
 }};
+inline std::optional<System> findSector(std::string_view id) {
+    for (const auto& s : sector) if (id == s.id) return s;
+    return std::nullopt;
+}
+template<class Set, class Key> bool addUnique(Set& set, const Key& key) {   // true when the key was not there yet
+    if (set.contains(key)) return false;
+    set.insert(key);
+    return true;
+}
+// The save format's own limits (one place, used by the mutators and by validate()).
+inline constexpr std::size_t maxText = 512;      // a saved string is shorter than this
+inline constexpr long maxRoster = 256, maxDay = 1000000, maxId = 1000000, maxSeed = 2000000000;
+inline constexpr long maxMoney = 1000000000, maxFee = 100000000, maxDays = 365, maxReputation = 1000000;
+// A saved string must round-trip through the FIT string grammar: printable, no quote, no line break.
+inline bool textOk(std::string_view s) {
+    return s.size() < maxText && std::none_of(s.begin(), s.end(), [](unsigned char c) { return c < 0x20 || c == 0x7f || c == '"'; });
+}
 struct Pilot { std::string id; long readyDay = 0; };
 struct Mech { std::string id, pilot; long readyDay = 0; };
 struct MissionSource {
@@ -25,6 +44,9 @@ struct MissionSource {
     long payout = 0;
     bool approved = false;
 };
+inline bool sourceTextOk(const MissionSource& s) {
+    return textOk(s.mod) && textOk(s.mission) && textOk(s.fingerprint) && textOk(s.employer) && textOk(s.objective);
+}
 struct Contract { long id = 0; MissionSource source; long days = 1; };
 struct Result { bool won = false; long fees = 0; };
 struct State {
@@ -36,15 +58,20 @@ struct State {
     std::optional<Contract> contract;
     Result result;
 
+    bool active() const { return phase != Phase::inactive; }
+    // Starts a fresh company: nothing from an earlier state leaks into it.
     bool start(std::string name, long balance) {
-        if (phase != Phase::inactive || name.empty() || name.size() >= 512 || balance < 0 || balance > 1000000000) return false;
+        if (phase != Phase::inactive || name.empty() || !textOk(name) || balance < 0 || balance > maxMoney) return false;
+        *this = State{};
         company = std::move(name); funds = balance; phase = Phase::board;
         return true;
     }
+    // Only a qualified (approved, fingerprinted) mission can be frozen into a contract.
     bool accept(const Contract& offer) {
         if ((phase != Phase::board && phase != Phase::settled) || offer.id != nextId ||
-            nextId >= 1000000 || offer.source.mission.empty() || offer.source.fingerprint.empty() ||
-            offer.source.payout < 0 || offer.source.payout > 100000000 || offer.days < 1 || offer.days > 365)
+            nextId >= maxId || offer.source.mission.empty() || offer.source.fingerprint.empty() || !offer.source.approved ||
+            !sourceTextOk(offer.source) || offer.source.payout < 0 || offer.source.payout > maxFee ||
+            offer.days < 1 || offer.days > maxDays)
             return false;
         contract = offer; ++nextId; result = {}; phase = Phase::ready;
         return true;
@@ -59,19 +86,42 @@ struct State {
     }
     bool finish(long id, Result outcome) {
         if (phase != Phase::deployed || !contract || contract->id != id ||
-            outcome.fees < 0 || outcome.fees > 100000000) return false;
+            outcome.fees < 0 || outcome.fees > maxFee) return false;
         result = outcome; phase = Phase::debrief;
         return true;
     }
     bool settle(long id) {
         if (phase != Phase::debrief || !contract || contract->id != id) return false;
         const std::int64_t balance = std::int64_t(funds) + (result.won ? contract->source.payout : 0) - result.fees;
-        if (balance < -1000000000 || balance > 1000000000 || day > 1000000 - contract->days) return false;
+        const long rep = reputation + (result.won ? 1 : -1);
+        if (balance < -maxMoney || balance > maxMoney || day > maxDay - contract->days || rep < -maxReputation || rep > maxReputation) return false;
         funds = static_cast<long>(balance); day += contract->days;
-        reputation += result.won ? 1 : -1; phase = Phase::settled;
+        reputation = rep; phase = Phase::settled;
         return true;
     }
 };
+// Every invariant the save format relies on, checked on a plain value BEFORE a byte is written and again after a read.
+inline bool valid(const State& s) {
+    const long phase = static_cast<long>(s.phase);
+    if (phase < 0 || phase > 5 || !textOk(s.company) || (phase > 0 && s.company.empty()) || !findSector(s.location) ||
+        s.funds < -maxMoney || s.funds > maxMoney || s.reputation < -maxReputation || s.reputation > maxReputation ||
+        s.day < 0 || s.day > maxDay || s.seed < 0 || s.seed > maxSeed || s.nextId < 1 || s.nextId > maxId ||
+        s.result.fees < 0 || s.result.fees > maxFee || (phase >= 2) != s.contract.has_value()) return false;
+    if (s.contract) {
+        const auto& c = *s.contract;
+        if (c.id < 1 || c.id != s.nextId - 1 || c.days < 1 || c.days > maxDays || c.source.payout < 0 || c.source.payout > maxFee ||
+            c.source.mission.empty() || c.source.fingerprint.empty() || !sourceTextOk(c.source)) return false;
+    }
+    if (std::ssize(s.pilots) > maxRoster || std::ssize(s.mechs) > maxRoster) return false;
+    std::set<std::string_view> pilotIds, mechIds, assigned;
+    for (const auto& p : s.pilots)
+        if (p.id.empty() || !textOk(p.id) || p.readyDay < 0 || p.readyDay > maxDay || !addUnique(pilotIds, std::string_view(p.id))) return false;
+    for (const auto& m : s.mechs) {
+        if (m.id.empty() || !textOk(m.id) || !textOk(m.pilot) || m.readyDay < 0 || m.readyDay > maxDay || !addUnique(mechIds, std::string_view(m.id))) return false;
+        if (!m.pilot.empty() && (!pilotIds.contains(m.pilot) || !addUnique(assigned, std::string_view(m.pilot)))) return false;
+    }
+    return true;
+}
 class ContractGenerator {
 public:
     virtual ~ContractGenerator() = default;

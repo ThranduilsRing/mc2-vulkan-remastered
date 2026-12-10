@@ -40,6 +40,7 @@ class LogisticsData
 
 public:
     mc2::career::State career; // Preview company; existing pilots/inventory remain logistics-owned.
+    std::string careerRaw;     // A [Career] block this build could not read, kept verbatim so the next save does not destroy it.
 
 	struct Building;
 

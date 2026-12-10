@@ -247,7 +247,12 @@ long	LogisticsData::save( FitIniFile& file )
 			(*mIter)->save( file, mechCount++ );
 		}
 
-	if (!mc2::career::archive(file, career, false)) return BAD_WRITE_ERR;
+	switch (mc2::career::save(file, career, careerRaw))
+	{
+		case mc2::career::Save::io_error: return BAD_WRITE_ERR;
+		case mc2::career::Save::invalid: MC2_LOG(Io, Error, "career: the in-memory career violates the save invariants; its block was not written (the rest of the save is complete)"); break;
+		default: break;
+	}
 	return 0;
 }
 
@@ -256,7 +261,6 @@ long	LogisticsData::save( FitIniFile& file )
 // of the previous session reached the next one. A mod-layer switch rebuilds the whole catalog first (reloadForModLayers), so pilots.csv here re-reads the mounted set.
 void LogisticsData::resetCampaignRoster()
 {
-	career = {};
 	clearInventory();
 	vehicleStock.held.clear();
 	deployedMechSnapshot.clear();
@@ -328,8 +332,16 @@ std::expected<void, long> LogisticsData::validateCampaignSave(FitIniFile& file)
 
 std::expected<void, long> LogisticsData::load( FitIniFile& file )
 {
+	// The optional career block never decides whether the campaign loads: an unreadable one is logged, kept raw for the next save, and the
+	// career stays inactive.
 	mc2::career::State restoredCareer;
-	if (!mc2::career::archive(file, restoredCareer, true)) return std::unexpected(-1L);
+	std::string restoredCareerRaw;
+	if (mc2::career::read(file, restoredCareer) == mc2::career::Read::bad)
+	{
+		restoredCareer = {};
+		restoredCareerRaw = mc2::career::captureRaw(file);
+		MC2_LOG(Io, Warn, "career: the save's [Career] block is unreadable or from a newer build; loading the campaign without it (kept {} raw bytes)", std::ssize(restoredCareerRaw));
+	}
 	if (auto validated = validateCampaignSave(file); !validated)
 		return validated;
 
@@ -479,6 +491,7 @@ std::expected<void, long> LogisticsData::load( FitIniFile& file )
 
 	updateAvailability();
 	career = std::move(restoredCareer);
+	careerRaw = std::move(restoredCareerRaw);
 
 
 	//Start finding the Leaks
