@@ -181,7 +181,7 @@ class File
 
 	public:
 
-		static unsigned long	lastError;
+		static thread_local unsigned long	lastError;
 
 	// Member Functions
 	//------------------

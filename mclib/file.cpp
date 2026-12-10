@@ -72,7 +72,7 @@
 
 //-----------------
 // Static Variables
-unsigned long File::lastError = NO_ERR;
+thread_local unsigned long File::lastError = NO_ERR;
 
 char CDInstallPath[1024];
 void EnterWindowMode();
@@ -149,7 +149,7 @@ long fileExists (mc2::czstring fName, long destination_mask)
 	// Full-ladder miss. fileExists is a probe API (the CD-presence check
 	// calls it internally), so misses here are often benign — the nightly
 	// check-file-resolve-miss.py baseline absorbs the known probes.
-	++g_resolveMisses;
+	g_resolveMisses.fetch_add(1, std::memory_order_relaxed);
 	if (logFileResolve >= 2) {
 		EmitResolveRecord(normName, fName, "MISS", "", nullptr);
 	}
@@ -290,7 +290,7 @@ long File::open (mc2::czstring fName, FileMode _mode, long numChild, bool doNotL
 		//-- Pass the original fName as req so the level-2 trace shows the caller's casing.
 		mc2::vfs::OpenedFile opened = mc2::vfs::openRead(m_fileName.c_str(), fName);
 		if (opened.found())
-			++g_resolveOpens;
+			g_resolveOpens.fetch_add(1, std::memory_order_relaxed);
 		// Always assign: close() leaves CLOSED_HANDLE_VALUE behind, and a miss must read as INVALID_HANDLE_VALUE (the old _open() result),
 		// not as that stale value (a reopened File used to take the 'loose file opened' branch with no descriptor).
 		handle = opened.fd != -1 ? opened.fd : INVALID_HANDLE_VALUE;
@@ -317,7 +317,7 @@ long File::open (mc2::czstring fName, FileMode _mode, long numChild, bool doNotL
 			if (!fastFile)
 			{
                 if(!Environment.checkCDForFiles) {
-                    ++g_resolveMisses;
+                    g_resolveMisses.fetch_add(1, std::memory_order_relaxed);
                     if (logFileResolve >= 2) {
                         std::string key = NormalizeKey(m_fileName);
                         EmitResolveRecord(key.c_str(), fName, "MISS", "", nullptr);
@@ -351,7 +351,7 @@ long File::open (mc2::czstring fName, FileMode _mode, long numChild, bool doNotL
 						DWORD findCD = fileExists(testCDPath);
 						if (findCD == 1)	//File exists. CD is in drive.  Return 2 to indicate file not found.
 						{
-							++g_resolveMisses;
+							g_resolveMisses.fetch_add(1, std::memory_order_relaxed);
 							if (logFileResolve >= 2) {
 								std::string key = NormalizeKey(m_fileName);
 								EmitResolveRecord(key.c_str(), fName, "MISS", "", nullptr);
@@ -378,7 +378,7 @@ long File::open (mc2::czstring fName, FileMode _mode, long numChild, bool doNotL
 				}
 				else
 				{
-					++g_resolveOpens;
+					g_resolveOpens.fetch_add(1, std::memory_order_relaxed);
 					if (logFileResolve >= 2 && handle != INVALID_HANDLE_VALUE) {
 						std::string key = NormalizeKey(m_fileName);
 						EmitResolveRecord(key.c_str(), fName, "cd", actualPath, nullptr);
