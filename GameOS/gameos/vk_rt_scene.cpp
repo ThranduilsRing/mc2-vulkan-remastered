@@ -2010,9 +2010,18 @@ void recordMovers(VkCommandBuffer_T* cb, uint32_t slot, std::span<const MoverGeo
         for (size_t i = s.movers.size(); i-- > 0;)
             if (mc2::movers::hiddenKeys().contains(s.movers[i].key)) dropMover(*ctx, s, i, "hidden");
     // An undrawn mover that has walked away from the pose the TLAS holds would cast a shadow where it no longer stands: it leaves until drawn again.
-    if (!mc2::movers::movedOffscreenKeys().empty())
+    // The flag is published a frame behind the draw, so a mover with geometry this frame already holds its current pose and stays: dropping it
+    // would only get it re-inserted below with a fresh BLAS every frame.
+    if (!mc2::movers::movedOffscreenKeys().empty()) {
+        std::vector<uint32_t> drawnNow;
+        drawnNow.reserve(geos.size());
+        for (const MoverGeometry& g : geos) drawnNow.push_back(g.key);
+        std::sort(drawnNow.begin(), drawnNow.end());
         for (size_t i = s.movers.size(); i-- > 0;)
-            if (mc2::movers::movedOffscreenKeys().contains(s.movers[i].key)) dropMover(*ctx, s, i, "moved_offscreen");
+            if (mc2::movers::movedOffscreenKeys().contains(s.movers[i].key) &&
+                !std::binary_search(drawnNow.begin(), drawnNow.end(), s.movers[i].key))
+                dropMover(*ctx, s, i, "moved_offscreen");
+    }
 
     // Group this frame's runs by actor (stable: the run order is the actor's geometry order).
     std::vector<size_t> order(geos.size());
