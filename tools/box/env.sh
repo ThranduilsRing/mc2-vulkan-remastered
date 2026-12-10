@@ -20,6 +20,10 @@ export DRI_PRIME="pci-$(echo "$bus" | tr ':.' '__')" MESA_VK_DEVICE_SELECT_FORCE
 export MC2_VK_DEVICE=NVIDIA SDL_VIDEODRIVER=x11 SDL_AUDIODRIVER=dummy OMP_NUM_THREADS=1
 export TMPDIR=/workspace/gamerun/tmp GR_GPU=$N GR_DISPLAY=$((90+N))
 [ -f /workspace/locks/cores.env ] && . /workspace/locks/cores.env   # the one core map
-_c=GPU${N}_CPUS; export GR_CPUS="${!_c:-$((8*N))-$((8*N+7))}"
+_c=GPU${N}_CPUS   # no default: cores.env names every GPU's cores (the old 8N..8N+7 default put GPU 2 on build cores)
+if [ -z "${!_c:-}" ]; then echo "env.sh: cores.env has no $_c" >&2; unset DRI_PRIME GR_GPU GR_CPUS; gr() { echo "env.sh: gr refused (no $_c)" >&2; return 1; }; return 1 2>/dev/null || exit 1; fi
+# the GPU's whole core set, SMT siblings included (GAME_SIBLING_OFFSET): an interactive gr uses all of this GPU's threads
+GR_CPUS=""; for _r in ${!_c//,/ }; do for _k in $(seq "${_r%-*}" "${_r#*-}"); do GR_CPUS="$GR_CPUS,$_k"; [ "${GAME_SIBLING_OFFSET:-0}" -gt 0 ] && GR_CPUS="$GR_CPUS,$((_k + GAME_SIBLING_OFFSET))"; done; done
+export GR_CPUS=${GR_CPUS#,}
 # run a command under Xvfb on this GPU, pinned to the GPU's cores
 gr() { taskset -c "$GR_CPUS" xvfb-run -n "$GR_DISPLAY" -s "-screen 0 1920x1080x24" "$@"; }

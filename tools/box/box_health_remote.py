@@ -11,7 +11,7 @@ usage: box-health [--floor-gb 15] [--rows 12]     exit 0 = healthy, 1 = at least
   rows        the last N box_run rows (lane, sha, row, rc) and the latest filler results and failures
 Never reads the process environment or /etc/environment (they hold credentials): every field comes from files or tool output listed above.
 """
-import argparse, glob, json, os, subprocess, sys, time
+import argparse, glob, hashlib, json, os, re, subprocess, sys, time
 
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
 import box_supervisor as sup   # noqa: E402
@@ -22,6 +22,39 @@ CGROUP = os.environ.get("MC2_BOX_CGROUP", "/sys/fs/cgroup")
 VVL_DIR = sup.W + "/toolchains/vvl-1.4.350.0"
 HEARTBEAT_MAX_S = 120
 WARN_FREE_GB = 30
+SYSFS = os.environ.get("MC2_BOX_SYSFS", "/sys")
+PSI = os.environ.get("MC2_BOX_PSI", "/proc/pressure/cpu")
+PSI_PROBLEM = 25.0               # CPU pressure "some" avg60 (%) above which the box is over its quota
+THROTTLE_PROBLEM = 0.02          # share of cgroup periods throttled over the last ~10 min above which the box is over its quota
+TREND_WINDOW_S = 600
+ORPHAN_STALE_S = 3600 + 1800     # a detached job is an orphan only after its run.log was quiet for the longest row timeout (lint, 3600 s) plus 30 min
+INFRA_CPUS = 2.5                 # sshd, supervisord + the vast services, box-supervisor, xvfb, python harnesses, checkpoint tar (box-reset plan section 2)
+
+
+def parse_cpus(spec):
+    """'8-31,40-63' -> {8..31, 40..63}; junk parts are skipped"""
+    out = set()
+    for part in "".join(str(spec or "").split()).split(","):
+        lo, _, hi = part.partition("-")
+        if lo.isdigit() and (not hi or hi.isdigit()):
+            out.update(range(int(lo), int(hi or lo) + 1))
+    return out
+
+
+def cores_env_map(txt):
+    """key -> value of the non-comment KEY=VALUE lines of a cores.env"""
+    env = {}
+    for ln in txt.splitlines():
+        if "=" in ln and not ln.lstrip().startswith("#"):
+            k, v = (x.strip().strip('"') for x in ln.split("=", 1))
+            env[k] = v
+    return env
+
+
+def thread_siblings(cpu, offset):
+    """The SMT threads of cpu's physical core: the kernel's thread_siblings_list when readable (the truth), else cpu and cpu+offset. -> (set, from_sysfs)"""
+    got = parse_cpus(read(f"{SYSFS}/devices/system/cpu/cpu{cpu}/topology/thread_siblings_list"))
+    return (got, True) if got else ({cpu, cpu + offset} if offset else {cpu}, False)
 
 
 def sh(cmd, timeout=10):
@@ -175,6 +208,26 @@ def cores_check(problems, gpu_indices, nproc=None, path=None):
                 problems.append(f"cores.env names GPU {k[3:-5]} ({k}) but nvidia-smi lists {sorted(have)}")
         elif k == "GATE_GPU" and v.isdigit() and int(v) not in have:
             problems.append(f"cores.env GATE_GPU={v} but nvidia-smi lists {sorted(have)}")
+    env = cores_env_map(txt)
+    game = {int(k[3:-5]): parse_cpus(v) for k, v in env.items() if k.startswith("GPU") and k.endswith("_CPUS") and k[3:-5].isdigit()}
+    build = parse_cpus(env.get("BUILD_CPUS"))
+    off = int(env["GAME_SIBLING_OFFSET"]) if env.get("GAME_SIBLING_OFFSET", "").isdigit() else 0
+    for g in sorted(have - set(game)):
+        problems.append(f"cores.env has no GPU{g}_CPUS for GPU {g} (nvidia-smi lists it): every GPU needs an explicit core set, there is no default")
+    gs = sorted(game)
+    for i, a in enumerate(gs):
+        for b in gs[i + 1:]:
+            if game[a] & game[b]:
+                problems.append(f"cores.env GPU{a}_CPUS and GPU{b}_CPUS overlap on {sorted(game[a] & game[b])}")
+    for g in gs:
+        for c in sorted(game[g]):
+            sibs, real = thread_siblings(c, off)
+            if c in build:
+                problems.append(f"cores.env: game core {c} (GPU {g}) is also in BUILD_CPUS")
+            elif sibs & build:
+                problems.append(f"cores.env: BUILD_CPUS contains {sorted(sibs & build)}, the SMT sibling of game core {c} (GPU {g}): a build shares the game's physical core")
+            if real and off and c + off not in sibs:
+                problems.append(f"cores.env GAME_SIBLING_OFFSET={off} but the SMT sibling of core {c} is {sorted(sibs - {c})}")
 
 
 def _cores_env_int(key):
@@ -184,6 +237,30 @@ def _cores_env_int(key):
         if k.strip() == key and v.strip().strip('"').isdigit():
             return int(v.strip().strip('"'))
     return 0
+
+
+def job_dir(cmdline):
+    """The detached-job directory of a box_run job wrapper (`bash -c <JOB> box-job <jobdir> <out> bash <jobdir>/.box_lane_<lane>.sh ...`), else None."""
+    m = re.search(r"\bbox-job (\S+)", cmdline)
+    return m.group(1) if m else None
+
+
+def real_orphan(cmdline, now):
+    """A `.box_lane_` bash re-parented to init. A DETACHED job is started with `setsid -f`, so every healthy one has ppid 1: it is an orphan only when its job dir
+    has no `rc` file AND its run.log was quiet longer than ORPHAN_STALE_S (box-reset plan R9; the PC side polling it cannot be seen from here, so the log is the proxy).
+    A blocking run's script (not in a job dir) re-parented to init lost its ssh client: orphan."""
+    jd = job_dir(cmdline)
+    if jd is None:
+        m = re.search(r"(\S*)/\.box_lane_\S*\.sh", cmdline)
+        jd = m.group(1) if m and os.path.exists(f"{m.group(1)}/lock") else None
+    if jd is None:
+        return True
+    if os.path.exists(f"{jd}/rc"):
+        return False   # finished: the wrapper is only exiting
+    try:
+        return now - os.stat(f"{jd}/run.log").st_mtime > ORPHAN_STALE_S
+    except OSError:
+        return False   # no log yet: just launched
 
 
 def build_queue(now, warnings):
@@ -205,7 +282,7 @@ def build_queue(now, warnings):
     orphans = []
     for pid in sup.all_pids():
         cl = sup.cmdline(pid)
-        if ".box_lane_" in cl and os.path.basename(cl.split(" ")[0]) == "bash" and sup.ppid(pid) == 1:
+        if ".box_lane_" in cl and os.path.basename(cl.split(" ")[0]) == "bash" and sup.ppid(pid) == 1 and real_orphan(cl, now):
             orphans.append({"lane": cl.split(".box_lane_", 1)[1].split(".sh", 1)[0], "pid": pid})
     if len(waiters) and holders and holders[0]["age_s"] > 3600:
         warnings.append(f"build holder {holders[0]['lane']} has held the build slot {holders[0]['age_s'] // 60} min ({len(waiters)} waiting)")
@@ -214,7 +291,120 @@ def build_queue(now, warnings):
     return {"slots": slots, "holders": holders, "waiters": waiters, "orphans": orphans}
 
 
-def cpu(warnings):
+def psi_some_avg60():
+    """avg60 of the `some` line of /proc/pressure/cpu (percent of the last minute something waited for CPU), None when unreadable"""
+    m = re.search(r"^some .*\bavg60=([0-9.]+)", read(PSI), re.M)
+    return float(m.group(1)) if m else None
+
+
+def throttle_trend(now, periods, throttled, path):
+    """Share of cgroup periods that were throttled over the last ~10 min (None until a sample at least 60 s old exists). Keeps its samples in a small json file."""
+    hist = [h for h in (read_json(path) or []) if isinstance(h, list) and len(h) == 3 and now - h[0] <= TREND_WINDOW_S and h[0] <= now]
+    old = hist[0] if hist and now - hist[0][0] >= 60 and periods > hist[0][1] else None
+    try:
+        with open(path, "w") as f:
+            json.dump(hist + [[now, periods, throttled]], f)
+    except OSError:
+        pass
+    return round((throttled - old[2]) / (periods - old[1]), 4) if old else None
+
+
+def budget_check(problems, warnings, quota):
+    """The CPU budget must fit the cgroup quota: BUILD_JOBS + games + CPU-row tokens + infra. A game is counted at 1.0 CPU (one physical core, measured typical) for the
+    problem and at 1.25 (worst case, what box_run's bq_j reserves) for the warning. Sized from cpu.max, never from nproc (box-reset plan R3)."""
+    env = cores_env_map(read(f"{sup.LOCKS}/cores.env"))
+    jobs = int(env["BUILD_JOBS"]) if env.get("BUILD_JOBS", "").isdigit() else None
+    if not quota or jobs is None:
+        return
+    games = int(env.get("GPU_SLOTS") or 1) * sup.gpu_count()
+    rows = int(env["CPU_ROW_TOKENS"]) if env.get("CPU_ROW_TOKENS", "").isdigit() else 0
+    typical, worst = jobs + games + rows + INFRA_CPUS, jobs + 1.25 * games + rows + INFRA_CPUS
+    if typical > quota:
+        problems.append(f"cores.env budget {typical:g} CPU (BUILD_JOBS {jobs} + {games} games + {rows} CPU-row tokens + {INFRA_CPUS:g} infra) > cgroup quota {quota} (size the map from cpu.max, not nproc)")
+    elif worst > quota:
+        warnings.append(f"cores.env worst-case budget {worst:g} CPU (games at 1.25) > cgroup quota {quota}")
+
+
+def ninja_width(problems):
+    """Sum of the -j of every running `ninja -C` must not exceed BUILD_JOBS (the old per-build -j30 x 2 ran 60 compiles on a 30 CPU quota)."""
+    jobs = _cores_env_int("BUILD_JOBS")
+    if not jobs:
+        return None
+    total, seen = 0, []
+    for pid in sup.all_pids():
+        argv = sup.cmdline(pid).split()
+        if len(argv) < 3 or os.path.basename(argv[0]) != "ninja" or "-C" not in argv:
+            continue
+        m = re.search(r"(?:^| )-j\s*(\d+)", " ".join(argv))
+        j = int(m.group(1)) if m else (os.cpu_count() or 1) + 2   # ninja's own default
+        total += j
+        seen.append(f"{pid}:-j{j}")
+    if total > jobs:
+        problems.append(f"running ninja -j sum {total} > BUILD_JOBS {jobs} ({', '.join(seen)})")
+    return total
+
+
+def _allowed(pid):
+    for ln in read(f"{sup.PROC}/{pid}/status").splitlines():
+        if ln.startswith("Cpus_allowed_list:"):
+            return parse_cpus(ln.split(":", 1)[1])
+    return set()
+
+
+def engine_affinity(problems, warnings):
+    """Every game engine (mc2 under a live gpu<g>[.s<k>].owner) is pinned inside its own GPU's cores (+ siblings) and to at least one whole physical core (2 threads).
+    Headless rows (no owner above them) run on BUILD_CPUS and are skipped. Box-reset plan R4/R7."""
+    env = cores_env_map(read(f"{sup.LOCKS}/cores.env"))
+    off = int(env["GAME_SIBLING_OFFSET"]) if env.get("GAME_SIBLING_OFFSET", "").isdigit() else 0
+    owners = {}
+    for f in glob.glob(f"{sup.LOCKS}/gpu*.owner"):
+        m = re.match(r"gpu(\d+)(?:\.s\d+)?\.owner$", os.path.basename(f))
+        pid = sup.read_pidfile(f)
+        if m and sup.alive(pid):
+            owners[pid] = int(m.group(1))
+    bad = 0
+    for pid in sup.all_pids():
+        argv = sup.cmdline(pid).split()
+        if not argv or os.path.basename(argv[0]) != "mc2":
+            continue
+        g = next((n for o, n in owners.items() if sup.descends(pid, o)), None)
+        got = _allowed(pid)
+        if g is None or not got or f"GPU{g}_CPUS" not in env:
+            continue
+        mine = parse_cpus(env[f"GPU{g}_CPUS"])
+        mine |= {c + off for c in mine} if off else set()
+        if not got <= mine:
+            problems.append(f"engine pid {pid} (GPU {g}) affinity {sorted(got)} is not inside GPU {g}'s cores {sorted(mine)}")
+            bad += 1
+        elif len(got) < 2:
+            warnings.append(f"engine pid {pid} (GPU {g}) has {len(got)} thread: a game gets one whole physical core (2 threads)")
+    return bad
+
+
+def game_spread(gpu_docs, warnings):
+    """Games spread over the GPUs: a lane GPU with 2+ games while another lane GPU has none is a warning (box-reset plan R5)."""
+    gate = sup.gate_gpu()
+    held = {e["index"]: sum(1 for s in e.get("slots", []) if s.get("locked") and not s.get("filler")) for e in gpu_docs if e.get("index") != gate}
+    if held and max(held.values()) >= 2 and min(held.values()) == 0:
+        warnings.append("games are packed: " + ", ".join(f"GPU{g}={n}" for g, n in sorted(held.items())) + " (a lane GPU has 2+ games while another has none)")
+    return held
+
+
+def cores_drift(warnings):
+    """The installed locks/cores.env must equal the deployed release copy (the deploy links it; a hand-edited or stale regular file drifts, box-reset plan R12)."""
+    def digest(p):
+        try:
+            with open(p, "rb") as f:
+                return hashlib.sha256(f.read()).hexdigest()
+        except OSError:
+            return None
+    a, b = digest(f"{sup.LOCKS}/cores.env"), digest(f"{sup.W}/mc2-box/current/cores.env")
+    if a and b and a != b:
+        warnings.append("locks/cores.env differs from the deployed release copy mc2-box/current/cores.env (re-run box_run --deploy-box)")
+    return a == b
+
+
+def cpu(warnings, problems=None, now=None):
     n = os.cpu_count() or 0
     mx = read(f"{CGROUP}/cpu.max").split()
     quota = round(int(mx[0]) / int(mx[1]), 1) if len(mx) == 2 and mx[0].isdigit() and mx[1].isdigit() else None
@@ -223,7 +413,17 @@ def cpu(warnings):
     lvq = round(load[0] / quota, 2) if quota else None
     if lvq and lvq > 1:
         warnings.append(f"load {load[0]} > cpu quota {quota} (runs are throttled; timings unreliable)")
-    return {"nproc": n, "quota_cpus": quota, "load": load, "load_vs_nproc": round(load[0] / n, 2) if n else None, "load_vs_quota": lvq,
+    psi = psi_some_avg60()
+    share = None
+    if problems is not None:
+        if psi is not None and psi > PSI_PROBLEM:
+            problems.append(f"cpu pressure: some avg60 {psi:g}% > {PSI_PROBLEM:g}% (something waits for CPU about that much of the time)")
+        if stat.get("nr_periods", "").isdigit() and stat.get("nr_throttled", "").isdigit():
+            share = throttle_trend(time.time() if now is None else now, int(stat["nr_periods"]), int(stat["nr_throttled"]), sup.W + "/health-cpu-trend.json")
+            if share is not None and share > THROTTLE_PROBLEM:
+                problems.append(f"cgroup throttling: {share * 100:.1f}% of periods throttled over the last 10 min (> {THROTTLE_PROBLEM * 100:g}%)")
+        budget_check(problems, warnings, quota)
+    return {"psi_some_avg60": psi, "throttled_share_10m": share, "nproc": n, "quota_cpus": quota, "load": load, "load_vs_nproc": round(load[0] / n, 2) if n else None, "load_vs_quota": lvq,
             "nr_throttled": int(stat["nr_throttled"]) if stat.get("nr_throttled", "").isdigit() else None}
 
 
@@ -278,7 +478,11 @@ def build(floor=15.0, nrows=12, now=None):
     doc["filler"] = filler(problems)
     doc["supervisor"] = supervisor(now, problems)
     doc["disk"] = disk(floor, problems, warnings)
-    doc["cpu"] = cpu(warnings)
+    doc["cpu"] = cpu(warnings, problems, now)
+    doc["ninja_j_sum"] = ninja_width(problems)
+    engine_affinity(problems, warnings)
+    game_spread(doc["gpus"], warnings)
+    cores_drift(warnings)
     doc["toolchain"] = toolchain(problems)
     doc["build_queue"] = build_queue(now, warnings)
     doc["rows"] = rows(nrows)

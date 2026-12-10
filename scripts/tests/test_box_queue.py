@@ -438,7 +438,7 @@ def test_gpu_lock_is_a_counting_semaphore_of_slot_files():
     assert "SB=gpu$c; return 0" in r and "SLOT=all" in r                          # exclusive: the legacy gpu<c> file (the supervisor's gate guard) plus every slot
     assert r'printf "gpu-lock\t76\n" >> "$OUT/rows.tsv"; exit 76' in r            # a lock timeout is a rows.tsv row
     ce = (Path(box_run.__file__).parent / "box" / "cores.env").read_text()
-    assert "GPU_SLOTS=3" in ce and "GATE_GPU=0" in ce                             # the one-GPU box's gate GPU is its only GPU
+    assert "GPU_SLOTS=2" in ce and "GATE_GPU=0" in ce                             # the one-GPU box's gate GPU is its only GPU
 
 
 def _slot_harness(tmp_path, k, name, excl=""):

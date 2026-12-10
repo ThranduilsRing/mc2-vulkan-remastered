@@ -35,7 +35,7 @@ if [ ! -f build64-ninja/build.ninja ]; then
 fi
 export CCACHE_BASEDIR=/workspace CCACHE_NOHASHDIR=1 CCACHE_SLOPPINESS=time_macros
 [ -f /workspace/locks/cores.env ] && . /workspace/locks/cores.env   # the one core map
-BC=${BUILD_CPUS:-8-$(( $(nproc) - 1 ))}; BJ=0; for r in ${BC//,/ }; do BJ=$((BJ + ${r#*-} - ${r%-*} + 1)); done   # -j = the BUILD_CPUS count
+BC=${BUILD_CPUS:?cores.env has no BUILD_CPUS}; BJ=$(( ${BUILD_JOBS:-8} / ${BUILDS:-1} )); [ "$BJ" -ge 1 ] || BJ=1   # -j = ONE build's share of the box-wide BUILD_JOBS (never the BUILD_CPUS thread count: the quota is CPU time)
 build() { nice -n 19 taskset -c "$BC" ninja -C build64-ninja -j$BJ mc2 > $F/logs/build.log 2>&1; }
 PORT=none
 if ! build; then
