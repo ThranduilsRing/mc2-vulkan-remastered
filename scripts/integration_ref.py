@@ -31,11 +31,16 @@ def name():
     return DEFAULT
 
 
-def resolve(root):
-    """The configured ref when it resolves to a commit in `root`; None otherwise (a fixture repo without that remote)."""
+def resolve(root, timeout=120, creationflags=0):
+    """The configured ref when it resolves to a commit in `root`; None otherwise (a fixture repo without that remote, or a git call
+    over `timeout` seconds: a wedged git must not hang `lane_slot status`)."""
     ref = name()
-    r = console_child.run_console(subprocess.run, ["git", "-C", str(root), "rev-parse", "--verify", "-q", ref + "^{commit}"],
-                                  capture_output=True, text=True, stdin=subprocess.DEVNULL)
+    extra = {"creationflags": creationflags} if creationflags else {}
+    try:
+        r = console_child.run_console(subprocess.run, ["git", "-C", str(root), "rev-parse", "--verify", "-q", ref + "^{commit}"],
+                                      capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=timeout, **extra)
+    except subprocess.TimeoutExpired:
+        return None
     return ref if r.returncode == 0 else None
 
 

@@ -54,16 +54,33 @@ PROTECTED =("owner-test-", "v0.4", "_", "merge-acceptance", "mc2-win64-v0.4", "m
 CRASH_ARCHIVE = CRASH_ROOT
 
 
-def git(root, *args):
-    r = console_child.run_console(subprocess.run, ["git", "-C", root, *args], capture_output=True, text=True, stdin=subprocess.DEVNULL)
+GIT_CREATIONFLAGS = 0   # status sets NORMAL_PRIORITY_CLASS (0x20): at BELOW_NORMAL a git call starves for >6 s on a 100%-CPU host
+GIT_TIMEOUT = 120      # seconds a single git call may take; a hung call must not hang the tool (status was seen >120 s)
+STATUS_GIT_TIMEOUT = 6  # `status` budget per git call: it answers in under ~10 s even when a slot's git is wedged
+TIMED_OUT = 124
+
+
+def git(root, *args, timeout=None):
+    """-> (rc, stdout, stderr). A call over its timeout is killed and returns rc TIMED_OUT (never "clean", never "free")."""
+    limit = timeout or GIT_TIMEOUT
+    try:
+        r = console_child.run_console(subprocess.run, ["git", "-C", root, *args], capture_output=True, text=True,
+                                      stdin=subprocess.DEVNULL, timeout=limit, **({"creationflags": GIT_CREATIONFLAGS} if GIT_CREATIONFLAGS else {}))
+    except subprocess.TimeoutExpired:
+        return TIMED_OUT, "", f"git {' '.join(args[:2])} timed out after {limit}s"
     return r.returncode, r.stdout.strip(), r.stderr.strip()
+
+
+_INTEGRATION_CACHE = []   # `status` resolves the ref once for all slots instead of once per slot
 
 
 def integration(root=None):
     """The ref a lane merges into and a released slot detaches at: origin/main (scripts/integration_ref.py). A repo where it does not
     resolve (a fixture) falls back to the legacy play, then nifty branch."""
     root = root or MAIN_ROOT
-    ref = integration_ref.resolve(root)
+    if _INTEGRATION_CACHE:
+        return _INTEGRATION_CACHE[0]
+    ref = integration_ref.resolve(root, timeout=GIT_TIMEOUT, creationflags=GIT_CREATIONFLAGS)
     if ref:
         return ref
     for legacy in (PLAY, NIFTY):
@@ -74,7 +91,7 @@ def integration(root=None):
 
 def refresh_integration(root=None):
     """Best-effort `git fetch origin main` so ancestry checks see what the orchestrator just pushed; a failure changes nothing."""
-    git(root or MAIN_ROOT, "fetch", "--quiet", "origin", "main")
+    git(root or MAIN_ROOT, "fetch", "--quiet", "origin", "main", timeout=300)
 
 
 def host_busy():
@@ -362,6 +379,9 @@ def slot_path(arg):
 
 def registered_worktrees():
     rc, listing, err = git(MAIN_ROOT, "worktree", "list", "--porcelain")
+    if rc == TIMED_OUT:
+        print(f"[lane_slot] WARNING: {err}; using the slot directories on disk", file=sys.stderr)
+        return glob.glob("A:/Games/mc2-slot[0-9][0-9]")
     if rc:
         sys.exit("lane_slot: cannot list worktrees: " + err)
     return [line[9:] for line in listing.splitlines() if line.startswith("worktree ")]
@@ -443,6 +463,13 @@ def release(path, discard=False, warm=False):
         sys.exit(f"release: detach at {target} failed: " + err)
     dropped = drop_claims(path)
     print(f"released {path} (was {info['branch']}); registry claims dropped: {dropped or 'none'}; install and build tree kept")
+    if re.fullmatch(r"mc2-slot\d\d", os.path.basename(norm(path))):  # the lane's own recorded wait/poll helpers end before its scratch goes
+        try:
+            import lane_bg  # noqa: PLC0415
+            for pid, label, verdict in lane_bg.reap(os.path.basename(norm(path))):
+                print(f"[lane_slot] background helper pid {pid} {label}: {verdict}")
+        except Exception as e:  # noqa: BLE001 -- a failed helper reap never blocks a release
+            print(f"[lane_slot] WARNING: background helper reap failed: {e}", file=sys.stderr)
     if re.fullmatch(r"mc2-slot\d\d", os.path.basename(norm(path))):  # the slot's own scratch roots go with the release
         try:
             import scratch_reap  # noqa: PLC0415
@@ -554,16 +581,52 @@ def _gc(entries, hours):
     return deleted
 
 
+def _registry_claims_bounded(seconds):
+    """claims() with a time budget: the registry read once took 7 s; on overrun nothing is treated as claimed (said on stderr)."""
+    from concurrent.futures import ThreadPoolExecutor, TimeoutError as FutureTimeout  # noqa: PLC0415
+    ex = ThreadPoolExecutor(max_workers=1)
+    try:
+        return ex.submit(claims).result(timeout=seconds)
+    except FutureTimeout:
+        print(f"[lane_slot] WARNING: lane registry read exceeded {seconds}s; claims not shown", file=sys.stderr)
+        return {}
+    finally:
+        ex.shutdown(wait=False, cancel_futures=True)
+
+
+def _status_info(path, held):
+    try:
+        return slot_info(path, set(held))
+    except BrokenSlot as error:
+        return error
+
+
 def status():
+    global GIT_TIMEOUT, GIT_CREATIONFLAGS
+    saved = GIT_TIMEOUT, GIT_CREATIONFLAGS
+    try:
+        _status()
+    finally:
+        GIT_TIMEOUT, GIT_CREATIONFLAGS = saved
+        _INTEGRATION_CACHE.clear()
+
+
+def _status():
+    global GIT_TIMEOUT, GIT_CREATIONFLAGS
+    GIT_CREATIONFLAGS = 0x20 if os.name == "nt" else 0
+    GIT_TIMEOUT = STATUS_GIT_TIMEOUT   # every git call below is bounded; a wedged slot shows as BROKEN/not-free, never hangs the tool
+    from concurrent.futures import ThreadPoolExecutor  # noqa: PLC0415
     strip_stale_excludes()
-    held = claims()
+    held = _registry_claims_bounded(8)
+    _INTEGRATION_CACHE[:] = [integration(MAIN_ROOT)]
     print(f"integration ref: {integration()} (merged = ancestor of it)")
     print(f"{'slot':<8}{'branch':<44}{'clean':<7}{'claimed':<9}{'merged':<7}{'free':<6}claim")
-    for p in known_slots():
-        try:
-            i = slot_info(p, set(held))
-        except BrokenSlot as error:
-            print(f"BROKEN  {error}")
+    slots = known_slots()
+    with ThreadPoolExecutor(max_workers=8) as ex:
+        infos = list(ex.map(lambda p: _status_info(p, held), slots))
+    for p, i in zip(slots, infos):
+        if isinstance(i, BrokenSlot):
+            print(f"BROKEN  {i}")
             continue
         retiring = p not in SLOT_PATHS
         if not i["exists"]:
