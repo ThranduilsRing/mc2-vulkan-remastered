@@ -199,27 +199,26 @@ def cleanup(env, *args):
 def test_cleanup_dry_run_changes_nothing(lanes):
     w, m, env = lanes
     r = cleanup(env, "one", "zz_t", "--dry-run")
-    assert r.returncode == 0 and r.stdout.count("would:") == 4, r.stdout + r.stderr
+    assert r.returncode == 0 and r.stdout.count("would:") == 1, r.stdout + r.stderr
     assert (w / "lanes" / "zz_t").is_dir() and (w / "lanes" / ".box_lane_zz_t.sh").exists()
 
 
-def test_daily_retains_fixed_slots_after_merge(tmp_path):
-    # run from a file: the script text has quotes/backslashes that Windows argv quoting breaks on `bash -c`
-    script = (BOX / "lane_cleanup.sh").read_text().split('case "${ARGS[0]:-}"')[0]
-    f = tmp_path / "daily.sh"
-    f.write_text(script + '\nouts() { :; }; pool() { :; }; idle() { :; }; nifty_ref() { echo tip; }; '
-             'lane_dirs() { printf "box-lane-02\\nlegacy\\n"; }; '
-             'hard_busy() { :; }; find() { :; }; merged() { return 0; }; '
-             'one() { echo "removed $1"; }; daily', newline="\n")
-    r = bash(f'bash "{f.as_posix()}"')
-    assert r.returncode == 0 and r.stdout.strip() == "removed legacy", r.stdout + r.stderr
-
-
-def test_cleanup_removes_dir_script(lanes):
+def test_daily_retains_idle_builds(lanes):
     w, m, env = lanes
+    _touch_lock(w, "box-lane-02", 3)
+    r = cleanup(env, "daily")
+    assert r.returncode == 0 and _build(w, "box-lane-02").is_dir(), r.stdout + r.stderr
+
+
+def test_cleanup_removes_install_and_outputs_and_keeps_build(lanes):
+    w, m, env = lanes
+    d = w / "lanes" / "zz_t"
+    _build(w, "zz_t").mkdir(parents=True)
+    (d / "install").mkdir()
     r = cleanup(env, "one", "zz_t")
     assert r.returncode == 0, r.stdout + r.stderr
-    assert not (w / "lanes" / "zz_t").exists() and not (w / "lanes" / ".box_lane_zz_t.sh").exists()
+    assert not (d / "out").exists() and not (d / "install").exists()
+    assert _build(w, "zz_t").is_dir() and (w / "lanes" / ".box_lane_zz_t.sh").exists()
 
 
 @pytest.mark.parametrize("key", ["", "../x", "a/b", ".hidden"])
@@ -396,13 +395,19 @@ def test_deploy_box_tars_tools_box_and_runs_apply(monkeypatch):
 
 # --- lane-dir free-space floor + eviction ---------------------------------------------------------------------------
 
+def _build(w, key):
+    return w / "lanes" / key / "src" / "build64-ninja"
+
+
 def _touch_lock(w, key, age_days):
     d = w / "lanes" / key
     (d / "out").mkdir(parents=True, exist_ok=True)
+    build = _build(w, key)
+    build.mkdir(parents=True, exist_ok=True)
     f = d / ".lane.lock"
     f.write_text("")
     t = time.time() - age_days * 86400
-    for p in (f, d / "out", d):      # last activity = newest mtime in the dir, so age every level
+    for p in (f, d / "out", build, build.parent, d):
         os.utime(p, (t, t))
 
 
@@ -413,42 +418,27 @@ def test_evict_dry_run_lists_oldest_first_and_spares_the_keep_lane(lanes):
     _touch_lock(w, "zz_mid", 5)
     _touch_lock(w, "zz_keep", 30)
     r = cleanup({**env, "FAKE_FREE_GB": "10"}, "evict", "30", "zz_keep", "--dry-run")
-    names = re.findall(r"removing lane dir (\S+)", r.stdout)
+    names = re.findall(r"would remove build dirs in (\S+)", r.stdout)
     assert "zz_keep" not in names and names.index("zz_old") < names.index("zz_mid") < names.index("zz_new"), r.stdout
-    assert all((w / "lanes" / n).is_dir() for n in names)      # dry run removes nothing
-
-
-def test_evict_takes_branches_merged_into_nifty_before_older_unmerged_ones(lanes):
-    w, m, env = lanes
-    g = lambda *a: console_child.run_console(subprocess.run, ["git", "-C", m.as_posix(), *a], capture_output=True, text=True, check=True).stdout.strip()
-    tree = console_child.run_console(subprocess.run, ["git", "-C", m.as_posix(), "mktree"], input="", text=True, capture_output=True, check=True).stdout.strip()   # the empty tree
-    base = g("commit-tree", tree, "-m", "base")
-    tip = g("commit-tree", tree, "-p", base, "-m", "nifty")
-    other = g("commit-tree", tree, "-m", "unmerged")
-    g("update-ref", "refs/lanes/claude_nifty-mendeleev", tip)
-    g("update-ref", "refs/lanes/zz_merged", base)
-    g("update-ref", "refs/lanes/zz_unmerged", other)
-    _touch_lock(w, "zz_unmerged", 20)      # older, but not merged
-    _touch_lock(w, "zz_merged", 3)          # newer, merged into nifty: goes first
-    r = cleanup({**env, "FAKE_FREE_GB": "10"}, "evict", "30", "zz_keep", "--dry-run")
-    names = re.findall(r"removing lane dir (\S+)", r.stdout)
-    assert names.index("zz_merged") < names.index("zz_unmerged"), r.stdout
+    assert all(_build(w, n).is_dir() for n in names)
 
 
 def test_evict_removes_by_name_and_reports_when_nothing_is_left(lanes):
     w, m, env = lanes
     _touch_lock(w, "zz_old", 9)
     r = cleanup({**env, "FAKE_FREE_GB": "10"}, "evict", "30", "zz_t")      # the constant fake never reaches the floor
-    assert r.returncode == 1 and "no evictable lane dir left" in r.stdout, r.stdout + r.stderr
-    assert not (w / "lanes" / "zz_old").exists() and (w / "lanes" / "zz_t").is_dir()   # evicted the idle one, kept the keep lane
+    assert r.returncode == 1 and "no evictable lane build left" in r.stdout, r.stdout + r.stderr
+    assert not _build(w, "zz_old").exists() and _build(w, "zz_old").parent.is_dir()
+    assert (w / "lanes" / "zz_old" / "out").is_dir()
     assert "zz_t" in r.stdout and "unique=" in r.stdout      # the holders table follows the failure
     assert re.search(r" removed zz_old reason=evict floor=30GB", (w / "lanes" / "EVICTIONS.log").read_text())
 
 
 def test_evict_is_a_no_op_above_the_floor(lanes):
     w, m, env = lanes
-    r = cleanup({**env, "FAKE_FREE_GB": "99"}, "evict", "30")
-    assert r.returncode == 0 and "0 lane dir(s) evicted" in r.stdout and (w / "lanes" / "zz_t").is_dir()
+    _touch_lock(w, "zz_old", 9)
+    r = cleanup({**env, "FAKE_FREE_GB": "30"}, "evict", "30")
+    assert r.returncode == 0 and "0 lane build(s) evicted" in r.stdout and _build(w, "zz_old").is_dir()
 
 
 def _evict_all(lanes_fixture):
@@ -468,7 +458,8 @@ def test_evict_never_removes_a_lane_with_a_queued_pueue_task(lanes):
     w, r = _evict_all(lanes)
     assert (w / "lanes" / "zz_combo").is_dir() and (w / "lanes" / ".box_lane_zz_combo.sh").exists(), r.stdout
     assert (w / "lanes" / "zz_cmd").is_dir()
-    assert not (w / "lanes" / "zz_idle").exists()
+    assert _build(w, "zz_combo").is_dir() and _build(w, "zz_cmd").is_dir()
+    assert not _build(w, "zz_idle").exists()
     assert "QUEUED" in r.stdout      # the holders table says why they stayed
 
 
@@ -477,7 +468,7 @@ def test_evict_never_removes_a_lane_with_a_want_file(lanes):
     _touch_lock(w, "zz_wait", 9)
     (w / "locks" / "zz_wait.want").write_text("")
     w, r = _evict_all(lanes)
-    assert (w / "lanes" / "zz_wait").is_dir() and "WANT" in r.stdout
+    assert _build(w, "zz_wait").is_dir() and "WANT" in r.stdout
 
 
 def test_evict_removes_nothing_when_the_queue_is_unreadable(lanes):
@@ -488,14 +479,14 @@ def test_evict_removes_nothing_when_the_queue_is_unreadable(lanes):
     pueue.write_text("#!/bin/sh\nexit 1\n")
     pueue.chmod(0o755)
     r = cleanup({**env, "PUEUE": pueue.as_posix(), "FAKE_FREE_GB": "10"}, "evict", "30")
-    assert (w / "lanes" / "zz_old").is_dir() and "QUEUE-UNKNOWN" in r.stdout, r.stdout
+    assert _build(w, "zz_old").is_dir() and "QUEUE-UNKNOWN" in r.stdout, r.stdout
 
 
 def test_cleanup_without_pueue_allows_idle_lane(lanes):
     w, m, env = lanes
     env = {k: v for k, v in env.items() if k != "PUEUE_ACTIVE_FILE"}
     r = cleanup({**env, "PUEUE": (w / "missing-pueue").as_posix()}, "one", "zz_t")
-    assert r.returncode == 0 and not (w / "lanes" / "zz_t").exists(), r.stdout + r.stderr
+    assert r.returncode == 0 and not (w / "lanes" / "zz_t" / "out").exists(), r.stdout + r.stderr
 
 
 def test_cleanup_without_pueue_keeps_live_gpu_owner(lanes):
@@ -512,7 +503,7 @@ def test_evict_spares_a_recently_active_lane(lanes):
     w, m, env = lanes
     _touch_lock(w, "zz_fresh", 0)
     w, r = _evict_all(lanes)
-    assert (w / "lanes" / "zz_fresh").is_dir() and "RECENT" in r.stdout
+    assert _build(w, "zz_fresh").is_dir() and "RECENT" in r.stdout
 
 
 def test_one_refuses_a_queued_or_wanted_lane(lanes):
@@ -524,16 +515,6 @@ def test_one_refuses_a_queued_or_wanted_lane(lanes):
     (w / "locks" / "zz_t.want").write_text("")
     r = cleanup(env, "one", "zz_t")
     assert r.returncode == 3 and "WANT" in r.stdout and (w / "lanes" / "zz_t").is_dir()
-
-
-def test_every_removal_is_logged_with_its_reason(lanes):
-    w, m, env = lanes
-    assert cleanup(env, "one", "zz_t").returncode == 0
-    log = (w / "lanes" / "EVICTIONS.log").read_text()
-    assert re.match(r"\d{4}-\d\d-\d\dT[\d:]+Z removed zz_t reason=cleanup", log)
-    _touch_lock(w, "zz_dry", 9)
-    cleanup(env, "one", "zz_dry", "--dry-run")
-    assert "zz_dry" not in (w / "lanes" / "EVICTIONS.log").read_text()      # a dry run logs nothing
 
 
 def test_holders_reports_unique_size_age_and_last_activity(lanes):
@@ -574,49 +555,12 @@ def test_remote_checks_the_lane_floor_before_creating_the_lane_dir():
 
 # --- box-cleanup-1 (2026-12-07): idle eviction, object trim, shared model cache, log copy-back, hardlinked install ------
 
-def test_diskwatch_evicts_finished_lanes_to_a_percent_target_before_it_pauses_live_ones():
+def test_diskwatch_evicts_builds_below_floor_before_pausing_live_lanes():
     dw = (BOX / "mc2-diskwatch.sh").read_text()
-    assert "evict 25" not in dw and 'evict "$(floor_gb)"' in dw   # the fixed 25 GB floor never fired at 89 % of a 311 GB disk
+    assert 'evict "$LANE_FLOOR"' in dw and "MC2_BOX_LANE_FLOOR_GB:-30" in dw
     crit = between(dw, "    CRITICAL)", ";;")
     assert crit.index("pressure_cleanup") < crit.index("kill -STOP") and 'pct)" -ge 90' in crit   # paused only if STILL full after the cleanup
-    assert "idle 12" in dw and "trim 3" in dw and "pool" in dw
-
-
-def test_idle_removes_only_old_lanes(lanes):
-    w, m, env = lanes
-    _touch_lock(w, "zz_old", 3)
-    _touch_lock(w, "zz_new", 0)
-    r = cleanup(env, "idle", "24")
-    assert r.returncode == 0, r.stdout + r.stderr
-    assert not (w / "lanes" / "zz_old").exists() and (w / "lanes" / "zz_new").is_dir()
-    assert re.search(r" removed zz_old reason=idle 24h", (w / "lanes" / "EVICTIONS.log").read_text())
-
-
-def test_idle_dry_run_removes_nothing(lanes):
-    w, m, env = lanes
-    _touch_lock(w, "zz_old", 3)
-    r = cleanup(env, "idle", "24", "--dry-run")
-    assert "removing lane dir zz_old" in r.stdout and (w / "lanes" / "zz_old").is_dir()
-
-
-def test_trim_drops_object_files_of_idle_lanes_only(lanes):
-    w, m, env = lanes
-    for key, age in (("zz_old", 1), ("zz_new", 0)):
-        _touch_lock(w, key, age)
-        t = w / "lanes" / key / "src" / "build64-ninja" / "CMakeFiles"
-        t.mkdir(parents=True)
-        (t / "a.o").write_bytes(b"x" * (2 << 20))
-        (t / "keep.a").write_bytes(b"y")
-        stamp = time.time() - age * 86400
-        for p in (t, t.parent, t.parent.parent, t.parent.parent.parent, w / "lanes" / key):
-            os.utime(p, (stamp, stamp))
-        for f in (t / "a.o", t / "keep.a"):
-            os.utime(f, (stamp, stamp))
-    r = cleanup(env, "trim", "3")
-    assert r.returncode == 0, r.stdout + r.stderr
-    base = w / "lanes" / "zz_old" / "src" / "build64-ninja" / "CMakeFiles"
-    assert not (base / "a.o").exists() and (base / "keep.a").exists()      # only objects go
-    assert (w / "lanes" / "zz_new" / "src" / "build64-ninja" / "CMakeFiles" / "a.o").exists()
+    assert 'bash "$CLEAN" idle' not in dw and 'bash "$CLEAN" trim' not in dw
 
 
 @pytest.mark.skipif(os.name == "nt", reason="hardlink inode checks run on the box")
