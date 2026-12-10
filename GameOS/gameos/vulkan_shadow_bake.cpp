@@ -1413,8 +1413,11 @@ bool ShadowBake::ensureIncremental() {
 // One parity's copy of the height grid the dirty batches read.
 bool ShadowBake::uploadIncHeights(uint32_t par) {
     mc2_hitch2::Scope heightsScope("shadow.inc.heightUpload");
-    if (!makeGpuReadBuffer(incHeights_[par], allocator_, device_, heights_.size() * sizeof(float), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, "shadow.bake.dirtyHeights") ||
-        !incHeights_[par].upload(heights_.data(), heights_.size() * sizeof(float))) return false;
+    // Built beside the parity's current copy and swapped in on success: a refused allocation or upload leaves the copy (and its generation) as they were.
+    OwnedBuffer fresh;
+    if (!makeGpuReadBuffer(fresh, allocator_, device_, heights_.size() * sizeof(float), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, "shadow.bake.dirtyHeights") ||
+        !fresh.upload(heights_.data(), heights_.size() * sizeof(float))) return false;
+    incHeights_[par] = std::move(fresh);
     incHeightsGen_[par] = heightsGen_;
     return true;
 }
