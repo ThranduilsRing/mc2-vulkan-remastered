@@ -809,6 +809,22 @@ extern "C" void mission_phase_mark(mc2::czstring name)
     }
 }
 
+// One line per warm-up edge: the sim tick (`turn`), the engine frame counter and the process memory, so the warm-up's effect on each is read, not assumed.
+#ifdef _WIN32
+extern "C" __declspec(dllimport) int __stdcall K32GetProcessMemoryInfo(void* process, void* counters, unsigned long cb);
+#endif
+extern long turn;   // code/mission: the sim tick
+static void warmupProbe(const char* edge)
+{
+    double wsMb = -1.0, privMb = -1.0;
+#ifdef _WIN32
+    struct Counters { unsigned long cb, pageFaults; size_t peakWs, ws, qpp, qp, qnpp, qnp, pagefile, peakPagefile, priv; } c{};
+    c.cb = sizeof c;
+    if (K32GetProcessMemoryInfo(reinterpret_cast<void*>(static_cast<intptr_t>(-1)), &c, sizeof c)) { wsMb = c.ws / 1048576.0; privMb = c.priv / 1048576.0; }
+#endif
+    mc2::fmt::print_out("[WARMUP_PROBE] edge={} turn={} frame={} ws_mb={:.1f} private_mb={:.1f}\n", edge, static_cast<long>(turn), g_mc2FrameCounter.load(std::memory_order_relaxed), wsMb, privMb);
+}
+
 // LOAD-PHASE-FACTS-1: emit one consolidated line summarizing the phase
 // breakdown recorded since mission_phase_begin(). Each phaseN=NAME:MS is
 // the wall-clock delta since the PREVIOUS mark (or since mission_load_start
@@ -820,7 +836,9 @@ extern "C" void mission_phase_report()
     if (!SmokeMode::state().headless && g_loadingWindow) {
         // The frames from here are rendered behind the loading screen, sim paused, until they run steady (mission_warmup.h).
         // The reservation comes first: its ~100 ms is not a warm frame's time.
-        if (mc2vk::engineVulkanContextValid()) mc2vk::getOrCreateEngineVulkanContext().reserveSpareHostBlock();   // a new memory block mid-play is a ~90 ms frame
+        warmupProbe("before_reserve");
+        if (mc2vk::engineVulkanContextValid()) mc2vk::getOrCreateEngineVulkanContext().reserveSpareHostBlock();
+        warmupProbe("arm");   // a new memory block mid-play is a ~90 ms frame
         mc2::warmup::arm(g_loadingDraw, SDL_GetPerformanceCounter());
     }
     graphics::set_loading_draw(nullptr);
@@ -1347,6 +1365,7 @@ int gameos_main(int argc, char** argv)
 			if (mc2::warmup::frameDone(dt, wallMs / 1000.0, drew)) {
 				mc2::fmt::print_out("[WARMUP v1] frames={} last_ms={:.2f} best_ms={:.2f} wall_ms={:.1f} overlay={}\n", mc2::warmup::g_frames, mc2::warmup::g_lastMs, mc2::warmup::g_frames ? mc2::warmup::g_minMs : 0.0, wallMs, hadOverlay ? 1 : 0);
 				mc2::warmup::finish();
+				warmupProbe("finish");
 			}
 		}
 		// S9D: pin the per-frame animation clock too. frameRate feeds

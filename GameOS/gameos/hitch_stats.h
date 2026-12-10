@@ -210,11 +210,19 @@ inline ScopeTable& scopes() {
     return *t;
 }
 
+// The scope list is read only by the HITCH / HITCHSLOW lines (gos_smoke.cpp samplePerf). Without those diag tags each scope would still cost a mutex and a
+// scan of up to 160 slots per close (measured 0.03-0.05 ms per frame at ~100-150 scopes), so scopes are recorded only when a tag asks for them.
+// Cached once: the tag set comes from the environment, which is fixed before the first scope opens.
+inline bool scopesWanted() {
+    static const bool wanted = mc2_diag::tagRequested("HITCH") || mc2_diag::tagRequested("HITCHSLOW");
+    return wanted;
+}
+
 struct Scope {
     std::string_view name;
-    std::chrono::steady_clock::time_point t0 = std::chrono::steady_clock::now();
-    bool ended = false;
-    explicit Scope(std::string_view n) : name(n) {}
+    std::chrono::steady_clock::time_point t0;
+    bool ended;
+    explicit Scope(std::string_view n) : name(n), ended(!scopesWanted()) { if (!ended) t0 = std::chrono::steady_clock::now(); }
     void end() {   // closes the scope early so a long function can be split into consecutive named spans
         if (ended) return;
         ended = true;
