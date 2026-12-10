@@ -1907,17 +1907,27 @@ bool EnginePresentVk::init(VulkanContext& ctx, SDL_Window* window, uint32_t w, u
         return false;
     };
 
-    // Create the Vulkan surface on the visible SDL_WINDOW_VULKAN game window.
-    // SDL selects the native surface backend for this window.
     VkSurfaceKHR rawSurface = VK_NULL_HANDLE;
-    if (!SDL_Vulkan_CreateSurface(window_, s.inst, nullptr, &rawSurface))
+    s.offscreen = mc2::gate::get<"MC2_HEADLESS_PRESENT">();
+    if (s.offscreen) {
+        // Use the same composite and frame retirement as the existing offscreen path.
+        // A headless surface is optional; neither path needs an acquire or a swapchain.
+        if (vkCreateHeadlessSurfaceEXT) {
+            const VkHeadlessSurfaceCreateInfoEXT info{VK_STRUCTURE_TYPE_HEADLESS_SURFACE_CREATE_INFO_EXT};
+            if (vkCreateHeadlessSurfaceEXT(s.inst, &info, nullptr, &rawSurface) != VK_SUCCESS)
+                rawSurface = VK_NULL_HANDLE;
+        }
+        plog("MC2_HEADLESS_PRESENT=1: full offscreen composite, surface=%s",
+             rawSurface ? "VK_EXT_headless_surface" : "none");
+    } else if (!SDL_Vulkan_CreateSurface(window_, s.inst, nullptr, &rawSurface)) {
         return fail(std::string("SDL_Vulkan_CreateSurface: ") + SDL_GetError());
+    }
     s.surface = mc2vk::OwnedSurface(s.inst, rawSurface);
-    if (mc2::platform::AllowOffscreenPresentFallback()) {
+    if (!s.offscreen && mc2::platform::AllowOffscreenPresentFallback()) {
         // Xvfb is only presentable from the GPU its loader picks; on the others no queue family supports the window surface.
         // Run offscreen there (no swapchain, no present): the shared image is still composited and the capture readback reads it.
         // Offscreen only when EVERY family answered and none can present. A failed query is an error, not proof of "no present": the
-        // offscreen path has no frame pacing, so on a failed query keep the normal swapchain path (chooseQueuesAndPresentMode decides).
+        // offscreen path has no WSI pacing, so on a failed query keep the normal swapchain path.
         uint32_t qfCount = 0;
         vkGetPhysicalDeviceQueueFamilyProperties(s.phys, &qfCount, nullptr);
         bool anyPresent = false, queryFailed = false;

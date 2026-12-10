@@ -454,17 +454,26 @@ bool VulkanContext::init(bool wantPresent) {
     if (wantPresent && !mc2::platform::AppendVulkanSurfaceExtensions(instExts)) return false;
 
     swapchainColorspace_ = false;
-    if (wantPresent) {
+    const bool headlessPresent = !wantPresent && mc2::gate::get<"MC2_HEADLESS_PRESENT">();
+    if (wantPresent || headlessPresent) {
         uint32_t count = 0;
         vkEnumerateInstanceExtensionProperties(nullptr, &count, nullptr);
         std::vector<VkExtensionProperties> available(count);
         if (count) vkEnumerateInstanceExtensionProperties(nullptr, &count, available.data());
-        for (const auto& e : available)
-            if (std::strcmp(e.extensionName, VK_EXT_SWAPCHAIN_COLOR_SPACE_EXTENSION_NAME) == 0) {
-                instExts.push_back(VK_EXT_SWAPCHAIN_COLOR_SPACE_EXTENSION_NAME);
-                swapchainColorspace_ = true;
-                break;
+        if (wantPresent) {
+            for (const auto& e : available) {
+                if (std::strcmp(e.extensionName, VK_EXT_SWAPCHAIN_COLOR_SPACE_EXTENSION_NAME) == 0) {
+                    instExts.push_back(VK_EXT_SWAPCHAIN_COLOR_SPACE_EXTENSION_NAME);
+                    swapchainColorspace_ = true;
+                    break;
+                }
             }
+        } else if (std::ranges::any_of(available, [](const auto& e) {
+            return std::strcmp(e.extensionName, VK_EXT_HEADLESS_SURFACE_EXTENSION_NAME) == 0;
+        })) {
+            instExts.push_back(VK_KHR_SURFACE_EXTENSION_NAME);
+            instExts.push_back(VK_EXT_HEADLESS_SURFACE_EXTENSION_NAME);
+        }
     }
     uint32_t layerSpec = 0, layerImpl = 0;
     bool layerSettingsExt = false;
