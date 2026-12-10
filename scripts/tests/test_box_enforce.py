@@ -366,34 +366,106 @@ def test_the_probe_reads_the_boxs_release_and_main_refuses_through_it(monkeypatc
 
 # --- box-qc: a -j30 that got past the shim dies ---------------------------------------------------------------------------------------
 
-def test_box_qc_terms_an_overwide_ninja_and_its_children_and_logs_one_event(box, tmp_path):
+def test_box_qc_reaps_overwide_ninja_and_children(box, tmp_path, monkeypatch):
     import box_qc
-    box.add(10, "bash /workspace/lanes/box-lane-04/.job/.box_lane_x.sh", parent=1)
-    box.add(20, "ninja -C build64-ninja -j30 mc2", parent=10)
+    box.add(20, "ninja -C build64-ninja -j30 mc2")
     box.add(21, "/usr/bin/ccache clang++ -c a.cpp", parent=20)
     box.add(22, "clang++-20 -c a.cpp", parent=21)
-    box.add(30, "ninja -C build64-ninja -j8 mc2", parent=1)           # within BUILD_JOBS 16: left alone
-    box.add(31, "bash /usr/local/bin/ninja -C build64-ninja -j30 mc2", parent=1)   # the shim itself (argv[0] bash): the shim refuses, qc does not touch it
-    box.add(40, "ninja -j30 mc2", parent=1)                           # no -C: still a ninja
+    box.add(30, "ninja -C build64-ninja -j8 mc2")
+    box.add(31, "bash /usr/local/bin/ninja -C build64-ninja -j30 mc2")
+    box.add(40, "ninja -j30 mc2")
+    monkeypatch.setattr(box_qc, "STATE_DIR", str(tmp_path))
     plist = box_qc.procs(str(box.proc))
-    killed = []
-    events, dead = box_qc.kill_overwide_ninja(plist, 16, 1796932800.0, kill=lambda pid, sig: killed.append(pid), proc=str(box.proc))
-    assert sorted(killed) == [20, 21, 22, 40] and dead == {20, 21, 22, 40}
-    assert killed.index(22) < killed.index(21) < killed.index(20)     # children first
-    assert len(events) == 2 and "killed ninja pid 20 -j30 (> BUILD_JOBS 16)" in events[0] and "2 child process(es)" in events[0]
-    d = tmp_path / "state"
-    old = box_qc.STATE_DIR
-    box_qc.STATE_DIR = str(d)
-    try:
-        doc = box_qc.sample(now=1796932800.0, plist=plist, util={}, apps={}, cores_text=(BOX / "cores.env").read_text(), kill=lambda pid, sig: None)
-        assert len(doc["events"]) == 2 and doc["ninja_j_sum"] == 8      # the killed ones no longer count toward the width alarm
-        box_qc.write(doc)
-        doc2 = box_qc.sample(now=1796932860.0, plist=[], util={}, apps={}, cores_text=(BOX / "cores.env").read_text(), kill=lambda pid, sig: None)
-        assert doc2["events"] == doc["events"]                          # events persist across samples (read back from qc.json)
-    finally:
-        box_qc.STATE_DIR = old
+    events = dict(box_qc.reap(tmp_path, now=1000, proc=str(box.proc), plist=plist, build_jobs=16,
+                              kill=lambda *a: True))
+    assert set(events) == {20, 21, 22, 40}
+    assert all("exceeds BUILD_JOBS" in line for line in events.values())
+    doc = box_qc.sample(now=1000, plist=plist, util={}, apps={}, dead=events,
+                        cores_text=(BOX / "cores.env").read_text())
+    assert doc["events"] == list(events.values())
+    assert doc["ninja_j_sum"] == 8
+    assert not box_qc.reap(tmp_path, now=1000, proc=str(box.proc), kill=lambda *a: True)
 
 
-def test_box_qc_kills_nothing_without_a_build_jobs_budget():
+def test_box_qc_job_lease_and_done(box, tmp_path, monkeypatch):
     import box_qc
-    assert box_qc.kill_overwide_ninja([(1, ["ninja", "-j30"])], None, 1.0, kill=lambda *a: (_ for _ in ()).throw(AssertionError("must not kill")))[0] == []
+    from contextlib import nullcontext
+    import json
+
+    monkeypatch.setattr(box_qc, "STATE_DIR", str(tmp_path))
+    monkeypatch.setattr(box_qc, "lane_lock", lambda: nullcontext(tmp_path))
+    monkeypatch.setattr(box_qc.time, "time", lambda: 1000)
+    jobdir = tmp_path / "job"
+    jobdir.mkdir()
+    started = []
+    monkeypatch.setattr(box_qc.subprocess, "Popen", lambda command, **kw: started.append((command, kw)))
+    token = "a" * 32
+    box_qc.job_command("start", ["live", token, str(jobdir), "sleep", "900"])
+    assert started[0][0] == ["sleep", "900"] and started[0][1]["start_new_session"]
+    env = started[0][1]["env"]
+    assert env["MC2_BOX_LANE"] == "live" and env["MC2_BOX_JOB_ID"] == token
+    live = box_qc.lane_lease(tmp_path, "live")
+    assert live["until"] == 1000 + 45 * 60
+    assert json.loads((jobdir / "lane.json").read_text())["id"] == live["id"] == env["MC2_BOX_LEASE_ID"]
+
+    expired = box_qc.set_lane_lease(tmp_path, "expired", 900, 60)
+    for pid, lane, doc in [(10, "expired", expired), (20, "live", live)]:
+        box.add(pid, "sleep 900")
+        (box.proc / str(pid) / "environ").write_bytes(
+            f"MC2_BOX_LANE={lane}\0MC2_BOX_JOB_ID={token}\0MC2_BOX_LEASE_ID={doc['id']}\0".encode())
+    box.add(21, "ninja -C b -j30", parent=20)
+    box.add(30, "ninja -C b -j2")
+    (box.proc / "uptime").write_text("2000 0")
+    monkeypatch.setattr(box_qc.os, "sysconf", lambda _: 100, raising=False)
+    events = dict(box_qc.reap(tmp_path, now=1000, proc=str(box.proc), build_jobs=16, kill=lambda *a: True))
+    assert set(events) == {10, 30}
+    assert "lease expired" in events[10] and "unleased orphan" in events[30]
+
+    monkeypatch.setattr(box_run, "stale_client", lambda: None)
+    monkeypatch.setattr(box_run, "box_retired", lambda: False)
+    monkeypatch.setattr(sys, "argv", ["box_run.py", "done", "live"])
+    monkeypatch.setattr(box_run, "box_done", lambda lane, dry: box_qc.job_command("done", [lane]))
+    assert box_run.main() == 0
+    box_qc.job_command("renew", [str(jobdir)])
+    assert box_qc.lane_lease(tmp_path, "live")["done"]
+    box_qc.set_lane_lease(tmp_path, "live", 1001)
+    events = dict(box_qc.reap(tmp_path, now=1001, proc=str(box.proc), kill=lambda *a: True))
+    assert "reason=DONE" in events[20] and "reason=DONE" in events[21]
+
+
+@pytest.mark.parametrize("healthy_after_reap", [False, True])
+def test_merge_admission_rechecks_after_reaping(healthy_after_reap, monkeypatch, capsys):
+    import json
+    calls = []
+    def build(*args, **kwargs):
+        calls.append("build")
+        return {"ok": healthy_after_reap and len(calls) == 3, "problems": []}
+
+    monkeypatch.setattr(bhr, "build", build)
+    monkeypatch.setattr(bhr.qc, "reap_once", lambda: calls.append("reap"))
+    monkeypatch.setattr(bhr, "explain_processes", lambda doc: doc["problems"].append("pid 42 lane=live lease_age=50s"))
+    assert bhr.main(["--for", "merge"]) == (0 if healthy_after_reap else 1)
+    assert calls == ["build", "reap", "build"]
+    assert bool(json.loads(capsys.readouterr().out)["problems"]) != healthy_after_reap
+
+
+def test_box_idle_alarm_requires_ten_continuous_minutes(monkeypatch):
+    import box_qc
+    monkeypatch.setattr(box_qc, "lease", lambda now: (False, None, None))
+    monkeypatch.setattr(box_qc, "granted_merge", lambda _: False)
+    cores = "GPU0_CPUS=0-1\nGPU1_CPUS=2-3\nGATE_GPU=3"
+    util = {n: {"util": 4, "bus": str(n)} for n in (0, 1)}
+    def sample(now, previous):
+        return box_qc.sample(now=now, plist=[], apps={}, util=util, cores_text=cores, previous=previous)
+
+    previous = {}
+    for now in range(1000, 1600, 60):
+        previous = sample(now, previous)
+        assert "box idle" not in previous["alarms"]
+    assert "box idle" in sample(1600, previous)["alarms"]
+    assert "box idle" not in sample(2000, previous)["alarms"]
+    monkeypatch.setattr(box_qc, "granted_merge", lambda _: True)
+    assert sample(1600, previous)["idle_since"] is None
+    monkeypatch.setattr(box_qc, "granted_merge", lambda _: False)
+    monkeypatch.setattr(box_qc, "lease", lambda now: (True, now + 20, now))
+    assert sample(1600, previous)["idle_since"] is None

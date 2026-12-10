@@ -1400,6 +1400,13 @@ class LinkLost(OSError):
     """The SSH link to the box stayed down through every retry."""
 
 
+# Older box-qc scripts treat unknown arguments as a request to start the daemon.
+# Call the deployed handler directly so a missing lease implementation fails.
+LEASE_COMMAND = "python3 -c " + shlex.quote(
+    "import runpy,sys; sys.exit(runpy.run_path('/workspace/bin/box-qc')['job_command'](sys.argv[1],sys.argv[2:]))"
+)
+
+
 def retry_ssh(cmd, attempts=4, backoff_cap=None, **kwargs):
     for attempt in range(attempts):
         try:
@@ -1414,7 +1421,7 @@ def retry_ssh(cmd, attempts=4, backoff_cap=None, **kwargs):
             _backoff(min(2 ** attempt, backoff_cap or 2 ** attempt))
 
 
-def launch_job(job, script, args, out_remote):
+def launch_job(job, script, args, out_remote, lane, job_id):
     # A dropped launch acknowledgement can be retried with the same run ID.
     # Validate the script before starting, even if SSH delivered a partial stdin.
     data = REMOTE.encode()
@@ -1423,7 +1430,8 @@ def launch_job(job, script, args, out_remote):
               f"cat > {script}.new.$$; "
               f"test \"$(sha256sum {script}.new.$$ | cut -d' ' -f1)\" = {digest}; "
               f"mv {script}.new.$$ {script}; "
-              f"setsid -f bash -c {shlex.quote(JOB)} box-job {job} {out_remote} "
+              f"{LEASE_COMMAND} start {shlex.quote(lane)} {job_id} {job} "
+              f"bash -c {shlex.quote(JOB)} box-job {job} {out_remote} "
               f"{args} </dev/null >>{job}/run.log 2>&1")
     retry_ssh([*SSH_STDIN, launch], input=data, capture_output=True)
 
@@ -1472,7 +1480,12 @@ def poll_job(job, local_out):
             "elif flock -n lock true; then printf 'rc '; cat rc 2>/dev/null || echo 77; fi; "
             "for f in *.tar; do [ ! -f \"$f\" ] || stat -c '%n %s' \"$f\"; done")
     deadline = time.monotonic() + 60
+    next_renew = 0
     while True:
+        if time.monotonic() >= next_renew:
+            retry_ssh([*SSH, f"if [ -f {job}/lane.json ]; then {LEASE_COMMAND} renew {job}; fi"],
+                      attempts=POLL_ATTEMPTS, backoff_cap=30, capture_output=True)
+            next_renew = time.monotonic() + 60
         rc, parts = None, []
         for line in retry_ssh([*SSH, poll], attempts=POLL_ATTEMPTS, backoff_cap=30, capture_output=True, text=True).splitlines():
             name, _, size = line.partition(" ")
@@ -1722,6 +1735,14 @@ def deploy_box(revert=None):
     return run([*SSH, f"bash /workspace/mc2-box.incoming/deploy.sh revert {revert}".rstrip()]).returncode
 
 
+def box_done(lane, dry_run=False):
+    command = f"{LEASE_COMMAND} done {shlex.quote(lane)}"
+    if dry_run:
+        print(command)
+        return 0
+    return run([*SSH, command], timeout=SSH_CALL_TIMEOUT).returncode
+
+
 def main():
     global SSH_REPO
     ap =argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -1744,6 +1765,9 @@ def main():
     ap.add_argument("--local", action="store_true", help="run the rows on THIS PC's RTX 2070 via tools/pc_run.py (no box). Also MC2_BOX_LOCAL=1. An unanswered box does NOT fall back to the PC unless --allow-local")
     ap.add_argument("rows", nargs="*")
     a = ap.parse_args([x for x in sys.argv[1:] if x != "--"])
+    done = a.rows[:1] == ["done"]
+    if done and (len(a.rows) != 2 or not re.fullmatch(r"[A-Za-z0-9_-][A-Za-z0-9_./-]*", a.rows[1])):
+        ap.error("expected: box_run.py done <lane>")
     repo = Path(a.repo)
     SSH_REPO = repo
     stale = stale_client()
@@ -1751,10 +1775,12 @@ def main():
         print(stale, file=sys.stderr)
         return STALE_CLIENT_EXIT
     retired = box_retired()
-    box_only = bool(a.resume or a.probe or a.cleanup or a.deploy_box or a.seed or a.wait or a.status)
+    box_only = bool(done or a.resume or a.probe or a.cleanup or a.deploy_box or a.seed or a.wait or a.status)
     if retired and box_only and not a.dry_run:
         print(RETIRED_MESSAGE, file=sys.stderr)   # nothing on a retired box to probe, clean, seed, resume or wait on
         return RETIRED_EXIT
+    if done:
+        return box_done(lane_key(a.rows[1], ""), a.dry_run)
     local = a.local or os.environ.get("MC2_BOX_LOCAL") == "1" or retired
     if retired and not (a.local or os.environ.get("MC2_BOX_LOCAL") == "1"):
         print("[box_run] the BOX file carries retired=1 (A:/Games/mc2-ops/BOX): running the rows on the PC 2070 via tools/pc_run.py", file=sys.stderr, flush=True)
@@ -1890,7 +1916,7 @@ def main():
     args = " ".join(shlex.quote(arg) for arg in
                     (script, gpu, branch, sha, out_remote, str(cap0), rows_b64(a.rows), identity))
     print(f"[box_run] run={run_id} reports={local_out}", flush=True)
-    launch_job(job, script, f"{runner} {args}", out_remote)
+    launch_job(job, script, f"{runner} {args}", out_remote, identity, nonce)
     if a.detach:
         print(f"[box_run] DETACHED run={run_id}: collect with  py -3 tools/box_run.py --wait {run_id}", flush=True)
         return 0
