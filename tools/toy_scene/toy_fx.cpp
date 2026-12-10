@@ -134,6 +134,7 @@ std::vector<Shot> loadShots(const std::string& list) {
             if (name != p.name) continue;
             Shot s;
             s.name = p.name;
+            s.lineIndex = row;
             s.beam = false;
             s.loop = p.loop;
             s.period = p.period;
@@ -146,12 +147,13 @@ std::vector<Shot> loadShots(const std::string& list) {
             if (p.flight > 0) { s.muzzle.y += 28.0f * float(row); s.target.y += 28.0f * float(row); }   // a projectile flies across its lane like a beam
             else s.muzzle = s.target = {0, 28.0f * float(row), 6};
             ++row;
-            out.push_back(s);
+            out.insert(out.end(), std::max(s.missileCount, 1), s);
         }
         for (const auto& p : kPresets) {
             if (!all && name != p.name) continue;
             Shot s;
             s.name = p.name;
+            s.lineIndex = row;
             s.packet = p.packet;
             s.effectRow = p.row;
             if (!readShot(s)) { std::fprintf(stderr, "toy_fx: packet %d (%s) unreadable\n", p.packet, p.name); continue; }
@@ -163,7 +165,7 @@ std::vector<Shot> loadShots(const std::string& list) {
         if (comma >= list.size()) break;
     }
     // Centre the lanes about y = 0.
-    const float mid = 14.0f * float(std::max(0, int(out.size()) - 1));
+    const float mid = 14.0f * float(std::max(0, row - 1));
     for (auto& s : out) { s.muzzle.y -= mid; s.target.y -= mid; }
     return out;
 }

@@ -11,6 +11,7 @@ namespace toy_fx {
 // One looping shot: a stock beam weapon fired from `muzzle` to `target` (MC2 world space) every `period` seconds.
 struct Shot {
     std::string name;      // laser | mlaser | pulse | mpulse | blue (see kPresets)
+    size_t lineIndex = 0;  // bolts in a split rack share the shot's authored line
     int packet = 0;        // object2.pak packet index of the BeamProjectileData
     float bulge = 1, wiggle = 0, duration = 0.5f, uvRate = 0, uvRepeat = 1, unitLength = 1;
     unsigned midEdge = 0xffffff, middle = 0xffffff;
