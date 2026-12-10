@@ -31,4 +31,4 @@ def test_pass_is_spatial_and_the_option_is_not_an_env_gate():
     assert "MC2_" not in SOFTEN
     cpp = (ROOT / "GameOS" / "gameos" / "vulkan_post_screenfx_native.cpp").read_text(encoding="utf-8")
     assert "options::current().shadowSoften" in cpp and 'gate::get<"MC2_SHADOW_SOFTEN' not in cpp
-    assert "bool shadowSoften = true;" in (ROOT / "Gates" / "render_options.h").read_text(encoding="utf-8")   # ships on
+    assert "bool shadowSoften = false;" in (ROOT / "Gates" / "render_options.h").read_text(encoding="utf-8")   # ships off (owner 2026-12-09), player option

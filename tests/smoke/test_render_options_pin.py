@@ -29,7 +29,7 @@ def test_table_has_the_engines_options_with_their_defaults():
     assert t["PilotMode"].default is False
     assert t["RtTreeShadows"].default is True
     assert t["RtLampShadows"].default is True
-    assert t["ShadowSoften"].default is True
+    assert t["ShadowSoften"].default is False   # owner 2026-12-09: off by default
     assert t["UpdatedTrees"].default is False
     assert t["CameraView"].default == 2 and (t["CameraView"].lo, t["CameraView"].hi) == (0, 2)
     assert t["HdrOutput"].default == 0 and (t["HdrOutput"].lo, t["HdrOutput"].hi) == (0, 1)

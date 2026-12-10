@@ -74,6 +74,7 @@ private:
 	int advancedTabWanted = -1;		// page to switch to on the next frame (0 = the percent knobs, 1 = the per-class weapon ranges); -1 = leave it
 	bool stockLoaded = false;		// stockBands holds the gamesys.fit [WeaponRanges] read when the panel opened
 	mc2::rules::StockBands stockBands;
+	std::string stockSource = "MC2 Default";	// who set stockBands: "MC2 Default", or the selected mod whose gamesys.fit replaces it
 	void drawAdvanced();
 	void drawRanges( float em );
 

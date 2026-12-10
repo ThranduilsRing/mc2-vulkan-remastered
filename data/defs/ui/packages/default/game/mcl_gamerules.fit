@@ -1134,9 +1134,9 @@ GuiText {
     pageKey = "game.mcl_gamerules"
     role = "text"
     layer = "text"
-    rect = "130,528,540,52"
-    controlRect = "130,528,540,52"
-    textRect = "130,528,540,52"
+    rect = "130,524,419,64"
+    controlRect = "130,524,419,64"
+    textRect = "130,524,419,64"
     visibleText = ""
     font = "Agency Regular"
     fontSize = 19
