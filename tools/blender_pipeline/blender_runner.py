@@ -74,13 +74,25 @@ def gpu_startup_args():
     return ["--python", str(Path(__file__).resolve().with_name("blender_gpu.py"))]
 
 
+MAX_BLENDER_THREADS = 8   # 12-09: Blender lanes at default threads drove the 64-core box to load 85-98 and starved every other lane
+
+
+def blender_thread_args():
+    """`--threads N`, N <= MAX_BLENDER_THREADS. MC2_BLENDER_THREADS may lower it, never raise it past the cap."""
+    try:
+        want = int(os.environ.get("MC2_BLENDER_THREADS", MAX_BLENDER_THREADS))
+    except ValueError:
+        want = MAX_BLENDER_THREADS
+    return ["--threads", str(max(1, min(want, MAX_BLENDER_THREADS)))]
+
+
 def build_blender_cmd(blender_exe, script_path, args):
     """Build the headless command line (pure — unit-testable without Blender).
 
     Recipe args are passed after `--` as --key=value pairs; bool True becomes a
     bare flag, None/False keys are omitted.
     """
-    cmd = [str(blender_exe), "--background", "--factory-startup", "--disable-autoexec",
+    cmd = [str(blender_exe), "--background", "--factory-startup", "--disable-autoexec", *blender_thread_args(),
            *gpu_startup_args(), "--python", str(Path(script_path).resolve()), "--"]
     for k, v in args.items():
         if v is None or v is False:

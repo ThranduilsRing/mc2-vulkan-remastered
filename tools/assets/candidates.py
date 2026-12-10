@@ -261,7 +261,7 @@ def convert_fbx(source, destination, blender):
     import sys
     sys.path.insert(0, str(sys_path))
     import console_child
-    result = subprocess.run([str(blender), "--background", "--factory-startup", "--python-expr", expression],
+    result = subprocess.run([str(blender), "--background", "--factory-startup", "--threads", "8", "--python-expr", expression],
                             capture_output=True, text=True, **console_child.child_kwargs(redirected=True))
     if result.returncode or not destination.is_file():
         raise ValueError("Blender conversion failed: "+result.stderr[-2000:])
