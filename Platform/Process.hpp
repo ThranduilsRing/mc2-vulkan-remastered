@@ -7,6 +7,8 @@ bool OpenUrl(const char* url);
 struct CpuSample { unsigned long long idle = 0, total = 0, self = 0; };
 CpuSample SampleCpu();
 int ProcessId();
+// True while a process with this id exists (a reused id reads as alive). For sweeping state left by a dead owner.
+bool ProcessAlive(int pid);
 char* const* ProcessEnvironment();
 std::optional<int> OtherGameProcesses();
 [[noreturn]] void ExitImmediately(std::uint32_t code);

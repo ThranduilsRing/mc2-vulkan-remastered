@@ -899,7 +899,10 @@ TEST_CASE("net session honours the typed host address instead of binding every i
 
 TEST_CASE("net LAN address listing is numeric, non-loopback, repeatable and leaves ENet alone") {
     REQUIRE(enet_initialize() == 0);
-    ENetHost* host = enet_host_create(nullptr, 1, 1, 0, 0);
+    ENetAddress local{};
+    REQUIRE(enet_address_set_host_ip(&local, "127.0.0.1") == 0);
+    local.port = 0;   // a bound socket: servicing an unbound one fails on Windows regardless of the listing
+    ENetHost* host = enet_host_create(&local, 1, 1, 0, 0);
     REQUIRE(host);
     const auto first = net::lanAddresses();
     const auto second = net::lanAddresses();
