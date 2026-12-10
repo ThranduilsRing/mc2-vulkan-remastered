@@ -8,6 +8,7 @@
 #include <map>
 #include <optional>
 #include <string>
+#include <string_view>
 #include "terrtxm2_internal.h"
 #include "content_error.h"
 #include "texture_assets.h"
@@ -28,20 +29,19 @@ namespace {
 // in the original order, so the data and the sequence of accepted layers are unchanged. take() of an unstarted source loads inline.
 class SidecarPrefetch {
 public:
-    void start(const std::string& source) {
-        if (source.empty() || jobs_.count(source)) return;
-        jobs_.emplace(source, std::async(std::launch::async, [source] { return mc2::textures::loadCookedSidecar(source); }));
+    void start(std::string_view source) {
+        if (source.empty() || jobs_.find(source) != jobs_.end()) return;
+        jobs_.emplace(std::string(source), std::async(std::launch::async, [name = std::string(source)] { return mc2::textures::loadCookedSidecar(name); }));
     }
-    std::optional<RenderCore::KtxImage> take(const std::string& source) {
-        const auto it = jobs_.find(source);
-        if (it == jobs_.end()) return mc2::textures::loadCookedSidecar(source);
+    std::optional<RenderCore::KtxImage> take(std::string_view source) {
+        const auto found = jobs_.find(source);
+        if (found == jobs_.end()) return mc2::textures::loadCookedSidecar(source);
+        auto job = jobs_.extract(found);
         MC2_LOAD_SCOPE("materialArrays.prefetchWait");
-        auto result = it->second.get();
-        jobs_.erase(it);
-        return result;
+        return job.mapped().get();
     }
 private:
-    std::map<std::string, std::future<std::optional<RenderCore::KtxImage>>> jobs_;
+    std::map<std::string, std::future<std::optional<RenderCore::KtxImage>>, std::less<>> jobs_;
 };
 
 constexpr const char* kDetailNormalNames[9] = {
@@ -52,7 +52,7 @@ constexpr const char* kDetailNormalNames[9] = {
 // The sources the material block asks for on the usual path (stock files: grass and dirt take their alt sources, then the forest and
 // beach layers and the baked set). A mission biome file may replace the rock normal and disables the baked set, so those stay inline.
 // Any source not started here loads inline when asked for.
-void startDetailPrefetch(SidecarPrefetch& prefetch, const char* fileName) {
+void startDetailPrefetch(SidecarPrefetch& prefetch, std::string_view fileName) {
     const std::string biomePath = "data/missions/" + std::string(fileName) + ".biome.fit";
     const bool biome = fileExists(biomePath.c_str()) != 0;
     FullPathFileName grassPath, dirtPath, rockPath;
