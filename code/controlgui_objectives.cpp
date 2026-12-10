@@ -17,7 +17,10 @@ float objectivesPanelScale() {
     int x, y, width, height;
     gos_ComputeHudCanvasBox(Environment.drawableWidth, Environment.drawableHeight,
         &x, &y, &width, &height);
-    return mc2::objectives_panel::scaleForCanvasHeight(height);
+    // The text and art follow the player's UiScale step like the bottom HUD (relative to the shipped 100% step).
+    const float base = gos_GetHudScale();
+    const float step = base > 0.0f ? gos_GetHudScaleEffective() / base : 1.0f;
+    return mc2::objectives_panel::scaleForCanvasHeight(height) * step;
 }
 
 // Transform the complete queued panel so bitmap text, shadows and artwork
