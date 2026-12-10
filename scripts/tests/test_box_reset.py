@@ -356,3 +356,27 @@ def test_psi_and_throttle_hold_back_only_lane_admission(box, tmp_path, monkeypat
         assert doc["ok"] == (purpose == "merge"), doc
         for message in ("cpu pressure", "cgroup throttling", "load 55"):
             assert any(message in p for p in doc["pressure"])
+
+
+def test_cgroup_pressure_overrides_host_wide_load_and_psi(box, tmp_path, monkeypatch):
+    # 12-10: the host (other tenants) was at load 40 / PSI 35 % while our cgroup was idle: lane admission was refused as BOX_INFRA for hours
+    cg = tmp_path / "cg2"
+    cg.mkdir()
+    (cg / "cpu.max").write_text("3071999 100000\n")
+    (cg / "cpu.stat").write_text("nr_periods 3000\nnr_throttled 0\nthrottled_usec 0\n")
+    (cg / "cpu.pressure").write_text("some avg10=0.00 avg60=0.10 avg300=0.40 total=1\nfull avg10=0.00 avg60=0.00 avg300=0.00 total=0\n")
+    host = tmp_path / "hostpsi"
+    host.write_text("some avg10=53.00 avg60=51.00 avg300=43.00 total=1\n")
+    monkeypatch.setattr(bhr, "PSI", "")
+    monkeypatch.setattr(bhr, "HOST_PSI", str(host))
+    monkeypatch.setattr(bhr, "CGROUP", str(cg))
+    monkeypatch.setattr(os, "getloadavg", lambda: (55.0, 1.0, 1.0), raising=False)
+    assert bhr.psi_some_avg60() == 0.1
+    for name in ("gpus", "filler", "supervisor", "disk", "cores_check", "ninja_width", "engine_affinity", "corrected", "starvation", "queued_lane_rows", "cores_drift", "toolchain", "rows", "filler_rows"):
+        monkeypatch.setattr(bhr, name, lambda *args: [])
+    for purpose in ("merge", "lane"):
+        doc = bhr.build(now=1200.0, purpose=purpose)
+        assert doc["ok"], doc
+        assert not any("load 55" in p for p in doc["pressure"])
+    (cg / "cpu.pressure").write_text("")   # no cgroup PSI: the host-wide file is the fallback and still blocks lanes
+    assert bhr.psi_some_avg60() == 51.0
