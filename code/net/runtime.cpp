@@ -111,6 +111,16 @@ std::vector<vfs::Entry> simEntries() {
             imports.insert(base + ".fbx");
         }
     }
+    {
+        std::vector<std::string> keys;
+        for (const auto& entry : entries) {
+            if (entry.key.starts_with("data/tgl/") && (entry.key.ends_with(".glb") || entry.key.ends_with(".fbx")) && !imports.contains(entry.key)) continue;
+            if (entry.key.starts_with("data/defs/chassis/") && !ModOwnerHasCapability(entry.key.c_str(), "package_chassis")) continue;
+            keys.push_back(entry.key);
+        }
+        // Host and client both stop here, so a name one side would drop can never leave the two peers on different bytes.
+        if (const auto error = unsafeSimNamesError(keys); !error.empty()) throw std::runtime_error(error);
+    }
     std::erase_if(entries, [&imports](const auto& entry) {
         if (entry.key.starts_with("data/tgl/") && (entry.key.ends_with(".glb") || entry.key.ends_with(".fbx")))
             return !imports.contains(entry.key);
@@ -165,7 +175,9 @@ void readSimFile(const vfs::Entry& entry, SimFiles& files, std::size_t& total) {
 SimFiles readSimFiles() {
     SimFiles files;
     std::size_t total = 0;
-    for (const auto& entry : simEntries()) readSimFile(entry, files, total);
+    std::vector<vfs::Entry> entries;
+    try { entries = simEntries(); } catch (const std::runtime_error& error) { fail(error.what()); }
+    for (const auto& entry : entries) readSimFile(entry, files, total);
     if (files.empty()) fail("simulation manifest is empty");
     return files;
 }

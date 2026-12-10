@@ -12,6 +12,7 @@
 #include <cstdlib>
 #include <stdexcept>
 #include <algorithm>
+#include <iterator>
 #include <mutex>
 #include <condition_variable>
 #include <system_error>
@@ -91,7 +92,9 @@ std::uint32_t delayForRtt(std::uint32_t rtt, std::uint32_t jitter) {
     const auto budget = static_cast<std::uint64_t>(rtt) + 2ull * jitter;
     return static_cast<std::uint32_t>(std::clamp<std::uint64_t>((budget * 30 + 999) / 1000 + 2, 3, 12));
 }
-bool simDataPath(std::string_view path) {
+namespace {
+// Directory + extension rows of the synced simulation data; the name itself is not judged here.
+bool simDataRow(std::string_view path) {
     // Geometry and clips supply simulation sockets and clocks. Sync their sources;
     // textures remain cosmetic (embedded textures travel with an imported model).
     // a sim-affecting mod is identified by its effective bytes rather than its label.
@@ -109,10 +112,20 @@ bool simDataPath(std::string_view path) {
         {"data/tgl/", "|ini|tgl|agl|ase|glb|fbx|bin|json|"},
         {"data/anim_overrides/", "|json|ase|agl|"},
     };
+    const auto dot = path.rfind('.');
+    if (dot == path.npos) return false;
+    const auto extension = "|" + std::string(path.substr(dot + 1)) + "|";
+    for (const auto& row : rows)
+        if (path.starts_with(row.directory) && row.extensions.find(extension) != row.extensions.npos) return true;
+    return false;
+}
+}
+bool simDataPath(std::string_view path) {
     if (path.size() > 512 || path.find("..") != path.npos || path.find_first_of("\\:") != path.npos) return false;
-    // Stock content is lowercase ASCII. Anything else aliases: bytes >= 0x80 and "~" (8.3 short names, superscript device
-    // names such as com\xb9) can reach a file the cache already verified under another name.
-    if (!std::ranges::all_of(path, [](unsigned char c) { return (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_' || c == '.' || c == '/' || c == '-'; })) return false;
+    // Stock content is lowercase ASCII (VFS keys are lowercased by NormalizeKey before they reach this check), plus the
+    // ordinary space that stock and mod file names use ("gray death dropship.ini"). Anything else aliases: bytes >= 0x80 and "~"
+    // (8.3 short names, superscript device names such as com\xb9) can reach a file the cache already verified under another name.
+    if (!std::ranges::all_of(path, [](unsigned char c) { return (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_' || c == '.' || c == '/' || c == '-' || c == ' '; })) return false;
     // Every component must name one ordinary file or directory on every platform: no empty or "." parts, no trailing
     // dot or space (Windows drops them, aliasing another name) and no Windows device names (a file called con.csv opens the console).
     for (std::size_t begin = 0; begin <= path.size();) {
@@ -126,12 +139,21 @@ bool simDataPath(std::string_view path) {
         if (stem.size() == 4 && (stem.starts_with("com") || stem.starts_with("lpt")) && stem[3] >= '1' && stem[3] <= '9') return false;
         begin = end + 1;
     }
-    const auto dot = path.rfind('.');
-    if (dot == path.npos) return false;
-    const auto extension = "|" + std::string(path.substr(dot + 1)) + "|";
-    for (const auto& row : rows)
-        if (path.starts_with(row.directory) && row.extensions.find(extension) != row.extensions.npos) return true;
-    return false;
+    return simDataRow(path);
+}
+std::string unsafeSimNamesError(const std::vector<std::string>& keys) {
+    std::string names;
+    std::size_t count = 0;
+    for (const auto& key : keys) {
+        std::string folded = key;
+        for (auto& c : folded) if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
+        std::ranges::replace(folded, '\\', '/');
+        if (!simDataRow(folded) || simDataPath(key)) continue;
+        if (count++ < 8) names += "\n  " + key;
+    }
+    if (!count) return {};
+    if (count > 8) names += "\n  ... and " + std::to_string(count - 8) + " more";
+    return "simulation data names cannot be synced safely (rename or remove them; not silently skipped):" + names;
 }
 bool localSimAsset(std::string_view path) {
     return path.starts_with("data/tgl/") || path.starts_with("data/anim_overrides/");
@@ -412,6 +434,18 @@ save::Bytes SimTransfer::receive(std::span<const std::uint8_t> packet) {
     return bad();
     } catch (const std::exception& exception) {
         error = "simulation cache failure: " + std::string(exception.what()); return {};
+    }
+}
+void SimTransfer::verifyCache() const {
+    // Streamed so a mount does not hold the whole sim set in memory twice.
+    for (const auto& [name, bytes] : files) {
+        if (cacheRoot.empty() || localSimAsset(name)) continue;
+        const auto expected = verifiedDigests_.find(name);
+        if (expected == verifiedDigests_.end()) throw std::runtime_error("match cache file was never verified: " + name);
+        std::ifstream input(cacheFile(cacheRoot, name), std::ios::binary); // path-audit: loose-only; private match cache
+        if (!input) throw std::runtime_error("cannot read match cache: " + name);
+        save::Bytes data{std::istreambuf_iterator<char>(input), std::istreambuf_iterator<char>()};
+        if (save::sha256(data) != expected->second) throw std::runtime_error("match cache file changed after verification: " + name);
     }
 }
 SimFiles SimTransfer::readFiles() const {
@@ -804,6 +838,8 @@ save::Digest Session::mountMatchData() {
     auto& transfer = *impl_->transfer;
     // Idempotent: a second mount must not replace the mounted data with the moved-from (empty) file map.
     if (!impl_->matchMounted) {
+        // The VFS serves these files from disk with no further check: re-hash them against the digests they were accepted with.
+        transfer.verifyCache();
         vfs::setMatchData(std::move(transfer.files), simDataPath, localSimAsset, transfer.cacheRoot, transfer.cacheLease);
         impl_->matchMounted = true;
     }

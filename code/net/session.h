@@ -11,6 +11,9 @@ inline constexpr std::uint32_t protocolVersion = 8;
 inline constexpr std::size_t maxPacketBytes = 256 * 1024;
 using SimFiles = std::map<std::string, save::Bytes>;
 bool simDataPath(std::string_view path);
+// Names that sit in a synced simulation directory with a synced extension but fail simDataPath: non-empty error text
+// (the offending names) when there are any. Such names are never silently left out of the sync or the hash.
+std::string unsafeSimNamesError(const std::vector<std::string>& keys);
 bool localSimAsset(std::string_view path);
 // Twice the measured BT2018 sim set: 35,927,889 bytes, including model hash records.
 inline constexpr std::size_t maxSimDataBytes = 71855778;
@@ -29,6 +32,8 @@ public:
     explicit SimTransfer(bool host, SimFiles files, std::string cacheBase = {});
     save::Bytes begin();
     SimFiles readFiles() const;
+    // Throws when a cached file no longer matches the digest it was accepted with (the mount path, which reads from disk).
+    void verifyCache() const;
     std::string cacheRoot;
     std::shared_ptr<void> cacheLease;
     save::Digest contentHash{};
