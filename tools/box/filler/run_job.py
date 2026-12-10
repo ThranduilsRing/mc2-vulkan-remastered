@@ -100,8 +100,6 @@ def device_verdict(log_text, want=None):
 def main():
     gpu = int(sys.argv[1])
     sha = (F / "current_sha").read_text().strip()
-    if gpu == 0:   # GPU 0 is present-bound (68-72 ms/frame): its perf numbers are not comparable, so perf poses run on GPUs 1-2 only
-        sys.exit(2)
     if quiet_slot_live():   # a perf row asked for a quiet box (worker.sh checks this too; this covers a worker that started first)
         sys.exit(2)
     picked = pick(sha, gpu)
