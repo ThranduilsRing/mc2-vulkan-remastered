@@ -146,7 +146,7 @@ void dropArenaSpans(RenderSnapshot& snap) {
     snap.staticPropPackets = {};
 }
 
-std::string jsonEscape(mc2::czstring s) { return mc2::json::escape(s); }
+std::string jsonEscape(mc2::czstring s) { return s ? mc2::json::escape(s) : std::string(); }
 
 std::filesystem::path outputDir() {
     const std::string dir = mc2::gate::str<"MC2_DEBUG_STATE_DUMP_DIR">();   // "" when unset or empty

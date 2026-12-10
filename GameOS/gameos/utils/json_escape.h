@@ -1,14 +1,14 @@
 #pragma once
 // Escapes a C string for embedding between double quotes in a JSON document (RFC 8259 section 7).
 #include <string>
+#include <string_view>
 
 namespace mc2::json {
 
-inline std::string escape(const char* s) {
+inline std::string escape(std::string_view s) {
     std::string out;
-    if (!s) return out;
-    for (; *s; ++s) {
-        const unsigned char c = static_cast<unsigned char>(*s);
+    for (const char ch : s) {
+        const unsigned char c = static_cast<unsigned char>(ch);
         switch (c) {
             case '"':  out += "\\\""; break;
             case '\\': out += "\\\\"; break;
