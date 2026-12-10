@@ -172,7 +172,7 @@ void Mission::updateMissionTest(bool report) {
                 mc2::fmt::print_err("[MISSION_REMOVE v1] gone t={:.2f} wid={} name={} last={:.0f},{:.0f}\n", scenarioTime, it->first, it->second.name.c_str(), it->second.x, it->second.y);
                 it = listed.erase(it);
             }
-            if (!removed && scenarioTime >= at && eye && !eye->inMovieMode) {
+            if (!removed && scenarioTime >= at) {
                 for (long i = 0; i < ObjectManager->getNumMovers(); ++i) {
                     auto* m = ObjectManager->getMover(i);
                     if (m && m->getExists() && (std::to_string(m->getWatchID()) == want || std::string_view(m->getName() ? m->getName() : "").find(want) != std::string_view::npos)) {
