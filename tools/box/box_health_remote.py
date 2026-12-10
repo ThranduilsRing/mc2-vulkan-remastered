@@ -116,10 +116,27 @@ def gpus(now, problems):
     return res
 
 
+def filler_lease_problems(F, stopped, sha, problems, now=None):
+    """The filler's pause is a lease and its install must exist. WHY: 12-10 the filler sat STOPped 86 min with no lease, and its install was deleted
+    ~49 min before anybody saw it. STOP.until = epoch seconds (written by stop.sh --until <minutes>)."""
+    now = time.time() if now is None else now
+    if stopped:
+        until = read(f"{F}/STOP.until").strip()
+        if not until.isdigit():
+            problems.append("filler STOP present without a lease file /workspace/filler/STOP.until (epoch seconds): the filler may stay stopped forever")
+        elif int(until) < now:
+            problems.append(f"filler STOP lease expired {int(now) - int(until)}s ago (/workspace/filler/STOP.until): restart it (bash /workspace/filler/run.sh) or renew the lease")
+    if not os.path.isdir(f"{F}/install"):
+        problems.append("filler install missing (/workspace/filler/install): the filler cannot run; re-sync it (bash /workspace/filler/sync.sh)")
+    if not sha:
+        problems.append("filler current_sha missing (/workspace/filler/current_sha): no verified install to run")
+
+
 def filler(problems):
     F = sup.FILLER
     stopped = os.path.exists(f"{F}/STOP")
     sha = read(f"{F}/current_sha")
+    filler_lease_problems(F, stopped, sha, problems)
     rc, tip = sh(["git", "--git-dir", sup.MIRROR, "rev-parse", "-q", "--verify", sup.NIFTY + "^{commit}"])
     workers = {}
     for g in sup.filler_gpus():
