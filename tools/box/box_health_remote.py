@@ -23,7 +23,8 @@ VVL_DIR = sup.W + "/toolchains/vvl-1.4.350.0"
 HEARTBEAT_MAX_S = 120
 WARN_FREE_GB = 30
 SYSFS = os.environ.get("MC2_BOX_SYSFS", "/sys")
-PSI = os.environ.get("MC2_BOX_PSI", "/proc/pressure/cpu")
+PSI = os.environ.get("MC2_BOX_PSI", "")   # "" = the container's own cgroup cpu.pressure (falls back to the host-wide /proc/pressure/cpu when the cgroup has none)
+HOST_PSI = "/proc/pressure/cpu"
 PSI_PROBLEM = 25.0               # CPU pressure "some" avg60 (%) above which the box is over its quota
 THROTTLE_PROBLEM = 0.02          # share of cgroup periods throttled over the last ~10 min above which the box is over its quota
 TREND_WINDOW_S = 600
@@ -319,8 +320,16 @@ def build_queue(now, warnings):
 
 def psi_some_avg60():
     """avg60 of the `some` line of /proc/pressure/cpu (percent of the last minute something waited for CPU), None when unreadable"""
-    m = re.search(r"^some .*\bavg60=([0-9.]+)", read(PSI), re.M)
+    m = re.search(r"^some .*\bavg60=([0-9.]+)", read(psi_path()), re.M)
     return float(m.group(1)) if m else None
+
+
+def psi_path():
+    """/proc/pressure/cpu and os.getloadavg() are HOST-wide in this vast.ai container (12-10: other tenants held the host at load 40 / PSI 35 % while our cgroup used 1.4 CPUs and its
+    cpu.pressure read 0, and every lane admission was refused as BOX_INFRA). The pressure that matters is the cgroup's own."""
+    if PSI:
+        return PSI
+    return f"{CGROUP}/cpu.pressure" if read(f"{CGROUP}/cpu.pressure").strip() else HOST_PSI
 
 
 def throttle_trend(now, periods, throttled, path):
@@ -448,8 +457,9 @@ def cpu(warnings, problems=None, now=None, pressure=None):
     stat = dict(ln.split() for ln in read(f"{CGROUP}/cpu.stat").splitlines() if len(ln.split()) == 2)
     lvq = round(load[0] / quota, 2) if quota else None
     pressure = warnings if pressure is None else pressure
-    if lvq and lvq > 1:
-        pressure.append(f"load {load[0]} > cpu quota {quota} (runs are throttled; timings unreliable)")
+    own_cgroup_psi = psi_path() == f"{CGROUP}/cpu.pressure"
+    if lvq and lvq > 1:   # os.getloadavg() is host-wide: with a cgroup PSI to judge by it is only a warning, never a lane-admission problem
+        (warnings if own_cgroup_psi else pressure).append(f"load {load[0]} > cpu quota {quota} (host-wide load average: " + ("other tenants may be the cause, our cgroup PSI decides)" if own_cgroup_psi else "runs are throttled; timings unreliable)"))
     psi = psi_some_avg60()
     share = None
     if problems is not None:
