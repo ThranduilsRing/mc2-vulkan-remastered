@@ -72,3 +72,10 @@ def test_autosync_up_to_date_when_sha_matches(tmp_path, monkeypatch):
     monkeypatch.setattr(sup, "FILLER", str(filler))
     monkeypatch.setattr(sup, "git_mirror", lambda *a: (0, "b" * 40))
     assert sup.autosync({"synced_tried": []}, 1, holders=set()) == "up to date"
+
+
+def test_sync_configures_imgui_on_and_reconfigures_a_tree_without_it():
+    # 12-10 main red: a filler tree configured without MC2_IMGUI=ON (option default OFF) compiled ImGui out; the first HUD frame SIGSEGV'd (GImGui null)
+    cfg = SYNC[SYNC.index("cmake -S ."):SYNC.index("configure.log")]
+    assert "-DMC2_IMGUI=ON" in cfg
+    assert 'grep -q "^MC2_IMGUI:BOOL=ON" build64-ninja/CMakeCache.txt' in SYNC and "rm -f build64-ninja/build.ninja" in SYNC
