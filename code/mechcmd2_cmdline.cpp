@@ -278,7 +278,11 @@ void __stdcall GetGameOSEnvironment(mc2::czstring CommandLine )
 	ParseCommandLine(CommandLine);
 
 	if (SmokeMode::state().enabled) {
-		if ((!justStartMission || GuiRuntime::IsEditorMode()) && mc2::gate::str<"MC2_BOOT_TO_SCREEN">() != "mainmenu") {
+		if ((!justStartMission
+#ifdef MC2_IMGUI
+			|| GuiRuntime::IsEditorMode()
+#endif
+			) && mc2::gate::str<"MC2_BOOT_TO_SCREEN">() != "mainmenu") {
 			justStartMission = true;
 			strncpy(missionName, SmokeMode::state().mission.c_str(), sizeof(missionName) - 1);
 			missionName[sizeof(missionName) - 1] = '\0';
