@@ -187,7 +187,15 @@ struct ScopeTable {
         s.n = n_;
         return s;
     }
-    void reset() { std::lock_guard<std::mutex> lock(m_); n_ = 0; }
+    // One lock for both: a scope added by the present worker between a separate snapshot() and reset() was cleared without ever being reported.
+    Snapshot snapshotAndReset() {
+        std::lock_guard<std::mutex> lock(m_);
+        Snapshot s;
+        for (int i = 0; i < n_; ++i) s.slots[i] = slots_[i];
+        s.n = n_;
+        n_ = 0;
+        return s;
+    }
 private:
     std::mutex m_;
     Slot slots_[kMax];
