@@ -11,6 +11,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from tools.mech_import import walk_audit as W
 
 SIM_MPS = 10.0            # gesture EndVel, metres a second
+RUN_MPS = 17.0            # gesture 7 (run) EndVel: distinct, so swapped gesture indices fail
 HEIGHT_M = 10.0           # chassis height in the fixture's scale table
 FOOT_SWEEP = 0.3          # stance foot travels +-0.3 m about the hip over half a cycle
 
@@ -53,7 +54,7 @@ def _fixture(tmp_path, hold=False):
     glb.parent.mkdir(parents=True)
     glb.write_text(json.dumps(doc))                       # parity.Asset reads a JSON glTF as well as a GLB
     glb.with_suffix(".package.json").write_text(json.dumps({"chassisId": "mw5:testmech", "trueHeightM": 2.0}))
-    glb.with_suffix(".ini").write_text(f"[Gestures4]\nEndVel={SIM_MPS}\n[Gestures7]\nEndVel={SIM_MPS}\n")
+    glb.with_suffix(".ini").write_text(f"[Gestures4]\nEndVel={SIM_MPS}\n[Gestures7]\nEndVel={RUN_MPS}\n")
     root = tmp_path / "root" / "mclib"
     root.mkdir(parents=True)
     (root / "mech_import_scale.h").write_text(f'{{"testmech", {HEIGHT_M}f, true}},\n')
@@ -86,3 +87,42 @@ def test_hold_heavy_forward_clip_gives_way_to_the_moving_clip():
     assert W.choose(W.WALK, 25.0, speeds) == W.WALK
     assert W.choose(W.WALK, 25.0, speeds, {W.WALK: 0.4, W.RUN: 0.0}) == W.RUN
     assert W.choose(W.WALK, 25.0, speeds, {W.WALK: 0.4, W.RUN: 0.4}) == W.WALK     # nothing better: keep it
+
+
+def test_walk_and_run_sim_speeds_come_from_their_own_gestures(tmp_path):
+    glb, root = _fixture(tmp_path)
+    row = W.audit(glb, glb.with_suffix(".ini"), W.heights(root))
+    assert row["sim_walk_wu"] == pytest.approx(SIM_MPS * W.WORLD_UNITS_PER_METER)
+    assert row["sim_run_wu"] == pytest.approx(RUN_MPS * W.WORLD_UNITS_PER_METER)
+
+
+def test_world_unit_constants_match_the_engine_sources():
+    import re
+    root = Path(__file__).resolve().parents[2]
+    scale = (root / "mclib" / "mech_import_scale.h").read_text(encoding="utf-8", errors="replace")
+    terrain = (root / "mclib" / "terrain.cpp").read_text(encoding="utf-8", errors="replace")
+    m = re.search(r"worldUnitsPerMetre\s*=\s*([0-9.]+)f", scale)
+    assert m and float(m.group(1)) == pytest.approx(W.WU_PER_METRE_SCALE)
+    m = re.search(r"\bworldUnitsPerMeter\s*=\s*([0-9.]+)f", terrain)
+    assert m and float(m.group(1)) == pytest.approx(W.WORLD_UNITS_PER_METER)
+
+
+def test_a_mech_without_an_ini_still_reports_its_clip_seam_and_hold_and_rank_excludes_it(tmp_path):
+    glb, root = _fixture(tmp_path)
+    row = W.audit(glb, None, W.heights(root))
+    assert row["walk_T"] == pytest.approx(1.0)              # clip-intrinsic values survive the missing sim speed
+    assert row["walk_seam"] < 0.1 and row["walk_cadence"] == 0.0 and row["walk_rate"] == 0.0
+    lines = []
+    W.rank([dict(row, mech="noini", pack="mw5")], out=lines.append)
+    assert any(l.startswith("incomplete") and "noini" in l for l in lines)
+    assert not any(l.startswith("mw5 ") for l in lines)    # no median over zero-filled placeholders
+
+
+def test_reach_gain_checks_the_segment_end_sample_too():
+    hip = [0.0, 0.0, 0.0]
+    foot = [[0.0, 0.0, 0.0], [0.0, 0.0, 0.0], [0.0, 0.0, 0.9]]      # frame 1 is planted (segment 1 -> 2); only its end sample is far
+    assert W.reach_gain([foot], [[1]], 2, [hip], [1.0]) < W.MAX_GAIN
+
+
+def test_a_clip_with_no_travel_or_duration_does_not_divide_by_zero():
+    assert W.strike(0.0, 0.0, 2.0) == 1.0
