@@ -86,3 +86,14 @@ game's load. The toy try is 35 to 100 times faster and you see every effect on o
 - gosFX layer (muzzle flash, ground/water miss effects via WeaponEffects) is compiled and runs in the toy, but is NOT yet proven visible: the orbit focus check line is off and no game-vs-toy pair exists for it. PPC, missiles, explosions/smoke: not started.
 - The 4096x2160 box sheet was not produced: the vast box refused SSH (connection refused) during the run.
 - box_run toyfx pre-build now prints compiler errors instead of a 200-line warning tail.
+
+## Toy-vs-game parity capture (toy-fx-8)
+
+WHAT: a reproducible live-sim game fire capture and a toy frame with the same camera and time since fire, compared on effect pixels only.
+WHY: the bookmark sweep freezes the sim, so it never shows fire; parity needs the live sim.
+
+- Game: `scripts/run_frame_sequence.py` with `MC2_CAMERA_PARK="x,y,rot,proj,alt@F>x,y,rot,proj,alt+N"`, `--start-frame 1900` (mission starts near render frame 1472; fire starts at scenarioTime 5 s), `MC2_LOG=1`, and `MC2_FX_FORCE_SPAWN=loop` (whole bank) or `3`..`8` (only the first firing mech, only weapon slot 0..5). `[FX_FORCE_SPAWN bank|packet]` log lines give the muzzle and hit points.
+- Age since fire per frame: `tools/toy_scene/fx_ages.py DIR`.
+- Toy: `--camera yaw,elev,dist` (the toy yaw is the game rot + 180), `--cam-target x,y,h`, `--fx-line mx,my,mz,tx,ty,tz` (mech-relative, heights above ground), `--time AGE`. A no-fx toy frame at the same `--time` is the toy background (water animates with time). Jobs live in `tools/toy_scene/parity_jobs/`, run by `fx_toy_batch.py` from one box `gpu:` row.
+- Metrics and pick sheet: `tools/toy_scene/fx_parity.py compare`.
+- Not comparable: terrain (the toy patch is not the mission terrain), so ground-glow footprint and beam height above ground differ by design; the game's mission HUD is masked as noise.
