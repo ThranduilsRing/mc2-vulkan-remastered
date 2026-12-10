@@ -21,6 +21,7 @@
 #include <string>
 #include <string_view>
 #include <utility>
+#include <vector>
 #include "missiongui_internal.h"
 #include "bldng.h"
 #include "Gates/gate.h"
@@ -44,6 +45,32 @@ struct WalkLeg {
 
 constexpr uint32_t kWalkFrameCap = 6000;   // a leg that never arrives still turns around
 
+// Per-frame state line for an object a verb just touched, so a proof can match each state change to the draw record the next
+// frame consumed (drawRecord_ is what the render extract copied last frame) and to the terrain dirty counter.
+struct Watch { long id; int framesLeft; std::string label; };
+std::vector<Watch> s_watch;
+constexpr int kWatchFrames = 24;
+
+void watch(long id, std::string_view label) { s_watch.push_back({id, kWatchFrames, std::string(label)}); }
+
+void printWatches() {
+	if (s_watch.empty() || !ObjectManager) return;
+	const bool log = mc2_diag::tagRequested("CMD_VERB");
+	for (auto& w : s_watch) {
+		if (log)
+			if (GameObjectPtr o = ObjectManager->findByPartId(w.id)) {
+				const auto* ba = dynamic_cast<BldgAppearance*>(o->getAppearance());
+				mc2::fmt::print(stderr, "[CMD_VERB] f={:d} watch {} id={:d} status={:d} destroyed={:d} flagSelected={:d} drawBars={:d} rec.valid={:d} rec.selected={:d} staticNow={:d} markAll={:d}\n",
+					mc2::fmt::as_u32(static_cast<unsigned long>(g_mc2FrameCounter.load(std::memory_order_relaxed))), mc2::fmt::safe(w.label.c_str()), mc2::fmt::as_i32(w.id),
+					mc2::fmt::as_i32(o->getStatus()), mc2::fmt::as_i32(o->isDestroyed() ? 1 : 0), mc2::fmt::as_i32(o->getSelected() ? 1 : 0), mc2::fmt::as_i32(o->getDrawBars() ? 1 : 0),
+					mc2::fmt::as_i32(ba && ba->drawRecord_.valid ? 1 : 0), mc2::fmt::as_i32(ba ? ba->drawRecord_.selected : -1),
+					mc2::fmt::as_i32(ba && ba->IsStaticNow() ? 1 : 0), mc2::fmt::as_u32(mc2::terrainDirtyQueue().markAllCount()));
+			}
+		--w.framesLeft;
+	}
+	std::erase_if(s_watch, [](const Watch& w) { return w.framesLeft <= 0; });
+}
+
 std::string upper(std::string_view sv) {
 	std::string s(sv);
 	for (auto& ch : s) ch = static_cast<char>(toupper(static_cast<unsigned char>(ch)));
@@ -64,7 +91,7 @@ std::expected<Building*, std::string_view> findBuilding(std::string_view arg, bo
 	const std::optional<long> id = nearest ? std::nullopt : parseId(arg);
 	const std::string needle = upper(arg);
 	const glm::vec3 cam = eye ? eye->getPosition() : glm::vec3(0.0f);
-	std::pair<float, Building*> best{1e30f, nullptr};
+	std::vector<std::pair<float, Building*>> cands;
 	for (long i = 0; i < ObjectManager->getNumBuildings(); ++i) {
 		Building* b = ObjectManager->getBuilding(i);
 		if (!b || !b->getExists() || b->isDestroyed() || !b->getAppearance()) continue;
@@ -78,19 +105,24 @@ std::expected<Building*, std::string_view> findBuilding(std::string_view arg, bo
 			if (upper(nm ? nm : "").find(needle) == std::string::npos) continue;
 		}
 		const glm::vec3 p = b->getPosition();
-		best = std::min(best, {(p.x - cam.x) * (p.x - cam.x) + (p.y - cam.y) * (p.y - cam.y), b});
+		cands.emplace_back((p.x - cam.x) * (p.x - cam.x) + (p.y - cam.y) * (p.y - cam.y), b);
 	}
-	if (!best.second) return std::unexpected(id ? "no such live building" : "no matching live building");
-	return best.second;
+	using Found = std::expected<Building*, std::string_view>;
+	if (cands.empty()) return Found(std::unexpected(id ? "no such live building" : "no matching live building"));
+	const auto& [nearestD, nearestB] = *std::ranges::min_element(cands);
+	(void)nearestD;
+	return Found(nearestB);
 }
 
-void kill(Building* b, UiCmdCtx& c, const char* verb) {
+void kill(Building* b, UiCmdCtx& c, bool generator) {
+	const char* verb = generator ? "kill-generator" : "destroy-building";
 	const long pid = b->getPartId();
 	const bool power = b->isPowerSource();
 	const glm::vec3 p = b->getPosition();
 	const float level = static_cast<BuildingTypePtr>(b->getObjectType())->getDamageLevel();
 	const unsigned markAllBefore = mc2::terrainDirtyQueue().markAllCount();
 	const long handle = b->getAppearance()->terrainPresentationHandle;
+	watch(pid, verb);
 	damageObject(b, level * 2.0f + 1.0f);   // the sim's own death path: explosion, LOS/subareas, appearance status, dirty marks
 	char buf[260];
 	mc2::fmt::to_buf(buf, "{} id={:d} power={:d} pos=({:.1f},{:.1f}) destroyed={:d} terrainHandle={:d} markAll={:d}->{:d}", mc2::fmt::safe(verb), mc2::fmt::as_i32(pid),
@@ -108,15 +140,18 @@ bool testGate(UiCmdCtx& c) {
 	return true;
 }
 
-Mover* findMover(std::string_view arg) {
-	if (!ObjectManager) return nullptr;
-	if (const auto id = parseId(arg)) return dynamic_cast<Mover*>(ObjectManager->findByPartId(*id));
+std::optional<Mover*> findMover(std::string_view arg) {
+	if (!ObjectManager) return std::nullopt;
+	if (const auto id = parseId(arg)) {
+		Mover* m = dynamic_cast<Mover*>(ObjectManager->findByPartId(*id));
+		return m ? std::optional<Mover*>(m) : std::nullopt;
+	}
 	const std::string needle = upper(arg);
 	for (long i = 0; i < ObjectManager->getNumMovers(); ++i) {
 		Mover* m = ObjectManager->getMover(i);
 		if (m && m->getName() && upper(m->getName()).find(needle) != std::string::npos) return m;
 	}
-	return nullptr;
+	return std::nullopt;
 }
 }   // namespace
 
@@ -129,7 +164,7 @@ bool MissionInterfaceManager::uiCmdVerbs(UiCmdCtx& c)
 		const std::string arg = line.substr(line.find(' ') + 1);
 		const auto b = findBuilding(arg, gen);
 		if (!b) { c.result = "blocked"; c.note = std::string(b.error()); }
-		else kill(*b, c, gen ? "kill-generator" : "destroy-building");
+		else kill(*b, c, gen);
 		return true;
 	}
 	if (line.starts_with("select-object ")) {
@@ -159,6 +194,7 @@ bool MissionInterfaceManager::uiCmdVerbs(UiCmdCtx& c)
 			if (s_pinnedId >= 0 && s_pinnedId != id)
 				if (GameObjectPtr prev = ObjectManager->findByPartId(s_pinnedId)) { prev->setTargeted(false); prev->setSelected(false); }
 			s_pinnedId = id;
+			watch(id, "select-object");
 			obj->setSelected(true);
 			obj->setTargeted(true);
 		}
@@ -177,9 +213,10 @@ bool MissionInterfaceManager::uiCmdVerbs(UiCmdCtx& c)
 			c.result = "blocked"; c.note = "walk-unit-offscreen <partId|name> <x,y>";
 			return true;
 		}
-		Mover* m = findMover(unit);
+		const auto found = findMover(unit);
+		Mover* m = found.value_or(nullptr);
 		const long homeCmdr = Commander::home ? Commander::home->getId() : -1;
-		if (!m || !commanderIdIs(m->getCommander(), homeCmdr)) { c.result = "blocked"; c.note = "no such player unit"; return true; }
+		if (!m ||!commanderIdIs(m->getCommander(), homeCmdr)) { c.result = "blocked"; c.note = "no such player unit"; return true; }
 		if (s_walk.active) { c.result = "blocked"; c.note = "a walk-unit-offscreen leg is already running"; return true; }
 		s_walk = {};
 		s_walk.active = true;
@@ -201,6 +238,7 @@ bool MissionInterfaceManager::uiCmdVerbs(UiCmdCtx& c)
 
 void MissionInterfaceManager::commandVerbsTick()
 {
+	printWatches();
 	if (s_pinnedId >= 0 && ObjectManager) {
 		if (GameObjectPtr o = ObjectManager->findByPartId(s_pinnedId); o && !o->isMover()) { o->setSelected(true); o->setTargeted(true); }
 		else s_pinnedId = -1;
