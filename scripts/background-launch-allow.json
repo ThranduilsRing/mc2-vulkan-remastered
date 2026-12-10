@@ -57,6 +57,7 @@
     "tools/pilot_replay_twice.py": "Runs tools/command_replay.py record (twice) to completion with console_child; the game itself is launched by that recorder through the vetted harness, not here.",
     "tools/assets/bc_cook.py": "Runs only the offline bcenc BC7/BC5 block encoder to completion with console_child and redirected stdio; never the game.",
     "scripts/tests/test_box_gpu_lock.py": "Runs Git Bash on the box_run GPU lock library with fake nvidia-smi/flock against temp directories with console_child; never launches the engine.",
+    "scripts/tests/test_box_enforce.py": "Runs Git Bash on the box ninja shim with fake ninja/taskset/nice and a fake git repo in temp dirs with console_child; never launches the engine.",
     "scripts/tests/test_box_reset.py": "Runs Git Bash on the box_run GPU lock library and remote half (bash -n) with fake nvidia-smi/flock against temp directories with console_child; never launches the engine.",
     "scripts/tests/test_release_payload.py": "Runs Git Bash on a copy of build_release.sh promote function against temp directories with console_child; never launches the engine.",
     "scripts/lane_finish_check.py": "Offline lane hand-off runs only Ninja targets, the deploy importer builder, pytest, contracts and git; console_child suppresses child windows. No engine launch.",
