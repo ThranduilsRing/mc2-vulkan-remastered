@@ -104,7 +104,7 @@ struct RenderOptions {
     bool groundAo = true;
     // Scattered ground pebbles (small stones on open ground; the grass look is untouched). A player setting; ships ON.
     bool groundPebbles = true;
-    // Sky + weather engine module (GameAdapters/SkyWeatherModule.h): the visible sky, cloud shadows and precipitation. Off = black sky, no cloud shadow, no rain drawn. Ships ON.
+    // Sky + weather engine module (GameAdapters/SkyWeatherModule.h): the atmosphere (aerial perspective), volumetric cloud shadows and authored mission weather. Off = the classic frame (HDRI sky, legacy cloud shadows and rain). Ships ON.
     bool skyWeather = true;
     // Fog-of-war darkening (LIGHTING-08): terrain outside the visual range of your units is mildly darkened (the tuned strength, 15%). Render only; ships ON.
     bool fogOfWarDarkening = true;

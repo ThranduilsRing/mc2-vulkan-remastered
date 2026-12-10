@@ -1013,8 +1013,7 @@ unsigned gosPostProcess::runVkPostScreenFxNative()
     // Per-pass parity guards — EXACT mirrors of the GL bodies' early-outs.
     const bool wantFow = g_fx.cloudGate != 0 && sceneHasTerrain_ && s_fowCount >= 0 && s_fowStrength * s_fowScale > 0.f;
     const bool cloudReal = g_fx.cloudGate != 0
-        && enableCloudShadow_ && sceneHasTerrain_
-        && mc2::options::current().skyWeather;   // the sky + weather module's player switch (GameAdapters/SkyWeatherModule.h)
+        && enableCloudShadow_ && sceneHasTerrain_;
     const bool wantCloud = cloudReal || wantFow;
     const bool wantShore = g_fx.shoreGate != 0
         && shorelineEnabled_ && sceneHasTerrain_
@@ -1076,7 +1075,8 @@ unsigned gosPostProcess::runVkPostScreenFxNative()
         // Cloud shadows are sun shadows: they fade at night like the others (vulkan_mover_shadow.cpp).
         p.cloudStrength = cloudStrength_ * (1.0f - 0.85f * mc2NightLightFactor());
         p.cloudOctaves  = cloudOctaves_;
-        const bool volumetric = mc2::options::current().atmosphereQuality > 0 && skyNumber_ > 0
+        // The sky + weather module's player switch (GameAdapters/SkyWeatherModule.h) selects the volumetric shadow; off keeps the classic one.
+        const bool volumetric = mc2::options::current().skyWeather && mc2::options::current().atmosphereQuality > 0 && skyNumber_ > 0
             && !visualTuning_environment().lighting.night;
         p.cloudEnable = cloudReal ? (volumetric ? 2 : 1) : 0;
         p.fowParams[0] = wantFow ? static_cast<float>(s_fowCount) : -1.f;
