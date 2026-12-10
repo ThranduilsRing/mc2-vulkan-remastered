@@ -10,13 +10,14 @@ bq_games_cpu() {   # CPU a box full of games may use: ceil(1.25 x GPU_SLOTS x GP
 }
 # bq_j: -j of ONE build = the box-wide compile width BUILD_JOBS / BUILDS, capped so that BUILDS x j fits the cgroup quota after the games and infra
 # (quota - games - 3). NEVER the BUILD_CPUS thread count: the quota is CPU time, not core numbers (the old per-build -j30 x 2 builds ran 60 compiles on 30.72 CPUs).
-# The argument is ignored (kept for the old call sites). BUILD_JOBS unset (an old cores.env): the quota budget alone.
+# A merge takes the entire compile budget. BUILD_JOBS unset: use the quota budget alone.
 bq_j() {
   local nb tot q bud j
   nb=${MC2_BOX_BUILDS:-${BUILDS:-1}}; [ "$nb" -ge 1 ] 2>/dev/null || nb=1
   q=$(bq_quota); [ "$q" -ge 1 ] 2>/dev/null || q=1
   bud=$(( q - $(bq_games_cpu) - 3 )); [ "$bud" -ge "$nb" ] || bud=$nb
   tot=${BUILD_JOBS:-$bud}; [ "$tot" -le "$bud" ] || tot=$bud
+  [ "${1:-}" = merge ] && { echo "$tot"; return; }
   j=$(( tot / nb )); [ "$j" -ge 1 ] || j=1; echo "$j"
 }
 bq_now() { echo "${MC2_BOX_NOW:-$(date +%s)}"; }   # the clock; a test sets MC2_BOX_NOW (fake clock)
@@ -48,17 +49,26 @@ bq_waiting_line() {
 # Ticket names sort the queue: <class><ns>.<lane>.<pid>, class 0 = granted (a build in progress), 1 = merge row waiting, 2 = lane row waiting. A merge row goes
 # ahead of every waiting lane build (the PC's "owner builds first") and never ahead of a build that already runs; a grant renames the ticket to class 0.
 bq_acquire() {
-  local n me last=0 now cls=2 g
+  local n me last=0 now cls=2 g width="" limit
   n=${MC2_BOX_BUILDS:-${BUILDS:-1}}; [ "$n" -ge 1 ] || n=1
-  { [ "${MC2_BOX_GATE:-}" = 1 ] || [ "${MC2_BOX_MERGE:-}" = 1 ] || [ "${MC2_IN_GATE:-}" = 1 ]; } && cls=1
+  if [ "${MC2_BOX_GATE:-}" = 1 ] || [ "${MC2_BOX_MERGE:-}" = 1 ] || [ "${MC2_IN_GATE:-}" = 1 ]; then cls=1; width=merge; fi
   mkdir -p "$BQ"; TK="$BQ/$cls$(date +%s%N).$BR.$$"; echo $$ > "$TK"; me=$(basename "$TK")
   while :; do
     bq_scan "$me"
-    if [ "$QPOS" -le "$n" ] && [ "$QPOS" -ge 1 ]; then
-      g="$BQ/0${me#?}"; ln "$TK" "$g" 2>/dev/null && rm -f "$TK" && TK=$g; touch "$TK"; echo "[box_run] build slot granted (n=$n)"; return 0   # link first: a scan in between sees the ticket twice (safe), never zero times
+    limit=$n
+    if [ "$cls" = 1 ]; then limit=1; fi
+    case "$QHOLD" in 0*.merge|1*) [ "$cls" = 2 ] && limit=0;; esac
+    if [ "$QPOS" -le "$limit" ] && [ "$QPOS" -ge 1 ]; then
+      g="$BQ/0${me#?}"
+      if [ "$cls" = 1 ]; then g="$g.merge"; fi
+      if ln "$TK" "$g" 2>/dev/null; then
+        rm -f "$TK"; TK=$g; touch "$TK"
+        echo "[box_run] build slot granted (n=$n) -j$(bq_j "$width")"
+        return 0
+      fi
     fi
     now=$(bq_now)
-    if [ $((now - last)) -ge 60 ]; then bq_waiting_line "$((QPOS - n))" "$QHOLD" "$now"; last=$now; fi
+    if [ $((now - last)) -ge 60 ]; then bq_waiting_line "$((QPOS - limit))" "$QHOLD" "$now"; last=$now; fi
     sleep "${MC2_BOX_BUILDQ_POLL:-5}"
   done
 }
