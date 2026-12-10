@@ -26,6 +26,8 @@ def peer_command(args, root, slot):
         env.setdefault(key, value)
     for key in (*POPPED_ENV, "MC2_COMMAND_REPLAY_PLAY", "MC2_COMMAND_REPLAY_RECORD"):
         env.pop(key, None)
+    # Developer mode: a player-run exe ignores every non-player MC2_* gate (Gates/gate_env_policy).
+    env["MC2_DEV"] = "1"
     env.update(MC2_SMOKE_FIXED_TIMESTEP="1", MC2_SIM_IDENTITY_TRACE="1",
                MC2_FORCE_ALL_VISIBLE="0", MC2_DETERMINISTIC_RNG="1", MC2_RNG_SEED="12345",
                MC2_DIAGNOSTIC_TRACE_FILE=str(root / "diagnostic.jsonl"),

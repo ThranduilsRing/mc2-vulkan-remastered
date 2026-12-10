@@ -450,7 +450,7 @@ TEST_CASE("net simulation bulk chunks stream without per-chunk acknowledgement")
     const auto finish = host.receive(ack);
     host.receive(client.receive(finish));
     CHECK(host.ready); CHECK(client.ready);
-    CHECK(client.files == files);
+    CHECK(client.readFiles() == files);
 }
 
 TEST_CASE("net simulation identity includes resolved simulation gates") {
