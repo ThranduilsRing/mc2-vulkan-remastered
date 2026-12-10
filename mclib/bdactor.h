@@ -422,7 +422,6 @@ class BldgAppearance : public ObjectAppearance
 			long currentLOD = 0;
 			bool valid = false;
 			uint32_t frame = 0;          // the extract clock frame that captured it: a record from another frame is not this draw's
-			uint32_t argbHighLight = 0;  // the highlight the commit applied to the shape (selection colour, damage flash or capture override)
 		};
 		DrawRecord drawRecord_;
 		bool drawRecordCurrent() const;

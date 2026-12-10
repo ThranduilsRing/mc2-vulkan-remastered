@@ -63,7 +63,6 @@ void BldgAppearance::commitDrawHighLight()
 	if (drawFlash) argb = flashColor;
 	if (const uint32_t forced = captureForcedBuildingHighlight()) argb = forced;
 	bldgShape->SetARGBHighLight(argb);
-	drawRecord_.argbHighLight = argb;
 }
 
 long BldgAppearance::render (long depthFixup)
