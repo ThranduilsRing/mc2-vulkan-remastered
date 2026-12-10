@@ -24,7 +24,7 @@ def test_timing_clocks_restore_on_capture_error(monkeypatch, tmp_path):
 
     monkeypatch.setattr(profile_4k.subprocess, "run", set_clocks)
     with pytest.raises(RuntimeError, match="capture failed"):
-        with profile_4k.timing_clocks("rdp-cli", tmp_path):
+        with profile_4k.timing_clocks(True, tmp_path):
             raise RuntimeError("capture failed")
     assert modes == ["Stable", "Normal"]
 
