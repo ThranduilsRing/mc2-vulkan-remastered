@@ -395,6 +395,12 @@ bool PauseWindow::renderImGui()
 	if ( !gos_ComputeHudCanvasBox( Environment.drawableWidth, Environment.drawableHeight,
 			&bx, &by, &bw, &bh ) )
 	{ bx = 0; by = 0; bw = Environment.drawableWidth; bh = Environment.drawableHeight; }
+	// The panel hangs off the right of the canvas: on a wider screen it sits at the screen's right edge, not the 16:9 block's.
+	{
+		float vl = 0.0f, vt = 0.0f, vr = 1.0f, vb = 1.0f;
+		gos_GetVisibleRectFractions( &vl, &vt, &vr, &vb );
+		bx += static_cast<int>( vr * Environment.drawableWidth ) - ( bx + bw );
+	}
 	const float sx = static_cast<float>(bw) / 800.0f;
 	const float sy = static_cast<float>(bh) / 600.0f;
 	const float px = bx + 638.0f * sx;

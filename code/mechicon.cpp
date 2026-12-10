@@ -357,7 +357,13 @@ void MechIcon::setDrawBack(bool bSet)
     for (int y = 0; y < unitIconY; ++y)
         for (int x = 0; x < unitIconX; ++x) {
             DWORD& pixel = pixels[rect.y + y, rect.x + x];
-            bool draw = pixel == 0xff505050 || pixel == 0xffff00ff || pixel == 0xff202020;
+            // The grey/magenta outline survives resampling only approximately (a shrink averages
+            // its edge pixels), so it is matched by hue and alpha rather than exact value; an
+            // exact match dropped the whole outline and left a tiny rear torso.
+            const long pa = static_cast<long>(pixel >> 24), pr = (pixel >> 16) & 0xff, pg = (pixel >> 8) & 0xff, pb = pixel & 0xff;
+            const bool grey = pr < 0x70 && std::abs(pr - pg) <= 6 && std::abs(pg - pb) <= 6;
+            const bool magenta = pr > 0xc0 && pb > 0xc0 && pg < 0x40;
+            bool draw = pa >= 0x40 && ( grey || magenta );
             for (int ci = 0; ci < 3; ++ci) {
                 const long first = (damageColors[0][ci] >> 16) + 4;
                 if (static_cast<long>(pixel >> 16) >= first && static_cast<long>(pixel >> 16) <= first + 3) draw = true;
@@ -680,10 +686,11 @@ void MechIcon::doDraw( char* newDamage, char* oldDamage, unsigned long handle, u
 			DWORD oldColors[3];
 			DWORD newColors[3];
 
-			// find the colors we're looking for
+			// find the colors we're looking for: those this side (front or back doll) last painted,
+			// not the front array's state
 			for ( int p = 0; p < 3; p++ )
 			{
-				int tmp = damageColors[damage[i]][p];
+				int tmp = damageColors[oldDamage[i]][p];
 				int redVal = (tmp >> 16) & 0x000000ff;
 				redVal += i;
 				oldColors[p] = ( tmp & 0xff00ffff ) | (redVal << 16);

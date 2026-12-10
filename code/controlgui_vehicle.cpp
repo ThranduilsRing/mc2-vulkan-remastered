@@ -535,6 +535,9 @@ void ControlGui::renderHelpText()
 // Stock-style hover name box next to the cursor for the object the click would hit.
 void ControlGui::renderHoverTip()
 {
+	// The text follows the player's UiScale step like the bottom HUD (1.0 at the shipped step).
+	const float hudBase = gos_GetHudScale();
+	const float k = hudBase > 0.0f ? gos_GetHudScaleEffective() / hudBase : 1.0f;
 	if ( !g_hoverTipNameID )
 		return;
 	// The string and its measure change only with the hovered object (or the screen size), not every frame.
@@ -552,8 +555,9 @@ void ControlGui::renderHoverTip()
 	}
 	if ( !buffer[0] )
 		return;
-	const long pad = 3;
-	const auto box = mc2::hoverNameBox(g_hoverTipX, g_hoverTipY, width + 2 * pad, height + 2 * pad,
+	const long pad = static_cast<long>( 3.0f * k + 0.5f );
+	const long boxW = static_cast<long>( width * k + 0.5f ), boxH = static_cast<long>( height * k + 0.5f );
+	const auto box = mc2::hoverNameBox(g_hoverTipX, g_hoverTipY, boxW + 2 * pad, boxH + 2 * pad,
 	                                  Environment.screenWidth, Environment.screenHeight);
 	// Cursor coordinates are drawable pixels. Transforming each HUD draw by
 	// its own centroid can split the frame across the HUD scale boundary.
@@ -566,7 +570,7 @@ void ControlGui::renderHoverTip()
 		drawRect( {edge.left, edge.top, edge.right, edge.bottom}, 0xffa0a0a0 );
 	gos_TextSetRegion( box.left, box.top, box.right, box.bottom );
 	drawShadowText( 0xffffffff, 0xff000000, helpFont.getTempHandle(),
-		box.left + pad, box.top + pad, true, buffer, false, helpFont.getSize() );
+		box.left + pad, box.top + pad, true, buffer, false, helpFont.getSize() * k );
 	gos_SetHudCanvasExemptMode( previousCanvasMode );
 	gos_SetHudScaleExempt( previousScaleExempt );
 }
