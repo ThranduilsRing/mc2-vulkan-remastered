@@ -48,6 +48,22 @@ def frame_diffs(pngs: "list[Path]") -> "list[dict]":
     return out
 
 
+def compact_sequence(pngs: "list[Path]") -> int:
+    """Re-encode each seq_NNNN.png as seq_NNNN.jpg (q92) and drop the PNG; returns the bytes freed. The per-pair diffs are computed from
+    the PNGs first, so only the viewing copy is lossy. A 1080p sequence was ~5.7 MB a frame (136 GB of box proofs); MC2_SEQ_KEEP_PNG=1 keeps them."""
+    import os
+    if os.environ.get("MC2_SEQ_KEEP_PNG") == "1":
+        return 0
+    from PIL import Image
+    freed = 0
+    for p in pngs:
+        jpg = p.with_suffix(".jpg")
+        Image.open(p).convert("RGB").save(jpg, quality=92)
+        freed += p.stat().st_size - jpg.stat().st_size
+        p.unlink()
+    return freed
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--mission", required=True)
@@ -128,7 +144,8 @@ def main() -> int:
     (out / "seq_summary.json").write_text(json.dumps(summary, indent=1), encoding="utf-8")
     lines = [f"{d['frame']}  mean_abs={d['mean_abs']}  changed%={d['changed_pct']}  max={d['max']}" for d in diffs]
     (out / "seq_summary.txt").write_text("\n".join(lines) + "\n", encoding="utf-8")
-    print(f"[seq] {len(pngs)}/{a.frames + 1} PNGs in {summary['wall_s']}s -> {out}")
+    compact_sequence(pngs)
+    print(f"[seq] {len(pngs)}/{a.frames + 1} frames in {summary['wall_s']}s -> {out}")
     print("\n".join(lines[:60]))
     return 0 if summary["complete"] else 1
 

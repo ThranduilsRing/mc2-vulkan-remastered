@@ -20,7 +20,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import run_visual_capture as rvc  # noqa: E402
 from smoke_lib import nofocus, render_resolution  # noqa: E402
-from run_frame_sequence import frame_diffs  # noqa: E402
+from run_frame_sequence import compact_sequence, frame_diffs  # noqa: E402
 
 
 def main() -> int:
@@ -112,7 +112,8 @@ def main() -> int:
                "wanted": a.frames + 1, "complete": done and len(pngs) >= a.frames + 1, "frames": diffs}
     (out / "seq_summary.json").write_text(json.dumps(summary, indent=1), encoding="utf-8")
     (out / "seq_summary.txt").write_text("\n".join(f"{d['frame']}  mean_abs={d['mean_abs']}  changed%={d['changed_pct']}" for d in diffs) + "\n", encoding="utf-8")
-    print(f"[pilotseq] {len(pngs)}/{a.frames + 1} PNGs in {summary['wall_s']}s -> {out}")
+    compact_sequence(pngs)
+    print(f"[pilotseq] {len(pngs)}/{a.frames + 1} frames in {summary['wall_s']}s -> {out}")
     return 0 if summary["complete"] else 1
 
 

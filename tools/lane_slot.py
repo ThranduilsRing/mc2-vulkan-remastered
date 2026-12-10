@@ -52,6 +52,12 @@ SCRATCH = SCRATCH_ROOT
 STRAY_DIR = STRAY_ROOT
 PROTECTED =("owner-test-", "v0.4", "_", "merge-acceptance", "mc2-win64-v0.4", "mods")
 CRASH_ARCHIVE = CRASH_ROOT
+# Disk budget (owner 12-09 "shrink our lane sizes"): acquire refuses a new slot when the installs drive (G:) or the worktree drive (A:) is
+# under these GiB free (env MC2_MIN_FREE_GB="G,A" overrides); the standing floor for every drive is 30 GB.
+MIN_FREE_GB = (50, 25)
+# Slot-local, git-ignored scratch and build trees that are NOT the warm pool (build64-ninja, build-cc-tests, build-cc-tgdump stay):
+# release deletes them, so a released slot costs its warm trees only (measured 12-09: scratch 52 GB + these trees 20 GB over 8 slots).
+RELEASE_PRUNE = ("scratch", "build-finish-base", "build-clang-rel", "build64-tests", "build-alltargets")
 
 
 GIT_CREATIONFLAGS = 0   # status sets NORMAL_PRIORITY_CLASS (0x20): at BELOW_NORMAL a git call starves for >6 s on a 100%-CPU host
@@ -264,7 +270,44 @@ def branch_plan(branch, base, reset_branch, root=None):
 HOOK_SEEDED_FILE = ".claude/agents/mc2-lane.md"   # seeded into every worktree by a hook: not the lane's work, never "dirty"
 
 
+def check_disk_budget():
+    """Exit when the installs drive or the worktree drive is under its free-space floor (see MIN_FREE_GB); unreadable drives pass."""
+    floors = MIN_FREE_GB
+    env = os.environ.get("MC2_MIN_FREE_GB", "")
+    if env:
+        try:
+            g, a = (float(x) for x in env.split(","))
+            floors = (g, a)
+        except ValueError:
+            sys.exit(f"acquire: MC2_MIN_FREE_GB must be 'G_GB,A_GB', got {env!r}")
+    for label, path, floor in (("installs", INSTALLS, floors[0]), ("worktrees", MAIN_ROOT, floors[1])):
+        try:
+            free = shutil.disk_usage(path).free / 2**30
+        except OSError:
+            continue
+        if free < floor:
+            sys.exit(f"acquire: {path[:2]} ({label}) has {free:.0f} GiB free, under the {floor:.0f} GiB floor for a new lane; "
+                     "free scratch first (`lane_slot.py gc`, release finished slots) or set MC2_MIN_FREE_GB=G,A")
+
+
+def prune_slot_tree(path):
+    """Delete the slot's git-ignored scratch and non-warm build trees (RELEASE_PRUNE); never a tree holding tracked files. Returns names removed."""
+    import scratch_reap  # noqa: PLC0415
+    removed = []
+    for name in RELEASE_PRUNE:
+        d = os.path.join(path, name)
+        if not os.path.isdir(d) or os.path.islink(d):
+            continue
+        if git(path, "ls-files", "--", name)[1].strip():
+            print(f"[lane_slot] prune kept {d}: holds tracked files")
+            continue
+        shutil.rmtree(d, onerror=scratch_reap._rm_ro)
+        removed.append(name)
+    return removed
+
+
 def acquire(branch, base=None, reset_branch=False, no_warm=False):
+    check_disk_budget()
     from build_tokens import _queue_lock
     # A separate process-owned lock avoids nesting register_lane's store lock.
     # Keep selection, branch switch and registration in one critical section.
@@ -476,6 +519,11 @@ def release(path, discard=False, warm=False):
             scratch_reap.reap_slot(os.path.basename(norm(path)), apply=True, released=True, size=False)
         except Exception as e:  # noqa: BLE001 -- a failed reap never blocks a release
             print(f"[lane_slot] WARNING: scratch reap failed: {e}", file=sys.stderr)
+        try:
+            pruned = prune_slot_tree(path)
+            print(f"[lane_slot] pruned from the slot tree: {', '.join(pruned) or 'nothing'}")
+        except Exception as e:  # noqa: BLE001 -- a failed prune never blocks a release
+            print(f"[lane_slot] WARNING: slot tree prune failed: {e}", file=sys.stderr)
     if warm and norm(path) in {norm(p) for p in SLOT_PATHS} and host_busy():
         print("[lane_slot] host is building (ninja/cl/link running): no warm build started; the next acquire or build warms this tree")
     elif warm and norm(path) in {norm(p) for p in SLOT_PATHS}:

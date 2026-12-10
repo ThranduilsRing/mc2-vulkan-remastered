@@ -39,6 +39,11 @@ def test_branch_plan_never_moves_an_existing_branch(tmp_path):
     assert lane_slot.git(r, "rev-parse", "lane")[1] == old
 
 
+@pytest.fixture(autouse=True)
+def _no_disk_floor(monkeypatch):
+    monkeypatch.setattr(lane_slot, "MIN_FREE_GB", (0, 0))   # the host's real free space is not under test here
+
+
 def test_release_takes_short_names():
     for arg in ("slot03", "mc2-slot03", "3", "03", "A:/Games/mc2-slot03", "A:/Games/mc2-slot03/"):
         assert lane_slot.slot_path(arg) == "A:/Games/mc2-slot03"
