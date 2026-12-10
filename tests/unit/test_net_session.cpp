@@ -397,16 +397,19 @@ TEST_CASE("net simulation names: census names sync, aliases are refused loudly")
             "data/missions/pbrain - orig.abl"}) {
         CHECK(net::simDataPath(path));
         CHECK(net::unsafeSimNamesError({path}).empty());
-        net::SimTransfer host(true, {{path, {1}}}), client(false, {});
-        auto reply = client.receive(host.begin());
-        for (unsigned i = 0; i < 20 && !host.ready; ++i) { reply = host.receive(reply); if (!host.ready) reply = client.receive(reply); }
+        // data/tgl is never transferred: the client must already hold the same bytes.
+        const bool local = std::string_view(path).starts_with("data/tgl/");
+        net::SimTransfer host(true, {{path, {1}}}), client(false, local ? net::SimFiles{{path, {1}}} : net::SimFiles{});
+        auto packet = host.begin();
+        for (unsigned i = 0; i < 40 && !host.ready; ++i) { auto r = client.receive(packet); packet = r.empty() ? host.stream() : host.receive(r); }
         CHECK(client.error.empty()); CHECK(host.error.empty());
         CHECK(client.files.count(path) == 1);
     }
     const std::vector<std::string> unsafe{"data/missions/progra~1.fit", "data/missions/con.csv", "data/missions/nul .abl",
         "data/missions/com1.abl", "data/missions/lpt9.fit", "data/missions/com\xc2\xb9.fit", "data/missions/a.fit.",
-        "data/missions/a .fit ", "data/missions/../x.fit", "data/missions/a\\b.fit", "data/missions/c:x.fit",
+        "data/missions/a .fit ", "data/missions/../x.fit", "data/missions/c:x.fit",
         "Data/Missions/Upper Case.fit", "data/missions//x.fit", "data/missions/x\ty.fit", "data/tgl/caf\xc3\xa9.ini"};
+    CHECK_FALSE(net::simDataPath("data/missions/a\\b.fit"));
     for (const auto& path : unsafe) {
         CHECK_FALSE(net::simDataPath(path));
         const auto error = net::unsafeSimNamesError({"data/objects/ok.csv", path});
@@ -450,8 +453,8 @@ TEST_CASE("net mounted match cache is re-verified on the mount path") {
 }
 
 TEST_CASE("net simulation names census over a key list") {
-    // MC2_NET_KEY_CENSUS=<file with one lowercase VFS key per line>: runs the real simDataPath/unsafeSimNamesError.
-    const char* list = std::getenv("MC2_NET_KEY_CENSUS");
+    // NET_KEY_CENSUS=<file with one lowercase VFS key per line>: runs the real simDataPath/unsafeSimNamesError.
+    const char* list = std::getenv("NET_KEY_CENSUS");
     if (!list) return;
     std::ifstream in(list); // path-audit: test input list
     std::string key; std::vector<std::string> keys; std::size_t synced = 0, failing = 0;

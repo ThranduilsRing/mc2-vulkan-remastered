@@ -147,7 +147,8 @@ std::string unsafeSimNamesError(const std::vector<std::string>& keys) {
     for (const auto& key : keys) {
         std::string folded = key;
         for (auto& c : folded) if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
-        std::ranges::replace(folded, '\\', '/');
+        // Windows drops trailing dots and spaces, so "a.fit." still names a synced file.
+        while (!folded.empty() && (folded.back() == '.' || folded.back() == ' ')) folded.pop_back();
         if (!simDataRow(folded) || simDataPath(key)) continue;
         if (count++ < 8) names += "\n  " + key;
     }
@@ -445,7 +446,8 @@ void SimTransfer::verifyCache() const {
         std::ifstream input(cacheFile(cacheRoot, name), std::ios::binary); // path-audit: loose-only; private match cache
         if (!input) throw std::runtime_error("cannot read match cache: " + name);
         save::Bytes data{std::istreambuf_iterator<char>(input), std::istreambuf_iterator<char>()};
-        if (save::sha256(data) != expected->second) throw std::runtime_error("match cache file changed after verification: " + name);
+        const auto& [expectedName, expectedDigest] = *expected;
+        if (save::sha256(data) != expectedDigest) throw std::runtime_error("match cache file changed after verification: " + name);
     }
 }
 SimFiles SimTransfer::readFiles() const {
