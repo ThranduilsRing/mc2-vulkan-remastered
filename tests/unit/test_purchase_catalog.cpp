@@ -299,6 +299,8 @@ TEST_CASE("purchase_catalog/a save that passed stock missions regains their bonu
     const auto got = mc2purchase::missingBonusFiles(passed, {"data\\missions\\PURBONUS13.fit"}, "data/missions/", exists);
     CHECK(got == std::vector<std::string>{"data/missions/PurBonus11.fit", "data/missions/PurBonus17.fit"});   // 13 held, 02 absent, custom skipped
     CHECK(mc2purchase::missingBonusFiles({}, {}, "data/missions/", exists).empty());   // a new campaign has passed nothing
+    const std::vector<std::string> twice{"mc2_11", "mc2_11", "mc2_17"};
+    CHECK(mc2purchase::missingBonusFiles(twice, {}, "data/missions/", exists) == std::vector<std::string>{"data/missions/PurBonus11.fit", "data/missions/PurBonus17.fit"});   // listed twice, restored once
     CHECK(mc2purchase::bonusFileName("mc2_24") == "PurBonus24.fit");
     CHECK(mc2purchase::bonusFileName("mc2_x4").empty());
 }
