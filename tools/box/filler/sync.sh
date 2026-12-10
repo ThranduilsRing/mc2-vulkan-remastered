@@ -28,10 +28,14 @@ git checkout -q --detach "$SHA"
 echo "[filler-sync] building $SHA"
 
 export CCACHE_BASEDIR=/workspace CCACHE_NOHASHDIR=1
+# MC2_IMGUI=ON (12-10 main-red RCA crash-main-1): the option defaults OFF, and a filler tree configured without it compiles GuiRuntime out,
+# so the first HUD frame (ControlGui::renderSimSpeedButton -> ImGui::PushStyleVar, GImGui null) SIGSEGVs every pose job. A tree configured
+# without it reconfigures once (same guard as box_run's lane build).
+grep -q "^MC2_IMGUI:BOOL=ON" build64-ninja/CMakeCache.txt 2>/dev/null || rm -f build64-ninja/build.ninja
 if [ ! -f build64-ninja/build.ninja ]; then
   cmake -S . -B build64-ninja -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo \
     -DCMAKE_C_COMPILER=clang-20 -DCMAKE_CXX_COMPILER=clang++-20 -DCMAKE_CXX_FLAGS=-stdlib=libc++ -DCMAKE_EXE_LINKER_FLAGS=-fuse-ld=lld \
-    -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
+    -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache -DMC2_IMGUI=ON \
     -DVulkan_INCLUDE_DIR=/workspace/toolchains/vulkan/include -DMC2_DXC=/workspace/toolchains/dxc/bin/dxc \
     -DMC2_SLANGC=/workspace/toolchains/slang/bin/slangc > $F/logs/configure.log 2>&1 || { tail -20 $F/logs/configure.log; exit 1; }
 fi
