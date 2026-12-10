@@ -28,7 +28,7 @@ PRELUDE = r'''
 set -uo pipefail
 BR=${BR:-lane-a}; SHA=abc1234; GPU=${GPU:-auto}; GOT=""; SB=""; SLOT=""; WANTF=""; EXCL=${EXCL:-}
 LWANT=$GL_LOCKS/$BR.want; L=$WORK/lane; OUT=$WORK/out-$BR; mkdir -p "$GL_LOCKS" "$L/tmp" "$OUT"
-GPU_SLOTS=${GPU_SLOTS:-1}; GATE_GPU=${GATE_GPU:-3}
+GPU_SLOTS=${GPU_SLOTS:-1}; GATE_GPU=${GATE_GPU:-3}; GPU0_CPUS=0-1; GPU1_CPUS=2-3; GPU2_CPUS=4-5; GPU3_CPUS=6-7   # the core map names every GPU (no default)
 nvidia-smi() { case "$*" in -L) printf 'GPU 0: fake\nGPU 1: fake\nGPU 2: fake\nGPU 3: fake\n';; *pci.bus_id*) echo 00000000:01:00.0;; *uuid*) echo GPU-aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa;; esac; }
 gl_prefix() { GLP=(); }
 '''

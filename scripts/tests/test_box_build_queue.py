@@ -35,14 +35,68 @@ def run_sem(tmp_path, body, cpus="8-35", extra_env=None, timeout=60):
                           **console_child.child_kwargs(redirected=True))
 
 
-def test_j_is_the_build_cpu_count_capped_at_the_quota_and_one_build_at_a_time(tmp_path):
-    r = run_sem(tmp_path, 'BUILD_J=$(bq_j "$BUILD_CPUS"); bq_acquire; echo "J=$BUILD_J"; bq_release; ls "$BQ" | wc -l', extra_env={"MC2_BOX_QUOTA_CPUS": "17"})
-    assert "build slot granted (n=1)" in r.stdout and "J=17" in r.stdout, r.stdout + r.stderr   # 28 cores, quota 17
-    assert r.stdout.strip().endswith("0")      # released: no ticket left
-    r = run_sem(tmp_path, 'echo "J=$(bq_j "$BUILD_CPUS")"', extra_env={"MC2_BOX_QUOTA_CPUS": "40"})
-    assert "J=28" in r.stdout                  # fewer cores than the quota
-    r = run_sem(tmp_path, 'echo "J=$(bq_j "$BUILD_CPUS")"', cpus="0-3,8", extra_env={"MC2_BOX_QUOTA_CPUS": "40"})
-    assert "J=5" in r.stdout
+BOX_MAP = {"BUILD_JOBS": "16", "BUILDS": "2", "GPU_SLOTS": "2", "GPU0_CPUS": "0-1", "GPU1_CPUS": "2-3", "GPU2_CPUS": "4-5", "GPU3_CPUS": "6-7"}   # the live box map (tools/box/cores.env)
+
+
+def test_j_is_the_box_wide_width_split_over_the_builds_never_the_thread_count(tmp_path):
+    # R1: before, BUILD_CPUS=16-63 with quota 30 gave EVERY build -j30: two builds = 60 compiles on a 30.72 CPU quota
+    r = run_sem(tmp_path, 'echo "J=$(bq_j "$BUILD_CPUS")"; echo "N=$(( $(bq_j) * BUILDS ))"', cpus="8-31,40-63",
+                extra_env=dict(BOX_MAP, MC2_BOX_QUOTA_CPUS="30"))
+    assert "J=8" in r.stdout and "N=16" in r.stdout, r.stdout + r.stderr          # BUILDS x j == BUILD_JOBS: never more than the budget
+
+
+def test_builds_times_j_never_exceeds_build_jobs_nor_the_quota_budget(tmp_path):
+    for quota, builds, jobs, want_j in (("30", "2", "16", 8), ("30", "1", "16", 16), ("40", "2", "16", 8), ("19", "2", "16", 3), ("9999", "2", "16", 8), ("12", "2", "16", 1)):
+        env = dict(BOX_MAP, BUILDS=builds, BUILD_JOBS=jobs, MC2_BOX_QUOTA_CPUS=quota)
+        r = run_sem(tmp_path, 'echo "J=$(bq_j)"', cpus="8-31,40-63", extra_env=env)
+        j = int(r.stdout.split("J=")[1].split()[0])
+        assert j == want_j, (quota, builds, jobs, r.stdout, r.stderr)
+        assert int(builds) * j <= max(int(jobs), int(builds)), (quota, builds, jobs, j)     # the sum of -j is within BUILD_JOBS
+        if int(quota) < 100:                                                                   # and within quota - games(10) - infra(3), floor 1 per build
+            assert int(builds) * j <= max(int(quota) - 13, int(builds)), (quota, builds, jobs, j)
+    # an old cores.env without BUILD_JOBS: the quota budget alone, still never the thread count (48)
+    r = run_sem(tmp_path, 'echo "J=$(bq_j)"', cpus="16-63", extra_env={"MC2_BOX_QUOTA_CPUS": "30", "BUILDS": "2", "GPU_SLOTS": "2", "MC2_BOX_NGPU": "4"})
+    assert int(r.stdout.split("J=")[1].split()[0]) <= 8, r.stdout + r.stderr
+
+
+QUEUE = r'''
+mkdir -p "$BQ"
+echo $$ > "$BQ/0100.running1.$$"                 # a build already running (class 0)
+echo $$ > "$BQ/2101.lane-w1.$$"                  # two lane builds waiting
+echo $$ > "$BQ/2102.lane-w2.$$"
+'''
+
+
+def test_a_merge_ticket_queued_after_two_lane_tickets_is_granted_first(tmp_path):
+    # R10: before, the queue was plain FIFO: a merge build waited behind every lane build
+    tail = 'bq_acquire; echo "TK=$(basename "$TK")"; ls "$BQ" | cut -d. -f2 | tr "\\n" " "'
+    r = run_sem(tmp_path, QUEUE + tail, extra_env={"MC2_BOX_BUILDS": "2", "MC2_BOX_GATE": "1"})
+    assert "build slot granted (n=2)" in r.stdout and "TK=0" in r.stdout, r.stdout + r.stderr   # granted at once and renamed to class 0
+    (tmp_path / "x").mkdir()
+    lane = 'echo $$ > "$BQ/2999.lane-new.$$"; bq_scan "2999.lane-new.$$"; echo "LANE-POS=$QPOS"'
+    r = run_sem(tmp_path / "x", QUEUE + lane, extra_env={"MC2_BOX_BUILDS": "2"})
+    assert "LANE-POS=4" in r.stdout, r.stdout + r.stderr   # the same queue seen by a lane row: behind the running build and both older lane tickets (4 > n=2: it waits)
+
+
+def test_a_waiting_merge_ticket_never_jumps_a_running_build(tmp_path):
+    merge = 'echo $$ > "$BQ/1200.merge.$$"; bq_scan "1200.merge.$$"; echo "MERGE-POS=$QPOS HOLDER=$QHOLD"'
+    r = run_sem(tmp_path, QUEUE + merge, extra_env={"MC2_BOX_BUILDS": "1"})
+    assert "MERGE-POS=2 HOLDER=0100.running1." in r.stdout, r.stdout + r.stderr   # behind the running build (class 0), ahead of the lane tickets
+
+
+def test_every_ninja_in_the_remote_half_runs_after_a_build_ticket():
+    # R8: the PRE builds, scripted-moves and unit rows are ninja builds outside the queue unless they take a ticket
+    rs = box_run.REMOTE
+    for marker in ("PRE-BUILD FAILED",):
+        assert marker in rs
+    i = rs.index('if [ -n "$PRE" ]; then')
+    assert "bq_acquire" in rs[i:i + 200] and "bq_release" in rs[i:i + 600]
+    assert "unit|unit-san|scripted-moves) bq_acquire" in rs and "unit|unit-san|scripted-moves) bq_unguard; bq_release" in rs
+    assert "lint|cpu:*|sh:*|determinism:*|saveload*) cr_acquire" in rs and "lint|cpu:*|sh:*|determinism:*|saveload*) cr_release" in rs
+    # every row that runs ninja in its command is one of: build_install (ticket), PRE, unit, unit-san, scripted-moves
+    import re
+    for m in re.finditer(r"^\s+([a-z-]+(?:\|[a-z:*-]+)*)\)\s.*ninja -C", rs, re.M):
+        assert m.group(1).split("|")[0] in ("unit", "unit-san", "scripted-moves", "toy:*", "scene:*", "toyfx:*", "syncval:canary"), m.group(0)[:80]
 
 
 def test_fifo_queue_prints_position_and_holder_then_grants_when_the_holder_dies(tmp_path):
@@ -122,7 +176,8 @@ def test_health_reports_holders_waiters_and_orphans(tmp_path, monkeypatch):
     assert "builds  slots=1 holders=[holder 0m] waiting=1[waiter 0m] orphans=1" in text
 
 
-def test_cores_env_must_match_the_hardware(tmp_path):
+def test_cores_env_must_match_the_hardware(tmp_path, monkeypatch):
+    monkeypatch.setattr(bhr, "SYSFS", str(tmp_path / "no-sysfs"))   # the host running the test is not the box
     env = tmp_path / "cores.env"
     env.write_text("BUILD_CPUS=32-63\nGPU0_CPUS=0-7\nGPU3_CPUS=24-31\nGATE_GPU=3\n# GPU9_CPUS=1-2\n")
     probs = []
