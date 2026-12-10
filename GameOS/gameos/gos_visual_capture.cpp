@@ -1077,8 +1077,8 @@ void onPostRenderFrame(unsigned int frame, int sceneW, int sceneH) {
     }
 }
 
-// CAMERA-PARK-1 (ported from vk branch 4b69ef78): see header. One-shot camera
-// pose pin at frame >= @frame (default 300); sim keeps running.
+// CAMERA-PARK-1 (ported from vk branch 4b69ef78): see header. Camera
+// pose pin from @frame (default 300); sim keeps running.
 void cameraParkTick(unsigned int frame)
 {
     static const std::string s_parkText = mc2::gate::str<"MC2_CAMERA_PARK">();   // "" when unset or empty
@@ -1098,14 +1098,16 @@ void cameraParkTick(unsigned int frame)
         int n = sscanf(buf, "%f,%f,%f,%f,%f", &pv[0], &pv[1], &pv[2], &pv[3], &pv[4]);
         if (n < 5 || pv[4] <= 0.0f) s_park = nullptr;  // malformed, or altitude 0 (leave the camera to the game) -> off
     }
-    if (s_park && !s_parked && static_cast<long>(frame) >= s_parkFrame) {
-        s_parked = true;
+    if (s_park && static_cast<long>(frame) >= s_parkFrame) {
         glm::vec3 p; p.x = pv[0]; p.y = pv[1]; p.z = 0.0f;
         eye->setPosition(p, false);
         glm::vec3 rot; rot.x = pv[3]; rot.y = pv[2]; rot.z = pv[4];
         eye->setRotation(rot);
         eye->freezeScriptedCameraForCapture();
-        mc2::fmt::print_err("[CAMERA_PARK v1] frame={:d} pos={:.0f},{:.0f} rot={:.0f} proj={:.0f} alt={:.0f}\n", mc2::fmt::as_u32(frame), pv[0], pv[1], pv[2], pv[3], pv[4]);
+        if (!s_parked) {
+            s_parked = true;
+            mc2::fmt::print_err("[CAMERA_PARK v1] frame={:d} pos={:.0f},{:.0f} rot={:.0f} proj={:.0f} alt={:.0f}\n", mc2::fmt::as_u32(frame), pv[0], pv[1], pv[2], pv[3], pv[4]);
+        }
     }
 }
 

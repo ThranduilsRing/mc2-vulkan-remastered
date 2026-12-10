@@ -1466,6 +1466,8 @@ long GameCamera::update (void)
 		globalFloatHelp->setFloatHelp(ovtext,ovPos,SD_YELLOW,SD_BLACK,1.0f,true,false,false,false);
 	}
 
+	extern std::atomic<uint32_t> g_mc2FrameCounter;
+	gos::visual_capture::cameraParkTick(g_mc2FrameCounter.load(std::memory_order_relaxed));
 	prepareCompass();
 
 	long result = Camera::update();

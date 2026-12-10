@@ -853,39 +853,30 @@ void Carnage::extractFxPacket (mc2::render_view::RenderList& list)
 
 void Carnage::drawPacket (const mc2::render_view::FxPacket& view, const mc2::render_view::RenderList& list)
 {
+	drawEffect(view, list.effect(view.effects[0]));
+}
+
+void Carnage::drawEffect(const mc2::render_view::FxPacket& view, const gosFX::Effect* effect)
+{
 	mc2::render_view::logFxPacket(view);
-	auto* const gosEffect = list.effect(view.effects[0]);
-	if (view.has(mc2::render_view::Visible))
-	{
-		if (gosEffect && view.executed(0))
-		{
-			gosFX::Effect::DrawInfo drawInfo;
-			drawInfo.m_clipper = theClipper;
-			
-			MidLevelRenderer::MLRState mlrState;
-			mlrState.SetDitherOn();
-			mlrState.SetTextureCorrectionOn();
-			mlrState.SetZBufferCompareOn();
-			mlrState.SetZBufferWriteOn();
-	
-			drawInfo.m_state = mlrState;
-			drawInfo.m_clippingFlags = 0x0;
+	if (!view.has(mc2::render_view::Visible) || !effect || !view.has(mc2::render_view::EffectLive0) || MLRVertexLimitReached)
+		return;
 
-			glm::vec3 actualPosition;
-			mc2ToRender(actualPosition, view.position);
+	gosFX::Effect::DrawInfo drawInfo;
+	drawInfo.m_clipper = theClipper;
+	drawInfo.m_state.SetDitherOn();
+	drawInfo.m_state.SetTextureCorrectionOn();
+	drawInfo.m_state.SetZBufferCompareOn();
+	drawInfo.m_state.SetZBufferWriteOn();
+	drawInfo.m_clippingFlags = 0;
 
-			glm::mat4 	shapeOrigin;
-			glm::mat4	localToWorld;
-
-			mc2::math::buildRotation(shapeOrigin, mc2::math::Euler(0.0f,0.0f,0.0f));
-			mc2::math::buildTranslation(shapeOrigin, actualPosition);
-
-			drawInfo.m_parentToWorld = &shapeOrigin;
-
-			if (!MLRVertexLimitReached)
-				gosEffect->Draw(&drawInfo);
-		}
-	}
+	glm::vec3 renderPosition;
+	mc2ToRender(renderPosition, view.position);
+	glm::mat4 origin;
+	mc2::math::buildRotation(origin, mc2::math::Euler(0.0f, 0.0f, 0.0f));
+	mc2::math::buildTranslation(origin, renderPosition);
+	drawInfo.m_parentToWorld = &origin;
+	effect->Draw(&drawInfo);
 }
 
 //---------------------------------------------------------------------------

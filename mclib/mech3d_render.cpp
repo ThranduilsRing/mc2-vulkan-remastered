@@ -12,6 +12,8 @@
 // Mech3DAppearance: bounds recalculation, render and renderShadows, with the MLR draw / light-row / FX-count counters they feed.
 // Declared in the class headers; shared names in mech3d_internal.h.
 #include "mech3d_internal.h"
+#include "../code/carnage.h"
+#include "../code/render_view.h"
 #include "../RenderCore/axis_convert.h"
 #include "../code/render_view.h"
 #include "mc2fmt.h"
@@ -984,28 +986,14 @@ long Mech3DAppearance::render (long depthFixup)
 				
 				if (isSmoking != -1)
 				{
-					glm::mat4 	shapeOrigin;
-					glm::mat4	localToWorld;
-							
-					glm::vec3 smokeNodePos = getNodePosition(0);
-					glm::vec3 smokePos;
-					mc2ToRender(smokePos, snapAnchor(smokeNodePos));
-					
-					mc2::math::buildRotation(shapeOrigin, mc2::math::Euler(0.0f,0.0f,0.0f));
-					mc2::math::buildTranslation(shapeOrigin, smokePos);
-							
-					drawInfo.m_parentToWorld = &shapeOrigin;
-					if (isSmoking > 0)
-					{
-						//Loops until told to stop.
-						if (!MLRVertexLimitReached)
-							criticalSmoke->Draw(&drawInfo); if (s_fxCountLog) fxCountTick(FX_CSMOKE);
-					}
-					else
-					{
-						if (!MLRVertexLimitReached)
-							smokeEffect->Draw(&drawInfo); if (s_fxCountLog) fxCountTick(FX_SMOKE);
-					}
+					namespace rv = mc2::render_view;
+					rv::FxPacket smoke;
+					smoke.kind = rv::FxPacket::Kind::MechSmoke;
+					smoke.position = snapAnchor(getNodePosition(0));
+					smoke.flags = rv::Visible | rv::EffectLive0;
+					const auto& effect = isSmoking > 0 ? criticalSmoke : smokeEffect;
+					Carnage::drawEffect(smoke, effect.get());
+					if (s_fxCountLog) fxCountTick(isSmoking > 0 ? FX_CSMOKE : FX_SMOKE);
 				}
 				
 				// Water wakes now shade the material from the completed presentation pose.
