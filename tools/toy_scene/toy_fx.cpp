@@ -378,7 +378,7 @@ void recordBolt(mc2::render_view::RenderList& list, const Shot& s, size_t index,
     rv::FxPacket packet;
     packet.kind = rv::FxPacket::Kind::Bolt;
     packet.watchId = 1000u + unsigned(index);
-    packet.flags = rv::Visible | (hit ? rv::HitTarget : 0u);
+    packet.flags = rv::Visible | rv::BoltGeometry | (hit ? rv::HitTarget : 0u);
     packet.position = s.muzzle;
     packet.aux[1] = packet.aux[2] = s.target;
     const auto frame = muzzlePresentationFrame(nullptr, s.muzzle, s.target, 0.0f);
@@ -428,8 +428,9 @@ void recordBolt(mc2::render_view::RenderList& list, const Shot& s, size_t index,
             b.laserSide[2 + e] = end + glm::vec3(0, 0, s.bulge * sgn);
         }
         const unsigned profile = mc2::beam_vfx::profileForTexture(s.texture);
+        const glm::vec3 missionEdge = b.laserVertices[0] + s.missionOrigin;
         b.beamPayload = profile ? mc2::beam_vfx::packPayload(profile, b.startUV, s.unitLength, s.uvRepeat,
-                                                              mc2::beam_vfx::beamSeed(&b.laserVertices[0].x)) : 0u;
+                                                              mc2::beam_vfx::beamSeed(&missionEdge.x)) : 0u;
         b.energyLight = true;
     } else {
         const float f = hit ? 1.0f : std::clamp(phase / std::max(hitAt, 1e-3f), 0.0f, 1.0f);

@@ -1017,6 +1017,10 @@ int main(int argc, char** argv) {
         // The shots land on the ground (or on the water, where the miss effect is the puff): the lane ends sit at the terrain under them.
         for (size_t shotIndex = 0; shotIndex < fxShots.size(); ++shotIndex) {
             auto& shot = fxShots[shotIndex];
+            if (stockTerrain && gMapSide > 0) {
+                shot.missionOrigin = {(gCenterX - 0.5f * gMapSide) * Terrain::worldUnitsPerVertex,
+                                      (0.5f * gMapSide - gCenterY) * Terrain::worldUnitsPerVertex, heightDatum};
+            }
             const float ground = groundAt(heights, shot.target.x, shot.target.y);
             shot.water = !water.recipes.empty() && ground < water.elevation;
             shot.target.z = shot.water ? water.elevation : ground + 2.f;
