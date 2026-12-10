@@ -9,6 +9,7 @@
 #include <utility>
 #include "mc2str.h"
 #include "tick_commit.h"
+#include "render_view.h"
 #include "mc2fmt.h"
 #include "../GameOS/gameos/diagnostic_trace.h"
 
@@ -335,7 +336,7 @@ void ControlGui::renderChatText()
 	}
 
 	int lineCount = 0;
-	int curTime = scenarioTime;
+	int curTime = static_cast<int>(mc2::render_view::clock().scenarioTime);   // draw reads the extract-time clock, not the tick-owned global
     int i;
 	for (i = MAX_CHAT_COUNT - 1; i > -1; i-- )
 	{

@@ -968,6 +968,8 @@ class TG_Shape
 		// Prevents TG_Shape::Render's staleness guard from firing when update() is
 		// skipped by the static-registry fast path.
 		void Touch();
+		// Draw-side stamp: the render clock turn, never the sim-owned live `turn` (a tick overlapping the draw writes it).
+		void Touch(DWORD stampTurn) { lastTurnTransformed = stampTurn; }
 
 		// GHOST-LIGHT-VISIBILITY-1: read-only view of the staleness stamp that
 		// TG_Shape::Render gates on (tgl.cpp:3155 — a leaf whose

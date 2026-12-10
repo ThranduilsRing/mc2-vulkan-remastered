@@ -3,31 +3,74 @@
 #include "genactor_internal.h"
 #include <array>
 #include "sim_overlap.h"
+#include "../code/render_view.h"
+#include <atomic>
+extern std::atomic<uint32_t> g_mc2FrameCounter;
 
 
 //-----------------------------------------------------------------------------
+namespace {
+// The highlight a generic prop's shape carries: the team colour while selected, else the tick-set highlightColor.
+uint32_t genericHighLight(long selected, long teamId, long homeTeamRelationship, long highlightColor)
+{
+	uint32_t highLight = 0x007f7f7f;
+	if ((teamId > -1) && (teamId < 8)) {
+		static std::array<uint32_t, 3> highLightTable = {0x00007f00, 0x0000007f, 0x007f0000};
+		highLight = highLightTable[homeTeamRelationship];
+	}
+	return (selected & DRAW_COLORED) ? highLight : static_cast<uint32_t>(highlightColor);
+}
+}
+
+bool GenericAppearance::drawRecordCurrent() const
+{
+	return drawRecord_.valid && drawRecord_.frame == mc2::render_view::clock().frame;
+}
+
+// The extract commit (main, no tick in flight): copy what the draw reads and set the shape highlight the draw used to set.
+void GenericAppearance::captureDrawRecord()
+{
+	drawRecord_.inView = inView;
+	drawRecord_.visible = visible;
+	drawRecord_.selected = selected;
+	drawRecord_.teamId = teamId;
+	drawRecord_.homeTeamRelationship = homeTeamRelationship;
+	drawRecord_.objectNameId = objectNameId;
+	drawRecord_.screenPos = screenPos;
+	drawRecord_.valid = true;
+	drawRecord_.frame = g_mc2FrameCounter.load(std::memory_order_relaxed);   // the extract clock's frame
+	if (inView && genShape) genShape->SetARGBHighLight(genericHighLight(selected, teamId, homeTeamRelationship, highlightColor));
+}
+
 long GenericAppearance::render (long depthFixup)
 {
-	mc2::overlap::assertSimQuiescent("draw:GenericAppearance::render");   // [SIM-OFFPATH-2 audit] live read inside draw_screen
+	// The draw reads the record copied at the render extract. Only a draw with no record for this frame falls back to the live
+	// members, and that is the read the overlap audit flags; so are the selection overlays below, which read live bounds.
+	DrawRecord liveRecord;
+	const bool haveRecord = drawRecordCurrent();
+	if (!haveRecord) {
+		mc2::overlap::assertSimQuiescent("draw:GenericAppearance::render");   // [SIM-OFFPATH-2 audit] live read inside draw_screen
+		liveRecord = {inView, visible, selected, teamId, homeTeamRelationship, objectNameId, screenPos, true, 0};
+	}
+	const DrawRecord& rec = haveRecord ? drawRecord_ : liveRecord;
+	// These shadow the tick-written members for the rest of the body: every read below is of the extract-time copy.
+	const bool inView = rec.inView;
+	const bool visible = rec.visible;
+	const long selected = rec.selected;
+	const long teamId = rec.teamId;
+	const long homeTeamRelationship = rec.homeTeamRelationship;
+	const long objectNameId = rec.objectNameId;
+	const Stuff::Vector4D screenPos = rec.screenPos;
 	if (!eye) return 0;
 	if (inView)
 	{
 		uint32_t color = SD_BLUE;
-		unsigned long highLight = 0x007f7f7f;
 		if ((teamId > -1) && (teamId < 8)) {
-			static std::array<uint32_t, 3> highLightTable = {0x00007f00, 0x0000007f, 0x007f0000};
 			static std::array<uint32_t, 3> colorTable = {SB_GREEN | 0xff000000, SB_BLUE | 0xff000000, SB_RED | 0xff000000};
 			color = colorTable[homeTeamRelationship];
-			highLight = highLightTable[homeTeamRelationship];
 		}
-		if (selected & DRAW_COLORED)
-		{
-			genShape->SetARGBHighLight(highLight);
-		}
-		else
-		{
-			genShape->SetARGBHighLight(highlightColor);
-		}
+		// The highlight is set by the extract commit; only a draw with no record sets it here.
+		if (!haveRecord) genShape->SetARGBHighLight(genericHighLight(selected, teamId, homeTeamRelationship, highlightColor));
 
 		//---------------------------------------------
 		// Call Multi-shape render stuff here.
@@ -95,6 +138,9 @@ long GenericAppearance::render (long depthFixup)
 	
 			gos_DrawPoints(&planetPoint,1);
 		}
+
+		if (haveRecord && (selected & (DRAW_BARS | DRAW_BRACKETS)))
+			mc2::overlap::assertSimQuiescent("draw:GenericAppearance::render selection overlay");   // bars/brackets read live bounds, not the record
 
 		if (selected & DRAW_BARS)
 		{

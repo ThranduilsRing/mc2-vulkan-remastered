@@ -561,6 +561,12 @@ void BldgAppearance::captureDrawRecord()
 	drawRecord_.inView = inView;
 	drawRecord_.currentLOD = currentLOD;
 	drawRecord_.valid = true;
+	drawRecord_.frame = g_mc2FrameCounter.load(std::memory_order_relaxed);   // the extract clock's frame: stamped from the same counter in the same quiescent window
+	// The writes the draw used to make from tick-owned state: the highlight colour and the render-liveness turn stamp.
+	if (inView && bldgShape) {
+		commitDrawHighLight();
+		if (isStaticNowInState(drawRecord_.animationState)) bldgShape->Touch(static_cast<DWORD>(turn));
+	}
 }
 
 void BldgAppearance::touch()

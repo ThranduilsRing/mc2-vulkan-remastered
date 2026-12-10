@@ -421,8 +421,12 @@ class BldgAppearance : public ObjectAppearance
 			bool inView = false;   // recalcBounds writes these two on the tick (updateTerrainObjects)
 			long currentLOD = 0;
 			bool valid = false;
+			uint32_t frame = 0;          // the extract clock frame that captured it: a record from another frame is not this draw's
+			uint32_t argbHighLight = 0;  // the highlight the commit applied to the shape (selection colour, damage flash or capture override)
 		};
 		DrawRecord drawRecord_;
+		bool drawRecordCurrent() const;
+		void commitDrawHighLight();
 		void captureDrawRecord() override;
 		// Re-run the light bake on the next update() while keeping the static registration and its baked shadow.
 		void requestLightRebake();
@@ -817,6 +821,22 @@ class TreeAppearance : public ObjectAppearance
 		// render() outside the view only captures a falling tree's moving shadow; everything else sits under inView.
 		virtual bool renderIsNoOp() const override { return mc2::treeRenderIsNoOp(inView, shadowMoving); }
 		uint32_t submittedFrame_ = 0xFFFFFFFFu;   // frame of the last render() that markVisibleChecked accepted
+		// WHAT: every tick-written member TreeAppearance::render reads, copied at the render extract (main, no tick in flight).
+		// WHY: the draw reads only this record; a member the draw reads that is not here is a live read the overlap audit flags.
+		struct DrawRecord {
+			glm::vec3 position{0.0f};
+			long selected = 0;
+			long teamId = -1;
+			long homeTeamRelationship = 0;
+			bool inView = false;
+			long activeLOD = 0;
+			long objectNameId = -1;
+			bool valid = false;
+			uint32_t frame = 0;
+		};
+		DrawRecord drawRecord_;
+		bool drawRecordCurrent() const;
+		void captureDrawRecord() override;
 		virtual void touch() override;
 		void selectActiveLOD();  // TREE-OVERRIDE-LOD-MVP: per-frame distance LOD pick (update+touch)
 		// Fixed terrain tilt is a pose; the owner supplies actual falling motion.

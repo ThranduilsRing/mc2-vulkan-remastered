@@ -412,6 +412,7 @@ class TG_MultiShape
 
 		// Stage 3.C: propagate Touch() to all shape-node leaves.
 		void Touch();
+		void Touch(DWORD stampTurn);   // draw-side: stamp every leaf with the render clock turn
 
 		// Stage 3.C: expose the per-frame light-data UBO slot index for
 		// GpuStaticPropRegistry::flush() to patch into cached recipe copies.
