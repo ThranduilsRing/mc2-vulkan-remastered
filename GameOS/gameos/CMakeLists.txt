@@ -446,6 +446,7 @@ if(MC2_VULKAN)
     set(MC2_VK_SHADER_DEFINES_vfx_vegetation_shade_rt_frag -DVEGETATION_SHADE_EARLY_TESTS=1 -DMC2_RT_SUN_SHADOWS=1 -DMC2_SUN_TLAS_SET=4)
     list(APPEND MC2_VK_SHADER_BASENAMES mech_skin)
     list(APPEND MC2_VK_SHADER_BASENAMES shadow_bake_pcss shadow_bake_terrain_march shadow_bake_resolve shadow_bake_bc4 rt_terrain_sun_bake)
+    list(APPEND MC2_VK_SHADER_BASENAMES atmosphere_luts)
     # Output stages that bake from another basename's source: the skirt pipeline needs its
     # own .frag.spv name but runs the main-patch fragment program, so one source feeds both.
     # check-vk-pipeline-layout.py carries the same alias.

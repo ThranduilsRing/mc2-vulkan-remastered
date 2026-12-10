@@ -8,6 +8,11 @@
 namespace mc2::environment {
 namespace {
 float luma(float r, float g, float b) { return 0.2126f*r + 0.7152f*g + 0.0722f*b; }
+std::array<float, 4> weatherMaterial{};
+}
+
+void setWeatherMaterial(float wetness, float snow, float rain, float seconds) {
+    weatherMaterial = {wetness, snow, rain, seconds};
 }
 
 void missionL0Chroma(const std::array<float,3>& ambient, float out[3]) {
@@ -69,6 +74,12 @@ void fillGpu(const RenderCore::MissionEnvironment& env, float sceneLightScale, E
     const RenderCore::SceneDebugView& dv = RenderCore::sceneDebugView();
     out.debugView[0] = static_cast<float>(RenderCore::sceneDebugShaderCode(dv.mode));
     out.debugView[1] = static_cast<float>(~dv.visible & RenderCore::kSceneAllCategories);
+    if (!env.mission.empty()) {
+        out.lightingParams[3] = weatherMaterial[0];  // wet film
+        out.nightState[3] = weatherMaterial[1];      // snow water equivalent, normalized for shading
+        out.debugView[2] = weatherMaterial[2];       // rain rate, normalized for ripple amplitude
+        out.debugView[3] = weatherMaterial[3];       // mission seconds
+    }
 }
 
 std::array<float,3> skyRadianceScale(const RenderCore::MissionEnvironment& env) {

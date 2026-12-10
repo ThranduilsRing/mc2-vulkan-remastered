@@ -31,6 +31,7 @@ EditorCamera.h			: Interface for the EditorCamera component.
 #include "AuthoredMissionState.h"
 #include "../GameAdapters/VegetationAdapter.h"   // grass/ground-patch flush: same pass the game runs after water
 #include "../GameAdapters/MissionEnvironmentAdapter.h"
+#include "../GameOS/gameos/gos_particle_bridge.h"
 #include "../GameAdapters/SkyRenderAdapter.h"   // the mission HDRI sky and image-based light, as in the game
 #include "../GameOS/gameos/utils/terrain_daylight.h"
 #include "../GameOS/gameos/gos_postprocess.h"
@@ -89,6 +90,8 @@ public:
 			bool operator==(const MissionView&) const = default;
 		};
 		std::optional<MissionView> missionView;
+		std::optional<RenderCore::MissionWeather> weatherPreview;
+		unsigned long weatherPreviewTick = 0;
 		bool readMissionView(FitIniFile& file);
 		bool saveMissionView(FitIniFile* file);
 		MissionView currentMissionView() const;
@@ -109,6 +112,8 @@ public:
 		{
 			Camera::init();
 			missionView.reset();
+			weatherPreview.reset();
+			weatherPreviewTick = 0;
 			compass = NULL;
 			drawCompass = false;
 			DWORD compassSize = sizeof(drawCompass);
@@ -261,6 +266,9 @@ public:
 			// admission and producing the "GPU path renders zero / falls back to
 			// CPU look" symptom. Mirrors code/gamecam.cpp:178-185 exactly.
 			// The game's per-frame scene light producer (GameCamera::renderTerrainSceneState calls the same function).
+			const auto weatherSample = weatherPreview
+				? weatherPreview->sample(weatherPreviewTick, RenderCore::kMissionWeatherTickHz) : RenderCore::WeatherSample{};
+			GameAdapters::Environment::publishWeather(weatherSample, weatherPreviewTick);
 			GameAdapters::Environment::publishFrameLightState(*this);
 
 			EditorRenderTimer_Begin();                            // CPU phase timing + native GPU pass collection
@@ -342,6 +350,12 @@ public:
 					-vegEye.x - Terrain::mapTopLeft3d.x - vegHalfMap, vegEye.z - Terrain::mapTopLeft3d.y + vegHalfMap, vegEye.y);
 			}
 			EditorRenderTimer_Mark("vegetation");
+			if (weatherPreview && mc2::renderSubmissions().active()) {
+				GameAdapters::Environment::queuePrecipitation(*this, weatherSample, weatherPreviewTick);
+				gos_vfx_native_batch_begin();
+				gos_tube_ribbon_flush_deferred();
+				gos_vfx_native_batch_end();
+			}
 
 			EditorRenderTimer_End();
 		}

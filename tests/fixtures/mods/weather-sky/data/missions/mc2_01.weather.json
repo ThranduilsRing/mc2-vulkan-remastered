@@ -1,0 +1,8 @@
+{
+  "schemaVersion": 1, "preset": "fixture/clear", "seed": 1010,
+  "timeline": [
+    {"atSeconds": 2, "to": "fixture/cold_rain", "blendSeconds": 4},
+    {"atSeconds": 18, "to": "fixture/clear", "blendSeconds": 4}
+  ],
+  "rules": {"profile": "stock"}
+}

@@ -6,6 +6,7 @@
 #include "Gates/gate_cold.h"
 #include "Gates/render_options.h"
 #include "file.h"
+#include "inifile.h"
 #include "vfs.h"
 #include "../../GameAdapters/MissionEnvironmentAdapter.h"
 #include <chrono>
@@ -48,6 +49,7 @@ extern "C" void batcher_setMechSpecularStrength(float v) { specular=v; }
 class gosPostProcess;
 gosPostProcess* getGosPostProcess() { return nullptr; }  // cloud knobs: no post-process in the unit tier
 void mc2SetCloudWaterScale(float) {}
+extern "C" void gos_SetFogOfWarStrength(float) {}   // fog-of-war strength knob: no post-process in the unit tier
 void gos_SetTerrainClassGrass(float a,float b,float c,float d) { grass={a,b,c,d}; }
 void gos_GetTerrainClassGrass(float* a,float* b,float* c,float* d) { *a=grass[0];*b=grass[1];*c=grass[2];*d=grass[3]; }
 void gos_SetTerrainClassDirt(float a,float b,float c,float d) { dirt={a,b,c,d}; }
@@ -422,6 +424,51 @@ TEST_CASE("MissionEnvironment/explicit session profile wins over mounted active 
     visualTuning_applyProfile("a");
     CHECK(exposure==2.5f);
     CHECK(GameAdapters::Environment::readProfileSource("data/visual_tuning.json").provider=="mod:env-active");
+}
+
+TEST_CASE("MissionWeather/VFS priority, FIT fallback and saved tick retain wetness") {
+    namespace weather = GameAdapters::Environment;
+    using C = RenderCore::WeatherConditions;
+    const auto fixture = std::filesystem::path(MC2_REPO_ROOT) / "tests/fixtures/mods/weather-sky/data";
+    MountedProfiles files;
+    mc2::gate::ScopedOverride<"MC2_ACTIVE_MOD"> active("env-active");
+    mc2::gate::ScopedOverride<"MC2_REBUILD_MOD_CACHE"> rebuild("1");
+    const auto sidecar = "data/missions/mc2_01.weather.json";
+    const auto clear = "data/weather/presets/fixture/clear.json";
+    const auto rain = "data/weather/presets/fixture/cold_rain.json";
+    files.put(sidecar, files.read(fixture / "missions/mc2_01.weather.json").c_str());
+    files.put(clear, files.read(fixture / "weather/presets/fixture/clear.json").c_str());
+    files.put(rain, "{}");
+    const std::string winning = std::string("mods/env-active/") + rain;
+    files.put(winning, files.read(fixture / "weather/presets/fixture/cold_rain.json").c_str());
+    InitModSearchPaths("mods");
+    auto game = weather::readMissionWeather("mc2_01");
+    REQUIRE(game);
+    CHECK(weather::readProfileSource(rain).provider == "mod:env-active");
+    CHECK_FALSE(weather::readMissionWeather("missing"));
+    CHECK(game->sample(0, 30).conditions[C::Rain] == 0);
+    CHECK(game->sample(120, 30).conditions[C::Rain] == doctest::Approx(50));
+    const auto midTransition = game->sample(600, 30);
+    {
+        FitIniFile output;
+        REQUIRE(output.create("data/roundtrip.fit") == NO_ERR);
+        output.writeBlock("Weather");
+        weather::writeSavedWeatherTick(output, 600);
+        output.close();
+    }
+    FitIniFile input;
+    REQUIRE(input.open("data/roundtrip.fit") == NO_ERR);
+    auto preview = weather::readMissionWeather("data/missions/mc2_01.pak");
+    REQUIRE(preview);
+    const auto loaded = preview->sample(weather::readSavedWeatherTick(input), 30);
+    CHECK(loaded.conditions.values == midTransition.conditions.values);
+    CHECK(loaded.conditions.clouds == midTransition.conditions.clouds);
+    CHECK(loaded.wetnessMm == midTransition.wetnessMm);
+    CHECK(preview->sample(660, 30).conditions[C::Rain] == 0);
+    CHECK(preview->sample(660, 30).wetnessMm == doctest::Approx(0.4333555556));
+    CHECK(preview->sample(900, 30).wetnessMm < preview->sample(660, 30).wetnessMm);
+    files.put(winning, "{}");
+    CHECK_FALSE(weather::readMissionWeather("mc2_01"));
 }
 
 TEST_CASE("MissionEnvironment/legacy kit mounts only when declared and loses to loose stock") {

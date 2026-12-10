@@ -224,6 +224,9 @@ void main() {
     rgb = clamp((rgb * (2.51 * rgb + 0.03)) / (rgb * (2.43 * rgb + 0.59) + 0.14), 0.0, 1.0);
 #endif
     vec3 dvRgb;
+    rgb *= 1.0 - uEnv.lightingParams.w * (0.10 + 0.12 * max(Nshade.z, 0.0));
+    rgb = mix(rgb, uEnv.hemiSky.rgb * vec3(0.72, 0.79, 0.88),
+              uEnv.nightState.w * smoothstep(0.5, 0.95, Nshade.z) * 0.55);
     if (dvUnlit(dvAlb, Nshade, dvRgb)) rgb = dvRgb;
     oColor = vec4(rgb, 1.0);
 

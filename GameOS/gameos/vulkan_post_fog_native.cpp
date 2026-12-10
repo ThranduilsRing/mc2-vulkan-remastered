@@ -138,6 +138,16 @@ struct FogOobParams {
 };
 static_assert(sizeof(FogOobParams) == 96, "FogOobParams std140 offsets drifted");
 
+// Matches atmosphere.glsl. Each frame slot owns its LUTs until its ticket completes.
+struct AtmosphereParams {
+    float sun[4], sunlight[4], ambient[4], cloud[4];
+    float threshold[2];
+    int32_t quality, stage;
+    float fade;   // 1 by day .. 0 at night: weight of the aerial perspective composite
+};
+static_assert(sizeof(AtmosphereParams) == 84);
+constexpr VkDeviceSize kAtmosphereLutBytes = (96 * 24 + 24 * 12 + 128 * 72 + 32 * 18 * 16) * 16;
+
 // std140 POD of shaders/vulkan/valley_fog.frag ValleyFogParams; offsets are offline-checked by check_ubo_layout.py postfog_valley.
 struct ValleyFogParams {
     float invViewProj[16];    // off 0
@@ -320,6 +330,8 @@ struct gosPostProcess::VkPostFogNative {
         mc2vk::OwnedBuffer froxelUbo;
         mc2vk::OwnedImage froxels;
         mc2vk::OwnedImageView froxelView;
+        mc2vk::OwnedBuffer atmosphereLuts;
+        float lutDensity = -1.0f;
         uint64_t ticket = 0;
     } frames[mc2vk::kMaxFramesInFlight];
 
@@ -339,6 +351,8 @@ struct gosPostProcess::VkPostFogNative {
     mc2vk::OwnedPipeline   valleyPipe, valleySunPipe;
     mc2vk::OwnedSampler froxelSampler;
     mc2vk::OwnedPipeline froxelCompute, froxelComposite;
+    mc2vk::OwnedPipeline atmosphereCompute, atmosphereComposite;
+    bool atmosphereReady = false;   // both atmosphere pipelines built; false drops only the atmosphere
     uint64_t injectFrame = ~0ull;   // the frame whose chain already holds this frame's froxel inject
     mc2veg::GroundLighting groundLighting;   // set 1 of the valley fog: the terrain's frame UBO and live environment
     // VALLEY-FOG (ground-fog-4): the loaded mission's fog floor (TerrainFieldStore::fogFloor), re-uploaded when the height
@@ -446,6 +460,8 @@ bool build_state(gosPostProcess::VkPostFogNative* s, int w, int h) {
         if (!make_buffer(s, sizeof(EdgeFogParams), VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT, frame.edgeUbo, "postfog.edgeUbo")) return false;
         if (!make_buffer(s, sizeof(FogOobParams), VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT, frame.oobUbo, "postfog.oobUbo")) return false;
         if (!make_buffer(s, sizeof(ValleyFogParams), VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT, frame.valleyUbo, "postfog.valleyUbo")) return false;
+        if (!frame.atmosphereLuts.createDeviceLocal(s->allocator, s->device, kAtmosphereLutBytes,
+                VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, "postfog.atmosphereLuts")) return false;
     }
 
     // Render pass: 1 attachment = SHARED scene color0. LOAD (fog blends OVER the
@@ -507,7 +523,7 @@ bool build_state(gosPostProcess::VkPostFogNative* s, int w, int h) {
         binds[0].descriptorCount = 1; binds[0].stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
         binds[1].binding = 1; binds[1].descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
         binds[1].descriptorCount = 1; binds[1].stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT | VK_SHADER_STAGE_COMPUTE_BIT;
-        binds[2] = {2, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr};
+        binds[2] = {2, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, VK_SHADER_STAGE_FRAGMENT_BIT | VK_SHADER_STAGE_COMPUTE_BIT, nullptr};
         binds[3] = {3, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr};
         binds[4] = {4, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 1, VK_SHADER_STAGE_COMPUTE_BIT, nullptr};
         binds[5] = {5, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr};
@@ -571,7 +587,8 @@ bool build_state(gosPostProcess::VkPostFogNative* s, int w, int h) {
         VkDescriptorBufferInfo edgeUboInfo{ frame.edgeUbo.get(), 0, VK_WHOLE_SIZE };
         VkDescriptorBufferInfo oobUboInfo { frame.oobUbo.get(), 0, VK_WHOLE_SIZE };
         VkDescriptorBufferInfo valleyUboInfo { frame.valleyUbo.get(), 0, VK_WHOLE_SIZE };
-        VkWriteDescriptorSet writes[10]{};
+        VkDescriptorBufferInfo lutInfo{frame.atmosphereLuts.get(), 0, VK_WHOLE_SIZE};
+        VkWriteDescriptorSet writes[11]{};
         writes[0].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
         writes[0].dstSet = frame.edgeSet; writes[0].dstBinding = 0; writes[0].descriptorCount = 1;
         writes[0].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
@@ -604,7 +621,9 @@ bool build_state(gosPostProcess::VkPostFogNative* s, int w, int h) {
         const VkDescriptorImageInfo sampled{s->froxelSampler.get(), frame.froxelView.get(), VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
         writes[8] = {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, frame.froxelSet, 4, 0, 1, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, &storage};
         writes[9] = {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, frame.froxelSet, 5, 0, 1, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, &sampled};
-        vkUpdateDescriptorSets(s->device, 10, writes, 0, nullptr);
+        writes[10] = {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, frame.oobSet, 2, 0, 1,
+                      VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, nullptr, &lutInfo, nullptr};
+        vkUpdateDescriptorSets(s->device, 11, writes, 0, nullptr);
     }
 
     // Pipelines over one fullscreen-triangle vertex shader (edge_fog.vert) — fixed-function state IDENTICAL to the subgraph's
@@ -624,6 +643,8 @@ bool build_state(gosPostProcess::VkPostFogNative* s, int w, int h) {
         if (!s->groundLighting.init(s->device, true, true)) { setFallback("ground_lighting_init_failed"); return false; }
         VkDescriptorSetLayout setLayouts[3] = { s->dsl.get(), s->groundLighting.layout(), VK_NULL_HANDLE };
         plci.setLayoutCount = 2; plci.pSetLayouts = setLayouts;
+        const VkPushConstantRange atmosphereRange{VK_SHADER_STAGE_COMPUTE_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(AtmosphereParams)};
+        plci.pushConstantRangeCount = 1; plci.pPushConstantRanges = &atmosphereRange;
         auto& context = mc2vk::getOrCreateEngineVulkanContext();
         if (context.rt().rayQuery) {
             for (auto& frame : s->frames)
@@ -709,6 +730,18 @@ bool build_state(gosPostProcess::VkPostFogNative* s, int w, int h) {
         if (!mc2vk::create(s->froxelCompute, s->device, [&](VkPipeline* h) { return mc2vk::infra::compute(s->device, VK_NULL_HANDLE, 1, &compute, nullptr, h); })) return false;
         cba.srcColorBlendFactor = VK_BLEND_FACTOR_ONE;
         if (!make_pipeline(s->edgeVert.get(), composite.get(), s->froxelComposite, "postfog.froxelComposite")) return false;
+        const mc2vk::OwnedShaderModule atmosphereFrag(s->device, load_spv(s->device, spv_dir() + "atmosphere_luts.frag.spv"));
+        const mc2vk::OwnedShaderModule atmosphereComp(s->device, load_spv(s->device, spv_dir() + "atmosphere_luts.comp.spv"));
+        // The atmosphere is optional: a missing shader or failed pipeline drops only the atmosphere, never the other fog passes.
+        if (!atmosphereFrag || !atmosphereComp) setFallback("atmosphere_spv_load_failed");
+        else if (make_pipeline(s->edgeVert.get(), atmosphereFrag.get(), s->atmosphereComposite, "postfog.atmosphereComposite")) {
+            VkComputePipelineCreateInfo atmosphereInfo{VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO};
+            atmosphereInfo.stage = {VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, nullptr, 0,
+                                    VK_SHADER_STAGE_COMPUTE_BIT, atmosphereComp.get(), "main", nullptr};
+            atmosphereInfo.layout = s->playout.get();
+            s->atmosphereReady = mc2vk::create(s->atmosphereCompute, s->device, [&](VkPipeline* h) { return mc2vk::infra::compute(s->device, VK_NULL_HANDLE, 1, &atmosphereInfo, nullptr, h); });
+            if (!s->atmosphereReady) setFallback("atmosphere_compute_pipeline_failed");
+        }
     }
 
     {
@@ -849,10 +882,17 @@ bool gosPostProcess::runVkPostFogNative(bool injectOnly)
     const auto& env = visualTuning_environment();
     const bool froxelWanted = sceneHasTerrain_ && env.lighting.night &&
         env.legacyTuning.at("nightFogDensity") > 0.0f;
+    // Sky atmosphere: day LUTs (transmittance, multiple scattering, sky view, aerial perspective) replace the OOB haze band.
+    const int atmosphereQuality = mc2::options::current().atmosphereQuality;
+    // The aerial term carries no skylight, so it fades out with the dusk band (nightFactor). The OOB haze band stays: it is the
+    // horizon the HDRI sky meets (the atmosphere no longer replaces the sky).
+    const float dayFade = env.lighting.night ? 0.0f : 1.0f - std::clamp(env.lighting.nightFactor, 0.0f, 1.0f);
+    bool atmosphere = legacyFog && sceneHasTerrain_ && atmosphereQuality > 0 && skyNumber_ > 0 && dayFade > 0.0f
+        && mc2::options::current().skyWeather;
     const auto ground = (valleyWanted || froxelWanted) ? mc2_vk_ground_lighting_frame() : std::nullopt;
     const bool useFroxels = froxelWanted && ground.has_value();
     fog.valley = fog.valley && ground.has_value();
-    if (!fog.edge && !fog.oob && !fog.valley && !useFroxels) return false;
+    if (!fog.edge && !fog.oob && !fog.valley && !useFroxels && !atmosphere) return false;
     if (injectOnly && !useFroxels) return false;
     // The GL fog passes' stencil sky-exclusion (SKYBOX-FOG-EXCLUDE-1) has no VK port, but
     // with the horizon clamp both fog passes are exactly zero above fogHorizonFadeEnd
@@ -898,6 +938,10 @@ bool gosPostProcess::runVkPostFogNative(bool injectOnly)
         }
         mc2vk::islandInitFailures(mc2vk::IslandKind::Fog).reset();
     }
+    if (atmosphere && !s->atmosphereReady) {   // atmosphere pipelines missing: the legacy fog stands alone
+        atmosphere = false;
+        if (!fog.edge && !fog.oob && !fog.valley && !useFroxels) return false;
+    }
 
     if (!injectOnly) ++g_pf.attempted;
     using clk = std::chrono::steady_clock;
@@ -910,12 +954,13 @@ bool gosPostProcess::runVkPostFogNative(bool injectOnly)
     if (fog.edge && !injectOnly) {
         EdgeFogParams p{};
         fillWorldFogParams(p);
+        if (atmosphere) p.u_atmoParams[0] *= 1.0f - dayFade;   // the atmosphere composite carries the aerial perspective by day
         if (void* m = frame.edgeUbo.map()) {
             std::memcpy(m, &p, sizeof(p));
             frame.edgeUbo.unmap();
         }
     }
-    if (fog.oob && !injectOnly) {
+    if ((fog.oob || atmosphere) && !injectOnly) {
         FogOobParams p{};
         std::memcpy(p.invViewProj, inverseViewProj_, 16 * sizeof(float));
         if (!visualTuning_environment().lighting.night)
@@ -1043,9 +1088,59 @@ bool gosPostProcess::runVkPostFogNative(bool injectOnly)
     }
     if (injectOnly) return true;
 
+    constexpr VkShaderStageFlags atmosphereStages = VK_SHADER_STAGE_COMPUTE_BIT | VK_SHADER_STAGE_FRAGMENT_BIT;
+    if (atmosphere) {
+        // Screen shadows are recorded first. End their render pass before dispatching compute.
+        auto& chain = mc2vk::postchain::chain();
+        if (chain.rpOpen) {
+            vkCmdEndRenderPass(cb);
+            chain.rpOpen = false;
+        }
+        MC2_VK_GPU_SCOPE(lutScope, cb, "VKIsl.Post.AtmosphereLuts");
+        AtmosphereParams p{};
+        for (int i = 0; i < 3; ++i) {
+            p.sun[i] = env.lighting.effectiveDirection[i];
+            p.sunlight[i] = env.lighting.directionalColor[i];
+            p.ambient[i] = env.lighting.ambientColor[i];
+        }
+        const float sunLength = std::sqrt(p.sun[0] * p.sun[0] + p.sun[1] * p.sun[1] + p.sun[2] * p.sun[2]);
+        if (sunLength > 1e-6f) {
+            for (int i = 0; i < 3; ++i) p.sun[i] /= sunLength;
+        } else p.sun[2] = 1.0f;
+        p.sun[3] = atmoDensity_;
+        p.sunlight[3] = waterElevation_;
+        p.ambient[3] = animTime;
+        p.cloud[0] = cloudScrollX_; p.cloud[1] = cloudScrollY_;
+        p.cloud[2] = cloudScale_; p.cloud[3] = enableCloudShadow_ ? static_cast<float>(cloudOctaves_) : 0.0f;
+        p.threshold[0] = cloudThreshLo_; p.threshold[1] = cloudThreshHi_;
+        p.quality = atmosphereQuality;
+        p.fade = dayFade;
+        mc2vk::infra::bind(cb, VK_PIPELINE_BIND_POINT_COMPUTE, s->atmosphereCompute.get());
+        vkCmdBindDescriptorSets(cb, VK_PIPELINE_BIND_POINT_COMPUTE, s->playout.get(), 0, 1, &frame.oobSet, 0, nullptr);
+        constexpr uint32_t groups[4][3] = {{12, 3, 1}, {3, 2, 1}, {16, 9, 1}, {4, 3, 16}};
+        for (p.stage = frame.lutDensity == p.sun[3] ? 3 : 0; p.stage < 4; ++p.stage) {   // stage 2 (the sky-view LUT) is not composited: the HDRI is the sky
+            if (p.stage == 2) continue;
+            vkCmdPushConstants(cb, s->playout.get(), atmosphereStages, 0, sizeof(p), &p);
+            vkCmdDispatch(cb, groups[p.stage][0], groups[p.stage][1], groups[p.stage][2]);
+            const VkAccessFlags nextAccess = p.stage == 3 ? VK_ACCESS_SHADER_READ_BIT
+                : VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT;
+            const VkMemoryBarrier ready{VK_STRUCTURE_TYPE_MEMORY_BARRIER, nullptr, VK_ACCESS_SHADER_WRITE_BIT, nextAccess};
+            vkCmdPipelineBarrier(cb, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
+                p.stage == 3 ? VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT : VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
+                0, 1, &ready, 0, nullptr, 0, nullptr);
+        }
+        frame.lutDensity = p.sun[3];
+    }
+
     // Fog blends over the shadowed scene inside the chain's render pass; depth is already in the sampleable layout (read once for the chain).
     mc2vk::postchain::beginPass(s->rpass.get(), s->fb.get(), static_cast<uint32_t>(s->width), static_cast<uint32_t>(s->height));
     MC2_VK_GPU_SCOPE(gpuScope, cb, "VKIsl.Post.Fog");
+    if (atmosphere) {
+        MC2_VK_GPU_SCOPE(atmosphereScope, cb, "VKIsl.Post.AtmosphereComposite");
+        mc2vk::infra::bind(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, s->atmosphereComposite.get());
+        vkCmdBindDescriptorSets(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, s->playout.get(), 0, 1, &frame.oobSet, 0, nullptr);
+        vkCmdDraw(cb, 3, 1, 0, 0);
+    }
     if (useFroxels) {
         MC2_VK_GPU_SCOPE(compositeScope, cb, "VKIsl.Post.FroxelComposite");
         mc2vk::infra::bind(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, s->froxelComposite.get());

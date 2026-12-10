@@ -970,6 +970,25 @@ void EditorInterface::renderMissionToolsImGui()
 	const bool  haveMission = (missionPath && missionPath[0]);
 
 	ImGui::Text("Current mission: %s", haveMission ? missionPath : "(unsaved -- save first)");
+	if (eye && haveMission && ImGui::CollapsingHeader("Weather Preview")) {
+		auto& camera = *static_cast<EditorCamera*>(eye);
+		if (ImGui::Button("Load mission weather")) {
+			camera.weatherPreview = GameAdapters::Environment::readMissionWeather(missionPath);
+			camera.weatherPreviewTick = 0;
+		}
+		if (camera.weatherPreview) {
+			const unsigned long step = 1;
+			ImGui::InputScalar("Mission tick (30 Hz)", ImGuiDataType_U32, &camera.weatherPreviewTick, &step);
+			const auto sample = camera.weatherPreview->sample(camera.weatherPreviewTick, RenderCore::kMissionWeatherTickHz);
+			using C = RenderCore::WeatherConditions;
+			ImGui::Text("Rain %.2f  Snow %.2f  Hail %.2f mm/h", sample.conditions[C::Rain],
+				sample.conditions[C::Snow], sample.conditions[C::Hail]);
+			ImGui::Text("Wind E %.2f  N %.2f m/s", sample.conditions[C::East], sample.conditions[C::North]);
+			ImGui::Text("Wetness %.3f mm", sample.wetnessMm);
+		} else {
+			ImGui::TextUnformatted("Mission FIT weather");
+		}
+	}
 	ImGui::Separator();
 
 	// --- Test Mission: launch the game on the current .pak --------------------
