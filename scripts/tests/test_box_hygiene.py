@@ -277,16 +277,16 @@ def test_box_run_cleanup_calls_the_remote_script(monkeypatch):
 def test_cores_env_is_the_one_map():
     env = dict(ln.split("=", 1) for ln in (BOX / "cores.env").read_text().splitlines() if re.match(r"^[A-Z0-9_]+=", ln))
     gpus = {k: v for k, v in env.items() if re.match(r"^GPU\d+_CPUS$", k)}
-    assert env["BUILD_CPUS"] == "16-63" and gpus == {"GPU0_CPUS": "0-7"}   # 64 threads, 4 GPUs: GPU0 games on 0-7 (GPU N defaults to 4N..4N+3), builds on 16-63
-    assert ". /workspace/locks/cores.env" in box_run.REMOTE and "BUILD_CPUS:-16-" in box_run.REMOTE
+    assert env["BUILD_CPUS"] == "8-31,40-63" and gpus == {"GPU0_CPUS": "0-1", "GPU1_CPUS": "2-3", "GPU2_CPUS": "4-5", "GPU3_CPUS": "6-7"}   # 2 physical cores per GPU, every GPU named (no default), builds on the other 24 cores
+    assert ". /workspace/locks/cores.env" in box_run.REMOTE and "BCPUS=${BUILD_CPUS:-}" in box_run.REMOTE
     assert "cores.env" in (BOX / "env.sh").read_text() and "cores.env" in (BOX / "filler" / "sync.sh").read_text()
 
 
-def test_game_cpus_come_from_cores_env_with_old_formula_fallback(tmp_path):
+def test_game_cpus_come_from_cores_env_and_have_no_fallback(tmp_path):
     line = next(ln for ln in box_run.REMOTE.splitlines() if 'cv=GPU${N}_CPUS' in ln)
-    expr = line[line.index("cv="):line.index("   #")]
-    assert bash(f"N=2; GPU2_CPUS=16-23; {expr}; echo $CPUS").stdout.strip() == "16-23"
-    assert bash(f"N=2; {expr}; echo $CPUS").stdout.strip() == "8-11"
+    expr = line[line.index("cv="):line.index("CPUS=${!cv:-}") + len("CPUS=${!cv:-}")]
+    assert bash(f"N=2; GPU2_CPUS=4-5; {expr}; echo $CPUS").stdout.strip() == "4-5"
+    assert bash(f"N=2; {expr}; echo \"[$CPUS]\"").stdout.strip() == "[]"   # a GPU the map does not name is an error in take_lock, never a guessed range
 
 
 # --- STATUS.json --------------------------------------------------------------------------------------------------
