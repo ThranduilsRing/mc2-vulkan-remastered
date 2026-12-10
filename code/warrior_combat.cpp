@@ -48,6 +48,14 @@ static FxFixtureVolley fxFireBankAlongFacing (MoverPtr mech, float time, long on
 		glm::vec3 targetPoint = pos + facing * (meters * worldUnitsPerMeter);
 		float dmgDone = 0.0f;
 		const long rc = mech->fireWeapon(nullptr, time, wi, ATTACK_TO_DESTROY, -1, &targetPoint, dmgDone);
+		static bool s_bankLogged[64] = {};
+		if (cw < 64 && !s_bankLogged[cw]) {   // once per weapon: the bank, so a capture knows which family each slot is and where it aimed
+			s_bankLogged[cw] = true;
+			mc2::fmt::print_out("[FX_FORCE_SPAWN bank] slot={:d} master={:d} name={} rc={:d} mech={:.1f},{:.1f},{:.1f} facing={:.3f},{:.3f} aim={:.1f},{:.1f},{:.1f}\n",
+				mc2::fmt::as_i32(cw), mc2::fmt::as_i32(mech->inventory[wi].masterID), mc2::fmt::safe(MasterComponent::masterList[mech->inventory[wi].masterID].getName()),
+				mc2::fmt::as_i32(rc), pos.x, pos.y, pos.z, facing.x, facing.y, targetPoint.x, targetPoint.y, targetPoint.z);
+			fflush(stdout);
+		}
 		if (rc == NO_ERR) v.fired++;
 		else if (rc == 3) v.recycle++;
 		else v.other++;
