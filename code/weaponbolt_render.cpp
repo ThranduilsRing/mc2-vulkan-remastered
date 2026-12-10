@@ -24,6 +24,7 @@
 #include "../GameOS/gameos/gos_particle_bridge.h"
 #include "../mclib/terrain.h"
 #include "mc2fmt.h"
+#include "../GameOS/gameos/diagnostic_trace.h"
 #include "../GameOS/gameos/gos_frame_context.h"
 #include "../mclib/particles/spec_library.h"
 #include <cstdlib>
@@ -154,18 +155,19 @@ void WeaponBolt::extractFxPacket (mc2::render_view::RenderList& list)
 
 void mc2::render_view::logFxPacket(const FxPacket& p)
 {
-	static const bool enabled = mc2::gate::get<"MC2_GPU_PARTICLES_LOG">();
+	static const bool enabled = mc2_diag::tagRequested("FX_PACKET");
 	if (!enabled || !p.has(Visible) || !eye)
 		return;
 
 	const unsigned frame = g_mc2FrameCounter.load(std::memory_order_relaxed);
 	const auto& b = p.bolt;
-	mc2::fmt::print_err("[FX_PACKET] frame={} time={:.9g} kind={} id={} flags={:#x} effects={},{},{},{},{} heading={:.9g} yaw={:.9g}\n",
-		frame, clock().scenarioTime, static_cast<unsigned>(p.kind), p.watchId, p.flags, p.effects[0] != 0, p.effects[1] != 0,
+	constexpr std::string_view tag = "[FX_PACKET]";
+	mc2::fmt::print_err("{} frame={} time={:.9g} kind={} id={} flags={:#x} effects={},{},{},{},{} heading={:.9g} yaw={:.9g}\n",
+		tag, frame, clock().scenarioTime, static_cast<unsigned>(p.kind), p.watchId, p.flags, p.effects[0] != 0, p.effects[1] != 0,
 		p.effects[2] != 0, p.effects[3] != 0, p.effects[4] != 0, p.value[0], p.value[1]);
-	const auto vec = [&](const char* field, unsigned index, const glm::vec3& v) {
-		mc2::fmt::print_err("[FX_PACKET] frame={} id={} {}[{}]={:.9g},{:.9g},{:.9g}\n",
-			frame, p.watchId, field, index, v.x, v.y, v.z);
+	const auto vec = [&](std::string_view field, unsigned index, const glm::vec3& v) {
+		mc2::fmt::print_err("{} frame={} id={} {}[{}]={:.9g},{:.9g},{:.9g}\n",
+			tag, frame, p.watchId, field, index, v.x, v.y, v.z);
 	};
 	vec("position", 0, p.position);
 	if (p.kind == FxPacket::Kind::Bolt) {
@@ -176,18 +178,18 @@ void mc2::render_view::logFxPacket(const FxPacket& p)
 			vec("side", i, b.laserSide[i]);
 		}
 		vec("launch", 0, p.missileLaunch);
-		mc2::fmt::print_err("[FX_PACKET] frame={} id={} uv={:.9g},{:.9g},{:.9g} payload={:#x} rgb={:x},{:x},{:x},{:x} alpha={},{} beam={} energy={} ppc={} light={:.9g},{:.9g} texture={},{} missile={},{},{:.9g},{:.9g}\n",
-			frame, p.watchId, b.startUV, b.uvRepeat, b.unitLength, b.beamPayload, b.frontRGB, b.middleRGB, b.backRGB,
+		mc2::fmt::print_err("{} frame={} id={} uv={:.9g},{:.9g},{:.9g} payload={:#x} rgb={:x},{:x},{:x},{:x} alpha={},{} beam={} energy={} ppc={} light={:.9g},{:.9g} texture={},{} missile={},{},{:.9g},{:.9g}\n",
+			tag, frame, p.watchId, b.startUV, b.uvRepeat, b.unitLength, b.beamPayload, b.frontRGB, b.middleRGB, b.backRGB,
 			b.midEdgeRGB, mc2::fmt::as_u32(b.boltAlpha), mc2::fmt::as_u32(b.edgeAlpha), b.isBeam, b.energyLight,
 			b.ppcArcs, b.lightRemaining, b.impactLightRemaining, b.gosTextureHandle, b.mcTextureHandle,
 			static_cast<int>(p.missileKind), mc2::fmt::as_u32(p.missileCount), p.missileFlight, p.missileLanded);
 	}
 	const auto& camera = eye->getWorldToClip();
 	for (unsigned i = 0; i < 4; ++i)
-		mc2::fmt::print_err("[FX_PACKET] frame={} id={} camera[{}]={:.9g},{:.9g},{:.9g},{:.9g}\n",
-			frame, p.watchId, i, camera[i][0], camera[i][1], camera[i][2], camera[i][3]);
-	mc2::fmt::print_err("[FX_PACKET] frame={} id={} viewport={:.9g},{:.9g},{:.9g},{:.9g} perspective={}\n",
-		frame, p.watchId, eye->viewMulX, eye->viewMulY, eye->viewAddX, eye->viewAddY, eye->getUsePerspective());
+		mc2::fmt::print_err("{} frame={} id={} camera[{}]={:.9g},{:.9g},{:.9g},{:.9g}\n",
+			tag, frame, p.watchId, i, camera[i][0], camera[i][1], camera[i][2], camera[i][3]);
+	mc2::fmt::print_err("{} frame={} id={} viewport={:.9g},{:.9g},{:.9g},{:.9g} perspective={}\n",
+		tag, frame, p.watchId, eye->viewMulX, eye->viewMulY, eye->viewAddX, eye->viewAddY, eye->getUsePerspective());
 }
 
 void WeaponBolt::drawPacket (const mc2::render_view::FxPacket& view, const mc2::render_view::RenderList& list)
