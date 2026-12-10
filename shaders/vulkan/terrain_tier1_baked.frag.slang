@@ -602,6 +602,28 @@ void main() {
         float breakup = lerp(0.78, 1.18, noiseBlend);
         baseColor *= lerp(1.0, breakup, (1.0 - f3Snow) * (1.0 - F3pc));
         baseColor *= lerp(1.0, uT.snowBrightnessDampen, f3Snow);
+        // GroundRockLook bit 1 (owner 12-09, "isn't it night?"): by night the prelit colormap's bright ground (bare rock, snow) rolls off toward
+        // moonlit grey-blue; dark ground is untouched. Pools, mechs and props light separately.
+        // Bit 32 is the gentler step of the same roll-off (higher knee, softer curve: bare rock stays readable as moonlit rock instead of near black).
+        if ((uT.groundRockLook & 33) != 0 && uEnv.sceneLight.x < 1.0) {
+            float night = saturate((1.0 - uEnv.sceneLight.x) / 0.45);   // 0 by day, 1 at full night (kNightGroundScale 0.55)
+            float gl = dot(baseColor, float3(0.299, 0.587, 0.114));
+            const bool gentle = (uT.groundRockLook & 32) != 0;
+            const float kKnee = gentle ? 0.32 : 0.18;
+            float gc = gl > kKnee ? kKnee * pow(gl / kKnee, gentle ? 0.55 : 0.25) : gl;
+            // Owner 12-10 "night ground too blue": the tint was (0.80, 0.93, 1.15), B/R 1.44. Now half the authored hue is kept (the rock's warm brown
+            // would otherwise sit under any cool tint) and the moon tint is a faint cool (B/R 1.07), so the lit ground reads neutral grey (B/R ~1.0).
+            const float3 kMoonTint = float3(0.97, 1.0, 1.04);
+            float3 moonBase = lerp(baseColor, float3(gl), 0.5);
+            float3 moonCol = moonBase * (gc / max(gl, 1e-4)) * (kMoonTint / dot(kMoonTint, float3(0.299, 0.587, 0.114)));
+            baseColor = lerp(baseColor, moonCol, night * (1.0 - F3pc));
+        }
+        // GroundRockLook bits 64 / 128 (owner 12-09, "good except the actual ground being too bright"): the ground's own unlit night body is
+        // scaled down (x0.55 / x0.35). Lamp pools are added after the lit body, so cones stay bright against the darker ground.
+        if ((uT.groundRockLook & 192) != 0 && uEnv.sceneLight.x < 1.0) {
+            float night = saturate((1.0 - uEnv.sceneLight.x) / 0.45);
+            baseColor *= lerp(1.0, (uT.groundRockLook & 128) != 0 ? 0.35 : 0.55, night * (1.0 - F3pc));
+        }
     }
     // GROUND-MOTTLE-REF3 (owner ref 3): a world-space olive / yellow-green sward mottled with dry straw patches
     // (5-30 m) on natural ground, straw toward the coast, never on concrete/roads/runway, rock, cliffs, snow or
@@ -719,18 +741,20 @@ void main() {
             float3 baseN = baseNormal;
             float4 detailW = mv_groundDetailWeights(materialW, baseN.z);
             float3 dN    = float3(0.0);
+            if ((uT.groundRockLook & 4) != 0 && !TS_authoredMaterialsOnly && !TERRAIN_CUT_DETAIL && TS_detailReady != 0 && detailW.x > 0.02)
+                mv_groundPomShift = mv_groundParallax(v_worldPos.xy + seabedOffset, max(log2(max(mv_detailTexelGM, 1e-6)), 0.0)) * detailW.x;
             if (TS_authoredMaterialsOnly && uT.reserved220 > 1.0 && TS_detailReady != 0 &&
                 !TERRAIN_CUT_DETAIL && uT.detailStrength != 0.0)
                 dN = mv_authoredDetailNormal(v_worldPos.xy, detailUvDx, detailUvDy);
             if (!TS_authoredMaterialsOnly && !TERRAIN_CUT_DETAIL && TS_detailReady != 0 && uT.detailStrength != 0.0) {
                 if (TS_aoMatOn || mv_needDetail(baseN, lightDir, detailW, materialSnow, v_worldPos, normalLightFloor)) {
-                    dN = mv_detailNormal(detailW, materialSnow, v_worldPos.xy + seabedOffset, baseN.z, detailUvDx, detailUvDy);
+                    dN = mv_detailNormal(detailW, materialSnow, v_worldPos.xy + seabedOffset + mv_groundPomShift, baseN.z, detailUvDx, detailUvDy);
                 } else {
                     resolveLampNormal = true;
                 }
             }
             float3 macroPert = float3(baseN.xy / max(baseN.z, 0.2) * uT.nfhStrength, 1.0);
-            float3 pert = macroPert + float3(dN.xy * uT.detailStrength, 0.0);
+            float3 pert = macroPert + float3(dN.xy * uT.detailStrength * (((uT.groundRockLook & 16) != 0) ? lerp(1.0, 0.45, detailW.x) : 1.0), 0.0);
             N = normalize(pert);
             if (!TS_authoredMaterialsOnly) {
                 float blocked = crTerrainCliff(v_worldPos.xy);

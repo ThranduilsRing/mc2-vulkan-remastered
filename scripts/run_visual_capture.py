@@ -1204,6 +1204,8 @@ def main() -> int:
     except ValueError as e:
         print(f"[viscap] ERROR {e}", file=sys.stderr)
         return 4
+    if declared_env.get("MC2_CAPTURE_MIN_FPS"):   # a row's --env-declare MC2_CAPTURE_MIN_FPS=N sets this run's timeout budget (box rows cannot set the harness's own env)
+        os.environ["MC2_CAPTURE_MIN_FPS"] = str(declared_env["MC2_CAPTURE_MIN_FPS"])
     if declared_env:
         print(f"[viscap] env-declare: "
               f"{', '.join(f'{k}={v}' for k, v in sorted(declared_env.items()))}")
