@@ -42,6 +42,14 @@ elif [ "$MODE" = late ]; then
   send "camera 2453.3 -1984" 5
   send "select lance" 2
   shot _hud_late
+elif [ "$MODE" = info ]; then   # info tab on a selected mech + hover name, then the objectives panel
+  send "select 512" 2
+  send "info_tab 512" 3
+  send "hover 512" 4
+  shot _info
+  send toggle_pause 3
+  send "press pause.OBJECTIVES" 4
+  shot _obj
 else
   send toggle_pause 3
   shot _pause
