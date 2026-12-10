@@ -207,16 +207,6 @@ class GenericAppearance : public ObjectAppearance
 		}
 
 		virtual bool recalcBounds (void);
-
-		// WHAT: the two tick-written visibility flags the draw reads, copied at the render extract (main, no tick in flight).
-		// WHY: recalcBounds writes inView and the FOW pass writes visible on the tick while the draw runs; the draw reads only this record.
-		struct DrawRecord {
-			bool inView = false;
-			bool visible = false;
-			bool valid = false;
-		};
-		DrawRecord drawRecord_;
-		void captureDrawRecord() override;
 		
 		virtual bool getInTransition (void)
 		{
