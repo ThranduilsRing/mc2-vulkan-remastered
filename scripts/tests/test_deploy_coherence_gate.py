@@ -127,3 +127,23 @@ def test_box_run_makes_no_claim_the_box_is_gone():
     src = (ROOT / "tools/box_run.py").read_text(encoding="utf-8")
     assert "gone 2026-12-08" not in src and "remote box is gone" not in src
     assert "BOX file carries retired=1" in src
+
+
+def test_build_current_is_asked_once_per_commit_not_once_per_manifest_row(tmp_path, monkeypatch):
+    d = _install(tmp_path, commit=OLD)   # both rows (exe and shader) come from OLD
+    calls = []
+    monkeypatch.setattr(fpmod, "build_current", lambda *a, **k: calls.append(a[1]) or False)
+    assert gate.problems(d) != []
+    assert calls == [OLD]
+
+
+def test_main_does_not_report_coherent_after_an_override(tmp_path, monkeypatch, capsys):
+    d = _install(tmp_path)
+    (d / "shaders" / "vulkan" / "x.frag.spv").write_bytes(b"hidden for a repro")
+    monkeypatch.setenv(gate.OVERRIDE_ENV, "1")
+    assert gate.main([str(d)]) == 0
+    text = capsys.readouterr()
+    assert "overridden" in text.out and "coherent (or no manifest" not in text.out
+    monkeypatch.delenv(gate.OVERRIDE_ENV)
+    assert gate.main([str(_install(tmp_path / "ok"))]) == 0
+    assert "coherent (or no manifest" in capsys.readouterr().out
