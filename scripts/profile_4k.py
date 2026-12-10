@@ -350,15 +350,14 @@ def wait_quiet(cores, max_pct, timeout_s):
 
 
 @contextlib.contextmanager
-def timing_clocks(cli, directory):
+def timing_clocks(enabled, directory):
     """Apply the Radeon Developer Panel clock mode for one held launch."""
-    if not cli:
+    if not enabled:
         yield
         return
 
     def set_mode(mode):
-        # background-launch: allow Radeon Developer Panel CLI only, with redirected hidden console
-        result = subprocess.run([cli, "--mode", "clocks", "--gpu-index", "0", "--clock-mode", mode],
+        result = subprocess.run(["RadeonDeveloperPanelCLI.exe", "--mode", "clocks", "--gpu-index", "0", "--clock-mode", mode],
                                 capture_output=True, text=True, timeout=15,
                                 **console_child.child_kwargs(redirected=True))
         with (directory / "rdp-clocks.log").open("a", encoding="utf-8") as log:
@@ -381,16 +380,15 @@ def timing_clocks(cli, directory):
 def run(args):
     os.environ["MC2_HARNESS_GPU"] = args.gpu
     timing = sys.platform == "win32" and args.gpu == "xtx"
-    clock_cli = shutil.which("RadeonDeveloperPanelCLI") if timing else None
+    stable_clocks = timing and shutil.which("RadeonDeveloperPanelCLI.exe") is not None
     lease = rbb.host_lease
     cores = lease.game_cores()
     quiet_pct = args.quiet_pct if args.quiet_pct is not None else (50 if timing else 0)
     if timing and (lease.redirected() or lease.disabled() or os.environ.get("MC2_NO_CPU_PIN")
                    or os.environ.get("MC2_HOST_LEASE_BATCH")):
         raise RuntimeError("XTX timing needs the shared host lease and CPU_SPLIT affinity")
-    if clock_cli:
-        # background-launch: allow Radeon Developer Panel CLI hardware query, with redirected hidden console
-        info = subprocess.run([clock_cli, "--system-info"], check=True, capture_output=True, text=True,
+    if stable_clocks:
+        info = subprocess.run(["RadeonDeveloperPanelCLI.exe", "--system-info"], check=True, capture_output=True, text=True,
                               timeout=15, **console_child.child_kwargs(redirected=True)).stdout
         if "GPUs (1):" not in info or "AMD Radeon RX 7900 XTX" not in info:
             raise RuntimeError("stable clock selection needs a single AMD device, the RX 7900 XTX")
@@ -428,7 +426,7 @@ def run(args):
                 else:
                     lease.acquire("profile-4k")
                 d.mkdir(parents=True, exist_ok=True)
-                with timing_clocks(clock_cli, d), rbb.hold_install(exe.parent):
+                with timing_clocks(stable_clocks, d), rbb.hold_install(exe.parent):
                     load_before = rbb.machine_load()
                     if name.startswith("battle-"):
                         rbb.verify_runtime = lambda log, sha: None   # exe sha is recorded, not forced to HEAD
@@ -438,7 +436,7 @@ def run(args):
                         stock_scene(exe, d, name.removesuffix("-sweep"), size, args.dwell,
                                     sweep=name.endswith("-sweep"), sha=args.sha, gpu=args.gpu)
                 (d / "machine-load.json").write_text(json.dumps({"quiet_gate_passed": quiet, "game_cpus": cores,
-                    "clock_mode": "stable" if clock_cli else None,
+                    "clock_mode": "stable" if stable_clocks else None,
                     "before": load_before, "after": rbb.machine_load()}, indent=1), encoding="utf-8")
     return analyze(args)
 
