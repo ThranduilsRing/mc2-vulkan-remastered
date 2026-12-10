@@ -4,6 +4,9 @@
 #include "mc2_czstring.h"
 #include <array>
 #include <bit>
+#include <future>
+#include <map>
+#include <optional>
 #include <string>
 #include "terrtxm2_internal.h"
 #include "content_error.h"
@@ -19,6 +22,59 @@ bool g_terrainAuthoredDetailNormal = false;
 
 using mc2::tga::loadTga;
 using mc2::tga::tgaPixelsPresent;
+
+namespace {
+// LOAD-TIME-2: the detail-layer sidecars are independent files; read and parse them on worker threads while the load consumes them
+// in the original order, so the data and the sequence of accepted layers are unchanged. take() of an unstarted source loads inline.
+class SidecarPrefetch {
+public:
+    void start(const std::string& source) {
+        if (source.empty() || jobs_.count(source)) return;
+        jobs_.emplace(source, std::async(std::launch::async, [source] { return mc2::textures::loadCookedSidecar(source); }));
+    }
+    std::optional<RenderCore::KtxImage> take(const std::string& source) {
+        const auto it = jobs_.find(source);
+        if (it == jobs_.end()) return mc2::textures::loadCookedSidecar(source);
+        MC2_LOAD_SCOPE("materialArrays.prefetchWait");
+        auto result = it->second.get();
+        jobs_.erase(it);
+        return result;
+    }
+private:
+    std::map<std::string, std::future<std::optional<RenderCore::KtxImage>>> jobs_;
+};
+
+constexpr const char* kDetailNormalNames[9] = {
+    "mat0_normal", "mat1_normal", "mat2_normal", "mat3_normal", "mat4_normal",
+    "mat5_normal", "mat6_normal", "mat7_normal", "mat8_normal"
+};
+
+// The sources the material block asks for on the usual path (stock files: grass and dirt take their alt sources, then the forest and
+// beach layers and the baked set). A mission biome file may replace the rock normal and disables the baked set, so those stay inline.
+// Any source not started here loads inline when asked for.
+void startDetailPrefetch(SidecarPrefetch& prefetch, const char* fileName) {
+    const std::string biomePath = "data/missions/" + std::string(fileName) + ".biome.fit";
+    const bool biome = fileExists(biomePath.c_str()) != 0;
+    FullPathFileName grassPath, dirtPath, rockPath;
+    grassPath.init(texturePath, kDetailNormalNames[1], ".tga");
+    dirtPath.init(texturePath, kDetailNormalNames[2], ".tga");
+    rockPath.init(texturePath, kDetailNormalNames[0], ".tga");
+    for (int mat = 0; mat < 6; ++mat) {
+        if (mat == 0 && biome) continue;
+        if (mat == 1 && !LookupModOwner(grassPath)) { prefetch.start(mc2::terrain::kGrassTurfSource); continue; }
+        if (mat == 2 && !LookupModOwner(dirtPath)) { prefetch.start(mc2::terrain::kDirtSandSource); continue; }
+        FullPathFileName nmPath;
+        nmPath.init(texturePath, kDetailNormalNames[mat], ".tga");
+        prefetch.start(static_cast<const char*>(nmPath));
+    }
+    prefetch.start(mc2::terrain::kForestFloorSource);
+    prefetch.start(mc2::terrain::kBeachSandSource);
+    if (!biome && !LookupModOwner(rockPath)) {
+        static const char* const kBakedNames[10] = {"grass_L", "dirt_L", "rock_L", "forest_L", "grass_D", "dirt_D", "rock_D", "forest_D", "grass_F", "dirt_F"};
+        for (const char* name : kBakedNames) prefetch.start(std::string("data/terrain_layers/baked/") + name + ".tga");
+    }
+}
+}
 
 //---------------------------------------------------------------------------
 //Used by editor for TacMap
@@ -167,6 +223,9 @@ static long sReadIdFloat(FitIniFile* missionFile, mc2::czstring varName, float &
 long TerrainColorMap::init (char *fileName)
 {
 	ZoneScopedN("TerrainColorMap::init"); MC2_LOAD_SCOPE("TerrainColorMap::init");
+	// The detail-layer reads overlap the colour map and water loads below; the material block consumes them in its original order.
+	SidecarPrefetch prefetch;
+	startDetailPrefetch(prefetch, fileName);
 	auto flatFallback = [&] {
 		releaseColorMapScratch();
 		if (cpuColorMap) free(cpuColorMap);
@@ -649,10 +708,7 @@ long TerrainColorMap::init (char *fileName)
 	mc2::fmt::print_out("[SPLATTING] starting material array load\n");
 	{
 		ZoneScopedN("TerrainColorMap::init materialArrays"); MC2_LOAD_SCOPE("TerrainColorMap::init materialArrays");
-		const char* normalNames[9] = {
-			"mat0_normal", "mat1_normal", "mat2_normal", "mat3_normal", "mat4_normal",
-			"mat5_normal", "mat6_normal", "mat7_normal", "mat8_normal"
-		};
+		const char* const* const normalNames = kDetailNormalNames;
 		const unsigned char* normalLayers[9] = {nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr};
 		// The decoded layers; the pointers above view these until the block ends.
 		std::vector<unsigned char> normalStore[9];
@@ -684,13 +740,14 @@ long TerrainColorMap::init (char *fileName)
 					FullPathFileName nmPath;
 					nmPath.init(texturePath, normalNames[mat], ".tga");
 					const char* source = alt ? (mat == 7 ? mc2::terrain::kBeachSandSource : mat == 6 ? mc2::terrain::kForestFloorSource : mat == 1 ? mc2::terrain::kGrassTurfSource : mc2::terrain::kDirtSandSource) : static_cast<const char*>(nmPath);
-					auto layer = mc2::textures::loadCookedSidecar(source);
+					auto layer = prefetch.take(source);
 					if (mat >= 0 && mat < 8) layerFile[static_cast<size_t>(mat)] = source;
 					if (mat == 1) turf = alt && layer.has_value();
 					if (mat == 2) sand = alt && layer.has_value();
 					return layer;
 				},
 				[&](std::span<const RenderCore::KtxImage> layers) {
+					MC2_LOAD_SCOPE("materialArrays.setMaterialNormals");
 					const bool ok = fields->setMaterialNormals(layers);
 					if (!ok)
 						if (const auto bad = mc2::terrain::firstLayerMismatch(layers); bad && bad->index < 8 && !reported[bad->index]) {
@@ -713,11 +770,12 @@ long TerrainColorMap::init (char *fileName)
 				FullPathFileName rockPath;
 				rockPath.init(texturePath, normalNames[0], ".tga");
 				if (usedCooked && turf && sand && !authoredNormal && fields->materialNormals().layers >= 7 && !LookupModOwner(rockPath)) {
+					MC2_LOAD_SCOPE("materialArrays.bakedDetail");
 					static const char* const kBaked[10] = {"grass_L", "dirt_L", "rock_L", "forest_L", "grass_D", "dirt_D", "rock_D", "forest_D", "grass_F", "dirt_F"};
 					std::vector<RenderCore::KtxImage> layers;
 					for (const char* name : kBaked) {
 						const std::string source = std::string("data/terrain_layers/baked/") + name + ".tga";
-						auto layer = mc2::textures::loadCookedSidecar(source);
+						auto layer = prefetch.take(source);
 						if (!layer) break;
 						layers.push_back(std::move(*layer));
 					}
@@ -731,6 +789,7 @@ long TerrainColorMap::init (char *fileName)
 			});
 		}
 
+		MC2_LOAD_SCOPE("materialArrays.dispAlphaTga");
 		const bool allLoaded = mc2::terrain::loadNormalSources(usedCooked, [&](int mat)
 		{
 			FullPathFileName nmPath;
