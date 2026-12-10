@@ -12,6 +12,7 @@
 #pragma once
 #include <memory>
 
+#include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <optional>
@@ -138,8 +139,8 @@ void resetWriteGuard();
 inline constexpr unsigned long kMaxInRamImage = 1ul << 30;
 inline bool imageSizePlausible(unsigned long size) { return size <= kMaxInRamImage; }
 extern int logFileResolve;
-extern unsigned long g_resolveOpens;
-extern unsigned long g_resolveMisses;
+extern std::atomic<unsigned long> g_resolveOpens;
+extern std::atomic<unsigned long> g_resolveMisses;
 std::string NormalizeKey(std::string_view p);
 void EmitResolveRecord(const char* key, const char* req, const char* layer, const char* path,
                        const std::vector<std::string>* shadowed);
