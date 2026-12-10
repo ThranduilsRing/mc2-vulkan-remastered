@@ -7,3 +7,4 @@ save fields: GroundVehicleData inherited census* # same LP64 reject (mover_contr
 save fields: GateData inherited census* # same LP64 reject
 save fields: WeaponBoltData independent inherited census* # same LP64 reject
 save fields: ANIM independent member census* # asserts sizeof(T) from the MSVC layout (+14 padding); libc++/LP64 lays the struct out differently
+chassis_layout: installed stock variants production save round trip # reads the stock install's chassis data; neither the box nor WSL has that tree

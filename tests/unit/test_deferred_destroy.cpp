@@ -5,7 +5,7 @@
 #include "vk_deferred_destroy.h"
 
 #include <vector>
-#include <barrier>
+#include "tsan_barrier.h"
 #include <functional>
 #include <thread>
 
@@ -159,7 +159,7 @@ TEST_CASE("destructors may retire more owners during collect and drain") {
 TEST_CASE("concurrent retire and collect obey Render ownership transfers") {
     using namespace mc2::overlap;
     g_live = 0; g_destroyOrder.clear();
-    CompletionTracker ct; DeferredDestroy dd; std::barrier handoff(2);
+    CompletionTracker ct; DeferredDestroy dd; mc2test::Barrier handoff(2);   // not std::barrier: libc++'s lives in the uninstrumented libc++.so, TSan then sees no handoff edge
     registerThread(Owner::Main); setRenderWorkerOwns(false);
     std::thread present([&] {
         for (int i = 0; i < 10000; ++i) {

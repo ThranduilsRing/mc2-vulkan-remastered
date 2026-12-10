@@ -1,0 +1,7 @@
+# Extra doctest exclusions for the TSan mode of tools/unit_san.py (on top of box_exclude.txt). One doctest test-case name per line.
+# These are not races: they replace the global operator new/delete or poison allocations, and TSan's allocator interceptors win over the
+# test binary's replacement, so the probe never sees the allocation.
+the probe counts a block from new to delete*
+a leak is a positive delta*
+standard owners balance*
+objectZeroNew: a poisoned allocation comes back zero-filled (GameObject G4)

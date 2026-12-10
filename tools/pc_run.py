@@ -25,7 +25,8 @@ Rows (same grammar as tools/box_run.py):
   screen:<id> | determinism:<mission>[:audit] | saveload[:<mission>] | mission-load:<m1,m2,..> | scripted-moves | gpu-passes
   toy:<preset>[:<camera>] | scene:<scene>[:<camera>[:<preset>[:<args, + for spaces>]]] | toyfx:<fx|all>[:<presets>[:<WxH,..>[:<strip>]]]
   ab:<before-ref>[=<bookmark1>,<bookmark2>][@WxH]   (builds the before ref in a scratch worktree, captures both, compares)
-Not available off the box (rc 2, says why): nvprof:* (Nsight Systems on Linux), unit-san (Linux clang ASan+UBSan), syncval:imgui|resize|canary.
+Not available off the box (rc 2, says why): nvprof:* (Nsight Systems on Linux). unit-san[:asan-ubsan|:tsan] runs in WSL (tools/unit_san.py); syncval:imgui|resize|canary
+run through tools/local_syncval.py / tools/local_canary.py (docs/box-exit.md).
   tools/box_run.py routes to this runner whenever the box is retired, so these are the only rows that still end in a non-zero exit.
 
 Output: G:/mc2-proofs/pc-run/<worktree>/<sha8>/<nonce>/ (MC2_PC_RUN_PROOFS overrides) with rows.tsv, one <row>.log per row, run.log.
@@ -158,9 +159,11 @@ def plan(row: str, ctx: Ctx) -> Step:
         if only:
             cmd += ["--only", only]
         return Step(r, name, "cpu", [cmd], 3600, needs_build=False)
-    if r == "unit-san":
-        return Step(r, name, "unsupported", note="the clang ASan+UBSan sweep was Linux-only; run `unit` for the doctest tier, or by hand "
-                    "`py -3 tools/build_contract_harnesses.py --run --unit --unit-only --asan` for MSVC AddressSanitizer")
+    if r == "unit-san" or r.startswith("unit-san:"):
+        # clang ASan+UBSan (box row) and TSan on the doctest tier, in the local WSL Ubuntu (tools/unit_san.py); no game, no GPU
+        mode = r.partition(":")[2]
+        return Step(r, name, "cpu", [[PY, "tools/unit_san.py", *([mode] if mode else []), "--jobs", str(ctx.jobs)]], 7200, needs_build=False,
+                    note="WSL Ubuntu clang-20; doctest tier only (not a whole-game TSan run)")
     if r.startswith(("cpu:", "sh:")):
         return Step(r, f"row-{abs(hash(r)) % 10**8}", "cpu", [{"shell": r.partition(":")[2]}], 1800, needs_build=False)
     if r.startswith("gpu:"):
@@ -191,9 +194,13 @@ def plan(row: str, ctx: Ctx) -> Step:
             c = [{"argv": [PY, "scripts/run_smoke.py", "--mission", "mc2_01", "--duration", "30", "--grace-s", "900", "--keep-logs", "--exe", exe, "--gpu", "2070"],
                   "env": {**env_smoke, "MC2_VULKAN_VALIDATION": "gpu-assisted"}}]
         elif arm in ("imgui", "resize"):
-            return Step(r, name, "unsupported", note=f"syncval:{arm} drives a Linux window with xdotool; run syncval (tier1) instead")
-        else:  # canary: the patch+rebuild arm needs a second build of the tree; not wired locally
-            return Step(r, name, "unsupported", note="syncval:canary rebuilds with a deliberate-bug patch; run it on a scratch worktree by hand")
+            # one direct launch on the 2070 (tools/local_syncval.py leases the host slot through nofocus.spawn); the four engine VUIDs the
+            # 2070 reports today are waived by name and printed, anything else is red
+            c = [{"argv": [PY, "tools/local_syncval.py", arm, "--install", inst, "--out", str(out / name), "--waive-2070-baseline"], "env": {"MC2_LANE_SCRATCH": str(out)}}]
+            return Step(r, name, "game", c, 1800)
+        else:  # canary: temp-commits the patch in THIS worktree, rebuilds, deploys, runs, restores (tools/local_canary.py)
+            return Step(r, name, "game", [{"argv": [PY, "tools/local_canary.py", "--install", inst], "env": {"MC2_LANE_SCRATCH": str(out)}}], 5400, needs_build=False,
+                        note="rebuilds the canary exe in this worktree and redeploys the clean exe afterwards (needs a clean tracked tree)")
         return Step(r, name, "game", c, 3600 if arm != "gpuav" else 1500)
     if r == "valsum":
         return Step(r, name, "game", [], 3600, prep="valsum", note="2 modes x 2 bookmarks, 300 s each, each capture leases the 2070 slot itself")

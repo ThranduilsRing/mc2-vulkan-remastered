@@ -40,7 +40,8 @@ struct IblHdriSet {
 
 // Index 0 MUST be "default" — it is the universal fallback returned when a
 // skyNumber has no explicit mapping or when its named set cannot be resolved.
-constexpr IblHdriSet kIblHdriSets[] = {
+// inline: one object program-wide; lookupHdriForSkyNumber() returns a reference into it, and a per-TU copy made that reference TU-dependent (ODR).
+inline constexpr IblHdriSet kIblHdriSets[] = {
     { "default",      "data/hdr/DaySkyHDRI063B_4K.exr"             }, // [0] 4K fallback
     { "day_clear",    "data/hdr/pizzo_pernice_puresky_16k.exr"      }, // [1] 16K mountain clear
     { "day_warm",     "data/hdr/citrus_orchard_puresky_16k.exr"     }, // [2] warm day
@@ -87,7 +88,7 @@ struct IblHdriSkyEntry {
 //  20  |  334.1 | 0.1313 | 0.0200 | 0.9691 | red/orange  (97% dark pixels = night)
 //  21  |  299.1 | 0.2875 | 0.1161 | 0.6853 | purple      (69% dark = night)
 
-constexpr IblHdriSkyEntry kSkyNumberHdriMap[] = {
+inline constexpr IblHdriSkyEntry kSkyNumberHdriMap[] = {
     {  1, "day_clear" }, // H=330° S=0.06 V=0.73 — near-white, bright; beach/coastal day (user override)
     {  2, "day_clear" }, // mc2_m04 (sky 2 only): its stock colormap is white noon light on snow, so a clear day; the sky TGA read as sunset (H=7° S=0.24 V=0.77)
     {  3, "dramatic"  }, // H=284° S=0.43 V=0.30 — purple, high saturation, dim; used in dark dramatic missions

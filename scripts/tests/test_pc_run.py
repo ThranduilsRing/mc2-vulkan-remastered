@@ -72,9 +72,20 @@ def test_build_width_follows_jobs(tmp_path):
 
 
 def test_unsupported_rows_say_why(tmp_path):
-    for row in ("nvprof:mc2_01", "syncval:imgui", "syncval:resize", "syncval:canary", "unit-san", "bogus"):
+    for row in ("nvprof:mc2_01", "bogus"):
         s = pc_run.plan(row, ctx(tmp_path))
         assert s.kind == "unsupported" and s.note, row
+
+
+def test_box_exit_rows_are_wired(tmp_path):
+    san = pc_run.plan("unit-san:tsan", ctx(tmp_path))
+    assert san.kind == "cpu" and not san.needs_build and "tools/unit_san.py" in san.cmds[0] and "tsan" in san.cmds[0]
+    assert "tools/unit_san.py" in pc_run.plan("unit-san", ctx(tmp_path)).cmds[0]
+    for arm in ("imgui", "resize"):
+        s = pc_run.plan(f"syncval:{arm}", ctx(tmp_path))
+        assert s.kind == "game" and "tools/local_syncval.py" in s.cmds[0]["argv"] and arm in s.cmds[0]["argv"], arm
+    can = pc_run.plan("syncval:canary", ctx(tmp_path))
+    assert can.kind == "game" and "tools/local_canary.py" in can.cmds[0]["argv"] and not can.needs_build
 
 
 def test_toy_rows_need_toy_build(tmp_path):

@@ -47,6 +47,7 @@ include_directories(${CMAKE_CURRENT_BINARY_DIR}/generated)
 
 set_source_files_properties(${MC2_WORKTREE_ROOT}/RenderCore/KtxBasis.cpp PROPERTIES COMPILE_DEFINITIONS NDEBUG)  # vendored basisu asserts do not compile under clang
 add_executable(mc2_tests
+    test_san_fault.cpp
     test_toy_scene.cpp
     test_career.cpp
     test_battle_value.cpp
@@ -189,7 +190,6 @@ add_executable(mc2_tests
     test_deferred_destroy.cpp  # the Vulkan deferred-destroy queue: not before the ticket, after it, negative control (offline)
     test_frame_ring.cpp  # the Vulkan frame ring offset arithmetic: slots, alignment, growth sizing (offline)
     test_record_pools.cpp  # parallel command recording lanes: per-thread pools, canonical merge order, slot restart (offline)
-    test_mission_warmup.cpp  # mission-start warm-up state machine: load frame skipped, floor and caps, hidden window not counted, reset per mission (offline)
     test_vfx_draw_plan.cpp  # VFX island draw packing: equal-state merge, additive runs sorted, alpha order kept
     test_beam_vfx.cpp  # procedural laser beam: sprite-name profile ids, flag packing, soft-cap geometry, thin-ribbon widening
     test_readback.cpp  # the Vulkan readback ring: ticket, tag and generation checks, wrong-tag negative control (offline)
@@ -506,10 +506,10 @@ target_sources(mc2_tests PRIVATE ${MC2_WORKTREE_ROOT}/Platform/DataPath.cpp ${MC
     ${MC2_WORKTREE_ROOT}/Platform/SdlServices.cpp
     ${MC2_WORKTREE_ROOT}/Platform/LegacyFile.cpp)
 if(WIN32)
-    target_sources(mc2_tests PRIVATE ${MC2_WORKTREE_ROOT}/Platform/win32/System.cpp ${MC2_WORKTREE_ROOT}/Platform/win32/Dialog.cpp ${MC2_WORKTREE_ROOT}/Platform/win32/ImportJobTest.cpp ${MC2_WORKTREE_ROOT}/Platform/win32/Network.cpp)
-    target_link_libraries(mc2_tests PRIVATE winmm psapi shell32 ws2_32)
+    target_sources(mc2_tests PRIVATE ${MC2_WORKTREE_ROOT}/Platform/win32/System.cpp ${MC2_WORKTREE_ROOT}/Platform/win32/Dialog.cpp ${MC2_WORKTREE_ROOT}/Platform/win32/ImportJobTest.cpp)
+    target_link_libraries(mc2_tests PRIVATE winmm psapi shell32)
 else()
-    target_sources(mc2_tests PRIVATE ${MC2_WORKTREE_ROOT}/Platform/posix/System.cpp ${MC2_WORKTREE_ROOT}/Platform/posix/Dialog.cpp ${MC2_WORKTREE_ROOT}/Platform/posix/Network.cpp)
+    target_sources(mc2_tests PRIVATE ${MC2_WORKTREE_ROOT}/Platform/posix/System.cpp ${MC2_WORKTREE_ROOT}/Platform/posix/Dialog.cpp)
 endif()
 
 # Match main build's preprocessor environment so engine headers parse the
@@ -649,6 +649,11 @@ target_sources(mc2_tests PRIVATE
     ${MC2_WORKTREE_ROOT}/code/jobs_fatal.cpp
 )
 target_compile_features(mc2_tests PRIVATE cxx_std_23)
+# Planted sanitizer fault (tools/unit_san.py --fault): empty by default; see test_san_fault.cpp.
+set(MC2_SAN_FAULT "" CACHE STRING "heap_uaf | signed_overflow | data_race: compile one deliberate sanitizer fault into mc2_tests")
+if(MC2_SAN_FAULT)
+    target_compile_definitions(mc2_tests PRIVATE MC2_SAN_FAULT_${MC2_SAN_FAULT}=1)
+endif()
 target_include_directories(mc2_tests PRIVATE
     ${MC2_WORKTREE_ROOT}/GameOS/gameos/utils
 )

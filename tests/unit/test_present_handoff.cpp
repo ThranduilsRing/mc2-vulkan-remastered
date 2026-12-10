@@ -3,7 +3,7 @@
 #include "present_thread.h"
 #include "present_imgui_snapshot.h"
 #include "../../GameOS/gameos/hud_command_merge.h"
-#include <barrier>
+#include "tsan_barrier.h"
 #include <thread>
 
 TEST_CASE("present split: deferred failure and refused tail never enter acquire") {
@@ -131,7 +131,7 @@ TEST_CASE("present handoff transfers GPU ownership while keeping WSI on its work
     using namespace mc2::overlap;
     registerThread(Owner::Main);
     setPresentWorkerRegistered(true);
-    std::barrier phase(2);
+    mc2test::Barrier phase(2);
     std::thread worker([&] {
         registerThread(Owner::Render);
         CHECK(isOwner(Owner::Render));
