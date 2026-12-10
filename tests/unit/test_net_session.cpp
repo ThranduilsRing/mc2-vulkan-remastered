@@ -390,6 +390,78 @@ TEST_CASE("net simulation manifest excludes cosmetics and rejects unsafe names")
     CHECK(net::simCodeHash() != save::Digest{});
 }
 
+TEST_CASE("net simulation names: census names sync, aliases are refused loudly") {
+    // The eleven keys the lane census found silently dropped (VFS keys are lowercase).
+    for (const auto* path : {"data/tgl/gray death dropship.ini", "data/tgl/gray death dropship.tgl",
+            "data/missions/salvagecomponents sample.fit", "data/missions/e_4_7_escort_thor -backup.abl",
+            "data/missions/pbrain - orig.abl"}) {
+        CHECK(net::simDataPath(path));
+        CHECK(net::unsafeSimNamesError({path}).empty());
+        net::SimTransfer host(true, {{path, {1}}}), client(false, {});
+        auto reply = client.receive(host.begin());
+        for (unsigned i = 0; i < 20 && !host.ready; ++i) { reply = host.receive(reply); if (!host.ready) reply = client.receive(reply); }
+        CHECK(client.error.empty()); CHECK(host.error.empty());
+        CHECK(client.files.count(path) == 1);
+    }
+    const std::vector<std::string> unsafe{"data/missions/progra~1.fit", "data/missions/con.csv", "data/missions/nul .abl",
+        "data/missions/com1.abl", "data/missions/lpt9.fit", "data/missions/com\xc2\xb9.fit", "data/missions/a.fit.",
+        "data/missions/a .fit ", "data/missions/../x.fit", "data/missions/a\\b.fit", "data/missions/c:x.fit",
+        "Data/Missions/Upper Case.fit", "data/missions//x.fit", "data/missions/x\ty.fit", "data/tgl/caf\xc3\xa9.ini"};
+    for (const auto& path : unsafe) {
+        CHECK_FALSE(net::simDataPath(path));
+        const auto error = net::unsafeSimNamesError({"data/objects/ok.csv", path});
+        CHECK(error.find("not silently skipped") != std::string::npos);
+        CHECK(error.find(path) != std::string::npos);
+        CHECK_THROWS(net::SimTransfer(true, {{path, {}}}));
+    }
+    // Names outside the synced rows are not this check's business (cosmetic data stays unsynced).
+    CHECK(net::unsafeSimNamesError({"data/textures/Big Tex.tga", "data/tgl/tree.fit", "mods.cfg", "data/objects/readme"}).empty());
+    // Both peers run the same function over their own enumeration: a name one side would drop fails on that side too.
+    CHECK_FALSE(net::unsafeSimNamesError({"data/missions/a~1.fit"}).empty());
+    CHECK(net::unsafeSimNamesError({"data/missions/a.fit"}).empty());
+}
+
+TEST_CASE("net simulation key-set mismatch is a hard mismatch, never a silent drop") {
+    // A host key the client lacks is requested; a client extra is hidden; a host that holds an unsafe key never builds a manifest.
+    net::SimTransfer host(true, {{"data/missions/a b.fit", {1}}, {"data/objects/x.csv", {2}}}),
+        client(false, {{"data/objects/x.csv", {2}}});
+    auto packet = host.begin();
+    for (unsigned i = 0; i < 40 && !host.ready; ++i) { auto r = client.receive(packet); packet = r.empty() ? host.stream() : host.receive(r); }
+    CHECK(host.ready); CHECK(client.error.empty());
+    CHECK(net::simDataHash(client.readFiles()) == net::simDataHash(host.files));
+    CHECK_THROWS(net::SimTransfer(true, {{"data/missions/a~1.fit", {1}}}));
+    // A client already holding a different-bytes copy of the key under the same name is repaired, not trusted.
+    net::SimTransfer host2(true, {{"data/missions/a b.fit", {1}}}), client2(false, {{"data/missions/a b.fit", {9}}});
+    auto p2 = host2.begin();
+    for (unsigned i = 0; i < 40 && !host2.ready; ++i) { auto r = client2.receive(p2); p2 = r.empty() ? host2.stream() : host2.receive(r); }
+    CHECK(client2.readFiles().at("data/missions/a b.fit") == save::Bytes{1});
+}
+
+TEST_CASE("net mounted match cache is re-verified on the mount path") {
+    net::SimTransfer host(true, {{"data/objects/compbas.csv", save::Bytes(5000, 7)}}), client(false, {});
+    auto packet = host.begin();
+    for (unsigned i = 0; i < 40 && !host.ready; ++i) { auto r = client.receive(packet); packet = r.empty() ? host.stream() : host.receive(r); }
+    REQUIRE(host.ready); REQUIRE(client.error.empty());
+    CHECK_NOTHROW(client.verifyCache());
+    const auto file = std::filesystem::path(client.cacheRoot) / "data/objects/compbas.csv";
+    { std::ofstream out(file, std::ios::binary | std::ios::app); out.put('x'); } // path-audit: test tamper of the private cache
+    CHECK_THROWS(client.verifyCache());
+    CHECK_THROWS(client.readFiles());
+}
+
+TEST_CASE("net simulation names census over a key list") {
+    // MC2_NET_KEY_CENSUS=<file with one lowercase VFS key per line>: runs the real simDataPath/unsafeSimNamesError.
+    const char* list = std::getenv("MC2_NET_KEY_CENSUS");
+    if (!list) return;
+    std::ifstream in(list); // path-audit: test input list
+    std::string key; std::vector<std::string> keys; std::size_t synced = 0, failing = 0;
+    while (std::getline(in, key)) { if (!key.empty() && key.back() == '\r') key.pop_back(); keys.push_back(key); synced += net::simDataPath(key); }
+    for (const auto& k : keys) failing += net::unsafeSimNamesError({k}).empty() ? 0 : 1;
+    std::printf("CENSUS keys=%zu synced=%zu unsafe_loud=%zu\n", keys.size(), synced, failing);
+    for (const auto& k : keys) if (!net::unsafeSimNamesError({k}).empty()) std::printf("CENSUS-UNSAFE %s\n", k.c_str());
+    CHECK(failing == 0);
+}
+
 TEST_CASE("net simulation transfer syncs changed missing and empty data and hides local extras") {
     const net::SimFiles source{{"data/objects/compbas.csv", save::Bytes(150000, 7)},
         {"data/missions/empty.abl", {}}, {"data/missions/mc2_01.fit", {1, 2}},
