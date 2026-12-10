@@ -133,7 +133,6 @@ class Carnage : public GameObject
 
 			void extractFxPacket (mc2::render_view::RenderList& list);
 			static void drawPacket (const mc2::render_view::FxPacket& view, const mc2::render_view::RenderList& list);
-			static void drawEffect(const mc2::render_view::FxPacket& view, const gosFX::Effect* effect);
 
 			virtual void setOwner (GameObjectPtr myOwner) 
 			{
