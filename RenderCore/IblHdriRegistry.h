@@ -25,6 +25,7 @@
 #include <cstdio>
 #include <cstring>
 #include <span>
+#include <string_view>
 
 namespace RenderCore {
 
@@ -163,23 +164,23 @@ constexpr size_t kHdriTierCount = sizeof(kHdriTierK) / sizeof(kHdriTierK[0]);
 
 // Writes the path of tier `tierK` (16, 8 or 4) for a registry path into out. Returns false when the registry path has no
 // "_16k." tier suffix (single-tier asset: use the path as is) or out is too small.
-inline bool hdriTierPath(const char* exrPath, int tierK, std::span<char> outBuf)
+inline bool hdriTierPath(std::string_view exrPath, int tierK, std::span<char> outBuf)
 {
     char* const out = outBuf.data();
     const size_t outLen = outBuf.size();
-    if (!exrPath || !out || outLen == 0) return false;
-    const char* tag = std::strstr(exrPath, "_16k.");
-    if (!tag) return false;
-    const size_t head = static_cast<size_t>(tag - exrPath);
-    const char* tail = tag + 4; // ".exr" onwards, keeps the extension
+    if (exrPath.empty() || !out || outLen == 0) return false;
+    const size_t head = exrPath.find("_16k.");
+    if (head == std::string_view::npos) return false;
+    const std::string_view tail = exrPath.substr(head + 4); // ".exr" onwards, keeps the extension
     char mid[16];
     const int n = std::snprintf(mid, sizeof(mid), "_%dk", tierK);
     if (n <= 0 || n >= static_cast<int>(sizeof(mid))) return false;
-    const size_t total = head + static_cast<size_t>(n) + std::strlen(tail) + 1;
+    const size_t total = head + static_cast<size_t>(n) + tail.size() + 1;
     if (total > outLen) return false;
-    std::memcpy(out, exrPath, head);
+    std::memcpy(out, exrPath.data(), head);
     std::memcpy(out + head, mid, static_cast<size_t>(n));
-    std::memcpy(out + head + n, tail, std::strlen(tail) + 1);
+    std::memcpy(out + head + n, tail.data(), tail.size());
+    out[head + static_cast<size_t>(n) + tail.size()] = '\0';
     return true;
 }
 

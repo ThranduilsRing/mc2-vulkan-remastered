@@ -298,7 +298,7 @@ long SoundSystem::init (mc2::czstring soundFileName)
 //---------------------------------------------------------------------------
 // Creates the audio resource for a wave held in memory. A wave without a readable header creates nothing and is logged, so a
 // damaged sample is silent instead of read past its buffer.
-bool SoundSystem::createWaveResource (HGOSAUDIO *handle, const std::vector<uint8_t>& wave, const std::string& label)
+bool SoundSystem::createWaveResource (HGOSAUDIO *handle, const std::vector<uint8_t>& wave, std::string_view label)
 {
 	const auto view = parseWaveSamples(wave);
 	MC2_WAVEFORMATEX waveFormat{};
