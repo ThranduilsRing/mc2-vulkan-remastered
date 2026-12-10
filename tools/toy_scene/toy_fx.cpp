@@ -448,8 +448,9 @@ void recordBolt(mc2::render_view::RenderList& list, const Shot& s, size_t index,
     b.uvRepeat = s.uvRepeat;
     b.unitLength = s.unitLength;
     b.startUV = fx ? fx->uv : (s.beam ? s.uvRate * phase : 0.0f);
-    b.lightRemaining = hit ? 0.0f : (s.beam ? s.duration - phase : mc2::beam_lights::kImpactDuration);
-    b.impactLightRemaining = s.beam ? mc2::beam_lights::kImpactDuration - phase
+    const float beamTimerAge = phase + SmokeMode::fixedFrameSeconds();
+    b.lightRemaining = hit ? 0.0f : (s.beam ? s.duration - beamTimerAge : mc2::beam_lights::kImpactDuration);
+    b.impactLightRemaining = s.beam ? mc2::beam_lights::kImpactDuration - beamTimerAge
                                    : (hit ? mc2::beam_lights::kImpactDuration - (phase - hitAt) : 0.0f);
     if (s.beam) {
         packet.aux[0] = from;
@@ -562,6 +563,13 @@ bool setTuning(const std::string& key, float v) {
     if (key == "shot.root_seed" || key == "shot.muzzle_seed") {
         if (!(v == -1.0f || (v >= 0.0f && v <= 1.0f))) return false;
         (key == "shot.root_seed" ? g_rootSeed : g_muzzleSeed) = v;
+        for (auto& state : g_shotFx) state.cycle = -1;
+    }
+    else if (key == "shot.random_draws") {
+        // The mission has already consumed this many legacy draws at shot birth.
+        if (!(v >= 0.0f && v <= 10000000.0f && std::floor(v) == v)) return false;
+        Stuff::Random::Reseed(SmokeMode::state().seed);
+        for (int remaining = static_cast<int>(v); remaining > 0; --remaining) Stuff::Random::GetInt();
         for (auto& state : g_shotFx) state.cycle = -1;
     }
     else if (key == "vfx.brightness") gos_vfx_setBrightness(v);
