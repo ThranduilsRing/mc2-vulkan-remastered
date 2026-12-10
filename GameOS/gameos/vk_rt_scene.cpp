@@ -1198,6 +1198,7 @@ static bool ensureSunBakeSlot(VulkanContext& ctx, TerrainSunBake& bake, SunBakeS
 bool prewarmTerrainSun() {
     VulkanContext* ctx = rayContext();
     if (!ctx) return true;   // no ray query on this device: the bake never runs
+    if (!State::exists()) return true;   // instance() would create the scene state here; bakeTerrainSun guards the same way
     auto& bake = State::instance().sunBake;
     for (auto& slot : bake.slots)
         if (!ensureSunBakeSlot(*ctx, bake, slot)) return false;

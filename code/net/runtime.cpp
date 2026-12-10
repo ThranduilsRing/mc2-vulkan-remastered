@@ -411,7 +411,15 @@ void pumpLobby() {
         }
     }
     if (!lobbyTransport || lobby.started) return;
-    if (!matchDataMounted && lobbyTransport->dataReady()) useMatchData(*lobbyTransport, lobbyIdentity);
+    if (!matchDataMounted && lobbyTransport->dataReady()) {
+        // mountMatchData re-hashes the cache and throws when a file changed: a lobby error, not an uncaught exception.
+        try { useMatchData(*lobbyTransport, lobbyIdentity); }
+        catch (const std::exception& error) {
+            lobby.error = error.what();
+            lobbyTransport.reset(); restoreUserDirectory();
+            return;
+        }
+    }
     for (const auto& packet : lobbyTransport->pump()) {
         if (lobby.started) lobbyPending.push_back(packet);
         else lobby.receive(packet);
@@ -507,7 +515,8 @@ void beginMission(std::string_view mission, std::uint32_t seed) {
                 fail("simulation data sync timeout (600 seconds)");
             std::this_thread::sleep_for(std::chrono::milliseconds(10));
         }
-        useMatchData(*session, identity);
+        try { useMatchData(*session, identity); }
+        catch (const std::exception& error) { fail(error.what()); }   // a changed match cache stops the match like open() above
         trace << "SIM_DATA verified=" << digestText(identity.content) << '\n' << std::flush;
 #endif
     }
