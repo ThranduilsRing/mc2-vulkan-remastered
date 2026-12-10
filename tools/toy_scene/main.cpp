@@ -651,6 +651,7 @@ struct Options {
     std::string mission = "mc2_01";   // the mission whose tuning profile the scene runs under (--mission NAME; "toy_scene" = no profile)
     float fogExtent = -1.f;   // map half extent the fog/out-of-bounds passes see; <0 = the patch edge, 0 = fog off
     bool atlasUnorm = true;   // the mission samples its colormap as plain UNORM (box run toy-scene-10: sRGB decode here left the ground 2.4x too dark); --atlas-srgb opts back
+    bool focusMuzzle = false;   // FX loop: the orbit target is the first shot's muzzle (same-pose comparison with a game capture framed on the firing mech)
     bool beamsOnly = false;   // FX loop: skip the gosFX layer (muzzle flare, impact sparks, water puffs)
     bool bare = false;        // FX loop: terrain, water and sky only (no mech, props or lamp rig), so an effect sits on what a mission shows
     bool noEye = false;       // bisect: leave the mission camera global null (as the first toy did)
@@ -695,6 +696,7 @@ bool parseArgs(int argc, char** argv, Options& o) {
         else if (a == "--no-eye") o.noEye = true;
         else if (a == "--bare") o.bare = true;
         else if (a == "--beams-only") o.beamsOnly = true;
+        else if (a == "--focus-muzzle") o.focusMuzzle = true;
         else if (a == "--atlas-unorm") o.atlasUnorm = true;
         else if (a == "--atlas-srgb") o.atlasUnorm = false;
         else if (a == "--env") {   // NAME=VALUE for the engine's gates (e.g. MC2_SHADOW_DEBUG_MODE=6), set before anything reads them
@@ -1014,6 +1016,7 @@ int main(int argc, char** argv) {
             shot.target.z = shot.water ? water.elevation : ground + 2.f;
             shot.muzzle.z = groundAt(heights, shot.muzzle.x, shot.muzzle.y) + 14.f;
         }
+        if (options.focusMuzzle && !fxShots.empty()) camera.target = {fxShots[0].muzzle.x, fxShots[0].muzzle.y, fxShots[0].muzzle.z};
         std::printf("toy_scene fx shots=%zu (%s)\n", fxShots.size(), options.fx.c_str());
         if (!options.beamsOnly) std::printf("toy_scene fx effects=%d\n", toy_fx::initEffects() ? 1 : 0);
     }
