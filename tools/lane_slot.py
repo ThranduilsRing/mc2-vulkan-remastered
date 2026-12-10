@@ -268,6 +268,19 @@ def branch_plan(branch, base, reset_branch, root=None):
     return ["switch", branch], branch
 
 
+def base_warning(base, root=None):
+    """A warning line when --base is not the integration ref's current tip (a lane cut from a stale base inherits reds and merges badly;
+    retrospective-week L12/L30), else None. Warn-only: a deliberate base (a continuation, a fix under test) stays allowed."""
+    root = root or MAIN_ROOT
+    if not base:
+        return None
+    tip_rc, tip, _ = git(root, "rev-parse", "--verify", "-q", integration(root) + "^{commit}")
+    base_rc, want, _ = git(root, "rev-parse", "--verify", "-q", base + "^{commit}")
+    if tip_rc or base_rc or tip == want:
+        return None
+    return f"WARNING: --base {base} ({want[:9]}) is not {integration(root)}'s current tip ({tip[:9]}); the lane will start on a stale base"
+
+
 HOOK_SEEDED_FILE = ".claude/agents/mc2-lane.md"   # seeded into every worktree by a hook: not the lane's work, never "dirty"
 
 
@@ -427,6 +440,9 @@ def _claim_slot(branch, base, reset_branch):
         sys.exit(f"acquire: all {MAX_SLOTS} slots are busy (dirty, claimed or unmerged); run `lane_slot.py status`")
     path, create = picked
     switch_args, start = branch_plan(branch, base, reset_branch)
+    warning = base_warning(base)
+    if warning:
+        print("[lane_slot] " + warning, file=sys.stderr)
     if create:
         rc, _, err = git(MAIN_ROOT, "worktree", "add", "--detach", path, start)
         if rc:

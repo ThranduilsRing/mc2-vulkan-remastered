@@ -104,3 +104,13 @@ def test_slot_claim_covers_selection_switch_and_registration(tmp_path, monkeypat
     monkeypatch.setitem(sys.modules, "lane_registry", type("M", (), {"register_lane": staticmethod(register)}))
     lane_slot.acquire("b", no_warm=True)
     assert not held
+
+
+def test_base_warning_flags_a_base_that_is_not_the_integration_tip(tmp_path, monkeypatch):
+    r, (old, new) = _repo(tmp_path)
+    monkeypatch.setattr(lane_slot, "integration", lambda root=None: new)
+    assert lane_slot.base_warning(None, r) is None            # default base IS the integration tip
+    assert lane_slot.base_warning(new, r) is None
+    warn = lane_slot.base_warning(old, r)
+    assert warn and "stale base" in warn and old[:9] in warn and new[:9] in warn
+    assert lane_slot.base_warning("no-such-ref", r) is None   # an unresolvable ref is branch_plan's refusal, not a warning
