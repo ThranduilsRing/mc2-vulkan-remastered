@@ -24,6 +24,8 @@
 #include "mclib/particles/light_manager.h"
 #include "gos_vfx_mesh_bridge.h"
 #include "gameos.hpp"
+#include "gos_smoke.h"
+#include "appearance_rng.h"
 #include <gosfx/gosfxheaders.hpp>
 #include <mlr/mlr.hpp>
 #include <memory>
@@ -70,6 +72,8 @@ bool readBolt(Shot& s) {
     if (fit.readIdFloat("BulgeWidth", f) == NO_ERR) s.bulge = f;
     if (fit.readIdFloat("Velocity", f) == NO_ERR) s.velocity = f;
     if (fit.readIdFloat("AfterHitTime", f) == NO_ERR) s.afterHit = f;
+    bool arcing = false;
+    if (fit.readIdBoolean("ArcEffect", arcing) == NO_ERR && arcing && fit.readIdFloat("ArcHeight", f) == NO_ERR) s.arcHeight = f;
     if (fit.readIdULong("FrontRGB", u) == NO_ERR) s.frontRGB = bgrToRgb(unsigned(u));
     if (fit.readIdULong("MidEdgeRGB", u) == NO_ERR) s.midEdge = bgrToRgb(unsigned(u));
     if (fit.readIdULong("MiddleRGB", u) == NO_ERR) s.middle = bgrToRgb(unsigned(u));
@@ -198,6 +202,8 @@ struct ShotFx {
     // end effect), muzzle, hit, miss, water miss. `carnage` is the single effect of an explosion / smoke (Carnage::drawPacket).
     gosFX::EffectPtr gos, muzzle, hit, miss, water, carnage;
     bool hitFired = false;                    // hitTarget: the beam ended / the projectile arrived (the impact effect started)
+    glm::vec3 head{}, wiggle{};
+    float arcVelocity = 0, uv = 0;
     glm::mat4 gosOrigin{1.0f}, muzzleOrigin{1.0f}, impactOrigin{1.0f};
 };
 std::vector<ShotFx> g_shotFx;
@@ -235,20 +241,36 @@ glm::mat4 impactOrigin(const Shot& s) {
 
 // The gosEffect's matrix, weaponbolt_update.cpp's: a beam's end effect sits on the target, a projectile's trail at the projectile, both turned against
 // the heading (Effect_Against_Motion, -angle).
-glm::mat4 flightOrigin(const Shot& s, float f) {
-    glm::vec3 muzzle = s.muzzle, target = s.target;
-    const glm::vec3 at = s.beam ? target : muzzle + (target - muzzle) * f;
+glm::mat4 flightOrigin(const Shot& s, glm::vec3 head) {
+    glm::vec3 target = s.target;
+    const glm::vec3 at = s.beam ? target : head;
     glm::vec3 render;
     mc2ToRender(render, at);
     glm::mat4 origin(1.0f);
     mc2::math::buildRotation(origin, mc2::math::Euler(0.0f, 0.0f, 0.0f));
     mc2::math::buildTranslation(origin, render);
-    const float rotation = -world_angle_between(muzzle, target);
+    const float rotation = -world_angle_between(head, target);
     const glm::quat rot = mc2::math::quatFromEuler(mc2::math::Euler(0.0f, rotation * DEGREES_TO_RADS, 0.0f));
     return mc2::math::multiply(gosFX::Effect_Against_Motion, rot) * origin;
 }
 
 bool isBolt(const Shot& s) { return s.beam || s.flight > 0; }
+
+void advanceBolt(const Shot& shot, ShotFx& state, float dt, bool firstFrame) {
+    const bool missile = shot.missileCount > 0;
+    glm::vec3 delta = shot.target - state.head;
+    bool arcing = false;
+    if (state.arcVelocity > 0) {
+        state.arcVelocity -= shot.arcHeight * 10.0f * (missile ? 0.5f : 1.0f) * dt;
+        arcing = state.arcVelocity >= 0;
+        if (arcing) delta.z = state.arcVelocity;
+    }
+    state.head += WeaponBolt::flightStep(delta, shot.velocity * dt * (missile ? 2.0f : 1.0f), dt, arcing, firstFrame);
+    if (shot.beam) {
+        state.uv += shot.uvRate * dt;
+        state.wiggle = WeaponBolt::beamWiggleOffset(shot.wiggle);
+    }
+}
 
 // The game's presentation timeline per shot (weaponbolt_update.cpp): at fire the trail / beam-end effect and the muzzle flash start; at hitTarget
 // (the beam's duration, or the projectile's arrival) the trail ends and the miss spark (ground) or the water-miss puff (water) starts at the target.
@@ -259,13 +281,13 @@ void stepEffects(const std::vector<Shot>& shots, float time) {
         g_shotFx.clear();
         g_shotFx.resize(shots.size());
     }
+    const float dt = SmokeMode::fixedFrameSeconds();
     for (size_t i = 0; i < shots.size(); ++i) {
         const Shot& s = shots[i];
         auto& st = g_shotFx[i];
         if (s.effectRow < 0) continue;
         const int cycle = s.oneShot ? 0 : int(std::floor(time / s.period));
         const double cycleStart = double(cycle) * s.period;
-        const float seed = 0.25f + 0.1f * float(i);   // fixed per shot: two runs of one command draw the same sparks
         const float hitAt = hitSeconds(s);
         if (cycle != st.cycle) {   // a new shot
             retire(st.gos); retire(st.muzzle); retire(st.hit); retire(st.miss); retire(st.water); retire(st.carnage);
@@ -274,28 +296,41 @@ void stepEffects(const std::vector<Shot>& shots, float time) {
             st.last = cycleStart;
             st.muzzleOrigin = muzzleOrigin(s);
             st.impactOrigin = impactOrigin(s);
-            st.gosOrigin = flightOrigin(s, 0.0f);
-            mc2::math::Obb bounds{};
             if (isBolt(s)) {   // WeaponBolt::createPresentationResources: the same five effects, from the same effects.csv names
+                st.head = s.muzzle;
+                st.arcVelocity = s.arcHeight * 10.0f * (s.missileCount > 0 ? 0.25f : 1.0f);
+                st.uv = 0.0f;
+                advanceBolt(s, st, dt, true);
+                st.gosOrigin = flightOrigin(s, st.head);
                 st.gos = makeEffect(g_weaponEffects.GetEffectName(s.effectRow), gosFX::Effect::ExecuteFlag | gosFX::Effect::LoopFlag);
                 st.muzzle = makeEffect(g_weaponEffects.GetEffectMuzzleFlashName(s.effectRow));
                 st.hit = makeEffect(g_weaponEffects.GetEffectHitName(s.effectRow));
                 st.miss = makeEffect(g_weaponEffects.GetEffectMissName(s.effectRow));
                 if (s.effectRow != 11) st.water = makeEffect(g_weaponEffects.GetEffectName(WATER_MISS_FX));   // no water miss for machine guns
-                if (st.gos) { gosFX::Effect::ExecuteInfo info(cycleStart, &st.gosOrigin, &bounds, seed); st.gos->Start(&info); }
-                if (st.muzzle) { gosFX::Effect::ExecuteInfo info(cycleStart, &st.muzzleOrigin, &bounds, seed); st.muzzle->Start(&info); }
+                glm::vec3 at;
+                mc2ToRender(at, st.head);
+                glm::mat4 origin(1.0f);
+                mc2::math::buildTranslation(origin, at);
+                gosFX::Effect::ExecuteInfo info(cycleStart, &origin, nullptr);
+                if (st.gos) st.gos->Start(&info);
+                if (st.muzzle) {
+                    mc2ToRender(at, s.muzzle);
+                    mc2::math::buildTranslation(origin, at);
+                    st.muzzle->Start(&info);
+                }
             } else {   // explosion / smoke: the game's carnage and Mech3DAppearance::startSmoking start the named effect at the object (smoke loops)
                 st.carnage = makeEffect(g_weaponEffects.GetEffectName(s.effectRow),
                                         s.loop ? (gosFX::Effect::ExecuteFlag | gosFX::Effect::LoopFlag) : gosFX::Effect::ExecuteFlag);
-                if (st.carnage) { gosFX::Effect::ExecuteInfo info(cycleStart, &st.impactOrigin, &bounds, seed); st.carnage->Start(&info); }
+                if (st.carnage) { gosFX::Effect::ExecuteInfo info(cycleStart, &st.impactOrigin, nullptr); st.carnage->Start(&info); }
             }
         }
         // Catch the effects up to the scene clock in frame-sized steps (a still at --time T has the effects T seconds old).
         for (double t = st.last; t < time;) {
-            t = std::min(t + 1.0 / 60.0, double(time));
+            const double next = std::min(t + dt, double(time));
+            const float elapsed = float(next - t);
+            t = next;
             mc2::math::Obb bounds{};
             if (isBolt(s)) {
-                const float f = std::min(float((t - cycleStart) / std::max(hitAt, 1e-3f)), 1.0f);
                 if (!st.hitFired && t - cycleStart >= hitAt) {   // hitTarget: the trail ends, the ground / water impact starts at the target
                     st.hitFired = true;
                     retire(st.gos);
@@ -303,10 +338,11 @@ void stepEffects(const std::vector<Shot>& shots, float time) {
                     gosFX::EffectPtr& pick = s.water ? st.water : st.miss;
                     gosFX::EffectPtr& drop = s.water ? st.miss : st.water;
                     retire(drop);
-                    if (pick) { gosFX::Effect::ExecuteInfo info(t, &st.impactOrigin, &bounds, seed); pick->Start(&info); }
+                    if (pick) { gosFX::Effect::ExecuteInfo info(t, &st.impactOrigin, nullptr); pick->Start(&info); }
                 }
+                if (!st.hitFired) advanceBolt(s, st, elapsed, false);
                 if (st.gos) {
-                    st.gosOrigin = flightOrigin(s, f);
+                    st.gosOrigin = flightOrigin(s, st.head);
                     gosFX::Effect::ExecuteInfo info(t, &st.gosOrigin, &bounds);
                     if (!st.gos->Execute(&info)) retire(st.gos);
                 }
@@ -327,6 +363,8 @@ void stepEffects(const std::vector<Shot>& shots, float time) {
 bool initEffects() {
     if (g_effectsReady) return true;
     Stuff::InitializeClasses();
+    Stuff::Random::Reseed(SmokeMode::state().seed);
+    mc2_appearance_rng::reseed(SmokeMode::state().seed);
     MidLevelRenderer::InitializeClasses(8192 * 4, 8192, 0, 0, true);
     gosFX::InitializeClasses();
     auto* pool = new MidLevelRenderer::TGAFilePool("data" PATH_SEPARATOR "tgl" PATH_SEPARATOR "128" PATH_SEPARATOR);
@@ -383,7 +421,8 @@ void recordBolt(mc2::render_view::RenderList& list, const Shot& s, size_t index,
     packet.aux[1] = packet.aux[2] = s.target;
     const auto frame = muzzlePresentationFrame(nullptr, s.muzzle, s.target, 0.0f);
     glm::vec3 from = s.muzzle, to = s.target;
-    packet.value[0] = -world_angle_between(from, to);   // extractFxPacket: -world_angle_between(visualPosition, aim)
+    if (fx) from = fx->head;
+    packet.value[0] = -world_angle_between(from, to);
     packet.value[1] = frame.yawDeg;                                // the owner's facing: the toy shooter faces its aim
     if (fx) {
         gosFX::Effect* const e[5] = {fx->gos.get(), fx->muzzle.get(), fx->hit.get(), fx->miss.get(), fx->water.get()};
@@ -402,31 +441,14 @@ void recordBolt(mc2::render_view::RenderList& list, const Shot& s, size_t index,
     b.edgeAlpha = s.edgeAlpha;
     b.uvRepeat = s.uvRepeat;
     b.unitLength = s.unitLength;
-    b.startUV = s.uvRate * phase;
+    b.startUV = fx ? fx->uv : (s.beam ? s.uvRate * phase : 0.0f);
     if (s.beam) {
-        packet.aux[0] = s.muzzle;
-        glm::vec3 dir = s.target - s.muzzle;
+        packet.aux[0] = from;
+        glm::vec3 dir = s.target - from;
         const float len = std::max(glm::length(dir), 1e-4f);
         dir /= len;
-        glm::vec3 wiggle(0);
-        const unsigned wiggleSteps = static_cast<unsigned>(std::max(s.wiggle * 2.0f, 0.0f));
-        if (wiggleSteps > 0) {   // the game's integer wiggle offsets, sampled reproducibly at the shot age
-            unsigned h = (1u + unsigned(phase * 60.0f)) * 2654435761u;
-            const auto offset = [&] {
-                h ^= h << 13; h ^= h >> 17; h ^= h << 5;
-                return float(h % wiggleSteps) - s.wiggle;
-            };
-            wiggle = {offset(), offset(), offset()};
-        }
-        const glm::vec3 end = s.target + wiggle;
-        for (int e = 0; e < 2; ++e) {
-            const float sgn = e == 0 ? 1.0f : -1.0f;
-            const glm::vec3 side(-dir.y * s.bulge * sgn, dir.x * s.bulge * sgn, 0);
-            b.laserVertices[e] = s.muzzle + side;
-            b.laserVertices[2 + e] = end + side;
-            b.laserSide[e] = s.muzzle + glm::vec3(0, 0, s.bulge * sgn);
-            b.laserSide[2 + e] = end + glm::vec3(0, 0, s.bulge * sgn);
-        }
+        const glm::vec3 wiggle = fx ? fx->wiggle : glm::vec3(0);
+        WeaponBolt::buildBeamVertices(b.laserVertices, b.laserSide, s.muzzle, s.target + wiggle, dir, s.bulge);
         const unsigned profile = mc2::beam_vfx::profileForTexture(s.texture);
         const glm::vec3 missionEdge = b.laserVertices[0] + s.missionOrigin;
         b.beamPayload = profile ? mc2::beam_vfx::packPayload(profile, b.startUV, s.unitLength, s.uvRepeat,
@@ -434,18 +456,11 @@ void recordBolt(mc2::render_view::RenderList& list, const Shot& s, size_t index,
         b.energyLight = true;
     } else {
         const float f = hit ? 1.0f : std::clamp(phase / std::max(hitAt, 1e-3f), 0.0f, 1.0f);
-        const glm::vec3 head = s.muzzle + (s.target - s.muzzle) * f;
+        const glm::vec3 head = hit ? s.target : (fx ? fx->head : s.muzzle + (s.target - s.muzzle) * f);
         packet.aux[0] = head;
         glm::vec3 dir = s.target - head;
         if (glm::length(dir) > 0.0f) dir = glm::normalize(dir);
-        glm::vec3 lDir = dir * s.bulgeLength;
-        b.laserVertices[0] = head + lDir;
-        b.laserVertices[1] = b.laserVertices[3] = b.laserVertices[0];
-        b.laserVertices[1].x += dir.y * s.bulge;
-        b.laserVertices[1].y -= dir.x * s.bulge;
-        b.laserVertices[0].x -= dir.y * s.bulge;
-        b.laserVertices[0].y += dir.x * s.bulge;
-        b.laserVertices[2] = head + dir * s.projLength;
+        WeaponBolt::buildProjectileVertices(b.laserVertices, head, dir, s.bulge, s.bulgeLength, s.projLength);
         b.ppcArcs = s.missileCount == 0 && s.effectRow == 4;   // gpu_trail_kind PpcBolt: effects.csv ppc_trail (row 4 PPC)
         b.energyLight = s.missileCount == 0;
         if (s.missileCount > 0 && !hit && mc2::missile_model::enabled()) {   // the salvo of stock rocket models
@@ -494,7 +509,8 @@ void drawFrame(const std::vector<Shot>& shots, float time, const EffectView* vie
         for (size_t i = 0; i < shots.size() && i < g_shotFx.size(); ++i) {
             if (isBolt(shots[i]) || !g_shotFx[i].carnage) continue;
             mc2::render_view::FxPacket packet;
-            packet.kind = mc2::render_view::FxPacket::Kind::Carnage;
+            packet.kind = shots[i].effectRow == MECH_SMOKE_ID ? mc2::render_view::FxPacket::Kind::MechSmoke
+                                                            : mc2::render_view::FxPacket::Kind::Carnage;
             packet.position = shots[i].target;
             packet.flags = mc2::render_view::Visible;
             packet.effects[0] = list.retain(g_shotFx[i].carnage.get());
