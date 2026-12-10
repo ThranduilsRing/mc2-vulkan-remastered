@@ -52,10 +52,8 @@ bool active();
 bool cleanFrame();
 
 // CAMERA-PARK-1 (ported from vk branch 4b69ef78): MC2_CAMERA_PARK=
-// "x,y,rot,proj,alt[@frame]" hard-sets the live camera pose once at
-// frame >= @frame (default 300) and pins it against scripted writers
-// (freezeScriptedCameraForCapture) WITHOUT freezing the sim. Called once per
-// frame from gameosmain.cpp. Default OFF = one static pointer check.
+// "x,y,rot,proj,alt[@frame]" reapplies the live camera pose from @frame
+// (default 300), after scripted writers and before the camera builds its matrices.
 void cameraParkTick(unsigned int frame);
 
 // Set by the game while it drives the camera itself (pilot mode): the frame-sequence capture then records the frames
