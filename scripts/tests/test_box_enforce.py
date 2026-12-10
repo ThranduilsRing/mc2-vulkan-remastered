@@ -75,21 +75,41 @@ def shim(tmp_path):
     return d
 
 
-def test_an_old_client_asking_j30_runs_at_the_ticketed_j_on_build_cpus(shim):
-    r = shim.run("-C build64-ninja -j30 mc2")                      # exactly what the pre-reset box_run.py sends: no ticket, -j30
+def test_an_unticketed_j30_never_starts(shim):
+    r = shim.run("-C build64-ninja -j30 mc2")                      # exactly what the pre-reset box_run.py sends: no ticket, -j30 (owner 12-10: "Any j30 needs to die")
+    assert r.returncode == 9, r.stdout + r.stderr
+    assert "REAL-NINJA" not in r.stdout and "TASKSET" not in r.stdout          # the real ninja never ran
+    assert "STALE_CLIENT" in r.stderr and "py -3 A:/Games/mc2-main/tools/box_run.py" in r.stderr
+    assert not shim.q.exists() or not list(shim.q.iterdir())                     # and no ticket was taken
+    assert re.search(r"lane=box-lane-04 pid=\d+ asked=30 REFUSED", shim.log.read_text())
+
+
+def test_an_unticketed_build_within_the_budget_takes_its_own_ticket_at_the_ticketed_j(shim):
+    r = shim.run("-C build64-ninja -j12 mc2")                      # <= BUILD_JOBS 16 but not the ticketed 8: clamped, inside its own ticket
     assert r.returncode == 0, r.stderr
-    assert "REAL-NINJA -C build64-ninja mc2 -j8" in r.stdout        # BUILD_JOBS 16 / BUILDS 2; every -j the client passed is gone
-    assert "-j30" not in r.stdout
+    assert "REAL-NINJA -C build64-ninja mc2 -j8" in r.stdout        # BUILD_JOBS 16 / BUILDS 2
     assert "TASKSET 8-31,40-63" in r.stdout and "NICE 19" in r.stdout
     assert any(t.startswith("TICKET 0") for t in r.stdout.splitlines())   # it ran inside a granted ticket
-    assert "asked -j30, running -j8" in r.stderr and "[box_ninja]" in r.stderr
+    assert "asked -j12, running -j8" in r.stderr and "[box_ninja]" in r.stderr
     assert shim.q.exists() and not list(shim.q.iterdir())            # the ticket is released when the build ends
-    assert re.search(r"lane=box-lane-04 pid=\d+ asked=30 j=8 ticket=own", shim.log.read_text())
+    assert re.search(r"lane=box-lane-04 pid=\d+ asked=12 j=8 ticket=own", shim.log.read_text())
+    r = shim.run("mc2")                                             # no -j at all: the shim sets the ticketed -j (ninja's own default is nproc+2)
+    assert r.returncode == 0 and "REAL-NINJA mc2 -j8" in r.stdout
+
+
+def test_an_old_client_with_its_own_ticket_is_clamped_not_killed(shim):
+    # a running lane's older client holds <ns>.<lane>.<pid> and asks -j30: its build must survive, at the ticketed -j
+    pre = f'mkdir -p "{posix(shim.q)}"; echo $$ > "{posix(shim.q)}/1796935486701660887.box-lane-04.$$"; '
+    r = shim.run("-C build64-ninja -j30 mc2", prefix=pre)
+    assert r.returncode == 0 and "REAL-NINJA -C build64-ninja mc2 -j8" in r.stdout and "-j30" not in r.stdout.replace("-j30 ", "X"), r.stdout + r.stderr
+    assert "asked -j30, running -j8" in r.stderr and "caller's ticket" in r.stderr
+
 
 
 @pytest.mark.parametrize("flags", ["-j 64", "-j64 -l 99", "-l50 -j100 -k 0", "-C build64-ninja"])
 def test_every_spelling_of_j_and_l_is_replaced(shim, flags):
-    r = shim.run(f"{flags} mc2")
+    pre = f'mkdir -p "{posix(shim.q)}"; echo $$ > "{posix(shim.q)}/01111.box-lane-04.$$"; '
+    r = shim.run(f"{flags} mc2", prefix=pre)
     real = [ln for ln in r.stdout.splitlines() if ln.startswith("REAL-NINJA")][0]
     assert real.count("-j") == 1 and real.endswith("-j8"), real
     assert " -l" not in real and "99" not in real and "100" not in real and "64" not in real.replace("build64", "")
@@ -341,3 +361,38 @@ def test_the_probe_reads_the_boxs_release_and_main_refuses_through_it(monkeypatc
     assert rc == 0 and refs == ["b" * 40] and box_run.BOX_RELEASE == ("20261210T192647Z", "a" * 40)
     assert "if check_stale_client(repo):" in (ROOT / "tools" / "box_run.py").read_text()
     assert "RELEASE_SHA" in (ROOT / "tools" / "box_run.py").read_text()
+
+
+# --- box-qc: a -j30 that got past the shim dies ---------------------------------------------------------------------------------------
+
+def test_box_qc_terms_an_overwide_ninja_and_its_children_and_logs_one_event(box, tmp_path):
+    import box_qc
+    box.add(10, "bash /workspace/lanes/box-lane-04/.job/.box_lane_x.sh", parent=1)
+    box.add(20, "ninja -C build64-ninja -j30 mc2", parent=10)
+    box.add(21, "/usr/bin/ccache clang++ -c a.cpp", parent=20)
+    box.add(22, "clang++-20 -c a.cpp", parent=21)
+    box.add(30, "ninja -C build64-ninja -j8 mc2", parent=1)           # within BUILD_JOBS 16: left alone
+    box.add(31, "bash /usr/local/bin/ninja -C build64-ninja -j30 mc2", parent=1)   # the shim itself (argv[0] bash): the shim refuses, qc does not touch it
+    box.add(40, "ninja -j30 mc2", parent=1)                           # no -C: still a ninja
+    plist = box_qc.procs(str(box.proc))
+    killed = []
+    events, dead = box_qc.kill_overwide_ninja(plist, 16, 1796932800.0, kill=lambda pid, sig: killed.append(pid), proc=str(box.proc))
+    assert sorted(killed) == [20, 21, 22, 40] and dead == {20, 21, 22, 40}
+    assert killed.index(22) < killed.index(21) < killed.index(20)     # children first
+    assert len(events) == 2 and "killed ninja pid 20 -j30 (> BUILD_JOBS 16)" in events[0] and "2 child process(es)" in events[0]
+    d = tmp_path / "state"
+    old = box_qc.STATE_DIR
+    box_qc.STATE_DIR = str(d)
+    try:
+        doc = box_qc.sample(now=1796932800.0, plist=plist, util={}, apps={}, cores_text=(BOX / "cores.env").read_text(), kill=lambda pid, sig: None)
+        assert len(doc["events"]) == 2 and doc["ninja_j_sum"] == 8      # the killed ones no longer count toward the width alarm
+        box_qc.write(doc)
+        doc2 = box_qc.sample(now=1796932860.0, plist=[], util={}, apps={}, cores_text=(BOX / "cores.env").read_text(), kill=lambda pid, sig: None)
+        assert doc2["events"] == doc["events"]                          # events persist across samples (read back from qc.json)
+    finally:
+        box_qc.STATE_DIR = old
+
+
+def test_box_qc_kills_nothing_without_a_build_jobs_budget():
+    import box_qc
+    assert box_qc.kill_overwide_ninja([(1, ["ninja", "-j30"])], None, 1.0, kill=lambda *a: (_ for _ in ()).throw(AssertionError("must not kill")))[0] == []

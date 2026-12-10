@@ -4,7 +4,9 @@
 Every 60 s it samples GPU use, the sum of every running `ninja -j`, game (engine) CPU pins, the filler STOP flag and its lease, and writes ONE json
 document to /workspace/state/qc.json (atomic rename). The PC watchdog (claudewatch) reads it over ssh and alarms when it is more than 10 min old.
 The PC writes /workspace/state/pc-heartbeat (epoch seconds) every 5 min; this process alarms (in qc.json "alarms") when that is more than 10 min old.
-DETECT AND REPORT ONLY: it never kills, stops, restarts or edits anything but its own qc.json.
+DETECT AND REPORT, with ONE exception (owner 12-10, "Any j30 needs to die"): a running ninja whose -j is above BUILD_JOBS (a -j30 that got past the
+box's ninja shim, e.g. by absolute path) is sent TERM together with its descendants, and one line is appended to qc.json "events" (kept across samples).
+Nothing else is ever killed, stopped or restarted; it edits nothing but its own qc.json.
   box-qc [--once]        one sample, print it and exit
 """
 import datetime, glob, json, os, re, subprocess, sys, time
@@ -77,6 +79,71 @@ def ninja_width(plist):
     return total, seen
 
 
+def ninja_j(argv):
+    j = None
+    for i, a in enumerate(argv):
+        if a == "-j" and i + 1 < len(argv) and argv[i + 1].isdigit():
+            j = int(argv[i + 1])
+        elif re.fullmatch(r"-j\d+", a):
+            j = int(a[2:])
+    return j if j is not None else (os.cpu_count() or 1) + 2
+
+
+def descendants(root, plist, proc=PROC):
+    """pids below root (ppid chain read from /proc/<pid>/stat), deepest first"""
+    kids = {}
+    for pid, _ in plist:
+        try:
+            with open(f"{proc}/{pid}/stat") as f:
+                pp = int(f.read().rsplit(")", 1)[1].split()[1])
+        except (OSError, ValueError, IndexError):
+            continue
+        kids.setdefault(pp, []).append(pid)
+    out, todo = [], [root]
+    while todo:
+        for c in kids.get(todo.pop(), []):
+            out.append(c)
+            todo.append(c)
+    return out[::-1]
+
+
+def kill_overwide_ninja(plist, build_jobs, now, kill=os.kill, proc=PROC):
+    """TERM every real ninja (argv[0] basename ninja) running at -j > BUILD_JOBS plus its children. Returns (event lines, killed pids). The ninja shim clamps or
+    refuses these before they start, so anything found here bypassed it."""
+    import signal
+    events, dead = [], set()
+    if not build_jobs:
+        return events, dead
+    for pid, argv in plist:
+        if os.path.basename(argv[0]) != "ninja":
+            continue
+        j = ninja_j(argv)
+        if j <= build_jobs:
+            continue
+        try:
+            cwd = os.readlink(f"{proc}/{pid}/cwd")
+        except OSError:
+            cwd = ""
+        victims = descendants(pid, plist, proc) + [pid]
+        for v in victims:
+            try:
+                kill(v, signal.SIGTERM)
+            except OSError:
+                pass
+        dead.update(victims)
+        stamp = datetime.datetime.fromtimestamp(now, datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        events.append(f"{stamp} killed ninja pid {pid} -j{j} (> BUILD_JOBS {build_jobs}) in {cwd or '?'} with {len(victims) - 1} child process(es): TERM")
+    return events, dead
+
+
+def previous_events():
+    try:
+        with open(f"{STATE_DIR}/qc.json") as f:
+            return [e for e in json.load(f).get("events", []) if isinstance(e, str)]
+    except (OSError, ValueError, AttributeError):
+        return []
+
+
 def gpu_util():
     try:
         out = subprocess.run(["nvidia-smi", "--query-gpu=index,utilization.gpu,pci.bus_id", "--format=csv,noheader,nounits"],
@@ -124,13 +191,17 @@ def lease(now):
     return stop, until, mt
 
 
-def sample(now=None, plist=None, util=None, apps=None, cores_text=None, affinity=None):
+def sample(now=None, plist=None, util=None, apps=None, cores_text=None, affinity=None, kill=os.kill, prev_events=None):
     now = now if now is not None else time.time()
     plist = plist if plist is not None else procs()
     cores = parse_cores(cores_text if cores_text is not None else read(CORES))
     util = util if util is not None else gpu_util()
     alarms = []
-    width, seen = ninja_width(plist)
+    new, dead = kill_overwide_ninja(plist, cores["build_jobs"], now, kill)
+    events = ((prev_events if prev_events is not None else previous_events()) + new)[-50:]
+    for ev in new:
+        sys.stderr.write("box-qc: " + ev + "\n")
+    width, seen = ninja_width([(p, a) for p, a in plist if p not in dead])
     if cores["build_jobs"] and width > cores["build_jobs"]:
         alarms.append(f"ninja -j sum {width} > BUILD_JOBS {cores['build_jobs']} ({', '.join(seen)})")
     bus = apps if apps is not None else apps_by_pid()
@@ -166,7 +237,7 @@ def sample(now=None, plist=None, util=None, apps=None, cores_text=None, affinity
         alarms.append("nvidia-smi gave no readings")
     return {"time": now, "gpus": {str(k): v["util"] for k, v in (util or {}).items()}, "ninja_j_sum": width, "build_jobs": cores["build_jobs"],
             "games_per_gpu": {str(k): v for k, v in per_gpu.items()}, "pins": pins,
-            "filler": {"stopped": stop, "lease_until": until, "lease_valid": valid, "stop_mtime": mt}, "pc_heartbeat_age_s": pc_age, "alarms": alarms}
+            "filler": {"stopped": stop, "lease_until": until, "lease_valid": valid, "stop_mtime": mt}, "pc_heartbeat_age_s": pc_age, "alarms": alarms, "events": events}
 
 
 def write(doc, d=None):
