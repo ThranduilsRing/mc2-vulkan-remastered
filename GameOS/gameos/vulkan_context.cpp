@@ -1530,14 +1530,17 @@ void VulkanContext::warmRecordCommandBuffers() {
             std::vector<std::thread::id> warmed{std::this_thread::get_id()};   // the caller's lane is warm already
             const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(50);
             recordExecutor_.run(n, [&](int) {
+                bool already = false;
                 {
                     std::lock_guard<std::mutex> lock(warmedMutex);
-                    if (std::find(warmed.begin(), warmed.end(), std::this_thread::get_id()) != warmed.end()) return;
-                    warmed.push_back(std::this_thread::get_id());
+                    already = std::find(warmed.begin(), warmed.end(), std::this_thread::get_id()) != warmed.end();
+                    if (!already) warmed.push_back(std::this_thread::get_id());
                 }
-                arrived.fetch_add(1, std::memory_order_acq_rel);
+                if (!already) arrived.fetch_add(1, std::memory_order_acq_rel);
+                // The caller (already warm) holds its iteration until the workers have taken theirs: returning at once it could claim a second
+                // iteration, leave a worker's lane cold and keep the others spinning to the deadline.
                 while (arrived.load(std::memory_order_acquire) < n - 1 && std::chrono::steady_clock::now() < deadline) std::this_thread::yield();
-                warmLane();
+                if (!already) warmLane();
             });
         }
     }
@@ -1747,9 +1750,9 @@ void VulkanContext::reserveSpareHostBlock() {
     VkPhysicalDeviceMemoryProperties memProps{};
     vkGetPhysicalDeviceMemoryProperties(phys_, &memProps);
     VmaBudget budgets[VK_MAX_MEMORY_HEAPS] = {};
-    vmaGetHeapBudgets(allocator_, budgets);
     uint32_t pinnedType = UINT32_MAX;
     for (int i = 0; i < 2; ++i) {
+        vmaGetHeapBudgets(allocator_, budgets);   // each pin makes a whole new block: the second reads the usage the first left
         VmaAllocationCreateInfo aci{};
         aci.usage = VMA_MEMORY_USAGE_AUTO;
         // MAPPED: the block is mapped once, here; the first map of a fresh block maps all of it (~50 ms), which the first small buffer would pay.
@@ -1762,7 +1765,7 @@ void VulkanContext::reserveSpareHostBlock() {
         if (type == pinnedType) continue;   // both modes pick one memory type (UMA, ReBAR): one pin makes and maps its block, a second would only fill it
         // Only where the heap has room for two such pins on top of what is in use (a small BAR heap or a tight budget keeps its memory for the game).
         const VmaBudget& heap = budgets[memProps.memoryTypes[type].heapIndex];
-        if (heap.budget < heap.usage || heap.budget - heap.usage < 4 * kBytes) continue;
+        if (heap.budget < heap.usage || heap.budget - heap.usage < 6 * kBytes) continue;
         if (spareHostPin_[i].create(allocator_, device_, bci, aci, "reserve.spareHostPin")) pinnedType = type;   // no room to spare: nothing is reserved
     }
 }
