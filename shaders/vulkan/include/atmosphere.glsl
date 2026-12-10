@@ -10,6 +10,7 @@ layout(push_constant) uniform AtmosphereParams {
     vec2 threshold;
     int quality;
     int stage;
+    float fade;     // 1 by day .. 0 at night: weight of the aerial perspective composite
 } atmo;
 
 const ivec2 transSize = ivec2(96, 24);

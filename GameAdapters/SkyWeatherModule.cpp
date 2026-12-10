@@ -13,8 +13,8 @@ void missionLoaded(int skyNumber) { Sky::setSkyNumber(skyNumber); }
 
 void renderSky(const float* viewMat, const float* projMat)
 {
-    if (!isEnabled() || !Sky::isHdriReady()) return;   // else: the black sky baseline
-    Sky::renderHdri(viewMat, projMat);
+    if (!Sky::isHdriReady()) return;   // else: the black sky baseline
+    Sky::renderHdri(viewMat, projMat);   // the HDRI is the sky on or off; the switch only adds the atmosphere on top
 }
 
 bool precipitationActive() { return isEnabled(); }

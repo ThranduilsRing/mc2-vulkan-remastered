@@ -801,7 +801,7 @@ void GameCamera::render (void)
 				// reads indices 0..10 (upper 3x3 of view) and the full 16 of proj.
 				const glm::mat4& view = eye->worldToCameraGL();
 				const glm::mat4& proj = eye->cameraToClipGL_const();
-				GameAdapters::SkyWeather::renderSky(   // no-op while the player's Sky and weather option is off
+				GameAdapters::SkyWeather::renderSky(
 					static_cast<const float*>(&glm::value_ptr(view)[0]),
 					static_cast<const float*>(&glm::value_ptr(proj)[0])
 				);
@@ -1011,7 +1011,7 @@ void GameCamera::render (void)
 				// rationale as Batcher::Flush() above.
 				// No-op when MC2_VFX_ORACLE_TUBE is unset (queue stays empty).
 				// Declared in gos_particle_bridge.h (already included above).
-				if (weather && useNonWeaponEffects) weather->queueMissionPrecipitation();
+				if (weather && useNonWeaponEffects && GameAdapters::SkyWeather::precipitationActive()) weather->queueMissionPrecipitation();
 				gos_tube_ribbon_flush_deferred();
 
                 // Headless mesh coverage uses the production upload/cache/instance boundary.
@@ -1061,7 +1061,7 @@ void GameCamera::render (void)
 			}
 		}
 
-		if (useNonWeaponEffects && GameAdapters::SkyWeather::precipitationActive())
+		if (useNonWeaponEffects)
 		{
 			ZoneScopedN("GameCamera::render weather");
 			weather->render();				//Draw the weather
