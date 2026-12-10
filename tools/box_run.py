@@ -1431,7 +1431,7 @@ def launch_job(job, script, args, out_remote, lane, job_id):
               f"test \"$(sha256sum {script}.new.$$ | cut -d' ' -f1)\" = {digest}; "
               f"mv {script}.new.$$ {script}; "
               f"{LEASE_COMMAND} start {shlex.quote(lane)} {job_id} {job} "
-              f"bash -c {shlex.quote(JOB)} box-job {job} {out_remote} "
+              f"-c {shlex.quote(JOB)} box-job {job} {out_remote} "
               f"{args} </dev/null >>{job}/run.log 2>&1")
     retry_ssh([*SSH_STDIN, launch], input=data, capture_output=True)
 

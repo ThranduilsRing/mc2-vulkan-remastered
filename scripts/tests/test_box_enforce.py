@@ -190,11 +190,12 @@ def box(tmp_path, monkeypatch):
     monkeypatch.setattr(sup, "LOG", str(d.w / "sup.log"))
     shutil.copy(BOX / "cores.env", d.locks / "cores.env")
 
-    def add(pid, cmd, parent=1, allowed=None):
+    def add(pid, cmd, parent=1, allowed=None, session=0):
         p = d.proc / str(pid)
         p.mkdir(exist_ok=True)
         (p / "cmdline").write_bytes(cmd.replace(" ", "\0").encode() + b"\0")
-        (p / "stat").write_text(f"{pid} (x) " + " ".join(["S", str(parent)] + ["0"] * 17 + ["777"]) + "\n")
+        fields = ["S", str(parent), "0", str(session)] + ["0"] * 15 + ["777"]
+        (p / "stat").write_text(f"{pid} (x) " + " ".join(fields) + "\n")
         if allowed is not None:
             (p / "status").write_text(f"Name:\tx\nCpus_allowed_list:\t{allowed}\n")
     d.add = add
@@ -400,8 +401,8 @@ def test_box_qc_job_lease_and_done(box, tmp_path, monkeypatch):
     started = []
     monkeypatch.setattr(box_qc.subprocess, "Popen", lambda command, **kw: started.append((command, kw)))
     token = "a" * 32
-    box_qc.job_command("start", ["live", token, str(jobdir), "sleep", "900"])
-    assert started[0][0] == ["sleep", "900"] and started[0][1]["start_new_session"]
+    box_qc.job_command("start", ["live", token, str(jobdir), "-c", "exec sleep 900"])
+    assert started[0][0] == ["bash", "-c", "exec sleep 900"] and started[0][1]["start_new_session"]
     env = started[0][1]["env"]
     assert env["MC2_BOX_LANE"] == "live" and env["MC2_BOX_JOB_ID"] == token
     live = box_qc.lane_lease(tmp_path, "live")
@@ -410,16 +411,19 @@ def test_box_qc_job_lease_and_done(box, tmp_path, monkeypatch):
 
     expired = box_qc.set_lane_lease(tmp_path, "expired", 900, 60)
     for pid, lane, doc in [(10, "expired", expired), (20, "live", live)]:
-        box.add(pid, "sleep 900")
+        box.add(pid, "sleep 900", session=pid)
         (box.proc / str(pid) / "environ").write_bytes(
             f"MC2_BOX_LANE={lane}\0MC2_BOX_JOB_ID={token}\0MC2_BOX_LEASE_ID={doc['id']}\0".encode())
-    box.add(21, "ninja -C b -j30", parent=20)
+    box.add(21, "ninja -C b -j30", session=20)
     box.add(30, "ninja -C b -j2")
     (box.proc / "uptime").write_text("2000 0")
     monkeypatch.setattr(box_qc.os, "sysconf", lambda _: 100, raising=False)
     events = dict(box_qc.reap(tmp_path, now=1000, proc=str(box.proc), build_jobs=16, kill=lambda *a: True))
     assert set(events) == {10, 30}
     assert "lease expired" in events[10] and "unleased orphan" in events[30]
+    monkeypatch.setattr(box_qc.time, "time", lambda: 1040)
+    box_qc.job_command("renew", [str(jobdir)])
+    assert box_qc.lane_lease(tmp_path, "live")["until"] == 1040 + 45 * 60
     monkeypatch.setattr(box_qc, "PROC", str(box.proc))
     refusal = {"gpus": [], "build_queue": {"holders": [{"pid": 20}], "orphans": []}, "problems": []}
     bhr.explain_processes(refusal)
@@ -436,8 +440,8 @@ def test_box_qc_job_lease_and_done(box, tmp_path, monkeypatch):
     assert box_run.main() == 0
     box_qc.job_command("renew", [str(jobdir)])
     assert box_qc.lane_lease(tmp_path, "live")["done"]
-    box_qc.set_lane_lease(tmp_path, "live", 1001)
-    events = dict(box_qc.reap(tmp_path, now=1001, proc=str(box.proc), kill=lambda *a: True))
+    box_qc.set_lane_lease(tmp_path, "live", 1041)
+    events = dict(box_qc.reap(tmp_path, now=1041, proc=str(box.proc), kill=lambda *a: True))
     assert "reason=DONE" in events[20] and "reason=DONE" in events[21]
 
 
