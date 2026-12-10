@@ -32,7 +32,6 @@ def record(install, out, missions, duration, gpu):
             cmd = [sys.executable, str(REPO / 'scripts' / 'run_smoke.py'), '--mission', m, '--duration', str(duration), '--exe', str(exe), '--keep-logs']
             if gpu:
                 cmd += ['--gpu', gpu]
-            # background-launch: allow the program is the smoke harness (run_smoke.py), which launches the game off-screen through nofocus itself
             rc = console_child.run_console(subprocess.run, cmd, cwd=REPO, env=env).returncode
             if rc:
                 raise SystemExit('record_pipeline_seed: %s run failed (rc=%d)' % (m, rc))
