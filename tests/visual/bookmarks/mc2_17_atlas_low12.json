@@ -1,0 +1,8 @@
+{
+  "schema_v": 1,
+  "mission": "mc2_17",
+  "_note": "Honor Guards: Col. Renard's Atlas (wid 60) stands at -5355,-1045 until the mission script despawns it; low-angle view of that spot for the orphan-shadow proof.",
+  "bookmarks": [
+    {"name":"atlas_low12","pos":[-5355,-1045,0],"rot":135.0,"proj":12.0,"alt":450.0,"covers":["despawn_shadow"]}
+  ]
+}
