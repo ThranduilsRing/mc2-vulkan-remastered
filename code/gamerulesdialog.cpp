@@ -17,6 +17,7 @@
 #include <cctype>
 #include <cstdio>
 #include <cstring>
+#include <optional>
 #include <string>
 #include "mclib.h"
 #include "platform_windows.h"
@@ -730,10 +731,11 @@ void GameRulesDialog::openAdvancedSample()
 // WHY the mod check: a selected mod that ships its own gamesys.fit (MAGIC GAMESYS TWEAKS: 80/160/250) replaces the stock windows for the
 // campaign, so the rows show and compare against the mod's numbers and name the mod, not "MC2 Default" (owner 2026-12-09).
 namespace {
-bool readModBands( const std::filesystem::path& file, mc2::rules::StockBands& s )
+std::optional<mc2::rules::StockBands> readModBands( const std::filesystem::path& file )
 {
+	mc2::rules::StockBands s;
 	std::ifstream in( file );
-	if ( !in ) return false;
+	if ( !in ) return std::nullopt;
 	std::string line;
 	bool inBlock = false, any = false;
 	static const char* const kIds[mc2::rules::kRangeBands] = { "Short", "Medium", "Long" };
@@ -749,7 +751,8 @@ bool readModBands( const std::filesystem::path& file, mc2::rules::StockBands& s 
 			if ( std::sscanf( line.c_str() + at + std::strlen( kIds[b] ) + 2, " %f , %f", &lo, &hi ) == 2 ) { s.lo[b] = lo; s.hi[b] = hi; any = true; }
 		}
 	}
-	return any;
+	if ( !any ) return std::nullopt;
+	return s;
 }
 
 mc2::rules::StockBands readStockBands( const mc2::rules::GameRules& g, std::string& source )
@@ -759,15 +762,14 @@ mc2::rules::StockBands readStockBands( const mc2::rules::GameRules& g, std::stri
 	for ( std::size_t i = addons().size(); i-- > 0; )   // the last selected mod wins, as in the mount order
 	{
 		if ( !modOn( g, addons()[i].id ) ) continue;
-		mc2::rules::StockBands m;
-		if ( readModBands( std::filesystem::path( "mods" ) / addons()[i].id / "data" / "missions" / "gamesys.fit", m ) )
+		if ( const auto m = readModBands( std::filesystem::path( "mods" ) / addons()[i].id / "data" / "missions" / "gamesys.fit" ) )
 		{
 			std::string name = modName( i + kBuiltins );
 			for ( auto& ch : name ) ch = static_cast<char>( std::tolower( static_cast<unsigned char>( ch ) ) );
 			bool up = true;
 			for ( auto& ch : name ) { if ( up && std::isalpha( static_cast<unsigned char>( ch ) ) ) ch = static_cast<char>( std::toupper( static_cast<unsigned char>( ch ) ) ); up = ch == ' '; }
 			source = name;
-			return m;
+			return *m;
 		}
 	}
 	FullPathFileName path;

@@ -1438,7 +1438,7 @@ TEST_CASE("render options default to what the gate rows they replaced defaulted 
     CHECK(d.rtSunShadows);
     CHECK(d.rtTreeShadows);
     CHECK(d.rtLampShadows);
-    CHECK(d.shadowSoften);
+    CHECK_FALSE(d.shadowSoften);   // soft shadow edges default OFF (owner 2026-12-09)
     CHECK(d.waterReflections == 2);
     CHECK(d.shorelineLegacySuppress);
     CHECK(d.cpuPhongRetire);
