@@ -130,7 +130,7 @@ L(Lead0Kill, "MC2_VK_SHARED_GBUFFER", Bool, true, "vk", "", "Retired: the Vulkan
 // VK-TERRAIN-LIGHTING: make the VK Tier-1 terrain LIT (directional relief + baked static shadow).
 // history: docs/gate-history.md#MC2_VK_TERRAIN_LODFADE
 // VK-P10 TERRAIN TIER-1: the terrain in-place shared-GBuffer co-write region.
-P("MC2_VK_SUN_CACHE_PX", Float, 3.0, "vk", "", "Terrain sun cache: answers a texel only where it spans at most this many screen pixels (rt_terrain_sun_cache.glsl).", clampRange(0.5, 8.0) | verified),
+P("MC2_VK_SUN_CACHE_PX", Float, 1000.0, "vk", "", "Terrain sun cache: answers a uniform texel only where it spans at most this many screen pixels (default 1000: every zoom; rt_terrain_sun_cache.glsl).", clampRange(0.5, 1000.0) | verified),
 // history: docs/gate-history.md#MC2_VK_VFX_TRACE
 L(Lead1, "MC2_VSYNC", Bool, false, "vk", "", "", passthrough | verified),
 G("MC2_VULKAN_SPV_DIR", String, "shaders/vulkan", "vk", "", "", passthrough | verified),  // default not derivable from the tree

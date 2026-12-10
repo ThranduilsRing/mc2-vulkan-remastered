@@ -1349,7 +1349,7 @@ void bakeTerrainSun(const Mc2TerrainTier1Feed& feed, VkBuffer heights, VkBuffer 
     const VkPipelineLayout layout = slot.set.pipelineLayout();
     const VkQueryPool query = slot.timings.get();
     // The footprint rule's tunable: the cache answers texels up to this many screen pixels wide (header word 6).
-    static const float sunCachePx = std::clamp(mc2::gate::get<"MC2_VK_SUN_CACHE_PX">(), 0.5f, 8.0f);
+    static const float sunCachePx = std::clamp(mc2::gate::get<"MC2_VK_SUN_CACHE_PX">(), 0.5f, 1000.0f);
     SunChunkPush push{{sun[0], sun[1], sun[2], sun[3]}, feed.halfMap, std::clamp(feed.visualDisplaceFar, 0.0f, 1.0f),
                       feed.mapSide, fineHeights ? feed.visualSide : 0, side, bake.order[bake.next], bake.firstGroup * 8, 0};
     auto record = [=](VkCommandBuffer cb) {

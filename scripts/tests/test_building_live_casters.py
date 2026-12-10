@@ -74,8 +74,7 @@ def test_live_only_types_get_a_blas_for_the_movers_tlas():
 
 def test_sun_cache_answers_only_at_or_under_x_pixels_per_texel():
     # Owner 12-09 ("relax to 2 to 4 pixels"): the footprint limit is a tunable (the bake's header word 6, MC2_VK_SUN_CACHE_PX, default
-    # 3 px: coarsest with no visible change vs 1 px, 12-09 captures), no longer the fixed 1 px of 12-04. At most 4: past it the agreement test would certify wrong answers for texels spanning
-    # many pixels (a thin caster between lit samples, a sunlit gap between dark ones).
+    # 1000 = off: uniform cells answer at every zoom, 12-10 terrain-sun-cache-full-1). The bake's 16-ray sub-texel coverage forces a trace for casters/gaps narrower than a texel.
     cache = _code("shaders/vulkan/include/rt_terrain_sun_cache.glsl")
     assert "kTerrainSunCacheMaxTexelPx" not in cache
     body = cache.split("float terrainSunVisibility", 1)[1]
@@ -86,9 +85,9 @@ def test_sun_cache_answers_only_at_or_under_x_pixels_per_texel():
     scene = _code("GameOS/gameos/vk_rt_scene.cpp")
     assert "constexpr uint32_t kSunChunkQuads = 20, kSunChunkSamples = 1025, kSunHeaderWords = 7;" in scene
     assert "std::bit_cast<uint32_t>(sunCachePx)" in scene
-    assert 'std::clamp(mc2::gate::get<"MC2_VK_SUN_CACHE_PX">(), 0.5f, 8.0f)' in scene
+    assert 'std::clamp(mc2::gate::get<"MC2_VK_SUN_CACHE_PX">(), 0.5f, 1000.0f)' in scene
     row = re.search(r'P\("MC2_VK_SUN_CACHE_PX", Float, ([0-9.]+),.*clampRange\(([0-9.]+), ([0-9.]+)\)', (ROOT / "Gates/gate_rows_4.inc").read_text())
-    assert row and 1.0 <= float(row.group(1)) <= 4.0 and float(row.group(3)) <= 8.0
+    assert row and float(row.group(1)) >= 8.0 and float(row.group(3)) >= float(row.group(1))
 
 
 KCELLS = 1024
