@@ -1,0 +1,48 @@
+#!/usr/bin/env python3
+"""Seconds since the last weapon volley for every frame of a game fire sequence (a run_frame_sequence dir with MC2_FX_FORCE_SPAWN + MC2_LOG=1).
+
+The loop fixture logs "[FX_FORCE_SPAWN loop] event=mech_fire ... scenarioTime=T" per volley; each seq_NNNN.json carries the capture's scenario_time.
+The toy is then drawn at the same age (toy_scene --time AGE), so a toy|game pair shows the effect at the same moment of its life.
+
+  fx_ages.py DIR            prints one "seq_0007.png age" line per frame that has a volley behind it (age <= --max)
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import re
+import sys
+from pathlib import Path
+
+FIRE = re.compile(r"\[FX_FORCE_SPAWN loop\] event=mech_fire .*?scenarioTime=([0-9.]+)")
+
+
+def ages(directory: Path, max_age: float = 3.0) -> "list[tuple[str, float, float]]":
+    log = next(iter(sorted(directory.glob("*sequence.log"))), None)
+    if log is None:
+        return []
+    fires = [float(m.group(1)) for line in log.read_text(errors="replace").splitlines() if (m := FIRE.search(line))]
+    out = []
+    for js in sorted(directory.glob("seq_*.json")):
+        t = json.loads(js.read_text()).get("sim_identity", {}).get("scenario_time")
+        if t is None:
+            continue
+        past = [f for f in fires if f <= t + 1e-6]
+        if not past:
+            continue
+        out.append((js.with_suffix(".png").name, round(t - max(past), 3), t))
+    return [(n, a, t) for n, a, t in out if a <= max_age]
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("dir", type=Path)
+    ap.add_argument("--max", type=float, default=3.0)
+    a = ap.parse_args()
+    for name, age, t in ages(a.dir, a.max):
+        print(f"{name} {age} {t}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
