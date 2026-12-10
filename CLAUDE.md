@@ -15,7 +15,7 @@ MechCommander 2 engine port: Vulkan-only engine renderer, PBR terrain, shadows, 
 - **Features ship ON or not at all.** An `MC2_*` gate is a temporary kill-switch, not a parking spot (legacy gates: `docs/flags.auto.yaml`).
 - **Vulkan only.** The GL backend is removed (`MC2_RENDER_BACKEND=gl` is ignored with a `[RENDER_BACKEND]` log line); don't add GL paths or GL A/B arms.
 - **Mods:** nightly slim non-blocking `mods-slim` check; a break gets a dedicated fix lane; details in lane-rules and `docs/merge-queue-v2.md`.
-- **Lanes commit locally only.** Only the orchestrator pushes: ff `claude/nifty-mendeleev` -> origin main after a promotion. No PRs, releases or uploads unless the user explicitly says so. `README.md` holds owner edits: never touch, stage or commit it; commit by explicit path, never `-a`.
+- **Lanes commit locally on their own branch and never push or open PRs; merges push.** Merges to ThranduilsRing main are pushed by the orchestrator or merge agents (owner 12-07; the old "local commits only" rule was retired 12-08). GitHub releases, tags, uploads and issue changes need the owner's explicit go. `README.md` holds owner edits: never touch, stage or commit it; commit by explicit path, never `-a`.
 
 ## Paths
 
