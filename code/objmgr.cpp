@@ -517,6 +517,8 @@ void GameObjectManager::freeMover (MoverPtr mover) {
 		mover->release();
 		MC2_DESTROY(mover, "mover_freed");
 		mover->setFlag(OBJECT_FLAG_REMOVED, true);
+		if (mover->getObjectClass() == BATTLEMECH)
+			static_cast<BattleMech*>(mover)->retireRenderHandle();
 		mover->setPartId(0);
 		watchList[mover->watchID] = nullptr;
 		mover->watchID = 0;
