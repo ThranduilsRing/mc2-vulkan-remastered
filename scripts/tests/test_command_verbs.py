@@ -16,7 +16,7 @@ def test_every_verb_is_gated_before_it_acts():
         i = body.index(f'"{verb}')
         j = body.index("testGate(c)", i)
         assert j - i < 400, f"{verb}: testGate must be the first thing the branch does"
-    gate = src[src.index("bool testGate"):src.index("Mover* findMover")]
+    gate = src[src.index("bool testGate"):src.index("findMover(std::string_view")]
     assert "MC2_TEST_SPAWN" in gate and "mc2::net::active()" in gate
 
 
