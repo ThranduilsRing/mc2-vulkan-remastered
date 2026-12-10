@@ -93,4 +93,25 @@ def test_mission_start_frames_are_rendered_behind_the_loading_screen_with_the_si
     assert frame.index("if (mc2::warmup::warming()) return;") < frame.index("Environment.DoGameLogic()")
     assert "mc2::warmup::warming() && s_loadFrameSeen" in src("gos_smoke.cpp")
     hdr = src("mission_warmup.h")
-    assert "kMaxFrames = 8" in hdr and "kMaxSeconds = 1.0" in hdr and "2.0 * g_minMs" in hdr
+    assert "kMinFrames = 5" in hdr and "kMaxFrames = 12" in hdr and "kMaxSeconds = 1.5" in hdr and "2.0 * g_minMs" in hdr
+    assert "g_frames >= kMinFrames" in hdr   # every frame-in-flight slot has drawn the real view before the done test can pass
+
+
+def test_warmup_frames_draw_the_real_start_view():
+    """With no tick run (turn 0) the extract and the camera draw skipped every object, so the warm frames cost ~1 ms against 5-8 ms real ones."""
+    assert "turn > 1 || mc2::warmup::warming()" in src("../../code/render_view.cpp")
+    assert "turn > 1 || mc2::warmup::warming()" in src("../../code/gamecam.cpp")
+
+
+def test_dirty_bake_height_copies_exist_for_every_slot_at_load():
+    """The third slot's first height-grid copy was made in the third mission frame and cost 80-100 ms: ensureIncremental makes all of them."""
+    text = src("vulkan_shadow_bake.cpp")
+    fn = body(text, "bool ShadowBake::ensureIncremental()")
+    assert "for (uint32_t par = 0; par < mc2vk::kMaxFramesInFlight; ++par)" in fn and "uploadIncHeights(par)" in fn
+
+
+def test_a_spare_host_memory_block_is_made_and_mapped_behind_the_loading_screen():
+    """A new 256 MB host-visible block (alloc + first map, 50-90 ms) was made by the first small buffer after the old blocks filled."""
+    fn = body(src("vulkan_context.cpp"), "void VulkanContext::reserveSpareHostBlock()")
+    assert "VMA_ALLOCATION_CREATE_MAPPED_BIT" in fn and "spareHostPin_[i].create(" in fn
+    assert "reserveSpareHostBlock()" in body(src("gameosmain.cpp"), 'extern "C" void mission_phase_report')
