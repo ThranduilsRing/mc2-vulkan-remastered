@@ -70,15 +70,15 @@ TEST_CASE("noteStaged adds bytes") {
     CHECK(stats().stagedBytes.load() - b0 == 4096);
 }
 
-TEST_CASE("ScopeTable snapshotAndReset hands back every scope added before it and clears the table") {
+TEST_CASE("ScopeTable take hands back every scope added before it and clears the table") {
     ScopeTable t;
     t.add("a", 1.0);
     t.add("a", 2.0);
     t.add("b", 4.0);
-    const auto s = t.snapshotAndReset();
+    const auto s = t.take();
     CHECK(s.n == 2);
     CHECK(s.slots[0].ms == doctest::Approx(3.0));
     CHECK(t.snapshot().n == 0);
     t.add("c", 1.0);   // a scope added after the swap lands in the next window, never lost between a snapshot and a reset
-    CHECK(t.snapshotAndReset().n == 1);
+    CHECK(t.take().n == 1);
 }
