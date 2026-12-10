@@ -385,13 +385,14 @@ bq_games_cpu() {   # CPU a box full of games may use: ceil(1.25 x GPU_SLOTS x GP
 }
 # bq_j: -j of ONE build = the box-wide compile width BUILD_JOBS / BUILDS, capped so that BUILDS x j fits the cgroup quota after the games and infra
 # (quota - games - 3). NEVER the BUILD_CPUS thread count: the quota is CPU time, not core numbers (the old per-build -j30 x 2 builds ran 60 compiles on 30.72 CPUs).
-# The argument is ignored (kept for the old call sites). BUILD_JOBS unset (an old cores.env): the quota budget alone.
+# A merge takes the entire compile budget. BUILD_JOBS unset: use the quota budget alone.
 bq_j() {
   local nb tot q bud j
   nb=${MC2_BOX_BUILDS:-${BUILDS:-1}}; [ "$nb" -ge 1 ] 2>/dev/null || nb=1
   q=$(bq_quota); [ "$q" -ge 1 ] 2>/dev/null || q=1
   bud=$(( q - $(bq_games_cpu) - 3 )); [ "$bud" -ge "$nb" ] || bud=$nb
   tot=${BUILD_JOBS:-$bud}; [ "$tot" -le "$bud" ] || tot=$bud
+  [ "${1:-}" = merge ] && { echo "$tot"; return; }
   j=$(( tot / nb )); [ "$j" -ge 1 ] || j=1; echo "$j"
 }
 bq_now() { echo "${MC2_BOX_NOW:-$(date +%s)}"; }   # the clock; a test sets MC2_BOX_NOW (fake clock)
@@ -423,17 +424,26 @@ bq_waiting_line() {
 # Ticket names sort the queue: <class><ns>.<lane>.<pid>, class 0 = granted (a build in progress), 1 = merge row waiting, 2 = lane row waiting. A merge row goes
 # ahead of every waiting lane build (the PC's "owner builds first") and never ahead of a build that already runs; a grant renames the ticket to class 0.
 bq_acquire() {
-  local n me last=0 now cls=2 g
+  local n me last=0 now cls=2 g width="" limit
   n=${MC2_BOX_BUILDS:-${BUILDS:-1}}; [ "$n" -ge 1 ] || n=1
-  { [ "${MC2_BOX_GATE:-}" = 1 ] || [ "${MC2_BOX_MERGE:-}" = 1 ] || [ "${MC2_IN_GATE:-}" = 1 ]; } && cls=1
+  if [ "${MC2_BOX_GATE:-}" = 1 ] || [ "${MC2_BOX_MERGE:-}" = 1 ] || [ "${MC2_IN_GATE:-}" = 1 ]; then cls=1; width=merge; fi
   mkdir -p "$BQ"; TK="$BQ/$cls$(date +%s%N).$BR.$$"; echo $$ > "$TK"; me=$(basename "$TK")
   while :; do
     bq_scan "$me"
-    if [ "$QPOS" -le "$n" ] && [ "$QPOS" -ge 1 ]; then
-      g="$BQ/0${me#?}"; ln "$TK" "$g" 2>/dev/null && rm -f "$TK" && TK=$g; touch "$TK"; echo "[box_run] build slot granted (n=$n)"; return 0   # link first: a scan in between sees the ticket twice (safe), never zero times
+    limit=$n
+    if [ "$cls" = 1 ]; then limit=1; fi
+    case "$QHOLD" in 0*.merge|1*) [ "$cls" = 2 ] && limit=0;; esac
+    if [ "$QPOS" -le "$limit" ] && [ "$QPOS" -ge 1 ]; then
+      g="$BQ/0${me#?}"
+      if [ "$cls" = 1 ]; then g="$g.merge"; fi
+      if ln "$TK" "$g" 2>/dev/null; then
+        rm -f "$TK"; TK=$g; touch "$TK"
+        echo "[box_run] build slot granted (n=$n) -j$(bq_j "$width")"
+        return 0
+      fi
     fi
     now=$(bq_now)
-    if [ $((now - last)) -ge 60 ]; then bq_waiting_line "$((QPOS - n))" "$QHOLD" "$now"; last=$now; fi
+    if [ $((now - last)) -ge 60 ]; then bq_waiting_line "$((QPOS - limit))" "$QHOLD" "$now"; last=$now; fi
     sleep "${MC2_BOX_BUILDQ_POLL:-5}"
   done
 }
@@ -690,8 +700,8 @@ L=/workspace/lanes/$BR; S=$L/src; I=$L/install; GOLD=/workspace/golden-install; 
 #@@FRESH_FN@@
 T0=$(date +%s); tick() { echo "[box_run] stage=$1 secs=$(( $(date +%s) - T0 )) total"; T0=$(date +%s); }
 #@@LANE_FLOOR@@
-[ -f /workspace/lanes/EVICTIONS.log ] && grep -F " removed $BR " /workspace/lanes/EVICTIONS.log | tail -1 | sed 's/^/[box_run] this lane dir was removed earlier: /'   # a lane that was evicted sees why
-{   # new OR existing lane dir: below the floor, evict (branches merged into nifty first, then oldest; never this lane, running, queued in pueue, wanted or recent)
+[ -f /workspace/lanes/EVICTIONS.log ] && grep -F " removed $BR " /workspace/lanes/EVICTIONS.log | tail -1 | sed 's/^/[box_run] earlier eviction for this lane: /'
+{   # Below the floor, reclaim idle build dirs, oldest first.
   LFLOOR=${MC2_BOX_LANE_FLOOR_GB:-30}; FREE_GB=$(df -BG --output=avail /workspace | tail -1 | tr -dc 0-9)
   if [ "${FREE_GB:-0}" -lt "$LFLOOR" ]; then
     bash /workspace/mc2-box/lane_cleanup.sh evict "$LFLOOR" "$BR"
@@ -702,7 +712,12 @@ T0=$(date +%s); tick() { echo "[box_run] stage=$1 secs=$(( $(date +%s) - T0 )) t
 #@@END_LANE_FLOOR@@
 mkdir -p /workspace/locks $L $OUT
 export I OUT S   # free-text rows (sh:/cpu:/gpu:) run in a child bash and use $I (the install) and $OUT (this run's report dir): unexported they were empty and `cd $I` went home
-GOT=""; SB=""; WANTF=""; LWANT=/workspace/locks/$BR.want; trap '[ -n "${TK:-}" ] && rm -f "$TK"; [ -n "${QTK:-}" ] && rm -f "$QTK"; rm -f "$LWANT"; [ -n "$WANTF" ] && rm -f "$WANTF"; [ -n "$SB" ] && rm -f /workspace/locks/$SB.owner /workspace/locks/$SB.row' EXIT   # a dead run must not leave a stale owner file
+PURPOSE=lane; MERGE_RUN=""
+if [ "${MC2_BOX_GATE:-}" = 1 ] || [ "${MC2_BOX_MERGE:-}" = 1 ] || [ "${MC2_IN_GATE:-}" = 1 ]; then
+  PURPOSE=merge; MERGE_RUN=/workspace/locks/merge.$$
+fi
+GOT=""; SB=""; WANTF=""; LWANT=/workspace/locks/$BR.want; trap '[ -n "${TK:-}" ] && rm -f "$TK"; [ -n "${QTK:-}" ] && rm -f "$QTK"; rm -f "$LWANT"; [ -z "$MERGE_RUN" ] || rm -f "$MERGE_RUN"; [ -n "$WANTF" ] && rm -f "$WANTF"; [ -n "$SB" ] && rm -f /workspace/locks/$SB.owner /workspace/locks/$SB.row' EXIT
+[ -z "$MERGE_RUN" ] || : > "$MERGE_RUN"
 exec 8>$L/.lane.lock; flock 8   # one run per lane at a time: src, install and out are shared (fd 8 is not passed on to rows)
 find $L/out -mindepth 1 -maxdepth 1 -type d -mmin +${MC2_BOX_OUT_KEEP_MIN:-720} -not -path "$(dirname $OUT)" -not -path "$OUT" -exec rm -rf {} + 2>/dev/null   # this lane's report dirs older than 12 h (copied back to the PC already)
 #@@DISK_GUARD@@
@@ -710,11 +725,16 @@ FREE_GB=$(df -BG --output=avail /workspace | tail -1 | tr -dc 0-9)
 if [ "${FREE_GB:-0}" -lt "${MC2_BOX_MIN_FREE_GB:-15}" ]; then echo "[box_run] BOX_INFRA: ${FREE_GB:-0} GB free on /workspace, floor ${MC2_BOX_MIN_FREE_GB:-15} GB: not starting a build"; exit 77; fi
 #@@END_DISK_GUARD@@
 [ -f /workspace/locks/cores.env ] && . /workspace/locks/cores.env   # the one core map (BUILD_CPUS, GPU<n>_CPUS)
+if ! /workspace/bin/box-health --for "$PURPOSE" --rows 0 > "$OUT/health.json"; then
+  echo "[box_run] BOX_INFRA: $PURPOSE admission failed"
+  python3 -c 'import json,sys; print(*json.load(sys.stdin)["problems"], sep="\n")' < "$OUT/health.json"
+  exit 77
+fi
 rm -f "$OUT"/rows.tsv "$OUT"/fingerprints.tsv   # both are append-only: a stale PASS from an earlier run at this sha must never come back
 printf '%s\n' "${ROWS[@]}" > "$OUT/requested.tsv"
 BCPUS=${BUILD_CPUS:-}   # builds: the dedicated BUILD_CPUS of cores.env at nice 19, BUILDS at a time (bq_acquire), no GPU lock held (the lock only wraps game rows). No default: a map sized from nproc was the bug (nproc 64, quota 30.72)
 [ -n "$BCPUS" ] || { echo "[box_run] BOX_INFRA: /workspace/locks/cores.env has no BUILD_CPUS (deploy: py -3 tools/box_run.py --deploy-box)"; exit 77; }
-BUILD_J=$(bq_j "$BCPUS")
+BUILD_J=$(bq_j "$PURPOSE")
 export GIT_LFS_SKIP_SMUDGE=1
 # source: bundle was fetched into the mirror as refs/lanes/$BR by the Windows half
 git -C $MIRROR worktree prune 2>/dev/null   # an evicted lane dir leaves a dangling worktree record that blocks `worktree add`
@@ -1630,7 +1650,10 @@ def bundle_exclusions(repo):
                 [*SSH, f"git -C {MIRROR} for-each-ref --format='%(objectname)'"], capture_output=True, text=True).split()
         except OSError:
             break  # Transport retries exhausted. Try a known base below.
-        excl = ["^" + h for h in have if console_child.run_console(subprocess.run, ["git", "-C", str(repo), "cat-file", "-e", h + "^{commit}"], capture_output=True).returncode == 0]
+        known = console_child.run_console(
+            subprocess.run, ["git", "-C", str(repo), "cat-file", "--batch-check"],
+            input="".join(h + "^{commit}\n" for h in have), capture_output=True, text=True, check=True)
+        excl = ["^" + line.split()[0] for line in known.stdout.splitlines() if " commit " in line]
         if excl:
             return have, excl
         if attempt < 2:
@@ -1681,7 +1704,7 @@ def box_status():
 
 
 def box_cleanup(branch, dry_run):
-    """remove a lane on the box (dir, .box_lane script, mirror ref, worktree entry); refuses a lane a live process uses"""
+    """Remove a lane's install and outputs. Refuse if it is in use."""
     key = lane_key(branch, "0" * 40)
     r = run([*SSH, f"bash /workspace/mc2-box/lane_cleanup.sh one {key}" + (" --dry-run" if dry_run else "")], capture_output=True, text=True)
     print((r.stdout or "").rstrip() or (r.stderr or "").rstrip())
@@ -1713,7 +1736,7 @@ def main():
     ap.add_argument("--wait", metavar="RUN_ID", help="collect a --detach run (same as --resume RUN_ID); the pueue task-id form is gone, the box has no pueue")
     ap.add_argument("--status", action="store_true", help="print the box's STATUS.json (GPU lock holders, load, free disk); there is no per-task status, use --detach/--wait RUN_ID")
     ap.add_argument("--gpu-strict", action="store_true", help="wait for --gpu N only; otherwise fall back to another discovered GPU")
-    ap.add_argument("--cleanup", metavar="BRANCH", help="remove BRANCH's lane on the box (dir, runner script, mirror ref, worktree entry); refuses a lane a live process uses")
+    ap.add_argument("--cleanup", metavar="BRANCH", help="remove BRANCH's install and outputs on the box")
     ap.add_argument("--dry-run", action="store_true", help="print run paths without contacting the box; with --cleanup: print removals")
     ap.add_argument("--deploy-box", action="store_true", help="install tools/box/ on the box (backs up what it replaces); --revert [TS] undoes it")
     ap.add_argument("--revert", metavar="TS", nargs="?", const="", help="with --deploy-box: restore the backup TS (default newest)")
@@ -1803,14 +1826,10 @@ def main():
     t0 = time.time()
     # bundle: exclude every commit the mirror already has
     have, excl = bundle_exclusions(repo)
-    parent = run(["git", "-C", str(repo), "rev-parse", "--verify", "-q", "HEAD^"],
-                 capture_output=True, text=True).stdout.strip()
-    if parent and parent not in have and box_has(parent) and "^" + parent not in excl:
-        excl.append("^" + parent)
     ref = f"refs/box-run/{branch}"
     git("update-ref", ref, sha, repo=repo)
     bundle = Path(tempfile.gettempdir()) / f"box_{branch}.bundle"
-    present = sha in have or box_has(sha)   # also true when sha is an ancestor of the mirror refs: an excluded-everything bundle would be empty
+    present = sha in have
     if not present:
         try:
             p = run(["git", "-C", str(repo), "bundle", "create", "-q", str(bundle), ref, *excl], capture_output=True, text=True)
@@ -1821,15 +1840,16 @@ def main():
                     git("update-ref", "-d", ref, repo=repo)
                     return 1
             else:
-                run([*SCP, str(bundle), f"{HOST}:/workspace/lanes_{branch}.bundle"], check=True)
+                remote = (f"set -e; tmp=$(mktemp /workspace/lanes_XXXXXX.bundle); "
+                          f"cat > \"$tmp\"; GIT_LFS_SKIP_SMUDGE=1 git -C {MIRROR} fetch -q -f \"$tmp\" "
+                          f"+{ref}:refs/lanes/{branch}; rm \"$tmp\"")
+                with bundle.open("rb") as payload:
+                    run([*SSH_STDIN, remote], stdin=payload, long_lived=True, check=True)
         finally:
             bundle.unlink(missing_ok=True)
     git("update-ref", "-d", ref, repo=repo)
     if present:   # mirror already has this commit: just point the lane ref at it
         run([*SSH, f"git -C {MIRROR} update-ref refs/lanes/{branch} {sha}"], check=True)
-    else:   # delete + '+' force: a stale refs/lanes/<lane> (rewound or unrelated history) must never break the fetch
-        run([*SSH, f"mkdir -p /workspace/lanes && git -C {MIRROR} update-ref -d refs/lanes/{branch}; GIT_LFS_SKIP_SMUDGE=1 git -C {MIRROR} fetch -q -f /workspace/lanes_{branch}.bundle "
-                   f"+{ref}:refs/lanes/{branch} && rm /workspace/lanes_{branch}.bundle"], check=True)
     t["bundle+push"] = time.time() - t0
     push_lane_data(repo, sha)
     sync_nifty(repo)
