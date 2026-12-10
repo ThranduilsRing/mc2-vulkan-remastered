@@ -15,7 +15,7 @@
 # W/LANES/MIRROR/FILLER_SRC/IDLE_MIN can be overridden for tests; NO_PROC_SCAN=1 skips the /proc cwd scan (slow under MSYS).
 set -u
 W=${W:-/workspace}; LANES=${LANES:-$W/lanes}; MIRROR=${MIRROR:-$W/toolchains/mirror.git}
-FILLER_SRC=${FILLER_SRC:-$W/filler/src}; NIFTY_KEY=claude_nifty-mendeleev; IDLE_MIN=${IDLE_MIN:-120}
+FILLER_SRC=${FILLER_SRC:-$W/filler/src}; NIFTY_KEY=${NIFTY_KEY:-claude_main}; IDLE_MIN=${IDLE_MIN:-120}
 DRY=0; ARGS=(); for a in "$@"; do if [ "$a" = --dry-run ]; then DRY=1; else ARGS+=("$a"); fi; done
 act() { if [ $DRY = 1 ]; then echo "[lane_cleanup] would: $*"; else echo "[lane_cleanup] $*"; "$@"; fi; }
 
@@ -56,7 +56,7 @@ live() {   # live <key>: 0 when a live job uses the lane
 
 nifty_ref() {   # a ref of the nifty tip in the mirror, or nothing
   git -C "$MIRROR" fetch -q "$FILLER_SRC" +refs/filler/nifty:refs/nifty-tip 2>/dev/null
-  for r in refs/heads/claude/nifty-mendeleev refs/nifty-tip refs/lanes/$NIFTY_KEY; do git -C "$MIRROR" rev-parse -q --verify "$r" >/dev/null && { echo "$r"; return; }; done
+  for r in refs/heads/main refs/nifty-tip refs/lanes/$NIFTY_KEY; do git -C "$MIRROR" rev-parse -q --verify "$r" >/dev/null && { echo "$r"; return; }; done
 }
 merged() { git -C "$MIRROR" merge-base --is-ancestor "refs/lanes/$1" "$2" 2>/dev/null; }
 
