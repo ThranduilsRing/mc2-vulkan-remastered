@@ -66,6 +66,7 @@ def scan(root: Path) -> list[str]:
     for rel in WHOLE_FILES:
         p = root / rel
         if not p.exists():
+            fails.append(f"{rel}: listed in WHOLE_FILES but missing (renamed or split? update the list: a skipped file is an unchecked file)")
             continue
         src = p.read_text(encoding="utf-8", errors="replace")
         raw_lines[rel] = src.split("\n")
@@ -74,10 +75,14 @@ def scan(root: Path) -> list[str]:
     for rel, name_re in FUNCTIONS:
         p = root / rel
         if not p.exists():
+            fails.append(f"{rel}: listed in FUNCTIONS but missing (renamed or split? update the list: a skipped file is an unchecked file)")
             continue
         src = p.read_text(encoding="utf-8", errors="replace")
         raw_lines[rel] = src.split("\n")
-        for off, body in function_bodies(strip(src), name_re):
+        bodies = list(function_bodies(strip(src), name_re))
+        if not bodies:
+            fails.append(f"{rel}: no function body matches {name_re!r} (renamed? update FUNCTIONS: the scan would pass vacuously)")
+        for off, body in bodies:
             for lineno, var in hits(body, off):
                 report(rel, lineno, var)
     return fails

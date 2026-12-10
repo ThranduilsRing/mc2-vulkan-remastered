@@ -19,3 +19,36 @@ def test_tree_is_clean():
 def test_live_reads_are_found_members_and_comments_are_not():
     assert found("if (turn < 2) return; f(::scenarioTime);") == ["turn", "scenarioTime"]
     assert found("a.turn; p->scenarioTime; render_view::clock().turn; // turn\nlog(\"turn\"); X::turn;") == []
+
+
+def _tree(tmp_path, hud_body):
+    """A synthetic tree with every listed file present: whole files clean, pilot_drive.cpp holding drawHud."""
+    for rel in chk.WHOLE_FILES:
+        f = tmp_path / rel
+        f.parent.mkdir(parents=True, exist_ok=True)
+        f.write_text("void f() {}\n")
+    f = tmp_path / "code/pilot_drive.cpp"
+    f.parent.mkdir(parents=True, exist_ok=True)
+    f.write_text("void other() { scenarioTime; }\nvoid drawHud(int x) {\n" + hud_body + "\n}\n")
+    return tmp_path
+
+
+def test_synthetic_tree_reports_a_live_read_in_drawhud_with_file_line_and_variable(tmp_path):
+    fails = chk.scan(_tree(tmp_path, "    float a = scenarioTime;"))
+    assert len(fails) == 1 and fails[0].startswith("code/pilot_drive.cpp:3:") and "scenarioTime" in fails[0]   # `other()` is not draw side
+    assert chk.scan(_tree(tmp_path, "    float a = render_view::clock().scenarioTime;")) == []
+
+
+def test_synthetic_whole_file_read_is_reported(tmp_path):
+    root = _tree(tmp_path, "")
+    (root / chk.WHOLE_FILES[0]).write_text("void f() {\n  if (turn > 1) return;\n}\n")
+    fails = chk.scan(root)
+    assert len(fails) == 1 and fails[0].startswith(chk.WHOLE_FILES[0] + ":2:") and "turn" in fails[0]
+
+
+def test_a_listed_file_that_is_missing_or_lost_its_function_fails_instead_of_passing_vacuously(tmp_path):
+    root = _tree(tmp_path, "")
+    (root / chk.WHOLE_FILES[1]).unlink()
+    assert any(chk.WHOLE_FILES[1] in f and "missing" in f for f in chk.scan(root))
+    (root / "code/pilot_drive.cpp").write_text("void renamedHud() { scenarioTime; }\n")
+    assert any("no function body matches" in f for f in chk.scan(root))
