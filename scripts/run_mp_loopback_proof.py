@@ -228,6 +228,8 @@ def parser():
     ap.add_argument("--timeout", type=int, default=1200)
     ap.add_argument("--render", choices=("none", "host", "client", "both"), default="none")
     ap.add_argument("--force-desync", type=int, default=0)
+    ap.add_argument("--win-after-sec", type=float, default=0,
+                    help="Linux pair: both peers end the mission (deterministic soak win) after this much scenario time; --ticks is only the cap")
     return ap
 
 

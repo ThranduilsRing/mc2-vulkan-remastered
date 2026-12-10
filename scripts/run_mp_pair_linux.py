@@ -34,6 +34,8 @@ def peer_command(args, root, slot):
                MC2_SAVE_DIR=str(root / "saves"),
                MC2_CAMERA_PARK=("2450,-2100,0,60,1200@30" if slot == 0
                                 else "2450,-2100,90,50,1200@30"))
+    if getattr(args, "win_after_sec", 0):
+        env.update(MC2_SOAK_AUTOWIN="1", MC2_SOAK_WIN_AFTER_SEC=str(getattr(args, "win_after_sec", 0)))
     if args.combat:
         env["MC2_CAMERA_PARK"] = "3000,1900,0,60,1700@30"
     argv = [str(args.install / "mc2"), "--mission", "mc2_01", "--profile", "tier1",
@@ -242,7 +244,7 @@ def run_pair(args):
                             transport_exit = elapsed if transport_exit is None else transport_exit
                         elif proc.returncode != 0 and not (args.kill_peer or args.stall_ms):
                             raise RuntimeError(f"{peer.name} exited {proc.returncode}")
-                        if proc.returncode != 3 and ticks[slot] < args.ticks and not (args.kill_peer or args.stall_ms):
+                        if proc.returncode != 3 and ticks[slot] < args.ticks and not (args.kill_peer or args.stall_ms or getattr(args, "win_after_sec", 0)):
                             raise RuntimeError(f"{peer.name} exited before tick target")
                 if all(value is not None for value in exits):
                     break
@@ -313,10 +315,18 @@ def evaluate_run(args, peers, codes, ticks, receipt):
                    if e["event"] == "kill" and e["peer"] == args.kill_peer), None)
     stopped_stall = args.stall_ms and codes == [3, 3]
     expected = codes if killed is not None or stopped_stall else None
-    compared = min(ticks) if expected else args.ticks
+    compared = min(ticks) if expected or getattr(args, "win_after_sec", 0) else args.ticks
     result = evaluate(peers, compared, codes, args.combat, expected, args.ticks if expected else 2,
                       args.loss, args.latency, cleanup, killed)
     errors = result["errors"]
+    if getattr(args, "win_after_sec", 0):
+        # The mission must end on its own, before the tick cap, on both peers.
+        for peer in peers:
+            if not any("[SOAK] autowin" in text(peer / name) for name in ("stdout.log", "launcher.log")):
+                errors.append(f"{peer.name}: mission never reached its end (no autowin record)")
+        if min(ticks) >= args.ticks:
+            errors.append("mission end was not reached before the tick cap")
+        result["mission_end_tick"] = min(ticks)
     if args.kill_peer:
         survivor = 1 - killed if killed is not None else None
         if survivor is None or codes[survivor] != 3 or cleanup[survivor]:
