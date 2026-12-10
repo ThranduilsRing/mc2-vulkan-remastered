@@ -853,31 +853,10 @@ void Carnage::extractFxPacket (mc2::render_view::RenderList& list)
 
 void Carnage::drawPacket (const mc2::render_view::FxPacket& view, const mc2::render_view::RenderList& list)
 {
-	drawEffect(view, list.effect(view.effects[0]));
+	mc2::render_view::drawGosEffect(view, list.effect(view.effects[0]));
 }
 
-void Carnage::drawEffect(const mc2::render_view::FxPacket& view, const gosFX::Effect* effect)
-{
-	mc2::render_view::logFxPacket(view);
-	if (!view.has(mc2::render_view::Visible) || !effect || !view.has(mc2::render_view::EffectLive0) || MLRVertexLimitReached)
-		return;
 
-	gosFX::Effect::DrawInfo drawInfo;
-	drawInfo.m_clipper = theClipper;
-	drawInfo.m_state.SetDitherOn();
-	drawInfo.m_state.SetTextureCorrectionOn();
-	drawInfo.m_state.SetZBufferCompareOn();
-	drawInfo.m_state.SetZBufferWriteOn();
-	drawInfo.m_clippingFlags = 0;
-
-	glm::vec3 renderPosition;
-	mc2ToRender(renderPosition, view.position);
-	glm::mat4 origin;
-	mc2::math::buildRotation(origin, mc2::math::Euler(0.0f, 0.0f, 0.0f));
-	mc2::math::buildTranslation(origin, renderPosition);
-	drawInfo.m_parentToWorld = &origin;
-	effect->Draw(&drawInfo);
-}
 
 //---------------------------------------------------------------------------
 
