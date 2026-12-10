@@ -269,7 +269,7 @@ def reap(now, holders=None):
 def nvidia_query():
     """({index: bus}, [(bus, pid, name, mem_mb)]) or (None, None) when nvidia-smi fails"""
     try:
-        a = subprocess.run(["nvidia-smi", "--query-gpu=index,pci.bus_id", "--format=csv,noheader"], capture_output=True, text=True, timeout=20)
+        a = subprocess.run(["nvidia-smi", "--query-gpu=index,pci.bus_id", "--format=csv,noheader"], capture_output=True, text=True, timeout=20)  # background-launch: allow runs on the Linux box only (supervisor child: nvidia-smi); never this desktop
         b = subprocess.run(["nvidia-smi", "--query-compute-apps=gpu_bus_id,pid,process_name,used_memory", "--format=csv,noheader,nounits"],
                            capture_output=True, text=True, timeout=20)
     except (OSError, subprocess.TimeoutExpired):
@@ -448,7 +448,7 @@ def repin():
     for pid in all_pids():
         c = cmdline(pid)
         if c and any(k in c for k in REPIN):
-            subprocess.run(["taskset", "-apc", bc, str(pid)], capture_output=True, timeout=10)
+            subprocess.run(["taskset", "-apc", bc, str(pid)], capture_output=True, timeout=10)  # background-launch: allow runs on the Linux box only (supervisor child: taskset); never this desktop
 
 
 def cores_env():
@@ -513,7 +513,7 @@ def allowed_cpus(pid):
     return None
 
 
-def pin_games(state, now, query=nvidia_query, run=subprocess.run):
+def pin_games(state, now, query=nvidia_query, run=subprocess.run):  # background-launch: allow runs on the Linux box only (supervisor child: taskset); never this desktop
     """Every GPU game of a lane (/workspace/lanes/<lane>/install/mc2, not --headless) is pinned to its GPU slot's cores. The GPU comes from the gpu lock owner
     above the game (box_run's lane script), else from nvidia-smi's bus of that pid; no GPU = a CPU row, left alone. Returns the list of fixes made."""
     env = cores_env()

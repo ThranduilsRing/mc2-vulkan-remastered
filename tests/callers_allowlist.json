@@ -101,6 +101,8 @@
   "tools/blender_pipeline/tree_maker/blender_worker.py": "Blender loads this module through its --python argument constructed by generate.py. The caller index resolves Python interpreter arguments and cannot resolve Blender's worker entry point.",
   "tools/blender_pipeline/tree_maker/cook.py": "Operator-run offline cook of measured Blender tree packages into deployable geometry and textures.",
   "tools/blender_pipeline/tree_maker/generate.py": "Operator-run offline authoring CLI documented in tools/blender_pipeline/tree_maker/README.md. It generates species packages and the review sheet on demand.",
+  "tools/box/ninja_shim.sh": "Box ninja shim: installed by tools/box/deploy.sh as /usr/local/bin/ninja (a symlink into the release); every lane build on the box reaches it through PATH, not a repo caller.",
+  "tools/box/build_sem.sh": "Box build semaphore: sourced on the box by tools/box/ninja_shim.sh and read by tools/box_run.py (BUILD_SEM) into the remote script; a data file, not a repo caller.",
   "tools/box/deploy.sh": "Linux box maintenance script: run on the box by hand or by tools/box_run.py remote shell (box-hygiene lane); not called from Python.",
   "tools/box/env.sh": "Linux box maintenance script: run on the box by hand or by tools/box_run.py remote shell (box-hygiene lane); not called from Python.",
   "tools/box/filler/run_job.py": "Linux box maintenance script: run on the box by hand or by tools/box_run.py remote shell (box-hygiene lane); not called from Python.",
