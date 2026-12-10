@@ -19,7 +19,15 @@ def _frames(tmp_path):
     return out
 
 
-def test_compact_replaces_pngs_with_smaller_jpgs(tmp_path, monkeypatch):
+def test_default_keeps_pngs_for_ab_and_metrics(tmp_path, monkeypatch):
+    monkeypatch.delenv("MC2_SEQ_ARCHIVE_JPG", raising=False)
+    monkeypatch.delenv("MC2_SEQ_KEEP_PNG", raising=False)
+    pngs = _frames(tmp_path)
+    assert rfs.compact_sequence(pngs) == 0 and all(p.exists() for p in pngs)
+
+
+def test_archive_replaces_pngs_with_smaller_jpgs(tmp_path, monkeypatch):
+    monkeypatch.setenv("MC2_SEQ_ARCHIVE_JPG", "1")
     monkeypatch.delenv("MC2_SEQ_KEEP_PNG", raising=False)
     pngs = _frames(tmp_path)
     before = sum(p.stat().st_size for p in pngs)
@@ -29,6 +37,7 @@ def test_compact_replaces_pngs_with_smaller_jpgs(tmp_path, monkeypatch):
 
 
 def test_keep_png_env_leaves_frames_alone(tmp_path, monkeypatch):
+    monkeypatch.setenv("MC2_SEQ_ARCHIVE_JPG", "1")
     monkeypatch.setenv("MC2_SEQ_KEEP_PNG", "1")
     pngs = _frames(tmp_path)
     assert rfs.compact_sequence(pngs) == 0 and all(p.exists() for p in pngs)

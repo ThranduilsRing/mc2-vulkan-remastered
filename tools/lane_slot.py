@@ -54,7 +54,8 @@ PROTECTED =("owner-test-", "v0.4", "_", "merge-acceptance", "mc2-win64-v0.4", "m
 CRASH_ARCHIVE = CRASH_ROOT
 # Disk budget (owner 12-09 "shrink our lane sizes"): acquire refuses a new slot when the installs drive (G:) or the worktree drive (A:) is
 # under these GiB free (env MC2_MIN_FREE_GB="G,A" overrides); the standing floor for every drive is 30 GB.
-MIN_FREE_GB = (50, 25)
+MIN_FREE_GB = (50, 40, 40)   # G: installs, A: worktrees, C: system (ordered G,A,C)
+RECENT_SECS = 600            # release leaves a scratch folder alone when any file in it changed this recently (an agent may still run)
 # Slot-local, git-ignored scratch and build trees that are NOT the warm pool (build64-ninja, build-cc-tests, build-cc-tgdump stay):
 # release deletes them, so a released slot costs its warm trees only (measured 12-09: scratch 52 GB + these trees 20 GB over 8 slots).
 RELEASE_PRUNE = ("scratch", "build-finish-base", "build-clang-rel", "build64-tests", "build-alltargets")
@@ -276,34 +277,116 @@ def check_disk_budget():
     env = os.environ.get("MC2_MIN_FREE_GB", "")
     if env:
         try:
-            g, a = (float(x) for x in env.split(","))
-            floors = (g, a)
+            parts = [float(x) for x in env.split(",")]
+            if len(parts) not in (2, 3):
+                raise ValueError(env)
+            floors = tuple(parts) + tuple(MIN_FREE_GB[len(parts):])
         except ValueError:
-            sys.exit(f"acquire: MC2_MIN_FREE_GB must be 'G_GB,A_GB', got {env!r}")
-    for label, path, floor in (("installs", INSTALLS, floors[0]), ("worktrees", MAIN_ROOT, floors[1])):
+            sys.exit(f"acquire: MC2_MIN_FREE_GB must be 'G_GB,A_GB[,C_GB]', got {env!r}")
+        print(f"[lane_slot] MC2_MIN_FREE_GB override in effect: floors G,A,C = {floors} GiB (default {MIN_FREE_GB})")
+    for label, path, floor in (("installs", INSTALLS, floors[0]), ("worktrees", MAIN_ROOT, floors[1]), ("system", "C:/", floors[2])):
         try:
             free = shutil.disk_usage(path).free / 2**30
         except OSError:
             continue
         if free < floor:
             sys.exit(f"acquire: {path[:2]} ({label}) has {free:.0f} GiB free, under the {floor:.0f} GiB floor for a new lane; "
-                     "free scratch first (`lane_slot.py gc`, release finished slots) or set MC2_MIN_FREE_GB=G,A")
+                     "free scratch first (`lane_slot.py gc`, release finished slots) or set MC2_MIN_FREE_GB=G,A[,C]")
 
 
 def prune_slot_tree(path):
     """Delete the slot's git-ignored scratch and non-warm build trees (RELEASE_PRUNE); never a tree holding tracked files. Returns names removed."""
-    import scratch_reap  # noqa: PLC0415
     removed = []
     for name in RELEASE_PRUNE:
         d = os.path.join(path, name)
-        if not os.path.isdir(d) or os.path.islink(d):
+        if not os.path.isdir(d):
             continue
-        if git(path, "ls-files", "--", name)[1].strip():
+        if _is_link(d):
+            print(f"[lane_slot] prune kept {d}: link or junction")
+            continue
+        rc, out, err = git(path, "ls-files", "--", name)
+        if rc != 0:   # fail closed: a timeout or index.lock must never read as "nothing tracked"
+            print(f"[lane_slot] prune kept {d}: git ls-files failed rc={rc} {err.strip()[:120]}")
+            continue
+        if out.strip():
             print(f"[lane_slot] prune kept {d}: holds tracked files")
             continue
-        shutil.rmtree(d, onerror=scratch_reap._rm_ro)
-        removed.append(name)
+        # scratch is per-folder (a lane may still be working in one); a build tree goes whole.
+        targets = [e.path for e in os.scandir(d)] if name == "scratch" else [d]
+        for t in targets:
+            _prune_one(t, d, path)
+        if name == "scratch" and not os.listdir(d):
+            os.rmdir(d)
+        if not os.path.exists(d):
+            removed.append(name)
     return removed
+
+
+def _is_link(p):
+    return os.path.islink(p) or getattr(os.path, "isjunction", lambda _: False)(p)
+
+
+def _newest_mtime(p):
+    newest = 0.0
+    for parent, dirs, files in os.walk(p, followlinks=False):
+        for n in files + dirs:
+            try:
+                newest = max(newest, os.lstat(os.path.join(parent, n)).st_mtime)
+            except OSError:
+                pass
+    try:
+        return max(newest, os.lstat(p).st_mtime)
+    except OSError:
+        return newest
+
+
+def _archive_evidence(target, root, path):
+    """Move *.dmp/*.pdb below `target` to G:/mc2-crashes/<slot>-scratch-<date>/ before it is deleted; False when a move failed (keep the folder)."""
+    stamp = datetime.date.today().isoformat()
+    base = Path(CRASH_ARCHIVE) / f"{os.path.basename(norm(path))}-scratch-{stamp}"
+    files = [os.path.join(p, n) for p, _, fs in os.walk(target, followlinks=False) for n in fs if n.lower().endswith((".dmp", ".mdmp", ".pdb"))]
+    if os.path.isfile(target) and target.lower().endswith((".dmp", ".mdmp", ".pdb")):
+        files = [target]
+    for f in files:
+        dst = base / os.path.relpath(f, root)
+        try:
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            shutil.move(f, str(dst))
+        except OSError as e:
+            print(f"[lane_slot] prune kept {target}: crash file {f} not archived: {e}")
+            return False
+    return True
+
+
+def _prune_one(target, root, path):
+    """Delete one scratch folder/file or build tree; skips links/junctions and anything recently written, continues on any error."""
+    if _is_link(target):
+        print(f"[lane_slot] prune kept {target}: link or junction")
+        return False
+    if root != target and time.time() - _newest_mtime(target) < RECENT_SECS:
+        print(f"[lane_slot] prune kept {target}: written in the last {RECENT_SECS // 60} min")
+        return False
+    if root != target and not _archive_evidence(target, root, path):
+        return False
+    errors = []
+
+    def onexc(func, p, exc):
+        try:
+            os.chmod(p, 0o700)
+            func(p)
+        except OSError as e:
+            errors.append(f"{p}: {e}")
+    try:
+        if os.path.isdir(target):
+            shutil.rmtree(target, onexc=onexc)
+        else:
+            os.remove(target)
+    except OSError as e:
+        errors.append(f"{target}: {e}")
+    if errors:
+        print(f"[lane_slot] prune kept part of {target}: {len(errors)} error(s), first: {errors[0]}")
+        return False
+    return True
 
 
 def acquire(branch, base=None, reset_branch=False, no_warm=False):
