@@ -295,6 +295,20 @@ bool initEffects() {
     return true;
 }
 
+void shutdownEffects() {
+    if (!g_effectsReady) return;
+    for (auto& f : g_shotFx) { retire(f.muzzle); retire(f.impact); retire(f.trail); }
+    g_shotFx.clear();
+    ReleaseEffectStream();
+    delete gosFX::LightManager::Instance;
+    gosFX::LightManager::Instance = nullptr;
+    gosFX::TerminateClasses();
+    MidLevelRenderer::TerminateClasses();
+    Stuff::TerminateClasses();
+    weaponEffects = nullptr;
+    g_effectsReady = false;
+}
+
 void drawFrame(const std::vector<Shot>& shots, float time, const EffectView* view) {
     mc2::render_view::RenderList list;
     const bool effects = view && g_effectsReady && view->cameraOrigin && view->cameraToClip;

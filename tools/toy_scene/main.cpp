@@ -1382,6 +1382,7 @@ int main(int argc, char** argv) {
     for (auto& prop : props) prop.release();
     if (atlasTexture != 0xffffffffu) mc2::textures::release(atlasTexture);
     mesh.reset();
+    toy_fx::shutdownEffects();
     gos_terrain_lighting::mission_shutdown();
     GuiRuntime::Shutdown();
     gos_DestroyRenderer();
