@@ -72,6 +72,7 @@ inline constexpr Row kRows[] = {
     {Section::Effects, "Ground ambient occlusion", "Darkens ambient light in hollows and ground crevices. Never affects direct sun.", Ctl::Check, "GroundAo", &RenderOptions::groundAo},
     {Section::Effects, "Ground pebbles", "Small scattered stones on open ground. Off removes them; the grass and terrain look are unchanged.", Ctl::Check, "GroundPebbles", &RenderOptions::groundPebbles},
     {Section::Effects, "Sky and weather", "The visible sky, cloud shadows and rain. Off gives a black sky with no cloud shadows or rain; the mission lighting stays as it is.", Ctl::Check, "SkyWeather", &RenderOptions::skyWeather},
+    {Section::Effects, "Fog of war darkening", "Terrain outside the visual range of your units is slightly darker. Off shows the whole map evenly lit.", Ctl::Check, "FogOfWarDarkening", &RenderOptions::fogOfWarDarkening},
     {Section::Effects, "Impact decals", "Scorch marks from weapon impacts. Low keeps fewer and no unit scars.", Ctl::Choice, "ImpactDecals", nullptr, &RenderOptions::impactDecals, nullptr, nullptr, 0, 3, {"Off", "Low", "Full"}},
     {Section::Effects, "Soft particles", "Smoke and dust fade where they meet the scene.", Ctl::Check, "VfxSoftParticles", &RenderOptions::vfxSoftParticles},
     {Section::Effects, "Beam lighting", "Laser beams and their impacts light the ground and nearby mechs, continuously along the beam. Off keeps the earlier, sparser beam light.", Ctl::Check, "BeamLighting", &RenderOptions::beamLighting},
