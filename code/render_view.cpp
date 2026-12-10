@@ -64,7 +64,7 @@ void extractRenderFrame(float tickAlpha)
 	if (eye && eye->active && (turn > 1 || mc2::warmup::drawsWorld())) {
 		if (ObjectManager) { ZoneScopedN("ExtractRenderList.Objects"); MC2_HITCH_CAUSE("ExtractRenderList.Objects"); ObjectManager->extractRenderList(lists); }
 		// The beam light pool and the impact queue keep their original turn gate: a warm frame (turn 0) neither fills nor drains them.
-		if (turn > 1) {
+		if (turn > 1 && !mc2::warmup::warming()) {
 			{ ZoneScopedN("ExtractRenderList.Lights"); mc2::beam_lights::appendFrameLights(); }
 			{ ZoneScopedN("ExtractRenderList.Impacts"); impact_presentation::extract(); }
 		}
