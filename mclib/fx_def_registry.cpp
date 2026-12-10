@@ -18,6 +18,7 @@
 #include <cctype>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <memory>
@@ -310,7 +311,27 @@ bool fxdefRebindTexture(gosFX::Effect__Specification* spec, mc2::czstring textur
 
 }  // namespace
 
+// Mech_Explosion (stock ids 58/62): its "Light_Spike" cloud (id 61, the white wing planes of the build-up) and its "Glow" card (id 63, a tall
+// light-streak card that the terrain cuts off with a straight edge) read as flat planar light slabs from low and oblique cameras (owner 12-10:
+// "the explosion has a weird planar light that i do not like"). Both are dropped; the sparks, fireball, ring, flames, smoke and shards stay.
+// Matched by id AND name so a library whose ids differ (a mod's mc2.fx) is left alone.
+static void dropExplosionPlanarLight(mc2::particles::SpecLibrary* lib) {
+    auto named = [&](unsigned id, std::string_view name) -> gosFX::Effect::Specification* {
+        auto* spec = id < lib->Count() ? lib->At(id) : nullptr;
+        const char* n = spec ? static_cast<const char*>(spec->m_name) : nullptr;
+        return (n && name == n) ? spec : nullptr;
+    };
+    if (auto* spike = named(61, "Light_Spike"); spike && spike->GetClassID() == gosFX::ShapeCloudClassID) {
+        auto* cloud = static_cast<gosFX::ParticleCloud::Specification*>(spike);
+        cloud->m_startingPopulation.SetCurve(0.0f);
+        cloud->m_particlesPerSecond.SetCurve(0.0f);
+    }
+    if (auto* glow = named(63, "Glow"); glow && glow->GetClassID() == gosFX::CardClassID)
+        static_cast<gosFX::Singleton::Specification*>(glow)->m_scale.m_ageCurve.SetCurve(0.0f);
+}
+
 int EffectDefRegistry::applyAll(mc2::particles::SpecLibrary* lib) const {
+    if (lib) dropExplosionPlanarLight(lib);
     if (!lib || defs_.empty()) return 0;
     int applied = 0;
 
