@@ -659,6 +659,9 @@ struct Options {
     int mechMode = 2;       // 0 stand, 1 walk in place, 2 walk the loop around the pole lamp (night-lamp scene)
     std::string watchSrc;   // --watch-src DIR: hot-reload the terrain and water shaders whenever a GLSL file under DIR changes (the iteration loop)
     std::string fx;       // --fx LIST: stock beam weapons (mlaser,laser,mpulse,pulse,blue | all) fired on a loop through the game's own beam draw
+    bool hasFxLine = false, hasCamTarget = false;   // FX loop: --fx-line puts every shot on one explicit line; --cam-target aims the orbit camera (a game capture's geometry)
+    std::vector<std::array<float, 6>> fxLines;   // --fx-line (repeatable; line i is shot i, a single line serves every shot): muzzle x,y,height-above-ground, target x,y,height-above-ground (toy world units, game axes)
+    float camTarget[3] = {0, 0, 0};         // orbit target x,y,height-above-ground
     std::string fxTune;   // --fx-tune FILE: "key=value" lines (vfx.brightness ...) re-read whenever the file changes
     std::string reload;   // shader group to recompile after the scene is up
     int reloadAt = 20;
@@ -709,6 +712,8 @@ bool parseArgs(int argc, char** argv, Options& o) {
             setenv(v.substr(0, eq).c_str(), v.c_str() + eq + 1, 1);
 #endif
         }
+        else if (a == "--fx-line") { std::string v; std::array<float, 6> l{}; if (!value(v) || std::sscanf(v.c_str(), "%f,%f,%f,%f,%f,%f", &l[0], &l[1], &l[2], &l[3], &l[4], &l[5]) != 6) return false; o.fxLines.push_back(l); o.hasFxLine = true; }
+        else if (a == "--cam-target") { std::string v; if (!value(v) || std::sscanf(v.c_str(), "%f,%f,%f", &o.camTarget[0], &o.camTarget[1], &o.camTarget[2]) != 3) return false; o.hasCamTarget = true; }
         else if (a == "--center") {   // mission vertex column,row the patch is centred on (the stock map is 100 x 100)
             std::string v; if (!value(v)) return false;
             if (std::sscanf(v.c_str(), "%d,%d", &gCenterX, &gCenterY) != 2) return false;
@@ -1010,16 +1015,25 @@ int main(int argc, char** argv) {
     if (!options.fx.empty()) {
         fxShots = toy_fx::loadShots(options.fx);
         // The shots land on the ground (or on the water, where the miss effect is the puff): the lane ends sit at the terrain under them.
-        for (auto& shot : fxShots) {
+        for (size_t shotIndex = 0; shotIndex < fxShots.size(); ++shotIndex) {
+            auto& shot = fxShots[shotIndex];
             const float ground = groundAt(heights, shot.target.x, shot.target.y);
             shot.water = !water.recipes.empty() && ground < water.elevation;
             shot.target.z = shot.water ? water.elevation : ground + 2.f;
             shot.muzzle.z = groundAt(heights, shot.muzzle.x, shot.muzzle.y) + 14.f;
+            if (options.hasFxLine) {   // an explicit line (a game capture's muzzle and aim point): heights are above the terrain under each end
+                const float* l = options.fxLines[std::min(shotIndex, options.fxLines.size() - 1)].data();
+                shot.muzzle = {l[0], l[1], groundAt(heights, l[0], l[1]) + l[2]};
+                const float g = groundAt(heights, l[3], l[4]);
+                shot.water = !water.recipes.empty() && g < water.elevation;
+                shot.target = {l[3], l[4], shot.water ? water.elevation : g + l[5]};
+            }
         }
         if (options.focusMuzzle && !fxShots.empty()) camera.target = {fxShots[0].muzzle.x, fxShots[0].muzzle.y, fxShots[0].muzzle.z};
         std::printf("toy_scene fx shots=%zu (%s)\n", fxShots.size(), options.fx.c_str());
         if (!options.beamsOnly) std::printf("toy_scene fx effects=%d\n", toy_fx::initEffects() ? 1 : 0);
     }
+    if (options.hasCamTarget) camera.target = {options.camTarget[0], options.camTarget[1], groundAt(heights, options.camTarget[0], options.camTarget[1]) + options.camTarget[2]};
     while (running) {
         if (!options.fxTune.empty() && g_mc2RenderFrame % 10 == 0) {   // live tuning: edit the file, the next frames use it
             static std::filesystem::file_time_type stamp{};
