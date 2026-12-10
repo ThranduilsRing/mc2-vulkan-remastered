@@ -1,0 +1,106 @@
+[
+ {
+  "out": "toybg_laser_low12_seq_0007.png",
+  "args": "--headless --no-ui --scene patch --bare --patch 49 --crop 2560 --preset mc2_01 --res 1920x1080 --capture-at 20 --camera 270,12,520 --cam-target 0,181.3,0 --time 0.097"
+ },
+ {
+  "out": "toy_laser_low12_seq_0007.png",
+  "args": "--headless --no-ui --scene patch --bare --patch 49 --crop 2560 --preset mc2_01 --res 1920x1080 --capture-at 20 --camera 270,12,520 --cam-target 0,181.3,0 --fx laser --fx-line 15.3,4.5,33.4,0,375.7,0 --time 0.097"
+ },
+ {
+  "out": "toybg_laser_low12_seq_0010.png",
+  "args": "--headless --no-ui --scene patch --bare --patch 49 --crop 2560 --preset mc2_01 --res 1920x1080 --capture-at 20 --camera 270,12,520 --cam-target 0,181.3,0 --time 0.297"
+ },
+ {
+  "out": "toy_laser_low12_seq_0010.png",
+  "args": "--headless --no-ui --scene patch --bare --patch 49 --crop 2560 --preset mc2_01 --res 1920x1080 --capture-at 20 --camera 270,12,520 --cam-target 0,181.3,0 --fx laser --fx-line 15.3,4.5,33.4,0,375.7,0 --time 0.297"
+ },
+ {
+  "out": "toybg_laser_low12_seq_0013.png",
+  "args": "--headless --no-ui --scene patch --bare --patch 49 --crop 2560 --preset mc2_01 --res 1920x1080 --capture-at 20 --camera 270,12,520 --cam-target 0,181.3,0 --time 0.497"
+ },
+ {
+  "out": "toy_laser_low12_seq_0013.png",
+  "args": "--headless --no-ui --scene patch --bare --patch 49 --crop 2560 --preset mc2_01 --res 1920x1080 --capture-at 20 --camera 270,12,520 --cam-target 0,181.3,0 --fx laser --fx-line 15.3,4.5,33.4,0,375.7,0 --time 0.497"
+ },
+ {
+  "out": "toybg_laser_obl25_seq_0000.png",
+  "args": "--headless --no-ui --scene patch --bare --patch 49 --crop 2560 --preset mc2_01 --res 1920x1080 --capture-at 20 --camera 270,25,520 --cam-target 0,181.3,0 --time 1.463"
+ },
+ {
+  "out": "toy_laser_obl25_seq_0000.png",
+  "args": "--headless --no-ui --scene patch --bare --patch 49 --crop 2560 --preset mc2_01 --res 1920x1080 --capture-at 20 --camera 270,25,520 --cam-target 0,181.3,0 --fx laser --fx-line 15.3,4.5,33.4,0,375.7,0 --time 1.463"
+ },
+ {
+  "out": "toybg_srm_low12_seq_0001.png",
+  "args": "--headless --no-ui --scene patch --bare --patch 49 --crop 2560 --preset mc2_01 --res 1920x1080 --capture-at 20 --camera 270,12,520 --cam-target 0,181.3,0 --time 0.6"
+ },
+ {
+  "out": "toy_srm_low12_seq_0001.png",
+  "args": "--headless --no-ui --scene patch --bare --patch 49 --crop 2560 --preset mc2_01 --res 1920x1080 --capture-at 20 --camera 270,12,520 --cam-target 0,181.3,0 --fx missile --fx-line -3.7,6.0,30.1,0,150.3,0 --time 0.6"
+ },
+ {
+  "out": "toybg_srm_low12_seq_0005.png",
+  "args": "--headless --no-ui --scene patch --bare --patch 49 --crop 2560 --preset mc2_01 --res 1920x1080 --capture-at 20 --camera 270,12,520 --cam-target 0,181.3,0 --time 0.867"
+ },
+ {
+  "out": "toy_srm_low12_seq_0005.png",
+  "args": "--headless --no-ui --scene patch --bare --patch 49 --crop 2560 --preset mc2_01 --res 1920x1080 --capture-at 20 --camera 270,12,520 --cam-target 0,181.3,0 --fx missile --fx-line -3.7,6.0,30.1,0,150.3,0 --time 0.867"
+ },
+ {
+  "out": "toybg_srm_low12_seq_0010.png",
+  "args": "--headless --no-ui --scene patch --bare --patch 49 --crop 2560 --preset mc2_01 --res 1920x1080 --capture-at 20 --camera 270,12,520 --cam-target 0,181.3,0 --time 1.2"
+ },
+ {
+  "out": "toy_srm_low12_seq_0010.png",
+  "args": "--headless --no-ui --scene patch --bare --patch 49 --crop 2560 --preset mc2_01 --res 1920x1080 --capture-at 20 --camera 270,12,520 --cam-target 0,181.3,0 --fx missile --fx-line -3.7,6.0,30.1,0,150.3,0 --time 1.2"
+ },
+ {
+  "out": "toybg_srm_low12_seq_0016.png",
+  "args": "--headless --no-ui --scene patch --bare --patch 49 --crop 2560 --preset mc2_01 --res 1920x1080 --capture-at 20 --camera 270,12,520 --cam-target 0,181.3,0 --time 1.6"
+ },
+ {
+  "out": "toy_srm_low12_seq_0016.png",
+  "args": "--headless --no-ui --scene patch --bare --patch 49 --crop 2560 --preset mc2_01 --res 1920x1080 --capture-at 20 --camera 270,12,520 --cam-target 0,181.3,0 --fx missile --fx-line -3.7,6.0,30.1,0,150.3,0 --time 1.6"
+ },
+ {
+  "out": "toybg_srm_low12_seq_0022.png",
+  "args": "--headless --no-ui --scene patch --bare --patch 49 --crop 2560 --preset mc2_01 --res 1920x1080 --capture-at 20 --camera 270,12,520 --cam-target 0,181.3,0 --time 2.0"
+ },
+ {
+  "out": "toy_srm_low12_seq_0022.png",
+  "args": "--headless --no-ui --scene patch --bare --patch 49 --crop 2560 --preset mc2_01 --res 1920x1080 --capture-at 20 --camera 270,12,520 --cam-target 0,181.3,0 --fx missile --fx-line -3.7,6.0,30.1,0,150.3,0 --time 2.0"
+ },
+ {
+  "out": "toybg_srm_obl25_seq_0000.png",
+  "args": "--headless --no-ui --scene patch --bare --patch 49 --crop 2560 --preset mc2_01 --res 1920x1080 --capture-at 20 --camera 270,25,520 --cam-target 0,181.3,0 --time 1.003"
+ },
+ {
+  "out": "toy_srm_obl25_seq_0000.png",
+  "args": "--headless --no-ui --scene patch --bare --patch 49 --crop 2560 --preset mc2_01 --res 1920x1080 --capture-at 20 --camera 270,25,520 --cam-target 0,181.3,0 --fx missile --fx-line -3.7,6.0,30.1,0,150.3,0 --time 1.003"
+ },
+ {
+  "out": "toybg_srm_obl25_seq_0003.png",
+  "args": "--headless --no-ui --scene patch --bare --patch 49 --crop 2560 --preset mc2_01 --res 1920x1080 --capture-at 20 --camera 270,25,520 --cam-target 0,181.3,0 --time 1.203"
+ },
+ {
+  "out": "toy_srm_obl25_seq_0003.png",
+  "args": "--headless --no-ui --scene patch --bare --patch 49 --crop 2560 --preset mc2_01 --res 1920x1080 --capture-at 20 --camera 270,25,520 --cam-target 0,181.3,0 --fx missile --fx-line -3.7,6.0,30.1,0,150.3,0 --time 1.203"
+ },
+ {
+  "out": "toybg_srm_obl25_seq_0009.png",
+  "args": "--headless --no-ui --scene patch --bare --patch 49 --crop 2560 --preset mc2_01 --res 1920x1080 --capture-at 20 --camera 270,25,520 --cam-target 0,181.3,0 --time 1.603"
+ },
+ {
+  "out": "toy_srm_obl25_seq_0009.png",
+  "args": "--headless --no-ui --scene patch --bare --patch 49 --crop 2560 --preset mc2_01 --res 1920x1080 --capture-at 20 --camera 270,25,520 --cam-target 0,181.3,0 --fx missile --fx-line -3.7,6.0,30.1,0,150.3,0 --time 1.603"
+ },
+ {
+  "out": "toybg_srm_obl25_seq_0015.png",
+  "args": "--headless --no-ui --scene patch --bare --patch 49 --crop 2560 --preset mc2_01 --res 1920x1080 --capture-at 20 --camera 270,25,520 --cam-target 0,181.3,0 --time 2.003"
+ },
+ {
+  "out": "toy_srm_obl25_seq_0015.png",
+  "args": "--headless --no-ui --scene patch --bare --patch 49 --crop 2560 --preset mc2_01 --res 1920x1080 --capture-at 20 --camera 270,25,520 --cam-target 0,181.3,0 --fx missile --fx-line -3.7,6.0,30.1,0,150.3,0 --time 2.003"
+ }
+]
