@@ -1821,6 +1821,7 @@ class Camera
 			rotSmoothActive = false;
 			pitchActive = false;
 			altitudeVelocity = 0.0f;
+			zoomAnchorActive = false;
 		}
 
 		void setGoalRotation (glm::vec3 goalRot)

@@ -420,6 +420,7 @@ struct ToyCamera : Camera {
     }
     void orbit(float w, float h, float fov, float yawRad, float elev, float dist, const float t[3]) {
         screenResolution = glm::vec3(w, h, 0.f);
+        gos_GetViewport(&viewMulX, &viewMulY, &viewAddX, &viewAddY);
         usePerspective = true; camera_fov = fov;
         cameraRotation = yawRad * 57.29577951f; projectionAngle = elev; cameraAltitude = dist;
         position = glm::vec3(t[0], t[1], t[2]);
