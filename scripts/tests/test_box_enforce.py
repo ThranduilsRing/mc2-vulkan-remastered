@@ -420,11 +420,19 @@ def test_box_qc_job_lease_and_done(box, tmp_path, monkeypatch):
     events = dict(box_qc.reap(tmp_path, now=1000, proc=str(box.proc), build_jobs=16, kill=lambda *a: True))
     assert set(events) == {10, 30}
     assert "lease expired" in events[10] and "unleased orphan" in events[30]
+    monkeypatch.setattr(box_qc, "PROC", str(box.proc))
+    refusal = {"gpus": [], "build_queue": {"holders": [{"pid": 20}], "orphans": []}, "problems": []}
+    bhr.explain_processes(refusal)
+    assert "pid 20 lane=live lease_age=0s" in refusal["problems"]
 
     monkeypatch.setattr(box_run, "stale_client", lambda: None)
     monkeypatch.setattr(box_run, "box_retired", lambda: False)
     monkeypatch.setattr(sys, "argv", ["box_run.py", "done", "live"])
-    monkeypatch.setattr(box_run, "box_done", lambda lane, dry: box_qc.job_command("done", [lane]))
+    def remote(cmd, **kwargs):
+        assert cmd[-1] == box_run.LEASE_COMMAND + " done live"
+        return types.SimpleNamespace(returncode=box_qc.job_command("done", ["live"]))
+
+    monkeypatch.setattr(box_run, "run", remote)
     assert box_run.main() == 0
     box_qc.job_command("renew", [str(jobdir)])
     assert box_qc.lane_lease(tmp_path, "live")["done"]

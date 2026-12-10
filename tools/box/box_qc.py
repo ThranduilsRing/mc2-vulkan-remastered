@@ -13,6 +13,10 @@ from collections import deque
 from contextlib import contextmanager
 from pathlib import Path
 
+BOX_DIR = Path(__file__).resolve().parent
+sys.path[:0] = [str(BOX_DIR), str(BOX_DIR.parent.parent / "scripts")]
+import console_child  # noqa: E402
+
 W = os.environ.get("MC2_BOX_W", "/workspace")
 STATE_DIR = os.environ.get("MC2_BOX_QC_DIR", W + "/state")
 FILLER = os.environ.get("MC2_BOX_FILLER", W + "/filler")
@@ -144,7 +148,7 @@ def proc_details(plist, stats, tags, directory, now, proc):
         live = current and lease_doc.get("until", 0) > now and not lease_doc.get("done")
         managed = not tag and not lease_doc and any(
             arg in {f"{FILLER}/worker.sh", f"{FILLER}/run_job.py"} or
-            (arg.endswith("/.job") and (Path(arg) / "lock").is_file() and
+            (arg.startswith(f"{W}/lanes/") and arg.endswith("/.job") and (Path(arg) / "lock").is_file() and
              not (Path(arg) / "rc").exists() and fresh_run_log(arg, now))
             for p in chain for arg in commands[p])
         details[pid] = {"pid": pid, "lane": lane, "job": tag[1] if tag else None,
@@ -401,7 +405,7 @@ def sample(now=None, plist=None, util=None, apps=None, cores_text=None, affinity
     previous = previous_sample() if previous is None else previous
     try:
         with open(f"{STATE_DIR}/reaped.log") as log:
-            events = [line.rstrip() for line in deque(log, maxlen=50)]
+            events = [line.rstrip() for line in deque(log, maxlen=max(50, len(dead)))]
     except FileNotFoundError:
         events = []
     width, seen = ninja_width([(p, a) for p, a in plist if p not in dead])
@@ -487,7 +491,7 @@ def job_command(action, args):
             owner = set_lane_lease(directory, lane, now)
             metadata.write_text(json.dumps({"lane": lane, "id": owner["id"]}))
             env = dict(os.environ, MC2_BOX_LANE=lane, MC2_BOX_JOB_ID=job, MC2_BOX_LEASE_ID=owner["id"])
-            subprocess.Popen(command, env=env, start_new_session=True)
+            console_child.run_console(subprocess.Popen, command, env=env, start_new_session=True)
     return 0
 
 
