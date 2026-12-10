@@ -381,7 +381,20 @@ void InfoWindow::drawName( mc2::czstring name )
 	GUI_RECT rect = { NAMELEFT, NAMETOP, NAMERIGHT, SCROLLTOP};
 	drawRect( rect, 0xff000000 );
 	drawEmptyRect( NameRect, 0xff002f55, 0xff002f55 );
-	nameFont.render( name, NAMELEFT, NAMETOP, NAMERIGHT - NAMELEFT, NAMEBOTTOM - NAMETOP, 0xff5c96c2, 0, 3 );
+	// "STARSLAYER 50T 'Mech" wraps to a second line that, in the taller hi-res font, runs under the health
+	// bar. The class tail is redundant with the unit portrait, so trailing words are dropped until the
+	// wrapped name clears the bar.
+	const long width = NAMERIGHT - NAMELEFT;
+	const long room = std::max( 1L, HEALTHTOP - NAMETOP );
+	std::string shown( name ? name : "" );
+	while ( static_cast<long>( nameFont.height( shown.c_str(), static_cast<int>(width) ) ) > room )
+	{
+		const size_t cut = shown.find_last_of( ' ' );
+		if ( cut == std::string::npos )
+			break;
+		shown.resize( cut );
+	}
+	nameFont.render( shown.c_str(), NAMELEFT, NAMETOP, width, NAMEBOTTOM - NAMETOP, 0xff5c96c2, 0, 3 );
 }
 
 // INFO-IMGUI-SLICE-1: gate. Default OFF -> legacy procedural panel, byte-identical.
