@@ -633,6 +633,12 @@ void BattleMech::destroy (void)
 	}
 }
 
+void BattleMech::retireRenderHandle (void)
+{
+	if (appearance)
+		GameAdapters::Mech::destroyMech(*static_cast<Mech3DAppearance*>(appearance));
+}
+
 long BattleMech::getResourcePointValue (void) {
 
 	long resourcePointsForMechs[15][2] = {
