@@ -18,12 +18,14 @@ struct Shot {
     std::string texture;
     glm::vec3 muzzle{-90, -10, 14}, target{90, 20, 6};
     float period = 1.5f;
+    bool oneShot = false;
     bool beam = true;      // false: no beam, one gosFX effect (explosion / smoke) started at `target` from effects.csv row `effectRow`
     float flight = 0;      // > 0: a projectile (PPC / missile): flies muzzle -> target; its time of flight is the game's (distance / velocity, missiles twice as fast)
     int boltPacket = 0;    // projectile: object2.pak packet of the BoltProjectileData (effects.csv "Object Number")
     float projLength = 1, bulgeLength = 0, velocity = 1, afterHit = 0;   // projectile: the bolt type's fields WeaponBolt::update reads
     unsigned frontRGB = 0, backRGB = 0;
     int missileCount = 0;  // > 0: a missile salvo (the game's stock rocket models, missile_model.h)
+    const char* missileWeapon = nullptr;
     bool loop = false;     // the effect loops (smoke) instead of playing out once per period
     int effectRow = -1;    // data/objects/effects.csv row: names the muzzle flash, hit and miss gosFX effects (-1: none)
     bool water = false;    // the target is on water: the water-miss puff replaces the ground hit (set by the scene)
