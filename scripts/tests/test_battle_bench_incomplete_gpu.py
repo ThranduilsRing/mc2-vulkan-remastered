@@ -1,5 +1,6 @@
 """--acceptance bench: a few frames with incomplete GPU timestamps (load-in, a stall) no longer abort the whole run."""
 import json
+import subprocess
 import sys
 from pathlib import Path
 
@@ -10,6 +11,22 @@ sys.path.insert(0, str(ROOT / "scripts"))
 
 import run_battle_bench as bench  # noqa: E402
 import profile_4k  # noqa: E402
+
+
+def test_timing_clocks_restore_on_capture_error(monkeypatch, tmp_path):
+    modes = []
+
+    def set_clocks(args, **kwargs):
+        mode = args[-1].capitalize()
+        modes.append(mode)
+        return subprocess.CompletedProcess(args, 0,
+            f"Using GPU [0]: AMD Radeon RX 7900 XTX\nCurrent clock mode: Normal\nClock mode set to: {mode}\n", "")
+
+    monkeypatch.setattr(profile_4k.subprocess, "run", set_clocks)
+    with pytest.raises(RuntimeError, match="capture failed"):
+        with profile_4k.timing_clocks("rdp-cli", tmp_path):
+            raise RuntimeError("capture failed")
+    assert modes == ["Stable", "Normal"]
 
 
 @pytest.mark.parametrize("spacing", [1, 2])
