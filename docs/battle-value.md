@@ -156,7 +156,7 @@ that says `BvProfile = 1`. The baked mission table in `code/difficulty_estimate.
 
 Fixes from the fable-bv-check review, in both implementations:
 
-- **Missile volley**: a streak rack lands every missile; any other rack lands `max(1, trunc(rack/2 + 0.5))`, capped at the rack.
+- **Missile hit**: one per-hit damage unit for every missile row (`ammoAmount` is stock 1; rack size is visual only, e79d5e45d).
   The weapon's value multiplies its damage by the missiles that land.
 - **Heat**: the lab rule is `sum(trunc(heat)) <= Heat Index + sum(trunc(sink damage))`. Jump-jet heat comes off the budget first;
   a weapon that does not fit keeps half its value (`ExcessValue`). Runtime heat is a separate alpha-strike model.
