@@ -21,14 +21,14 @@ export CCACHE_BASEDIR=/workspace CCACHE_NOHASHDIR=1 CCACHE_SLOPPINESS=time_macro
 nice -n 19 ninja -C "$T" -j"${TSAN_J:-6}" mc2 > "$R/build.log" 2>&1 || { tail -30 "$R/build.log"; exit 5; }
 rm -f "$I/mc2-tsan"; cp -f "$T/mc2" "$I/mc2-tsan"
 cd "$I" || exit 6
-[ -n "$TSAN_ONLY_BUILD" ] && { echo "build ok"; exit 0; }
+[ "${TSAN_ONLY_BUILD:-0}" = 1 ] && { echo "build ok"; exit 0; }
 SUPP=${TSAN_SUPP:-$S/tsan.supp}
 BIN=$I/mc2-tsan; [ -n "$TSAN_PLAIN" ] && BIN=$I/mc2
 run_one() {
   local m=$1 k=$2
-  local dev=${TSAN_DEVICE:-llvmpipe} icd=""
-  if [ "$dev" = llvmpipe ]; then icd="VK_DRIVER_FILES=/usr/share/vulkan/icd.d/lvp_icd.json VK_ICD_FILENAMES=/usr/share/vulkan/icd.d/lvp_icd.json"; fi
-  env ${TSAN_XENV:-} TSAN_OPTIONS="suppressions=$SUPP:log_path=$R/tsan-$m-$k:history_size=${TSAN_HIST:-5}:exitcode=0:report_thread_leaks=0:halt_on_error=0:second_deadlock_stack=1:print_suppressions=1:ignore_noninstrumented_modules=1:verbosity=0"   MC2_SIM_OVERLAP=1 MC2_SIM_EARLY_KICK=${TSAN_KICK:-1} LP_NUM_THREADS=${TSAN_LPT:-1} MC2_HDR_FORCE=1 MC2_WIDTH=${TSAN_W:-320} MC2_HEIGHT=${TSAN_H:-180} MC2_VK_DEVICE=$dev   $icd MC2_MISSION_SPLIT=1 MC2_DEV=1   MC2_SMOKE_MODE=1 MC2_LOG=1 MC2_HEARTBEAT=1 MC2_NO_CURSOR_GRAB=1 MC2_WINDOWED=1 MC2_WINDOW_OFFSCREEN=1 MC2_NO_LAUNCHER=1 MC2_LAUNCHER_ENV_JSON=0   MC2_SMOKE_SEED=0xC0FFEE SDL_AUDIODRIVER=dummy MC2_FORCE_ALL_VISIBLE=1   timeout -k 10 "${TSAN_T:-240}" xvfb-run -a "$BIN" --profile stock --mission "$m" --duration "${TSAN_D:-60}" > "$R/game-$m-$k.log" 2>&1
+  local dev=${TSAN_DEVICE:-llvmpipe} icd="" unseticd="-u VK_DRIVER_FILES -u VK_ICD_FILENAMES"
+  if [ "$dev" = llvmpipe ]; then unseticd=""; icd="VK_DRIVER_FILES=/usr/share/vulkan/icd.d/lvp_icd.json VK_ICD_FILENAMES=/usr/share/vulkan/icd.d/lvp_icd.json"; fi
+  env $unseticd TSAN_OPTIONS="suppressions=$SUPP:log_path=$R/tsan-$m-$k:history_size=${TSAN_HIST:-5}:exitcode=0:report_thread_leaks=0:halt_on_error=0:second_deadlock_stack=1:print_suppressions=1:ignore_noninstrumented_modules=1:verbosity=0"   MC2_SIM_OVERLAP=1 MC2_SIM_EARLY_KICK=${TSAN_KICK:-1} LP_NUM_THREADS=${TSAN_LPT:-1} MC2_HDR_FORCE=1 MC2_WIDTH=${TSAN_W:-320} MC2_HEIGHT=${TSAN_H:-180} MC2_VK_DEVICE=$dev   $icd MC2_MISSION_SPLIT=1 MC2_DEV=1   MC2_SMOKE_MODE=1 MC2_LOG=1 MC2_HEARTBEAT=1 MC2_NO_CURSOR_GRAB=1 MC2_WINDOWED=1 MC2_WINDOW_OFFSCREEN=1 MC2_NO_LAUNCHER=1 MC2_LAUNCHER_ENV_JSON=0   MC2_SMOKE_SEED=0xC0FFEE SDL_AUDIODRIVER=dummy MC2_FORCE_ALL_VISIBLE=1 ${TSAN_XENV:-}   timeout -k 10 "${TSAN_T:-240}" xvfb-run -a "$BIN" --profile stock --mission "$m" --duration "${TSAN_D:-60}" > "$R/game-$m-$k.log" 2>&1
   echo "rc=$?" >> "$R/game-$m-$k.log"
   pkill -9 -f "$BIN" 2>/dev/null   # nothing of ours may outlive the attempt (a hung TSan game blocked cleanup for 2 h once)
 }
