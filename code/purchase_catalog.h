@@ -114,7 +114,7 @@ std::vector<std::string> missingBonusFiles(const std::vector<std::string>& passe
     std::vector<std::string> out;
     for (const auto& mission : passedMissions) {
         const auto name = bonusFileName(mission);
-        if (name.empty() || std::any_of(held.begin(), held.end(), [&](const std::string& h) { return lower(h) == lower(name); })) continue;
+        if (name.empty() || std::any_of(held.begin(), held.end(), [&](std::string_view h) { return lower(h) == lower(name); })) continue;
         const auto path = std::string(dir) + name;
         if (exists(path)) out.push_back(path);
     }
