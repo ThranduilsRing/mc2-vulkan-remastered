@@ -2,6 +2,7 @@
 #include "vk_render_infra.h"
 #include "shadow_quality.h"
 #include "debug_state_dump.h"
+#include "utils/json_escape.h"
 #include "runtime_observation.h"
 #include "gos_terrain_lighting.h"
 #include "gos_static_prop_registry.h"
@@ -135,32 +136,17 @@ constexpr uint32_t kHistorySlots       = 8u;
 // populated on the first maybeWriteRenderState() call when MC2_DEBUG_STATE_DUMP=1.
 static RenderSnapshot s_lastSnap{};
 
-std::string jsonEscape(mc2::czstring s) {
-    std::string out;
-    if (!s) return out;
-    for (const unsigned char c : std::string(s)) {
-        switch (c) {
-            case '"':  out += "\\\""; break;
-            case '\\': out += "\\\\"; break;
-            case '\b': out += "\\b";  break;
-            case '\f': out += "\\f";  break;
-            case '\n': out += "\\n";  break;
-            case '\r': out += "\\r";  break;
-            case '\t': out += "\\t";  break;
-            default:
-                if (c < 0x20) {
-                    const char hex[] = "0123456789abcdef";
-                    out += "\\u00";
-                    out += hex[(c >> 4) & 0x0F];
-                    out += hex[c & 0x0F];
-                } else {
-                    out += static_cast<char>(c);
-                }
-                break;
-        }
-    }
-    return out;
+// The Spans point into the frame arena, which is recycled before writeShutdownState() runs; the cached copy
+// keeps only scalar counters, so the shutdown dump reports zero rows for the span-backed sections.
+void dropArenaSpans(RenderSnapshot& snap) {
+    snap.mechs = {};
+    snap.mechPackets = {};
+    snap.lights = {};
+    snap.staticProps = {};
+    snap.staticPropPackets = {};
 }
+
+std::string jsonEscape(mc2::czstring s) { return mc2::json::escape(s); }
 
 std::filesystem::path outputDir() {
     const std::string dir = mc2::gate::str<"MC2_DEBUG_STATE_DUMP_DIR">();   // "" when unset or empty
@@ -683,22 +669,22 @@ std::string buildSnapshotJson(const RenderSnapshot& snap,
         s << "    \"version\": 1,\n";
         s << "    \"animTagOrder\": [";
         for (int a = 0; a < UNIT_PREVIEW_ANIM_TAG_COUNT; ++a)
-            s << (a ? ", " : "") << "\"" << mc2_unitpreview_anim_tag_name(a) << "\"";
+            s << (a ? ", " : "") << "\"" << jsonEscape(mc2_unitpreview_anim_tag_name(a)) << "\"";
         s << "],\n";
         s << "    \"rows\": [\n";
         for (int i = 0; i < nprev; ++i) {
             const UnitPreviewWitnessRow& r = prows[i];
             s << "      {\n";
             s << "        \"objectId\": " << r.objectId << ",\n";
-            s << "        \"name\": \"" << r.name << "\",\n";
-            s << "        \"chassis\": \"" << r.chassis << "\",\n";
-            s << "        \"variant\": \"" << r.variant << "\",\n";
+            s << "        \"name\": \"" << jsonEscape(r.name) << "\",\n";
+            s << "        \"chassis\": \"" << jsonEscape(r.chassis) << "\",\n";
+            s << "        \"variant\": \"" << jsonEscape(r.variant) << "\",\n";
             s << "        \"is_mech\": "; b(s, r.isMech != 0); s << ",\n";
             s << "        \"socket_count\": " << r.socketCount << ",\n";
             s << "        \"missing_socket_count\": " << r.missingSocketCount << ",\n";
             s << "        \"sockets\": [";
             for (int k = 0; k < r.socketCount; ++k) {
-                s << (k ? ", " : "") << "{ \"name\": \"" << r.sockets[k].name
+                s << (k ? ", " : "") << "{ \"name\": \"" << jsonEscape(r.sockets[k].name)
                   << "\", \"present\": "; b(s, r.sockets[k].present != 0); s << " }";
             }
             s << "],\n";
@@ -707,7 +693,7 @@ std::string buildSnapshotJson(const RenderSnapshot& snap,
                 bool first = true;
                 for (int a = 0; a < UNIT_PREVIEW_ANIM_TAG_COUNT; ++a)
                     if (r.animTagAvailable[a]) {
-                        s << (first ? "" : ", ") << "\"" << mc2_unitpreview_anim_tag_name(a) << "\"";
+                        s << (first ? "" : ", ") << "\"" << jsonEscape(mc2_unitpreview_anim_tag_name(a)) << "\"";
                         first = false;
                     }
             }
@@ -717,15 +703,15 @@ std::string buildSnapshotJson(const RenderSnapshot& snap,
                 bool first = true;
                 for (int a = 0; a < UNIT_PREVIEW_ANIM_TAG_COUNT; ++a)
                     if (r.isMech && !r.animTagAvailable[a]) {
-                        s << (first ? "" : ", ") << "\"" << mc2_unitpreview_anim_tag_name(a) << "\"";
+                        s << (first ? "" : ", ") << "\"" << jsonEscape(mc2_unitpreview_anim_tag_name(a)) << "\"";
                         first = false;
                     }
             }
             s << "],\n";
-            s << "        \"icon_resolved\": \"" << r.iconResolved << "\",\n";
+            s << "        \"icon_resolved\": \"" << jsonEscape(r.iconResolved) << "\",\n";
             s << "        \"finding_count\": " << r.findingCount << ",\n";
             s << "        \"first_finding_code\": " << r.firstFindingCode << ",\n";
-            s << "        \"first_finding_msg\": \"" << r.firstFindingMsg << "\"\n";
+            s << "        \"first_finding_msg\": \"" << jsonEscape(r.firstFindingMsg) << "\"\n";
             s << "      }" << (i + 1 < nprev ? "," : "") << "\n";
         }
         s << "    ]\n";
@@ -955,6 +941,7 @@ void maybeWriteRenderState(const RenderSnapshot& snap) {
     static const bool s_enabled = mc2::gate::get<"MC2_DEBUG_STATE_DUMP">();
     if (!s_enabled) return;
     s_lastSnap = snap;  // cache for writeShutdownState()
+    dropArenaSpans(s_lastSnap);
     if (snap.frameIndex != 1u && (snap.frameIndex % kDumpIntervalFrames) != 0u)
         return;
 
