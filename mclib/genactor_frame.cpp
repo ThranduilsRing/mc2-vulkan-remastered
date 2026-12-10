@@ -70,7 +70,7 @@ long GenericAppearance::render (long depthFixup)
 			color = colorTable[homeTeamRelationship];
 		}
 		// The highlight is set by the extract commit; only a draw with no record sets it here.
-		if (!haveRecord) genShape->SetARGBHighLight(genericHighLight(selected, teamId, homeTeamRelationship, highlightColor));
+		if (!haveRecord && genShape) genShape->SetARGBHighLight(genericHighLight(selected, teamId, homeTeamRelationship, highlightColor));
 
 		//---------------------------------------------
 		// Call Multi-shape render stuff here.
