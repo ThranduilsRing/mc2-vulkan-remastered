@@ -364,7 +364,7 @@ def test_task_xml_template_resolves_the_launcher_at_registration(tmp_path):
     raw = open(os.path.join(ROOT, "scripts", "nightly_gate.task.xml"), encoding="utf-8").read()
     assert "<Command>py</Command>" not in raw and "<Command>@PY@</Command>" in raw   # bare `py` is not on the task's PATH
     out = t.render(raw, r"C:\Windows\py.exe")
-    assert "<Command>C:\Windows\py.exe</Command>" in out and "<Arguments>-3 A:" in out and "@PY@" not in out
+    assert r"<Command>C:\Windows\py.exe</Command>" in out and "<Arguments>-3 A:" in out and "@PY@" not in out
     assert "<Arguments>A:" in t.render(raw, r"C:\Py\python.exe")   # python.exe takes no -3
     which = lambda n: {"py": r"C:\L\py.exe"}.get(n)   # noqa: E731
     assert t.resolve_launcher(which) == os.path.normpath(r"C:\L\py.exe")

@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-SRC = Path(os.environ.get("MC2_SRCDATA", "A:/Games/mc2-srcdata"))
+SRC = Path(os.environ.get("MC2_SRCDATA", "mc2-srcdata-not-set"))   # no hard-coded stock-data path (check-stock-mission-data.py)
 pytestmark = pytest.mark.skipif(not (SRC / "missions/purchase24.fit").is_file(), reason="stock MC2 data (MC2_SRCDATA) not present")
 
 

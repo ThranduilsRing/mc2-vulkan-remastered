@@ -98,10 +98,10 @@ def test_braces_in_a_printf_format_are_literal_so_their_keys_survive_the_convers
 def test_consumed_tags_are_read_from_the_syntax_tree_not_one_line():
     src = (
         'import re\n'
-        'A = re.compile(\n    r"\[AIMED_FIRE v1\] "\n    r"x=(\d+)")\n'                      # a pattern continued over lines
+        'A = re.compile(\n    r"\\[AIMED_FIRE v1\\] "\n    r"x=(\\d+)")\n'                    # a pattern continued over lines
         'if "[VISUAL_CAPTURE" in logtxt: pass\n'                                              # no closing bracket, a membership test
         'REQUIRED_CANARIES = ["[VK_SCENE_GL_DRAW_CANARY v1]", "[VK_X_CANARY v1]"]\n'            # a module-level list of tags
-        'm = re.search(r"VEG_SUMMARY\s+n=", t)\n'                                              # a bare leading word
+        'm = re.search(r"VEG_SUMMARY\\s+n=", t)\n'                                            # a bare leading word
         'print("[ONLY_PRINTED v1] hello")\n'                                                  # emitted by the harness itself: not a consumer
         'x.write("[ONLY_WRITTEN v1]")\n'
     )
