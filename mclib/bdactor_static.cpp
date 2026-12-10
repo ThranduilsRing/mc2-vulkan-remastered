@@ -7,6 +7,7 @@ extern uint32_t mc2LightSlotBakedHighWater();
 #include "gos_static_prop_registry.h"
 #include "../RenderCore/axis_convert.h"
 #include "mc2fmt.h"
+#include "../code/render_view.h"
 #include "battle_bench_sink.h"
 #include "building_static_eligibility.h"
 #include "../GameOS/gameos/static_caster_set.h"   // shadow-bake caster events
@@ -565,7 +566,7 @@ void BldgAppearance::captureDrawRecord()
 	// The writes the draw used to make from tick-owned state: the highlight colour and the render-liveness turn stamp.
 	if (inView && bldgShape) {
 		commitDrawHighLight();
-		if (isStaticNowInState(drawRecord_.animationState)) bldgShape->Touch(static_cast<DWORD>(turn));
+		if (isStaticNowInState(drawRecord_.animationState)) bldgShape->Touch(static_cast<DWORD>(mc2::render_view::stagingClock().turn));
 	}
 }
 

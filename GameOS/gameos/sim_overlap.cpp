@@ -193,6 +193,21 @@ void checkOwner(Owner domain, std::string_view site, bool hard) {
 std::atomic<bool> g_renderFence{false};
 std::atomic<long> g_extractedTick{0};
 
+namespace {
+std::atomic<uint32_t> g_recHit[3], g_recMiss[3];
+}
+void noteDrawRecord(DrawRecordClass c, bool hit) {
+    (hit ? g_recHit : g_recMiss)[static_cast<int>(c)].fetch_add(1, std::memory_order_relaxed);
+}
+void flushDrawRecordCounts(uint32_t frame) {
+    uint32_t h[3], m[3];
+    for (int i = 0; i < 3; ++i) { h[i] = g_recHit[i].exchange(0, std::memory_order_relaxed); m[i] = g_recMiss[i].exchange(0, std::memory_order_relaxed); }
+    static const bool s_log = mc2::gate::get<"MC2_SIM_OVERLAP_AUDIT">() >= 2;
+    if (s_log && (h[0] | h[1] | h[2] | m[0] | m[1] | m[2]))
+        std::fprintf(stderr, "[DRAW_RECORD v1] frame=%u bldg_hit=%u bldg_fallback=%u tree_hit=%u tree_fallback=%u generic_hit=%u generic_fallback=%u\n",
+                     frame, h[0], m[0], h[1], m[1], h[2], m[2]);
+}
+
 void fenceRead(std::string_view site) {
     if (t_role == static_cast<int>(Owner::Main)) violation("main-read-live-sim-inside-render-fence", site);
 }

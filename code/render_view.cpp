@@ -33,6 +33,7 @@ void extractRenderFrame(float tickAlpha)
 	clk.scenarioTime = scenarioTime;
 	clk.dt = frameLength;
 	clk.frame = g_mc2FrameCounter;
+	mc2::overlap::flushDrawRecordCounts(clk.frame);
 	clk.missionResult = static_cast<uint32_t>(scenarioResult);
 	clk.missionActive = mission && mission->isActive();
 	clk.alpha = tickAlpha;

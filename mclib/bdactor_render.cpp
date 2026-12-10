@@ -71,6 +71,7 @@ long BldgAppearance::render (long depthFixup)
 	// falls back to the live members, and that is the one read the overlap audit still flags.
 	DrawRecord liveRecord;
 	const bool haveRecord = drawRecordCurrent();
+	mc2::overlap::noteDrawRecord(mc2::overlap::DrawRecordClass::Bldg, haveRecord);
 	if (!haveRecord) {
 		mc2::overlap::assertSimQuiescent("draw:BldgAppearance::render");   // [SIM-OFFPATH-2 audit] live read inside draw_screen
 		liveRecord = {position, rotation, selected, teamId, homeTeamRelationship, unitAnim().bdAnimationState, unitAnim().currentFrame, inView, currentLOD, true};
@@ -580,7 +581,7 @@ void TreeAppearance::captureDrawRecord()
 	drawRecord_.valid = true;
 	drawRecord_.frame = g_mc2FrameCounter.load(std::memory_order_relaxed);   // the extract clock's frame
 	// The render-liveness turn stamp the draw used to write from the live `turn`.
-	if (inView && treeShape && IsStaticNow()) treeShape->Touch(static_cast<DWORD>(turn));
+	if (inView && treeShape && IsStaticNow()) treeShape->Touch(static_cast<DWORD>(mc2::render_view::stagingClock().turn));
 }
 
 long TreeAppearance::render (long depthFixup)
@@ -589,6 +590,7 @@ long TreeAppearance::render (long depthFixup)
 	// members, and that is the read the overlap audit flags; so are the selection overlays below, which read live bounds.
 	DrawRecord liveRecord;
 	const bool haveRecord = drawRecordCurrent();
+	mc2::overlap::noteDrawRecord(mc2::overlap::DrawRecordClass::Tree, haveRecord);
 	if (!haveRecord) {
 		mc2::overlap::assertSimQuiescent("draw:TreeAppearance::render");   // [SIM-OFFPATH-2 audit] live read inside draw_screen
 		liveRecord = {position, selected, teamId, homeTeamRelationship, inView, activeLOD, objectNameId, true, 0};
