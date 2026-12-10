@@ -11,6 +11,7 @@
 #include <cassert>
 #include <functional>
 #include <cstdint>
+#include <cstring>
 #include <span>
 #include <utility>
 #include <mutex>
@@ -99,8 +100,16 @@ inline bool staleUnstampedCook(bool sourceNewer, uint32_t sourceWidth, uint32_t 
     return sourceNewer && sourceWidth > cookedWidth;
 }
 inline uint64_t textureContentHash(const uint8_t* bytes, size_t size) {
-    uint64_t hash = 1469598103934665603ull;
-    for (size_t i = 0; i < size; ++i) { hash ^= bytes[i]; hash *= 1099511628211ull; }
+    // Identity only (never persisted): four independent 8-byte-word FNV lanes, so a multi-MB sidecar hashes at memory speed, not one
+    // dependent multiply per byte.
+    constexpr uint64_t prime = 1099511628211ull, basis = 1469598103934665603ull;
+    uint64_t lane[4] = {basis, basis ^ 1, basis ^ 2, basis ^ 3};
+    size_t i = 0;
+    for (; i + 32 <= size; i += 32)
+        for (int l = 0; l < 4; ++l) { uint64_t w; std::memcpy(&w, bytes + i + 8 * l, 8); lane[l] = (lane[l] ^ w) * prime; }
+    uint64_t hash = basis ^ size;
+    for (int l = 0; l < 4; ++l) { hash = (hash ^ lane[l]) * prime; hash ^= hash >> 29; }
+    for (; i < size; ++i) { hash ^= bytes[i]; hash *= prime; }
     return hash;
 }
 
