@@ -755,6 +755,7 @@ long Mech3DAppearance::render (long depthFixup)
 				// [MECHBATCHER v1] event=stale_light_row_summary line instead.
 				{
 					gpuMechSubmitted = GpuMechBatcher::instance().submitActor(desc);
+					if (gpuMechSubmitted) bodySubmitted_ = true;
 					// Only count as a fallback if the GPU path was nominally
 					// enabled at this point. submitActor returns false on
 					// (killswitch off || !finalized || shader fail || late

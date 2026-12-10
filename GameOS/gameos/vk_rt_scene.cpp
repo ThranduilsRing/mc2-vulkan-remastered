@@ -1940,6 +1940,7 @@ void invalidateProps() {
     if (s.tlas) ctx.retire(std::move(s.tlas));
     dropAllMovers(ctx, s);   // the mover TLAS references the prop BLASes too; the mech geometry goes away with the map
     mc2::movers::hiddenKeys().clear();
+    mc2::movers::movedOffscreenKeys().clear();
     s.staticInst.clear();
     s.pendingInst.clear();
     s.sunCasterBounds.clear();
@@ -2008,6 +2009,10 @@ void recordMovers(VkCommandBuffer_T* cb, uint32_t slot, std::span<const MoverGeo
     if (!mc2::movers::hiddenKeys().empty())
         for (size_t i = s.movers.size(); i-- > 0;)
             if (mc2::movers::hiddenKeys().contains(s.movers[i].key)) dropMover(*ctx, s, i, "hidden");
+    // An undrawn mover that has walked away from the pose the TLAS holds would cast a shadow where it no longer stands: it leaves until drawn again.
+    if (!mc2::movers::movedOffscreenKeys().empty())
+        for (size_t i = s.movers.size(); i-- > 0;)
+            if (mc2::movers::movedOffscreenKeys().contains(s.movers[i].key)) dropMover(*ctx, s, i, "moved_offscreen");
 
     // Group this frame's runs by actor (stable: the run order is the actor's geometry order).
     std::vector<size_t> order(geos.size());
