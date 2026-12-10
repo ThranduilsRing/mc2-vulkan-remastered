@@ -92,3 +92,44 @@ def test_verify_records_the_gate_result(tmp_path):
     assert mra.load(rec)[tip]["status"] == "PASS"
     assert mra.main(args + ["verify", "--", sys.executable, "-c", "raise SystemExit(3)"]) == 1
     assert mra.load(rec)[tip]["status"] == "FAIL" and "exited 3" in mra.load(rec)[tip]["note"]
+
+
+# ---- fetch failure and the default verify gate (watchdog-1) ----
+def test_failed_fetch_is_unverified_exit_1(tmp_path, capsys):
+    work, _ = _clone_pair(tmp_path)
+    _git(work, "remote", "set-url", "origin", str(tmp_path / "does-not-exist.git"))
+    rec = tmp_path / "rec.json"
+    rc = mra.main(["--root", str(work), "--record-file", str(rec), "check"])
+    cap = capsys.readouterr()
+    assert rc == 1 and "UNVERIFIED" in cap.out and "fetch" in cap.err
+
+
+def test_failed_fetch_also_stops_verify(tmp_path, monkeypatch):
+    work, _ = _clone_pair(tmp_path)
+    _git(work, "remote", "set-url", "origin", str(tmp_path / "gone.git"))
+    monkeypatch.setattr(mra, "run_gate", lambda cmd, cwd: (_ for _ in ()).throw(AssertionError("gate must not run")))
+    assert mra.main(["--root", str(work), "--record-file", str(tmp_path / "r.json"), "verify"]) == 1
+    assert not (tmp_path / "r.json").exists()
+
+
+def test_default_verify_is_box_build_unit_smoke_lite_recorded_per_sha(tmp_path, monkeypatch):
+    work, gated = _clone_pair(tmp_path)
+    ran = []
+    monkeypatch.setattr(mra, "run_gate", lambda cmd, cwd: ran.append((cmd, cwd)) or 0)
+    monkeypatch.setenv("MC2_VERIFY_TMP", str(tmp_path))
+    rec = tmp_path / "rec.json"
+    assert mra.main(["--root", str(work), "--record-file", str(rec), "verify"]) == 0
+    cmd, cwd = ran[0]
+    assert cmd[1:] == ["tools/box_run.py", "--gpu", "auto", "--", "build", "unit", "smoke-lite"]
+    assert gated[:8] in cwd and not os.path.exists(cwd), "gate runs in a detached worktree of the tip, removed afterwards"
+    assert mra.load(str(rec))[gated]["status"] == "PASS"
+
+
+def test_failing_verify_records_fail_for_that_sha(tmp_path, monkeypatch):
+    work, gated = _clone_pair(tmp_path)
+    monkeypatch.setattr(mra, "run_gate", lambda cmd, cwd: 3)
+    monkeypatch.setenv("MC2_VERIFY_TMP", str(tmp_path))
+    rec = tmp_path / "rec.json"
+    assert mra.main(["--root", str(work), "--record-file", str(rec), "verify"]) == 1
+    assert mra.load(str(rec))[gated]["status"] == "FAIL"
+    assert mra.main(["--root", str(work), "--record-file", str(rec), "check"]) == 1

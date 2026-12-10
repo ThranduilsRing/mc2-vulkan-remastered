@@ -1,0 +1,241 @@
+"""watchdog: one fixture per detection row of qc-combined-1210.md section (a); nothing here touches the box, a process or the real ops dir."""
+import json
+import os
+import sys
+from datetime import datetime, timezone
+
+ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
+sys.path.insert(0, os.path.join(ROOT, "tools", "ops"))
+sys.path.insert(0, os.path.join(ROOT, "scripts"))
+import watchdog as wd  # noqa: E402
+
+NOW = 1_800_000_000.0
+
+
+def gpu(i, util, procs=0):
+    return {"index": i, "util_pct": util, "waiters": 0, "procs": [{"pid": 1 + k, "name": f"/workspace/lanes/x{k}/install/mc2"} for k in range(procs)]}
+
+
+def doc(now=NOW, utils=(0, 0, 0, 0), stopped=False, problems=(), waiters=0, holders=(), free=60, hb=10, procs=(0, 0, 0, 0)):
+    return {"time": datetime.fromtimestamp(now, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"), "ok": True,
+            "gpus": [gpu(i, u, procs[i]) for i, u in enumerate(utils)], "filler": {"stopped": stopped},
+            "supervisor": {"heartbeat_age_s": hb, "alive": True, "gate_gpu": {"gate_gpu": 3, "gate_active": False}},
+            "disk": {"free_gb": free, "floor_gb": 15}, "problems": list(problems), "warnings": [],
+            "build_queue": {"holders": [{"lane": h} for h in holders], "waiters": [{"lane": "w"}] * waiters}}
+
+
+def readings(now=NOW, **kw):
+    r = {"now": now, "box": {"doc": doc(now), "err": None}, "lease": {"err": None, "box_until": None, "stop_mtime": None, "box_now": now},
+         "pc_pause_until": None, "slots": {"slots": [{"slot": "slot01", "free": False}], "claims": [], "err": None},
+         "merge_lines": [], "merge_hb": now, "launch_backlog": 0,
+         "jobs": {"jobs": [], "any_open": False, "names": set()}, "w135": [], "drives": {"A:/": 500.0},
+         "main_red": {"rc": 0, "text": "ok"}, "qc_age": None}
+    r.update(kw)
+    return r
+
+
+def paths(tmp_path):
+    return wd.Paths(tmp_path)
+
+
+def run_pass(tmp_path, rd, now=NOW, actions=None, inject=None):
+    return wd.pass_once(paths(tmp_path), now=now, readings=rd, actions=actions or {}, inject=inject)
+
+
+def status(r, check):
+    return r["state"]["checks"][check]["status"]
+
+
+def w135(tmp_path):
+    f = tmp_path / "W135-queue.txt"
+    return f.read_text(encoding="utf-8").splitlines() if f.exists() else []
+
+
+def test_clear_state_writes_empty_alarms(tmp_path):
+    r = run_pass(tmp_path, readings())
+    assert r["alarms"] == "" and (tmp_path / "state" / "ALARMS").read_text() == ""
+    assert json.loads((tmp_path / "state" / "watchdog.json").read_text())["last_run"] == NOW
+
+
+def test_stop_without_lease_16_min_restarts_filler(tmp_path):
+    called = []
+    le = {"err": None, "box_until": None, "stop_mtime": NOW - 960, "box_now": NOW}
+    rd = readings(box={"doc": doc(stopped=True, utils=(50, 50, 50, 0)), "err": None}, lease=le)
+    r = run_pass(tmp_path, rd, actions={"filler_restart": lambda: (called.append(1) or True, "restarted the idle filler")})
+    assert called == [1]
+    assert any(ln.endswith("WATCHDOG AUTO filler_stop restarted the idle filler") or "WATCHDOG AUTO filler_stop" in ln for ln in w135(tmp_path))
+    assert status(r, "filler_stop") == "OK"
+
+
+def test_stop_with_valid_lease_is_not_an_alarm(tmp_path):
+    le = {"err": None, "box_until": NOW + 3600, "stop_mtime": NOW - 3000, "box_now": NOW}
+    rd = readings(box={"doc": doc(stopped=True, utils=(50, 50, 50, 0)), "err": None}, lease=le)
+    r = run_pass(tmp_path, rd)
+    assert status(r, "filler_stop") == "OK"
+
+
+def test_stop_with_expired_lease_alarms_and_pc_lease_counts(tmp_path):
+    le = {"err": None, "box_until": NOW - 60, "stop_mtime": NOW - 3000, "box_now": NOW}
+    rd = readings(box={"doc": doc(stopped=True, utils=(50, 50, 50, 0)), "err": None}, lease=le)
+    r = run_pass(tmp_path, rd)  # no action registered -> ALARM
+    assert status(r, "filler_stop") == "ALARM"
+    t2 = tmp_path / "b"
+    rd2 = readings(box={"doc": doc(stopped=True, utils=(50, 50, 50, 0)), "err": None}, lease=le, pc_pause_until=NOW + 600)
+    assert status(run_pass(t2, rd2), "filler_stop") == "OK"
+
+
+def test_stop_with_merge_ticket_queued_does_not_restart(tmp_path):
+    called = []
+    le = {"err": None, "box_until": None, "stop_mtime": NOW - 960, "box_now": NOW}
+    rd = readings(box={"doc": doc(stopped=True, utils=(50, 50, 50, 0), holders=("merge-A_x",)), "err": None}, lease=le)
+    r = run_pass(tmp_path, rd, actions={"filler_restart": lambda: (called.append(1) or True, "x")})
+    assert called == [] and status(r, "filler_stop") == "ALARM"
+
+
+def test_gpu_10pct_for_11_min_with_backlog_alarms(tmp_path):
+    t = NOW
+    for step in range(3):  # 5-minute cadence: samples at 0, 5.5 and 11 min
+        rd = readings(now=t, box={"doc": doc(now=t, utils=(10, 10, 10, 0), waiters=2), "err": None})
+        r = run_pass(tmp_path, rd, now=t)
+        if step < 2:
+            assert status(r, "box_idle") == "OK"
+        t += 330
+    assert status(r, "box_idle") == "ALARM"
+    assert any("WATCHDOG ALARM box_idle" in ln for ln in w135(tmp_path))
+    assert "box_idle" in r["alarms"] and r["new_alarm"]
+
+
+def test_gpu_idle_without_backlog_is_fine(tmp_path):
+    for t in (NOW, NOW + 700):
+        r = run_pass(tmp_path, readings(now=t, box={"doc": doc(now=t, utils=(0, 0, 0, 0)), "err": None}), now=t)
+    assert status(r, "box_idle") == "OK"
+
+
+def test_merge_head_31_min_alarms_and_60_pushes(tmp_path):
+    rd = readings(merge_lines=["# header", "a1 111 DONE abc", "box-x 222 notes"])
+    assert status(run_pass(tmp_path, rd), "merge_head") == "OK"
+    r = run_pass(tmp_path, readings(now=NOW + 31 * 60, merge_lines=rd["merge_lines"], merge_hb=NOW + 31 * 60), now=NOW + 31 * 60)
+    assert status(r, "merge_head") == "ALARM" and "OWNER-PUSH" not in r["alarms"]
+    r = run_pass(tmp_path, readings(now=NOW + 61 * 60, merge_lines=rd["merge_lines"], merge_hb=NOW + 61 * 60), now=NOW + 61 * 60)
+    assert "OWNER-PUSH" in r["alarms"]
+
+
+def test_merge_head_advance_clears(tmp_path):
+    ml = ["x 1 notes", "y 2 notes"]
+    run_pass(tmp_path, readings(merge_lines=ml))
+    t = NOW + 2400
+    run_pass(tmp_path, readings(now=t, merge_lines=ml, merge_hb=t), now=t)
+    t2 = t + 60
+    r = run_pass(tmp_path, readings(now=t2, merge_lines=["x 1 DONE aaa", "y 2 notes"], merge_hb=t2), now=t2)
+    assert status(r, "merge_head") == "OK" and any("CLEAR merge_head" in ln for ln in w135(tmp_path))
+
+
+def test_merge_heartbeat_stale_and_missing(tmp_path):
+    ml = ["x 1 notes"]
+    r = run_pass(tmp_path, readings(merge_lines=ml, merge_hb=NOW - 16 * 60))
+    assert status(r, "merge_heartbeat") == "ALARM"
+    r = run_pass(tmp_path / "b", readings(merge_lines=ml, merge_hb=None))
+    assert status(r, "merge_heartbeat") == "UNKNOWN"
+
+
+def test_stale_or_failed_box_reading_is_unknown_alarm(tmp_path):
+    for t in (NOW, NOW + 60):  # two probes
+        r = run_pass(tmp_path, readings(now=t, box={"doc": None, "err": "box unreachable: ssh"}), now=t)
+    assert status(r, "box_unreachable") == "UNKNOWN" and "UNKNOWN box_unreachable" in r["alarms"]
+    assert any("WATCHDOG ALARM box_unreachable UNKNOWN" in ln for ln in w135(tmp_path))
+    old = doc(now=NOW - 3600)
+    for t in (NOW, NOW + 60):
+        r = run_pass(tmp_path / "s", readings(now=t, box={"doc": old, "err": None}), now=t)
+    assert status(r, "box_unreachable") == "UNKNOWN" and status(r, "box_idle") == "UNKNOWN"
+
+
+def test_overwidth_ninja_alarm_only(tmp_path):
+    prob = "running ninja -j sum 60 > BUILD_JOBS 30 (1:-j30, 2:-j30)"
+    for t in (NOW, NOW + 60):
+        r = run_pass(tmp_path, readings(now=t, box={"doc": doc(now=t, problems=[prob]), "err": None}), now=t)
+    assert status(r, "box_ninja_width") == "ALARM" and "nothing is killed" in r["state"]["checks"]["box_ninja_width"]["detail"]
+
+
+def test_affinity_and_game_pins(tmp_path):
+    for t in (NOW, NOW + 60):
+        d = doc(now=t, problems=["engine pid 9 (GPU 0) affinity [8] is not inside GPU 0's cores [0]"], procs=(2, 0, 0, 0))
+        r = run_pass(tmp_path, readings(now=t, box={"doc": d, "err": None}), now=t)
+    assert status(r, "box_affinity") == "ALARM" and status(r, "box_game_pins") == "ALARM"
+
+
+def test_drive_and_box_disk_and_supervisor(tmp_path):
+    for t in (NOW, NOW + 60):
+        d = doc(now=t, free=5, hb=900)
+        r = run_pass(tmp_path, readings(now=t, box={"doc": d, "err": None}, drives={"C:/": 12.0}), now=t)
+    assert [status(r, c) for c in ("drive_space", "box_disk", "box_supervisor")] == ["ALARM"] * 3
+
+
+def test_pc_slot_free_with_backlog_20_min(tmp_path):
+    rd = lambda t: readings(now=t, slots={"slots": [{"slot": "slot06", "free": True}], "claims": [], "err": None}, launch_backlog=2)
+    assert status(run_pass(tmp_path, rd(NOW)), "pc_slot_free") == "OK"
+    assert status(run_pass(tmp_path, rd(NOW + 1300), now=NOW + 1300), "pc_slot_free") == "ALARM"
+
+
+def job(name, status_, **kw):
+    j = {"name": name, "job": "task-aaa-bbb", "at": NOW - 3000, "row_state": "open", "job_json": {"status": status_, "pid": 5}, "job_err": None,
+         "log_mtime": NOW - 10, "result_text": ""}
+    j.update(kw)
+    return j
+
+
+def test_job_states_each_alarm(tmp_path):
+    jobs = [job("failed-lane", "failed"),
+            job("refused-lane", "completed", result_text="I can't help with that request."),
+            job("asked-lane", "completed", result_text="Done most of it. Which option do you want me to take?"),
+            job("ghost-lane", "running", at=NOW - 300, job_json={"status": "running"}, log_mtime=None),
+            job("stall-lane", "running", log_mtime=NOW - 1300),
+            job("fine-lane", "running"), job("done-lane", "completed", result_text="All done, tip abc123.")]
+    r = run_pass(tmp_path, readings(jobs={"jobs": jobs, "any_open": True, "names": {j["name"] for j in jobs}}))
+    got = {k for k, v in r["state"]["checks"].items() if k.startswith("job:") and v["status"] == "ALARM"}
+    assert got == {"job:failed-lane:FAILED", "job:refused-lane:REFUSED", "job:asked-lane:ASKED", "job:ghost-lane:GHOST", "job:stall-lane:STALL"}
+
+
+def test_ack_holds_until_clear_and_empties_alarms(tmp_path):
+    p = paths(tmp_path)
+    rd = readings(jobs={"jobs": [job("f", "failed")], "any_open": False, "names": {"f"}})
+    run_pass(tmp_path, rd)
+    st = wd.load_state(p)
+    assert wd.ack(st, "job:f:FAILED", NOW).endswith("ACKED")
+    wd.save_state(p, st)
+    r = run_pass(tmp_path, rd, now=NOW + 60)
+    assert status(r, "job:f:FAILED") == "ACKED" and r["alarms"] == ""
+    r = run_pass(tmp_path, readings(), now=NOW + 120)
+    assert status(r, "job:f:FAILED") == "OK" and any("CLEAR job:f:FAILED" in ln for ln in w135(tmp_path))
+
+
+def test_ghost_launch_line(tmp_path):
+    local = datetime.fromtimestamp(NOW - 1500).strftime("%H:%M")
+    ln = f"{local} LANE phantom-1 LAUNCHED (Sonnet, slot01)."
+    r = run_pass(tmp_path, readings(w135=[ln]))
+    assert status(r, "ghost_launch:phantom-1") == "ALARM"
+    r = run_pass(tmp_path / "b", readings(w135=[ln], jobs={"jobs": [], "any_open": False, "names": {"phantom-1"}}))
+    assert "ghost_launch:phantom-1" not in r["state"]["checks"]
+
+
+def test_main_red_blocks_merges(tmp_path):
+    r = run_pass(tmp_path, readings(main_red={"rc": 1, "text": "main abc is RED"}))
+    assert status(r, "main_red") == "ALARM" and (tmp_path / "state" / "MERGE_BLOCKED").exists() and "OWNER-PUSH" in r["alarms"]
+    r = run_pass(tmp_path, readings(main_red={"rc": 0, "text": "ok"}), now=NOW + 60)
+    assert not (tmp_path / "state" / "MERGE_BLOCKED").exists()
+    r = run_pass(tmp_path / "u", readings(main_red={"rc": None, "text": "git fetch failed"}))
+    assert status(r, "main_red") == "UNKNOWN"
+
+
+def test_inject_box_idle_writes_w135_alarm_line(tmp_path):
+    seen = []
+    p = paths(tmp_path)
+    r = wd.pass_once(p, now=NOW, readings=readings(), inject="box_idle", actions={}, notify=seen.append)
+    assert any("WATCHDOG ALARM box_idle [INJECTED]" in ln for ln in w135(tmp_path)) and seen and "box_idle" in r["alarms"]
+    r = wd.pass_once(p, now=NOW + 60, readings=readings(now=NOW + 60), actions={})
+    assert any("WATCHDOG CLEAR box_idle" in ln for ln in w135(tmp_path)) and r["alarms"] == ""
+
+
+def test_exit_on_alarm_only_for_new(tmp_path):
+    rd = readings(main_red={"rc": 1, "text": "RED"})
+    assert run_pass(tmp_path, rd)["new_alarm"] is True
+    assert run_pass(tmp_path, rd, now=NOW + 60)["new_alarm"] is False

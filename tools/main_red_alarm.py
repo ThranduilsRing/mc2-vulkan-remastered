@@ -6,9 +6,11 @@ diff the gate tested. Three checks, one record file (A:/Games/mc2-ops/state/main
 
   guard  --gated <sha> [--ref origin/main] [--remote]   the ref's tree must equal the gated tip's tree (the diff merged IS the diff gated);
                                                           --remote also needs `git ls-remote origin main` to equal the ref (the push landed)
-  verify [-- <cmd> <args>...]                  run the cheapest gate on main's tip and record PASS/FAIL for that sha
+  verify [-- <cmd> <args>...]                  run the gate on main's tip and record PASS/FAIL for that sha. DEFAULT = box build + unit + smoke-lite
+                                                          (`py -3 tools/box_run.py --gpu auto -- build unit smoke-lite`) in a detached worktree of the tip
   check  [--max-age-min 30]                             tick/nightly: RED when the tip's record is FAIL, UNVERIFIED when the tip has no
-                                                          record and is older than --max-age-min; exit 0 = ok or still pending, 1 = flagged
+                                                          record and is older than --max-age-min OR when `git fetch` failed (the tip could not be
+                                                          refreshed, so nothing about it is known); exit 0 = ok or still pending, 1 = flagged
 
 Exit codes: 0 ok, 1 flagged, 2 usage/git error. Never pushes, merges or edits a branch.
 """
@@ -26,7 +28,37 @@ sys.path.insert(0, os.path.join(HERE, "..", "scripts"))
 import console_child  # noqa: E402
 
 RECORD = os.environ.get("MC2_MAIN_VERIFY_FILE", "A:/Games/mc2-ops/state/main-verify.json")
-DEFAULT_GATE = [sys.executable, "tools/lane_merge.py", "--lint", "origin/main"]
+#: Rows of the default verify: a clang build, the unit tier and the smoke-lite game run, all on the box (never the PC).
+VERIFY_ROWS = ["build", "unit", "smoke-lite"]
+
+
+def default_gate() -> list[str]:
+    return [sys.executable, "tools/box_run.py", "--gpu", "auto", "--", *VERIFY_ROWS]
+
+
+def fetch(root: str) -> tuple[bool, str]:
+    """(ok, message): a failed fetch means origin/main may be stale, so the caller must not call it verified or ok."""
+    rc, out = git(root, "fetch", "--quiet", "origin", "main", timeout=300)
+    return rc == 0, "" if rc == 0 else (out or f"git fetch exited {rc}")
+
+
+def run_gate(cmd: list[str], cwd: str) -> int:
+    return console_child.run_console(subprocess.run, cmd, cwd=cwd, stdin=subprocess.DEVNULL).returncode
+
+
+def gate_in_tip_worktree(root: str, tip: str, cmd: list[str] | None) -> tuple[int, list[str]]:
+    """Run the gate on a detached checkout of the tip (box_run bundles the worktree HEAD), then remove the checkout."""
+    import tempfile  # noqa: PLC0415
+    wt = tempfile.mkdtemp(prefix=f"main-verify-{tip[:8]}-", dir=os.environ.get("MC2_VERIFY_TMP"))
+    os.rmdir(wt)
+    rc, out = git(root, "worktree", "add", "--detach", wt, tip, timeout=300)
+    if rc:
+        raise RuntimeError(f"git worktree add failed: {out}")
+    try:
+        use = cmd or default_gate()
+        return run_gate(use, wt), use
+    finally:
+        git(root, "worktree", "remove", "--force", wt, timeout=300)
 
 
 def git(root: str, *args: str, timeout: int = 120) -> tuple[int, str]:
@@ -106,7 +138,7 @@ def main(argv: list[str] | None = None) -> int:
     g.add_argument("--ref", default="origin/main")
     g.add_argument("--remote", action="store_true")
     v = sub.add_parser("verify")
-    v.add_argument("gate", nargs="*", help="gate command and arguments after `--` (default: lane_merge --lint origin/main)")
+    v.add_argument("gate", nargs="*", help="gate command and arguments after `--` (default: box build + unit + smoke-lite on the tip)")
     c = sub.add_parser("check")
     c.add_argument("--max-age-min", type=float, default=30.0)
     args = ap.parse_args(argv)
@@ -117,14 +149,22 @@ def main(argv: list[str] | None = None) -> int:
         if not problems:
             print(f"main_red_alarm: guard ok: {args.ref} tree equals gated {args.gated}")
         return 1 if problems else 0
-    git(args.root, "fetch", "--quiet", "origin", "main", timeout=300)
+    fetched, ferr = fetch(args.root)
+    if not fetched:
+        print(f"main_red_alarm: UNVERIFIED: git fetch origin main failed ({ferr[:200]}); the tip is unknown, treat main as unverified", file=sys.stderr)
+        print("main_red_alarm: UNVERIFIED: fetch failed")
+        return 1
     tip = rev(args.root, "origin/main")
     if not tip:
         print("main_red_alarm: origin/main does not resolve", file=sys.stderr)
         return 2
     if args.cmd == "verify":
-        cmd = args.gate or DEFAULT_GATE
-        rc = console_child.run_console(subprocess.run, cmd, cwd=args.root, stdin=subprocess.DEVNULL).returncode
+        try:
+            rc, cmd = gate_in_tip_worktree(args.root, tip, args.gate or None)
+        except (RuntimeError, OSError) as ex:
+            record(tip, "FAIL", f"gate could not start: {ex}", args.record_file)
+            print(f"main_red_alarm: {tip[:9]} FAIL: gate could not start: {ex}")
+            return 1
         record(tip, "PASS" if rc == 0 else "FAIL", "" if rc == 0 else f"gate `{' '.join(cmd)}` exited {rc}", args.record_file)
         print(f"main_red_alarm: {tip[:9]} {'PASS' if rc == 0 else 'FAIL'}")
         return 0 if rc == 0 else 1
