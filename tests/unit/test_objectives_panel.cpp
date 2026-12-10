@@ -13,7 +13,10 @@ struct Vertex { float x, y, u = 0.f, v = 0.f; };
 struct Call {
     std::vector<Vertex> vertices;
     bool scaleExempt = false, canvasExempt = true;
+    float postOffsetFx = 0.f;
 };
+float g_leftAnchorFx = -0.125f;   // a 21:9 surface: the 16:9 canvas starts 12.5% in
+static float hudPanelLeftAnchorFx() { return g_leftAnchorFx; }
 struct gosRenderer {
     std::vector<Call> hudBatch_;
     void endHudPanel(size_t firstDraw, float scale);
@@ -72,6 +75,10 @@ TEST_CASE("objectives panel: complete batch scales text and tiles once without l
     CHECK(renderer.hudBatch_[0].vertices[0].x == 10.f);
     CHECK_FALSE(renderer.hudBatch_[0].scaleExempt);
     CHECK(renderer.hudBatch_[0].canvasExempt);
+    CHECK(renderer.hudBatch_[0].postOffsetFx == 0.f);
+    // Panel draws hug the screen's left edge on ultrawide; unrelated draws keep the canvas.
+    CHECK(renderer.hudBatch_[1].postOffsetFx == -0.125f);
+    CHECK(renderer.hudBatch_[2].postOffsetFx == -0.125f);
     CHECK(renderer.hudBatch_[1].vertices[0].x == -2.f);
     CHECK(renderer.hudBatch_[1].vertices[0].y == 40.f);
     CHECK(renderer.hudBatch_[1].vertices[1].y == 250.f);
