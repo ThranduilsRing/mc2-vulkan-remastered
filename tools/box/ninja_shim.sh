@@ -43,9 +43,9 @@ fi
 case $BR in merge-*|gate-*) MC2_BOX_MERGE=1 ;; esac
 BQ=${MC2_BOX_BUILDQ:-/workspace/locks/build.queue}
 
-holds_ticket() {   # an ancestor of this process owns a live granted ticket (a new client's bq_acquire; ninja runs below its lane script)
+holds_ticket() {   # an ancestor of this process owns a live ticket in ANY format (granted class 0, or an older client's <ns>.<lane>.<pid>): ninja runs below its lane script, so that ticket is the build slot
   local t p q hops
-  for t in "$BQ"/0*; do
+  for t in "$BQ"/*; do
     [ -f "$t" ] || continue
     p=$(cat "$t" 2>/dev/null); [ -n "$p" ] && kill -0 "$p" 2>/dev/null || continue
     q=$$; hops=0
