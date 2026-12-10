@@ -2,7 +2,7 @@
 
 WHAT: `tools/toy_scene/measure.py` runs the toy (or the game, off-screen, through `scripts/run_smoke.py`) at fixed poses and prints per-pass GPU milliseconds
 from the engine's `[VK_GPU_PASSES v1]` timestamp lines (median over 120-frame windows, with min/max/MAD). `tools/toy_scene/compare.py game.json toy.json`
-prints the per-toggle equivalence table. WHY: a perf lane can iterate on a terrain shader in seconds instead of a ~2 minute game run.
+prints the per-toggle equivalence table (terrain, shadow resolve, SMAA, water, frame total; STRICT: a scope, toggle or pose missing from either side fails, `--optional SCOPE` allows a scope absent from both). WHY: a perf lane can iterate on a terrain shader in seconds instead of a ~2 minute game run.
 
 ```
 py -3 tools/toy_scene/measure.py --gpu 2070 --poses inland_low,inland_mid --toggle hex_off --toggle detail_off --out toy.json
@@ -49,7 +49,7 @@ Game run to run noise on the base pass: 3.905 vs 3.965 (1.5%). Raw JSON and the 
   bake run behind the first frames. Until then do not use the toy for RT sun, tree shadow or any shadow-receiving change.
 - Ground AO: right order of magnitude, 22-33% high on the frame span (the game spreads part of it outside the terrain scope).
 - Post: SMAA1x matches (-0.24 vs -0.27 ms at 1080p) but the game's PostCAS/composite saving (about -0.7 ms, unscoped) is not reproduced.
-- Water: the shoreline pose has no water in the game view (water pass 0.01 ms), so no water toggle was measurable; no water numbers are claimed.
+- Water: the shoreline pose has no water in the game view (water pass 0.01 ms), so no water toggle was measurable; no water numbers are claimed. compare.py now compares `VKIsl.Water` and FAILS when a scope is missing (the strict gate); a pose that draws no water on both sides needs `--optional VKIsl.Water`.
 - Props, mechs, VFX, fog: the toy has 7 props and 1 mech against hundreds in a mission; per-pass numbers for them are not comparable.
 - Frame span: the game's GPU span overlaps async work, so it moves less than the pass delta (detail_off: pass -2.07, span -1.57); judge by the pass scope.
 
