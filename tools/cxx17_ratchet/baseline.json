@@ -190,7 +190,7 @@
    "LG03": 306,
    "LG04": 12,
    "LG05": 100,
-   "LG06": 60,
+   "LG06": 61,
    "LG07": 2,
    "LG08": 10,
    "LG09": 2,
@@ -298,6 +298,7 @@
   "GameAdapters/vegetation_hardsurface.h": {},
   "GameAdapters/vegetation_noise.h": {},
   "GameAdapters/vegetation_population_cache.h": {},
+  "GameAdapters/vegetation_preset.h": {},
   "GameOS/gameos/MC2Strings.cpp": {
    "LG05": 2,
    "LG06": 6,
@@ -437,6 +438,7 @@
   },
   "GameOS/gameos/gameosmain.cpp": {
    "LG04": 1,
+   "LG06": 1,
    "LG20": 1
   },
   "GameOS/gameos/gameosmain_frame.cpp": {
@@ -538,9 +540,7 @@
    "LG05": 5,
    "LG17": 1
   },
-  "GameOS/gameos/gos_static_prop_batcher_finalize.cpp": {
-   "LG06": 1
-  },
+  "GameOS/gameos/gos_static_prop_batcher_finalize.cpp": {},
   "GameOS/gameos/gos_static_prop_batcher_finalize_textures.cpp": {},
   "GameOS/gameos/gos_static_prop_batcher_flush.cpp": {},
   "GameOS/gameos/gos_static_prop_batcher_internal.h": {
@@ -562,15 +562,16 @@
    "LG12a": 1
   },
   "GameOS/gameos/gos_static_prop_registry.h": {
-   "LG05": 5,
-   "LG06": 1
+   "LG05": 5
   },
   "GameOS/gameos/gos_static_prop_registry_flush_range.cpp": {},
   "GameOS/gameos/gos_static_prop_registry_flush_tail.cpp": {},
   "GameOS/gameos/gos_static_prop_registry_internal.h": {
    "LG12a": 1
   },
-  "GameOS/gameos/gos_static_prop_selflit.h": {},
+  "GameOS/gameos/gos_static_prop_selflit.h": {
+   "LG06": 1
+  },
   "GameOS/gameos/gos_terrain_arm_logic.h": {},
   "GameOS/gameos/gos_terrain_bridge.h": {},
   "GameOS/gameos/gos_terrain_indirect.cpp": {},
@@ -661,6 +662,7 @@
   "GameOS/gameos/light_pool_culling.h": {
    "LG10": 2
   },
+  "GameOS/gameos/light_rebake_epoch.h": {},
   "GameOS/gameos/load_scope.h": {},
   "GameOS/gameos/load_status.h": {},
   "GameOS/gameos/loading_pump_meter.h": {},
@@ -683,6 +685,7 @@
   "GameOS/gameos/mech_tangent_sign.h": {},
   "GameOS/gameos/mission_environment_gpu.cpp": {},
   "GameOS/gameos/mission_environment_gpu.h": {},
+  "GameOS/gameos/mission_warmup.h": {},
   "GameOS/gameos/mover_hidden_keys.h": {},
   "GameOS/gameos/music_stream.h": {},
   "GameOS/gameos/native_render_state.cpp": {},
@@ -1399,6 +1402,8 @@
   },
   "code/battle_value.cpp": {},
   "code/battle_value.h": {},
+  "code/battle_value_tiers.cpp": {},
+  "code/battle_value_tiers.h": {},
   "code/beam_clip.h": {},
   "code/bldng.cpp": {
    "LG03": 1
@@ -1454,6 +1459,9 @@
   "code/campaign_economy.h": {},
   "code/campaign_preview.h": {},
   "code/capability.h": {},
+  "code/career_archive.h": {},
+  "code/career_preview.h": {},
+  "code/career_state.h": {},
   "code/carnage.cpp": {
    "LG03": 2
   },
@@ -1723,6 +1731,7 @@
    "LG05": 1
   },
   "code/infowindowmodel.h": {},
+  "code/inventory_restore.h": {},
   "code/job_system.cpp": {
    "LG03": 2
   },
@@ -1808,7 +1817,9 @@
    "LG03": 1
   },
   "code/logisticsmechicon.h": {},
-  "code/logisticsmissioninfo.cpp": {},
+  "code/logisticsmissioninfo.cpp": {
+   "LG06": 1
+  },
   "code/logisticsmissioninfo.h": {},
   "code/logisticsmissioninfo_internal.h": {},
   "code/logisticsmissioninfo_progress.cpp": {},
@@ -2172,8 +2183,7 @@
   "code/objmgr.h": {},
   "code/objmgr_internal.h": {},
   "code/objmgr_io.cpp": {
-   "LG03": 7,
-   "LG06": 1
+   "LG03": 7
   },
   "code/objmgr_misc.cpp": {
    "LG03": 1
@@ -2234,7 +2244,9 @@
   "code/prefs_init.h": {},
   "code/prefs_io.cpp": {},
   "code/preview_choice.h": {},
-  "code/purchase_catalog.h": {},
+  "code/purchase_catalog.h": {
+   "LG06": 1
+  },
   "code/qualified_id.h": {
    "LG17": 1
   },
@@ -2391,9 +2403,7 @@
   "code/unitprofile_fit.cpp": {
    "LG06": 1
   },
-  "code/veg_dumps.h": {
-   "LG06": 1
-  },
+  "code/veg_dumps.h": {},
   "code/vehicle_value_codec.h": {},
   "code/version.h": {},
   "code/vtol_simulation.h": {},
@@ -2434,10 +2444,13 @@
    "LG14": 12
   },
   "code/warrior_value_codec.h": {},
+  "code/wasd_layout.h": {},
   "code/watch_list_save_data.h": {},
   "code/weapon_definition.h": {},
   "code/weapon_presentation_proof.cpp": {},
   "code/weapon_presentation_resolve.h": {},
+  "code/weapon_range_rules.h": {},
+  "code/weapon_ranges.h": {},
   "code/weaponbolt.cpp": {
    "LG03": 1
   },
@@ -3502,7 +3515,7 @@
   "mclib/utilities.h": {},
   "mclib/vertex.h": {},
   "mclib/vfs.cpp": {
-   "LG06": 11,
+   "LG06": 12,
    "LG11": 8
   },
   "mclib/vfs.h": {
@@ -3573,7 +3586,7 @@
    "LG20": 1
   }
  },
- "head": "a66b93792",
+ "head": "a679a8795",
  "idioms": {
   "LG01": "NULL",
   "LG02": "typedef",
