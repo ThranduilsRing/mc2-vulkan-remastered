@@ -15,6 +15,8 @@
 #include "../gui/dropdown_hit_test.h"
 #include <algorithm>
 #include <cctype>
+#include <cstdio>
+#include <cstring>
 #include <string>
 #include "mclib.h"
 #include "platform_windows.h"
@@ -723,12 +725,51 @@ void GameRulesDialog::openAdvancedSample()
 	advancedTabWanted = 1;
 }
 
-// The gamesys.fit [WeaponRanges] windows in effect (the "MC2 Default" the range rows compare against). The first Short/Medium/Long entries, as
+// The gamesys.fit [WeaponRanges] windows in effect (the default the range rows compare against). The first Short/Medium/Long entries, as
 // Mission::init reads them; the compiled-in 60/120/180 stands when the file cannot be read.
+// WHY the mod check: a selected mod that ships its own gamesys.fit (MAGIC GAMESYS TWEAKS: 80/160/250) replaces the stock windows for the
+// campaign, so the rows show and compare against the mod's numbers and name the mod, not "MC2 Default" (owner 2026-12-09).
 namespace {
-mc2::rules::StockBands readStockBands()
+bool readModBands( const std::filesystem::path& file, mc2::rules::StockBands& s )
+{
+	std::ifstream in( file );
+	if ( !in ) return false;
+	std::string line;
+	bool inBlock = false, any = false;
+	static const char* const kIds[mc2::rules::kRangeBands] = { "Short", "Medium", "Long" };
+	while ( std::getline( in, line ) )
+	{
+		if ( !line.empty() && line.front() == '[' ) { if ( inBlock ) break; inBlock = line.rfind( "[WeaponRanges]", 0 ) == 0; continue; }
+		if ( !inBlock ) continue;
+		for ( int b = 0; b < mc2::rules::kRangeBands; ++b )
+		{
+			const auto at = line.find( std::string( kIds[b] ) + " =" );
+			if ( at == std::string::npos || line.find( "f[2]" ) == std::string::npos ) continue;
+			float lo = 0.0f, hi = 0.0f;
+			if ( std::sscanf( line.c_str() + at + std::strlen( kIds[b] ) + 2, " %f , %f", &lo, &hi ) == 2 ) { s.lo[b] = lo; s.hi[b] = hi; any = true; }
+		}
+	}
+	return any;
+}
+
+mc2::rules::StockBands readStockBands( const mc2::rules::GameRules& g, std::string& source )
 {
 	mc2::rules::StockBands s;
+	source = "MC2 Default";
+	for ( std::size_t i = addons().size(); i-- > 0; )   // the last selected mod wins, as in the mount order
+	{
+		if ( !modOn( g, addons()[i].id ) ) continue;
+		mc2::rules::StockBands m;
+		if ( readModBands( std::filesystem::path( "mods" ) / addons()[i].id / "data" / "missions" / "gamesys.fit", m ) )
+		{
+			std::string name = modName( i + kBuiltins );
+			for ( auto& ch : name ) ch = static_cast<char>( std::tolower( static_cast<unsigned char>( ch ) ) );
+			bool up = true;
+			for ( auto& ch : name ) { if ( up && std::isalpha( static_cast<unsigned char>( ch ) ) ) ch = static_cast<char>( std::toupper( static_cast<unsigned char>( ch ) ) ); up = ch == ' '; }
+			source = name;
+			return m;
+		}
+	}
 	FullPathFileName path;
 	path.init( missionPath, "gamesys", ".fit" );
 	FitIniFile file;
@@ -757,7 +798,7 @@ void GameRulesDialog::drawAdvanced()
 	const float sliderW = 30.0f * em;
 	float panelW = std::max( labelW + sliderW + 14.0f * em, 92.0f * em );   // the Weapon ranges table is 12 + 3 x 25 em wide
 	panelW = std::min( panelW, viewport->WorkSize.x * 0.95f );
-	if ( !stockLoaded ) { stockBands = readStockBands(); stockLoaded = true; }
+	if ( !stockLoaded ) { stockBands = readStockBands( working, stockSource ); stockLoaded = true; }
 	// A dimmed screen behind the panel, so the page's own text does not read through it.
 	ImGui::GetBackgroundDrawList()->AddRectFilled( viewport->WorkPos, ImVec2( viewport->WorkPos.x + viewport->WorkSize.x, viewport->WorkPos.y + viewport->WorkSize.y ), IM_COL32( 0, 0, 0, 215 ) );
 	ImGui::SetNextWindowPos( ImVec2( viewport->WorkPos.x + viewport->WorkSize.x * 0.5f, viewport->WorkPos.y + viewport->WorkSize.y * 0.5f ), ImGuiCond_Always, ImVec2( 0.5f, 0.5f ) );
@@ -903,8 +944,8 @@ void GameRulesDialog::drawRanges( float em )
 			const bool forced = v != wanted;
 			std::string label;
 			if ( forced ) label = std::to_string( v ) + " m (raised above " + std::string( rules::kRangeBandLabels[b > 0 ? b - 1 : 0] ) + ")";
-			else if ( atStock ) label = "MC2 Default (" + std::to_string( v ) + " m)";
-			else label = std::to_string( v ) + " m (stock " + std::to_string( stockHi ) + ")";
+			else if ( atStock ) label = stockSource + " (" + std::to_string( v ) + " m)";
+			else label = std::to_string( v ) + " m (default " + std::to_string( stockHi ) + ")";
 			ImGui::PushID( b );
 			ImGui::SetNextItemWidth( sliderW );
 			if ( ImGui::SliderInt( "##r", &v, static_cast<int>( rules::kRangeMin ), static_cast<int>( kSliderMax[b] ), "" ) )

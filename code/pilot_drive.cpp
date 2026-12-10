@@ -1392,10 +1392,10 @@ void drawHud(GameTacMap* radarSource) {
 	const bool hide = s_menuOpen || (ImGui::GetCurrentContext() && ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel));
 	if (hide != s_hidden) { s_hidden = hide; mc2::fmt::print_out("[PILOT v1] tick={} event=hud_hidden menu={} popup={}\n", g.tick, s_menuOpen ? 1 : 0, (!s_menuOpen && hide) ? 1 : 0); }
 	if (hide) return;
-	if (enabled() && !g.mech && ImGui::GetCurrentContext()) {   // pilot mode took: say so until a mech is possessed (first minute of the session)
-		static double s_first = -1.0;
-		if (s_first < 0.0) s_first = ImGui::GetTime();
-		if (ImGui::GetTime() - s_first < 60.0 || g.noMechUntil > g.tick) {
+	if (enabled() && !g.mech && ImGui::GetCurrentContext()) {   // pilot mode took: say so for 10 s of wall time (owner 2026-12-09: it never went away)
+		static const auto s_first = std::chrono::steady_clock::now();
+		const bool fresh = std::chrono::steady_clock::now() - s_first < std::chrono::seconds(10);
+		if (fresh || g.noMechUntil > g.tick) {
 			const ImGuiViewport* v = ImGui::GetMainViewport();
 			const float fz = 18.0f * v->Size.y / 1080.0f;
 			const char* msg = (g.noMechUntil > g.tick) ? "No mech to pilot" : "Pilot mode on: select a mech and press F8";
