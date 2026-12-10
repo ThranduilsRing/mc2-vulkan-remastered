@@ -13,7 +13,6 @@ from __future__ import annotations
 import argparse
 import contextlib
 import json
-import math
 import os
 import statistics
 import subprocess
@@ -47,54 +46,46 @@ def camera_poses(mission):
     return [by[n] | {"name": n} for n in CAMERA_SET]
 
 
-SWEEP_LEAD_S, SWEEP_S, SWEEP_STEP_S = 6.0, 14.0, 0.008
+SWEEP_LEAD_FRAMES = 600
+SWEEP_FRAMES = 400
 
 
 def sweep_pose(base, u):
-    """Continuous low-angle camera move, u in 0..1: a full 360 azimuth turn, pitch 12 -> 45 -> 12, altitude 150 -> 600 -> 150, 800 units of travel."""
-    tri = 1.0 - abs(2.0 * u - 1.0)
-    heading = math.radians(base["rot"])
-    return base | {"rot": base["rot"] + 360.0 * u, "proj": 12 + 33 * tri, "alt": 150 + 450 * tri,
-                   "pos": [base["pos"][0] + 800.0 * u * math.sin(heading), base["pos"][1] + 800.0 * u * math.cos(heading), 0]}
+    """Translate 800 world units while sweeping all four cardinal headings at 12 degrees."""
+    return base | {"rot": 360.0 * u, "proj": 12, "alt": 150,
+                   "pos": [base["pos"][0], base["pos"][1] + 800.0 * u, 0]}
 
 
-def stock_scene(exe, directory, mission, size, dwell_s, sweep=False):
+def stock_scene(exe, directory, mission, size, dwell_s, sweep=False, sha=None, gpu=None):
     """Live mission (native lighting, sim running), camera cycling the CAMERA_SET, 4K; sweep=True: one continuous moving-camera sweep instead."""
     poses = camera_poses(mission)
     if sweep:
-        poses = [p for p in poses if p["name"] == "low_horizon_0"]
+        base = next(p for p in poses if p["name"] == "low_horizon_0")
+        poses = [sweep_pose(base, i / SWEEP_FRAMES) for i in range(SWEEP_FRAMES)]
     directory.mkdir(parents=True, exist_ok=True)
     channel = directory / "commands.txt"
-    channel.write_text(f"bench_output {directory / 'frames.jsonl'}\n{rbb.view_command(poses[0])}\n", encoding="utf-8")
+    commands = [f"bench_output {directory / 'frames.jsonl'}", rbb.view_command(poses[0])]
+    if sweep:
+        commands.extend(f"at +{i} {rbb.view_command(pose)}"
+                        for i, pose in enumerate(poses, SWEEP_LEAD_FRAMES))
+    channel.write_text("\n".join(commands) + "\n", encoding="utf-8")
     declared = rbb.environment(channel, *size)
     declared = {k: v for k, v in declared.items() if k not in {
         "MC2_SIM_OVERLAP", "MC2_SIM_OVERLAP_AUDIT", "MC2_VULKAN_VALIDATION", "MC2_FORCE_DYNAMIC_BUILDINGS"}}
+    if "MC2_VK_SUN_CACHE_PX" in os.environ:
+        declared["MC2_VK_SUN_CACHE_PX"] = os.environ["MC2_VK_SUN_CACHE_PX"]
     env, record = rbb.capture.build_capture_env(rbb.SCENARIO, directory, 0, 30, False, declared)
     for key in ("MC2_VISUAL_BOOKMARK_CAPTURE", "MC2_VISUAL_CAPTURE_DIR", "MC2_VISUAL_CAPTURE_FRAME", "MC2_VISUAL_SETTLE"):
         env.pop(key, None)
-    duration = int(SWEEP_LEAD_S + SWEEP_S) + 6 if sweep else int(dwell_s * len(poses)) + 4
+    duration = 24 if sweep else int(dwell_s * len(poses)) + 4
     scenario = {"bookmarks": poses}
     done, errors = threading.Event(), []
     ack = channel.with_suffix(channel.suffix + ".ack")
 
     def drive():
         while not done.wait(0.1):
-            if ack.exists() and "bench_view" in ack.read_text(encoding="utf-8", errors="replace") and "-> ok" in ack.read_text(encoding="utf-8", errors="replace"):
+            if ack.exists() and f"{rbb.view_command(poses[0])} -> ok" in ack.read_text(encoding="utf-8", errors="replace"):
                 break
-        if sweep:
-            if done.wait(SWEEP_LEAD_S):
-                return
-            t0 = time.monotonic()
-            while not done.wait(SWEEP_STEP_S):
-                u = (time.monotonic() - t0) / SWEEP_S
-                if u > 1.0:
-                    return
-                try:
-                    channel.write_text(rbb.view_command(sweep_pose(poses[0], u)) + "\n", encoding="utf-8")
-                except Exception as exc:  # noqa: BLE001
-                    errors.append(str(exc))
-                    return
-            return
         for mark in poses[1:]:
             if done.wait(dwell_s):
                 return
@@ -104,17 +95,30 @@ def stock_scene(exe, directory, mission, size, dwell_s, sweep=False):
                 errors.append(str(exc))
                 return
     thread = threading.Thread(target=drive, daemon=True)
-    thread.start()
+    if not sweep:
+        thread.start()
     try:
         result = rbb.runner.run_one(rbb.runner.RunConfig(exe=[str(exe)], profile="stock", stem=mission, duration=duration,
             heartbeat_timeout_load_s=180, heartbeat_timeout_play_s=15, grace_s=240, env_extra=env, show_window=True))
     finally:
         done.set()
-        thread.join(timeout=2)
+        if not sweep:
+            thread.join(timeout=2)
     (directory / "engine.log").write_text(result.stdout_text, encoding="utf-8")
     (directory / "environment.json").write_text(json.dumps(record, indent=2), encoding="utf-8")
     if result.exit_code or result.killed_by_timeout or not result.verdict.passed or errors:
         raise RuntimeError(f"{mission} run failed: exit={result.exit_code} verdict={result.verdict} {errors}")
+    if sha:
+        rbb.verify_runtime(result.stdout_text, sha)
+    if gpu == "xtx" and 'device_name="AMD Radeon RX 7900 XTX"' not in result.stdout_text:
+        raise RuntimeError(f"{mission}: RX 7900 XTX selection not confirmed")
+    extent = f"{size[0]}x{size[1]}"
+    if not any("[VK_SHARED_SCENE_COLOR] color(MRT0)" in line and extent in line
+               for line in result.stdout_text.splitlines()):
+        raise RuntimeError(f"{mission}: {extent} render target not confirmed")
+    replies = ack.read_text(encoding="utf-8")
+    if "-> blocked" in replies or replies.count(" -> ok") < len(poses) + 1 + int(sweep):
+        raise RuntimeError(f"{ack}: blocked or missing acknowledgements")
     return scenario
 
 
@@ -129,8 +133,25 @@ def dig(row, path):
     return row if isinstance(row, (int, float)) else 0.0
 
 
-def load_scene(directory):
+def load_scene(directory, sweep=False):
     rows = rbb.read_frames(directory)
+    views = [r for r in rows if r["type"] == "view"]
+    if sweep:
+        views = views[1:]  # initial static pose and warmup precede the scheduled sweep
+        view_frames = {r["frame"]: (r["pos"], r["yaw"], r["alt"], r["pitch"]) for r in views}
+        if len(views) < SWEEP_FRAMES or not {0, 90, 180, 270} <= {v["yaw"] for v in views if v["pitch"] == 12}:
+            raise ValueError(f"{directory}: need {SWEEP_FRAMES} view rows and all four cardinal headings at 12 degrees")
+        ordered = sorted(view_frames)
+        lo, hi = ordered[0], ordered[-1]
+        cpu = {r["frame"]: r for r in rows if r["type"] == "cpu" and lo <= r["frame"] <= hi}
+        gpu = {r["frame"]: r for r in rows if r["type"] == "gpu" and r["frame"] in cpu and r.get("recorded") == r.get("valid")}
+        moving = sum(f in cpu and view_frames[f] != view_frames[previous]
+                     for previous, f in zip(ordered, ordered[1:]))
+        coverage = moving / (hi - lo + 1)
+        print(f"[profile-4k] {directory.name}: {len(views)} view rows, {coverage:.1%} moving", flush=True)
+        if coverage < 0.90:
+            raise ValueError(f"{directory}: {moving}/{hi - lo + 1} moving frames, need 90%")
+        return cpu, gpu, views
     clock = next((r["frame"] for r in rows if r["type"] == "clock"), None)
     first = clock if clock is not None else rows[0].get("frame", 0)
     cpu, elapsed = {}, 0.0
@@ -141,7 +162,6 @@ def load_scene(directory):
                 cpu[r["frame"]] = r
     start = min(cpu) if cpu else 0
     gpu = {r["frame"]: r for r in rows if r["type"] == "gpu" and r["frame"] >= start and r.get("recorded") == r.get("valid")}
-    views = [r for r in rows if r["type"] == "view"]
     return cpu, gpu, views
 
 
@@ -156,11 +176,12 @@ def attribute_gpu(row, med):
 
 
 def analyze_scene(name, directory, meta):
-    cpu, gpu, views = load_scene(directory)
+    cpu, gpu, views = load_scene(directory, sweep=name.endswith("-sweep"))
     frames = sorted(cpu)
     cpu_ms = [cpu[f]["ms"] for f in frames]
     gpu_frames = sorted(gpu)
     gpu_ms = [gpu[f]["ms"] for f in gpu_frames]
+    busy = [cpu[f]["ms"] - dig(cpu[f], ("wait_sealed_ms",)) - dig(cpu[f], ("wait_gpu_main_ms",)) for f in frames]
     cpu_med = statistics.median(cpu_ms)
     gpu_med = statistics.median(gpu_ms)
     scopes = sorted({k for f in gpu_frames for k in gpu[f]["passes"]})
@@ -183,7 +204,8 @@ def analyze_scene(name, directory, meta):
             zone, ex = attribute_gpu(gpu[f], pass_med)
             hitches.append({"scene": name, "frame": f, "kind": "gpu", "ms": g, "median_ms": gpu_med, "excess_ms": g - gpu_med, "zone": zone, "zone_excess_ms": ex,
                             "pose": (lambda v: None if not v else [v["pos"], v["yaw"], v["alt"], v["pitch"], f - v["frame"]])(pose_of(f))})
-    return {"scene": name, "meta": meta, "frames": len(frames), "cpu_frame": dist(cpu_ms), "gpu_frame": dist(gpu_ms), "passes": pass_tbl,
+    return {"scene": name, "meta": meta, "frames": len(frames), "cpu_frame": dist(cpu_ms), "cpu_busy": dist(busy),
+            "gpu_frame": dist(gpu_ms), "passes": pass_tbl,
             "cpu_over_16_7": sum(v > 16.7 for v in cpu_ms), "gpu_over_16_7": sum(v > 16.7 for v in gpu_ms),
             "per_frame": {"frame": frames, "cpu_ms": [round(v, 4) for v in cpu_ms],
                           "gpu_ms": [round(gpu[f]["ms"], 4) if f in gpu else None for f in frames]},
@@ -207,14 +229,15 @@ def write_reports(out, sha, scenes, note):
     ranked = rank_hitches(scenes)
     (out / "profile-4k.json").write_text(json.dumps({"schema": "profile-4k/1", "sha": sha, "note": note, "scenes": scenes, "ranked_hitches": ranked}, indent=1), encoding="utf-8")
     md = [f"# 4K profile (main {sha})", "", note, "",
-          "| Scene | frames | CPU p50 | CPU p99 | CPU max | GPU p50 | GPU p99 | GPU max | cpu >16.7 | gpu >16.7 |", "|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|"]
+          "| Scene | frames | CPU busy p50 | CPU p50 | CPU p99 | CPU max | GPU p50 | GPU p99 | GPU max | cpu >16.7 | gpu >16.7 |",
+          "|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|"]
     for s in scenes:
         c, g = s["cpu_frame"], s["gpu_frame"]
-        md.append(f"| {s['scene']} | {s['frames']} | {c['median_ms']:.2f} | {c['p99_ms']:.2f} | {c['max_ms']:.2f} | {g['median_ms']:.2f} | {g['p99_ms']:.2f} | {g['max_ms']:.2f} | {s['cpu_over_16_7']} | {s['gpu_over_16_7']} |")
+        md.append(f"| {s['scene']} | {s['frames']} | {s['cpu_busy']['median_ms']:.3f} | {c['median_ms']:.2f} | {c['p99_ms']:.2f} | {c['max_ms']:.2f} | {g['median_ms']:.2f} | {g['p99_ms']:.2f} | {g['max_ms']:.2f} | {s['cpu_over_16_7']} | {s['gpu_over_16_7']} |")
     md += ["", "## GPU passes per scene (top-level scopes, p50 / p99 / max ms)", ""]
     for s in scenes:
         md += [f"### {s['scene']}", "", "| pass | p50 | p99 | max |", "|---|---:|---:|---:|"]
-        rows = sorted(s["passes"].items(), key=lambda kv: kv[1]["median_ms"], reverse=True)[:14]
+        rows = sorted(s["passes"].items(), key=lambda kv: kv[1]["median_ms"], reverse=True)
         md += [f"| {k} | {v['median_ms']:.3f} | {v['p99_ms']:.3f} | {v['max_ms']:.3f} |" for k, v in rows] + [""]
     md += ["Per-frame lists: profile-4k.json (`per_frame`); raw rows: <scene>/frames.jsonl."]
     (out / "profile-4k.md").write_text("\n".join(md) + "\n", encoding="utf-8")
@@ -313,21 +336,27 @@ def write_soak(out, name, stats):
     (out / f"soak-{name}.json").write_text(json.dumps(stats, indent=1), encoding="utf-8")
 
 
-def wait_quiet(max_pct, timeout_s):
-    """Block until the machine's CPU load (other lanes' builds and games) is under max_pct for 3 consecutive 5 s samples; False on timeout."""
+def wait_quiet(cores, max_pct, timeout_s):
+    """Wait for three consecutive quiet samples on the game CPUs."""
     import psutil
-    pause, t0, ok = threading.Event(), time.monotonic(), 0
+    t0, ok = time.monotonic(), 0
     while time.monotonic() - t0 < timeout_s:
-        ok = ok + 1 if psutil.cpu_percent(interval=5) < max_pct else 0
+        loads = psutil.cpu_percent(interval=1, percpu=True)
+        ok = ok + 1 if statistics.mean(loads[c] for c in cores) < max_pct else 0
         if ok >= 3:
             return True
-        pause.wait(5)
     return False
 
 
 def run(args):
-    os.environ.setdefault("MC2_HARNESS_GPU", args.gpu)   # the XTX timing owner: RX 7900 XTX, engine not core-pinned
-    os.environ.setdefault("MC2_NO_CPU_PIN", "1")
+    os.environ["MC2_HARNESS_GPU"] = args.gpu
+    timing = sys.platform == "win32" and args.gpu == "xtx"
+    lease = rbb.host_lease
+    cores = lease.game_cores()
+    quiet_pct = args.quiet_pct if args.quiet_pct is not None else (50 if timing else 0)
+    if timing and (lease.redirected() or lease.disabled() or os.environ.get("MC2_NO_CPU_PIN")
+                   or os.environ.get("MC2_HOST_LEASE_BATCH")):
+        raise RuntimeError("XTX timing needs the shared host lease and CPU_SPLIT affinity")
     out = args.out.resolve()
     out.mkdir(parents=True, exist_ok=True)
     exe = args.exe.resolve()
@@ -338,15 +367,29 @@ def run(args):
         onscreen_setup()
     for name in names:
         d = out / name
-        if (d / "frames.jsonl").exists():
+        if (d / "machine-load.json").exists():
             print(f"[profile-4k] {name}: kept", flush=True)
             continue
+        if (d / "frames.jsonl").exists() or (d / "commands.txt.ack").exists():
+            raise RuntimeError(f"{d}: incomplete previous measurement, use a fresh output directory")
         print(f"[profile-4k] {name} {size}", flush=True)
-        quiet = wait_quiet(args.quiet_pct, args.quiet_wait_s) if args.quiet_pct else None
-        print(f"[profile-4k] {name} machine quiet gate (<{args.quiet_pct}% CPU): {quiet}", flush=True)
+        quiet = wait_quiet(cores, quiet_pct, args.quiet_wait_s) if quiet_pct else None
+        print(f"[profile-4k] {name} logical CPUs {cores} quiet gate (<{quiet_pct}% CPU): {quiet}", flush=True)
+        if quiet is False:
+            raise RuntimeError("game CPU partition did not become quiet")
         with (OnscreenLock() if args.onscreen else contextlib.nullcontext()):
-            with rbb.host_lease.shared_window():
-                rbb.host_lease.acquire("profile-4k")
+            window = lease.exclusive_window("profile-4k XTX timing", timeout_s=600) if timing else lease.shared_window()
+            with window:
+                if timing:
+                    probe = subprocess.run([sys.executable, str(WHOSE_MC2), "--json"], capture_output=True,
+                                           text=True, **console_child.child_kwargs(redirected=True))
+                    state = json.loads(probe.stdout)
+                    if state["processes"] or any(h["pid"] != os.getpid() for h in state["lease_holds"]) or not lease.holds():
+                        raise RuntimeError(f"XTX timing lease could not be verified: {probe.stdout}")
+                    if quiet_pct and not wait_quiet(cores, quiet_pct, 5):
+                        raise RuntimeError("game CPU partition is busy after lease acquisition")
+                else:
+                    lease.acquire("profile-4k")
                 with rbb.hold_install(exe.parent):
                     d.mkdir(parents=True, exist_ok=True)
                     load_before = rbb.machine_load()
@@ -355,8 +398,10 @@ def run(args):
                         seconds = args.soak_s if name.endswith("-soak") else args.duration
                         rbb.perf_run(exe, d, scenario, name.split("-")[1], size, seconds, "0" * 40)
                     else:
-                        stock_scene(exe, d, name.removesuffix("-sweep"), size, args.dwell, sweep=name.endswith("-sweep"))
-                    (d / "machine-load.json").write_text(json.dumps({"quiet_gate_passed": quiet, "before": load_before, "after": rbb.machine_load()}, indent=1), encoding="utf-8")
+                        stock_scene(exe, d, name.removesuffix("-sweep"), size, args.dwell,
+                                    sweep=name.endswith("-sweep"), sha=args.sha, gpu=args.gpu)
+                    (d / "machine-load.json").write_text(json.dumps({"quiet_gate_passed": quiet, "game_cpus": cores,
+                        "before": load_before, "after": rbb.machine_load()}, indent=1), encoding="utf-8")
     return analyze(args)
 
 
@@ -373,7 +418,8 @@ def analyze(args):
     where = (f"{args.width}x{args.height} FULLSCREEN ON-SCREEN on the real monitor, GPU {args.gpu.upper()} (RX 7900 XTX)" if args.onscreen and args.gpu == "xtx"
              else f"{args.width}x{args.height} FULLSCREEN ON-SCREEN, GPU {args.gpu}" if args.onscreen
              else f"{args.width}x{args.height} windowed off-screen on the lane GPU (present excluded from GPU span)")
-    note = f"{where}; first {SKIP_S:.0f} s after the mission clock dropped. CPU = frame work before the FPS cap (cap disabled, vsync off)."
+    note = (f"{where}. Static results skip the first {SKIP_S:.0f} s of frame time. Sweep results span the scheduled view frames. "
+            "CPU busy subtracts sealed-frame and main-thread GPU waits.")
     ranked = write_reports(out, sha, scenes, note)
     for g in ranked[:6]:
         print(f"[profile-4k] hitch {g['kind']} {g['zone']}: n={g['count']} excess={g['excess']:.1f}ms worst={g['max_ms']:.1f}")
@@ -395,8 +441,8 @@ def main():
         s.add_argument("--gpu", default="xtx", choices=("xtx", "2070"))
         s.add_argument("--onscreen", action="store_true", help="fullscreen on the real monitor (owner-approved overnight; holds the cross-lane onscreen.lock)")
         s.add_argument("--soak-s", type=int, default=120, help="seconds for battle-day-soak / battle-night-soak scenes")
-        s.add_argument("--quiet-pct", type=float, default=0, help="wait for machine CPU load under this percent before each scene (0 = no gate)")
-        s.add_argument("--quiet-wait-s", type=float, default=1800, help="give up waiting for the quiet gate after this long and run anyway (recorded)")
+        s.add_argument("--quiet-pct", type=float, help="limit for game CPU load (XTX timing defaults to 50 percent)")
+        s.add_argument("--quiet-wait-s", type=float, default=600, help="fail if the game CPU partition stays busy this long")
         s.add_argument("--sha", help="main sha the exe was built from, recorded in the report")
     args = p.parse_args()
     return run(args) if args.cmd == "run" else analyze(args)
