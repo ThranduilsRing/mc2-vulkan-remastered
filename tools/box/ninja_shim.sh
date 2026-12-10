@@ -12,6 +12,7 @@ LANES=${MC2_BOX_LANES:-/workspace/lanes}
 CORES_ENV=${MC2_BOX_CORES_ENV:-/workspace/locks/cores.env}
 SEM=${MC2_BOX_BUILD_SEM:-/workspace/mc2-box/current/build_sem.sh}
 SHIMLOG=${MC2_NINJA_SHIM_LOG:-/workspace/logs/ninja-shim.log}
+LANES=$(cd "$LANES" 2>/dev/null && pwd -P || echo "$LANES")   # physical path, like $dir below (a symlinked /workspace/lanes still matches)
 
 dir=$PWD; build=1; asked=""; keep=(); a=("$@"); i=0
 while [ $i -lt ${#a[@]} ]; do
@@ -40,7 +41,6 @@ if [ -z "${BUILD_CPUS:-}" ] || [ ! -f "$SEM" ]; then
 fi
 . "$SEM"
 case $BR in merge-*|gate-*) MC2_BOX_MERGE=1 ;; esac
-J=$(bq_j "$BUILD_CPUS")
 BQ=${MC2_BOX_BUILDQ:-/workspace/locks/build.queue}
 
 holds_ticket() {   # an ancestor of this process owns a live granted ticket (a new client's bq_acquire; ninja runs below its lane script)
@@ -50,7 +50,7 @@ holds_ticket() {   # an ancestor of this process owns a live granted ticket (a n
     p=$(cat "$t" 2>/dev/null); [ -n "$p" ] && kill -0 "$p" 2>/dev/null || continue
     q=$$; hops=0
     while [ "$q" -gt 1 ] && [ $hops -lt 64 ]; do
-      [ "$q" = "$p" ] && return 0
+      [ "$q" = "$p" ] && { TKH=$t; return 0; }
       q=$(sed 's/.*) //' /proc/$q/stat 2>/dev/null | cut -d' ' -f2); [ -n "$q" ] || break
       hops=$((hops + 1))
     done
@@ -59,7 +59,10 @@ holds_ticket() {   # an ancestor of this process owns a live granted ticket (a n
 }
 
 how="own ticket"
-if holds_ticket; then how="caller's ticket"; else bq_acquire >&2; fi
+TKH=""; W=""
+if holds_ticket; then how="caller's ticket"; case $TKH in *.merge) W=merge ;; esac
+else bq_acquire >&2; [ "${MC2_BOX_MERGE:-}" = 1 ] && W=merge; fi
+J=$(bq_j "$W")   # a merge ticket owns the whole compile budget (box-speed-1), a lane ticket BUILD_JOBS / BUILDS
 if [ "${asked:-$J}" != "$J" ] || [ "$how" = "own ticket" ]; then
   echo "[box_ninja] lane=$BR asked -j${asked:-default}, running -j$J on cpus $BUILD_CPUS at nice 19 ($how)" >&2
   mkdir -p "$(dirname "$SHIMLOG")" 2>/dev/null
@@ -71,11 +74,11 @@ if [ "$how" = "own ticket" ]; then
   nice -n 19 taskset -c "$BUILD_CPUS" "$REAL" "${keep[@]}" -j"$J" &
   CH=$!
   trap 'kill -TERM "$CH" 2>/dev/null' TERM INT HUP
-  ( while kill -0 "$CH" 2>/dev/null; do sleep 30; touch "$TK" 2>/dev/null; done ) &   # progress heartbeat for the waiters behind this ticket
+  ( while kill -0 "$CH" 2>/dev/null; do sleep 30; touch "$TK" 2>/dev/null; done ) </dev/null >/dev/null 2>&1 &   # progress heartbeat for the waiters behind this ticket (no inherited pipes: it must not hold the caller's output open)
   HB=$!
   wait "$CH"; rc=$?
   [ $rc -gt 128 ] && { wait "$CH"; rc=$?; }   # a TERM to this shim was forwarded: wait for the real ninja to end
-  kill "$HB" 2>/dev/null
+  pkill -P "$HB" 2>/dev/null; kill "$HB" 2>/dev/null
   exit $rc
 fi
 exec nice -n 19 taskset -c "$BUILD_CPUS" "$REAL" "${keep[@]}" -j"$J"
