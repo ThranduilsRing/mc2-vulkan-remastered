@@ -1626,3 +1626,24 @@ def test_environment_check_names_old_python_and_missing_pillow(monkeypatch):
     assert "Pillow" in imp.environment_problem()
     monkeypatch.setattr(imp, "environment_problem", lambda: "no")
     assert imp.main(["--auto"]) == 1
+
+
+def test_dependency_textures_beat_a_rival_layers_exact_128(tmp_path):
+    """Exodus (mco-compat) names maddog.tga; MC2X ships a different one at tgl/128 and would win on the Omnitech UVs."""
+    def put(root, size, name, data):
+        (root / "data/tgl" / size).mkdir(parents=True, exist_ok=True)
+        (root / "data/tgl" / size / name).write_bytes(data)
+    mco, mc2x, out = tmp_path / "mco", tmp_path / "mc2x", tmp_path / "out"
+    put(mco, "512", "MadDog.tga", b"omnitech")
+    put(mco, "512", "same.tga", b"same")
+    put(mco, "512", "only_mco.tga", b"only")
+    put(mc2x, "128", "maddog.tga", b"mc2x")
+    put(mc2x, "128", "same.tga", b"same")
+    put(out, "128", "shipped.tga", b"own")
+    put(mc2x, "128", "shipped.tga", b"mc2x")
+    (out / "data/tgl/vulture.tgl").write_bytes(
+        b"\0".join(rb"D:\MCO\MadDog\MadDog.tga same.tga only_mco.tga shipped.tga".split()))
+    assert imp.ship_dependency_textures(out, [mco / "data"], [mc2x / "data"]) == ["maddog.tga"]
+    assert (out / "data/tgl/128/maddog.tga").read_bytes() == b"omnitech"
+    assert (out / "data/tgl/128/shipped.tga").read_bytes() == b"own"
+    assert not (out / "data/tgl/128/same.tga").exists() and not (out / "data/tgl/128/only_mco.tga").exists()

@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import argparse
 import contextlib
+import functools
 import hashlib
 import importlib.util
 import io
@@ -444,6 +445,11 @@ def import_campaign(source, deploy):
                                   for p in target.rglob("*") if p.is_file() and not p.name.startswith(".")}
                 receipt.write_text(json.dumps(saved), encoding="utf-8")
                 status = "installed"
+            if dependencies and saved.get("tgl_texture_version") != TGL_TEXTURE_VERSION:
+                deps, others = _compat_layers(mods, dependencies)
+                ship_dependency_textures(target, deps, others)
+                saved["tgl_texture_version"] = TGL_TEXTURE_VERSION
+                status = "installed"
             pack_strings(root, deploy, target.name)
             metadata.update(id=mod_id, name=spelled(primary["name"]))
             legacy.manifest.credit_mc2x(metadata, mod_id)
@@ -512,6 +518,10 @@ def import_campaign(source, deploy):
         if rc not in (0, None):
             raise ValueError(f"Campaign transfer failed: {rc}")
         repair_chassis_refs(out, refs, deploy)
+        if compat:
+            ship_dependency_textures(out, [Path(r) for r in refs[:-1]],
+                                     [d for d in _compat_layers(mods, ["mc2x-compat", "mco-compat", "compat-core"])[0]
+                                      if d not in [Path(r) for r in refs[:-1]]])
         if compat == "mco-compat":
             fill_campaign_object_slots(root, out, refs)
             import_logistics_art(root, out)
@@ -559,7 +569,8 @@ def import_campaign(source, deploy):
         hashes = {p.relative_to(out).as_posix(): hashlib.sha256(p.read_bytes()).hexdigest()
                   for p in out.rglob("*") if p.is_file()}
         (out / ".campaign-import.json").write_text(json.dumps({"source_sha256": fingerprint, "files": hashes,
-            "logistics_art_version": LOGISTICS_ART_VERSION}), encoding="utf-8")
+            "logistics_art_version": LOGISTICS_ART_VERSION,
+            "tgl_texture_version": TGL_TEXTURE_VERSION}), encoding="utf-8")
         for item in pending + [mod_id]:
             (staged / "mods" / item).rename(mods / item)
         return {"status": "installed", "mod": mod_id, "compat": compat, "campaigns": campaigns}
@@ -887,6 +898,71 @@ def main(argv=None):
 
 
 LOGISTICS_ART_VERSION = 3
+TGL_TEXTURE_VERSION = 1
+
+
+def _tgl_texture_names(tgl):
+    """Base names (lower case) of the TGA files a .tgl shape names; its authored paths are on foreign drives."""
+    names = set()
+    for m in re.finditer(rb"[\x20-\x7e]{1,260}?\.tga", tgl.read_bytes(), re.I):
+        names.add(m[0].decode("latin1").replace("\\", "/").rsplit("/", 1)[-1].strip().lower())
+    return names
+
+
+def _tgl_texture(data_dir, name, sizes=("128", "256", "512", "1024")):
+    """The file a layer serves for `name`: the requested 128 dir, else the nearest larger size dir."""
+    for size in sizes:
+        hit = _tgl_listing(str(Path(data_dir) / "tgl" / size)).get(name)
+        if hit:
+            return hit
+    return None
+
+
+@functools.lru_cache(maxsize=None)
+def _tgl_listing(folder):
+    """lower-case name -> path for the files of one size dir (no listing while the dir does not exist yet)."""
+    path = Path(folder)
+    return {p.name.lower(): p for p in path.iterdir() if p.is_file()} if path.is_dir() else {}
+
+
+def ship_dependency_textures(out, dependency_data, sibling_data):
+    """Keep a campaign's own meshes on the textures its declared dependency gives them.
+
+    A mech texture is requested as data/tgl/128/<name>, and an exact 128 file in ANY enabled layer beats a larger-size
+    file of the campaign's own dependency. Omnitech (mco-compat) ships maddog.tga only under tgl/512 and MC2X ships a
+    different maddog.tga under tgl/128, so with MC2X enabled the Exodus Vulture and Mad Cat wore the MC2X texture on
+    an Omnitech UV layout. Every texture the campaign's .tgl files name, the campaign does not ship, and another
+    compatibility layer would serve from its exact 128 dir with different bytes, is copied from the dependency into
+    the campaign's own tgl/128. Returns the sorted names copied."""
+    _tgl_listing.cache_clear()
+    own = Path(out) / "data"
+    copied = set()
+    tgls = sorted((own / "tgl").glob("*.tgl")) if (own / "tgl").is_dir() else []
+    for tgl in tgls:
+        for name in sorted(_tgl_texture_names(tgl) - copied):
+            if _tgl_texture(own, name) is not None:
+                continue
+            wanted = next((p for p in (_tgl_texture(d, name) for d in dependency_data) if p), None)
+            if wanted is None:
+                continue
+            blob = wanted.read_bytes()
+            rivals = [p for p in (_tgl_texture(d, name, ("128",)) for d in sibling_data) if p]
+            if all(p.read_bytes() == blob for p in rivals):
+                continue
+            dest = own / "tgl" / "128" / name
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            dest.write_bytes(blob)
+            copied.add(name)
+    print(f"[CAMPAIGN_TEXTURES] token={TGL_TEXTURE_VERSION} shipped={len(copied)}")
+    return sorted(copied)
+
+
+def _compat_layers(mods, dependencies):
+    """(declared dependencies' data dirs, every other compatibility layer's data dir) under the mods folder."""
+    deps = [mods / d / "data" for d in dependencies if (mods / d / "data").is_dir()]
+    others = [mods / n / "data" for n in ("mc2x-compat", "mco-compat", "compat-core")
+              if (mods / n / "data").is_dir() and (mods / n / "data") not in deps]
+    return deps, others
 
 
 def write_pilot_portraits(out, root=None):
