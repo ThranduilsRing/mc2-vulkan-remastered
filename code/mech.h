@@ -447,6 +447,10 @@ class BattleMech : public Mover {
 
 		virtual void destroy (void);
 
+		// A mech the game removes (ABL ObjectRemove) keeps its pooled object and appearance but is never drawn again: its render handle must die
+		// with its place in the world, or the RT mover scene holds its last drawn pose and casts its shadow there forever.
+		void retireRenderHandle (void);
+
 		virtual void clear (void);
 
 		virtual long write (FilePtr mechFile);
