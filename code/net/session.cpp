@@ -110,7 +110,9 @@ bool simDataPath(std::string_view path) {
         {"data/anim_overrides/", "|json|ase|agl|"},
     };
     if (path.size() > 512 || path.find("..") != path.npos || path.find_first_of("\\:") != path.npos) return false;
-    if (std::ranges::any_of(path, [](unsigned char c) { return c < 32 || c == 127 || (c >= 'A' && c <= 'Z') || std::string_view("<>\"|?*").find(static_cast<char>(c)) != std::string_view::npos; })) return false;
+    // Stock content is lowercase ASCII. Anything else aliases: bytes >= 0x80 and "~" (8.3 short names, superscript device
+    // names such as com\xb9) can reach a file the cache already verified under another name.
+    if (!std::ranges::all_of(path, [](unsigned char c) { return (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_' || c == '.' || c == '/' || c == '-'; })) return false;
     // Every component must name one ordinary file or directory on every platform: no empty or "." parts, no trailing
     // dot or space (Windows drops them, aliasing another name) and no Windows device names (a file called con.csv opens the console).
     for (std::size_t begin = 0; begin <= path.size();) {
@@ -355,6 +357,7 @@ save::Bytes SimTransfer::receive(std::span<const std::uint8_t> packet) {
                         output.flush();
                         if (!output) { error = "cannot write match cache"; return {}; }
                         accepted_.emplace(name, save::Bytes{});
+                        verifiedDigests_.emplace(name, entry.digest);
                     }
                 }
                 save::Bytes{}.swap(bytes);
@@ -391,6 +394,7 @@ save::Bytes SimTransfer::receive(std::span<const std::uint8_t> packet) {
                 error = "simulation data SHA-256 mismatch"; return {};
             }
             accepted_.emplace(name_, save::Bytes{});
+            verifiedDigests_.emplace(name_, digest_);
             needed_.pop_front();
             if (needed_.empty()) phase_ = Phase::Entry;
             else prepareChunk();
@@ -418,6 +422,9 @@ SimFiles SimTransfer::readFiles() const {
         if (!input || input.tellg() < 0 || input.tellg() > static_cast<std::streamoff>(save::maxFileBytes)) throw std::runtime_error("invalid match cache file");
         bytes.resize(static_cast<std::size_t>(input.tellg())); input.seekg(0);
         if (!input.read(reinterpret_cast<char*>(bytes.data()), bytes.size())) throw std::runtime_error("cannot read match cache");
+        // The cache is only trusted for what it held when it was verified.
+        const auto expected = verifiedDigests_.find(name);
+        if (expected == verifiedDigests_.end() || save::sha256(bytes) != expected->second) throw std::runtime_error("match cache file changed after verification: " + name);
     }
     return result;
 }
