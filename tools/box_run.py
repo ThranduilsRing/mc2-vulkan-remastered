@@ -1550,6 +1550,36 @@ def lane_key(abbrev, sha, repo=None):
     return f"detached-{sha[:8]}" if abbrev in ("", "HEAD") else abbrev.replace("/", "_")
 
 
+STALE_CLIENT_EXIT = 9   # box_run exit code for "this client checkout is stale": run the tools worktree's copy instead
+STALE_CLIENT_COMMITS = 20
+TOOLS_WORKTREE = "A:/Games/mc2-maintools"   # kept at origin/main: the one checkout whose tools/ are current
+
+
+def stale_client(own=None, limit=STALE_CLIENT_COMMITS):
+    """None when this script's own checkout is current enough, else the refusal text. Stale = HEAD is not an ancestor-or-equal of the integration tip it can
+    see AND the tip has more than `limit` commits HEAD lacks. WHY: A:/Games/mc2-main sits parked on an old branch; an old client had the -j30 bug and no main_red_alarm."""
+    if os.environ.get("MC2_BOX_ALLOW_STALE") == "1":
+        return None
+    own = Path(own or Path(__file__).resolve().parents[1])
+    ref = integration_ref.resolve(own)
+    if not ref:
+        return None   # no origin/main to compare (fixture repo): nothing to judge
+
+    def g(*args):
+        return console_child.run_console(subprocess.run, ["git", "-C", str(own), *args], capture_output=True, text=True)
+    if g("merge-base", "--is-ancestor", "HEAD", ref).returncode == 0:
+        return None
+    r = g("rev-list", "--count", f"HEAD..{ref}")
+    try:
+        behind = int(r.stdout.strip())
+    except ValueError:
+        return None
+    if behind <= limit:
+        return None
+    return (f"box_run REFUSED (exit {STALE_CLIENT_EXIT}): this checkout ({own}) is {behind} commits behind {ref} and is not an ancestor of it (stale client). "
+            f"Run {TOOLS_WORKTREE}/tools/box_run.py instead (a worktree kept at origin/main); MC2_BOX_ALLOW_STALE=1 overrides.")
+
+
 def check_behind_box_fix(repo):
     """Cheap pre-submit warning: a tip that lacks the newest box-clang fix on nifty cannot build on Linux; fail fast on the PC, not after a push + build."""
     r = console_child.run_console(subprocess.run, ["git", "-C", str(repo), "merge-base", "--is-ancestor", NEWEST_BOX_CLANG_FIX, "HEAD"], capture_output=True)
@@ -1716,6 +1746,10 @@ def main():
     a = ap.parse_args([x for x in sys.argv[1:] if x != "--"])
     repo = Path(a.repo)
     SSH_REPO = repo
+    stale = stale_client()
+    if stale:
+        print(stale, file=sys.stderr)
+        return STALE_CLIENT_EXIT
     retired = box_retired()
     box_only = bool(a.resume or a.probe or a.cleanup or a.deploy_box or a.seed or a.wait or a.status)
     if retired and box_only and not a.dry_run:

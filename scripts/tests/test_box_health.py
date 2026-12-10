@@ -302,3 +302,40 @@ def test_deploy_map_sources_exist_and_atomic():
         assert "/etc/environment" not in t.replace("Never reads the process environment or /etc/environment", "")
         assert "environ" not in t.replace("os.environ.get(", "").replace("Never reads the process environment or /etc/environment", "")
     assert "nifty.bundle.tmp" in (ROOT / "tools" / "box_filler_push.py").read_text()
+
+
+def _filler_problems(box, monkeypatch, files, now=1_000_000):
+    import box_health_remote as bhr
+    for name, body in files.items():
+        p = box.filler / name
+        p.mkdir() if body is None else p.write_text(body)
+    monkeypatch.setattr(bhr.time, "time", lambda: now)
+    problems = []
+    bhr.filler_lease_problems(str(box.filler), (box.filler / "STOP").exists(), (box.filler / "current_sha").read_text().strip() if (box.filler / "current_sha").exists() else "", problems, now)
+    return problems
+
+
+def test_filler_stop_without_lease_is_a_problem(box, monkeypatch):
+    p = _filler_problems(box, monkeypatch, {"STOP": "", "install": None, "current_sha": "abc"})
+    assert len(p) == 1 and "without a lease" in p[0]
+
+
+def test_filler_expired_lease_is_a_problem_and_valid_lease_is_not(box, monkeypatch):
+    p = _filler_problems(box, monkeypatch, {"STOP": "", "STOP.until": "999000", "install": None, "current_sha": "abc"})
+    assert len(p) == 1 and "expired 1000s ago" in p[0]
+    (box.filler / "STOP.until").write_text("1000600")
+    assert _filler_problems(box, monkeypatch, {}) == []
+
+
+def test_filler_missing_install_or_current_sha_is_a_problem(box, monkeypatch):
+    p = _filler_problems(box, monkeypatch, {})
+    assert any("install missing" in x for x in p) and any("current_sha missing" in x for x in p)
+    (box.filler / "install").mkdir()
+    (box.filler / "current_sha").write_text("abc")
+    assert _filler_problems(box, monkeypatch, {}) == []
+
+
+def test_stop_sh_writes_a_lease_and_run_sh_clears_it():
+    stop = (BOX / "filler" / "stop.sh").read_text()
+    assert "--until" in stop and "MIN=30" in stop and "STOP.until" in stop
+    assert "rm -f $F/STOP $F/STOP.until" in (BOX / "filler" / "run.sh").read_text()

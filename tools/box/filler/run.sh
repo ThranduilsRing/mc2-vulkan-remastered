@@ -4,7 +4,7 @@
 set -euo pipefail
 F=/workspace/filler
 mkdir -p $F/logs $F/results $F/tmp /workspace/locks
-rm -f $F/STOP
+rm -f $F/STOP $F/STOP.until
 GPUS=$(sed -n 's/^GPU\([0-9][0-9]*\)_CPUS=.*/\1/p' /workspace/locks/cores.env)   # the one core map lists this box's GPUs
 for g in $GPUS; do
   p=$(cat $F/worker$g.pid 2>/dev/null || true)
