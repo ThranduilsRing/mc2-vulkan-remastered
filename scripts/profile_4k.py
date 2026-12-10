@@ -29,7 +29,7 @@ CAMERA_SET = ("oblique_default", "wolfman", "low_horizon_0", "sun_facing_low")
 STOCK_SCENES = ("mc2_01", "mc2_10", "mc2_24")
 ALL_SCENES = ("battle-day", "battle-night") + STOCK_SCENES
 HITCH_FLOOR_MS = 16.7
-SKIP_FRAMES = 90           # frames after the clock row dropped: first seconds are load/streaming (hitch-5 owns those)
+SKIP_S = 5.0               # seconds of CPU frame time after the clock row dropped: mission start streaming is hitch-5's (mission-start-hitch-4)
 CPU_PARTS = {"wait_sealed_ms": ("wait_sealed_ms",), "wait_sim_ms": ("wait_sim_ms",), "wait_gpu_main_ms": ("wait_gpu_main_ms",),
              "walk.pres_ms": ("walk", "pres_ms"), "walk.extract_ms": ("walk", "extract_ms"), "walk.render_ms": ("walk", "render_ms"),
              "walk.draw_record_ms": ("walk", "draw_record_ms"), "tick_total_ms": ("tick_total_ms",)}
@@ -51,7 +51,7 @@ def stock_scene(exe, directory, mission, size, dwell_s):
     channel.write_text(f"bench_output {directory / 'frames.jsonl'}\n{rbb.view_command(poses[0])}\n", encoding="utf-8")
     declared = rbb.environment(channel, *size)
     declared = {k: v for k, v in declared.items() if k not in {
-        "MC2_SIM_OVERLAP", "MC2_SIM_OVERLAP_AUDIT", "MC2_VULKAN_VALIDATION", "MC2_FORCE_DYNAMIC_BUILDINGS", "MC2_TEST_SPAWN"}}
+        "MC2_SIM_OVERLAP", "MC2_SIM_OVERLAP_AUDIT", "MC2_VULKAN_VALIDATION", "MC2_FORCE_DYNAMIC_BUILDINGS"}}
     env, record = rbb.capture.build_capture_env(rbb.SCENARIO, directory, 0, 30, False, declared)
     for key in ("MC2_VISUAL_BOOKMARK_CAPTURE", "MC2_VISUAL_CAPTURE_DIR", "MC2_VISUAL_CAPTURE_FRAME", "MC2_VISUAL_SETTLE"):
         env.pop(key, None)
@@ -101,8 +101,14 @@ def dig(row, path):
 def load_scene(directory):
     rows = rbb.read_frames(directory)
     clock = next((r["frame"] for r in rows if r["type"] == "clock"), None)
-    start = (clock if clock is not None else rows[0].get("frame", 0)) + SKIP_FRAMES
-    cpu = {r["frame"]: r for r in rows if r["type"] == "cpu" and r["frame"] >= start}
+    first = clock if clock is not None else rows[0].get("frame", 0)
+    cpu, elapsed = {}, 0.0
+    for r in rows:
+        if r["type"] == "cpu" and r["frame"] >= first:
+            elapsed += r["ms"]
+            if elapsed >= SKIP_S * 1000:
+                cpu[r["frame"]] = r
+    start = min(cpu) if cpu else 0
     gpu = {r["frame"]: r for r in rows if r["type"] == "gpu" and r["frame"] >= start and r.get("recorded") == r.get("valid")}
     views = [r for r in rows if r["type"] == "view"]
     return cpu, gpu, views
@@ -141,11 +147,11 @@ def analyze_scene(name, directory, meta):
         if c_hit:
             zone, ex = attribute_cpu(cpu[f], part_med)
             hitches.append({"scene": name, "frame": f, "kind": "cpu", "ms": c, "median_ms": cpu_med, "excess_ms": c - cpu_med, "zone": zone, "zone_excess_ms": ex,
-                            "ticks": cpu[f].get("ticks"), "pose": (pose_of(f) or {}).get("pos")})
+                            "ticks": cpu[f].get("ticks"), "pose": (lambda v: None if not v else [v["pos"], v["yaw"], v["alt"], v["pitch"], f - v["frame"]])(pose_of(f))})
         if g_hit:
             zone, ex = attribute_gpu(gpu[f], pass_med)
             hitches.append({"scene": name, "frame": f, "kind": "gpu", "ms": g, "median_ms": gpu_med, "excess_ms": g - gpu_med, "zone": zone, "zone_excess_ms": ex,
-                            "pose": (pose_of(f) or {}).get("pos")})
+                            "pose": (lambda v: None if not v else [v["pos"], v["yaw"], v["alt"], v["pitch"], f - v["frame"]])(pose_of(f))})
     return {"scene": name, "meta": meta, "frames": len(frames), "cpu_frame": dist(cpu_ms), "gpu_frame": dist(gpu_ms), "passes": pass_tbl,
             "cpu_over_16_7": sum(v > 16.7 for v in cpu_ms), "gpu_over_16_7": sum(v > 16.7 for v in gpu_ms),
             "per_frame": {"frame": frames, "cpu_ms": [round(v, 4) for v in cpu_ms],
@@ -190,6 +196,8 @@ def write_reports(out, sha, scenes, note):
 
 
 def run(args):
+    os.environ.setdefault("MC2_HARNESS_GPU", args.gpu)   # the XTX timing owner: RX 7900 XTX, engine not core-pinned
+    os.environ.setdefault("MC2_NO_CPU_PIN", "1")
     out = args.out.resolve()
     out.mkdir(parents=True, exist_ok=True)
     exe = args.exe.resolve()
@@ -222,8 +230,8 @@ def analyze(args):
         d = out / name
         if (d / "frames.jsonl").exists():
             scenes.append(analyze_scene(name, d, {"width": args.width, "height": args.height, "dwell_s": args.dwell}))
-    note = (f"{args.width}x{args.height} windowed off-screen on the lane GPU (render cost identical to fullscreen, present excluded from GPU span); first {SKIP_FRAMES} "
-            f"frames after mission clock dropped. CPU = frame work before the FPS cap (cap disabled, vsync off).")
+    note = (f"{args.width}x{args.height} windowed off-screen on the lane GPU (render cost identical to fullscreen, present excluded from GPU span); first {SKIP_S:.0f} s "
+            f"after the mission clock dropped. CPU = frame work before the FPS cap (cap disabled, vsync off).")
     ranked = write_reports(out, sha, scenes, note)
     for g in ranked[:6]:
         print(f"[profile-4k] hitch {g['kind']} {g['zone']}: n={g['count']} excess={g['excess']:.1f}ms worst={g['max_ms']:.1f}")
@@ -242,6 +250,7 @@ def main():
         s.add_argument("--height", type=int, default=2160)
         s.add_argument("--dwell", type=float, default=8.0, help="seconds per camera pose on the stock scenes")
         s.add_argument("--duration", type=int, default=30, help="battle scenes: seconds (the bench cycles its 4 views over it)")
+        s.add_argument("--gpu", default="xtx", choices=("xtx", "2070"))
         s.add_argument("--sha", help="main sha the exe was built from, recorded in the report")
     args = p.parse_args()
     return run(args) if args.cmd == "run" else analyze(args)
