@@ -53,7 +53,7 @@ inline void arm(void (*overlay)(), std::uint64_t nowTicks) {
 inline bool frameDone(double frameMs, double elapsedSeconds) {
     if (g_skipLoadFrame) { g_skipLoadFrame = false; return false; }   // the load frame itself is not a warm frame
     ++g_frames;
-    g_minMs = std::min(g_minMs, std::max(frameMs, kMinFrameFloorMs));
+    g_minMs = std::min(g_minMs, std::clamp(frameMs, kMinFrameFloorMs, 1e30));
     const bool settled = g_frames >= kMinFrames && frameMs < 2.0 * g_minMs && g_lastMs < 2.0 * g_minMs;
     g_lastMs = frameMs;
     return settled || g_frames >= kMaxFrames || elapsedSeconds >= kMaxSeconds;
