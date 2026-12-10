@@ -290,6 +290,7 @@ Split commit: `1af09dd12`.
 | `missiongui_uicmd.cpp` | MissionInterfaceManager: UI-command channel: file polling, verb dispatch and the ack epilogue. |
 | `missiongui_uicmd_fixture.cpp` | MissionInterfaceManager: test-only fixtures and determinism verbs (spawn, teleport, freeze_movers, set_light, animate). |
 | `missiongui_uicmd_probe.cpp` | MissionInterfaceManager: RENDERER-INPUT-READBACK-1 verbs (light_row, draw_path, shadow_feed, ground, pixel). |
+| `missiongui_uicmd_verbs.cpp` | MissionInterfaceManager: scenario verbs for play-condition proofs (destroy-building, kill-generator, select-object, walk-unit-offscreen). |
 | `missiongui_update.cpp` | MissionInterfaceManager: the per-frame update() and the hover/target pick (updateTarget). |
 | `missiongui_internal.h` | shared include bundle, extern globals and declarations of the pieces |
 | `missiongui_shared_internal.h` | shared include bundle, extern globals and declarations of the pieces |
