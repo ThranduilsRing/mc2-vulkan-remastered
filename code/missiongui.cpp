@@ -479,7 +479,8 @@ void MissionInterfaceManager::extractHudSnapshot()
         const auto& contact = static_cast<Mover*>(target)->contactView;
         g_hoverTipNameID = contact.tag ? mc2::hoverNameId(contact.quality,
             target->getTonnage(), target->getDescription(), target->getObjectClass() != BATTLEMECH) : 0;
-        helpTextHeaderID = helpTextID = g_hoverTipNameID;
+        helpTextID = g_hoverTipNameID;
+        helpTextHeaderID = 0;   // the name is the whole text; a header would draw it twice
     }
     controlGui.extractHudSnapshot();
     auto& rows = mc2::render_view::stagingHud().vtols;
