@@ -16,6 +16,7 @@
 #include "../../RenderCore/TextureService.h"
 #include "utils/mc2log.h"
 #include "mover_hidden_keys.h"
+#include "hitch_stats.h"
 
 // ---------------------------------------------------------------------------
 // submitActor (Task 6) — bone staging + texture capture
@@ -643,7 +644,7 @@ static void persistExtraction() {
 void GpuMechBatcher::flush() {
     // An empty current frame must not replay last frame's caster poses.
     s_vkMechReady.beginFlush();
-    finalizePending();
+    { mc2_hitch2::Scope h("mechflush.finalizePending"); finalizePending(); }
     traceLatch();
 
     // an empty flush clears the retained feed (endEmpty): the snapshot must not be served or redrawn
@@ -656,16 +657,18 @@ void GpuMechBatcher::flush() {
         return;
     }
 
+    mc2_hitch2::Scope hsFlush("mechflush.resolveSurface");
     resolveSurfaceMaterial();
     MechFlushFrame f;
-    f.buildBuckets();
-    f.writeBones();
-    f.buildMaterialTable();
-    f.writeInstances();
-    f.validateMaterialTable();
-    f.collectRuns();
+    hsFlush.end();
+    { mc2_hitch2::Scope h("mechflush.buildBuckets"); f.buildBuckets(); }
+    { mc2_hitch2::Scope h("mechflush.writeBones"); f.writeBones(); }
+    { mc2_hitch2::Scope h("mechflush.materialTable"); f.buildMaterialTable(); }
+    { mc2_hitch2::Scope h("mechflush.writeInstances"); f.writeInstances(); }
+    { mc2_hitch2::Scope h("mechflush.validate"); f.validateMaterialTable(); }
+    { mc2_hitch2::Scope h("mechflush.collectRuns"); f.collectRuns(); }
     emitBatcherStats(f);
-    f.snapshotFrame();
+    { mc2_hitch2::Scope h("mechflush.snapshot"); f.snapshotFrame(); }
 
     persistExtraction();
     s_pendingSubmits.clear();
