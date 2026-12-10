@@ -65,3 +65,24 @@ def test_cli_exit_codes(tmp_path, capsys):
     assert bl.main([str(ok)]) == 0
     assert bl.main([str(bad)]) == 1 and "REFUSED" in capsys.readouterr().out
     assert bl.main([]) == 2
+
+
+FOREIGN = "KIND: infra\nTest the box fix on claude/box-enforce-1.\n"
+
+
+def test_foreign_branch_without_fix_under_test_is_refused():
+    assert any("FIX UNDER TEST" in r for r in bl.refusals(FOREIGN))
+    assert any("FIX UNDER TEST" in r for r in bl.refusals("KIND: infra\nRebase onto box-enforce-1@a9cf3cfd6 first.\n"))
+    assert any("FIX UNDER TEST" in r for r in bl.refusals("KIND: review\nUse box release id 20261210-1.\n"))
+
+
+def test_fix_under_test_waiver_own_branch_and_main_are_admitted():
+    assert bl.refusals(FOREIGN + "FIX UNDER TEST: a9cf3cfd6\n") == []
+    assert bl.refusals(FOREIGN + "LINT-WAIVE: no fix involved\n") == []
+    assert bl.refusals("KIND: infra\nWork on claude/my-lane from origin/main.\n", own_branch="claude/my-lane") == []
+    assert bl.refusals("KIND: infra\nBase is origin/main; plain docs lane.\n") == []
+
+
+def test_foreign_check_stacks_with_bug_requirements():
+    r = bl.refusals("KIND: bug\nREPRO: x\nACCEPT: 3 px\nKILL: 30 min\nSee claude/other-lane.\n")
+    assert len(r) == 1 and "FIX UNDER TEST" in r[0]

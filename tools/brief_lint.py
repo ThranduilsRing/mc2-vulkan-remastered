@@ -10,6 +10,8 @@ Other kinds (merge, review, infra, docs) are not linted. Required lines for a li
   REPRO: <command, on-main symptom or reference image path>   (or REFERENCE: / an image path anywhere in the brief)
   ACCEPT: <a measurable number: ms, %, px, count>
   KILL: <when to stop and hand back NO-CHANGE>
+Any brief (every kind) that names another lane's branch or tip (`claude/<lane>`, `origin/<lane>`, `<lane>@<sha>`, `tip <sha>`) or a box release id also needs
+  FIX UNDER TEST: <sha>   (the commit the lane's base must contain; brief.py checks it is an ancestor of the lane branch)
 `LINT-WAIVE: <reason>` skips the refusal (the reason is printed). Size findings are warnings only.
 
   py -3 tools/brief_lint.py <brief.md>      exit 0 = ok (warnings may print), 1 = refused, 2 = usage error
@@ -31,6 +33,29 @@ IMAGE_RE = re.compile(r"[\w:/\\.\-]+\.(?:png|jpe?g|webp|exr|bmp)\b", re.I)
 MAX_LIST_ITEMS = 5
 MAX_AREAS = 4
 REPO_PATH_RE = re.compile(r"(?<![\w./\\:-])((?:[A-Za-z0-9_\-]+/)+[A-Za-z0-9_.\-]+\.[A-Za-z0-9]{1,5})\b")
+
+
+#: A brief that points at somebody else's work: another lane's branch/tip, or a box release id. WHY: box-enforce-1-type lanes started on a base without the fix
+#: they were meant to test, because nothing in the brief named it.
+FOREIGN_REF_RES = (
+    re.compile(r"\b(?:claude|origin)/(?!main\b|nifty-mendeleev\b|play-1113\b)[\w.\-/]+"),
+    re.compile(r"\b[\w.\-]+@[0-9a-f]{7,40}\b"),
+    re.compile(r"\btip\s+`?[0-9a-f]{7,40}\b", re.I),
+    re.compile(r"\bbox[ _-]release(?:[ _-]?id)?\b", re.I),
+    re.compile(r"\brelease[ _-]?id\b", re.I),
+)
+FIX_UNDER_TEST_RE = re.compile(r"^\s*(?:[-*]\s*)?\**FIX UNDER TEST\**\s*:\**\s*[0-9a-f]{7,40}\b", re.I | re.M)
+
+
+def names_foreign_work(text: str, own_branch: str | None = None) -> bool:
+    """True when the brief names another lane's branch or tip or a box release id (its own branch, origin/main and the legacy pins do not count)."""
+    own = (own_branch or "").strip()
+    for rx in FOREIGN_REF_RES:
+        for m in rx.finditer(text):
+            if own and own in m.group(0):
+                continue
+            return True
+    return False
 
 
 def _labelled(text: str, *labels: str) -> list[str]:
@@ -56,14 +81,17 @@ def kind_of(text: str) -> str | None:
     return None
 
 
-def refusals(text: str) -> list[str]:
-    """Why the brief is refused (empty = admitted). Only bug/look/perf briefs are checked."""
+def refusals(text: str, own_branch: str | None = None) -> list[str]:
+    """Why the brief is refused (empty = admitted). bug/look/perf briefs need repro/accept/kill; any brief naming foreign work needs FIX UNDER TEST."""
     if _labelled(text, "LINT-WAIVE"):
         return []
+    foreign = []
+    if names_foreign_work(text, own_branch) and not FIX_UNDER_TEST_RE.search(text):
+        foreign = ["names another lane's branch/tip or a box release id but has no `FIX UNDER TEST: <sha>` line (the commit the base must contain)"]
     kind = kind_of(text)
     if kind is None:
-        return []
-    out = []
+        return foreign
+    out = list(foreign)
     if not (_labelled(text, "REPRO", "REFERENCE") or IMAGE_RE.search(text)):
         out.append("no repro: add `REPRO: <command or symptom reproduced on main in the owner's condition>` or `REFERENCE: <image path>`")
     if not any(re.search(r"\d", v) for v in _labelled(text, "ACCEPT", "ACCEPTANCE")):
@@ -91,6 +119,9 @@ def warnings(text: str) -> list[str]:
 
 def main(argv: list[str] | None = None) -> int:
     argv = sys.argv[1:] if argv is None else argv
+    own = None
+    if len(argv) == 3 and argv[1] == "--branch":
+        argv, own = argv[:1], argv[2]
     if len(argv) != 1:
         print(__doc__.split("\n\n")[0], file=sys.stderr)
         return 2
@@ -103,7 +134,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"brief_lint: waived: {w}")
     for w in warnings(text):
         print(f"brief_lint: WARN: {w}")
-    bad = refusals(text)
+    bad = refusals(text, own)
     for r in bad:
         print(f"brief_lint: REFUSED: {r}")
     return 1 if bad else 0
