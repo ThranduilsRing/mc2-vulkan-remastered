@@ -388,6 +388,8 @@ public:
 		bool uiCmdReadback(UiCmdCtx& c);
 		bool uiCmdProbe(UiCmdCtx& c);
 		bool uiCmdFixture(UiCmdCtx& c);
+		bool uiCmdVerbs(UiCmdCtx& c);   // destroy-building, kill-generator, select-object, walk-unit-offscreen (code/missiongui_uicmd_verbs.cpp)
+		void commandVerbsTick();         // per-frame upkeep of select-object pins and walk-unit-offscreen legs
 
 		void makeForceGroup( int forceGroup );
 		bool moveCameraAround( bool lineOfSight, bool passable, bool ctrl, bool bGui, long moverCount, long nonMoverCount );

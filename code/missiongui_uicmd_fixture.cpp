@@ -421,6 +421,7 @@ void mc2BenchWalk(GameObjectManager& om, int rounds);   // code/objmgr_misc.cpp
 // Test-only fixtures and determinism verbs (spawn, teleport, freeze_movers, set_light, animate). Returns true when a verb of this group matched.
 bool MissionInterfaceManager::uiCmdFixture(UiCmdCtx& c)
 {
+    if (uiCmdVerbs(c)) return true;   // the four scenario verbs (code/missiongui_uicmd_verbs.cpp)
     if (c.line.starts_with("reflection_quality ")) {   // the publish the Options window makes on a Reflection quality change (live, no save)
         int level = -1;
         if (sscanf(c.line.c_str() + 19, "%d", &level) == 1 && level >= 0 && level <= 3) {
