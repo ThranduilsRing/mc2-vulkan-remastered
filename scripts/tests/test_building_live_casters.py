@@ -5,7 +5,7 @@ out of the RT mover TLAS and out of the night map.
 fog-shadow-fix-3 (owner: "those should be ray traced? so there shouldn't be any pixelation?"): with the ray-traced sun, a
 caster the rays can see stays out of the raster map (its texels drew stair-steps under the exact ray edge), and a caster
 they cannot see stays in it, so none goes unshadowed. The terrain sun cache answers only where its texel is no wider
-than kTerrainSunCacheMaxTexelPx screen pixels, and only where a dilated 4x4 neighbourhood agrees."""
+than the MC2_VK_SUN_CACHE_PX tunable of screen pixels, and only where a dilated 4x4 neighbourhood agrees (reduced to one cell word)."""
 import math
 import re
 from pathlib import Path
@@ -73,16 +73,94 @@ def test_live_only_types_get_a_blas_for_the_movers_tlas():
 
 
 def test_sun_cache_answers_only_at_or_under_x_pixels_per_texel():
+    # Owner 12-09 ("relax to 2 to 4 pixels"): the footprint limit is a tunable (the bake's header word 6, MC2_VK_SUN_CACHE_PX, default
+    # 1000 = off: uniform cells answer at every zoom, 12-10 terrain-sun-cache-full-1). The bake's 16-ray sub-texel coverage forces a trace for casters/gaps narrower than a texel.
     cache = _code("shaders/vulkan/include/rt_terrain_sun_cache.glsl")
-    m = re.search(r"const float kTerrainSunCacheMaxTexelPx = ([0-9.]+);", cache)
-    # At most 1: an agreement test may never pick the cache for a magnified texel (one spanning more than a pixel). Agreeing samples
-    # can certify the wrong answer either way (a thin caster between lit samples, a sunlit gap between dark ones), so every magnified
-    # cell is traced (adversarial review 12-04).
-    assert m and 0.0 < float(m.group(1)) <= 1.0
+    assert "kTerrainSunCacheMaxTexelPx" not in cache
     body = cache.split("float terrainSunVisibility", 1)[1]
-    assert "if (rtSunPixelWorld <= 0.0 || kTerrainSunTexelWorld > kTerrainSunCacheMaxTexelPx * rtSunPixelWorld) return -1.0;" in body
-    # The footprint gate comes before every cache read and the agreement test.
-    assert body.index("kTerrainSunCacheMaxTexelPx * rtSunPixelWorld") < body.index("terrainSun.length()") < body.index("lit || dark")
+    assert "if (rtSunPixelWorld <= 0.0 || kTerrainSunTexelWorld > uintBitsToFloat(terrainSun[6]) * rtSunPixelWorld) return -1.0;" in body
+    assert "const uint kTerrainSunHeader = 7u;" in cache
+    # The footprint gate comes before the sun-key compare, every cache read and the cell word.
+    assert body.index("uintBitsToFloat(terrainSun[6])") < body.index("floatBitsToUint(sun)") < body.index("terrainSunCellBase")
+    scene = _code("GameOS/gameos/vk_rt_scene.cpp")
+    assert "constexpr uint32_t kSunChunkQuads = 20, kSunChunkSamples = 1025, kSunHeaderWords = 7;" in scene
+    assert "std::bit_cast<uint32_t>(sunCachePx)" in scene
+    assert 'std::clamp(mc2::gate::get<"MC2_VK_SUN_CACHE_PX">(), 0.5f, 1000.0f)' in scene
+    row = re.search(r'P\("MC2_VK_SUN_CACHE_PX", Float, ([0-9.]+),.*clampRange\(([0-9.]+), ([0-9.]+)\)', (ROOT / "Gates/gate_rows_4.inc").read_text())
+    assert row and float(row.group(1)) >= 8.0 and float(row.group(3)) >= float(row.group(1))
+
+
+KCELLS = 1024
+H_BASE, H_STEP = -1024.0, 0.125
+
+
+def _cell_word(lit, hmin, hmax):
+    # Mirror of terrainSunCellWord (rt_terrain_sun_cache.glsl).
+    if math.isnan(hmin) or math.isnan(hmax):
+        return 0   # GLSL: floor(NaN) is NaN and the range comparison is false
+    lo = math.floor((hmin - H_BASE) / H_STEP)
+    hi = math.ceil((hmax - H_BASE) / H_STEP)
+    if not (lo >= 0 and hi <= 32767):
+        return 0
+    return 1 | (2 if lit else 0) | (lo << 2) | (hi << 17)
+
+
+def _unpack(word):
+    return word & 1, (word >> 1) & 1, ((word >> 2) & 0x7FFF) * H_STEP + H_BASE, (word >> 17) * H_STEP + H_BASE
+
+
+def test_cell_word_round_trips_and_only_widens_the_height_range():
+    cache = _code("shaders/vulkan/include/rt_terrain_sun_cache.glsl")
+    for line in ("const float kTerrainSunCellHeightBase = -1024.0;", "const float kTerrainSunCellHeightStep = 0.125;",
+                 "float lo = floor((heightMin - kTerrainSunCellHeightBase) / kTerrainSunCellHeightStep);",
+                 "float hi = ceil((heightMax - kTerrainSunCellHeightBase) / kTerrainSunCellHeightStep);",
+                 "if (!(lo >= 0.0 && hi <= 32767.0)) return 0u;",
+                 "return 1u | (lit ? 2u : 0u) | (uint(lo) << 2) | (uint(hi) << 17);",
+                 "float heightMin = float((cell >> 2) & 0x7FFFu) * kTerrainSunCellHeightStep + kTerrainSunCellHeightBase;",
+                 "float heightMax = float(cell >> 17) * kTerrainSunCellHeightStep + kTerrainSunCellHeightBase;"):
+        assert line in cache, line
+    for lit in (True, False):
+        for hmin, hmax in ((0.0, 0.0), (12.3, 14.9), (-1024.0, 3071.8), (500.01, 500.01)):
+            ok, got_lit, lo, hi = _unpack(_cell_word(lit, hmin, hmax))
+            assert ok == 1 and bool(got_lit) == lit
+            assert lo <= hmin and hi >= hmax and hmin - lo < H_STEP and hi - hmax < H_STEP   # conservative, within one step
+    # Heights outside the representable range (and NaN) are never cached: word 0 traces.
+    for hmin, hmax in ((-1024.2, 0.0), (0.0, 3072.5), (float("nan"), 1.0)):
+        assert _cell_word(True, hmin, hmax) == 0
+    assert _cell_word(False, 1.0, 2.0) & 1 == 1   # a shadowed cell is still a cache answer: bit 0 is "cached", bit 1 is "lit"
+
+
+def test_cell_word_is_one_load_and_reproduces_the_edge_agreement_test():
+    cache = _code("shaders/vulkan/include/rt_terrain_sun_cache.glsl")
+    body = cache.split("float terrainSunVisibility", 1)[1]
+    assert body.count("terrainSun[") == 9   # seven header words, the chunk ready flag and exactly ONE cell word (no per-sample reads)
+    assert "uint cell = terrainSun[terrainSunCellBase(side * side, chunk) + ij.x + ij.y * kTerrainSunIntervals];" in body
+    assert "if ((cell & 1u) == 0u) return -1.0;" in body
+    assert "for (uint y" not in body   # no per-sample loop at the receiver
+    bake = _code("shaders/vulkan/rt_terrain_sun_bake.comp")
+    # The bake's reduction is the former receiver test: the 4x4 samples around the cell (ij-1 .. ij+2), all lit or all shadowed, the same
+    # 0.999 / 0.001 thresholds, chunk-border cells traced.
+    for line in ("for (uint y = ij.y - 1u; y <= ij.y + 2u; ++y)", "for (uint x = ij.x - 1u; x <= ij.x + 2u; ++x)",
+                 "lit = lit && v.x > 0.999;", "dark = dark && v.x < 0.001;",
+                 "if (all(greaterThan(ij, uvec2(0u))) && all(lessThan(ij, uvec2(kTerrainSunIntervals - 1u)))) {",
+                 "if (lit || dark) word = terrainSunCellWord(lit, heightMin, heightMax);",
+                 "if (x >= ij.x && x <= ij.x + 1u && y >= ij.y && y <= ij.y + 1u) {"):
+        assert line in bake, line
+    # Cell pass runs once per finished chunk, after its last sample strip and before the ready flag.
+    scene = _code("GameOS/gameos/vk_rt_scene.cpp")
+    run = scene.split("vkCmdDispatch(cb, kSunChunkGroups, groups, 1);", 1)[1]
+    assert run.index("cells.pass = 1;") < run.index("vkCmdDispatch(cb, kSunCellGroups, kSunCellGroups, 1);") < run.index("const uint32_t ready = 1;")
+    assert "static_assert(sizeof(SunChunkPush) == 48);" in scene
+    assert "uint pass;" in bake
+
+
+def test_bake_order_follows_the_camera_between_chunks():
+    scene = _code("GameOS/gameos/vk_rt_scene.cpp")
+    assert "static void sortSunOrder(" in scene
+    body = scene.split("void bakeTerrainSun(", 1)[1]
+    # Re-sorted only when no chunk is part-way through its strips and the camera chunk changed; the ready flags decide what bakes next.
+    assert "if (!bake.firstGroup) {" in body and "sortSunOrder(bake, feed, side);" in body
+    assert body.index("sortSunOrder(bake, feed, side);") < body.index("bake.ready[bake.order[bake.next]]")
 
 
 def _sigma_min(dx, dy):
@@ -118,16 +196,6 @@ def test_footprint_is_the_most_magnified_direction_at_any_azimuth():
     # Degenerate (edge-on ground) and non-finite footprints trace.
     assert _sigma_min((1.0, 0.0), (2.0, 0.0)) == 0.0
     assert _sigma_min((0.0, 0.0), (0.0, 0.0)) == 0.0
-
-
-def test_sun_cache_only_answers_where_a_dilated_4x4_agrees():
-    cache = _code("shaders/vulkan/include/rt_terrain_sun_cache.glsl")
-    body = cache.split("float terrainSunVisibility", 1)[1]
-    assert "for (uint y = ij.y - 1u; y <= ij.y + 2u; ++y)" in body
-    assert "for (uint x = ij.x - 1u; x <= ij.x + 2u; ++x)" in body
-    assert "if (!(lit || dark)) return -1.0;" in body
-    # Border cells have no neighbours in the chunk: traced.
-    assert "if (any(equal(ij, uvec2(0u))) || any(equal(ij, uvec2(kTerrainSunIntervals - 1u)))) return -1.0;" in body
 
 
 def test_every_cache_receiver_reports_its_pixel_footprint():
