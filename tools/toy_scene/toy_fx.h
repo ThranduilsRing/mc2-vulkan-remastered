@@ -47,5 +47,8 @@ void drawFrame(const std::vector<Shot>& shots, float time, const EffectView* vie
 void queueLights(const std::vector<Shot>& shots, float time, bool night);
 // Applies a "name=value" tuning line (beam.radius, beam.span ... see toy_fx.cpp); returns false when the key is unknown.
 bool setTuning(const std::string& key, float value);
+// Tears the MLR + gosFX stack down in the game's order (effects, light manager, effect stream, class tables: the MLR texture pool owns the effect
+// images). Call before the renderer is destroyed, or the engine context finds image resources still alive at its destroy. Safe when never initialised.
+void shutdownEffects();
 
 }  // namespace toy_fx
