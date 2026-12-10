@@ -193,8 +193,11 @@ def test_root_preset_trees_match_cli_and_keep_full_product_scope():
     variables = configure["windows-alltargets"]["cacheVariables"]
     assert variables["CMAKE_BUILD_TYPE"] == "RelWithDebInfo"
     assert variables["MC2_CXX_STANDARD"] == "23"
-    for flag in ["MC2_EDITOR", "MC2_EDITOR_IN_ALL", "ENABLE_MC2FX", "ENABLE_MC2FX_PREVIEW", "ENABLE_MC2WEAPON_GUI"]:
+    for flag in ["MC2_EDITOR", "ENABLE_MC2FX", "ENABLE_MC2FX_PREVIEW", "ENABLE_MC2WEAPON_GUI"]:
         assert variables[flag] == "ON"
+    # The editor stays configured (EditRel is an explicit target: `build_all_targets.py --preset msvc-ninja-dev all ui_editor EditRel`) but
+    # is not in `all`: gameos_editor recompiles every GameOS source. The preset-less build_all_targets path still passes MC2_EDITOR_IN_ALL=ON.
+    assert variables["MC2_EDITOR_IN_ALL"] == "OFF"
 
 
 def test_root_configure_failure_does_not_skip_later_stages(monkeypatch, capsys):
