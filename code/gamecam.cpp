@@ -79,6 +79,7 @@ extern "C" void mc2_note_particle_effect_pass();
 #include "../GuiRuntime/EditorInspector.h"  // IMG-INSPECT-3 flushDebugHighlight
 #include "../GameAdapters/MissionEnvironmentAdapter.h"
 #include "../GameAdapters/SkyRenderAdapter.h"  // HDRI-SKY-1: firewall-clean sky rendering
+#include "../GameAdapters/SkyWeatherModule.h"  // LIGHTING-04.2: sky + weather module (player switch)
 #include "../GameOS/gameos/view_registry.h"
 #include "../GameOS/gameos/gos_static_prop_killswitch.h"  // F1-3C: gos_GetTerrainMVPMat4 compare probe
 #include "tacticaloverview.h"  // Tactical Overview diagnostic HUD + blend state
@@ -800,7 +801,7 @@ void GameCamera::render (void)
 				// reads indices 0..10 (upper 3x3 of view) and the full 16 of proj.
 				const glm::mat4& view = eye->worldToCameraGL();
 				const glm::mat4& proj = eye->cameraToClipGL_const();
-				GameAdapters::Sky::renderHdri(
+				GameAdapters::SkyWeather::renderSky(   // no-op while the player's Sky and weather option is off
 					static_cast<const float*>(&glm::value_ptr(view)[0]),
 					static_cast<const float*>(&glm::value_ptr(proj)[0])
 				);
@@ -1059,7 +1060,7 @@ void GameCamera::render (void)
 			}
 		}
 
-		if (useNonWeaponEffects)
+		if (useNonWeaponEffects && GameAdapters::SkyWeather::precipitationActive())
 		{
 			ZoneScopedN("GameCamera::render weather");
 			weather->render();				//Draw the weather
@@ -1130,7 +1131,7 @@ long GameCamera::activate (void)
 	// The sky is the HDRI pass (GameAdapters::Sky); there is no skybox actor any more.
 	// HDRI-SKY-NUMBER-1: swap the HDRI equirect sky to the mood-appropriate
 	// asset for this mission's sky number (IblHdriRegistry mapping).
-	GameAdapters::Sky::setSkyNumber(static_cast<int>(mission->theSkyNumber));
+	GameAdapters::SkyWeather::missionLoaded(static_cast<int>(mission->theSkyNumber));
 
 	// DEBUG-STATE-ASSETS: record sky number for per-mission asset block in JSON dump.
 	g_dbgSkyNumber = mission->theSkyNumber;

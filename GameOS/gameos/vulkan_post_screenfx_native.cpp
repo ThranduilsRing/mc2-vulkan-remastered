@@ -995,7 +995,8 @@ unsigned gosPostProcess::runVkPostScreenFxNative()
     ZoneScopedN("VKIsl.Post.ScreenFx");
     // Per-pass parity guards — EXACT mirrors of the GL bodies' early-outs.
     const bool wantCloud = g_fx.cloudGate != 0
-        && enableCloudShadow_ && sceneHasTerrain_;
+        && enableCloudShadow_ && sceneHasTerrain_
+        && mc2::options::current().skyWeather;   // the sky + weather module's player switch (GameAdapters/SkyWeatherModule.h)
     const bool wantShore = g_fx.shoreGate != 0
         && shorelineEnabled_ && sceneHasTerrain_
         && !shorelineSuppressedByTerrainMask_;

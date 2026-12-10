@@ -7,6 +7,7 @@ add_library(gameadapters STATIC
     StaticPropRenderAdapter.cpp
     MechRenderAdapter.cpp
     SkyRenderAdapter.cpp
+    SkyWeatherModule.cpp
     VegetationAdapter.cpp
     MissionEnvironmentAdapter.cpp
 )
