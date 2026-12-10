@@ -816,6 +816,7 @@ extern "C" void mission_phase_report()
         mc2::warmup::g_lastMs = 0.0;
         mc2::warmup::g_t0 = SDL_GetPerformanceCounter();
         mc2::warmup::g_state = mc2::warmup::State::Warming;
+        if (mc2vk::engineVulkanContextValid()) mc2vk::getOrCreateEngineVulkanContext().reserveSpareHostBlock();   // a new memory block mid-play is a ~90 ms frame
     }
     graphics::set_loading_draw(nullptr);
     if (g_sdl_window)

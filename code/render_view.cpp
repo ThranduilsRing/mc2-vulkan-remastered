@@ -1,4 +1,5 @@
 #include "../GameOS/gameos/hitch_stats.h"
+#include "../GameOS/gameos/mission_warmup.h"
 // G7b K3: the render extract hook and the GameObject defaults (storage: render_view_store.cpp).
 #include "render_view.h"
 #include "gameobj.h"
@@ -59,7 +60,8 @@ void extractRenderFrame(float tickAlpha)
 	}
 	auto& lists = mc2::render_view::stagingList();
 	lists.clear();
-	if (eye && eye->active && turn > 1) {
+	// The warm-up (no tick has run, turn is still 0) extracts the real start view so its first draws, uploads and memory blocks are paid behind the loading screen.
+	if (eye && eye->active && (turn > 1 || mc2::warmup::warming())) {
 		if (ObjectManager) { ZoneScopedN("ExtractRenderList.Objects"); MC2_HITCH_CAUSE("ExtractRenderList.Objects"); ObjectManager->extractRenderList(lists); }
 		{ ZoneScopedN("ExtractRenderList.Lights"); mc2::beam_lights::appendFrameLights(); }
 		{ ZoneScopedN("ExtractRenderList.Impacts"); impact_presentation::extract(); }

@@ -1596,6 +1596,7 @@ void VulkanContext::destroy() {
     if (textureServiceOwner_) { RenderCore::activeTextureService = nullptr; textureServiceOwner_.reset(); }
     lightFeed_.release();
     frameRing_.release();
+    for (auto& pin : spareHostPin_) pin.reset();
     recordPools_.clear();
     for (auto& slot : recordCmdPools_) for (auto& pool : slot) pool.reset();   // their command buffers go with them
     readbacks_.releaseAll();
@@ -1724,6 +1725,26 @@ bool ensureEngineVulkanContext() {
 }
 
 size_t deferredDestroyDepth() { return getOrCreateEngineVulkanContext().deferred().size(); }
+
+void VulkanContext::reserveSpareHostBlock() {
+    if (!allocator_ || !device_) return;
+    // One flavour per host-access mode the engine uses. A ~100 MB buffer fits in none of the full blocks, so the allocator makes a new one now; the
+    // buffer stays alive (the allocator deletes a block the moment it is empty), and the rest of that block takes the small buffers that would
+    // have made a block mid-play.
+    constexpr VkDeviceSize kBytes = 100ull * 1024 * 1024;
+    constexpr VkBufferUsageFlags kUsage = VK_BUFFER_USAGE_TRANSFER_SRC_BIT | VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_INDEX_BUFFER_BIT | VK_BUFFER_USAGE_VERTEX_BUFFER_BIT;
+    for (int i = 0; i < 2; ++i) {
+        VmaAllocationCreateInfo aci{};
+        aci.usage = VMA_MEMORY_USAGE_AUTO;
+        // MAPPED: the block is mapped once, here; the first map of a fresh block maps all of it (~50 ms), which the first small buffer would pay.
+        aci.flags = (i == 0 ? VMA_ALLOCATION_CREATE_HOST_ACCESS_RANDOM_BIT : VMA_ALLOCATION_CREATE_HOST_ACCESS_SEQUENTIAL_WRITE_BIT) | VMA_ALLOCATION_CREATE_MAPPED_BIT;
+        spareHostPin_[i].reset();
+        VkBufferCreateInfo bci{VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO};
+        bci.usage = kUsage;
+        bci.size = kBytes;
+        spareHostPin_[i].create(allocator_, device_, bci, aci, "reserve.spareHostPin");   // no room to spare: nothing is reserved
+    }
+}
 
 }  // namespace mc2vk
 
