@@ -318,12 +318,22 @@ def _split_internal_text(dirpath, txt, depth=0):
     return out
 
 
-def includers_of(header_rel):
-    """Return list of .cpp paths that #include the header (basename match)."""
-    base = os.path.basename(header_rel)
-    hits = []
-    for root in HEADER_ROOTS + ["editor", "GameAdapters", "RenderWorld",
-                                "GuiRuntime", "gui"]:
+INCLUDE_RE = re.compile(r'#\s*include\s*[<"]([^">]*)[">]')
+INCLUDER_ROOTS = HEADER_ROOTS + ["editor", "GameAdapters", "RenderWorld",
+                                 "GuiRuntime", "gui"]
+_include_index = None
+
+
+def include_index():
+    """Built once per run: include spec string -> sorted .cpp paths that carry it.
+
+    Reads every .cpp under INCLUDER_ROOTS once (with its split `_internal.h` bundle), instead of re-walking and re-reading all of them for each
+    guarded header. A spec is the text between the include delimiters; `#include ... base` matches a header iff the spec ends with its basename."""
+    global _include_index
+    if _include_index is not None:
+        return _include_index
+    index = {}
+    for root in INCLUDER_ROOTS:
         d = os.path.join(ROOT, root)
         if not os.path.isdir(d):
             continue
@@ -341,9 +351,21 @@ def includers_of(header_rel):
                 except OSError:
                     continue
                 txt += _split_internal_text(dirpath, txt)
-                if re.search(r'#\s*include\s*[<"][^">]*%s[">]' % re.escape(base), txt):
-                    hits.append(rel(fp))
-    return sorted(set(hits))
+                cpp = rel(fp)
+                for spec in set(INCLUDE_RE.findall(txt)):
+                    index.setdefault(spec, set()).add(cpp)
+    _include_index = index
+    return index
+
+
+def includers_of(header_rel):
+    """Return list of .cpp paths that #include the header (basename match)."""
+    base = os.path.basename(header_rel)
+    hits = set()
+    for spec, cpps in include_index().items():
+        if spec.endswith(base):
+            hits |= cpps
+    return sorted(hits)
 
 
 # Coarse directory -> owning CMake target map (mirrors the repo's add_library
