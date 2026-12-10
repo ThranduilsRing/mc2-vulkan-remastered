@@ -78,6 +78,7 @@ SSH_STDIN = ["ssh", *_SSH_OPTS]        # the two calls that pipe the remote scri
 RC_LOCK_TIMEOUT = 76    # waited 30 min for a GPU lock (was 75, the same code as other failures)
 RC_BOX_INFRA = 77       # the box refused to start: /workspace has less than the free-disk floor (MC2_BOX_MIN_FREE_GB, default 15)
 RC_STALLED = 79         # a build/unit row held the box build ticket with no log progress for 10 min (own child ended, ticket released)
+RC_STALE_CLIENT = 9      # this box_run is older than the release deployed on the box: refused (a lane whose branch predates the box tooling must run main's copy)
 RC_NO_BASELINE = 78    # determinism/saveload row refused: no Linux baseline file recorded
 NEWEST_BOX_CLANG_FIX = "ee183497d"   # last nifty commit that kept the Linux clang build green (BRIDGE diag tag); older tips cannot build on the box
 SCP = ["scp", "-B", "-i", KEY, "-P", PORT, "-o", "ConnectTimeout=15", "-o", "ServerAliveInterval=30", "-o", "StrictHostKeyChecking=accept-new"]
@@ -1076,6 +1077,7 @@ def has_vk_headless(repo):
 # afterwards, so it stays off; the answer is fewer round trips (probe + mirror listing are ONE call, gpu ids are asked once).
 PROBE_ATTEMPTS, PROBE_CONNECT_TIMEOUT, PROBE_TIMEOUT, PROBE_BACKOFF_S = 5, 90, 120, 5
 SSH_CALL_TIMEOUT = 180   # retry_ssh per-call timeout (was 60: a 40 s handshake plus a loaded command timed out at random)
+BOX_RELEASE = None        # set by the probe: (release id, git sha the release was deployed from or "") of /workspace/mc2-box/current
 MIRROR_REFS = None       # set by the probe: the mirror's ref tips, so bundle_exclusions/box_has need no further ssh call
 SSH_CALLS = 0            # ssh/scp invocations this process made (printed at exit of a submit: the round-trip budget)
 UNREACHABLE_EXIT = 6   # box requested, probe failed every retry, no --allow-local: never a silent PC run
@@ -1090,6 +1092,7 @@ def _backoff(seconds):
 def probe_once():
     """One ssh call that proves the box answers AND lists the mirror's ref tips (saves a second round trip later). -> (rc, refs or None, wall_s, command_s)"""
     cmd = (f"s=$(date +%s.%N); r=$(git -C {MIRROR} for-each-ref --format='%(objectname)' 2>/dev/null); e=$(date +%s.%N); "
+           "echo \"@@R $(readlink /workspace/mc2-box/current 2>/dev/null | sed 's:.*/::') $(cat /workspace/mc2-box/current/RELEASE_SHA 2>/dev/null)\"; "
            "echo \"@@T $s $e\"; printf '%s\\n' \"$r\"")
     t0 = time.monotonic()
     # BatchMode never prompts; the command is two date calls and one git listing (no heavy remote work)
@@ -1099,6 +1102,10 @@ def probe_once():
     if r.returncode == 0:
         lines = (getattr(r, "stdout", None) or "").splitlines()
         for i, ln in enumerate(lines):
+            rel = re.fullmatch(r"@@R (\S+)(?: ([0-9a-f]{40}))?", ln.strip())
+            if rel:
+                global BOX_RELEASE
+                BOX_RELEASE = (rel.group(1), rel.group(2) or "")
             m = re.fullmatch(r"@@T (\S+) (\S+)", ln.strip())
             if m:
                 try:
@@ -1545,6 +1552,24 @@ def check_behind_box_fix(repo):
     return r.returncode
 
 
+STALE_CLIENT_MESSAGE = ("[box_run] STALE_CLIENT: this box_run.py is older than the release deployed on the box ({rel}, deployed from {sha}; this tree does not contain that commit). "
+                        "An old client submits builds and games the box no longer allows (the box now clamps them, but the run would not match the box's queue, core map or release). "
+                        "Run main's copy instead:  py -3 A:/Games/mc2-main/tools/box_run.py <same arguments>   (it bundles THIS worktree's HEAD; or merge origin/main into your branch). Exit {rc}.")
+
+
+def check_stale_client(repo, release=None):
+    """Refuse (exit 9) when the box's deployed release was built from a commit this tree lacks, i.e. this client is older than the box tooling.
+    No recorded sha (a release deployed before RELEASE_SHA existed) or MC2_BOX_ALLOW_STALE=1: no check. Returns 0 or RC_STALE_CLIENT."""
+    rel = BOX_RELEASE if release is None else release
+    if not rel or not rel[1] or os.environ.get("MC2_BOX_ALLOW_STALE") == "1":
+        return 0
+    r = console_child.run_console(subprocess.run, ["git", "-C", str(repo), "merge-base", "--is-ancestor", rel[1], "HEAD"], capture_output=True)
+    if r.returncode == 0:
+        return 0
+    print(STALE_CLIENT_MESSAGE.format(rel=rel[0], sha=rel[1][:9], rc=RC_STALE_CLIENT), file=sys.stderr)
+    return RC_STALE_CLIENT
+
+
 def box_has(sha):
     if MIRROR_REFS is not None and sha in MIRROR_REFS:
         return True   # a ref tip the probe already listed: no round trip
@@ -1632,6 +1657,10 @@ def deploy_box(revert=None):
         with tarfile.open(fileobj=buf, mode="w") as tf:
             tf.add(src, arcname=".", filter=lambda ti: (setattr(ti, "uid", 0), setattr(ti, "gid", 0), ti)[2])
             tf.add(Path(console_child.__file__), arcname="console_child.py")
+            sha = git("rev-parse", "HEAD", repo=src.parent.parent).encode() + b"\n"   # RELEASE_SHA: check_stale_client compares a submitting client's HEAD with it
+            ti = tarfile.TarInfo("RELEASE_SHA")
+            ti.size, ti.mode, ti.mtime = len(sha), 0o644, int(time.time())
+            tf.addfile(ti, io.BytesIO(sha))
         r = run([*SSH_STDIN, "rm -rf /workspace/mc2-box.incoming && mkdir -p /workspace/mc2-box.incoming && tar xf - -C /workspace/mc2-box.incoming && bash /workspace/mc2-box.incoming/deploy.sh apply"], input=buf.getvalue())
         return r.returncode
     return run([*SSH, f"bash /workspace/mc2-box.incoming/deploy.sh revert {revert}".rstrip()]).returncode
@@ -1734,6 +1763,8 @@ def main():
     if a.dry_run:
         print(f"[box_run] lane=/workspace/lanes/{branch} branch={abbrev} sha={sha} rows={a.rows} reports={local_reports(repo, sha[:8])}")
         return 0
+    if check_stale_client(repo):
+        return RC_STALE_CLIENT
     check_behind_box_fix(repo)
     t = {}
     t0 = time.time()
