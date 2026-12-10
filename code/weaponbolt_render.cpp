@@ -24,6 +24,8 @@
 #include "../GameOS/gameos/gos_particle_bridge.h"
 #include "../mclib/terrain.h"
 #include "mc2fmt.h"
+#include "../GameOS/gameos/diagnostic_trace.h"
+#include "../GameOS/gameos/gos_frame_context.h"
 #include "../mclib/particles/spec_library.h"
 #include <cstdlib>
 #include <unordered_set>
@@ -151,8 +153,45 @@ void WeaponBolt::extractFxPacket (mc2::render_view::RenderList& list)
 	}
 }
 
+void mc2::render_view::logFxPacket(const FxPacket& p)
+{
+	static const bool enabled = mc2_diag::tagRequested("FX_PACKET");
+	if (!enabled || !p.has(Visible) || !eye)
+		return;
+
+	const unsigned frame = g_mc2FrameCounter.load(std::memory_order_relaxed);
+	const auto& b = p.bolt;
+	mc2::fmt::print_err("[FX_PACKET] frame={} time={:.9g} kind={} id={} flags={:#x} effects={},{},{},{},{} heading={:.9g} yaw={:.9g}\n",
+		frame, scenarioTime, static_cast<unsigned>(p.kind), p.watchId, p.flags, p.effects[0] != 0, p.effects[1] != 0,
+		p.effects[2] != 0, p.effects[3] != 0, p.effects[4] != 0, p.value[0], p.value[1]);
+	const auto vec = [&](const char* field, unsigned index, const glm::vec3& v) {
+		mc2::fmt::print_err("[FX_PACKET] frame={} id={} {}[{}]={:.9g},{:.9g},{:.9g}\n",
+			frame, p.watchId, field, index, v.x, v.y, v.z);
+	};
+	vec("position", 0, p.position);
+	if (p.kind == FxPacket::Kind::Bolt) {
+		for (unsigned i = 0; i < 3; ++i)
+			vec("aux", i, p.aux[i]);
+		for (unsigned i = 0; i < 4; ++i) {
+			vec("edge", i, b.laserVertices[i]);
+			vec("side", i, b.laserSide[i]);
+		}
+		vec("launch", 0, p.missileLaunch);
+		mc2::fmt::print_err("[FX_PACKET] frame={} id={} uv={:.9g},{:.9g},{:.9g} payload={:#x} rgb={:x},{:x},{:x},{:x} alpha={},{} beam={} energy={} ppc={} light={:.9g},{:.9g} texture={},{} missile={},{},{:.9g},{:.9g}\n",
+			frame, p.watchId, b.startUV, b.uvRepeat, b.unitLength, b.beamPayload, b.frontRGB, b.middleRGB, b.backRGB,
+			b.midEdgeRGB, mc2::fmt::as_u32(b.boltAlpha), mc2::fmt::as_u32(b.edgeAlpha), b.isBeam, b.energyLight,
+			b.ppcArcs, b.lightRemaining, b.impactLightRemaining, b.gosTextureHandle, b.mcTextureHandle,
+			static_cast<int>(p.missileKind), mc2::fmt::as_u32(p.missileCount), p.missileFlight, p.missileLanded);
+	}
+	const auto& camera = eye->getWorldToClip();
+	for (unsigned i = 0; i < 4; ++i)
+		mc2::fmt::print_err("[FX_PACKET] frame={} id={} camera[{}]={:.9g},{:.9g},{:.9g},{:.9g}\n",
+			frame, p.watchId, i, camera[i][0], camera[i][1], camera[i][2], camera[i][3]);
+}
+
 void WeaponBolt::drawPacket (const mc2::render_view::FxPacket& view, const mc2::render_view::RenderList& list)
 {
+	mc2::render_view::logFxPacket(view);
 	auto* const gosEffect = list.effect(view.effects[0]);
 	auto* const muzzleEffect = list.effect(view.effects[1]);
 	auto* const hitEffect = list.effect(view.effects[2]);
