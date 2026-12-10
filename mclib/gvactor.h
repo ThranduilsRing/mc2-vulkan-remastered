@@ -25,6 +25,7 @@
 #include"msl.h"
 #endif
 
+#include <atomic>
 #include "mc2_czstring.h"
 #include "texture_assets.h"
 #include"vis_semantics.h"   // VISIBILITY-SEMANTICS-1
@@ -207,12 +208,11 @@ class GVAppearance : public ObjectAppearance
 		// An undrawn vehicle that has walked off from the pose the RT mover scene holds must leave it (its held shadow would be an orphan).
 		virtual void settleOffscreenPose (const glm::vec3& currentPosition)
 		{
-			const bool moved = offscreenPose_.settle(bodySubmitted_, currentPosition.x, currentPosition.y, currentPosition.z);
-			bodySubmitted_ = false;
+			const bool moved = offscreenPose_.settle(bodySubmitted_.exchange(false, std::memory_order_acq_rel), currentPosition.x, currentPosition.y, currentPosition.z);
 			if (gvShape) mc2::movers::movedOffscreenKeys().set(mc2::movers::shapePointerKey(gvShape), moved);
 		}
 		mc2::movers::OffscreenPoseTracker offscreenPose_;
-		bool bodySubmitted_ = false;   // render() handed the body to a batcher since the last settle
+		std::atomic<bool> bodySubmitted_{false};   // render() handed the body to a batcher since the last settle
 
 		// gvShape is also rebound temporarily to renderShape during paint setup.
 		std::unique_ptr<TG_MultiShape> gvShapeOwner_;

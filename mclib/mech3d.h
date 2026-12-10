@@ -26,6 +26,7 @@
 #include"msl.h"
 #endif
 
+#include <atomic>
 #include "mc2_czstring.h"
 #include "texture_assets.h"
 extern float g_pilotJumpFlameScale;   // mclib/mech3d_render.cpp
@@ -954,12 +955,11 @@ class Mech3DAppearance: public ObjectAppearance
 		// from that pose must leave, or the held shadow lies where no mech stands.
 		virtual void settleOffscreenPose (const glm::vec3& currentPosition)
 		{
-			const bool moved = offscreenPose_.settle(bodySubmitted_, currentPosition.x, currentPosition.y, currentPosition.z);
-			bodySubmitted_ = false;
+			const bool moved = offscreenPose_.settle(bodySubmitted_.exchange(false, std::memory_order_acq_rel), currentPosition.x, currentPosition.y, currentPosition.z);
 			mc2::movers::movedOffscreenKeys().set(mechRenderHandle.raw(), moved);
 		}
 		mc2::movers::OffscreenPoseTracker offscreenPose_;
-		bool bodySubmitted_ = false;   // render() handed the body to the mech batcher since the last settle
+		std::atomic<bool> bodySubmitted_{false};   // render() handed the body to the mech batcher since the last settle
 
 		// VISIBILITY-SEMANTICS-1: snapshot of everything the four separated
 		// predicates need. `meshAlpha` is read from the shape because that is
