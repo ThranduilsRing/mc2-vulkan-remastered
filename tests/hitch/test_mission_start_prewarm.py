@@ -96,7 +96,7 @@ def test_mission_start_frames_are_rendered_behind_the_loading_screen_with_the_si
     assert "kMinFrames = 5" in hdr and "kMaxFrames = 12" in hdr and "kMaxSeconds = 1.5" in hdr and "2.0 * g_minMs" in hdr
     assert "g_frames >= kMinFrames" in hdr   # every frame-in-flight slot has drawn the real view before the done test can pass
     assert "g_savedFrameCounter" not in hdr   # the frame counter is never rewound: GPU handle retirement reads it
-    assert "mission_phase_unload();" in src("../../code/mission.cpp") and "mc2::warmup::reset();" in main
+    assert 'mission_phase_mark("mission_destroy");' in src("../../code/mission.cpp") and "mc2::warmup::reset();" in main
     assert "if (mc2::warmup::warming()) return;" in src("sim_overlap.cpp")
 
 
