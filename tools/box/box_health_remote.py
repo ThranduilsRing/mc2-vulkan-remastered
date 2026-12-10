@@ -28,6 +28,9 @@ PSI_PROBLEM = 25.0               # CPU pressure "some" avg60 (%) above which the
 THROTTLE_PROBLEM = 0.02          # share of cgroup periods throttled over the last ~10 min above which the box is over its quota
 TREND_WINDOW_S = 600
 ORPHAN_STALE_S = 3600 + 1800     # a detached job is an orphan only after its run.log was quiet for the longest row timeout (lint, 3600 s) plus 30 min
+STARVE_UTIL_PCT = 20             # lane GPUs (every GPU but the gate GPU) averaging below this while lane rows wait for a GPU or a build = the box is not being used
+SHIM_LOG = os.environ.get("MC2_NINJA_SHIM_LOG", sup.W + "/logs/ninja-shim.log")
+CORRECTED_WINDOW_S = 3600
 INFRA_CPUS = 2.5                 # sshd, supervisord + the vast services, box-supervisor, xvfb, python harnesses, checkpoint tar (box-reset plan section 2)
 
 
@@ -128,6 +131,12 @@ def filler(problems):
                            "active": os.path.exists(f"{F}/active.{g}")}
         if not ok and not stopped:
             problems.append(f"filler worker{g} not running")
+    if stopped:   # a STOP flag is a lease (STOP.until = epoch seconds, written by whoever stops the filler), never an open-ended state
+        until = read(f"{F}/STOP.until").strip()
+        if not until.isdigit():
+            problems.append("filler STOP present without a lease file /workspace/filler/STOP.until (epoch seconds): the filler may stay stopped forever")
+        elif int(until) < time.time():
+            problems.append(f"filler STOP lease expired {int(time.time()) - int(until)}s ago (/workspace/filler/STOP.until): restart it (bash /workspace/filler/run.sh) or renew the lease")
     rd = f"{F}/results/{sha}" if sha else ""
     return {"stopped": stopped, "current_sha": sha, "mirror_nifty": tip if rc == 0 else None, "behind_mirror": bool(rc == 0 and tip and tip != sha),
             "workers": workers, "results": len(glob.glob(f"{rd}/*.json")) if rd else 0,
@@ -351,7 +360,14 @@ def _allowed(pid):
     return set()
 
 
-def engine_affinity(problems, warnings):
+def supervisor_pinning(now=None):
+    """True when the supervisor's 5 s game-pin loop is alive (it fixes a wrong game pin within seconds, so a mismatch is a correction in flight, not a fault)"""
+    now = time.time() if now is None else now
+    st = read_json(sup.STATE) or {}
+    return now - max(float(st.get("pin_tick") or 0), float(st.get("tick") or 0)) < 20
+
+
+def engine_affinity(problems, warnings, pinning=None):
     """Every game engine (mc2 under a live gpu<g>[.s<k>].owner) is pinned inside its own GPU's cores (+ siblings) and to at least one whole physical core (2 threads).
     Headless rows (no owner above them) run on BUILD_CPUS and are skipped. Box-reset plan R4/R7."""
     env = cores_env_map(read(f"{sup.LOCKS}/cores.env"))
@@ -374,8 +390,11 @@ def engine_affinity(problems, warnings):
         mine = parse_cpus(env[f"GPU{g}_CPUS"])
         mine |= {c + off for c in mine} if off else set()
         if not got <= mine:
-            problems.append(f"engine pid {pid} (GPU {g}) affinity {sorted(got)} is not inside GPU {g}'s cores {sorted(mine)}")
-            bad += 1
+            if supervisor_pinning() if pinning is None else pinning:
+                warnings.append(f"engine pid {pid} (GPU {g}) affinity {sorted(got)} is outside GPU {g}'s cores {sorted(mine)}: box-supervisor re-pins it within 10 s")
+            else:
+                problems.append(f"engine pid {pid} (GPU {g}) affinity {sorted(got)} is not inside GPU {g}'s cores {sorted(mine)} (box-supervisor is not re-pinning)")
+                bad += 1
         elif len(got) < 2:
             warnings.append(f"engine pid {pid} (GPU {g}) has {len(got)} thread: a game gets one whole physical core (2 threads)")
     return bad
@@ -470,6 +489,54 @@ def filler_rows(n):
     return {"ok": [os.path.basename(p)[:-5] for p in res], "failed": [os.path.basename(p)[:-4] for p in bad]}
 
 
+def corrected(now, problems):
+    """What the box fixed by itself, for any client version: game pins moved by box-supervisor and ninja builds clamped by the ninja shim (last hour).
+    Reported as information (never a problem); a missing shim IS a problem: an old client's -j30 build would run unclamped."""
+    st = read_json(sup.STATE) or {}
+    pins = [f for f in st.get("pin_fixes", []) if now - f.get("t", 0) < CORRECTED_WINDOW_S]
+    clamps = []
+    for ln in read(SHIM_LOG).splitlines()[-200:]:
+        m = re.match(r"(\S+) lane=(\S+) pid=\d+ asked=(\S+) j=(\d+) ticket=(\S+)", ln)
+        if not m:
+            continue
+        try:
+            t = time.mktime(time.strptime(m.group(1), "%Y-%m-%dT%H:%M:%SZ")) - time.timezone
+        except ValueError:
+            continue
+        if now - t < CORRECTED_WINDOW_S:
+            clamps.append({"lane": m.group(2), "asked_j": m.group(3), "ran_j": int(m.group(4)), "ticket": m.group(5)})
+    shim = os.environ.get("MC2_NINJA_SHIM_PATH", "/usr/local/bin/ninja")
+    shim_ok = os.path.isfile(shim) and "Box ninja shim" in read(shim)[:400]
+    if not shim_ok:
+        problems.append(f"ninja shim missing at {shim}: an old client's -j30 build would run unclamped (deploy: py -3 tools/box_run.py --deploy-box)")
+    qc = read_json(os.environ.get("MC2_BOX_QC_JSON", sup.W + "/state/qc.json")) or {}
+    return {"game_pins": pins, "ninja_clamps": clamps, "ninja_shim": shim_ok, "ninja_kills": [e for e in qc.get("events", []) if isinstance(e, str)][-10:],
+            "note": "corrected automatically, not problems"}
+
+
+def starvation(gpu_docs, queued, problems):
+    """Lane GPUs idle while lane rows wait for something = wasted box (owner: never idle). Gate GPU excluded."""
+    gate = sup.gate_gpu()
+    utils = [e["util_pct"] for e in gpu_docs if e.get("index") != gate and e.get("util_pct") is not None]
+    if utils and queued > 0:
+        avg = sum(utils) / len(utils)
+        if avg < STARVE_UTIL_PCT:
+            problems.append(f"GPUs {','.join(str(e['index']) for e in gpu_docs if e.get('index') != gate)} average {avg:.0f}% util (< {STARVE_UTIL_PCT}%) while {queued} lane row(s) are queued")
+    return queued
+
+
+def queued_lane_rows(now, bq):
+    """lane rows waiting for a GPU (locks/queue tickets touched within 2 min) or a build (waiters in the build queue)"""
+    n = 0
+    for p in glob.glob(f"{sup.LOCKS}/queue/*"):
+        try:
+            if now - os.stat(p).st_mtime < 120:
+                n += 1
+        except OSError:
+            pass
+    return n + len(bq.get("waiters", []))
+
+
 def build(floor=15.0, nrows=12, now=None, purpose="merge"):
     now = time.time() if now is None else now
     problems, warnings, pressure = [], [], []
@@ -482,12 +549,14 @@ def build(floor=15.0, nrows=12, now=None, purpose="merge"):
     doc["cpu"] = cpu(warnings, problems, now, pressure)
     doc["ninja_j_sum"] = ninja_width(problems)
     engine_affinity(problems, warnings)
+    doc["corrected"] = corrected(now, problems)
     game_spread(doc["gpus"], warnings)
     cores_drift(warnings)
     doc["toolchain"] = toolchain(problems)
     doc["build_queue"] = build_queue(now, warnings)
     if doc["build_queue"]["orphans"]:
         problems.append("orphan lane builds (see build_queue.orphans)")
+    doc["queued_lane_rows"] = starvation(doc["gpus"], queued_lane_rows(now, doc["build_queue"]), problems)
     doc["rows"] = rows(nrows)
     doc["filler_rows"] = filler_rows(nrows)
     doc["pressure"] = pressure

@@ -349,7 +349,7 @@ def test_psi_and_throttle_hold_back_only_lane_admission(box, tmp_path, monkeypat
     (cg / "cpu.stat").write_text("nr_periods 3000\nnr_throttled 100\nthrottled_usec 1\n")
     monkeypatch.setattr(bhr, "CGROUP", str(cg))
     monkeypatch.setattr(os, "getloadavg", lambda: (55.0, 1.0, 1.0), raising=False)
-    for name in ("gpus", "filler", "supervisor", "disk", "cores_check", "ninja_width", "engine_affinity", "cores_drift", "toolchain", "rows", "filler_rows"):
+    for name in ("gpus", "filler", "supervisor", "disk", "cores_check", "ninja_width", "engine_affinity", "corrected", "starvation", "queued_lane_rows", "cores_drift", "toolchain", "rows", "filler_rows"):
         monkeypatch.setattr(bhr, name, lambda *args: [])
     for purpose in ("merge", "lane"):
         doc = bhr.build(now=1200.0, purpose=purpose)

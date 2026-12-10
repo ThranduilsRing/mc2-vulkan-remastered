@@ -2,7 +2,7 @@
 # Box-side installer for the tracked tools/box/ files. `box_run.py --deploy-box` uploads tools/box/ to /workspace/mc2-box.incoming and runs:
 #   deploy.sh apply   [SRC]   validate SRC, stage it as /workspace/mc2-box/releases/<ts>, back up every target, flip
 #                             /workspace/mc2-box/current to the new release in one rename, (re)link the targets, ccache max_size 25G (12G sat full all day: 657 cleanups, 74 % hits),
-#                             restart diskwatch + box-supervisor (the filler workers re-exec between jobs; running rows keep their files)
+#                             install the ninja shim (/usr/local/bin/ninja: lane builds take a ticket and the ticketed -j, any client version), restart diskwatch + box-supervisor (the filler workers re-exec between jobs; running rows keep their files)
 #   deploy.sh revert  [TS]    flip current back to the release before backup TS (default: the newest) and restore what TS replaced
 #   deploy.sh toolchain <name> <tarball>   extract into /workspace/toolchains/<name>.r-<ts>, then flip the <name> symlink in one rename
 #                             (a real <name> dir is kept as <name>.orig-<ts>); keeps the two previous versions
@@ -26,8 +26,11 @@ L:filler/stop.sh=/workspace/filler/stop.sh
 L:box_supervisor.py=/workspace/bin/box-supervisor
 L:box_health_remote.py=/workspace/bin/box-health
 L:quiet_slot.py=/workspace/bin/quiet-slot
+L:ninja_shim.sh=/usr/local/bin/ninja
+L:box_qc.py=/workspace/bin/box-qc
 C:mc2-box-hygiene.cron=/etc/cron.d/mc2-box-hygiene
 C:box-supervisor.conf=/etc/supervisor/conf.d/box-supervisor.conf
+C:box-qc.conf=/etc/supervisor/conf.d/box-qc.conf
 R:-=/workspace/filler/repin.sh"
 
 die() { echo "[deploy] $*" >&2; exit 2; }
@@ -59,6 +62,7 @@ restart() {
   supervisorctl update >/dev/null 2>&1 || echo "[deploy] supervisorctl update failed"
   supervisorctl restart diskwatch >/dev/null 2>&1 || echo "[deploy] diskwatch not restarted (supervisorctl failed)"
   supervisorctl restart box-supervisor >/dev/null 2>&1 || echo "[deploy] box-supervisor not restarted (supervisorctl failed)"
+  supervisorctl restart box-qc >/dev/null 2>&1 || echo "[deploy] box-qc not restarted (supervisorctl failed)"
   return 0
 }
 

@@ -1,0 +1,676 @@
+#!/usr/bin/env python3
+"""watchdog - the orchestrator-independent QC watchdog (qc-combined-1210.md section (a)).
+
+  py -3 watchdog.py --once [--exit-on-alarm]    one pass: read everything, update state/watchdog.json, append one
+                                                `HH:MM WATCHDOG ALARM|AUTO|CLEAR <check> <detail>` line per state change to W135-queue.txt,
+                                                rewrite state/ALARMS (empty when clear)
+  py -3 watchdog.py --loop 300 [--exit-on-alarm]  repeat; with --exit-on-alarm the loop ends (exit 2) on the first NEW alarm
+  py -3 watchdog.py --ack <check> [--note ...]  acknowledge an open alarm (ACKED until the condition clears)
+  py -3 watchdog.py --status                    print every check
+  py -3 watchdog.py --once --inject box_idle    fixture mode: overlay a synthetic fault, run the real pipeline (next real run CLEARs it)
+
+States per check: OK / ALARM / ACKED / UNKNOWN. A failed or stale reading is UNKNOWN and counts as an alarm.
+DETECT AND ALARM ONLY. The sole automatic actions: (a) `lanes.py poll`, (b) restart the box filler with its own run.sh when its STOP flag is
+set without a valid lease (/workspace/filler/STOP.until or state/filler-pause.until) and no merge build ticket is queued.
+This module never kills or stops a process, registers nothing with the OS and never touches Claude settings.
+"""
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import time
+from datetime import datetime, timezone
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+MAIN_ROOT = Path(os.environ.get("MC2_WD_MAIN", "A:/Games/mc2-main"))  # drive-path: ok
+OPS_DEFAULT = os.environ.get("MC2_OPS_DIR", "A:/Games/mc2-ops")  # drive-path: ok
+for _p in (MAIN_ROOT / "scripts", HERE.parent.parent / "scripts", HERE.parent):
+    if _p.is_dir() and str(_p) not in sys.path:
+        sys.path.append(str(_p))
+try:
+    import console_child
+except ImportError:  # pragma: no cover - the live copy always finds main's scripts/
+    console_child = None
+
+CFG = dict(
+    gpu_idle_pct=20, gpu_idle_s=600, filler_stop_s=900, slot_free_s=1200, merge_head_s=1800, merge_head_push_s=3600,
+    merge_hb_s=900, job_ghost_s=120, job_stall_s=1200, job_max_age_s=86400, launch_ghost_s=600, launch_window_s=10800,
+    box_stale_s=300, box_floor_gb=15, drive_floor_gb=30, sup_hb_s=120, drives=["A:/", "C:/", "G:/"],  # drive-path: ok
+    qc_hb_s=600, poll_timeout=240,
+)
+REFUSAL = re.compile(r"\b(i can'?t (help|assist|do)|i cannot (help|assist|comply)|i won'?t|declin(e|ed|ing)|refus(e|ed|al)|unable to comply|against (my|the) polic)", re.I)
+ASKING = re.compile(r"(\?\s*$|\b(should i|do you want|would you like|let me know (which|if|whether)|which (option|would you))\b)", re.I)
+DONE_SKIP = re.compile(r"\b(DONE|SKIP)\b")
+
+
+def now_s() -> float:
+    return time.time()
+
+
+# ---------------------------------------------------------------------------------------------- results and state
+class Result:
+    """One check's verdict for this pass. bad: None (healthy) | 'ALARM' | 'UNKNOWN'."""
+
+    def __init__(self, check, bad=None, detail="", min_age=0, probes=1, since=None, action=None, push=False):
+        self.check, self.bad, self.detail = check, bad, detail
+        self.min_age, self.probes, self.since, self.action, self.push = min_age, probes, since, action, push
+
+
+def hhmm(t=None) -> str:
+    return datetime.fromtimestamp(t or now_s()).strftime("%H:%M")
+
+
+def parse_when(text: str):
+    """Epoch seconds from a lease file: epoch digits, or an ISO timestamp (Z or offset; naive = local)."""
+    text = (text or "").strip().split()[0] if (text or "").strip() else ""
+    if not text:
+        return None
+    if re.fullmatch(r"\d{9,11}(\.\d+)?", text):
+        return float(text)
+    try:
+        d = datetime.fromisoformat(text.replace("Z", "+00:00"))
+        return (d if d.tzinfo else d.astimezone()).timestamp()
+    except ValueError:
+        return None
+
+
+class Paths:
+    def __init__(self, ops):
+        self.ops = Path(ops)
+        self.state = self.ops / "state"
+        self.w135 = self.ops / "W135-queue.txt"
+        self.alarms = self.state / "ALARMS"
+        self.wjson = self.state / "watchdog.json"
+        self.merge_queue = self.ops / "merge-queue.txt"
+        self.merge_hb = self.state / "merge.heartbeat"
+        self.pause = self.state / "filler-pause.until"
+        self.launch_queue = self.state / "launch-queue.txt"
+        self.lanes_jsonl = self.state / "lanes.jsonl"
+        self.merge_block = self.state / "MERGE_BLOCKED"
+        self.html = self.state / "claudewatch.html"
+
+
+def load_state(p: Paths) -> dict:
+    try:
+        d = json.loads(p.wjson.read_text(encoding="utf-8"))
+        if isinstance(d, dict):
+            d.setdefault("checks", {})
+            d.setdefault("aux", {})
+            return d
+    except (OSError, ValueError):
+        pass
+    return {"version": 1, "checks": {}, "aux": {}, "last_run": None}
+
+
+def save_state(p: Paths, st: dict) -> None:
+    p.state.mkdir(parents=True, exist_ok=True)
+    tmp = p.wjson.with_suffix(".tmp")
+    tmp.write_text(json.dumps(st, indent=1), encoding="utf-8")
+    os.replace(tmp, p.wjson)
+
+
+# ---------------------------------------------------------------------------------------------- running things
+def run(argv, timeout, cwd=None):
+    """(rc, stdout+stderr) of a child; rc None on timeout/launch failure. Console-child rules: no window, no focus."""
+    try:
+        kw = dict(capture_output=True, text=True, encoding="utf-8", errors="replace", stdin=subprocess.DEVNULL, timeout=timeout, cwd=cwd)
+        r = console_child.run_console(subprocess.run, argv, **kw) if console_child else subprocess.run(argv, **kw)
+        return r.returncode, (r.stdout or "") + (r.stderr or "")
+    except subprocess.TimeoutExpired:
+        return None, f"timed out after {timeout}s"
+    except OSError as ex:
+        return None, f"launch failed: {ex}"
+
+
+PY = ["py", "-3"] if os.name == "nt" and shutil.which("py") else [sys.executable]
+
+
+def tools_dir() -> Path:
+    for d in (MAIN_ROOT / "tools", HERE.parent):
+        if (d / "box_health.py").exists():
+            return d
+    return MAIN_ROOT / "tools"
+
+
+# ---------------------------------------------------------------------------------------------- collectors
+def collect_box(timeout=60) -> dict:
+    rc, out = run(PY + [str(tools_dir() / "box_health.py"), "--json"], timeout)
+    if rc is None or rc == 3:
+        return {"doc": None, "err": f"box unreachable: {out.strip()[:160]}"}
+    try:
+        doc = json.loads(out)
+    except ValueError:
+        return {"doc": None, "err": f"box_health gave no JSON (rc={rc}): {out.strip()[:120]}"}
+    return {"doc": doc, "err": None}
+
+
+def collect_lease(timeout=30) -> dict:
+    """Box-side STOP.until + STOP mtime + box clock, and the PC-side lease file."""
+    sys.path.insert(0, str(tools_dir()))
+    try:
+        import box_run  # noqa: PLC0415
+        out = box_run.ssh_out("echo STOPUNTIL=$(cat /workspace/filler/STOP.until 2>/dev/null); "
+                              "echo STOPMT=$(stat -c %Y /workspace/filler/STOP 2>/dev/null); echo NOW=$(date +%s)")
+    except Exception as ex:  # noqa: BLE001 - any failure is an unreadable lease
+        return {"err": f"lease probe failed: {ex}"}
+    kv = dict(re.findall(r"^(STOPUNTIL|STOPMT|NOW)=(.*)$", out or "", re.M))
+    if "NOW" not in kv or not kv["NOW"].strip().isdigit():
+        return {"err": "lease probe returned no clock"}
+    return {"err": None, "box_until": parse_when(kv.get("STOPUNTIL", "")), "stop_mtime": float(kv["STOPMT"]) if kv.get("STOPMT", "").strip().isdigit() else None,
+            "box_now": float(kv["NOW"])}
+
+
+def collect_slots(timeout=90) -> dict:
+    rc, out = run(PY + [str(tools_dir() / "lane_slot.py"), "status"], timeout, cwd=str(MAIN_ROOT))
+    if rc is None or rc != 0:
+        return {"slots": None, "err": f"lane_slot status failed: {out.strip()[:120]}"}
+    slots, claims = [], []
+    for ln in out.splitlines():
+        if ln.startswith("slot"):
+            free = ln[75:81].strip() == "yes"
+            slots.append({"slot": ln[:8].strip(), "free": free})
+            claim = ln[81:].strip()
+            if claim:
+                claims.append(claim.split()[0])
+    if not slots:
+        return {"slots": None, "err": "lane_slot status listed no slots"}
+    return {"slots": slots, "claims": claims, "err": None}
+
+
+def read_lines(path: Path):
+    try:
+        return path.read_text(encoding="utf-8-sig", errors="replace").splitlines()
+    except OSError:
+        return None
+
+
+def collect_jobs(p: Paths, jobs_root=None, now=None) -> dict:
+    """Latest lanes.jsonl row per lane name, joined with the Codex job json and its log."""
+    now = now or now_s()
+    root = Path(jobs_root or os.environ.get("CLAUDE_PLUGIN_DATA", "C:/Users/Joe/.claude/plugins/data/codex-openai-codex")) / "state"  # drive-path: ok
+    rows = {}
+    for ln in read_lines(p.lanes_jsonl) or []:
+        try:
+            r = json.loads(ln)
+            rows[r["job"]] = r
+        except (ValueError, KeyError):
+            continue
+    latest = {}
+    for r in sorted(rows.values(), key=lambda r: r.get("at", "")):
+        latest[r["name"]] = r
+    out = []
+    for name, r in latest.items():
+        try:
+            at = datetime.fromisoformat(r["at"].replace("Z", "+00:00")).timestamp()
+        except (KeyError, ValueError):
+            continue
+        if now - at > CFG["job_max_age_s"]:
+            continue
+        j, jerr = None, None
+        src = r.get("source")
+        cand = [Path(src)] if src else list(root.glob(f"*/jobs/{r['job']}.json"))
+        for c in cand:
+            try:
+                j = json.loads(c.read_text(encoding="utf-8"))
+                break
+            except (OSError, ValueError) as ex:
+                jerr = str(ex)
+        log = Path(j["logFile"]) if j and j.get("logFile") else (cand[0].with_suffix(".log") if cand else None)
+        text = ""
+        res = Path(r["result"]) if r.get("result") else p.ops / "reviews" / "sol" / f"{name}.md"
+        try:
+            text = res.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            pass
+        out.append({"name": name, "job": r["job"], "at": at, "row_state": r.get("state"), "job_json": j, "job_err": jerr,
+                    "log_mtime": (log.stat().st_mtime if log and log.exists() else None), "result_text": text})
+    return {"jobs": out, "any_open": any(r.get("state") not in ("DONE", "FAILED") for r in latest.values()), "names": set(latest)}
+
+
+def collect_drives() -> dict:
+    out = {}
+    for d in CFG["drives"]:
+        try:
+            out[d] = shutil.disk_usage(d).free / 2**30
+        except OSError:
+            continue
+    return out
+
+
+def collect_main_red(timeout=360) -> dict:
+    mra = tools_dir() / "main_red_alarm.py"
+    if not mra.exists():
+        mra = HERE.parent / "main_red_alarm.py"
+    if not mra.exists():
+        return {"rc": None, "text": "main_red_alarm.py not found next to the tools"}
+    rc, out = run(PY + [str(mra), "--root", str(MAIN_ROOT), "check"], timeout)
+    return {"rc": rc, "text": out.strip().splitlines()[-1] if out.strip() else ""}
+
+
+def collect_all(p: Paths, now=None) -> dict:
+    now = now or now_s()
+    mq = read_lines(p.merge_queue)
+    try:
+        hb = p.merge_hb.stat().st_mtime
+    except OSError:
+        hb = None
+    lq = read_lines(p.launch_queue) or []
+    pause = None
+    try:
+        pause = parse_when(p.pause.read_text(encoding="utf-8"))
+    except OSError:
+        pass
+    return {
+        "now": now, "box": collect_box(), "lease": collect_lease(), "pc_pause_until": pause, "slots": collect_slots(),
+        "merge_lines": mq, "merge_hb": hb, "launch_backlog": len([x for x in lq if x.strip() and not x.lstrip().startswith("#")]),
+        "jobs": collect_jobs(p, now=now), "w135": (read_lines(p.w135) or [])[-600:], "drives": collect_drives(),
+        "main_red": collect_main_red(),
+    }
+
+
+# ---------------------------------------------------------------------------------------------- evaluation (pure)
+def open_merge_items(lines):
+    return [x for x in (lines or []) if x.strip() and not x.lstrip().startswith("#") and not DONE_SKIP.search(x)]
+
+
+def merge_ticket_queued(doc) -> bool:
+    q = doc.get("build_queue") or {}
+    gate = ((doc.get("supervisor") or {}).get("gate_gpu") or {}).get("gate_active")
+    names = [t.get("lane", "") for t in (q.get("holders") or []) + (q.get("waiters") or [])]
+    return bool(gate) or any(re.search(r"merge|gate", n, re.I) for n in names)
+
+
+def lease_valid(rd, doc, now) -> tuple[bool, str]:
+    """(valid, text) for STOP leases: state/filler-pause.until or the box STOP.until; an expired lease is not valid."""
+    seen = []
+    pc = rd.get("pc_pause_until")
+    if pc is not None:
+        seen.append(("pc", pc))
+    le = rd.get("lease") or {}
+    if le.get("box_until") is not None:
+        # translate the box clock to ours
+        off = (le.get("box_now") or now) - now
+        seen.append(("box", le["box_until"] - off))
+    for k, until in seen:
+        if until > now:
+            return True, f"{k} lease valid for {int((until - now) / 60)} min"
+    return False, ("lease expired" if seen else "no lease")
+
+
+def evaluate(rd: dict, st: dict, now: float, inject=None) -> list[Result]:
+    R: list[Result] = []
+    box, doc = rd["box"], rd["box"].get("doc")
+    aux = st.setdefault("aux", {})
+    open_items = open_merge_items(rd.get("merge_lines"))
+
+    # ---- box reachability / freshness / disk / supervisor
+    if doc is None:
+        R.append(Result("box_unreachable", "UNKNOWN", box.get("err") or "no box reading", probes=2))
+    else:
+        age = None
+        try:
+            age = now - datetime.strptime(doc["time"], "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc).timestamp()
+        except (KeyError, ValueError):
+            pass
+        if age is None or age > CFG["box_stale_s"]:
+            R.append(Result("box_unreachable", "UNKNOWN", f"box reading stale/undated (age {None if age is None else int(age)}s)", probes=2))
+        else:
+            R.append(Result("box_unreachable"))
+    fresh = doc is not None and not any(r.check == "box_unreachable" and r.bad for r in R)
+    if fresh:
+        d = doc.get("disk") or {}
+        free = d.get("free_gb")
+        floor = d.get("floor_gb") or CFG["box_floor_gb"]
+        R.append(Result("box_disk", "ALARM" if free is None or free < floor else None, f"box free {free} GB < floor {floor}", probes=2))
+        sup = doc.get("supervisor") or {}
+        hb = sup.get("heartbeat_age_s")
+        R.append(Result("box_supervisor", "ALARM" if hb is None or hb > CFG["sup_hb_s"] or sup.get("alive") is False else None,
+                        f"box-supervisor heartbeat {hb}s alive={sup.get('alive')}", probes=2))
+        probs = doc.get("problems") or []
+        nj = [x for x in probs if "running ninja" in x]
+        tick = len((doc.get("build_queue") or {}).get("holders") or [])
+        R.append(Result("box_ninja_width", "ALARM" if nj else None, f"{'; '.join(nj)} (ticket holders {tick}; alarm only, nothing is killed)", probes=2))
+        af = [x for x in probs if "affinity" in x]
+        R.append(Result("box_affinity", "ALARM" if af else None, "; ".join(af), probes=2))
+        dr = [x for x in probs if "cores.env" in x]
+        R.append(Result("box_cores_drift", "ALARM" if dr else None, "; ".join(dr), probes=2))
+        gate = ((sup.get("gate_gpu") or {}).get("gate_gpu"))
+        gate = 3 if gate is None else gate
+        games = {g["index"]: len([x for x in (g.get("procs") or []) if re.search(r"/mc2(\.exe)?$|mc2$", x.get("name", ""))])
+                 for g in doc.get("gpus") or [] if g.get("index") != gate}
+        stacked = [i for i, n in games.items() if n >= 2]
+        R.append(Result("box_game_pins", "ALARM" if stacked and any(n == 0 for n in games.values()) else None,
+                        f"games per GPU {games}: GPU {stacked} has 2+ while another has 0", probes=2))
+        rel = [x for x in probs + (doc.get("warnings") or []) if re.search(r"release.*(main|queue)|not built from", x)]
+        R.append(Result("box_release", "ALARM" if rel else None, "; ".join(rel), probes=2))
+
+        # ---- idle GPUs while work waits, and the filler STOP / lease
+        gpus = [g for g in doc.get("gpus") or [] if g.get("index") != gate]
+        utils = [g.get("util_pct") for g in gpus]
+        stopped = bool((doc.get("filler") or {}).get("stopped"))
+        waiters = len((doc.get("build_queue") or {}).get("waiters") or []) + sum(int(g.get("waiters") or 0) for g in doc.get("gpus") or [])
+        backlog = []
+        if waiters:
+            backlog.append(f"{waiters} queued")
+        if stopped:
+            backlog.append("filler STOPped")
+        if open_items:
+            backlog.append(f"{len(open_items)} merge items")
+        ok_util = [u for u in utils if isinstance(u, (int, float))]
+        mean = sum(ok_util) / len(ok_util) if ok_util else None
+        valid, ltext = lease_valid(rd, doc, now)
+        le = rd.get("lease") or {}
+        mt = le.get("stop_mtime")
+        stop_since = (now - (le["box_now"] - mt)) if mt is not None and le.get("box_now") else None
+        ticket = merge_ticket_queued(doc)
+        restart_ok = stopped and not valid and not ticket
+        if stopped and le.get("err") and not valid:
+            R.append(Result("filler_stop", "UNKNOWN", f"filler STOPped and the lease could not be read: {le['err']}", probes=2))
+        else:
+            why = f"{ltext}; " + ("a merge ticket is queued, not restarting" if ticket else "restart is automatic")
+            R.append(Result("filler_stop", "ALARM" if stopped and not valid else None, f"STOP set, {why}", min_age=CFG["filler_stop_s"],
+                            since=stop_since, action="filler_restart" if restart_ok else None))
+        if mean is None:
+            R.append(Result("box_idle", "UNKNOWN", "no GPU utilisation readings", probes=2))
+        else:
+            idle = mean < CFG["gpu_idle_pct"] and bool(backlog)
+            R.append(Result("box_idle", "ALARM" if idle else None, f"GPU mean util {mean:.0f}% (<{CFG['gpu_idle_pct']}%) while {', '.join(backlog)}",
+                            min_age=CFG["gpu_idle_s"], action="filler_restart" if restart_ok else None, push=False))
+    else:
+        for c in ("box_disk", "box_supervisor", "box_ninja_width", "box_affinity", "box_cores_drift", "box_game_pins", "box_release", "filler_stop", "box_idle"):
+            R.append(Result(c, "UNKNOWN", "no fresh box reading", probes=2))
+
+    # ---- PC slot free while a backlog waits
+    sl = rd["slots"]
+    if sl.get("slots") is None:
+        R.append(Result("pc_slot_free", "UNKNOWN", sl.get("err") or "no slot reading", probes=2))
+    else:
+        free = [s["slot"] for s in sl["slots"] if s["free"]]
+        backlog_n = rd.get("launch_backlog", 0)
+        R.append(Result("pc_slot_free", "ALARM" if free and backlog_n else None,
+                        f"free {','.join(free)} while {backlog_n} launch-queue item(s) wait", min_age=CFG["slot_free_s"]))
+
+    # ---- merge queue
+    head = open_items[0] if open_items else None
+    if rd.get("merge_lines") is None:
+        R.append(Result("merge_head", "UNKNOWN", "merge-queue.txt unreadable"))
+    elif head is None:
+        aux.pop("merge_head", None)
+        R.append(Result("merge_head"))
+    else:
+        h = hashlib.sha1(head.encode()).hexdigest()[:12]
+        mh = aux.get("merge_head") or {}
+        if mh.get("hash") != h:
+            mh = {"hash": h, "since": now, "line": head[:100]}
+            aux["merge_head"] = mh
+        age = now - mh["since"]
+        R.append(Result("merge_head", "ALARM" if age >= CFG["merge_head_s"] else None,
+                        f"head `{head[:60]}` waiting {int(age / 60)} min" + (" OWNER-PUSH" if age >= CFG["merge_head_push_s"] else ""),
+                        push=age >= CFG["merge_head_push_s"]))
+    if open_items:
+        hb = rd.get("merge_hb")
+        if hb is None:
+            R.append(Result("merge_heartbeat", "UNKNOWN", "state/merge.heartbeat missing with a non-empty merge queue"))
+        else:
+            R.append(Result("merge_heartbeat", "ALARM" if now - hb > CFG["merge_hb_s"] else None, f"merge heartbeat {int((now - hb) / 60)} min old"))
+    else:
+        R.append(Result("merge_heartbeat"))
+
+    # ---- jobs
+    jb = rd["jobs"]
+    seen_jobs = set()
+    for j in jb.get("jobs", []):
+        tag, why = None, ""
+        js, age = j["job_json"], now - j["at"]
+        status = (js or {}).get("status")
+        if j["row_state"] not in ("DONE",) and status in ("running", "queued", None) and (
+                (js is None and age > CFG["job_ghost_s"]) or (js is not None and age > CFG["job_ghost_s"] and not js.get("pid") and j["log_mtime"] is None)):
+            tag, why = "GHOST", "no pid/log within 120 s of launch"
+        elif status == "running" and j["log_mtime"] is not None and now - j["log_mtime"] > CFG["job_stall_s"]:
+            tag, why = "STALL", f"log silent {int((now - j['log_mtime']) / 60)} min"
+        elif status in ("failed", "cancelled", "killed") or (j["row_state"] == "FAILED" and status != "completed"):
+            tag, why = "FAILED", f"job status {status or j['row_state']}"
+        elif status == "completed" and j["result_text"]:
+            txt = j["result_text"].strip()
+            if REFUSAL.search(txt[:1500]):
+                tag, why = "REFUSED", "result text reads as a refusal"
+            elif ASKING.search(txt[-600:]):
+                tag, why = "ASKED", "final text asks a question"
+        for t in ("GHOST", "STALL", "FAILED", "REFUSED", "ASKED"):
+            k = f"job:{j['name']}:{t}"
+            if t == tag:
+                R.append(Result(k, "ALARM", f"{j['job']} {why}"))
+                seen_jobs.add(k)
+    # ---- W135 LAUNCHED lines with no registry row / claim / job id
+    names = set(jb.get("names") or []) | set(rd["slots"].get("claims") or [])
+    today = datetime.fromtimestamp(now).strftime("%Y-%m-%d")
+    for ln in rd.get("w135") or []:
+        m = re.match(r"^(\d\d):(\d\d)\s", ln)
+        lm = re.search(r"\bLANE\s+([\w.-]+)\s+LAUNCHED\b", ln)
+        if not (m and lm):
+            continue
+        t = datetime.strptime(f"{today} {m[1]}:{m[2]}", "%Y-%m-%d %H:%M").timestamp()
+        if t > now:
+            t -= 86400
+        age = now - t
+        nm = lm[1]
+        if CFG["launch_ghost_s"] <= age <= CFG["launch_window_s"] and nm not in names and not re.search(r"\btask-[a-z0-9]+-[a-z0-9]+\b", ln):
+            R.append(Result(f"ghost_launch:{nm}", "ALARM", f"W135 says {nm} LAUNCHED {int(age / 60)} min ago; no lanes.jsonl row, slot claim or job id"))
+
+    # ---- drives
+    low = {d: round(v, 1) for d, v in rd["drives"].items() if v < CFG["drive_floor_gb"]}
+    R.append(Result("drive_space", "ALARM" if low else None, f"below {CFG['drive_floor_gb']} GB free: {low}", probes=2))
+
+    # ---- main red
+    mr = rd["main_red"]
+    if mr.get("rc") is None:
+        R.append(Result("main_red", "UNKNOWN", mr.get("text") or "main_red_alarm gave no verdict"))
+    elif mr["rc"] == 0:
+        R.append(Result("main_red"))
+    elif mr["rc"] == 1:
+        R.append(Result("main_red", "ALARM", mr.get("text", "main RED or UNVERIFIED") + " (merges blocked: state/MERGE_BLOCKED)", push=True))
+    else:
+        R.append(Result("main_red", "UNKNOWN", f"main_red_alarm rc={mr['rc']}: {mr.get('text', '')}"))
+
+    # ---- the box companion heartbeat (written by the box qc sampler; its absence is only an alarm once the box side is deployed)
+    qa = rd.get("qc_age")
+    if rd.get("qc_expected") and (qa is None or qa > CFG["qc_hb_s"]):
+        R.append(Result("box_qc_heartbeat", "UNKNOWN", f"/workspace/state/qc.json heartbeat {qa}s old (> {CFG['qc_hb_s']}s)", probes=2))
+    elif rd.get("qc_expected"):
+        R.append(Result("box_qc_heartbeat"))
+    if rd.get("qc_alarms"):
+        R.append(Result("box_qc_alarms", "ALARM", "box companion reports: " + "; ".join(rd["qc_alarms"])[:300], probes=2))
+    else:
+        R.append(Result("box_qc_alarms"))
+    if inject:
+        R = inject_faults(R, st, now, inject)
+    return R
+
+
+def inject_faults(R, st, now, kind):
+    """Fixture mode: overlay a synthetic fault whose condition began long enough ago to fire at once."""
+    spec = {"box_idle": ("box_idle", "UNKNOWN" if False else "ALARM", "[INJECTED] GPU mean util 0% (<20%) while filler STOPped"),
+            "filler_stop": ("filler_stop", "ALARM", "[INJECTED] STOP set, no lease"),
+            "merge_head": ("merge_head", "ALARM", "[INJECTED] head waiting 45 min"),
+            "box_unreachable": ("box_unreachable", "UNKNOWN", "[INJECTED] box unreachable")}
+    if kind not in spec:
+        raise SystemExit(f"--inject: unknown kind {kind}; choose from {', '.join(spec)}")
+    c, bad, detail = spec[kind]
+    R = [r for r in R if r.check != c]
+    R.append(Result(c, bad, detail, since=now - 3600, probes=1))
+    st["checks"].setdefault(c, {})["streak"] = 99
+    return R
+
+
+# ---------------------------------------------------------------------------------------------- state machine
+def apply(st: dict, results: list[Result], now: float, actions: dict, ack_events=None) -> tuple[list[str], bool]:
+    """Fold this pass into the state. Returns (W135 lines without the HH:MM prefix, any NEW alarm)."""
+    lines, new_alarm = [], False
+    checks = st.setdefault("checks", {})
+    done = {}
+    present = {r.check for r in results}
+    for r in results:
+        e = checks.setdefault(r.check, {"status": "OK", "since": None, "streak": 0, "detail": ""})
+        prior = e.get("status", "OK")
+        if r.bad:
+            e["streak"] = e.get("streak", 0) + 1
+            if r.since is not None:
+                e["cond_since"] = r.since if e.get("cond_since") is None else min(e["cond_since"], r.since)
+            elif e.get("cond_since") is None:
+                e["cond_since"] = now
+            fire = e["streak"] >= r.probes and now - e["cond_since"] >= r.min_age
+        else:
+            e["streak"], e["cond_since"], fire = 0, None, False
+        e["detail"], e["last_seen"], e["push"] = r.detail, now, r.push
+        if fire:
+            auto = None
+            if r.action and r.action in actions:
+                if r.action not in done:
+                    done[r.action] = actions[r.action]()
+                ok, txt = done[r.action]
+                auto = (ok, txt)
+            if auto and auto[0]:
+                if prior != "OK":
+                    e["status"], e["since"] = "OK", None
+                lines.append(f"AUTO {r.check} {auto[1]}")
+                e["last_auto"] = now
+                continue
+            if auto:
+                r.detail += f" [auto action failed: {auto[1]}]"
+                e["detail"] = r.detail
+            if prior == "ACKED" and e.get("acked_kind") == r.bad:
+                continue
+            if prior != r.bad:
+                e["status"], e["since"], e["acked_kind"] = r.bad, now, None
+                lines.append(f"ALARM {r.check} {r.detail}" if r.bad == "ALARM" else f"ALARM {r.check} UNKNOWN: {r.detail}")
+                new_alarm = True
+        elif not r.bad and prior != "OK":
+            e["status"], e["since"], e["acked_kind"] = "OK", None, None
+            lines.append(f"CLEAR {r.check} {r.detail or 'back to normal'}")
+    for name, e in checks.items():  # checks that vanished (a job acked or finished) clear
+        if name not in present and e.get("status") != "OK":
+            e.update(status="OK", since=None, streak=0, cond_since=None)
+            lines.append(f"CLEAR {name} no longer reported")
+    st["last_run"] = now
+    return lines, new_alarm
+
+
+def ack(st: dict, check: str, now: float, note="") -> str:
+    e = st.get("checks", {}).get(check)
+    if not e or e.get("status") not in ("ALARM", "UNKNOWN"):
+        return f"{check}: nothing to ack (status {e.get('status') if e else 'unknown check'})"
+    e["acked_kind"], e["status"], e["acked_at"], e["ack_note"] = e["status"], "ACKED", now, note
+    return f"{check}: ACKED"
+
+
+def alarms_text(st: dict, now: float) -> str:
+    out = []
+    for name, e in sorted(st.get("checks", {}).items()):
+        if e.get("status") in ("ALARM", "UNKNOWN"):
+            age = int((now - (e.get("since") or now)) / 60)
+            out.append(f"{e['status']} {name} (since {hhmm(e.get('since'))}, {age} min){' [OWNER-PUSH]' if e.get('push') else ''}: {e.get('detail', '')}")
+    return "\n".join(out) + ("\n" if out else "")
+
+
+# ---------------------------------------------------------------------------------------------- actions
+def act_filler_restart() -> tuple[bool, str]:
+    """The ONLY box action: start the idle filler with its own script (run.sh clears STOP; it stops nothing)."""
+    sys.path.insert(0, str(tools_dir()))
+    try:
+        import box_run  # noqa: PLC0415
+        out = box_run.ssh_out("bash /workspace/filler/run.sh")
+    except Exception as ex:  # noqa: BLE001
+        return False, f"run.sh failed: {ex}"
+    ok = "started" in out or "alive" in out
+    return ok, ("restarted the idle filler (bash /workspace/filler/run.sh): " + " ".join(out.split())[:120]) if ok else f"run.sh gave: {out.strip()[:120]}"
+
+
+def act_lanes_poll(p: Paths) -> tuple[bool, str]:
+    rc, out = run(PY + [str(p.ops / "lanes.py"), "poll"], CFG["poll_timeout"], cwd=str(p.ops))
+    return rc is not None, " | ".join(x for x in out.splitlines() if re.match(r"(DONE|FAILED) ", x))[:300]
+
+
+# ---------------------------------------------------------------------------------------------- one pass
+def pass_once(p: Paths, now=None, readings=None, inject=None, actions=None, notify=None) -> dict:
+    now = now or now_s()
+    p.state.mkdir(parents=True, exist_ok=True)
+    st = load_state(p)
+    acts = {"filler_restart": act_filler_restart} if actions is None else actions
+    poll_line = None
+    if readings is None:
+        readings = collect_all(p, now)
+        if readings["jobs"]["any_open"] and "lanes_poll" not in (acts.get("_skip") or ()):
+            ok, txt = act_lanes_poll(p)
+            if txt:
+                poll_line = f"AUTO lanes_poll collected: {txt}"
+            readings["jobs"] = collect_jobs(p, now=now)  # re-read after the poll
+    results = evaluate(readings, st, now, inject)
+    lines, new_alarm = apply(st, results, now, acts)
+    if poll_line:
+        lines.insert(0, poll_line)
+    save_state(p, st)
+    if lines:
+        with p.w135.open("ab") as f:
+            for ln in lines:
+                f.write(f"{hhmm(now)} WATCHDOG {ln}\n".encode("utf-8"))
+    txt = alarms_text(st, now)
+    p.alarms.write_text(txt, encoding="utf-8")
+    mr = st["checks"].get("main_red", {}).get("status")
+    if mr in ("ALARM", "ACKED"):
+        p.merge_block.write_text(st["checks"]["main_red"].get("detail", "main red"), encoding="utf-8")
+    elif p.merge_block.exists():
+        p.merge_block.unlink()
+    new = [ln for ln in lines if ln.startswith("ALARM")]
+    if notify and new:
+        try:
+            notify(new)
+        except Exception as ex:  # noqa: BLE001 - a failed toast must never stop the watchdog
+            print(f"watchdog: notify failed: {ex}", file=sys.stderr)
+    return {"state": st, "lines": lines, "new_alarm": new_alarm, "alarms": txt, "results": results}
+
+
+def main(argv=None) -> int:
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--ops-dir", default=OPS_DEFAULT)
+    g = ap.add_mutually_exclusive_group(required=True)
+    g.add_argument("--once", action="store_true")
+    g.add_argument("--loop", type=int, metavar="SECONDS")
+    g.add_argument("--ack", metavar="CHECK")
+    g.add_argument("--status", action="store_true")
+    ap.add_argument("--note", default="")
+    ap.add_argument("--exit-on-alarm", action="store_true")
+    ap.add_argument("--inject", metavar="KIND")
+    a = ap.parse_args(argv)
+    p = Paths(a.ops_dir)
+    if a.ack:
+        st = load_state(p)
+        print(ack(st, a.ack, now_s(), a.note))
+        save_state(p, st)
+        p.alarms.write_text(alarms_text(st, now_s()), encoding="utf-8")
+        return 0
+    if a.status:
+        st = load_state(p)
+        for n, e in sorted(st["checks"].items()):
+            print(f"{e.get('status', '?'):8} {n:28} {e.get('detail', '')[:110]}")
+        print(f"last_run {hhmm(st.get('last_run')) if st.get('last_run') else 'never'}")
+        return 0
+    while True:
+        r = pass_once(p, inject=a.inject)
+        for ln in r["lines"]:
+            print(f"WATCHDOG {ln}")
+        if a.once:
+            return 2 if (a.exit_on_alarm and r["new_alarm"]) else (1 if r["alarms"] else 0)
+        if a.exit_on_alarm and r["new_alarm"]:
+            return 2
+        time.sleep(max(5, a.loop))
+
+
+if __name__ == "__main__":
+    sys.exit(main())
