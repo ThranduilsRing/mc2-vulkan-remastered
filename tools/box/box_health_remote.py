@@ -509,7 +509,9 @@ def corrected(now, problems):
     shim_ok = os.path.isfile(shim) and "Box ninja shim" in read(shim)[:400]
     if not shim_ok:
         problems.append(f"ninja shim missing at {shim}: an old client's -j30 build would run unclamped (deploy: py -3 tools/box_run.py --deploy-box)")
-    return {"game_pins": pins, "ninja_clamps": clamps, "ninja_shim": shim_ok, "note": "corrected automatically, not problems"}
+    qc = read_json(os.environ.get("MC2_BOX_QC_JSON", sup.W + "/state/qc.json")) or {}
+    return {"game_pins": pins, "ninja_clamps": clamps, "ninja_shim": shim_ok, "ninja_kills": [e for e in qc.get("events", []) if isinstance(e, str)][-10:],
+            "note": "corrected automatically, not problems"}
 
 
 def starvation(gpu_docs, queued, problems):
