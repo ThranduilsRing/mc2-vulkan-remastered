@@ -80,6 +80,7 @@ def main() -> int:
     ap.add_argument("--classic-assets", action="store_true")
     ap.add_argument("--budget", type=int, default=240, help="seconds allowed after the mission starts")
     ap.add_argument("--env-declare", action="append", default=[], metavar="MC2_KEY=VALUE", help="opt an MC2_* var into the game environment (repeatable)")
+    ap.add_argument("--commands", type=Path, help="UI command-channel script (one verb per line, `at +N <verb>` stages by render frame) copied to <out>/ui_commands.txt and armed as MC2_UI_COMMAND_FILE with MC2_TEST_SPAWN=1; the .ack lands next to it")
     a = ap.parse_args()
 
     if a.live:
@@ -92,6 +93,13 @@ def main() -> int:
         dx, dy = (float(v) for v in a.dpos.split(","))
         spec = pan_spec(marks[0], a.frames, a.drot, (dx, dy), a.start_frame)
         declared = {"MC2_CAMERA_PARK": spec}
+    if a.commands:
+        a.out_dir.mkdir(parents=True, exist_ok=True)
+        _cmd = a.out_dir.resolve() / "ui_commands.txt"
+        _cmd.write_text(a.commands.read_text(encoding="utf-8"), encoding="utf-8")
+        _cmd.with_name(_cmd.name + ".ack").unlink(missing_ok=True)
+        declared.update({"MC2_UI_COMMAND_FILE": str(_cmd), "MC2_TEST_SPAWN": "1"})
+        declared["MC2_DIAG_TAGS"] = ",".join(t for t in (declared.get("MC2_DIAG_TAGS", ""), "CMD_VERB") if t)
     for _d in a.env_declare:
         _k, _, _v = _d.partition("=")
         declared[_k] = _v
@@ -138,6 +146,9 @@ def main() -> int:
                 proc.wait(timeout=10)
             except subprocess.TimeoutExpired:
                 proc.kill()
+    _ack = out / "ui_commands.txt.ack"
+    if a.commands and _ack.exists():
+        (out / "ui_ack.txt").write_text(_ack.read_text(encoding="utf-8", errors="replace"), encoding="utf-8")   # .ack is not a copied-back extension on the box
     pngs = sorted(out.glob("seq_*.png"))
     diffs = frame_diffs(pngs) if pngs else []
     summary = {"mission": mission, "park": spec, "wall_s": round(time.time() - t0, 1), "pngs": len(pngs), "wanted": a.frames + 1,

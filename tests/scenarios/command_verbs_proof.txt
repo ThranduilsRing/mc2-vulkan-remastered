@@ -1,0 +1,6 @@
+teleport 515 3800 4800
+at +50 select-object 46126
+at +90 destroy-building 50436
+at +130 kill-generator nearest
+at +170 walk-unit-offscreen 515 3300,4300
+at +230 select-object off
