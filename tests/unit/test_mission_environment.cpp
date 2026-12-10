@@ -49,6 +49,7 @@ extern "C" void batcher_setMechSpecularStrength(float v) { specular=v; }
 class gosPostProcess;
 gosPostProcess* getGosPostProcess() { return nullptr; }  // cloud knobs: no post-process in the unit tier
 void mc2SetCloudWaterScale(float) {}
+extern "C" void gos_SetFogOfWarStrength(float) {}   // fog-of-war strength knob: no post-process in the unit tier
 void gos_SetTerrainClassGrass(float a,float b,float c,float d) { grass={a,b,c,d}; }
 void gos_GetTerrainClassGrass(float* a,float* b,float* c,float* d) { *a=grass[0];*b=grass[1];*c=grass[2];*d=grass[3]; }
 void gos_SetTerrainClassDirt(float a,float b,float c,float d) { dirt={a,b,c,d}; }
