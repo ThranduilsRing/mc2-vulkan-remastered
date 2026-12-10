@@ -12,6 +12,7 @@
 #include "code/missile_presentation.h"
 #include "mclib/effect_resources.h"
 #include "mclib/weaponfx.h"
+#include "mclib/mathfunc.h"
 #include "mclib/file.h"
 #include "mclib/paths.h"
 #include "mclib/fx_def_registry.h"
@@ -41,9 +42,11 @@ constexpr Preset kPresets[] = {
 };
 
 // Single effects (no beam), named by --fx but never part of "all": effects.csv row 39 Mech_Explosion, row 48 Mech_Smoking (weaponfx.h).
-struct StaticPreset { const char* name; int row; bool loop; float period; };
+// ppc / missile: effects.csv rows 4 (ppc_trail / PPC_flare / ppc_hit) and 8 (srm_trail / Missile_flare / missile_hit); a projectile that flies `flight` s.
+struct StaticPreset { const char* name; int row; bool loop; float period; float flight; };
 constexpr StaticPreset kStaticPresets[] = {
-    {"explosion", MECH_EXPLOSION_ID, false, 3.0f}, {"smoke", MECH_SMOKE_ID, true, 1000.0f},
+    {"explosion", MECH_EXPLOSION_ID, false, 3.0f, 0}, {"smoke", MECH_SMOKE_ID, true, 1000.0f, 0},
+    {"ppc", 4, false, 3.0f, 0.6f}, {"missile", 8, false, 3.5f, 1.1f},
 };
 
 bool readShot(Shot& s) {
@@ -88,7 +91,9 @@ std::vector<Shot> loadShots(const std::string& list) {
             s.loop = p.loop;
             s.period = p.period;
             s.effectRow = p.row;
-            s.muzzle = s.target = {0, 28.0f * float(row), 6};
+            s.flight = p.flight;
+            if (p.flight > 0) { s.muzzle.y += 28.0f * float(row); s.target.y += 28.0f * float(row); }   // a projectile flies across its lane like a beam
+            else s.muzzle = s.target = {0, 28.0f * float(row), 6};
             ++row;
             out.push_back(s);
         }
@@ -142,8 +147,9 @@ WeaponEffects g_weaponEffects;
 struct ShotFx {
     int cycle = -1;
     double last = 0;
-    gosFX::EffectPtr muzzle, impact;   // impact = the ground miss spark, or the water-miss puff over water
-    glm::mat4 muzzleOrigin{1.0f}, impactOrigin{1.0f};
+    gosFX::EffectPtr muzzle, impact, trail;   // trail: the flying PPC / missile effect (flight shots only)
+    bool impactStarted = false;               // the impact effect is live (flight shots start it at arrival)   // impact = the ground miss spark, or the water-miss puff over water
+    glm::mat4 muzzleOrigin{1.0f}, impactOrigin{1.0f}, trailOrigin{1.0f};
 };
 std::vector<ShotFx> g_shotFx;
 
@@ -178,8 +184,22 @@ glm::mat4 impactOrigin(const Shot& s) {
     return origin;
 }
 
+// The flying effect's matrix, weaponbolt_update.cpp's: at the projectile, turned against the heading (Effect_Against_Motion, -angle).
+glm::mat4 flightOrigin(const Shot& s, float f) {
+    glm::vec3 muzzle = s.muzzle, target = s.target;
+    const glm::vec3 at = muzzle + (target - muzzle) * f;
+    glm::vec3 render;
+    mc2ToRender(render, at);
+    glm::mat4 origin(1.0f);
+    mc2::math::buildRotation(origin, mc2::math::Euler(0.0f, 0.0f, 0.0f));
+    mc2::math::buildTranslation(origin, render);
+    const float rotation = -world_angle_between(muzzle, target);
+    const glm::quat rot = mc2::math::quatFromEuler(mc2::math::Euler(0.0f, rotation * DEGREES_TO_RADS, 0.0f));
+    return mc2::math::multiply(gosFX::Effect_Against_Motion, rot) * origin;
+}
+
 void stepEffects(const std::vector<Shot>& shots, float time) {
-    if (g_shotFx.size() != shots.size()) { for (auto& f : g_shotFx) { retire(f.muzzle); retire(f.impact); } g_shotFx.clear(); g_shotFx.resize(shots.size()); }
+    if (g_shotFx.size() != shots.size()) { for (auto& f : g_shotFx) { retire(f.muzzle); retire(f.impact); retire(f.trail); } g_shotFx.clear(); g_shotFx.resize(shots.size()); }
     for (size_t i = 0; i < shots.size(); ++i) {
         const Shot& s = shots[i];
         auto& st = g_shotFx[i];
@@ -188,10 +208,15 @@ void stepEffects(const std::vector<Shot>& shots, float time) {
         const double cycleStart = double(cycle) * s.period;
         const float seed = 0.25f + 0.1f * float(i);   // fixed per shot: two runs of one command draw the same sparks
         if (cycle != st.cycle) {   // a new shot: the weapon fires, the muzzle flash starts, the beam lands and its impact effect starts
-            retire(st.muzzle); retire(st.impact);
+            retire(st.muzzle); retire(st.impact); retire(st.trail);
+            st.impactStarted = false;
             st.cycle = cycle;
             st.last = cycleStart;
-            if (!s.beam) {   // explosion / smoke: the game's carnage and Mech3DAppearance::startSmoking start the named effect at the object (smoke loops)
+            if (s.flight > 0) {   // PPC / missile: the weapon fires (muzzle flash), the trail flies, the hit effect starts at arrival (weaponbolt_update.cpp presentation)
+                st.muzzle = makeEffect(g_weaponEffects.GetEffectMuzzleFlashName(s.effectRow));
+                st.trail = makeEffect(g_weaponEffects.GetEffectName(s.effectRow), gosFX::Effect::ExecuteFlag | gosFX::Effect::LoopFlag);
+                st.impact = makeEffect(g_weaponEffects.GetEffectHitName(s.effectRow));
+            } else if (!s.beam) {   // explosion / smoke: the game's carnage and Mech3DAppearance::startSmoking start the named effect at the object (smoke loops)
                 st.muzzle = nullptr;
                 st.impact = makeEffect(g_weaponEffects.GetEffectName(s.effectRow),
                                        s.loop ? (gosFX::Effect::ExecuteFlag | gosFX::Effect::LoopFlag) : gosFX::Effect::ExecuteFlag);
@@ -203,14 +228,26 @@ void stepEffects(const std::vector<Shot>& shots, float time) {
             st.impactOrigin = impactOrigin(s);
             mc2::math::Obb bounds{};
             if (st.muzzle) { gosFX::Effect::ExecuteInfo info(cycleStart, &st.muzzleOrigin, &bounds, seed); st.muzzle->Start(&info); }
-            if (st.impact) { gosFX::Effect::ExecuteInfo info(cycleStart, &st.impactOrigin, &bounds, seed); st.impact->Start(&info); }
+            if (st.impact && s.flight <= 0) { gosFX::Effect::ExecuteInfo info(cycleStart, &st.impactOrigin, &bounds, seed); st.impact->Start(&info); st.impactStarted = true; }
+            if (st.trail) { st.trailOrigin = flightOrigin(s, 0.0f); gosFX::Effect::ExecuteInfo info(cycleStart, &st.trailOrigin, &bounds, seed); st.trail->Start(&info); }
         }
         // Catch the effects up to the scene clock in frame-sized steps (a still at --time T has the effects T seconds old).
         for (double t = st.last; t < time;) {
             t = std::min(t + 1.0 / 60.0, double(time));
             mc2::math::Obb bounds{};
+            if (st.trail) {
+                const float f = float((t - cycleStart) / s.flight);
+                if (f >= 1.0f) {   // arrival: the trail ends, the hit effect starts at the target
+                    retire(st.trail);
+                    if (st.impact) { gosFX::Effect::ExecuteInfo info(t, &st.impactOrigin, &bounds, seed); st.impact->Start(&info); st.impactStarted = true; }
+                } else {
+                    st.trailOrigin = flightOrigin(s, f);
+                    gosFX::Effect::ExecuteInfo info(t, &st.trailOrigin, &bounds);
+                    if (!st.trail->Execute(&info)) retire(st.trail);
+                }
+            }
             if (st.muzzle) { gosFX::Effect::ExecuteInfo info(t, &st.muzzleOrigin, &bounds); if (!st.muzzle->Execute(&info)) retire(st.muzzle); }
-            if (st.impact) { gosFX::Effect::ExecuteInfo info(t, &st.impactOrigin, &bounds); if (!st.impact->Execute(&info)) retire(st.impact); }
+            if (st.impact && st.impactStarted) { gosFX::Effect::ExecuteInfo info(t, &st.impactOrigin, &bounds); if (!st.impact->Execute(&info)) retire(st.impact); }
         }
         st.last = time;
     }
@@ -223,7 +260,8 @@ void drawEffects(const MidLevelRenderer::MLRState& state) {
     draw.m_clippingFlags = 0x0;
     for (auto& st : g_shotFx) {
         if (st.muzzle) { draw.m_parentToWorld = &st.muzzleOrigin; st.muzzle->Draw(&draw); }
-        if (st.impact) { draw.m_parentToWorld = &st.impactOrigin; st.impact->Draw(&draw); }
+        if (st.trail) { draw.m_parentToWorld = &st.trailOrigin; st.trail->Draw(&draw); }
+        if (st.impact && st.impactStarted) { draw.m_parentToWorld = &st.impactOrigin; st.impact->Draw(&draw); }
     }
 }
 }  // namespace
