@@ -19,7 +19,7 @@ out.mkdir(parents=True, exist_ok=True)
 bad = 0
 for j in json.load(open(a.jobs)):
     cmd = [a.exe] + shlex.split(j["args"]) + ["--capture", str(out / j["out"])]
-    r = subprocess.run(cmd, cwd=a.cwd, capture_output=True, text=True)
+    r = subprocess.run(cmd, cwd=a.cwd, capture_output=True, text=True, errors="replace")
     (out / (j["out"] + ".log")).write_text(r.stdout + r.stderr)
     print(j["out"], r.returncode)
     bad += r.returncode != 0
