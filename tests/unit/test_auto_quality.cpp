@@ -141,6 +141,8 @@ TEST_CASE("auto quality/an Apple GPU starts at 70 percent render scale with the 
     aq::applyPick(p, r, t);
     CHECK(r.renderScale == doctest::Approx(0.7f));
     CHECK(r.terrainLadder == aq::kAppleTerrainLadder);
+    CHECK(r.terrainLadder != mo::RenderOptions{}.terrainLadder);   // the lean cut must differ from the default (it once equalled it)
+    CHECK((r.terrainLadder & 2) == 0);                             // bit 2 = detail normals + turf, the measured M1 cost (b79ecdf48)
     mo::clampToDevice(r, m1);   // what the game reads on a card without ray queries
     CHECK(aq::shownPreset(r, t, m1).preset == p.preset);   // the tuned preset still reads as its preset on the options screen
     r.renderScale = 1.f;
