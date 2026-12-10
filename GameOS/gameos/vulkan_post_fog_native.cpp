@@ -882,12 +882,11 @@ bool gosPostProcess::runVkPostFogNative(bool injectOnly)
         env.legacyTuning.at("nightFogDensity") > 0.0f;
     // Sky atmosphere: day LUTs (transmittance, multiple scattering, sky view, aerial perspective) replace the OOB haze band.
     const int atmosphereQuality = mc2::options::current().atmosphereQuality;
-    // The aerial term carries no skylight, so it fades out with the dusk band (nightFactor) and the legacy OOB haze fades in.
+    // The aerial term carries no skylight, so it fades out with the dusk band (nightFactor). The OOB haze band stays: it is the
+    // horizon the HDRI sky meets (the atmosphere no longer replaces the sky).
     const float dayFade = env.lighting.night ? 0.0f : 1.0f - std::clamp(env.lighting.nightFactor, 0.0f, 1.0f);
     bool atmosphere = legacyFog && sceneHasTerrain_ && atmosphereQuality > 0 && skyNumber_ > 0 && dayFade > 0.0f
         && mc2::options::current().skyWeather;
-    const bool oobLegacy = fog.oob;
-    if (atmosphere && dayFade >= 1.0f) fog.oob = false;
     const auto ground = (valleyWanted || froxelWanted) ? mc2_vk_ground_lighting_frame() : std::nullopt;
     const bool useFroxels = froxelWanted && ground.has_value();
     fog.valley = fog.valley && ground.has_value();
@@ -934,7 +933,6 @@ bool gosPostProcess::runVkPostFogNative(bool injectOnly)
     }
     if (atmosphere && !s->atmosphereReady) {   // atmosphere pipelines missing: the legacy fog stands alone
         atmosphere = false;
-        fog.oob = oobLegacy;
         if (!fog.edge && !fog.oob && !fog.valley && !useFroxels) return false;
     }
 
@@ -960,7 +958,7 @@ bool gosPostProcess::runVkPostFogNative(bool injectOnly)
         std::memcpy(p.invViewProj, inverseViewProj_, 16 * sizeof(float));
         if (!visualTuning_environment().lighting.night)
             std::memcpy(p.u_fogColor, oobFogColor_, sizeof(p.u_fogColor));
-        p.u_fogOpacity  = oobFogOpacity_ * (atmosphere ? 1.0f - dayFade : 1.0f);
+        p.u_fogOpacity  = oobFogOpacity_;
         p.u_horizonClampEnabled = fogHorizonClampEnabled_ ? 1 : 0;
         p.u_horizonFadeStartSin = oobFadeStartSin_;   // SKY-SHIP-1: own band, the sky above the horizon is not fogged
         p.u_horizonFadeEndSin   = oobFadeEndSin_;
