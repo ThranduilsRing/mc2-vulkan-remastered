@@ -328,6 +328,8 @@ std::expected<void, long> LogisticsData::validateCampaignSave(FitIniFile& file)
 
 std::expected<void, long> LogisticsData::load( FitIniFile& file )
 {
+	mc2::career::State restoredCareer;
+	if (!mc2::career::archive(file, restoredCareer, true)) return std::unexpected(-1L);
 	if (auto validated = validateCampaignSave(file); !validated)
 		return validated;
 
