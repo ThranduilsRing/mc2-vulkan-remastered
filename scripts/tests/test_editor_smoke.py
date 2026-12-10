@@ -1,5 +1,7 @@
 """Negative controls for E0: absent facts and stale outputs cannot become proof."""
+import atexit
 import importlib.util
+import shutil
 from pathlib import Path
 import sys
 import json
@@ -11,8 +13,10 @@ import unittest
 from unittest.mock import patch
 
 SCRIPT = Path(__file__).resolve().parents[1] / "run_editor_smoke.py"
-TEMP_ROOT = SCRIPT.parents[1] / "scratch" / "editor-smoke-tests"
+# One directory per test process, removed at exit: the shared root used to keep every run's fixtures (about 13 GB per worktree).
+TEMP_ROOT = SCRIPT.parents[1] / "scratch" / "editor-smoke-tests" / uuid.uuid4().hex
 TEMP_ROOT.mkdir(parents=True, exist_ok=True)
+atexit.register(shutil.rmtree, TEMP_ROOT, True)
 sys.path.insert(0, str(SCRIPT.parent))
 spec = importlib.util.spec_from_file_location("editor_smoke", SCRIPT)
 smoke = importlib.util.module_from_spec(spec)
