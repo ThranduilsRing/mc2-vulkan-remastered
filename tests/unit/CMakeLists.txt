@@ -49,6 +49,7 @@ set_source_files_properties(${MC2_WORKTREE_ROOT}/RenderCore/KtxBasis.cpp PROPERT
 add_executable(mc2_tests
     test_toy_scene.cpp
     test_battle_value.cpp
+    test_battle_value_tiers.cpp
     test_mech_feed_ready.cpp
     test_cloud_threshold_band.cpp
     test_sdr_output.cpp
@@ -56,6 +57,7 @@ add_executable(mc2_tests
     test_surface_format.cpp
     test_mech_motion_history.cpp
     ../../code/battle_value.cpp
+    ../../code/battle_value_tiers.cpp
     test_chassis_layout.cpp
     test_classic_grid.cpp
     ${MC2_WORKTREE_ROOT}/code/chassis_layout.cpp
