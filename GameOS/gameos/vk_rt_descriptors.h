@@ -12,6 +12,7 @@
 #include <cstdint>
 #include <span>
 #include <vector>
+#include <volk.h>
 
 namespace mc2vk::rt {
 
