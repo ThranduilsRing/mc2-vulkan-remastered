@@ -31,6 +31,7 @@
 #include "../RenderCore/axis_convert.h"
 #include "../GameOS/gameos/gos_terrain_lighting.h"
 #include "mc2fmt.h"
+#include "diagnostic_trace.h"
 
 namespace mc2_cone_glow {
 
@@ -1027,6 +1028,13 @@ void QueueBeaconGlow(mc2::tgl::ViewUniforms view, TG_MultiShape* shape, float ni
             light.oneOverDistance = 1.0f / radius;
             light.intensity = peak / 350.0f;
             gos_terrain_lighting::QueueBeaconLight(light);
+            {
+                // RUNWAY-SPILL diag (MC2_DIAG_TAGS=RUNWAY_SPILL): opt-in, throttled, no pixel change.
+                static const bool s_rwDiag = mc2_diag::tagRequested("RUNWAY_SPILL");
+                static unsigned long s_rwN = 0;
+                if (s_rwDiag && (s_rwN++ % 400) < 12)
+                    mc2::fmt::print_err("[RUNWAY_SPILL v1] queue fixture={} pos=({:.1f},{:.1f},{:.1f}) aim=({:.2f},{:.2f},{:.2f}) radius={:.1f} intensity={:.3f} rgb={:06x} n={:d}\n", fixtureName ? fixtureName : "?", origin.x, origin.y, origin.z, aim.x, aim.y, aim.z, radius, light.intensity, mc2::fmt::as_u32(static_cast<unsigned long>(rgb)), mc2::fmt::as_i32(static_cast<int>(s_rwN)));
+            }
         }
 
         // Project the node origin exactly the way the cone path does.

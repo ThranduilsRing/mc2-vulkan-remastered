@@ -8,6 +8,7 @@
 #include "local_light_shadow.h"   // LOCAL-LIGHTS-2: shadow tile selection
 #include "visual_tuning_profile.h"
 #include "vulkan_shadow_island_live.h"   // mc2_vk_local_shadows_capable
+#include "diagnostic_trace.h"
 #include "mc2_diag_verbose.h"  // QUIET-DEFAULT-BUILD-1
 #include "utils/mc2log.h"       // LOGGING-FACADE-P2: MC2_EVENT for the structured [TAG vN] lines
 #include "Gates/gate.h"          // typed gate registry: gate::get<"MC2_X">()
@@ -754,6 +755,18 @@ void PackAndDispatch() {
             ++numLights;
         }
 
+        {
+            // RUNWAY-SPILL diag (MC2_DIAG_TAGS=RUNWAY_SPILL): beacon queue vs accepted vs capped. Opt-in.
+            static const bool s_rwDiag = mc2_diag::tagRequested("RUNWAY_SPILL");
+            static unsigned s_rwFrames = 0;
+            if (s_rwDiag && !s_beaconLights.empty() && (s_rwFrames++ % 120) == 0) {
+                const uint32_t room = numLights >= s_maxLights ? 0u : s_maxLights - numLights;
+                const uint32_t q = static_cast<uint32_t>(s_beaconLights.size());
+                std::fprintf(stderr, "[RUNWAY_SPILL v1] pool beacon_queued=%u accepted=%u capped=%u preBeaconLights=%u cap=%u\n",
+                    q, std::min(q, room), q - std::min(q, room), numLights, s_maxLights);
+                std::fflush(stderr);
+            }
+        }
         for (const auto& light : s_beaconLights) {
             ++poolWanted;
             if (numLights >= s_maxLights) { ++poolDropped; continue; }

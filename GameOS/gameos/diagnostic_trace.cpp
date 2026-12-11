@@ -37,6 +37,7 @@ const std::unordered_set<std::string>& knownTags() {
         "GIZMO", // Opt-in editor drag/undo proof.
         "ALPHA_HEAT", // alpha-order heat events (arm/charge/cold/ui). Opt-in.
         "LOAD_TRACE", // load-stall facts persisted in the owner-install trace by default: prop staging, static-prop registration, VK_RESIDENCY refusals, TREE_LOD errors (load-stall-1).
+        "RUNWAY_SPILL", // [RUNWAY_SPILL v1]: runway-beacon fixture/queue/accepted/capped counts (cone_glow.cpp, gos_terrain_lighting.cpp). Opt-in, no pixel change.
         "LOAD_LAPS", // one-shot [LOAD_LAPS v1] line per mission load (terrain_objects sub-laps). Opt-in.
         "SUPPORT_PRELOAD_LATE", // late mech-class types registered by the support warm and the shared-buffer rebuild that absorbs them. Opt-in.
         "SUPPORT_CRAFT", // Bounded recovery-craft appearance, geometry and native draw trace. Opt-in.
