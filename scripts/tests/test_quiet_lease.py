@@ -161,3 +161,22 @@ def test_battle_arm_env_must_be_forwarded():
     with profile_4k.arm_environ("battle-day", {"MC2_SIM_OVERLAP": "1"}):
         assert os.environ["MC2_SIM_OVERLAP"] == "1"
     assert os.environ.get("MC2_SIM_OVERLAP") != "1"
+
+
+def test_drain_waits_for_inflight_work_then_stops_at_the_bound():
+    seen = iter([["build pid 1"], ["build pid 1"], []])
+    naps = []
+    assert profile_4k.drain_background(100, probe=lambda: next(seen), sleep=naps.append, clock=iter(range(0, 99)).__next__)
+    assert len(naps) == 2
+    assert not profile_4k.drain_background(3, probe=lambda: ["deploy pid 2"], sleep=lambda s: None, clock=iter(range(0, 99)).__next__)
+
+
+def test_deploy_gate_skips_owner_installs(monkeypatch):
+    import deploy_payload
+    foreign_lease()
+    calls = []
+    monkeypatch.setattr(quiet_lease, "wait_clear", lambda label, **kw: calls.append(label) or 0)
+    deploy_payload.wait_quiet_xtx_lease("A:/Games/mc2-opengl/mc2-win64-v0.4")
+    assert calls == []
+    deploy_payload.wait_quiet_xtx_lease("G:/mc2-installs/some-lane")
+    assert calls == ["deploy_payload"]

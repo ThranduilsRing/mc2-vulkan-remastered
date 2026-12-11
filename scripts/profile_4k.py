@@ -428,6 +428,38 @@ def paired_report(out, scene, labels, pairs):
     return report
 
 
+def background_work():
+    """What still churns files under the quiet lease: lane builds holding tokens, lane deploys. -> list of short descriptions."""
+    import build_tokens
+    import psutil
+    found = [f"build pid {h['pid']} ({h.get('tree') or h.get('worktree')})" for h in build_tokens.status().get("holders", [])]
+    for p in psutil.process_iter(["pid", "name", "cmdline"]):
+        try:
+            cmd = " ".join(p.info["cmdline"] or [])
+            if p.info["pid"] != os.getpid() and "deploy_payload.py" in cmd and (p.info["name"] or "").lower().startswith("python"):
+                found.append(f"deploy pid {p.info['pid']}")
+        except Exception:  # noqa: BLE001
+            pass
+    return found
+
+
+def drain_background(timeout_s, poll_s=5.0, probe=None, sleep=time.sleep, clock=time.monotonic):
+    """Under the quiet lease no NEW build or deploy starts; wait for the ones already running to finish (bounded). -> True when drained."""
+    probe = probe or background_work
+    t0, last = clock(), None
+    while True:
+        busy = probe()
+        if not busy:
+            return True
+        if clock() - t0 >= timeout_s:
+            print(f"[profile-4k] drain gave up after {timeout_s:.0f}s with: {busy}", flush=True)
+            return False
+        if busy != last:
+            print(f"[profile-4k] draining in-flight lane work before the timing run: {busy}", flush=True)
+            last = busy
+        sleep(poll_s)
+
+
 def wait_quiet(cores, max_pct, timeout_s):
     """Wait for three consecutive quiet samples on the game CPUs."""
     import psutil
@@ -581,6 +613,7 @@ def run(args):
     stack = contextlib.ExitStack()
     if timing:   # PERF-40: hold the quiet lease for the whole run: lane builds and game launches wait, the owner is never blocked
         stack.enter_context(quiet_lease.held(f"profile-4k {out.name}"))
+        drain_background(args.drain_wait_s)
     with stack:
         for name, d, run_exe, arm_env, label in plan:
             run_one(args, name, d, run_exe, arm_env, label, out=out, scenario=scenario, size=size, cores=cores, quiet_pct=quiet_pct,
@@ -632,6 +665,7 @@ def main():
         s.add_argument("--soak-s", type=int, default=120, help="seconds for battle-day-soak / battle-night-soak scenes")
         s.add_argument("--quiet-pct", type=float, help="limit for game CPU load (XTX timing defaults to 50 percent)")
         s.add_argument("--quiet-wait-s", type=float, default=600, help="fail if the game CPU partition stays busy this long")
+        s.add_argument("--drain-wait-s", type=float, default=1500, help="XTX timing: wait this long for lane builds/deploys already running to finish after taking the quiet lease")
         s.add_argument("--sha", help="main sha the exe was built from, recorded in the report")
         s.add_argument("--arm", action="append", metavar="LABEL:K=V[,K=V][,exe=PATH]",
                        help="PERF-41: twice (A then B) for paired A/B runs interleaved AB/BA in one quiet window; arm env overrides one game gate set")
