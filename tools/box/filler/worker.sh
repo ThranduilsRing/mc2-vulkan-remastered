@@ -56,6 +56,9 @@ trap 'rm -f $F/active.$G' EXIT
 while [ ! -e $F/STOP ]; do
   [ "$(readlink -f "$F/worker.sh")" = "$SELF" ] || { echo "$(date -u +%FT%TZ) worker$G: worker.sh changed, re-exec"; exec bash "$F/worker.sh" "$G"; }
   { lane_mc2 || ls /workspace/locks/gpu?.want >/dev/null 2>&1; } && : > $F/lane_seen
+  # the gate GPU is reserved for gate rows: env.sh refuses a filler there, and each refusal burned a pose's two-failure budget box-wide (12-11: all 5 poses
+  # "failed twice" from GPU 3 alone, so GPUs 0-2 idled silently for 15 h). Never run a filler job on it.
+  [ "$G" = "${GATE_GPU:-}" ] && { sleep 120; continue; }
   rc=0
   ( one_job ) 8>$F/install.lock || rc=$?
   case $rc in 0) sleep 5 ;; 1|2) sleep 20 ;; 3) sleep 180 ;; *) sleep 120 ;; esac
