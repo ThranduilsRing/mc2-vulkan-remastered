@@ -450,3 +450,32 @@ def test_merge_hb_mtime_uses_newest_of_hb_dir_and_legacy_file(tmp_path):
     os.utime(fresh, (NOW - 60, NOW - 60))
     (tmp_path / "state" / "hb" / "sonnet-1").write_text("{}")       # non-merge agents do not count
     assert wd.merge_hb_mtime(p) == NOW - 60
+
+
+# ---- heartbeat STALLs of live Claude agents reach ALARMS (gap review fix 7)
+def test_stale_agent_heartbeat_alarms_and_clears_when_it_beats_again(tmp_path):
+    hb = [{"name": "merge-modvar", "age_s": 4 * 3600, "note": "verify running"}, {"name": "veg-062", "age_s": 300, "note": "building"}]
+    r = run_pass(tmp_path, readings(hb=hb))
+    assert status(r, "agent_stall:merge-modvar") == "ALARM" and "verify running" in r["alarms"]
+    assert "agent_stall:veg-062" not in r["state"]["checks"]
+    hb[0]["age_s"] = 30
+    r = run_pass(tmp_path, readings(hb=hb), now=NOW + 60)
+    assert status(r, "agent_stall:merge-modvar") == "OK"
+    assert any("CLEAR agent_stall:merge-modvar" in ln for ln in w135(tmp_path))
+
+
+def test_finished_legacy_and_ancient_heartbeats_are_not_alarms(tmp_path):
+    hb = [{"name": "merge-box4", "age_s": 5 * 3600, "note": "DONE: pushed fdaca5873d"}, {"name": "merge", "age_s": 5 * 3600, "note": "x"},
+          {"name": "crash-main-1", "age_s": 5 * 3600, "note": "done; handing back"}, {"name": "old", "age_s": 3 * 86400, "note": "building"}]
+    r = run_pass(tmp_path, readings(hb=hb))
+    assert r["alarms"] == ""
+
+
+def test_collect_hb_reads_notes_and_ages(tmp_path):
+    d = tmp_path / "state" / "hb"
+    d.mkdir(parents=True)
+    (d / "a").write_text(json.dumps({"at": "x", "note": "building"}))
+    (d / "b").write_text("not json")
+    os.utime(d / "a", (NOW - 1500, NOW - 1500))
+    got = {h["name"]: h for h in wd.collect_hb(paths(tmp_path), now=NOW)}
+    assert got["a"]["note"] == "building" and int(got["a"]["age_s"]) == 1500 and got["b"]["note"] == ""

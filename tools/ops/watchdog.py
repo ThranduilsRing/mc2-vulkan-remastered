@@ -44,7 +44,7 @@ except ImportError:  # pragma: no cover - the live copy always finds main's scri
 CFG = dict(
     gpu_idle_pct=20, gpu_idle_s=600, filler_stop_s=900, slot_free_s=1200, merge_head_s=1800, merge_head_push_s=3600,
     merge_hb_s=900, job_ghost_s=120, job_stall_s=1200, job_max_age_s=86400, launch_ghost_s=600, launch_window_s=10800,
-    filler_log_s=1800, verify_cooldown_s=1200, verify_settle_s=600, box_stale_s=300, box_floor_gb=15, drive_floor_gb=30, sup_hb_s=120, drives=["A:/", "C:/", "G:/"],  # drive-path: ok
+    hb_stall_s=1200, hb_max_age_s=86400, filler_log_s=1800, verify_cooldown_s=1200, verify_settle_s=600, box_stale_s=300, box_floor_gb=15, drive_floor_gb=30, sup_hb_s=120, drives=["A:/", "C:/", "G:/"],  # drive-path: ok
     qc_hb_s=600, poll_timeout=240, orch_silent_s=1200, orch_reboot_grace_s=300,
 )
 # The orchestrator's own session transcripts (read only; nothing is ever written there).
@@ -314,6 +314,22 @@ def collect_orch(p: Paths, w135_lines=None, now=None) -> dict:
     return {"last": last, "boot": boot_time(now), "err": err}
 
 
+def collect_hb(p: Paths, now=None) -> list:
+    """Claude-agent heartbeats (state/hb/*, written by `lanes.py hb`): [{name, age_s, note}]. Not only Codex jobs: `lanes.py poll` runs only while one is open."""
+    now = now or now_s()
+    out = []
+    for f in sorted(p.state.glob("hb/*")):
+        try:
+            age = now - f.stat().st_mtime
+            note = json.loads(f.read_text(encoding="utf-8")).get("note", "")
+        except (OSError, ValueError, AttributeError):
+            note = ""
+            if not f.exists():
+                continue
+        out.append({"name": f.name, "age_s": age, "note": str(note)})
+    return out
+
+
 def collect_all(p: Paths, now=None) -> dict:
     now = now or now_s()
     mq = read_lines(p.merge_queue)
@@ -328,7 +344,7 @@ def collect_all(p: Paths, now=None) -> dict:
         "now": now, "box": collect_box(), "lease": collect_lease(), "pc_pause_until": pause, "slots": collect_slots(),
         "merge_lines": mq, "merge_hb": hb, "launch_backlog": len([x for x in lq if x.strip() and not x.lstrip().startswith("#")]),
         "jobs": collect_jobs(p, now=now), "w135": (read_lines(p.w135) or [])[-600:], "drives": collect_drives(),
-        "main_red": collect_main_red(), "orch": collect_orch(p, now=now),
+        "main_red": collect_main_red(), "orch": collect_orch(p, now=now), "hb": collect_hb(p, now=now),
     }
 
 
@@ -545,6 +561,14 @@ def evaluate(rd: dict, st: dict, now: float, inject=None) -> list[Result]:
         nm = lm[1]
         if CFG["launch_ghost_s"] <= age <= CFG["launch_window_s"] and nm not in names and not re.search(r"\btask-[a-z0-9]+-[a-z0-9]+\b", ln):
             R.append(Result(f"ghost_launch:{nm}", "ALARM", f"W135 says {nm} LAUNCHED {int(age / 60)} min ago; no lanes.jsonl row, slot claim or job id"))
+
+    # ---- Claude-agent heartbeats gone silent (lane/merge agents killed by a reboot were invisible: STALL only printed in a poll that never reached ALARMS)
+    for h in rd.get("hb") or []:
+        if h["name"] == "merge" or re.match(r"\s*done\b", h.get("note", ""), re.I):   # legacy merge.heartbeat mirror; finished agents that wrote DONE
+            continue
+        if CFG["hb_stall_s"] < h["age_s"] <= CFG["hb_max_age_s"]:
+            R.append(Result(f"agent_stall:{h['name']}", "ALARM", f"agent heartbeat {int(h['age_s'] / 60)} min old (last note: {h.get('note', '')[:60] or 'none'}); "
+                            "a stopped agent needs a SendMessage from its orchestrator"))
 
     # ---- drives
     low = {d: round(v, 1) for d, v in rd["drives"].items() if v < CFG["drive_floor_gb"]}
