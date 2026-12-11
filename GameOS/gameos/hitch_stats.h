@@ -241,7 +241,7 @@ struct Scope {
         if (scopesWanted()) scopes().add(name, std::chrono::duration<double, std::milli>(t1 - t0).count());
         if (zoned) {
             const int64_t incl = std::chrono::duration_cast<std::chrono::nanoseconds>(t1 - t0).count();
-            if (mc2::battlebench::zones::active) mc2::battlebench::zones::add(name.data(), name.size(), incl, incl - childNs);
+            if (mc2::battlebench::zones::active) mc2::battlebench::zones::add(std::string_view(name.data(), name.size()), incl, incl - childNs);
             if (parent) parent->childNs += incl;
             if (zoneTop == this) zoneTop = parent;
         }

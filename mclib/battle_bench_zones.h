@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <string_view>
 
 namespace mc2::battlebench::zones {
 inline constexpr int kMax = 192;
@@ -18,7 +19,8 @@ inline thread_local bool active = false;   // set only on the main thread while 
 inline int64_t windowNs = 0;     // last closed window, ns
 inline double perScopeNs = 0.0;  // calibrated cost of one open+close pair (ns), 0 until calibrated
 inline void reset() { count = 0; closes = 0; dropped = 0; }
-inline void add(const char* name, size_t len, int64_t incl, int64_t excl) {
+inline void add(std::string_view nm, int64_t incl, int64_t excl) {
+    const char* name = nm.data(); const size_t len = nm.size();
     ++closes;
     for (int i = 0; i < count; ++i) {
         Row& r = rows[i];
