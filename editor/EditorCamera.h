@@ -29,7 +29,6 @@ EditorCamera.h			: Interface for the EditorCamera component.
 #include "../RenderCore/FramePackets.h"        // the frame packets the batchers read
 #include "EditorRenderTimer.h"                      // MC2_EDITOR_GPU_TIMERS per-pass GPU timing
 #include "AuthoredMissionState.h"
-#include "../GameAdapters/VegetationAdapter.h"   // grass/ground-patch flush: same pass the game runs after water
 #include "../GameAdapters/GroundScatter.h"
 #include "../GameAdapters/MissionEnvironmentAdapter.h"
 #include "../GameOS/gameos/gos_particle_bridge.h"

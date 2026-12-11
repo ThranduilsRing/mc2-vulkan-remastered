@@ -1635,7 +1635,8 @@ def main():
                   f"(src_commit={_stale['src_commit']})", file=sys.stderr)
 
     # VEG-SMOKE-FLOOR-1: only active when MC2_VEGETATION_CARDS=1.
-    _veg_floor_active = os.environ.get("MC2_VEGETATION_CARDS") == "1"
+    _veg_floor_active = (os.environ.get("MC2_VEGETATION_CARDS") == "1"
+                         and not os.environ.get("MC2_VEGETATION_MODULE", "").strip().startswith("0"))
     _veg_floor_failures: list[str] = []  # accumulated across all missions
 
     # META-FIX design F (ORDER-LIVENESS floor): only active when the fixture
