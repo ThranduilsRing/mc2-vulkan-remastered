@@ -84,7 +84,7 @@ def test_seed_verifies_marker_manifest_and_bytes(tmp_path, monkeypatch, capsys, 
     output = capsys.readouterr().out
     assert "laptop-vs-PC seed identity: " in output and reason in output
     assert len(transfers) == int(bool(fault))
-    assert len(calls) == (4 if fault else 1)
+    assert len(calls) == (5 if fault else 1)
     if fault:
         assert "laptop seed stale: " + reason in output
         assert "seeded in " in output
@@ -986,3 +986,11 @@ def test_window_number_without_leading_digits_is_none(name):
 def test_merge_gate_preserves_window_names(name):
     import merge_gate
     assert merge_gate.build_parser().parse_args(["--window", name]).window == name
+
+
+def test_seed_delta_only_changed_files_plus_exe():
+    row = lambda sha: {"sha256": sha}
+    mine = {"mc2.exe": row("AA"), "a": row("b1"), "b": row("b2"), "c": row("b3")}
+    theirs = {"mc2.exe": "aa", "a": "B1", "b": "old"}
+    assert laptop_gate.seed_delta(mine, theirs) == ["b", "c", "mc2.exe"]
+    assert laptop_gate.seed_delta(mine, {}) == ["a", "b", "c", "mc2.exe"]
