@@ -79,3 +79,11 @@ def test_sync_configures_imgui_on_and_reconfigures_a_tree_without_it():
     cfg = SYNC[SYNC.index("cmake -S ."):SYNC.index("configure.log")]
     assert "-DMC2_IMGUI=ON" in cfg
     assert 'grep -q "^MC2_IMGUI:BOOL=ON" build64-ninja/CMakeCache.txt' in SYNC and "rm -f build64-ninja/build.ninja" in SYNC
+
+
+def test_run_job_env_not_swallowed_by_comment():
+    # a '#' comment inside the env=dict(...) line once swallowed MC2_UI_COMMAND_FILE: no bench rows, every pose FAILed with cpu_rows=0
+    import ast
+    tree = ast.parse(RUNJOB)
+    kws = {k.arg for n in ast.walk(tree) if isinstance(n, ast.Call) and getattr(n.func, "id", "") == "dict" for k in n.keywords}
+    assert {"MC2_DEV", "MC2_UI_COMMAND_FILE", "MC2_DETERMINISTIC_RNG", "FILLER_GPU"} <= kws

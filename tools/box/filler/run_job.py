@@ -113,7 +113,9 @@ def main():
     shutil.rmtree(d, ignore_errors=True)
     d.mkdir(parents=True)
     (d / "commands.txt").write_text(f"bench_output {d / 'frames.jsonl'}\nbench_view {bm['pos'][0]} {bm['pos'][1]} {bm['rot']} {bm['alt']} {bm['proj']}\n", encoding="utf-8")
-    env = dict(os.environ, MC2_DEV="1", MC2_TEST_SPAWN="1",   # MC2_DEV=1: without it the engine ignores every MC2_* test hook (ENV_POLICY) and --mission fails argv_error MC2_UI_COMMAND_FILE=str(d / "commands.txt"), MC2_DETERMINISTIC_RNG="1", MC2_SMOKE_SEED="0xC0FFEE",
+    env = dict(os.environ, MC2_DEV="1", MC2_TEST_SPAWN="1",
+               MC2_UI_COMMAND_FILE=str(d / "commands.txt"),   # MC2_DEV=1 above: without it the engine ignores every MC2_* test hook (ENV_POLICY) and --mission fails argv_error
+               MC2_DETERMINISTIC_RNG="1", MC2_SMOKE_SEED="0xC0FFEE",
                MC2_RNG_SEED="0xC0FFEE", MC2_VK_GPU_TIMESTAMPS="0", MC2_FPS_CAP="0", MC2_VSYNC="0", MC2_WIDTH="1920", MC2_HEIGHT="1080",
                MC2_LAUNCHER_ENV_JSON="0", MC2_FORCE_ALL_VISIBLE="0", MC2_SMOKE_MODE="1", MC2_LOG="1", MC2_DIAG_TAGS=DIAG_TAGS, FILLER_GPU=str(gpu))
     # env.sh pins DRI_PRIME + cores; display 290+N (lanes use :90+N and :190+N)
