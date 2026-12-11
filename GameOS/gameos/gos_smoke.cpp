@@ -80,6 +80,7 @@ double elapsedMsSince(uint64_t t0) {
 } // namespace
 
 extern uint32_t g_mc2RenderFrame;
+extern std::atomic<uint32_t> g_mc2FrameCounter;   // FIRST60 v3 stamps the sim frame of the first window sample
 
 namespace SmokeMode {
 
@@ -197,6 +198,7 @@ void samplePerf(double frameMs) {
         static constexpr int kN = 60;
         static double s_ms[kN];
         static int s_n = 0;
+        static uint32_t s_firstFrame = 0;
         static double s_loadFrameMs = 0.0;
         static bool s_loadFrameSeen = false;
         static CpuSample s_cpu0;
@@ -220,6 +222,7 @@ void samplePerf(double frameMs) {
             // The process snapshot costs ~30 ms inside the first window frame: only a HITCH diagnosis pays it, never a player or a plain FIRST60 run.
             s_otherMc2 = mc2_diag::tagRequested("HITCH") ? otherMc2Count().value_or(-1) : -1;
         } else if (g_missionReadyT && s_n < kN) {
+            if (s_n == 0) s_firstFrame = g_mc2FrameCounter.load(std::memory_order_relaxed);
             s_ms[s_n++] = frameMs;
             if (s_n == kN && mc2_diag::tagRequested("FIRST60")) {
                 std::vector<double> sorted(s_ms, s_ms + kN);
@@ -247,6 +250,10 @@ void samplePerf(double frameMs) {
                     (now.behindNs - s_base.behindNs) / 1e6, mc2::fmt::as_i32(static_cast<int>(now.waitN[1] - s_base.waitN[1])), (now.waitNs[1] - s_base.waitNs[1]) / 1e6, slot.windowMaxNs.load() / 1e6,
                     mc2::fmt::as_i32(static_cast<int>((now.staged - s_base.staged) / 1024)), s_base.idleNs / 1e6, s_base.waitNs[0] / 1e6, s_base.waitNs[1] / 1e6,
                     mc2::fmt::as_i32(static_cast<int>(s_base.staged / 1024)), cpuBusyPct(s_cpu0, sampleCpu()), mc2::fmt::as_i32(s_otherMc2), mc2::fmt::safe(mc2vk::getOrCreateEngineVulkanContext().health().deviceName));
+                // v3: the full ordered list, one value per visible frame (index 1..60, warm-up frames excluded), so a spike can be placed by index. v1/v2 above are unchanged.
+                std::string all;
+                for (int i = 0; i < kN; ++i) { char b[32]; std::snprintf(b, sizeof b, "%.2f", s_ms[i]); all += b; if (i < kN - 1) all += ","; }
+                mc2::fmt::print_out("[FIRST60 v3] n={:d} frames={:d} ms={}\n", mc2::fmt::as_i32(kN), mc2::fmt::as_i32(static_cast<int>(s_firstFrame)), mc2::fmt::safe(all.c_str()));
                 std::fflush(stdout);
             }
         }
