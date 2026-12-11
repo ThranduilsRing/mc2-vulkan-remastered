@@ -106,6 +106,18 @@ def slot_entry(name, now, inodes, filler):
     return e
 
 
+def holds_open(pid, path):
+    """True when /proc/<pid> is alive and has `path` open (a flock holder keeps its lock file's fd open)"""
+    if not str(pid).isdigit():
+        return False
+    try:
+        want = os.stat(path).st_ino
+        d = f"/proc/{pid}/fd"
+        return any(os.stat(os.path.join(d, f)).st_ino == want for f in os.listdir(d) if os.path.exists(os.path.join(d, f)))
+    except OSError:
+        return False
+
+
 def gpu_entry(n, now, inodes):
     """Per GPU: the old single-holder keys (from the first held slot) plus slots=[...], held, k, waiters (fresh gpu<n>.want) and idle_waiter_s
     (how long a waiter has had a free slot: should stay ~0; a growing number means the queue is stuck while the GPU idles)"""
@@ -113,6 +125,17 @@ def gpu_entry(n, now, inodes):
     slots = [slot_entry(b, now, inodes, filler) for b in slot_names(n)]
     legacy = slot_entry(f"gpu{n}", now, inodes, filler)   # an exclusive gate/perf row (or a lane still on the old exclusive-lock script) holds the legacy gpu<n> file: show it while it is held
     if legacy["locked"]:
+        slots.append(legacy)
+    pids = []   # /proc/locks can miss a live holder (12-10: an exclusive row held gpu1 + its slots, 0 locks listed): a live owner pid with the lock file OPEN holds it
+    for nm in owner_names(n):
+        try:
+            pids.append(open(os.path.join(LOCKS, nm + ".owner")).read().split()[0])
+        except (OSError, IndexError):
+            pass
+    for s_, nm in zip(slots, [b for b in slot_names(n)] + ([f"gpu{n}"] if legacy["locked"] else [])):
+        s_["locked"] = s_["locked"] or any(holds_open(p, os.path.join(LOCKS, nm)) for p in pids)
+    if not legacy["locked"] and any(holds_open(p, os.path.join(LOCKS, f"gpu{n}")) for p in pids):
+        legacy["locked"] = True
         slots.append(legacy)
     held = [s for s in slots if s["locked"]]
     e = dict((held or slots)[0])
