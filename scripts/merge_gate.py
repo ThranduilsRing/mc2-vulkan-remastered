@@ -36,6 +36,7 @@ ROOT = Path(__file__).resolve().parents[1]
 #: Drive holding installs and proofs. The laptop gate overrides this with a local folder.
 from smoke_lib.paths import ASSET_STORE_ROOT, WRITE_DRIVE
 from smoke_lib import crash_delta
+from smoke_lib.gates import vegetation_cards_on as _vegetation_cards_on
 EROOT = os.environ.get("MC2_GATE_EROOT", WRITE_DRIVE).rstrip("/\\")
 #: The one determinism row that keeps a window and a GPU (a guard for the windowed path); the others run headless.
 WINDOWED_DETERMINISM = "mc2_10"
@@ -2422,7 +2423,7 @@ def execute(steps, head, dry_run=False, runner=run_child, completed=None, device
                         print(f"[merge_gate] {name}: MAD within bounds, but the pipeline change above is unexplained: stays FAIL")
                 if result.returncode == 0 and name.startswith(EXCLUSIVE_PREFIXES) and "--out" in command:
                     veg = (capture_vegetation_problem(command[command.index("--out") + 1])
-                           if os.environ.get("MC2_VEGETATION_CARDS", "").strip().lower() in ("1", "true", "yes", "on") else None)
+                           if _vegetation_cards_on(os.environ) else None)
                     if veg:
                         status = "FAIL: " + veg.replace("|", "/")
                         print(f"[merge_gate] {name}: {status}", flush=True)

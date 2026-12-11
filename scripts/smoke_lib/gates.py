@@ -13,6 +13,8 @@ from .logparse import MARKER_BUCKETS, PRESENCE_RULES, LogSummary
 
 def vegetation_cards_on(env) -> bool:
     """MC2_VEGETATION_CARDS defaults off; the vegetation presence floors apply only when the run turned it on."""
+    if str(env.get("MC2_VEGETATION_MODULE", "")).strip().startswith("0"):
+        return False   # master switch off (VEGETATION-06.2): GosVegetation::isEnabled() is false, no vegetation output to floor-check
     return str(env.get("MC2_VEGETATION_CARDS", "")).strip().lower() in ("1", "true", "yes", "on")
 
 

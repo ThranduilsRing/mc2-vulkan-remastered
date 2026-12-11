@@ -54,6 +54,9 @@ struct ActiveConfig {
 // rocks = Low when any named preset (pebbles included) is active.
 ActiveConfig deriveActive(bool moduleOn, bool cardsOn, std::string_view coverName);
 
+// Pure: the module's effective enable = MC2_VEGETATION_MODULE && !lowCost (same as GosVegetation::isEnabled()).
+constexpr bool moduleEffective(bool gateOn, bool lowCost) { return gateOn && !lowCost; }
+
 // When a requested change takes effect. Per-view params are Live.
 enum class Apply : std::uint8_t { Live, NextMissionLoad };
 
