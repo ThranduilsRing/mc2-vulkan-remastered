@@ -248,3 +248,67 @@ def test_refusal_regex_ignores_reports_that_mention_refusal():
     assert not watchdog.REFUSAL.search(real[:300]) and not watchdog.REFUSAL.search(real2[:300])
     assert watchdog.REFUSAL.search("I can't help with that request.")
     assert watchdog.REFUSAL.search("I'm unable to help with this.")
+
+
+# ---- orch_silent: orchestrator liveness / reboot alarm (claudewatch-gap-review-1211 fix 2)
+def orch(last, boot=None, err=None):
+    return {"last": last, "boot": boot, "err": err}
+
+
+def test_orch_reboot_newer_than_last_turn_alarms_after_grace(tmp_path):
+    rd = readings(orch=orch(NOW - 3 * 3600, boot=NOW - 2 * 3600))
+    r = run_pass(tmp_path, rd)
+    assert status(r, "orch_silent") == "ALARM"
+    assert "REBOOTED" in r["state"]["checks"]["orch_silent"]["detail"]
+    assert any("WATCHDOG ALARM orch_silent" in ln for ln in w135(tmp_path))
+
+
+def test_orch_reboot_inside_grace_is_quiet_and_resume_clears(tmp_path):
+    rd = readings(orch=orch(NOW - 3600, boot=NOW - 60))
+    assert status(run_pass(tmp_path, rd), "orch_silent") == "OK"
+    run_pass(tmp_path, readings(orch=orch(NOW - 3 * 3600, boot=NOW - 2 * 3600)))
+    r = run_pass(tmp_path, readings(orch=orch(NOW - 10, boot=NOW - 2 * 3600)), now=NOW + 10)
+    assert status(r, "orch_silent") == "OK"
+    assert any("CLEAR orch_silent" in ln for ln in w135(tmp_path))
+
+
+def test_orch_silent_over_20_min_alarms_only_while_lanes_open(tmp_path):
+    quiet = orch(NOW - 25 * 60, boot=NOW - 86400)
+    assert status(run_pass(tmp_path, readings(orch=quiet)), "orch_silent") == "OK"   # nothing open: an idle orchestrator is fine
+    claims = {"slots": [{"slot": "slot01", "free": False}], "claims": ["lane-a"], "err": None}
+    r = run_pass(tmp_path, readings(orch=quiet, slots=claims))
+    assert status(r, "orch_silent") == "ALARM" and "25 min" in r["state"]["checks"]["orch_silent"]["detail"]
+    r = run_pass(tmp_path, readings(orch=orch(NOW - 5 * 60, boot=NOW - 86400), slots=claims), now=NOW + 5)
+    assert status(r, "orch_silent") == "OK"
+
+
+def test_orch_open_merge_item_counts_as_open_lane(tmp_path):
+    rd = readings(orch=orch(NOW - 30 * 60, boot=NOW - 86400), merge_lines=["box-x CHECKED abc"])
+    assert status(run_pass(tmp_path, rd), "orch_silent") == "ALARM"
+
+
+def test_orch_unreadable_is_unknown(tmp_path):
+    r = run_pass(tmp_path, readings(orch=orch(None, boot=NOW - 100, err="cannot read C:/x")))
+    assert status(r, "orch_silent") == "OK"   # probes=2: the first miss is not yet an alarm
+    r = run_pass(tmp_path, readings(orch=orch(None, boot=NOW - 100, err="cannot read C:/x")), now=NOW + 60)
+    assert status(r, "orch_silent") == "UNKNOWN"
+
+
+def test_collect_orch_reads_newest_transcript_and_never_writes(tmp_path, monkeypatch):
+    d = tmp_path / "proj"
+    d.mkdir()
+    for name, age in (("a.jsonl", 500), ("b.jsonl", 100)):
+        (d / name).write_text("x")
+        os.utime(d / name, (NOW - age, NOW - age))
+    monkeypatch.setenv("MC2_ORCH_DIR", str(d))
+    out = wd.collect_orch(wd.Paths(tmp_path / "ops"), w135_lines=["03:00 WATCHDOG ALARM x"], now=NOW)
+    assert out["last"] == NOW - 100 and out["err"] is None
+    assert sorted(f.name for f in d.iterdir()) == ["a.jsonl", "b.jsonl"]
+
+
+def test_w135_last_activity_skips_watchdog_lines():
+    now = datetime(2026, 12, 11, 4, 40).timestamp()
+    t = wd.w135_last_activity(["04:27 orch: resumed", "04:30 WATCHDOG CLEAR main_red ok", "garbage"], now)
+    assert t == datetime(2026, 12, 11, 4, 27).timestamp()
+    assert wd.w135_last_activity(["23:50 late line"], now) == datetime(2026, 12, 10, 23, 50).timestamp()
+    assert wd.w135_last_activity(["04:30 WATCHDOG x"], now) is None
