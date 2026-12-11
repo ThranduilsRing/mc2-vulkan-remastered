@@ -68,6 +68,19 @@ def kill_tree(p):
         p.kill()
 
 
+def finish(p):
+    """Kill the tree, then collect its output without ever blocking forever (a surviving child holds the pipe open under load)."""
+    for _ in range(3):
+        kill_tree(p)
+        try:
+            return p.communicate(timeout=20)[0] or ""
+        except subprocess.TimeoutExpired as e:
+            partial = e.output or ""
+            if partial:
+                return partial if isinstance(partial, str) else partial.decode("utf-8", "replace")
+    return ""
+
+
 def stamps(*outs):
     t = {}
     for line in "\n".join(outs).splitlines():
@@ -158,8 +171,7 @@ GPU=3; MC2_GPU_STRICT=1; GL_LABEL=lane-row; take_lock; echo "GOT=$GOT"; drop_loc
         out, _ = p.communicate(timeout=15)   # was 3 s: bash start-up alone exceeds it when the gate runs modules in parallel
         raise AssertionError("a lane row took the gate GPU while a merge ticket was queued: " + out)
     except subprocess.TimeoutExpired:
-        kill_tree(p)
-        out, _ = p.communicate()
+        out = finish(p)
     assert "GOT=" not in out and "waiting on GPU 3" in out, out
     # the same lane row on GPU 2 is not held up by the merge ticket
     body2 = body.replace("GPU=3", "GPU=2")
@@ -191,8 +203,7 @@ GPU=auto; MC2_BOX_GATE=1; EXCL=1; GL_LABEL=merge; take_lock; echo "MERGE_GOT=$GO
         out, _ = p.communicate(timeout=15)   # was 3 s: bash start-up alone exceeds it when the gate runs modules in parallel
         raise AssertionError("a lane row fell onto the gate GPU: " + out)
     except subprocess.TimeoutExpired:
-        kill_tree(p)
-        out, _ = p.communicate()
+        out = finish(p)
     assert "LANE_GOT=" not in out and "all of (0 1 2) busy" in out, out
 
 

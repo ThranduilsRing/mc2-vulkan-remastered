@@ -27,9 +27,9 @@ def test_long_cook_does_not_trip_phase_watcher(tmp_path, monkeypatch):
 
     def slow_cooker(*_a, **_k):
         seen.append(dp._PAUSE["depth"])
-        gate.wait(0.5)  # 10x the phase budget below
+        gate.wait(2.0)  # 4x the phase budget below (budget 0.5 s, not 0.05: under a loaded host the setup before the pause can outlast 50 ms)
         return subprocess.CompletedProcess([], 0, "", "")
 
-    with dp.deploy_phase("payload enumeration", 0.05):
+    with dp.deploy_phase("payload enumeration", 0.5):
         dp.ensure_actor_pbr(str(tmp_path), cooker=slow_cooker)
     assert seen == [1] and exits == []
