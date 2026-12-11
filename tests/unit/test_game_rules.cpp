@@ -580,6 +580,29 @@ TEST_CASE("game rules: campaign mod conflicts and campaign-only ladder selection
     fs::remove_all(root);
 }
 
+TEST_CASE("game rules: the legacy save migration never auto-mounts Remastered Buildings (Classic buildings stay the default on load)") {
+    // A save or mission with no Mods selection migrates every add-on older builds auto-mounted; remastered-buildings is opt-in only.
+    CHECK_FALSE(mc2::mods::legacyAutoMounted("remastered-buildings"));
+    CHECK_FALSE(mc2::mods::legacyAutoMounted("compat-core"));
+    CHECK_FALSE(mc2::mods::legacyAutoMounted("mc2x-compat"));
+    CHECK_FALSE(mc2::mods::legacyAutoMounted("mco-compat"));
+    CHECK(mc2::mods::legacyAutoMounted("magic-ballistic-weapons"));
+    namespace fs = std::filesystem;
+    const auto root = fs::temp_directory_path() / "mc2_legacy_remastered_buildings";
+    fs::remove_all(root);
+    fs::create_directories(root / "remastered-buildings/data/model_overrides");
+    std::ofstream(root / "remastered-buildings/mod.json") << "{\"id\":\"remastered-buildings\",\"type\":\"assets\"}";
+    std::ofstream(root / "remastered-buildings/data/model_overrides/models.json") << "{}";
+    const auto addons = mc2::mods::catalogue(root);
+    REQUIRE(addons.size() == 1);
+    std::string legacy;
+    for (const auto& addon : addons) if (mc2::mods::legacyAutoMounted(addon.id)) mc2::mods::toggle(legacy, addon.id);
+    CHECK(legacy.empty());
+    // The explicit pick under Game Rules > MODS still mounts it.
+    CHECK(mc2::mods::dependencies("", "remastered-buildings", addons) == "remastered-buildings");
+    fs::remove_all(root);
+}
+
 TEST_CASE("game rules: an MCO campaign session with MC2X selected mounts only mco-compat") {
     CHECK(mc2::mods::withCampaignBase("magic-ballistic-weapons,mc2x-compat", "mco-compat") == "magic-ballistic-weapons,mco-compat");
     CHECK(mc2::mods::withCampaignBase("mc2x-compat,mco-compat", "mco-compat") == "mco-compat");

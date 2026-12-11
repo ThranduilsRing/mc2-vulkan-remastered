@@ -49,6 +49,12 @@ inline std::string conflict(const Addon& candidate, const std::vector<Addon>& ad
     return {};
 }
 inline bool compatBase(std::string_view id) { return id == "mc2x-compat" || id == "mco-compat"; }
+// Add-ons an older build auto-mounted for a save or mission with no recorded Mods selection (legacyCampaignMods). The per-campaign
+// compat bases are not, and the art add-ons that arrived after selection existed (remastered-buildings: off by default, opt-in only)
+// never were: migrating them would turn Remastered buildings on for a player who never chose them (Classic buildings are the default).
+inline bool legacyAutoMounted(std::string_view id) {
+    return id != "compat-core" && !compatBase(id) && id != "remastered-buildings";
+}
 inline bool stockCompatModels(bool stock, std::string_view id) {
     return stock && (compatBase(id) || id == "compat-core");
 }
