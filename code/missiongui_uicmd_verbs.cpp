@@ -23,6 +23,7 @@
 #include <utility>
 #include <vector>
 #include "missiongui_internal.h"
+#include "uicmd_verb_args.h"
 #include "bldng.h"
 #include "Gates/gate.h"
 #include "mc2fmt.h"
@@ -77,12 +78,7 @@ std::string upper(std::string_view sv) {
 	return s;
 }
 
-std::optional<long> parseId(std::string_view s) {
-	long id = 0;
-	const auto [end, ec] = std::from_chars(s.data(), s.data() + s.size(), id);
-	if (s.empty() || ec != std::errc{} || end != s.data() + s.size()) return std::nullopt;
-	return id;
-}
+using uicmd_verb::parseId;
 
 // Building lookup shared by destroy-building and kill-generator: "nearest" (to the camera), a partId, or a name substring.
 std::expected<Building*, std::string_view> findBuilding(std::string_view arg, bool generatorOnly) {
@@ -212,13 +208,13 @@ bool MissionInterfaceManager::uiCmdVerbs(UiCmdCtx& c)
 	}
 	if (line.starts_with("walk-unit-offscreen ")) {
 		if (!testGate(c)) return true;
-		char unit[64] = {0};
-		float x = 0, y = 0;
-		if (sscanf(line.c_str() + 20, "%63s %f,%f", unit, &x, &y) != 3 && sscanf(line.c_str() + 20, "%63s %f %f", unit, &x, &y) != 3) {
+		const auto wa = uicmd_verb::parseWalkArgs(line.c_str() + 20);
+		if (!wa) {
 			c.result = "blocked"; c.note = "walk-unit-offscreen <partId|name> <x,y>";
 			return true;
 		}
-		const auto found = findMover(unit);
+		const float x = wa->x, y = wa->y;
+		const auto found = findMover(wa->unit);
 		Mover* m = found.value_or(nullptr);
 		const long homeCmdr = Commander::home ? Commander::home->getId() : -1;
 		if (!m ||!commanderIdIs(m->getCommander(), homeCmdr)) { c.result = "blocked"; c.note = "no such player unit"; return true; }
