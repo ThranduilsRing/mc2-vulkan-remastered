@@ -48,6 +48,8 @@ G("MC2_VEGETATION_ATLAS", String, "", "gameos", "", "Allow env-var override at r
 L(Lead0, "MC2_VEGETATION_CARDS", Bool, false, "gameos", "", "", passthrough | verified),
 P("MC2_VEGETATION_DENSITY", Int, 25, "code", "", "", verified),
 P("MC2_VEGETATION_MAX", Int, 10000000,"code", "", "", verified),
+// VEGETATION-06.2: the one ground-scatter module switch (cover + pebble rocks). Default ON = today; 0 = no load work, no draws, no mottle.
+L(Lead0Kill, "MC2_VEGETATION_MODULE", Bool, true, "gameos", "", "VEGETATION-06.2: master on/off for the ground-scatter module (cover + pebbles); read through GosVegetation::isEnabled().", passthrough | verified),
 P("MC2_VEG_MAX_DIST", Float, 4096.0, "gameos", "", "", verified),
 // VehicleAmbientFloor (VEHICLE-AMBIENT-FLOOR-1)
 // history: docs/gate-history.md#MC2_VEHICLE_AMBIENT_FLOOR
