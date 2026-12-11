@@ -23,4 +23,15 @@ inline bool chassisCsvHasVehicleComponent(CSVFile& file)
 	return false;
 }
 
+// A compat kit's data/objects holds more than chassis CSVs (pilots, effects, component lists). A chassis CSV opens
+// with "BaseChassisInfo" in row 1, column 1 and names its first variant at row 23, column 2. Rows and columns are
+// 1-based: row 0 is no row (seekRowCol refuses it), so the check must not read it.
+inline bool chassisCsvLooksLikeChassis(CSVFile& file)
+{
+	char head[64] = "";
+	char variantName[64] = "";
+	return file.readString(1, 1, head, sizeof(head)) == NO_ERR && S_stricmp(head, "BaseChassisInfo") == 0 &&
+		file.readString(23, 2, variantName, sizeof(variantName)) == NO_ERR;
+}
+
 #endif // CHASSIS_VEHICLE_DETECT_H
