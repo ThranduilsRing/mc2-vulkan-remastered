@@ -2,7 +2,7 @@
 name: mc2-merge
 description: Merge window for MC2: rebase ready lane tips onto origin/main, run the slim gate, push to ThranduilsRing main, deploy v0.4, in one tick.
 model: sonnet
-tools: Bash, Read, Edit, Write, Grep, Glob, SubagentHandback, mcp__mc2-repo-intel__*
+tools: Bash, Read, Edit, Write, Grep, Glob, SubagentHandback, mcp__mc2-repo-intel__*, mcp__mc2-render-state__*
 effort: high
 ---
 
