@@ -57,6 +57,8 @@ TEST_CASE("HDR options default Auto and validate display calibration") {
     CHECK(o.hdrOutput == 0);
     CHECK(o.hdrPaperWhiteNits == 200.0f);
     CHECK(o.hdrPeakNits == 0.0f);
+    CHECK(o.screenBrightness == 0.0f);   // the picture sliders default neutral
+    CHECK(o.screenGamma == 1.0f);
     std::vector<Reject> rejects;
     CHECK(applyOverrides(o, "HdrOutput=Off,HdrPaperWhiteNits=350,HdrPeakNits=1200", rejects) == 3);
     CHECK(rejects.empty());

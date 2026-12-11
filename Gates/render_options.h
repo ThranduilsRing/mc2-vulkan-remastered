@@ -45,6 +45,8 @@ struct RenderOptions {
     int   hdrOutput        = 0;       // 0 Auto (surface HDR10/scRGB), 1 Off
     float hdrPaperWhiteNits = 200.0f;
     float hdrPeakNits       = 0.0f;   // 0 queries the window's display, with a 1000 nit fallback
+    float screenBrightness  = 0.0f;   // scene brightness in EV (-2..+2); 0 = the shipped look
+    float screenGamma       = 1.0f;   // scene display gamma (0.6..1.6); >1 lifts midtones and shadows; 1 = the shipped look
     // Keep legacy SpatialAA=1 as SMAA: old files never recorded an explicit FSR choice.
     int   spatialAA        = 1;       // 0 off, 1 SMAA 1x (default), 2 FXAA, 3 CMAA2, 4 FSR 3.1 native AA (opt-in)
     bool temporalAA() const { return spatialAA == 4; }
@@ -223,6 +225,8 @@ inline constexpr Option kOptions[] = {
     detail::boolOpt ("ProceduralBeams",               &RenderOptions::proceduralBeams),
     detail::longOpt ("TerrainLadder",                 &RenderOptions::terrainLadder, 0, 63),
     detail::longOpt ("TerrainLowKeep",                &RenderOptions::terrainLowKeep, 0, 511),
+    detail::floatOpt("ScreenBrightness",              &RenderOptions::screenBrightness, -2.0, 2.0),
+    detail::floatOpt("ScreenGamma",                   &RenderOptions::screenGamma, 0.6, 1.6),
 };
 
 inline constexpr std::size_t kOptionCount = sizeof(kOptions) / sizeof(kOptions[0]);

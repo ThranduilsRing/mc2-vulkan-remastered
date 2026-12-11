@@ -54,6 +54,8 @@ def test_table_has_the_engines_options_with_their_defaults():
     assert t["PostCASSharpness"].default == 0.5 and t["PostCASSharpness"].hi == 1.0
     assert t["TonemapMode"].kind == "long" and (t["TonemapMode"].lo, t["TonemapMode"].hi) == (0, 3)
     assert t["StaticPropIblSunRotateFloor"].default == 0.45
+    assert t["ScreenBrightness"].default == 0.0 and (t["ScreenBrightness"].lo, t["ScreenBrightness"].hi) == (-2.0, 2.0)
+    assert t["ScreenGamma"].default == 1.0 and (t["ScreenGamma"].lo, t["ScreenGamma"].hi) == (0.6, 1.6)
 
 
 @pytest.mark.parametrize(("system", "machine", "scale"), [

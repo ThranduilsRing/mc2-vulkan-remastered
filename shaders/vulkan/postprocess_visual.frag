@@ -16,7 +16,7 @@ layout(push_constant) uniform Params {
     vec4 p3; // lowLightTint.b, engineIdxBase, casSharpness, tonemapMode
     vec4 p4; // grade.rgb, vignette strength
     vec4 p5; // shadows.rgb, top warmth strength
-    vec4 p6; // highlights.rgb, reserved
+    vec4 p6; // highlights.rgb, 1/screenGamma
     vec4 p7; // top warmth.rgb, reserved
 } u;
 
