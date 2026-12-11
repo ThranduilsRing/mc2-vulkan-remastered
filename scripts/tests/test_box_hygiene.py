@@ -673,3 +673,134 @@ def test_diskwatch_simulation_resumes_while_cleanup_hangs(tmp_path):
     sleeper.kill()
     assert (ws / "diskwatch.paused").read_text() == ""                    # resumed at 84 % although the cleanup was hanging
     assert '"used_pct":84' in (ws / "diskwatch.status").read_text()      # status written before the cleanup finished
+
+
+# --- thru-deadlock (2026-12-10): age-based reclaim works on diskwatch-paused lanes; pool has a budget and never runs under pressure ----------
+
+def _old(path, minutes):
+    t = time.time() - minutes * 60
+    os.utime(path, (t, t))
+
+
+def _reclaim_lane(w, key, runs, install=True, lock_age_min=300):
+    d = w / "lanes" / key
+    for name, age in runs.items():
+        (d / "out" / name).mkdir(parents=True)
+        _old(d / "out" / name, age)
+    if install:
+        (d / "install").mkdir(parents=True)
+        _old(d / "install", lock_age_min)
+    (d / ".lane.lock").write_text("")
+    _old(d / "out", lock_age_min)
+    _old(d / ".lane.lock", lock_age_min)
+    _old(d, lock_age_min)
+    return d
+
+
+def test_reclaim_frees_a_paused_lane_with_a_free_lock_but_keeps_young_runs(lanes):
+    w, m, env = lanes
+    d = _reclaim_lane(w, "box-lane-03", {"old00001": 300, "old00002": 200, "young001": 30})
+    r = cleanup({**env, "PAUSED_FORCE": "box-lane-03"}, "reclaim", "120")
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert not (d / "out" / "old00001").exists() and not (d / "out" / "old00002").exists()
+    assert (d / "out" / "young001").exists()           # a run younger than 120 min is never touched
+    assert (d / "install").exists()                    # a run 30 min old = the lane was active recently: install stays
+
+
+def test_reclaim_keeps_the_install_of_a_lane_that_ran_recently(lanes):
+    w, m, env = lanes
+    d = _reclaim_lane(w, "box-lane-04", {"old00001": 300}, lock_age_min=20)
+    r = cleanup({**env, "PAUSED_FORCE": "box-lane-04"}, "reclaim", "120")
+    assert r.returncode == 0 and (d / "install").exists() and not (d / "out" / "old00001").exists(), r.stdout + r.stderr
+
+
+def test_reclaim_removes_the_install_of_a_paused_lane_idle_over_the_age(lanes):
+    w, m, env = lanes
+    d = _reclaim_lane(w, "box-lane-09", {"old00001": 300})
+    r = cleanup({**env, "PAUSED_FORCE": "box-lane-09"}, "reclaim", "120")
+    assert r.returncode == 0 and not (d / "install").exists() and not (d / "out" / "old00001").exists(), r.stdout + r.stderr
+
+
+def test_one_on_a_paused_lane_reclaims_instead_of_refusing(lanes):
+    w, m, env = lanes
+    d = _reclaim_lane(w, "box-lane-03", {"old00001": 300, "young001": 30})
+    r = cleanup({**env, "PAUSED_FORCE": "box-lane-03"}, "one", "box-lane-03")
+    assert r.returncode == 0 and "DISKWATCH-PAUSED" not in r.stdout + r.stderr, r.stdout + r.stderr
+    assert not (d / "install").exists() and not (d / "out" / "old00001").exists() and (d / "out" / "young001").exists()
+
+
+@pytest.mark.skipif(os.name == "nt", reason="needs a real flock (the box)")
+def test_reclaim_never_touches_a_held_lock_lane_unless_paused_and_then_only_old_non_newest_runs(lanes):
+    w, m, env = lanes
+    live = _reclaim_lane(w, "box-lane-05", {"old00001": 300})
+    frozen = _reclaim_lane(w, "box-lane-06", {"old00001": 300, "old00002": 200, "young001": 30})
+    holders = [subprocess.Popen(["bash", "-c", f'exec 8>>"{(w / "lanes" / k / ".lane.lock").as_posix()}"; flock -n 8 && sleep 20'])
+               for k in ("box-lane-05", "box-lane-06")]
+    time.sleep(1)
+    try:
+        r = cleanup({**env, "PAUSED_FORCE": "box-lane-06"}, "reclaim", "120")
+        assert r.returncode == 0, r.stdout + r.stderr
+        assert (live / "out" / "old00001").exists() and (live / "install").exists()        # held, not paused: untouched
+        assert not (frozen / "out" / "old00001").exists() and not (frozen / "out" / "old00002").exists()   # held + paused: old runs go
+        assert (frozen / "out" / "young001").exists() and (frozen / "install").exists()    # install kept, young run kept
+    finally:
+        for h in holders:
+            h.kill()
+            h.wait()
+
+
+def test_reclaim_spares_queued_and_wanted_lanes(lanes):
+    w, m, env = lanes
+    q = _reclaim_lane(w, "box-lane-07", {"old00001": 300})
+    wt = _reclaim_lane(w, "box-lane-08", {"old00001": 300})
+    Path(env["PUEUE_ACTIVE_FILE"]).write_text(f"bash {q.as_posix()}/run.sh /x label\n")
+    (w / "locks" / "box-lane-08.want").write_text("")
+    r = cleanup({**env, "PAUSED_FORCE": "box-lane-07 box-lane-08"}, "reclaim", "120")
+    assert r.returncode == 0 and (q / "out" / "old00001").exists() and (wt / "out" / "old00001").exists(), r.stdout + r.stderr
+
+
+def test_pool_has_a_hard_budget_and_a_skip_switch(lanes):
+    w, m, env = lanes
+    src = (BOX / "lane_cleanup.sh").read_text()
+    assert "POOL_BUDGET_SECS" in src and "BUDGET EXHAUSTED" in src and "POOL_SKIP" in src
+    r = cleanup({**env, "POOL_SKIP": "1"}, "pool")
+    assert r.returncode == 0 and "skipped" in r.stdout
+    for key in ("zz_a", "zz_b"):
+        c = w / "lanes" / key / "install" / "cache" / "content-model"
+        c.mkdir(parents=True)
+        (c / "model-aaaa.mci").write_bytes(b"x")
+    r = cleanup({**env, "POOL_BUDGET_SECS": "0"}, "pool")      # budget already spent: it stops at once and reports partial
+    assert r.returncode == 0 and "BUDGET EXHAUSTED" in r.stdout, r.stdout + r.stderr
+
+
+def test_diskwatch_reclaims_before_pausing_and_never_runs_pool_under_pressure():
+    dw = (BOX / "mc2-diskwatch.sh").read_text()
+    crit = between(dw, "    CRITICAL)", ";;")
+    assert crit.index("reclaim_old") < crit.index("pressure_cleanup") < crit.index("kill -STOP")
+    pc = between(dw, "pressure_cleanup() {", "\n}\n")
+    assert "run_clean pool" not in pc and "POOL_SKIP=1 run_clean daily" in pc
+    assert "reclaim_old" in between(dw, "    PRESSURE)", ";;") and "reclaim_old" in between(dw, "    WARN)", ";;")   # handback reclaim every lane pass from WARN up
+    assert "run_clean pool" in between(dw, "lane_pool() {", "\n}\n") and "lane_pool" not in between(dw, "    PRESSURE)", ";;")
+
+
+@pytest.mark.skipif(os.name == "nt" or not shutil.which("timeout"), reason="needs a POSIX df/timeout/bash")
+def test_diskwatch_simulation_critical_runs_reclaim_before_stopping_anything(tmp_path):
+    ws = tmp_path / "ws"
+    (ws / "lanes").mkdir(parents=True)
+    (ws / "mc2-box").mkdir()
+    calls = ws / "calls.txt"
+    (ws / "mc2-box" / "lane_cleanup.sh").write_text(f'#!/bin/bash\necho "$@" >> {calls}\n')
+    fake = tmp_path / "bin"
+    fake.mkdir()
+    (fake / "df").write_text('#!/bin/bash\nif [[ "$*" == *pcent* ]]; then echo Use%; echo " 91%"; else echo Avail; echo "20G"; fi\n')
+    (fake / "df").chmod(0o755)
+    script = tmp_path / "dw.sh"
+    script.write_text((BOX / "mc2-diskwatch.sh").read_text().replace("/workspace", str(ws)))
+    env = dict(os.environ, PATH=f"{fake}:{os.environ['PATH']}", DISKWATCH_INTERVAL="1")
+    try:
+        subprocess.run(["bash", str(script)], env=env, timeout=4, capture_output=True)
+    except subprocess.TimeoutExpired:
+        pass
+    seen = calls.read_text().splitlines()
+    assert seen[0].startswith("reclaim 120") and not any(c.startswith("pool") for c in seen)
+    assert '"state":"CRITICAL"' in (ws / "diskwatch.status").read_text()

@@ -4,9 +4,11 @@
 #   >=65  TRIM      shared model caches are re-linked (lane_cleanup.sh pool)
 #   >=70  WARN      trim regenerable caches and old scratch
 #   >=80  PRESSURE  /workspace/DISK_PRESSURE exists; drop out dirs older than 6 h and evict idle build dirs below the free-space floor
-#   >=90  CRITICAL  evict again (a lane idle 30 min counts as idle); only if the disk is STILL >=90 % afterwards SIGSTOP every process whose cwd is in /workspace/lanes/*
+#   >=90  CRITICAL  FIRST `lane_cleanup.sh reclaim 120` (age-based: out/<run> older than 120 min and idle installs, works on paused lanes), then evict again (a lane idle 30 min counts as idle); only if the disk is STILL >=90 % afterwards SIGSTOP every process whose cwd is in /workspace/lanes/*
 #   <85 after CRITICAL -> SIGCONT the paused processes (checked FIRST in every iteration, before any cleanup, and the status file is written before the cleanup too:
 #       2026-12-10 the loop sat 10+ min inside `lane_cleanup.sh daily` at 84 % with 30 lanes still stopped and a stale status, so every admission was refused)
+# 2026-12-10 deadlock fix: the status file is written first, reclaim runs BEFORE anything is paused, and `pool` (a minutes-long hardlink walk) never runs at PRESSURE or above
+#   (it runs only at TRIM/WARN, under POOL_BUDGET_SECS). Handback reclaim: from WARN up, every lane pass reclaims the out/install of lanes idle >120 min with a free lock.
 # Every lane_cleanup.sh call runs under `timeout $DISKWATCH_CLEAN_TIMEOUT` (default 300 s).
 # box_run's remote half separately refuses to START a build below 15 GB free (BOX_INFRA).
 # Never touches: /workspace/stock, lanes' src trees of live lanes, toolchains, installs.
@@ -19,7 +21,9 @@ CLEAN=/workspace/mc2-box/lane_cleanup.sh
 LANE_FLOOR=${MC2_BOX_LANE_FLOOR_GB:-30}
 LANE_PASS_SECS=${DISKWATCH_LANE_PASS_SECS:-600}   # lane-dir scans (du over every lane) run at most this often
 LANE_STAMP=/workspace/diskwatch.lanepass
+RECLAIM_STAMP=/workspace/diskwatch.reclaimpass
 CLEAN_TIMEOUT=${DISKWATCH_CLEAN_TIMEOUT:-300}     # one lane_cleanup.sh call may take at most this long
+RECLAIM_MIN=${DISKWATCH_RECLAIM_MIN:-120}         # out/<run> dirs older than this, and installs of lanes idle this long, are reclaimable even when paused
 
 log() { echo "$(date -u +%FT%TZ) $*" >> "$LOG"; }
 pct() { df --output=pcent / | tail -1 | tr -dc '0-9'; }
@@ -39,6 +43,7 @@ resume_if_cool() {   # $1 used%
     log "resumed $(wc -l < "$PAUSED") processes (used ${1}%)"; : > "$PAUSED"
   fi
 }
+reclaim_due() { [ ! -f "$RECLAIM_STAMP" ] || [ $(( $(date +%s) - $(stat -c %Y "$RECLAIM_STAMP") )) -ge "$LANE_PASS_SECS" ] && { touch "$RECLAIM_STAMP"; return 0; }; return 1; }
 lane_pass_due() { [ ! -f "$LANE_STAMP" ] || [ $(( $(date +%s) - $(stat -c %Y "$LANE_STAMP") )) -ge "$LANE_PASS_SECS" ]; }
 
 trim_caches() {
@@ -54,11 +59,15 @@ lane_pool() {
   return 0
 }
 
+reclaim_old() {   # age-based reclaim; also frees lanes that diskwatch itself paused
+  [ -f "$CLEAN" ] || return 0
+  run_clean reclaim "$RECLAIM_MIN"
+}
+
 pressure_cleanup() {   # $1 = IDLE_MIN for the eviction pass (a lane quiet that long is idle)
   [ -f "$CLEAN" ] || return 0
   run_clean outs 360
-  run_clean pool
-  run_clean daily
+  POOL_SKIP=1 run_clean daily   # no pool walk under pressure
   IDLE_MIN=${1:-120} run_clean evict "$LANE_FLOOR"
   find /workspace/lanes -maxdepth 4 \( -name 'core' -o -name 'core.[0-9]*' \) -type f -delete -print 2>/dev/null | while read -r f; do log "deleted core $f"; done
   apt-get clean >/dev/null 2>&1
@@ -88,9 +97,9 @@ while true; do
 
   case "$new" in
     TRIM)     lane_pool ;;
-    WARN)     trim_caches; lane_pool ;;
-    PRESSURE) trim_caches; if lane_pass_due; then touch "$LANE_STAMP"; pressure_cleanup 120; fi ;;
-    CRITICAL) trim_caches; pressure_cleanup 30
+    WARN)     trim_caches; lane_pool; if reclaim_due; then reclaim_old; fi ;;
+    PRESSURE) trim_caches; if reclaim_due; then reclaim_old; fi; if lane_pass_due; then touch "$LANE_STAMP"; pressure_cleanup 120; fi ;;
+    CRITICAL) reclaim_old; trim_caches; pressure_cleanup 30
               if [ "$(pct)" -ge 90 ]; then   # finished lanes are gone and it is still full: only now stop the live ones
                 for pid in $(lane_pids); do
                   if kill -STOP "$pid" 2>/dev/null; then echo "$pid" >> "$PAUSED"; fi
