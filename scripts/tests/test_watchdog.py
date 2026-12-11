@@ -420,3 +420,33 @@ def test_collect_lease_reads_newest_filler_log_mtime(monkeypatch):
     assert out["filler_log_mtime"] == 1799990000.0 and out["box_now"] == 1800000000.0 and "filler/logs/gpu*.log" in asked[0]
     monkeypatch.setattr(box_run, "ssh_out", lambda cmd: "NOW=1800000000\nFILLERLOG=\n")
     assert wd.collect_lease()["filler_log_mtime"] is None
+
+
+# ---- noise fixes (gap review fix 6)
+def test_merged_and_look_lines_are_not_open_merge_items():
+    lines = ["box-rscale-fix r 63062 MERGED 424f4f11ee (x)", "box-gameplay-a 5ae0 LOOK (do not merge w/o owner OK)", "# c", "real-item abc CHECKED", "x DONE y", "z SKIP"]
+    assert wd.open_merge_items(lines) == ["real-item abc CHECKED"]
+
+
+def test_merge_head_ignores_look_head_and_landed_items(tmp_path):
+    rd = readings(merge_lines=["box-gameplay-a 5ae0 LOOK (owner)", "box-rscale-fix r 1 MERGED 424f"])
+    t = NOW
+    for _ in range(3):
+        r = run_pass(tmp_path, readings(now=t, merge_lines=rd["merge_lines"]), now=t)
+        t += 1200
+    assert status(r, "merge_head") == "OK" and status(r, "merge_heartbeat") == "OK"
+
+
+def test_merge_hb_mtime_uses_newest_of_hb_dir_and_legacy_file(tmp_path):
+    p = paths(tmp_path)
+    assert wd.merge_hb_mtime(p) is None
+    (tmp_path / "state" / "hb").mkdir(parents=True)
+    legacy = tmp_path / "state" / "merge.heartbeat"
+    legacy.write_text("x")
+    os.utime(legacy, (NOW - 9000, NOW - 9000))
+    assert wd.merge_hb_mtime(p) == NOW - 9000                       # the unwritten legacy file alone is the old (false) STALL source
+    fresh = tmp_path / "state" / "hb" / "merge-modvar"
+    fresh.write_text("{}")
+    os.utime(fresh, (NOW - 60, NOW - 60))
+    (tmp_path / "state" / "hb" / "sonnet-1").write_text("{}")       # non-merge agents do not count
+    assert wd.merge_hb_mtime(p) == NOW - 60

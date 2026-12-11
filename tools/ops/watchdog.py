@@ -52,7 +52,9 @@ ORCH_DIR_DEFAULT = os.environ.get("MC2_ORCH_DIR", "C:/Users/Joe/.claude/projects
 # A real refusal is the model's own first-person opening ("I can't help with that"), not a report that mentions a refusal (e.g. "the box refused admission").
 REFUSAL = re.compile(r"\A\W*(i can'?t (help|assist|do|comply|continue)|i cannot (help|assist|comply|continue|do)|i won'?t (help|assist|do|comply)|i'?m (unable|not able) to (help|assist|comply)|sorry, but i can'?t|unable to comply)\b", re.I)
 ASKING = re.compile(r"(\?\s*$|\b(should i|do you want|would you like|let me know (which|if|whether)|which (option|would you))\b)", re.I)
-DONE_SKIP = re.compile(r"\b(DONE|SKIP)\b")
+DONE_SKIP = re.compile(r"\b(DONE|SKIP|MERGED)\b")   # MERGED <sha> is landed too (12-11: landed items inflated the backlog)
+# A LOOK item waits for the owner (lane-rules: no look merge without the owner OK): not machine backlog, never a merge_head alarm.
+OWNER_HOLD = re.compile(r"\bLOOK\b")
 
 
 def now_s() -> float:
@@ -315,10 +317,7 @@ def collect_orch(p: Paths, w135_lines=None, now=None) -> dict:
 def collect_all(p: Paths, now=None) -> dict:
     now = now or now_s()
     mq = read_lines(p.merge_queue)
-    try:
-        hb = p.merge_hb.stat().st_mtime
-    except OSError:
-        hb = None
+    hb = merge_hb_mtime(p)
     lq = read_lines(p.launch_queue) or []
     pause = None
     try:
@@ -335,7 +334,18 @@ def collect_all(p: Paths, now=None) -> dict:
 
 # ---------------------------------------------------------------------------------------------- evaluation (pure)
 def open_merge_items(lines):
-    return [x for x in (lines or []) if x.strip() and not x.lstrip().startswith("#") and not DONE_SKIP.search(x)]
+    return [x for x in (lines or []) if x.strip() and not x.lstrip().startswith("#") and not DONE_SKIP.search(x) and not OWNER_HOLD.search(x)]
+
+
+def merge_hb_mtime(p: Paths):
+    """Newest merge-agent heartbeat: state/hb/merge-* (what merge agents actually write, lanes.py hb) or the legacy state/merge.heartbeat; None if neither exists."""
+    ms = []
+    for f in [p.merge_hb, *p.state.glob("hb/merge*")]:
+        try:
+            ms.append(f.stat().st_mtime)
+        except OSError:
+            pass
+    return max(ms, default=None)
 
 
 def merge_ticket_queued(doc) -> bool:
@@ -489,7 +499,7 @@ def evaluate(rd: dict, st: dict, now: float, inject=None) -> list[Result]:
     if open_items:
         hb = rd.get("merge_hb")
         if hb is None:
-            R.append(Result("merge_heartbeat", "UNKNOWN", "state/merge.heartbeat missing with a non-empty merge queue"))
+            R.append(Result("merge_heartbeat", "UNKNOWN", "no merge heartbeat (state/hb/merge-*, state/merge.heartbeat) with a non-empty merge queue"))
         else:
             R.append(Result("merge_heartbeat", "ALARM" if now - hb > CFG["merge_hb_s"] else None, f"merge heartbeat {int((now - hb) / 60)} min old"))
     else:
