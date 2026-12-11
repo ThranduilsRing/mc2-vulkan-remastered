@@ -29,7 +29,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-MAIN_ROOT = Path(os.environ.get("MC2_WD_MAIN", "A:/Games/mc2-main"))  # drive-path: ok
+MAIN_ROOT = Path(os.environ.get("MC2_WD_MAIN", "A:/Games/mc2-maintools"))  # drive-path: ok
 OPS_DEFAULT = os.environ.get("MC2_OPS_DIR", "A:/Games/mc2-ops")  # drive-path: ok
 for _p in (MAIN_ROOT / "scripts", HERE.parent.parent / "scripts", HERE.parent):
     if _p.is_dir() and str(_p) not in sys.path:
@@ -45,7 +45,8 @@ CFG = dict(
     box_stale_s=300, box_floor_gb=15, drive_floor_gb=30, sup_hb_s=120, drives=["A:/", "C:/", "G:/"],  # drive-path: ok
     qc_hb_s=600, poll_timeout=240,
 )
-REFUSAL = re.compile(r"\b(i can'?t (help|assist|do)|i cannot (help|assist|comply)|i won'?t|declin(e|ed|ing)|refus(e|ed|al)|unable to comply|against (my|the) polic)", re.I)
+# A real refusal is the model's own first-person opening ("I can't help with that"), not a report that mentions a refusal (e.g. "the box refused admission").
+REFUSAL = re.compile(r"\A\W*(i can'?t (help|assist|do|comply|continue)|i cannot (help|assist|comply|continue|do)|i won'?t (help|assist|do|comply)|i'?m (unable|not able) to (help|assist|comply)|sorry, but i can'?t|unable to comply)\b", re.I)
 ASKING = re.compile(r"(\?\s*$|\b(should i|do you want|would you like|let me know (which|if|whether)|which (option|would you))\b)", re.I)
 DONE_SKIP = re.compile(r"\b(DONE|SKIP)\b")
 
@@ -439,7 +440,7 @@ def evaluate(rd: dict, st: dict, now: float, inject=None) -> list[Result]:
             tag, why = "FAILED", f"job status {status or j['row_state']}"
         elif status == "completed" and j["result_text"]:
             txt = j["result_text"].strip()
-            if REFUSAL.search(txt[:1500]):
+            if REFUSAL.search(txt[:300]):
                 tag, why = "REFUSED", "result text reads as a refusal"
             elif ASKING.search(txt[-600:]):
                 tag, why = "ASKED", "final text asks a question"

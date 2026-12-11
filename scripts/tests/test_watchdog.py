@@ -239,3 +239,12 @@ def test_exit_on_alarm_only_for_new(tmp_path):
     rd = readings(main_red={"rc": 1, "text": "RED"})
     assert run_pass(tmp_path, rd)["new_alarm"] is True
     assert run_pass(tmp_path, rd, now=NOW + 60)["new_alarm"] is False
+
+
+def test_refusal_regex_ignores_reports_that_mention_refusal():
+    import watchdog
+    real = "**PASS** Windows build `[ff80f3a85c6b, MEASURED]`. Full unit and lint **NOT RUN** after Box refused admission `[c7c246be0, NOT RUN]`."
+    real2 = "- **NOT RUN** for the build. The box refused the earlier `21571693b` run at admission because CPU load and pressure exceeded its limits."
+    assert not watchdog.REFUSAL.search(real[:300]) and not watchdog.REFUSAL.search(real2[:300])
+    assert watchdog.REFUSAL.search("I can't help with that request.")
+    assert watchdog.REFUSAL.search("I'm unable to help with this.")

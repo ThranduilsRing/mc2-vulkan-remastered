@@ -639,3 +639,37 @@ def test_status_live_owner_pid_counts_as_held_when_proc_locks_misses_it(tmp_path
     e = status.gpu_entry(1, time.time(), set())
     [f.close() for f in fds]
     assert e["held"] == e["k"] == 3 and e["idle_waiter_s"] == 0   # exclusive row: every slot (and the legacy file) is held; waiting is the queue
+
+
+# --- infra-small (2026-12-10): resume check first, status before cleanup, cleanups under timeout ---------------------
+
+def test_diskwatch_resumes_first_writes_status_early_and_times_out_cleanups():
+    dw = (BOX / "mc2-diskwatch.sh").read_text()
+    loop = dw[dw.index("while true; do"):]
+    assert loop.index("resume_if_cool") < loop.index("case \"$new\" in") and loop.index("write_status") < loop.index("case \"$new\" in")
+    assert 'timeout "$CLEAN_TIMEOUT" bash "$CLEAN"' in dw and 'bash "$CLEAN" daily' not in dw
+
+
+@pytest.mark.skipif(os.name == "nt" or not shutil.which("timeout"), reason="needs a POSIX df/timeout/bash")
+def test_diskwatch_simulation_resumes_while_cleanup_hangs(tmp_path):
+    ws = tmp_path / "ws"
+    (ws / "lanes").mkdir(parents=True)
+    (ws / "mc2-box").mkdir()
+    (ws / "mc2-box" / "lane_cleanup.sh").write_text("#!/bin/bash\nsleep 30\n")
+    sleeper = subprocess.Popen(["sleep", "60"])
+    (ws / "diskwatch.paused").write_text(f"{sleeper.pid}\n")
+    fake = tmp_path / "bin"
+    fake.mkdir()
+    (fake / "df").write_text('#!/bin/bash\nif [[ "$*" == *pcent* ]]; then echo Use%; echo " 84%"; else echo Avail; echo "40G"; fi\n')
+    (fake / "df").chmod(0o755)
+    src = (BOX / "mc2-diskwatch.sh").read_text().replace("/workspace", str(ws))
+    script = tmp_path / "dw.sh"
+    script.write_text(src)
+    env = dict(os.environ, PATH=f"{fake}:{os.environ['PATH']}", DISKWATCH_CLEAN_TIMEOUT="2", DISKWATCH_INTERVAL="1")
+    try:
+        subprocess.run(["bash", str(script)], env=env, timeout=4, capture_output=True)
+    except subprocess.TimeoutExpired:
+        pass
+    sleeper.kill()
+    assert (ws / "diskwatch.paused").read_text() == ""                    # resumed at 84 % although the cleanup was hanging
+    assert '"used_pct":84' in (ws / "diskwatch.status").read_text()      # status written before the cleanup finished

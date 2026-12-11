@@ -196,6 +196,9 @@ def max_gb(s):
         return None
 
 
+DISKWATCH_STALE_S = 60
+
+
 def disk(floor, problems, warnings):
     s = os.statvfs("/")
     free = round(s.f_bavail * s.f_frsize / 2**30, 1)
@@ -207,6 +210,16 @@ def disk(floor, problems, warnings):
         problems.append(f"disk: {free} GB free < floor {floor} GB")
     elif free < WARN_FREE_GB:
         warnings.append(f"disk: {free} GB free (< {WARN_FREE_GB} GB headroom)")
+    try:
+        age = time.time() - os.stat(sup.W + "/diskwatch.status").st_mtime
+    except OSError:
+        age = None
+    if dw and age is not None and age > DISKWATCH_STALE_S and used is not None:
+        # a status file older than this is not evidence (diskwatch blocked in a cleanup, 2026-12-10): judge by the live df instead
+        dw = dict(dw, state=("CRITICAL" if used >= 90 else "PRESSURE" if used >= 80 else "OK"), stale_s=int(age))
+        warnings.append(f"diskwatch status stale {int(age)} s; using live df ({used}% used)")
+        if used < 85:
+            dw["paused"] = 0
     if dw.get("state") not in (None, "OK"):
         warnings.append(f"diskwatch state {dw.get('state')}")
     if dw.get("paused"):

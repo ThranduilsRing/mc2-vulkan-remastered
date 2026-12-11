@@ -79,7 +79,7 @@ def test_an_unticketed_j30_never_starts(shim):
     r = shim.run("-C build64-ninja -j30 mc2")                      # exactly what the pre-reset box_run.py sends: no ticket, -j30 (owner 12-10: "Any j30 needs to die")
     assert r.returncode == 9, r.stdout + r.stderr
     assert "REAL-NINJA" not in r.stdout and "TASKSET" not in r.stdout          # the real ninja never ran
-    assert "STALE_CLIENT" in r.stderr and "py -3 A:/Games/mc2-main/tools/box_run.py" in r.stderr
+    assert "STALE_CLIENT" in r.stderr and "A:/Games/mc2-maintools/tools/box_run.py" in r.stderr
     assert not shim.q.exists() or not list(shim.q.iterdir())                     # and no ticket was taken
     assert re.search(r"lane=box-lane-04 pid=\d+ asked=30 REFUSED", shim.log.read_text())
 
@@ -348,7 +348,7 @@ def test_a_client_older_than_the_box_release_is_refused_with_exit_9(tmp_path, mo
     assert box_run.check_stale_client(repo, ("20261210T000000Z", a)) == 0
     assert box_run.check_stale_client(repo, ("20261210T000000Z", b)) == 9          # HEAD (a) lacks the release commit b
     err = capsys.readouterr().err
-    assert "STALE_CLIENT" in err and "py -3 A:/Games/mc2-main/tools/box_run.py" in err
+    assert "STALE_CLIENT" in err and "A:/Games/mc2-maintools/tools/box_run.py" in err
     assert box_run.check_stale_client(repo, ("20261210T000000Z", "")) == 0         # release deployed before RELEASE_SHA existed: unknown, allowed
     assert box_run.check_stale_client(repo, None) == 0
     monkeypatch.setenv("MC2_BOX_ALLOW_STALE", "1")
@@ -481,3 +481,33 @@ def test_box_idle_alarm_requires_ten_continuous_minutes(monkeypatch):
     monkeypatch.setattr(box_qc, "granted_merge", lambda _: False)
     monkeypatch.setattr(box_qc, "lease", lambda now: (True, now + 20, now))
     assert sample(1600, previous)["idle_since"] is None
+
+
+def test_resolve_repo_defaults_to_cwd_worktree_and_warns_on_maintools(tmp_path, monkeypatch):
+    repo = tmp_path / "lane"
+    repo.mkdir()
+    _git(repo, "init", "-q")
+    _git(repo, "config", "user.email", "t@t")
+    _git(repo, "config", "user.name", "t")
+    (repo / "x").write_text("x")
+    _git(repo, "add", "x")
+    _git(repo, "commit", "-q", "-m", "x")
+    script_root = tmp_path / "tools_root"
+    script_root.mkdir()
+    _git(script_root, "init", "-q")
+    _git(script_root, "config", "user.email", "t@t")
+    _git(script_root, "config", "user.name", "t")
+    (script_root / "y").write_text("y")
+    _git(script_root, "add", "y")
+    _git(script_root, "commit", "-q", "-m", "y")
+    sha = _git(script_root, "rev-parse", "--short=12", "HEAD")
+    assert box_run.resolve_repo("/explicit", cwd=repo, script_root=script_root) == (Path("/explicit"), None)
+    got, warn = box_run.resolve_repo(None, cwd=repo, script_root=script_root)      # a lane worktree: ship cwd, no warning
+    assert os.path.samefile(got, repo) and warn is None
+    nonrepo = tmp_path / "plain"
+    nonrepo.mkdir()
+    got, warn = box_run.resolve_repo(None, cwd=nonrepo, script_root=script_root)   # not a repo: fallback + loud warning naming the sha
+    assert got == script_root and "LOUD WARNING" in warn and sha in warn
+    monkeypatch.setattr(box_run, "TOOLS_WORKTREE", str(repo))                      # cwd is the maintools worktree: fallback + warning
+    got, warn = box_run.resolve_repo(None, cwd=repo, script_root=script_root)
+    assert got == script_root and "maintools" in warn and sha in warn
