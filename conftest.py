@@ -76,3 +76,6 @@ def pytest_runtest_protocol(item, nextitem):
     finally:
         timer.cancel()
         done.set()
+
+# A private quiet-XTX lease file (scripts/smoke_lib/quiet_lease.py): a test must never see or hold the real one.
+os.environ["MC2_QUIET_LEASE_PATH"] = os.path.join(tempfile.gettempdir(), f"mc2-quiet-lease-test-{os.getpid()}.json")
