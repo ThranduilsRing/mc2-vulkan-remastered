@@ -428,24 +428,25 @@ def paired_report(out, scene, labels, pairs):
     return report
 
 
-def background_work():
-    """What still churns files under the quiet lease: lane builds holding tokens, lane deploys. -> list of short descriptions."""
+def background_work(since=0.0):
+    """What still churns files under the quiet lease: lane builds holding tokens, lane deploys that started before `since`
+    (a later one is parked in the lease gate and idle). -> list of short descriptions."""
     import build_tokens
     import psutil
     found = [f"build pid {h['pid']} ({h.get('tree') or h.get('worktree')})" for h in build_tokens.status().get("holders", [])]
     for p in psutil.process_iter(["pid", "name", "cmdline"]):
         try:
             cmd = " ".join(p.info["cmdline"] or [])
-            if p.info["pid"] != os.getpid() and "deploy_payload.py" in cmd and (p.info["name"] or "").lower().startswith("python"):
+            if p.info["pid"] != os.getpid() and p.create_time() < since and "deploy_payload.py" in cmd and (p.info["name"] or "").lower().startswith("python"):
                 found.append(f"deploy pid {p.info['pid']}")
         except Exception:  # noqa: BLE001
             pass
     return found
 
 
-def drain_background(timeout_s, poll_s=5.0, probe=None, sleep=time.sleep, clock=time.monotonic):
+def drain_background(timeout_s, poll_s=5.0, probe=None, since=0.0, sleep=time.sleep, clock=time.monotonic):
     """Under the quiet lease no NEW build or deploy starts; wait for the ones already running to finish (bounded). -> True when drained."""
-    probe = probe or background_work
+    probe = probe or (lambda: background_work(since or time.time()))
     t0, last = clock(), None
     while True:
         busy = probe()
@@ -527,7 +528,7 @@ def run_one(args, name, d, exe, arm_env, label, *, out, scenario, size, cores, q
                 state = json.loads(probe.stdout)
                 if state["processes"] or any(h["pid"] != os.getpid() for h in state["lease_holds"]) or not lease.holds():
                     raise RuntimeError(f"XTX timing lease could not be verified: {probe.stdout}")
-                if quiet_pct and not wait_quiet(cores, quiet_pct, 5):
+                if quiet_pct and not wait_quiet(cores, quiet_pct, 30):
                     raise RuntimeError("game CPU partition is busy after lease acquisition")
             else:
                 lease.acquire("profile-4k")
@@ -613,7 +614,7 @@ def run(args):
     stack = contextlib.ExitStack()
     if timing:   # PERF-40: hold the quiet lease for the whole run: lane builds and game launches wait, the owner is never blocked
         stack.enter_context(quiet_lease.held(f"profile-4k {out.name}"))
-        drain_background(args.drain_wait_s)
+        drain_background(args.drain_wait_s, since=time.time())
     with stack:
         for name, d, run_exe, arm_env, label in plan:
             run_one(args, name, d, run_exe, arm_env, label, out=out, scenario=scenario, size=size, cores=cores, quiet_pct=quiet_pct,
