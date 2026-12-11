@@ -1,4 +1,5 @@
 #include "toy_fx.h"
+#include "code/fx_packet_derive.h"
 #include "code/render_view.h"
 #include "code/weaponbolt.h"
 #include "code/carnage.h"
@@ -268,7 +269,7 @@ void advanceBolt(const Shot& shot, ShotFx& state, float dt, bool firstFrame) {
         arcing = state.arcVelocity >= 0;
         if (arcing) delta.z = state.arcVelocity;
     }
-    state.head += WeaponBolt::flightStep(delta, shot.velocity * dt * (missile ? 2.0f : 1.0f), dt, arcing, firstFrame);
+    state.head += mc2::fx_packet::flightStep(delta, shot.velocity * dt * (missile ? 2.0f : 1.0f), dt, arcing, firstFrame);
     if (shot.beam) {
         state.uv += shot.uvRate * dt;
         state.wiggle = WeaponBolt::beamWiggleOffset(shot.wiggle);
@@ -458,11 +459,8 @@ void recordBolt(mc2::render_view::RenderList& list, const Shot& s, size_t index,
         const float len = std::max(glm::length(dir), 1e-4f);
         dir /= len;
         const glm::vec3 wiggle = fx ? fx->wiggle : glm::vec3(0);
-        WeaponBolt::buildBeamVertices(b.laserVertices, b.laserSide, s.muzzle, s.target + wiggle, dir, s.bulge);
-        const unsigned profile = mc2::beam_vfx::profileForTexture(s.texture);
-        const glm::vec3 missionEdge = b.laserVertices[0] + s.missionOrigin;
-        b.beamPayload = profile ? mc2::beam_vfx::packPayload(profile, b.startUV, s.unitLength, s.uvRepeat,
-                                                              mc2::beam_vfx::beamSeed(&missionEdge.x)) : 0u;
+        mc2::fx_packet::buildBeamVertices(b.laserVertices, b.laserSide, s.muzzle, s.target + wiggle, dir, s.bulge);
+        b.beamPayload = mc2::fx_packet::beamPayload(s.texture, b.startUV, s.unitLength, s.uvRepeat, b.laserVertices[0] + s.missionOrigin);
         b.energyLight = true;
     } else {
         const float f = hit ? 1.0f : std::clamp(phase / std::max(hitAt, 1e-3f), 0.0f, 1.0f);
@@ -470,14 +468,14 @@ void recordBolt(mc2::render_view::RenderList& list, const Shot& s, size_t index,
         packet.aux[0] = head;
         glm::vec3 dir = s.target - head;
         if (glm::length(dir) > 0.0f) dir = glm::normalize(dir);
-        WeaponBolt::buildProjectileVertices(b.laserVertices, head, dir, s.bulge, s.bulgeLength, s.projLength);
+        mc2::fx_packet::buildProjectileVertices(b.laserVertices, head, dir, s.bulge, s.bulgeLength, s.projLength);
         b.ppcArcs = s.missileCount == 0 && s.effectRow == 4;   // gpu_trail_kind PpcBolt: effects.csv ppc_trail (row 4 PPC)
         b.energyLight = s.missileCount == 0;
         if (s.missileCount > 0 && !hit && mc2::missile_model::enabled()) {   // the salvo of stock rocket models
             const auto kind = mc2::missile_model::kindForMissileWeapon(s.missileWeapon);
             if (mc2::missile_model::load(kind)) {
                 packet.missileLaunch = s.launch;
-                packet.missileFlight = std::clamp(hitAt, 0.3f, 20.0f);
+                packet.missileFlight = mc2::fx_packet::missileFlightSeconds(s.launch, s.target, s.velocity);
                 packet.missileLanded = 0.0f;
                 packet.missileKind = static_cast<int8_t>(kind);
                 packet.missileCount = static_cast<uint8_t>(s.missileCount);

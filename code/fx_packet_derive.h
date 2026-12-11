@@ -1,0 +1,64 @@
+#pragma once
+// The pure derivations of a weapon FxPacket, shared by the game's extract/update (code/weaponbolt_update.cpp, weaponbolt_render.cpp)
+// and the toy scene's loop (tools/toy_scene/toy_fx.cpp), so toy and game build the same packet from the same inputs.
+// Header-only on purpose: doctest tests/unit/test_fx_packet_parity.cpp links nothing but glm and beam_vfx.h.
+#include "../GameOS/gameos/beam_vfx.h"
+#include "math/glm_config.h"
+#include <glm/glm.hpp>
+#include <algorithm>
+#include <string_view>
+
+namespace mc2::fx_packet {
+
+// A beam's four edge vertices (and the vertical side vertices): `start`/`end` straddled by `width` along the in-plane normal of `direction`.
+inline void buildBeamVertices(glm::vec3* edge, glm::vec3* side, const glm::vec3& start, const glm::vec3& end, const glm::vec3& direction, float width) {
+    for (int i = 0; i < 4; i += 2) {
+        edge[i] = edge[i + 1] = side[i] = side[i + 1] = i == 0 ? start : end;
+        edge[i].x -= direction.y * width;
+        edge[i].y += direction.x * width;
+        edge[i + 1].x += direction.y * width;
+        edge[i + 1].y -= direction.x * width;
+        side[i].z += width;
+        side[i + 1].z -= width;
+    }
+}
+
+// A projectile's head bulge (edge 0/1/3) and tail (edge 2).
+inline void buildProjectileVertices(glm::vec3* edge, const glm::vec3& head, const glm::vec3& direction, float width, float bulgeLength, float length) {
+    edge[0] = edge[1] = edge[3] = head + direction * bulgeLength;
+    edge[1].x += direction.y * width;
+    edge[1].y -= direction.x * width;
+    edge[0].x -= direction.y * width;
+    edge[0].y += direction.x * width;
+    edge[2] = head + direction * length;
+}
+
+// One frame of a bolt's flight (WeaponBolt::update): a unit direction on the first frame, otherwise scaled by `distance`; an arcing bolt keeps `velocity.z * dt` as its height step.
+inline glm::vec3 flightStep(glm::vec3 velocity, float distance, float dt, bool arcing, bool firstFrame) {
+    float height = 0.0f;
+    if (arcing) {
+        height = velocity.z * dt;
+        velocity.z = 0.0f;
+    }
+    if (glm::length(velocity) != 0.0f)
+        velocity = glm::normalize(velocity);
+    if (!firstFrame) {
+        velocity *= distance;
+        if (arcing) velocity.z = height;
+    }
+    return velocity;
+}
+
+// The procedural-beam payload of an extracted beam: profile from the sprite name, scroll phase from startUV, the seed from the beam's first edge vertex in MISSION
+// coordinates (the toy adds its patch origin so the seed equals the game's for the same shot).
+inline unsigned beamPayload(std::string_view texture, float startUV, float unitLength, float uvRepeat, const glm::vec3& edge0Mission) {
+    const unsigned profile = beam_vfx::profileForTexture(texture);
+    return profile ? beam_vfx::packPayload(profile, startUV, unitLength, uvRepeat, beam_vfx::beamSeed(&edge0Mission.x)) : 0u;
+}
+
+// Seconds a salvo's bolt flies launch -> aim: a missile bolt travels at twice the type's velocity; the packet clamps it to the ripple-fire range.
+inline float missileFlightSeconds(const glm::vec3& launch, const glm::vec3& aim, float velocity) {
+    return std::clamp(glm::length(aim - launch) / std::max(2.0f * velocity, 1.0f), 0.3f, 20.0f);
+}
+
+}  // namespace mc2::fx_packet
