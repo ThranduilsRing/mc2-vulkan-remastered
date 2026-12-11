@@ -22,7 +22,7 @@ TEST_CASE("deriveActive: nothing configured is Off; cards alone is cover only; a
     const ActiveConfig none = deriveActive(true, false, "");
     CHECK(none.groundCover == Level::Off);
     CHECK(none.rocks == Level::Off);
-    const ActiveConfig nullName = deriveActive(true, false, nullptr);
+    const ActiveConfig nullName = deriveActive(true, false, std::string_view{});
     CHECK(nullName.groundCover == Level::Off);
     CHECK(nullName.rocks == Level::Off);
     const ActiveConfig cards = deriveActive(true, true, "");

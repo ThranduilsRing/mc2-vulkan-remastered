@@ -23,6 +23,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <string_view>
 
 class Terrain;
 class MissionMap;
@@ -51,7 +52,7 @@ struct ActiveConfig {
 // ("" = no preset, "pebbles" = the shipped default). Module off => both Off.
 // groundCover = Low when cards are on or a named non-pebble preset is active;
 // rocks = Low when any named preset (pebbles included) is active.
-ActiveConfig deriveActive(bool moduleOn, bool cardsOn, const char* coverName);
+ActiveConfig deriveActive(bool moduleOn, bool cardsOn, std::string_view coverName);
 
 // When a requested change takes effect. Per-view params are Live.
 enum class Apply : std::uint8_t { Live, NextMissionLoad };
