@@ -1,0 +1,113 @@
+#version 450
+// PERF-51: exact, coalesced replacements for the planar-reflection mask chain (water_reflection_mask.comp stays the legacy path).
+// One module, four variants chosen by specialization constants (MODE; the workgroup shape follows the variant):
+//   0 BLOCKS : 16x16 threads = 2x2 blocks of 8x8 texels, one texel per thread, shared-memory OR per block (was: one thread per block, 64 serial loads).
+//   1 DILATE : horizontal then vertical block dilation fused in LDS (was: two dispatches + two barriers). Same clamp(q, lo, hi-1) edge rule.
+//   2 DEPTH  : 4 planar pixels per thread (they share one 8x8 block); same 0.0 wet / 1.0 dry values.
+//   3 COMPARE: debug only (MC2_VK_WATER_MASK bit 8): legacy-vs-new bitmap and depth mismatch counts plus an order-independent content hash.
+#extension GL_GOOGLE_include_directive : require
+#include "../include/water_planar.hglsl"
+layout(constant_id = 0) const int MODE = 0;
+layout(local_size_x = 16, local_size_y = 16) in;
+layout(rgba16f, set = 0, binding = 0) readonly uniform image2D coverage;
+layout(std430, set = 0, binding = 1) buffer Horizontal { float horizontal[]; };
+layout(std430, set = 0, binding = 2) buffer Depth { float depth[]; };
+// Binding 3/4: the legacy reference run's buffers (compare mode only); 5: counters.
+layout(std430, set = 0, binding = 3) readonly buffer HorizontalRef { float horizontalRef[]; };
+layout(std430, set = 0, binding = 4) readonly buffer DepthRef { float depthRef[]; };
+layout(std430, set = 0, binding = 5) buffer Counters { uint counters[8]; };
+// inBase/outBase: float offsets of the block-flag planes in `horizontal` (0 or blocks.x*blocks.y).
+layout(push_constant) uniform Params { int mode, x0, y0, x1, y1, inBase, outBase, planeCount; } P;
+
+const int R = 8;                 // max block radius held in LDS; the host falls back to the legacy chain above it
+shared uint mTile[(16 + 2 * R) * (16 + 2 * R)];
+shared uint hTile[(16 + 2 * R) * 16];
+shared uint blockFlag[4];
+
+uint mixHash(uint idx, uint v) {
+    uint h = (idx + 1u) * 2654435761u ^ (v * 2246822519u + 3266489917u);
+    h ^= h >> 15; h *= 2246822519u; h ^= h >> 13;
+    return h;
+}
+
+void main() {
+    const ivec2 lo = ivec2(P.x0, P.y0), hi = ivec2(P.x1, P.y1);
+    const ivec2 size = imageSize(coverage);
+    const ivec2 blocks = (size + 7) / 8;
+    if (MODE == 0) {
+        const uint lane = gl_LocalInvocationID.y * 16u + gl_LocalInvocationID.x;
+        if (lane < 4u) blockFlag[lane] = 0u;
+        barrier();
+        const ivec2 sub = ivec2(gl_LocalInvocationID.xy) >> 3;           // which of the 2x2 blocks
+        const ivec2 b = lo + ivec2(gl_WorkGroupID.xy) * 2 + sub;
+        const ivec2 q = b * 8 + (ivec2(gl_LocalInvocationID.xy) & 7);
+        if (all(lessThan(b, hi)) && all(lessThan(q, size)) && imageLoad(coverage, q).a != 0.0) atomicOr(blockFlag[sub.y * 2 + sub.x], 1u);
+        barrier();
+        if ((gl_LocalInvocationID.x & 7u) == 0u && (gl_LocalInvocationID.y & 7u) == 0u && all(lessThan(b, hi)))
+            horizontal[P.outBase + b.y * blocks.x + b.x] = blockFlag[sub.y * 2 + sub.x] != 0u ? 1.0 : 0.0;
+        return;
+    }
+    if (MODE == 1) {
+        const int rh = (int(ceil(float(size.x) * 0.009)) + 8) / 8;
+        const int rv = (int(ceil(float(size.y) * 0.009)) + 8) / 8;
+        const ivec2 t = lo + ivec2(gl_WorkGroupID.xy) * 16;
+        const int lane = int(gl_LocalInvocationID.y) * 16 + int(gl_LocalInvocationID.x);
+        const int T = 16 + 2 * R;
+        // Block flags of the tile plus a halo, coordinates clamped exactly as the legacy passes clamp their taps.
+        for (int i = lane; i < T * T; i += 256) {
+            ivec2 q = clamp(t + ivec2(i % T, i / T) - R, lo, hi - 1);
+            mTile[i] = horizontal[P.inBase + q.y * blocks.x + q.x] != 0.0 ? 1u : 0u;
+        }
+        barrier();
+        // Horizontal pass over every tile row (including the vertical halo), 16 columns.
+        for (int i = lane; i < T * 16; i += 256) {
+            int row = i / 16, col = i % 16;
+            uint w = 0u;
+            for (int k = -rh; k <= rh; ++k) w |= mTile[row * T + col + R + k];
+            hTile[i] = w;
+        }
+        barrier();
+        const ivec2 p = t + ivec2(gl_LocalInvocationID.xy);
+        if (all(lessThan(p, hi))) {
+            uint w = 0u;
+            const int col = int(gl_LocalInvocationID.x), row = int(gl_LocalInvocationID.y);
+            for (int k = -rv; k <= rv; ++k) w |= hTile[(row + R + k) * 16 + col];
+            horizontal[P.outBase + p.y * blocks.x + p.x] = w != 0u ? 1.0 : 0.0;
+        }
+        return;
+    }
+    if (MODE == 2) {
+        // x0/x1 are planar pixels; a thread owns four consecutive planar x (one 8x8 block wide: 4 * WP_LIVE_DIVISOR = 8 screen px).
+        const int gx = (lo.x >> 2) + int(gl_GlobalInvocationID.x);
+        const int y = lo.y + int(gl_GlobalInvocationID.y);
+        if (y >= hi.y || gx * 4 >= hi.x) return;
+        const int planarWidth = (size.x + WP_LIVE_DIVISOR - 1) / WP_LIVE_DIVISOR;
+        const ivec2 block = ivec2(gx * 4 * WP_LIVE_DIVISOR / 8, y * WP_LIVE_DIVISOR / 8);
+        const float v = horizontal[P.inBase + block.y * blocks.x + block.x] != 0.0 ? 0.0 : 1.0;
+        for (int k = 0; k < 4; ++k) {
+            const int x = gx * 4 + k;
+            if (x >= lo.x && x < hi.x) depth[y * planarWidth + x] = v;
+        }
+        return;
+    }
+    // MODE == 3: compare. Bitmap over [lo,hi) of plane 0, depth over the planar scissor passed in the same x0..y1 slots? No: two dispatches
+    // (P.mode 0 = bitmap, 1 = depth) so each gets its own rectangle.
+    const ivec2 p = lo + ivec2(gl_GlobalInvocationID.xy);
+    if (any(greaterThanEqual(p, hi))) return;
+    if (P.mode == 0) {
+        const int i = p.y * blocks.x + p.x;
+        const uint a = horizontalRef[i] != 0.0 ? 1u : 0u, b = horizontal[P.inBase + i] != 0.0 ? 1u : 0u;
+        if (a != b) atomicAdd(counters[0], 1u);
+        atomicAdd(counters[2], mixHash(uint(i), a));
+        atomicAdd(counters[3], mixHash(uint(i), b));
+        atomicAdd(counters[6], a);
+    } else {
+        const int planarWidth = (size.x + WP_LIVE_DIVISOR - 1) / WP_LIVE_DIVISOR;
+        const int i = p.y * planarWidth + p.x;
+        const uint a = floatBitsToUint(depthRef[i]), b = floatBitsToUint(depth[i]);
+        if (a != b) atomicAdd(counters[1], 1u);
+        atomicAdd(counters[4], mixHash(uint(i), a));
+        atomicAdd(counters[5], mixHash(uint(i), b));
+        atomicAdd(counters[7], a == 0u ? 1u : 0u);
+    }
+}

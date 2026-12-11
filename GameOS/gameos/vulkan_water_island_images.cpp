@@ -243,6 +243,12 @@ bool resize_keep(WaterIsland* s, int w, int h) {
     ctx.retire(std::move(s->coverageView)); ctx.retire(std::move(s->coverageImage));
     ctx.retire(std::move(s->maskHorizontal)); ctx.retire(std::move(s->maskDepth));
     ctx.retire(std::move(s->maskCompute)); ctx.retire(std::move(s->maskLayout));
+    ctx.retire(std::move(s->maskBlocksFast)); ctx.retire(std::move(s->maskDilateFast)); ctx.retire(std::move(s->maskDepthFast)); ctx.retire(std::move(s->maskCompareFast));
+    ctx.retire(std::move(s->maskHorizontalRef)); ctx.retire(std::move(s->maskDepthRef));
+    ctx.retire(std::move(s->maskCountersDev));
+    for (auto& c : s->maskCounters) ctx.retire(std::move(c));
+    for (auto& p : s->maskCountersPending) p = false;
+    s->maskSetRef = VK_NULL_HANDLE;
     ctx.retire(std::move(s->maskPool)); ctx.retire(std::move(s->maskDsl));
     s->maskSet = VK_NULL_HANDLE; s->planarDepthInitialized = false;
     s->reflectionInitialized = false; s->reflectionValid = false;
@@ -286,6 +292,12 @@ bool init_reflection(WaterIsland* s) {
         ctx.retire(std::move(s->coverageView)); ctx.retire(std::move(s->coverageImage));
         ctx.retire(std::move(s->maskHorizontal)); ctx.retire(std::move(s->maskDepth));
         ctx.retire(std::move(s->maskCompute)); ctx.retire(std::move(s->maskLayout));
+    ctx.retire(std::move(s->maskBlocksFast)); ctx.retire(std::move(s->maskDilateFast)); ctx.retire(std::move(s->maskDepthFast)); ctx.retire(std::move(s->maskCompareFast));
+    ctx.retire(std::move(s->maskHorizontalRef)); ctx.retire(std::move(s->maskDepthRef));
+    ctx.retire(std::move(s->maskCountersDev));
+    for (auto& c : s->maskCounters) ctx.retire(std::move(c));
+    for (auto& p : s->maskCountersPending) p = false;
+    s->maskSetRef = VK_NULL_HANDLE;
         ctx.retire(std::move(s->maskPool)); ctx.retire(std::move(s->maskDsl));   // frees maskSet with its pool
         s->maskSet = VK_NULL_HANDLE; s->planarDepthInitialized = false;
         vlog("WATER_REFLECT high-only resources retired (below High): live=0");
@@ -313,29 +325,58 @@ bool init_reflection(WaterIsland* s) {
     const VkDeviceSize horizontalBytes = mc2::waterplanar::maskScratchFloats(s->w, s->h) * sizeof(float);
     if (!make_buffer(s, s->maskHorizontal, horizontalBytes, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, "water.mask.horizontal") ||
         !make_buffer(s, s->maskDepth, bytes, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_SRC_BIT, "water.mask.depth")) return false;
-    VkDescriptorSetLayoutBinding bindings[3]{};
-    for (uint32_t i=0; i<3; ++i) bindings[i]={i, i==0 ? VK_DESCRIPTOR_TYPE_STORAGE_IMAGE : VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, VK_SHADER_STAGE_COMPUTE_BIT, nullptr};
+    VkDescriptorSetLayoutBinding bindings[6]{};
+    for (uint32_t i=0; i<6; ++i) bindings[i]={i, i==0 ? VK_DESCRIPTOR_TYPE_STORAGE_IMAGE : VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, VK_SHADER_STAGE_COMPUTE_BIT, nullptr};
     VkDescriptorSetLayoutCreateInfo dsl{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO};
-    dsl.bindingCount=3; dsl.pBindings=bindings;
+    dsl.bindingCount=6; dsl.pBindings=bindings;
     if (!mc2vk::create(s->maskDsl,s->device,[&](auto* h){return vkCreateDescriptorSetLayout(s->device,&dsl,nullptr,h);})) return false;
-    const VkDescriptorPoolSize sizes[2]{{VK_DESCRIPTOR_TYPE_STORAGE_IMAGE,1},{VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,2}};
+    const VkDescriptorPoolSize sizes[2]{{VK_DESCRIPTOR_TYPE_STORAGE_IMAGE,2},{VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,10}};
     VkDescriptorPoolCreateInfo pool{VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO};
-    pool.maxSets=1; pool.poolSizeCount=2; pool.pPoolSizes=sizes;
+    pool.maxSets=2; pool.poolSizeCount=2; pool.pPoolSizes=sizes;
     if (!mc2vk::create(s->maskPool,s->device,[&](auto* h){return vkCreateDescriptorPool(s->device,&pool,nullptr,h);})) return false;
     const VkDescriptorSetLayout layout=s->maskDsl.get();
-    VkDescriptorSetAllocateInfo alloc{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO};
-    alloc.descriptorPool=s->maskPool.get(); alloc.descriptorSetCount=1; alloc.pSetLayouts=&layout;
-    if (vkAllocateDescriptorSets(s->device,&alloc,&s->maskSet)!=VK_SUCCESS) return false;
-    const VkDescriptorImageInfo imageInfo{VK_NULL_HANDLE,s->coverageView.get(),VK_IMAGE_LAYOUT_GENERAL};
-    const VkDescriptorBufferInfo buffers[2]{{s->maskHorizontal.get(),0,horizontalBytes},{s->maskDepth.get(),0,bytes}};
-    VkWriteDescriptorSet writes[3]{};
-    for (uint32_t i=0; i<3; ++i) {
-        writes[i].sType=VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET; writes[i].dstSet=s->maskSet; writes[i].dstBinding=i;
-        writes[i].descriptorCount=1; writes[i].descriptorType=bindings[i].descriptorType;
-        if (i==0) writes[i].pImageInfo=&imageInfo; else writes[i].pBufferInfo=&buffers[i-1];
+    // PERF-51: the debug run (MC2_VK_WATER_MASK bit 8) keeps a second pair of buffers for the legacy reference chain and per-slot counters.
+    const bool maskDebug = (mc2::gate::get<"MC2_VK_WATER_MASK">() & 8) != 0;
+    if (maskDebug) {
+        if (!make_buffer(s, s->maskHorizontalRef, horizontalBytes, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, "water.mask.horizontal.ref") ||
+            !make_buffer(s, s->maskDepthRef, bytes, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, "water.mask.depth.ref")) return false;
+        for (int32_t i=-1; i<static_cast<int32_t>(mc2vk::kMaxFramesInFlight); ++i) {   // -1: the device-side counters the compare shader adds into
+            VkBufferCreateInfo bci{VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO};
+            bci.size = 8 * sizeof(uint32_t);
+            bci.usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT | VK_BUFFER_USAGE_TRANSFER_SRC_BIT;
+            VmaAllocationCreateInfo aci{}; aci.usage = VMA_MEMORY_USAGE_AUTO_PREFER_HOST; aci.flags = VMA_ALLOCATION_CREATE_HOST_ACCESS_RANDOM_BIT;
+            mc2vk::OwnedBuffer& dst = i < 0 ? s->maskCountersDev : s->maskCounters[i];
+            if (!dst.create(s->allocator,s->device,bci,aci,"water.mask.counters",i)) return false;
+        }
     }
-    vkUpdateDescriptorSets(s->device,3,writes,0,nullptr);
-    const VkPushConstantRange push{VK_SHADER_STAGE_COMPUTE_BIT,0,5 * sizeof(int32_t)};
+    const VkDescriptorSetLayout layouts2[2]{layout,layout};
+    VkDescriptorSetAllocateInfo alloc{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO};
+    alloc.descriptorPool=s->maskPool.get(); alloc.descriptorSetCount=2; alloc.pSetLayouts=layouts2;
+    VkDescriptorSet sets[2]{};
+    if (vkAllocateDescriptorSets(s->device,&alloc,sets)!=VK_SUCCESS) return false;
+    s->maskSet=sets[0]; s->maskSetRef=sets[1];
+    const VkDescriptorImageInfo imageInfo{VK_NULL_HANDLE,s->coverageView.get(),VK_IMAGE_LAYOUT_GENERAL};
+    // Set 0: the live buffers at 1/2, the reference buffers at 3/4 (aliasing the live ones outside debug), counters at 5 (slot 0's: the debug run rebinds per slot below).
+    VkBuffer refH = maskDebug ? s->maskHorizontalRef.get() : s->maskHorizontal.get();
+    VkBuffer refD = maskDebug ? s->maskDepthRef.get() : s->maskDepth.get();
+    VkBuffer cnt0 = maskDebug ? s->maskCountersDev.get() : s->maskDepth.get();
+    for (int which=0; which<2; ++which) {
+        VkDescriptorBufferInfo buffers[5]{};
+        const VkBuffer live[2]{s->maskHorizontal.get(), s->maskDepth.get()};
+        const VkBuffer ref[2]{refH, refD};
+        buffers[0]={which==0?live[0]:ref[0],0,horizontalBytes}; buffers[1]={which==0?live[1]:ref[1],0,bytes};
+        buffers[2]={which==0?ref[0]:live[0],0,horizontalBytes}; buffers[3]={which==0?ref[1]:live[1],0,bytes};
+        buffers[4]={cnt0,0,maskDebug ? 8*sizeof(uint32_t) : bytes};
+        VkWriteDescriptorSet writes[6]{};
+        const VkDescriptorSet dst = which==0 ? s->maskSet : s->maskSetRef;
+        for (uint32_t i=0; i<6; ++i) {
+            writes[i].sType=VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET; writes[i].dstSet=dst; writes[i].dstBinding=i;
+            writes[i].descriptorCount=1; writes[i].descriptorType=bindings[i].descriptorType;
+            if (i==0) writes[i].pImageInfo=&imageInfo; else writes[i].pBufferInfo=&buffers[i-1];
+        }
+        vkUpdateDescriptorSets(s->device,6,writes,0,nullptr);
+    }
+    const VkPushConstantRange push{VK_SHADER_STAGE_COMPUTE_BIT,0,8 * sizeof(int32_t)};
     VkPipelineLayoutCreateInfo pl{VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO};
     pl.setLayoutCount=1; pl.pSetLayouts=&layout; pl.pushConstantRangeCount=1; pl.pPushConstantRanges=&push;
     if (!mc2vk::create(s->maskLayout,s->device,[&](auto* h){return vkCreatePipelineLayout(s->device,&pl,nullptr,h);})) return false;
@@ -345,6 +386,17 @@ bool init_reflection(WaterIsland* s) {
     compute.stage={VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO,nullptr,0,VK_SHADER_STAGE_COMPUTE_BIT,shader.get(),"main",nullptr};
     compute.layout=s->maskLayout.get();
     if (!mc2vk::create(s->maskCompute,s->device,[&](auto* h){return mc2vk::infra::compute(s->device,VK_NULL_HANDLE,1,&compute,nullptr,h);})) return false;
+    mc2vk::OwnedShaderModule fast(s->device,load_spv(s->device,spv_dir()+"water_reflection_mask_fast.comp.spv"));
+    if (!fast) return false;
+    mc2vk::OwnedPipeline* const fastPipes[4]{&s->maskBlocksFast,&s->maskDilateFast,&s->maskDepthFast,&s->maskCompareFast};
+    for (int32_t mode=0; mode<4; ++mode) {
+        const VkSpecializationMapEntry entry{0,0,sizeof(int32_t)};
+        const VkSpecializationInfo spec{1,&entry,sizeof(mode),&mode};
+        VkComputePipelineCreateInfo fastInfo{VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO};
+        fastInfo.stage={VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO,nullptr,0,VK_SHADER_STAGE_COMPUTE_BIT,fast.get(),"main",&spec};
+        fastInfo.layout=s->maskLayout.get();
+        if (!mc2vk::create(*fastPipes[mode],s->device,[&](auto* h){return mc2vk::infra::compute(s->device,VK_NULL_HANDLE,1,&fastInfo,nullptr,h);})) return false;
+    }
     vlog("WATER_REFLECT high-only resources created (High): live=1");
     return true;
 }
