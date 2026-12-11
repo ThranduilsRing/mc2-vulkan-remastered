@@ -64,6 +64,11 @@ def test_mover_render_reads_no_sim_staging():
 def test_mover_render_has_no_overlap_marker_to_hide_a_live_read():
     for rel, signature in RENDER_FUNCTIONS:
         body = code_only(function_body((ROOT / rel).read_text(encoding="utf-8", errors="replace"), signature))
+        if "TreeAppearance" in signature:
+            # 56373d79c0 (separation-4) deliberately re-added the audit: the Tree draw reads an extract-time record, and the
+            # marker may sit only in the no-record fallback block and on the selection overlays (live bounds).
+            body = re.sub(r"if\s*\(\s*!haveRecord\s*\)\s*\{.*?\n\t\}", "", body, count=1, flags=re.S)
+            body = re.sub(r"[^\n]*assertSimQuiescent\(\"[^\n]*selection overlay[^\n]*", "", body)
         assert "assertSimQuiescent" not in body, f"{signature}: the marker was retired with the write-oracle evidence"
 
 
@@ -86,10 +91,10 @@ def test_bldg_render_reads_its_extract_record_not_the_tick_members():
     assert not re.search(r"\bIsStaticNow\s*\(", body), "render must use isStaticNowInState(rec.animationState)"
     assert "isStaticNowInState(rec.animationState)" in body, "the static test must read the record's animation state"
     # unitAnim() is allowed once (a const read): filling the fallback record for a draw that never went through an extract
-    fallback = re.search(r"if\s*\(\s*!drawRecord_\.valid\s*\)\s*\{(.*?)\n\t\}", body, re.S)
+    fallback = re.search(r"if\s*\(\s*!haveRecord\s*\)\s*\{(.*?)\n\t\}", body, re.S)
     assert fallback, "the no-extract fallback block is gone"
     assert len(re.findall(r"\bunitAnim\s*\(", body)) == 1 == len(re.findall(r"\bunitAnim\s*\(", fallback.group(1))), \
-        "unitAnim() only inside the `if (!drawRecord_.valid)` fallback record"
+        "unitAnim() only inside the `if (!haveRecord)` fallback record"
 
 
 def test_bldg_extract_reads_unit_anim_const():
