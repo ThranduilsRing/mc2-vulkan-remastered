@@ -68,16 +68,29 @@ def build_rows(missions=None, variants="ABC"):
 WINDOW_RE = re.compile(rb"\[VK_GPU_PASSES v1\] frame=(\d+) n=(\d+) span_ms=([\d.]+) .*?dropped=(\d+) overflow=(\d+) pose=(\S+) .*?\|(.*)")
 
 
-def parse_pose_windows(log_bytes):
-    """{pose: [{'n','span','terrain','dropped'}]} from the capture game log: windows tagged pose=<bookmark name>."""
-    out = {}
+def parse_pose_windows(log_bytes, settle=None):
+    """{pose: [{'n','span','sum','terrain','dropped'}]} from the capture game log.
+    The engine tags only the FLUSH at a pose change (pose=<name>, n = frames since the last full window); the full 120-frame windows
+    of that pose carry pose=-. So a pose owns every window ending after the previous pose's flush (the first pose: within SETTLE+130
+    frames) up to and including its own tagged flush."""
+    settle = SETTLE if settle is None else settle
+    wins, tagged = [], []
     for line in log_bytes.splitlines():
         m = WINDOW_RE.search(line)
-        if not m or m.group(6) == b"-":
+        if not m:
             continue
         terr = re.search(rb"VKIsl\.Terrain=([\d.]+)\(", m.group(7))
-        out.setdefault(m.group(6).decode(), []).append({"n": int(m.group(2)), "span": float(m.group(3)), "dropped": int(m.group(4)),
-                                                        "terrain": float(terr.group(1)) if terr else None})
+        sm = re.search(rb"sum_ms=([\d.]+)", line)
+        w = {"frame": int(m.group(1)), "n": int(m.group(2)), "span": float(m.group(3)), "sum": float(sm.group(1)) if sm else None,
+             "dropped": int(m.group(4)), "terrain": float(terr.group(1)) if terr else None}
+        wins.append(w)
+        if m.group(6) != b"-":
+            tagged.append((m.group(6).decode(), w["frame"]))
+    out, prev = {}, None
+    for name, frame in tagged:
+        lo = prev if prev is not None else frame - settle - 130
+        out[name] = [w for w in wins if lo < w["frame"] <= frame]
+        prev = frame
     return out
 
 
@@ -88,10 +101,13 @@ def pose_ms(windows, min_n=100):
     if len(full) >= 3:
         full = full[1:]
     if len(full) < 2:
-        return {"span": None, "terrain": None, "windows": len(full)}
+        return {"span": None, "sum": None, "terrain": None, "windows": len(full)}
     med = lambda xs: sorted(xs)[len(xs) // 2] if len(xs) % 2 else sum(sorted(xs)[len(xs) // 2 - 1:len(xs) // 2 + 1]) / 2
     terr = [w["terrain"] for w in full if w["terrain"] is not None]
-    return {"span": med([w["span"] for w in full]), "terrain": med(terr) if terr else None, "windows": len(full)}
+    return {"span": med([w["span"] for w in full]), "sum": med([w["sum"] for w in full if w["sum"] is not None]),
+            "terrain": med(terr) if terr else None, "windows": len(full),
+            "span_range": (min(w["span"] for w in full), max(w["span"] for w in full)),
+            "terrain_range": (min(terr), max(terr)) if terr else None}
 
 
 def tag(value, sha, log):
@@ -111,16 +127,22 @@ def collect(run_dir, sha, missions=None):
             for lab, *_ in poses:
                 png = next(iter(sorted(d.glob(f"*{lab}.png"))), None) if d else None
                 ms = pose_ms(wins.get(lab, []))
-                table.setdefault((m, lab), {})[v] = {"png": png, "span": ms["span"], "terrain": ms["terrain"], "windows": ms["windows"],
+                table.setdefault((m, lab), {})[v] = {"png": png, "span": ms["span"], "sum": ms["sum"], "terrain": ms["terrain"], "span_range": ms.get("span_range"),
+                                                     "terrain_range": ms.get("terrain_range"), "windows": ms["windows"],
                                                      "log": f"{d.name}/{logs[0].name}" if logs else "no-log", "sha": sha}
     return table
 
 
+def rng(r):
+    return "n/a" if not r else f"{r[0]:.1f}-{r[1]:.1f} ms"
+
+
 def table_md(table, sha):
-    lines = ["| mission | pose | variant | whole-frame GPU p50 | VKIsl.Terrain p50 |", "|---|---|---|---|---|"]
+    lines = ["| mission | pose | variant | whole-frame GPU span median | VKIsl.Terrain median | windows |", "|---|---|---|---|---|---|"]
     for (m, lab), cols in table.items():
         for v, c in cols.items():
-            lines.append(f"| {m} | {lab} | {v} | {tag(c['span'], sha, c['log'])} | {tag(c['terrain'], sha, c['log'])} |")
+            lines.append(f"| {m} | {lab} | {v} | {tag(c['span'], sha, c['log'])} range {rng(c.get('span_range'))} | "
+                         f"{tag(c['terrain'], sha, c['log'])} range {rng(c.get('terrain_range'))} | {c.get('windows', 0)} |")
     return "\n".join(lines) + "\n"
 
 
@@ -139,7 +161,7 @@ def assemble(run_dir, out, sha, thumb_w=1024):
         if not imgs:
             continue
         thumb_h = round(thumb_w * 2160 / 4096)
-        cap_h = 100
+        cap_h = 115
         ch = thumb_h // 2
         sheet = Image.new("RGB", (thumb_w * 3, cap_h + thumb_h + ch + 6), (18, 18, 18))
         d = ImageDraw.Draw(sheet)
@@ -147,8 +169,9 @@ def assemble(run_dir, out, sha, thumb_w=1024):
             x0 = i * thumb_w
             cap = VARIANTS[v][1]
             text = [f"{m} {lab}  variant {v}", cap[:125], cap[125:250],
-                    "whole-frame GPU " + tag(cols[v]["span"], sha, cols[v]["log"]),
-                    "terrain GPU " + tag(cols[v]["terrain"], sha, cols[v]["log"])]
+                    "whole-frame GPU " + tag(cols[v]["span"], sha, cols[v]["log"]) + " " + rng(cols[v].get("span_range")),
+                    "terrain GPU " + tag(cols[v]["terrain"], sha, cols[v]["log"]) + " " + rng(cols[v].get("terrain_range")),
+                    "box RTX 4060 shared with other lanes: spread is large, not an XTX number"]
             for j, t in enumerate(text):
                 d.text((x0 + 6, 4 + j * 15), t, fill=(235, 235, 235))
             im = imgs.get(v)
