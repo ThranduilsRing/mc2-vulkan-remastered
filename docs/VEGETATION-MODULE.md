@@ -1,4 +1,4 @@
-<!-- doc-status: design v3 | reviewed:2026-12-07 (R1 Opus + R1 Astra; R2 Opus + R2 Astra) | lane:veg-module-3 | base:d7780a56d (claude/play-012b) | supersedes v2 bfc78e8d3, v1 e77d01a88 -->
+<!-- doc-status: design v3 + R3 closure (section 12a, 2026-12-10) | reviewed:2026-12-07 (R1 Opus + R1 Astra; R2 Opus + R2 Astra) | lane:veg-module-3 | base:d7780a56d (claude/play-012b) | supersedes v2 bfc78e8d3, v1 e77d01a88 -->
 # Vegetation as an engine module (design v3)
 
 Owner words (2026-12-07): "since vegetation is currently out, can we make it a 'module?' as in, an engine module" /
@@ -776,6 +776,41 @@ R2 points rejected, in short: A2-C1 (the batcher already dual-submits with dithe
 finalize), A2-M2a (tree-class buildings were already pinned by `397053dff`). Everything else was adopted, some
 modified as shown.
 
+## 12a. R3 closure (VEGETATION-06.1, 2026-12-10)
+
+Status after R3: **design closed, GO**. The R3 Opus review (Astra R3 timed out and was not retried) is preserved verbatim
+in Appendix B. The text above is the v3 record of 2026-12-07; its "tonight", "running" and "no commits yet" wording is
+**historical**, and sections 9.2 and 9.3 are superseded by this section. The current module scope is **ground rocks and
+ground cover** (owner 12-07: "forget TREES. Do the GROUND ROCKS first, then maybe vegetation (grass)"); tree-look work is
+parked and appears only where it constrains the boundary.
+
+Evidence classes: **CODE** = on origin/main, file:line checked 2026-12-10 at `41ceed370`; **RECEIPT** = a recovered proof
+or review, not rerun here; **OBLIGATION** = runtime proof still owed, assigned. No absent proof is marked passed.
+
+| R3 fix | Disposition | Class | Continues in |
+|---|---|---|---|
+| 1. veg-t1-1 landed (`022ce5de9`, 13 files); rock refresh must start from the merged tip; hot-file table stale | T1/T0a/T0b-dump code is on main: `objmgr_io.cpp:1595-1649` `[TREE_BOUNDS v1]`/`[TREE_LOS v1]`, `gos_static_prop_batcher_finalize.cpp:774` `[VEG_REG v1]`, `sim_identity.cpp:404` `[SIMID v1]`. Row 1 of the 9.2 hot-file table is retired. Rock work starts from current origin/main, never from `rock-scatter-1` `a6f096718` (reference only; its adapter is absent from main). B4 call sites (`saveload_load.cpp`, `mission_init_load.cpp`) belong to VEGETATION-06.2 until it merges | CODE | VEGETATION-06.2 |
+| 2. tree-look-14 is not "tonight"; waits on tree-look-13 and a clean conflict check vs shader-trim-props-1 | Obsolete as scheduling: tree look lanes are parked by the 12-07 scope. If revived: launch only after tree-look-13 hands back and `check_conflict` vs any lane on `color_prop_tier1.*` is clean. 9.2 WAVE 0 is historical | doc | tree look track (parked) |
+| 3. T0b mostly done; remainder = quickload bake fix, activeLOD histogram, population hash; fold into T0c | Quickload bake fix is **CODE**: `saveload_load.cpp:865-871` sets terrain sun, dumps `[VEG_REG]`, calls `bakeForestOcclusion` (same barriers as `mission_init_load.cpp:1084`). Open **OBLIGATION**: activeLOD histogram, population hash, measured fresh==quickload bake-hash equality; canopy is set only for override tree records (`mapload.cpp:624-632`), so the loss shows only in R and M-remastered and must be proved there | CODE + OBLIGATION | tree-proof follow-up (T0b/T0c) |
+| 4. T1 cross-run proof gap; missing callers rule and doc; name the presentation-status timing | `docs/stock-tree-gameplay.md:20-21` names it: `getRadius` keys off presentation `status`, not `simStatus_` (same timing as Classic). `[TREE_BOUNDS v1]` sim column and `[SIMID v1]` exist. `tests/callers_allowlist.json` holds tooling exemptions only; it is **not** a tree sim-access guard and no guard is claimed. Open **OBLIGATION**: sim_hash equal D/R/M-remastered across runs, SIMID D-vs-R trace diff on a scripted mission | CODE + OBLIGATION | tree-proof follow-up |
+| 5. C19: `markTerrain` writes forest flag and per-cell LOS height from the render shape (editor save `EditorData_save.cpp:281`, `SPECIAL_FOREST`) | **CODE**: `bdactor_tree.cpp:555-575` measures `treeShape[0]` (stock) when `hasTreeRenderOverride()`, mirroring `markLOS` and the building rule. Open **OBLIGATION**: editor save Remastered on vs off byte-identical cell data | CODE + OBLIGATION | tree-proof follow-up |
+| 6. veg-l1 in wave 1 is wasteful; defer or fold the arm-C switch into tree-look-14 step 1 | Deferred. L1 (trees-excluded arm) is look-track and trees are parked. The ground-scatter equivalent is VEGETATION-06.2's Tracy-zone check (module Off reads 0) | doc | VEGETATION-06.2 |
+
+R3 errata and owner questions, closed:
+- **Preset provenance.** The file is `GuiRuntime/QualityPresets.h`. Its vegetation max values at `:22-25` are 5M / 5M / 10M
+  / 5M (Low / Medium / High / Potato). tree-look-9's tree LOD budget is 16000 / 4000 / 1000 / 64 tris.
+- **Q1, 0.5 ms** is a target, not a gate; the owner decides cost tradeoffs, no potato limit. R3's reference figures
+  (RECEIPT, not rerun): LOD2-everywhere +0.77 ms; tree-look-11 far proxy 0.995 vs cards 0.162; ground-cover cards +0.43 to
+  +0.59 ms at 4K. Read 6.7 and 11.1 as "target".
+- **Q2, Q3** fine as written. **Q4** tightened: decoration only inside cells the mission marks as forest (binding).
+- **Launch list**: superseded. Item 1 is the tree-proof follow-up; item 2 becomes VEGETATION-06.2 and the rock items from
+  current origin/main; item 3 is parked.
+
+Interface: the 5.3 `GroundScatter` boundary now exists as the declaration-only `GameAdapters/GroundScatter.h`
+(configs and per-field `Apply`, `PlacementInputs`, `ViewParams`, `load`/`flush`/`unload`, `Diagnostics`). It is
+compile-checked via `VegetationAdapter.cpp`, with no definition, caller or gate. Cover and rock generators and passes stay
+separate; the header holds no Vulkan state. VEGETATION-06.2 defines it.
+
 ## 13. Method and limits
 
 Source read only, at `d7780a56d` and the named branches, with `git show` and `git grep`; no build and no run. Every
@@ -855,3 +890,21 @@ O = Opus R1, A = Astra R1. "Verified" means this lane checked it at `2cb05fad3` 
 | A-7c | render trunk vs stock collision mismatch | adopted as a cook-time warning | 7 |
 | A-8 | drop `MC2_BUILD_VEGETATION=OFF` + the null module | adopted | 1, 9 |
 | O-Alt | A (ownership only) / B (two units) / C (postpone) -> B built on A | adopted | 5 |
+
+## Appendix B. R3 Opus review, verbatim (source: G:/mc2-tmp/veg-review/R3-opus-review.md, review of v3 d10956838)
+
+# R3 Opus review of v3 (d10956838): GO with fixes (Astra R3 timed out; not retried)
+
+Rejections C1/C3a/M2a hold; spot-checks hold. Small errors: QualityPresets.h is in GuiRuntime/; tree-look-9 presets budget 16000/4000/1000/64.
+
+Fixes (schedule/lane-level):
+1. 9.2 assumed veg-t1-1 had no commits; it landed 022ce5de9 (13 files: mission_init_load.cpp, saveload_load.cpp, objmgr_io.cpp, gos_static_prop_batcher_finalize.cpp, gos_static_prop_registry.h, vk_rt_scene.cpp, vulkan_color_prop_island.cpp, bdactor.h, bdactor_tree.cpp...). rock-scatter-1 adds calls on the same lines (saveload_load.cpp after :862, mission_init_load.cpp:1067) + includes -> rock refresh must start from merged veg-t1-1 tip. Update hot-file table.
+2. tree-look-14 not tonight: tree-look-13 (claude/tree-look-9, slot01) owns bdactor_type.cpp, cook.py, color_prop_tier1.{vert,frag}; shader-trim-props-1 likely touches color_prop_tier1.* -> launch tree-look-14 after tree-look-13 hands back and check_conflict vs shader-trim is clean.
+3. veg-t0b mostly done by veg-t1-1 ([VEG_REG v1] finalized/loaded, [TREE_BOUNDS v1], [TREE_LOS v1]). Remaining: quickload bake fix (needs eye->sunDirection() + gos_SetTerrainLightDir, then bake, dumps reordered; replaces "No bakeForestOcclusion here" comment), activeLOD histogram, population hash. Canopy set only for override tree records (mapload.cpp:624-632) so loss only in R / M-remastered; prove in R. Fold into T0c lane.
+4. T1 proof gap: [TREE_LOS] compares old vs new radius in one run; required across runs: TREE_LOS sim_hash equal D/R/M-remastered, TREE_BOUNDS sim column equal, [SIMID v1] D-vs-R trace diff on a scripted mission. Missing tests/callers.json rule and docs/stock-tree-gameplay.md. getRadius keys off presentation status not simStatus_ (same timing as D; name it).
+5. NEW sim leak C19: TreeAppearance::markTerrain (bdactor_tree.cpp:577), called by editor mission save (EditorData_save.cpp:281, SPECIAL_FOREST), writes forest flag + per-cell LOS height from instance treeShape (render shape under Remastered/mod) -> persists in mission file. Mirror markLOS stock-shape path; proof: editor save Remastered on vs off byte-identical cell data.
+6. veg-l1 in wave 1 wasteful (pack still changing); defer or put arm-C switch into tree-look-14 step 1.
+
+Owner Qs: Q1 0.5 ms = target not gate (owner decides cost tradeoffs; no potato limit); show measured: LOD2-everywhere +0.77 ms, tree-look-11 far proxy 0.995 vs cards 0.162, ground-cover cards +0.43..0.59 ms at 4K. Q2 fine. Q3 fine. Q4 tighten to "inside cells the mission marks as forest".
+
+Launch list after veg-t1-1: (1) veg-t0-2 after veg-t1-1 merges: T0b remainder + C19 + callers.json + doc + T0c (veg_* bookmarks, ab.py ceiling+epsilon); proofs: bake hashes equal fresh/quickload/editor in R + M-remastered (unequal before), editor-save cells equal, frozen captures identical, self-floors D/R/S. (2) rock-scatter refresh on merged tip (check_conflict vs shader-trim-props-1 on vulkan_vfx_island.cpp + VFX shaders). (3) tree-look-14 on tree-look-13 tip after hand-back + clean conflict check: step 1 metrics script, tree-ID mask, L1 arms A/B/C; then 10.4 steps 2-4.
