@@ -9,6 +9,8 @@
 #include "gos_mech_batcher.h"
 #include "gos_smoke.h"
 #include "gos_static_prop_batcher.h"
+#include "gos_static_prop_registry.h"
+#include "GameAdapters/StaticPropRenderAdapter.h"
 #include "mclib/prop_light_contract.h"
 #include "vulkan_context.h"
 #include "engine_present_vk.h"
@@ -610,6 +612,7 @@ struct Options {
     float time = -1.f;      // fixed scene clock in seconds (mech loop, walk cycle, water, wave phase); < 0 = frame / 60
     float phase = -1.f;     // shoreline wave phase as a fraction of one swash cycle (0, 0.25, 0.5, 0.75 ...); < 0 = follow the clock
     float sweep = 0.f;      // degrees per second the field searchlight turns about its post (the beam, pool and glow follow)
+    int forest = 0;         // fixed-seed pine instances scattered over the land, each registered in the static-prop registry like a mission tree
     int sequence = 0;       // > 0: save this many consecutive frames from --capture-at as <capture>_NNNN.png
     float seqDt = 0.05f;    // scene seconds between sequence frames
     float yawRate = 0.f;    // degrees per second the camera orbits with the clock (motion sequences)
@@ -650,6 +653,7 @@ bool parseArgs(int argc, char** argv, Options& o) {
         else if (a == "--phase") { std::string v; if (!value(v)) return false; char* end = nullptr; o.phase = std::strtof(v.c_str(), &end); if (*end || !(o.phase >= 0.f && o.phase <= 1.f)) return false; }
         else if (a == "--yaw-rate") { std::string v; if (!value(v)) return false; o.yawRate = std::strtof(v.c_str(), nullptr); }
         else if (a == "--sweep") { std::string v; if (!value(v)) return false; o.sweep = std::strtof(v.c_str(), nullptr); }
+        else if (a == "--forest") { if (!number(o.forest, 0, 60000)) return false; }
         else if (a == "--sequence") { if (!number(o.sequence, 1, 600)) return false; }
         else if (a == "--seq-dt") { std::string v; if (!value(v)) return false; o.seqDt = std::strtof(v.c_str(), nullptr); }
         else if (a == "--mission") { if (!value(o.mission)) return false; }
@@ -892,6 +896,20 @@ int main(int argc, char** argv) {
     std::unique_ptr<TG_TypeMultiShape> mesh;
     std::vector<GpuStaticPropInstance> casters;
     std::vector<std::pair<size_t, size_t>> propCasters;   // per prop: first caster index and count (the swept prop rewrites its own)
+    // Props the way a mission feeds them: one multi-shape per object, first submitted through the batcher (the full-bake frame), then
+    // registered in GpuStaticPropRegistry and replayed with markVisibleChecked + flush each frame. Only the swept searchlight
+    // (its pose changes every frame, so it cannot be a static recipe) and the material preview sphere stay on the caster path.
+    struct RegisteredProp {
+        TG_MultiShape* shape = nullptr;
+        GpuStaticPropPopulation population = GpuStaticPropPopulation::Building;
+        const char* name = nullptr;
+        float extent = 0.f;
+        int32_t recipe = -1;
+    };
+    std::vector<RegisteredProp> registered;
+    std::vector<std::unique_ptr<TG_MultiShape>> forestShapes;
+    uint32_t forestRng = 0x9e3779b9u;   // fixed seed: two runs place the same trees
+    const auto forestNext = [&forestRng]() { forestRng ^= forestRng << 13; forestRng ^= forestRng >> 17; forestRng ^= forestRng << 5; return forestRng; };
     ModelOverrideRecord material;
     material.overrideClass = "staticprop";
     material.manifestDir = ".";
@@ -1091,11 +1109,13 @@ int main(int argc, char** argv) {
         }
         if (rebuild) {
             context.waitIdle("toy material update");
+            for (const auto& entry : registered) if (entry.recipe >= 0) GameAdapters::StaticProp::destroyStaticPropByIndex(entry.recipe);
+            registered.clear();
             batcher.onMapUnload();
             mesh = makeMesh(plane);
             params.albedoPath = albedo; params.normalPath = normal; params.ormPath = orm;
             batcher.registerMultiShape(mesh.get(), true, &material);
-            for (auto& prop : props) if (prop.loaded) batcher.registerMultiShape(&prop.type, false, nullptr, true);
+            { int index = 0; for (auto& prop : props) { if (prop.loaded) batcher.registerMultiShape(&prop.type, false, nullptr, index == 0); ++index; } }   // the pine is the tree; the rest are buildings
             batcher.finalizeGeometry();
             casters.assign(1, {});
             propCasters.clear();
@@ -1104,12 +1124,19 @@ int main(int argc, char** argv) {
             const glm::vec3 sphereRender = mc2ToRender(sphereSpot + glm::vec3(0, 0, plane ? 1.f : 0.f));
             preview.modelMatrix[3] = sphereRender.x; preview.modelMatrix[7] = sphereRender.y; preview.modelMatrix[11] = sphereRender.z;
             preview.actorTint = mc2::prop_light::kNeutral | 0xffffu;
+            int propSlot = 0;
             for (auto& prop : props) {
+                const int slot = propSlot++;
                 propCasters.emplace_back(casters.size(), 0);   // one entry per prop, loaded or not, so it indexes like props
                 if (!prop.loaded) continue;
                 glm::vec3 position = mc2ToRender(prop.position);
                 glm::quat rotation(1, 0, 0, 0);
                 prop.shape->TransformMultiShape_HierarchyOnly(&position, &rotation);
+                if (!(slot == 2 && options.sweep != 0.f)) {
+                    registered.push_back({prop.shape.get(), slot == 0 ? GpuStaticPropPopulation::Tree : GpuStaticPropPopulation::Building, prop.file,
+                                          prop.shape->GetExtentRadius(), -1});
+                    continue;
+                }
                 for (int i = 0; i < prop.shape->GetNumShapes(); ++i) {
                     const auto* leaf = prop.shape->GetShapeRec(i);
                     GpuStaticPropInstance instance{};
@@ -1117,6 +1144,23 @@ int main(int argc, char** argv) {
                         batcher.buildRecipeFromShape(leaf->node.get(), leaf->shapeToWorld, 0, 0, 0, &instance))
                         { casters.push_back(instance); ++propCasters.back().second; }
                 }
+            }
+            forestShapes.clear();
+            if (options.forest > 0 && props[0].loaded) {
+                for (int made = 0, tries = 0; made < options.forest && tries < options.forest * 20; ++tries) {
+                    const float x = (forestNext() % 20000u) / 20000.f * (gHalf * 2.f - 120.f) - gHalf + 60.f;
+                    const float y = (forestNext() % 20000u) / 20000.f * (gHalf * 2.f - 120.f) - gHalf + 60.f;
+                    const float yaw = (forestNext() % 6283u) * 0.001f;
+                    const float z = groundAt(heights, x, y);
+                    if (z < landLine) continue;
+                    forestShapes.emplace_back(props[0].type.CreateFrom());
+                    glm::vec3 position = mc2ToRender(glm::vec3(x, y, z));
+                    glm::quat rotation = glm::angleAxis(yaw, glm::vec3(0, 1, 0));
+                    forestShapes.back()->TransformMultiShape_HierarchyOnly(&position, &rotation);
+                    registered.push_back({forestShapes.back().get(), GpuStaticPropPopulation::Tree, props[0].file, forestShapes.back()->GetExtentRadius(), -1});
+                    ++made;
+                }
+                std::printf("toy_scene forest=%zu pines (requested %d)\n", forestShapes.size(), options.forest);
             }
             rebuild = false;
         }
@@ -1239,11 +1283,29 @@ int main(int argc, char** argv) {
         gos_terrain_lighting::PackAndDispatch();
         if (frameOne) std::printf("toy_scene step packed\n");
         for (const auto& instance : casters) batcher.submitCachedInstance(instance);
+        {   // the registry path of a mission tree/building: first frame submit + register, then replay; flush injects the live set before the shadow run
+            const uint32_t tint = mc2::prop_light::packWord(1.0f, 0);
+            for (auto& entry : registered) {
+                entry.shape->CacheGpuLightData(toyCamera.lightContext());
+                if (entry.recipe >= 0) {
+                    if (GpuStaticPropRegistry::markVisibleChecked(entry.recipe, 0xFFFFFFFFu, entry.extent) == GpuStaticPropRegistry::StaticSubmitResult::Submitted) continue;
+                    GameAdapters::StaticProp::destroyStaticPropByIndex(entry.recipe);
+                    entry.recipe = -1;
+                }
+                if (!batcher.submitMultiShape(entry.shape, entry.population, toyCamera.lightContext(), entry.name, tint)) continue;
+                const auto& batch = batcher.getLastBuiltBatch();
+                (void)GameAdapters::StaticProp::syncStaticProp(entry.shape, batch.data(), batch.size(), &entry.recipe);
+                if (entry.recipe >= 0) GpuStaticPropRegistry::setRecipePopulation(entry.recipe, entry.population);
+            }
+            GpuStaticPropRegistry::flush();
+        }
         auto* post = getGosPostProcess();
         post->setMapHalfExtent(options.fogExtent >= 0.f ? options.fogExtent : gHalf);   // the patch is the map: fog and out-of-bounds shading key off its edge
         post->beginScene();
-        mc2_vk_shadow_island_run_movers(&vpRows[0][0], &lightDir.x, casters.data(),
-                                       static_cast<unsigned int>(casters.size()), nullptr, 0);   // every caster is fed as a mover leaf; no static building leaves
+        // Movers are what a mission feeds: the swept searchlight leaves (casters[1..]) only. The preview sphere (casters[0]) is a toy object with
+        // no prop BLAS (live_no_blas), the registry props are static (their shadows come from the static bake, a later slice), the mech has its own path.
+        mc2_vk_shadow_island_run_movers(&vpRows[0][0], &lightDir.x, casters.data() + 1,
+                                       static_cast<unsigned int>(casters.size() - 1), nullptr, 0);
         mc2_vk_shadow_island_submit_frame();
         const Mc2TerrainTier1Patch patch{0, 0, gSide - 1, gSide - 1, 1};
         Mc2TerrainTier1Feed terrain{};
