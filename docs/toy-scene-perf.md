@@ -41,12 +41,17 @@ Game run to run noise on the base pass: 3.905 vs 3.965 (1.5%). Raw JSON and the 
 
 ## What does not match, and why
 
-- Terrain shadows and the RT sun (game: 1.66 ms of the terrain pass, 1.24 of it RT): the toy terrain runs with `shadows=0 shadowReady=0` (TERRAIN_LIGHT_DUMP).
-  The terrain shadow term needs the static shadow bake (`mc2_vk_shadow_island_bake_ready`) and the RT sun needs a static prop TLAS
-  (`rt::scene::sunShadowTlas`); both are fed from `GpuStaticPropRegistry` (registerRecipe/markVisible from the Tree/Bldg appearances), while the toy submits
-  props straight to the batcher (`live_no_blas=7`, `tlas_instances=0`). What it would take: register the toy's pine/tower recipes in the registry and
-  replace `submitCachedInstance` with the registry flush, scatter a forest of a few thousand tree instances (the ray-query cost scales with it), and let the
-  bake run behind the first frames. Until then do not use the toy for RT sun, tree shadow or any shadow-receiving change.
+- RT sun (PERF-17.1 slice 1, `toy-props-registry`): the toy now feeds its props through `GpuStaticPropRegistry` (submit + syncStaticProp on the first frame, then
+  markVisibleChecked + flush each frame, as the mission's Tree/Bldg appearances do) and `--forest N` scatters N fixed-seed pines (`--forest-tree FILE` picks the type).
+  `rt::scene::demanded()` is true in the toy, the TLAS is built (`[VK_RT_SCENE] publish tlas_instances=1007 ... live_no_blas=0`); `noteTerrain` is reached but only
+  samples terrain for the SelfTest consumer, in the game too (`terrain_tiles=0` on both sides). Calibration: mc2_01 publishes 1004-1008 TLAS instances, so `--forest 1000`
+  (+7 leaves of the 4 stock props) matches the count. The delta does NOT match yet: rt_sun_off moves the toy's terrain pass -0.31 ms (inland_low) / -0.28 (close) at any N
+  (1000, 4000, 12000), the game's -0.70 / -1.41 (one noisy base run each; game rt_sun_off 1.04 vs hex_off/detail_off 2.17 at inland_low). The game TLAS is a different population:
+  of its 1008 props only 275 are sun props (142 cutout, 48 alpha-cutout material rows) and 733 are sway trees (`dead_sway`), the toy has 1007 opaque sun props, 0 cutout rows
+  (palm1/oak1 as forest tree also give cutout_rows=0). Next: make the toy trees take the alpha-cutout material route (and sway) so the any-hit cost exists.
+  Shadow bake (`shadowReady`) is still missing: the terrain shadow term and `shadows_off` stay "cannot match" until slice 2 (toy-shadow-bake). Game numbers moved since the
+  table above (HEAD d3171d1fb1, one run per variant, shared 2070: inland_low terrain 1.74 base, 2.19 hex_off, 2.17 detail_off, i.e. the toggles no longer separate from noise),
+  so repeat both sides (`--ab`, `--repeat`) before reusing the table.
 - Ground AO: right order of magnitude, 22-33% high on the frame span (the game spreads part of it outside the terrain scope).
 - Post: SMAA1x matches (-0.24 vs -0.27 ms at 1080p) but the game's PostCAS/composite saving (about -0.7 ms, unscoped) is not reproduced.
 - Water: the shoreline pose has no water in the game view (water pass 0.01 ms), so no water toggle was measurable; no water numbers are claimed. compare.py now compares `VKIsl.Water` and FAILS when a scope is missing (the strict gate); a pose that draws no water on both sides needs `--optional VKIsl.Water`.
