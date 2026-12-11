@@ -40,11 +40,18 @@ extern bool  useFog;           // defined in mclib/terrain.cpp
 
 namespace {
 std::vector<gos_terrain_lighting::GpuTerrainLight> s_beaconLights;
+std::vector<gos_terrain_lighting::GpuTerrainLight> s_beaconRowCandidates;
+constexpr float kBeaconRowSpacing = 128.0f;   // world units: edge-light rows are denser than any lone beacon field
 }
 
 void gos_terrain_lighting::QueueBeaconLight(const GpuTerrainLight& light) {
     if (!IsEnabled()) return;
     s_beaconLights.push_back(light);
+}
+
+void gos_terrain_lighting::QueueBeaconRowLight(const GpuTerrainLight& light) {
+    if (!IsEnabled()) return;
+    s_beaconRowCandidates.push_back(light);
 }
 
 // Step 7 (VPL retirement): MC2_HAZE_PARITY probe — env-gated default-off.
@@ -755,6 +762,31 @@ void PackAndDispatch() {
             ++numLights;
         }
 
+        {
+            // Row filter for standalone beacon props: keep a candidate only if another candidate shares its
+            // row (same x or same y within a unit) at 1..kBeaconRowSpacing. O(n^2) over a few hundred fixtures.
+            const size_t nCand = s_beaconRowCandidates.size();
+            size_t kept = 0;
+            for (size_t i = 0; i < nCand; ++i) {
+                const auto& a = s_beaconRowCandidates[i];
+                bool row = false;
+                for (size_t j = 0; j < nCand && !row; ++j) {
+                    if (j == i) continue;
+                    const float dx = s_beaconRowCandidates[j].position[0] - a.position[0];
+                    const float dy = s_beaconRowCandidates[j].position[1] - a.position[1];
+                    if ((dy * dy < 1.0f && dx * dx > 1.0f && dx * dx <= kBeaconRowSpacing * kBeaconRowSpacing) ||
+                        (dx * dx < 1.0f && dy * dy > 1.0f && dy * dy <= kBeaconRowSpacing * kBeaconRowSpacing)) row = true;
+                }
+                if (row) { s_beaconLights.push_back(a); ++kept; }
+            }
+            static const bool s_rwDiagRow = mc2_diag::tagRequested("RUNWAY_SPILL");
+            static unsigned s_rwRowFrames = 0;
+            if (s_rwDiagRow && nCand > 0 && (s_rwRowFrames++ % 120) == 0) {
+                std::fprintf(stderr, "[RUNWAY_SPILL v1] rowfilter candidates=%zu kept=%zu\n", nCand, kept);
+                std::fflush(stderr);
+            }
+            s_beaconRowCandidates.clear();
+        }
         {
             // RUNWAY-SPILL diag (MC2_DIAG_TAGS=RUNWAY_SPILL): beacon queue vs accepted vs capped. Opt-in.
             static const bool s_rwDiag = mc2_diag::tagRequested("RUNWAY_SPILL");

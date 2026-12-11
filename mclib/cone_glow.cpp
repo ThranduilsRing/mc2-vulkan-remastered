@@ -971,6 +971,9 @@ void QueueBeaconGlow(mc2::tgl::ViewUniforms view, TG_MultiShape* shape, float ni
     const float peak = realism_beacon_alpha() * nightFactor;
     if (peak < 1.0f) return;
     const float radius = realism_beacon_radius() * 0.4f;
+    // Standalone runway/taxi edge-light props carry the colour in the appearance name (redbeaconlight, ...).
+    // Building and tower shapes never have it, so their beacon children keep core only.
+    const bool beaconProp = nameHasCI(fixtureName, "beaconlight");
 
     if (s_queueTurn != turn)
     {
@@ -996,8 +999,10 @@ void QueueBeaconGlow(mc2::tgl::ViewUniforms view, TG_MultiShape* shape, float ni
         TG_Shape* child = recp->node.get();
         if (!child) continue;
         ++dWalked;
-        // Reuse LIGHT-BILLBOARD-GPU-1's classification verbatim (tgl.h:1047).
-        if (!child->GetIsLightBillboard()) continue;
+        // Reuse LIGHT-BILLBOARD-GPU-1's classification (tgl.h:1047). The stock blue edge-light shape's node is
+        // named "Cylinder01" (bluebeaconlight.ase), so the node-name test misses it: a standalone *beaconlight
+        // prop with a single node is its own light card.
+        if (!child->GetIsLightBillboard() && !(beaconProp && shape->GetNumShapes() == 1)) continue;
         ++dFound;
 
         // "Not yet transformed" sentinel, same as QueueConeGlow: a real prop
@@ -1010,11 +1015,14 @@ void QueueBeaconGlow(mc2::tgl::ViewUniforms view, TG_MultiShape* shape, float ni
             { ++dUntransformed; continue; }
         }
 
-        const DWORD rgb = beaconRgbFromName(child->getNodeName());
+        const bool nodeHasColour = nameHasCI(child->getNodeName(), "red") || nameHasCI(child->getNodeName(), "green") ||
+                                   nameHasCI(child->getNodeName(), "blue");
+        const DWORD rgb = beaconRgbFromName((beaconProp && !nodeHasColour) ? fixtureName : child->getNodeName());
 
         // Only runway fixtures spill onto receivers; beacons retain their core.
         // Follow the fixture axis (the long stock runway rows use local X).
-        if (nameHasCI(fixtureName, "runwaylight"))
+        const bool runwayName = nameHasCI(fixtureName, "runwaylight");
+        if (runwayName || beaconProp)
         {
             const auto origin = mc2ToRender(mc2::math::transformPoint(glm::vec3(0), recp->shapeToWorld));
             auto aim = mc2ToRender(mc2::math::transformPoint(glm::vec3(1, 0, 0), recp->shapeToWorld)) - origin;
@@ -1033,7 +1041,8 @@ void QueueBeaconGlow(mc2::tgl::ViewUniforms view, TG_MultiShape* shape, float ni
             light.farDistance = radius;
             light.oneOverDistance = 1.0f / radius;
             light.intensity = peak / 350.0f;
-            gos_terrain_lighting::QueueBeaconLight(light);
+            if (runwayName) gos_terrain_lighting::QueueBeaconLight(light);
+            else gos_terrain_lighting::QueueBeaconRowLight(light);
             {
                 // RUNWAY-SPILL diag (MC2_DIAG_TAGS=RUNWAY_SPILL): opt-in, throttled, no pixel change.
                 static const bool s_rwDiag = mc2_diag::tagRequested("RUNWAY_SPILL");
