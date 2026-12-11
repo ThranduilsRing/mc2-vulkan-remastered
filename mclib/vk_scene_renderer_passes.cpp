@@ -64,7 +64,6 @@ void mc2::VkSceneRenderer::renderListsDynamicShadowPass (RenderSubmissions& subm
 			{ ZoneScopedN("DSP.RunMovers"); mc2_hitch2::Scope hsRm("dsp.runMovers"); mc2_vk_shadow_island_run_movers(rows,sun,movers.data(),static_cast<unsigned int>(movers.size()),buildingLeaves.data(),static_cast<unsigned int>(buildingLeaves.size())); }
 		}
 		{ ZoneScopedN("DSP.SubmitFrame"); mc2_hitch2::Scope hsSf("dsp.submitFrame"); mc2_vk_shadow_island_submit_frame(); }
-		g_numShadowShapes.store(0,std::memory_order_relaxed);
 		return;
 
 }

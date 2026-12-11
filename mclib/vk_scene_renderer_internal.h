@@ -6,8 +6,6 @@
 
 #include "render_scene_support.h"
 
-// Number of shadow-shape slots reserved this frame (see addShadowShape).
-extern std::atomic<int> g_numShadowShapes;
 
 
 #endif  // TXMMGR_RENDER_INTERNAL_H
