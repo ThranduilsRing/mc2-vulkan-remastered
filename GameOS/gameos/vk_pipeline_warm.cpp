@@ -555,6 +555,7 @@ void claim(uint64_t key) {
     }
 }
 // The parts of an entry's key, for finding which part differs between a registry recipe and the runtime pipeline that should equal it.
+#ifdef MC2_PIPEREG_KEYDEBUG   // opt-in diagnostic: build with -DMC2_PIPEREG_KEYDEBUG to dump registry-vs-runtime key parts
 static std::string keyParts(const Entry& src) {
     Entry e = src; char buf[512]; std::string out;
     const auto h = [&](auto&& f) { std::vector<uint8_t> b; Ar a{true, &b}; f(a); return fnv(b.data(), b.size()); };
@@ -569,14 +570,17 @@ static std::string keyParts(const Entry& src) {
     for (auto& st : e.stages) { std::snprintf(buf, sizeof buf, " stage%u=%016llx/spec=%016llx(n=%zu)", st.stage, static_cast<unsigned long long>(st.hash), static_cast<unsigned long long>(fnv(st.data.data(), st.data.size())), st.map.size()); out += buf; }
     return out;
 }
+#endif
 void created(EntryPtr entry) {
     if (!entry) return;
     Pool& p = pool(); std::lock_guard l(p.m);
     const uint64_t key = entry->key; if (p.session.count(key)) return;
+#ifdef MC2_PIPEREG_KEYDEBUG
     if (!p.islands.empty() && !p.byKey.count(key) && !entry->compute && !entry->stages.empty()) {   // a runtime pipeline that shares its vertex shader with a registry recipe but not its key: print both so the differing part is visible
         for (const Job& j : p.jobs) if (j.island >= 0 && !j.e->stages.empty() && j.e->stages[0].hash == entry->stages[0].hash)
             std::fprintf(stderr, "[VK_PIPEREG v1] key_mismatch island=%s\n  registry %s\n  runtime  %s\n", p.islands[j.island].name.c_str(), keyParts(*j.e).c_str(), keyParts(*entry).c_str());
     }
+#endif
     if (const auto it = p.byKey.find(key); it != p.byKey.end() && p.jobs[it->second].island >= 0) ++p.islands[p.jobs[it->second].island].runtimeMatched;   // the runtime created exactly what the registry described
     entry->prio = UINT64_MAX; p.session[key] = std::unique_ptr<Entry>(entry.release());
     if (!p.byKey.count(key) || p.jobs[p.byKey.at(key)].stale) p.changed = true;   // a pipeline the manifest lacks, or one it only has from an older build
