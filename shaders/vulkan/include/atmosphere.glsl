@@ -22,7 +22,12 @@ const int transOffset = 0;
 const int multiOffset = transSize.x * transSize.y;
 const int skyOffset = multiOffset + multiSize.x * multiSize.y;
 const int froxelOffset = skyOffset + skySize.x * skySize.y;
+// Only atmosphere_luts.comp writes the LUTs; fragment readers get readonly (NonWritable), which VUID-RuntimeSpirv-NonWritable-06340 needs without fragmentStoresAndAtomics.
+#ifdef MC2_ATMO_LUT_WRITE
 layout(set = 0, binding = 2, std430) buffer AtmosphereLuts { vec4 lut[]; };
+#else
+layout(set = 0, binding = 2, std430) readonly buffer AtmosphereLuts { vec4 lut[]; };
+#endif
 
 const float pi = 3.14159265;
 const float kmPerWorldUnit = 0.002;

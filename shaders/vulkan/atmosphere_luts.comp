@@ -1,6 +1,7 @@
 #version 450
 #extension GL_GOOGLE_include_directive : require
 #define PREC highp
+#define MC2_ATMO_LUT_WRITE 1
 #include "include/atmosphere.glsl"
 #include "include/cloud_field.glsl"
 
