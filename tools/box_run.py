@@ -1627,6 +1627,9 @@ STALE_CLIENT_MESSAGE = ("[box_run] STALE_CLIENT: this box_run.py is older than t
                         "or rebase this lane onto origin/main). Exit {rc}.")
 
 
+TOOLS_REPO = Path(__file__).resolve().parent.parent   # the checkout this box_run.py runs from (maintools for lanes)
+
+
 def check_stale_client(repo, release=None):
     """Refuse (exit 9) when the box's deployed release was built from a commit this tree lacks, i.e. this client is older than the box tooling.
     No recorded sha (a release deployed before RELEASE_SHA existed) or MC2_BOX_ALLOW_STALE=1: no check. Returns 0 or RC_STALE_CLIENT."""
@@ -1883,7 +1886,7 @@ def main():
         print(f"[box_run] REFUSED: requested baseline pins changed on {ref} since this lane forked. "
               f"Rebase onto {ref} before running these rows: {', '.join(stale)}", file=sys.stderr)
         return 2
-    if check_stale_client(repo):
+    if check_stale_client(TOOLS_REPO):   # the tools checkout (this file's own repo), NOT the --repo lane tree: a lane older than the release is fine
         return RC_STALE_CLIENT
     check_behind_box_fix(repo)
     t = {}

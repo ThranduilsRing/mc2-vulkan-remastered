@@ -355,13 +355,23 @@ def test_a_client_older_than_the_box_release_is_refused_with_exit_9(tmp_path, mo
     assert box_run.check_stale_client(repo, ("20261210T000000Z", b)) == 0
 
 
+def test_a_lane_older_than_the_release_is_not_refused_when_the_tools_checkout_is_current(monkeypatch):
+    src = (ROOT / "tools" / "box_run.py").read_text()
+    assert "check_stale_client(TOOLS_REPO)" in src and "check_stale_client(repo)" not in src   # main() judges the tools checkout, not --repo
+    assert box_run.TOOLS_REPO == ROOT
+    seen = []
+    monkeypatch.delenv("MC2_BOX_ALLOW_STALE", raising=False)
+    monkeypatch.setattr(box_run.console_child, "run_console", lambda f, cmd, **k: (seen.append(cmd[2]), types.SimpleNamespace(returncode=0))[1])
+    assert box_run.check_stale_client(box_run.TOOLS_REPO, ("20261210T000000Z", "a" * 40)) == 0 and seen == [str(ROOT)]
+
+
 def test_the_probe_reads_the_boxs_release_and_main_refuses_through_it(monkeypatch):
     out = "@@R 20261210T192647Z " + "a" * 40 + "\n@@T 1.0 2.0\n" + "b" * 40 + "\n"
     monkeypatch.setattr(box_run, "run", lambda *a, **k: types.SimpleNamespace(returncode=0, stdout=out, stderr=""))
     monkeypatch.setattr(box_run, "BOX_RELEASE", None)
     rc, refs, wall, cmd_s = box_run.probe_once()
     assert rc == 0 and refs == ["b" * 40] and box_run.BOX_RELEASE == ("20261210T192647Z", "a" * 40)
-    assert "if check_stale_client(repo):" in (ROOT / "tools" / "box_run.py").read_text()
+    assert "if check_stale_client(TOOLS_REPO):" in (ROOT / "tools" / "box_run.py").read_text()
     assert "RELEASE_SHA" in (ROOT / "tools" / "box_run.py").read_text()
 
 
