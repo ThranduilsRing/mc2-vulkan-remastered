@@ -855,7 +855,7 @@ save::Digest Session::mountMatchData() {
                     const auto got = mc2::platform::ReadLooseDescriptor(fd, chunk.data(), chunk.size());
                     if (got < 0) break;
                     if (got == 0) {
-                        if (hash.finish() == expected->second) { mc2::platform::SeekLooseFile(fd, 0, 0); return true; }
+                        if (const auto& [digestName, want] = *expected; hash.finish() == want) { mc2::platform::SeekLooseFile(fd, 0, 0); return true; }
                         break;
                     }
                     hash.update({chunk.data(), static_cast<std::size_t>(got)});
