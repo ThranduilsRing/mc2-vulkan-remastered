@@ -34,7 +34,6 @@ void EditorResetMissionCamera();
 #include <gameos.hpp>
 #include "../GameAdapters/StaticPropRenderAdapter.h"
 #include "../GameAdapters/MechRenderAdapter.h"
-#include "../GameAdapters/VegetationAdapter.h"
 #include "../GameAdapters/GroundScatter.h"
 
 #include <stdarg.h>

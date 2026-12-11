@@ -34,6 +34,7 @@ const std::unordered_set<std::string>& knownTags() {
     // Immortal (leaked on purpose): tagRequested() -> parseTagsEnv() calls this from atexit handlers, after a destructible static would be gone.
     static const auto* tags = std::make_unique<std::unordered_set<std::string>>(std::initializer_list<std::string>{
         "ABL_NEWPOWER_PART",
+        "VEG_MODULE", // [VEG_MODULE v1] GroundScatter load line (VEGETATION-06.2). Opt-in.
         "GIZMO", // Opt-in editor drag/undo proof.
         "ALPHA_HEAT", // alpha-order heat events (arm/charge/cold/ui). Opt-in.
         "LOAD_TRACE", // load-stall facts persisted in the owner-install trace by default: prop staging, static-prop registration, VK_RESIDENCY refusals, TREE_LOD errors (load-stall-1).

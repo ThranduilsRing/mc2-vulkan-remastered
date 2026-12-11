@@ -207,7 +207,10 @@ def test_vegetation_floors_follow_the_cards_gate():
 
     assert not vegetation_cards_on({}) and not vegetation_cards_on({"MC2_VEGETATION_CARDS": "0"})
     assert vegetation_cards_on({"MC2_VEGETATION_CARDS": "1"})
-    for env, expect in (({}, False), ({"MC2_VEGETATION_CARDS": "1"}, True)):
+    assert not vegetation_cards_on({"MC2_VEGETATION_CARDS": "1", "MC2_VEGETATION_MODULE": "0"})
+    assert vegetation_cards_on({"MC2_VEGETATION_CARDS": "1", "MC2_VEGETATION_MODULE": "1"})
+    for env, expect in (({}, False), ({"MC2_VEGETATION_CARDS": "1"}, True),
+                        ({"MC2_VEGETATION_CARDS": "1", "MC2_VEGETATION_MODULE": "0"}, False)):
         s = parse_log("")
         s.mission_ready_ms = 5000.0
         result = evaluate(s, GateConfig(stem="mc2_10", vegetation_expected=vegetation_cards_on(env)), exit_code=0, walltime_s=31)
