@@ -769,7 +769,7 @@ def act_install_gc(p=None, now=None, free_gb=None, runner=None):
     now = now or now_s()
     if free_gb is None:
         try:
-            free_gb = shutil.disk_usage("G:/").free / 2**30
+            free_gb = shutil.disk_usage("G:/").free / 2**30  # drive-path: ok G: free-space probe for the install-gc low-disk trigger
         except OSError:
             free_gb = None
     low = free_gb is not None and free_gb < CFG["install_gc_free_gb"]
@@ -792,7 +792,7 @@ def act_install_gc(p=None, now=None, free_gb=None, runner=None):
     rc, out = (runner or (lambda: run(PY + [str(script), "gc"], CFG["install_gc_timeout"])))()
     m = re.search(r"gc freed ([\d.]+) GB in (\d+) dirs", out or "")
     try:
-        after = shutil.disk_usage("G:/").free / 2**30
+        after = shutil.disk_usage("G:/").free / 2**30  # drive-path: ok G: free-space probe for the install-gc report
     except OSError:
         after = None
     fmt = lambda v: "?" if v is None else f"{v:.0f}"   # noqa: E731
