@@ -21,7 +21,8 @@ def values(**changes):
 
 def test_table_has_the_engines_options_with_their_defaults():
     t = {o.key: o for o in rop.table()}
-    assert len(t) == 67
+    assert len(t) == 69   # +BeamLighting, +ProceduralBeams (65f4181f1f, f44946e678)
+    assert t["BeamLighting"].default is True and t["ProceduralBeams"].default is True
     assert t["FogOfWarDarkening"].default is True
     assert t["SkyWeather"].default is True   # the sky + weather module ships ON
     assert t["WasdLayout"].default is True
