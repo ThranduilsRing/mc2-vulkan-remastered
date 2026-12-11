@@ -31,6 +31,46 @@ KNOWN_STRAY_PATHS = frozenset({
 KNOWN_STRAY_PAK_ENTRIES = frozenset({
     ("paks/shared-16.mc2pak", "data/art/mc2x_mm_wrc_old.tga"),
 })
+# Frozen published-zip contents: mc2-campaigns-pt2.zip and mc2-base-pt2.zip of 0.1.2 rc4 (sha256 in
+# G:/mc2-releases/vulkan-0.1.2-rc4/SHA256SUMS.txt) carry these strays and are reused byte for byte. Exact paths, no globs.
+PUBLISHED_012_STRAYS_CAMPAIGNS_PT2 = frozenset({
+    "mods/carver-v-marik-intervention-4d783818/data/missions/acb_carver_12.fit.old",
+    "mods/carver-v-marik-intervention-4d783818/data/missions/acb_carver_12.pak.old",
+    "mods/carver-v-mc2x-edition-352ace55/data/art/mc2x_mm_wrc.fitold",
+    "mods/carver-v-mc2x-edition-352ace55/data/art/mcl_mc_jammer.tga.old",
+    "mods/carver-v-mc2x-edition-352ace55/data/art/mcl_mc_jammer_shield.tga.old",
+    "mods/carver-v-mc2x-edition-352ace55/data/art/mcl_mc_pulsar_shield.tga.old",
+    "mods/carver-v-mc2x-edition-352ace55/data/art/thumbs.db",
+    "mods/compat-core/data/tgl/doubleartilleryenc_old.tgl",
+    "mods/compat-core/data/tgl/twincannonenc_old.tgl",
+    "mods/driftwood-560360be/data/art/mc2x_mm_wrc.fitold",
+    "mods/mother-s-clan-f4fe2232/data/art/mc2x_mm_wrc.fitold",
+    "mods/mother-s-clan-f4fe2232/data/art/thumbs.db",
+    "mods/reap-compat/data/art/mcl_mc_jammer.tga.old",
+    "mods/reap-compat/data/art/mcl_mc_jammer_shield.tga.old",
+    "mods/reap-compat/data/art/mcl_mc_pulsar_shield.tga.old",
+    "mods/reap-compat/data/textures/thumbs.db",
+    "mods/reap-pmc-projects-212d8159/data/art/mc2x_mm_wrc.fitold",
+    "mods/reap-pmc-projects-212d8159/data/art/thumbs.db",
+    "mods/reap2-d77739be/data/art/mc2x_mm_wrc.fitold",
+    "mods/reap2-d77739be/data/art/thumbs.db",
+    "mods/reap3-edca8b4d/data/art/mc2x_mm_wrc.fitold",
+    "mods/reap3-edca8b4d/data/missions/mudhole.fit.old",
+    "mods/reap3-edca8b4d/data/missions/mudhole.pak.old",
+    "mods/tangomaster-6ecc13d3/data/art/thumbs.db",
+    "mods/tangomaster-6ecc13d3/data/missions/clearwater_script.abl.bak",
+})
+PUBLISHED_012_STRAYS_BASE_PT2 = frozenset({
+    "tools/mc2x_import/.gitattributes",
+    "data/missions/mc2_01.beauty/control_map.png.bak-20260704-135254",
+    "data/missions/mc2_03.beauty/control_map.png.bak-20260704-135254",
+    "data/missions/mc2_24.beauty/control_map.png.bak-20260704-135254",
+    "data/textures/64mask/thumbs.db",
+    "data/tgl/128/thumbs.db",
+    "data/tgl/atlas.ini.bak-preatlas",
+    "data/tgl/madcat.ini.bak-premarauder",
+    "data/tgl/uw_specialist_old.ini",
+})
 EXECUTABLE_SUFFIXES = {".exe", ".bat", ".cmd", ".com", ".scr"}
 ENGINE_EXECUTABLES = {"mc2.exe", "mission editor.exe", "crashpad_handler.exe", "run-editor.bat"}
 # Original game files packed from the stock FSTs that carry an executable suffix. The engine never runs them; they are
@@ -213,7 +253,8 @@ def known_stray(name: str, pak: str | None = None) -> bool:
     """True only for the exact owner-allowlisted stray (2026-12-11); pak is the containing pack's archive path, if any."""
     name = PurePosixPath(name.replace("\\", "/")).as_posix().casefold()
     if pak is None:
-        return name in KNOWN_STRAY_PATHS
+        return (name in KNOWN_STRAY_PATHS or name in PUBLISHED_012_STRAYS_CAMPAIGNS_PT2
+                or name in PUBLISHED_012_STRAYS_BASE_PT2)
     return (PurePosixPath(pak.replace("\\", "/")).as_posix().casefold(), name) in KNOWN_STRAY_PAK_ENTRIES
 
 

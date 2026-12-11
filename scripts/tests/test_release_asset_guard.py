@@ -393,3 +393,18 @@ def test_other_loose_strays_still_fail(tmp_path, name):
 def test_other_pak_strays_still_fail(tmp_path, pak_path, entry):
     assert any("release backup or metadata" in v
                for v in guard.scan(_zip_with(tmp_path, pak_path=pak_path, entry=entry)))
+
+
+def test_published_012_strays_pinned_and_pass(tmp_path):
+    assert len(guard.PUBLISHED_012_STRAYS_CAMPAIGNS_PT2) == 25
+    assert len(guard.PUBLISHED_012_STRAYS_BASE_PT2) == 9
+    names = sorted(guard.PUBLISHED_012_STRAYS_CAMPAIGNS_PT2 | guard.PUBLISHED_012_STRAYS_BASE_PT2)
+    assert not guard.scan(_zip_with(tmp_path, loose=names))
+
+
+@pytest.mark.parametrize("name", [
+    "mods/carver-v-marik-intervention-4d783818/data/missions/acb_carver_13.fit.old",
+    "mods/new-campaign/data/art/foo.old", "mods/reap3-edca8b4d/data/missions/other.fit.old",
+    "data/tgl/other_old.ini", "data/tgl/thumbs.db", "data/tgl/128/other.bak"])
+def test_unlisted_old_still_fails_after_published_allowlist(tmp_path, name):
+    assert any("release backup or metadata" in v for v in guard.scan(_zip_with(tmp_path, loose=[name])))
