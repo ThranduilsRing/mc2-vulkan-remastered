@@ -14,6 +14,7 @@
 #include "diagnostic_trace.h"
 #include "tick_commit.h"
 #include "missile_light_policy.h"
+#include "fx_packet_derive.h"
 #include "pilot_drive.h"
 
 //---------------------------------------------------------------------------
@@ -502,18 +503,7 @@ long WeaponBolt::update (void)
 
 glm::vec3 WeaponBolt::flightStep(glm::vec3 velocity, float distance, float dt, bool arcing, bool firstFrame)
 {
-	float height = 0.0f;
-	if (arcing) {
-		height = velocity.z * dt;
-		velocity.z = 0.0f;
-	}
-	if (glm::length(velocity) != 0.0f)
-		velocity = glm::normalize(velocity);
-	if (!firstFrame) {
-		velocity *= distance;
-		if (arcing) velocity.z = height;
-	}
-	return velocity;
+	return mc2::fx_packet::flightStep(velocity, distance, dt, arcing, firstFrame);
 }
 
 glm::vec3 WeaponBolt::beamWiggleOffset(float width)
@@ -526,26 +516,13 @@ glm::vec3 WeaponBolt::beamWiggleOffset(float width)
 void WeaponBolt::buildBeamVertices(glm::vec3* edge, glm::vec3* side, const glm::vec3& start,
 	const glm::vec3& end, const glm::vec3& direction, float width)
 {
-	for (int i = 0; i < 4; i += 2) {
-		edge[i] = edge[i + 1] = side[i] = side[i + 1] = i == 0 ? start : end;
-		edge[i].x -= direction.y * width;
-		edge[i].y += direction.x * width;
-		edge[i + 1].x += direction.y * width;
-		edge[i + 1].y -= direction.x * width;
-		side[i].z += width;
-		side[i + 1].z -= width;
-	}
+	mc2::fx_packet::buildBeamVertices(edge, side, start, end, direction, width);
 }
 
 void WeaponBolt::buildProjectileVertices(glm::vec3* edge, const glm::vec3& head,
 	const glm::vec3& direction, float width, float bulgeLength, float length)
 {
-	edge[0] = edge[1] = edge[3] = head + direction * bulgeLength;
-	edge[1].x += direction.y * width;
-	edge[1].y -= direction.x * width;
-	edge[0].x -= direction.y * width;
-	edge[0].y += direction.x * width;
-	edge[2] = head + direction * length;
+	mc2::fx_packet::buildProjectileVertices(edge, head, direction, width, bulgeLength, length);
 }
 
 void WeaponBolt::updatePresentation()
