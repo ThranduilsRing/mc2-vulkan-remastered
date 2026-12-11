@@ -1018,3 +1018,13 @@ def test_optional_cooked_flags_only_non_required_rows():
     assert laptop_gate.optional_cooked("drv/A/Games/mc2-main/data/terrain_layers/beach_sand_normal.ktx2")
     assert not laptop_gate.optional_cooked("drv/A/Games/mc2-main/data/terrain_layers/grass_albedo.ktx2")
     assert not laptop_gate.optional_cooked("bin/laptop_gate.py")
+
+
+def test_base_option_keeps_its_value(monkeypatch, capsys):
+    """`laptop_gate.py nightly --base origin/main` once reached the remote as `origin/main --base` (merge_gate: --base expected one argument)."""
+    monkeypatch.setattr(laptop_gate, "laptop_reachable", lambda *a, **k: True)
+    monkeypatch.setattr(sys, "argv", ["laptop_gate.py", "nightly", "--base", "origin/main", "--dry-run"])
+    assert laptop_gate.main() == 0
+    plan = capsys.readouterr().out
+    assert "--base origin/main" in plan
+    assert "origin/main --base" not in plan
