@@ -182,12 +182,10 @@ vec3 mv_detailNormal(vec4 w, float snowWeight, vec2 worldXY, float macroNz, vec2
         mv_cavityNormal += w.w * MATV_NORMAL_BOOST.w * mv_detailDecode(s.rgb);
     }
     if (snowWeight > 0.01 && (fwSnow != 0.0 || needAo) && (dfSnow > 0.0 || needAo)) {
-        dN += snowWeight * 0.9 * uT.normalFlatStrength * fwSnow * dfSnow *
-              mv_detailDecode(textureGrad(u_matNormalArray, vec3(uvSnow, float(MAT_LAYER_SNOW)),
+        vec3 snowDec = mv_detailDecode(textureGrad(u_matNormalArray, vec3(uvSnow, float(MAT_LAYER_SNOW)),
                            uvDx * MATV_TILING_SNOW, uvDy * MATV_TILING_SNOW).rgb);
-        mv_cavityNormal += snowWeight * 0.9 * uT.normalFlatStrength *
-              mv_detailDecode(textureGrad(u_matNormalArray, vec3(uvSnow, float(MAT_LAYER_SNOW)),
-                           uvDx * MATV_TILING_SNOW, uvDy * MATV_TILING_SNOW).rgb);
+        dN += snowWeight * 0.9 * uT.normalFlatStrength * fwSnow * dfSnow * snowDec;
+        mv_cavityNormal += snowWeight * 0.9 * uT.normalFlatStrength * snowDec;
     }
     return dN;
 }
