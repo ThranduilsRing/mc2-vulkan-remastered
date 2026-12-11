@@ -25,26 +25,58 @@ def latest_for(events, part, key):
     return last
 
 
+ENEMIES = (706, 713, 709)   # the BattleMech enemies; the first one still alive and not disabled is used
+
+
+def pick_enemy(g):
+    global ENEMY
+    for e in ENEMIES:
+        b = g.cmd(f"unit {e}")[1]
+        if b and "destroyed=0" in b[0] and "disabled=0" in b[0]:
+            ENEMY = e
+            return True
+    return False
+
+
 def stage(g, site, tag):
     x, y = site
     for i, pid in enumerate(OWN):
-        g.cmd(f"teleport {pid} {x - 220 - 30 * i:.1f} {y + (i - 1) * 70:.1f}")
+        g.cmd(f"teleport {pid} {x - 420 - 30 * i:.1f} {y + (i - 1) * 70:.1f}")
     g.cmd(f"teleport {ENEMY} {x:.1f} {y:.1f}")
     g.cmd("select lance")
+    g.cmd("order hold_fire")   # the lance must not kill the target before the click (a downed mech is a different pick/order)
     g.wait_frames(90)
+
+
+def centre_on(g, site, rot, alt, pitch):
+    """camera goal-seek is slow over long jumps: re-issue and wait until the enemy projects near screen centre and holds still"""
+    ex, ey = site
+    for _ in range(8):
+        g.cmd(f"camera {ex:.1f} {ey:.1f} {rot} {alt} {pitch}")
+        g.wait_frames(120)
+        se = pr.settle_hover(g, ENEMY)
+        if se and se[2] > 0 and abs(se[0] - 400) < 200 and 100 < se[1] < 450:
+            return se
+    return se
 
 
 def one_trial(g, idx, kind, occluder, site, view, out):
     label, rot, alt, pitch = view
     rec = dict(idx=idx, kind=kind, view=label, occluder=occluder, site=site, verdict="INCONCLUSIVE", why="")
+    if not pick_enemy(g):
+        rec["why"] = "no live undisabled enemy mech left"
+        return rec
+    rec["enemy"] = ENEMY
     stage(g, site, label)
-    ex, ey = site
-    g.cmd(f"camera {ex:.1f} {ey:.1f} {rot} {alt} {pitch}")
-    g.wait_frames(60)
-    se = pr.settle_hover(g, ENEMY)
+    se = centre_on(g, site, rot, alt, pitch)
     rec["enemy_screen"] = se
-    if not se or se[2] <= 0 or not (0 < se[0] < 800 and 0 < se[1] < 560):
+    if not se or se[2] <= 0 or not (0 < se[0] < 800 and 0 < se[1] < 520):
         rec["why"] = "enemy not on screen / projection unsettled"
+        return rec
+    pos = g.cmd(f"unit {ENEMY}")[1][0]
+    m = re.search(r"pos=\(([-\d.]+),([-\d.]+)", pos)
+    if not m or abs(float(m.group(1)) - site[0]) > 40 or abs(float(m.group(2)) - site[1]) > 40 or "disabled=0" not in pos:
+        rec["why"] = "enemy not at the staged site or got disabled: " + pos.strip()
         return rec
     if occluder is not None:
         so = pr.settle_hover(g, occluder["id"])
