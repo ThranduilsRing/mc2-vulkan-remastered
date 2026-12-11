@@ -11,6 +11,7 @@
 #include "Gates/gate.h"
 #include "gos_vegetation.h"
 #include "mc2fmt.h"
+#include "../GameOS/gameos/diagnostic_trace.h"
 
 #include <cstdint>
 
@@ -32,16 +33,18 @@ bool load(const ActiveConfig& active, const PlacementInputs& inputs)
         GameAdapters::Vegetation::missionLoaded(const_cast<Terrain*>(inputs.terrain), const_cast<MissionMap*>(inputs.gameMap));
         g_loaded = true;
     }
-    mc2::fmt::print_err("[VEG_MODULE v1] state={} cover={} rocks={} instances={:d}\n",
-        moduleOn ? "on" : "off", levelName(active.groundCover), levelName(active.rocks),
-        mc2::fmt::as_u32(moduleOn ? GosVegetation::instanceCount() : 0u));
+    // Diag-tag gated (MC2_DIAG_TAGS=VEG_MODULE), no new env gate; the box smoke asserts on it.
+    if (mc2_diag::tagRequested("VEG_MODULE"))
+        mc2::fmt::print_err("[VEG_MODULE v1] state={} cover={} rocks={} instances={:d}\n",
+            moduleOn ? "on" : "off", levelName(active.groundCover), levelName(active.rocks),
+            mc2::fmt::as_u32(moduleOn ? GosVegetation::instanceCount() : 0u));
     return true;
 }
 
 bool loadMission(Terrain* land, MissionMap* gameMap)
 {
     const ActiveConfig active = deriveActive(mc2::gate::get<"MC2_VEGETATION_MODULE">(),
-        mc2::gate::get<"MC2_VEGETATION_CARDS">(), GosVegetation::groundCoverName().c_str());
+        mc2::gate::get<"MC2_VEGETATION_CARDS">(), GosVegetation::groundCoverName());
     PlacementInputs in;
     in.terrain = land;
     in.gameMap = gameMap;
