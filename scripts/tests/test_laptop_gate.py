@@ -1012,3 +1012,9 @@ def test_cooked_source_falls_back_to_lean_seed(tmp_path, monkeypatch):
         monkeypatch.setattr(laptop_gate, n, p)
     for kind in ("published", "worktree"):
         assert laptop_gate.cooked_source(repo, "data/x.ktx2", kind) == seed / "data/x.ktx2"
+
+
+def test_optional_cooked_flags_only_non_required_rows():
+    assert laptop_gate.optional_cooked("drv/A/Games/mc2-main/data/terrain_layers/beach_sand_normal.ktx2")
+    assert not laptop_gate.optional_cooked("drv/A/Games/mc2-main/data/terrain_layers/grass_albedo.ktx2")
+    assert not laptop_gate.optional_cooked("bin/laptop_gate.py")

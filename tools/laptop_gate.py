@@ -66,6 +66,14 @@ CATALOG_DST = "drv/E/mc2-archive-2026-10/asset-modernize/" + CATALOG  # scifi_ki
 PC_REPO = Path("A:/Games/mc2-maintools")  # drive-path: ok PC-side fallback for untracked cooked assets (detached origin/main; A:/Games/mc2-main is parked)
 
 
+def optional_cooked(rel):
+    """True when `rel` (clone-relative) is a cooked_outputs.json single-file row with required=false."""
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    import cooked_outputs
+    return any(rel == r["out"] or rel.endswith("/" + r["out"])
+               for r in cooked_outputs.load()["unpinned"] if not r.get("required"))
+
+
 def cooked_extra(kind, repo=None):
     """Gitignored deploy inputs whose cook sources exist only on the PC, from tools/cooked_outputs.json (PC half only: the remote half
     in C:/mc2gate/bin has no manifest). kind 'published': the laptop clone gets the published v0.4 copies (without them the laptop
@@ -889,6 +897,9 @@ def provision(bin_only=False):
             if rel == CATALOG_DST:
                 print(f"provision: optional art catalog unavailable in the repositories or published install; skipping {rel}",
                       flush=True)
+                continue
+            if optional_cooked(rel):
+                print(f"provision: optional cooked output absent on the PC, skipping {rel}", flush=True)
                 continue
             sys.exit(f"laptop_gate: provision source missing on the PC: {src}")
         want, dst = sha256(src), f"{G}/{rel}"
