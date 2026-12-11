@@ -183,10 +183,9 @@ float3 mv_detailNormal(float4 w, float snowWeight, float2 worldXY, float macroNz
         mv_cavityNormal += w.w * MATV_NORMAL_BOOST.w * mv_detailDecode(s.rgb);
     }
     if (snowWeight > 0.01 && (fwSnow != 0.0 || needAo) && (dfSnow > 0.0 || needAo)) {
-        dN += snowWeight * 0.9 * uT.normalFlatStrength * fwSnow * dfSnow *
-              mv_detailDecode(u_matNormalArray.SampleGrad(float3(uvSnow, float(MAT_LAYER_SNOW)), uvDx * MATV_TILING_SNOW, uvDy * MATV_TILING_SNOW).rgb);
-        mv_cavityNormal += snowWeight * 0.9 * uT.normalFlatStrength *
-              mv_detailDecode(u_matNormalArray.SampleGrad(float3(uvSnow, float(MAT_LAYER_SNOW)), uvDx * MATV_TILING_SNOW, uvDy * MATV_TILING_SNOW).rgb);
+        float3 snowDec = mv_detailDecode(u_matNormalArray.SampleGrad(float3(uvSnow, float(MAT_LAYER_SNOW)), uvDx * MATV_TILING_SNOW, uvDy * MATV_TILING_SNOW).rgb);
+        dN += snowWeight * 0.9 * uT.normalFlatStrength * fwSnow * dfSnow * snowDec;
+        mv_cavityNormal += snowWeight * 0.9 * uT.normalFlatStrength * snowDec;
     }
     return dN;
 }
