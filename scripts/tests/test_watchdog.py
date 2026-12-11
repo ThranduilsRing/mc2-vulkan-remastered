@@ -312,3 +312,64 @@ def test_w135_last_activity_skips_watchdog_lines():
     assert t == datetime(2026, 12, 11, 4, 27).timestamp()
     assert wd.w135_last_activity(["23:50 late line"], now) == datetime(2026, 12, 10, 23, 50).timestamp()
     assert wd.w135_last_activity(["04:30 WATCHDOG x"], now) is None
+
+
+# ---- auto-verify main when UNVERIFIED (gap review fix 4)
+UNVER = {"rc": 1, "text": "main_red_alarm: UNVERIFIED: main b44d6be18 has no gate record 31 min after its commit; run `main_red_alarm.py verify`"}
+
+
+def test_unverified_main_starts_one_verify_and_keeps_the_alarm(tmp_path):
+    calls = []
+    acts = {"main_verify": lambda: (calls.append(1) or True, "started main_red_alarm.py verify (pid 7)")}
+    r = run_pass(tmp_path, readings(main_red=UNVER), actions=acts)
+    assert calls == [1]
+    assert status(r, "main_red") == "ALARM"                       # starting a verify does not clear the alarm
+    assert (tmp_path / "state" / "MERGE_BLOCKED").exists()
+    assert any("WATCHDOG AUTO main_red started main_red_alarm.py verify" in ln for ln in w135(tmp_path))
+    run_pass(tmp_path, readings(main_red=UNVER, now=NOW + 300), now=NOW + 300, actions=acts)
+    assert calls == [1]                                           # cooldown: not again 5 min later
+    run_pass(tmp_path, readings(main_red=UNVER, now=NOW + 1300), now=NOW + 1300, actions=acts)
+    assert calls == [1, 1]                                        # NO_VERDICT / failed start retried after the cooldown
+
+
+def test_verify_not_started_for_red_fetch_failure_unreachable_box_or_running_verify(tmp_path):
+    calls = []
+    acts = {"main_verify": lambda: (calls.append(1) or True, "x")}
+    run_pass(tmp_path, readings(main_red={"rc": 1, "text": "main_red_alarm: RED: main abc is RED: gate failed"}), actions=acts)
+    run_pass(tmp_path, readings(main_red={"rc": 1, "text": "main_red_alarm: UNVERIFIED: fetch failed"}), actions=acts)
+    run_pass(tmp_path, readings(main_red=UNVER, box={"doc": None, "err": "box unreachable"}), actions=acts)
+    assert calls == []
+    run_pass(tmp_path, readings(main_red=UNVER), actions={"main_verify": lambda: (None, "")})   # single-flight no-op: no W135 line, no cooldown
+    assert not any("AUTO main_red" in ln for ln in w135(tmp_path))
+    run_pass(tmp_path, readings(main_red=UNVER), actions=acts, now=NOW + 5)
+    assert calls == [1]
+
+
+def test_fresh_verdict_waits_for_cache_instead_of_relaunching(tmp_path):
+    calls = []
+    acts = {"main_verify": lambda: (calls.append(1) or True, "x")}
+    run_pass(tmp_path, readings(main_red=UNVER), actions=acts)
+    rec = tmp_path / "state" / "main-verify.json"
+    rec.write_text("{}")
+    os.utime(rec, (NOW + 1500, NOW + 1500))                        # the verify finished; heavy cache still says UNVERIFIED
+    run_pass(tmp_path, readings(main_red=UNVER, now=NOW + 1600), now=NOW + 1600, actions=acts)
+    assert calls == [1]
+
+
+def test_act_main_verify_is_single_flight(tmp_path, monkeypatch):
+    class P:
+        pid = 4242
+    started = []
+    monkeypatch.setattr(wd.console_child, "run_console", lambda launch, argv, **kw: (started.append(argv) or P()))
+    monkeypatch.setattr(wd, "pid_alive", lambda pid: pid == 4242)
+    p = paths(tmp_path)
+    ok, txt = wd.act_main_verify(p)
+    assert ok is True and "pid 4242" in txt and (tmp_path / "state" / "main-verify.lock").read_text() == "4242"
+    assert started[0][-1] == "verify" and "main_red_alarm.py" in started[0][-4]
+    assert wd.act_main_verify(p) == (None, "") and len(started) == 1       # a live verify blocks a second
+    monkeypatch.setattr(wd, "pid_alive", lambda pid: False)               # dead pid: its lock is stale and gets replaced
+    assert wd.act_main_verify(p)[0] is True and len(started) == 2
+
+
+def test_pid_alive_sees_this_process_and_not_a_bogus_one():
+    assert wd.pid_alive(os.getpid()) and not wd.pid_alive(0) and not wd.pid_alive(2**30)

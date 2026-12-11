@@ -11,7 +11,9 @@
 
 States per check: OK / ALARM / ACKED / UNKNOWN. A failed or stale reading is UNKNOWN and counts as an alarm.
 DETECT AND ALARM ONLY. The sole automatic actions: (a) `lanes.py poll`, (b) restart the box filler with its own run.sh when its STOP flag is
-set without a valid lease (/workspace/filler/STOP.until or state/filler-pause.until) and no merge build ticket is queued.
+set without a valid lease (/workspace/filler/STOP.until or state/filler-pause.until) and no merge build ticket is queued, (c) start
+`main_red_alarm.py verify` (box build + unit + smoke-lite, the box's own lane admission; never a wide ninja) when main is UNVERIFIED, the
+box is reachable and no verify runs (single-flight lock state/main-verify.lock, 20 min cooldown between launches).
 This module never kills or stops a process, registers nothing with the OS and never touches Claude settings.
 """
 from __future__ import annotations
@@ -42,7 +44,7 @@ except ImportError:  # pragma: no cover - the live copy always finds main's scri
 CFG = dict(
     gpu_idle_pct=20, gpu_idle_s=600, filler_stop_s=900, slot_free_s=1200, merge_head_s=1800, merge_head_push_s=3600,
     merge_hb_s=900, job_ghost_s=120, job_stall_s=1200, job_max_age_s=86400, launch_ghost_s=600, launch_window_s=10800,
-    box_stale_s=300, box_floor_gb=15, drive_floor_gb=30, sup_hb_s=120, drives=["A:/", "C:/", "G:/"],  # drive-path: ok
+    verify_cooldown_s=1200, verify_settle_s=600, box_stale_s=300, box_floor_gb=15, drive_floor_gb=30, sup_hb_s=120, drives=["A:/", "C:/", "G:/"],  # drive-path: ok
     qc_hb_s=600, poll_timeout=240, orch_silent_s=1200, orch_reboot_grace_s=300,
 )
 # The orchestrator's own session transcripts (read only; nothing is ever written there).
@@ -61,9 +63,10 @@ def now_s() -> float:
 class Result:
     """One check's verdict for this pass. bad: None (healthy) | 'ALARM' | 'UNKNOWN'."""
 
-    def __init__(self, check, bad=None, detail="", min_age=0, probes=1, since=None, action=None, push=False):
+    def __init__(self, check, bad=None, detail="", min_age=0, probes=1, since=None, action=None, push=False, kick=None):
         self.check, self.bad, self.detail = check, bad, detail
         self.min_age, self.probes, self.since, self.action, self.push = min_age, probes, since, action, push
+        self.kick = kick   # a side action that must NOT clear the alarm (apply() never sees it); pass_once runs it after the state is folded
 
 
 def hhmm(t=None) -> str:
@@ -529,7 +532,10 @@ def evaluate(rd: dict, st: dict, now: float, inject=None) -> list[Result]:
     elif mr["rc"] == 0:
         R.append(Result("main_red"))
     elif mr["rc"] == 1:
-        R.append(Result("main_red", "ALARM", mr.get("text", "main RED or UNVERIFIED") + " (merges blocked: state/MERGE_BLOCKED)", push=True))
+        txt = mr.get("text", "main RED or UNVERIFIED")
+        box_ok = not any(r.check == "box_unreachable" and r.bad for r in R)
+        kick = "main_verify" if (box_ok and "UNVERIFIED" in txt and "fetch failed" not in txt) else None
+        R.append(Result("main_red", "ALARM", txt + " (merges blocked: state/MERGE_BLOCKED)", push=True, kick=kick))
     else:
         R.append(Result("main_red", "UNKNOWN", f"main_red_alarm rc={mr['rc']}: {mr.get('text', '')}"))
 
@@ -661,6 +667,65 @@ def act_filler_restart() -> tuple[bool, str]:
     return ok, ("restarted the idle filler (bash /workspace/filler/run.sh): " + " ".join(out.split())[:120]) if ok else f"run.sh gave: {out.strip()[:120]}"
 
 
+def pid_alive(pid: int) -> bool:
+    """True while pid exists. ctypes on Windows: the frozen service exe has neither psutil nor scripts/proc.py."""
+    if pid <= 0:
+        return False
+    if os.name == "nt":
+        import ctypes  # noqa: PLC0415
+        k = ctypes.windll.kernel32
+        k.OpenProcess.restype = ctypes.c_void_p
+        h = k.OpenProcess(0x1000, False, pid)   # PROCESS_QUERY_LIMITED_INFORMATION
+        if not h:
+            return False
+        code = ctypes.c_ulong()
+        ok = k.GetExitCodeProcess(ctypes.c_void_p(h), ctypes.byref(code))
+        k.CloseHandle(ctypes.c_void_p(h))
+        return bool(ok) and code.value == 259   # STILL_ACTIVE
+    try:
+        os.kill(pid, 0)
+        return True
+    except ProcessLookupError:
+        return False
+    except OSError:
+        return True
+
+
+def act_main_verify(p: Paths) -> tuple:
+    """Start `main_red_alarm.py verify` on main's tip, detached and single-flight. -> (None, '') when one already runs (nothing to report),
+    (True, text) when started, (False, text) when it could not start. The gate runs on the box (box_run.py build unit smoke-lite)."""
+    p.state.mkdir(parents=True, exist_ok=True)
+    lock = p.state / "main-verify.lock"
+    for _ in range(2):
+        try:
+            fd = os.open(str(lock), os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+            break
+        except FileExistsError:
+            try:
+                pid = int(lock.read_text().strip() or 0)
+            except (OSError, ValueError):
+                pid = 0
+            if pid and pid_alive(pid) or (not pid and now_s() - lock.stat().st_mtime < 60):
+                return None, ""
+            lock.unlink(missing_ok=True)   # a dead verify's lock
+    else:
+        return None, ""
+    mra = tools_dir() / "main_red_alarm.py"
+    env = dict(os.environ, MC2_IN_GATE="1")
+    try:
+        with open(p.state / "main-verify.log", "ab") as log:
+            kw = dict(cwd=str(MAIN_ROOT), env=env, stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT)
+            argv = PY + [str(mra), "--root", str(MAIN_ROOT), "verify"]
+            proc = console_child.run_console(subprocess.Popen, argv, **kw) if console_child else subprocess.Popen(argv, **kw)  # background-launch: allow fallback only when console_child is unavailable; this is the python gate driver, never the game
+        os.write(fd, str(proc.pid).encode())
+    except OSError as ex:
+        os.close(fd)
+        lock.unlink(missing_ok=True)
+        return False, f"main_red_alarm verify could not start: {ex}"
+    os.close(fd)
+    return True, f"started main_red_alarm.py verify (pid {proc.pid}, box build+unit+smoke-lite) because main is UNVERIFIED"
+
+
 def act_lanes_poll(p: Paths) -> tuple[bool, str]:
     rc, out = run(PY + [str(p.ops / "lanes.py"), "poll"], CFG["poll_timeout"], cwd=str(p.ops))
     return rc is not None, " | ".join(x for x in out.splitlines() if re.match(r"(DONE|FAILED) ", x))[:300]
@@ -671,7 +736,7 @@ def pass_once(p: Paths, now=None, readings=None, inject=None, actions=None, noti
     now = now or now_s()
     p.state.mkdir(parents=True, exist_ok=True)
     st = load_state(p)
-    acts = {"filler_restart": act_filler_restart} if actions is None else actions
+    acts = {"filler_restart": act_filler_restart, "main_verify": lambda: act_main_verify(p)} if actions is None else actions
     poll_line = None
     if readings is None:
         readings = collect_all(p, now)
@@ -684,6 +749,21 @@ def pass_once(p: Paths, now=None, readings=None, inject=None, actions=None, noti
     lines, new_alarm = apply(st, results, now, acts)
     if poll_line:
         lines.insert(0, poll_line)
+    kick = next((r.kick for r in results if r.check == "main_red" and r.kick), None)
+    if kick and acts.get(kick):
+        aux = st.setdefault("aux", {})
+        last = aux.get("verify_kick_at") or 0
+        try:
+            verdict_at = (p.state / "main-verify.json").stat().st_mtime
+        except OSError:
+            verdict_at = 0
+        # a verdict written since the last launch means the 5 min heavy cache is just stale: wait for it instead of launching again
+        settling = verdict_at >= last > 0 and now - verdict_at < CFG["verify_settle_s"]
+        if now - last >= CFG["verify_cooldown_s"] and not settling:
+            ok, txt = acts[kick]()
+            if ok is not None:
+                aux["verify_kick_at"] = now
+                lines.append(f"AUTO main_red {txt}")
     save_state(p, st)
     if lines:
         with p.w135.open("ab") as f:
