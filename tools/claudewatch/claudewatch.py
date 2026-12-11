@@ -193,7 +193,7 @@ class Watch:
     def tick(self, inject=None, now=None) -> dict:
         now = now or time.time()
         rd = self.readings(now)
-        r = wd.pass_once(self.p, now=now, readings=rd, inject=inject, actions={"filler_restart": wd.act_filler_restart, "main_verify": lambda: wd.act_main_verify(self.p), "box_evict": lambda: wd.act_box_evict(self.p, now), "install_gc": lambda: wd.act_install_gc(self.p, now)}, notify=self.notifier)
+        r = wd.pass_once(self.p, now=now, readings=rd, inject=inject, actions={"filler_restart": wd.act_filler_restart, "main_verify": lambda: wd.act_main_verify(self.p), "box_evict": lambda: wd.act_box_evict(self.p, now), "install_gc": lambda: wd.act_install_gc(self.p, now), "proof_gc": lambda: wd.act_proof_gc(self.p, now)}, notify=self.notifier)
         poll = (self.heavy or {}).pop("poll_line", None)
         if poll:
             with self.p.w135.open("ab") as f:

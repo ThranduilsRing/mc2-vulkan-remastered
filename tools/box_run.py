@@ -1459,6 +1459,7 @@ def copy_part(job, name, length, local_out):
             return
         if attempt < 3:
             time.sleep(2 ** attempt)
+    part.unlink(missing_ok=True)  # an abandoned partial tar is multi-GB dead weight (13 GB of orphans, DISK-G-RCA-1211)
     raise OSError(f"copy-back of checkpoint {name} incomplete after 4 attempts")
 
 

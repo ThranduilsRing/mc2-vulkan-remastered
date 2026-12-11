@@ -414,6 +414,13 @@ def _newest_mtime(p):
         return newest
 
 
+def _pdbs_only_with_dump(files):
+    """Crash evidence: a pdb is archived only when a dump is in the same set (dumps are 0.15 GB of 52.8 GB in G:/mc2-crashes; DISK-G-RCA-1211)."""
+    if any(str(f).lower().endswith((".dmp", ".mdmp")) for f in files):
+        return list(files)
+    return [f for f in files if not str(f).lower().endswith(".pdb")]
+
+
 def _archive_evidence(target, root, path):
     """Move *.dmp/*.pdb below `target` to G:/mc2-crashes/<slot>-scratch-<date>/ before it is deleted; False when a move failed (keep the folder)."""
     stamp = datetime.date.today().isoformat()
@@ -421,6 +428,7 @@ def _archive_evidence(target, root, path):
     files = [os.path.join(p, n) for p, _, fs in os.walk(target, followlinks=False) for n in fs if n.lower().endswith((".dmp", ".mdmp", ".pdb"))]
     if os.path.isfile(target) and target.lower().endswith((".dmp", ".mdmp", ".pdb")):
         files = [target]
+    files = _pdbs_only_with_dump(files)
     for f in files:
         dst = base / os.path.relpath(f, root)
         try:
@@ -799,6 +807,8 @@ def _gc(entries, hours, dry_run=False, inventory=None):
         evidence = [p for p in tree if p.is_file() and
                     (any("crash" in part.lower() for part in p.relative_to(path).parts)
                      or p.suffix.lower() in (".dmp", ".mdmp", ".wer", ".pdb"))]
+        keep_ev = set(map(str, _pdbs_only_with_dump(evidence)))
+        evidence = [p for p in evidence if str(p) in keep_ev]
         if evidence:
             archive = Path(CRASH_ARCHIVE) / branch / "crashes" / (path.name + "-" + str(time.time_ns()))
             for p in evidence:

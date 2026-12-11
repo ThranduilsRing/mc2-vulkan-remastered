@@ -1,0 +1,238 @@
+#!/usr/bin/env python3
+"""proof_gc: retention for G:/mc2-proofs plus the nightly symbol-store pack/prune (DISK-G-RCA-1211 fixes 2 and 4).
+
+  py -3 tools/proof_gc.py            dry run (default): GB per category, nothing deleted
+  py -3 tools/proof_gc.py --apply    delete
+
+Categories (each reported in GB):
+  part    dead `.<name>.part` partial downloads (box_run.copy_part leftovers) not written for > 1 h
+  raw     raw png/tga/mci/dmp/tar/zip/gz scratch inside proof units whose newest file is older than --days (7)
+Kept, always: logs, md/tsv/json/txt/csv, ack files, sheet/contact/montage images, any unit holding a KEEP marker file,
+and any unit cited by an owner-facing artifact (owner-directives.md, plans/**, STATUS*.md, Look-decision notes under the ops dir).
+A "unit" is a top-level dir of the proofs root; the containers box/ and pc-run/ are walked one level down.
+Never touched: G:/mc2-cook-cache, installs, anything outside the proofs root.
+
+proof_gc_launch(state_dir) is the claudewatch hook: at most once per 24 h (lease file proof-gc.until, written first) it starts a detached
+`proof_gc.py --apply --symbols` (sweep, then `symstore prune --days 7` and pack); the ~20 min scan never runs inside the tick. It never raises."""
+from __future__ import annotations
+
+import argparse
+import os
+import re
+import sys
+import time
+from pathlib import Path
+
+PROOFS_ROOT = os.environ.get("MC2_PROOFS_ROOT", "G:/mc2-proofs")  # drive-path: ok
+OPS_DIR = os.environ.get("MC2_OPS_DIR", "A:/Games/mc2-ops")  # drive-path: ok
+CONTAINERS = ("box", "pc-run")
+RAW_EXT = {".png", ".tga", ".mci", ".dmp", ".mdmp", ".tar", ".zip", ".gz", ".bmp", ".dds"}
+KEEP_NAME = re.compile(r"(sheet|contact|montage|summary|grid|compare|ack)", re.I)
+PART_MIN_AGE_S = 3600
+SYMBOL_PRUNE_DAYS = 7
+DAILY_GAP_S = 24 * 3600
+CITE_RE = re.compile(r"mc2-proofs[/\\]([^\s`\"'|)<>,;\]\[]+)")
+GB = 2 ** 30
+
+
+def _norm(rel: str) -> str:
+    return rel.replace("\\", "/").strip("/").rstrip(".:*").lower()
+
+
+def cited_paths(ops_dir: str | os.PathLike = OPS_DIR) -> set[str]:
+    """Proof paths (relative to the proofs root, lowercased) cited by owner-facing artifacts."""
+    ops = Path(ops_dir)
+    files: list[Path] = []
+    for name in ("owner-directives.md",):
+        if (ops / name).is_file():
+            files.append(ops / name)
+    files += [p for p in ops.glob("STATUS*.md")]
+    files += [p for p in ops.glob("*ook*ecision*")]
+    plans = ops / "plans"
+    if plans.is_dir():
+        files += [p for p in plans.rglob("*") if p.is_file() and p.suffix.lower() in (".md", ".txt", ".tsv", ".json")]
+    out: set[str] = set()
+    for f in files:
+        try:
+            text = f.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            continue
+        for m in CITE_RE.finditer(text):
+            rel = _norm(m.group(1))
+            if rel:
+                out.add(rel)
+    return out
+
+
+def _is_cited(unit_rel: str, cites: set[str]) -> bool:
+    u = unit_rel.lower()
+    return any(c == u or c.startswith(u + "/") or u.startswith(c + "/") for c in cites)
+
+
+def units(root: Path):
+    """Yield (relative path, absolute dir) for every proof unit."""
+    try:
+        entries = sorted(os.scandir(root), key=lambda e: e.name)
+    except OSError:
+        return
+    for e in entries:
+        if not e.is_dir(follow_symlinks=False):
+            continue
+        if e.name in CONTAINERS:
+            try:
+                for c in sorted(os.scandir(e.path), key=lambda x: x.name):
+                    if c.is_dir(follow_symlinks=False):
+                        yield f"{e.name}/{c.name}", Path(c.path)
+            except OSError:
+                pass
+        else:
+            yield e.name, Path(e.path)
+
+
+def walk_files(d: Path):
+    for p, dirs, fs in os.walk(d, followlinks=False):
+        dirs[:] = [x for x in dirs if not os.path.islink(os.path.join(p, x))]
+        for n in fs:
+            fp = os.path.join(p, n)
+            try:
+                st = os.lstat(fp)
+            except OSError:
+                continue
+            yield fp, n, st
+
+
+def sweep(root=PROOFS_ROOT, ops_dir=OPS_DIR, days: float = 7, apply: bool = False, now: float | None = None) -> dict:
+    """Returns {'part': bytes, 'raw': bytes, 'kept_cited': n units, 'kept_marker': n, 'kept_young': n, 'files': n, 'deleted': [paths]}."""
+    now = time.time() if now is None else now
+    root = Path(root)
+    cites = cited_paths(ops_dir)
+    res = {"part": 0, "raw": 0, "part_files": 0, "raw_files": 0, "kept_cited": 0, "kept_marker": 0, "kept_young": 0,
+           "units": 0, "deleted": [], "errors": 0, "kept_cited_gb": 0.0}
+    cutoff = now - days * 86400
+
+    def remove(fp: str) -> bool:
+        if not apply:
+            return True
+        try:
+            os.chmod(fp, 0o600)
+            os.remove(fp)
+            res["deleted"].append(fp)
+            return True
+        except OSError:
+            res["errors"] += 1
+            return False
+
+    for rel, d in units(root):
+        res["units"] += 1
+        files = list(walk_files(d))
+        # dead partial downloads (whether or not the unit is cited: a .part is never a proof)
+        for fp, n, st in files:
+            if n.startswith(".") and n.endswith(".part") and now - st.st_mtime > PART_MIN_AGE_S:
+                if remove(fp):
+                    res["part"] += st.st_size
+                    res["part_files"] += 1
+        if not files:
+            continue
+        newest = max(st.st_mtime for _, _, st in files)
+        if newest > cutoff:
+            res["kept_young"] += 1
+            continue
+        if any(n.upper().startswith("KEEP") for _, n, _ in files):
+            res["kept_marker"] += 1
+            continue
+        if _is_cited(rel, cites):
+            res["kept_cited"] += 1
+            res["kept_cited_gb"] += sum(st.st_size for fp, n, st in files if os.path.splitext(n)[1].lower() in RAW_EXT) / GB
+            continue
+        for fp, n, st in files:
+            if n.endswith(".part") and n.startswith("."):
+                continue  # counted above
+            if os.path.splitext(n)[1].lower() in RAW_EXT and not KEEP_NAME.search(n) and st.st_size > 0:
+                if remove(fp):
+                    res["raw"] += st.st_size
+                    res["raw_files"] += 1
+    return res
+
+
+def format_report(res: dict, apply: bool) -> str:
+    verb = "deleted" if apply else "would free"
+    return (f"proof_gc {'APPLY' if apply else 'DRY-RUN'}: {res['units']} units; "
+            f"{verb} part={res['part'] / GB:.2f} GB ({res['part_files']} files), raw={res['raw'] / GB:.2f} GB ({res['raw_files']} files), "
+            f"total={(res['part'] + res['raw']) / GB:.2f} GB; kept: young={res['kept_young']} units, KEEP-marker={res['kept_marker']}, "
+            f"cited={res['kept_cited']} (raw {res['kept_cited_gb']:.2f} GB protected); errors={res['errors']}")
+
+
+def _lease_held(lease: Path, now: float) -> bool:
+    try:
+        return now < float(lease.read_text().strip())
+    except (OSError, ValueError):
+        return False
+
+
+def symbol_maintenance(symbol_root=None, days: int = SYMBOL_PRUNE_DAYS) -> str:
+    """symstore pack (LZX cabs) then prune (pinned entries survive). Failures are reported, never raised."""
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    try:
+        import symstore  # noqa: PLC0415
+        root = symbol_root or symstore.DEFAULT_ROOT
+        if not os.path.isdir(root):
+            return f"symbols: {root} absent"
+        before = _dir_bytes(root)
+        symstore.prune(root, days)
+        symstore.pack(root)
+        return f"symbols {before / GB:.1f} -> {_dir_bytes(root) / GB:.1f} GB (prune {days} d, pack)"
+    except (SystemExit, Exception) as ex:  # noqa: BLE001
+        return f"symbols FAILED: {ex}"
+
+
+def _dir_bytes(root) -> int:
+    return sum(st.st_size for _, _, st in walk_files(Path(root)))
+
+
+def _spawn_detached(argv):
+    """Detached child (no console window, never waited on): the real sweep scan takes ~20 min and must not block a claudewatch tick."""
+    import subprocess  # noqa: PLC0415
+    root = Path(__file__).resolve().parent.parent
+    sys.path.insert(0, str(root / "scripts"))
+    import console_child  # noqa: PLC0415
+    return console_child.run_console(subprocess.Popen, argv, cwd=str(root), stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+
+def proof_gc_launch(state_dir, now: float | None = None, spawn=None) -> str | None:
+    """claudewatch daily hook. None when the 24 h lease is held, else a one-line report. The lease is written FIRST (a hang or crash never loops);
+    the sweep (apply + symbols) runs as a detached background process so the tick never waits for it. Never raises."""
+    now = time.time() if now is None else now
+    lease = Path(state_dir) / "proof-gc.until"
+    if _lease_held(lease, now):
+        return None
+    try:
+        lease.parent.mkdir(parents=True, exist_ok=True)
+        lease.write_text(str(int(now + DAILY_GAP_S)), encoding="utf-8")
+    except OSError:
+        return None
+    try:
+        proc = (spawn or _spawn_detached)([sys.executable, str(Path(__file__).resolve()), "--apply", "--symbols"])
+    except Exception as ex:  # noqa: BLE001
+        return f"proof_gc could not start: {ex}"
+    return f"proof_gc started detached (pid {getattr(proc, 'pid', '?')}, apply + symbols)"
+
+
+def main(argv=None) -> int:
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--apply", action="store_true", help="delete (default is a dry run)")
+    ap.add_argument("--dry-run", action="store_true", help="explicit dry run (the default)")
+    ap.add_argument("--root", default=PROOFS_ROOT)
+    ap.add_argument("--ops", default=OPS_DIR)
+    ap.add_argument("--days", type=float, default=7)
+    ap.add_argument("--symbols", action="store_true", help="also run symstore prune + pack (with --apply only)")
+    a = ap.parse_args(argv)
+    apply = a.apply and not a.dry_run
+    res = sweep(a.root, a.ops, a.days, apply)
+    print(format_report(res, apply))
+    if apply and a.symbols:
+        print(symbol_maintenance())
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

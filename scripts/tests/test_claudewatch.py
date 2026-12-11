@@ -6,6 +6,7 @@ import time
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 for d in ("tools/ops", "tools/claudewatch", "tools/box", "scripts"):
     sys.path.insert(0, os.path.join(ROOT, d))
+sys.path.insert(0, os.path.join(ROOT, "tools"))
 import box_qc  # noqa: E402
 import claudewatch as cw  # noqa: E402
 import watchdog as wd  # noqa: E402
@@ -17,6 +18,8 @@ import pytest  # noqa: E402
 def _never_run_a_real_gc(monkeypatch):
     """claudewatch.tick wires the real install_gc action: a test must never start `lane_slot.py gc` (it deletes real installs)."""
     monkeypatch.setattr(wd, "run", lambda argv, timeout, cwd=None: (0, "[lane_slot] gc freed 0.00 GB in 0 dirs"))
+    import proof_gc   # tick also wires the daily proofs sweep: never start the real detached one
+    monkeypatch.setattr(proof_gc, "_spawn_detached", lambda argv: type("P", (), {"pid": 1})())
 
 
 def test_tick_with_injected_fault_toasts_and_writes_alarm_line_and_page(tmp_path, monkeypatch):

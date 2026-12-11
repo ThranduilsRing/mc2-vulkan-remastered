@@ -2013,6 +2013,9 @@ def archive_symbols(build_dir, exe_name, pdb_name, sha, pin=False):
     full = os.path.join(build_dir, pdb_name)
     if not os.path.isfile(stripped):
         return False  # the full pdb ships; nothing is lost
+    if str(sha).endswith("-dirty") and not pin:
+        log(f"symbol archive skipped for {sha}: dirty builds are not archived (155 MB each; the full pdb stays in {build_dir})")
+        return False
     try:
         spec = importlib.util.spec_from_file_location("symstore", os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "tools", "symstore.py"))
         mod = importlib.util.module_from_spec(spec)
