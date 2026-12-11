@@ -91,7 +91,7 @@ void gosPostProcess::destroySceneTargets() {
 }
 
 void gosPostProcess::resize(int w,int h) {
-    if (w<=0 || h<=0 || (w==outputWidth_ && h==outputHeight_)) return;
+    if (w<=0 || h<=0 || (w==outputWidth_ && h==outputHeight_ && sceneSide(w)==width_ && sceneSide(h)==height_)) return; // also rebuild on a render-scale change
     destroySceneTargets();
     createSceneTargets(w,h);
 }
