@@ -359,6 +359,18 @@ def whose_mc2() -> None:
     print(f"[pc_run] whose_mc2 rc={r.returncode} {tail[0][:160]} ({'owner game running: 2070 only, never the XTX' if r.returncode == 3 else 'no owner game'})", flush=True)
 
 
+def bootstrap_cmds(install: Path, seed: Path = None) -> tuple:
+    """-> (pre_steps, deploy_args) for an install that does not exist yet. The lane-rules method: scripts/make-isolated-deploy.py hardlinks the
+    read-only data/cache from the lean seed (about 8 GB private, the pak stays a private copy) where deploy_payload --bootstrap-from makes
+    11-12 GB of real copies. No seed, or an install dir that already holds anything: the old deploy_payload path / plain deploy."""
+    seed = SEED if seed is None else seed
+    if (install / "mc2.exe").is_file() or not seed.is_dir():
+        return [], []
+    if (seed / ".deployed_manifest.csv").is_file() and not install.exists():
+        return [[PY, "scripts/make-isolated-deploy.py", "--from", str(seed), "--to", str(install)]], []
+    return [], ["--bootstrap-from", str(seed)]
+
+
 def ensure_built(ctx: Ctx, need_toy: bool, dry: bool) -> int:
     """Build HEAD (ninja_build) and deploy it to the lane install (deploy_payload). 3 on failure."""
     ctx.out.mkdir(parents=True, exist_ok=True)
@@ -366,10 +378,9 @@ def ensure_built(ctx: Ctx, need_toy: bool, dry: bool) -> int:
         steps = [[PY, "scripts/ninja_build.py", f"-j{ctx.jobs}"]]
         if need_toy:
             steps.append([PY, "scripts/ninja_build.py", "mc2_toy_scene", f"-j{ctx.jobs}"])
-        deploy = [PY, "scripts/deploy_payload.py", str(ctx.install), "--ninja", "--allow-new-target"]
-        if not (ctx.install / "mc2.exe").is_file() and SEED.is_dir():
-            deploy += ["--bootstrap-from", str(SEED)]
-        steps.append(deploy)
+        pre, extra = bootstrap_cmds(ctx.install)
+        steps += pre
+        steps.append([PY, "scripts/deploy_payload.py", str(ctx.install), "--ninja", "--allow-new-target", *extra])
         for s in steps:
             if dry:
                 print("  would run: " + " ".join(s))
@@ -415,13 +426,33 @@ def prep_ab(step: Step, ctx: Ctx, log, wait_s: int, dry: bool) -> int:
     wt = Path(os.environ.get("MC2_PC_AB_TREE") or f"G:/mc2-tmp/pc-ab-{before_sha[:8]}")  # drive-path: ok PC-only scratch tree; MC2_PC_AB_TREE overrides
     ainst = INSTALL_ROOT / f"{ctx.install.name}-abbefore"
     log.write(f"[pc_run] ab before={before_sha[:8]} tree={wt} install={ainst}\n".encode())
-    if not (wt / ".git").exists():
+    made_wt = not (wt / ".git").exists()
+    try:
+        return _prep_ab_run(ctx, log, wt, ainst, before_sha, made_wt, marks, res)
+    finally:
+        _ab_cleanup(ctx, log, wt, ainst, made_wt)
+
+
+def _ab_cleanup(ctx: Ctx, log, wt: Path, ainst: Path, made_wt: bool) -> None:
+    """DISK-G-RCA-1211: the before install (~8-12 GB) and the pc-ab worktree (a scratch tree we made) are deleted when the row ends."""
+    if ainst.name.endswith("-abbefore") and ainst.parent == INSTALL_ROOT and ainst.is_dir():
+        shutil.rmtree(ainst, ignore_errors=True)
+        log.write(f"[pc_run] ab cleanup: removed {ainst}\n".encode())
+    if made_wt and (wt / ".git").exists():
+        run_cmd(["git", "-C", str(ctx.repo), "worktree", "remove", "--force", str(wt)], ctx, log, 600)
+        shutil.rmtree(wt, ignore_errors=True)
+        log.write(f"[pc_run] ab cleanup: removed worktree {wt}\n".encode())
+
+
+def _prep_ab_run(ctx: Ctx, log, wt: Path, ainst: Path, before_sha: str, made_wt: bool, marks: str, res: str) -> int:
+    if made_wt:
         rc = run_cmd([ "git", "-C", str(ctx.repo), "worktree", "add", "--detach", str(wt), before_sha], ctx, log, 600)
         if rc:
             return RC_INFRA
     sub = Ctx(wt, ainst, ctx.out, ctx.jobs)
-    for s in ([PY, "scripts/ninja_build.py", f"-j{ctx.jobs}"],
-              [PY, "scripts/deploy_payload.py", str(ainst), "--ninja", "--allow-new-target", "--bootstrap-from", str(SEED)]):
+    pre, extra = bootstrap_cmds(ainst)
+    for s in ([PY, "scripts/ninja_build.py", f"-j{ctx.jobs}"], *pre,
+              [PY, "scripts/deploy_payload.py", str(ainst), "--ninja", "--allow-new-target", *extra]):
         if run_cmd({"argv": s, "cwd": str(wt)}, sub, log, 7200):
             return RC_INFRA
     out_a, out_b = ctx.out / "ab" / "a", ctx.out / "ab" / "b"
@@ -444,7 +475,9 @@ def run_rows(rows: list, repo: Path, *, install: Path | None = None, jobs: int |
     repo = Path(repo)
     sha = git(repo, "rev-parse", "HEAD")
     branch = git(repo, "rev-parse", "--abbrev-ref", "HEAD")
-    leaf = branch.split("/")[-1] if branch not in ("", "HEAD") else f"detached-{sha[:8]}"
+    # A detached tree (wt-pool-NN, maintools, merge trees) keeps ONE install named after the worktree, so a new sha redeploys into it
+    # incrementally instead of making a new 11 GB detached-<sha8> install per sha (DISK-G-RCA-1211 F3).
+    leaf = branch.split("/")[-1] if branch not in ("", "HEAD") else (re.sub(r"[^A-Za-z0-9._-]", "_", repo.name).strip("._") or f"detached-{sha[:8]}")
     nonce = uuid.uuid4().hex
     out = PROOFS / re.sub(r"[^A-Za-z0-9._-]", "_", repo.name) / sha[:8] / nonce
     ctx = Ctx(repo, Path(install) if install else INSTALL_ROOT / leaf, out, jobs or int(os.environ.get("MC2_BUILD_JOBS") or pc_profile.jobs()), sha, nonce)

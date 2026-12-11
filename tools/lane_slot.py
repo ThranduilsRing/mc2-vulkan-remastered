@@ -8,7 +8,7 @@ each slot keeps its warm Ninja tree between lanes.
         # that slot is reused (continuing a lane keeps its warm tree); prints HEAD, starts the warm build (pid in <tree>/warm.pid)
   py -3 tools/lane_slot.py release <slot|slot03|path> [--discard]   # refuses a dirty slot (--discard archives the diff to
         # G:/mc2-proofs/stray-diffs first); drops the claim and detaches; retains install/scratch
-  py -3 tools/lane_slot.py gc [--hours 72]                         # unclaimed merged/aged installs and slot scratch; archives crashes first
+  py -3 tools/lane_slot.py gc [--hours 6] [--dry-run]              # unclaimed merged/aged installs and slot scratch (transient installs 2 h, never protected/in-use); archives crashes first
   py -3 tools/lane_slot.py status                                   # shows each claiming lane and its age
   py -3 tools/lane_slot.py doctor                                   # reports slots with invalid HEAD and their last reflog entry
   py -3 tools/lane_slot.py retire <slot>                            # remove a free, detached, play-merged retiring slot
@@ -37,6 +37,7 @@ sys.path.insert(0, os.path.join(HERE, "repo_intel"))
 import configure_ninja  # noqa: E402
 import console_child  # noqa: E402  (BELOW_NORMAL + CREATE_NO_WINDOW for every child)
 import integration_ref  # noqa: E402
+import install_gc  # noqa: E402  (TTL policy, live-process check, sizes)
 
 NIFTY = "claude/nifty-mendeleev"   # legacy: only the fallback for a repo whose integration ref does not resolve (fixtures)
 PLAY = "claude/play-1113"          # legacy: dead pin (12eec0e49), fallback only
@@ -45,12 +46,12 @@ SLOT_PATHS = [f"A:/Games/mc2-slot{n:02d}" for n in range(1, MAX_SLOTS + 1)]
 RETIRING_SLOTS = [f"A:/Games/mc2-slot{n:02d}" for n in configure_ninja.RETIRING_SLOT_NUMBERS]
 assert not set(SLOT_PATHS) & set(RETIRING_SLOTS), "a slot cannot be both pooled and retiring"
 MAIN_ROOT = "A:/Games/mc2-main"
-from smoke_lib.paths import CRASH_ROOT, INSTALL_ROOT, SCRATCH_ROOT, STRAY_ROOT
+from smoke_lib.paths import CRASH_ROOT, INSTALL_ROOT, PROTECTED_PREFIXES, SCRATCH_ROOT, STRAY_ROOT, is_protected_install
 
 INSTALLS = INSTALL_ROOT
 SCRATCH = SCRATCH_ROOT
 STRAY_DIR = STRAY_ROOT
-PROTECTED =("owner-test-", "v0.4", "_", "merge-acceptance", "mc2-win64-v0.4", "mods")
+PROTECTED = PROTECTED_PREFIXES   # ONE shared list (scripts/smoke_lib/paths.py); also used by cleanup_lane_install.py and tools/install_gc.py
 CRASH_ARCHIVE = CRASH_ROOT
 # Disk budget (owner 12-09 "shrink our lane sizes"): acquire refuses a new slot when the installs drive (G:) or the worktree drive (A:) is
 # under these GiB free (env MC2_MIN_FREE_GB="G,A" overrides); the standing floor for every drive is 30 GB.
@@ -693,8 +694,10 @@ def release(path, discard=False, warm=False):
     return []
 
 
-def gc(hours=72):
-    """Collect only unclaimed branch installs / slot scratch; registry failures abort before deletion."""
+def gc(hours=install_gc.LANE_TTL_H, dry_run=False):
+    """Collect only unclaimed branch installs / slot scratch; registry failures abort before deletion.
+    TTL: transient installs (detached-*, merge-*, *-abbefore, A/B arms, *.partial-*) 2 h, other released lane installs `hours` (6 h);
+    never a protected install, a claimed slot's install or an install a live process uses. dry_run prints what would go and GB, deletes nothing."""
     if hours < 0:
         sys.exit("gc: --hours must be non-negative")
     import lane_registry  # noqa: PLC0415
@@ -704,10 +707,10 @@ def gc(hours=72):
         data = json.loads(store.read_text(encoding="utf-8"))
         if not isinstance(data.get("lanes"), dict):
             sys.exit("gc: invalid registry; nothing deleted")
-        return _gc(list(data["lanes"].values()), hours)
+        return _gc(list(data["lanes"].values()), hours, dry_run)
 
 
-def _gc(entries, hours):
+def _gc(entries, hours, dry_run=False, inventory=None):
     held = {norm(e.get("worktree", "")) for e in entries}
     names = {NIFTY} | {e.get("name", "") for e in entries} | {e.get("deploy_lane") or "" for e in entries}
     for p in held:
@@ -747,27 +750,52 @@ def _gc(entries, hours):
             # A detached slot no longer identifies the scratch's branch: age/disk policy only.
             candidates[d] = (branch, bool(info["branch"]) and info["merged"], SCRATCH)
     deleted = []
+    freed = 0
+    inv = inventory   # process list, read once per run; unreadable = every install counts as in use (fail closed)
     for d, (branch, merged, root) in candidates.items():
         path = Path(d)
         if not path.is_dir() or norm(d) in protected_paths:
+            continue
+        if root == INSTALLS and is_protected_install(path.name):
             continue
         relative = path.relative_to(Path(root))
         resolved_relative = path.resolve().relative_to(Path(root).resolve())
         if any(part.lower().startswith(PROTECTED) for part in relative.parts + resolved_relative.parts):
             continue
-        # Validate the absolute target and all descendants before moving/deleting anything.
+        # Validate the absolute target and all descendants before moving/deleting anything (one scandir pass: fast on a 40k-file install).
+        newest, private, linked = install_gc.tree_stats(path)
+        if linked:
+            print(f"[lane_slot] gc skipped linked tree: {path}")
+            continue
+        free_gb = shutil.disk_usage(root).free / 2**30
+        low_disk = free_gb < 30
+        ttl = install_gc.ttl_hours(path.name, hours) if root == INSTALLS else hours
+        aged = time.time() - newest >= ttl * 3600
+        if re.fullmatch(r"pc-lane-\d{2}", path.name):
+            # retained slot installs: under hard pressure (<30 GB) as before; also when G: < 80 GB and idle for the lane TTL
+            if not (low_disk or (free_gb < install_gc.PRESSURE_FREE_GB and aged)):
+                continue
+        elif not (merged or aged or low_disk):
+            continue
+        if root == INSTALLS:
+            if inv is None:
+                try:
+                    inv = install_gc.process_inventory()
+                except install_gc.InventoryUnavailable as exc:
+                    print(f"[lane_slot] gc: process list unavailable ({exc}); no install deleted", file=sys.stderr)
+                    inv = False
+            live = [] if inv is False else install_gc.holders(path, inv)
+            if inv is False or live:
+                print(f"[lane_slot] gc keep {d} ({'process list unavailable' if inv is False else 'in use by pid ' + ','.join(map(str, live[:5]))})")
+                continue
+        if dry_run:
+            freed += private
+            deleted.append(d)
+            print(f"[lane_slot] gc WOULD delete {d}  {install_gc.gb(private)}  idle {(time.time() - newest) / 3600:.1f} h  ttl {ttl:g} h")
+            continue
         tree = [path]
         for parent, dirs, files in os.walk(path, followlinks=False):
             tree.extend(Path(parent) / n for n in dirs + files)
-        if any(p.is_symlink() or getattr(os.path, "isjunction", lambda _: False)(p) for p in tree):
-            print(f"[lane_slot] gc skipped linked tree: {path}")
-            continue
-        newest = max(p.stat().st_mtime for p in tree)
-        low_disk = shutil.disk_usage(root).free < 30 * 2**30
-        if re.fullmatch(r"pc-lane-\d{2}", path.name) and not low_disk:
-            continue  # retained slots are reclaimed only under disk pressure
-        if not (merged or time.time() - newest >= hours * 3600 or low_disk):
-            continue
         evidence = [p for p in tree if p.is_file() and
                     (any("crash" in part.lower() for part in p.relative_to(path).parts)
                      or p.suffix.lower() in (".dmp", ".mdmp", ".wer", ".pdb"))]
@@ -783,8 +811,10 @@ def _gc(entries, hours):
                         raise  # destination failure: preserve the install and its evidence
                     print(f"[lane_slot] gc evidence disappeared: {p}")
         shutil.rmtree(path)
+        freed += private
         deleted.append(d)
-        print(f"[lane_slot] gc deleted {d}; crash evidence archived first")
+        print(f"[lane_slot] gc deleted {d} ({install_gc.gb(private)}); crash evidence archived first")
+    print(f"[lane_slot] gc {'would free' if dry_run else 'freed'} {freed / 2**30:.2f} GB in {len(deleted)} dirs")
     return deleted
 
 
@@ -889,7 +919,8 @@ def main(argv=None):
     t = sub.add_parser("retire", help="remove a free, detached retiring slot whose HEAD is contained in play")
     t.add_argument("slot")
     g = sub.add_parser("gc", help="delete unclaimed merged/aged installs and slot scratch, or reclaim below 30 GiB free")
-    g.add_argument("--hours", type=float, default=72)
+    g.add_argument("--hours", type=float, default=install_gc.LANE_TTL_H, help="TTL for released lane installs (transient ones use min(2, hours))")
+    g.add_argument("--dry-run", action="store_true", help="print what would be deleted and the GB; delete nothing")
     args = ap.parse_args(argv)
     if args.cmd in ("acquire", "release", "status", "retire", "gc"):
         refresh_integration()   # CLI only: ancestry checks must see what was just pushed to origin/main
@@ -898,7 +929,7 @@ def main(argv=None):
     elif args.cmd == "release":
         release(args.slot, args.discard, warm=not args.no_warm)
     elif args.cmd == "gc":
-        gc(args.hours)
+        gc(args.hours, args.dry_run)
     elif args.cmd == "retire":
         retire(args.slot)
     elif args.cmd == "doctor":

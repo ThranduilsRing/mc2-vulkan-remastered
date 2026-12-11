@@ -10,6 +10,13 @@ import box_qc  # noqa: E402
 import claudewatch as cw  # noqa: E402
 import watchdog as wd  # noqa: E402
 from test_watchdog import NOW, readings  # noqa: E402
+import pytest  # noqa: E402
+
+
+@pytest.fixture(autouse=True)
+def _never_run_a_real_gc(monkeypatch):
+    """claudewatch.tick wires the real install_gc action: a test must never start `lane_slot.py gc` (it deletes real installs)."""
+    monkeypatch.setattr(wd, "run", lambda argv, timeout, cwd=None: (0, "[lane_slot] gc freed 0.00 GB in 0 dirs"))
 
 
 def test_tick_with_injected_fault_toasts_and_writes_alarm_line_and_page(tmp_path, monkeypatch):
@@ -172,3 +179,33 @@ def test_evict_skipped_when_ssh_pool_exhausted(tmp_path, monkeypatch):
     monkeypatch.setitem(sys.modules, "box_run", Box)
     assert wd.act_box_evict(wd.Paths(tmp_path), NOW) == (None, "ssh pool exhausted, not evicting")
     assert not (tmp_path / "state" / "box-evict.until").exists()
+
+
+def test_install_gc_runs_every_30_min_or_at_once_when_g_is_low(tmp_path):
+    p = wd.Paths(tmp_path)
+    runs = []
+
+    def runner():
+        runs.append(1)
+        return 0, "[lane_slot] gc deleted X (3.00 GB)\n[lane_slot] gc freed 41.25 GB in 5 dirs\n"
+    ok, txt = wd.act_install_gc(p, NOW, free_gb=200, runner=runner)
+    assert ok and "freed 41.25 GB in 5 dirs" in txt and len(runs) == 1
+    assert wd.act_install_gc(p, NOW + 600, free_gb=200, runner=runner) == (None, "install gc lease held")        # 30 min lease
+    assert wd.act_install_gc(p, NOW + 100, free_gb=79, runner=runner) == (None, "install gc lease held")         # low-disk still spaced 5 min
+    ok, txt = wd.act_install_gc(p, NOW + 301, free_gb=79, runner=runner)                                         # low G: ignores the 30 min lease
+    assert ok and "low-disk trigger" in txt and len(runs) == 2
+    assert wd.act_install_gc(p, NOW + 2200, free_gb=200, runner=runner)[0] and len(runs) == 3
+
+
+def test_install_gc_failure_is_reported_not_retried_in_a_loop(tmp_path):
+    p = wd.Paths(tmp_path)
+    ok, txt = wd.act_install_gc(p, NOW, free_gb=200, runner=lambda: (1, "boom"))
+    assert ok is False and "failed rc=1" in txt
+    assert wd.act_install_gc(p, NOW + 10, free_gb=200, runner=lambda: (1, "boom"))[0] is None
+
+
+def test_pass_once_logs_install_gc_to_w135(tmp_path):
+    p = wd.Paths(tmp_path)
+    r = wd.pass_once(p, now=NOW, readings=readings(), actions={"install_gc": lambda: (True, "install gc freed 12.00 GB in 2 dirs (G: free 60 -> 72 GB)")})
+    assert "WATCHDOG AUTO install gc freed 12.00 GB in 2 dirs" in p.w135.read_text(encoding="utf-8")
+    assert any("install gc freed" in ln for ln in r["lines"])
