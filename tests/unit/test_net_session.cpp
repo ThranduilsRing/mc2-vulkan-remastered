@@ -1102,6 +1102,36 @@ TEST_CASE("net session mount of a tampered client cache throws and stays unmount
     CHECK_FALSE(vfs::matchDataActive());
 }
 
+TEST_CASE("net session VFS open refuses a cache file changed after the mount") {
+    const auto root = scratchDirectory("session-open-tamper");
+    RemoveTree removeRoot{root};
+    struct Cleanup { ~Cleanup() { vfs::clearMatchData(); } } cleanup;
+    net::Session host, client;
+    net::Identity a{net::simCodeHash(), {}, "mc2_01", 12345};
+    a.syncData = true;
+    const net::SimFiles source{{"data/objects/compbas.csv", save::Bytes(2048, 42)}};
+    a.content = net::simDataHash(source);
+    auto b = a; b.content[0] ^= 1;
+    host.open(true, "127.0.0.1:23498", a, source);
+    client.open(false, "127.0.0.1:23498", b, {{"data/objects/compbas.csv", {9}}}, utf8(root / "cache"));
+    REQUIRE(until([&] { return host.dataReady() && client.dataReady(); }, [&] { host.pump(); client.pump(); }, 10000));
+    REQUIRE_NOTHROW(client.mountMatchData());
+    {   // an untouched file opens
+        File file;
+        REQUIRE(file.open("data/objects/compbas.csv") == 0);
+        unsigned char byte = 0;
+        REQUIRE(file.read(&byte, 1) == 1);
+        CHECK(byte == 42);
+    }
+    std::filesystem::path cached;
+    for (const auto& entry : std::filesystem::recursive_directory_iterator(root))
+        if (entry.is_regular_file() && entry.path().filename() == "compbas.csv") cached = entry.path();
+    REQUIRE_FALSE(cached.empty());
+    { std::ofstream out(cached, std::ios::binary | std::ios::app); out.put('x'); } // path-audit: test tamper of the private cache
+    File tampered;
+    CHECK(tampered.open("data/objects/compbas.csv") != 0);   // the open itself refuses; the digest is not only checked at mount
+}
+
 TEST_CASE("net cached simulation files are re-verified when they are read back") {
     net::SimFiles source{{"data/objects/compbas.csv", save::Bytes(150000, 7)}, {"data/missions/mc2_01.fit", {1, 2}}};
     net::SimTransfer host(true, source), client(false, {});

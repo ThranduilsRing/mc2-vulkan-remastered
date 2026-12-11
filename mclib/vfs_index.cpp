@@ -65,6 +65,7 @@ bool (*matchOwns)(std::string_view) = nullptr;
 bool (*matchLocalOnly)(std::string_view) = nullptr;
 std::string matchDiskRoot;
 std::shared_ptr<void> matchLease;
+MatchOpenVerifier matchVerifyOpen;
 // True while the synced match cache answers for k itself. A local-only key whose local bytes passed the
 // match check is not served from the cache: it resolves through the ordinary mod/loose/archive ladder.
 // Caller holds g_indexMutex.
@@ -869,16 +870,16 @@ std::optional<Entry> resolve(std::string_view logicalKey, bool (*readable)(const
 }
 
 void setMatchData(std::map<std::string, std::vector<uint8_t>> files, bool (*owns)(std::string_view),
-                  bool (*localOnly)(std::string_view), std::string diskRoot, std::shared_ptr<void> lease) {
+                  bool (*localOnly)(std::string_view), std::string diskRoot, std::shared_ptr<void> lease, MatchOpenVerifier verifyOpen) {
     std::lock_guard<std::mutex> lk(g_indexMutex);
     matchData = std::move(files); matchOwns = owns; matchLocalOnly = localOnly;
-    matchDiskRoot = std::move(diskRoot); matchLease = std::move(lease);
+    matchDiskRoot = std::move(diskRoot); matchLease = std::move(lease); matchVerifyOpen = std::move(verifyOpen);
     g_generation.fetch_add(1, std::memory_order_relaxed);
 }
 void clearMatchData() {
     std::lock_guard<std::mutex> lk(g_indexMutex);
     matchOwns = nullptr; matchLocalOnly = nullptr; matchData.clear();
-    matchDiskRoot.clear(); matchLease.reset();
+    matchDiskRoot.clear(); matchLease.reset(); matchVerifyOpen = nullptr;
     g_generation.fetch_add(1, std::memory_order_relaxed);
 }
 bool matchDataActive() {
@@ -890,6 +891,7 @@ OpenedFile openRead(const char* path, const char* req, bool probeOnly)
 	OpenedFile r;
 	if (!path || !path[0]) return r;
 	const std::string k = key(path);
+    MatchOpenVerifier verifyOpen;
     {
         std::lock_guard<std::mutex> lk(g_indexMutex);
         if (matchServes(k)) {
@@ -904,10 +906,16 @@ OpenedFile openRead(const char* path, const char* req, bool probeOnly)
                     // A probe reports existence the way the in-memory cache does (empty pakBytes) and never hands out a descriptor.
                     if (fd != -1 && probeOnly) { mc2::platform::CloseLooseFile(fd); r.pakBytes = std::vector<uint8_t>{}; }
                     else r.fd = fd;
+                    if (r.fd != -1) verifyOpen = matchVerifyOpen;
                 }
             }
-            return r;
+            if (!verifyOpen) return r;
         }
+    }
+    // Outside the index lock: hashing a file must not stall other opens.
+    if (verifyOpen) {
+        if (!verifyOpen(k, r.fd)) { mc2::platform::CloseLooseFile(r.fd); r.fd = -1; }
+        return r;
     }
 	auto openPhysical = [&](const std::string& phys, const char* layer, const std::string& owner) {
 		const int h = phys.empty() ? -1 : mc2::platform::OpenLooseRead(phys.c_str(), true); // path-audit: loose-only; ladder opens the selected mod/loose physical file.
