@@ -732,13 +732,7 @@ def pid_alive(pid: int) -> bool:
         ok = k.GetExitCodeProcess(ctypes.c_void_p(h), ctypes.byref(code))
         k.CloseHandle(ctypes.c_void_p(h))
         return bool(ok) and code.value == 259   # STILL_ACTIVE
-    try:
-        os.kill(pid, 0)
-        return True
-    except ProcessLookupError:
-        return False
-    except OSError:
-        return True
+    return Path(f"/proc/{pid}").exists()   # not os.kill(pid, 0): that is TerminateProcess on Windows (background-launch lint)
 
 
 def act_main_verify(p: Paths) -> tuple:
