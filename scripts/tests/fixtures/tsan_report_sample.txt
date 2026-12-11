@@ -1,0 +1,28 @@
+==================
+WARNING: ThreadSanitizer: data race (pid=1)
+  Read of size 4 at 0x000000aa by main thread:
+    #0 GameTacMap::render() /workspace/lanes/box-lane-01/src/code/gametacmap.cpp:182:9 (mc2+0x1)
+    #1 ControlGui::render() /workspace/lanes/box-lane-01/src/code/controlgui_render.cpp:863:5 (mc2+0x2)
+
+  Previous write of size 4 at 0x000000aa by thread T5:
+    #0 Mission::updatePass() /workspace/lanes/box-lane-01/src/code/mission_update.cpp:1176:5 (mc2+0x3)
+    #1 std::thread::run /usr/lib/llvm-20/include/c++/v1/thread:200:1 (mc2+0x4)
+
+  Location is global 'turn' of size 4 at 0xaa (mc2+0x5)
+
+SUMMARY: ThreadSanitizer: data race code/gametacmap.cpp:182 in GameTacMap::render()
+==================
+WARNING: ThreadSanitizer: data race (pid=1)
+  Read of size 4 at 0x000000aa by main thread:
+    #0 GameTacMap::render() /workspace/lanes/box-lane-01/src/code/gametacmap.cpp:182:9 (mc2+0x1)
+
+  Previous write of size 4 at 0x000000aa by thread T5:
+    #0 Mission::updatePass() /workspace/lanes/box-lane-01/src/code/mission_update.cpp:1176:5 (mc2+0x3)
+
+  Location is global 'turn' of size 4 at 0xaa (mc2+0x5)
+
+SUMMARY: ThreadSanitizer: data race code/gametacmap.cpp:182 in GameTacMap::render()
+==================
+WARNING: ThreadSanitizer: lock-order-inversion (potential deadlock) (pid=1)
+  Cycle in lock order graph: M1 => M2 => M1
+SUMMARY: ThreadSanitizer: lock-order-inversion
