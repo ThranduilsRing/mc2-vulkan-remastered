@@ -5,7 +5,7 @@ Variants are MC2_OPTIONS_OVERRIDE strings on the SAME exe (A = shipped defaults,
 C = B plus the shadow keep bit). NOTE B/C are NOT terrain-only: BaseQuality<2 is lowCost() (shadows, vegetation, fog,
 water quality, wide HDR formats, cubic upscale; see plans/TERRAIN-04.1-astra-1210b.md section 2). The sheet captions say so.
 
-  rows                     print the tools/box_run.py rows (captures + GPU-ms pose runs), interleaved A/B/C per mission
+  rows                     print the tools/box_run.py rows (one capture launch per mission x variant; PNGs + pose-tagged GPU windows)
   assemble RUN_DIR OUT     read a finished box run dir, write sheets (PNG), ms_table.json, ms_table.md
   evidence LOG IDENTITY    one VK_GPU_PASSES log -> tools/terrain_perf_report.py evidence JSON (identity-checked)
 
@@ -43,62 +43,58 @@ MISSIONS = {
                                         ("ab_oblique25", -400.0, 1200.0, 20.0, 25.0, 1500.0),
                                         ("ab_pulled12", -400.0, 1200.0, 20.0, 12.0, 3500.0)]),
 }
-PARK_FRAME = 100
-GPU_DURATION = 60
-GPU_SKIP = 1      # warm-up windows dropped (box_gpu_passes SKIP_WINDOWS is 2; a 4K run has few windows)
-GPU_SETTLE = 60
-
-
-def box_name(row):
-    """The row's output dir name in tools/box_run.py (`tr -c 'A-Za-z0-9._-' _`)."""
-    return re.sub(r"[^A-Za-z0-9._-]", "_", row)
+SETTLE = 400      # frames per bookmark: >= 3 full 120-frame GPU windows per pose at 4K
 
 
 def capture_row(mission, variant):
+    """One game launch per (mission, variant): the bookmark capture itself at a long settle, so the PNGs and the pose-tagged
+    [VK_GPU_PASSES v1] windows of the SAME run come from the same frames. (box_gpu_passes cannot do 4K on the box: its runs are
+    capped at 30 s, under one 120-frame window.)"""
     stem, _ = MISSIONS[mission]
     ov = VARIANTS[variant][0]
-    return f"capture:{mission}:{stem}" + (f":MC2_OPTIONS_OVERRIDE={ov}" if ov else "") + f"@{RES}"
-
-
-def gpu_row(mission, variant):
-    _, poses = MISSIONS[mission]
-    ov = VARIANTS[variant][0]
+    envd = f"--env-declare MC2_OPTIONS_OVERRIDE={ov} " if ov else ""
     env = f"MC2_OPTIONS_OVERRIDE={ov} " if ov else ""
-    pose_args = " ".join(f"--pose {mission}={lab}={x},{y},{rot},{proj},{alt}@{PARK_FRAME}" for lab, x, y, rot, proj, alt in poses)
-    return (f"gpu:{env}PF_RES={RES} PF_SETTLE={GPU_SETTLE} PF_SKIP={GPU_SKIP} python3 tools/box_gpu_passes.py run --install $I "
-            f"--out $OUT/gp_{mission}_{variant} --name gp --duration {GPU_DURATION} {pose_args}")
+    w, h = RES.split("x")
+    return (f"gpu:{env}python3 scripts/run_visual_capture.py --mission {mission} --bookmarks tests/visual/bookmarks/{stem}.json "
+            f"--exe $I/mc2 --classic-assets --settle {SETTLE} --env-declare MC2_WIDTH={w} --env-declare MC2_HEIGHT={h} {envd}"
+            f"--out-dir $OUT/cap_{mission}_{variant}")
 
 
-def build_rows(missions=None, variants="ABC", kinds=("capture", "gpu")):
-    rows = []
-    for m in (missions or MISSIONS):
-        for kind in kinds:   # interleaved A/B/C within each kind, same exe
-            for v in variants:
-                rows.append(capture_row(m, v) if kind == "capture" else gpu_row(m, v))
-    return rows
+def build_rows(missions=None, variants="ABC"):
+    return [capture_row(m, v) for m in (missions or MISSIONS) for v in variants]   # interleaved A/B/C, same exe, same GPU per run
 
 
-def gpu_stats(gp_json):
-    """{pose label: {'span_p50', 'terrain_p50', 'n'}} from a box_gpu_passes gp.json; None where NOT MEASURED."""
+WINDOW_RE = re.compile(rb"\[VK_GPU_PASSES v1\] frame=(\d+) n=(\d+) span_ms=([\d.]+) .*?dropped=(\d+) overflow=(\d+) pose=(\S+) .*?\|(.*)")
+
+
+def parse_pose_windows(log_bytes):
+    """{pose: [{'n','span','terrain','dropped'}]} from the capture game log: windows tagged pose=<bookmark name>."""
     out = {}
-    for p in gp_json.get("poses", []):
-        sc = p.get("scopes", {})
-
-        def p50(name):
-            s = sc.get(name)
-            return s["p50"] if s and s.get("measured") else None
-        out[p["label"]] = {"span_p50": p50("Frame.span"), "terrain_p50": p50("VKIsl.Terrain"),
-                           "n": sc.get("Frame.span", {}).get("n", 0), "rc": p.get("rc")}
+    for line in log_bytes.splitlines():
+        m = WINDOW_RE.search(line)
+        if not m or m.group(6) == b"-":
+            continue
+        terr = re.search(rb"VKIsl\.Terrain=([\d.]+)\(", m.group(7))
+        out.setdefault(m.group(6).decode(), []).append({"n": int(m.group(2)), "span": float(m.group(3)), "dropped": int(m.group(4)),
+                                                        "terrain": float(terr.group(1)) if terr else None})
     return out
+
+
+def pose_ms(windows, min_n=100):
+    """Median over the FULL windows (n >= min_n) of a pose, dropping the first full window (the camera-jump hitch) when 3+ exist.
+    None when fewer than 2 usable windows: NOT MEASURED."""
+    full = [w for w in windows if w["n"] >= min_n]
+    if len(full) >= 3:
+        full = full[1:]
+    if len(full) < 2:
+        return {"span": None, "terrain": None, "windows": len(full)}
+    med = lambda xs: sorted(xs)[len(xs) // 2] if len(xs) % 2 else sum(sorted(xs)[len(xs) // 2 - 1:len(xs) // 2 + 1]) / 2
+    terr = [w["terrain"] for w in full if w["terrain"] is not None]
+    return {"span": med([w["span"] for w in full]), "terrain": med(terr) if terr else None, "windows": len(full)}
 
 
 def tag(value, sha, log):
     return f"{value:.2f} ms [{sha}, {log}, MEASURED]" if value is not None else f"NOT MEASURED [{sha}, {log}, NOT RUN]"
-
-
-def find_row_dir(run_dir, row):
-    d = Path(run_dir) / box_name(row)
-    return d if d.is_dir() else None
 
 
 def collect(run_dir, sha, missions=None):
@@ -107,18 +103,15 @@ def collect(run_dir, sha, missions=None):
     for m in (missions or MISSIONS):
         _, poses = MISSIONS[m]
         for v in VARIANTS:
-            cap = find_row_dir(run_dir, capture_row(m, v))
-            hits = sorted(Path(run_dir).rglob(f"gp_{m}_{v}/gp.json"))
-            gp = hits[0] if hits else None
-            stats = gpu_stats(json.loads(gp.read_text(encoding="utf-8"))) if gp else {}
+            dirs = sorted(Path(run_dir).glob(f"cap_{m}_{v}*"))
+            d = dirs[-1] if dirs else None
+            logs = sorted(d.glob("*_capture.log")) if d else []
+            wins = parse_pose_windows(logs[0].read_bytes()) if logs else {}
             for lab, *_ in poses:
-                png = None
-                if cap:
-                    c = sorted(cap.rglob(f"*{lab}*.png"))
-                    png = c[0] if c else None
-                st = stats.get(lab, {})
-                table.setdefault((m, lab), {})[v] = {"png": png, "span": st.get("span_p50"), "terrain": st.get("terrain_p50"),
-                                                     "log": f"gp_{m}_{v}/gp.json" if gp else "no-log", "sha": sha}
+                png = next(iter(sorted(d.glob(f"*{lab}.png"))), None) if d else None
+                ms = pose_ms(wins.get(lab, []))
+                table.setdefault((m, lab), {})[v] = {"png": png, "span": ms["span"], "terrain": ms["terrain"], "windows": ms["windows"],
+                                                     "log": f"{d.name}/{logs[0].name}" if logs else "no-log", "sha": sha}
     return table
 
 
@@ -182,7 +175,6 @@ def main(argv=None):
     r = sub.add_parser("rows")
     r.add_argument("--missions", nargs="*")
     r.add_argument("--variants", default="ABC")
-    r.add_argument("--kinds", nargs="*", default=["capture", "gpu"])
     a = sub.add_parser("assemble")
     a.add_argument("run_dir")
     a.add_argument("out")
@@ -193,7 +185,7 @@ def main(argv=None):
     e.add_argument("--after-frame", type=int, default=0)
     args = ap.parse_args(argv)
     if args.cmd == "rows":
-        for row in build_rows(args.missions, args.variants, tuple(args.kinds)):
+        for row in build_rows(args.missions, args.variants):
             print(row)
     elif args.cmd == "assemble":
         for p in assemble(args.run_dir, args.out, args.sha):
