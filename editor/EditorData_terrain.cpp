@@ -392,7 +392,7 @@ bool EditorData::initTerrainFromPCV( const char* fileName )
 	// As Mission::init: the static props bake their light slots right after the geometry is final, with the camera's lights primed.
 	{ MC2_LOAD_SCOPE("editor.prewarmStaticPropLightBakes"); EditorObjectMgr::instance()->prewarmStaticPropLightBakes(); }
 	loading.stage("Preparing vegetation", 80);
-	GameAdapters::Vegetation::missionLoaded(land, nullptr);   // biome view: scatter grass/ground patches as in game                   // steps 11-13 — game lines 3136-3143
+	GameAdapters::GroundScatter::loadMission(land, nullptr);   // biome view: scatter grass/ground patches as in game                   // steps 11-13 — game lines 3136-3143
 	// As in Mission::init: the load barrier below bakes the static shadows, and the forest light bake
 	// runs here, both against the load-time sun, which the first frame would otherwise set too late.
 	{
@@ -1567,7 +1567,7 @@ bool EditorData::initTerrainFromTGA( int mapSize, int min, int max, int terrain 
 	EditorObjectMgr::instance()->primeAllBuildingAppearanceTypes();
 	EditorBridge::finalizeMissionGeometry();
 	EditorObjectMgr::instance()->prewarmStaticPropLightBakes();   // as Mission::init, after the geometry is final
-	GameAdapters::Vegetation::missionLoaded(land, nullptr);   // biome view: scatter grass/ground patches as in game
+	GameAdapters::GroundScatter::loadMission(land, nullptr);   // biome view: scatter grass/ground patches as in game
 
 	EditorDataWarmTerrain("initTerrainFromTGA");
 

@@ -30,6 +30,7 @@ EditorCamera.h			: Interface for the EditorCamera component.
 #include "EditorRenderTimer.h"                      // MC2_EDITOR_GPU_TIMERS per-pass GPU timing
 #include "AuthoredMissionState.h"
 #include "../GameAdapters/VegetationAdapter.h"   // grass/ground-patch flush: same pass the game runs after water
+#include "../GameAdapters/GroundScatter.h"
 #include "../GameAdapters/MissionEnvironmentAdapter.h"
 #include "../GameOS/gameos/gos_particle_bridge.h"
 #include "../GameAdapters/SkyRenderAdapter.h"   // the mission HDRI sky and image-based light, as in the game
@@ -346,7 +347,7 @@ public:
 				const float lightDir4[4] = { lx, ly, lz, 0.0f };
 				const glm::vec3 vegEye = getCameraOrigin();
 				const float vegHalfMap = Terrain::worldUnitsMapSide * 0.5f;
-				GameAdapters::Vegetation::flush(lightDir4, (float)(mc2::time::ticks64() % 3600000ull) * 0.001f,
+				GameAdapters::GroundScatter::flush({}, lightDir4, (float)(mc2::time::ticks64() % 3600000ull) * 0.001f,
 					-vegEye.x - Terrain::mapTopLeft3d.x - vegHalfMap, vegEye.z - Terrain::mapTopLeft3d.y + vegHalfMap, vegEye.y);
 			}
 			EditorRenderTimer_Mark("vegetation");

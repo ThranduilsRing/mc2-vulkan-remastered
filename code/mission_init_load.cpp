@@ -1069,7 +1069,7 @@ void Mission::initFinalizeGeometry() {
 	// land and GameMap are both stable by this point (terrain init + MOVE_readData
 	// both completed above). No-op when MC2_VEGETATION_CARDS is unset.
 	const auto vegetationStart = std::chrono::steady_clock::now();
-	{ ZoneScopedN("finalize.vegetation"); MC2_LOAD_SCOPE("finalize.vegetation"); GameAdapters::Vegetation::missionLoaded(land, GameMap); }
+	{ ZoneScopedN("finalize.vegetation"); MC2_LOAD_SCOPE("finalize.vegetation"); GameAdapters::GroundScatter::loadMission(land, GameMap); }
 	graphics::pump_loading_events();
 	if (mc2_diag::tagRequested("LOAD_TIMING"))
 		mc2::fmt::print_out("[LOAD_TIMING] load=Vegetation::missionLoaded elapsed_ms={:.3f}\n",
