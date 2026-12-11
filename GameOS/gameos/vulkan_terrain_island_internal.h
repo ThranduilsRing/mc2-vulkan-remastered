@@ -458,7 +458,8 @@ mc2vk::OwnedPipeline build_terrain_pipeline(const TerrainPipelineRecipe& recipe,
 // The complete create info of one terrain pipeline, owning every nested struct (no pointers into the island or caller beyond the recipe's handles). The runtime builder
 // and the pipeline registry (vk_pipeline_registry.h) both fill it with terrain_fill_pipeline, so what is prewarmed is what is built.
 struct TerrainPipelineBuild {
-    TerrainPipelineBuild() = default;
+    // Zeroed whole, padding included: a recipe key hashes these structs' bytes, so the registry's copy and the runtime's must not differ in padding.
+    TerrainPipelineBuild() { std::memset(static_cast<void*>(this), 0, sizeof *this); }
     TerrainPipelineBuild(const TerrainPipelineBuild&) = delete;
     TerrainPipelineBuild& operator=(const TerrainPipelineBuild&) = delete;
     VkVertexInputBindingDescription vib{};

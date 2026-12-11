@@ -312,6 +312,7 @@ const char* validate(const Entry& e) {
             case 61: if (!(d.subgroupOps & VK_SUBGROUP_FEATURE_BASIC_BIT) || !(d.subgroupStages & st.stage)) return "spv_subgroup"; break;
             case 63: if (!(d.subgroupOps & VK_SUBGROUP_FEATURE_ARITHMETIC_BIT) || !(d.subgroupStages & st.stage)) return "spv_subgroup"; break;
             case 64: if (!(d.subgroupOps & VK_SUBGROUP_FEATURE_BALLOT_BIT) || !(d.subgroupStages & st.stage)) return "spv_subgroup"; break;
+            case 11: if (!c.shaderInt64) return "spv_int64"; break;   // Int64 (the Slang terrain sun shader's VBO load)
             case 4427: if (!c.drawParameters) return "spv_draw_parameters"; break;
             case 4472: if (!c.rayQuery) return "spv_ray_query"; break;
             case 5301: case 5302: case 5307: if (!c.runtimeDescriptorArray || !c.sampledImageNonUniform) return "spv_descriptor_indexing"; break;

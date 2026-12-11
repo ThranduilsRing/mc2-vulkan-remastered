@@ -1012,7 +1012,7 @@ bool VulkanContext::init(bool wantPresent) {
         dc.drawParameters = en11.shaderDrawParameters; dc.rayQuery = enRq.rayQuery; dc.runtimeDescriptorArray = en12.runtimeDescriptorArray;
         dc.sampledImageNonUniform = en12.shaderSampledImageArrayNonUniformIndexing; dc.bufferDeviceAddress = en12.bufferDeviceAddress;
         dc.partiallyBound = en12.descriptorBindingPartiallyBound; dc.updateAfterBindSampled = en12.descriptorBindingSampledImageUpdateAfterBind;
-        dc.depthClamp = enableFeatures.features.depthClamp; dc.fillModeNonSolid = enableFeatures.features.fillModeNonSolid; dc.independentBlend = enableFeatures.features.independentBlend;
+        dc.depthClamp = enableFeatures.features.depthClamp; dc.fillModeNonSolid = enableFeatures.features.fillModeNonSolid; dc.independentBlend = enableFeatures.features.independentBlend; dc.shaderInt64 = shaderInt64_;
         if (mc2::gate::get<"MC2_BG_PIPELINE_TEST_NO_RT">()) dc.rayQuery = false;   // test hook: judge recipes as on a device without ray query
         mc2vk::warm::setDeviceCaps(phys_, dc);
     }
