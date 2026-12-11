@@ -19,6 +19,18 @@ import zipfile
 CHUNK_SIZE = 1024 * 1024
 BACKUP_PATTERNS = ("*.bak*", "*.old", "*.orig", "*~", "*.fitold", "*_old.*")
 BACKUP_ALLOWLIST = json.loads(Path(__file__).with_name("release-backup-allowlist.json").read_text(encoding="utf-8"))
+# Owner decision 2026-12-11 13:05 ("whatever is easiest and just works"): the already-published 0.1.2 campaigns-pt2 zip carries
+# exactly these stray files and fails the backup/metadata rule. Exact install-relative paths (loose) and exact (pak, entry)
+# pairs only; any other .fitold, thumbs.db or *_old.* file still fails.
+KNOWN_STRAY_PATHS = frozenset({
+    "mods/uprise-d4358f96/data/art/mc2x_mm_wrc.fitold",
+    "mods/uprise-d4358f96/data/art/thumbs.db",
+    "mods/warlords-of-the-rim-colonies-1523070c/data/art/mc2x_mm_wrc.fitold",
+    "mods/warlords-of-the-rim-colonies-1523070c/data/art/thumbs.db",
+})
+KNOWN_STRAY_PAK_ENTRIES = frozenset({
+    ("paks/shared-16.mc2pak", "data/art/mc2x_mm_wrc_old.tga"),
+})
 EXECUTABLE_SUFFIXES = {".exe", ".bat", ".cmd", ".com", ".scr"}
 ENGINE_EXECUTABLES = {"mc2.exe", "mission editor.exe", "crashpad_handler.exe", "run-editor.bat"}
 # Original game files packed from the stock FSTs that carry an executable suffix. The engine never runs them; they are
@@ -197,6 +209,14 @@ def release_junk(name: str) -> bool:
     )
 
 
+def known_stray(name: str, pak: str | None = None) -> bool:
+    """True only for the exact owner-allowlisted stray (2026-12-11); pak is the containing pack's archive path, if any."""
+    name = PurePosixPath(name.replace("\\", "/")).as_posix().casefold()
+    if pak is None:
+        return name in KNOWN_STRAY_PATHS
+    return (PurePosixPath(pak.replace("\\", "/")).as_posix().casefold(), name) in KNOWN_STRAY_PAK_ENTRIES
+
+
 def _path_reason(name: str) -> str | None:
     parts = PurePosixPath(name).parts
     if any(part in {"mc2conversions", "battletech_2018_dump", "_bin",
@@ -234,10 +254,10 @@ def _legacy_names() -> set[str]:
 LEGACY_NAMES = _legacy_names()
 
 
-def _inspect(name: str, stream, *, reject_archives: bool = False) -> list[str]:
+def _inspect(name: str, stream, *, reject_archives: bool = False, pak: str | None = None) -> list[str]:
     """Bounded reads; overlap catches signatures split across chunk boundaries."""
     name = PurePosixPath(name.replace("\\", "/")).as_posix().lower()
-    if reject_archives and release_junk(name):
+    if reject_archives and release_junk(name) and not known_stray(name, pak):
         return [f"{name}: release backup or metadata"]
     if reject_archives and terrain_experiment(name):
         return [f"{name}: local terrain experiment omitted from release"]
@@ -410,7 +430,7 @@ def _scan_file(name, stream, shared=None):
                 if logical.lower().startswith(TREE_MAKER_PREFIX):
                     issues = trees.take(logical, payload)
                 else:
-                    issues = _inspect(logical, payload, reject_archives=True)
+                    issues = _inspect(logical, payload, reject_archives=True, pak=name)
                     if tree_payload(logical.lower()):
                         issues.append(f"{logical}: tree models, caches and vegetation population are not shipped")
                 violations.extend(f"{name}: {issue}" for issue in issues)

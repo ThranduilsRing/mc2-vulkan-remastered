@@ -346,3 +346,50 @@ def test_empty_model_override_list_and_mod_glbs_are_allowed(tmp_path):
         out.writestr("data/model_overrides/models.json", b'{"overrides": []}\n')
         out.writestr("mods/some-campaign/data/model_overrides/mech.glb", b"x")
     assert not [item for item in guard.scan(archive) if "not shipped" in item]
+
+
+# Owner decision 2026-12-11: exactly five known strays in the published 0.1.2 campaigns-pt2 zip are allowlisted.
+LOOSE_STRAYS = [
+    "mods/uprise-d4358f96/data/art/mc2x_mm_wrc.fitold",
+    "mods/uprise-d4358f96/data/art/thumbs.db",
+    "mods/warlords-of-the-rim-colonies-1523070c/data/art/mc2x_mm_wrc.fitold",
+    "mods/warlords-of-the-rim-colonies-1523070c/data/art/thumbs.db",
+]
+
+
+def _zip_with(tmp_path, loose=(), pak_path=None, entry=None):
+    outer = tmp_path / "release.zip"
+    with zipfile.ZipFile(outer, "w") as archive:
+        for name in loose:
+            archive.writestr(name, b"stray")
+        if pak_path:
+            pack = io.BytesIO()
+            with zipfile.ZipFile(pack, "w") as inner:
+                inner.writestr("mc2pak.json", "{}")
+                inner.writestr(entry, b"stray")
+            archive.writestr(pak_path, pack.getvalue())
+    return outer
+
+
+def test_known_strays_pass(tmp_path):
+    assert not guard.scan(_zip_with(tmp_path, loose=LOOSE_STRAYS, pak_path="paks/shared-16.mc2pak",
+                                    entry="data/art/mc2x_mm_wrc_old.tga"))
+
+
+@pytest.mark.parametrize("name", [
+    "mods/other/data/art/mc2x_mm_wrc.fitold", "mods/uprise-d4358f96/data/art/other.fitold",
+    "mods/uprise-d4358f96/data/art/sub/thumbs.db", "mods/other/data/art/thumbs.db",
+    "mods/uprise-d4358f96/data/art/mc2x_mm_wrc_old.tga", "data/art/mc2x_mm_wrc.fitold", "data/art/foo_old.tga"])
+def test_other_loose_strays_still_fail(tmp_path, name):
+    assert any("release backup or metadata" in v for v in guard.scan(_zip_with(tmp_path, loose=[name])))
+
+
+@pytest.mark.parametrize("pak_path,entry", [
+    ("paks/shared-15.mc2pak", "data/art/mc2x_mm_wrc_old.tga"),
+    ("paks/shared-16.mc2pak", "data/art/other_old.tga"),
+    ("paks/shared-16.mc2pak", "data/art/thumbs.db"),
+    ("paks/shared-16.mc2pak", "data/art/x.fitold"),
+    ("mods/example/shared-16.mc2pak", "data/art/mc2x_mm_wrc_old.tga")])
+def test_other_pak_strays_still_fail(tmp_path, pak_path, entry):
+    assert any("release backup or metadata" in v
+               for v in guard.scan(_zip_with(tmp_path, pak_path=pak_path, entry=entry)))
