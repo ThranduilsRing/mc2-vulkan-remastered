@@ -1,0 +1,94 @@
+// MECHS-FX-04.1: toy-vs-game packet equality. The game's WeaponBolt::update/extract and the toy's loop (tools/toy_scene/toy_fx.cpp) build their
+// FxPacket from the same leaf (code/fx_packet_derive.h); these cases pin that leaf to the formulas the game had inline before it was shared.
+#include "doctest.h"
+#include "../../code/fx_packet_derive.h"
+#include <cmath>
+#include <cstring>
+
+namespace fp = mc2::fx_packet;
+
+namespace {
+bool same(const glm::vec3& a, const glm::vec3& b) { return std::memcmp(&a, &b, sizeof a) == 0; }
+
+// The pre-refactor inline math of WeaponBolt::updatePresentation (beam), copied verbatim.
+void legacyBeam(glm::vec3* v, glm::vec3* side, const glm::vec3& position, const glm::vec3& hs, const glm::vec3& dir, float w) {
+    v[0] = position; v[1] = position; side[0] = position; side[1] = position;
+    v[0].x -= dir.y * w; v[0].y += dir.x * w;
+    v[1].x += dir.y * w; v[1].y -= dir.x * w;
+    side[0].z += w; side[1].z -= w;
+    v[2] = hs; v[3] = hs; side[2] = hs; side[3] = hs;
+    v[2].x -= dir.y * w; v[2].y += dir.x * w;
+    v[3].x += dir.y * w; v[3].y -= dir.x * w;
+    side[2].z += w; side[3].z -= w;
+}
+// The pre-refactor flight step of WeaponBolt::update, copied verbatim (moveThisFrame = !firstFrame).
+glm::vec3 legacyFlight(glm::vec3 laserVelocity, float velMag, float frameLength, bool isArcing, bool moveThisFrame) {
+    float tmpZ = laserVelocity.z;
+    if (isArcing) { laserVelocity.z = 0.0f; tmpZ *= frameLength; }
+    if (glm::length(laserVelocity) != 0.0) laserVelocity = glm::normalize(laserVelocity);
+    if (moveThisFrame) { laserVelocity *= velMag; if (isArcing) laserVelocity.z = tmpZ; }
+    return laserVelocity;
+}
+}  // namespace
+
+TEST_CASE("fx packet parity: beam and projectile vertices equal the game's pre-share inline math") {
+    const glm::vec3 start(2511.65527f, -1935.66357f, 430.390137f), end(2496.00024f, -1565.58362f, 398.15686f);
+    const glm::vec3 dir = glm::normalize(end - start);
+    glm::vec3 e[4], s[4], le[4], ls[4];
+    fp::buildBeamVertices(e, s, start, end, dir, 2.9f);
+    legacyBeam(le, ls, start, end, dir, 2.9f);
+    for (int i = 0; i < 4; ++i) { CHECK(same(e[i], le[i])); CHECK(same(s[i], ls[i])); }
+
+    glm::vec3 p[4];
+    const glm::vec3 head(10, 20, 3), pdir = glm::normalize(glm::vec3(0.3f, -0.9f, 0.1f));
+    fp::buildProjectileVertices(p, head, pdir, 1.5f, 4.0f, 12.0f);
+    glm::vec3 l[4];
+    l[0] = head + pdir * 4.0f; l[1] = l[0]; l[3] = l[0];
+    l[1].x += pdir.y * 1.5f; l[1].y -= pdir.x * 1.5f;
+    l[0].x -= pdir.y * 1.5f; l[0].y += pdir.x * 1.5f;
+    l[2] = head + pdir * 12.0f;
+    for (int i : {0, 1, 2, 3}) CHECK(same(p[i], l[i]));
+}
+
+TEST_CASE("fx packet parity: flight timing equals the game's inline step, first frame and arcing included") {
+    const glm::vec3 v(31.0f, -8.0f, 5.5f);
+    for (bool arcing : {false, true})
+        for (bool first : {false, true}) {
+            const glm::vec3 a = fp::flightStep(v, 12.25f, 1.0f / 60.0f, arcing, first);
+            const glm::vec3 b = legacyFlight(v, 12.25f, 1.0f / 60.0f, arcing, !first);
+            CHECK(same(a, b));
+        }
+    // A fixed-step integration of a straight flight lands on the target after distance / speed seconds (the launch -> impact timing the packet carries).
+    glm::vec3 head(0, 0, 0);
+    const glm::vec3 target(120, 0, 0);
+    const float speed = 60.0f, dt = 1.0f / 60.0f;
+    int frames = 0;
+    for (; frames < 600 && glm::length(target - head) > speed * dt; ++frames)
+        head += fp::flightStep(target - head, speed * dt, dt, false, frames == 0);
+    CHECK(static_cast<double>(frames) == doctest::Approx(120.0 / speed / dt).epsilon(0.02));
+}
+
+TEST_CASE("fx packet parity: beam seed and UV phase do not depend on where the shot is drawn") {
+    // The game seeds from the beam's edge vertex in mission coordinates; the toy draws in its patch and adds the patch origin back.
+    const glm::vec3 missionEdge(2508.66992f, -1935.78699f, 430.390137f);
+    const glm::vec3 origin(1900.0f, -3300.0f, 12.0f);
+    const glm::vec3 toyEdge = missionEdge - origin;
+    for (float startUV : {0.0f, 0.2333f, 0.75f, 1.3f}) {
+        const unsigned game = fp::beamPayload("data/fx_laser01.tga", startUV, 100.0f, 15.0f, missionEdge);
+        const unsigned toy = fp::beamPayload("data/fx_laser01.tga", startUV, 100.0f, 15.0f, toyEdge + origin);
+        CHECK(game != 0u);
+        CHECK(game == toy);
+        CHECK(((game >> 3) & 255u) == static_cast<unsigned>((startUV - std::floor(startUV)) * 256.0f));   // the scroll phase byte is the UV phase
+    }
+    // A mod sprite keeps the classic textured ribbon on both sides.
+    CHECK(fp::beamPayload("data/modbeam.tga", 0.5f, 100.0f, 15.0f, missionEdge) == 0u);
+}
+
+TEST_CASE("fx packet parity: missile flight seconds from launch point and aim, clamped to the ripple range") {
+    const glm::vec3 launch(-70.65698f, -144.78088f, 31.6285f), aim(-63.99976f, 0.96643f, 1.435f);
+    const float velocity = 150.0f;
+    const float want = std::clamp(glm::length(aim - launch) / std::max(2.0f * velocity, 1.0f), 0.3f, 20.0f);
+    CHECK(fp::missileFlightSeconds(launch, aim, velocity) == want);
+    CHECK(fp::missileFlightSeconds(launch, launch, velocity) == 0.3f);
+    CHECK(fp::missileFlightSeconds(launch, aim, 0.0f) == 20.0f);
+}

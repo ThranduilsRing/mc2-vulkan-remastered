@@ -21,6 +21,7 @@
 #include "../Gates/render_options.h"
 #include "beam_clip.h"
 #include "missile_model.h"
+#include "fx_packet_derive.h"
 #include "../GameOS/gameos/gos_particle_bridge.h"
 #include "../mclib/terrain.h"
 #include "mc2fmt.h"
@@ -113,9 +114,8 @@ void WeaponBolt::extractFxPacket (mc2::render_view::RenderList& list)
 	view.bolt.isBeam = type->isBeam;
 	if (type->isBeam)	// stock sprites draw as a procedural tube in the VFX island; mod sprites keep the classic textured ribbon
 	{
-		const unsigned profile = mc2::beam_vfx::profileForTexture(type->textureName.get() ? std::string_view(type->textureName.get()) : std::string_view());
-		view.bolt.beamPayload = profile ? mc2::beam_vfx::packPayload(profile, startUV, type->unitLength, type->uvRepeat,
-			mc2::beam_vfx::beamSeed(&laserVertices[0].x)) : 0u;
+		view.bolt.beamPayload = mc2::fx_packet::beamPayload(type->textureName.get() ? std::string_view(type->textureName.get()) : std::string_view(),
+			startUV, type->unitLength, type->uvRepeat, laserVertices[0]);
 	}
 	const int masterId = weaponShot.masterId;
 	view.bolt.energyLight = type->isBeam ||
@@ -144,7 +144,7 @@ void WeaponBolt::extractFxPacket (mc2::render_view::RenderList& list)
 			// A missile bolt travels at twice the type's velocity: its flight time paces the ripple fire.
 			// The packet carries where it left the launcher: the live hard point moves on with the firing unit.
 			view.missileLaunch = glm::dot(launchPoint, launchPoint) > 0.0f ? launchPoint : position;
-			view.missileFlight = std::clamp(glm::length(view.aux[2] - view.missileLaunch) / std::max(2.0f * type->velocity, 1.0f), 0.3f, 20.0f);
+			view.missileFlight = mc2::fx_packet::missileFlightSeconds(view.missileLaunch, view.aux[2], type->velocity);
 			view.missileLanded = hitTarget ? std::max(type->afterHitTime - hitLeft, 0.0f) : 0.0f;
 			view.missileKind = static_cast<int8_t>(kind);
 			view.missileCount = static_cast<uint8_t>(std::clamp<long>(count, 1, mc2::missile_model::kMaxRockets));
