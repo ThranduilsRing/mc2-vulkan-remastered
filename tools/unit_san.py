@@ -73,7 +73,7 @@ def sync_source(ref: str) -> int:
     script = scratch() / "sync.sh"
     script.write_text(f"set -e\nrm -rf {stage}; mkdir -p {stage} {WORK}/src\ntar -x -C {stage}\n"
                       f"rsync -a --checksum --delete {stage}/ {WORK}/src/\nrm -rf {stage}\n", encoding="utf-8", newline="\n")
-    ar = subprocess.Popen(["git", "-C", str(REPO), "archive", ref], stdout=subprocess.PIPE, **console_child.child_kwargs())
+    ar = console_child.run_console(subprocess.Popen, ["git", "-C", str(REPO), "archive", ref], stdout=subprocess.PIPE)
     try:
         rc = sh(["wsl", "-d", DISTRO, "--", "bash", wsl_path(script)], stdin=ar.stdout).returncode
     finally:

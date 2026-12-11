@@ -14,6 +14,8 @@ import subprocess
 import sys
 
 OPS = Path(__file__).resolve().parent
+sys.path.insert(0, str(OPS.parents[1] / 'scripts'))
+import console_child  # noqa: E402  (windowless console children; scripts/console_child.py)
 BASH = 'C:/Program Files/Git/usr/bin/bash.exe'  # drive-path: ok Git for Windows bash install location, read-only
 JOBS = Path(os.environ.get(
     'CLAUDE_PLUGIN_DATA', 'C:/Users/Joe/.claude/plugins/data/codex-openai-codex'
@@ -64,8 +66,8 @@ def lines(path):
 
 
 def run_git(worktree, *args):
-    return subprocess.run(
-        ['git', '-C', worktree, *args], stdin=subprocess.DEVNULL, capture_output=True,
+    return console_child.run_console(
+        subprocess.run, ['git', '-C', worktree, *args], stdin=subprocess.DEVNULL, capture_output=True,
         encoding='utf-8', errors='replace', timeout=30,
         creationflags=getattr(subprocess, 'DETACHED_PROCESS', 0),
     )

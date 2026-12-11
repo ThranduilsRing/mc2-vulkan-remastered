@@ -326,7 +326,7 @@ def test_idle_lane_gpus_with_queued_rows_are_a_problem(box):
 # --- client: refuse when older than the box release --------------------------------------------------------------------------------
 
 def _git(repo, *a):
-    return subprocess.run(["git", "-C", str(repo), *a], capture_output=True, text=True, check=True, **console_child.child_kwargs(redirected=True)).stdout.strip()
+    return console_child.run_console(subprocess.run, ["git", "-C", str(repo), *a], capture_output=True, text=True, check=True).stdout.strip()
 
 
 def test_a_client_older_than_the_box_release_is_refused_with_exit_9(tmp_path, monkeypatch, capsys):
