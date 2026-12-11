@@ -63,7 +63,7 @@ MODS_DST = G + "/drv/E/mc2-ref/campaign-mods"   # the same path under the laptop
 MODS_NAMES = ("MechCommanderOmnitech", "mco-compat")   # merge_gate.CANDIDATE_MODS
 CATALOG = "docs/assets/catalog.json"
 CATALOG_DST = "drv/E/mc2-archive-2026-10/asset-modernize/" + CATALOG  # scifi_kit counts.CATALOG
-PC_REPO = Path("A:/Games/mc2-main")  # drive-path: ok PC-side fallback for untracked cooked assets
+PC_REPO = Path("A:/Games/mc2-maintools")  # drive-path: ok PC-side fallback for untracked cooked assets (detached origin/main; A:/Games/mc2-main is parked)
 
 
 def cooked_extra(kind, repo=None):
@@ -231,8 +231,12 @@ def scheduled(window):
     return window.startswith("nightly-")
 
 
+NIGHTLY_SRC = "origin/main"            # PC ref the scheduled gate tests and the default --base
+NIGHTLY_BRANCH = "claude/nightly-main"  # laptop-clone branch the bundle lands on
+
+
 def gate_branch(window):
-    return "claude/play-1113" if scheduled(window) else "claude/stage-" + window
+    return NIGHTLY_BRANCH if scheduled(window) else "claude/stage-" + window
 
 
 def r_run(window, extra):
@@ -951,26 +955,21 @@ def pc_main(args):
     sync_tree()
     if scheduled(w):
         # A publication can advance during a long first-time data seed.
-        head = console_child.run_console(subprocess.check_output, ["git", "rev-parse", branch], text=True).strip()
+        head = console_child.run_console(subprocess.check_output, ["git", "rev-parse", NIGHTLY_SRC], text=True).strip()
         if "--base" not in args.gate_args:
-            # Publication tags live on the PC, not necessarily on the laptop.
-            import nightly_gate
-            base = nightly_gate.nightly_base()
-            if not base:
-                sys.exit("nightly needs a previous nifty-green window as --base")
-            args.gate_args += ["--base", base]
-    print(f"transferring {branch} @ {head[:9]}", flush=True)
+            args.gate_args += ["--base", NIGHTLY_SRC]
+    print(f"transferring {NIGHTLY_SRC if scheduled(w) else branch} @ {head[:9]}", flush=True)
     if scheduled(w):
         # A local bundle transfer, never a push to a publishing remote.
-        rc, old = ssh(f"git -C {REPO} rev-parse {branch}", check=False)
+        rc, old = ssh(f"git -C {REPO} rev-parse {NIGHTLY_BRANCH}", check=False)
         old = old.strip()
         if rc or old != head:
             bundle = PC_TMP / "nightly.bundle"
-            console_child.run_console(subprocess.run, ["git", "bundle", "create", str(bundle), branch, "--tags",
+            console_child.run_console(subprocess.run, ["git", "bundle", "create", str(bundle), NIGHTLY_SRC, "--tags",
                             *(["^" + old] if re.fullmatch(r"[0-9a-f]{40}", old) else [])], check=True)
             scp(bundle, f"{HOST}:{G}/tmp/nightly.bundle")
             bundle.unlink()
-            ssh(f'git -C {REPO} fetch --update-head-ok {G}/tmp/nightly.bundle +refs/heads/{branch}:refs/heads/{branch} +refs/tags/*:refs/tags/*', stream=True)
+            ssh(f'git -C {REPO} fetch --update-head-ok {G}/tmp/nightly.bundle +refs/remotes/{NIGHTLY_SRC}:refs/heads/{NIGHTLY_BRANCH} +refs/remotes/{NIGHTLY_SRC}:refs/remotes/{NIGHTLY_SRC} +refs/tags/*:refs/tags/*', stream=True)
     else:
         transfer_stage(branch)
     ssh(f"cmd /c mkdir C:\\mc2gate\\in\\{w} 2>nul & exit /b 0", check=False)
