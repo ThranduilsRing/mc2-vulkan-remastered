@@ -16,7 +16,7 @@ def gpu(i, util, procs=0):
     return {"index": i, "util_pct": util, "waiters": 0, "procs": [{"pid": 1 + k, "name": f"/workspace/lanes/x{k}/install/mc2"} for k in range(procs)]}
 
 
-def doc(now=NOW, utils=(0, 0, 0, 0), stopped=False, problems=(), waiters=0, holders=(), free=60, hb=10, procs=(0, 0, 0, 0)):
+def doc(now=NOW, utils=(60, 60, 60, 0), stopped=False, problems=(), waiters=0, holders=(), free=60, hb=10, procs=(0, 0, 0, 0)):
     return {"time": datetime.fromtimestamp(now, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"), "ok": True,
             "gpus": [gpu(i, u, procs[i]) for i, u in enumerate(utils)], "filler": {"stopped": stopped},
             "supervisor": {"heartbeat_age_s": hb, "alive": True, "gate_gpu": {"gate_gpu": 3, "gate_active": False}},
@@ -105,10 +105,47 @@ def test_gpu_10pct_for_11_min_with_backlog_alarms(tmp_path):
     assert "box_idle" in r["alarms"] and r["new_alarm"]
 
 
-def test_gpu_idle_without_backlog_is_fine(tmp_path):
+def test_gpu_idle_without_backlog_still_alarms_as_empty_queue(tmp_path):
     for t in (NOW, NOW + 700):
         r = run_pass(tmp_path, readings(now=t, box={"doc": doc(now=t, utils=(0, 0, 0, 0)), "err": None}), now=t)
-    assert status(r, "box_idle") == "OK"
+    assert status(r, "box_idle") == "ALARM" and "no queued work" in r["state"]["checks"]["box_idle"]["detail"]
+
+
+# ---- filler_dead: a filler that is not STOPped but runs no jobs (gap review fix 5)
+def le_log(age_s, now=NOW):
+    return {"err": None, "box_until": None, "stop_mtime": None, "box_now": now, "filler_log_mtime": None if age_s is None else now - age_s}
+
+
+def filler_doc(utils, now=NOW):
+    d = doc(now=now, utils=utils)
+    d["filler"] = {"stopped": False, "workers": {"0": {"alive": True}, "1": {"alive": True}}}
+    return d
+
+
+def test_filler_dead_when_running_but_no_log_for_30_min_and_gpus_idle(tmp_path):
+    for t in (NOW, NOW + 60):
+        rd = readings(now=t, box={"doc": filler_doc((0, 0, 0, 0), t), "err": None}, lease=le_log(40 * 60, t))
+        r = run_pass(tmp_path, rd, now=t)
+    assert status(r, "filler_dead") == "ALARM" and "2/2 workers alive" in r["state"]["checks"]["filler_dead"]["detail"]
+
+
+def test_filler_dead_quiet_when_logs_fresh_gpus_busy_stopped_or_lease_unreadable(tmp_path):
+    for utils, le, stopped in (((0, 0, 0, 0), le_log(5 * 60), False), ((70, 70, 70, 0), le_log(90 * 60), False)):
+        for t in (NOW, NOW + 60):
+            r = run_pass(tmp_path, readings(now=t, box={"doc": filler_doc(utils, t), "err": None}, lease=le), now=t)
+        assert status(r, "filler_dead") == "OK"
+    d = filler_doc((0, 0, 0, 0))
+    d["filler"]["stopped"] = True
+    r = run_pass(tmp_path, readings(box={"doc": d, "err": None}, lease=le_log(90 * 60)))
+    assert status(r, "filler_dead") == "OK"
+    r = run_pass(tmp_path, readings(box={"doc": filler_doc((0, 0, 0, 0)), "err": None}, lease={"err": "lease probe failed", "box_now": NOW}))
+    assert status(r, "filler_dead") == "OK"
+
+
+def test_filler_dead_when_no_log_exists_at_all(tmp_path):
+    for t in (NOW, NOW + 60):
+        r = run_pass(tmp_path, readings(now=t, box={"doc": filler_doc((0, 0, 0, 0), t), "err": None}, lease=le_log(None, t)), now=t)
+    assert status(r, "filler_dead") == "ALARM" and "ever" in r["state"]["checks"]["filler_dead"]["detail"]
 
 
 def test_merge_head_31_min_alarms_and_60_pushes(tmp_path):
@@ -373,3 +410,13 @@ def test_act_main_verify_is_single_flight(tmp_path, monkeypatch):
 
 def test_pid_alive_sees_this_process_and_not_a_bogus_one():
     assert wd.pid_alive(os.getpid()) and not wd.pid_alive(0) and not wd.pid_alive(2**30)
+
+
+def test_collect_lease_reads_newest_filler_log_mtime(monkeypatch):
+    import box_run
+    asked = []
+    monkeypatch.setattr(box_run, "ssh_out", lambda cmd: (asked.append(cmd) or "STOPUNTIL=\nSTOPMT=\nNOW=1800000000\nFILLERLOG=1799990000\n"))
+    out = wd.collect_lease()
+    assert out["filler_log_mtime"] == 1799990000.0 and out["box_now"] == 1800000000.0 and "filler/logs/gpu*.log" in asked[0]
+    monkeypatch.setattr(box_run, "ssh_out", lambda cmd: "NOW=1800000000\nFILLERLOG=\n")
+    assert wd.collect_lease()["filler_log_mtime"] is None
