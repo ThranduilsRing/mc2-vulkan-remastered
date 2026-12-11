@@ -885,6 +885,18 @@ def _reclaim_idle(live, engines, log):
     return keep
 
 
+def _wait_quiet_lease(label: str, timeout_s: Optional[float], log: Callable[[str], None]) -> None:
+    """PERF-40: a lane game launch waits while an XTX timing run holds the quiet lease (bounded; the owner's games never get here)."""
+    try:
+        from . import quiet_lease
+    except ImportError:
+        import quiet_lease                 # type: ignore
+    # Bounded by the lease itself (it expires); a caller's own timeout, or the host-lease timeout times six, ends it earlier.
+    limit = timeout_s if timeout_s is not None else float(os.environ.get(TIMEOUT_ENV) or DEFAULT_TIMEOUT_S) * 6
+    if quiet_lease.wait_clear(label, timeout_s=limit, log=log) is None:
+        raise HostLeaseBusy(f"{label}: an XTX timing run still holds the quiet lease (smoke_lib/quiet_lease.py status)")
+
+
 def acquire(label: str, *, wait: bool = True, timeout_s: Optional[float] = None, kill_orphans: bool = False,
             log: Callable[[str], None] = _log_default,
             sleep: Callable[[float], None] = time.sleep, clock: Callable[[], float] = time.monotonic,
@@ -896,6 +908,8 @@ def acquire(label: str, *, wait: bool = True, timeout_s: Optional[float] = None,
         return
     if any(_batch_member(rec) and _holder_alive(rec) for _, rec in _records()):
         return
+    if not holds():
+        _wait_quiet_lease(label, timeout_s, log)
     check_gate_quiet(log)
     exclusive = _exclusive(exclusive) or any(word in (label + " " + sys.argv[0]).lower()
                                             for word in ("perf", "fps", "frame-time", "frametime", "tracy"))

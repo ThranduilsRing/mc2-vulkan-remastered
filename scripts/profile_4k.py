@@ -25,6 +25,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import console_child  # noqa: E402
 import run_battle_bench as rbb  # noqa: E402
+from smoke_lib import quiet_lease  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
 BOOKMARKS = ROOT / "tests/visual/bookmarks"
@@ -57,7 +58,7 @@ def sweep_pose(base, u):
                    "pos": [base["pos"][0], base["pos"][1] + 800.0 * u, 0]}
 
 
-def stock_scene(exe, directory, mission, size, dwell_s, sweep=False, sha=None, gpu=None):
+def stock_scene(exe, directory, mission, size, dwell_s, sweep=False, sha=None, gpu=None, arm_env=None):
     """Live mission (native lighting, sim running), camera cycling the CAMERA_SET, 4K; sweep=True: one continuous moving-camera sweep instead."""
     poses = camera_poses(mission)
     if sweep:
@@ -75,6 +76,7 @@ def stock_scene(exe, directory, mission, size, dwell_s, sweep=False, sha=None, g
         "MC2_SIM_OVERLAP", "MC2_SIM_OVERLAP_AUDIT", "MC2_VULKAN_VALIDATION", "MC2_FORCE_DYNAMIC_BUILDINGS"}}
     if "MC2_VK_SUN_CACHE_PX" in os.environ:
         declared["MC2_VK_SUN_CACHE_PX"] = os.environ["MC2_VK_SUN_CACHE_PX"]
+    declared.update(arm_env or {})   # PERF-41: the arm's overrides, on top of the same clean base for every arm
     env, record = rbb.capture.build_capture_env(rbb.SCENARIO, directory, 0, 30, False, declared)
     for key in ("MC2_VISUAL_BOOKMARK_CAPTURE", "MC2_VISUAL_CAPTURE_DIR", "MC2_VISUAL_CAPTURE_FRAME", "MC2_VISUAL_SETTLE"):
         env.pop(key, None)
@@ -337,6 +339,95 @@ def write_soak(out, name, stats):
     (out / f"soak-{name}.json").write_text(json.dumps(stats, indent=1), encoding="utf-8")
 
 
+BATTLE_ARM_KEYS = frozenset({"MC2_SIM_OVERLAP", "MC2_SIM_OVERLAP_AUDIT", "MC2_VULKAN_VALIDATION", "MC2_FORCE_DYNAMIC_BUILDINGS"})
+FORBIDDEN_ARM_PREFIXES = ("MC2_HARNESS", "MC2_VISUAL", "MC2_UI_COMMAND")
+NOISE_FLOOR_MS = 0.01      # timestamp-resolution floor of the paired noise estimate
+DETECT_SIGMA = 3.0
+
+
+def parse_arm(text):
+    """'A:MC2_X=1,MC2_Y=2,exe=G:/install/mc2.exe' -> (label, {env}, exe or None)."""
+    label, sep, rest = text.partition(":")
+    if not sep or not label.replace("_", "").replace("-", "").isalnum():
+        raise ValueError(f"--arm {text!r}: want LABEL:KEY=VALUE[,KEY=VALUE...] or LABEL:exe=PATH")
+    env, exe = {}, None
+    for item in filter(None, (i.strip() for i in rest.split(","))):
+        key, eq, value = item.partition("=")
+        if not eq or not key:
+            raise ValueError(f"--arm {text!r}: {item!r} is not KEY=VALUE")
+        if key == "exe":
+            exe = Path(value)
+            continue
+        if not key.startswith("MC2_") or key.startswith(FORBIDDEN_ARM_PREFIXES):
+            raise ValueError(f"--arm {text!r}: {key} is not an overridable MC2_ game gate")
+        if key in env:
+            raise ValueError(f"--arm {text!r}: {key} given twice")
+        env[key] = value
+    return label, env, exe
+
+
+def parse_arms(texts):
+    arms = [parse_arm(t) for t in texts]
+    if len({a[0] for a in arms}) != len(arms):
+        raise ValueError("--arm labels must differ")
+    if arms and len(arms) != 2:
+        raise ValueError("--arm takes exactly two arms (A and B)")
+    return arms
+
+
+def arm_order(pair, labels):
+    """Interleave AB, BA, AB ...: the order alternates so a slow thermal or load drift cancels in the mean."""
+    return list(labels) if pair % 2 == 0 else list(reversed(labels))
+
+
+def paired_stats(a_vals, b_vals):
+    """Per-pair deltas d = B - A, their mean and standard error; detected when |mean| > 3 x noise (noise >= the timestamp floor)."""
+    d = [b - a for a, b in zip(a_vals, b_vals)]
+    n = len(d)
+    mean = statistics.fmean(d)
+    se = statistics.stdev(d) / n ** 0.5 if n > 1 else float("inf")
+    noise = max(se, NOISE_FLOOR_MS)
+    return {"n": n, "deltas": [round(v, 4) for v in d], "mean_delta": round(mean, 4), "se": round(se, 4) if n > 1 else None,
+            "noise": round(noise, 4), "detected": bool(n > 1 and abs(mean) > DETECT_SIGMA * noise)}
+
+
+def paired_report(out, scene, labels, pairs):
+    """Read the per-arm frames of every complete, quiet pair and write paired-<scene>.json/.md. GPU frame p50 is the primary metric."""
+    rows, skipped = [], []
+    for k in range(pairs):
+        res = {}
+        for label in labels:
+            d = out / scene / f"pair{k}" / label
+            ml = d / "machine-load.json"
+            if not ml.exists() or not (d / "frames.jsonl").exists():
+                break
+            if not json.loads(ml.read_text(encoding="utf-8")).get("quiet_gate_passed", True):
+                break
+            sc = analyze_scene(scene, d, {})
+            res[label] = {"gpu_p50": sc["gpu_frame"]["median_ms"], "cpu_busy_p50": sc["cpu_busy"]["median_ms"], "cpu_p50": sc["cpu_frame"]["median_ms"]}
+        (rows if len(res) == len(labels) else skipped).append(res if len(res) == len(labels) else k)
+    a, b = labels
+    metrics = {m: paired_stats([r[a][m] for r in rows], [r[b][m] for r in rows]) for m in ("gpu_p50", "cpu_busy_p50", "cpu_p50")} if len(rows) > 1 else {}
+    report = {"scene": scene, "arms": {"A": a, "B": b}, "complete_pairs": len(rows), "incomplete_or_noisy_pairs": skipped, "primary": "gpu_p50",
+              "order": [arm_order(k, labels) for k in range(pairs)], "pairs": rows, "metrics": metrics,
+              "rule": f"delta = {b} - {a}; detected when |mean delta| > {DETECT_SIGMA:g} x noise, noise = max(SE of paired deltas, {NOISE_FLOOR_MS} ms)"}
+    (out / f"paired-{scene}.json").write_text(json.dumps(report, indent=1), encoding="utf-8")
+    md = [f"# Paired A/B {scene}: A={a} B={b} ({len(rows)} complete pairs of {pairs})", "", report["rule"], "",
+          "| pair | order | GPU p50 A | GPU p50 B | d GPU | CPU busy A | CPU busy B | d CPU busy |", "|---:|---|---:|---:|---:|---:|---:|---:|"]
+    done = [k for k in range(pairs) if k not in skipped]
+    for k, r in zip(done, rows):
+        md.append(f"| {k} | {'/'.join(arm_order(k, labels))} | {r[a]['gpu_p50']} | {r[b]['gpu_p50']} | {r[b]['gpu_p50'] - r[a]['gpu_p50']:+.4f} | "
+                  f"{r[a]['cpu_busy_p50']} | {r[b]['cpu_busy_p50']} | {r[b]['cpu_busy_p50'] - r[a]['cpu_busy_p50']:+.4f} |")
+    for m, st in metrics.items():
+        md.append("")
+        md.append(f"{m}: mean d {st['mean_delta']:+.4f} ms, SE {st['se']}, noise {st['noise']}, detected {st['detected']}")
+    if skipped:
+        md.append("")
+        md.append(f"Not counted (missing or not quiet): pairs {skipped}")
+    (out / f"paired-{scene}.md").write_text("\n".join(md) + "\n", encoding="utf-8")
+    return report
+
+
 def wait_quiet(cores, max_pct, timeout_s):
     """Wait for three consecutive quiet samples on the game CPUs."""
     import psutil
@@ -377,6 +468,73 @@ def timing_clocks(enabled, directory):
             set_mode("normal")
 
 
+def run_one(args, name, d, exe, arm_env, label, *, out, scenario, size, cores, quiet_pct, timing, stable_clocks, lease, gate):
+    """One game run of one scene (and arm): quiet gate, exclusive XTX window, machine-load receipt."""
+    tag = f"{name}" + (f" arm {label}" if label else "")
+    if (d / "machine-load.json").exists():
+        print(f"[profile-4k] {tag}: kept", flush=True)
+        return
+    if (d / "frames.jsonl").exists() or (d / "commands.txt.ack").exists():
+        raise RuntimeError(f"{d}: incomplete previous measurement, use a fresh output directory")
+    print(f"[profile-4k] {tag} {size}", flush=True)
+    if timing:
+        quiet_lease.renew()
+    quiet = wait_quiet(cores, quiet_pct, args.quiet_wait_s) if quiet_pct else None
+    print(f"[profile-4k] {tag} logical CPUs {cores} quiet gate (<{quiet_pct}% CPU): {quiet}", flush=True)
+    if quiet is not None:
+        gate["runs"] += 1
+        gate["passed"] += bool(quiet)
+    if quiet is False:
+        raise RuntimeError("game CPU partition did not become quiet")
+    with (OnscreenLock() if args.onscreen else contextlib.nullcontext()):
+        window = lease.exclusive_window("profile-4k XTX timing", timeout_s=600) if timing else lease.shared_window()
+        with window:
+            if timing:
+                probe = subprocess.run([sys.executable, str(WHOSE_MC2), "--json"], capture_output=True,
+                                       text=True, **console_child.child_kwargs(redirected=True))
+                state = json.loads(probe.stdout)
+                if state["processes"] or any(h["pid"] != os.getpid() for h in state["lease_holds"]) or not lease.holds():
+                    raise RuntimeError(f"XTX timing lease could not be verified: {probe.stdout}")
+                if quiet_pct and not wait_quiet(cores, quiet_pct, 5):
+                    raise RuntimeError("game CPU partition is busy after lease acquisition")
+            else:
+                lease.acquire("profile-4k")
+            d.mkdir(parents=True, exist_ok=True)
+            with timing_clocks(stable_clocks, d), rbb.hold_install(exe.parent), arm_environ(name, arm_env):
+                load_before = rbb.machine_load()
+                if name.startswith("battle-"):
+                    rbb.verify_runtime = lambda log, sha: None   # exe sha is recorded, not forced to HEAD
+                    seconds = args.soak_s if name.endswith("-soak") else args.duration
+                    rbb.perf_run(exe, d, scenario, name.split("-")[1], size, seconds, "0" * 40)
+                else:
+                    stock_scene(exe, d, name.removesuffix("-sweep"), size, args.dwell,
+                                sweep=name.endswith("-sweep"), sha=args.sha, gpu=args.gpu, arm_env=arm_env)
+            (d / "machine-load.json").write_text(json.dumps({"quiet_gate_passed": quiet, "game_cpus": cores,
+                "clock_mode": "stable" if stable_clocks else None, "arm": label, "arm_env": arm_env, "exe": str(exe),
+                "before": load_before, "after": rbb.machine_load()}, indent=1), encoding="utf-8")
+
+
+@contextlib.contextmanager
+def arm_environ(name, arm_env):
+    """Battle scenes read the process environment (rbb.environment forwards four gates): set the arm's, refuse any it would drop silently."""
+    if not arm_env or not name.startswith("battle-"):
+        yield
+        return
+    unsupported = sorted(set(arm_env) - BATTLE_ARM_KEYS)
+    if unsupported:
+        raise RuntimeError(f"{name}: arm env {unsupported} is not forwarded by the battle harness (supported: {sorted(BATTLE_ARM_KEYS)})")
+    saved = {k: os.environ.get(k) for k in arm_env}
+    os.environ.update(arm_env)
+    try:
+        yield
+    finally:
+        for k, v in saved.items():
+            if v is None:
+                os.environ.pop(k, None)
+            else:
+                os.environ[k] = v
+
+
 def run(args):
     os.environ["MC2_HARNESS_GPU"] = args.gpu
     timing = sys.platform == "win32" and args.gpu == "xtx"
@@ -394,50 +552,45 @@ def run(args):
             raise RuntimeError("stable clock selection needs a single AMD device, the RX 7900 XTX")
     out = args.out.resolve()
     out.mkdir(parents=True, exist_ok=True)
-    exe = args.exe.resolve()
+    arms = parse_arms(args.arm or [])
+    if arms and args.pairs < 3:
+        raise RuntimeError("--arm needs --pairs >= 3 (one pair is not a comparison)")
+    if not arms and not args.exe:
+        raise RuntimeError("--exe is required")
+    exe = args.exe.resolve() if args.exe else None
     scenario = json.loads(rbb.SCENARIO.read_text(encoding="utf-8"))
     size = (args.width, args.height)
     names = args.scenes.split(",")
     if args.onscreen:
         onscreen_setup()
+    # plan: (scene, directory, exe, arm env, label). Plain runs: one per scene. Arms: per scene, `pairs` interleaved A/B pairs.
+    plan = []
     for name in names:
-        d = out / name
-        if (d / "machine-load.json").exists():
-            print(f"[profile-4k] {name}: kept", flush=True)
+        if not arms:
+            plan.append((name, out / name, exe, {}, None))
             continue
-        if (d / "frames.jsonl").exists() or (d / "commands.txt.ack").exists():
-            raise RuntimeError(f"{d}: incomplete previous measurement, use a fresh output directory")
-        print(f"[profile-4k] {name} {size}", flush=True)
-        quiet = wait_quiet(cores, quiet_pct, args.quiet_wait_s) if quiet_pct else None
-        print(f"[profile-4k] {name} logical CPUs {cores} quiet gate (<{quiet_pct}% CPU): {quiet}", flush=True)
-        if quiet is False:
-            raise RuntimeError("game CPU partition did not become quiet")
-        with (OnscreenLock() if args.onscreen else contextlib.nullcontext()):
-            window = lease.exclusive_window("profile-4k XTX timing", timeout_s=600) if timing else lease.shared_window()
-            with window:
-                if timing:
-                    probe = subprocess.run([sys.executable, str(WHOSE_MC2), "--json"], capture_output=True,
-                                           text=True, **console_child.child_kwargs(redirected=True))
-                    state = json.loads(probe.stdout)
-                    if state["processes"] or any(h["pid"] != os.getpid() for h in state["lease_holds"]) or not lease.holds():
-                        raise RuntimeError(f"XTX timing lease could not be verified: {probe.stdout}")
-                    if quiet_pct and not wait_quiet(cores, quiet_pct, 5):
-                        raise RuntimeError("game CPU partition is busy after lease acquisition")
-                else:
-                    lease.acquire("profile-4k")
-                d.mkdir(parents=True, exist_ok=True)
-                with timing_clocks(stable_clocks, d), rbb.hold_install(exe.parent):
-                    load_before = rbb.machine_load()
-                    if name.startswith("battle-"):
-                        rbb.verify_runtime = lambda log, sha: None   # exe sha is recorded, not forced to HEAD
-                        seconds = args.soak_s if name.endswith("-soak") else args.duration
-                        rbb.perf_run(exe, d, scenario, name.split("-")[1], size, seconds, "0" * 40)
-                    else:
-                        stock_scene(exe, d, name.removesuffix("-sweep"), size, args.dwell,
-                                    sweep=name.endswith("-sweep"), sha=args.sha, gpu=args.gpu)
-                (d / "machine-load.json").write_text(json.dumps({"quiet_gate_passed": quiet, "game_cpus": cores,
-                    "clock_mode": "stable" if stable_clocks else None,
-                    "before": load_before, "after": rbb.machine_load()}, indent=1), encoding="utf-8")
+        labels = [a[0] for a in arms]
+        spec = {a[0]: a for a in arms}
+        for k in range(args.pairs):
+            for label in arm_order(k, labels):
+                arm_exe = spec[label][2] or exe
+                if arm_exe is None:
+                    raise RuntimeError(f"arm {label}: no exe (give --exe or {label}:exe=PATH)")
+                plan.append((name, out / name / f"pair{k}" / label, arm_exe.resolve(), spec[label][1], label))
+    gate = {"runs": 0, "passed": 0}
+    stack = contextlib.ExitStack()
+    if timing:   # PERF-40: hold the quiet lease for the whole run: lane builds and game launches wait, the owner is never blocked
+        stack.enter_context(quiet_lease.held(f"profile-4k {out.name}"))
+    with stack:
+        for name, d, run_exe, arm_env, label in plan:
+            run_one(args, name, d, run_exe, arm_env, label, out=out, scenario=scenario, size=size, cores=cores, quiet_pct=quiet_pct,
+                    timing=timing, stable_clocks=stable_clocks, lease=lease, gate=gate)
+    if gate["runs"]:
+        print(f"[profile-4k] quiet gate passed {gate['passed']}/{gate['runs']} runs", flush=True)
+    for name in names if arms else ():
+        rep = paired_report(out, name, [a[0] for a in arms], args.pairs)
+        print(f"[profile-4k] paired {name}: {rep['complete_pairs']}/{args.pairs} complete pairs; "
+              f"{json.dumps({m: v['mean_delta'] for m, v in rep['metrics'].items()})}", flush=True)
     return analyze(args)
 
 
@@ -467,7 +620,7 @@ def main():
     sub = p.add_subparsers(dest="cmd", required=True)
     for n in ("run", "analyze"):
         s = sub.add_parser(n)
-        s.add_argument("--exe", type=Path)
+        s.add_argument("--exe", type=Path, help="mc2.exe (optional when every arm has exe=)")
         s.add_argument("--out", type=Path, required=True)
         s.add_argument("--scenes", default=",".join(ALL_SCENES))
         s.add_argument("--width", type=int, default=3840)
@@ -480,6 +633,9 @@ def main():
         s.add_argument("--quiet-pct", type=float, help="limit for game CPU load (XTX timing defaults to 50 percent)")
         s.add_argument("--quiet-wait-s", type=float, default=600, help="fail if the game CPU partition stays busy this long")
         s.add_argument("--sha", help="main sha the exe was built from, recorded in the report")
+        s.add_argument("--arm", action="append", metavar="LABEL:K=V[,K=V][,exe=PATH]",
+                       help="PERF-41: twice (A then B) for paired A/B runs interleaved AB/BA in one quiet window; arm env overrides one game gate set")
+        s.add_argument("--pairs", type=int, default=3, help="number of A/B pairs per scene with --arm (>= 3)")
     args = p.parse_args()
     return run(args) if args.cmd == "run" else analyze(args)
 

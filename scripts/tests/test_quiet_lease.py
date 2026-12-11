@@ -1,0 +1,163 @@
+"""PERF-40 quiet-XTX lease and PERF-41 paired A/B arms (offline: no game, no GPU)."""
+import json
+import os
+import sys
+
+import pytest
+
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
+from smoke_lib import quiet_lease  # noqa: E402
+import build_tokens  # noqa: E402
+import profile_4k  # noqa: E402
+
+
+@pytest.fixture(autouse=True)
+def private_lease(tmp_path, monkeypatch):
+    monkeypatch.setenv(quiet_lease.PATH_ENV, str(tmp_path / "quiet.json"))
+    monkeypatch.delenv(quiet_lease.ID_ENV, raising=False)
+    yield
+    quiet_lease.release()
+
+
+def foreign_lease(pid=None, expires=None, deadline=None, now=None):
+    """Write a lease owned by another process (default: the live parent process)."""
+    now = now or quiet_lease.time.time()
+    pid = pid or os.getppid()
+    rec = {"id": "other", "pid": pid, "created": quiet_lease._created(pid), "tag": "other-run", "acquired": now,
+           "expires": expires if expires is not None else now + 600, "deadline": deadline if deadline is not None else now + 3600}
+    quiet_lease.path().write_text(json.dumps(rec), encoding="utf-8")
+    return rec
+
+
+def test_no_lease_does_not_wait():
+    assert quiet_lease.active() is None
+    assert quiet_lease.wait_clear("build", timeout_s=0) < 1
+
+
+def test_foreign_lease_blocks_until_timeout():
+    foreign_lease()
+    waits = []
+    assert quiet_lease.wait_clear("build", timeout_s=3, sleep=waits.append, log=lambda m: None, clock=iter(range(0, 100)).__next__) is None
+    assert waits
+
+
+def test_holder_and_children_pass():
+    quiet_lease.acquire("me")
+    assert quiet_lease.wait_clear("build", timeout_s=0) is not None
+    rec = quiet_lease.active()
+    assert os.environ[quiet_lease.ID_ENV] == rec["id"]
+    # a child sees the inherited id, not our pid
+    rec["pid"] = os.getppid()
+    quiet_lease.path().write_text(json.dumps(rec), encoding="utf-8")
+    assert quiet_lease.is_holder(quiet_lease.active())
+
+
+def test_expired_dead_and_past_deadline_leases_vanish():
+    now = quiet_lease.time.time()
+    foreign_lease(expires=now - 1)
+    assert quiet_lease.active() is None
+    foreign_lease(deadline=now - 1)
+    assert quiet_lease.active() is None
+    foreign_lease(pid=2 ** 22 + 12345)
+    assert quiet_lease.active() is None
+    assert quiet_lease.wait_clear("x", timeout_s=0) < 1
+
+
+def test_renew_never_passes_the_deadline_and_release_frees():
+    rec = quiet_lease.acquire("me", ttl_s=10, max_total_s=100)
+    out = quiet_lease.renew(ttl_s=10_000)
+    assert out["expires"] == rec["deadline"]
+    assert quiet_lease.release()
+    assert quiet_lease.active() is None
+
+
+def test_cannot_take_a_live_foreign_lease_and_cannot_release_it():
+    foreign_lease()
+    with pytest.raises(quiet_lease.QuietLeaseBusy):
+        quiet_lease.acquire("me")
+    assert not quiet_lease.release()
+    assert quiet_lease.active() is not None
+
+
+def test_stale_lease_is_taken_over():
+    foreign_lease(expires=quiet_lease.time.time() - 5)
+    assert quiet_lease.acquire("me")["tag"] == "me"
+
+
+def test_build_tokens_waits_for_the_lease_but_owner_builds_do_not(tmp_path):
+    foreign_lease()
+    tokens = build_tokens.acquire(2, total=4, directory=str(tmp_path / "tok"), timeout_s=0.1)
+    assert len(tokens) == 0   # held off by the lease until the timeout
+    tokens = build_tokens.acquire(2, total=4, directory=str(tmp_path / "tok"), owner=True, timeout_s=5)
+    assert len(tokens) == 2
+    tokens.close()
+
+
+def test_build_tokens_runs_without_a_lease(tmp_path):
+    tokens = build_tokens.acquire(2, total=4, directory=str(tmp_path / "tok"), timeout_s=5)
+    assert len(tokens) == 2
+    tokens.close()
+
+
+def test_game_launch_waits_for_the_lease(monkeypatch):
+    from smoke_lib import host_lease
+    foreign_lease()
+    monkeypatch.setenv(host_lease.TIMEOUT_ENV, "0.0001")
+    with pytest.raises(host_lease.HostLeaseBusy, match="quiet lease"):
+        host_lease.acquire("lane smoke", wait=False)
+
+
+# ---- PERF-41 --------------------------------------------------------------------------------------------------------
+
+def test_parse_arms():
+    (a, env_a, exe_a), (b, env_b, exe_b) = profile_4k.parse_arms(["A:MC2_VK_SUN_CACHE_PX=2048", "B:MC2_VK_SUN_CACHE_PX=4096,exe=G:/x/mc2.exe"])
+    assert (a, env_a, exe_a) == ("A", {"MC2_VK_SUN_CACHE_PX": "2048"}, None)
+    assert b == "B" and env_b == {"MC2_VK_SUN_CACHE_PX": "4096"} and str(exe_b).endswith("mc2.exe")
+    assert profile_4k.parse_arms([]) == []
+
+
+@pytest.mark.parametrize("bad", [["A:MC2_X=1"], ["A:MC2_X=1", "A:MC2_X=2"], ["A:BAD", "B:MC2_X=1"], ["A:HOME=1", "B:MC2_X=1"],
+                                 ["A:MC2_HARNESS_GPU=1", "B:MC2_X=1"], ["A:MC2_X=1,MC2_X=2", "B:MC2_X=1"], ["nolabel", "B:MC2_X=1"]])
+def test_bad_arms_rejected(bad):
+    with pytest.raises(ValueError):
+        profile_4k.parse_arms(bad)
+
+
+def test_order_alternates():
+    assert [profile_4k.arm_order(k, ["A", "B"]) for k in range(4)] == [["A", "B"], ["B", "A"], ["A", "B"], ["B", "A"]]
+
+
+def test_paired_stats_detect_known_shift_and_not_null():
+    a = [10.00, 10.05, 9.98, 10.02, 10.01]
+    shifted = profile_4k.paired_stats(a, [v + 0.300 + e for v, e in zip(a, (0.01, -0.01, 0.005, -0.005, 0.0))])
+    assert shifted["detected"] and abs(shifted["mean_delta"] - 0.3) < 0.01 and shifted["n"] == 5
+    null = profile_4k.paired_stats(a, [v + e for v, e in zip(a, (0.04, -0.03, 0.02, -0.04, 0.01))])
+    assert not null["detected"]
+    assert not profile_4k.paired_stats([1.0], [1.3])["detected"]   # one pair is not a comparison
+
+
+def test_paired_report_skips_noisy_and_incomplete_pairs(tmp_path, monkeypatch):
+    def fake(name, d, meta):
+        base = 10.0 + (0.3 if d.name == "B" else 0.0) + int(d.parent.name[4:]) * 0.001
+        return {"gpu_frame": {"median_ms": base}, "cpu_busy": {"median_ms": 2.0}, "cpu_frame": {"median_ms": 3.0}}
+    monkeypatch.setattr(profile_4k, "analyze_scene", fake)
+    for k in range(4):
+        for label in "AB":
+            d = tmp_path / "mc2_01" / f"pair{k}" / label
+            d.mkdir(parents=True)
+            (d / "frames.jsonl").write_text("{}\n", encoding="utf-8")
+            (d / "machine-load.json").write_text(json.dumps({"quiet_gate_passed": not (k == 2 and label == "B")}), encoding="utf-8")
+    (tmp_path / "mc2_01" / "pair3" / "B" / "machine-load.json").unlink()
+    rep = profile_4k.paired_report(tmp_path, "mc2_01", ["A", "B"], 4)
+    assert rep["complete_pairs"] == 2 and rep["incomplete_or_noisy_pairs"] == [2, 3]
+    assert abs(rep["metrics"]["gpu_p50"]["mean_delta"] - 0.3) < 1e-6
+    assert (tmp_path / "paired-mc2_01.md").exists()
+
+
+def test_battle_arm_env_must_be_forwarded():
+    with pytest.raises(RuntimeError, match="not forwarded"):
+        with profile_4k.arm_environ("battle-day", {"MC2_VK_SUN_CACHE_PX": "1"}):
+            pass
+    with profile_4k.arm_environ("battle-day", {"MC2_SIM_OVERLAP": "1"}):
+        assert os.environ["MC2_SIM_OVERLAP"] == "1"
+    assert os.environ.get("MC2_SIM_OVERLAP") != "1"

@@ -14,3 +14,6 @@ os.environ["MC2_CURSOR_GUARD_OFF"] = "1"
 # xdist workers inherit the controller's path, so each worker gets its own file (a shared one made parallel lease tests race).
 if os.environ.get("PYTEST_XDIST_WORKER") or not os.environ.get("MC2_HOST_LEASE_PATH"):
     os.environ["MC2_HOST_LEASE_PATH"] = os.path.join(tempfile.gettempdir(), f"mc2-host-lease-test-{os.getpid()}.json")
+
+# A private quiet-XTX lease file (scripts/smoke_lib/quiet_lease.py): a test must never see or hold the real one.
+os.environ["MC2_QUIET_LEASE_PATH"] = os.path.join(tempfile.gettempdir(), f"mc2-quiet-lease-test-{os.getpid()}.json")
