@@ -7,9 +7,33 @@ from datetime import datetime, timezone
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 sys.path.insert(0, os.path.join(ROOT, "tools", "ops"))
 sys.path.insert(0, os.path.join(ROOT, "scripts"))
+sys.path.insert(0, os.path.join(ROOT, "tools"))
+import pytest  # noqa: E402
+import proof_gc  # noqa: E402
 import watchdog as wd  # noqa: E402
 
 NOW = 1_800_000_000.0
+
+SPAWNED = []
+
+
+@pytest.fixture(autouse=True)
+def _never_start_a_real_gc_or_sweep(monkeypatch):
+    """A default-actions pass would run `lane_slot.py gc` and start the detached proofs sweep: stub both so no test can touch real installs or proofs."""
+    SPAWNED.clear()
+    monkeypatch.setattr(wd, "run", lambda argv, timeout, cwd=None: (0, "[lane_slot] gc freed 0.00 GB in 0 dirs"))
+    monkeypatch.setattr(proof_gc, "_spawn_detached", lambda argv: SPAWNED.append(argv) or type("P", (), {"pid": 1})())
+
+
+def test_proof_gc_action_spawns_detached_once_per_lease_and_never_inline(tmp_path, monkeypatch):
+    monkeypatch.setattr(proof_gc, "sweep", lambda *a, **k: (_ for _ in ()).throw(AssertionError("inline sweep")))
+    p = paths(tmp_path)
+    p.state.mkdir(parents=True)
+    ok, txt = wd.act_proof_gc(p, NOW)
+    assert ok and "detached" in txt and len(SPAWNED) == 1 and SPAWNED[0][-2:] == ["--apply", "--symbols"]
+    assert wd.act_proof_gc(p, NOW + 600) == (None, "") and len(SPAWNED) == 1   # 24 h lease held
+    r = run_pass(tmp_path, readings(now=NOW + 700), now=NOW + 700, actions={"proof_gc": lambda: wd.act_proof_gc(p, NOW + 700)})
+    assert len(SPAWNED) == 1 and r is not None
 
 
 def gpu(i, util, procs=0):

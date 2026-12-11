@@ -801,6 +801,19 @@ def act_install_gc(p=None, now=None, free_gb=None, runner=None):
     return False, f"install gc failed rc={rc}: {' '.join((out or '').split())[-160:]}"
 
 
+def act_proof_gc(p=None, now=None, launch=None):
+    """DISK-G-RCA-1211 fix 2: once per 24 h start `proof_gc.py --apply --symbols` DETACHED (the ~20 min proofs scan must never run inside the tick).
+    Lease state/proof-gc.until is written before the spawn (tools/proof_gc.py proof_gc_launch). -> (None, '') when the lease is held, else (ok, text)."""
+    now = now or now_s()
+    try:
+        sys.path.insert(0, str(tools_dir()))
+        import proof_gc  # noqa: PLC0415
+        txt = (launch or proof_gc.proof_gc_launch)(p.state, now)
+    except Exception as ex:  # noqa: BLE001
+        return False, f"proof_gc failed to start: {ex}"
+    return (True, txt) if txt else (None, "")
+
+
 def pid_alive(pid: int) -> bool:
     """True while pid exists. ctypes on Windows: the frozen service exe has neither psutil nor scripts/proc.py."""
     if pid <= 0:
@@ -864,7 +877,7 @@ def pass_once(p: Paths, now=None, readings=None, inject=None, actions=None, noti
     now = now or now_s()
     p.state.mkdir(parents=True, exist_ok=True)
     st = load_state(p)
-    acts = {"filler_restart": act_filler_restart, "main_verify": lambda: act_main_verify(p), "box_evict": lambda: act_box_evict(p, now), "install_gc": lambda: act_install_gc(p, now)} if actions is None else actions
+    acts = {"filler_restart": act_filler_restart, "main_verify": lambda: act_main_verify(p), "box_evict": lambda: act_box_evict(p, now), "install_gc": lambda: act_install_gc(p, now), "proof_gc": lambda: act_proof_gc(p, now)} if actions is None else actions
     poll_line = None
     if readings is None:
         readings = collect_all(p, now)
@@ -899,6 +912,10 @@ def pass_once(p: Paths, now=None, readings=None, inject=None, actions=None, noti
             lines.append(f"AUTO box_disk {txt}")
     if acts.get("install_gc"):
         ok, txt = acts["install_gc"]()
+        if ok is not None:
+            lines.append(f"AUTO {txt}")
+    if acts.get("proof_gc"):
+        ok, txt = acts["proof_gc"]()
         if ok is not None:
             lines.append(f"AUTO {txt}")
     save_state(p, st)
