@@ -11,7 +11,7 @@ FAILS the checker unless it carries `# background-launch: allow <why>`.
 | --- | --- | --- | --- |
 | `scripts/camera_sweep_smoke.py` | 101 | `nofocus.spawn` | desktop-composite |
 | `scripts/game_auto.py` | 129 | `nofocus.spawn` | desktop-composite |
-| `scripts/gulag_save_repro.py` | 61 | `nofocus.spawn` | offscreen |
+| `scripts/gulag_save_repro.py` | 65 | `nofocus.spawn` | offscreen |
 | `scripts/mech_shot.py` | 87 | `nofocus.spawn` | offscreen |
 | `scripts/mechbay_preview_harness.py` | 171 | `nofocus.spawn` | offscreen |
 | `scripts/mechbay_preview_harness.py` | 185 | `nofocus.spawn` | offscreen |
@@ -23,7 +23,7 @@ FAILS the checker unless it carries `# background-launch: allow <why>`.
 | `scripts/run_editor_smoke.py` | 910 | `nofocus.spawn` | offscreen |
 | `scripts/run_editor_smoke.py` | 1222 | `nofocus.spawn` | offscreen |
 | `scripts/run_editor_smoke.py` | 1748 | `nofocus.spawn` | offscreen |
-| `scripts/run_frame_sequence.py` | 104 | `nofocus.spawn` | offscreen |
+| `scripts/run_frame_sequence.py` | 129 | `nofocus.spawn` | offscreen |
 | `scripts/run_mp_loopback_proof.py` | 139 | `nofocus.spawn` | offscreen |
 | `scripts/run_pilot_sequence.py` | 84 | `nofocus.spawn` | offscreen |
 | `scripts/run_player_path.py` | 178 | `nofocus.spawn` | offscreen |
@@ -52,8 +52,8 @@ FAILS the checker unless it carries `# background-launch: allow <why>`.
 | `scripts/tests/test_launcher_save_dir.py` | 52 | `nofocus.spawn` | offscreen |
 | `scripts/tests/test_launcher_save_dir.py` | 59 | `nofocus.spawn` | offscreen |
 | `scripts/tests/test_launcher_save_dir.py` | 76 | `nofocus.spawn` | offscreen |
-| `scripts/tests/test_nofocus_env.py` | 47 | `nofocus.spawn` | offscreen |
-| `scripts/tests/test_nofocus_env.py` | 86 | `nofocus.spawn` | offscreen |
+| `scripts/tests/test_nofocus_env.py` | 49 | `nofocus.spawn` | offscreen |
+| `scripts/tests/test_nofocus_env.py` | 88 | `nofocus.spawn` | offscreen |
 | `scripts/tests/test_shadow_bake_init.py` | 71 | `nofocus.run` | offscreen |
 | `scripts/tests/test_shadow_bake_init.py` | 184 | `nofocus.run` | offscreen |
 | `scripts/tests/test_shadow_bake_init.py` | 349 | `nofocus.run` | offscreen |
@@ -64,7 +64,8 @@ FAILS the checker unless it carries `# background-launch: allow <why>`.
 | `tests/smoke/object_visual_diff.py` | 123 | `nofocus.run` | offscreen |
 | `tests/smoke/scene_resize.py` | 37 | `nofocus.spawn` | offscreen |
 | `tools/campaign_save_roundtrip.py` | 192 | `nofocus.spawn` | offscreen |
-| `tools/import_campaign.py` | 371 | `subprocess.run` **raw, allowed:** innoextract console archive reader only; never runs the installer or engine | offscreen |
+| `tools/import_campaign.py` | 372 | `subprocess.run` **raw, allowed:** innoextract console archive reader only; never runs the installer or engine | offscreen |
+| `tools/local_syncval.py` | 178 | `nofocus.spawn` | offscreen |
 | `tools/menu_oracle.py` | 110 | `nofocus.spawn` | desktop-composite |
 | `tools/mod_smoke.py` | 1061 | `nofocus.run` | offscreen |
 | `tools/perf/mission_cpu_profile.py` | 226 | `subprocess.Popen` **raw, allowed:** Tracy console recorder, never an engine. | offscreen |
@@ -82,7 +83,7 @@ FAILS the checker unless it carries `# background-launch: allow <why>`.
 | `tools/tracy_capture_compare.py` | 829 | `subprocess.run` **raw, allowed:** Tracy csvexport console tool, not the game; windowless via hidden_kwargs | offscreen |
 | `tools/window_cycle.py` | 122 | `nofocus.spawn` | offscreen |
 
-Total engine launch sites: 72
+Total engine launch sites: 73
 
 ## Shell launchers (RULE 9)
 

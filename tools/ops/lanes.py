@@ -14,7 +14,7 @@ import subprocess
 import sys
 
 OPS = Path(__file__).resolve().parent
-BASH = 'C:/Program Files/Git/usr/bin/bash.exe'
+BASH = 'C:/Program Files/Git/usr/bin/bash.exe'  # drive-path: ok Git for Windows bash install location, read-only
 JOBS = Path(os.environ.get(
     'CLAUDE_PLUGIN_DATA', 'C:/Users/Joe/.claude/plugins/data/codex-openai-codex'
 )) / 'state'

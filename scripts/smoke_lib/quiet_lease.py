@@ -31,7 +31,7 @@ try:
 except ImportError:                       # imported as a top-level module from scripts/
     import host_os                        # type: ignore
 
-PATH = Path("A:/Games/mc2-ops/quiet_xtx_lease.json")
+PATH = Path("A:/Games/mc2-ops/quiet_xtx_lease.json")  # drive-path: ok ops-dir lease file, same root as host_lease GATE_QUIET/CPU_SPLIT
 if sys.platform != "win32":
     PATH = Path.home() / ".cache/mc2/quiet_xtx_lease.json"
 PATH_ENV = "MC2_QUIET_LEASE_PATH"         # tests only: a private lease file
@@ -56,11 +56,7 @@ def _alive(pid: int, created: Optional[float]) -> bool:
         p = psutil.Process(pid)
         return p.is_running() and (created is None or abs(p.create_time() - created) < 2.0)
     except Exception:  # noqa: BLE001 NoSuchProcess, AccessDenied, no psutil
-        try:
-            os.kill(pid, 0)
-            return True
-        except OSError:
-            return False
+        return host_os.pid_alive(pid)
 
 
 def _created(pid: int) -> Optional[float]:
