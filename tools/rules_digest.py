@@ -27,7 +27,8 @@ TYPES = ("tools-only", "engine", "merge")
 T, E, M = TYPES
 
 # Byte budget per digest (UTF-8 bytes of the whole file).
-BUDGET = {T: 8750, E: 8300, M: 8500}
+# 12-11: section 1 (owner orders, carried whole) grew to ~7 KB in the 12-10 lane-rules rewrite, so the old 8.3-8.75 KB budgets were unreachable.
+BUDGET = {T: 9600, E: 12000, M: 11900}
 
 HEAD = {
     T: "Generated header (not a rule): tools-only lane (Python/scripts/docs/tests; no game runs, no deploy).",
@@ -38,25 +39,135 @@ HEAD = {
 # Lines a lane type does not carry, as (section_key, line-body prefix). The section key is the
 # section number as a string or "owner"; the body is the line without a leading "- ".
 # Each section that loses lines gets a pointer to it.
-_PC = ("6", "(SUPERSEDED: TWO GPUs since 12-02")   # lane-rules.md 12-08: the old PC line is kept as a SUPERSEDED bullet under the CURRENT hosts block
-_AB = ("6", "A/B:")
-_LAPTOP = ("6", "(SUPERSEDED: merges run on the PC and the box now) Laptop (GTX 1050 Ti)")
-_STARTUP = ("6", "At the first startup timeout")
-_C7 = [("7", p) for p in ("| C++, not sim", "| Sim-visible", "| Shader", "| Pixels change", "| Windows-only", "| Shared header")]
-_ROWS7 = _C7 + [("7", p) for p in ("| Docs |", "| Tooling", "| Data / art |", "| Change |", "|---|")]
-_SEC5 = [("5", p) for p in ("Worktree:", "Install (", "One install per lane", "Drives (")]
-_SEC6 = [_PC, _AB, _LAPTOP, _STARTUP]
-_REPORT = ("9", "At most 12 summary lines")
-# Detailed procedure stays available through the generated section pointers.
-_DETAILS = [("1", "Briefs quote"), ("2", "Never poll or sleep-loop"), ("4", "Long runs:")]
+# lane-rules.md was restructured 12-10 (sections 3/5/6/10/11 and the old table rows are gone); DROP is now the lines each lane type does NOT carry,
+# generated against that file (prefix = first 48 chars of the bullet body). Section 1 (owner orders) is always carried whole.
 DROP = {
-    T: [*_DETAILS, ("1", "**Look lanes"), _PC, _AB, _STARTUP, *_C7, ("7", "PC compile:"), ("7", "Perf briefs"), ("7", "Game-run defaults"), ("7", "Mods:"),
-        *_SEC5, ("2", "Do not read whole files"), ("2", "Use the one-verdict"), ("4", "Priority:"), _REPORT],
-    E: [*_DETAILS, *_SEC5, *_SEC6, ("2", "A continuation names"), ("2", "Do not read whole files"), ("2", "Use the one-verdict"),
-        ("2", "Write scripts with"), ("4", "Priority:"), ("4", "Never `find /`"), ("7", "**Unit tests"), ("7", "| Windows-only"), ("7", "| Shared header"),
-        ("7", "Mods:"), ("7", "Perf briefs"), ("7", "Game-run defaults"), _REPORT],
-    M: [*_DETAILS, ("1", "**Look lanes"), _PC, _AB, _STARTUP, *_ROWS7, ("7", "**Unit tests"), ("7", "PC compile:"), ("7", "Game-run defaults"),
-        *_SEC5, ("2", "Do not read whole files"), ("2", "Use the one-verdict"), ("2", "Write scripts with"), ("4", "Priority:"), _REPORT],
+    'tools-only': [
+        ('1', 'Not a top-down game'),
+        ('1', 'Looks: a look change'),
+        ('1', 'Toy equals game'),
+        ('1', 'Features ship ON'),
+        ('1', 'Temporal: NEVER'),
+        ('2', "Briefs quote the owner's symptom verbatim and th"),
+        ('3', 'No tool-call or time cap for any lane except Ble'),
+        ('3', 'Checkpoint at 2x the plan estimate or 120 min, w'),
+        ('3', 'Read cheaply: `rg -n` first, then Read with offs'),
+        ('3', 'Waiting: ONE foreground call `py -3 scripts/wait'),
+        ('3', 'Background waits: at most ONE watcher per thing,'),
+        ('3', 'GPU discipline: hold a GPU lease only for the ru'),
+        ('4', 'Games run BelowNormal; builds, cooks and tools I'),
+        ('5', 'Worktree: PC slots A:/Games/mc2-slot01..07 via `'),
+        ('5', "Warm trees only: the slot's warm build64-ninja t"),
+        ('5', 'Install: G:/mc2-installs/<branch> unless the bri'),
+        ('5', 'NEVER copy files into an install by hand: instal'),
+        ('5', "Deliverables are not scratch: a lane's OUTPUT DA"),
+        ('5', 'Disk: delete raw captures once the sheet exists;'),
+        ('5', 'Owner exception (11-27): overnight or when the o'),
+        ('6', 'PC: RTX 2070 SUPER plus RX 7900 XTX; lane games '),
+        ('6', 'BOX (vast, 4x RTX 4060, live): GPU 3 is the merg'),
+        ('6', 'BOX CLIENT: always `py -3 A:/Games/mc2-maintools'),
+        ('6', 'Box has no pueue: never --queue/--status/--wait '),
+        ('6', 'Box look proofs: a capture is the release look o'),
+        ('6', 'PC load: Windows builds and pytest run on the bo'),
+        ('7', 'Proof by change: docs `git diff --check`; toolin'),
+        ('7', 'Look and render proofs use the section 1 views; '),
+        ('7', 'Perf: offline proof (invariant or budget unit te'),
+        ('7', '"Is X merged" for an owner-look fix is a CONTENT'),
+        ('8', 'Codex (Sol/Astra) lanes delete nothing (its appr'),
+        ('10', 'Plan gate: every lane except one-line owner twea'),
+        ('10', 'Lane size: at most 3 items sharing one proof ses'),
+        ('10', 'Ember (free first pass; `bash A:/Games/mc2-ops/e'),
+        ('10', 'Reviews: Gemini via the agy bridge: `gemini-4-ne'),
+        ('10', 'Overnight look lanes (owner away): a finished lo'),
+        ('10', 'Merge SLA 30 minutes (owner 12-03): pushed withi'),
+        ('10', 'Orchestrator before EVERY launch: `lane_slot.py '),
+        ('11', 'BRIEF LINT (`tools/brief_lint.py`, called by bri'),
+        ('11', 'LIVENESS: `py -3 tools/lane_liveness.py [--hours'),
+        ('11', 'MAIN: after every push to main run `py -3 tools/'),
+        ('11', '(owner 12-10) Plan reviews for anything bound to'),
+        ('look-item', 'One open branch per look item. After 2 owner rej'),
+        ('look-item', 'Queues have owners and time limits: the orchestr'),
+    ],
+    'engine': [
+        ('2', "Briefs quote the owner's symptom verbatim and th"),
+        ('3', 'No tool-call or time cap for any lane except Ble'),
+        ('3', 'Checkpoint at 2x the plan estimate or 120 min, w'),
+        ('3', 'Read cheaply: `rg -n` first, then Read with offs'),
+        ('3', 'Waiting: ONE foreground call `py -3 scripts/wait'),
+        ('3', 'Background waits: at most ONE watcher per thing,'),
+        ('3', 'GPU discipline: hold a GPU lease only for the ru'),
+        ('5', 'Worktree: PC slots A:/Games/mc2-slot01..07 via `'),
+        ('5', "Warm trees only: the slot's warm build64-ninja t"),
+        ('5', 'Install: G:/mc2-installs/<branch> unless the bri'),
+        ('5', 'NEVER copy files into an install by hand: instal'),
+        ('5', "Deliverables are not scratch: a lane's OUTPUT DA"),
+        ('5', 'Disk: delete raw captures once the sheet exists;'),
+        ('5', 'Owner exception (11-27): overnight or when the o'),
+        ('6', 'PC: RTX 2070 SUPER plus RX 7900 XTX; lane games '),
+        ('6', 'BOX (vast, 4x RTX 4060, live): GPU 3 is the merg'),
+        ('6', 'BOX CLIENT: always `py -3 A:/Games/mc2-maintools'),
+        ('6', 'Box has no pueue: never --queue/--status/--wait '),
+        ('6', 'Box look proofs: a capture is the release look o'),
+        ('6', 'PC load: Windows builds and pytest run on the bo'),
+        ('7', 'Proof by change: docs `git diff --check`; toolin'),
+        ('7', 'Look and render proofs use the section 1 views; '),
+        ('7', '"Is X merged" for an owner-look fix is a CONTENT'),
+        ('8', 'Codex (Sol/Astra) lanes delete nothing (its appr'),
+        ('10', 'Plan gate: every lane except one-line owner twea'),
+        ('10', 'Lane size: at most 3 items sharing one proof ses'),
+        ('10', 'Ember (free first pass; `bash A:/Games/mc2-ops/e'),
+        ('10', 'Reviews: Gemini via the agy bridge: `gemini-4-ne'),
+        ('10', 'Overnight look lanes (owner away): a finished lo'),
+        ('10', 'Merge SLA 30 minutes (owner 12-03): pushed withi'),
+        ('10', 'Orchestrator before EVERY launch: `lane_slot.py '),
+        ('11', 'BRIEF LINT (`tools/brief_lint.py`, called by bri'),
+        ('11', 'LIVENESS: `py -3 tools/lane_liveness.py [--hours'),
+        ('11', 'MAIN: after every push to main run `py -3 tools/'),
+        ('11', '(owner 12-10) Plan reviews for anything bound to'),
+        ('look-item', 'One open branch per look item. After 2 owner rej'),
+        ('look-item', 'Queues have owners and time limits: the orchestr'),
+    ],
+    'merge': [
+        ('2', 'Size ceiling: non-runtime lines (tests, tools, d'),
+        ('2', "The brief's MINIMUM HAND-BACK line (else every D"),
+        ('2', "Briefs quote the owner's symptom verbatim and th"),
+        ('3', 'No tool-call or time cap for any lane except Ble'),
+        ('3', 'Checkpoint at 2x the plan estimate or 120 min, w'),
+        ('3', 'Read cheaply: `rg -n` first, then Read with offs'),
+        ('3', 'Waiting: ONE foreground call `py -3 scripts/wait'),
+        ('3', 'Background waits: at most ONE watcher per thing,'),
+        ('3', 'GPU discipline: hold a GPU lease only for the ru'),
+        ('4', 'Games run BelowNormal; builds, cooks and tools I'),
+        ('5', 'Worktree: PC slots A:/Games/mc2-slot01..07 via `'),
+        ('5', "Warm trees only: the slot's warm build64-ninja t"),
+        ('5', 'Install: G:/mc2-installs/<branch> unless the bri'),
+        ('5', 'NEVER copy files into an install by hand: instal'),
+        ('5', "Deliverables are not scratch: a lane's OUTPUT DA"),
+        ('5', 'Disk: delete raw captures once the sheet exists;'),
+        ('5', 'Owner exception (11-27): overnight or when the o'),
+        ('6', 'PC: RTX 2070 SUPER plus RX 7900 XTX; lane games '),
+        ('6', 'BOX (vast, 4x RTX 4060, live): GPU 3 is the merg'),
+        ('6', 'BOX CLIENT: always `py -3 A:/Games/mc2-maintools'),
+        ('6', 'Box has no pueue: never --queue/--status/--wait '),
+        ('6', 'Box look proofs: a capture is the release look o'),
+        ('6', 'PC load: Windows builds and pytest run on the bo'),
+        ('7', 'Proof by change: docs `git diff --check`; toolin'),
+        ('7', 'Look and render proofs use the section 1 views; '),
+        ('7', 'Perf: offline proof (invariant or budget unit te'),
+        ('7', '"Is X merged" for an owner-look fix is a CONTENT'),
+        ('8', 'Codex (Sol/Astra) lanes delete nothing (its appr'),
+        ('10', 'Plan gate: every lane except one-line owner twea'),
+        ('10', 'Lane size: at most 3 items sharing one proof ses'),
+        ('10', 'Ember (free first pass; `bash A:/Games/mc2-ops/e'),
+        ('10', 'Reviews: Gemini via the agy bridge: `gemini-4-ne'),
+        ('10', 'Overnight look lanes (owner away): a finished lo'),
+        ('10', 'Orchestrator before EVERY launch: `lane_slot.py '),
+        ('11', 'BRIEF LINT (`tools/brief_lint.py`, called by bri'),
+        ('11', 'LIVENESS: `py -3 tools/lane_liveness.py [--hours'),
+        ('11', '(owner 12-10) Plan reviews for anything bound to'),
+        ('look-item', 'One open branch per look item. After 2 owner rej'),
+        ('look-item', 'Queues have owners and time limits: the orchestr'),
+    ],
 }
 
 

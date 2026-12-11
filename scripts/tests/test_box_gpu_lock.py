@@ -163,8 +163,8 @@ sleep 0.6; GL_LABEL=c1; take_lock; stamp C_got; sleep 0.3; drop_lock
         (tmp_path / "locks" / s).mkdir()
     pa = subprocess.Popen([BASH, str(tmp_path / "a.sh")], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, env=env, **console_child.child_kwargs(redirected=True))
     pc = subprocess.Popen([BASH, str(tmp_path / "c.sh")], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, env=env, **console_child.child_kwargs(redirected=True))
-    oa, _ = pa.communicate(timeout=60)
-    oc, _ = pc.communicate(timeout=60)
+    oa, _ = pa.communicate(timeout=180)   # 180 not 60: the gate runs modules in parallel and bash starts slowly under that load
+    oc, _ = pc.communicate(timeout=180)
     t = {}
     for line in (oa + oc).splitlines():
         if line.split(" ")[0] in ("A_got_1", "A_dropped", "A_got_2", "C_got"):

@@ -70,7 +70,7 @@ echo $$ > "$BQ/2102.lane-w2.$$"
 def test_a_merge_ticket_queued_after_two_lane_tickets_is_granted_first(tmp_path):
     # R10: before, the queue was plain FIFO: a merge build waited behind every lane build
     tail = 'bq_acquire; echo "TK=$(basename "$TK")"; ls "$BQ" | cut -d. -f2 | tr "\\n" " "'
-    queue = QUEUE + '(sleep 0.5; rm "$BQ/0100.running1.$$") &\n'
+    queue = QUEUE + '(sleep 3; rm "$BQ/0100.running1.$$") &\n'
     r = run_sem(tmp_path, queue + tail, extra_env=dict(BOX_MAP, MC2_BOX_GATE="1", MC2_BOX_QUOTA_CPUS="30"))
     assert "waiting: position 1, holder running1" in r.stdout, r.stdout + r.stderr
     assert "build slot granted (n=2) -j16" in r.stdout and "TK=0" in r.stdout, r.stdout + r.stderr

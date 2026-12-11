@@ -155,7 +155,7 @@ GPU=3; MC2_GPU_STRICT=1; GL_LABEL=lane-row; take_lock; echo "GOT=$GOT"; drop_loc
 '''
     p = start(script(tmp_path, "l", "lane-l", body), env_for(tmp_path))
     try:
-        out, _ = p.communicate(timeout=3)
+        out, _ = p.communicate(timeout=15)   # was 3 s: bash start-up alone exceeds it when the gate runs modules in parallel
         raise AssertionError("a lane row took the gate GPU while a merge ticket was queued: " + out)
     except subprocess.TimeoutExpired:
         kill_tree(p)
@@ -188,7 +188,7 @@ GPU=auto; MC2_BOX_GATE=1; EXCL=1; GL_LABEL=merge; take_lock; echo "MERGE_GOT=$GO
         (tmp_path / "locks" / f"gpu{g}.s0.lockd").mkdir()
     p = start(script(tmp_path, "l3", "lane-l3", lane), env_for(tmp_path))
     try:
-        out, _ = p.communicate(timeout=3)
+        out, _ = p.communicate(timeout=15)   # was 3 s: bash start-up alone exceeds it when the gate runs modules in parallel
         raise AssertionError("a lane row fell onto the gate GPU: " + out)
     except subprocess.TimeoutExpired:
         kill_tree(p)
