@@ -56,6 +56,16 @@ def apply_config() -> None:
 
 
 # ---------------------------------------------------------------------------------------------- box companion
+def _log_hb_failure(rc, out) -> None:
+    """A service has no stderr: append a failed heartbeat write to <ops>/state/claudewatch.log so the cause is findable."""
+    try:
+        f = Path(wd.OPS_DEFAULT) / "state" / "claudewatch.log"
+        with f.open("a", encoding="utf-8") as fh:
+            fh.write(f"{time.strftime('%m-%d %H:%M:%S')} PC heartbeat NOT written rc={rc}: {(out or '').strip()[-300:]}\n")
+    except OSError:
+        pass
+
+
 def collect_qc(now: float) -> dict:
     """/workspace/state/qc.json over ssh (the box companion's heartbeat) and push the PC heartbeat back. -> {qc_age, qc_alarms, qc_err}"""
     # box_run runs in the configured python child, never imported here: the frozen exe has no stdlib for it (shlex ...) and the child inherits MC2_BOX_KEY
@@ -68,6 +78,7 @@ def collect_qc(now: float) -> dict:
     rc, hb = ssh(f"mkdir -p /workspace/state && echo {int(now)} > /workspace/state/pc-heartbeat.tmp && "
                  f"mv -f /workspace/state/pc-heartbeat.tmp /workspace/state/pc-heartbeat && echo HB_OK")
     if "HB_OK" not in (hb or ""):
+        _log_hb_failure(rc, hb)
         print(f"claudewatch: PC heartbeat NOT written on the box (rc={rc}, key {os.environ.get('MC2_BOX_KEY', 'BOX-file default')}): {(hb or '').strip()[-200:]}", file=sys.stderr)
         return {"qc_age": None, "qc_err": f"box ssh failed rc={rc}: {(hb or '').strip()[-120:]}"}
     out = ssh("cat /workspace/state/qc.json 2>/dev/null")[1]

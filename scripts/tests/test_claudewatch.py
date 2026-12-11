@@ -212,3 +212,26 @@ def test_pass_once_logs_install_gc_to_w135(tmp_path):
     r = wd.pass_once(p, now=NOW, readings=readings(), actions={"install_gc": lambda: (True, "install gc freed 12.00 GB in 2 dirs (G: free 60 -> 72 GB)")})
     assert "WATCHDOG AUTO install gc freed 12.00 GB in 2 dirs" in p.w135.read_text(encoding="utf-8")
     assert any("install gc freed" in ln for ln in r["lines"])
+
+
+def test_ssh_pool_never_waits_on_the_quiet_xtx_lease(tmp_path, monkeypatch):
+    """12-11 16:45-17:26: every box ssh call sat out an XTX timing run's quiet lease (build_tokens.acquire), the 90 s child timeout killed the heartbeat write."""
+    import build_tokens
+    waited = []
+    monkeypatch.setattr(build_tokens, "_quiet_wait", lambda label, timeout_s: waited.append(label) or None)   # None = lease held past the timeout
+    got = build_tokens.acquire(1, total=4, minimum=1, directory=str(tmp_path / "ssh"), poll_s=0.01, timeout_s=5, quiet_wait=False)
+    assert got and waited == []
+    got.release() if hasattr(got, "release") else None
+    blocked = build_tokens.acquire(1, total=4, minimum=1, directory=str(tmp_path / "b"), poll_s=0.01, timeout_s=5)   # a build still waits
+    assert not blocked and waited == ["build"]
+    import inspect, box_run
+    assert "quiet_wait=False" in inspect.getsource(box_run.run)
+
+
+def test_failed_heartbeat_write_is_logged_to_the_ops_state_file(tmp_path, monkeypatch):
+    (tmp_path / "state").mkdir()
+    monkeypatch.setattr(wd, "OPS_DEFAULT", str(tmp_path))
+    monkeypatch.setattr(wd, "run", lambda argv, timeout, cwd=None: (None, "timed out after 90s"))
+    r = cw.collect_qc(NOW)
+    assert r["qc_age"] is None
+    assert "timed out after 90s" in (tmp_path / "state" / "claudewatch.log").read_text(encoding="utf-8")
