@@ -106,7 +106,7 @@ void main() {
     float ovlDyn=terrainDynamicShadow(WorldPos,shadowN);
 #ifdef MC2_RT_SUN_SHADOWS
     float treeWeight = rtSunTreeWeight(WorldPos.xy, 128.0 * float(max(uT.mapSide - 1, 1)) / float(textureSize(u_staticMask, 0).x));
-    if (uT.enableShadows!=0) ovlStatic = rtSunTerrainTreeShadow(WorldPos, shadowN, ovlStatic, treeWeight);
+    if (uT.enableShadows!=0) ovlStatic = rtSunTerrainTreeShadow(WorldPos, shadowN, ovlStatic, treeWeight, ovlDyn);
     if (uT.enableShadows!=0 && WorldPos.z>=uT.shorelineWaterElev)
         ovlStatic=min(ovlStatic,rtSunShadowFactorCeil(WorldPos,shadowN,moverFrame.sun.xyz,false,min(ovlStatic,ovlDyn)));
 #endif

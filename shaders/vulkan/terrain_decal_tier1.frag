@@ -61,7 +61,7 @@ void main() {
         float decalDyn = terrainDynamicShadow(WorldPos,shadowN);
 #ifdef MC2_RT_SUN_SHADOWS
         float treeWeight = rtSunTreeWeight(WorldPos.xy, 128.0 * float(max(uT.mapSide - 1, 1)) / float(textureSize(u_staticMask, 0).x));
-        if (uT.enableShadows!=0) decalStatic = rtSunTerrainTreeShadow(WorldPos, shadowN, decalStatic, treeWeight);
+        if (uT.enableShadows!=0) decalStatic = rtSunTerrainTreeShadow(WorldPos, shadowN, decalStatic, treeWeight, decalDyn);
         if (uT.enableShadows!=0 && WorldPos.z>=uT.shorelineWaterElev)
             decalStatic=min(decalStatic,rtSunShadowFactorCeil(WorldPos,shadowN,moverFrame.sun.xyz,false,min(decalStatic,decalDyn)));
 #endif

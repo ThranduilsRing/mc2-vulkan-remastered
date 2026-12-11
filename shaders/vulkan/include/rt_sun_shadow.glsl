@@ -221,7 +221,7 @@ float rtSunTreeShadow(vec3 worldPos, vec3 N, float rayEnd) {
 
 #ifdef MC2_TERRAIN_RT_TREE_RECEIVER
 layout(set=0, binding=22) uniform sampler2D treeFreeGroundMask;
-float rtSunTerrainTreeShadow(vec3 worldPos, vec3 N, float baked, float weight) {
+float rtSunTerrainTreeShadow(vec3 worldPos, vec3 N, float baked, float weight, float dynCeil) {
     float span = 128.0 * float(max(uT.mapSide - 1, 1));
     vec2 uv = vec2(worldPos.x + uT.halfMap, uT.halfMap - worldPos.y) / span;
     vec2 uvDx = dFdx(uv), uvDy = dFdy(uv);
@@ -234,7 +234,8 @@ float rtSunTerrainTreeShadow(vec3 worldPos, vec3 N, float baked, float weight) {
     float rayEnd = max(512.0, 2.0 * span / max(length(sun.xy), 0.01));
     // The tree term is mix(floor, 1, hit) >= floor, so where the ground and props are already at the floor it cannot lower the minimum: no ray.
     float nearShadow = terrainAndProps;
-    if (terrainAndProps > sunShadowFloor(0.4)) nearShadow = min(terrainAndProps, rtSunTreeShadow(worldPos, N, rayEnd));
+    // Also no ray where the caller takes min(.., dynCeil) with the mover term at or under the floor (weight 1: the result stays >= floor >= dynCeil).
+    if (terrainAndProps > sunShadowFloor(0.4) && !(weight >= 1.0 && dynCeil <= sunShadowFloor(0.4))) nearShadow = min(terrainAndProps, rtSunTreeShadow(worldPos, N, rayEnd));
     float under = smoothstep(0.0, TERRAIN_WATER_SHADOW_DEPTH, uT.shorelineWaterElev - worldPos.z);
     return mix(baked, mix(nearShadow, 1.0, under), weight);
 }
