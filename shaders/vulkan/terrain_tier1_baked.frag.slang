@@ -314,12 +314,11 @@ float3 mv_detailNormal(float4 w, float snowWeight, float2 worldXY, float macroNz
 
 // Lamp-only detail uses an isotropic footprint computed in uniform main flow.
 // The normal is sampled once at the first unoccluded, nonzero lamp.
+static float4 mv_lampMaterials = float4(0.0);   // main()'s material-weights tap at v_worldPos (the lamp's wp); 0 without a colormap
 float3 mv_lampPoolNormal(float3 wp, float3 macroN, float lod) {
     if (TS_authoredMaterialsOnly) return macroN;
     // No hard footprint cut: mv_detailFade below reaches 0 (amount <= 0 -> macroN) well before the sampled mip goes whole-texture.
-    float2 uv = float2((wp.x - uT.atlasTopLeftX) * uT.atlasOneOverWorldUnits,
-                   (uT.atlasTopLeftY - wp.y) * uT.atlasOneOverWorldUnits);
-    float4 m = TS_colormapReady != 0 ? u_materialWeights.SampleLevel(uv, 0.0) : float4(0);
+    float4 m = mv_lampMaterials;
     float4 w = float4(max(1.0 - m.x - m.y - m.w, 0.0), m.x, m.y, m.w);
     // Keep the lamp consumer small: one XY-only tap with explicit isotropic
     // LOD, no sun/POM/anti-tile call graph inside the light loop.
@@ -389,6 +388,7 @@ void main() {
         base = macro.rgb;
         cookedBreakup = macro.a;
         materials = u_materialWeights.SampleLevel(uv, 0.0);
+        mv_lampMaterials = materials;
     } else {
         // Fail-soft olive placeholder (colormap not importable/ready this frame).
         float hMod = clamp(v_worldPos.z / 512.0 + 0.5, 0.35, 1.0);
