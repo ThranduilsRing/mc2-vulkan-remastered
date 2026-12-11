@@ -4,6 +4,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstdint>
+#include <cstring>
 #include <string>
 #include <string_view>
 #include "../../mclib/battle_bench_wait.h"
@@ -14,8 +15,27 @@ using Clock = std::chrono::steady_clock;
 inline double milliseconds(Clock::time_point start) {
     return std::chrono::duration<double, std::milli>(Clock::now() - start).count();
 }
+// PERF-42: cost of one zone open+close (two clock reads plus a lookup in a table of 80 names), so the overhead row is measured, not assumed.
+inline void calibrateZones() {
+    static char names[80][8];
+    for (int i = 0; i < 80; ++i) { std::snprintf(names[i], sizeof names[i], "c%d", i); zones::add(names[i], std::strlen(names[i]), 1, 1); }
+    constexpr int kIters = 20000;
+    const auto a = Clock::now();
+    int64_t sink = 0;
+    for (int i = 0; i < kIters; ++i) {
+        const auto t0 = Clock::now();
+        const auto t1 = Clock::now();
+        const int64_t d = std::chrono::duration_cast<std::chrono::nanoseconds>(t1 - t0).count();
+        zones::add(names[79], 3, d, d);
+        sink += d;
+    }
+    const auto b = Clock::now();
+    zones::perScopeNs = static_cast<double>(std::chrono::duration_cast<std::chrono::nanoseconds>(b - a).count()) / kIters + (sink < 0 ? 1 : 0);
+    zones::reset();
+}
 inline bool arm(std::string_view path) {
     if (output) return false;
+    calibrateZones();
     const std::string filename(path);
     output = std::fopen(filename.c_str(), "w");
     if (!output) return false;
@@ -87,6 +107,7 @@ inline void beginFrame() {
     const uint64_t st = simTicks.load();
     curInWindow = st >= kWindowBegin && st < kWindowEnd;
     if (st >= kWindowEnd) emitPerfWindow();
+    zones::reset();
     frameStart = Clock::now();
     firstVkWaitSite = ""; firstVkWaitMs = -1.0;
     ++frame; ticks = 0; tickMs = 0;
@@ -95,6 +116,7 @@ inline void beginFrame() {
 }
 inline unsigned long long u(Field f) { return static_cast<unsigned long long>(cur[std::to_underlying(f)].load()); }
 inline void endFrame(double ms) {
+    if (output) zones::emit(output, static_cast<unsigned long long>(frame));
     if (output) std::fprintf(output,
         "{\"type\":\"cpu\",\"frame\":%llu,\"ms\":%.6f,\"ticks\":%u,\"tick_total_ms\":%.6f,"
         "\"cpu_leaves\":%llu,\"dynamic_prop_leaves\":%llu,\"mech_bones\":%llu,"
