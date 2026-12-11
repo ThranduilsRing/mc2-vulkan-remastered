@@ -866,7 +866,7 @@ void GameCamera::render (void)
 		{
 			ZoneScopedN("GameCamera::render textureManagerRenderLists"); mc2_hitch2::Scope hitchGcL("gc.renderLists");
 			mc2::VkSceneRenderer::renderLists(mc2::renderSubmissions());			//This sends triangles down to the card.  All "rendering" to this point has been setting up tri lists
-			endFrameTexResolve();              // close the per-frame window — clears frameActive,
+			{ mc2_hitch2::Scope hitchTr("gc.texResolve"); endFrameTexResolve(); }   // PERF-42 // close the per-frame window — clears frameActive,
 			                                   // accumulates resolved-count, emits 600-frame summary
 			                                   // when due. No-op when killswitch OFF or already inactive.
 
