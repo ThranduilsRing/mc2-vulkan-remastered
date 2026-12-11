@@ -17,8 +17,9 @@ def win(frame, n, span, terrain, pose, dropped=6):
 
 def fixture_log():
     lines = ["[VK_GPU_PASSES v1] frame=122 n=120 span_ms=7.0 sum_ms=6.9 unattributed_ms=0.1 scopes=7 dropped=6 overflow=0 pose=- | VKIsl.SceneClear=0.7(x1.0)"]
-    lines += [win(500, 120, 90.0, 30.0, "p12"), win(620, 120, 40.0, 19.0, "p12"), win(740, 120, 42.0, 20.0, "p12"), win(760, 27, 80.0, 25.0, "p12")]
-    lines += [win(900, 120, 50.0, 15.0, "p25")]   # one full window only
+    # the engine tags only the flush at a pose change; the full windows of the pose before it carry pose=-
+    lines += [win(500, 120, 90.0, 30.0, "-"), win(620, 120, 40.0, 19.0, "-"), win(740, 120, 42.0, 20.0, "-"), win(760, 27, 80.0, 25.0, "p12")]
+    lines += [win(880, 120, 50.0, 15.0, "-"), win(900, 20, 50.0, 15.0, "p25")]   # one full window only
     return "\n".join(lines).encode()
 
 
@@ -48,7 +49,7 @@ def test_bookmark_files_match_driver_poses():
 
 def test_fixture_log_median_drops_camera_jump_window():
     wins = sheet.parse_pose_windows(fixture_log())
-    assert set(wins) == {"p12", "p25"}   # the pose=- window is not a pose sample
+    assert set(wins) == {"p12", "p25"}   # the pre-bookmark pose=- window (frame 122) is owned by no pose
     out = sheet.pose_ms(wins["p12"])
     assert out["windows"] == 2 and out["span"] == 41.0 and out["terrain"] == 19.5   # 90 ms hitch window dropped; the n=27 tail is not full
     assert sheet.tag(out["terrain"], "abc1234", "cap.log") == "19.50 ms [abc1234, cap.log, MEASURED]"
