@@ -6,7 +6,7 @@
 
 #include "Platform/DataPath.hpp"
 #include "VegetationAdapter.h"
-#include "GroundScatter.h" // declaration-only boundary (VEGETATION-06.1); compile-checked here
+#include "GroundScatter.h" // module boundary (VEGETATION-06.2); GroundScatter.cpp forwards onto this adapter
 #include "Platform/ContractProcess.hpp"
 #include "vegetation_population_cache.h"
 #include "../GameOS/gameos/load_scope.h"

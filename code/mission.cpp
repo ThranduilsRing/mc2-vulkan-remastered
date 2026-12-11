@@ -1162,7 +1162,7 @@ void Mission::destroy (bool initLogistics)
 	GpuMechBatcher::instance().onMapUnload();
 	GameAdapters::StaticProp::endMissionLate();
 	GameAdapters::Mech::endMission();
-	GameAdapters::Vegetation::missionUnloaded();
+	GameAdapters::GroundScatter::unload();
 
 	if (missionInterface)
 	{
