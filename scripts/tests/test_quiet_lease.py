@@ -48,6 +48,7 @@ def test_holder_and_children_pass():
     assert os.environ[quiet_lease.ID_ENV] == rec["id"]
     # a child sees the inherited id, not our pid
     rec["pid"] = os.getppid()
+    rec["created"] = quiet_lease._created(rec["pid"])   # else liveness compares our start time to the parent's (only within 2 s when the parent just spawned us)
     quiet_lease.path().write_text(json.dumps(rec), encoding="utf-8")
     assert quiet_lease.is_holder(quiet_lease.active())
 
