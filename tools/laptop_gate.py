@@ -1322,11 +1322,15 @@ def main():
                     help="with --sim: print the command list; with a scheduled run: print the host and its plan; runs nothing")
     ap.add_argument("--no-sim", action="store_true", help="gate only: skip diff-triggered sim rows after a PASS")
     ap.add_argument("--attached", action="store_true", help=argparse.SUPPRESS)   # set on the detached child: run in this process
+    ap.add_argument("--base", help="merge_gate --base ref (declared here so its value keeps its place: as an unknown option it went to "
+                    "parse_known_args' rest while its value became a positional, and the pair reached the remote reversed)")
     ap.add_argument("gate_args", nargs="*", help="extra merge_gate.py args (after --)")
     ap.add_argument("--quiet", action="store_true",
                     help="print only verdicts, gate rows, failures/warnings, artifact paths and the DEPLOY_FINGERPRINT lines; "
                          "the full output goes to a log (path on the last line)")
     a, rest = ap.parse_known_args()
+    if a.base:
+        rest = ["--base", a.base] + rest
     if not a.remote:
         import quiet_output
         if quiet_output.wanted(a):
