@@ -3,6 +3,7 @@
 #include <chrono>
 #include <string_view>
 #include "battle_bench_sink.h"
+#include "battle_bench_zones.h"
 
 namespace mc2::battlebench {
 // Block-time scope: charges steady_clock time to a wait field, main thread only.
@@ -10,10 +11,14 @@ struct WaitScope {
     Field field;
     std::chrono::steady_clock::time_point t0;
     bool on;
-    explicit WaitScope(Field f) : field(f), on(onMainThread) { if (on) t0 = std::chrono::steady_clock::now(); }
+    explicit WaitScope(Field f) : field(f), on(onMainThread) {
+        if (on) { t0 = std::chrono::steady_clock::now(); if (f == DrawRecordNs) zones::active = true; }   // PERF-42: named zones record inside this window
+    }
     ~WaitScope() {
-        if (on) add(field, static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(
-                               std::chrono::steady_clock::now() - t0).count()));
+        if (!on) return;
+        const auto ns = static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() - t0).count());
+        if (field == DrawRecordNs) { zones::active = false; zones::windowNs = static_cast<int64_t>(ns); }
+        add(field, ns);
     }
 };
 // First blocking vk-context/present wait of the frame: caller label and ms since beginFrame (main thread only).

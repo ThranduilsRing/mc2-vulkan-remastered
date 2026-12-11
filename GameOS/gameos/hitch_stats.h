@@ -11,6 +11,7 @@
 #include <new>
 
 #include "diagnostic_trace.h"
+#include "../../mclib/battle_bench_zones.h"
 #include <string_view>
 
 namespace mc2_hitch2 {
@@ -218,15 +219,32 @@ inline bool scopesWanted() {
     return wanted;
 }
 
+struct Scope;
+inline thread_local Scope* zoneTop = nullptr;   // innermost open Scope recording into the PERF-42 zone table (main thread, draw record window only)
 struct Scope {
     std::string_view name;
     std::chrono::steady_clock::time_point t0;
     bool ended;
-    explicit Scope(std::string_view n) : name(n), ended(!scopesWanted()) { if (!ended) t0 = std::chrono::steady_clock::now(); }
+    bool zoned = false;
+    int64_t childNs = 0;
+    Scope* parent = nullptr;
+    explicit Scope(std::string_view n) : name(n), ended(false) {
+        zoned = mc2::battlebench::zones::active;   // thread_local: true only on main inside the draw record window
+        if (zoned) { parent = zoneTop; zoneTop = this; }
+        if (!zoned && !scopesWanted()) ended = true;
+        else t0 = std::chrono::steady_clock::now();
+    }
     void end() {   // closes the scope early so a long function can be split into consecutive named spans
         if (ended) return;
         ended = true;
-        scopes().add(name, std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count());
+        const auto t1 = std::chrono::steady_clock::now();
+        if (scopesWanted()) scopes().add(name, std::chrono::duration<double, std::milli>(t1 - t0).count());
+        if (zoned) {
+            const int64_t incl = std::chrono::duration_cast<std::chrono::nanoseconds>(t1 - t0).count();
+            if (mc2::battlebench::zones::active) mc2::battlebench::zones::add(name.data(), name.size(), incl, incl - childNs);
+            if (parent) parent->childNs += incl;
+            if (zoneTop == this) zoneTop = parent;
+        }
     }
     ~Scope() { end(); }
 };
