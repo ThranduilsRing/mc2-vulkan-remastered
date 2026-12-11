@@ -105,10 +105,10 @@ struct RenderOptions {
     bool groundAo = true;
     // Scattered ground pebbles (small stones on open ground; the grass look is untouched). A player setting; ships OFF (owner 2026-12-11).
     bool groundPebbles = false;
-    // Sky + weather engine module (GameAdapters/SkyWeatherModule.h): the atmosphere (aerial perspective), volumetric cloud shadows and authored mission weather. Off = the classic frame (HDRI sky, legacy cloud shadows and rain). Ships ON.
-    bool skyWeather = true;
-    // Fog-of-war darkening (LIGHTING-08): terrain outside the visual range of your units is mildly darkened (the tuned strength, 15%). Render only; ships ON.
-    bool fogOfWarDarkening = true;
+    // Sky + weather engine module (GameAdapters/SkyWeatherModule.h): the atmosphere (aerial perspective), volumetric cloud shadows and authored mission weather. Off = the classic frame (HDRI sky, legacy cloud shadows and rain). Ships OFF (owner 12-11: mc2_01 read too dark).
+    bool skyWeather = false;
+    // Fog-of-war darkening (LIGHTING-08): terrain outside the visual range of your units is mildly darkened (the tuned strength, 15%). Render only; ships OFF (owner 12-11).
+    bool fogOfWarDarkening = false;
     // Advanced texture filtering, per texture class: anisotropy level 0 trilinear, 1..4 = 2x/4x/8x/16x (clamped to the device). Ships at 16x.
     int texAnisoTerrain = 4;
     int texAnisoProps = 4;
