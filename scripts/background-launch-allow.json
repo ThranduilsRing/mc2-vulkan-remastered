@@ -41,6 +41,7 @@
     "tools/tracy_capture_compare.py": "engine launcher through nofocus.spawn/run (vetted by exe_guard); launch-site audit 2026-10-10"
   },
   "direct_spawn": {
+    "tools/box/pick_repro.py": "GAMEPLAY-04.2 pick repro, runs ONLY on the Linux box as a gpu: row: launches ./mc2 under xvfb-run in its own process group (no console or desktop window exists there), own-pgid kill on teardown.",
     "tools/claudewatch/build.py": "Operator-run offline PyInstaller build of claudewatch.exe to completion; never launches the game.",
     "tools/ops/watchdog.py": "Runs ssh/git/python health tools to completion through console_child (plain subprocess only if console_child is missing); never launches the game.",
     "tools/proof_gc.py": "Starts its own `proof_gc.py --apply --symbols` as a detached background python through console_child (no window); never launches the game.",

@@ -32,7 +32,7 @@ class Game:
         env.update(extra_env or {})
         argv = ["xvfb-run", "-a", "-s", f"-screen 0 {w}x{h}x24", "./mc2", "--profile", "stock", "--mission", mission, "--duration", "1500"]
         self.fp = open(self.log, "w")
-        self.proc = subprocess.Popen(argv, cwd=str(I), env=env, stdout=self.fp, stderr=subprocess.STDOUT, start_new_session=True)
+        self.proc = subprocess.Popen(argv, cwd=str(I), env=env, stdout=self.fp, stderr=subprocess.STDOUT, start_new_session=True)  # background-launch: allow Linux box xvfb child, no console window exists there
         self.ackoff = 0
         self.frame = 0
 
