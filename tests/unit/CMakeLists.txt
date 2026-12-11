@@ -256,6 +256,7 @@ add_executable(mc2_tests
     test_mod_conflict.cpp     # MOD-LOAD-ORDER-CONFLICT-REPORT-1: pure conflict classifier + formatter (offline)
     test_variant_csv_modlint.cpp # UNIT-VARIANT-ADD-1 (S4): legacy chassis-CSV variant-block validator (VARC_ rules: stride/unreachable/dup-name/loadout-refs/truncation) (offline)
     test_modder_finding.cpp   # MODDER-FIRST-ERROR-SURFACE-1: shared finding struct + one-line context format + silent-fallback token probes (offline)
+    test_command_verbs.cpp    # INFRA-29: scenario-verb argument parsing (offline)
     test_qualified_id.cpp     # UNIT-ID-NAMESPACE-1: namespace:name convention + charset + deterministic override precedence (offline)
     test_weapon_events.cpp    # WEAPON-FACET-PRESENTATION-SCHEMA: WeaponFacet.fireExecutor binding + WeaponEvent->asset presentation grid + flat back-compat (offline)
     test_equipment_validator.cpp  # WEAPON-VALIDATOR-1: pure construction-rules validator for EquipmentDefinition/WeaponFacet (EQV_* findings) (offline)
