@@ -145,8 +145,8 @@ PY
 # ---------------------------------------------------------------------------
 # The Mission Editor ships with every cut freshly built (owner 2026-12-06: "it should always be current"); it used to be a stale copy
 # carried in $DEPLOY. Built from $REPO's HEAD, the same commit verify_binary_head just required of mc2.exe.
-echo "[editor] building the editor launcher and standalone editor at $(git -C "$REPO" rev-parse --short=12 HEAD)"
-(cd "$REPO" && py -3 scripts/ninja_build.py mc2_editor_launcher EditRel)
+echo "[editor] building the editor launcher at $(git -C "$REPO" rev-parse --short=12 HEAD)"
+(cd "$REPO" && py -3 scripts/ninja_build.py mc2_editor_launcher)
 # $DEPLOY is written below: a dev install (it holds .deployed_manifest.csv) must never be it. The 12-08 cut most likely wrote this
 # launcher over v0.4's Mission Editor.exe, which left the install manifest and its seed disagreeing with the exe on disk.
 [ ! -e "$DEPLOY/.deployed_manifest.csv" ] || { echo "[editor] FAIL: DEPLOY is a deployed dev install ($DEPLOY has .deployed_manifest.csv); stage a release lane and point DEPLOY at it"; exit 1; }
