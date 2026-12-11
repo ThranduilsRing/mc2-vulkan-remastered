@@ -64,6 +64,7 @@ namespace mc2::pilot { void updateCamera(GameCamera& cam); }
 #include <time.h>     // timestamped bookmark names
 #include "../GameAdapters/StaticPropRenderAdapter.h"  // M1 CI-gate: firewall bridge for frameBegin()
 #include "../GameAdapters/VegetationAdapter.h"         // vegetation card flush (post-renderLists)
+#include "../GameAdapters/GroundScatter.h"             // VEGETATION-06.2: module boundary the flush goes through
 #include "particles/batcher.h"  // GPU particle batcher flush (Stage 2' and beyond)
 #include "particles/spec_library.h"
 #include "gosfx/gosfxheaders.hpp"
@@ -901,7 +902,7 @@ void GameCamera::render (void)
 				const float vegCamCX = -vegEye.x - Terrain::mapTopLeft3d.x - vegHalfMap;
 				const float vegCamCY = vegEye.z - Terrain::mapTopLeft3d.y + vegHalfMap;
 				const float vegCamCZ = vegEye.y;
-				GameAdapters::Vegetation::flush(terrainLightDir_4f, missionTime,
+				GameAdapters::GroundScatter::flush({}, terrainLightDir_4f, missionTime,
 				                                vegCamCX, vegCamCY, vegCamCZ);
 			}
 			GameAdapters::StaticProp::flushLateCoverage();
