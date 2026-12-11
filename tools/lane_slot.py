@@ -55,6 +55,7 @@ CRASH_ARCHIVE = CRASH_ROOT
 # Disk budget (owner 12-09 "shrink our lane sizes"): acquire refuses a new slot when the installs drive (G:) or the worktree drive (A:) is
 # under these GiB free (env MC2_MIN_FREE_GB="G,A" overrides); the standing floor for every drive is 30 GB.
 MIN_FREE_GB = (50, 40, 40)   # G: installs, A: worktrees, C: system (ordered G,A,C)
+STALE_SECS = 3600            # status marks a busy slot STALE when nothing in it moved for this long and no warm build runs (report only: nothing is freed)
 RECENT_SECS = 600            # release leaves a scratch folder alone when any file in it changed this recently (an agent may still run)
 # Slot-local, git-ignored scratch and build trees that are NOT the warm pool (build64-ninja, build-cc-tests, build-cc-tgdump stay):
 # release deletes them, so a released slot costs its warm trees only (measured 12-09: scratch 52 GB + these trees 20 GB over 8 slots).
@@ -232,6 +233,65 @@ def slot_info(path, claimed):
     info["merged"] = (b is None or git(path, "merge-base", "--is-ancestor", b, integration(path))[0] == 0
                       or git(path, "rev-parse", "--verify", "-q", f"refs/archive/{b}")[0] == 0)
     return info
+
+
+def _gitdir(path):
+    g = Path(path) / ".git"
+    if g.is_file():
+        try:
+            line = g.read_text(encoding="utf-8").strip()
+        except OSError:
+            return None
+        return Path(line[8:]) if line.startswith("gitdir: ") else None
+    return g if g.is_dir() else None
+
+
+def slot_idle_secs(path, now=None):
+    """Seconds since anything a live lane touches in this slot last changed: its HEAD reflog (commit, checkout, rebase, reset), lane notes,
+    and the build trees' ninja/warm logs. None when none of those exist. File mtimes only (git index is excluded: `status` itself refreshes it)."""
+    now = time.time() if now is None else now
+    cands = []
+    gd = _gitdir(path)
+    if gd:
+        cands.append(gd / "logs" / "HEAD")
+    notes = Path(path) / "notes"
+    if notes.is_dir():
+        cands.append(notes)
+        cands += [f for f in notes.iterdir() if f.is_file()]
+    for tree in Path(path).glob("build*"):
+        cands += [tree / ".ninja_log", tree / "warm.log"]
+    ages = []
+    for c in cands:
+        try:
+            ages.append(now - c.stat().st_mtime)
+        except OSError:
+            pass
+    return max(0.0, min(ages)) if ages else None
+
+
+def warm_build_live(path):
+    from proc import pid_alive  # noqa: PLC0415
+    for tree in Path(path).glob("build*"):
+        pid = tree / "warm.pid"
+        try:
+            if pid.is_file() and pid_alive(int(pid.read_text().strip())):
+                return True
+        except (OSError, ValueError):
+            continue
+    return False
+
+
+def slot_stale(info, claim_age_s=None, idle_secs=None, warm_live=False, stale_secs=None):
+    """(stale, text): a BUSY slot whose lane shows no life: no live warm build, a registry claim/registration older than the window (or none),
+    and no file activity inside the window. Free slots are never stale. Pure: the caller supplies the readings."""
+    limit = STALE_SECS if stale_secs is None else stale_secs
+    if not info.get("exists") or is_free(info) or warm_live:
+        return False, ""
+    if claim_age_s is not None and claim_age_s < limit:
+        return False, ""
+    if idle_secs is not None and idle_secs < limit:
+        return False, ""
+    return True, "STALE: no activity for " + (fmt_age(int(idle_secs)) if idle_secs is not None else fmt_age(int(claim_age_s)) if claim_age_s is not None else "?+")
 
 
 def is_free(info):
@@ -781,6 +841,10 @@ def _status():
             continue
         who = held.get(norm(p))
         claim = f"{who[0]} ({fmt_age(who[1])})" if who else ""
+        if not retiring:
+            stale, why = slot_stale(i, who[1] if who else None, slot_idle_secs(p), warm_build_live(p))
+            if stale:
+                claim = (claim + " " if claim else "") + why   # a suffix: the fixed columns (free = ln[75:81]) that watchdog.collect_slots parses do not move
         label = 'RETIRING ' + (i['branch'] or '(detached)') if retiring else (i['branch'] or '(detached)')
         print(f"{os.path.basename(p)[-6:]:<8}{label:<44}{str(i['clean']):<7}{str(i['claimed']):<9}"
               f"{str(i['merged']):<7}{'yes' if not retiring and is_free(i) else 'no':<6}{claim}")

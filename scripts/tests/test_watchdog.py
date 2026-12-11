@@ -479,3 +479,14 @@ def test_collect_hb_reads_notes_and_ages(tmp_path):
     os.utime(d / "a", (NOW - 1500, NOW - 1500))
     got = {h["name"]: h for h in wd.collect_hb(paths(tmp_path), now=NOW)}
     assert got["a"]["note"] == "building" and int(got["a"]["age_s"]) == 1500 and got["b"]["note"] == ""
+
+
+def test_collect_slots_parses_stale_suffix_without_changing_free_or_claim(monkeypatch):
+    hdr = f"{'slot':<8}{'branch':<44}{'clean':<7}{'claimed':<9}{'merged':<7}{'free':<6}claim"
+    row = lambda n, b, free, claim: f"{n:<8}{b:<44}{'True':<7}{'True':<9}{'False':<7}{free:<6}{claim}"  # noqa: E731
+    out = "\n".join([hdr, row("slot01", "w1-cliff-s1", "no", "w1-cliff-s1 (9h47m) STALE: no activity for 5h00m"), row("slot02", "(detached)", "no", "STALE: no activity for 2h00m"),
+                     row("slot05", "(detached)", "yes", "")])
+    monkeypatch.setattr(wd, "run", lambda *a, **k: (0, out))
+    s = wd.collect_slots()
+    assert [x["stale"] for x in s["slots"]] == [True, True, False] and [x["free"] for x in s["slots"]] == [False, False, True]
+    assert s["claims"] == ["w1-cliff-s1"]
