@@ -546,7 +546,7 @@ def test_remote_nightly_builds_nifty_and_runs_contracts_plus_tier(tmp_path, monk
     monkeypatch.setattr(laptop_gate.subprocess, "run", git)
     monkeypatch.setattr(laptop_gate, "run", lambda cmd, log, **kw: (runs.append(cmd) or (0, 0)))
     laptop_gate._r_run("nightly-2026-11-12", ["--weekly" if weekly else "--nightly", "--base", "b" * 40])
-    assert any("claude/play-1113" in cmd for cmd in git_calls)
+    assert any(laptop_gate.NIGHTLY_BRANCH in cmd for cmd in git_calls)
     cmd = runs[-1]
     import merge_gate
     args = merge_gate.build_parser().parse_args(cmd[2:])
@@ -579,7 +579,8 @@ def test_scheduled_cli_uses_dated_evidence_instead_of_window(monkeypatch, tmp_pa
     monkeypatch.setattr(laptop_gate, "detach_self", lambda a: got.update(window=a.window, args=a.gate_args) or 0)
     assert laptop_gate.main() == 0
     assert got["window"].startswith("nightly-")
-    assert laptop_gate.gate_branch(got["window"]) == "claude/play-1113"
+    assert laptop_gate.gate_branch(got["window"]) == laptop_gate.NIGHTLY_BRANCH != "claude/play-1113"
+    assert laptop_gate.NIGHTLY_SRC == "origin/main"
     assert any(a in got["args"] for a in ("--nightly", "--weekly"))
 
 
@@ -994,3 +995,10 @@ def test_seed_delta_only_changed_files_plus_exe():
     theirs = {"mc2.exe": "aa", "a": "B1", "b": "old"}
     assert laptop_gate.seed_delta(mine, theirs) == ["b", "c", "mc2.exe"]
     assert laptop_gate.seed_delta(mine, {}) == ["a", "b", "c", "mc2.exe"]
+
+
+def test_pc_fallback_repo_is_maintools_not_parked_main():
+    assert laptop_gate.PC_REPO.as_posix().endswith("mc2-maintools")
+    assert "mc2-main" not in laptop_gate.PC_REPO.as_posix().replace("mc2-maintools", "")
+    assert laptop_gate.gate_branch("W1") == "claude/stage-W1"
+    assert laptop_gate.gate_branch("nightly-2026-12-10") == laptop_gate.NIGHTLY_BRANCH
