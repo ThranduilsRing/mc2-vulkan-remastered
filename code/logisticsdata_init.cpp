@@ -17,6 +17,7 @@
 #include "../GameOS/gameos/diagnostic_trace.h"
 #include "package_chassis.h"
 #include "unit_display_name.h"
+#include "chassis_vehicle_detect.h"
 #include "../GameOS/gameos/gos_render.h"
 #include "../GameOS/gameos/loading_pump_meter.h"
 #include "../GameOS/gameos/utils/mc2log.h"
@@ -629,11 +630,11 @@ mc2::prewarm::Sequence LogisticsData::loadVariants()
 		if ( job.compat )
 		{
 			// Not every CSV in a kit is a chassis (pilots, effects, component lists).
-			char head[64] = "";
-			char variantName[64] = "";
-			if ( mechFile.readString( 0, 0, head, sizeof( head ) ) != NO_ERR || S_stricmp( head, "BaseChassisInfo" ) != 0 ||
-				mechFile.readString( 23, 2, variantName, sizeof( variantName ) ) != NO_ERR )
+			if ( !chassisCsvLooksLikeChassis( mechFile ) )
+			{
+				MC2_LOG(Io, Info, "logistics: compat CSV {} is not a chassis CSV; skipped", job.path);
 				continue;
+			}
 		}
 		job.chassis = new LogisticsChassis();
 		job.chassis->init(&mechFile, job.chassisId);

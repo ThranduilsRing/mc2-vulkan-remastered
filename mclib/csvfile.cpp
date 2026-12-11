@@ -698,7 +698,9 @@ void CSVFile::close (void)
 //---------------------------------------------------------------------------
 long CSVFile::seekRowCol (DWORD row, DWORD col)
 {
-	if ((row > totalRows) || (col > totalCols))
+	// Rows are 1-based. Row 0 never matched the counting loop below: it read lines for 2^32 calls until the
+	// 32-bit file position wrapped and readLine dereferenced 4 GB past the image (mod-variants-crash-1).
+	if ((row == 0) || (row > totalRows) || (col > totalCols))
 		return -1;
 		
 	DWORD rowCount = 0;

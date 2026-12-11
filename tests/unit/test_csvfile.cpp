@@ -408,6 +408,30 @@ static bool chassisCsvIsVehicle(const char *itemRow)
 	return v;
 }
 
+TEST_CASE("CSVFile refuses row 0 and the compat-kit chassis check reads row 1")
+{
+	// mod-variants-crash-1: loadVariants checked a compat kit's CSV (mco-compat, exodus) with readString(0, 0).
+	// seekRowCol's counting loop never reaches row 0: it read 2^32 lines until the 32-bit position wrapped and
+	// readLine read 4 GB past the image (0xC0000005 in File::readLine). Row 0 now fails like any absent row.
+	struct Ram : CSVFile {
+		long load(const std::string& text) { auto r = File::open(text.data(), static_cast<int>(text.size())); return r == NO_ERR ? afterOpen() : r; }
+	};
+	std::string chassis = "BaseChassisInfo,,,\r\nIdentification,,,\r\n";
+	for (int r = 3; r <= 22; ++r) chassis += "row,x,,\r\n";
+	chassis += "VariantName,Anihilator Prime,,\r\n";
+	const std::string pilots = "PilotName,Rank,,\r\nJoe,1,,\r\n";
+	const std::string* const files[] = { &chassis, &pilots };
+	for (const std::string* text : files) {
+		Ram ram;
+		REQUIRE(ram.load(*text) == NO_ERR);
+		char cell[64] = "x";
+		CHECK(ram.readString(0, 0, cell, sizeof(cell)) == 1);
+		CHECK(ram.readString(0, 1, cell, sizeof(cell)) == 1);
+		CHECK(std::strcmp(cell, "x") == 0);
+		CHECK(chassisCsvLooksLikeChassis(ram) == (text == &chassis));
+	}
+}
+
 TEST_CASE("chassis classification reads component name from column 6")
 {
 	CHECK_FALSE(chassisCsvIsVehicle("Item0MasterId,12,-1,-1,36,Fusion Engine,NA"));      // mech row
