@@ -616,6 +616,7 @@ struct Options {
     float phase = -1.f;     // shoreline wave phase as a fraction of one swash cycle (0, 0.25, 0.5, 0.75 ...); < 0 = follow the clock
     float sweep = 0.f;      // degrees per second the field searchlight turns about its post (the beam, pool and glow follow)
     std::string forestTree = "data/tgl/pine1.tgl";   // the tree type of prop 0 and the forest (a mission's trees have alpha cutouts: pick one that does)
+    float forestRadius = 0.f;   // > 0: scatter the forest inside this radius (world units) of the patch centre, else over the whole patch
     int forest = 0;         // fixed-seed pine instances scattered over the land, each registered in the static-prop registry like a mission tree
     int sequence = 0;       // > 0: save this many consecutive frames from --capture-at as <capture>_NNNN.png
     float seqDt = 0.05f;    // scene seconds between sequence frames
@@ -658,6 +659,7 @@ bool parseArgs(int argc, char** argv, Options& o) {
         else if (a == "--yaw-rate") { std::string v; if (!value(v)) return false; o.yawRate = std::strtof(v.c_str(), nullptr); }
         else if (a == "--sweep") { std::string v; if (!value(v)) return false; o.sweep = std::strtof(v.c_str(), nullptr); }
         else if (a == "--forest-tree") { if (!value(o.forestTree)) return false; }
+        else if (a == "--forest-radius") { std::string v; if (!value(v)) return false; o.forestRadius = std::strtof(v.c_str(), nullptr); }
         else if (a == "--forest") { if (!number(o.forest, 0, 60000)) return false; }
         else if (a == "--sequence") { if (!number(o.sequence, 1, 600)) return false; }
         else if (a == "--seq-dt") { std::string v; if (!value(v)) return false; o.seqDt = std::strtof(v.c_str(), nullptr); }
@@ -1153,8 +1155,9 @@ int main(int argc, char** argv) {
             forestShapes.clear();
             if (options.forest > 0 && props[0].loaded) {
                 for (int made = 0, tries = 0; made < options.forest && tries < options.forest * 20; ++tries) {
-                    const float x = (forestNext() % 20000u) / 20000.f * (gHalf * 2.f - 120.f) - gHalf + 60.f;
-                    const float y = (forestNext() % 20000u) / 20000.f * (gHalf * 2.f - 120.f) - gHalf + 60.f;
+                    const float span = options.forestRadius > 0.f ? std::min(options.forestRadius, gHalf - 60.f) : gHalf - 60.f;
+                    const float x = (forestNext() % 20000u) / 20000.f * span * 2.f - span;
+                    const float y = (forestNext() % 20000u) / 20000.f * span * 2.f - span;
                     const float yaw = (forestNext() % 6283u) * 0.001f;
                     const float z = groundAt(heights, x, y);
                     if (z < landLine) continue;
