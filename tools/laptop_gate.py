@@ -652,6 +652,24 @@ def seed_identity():
     return why
 
 
+SEED_MAX_BYTES = 5 << 30
+
+
+def seed_delta(mine, theirs):
+    """Manifest relpaths whose sha256 the laptop's manifest (relpath -> sha256) lacks or holds differently; mc2.exe always rides."""
+    out = {r for r, row in mine.items() if (theirs.get(r) or "").lower() != (row.get("sha256") or "").lower()}
+    if "mc2.exe" in mine:
+        out.add("mc2.exe")
+    return sorted(out)
+
+
+def remote_manifest_shas():
+    """relpath -> sha256 from the laptop install's .deployed_manifest.csv ({} when absent)."""
+    m = INSTALL.replace("/", chr(92)) + "\\.deployed_manifest.csv"
+    out = ssh(f'cmd /c "if exist {m} type {m}"', check=False)[1]
+    return {r[0]: r[1] for r in list(csv.reader(out.splitlines()))[2:] if len(r) > 1}
+
+
 def seed():
     """Stream the PC's lean seed into C:/mc2gate/install when its identity is stale."""
     why = seed_identity()
@@ -660,16 +678,26 @@ def seed():
     print(f"laptop seed stale: {why}", flush=True)
     print("seeding laptop install from", PC_SEED, flush=True)
     t = time.time()
-    # A piped ssh stdin on Windows OpenSSH crawls (~0.5 MB/s); one tar file through scp, extracted on the laptop, is ~20x faster.
+    # Incremental: tar only manifest files whose sha256 differs from the laptop's own .deployed_manifest.csv. The old tar of the
+    # whole seed dir swept in unmanifested data/ extracts and cache/ (>31 GB). A piped ssh stdin on Windows OpenSSH crawls
+    # (~0.5 MB/s); one tar file through scp, extracted on the laptop, is ~20x faster.
     PC_TMP.mkdir(parents=True, exist_ok=True)
-    local = PC_TMP / "mc2gate-seed.tar"
+    local, listing = PC_TMP / "mc2gate-seed.tar", PC_TMP / "mc2gate-seed.lst"
+    mine = manifest_rows(PC_SEED / ".deployed_manifest.csv")
+    delta = seed_delta(mine, remote_manifest_shas())
+    size = sum(int(mine[r].get("bytes") or 0) for r in delta)
+    print(f"seed delta: {len(delta)} of {len(mine)} manifest files, {size >> 20} MB", flush=True)
+    if size > SEED_MAX_BYTES:
+        sys.exit(f"seed delta {size >> 20} MB exceeds the {SEED_MAX_BYTES >> 20} MB cap; refusing a bulk reseed")
     try:
-        if subprocess.run(["tar", "-cf", str(local), "-C", str(PC_SEED), "."], **console_child.child_kwargs()).returncode:
+        listing.write_text("\n".join(delta + [".deployed_manifest.csv"]) + "\n", encoding="utf-8")
+        if subprocess.run(["tar", "-cf", str(local), "-C", str(PC_SEED), "-T", str(listing)], **console_child.child_kwargs()).returncode:
             sys.exit("seed tar failed")
         scp(local, f"{HOST}:{G}/tmp/seed.tar")
         ssh(f"tar -xf {G}/tmp/seed.tar -C {INSTALL} && del {G.replace('/', chr(92))}\\tmp\\seed.tar")
     finally:
         local.unlink(missing_ok=True)
+        listing.unlink(missing_ok=True)
     want = sha256(PC_SEED / "mc2.exe")
     got = ssh(f'certutil -hashfile "{INSTALL}/mc2.exe" SHA256')[1].splitlines()[1].strip()
     if got.lower() != want.lower():
