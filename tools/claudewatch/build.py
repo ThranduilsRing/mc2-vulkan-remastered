@@ -7,7 +7,7 @@ import argparse, json, os, shutil, subprocess, sys, tempfile
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-SVC_KEY = "C:/ProgramData/claudewatch/mc2farm_ed25519"
+SVC_KEY = "C:/ProgramData/claudewatch/mc2farm_ed25519"  # drive-path: ok system service key location under ProgramData (read-only reference, nothing written)
 OUT = "A:/Games/mc2-ops/claudewatch"  # drive-path: ok
 
 

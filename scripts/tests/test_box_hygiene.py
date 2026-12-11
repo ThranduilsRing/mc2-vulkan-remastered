@@ -667,7 +667,7 @@ def test_diskwatch_simulation_resumes_while_cleanup_hangs(tmp_path):
     script.write_text(src)
     env = dict(os.environ, PATH=f"{fake}:{os.environ['PATH']}", DISKWATCH_CLEAN_TIMEOUT="2", DISKWATCH_INTERVAL="1")
     try:
-        subprocess.run(["bash", str(script)], env=env, timeout=4, capture_output=True)
+        subprocess.run(["bash", str(script)], env=env, timeout=4, capture_output=True, **console_child.child_kwargs(redirected=True))
     except subprocess.TimeoutExpired:
         pass
     sleeper.kill()
@@ -734,7 +734,7 @@ def test_reclaim_never_touches_a_held_lock_lane_unless_paused_and_then_only_old_
     w, m, env = lanes
     live = _reclaim_lane(w, "box-lane-05", {"old00001": 300})
     frozen = _reclaim_lane(w, "box-lane-06", {"old00001": 300, "old00002": 200, "young001": 30})
-    holders = [subprocess.Popen(["bash", "-c", f'exec 8>>"{(w / "lanes" / k / ".lane.lock").as_posix()}"; flock -n 8 && sleep 20'])
+    holders = [subprocess.Popen(["bash", "-c", f'exec 8>>"{(w / "lanes" / k / ".lane.lock").as_posix()}"; flock -n 8 && sleep 20'], **console_child.child_kwargs(redirected=True))
                for k in ("box-lane-05", "box-lane-06")]
     time.sleep(1)
     try:
@@ -798,7 +798,7 @@ def test_diskwatch_simulation_critical_runs_reclaim_before_stopping_anything(tmp
     script.write_text((BOX / "mc2-diskwatch.sh").read_text().replace("/workspace", str(ws)))
     env = dict(os.environ, PATH=f"{fake}:{os.environ['PATH']}", DISKWATCH_INTERVAL="1")
     try:
-        subprocess.run(["bash", str(script)], env=env, timeout=4, capture_output=True)
+        subprocess.run(["bash", str(script)], env=env, timeout=4, capture_output=True, **console_child.child_kwargs(redirected=True))
     except subprocess.TimeoutExpired:
         pass
     seen = calls.read_text().splitlines()
