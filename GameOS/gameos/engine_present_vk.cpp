@@ -1908,20 +1908,12 @@ bool EnginePresentVk::init(VulkanContext& ctx, SDL_Window* window, uint32_t w, u
     };
 
     VkSurfaceKHR rawSurface = VK_NULL_HANDLE;
-    s.offscreen = mc2::gate::get<"MC2_HEADLESS_PRESENT">();
-    if (s.offscreen) {
-        // Use the same composite and frame retirement as the existing offscreen path.
-        // A headless surface is optional; neither path needs an acquire or a swapchain.
-        if (vkCreateHeadlessSurfaceEXT) {
-            const VkHeadlessSurfaceCreateInfoEXT info{VK_STRUCTURE_TYPE_HEADLESS_SURFACE_CREATE_INFO_EXT};
-            if (vkCreateHeadlessSurfaceEXT(s.inst, &info, nullptr, &rawSurface) != VK_SUCCESS)
-                rawSurface = VK_NULL_HANDLE;
-        }
-        plog("MC2_HEADLESS_PRESENT=1: full offscreen composite, surface=%s",
-             rawSurface ? "VK_EXT_headless_surface" : "none");
-    } else if (!SDL_Vulkan_CreateSurface(window_, s.inst, nullptr, &rawSurface)) {
+    // MC2_HEADLESS_PRESENT: same surface and device as the normal path (the shared device is built with present support), but the frame
+    // takes the existing offscreen route: composite + capture readback, no swapchain acquire, no vkQueuePresentKHR.
+    if (!SDL_Vulkan_CreateSurface(window_, s.inst, nullptr, &rawSurface))
         return fail(std::string("SDL_Vulkan_CreateSurface: ") + SDL_GetError());
-    }
+    s.offscreen = mc2::gate::get<"MC2_HEADLESS_PRESENT">();
+    if (s.offscreen) plog("MC2_HEADLESS_PRESENT=1: full offscreen composite, no swapchain present.");
     s.surface = mc2vk::OwnedSurface(s.inst, rawSurface);
     if (!s.offscreen && mc2::platform::AllowOffscreenPresentFallback()) {
         // Xvfb is only presentable from the GPU its loader picks; on the others no queue family supports the window surface.
