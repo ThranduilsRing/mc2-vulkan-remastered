@@ -44,6 +44,8 @@ const float kSwashScale = 100.0, kSwashAmp = 0.30;
 #include "include/rt_sun_shadow.glsl"
 #endif
 #include "../include/render_contract.hglsl"
+#define MC2_FOG_HAZE_FN 1
+#include "../include/fog_policy.hglsl"   // LOOK-FOG-REFL-1: shared haze helpers (mc2ReflectionLegHaze)
 layout(set = 1, binding = 1, std430) readonly buffer TerrainHeightBuf { float heights[]; } uH;
 layout(set = 1, binding = 10, std430) readonly buffer TerrainVisualHeightBuf { float heightsFine[]; };
 float sampleH(int x, int y) {
@@ -195,6 +197,13 @@ layout(set = 0, binding = 1, std140) uniform WaterFsParams {
     vec4 debug;           // x attribution (z = baked-reflection march steps, 0 = 8, from Reflection quality); x: 0 normal; 1 march; 2 HDRI; 3 waves; 4 movers; 5 shore; 6 post-discard
     vec4 swash;           // tune-mode shoreline: (phase speed, front base (wu), front amplitude (wu), pulse width (wu))
     vec4 foam;            // tune-mode shore foam: (strength, 0 = off (owner 11-28), waterline gain, wash gain, unused)
+    // LOOK-FOG-REFL-1: the post pass's haze inputs (fillWorldFogParams), so the reflected leg hazes by the same curve/colour.
+    vec4 hazeColor;       // fog colour rgb, fogMax
+    vec4 hazeRange;       // hazeStart, hazeFull (source wu), fog profile (4 = Off), horizon clamp on
+    vec4 hazeHorizon;     // horizonFadeStartSin, horizonFadeEndSin, reflection haze on (0/1), unused
+    vec4 hazeAtmoParams;  // u_atmoParams
+    vec4 hazeAtmoSun;     // u_atmoSun
+    vec4 hazeAtmoColor;   // u_atmoColor
 } F;
 
 // RUNG-6.5 WATER-REFLECTION PORT: HDRI equirect (copy-once import of GL's
@@ -220,6 +229,7 @@ vec2 bakedReflectionUV(vec2 p) {
     return vec2(p.x + F.bake.y, F.bake.y - p.y) / F.bake.x;
 }
 
+float gReflHit = 0.0;   // LOOK-FOG-REFL-1: the secant hit distance (wu) of the last bakedReflection, for the reflected-leg haze
 vec4 bakedReflection(vec3 origin, vec3 ray) {
     if (ray.z <= 0.001) return vec4(0);
     // A conservative max over the whole map bounds the finite ray segment.
@@ -242,6 +252,7 @@ vec4 bakedReflection(vec3 origin, vec3 ray) {
         if (height > 0 && gap <= 0) {
             // One secant refinement removes the fixed-step silhouette bands.
             float hit = mix(previousT, t, clamp(previousGap / max(previousGap - gap, 0.001), 0, 1));
+            gReflHit = hit;
             return textureLod(u_waterReflection, bakedReflectionUV((origin + ray * hit).xy), 0);
         }
         previousT = t; previousGap = gap;
@@ -1033,16 +1044,29 @@ void main(void)
         reflectCol = skyReflCol;   // default reflection = sky (fallback/base)
         //PORT-END:waterReflSetup
         vec4 geometry=vec4(0);
+        float reflLeg = 0.0;   // water->hit distance (wu) for the reflected-leg haze
         if (debugMode != 1 && F.DEEP_COLOR.w < -0.5) {
             geometry = bakedReflection(WorldPos, rdir);
             geometry.rgb *= vec3(F.bake.zw, F.SHALLOW_COLOR.w);
+            reflLeg = gReflHit;
         } else if (F.DEEP_COLOR.w > 0.5) {
             vec2 reflectionUV=gl_FragCoord.xy/u_waterScreenSize + reactive.xy*0.015;
             if (all(greaterThan(reflectionUV,vec2(0))) && all(lessThan(reflectionUV,vec2(1)))) {
                 vec2 halfTexel = 0.5 / vec2(textureSize(u_waterReflection, 0));
                 reflectionUV = clamp(reflectionUV, halfTexel, 1.0 - halfTexel);
                 geometry=texture(u_waterReflection,reflectionUV);
+                reflLeg = length(WorldPos - F.f0.yzw);   // planar High: no hit distance in the half-res image; proxy = the water point's own eye distance (ESTIMATE)
             }
+        }
+        // LOOK-FOG-REFL-1: haze the reflected geometry over the water->hit leg only; the post pass hazes eye->water, so the sum is the full path.
+        if (F.hazeHorizon.z > 0.5 && geometry.a > 0.0 && reflLeg > 0.0) {
+            vec3  eyeToWater = WorldPos - F.f0.yzw;
+            float d1 = length(eyeToWater);
+            vec4  hz = mc2ReflectionLegHaze(F.hazeColor.rgb, F.hazeColor.w, F.hazeRange.x, F.hazeRange.y, int(F.hazeRange.z + 0.5),
+                                            F.hazeRange.w > 0.5 ? 1 : 0, F.hazeHorizon.x, F.hazeHorizon.y,
+                                            F.hazeAtmoParams, F.hazeAtmoSun, F.hazeAtmoColor,
+                                            d1, -eyeToWater.z / max(d1, 1e-3), reflLeg, rdir.z, WorldPos, WorldPos + rdir * reflLeg);
+            geometry.rgb = mix(geometry.rgb, hz.rgb, hz.a);
         }
         //PORT-BEGIN:waterReflMix
         PREC float fres = REFL_F0 + (1.0 - REFL_F0) * pow(1.0 - max(dot(waveN, vdir), 0.0), 5.0);

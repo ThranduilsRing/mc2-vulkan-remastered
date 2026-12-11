@@ -97,7 +97,7 @@ struct RenderOptions {
     bool mechLabLocations = false;
     // Mech bay view, apart from the lab's (owner 12-03: the bay defaults to CLASSIC whatever the lab shows): true = EXPERIMENTAL LAYOUT.
     bool mechBayExperimental = false;
-    // Draw distance (fog profile): 0 Stock (9000->18000 wu haze), 1 Balanced, 2 Performance, 3 RT-headroom.
+    // Draw distance (fog profile): 0 Stock (9000->18000 wu haze), 1 Balanced, 2 Performance, 3 RT-headroom, 4 Off (no range haze).
     int drawDistance = 0;
     // Analytic atmosphere (distance extinction + height fog, HG sun in-scatter): 0 Off, 1 Low (extinction only), 2 High.
     int atmosphereQuality = 2;
@@ -201,7 +201,7 @@ inline constexpr Option kOptions[] = {
     detail::longOpt ("TextureQuality",                &RenderOptions::textureQuality, -1, 3),
     detail::boolOpt ("MechLabLocations",              &RenderOptions::mechLabLocations),
     detail::boolOpt ("MechBayExperimental",           &RenderOptions::mechBayExperimental),
-    detail::longOpt ("DrawDistance",                  &RenderOptions::drawDistance, 0, 3),
+    detail::longOpt ("DrawDistance",                  &RenderOptions::drawDistance, 0, 4),
     detail::longOpt ("AtmosphereQuality",             &RenderOptions::atmosphereQuality, 0, 2),
     detail::longOpt ("ValleyFog",                     &RenderOptions::valleyFog, 0, 2),
     detail::longOpt ("CameraView",                    &RenderOptions::cameraView, 0, 2),

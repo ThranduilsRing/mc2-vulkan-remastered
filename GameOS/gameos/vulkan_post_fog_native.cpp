@@ -839,10 +839,12 @@ void gosPostProcess::fillWorldFogParams(EdgeFogParams& p) const {
     p.u_fogHeight = edgeFogHeight_;
     // Fog profile (DrawDistance): source wu = effective / 1.5. Stock (0) keeps edgeFogMax_ and the shader's own haze range.
     static constexpr float kHaze[4][2] = {{6000.0f, 12000.0f}, {4667.0f, 9333.0f}, {3333.0f, 6667.0f}, {2333.0f, 4667.0f}};
-    const int profile = std::clamp(mc2::options::current().drawDistance, 0, 3);
-    p.u_fogMax = profile ? 1.0f : edgeFogMax_;
-    p.u_hazeStart = kHaze[profile][0];
-    p.u_hazeFull = kHaze[profile][1];
+    // Profile 4 = Off: the shader drops the range haze; the map-edge fade keeps Stock's fogMax and seal.
+    const int profile = std::clamp(mc2::options::current().drawDistance, 0, 4);
+    const int hazeRow = profile == 4 ? 0 : profile;
+    p.u_fogMax = (profile && profile != 4) ? 1.0f : edgeFogMax_;
+    p.u_hazeStart = kHaze[hazeRow][0];
+    p.u_hazeFull = kHaze[hazeRow][1];
     p.u_fogProfile = profile;
     p._pad1 = 0.0f;
     p.u_waterElevation = waterElevation_;

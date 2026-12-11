@@ -61,7 +61,7 @@
           "matrix_stride": null,
           "name": "poolLights",
           "offset": 0,
-          "type": "_6192"
+          "type": "_6906"
         }
       ],
       "name": "TerrainLightPoolVK"
@@ -100,7 +100,7 @@
           "matrix_stride": null,
           "name": "stamps",
           "offset": 0,
-          "type": "_5295"
+          "type": "_5993"
         },
         {
           "array_stride": 4,
@@ -920,6 +920,20 @@
           "name": "shoreSwashRunAmp",
           "offset": 568,
           "type": "float"
+        },
+        {
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "bakedDetail",
+          "offset": 572,
+          "type": "int"
+        },
+        {
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "groundRockLook",
+          "offset": 576,
+          "type": "int"
         }
       ],
       "name": "TerrainFrameUBO"
@@ -1044,6 +1058,48 @@
           "matrix_stride": null,
           "name": "foam",
           "offset": 256,
+          "type": "vec4"
+        },
+        {
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "hazeColor",
+          "offset": 272,
+          "type": "vec4"
+        },
+        {
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "hazeRange",
+          "offset": 288,
+          "type": "vec4"
+        },
+        {
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "hazeHorizon",
+          "offset": 304,
+          "type": "vec4"
+        },
+        {
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "hazeAtmoParams",
+          "offset": 320,
+          "type": "vec4"
+        },
+        {
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "hazeAtmoSun",
+          "offset": 336,
+          "type": "vec4"
+        },
+        {
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "hazeAtmoColor",
+          "offset": 352,
           "type": "vec4"
         }
       ],
