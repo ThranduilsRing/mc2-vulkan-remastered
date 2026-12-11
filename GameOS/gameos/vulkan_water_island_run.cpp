@@ -111,19 +111,130 @@ bool vk_water_detail::record_reflection(WaterIsland* s, VkCommandBuffer cb, bool
         VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT,VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,VK_ACCESS_SHADER_READ_BIT);
     dr::memoryBarrier(ctx,cb,VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT|VK_PIPELINE_STAGE_2_TRANSFER_BIT,
         VK_ACCESS_2_SHADER_READ_BIT|VK_ACCESS_2_TRANSFER_READ_BIT,VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,VK_ACCESS_2_SHADER_WRITE_BIT);
-    mc2vk::infra::bind(cb,VK_PIPELINE_BIND_POINT_COMPUTE,s->maskCompute.get());
-    vkCmdBindDescriptorSets(cb,VK_PIPELINE_BIND_POINT_COMPUTE,s->maskLayout.get(),0,1,&s->maskSet,0,nullptr);
-    for (int32_t pass=0; pass<4; ++pass) {
-        const int32_t params[5] = {pass, pass == 3 ? planar.offset.x : x0, pass == 3 ? planar.offset.y : y0,
-                                   pass == 3 ? planar.offset.x + static_cast<int32_t>(planar.extent.width) : x1,
-                                   pass == 3 ? planar.offset.y + static_cast<int32_t>(planar.extent.height) : y1};
+    // PERF-51: MC2_VK_WATER_MASK picks the exact fast stages (1 blocks, 2 fused dilation, 4 depth expand); 0 is the legacy 4-dispatch chain.
+    // Bit 8 also runs the legacy chain into reference buffers and logs bitmap/depth mismatch counts and content hashes.
+    static const int maskGate = mc2::gate::get<"MC2_VK_WATER_MASK">();
+    const int32_t blockCount = ((s->w + 7) / 8) * ((s->h + 7) / 8);
+    const int32_t radiusX = (static_cast<int32_t>(std::ceil(static_cast<float>(s->w) * 0.009f)) + 8) / 8;
+    const int32_t radiusY = (static_cast<int32_t>(std::ceil(static_cast<float>(s->h) * 0.009f)) + 8) / 8;
+    const bool fastBlocks = (maskGate & 1) != 0 && s->maskBlocksFast;
+    bool fastDilate = (maskGate & 2) != 0 && s->maskDilateFast && radiusX <= 8 && radiusY <= 8;
+    if (fastDilate && !fastBlocks && !(maskGate & 4)) fastDilate = false;   // the legacy depth pass reads plane 0 only
+    const bool fastDepth = (maskGate & 4) != 0 && s->maskDepthFast;
+    const bool maskDebug = (maskGate & 8) != 0 && s->maskSetRef && s->maskCompareFast && s->maskCountersDev;
+    const int32_t blockPlane = fastBlocks && fastDilate ? blockCount : 0;                 // where the undilated block flags land
+    const int32_t finalPlane = fastDilate ? (blockPlane == 0 ? blockCount : 0) : 0;       // where the dilated flags land
+    const int32_t depthRect[4] = {planar.offset.x, planar.offset.y, planar.offset.x + static_cast<int32_t>(planar.extent.width),
+                                  planar.offset.y + static_cast<int32_t>(planar.extent.height)};
+    auto push = [&](const int32_t (&params)[8]) {
         vkCmdPushConstants(cb,s->maskLayout.get(),VK_SHADER_STAGE_COMPUTE_BIT,0,sizeof(params),params);
-        const int32_t width = params[3] - params[1];
-        const int32_t height = params[4] - params[2];
-        vkCmdDispatch(cb,(width+15)/16,(height+15)/16,1);
+    };
+    auto computeBarrier = [&]() {
         dr::memoryBarrier(ctx,cb,VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,VK_ACCESS_2_SHADER_WRITE_BIT,
-            pass==3 ? VK_PIPELINE_STAGE_2_TRANSFER_BIT : VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
-            pass==3 ? VK_ACCESS_2_TRANSFER_READ_BIT : VK_ACCESS_2_SHADER_READ_BIT|VK_ACCESS_2_SHADER_WRITE_BIT);
+            VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,VK_ACCESS_2_SHADER_READ_BIT|VK_ACCESS_2_SHADER_WRITE_BIT);
+    };
+    auto legacyChain = [&](VkDescriptorSet set, bool toTransfer) {
+        mc2vk::infra::bind(cb,VK_PIPELINE_BIND_POINT_COMPUTE,s->maskCompute.get());
+        vkCmdBindDescriptorSets(cb,VK_PIPELINE_BIND_POINT_COMPUTE,s->maskLayout.get(),0,1,&set,0,nullptr);
+        for (int32_t pass=0; pass<4; ++pass) {
+            const int32_t params[8] = {pass, pass == 3 ? planar.offset.x : x0, pass == 3 ? planar.offset.y : y0,
+                                       pass == 3 ? planar.offset.x + static_cast<int32_t>(planar.extent.width) : x1,
+                                       pass == 3 ? planar.offset.y + static_cast<int32_t>(planar.extent.height) : y1, 0, 0, 0};
+            push(params);
+            const int32_t width = params[3] - params[1];
+            const int32_t height = params[4] - params[2];
+            vkCmdDispatch(cb,(width+15)/16,(height+15)/16,1);
+            const bool last = pass==3 && toTransfer;
+            dr::memoryBarrier(ctx,cb,VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,VK_ACCESS_2_SHADER_WRITE_BIT,
+                last ? VK_PIPELINE_STAGE_2_TRANSFER_BIT : VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
+                last ? VK_ACCESS_2_TRANSFER_READ_BIT : VK_ACCESS_2_SHADER_READ_BIT|VK_ACCESS_2_SHADER_WRITE_BIT);
+        }
+    };
+    if (maskGate & 7) {
+        if (maskDebug) {
+            // Counters of the frame that last used this slot are final now (its fence was waited before recording).
+            if (s->maskCountersPending[par]) {
+                uint32_t c[8]{};
+                if (s->maskCounters[par].read(c,sizeof(c))) {
+                    static uint32_t proofFrames = 0;
+                    const bool bad = c[0] != 0 || c[1] != 0 || c[2] != c[3] || c[4] != c[5];
+                    if (bad || (proofFrames++ % 30) == 0)
+                        vlog("WATER_MASK_PROOF %s bmpMismatch=%u depthMismatch=%u bmpHashRef=%08x bmpHashNew=%08x depthHashRef=%08x depthHashNew=%08x wetBlocks=%u wetDepthTexels=%u",
+                             bad ? "MISMATCH" : "ok",c[0],c[1],c[2],c[3],c[4],c[5],c[6],c[7]);
+                }
+                s->maskCountersPending[par] = false;
+            }
+            legacyChain(s->maskSetRef,false);
+            vkCmdFillBuffer(cb,s->maskCountersDev.get(),0,8*sizeof(uint32_t),0);
+            dr::memoryBarrier(ctx,cb,VK_PIPELINE_STAGE_2_TRANSFER_BIT|VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
+                VK_ACCESS_2_TRANSFER_WRITE_BIT|VK_ACCESS_2_SHADER_WRITE_BIT,VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
+                VK_ACCESS_2_SHADER_READ_BIT|VK_ACCESS_2_SHADER_WRITE_BIT);
+        }
+        vkCmdBindDescriptorSets(cb,VK_PIPELINE_BIND_POINT_COMPUTE,s->maskLayout.get(),0,1,&s->maskSet,0,nullptr);
+        // Stage 1: block flags.
+        if (fastBlocks) {
+            mc2vk::infra::bind(cb,VK_PIPELINE_BIND_POINT_COMPUTE,s->maskBlocksFast.get());
+            const int32_t params[8] = {0,x0,y0,x1,y1,0,blockPlane,0};
+            push(params);
+            vkCmdDispatch(cb,(x1-x0+1)/2,(y1-y0+1)/2,1);
+        } else {
+            mc2vk::infra::bind(cb,VK_PIPELINE_BIND_POINT_COMPUTE,s->maskCompute.get());
+            const int32_t params[8] = {0,x0,y0,x1,y1,0,0,0};
+            push(params);
+            vkCmdDispatch(cb,(x1-x0+15)/16,(y1-y0+15)/16,1);
+        }
+        computeBarrier();
+        // Stage 2: dilation.
+        if (fastDilate) {
+            mc2vk::infra::bind(cb,VK_PIPELINE_BIND_POINT_COMPUTE,s->maskDilateFast.get());
+            const int32_t params[8] = {0,x0,y0,x1,y1,blockPlane,finalPlane,0};
+            push(params);
+            vkCmdDispatch(cb,(x1-x0+15)/16,(y1-y0+15)/16,1);
+        } else {
+            mc2vk::infra::bind(cb,VK_PIPELINE_BIND_POINT_COMPUTE,s->maskCompute.get());
+            for (int32_t pass=1; pass<=2; ++pass) {
+                const int32_t params[8] = {pass,x0,y0,x1,y1,0,0,0};
+                push(params);
+                vkCmdDispatch(cb,(x1-x0+15)/16,(y1-y0+15)/16,1);
+                computeBarrier();
+            }
+        }
+        if (fastDilate) computeBarrier();
+        // Stage 3: planar depth (0 wet / 1 dry), then the buffer-to-image copy reads it.
+        if (fastDepth) {
+            mc2vk::infra::bind(cb,VK_PIPELINE_BIND_POINT_COMPUTE,s->maskDepthFast.get());
+            const int32_t params[8] = {2,depthRect[0],depthRect[1],depthRect[2],depthRect[3],finalPlane,0,0};
+            push(params);
+            const int32_t groups = ((depthRect[2] - 1) >> 2) - (depthRect[0] >> 2) + 1;
+            vkCmdDispatch(cb,(groups+15)/16,(depthRect[3]-depthRect[1]+15)/16,1);
+        } else {
+            mc2vk::infra::bind(cb,VK_PIPELINE_BIND_POINT_COMPUTE,s->maskCompute.get());
+            const int32_t params[8] = {3,depthRect[0],depthRect[1],depthRect[2],depthRect[3],0,0,0};
+            push(params);
+            vkCmdDispatch(cb,(depthRect[2]-depthRect[0]+15)/16,(depthRect[3]-depthRect[1]+15)/16,1);
+        }
+        if (maskDebug) {
+            computeBarrier();
+            mc2vk::infra::bind(cb,VK_PIPELINE_BIND_POINT_COMPUTE,s->maskCompareFast.get());
+            const int32_t bmp[8] = {0,x0,y0,x1,y1,finalPlane,0,0};
+            push(bmp);
+            vkCmdDispatch(cb,(x1-x0+15)/16,(y1-y0+15)/16,1);
+            const int32_t dep[8] = {1,depthRect[0],depthRect[1],depthRect[2],depthRect[3],0,0,0};
+            push(dep);
+            vkCmdDispatch(cb,(depthRect[2]-depthRect[0]+15)/16,(depthRect[3]-depthRect[1]+15)/16,1);
+            dr::memoryBarrier(ctx,cb,VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,VK_ACCESS_2_SHADER_WRITE_BIT,
+                VK_PIPELINE_STAGE_2_COPY_BIT|VK_PIPELINE_STAGE_2_TRANSFER_BIT,VK_ACCESS_2_TRANSFER_READ_BIT);
+            const VkBufferCopy cc{0,0,8*sizeof(uint32_t)};
+            vkCmdCopyBuffer(cb,s->maskCountersDev.get(),s->maskCounters[par].get(),1,&cc);
+            dr::memoryBarrier(ctx,cb,VK_PIPELINE_STAGE_2_TRANSFER_BIT,VK_ACCESS_2_TRANSFER_WRITE_BIT,
+                VK_PIPELINE_STAGE_2_TRANSFER_BIT,VK_ACCESS_2_TRANSFER_READ_BIT);
+            s->maskCountersPending[par] = true;
+        }
+        // The depth copy below reads the SSBO the last stage wrote.
+        dr::memoryBarrier(ctx,cb,VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,VK_ACCESS_2_SHADER_WRITE_BIT,
+            VK_PIPELINE_STAGE_2_TRANSFER_BIT,VK_ACCESS_2_TRANSFER_READ_BIT);
+    } else {
+        legacyChain(s->maskSet,true);
     }
     }
     {

@@ -1,0 +1,11 @@
+{
+  "schema_v": 1,
+  "mission": "mc2_10",
+  "_note": "PERF-51 planar-reflection mask A/B poses: the mc2_10_water.json shore sites at 12 and 25 deg pitch (never top-down), low and pulled back, so live water sits in the reflection scissor.",
+  "bookmarks": [
+    {"name": "p51_shore_w12", "pos": [-4416.0, -1984.0, 0.0], "rot": 73.75, "proj": 12.0, "alt": 850.0, "covers": ["water", "shoreline"]},
+    {"name": "p51_shore_w25", "pos": [-4416.0, -1984.0, 0.0], "rot": 73.75, "proj": 25.0, "alt": 850.0, "covers": ["water", "shoreline"]},
+    {"name": "p51_shore_se12", "pos": [5184.0, -5824.0, 0.0], "rot": 163.75, "proj": 12.0, "alt": 820.0, "covers": ["water", "shoreline"]},
+    {"name": "p51_shore_se25", "pos": [5184.0, -5824.0, 0.0], "rot": 163.75, "proj": 25.0, "alt": 820.0, "covers": ["water", "shoreline"]}
+  ]
+}

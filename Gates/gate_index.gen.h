@@ -417,6 +417,7 @@ inline constexpr IndexEntry kIndex[kGateCount] = {
     {"MC2_VK_RT_SELFTEST", Kind::Bool, Rule::Std, {}},
     {"MC2_VK_SHARED_GBUFFER", Kind::Bool, Rule::Lead0Kill, {}},
     {"MC2_VK_SUN_CACHE_PX", Kind::Float, Rule::Prefix, {}},
+    {"MC2_VK_WATER_MASK", Kind::Int, Rule::Prefix, {}},
     {"MC2_VSYNC", Kind::Bool, Rule::Lead1, {}},
     {"MC2_VULKAN_SPV_DIR", Kind::String, Rule::Std, {}},
     {"MC2_VULKAN_VALIDATION", Kind::String, Rule::Std, {}},
