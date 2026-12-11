@@ -810,7 +810,7 @@ void main() {
 #ifdef MC2_RT_SUN_SHADOWS
         // The ray result only matters below min(staticS, dynS) (shadow = min(M(staticS), dynS), M(x) >= x): that is its ceiling.
         if (TS_enableShadows!=0)
-            staticS=rtSunTerrainTreeShadow(v_worldPos,shadowN,staticS,1.0);   // sun weight is world-fixed (a29940ac6): no screen-footprint fade
+            staticS=rtSunTerrainTreeShadow(v_worldPos,shadowN,staticS,1.0,dynS);   // sun weight is world-fixed (a29940ac6): no screen-footprint fade
         if (TS_enableShadows!=0 && v_worldPos.z>=uT.shorelineWaterElev)
             staticS=min(staticS,rtSunShadowFactorCeil(v_worldPos,shadowN,moverFrame.sun.xyz,false,min(staticS,dynS)));
 #endif
