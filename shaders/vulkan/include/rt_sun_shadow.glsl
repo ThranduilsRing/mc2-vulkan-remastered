@@ -232,7 +232,9 @@ float rtSunTerrainTreeShadow(vec3 worldPos, vec3 N, float baked, float weight) {
     // Replacing the baked tree mask needs a ray that reaches past the far edge of the map.
     vec3 sun = normalize(moverFrame.sun.xyz);
     float rayEnd = max(512.0, 2.0 * span / max(length(sun.xy), 0.01));
-    float nearShadow = min(terrainAndProps, rtSunTreeShadow(worldPos, N, rayEnd));
+    // The tree term is mix(floor, 1, hit) >= floor, so where the ground and props are already at the floor it cannot lower the minimum: no ray.
+    float nearShadow = terrainAndProps;
+    if (terrainAndProps > sunShadowFloor(0.4)) nearShadow = min(terrainAndProps, rtSunTreeShadow(worldPos, N, rayEnd));
     float under = smoothstep(0.0, TERRAIN_WATER_SHADOW_DEPTH, uT.shorelineWaterElev - worldPos.z);
     return mix(baked, mix(nearShadow, 1.0, under), weight);
 }
