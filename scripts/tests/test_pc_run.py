@@ -146,7 +146,7 @@ def test_detached_worktree_names_its_install_after_the_worktree_not_the_sha(tmp_
     repo = tmp_path / "wt-pool-03"
     repo.mkdir()
     for cmd in (["init", "-q"], ["-c", "user.name=t", "-c", "user.email=t@x", "commit", "-q", "--allow-empty", "-m", "a"], ["checkout", "-q", "--detach"]):
-        subprocess.run(["git", "-C", str(repo), *cmd], check=True, capture_output=True)
+        subprocess.run(["git", "-C", str(repo), *cmd], check=True, capture_output=True)  # background-launch: allow git init of a throwaway temp repo in a unit test, never the game
     monkeypatch.setattr(pc_run, "INSTALL_ROOT", tmp_path / "installs")
     monkeypatch.setattr(pc_run, "PROOFS", tmp_path / "proofs")
     assert pc_run.run_rows(["lint"], repo, dry_run=True) == 0
