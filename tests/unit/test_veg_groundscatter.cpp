@@ -2,6 +2,7 @@
 #include "doctest.h"
 #include "GameAdapters/GroundScatter.h"
 #include "Gates/gate.h"
+#include "Gates/gate_cold.h"
 
 using namespace GameAdapters::GroundScatter;
 
