@@ -1049,7 +1049,8 @@ def run(cmd, *, long_lived=False, **kw):
     long_lived = long_lived or kw.get("input") is not None
     for attempt in range(3):
         pool = nullcontext() if long_lived else build_tokens.acquire(
-            1, total=4, minimum=1, directory=str(SSH_POOL), poll_s=0.2, timeout_s=120)
+            1, total=4, minimum=1, directory=str(SSH_POOL), poll_s=0.2, timeout_s=120,
+            quiet_wait=False)   # an ssh call is not an XTX build: it must not sit out an XTX timing run's quiet lease (that starved the PC heartbeat 16:45-17:26 on 12-11)
         with pool as tokens:
             if not long_lived and not tokens:
                 raise TimeoutError(f"SSH token pool {SSH_POOL} exhausted after 120 seconds")

@@ -265,10 +265,10 @@ def _take(directory, total, limit):
 
 def acquire(want: int, total: int | None = None, directory: str | None = None, poll_s: float = 2.0, timeout_s: float | None = None,
             on_wait=None, sleep=time.sleep, clock=time.monotonic, *, owner=False, minimum=None, edges=None, tree=None,
-            full_wait_s: float | None = None, backfill_age_s: float | None = None) -> Tokens:
+            full_wait_s: float | None = None, backfill_age_s: float | None = None, quiet_wait: bool = True) -> Tokens:
     """Admit this ticket when tokens are free. The head of the queue takes its full width, or after full_wait_s whatever is free (at
     least the floor). A ticket behind the head may take its full width at once while the head is younger than backfill_age_s.
-    A timeout returns an empty set and abandons the ticket.
+    A timeout returns an empty set and abandons the ticket. quiet_wait=False skips the quiet-XTX lease wait (the ssh pool: an ssh call is not an XTX build).
     """
     total = total or pool_size()
     directory = directory or token_dir()
@@ -282,7 +282,7 @@ def acquire(want: int, total: int | None = None, directory: str | None = None, p
     floor = min(want, build_floor() if minimum is None else minimum)
     warm = os.environ.get('_MC2_WARM_BUILD') == '1'
     start, announced, head_since = clock(), False, None
-    if not owner and _quiet_wait("build", timeout_s) is None:   # PERF-40: an XTX timing run holds the quiet lease; owner builds never wait
+    if not owner and quiet_wait and _quiet_wait("build", timeout_s) is None:   # PERF-40: an XTX timing run holds the quiet lease; owner builds never wait
         return Tokens([], clock() - start, total)
     ticket, held = None, []
     try:
