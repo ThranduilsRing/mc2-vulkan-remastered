@@ -55,6 +55,9 @@ void reportLoadLaps(std::string_view stage, double stageMs, std::string_view mis
 // Pack-build mode: with an emit directory set, loadCached never hits and cook() writes every blob it produces to
 // <dir>/<key>.bin plus one line per blob in <dir>/index.tsv (tools/precook/precook_pack.py assembles the pack).
 void setPrecookEmitDir(std::string_view dir);
+// True when a usable pre-cooked pack (precooked.mc2pc beside the exe, or mods/<id>/precooked.mc2pc for a mods/<id>/ path) lists this
+// model source: fileExists answers yes for it although the raw GLB/OBJ is not installed (the pack is the virtual manifest).
+bool precookHasSource(std::string_view path);
 // The source's current stamp. size 0 skips the "source changed since packing" check (sources inside a pak/FST).
 // Otherwise a pack entry with a recorded size must match it, and unless the mtime equals the packed one the content digest of
 // digestPath (vfs::contentDigest, persisted per path/size/mtime) must equal the packed digest: a same-size edit is a miss.

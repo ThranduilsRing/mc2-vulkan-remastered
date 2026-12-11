@@ -17,6 +17,7 @@
 #include <mutex>
 #include <span>
 #include <unordered_map>
+#include <unordered_set>
 #include <atomic>
 #include <chrono>
 
@@ -133,12 +134,14 @@ std::optional<Asset> decodeBlob(std::span<const uint8_t> bytes, const Asset& wan
 // Never a wrong load. Source staleness: size, then (mtime == packed mtime -> hit) else the source's content digest must equal sourceDigest.
 constexpr char packMagic[8] = {'M', 'C', '2', 'P', 'C', 'K', '0', '1'};
 constexpr uint32_t packVersion = 2, packCodecZstd = 1;
-constexpr size_t packHeaderBytes = 32, packEntryBytes = 56;
+constexpr size_t packHeaderBytes = 32, packEntryBytes = 56, packNamesFooterBytes = 24;
+constexpr char packNamesMagic[8] = {'M', 'C', '2', 'P', 'N', 'A', 'M', '1'};
 struct PackEntry { uint64_t key, offset, size, rawSize, sourceSize; int64_t sourceMtime; uint64_t sourceDigest; };
 struct Pack {
     std::mutex mutex;
     std::ifstream file;  // path-audit: loose-only (pre-cooked pack beside the content cache, never in the VFS)
     std::vector<PackEntry> index;
+    std::unordered_set<std::string> names;   // source-relative keys of every packed source (names trailer; empty for a pack without one)
     bool usable = false;
 };
 std::mutex g_packsMutex;
@@ -183,12 +186,47 @@ std::shared_ptr<Pack> openPack(std::string_view pathView) {
         }
         slot->index.push_back(e);
     }
+    // Optional names trailer (written by tools/precook_pack.py): zstd frame of "\n"-joined source keys, then {u64 offset, u64 stored, "MC2PNAM1"}.
+    // It lets a source-free install answer "does a cooked copy of this source exist" without the source on disk.
+    if (size >= packHeaderBytes + raw.size() + packNamesFooterBytes) {
+        uint8_t footer[packNamesFooterBytes];
+        slot->file.clear();
+        slot->file.seekg(static_cast<std::streamoff>(size - packNamesFooterBytes));
+        if (slot->file.read(reinterpret_cast<char*>(footer), packNamesFooterBytes) && std::memcmp(footer + 16, packNamesMagic, 8) == 0) {
+            const std::span<const uint8_t> f(footer);
+            const uint64_t at = mc2cache::getLE(f, 0, 8), stored = mc2cache::getLE(f, 8, 8);
+            if (at >= packHeaderBytes + raw.size() && stored <= size && at <= size - packNamesFooterBytes - stored && at + stored == size - packNamesFooterBytes) {
+                std::vector<uint8_t> frame(static_cast<size_t>(stored));
+                slot->file.clear();
+                slot->file.seekg(static_cast<std::streamoff>(at));
+                const unsigned long long rawNames = slot->file.read(reinterpret_cast<char*>(frame.data()), static_cast<std::streamsize>(frame.size()))
+                    ? ZSTD_getFrameContentSize(frame.data(), frame.size()) : ZSTD_CONTENTSIZE_ERROR;
+                if (rawNames != ZSTD_CONTENTSIZE_ERROR && rawNames != ZSTD_CONTENTSIZE_UNKNOWN && rawNames <= (64ull << 20)) {
+                    std::string text(static_cast<size_t>(rawNames), '\0');
+                    const size_t got = ZSTD_decompress(text.data(), text.size(), frame.data(), frame.size());
+                    if (!ZSTD_isError(got) && got == text.size()) {
+                        size_t from = 0;
+                        while (from < text.size()) {
+                            size_t to = text.find('\n', from);
+                            if (to == std::string::npos) to = text.size();
+                            if (to > from) slot->names.emplace(text, from, to - from);
+                            from = to + 1;
+                        }
+                    }
+                }
+            }
+        }
+    }
     slot->usable = true;
     mc2::fmt::print_err("[PRECOOK] pack={} status=ok entries={} bytes={}\n", path, count, size);
     return slot;
 }
 
 struct Location { std::string pack, rel, physical; bool checkSize = false; };
+bool packListsSource(const std::string& packPath, const std::string& rel) {
+    const auto pack = openPack(packPath);
+    return pack->usable && pack->names.count(rel) != 0;
+}
 // Which pack a source belongs to: the mod that serves it (explicit mods/<id>/ paths, or the VFS winner when it is a mod), else
 // the base pack. A source shadowed by another provider than the pack's own never reaches the wrong pack.
 std::optional<Location> locate(std::string_view sourcePath) {
@@ -204,7 +242,13 @@ std::optional<Location> locate(std::string_view sourcePath) {
         return l;
     }
     const auto e = mc2::vfs::lookup(k);
-    if (!e) return {};
+    if (!e) {
+        // Source-free: a shipped base pack that lists this source serves it with no raw file (no stamp to check, nothing to go stale).
+        if (!packListsSource("precooked.mc2pc", k)) return {};
+        l.pack = "precooked.mc2pc";
+        l.rel = k;
+        return l;
+    }
     l.rel = e->key;
     if (e->provider == mc2::vfs::Provider::Mod) {
         if (e->mountName.empty() || e->mountName.find('#') != std::string::npos) return {};
@@ -249,6 +293,21 @@ uint64_t precookParamHash(const Asset& asset) {
     append(params, cookerVersion); append(params, asset.legacyBounds); append(params, asset.ground);
     text(params, asset.parameters);
     return hash(params);
+}
+
+bool precookHasSource(std::string_view path) {
+    const std::string k = mc2::vfs::key(path);
+    if (k.starts_with("mods/")) {
+        const auto slash = k.find('/', 5);
+        if (slash == std::string::npos) return false;
+        return packListsSource((std::filesystem::path(k.substr(0, slash)) / "precooked.mc2pc").generic_string(), k.substr(slash + 1));
+    }
+    return packListsSource("precooked.mc2pc", k);
+}
+
+namespace {
+// fileExists (mclib/file.cpp, which does not link this TU in every tool) reaches precookHasSource through the VFS hook.
+const bool g_virtualProbeRegistered = (mc2::vfs::setVirtualSourceProbe(&precookHasSource), true);
 }
 
 void setPrecookEmitDir(std::string_view dir) {
@@ -318,7 +377,9 @@ bool loadCached(Asset& asset, std::string_view sourcePath) {
     if (const auto loc = locate(sourcePath)) {
         PrecookSource stamp;
         std::error_code ec;
-        if (loc->checkSize) {
+        if (loc->checkSize && !std::filesystem::exists(loc->physical, ec)) {
+            ec.clear();   // the raw source is not installed: a pack entry (stamped at pack time) is the only copy there is
+        } else if (loc->checkSize) {
             stamp.size = std::filesystem::file_size(loc->physical, ec);
             const auto mt = ec ? std::filesystem::file_time_type{} : std::filesystem::last_write_time(loc->physical, ec);
             stamp.mtime = static_cast<int64_t>(mt.time_since_epoch().count());

@@ -16,6 +16,8 @@ for the base game (precooked.mc2pc beside the exe). mclib/content_ir.cpp reads i
 Layout (little endian), kept in step with mclib/content_ir.cpp:
   "MC2PCK01" | u32 packVersion(2) | u32 cookerVersion | u32 sizeof(TG_TypeVertex) | u32 sizeof(TG_TypeTriangle) | u32 count | u32 codec(1=zstd)
   count x {u64 key, u64 offset, u64 storedSize, u64 rawSize, u64 sourceSize, i64 sourceMtime, u64 sourceDigest}, sorted by key | blobs
+  Optional names trailer after the blobs (source-free installs): zstd frame of the sorted, "\\n"-joined source keys (items' "rel"), then
+  u64 frameOffset, u64 frameStored, "MC2PNAM1". The game answers fileExists for a listed .glb/.obj from it (mclib/content_ir.cpp).
   Each blob is its own zstd frame; the game decompresses an entry on demand and verifies the blob's own hash. A source is fresh when its size
   matches and its mtime equals sourceMtime or its content digest equals sourceDigest.
 The versions are copied from the blobs themselves (their own header), so a pack can never claim a version its blobs lack.
@@ -38,6 +40,8 @@ CODEC_ZSTD = 1
 HEADER = struct.Struct("<8s6I")   # magic, packVersion, cookerVersion, vertexSize, triangleSize, count, codec
 ENTRY = struct.Struct("<5QqQ")    # key, offset, stored size, raw size, sourceSize, sourceMtime, sourceDigest
 BLOB_VERSIONS_AT = 8  # blob = u64 hash | u32 cookerVersion | u32 vertexSize | u32 triangleSize | ...
+NAMES_MAGIC = b"MC2PNAM1"
+NAMES_FOOTER = struct.Struct("<QQ8s")   # frame offset, frame stored size, magic
 ZSTD_LEVEL = 9  # 25-47% of raw on this content; the decoder speed does not depend on the level
 
 
@@ -87,6 +91,10 @@ def build_pack(items: list[dict], workers: int = 4) -> bytes:
         offset += len(stored)
     for _, _, stored in results:
         out += stored
+    names = sorted({i["rel"] for i in ordered if i.get("rel")})
+    if names:
+        frame = compress("\n".join(names).encode("utf-8"), level=ZSTD_LEVEL)
+        out += frame + NAMES_FOOTER.pack(len(out), len(frame), NAMES_MAGIC)
     return bytes(out)
 
 
@@ -100,6 +108,15 @@ def read_pack(data: bytes, verify: bool = True) -> dict:
     if version != PACK_VERSION or codec != CODEC_ZSTD:
         raise ValueError(f"unsupported pack version {version} codec {codec}")
     _, decompress = _zstd()
+    names: list[str] = []
+    end = len(data)
+    if len(data) >= HEADER.size + count * ENTRY.size + NAMES_FOOTER.size:
+        at, stored_names, magic = NAMES_FOOTER.unpack_from(data, len(data) - NAMES_FOOTER.size)
+        if magic == NAMES_MAGIC:
+            if at < HEADER.size + count * ENTRY.size or at + stored_names != len(data) - NAMES_FOOTER.size:
+                raise ValueError("names trailer outside the file")
+            names = decompress(data[at:at + stored_names]).decode("utf-8").split("\n")
+            end = at
     entries = []
     last = -1
     stored_total = 0
@@ -107,7 +124,7 @@ def read_pack(data: bytes, verify: bool = True) -> dict:
         key, offset, size, raw_size, src_size, src_mtime, src_digest = ENTRY.unpack_from(data, HEADER.size + i * ENTRY.size)
         if key <= last:
             raise ValueError("index not strictly ascending")
-        if offset < HEADER.size + count * ENTRY.size or offset + size > len(data):
+        if offset < HEADER.size + count * ENTRY.size or offset + size > end:
             raise ValueError("entry outside the file")
         last = key
         blob = b""
@@ -118,7 +135,8 @@ def read_pack(data: bytes, verify: bool = True) -> dict:
         stored_total += size
         entries.append({"key": key, "blob": blob, "raw_size": raw_size, "source_size": src_size, "source_mtime": src_mtime,
                         "source_digest": src_digest})
-    return {"version": version, "cooker": cooker, "vertex_size": vsize, "triangle_size": tsize, "entries": entries, "stored_bytes": stored_total}
+    return {"version": version, "cooker": cooker, "vertex_size": vsize, "triangle_size": tsize, "entries": entries, "stored_bytes": stored_total,
+            "names": names}
 
 
 def read_emit(emit_dir: Path) -> dict[str, list[dict]]:
@@ -212,6 +230,24 @@ def run_cooker(install: Path, mod_load: Path, emit_dir: Path, deps: str) -> None
         raise SystemExit(f"mc2_mod_load failed rc={proc.returncode}")
 
 
+STATIC_SOURCE_SUFFIXES = (".glb", ".obj")
+
+
+def prune_sources(pack: Path, root: Path) -> tuple[list[str], list[str]]:
+    """Delete from <root> every raw static model source (.glb/.obj) the pack lists: the pack holds its cooked form and the game loads it
+    source-free. Returns (removed, left): left = static sources under root the pack does not list (not cooked, so they must ship raw or the
+    release is wrong). Only call after the pack was built from this same content by this cut's cooker."""
+    names = {n for n in read_pack(pack.read_bytes(), verify=False)["names"] if n.endswith(STATIC_SOURCE_SUFFIXES)}
+    removed = []
+    for name in sorted(names):
+        f = root / name
+        if f.is_file():
+            f.unlink()
+            removed.append(name)
+    left = sorted(p.relative_to(root).as_posix() for p in root.rglob("*") if p.is_file() and p.suffix.lower() in STATIC_SOURCE_SUFFIXES)
+    return removed, left
+
+
 def main(argv: list[str]) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -234,14 +270,24 @@ def main(argv: list[str]) -> int:
     pack.add_argument("--out-root", required=True, type=Path)
     pack.add_argument("--only", choices=("base", "mods", "all"), default="all")
     pack.add_argument("--exclude-prefix", action="append", default=[])
+    prune = sub.add_parser("prune", help="delete the raw .glb/.obj sources a pack lists from a staged tree; --strict fails when any static source is left")
+    prune.add_argument("--pack", required=True, type=Path)
+    prune.add_argument("--root", required=True, type=Path)
+    prune.add_argument("--strict", action="store_true")
     info = sub.add_parser("info")
     info.add_argument("pack", type=Path)
     args = ap.parse_args(argv)
     if args.cmd == "info":
         parsed = read_pack(args.pack.read_bytes(), verify=False)
         print(f"version={parsed['version']} cooker={parsed['cooker']} vertex={parsed['vertex_size']} triangle={parsed['triangle_size']} "
-              f"entries={len(parsed['entries'])} raw_bytes={sum(e['raw_size'] for e in parsed['entries'])} stored_bytes={parsed['stored_bytes']}")
+              f"entries={len(parsed['entries'])} names={len(parsed['names'])} raw_bytes={sum(e['raw_size'] for e in parsed['entries'])} stored_bytes={parsed['stored_bytes']}")
         return 0
+    if args.cmd == "prune":
+        removed, left = prune_sources(args.pack, args.root)
+        print(f"[precook] prune {args.root}: removed {len(removed)} raw static sources, {len(left)} left")
+        for name in left[:50]:
+            print(f"[precook]   left raw: {name}")
+        return 1 if (args.strict and left) else 0
     if args.cmd == "pack":
         stats = write_packs(args.emit, args.out_root, args.only, tuple(args.exclude_prefix))
     elif args.cmd == "mod":

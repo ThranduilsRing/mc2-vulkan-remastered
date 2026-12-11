@@ -554,6 +554,14 @@ void rebuild()
 
 uint64_t generation() { return g_generation.load(std::memory_order_relaxed); }
 
+static std::atomic<VirtualSourceFn> g_virtualSourceProbe{nullptr};
+void setVirtualSourceProbe(VirtualSourceFn fn) { g_virtualSourceProbe.store(fn); }
+bool virtualSourceExists(std::string_view path)
+{
+	const auto fn = g_virtualSourceProbe.load();
+	return fn && fn(path);
+}
+
 void invalidate()
 {
 	std::lock_guard<std::mutex> lk(g_indexMutex);

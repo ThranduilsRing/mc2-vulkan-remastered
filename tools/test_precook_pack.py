@@ -121,3 +121,25 @@ def test_exclude_prefix_drops_unshipped_sources(tmp_path):
     stats = pp.write_packs(emit, out, "base", exclude=("data/model_overrides/",))
     assert stats["precooked.mc2pc"]["entries"] == 1
     assert [e["key"] for e in pp.read_pack((out / "precooked.mc2pc").read_bytes())["entries"]] == [0xB2]
+
+
+def test_names_trailer_roundtrips_and_a_pack_without_one_still_reads():
+    data = pp.build_pack([item(1, ), {**item(2), "rel": "data/b.glb"}, {**item(3), "rel": "data/a.glb"}])
+    parsed = pp.read_pack(data)
+    assert parsed["names"] == ["data/a.glb", "data/b.glb"] and [e["key"] for e in parsed["entries"]] == [1, 2, 3]
+    assert data[-8:] == b"MC2PNAM1"
+    assert pp.read_pack(pp.build_pack([item(1)]))["names"] == []
+
+
+def test_prune_removes_only_listed_static_sources(tmp_path):
+    root = tmp_path / "stage"
+    for rel in ("data/tgl/a.glb", "data/tgl/b.obj", "data/tgl/skinned_mech.glb", "data/tgl/keep.txt"):
+        (root / rel).parent.mkdir(parents=True, exist_ok=True)
+        (root / rel).write_bytes(b"raw")
+    pack = tmp_path / "precooked.mc2pc"
+    pack.write_bytes(pp.build_pack([{**item(1), "rel": "data/tgl/a.glb"}, {**item(2), "rel": "data/tgl/b.obj"}]))
+    removed, left = pp.prune_sources(pack, root)
+    assert removed == ["data/tgl/a.glb", "data/tgl/b.obj"]
+    assert left == ["data/tgl/skinned_mech.glb"]
+    assert (root / "data/tgl/keep.txt").exists()
+    assert pp.main(["prune", "--pack", str(pack), "--root", str(root), "--strict"]) == 1

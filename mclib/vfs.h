@@ -77,6 +77,11 @@ void rebuild();
 void invalidate();             // the next lookup/enumerate rebuilds
 // Bumped by every invalidate()/rebuild(); callers that cache a rank derived from the index drop the cache when it changes.
 uint64_t generation();
+// Virtual model sources: a shipped pre-cooked pack (mclib/content_ir.cpp registers the probe) can stand in for a raw .glb/.obj that is not
+// installed. fileExists asks virtualSourceExists after a full-ladder miss; no probe registered = false.
+using VirtualSourceFn = bool (*)(std::string_view);
+void setVirtualSourceProbe(VirtualSourceFn fn);
+bool virtualSourceExists(std::string_view path);
 Stats stats();
 
 // First candidate of the ladder: mod -> loose -> size-stripped alias -> FST (File::open order).

@@ -146,6 +146,12 @@ long fileExists (mc2::czstring fName, long destination_mask)
 	if (mc2::platform::QueryLoosePath(normName))
 		return 1 & destination_mask;
 
+	// A model source shipped only as a pre-cooked pack entry (PRECOOK-02: releases carry no raw GLB/OBJ) still "exists" for the probe;
+	// the importer loads it from the pack and never opens the file.
+	if (const std::string_view n(normName); n.ends_with(".glb") || n.ends_with(".obj")) {
+		if (mc2::vfs::virtualSourceExists(n)) return (destination_mask & 1) ? 1 : (2 & destination_mask);
+	}
+
 	// Full-ladder miss. fileExists is a probe API (the CD-presence check
 	// calls it internally), so misses here are often benign — the nightly
 	// check-file-resolve-miss.py baseline absorbs the known probes.
