@@ -383,6 +383,8 @@ namespace mc2vk::rt::scene {
 // Main thread. SelfTest registers from its existing diagnostic setting. Losing
 // the last consumer invalidates cached placements; feeds are sampled on demand.
 bool demanded();
+// PERF-03.11 S3a: running count of mover BLAS builds + rebuilds + refits (main thread), for per-frame deltas.
+uint64_t moverBlasActions();
 void setConsumer(Consumer consumer, bool registered);
 // The static snapshot TLAS (props only, built once per membership change); binding 0 of the sun set. Null while unavailable or disabled.
 VkAccelerationStructureKHR_T* sunShadowTlas();
