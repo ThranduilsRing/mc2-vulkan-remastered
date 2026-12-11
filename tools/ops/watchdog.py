@@ -43,8 +43,10 @@ CFG = dict(
     gpu_idle_pct=20, gpu_idle_s=600, filler_stop_s=900, slot_free_s=1200, merge_head_s=1800, merge_head_push_s=3600,
     merge_hb_s=900, job_ghost_s=120, job_stall_s=1200, job_max_age_s=86400, launch_ghost_s=600, launch_window_s=10800,
     box_stale_s=300, box_floor_gb=15, drive_floor_gb=30, sup_hb_s=120, drives=["A:/", "C:/", "G:/"],  # drive-path: ok
-    qc_hb_s=600, poll_timeout=240,
+    qc_hb_s=600, poll_timeout=240, orch_silent_s=1200, orch_reboot_grace_s=300,
 )
+# The orchestrator's own session transcripts (read only; nothing is ever written there).
+ORCH_DIR_DEFAULT = os.environ.get("MC2_ORCH_DIR", "C:/Users/Joe/.claude/projects/A--Games-mc2-opengl-src")  # drive-path: ok read-only liveness probe of the orchestrator transcripts
 # A real refusal is the model's own first-person opening ("I can't help with that"), not a report that mentions a refusal (e.g. "the box refused admission").
 REFUSAL = re.compile(r"\A\W*(i can'?t (help|assist|do|comply|continue)|i cannot (help|assist|comply|continue|do)|i won'?t (help|assist|do|comply)|i'?m (unable|not able) to (help|assist|comply)|sorry, but i can'?t|unable to comply)\b", re.I)
 ASKING = re.compile(r"(\?\s*$|\b(should i|do you want|would you like|let me know (which|if|whether)|which (option|would you))\b)", re.I)
@@ -96,6 +98,7 @@ class Paths:
         self.lanes_jsonl = self.state / "lanes.jsonl"
         self.merge_block = self.state / "MERGE_BLOCKED"
         self.html = self.state / "claudewatch.html"
+        self.orch_dir = Path(os.environ.get("MC2_ORCH_DIR", ORCH_DIR_DEFAULT))
 
 
 def load_state(p: Paths) -> dict:
@@ -255,6 +258,56 @@ def collect_main_red(timeout=360) -> dict:
     return {"rc": rc, "text": out.strip().splitlines()[-1] if out.strip() else ""}
 
 
+def boot_time(now=None):
+    """Epoch seconds of the last PC boot, or None when it cannot be read."""
+    now = now or now_s()
+    try:
+        import psutil  # noqa: PLC0415
+        return float(psutil.boot_time())
+    except Exception:  # noqa: BLE001 - psutil missing (frozen exe) or failing: fall back to the OS uptime
+        pass
+    try:
+        if os.name == "nt":
+            import ctypes  # noqa: PLC0415
+            k = ctypes.windll.kernel32
+            k.GetTickCount64.restype = ctypes.c_ulonglong
+            return now - k.GetTickCount64() / 1000.0
+        return now - float(Path("/proc/uptime").read_text().split()[0])
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def w135_last_activity(lines, now):
+    """Epoch of the newest non-WATCHDOG `HH:MM ...` line in the W135 tail (today, or yesterday when that time is still ahead); None if none."""
+    today = datetime.fromtimestamp(now).strftime("%Y-%m-%d")
+    for ln in reversed(lines or []):
+        m = re.match(r"^(\d\d):(\d\d)\s+(?!WATCHDOG\b)\S", ln)
+        if not m:
+            continue
+        try:
+            t = datetime.strptime(f"{today} {m[1]}:{m[2]}", "%Y-%m-%d %H:%M").timestamp()
+        except ValueError:
+            continue
+        return t - 86400 if t > now + 60 else t
+    return None
+
+
+def collect_orch(p: Paths, w135_lines=None, now=None) -> dict:
+    """Orchestrator liveness inputs: newest transcript mtime (read only), newest non-WATCHDOG W135 line, PC boot time."""
+    now = now or now_s()
+    newest, err = None, None
+    try:
+        ms = [f.stat().st_mtime for f in p.orch_dir.glob("*.jsonl")]
+        newest = max(ms) if ms else None
+        if not ms:
+            err = f"no orchestrator transcripts in {p.orch_dir}"
+    except OSError as ex:
+        err = f"cannot read {p.orch_dir}: {ex}"
+    w = w135_last_activity(w135_lines if w135_lines is not None else (read_lines(p.w135) or [])[-600:], now)
+    last = max([t for t in (newest, w) if t is not None], default=None)
+    return {"last": last, "boot": boot_time(now), "err": err}
+
+
 def collect_all(p: Paths, now=None) -> dict:
     now = now or now_s()
     mq = read_lines(p.merge_queue)
@@ -272,7 +325,7 @@ def collect_all(p: Paths, now=None) -> dict:
         "now": now, "box": collect_box(), "lease": collect_lease(), "pc_pause_until": pause, "slots": collect_slots(),
         "merge_lines": mq, "merge_hb": hb, "launch_backlog": len([x for x in lq if x.strip() and not x.lstrip().startswith("#")]),
         "jobs": collect_jobs(p, now=now), "w135": (read_lines(p.w135) or [])[-600:], "drives": collect_drives(),
-        "main_red": collect_main_red(),
+        "main_red": collect_main_red(), "orch": collect_orch(p, now=now),
     }
 
 
@@ -479,6 +532,21 @@ def evaluate(rd: dict, st: dict, now: float, inject=None) -> list[Result]:
         R.append(Result("main_red", "ALARM", mr.get("text", "main RED or UNVERIFIED") + " (merges blocked: state/MERGE_BLOCKED)", push=True))
     else:
         R.append(Result("main_red", "UNKNOWN", f"main_red_alarm rc={mr['rc']}: {mr.get('text', '')}"))
+
+    # ---- the orchestrator itself: a dead or silent session was invisible to every other check (12-11 reboot: 3.5 h with nobody to resume the lanes)
+    orch = rd.get("orch")
+    if orch is not None:
+        last, boot = orch.get("last"), orch.get("boot")
+        lanes_open = bool(open_items or rd["jobs"].get("any_open") or (rd["slots"].get("claims") or []))
+        if last is None:
+            R.append(Result("orch_silent", "UNKNOWN", orch.get("err") or "no orchestrator activity reading", probes=2))
+        elif boot is not None and boot > last:
+            R.append(Result("orch_silent", "ALARM", f"PC REBOOTED at {hhmm(boot)}, orchestrator not resumed (last activity {hhmm(last)}); "
+                            "stopped lane agents need a SendMessage from the orchestrator", min_age=CFG["orch_reboot_grace_s"], since=boot, push=True))
+        elif lanes_open and now - last > CFG["orch_silent_s"]:
+            R.append(Result("orch_silent", "ALARM", f"no orchestrator activity for {int((now - last) / 60)} min (last {hhmm(last)}) while lanes are open", push=True))
+        else:
+            R.append(Result("orch_silent"))
 
     # ---- the box companion heartbeat (written by the box qc sampler; its absence is only an alarm once the box side is deployed)
     qa = rd.get("qc_age")
