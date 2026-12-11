@@ -12,7 +12,7 @@ import laptop_gate  # noqa: E402
 
 def test_host_default_and_env_override(monkeypatch, capsys):
     monkeypatch.delenv("MC2_LAPTOP_HOST", raising=False)
-    assert importlib.reload(laptop_gate).HOST == "Kaitlyn@192.168.68.70"
+    assert importlib.reload(laptop_gate).HOST == "Kaitlyn@192.168.68.81"
     monkeypatch.setenv("MC2_LAPTOP_HOST", "Kaitlyn@10.0.0.9")
     mod = importlib.reload(laptop_gate)
     assert mod.HOST == "Kaitlyn@10.0.0.9"

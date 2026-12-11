@@ -273,7 +273,7 @@ def staging_required_bytes(install, archive_bytes, expanded_bytes, delta_bytes, 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--host', default=os.environ.get('MC2_LAPTOP_HOST') or 'Kaitlyn@192.168.68.70')
+    parser.add_argument('--host', default=os.environ.get('MC2_LAPTOP_HOST') or 'Kaitlyn@192.168.68.81')
     parser.add_argument('--key', type=Path,
                         default=Path(os.environ.get('HOME', str(Path.home()))) / '.ssh/mc2farm_ed25519')
     sub = parser.add_subparsers(dest='action', required=True)

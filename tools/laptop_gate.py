@@ -46,7 +46,7 @@ except ImportError as exc:
     sys.exit(f"laptop_gate: helper missing next to {__file__} ({exc}); run laptop_gate.py from the PC, which provisions "
              f"{', '.join(HELPERS)} into C:/mc2gate/bin")
 
-HOST = os.environ.get("MC2_LAPTOP_HOST") or "Kaitlyn@192.168.68.70"  # DHCP moves the laptop; override per shell
+HOST = os.environ.get("MC2_LAPTOP_HOST") or "Kaitlyn@192.168.68.81"  # static IP (owner 12-10); MC2_LAPTOP_HOST overrides
 KEY = "C:/SPB_Data/.ssh/mc2farm_ed25519"
 G = "C:/mc2gate"
 REPO = G + "/drv/A/Games/mc2-main"
