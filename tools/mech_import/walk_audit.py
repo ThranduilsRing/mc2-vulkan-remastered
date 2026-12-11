@@ -20,7 +20,10 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent.parent))
-from tools.mw5_mechs import parity  # noqa: E402
+try:  # the modkit ships tools/mech_import but not tools/mw5_mechs; the audit itself needs the full repo
+    from tools.mw5_mechs import parity  # noqa: E402
+except ImportError:
+    parity = None
 
 WORLD_UNITS_PER_METER = 5.01          # mclib/terrain.cpp worldUnitsPerMeter (sim m/s -> world units/s)
 WU_PER_METRE_SCALE = 4.20297144       # mclib/mech_import_scale.h
