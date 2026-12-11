@@ -45,7 +45,9 @@ for _k in ("acquire_ms", "tail_ms", "hud_ms", "imgui_ms", "blit_ms", "submit_ms"
 def camera_poses(mission):
     data = json.loads((BOOKMARKS / f"{mission}_camera.json").read_text(encoding="utf-8"))
     by = {b["name"]: b for b in data["bookmarks"]}
-    return [by[n] | {"name": n} for n in CAMERA_SET]
+    by["sun_facing_25"] = by["sun_facing_low"] | {"proj": 25, "alt": 300}   # PERF-52: a 25 degree pose (sun-facing heading); no bookmark of its own
+    names = os.environ["MC2_PROFILE_CAMERA_SET"].split(",") if os.environ.get("MC2_PROFILE_CAMERA_SET") else CAMERA_SET
+    return [by[n] | {"name": n} for n in names]
 
 
 SWEEP_LEAD_FRAMES = 600
