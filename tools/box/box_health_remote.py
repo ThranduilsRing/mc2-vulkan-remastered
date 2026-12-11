@@ -586,7 +586,7 @@ def build(floor=15.0, nrows=12, now=None, purpose="merge"):
     doc["build_queue"] = build_queue(now, warnings)
     if doc["build_queue"]["orphans"]:
         problems.append("orphan lane builds (see build_queue.orphans)")
-    doc["queued_lane_rows"] = starvation(doc["gpus"], queued_lane_rows(now, doc["build_queue"]), problems)
+    doc["queued_lane_rows"] = starvation(doc["gpus"], queued_lane_rows(now, doc["build_queue"]), warnings)   # warning, not admission: build waiters keep GPUs idle by design, and refusing on it deadlocked admission (12-10)
     doc["rows"] = rows(nrows)
     doc["filler_rows"] = filler_rows(nrows)
     doc["pressure"] = pressure
