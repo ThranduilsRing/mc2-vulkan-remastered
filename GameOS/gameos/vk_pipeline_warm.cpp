@@ -129,7 +129,7 @@ VKAPI_ATTR VkResult VKAPI_CALL hookCreateLayout(VkDevice d, const VkPipelineLayo
     auto& t = tables(); std::lock_guard l(t.m);
     for (uint32_t i = 0; ok && i < ci->setLayoutCount; ++i) {
         const auto it = t.sets.find(ci->pSetLayouts[i]);
-        if (it == t.sets.end()) ok = false; else desc.sets.push_back(it->second);
+        if (it == t.sets.end()) ok = false; else desc.sets.push_back(std::get<1>(*it));
     }
     if (ok) t.layouts[*out] = std::move(desc); else t.layouts.erase(*out);
     return r;
@@ -191,7 +191,7 @@ struct Capture {
     }
     void layout(VkPipelineLayout l) {
         auto& t = tables(); std::lock_guard g(t.m); const auto it = t.layouts.find(l);
-        if (it == t.layouts.end()) ok = false; else e.layout = it->second;
+        if (it == t.layouts.end()) ok = false; else e.layout = std::get<1>(*it);
     }
 };
 // Shader blobs: content hash -> words, shared by the session and the manifest.
@@ -307,7 +307,7 @@ const char* validate(const Entry& e) {
         if (st.stage != VK_SHADER_STAGE_VERTEX_BIT && st.stage != VK_SHADER_STAGE_FRAGMENT_BIT && st.stage != VK_SHADER_STAGE_COMPUTE_BIT) return "stage";
         stagesSeen |= st.stage;
         std::shared_ptr<const std::vector<uint32_t>> code;
-        { auto& s = store(); std::lock_guard l(s.m); const auto it = s.byHash.find(st.hash); if (it == s.byHash.end()) return "missing_spirv"; code = it->second; }
+        { auto& s = store(); std::lock_guard l(s.m); const auto it = s.byHash.find(st.hash); if (it == s.byHash.end()) return "missing_spirv"; code = std::get<1>(*it); }
         const SpvReq rq = scanSpv(*code);
         for (const uint32_t cap : rq.caps) switch (cap) {
             case 1: case 49: case 50: break;   // Shader, ImageQuery, DerivativeControl
@@ -409,7 +409,7 @@ bool replay(Pool& p, const Entry& e) {
     std::vector<VkShaderModule> modules; std::vector<VkDescriptorSetLayout> sets; VkPipelineLayout pl = VK_NULL_HANDLE; VkPipeline pipe = VK_NULL_HANDLE; VkRenderPass rp = VK_NULL_HANDLE; bool ok = true;
     std::vector<std::shared_ptr<const std::vector<uint32_t>>> codes;
     {   auto& s = store(); std::lock_guard l(s.m);
-        for (auto& st : e.stages) { const auto it = s.byHash.find(st.hash); if (it == s.byHash.end()) ok = false; else codes.push_back(it->second); } }
+        for (auto& st : e.stages) { const auto it = s.byHash.find(st.hash); if (it == s.byHash.end()) ok = false; else codes.push_back(std::get<1>(*it)); } }
     std::vector<VkPipelineShaderStageCreateInfo> stages(e.stages.size()); std::vector<VkSpecializationInfo> specs(e.stages.size());
     for (size_t i = 0; ok && i < e.stages.size(); ++i) {
         VkShaderModuleCreateInfo ci{VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO}; ci.codeSize = codes[i]->size() * 4; ci.pCode = codes[i]->data();
@@ -540,7 +540,7 @@ void setWaitPump(void (*pump)()) { g_waitPump.store(pump, std::memory_order_rele
 void claim(uint64_t key) {
     Pool& p = pool(); std::unique_lock l(p.m);
     const auto it = p.byKey.find(key); if (it == p.byKey.end()) return;
-    Job& j = p.jobs[it->second];   // the job list is fixed once start() returns, so the reference outlives the unlocked pumps below
+    Job& j = p.jobs[std::get<1>(*it)];   // the job list is fixed once start() returns, so the reference outlives the unlocked pumps below
     if (j.state == 0) { j.state = 2; ++p.st.claimedByMain; if (j.island >= 0) ++p.islands[j.island].claimedByMain; return; }
     if (j.state == 1) {
         const auto t0 = std::chrono::steady_clock::now();
@@ -576,7 +576,7 @@ void created(EntryPtr entry) {
     Pool& p = pool(); std::lock_guard l(p.m);
     const uint64_t key = entry->key; if (p.session.count(key)) return;
 #ifdef MC2_PIPEREG_KEYDEBUG
-    if (!p.islands.empty() && !p.byKey.count(key) && !entry->compute && !entry->stages.empty()) {   // a runtime pipeline that shares its vertex shader with a registry recipe but not its key: print both so the differing part is visible
+    if (mc2_diag::tagRequested("VK_PIPEREG") && !p.islands.empty() && !p.byKey.count(key) && !entry->compute && !entry->stages.empty()) {   // a runtime pipeline that shares its vertex shader with a registry recipe but not its key: print both so the differing part is visible
         for (const Job& j : p.jobs) if (j.island >= 0 && !j.e->stages.empty() && j.e->stages[0].hash == entry->stages[0].hash)
             std::fprintf(stderr, "[VK_PIPEREG v1] key_mismatch island=%s\n  registry %s\n  runtime  %s\n", p.islands[j.island].name.c_str(), keyParts(*j.e).c_str(), keyParts(*entry).c_str());
     }
@@ -626,7 +626,7 @@ void start(VkDevice device_, VkPipelineCache cache, const std::filesystem::path&
         if (!capsHash) continue;
         const bool trusted = *capsHash == device().capsHash;
         for (auto& e : raw) {
-            if (!trusted) if (const char* why = validate(*e)) { ++dropped; ++reasons[why]; continue; }
+            if (!trusted) if (const auto why = validate(*e)) { ++dropped; ++reasons[why]; continue; }
             (pass ? fromSeed : fromUser) += 1; if (stale) { ++fromOlderBuild; staleKeys.insert(e->key); } loaded.push_back(std::move(e));
         }
     }
@@ -643,7 +643,7 @@ void start(VkDevice device_, VkPipelineCache cache, const std::filesystem::path&
             if (idx < 0) { idx = static_cast<int>(p.islands.size()); IslandStats fresh; fresh.name = r.island; p.islands.push_back(fresh); }
             IslandStats& is = p.islands[idx]; ++is.enumerated;
             if (!r.entry) { ++is.uncapturable; continue; }
-            if (const char* why = validate(*r.entry)) { ++is.dropped; std::fprintf(stderr, "[VK_PIPEREG v1] island=%s variant=%s dropped=%s\n", r.island.c_str(), r.variant.c_str(), why); continue; }
+            if (const auto why = validate(*r.entry)) { ++is.dropped; if (mc2_diag::tagRequested("VK_PIPEREG")) std::fprintf(stderr, "[VK_PIPEREG v1] island=%s variant=%s dropped=%s\n", r.island.c_str(), r.variant.c_str(), why); continue; }
             if (p.byKey.count(r.entry->key)) { ++is.duplicate; continue; }
             p.byKey[r.entry->key] = p.jobs.size(); ++is.accepted; p.jobs.push_back(Job{std::unique_ptr<Entry>(r.entry.release()), 0, false, idx});
         }

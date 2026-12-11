@@ -272,15 +272,17 @@ void startWarmup(VkDriverId driverId, bool shaderInt64, bool rayQuery) {
         env.spvDir=vk_island_util::spvDir();
         const auto t0=std::chrono::steady_clock::now();
         recipes=mc2vk::pipereg::enumerateAll(env,lookup);
-        mc2::fmt::print_err("[VK_PIPEREG v1] when=enumerate recipes={:d} ms={:.2f}\n",mc2::fmt::as_u32(static_cast<uint32_t>(recipes.size())),std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-t0).count());
+        if (mc2_diag::tagRequested("VK_PIPEREG")) mc2::fmt::print_err("[VK_PIPEREG v1] when=enumerate recipes={:d} ms={:.2f}\n",mc2::fmt::as_u32(static_cast<uint32_t>(recipes.size())),std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-t0).count());
     }
     mc2vk::warm::start(s.dev,s.cache,g_pendingWarm.manifest,g_pendingWarm.seed,g_pendingWarm.buildId,g_pendingWarm.enabled,g_pendingWarm.shaders,std::move(recipes));
     reportPipereg("start");
 }
-void reportPipereg(const char* when) {
+void reportPipereg(std::string_view when) {
+    if (!mc2_diag::tagRequested("VK_PIPEREG")) return;   // quiet by default: MC2_DIAG_TAGS=VK_PIPEREG prints the per-island rows
+    const std::string whenStr(when);
     for(const auto& i:mc2vk::warm::islandStats())
         mc2::fmt::print_err("[VK_PIPEREG v1] when={} island={} enumerated={:d} accepted={:d} dropped={:d} duplicate={:d} uncapturable={:d} prewarmed={:d} failed={:d} claimed_by_main={:d} waited_on_worker={:d} runtime_matched={:d}\n",
-            mc2::fmt::safe(when),mc2::fmt::safe(i.name.c_str()),mc2::fmt::as_u32(i.enumerated),mc2::fmt::as_u32(i.accepted),mc2::fmt::as_u32(i.dropped),mc2::fmt::as_u32(i.duplicate),mc2::fmt::as_u32(i.uncapturable),
+            mc2::fmt::safe(whenStr.c_str()),mc2::fmt::safe(i.name.c_str()),mc2::fmt::as_u32(i.enumerated),mc2::fmt::as_u32(i.accepted),mc2::fmt::as_u32(i.dropped),mc2::fmt::as_u32(i.duplicate),mc2::fmt::as_u32(i.uncapturable),
             mc2::fmt::as_u32(i.completed),mc2::fmt::as_u32(i.failed),mc2::fmt::as_u32(i.claimedByMain),mc2::fmt::as_u32(i.waited),mc2::fmt::as_u32(i.runtimeMatched));
 }
 

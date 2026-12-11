@@ -803,7 +803,7 @@ void mc2vk::pipereg::enumerateTerrain(const Environment& env, const warm::Shader
     using namespace vk_terrain_detail;
     const VkDevice dev = env.device;
     if (dev == VK_NULL_HANDLE) return;
-    const auto load = [&](const char* name) { return mc2vk::OwnedShaderModule(dev, vk_island_util::loadSpv(dev, env.spvDir + name, nullptr)); };
+    const auto load = [&](std::string_view name) { return mc2vk::OwnedShaderModule(dev, vk_island_util::loadSpv(dev, env.spvDir + std::string(name), nullptr)); };
     // The shader choice and fallbacks are init_island's: Slang baked first, GLSL when absent.
     const auto vert = load("terrain_tier1.vert.spv");
     const bool slang = terrain_use_slang(env.shaderInt64);
