@@ -65,3 +65,5 @@ Game run to run noise on the base pass: 3.905 vs 3.965 (1.5%). Raw JSON and the 
 - One toy run for a number (`measure.py`, 4 windows, no game): 9-17 s wall; a full toggle set of 8 runs is about 90 s.
 - Game run for the same number: 105-210 s each (E2E: deploy once, then one run per toggle).
 - Toy C++ edit (touch tools/toy_scene/main.cpp, `scripts/ninja_build.py mc2_toy_scene`): 47 s compile+link, then a 10-17 s run.
+
+- RT sun slice 1b (`toy-props-registry`, MEASURED, 2070, --forest 1000): the toy now loads stock props like a mission (`a_` textures are alpha, `SetTextureAlpha`), so the RT scene shows cutout_rows=2 / cutout_props=1002 (was 0). The toy `rt_sun_off` terrain delta did not move: -0.31 ms at 12 deg, -0.28 ms at 25 deg, identical for `--forest-radius` 1500 and 600 (logs G:/mc2-proofs/toy-props-1/toy_r1500-run.log, toy_r600-run.log). So neither cutouts nor tree density near the camera explains the game's larger delta (single noisy game runs about -0.7 / -1.4 ms; a quiet-GPU `--ab --repeat` game spread is NOT RUN, an owner game held the host). Sway stays 0 in the toy (game dead_sway 733) and is the remaining untested candidate.
