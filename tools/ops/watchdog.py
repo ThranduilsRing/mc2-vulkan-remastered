@@ -45,7 +45,7 @@ CFG = dict(
     gpu_idle_pct=20, gpu_idle_s=600, filler_stop_s=900, slot_free_s=1200, merge_head_s=1800, merge_head_push_s=3600,
     merge_hb_s=900, job_ghost_s=120, job_stall_s=1200, job_max_age_s=86400, launch_ghost_s=600, launch_window_s=10800,
     hb_stall_s=1200, hb_max_age_s=86400, filler_log_s=1800, verify_cooldown_s=1200, verify_settle_s=600, box_stale_s=300, box_floor_gb=15, drive_floor_gb=30, sup_hb_s=120, drives=["A:/", "C:/", "G:/"],  # drive-path: ok
-    qc_hb_s=600, poll_timeout=240, orch_silent_s=1200, orch_reboot_grace_s=300,
+    qc_hb_s=600, poll_timeout=240, box_disk_pct=85, box_disk_s=600, box_evict_gap_s=1800, box_evict_gb=90, orch_silent_s=1200, orch_reboot_grace_s=300,
 )
 # The orchestrator's own session transcripts (read only; nothing is ever written there).
 ORCH_DIR_DEFAULT = os.environ.get("MC2_ORCH_DIR", "C:/Users/Joe/.claude/projects/A--Games-mc2-opengl-src")  # drive-path: ok read-only liveness probe of the orchestrator transcripts
@@ -408,12 +408,22 @@ def evaluate(rd: dict, st: dict, now: float, inject=None) -> list[Result]:
             R.append(Result("box_unreachable", "UNKNOWN", f"box reading stale/undated (age {None if age is None else int(age)}s)", probes=2))
         else:
             R.append(Result("box_unreachable"))
+    disk_cause = None
     fresh = doc is not None and not any(r.check == "box_unreachable" and r.bad for r in R)
     if fresh:
         d = doc.get("disk") or {}
         free = d.get("free_gb")
         floor = d.get("floor_gb") or CFG["box_floor_gb"]
-        R.append(Result("box_disk", "ALARM" if free is None or free < floor else None, f"box free {free} GB < floor {floor}", probes=2))
+        used = d.get("used_pct")
+        paused = int((d.get("diskwatch") or {}).get("paused") or 0)
+        low = free is None or free < floor
+        pressured = (isinstance(used, (int, float)) and used >= CFG["box_disk_pct"]) or paused > 0
+        if low or pressured:
+            disk_cause = (f"box disk {used}% used ({free} GB free)" + (f", {paused} lane procs paused by diskwatch" if paused else "")
+                          + (f" < floor {floor} GB" if low else ""))
+        # the 12-11 incident: 89% used, 19 procs paused, GPUs idle for hours with 'box idle' the only alarm. Fire after 10 min (at once below the floor) and evict.
+        R.append(Result("box_disk", "ALARM" if low or pressured else None, disk_cause or f"box free {free} GB",
+                        min_age=0 if low else CFG["box_disk_s"], probes=2, kick="box_evict", push=True))
         sup = doc.get("supervisor") or {}
         hb = sup.get("heartbeat_age_s")
         R.append(Result("box_supervisor", "ALARM" if hb is None or hb > CFG["sup_hb_s"] or sup.get("alive") is False else None,
@@ -468,7 +478,7 @@ def evaluate(rd: dict, st: dict, now: float, inject=None) -> list[Result]:
             # no backlog is no excuse (owner 12-11: the box runs near max at ALL times): an empty queue reads "no queued work" and still alarms
             idle = mean < CFG["gpu_idle_pct"]
             R.append(Result("box_idle", "ALARM" if idle else None,
-                            f"GPU mean util {mean:.0f}% (<{CFG['gpu_idle_pct']}%) while " + (", ".join(backlog) or "no queued work (box idle with an empty queue)"),
+                            (f"CAUSE {disk_cause}: " if disk_cause else "") + f"GPU mean util {mean:.0f}% (<{CFG['gpu_idle_pct']}%) while " + (", ".join(backlog) or "no queued work (box idle with an empty queue)"),
                             min_age=CFG["gpu_idle_s"], action="filler_restart" if restart_ok else None, push=False))
         # a filler that is "RUNNING" but runs no jobs read as healthy all night 12-10/11 (no gpu*.log written 19:33 to 04:37)
         fl, bn = le.get("filler_log_mtime"), le.get("box_now")
@@ -717,6 +727,41 @@ def act_filler_restart() -> tuple[bool, str]:
     return ok, ("restarted the idle filler (bash /workspace/filler/run.sh): " + " ".join(out.split())[:120]) if ok else f"run.sh gave: {out.strip()[:120]}"
 
 
+def act_box_evict(p=None, now=None, probe=None):
+    """box_disk remediation: `lane_cleanup.sh evict <gb>` on the box in ONE ssh call, at most once per box_evict_gap_s (lease file state/box-evict.until).
+    Never waits on an exhausted ssh pool (alarm only). evict itself protects live lanes. -> (None, why) when skipped, else (ok, 'free A -> B GB')."""
+    now = now or now_s()
+    lease = (p.state / "box-evict.until") if p else None
+    if lease is not None:
+        try:
+            until = parse_when(lease.read_text(encoding="utf-8"))
+            if until and until > now:
+                return None, "evict lease held"
+        except OSError:
+            pass
+    sys.path.insert(0, str(tools_dir()))
+    try:
+        import box_run  # noqa: PLC0415
+        # no free ssh ticket within 5 s = pool exhausted: do not sit 120 s in the watch loop, just alarm
+        tk = (probe or (lambda: box_run.build_tokens.acquire(1, total=4, minimum=1, directory=str(box_run.SSH_POOL), poll_s=0.2, timeout_s=5)))()
+        if hasattr(tk, "__enter__"):
+            with tk as t:
+                got = bool(t)
+        else:
+            got = bool(tk)
+        if not got:
+            return None, "ssh pool exhausted, not evicting"
+        if lease is not None:
+            lease.parent.mkdir(parents=True, exist_ok=True)
+            lease.write_text(str(int(now + CFG["box_evict_gap_s"])), encoding="utf-8")   # lease first: a hung or failed run is never retried in a loop
+        df = "df -BG --output=avail / | tail -1 | tr -dc 0-9"
+        out = box_run.ssh_out(f"echo B=$({df}); timeout 600 bash /workspace/mc2-box/lane_cleanup.sh evict {CFG['box_evict_gb']} >/dev/null 2>&1; echo A=$({df})")
+    except Exception as ex:  # noqa: BLE001
+        return False, f"evict failed: {ex}"
+    kv = dict(re.findall(r"^([BA])=(\d*)$", out or "", re.M))
+    return bool(kv.get("A")), f"box evict {CFG['box_evict_gb']}: free {kv.get('B') or '?'} -> {kv.get('A') or '?'} GB"
+
+
 def pid_alive(pid: int) -> bool:
     """True while pid exists. ctypes on Windows: the frozen service exe has neither psutil nor scripts/proc.py."""
     if pid <= 0:
@@ -780,7 +825,7 @@ def pass_once(p: Paths, now=None, readings=None, inject=None, actions=None, noti
     now = now or now_s()
     p.state.mkdir(parents=True, exist_ok=True)
     st = load_state(p)
-    acts = {"filler_restart": act_filler_restart, "main_verify": lambda: act_main_verify(p)} if actions is None else actions
+    acts = {"filler_restart": act_filler_restart, "main_verify": lambda: act_main_verify(p), "box_evict": lambda: act_box_evict(p, now)} if actions is None else actions
     poll_line = None
     if readings is None:
         readings = collect_all(p, now)
@@ -808,6 +853,11 @@ def pass_once(p: Paths, now=None, readings=None, inject=None, actions=None, noti
             if ok is not None:
                 aux["verify_kick_at"] = now
                 lines.append(f"AUTO main_red {txt}")
+    ev = next((r for r in results if r.kick == "box_evict"), None)
+    if ev and acts.get("box_evict") and st["checks"].get(ev.check, {}).get("status") == "ALARM":
+        ok, txt = acts["box_evict"]()
+        if ok is not None:
+            lines.append(f"AUTO box_disk {txt}")
     save_state(p, st)
     if lines:
         with p.w135.open("ab") as f:

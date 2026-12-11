@@ -97,3 +97,78 @@ def test_box_qc_filler_stop_without_lease_16_min(tmp_path, monkeypatch):
     assert box_qc.sample(now=NOW, plist=[], util={0: {"util": 0, "bus": "A"}}, apps={}, cores_text=CORES)["alarms"] == []
     box_qc.write(doc, str(tmp_path / "out"))
     assert (tmp_path / "out" / "qc.json").exists() and time.time() > 0
+
+
+# ---- box_disk: cause alarm + one evict per 30 min (fake status JSON, no box) ----
+def _pressured(now, used=89.0, free=37.0, paused=19, **kw):
+    d = readings(now=now, **kw)
+    d["box"]["doc"]["disk"] = {"free_gb": free, "used_pct": used, "floor_gb": 15, "diskwatch": {"state": "PRESSURE", "paused": paused}}
+    d["box"]["doc"]["gpus"] = [{"index": i, "util_pct": 0, "waiters": 0, "procs": []} for i in range(4)]
+    return d
+
+
+def _disk_passes(tmp_path, calls, ts, **kw):
+    acts = {"box_evict": lambda: calls.append(1) or (True, "box evict 90: free 37 -> 90 GB")}
+    r = None
+    for t in ts:
+        r = wd.pass_once(wd.Paths(tmp_path), now=t, readings=_pressured(t, **kw), actions=acts)
+    return r
+
+
+def test_box_disk_fires_after_10_min_names_cause_and_leads_box_idle(tmp_path):
+    calls = []
+    r = _disk_passes(tmp_path, calls, [NOW, NOW + 60, NOW + 300])
+    assert r["state"]["checks"]["box_disk"]["status"] == "OK" and not calls          # < 10 min: nothing yet
+    r = _disk_passes(tmp_path, calls, [NOW + 660])
+    e = r["state"]["checks"]
+    assert e["box_disk"]["status"] == "ALARM" and "89.0% used (37.0 GB free), 19 lane procs paused" in e["box_disk"]["detail"]
+    assert e["box_idle"]["detail"].startswith("CAUSE box disk 89.0%")                  # the cause shows first on the generic idle alarm
+    assert len(calls) == 1
+    q = (tmp_path / "W135-queue.txt").read_text(encoding="utf-8")
+    assert "AUTO box_disk box evict 90: free 37 -> 90 GB" in q
+
+
+def test_box_disk_paused_alone_fires_and_low_used_does_not(tmp_path):
+    calls = []
+    r = _disk_passes(tmp_path, calls, [NOW, NOW + 660], used=70.0, free=80.0, paused=3)
+    assert r["state"]["checks"]["box_disk"]["status"] == "ALARM"
+    r2 = _disk_passes(tmp_path / "b", [], [NOW, NOW + 660], used=70.0, free=80.0, paused=0)
+    assert r2["state"]["checks"]["box_disk"]["status"] == "OK"
+
+
+def test_evict_runs_at_most_once_per_30_min_via_the_real_lease(tmp_path, monkeypatch):
+    ssh = []
+
+    class Box:
+        class build_tokens:
+            @staticmethod
+            def acquire(*a, **k):
+                return [object()]
+        SSH_POOL = tmp_path
+
+        @staticmethod
+        def ssh_out(cmd):
+            ssh.append(cmd)
+            return "B=37\nA=90\n"
+    monkeypatch.setitem(sys.modules, "box_run", Box)
+    p = wd.Paths(tmp_path)
+    ok, txt = wd.act_box_evict(p, NOW)
+    assert ok and txt == "box evict 90: free 37 -> 90 GB" and len(ssh) == 1 and "lane_cleanup.sh evict 90" in ssh[0]
+    assert wd.act_box_evict(p, NOW + 600) == (None, "evict lease held") and len(ssh) == 1
+    assert wd.act_box_evict(p, NOW + 1900)[0] and len(ssh) == 2
+
+
+def test_evict_skipped_when_ssh_pool_exhausted(tmp_path, monkeypatch):
+    class Box:
+        class build_tokens:
+            @staticmethod
+            def acquire(*a, **k):
+                return []
+        SSH_POOL = tmp_path
+
+        @staticmethod
+        def ssh_out(cmd):
+            raise AssertionError("must not ssh")
+    monkeypatch.setitem(sys.modules, "box_run", Box)
+    assert wd.act_box_evict(wd.Paths(tmp_path), NOW) == (None, "ssh pool exhausted, not evicting")
+    assert not (tmp_path / "state" / "box-evict.until").exists()
