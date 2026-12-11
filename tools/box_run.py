@@ -1623,7 +1623,8 @@ def stale_sim_pins(repo, rows, sha):
 
 STALE_CLIENT_MESSAGE = ("[box_run] STALE_CLIENT: this box_run.py is older than the release deployed on the box ({rel}, deployed from {sha}; this tree does not contain that commit). "
                         "An old client submits builds and games the box no longer allows (the box now clamps them, but the run would not match the box's queue, core map or release). "
-                        "Run main's copy instead:  py -3 A:/Games/mc2-main/tools/box_run.py <same arguments>   (it bundles THIS worktree's HEAD; or merge origin/main into your branch). Exit {rc}.")
+                        "Run the maintools copy instead:  py -3 A:/Games/mc2-maintools/tools/box_run.py --repo <this worktree> <same arguments>   (refresh it first: git -C A:/Games/mc2-maintools fetch && git -C A:/Games/mc2-maintools checkout --detach origin/main; "
+                        "or rebase this lane onto origin/main). Exit {rc}.")
 
 
 def check_stale_client(repo, release=None):
@@ -1743,6 +1744,32 @@ def box_done(lane, dry_run=False):
     return run([*SSH, command], timeout=SSH_CALL_TIMEOUT).returncode
 
 
+def resolve_repo(repo_arg, cwd=None, script_root=None):
+    """(repo Path, warning|None). Explicit --repo wins. Omitted: use the git worktree cwd is in. If cwd is maintools (origin/main) or not a repo, fall back
+    to this script's checkout and return a loud warning naming the sha that would ship: a lane that forgets --repo must not silently ship origin/main."""
+    if repo_arg:
+        return Path(repo_arg), None
+    script_root = Path(script_root or Path(__file__).resolve().parents[1])
+    cwd = Path(cwd or os.getcwd())
+    top = None
+    try:
+        r = console_child.run_console(subprocess.run, ["git", "-C", str(cwd), "rev-parse", "--show-toplevel"], capture_output=True, text=True)
+        if r.returncode == 0 and r.stdout.strip():
+            top = Path(r.stdout.strip())
+    except Exception:
+        pass
+    norm = lambda q: os.path.normcase(os.path.realpath(str(q)))
+    if top is not None and norm(top) != norm(TOOLS_WORKTREE):
+        return top, None
+    try:
+        sha = git("rev-parse", "--short=12", "HEAD", repo=script_root)
+    except Exception:
+        sha = "unknown"
+    why = "cwd is the maintools worktree (origin/main)" if top is not None else "cwd is not a git repo"
+    return script_root, (f"[box_run] LOUD WARNING: --repo not given and {why}: shipping {script_root} at {sha}, NOT your lane branch. "
+                         f"If this is a lane, cd into its worktree or pass --repo <worktree>.")
+
+
 def main():
     global SSH_REPO
     ap =argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -1759,7 +1786,7 @@ def main():
     ap.add_argument("--dry-run", action="store_true", help="print run paths without contacting the box; with --cleanup: print removals")
     ap.add_argument("--deploy-box", action="store_true", help="install tools/box/ on the box (backs up what it replaces); --revert [TS] undoes it")
     ap.add_argument("--revert", metavar="TS", nargs="?", const="", help="with --deploy-box: restore the backup TS (default newest)")
-    ap.add_argument("--repo", default=str(Path(__file__).resolve().parents[1]))
+    ap.add_argument("--repo", default=None, help="tree to ship (default: the git worktree you run from; outside one, this script's own checkout, with a loud warning)")
     ap.add_argument("--allow-local", action="store_true", help="only with this flag may an unreachable box send the rows to the PC 2070 (tools/pc_run.py); without it a failed probe exits 6 (also MC2_BOX_AUTO_LOCAL=1)")
     ap.add_argument("--detach", action="store_true", help="launch the run on the box and print its RUN_ID at once (no SSH link needed afterwards); collect with --wait RUN_ID (or --resume RUN_ID). Works without the pueue queue")
     ap.add_argument("--local", action="store_true", help="run the rows on THIS PC's RTX 2070 via tools/pc_run.py (no box). Also MC2_BOX_LOCAL=1. An unanswered box does NOT fall back to the PC unless --allow-local")
@@ -1768,7 +1795,9 @@ def main():
     done = a.rows[:1] == ["done"]
     if done and (len(a.rows) != 2 or not re.fullmatch(r"[A-Za-z0-9_-][A-Za-z0-9_./-]*", a.rows[1])):
         ap.error("expected: box_run.py done <lane>")
-    repo = Path(a.repo)
+    repo, repo_warn = resolve_repo(a.repo)
+    if repo_warn:
+        print(repo_warn, file=sys.stderr, flush=True)
     SSH_REPO = repo
     stale = stale_client()
     if stale:

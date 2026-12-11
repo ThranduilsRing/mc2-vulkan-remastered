@@ -68,7 +68,7 @@ else
     mkdir -p "$(dirname "$SHIMLOG")" 2>/dev/null
     echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) lane=$BR pid=$$ asked=$asked REFUSED (no ticket, BUILD_JOBS $BUILD_JOBS)" >> "$SHIMLOG" 2>/dev/null
     echo "[box_ninja] STALE_CLIENT: refused ninja -j$asked in lane $BR (no build ticket; the box's compile budget is BUILD_JOBS $BUILD_JOBS). Exit 9." >&2
-    echo "[box_ninja] This box_run.py is older than the box: run main's copy:  py -3 A:/Games/mc2-main/tools/box_run.py <same arguments>" >&2
+    echo "[box_ninja] This box_run.py is older than the box: run the maintools copy:  py -3 A:/Games/mc2-maintools/tools/box_run.py --repo <your worktree> <same arguments>  (or rebase onto origin/main)" >&2
     exit 9
   fi
   bq_acquire >&2; [ "${MC2_BOX_MERGE:-}" = 1 ] && W=merge
