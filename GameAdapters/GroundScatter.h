@@ -1,9 +1,13 @@
 // GameAdapters/GroundScatter.h
 //
-// DECLARATION ONLY (VEGETATION-06.1). Proposed boundary for the ground-scatter
-// engine feature of docs/VEGETATION-MODULE.md sections 5.3 and 6.4. Nothing
-// defines or calls these yet; VEGETATION-06.2 extracts VegetationAdapter and
-// the rock adapter behind it. Not part of any runtime path; no gates.
+// Boundary for the ground-scatter engine feature of docs/VEGETATION-MODULE.md
+// sections 5.3 and 6.4 (VEGETATION-06.1 declared it; VEGETATION-06.2 defines it).
+// 06.2 is a THIN FACADE: load/flush/unload forward onto VegetationAdapter.cpp
+// (cover + pebble rocks live in that one adapter today), and the single module
+// switch MC2_VEGETATION_MODULE (default ON) is read by every consumer through
+// GosVegetation::isEnabled(). Level::Low and Level::High carry no behavioural
+// difference in 06.2 (both = today's On). Definitions:
+//   GroundScatterConfig.cpp (pure, unit-tested) and GroundScatter.cpp (lifecycle).
 //
 // Ownership rules (the contract this header fixes):
 //   - CPU placement policy only. No Vulkan handles, pipelines or buffers appear
@@ -41,6 +45,13 @@ struct ActiveConfig {
     Level groundCover = Level::Off;
     Level rocks       = Level::Off;
 };
+
+// Pure: maps today's shipped switches onto Level. moduleOn = MC2_VEGETATION_MODULE;
+// cardsOn = MC2_VEGETATION_CARDS; coverName = GosVegetation::groundCoverName()
+// ("" = no preset, "pebbles" = the shipped default). Module off => both Off.
+// groundCover = Low when cards are on or a named non-pebble preset is active;
+// rocks = Low when any named preset (pebbles included) is active.
+ActiveConfig deriveActive(bool moduleOn, bool cardsOn, const char* coverName);
 
 // When a requested change takes effect. Per-view params are Live.
 enum class Apply : std::uint8_t { Live, NextMissionLoad };
@@ -80,6 +91,11 @@ struct ViewParams {
 // B4. Builds the cover and rock populations for `active`; ensures VFX pipelines
 // if either is active. Returns false only on a failure that leaves nothing drawn.
 bool load(const ActiveConfig& active, const PlacementInputs& inputs);
+
+// Convenience for the four mission load sites: derives the ActiveConfig from the
+// current gates/options and calls load() with {land, gameMap} (forestMask null;
+// vegetation does not read it today). gameMap may be nullptr (editor biome view).
+bool loadMission(Terrain* land, MissionMap* gameMap);
 
 // Per frame. Submits draw commands for the active generators. No-op when unloaded.
 void flush(const ViewParams& view,
