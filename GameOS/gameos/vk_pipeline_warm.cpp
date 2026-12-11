@@ -208,7 +208,8 @@ ShaderFn recording(const ShaderFn& inner) {
 }  // namespace
 
 EntryPtr captureGraphics(const VkGraphicsPipelineCreateInfo& in, const ShaderFn& shaders) {
-    EntryPtr p(new Entry); Entry& e = *p; const ShaderFn rec = recording(shaders); Capture c{rec, e};
+    EntryPtr p(new Entry()); Entry& e = *p;   // value-initialised: the key hashes the structs' bytes, so unassigned members' padding must be zero, not heap garbage
+    const ShaderFn rec = recording(shaders); Capture c{rec, e};
     if ((in.flags & VK_PIPELINE_CREATE_DERIVATIVE_BIT) || in.basePipelineHandle) return nullptr;
     if (in.renderPass) {
         auto& t = tables(); std::lock_guard g(t.m); const bool seen = t.passes.count(in.renderPass) != 0;
@@ -251,7 +252,8 @@ EntryPtr captureGraphics(const VkGraphicsPipelineCreateInfo& in, const ShaderFn&
     e.finish(); return p;
 }
 EntryPtr captureCompute(const VkComputePipelineCreateInfo& in, const ShaderFn& shaders) {
-    EntryPtr p(new Entry); Entry& e = *p; const ShaderFn rec = recording(shaders); Capture c{rec, e};
+    EntryPtr p(new Entry()); Entry& e = *p;   // value-initialised: the key hashes the structs' bytes, so unassigned members' padding must be zero, not heap garbage
+    const ShaderFn rec = recording(shaders); Capture c{rec, e};
     if ((in.flags & VK_PIPELINE_CREATE_DERIVATIVE_BIT) || in.basePipelineHandle || in.pNext) return nullptr;
     e.compute = true; e.flags = in.flags; c.stage(in.stage); c.layout(in.layout);
     if (!c.ok) return nullptr;
