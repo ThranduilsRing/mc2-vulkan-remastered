@@ -303,6 +303,7 @@ TEST_CASE("precook: base-pack source-free load and probe") {
     fs::create_directories("data/tgl");
     const std::string source = "data/tgl/b.glb";
     writeText(source, "xyz");
+    mc2::vfs::invalidate();   // the loose mount must see the file the cook emits under
     setPrecookEmitDir((s.dir / "emit").string());
     Asset original = sample();
     original.parameters = "axis:2";
