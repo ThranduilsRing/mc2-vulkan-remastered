@@ -599,12 +599,8 @@ void ShadowBake::retire(uint64_t epoch) {
     const bool completedMask=recordedMask_;
     recordedMask_ = false;
     // Object-only rebuilds share the dirty path's retained window/encoder images.
-    // The first (load) mask bake keeps its transients and builds the dirty-path buffers now: the caster events of the first frames
-    // otherwise allocate ~70 MB of images plus the encoder inside frame 3. The idle path releases them kStartHoldFrames after the last use.
-    if (completedMask && (startHold_ || !startHeldOnce_) && ensureTransients() && ensureIncremental()) {
-        startHold_ = startHeldOnce_ = true;
-        lastIncEpoch_ = epoch;
-    } else if (completedMask) releaseTransients();
+    // BLOB-REVERT (owner 12-11): the load-bake start hold (3b6a84ccee) stamped a repeated per-tile shadow on mc2_01's concrete; reverted.
+    if (completedMask) releaseTransients();
 }
 
 bool ShadowBake::readHeightGrid() {
