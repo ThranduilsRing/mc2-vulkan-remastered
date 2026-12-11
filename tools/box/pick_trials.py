@@ -40,12 +40,14 @@ def pick_enemy(g):
 
 def stage(g, site, tag):
     x, y = site
+    g.cmd("freeze_movers off")
     for i, pid in enumerate(OWN):
         g.cmd(f"teleport {pid} {x - 420 - 30 * i:.1f} {y + (i - 1) * 70:.1f}")
     g.cmd(f"teleport {ENEMY} {x:.1f} {y:.1f}")
     g.cmd("select lance")
     g.cmd("order hold_fire")   # the lance must not kill the target before the click (a downed mech is a different pick/order)
-    g.wait_frames(90)
+    g.wait_frames(60)
+    g.cmd("freeze_movers on")   # blip is established; hold every mover still while the camera settles (no fight, no drift)
 
 
 def centre_on(g, site, rot, alt, pitch):
@@ -102,6 +104,7 @@ def one_trial(g, idx, kind, occluder, site, view, out):
     g.cmd(f"screenshot t{idx:02d}_{label}_{kind}")
     g.cmd("select lance")
     off = g.diag.stat().st_size
+    g.cmd("freeze_movers off")
     g.script(f"click {cx} {cy}")
     g.wait_frames(45)
     g.cmd("mission_status")
@@ -136,6 +139,7 @@ def one_trial(g, idx, kind, occluder, site, view, out):
     else:
         rec["why"] = "no click evidence for the enemy (rect_miss / no candidates): setup or click did not land"
     g.cmd("order stop")
+    g.cmd("freeze_movers on")
     return rec
 
 
