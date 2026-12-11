@@ -4,6 +4,7 @@
 #include "vk_rt_descriptors.h"
 
 #include "vulkan_context.h"
+#include "vk_pipeline_registry.h"
 
 #include <vector>
 

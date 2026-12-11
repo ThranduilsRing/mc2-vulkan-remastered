@@ -11,6 +11,13 @@
 #include <string>
 #include <vector>
 #include <volk.h>
+#include <span>
+#include "vk_rt_descriptors.h"
+
+namespace mc2vk::rt {
+// The descriptor-set-layout bindings for a binding table (one descriptor each, all in `stages`). RayQuerySet::create and the pipeline registry build the same layout from it.
+void fillSetLayoutBindings(std::span<const BindingDesc> table, VkShaderStageFlags stages, std::vector<VkDescriptorSetLayoutBinding>& out);
+}
 
 namespace mc2vk::pipereg {
 // What an island may know before the first scene exists. Contains no scene resource pointers.
