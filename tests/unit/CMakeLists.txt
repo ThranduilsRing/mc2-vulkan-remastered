@@ -231,6 +231,8 @@ add_executable(mc2_tests
     test_vulkan_contract.cpp  # VULKAN-CONTRACT-COVERAGE-1: descriptor-class coverage/consistency (offline)
     test_veg_hardsurface.cpp  # VEG-CEMENT-1: cement coverage -> vegetation falloff curve, crack weeds, class-3 union (offline)
     test_veg_preset.cpp  # ground-cover presets: parse bounds, neutral look bytes, rock frame marker (offline)
+    test_veg_groundscatter.cpp  # VEGETATION-06.2: GroundScatter reconfigure + deriveActive tables (offline)
+    ${MC2_WORKTREE_ROOT}/GameAdapters/GroundScatterConfig.cpp
     test_prop_array_buckets.cpp  # PROP-ARRAY-BUCKETS: alpha-ON prop albedo size buckets + (bucket, layer) encoding (offline)
     test_startup_work.cpp  # PC night startup: bounded dedup, appearance noise, TGA scratch reuse
     test_hardpoint.cpp        # HARDPOINT-ID-SCHEMA-1: HardpointId join key + weapon-tag/damage-location link (offline)

@@ -9,6 +9,8 @@ add_library(gameadapters STATIC
     SkyRenderAdapter.cpp
     SkyWeatherModule.cpp
     VegetationAdapter.cpp
+    GroundScatter.cpp
+    GroundScatterConfig.cpp
     MissionEnvironmentAdapter.cpp
     WeatherPrecipitation.cpp
 )
