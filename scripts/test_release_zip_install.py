@@ -646,10 +646,13 @@ def verify_packs(install: Path) -> list[str]:
 
 
 def loading_screen_problem(trace: str) -> str | None:
-    # The mission-load summary immediately precedes LOAD_PHASES. Other load
+    # The mission-load summary is the last LOAD_PRESENT before LOAD_PHASES. Other load
     # scopes in the same log include startup and can legitimately present once.
     summaries = re.findall(
         r"\[LOAD_PRESENT v1\] live=(\d+) presents=(\d+) max_gap_ms=(\d+) [^\n]*\n"
+        # Diagnostic lines (e.g. [WARMUP_PROBE]) may sit in between, but not
+        # another LOAD_PRESENT summary.
+        r"(?:(?![^\n]*\[LOAD_PRESENT v1\])[^\n]*\n)*?"
         r"[^\n]*\[LOAD_PHASES v1\]", trace,
     )
     if not summaries:
