@@ -18,7 +18,7 @@ inline double milliseconds(Clock::time_point start) {
 // PERF-42: cost of one zone open+close (two clock reads plus a lookup in a table of 80 names), so the overhead row is measured, not assumed.
 inline void calibrateZones() {
     static char names[80][8];
-    for (int i = 0; i < 80; ++i) { std::snprintf(names[i], sizeof names[i], "c%d", i); zones::add(names[i], std::strlen(names[i]), 1, 1); }
+    for (int i = 0; i < 80; ++i) { std::snprintf(names[i], sizeof names[i], "c%d", i); zones::add(std::string_view(names[i]), 1, 1); }
     constexpr int kIters = 20000;
     const auto a = Clock::now();
     int64_t sink = 0;
@@ -26,7 +26,7 @@ inline void calibrateZones() {
         const auto t0 = Clock::now();
         const auto t1 = Clock::now();
         const int64_t d = std::chrono::duration_cast<std::chrono::nanoseconds>(t1 - t0).count();
-        zones::add(names[79], 3, d, d);
+        zones::add(std::string_view(names[79], 3), d, d);
         sink += d;
     }
     const auto b = Clock::now();
