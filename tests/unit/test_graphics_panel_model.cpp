@@ -60,6 +60,19 @@ TEST_CASE("graphics panel/no player option without a row") {
     for (const auto& k : notPlayerFacing) CHECK(findOption(k.c_str()) != nullptr);
 }
 
+TEST_CASE("graphics panel/brightness and gamma are Display sliders inside their option range") {
+    for (const char* key : {"ScreenBrightness", "ScreenGamma"}) {
+        const auto row = std::find_if(std::begin(gp::kRows), std::end(gp::kRows), [&](const auto& entry) { return std::string_view(entry.key) == key; });
+        REQUIRE(row != std::end(gp::kRows));
+        CHECK(row->ctl == gp::Ctl::Slider);
+        CHECK(row->section == gp::Section::Display);
+        const mo::Option* o = findOption(key);
+        REQUIRE(o != nullptr);
+        CHECK(row->lo >= o->lo);
+        CHECK(row->hi <= o->hi);
+    }
+}
+
 TEST_CASE("graphics panel/tree appearance defaults to Classic") {
     const auto row = std::find_if(std::begin(gp::kRows), std::end(gp::kRows), [](const auto& entry) {
         return std::string_view(entry.key) == "UpdatedTrees";
