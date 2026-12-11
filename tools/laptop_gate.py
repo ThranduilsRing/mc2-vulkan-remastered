@@ -652,7 +652,7 @@ def seed_identity():
     return why
 
 
-SEED_MAX_BYTES = 5 << 30
+SEED_MAX_BYTES = int(os.environ.get("MC2_SEED_MAX_BYTES", 8 << 30))
 
 
 def seed_delta(mine, theirs):
