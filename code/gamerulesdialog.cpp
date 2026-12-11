@@ -734,7 +734,7 @@ namespace {
 std::optional<mc2::rules::StockBands> readModBands( const std::filesystem::path& file )
 {
 	mc2::rules::StockBands s;
-	std::ifstream in( file );
+	std::ifstream in( file ); // data-path-seam: explicit path to a selected mod's gamesys.fit, read as a loose file // path-audit: loose-only
 	if ( !in ) return std::nullopt;
 	std::string line;
 	bool inBlock = false, any = false;
