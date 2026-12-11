@@ -619,7 +619,7 @@ void start(VkDevice device_, VkPipelineCache cache, const std::filesystem::path&
             if (!r.entry) { ++is.uncapturable; continue; }
             if (const char* why = validate(*r.entry)) { ++is.dropped; if (mc2_diag::tagRequested("VK_PIPEREG")) std::fprintf(stderr, "[VK_PIPEREG v1] island=%s variant=%s dropped=%s\n", r.island.c_str(), r.variant.c_str(), why); continue; }
             if (p.byKey.count(r.entry->key)) { ++is.duplicate; continue; }
-            p.byKey[r.entry->key] = p.jobs.size(); ++is.accepted; p.jobs.push_back(Job{std::move(r.entry), 0, false, idx});
+            p.byKey[r.entry->key] = p.jobs.size(); ++is.accepted; p.jobs.push_back(Job{std::unique_ptr<Entry>(r.entry.release()), 0, false, idx});
         }
         for (auto& e : loaded) { if (p.byKey.count(e->key)) continue; p.byKey[e->key] = p.jobs.size(); const bool st = staleKeys.count(e->key) != 0; p.jobs.push_back(Job{std::move(e), 0, st}); } }
     // Workers leave two cores to the game; with two or fewer cores the warm-up stays off so loading is never slower.
