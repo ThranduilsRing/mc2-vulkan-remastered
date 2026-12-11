@@ -28,7 +28,7 @@ struct EdgeFogParams {
     float u_horizonFadeEndSin;     // off 108
     float u_hazeStart;             // off 112 (source wu; shader applies x1.5)
     float u_hazeFull;              // off 116
-    int   u_fogProfile;            // off 120 (DrawDistance 0 = Stock)
+    int   u_fogProfile;            // off 120 (DrawDistance 0 = Stock, 4 = Off)
     float _pad1;                   // off 124
     float u_atmoParams[4];         // off 128 quality, ground extinction/wu, height falloff/wu, HG g
     float u_atmoSun[4];            // off 144 unit toward sun (Z up), in-scatter strength

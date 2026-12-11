@@ -28,6 +28,7 @@ void gos_GetTerrainChunkGridInfo(int* mapSide, float* halfMap);
 #include "vk_water_planar.h"
 #include "Gates/render_options.h"
 #include "water_planar_view.h"
+#include "gos_postprocess.h"   // LOOK-FOG-REFL-1: fillWorldFogParams
 
 
 const float* gos_GetObjectFixBMVPMat4();
@@ -492,10 +493,26 @@ static int run_water(
         WaterVsParams vsLocal;
         std::memcpy(&vsLocal, vsParams, sizeof(WaterVsParams));
         WaterFsParams fsLocal;
-        std::memcpy(&fsLocal, fsParams, sizeof(WaterFsParams));
+        std::memset(&fsLocal, 0, sizeof(fsLocal));
+        std::memcpy(&fsLocal, fsParams, offsetof(WaterFsParams, hazeColor));   // the caller packs the legacy 272 B (gameos_graphics_water.cpp VkWaterFsP); the haze tail is filled below
         fsLocal.debug[0] = static_cast<float>(gos_GetWaterFsDebugMode());
         fsLocal.f9[3] = ::g_waterWaveBreakup;    // F.f9.w: waterWaveBreakup key (projAspect slot, unread by water_geom.frag)
         fsLocal.debug[3] = ::g_waterGlintWarm;  // F.debug.w: waterGlintWarm key (slot unused elsewhere)
+        {   // LOOK-FOG-REFL-1: the post pass's haze inputs, so the reflected leg (water->hit) hazes by the same curve and colour.
+            EdgeFogParams hz{};
+            if (const auto* pp = getGosPostProcess()) pp->fillWorldFogParams(hz);
+            const bool on = hz.u_fogMax > 0.0f || hz.u_atmoParams[0] > 0.5f;
+            std::memcpy(fsLocal.hazeColor, hz.u_fogColor, sizeof(hz.u_fogColor));
+            fsLocal.hazeColor[3] = hz.u_fogMax;
+            fsLocal.hazeRange[0] = hz.u_hazeStart; fsLocal.hazeRange[1] = hz.u_hazeFull;
+            fsLocal.hazeRange[2] = static_cast<float>(hz.u_fogProfile);
+            fsLocal.hazeRange[3] = hz.u_horizonClampEnabled ? 1.0f : 0.0f;
+            fsLocal.hazeHorizon[0] = hz.u_horizonFadeStartSin; fsLocal.hazeHorizon[1] = hz.u_horizonFadeEndSin;
+            fsLocal.hazeHorizon[2] = on ? 1.0f : 0.0f; fsLocal.hazeHorizon[3] = 0.0f;
+            std::memcpy(fsLocal.hazeAtmoParams, hz.u_atmoParams, sizeof(hz.u_atmoParams));
+            std::memcpy(fsLocal.hazeAtmoSun, hz.u_atmoSun, sizeof(hz.u_atmoSun));
+            std::memcpy(fsLocal.hazeAtmoColor, hz.u_atmoColor, sizeof(hz.u_atmoColor));
+        }
         // Shore mode 3: flat water plane in the VS only when the hi-res height sidecar
         // is really imported (mirrors GL u_shoreFlat = mode==3 && shTex != 0).
         const bool shoreSdf = static_cast<int>(fsLocal.f4[0] + 0.5f) == 3 &&

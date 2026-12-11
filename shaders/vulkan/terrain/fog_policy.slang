@@ -150,6 +150,7 @@ float4 mc2WorldFog(float3 worldPos, float2 ndc) {
         ? mc2FogSmooth(mc2FogRamp(d, mc2FogDistance(6000.0), mc2FogDistance(12000.0)))
         : mc2FogSmooth(mc2FogRamp(d, mc2FogDistance(u_hazeStart), mc2FogDistance(u_hazeFull)));
     rangeHaze *= mc2FogRangeViewFactor(-normalize(wFar - wNear).z);
+    if (u_fogProfile == 4) rangeHaze = 0.0;   // Draw distance Off: no range haze (map-edge ramp / seal stay)
     // The map's side wall and underside must never show: geometry below the sea plane that the view ray reaches
     // without passing through the map's water is opaque, at any view angle.
     float seal = smoothstep(0.85, 1.0, innerRamp);

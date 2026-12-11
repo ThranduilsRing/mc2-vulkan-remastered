@@ -65,7 +65,7 @@ inline constexpr Row kRows[] = {
     {Section::Quality, "Sharpening", "Contrast-adaptive sharpening of the final image.", Ctl::Check, "PostCAS", &RenderOptions::postCas},
     {Section::Quality, "Sharpening amount", "Strength of the sharpening.", Ctl::Slider, "PostCASSharpness", nullptr, nullptr, &RenderOptions::postCasSharpness, nullptr, 0, 0, {}, 0.f, 1.f},
     {Section::Quality, "Render resolution", "Scene resolution relative to the screen; the HUD stays sharp. Below 1 is faster and softer. Applies after a restart.", Ctl::Slider, "RenderScale", nullptr, nullptr, &RenderOptions::renderScale, nullptr, 0, 0, {}, 0.5f, 1.f},
-    {Section::Quality, "Draw distance", "How far terrain and objects are drawn before the haze takes them.", Ctl::Choice, "DrawDistance", nullptr, &RenderOptions::drawDistance, nullptr, nullptr, 0, 4, {"Stock", "Balanced", "Performance", "Extended"}},
+    {Section::Quality, "Draw distance", "How far terrain and objects are drawn before the haze takes them.", Ctl::Choice, "DrawDistance", nullptr, &RenderOptions::drawDistance, nullptr, nullptr, 0, 5, {"Stock", "Balanced", "Performance", "Extended", "Off"}},
     // Effects
     {Section::Effects, "Water reflections", "Quality of reflections on water. Off shows the sky only.", Ctl::Choice, "ReflectionQuality", nullptr, &RenderOptions::reflectionQuality, nullptr, nullptr, 0, 4, {"Off", "Low", "Medium", "High"}},
     {Section::Effects, "Water detail", "Low uses a cheaper water surface.", Ctl::Choice, "WaterDetail", nullptr, &RenderOptions::waterDetail, nullptr, nullptr, 0, 2, {"Low", "High"}},

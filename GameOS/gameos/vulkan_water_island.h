@@ -38,11 +38,19 @@ struct WaterFsParams {
     float debug[4];          // off 224 x attribution mode (0 = original shader), y waterDetail off, z baked-reflection march steps (0 = 8), w waterGlintWarm strength (0 = legacy additive glint)
     float swash[4];          // off 240 tune-mode shoreline: phase speed, front base, front amplitude, pulse width (wu)
     float foam[4];           // off 256 shore foam strength (0 = off), waterline gain, wash gain, unused
+    // LOOK-FOG-REFL-1: the post pass's haze inputs (gosPostProcess::fillWorldFogParams), for the reflected leg. LOCKSTEP with water_geom.frag.
+    float hazeColor[4];      // off 272 fog colour rgb, fogMax
+    float hazeRange[4];      // off 288 hazeStart, hazeFull (source wu), fog profile (4 = Off), horizon clamp on
+    float hazeHorizon[4];    // off 304 horizonFadeStartSin, horizonFadeEndSin, reflection haze on (0/1), unused
+    float hazeAtmoParams[4]; // off 320 u_atmoParams
+    float hazeAtmoSun[4];    // off 336 u_atmoSun
+    float hazeAtmoColor[4];  // off 352 u_atmoColor
 };
-static_assert(sizeof(WaterFsParams) == 272, "WaterFsParams std140 size (water_geom.frag)");
+static_assert(sizeof(WaterFsParams) == 368, "WaterFsParams std140 size (water_geom.frag)");
 static_assert(offsetof(WaterFsParams, f0) == 16 && offsetof(WaterFsParams, f3) == 64 &&
               offsetof(WaterFsParams, DEEP_COLOR) == 80 && offsetof(WaterFsParams, f4) == 112 &&
-              offsetof(WaterFsParams, f7) == 160 && offsetof(WaterFsParams, f9) == 192, "WaterFsParams offsets");
+              offsetof(WaterFsParams, f7) == 160 && offsetof(WaterFsParams, f9) == 192 &&
+              offsetof(WaterFsParams, hazeColor) == 272 && offsetof(WaterFsParams, hazeAtmoColor) == 352, "WaterFsParams offsets");
 
 int runPatch(int w, int h, std::span<const WaterStream::WaterRecipe> recipes,
              const WaterVsParams& vs, const WaterFsParams& fs,
