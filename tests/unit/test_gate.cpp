@@ -1479,7 +1479,7 @@ TEST_CASE("render option keys are unique and findable") {
     CHECK(mo::find("NotAnOption") == nullptr);
     CHECK(mo::find("cpuphongretire") == mo::find("CpuPhongRetire"));   // keys are case-insensitive like options.cfg
     CHECK(mo::find("PostCAS") != mo::find("PostCASSharpness"));
-    CHECK(mo::kOptionCount == 69);
+    CHECK(mo::kOptionCount == 71);
     CHECK(mo::RenderOptions{}.wasdLayout);   // the WASD layout ships ON
     CHECK((mo::RenderOptions{}.missileTrail == 2 && mo::RenderOptions{}.missileArc == 1));   // the accepted salvo look ships as the default
 }
@@ -1531,6 +1531,21 @@ TEST_CASE("shoreline candidates default to foam and reject invalid selections") 
     CHECK(mo::setLong(o, option, -1) == mo::Verdict::OutOfRange);
     CHECK(mo::setLong(o, option, 3) == mo::Verdict::OutOfRange);
     CHECK(o.shorelineLook == 2);
+}
+
+TEST_CASE("ScreenBrightness and ScreenGamma default neutral and enforce their ranges") {
+    namespace mo = mc2::options;
+    mo::RenderOptions o{};
+    CHECK(o.screenBrightness == 0.0f);
+    CHECK(o.screenGamma == 1.0f);
+    const mo::Option& b = *mo::find("ScreenBrightness");
+    const mo::Option& g = *mo::find("ScreenGamma");
+    CHECK(mo::setFloat(o, b, -2.0f) == mo::Verdict::Ok);
+    CHECK(mo::setFloat(o, b, 2.0f) == mo::Verdict::Ok);
+    CHECK(mo::setFloat(o, b, -2.5f) == mo::Verdict::OutOfRange);
+    CHECK(mo::setFloat(o, g, 0.6f) == mo::Verdict::Ok);
+    CHECK(mo::setFloat(o, g, 1.6f) == mo::Verdict::Ok);
+    CHECK(mo::setFloat(o, g, 0.5f) == mo::Verdict::OutOfRange);
 }
 
 TEST_CASE("render option values outside their bounds, NaN and garbage are rejected and change nothing") {
