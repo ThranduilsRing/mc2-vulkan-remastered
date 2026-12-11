@@ -5,7 +5,6 @@
 
 #include "GroundScatter.h"
 
-#include <cstring>
 
 namespace GameAdapters {
 namespace GroundScatter {
@@ -17,12 +16,12 @@ ApplyReport reconfigure(const RequestedConfig& requested, const ActiveConfig& ac
     return ApplyReport{Apply::NextMissionLoad, Apply::NextMissionLoad};
 }
 
-ActiveConfig deriveActive(bool moduleOn, bool cardsOn, const char* coverName)
+ActiveConfig deriveActive(bool moduleOn, bool cardsOn, std::string_view coverName)
 {
     ActiveConfig a;
     if (!moduleOn) return a;
-    const bool named   = coverName && coverName[0] != '\0';
-    const bool pebbles = named && std::strcmp(coverName, "pebbles") == 0;
+    const bool named   = !coverName.empty();
+    const bool pebbles = coverName == "pebbles";
     if (cardsOn || (named && !pebbles)) a.groundCover = Level::Low;
     if (named) a.rocks = Level::Low;
     return a;
