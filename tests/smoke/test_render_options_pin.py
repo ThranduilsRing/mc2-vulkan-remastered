@@ -21,7 +21,7 @@ def values(**changes):
 
 def test_table_has_the_engines_options_with_their_defaults():
     t = {o.key: o for o in rop.table()}
-    assert len(t) == 69   # +BeamLighting, +ProceduralBeams (65f4181f1f, f44946e678)
+    assert len(t) == 71   # +BeamLighting, +ProceduralBeams (65f4181f1f, f44946e678), +ScreenBrightness, +ScreenGamma
     assert t["BeamLighting"].default is True and t["ProceduralBeams"].default is True
     assert t["FogOfWarDarkening"].default is True
     assert t["SkyWeather"].default is True   # the sky + weather module ships ON
@@ -55,7 +55,7 @@ def test_table_has_the_engines_options_with_their_defaults():
     assert t["TonemapMode"].kind == "long" and (t["TonemapMode"].lo, t["TonemapMode"].hi) == (0, 3)
     assert t["StaticPropIblSunRotateFloor"].default == 0.45
     assert t["ScreenBrightness"].default == 0.0 and (t["ScreenBrightness"].lo, t["ScreenBrightness"].hi) == (-2.0, 2.0)
-    assert t["ScreenGamma"].default == 1.0 and (t["ScreenGamma"].lo, t["ScreenGamma"].hi) == (0.6, 1.6)
+    assert t["ScreenGamma"].default == 1.0 and (t["ScreenGamma"].lo, round(t["ScreenGamma"].hi, 6)) == (0.6, 1.6)
 
 
 @pytest.mark.parametrize(("system", "machine", "scale"), [

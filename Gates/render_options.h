@@ -226,7 +226,7 @@ inline constexpr Option kOptions[] = {
     detail::longOpt ("TerrainLadder",                 &RenderOptions::terrainLadder, 0, 63),
     detail::longOpt ("TerrainLowKeep",                &RenderOptions::terrainLowKeep, 0, 511),
     detail::floatOpt("ScreenBrightness",              &RenderOptions::screenBrightness, -2.0, 2.0),
-    detail::floatOpt("ScreenGamma",                   &RenderOptions::screenGamma, 0.6, 1.6),
+    detail::floatOpt("ScreenGamma",                   &RenderOptions::screenGamma, 0.6, 1.6000000238418579),   // hi = double(1.6f) so the panel slider end (1.6f) is accepted
 };
 
 inline constexpr std::size_t kOptionCount = sizeof(kOptions) / sizeof(kOptions[0]);
