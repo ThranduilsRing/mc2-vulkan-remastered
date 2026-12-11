@@ -97,3 +97,16 @@ WHY: the bookmark sweep freezes the sim, so it never shows fire; parity needs th
 - Toy: `--camera yaw,elev,dist` (the toy yaw is the game rot + 180), `--cam-target x,y,h`, `--fx-line mx,my,mz,tx,ty,tz` (mech-relative, heights above ground), `--time AGE`. A no-fx toy frame at the same `--time` is the toy background (water animates with time). Jobs live in `tools/toy_scene/parity_jobs/`, run by `fx_toy_batch.py` from one box `gpu:` row.
 - Metrics and pick sheet: `tools/toy_scene/fx_parity.py compare`.
 - Not comparable: terrain (the toy patch is not the mission terrain), so ground-glow footprint and beam height above ground differ by design; the game's mission HUD is masked as noise.
+
+## MECHS-FX-04.1 (toy-fx-12): what was carried from the old stack, and what was not
+
+The old toy-fx-3..10 branches sat on a stale base (3672be511). toy-fx-12 is a fresh branch off origin/main; every commit below was cherry-picked by hand (the old stack is not continued).
+
+| Class | Commits (old sha) | Carried |
+|---|---|---|
+| toy-only (tools/toy_scene, box_run, docs, allowlists) | 6983bce7a, 90467835b, ccdcc5214, 582364ca9, 9b6a7a5e6, e5bb29bf7, 289cf85cf, 6b084e1b2, 4f2c06a34, 193e5aa56, 91f551b4f, 882525ee9, 1e3173d9f, ff403d659, 1a8bb6054, 629c7b411, 5845941387, 0b6290f3d, 38d5efbd4, 8476daf79, 7c6ba7e46 | yes (docs/allowlist hunks merged by hand) |
+| engine-parity seams (behaviour-neutral, default-off or refactor-only) | c5376ca51 + 562554f70 (FX_FORCE_SPAWN=3..8 fixture and its log, default off), 712a10994 + 764ca6a44 + 26c1c29a4 (FX_PACKET trace tag, mission-coordinate seed), 95ab8229d (shared flight / beam-vertex builders, mech smoke through one draw call, camera park tick moved after scripted writers), 27cb9e16b, 118aee453, 558bc69eb, 9f80738d0 (toy camera hold, shot RNG replay, Streak rack), 1fc653cd1 (draw helper moved to mech3d_render.cpp for the editor link) | yes; the beam, projectile and payload derivations now live in `code/fx_packet_derive.h` (new in toy-fx-12) |
+| look (appearance changes, owner OK needed) | 274c347c7 (Mech_Explosion: drop the Light_Spike cloud and Glow card; owner-approved, S4), 3459dbcbf (VFX tuning scalars act on the Vulkan path) | NOT carried here: left for S4 / their own look item |
+| tooling not carried (pick sheet, VkImageLiveToken live-count fix and its doctest) | 8bb517b82 (vk_image_resource part), 7c7849b17, 9dc9534b5, a8cf10b15, 695ce97c5 (docs for the dropped items), c494ea25d, 66e6a102e, c9ce4f0db, 99ab31a42 | no: they belong to the pick-sheet / live-count items, not parity |
+
+Parity rule: the toy builds the same `FxPacket` the game's extract builds and calls the game's own `WeaponBolt::drawPacket` / `Carnage::drawPacket`; those call `gosFX::Effect::Draw`. `tests/unit/test_fx_packet_parity.cpp` pins the shared derivations (vertices, flight step, beam seed and UV phase, missile flight seconds) to the game's pre-share inline math.
