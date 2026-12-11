@@ -133,3 +133,23 @@ def test_failing_verify_records_fail_for_that_sha(tmp_path, monkeypatch):
     assert mra.main(["--root", str(work), "--record-file", str(rec), "verify"]) == 1
     assert mra.load(str(rec))[gated]["status"] == "FAIL"
     assert mra.main(["--root", str(work), "--record-file", str(rec), "check"]) == 1
+
+
+def test_infra_exit_77_is_no_verdict_not_fail(tmp_path, monkeypatch):
+    work, gated = _clone_pair(tmp_path)
+    monkeypatch.setattr(mra, "run_gate", lambda cmd, cwd: 77)
+    monkeypatch.setenv("MC2_VERIFY_TMP", str(tmp_path))
+    rec = tmp_path / "rec.json"
+    args = ["--root", str(work), "--record-file", str(rec)]
+    assert mra.main(args + ["verify"]) == 77
+    assert mra.load(str(rec))[gated]["status"] == "NO_VERDICT"
+    assert mra.state_of(gated, 0, mra.load(str(rec)), 10_000.0, 30)[0] == "UNVERIFIED"   # not RED
+
+
+def test_reset_infra_demotes_only_exit_77_fails(tmp_path):
+    rec = str(tmp_path / "r.json")
+    mra.record("a" * 40, "FAIL", "gate `x` exited 77", rec)
+    mra.record("b" * 40, "FAIL", "gate `x` exited 3", rec)
+    assert mra.main(["--record-file", rec, "reset-infra"]) == 0
+    d = mra.load(rec)
+    assert d["a" * 40]["status"] == "NO_VERDICT" and d["b" * 40]["status"] == "FAIL"

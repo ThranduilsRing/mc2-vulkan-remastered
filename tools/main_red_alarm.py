@@ -30,6 +30,8 @@ import console_child  # noqa: E402
 RECORD = os.environ.get("MC2_MAIN_VERIFY_FILE", "A:/Games/mc2-ops/state/main-verify.json")
 #: Rows of the default verify: a clang build, the unit tier and the smoke-lite game run, all on the box (never the PC).
 VERIFY_ROWS = ["build", "unit", "smoke-lite"]
+#: box_run's exit code for BOX_INFRA (lane admission refused, host down...): the gate never ran on the tree, so there is no verdict about main.
+INFRA_RC = 77
 
 
 def default_gate() -> list[str]:
@@ -116,6 +118,15 @@ def record(sha: str, status: str, note: str = "", path: str = RECORD) -> None:
     os.replace(tmp, path)
 
 
+def reset_infra(shas: list[str], path: str = RECORD) -> list[str]:
+    """Demote FAIL records that only say the gate exited 77 (BOX_INFRA) to NO_VERDICT; `shas` empty = every such record. Returns the shas changed."""
+    done = [sha for sha, rec in load(path).items()
+            if rec.get("status") == "FAIL" and str(rec.get("note", "")).endswith(f"exited {INFRA_RC}") and (not shas or any(sha.startswith(x) for x in shas))]
+    for sha in done:
+        record(sha, "NO_VERDICT", f"was FAIL: gate exited {INFRA_RC} (BOX_INFRA, not a red tree)", path)
+    return done
+
+
 def state_of(tip: str, commit_time: float, data: dict, now: float, max_age_min: float) -> tuple[str, str]:
     """('RED'|'UNVERIFIED'|'OK'|'PENDING', message) for main's tip."""
     rec = data.get(tip)
@@ -139,6 +150,8 @@ def main(argv: list[str] | None = None) -> int:
     g.add_argument("--remote", action="store_true")
     v = sub.add_parser("verify")
     v.add_argument("gate", nargs="*", help="gate command and arguments after `--` (default: box build + unit + smoke-lite on the tip)")
+    r = sub.add_parser("reset-infra", help="demote FAIL records that only say the gate exited 77 (BOX_INFRA) to NO_VERDICT")
+    r.add_argument("shas", nargs="*", help="sha prefixes (default: every such record)")
     c = sub.add_parser("check")
     c.add_argument("--max-age-min", type=float, default=30.0)
     args = ap.parse_args(argv)
@@ -149,6 +162,10 @@ def main(argv: list[str] | None = None) -> int:
         if not problems:
             print(f"main_red_alarm: guard ok: {args.ref} tree equals gated {args.gated}")
         return 1 if problems else 0
+    if args.cmd == "reset-infra":
+        for sha in reset_infra(args.shas, args.record_file):
+            print(f"main_red_alarm: {sha[:9]} FAIL -> NO_VERDICT (gate exited {INFRA_RC}: infrastructure, not a red tree)")
+        return 0
     fetched, ferr = fetch(args.root)
     if not fetched:
         print(f"main_red_alarm: UNVERIFIED: git fetch origin main failed ({ferr[:200]}); the tip is unknown, treat main as unverified", file=sys.stderr)
@@ -165,6 +182,10 @@ def main(argv: list[str] | None = None) -> int:
             record(tip, "FAIL", f"gate could not start: {ex}", args.record_file)
             print(f"main_red_alarm: {tip[:9]} FAIL: gate could not start: {ex}")
             return 1
+        if rc == INFRA_RC:   # BOX_INFRA: the gate never ran on this tree, so main gets no verdict (neither PASS nor FAIL)
+            record(tip, "NO_VERDICT", f"gate exited {INFRA_RC} (BOX_INFRA): infrastructure, not a red tree; rerun verify", args.record_file)
+            print(f"main_red_alarm: {tip[:9]} NO_VERDICT: gate exited {INFRA_RC} (BOX_INFRA); rerun verify")
+            return INFRA_RC
         record(tip, "PASS" if rc == 0 else "FAIL", "" if rc == 0 else f"gate `{' '.join(cmd)}` exited {rc}", args.record_file)
         print(f"main_red_alarm: {tip[:9]} {'PASS' if rc == 0 else 'FAIL'}")
         return 0 if rc == 0 else 1

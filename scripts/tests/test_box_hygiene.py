@@ -622,3 +622,20 @@ def test_checkpoint_tails_logs_over_the_cap_and_never_ships_the_job_dir(tmp_path
 def test_copy_back_command_has_the_same_log_rule():
     b = box_run.BACK
     assert "-name '*.log' -o -name '*.txt'" in b and "-not -path './.job/*'" in b and "@KB@" not in b
+
+
+def test_status_live_owner_pid_counts_as_held_when_proc_locks_misses_it(tmp_path, monkeypatch):
+    """12-10: /proc/locks listed none of gpu1's locks while an exclusive row held them, so a waiter looked like it had free slots (0/2 held)."""
+    import status
+    (tmp_path / "cores.env").write_text("BUILD_CPUS=32-63\nGATE_GPU=3\nGPU1_CPUS=2-3\n")
+    monkeypatch.setattr(status, "LOCKS", str(tmp_path))
+    monkeypatch.setenv("MC2_BOX_GPU_SLOTS", "2")
+    for n in ("gpu1.s0", "gpu1.s1", "gpu1", "gpu1.want"):
+        (tmp_path / n).write_text("")
+    (tmp_path / "gpu1.owner").write_text(f"{os.getpid()} lane abcdef012345 2026-12-11T02:41:16+00:00\n")   # a live pid; no /proc/locks entry at all
+    if not os.path.exists(f"/proc/{os.getpid()}"):
+        pytest.skip("needs /proc")
+    fds = [open(tmp_path / n) for n in ("gpu1.s0", "gpu1.s1", "gpu1")]   # the holder keeps the lock files open
+    e = status.gpu_entry(1, time.time(), set())
+    [f.close() for f in fds]
+    assert e["held"] == e["k"] == 3 and e["idle_waiter_s"] == 0   # exclusive row: every slot (and the legacy file) is held; waiting is the queue
