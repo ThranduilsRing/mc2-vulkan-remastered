@@ -1002,3 +1002,13 @@ def test_pc_fallback_repo_is_maintools_not_parked_main():
     assert "mc2-main" not in laptop_gate.PC_REPO.as_posix().replace("mc2-maintools", "")
     assert laptop_gate.gate_branch("W1") == "claude/stage-W1"
     assert laptop_gate.gate_branch("nightly-2026-12-10") == laptop_gate.NIGHTLY_BRANCH
+
+
+def test_cooked_source_falls_back_to_lean_seed(tmp_path, monkeypatch):
+    seed, v04, repo = tmp_path / "seed", tmp_path / "v04", tmp_path / "repo"
+    (seed / "data").mkdir(parents=True)
+    (seed / "data/x.ktx2").write_bytes(b"x")
+    for n, p in (("PC_SEED", seed), ("PC_V04", v04), ("PC_REPO", tmp_path / "maintools")):
+        monkeypatch.setattr(laptop_gate, n, p)
+    for kind in ("published", "worktree"):
+        assert laptop_gate.cooked_source(repo, "data/x.ktx2", kind) == seed / "data/x.ktx2"

@@ -849,7 +849,7 @@ def sync_mods(src=MODS_SRC):
 
 
 def cooked_source(repo, rel, kind):
-    roots = (PC_V04, repo, PC_REPO) if kind == "published" else (repo, PC_REPO, PC_V04)
+    roots = (PC_V04, repo, PC_REPO, PC_SEED) if kind == "published" else (repo, PC_REPO, PC_SEED, PC_V04)
     return next((root / rel for root in roots if (root / rel).is_file()), roots[0] / rel)
 
 
@@ -862,7 +862,7 @@ def provision_files():
         return next((root / rel for root in roots if (root / rel).is_file()), roots[0] / rel)
 
     return ([("bin/laptop_gate.py", Path(__file__).resolve())] + [("bin/" + Path(h).name, repo / h) for h in HELPERS]
-            + [(CATALOG_DST, source(CATALOG, repo, PC_REPO, PC_V04))]
+            + [(CATALOG_DST, source(CATALOG, repo, PC_REPO, PC_SEED, PC_V04))]
             + [(f"{clone}/{rel}", cooked_source(repo, rel, kind))
                for kind in ("published", "worktree") for rel in cooked_extra(kind, repo)])
 
