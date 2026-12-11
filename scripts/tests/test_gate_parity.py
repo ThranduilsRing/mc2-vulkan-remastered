@@ -352,6 +352,7 @@ def test_laptop_gate_checks_the_bytes_it_will_provision(tmp_path, monkeypatch):
     fallback = tmp_path / "fallback"
     monkeypatch.setattr(laptop_gate, "PC_REPO", fallback)
     monkeypatch.setattr(laptop_gate, "PC_V04", tmp_path / "published")
+    monkeypatch.setattr(laptop_gate, "PC_SEED", tmp_path / "seed")   # the real lean seed on the PC would be a third fallback
     laptop_gate.cooked_preflight(tmp_path)   # clean tree: no exit
     rel = "data/terrain_layers/grass_turf_normal.ktx2"
     grass = tmp_path / rel
