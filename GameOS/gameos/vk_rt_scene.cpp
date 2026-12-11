@@ -1048,6 +1048,12 @@ bool liveLeafTraced(uint32_t typeId, uint32_t instanceFlags) {
     return liveLeafTraceable(instanceFlags, typeId < s.propBlas.size() && s.propBlas[typeId]);
 }
 
+uint64_t moverBlasActions() {
+    if (!State::exists()) return 0;
+    const State& s = State::instance();
+    return s.moverBuilds + s.moverRefits + s.moverRebuilds;
+}
+
 bool demanded() {
     const auto* ctx = rayContext();
     setConsumer(Consumer::SunShadows, sunMoversDemanded());

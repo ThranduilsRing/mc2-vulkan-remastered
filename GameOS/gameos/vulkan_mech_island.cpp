@@ -1,5 +1,6 @@
 #include "../../RenderCore/TextureService.h"
 #include "hitch_stats.h"
+#include "utils/mc2log.h"
 // vulkan_mech_island.cpp — VK-P14 MECH TIER-1: the FIRST VK-native SKINNED mech region.
 // =============================================================================
 // Co-writes the GL mech batcher's visible instances IN-PLACE into the SHARED scene
@@ -849,8 +850,17 @@ static bool record_mech_cmds(const MechRecPlan& p, VkCommandBuffer cb, MechIslan
     // VK-DRAW-PERF-1: reset the query pool (outside the render pass) + stamp pass-start.
     mc2vkts::GpuTimer::cmdReset(cb, p.timerPool, p.timerCount);
     mc2vkts::GpuTimer::cmdWrite(cb, p.timerPool, p.timerCount, 0);
+    mc2_hitch2::Scope hsRecSkin("mech.recSkin");   // PERF-03.11 S3a: sub-zones of mech.recordInline
     if (p.skin.active) { MC2_VK_GPU_SCOPE(skinScope, cb, "VKIsl.Mech.Skin"); p.skin.recordDispatch(cb, p.boneOffset); }   // compute pre-skin, outside the render pass
-    if (rayIsland) record_ray_movers(rayIsland, cb, par, *rayFeed);
+    hsRecSkin.end();
+    if (rayIsland) {
+        mc2_hitch2::Scope hsRecMovers("mech.recMovers");
+        const uint64_t blas0 = mc2vk::rt::scene::moverBlasActions();
+        record_ray_movers(rayIsland, cb, par, *rayFeed);
+        const uint64_t blasN = mc2vk::rt::scene::moverBlasActions() - blas0;
+        if (blasN != 0 && mc2_diag::tagRequested("HITCH")) MC2_EVENT(Vk, "HITCH", 3, "mech_blas_actions={} frame={}", blasN, static_cast<uint64_t>(mc2vk::engineVulkanContextNoWait().frameContext().frame));
+    }
+    mc2_hitch2::Scope hsRecPass("mech.recPass");
     MC2_VK_GPU_SCOPE(gpuScope, cb, "VKIsl.Mech");
     mc2vk::VulkanContext& dctx = mc2vk::engineVulkanContextNoWait();
     {   // scene pass: the external dependency + the MV image's UNDEFINED -> COLOR_ATTACHMENT move of the old render pass (FRAGMENT_SHADER: last frame's MV pass sampled it)
@@ -882,6 +892,8 @@ static bool record_mech_cmds(const MechRecPlan& p, VkCommandBuffer cb, MechIslan
     mc2vk::infra::setSceneViewport(cb, static_cast<uint32_t>(p.w), static_cast<uint32_t>(p.h));
     vkCmdSetScissor(cb, 0, 1, &scissor);
 
+    hsRecPass.end();
+    mc2_hitch2::Scope hsRecDraws("mech.recDraws");
     VkDeviceSize vboOff = 0;
     const VkBuffer vertexBuffer = p.vbo;
     vkCmdBindVertexBuffers(cb, 0, 1, &vertexBuffer, &vboOff);
@@ -919,6 +931,7 @@ static bool record_mech_cmds(const MechRecPlan& p, VkCommandBuffer cb, MechIslan
         p.skin.drawRun(cb, r, run, vertexBuffer, boundVertex, emit(run, mc2::battlebench::DrawMechColor));
     }
 
+    hsRecDraws.end();
     mc2vk::dynrender::end(dctx, cb);
     // The MV image moves to SHADER_READ_ONLY for the MV pass that samples it (the old render pass's finalLayout + external dependency).
     mc2vk::dynrender::colorImageBarrier(dctx, cb, p.mvImage, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
@@ -1020,7 +1033,7 @@ extern "C" int mc2_vk_mech_island_run(int w, int h) {
     // mech submission must retire before its commands/descriptors change.
     const clk::time_point tFence0 = clk::now();
     const uint32_t par = rctx.frameContext().slot;
-    { ZoneScopedN("VKIsl.Mech.FenceWait"); mc2::battlebench::WaitScope gpuWait1(mc2::battlebench::WaitGpuMainNs);
+    { ZoneScopedN("VKIsl.Mech.FenceWait"); mc2::battlebench::WaitScope gpuWait1(mc2::battlebench::WaitGpuMainNs); mc2_hitch2::Scope hsSlotWait("mech.slotWait");
       if (!rctx.wait(s->submitted[par], 5000000000ull, "mech submission slot")) {
           setFallback("submission_slot_timeout"); s->disabled = true; return 0;
       } }
