@@ -101,7 +101,7 @@ def summarize_runs(rd: dict) -> dict:
     doc = (rd.get("box") or {}).get("doc") or {}
     gp = [f"GPU{g.get('index')}: {g.get('util_pct')}% {g.get('holder') or ('filler' if g.get('filler') else 'idle')}" for g in doc.get("gpus") or []]
     jobs = [f"{j['name']} ({(j.get('job_json') or {}).get('status') or j.get('row_state')})" for j in (rd.get("jobs") or {}).get("jobs", [])]
-    slots = [f"{s['slot']}: {'FREE (idle)' if s['free'] else 'busy'}" for s in ((rd.get("slots") or {}).get("slots") or [])]
+    slots = [f"{s['slot']}: {'FREE (idle)' if s['free'] else 'busy, STALE (no lane activity)' if s.get('stale') else 'busy'}" for s in ((rd.get("slots") or {}).get("slots") or [])]
     ml = wd.open_merge_items(rd.get("merge_lines"))
     blocked = [f"merge head waiting: {ml[0][:80]}"] if ml else []
     return {"Running on the box GPUs": gp, "Codex lanes (last 24 h)": jobs, "PC slots": slots, "Merge queue (open)": [m[:100] for m in ml], "Blocked / waiting": blocked}

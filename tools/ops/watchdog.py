@@ -183,10 +183,11 @@ def collect_slots(timeout=90) -> dict:
         return {"slots": None, "err": f"lane_slot status failed: {out.strip()[:120]}"}
     slots, claims = [], []
     for ln in out.splitlines():
-        if ln.startswith("slot"):
+        if re.match(r"slot\d", ln):   # not the header row
             free = ln[75:81].strip() == "yes"
-            slots.append({"slot": ln[:8].strip(), "free": free})
             claim = ln[81:].strip()
+            slots.append({"slot": ln[:8].strip(), "free": free, "stale": "STALE:" in claim})   # lane_slot marks a busy slot with no lane activity
+            claim = claim.split("STALE:")[0].strip()
             if claim:
                 claims.append(claim.split()[0])
     if not slots:

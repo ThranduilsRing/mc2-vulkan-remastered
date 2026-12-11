@@ -198,3 +198,59 @@ def test_launcher_remaps_any_foreign_root(tmp_path, monkeypatch):
     # nested worktree inside own is under own: kept
     assert cc_launcher.remap(str(nested / "code" / "x.h"), str(own), []) == str(nested / "code" / "x.h").replace("\\", "/")
     assert cc_launcher.remap(str(sdk), str(own), []) == str(sdk).replace("\\", "/")
+
+
+# ---- slot liveness: a busy slot with no lane activity is reported STALE, never freed (claudewatch gap review fix 8)
+def test_slot_stale_rules():
+    busy = info(1, merged=False, claimed=True)
+    assert lane_slot.slot_stale(busy, claim_age_s=9 * 3600, idle_secs=5 * 3600)[0] is True
+    assert "STALE" in lane_slot.slot_stale(busy, claim_age_s=9 * 3600, idle_secs=5 * 3600)[1]
+    assert lane_slot.slot_stale(busy, claim_age_s=9 * 3600, idle_secs=120)[0] is False     # fresh file activity
+    assert lane_slot.slot_stale(busy, claim_age_s=300, idle_secs=5 * 3600)[0] is False     # freshly registered lane
+    assert lane_slot.slot_stale(busy, claim_age_s=9 * 3600, idle_secs=5 * 3600, warm_live=True)[0] is False
+    assert lane_slot.slot_stale(info(1), claim_age_s=None, idle_secs=None)[0] is False     # a free slot is never stale
+    assert lane_slot.slot_stale(info(1, exists=False), None, None)[0] is False
+    assert lane_slot.slot_stale(info(1, clean=False, claimed=False), None, 99999)[0] is True   # dirty, unclaimed, silent
+
+
+def test_slot_idle_secs_uses_reflog_notes_and_build_logs_not_the_index(tmp_path):
+    now = 1_800_000_000.0
+    assert lane_slot.slot_idle_secs(str(tmp_path), now) is None
+    gd = tmp_path / ".git"
+    (gd / "logs").mkdir(parents=True)
+    (gd / "logs" / "HEAD").write_text("x")
+    os.utime(gd / "logs" / "HEAD", (now - 5 * 3600, now - 5 * 3600))
+    (gd / "index").write_text("x")                                            # refreshed by git status itself: must not count
+    assert int(lane_slot.slot_idle_secs(str(tmp_path), now)) == 5 * 3600
+    (tmp_path / "notes").mkdir()
+    (tmp_path / "notes" / "state.md").write_text("x")
+    os.utime(tmp_path / "notes" / "state.md", (now - 120, now - 120))
+    os.utime(tmp_path / "notes", (now - 120, now - 120))
+    assert int(lane_slot.slot_idle_secs(str(tmp_path), now)) == 120
+
+
+def test_slot_idle_secs_follows_a_linked_worktree_gitdir_file(tmp_path):
+    now = 1_800_000_000.0
+    real = tmp_path / "meta"
+    (real / "logs").mkdir(parents=True)
+    (real / "logs" / "HEAD").write_text("x")
+    os.utime(real / "logs" / "HEAD", (now - 7200, now - 7200))
+    wt = tmp_path / "wt"
+    wt.mkdir()
+    (wt / ".git").write_text(f"gitdir: {real}\n")
+    assert int(lane_slot.slot_idle_secs(str(wt), now)) == 7200
+
+
+def test_status_marks_stale_busy_slot_without_moving_columns_or_freeing(monkeypatch, capsys):
+    monkeypatch.setattr(lane_slot, "strip_stale_excludes", lambda: None)
+    monkeypatch.setattr(lane_slot, "claims", lambda: {lane_slot.norm(lane_slot.SLOT_PATHS[0]): ("w1-cliff-s1", 9 * 3600)})
+    monkeypatch.setattr(lane_slot, "known_slots", lambda: lane_slot.SLOT_PATHS[:2])
+    monkeypatch.setattr(lane_slot, "integration", lambda *a: "origin/main")
+    monkeypatch.setattr(lane_slot, "slot_info", lambda p, c: info(1 if p == lane_slot.SLOT_PATHS[0] else 2, merged=p != lane_slot.SLOT_PATHS[0],
+                                                                  claimed=p == lane_slot.SLOT_PATHS[0], branch="w1-cliff-s1" if p == lane_slot.SLOT_PATHS[0] else None))
+    monkeypatch.setattr(lane_slot, "slot_idle_secs", lambda p, now=None: 5 * 3600)
+    monkeypatch.setattr(lane_slot, "warm_build_live", lambda p: False)
+    lane_slot.status()
+    lines = [ln for ln in capsys.readouterr().out.splitlines() if ln.startswith("slot0")]
+    assert "STALE: no activity for 5h00m" in lines[0] and lines[0][75:81].strip() == "no" and lines[0][81:].split()[0] == "w1-cliff-s1"
+    assert "STALE" not in lines[1] and lines[1][75:81].strip() == "yes"
