@@ -205,4 +205,4 @@ def test_async_pipeline_diagnostics_use_captured_frame_without_context_wait():
     terrain = (ROOT / "GameOS/gameos/vulkan_terrain_island_run.cpp").read_text()
     assert "target != nullptr, false, rctx.tracker().frameNo()" in terrain
     builder = (ROOT / "GameOS/gameos/vulkan_terrain_island_island.cpp").read_text()
-    assert "&gp, nullptr, h, r.frame)" in builder
+    assert "&b.gp, nullptr, h, r.frame)" in builder   # island builder struct owns the gp (PERF-32 pipeline registry refactor)
