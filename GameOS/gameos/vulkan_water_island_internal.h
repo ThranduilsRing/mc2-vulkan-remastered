@@ -187,6 +187,11 @@ struct WaterIsland : mc2vk::IslandState {
     VkDescriptorSet maskSet = VK_NULL_HANDLE;
     mc2vk::OwnedPipelineLayout maskLayout;
     mc2vk::OwnedPipeline maskCompute, maskCoverage;
+    // PERF-51: exact replacements for the mask chain (MC2_VK_WATER_MASK), plus the debug reference run's buffers and counters.
+    mc2vk::OwnedPipeline maskBlocksFast, maskDilateFast, maskDepthFast, maskCompareFast;
+    mc2vk::OwnedBuffer maskHorizontalRef, maskDepthRef, maskCountersDev, maskCounters[mc2vk::kMaxFramesInFlight];
+    VkDescriptorSet maskSetRef = VK_NULL_HANDLE;
+    bool maskCountersPending[mc2vk::kMaxFramesInFlight]{};
     VkRect2D reflectionScissor{};
     float reflectionCamera[33]{};
     int reflectionDivisor = 1;

@@ -3,9 +3,9 @@
 # Where each gate is read, what the smoke runner forwards and what tier1_env_vars.md says are not here: ask
 # tools/repo_intel (env_var, gate_status), which scan the sources.
 generator_version: "3.0.0"
-gate_count: 422
+gate_count: 423
 registry_entry_count: 120
-verified_count: 409
+verified_count: 410
 flags:
   - name: MC2_ABL_ARG_GUARD
     kind: Bool
@@ -3220,6 +3220,14 @@ flags:
     owner: vk
     doc: "Terrain sun cache: answers a uniform texel only where it spans at most this many screen pixels (default 1000: every zoom; rt_terrain_sun_cache.glsl)."
     range: {lo: 0.5, hi: 1000, style: clamp}
+    verified: true
+  - name: MC2_VK_WATER_MASK
+    kind: Int
+    default: 7
+    rule: Prefix
+    owner: vk
+    doc: "PERF-51 reflection mask stages: 1 blocks, 2 dilate, 4 depth, 0 legacy chain, +8 legacy-vs-new proof log (debug)."
+    range: {lo: 0, hi: 15, style: clamp}
     verified: true
   - name: MC2_VSYNC
     kind: Bool
