@@ -431,6 +431,8 @@ void WeaponBolt::splitSalvo(GameObjectPtr source, GameObjectPtr dest, long sourc
 	for (long i = 0; i < launched - 1; ++i) {
 		if (dest) extra[i]->connect(source, dest, &weaponShot, sourceHS, targetHS, false);
 		else extra[i]->connect(source, *targetPosition, &weaponShot, sourceHS, false);
+		// connect() copies the shot through WeaponShotInfo::init, whose 0.25 quantisation truncates a 1/20 share to 0.
+		extra[i]->weaponShot.damage = weaponShot.damage;
 	}
 }
 
