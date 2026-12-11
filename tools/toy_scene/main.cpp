@@ -273,9 +273,12 @@ struct StockProp {
             char name[256]{};
             if (type.GetTextureName(i, name, sizeof(name)) != 0) continue;
             const auto path = (std::filesystem::path("data/tgl/128") / name).generic_string();
-            const auto handle = mc2::textures::load(path.c_str(), gos_Texture_Alpha, gosHint_DontShrink);
+            // As a mission loads a tree/building (bdactor_tree.cpp): an "a_" texture is alpha-cutout, and the TYPE records it
+            // (SetTextureAlpha), which is what puts the type in the alpha-ON class and makes its RT rows cutout.
+            const bool alpha = S_strnicmp(name, "a_", 2) == 0;
+            const auto handle = mc2::textures::load(path.c_str(), alpha ? gos_Texture_Alpha : gos_Texture_Solid, gosHint_DisableMipmap | gosHint_DontShrink);
             type.SetTextureHandle(i, handle);
-            if (handle != 0xffffffffu) textures.push_back(handle);
+            if (handle != 0xffffffffu) { textures.push_back(handle); type.SetTextureAlpha(i, alpha); }
         }
         shape.reset(type.CreateFrom());
         return loaded = shape != nullptr;
