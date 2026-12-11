@@ -3,9 +3,9 @@
 # Where each gate is read, what the smoke runner forwards and what tier1_env_vars.md says are not here: ask
 # tools/repo_intel (env_var, gate_status), which scan the sources.
 generator_version: "3.0.0"
-gate_count: 421
+gate_count: 422
 registry_entry_count: 120
-verified_count: 408
+verified_count: 409
 flags:
   - name: MC2_ABL_ARG_GUARD
     kind: Bool
@@ -2832,6 +2832,14 @@ flags:
     rule: Prefix
     owner: code
     doc: ""
+    verified: true
+  - name: MC2_VEGETATION_MODULE
+    kind: Bool
+    default: true
+    rule: Lead0Kill
+    owner: gameos
+    doc: "VEGETATION-06.2: master on/off for the ground-scatter module (cover + pebbles); read through GosVegetation::isEnabled()."
+    smoke_passthrough: true
     verified: true
   - name: MC2_VEG_MAX_DIST
     kind: Float

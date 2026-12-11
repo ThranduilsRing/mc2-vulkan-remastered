@@ -10,7 +10,7 @@
 
 namespace mc2::gate::detail {
 
-inline constexpr std::size_t kGateCount = 421;
+inline constexpr std::size_t kGateCount = 422;
 
 inline constexpr IndexEntry kIndex[kGateCount] = {
     {"MC2_ABL_ARG_GUARD", Kind::Bool, Rule::Lead1, {}},
@@ -367,6 +367,7 @@ inline constexpr IndexEntry kIndex[kGateCount] = {
     {"MC2_VEGETATION_CARDS", Kind::Bool, Rule::Lead0, {}},
     {"MC2_VEGETATION_DENSITY", Kind::Int, Rule::Prefix, {}},
     {"MC2_VEGETATION_MAX", Kind::Int, Rule::Prefix, {}},
+    {"MC2_VEGETATION_MODULE", Kind::Bool, Rule::Lead0Kill, {}},
     {"MC2_VEG_MAX_DIST", Kind::Float, Rule::Prefix, {}},
     {"MC2_VEHICLE_LIT_PATH", Kind::Bool, Rule::Lead0Kill, {}},
     {"MC2_VERIFY_MODE", Kind::String, Rule::Std, {}},
