@@ -46,8 +46,10 @@ def stage(g, site, tag):
     g.cmd(f"teleport {ENEMY} {x:.1f} {y:.1f}")
     g.cmd("select lance")
     g.cmd("order hold_fire")   # the lance must not kill the target before the click (a downed mech is a different pick/order)
-    g.wait_frames(60)
-    g.cmd("freeze_movers on")   # blip is established; hold every mover still while the camera settles (no fight, no drift)
+    g.wait_frames(15)
+    g.cmd("freeze_movers on")   # hold every mover still while the camera settles (no fight, no drift)
+    g.cmd(f"teleport {ENEMY} {x:.1f} {y:.1f}")   # re-seat the enemy under the occluder (it ran a few units in the 15 live frames)
+    g.wait_frames(10)
 
 
 def centre_on(g, site, rot, alt, pitch):
