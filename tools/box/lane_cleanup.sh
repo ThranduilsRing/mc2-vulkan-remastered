@@ -8,10 +8,15 @@
 #                                                   NEVER evicted: a lane with a process, a held lock, a queued/running pueue task (command or path names the lane),
 #                                                   a locks/<key>.want file, or activity in the last IDLE_MIN minutes. If the pueue queue cannot be read, nothing is evicted.
 #   lane_cleanup.sh holders                         table of lane dirs: unique MB (hardlinks once), age, last activity, why each is not evictable
+#   lane_cleanup.sh reclaim [minutes=120] [--dry-run]  age-based reclaim that WORKS ON DISKWATCH-PAUSED LANES (the 2026-12-10 deadlock: paused lanes held the space and `one` refused them):
+#                                                   deletes out/<run> dirs older than <minutes>, and install/ of a lane whose last activity is older than <minutes> and whose .lane.lock is free.
+#                                                   NEVER touches: a lane whose lock is held and which is not diskwatch-paused, a run younger than <minutes>, the newest run dir of a paused lane that
+#                                                   still holds its lock (frozen processes keep the flock), a queued/WANT lane. `one` on a paused lane delegates here.
 #   lane_cleanup.sh pool [--dry-run]               share the content-addressed install/cache/content-model/model-*.mci files between lanes by hardlink (one copy in /workspace/cache-pool);
 #                                                   new installs are seeded from the pool (box_run); pool files no lane links any more are dropped after POOL_KEEP_DAYS (default 3)
 # <key> is box-lane-NN for slots (legacy: branch with / replaced by _). A lane is LIVE (never touched) when any of: a process command line
 # names its dir or its .box_lane script, a process has its cwd inside it, or its .lane.lock is held (box_run holds it for a whole run).
+# POOL_BUDGET_SECS (default 60) is the hard wall-clock budget of `pool`; POOL_SKIP=1 makes it a no-op. PAUSED_FORCE="key ..." marks lanes diskwatch-paused (tests).
 # W/LANES/MIRROR/FILLER_SRC/IDLE_MIN can be overridden for tests; NO_PROC_SCAN=1 skips the /proc cwd scan (slow under MSYS).
 set -u
 W=${W:-/workspace}; LANES=${LANES:-$W/lanes}; MIRROR=${MIRROR:-$W/toolchains/mirror.git}
@@ -73,6 +78,7 @@ load_active() {   # text of every queued/running/stashed/paused pueue task (comm
 }
 diskwatch_paused() {
   local k=$1 pid state cwd
+  case " ${PAUSED_FORCE:-} " in *" $k "*) return 0;; esac
   [ -r "$W/diskwatch.paused" ] || return 1
   while read -r pid; do
     state=$(ps -o stat= -p "$pid")
@@ -107,6 +113,7 @@ log_removal() { [ $DRY = 1 ] || printf '%s removed %s reason=%s\n' "$(date -u +%
 one() {
   local k=$1 L=$LANES/$1 why
   case "$k" in ''|*/*|.*|*..*) echo "[lane_cleanup] bad lane key '$k'"; return 2;; esac
+  if diskwatch_paused "$k"; then reclaim_lane "$k" 120 force-install; return; fi   # paused lanes hold the space: age-based reclaim instead of a refusal
   why=$(hard_busy "$k"); if [ -n "$why" ]; then echo "[lane_cleanup] $k: $why (the lane is in use or has queued work); refusing"; return 3; fi
   [ -d "$L" ] || return 0
   if [ "$DRY" = 1 ]; then act rm -rf -- "$L/install" "$L/out"; return; fi
@@ -114,6 +121,45 @@ one() {
     flock -n 9 || exit 3
     act rm -rf -- "$L/install" "$L/out"
   ) 9>>"$L/.lane.lock"
+}
+
+lock_held() { [ -e "$LANES/$1/.lane.lock" ] && ! ( flock -n 8 ) 8<"$LANES/$1/.lane.lock"; }   # 0 when some process holds the lane lock
+
+reclaim_lane() {   # reclaim_lane <key> <minutes> [force-install]: see the `reclaim` header; the only deleter that may touch a diskwatch-paused lane
+  local k=$1 m=$2 L=$LANES/$1 held=0 paused=0 d newest="" last now install_ok=1
+  [ -d "$L" ] || return 0
+  lock_held "$k" && held=1
+  diskwatch_paused "$k" && paused=1
+  if [ $held = 1 ] && [ $paused = 0 ]; then return 0; fi      # a live lane: nothing inside it is ours to delete
+  if [ $paused = 0 ]; then
+    [ -n "$(hard_busy "$k")" ] && return 0
+  else   # paused: its own (frozen) processes make live() true, so only the queue/want guards apply
+    load_active; [ $ACTIVE_FAIL = 1 ] && return 0
+    if printf '%s\n' "$ACTIVE" | sed 's/$/ /' | grep -qF -e "/lanes/$k/" -e ".box_lane_$k.sh" -e "/lanes/$k "; then return 0; fi
+    if [ -e "$LOCKS/$k.want" ] || grep -lxF "$k" "$LOCKS"/*.want >/dev/null 2>&1; then return 0; fi
+  fi
+  last=$(activity_epoch "$k"); last=${last:-0}   # BEFORE deleting runs: removing them touches out/ and would make the lane look active
+  if [ $held = 1 ]; then   # paused + frozen lock holder: old runs only, never the newest run dir, never the install
+    install_ok=0
+    newest=$(find "$L/out" -mindepth 1 -maxdepth 1 -type d -printf '%T@ %p\n' 2>/dev/null | sort -n | tail -1 | cut -d' ' -f2-)
+  fi
+  if [ -d "$L/out" ]; then
+    while IFS= read -r d; do
+      [ -n "$d" ] && [ "$d" != "$newest" ] && { REASON="reclaim ${m}min paused=$paused" act rm -rf -- "$d"; log_removal "$d"; }
+    done < <(find "$L/out" -mindepth 1 -maxdepth 1 -type d -mmin +"$m")
+  fi
+  if [ $install_ok = 1 ] && [ -d "$L/install" ]; then
+    now=$(date +%s)
+    if [ "${3:-}" = force-install ] || [ $(( now - last )) -ge $(( m * 60 )) ]; then
+      REASON="reclaim ${m}min paused=$paused install" act rm -rf -- "$L/install"; log_removal "$L/install"
+    fi
+  fi
+  return 0
+}
+
+reclaim() {   # reclaim <minutes>: every lane; locked+unpaused lanes cost one flock test, nothing else
+  local m=${1:-120} k
+  for k in $(lane_dirs); do reclaim_lane "$k" "$m"; done
 }
 
 outs() {
@@ -202,22 +248,25 @@ evict() {
 
 POOL=${POOL:-$W/cache-pool/content-model}
 pool() {   # model-*.mci are content-addressed and published by atomic replace (check-hardlink-isolation: class "data"), so lanes may share one inode per name
-  local k f n b linked=0 saved=0 sz dropped=0
+  local k f n b linked=0 saved=0 sz dropped=0 deadline cut=0
+  [ "${POOL_SKIP:-0}" = 1 ] && { echo "[lane_cleanup] pool: skipped (POOL_SKIP=1)"; return 0; }
+  deadline=$(( $(date +%s) + ${POOL_BUDGET_SECS:-60} ))   # hard budget: the walk (a ps + /proc scan per lane, a cmp per file) took minutes on a 100-lane box
   [ $DRY = 1 ] || mkdir -p "$POOL"
   for k in $(lane_dirs); do
+    [ "$(date +%s)" -ge "$deadline" ] && { cut=1; break; }
     [ -n "$(hard_busy "$k")" ] && continue
     for f in "$LANES/$k"/install/cache/content-model/model-*.mci; do
-      [ -f "$f" ] || continue; b=$(basename "$f"); n=$(stat -c %h "$f"); sz=$(stat -c %s "$f")
+      [ -f "$f" ] || continue; [ "$(date +%s)" -ge "$deadline" ] && { cut=1; break 2; }; b=$(basename "$f"); n=$(stat -c %h "$f"); sz=$(stat -c %s "$f")
       if [ ! -e "$POOL/$b" ]; then [ $DRY = 1 ] || ln "$f" "$POOL/$b" 2>/dev/null || true
       elif [ "$n" = 1 ] && [ "$(stat -c %s "$POOL/$b")" = "$sz" ] && cmp -s "$f" "$POOL/$b"; then
         act ln "$POOL/$b" "$f.pool.$$" >/dev/null && act mv -f "$f.pool.$$" "$f" >/dev/null; linked=$((linked+1)); saved=$((saved+sz))
       fi
     done
   done
-  if [ -d "$POOL" ]; then
+  if [ -d "$POOL" ] && [ $cut = 0 ]; then
     while IFS= read -r -d '' f; do act rm -f -- "$f" >/dev/null; dropped=$((dropped+1)); done < <(find "$POOL" -type f -links 1 -mtime +"${POOL_KEEP_DAYS:-3}" -print0)
   fi
-  echo "[lane_cleanup] pool: $linked file(s) re-linked, $((saved / 1048576)) MB shared, $dropped unused pool file(s) dropped"
+  echo "[lane_cleanup] pool: $linked file(s) re-linked, $((saved / 1048576)) MB shared, $dropped unused pool file(s) dropped$([ $cut = 1 ] && echo " (BUDGET EXHAUSTED after ${POOL_BUDGET_SECS:-60}s: partial)")"
 }
 
 case "${ARGS[0]:-}" in
@@ -225,8 +274,9 @@ case "${ARGS[0]:-}" in
   pool) pool ;;
   evict) evict "${ARGS[1]:-30}" "${ARGS[2]:-}" ;;
   one) one "${ARGS[1]:-}" ;;
+  reclaim) reclaim "${ARGS[1]:-120}" ;;
   outs) outs "${ARGS[1]:-1440}" ;;
   daily) daily ;;
   mirror) mirror ;;
-  *) echo "usage: lane_cleanup.sh one <key>|outs <minutes>|daily|mirror|holders|pool|evict <floor_gb> [keep_key] [--dry-run]"; exit 2 ;;
+  *) echo "usage: lane_cleanup.sh one <key>|reclaim [minutes]|outs <minutes>|daily|mirror|holders|pool|evict <floor_gb> [keep_key] [--dry-run]"; exit 2 ;;
 esac
