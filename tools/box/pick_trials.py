@@ -25,7 +25,7 @@ def latest_for(events, part, key):
     return last
 
 
-ENEMIES = (706, 713, 709)   # the BattleMech enemies; the first one still alive and not disabled is used
+ENEMIES = (709, 706, 713)   # the BattleMech enemies; the first one still alive and not disabled is used
 
 
 def pick_enemy(g):
@@ -87,10 +87,22 @@ def one_trial(g, idx, kind, occluder, site, view, out):
         pr.settle_hover(g, ENEMY)   # leave the cursor at the enemy
     pre = g.cmd(f"unit {ENEMY}")[1]
     rec["enemy_pre"] = [l.strip() for l in pre][:2]
+    # hover parks the cursor on the mech's ground point; click the middle of its pick rect (what a player does), found from the
+    # enemy's own PICK reject events (rect_miss rows carry the rect)
+    off0 = g.diag.stat().st_size
+    g.wait_frames(6)
+    ev0, _ = g.diag_events(off0)
+    rect = None
+    for e in ev0:
+        d = e.get("data", {})
+        if e.get("tag") == "PICK" and d.get("part_id") == ENEMY and "rect" in d:
+            rect = d["rect"]
+    cx, cy = (round((rect[0] + rect[2]) / 2), round((rect[1] + rect[3]) / 2)) if rect else (se[0], se[1] - 30)
+    rec["rect"], rec["click"] = rect, [cx, cy]
     g.cmd(f"screenshot t{idx:02d}_{label}_{kind}")
     g.cmd("select lance")
     off = g.diag.stat().st_size
-    g.script(f"click {se[0]} {se[1]} r")
+    g.script(f"click {cx} {cy}")
     g.wait_frames(45)
     g.cmd("mission_status")
     events, _ = g.diag_events(off)
