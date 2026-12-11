@@ -4,6 +4,7 @@
 #include "../../mclib/vfs.h"
 #include "Platform/Network.hpp"
 #include "Platform/Process.hpp"
+#include "Platform/NativeFile.hpp"
 #include <filesystem>
 #include <fstream>
 #include <enet/enet.h>
@@ -843,7 +844,26 @@ save::Digest Session::mountMatchData() {
     if (!impl_->matchMounted) {
         // The VFS serves these files from disk with no further check: re-hash them against the digests they were accepted with.
         transfer.verifyCache();
-        vfs::setMatchData(std::move(transfer.files), simDataPath, localSimAsset, transfer.cacheRoot, transfer.cacheLease);
+        vfs::MatchOpenVerifier verify;
+        if (!transfer.cacheRoot.empty())   // disk cache: hash each file on the VFS open, not only at mount (the files stay writable by anyone)
+            verify = [digests = std::make_shared<const std::map<std::string, save::Digest>>(transfer.verifiedDigests())](std::string_view name, int fd) {
+                const auto expected = digests->find(std::string(name));
+                if (expected == digests->end()) return true;   // a local-only asset: never cached
+                save::Sha256 hash;
+                std::vector<std::uint8_t> chunk(1u << 20);
+                for (;;) {
+                    const auto got = mc2::platform::ReadLooseDescriptor(fd, chunk.data(), chunk.size());
+                    if (got < 0) break;
+                    if (got == 0) {
+                        if (hash.finish() == expected->second) { mc2::platform::SeekLooseFile(fd, 0, 0); return true; }
+                        break;
+                    }
+                    hash.update({chunk.data(), static_cast<std::size_t>(got)});
+                }
+                std::fprintf(stderr, "Multiplayer stopped: match cache file changed after verification: %.*s\n", static_cast<int>(name.size()), name.data());
+                return false;
+            };
+        vfs::setMatchData(std::move(transfer.files), simDataPath, localSimAsset, transfer.cacheRoot, transfer.cacheLease, std::move(verify));
         impl_->matchMounted = true;
     }
     return transfer.contentHash;

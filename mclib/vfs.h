@@ -12,6 +12,7 @@
 #pragma once
 #include <memory>
 
+#include <functional>
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
@@ -98,8 +99,12 @@ void flushContentDigests(); // atomic snapshot beside the cook caches; failure o
 // one entry per key, sorted by key.
 std::vector<Entry> enumerate(std::string_view dirKey, std::string_view ext = {}, bool recursive = false);
 // Match cache (memory or private disk files). Missing owned keys hide local extras.
+// verifyOpen (disk cache only): called with the key and the freshly opened descriptor (position 0) of every served file; false
+// refuses the open (the verifier logs why), so a cache file changed after acceptance never reaches the sim.
+using MatchOpenVerifier = std::function<bool(std::string_view key, int fd)>;
 void setMatchData(std::map<std::string, std::vector<uint8_t>> files, bool (*owns)(std::string_view),
-                  bool (*localOnly)(std::string_view) = nullptr, std::string diskRoot = {}, std::shared_ptr<void> lease = {});
+                  bool (*localOnly)(std::string_view) = nullptr, std::string diskRoot = {}, std::shared_ptr<void> lease = {},
+                  MatchOpenVerifier verifyOpen = {});
 void clearMatchData();
 bool matchDataActive();
 

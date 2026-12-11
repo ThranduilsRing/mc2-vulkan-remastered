@@ -42,6 +42,7 @@ public:
     bool ready = false;
     std::string error;
     SimFiles files;
+    const std::map<std::string, save::Digest>& verifiedDigests() const { return verifiedDigests_; }
 private:
     bool host_;
     enum class Phase { Entry, Request, Chunk, Ack, Finish } phase_ = Phase::Entry;
