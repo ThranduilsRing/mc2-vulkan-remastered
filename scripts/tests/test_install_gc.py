@@ -1,0 +1,124 @@
+"""install_gc TTL policy + lane_slot._gc safety, on fake dirs only (rmtree is stubbed where a real tree would be deleted)."""
+import os
+import sys
+import time
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+
+ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
+sys.path.insert(0, os.path.join(ROOT, "tools"))
+sys.path.insert(0, os.path.join(ROOT, "scripts"))
+import install_gc  # noqa: E402
+import lane_slot  # noqa: E402
+from smoke_lib import paths  # noqa: E402
+
+
+@pytest.mark.parametrize("name", ["detached-ab12cd34", "merge-1211-b", "perf036-abbefore", "x.partial-9f", "perf036-tip", "perf036-ctrla", "pc-ab-before"])
+def test_transient_names_get_two_hours(name):
+    assert install_gc.is_transient(name)
+    assert install_gc.ttl_hours(name) == 2.0
+    assert install_gc.ttl_hours(name, 1.0) == 1.0
+
+
+@pytest.mark.parametrize("name", ["hud-ui-10-1", "toy-props-registry", "pc-lane-03", "wt-pool-03"])
+def test_other_lane_installs_get_six_hours(name):
+    assert not install_gc.is_transient(name)
+    assert install_gc.ttl_hours(name) == 6.0
+
+
+@pytest.mark.parametrize("name", ["merge-gate", "mod_smoke-stage", "owner-test-1", "owner-test-xyz", "_lean-seed", "_pak-cache", "v0.4c", "mc2-win64-v0.4",
+                                  "merge-acceptance", "mods-x", "merge-gate.partial-1"])
+def test_protected_names_are_never_transient_and_shared(name):
+    assert paths.is_protected_install(name)
+    assert not install_gc.is_transient(name)
+    assert lane_slot.PROTECTED is paths.PROTECTED_PREFIXES
+
+
+def test_holders_matches_exe_cwd_and_cmdline_with_boundary():
+    inst = "G:/mc2-installs/lane-x"
+    inv = [(1, ["G:\\mc2-installs\\lane-x\\mc2.exe"]), (2, ["python", "cap.py", "--install", "G:/mc2-installs/lane-x"]),
+           (3, ["G:/mc2-installs/lane-xyz/mc2.exe"]), (4, ["C:/other.exe"]), (5, ["x", '"G:/mc2-installs/lane-x/mods"'])]
+    assert install_gc.holders(inst, inv) == [1, 2, 5]
+
+
+@pytest.fixture
+def fake_gc(tmp_path, monkeypatch):
+    root = tmp_path / "installs"
+    root.mkdir()
+    monkeypatch.setattr(lane_slot, "INSTALLS", str(root))
+    monkeypatch.setattr(lane_slot, "SCRATCH", str(tmp_path / "scratch"))
+    monkeypatch.setattr(lane_slot, "CRASH_ARCHIVE", str(tmp_path / "crash"))
+    monkeypatch.setattr(lane_slot, "SLOT_PATHS", [])
+    monkeypatch.setattr(lane_slot, "git", lambda *a, **k: (0, "", ""))
+    monkeypatch.setattr(lane_slot, "integration", lambda: "origin/main")
+    monkeypatch.setattr(lane_slot.shutil, "disk_usage", lambda p: SimpleNamespace(free=100 * 2**30))
+    removed = []
+    monkeypatch.setattr(lane_slot.shutil, "rmtree", lambda p: removed.append(Path(p).name))
+
+    def make(name, age_h, size=10):
+        d = root / name
+        d.mkdir()
+        (d / "f.bin").write_bytes(b"x" * size)
+        t = time.time() - age_h * 3600
+        os.utime(d / "f.bin", (t, t))
+        os.utime(d, (t, t))
+        return d
+
+    return SimpleNamespace(root=root, make=make, removed=removed)
+
+
+def run_gc(fake, hours=6, dry_run=False, inventory=()):
+    return lane_slot._gc([], hours, dry_run, inventory=list(inventory))
+
+
+def test_ttl_classes_on_fake_dirs(fake_gc):
+    for n, age in [("detached-aaaa1111", 3), ("detached-bbbb2222", 1), ("merge-1211-b", 2.5), ("hud-ui", 3), ("hud-old", 7),
+                   ("perf-abbefore", 2.2), ("w.partial-zz", 5), ("perf-tip", 1.5)]:
+        fake_gc.make(n, age)
+    run_gc(fake_gc)
+    assert sorted(fake_gc.removed) == ["detached-aaaa1111", "hud-old", "merge-1211-b", "perf-abbefore", "w.partial-zz"]
+
+
+def test_protected_never_deleted_even_when_ancient_or_low_disk(fake_gc, monkeypatch):
+    names = ["merge-gate", "mod_smoke-stage", "owner-test-a", "_lean-seed", "_pak-cache", "v0.4c"]
+    for n in names:
+        fake_gc.make(n, 999)
+    monkeypatch.setattr(lane_slot.shutil, "disk_usage", lambda p: SimpleNamespace(free=1))
+    run_gc(fake_gc, hours=0)
+    assert fake_gc.removed == []
+    assert all((fake_gc.root / n).exists() for n in names)
+
+
+def test_running_process_blocks_delete_and_unreadable_inventory_fails_closed(fake_gc, monkeypatch):
+    fake_gc.make("detached-live0000", 50)
+    fake_gc.make("detached-idle0000", 50)
+    inv = [(7, [str(fake_gc.root / "detached-live0000" / "mc2.exe")])]
+    run_gc(fake_gc, inventory=inv)
+    assert fake_gc.removed == ["detached-idle0000"]
+    fake_gc.removed.clear()
+
+    def boom():
+        raise install_gc.InventoryUnavailable("no psutil")
+    monkeypatch.setattr(install_gc, "process_inventory", boom)
+    lane_slot._gc([], 6, False, inventory=None)
+    assert fake_gc.removed == []
+
+
+def test_dry_run_deletes_nothing_and_reports_gb(fake_gc, capsys):
+    fake_gc.make("detached-aaaa1111", 5, size=2048)
+    fake_gc.make("hud-new", 1)
+    out = run_gc(fake_gc, dry_run=True)
+    text = capsys.readouterr().out
+    assert fake_gc.removed == [] and len(out) == 1
+    assert "WOULD delete" in text and "detached-aaaa1111" in text and "would free 0.00 GB in 1 dirs" in text
+
+
+def test_pc_lane_released_install_goes_only_under_80gb_and_when_aged(fake_gc, monkeypatch):
+    fake_gc.make("pc-lane-04", 8)
+    run_gc(fake_gc)
+    assert fake_gc.removed == []                        # 100 GB free: retained warm slot install
+    monkeypatch.setattr(lane_slot.shutil, "disk_usage", lambda p: SimpleNamespace(free=70 * 2**30))
+    run_gc(fake_gc)
+    assert fake_gc.removed == ["pc-lane-04"]

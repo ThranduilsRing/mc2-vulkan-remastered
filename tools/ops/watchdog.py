@@ -45,7 +45,7 @@ CFG = dict(
     gpu_idle_pct=20, gpu_idle_s=600, filler_stop_s=900, slot_free_s=1200, merge_head_s=1800, merge_head_push_s=3600,
     merge_hb_s=900, job_ghost_s=120, job_stall_s=1200, job_max_age_s=86400, launch_ghost_s=600, launch_window_s=10800,
     hb_stall_s=1200, hb_max_age_s=86400, filler_log_s=1800, verify_cooldown_s=1200, verify_settle_s=600, box_stale_s=300, box_floor_gb=15, drive_floor_gb=30, sup_hb_s=120, drives=["A:/", "C:/", "G:/"],  # drive-path: ok
-    qc_hb_s=600, poll_timeout=240, box_disk_pct=85, box_disk_s=600, box_evict_gap_s=1800, box_evict_gb=90, orch_silent_s=1200, orch_reboot_grace_s=300,
+    qc_hb_s=600, poll_timeout=240, box_disk_pct=85, box_disk_s=600, box_evict_gap_s=1800, box_evict_gb=90, install_gc_gap_s=1800, install_gc_min_gap_s=300, install_gc_free_gb=80, install_gc_timeout=1500, orch_silent_s=1200, orch_reboot_grace_s=300,
 )
 # The orchestrator's own session transcripts (read only; nothing is ever written there).
 ORCH_DIR_DEFAULT = os.environ.get("MC2_ORCH_DIR", "C:/Users/Joe/.claude/projects/A--Games-mc2-opengl-src")  # drive-path: ok read-only liveness probe of the orchestrator transcripts
@@ -762,6 +762,45 @@ def act_box_evict(p=None, now=None, probe=None):
     return bool(kv.get("A")), f"box evict {CFG['box_evict_gb']}: free {kv.get('B') or '?'} -> {kv.get('A') or '?'} GB"
 
 
+def act_install_gc(p=None, now=None, free_gb=None, runner=None):
+    """DISK-G-RCA-1211 fix 1: `lane_slot.py gc` (2 h TTL transient installs, 6 h others, never protected/in-use) every install_gc_gap_s (lease file
+    state/install-gc.until) and at once when G: is under install_gc_free_gb (still spaced install_gc_min_gap_s apart by state/install-gc.min.until,
+    so a drive that stays low is not hammered). -> (None, why) when skipped, else (ok, 'install gc freed X GB ...')."""
+    now = now or now_s()
+    if free_gb is None:
+        try:
+            free_gb = shutil.disk_usage("G:/").free / 2**30
+        except OSError:
+            free_gb = None
+    low = free_gb is not None and free_gb < CFG["install_gc_free_gb"]
+    leases = [((p.state / "install-gc.min.until") if p else None, CFG["install_gc_min_gap_s"], True),
+              ((p.state / "install-gc.until") if p else None, CFG["install_gc_gap_s"], False)]
+    for lease, _gap, always in leases:
+        if lease is None or (not always and low):
+            continue
+        try:
+            until = parse_when(lease.read_text(encoding="utf-8"))
+            if until and until > now:
+                return None, "install gc lease held"
+        except OSError:
+            pass
+    for lease, gap, _always in leases:   # leases first: a hung or failed run is never retried in a loop
+        if lease is not None:
+            lease.parent.mkdir(parents=True, exist_ok=True)
+            lease.write_text(str(int(now + gap)), encoding="utf-8")
+    script = tools_dir() / "lane_slot.py"
+    rc, out = (runner or (lambda: run(PY + [str(script), "gc"], CFG["install_gc_timeout"])))()
+    m = re.search(r"gc freed ([\d.]+) GB in (\d+) dirs", out or "")
+    try:
+        after = shutil.disk_usage("G:/").free / 2**30
+    except OSError:
+        after = None
+    fmt = lambda v: "?" if v is None else f"{v:.0f}"   # noqa: E731
+    if rc == 0 and m:
+        return True, f"install gc freed {m.group(1)} GB in {m.group(2)} dirs (G: free {fmt(free_gb)} -> {fmt(after)} GB{'; low-disk trigger' if low else ''})"
+    return False, f"install gc failed rc={rc}: {' '.join((out or '').split())[-160:]}"
+
+
 def pid_alive(pid: int) -> bool:
     """True while pid exists. ctypes on Windows: the frozen service exe has neither psutil nor scripts/proc.py."""
     if pid <= 0:
@@ -825,7 +864,7 @@ def pass_once(p: Paths, now=None, readings=None, inject=None, actions=None, noti
     now = now or now_s()
     p.state.mkdir(parents=True, exist_ok=True)
     st = load_state(p)
-    acts = {"filler_restart": act_filler_restart, "main_verify": lambda: act_main_verify(p), "box_evict": lambda: act_box_evict(p, now)} if actions is None else actions
+    acts = {"filler_restart": act_filler_restart, "main_verify": lambda: act_main_verify(p), "box_evict": lambda: act_box_evict(p, now), "install_gc": lambda: act_install_gc(p, now)} if actions is None else actions
     poll_line = None
     if readings is None:
         readings = collect_all(p, now)
@@ -858,6 +897,10 @@ def pass_once(p: Paths, now=None, readings=None, inject=None, actions=None, noti
         ok, txt = acts["box_evict"]()
         if ok is not None:
             lines.append(f"AUTO box_disk {txt}")
+    if acts.get("install_gc"):
+        ok, txt = acts["install_gc"]()
+        if ok is not None:
+            lines.append(f"AUTO {txt}")
     save_state(p, st)
     if lines:
         with p.w135.open("ab") as f:

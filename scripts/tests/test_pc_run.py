@@ -125,3 +125,47 @@ def test_the_2070_slot_wrapper_pins_the_2070_and_times_out(monkeypatch):
     with pc_run.lane_2070_slot("toy:day", 1) as got:
         assert not got
     assert calls == []          # nothing acquired, nothing released
+
+
+def test_bootstrap_uses_hardlinking_make_isolated_when_the_seed_is_verified(tmp_path):
+    seed, inst = tmp_path / "seed", tmp_path / "inst"
+    seed.mkdir()
+    assert pc_run.bootstrap_cmds(inst, seed) == ([], ["--bootstrap-from", str(seed)])      # unverified seed: old full-copy path
+    (seed / ".deployed_manifest.csv").write_text("x")
+    pre, extra = pc_run.bootstrap_cmds(inst, seed)
+    assert extra == [] and pre[0][1:] == ["scripts/make-isolated-deploy.py", "--from", str(seed), "--to", str(inst)]
+    inst.mkdir()                                                                           # make-isolated refuses an existing dir
+    assert pc_run.bootstrap_cmds(inst, seed) == ([], ["--bootstrap-from", str(seed)])
+    (inst / "mc2.exe").write_text("x")                                                     # already installed: plain incremental deploy
+    assert pc_run.bootstrap_cmds(inst, seed) == ([], [])
+    assert pc_run.bootstrap_cmds(tmp_path / "other", tmp_path / "no-seed") == ([], [])
+
+
+def test_detached_worktree_names_its_install_after_the_worktree_not_the_sha(tmp_path, monkeypatch, capsys):
+    import subprocess
+    repo = tmp_path / "wt-pool-03"
+    repo.mkdir()
+    for cmd in (["init", "-q"], ["-c", "user.name=t", "-c", "user.email=t@x", "commit", "-q", "--allow-empty", "-m", "a"], ["checkout", "-q", "--detach"]):
+        subprocess.run(["git", "-C", str(repo), *cmd], check=True, capture_output=True)
+    monkeypatch.setattr(pc_run, "INSTALL_ROOT", tmp_path / "installs")
+    monkeypatch.setattr(pc_run, "PROOFS", tmp_path / "proofs")
+    assert pc_run.run_rows(["lint"], repo, dry_run=True) == 0
+    out = capsys.readouterr().out
+    assert f"install={tmp_path / 'installs' / 'wt-pool-03'}" in out and "detached-" not in out
+
+
+def test_ab_cleanup_removes_the_before_install_and_only_a_worktree_it_made(tmp_path, monkeypatch):
+    monkeypatch.setattr(pc_run, "INSTALL_ROOT", tmp_path / "installs")
+    ainst = tmp_path / "installs" / "x-abbefore"
+    ainst.mkdir(parents=True)
+    (ainst / "mc2.exe").write_text("x")
+    other = tmp_path / "installs" / "keep"
+    other.mkdir()
+    calls = []
+    monkeypatch.setattr(pc_run, "run_cmd", lambda cmd, *a: calls.append(cmd) or 0)
+    import io
+    wt = tmp_path / "pc-ab-1"
+    pc_run._ab_cleanup(ctx(tmp_path), io.BytesIO(), wt, ainst, made_wt=False)
+    assert not ainst.exists() and other.exists() and calls == []
+    pc_run._ab_cleanup(ctx(tmp_path), io.BytesIO(), other, other, made_wt=True)             # not an -abbefore install: kept
+    assert other.exists()
