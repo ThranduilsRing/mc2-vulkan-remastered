@@ -5,6 +5,7 @@
 #include "content_ir.h"
 #include "fast_hash.h"
 #include "vfs.h"
+#include "file.h"
 #include "../../3rdparty/zstd/zstd_prefix.h"
 #include "../../3rdparty/zstd/zstd.h"
 
@@ -275,6 +276,8 @@ TEST_CASE("precook: a pack that lists its sources serves them with the raw sourc
         CHECK(precookHasSource("mods\\pk\\data\\X.GLB"));
         CHECK_FALSE(precookHasSource("mods/pk/data/other.glb"));
         CHECK_FALSE(precookHasSource("mods/nopack/data/x.glb"));
+        CHECK(fileExists(source.c_str()));   // the probe every importer caller makes (msl_load) answers from the pack
+        CHECK_FALSE(fileExists("mods/pk/data/other.glb"));
         Asset loaded;
         loaded.parameters = "axis:2";
         REQUIRE(loadCached(loaded, source));
