@@ -1,0 +1,135 @@
+"""GAMEPLAY-04.2 trial driver (imported by pick_repro.py `trials`): 12 real-click trials, evidence per trial, verdict per trial."""
+import json, re, time
+from pathlib import Path
+import pick_repro as pr
+
+ENEMY = 706            # Urbanmech (BattleMech, team 1) from discover.json
+OWN = (512, 513, 514)  # the player lance
+VIEWS = [  # (label, rot, alt, pitch)
+    ("near12_r0", 0, 500, 12), ("far25_r0", 0, 1400, 25),
+    ("near12_r90", 90, 500, 12), ("far25_r90", 90, 1400, 25),
+    ("near12_r180", 180, 500, 12), ("far25_r180", 180, 1400, 25),
+    ("near12_r270", 270, 500, 12), ("far25_r270", 270, 1400, 25),
+]
+
+
+def latest_for(events, part, key):
+    """last PICK event of a part id; candidates carry candidate=, rejects part_id="""
+    last = None
+    for e in events:
+        d = e.get("data", {})
+        if e.get("tag") != "PICK":
+            continue
+        if d.get(key) == part:
+            last = d
+    return last
+
+
+def stage(g, site, tag):
+    x, y = site
+    for i, pid in enumerate(OWN):
+        g.cmd(f"teleport {pid} {x - 220 - 30 * i:.1f} {y + (i - 1) * 70:.1f}")
+    g.cmd(f"teleport {ENEMY} {x:.1f} {y:.1f}")
+    g.cmd("select lance")
+    g.wait_frames(90)
+
+
+def one_trial(g, idx, kind, occluder, site, view, out):
+    label, rot, alt, pitch = view
+    rec = dict(idx=idx, kind=kind, view=label, occluder=occluder, site=site, verdict="INCONCLUSIVE", why="")
+    stage(g, site, label)
+    ex, ey = site
+    g.cmd(f"camera {ex:.1f} {ey:.1f} {rot} {alt} {pitch}")
+    g.wait_frames(60)
+    se = pr.settle_hover(g, ENEMY)
+    rec["enemy_screen"] = se
+    if not se or se[2] <= 0 or not (0 < se[0] < 800 and 0 < se[1] < 560):
+        rec["why"] = "enemy not on screen / projection unsettled"
+        return rec
+    if occluder is not None:
+        so = pr.settle_hover(g, occluder["id"])
+        rec["occluder_screen"] = so
+        if so:
+            dpx = ((so[0] - se[0]) ** 2 + (so[1] - se[1]) ** 2) ** 0.5
+            rec["overlap_px_800"] = round(dpx, 1)
+        pr.settle_hover(g, ENEMY)   # leave the cursor at the enemy
+    pre = g.cmd(f"unit {ENEMY}")[1]
+    rec["enemy_pre"] = [l.strip() for l in pre][:2]
+    g.cmd(f"screenshot t{idx:02d}_{label}_{kind}")
+    g.cmd("select lance")
+    off = g.diag.stat().st_size
+    g.script(f"click {se[0]} {se[1]} r")
+    g.wait_frames(45)
+    g.cmd("mission_status")
+    events, _ = g.diag_events(off)
+    tgt = {}
+    for pid in OWN:
+        b = g.cmd(f"unit {pid}")[1]
+        m = [re.search(r"target=(-?\d+) currentTarget=(-?\d+)", l) for l in b]
+        m = [x for x in m if x]
+        tgt[pid] = (int(m[0].group(1)), int(m[0].group(2))) if m else None
+    rec["attack_targets"] = {str(k): v for k, v in tgt.items()}
+    rec["post_enemy"] = [l.strip() for l in g.cmd(f"unit {ENEMY}")[1]][:1]
+    wins = [e["data"] for e in events if e.get("tag") == "PICK" and "winner" in e.get("data", {})]
+    cand = latest_for(events, ENEMY, "candidate")
+    rej = latest_for(events, ENEMY, "part_id")
+    rec["winner_events"] = wins[-3:]
+    rec["enemy_candidate"] = cand
+    rec["enemy_reject"] = rej
+    rec["pick_events"] = len(events)
+    hit = any(v and ENEMY in v for v in tgt.values())
+    last_win = wins[-1] if wins else None
+    if hit:
+        rec["verdict"], rec["why"] = "PASS", "an own mech's attack target is the enemy after a real right-click"
+    elif cand and not cand.get("blip"):
+        rec["verdict"], rec["why"] = "REPRODUCED(H1)", "contactView.blip=0 -> gameplayPickEligible false (code/objmgr_pick.cpp:491-493)"
+    elif rej and rej.get("reject") == "terrain_occluded":
+        rec["verdict"], rec["why"] = "REPRODUCED(H2)", "terrain_occluded (pickMoverBeforeSurface, mclib/pick_occlusion.h:13)"
+    elif last_win and last_win.get("winner") == ENEMY and last_win.get("eligible"):
+        rec["verdict"], rec["why"] = "REPRODUCED(H3)", "pick won + eligible but no attack target (post-pick filters, missiongui_update.cpp:1203+)"
+    elif last_win and last_win.get("winner") != ENEMY:
+        rec["verdict"], rec["why"] = "REPRODUCED(other-winner)", f"winner={last_win.get('winner')} class={last_win.get('winner_class')} order={last_win.get('order')}"
+    else:
+        rec["why"] = "no click evidence for the enemy (rect_miss / no candidates): setup or click did not land"
+    g.cmd("order stop")
+    return rec
+
+
+def run(g, a, out):
+    pr.boot(g)
+    g.cmd("skip_intro")
+    g.wait_frames(60)
+    _, b = g.cmd("list player"); pl = pr.parse_units(b)
+    cx = sum(u["x"] for u in pl) / len(pl); cy = sum(u["y"] for u in pl) / len(pl)
+    _, b = g.cmd(f"trees_near {cx:.1f} {cy:.1f} 1500"); trees = pr.parse_trees(b)
+    _, b = g.cmd("list buildings")
+    props = []
+    for l in b:
+        m = re.search(r"id=(\d+) type=(\S+) class=Building pos=\(([-\d.]+),([-\d.]+),", l)
+        if m:
+            x, y = float(m.group(3)), float(m.group(4))
+            if ((x - cx) ** 2 + (y - cy) ** 2) ** 0.5 < 1500:
+                props.append(dict(id=int(m.group(1)), type=m.group(2), x=x, y=y))
+    props.sort(key=lambda p: (p["x"] - cx) ** 2 + (p["y"] - cy) ** 2)
+    (out / "plan_inputs.json").write_text(json.dumps(dict(lance=(cx, cy), trees=trees[:20], props=props[:20]), indent=1))
+    if not trees or len(props) < 1:
+        print("no trees/props near the lance; INCONCLUSIVE")
+        return 2
+    recs = []
+    i = 0
+    for k, v in enumerate(VIEWS):   # 8 tree trials, cycling the available trees
+        t = trees[k % min(len(trees), 2)]
+        recs.append(one_trial(g, i, "tree", t, (t["x"] + 6, t["y"] + 6), v, out)); i += 1
+    for k in range(2):              # 2 prop trials
+        p = props[k % len(props)]
+        recs.append(one_trial(g, i, "prop", p, (p["x"] + 10, p["y"] + 10), VIEWS[2 * k], out)); i += 1
+    for k in range(2):              # 2 empty-ground controls: lance-centre offset away from any tree/prop
+        spot = (cx + 150, cy + 150 + 120 * k)
+        recs.append(one_trial(g, i, "control", None, spot, VIEWS[2 * k], out)); i += 1
+    acked = sum(1 for r in recs if r["verdict"] != "INCONCLUSIVE")
+    (out / "trials.json").write_text(json.dumps(recs, indent=1))
+    lines = [f"{r['idx']:02d} {r['kind']:7s} {r['view']:12s} {r['verdict']:24s} {r['why']}" for r in recs]
+    lines.append(f"attributable trials: {acked}/{len(recs)}")
+    (out / "summary.txt").write_text("\n".join(lines) + "\n")
+    print("\n".join(lines))
+    return 0
