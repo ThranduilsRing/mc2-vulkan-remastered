@@ -3178,9 +3178,38 @@ def require_lane_base(install):
              "Use an empty target with --bootstrap-from pointing to a complete lane seed.")
 
 
+# Lean bootstrap (LEAN-SEED-1). A seed install carries far more than a lane needs: data/ and mods/ hold tens of thousands of
+# loose files that no manifest row owns (loose extracts the packs already serve, transition-texture caches, AO workspace,
+# backups, whole imported mods). A fresh lane gets: every top-level base file/dir except BOOTSTRAP_SKIP (existing rule), and
+# under data/ and mods/ ONLY the seed-manifest-owned files (the deploy re-verifies and tops up from there) plus the loose
+# data/ prefixes in BOOTSTRAP_DATA_KEEP. Packs serve everything else (mclib/vfs_index.cpp: paks mount at the loose/mod rung).
+BOOTSTRAP_LEAN_DIRS = ("data", "mods")
+BOOTSTRAP_DATA_KEEP = ()  # loose data/ prefixes with no manifest row and no pak member that the game reads (justified in docs)
+
+
+def bootstrap_lean_files(src, keep=None):
+    """Relative posix paths under data/ and mods/ a lean bootstrap copies: manifest rows that exist in src, plus keep prefixes."""
+    from asset_parity import is_deploy_artifact
+    keep = tuple(p.rstrip("/").lower() + "/" for p in (BOOTSTRAP_DATA_KEEP if keep is None else keep))
+    out = {}
+    for rel in read_manifest(src):
+        rel = rel.replace("\\", "/")
+        if rel.split("/", 1)[0].lower() in BOOTSTRAP_LEAN_DIRS and not is_deploy_artifact(rel) and os.path.isfile(os.path.join(src, rel)):
+            out[rel.lower()] = rel
+    for prefix in keep:
+        top = os.path.join(src, prefix.rstrip("/"))
+        for d, _, fs in os.walk(top):
+            for f in fs:
+                rel = os.path.relpath(os.path.join(d, f), src).replace("\\", "/")
+                if not is_deploy_artifact(rel):
+                    out.setdefault(rel.lower(), rel)
+    return sorted(out.values())
+
+
 def bootstrap_install(src, target, exe_name, pdb_name):
-    """One-time creation of a NEW lane install: copy the base files (data, assets, fst archives, DLLs, cfg) from an existing
-    install; the deploy that follows adds the exe, launcher, pdb, shaders and manifest. Real copies (never hardlinks: LINK-GUARD-1)."""
+    """One-time creation of a NEW lane install: copy the base files (assets, fst archives, DLLs, cfg, packs and the manifest-owned
+    data/ and mods/ files, see bootstrap_lean_files) from an existing install; the deploy that follows adds the exe, launcher, pdb,
+    shaders and manifest. Real copies (never hardlinks: LINK-GUARD-1)."""
     src, target = os.path.abspath(src), os.path.abspath(target)
     if not (os.path.isdir(os.path.join(src, "data")) and os.path.isdir(os.path.join(src, "assets"))):
         fail(f"--bootstrap-from {src}: not an install (needs data/ and assets/)")
@@ -3192,30 +3221,44 @@ def bootstrap_install(src, target, exe_name, pdb_name):
     skip = BOOTSTRAP_SKIP | {exe_name, pdb_name}
     from asset_parity import is_deploy_artifact
     names = [n for n in sorted(os.listdir(src)) if n not in skip and not is_deploy_artifact(n)
-             and not n.lower().endswith(".pdb")]
+             and not n.lower().endswith(".pdb") and n.lower() not in BOOTSTRAP_LEAN_DIRS]
     if exe_name == "mc2":
         names = [n for n in names if n != ".mc2_deploy_lane.json"
                  and not n.lower().endswith((".exe", ".dll", ".bat"))]
-    need = sum(os.path.getsize(p) for n in names for p in
-               ([os.path.join(src, n)] if os.path.isfile(os.path.join(src, n)) else
-                (os.path.join(d, f) for d, _, fs in os.walk(os.path.join(src, n)) for f in fs)))
+    lean = bootstrap_lean_files(src)
+    files = []   # (relative posix path)
+    for n in names:
+        a = os.path.join(src, n)
+        if os.path.isfile(a):
+            files.append(n)
+        else:
+            for d, _, fs in os.walk(a):
+                for f in fs:
+                    rel = os.path.relpath(os.path.join(d, f), src).replace("\\", "/")
+                    if not is_deploy_artifact(rel):
+                        files.append(rel)
+    files += lean
+    need = sum(os.path.getsize(os.path.join(src, r)) for r in files)
     rc, _ = disk_space(os.path.dirname(target) or target, need, label="bootstrap")
     if rc == 3:
         fail(f"bootstrap: not enough free space for {need / 2**30:.1f} GiB", 3)
-    log(f"bootstrap: copying {len(names)} entries ({need / 2**30:.1f} GiB) {src} -> {target}")
+    log(f"bootstrap: copying {len(files)} files ({need / 2**30:.1f} GiB; {len(lean)} lean data/mods rows) {src} -> {target}")
     parent, basename = os.path.dirname(target), os.path.basename(target)
     os.makedirs(parent, exist_ok=True)
     for existing in Path(parent).glob(basename + ".partial*"):
         log(f"bootstrap: preserved pre-existing staging path: {existing}")
     partial = tempfile.mkdtemp(prefix=basename + ".partial-", dir=parent)
     try:
-        for n in names:
-            a, b = os.path.join(src, n), os.path.join(partial, n)
-            if os.path.isdir(a):
-                shutil.copytree(a, b, ignore=lambda directory, names: [name for name in names
-                    if is_deploy_artifact(Path(directory, name).relative_to(src).as_posix())])
-            else:
-                shutil.copy2(a, b)
+        for d in BOOTSTRAP_LEAN_DIRS:
+            os.makedirs(os.path.join(partial, d), exist_ok=True)
+        from concurrent.futures import ThreadPoolExecutor
+
+        def copy_one(rel):
+            b = os.path.join(partial, rel)
+            os.makedirs(os.path.dirname(b), exist_ok=True)
+            shutil.copy2(os.path.join(src, rel), b)
+        with ThreadPoolExecutor(max_workers=8) as pool:
+            list(pool.map(copy_one, files))
         if os.path.isdir(target):
             os.rmdir(target)  # empty (checked above)
         os.rename(partial, target)
