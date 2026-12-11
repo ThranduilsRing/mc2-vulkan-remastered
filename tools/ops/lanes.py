@@ -352,7 +352,7 @@ class Lanes:
     def hb(self, name, note=''):
         self.hbdir.mkdir(parents=True, exist_ok=True)
         path = self.hbdir / name
-        if note == 'done':
+        if note.strip().lower().startswith('done'):   # agents write "DONE: pushed abc" / "done; handing back", not just "done"
             path.unlink(missing_ok=True)
             return
         path.write_text(json.dumps(dict(at=now().isoformat(), note=note), ensure_ascii=False), encoding='utf-8')

@@ -154,3 +154,19 @@ def test_reclassify_legacy_done_and_failed(tmp_path, monkeypatch, capsys):
     lanes_.poll()
     states = {name: r['state'] for name, r in lanes_.latest().items()}
     assert states == {'box-enforce-1': 'REFUSED', 'main-green-1': 'ASKED', 'race-fix-1': 'REFUSED'}
+
+
+@pytest.mark.parametrize('note', ['done', 'DONE: pushed fdaca5873d', 'DONE pushed 3f8ec0715d', 'done; handing back'])
+def test_heartbeat_removed_by_any_done_note(tmp_path, note):
+    lanes_ = make(tmp_path)
+    lanes_.hb('merge-x', 'merging')
+    assert (lanes_.hbdir / 'merge-x').exists()
+    lanes_.hb('merge-x', note)
+    assert not (lanes_.hbdir / 'merge-x').exists()
+
+
+def test_heartbeat_not_removed_by_working_notes(tmp_path):
+    lanes_ = make(tmp_path)
+    for note in ('verify running', 'building', 'undone work', ''):
+        lanes_.hb('merge-y', note)
+        assert (lanes_.hbdir / 'merge-y').exists()

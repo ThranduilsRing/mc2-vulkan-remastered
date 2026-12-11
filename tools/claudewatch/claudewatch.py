@@ -178,10 +178,7 @@ class Watch:
             self.heavy, self.heavy_at = h, now
         h = dict(self.heavy)
         mq = wd.read_lines(p.merge_queue)
-        try:
-            hb = p.merge_hb.stat().st_mtime
-        except OSError:
-            hb = None
+        hb = wd.merge_hb_mtime(p)
         lq = wd.read_lines(p.launch_queue) or []
         pause = None
         try:
