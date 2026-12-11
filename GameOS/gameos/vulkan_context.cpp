@@ -870,6 +870,7 @@ bool VulkanContext::init(bool wantPresent) {
         vkGetPhysicalDeviceFeatures2(phys_, &q);
         enableFeatures.features.shaderInt16 = q.features.shaderInt16;
         shaderInt64_ = q.features.shaderInt64 == VK_TRUE;
+        enableFeatures.features.shaderImageGatherExtended = q.features.shaderImageGatherExtended;   // terrain_tier1_baked.frag declares ImageGatherExtended; the pipeline warm-up checks it
         enableFeatures.features.shaderInt64 = q.features.shaderInt64;   // the Slang terrain sun-VBO load builds a pointer from the device address (Int64 capability)
         en11.storageBuffer16BitAccess = q11.storageBuffer16BitAccess;
         en11.uniformAndStorageBuffer16BitAccess = q11.uniformAndStorageBuffer16BitAccess;
@@ -1012,7 +1013,7 @@ bool VulkanContext::init(bool wantPresent) {
         dc.drawParameters = en11.shaderDrawParameters; dc.rayQuery = enRq.rayQuery; dc.runtimeDescriptorArray = en12.runtimeDescriptorArray;
         dc.sampledImageNonUniform = en12.shaderSampledImageArrayNonUniformIndexing; dc.bufferDeviceAddress = en12.bufferDeviceAddress;
         dc.partiallyBound = en12.descriptorBindingPartiallyBound; dc.updateAfterBindSampled = en12.descriptorBindingSampledImageUpdateAfterBind;
-        dc.depthClamp = enableFeatures.features.depthClamp; dc.fillModeNonSolid = enableFeatures.features.fillModeNonSolid; dc.independentBlend = enableFeatures.features.independentBlend; dc.shaderInt64 = shaderInt64_;
+        dc.depthClamp = enableFeatures.features.depthClamp; dc.fillModeNonSolid = enableFeatures.features.fillModeNonSolid; dc.independentBlend = enableFeatures.features.independentBlend; dc.shaderInt64 = shaderInt64_; dc.shaderImageGatherExtended = enableFeatures.features.shaderImageGatherExtended == VK_TRUE;
         if (mc2::gate::get<"MC2_BG_PIPELINE_TEST_NO_RT">()) dc.rayQuery = false;   // test hook: judge recipes as on a device without ray query
         mc2vk::warm::setDeviceCaps(phys_, dc);
     }

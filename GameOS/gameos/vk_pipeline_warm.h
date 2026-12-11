@@ -40,7 +40,8 @@ void firstBound(uint64_t key);
 // shipped with the install, or a user manifest from before an RT or driver change) is replayed only when every requirement it names holds here.
 struct DeviceCaps {
     bool drawParameters = false, rayQuery = false, runtimeDescriptorArray = false, sampledImageNonUniform = false, bufferDeviceAddress = false,
-         partiallyBound = false, updateAfterBindSampled = false, depthClamp = false, fillModeNonSolid = false, independentBlend = false, shaderInt64 = false;
+         partiallyBound = false, updateAfterBindSampled = false, depthClamp = false, fillModeNonSolid = false, independentBlend = false, shaderInt64 = false,
+         shaderImageGatherExtended = false;
 };
 void setDeviceCaps(VkPhysicalDevice physical, const DeviceCaps& caps);   // once, after the device exists and before start()
 
