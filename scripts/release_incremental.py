@@ -257,6 +257,25 @@ def pack_campaigns(camp: Path, out: Path) -> list[Path]:
     return sorted(out.glob("mc2-campaigns-pt*.zip"))
 
 
+def reuse_prior_campaigns(prior: Path, out: Path) -> list[Path]:
+    """The campaigns are shipped as published (PRODUCT-SPEC section 6: an update release re-ships no unchanged campaign): copy the
+    previous release's campaign zips byte for byte instead of repacking them, and prove the copies by sha256."""
+    zips = sorted(p for p in prior.glob("*.zip") if is_campaign_zip(p))
+    if not zips:
+        raise SystemExit(f"[incremental] FAIL: no campaign zips in {prior} to reuse")
+    out.mkdir(parents=True, exist_ok=True)
+    for path in out.glob("mc2-campaigns-pt*.zip"):
+        path.unlink()
+    copied = []
+    for source in zips:
+        target = out / source.name
+        shutil.copyfile(source, target)
+        if sha256(source) != sha256(target):
+            raise SystemExit(f"[incremental] FAIL: the reused {source.name} is not byte for byte the published one")
+        copied.append(target)
+    return copied
+
+
 # Chassis tables the Omnitech campaigns pull from the Omnitech base (the release repair needs every one of them).
 OMNI_REQUIRED = ("atlas", "bushwacker", "catapult", "cyclops", "enfield", "jaegermech", "laohu", "madcat", "ryoken",
                  "shadowcat", "vulture")
@@ -297,8 +316,14 @@ def cmd_content(args) -> int:
     stage_paks(args.lane, args.paks, args.stage)
     stage_late_data(args.stage, Path(os.environ.get("MC2_RELEASE_LATE_DIR", release_packer.LATE_DATA_DIR)))
     release_packer.stage_ui_remaster_sets(args.stage)
-    repair_campaigns(args.camp, args.stage, args.omni)
-    for path in pack_campaigns(args.camp, args.out):
+    report = repair_campaigns(args.camp, args.stage, args.omni)
+    if getattr(args, "prior", None) and not report:
+        # Nothing was repaired: the previous campaign zips ARE the campaigns. Repacking would only produce different bytes.
+        paths = reuse_prior_campaigns(args.prior, args.out)
+        print("[incremental] campaigns reused byte for byte from the previous release (no repair needed)", flush=True)
+    else:
+        paths = pack_campaigns(args.camp, args.out)
+    for path in paths:
         print(f"[incremental] {path.name} {path.stat().st_size}", flush=True)
     return 0
 
@@ -323,6 +348,7 @@ def main() -> int:
     content.add_argument("--stage", type=Path, required=True)
     content.add_argument("--out", type=Path, required=True)
     content.add_argument("--omni", type=Path)
+    content.add_argument("--prior", type=Path, help="the previous release's zips: unrepaired campaigns are reused from here byte for byte")
     omni = sub.add_parser("require-omni")
     omni.add_argument("--omni", type=Path)
     check = sub.add_parser("check")

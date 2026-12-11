@@ -268,3 +268,23 @@ def test_the_tree_pack_hook_stages_the_pack_with_the_repo_mapping_and_the_guard_
     assert (lane / "data/tree_maker/mapping.json").read_text() == '{"m": 1}'
     import release_asset_guard
     assert not release_asset_guard.tree_payload("data/tree_maker/tm_x_1_l0.glb")   # the pack is not the dropped dev tree models
+
+
+def test_unrepaired_campaigns_are_reused_byte_for_byte_from_the_previous_release(tmp_path):
+    prior, out = tmp_path / "prior", tmp_path / "out"
+    prior.mkdir()
+    make_zip(prior / "mc2-campaigns-pt1.zip", {"mods/c/mod.json": b"{}"})
+    make_zip(prior / "mc2-campaigns-pt2.zip", {"paks/shared-16.mc2pak": b"pak"})
+    make_zip(prior / "mc2-base-pt1.zip", {"mc2.exe": b"old"})
+    copied = inc.reuse_prior_campaigns(prior, out)
+    assert [p.name for p in copied] == ["mc2-campaigns-pt1.zip", "mc2-campaigns-pt2.zip"]
+    for path in copied:
+        assert path.read_bytes() == (prior / path.name).read_bytes()
+    assert not (out / "mc2-base-pt1.zip").exists()
+
+
+def test_the_tree_maker_pack_is_always_flagged_into_the_last_base_part():
+    import release_packer as packer
+    assert packer.is_volatile("data/tree_maker/oak/mesh.glb", (packer.TREE_MAKER_GLOB,))
+    assert packer.is_volatile("data/tree_maker/mapping.json", (packer.TREE_MAKER_GLOB,))
+    assert not packer.is_volatile("data/art/x.tga", (packer.TREE_MAKER_GLOB,))

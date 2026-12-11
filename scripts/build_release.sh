@@ -331,7 +331,7 @@ cp "$DEPLOY"/{mc2.exe,system.cfg} "$STAGE/gamedata/"
 # importer) and are then packaged by import_campaign.release_campaigns unchanged.
 if [ -n "$PRIOR_ZIPS" ]; then
     py -3.14 "$REPO/scripts/release_incremental.py" content --lane "$DEPLOY" --camp "$CAMP_DIR" --paks "$RELEASE_PAKS" \
-        --stage "$STAGE" --out "$OUTDIR" ${MC2_OMNI_OBJECTS:+--omni "$MC2_OMNI_OBJECTS"}
+        --stage "$STAGE" --out "$OUTDIR" --prior "$PRIOR_ZIPS" ${MC2_OMNI_OBJECTS:+--omni "$MC2_OMNI_OBJECTS"}
 elif [ "${MC2_RELEASE_BASE_ONLY:-0}" = "1" ]; then
     RELEASE_PAKS="$RELEASE_PAKS" RELEASE_BURNINS="$SRCDATA/textures/burnin_4x" RELEASE_MOVIES="$DEPLOY/data/movies" \
         py -3.14 "$REPO/tools/release_import.py" --base-only \

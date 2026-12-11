@@ -54,7 +54,7 @@ def main():
     ap.add_argument('--install', required=True, type=pathlib.Path, help='an install with mc2.exe and shaders/vulkan (the build being released)')
     ap.add_argument('--out', required=True, type=pathlib.Path)
     ap.add_argument('--missions', default='mc2_01,mc2_10', help='comma list: a dry map and a water map so both families are in the seed')
-    ap.add_argument('--duration', type=int, default=40)
+    ap.add_argument('--duration', type=int, default=30)  # run_smoke caps a run at 30 s
     ap.add_argument('--gpu', default=None, choices=(None, 'auto', 'xtx', '2070'))
     a = ap.parse_args()
     record(a.install, a.out, [m for m in a.missions.split(',') if m], a.duration, a.gpu)
