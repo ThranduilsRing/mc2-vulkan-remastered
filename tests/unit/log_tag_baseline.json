@@ -799,6 +799,53 @@
    "count": 1
   },
   {
+   "tag": "BLDG_DRAW_AUDIT",
+   "ver": 1,
+   "stream": "stderr",
+   "keys": [
+    "captures",
+    "changed",
+    "violations",
+    "pos",
+    "rot",
+    "selected",
+    "team",
+    "home",
+    "anim",
+    "frame",
+    "status",
+    "flash",
+    "fx",
+    "lights",
+    "lod_shape",
+    "pos",
+    "rot",
+    "selected",
+    "team",
+    "home",
+    "anim",
+    "frame",
+    "status",
+    "flash",
+    "fx",
+    "lights",
+    "lod_shape"
+   ],
+   "count": 1
+  },
+  {
+   "tag": "BLDG_DRAW_AUDIT",
+   "ver": 1,
+   "stream": "stderr",
+   "keys": [
+    "field",
+    "handle",
+    "type",
+    "frame"
+   ],
+   "count": 1
+  },
+  {
    "tag": "BLDG_IDENTITY",
    "ver": -1,
    "stream": "stderr",
@@ -2329,6 +2376,45 @@
    "count": 1
   },
   {
+   "tag": "CMD_VERB",
+   "ver": -1,
+   "stream": "stderr",
+   "keys": [
+    "f"
+   ],
+   "count": 2
+  },
+  {
+   "tag": "CMD_VERB",
+   "ver": -1,
+   "stream": "stderr",
+   "keys": [
+    "f",
+    "id",
+    "leg",
+    "dist"
+   ],
+   "count": 1
+  },
+  {
+   "tag": "CMD_VERB",
+   "ver": -1,
+   "stream": "stderr",
+   "keys": [
+    "f",
+    "id",
+    "status",
+    "destroyed",
+    "flagSelected",
+    "drawBars",
+    "rec.valid",
+    "rec.selected",
+    "staticNow",
+    "markAll"
+   ],
+   "count": 1
+  },
+  {
    "tag": "COLORMAP",
    "ver": -1,
    "stream": "stdout",
@@ -3098,6 +3184,21 @@
     "geom_mismatch",
     "type_mismatch",
     "alpha_mismatch"
+   ],
+   "count": 1
+  },
+  {
+   "tag": "DRAW_RECORD",
+   "ver": 1,
+   "stream": "stderr",
+   "keys": [
+    "frame",
+    "bldg_hit",
+    "bldg_fallback",
+    "tree_hit",
+    "tree_fallback",
+    "generic_hit",
+    "generic_fallback"
    ],
    "count": 1
   },
@@ -4127,6 +4228,17 @@
    "count": 1
   },
   {
+   "tag": "FIRST60",
+   "ver": 3,
+   "stream": "stdout",
+   "keys": [
+    "n",
+    "frames",
+    "ms"
+   ],
+   "count": 1
+  },
+  {
    "tag": "FOCUS",
    "ver": 1,
    "stream": "stdout",
@@ -4159,6 +4271,7 @@
     "curve",
     "scale",
     "rate",
+    "gain",
     "phase",
     "contact",
     "velocity_cm_s",
@@ -4168,7 +4281,8 @@
     "speed",
     "weight",
     "miss_cm",
-    "lift_cm"
+    "lift_cm",
+    "jump_cm"
    ],
    "count": 1
   },
@@ -4189,6 +4303,18 @@
     "contact",
     "velocity_cm_s",
     "stance_cm"
+   ],
+   "count": 1
+  },
+  {
+   "tag": "FOW",
+   "ver": 1,
+   "stream": "stdout",
+   "keys": [
+    "circles",
+    "rmin",
+    "rmax",
+    "strength"
    ],
    "count": 1
   },
@@ -4760,6 +4886,16 @@
    "count": 1
   },
   {
+   "tag": "GROUND_COVER",
+   "ver": -1,
+   "stream": "stderr",
+   "keys": [
+    "preset",
+    "loaded"
+   ],
+   "count": 1
+  },
+  {
    "tag": "GUARD_FORWARD",
    "ver": 1,
    "stream": "stderr",
@@ -4918,6 +5054,16 @@
     "acquire_last_ms",
     "other_mc2",
     "class"
+   ],
+   "count": 1
+  },
+  {
+   "tag": "HITCH",
+   "ver": 3,
+   "stream": "stderr",
+   "keys": [
+    "mech_blas_actions",
+    "frame"
    ],
    "count": 1
   },
@@ -6632,6 +6778,21 @@
    "count": 1
   },
   {
+   "tag": "MECH_GAIN",
+   "ver": -1,
+   "stream": "stderr",
+   "keys": [
+    "chassis",
+    "clip",
+    "speed",
+    "cycle_world",
+    "gain",
+    "max_gain",
+    "cadence_hz"
+   ],
+   "count": 1
+  },
+  {
    "tag": "MECH_IMPORT",
    "ver": -1,
    "stream": "stderr",
@@ -7134,6 +7295,43 @@
     "open",
     "save",
     "shipped"
+   ],
+   "count": 1
+  },
+  {
+   "tag": "MISSION_REMOVE",
+   "ver": 1,
+   "stream": "stderr",
+   "keys": [
+    "t",
+    "wid",
+    "name",
+    "last"
+   ],
+   "count": 1
+  },
+  {
+   "tag": "MISSION_REMOVE",
+   "ver": 1,
+   "stream": "stderr",
+   "keys": [
+    "t",
+    "wid",
+    "name",
+    "pos"
+   ],
+   "count": 1
+  },
+  {
+   "tag": "MISSION_REMOVE",
+   "ver": 1,
+   "stream": "stderr",
+   "keys": [
+    "t",
+    "wid",
+    "name",
+    "pos",
+    "movie"
    ],
    "count": 1
   },
@@ -12083,6 +12281,27 @@
    "count": 1
   },
   {
+   "tag": "STRIDE_MEASURED",
+   "ver": -1,
+   "stream": "stderr",
+   "keys": [
+    "chassis",
+    "clip",
+    "curve",
+    "feet",
+    "duration",
+    "valid",
+    "cycle_world",
+    "cycle_m",
+    "stride_speed",
+    "leg_m",
+    "hold",
+    "max_gain",
+    "plant"
+   ],
+   "count": 1
+  },
+  {
    "tag": "STRIP",
    "ver": -1,
    "stream": "stderr",
@@ -13873,6 +14092,32 @@
    "ver": 1,
    "stream": "stderr",
    "keys": [
+    "first_worker_job_ms_after_device_init",
+    "jobs"
+   ],
+   "count": 1
+  },
+  {
+   "tag": "VK_BG_PIPE",
+   "ver": 1,
+   "stream": "stderr",
+   "keys": [
+    "when",
+    "enabled",
+    "manifest_jobs",
+    "user",
+    "seed",
+    "older_build",
+    "dropped",
+    "workers"
+   ],
+   "count": 1
+  },
+  {
+   "tag": "VK_BG_PIPE",
+   "ver": 1,
+   "stream": "stderr",
+   "keys": [
     "when",
     "workers",
     "dropped",
@@ -14530,6 +14775,57 @@
     "pipelines",
     "ms",
     "size"
+   ],
+   "count": 1
+  },
+  {
+   "tag": "VK_PIPEREG",
+   "ver": 1,
+   "stream": "stderr",
+   "keys": [
+    "island"
+   ],
+   "count": 1
+  },
+  {
+   "tag": "VK_PIPEREG",
+   "ver": 1,
+   "stream": "stderr",
+   "keys": [
+    "island",
+    "variant",
+    "dropped"
+   ],
+   "count": 1
+  },
+  {
+   "tag": "VK_PIPEREG",
+   "ver": 1,
+   "stream": "stderr",
+   "keys": [
+    "when",
+    "island",
+    "enumerated",
+    "accepted",
+    "dropped",
+    "duplicate",
+    "uncapturable",
+    "prewarmed",
+    "failed",
+    "claimed_by_main",
+    "waited_on_worker",
+    "runtime_matched"
+   ],
+   "count": 1
+  },
+  {
+   "tag": "VK_PIPEREG",
+   "ver": 1,
+   "stream": "stderr",
+   "keys": [
+    "when",
+    "recipes",
+    "ms"
    ],
    "count": 1
   },
@@ -15647,12 +15943,28 @@
    "count": 1
   },
   {
-   "tag": "WASD",
+   "tag": "WARMUP",
    "ver": 1,
    "stream": "stdout",
    "keys": [
-    "key",
-    "eye"
+    "frames",
+    "last_ms",
+    "best_ms",
+    "wall_ms",
+    "overlay"
+   ],
+   "count": 1
+  },
+  {
+   "tag": "WARMUP_PROBE",
+   "ver": -1,
+   "stream": "stdout",
+   "keys": [
+    "edge",
+    "turn",
+    "frame",
+    "ws_mb",
+    "private_mb"
    ],
    "count": 1
   },
@@ -16235,6 +16547,7 @@
   "VK_PIPECACHE",
   "VK_PROFILE",
   "VK_RESIDENCY",
+  "VK_SHARED_SCENE_COLOR",
   "VK_VALIDATION",
   "VRAM",
   "WORLD_ORDER"
