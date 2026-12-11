@@ -463,6 +463,33 @@ bool MissionInterfaceManager::uiCmdProbe(UiCmdCtx& c)
 						  : "world point projects off-screen";
 		}
 	}
+	else if (line.compare(0, 11, "trees_near ") == 0) {
+		// trees_near <x> <y> [radius=600] -- READ-ONLY: intact trees around a world point, nearest first (GAMEPLAY-04.2 repro rig;
+		// no verb enumerated trees, and pick deliberately skips them, so the rig needs positions to stage enemies under canopy).
+		float x = 0, y = 0, r = 600;
+		if (sscanf(line.c_str() + 11, "%f %f %f", &x, &y, &r) < 2 || !ObjectManager) {
+			note = "trees_near <x> <y> [radius]";
+		} else {
+			std::vector<std::pair<float, TerrainObjectPtr>> found;
+			for (long i = 0; i < ObjectManager->getNumTerrainObjects(); ++i) {
+				auto* t = ObjectManager->getTerrainObject(i);
+				if (!t || t->getSubType() != TERROBJ_TREE || t->getFlag(OBJECT_FLAG_FALLING) || t->getFlag(OBJECT_FLAG_FALLEN)) continue;
+				const auto p = t->getPosition();
+				const float d2 = (p.x - x) * (p.x - x) + (p.y - y) * (p.y - y);
+				if (d2 <= r * r) found.emplace_back(d2, t);
+			}
+			std::sort(found.begin(), found.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
+			char b[160];
+			for (size_t i = 0; i < found.size() && i < 80; ++i) {
+				const auto p = found[i].second->getPosition();
+				mc2::fmt::to_buf(b, "  [tree id={:d} pos=({:.1f},{:.1f},{:.1f}) d={:.1f}]\n", mc2::fmt::as_i32(found[i].second->getPartId()), p.x, p.y, p.z, std::sqrt(found[i].first));
+				extra += b;
+			}
+			result = "ok";
+			mc2::fmt::to_buf(b, "{:d} tree(s) within {:.0f}", mc2::fmt::as_i32(static_cast<long>(found.size())), r);
+			note = b;
+		}
+	}
 	else
 		return false;
 	return true;
