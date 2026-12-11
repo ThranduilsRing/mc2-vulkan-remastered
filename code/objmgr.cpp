@@ -19,6 +19,7 @@
 #include "brain_execution_policy.h"
 #include "Gates/gate.h"
 #include "objmgr_walk_ns.h"
+#include "../GameOS/gameos/hitch_stats.h"
 
 GameObjectManager::GameObjectManager() { init(); }
 GameObjectManager::~GameObjectManager() { destroy(); }
@@ -1094,6 +1095,7 @@ void GameObjectManager::render (bool terrain, bool movers, bool other) {
 	if (terrain)
 	{
 		ZoneScopedN("RenderObjects.Terrain");
+		mc2_hitch2::Scope hitchObjT("obj.terrain");   // PERF-42: loop-level, appearance render visits for terrain objects (buildings, trees, props)
 		const mc2::battlebench::ScopeNs walkNs{mc2::battlebench::WalkRenderNs};   // D2 census; RAII covers the early return
 		// Cull-cascade consumer (object render). Post-8c source of truth for
 		// objBlockInfo[].active / objVertexActive[] is the cull-merged Step 6
@@ -1114,6 +1116,7 @@ void GameObjectManager::render (bool terrain, bool movers, bool other) {
 
 	if (movers) {
 		ZoneScopedN("RenderObjects.Movers");
+		mc2_hitch2::Scope hitchObjM("obj.movers");
 		for (const mc2::render_view::RenderView& v : rl.movers)
 			if (viewIsCurrent(v))
 				v.obj->renderView(v);
@@ -1121,6 +1124,7 @@ void GameObjectManager::render (bool terrain, bool movers, bool other) {
 
 	if (other) {
 		ZoneScopedN("RenderObjects.Effects");
+		mc2_hitch2::Scope hitchObjE("obj.effects");
 		//----------------------------------------
 		// All other objects should be rendered...
 		// VK-FIELD-VFX-1: the "other" objects are the scene VFX — weapon bolts
