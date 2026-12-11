@@ -455,6 +455,37 @@ struct TerrainPipelineRecipe {
 };
 mc2vk::OwnedPipeline build_terrain_pipeline(const TerrainPipelineRecipe& recipe,
     const mc2::terrain::TerrainSpecKey* key = nullptr);
+// The complete create info of one terrain pipeline, owning every nested struct (no pointers into the island or caller beyond the recipe's handles). The runtime builder
+// and the pipeline registry (vk_pipeline_registry.h) both fill it with terrain_fill_pipeline, so what is prewarmed is what is built.
+struct TerrainPipelineBuild {
+    TerrainPipelineBuild() = default;
+    TerrainPipelineBuild(const TerrainPipelineBuild&) = delete;
+    TerrainPipelineBuild& operator=(const TerrainPipelineBuild&) = delete;
+    VkVertexInputBindingDescription vib{};
+    VkVertexInputAttributeDescription via[2]{};
+    VkPipelineVertexInputStateCreateInfo vin{};
+    VkPipelineInputAssemblyStateCreateInfo ia{};
+    VkPipelineViewportStateCreateInfo vps{};
+    VkPipelineRasterizationStateCreateInfo rs{};
+    VkPipelineMultisampleStateCreateInfo ms{};
+    VkPipelineDepthStencilStateCreateInfo ds{};
+    VkPipelineColorBlendAttachmentState cba[2]{};
+    VkPipelineColorBlendStateCreateInfo cb{};
+    VkDynamicState dyn[2]{};
+    VkPipelineDynamicStateCreateInfo dsci{};
+    VkPipelineShaderStageCreateInfo stages[2]{};
+    std::array<int32_t, 24> data{};
+    std::array<VkSpecializationMapEntry, 24> entries{};
+    VkSpecializationInfo spec{};
+    VkFormat formats[2]{};
+    VkPipelineRenderingCreateInfo rendering{};
+    VkGraphicsPipelineCreateInfo gp{};
+};
+void terrain_fill_pipeline(TerrainPipelineBuild& b, const TerrainPipelineRecipe& recipe, const mc2::terrain::TerrainSpecKey* key = nullptr);
+// The terrain descriptor set (23 bindings), written once for the island and the registry.
+void terrain_set_bindings(VkDescriptorSetLayoutBinding (&b)[23]);
+// True when the Slang (baked ground detail) terrain shaders are the first choice on this device.
+bool terrain_use_slang(bool shaderInt64);
 
 bool create_colormap_sampler(TerrainIsland* s);
 bool upload_sampled_image(TerrainIsland* s, mc2vk::ResidentTextureRef& outTexture, VkFormat fmt, uint32_t width, uint32_t height, const void* bytes, VkDeviceSize byteCount, bool mips = false);

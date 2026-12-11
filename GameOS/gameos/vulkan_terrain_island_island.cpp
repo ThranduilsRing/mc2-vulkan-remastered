@@ -1,6 +1,9 @@
 // VK terrain island: island buffers, patch / skirt mesh caches, descriptor writes, capacity growth and init / destroy.
 // Declared in the class headers; shared names in vulkan_terrain_island_internal.h.
 #include "vk_owned.h"
+#include "vk_island_util.h"
+#include "vk_pipeline_registry.h"
+#include "vk_rt_descriptors.h"
 #include "vulkan_terrain_island_internal.h"
 #include "Gates/gate_cold.h"
 #include "Gates/render_options.h"
@@ -377,72 +380,122 @@ void sync_ring_bindings(TerrainIsland* s, uint32_t par, const mc2vk::FrameAlloc&
     s->groundFrameNo = mc2vk::getOrCreateEngineVulkanContext().tracker().frameNo();
 }
 
-mc2vk::OwnedPipeline build_terrain_pipeline(const TerrainPipelineRecipe& r,
-    const mc2::terrain::TerrainSpecKey* key) {
+void terrain_set_bindings(VkDescriptorSetLayoutBinding (&b)[23]) {
+    b[0].binding = 0; b[0].descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC;
+    b[0].descriptorCount = 1; b[0].stageFlags = VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT;
+    // VK-TERRAIN-DETAIL: binding 1 (height SSBO) is now ALSO read by the FS
+    // (mv_smoothTerrainNormal reproduces GL's height-derived macro slope).
+    b[1].binding = 1; b[1].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
+    b[1].descriptorCount = 1; b[1].stageFlags = VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT;
+    // COLORMAP-BASE: binding 2 = colormap sampler (FS). Always in the layout; the
+    // descriptor is always written (dummy 1x1 until the real atlas is imported).
+    b[2].binding = 2; b[2].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+    b[2].descriptorCount = 1; b[2].stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
+    // CEMENT: binding 3 = cement atlas sampler (FS); binding 4 = cement-word SSBO (FS).
+    b[3].binding = 3; b[3].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+    b[3].descriptorCount = 1; b[3].stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
+    b[4].binding = 4; b[4].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
+    b[4].descriptorCount = 1; b[4].stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
+    // VK-TERRAIN-LIGHTING: binding 5 = static shadow sampler2DShadow (FS).
+    // VK-TERRAIN-DETAIL: binding 6 = material detail-normal sampler2DArray (FS).
+    b[5].binding = 6; b[5].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+    b[5].descriptorCount = 1; b[5].stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
+    // VK-TERRAIN-DYNSHADOW: binding 7 = dynamic shadow sampler2DShadow (FS).
+    // VK-TERRAIN-CSM-NEAR-1: binding 8 = near-cascade array sampler2DArrayShadow (FS);
+    // binding 9 = full-map cascade sampler2DShadow (FS).
+    // VK-TERRAIN-VISUALDISPLACE-FAR-1: binding 10 = visual-height fine-bake SSBO (VS,
+    // both main + skirt verts read it for the mode-1/2 displacement; TERRAIN-HIRES-NEAR-1:
+    // the frag reads it too, for the fine shading normal).
+    b[6].binding = 10; b[6].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
+    b[6].descriptorCount = 1; b[6].stageFlags = VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT;
+    // VK-PARITY-TERRAIN-2: bindings 11/12/13 = light pool / grid header / grid index SSBOs (FS).
+    for (int k = 11; k <= 13; ++k) {
+        auto& binding = b[k - 4];
+        binding.binding = static_cast<uint32_t>(k); binding.descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER_DYNAMIC;
+        binding.descriptorCount = 1; binding.stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
+    }
+    // TERRAIN-SHORELINE-V3: binding 14 = shoreline mask sidecar sampler2D (FS).
+    b[10].binding = 14; b[10].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+    b[10].descriptorCount = 1; b[10].stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
+    // Material weights, sampled with the macro atlas coordinates (FS).
+    b[11].binding = 15; b[11].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+    b[11].descriptorCount = 1; b[11].stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
+    b[12].binding = 16; b[12].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+    b[12].descriptorCount = 1; b[12].stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
+    b[13].binding = 17; b[13].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+    b[13].descriptorCount = 1; b[13].stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
+    b[14].binding=24; b[14].descriptorType=VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+    b[14].descriptorCount=1; b[14].stageFlags=VK_SHADER_STAGE_FRAGMENT_BIT;
+    b[15].binding=25; b[15].descriptorType=VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
+    b[15].descriptorCount=1; b[15].stageFlags=VK_SHADER_STAGE_FRAGMENT_BIT;
+    b[16].binding = 18; b[16].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+    b[16].descriptorCount = 1; b[16].stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
+    // LOCAL-LIGHTS-2: binding 19 = local-light shadow atlas (D16, plain sampler2D + gather; FS).
+    b[17].binding = 19; b[17].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+    b[17].descriptorCount = 1; b[17].stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
+    // U1: binding 26 = the per-frame mission environment (EnvironmentUBO), read by vertex and fragment stages.
+    b[18].binding = 26; b[18].descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
+    b[18].descriptorCount = 1; b[18].stageFlags = VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT;
+    b[19].binding = 20; b[19].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+    b[19].descriptorCount = 1; b[19].stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
+    b[20] = b[19]; b[20].binding = 21;
+    b[21] = b[13]; b[21].binding = 22;
+    b[22] = b[13]; b[22].binding = 23;   // TERRAIN-BAKE: baked ground-detail array
+}
+
+bool terrain_use_slang(bool shaderInt64) { return mc2::gate::get<"MC2_TERRAIN_SLANG">() && shaderInt64; }
+
+void terrain_fill_pipeline(TerrainPipelineBuild& B, const TerrainPipelineRecipe& r, const mc2::terrain::TerrainSpecKey* key) {
     // The complete main/planar/skirt recipe. No pointers into the island or caller.
-    VkVertexInputBindingDescription vib{};
-    vib.binding = 0; vib.stride = sizeof(LocalVertex); vib.inputRate = VK_VERTEX_INPUT_RATE_VERTEX;
-    if (r.skirt) vib.stride = sizeof(SkirtVertex); // fixed recipe, not an uninitialized geometry stride
-    VkVertexInputAttributeDescription via[2]{};
-    via[0] = {0, 0, VK_FORMAT_R16G16_SINT, 0};
-    via[1] = {1, 0, VK_FORMAT_R16_SINT, 4};
-    VkPipelineVertexInputStateCreateInfo vin{};
-    vin.sType = VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO;
-    vin.vertexBindingDescriptionCount = 1; vin.pVertexBindingDescriptions = &vib;
-    vin.vertexAttributeDescriptionCount = r.skirt ? 2 : 1; vin.pVertexAttributeDescriptions = via;
+    B.vib.binding = 0; B.vib.stride = sizeof(LocalVertex); B.vib.inputRate = VK_VERTEX_INPUT_RATE_VERTEX;
+    if (r.skirt) B.vib.stride = sizeof(SkirtVertex); // fixed recipe, not an uninitialized geometry stride
+    B.via[0] = {0, 0, VK_FORMAT_R16G16_SINT, 0};
+    B.via[1] = {1, 0, VK_FORMAT_R16_SINT, 4};
+    B.vin.sType = VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO;
+    B.vin.vertexBindingDescriptionCount = 1; B.vin.pVertexBindingDescriptions = &B.vib;
+    B.vin.vertexAttributeDescriptionCount = r.skirt ? 2 : 1; B.vin.pVertexAttributeDescriptions = B.via;
 
-    VkPipelineInputAssemblyStateCreateInfo ia{};
-    ia.sType = VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO;
-    ia.topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
+    B.ia.sType = VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO;
+    B.ia.topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
 
-    VkPipelineViewportStateCreateInfo vps{};
-    vps.sType = VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_STATE_CREATE_INFO;
-    vps.viewportCount = 1; vps.scissorCount = 1;
+    B.vps.sType = VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_STATE_CREATE_INFO;
+    B.vps.viewportCount = 1; B.vps.scissorCount = 1;
 
-    VkPipelineRasterizationStateCreateInfo rs{};
-    rs.sType = VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO;
-    rs.polygonMode = VK_POLYGON_MODE_FILL;
-    rs.cullMode = VK_CULL_MODE_NONE;                        // double-sided (terrainMVP X-flip)
-    rs.frontFace = r.planar ? VK_FRONT_FACE_CLOCKWISE : VK_FRONT_FACE_COUNTER_CLOCKWISE;         // authored CCW
-    rs.lineWidth = 1.0f;
+    B.rs.sType = VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO;
+    B.rs.polygonMode = VK_POLYGON_MODE_FILL;
+    B.rs.cullMode = VK_CULL_MODE_NONE;                        // double-sided (terrainMVP X-flip)
+    B.rs.frontFace = r.planar ? VK_FRONT_FACE_CLOCKWISE : VK_FRONT_FACE_COUNTER_CLOCKWISE;         // authored CCW
+    B.rs.lineWidth = 1.0f;
 
-    VkPipelineMultisampleStateCreateInfo ms{};
-    ms.sType = VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO;
-    ms.rasterizationSamples = VK_SAMPLE_COUNT_1_BIT;
+    B.ms.sType = VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO;
+    B.ms.rasterizationSamples = VK_SAMPLE_COUNT_1_BIT;
 
-    VkPipelineDepthStencilStateCreateInfo ds{};
-    ds.sType = VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO;
-    ds.depthTestEnable = VK_TRUE;
-    ds.depthWriteEnable = VK_TRUE;
-    ds.depthCompareOp = r.planar ? VK_COMPARE_OP_GREATER : VK_COMPARE_OP_GREATER_OR_EQUAL;    // reverse-Z GEQUAL
+    B.ds.sType = VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO;
+    B.ds.depthTestEnable = VK_TRUE;
+    B.ds.depthWriteEnable = VK_TRUE;
+    B.ds.depthCompareOp = r.planar ? VK_COMPARE_OP_GREATER : VK_COMPARE_OP_GREATER_OR_EQUAL;    // reverse-Z GEQUAL
 
-    VkPipelineColorBlendAttachmentState cba[2]{};
-    for (auto & cbaElem : cba) {
+    for (auto & cbaElem : B.cba) {
         cbaElem.blendEnable = VK_FALSE;                      // opaque in-place overwrite
         cbaElem.colorWriteMask = VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT |
                                 VK_COLOR_COMPONENT_B_BIT | VK_COLOR_COMPONENT_A_BIT;
     }
-    VkPipelineColorBlendStateCreateInfo cb{};
-    cb.sType = VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO;
-    cb.attachmentCount = 2; cb.pAttachments = cba;
+    B.cb.sType = VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO;
+    B.cb.attachmentCount = 2; B.cb.pAttachments = B.cba;
 
-    VkDynamicState dyn[2] = { VK_DYNAMIC_STATE_VIEWPORT, VK_DYNAMIC_STATE_SCISSOR };
-    VkPipelineDynamicStateCreateInfo dsci{};
-    dsci.sType = VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO;
-    dsci.dynamicStateCount = 2; dsci.pDynamicStates = dyn;
+    B.dyn[0] = VK_DYNAMIC_STATE_VIEWPORT; B.dyn[1] = VK_DYNAMIC_STATE_SCISSOR;
+    B.dsci.sType = VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO;
+    B.dsci.dynamicStateCount = 2; B.dsci.pDynamicStates = B.dyn;
 
-    VkPipelineShaderStageCreateInfo stages[2]{};
-    stages[0].sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
-    stages[0].stage = VK_SHADER_STAGE_VERTEX_BIT; stages[0].module = r.vert; stages[0].pName = "main";
-    stages[1].sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
-    stages[1].stage = VK_SHADER_STAGE_FRAGMENT_BIT; stages[1].module = r.frag; stages[1].pName = "main";
-    if (r.planar) cba[1].colorWriteMask = 0;
-    std::array<int32_t, 24> data{};
-    std::array<VkSpecializationMapEntry, 24> entries{};
+    B.stages[0].sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
+    B.stages[0].stage = VK_SHADER_STAGE_VERTEX_BIT; B.stages[0].module = r.vert; B.stages[0].pName = "main";
+    B.stages[1].sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
+    B.stages[1].stage = VK_SHADER_STAGE_FRAGMENT_BIT; B.stages[1].module = r.frag; B.stages[1].pName = "main";
+    if (r.planar) B.cba[1].colorWriteMask = 0;
     unsigned n = 0;
     const auto add = [&](uint32_t id, int32_t value) {
-        entries[n] = {id, static_cast<uint32_t>(n * sizeof(int32_t)), sizeof(int32_t)};
-        data[n++] = value;
+        B.entries[n] = {id, static_cast<uint32_t>(n * sizeof(int32_t)), sizeof(int32_t)};
+        B.data[n++] = value;
     };
     if (!r.skirt) add(0, r.csmDebug);
     if (r.planar) {
@@ -462,24 +515,30 @@ mc2vk::OwnedPipeline build_terrain_pipeline(const TerrainPipelineRecipe& r,
         const auto quality = key->qualityValues();
         for (unsigned i = 0; i < quality.size(); ++i) add(32 + i, quality[i]);
     }
-    const VkSpecializationInfo spec{n, entries.data(), n * sizeof(int32_t), data.data()};
-    stages[1].pSpecializationInfo = n ? &spec : nullptr;
-    VkGraphicsPipelineCreateInfo gp{};
-    gp.sType = VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO;
-    gp.stageCount = 2; gp.pStages = stages;
-    gp.pVertexInputState = &vin; gp.pInputAssemblyState = &ia;
-    gp.pViewportState = &vps; gp.pRasterizationState = &rs;
-    gp.pMultisampleState = &ms; gp.pDepthStencilState = &ds; gp.pColorBlendState = &cb;
-    gp.pDynamicState = &dsci;
-    const VkFormat formats[2] = {r.planar ? VK_FORMAT_R16G16B16A16_SFLOAT : r.color,
-                                r.planar ? VK_FORMAT_UNDEFINED : r.normal};
-    const auto rendering = mc2vk::dynrender::pipelineInfo(2, formats, r.planar ? VK_FORMAT_D32_SFLOAT : r.depth);
-    gp.pNext = &rendering;
-    gp.layout = r.layout;
+    B.spec = VkSpecializationInfo{n, B.entries.data(), n * sizeof(int32_t), B.data.data()};
+    B.stages[1].pSpecializationInfo = n ? &B.spec : nullptr;
+    B.gp.sType = VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO;
+    B.gp.stageCount = 2; B.gp.pStages = B.stages;
+    B.gp.pVertexInputState = &B.vin; B.gp.pInputAssemblyState = &B.ia;
+    B.gp.pViewportState = &B.vps; B.gp.pRasterizationState = &B.rs;
+    B.gp.pMultisampleState = &B.ms; B.gp.pDepthStencilState = &B.ds; B.gp.pColorBlendState = &B.cb;
+    B.gp.pDynamicState = &B.dsci;
+    B.formats[0] = r.planar ? VK_FORMAT_R16G16B16A16_SFLOAT : r.color;
+    B.formats[1] = r.planar ? VK_FORMAT_UNDEFINED : r.normal;
+    B.rendering = mc2vk::dynrender::pipelineInfo(2, B.formats, r.planar ? VK_FORMAT_D32_SFLOAT : r.depth);
+    B.gp.pNext = &B.rendering;
+    B.gp.layout = r.layout;
+}
+
+mc2vk::OwnedPipeline build_terrain_pipeline(const TerrainPipelineRecipe& r,
+    const mc2::terrain::TerrainSpecKey* key) {
+    TerrainPipelineBuild b;
+    terrain_fill_pipeline(b, r, key);
     mc2vk::OwnedPipeline pipe;
-    mc2vk::create(pipe, r.device, [&](auto* h) { return mc2vk::infra::graphics(r.device, VK_NULL_HANDLE, 1, &gp, nullptr, h, r.frame); });
+    mc2vk::create(pipe, r.device, [&](auto* h) { return mc2vk::infra::graphics(r.device, VK_NULL_HANDLE, 1, &b.gp, nullptr, h, r.frame); });
     return pipe;
 }
+
 
 // One-time init: fetch shared GBuffer, build LOAD renderpass/framebuffer/pipeline.
 bool init_island(TerrainIsland* s, int w, int h) {
@@ -622,66 +681,7 @@ bool init_island(TerrainIsland* s, int w, int h) {
     // ---- Descriptor layout: binding0 dynamic UBO (VS+FS), binding1 height SSBO (VS). ----
     {
         VkDescriptorSetLayoutBinding b[23]{};
-        b[0].binding = 0; b[0].descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC;
-        b[0].descriptorCount = 1; b[0].stageFlags = VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT;
-        // VK-TERRAIN-DETAIL: binding 1 (height SSBO) is now ALSO read by the FS
-        // (mv_smoothTerrainNormal reproduces GL's height-derived macro slope).
-        b[1].binding = 1; b[1].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
-        b[1].descriptorCount = 1; b[1].stageFlags = VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT;
-        // COLORMAP-BASE: binding 2 = colormap sampler (FS). Always in the layout; the
-        // descriptor is always written (dummy 1x1 until the real atlas is imported).
-        b[2].binding = 2; b[2].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
-        b[2].descriptorCount = 1; b[2].stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
-        // CEMENT: binding 3 = cement atlas sampler (FS); binding 4 = cement-word SSBO (FS).
-        b[3].binding = 3; b[3].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
-        b[3].descriptorCount = 1; b[3].stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
-        b[4].binding = 4; b[4].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
-        b[4].descriptorCount = 1; b[4].stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
-        // VK-TERRAIN-LIGHTING: binding 5 = static shadow sampler2DShadow (FS).
-        // VK-TERRAIN-DETAIL: binding 6 = material detail-normal sampler2DArray (FS).
-        b[5].binding = 6; b[5].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
-        b[5].descriptorCount = 1; b[5].stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
-        // VK-TERRAIN-DYNSHADOW: binding 7 = dynamic shadow sampler2DShadow (FS).
-        // VK-TERRAIN-CSM-NEAR-1: binding 8 = near-cascade array sampler2DArrayShadow (FS);
-        // binding 9 = full-map cascade sampler2DShadow (FS).
-        // VK-TERRAIN-VISUALDISPLACE-FAR-1: binding 10 = visual-height fine-bake SSBO (VS,
-        // both main + skirt verts read it for the mode-1/2 displacement; TERRAIN-HIRES-NEAR-1:
-        // the frag reads it too, for the fine shading normal).
-        b[6].binding = 10; b[6].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
-        b[6].descriptorCount = 1; b[6].stageFlags = VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT;
-        // VK-PARITY-TERRAIN-2: bindings 11/12/13 = light pool / grid header / grid index SSBOs (FS).
-        for (int k = 11; k <= 13; ++k) {
-            auto& binding = b[k - 4];
-            binding.binding = static_cast<uint32_t>(k); binding.descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER_DYNAMIC;
-            binding.descriptorCount = 1; binding.stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
-        }
-        // TERRAIN-SHORELINE-V3: binding 14 = shoreline mask sidecar sampler2D (FS).
-        b[10].binding = 14; b[10].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
-        b[10].descriptorCount = 1; b[10].stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
-        // Material weights, sampled with the macro atlas coordinates (FS).
-        b[11].binding = 15; b[11].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
-        b[11].descriptorCount = 1; b[11].stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
-        b[12].binding = 16; b[12].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
-        b[12].descriptorCount = 1; b[12].stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
-        b[13].binding = 17; b[13].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
-        b[13].descriptorCount = 1; b[13].stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
-        b[14].binding=24; b[14].descriptorType=VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
-        b[14].descriptorCount=1; b[14].stageFlags=VK_SHADER_STAGE_FRAGMENT_BIT;
-        b[15].binding=25; b[15].descriptorType=VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
-        b[15].descriptorCount=1; b[15].stageFlags=VK_SHADER_STAGE_FRAGMENT_BIT;
-        b[16].binding = 18; b[16].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
-        b[16].descriptorCount = 1; b[16].stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
-        // LOCAL-LIGHTS-2: binding 19 = local-light shadow atlas (D16, plain sampler2D + gather; FS).
-        b[17].binding = 19; b[17].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
-        b[17].descriptorCount = 1; b[17].stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
-        // U1: binding 26 = the per-frame mission environment (EnvironmentUBO), read by vertex and fragment stages.
-        b[18].binding = 26; b[18].descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
-        b[18].descriptorCount = 1; b[18].stageFlags = VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT;
-        b[19].binding = 20; b[19].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
-        b[19].descriptorCount = 1; b[19].stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
-        b[20] = b[19]; b[20].binding = 21;
-        b[21] = b[13]; b[21].binding = 22;
-        b[22] = b[13]; b[22].binding = 23;   // TERRAIN-BAKE: baked ground-detail array
+        terrain_set_bindings(b);
         VkDescriptorSetLayoutCreateInfo lci{};
         lci.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO;
         lci.bindingCount = 23; lci.pBindings = b;
@@ -721,11 +721,9 @@ bool init_island(TerrainIsland* s, int w, int h) {
         // TERRAIN-BAKE: the Slang terrain shaders (baked ground detail) are the default; MC2_TERRAIN_SLANG=0, a device without shaderInt64 (the
         // Slang sun-VBO load needs it), or a missing/unloadable module keeps the old GLSL shaders (which still read the old detail taps).
         // A missing baked set needs no pipeline switch: the Slang shader then runs the same old taps (UBO bakedDetail 0).
-        bool slang = mc2::gate::get<"MC2_TERRAIN_SLANG">();
-        if (slang && !mc2vk::getOrCreateEngineVulkanContext().shaderInt64Enabled()) {
-            vlog("VK-TERRAIN-BAKE: the device lacks shaderInt64; keeping the GLSL terrain shaders.");
-            slang = false;
-        }
+        const bool int64 = mc2vk::getOrCreateEngineVulkanContext().shaderInt64Enabled();
+        if (mc2::gate::get<"MC2_TERRAIN_SLANG">() && !int64) vlog("VK-TERRAIN-BAKE: the device lacks shaderInt64; keeping the GLSL terrain shaders.");
+        bool slang = terrain_use_slang(int64);
         if (slang) s->frag = load_spv(s->device, spv_dir() + "terrain_tier1_baked.frag.spv");
         if (!s->frag) { slang = false; s->frag = load_spv(s->device, spv_dir() + "terrain_tier1.frag.spv"); }
         if (!s->vert || !s->frag) { setFallback("spv_load_failed"); return false; }
@@ -800,3 +798,67 @@ std::optional<Mc2GroundLightingFrame> mc2_vk_ground_lighting_frame() {
     return s->groundFrame;
 }
 
+// ---- pipeline registry: the terrain island's main, RT-sun and skirt pipelines, described from the device and options alone ----
+void mc2vk::pipereg::enumerateTerrain(const Environment& env, const warm::ShaderFn& shaders, std::vector<warm::RegistryRecipe>& out) {
+    using namespace vk_terrain_detail;
+    const VkDevice dev = env.device;
+    if (dev == VK_NULL_HANDLE) return;
+    const auto load = [&](const char* name) { return mc2vk::OwnedShaderModule(dev, vk_island_util::loadSpv(dev, env.spvDir + name, nullptr)); };
+    // The shader choice and fallbacks are init_island's: Slang baked first, GLSL when absent.
+    const auto vert = load("terrain_tier1.vert.spv");
+    const bool slang = terrain_use_slang(env.shaderInt64);
+    auto frag = slang ? load("terrain_tier1_baked.frag.spv") : mc2vk::OwnedShaderModule();
+    if (!frag) frag = load("terrain_tier1.frag.spv");
+    const auto skirtVert = load("terrain_tier1_skirt.vert.spv");
+    if (!vert || !frag || !skirtVert) return;   // an incomplete install: the island itself reports spv_load_failed; nothing to prewarm
+    mc2vk::OwnedShaderModule sunFrag;
+    if (env.rayQuery) {
+        if (slang) sunFrag = load("terrain_tier1_baked_rt.frag.spv");
+        if (!sunFrag) sunFrag = load("terrain_tier1_rt.frag.spv");
+    }
+
+    VkDescriptorSetLayoutBinding b[23]{};
+    terrain_set_bindings(b);
+    VkDescriptorSetLayoutCreateInfo lci{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO};
+    lci.bindingCount = 23; lci.pBindings = b;
+    VkDescriptorSetLayout set0 = VK_NULL_HANDLE, set1 = VK_NULL_HANDLE; VkPipelineLayout pl = VK_NULL_HANDLE;
+    if (vkCreateDescriptorSetLayout(dev, &lci, nullptr, &set0) == VK_SUCCESS) {
+        std::vector<VkDescriptorSetLayoutBinding> sun;
+        bool ok = true;
+        if (env.rayQuery) {
+            mc2vk::rt::fillSetLayoutBindings(mc2vk::rt::kSunShadowBindings, VK_SHADER_STAGE_FRAGMENT_BIT, sun);
+            VkDescriptorSetLayoutCreateInfo sci{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO};
+            sci.bindingCount = static_cast<uint32_t>(sun.size()); sci.pBindings = sun.data();
+            ok = vkCreateDescriptorSetLayout(dev, &sci, nullptr, &set1) == VK_SUCCESS;
+        }
+        if (ok) {
+            VkPipelineLayoutCreateInfo plci{VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO};
+            VkDescriptorSetLayout setLayouts[2] = {set0, set1};
+            plci.setLayoutCount = set1 ? 2u : 1u; plci.pSetLayouts = setLayouts;
+            const VkPushConstantRange patchRange{VK_SHADER_STAGE_VERTEX_BIT, 0, sizeof(uint64_t)};
+            plci.pushConstantRangeCount = 1; plci.pPushConstantRanges = &patchRange;
+            if (vkCreatePipelineLayout(dev, &plci, nullptr, &pl) != VK_SUCCESS) pl = VK_NULL_HANDLE;
+        }
+    }
+    if (pl) {
+        const int32_t csmDebugSpec = std::atoi(mc2::gate::str<"MC2_SHADOW_DEBUG_MODE">().c_str());
+        TerrainPipelineRecipe recipe{dev, vert.get(), frag.get(), pl, env.sceneColor, env.sceneNormal, env.sceneDepth, csmDebugSpec};
+        const auto describe = [&](const char* variant) {
+            TerrainPipelineBuild build;
+            terrain_fill_pipeline(build, recipe);
+            out.push_back({"terrain", variant, warm::captureGraphics(build.gp, shaders)});
+        };
+        describe("main");
+        if (set1 && sunFrag) {
+            auto sunRecipe = recipe; sunRecipe.frag = sunFrag.get();
+            TerrainPipelineBuild build; terrain_fill_pipeline(build, sunRecipe);
+            out.push_back({"terrain", "sun", warm::captureGraphics(build.gp, shaders)});
+        }
+        recipe.vert = skirtVert.get(); recipe.skirt = true;
+        describe("skirt");
+        // Not listed (first-use): the reflection island's planar pipeline (exists only on a wet map with live reflections) and the content-keyed specializations (TerrainSpecKey).
+    }
+    if (pl) vkDestroyPipelineLayout(dev, pl, nullptr);
+    if (set1) vkDestroyDescriptorSetLayout(dev, set1, nullptr);
+    if (set0) vkDestroyDescriptorSetLayout(dev, set0, nullptr);
+}

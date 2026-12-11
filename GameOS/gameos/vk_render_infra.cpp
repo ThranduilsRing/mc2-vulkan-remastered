@@ -13,6 +13,8 @@
 #include "render_backend_select.h"
 #include "vk_owned.h"
 #include "vk_pipeline_warm.h"
+#include "vk_pipeline_registry.h"
+#include "vk_island_util.h"
 #include "vk_material_sampler.h"
 #include "../../RenderCore/TemporalInputs.h"
 #include "../../RenderCore/UpscalerProvider.h"
@@ -251,6 +253,37 @@ void saveLocked(State& s) {
 }
 }
 
+namespace {
+struct PendingWarm { std::filesystem::path manifest, seed; uint64_t buildId=0; bool enabled=false, pending=false; std::unordered_set<uint64_t> shaders; };
+PendingWarm g_pendingWarm;
+}
+void startWarmup(VkDriverId driverId, bool shaderInt64, bool rayQuery) {
+    if(!g_pendingWarm.pending) return;
+    g_pendingWarm.pending=false;
+    auto& s=state();
+    // Described under the infra lock only for the lookup: the island loads shader modules (which register here) while it builds each description.
+    const mc2vk::warm::ShaderFn lookup=[](VkShaderModule m,uint64_t& hash,const uint32_t*& code,size_t& words) {
+        auto& st=state(); std::lock_guard l(st.mutex); const auto it=st.shaders.find(m); if(it==st.shaders.end()) return false;
+        hash=it->second.hash; code=it->second.code.data(); words=it->second.code.size(); return true; };
+    std::vector<mc2vk::warm::RegistryRecipe> recipes;
+    if(g_pendingWarm.enabled) {
+        mc2vk::pipereg::Environment env; env.device=s.dev; env.physical=s.phys; env.driverId=driverId; env.shaderInt64=shaderInt64; env.rayQuery=rayQuery;
+        env.sceneColor=mc2SharedSceneFormatFor(0); env.sceneNormal=mc2SharedSceneFormatFor(1); env.sceneDepth=mc2vk::pipereg::kSceneDepthFormat;
+        env.spvDir=vk_island_util::spvDir();
+        const auto t0=std::chrono::steady_clock::now();
+        recipes=mc2vk::pipereg::enumerateAll(env,lookup);
+        mc2::fmt::print_err("[VK_PIPEREG v1] when=enumerate recipes={:d} ms={:.2f}\n",mc2::fmt::as_u32(static_cast<uint32_t>(recipes.size())),std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-t0).count());
+    }
+    mc2vk::warm::start(s.dev,s.cache,g_pendingWarm.manifest,g_pendingWarm.seed,g_pendingWarm.buildId,g_pendingWarm.enabled,g_pendingWarm.shaders,std::move(recipes));
+    reportPipereg("start");
+}
+void reportPipereg(const char* when) {
+    for(const auto& i:mc2vk::warm::islandStats())
+        mc2::fmt::print_err("[VK_PIPEREG v1] when={} island={} enumerated={:d} accepted={:d} dropped={:d} duplicate={:d} uncapturable={:d} prewarmed={:d} failed={:d} claimed_by_main={:d} waited_on_worker={:d} runtime_matched={:d}\n",
+            mc2::fmt::safe(when),mc2::fmt::safe(i.name.c_str()),mc2::fmt::as_u32(i.enumerated),mc2::fmt::as_u32(i.accepted),mc2::fmt::as_u32(i.dropped),mc2::fmt::as_u32(i.duplicate),mc2::fmt::as_u32(i.uncapturable),
+            mc2::fmt::as_u32(i.completed),mc2::fmt::as_u32(i.failed),mc2::fmt::as_u32(i.claimedByMain),mc2::fmt::as_u32(i.waited),mc2::fmt::as_u32(i.runtimeMatched));
+}
+
 void init(VkDevice device, VkPhysicalDevice physical, uint32_t extKey) {
     mc2vk::warm::installHooks();   // before any layout is created: layouts are described by content for the warm-up manifest
     auto& s=state(); s.dev=device; s.phys=physical;
@@ -332,8 +365,10 @@ void init(VkDevice device, VkPhysicalDevice physical, uint32_t extKey) {
     // Background warm-up: replay last run's pipelines into the cache while the intro and menu run (the manifest is written at shutdown).
     mc2vk::warm::setWaitPump(&::graphics::loading_live_tick);   // a claim that waits on a worker keeps the loading screen presenting
     {   // The seed ships beside the SPIR-V (tools/make_pipeline_seed.py writes it at release time); the user manifest wins where both name a pipeline.
-        const std::filesystem::path seed=std::filesystem::path(mc2::gate::str<"MC2_VULKAN_SPV_DIR">())/"pipeline_recipes.seed";
-        mc2vk::warm::start(device,s.cache,cacheDir/"pipeline_recipes.bin",seed,s.identity.buildId,mc2::gate::get<"MC2_BG_PIPELINE_COMPILE">(),spvHashes);
+        // The workers start in startWarmup(), after the per-island registry has described the pipelines it can name without any recorded run.
+        g_pendingWarm.manifest=cacheDir/"pipeline_recipes.bin";
+        g_pendingWarm.seed=std::filesystem::path(mc2::gate::str<"MC2_VULKAN_SPV_DIR">())/"pipeline_recipes.seed";
+        g_pendingWarm.buildId=s.identity.buildId; g_pendingWarm.enabled=mc2::gate::get<"MC2_BG_PIPELINE_COMPILE">(); g_pendingWarm.shaders=spvHashes; g_pendingWarm.pending=true;
     }
     bool amd=false;
     for(auto& e:extensions) {
@@ -1040,6 +1075,7 @@ void prewarm(int width,int height) {
     { MC2_LOAD_SCOPE("finishLoading"); mc2::load::StatusScope status(mc2::load::Step::Textures); getOrCreateEngineVulkanContext().textures().finishLoading(); }
     warm("shadow_bake",mc2_vk_shadow_island_load_bake);   // F1: after every family, so the bake inputs (prop geometry, alpha array) are resident
     saveCache();
+    reportPipereg("mission_prewarm_end");
     (void)ledgerJson();  // Fresh driver counters for crashes before the first periodic snapshot.
     if (mc2::gate::get<"MC2_DIAG_VERBOSE">()) mc2::fmt::print_err("[VK_LOAD_RESOURCE v1] pipeline_creation_ms={:.3f}\n",s.creationMs-pipelineMsBefore);
     s.prewarmCreations=s.creations; s.firstFrames.clear(); s.measureFrames=true; s.firstFrameStarted=false;

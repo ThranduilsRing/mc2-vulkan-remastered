@@ -20,6 +20,7 @@
 
 
 #define MC2_VULKAN_SHARED_SCENE_DEPTH_IMPL_ISLAND
+#include "vk_pipeline_registry.h"
 #include "vulkan_shared_scene_depth.h"
 
 #include <volk.h>
@@ -93,7 +94,7 @@ Mc2SharedSceneDepth* mc2SharedSceneDepthCreate(int w, int h, const char** outRea
         VK_IMAGE_USAGE_TRANSFER_DST_BIT;
     if (!vkImageResourceCreate(&d->res, device, phys,
                                static_cast<uint32_t>(w), static_cast<uint32_t>(h),
-                               VK_FORMAT_D32_SFLOAT_S8_UINT, usage)) {
+                               mc2vk::pipereg::kSceneDepthFormat, usage)) {
         mc2SharedSceneDepthDestroy(d);
         return bail("vk_image_resource_create_failed");
     }

@@ -1023,6 +1023,7 @@ bool VulkanContext::init(bool wantPresent) {
     ctxlog("queue family=%u graphics=0 present=%u (shared=%s)", gfxFamily_, qci.queueCount - 1,
            presentQueue_ == gfxQueue_ ? "yes" : "no");
     infra::init(device_, phys_, profile::extCacheKey(extSel_));   // the key in effect: extSel_ is cleared when the tier was dropped (cache_key_failed / device_create_failed)
+    infra::startWarmup(driverId_, shaderInt64_, enRq.rayQuery && !mc2::gate::get<"MC2_BG_PIPELINE_TEST_NO_RT">());   // the registry describes pipelines from this device's facts, then the workers start
 
     // ---- the graphics timeline (CompletionTracker's semaphore; the profile requires timeline semaphores) ----
     {

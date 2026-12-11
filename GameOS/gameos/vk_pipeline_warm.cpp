@@ -260,7 +260,7 @@ EntryPtr captureCompute(const VkComputePipelineCreateInfo& in, const ShaderFn& s
 
 namespace {
 // ---- session + manifest + workers ----
-struct Job { std::unique_ptr<Entry> e; int state = 0; bool stale = false; };   // 0 pending, 1 in flight, 2 done or claimed by the main thread
+struct Job { std::unique_ptr<Entry> e; int state = 0; bool stale = false; int island = -1; };   // island >= 0: described by the pipeline registry (not from a manifest)   // 0 pending, 1 in flight, 2 done or claimed by the main thread
 struct Pool {
     std::mutex m; std::condition_variable cv;
     VkDevice dev = VK_NULL_HANDLE; VkPipelineCache cache = VK_NULL_HANDLE;
@@ -270,6 +270,7 @@ struct Pool {
     std::atomic<bool> firstJobLogged{false}; std::chrono::steady_clock::time_point startedAt{};
     // This run: key -> entry, with the order pipelines were first bound.
     std::map<uint64_t, std::unique_ptr<Entry>> session; uint64_t bindSeq = 0; bool changed = false;
+    std::vector<IslandStats> islands;   // registry accounting, indexed by Job::island
 };
 Pool& pool() { static auto* p = new Pool; return *p; }
 constexpr uint32_t kMagic = 0x57324D43;
@@ -489,7 +490,8 @@ void workerMain() {
             std::fprintf(stderr, "[VK_BG_PIPE v1] first_worker_job_ms_after_device_init=%.1f jobs=%zu\n", std::chrono::duration<double, std::milli>(t0 - p.startedAt).count(), p.jobs.size());
         const bool ok = replay(p, *job->e);
         const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
-        {   std::lock_guard l(p.m); job->state = 2; ++(ok ? p.st.compiled : p.st.failed); p.st.workerMs += ms; }
+        {   std::lock_guard l(p.m); job->state = 2; ++(ok ? p.st.compiled : p.st.failed); p.st.workerMs += ms;
+            if (job->island >= 0) ++(ok ? p.islands[job->island].completed : p.islands[job->island].failed); }
         p.cv.notify_all();
     }
 }
@@ -536,7 +538,7 @@ void claim(uint64_t key) {
     Pool& p = pool(); std::unique_lock l(p.m);
     const auto it = p.byKey.find(key); if (it == p.byKey.end()) return;
     Job& j = p.jobs[it->second];   // the job list is fixed once start() returns, so the reference outlives the unlocked pumps below
-    if (j.state == 0) { j.state = 2; ++p.st.claimedByMain; return; }
+    if (j.state == 0) { j.state = 2; ++p.st.claimedByMain; if (j.island >= 0) ++p.islands[j.island].claimedByMain; return; }
     if (j.state == 1) {
         const auto t0 = std::chrono::steady_clock::now();
         const auto pump = g_waitPump.load(std::memory_order_acquire);
@@ -546,12 +548,14 @@ void claim(uint64_t key) {
             l.unlock(); pump(); l.lock();   // the pump may redraw the loading screen, which can create pipelines and claim again
         }
         ++p.st.waitedOnWorker; p.st.waitMs += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+        if (j.island >= 0) ++p.islands[j.island].waited;
     }
 }
 void created(EntryPtr entry) {
     if (!entry) return;
     Pool& p = pool(); std::lock_guard l(p.m);
     const uint64_t key = entry->key; if (p.session.count(key)) return;
+    if (const auto it = p.byKey.find(key); it != p.byKey.end() && p.jobs[it->second].island >= 0) ++p.islands[p.jobs[it->second].island].runtimeMatched;   // the runtime created exactly what the registry described
     entry->prio = UINT64_MAX; p.session[key] = std::unique_ptr<Entry>(entry.release());
     if (!p.byKey.count(key) || p.jobs[p.byKey.at(key)].stale) p.changed = true;   // a pipeline the manifest lacks, or one it only has from an older build
 }
@@ -560,6 +564,7 @@ void firstBound(uint64_t key) {
     const auto it = p.session.find(key); if (it == p.session.end() || it->second->prio != UINT64_MAX) return;
     it->second->prio = ++p.bindSeq;
 }
+std::vector<IslandStats> islandStats() { Pool& p = pool(); std::lock_guard l(p.m); return p.islands; }
 Stats stats() { Pool& p = pool(); std::lock_guard l(p.m); Stats s = p.st; s.manifest = static_cast<uint32_t>(p.jobs.size()); return s; }
 
 // Cores this process may run on (affinity-aware: a pinned or containerised run sees only its own).
@@ -582,7 +587,7 @@ void setDeviceCaps(VkPhysicalDevice physical, const DeviceCaps& caps) {
     uint64_t h = fnv(&p2.properties.vendorID, sizeof(uint32_t)); h = fnv(&p2.properties.deviceID, sizeof(uint32_t), h); h = fnv(&p2.properties.driverVersion, sizeof(uint32_t), h);
     h = fnv(&p2.properties.apiVersion, sizeof(uint32_t), h); h = fnv(&caps, sizeof caps, h); d.capsHash = h;
 }
-void start(VkDevice device_, VkPipelineCache cache, const std::filesystem::path& manifest, const std::filesystem::path& seed, uint64_t buildId, bool enabled, const std::unordered_set<uint64_t>& currentShaders) {
+void start(VkDevice device_, VkPipelineCache cache, const std::filesystem::path& manifest, const std::filesystem::path& seed, uint64_t buildId, bool enabled, const std::unordered_set<uint64_t>& currentShaders, std::vector<RegistryRecipe> registry) {
     Pool& p = pool();
     p.startedAt = std::chrono::steady_clock::now();
     { std::lock_guard l(p.m); p.dev = device_; p.cache = cache; p.path = manifest; p.buildId = buildId; p.running = true; p.stopping = false; }
@@ -604,6 +609,18 @@ void start(VkDevice device_, VkPipelineCache cache, const std::filesystem::path&
         std::fprintf(stderr, "[VK_BG_PIPE v1] dropped=%u (recipe not runnable on this device: %s) user=%u seed=%u\n", dropped, r.c_str(), fromUser, fromSeed); }
     std::stable_sort(loaded.begin(), loaded.end(), [](const auto& a, const auto& b) { return a->prio < b->prio; });
     {   std::lock_guard l(p.m); p.st.dropped = dropped;
+        // Registry recipes first (the islands list them in first-use order): a recipe the device cannot run is dropped like a manifest one, and one a manifest
+        // entry already names (same content key) is a duplicate. The list is fixed here, before any worker exists.
+        for (auto& r : registry) {
+            int idx = -1;
+            for (size_t i = 0; i < p.islands.size(); ++i) if (p.islands[i].name == r.island) idx = static_cast<int>(i);
+            if (idx < 0) { idx = static_cast<int>(p.islands.size()); IslandStats fresh; fresh.name = r.island; p.islands.push_back(fresh); }
+            IslandStats& is = p.islands[idx]; ++is.enumerated;
+            if (!r.entry) { ++is.uncapturable; continue; }
+            if (const char* why = validate(*r.entry)) { ++is.dropped; if (mc2_diag::tagRequested("VK_PIPEREG")) std::fprintf(stderr, "[VK_PIPEREG v1] island=%s variant=%s dropped=%s\n", r.island.c_str(), r.variant.c_str(), why); continue; }
+            if (p.byKey.count(r.entry->key)) { ++is.duplicate; continue; }
+            p.byKey[r.entry->key] = p.jobs.size(); ++is.accepted; p.jobs.push_back(Job{std::move(r.entry), 0, false, idx});
+        }
         for (auto& e : loaded) { if (p.byKey.count(e->key)) continue; p.byKey[e->key] = p.jobs.size(); const bool st = staleKeys.count(e->key) != 0; p.jobs.push_back(Job{std::move(e), 0, st}); } }
     // Workers leave two cores to the game; with two or fewer cores the warm-up stays off so loading is never slower.
     const unsigned cores = usableCores(), n = cores > 2 ? std::min(4u, cores - 2) : 0u;
@@ -627,7 +644,7 @@ void save() {
     std::vector<const Entry*> order;
     for (auto& [k, e] : p.session) order.push_back(e.get());
     std::stable_sort(order.begin(), order.end(), [](const Entry* a, const Entry* b) { return a->prio < b->prio; });
-    for (auto& j : p.jobs) if (!j.stale && !p.session.count(j.e->key)) order.push_back(j.e.get());   // an older build's recipe this run never built is not carried forward
+    for (auto& j : p.jobs) if (!j.stale && j.island < 0 && !p.session.count(j.e->key)) order.push_back(j.e.get());   // an older build's recipe this run never built is not carried forward
     std::vector<uint8_t> out; Ar a{true, &out};
     uint32_t magic = kMagic, ver = kVersion, nShaders = 0, nEntries = static_cast<uint32_t>(order.size()); uint64_t build = p.buildId;
     std::map<uint64_t, std::shared_ptr<const std::vector<uint32_t>>> used;
