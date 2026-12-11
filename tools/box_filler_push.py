@@ -37,22 +37,25 @@ def main(argv=None):
     have = run([*SSH, f"git -C {MIRROR} for-each-ref --format='%(objectname)'"], capture_output=True, text=True).stdout.split()
     excl = ["^" + h for h in have if console_child.run_console(subprocess.run, ["git", "-C", str(repo), "cat-file", "-e", h + "^{commit}"], capture_output=True).returncode == 0]
     full = box_run.git("rev-parse", "--symbolic-full-name", a.ref, repo=repo) or a.ref
-    bundle = Path(tempfile.gettempdir()) / "box_filler_main.bundle"
-    p = console_child.run_console(subprocess.run, ["git", "-C", str(repo), "bundle", "create", "-q", str(bundle), full, *excl], capture_output=True, text=True)
-    if p.returncode:
-        print(f"[filler_push] bundle failed: {(p.stderr or p.stdout).strip()[-300:]}")
-        return 1
-    try:
-        # staged upload + rename: a cut connection never leaves a half-written bundle under the final name
-        r = run([*SSH_STDIN, f"mkdir -p {F}/incoming && cat > {F}/incoming/main.bundle.tmp && mv -f {F}/incoming/main.bundle.tmp {F}/incoming/main.bundle"],
-                input=bundle.read_bytes(), capture_output=True)
-    finally:
-        bundle.unlink(missing_ok=True)
-    if r.returncode:
-        print("[filler_push] upload failed")
-        return 1
-    # pipefail + set -e: the exit code is the real one of the fetch, never of a trailing pipe
-    fetch = f"git -C {MIRROR} fetch -q {F}/incoming/main.bundle +{full}:refs/heads/main"
+    if sha in have:   # the mirror already holds the commit (an earlier push): nothing to send, just point its main at it (an empty bundle is an error)
+        fetch = f"git -C {MIRROR} update-ref refs/heads/main {sha}"
+    else:
+        bundle = Path(tempfile.gettempdir()) / "box_filler_main.bundle"
+        p = console_child.run_console(subprocess.run, ["git", "-C", str(repo), "bundle", "create", "-q", str(bundle), full, *excl], capture_output=True, text=True)
+        if p.returncode:
+            print(f"[filler_push] bundle failed: {(p.stderr or p.stdout).strip()[-300:]}")
+            return 1
+        try:
+            # staged upload + rename: a cut connection never leaves a half-written bundle under the final name
+            r = run([*SSH_STDIN, f"mkdir -p {F}/incoming && cat > {F}/incoming/main.bundle.tmp && mv -f {F}/incoming/main.bundle.tmp {F}/incoming/main.bundle"],
+                    input=bundle.read_bytes(), capture_output=True)
+        finally:
+            bundle.unlink(missing_ok=True)
+        if r.returncode:
+            print("[filler_push] upload failed")
+            return 1
+        # pipefail + set -e: the exit code is the real one of the fetch, never of a trailing pipe
+        fetch = f"git -C {MIRROR} fetch -q {F}/incoming/main.bundle +{full}:refs/heads/main"
     # sync.sh runs DETACHED on the box (a build outlives any ssh session: a dropped link killed the foreground run once); its exit code lands in push-sync.rc
     launch = (f"rm -f {F}/logs/push-sync.rc; setsid nohup bash -c 'bash {F}/sync.sh --mirror > {F}/logs/push-sync.out 2>&1; echo $? > {F}/logs/push-sync.rc' "
               f"> /dev/null 2>&1 < /dev/null &")
