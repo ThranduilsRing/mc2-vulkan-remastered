@@ -959,6 +959,12 @@ void QueueBeaconGlow(mc2::tgl::ViewUniforms view, TG_MultiShape* shape, float ni
                      mc2::czstring fixtureName)
 {
     // Existing default-ON lighting controls also act as kill switches.
+    {
+        static const bool s_rwDiag3 = mc2_diag::tagRequested("RUNWAY_SPILL");
+        static unsigned long s_rwEarly = 0;
+        if (s_rwDiag3 && (s_rwEarly++ % 3000) < 6)
+            mc2::fmt::print_err("[RUNWAY_SPILL v1] entry fixture={} realism={:d} glow={:d} shape={:d} camValid={:d} night={:.2f} peak={:.1f}\n", fixtureName ? fixtureName : "?", mc2::fmt::as_i32(realism_enabled() ? 1 : 0), mc2::fmt::as_i32(glow_enabled() ? 1 : 0), mc2::fmt::as_i32(shape ? 1 : 0), mc2::fmt::as_i32(view.cameraValid ? 1 : 0), nightFactor, realism_beacon_alpha() * nightFactor);
+    }
     if (!realism_enabled() || !glow_enabled() || !shape || !view.cameraValid) return;
     if (nightFactor <= 0.001f) return;
 
@@ -1100,6 +1106,13 @@ void QueueBeaconGlow(mc2::tgl::ViewUniforms view, TG_MultiShape* shape, float ni
         ++dEmitted;
     }
 
+    {
+        // RUNWAY-SPILL diag (MC2_DIAG_TAGS=RUNWAY_SPILL): per-call walk summary. Opt-in, no pixel change.
+        static const bool s_rwDiag2 = mc2_diag::tagRequested("RUNWAY_SPILL");
+        static unsigned long s_rwCalls = 0;
+        if (s_rwDiag2 && (s_rwCalls++ % 300) < 20)
+            mc2::fmt::print_err("[RUNWAY_SPILL v1] walk fixture={} runwayName={:d} night={:.2f} peak={:.1f} radius={:.1f} walked={:d} billboards={:d} untransformed={:d} call={:d}\n", fixtureName ? fixtureName : "?", mc2::fmt::as_i32(nameHasCI(fixtureName, "runwaylight") ? 1 : 0), nightFactor, peak, radius, mc2::fmt::as_i32(dWalked), mc2::fmt::as_i32(dFound), mc2::fmt::as_i32(dUntransformed), mc2::fmt::as_i32(static_cast<int>(s_rwCalls)));
+    }
     if (aim_diag_enabled())
     {
         static unsigned long s_bcalls = 0;
