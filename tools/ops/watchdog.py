@@ -44,7 +44,7 @@ except ImportError:  # pragma: no cover - the live copy always finds main's scri
 CFG = dict(
     gpu_idle_pct=20, gpu_idle_s=600, filler_stop_s=900, slot_free_s=1200, merge_head_s=1800, merge_head_push_s=3600,
     merge_hb_s=900, job_ghost_s=120, job_stall_s=1200, job_max_age_s=86400, launch_ghost_s=600, launch_window_s=10800,
-    verify_cooldown_s=1200, verify_settle_s=600, box_stale_s=300, box_floor_gb=15, drive_floor_gb=30, sup_hb_s=120, drives=["A:/", "C:/", "G:/"],  # drive-path: ok
+    filler_log_s=1800, verify_cooldown_s=1200, verify_settle_s=600, box_stale_s=300, box_floor_gb=15, drive_floor_gb=30, sup_hb_s=120, drives=["A:/", "C:/", "G:/"],  # drive-path: ok
     qc_hb_s=600, poll_timeout=240, orch_silent_s=1200, orch_reboot_grace_s=300,
 )
 # The orchestrator's own session transcripts (read only; nothing is ever written there).
@@ -164,14 +164,15 @@ def collect_lease(timeout=30) -> dict:
     try:
         import box_run  # noqa: PLC0415
         out = box_run.ssh_out("echo STOPUNTIL=$(cat /workspace/filler/STOP.until 2>/dev/null); "
-                              "echo STOPMT=$(stat -c %Y /workspace/filler/STOP 2>/dev/null); echo NOW=$(date +%s)")
+                              "echo STOPMT=$(stat -c %Y /workspace/filler/STOP 2>/dev/null); echo NOW=$(date +%s); "
+                              "echo FILLERLOG=$(ls -t /workspace/filler/logs/gpu*.log 2>/dev/null | head -1 | xargs -r stat -c %Y)")
     except Exception as ex:  # noqa: BLE001 - any failure is an unreadable lease
         return {"err": f"lease probe failed: {ex}"}
-    kv = dict(re.findall(r"^(STOPUNTIL|STOPMT|NOW)=(.*)$", out or "", re.M))
+    kv = dict(re.findall(r"^(STOPUNTIL|STOPMT|NOW|FILLERLOG)=(.*)$", out or "", re.M))
     if "NOW" not in kv or not kv["NOW"].strip().isdigit():
         return {"err": "lease probe returned no clock"}
     return {"err": None, "box_until": parse_when(kv.get("STOPUNTIL", "")), "stop_mtime": float(kv["STOPMT"]) if kv.get("STOPMT", "").strip().isdigit() else None,
-            "box_now": float(kv["NOW"])}
+            "box_now": float(kv["NOW"]), "filler_log_mtime": float(kv["FILLERLOG"]) if kv.get("FILLERLOG", "").strip().isdigit() else None}
 
 
 def collect_slots(timeout=90) -> dict:
@@ -437,11 +438,25 @@ def evaluate(rd: dict, st: dict, now: float, inject=None) -> list[Result]:
         if mean is None:
             R.append(Result("box_idle", "UNKNOWN", "no GPU utilisation readings", probes=2))
         else:
-            idle = mean < CFG["gpu_idle_pct"] and bool(backlog)
-            R.append(Result("box_idle", "ALARM" if idle else None, f"GPU mean util {mean:.0f}% (<{CFG['gpu_idle_pct']}%) while {', '.join(backlog)}",
+            # no backlog is no excuse (owner 12-11: the box runs near max at ALL times): an empty queue reads "no queued work" and still alarms
+            idle = mean < CFG["gpu_idle_pct"]
+            R.append(Result("box_idle", "ALARM" if idle else None,
+                            f"GPU mean util {mean:.0f}% (<{CFG['gpu_idle_pct']}%) while " + (", ".join(backlog) or "no queued work (box idle with an empty queue)"),
                             min_age=CFG["gpu_idle_s"], action="filler_restart" if restart_ok else None, push=False))
+        # a filler that is "RUNNING" but runs no jobs read as healthy all night 12-10/11 (no gpu*.log written 19:33 to 04:37)
+        fl, bn = le.get("filler_log_mtime"), le.get("box_now")
+        workers = (doc.get("filler") or {}).get("workers") or {}
+        alive = sum(1 for v in workers.values() if v.get("alive"))
+        if stopped or le.get("err") or bn is None or mean is None:
+            R.append(Result("filler_dead"))
+        else:
+            fl_age = None if fl is None else bn - fl
+            dead = mean < CFG["gpu_idle_pct"] and (fl_age is None or fl_age > CFG["filler_log_s"])
+            R.append(Result("filler_dead", "ALARM" if dead else None,
+                            f"filler not STOPped ({alive}/{len(workers)} workers alive) but lane GPUs average {mean:.0f}% and no /workspace/filler/logs/gpu*.log "
+                            f"written for {'ever' if fl_age is None else str(int(fl_age / 60)) + ' min'} (> {CFG['filler_log_s'] // 60} min): it is running no jobs", probes=2))
     else:
-        for c in ("box_disk", "box_supervisor", "box_ninja_width", "box_affinity", "box_cores_drift", "box_game_pins", "box_release", "filler_stop", "box_idle"):
+        for c in ("box_disk", "box_supervisor", "box_ninja_width", "box_affinity", "box_cores_drift", "box_game_pins", "box_release", "filler_stop", "box_idle", "filler_dead"):
             R.append(Result(c, "UNKNOWN", "no fresh box reading", probes=2))
 
     # ---- PC slot free while a backlog waits
