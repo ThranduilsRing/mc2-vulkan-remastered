@@ -98,7 +98,7 @@ struct RenderOptions {
     // Mech bay view, apart from the lab's (owner 12-03: the bay defaults to CLASSIC whatever the lab shows): true = EXPERIMENTAL LAYOUT.
     bool mechBayExperimental = false;
     // Draw distance (fog profile): 0 Stock (9000->18000 wu haze), 1 Balanced, 2 Performance, 3 RT-headroom, 4 Off (no range haze).
-    int drawDistance = 0;
+    int drawDistance = 4;   // ships 4 = Off: no range haze (owner 12-11 14:03 "haze is fine, just needs to default to off")
     // Analytic atmosphere (distance extinction + height fog, HG sun in-scatter): 0 Off, 1 Low (extinction only), 2 High.
     int atmosphereQuality = 2;
     // Valley fog banks on the missions that have them (visual_tuning valleyFogThickness): 0 Off, 1 Low (thinner banks, 4 samples), 2 High. A player setting; defaults High.

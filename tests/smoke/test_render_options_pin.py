@@ -29,7 +29,7 @@ def test_table_has_the_engines_options_with_their_defaults():
     assert t["MissileTrail"].default == 2 and t["MissileArc"].default == 1   # the owner-accepted salvo look ships as the default
     assert t["TerrainLadder"].default == 63 and (t["TerrainLadder"].lo, t["TerrainLadder"].hi) == (0, 63)
     # LOOK-FOG-REFL-1: Draw distance gained a 5th choice, 4 = Off (no range haze); the default stays Stock.
-    assert t["DrawDistance"].default == 0 and (t["DrawDistance"].lo, t["DrawDistance"].hi) == (0, 4)
+    assert t["DrawDistance"].default == 4 and (t["DrawDistance"].lo, t["DrawDistance"].hi) == (0, 4)
     assert t["TerrainLowKeep"].default == 0 and (t["TerrainLowKeep"].lo, t["TerrainLowKeep"].hi) == (0, 511)
     assert t["PilotMode"].default is False
     assert t["RtTreeShadows"].default is True
