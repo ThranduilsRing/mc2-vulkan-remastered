@@ -508,7 +508,8 @@ static int run_water(
             fsLocal.hazeRange[2] = static_cast<float>(hz.u_fogProfile);
             fsLocal.hazeRange[3] = hz.u_horizonClampEnabled ? 1.0f : 0.0f;
             fsLocal.hazeHorizon[0] = hz.u_horizonFadeStartSin; fsLocal.hazeHorizon[1] = hz.u_horizonFadeEndSin;
-            fsLocal.hazeHorizon[2] = on ? 1.0f : 0.0f; fsLocal.hazeHorizon[3] = 0.0f;
+            // OFF (owner 12-11 14:02: the reflected-leg haze drew pale stair-stepped island outlines on the water); inputs kept for a later fix.
+            fsLocal.hazeHorizon[2] = 0.0f; fsLocal.hazeHorizon[3] = 0.0f; (void)on;
             std::memcpy(fsLocal.hazeAtmoParams, hz.u_atmoParams, sizeof(hz.u_atmoParams));
             std::memcpy(fsLocal.hazeAtmoSun, hz.u_atmoSun, sizeof(hz.u_atmoSun));
             std::memcpy(fsLocal.hazeAtmoColor, hz.u_atmoColor, sizeof(hz.u_atmoColor));
