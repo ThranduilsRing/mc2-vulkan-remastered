@@ -18,7 +18,9 @@ inline std::optional<long> parseId(std::string_view s) {
 struct WalkArgs { std::string unit; float x = 0.0f, y = 0.0f; };
 
 // "<unit partId|name> <x,y>" (or "<x> <y>"), the text after "walk-unit-offscreen ".
-inline std::optional<WalkArgs> parseWalkArgs(const char* text) {
+inline std::optional<WalkArgs> parseWalkArgs(std::string_view view) {
+	const std::string buf(view);   // sscanf needs a NUL-terminated string
+	const char* text = buf.c_str();
 	char unit[64] = {0};
 	float x = 0, y = 0;
 	if (sscanf(text, "%63s %f,%f", unit, &x, &y) != 3 && sscanf(text, "%63s %f %f", unit, &x, &y) != 3) return std::nullopt;
