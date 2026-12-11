@@ -61,3 +61,14 @@ def test_pipeline_warm_explicit_override_passes_through():
     env = warm.warm_env({"MC2_CLOUD_SHADOW": "0", "MC2_OPTIONS_OVERRIDE": "ShadowQuality=1"})
     assert env["MC2_CLOUD_SHADOW"] == "0"
     assert env["MC2_OPTIONS_OVERRIDE"] == "ShadowQuality=1"
+
+
+def test_validate_whitelists_image_gather_extended_behind_the_device_feature():
+    # PERF-32: terrain_tier1_baked.frag declares ImageGatherExtended (SPIR-V capability 25); validate() must accept it only when the feature is enabled.
+    root = Path(__file__).resolve().parents[2] / "GameOS" / "gameos"
+    warm_cpp = (root / "vk_pipeline_warm.cpp").read_text(encoding="utf-8")
+    assert 'case 25: if (!c.shaderImageGatherExtended) return "spv_image_gather_extended"; break;' in warm_cpp
+    ctx = (root / "vulkan_context.cpp").read_text(encoding="utf-8")
+    assert "enableFeatures.features.shaderImageGatherExtended = q.features.shaderImageGatherExtended;" in ctx   # the feature is really enabled
+    assert "dc.shaderImageGatherExtended = enableFeatures.features.shaderImageGatherExtended == VK_TRUE;" in ctx   # and reported, so an unsupported device drops the recipe
+    assert "shaderImageGatherExtended = false" in (root / "vk_pipeline_warm.h").read_text(encoding="utf-8")
