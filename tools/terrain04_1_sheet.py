@@ -44,6 +44,7 @@ MISSIONS = {
                                         ("ab_pulled12", -400.0, 1200.0, 20.0, 12.0, 3500.0)]),
 }
 SETTLE = 400      # frames per bookmark: >= 3 full 120-frame GPU windows per pose at 4K
+DURATION = 850    # engine wall budget per launch (default_duration gave 665 s, too short for mc2_24 at 4K on the box)
 
 
 def capture_row(mission, variant):
@@ -56,7 +57,7 @@ def capture_row(mission, variant):
     env = f"MC2_OPTIONS_OVERRIDE={ov} " if ov else ""
     w, h = RES.split("x")
     return (f"gpu:{env}python3 scripts/run_visual_capture.py --mission {mission} --bookmarks tests/visual/bookmarks/{stem}.json "
-            f"--exe $I/mc2 --classic-assets --settle {SETTLE} --env-declare MC2_WIDTH={w} --env-declare MC2_HEIGHT={h} {envd}"
+            f"--exe $I/mc2 --classic-assets --settle {SETTLE} --duration {DURATION} --env-declare MC2_WIDTH={w} --env-declare MC2_HEIGHT={h} {envd}"
             f"--out-dir $OUT/cap_{mission}_{variant}")
 
 
