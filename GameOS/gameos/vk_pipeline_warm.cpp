@@ -560,6 +560,10 @@ static std::string keyParts(const Entry& src) {
         static_cast<unsigned long long>(h([&](Ar& a) { a.vec(e.formats); a.pod(e.rendering); })), e.has,
         static_cast<unsigned long long>(h([&](Ar& a) { a.pod(e.vi); a.vec(e.vib); a.vec(e.via); a.pod(e.ia); a.pod(e.vp); a.pod(e.rs); a.pod(e.ms); a.pod(e.ds); a.pod(e.blend); a.vec(e.attachments); a.pod(e.dyn); a.vec(e.dynamics); })));
     out = buf;
+    std::snprintf(buf, sizeof buf, " rest=%016llx(compute=%d flags=%u subpass=%u tess=%016llx)", static_cast<unsigned long long>(h([&](Ar& a) { a.pod(e.compute); a.pod(e.flags); a.pod(e.tess); a.vec(e.viewports); a.vec(e.scissors); a.vec(e.sampleMask); a.pod(e.subpass); e.pass.ser(a); })),
+        e.compute ? 1 : 0, e.flags, e.subpass, static_cast<unsigned long long>(fnv(&e.tess, sizeof e.tess)));
+    out += buf;
+    for (auto& st : e.stages) { std::snprintf(buf, sizeof buf, " st%u[flags=%u map=%016llx]", st.stage, st.flags, static_cast<unsigned long long>(h([&](Ar& a) { std::vector<VkSpecializationMapEntry> m = st.map; a.vec(m); }))); out += buf; }
     for (auto& st : e.stages) { std::snprintf(buf, sizeof buf, " stage%u=%016llx/spec=%016llx(n=%zu)", st.stage, static_cast<unsigned long long>(st.hash), static_cast<unsigned long long>(fnv(st.data.data(), st.data.size())), st.map.size()); out += buf; }
     return out;
 }
