@@ -277,8 +277,8 @@ def acquire(want: int, total: int | None = None, directory: str | None = None, p
     os.makedirs(directory, exist_ok=True)
     ceiling = min(total, OWNER_TOKENS) if owner else total
     want = max(1, min(want, ceiling))
-    if edges is not None:
-        want = max(1, min(want, edges))   # never reserve more workers than the build has edges
+    if edges == 0:   # LOWER BOUND only: ninja -n misses edges dirtied after restat/generator steps (2 reported with 100+ dirty, W135 13:36 -j2); never cap width by it
+        want = 1
     floor = min(want, build_floor() if minimum is None else minimum)
     warm = os.environ.get('_MC2_WARM_BUILD') == '1'
     start, announced, head_since = clock(), False, None
