@@ -50,7 +50,7 @@
 #include <unordered_map>
 #include <unordered_set>
 #include <vector>
-#include <atomic>   // FRAME-JOBS-2 precondition: g_numShadowShapes
+#include <atomic>
 #include <mutex>    // FRAME-JOBS-2 precondition: s_lightDataMapMu
 #include <chrono>   // [LIGHTBRIDGE v1] coarse per-frame populate sizing
 #include <utils/color_utils.h>

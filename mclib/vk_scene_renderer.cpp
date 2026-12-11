@@ -1,27 +1,11 @@
 #include "vk_scene_renderer.h"
-// mc2::VkSceneRenderer::renderLists orchestrator, the RENDERLISTS cost spans and the shadow-shape list.
+// mc2::VkSceneRenderer::renderLists orchestrator, the RENDERLISTS cost spans.
 // The phases it runs live in txmmgr_render_{phases,passes,overlays}.cpp; shared names in vk_scene_renderer_internal.h.
 #include "vk_scene_renderer_internal.h"
 #include "mc2fmt.h"
 #include "effect_resources.h"
 #include "../GameOS/gameos/hitch_stats.h"
 #include "../GameOS/gameos/vulkan_vfx_island.h"  // mission-unload sprite descriptor pool chain reset
-
-// --- Shadow shape collection (file-scope global, no struct layout impact) ---
-struct ShadowShapeEntry {
-	HGOSBUFFER vb;
-	HGOSBUFFER ib;
-	HGOSVERTEXDECLARATION vdecl;
-	float worldMatrix[16];
-};
-static const int MAX_SHADOW_SHAPES = 512;
-static ShadowShapeEntry g_shadowShapes[MAX_SHADOW_SHAPES];
-
-// FRAME-JOBS-2 precondition: atomic so worker threads can reserve shadow
-// shape slots without a mutex. ShadowShapeEntry fields are fully independent
-// per-slot (vb/ib/vdecl/worldMatrix — no aliased pointers), so fetch_add
-// reservation + per-slot write is race-free between different callers.
-std::atomic<int> g_numShadowShapes{0};
 
 static bool isAllConcreteTerrainBatch(const gos_VERTEX* vertices, DWORD totalVertices)
 {
@@ -35,30 +19,6 @@ static bool isAllConcreteTerrainBatch(const gos_VERTEX* vertices, DWORD totalVer
 	}
 
 	return true;
-}
-
-void addShadowShape(HGOSBUFFER vb, HGOSBUFFER ib, HGOSVERTEXDECLARATION vdecl, const float* worldEntries16) {
-	// Atomic reservation: fetch_add reserves an exclusive slot index.
-	// ShadowShapeEntry fields are per-slot independent, so two threads
-	// writing different indices never alias.
-	// Do NOT store MAX_SHADOW_SHAPES back on overflow — that store is racy
-	// (concurrent fetch_adds can push count past MAX before the store lands,
-	// and the store itself races with other fetch_adds). Instead let the
-	// counter freely overflow and clamp at all read sites via
-	//   std::min(g_numShadowShapes.load(), MAX_SHADOW_SHAPES).
-	int idx = g_numShadowShapes.fetch_add(1, std::memory_order_relaxed);
-	if (idx >= MAX_SHADOW_SHAPES) {
-		return;
-	}
-	ShadowShapeEntry& ss = g_shadowShapes[idx];
-	ss.vb = vb;
-	ss.ib = ib;
-	ss.vdecl = vdecl;
-	memcpy(ss.worldMatrix, worldEntries16, 16 * sizeof(float));
-}
-
-void clearShadowShapes() {
-	g_numShadowShapes.store(0, std::memory_order_relaxed);
 }
 
 // Draws all textures with isTerrain set that are solid first,

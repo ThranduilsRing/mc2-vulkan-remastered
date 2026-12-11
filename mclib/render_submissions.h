@@ -713,8 +713,6 @@ RenderSubmissions& renderSubmissions();
 
 //----------------------------------------------------------------------
 
-// Shadow shape collection — populated during TG_Shape::Render(), consumed in renderLists()
-void addShadowShape(HGOSBUFFER vb, HGOSBUFFER ib, HGOSVERTEXDECLARATION vdecl, const float* worldEntries16);
 
 
 //----------------------------------------------------------------------

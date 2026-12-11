@@ -68,7 +68,7 @@ struct MechPreviewRenderScope {
 // (Slice D-shadow-skip / D-shadow-state-strip, both default-ON) are RETIRED to
 // constants. On the modern tessellated GPU-mech path both were strict no-ops:
 // renderShadows early-returns on tessellation (mech3d.cpp:3520) and dynamic
-// shadows use the separate g_shadowShapes[] path, so the skipped shadow-shape
+// shadows use the shadow island, so the skipped shadow-shape
 // transform + the four stripped state setters had zero consumer. Both were
 // always on by default. Behavior now lives inline, still guarded by
 // gos_IsTerrainTessellationActive() (the real conditions; the

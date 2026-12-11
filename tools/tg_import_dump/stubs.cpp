@@ -194,7 +194,6 @@ namespace gos_terrain_indirect {
 // ===========================================================================
 // (11) Lighting / shadow / draw helpers referenced by TG render methods.
 // ===========================================================================
-void addShadowShape(HGOSBUFFER, HGOSBUFFER, HGOSVERTEXDECLARATION, const float*) {}
 
 // GPU static-prop eligibility predicate (defined in gos_static_prop_batcher.cpp,
 // a render TU we deliberately exclude). Referenced only from the per-leaf
