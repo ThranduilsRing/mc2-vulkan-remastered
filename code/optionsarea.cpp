@@ -894,11 +894,11 @@ void OptionsGraphics::drawPanel()
 						float& v = opts.*row.rf;
 						if (std::string_view(row.key) == "CameraFov")
 						{
-							// 0..29 is the Auto stop: the camera keeps the Camera view preset's own lens.
-							const bool autoStop = v < 30.f;
-							if (ImGui::SliderFloat("##v", &v, row.lo, row.hi, autoStop ? "Auto" : "%.0f deg"))
+							// The left stop (29) is Auto: the camera keeps the Camera view preset's own lens (stored as 0). 30..90 are whole degrees.
+							float shown = v < 30.f ? 29.f : v;
+							if (ImGui::SliderFloat("##v", &shown, 29.f, row.hi, shown < 30.f ? "Auto" : "%.0f deg"))
 							{
-								v = v < 30.f ? 0.f : std::round(v);
+								v = shown < 30.f ? 0.f : std::round(shown);
 								changed = true;
 							}
 						}
