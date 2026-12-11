@@ -4,6 +4,7 @@
 
 #include "content_ir.h"
 #include "fast_hash.h"
+#include "vfs.h"
 #include "../../3rdparty/zstd/zstd_prefix.h"
 #include "../../3rdparty/zstd/zstd.h"
 
@@ -41,7 +42,8 @@ std::vector<uint8_t> zstdFrame(const std::vector<uint8_t>& raw) {
 }
 
 // The v2 layout: 56-byte entries, one zstd frame per blob (codec 1).
-std::vector<uint8_t> packBytes(std::vector<PackItem> items, uint32_t version = 2, uint32_t cooker = cookerVersion, uint32_t codec = 1) {
+std::vector<uint8_t> packBytes(std::vector<PackItem> items, uint32_t version = 2, uint32_t cooker = cookerVersion, uint32_t codec = 1,
+                               const std::vector<std::string>& names = {}) {
     std::vector<uint8_t> out{'M', 'C', '2', 'P', 'C', 'K', '0', '1'};
     le(out, version, 4); le(out, cooker, 4); le(out, sizeof(TG_TypeVertex), 4); le(out, sizeof(TG_TypeTriangle), 4);
     le(out, items.size(), 4); le(out, codec, 4);
@@ -55,6 +57,15 @@ std::vector<uint8_t> packBytes(std::vector<PackItem> items, uint32_t version = 2
         offset += stored[n].size();
     }
     for (const auto& s : stored) out.insert(out.end(), s.begin(), s.end());
+    if (!names.empty()) {   // names trailer: zstd frame of "\n"-joined keys, then {u64 offset, u64 stored, "MC2PNAM1"}
+        std::string joined;
+        for (const auto& n : names) joined += n + "\n";
+        const auto frame = zstdFrame(std::vector<uint8_t>(joined.begin(), joined.end()));
+        const uint64_t at = out.size();
+        out.insert(out.end(), frame.begin(), frame.end());
+        le(out, at, 8); le(out, frame.size(), 8);
+        for (const char c : {'M', 'C', '2', 'P', 'N', 'A', 'M', '1'}) out.push_back(static_cast<uint8_t>(c));
+    }
     return out;
 }
 
@@ -239,4 +250,72 @@ TEST_CASE("precook: pack file validation") {
     SUBCASE("missing pack is a miss") {
         CHECK_FALSE(precookRead("nope.mc2pc", "data/x.tgl", 1, {}).has_value());
     }
+}
+
+TEST_CASE("precook: a pack that lists its sources serves them with the raw source absent (PRECOOK-02)") {
+    Scratch s;
+    const std::string source = "mods/pk/data/x.glb";
+    writeText(source, "abc");
+    setPrecookEmitDir((s.dir / "emit").string());
+    Asset original = sample();
+    REQUIRE(cook(original, source));
+    setPrecookEmitDir("");
+    const auto e = emitOne(s.dir / "emit");
+    writeBytes(e.pack, packBytes({e.item()}, 2, cookerVersion, 1, {e.rel}));
+
+    SUBCASE("source present: still stamped and served") {
+        Asset loaded;
+        loaded.parameters = "axis:2";
+        REQUIRE(loadCached(loaded, source));
+        CHECK(loaded.precooked);
+    }
+    SUBCASE("source deleted: probe says it exists, load comes from the pack") {
+        fs::remove(source);
+        CHECK(precookHasSource(source));
+        CHECK(precookHasSource("mods\\pk\\data\\X.GLB"));
+        CHECK_FALSE(precookHasSource("mods/pk/data/other.glb"));
+        CHECK_FALSE(precookHasSource("mods/nopack/data/x.glb"));
+        Asset loaded;
+        loaded.parameters = "axis:2";
+        REQUIRE(loadCached(loaded, source));
+        CHECK(loaded.precooked);
+        CHECK(loaded.nodes[0].vertices.size() == 3);
+        Asset other;
+        other.parameters = "axis:3";
+        CHECK_FALSE(loadCached(other, source));
+    }
+    SUBCASE("a raw mod source that was edited after packing is still a miss (stale protection is kept)") {
+        writeText(source, "abcd");
+        Asset loaded;
+        loaded.parameters = "axis:2";
+        CHECK_FALSE(loadCached(loaded, source));
+    }
+    SUBCASE("a pack without a names trailer lists nothing") {
+        writeBytes(e.pack, packBytes({e.item()}));
+        precookForgetPacksForTest();
+        fs::remove(source);
+        CHECK_FALSE(precookHasSource(source));
+    }
+}
+
+TEST_CASE("precook: base-pack source-free load and probe") {
+    Scratch s;
+    fs::create_directories("data/tgl");
+    const std::string source = "data/tgl/b.glb";
+    writeText(source, "xyz");
+    setPrecookEmitDir((s.dir / "emit").string());
+    Asset original = sample();
+    original.parameters = "axis:2";
+    REQUIRE(cook(original, source));
+    setPrecookEmitDir("");
+    const auto e = emitOne(s.dir / "emit");
+    REQUIRE(e.pack == "precooked.mc2pc");
+    writeBytes("precooked.mc2pc", packBytes({e.item()}, 2, cookerVersion, 1, {e.rel}));
+    fs::remove(source);
+    mc2::vfs::invalidate();
+    CHECK(precookHasSource(source));
+    Asset loaded;
+    loaded.parameters = "axis:2";
+    REQUIRE(loadCached(loaded, source));
+    CHECK(loaded.precooked);
 }

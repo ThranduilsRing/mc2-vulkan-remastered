@@ -510,6 +510,9 @@ if [ "${MC2_RELEASE_NO_PRECOOK:-0}" != "1" ]; then
     [ -f "$MOD_LOAD" ] || { echo "[precook] FAIL: $MOD_LOAD missing; build target mc2_mod_load at the release sha (or MC2_RELEASE_NO_PRECOOK=1)"; exit 1; }
     py -3.14 "$REPO/tools/precook_pack.py" run --install "$DEPLOY" --mod-load "$MOD_LOAD" --only base --out-root "$STAGE/engine"         --exclude-prefix data/model_overrides/ || { echo "[precook] FAIL: base pack"; exit 1; }
     [ -s "$STAGE/engine/precooked.mc2pc" ] || { echo "[precook] FAIL: no precooked.mc2pc staged"; exit 1; }
+    # PRECOOK-02: the release carries no raw static model source the pack already holds cooked (the game loads the pack source-free).
+    # Static sources the pack does NOT list are reported ("left raw"): they ship as before and show up in the proof as an uncooked class.
+    py -3.14 "$REPO/tools/precook_pack.py" prune --pack "$STAGE/engine/precooked.mc2pc" --root "$STAGE/gamedata" || { echo "[precook] FAIL: prune"; exit 1; }
 fi
 py -3 "$REPO/scripts/release_asset_guard.py" "$STAGE/engine"
 py -3 - "$REPO" "$STAGE/engine" <<'PY'
