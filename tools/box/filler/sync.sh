@@ -51,7 +51,8 @@ echo "[filler-sync] built with port=$PORT"
 
 # swap: first-time install is a hardlink clone; small writable top-level files and cache/ get private copies so the game never writes through to gamerun
 exec 6>$F/install.lock
-flock -x 6        # waits for running jobs (they hold it shared), blocks new ones for the few seconds of the swap
+touch $F/swap.pending; trap 'rm -f $F/swap.pending' EXIT   # workers start no new job while we wait (shared holders would starve this exclusive lock)
+flock -x 6       # waits for running jobs (they hold it shared), blocks new ones for the few seconds of the swap
 I=$F/install
 if [ ! -d $I ]; then
   SEED=; for c in "${MC2_FILLER_SEED:-/workspace/gamerun/install}" /workspace/golden-install /workspace/seed-install; do [ -d "$c" ] && { SEED=$c; break; }; done

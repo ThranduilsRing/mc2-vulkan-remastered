@@ -41,6 +41,7 @@ one_job() {   # exit 1 = lock held by a lane, 2 = GPU busy / lane waiting / quie
   quiet_on && return 2
   busy && return 2
   [ -f $F/current_sha ] || return 3
+  [ -n "$(find $F/swap.pending -mmin -90 2>/dev/null)" ] && return 2   # sync.sh waits for the exclusive install lock: new shared holders would starve it forever (12-11: 20+ min)
   flock -s -n 8 || return 2
   ( flock 5
     n=$(ls $F/active.* 2>/dev/null | grep -vc "active.$G\$")
