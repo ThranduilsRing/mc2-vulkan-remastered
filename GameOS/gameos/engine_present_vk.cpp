@@ -2209,8 +2209,9 @@ bool EnginePresentVk::renderNativeCompositeVisual(float exposure,
                          (scene->w < s.imgW || scene->h < s.imgH);
     // Low/Potato (baseQuality < 2) upscale with the single bilinear tap: the 9-tap Catmull-Rom costs 2.1 ms of 3.4 ms on an HD 630 at 720p.
     const bool cubicUpscale = mc2::options::current().baseQuality >= 2;
+    const auto& ro = mc2::options::current();
     float pc[32] = {
-        exposure,
+        exposure * exp2f(ro.screenBrightness / 2.2f),   // 0 EV: exp2f(0) == 1.0f, bit-identical
         1.0f / static_cast<float>(scaled || upscale ? scene->w : s.imgW),
         1.0f / static_cast<float>(scaled || upscale ? scene->h : s.imgH),
         0.0f,
@@ -2228,7 +2229,7 @@ bool EnginePresentVk::renderNativeCompositeVisual(float exposure,
         static_cast<float>(tonemapMode),
         output.grade[0], output.grade[1], output.grade[2], output.vignette,
         output.shadows[0], output.shadows[1], output.shadows[2], output.topWarmthStrength,
-        output.highlights[0], output.highlights[1], output.highlights[2], 0,
+        output.highlights[0], output.highlights[1], output.highlights[2], (ro.screenGamma == 1.0f ? 1.0f : 1.0f / ro.screenGamma),   // p6.w: 1/ScreenGamma; 1 skips the pow
         output.topWarmth[0], output.topWarmth[1], output.topWarmth[2], 0
     };
     if (s.hdr) { pc[5] = s.peakNits / s.paperNits; pc[6] = s.paperNits; }
