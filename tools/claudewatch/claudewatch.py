@@ -43,6 +43,12 @@ def load_config() -> dict:
 
 def apply_config() -> None:
     cfg = load_config()
+    # "env": {"MC2_WD_MAIN": ..., "MC2_BOX_KEY": ...}: a service has none of the owner's environment. watchdog.MAIN_ROOT is read at its import, so
+    # re-point it here; box_run (imported lazily) and every child process pick the rest up from os.environ.
+    for k, v in (cfg.get("env") or {}).items():
+        os.environ[str(k)] = str(v)
+    if os.environ.get("MC2_WD_MAIN"):
+        wd.MAIN_ROOT = Path(os.environ["MC2_WD_MAIN"])
     if cfg.get("python"):
         wd.PY = [cfg["python"]]
     elif getattr(sys, "frozen", False):
@@ -52,15 +58,21 @@ def apply_config() -> None:
 # ---------------------------------------------------------------------------------------------- box companion
 def collect_qc(now: float) -> dict:
     """/workspace/state/qc.json over ssh (the box companion's heartbeat) and push the PC heartbeat back. -> {qc_age, qc_alarms, qc_err}"""
-    sys.path.insert(0, str(wd.tools_dir()))
+    # box_run runs in the configured python child, never imported here: the frozen exe has no stdlib for it (shlex ...) and the child inherits MC2_BOX_KEY
+    td = str(wd.tools_dir()).replace("\\", "/")
+
+    def ssh(cmd: str) -> tuple[int | None, str]:
+        code = f"import sys;sys.path.insert(0,{td!r});import box_run;sys.stdout.write(box_run.ssh_out(sys.argv[1]))"
+        return wd.run(wd.PY + ["-c", code, cmd], 90)
+    # heartbeat first and alone: mkdir BEFORE the write (the old `echo > file && mkdir` chain never created the dir), and its failure is reported
+    rc, hb = ssh(f"mkdir -p /workspace/state && echo {int(now)} > /workspace/state/pc-heartbeat.tmp && "
+                 f"mv -f /workspace/state/pc-heartbeat.tmp /workspace/state/pc-heartbeat && echo HB_OK")
+    if "HB_OK" not in (hb or ""):
+        print(f"claudewatch: PC heartbeat NOT written on the box (rc={rc}, key {os.environ.get('MC2_BOX_KEY', 'BOX-file default')}): {(hb or '').strip()[-200:]}", file=sys.stderr)
+        return {"qc_age": None, "qc_err": f"box ssh failed rc={rc}: {(hb or '').strip()[-120:]}"}
+    out = ssh("cat /workspace/state/qc.json 2>/dev/null")[1]
     try:
-        import box_run  # noqa: PLC0415
-        out = box_run.ssh_out(f"cat /workspace/state/qc.json 2>/dev/null; echo; echo {int(now)} > /workspace/state/pc-heartbeat.tmp 2>/dev/null "
-                              f"&& mkdir -p /workspace/state && mv -f /workspace/state/pc-heartbeat.tmp /workspace/state/pc-heartbeat")
-    except Exception as ex:  # noqa: BLE001
-        return {"qc_age": None, "qc_err": str(ex)}
-    try:
-        doc = json.loads(out.split("\n\n")[0])
+        doc = json.loads(out.strip())
     except ValueError:
         return {"qc_age": None, "qc_err": "no qc.json on the box"}
     return {"qc_age": now - float(doc.get("time", 0)), "qc_alarms": doc.get("alarms") or [], "qc_err": None}
@@ -221,11 +233,18 @@ def host_service(ops: str) -> int:  # pragma: no cover - needs the service manag
             self.ReportServiceStatus(win32service.SERVICE_STOP_PENDING)
             win32event.SetEvent(self.evt)
 
+        SvcShutdown = SvcStop  # accept SERVICE_CONTROL_SHUTDOWN too
+
         def SvcDoRun(self):
+            import threading  # noqa: PLC0415
             apply_config()
             servicemanager.LogInfoMsg("ClaudeWatch started")
-            Watch(ops).run_forever(stop=lambda: win32event.WaitForSingleObject(self.evt, 0) == win32event.WAIT_OBJECT_0,
-                                   wait=lambda s: win32event.WaitForSingleObject(self.evt, s * 1000))
+            # the watch loop runs on a daemon thread: a pass can sit in a 360 s subprocess, and stop must not wait for it
+            threading.Thread(target=Watch(ops).run_forever, kwargs=dict(
+                stop=lambda: win32event.WaitForSingleObject(self.evt, 0) == win32event.WAIT_OBJECT_0,
+                wait=lambda s: win32event.WaitForSingleObject(self.evt, s * 1000)), daemon=True).start()
+            win32event.WaitForSingleObject(self.evt, win32event.INFINITE)
+            servicemanager.LogInfoMsg("ClaudeWatch stopped")
 
     servicemanager.Initialize()
     servicemanager.PrepareToHostSingle(Svc)

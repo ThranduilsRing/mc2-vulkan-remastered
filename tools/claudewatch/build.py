@@ -7,6 +7,7 @@ import argparse, json, os, shutil, subprocess, sys, tempfile
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
+SVC_KEY = "C:/ProgramData/claudewatch/mc2farm_ed25519"
 OUT = "A:/Games/mc2-ops/claudewatch"  # drive-path: ok
 
 
@@ -22,7 +23,10 @@ def main():
         subprocess.run(cmd, check=True, stdin=subprocess.DEVNULL)  # background-launch: allow operator-run offline PyInstaller build; never launches the game
         os.makedirs(a.out, exist_ok=True)
         shutil.copy2(work + "/dist/claudewatch.exe", Path(a.out) / "claudewatch.exe")
-        (Path(a.out) / "claudewatch.json").write_text(json.dumps({"python": sys.executable}, indent=1), encoding="utf-8")
+        cfg = {"python": sys.executable, "env": {"MC2_WD_MAIN": "A:/Games/mc2-maintools"}}  # drive-path: ok
+        if Path(SVC_KEY).exists():   # the SYSTEM-only key copy: a rebuild must not drop it
+            cfg["env"]["MC2_BOX_KEY"] = SVC_KEY
+        (Path(a.out) / "claudewatch.json").write_text(json.dumps(cfg, indent=1), encoding="utf-8")
         print(f"built {a.out}/claudewatch.exe (python for box tools: {sys.executable})")
     finally:
         shutil.rmtree(work, ignore_errors=True)
