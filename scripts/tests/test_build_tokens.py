@@ -92,10 +92,10 @@ def test_j2_is_admitted_when_two_tokens_are_free(tmp_path):
             assert len(j2) == 2
 
 
-def test_edge_count_caps_the_reservation(tmp_path):
+def test_edge_count_never_caps_width_below_request(tmp_path):
     d = str(tmp_path)
-    with build_tokens.acquire(8, total=12, directory=d, edges=2) as small:
-        assert len(small) == 2
+    with build_tokens.acquire(8, total=12, directory=d, edges=2) as small:   # undercounted dry-run must not shrink -j
+        assert len(small) == 8
     with build_tokens.acquire(8, total=12, directory=d, edges=0) as noop:
         assert len(noop) == 1
 
@@ -217,7 +217,7 @@ def test_pooled_command_sizes_by_edges_and_skips_noops(tmp_path, monkeypatch):
     cmd = ["cmake", "--build", "tree", "--config", "R", "--target", "t", "--parallel", "6"]
     monkeypatch.setattr(build_tokens, "count_edges", lambda tree, targets=(): 2)
     with build_tokens.pooled_command(cmd) as small:
-        assert small[small.index("--parallel") + 1] == "2"
+        assert small[small.index("--parallel") + 1] == "6"
         assert len(build_tokens.status(str(tmp_path), total=6)["holders"]) == 1
     monkeypatch.setattr(build_tokens, "count_edges", lambda tree, targets=(): 0)
     with build_tokens.pooled_command(cmd) as noop:
