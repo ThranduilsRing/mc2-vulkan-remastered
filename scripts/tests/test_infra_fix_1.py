@@ -10,6 +10,7 @@ ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 sys.path.insert(0, os.path.join(ROOT, "tools"))
 sys.path.insert(0, os.path.join(ROOT, "scripts"))
 import lane_slot  # noqa: E402
+import console_child  # noqa: E402
 
 
 def test_git_timeout_returns_rc_124_not_a_hang(monkeypatch):
@@ -44,8 +45,8 @@ def test_slice_preflight_stops_on_symbol_changed_on_integration_ref(tmp_path, mo
     import repo_query
 
     def g(*a):
-        subprocess.run(["git", "-C", str(tmp_path), "-c", "user.name=t", "-c", "user.email=t@e.invalid", *a], check=True,  # background-launch: allow test helper
-                       capture_output=True)
+        console_child.run_console(subprocess.run, ["git", "-C", str(tmp_path), "-c", "user.name=t", "-c", "user.email=t@e.invalid", *a], check=True,
+                                  capture_output=True)
     g("init", "-b", "main")
     (tmp_path / "a.cpp").write_text("int stale_fn() { return 1; }\n")
     g("add", "."); g("commit", "-m", "base")
