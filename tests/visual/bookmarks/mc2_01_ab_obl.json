@@ -1,0 +1,10 @@
+{
+  "schema_v": 1,
+  "mission": "mc2_01",
+  "_note": "TERRAIN-04.1 sheet poses for mc2_01: the land-facing view of mc2_01_ab_lowoblique (same position/rot) at 12 and 25 deg pitch plus pulled back. Companion of mc2_01_ab_lowoblique (proj 6 sea/land) which stays the proj-6 pair.",
+  "bookmarks": [
+    {"name": "ab_oblique12", "pos": [2453.333, -1984.0001, 411.1892], "rot": 3.25, "proj": 12.0, "alt": 2000.0, "covers": ["terrain", "water", "horizon"]},
+    {"name": "ab_oblique25", "pos": [2453.333, -1984.0001, 411.1892], "rot": 3.25, "proj": 25.0, "alt": 2000.0, "covers": ["terrain", "water", "near_detail"]},
+    {"name": "ab_pulled12", "pos": [2453.333, -1984.0001, 411.1892], "rot": 3.25, "proj": 12.0, "alt": 3800.0, "covers": ["terrain", "water", "horizon"]}
+  ]
+}

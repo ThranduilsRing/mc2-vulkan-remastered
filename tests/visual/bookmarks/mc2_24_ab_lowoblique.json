@@ -1,0 +1,10 @@
+{
+  "schema_v": 1,
+  "mission": "mc2_24",
+  "_note": "TERRAIN-04.1 sheet poses for mc2_24 (fortified base + water + sand bake; position of mc2_24_terrain_near base_near). Low-oblique 12/25 deg pitch plus pulled-back 12 deg; never top-down.",
+  "bookmarks": [
+    {"name": "ab_oblique12", "pos": [-400.0, 1200.0, 0.0], "rot": 20.0, "proj": 12.0, "alt": 1500.0, "covers": ["terrain", "horizon", "concrete"]},
+    {"name": "ab_oblique25", "pos": [-400.0, 1200.0, 0.0], "rot": 20.0, "proj": 25.0, "alt": 1500.0, "covers": ["terrain", "near_detail", "concrete"]},
+    {"name": "ab_pulled12", "pos": [-400.0, 1200.0, 0.0], "rot": 20.0, "proj": 12.0, "alt": 3500.0, "covers": ["terrain", "horizon", "water"]}
+  ]
+}

@@ -1,0 +1,10 @@
+{
+  "schema_v": 1,
+  "mission": "mc2_13",
+  "_note": "TERRAIN-04.1 sheet poses for mc2_13 (the moon map; centre of the map, ground z 274 as in the stock capture mc2_13_low). Low-oblique at 12 and 25 deg pitch (proj = pitch) plus a pulled-back 12 deg view; never top-down. Moon ground must stay moon ground (no cliff texture) in every variant column.",
+  "bookmarks": [
+    {"name": "ab_oblique12", "pos": [0.0, 0.0, 274.113], "rot": 60.0, "proj": 12.0, "alt": 1500.0, "covers": ["terrain", "horizon", "near_detail"]},
+    {"name": "ab_oblique25", "pos": [0.0, 0.0, 274.113], "rot": 60.0, "proj": 25.0, "alt": 1500.0, "covers": ["terrain", "near_detail"]},
+    {"name": "ab_pulled12", "pos": [0.0, 0.0, 274.113], "rot": 60.0, "proj": 12.0, "alt": 3500.0, "covers": ["terrain", "horizon"]}
+  ]
+}
