@@ -169,13 +169,13 @@ def run(g, a, out):
     i = 0
     for k, v in enumerate(VIEWS):   # 8 tree trials, cycling the available trees
         t = trees[k % min(len(trees), 2)]
-        recs.append(one_trial(g, i, "tree", t, (t["x"] + 6, t["y"] + 6), v, out)); i += 1
+        recs.append(retrying(g, i, "tree", t, (t["x"] + 6, t["y"] + 6), v, out)); i += 1
     for k in range(2):              # 2 prop trials
         p = props[k % len(props)]
-        recs.append(one_trial(g, i, "prop", p, (p["x"] + 10, p["y"] + 10), VIEWS[2 * k], out)); i += 1
+        recs.append(retrying(g, i, "prop", p, (p["x"] + 10, p["y"] + 10), VIEWS[2 * k], out)); i += 1
     for k in range(2):              # 2 empty-ground controls: lance-centre offset away from any tree/prop
         spot = (cx + 150, cy + 150 + 120 * k)
-        recs.append(one_trial(g, i, "control", None, spot, VIEWS[2 * k], out)); i += 1
+        recs.append(retrying(g, i, "control", None, spot, VIEWS[2 * k], out)); i += 1
     acked = sum(1 for r in recs if r["verdict"] != "INCONCLUSIVE")
     (out / "trials.json").write_text(json.dumps(recs, indent=1))
     lines = [f"{r['idx']:02d} {r['kind']:7s} {r['view']:12s} {r['verdict']:24s} {r['why']}" for r in recs]
@@ -183,3 +183,17 @@ def run(g, a, out):
     (out / "summary.txt").write_text("\n".join(lines) + "\n")
     print("\n".join(lines))
     return 0
+
+
+def retrying(g, idx, kind, occluder, site, view, out, attempts=3):
+    """re-stage an INCONCLUSIVE trial (setup drift) up to `attempts` times; every attempt's why is kept in the record"""
+    whys = []
+    for n in range(attempts):
+        rec = one_trial(g, idx, kind, occluder, site, view, out)
+        rec["attempt"] = n + 1
+        if rec["verdict"] != "INCONCLUSIVE":
+            rec["earlier_inconclusive"] = whys
+            return rec
+        whys.append(rec["why"])
+    rec["earlier_inconclusive"] = whys[:-1]
+    return rec
