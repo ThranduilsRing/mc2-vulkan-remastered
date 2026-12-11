@@ -298,7 +298,7 @@ def _r_run(window, extra):
             base = extra[extra.index("--base") + 1] if "--base" in extra else nightly_gate.nightly_base()
             if not base:
                 raise RuntimeError("nightly needs a previous nifty-green window as --base")
-            cmd += ["--isolated-verdict", "--install", G + "/mc2-installs/merge-gate", "--keep-going", "--base", base, "--stages",
+            cmd += ["--isolated-verdict", "--install", G + "/drv/E/mc2-installs/merge-gate", "--keep-going", "--base", base, "--stages",
                     *nightly_gate.stage_names("--weekly" in extra)]
         if window_number(window) is not None:
             cmd += ["--window", str(window_number(window))]

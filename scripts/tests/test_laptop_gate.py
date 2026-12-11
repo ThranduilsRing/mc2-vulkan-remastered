@@ -1028,3 +1028,10 @@ def test_base_option_keeps_its_value(monkeypatch, capsys):
     plan = capsys.readouterr().out
     assert "--base origin/main" in plan
     assert "origin/main --base" not in plan
+
+
+def test_nightly_install_dir_is_under_gate_eroot():
+    """merge_gate requires --install directly under EROOT/mc2-installs; the laptop's EROOT is G/drv/E (not G)."""
+    src = (Path(laptop_gate.__file__)).read_text(encoding="utf-8")
+    assert 'G + "/drv/E/mc2-installs/merge-gate"' in src
+    assert 'G + "/mc2-installs/merge-gate"' not in src
