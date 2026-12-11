@@ -612,6 +612,7 @@ struct Options {
     float time = -1.f;      // fixed scene clock in seconds (mech loop, walk cycle, water, wave phase); < 0 = frame / 60
     float phase = -1.f;     // shoreline wave phase as a fraction of one swash cycle (0, 0.25, 0.5, 0.75 ...); < 0 = follow the clock
     float sweep = 0.f;      // degrees per second the field searchlight turns about its post (the beam, pool and glow follow)
+    std::string forestTree = "data/tgl/pine1.tgl";   // the tree type of prop 0 and the forest (a mission's trees have alpha cutouts: pick one that does)
     int forest = 0;         // fixed-seed pine instances scattered over the land, each registered in the static-prop registry like a mission tree
     int sequence = 0;       // > 0: save this many consecutive frames from --capture-at as <capture>_NNNN.png
     float seqDt = 0.05f;    // scene seconds between sequence frames
@@ -653,6 +654,7 @@ bool parseArgs(int argc, char** argv, Options& o) {
         else if (a == "--phase") { std::string v; if (!value(v)) return false; char* end = nullptr; o.phase = std::strtof(v.c_str(), &end); if (*end || !(o.phase >= 0.f && o.phase <= 1.f)) return false; }
         else if (a == "--yaw-rate") { std::string v; if (!value(v)) return false; o.yawRate = std::strtof(v.c_str(), nullptr); }
         else if (a == "--sweep") { std::string v; if (!value(v)) return false; o.sweep = std::strtof(v.c_str(), nullptr); }
+        else if (a == "--forest-tree") { if (!value(o.forestTree)) return false; }
         else if (a == "--forest") { if (!number(o.forest, 0, 60000)) return false; }
         else if (a == "--sequence") { if (!number(o.sequence, 1, 600)) return false; }
         else if (a == "--seq-dt") { std::string v; if (!value(v)) return false; o.seqDt = std::strtof(v.c_str(), nullptr); }
@@ -879,7 +881,7 @@ int main(int argc, char** argv) {
     const glm::vec3 sphereSpot = nightLamp ? place(-40, -110) : sceneKind == toy_scene::SceneKind::Shoreline ? place(70, 120)
                               : sceneKind == toy_scene::SceneKind::Detail ? place(380, 380) : place(10, -170);
     // Props: index 0 pine, 1 turret, 2 searchlight, 3 lamp post (the patch scene's set); the synthetic scenes use only what they show.
-    StockProp props[] = {{"data/tgl/pine1.tgl", nightLamp ? place(70, -70) : place(200, 90)},
+    StockProp props[] = {{options.forestTree.c_str(), nightLamp ? place(70, -70) : place(200, 90)},
                          {"data/tgl/mediumautocannonturret.tgl", nightLamp ? place(-70, 90) : place(150, -150)},
                          {"data/tgl/d_spotlightcontrol.tgl", nightLamp ? place(190, 40) : place(-240, -120)},
                          {"data/tgl/d_lightpost.tgl", nightLamp ? place(0, 0) : place(-180, 180)}};
