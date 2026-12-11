@@ -67,7 +67,8 @@ def test_rows_pc_run_cannot_do_end_in_an_explicit_nonzero_when_retired(tmp_path,
     monkeypatch.setattr(box_run, "run", lambda *a, **k: (_ for _ in ()).throw(AssertionError("no ssh")))
     import pc_run
     monkeypatch.setattr(pc_run, "PROOFS", tmp_path / "proofs")
-    for row in ("nvprof:mc2_01", "syncval:imgui", "syncval:resize", "syncval:canary", "unit-san"):
+    # syncval:imgui|resize|canary and unit-san now run on the PC (local_syncval/WSL); only these stay unsupported
+    for row in ("nvprof:mc2_01", "syncval:no_such_arm", "no-such-row"):
         monkeypatch.setattr(sys, "argv", ["box_run.py", "--repo", str(ROOT), "--", row])
         assert box_run.main() == 2, row
     assert "NOT SUPPORTED on the PC" in capsys.readouterr().out
