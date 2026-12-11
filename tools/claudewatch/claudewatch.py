@@ -187,7 +187,7 @@ class Watch:
             pass
         h.update(now=now, merge_lines=mq, merge_hb=hb, pc_pause_until=pause, drives=wd.collect_drives(),
                  launch_backlog=len([x for x in lq if x.strip() and not x.lstrip().startswith("#")]), w135=(wd.read_lines(p.w135) or [])[-600:],
-                 qc_expected=bool(wd.load_state(p)["aux"].get("qc_seen")), orch=wd.collect_orch(p, now=now))
+                 qc_expected=bool(wd.load_state(p)["aux"].get("qc_seen")), orch=wd.collect_orch(p, now=now), hb=wd.collect_hb(p, now=now))
         return h
 
     def tick(self, inject=None, now=None) -> dict:
