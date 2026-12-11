@@ -156,6 +156,7 @@ void CB_PRINTF(std::format_string<Args...> fmt, Args&&... args)
 #include "../GameAdapters/StaticPropRenderAdapter.h"  // M1 Task 13: firewall bridge (was: gos_static_prop_batcher.h + gos_static_prop_registry.h)
 #include "../GameAdapters/MechRenderAdapter.h"          // M2: mech lifecycle adapter
 #include "../GameAdapters/VegetationAdapter.h"          // vegetation card system lifecycle
+#include "../GameAdapters/GroundScatter.h"              // VEGETATION-06.2: module boundary (load/unload)
 #include "gos_mech_batcher.h"
 #include <chrono>
 #include <cstdio>

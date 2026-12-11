@@ -28,6 +28,7 @@
 #include "../GameOS/gameos/vk_render_infra.h"
 #include "frame_jobs.h"
 #include "../GameAdapters/VegetationAdapter.h"
+#include "../GameAdapters/GroundScatter.h"
 #include "../GameOS/gameos/visual_tuning_profile.h"
 #include "../GameOS/gameos/terrain_material_lib.h"
 #include "../GameOS/gameos/gpu_memory_report.h"
@@ -862,7 +863,7 @@ void Mission::loadActivateAndFinalize() {
 	eye->primeActiveLightsForPrewarm();
 	prewarmStaticPropLightBakes(*ObjectManager, eye);
 	ObjectManager->buildStaticShadowCasterSet(); // quickload cleared the static caster set in onMapLoad; rebuild it as mission_init_load does
-	GameAdapters::Vegetation::missionLoaded(land, GameMap);
+	GameAdapters::GroundScatter::loadMission(land, GameMap);
 	// Same barriers as a fresh load (mission_init_load.cpp): terrain sun, then the forest bake, so recipes keep their bake bits after a quickload.
 	{ const glm::vec3 sun = eye->sunDirection(); gos_SetTerrainLightDir(sun.x, sun.y, sun.z);
 	  GpuStaticPropRegistry::dumpVegReg("finalized");
