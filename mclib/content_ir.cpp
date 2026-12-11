@@ -223,9 +223,9 @@ std::shared_ptr<Pack> openPack(std::string_view pathView) {
 }
 
 struct Location { std::string pack, rel, physical; bool checkSize = false; };
-bool packListsSource(const std::string& packPath, const std::string& rel) {
+bool packListsSource(std::string_view packPath, std::string_view rel) {
     const auto pack = openPack(packPath);
-    return pack->usable && pack->names.count(rel) != 0;
+    return pack->usable && pack->names.count(std::string(rel)) != 0;
 }
 // Which pack a source belongs to: the mod that serves it (explicit mods/<id>/ paths, or the VFS winner when it is a mod), else
 // the base pack. A source shadowed by another provider than the pack's own never reaches the wrong pack.
