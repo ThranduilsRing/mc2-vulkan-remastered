@@ -15,10 +15,18 @@ import seed_parity  # noqa: E402
 
 def fake_install(root: Path) -> Path:
     for rel in ("data/missions/a.pak", "assets/x.png", "shaders/old.glsl", "cache/c.bin", "textures.fst", "SDL2.dll", "mc2.exe",
-                "mc2.pdb", dp.RETIRED_LAUNCHER, dp.MANIFEST_NAME, "run.log", "options.cfg"):
+                "mc2.pdb", dp.RETIRED_LAUNCHER, "run.log", "options.cfg",
+                # unmanifested loose weight a lean bootstrap must leave behind
+                "data/textures/1.256.txm", "data/extra/loose.tga", "mods/imported/data/big.bin"):
         p = root / rel
         p.parent.mkdir(parents=True, exist_ok=True)
         p.write_bytes(b"x")
+    # the seed manifest owns data/missions/a.pak and one mod file
+    (root / "mods/kit/data").mkdir(parents=True)
+    (root / "mods/kit/data/k.fit").write_bytes(b"x")
+    (root / dp.MANIFEST_NAME).write_text(
+        f"manifest_version,{dp.MANIFEST_VERSION},,,,\nrelpath,sha256,bytes,src_commit,timestamp,mtime_ns,dest_mtime_ns\n"
+        "data/missions/a.pak,00,1,c,t,1,1\nmods/kit/data/k.fit,00,1,c,t,1,1\ndata/gone.bin,00,1,c,t,1,1\n", encoding="utf-8")
     return root
 
 
@@ -65,7 +73,7 @@ def test_bootstrap_copies_base_once(tmp_path):
     src, target = fake_install(tmp_path / "src"), tmp_path / "new" / "lane"
     dp.bootstrap_install(str(src), str(target), "mc2.exe", "mc2.pdb")
     got = {p.relative_to(target).as_posix() for p in target.rglob("*") if p.is_file()}
-    assert got == {"data/missions/a.pak", "assets/x.png", "textures.fst", "SDL2.dll", "options.cfg", "run.log"}
+    assert got == {"data/missions/a.pak", "mods/kit/data/k.fit", "assets/x.png", "textures.fst", "SDL2.dll", "options.cfg", "run.log"}
     (target / "marker").write_bytes(b"y")
     (src / "later.fst").write_bytes(b"z")
     dp.bootstrap_install(str(src), str(target), "mc2.exe", "mc2.pdb")      # target has files: no second copy
@@ -96,6 +104,8 @@ def test_fresh_lane_deploy_manifest(tmp_path, monkeypatch, capsys, complete):
     elif complete:
         (seed / atlas).parent.mkdir(parents=True)
         (seed / atlas).write_bytes(b"atlas")
+        with open(seed / dp.MANIFEST_NAME, "a", encoding="utf-8") as manifest:   # a lean bootstrap copies manifest-owned data only
+            manifest.write(f"{atlas.as_posix()},00,5,c,t,1,1\n")
     monkeypatch.setattr(dp, "INSTALL_ROOT", install_root)
     monkeypatch.setattr(dp, "LEAN_SEED_ROOT", seed)
     monkeypatch.setattr(dp, "sweep_deploy_packs", lambda: None)
@@ -131,7 +141,7 @@ def test_native_bootstrap_omits_windows_binaries_and_owner_record(tmp_path):
     (src / ".mc2_deploy_lane.json").write_text("{}")
     dp.bootstrap_install(str(src), str(target), "mc2", "mc2.pdb")
     got = {p.relative_to(target).as_posix() for p in target.rglob("*") if p.is_file()}
-    assert got == {"data/missions/a.pak", "assets/x.png", "textures.fst", "options.cfg", "run.log"}
+    assert got == {"data/missions/a.pak", "mods/kit/data/k.fit", "assets/x.png", "textures.fst", "options.cfg", "run.log"}
 
 
 def test_concrete_detail_is_cooked_on_demand_only_when_absent(tmp_path, monkeypatch):
@@ -296,3 +306,25 @@ def test_forest_floor_cook_is_gated_on_its_own_source(tmp_path, monkeypatch, cap
     monkeypatch.setattr(dp, "FOREST_FLOOR_SRC", str(forest))
     dp.ensure_forest_floor(str(tmp_path), cooker)       # ground dir absent but the forest source exists: cooks from it
     assert len(calls) == 1 and calls[0][calls[0].index("--src") + 1] == str(forest)
+
+
+def test_lean_bootstrap_copies_only_manifest_rows_and_keep_prefixes(tmp_path, monkeypatch):
+    src = fake_install(tmp_path / "src")
+    assert dp.bootstrap_lean_files(str(src)) == ["data/missions/a.pak", "mods/kit/data/k.fit"]   # data/gone.bin is absent: skipped
+    monkeypatch.setattr(dp, "BOOTSTRAP_DATA_KEEP", ("data/extra",))
+    assert dp.bootstrap_lean_files(str(src)) == ["data/extra/loose.tga", "data/missions/a.pak", "mods/kit/data/k.fit"]
+    target = tmp_path / "lane"
+    dp.bootstrap_install(str(src), str(target), "mc2.exe", "mc2.pdb")
+    got = {p.relative_to(target).as_posix() for p in target.rglob("*") if p.is_file()}
+    assert "data/extra/loose.tga" in got
+    assert not got & {"data/textures/1.256.txm", "mods/imported/data/big.bin", "cache/c.bin"}
+
+
+def test_lean_bootstrap_without_manifest_copies_no_data_or_mods(tmp_path):
+    src = fake_install(tmp_path / "src")
+    (src / dp.MANIFEST_NAME).unlink()
+    target = tmp_path / "lane"
+    dp.bootstrap_install(str(src), str(target), "mc2.exe", "mc2.pdb")
+    assert {p.relative_to(target).as_posix() for p in target.rglob("*") if p.is_file()} == {
+        "assets/x.png", "textures.fst", "SDL2.dll", "options.cfg", "run.log"}
+    assert (target / "data").is_dir() and (target / "mods").is_dir()
