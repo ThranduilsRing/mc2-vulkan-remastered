@@ -301,7 +301,7 @@ def test_deploy_map_sources_exist_and_atomic():
         t = (BOX / f).read_text()
         assert "/etc/environment" not in t.replace("Never reads the process environment or /etc/environment", "")
         assert "environ" not in t.replace("os.environ.get(", "").replace("Never reads the process environment or /etc/environment", "")
-    assert "nifty.bundle.tmp" in (ROOT / "tools" / "box_filler_push.py").read_text()
+    assert "main.bundle.tmp" in (ROOT / "tools" / "box_filler_push.py").read_text()
 
 
 def _filler_problems(box, monkeypatch, files, now=1_000_000):

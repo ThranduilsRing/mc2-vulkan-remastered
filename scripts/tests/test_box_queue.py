@@ -384,11 +384,40 @@ def test_filler_push_is_noop_at_the_current_sha_and_otherwise_bundles_and_syncs(
         return SimpleNamespace(returncode=0, stdout=out, stderr="")
     monkeypatch.setattr(box_filler_push, "run", fake_run)
     assert box_filler_push.main(["--repo", str(tmp_path)]) == 0 and len(sent) == 1   # already current: nothing uploaded, no sync
-    sent.clear()
-    monkeypatch.setattr(box_filler_push, "run", lambda cmd, **kw: (sent.append((cmd[-1], kw.get("input"))), SimpleNamespace(returncode=0, stdout="", stderr=""))[1])
+
+
+def _filler_push_env(monkeypatch, box_out="", box_rc=0):
+    import box_filler_push
+    sent = []
+    monkeypatch.setattr(box_run, "git", lambda *a, repo=None: SHA)
+    def fake_run(cmd, **kw):
+        c = cmd[-1]
+        sent.append((c, kw.get("input")))
+        if "sync.sh" in c or "fetch -q" in c:
+            return SimpleNamespace(returncode=box_rc, stdout=box_out, stderr="")
+        return SimpleNamespace(returncode=0, stdout="", stderr="")   # current_sha / for-each-ref / upload: box is behind, mirror empty
+    monkeypatch.setattr(box_filler_push, "run", fake_run)
     monkeypatch.setattr(box_filler_push.subprocess, "run", lambda cmd, **kw: (Path(cmd[6]).write_bytes(b"B") if "bundle" in cmd else None, SimpleNamespace(returncode=0, stdout="", stderr=""))[1])
-    assert box_filler_push.main(["--repo", str(tmp_path)]) == 0
-    assert any("incoming/nifty.bundle" in c for c, _ in sent) and any("-g build" in c and "sync.sh" in c for c, _ in sent)
+    return box_filler_push, sent
+
+
+def test_filler_push_bundles_main_fetches_into_mirror_and_runs_sync_directly(monkeypatch, tmp_path):
+    push, sent = _filler_push_env(monkeypatch, box_out="[filler-sync] done\n" + SHA)
+    assert push.main(["--repo", str(tmp_path)]) == 0
+    cmds = [c for c, _ in sent]
+    assert any("incoming/main.bundle" in c and "cat >" in c for c in cmds)
+    joined = "\n".join(cmds)
+    assert "pueue" not in joined and "nifty" not in joined
+    final = cmds[-1]
+    assert "set -eo pipefail" in final and ":refs/heads/main" in final
+    assert "sync.sh --mirror" in final and final.index("fetch -q") < final.index("sync.sh --mirror")
+
+
+def test_filler_push_fails_loudly_when_sync_fails_or_current_sha_did_not_move(monkeypatch, tmp_path, capsys):
+    push, _ = _filler_push_env(monkeypatch, box_out="RED: does not build", box_rc=1)
+    assert push.main(["--repo", str(tmp_path)]) == 1 and "FAILED" in capsys.readouterr().out
+    push, _ = _filler_push_env(monkeypatch, box_out="sync ok\n" + "b" * 40, box_rc=0)   # rc 0 but current_sha is some other sha
+    assert push.main(["--repo", str(tmp_path)]) == 1 and "FAILED" in capsys.readouterr().out
 
 
 def test_only_game_rows_take_the_lock_cpu_rows_run_first_under_timeout():

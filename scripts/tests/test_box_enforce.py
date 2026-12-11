@@ -521,3 +521,21 @@ def test_resolve_repo_defaults_to_cwd_worktree_and_warns_on_maintools(tmp_path, 
     monkeypatch.setattr(box_run, "TOOLS_WORKTREE", str(repo))                      # cwd is the maintools worktree: fallback + warning
     got, warn = box_run.resolve_repo(None, cwd=repo, script_root=script_root)
     assert got == script_root and "maintools" in warn and sha in warn
+
+
+def test_box_idle_ignores_the_gate_gpu(monkeypatch):
+    """GATE_GPU is reserved for gate rows (filler never runs there): it idling must not alarm while filler GPUs work; idle filler GPUs still alarm."""
+    import box_qc
+    monkeypatch.setattr(box_qc, "lease", lambda now: (False, None, None))
+    monkeypatch.setattr(box_qc, "granted_merge", lambda _: False)
+    cores = "GPU0_CPUS=0-1\nGPU1_CPUS=2-3\nGPU2_CPUS=4-5\nGPU3_CPUS=6-7\nGATE_GPU=3"
+
+    def alarms(utils):
+        util = {n: {"util": u, "bus": str(n)} for n, u in enumerate(utils)}
+        prev = {}
+        for now in range(1000, 2000, 60):
+            prev = box_qc.sample(now=now, plist=[], apps={}, util=util, cores_text=cores, previous=prev)
+        return prev["alarms"]
+    assert "box idle" not in alarms([0, 40, 97, 0])    # gate GPU 3 idle, one filler GPU busy
+    assert "box idle" not in alarms([97, 97, 97, 0])   # only the gate GPU idle
+    assert "box idle" in alarms([0, 0, 0, 80])         # every filler GPU idle while the gate GPU is busy
