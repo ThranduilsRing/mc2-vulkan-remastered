@@ -9,7 +9,7 @@
   claudewatch toast "title" "text"    send one toast (used to test delivery)
 
 Detect and alarm only: nothing here kills or stops a process. The only automatic actions are the watchdog core's `lanes.py poll`, `main_red_alarm.py verify` on an UNVERIFIED main and the box
-filler restart. Every status page / ALARMS / W135 write goes through watchdog.pass_once. Install/uninstall commands: tools/claudewatch/INSTALL.txt.
+filler restart and, on box_disk, one `lane_cleanup.sh evict 90` per 30 min. Every status page / ALARMS / W135 write goes through watchdog.pass_once. Install/uninstall commands: tools/claudewatch/INSTALL.txt.
 """
 from __future__ import annotations
 
@@ -193,7 +193,7 @@ class Watch:
     def tick(self, inject=None, now=None) -> dict:
         now = now or time.time()
         rd = self.readings(now)
-        r = wd.pass_once(self.p, now=now, readings=rd, inject=inject, actions={"filler_restart": wd.act_filler_restart, "main_verify": lambda: wd.act_main_verify(self.p)}, notify=self.notifier)
+        r = wd.pass_once(self.p, now=now, readings=rd, inject=inject, actions={"filler_restart": wd.act_filler_restart, "main_verify": lambda: wd.act_main_verify(self.p), "box_evict": lambda: wd.act_box_evict(self.p, now)}, notify=self.notifier)
         poll = (self.heavy or {}).pop("poll_line", None)
         if poll:
             with self.p.w135.open("ab") as f:
