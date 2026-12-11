@@ -27,14 +27,17 @@ inline void add(const char* name, size_t len, int64_t incl, int64_t excl) {
     if (count < kMax) rows[count++] = {name, len, incl, excl, 1};
     else ++dropped;
 }
-// One JSON object body; names are string literals made of [A-Za-z0-9._:-], so no escaping.
+// One JSON row, built in a buffer and written with one fwrite: the GPU row is written from another thread, so piecewise writes would interleave.
 inline void emit(std::FILE* out, unsigned long long frame) {
     if (!out || !closes) return;
-    std::fprintf(out, "{\"type\":\"zones\",\"frame\":%llu,\"window_ms\":%.6f,\"closes\":%u,\"dropped\":%u,\"overhead_ms\":%.6f,\"z\":{",
-                 frame, windowNs / 1.0e6, closes, dropped, closes * perScopeNs / 1.0e6);
-    for (int i = 0; i < count; ++i)
-        std::fprintf(out, "%s\"%.*s\":[%.6f,%.6f,%u]", i ? "," : "", static_cast<int>(rows[i].len), rows[i].name,
-                     rows[i].inclNs / 1.0e6, rows[i].exclNs / 1.0e6, rows[i].calls);
-    std::fputs("}}\n", out);
+    static char buf[16384];
+    int n = std::snprintf(buf, sizeof buf, "{\"type\":\"zones\",\"frame\":%llu,\"window_ms\":%.6f,\"closes\":%u,\"dropped\":%u,\"overhead_ms\":%.6f,\"z\":{",
+                          frame, windowNs / 1.0e6, closes, dropped, closes * perScopeNs / 1.0e6);
+    for (int i = 0; i < count && n > 0 && n < static_cast<int>(sizeof buf) - 160; ++i)
+        n += std::snprintf(buf + n, sizeof buf - n, "%s\"%.*s\":[%.6f,%.6f,%u]", i ? "," : "", static_cast<int>(rows[i].len), rows[i].name,
+                           rows[i].inclNs / 1.0e6, rows[i].exclNs / 1.0e6, rows[i].calls);
+    if (n <= 0 || n >= static_cast<int>(sizeof buf) - 4) return;
+    n += std::snprintf(buf + n, sizeof buf - n, "}}\n");
+    std::fwrite(buf, 1, static_cast<size_t>(n), out);
 }
 } // namespace mc2::battlebench::zones
