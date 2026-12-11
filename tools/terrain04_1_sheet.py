@@ -120,7 +120,9 @@ def collect(run_dir, sha, missions=None):
     for m in (missions or MISSIONS):
         _, poses = MISSIONS[m]
         for v in VARIANTS:
-            dirs = sorted(Path(run_dir).glob(f"cap_{m}_{v}*"))
+            # run_dir may be several box run dirs (a lost/retried row): the most complete capture of this cell wins, later dirs on ties
+            dirs = [x for r in ([run_dir] if isinstance(run_dir, (str, Path)) else run_dir) for x in sorted(Path(r).glob(f"cap_{m}_{v}*"))]
+            dirs.sort(key=lambda x: len(list(x.glob("*.png"))))
             d = dirs[-1] if dirs else None
             logs = sorted(d.glob("*_capture.log")) if d else []
             wins = parse_pose_windows(logs[0].read_bytes()) if logs else {}
@@ -200,7 +202,7 @@ def main(argv=None):
     r.add_argument("--missions", nargs="*")
     r.add_argument("--variants", default="ABC")
     a = sub.add_parser("assemble")
-    a.add_argument("run_dir")
+    a.add_argument("run_dir", nargs="+")
     a.add_argument("out")
     a.add_argument("--sha", required=True)
     e = sub.add_parser("evidence")
