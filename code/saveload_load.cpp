@@ -27,7 +27,6 @@
 #include "../mclib/texture_assets.h"
 #include "../GameOS/gameos/vk_render_infra.h"
 #include "frame_jobs.h"
-#include "../GameAdapters/VegetationAdapter.h"
 #include "../GameAdapters/GroundScatter.h"
 #include "../GameOS/gameos/visual_tuning_profile.h"
 #include "../GameOS/gameos/terrain_material_lib.h"
