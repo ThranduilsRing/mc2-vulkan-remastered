@@ -276,12 +276,11 @@ float mv_cliffRefLuma = 0.0;
 
 // Lamp-only detail uses an isotropic footprint computed in uniform main flow.
 // The normal is sampled once at the first unoccluded, nonzero lamp.
+vec4 mv_lampMaterials = vec4(0.0);   // main()'s material-weights tap at v_worldPos (the lamp's wp); vec4(0) without a colormap
 vec3 mv_lampPoolNormal(vec3 wp, vec3 macroN, float lod) {
     if (TS_authoredMaterialsOnly) return macroN;
     // No hard footprint cut: mv_detailFade below reaches 0 (amount <= 0 -> macroN) well before the sampled mip goes whole-texture.
-    vec2 uv = vec2((wp.x - uT.atlasTopLeftX) * uT.atlasOneOverWorldUnits,
-                   (uT.atlasTopLeftY - wp.y) * uT.atlasOneOverWorldUnits);
-    vec4 m = TS_colormapReady != 0 ? textureLod(u_materialWeights, uv, 0.0) : vec4(0);
+    vec4 m = mv_lampMaterials;
     vec4 w = vec4(max(1.0 - m.x - m.y - m.w, 0.0), m.x, m.y, m.w);
     // Keep the lamp consumer small: one XY-only tap with explicit isotropic
     // LOD, no sun/POM/anti-tile call graph inside the light loop.
@@ -350,6 +349,7 @@ void main() {
         base = macro.rgb;
         cookedBreakup = macro.a;
         materials = textureLod(u_materialWeights, uv, 0.0);
+        mv_lampMaterials = materials;
     } else {
         // Fail-soft olive placeholder (colormap not importable/ready this frame).
         float hMod = clamp(v_worldPos.z / 512.0 + 0.5, 0.35, 1.0);
