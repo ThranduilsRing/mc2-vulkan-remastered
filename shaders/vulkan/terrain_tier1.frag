@@ -645,12 +645,18 @@ void main() {
     // Uniform flow, close to use: avoid keeping the footprint live through cement/tint work.
     vec2 detailUv = (v_worldPos.xy + seabedOffset) * (uT.detailTiling / MATV_WU_PER_TILE);
     vec2 detailUvDx = dFdx(detailUv), detailUvDy = dFdy(detailUv);
-    if (!TS_authoredMaterialsOnly && !TERRAIN_CUT_DETAIL && TS_lightingEnabled != 0 &&
-        TS_detailEnabled != 0 && TS_detailReady != 0 && uT.detailStrength != 0.0 && pureConcrete < 1.0) {
-        // The canopy mask shares the colormap atlas UVs and the forest normal layer's availability.
-        if (TS_colormapReady != 0 && textureSize(u_matNormalArray, 0).z > MAT_LAYER_FOREST)
-            mv_forestMix = textureLod(u_forestMask, vec2((v_worldPos.x - uT.atlasTopLeftX) * uT.atlasOneOverWorldUnits,
-                                                       (uT.atlasTopLeftY - v_worldPos.y) * uT.atlasOneOverWorldUnits), 0.0).r;
+    bool detailGate = !TS_authoredMaterialsOnly && !TERRAIN_CUT_DETAIL && TS_lightingEnabled != 0 &&
+        TS_detailEnabled != 0 && TS_detailReady != 0 && uT.detailStrength != 0.0 && pureConcrete < 1.0;
+    // The canopy mask shares the colormap atlas UVs and the forest normal layer's availability.
+    // One tap serves both the forest mix here and the night-lighting exposure below.
+    bool canopyForMix = detailGate && TS_colormapReady != 0 && textureSize(u_matNormalArray, 0).z > MAT_LAYER_FOREST;
+    bool canopyForLight = TS_colormapReady != 0 && (uEnv.lightingParams.w > 0.0 || uEnv.nightState.w > 0.0);
+    float canopyTap = 0.0;
+    if (canopyForMix || canopyForLight)
+        canopyTap = textureLod(u_forestMask, vec2((v_worldPos.x - uT.atlasTopLeftX) * uT.atlasOneOverWorldUnits,
+                                                  (uT.atlasTopLeftY - v_worldPos.y) * uT.atlasOneOverWorldUnits), 0.0).r;
+    if (detailGate) {
+        if (canopyForMix) mv_forestMix = canopyTap;
         float grass = materialW.y * (1.0 - mv_forestMix) * (1.0 - pureConcrete) * (1.0 - seaCover)
                     * smoothstep(0.75, 0.95, baseNormal.z);
         ivec3 grassSize = textureSize(u_grassAlbedo, 0);
@@ -942,7 +948,7 @@ void main() {
     if (uEnv.lightingParams.w > 0.0 || uEnv.nightState.w > 0.0) {
         vec2 uv = vec2(v_worldPos.x - uT.atlasTopLeftX, uT.atlasTopLeftY - v_worldPos.y)
                 * uT.atlasOneOverWorldUnits;
-        float canopy = TS_colormapReady != 0 ? textureLod(u_forestMask, uv, 0.0).r : 0.0;
+        float canopy = canopyForLight ? canopyTap : 0.0;
         float exposure = 1.0 - smoothstep(0.15, 0.65, canopy);
         float flatness = smoothstep(0.93, 0.995, gbufN.z);
         float wet = uEnv.lightingParams.w * exposure;
