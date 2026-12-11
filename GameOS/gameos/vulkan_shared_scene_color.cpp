@@ -192,3 +192,5 @@ VkImageResource* mc2SharedSceneColorGetResource(Mc2SharedSceneColorSlot slot) {
 
 unsigned long long mc2SharedSceneColorGeneration() { return g_generation.load(std::memory_order_acquire); }
 
+#include "vk_pipeline_registry.h"
+VkFormat mc2SharedSceneFormatFor(int slot) { return vkFormatForSlot(static_cast<Mc2SharedSceneColorSlot>(slot)); }

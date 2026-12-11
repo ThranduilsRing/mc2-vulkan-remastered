@@ -39,6 +39,9 @@ enum class SamplerClass : uint8_t { None, Terrain, Props, Mechs };
 void materialSampler(VkSamplerCreateInfo& info, SamplerClass cls = SamplerClass::None);
 bool materialBiasStale(float usedBias);   // the sampler was built at usedBias; the effective resolve state has since changed
 void materialBiasTick();                  // once per present frame: logs [VK_PRESENT] material_mip_bias on every change
+// Publishes the per-island registry's recipes and starts the warm-up workers. Call once, right after init() and before the first scene exists.
+void startWarmup(VkDriverId driverId, bool shaderInt64, bool rayQuery);
+void reportPipereg(const char* when);   // one [VK_PIPEREG v1] row per registered island
 void shutdown();
 void frame();
 void prewarm(int width, int height);

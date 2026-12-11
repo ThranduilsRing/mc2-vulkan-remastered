@@ -7,6 +7,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <functional>
+#include <string>
 #include <memory>
 #include <unordered_set>
 #include <vector>
@@ -47,8 +48,14 @@ void setDeviceCaps(VkPhysicalDevice physical, const DeviceCaps& caps);   // once
 // workers (none on <= 2 usable cores). `buildId` is the pipeline definition fingerprint.
 // A manifest or seed recorded by an OLDER build (build id differs) is not discarded: its recipes carry their own SPIR-V, so each one whose every stage hash is in
 // `currentShaders` (the content hashes of this build's shipped modules) still names a pipeline this build builds, and is replayed. Empty set = old behaviour (reject).
+// One pipeline the per-island registry (vk_pipeline_registry.h) describes without any recorded run. A null `entry` is a variant whose description could not be replayed.
+struct RegistryRecipe { std::string island, variant; EntryPtr entry; };
+// Per-island accounting of registry recipes: enumerated is not prewarmed (completed is). claimedByMain = the game needed it before a worker took it (a synchronous
+// compile on the main thread); waited = a worker was mid-compile on it; runtimeMatched = the runtime created a pipeline with the identical content key.
+struct IslandStats { std::string name; uint32_t enumerated = 0, accepted = 0, dropped = 0, duplicate = 0, uncapturable = 0, completed = 0, failed = 0, claimedByMain = 0, waited = 0, runtimeMatched = 0; };
+std::vector<IslandStats> islandStats();
 void start(VkDevice device, VkPipelineCache cache, const std::filesystem::path& manifest, const std::filesystem::path& seed, uint64_t buildId, bool enabled,
-           const std::unordered_set<uint64_t>& currentShaders = {});
+           const std::unordered_set<uint64_t>& currentShaders = {}, std::vector<RegistryRecipe> registry = {});
 void save();   // merge this run's pipelines into the user manifest when the set changed
 void stop();   // joins the workers; call before the pipeline cache and device go away
 // Counters for the diagnostic row.

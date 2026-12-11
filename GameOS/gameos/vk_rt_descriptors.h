@@ -11,6 +11,7 @@
 #include <array>
 #include <cstdint>
 #include <span>
+#include <vector>
 
 namespace mc2vk::rt {
 
@@ -83,6 +84,9 @@ constexpr bool bindingsAreValid(const BindingDesc* table, uint32_t count) {
 }
 
 constexpr uint64_t alignUpTo(uint64_t v, uint64_t a) { return a > 1 ? (v + a - 1) / a * a : v; }
+
+// The descriptor-set-layout bindings for a binding table (one descriptor each, all in `stages`). RayQuerySet::create and the pipeline registry build the same layout from it.
+void fillSetLayoutBindings(std::span<const BindingDesc> table, VkShaderStageFlags stages, std::vector<VkDescriptorSetLayoutBinding>& out);
 
 struct SbtRegion {
     uint64_t offset = 0;                             // bytes from the start of the SBT buffer (a multiple of shaderGroupBaseAlignment)

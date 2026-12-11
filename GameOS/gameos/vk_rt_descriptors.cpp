@@ -19,20 +19,26 @@ VkDescriptorType typeOf(BindingKind k) {
 }
 }  // namespace
 
+void fillSetLayoutBindings(std::span<const BindingDesc> table, VkShaderStageFlags stages, std::vector<VkDescriptorSetLayoutBinding>& out) {
+    out.assign(table.size(), VkDescriptorSetLayoutBinding{});
+    for (size_t i = 0; i < table.size(); ++i) {
+        out[i].binding = table[i].binding;
+        out[i].descriptorType = typeOf(table[i].kind);
+        out[i].descriptorCount = 1;
+        out[i].stageFlags = stages;
+    }
+}
+
 bool RayQuerySet::create(const VulkanContext& ctx, std::span<const BindingDesc> table, uint32_t pushBytes, VkShaderStageFlags stages) {
     static_assert(bindingsAreValid(kSmokeBindings.data(), static_cast<uint32_t>(kSmokeBindings.size())));
     static_assert(bindingsAreValid(kSceneProbeBindings.data(), static_cast<uint32_t>(kSceneProbeBindings.size())));
     const VkDevice device = ctx.device();
     if (!ctx.rt().rayQuery || !bindingsAreValid(table.data(), static_cast<uint32_t>(table.size()))) return false;
 
-    std::vector<VkDescriptorSetLayoutBinding> b(table.size());
+    std::vector<VkDescriptorSetLayoutBinding> b;
+    fillSetLayoutBindings(table, stages, b);
     std::vector<VkDescriptorPoolSize> sizes;
     for (size_t i = 0; i < table.size(); ++i) {
-        b[i] = {};
-        b[i].binding = table[i].binding;
-        b[i].descriptorType = typeOf(table[i].kind);
-        b[i].descriptorCount = 1;
-        b[i].stageFlags = stages;
         bool found = false;
         for (VkDescriptorPoolSize& s : sizes)
             if (s.type == b[i].descriptorType) { ++s.descriptorCount; found = true; }

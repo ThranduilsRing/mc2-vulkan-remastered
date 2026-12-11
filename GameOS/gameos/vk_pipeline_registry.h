@@ -1,0 +1,37 @@
+#pragma once
+// Per-island pipeline registry (PERF-32). WHAT: each island that builds pipelines registers an enumerate function that describes, from the device and the
+// renderer's own options alone (no scene resources, no recorded run), every pipeline it will build. WHY: the background warm-up (vk_pipeline_warm.h) replayed only
+// what an earlier run had recorded, so a first run with no seed compiled ~110 pipelines serially on the main thread; with the registry the workers start compiling
+// at device init, while the game sits in the intro and menu.
+// HOW the description stays equal to the runtime: an island's enumerate calls the SAME fill function its runtime builder calls (the create info is built in one
+// place), against throwaway handles whose content equals the runtime's (layouts and shader modules built by shared helpers), then captures the result with
+// warm::captureGraphics. The recipe key is a hash of that content, so a runtime pipeline built from the same description gets the same key; the per-island
+// `runtimeMatched` counter proves it in every run (enumerated is never reported as prewarmed).
+#include "vk_pipeline_warm.h"
+#include <string>
+#include <vector>
+#include <volk.h>
+
+namespace mc2vk::pipereg {
+// What an island may know before the first scene exists. Contains no scene resource pointers.
+struct Environment {
+    VkDevice device = VK_NULL_HANDLE;
+    VkPhysicalDevice physical = VK_NULL_HANDLE;
+    VkDriverId driverId = VK_DRIVER_ID_MAX_ENUM;
+    bool shaderInt64 = false, rayQuery = false;
+    VkFormat sceneColor = VK_FORMAT_UNDEFINED, sceneNormal = VK_FORMAT_UNDEFINED, sceneDepth = VK_FORMAT_UNDEFINED;   // the shared scene attachments' formats (policy, not resources)
+    std::string spvDir;
+};
+// The scene depth attachment's format: shared by the depth image's creation and every pipeline that renders into it.
+inline constexpr VkFormat kSceneDepthFormat = VK_FORMAT_D32_SFLOAT_S8_UINT;
+
+// Appends this island's recipes to `out` (island name literal, one variant name each). An island lists variants in first-use order and only those eligible on this
+// environment; variants that depend on runtime state (content keys, reflection mode) are not listed and stay first-use.
+void enumerateTerrain(const Environment&, const warm::ShaderFn&, std::vector<warm::RegistryRecipe>& out);
+
+// All registered islands, in a fixed order.
+std::vector<warm::RegistryRecipe> enumerateAll(const Environment&, const warm::ShaderFn&);
+}
+
+// The format the shared scene attachment for `slot` (Mc2SharedSceneColorSlot) is created with under the current options.
+VkFormat mc2SharedSceneFormatFor(int slot);
