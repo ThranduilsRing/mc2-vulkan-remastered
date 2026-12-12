@@ -4,6 +4,7 @@ Needs slangc + spirv-cross (Vulkan SDK); skipped without. Fixtures live in
 scripts/tests/fixtures/slang (NOT part of the shipped shader set)."""
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -334,3 +335,28 @@ void main() { result.value[0] = 42u; }
     rejected = run_build(work, '--check')
     assert rejected.returncode == 1 and 'binding-slot-occupancy.json (drift)' in rejected.stdout
     assert check_variants().returncode == 1
+
+
+@sdk
+@pytest.mark.parametrize("name", ["color_prop_tier1.vert", "color_prop_tier1.frag", "color_prop_tier1_rt.frag"])
+def test_prop_optimized_decorations(tmp_path, name):
+    src = Path(ROOT) / "shaders/vulkan" / (name + ".slang")
+    spv = Path(tmp_path) / (name + ".spv")
+    ok, diag = slang_compile.bake(src, spv, spirv_opt=shader_common.find_tool("spirv-opt"))
+    assert ok, diag
+    text = subprocess.check_output([shader_common.find_tool("spirv-dis"), str(spv)], text=True,
+                                   **console_child.child_kwargs(redirected=True))
+    assert len(re.findall(r"OpLoad %v4int %\w+ Aligned 16", text)) == 1
+    if name.endswith(".vert"):
+        position = re.search(r"OpDecorate (%\w+) BuiltIn Position", text)[1]
+        assert f"OpDecorate {position} Invariant" in text
+        assert "BuiltIn DrawIndex" in text and "BuiltIn InstanceIndex" in text
+        assert "BuiltIn BaseInstance" not in text
+        return
+    assert "OpCapability SampledImageArrayNonUniformIndexing" in text
+    nonuniform = set(re.findall(r"OpDecorate (%\w+) NonUniform", text))
+    chains = re.findall(r"(%\w+) = OpAccessChain %\w+ %(uAlbedoOn|uAlbedo|uPropTex) ", text)
+    assert {name for _, name in chains} == {"uAlbedoOn", "uAlbedo", "uPropTex"}
+    for ptr, _ in chains:
+        loads = re.findall(r"(%\w+) = OpLoad %\w+ " + ptr + r"\b", text)
+        assert ptr in nonuniform and loads and set(loads) <= nonuniform

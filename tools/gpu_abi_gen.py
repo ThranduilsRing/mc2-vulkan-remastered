@@ -366,6 +366,13 @@ def generate_all(root):
         out = build(info, src, glsl_rel)
         results.append((lay_rel, out["layout"]))
         results.append((glsl_rel, out["glsl"]))
+        if info["cpp"] == "ColorFrameUBO":
+            slang = out["glsl"].replace("_GEN_GLSL", "_GEN_SLANG")
+            slang = re.sub(r"layout\([^\n]+\) uniform ColorFrameUBO", "struct ColorFrameUBO", slang)
+            slang = re.sub(r"\bvec4\b", "float4", slang).replace("ivec4", "int4")
+            slang = slang.replace("mat4 ", "row_major float4x4 ")
+            slang = slang.replace("} uFrame;", "};\n[[vk::binding(0, 0)]] ConstantBuffer<ColorFrameUBO> uFrame;")
+            results.append((glsl_rel.replace(".glsl", ".slang"), slang))
         if info["cpp"] == "EnvironmentUBO":
             # All members are float4 lanes; Slang and GLSL share these std140 offsets.
             slang = out["glsl"].replace("_GEN_GLSL", "_GEN_SLANG")

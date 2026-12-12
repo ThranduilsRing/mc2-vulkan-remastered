@@ -54,7 +54,7 @@ def test_rt_raster_map_keeps_only_the_casters_no_tlas_places():
 def test_rt_prop_faces_turned_from_the_sun_self_shadow():
     # Off the raster map, a building or turret face turned from the sun must still read in shade (fix-2's self-shadow win): the
     # sun rays skip back faces, and the vertex-baked prop light would leave it sunlit.
-    csm = _code("shaders/vulkan/screen_shadow_csm.frag")
+    csm = _code("shaders/vulkan/screen_shadow_csm.frag.slang")
     rt = csm.split("float treeWeight", 1)[1].split("#endif", 1)[0]
     assert "if (prop && dot(N, moverFrame.sun.xyz) <= 0.0) shadow = min(shadow, sunShadowFloor(0.4));" in rt
     assert rt.index("rtSunShadowFactorCeilMover(") < rt.index("if (prop && dot(N, moverFrame.sun.xyz) <= 0.0)")
@@ -137,12 +137,12 @@ def test_cell_word_is_one_load_and_reproduces_the_edge_agreement_test():
     assert "uint cell = terrainSun[terrainSunCellBase(side * side, chunk) + ij.x + ij.y * kTerrainSunIntervals];" in body
     assert "if ((cell & 1u) == 0u) return -1.0;" in body
     assert "for (uint y" not in body   # no per-sample loop at the receiver
-    bake = _code("shaders/vulkan/rt_terrain_sun_bake.comp")
+    bake = _code("shaders/vulkan/rt_terrain_sun_bake.comp.slang")
     # The bake's reduction is the former receiver test: the 4x4 samples around the cell (ij-1 .. ij+2), all lit or all shadowed, the same
     # 0.999 / 0.001 thresholds, chunk-border cells traced.
     for line in ("for (uint y = ij.y - 1u; y <= ij.y + 2u; ++y)", "for (uint x = ij.x - 1u; x <= ij.x + 2u; ++x)",
                  "lit = lit && v.x > 0.999;", "dark = dark && v.x < 0.001;",
-                 "if (all(greaterThan(ij, uvec2(0u))) && all(lessThan(ij, uvec2(kTerrainSunIntervals - 1u)))) {",
+                 "if (all(ij > uint2(0u)) && all(ij < uint2(kTerrainSunIntervals - 1u))) {",
                  "if (lit || dark) word = terrainSunCellWord(lit, heightMin, heightMax);",
                  "if (x >= ij.x && x <= ij.x + 1u && y >= ij.y && y <= ij.y + 1u) {"):
         assert line in bake, line

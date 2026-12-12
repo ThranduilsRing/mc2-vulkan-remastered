@@ -18,7 +18,7 @@
 #   WHY 1b EXISTS: Census 1 globbed only "$SHADERS_DIR"/*.frag, which does not
 #   descend into shaders/vulkan/. Six Vulkan fragment shaders write attachment 1
 #   with a raw vec4 and were entirely outside the census. That blind spot was not
-#   theoretical -- shaders/vulkan/color_prop_tier1.frag emitted a FLAT 0.25 for
+#   theoretical -- shaders/vulkan/color_prop_tier1.frag.slang emitted a FLAT 0.25 for
 #   every static prop, while the GL producer static_prop.frag:657-661 emits
 #   0.1875 for the alpha-test lattice class (trees, foliage, chain-link). The VK
 #   prop island genuinely draws that class -- its own FS applies the GL 0.5
@@ -128,7 +128,7 @@ trap 'rm -f "$vk_hits_file" "$vk_keys_file" "$vk_allow_file"' EXIT
 vk_files_scanned=0
 
 if [ -d "$VK_DIR" ]; then
-    for src in "$VK_DIR"/*.frag; do
+    for src in "$VK_DIR"/*.frag "$VK_DIR"/color_prop_tier1.frag.slang; do
         [ -f "$src" ] || continue
         vk_files_scanned=$((vk_files_scanned + 1))
         rel="shaders/vulkan/$(basename "$src")"
@@ -138,7 +138,8 @@ if [ -d "$VK_DIR" ]; then
 
         # 2. discover the attachment-1 output name from the shader's own decl.
         outname="$(printf '%s\n' "$stripped" | sed -n \
-            's/.*location[[:space:]]*=[[:space:]]*1[[:space:]]*)[[:space:]]*out[[:space:]].*[[:space:]]\([A-Za-z_][A-Za-z0-9_]*\)[[:space:]]*;.*/\1/p' \
+            -e 's/.*[[:space:]]\([A-Za-z_][A-Za-z0-9_]*\)[[:space:]]*:[[:space:]]*SV_Target1[[:space:]]*;.*/\1/p' \
+            -e 's/.*location[[:space:]]*=[[:space:]]*1[[:space:]]*)[[:space:]]*out[[:space:]].*[[:space:]]\([A-Za-z_][A-Za-z0-9_]*\)[[:space:]]*;.*/\1/p' \
             | head -n 1)"
         [ -n "$outname" ] || continue   # shader has no attachment-1 output
 
@@ -167,16 +168,16 @@ else
 fi
 
 if [ "$LIST_VK" -eq 1 ]; then
-    echo "VK attachment-1 write census (${vk_files_scanned} shaders/vulkan/*.frag scanned):"
+    echo "VK attachment-1 write census (${vk_files_scanned} Vulkan fragment sources scanned):"
     if [ -s "$vk_keys_file" ]; then cat "$vk_keys_file"; else echo "  (none)"; fi
     exit 0
 fi
 
 # --- 1b self-check: a blind scanner reports a clean tree. Prove it can see. ---
 #
-# WITNESS/DECOY. shaders/vulkan/color_prop_tier1.frag carries, in its header
+# WITNESS/DECOY. shaders/vulkan/color_prop_tier1.frag.slang carries, in its header
 # comment and clearly labelled, a complete semicolon-terminated attachment-1 write
-# (`oGBuffer1 = vec4(0.0, 0.0, 0.0, 0.9);`) that is NOT real code and NOT
+# (`oGBuffer1 = float4(0.0, 0.0, 0.0, 0.9);`) that is NOT real code and NOT
 # allowlisted. It has exactly ONE real write. So the file must census to EXACTLY 1.
 # Two means the comment stripper stopped working and prose is being counted as code
 # -- the exact false-positive class that gets a check disabled instead of fixed,
@@ -195,9 +196,9 @@ if [ "$vk_files_scanned" -eq 0 ]; then
     echo "      The Vulkan census is blind, not the tree clean." >&2
     failures=$((failures + 1))
 else
-    witness_n=$(grep -c '^shaders/vulkan/color_prop_tier1\.frag::' "$vk_hits_file" || true)
+    witness_n=$(grep -c '^shaders/vulkan/color_prop_tier1\.frag\.slang::' "$vk_hits_file" || true)
     if [ "$witness_n" -ne 1 ]; then
-        echo "FAIL: Census 1b comment-stripper witness: color_prop_tier1.frag yielded" >&2
+        echo "FAIL: Census 1b comment-stripper witness: color_prop_tier1.frag.slang yielded" >&2
         echo "      $witness_n attachment-1 write(s), expected exactly 1." >&2
         if [ "$witness_n" -gt 1 ]; then
             echo "      >1 means COMMENTS are being censused as code (that file plants a" >&2

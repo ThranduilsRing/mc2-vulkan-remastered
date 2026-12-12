@@ -118,7 +118,7 @@ BIAS_APPLICATION_PINS = [
     ("shaders/vulkan/terrain_tier1_skirt.vert", r"clip\.z \+= 2\.0 \* TERRAIN_DEPTH_FUDGE \* clip\.w"),
     # Layer biases are relative (distance-proportional): still applied to the clip z before the divide.
     ("shaders/vulkan/mech_tier1.vert", r"clip\.z \+= uFrame\.objectDepthBias \* clip\.z"),
-    ("shaders/vulkan/color_prop_tier1.vert", r"clip\.z \+= uFrame\.objectDepthBias \* clip\.z"),
+    ("shaders/vulkan/color_prop_tier1.vert.slang", r"clip\.z \+= uFrame\.objectDepthBias \* clip\.z"),
     ("shaders/vulkan/include/terrain_overlay_vs.glsl", r"clip4\.z \+= OVERLAY_DEPTH_BIAS_REL \* clip4\.z"),
 ]
 
@@ -158,7 +158,7 @@ ISLANDS = {
     "shaders/vulkan/fog_oob.frag.slang": "Native Vulkan fog; the GL twin was retired in s63.",
     "shaders/vulkan/atmosphere_luts.comp.slang": "Vulkan compute generation of daylight atmosphere LUTs and the cloud layer.",
     "shaders/vulkan/atmosphere_luts.frag.slang": "Vulkan atmosphere LUT composite over scene color and depth.",
-    "shaders/vulkan/valley_fog.frag": "Native Vulkan valley fog banks (ground-fog-4), drawn before edge_fog.frag in the fog pass; no GL twin, GL is being deleted.",
+    "shaders/vulkan/valley_fog.frag.slang": "Native Vulkan valley fog banks (ground-fog-4), drawn before edge_fog.frag in the fog pass; no GL twin, GL is being deleted.",
     "shaders/vulkan/volumetric_fog.comp.slang": "Native Vulkan integration of the night fog's extinction into the frustum volume.",
     "shaders/vulkan/volumetric_fog.frag.slang": "Native Vulkan per-pixel lamp in-scatter through the night fog, composited at scene depth.",
     "shaders/vulkan/fullscreen_tri.vert.slang": "Shared VK fullscreen-triangle VS for every fullscreen pass (composite, AA, fog, shadow resolve, cloud shadow, shoreline); GL passes have no dedicated .vert sibling",
@@ -168,9 +168,9 @@ ISLANDS = {
     # --- Native VK tier-1 islands. One shared reason.
     "shaders/vulkan/cloud_shadow.frag.slang":
         "native VK tier-1 island (VULKAN-BACKEND-L6/P-ladder): structural rewrite of the GL pass (Vulkan bindings/push-constants/SPIR-V), NOT a text-lockstep sibling. Parity is enforced at runtime pixel level per RendererFeatureRegistry convention (VK arc GL/VK visual capture pairs, VFX-9 2026-07-16 + tier1 smoke), not by RULE4 hash lockstep. Declared island-only at MERGE-WAVE-2 checker reconcile 2026-07-22.",
-    "shaders/vulkan/color_prop_tier1.vert":
+    "shaders/vulkan/color_prop_tier1.vert.slang":
         "native VK tier-1 island (VULKAN-BACKEND-L6/P-ladder): structural rewrite of the GL pass (Vulkan bindings/push-constants/SPIR-V), NOT a text-lockstep sibling. Parity is enforced at runtime pixel level per RendererFeatureRegistry convention (VK arc GL/VK visual capture pairs, VFX-9 2026-07-16 + tier1 smoke), not by RULE4 hash lockstep. Declared island-only at MERGE-WAVE-2 checker reconcile 2026-07-22.",
-    "shaders/vulkan/color_prop_tier1.frag":
+    "shaders/vulkan/color_prop_tier1.frag.slang":
         "native VK tier-1 island (VULKAN-BACKEND-L6/P-ladder): structural rewrite of the GL pass (Vulkan bindings/push-constants/SPIR-V), NOT a text-lockstep sibling. Parity is enforced at runtime pixel level per RendererFeatureRegistry convention (VK arc GL/VK visual capture pairs, VFX-9 2026-07-16 + tier1 smoke), not by RULE4 hash lockstep. Declared island-only at MERGE-WAVE-2 checker reconcile 2026-07-22.",
     "shaders/vulkan/hud_color.vert.slang":
         "native VK tier-1 island (VULKAN-BACKEND-L6/P-ladder): structural rewrite of the GL pass (Vulkan bindings/push-constants/SPIR-V), NOT a text-lockstep sibling. Parity is enforced at runtime pixel level per RendererFeatureRegistry convention (VK arc GL/VK visual capture pairs, VFX-9 2026-07-16 + tier1 smoke), not by RULE4 hash lockstep. Declared island-only at MERGE-WAVE-2 checker reconcile 2026-07-22.",
@@ -232,13 +232,13 @@ ISLANDS = {
         "Vulkan-only reference SMAA 1x weights with upstream area/search lookups; no GL AA counterpart. Matched day/night readability captures grade the chain.",
     "shaders/vulkan/aa_smaa_blend.frag.slang":
         "Vulkan-only reference SMAA 1x neighborhood blending before HUD; no history or GL AA counterpart. Matched day/night readability captures grade the chain.",
-    "shaders/vulkan/screen_shadow_soften.frag":
+    "shaders/vulkan/screen_shadow_soften.frag.slang":
         "Vulkan-only screen-space shadow softening (owner 12-08); no GL counterpart. Graded on night/day low-angle captures of a shadow edge near and far.",
-    "shaders/vulkan/screen_shadow_csm.frag":
+    "shaders/vulkan/screen_shadow_csm.frag.slang":
         "native VK tier-1 island (VULKAN-BACKEND-L6/P-ladder): structural rewrite of the GL pass (Vulkan bindings/push-constants/SPIR-V), NOT a text-lockstep sibling. Parity is enforced at runtime pixel level per RendererFeatureRegistry convention (VK arc GL/VK visual capture pairs, VFX-9 2026-07-16 + tier1 smoke), not by RULE4 hash lockstep. Declared island-only at MERGE-WAVE-2 checker reconcile 2026-07-22.",
     "shaders/vulkan/shadow_debug_overlay.frag.slang":
         "native VK tier-1 island (VULKAN-BACKEND-L6/P-ladder): structural rewrite of the GL pass (Vulkan bindings/push-constants/SPIR-V), NOT a text-lockstep sibling. Parity is enforced at runtime pixel level per RendererFeatureRegistry convention (VK arc GL/VK visual capture pairs, VFX-9 2026-07-16 + tier1 smoke), not by RULE4 hash lockstep. Declared island-only at MERGE-WAVE-2 checker reconcile 2026-07-22.",
-    "shaders/vulkan/rt_terrain_sun_bake.comp":
+    "shaders/vulkan/rt_terrain_sun_bake.comp.slang":
         "Native Vulkan ray-query bake for static prop shadows over terrain chunks. Low-angle captures compare it with the live RT receiver path.",
     "shaders/vulkan/shadow_bake_pcss.comp.slang":
         "greenfield static shadow bake (P1, shadow-greenfield-design-2026-10-21): native VK compute with no GL sibling; GL is being retired. Parity is judged on viewed captures against the pre-T15 look (owner views mc2_01 palms / mc2_10 shore) and the [SHADOW_BAKE] logs, not by RULE4 hash lockstep.",
