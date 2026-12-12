@@ -31,6 +31,11 @@ ROOT = Path(__file__).resolve().parents[1]
 BOOKMARKS = ROOT / "tests/visual/bookmarks"
 # Play-condition camera set per mission: mid oblique, the owner's pulled-back wolfman, two low cinematic angles.
 CAMERA_SET = ("oblique_default", "wolfman", "low_horizon_0", "sun_facing_low")
+# PERF-03.1: the 12/25 degree pulled-back poses the perf studies use (derived from the mission's oblique_default position/heading).
+PITCH_POSES = (("pitch12_pb", 12, 1300.0), ("pitch25_pb", 25, 1300.0))
+# The owner's parked 4K poses (tools/box_gpu_passes.py OWNER_POSES): bench_view x y rot alt proj. Live missions cannot park at frame 30000.
+OWNER_SCENES = {"owner_100933": ("mc2_01", {"name": "owner_100933", "pos": [3604.4360, 648.5728, 0], "rot": -174.5, "alt": 1729.8385, "proj": 20.375}),
+                "owner_wolfman": ("mc2_10", {"name": "owner_wolfman", "pos": [-2880.0, 2752.0, 0], "rot": 0, "alt": 6000.0, "proj": 60})}
 STOCK_SCENES = ("mc2_01", "mc2_10", "mc2_24")
 ALL_SCENES = ("battle-day", "battle-night") + STOCK_SCENES
 HITCH_FLOOR_MS = 16.7
@@ -45,7 +50,9 @@ for _k in ("acquire_ms", "tail_ms", "hud_ms", "imgui_ms", "blit_ms", "submit_ms"
 def camera_poses(mission):
     data = json.loads((BOOKMARKS / f"{mission}_camera.json").read_text(encoding="utf-8"))
     by = {b["name"]: b for b in data["bookmarks"]}
-    return [by[n] | {"name": n} for n in CAMERA_SET]
+    poses = [by[n] | {"name": n} for n in CAMERA_SET]
+    base = by["oblique_default"]
+    return poses + [base | {"name": n, "proj": proj, "alt": alt} for n, proj, alt in PITCH_POSES]
 
 
 SWEEP_LEAD_FRAMES = 600
@@ -58,9 +65,9 @@ def sweep_pose(base, u):
                    "pos": [base["pos"][0], base["pos"][1] + 800.0 * u, 0]}
 
 
-def stock_scene(exe, directory, mission, size, dwell_s, sweep=False, sha=None, gpu=None, arm_env=None):
+def stock_scene(exe, directory, mission, size, dwell_s, sweep=False, sha=None, gpu=None, arm_env=None, only_pose=None):
     """Live mission (native lighting, sim running), camera cycling the CAMERA_SET, 4K; sweep=True: one continuous moving-camera sweep instead."""
-    poses = camera_poses(mission)
+    poses = [only_pose] if only_pose else camera_poses(mission)
     if sweep:
         base = next(p for p in poses if p["name"] == "low_horizon_0")
         poses = [sweep_pose(base, i / SWEEP_FRAMES) for i in range(SWEEP_FRAMES)]
@@ -80,7 +87,7 @@ def stock_scene(exe, directory, mission, size, dwell_s, sweep=False, sha=None, g
     env, record = rbb.capture.build_capture_env(rbb.SCENARIO, directory, 0, 30, False, declared)
     for key in ("MC2_VISUAL_BOOKMARK_CAPTURE", "MC2_VISUAL_CAPTURE_DIR", "MC2_VISUAL_CAPTURE_FRAME", "MC2_VISUAL_SETTLE"):
         env.pop(key, None)
-    duration = 24 if sweep else int(dwell_s * len(poses)) + 4
+    duration = 24 if sweep else int(dwell_s * (3 if only_pose else len(poses))) + 4
     scenario = {"bookmarks": poses}
     done, errors = threading.Event(), []
     ack = channel.with_suffix(channel.suffix + ".ack")
@@ -168,6 +175,15 @@ def load_scene(directory, sweep=False):
     return cpu, gpu, views
 
 
+def is_hitch(ms, median_ms):
+    """PERF-03.2 union criterion: more than 2x the scene median OR above the 16.7 ms floor. The strict form (both) stays an auxiliary report."""
+    return ms > 2 * median_ms or ms > HITCH_FLOOR_MS
+
+
+def is_strict_hitch(ms, median_ms):
+    return ms > max(2 * median_ms, HITCH_FLOOR_MS)
+
+
 def attribute_cpu(row, med):
     best = max(((dig(row, p) - med[k], k) for k, p in CPU_PARTS.items()), default=(0, "unattributed"))
     return best[1] if best[0] > 0.25 else "unattributed(main-thread work not in a phase counter)", round(best[0], 3)
@@ -176,6 +192,23 @@ def attribute_cpu(row, med):
 def attribute_gpu(row, med):
     best = max(((v - med.get(k, 0), k) for k, v in row["passes"].items() if k not in rbb.NESTED_GPU_SCOPES), default=(0, "unattributed"))
     return best[1], round(best[0], 3)
+
+
+POSE_SETTLE_FRAMES = 60   # frames after a pose change before its samples count (camera move + streaming)
+
+
+def per_pose_table(views, gpu, top):
+    """Per camera pose: GPU frame median and top-level pass medians over the frames the pose was held (after the settle window)."""
+    rows = []
+    for i, v in enumerate(views):
+        end = views[i + 1]["frame"] if i + 1 < len(views) else max(gpu, default=0) + 1
+        fs = [f for f in sorted(gpu) if v["frame"] + POSE_SETTLE_FRAMES <= f < end]
+        if len(fs) < 30:
+            continue
+        rows.append({"pose": [v["pos"], v["yaw"], v["alt"], v["pitch"]], "frame_start": v["frame"], "samples": len(fs),
+                     "gpu_ms": dist([gpu[f]["ms"] for f in fs]),
+                     "passes": {k: round(statistics.median([gpu[f]["passes"].get(k, 0) for f in fs]), 4) for k in top}})
+    return rows
 
 
 def analyze_scene(name, directory, meta):
@@ -197,28 +230,30 @@ def analyze_scene(name, directory, meta):
     for f in frames:
         c = cpu[f]["ms"]
         g = gpu[f]["ms"] if f in gpu else None
-        c_hit = c > max(2 * cpu_med, HITCH_FLOOR_MS)
-        g_hit = g is not None and g > max(2 * gpu_med, HITCH_FLOOR_MS)
+        c_hit = is_hitch(c, cpu_med)
+        g_hit = g is not None and is_hitch(g, gpu_med)
         if c_hit:
             zone, ex = attribute_cpu(cpu[f], part_med)
-            hitches.append({"scene": name, "frame": f, "kind": "cpu", "ms": c, "median_ms": cpu_med, "excess_ms": c - cpu_med, "zone": zone, "zone_excess_ms": ex,
+            hitches.append({"scene": name, "frame": f, "kind": "cpu", "strict": is_strict_hitch(c, cpu_med), "ms": c, "median_ms": cpu_med, "excess_ms": c - cpu_med, "zone": zone, "zone_excess_ms": ex,
                             "ticks": cpu[f].get("ticks"), "pose": (lambda v: None if not v else [v["pos"], v["yaw"], v["alt"], v["pitch"], f - v["frame"]])(pose_of(f))})
         if g_hit:
             zone, ex = attribute_gpu(gpu[f], pass_med)
-            hitches.append({"scene": name, "frame": f, "kind": "gpu", "ms": g, "median_ms": gpu_med, "excess_ms": g - gpu_med, "zone": zone, "zone_excess_ms": ex,
+            hitches.append({"scene": name, "frame": f, "kind": "gpu", "strict": is_strict_hitch(g, gpu_med), "ms": g, "median_ms": gpu_med, "excess_ms": g - gpu_med, "zone": zone, "zone_excess_ms": ex,
                             "pose": (lambda v: None if not v else [v["pos"], v["yaw"], v["alt"], v["pitch"], f - v["frame"]])(pose_of(f))})
     return {"scene": name, "meta": meta, "frames": len(frames), "cpu_frame": dist(cpu_ms), "cpu_busy": dist(busy),
             "gpu_frame": dist(gpu_ms), "passes": pass_tbl,
             "cpu_over_16_7": sum(v > 16.7 for v in cpu_ms), "gpu_over_16_7": sum(v > 16.7 for v in gpu_ms),
             "per_frame": {"frame": frames, "cpu_ms": [round(v, 4) for v in cpu_ms],
                           "gpu_ms": [round(gpu[f]["ms"], 4) if f in gpu else None for f in frames]},
-            "hitches": hitches}
+            "hitches": hitches, "per_pose": per_pose_table(views, gpu, top)}
 
 
-def rank_hitches(scenes):
+def rank_hitches(scenes, strict=False):
     groups = {}
     for s in scenes:
         for h in s["hitches"]:
+            if strict and not h.get("strict"):
+                continue
             g = groups.setdefault((h["kind"], h["zone"]), {"kind": h["kind"], "zone": h["zone"], "count": 0, "excess": 0.0, "max_ms": 0.0, "scenes": {}, "repro": None})
             g["count"] += 1
             g["excess"] += h["excess_ms"]
@@ -230,7 +265,8 @@ def rank_hitches(scenes):
 
 def write_reports(out, sha, scenes, note):
     ranked = rank_hitches(scenes)
-    (out / "profile-4k.json").write_text(json.dumps({"schema": "profile-4k/1", "sha": sha, "note": note, "scenes": scenes, "ranked_hitches": ranked}, indent=1), encoding="utf-8")
+    strict = rank_hitches(scenes, strict=True)
+    (out / "profile-4k.json").write_text(json.dumps({"schema": "profile-4k/1", "sha": sha, "note": note, "scenes": scenes, "ranked_hitches": ranked, "ranked_hitches_strict": strict}, indent=1), encoding="utf-8")
     md = [f"# 4K profile (main {sha})", "", note, "",
           "| Scene | frames | CPU busy p50 | CPU p50 | CPU p99 | CPU max | GPU p50 | GPU p99 | GPU max | cpu >16.7 | gpu >16.7 |",
           "|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|"]
@@ -242,12 +278,20 @@ def write_reports(out, sha, scenes, note):
         md += [f"### {s['scene']}", "", "| pass | p50 | p99 | max |", "|---|---:|---:|---:|"]
         rows = sorted(s["passes"].items(), key=lambda kv: kv[1]["median_ms"], reverse=True)
         md += [f"| {k} | {v['median_ms']:.3f} | {v['p99_ms']:.3f} | {v['max_ms']:.3f} |" for k, v in rows] + [""]
-    md += ["Per-frame lists: profile-4k.json (`per_frame`); raw rows: <scene>/frames.jsonl."]
+    md += ["## Per-pose GPU frame and top passes (median ms, after a 60-frame settle)", ""]
+    for s in scenes:
+        for r in s["per_pose"]:
+            tops = ", ".join(f"{k} {v:.3f}" for k, v in sorted(r["passes"].items(), key=lambda kv: kv[1], reverse=True)[:6])
+            md.append(f"- {s['scene']} pitch {r['pose'][3]} alt {r['pose'][2]} yaw {r['pose'][1]} n={r['samples']}: GPU p50 {r['gpu_ms']['median_ms']:.3f} / p99 {r['gpu_ms']['p99_ms']:.3f}; {tops}")
+    md += ["", "Per-frame lists: profile-4k.json (`per_frame`); raw rows: <scene>/frames.jsonl."]
     (out / "profile-4k.md").write_text("\n".join(md) + "\n", encoding="utf-8")
-    hl = ["# Ranked hitch list", "", "Frames above max(2x scene median, 16.7 ms), CPU and GPU separately, attributed to the phase/pass with the largest excess over its own median; ranked by summed excess ms (= count x excess).",
+    hl = ["# Ranked hitch list", "", "Frames above 2x scene median OR 16.7 ms (union), CPU and GPU separately, attributed to the phase/pass with the largest excess over its own median; ranked by summed excess ms (= count x excess).",
           "", "| rank | kind | zone | count | summed excess ms | worst ms | per scene | repro (worst frame) |", "|---:|---|---|---:|---:|---:|---|---|"]
     for i, g in enumerate(ranked, 1):
         hl.append(f"| {i} | {g['kind']} | {g['zone']} | {g['count']} | {g['excess']:.1f} | {g['max_ms']:.1f} | {g['scenes']} | {g['repro']} |")
+    hl += ["", "## Auxiliary: strict criterion (above BOTH 2x median and 16.7 ms)", "",
+           "| rank | kind | zone | count | summed excess ms | worst ms |", "|---:|---|---|---:|---:|---:|"]
+    hl += [f"| {i} | {g['kind']} | {g['zone']} | {g['count']} | {g['excess']:.1f} | {g['max_ms']:.1f} |" for i, g in enumerate(strict, 1)]
     (out / "HITCHES.md").write_text("\n".join(hl) + "\n", encoding="utf-8")
     return ranked
 
@@ -571,8 +615,10 @@ def run_one(args, name, d, exe, arm_env, label, *, out, scenario, size, cores, q
                         seconds = args.soak_s if name.endswith("-soak") else args.duration
                         rbb.perf_run(exe, d, scenario, name.split("-")[1], size, seconds, "0" * 40)
                     else:
-                        stock_scene(exe, d, name.removesuffix("-sweep"), size, args.dwell,
-                                    sweep=name.endswith("-sweep"), sha=args.sha, gpu=args.gpu, arm_env=arm_env)
+                        owner = OWNER_SCENES.get(name)
+                        stock_scene(exe, d, owner[0] if owner else name.removesuffix("-sweep"), size, args.dwell,
+                                    sweep=name.endswith("-sweep"), sha=args.sha, gpu=args.gpu, arm_env=arm_env,
+                                    only_pose=owner[1] if owner else None)
                 (d / "machine-load.json").write_text(json.dumps({"quiet_gate_passed": quiet, "game_cpus": cores,
                     "clock_mode": "stable" if stable_clocks else None, "arm": label, "arm_env": arm_env, "exe": str(exe),
                     "before": load_before, "after": rbb.machine_load()}, indent=1), encoding="utf-8")
