@@ -507,6 +507,11 @@ void terrain_fill_pipeline(TerrainPipelineBuild& B, const TerrainPipelineRecipe&
     else if (mc2::options::lowCost() && !mc2::options::terrainLadder(2) && !mc2::options::terrainLadder(4)) add(15, 1);   // Low preset: the reflected pass's parallax and detail cuts on the main view (the GLSL shader has no ladder switches)
     if (!r.planar) {   // TerrainLadder: the detail-normal and parallax cuts as separate switches (the Low preset above implies both); ids 17/18, 16 is kReflectNoShore
         if (!mc2::options::terrainLadder(4)) add(17, 1);
+        else if (!r.skirt && mc2::gate::get<"MC2_PERF_POM_SHORT">()) {
+            ZoneScopedN("VKIsl.Terrain.PomSpecialization");
+            add(19, 1);
+            TracyPlot("Terrain.POM.ShortMarch", static_cast<int64_t>(r.csmDebug != 24));
+        }
         if (!mc2::options::terrainLadder(2)) add(18, 1);
     }
     if (key) {

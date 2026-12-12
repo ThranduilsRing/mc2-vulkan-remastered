@@ -36,6 +36,24 @@ def slang_text():
     return read(SLANG_FILES) + chr(10) + with_includes(VK / "terrain_tier1_baked.frag.slang")
 
 
+def test_cliff_pom_short_parity():
+    # Compare the actual march, including the early exit and interpolation, across backends.
+    def march(path):
+        text = (VK / path).read_text(encoding="utf-8")
+        assert re.search(r"constant_id(?:\(19\)| = 19\))[^;]*kPomShort = 0;", text)
+        body = text.split("mv_cliffParallaxPlane(", 1)[1].split("\n}", 1)[0]
+        return " ".join(body.replace("float2", "vec2").replace("lerp(", "mix(").split())
+
+    glsl = march("include/terrain_cliff_material.glsl")
+    assert glsl == march("terrain/terrain_cliff_material.slang")
+    assert "if (kPomShort != 0 && kCsmDebugMode != 24)" in glsl
+    assert "if (dist2 < det * det) return uv;" in glsl
+    assert glsl.count("mv_cliffHeight(curUV, marchLod)") == 2
+    assert "curDepth >= curH) break;" in glsl
+    assert "++pomSteps" in glsl
+    # TODO(PERF-59): compare first crossing and UVs on captured grazing rays and wrap seams.
+
+
 def test_set0_bindings_match():
     glsl = {int(b) for s, b in re.findall(r"set\s*=\s*(\w+)\s*,\s*binding\s*=\s*(\d+)", glsl_text()) if s in ("0", "TERRAIN_RESOURCE_SET")}
     slang = {int(b) for s, b in re.findall(r"set\s*=\s*(\w+)\s*,\s*binding\s*=\s*(\d+)", slang_text()) if s in ("0", "TERRAIN_RESOURCE_SET")}
