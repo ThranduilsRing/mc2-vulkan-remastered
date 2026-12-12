@@ -94,6 +94,11 @@ def test_build_tokens_runs_without_a_lease(tmp_path):
 def test_game_launch_waits_for_the_lease(monkeypatch):
     from smoke_lib import host_lease
     foreign_lease()
+    # Hermetic: the live host's own lease records / OFF switch must not short-circuit acquire() before the quiet-lease wait
+    # (a lane game running on the PC made this test miss its raise).
+    monkeypatch.setattr(host_lease, "disabled", lambda log=None: False)
+    monkeypatch.setattr(host_lease, "_records", lambda: [])
+    monkeypatch.setattr(host_lease, "holds", lambda: False)
     monkeypatch.setenv(host_lease.TIMEOUT_ENV, "0.0001")
     with pytest.raises(host_lease.HostLeaseBusy, match="quiet lease"):
         host_lease.acquire("lane smoke", wait=False)
