@@ -1,23 +1,31 @@
-#version 450
 // Static shadow bake, BC4 encode: one invocation per 4x4 block of one level of an R8 image (a tile's level, or a level of the coarse top image),
 // written as two words into the block buffer the level copy reads. The 8-value mode: endpoint 0 = the block's max, endpoint 1 = its min, each texel
 // the nearest of the 8 steps. LOCKSTEP with mc2shadow::encodeBc4Block (shadow_mask_asset.cpp), which a doctest pins.
-layout(local_size_x = 8, local_size_y = 8) in;
+// Native Slang port of shadow_bake_bc4.comp -- interface preserved exactly (8x8 workgroup, set 0
+// bindings 0/1/2) -- see SLANG-CONVERT batch 05.
 
-layout(set = 0, binding = 0, std140) uniform Bc4Level { ivec4 level; } uL;   // x: level side (texels), y: first output word, z: mip of the source
-layout(set = 0, binding = 1) uniform sampler2D u_src;
-layout(set = 0, binding = 2, std430) writeonly buffer Bc4Blocks { uint words[]; } uO;
+struct Bc4Level { int4 level; };   // x: level side (texels), y: first output word, z: mip of the source
 
-void main() {
+[[vk::binding(0, 0)]]
+ConstantBuffer<Bc4Level> uL;
+[[vk::binding(1, 0)]]
+Sampler2D<float4> u_src;
+[[vk::binding(2, 0)]]
+RWStructuredBuffer<uint> uO;
+
+[shader("compute")]
+[numthreads(8, 8, 1)]
+void main(uint3 tid : SV_DispatchThreadID)
+{
     int side = uL.level.x;
     int blocks = (side + 3) / 4;
-    ivec2 b = ivec2(gl_GlobalInvocationID.xy);
+    int2 b = int2(tid.xy);
     if (b.x >= blocks || b.y >= blocks) return;
     uint v[16];
     uint hi = 0u, lo = 255u;
     for (int i = 0; i < 16; ++i) {
-        ivec2 t = min(b * 4 + ivec2(i & 3, i >> 2), ivec2(side - 1));
-        v[i] = uint(clamp(texelFetch(u_src, t, uL.level.z).r, 0.0, 1.0) * 255.0 + 0.5);
+        int2 t = min(b * 4 + int2(i & 3, i >> 2), int2(side - 1, side - 1));
+        v[i] = uint(clamp(u_src.Load(int3(t, uL.level.z)).r, 0.0, 1.0) * 255.0 + 0.5);
         hi = max(hi, v[i]);
         lo = min(lo, v[i]);
     }
@@ -37,6 +45,6 @@ void main() {
         }
     }
     uint o = uint(uL.level.y) + 2u * uint(b.y * blocks + b.x);
-    uO.words[o] = w0;
-    uO.words[o + 1u] = w1;
+    uO[o] = w0;
+    uO[o + 1u] = w1;
 }

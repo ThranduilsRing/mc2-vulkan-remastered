@@ -410,6 +410,18 @@ def generate_all(root):
             slang = re.sub(r"\bfloat4x4\b", "row_major float4x4", slang)
             slang = slang.replace("} uFrame;", "};\n[[vk::binding(0, 0)]] ConstantBuffer<LegacyFrameUBO> uFrame;")
             results.append((glsl_rel.replace(".glsl", ".slang"), slang))
+        if info["cpp"] == "GpuStaticPropInstance":
+            # Static-prop shadow Slang vertex (shadow_prop.vert.slang): bare std430
+            # struct twin for StructuredBuffer<>. modelMatrix carries `row_major`
+            # so its SPIR-V storage is ColMajor, byte-identical to the GLSL mat4
+            # CPU upload; the GLSL `v * M` use becomes mul(v, transpose(M)).
+            slang = out["glsl"].replace("_GEN_HGLSL", "_GEN_SLANG")
+            slang = slang.replace(
+                "// `layout(...) buffer` wrapper (GL and VK binding syntax differ).",
+                "// `StructuredBuffer<GpuStaticPropInstance>` wrapper; binding in the shader.")
+            slang = re.sub(r"\bvec4\b", "float4", slang)
+            slang = re.sub(r"\bmat4\b", "row_major float4x4", slang)
+            results.append((glsl_rel.replace(".gen.hglsl", ".gen.slang"), slang))
     return results
 
 

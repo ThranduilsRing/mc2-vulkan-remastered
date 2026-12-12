@@ -53,7 +53,7 @@ REGISTRY = [
     ("vfxvs", "GameOS/gameos/vulkan_vfx_island.cpp", "VfxVsParams",
      "shaders/vulkan/vfx_particle.vert", "VfxVsParams"),
     ("shadow_live", "GameOS/gameos/vulkan_shadow_island_live.cpp", "ShadowFrameUBO",
-     "shaders/vulkan/shadow_prop.vert", "ShadowFrameUBO"),
+     "shaders/vulkan/shadow_prop.vert.slang", "ShadowFrameUBO"),
 ]
 
 STD140_BASE_ALIGN = {

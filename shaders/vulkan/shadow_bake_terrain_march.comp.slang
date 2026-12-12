@@ -1,23 +1,43 @@
-#version 450
-#extension GL_GOOGLE_include_directive : require
 // Static shadow bake, terrain self-shadow: a cone march over the visible, crest-filtered surface from P = (x, y, max(terrain, water)). The visibility is the
 // tightest clearance of the ray over the cone's half-height at each step, so a ridge's shadow has a penumbra that grows with the distance to the ridge.
-#include "include/shadow_bake_common.glsl"
+// Native Slang port of shadow_bake_terrain_march.comp -- interface preserved exactly (8x8 workgroup,
+// set 0 bindings 0..9 via shadow_bake_common.slang) -- see SLANG-CONVERT batch 05.
 
-const float kTerrainConeScale = 2.5;   // LOCKSTEP with mc2shadow::kTerrainConeScale
+#include "include/shadow_bake_common.slang"
 
-layout(local_size_x = 8, local_size_y = 8) in;
+static const float kTerrainConeScale = 2.5;   // LOCKSTEP with mc2shadow::kTerrainConeScale
 
-void main() {
-    ivec2 t = ivec2(gl_GlobalInvocationID.xy);
+// Retention: this pass never reads uP (9), u_windowDepth (1), u_windowCompare (2), u_props (4),
+// u_blur (6), u_combined (7) or uM (8), but glslang keeps all ten common bindings in the module
+// and the C++ layout binds all ten for every pass. Name them through an exact identity --
+// (x < x) is false for every float including NaN, so keep is always 1.0 and vis *= keep cannot
+// change a texel (the legacy_shape batch-04 convention; docs/shaders-slang.md). Loads sit at
+// texel (0,0) / element 0, in bounds for every resource.
+float bakeMarchKeepUnused()
+{
+    float a = float(uP.mode.x);
+    float b = u_windowDepth.Load(int3(0, 0, 0)).x;
+    float c = u_windowCompare.SampleCmpLevelZero(float2(0.0, 0.0), 0.0);
+    float4 d = u_props[int2(0, 0)];
+    float4 e = u_blur[int2(0, 0)];
+    float f = u_combined[int2(0, 0)];
+    float g = float(uM[0]);
+    return (a < a || b < b || c < c || d.x < d.x || e.x < e.x || f < f || g < g) ? 0.0 : 1.0;
+}
+
+[shader("compute")]
+[numthreads(8, 8, 1)]
+void main(uint3 tid : SV_DispatchThreadID)
+{
+    int2 t = int2(tid.xy);
     int n = uB.regionInfo.x;
     if (t.x >= n || t.y >= n) return;
-    vec2 xy = bakeTexelWorld(t);
+    float2 xy = bakeTexelWorld(t);
     float z = max(bakeTerrainHeight(xy), uB.region.w);
     float horiz = length(uB.sun.xy);
     float vis = 1.0;
     if (horiz > 1e-4 && z < uB.march.x) {
-        vec2 dir = uB.sun.xy / horiz;
+        float2 dir = uB.sun.xy / horiz;
         float tanAlt = uB.sun.z / horiz;
         float cosAlt2 = horiz * horiz;                  // |L| = 1, so cos^2(alt) = |L.xy|^2
         // Vertical half-height of the (widened, kTerrainConeScale in shadow_bake_math.h) sun disk per unit of horizontal distance.
@@ -42,5 +62,5 @@ void main() {
             dist += stepLen;
         }
     }
-    imageStore(u_terrain, t, vec4(vis));
+    u_terrain[t] = vis * bakeMarchKeepUnused();
 }

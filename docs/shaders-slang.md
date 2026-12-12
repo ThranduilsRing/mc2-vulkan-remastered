@@ -72,6 +72,21 @@ spirv-cross; `shader_common.find_tool`). Minimum version pinned in `tools/slang/
   float including NaN, so multiplying by it cannot change a pixel. Unused entry
   inputs need no retention: the shipping `spirv-opt` step drops them from the
   GLSL baseline too, so the optimized artifacts still compare equal.
+- Storage images need explicit format: `[[vk::image_format("rgba16f")]] RWTexture2D<float4>`
+  (batch 05: shadow-bake scratch images) to match GLSL `layout(rgba16f)`. slangc emits the
+  `OpTypeImage` Depth operand 2 where glslang emits 0 (storage) / 1 (shadow sampler);
+  `spirv-val --target-env vulkan1.2` accepts both and reflected formats/bindings match.
+- A GLSL `sampler2DShadow` ports as combined `Sampler2D<float4>` + `SampleCmpLevelZero(uv, ref)`,
+  which emits a depth (Dref) image on the same single descriptor -- spirv-cross reflects it as
+  `sampler2D`, not `sampler2DShadow` (batch 05). Slang `Gather` emits plain `OpImageGather`
+  plus the `ImageGatherExtended` capability where glslang emits no capability (gated in
+  `vk_pipeline_warm`; the terrain baked fragment already requires it). Shared-include compute
+  passes that must keep unused bindings multiply outputs by the identity above per store.
+- Buffer device addresses in push constants: a GLSL `buffer_reference` push member ports as the
+  native Slang physical-storage pointer member (`AlphaRow* rows;`, batch 05); spirv-cross
+  reflects the member nesting differently from glslang's runtime-array wrapper, with identical
+  offsets/stride. There is no `SV_DrawID` semantic; load the SPIR-V `DrawIndex` built-in with
+  `spirv_asm { result : $$uint = OpLoad builtin(DrawIndex:uint) }` (DrawParameters, as in GLSL).
 - Bake, variant build and artifact checks reject implicit or duplicate descriptors and check
   set-0 UBO/SSBO slots against `binding-slot-occupancy.json`. Slots are multiplexed per pass;
   a registered slot alone does not establish pipeline compatibility. Other sets retain their
