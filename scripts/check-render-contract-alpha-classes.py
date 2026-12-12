@@ -94,7 +94,7 @@ CONTRACT_FILES = [
     HEADER,
     "shaders/vulkan/screen_shadow_csm.frag.slang",
     VK_PROP,
-    "shaders/vulkan/shoreline.frag",
+    "shaders/vulkan/shoreline.frag.slang",
 ]
 
 # ---------------------------------------------------------------------------

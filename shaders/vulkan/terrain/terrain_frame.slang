@@ -5,7 +5,7 @@
 #define TERRAIN_FRAME_VK_GLSL
 #include "lighting.slang"
 
-#ifdef TERRAIN_OVERLAY_RECEIVER
+#if defined(TERRAIN_OVERLAY_RECEIVER) || defined(TERRAIN_COMPATIBILITY)
 #include "../include/terrain_frame_ubo_vk_set0.slang"
 #else
 #include "../include/terrain_frame_ubo_vk.slang"
@@ -40,7 +40,9 @@ struct PoolLight {
 [[vk::binding(19, 0)]] Sampler2D<float4> u_localShadowAtlas;
 #define MC2_LOCAL_SHADOW_ATLAS 1
 #define TLP_CEMENT_WORD(i) uC_cementWordsF[i]
-#ifndef TERRAIN_OVERLAY_RECEIVER
+#ifdef TERRAIN_COMPATIBILITY
+#define TS_aoMatOn (uT.groundAoMaterial > 0.0)
+#elif !defined(TERRAIN_OVERLAY_RECEIVER)
 // Quality states that are fixed for a mission (TerrainSpecKey::quality): specialised so a lean pipeline carries none of the dead branches (VGPR/ICache);
 // -1 keeps the uniform path for generic pipelines.
 [[vk::constant_id(32)]] const int kSp_bakedDetail = -1;

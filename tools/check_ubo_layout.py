@@ -32,7 +32,7 @@ REGISTRY = [
     # block (tools/gpu_abi_gen.py --check).
     # Water island FS params (grew for the reflection port).
     ("waterfs", "GameOS/gameos/vulkan_water_island.h", "WaterFsParams",
-     "shaders/vulkan/water_geom.frag", "WaterFsParams"),
+     "shaders/vulkan/water_geom.frag.slang", "WaterFsParams"),
     # The native fog pair reuses the subgraph's
     # shaders verbatim; its UBO PODs must stay byte-identical to those blocks.
     ("postfog_edge", "GameOS/gameos/gos_postprocess.h", "EdgeFogParams",
@@ -45,11 +45,11 @@ REGISTRY = [
     ("screenfx_cloud", "GameOS/gameos/vulkan_post_screenfx_native.cpp", "ScreenFxCloudParams",
      "shaders/vulkan/cloud_shadow.frag.slang", "CloudFxParams"),
     ("screenfx_shore", "GameOS/gameos/vulkan_post_screenfx_native.cpp", "ScreenFxShoreParams",
-     "shaders/vulkan/shoreline.frag", "ShorelineFxParams"),
+     "shaders/vulkan/shoreline.frag.slang", "ShorelineFxParams"),
     # UBO mirrors that previously had neither static_asserts
     # nor a registry row.
     ("watervs", "GameOS/gameos/vulkan_water_island.h", "WaterVsParams",
-     "shaders/vulkan/water_geom.vert", "WaterVsParams"),
+     "shaders/vulkan/water_geom.vert.slang", "WaterVsParams"),
     ("vfxvs", "GameOS/gameos/vulkan_vfx_island.cpp", "VfxVsParams",
      "shaders/vulkan/vfx_particle.vert.slang", "VfxVsParams"),
     ("shadow_live", "GameOS/gameos/vulkan_shadow_island_live.cpp", "ShadowFrameUBO",

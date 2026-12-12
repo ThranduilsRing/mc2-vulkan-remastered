@@ -49,13 +49,14 @@ def test_clean_source_passes(name, source, monkeypatch):
 
 @pytest.mark.parametrize('floor', ['mix(0.25, 1.0, shadow)', '(0.50 + 0.50 * NdotL)'])
 def test_new_inline_floor_fails(floor, source, monkeypatch):
-    path = source / 'shaders/vulkan/terrain_tier1.frag'
+    path = source / 'shaders/vulkan/terrain_tier1.frag.slang'
     with path.open('a', encoding='utf-8') as out:
         out.write('\nfloat regression = ' + floor + ';\n')
     assert run('lighting-divergence', source, monkeypatch) == 1
 
 
 def test_cross_stage_collision_fails_on_live_source(source, monkeypatch):
+    # Exercise the GLSL scanner with a synthetic fragment paired with the live terrain vertex.
     path = source / 'shaders/vulkan/terrain_tier1.frag'
     with path.open('a', encoding='utf-8') as out:
         out.write('\nlayout(set=0, binding=1) uniform Incompatible { vec4 bad; };\n')
@@ -189,9 +190,9 @@ def test_macro_states_reject_dead_elif_and_commented_guards():
 def test_terrain_specialization_constant_abi():
     import re
     from pathlib import Path
-    text = (Path(__file__).resolve().parents[2] / "shaders/vulkan/terrain_tier1.frag").read_text()
+    text = (Path(__file__).resolve().parents[2] / "shaders/vulkan/terrain_tier1.frag.slang").read_text()
     constants = {int(i): int(v) for i, v in re.findall(
-        r"layout\(constant_id\s*=\s*(\d+)\)\s*const int \w+\s*=\s*(-?\d+)", text)}
+        r"vk::constant_id\((\d+)\)\]\]\s*const int \w+\s*=\s*(-?\d+)", text)}
     assert {i: constants[i] for i in (0,10,11,12,13,14)} == {0:0,10:0,11:1,12:1,13:1,14:1}
     assert all(constants[i] == -1 for i in range(20,32))
 

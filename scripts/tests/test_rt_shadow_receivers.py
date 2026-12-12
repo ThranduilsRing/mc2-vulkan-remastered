@@ -8,7 +8,7 @@ from pathlib import Path
 
 SHADERS = Path(__file__).resolve().parents[2] / "shaders" / "vulkan"
 RECEIVERS = {
-    "terrain_tier1.frag": "terrainDynamicShadow",
+    "terrain_tier1.frag.slang": "terrainDynamicShadow",
     "terrain_overlay_tier1.frag.slang": "terrainDynamicShadow",
     "terrain_decal_tier1.frag.slang": "terrainDynamicShadow",
     "vfx_vegetation.frag.slang": "terrainDynamicShadow",
@@ -19,7 +19,7 @@ RECEIVERS = {
 def test_ground_receivers_keep_rt_and_mover_terms():
     for name, mover_term in RECEIVERS.items():
         text = (SHADERS / name).read_text(encoding="utf-8")
-        assert ("rt_sun_shadow.slang" if name == "screen_shadow_csm.frag.slang" else "rt_sun_shadow.glsl") in text, name
+        assert ("receiver_sun_shadow.slang" if name == "terrain_tier1.frag.slang" else "rt_sun_shadow.slang" if name.startswith("screen_shadow") else "rt_sun_shadow.glsl") in text, name
         applied = len(re.findall(r"rtSunShadowFactor(?:Ex|Ceil|CeilEx|CeilMover)?\(", text))
         assert applied == 1, (name, applied)   # the sun ray is applied once per receiver (a second call doubles the cost and the shadow)
         assert mover_term in text, name
@@ -83,13 +83,15 @@ def test_surface_penumbra_is_a_fixed_pattern_fog_keeps_cell_rotation():
 
 def test_trees_and_water_trace_movers():
     cmake = (SHADERS.parents[1] / "GameOS" / "gameos" / "CMakeLists.txt").read_text(encoding="utf-8")
-    for name, variants in {"color_prop_tier1.frag.slang": ["color_prop_tier1_rt"], "water_geom.frag": ["water_geom_rt", "water_geom_early_rt"]}.items():
+    for name, variants in {"color_prop_tier1.frag.slang": ["color_prop_tier1_rt"], "water_geom.frag.slang": ["water_geom_rt", "water_geom_early_rt"]}.items():
         text = (SHADERS / name).read_text(encoding="utf-8")
-        assert ("rt_sun_shadow.slang" if name.endswith(".slang") else "rt_sun_shadow.glsl") in text and "rtMoverSunVisibility(" in text, name   # mechs are RT-only: these receivers must trace them
+        assert ("receiver_sun_shadow.slang" if name.startswith("water") else "rt_sun_shadow.slang") in text and "rtMoverSunVisibility(" in text, name   # mechs are RT-only: these receivers must trace them
         for v in variants:
             if name.endswith(".slang"):
-                wrapper = (SHADERS / (v + ".frag.slang")).read_text(encoding="utf-8")
-                assert "#define MC2_RT_SUN_SHADOWS 1" in wrapper and f'#include "{name}"' in wrapper
-                assert "#define MC2_SUN_TLAS_SET 2" in text
+                wrapper = (SHADERS / f"{v}.frag.slang").read_text(encoding="utf-8")
+                assert "#define MC2_RT_SUN_SHADOWS 1" in wrapper
+                assert "#define MC2_SUN_TLAS_SET 2" in (wrapper if name.startswith("water") else text)
+                assert f'#include "{name}"' in wrapper
+                assert ("#define WATER_EARLY_TESTS 1" in wrapper) == ("early" in v)
             else:
                 assert f"MC2_VK_SHADER_DEFINES_{v}_frag" in cmake and v in cmake, v

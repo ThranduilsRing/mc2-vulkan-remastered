@@ -1,4 +1,4 @@
-// Set 1 terrain and environment for volumetric fog and object receivers.
+// Set 1 terrain and environment for volumetric fog, water and object receivers.
 // Mover resources remain in set 0. Object receivers omit the binding 17 ground mask.
 #ifndef MC2_TERRAIN_FRAME_VK_SET1_SLANG
 #define MC2_TERRAIN_FRAME_VK_SET1_SLANG
@@ -11,8 +11,13 @@
 #include "environment_ubo_vk_set1.slang"   // uEnv: the per-frame mission environment block (binding 26, set 1)
 #endif
 
+#ifdef TERRAIN_COMPATIBILITY
+#include "../terrain/mover_shadow.slang"
+#else
 #include "mover_shadow.slang"
+#endif
 
+#endif
 [[vk::binding(2, 1)]] Sampler2D<float4> u_colormap;
 // CEMENT/ROAD: the VK-owned copy-once import of the GL cement atlas (REPEAT sampler) +
 // the map-load snapshot of the GL per-vertex cement-word SSBO (GL binding 25).

@@ -80,7 +80,6 @@ VBO_CONTRACT = {
 # Baked SPIR-V names that have no source file of their own: GameOS/gameos/CMakeLists.txt
 # (MC2_VK_SHADER_SRC_ALIAS_*) bakes them from another shader, so they reflect identically.
 SPV_ALIASES = {
-    "terrain_tier1_skirt.frag": "terrain_tier1.frag",
 }
 
 # ---------------------------------------------------------------------------
@@ -134,11 +133,13 @@ DESC_COMPAT = {
     "separate_sampler": {"VK_DESCRIPTOR_TYPE_SAMPLER"},
     "storage_image": {"VK_DESCRIPTOR_TYPE_STORAGE_IMAGE"},
     "subpass_input": {"VK_DESCRIPTOR_TYPE_INPUT_ATTACHMENT"},
+    "acceleration_structure": {"VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR"},
 }
 REFLECT_KEYS = {
     "ubos": "ubo", "ssbos": "ssbo", "images": "storage_image", "textures": "sampled_image",
     "separate_images": "separate_image", "separate_samplers": "separate_sampler",
     "storage_images": "storage_image", "subpass_inputs": "subpass_input",
+    "acceleration_structures": "acceleration_structure",
 }
 STAGE_BIT = {"vert": "VK_SHADER_STAGE_VERTEX_BIT", "frag": "VK_SHADER_STAGE_FRAGMENT_BIT"}
 
@@ -403,7 +404,8 @@ def compile_all(shader_dir, sdk, tmp):
         return None, "glslc/spirv-cross not found (set --sdk or VULKAN_SDK)"
     incdir = os.path.join(shader_dir, "include")
     files = sorted(glob.glob(os.path.join(shader_dir, "*.vert")) + glob.glob(os.path.join(shader_dir, "*.frag"))
-                   + glob.glob(os.path.join(shader_dir, "*.vert.slang")) + glob.glob(os.path.join(shader_dir, "*.frag.slang")))
+                   + glob.glob(os.path.join(shader_dir, "*.vert.slang")) + glob.glob(os.path.join(shader_dir, "*.frag.slang"))
+                   + glob.glob(os.path.join(shader_dir, "water_reflection_mask.comp.slang")))
     out, errs = {}, {}
     with concurrent.futures.ThreadPoolExecutor(max_workers=8) as ex:
         for base, info, err in ex.map(lambda f: reflect_shader_slang(cross, f, tmp) if f.endswith(".slang")
@@ -420,8 +422,14 @@ def compile_all(shader_dir, sdk, tmp):
             errs[alias] = err
         else:
             out[alias] = info
-            if "water_geom.frag" in out and info != out["water_geom.frag"]:
-                errs[alias] = "WATER_EARLY_TESTS interface/layout differs from water_geom.frag"
+    # Slang aliases are real entry files. Compare their own reflection, never
+    # overwrite it with the source shader's layout.
+    for alias, real in (("water_geom_early.frag", "water_geom.frag"),
+                        ("water_geom_early_rt.frag", "water_geom_rt.frag"),
+                        ("terrain_tier1_skirt.frag", "terrain_tier1.frag")):
+        if alias in out and real in out and out[alias] != out[real]:
+            label = "WATER_EARLY_TESTS" if alias.startswith("water_") else "skirt"
+            errs[alias] = f"{label} interface/layout differs from {real}"
     for alias, real in SPV_ALIASES.items():
         if real in out:
             out[alias] = out[real]
