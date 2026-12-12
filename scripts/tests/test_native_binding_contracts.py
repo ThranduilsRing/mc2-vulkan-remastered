@@ -101,10 +101,15 @@ def test_strict_rejects_unmodeled_stage_even_on_single_slot(source, monkeypatch)
 
 
 def test_including_stage_set_override_is_preserved(source):
-    checker = importlib.import_module('check-binding-slots')
-    _, blocks = checker.scan_glsl(source)
-    assert {b['set'] for b in blocks if b['block'] == 'TerrainFrameUBO' and
-            b['file'] == 'shaders/vulkan/vfx_vegetation.frag'} == {3}
+    # Slang form (batch 07): vfx_vegetation.frag.slang includes the explicit set-3
+    # terrain twin, whose TerrainFrameUBO sits at binding (0, 3) -- the native
+    # spelling of the GLSL TERRAIN_RESOURCE_SET 3 override this test pinned.
+    frag = (source / 'shaders/vulkan/vfx_vegetation.frag.slang').read_text(encoding='utf-8')
+    twin = (source / 'shaders/vulkan/include/terrain_frame_vk_set3.slang').read_text(encoding='utf-8')
+    gen = (source / 'shaders/vulkan/include/terrain_frame_ubo_vk_set3.slang').read_text(encoding='utf-8')
+    assert '#include "include/terrain_frame_vk_set3.slang"' in frag
+    assert '#include "terrain_frame_ubo_vk_set3.slang"' in twin
+    assert '[[vk::binding(0, 3)]] ConstantBuffer<TerrainFrameUBO> uT;' in gen
 
 
 def test_qualified_images_ordered_macros_branches_and_saved_parity(source, monkeypatch, tmp_path):

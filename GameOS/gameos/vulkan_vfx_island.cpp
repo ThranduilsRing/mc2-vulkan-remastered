@@ -112,27 +112,27 @@ VkShaderModule load_spv(VkDevice device, std::string_view path) {
     return vk_island_util::loadSpv(device, path, vlog);
 }
 
-// std140 UBO mirror â€” LOCKSTEP with vfx_particle.vert (VfxVsParams).
+// std140 UBO mirror â€” LOCKSTEP with vfx_particle.vert.slang (VfxVsParams).
 struct VfxVsParams {
     float worldToClipGL[16];  // column_major; SAME raw 16 floats as GL GL_FALSE upload   (off 0)
     float camRight[4];        // xyz + pad   (off 64)
     float camUp[4];           // xyz + pad   (off 80)
 };
-static_assert(sizeof(VfxVsParams) == 96, "VfxVsParams std140 size (vfx_particle.vert)");
+static_assert(sizeof(VfxVsParams) == 96, "VfxVsParams std140 size (vfx_particle.vert.slang)");
 static_assert(offsetof(VfxVsParams, camRight) == 64 && offsetof(VfxVsParams, camUp) == 80, "VfxVsParams offsets");
 
-// Push constants: the group's atlas sub-rect â€” LOCKSTEP with VfxGroupPush in vfx_particle.vert.
+// Push constants: the group's atlas sub-rect â€” LOCKSTEP with VfxGroupPush in vfx_particle.vert.slang.
 struct VfxGroupPush {
     float    uvOffset[2];
     float    uvSize[2];
     uint32_t atlasColumns;
     uint32_t blendMode;
 };
-static_assert(sizeof(VfxGroupPush) == 24, "VfxGroupPush push-constant size (vfx_particle.vert)");
+static_assert(sizeof(VfxGroupPush) == 24, "VfxGroupPush push-constant size (vfx_particle.vert.slang)");
 static_assert(offsetof(VfxGroupPush, uvSize) == 8 && offsetof(VfxGroupPush, atlasColumns) == 16 && offsetof(VfxGroupPush, blendMode) == 20);
 static_assert(offsetof(VfxGeometryVertex, pad0) == 12);
 
-// std430 Group in vfx_particle.vert; the record's unused pad at byte 12 selects it.
+// std430 Group in vfx_particle.vert.slang; the record's unused pad at byte 12 selects it.
 struct VfxIndexedGroup {
     VfxGroupPush draw;
     uint32_t page;
@@ -331,7 +331,7 @@ std::optional<VkDescriptorSet> get_page(VfxIsland* s,uint32_t handle,uint32_t pa
     return page.set[par];
 }
 
-// VfxDrawGroup::additive values (LOCKSTEP with ADDITIVE_* in shaders/vulkan/vfx_particle.vert).
+// VfxDrawGroup::additive values (LOCKSTEP with ADDITIVE_* in shaders/vulkan/vfx_particle.vert.slang).
 inline constexpr uint32_t VFX_ADD_ALPHA = 0, VFX_ADD_SRC_ALPHA = 1, VFX_ADD_ONE_ONE = 2;
 
 mc2vk::OwnedPipeline make_pipeline(VfxIsland* s, int w, int h, bool additive, bool oneOne = false, bool vegetation = false, unsigned tubeMode = 0, bool indexed = false, bool depthOnly = false, bool fringe = false, bool sunShadow = false) {
