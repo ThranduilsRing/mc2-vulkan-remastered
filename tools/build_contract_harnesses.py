@@ -212,6 +212,11 @@ def run_with_tree_timeout(command, cwd, env, timeout, log_path=None):
         return None
 
 
+# Header-only cases verified against the shared tier. Configure both targets
+# together so switching between them and the full suite keeps the same receipt.
+STANDALONE_UNITS = ("test_missile_model_core.cpp", "test_vk_rt_scene.cpp")
+
+
 def build_and_run_unit_tests(config, run, asan=False, only=None, preset=None,
                              keep_going=False, log_dir=None, jobs=None, cache=False, build_root=None):
     started = time.monotonic()
@@ -224,9 +229,13 @@ def build_and_run_unit_tests(config, run, asan=False, only=None, preset=None,
     sources = [Path(owner).name for owner in case_owner(only)] if only else []
     if only and not sources:
         return False, "selection has no unit source owners"
-    selection = "-DMC2_UNIT_ONLY_SOURCES=" + ";".join(sources)
     if cache:
         cfg, cache_env = cached_configure(REPO_ROOT / "tests/unit", bdir, ["-DMC2_ASAN=" + ("ON" if asan else "OFF")])
+        if not asan:
+            cfg.append("-DMC2_UNIT_STANDALONE=" + ";".join(STANDALONE_UNITS))
+            if len(sources) == 1 and sources[0] in STANDALONE_UNITS:
+                target = "mc2_" + Path(sources[0]).stem
+                sources = []
         commands = [cfg, bd.build_args(cm, bdir, config, [target], jobs or "2", "ninja", keep_going)]
     else:
         commands = [
@@ -234,7 +243,7 @@ def build_and_run_unit_tests(config, run, asan=False, only=None, preset=None,
             ["-DMC2_ASAN=" + ("ON" if asan else "OFF")],
             bd.build_args(cm, bdir, config, [target], jobs, preset, keep_going),
         ]
-    commands[0].append(selection)
+    commands[0].append("-DMC2_UNIT_ONLY_SOURCES=" + ";".join(sources))
     # One configure+build per tree: merge_gate overlaps the contracts board (audio_music_stream builds mc2_tests with --only)
     # with the harnesses step, and two MSBuilds in one tree fail on the shared PDB (C1041, W138 laptop gate).
     lock = TreeLock(str(bdir.parent), bdir.name)
@@ -336,7 +345,10 @@ def _run_unit_exe(bdir, config, preset, only, asan, started, target="mc2_tests")
         command += ["--test-case-exclude=vfx_frozen/*,fx_playback/*oracle*,vfx_oracle/*,package chassis:*,present mailbox stress:*"]
     if only:
         command += ["--test-case=" + test_case_filter(only)]
-        if matched_case_count(exe, test_case_filter(only), env) == 0:
+        count = matched_case_count(exe, test_case_filter(only), env)
+        if count is None:
+            return False, f"could not count selected doctest cases in {exe.name}"
+        if count == 0:
             owners = case_owner(only)
             return False, (f"--only {', '.join(only)} matched 0 doctest cases in {exe.name}"
                            + (f"; declared in {', '.join(owners)} (is that file in the mc2_tests target, and is the binary rebuilt?)"
