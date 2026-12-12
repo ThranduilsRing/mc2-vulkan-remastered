@@ -176,3 +176,20 @@ public void accumulateBaked<M : IBakedMaterial>(inout BakedAcc acc, BakedCommon 
         }
     }
 }
+
+// Terrain material cache: the high band of one material minus the same tap at `coarse` times the pixel footprint, i.e. what a
+// copy filtered to the cache texel lost. acc.xy gets the slope, acc.z the source AO (grass and dirt). The gain reaches zero with
+// the weight, so a material joins and leaves without a seam and a minor one costs no taps.
+public void accumulateBakedHighPass<M : IBakedMaterial>(inout float3 acc, BakedCommon c, BakedLayer p, float2 coarse)
+{
+    float gain = p.weight * smoothstep(0.08, 0.25, p.weight);
+    if (gain <= 0.0) return;
+    float fade = detailFade(c.texelGM * p.tiling) * footprintFade(abs(c.uvDx) + abs(c.uvDy), p.tiling);
+    if (fade <= 0.0) return;
+    float3 uvL = float3(c.uv * p.tiling, (float)M.layerD());
+    float2 dx = c.uvDx * p.tiling, dy = c.uvDy * p.tiling;
+    float4 fine = gBaked.SampleGrad(uvL, dx, dy);
+    float4 base = gBaked.SampleGrad(uvL, dx * coarse.x, dy * coarse.y);
+    acc.xy += (gain * p.boost * fade) * (decodeSlope(fine, kRangeD) - decodeSlope(base, kRangeD));
+    if (M.hasAo()) acc.z += gain * fade * (fine.z - base.z);
+}
