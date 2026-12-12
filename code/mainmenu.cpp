@@ -19,6 +19,7 @@ MainMenu.cpp			: Implementation of the MainMenu component.
 #include "prewarm.h"
 #include"logisticsdialog.h"
 #include"gamerulesdialog.h"
+#include "rules_switch.h"
 #include "../mclib/campaign_mod_catalogue.h"
 #include"abutton.h"
 #include"optionsscreenwrapper.h"
@@ -503,7 +504,12 @@ bool MainMenu::beginCampaignRules( std::string_view campaignFile )
 	bLoadCampaign = false;
 	bRulesDlg = true;
 	// A player who has never chosen starts a campaign from newCampaignDefaults (code/game_rules.h).
-	GameRulesDialog::instance()->begin( prefs.gameRules.mods.empty() ? mc2::rules::newCampaignDefaults() : prefs.gameRules, true );
+	// Owner 12-11: the stock campaign (no campaign mod mounted) starts vanilla, any mod campaign on the Magic AI, so the AI is the campaign
+	// kind's default, never the last campaign's pick. The mods stay the player's remembered choice.
+	const bool stockCampaign = PlayerFrontEnd::activeModId().empty();
+	mc2::rules::GameRules start = prefs.gameRules.mods.empty() ? mc2::rules::newCampaignDefaults( stockCampaign ) : prefs.gameRules;
+	start.ai = mc2::rules::newCampaignDefaults( stockCampaign ).ai;
+	GameRulesDialog::instance()->begin( start, true );
 	return true;
 }
 
@@ -726,6 +732,30 @@ void MainMenu::update()
             showCampaignRefusal( bHostLeftDlg, "This campaign could not be started: its campaign file is missing or damaged." );
         return;
     }
+	// The bay changed the MODS rows of the running campaign (rules_switch.h): reload its scratch save under the new layers, repairing loadouts.
+	if ( !mc2::rules_switch::state().pendingSave.empty() && LogisticsData::instance && !introMovie )
+	{
+		const std::string name = std::exchange( mc2::rules_switch::state().pendingSave, std::string() );
+		FitIniFile file;
+		bool loaded = false;
+		if ( NO_ERR == file.open( name.c_str(), READ, 50, true ) )
+		{
+			mc2::rules_switch::state().repairLoad = true;
+			loaded = loadCampaignSave( file, mechlopedia ).has_value();
+			mc2::rules_switch::state().repairLoad = false;
+			file.close();
+		}
+		std::error_code removeError;
+		std::filesystem::remove( name, removeError );   // scratch: never left in the Load list
+		if ( loaded )
+		{
+			LogisticsData::instance->noteRulesSwitch();
+			status = RESTART;
+		}
+		else
+			showCampaignRefusal( bHostLeftDlg, "The rules could not be switched for this campaign; reload your last save." );
+		return;
+	}
 	// MC2_BOOT_LOAD_SAVE=<save .fit>: test hook. One-shot, same sequence as the Load dialog (mount the save's mod layers, then
 	// LogisticsData::load), then RESTART; MissionBegin parks at MC2_BOOT_TO_SCREEN (default bay). MC2_SAVE_DIR should name a COPY.
 	{
@@ -738,8 +768,13 @@ void MainMenu::update()
 			if ( name.size() < 4 || S_stricmp( name.c_str() + name.size() - 4, ".fit" ) != 0 )
 				name += ".fit";
 			FitIniFile file;
-			if ( NO_ERR == file.open( name.c_str(), READ, 50, true ) &&
-				loadCampaignSave(file, mechlopedia))
+			// Test convention: a save named rules-switch*.fit loads in repair mode, as the bay's rules switch does (rules_switch.h).
+			mc2::rules_switch::state().repairLoad = std::filesystem::path( name ).filename().string().starts_with( "rules-switch" );
+			const bool bootLoaded = NO_ERR == file.open( name.c_str(), READ, 50, true ) && loadCampaignSave(file, mechlopedia);
+			if ( bootLoaded && mc2::rules_switch::state().repairLoad )
+				LogisticsData::instance->noteRulesSwitch();
+			mc2::rules_switch::state().repairLoad = false;
+			if ( bootLoaded )
 			{
 				file.close();
 				mc2::fmt::print_err( "boot-load-save: loaded {}\n", name );
@@ -1106,7 +1141,7 @@ void MainMenu::update()
 				{
 					std::string pack, stem;
 					const bool packMission = PlayerFrontEnd::splitPackMission( pName, pack, stem );
-					switchModLayers( soloLayers( pack ), mechlopedia );	// a stock row plays on the session's layers
+					switchModLayers( PlayerFrontEnd::rulesLayers( prefs.gameRules, soloLayers( pack ) ), mechlopedia );	// a stock row plays on the session's layers + the MODS rows' add-ons
 					LogisticsData::instance->setSingleMission( packMission ? stem.c_str() : pName );
 					LogisticsData::instance->setRules( prefs.gameRules );	// solo remembers the last chosen rules
 					status = SKIPONENEXT;

@@ -4,6 +4,10 @@
 #include "mc2fmt.h"
 #include <algorithm>
 #include "dropweight_rules.h"
+#include "rules_switch.h"
+#include "../GameOS/gameos/utils/mc2log.h"
+#include "campaign_mods.h"
+#include "paths.h"
 #include "logistics_battle_value.h"
 
 
@@ -134,7 +138,29 @@ void MechBayScreen::update()
 		{
 			rulesOpen = false;
 			if ( dlg->getStatus() == LogisticsScreen::YES )
+			{
+				const mc2::rules::GameRules before = LogisticsData::instance->rules();
 				LogisticsData::instance->setRules( dlg->rules() );	// saved with the campaign; published at the next mission start
+				// A changed MODS row changes the mounted weapon and gamesys data: the campaign goes through a scratch save and the main
+				// menu reloads it under the new layers, removing what no longer fits (rules_switch.h). The AI and the built-in rows need none.
+				if ( mc2::mods::layerSelectionDiffers( before.mods, dlg->rules().mods ) )
+				{
+					FullPathFileName path;
+					path.init( savePath, "rules-switch", ".fit" );
+					FitIniFile file;
+					if ( NO_ERR == file.create( path ) && LogisticsData::instance->save( file ) == 0 )
+					{
+						file.close();
+						mc2::rules_switch::state().pendingSave = static_cast<const char*>( path );
+						status = MAINMENU;
+					}
+					else
+					{
+						LogisticsData::instance->setRules( before );   // nothing was switched: keep the campaign as it was
+						MC2_LOG( Io, Error, "rules switch: could not write the scratch save {}; the rules are unchanged", mc2::fmt::safe( static_cast<const char*>( path ) ) );
+					}
+				}
+			}
 		}
 		return;
 	}
@@ -504,7 +530,7 @@ int	MechBayScreen::handleMessage( unsigned long message, unsigned long who )
 		if ( !MPlayer && !mc2::net::active() && GameRulesDialog::init() )
 		{
 			rulesOpen = true;
-			GameRulesDialog::instance()->begin( LogisticsData::instance->rules() );
+			GameRulesDialog::instance()->begin( LogisticsData::instance->rules(), false, true );
 		}
 		break;
 	}

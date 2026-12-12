@@ -110,8 +110,9 @@ def test_legacy_selection_and_exclusions_are_preserved():
     for mod in ("magic-brain-1.45", "mw5_mechs", "mw5-vehicles", "bt2018_mechs", "sample_"):
         assert mod in catalogue
     defaults = rules.split("inline GameRules newCampaignDefaults()", 1)[1].split("enum class Kind", 1)[0]
-    assert 'r.ai = 1;' in defaults   # New campaigns start with Magic Enhanced AI.
-    assert 'magic-ballistic-weapons,magic-gamesys-tweaks' in defaults
+    assert 'stockCampaign ? 0 : 1' in defaults   # stock campaign: stock AI; mod campaigns: Magic Enhanced AI (owner 12-11).
+    assert 'magic-ballistic-weapons' not in defaults # the weapon rebalance is opt-in (owner 12-11)
+    assert 'r.mods = "compat-core"' in defaults
 
 
 def test_resumed_rules_binds_background_before_dialog_and_skips_intro_overlay():
