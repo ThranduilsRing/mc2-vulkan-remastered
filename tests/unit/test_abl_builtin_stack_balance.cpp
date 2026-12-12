@@ -7,6 +7,7 @@
 // "a block the environment does not own". Real compiler and interpreter (the mc2 object set), one module run per case.
 
 #include "doctest.h"
+#include "ablmc2_internal.h"
 #include "abl.h"
 #include "ablscan.h"
 #include "ablexec.h"
@@ -125,29 +126,23 @@ TEST_CASE("ABL builtin stack balance: a well-formed builtin keeps its result")
 	CHECK(fixture.fatal.empty());
 }
 
-// isgateopen contract (HUNT-021-05): registered "i" -> "b"; the body must pop the id and push the gate state (missing gate = false).
-// The real binding links the game object set, so these mirror its exact stack discipline.
-namespace {
-bool gateOpenFor(long id) { return id == 3; }
-void gateQuery() { ++calls; const long id = ABLi_popInteger(); ABLi_pushBoolean(gateOpenFor(id)); }
-}  // namespace
-
-TEST_CASE("ABL gate query: id is consumed, compound expressions and later statements stay correct")
+// isgateopen contract (HUNT-021-05): the REAL binding (registered "i" -> "b") must pop the id and push the gate state; an absent gate
+// reads false. Id -1 names CurObject, null here, so the lookup misses without needing an object manager.
+TEST_CASE("ABL gate query: the real isgateopen consumes its id; compound expressions and later statements stay correct")
 {
 	Fixture fixture;
 	ABLi_addFunction("probe", false, nullptr, "i", probe);
-	ABLi_addFunction("gq", false, "i", "b", gateQuery);
+	ABLi_addFunction("isgateopen", false, "i", "b", execIsGateOpen);
+	CurObject = nullptr;
 	fixture.sources["m.abl"] = "module m : integer;\nvar\nstatic integer result;\nstatic boolean again;\ninteger[3] local;\ncode\n"
-		"again = gq(3) and not gq(9);\nprobe;\nresult = 0;\nresult = 5;\nreturn (result);\nendmodule.\n";
+		"again = not isgateopen(-1) and not isgateopen(-1);\nprobe;\nresult = 0;\nresult = 5;\nreturn (result);\nendmodule.\n";
 	const int handle = ABLi_preProcess("m.abl");
 	REQUIRE(handle >= 0);
 	ABLModule m;
 	REQUIRE(m.init(handle) == ABL_NO_ERR);
-	calls = 0;
 	probeDepth = -1;
 	m.execute();
-	CHECK(calls == 2);
-	CHECK(m.getStaticData()[1].integer == 1);  // open gate AND NOT missing gate
+	CHECK(m.getStaticData()[1].integer == 1);  // both missing-gate queries read false
 	CHECK(m.getStaticData()[0].integer == 5);
 	CHECK(probeDepth == kFrameDepth);
 	CHECK(fixture.fatal.empty());
