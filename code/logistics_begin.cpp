@@ -317,6 +317,13 @@ int _stdcall Logistics::beginMission(void*, int, void*[])
 		vector.y = 1.f;
 		vector.z = 0.f;
 		glm::vec3 scaled;
+		// A mech that does not deploy is never dropped silently: counted, logged and reported to the player (MECH-NO-DROP).
+		std::vector<std::string> notDeployed;
+		auto noteNotDeployed = [&](LogisticsMech* mech, const char* reason) {
+			const std::string who = mech->getVariant() ? mech->getVariant()->getName() : mech->getFileName();
+			MC2_LOG(Core, Error, "[DROP_FAIL] mech={} reason={}", who, reason);
+			notDeployed.push_back( who + " (" + reason + ")" );
+		};
 		for (auto & iter : list) {
 			scaled = vector;
 			scaled *= 128.;
@@ -325,7 +332,10 @@ int _stdcall Logistics::beginMission(void*, int, void*[])
 			data.objNumber = iter->getFitID();
 			strcpy( data.csvFileName, iter->getFileName().c_str() );
 			if ( !iter->getPilot() )
+			{
+				noteNotDeployed( iter, "no pilot assigned" );
 				continue;
+			}
 			strcpy( data.pilotFileName, iter->getPilot()->getFileName().c_str() );
 			data.overrideLoadedPilot = true;
 			data.gunnerySkill = iter->getPilot()->getGunnery();
@@ -335,14 +345,23 @@ int _stdcall Logistics::beginMission(void*, int, void*[])
 			if ( !iter->getVariant()->isDesignerMech())
 			{		
 				data.variant = 0;
-				mission->addMover( &data, iter);
+				if ( mission->addMover( &data, iter) <= 0 )
+					noteNotDeployed( iter, "the loadout does not fit the mech" );
 			}
 			else
 			{
 				data.variant = iter->getVariant()->getFileID();
-				mission->addMover( &data );
+				if ( mission->addMover( &data ) <= 0 )
+					noteNotDeployed( iter, "the mech could not be created" );
 			}
 			Rotate( vector, rotation );
+		}
+		if ( !notDeployed.empty() )
+		{
+			std::string line = std::to_string( notDeployed.size() ) + " of " + std::to_string( std::ssize(list) ) + " mechs could not deploy:";
+			for ( const auto& n : notDeployed ) line += " " + n + ";";
+			MC2_LOG(Core, Error, "[DROP_FAIL] {}", line);
+			LogisticsData::instance->setLoadNotice( line );
 		}
 	}
 
