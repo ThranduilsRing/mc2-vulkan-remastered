@@ -7,6 +7,7 @@
 
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <vector>
 
 struct Mc2TerrainTier1Feed;
@@ -35,7 +36,8 @@ struct TerrainCacheBake {
 bool terrainCacheInit(TerrainIsland* s);
 void terrainCacheWriteDescriptors(TerrainIsland* s, int parity);
 // After the slot wait: pick this frame's tiles and publish the resident rectangles in set[parity] binding 27.
-bool terrainCacheUpdate(TerrainIsland* s, const Mc2TerrainTier1Feed& feed, const TerrainFrameUBO& frame, uint32_t parity, TerrainCacheBake& out);
+// Empty result: a failure. A result with no pipe: the cache is off, nothing to record.
+std::optional<TerrainCacheBake> terrainCacheUpdate(TerrainIsland* s, const Mc2TerrainTier1Feed& feed, const TerrainFrameUBO& frame, uint32_t parity);
 // Outside a render pass, before the terrain pass that samples the cache.
 void terrainCacheRecord(mc2vk::VulkanContext& ctx, VkCommandBuffer cb, const TerrainCacheBake& bake, VkPipelineLayout layout,
                         VkDescriptorSet set, const uint32_t (&dynOffs)[4]);
