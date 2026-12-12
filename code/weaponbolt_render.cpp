@@ -500,18 +500,35 @@ void WeaponBolt::drawPacket (const mc2::render_view::FxPacket& view, const mc2::
 						const auto shade = [&](float nl) { return tint * (0.60f + 0.32f * std::max(0.0f, nl)); };
 						const glm::vec3 cc = shade(glm::dot(key, v));
 						const float seedU = 4.0f * static_cast<float>(p.id & 63u), seedV = 4.0f * static_cast<float>((p.id >> 6) & 63u);
-						const auto centre = addVertex(c, cc.x, cc.y, cc.z, alpha, seedU, seedV);
-						unsigned short first = 0, prev = 0;
+						// One bulk append per disc (PERF-03): up to 6000 discs a frame, and 27 small inserts each was most of the trail's CPU.
+						float dp[9 * 3], dc[9 * 4], du[9 * 2];
+						const auto put = [&](int i, const glm::vec3& at, const glm::vec3& colour, float a, float u, float w) {
+							glm::vec3 render;
+							mc2ToRender(render, at);
+							dp[i * 3] = render.x; dp[i * 3 + 1] = render.y; dp[i * 3 + 2] = render.z;
+							dc[i * 4] = colour.x; dc[i * 4 + 1] = colour.y; dc[i * 4 + 2] = colour.z; dc[i * 4 + 3] = a;
+							du[i * 2] = u; du[i * 2 + 1] = w;
+						};
+						const auto centre = static_cast<unsigned short>(pos.size() / 3);
+						put(0, c, cc, alpha, seedU, seedV);
 						for (int s = 0; s < kSeg; ++s)
 						{
 							const float X = kPuffXY[s][0], Y = kPuffXY[s][1];
 							const glm::vec3 col = shade((X * ct - Y * st) * l.x + (X * st + Y * ct) * l.y);
 							const float lump = 1.0f + 0.3f * (2.0f * mm::hash01(p.id * 31u + static_cast<unsigned>(s)) - 1.0f);
-							const unsigned short cur = addVertex(c + (major * X + minor * Y) * (radius * lump), col.x, col.y, col.z, 0.0f, seedU + X * lump, seedV + Y * lump);
-							if (s == 0) first = cur; else tri(centre, prev, cur);
-							prev = cur;
+							put(s + 1, c + (major * X + minor * Y) * (radius * lump), col, 0.0f, seedU + X * lump, seedV + Y * lump);
 						}
-						tri(centre, prev, first);
+						unsigned short ids[kSeg * 3];
+						for (int s = 0; s < kSeg; ++s)
+						{
+							ids[s * 3] = centre;
+							ids[s * 3 + 1] = static_cast<unsigned short>(centre + 1 + s);
+							ids[s * 3 + 2] = static_cast<unsigned short>(centre + 1 + (s + 1) % kSeg);
+						}
+						pos.insert(pos.end(), dp, dp + std::size(dp));
+						col.insert(col.end(), dc, dc + std::size(dc));
+						uvs.insert(uvs.end(), du, du + std::size(du));
+						idx.insert(idx.end(), ids, ids + std::size(ids));
 					};
 					zPart.emplace("fx.salvo.puffs");
 					mm::Puff puffs[3 + mm::kMaxPuffs];
@@ -520,9 +537,9 @@ void WeaponBolt::drawPacket (const mc2::render_view::FxPacket& view, const mc2::
 						const int m = landed ? 0 : mm::muzzlePuffs(in, rockets[r], rockets[r].age, trailD, puffs, 3);
 						const float age = rockets[r].age + landed;
 						const float smoke = style.smokeSeconds * kSmokeLifeScale * look.smokeScale;
-						int t = mm::trailPuffs(in, rockets[r], age, trailD, 1, puffs + m, mm::kMaxPuffs, smoke, look.growth);
+						int t = mm::trailPuffs(in, rockets[r], age, trailD, 1, nullptr, mm::kMaxPuffs, smoke, look.growth);
 						const int stride = std::max((t + perRocket - 1) / perRocket, 1);   // over budget: every stride-th puff, that much wider
-						if (stride > 1) t = mm::trailPuffs(in, rockets[r], age, trailD, stride, puffs + m, mm::kMaxPuffs, smoke, look.growth);
+						t = mm::trailPuffs(in, rockets[r], age, trailD, stride, puffs + m, mm::kMaxPuffs, smoke, look.growth);
 						const float widen = 1.0f + 0.5f * static_cast<float>(stride - 1);
 						for (int k = m + t - 1; k >= m; --k) puffDisc(puffs[k], widen);   // oldest first
 						for (int k = 0; k < m; ++k) puffDisc(puffs[k], 1.0f);
