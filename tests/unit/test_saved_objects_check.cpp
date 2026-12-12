@@ -117,6 +117,21 @@ TEST_CASE("saved objects: a sound run passes") {
 	CHECK_FALSE(check(img).has_value());
 }
 
+TEST_CASE("saved objects: active mover counts must fit capacity and the mover list") {
+	// The header fields are the same decoded values for legacy and tagged saves.
+	CHECK(moverCountsConsistent(0, 0, 0, 0, 1024));
+	CHECK(moverCountsConsistent(5, 3, 5, 3, 1024));       // full capacity passes
+	CHECK(moverCountsConsistent(2, 1, 8, 8, 1024));       // partially active passes
+	CHECK(moverCountsConsistent(512, 512, 600, 600, 1024)); // exactly MAX_MOVERS passes
+	CHECK_FALSE(moverCountsConsistent(6, 0, 5, 3, 1024)); // mechs above capacity
+	CHECK_FALSE(moverCountsConsistent(0, 4, 5, 3, 1024)); // vehicles above capacity
+	CHECK_FALSE(moverCountsConsistent(-1, 0, 5, 3, 1024)); // negative active count
+	CHECK_FALSE(moverCountsConsistent(0, -1, 5, 3, 1024));
+	CHECK_FALSE(moverCountsConsistent(0, 0, -1, 3, 1024)); // negative capacity
+	CHECK_FALSE(moverCountsConsistent(513, 512, 600, 600, 1024)); // total above MAX_MOVERS
+	CHECK_FALSE(moverCountsConsistent(INT32_MAX, INT32_MAX, INT32_MAX, INT32_MAX, 1024)); // no overflow wrap
+}
+
 TEST_CASE("saved objects: tagged classes ignore native sizes and enforce counts") {
     auto img = makeSave({kTerrain, kMech, kBolt});
     // Even a length that aliases a forbidden native base record is a tag.

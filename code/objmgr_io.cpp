@@ -798,6 +798,10 @@ std::optional<std::string_view> GameObjectManager::checkSavedObjects (PacketFile
 		h.lights = data.numLights;
 		if (!plausibleHeader(h))
 			continue;
+		if (!moverCountsConsistent(data.numMechs, data.numVehicles, data.maxMechs, data.maxVehicles, MAX_MOVERS)) {
+			verdict = "mover_count_mismatch";
+			break;
+		}
 		if (data.maxObjects != slotCount(h)) {
 			verdict = "object_capacity_mismatch";
 			break;
