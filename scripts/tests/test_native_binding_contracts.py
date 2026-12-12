@@ -86,11 +86,11 @@ def test_native_lockstep_fails(side, source, monkeypatch):
 
 
 def test_sets_are_distinct_but_descriptor_types_share_one_namespace(source, monkeypatch):
-    path = source / 'shaders/vulkan/terrain_tier1.vert'
+    path = source / 'shaders/vulkan/terrain_tier1.frag'
     with path.open('a', encoding='utf-8') as out:
         out.write('\nlayout(set=2, binding=1) uniform DifferentSet { vec4 fine; };\n')
     assert run('binding-slots', source, monkeypatch) == 0
-    change(source, 'shaders/vulkan/terrain_tier1.vert', 'set=2, binding=1', 'set=0, binding=1')
+    change(source, 'shaders/vulkan/terrain_tier1.frag', 'set=2, binding=1', 'set=0, binding=1')
     assert run('binding-slots', source, monkeypatch) == 1
 
 
@@ -114,7 +114,7 @@ def test_including_stage_set_override_is_preserved(source):
 
 def test_qualified_images_ordered_macros_branches_and_saved_parity(source, monkeypatch, tmp_path):
     scanner = importlib.import_module('check-binding-slots')
-    path = source / 'shaders/vulkan/terrain_tier1.vert'
+    path = source / 'shaders/vulkan/terrain_tier1.frag'
     with path.open('a', encoding='utf-8') as out:
         out.write('''
 #define TEST_SLOT 80
@@ -144,7 +144,7 @@ layout(set=0, binding=TEST_SLOT) uniform sampler2D last;
         return a, checker.main()
     assert run('vulkan-bindings', source, monkeypatch) == 0
     assert saved() == (0, 0)
-    change(source, 'shaders/vulkan/terrain_tier1.vert', '#define TEST_SLOT 80', '#define TEST_SLOT 0')
+    change(source, 'shaders/vulkan/terrain_tier1.frag', '#define TEST_SLOT 80', '#define TEST_SLOT 0')
     assert run('vulkan-bindings', source, monkeypatch) == 1
     assert saved() == (1, 1)
 

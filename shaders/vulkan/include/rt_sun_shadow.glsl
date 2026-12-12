@@ -6,7 +6,12 @@
 #endif
 layout(set=MC2_SUN_TLAS_SET, binding=0) uniform accelerationStructureEXT sunPropTlas;
 struct SunMaterialRow { int albedoLayer; uint flags; float alphaCut; int materialId; float uvScaleX; float uvScaleY; uint firstIndex; uint packet; vec4 canopy; };
+#ifdef TERRAIN_OVERLAY_RECEIVER
+// The GLSL bridge folds unsized .length() to INT_MAX. Use the descriptor range.
+[[vk::binding(1, 2)]] StructuredBuffer<SunMaterialRow> sunRows;
+#else
 layout(std430, set=MC2_SUN_TLAS_SET, binding=1) readonly buffer SunMaterialRows { SunMaterialRow sunRows[]; };
+#endif
 layout(std430, set=MC2_SUN_TLAS_SET, binding=2) readonly buffer SunUvIndex { uint sunUvIndex[]; };
 layout(std430, set=MC2_SUN_TLAS_SET, binding=3) readonly buffer SunVboParams {
     uvec2 sunVbo;
@@ -46,7 +51,13 @@ float sunAlphaAt(int layer, vec2 st, bool alphaOn) {   // PROP-ARRAY-BUCKETS: a 
     return b == 1 ? textureLod(sunAlphaOff1, tc, 0.0).a : b == 2 ? textureLod(sunAlphaOff2, tc, 0.0).a : b == 3 ? textureLod(sunAlphaOff3, tc, 0.0).a : textureLod(sunAlphaOff0, tc, 0.0).a;
 }
 bool sunCutoutKeeps(uint row, uint prim, vec2 bary) {
+#ifdef TERRAIN_OVERLAY_RECEIVER
+    uint rowCount, stride;
+    sunRows.GetDimensions(rowCount, stride);
+    if (row >= rowCount) return true;
+#else
     if (row >= uint(sunRows.length())) return true;
+#endif
     SunMaterialRow m = sunRows[row];
     if ((m.flags & 2u) == 0u || m.albedoLayer < 0) return true;   // kMatCutout
     uint i = m.firstIndex + 3u * prim;

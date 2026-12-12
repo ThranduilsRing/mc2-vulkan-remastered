@@ -81,8 +81,8 @@ STAMPS_PATH = "scripts/split-path-stamps.json"
 #   fs-dead:    declares Color but has no active read
 FS_CONVENTIONS = {
     "shaders/vulkan/water_geom.frag": "fs-swizzle",
-    "shaders/vulkan/terrain_decal_tier1.frag": "fs-raw",
-    "shaders/vulkan/terrain_overlay_tier1.frag": "fs-dead",
+    "shaders/vulkan/terrain_decal_tier1.frag.slang": "fs-raw",
+    "shaders/vulkan/terrain_overlay_tier1.frag.slang": "fs-dead",
 }
 
 # Sibling families that must share ONE convention (the parity check: the
@@ -109,17 +109,17 @@ CPP_HEADER = "mclib/terrain_depth_bias.h"
 
 # Identical-normalized-line symmetry set (RULE 2d).
 TESS_SYMMETRY_LINE = "clip.z += 2.0 * TERRAIN_DEPTH_FUDGE * clip.w;"
-TESS_SYMMETRY_FILES = ["shaders/vulkan/terrain_tier1.vert",
-                       "shaders/vulkan/terrain_tier1_skirt.vert"]
+TESS_SYMMETRY_FILES = ["shaders/vulkan/terrain_tier1.vert.slang",
+                       "shaders/vulkan/terrain_tier1_skirt.vert.slang"]
 
 # Enumerated pre-divide application sites (symbol pins, never line numbers).
 BIAS_APPLICATION_PINS = [
-    ("shaders/vulkan/terrain_tier1.vert", r"clip\.z \+= 2\.0 \* TERRAIN_DEPTH_FUDGE \* clip\.w"),
-    ("shaders/vulkan/terrain_tier1_skirt.vert", r"clip\.z \+= 2\.0 \* TERRAIN_DEPTH_FUDGE \* clip\.w"),
+    ("shaders/vulkan/terrain_tier1.vert.slang", r"clip\.z \+= 2\.0 \* TERRAIN_DEPTH_FUDGE \* clip\.w"),
+    ("shaders/vulkan/terrain_tier1_skirt.vert.slang", r"clip\.z \+= 2\.0 \* TERRAIN_DEPTH_FUDGE \* clip\.w"),
     # Layer biases are relative (distance-proportional): still applied to the clip z before the divide.
     ("shaders/vulkan/mech_tier1.vert.slang", r"clip\.z \+= uFrame\.objectDepthBias \* clip\.z"),
     ("shaders/vulkan/color_prop_tier1.vert.slang", r"clip\.z \+= uFrame\.objectDepthBias \* clip\.z"),
-    ("shaders/vulkan/include/terrain_overlay_vs.glsl", r"clip4\.z \+= OVERLAY_DEPTH_BIAS_REL \* clip4\.z"),
+    ("shaders/vulkan/include/terrain_overlay_vs.slang", r"clip4\.z \+= OVERLAY_DEPTH_BIAS_REL \* clip4\.z"),
 ]
 
 # ---------------------------------------------------------------------------
@@ -258,19 +258,23 @@ ISLANDS = {
         "native VK island (static sun shadow map, VK-PARITY-GAPS row 17): untessellated port of the GL static pre-pass (shadow_terrain.vert/tesc/tese), NOT a text-lockstep sibling. Parity is enforced by the GL-vs-VK static depth dump (MC2_VK_SHADOW_MATRIX_DIAG) and runtime capture pairs.",
     "shaders/vulkan/shoreline.frag":
         "native VK tier-1 island (VULKAN-BACKEND-L6/P-ladder): structural rewrite of the GL pass (Vulkan bindings/push-constants/SPIR-V), NOT a text-lockstep sibling. Parity is enforced at runtime pixel level per RendererFeatureRegistry convention (VK arc GL/VK visual capture pairs, VFX-9 2026-07-16 + tier1 smoke), not by RULE4 hash lockstep. Declared island-only at MERGE-WAVE-2 checker reconcile 2026-07-22.",
-    "shaders/vulkan/terrain_overlay_tier1.vert":
+    "shaders/vulkan/terrain_overlay_tier1.vert.slang":
         "native VK tier-1 island (VK-PARITY-OVERLAY-1): the GL world-space overlay draw groups (mission-static cement/pad/runway/road overlay bake + decals) flushed into the VK-discarded GL scene FBO and were invisible under VK. Structural port of shaders/terrain_overlay.{vert,frag} / decal.frag into the shared-GBuffer co-write pipeline sharing the terrain island descriptor set, NOT a text-lockstep sibling. Parity is enforced at runtime pixel level (GL/VK capture pair tests/visual/captures/parOV-*), not by RULE4 hash lockstep.",
-    "shaders/vulkan/terrain_overlay_tier1.frag":
+    "shaders/vulkan/terrain_overlay_tier1.frag.slang":
         "native VK tier-1 island (VK-PARITY-OVERLAY-1): the GL world-space overlay draw groups (mission-static cement/pad/runway/road overlay bake + decals) flushed into the VK-discarded GL scene FBO and were invisible under VK. Structural port of shaders/terrain_overlay.{vert,frag} / decal.frag into the shared-GBuffer co-write pipeline sharing the terrain island descriptor set, NOT a text-lockstep sibling. Parity is enforced at runtime pixel level (GL/VK capture pair tests/visual/captures/parOV-*), not by RULE4 hash lockstep.",
-    "shaders/vulkan/terrain_decal_tier1.vert":
+    "shaders/vulkan/terrain_decal_tier1.vert.slang":
         "native VK tier-1 island (VK-PARITY-OVERLAY-1): the GL world-space overlay draw groups (mission-static cement/pad/runway/road overlay bake + decals) flushed into the VK-discarded GL scene FBO and were invisible under VK. Structural port of shaders/terrain_overlay.{vert,frag} / decal.frag into the shared-GBuffer co-write pipeline sharing the terrain island descriptor set, NOT a text-lockstep sibling. Parity is enforced at runtime pixel level (GL/VK capture pair tests/visual/captures/parOV-*), not by RULE4 hash lockstep.",
-    "shaders/vulkan/terrain_decal_tier1.frag":
+    "shaders/vulkan/terrain_decal_tier1.frag.slang":
         "native VK tier-1 island (VK-PARITY-OVERLAY-1): the GL world-space overlay draw groups (mission-static cement/pad/runway/road overlay bake + decals) flushed into the VK-discarded GL scene FBO and were invisible under VK. Structural port of shaders/terrain_overlay.{vert,frag} / decal.frag into the shared-GBuffer co-write pipeline sharing the terrain island descriptor set, NOT a text-lockstep sibling. Parity is enforced at runtime pixel level (GL/VK capture pair tests/visual/captures/parOV-*), not by RULE4 hash lockstep.",
-    "shaders/vulkan/terrain_tier1.vert":
+    "shaders/vulkan/terrain_overlay_tier1_rt.frag.slang":
+        "RT sun variant of the terrain overlay receiver, with the TLAS at set 2.",
+    "shaders/vulkan/terrain_decal_tier1_rt.frag.slang":
+        "RT sun variant of the terrain decal receiver, with the TLAS at set 2.",
+    "shaders/vulkan/terrain_tier1.vert.slang":
         "native VK tier-1 island (VULKAN-BACKEND-L6/P-ladder): structural rewrite of the GL pass (Vulkan bindings/push-constants/SPIR-V), NOT a text-lockstep sibling. Parity is enforced at runtime pixel level per RendererFeatureRegistry convention (VK arc GL/VK visual capture pairs, VFX-9 2026-07-16 + tier1 smoke), not by RULE4 hash lockstep. Declared island-only at MERGE-WAVE-2 checker reconcile 2026-07-22.",
     "shaders/vulkan/terrain_tier1.frag":
         "native VK tier-1 island (VULKAN-BACKEND-L6/P-ladder): structural rewrite of the GL pass (Vulkan bindings/push-constants/SPIR-V), NOT a text-lockstep sibling. Parity is enforced at runtime pixel level per RendererFeatureRegistry convention (VK arc GL/VK visual capture pairs, VFX-9 2026-07-16 + tier1 smoke), not by RULE4 hash lockstep. Declared island-only at MERGE-WAVE-2 checker reconcile 2026-07-22.",
-    "shaders/vulkan/terrain_tier1_skirt.vert":
+    "shaders/vulkan/terrain_tier1_skirt.vert.slang":
         "native VK tier-1 island (VULKAN-BACKEND-L6/P-ladder): structural rewrite of the GL pass (Vulkan bindings/push-constants/SPIR-V), NOT a text-lockstep sibling. Parity is enforced at runtime pixel level per RendererFeatureRegistry convention (VK arc GL/VK visual capture pairs, VFX-9 2026-07-16 + tier1 smoke), not by RULE4 hash lockstep. Declared island-only at MERGE-WAVE-2 checker reconcile 2026-07-22.",
     "shaders/vulkan/vfx_particle.vert.slang":
         "native VK tier-1 island (VULKAN-BACKEND-L6/P-ladder): structural rewrite of the GL pass (Vulkan bindings/push-constants/SPIR-V), NOT a text-lockstep sibling. Parity is enforced at runtime pixel level per RendererFeatureRegistry convention (VK arc GL/VK visual capture pairs, VFX-9 2026-07-16 + tier1 smoke), not by RULE4 hash lockstep. Declared island-only at MERGE-WAVE-2 checker reconcile 2026-07-22.",
@@ -335,7 +339,7 @@ class Ctx:
         return sorted(seen)
 
 
-_COLOR_DECL_RE = re.compile(r"\bin\s+(?:\w+\s+)?vec4\s+Color\s*;")
+_COLOR_DECL_RE = re.compile(r"(?:\bin\s+(?:\w+\s+)?vec4\s+Color\s*;|\[\[vk::location\(3\)\]\]\s+float4\s+Color\s*,)")
 _COLOR_TOKEN_RE = re.compile(r"(?<![A-Za-z0-9_])Color(?![A-Za-z0-9_])")
 _VS_WRITE_RE = re.compile(r"(?<![A-Za-z0-9_])Color\s*=\s*([^;]+);", re.S)
 
@@ -385,7 +389,7 @@ def _classify_fs(text: str) -> tuple[str, list[str]]:
         tail = stripped[m.end():m.end() + 16]
         before = stripped[max(0, m.start() - 24):m.start()]
         # Skip the interface declaration itself.
-        if re.search(r"\bin\s+(?:\w+\s+)?vec4\s*$", before):
+        if re.search(r"(?:\bin\s+(?:\w+\s+)?vec4|\]\]\s+float4)\s*$", before):
             continue
         reads.append("swizzled" if tail.startswith(".bgra") else "raw")
     if not reads:
@@ -401,7 +405,7 @@ def rule1_color(ctx: Ctx) -> list[str]:
     problems = []
     observed: dict[str, str] = {}
 
-    for rel in ctx.list_shader_files((".frag",)):
+    for rel in ctx.list_shader_files((".frag", ".frag.slang")):
         text = ctx.read(rel)
         # Exact raw pre-filter before the comment lexer (strip_comments is a
         # per-character scan). Stripping only ever DELETES, so
@@ -436,7 +440,7 @@ def rule1_color(ctx: Ctx) -> list[str]:
             problems.append("RULE1: family %r diverged: %s" % (fam, convs))
 
     # (b) VS computed writes must be pre-swizzled / known / waivered.
-    for rel in ctx.list_shader_files((".vert", ".tese")):
+    for rel in ctx.list_shader_files((".vert", ".tese", "terrain_overlay_vs.slang")):
         raw = ctx.read(rel)
         stripped = _stripped(raw)
         raw_lines = raw.splitlines()
@@ -511,7 +515,7 @@ def rule2_depth(ctx: Ctx) -> list[str]:
                 "RULE2b: LOCKSTEP MISMATCH %s: hglsl=%r cpp=%r"
                 % (name, hglsl_map[name], cpp_map[name]))
 
-    for rel in ctx.list_shader_files():
+    for rel in ctx.list_shader_files() + TESS_SYMMETRY_FILES:
         if rel == HGLSL_HEADER:
             continue
         raw = ctx.read(rel)
@@ -741,18 +745,18 @@ def self_test() -> int:
                      run_all(Ctx({"shaders/vulkan/water_geom.frag": t}), True)))
 
     # RULE2: local mirror drifts from the canonical header value.
-    t = checklib.read_text("shaders/vulkan/terrain_tier1.vert").replace(
+    t = checklib.read_text("shaders/vulkan/terrain_tier1.vert.slang").replace(
         "const float TERRAIN_DEPTH_FUDGE = 0.0;",
         "const float TERRAIN_DEPTH_FUDGE = 0.5;")
     failures.append(("RULE2 mirror-value drift",
-                     run_all(Ctx({"shaders/vulkan/terrain_tier1.vert": t}), True)))
+                     run_all(Ctx({"shaders/vulkan/terrain_tier1.vert.slang": t}), True)))
 
     # RULE2c: banned post-divide form reappears in a shader.
-    t = checklib.read_text("shaders/vulkan/terrain_tier1.vert") + \
+    t = checklib.read_text("shaders/vulkan/terrain_tier1.vert.slang") + \
         "\n// injected\nvoid bad(){ float rhw=1.0; float z; " \
         "z = 0.0; screen.z = clip.z*rhw + TERRAIN_DEPTH_FUDGE; }\n"
     failures.append(("RULE2c post-divide form",
-                     run_all(Ctx({"shaders/vulkan/terrain_tier1.vert": t}), True)))
+                     run_all(Ctx({"shaders/vulkan/terrain_tier1.vert.slang": t}), True)))
 
     # RULE3: a game TU consumes the raw tess token.
     failures.append(("RULE3 raw token", run_all(Ctx({
