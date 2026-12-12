@@ -170,3 +170,20 @@ def test_off_switch_disables_cache(tmp_path, monkeypatch):
     assert not cache.enabled
     assert not cache.entries
     assert not cache.lookup("m", "cmd")
+
+def test_named_proof_is_revision_and_environment_specific(monkeypatch):
+    import run_tools_tests as runner
+    context = {"head": "one", "tree": "tree"}
+    monkeypatch.setattr(mtc.ModuleTestCache, "extras_now", lambda self: context)
+    monkeypatch.setenv("CONTRACTS_NO_CACHE", "0")
+    commands = []
+    def remember(cache, mod, cmd, run):
+        commands.append(cmd)
+        return None, True, {}
+    monkeypatch.setattr(mtc, "run_with_cache", remember)
+    for head, value in [("one", "a"), ("one", "a"), ("two", "a"), ("two", "b")]:
+        context["head"] = head
+        monkeypatch.setenv("MC2_TEST_SETTING", value)
+        runner.run_all(["fixture.py"], 1, "scripts-named")
+    assert commands[0] == commands[1]
+    assert len(set(commands)) == 3

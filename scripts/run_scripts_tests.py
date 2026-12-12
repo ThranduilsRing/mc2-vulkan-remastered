@@ -131,7 +131,8 @@ def main() -> int:
         return 0 if args.base else 1
     bad = 0
     passed = 0
-    for mod, rc, failed, tail in rtt.run_all(selection, args.jobs, "scripts", args.no_cache, args.report):
+    tier = "scripts-named" if args.modules else "scripts"
+    for mod, rc, failed, tail in rtt.run_all(selection, args.jobs, tier, args.no_cache, args.report):
         if rc == 0:
             passed += 1
             continue

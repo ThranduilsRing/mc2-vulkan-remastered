@@ -262,24 +262,26 @@ def test_payload_deploy_refuses_a_copied_file_that_does_not_match(tmp_path, monk
 
 # --- _run_deploy wiring: skip_kit carry, code_only, retire_unowned reach write_manifest with the right rows ----------------
 
-def _run_deploy_harness(tmp_path, monkeypatch, *, skip_kit, reuse, previous):
+def _run_deploy_harness(tmp_path, monkeypatch, *, skip_kit, reuse, previous, cold=False):
     head = "a" * 40
     image = ("MC2FP1|" + head[:12] + "|0|claude/test|2026-10-24T12:00:00|A:/Games/test|FP1END").encode()
     build = tmp_path / "build"
     build.mkdir()
     target = tmp_path / "target"
     target.mkdir()
+    monkeypatch.setattr(dp, "INSTALL_ROOT", str(tmp_path))
     (build / "mc2.exe").write_bytes(image)
     (target / "mc2.exe").write_bytes(image)
     (target / "mods").mkdir()
     (target / "mods/old.bin").write_bytes(b"old-mod")
     if previous:
         dp.write_manifest(str(target), previous(target), head)
-    (target / dp.REUSE_NAME).write_text(json.dumps({"sources": {}}))
+    if not cold:
+        (target / dp.REUSE_NAME).write_text(json.dumps({"sources": {}}))
     written, order = {}, []
     for name, value in (("check_exe_fresh", None), ("seed_build_dlls", None), ("check_free_space_for_payload", None),
                         ("check_hardlink_isolation", None), ("check_install_complete", []), ("ensure_stock_pak", None),
-                        ("require_pak_ok", None), ("deploy_inputs", {}), ("enumerate_payload", []), ("viewer_payload", [])):
+                        ("require_pak_ok", None), ("pack_target", "OK"), ("deploy_inputs", {}), ("enumerate_payload", []), ("viewer_payload", [])):
         monkeypatch.setattr(dp, name, lambda *a, _v=value, **k: _v)
     monkeypatch.setattr(dp, "git_head", lambda *a: head)
     monkeypatch.setattr(dp, "record_deploy_inputs",
@@ -314,7 +316,7 @@ def _run_deploy_harness(tmp_path, monkeypatch, *, skip_kit, reuse, previous):
     monkeypatch.setattr(dp, "write_manifest", fake_write)
     args = types.SimpleNamespace(allow_stale_exe=False, build64_root=None, require_clean=False, classic_assets=False,
                                  full_verify=False, allow_stale_pdb=False, preserve=[], skip_kit=skip_kit,
-                                 allow_new_target=False, no_asset_sync=False, target="lane", no_example_mods=False, no_pack=True)
+                                 allow_new_target=True, no_asset_sync=False, target=None, no_example_mods=False, no_pack=False)
     dp.run_deploy(args, str(tmp_path), str(build), str(target), "mc2.exe", "mc2.pdb")
     return target, written, order, seen
 
@@ -363,3 +365,15 @@ def test_retire_unowned_receives_the_deploy_hashes_and_target_kind(tmp_path, mon
     hashes = dp.deploy([(str(src), "data/s.bin", "support")], str(target), False, cache={}, deploying_target="editor")
     (args, kwargs), = calls
     assert args[1] is hashes and kwargs["deploying_target"] == "editor"
+
+@pytest.mark.parametrize("skip,reuse,cold,message", [
+    (True, False, False, "skipped explicitly"),
+    (False, True, False, "skipped automatically"),
+    (False, False, True, "cold"),
+    (False, False, False, "cache invalidated"),
+])
+def test_kit_report(tmp_path, monkeypatch, capsys, skip, reuse, cold, message):
+    _run_deploy_harness(tmp_path, monkeypatch, skip_kit=skip, reuse=reuse, previous=None, cold=cold)
+    log = capsys.readouterr().out
+    assert message in log
+    assert ("kit full deploy" in log) == (not skip and not reuse)

@@ -6,8 +6,8 @@ diff the gate tested. Three checks, one record file (A:/Games/mc2-ops/state/main
 
   guard  --gated <sha> [--ref origin/main] [--remote]   the ref's tree must equal the gated tip's tree (the diff merged IS the diff gated);
                                                           --remote also needs `git ls-remote origin main` to equal the ref (the push landed)
-  verify [-- <cmd> <args>...]                  run the gate on main's tip and record PASS/FAIL for that sha. DEFAULT = box build + unit + smoke-lite
-                                                          (`py -3 tools/box_run.py --gpu auto -- build unit smoke-lite`) in a detached worktree of the tip
+  verify [-- <cmd> <args>...]                  run the gate on main's tip and record PASS/FAIL for that sha. DEFAULT = PC build + unit + smoke-lite
+                                                          (`py -3 tools/pc_run.py build unit smoke-lite`) in a detached worktree of the tip
   check  [--max-age-min 30]                             tick/nightly: RED when the tip's record is FAIL, UNVERIFIED when the tip has no
                                                           record and is older than --max-age-min OR when `git fetch` failed (the tip could not be
                                                           refreshed, so nothing about it is known); exit 0 = ok or still pending, 1 = flagged
@@ -28,14 +28,14 @@ sys.path.insert(0, os.path.join(HERE, "..", "scripts"))
 import console_child  # noqa: E402
 
 RECORD = os.environ.get("MC2_MAIN_VERIFY_FILE", "A:/Games/mc2-ops/state/main-verify.json")
-#: Rows of the default verify: a clang build, the unit tier and the smoke-lite game run, all on the box (never the PC).
+#: Rows of the default verify: PC build, unit tier and smoke-lite.
 VERIFY_ROWS = ["build", "unit", "smoke-lite"]
 #: box_run's exit code for BOX_INFRA (lane admission refused, host down...): the gate never ran on the tree, so there is no verdict about main.
 INFRA_RC = 77
 
 
 def default_gate() -> list[str]:
-    return [sys.executable, "tools/box_run.py", "--gpu", "auto", "--", *VERIFY_ROWS]
+    return [sys.executable, "tools/pc_run.py", *VERIFY_ROWS]
 
 
 def fetch(root: str) -> tuple[bool, str]:
@@ -49,7 +49,23 @@ def run_gate(cmd: list[str], cwd: str) -> int:
 
 
 def gate_in_tip_worktree(root: str, tip: str, cmd: list[str] | None) -> tuple[int, list[str]]:
-    """Run the gate on a detached checkout of the tip (box_run bundles the worktree HEAD), then remove the checkout."""
+    """Use a cache-covered pool checkout unless a temporary directory was explicitly requested."""
+    if not os.environ.get("MC2_VERIFY_TMP"):
+        import make_wt
+        use = cmd or default_gate()
+        try:
+            make_wt.lane_slot.check_disk_budget()
+            wt = make_wt.claim(f"main-verify-{tip[:8]}-{os.getpid()}", base=tip)
+        except SystemExit as exc:
+            print(f"main_red_alarm: verification admission refused: {exc}", file=sys.stderr)
+            return INFRA_RC, use
+        try:
+            if rev(wt, "HEAD") != tip:
+                raise RuntimeError("verification pool checkout does not match requested tip")
+            return run_gate(use, wt), use
+        finally:
+            make_wt.release(wt)
+
     import tempfile  # noqa: PLC0415
     wt = tempfile.mkdtemp(prefix=f"main-verify-{tip[:8]}-", dir=os.environ.get("MC2_VERIFY_TMP"))
     os.rmdir(wt)
@@ -149,7 +165,7 @@ def main(argv: list[str] | None = None) -> int:
     g.add_argument("--ref", default="origin/main")
     g.add_argument("--remote", action="store_true")
     v = sub.add_parser("verify")
-    v.add_argument("gate", nargs="*", help="gate command and arguments after `--` (default: box build + unit + smoke-lite on the tip)")
+    v.add_argument("gate", nargs="*", help="gate command and arguments after `--` (default: PC build + unit + smoke-lite on the tip)")
     r = sub.add_parser("reset-infra", help="demote FAIL records that only say the gate exited 77 (BOX_INFRA) to NO_VERDICT")
     r.add_argument("shas", nargs="*", help="sha prefixes (default: every such record)")
     c = sub.add_parser("check")
@@ -183,8 +199,8 @@ def main(argv: list[str] | None = None) -> int:
             print(f"main_red_alarm: {tip[:9]} FAIL: gate could not start: {ex}")
             return 1
         if rc == INFRA_RC:   # BOX_INFRA: the gate never ran on this tree, so main gets no verdict (neither PASS nor FAIL)
-            record(tip, "NO_VERDICT", f"gate exited {INFRA_RC} (BOX_INFRA): infrastructure, not a red tree; rerun verify", args.record_file)
-            print(f"main_red_alarm: {tip[:9]} NO_VERDICT: gate exited {INFRA_RC} (BOX_INFRA); rerun verify")
+            record(tip, "NO_VERDICT", f"gate exited {INFRA_RC} (infrastructure): gate unavailable, not a red tree; rerun verify", args.record_file)
+            print(f"main_red_alarm: {tip[:9]} NO_VERDICT: gate exited {INFRA_RC} (infrastructure); rerun verify")
             return INFRA_RC
         record(tip, "PASS" if rc == 0 else "FAIL", "" if rc == 0 else f"gate `{' '.join(cmd)}` exited {rc}", args.record_file)
         print(f"main_red_alarm: {tip[:9]} {'PASS' if rc == 0 else 'FAIL'}")

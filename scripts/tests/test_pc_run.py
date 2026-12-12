@@ -170,3 +170,23 @@ def test_ab_cleanup_removes_the_before_install_and_only_a_worktree_it_made(tmp_p
     assert not ainst.exists() and other.exists() and calls == []
     pc_run._ab_cleanup(ctx(tmp_path), io.BytesIO(), other, other, made_wt=True)             # not an -abbefore install: kept
     assert other.exists()
+
+def test_build_only_never_bootstraps_or_deploys(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(pc_run, "git", lambda *a: "lane")
+    monkeypatch.setattr(pc_run, "PROOFS", tmp_path)
+    monkeypatch.setattr(pc_run, "bootstrap_cmds", lambda *a: ([["bootstrap"]], []))
+    for rows, deploy in [(["build", "lint"], False), (["build", "smoke-lite"], True)]:
+        assert pc_run.run_rows(rows, tmp_path, jobs=2, dry_run=True) == 0
+        out = capsys.readouterr().out
+        assert out.count("scripts/ninja_build.py") == 1
+        assert out.count("scripts/deploy_payload.py") == int(deploy)
+        assert ("bootstrap" in out) == deploy
+
+
+def test_named_scripts_tests_use_module_runner(tmp_path):
+    c = ctx(tmp_path)
+    mod = c.repo / "scripts/tests/test_pc_run.py"
+    mod.parent.mkdir(parents=True)
+    mod.touch()
+    assert "scripts/run_scripts_tests.py" in pc_run.plan("pytest:test_pc_run", c).cmds[0]
+    assert "pytest" in pc_run.plan("pytest:scripts/tests/test_pc_run.py::test_x", c).cmds[0]

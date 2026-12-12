@@ -215,7 +215,7 @@ def test_release_and_reacquire_keep_install_and_scratch(slot):
     assert all((p / "retained").read_text() == "cached" for p in (install, scratch))
 
 
-def test_release_leaves_the_free_slot_warm_at_the_detached_tip(slot, monkeypatch):
+def test_release_never_builds_at_the_detached_tip(slot, monkeypatch):
     warmed = []
     _git(slot, "switch", lane_slot.PLAY)
     Path(slot, "a.txt").write_text("play tip\n")
@@ -226,11 +226,11 @@ def test_release_leaves_the_free_slot_warm_at_the_detached_tip(slot, monkeypatch
         ["git", "-C", p, "symbolic-ref", "-q", "HEAD"], capture_output=True).returncode))
     monkeypatch.setattr(lane_slot, "host_busy", lambda: False)
     lane_slot.main(["release", slot])
-    assert warmed == [1]                                   # started once, on the detached (released) HEAD
+    assert warmed == []
     assert lane_slot.git(slot, "rev-parse", "HEAD")[1] == play
     lane_slot.acquire("claude/lane-x", no_warm=True)
     lane_slot.main(["release", slot, "--no-warm"])
-    assert warmed == [1]
+    assert warmed == []
 
 
 def test_acquire_prints_no_e_drive_scratch(slot, monkeypatch, capsys):
