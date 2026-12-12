@@ -215,15 +215,13 @@ def test_pass_once_logs_install_gc_to_w135(tmp_path):
 
 
 def test_ssh_pool_never_waits_on_the_quiet_xtx_lease(tmp_path, monkeypatch):
-    """12-11 16:45-17:26: every box ssh call sat out an XTX timing run's quiet lease (build_tokens.acquire), the 90 s child timeout killed the heartbeat write."""
+    """12-11 16:45-17:26: every box ssh call sat out an XTX timing run's quiet lease (build_tokens.acquire), the 90 s child timeout killed the heartbeat write.
+    Since 12-11 22:50 no build waits on the lease at all (builds are BELOW_NORMAL on the compile cores)."""
     import build_tokens
-    waited = []
-    monkeypatch.setattr(build_tokens, "_quiet_wait", lambda label, timeout_s: waited.append(label) or None)   # None = lease held past the timeout
+    assert not hasattr(build_tokens, "_quiet_wait")
     got = build_tokens.acquire(1, total=4, minimum=1, directory=str(tmp_path / "ssh"), poll_s=0.01, timeout_s=5, quiet_wait=False)
-    assert got and waited == []
+    assert got
     got.release() if hasattr(got, "release") else None
-    blocked = build_tokens.acquire(1, total=4, minimum=1, directory=str(tmp_path / "b"), poll_s=0.01, timeout_s=5)   # a build still waits
-    assert not blocked and waited == ["build"]
     import inspect, box_run
     assert "quiet_wait=False" in inspect.getsource(box_run.run)
 

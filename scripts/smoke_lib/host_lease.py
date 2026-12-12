@@ -479,6 +479,10 @@ def frame_jobs_workers():
     return max(1, mask.bit_count() - 1) if mask else None
 
 
+TIMING_PRIORITY_ENV = "MC2_GAME_PRIORITY"   # set by profile_4k for an XTX timing capture: the game runs NORMAL / ABOVE_NORMAL on its pinned cores
+TIMING_PRIORITY_CLASSES = {"NORMAL": 0x20, "ABOVE_NORMAL": 0x8000}
+
+
 def _set_affinity(handle, pid, mask) -> None:
     if sys.platform == "win32":
         import ctypes
@@ -498,6 +502,12 @@ def _set_affinity(handle, pid, mask) -> None:
     elif hasattr(os, "sched_setaffinity"):
         os.sched_setaffinity(pid, {i for i in range(max(os.cpu_count() or 0, mask.bit_length()) ) if mask & (1 << i)})   # every logical CPU of the host, never a fixed 16 (the box has 64)
     priority = "BELOW_NORMAL" if sys.platform == "win32" else "inherited"
+    boost = (os.environ.get(TIMING_PRIORITY_ENV) or "").upper()
+    if sys.platform == "win32" and boost in TIMING_PRIORITY_CLASSES:   # timing capture only: lane functional games stay BELOW_NORMAL
+        kernel.SetPriorityClass.argtypes = [wintypes.HANDLE, wintypes.DWORD]
+        kernel.SetPriorityClass.restype = wintypes.BOOL
+        if kernel.SetPriorityClass(handle, TIMING_PRIORITY_CLASSES[boost]):
+            priority = boost
     print(f"[host-affinity] pid={pid} mask={mask:#x} logical_cpus={mask.bit_count()} priority={priority}", file=sys.stderr, flush=True)
 
 

@@ -3111,17 +3111,6 @@ DEPLOY_ALLOWLIST = {
 }
 
 
-def wait_quiet_xtx_lease(target):
-    """PERF-40: a lane deploy (heavy file churn, so Defender work on the game CPUs) waits while an XTX timing run holds the quiet
-    lease. Bounded by the lease expiry. The owner's installs under A:/Games/mc2-opengl are never held back."""
-    from smoke_lib import quiet_lease
-    if target:
-        norm = Path(os.path.abspath(str(target))).as_posix().casefold().rstrip("/") + "/"
-        if norm.startswith("a:/games/mc2-opengl/"):
-            return
-    quiet_lease.wait_clear("deploy_payload")
-
-
 def refuse_golden_target(target):
     """Golden installs are read-only, including through a junction or override."""
     if target and any(p.name.casefold() in {"mc2-win64-v0.4c", "mc2-win64-0.4c"}
@@ -3737,7 +3726,6 @@ def main():
         ap.error("--shaders-only requires an existing lane install and cannot combine with other deploy modes")
     preset_target = TARGET_PRESETS.get(args.target, {}).get("target_dir")
     refuse_golden_target(args.target_dir or preset_target)
-    wait_quiet_xtx_lease(args.target_dir or preset_target)
     import quiet_output
     if quiet_output.wanted(args):
         quiet_output.install_quiet(name="deploy_payload")

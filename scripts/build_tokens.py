@@ -243,15 +243,6 @@ def count_edges(tree: str, targets=(), timeout: float = 120.0) -> int | None:
     return int(steps[-1]) if steps else None
 
 
-def _quiet_wait(label, timeout_s):
-    """Wait out the quiet-XTX lease (smoke_lib/quiet_lease.py). None only when timeout_s ran out first."""
-    try:
-        from smoke_lib import quiet_lease
-    except ImportError:
-        return 0.0
-    return quiet_lease.wait_clear(label, timeout_s=timeout_s)
-
-
 def _take(directory, total, limit):
     held = []
     for i in range(total):
@@ -282,8 +273,7 @@ def acquire(want: int, total: int | None = None, directory: str | None = None, p
     floor = min(want, build_floor() if minimum is None else minimum)
     warm = os.environ.get('_MC2_WARM_BUILD') == '1'
     start, announced, head_since = clock(), False, None
-    if not owner and quiet_wait and _quiet_wait("build", timeout_s) is None:   # PERF-40: an XTX timing run holds the quiet lease; owner builds never wait
-        return Tokens([], clock() - start, total)
+    # Builds never wait on the quiet-XTX lease (owner 12-11 22:50): they run BELOW_NORMAL on the compile cores, off the game cores. `quiet_wait` is kept for callers and ignored.
     ticket, held = None, []
     try:
         with _queue_lock(directory):
