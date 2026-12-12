@@ -16,6 +16,7 @@ layout(std430, set=MC2_SUN_TLAS_SET, binding=3) readonly buffer SunVboParams {
     uint sunTreesPresent;
     uint sunLampShadows;     // night and the player's ray-traced lamp shadow option (lpa_rtLampVisibility)
     uint sunLampMoverMask;   // movers a lamp ray traces (mechs included at night), 0 without a mover TLAS
+    uint sunWaterOcc[];      // water island only (PERF-55, vk_rt_scene.h sunCasterOccupancy); empty elsewhere
 };
 layout(set=MC2_SUN_TLAS_SET, binding=4) uniform sampler2DArray sunAlphaOff0;
 layout(set=MC2_SUN_TLAS_SET, binding=5) uniform sampler2DArray sunAlphaOff1;

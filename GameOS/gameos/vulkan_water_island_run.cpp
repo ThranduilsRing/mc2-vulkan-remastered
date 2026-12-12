@@ -752,7 +752,8 @@ static int run_water(
         VkDescriptorSet sunSet = VK_NULL_HANDLE;
         if (s->sunReady) {
             const auto sunTlas = mc2vk::rt::scene::sunShadowTlas();
-            if (sunTlas && mc2vk::rt::scene::writeSunCutouts(s->sunSets[par])) {
+            if (sunTlas && mc2vk::rt::scene::writeSunCutouts(s->sunSets[par],
+                    nat ? std::optional<float>(nat->waterElevation - 32.0f) : std::nullopt)) {
                 s->sunSets[par].writeTlas(s->device, 0, sunTlas);
                 sunSet = s->sunSets[par].set();
                 shadePipe = earlyWater ? s->pipeEarlySun.get() : s->pipeSun.get();

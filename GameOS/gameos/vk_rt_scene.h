@@ -88,6 +88,12 @@ constexpr uint32_t sunMoversPresentBits(bool haveTlas, bool dirty, uint32_t move
 }
 static_assert((kMaskSunProp & kMaskCutout) == 0);
 
+// PERF-55 S1: which receiver cells a sun ray from z >= floorZ can reach a static caster from, so a water pixel elsewhere skips its prop rays
+// (same result: lit). Words: 4 sun bits, origin x, origin y, 1 / cell, nx, ny, floor z, then one bit per cell (row major); a cell outside the grid
+// is clear. Empty (no skip) when the sun cone is not fully above the horizon or a caster box is not finite. water_geom.frag reads it.
+struct SunCasterBox { float min[3], max[3]; };
+std::vector<uint32_t> sunCasterOccupancy(std::span<const SunCasterBox> casters, const float (&sun)[4], float floorZ);
+
 // The sun bits of a static prop's instance mask: none when the type is not sun-eligible, else its set.
 constexpr uint8_t sunPropMask(bool eligible, bool hasCutoutGeometry) {
     return eligible ? static_cast<uint8_t>(hasCutoutGeometry ? kMaskCutout : kMaskSunProp) : 0;
@@ -395,7 +401,8 @@ bool prewarmTerrainSun();
 void prewarmTerrainSunVisibility(const Mc2TerrainTier1Feed& feed, bool fineHeights);
 // Writes the sun ray's alpha-cutout resources (kSunShadowBindings 1..11, binding 3 also says whether any mover is in the movers TLAS) and the movers-only TLAS (12) into `set`; false (set unusable this frame) until the prop materials, VBO and
 // colour-prop alpha arrays exist. Call beside writeTlas, for the set drawn this frame.
-bool writeSunCutouts(RayQuerySet& set);
+// waterFloorZ (the water island only): appends sunCasterOccupancy for receivers at or above that height to binding 3.
+bool writeSunCutouts(RayQuerySet& set, std::optional<float> waterFloorZ = std::nullopt);
 bool sunMoversDemanded();
 bool sunMoversReady();
 // True when recordMovers will place this live rigid leaf in the movers TLAS (its shadow is ray traced); false keeps it in the raster mover map.

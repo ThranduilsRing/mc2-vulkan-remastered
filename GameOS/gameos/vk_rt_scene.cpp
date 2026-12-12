@@ -289,6 +289,11 @@ public:
     };
     uint64_t sunParamsFrame = ~0ull;
     std::vector<SunParamsSlice> sunParams;
+    // PERF-55 S1: sunCasterOccupancy of the published static casters, rebuilt when the snapshot, the sun or the floor changes.
+    std::vector<uint32_t> waterOcc;
+    std::chrono::steady_clock::time_point waterOccSnapshot{};
+    std::array<float, 5> waterOccKey{};   // sun, floor z
+    uint32_t waterOccBuilds = 0;
     uint64_t livePropsFrame = ~0ull;
     std::vector<LiveProp> liveProps;
     TerrainSunBake sunBake;
@@ -1067,7 +1072,51 @@ VkAccelerationStructureKHR_T* sunShadowTlas() {
     return (s.tlas ? s.tlas : s.moverTlas).get();   // no static snapshot (a map without props): the mover TLAS stands in
 }
 
-bool writeSunCutouts(RayQuerySet& set) {
+// PERF-55 S1: world boxes of the instances the static sun ray (mask 0x0C) can hit; one without BLAS bounds disables the skip (infinite box).
+static void updateWaterOcc(State& s, float floorZ) {
+    float sun[4]{};
+    if (!s.tlas || !readMoverShadowSun(sun)) {
+        s.waterOcc.clear();
+        s.waterOccKey = {};
+        return;
+    }
+    const std::array<float, 5> key{sun[0], sun[1], sun[2], sun[3], floorZ};
+    if (key == s.waterOccKey && s.waterOccSnapshot == s.sunBake.published) return;
+    const auto t0 = std::chrono::steady_clock::now();
+    s.waterOccKey = key;
+    s.waterOccSnapshot = s.sunBake.published;
+    constexpr float inf = std::numeric_limits<float>::infinity();
+    std::vector<SunCasterBox> boxes;
+    for (const auto& instance : s.staticInst) {
+        if (!(instance.mask & (kMaskSunProp | kMaskCutout))) continue;
+        SunCasterBox box{{-inf, -inf, -inf}, {inf, inf, inf}};
+        if (const auto it = s.sunCasterBounds.find(instance.accelerationStructureReference); it != s.sunCasterBounds.end()) {
+            const auto& local = it->second;
+            for (int axis = 0; axis < 3; ++axis) {
+                const auto& row = instance.transform.matrix[axis];
+                float lo = row[3], hi = row[3];
+                for (int j = 0; j < 3; ++j) {
+                    const float a = row[j] * local[j], b = row[j] * local[j + 3];
+                    lo += std::min(a, b);
+                    hi += std::max(a, b);
+                }
+                box.min[axis] = lo;
+                box.max[axis] = hi;
+            }
+        }
+        boxes.push_back(box);
+    }
+    s.waterOcc = sunCasterOccupancy(boxes, sun, floorZ);
+    if (++s.waterOccBuilds <= 8) {
+        uint32_t cells = 0, setCells = 0;
+        if (!s.waterOcc.empty()) cells = s.waterOcc[7] * s.waterOcc[8];
+        for (size_t i = 10; i < s.waterOcc.size(); ++i) setCells += static_cast<uint32_t>(std::popcount(s.waterOcc[i]));
+        MC2_EVENT(Vk, "VK_RT_SCENE", 1, "water sun occupancy casters={} cells={} set={} words={} sun=({:.3f},{:.3f},{:.3f},{:.4f}) floor={:.1f} ms={:.2f}",
+                  boxes.size(), cells, setCells, s.waterOcc.size(), sun[0], sun[1], sun[2], sun[3], floorZ, msSince(t0));
+    }
+}
+
+bool writeSunCutouts(RayQuerySet& set, std::optional<float> waterFloorZ) {
     VulkanContext* ctx = rayContext();
     if (!ctx || !State::exists()) return false;
     State& s = State::instance();
@@ -1108,6 +1157,18 @@ bool writeSunCutouts(RayQuerySet& set) {
         std::memcpy(slice.ptr, params.data(), sizeof(params));
         s.sunParams.push_back({params, slice});
     }
+    FrameAlloc waterSlice;   // the params plus the occupancy tail (PERF-55); every other receiver keeps the bare params (empty tail: trace)
+    if (waterFloorZ) {
+        updateWaterOcc(s, *waterFloorZ);
+        if (!s.waterOcc.empty()) {
+            const size_t tail = s.waterOcc.size() * sizeof(uint32_t);
+            waterSlice = ctx->frameAlloc(sizeof(params) + tail);
+            if (!waterSlice) return false;
+            std::memcpy(waterSlice.ptr, params.data(), sizeof(params));
+            std::memcpy(static_cast<uint8_t*>(waterSlice.ptr) + sizeof(params), s.waterOcc.data(), tail);
+        }
+    }
+    const FrameAlloc& paramSlice = waterSlice ? waterSlice : slice;
     const VkDevice dev = ctx->device();
     set.writeTlas(dev, 12, (s.moverTlas ? s.moverTlas : s.tlas).get());   // no mover TLAS yet: the static one (movers are absent from it, so nothing is hit twice)
     if (!s.sunSampler) {
@@ -1120,11 +1181,11 @@ bool writeSunCutouts(RayQuerySet& set) {
     }
     set.writeBuffer(dev, 1, s.materials.get());
     set.writeBuffer(dev, 2, s.uvIndex.get());
-    set.writeBuffer(dev, 3, slice.buffer, slice.offset, slice.size);
+    set.writeBuffer(dev, 3, paramSlice.buffer, paramSlice.offset, paramSlice.size);
     const auto& bake = s.sunBake;
     const bool cached = bake.visibility && bake.batch && bake.snapshot == bake.published;
     if (cached) set.writeBuffer(dev, 13, bake.visibility.get());
-    else set.writeBuffer(dev, 13, slice.buffer, slice.offset, slice.size);
+    else set.writeBuffer(dev, 13, slice.buffer, slice.offset, sizeof(params));   // header-sized: no cache
     const VkImageView off0 = reinterpret_cast<VkImageView>(off ? offViews[0] : onViews[0]);
     const VkImageView on0 = reinterpret_cast<VkImageView>(on ? onViews[0] : offViews[0]);
     for (uint32_t b = 0; b < mc2::prop_buckets::kMaxBuckets; ++b) {   // a missing bucket or array binds the nearest valid one

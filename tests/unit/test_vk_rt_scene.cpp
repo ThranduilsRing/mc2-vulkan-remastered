@@ -2,6 +2,10 @@
 // object ID, the prop transform into MC2 world, the terrain surface the BLAS traces (coarse and 4x fine) and its chunking, and the packet index rebase.
 #include "doctest.h"
 
+#include <algorithm>
+#include <bit>
+#include <cmath>
+#include <random>
 #include <vector>
 
 #define MC2_RT_PURE_ONLY
@@ -655,4 +659,52 @@ TEST_CASE("rt scene cutout classes: a non-finite uv or a missing plane stays mix
     CHECK(classifyCutoutTriangle(e, corner, 1.0f, 1.0f) == CutoutClass::Mixed);   // the passing texel sits inside the box
     edge[(3 * 4 + 3) * 4 + 3] = 127;
     CHECK(classifyCutoutTriangle(AlphaCoverage(edge, 4, 4), corner, 1.0f, 1.0f) == CutoutClass::Transparent);
+}
+
+TEST_CASE("PERF-55: a clear occupancy cell has no sun-cone ray into any caster box") {
+    std::mt19937 rng(55);
+    auto uni = [&](float a, float b) { return std::uniform_real_distribution<float>(a, b)(rng); };
+    for (int scene = 0; scene < 6; ++scene) {
+        const float sun[4] = {uni(-0.7f, 0.7f), uni(-0.7f, 0.7f), uni(0.3f, 0.9f), uni(0.0f, 0.05f)};
+        std::vector<SunCasterBox> casters;
+        for (int i = 0; i < 12; ++i) {
+            const float x = uni(-3000.0f, 3000.0f), y = uni(-3000.0f, 3000.0f);
+            casters.push_back({{x, y, -20.0f}, {x + uni(5.0f, 200.0f), y + uni(5.0f, 200.0f), uni(-40.0f, 300.0f)}});
+        }
+        constexpr float floorZ = -32.0f;
+        const std::vector<uint32_t> occ = sunCasterOccupancy(casters, sun, floorZ);
+        REQUIRE(occ.size() >= 10);
+        auto mayHit = [&](float px, float py) {
+            const float cx = (px - std::bit_cast<float>(occ[4])) * std::bit_cast<float>(occ[6]);
+            const float cy = (py - std::bit_cast<float>(occ[5])) * std::bit_cast<float>(occ[6]);
+            if (cx < 0.0f || cy < 0.0f || cx >= static_cast<float>(occ[7]) || cy >= static_cast<float>(occ[8])) return false;
+            const uint32_t bit = static_cast<uint32_t>(cx) + static_cast<uint32_t>(cy) * occ[7];
+            return (occ[10 + bit / 32] & (1u << (bit % 32))) != 0u;
+        };
+        const float len = std::sqrt(sun[0] * sun[0] + sun[1] * sun[1] + sun[2] * sun[2]);
+        int hits = 0, missed = 0;
+        for (int i = 0; i < 20000; ++i) {
+            const SunCasterBox& c = casters[i % casters.size()];
+            // A point inside the box, traced back along one ray of the cone: the receiver it came from must be marked.
+            const float q[3] = {uni(c.min[0], c.max[0]), uni(c.min[1], c.max[1]), uni(std::min(c.min[2], c.max[2]), std::max(c.min[2], c.max[2]))};
+            const float l[3] = {sun[0] / len, sun[1] / len, sun[2] / len};
+            const float h = std::hypot(l[0], l[1]);
+            const float t[3] = {h > 1e-3f ? l[1] / h : 1.0f, h > 1e-3f ? -l[0] / h : 0.0f, 0.0f};
+            const float bi[3] = {l[1] * t[2] - l[2] * t[1], l[2] * t[0] - l[0] * t[2], l[0] * t[1] - l[1] * t[0]};
+            const float a = uni(0.0f, 6.2831853f), r = uni(0.0f, sun[3]);
+            float d[3];
+            for (int k = 0; k < 3; ++k) d[k] = l[k] + r * (std::cos(a) * t[k] + std::sin(a) * bi[k]);
+            const float dl = std::sqrt(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]);
+            for (float& v : d) v /= dl;
+            const float s = uni(0.0f, 510.0f);
+            const float p[3] = {q[0] - s * d[0], q[1] - s * d[1], q[2] - s * d[2]};
+            if (p[2] < floorZ || q[2] > c.max[2]) continue;
+            ++hits;
+            missed += mayHit(p[0], p[1]) ? 0 : 1;
+        }
+        CHECK(hits > 100);
+        CHECK(missed == 0);
+    }
+    const float low[4] = {1.0f, 0.0f, 0.01f, 0.05f};
+    CHECK(sunCasterOccupancy({}, low, 0.0f).empty());   // the cone dips below the horizon: no table, every pixel traces
 }
