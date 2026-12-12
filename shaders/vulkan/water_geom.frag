@@ -42,6 +42,21 @@ const float kSwashScale = 100.0, kSwashAmp = 0.30;
 #include "include/debug_view_vk.glsl"
 #ifdef MC2_RT_SUN_SHADOWS
 #include "include/rt_sun_shadow.glsl"
+// PERF-55 S1: false only where no sun-cone ray from p can reach a static caster's box, so the prop rays could only answer "lit".
+bool waterSunPropMayHit(vec3 p) {
+    if (sunWaterOcc.length() < 10 || floatBitsToUint(moverFrame.sun) != uvec4(sunWaterOcc[0], sunWaterOcc[1], sunWaterOcc[2], sunWaterOcc[3])) return true;
+    if (p.z < uintBitsToFloat(sunWaterOcc[9])) return true;
+    vec2 c = (p.xy - vec2(uintBitsToFloat(sunWaterOcc[4]), uintBitsToFloat(sunWaterOcc[5]))) * uintBitsToFloat(sunWaterOcc[6]);
+    uvec2 n = uvec2(sunWaterOcc[7], sunWaterOcc[8]);
+    if (any(lessThan(c, vec2(0.0))) || any(greaterThanEqual(c, vec2(n)))) return false;
+    uint bit = uint(c.x) + uint(c.y) * n.x;
+    return (sunWaterOcc[10u + (bit >> 5)] & (1u << (bit & 31u))) != 0u;
+}
+// rtMoverSunVisibility with the static-prop rays (mask 0x04) left out where they cannot hit; the mover ray is unchanged.
+float waterRtSunVisibility(vec3 p) {
+    if (waterSunPropMayHit(p)) return rtMoverSunVisibility(p, vec3(0.0, 0.0, 1.0), moverFrame.sun.xyz);
+    return moverShadowFloor(0.4) >= 0.999 ? 1.0 : rtSunVisibilityMasked(p, vec3(0.0, 0.0, 1.0), moverFrame.sun.xyz, 0x02u, false);
+}
 #endif
 #include "../include/render_contract.hglsl"
 #define MC2_FOG_HAZE_FN 1
@@ -1001,7 +1016,7 @@ void main(void)
     if (kLowWater == 0 && debugMode != 4 && waveLOD > 0.0 && moverW > 0.0) {
         float moverLit = moverVisibility(WorldPos,vec3(0.0,0.0,1.0));
 #ifdef MC2_RT_SUN_SHADOWS
-        moverLit = min(moverLit, rtMoverSunVisibility(WorldPos, vec3(0.0,0.0,1.0), moverFrame.sun.xyz));   // mechs are RT-only
+        moverLit = min(moverLit, waterRtSunVisibility(WorldPos));   // mechs are RT-only
 #endif
         moverLit = mix(1.0, moverLit, moverW);
         col *= mix(moverShadowFloor(0.4),1.0,moverLit);
