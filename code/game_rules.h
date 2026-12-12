@@ -77,13 +77,21 @@ inline GameRules battleTechPreset() {
     return r;
 }
 
-// What a NEW campaign starts from and what the dialog's DEFAULTS button returns to (owner, 11-26): the stock rules with the two Magic
-// gameplay packs on and the Magic Enhanced AI (owner 12-03: "change the default brain to the magic brain"). Only the new-campaign paths use it: GameRules{}
-// stays the old-save and networked baseline, so an old save without a Mods key plays exactly as before.
-inline GameRules newCampaignDefaults() {
+// What a NEW campaign starts from and what the dialog's DEFAULTS button returns to. Owner 12-11 (issues #56/#57; supersedes the 11-26 packs
+// default and the 12-03 Magic AI default):
+//  - the STOCK campaign is fully vanilla: no Magic Ballistic Weapons (stock compbas: stock autocannon sizes, no MCO-only parts), no Magic
+//    Gamesys Tweaks, the stock AI;
+//  - any NON-STOCK campaign (community / mod campaigns: MCO, Exodus, Carver, MC2X...) starts on the Magic Enhanced AI (they are tuned for
+//    it); the weapon and gamesys packs stay off unless the campaign's own mod ships or requires them. The caller judges stock by
+//    PlayerFrontEnd::activeModId().empty() once the campaign's layers are mounted (code/mainmenu.cpp beginCampaignRules).
+// Every mod toggle and the AI stay editable at any time, in a running campaign too. compat-core stays: it only adds MC2X/MCO mech models
+// (205 object tables, ships no compbas; the one stock object it overrides is lightcopter.csv). Only the new-campaign paths use this:
+// GameRules{} stays the old-save and networked baseline, so an old save without a Mods key plays exactly as before, and a save that
+// names its mods keeps them.
+inline GameRules newCampaignDefaults(bool stockCampaign = true) {
     GameRules r;
-    r.mods = "magic-ballistic-weapons,magic-gamesys-tweaks,compat-core";
-    r.ai = 1;   // Magic Enhanced (Magic ABL 1.45)
+    r.mods = "compat-core";
+    r.ai = stockCampaign ? 0 : 1;   // Original (stock) AI for stock; Magic Enhanced (Magic ABL 1.45) for mod campaigns
     return r;
 }
 

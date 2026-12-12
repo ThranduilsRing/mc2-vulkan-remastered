@@ -108,8 +108,8 @@ std::string modName(std::size_t i) {
 	if (a.id == "sample_equipment") return "HOT MEDIUM LASER";
 	if (a.id == "sample_new_variant") return "ATLAS SAMPLER";
 	if (a.id == "sample_variant") return "ATLAS LASERBOAT";
-	if (a.id == "magic-ballistic-weapons") return "MAGIC BALLISTIC WEAPONS";
-	if (a.id == "magic-gamesys-tweaks") return "MAGIC GAMESYS TWEAKS";
+	if (a.id == "magic-ballistic-weapons") return "MAGIC BALLISTIC WEAPONS (REBALANCE)";
+	if (a.id == "magic-gamesys-tweaks") return "MAGIC GAMESYS TWEAKS (REBALANCE)";
 	return a.name.substr(0, a.name.find(" ("));
 }
 std::string modDescription(std::size_t i) {
@@ -121,8 +121,8 @@ std::string modDescription(std::size_t i) {
 	if (a.id == "sample_equipment") return "Adds a harder-hitting medium laser.";
 	if (a.id == "sample_new_variant") return "Adds an Atlas with ER PPC and large laser.";
 	if (a.id == "sample_variant") return "Adds an Atlas loaded with energy weapons.";
-	if (a.id == "magic-ballistic-weapons") return "Rebalanced ballistics and new weapons.";
-	if (a.id == "magic-gamesys-tweaks") return "Retuned ranges, sensors and pilot skills.";
+	if (a.id == "magic-ballistic-weapons") return "Changes stock weapon sizes and stats and adds or restores parts (Mk II ECM, advanced sensors). OFF = stock MechCommander 2 weapons and parts.";
+	if (a.id == "magic-gamesys-tweaks") return "Retunes weapon ranges, sensors and AI pilot skills. OFF = stock MechCommander 2 values.";
 	return "Adds gameplay content for this campaign.";
 }
 std::string includedPack(std::size_t i, std::string_view selection) {
@@ -192,10 +192,11 @@ bool GameRulesDialog::init()
 	return true;
 }
 
-void GameRulesDialog::begin( const mc2::rules::GameRules& start, bool campaignStart )
+void GameRulesDialog::begin( const mc2::rules::GameRules& start, bool campaignStart, bool runningCampaign )
 {
 	working = start;
-	editMods = campaignStart;
+	editMods = true;	// owner 12-11: every mod row and the AI are editable at any time, a running campaign included
+	inCampaign = runningCampaign;
 	setDefsElementText("game.mcl_gamerules.button.accept", campaignStart ? "LAUNCH" : "APPLY");
 	focusRow = -1;
 	showFocus = false;
@@ -383,7 +384,7 @@ int GameRulesDialog::ModsPanel::handleMessage(unsigned long message, unsigned lo
 		return 0;
 	}
 	if (who == kDefaults && owner->editMods) {
-		owner->working.mods = mc2::rules::newCampaignDefaults().mods;
+		owner->working.mods = mc2::rules::newCampaignDefaults( PlayerFrontEnd::activeModId().empty() ).mods;
 		owner->refreshMods();
 		return 0;
 	}
@@ -425,7 +426,8 @@ void GameRulesDialog::refreshMods()
         }
     }
     if (const auto pack = includedPack(highlightedMod, working.mods); !pack.empty()) description = "Included in " + pack + " (ON). These mechs and models are already available.";
-    if (!editMods) description += " Start a new campaign to change mods.";
+    if (inCampaign && highlightedMod >= static_cast<int>(kBuiltins) && modId(highlightedMod) != "@purchase-vehicles")
+        description += " In a running campaign APPLY rebuilds the weapon list: a part that no longer exists or fits is removed from its mech and refunded.";
     modsPanel.setDefsElementText("game.mcl_gamerules.text.description", modNotice.empty() ? description : modNotice);
 
 }
@@ -480,7 +482,7 @@ int GameRulesDialog::handleMessage( unsigned long, unsigned long who )
 	else if ( who == kDefaults )
 	{
 		auto mods = working.mods;
-		working = editMods ? mc2::rules::newCampaignDefaults() : mc2::rules::GameRules{};
+		working = mc2::rules::newCampaignDefaults( PlayerFrontEnd::activeModId().empty() );
 		working.mods = std::move(mods);
 	}
 	else if ( who == kAdvanced )

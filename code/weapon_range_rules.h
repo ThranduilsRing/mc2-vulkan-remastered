@@ -42,7 +42,7 @@ struct ClassTable {
     constexpr ClassTable() {
         for (auto& c : of) c = -1;
         const auto put = [this](int cls, std::initializer_list<int> ids) { for (int id : ids) of[id] = static_cast<signed char>(cls); };
-        // The stock table plus the rows the magic-ballistic-weapons mod (on by default in a new campaign) puts back (98, 105, 107, 116-118,
+        // The stock table plus the rows the magic-ballistic-weapons mod (opt-in since 12-11; was on by default) puts back (98, 105, 107, 116-118,
         // 121, 122, 126, 131-134, 136, 148); the Anti-Missile Systems (106, 115) have no range band.
         put(0, {139, 140, 141, 142, 143, 144, 147, 148, 150, 151, 152, 153, 156});   // lasers
         put(1, {145, 146, 154});                                                     // PPC, ER PPC
