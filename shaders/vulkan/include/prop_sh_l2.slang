@@ -1,4 +1,4 @@
-vec3 evalShL2(vec3 n, vec3 sh[9]) {
+float3 evalShL2(float3 n, float3 sh[9]) {
     const float kSH_c1 = 0.429043;
     const float kSH_c2 = 0.511664;
     const float kSH_c3 = 0.743125;

@@ -104,7 +104,7 @@ def numbered(stripped: str):
 # ---------------------------------------------------------------------------
 SHADER_GLOBS = ("shaders/**/*.vert", "shaders/**/*.frag", "shaders/**/*.hglsl",
                 "shaders/**/*.comp", "shaders/**/*.glsl", "shaders/**/*.tese",
-                "shaders/**/*.tesc", "shaders/**/*.geom")
+                "shaders/**/*.tesc", "shaders/**/*.geom", "shaders/vulkan/valley_fog.frag.slang")
 
 # Directories excluded from the shader sweep: contract FIXTURES exist to be
 # compiled, not to ship pixels.
@@ -153,7 +153,7 @@ RE_INLINE_ADD = re.compile(
 # --- Category C: which TG_LIGHT_* types each shader actually dispatches -----
 #
 # NAMED CONSTANTS ARE NOT ENOUGH, and assuming they were produced a WRONG map.
-# shaders/vulkan/color_prop_tier1.vert:284 dispatches INFINITE and
+# shaders/vulkan/color_prop_tier1.vert.slang:284 dispatches INFINITE and
 # INFINITEWITHFALLOFF as bare integers -- `lt == 1 || lt == 2` -- while naming
 # only TG_LIGHT_AMBIENT. A named-constants-only scan reports that shader as
 # "AMBIENT only", which is false and would have been pinned as false. Fold the
@@ -253,7 +253,7 @@ def scan(verbose_sink=None):
 # ---------------------------------------------------------------------------
 BASELINE = {'ambient_floor_scalar': [('shaders/vulkan/water_geom.frag', 'SKY_AMBIENT', 'uEnv.cementSky.w')],
  'ambient_fill_vec3': [],
- 'inline_light_floor': [('0.25+0.55', 'add:ndl', 'shaders/vulkan/valley_fog.frag')],   # INTENTIONAL: docs/lighting-divergence-map.md
+ 'inline_light_floor': [('0.25+0.55', 'add:ndl', 'shaders/vulkan/valley_fog.frag.slang')],   # INTENTIONAL: docs/lighting-divergence-map.md
  'light_type_dispatch': (('shaders/vulkan/mech_tier1.vert',
                           ('AMBIENT',
                            'INFINITE',

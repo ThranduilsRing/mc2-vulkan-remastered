@@ -385,7 +385,7 @@ if(MC2_VULKAN)
     # VK-P9a WATER-INTEROP: bake water_geom.{vert,frag} (procedural water mesh VS +
     # base-layer FS for the first VK GEOMETRY region). SPIR-V loaded at runtime by
     # vulkan_water_island.cpp via load_spv(spv_dir()+"water_geom.*.spv").
-    # VK-P11 STATIC-PROP COLOR: bake color_prop_tier1.{vert,frag} for the in-place
+    # VK-P11 STATIC-PROP COLOR: bake color_prop_tier1.{vert,frag}.slang for the in-place
     # shared-GBuffer prop path. The retired Tier-0 color_prop shaders are no longer
     # baked or deployed.
     # VK-P10 TERRAIN TIER-1: bake terrain_tier1.{vert,frag} (LOD0 terrain co-write VS
@@ -403,7 +403,7 @@ if(MC2_VULKAN)
     # GpuParticle SSBO + untextured colored soft-blob FS). SPIR-V loaded at runtime by
     # vulkan_vfx_island.cpp via load_spv(spv_dir()+"vfx_particle.*.spv").
     # VALLEY-FOG (ground-fog-4): the valley fog banks' fragment stage
-    # is baked from shaders/vulkan/valley_fog.frag (the fullscreen triangle comes from fullscreen_tri.vert.spv, shared by every fullscreen pass).
+    # is baked from shaders/vulkan/valley_fog.frag.slang (the fullscreen triangle comes from fullscreen_tri.vert.spv, shared by every fullscreen pass).
     # SLANG-CONVERT batch 01: fullscreen_tri, hud_color and hud_tex are Slang-produced
     # (discovered by the *.slang glob below); their .spv output names are unchanged.
     # SLANG-CONVERT batch 02: aa_fxaa, aa_smaa_edges, aa_smaa_weights, aa_smaa_blend,
@@ -423,24 +423,19 @@ if(MC2_VULKAN)
     # vfx_vegetation_shade_rt are Slang-produced the same way (thin variant wrappers
     # carry the VFX_INDEXED / VEGETATION_SHADE_EARLY_TESTS / MC2_RT_SUN_SHADOWS defines;
     # the shade_rt wrapper keeps the rt_sun_shadow -allow-glsl bridge).
-    set(MC2_VK_SHADER_BASENAMES valley_fog water_geom shadow_mech color_prop_tier1 terrain_tier1 terrain_tier1_skirt mech_tier1 mech_depth terrain_overlay_tier1 terrain_decal_tier1 shoreline screen_shadow_csm screen_shadow_soften postprocess)
+    # Batch 08 uses the Slang glob, including the screen_shadow_rt, valley_fog_rt
+    # and color_prop_tier1_rt fragment wrappers (same output names and TLAS sets).
+    set(MC2_VK_SHADER_BASENAMES water_geom shadow_mech terrain_tier1 terrain_tier1_skirt mech_tier1 mech_depth terrain_overlay_tier1 terrain_decal_tier1 shoreline postprocess)
     set(MC2_VK_SPV_OUTPUTS "")
-    list(APPEND MC2_VK_SHADER_BASENAMES terrain_tier1_rt screen_shadow_rt)
+    list(APPEND MC2_VK_SHADER_BASENAMES terrain_tier1_rt)
     set(MC2_VK_SHADER_SRC_ALIAS_terrain_tier1_rt_frag terrain_tier1)
     set(MC2_VK_SHADER_DEFINES_terrain_tier1_rt_frag -DMC2_RT_SUN_SHADOWS=1)
-    set(MC2_VK_SHADER_SRC_ALIAS_screen_shadow_rt_frag screen_shadow_csm)
-    set(MC2_VK_SHADER_DEFINES_screen_shadow_rt_frag -DMC2_RT_SUN_SHADOWS=1)
-    list(APPEND MC2_VK_SHADER_BASENAMES valley_fog_rt)
-    set(MC2_VK_SHADER_SRC_ALIAS_valley_fog_rt_frag valley_fog)
-    set(MC2_VK_SHADER_DEFINES_valley_fog_rt_frag -DMC2_RT_SUN_SHADOWS=1 -DMC2_SUN_TLAS_SET=2)
     list(APPEND MC2_VK_SHADER_BASENAMES terrain_overlay_tier1_rt terrain_decal_tier1_rt)
     set(MC2_VK_SHADER_SRC_ALIAS_terrain_overlay_tier1_rt_frag terrain_overlay_tier1)
     set(MC2_VK_SHADER_DEFINES_terrain_overlay_tier1_rt_frag -DMC2_RT_SUN_SHADOWS=1 -DMC2_SUN_TLAS_SET=2)
     set(MC2_VK_SHADER_SRC_ALIAS_terrain_decal_tier1_rt_frag terrain_decal_tier1)
     set(MC2_VK_SHADER_DEFINES_terrain_decal_tier1_rt_frag -DMC2_RT_SUN_SHADOWS=1 -DMC2_SUN_TLAS_SET=2)
-    list(APPEND MC2_VK_SHADER_BASENAMES color_prop_tier1_rt water_geom_rt water_geom_early_rt)
-    set(MC2_VK_SHADER_SRC_ALIAS_color_prop_tier1_rt_frag color_prop_tier1)
-    set(MC2_VK_SHADER_DEFINES_color_prop_tier1_rt_frag -DMC2_RT_SUN_SHADOWS=1 -DMC2_SUN_TLAS_SET=2)
+    list(APPEND MC2_VK_SHADER_BASENAMES water_geom_rt water_geom_early_rt)
     set(MC2_VK_SHADER_SRC_ALIAS_water_geom_rt_frag water_geom)
     set(MC2_VK_SHADER_DEFINES_water_geom_rt_frag -DMC2_RT_SUN_SHADOWS=1 -DMC2_SUN_TLAS_SET=2)
     set(MC2_VK_SHADER_SRC_ALIAS_water_geom_early_rt_frag water_geom)
@@ -450,7 +445,6 @@ if(MC2_VULKAN)
     set(MC2_VK_SHADER_SRC_ALIAS_water_geom_early_frag water_geom)
     set(MC2_VK_SHADER_DEFINES_water_geom_early_frag -DWATER_EARLY_TESTS=1)
     list(APPEND MC2_VK_SHADER_BASENAMES mech_skin)
-    list(APPEND MC2_VK_SHADER_BASENAMES rt_terrain_sun_bake)
     # Output stages that bake from another basename's source: the skirt pipeline needs its
     # own .frag.spv name but runs the main-patch fragment program, so one source feeds both.
     # check-vk-pipeline-layout.py carries the same alias.

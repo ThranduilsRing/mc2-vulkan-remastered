@@ -13,7 +13,7 @@
 #   must keep doing so. Vulkan shaders can include the same helpers by relative
 #   path (water_geom.frag does). Older ports inline the helper's literal value;
 #   those remaining writes are frozen here so they cannot silently drift.
-#   It already had. See the color_prop_tier1.frag entry below.
+#   It already had. See the color_prop_tier1.frag.slang entry below.
 #
 # WHAT AN ENTRY ACTUALLY BUYS YOU -- READ THIS BEFORE ADDING ONE
 #   An entry exempts ONE EXACT WRITE EXPRESSION, not a file and not a shader.
@@ -68,8 +68,8 @@
 # Authored materials select a mapped Stuff-space normal; absent IDs retain vNormalStuff.
 # Rechecked render_contract.hglsl: solid noSelfShadow=0.25, alphaTest noSelfShadow=0.1875; class selection unchanged.
 # Trees retain rc_pixelHandlesOwnShadow (>0.5); exact-fp16 0.96875 distinguishes solids from terrain for ground HUD.
-# Rechecked screen_shadow_csm.frag:28 (>0.5), motion_vectors.frag:51 (<0.95), impact_decal.frag:40 (>0.75): all unchanged.
-shaders/vulkan/color_prop_tier1.frag::oGBuffer1 = vec4(normalize(treeMaterial ? mc2ToRender(outputNormalStuff) : outputNormalStuff) * 0.5 + 0.5, treeMaterial ? 0.96875 : alphaTestClass ? 0.1875 : 0.25);
+# Rechecked screen_shadow_csm.frag.slang:28 (>0.5), motion_vectors.frag:51 (<0.95), impact_decal.frag:40 (>0.75): all unchanged.
+shaders/vulkan/color_prop_tier1.frag.slang::oGBuffer1 = float4(normalize(treeMaterial ? mc2ToRender(outputNormalStuff) : outputNormalStuff) * 0.5 + 0.5, treeMaterial ? 0.96875 : alphaTestClass ? 0.1875 : 0.25);
 
 # MECHS. a = 0.0 == rc_gbuffer1_screenShadowEligible() (render_contract.hglsl:27-29).
 # Matches the GL producer mech.frag:428 `rc_gbuffer1_screenShadowEligible(N_gbuf)`.
@@ -80,7 +80,7 @@ shaders/vulkan/color_prop_tier1.frag::oGBuffer1 = vec4(normalize(treeMaterial ? 
 shaders/vulkan/mech_tier1.frag::oGBuffer1 = vec4(Nshade * 0.5 + 0.5, 0.0);
 
 # TERRAIN, main pass: the encoded terrain normal with a = (248 + 7 * the shadow term) / 255 (255/255 unshadowed; 8-bit levels, so deep shadow stays apart from trees at 247). Terrain handles its
-# own shadow in-shader, hence a > 0.5 (the rc_pixelHandlesOwnShadow threshold); screen_shadow_soften.frag reads the term back.
+# own shadow in-shader, hence a > 0.5 (the rc_pixelHandlesOwnShadow threshold); screen_shadow_soften.frag.slang reads the term back.
 # (The flatUp (0.5, 0.5, 1.0, 1.0) write was removed in W137.)
 shaders/vulkan/terrain_tier1.frag::GBuffer1 = vec4(gbufN * 0.5 + 0.5, (248.0 + 7.0 * gbufShadow) / 255.0);
 
@@ -114,7 +114,7 @@ shaders/vulkan/terrain_tier1.frag::GBuffer1 = vec4(0.5,0.5,1.0,1.0);
 # (GL: SRC_ALPHA of this a=1 value == replace), the overlay pipeline is opaque.
 shaders/vulkan/terrain_overlay_tier1.frag::GBuffer1 = vec4(0.5, 0.5, 1.0, 1.0);
 # ShadowSoften: overlays and decals keep a = shadow-handled flat-up but carry their in-shader shadow term in the terrain class band ((248 + 7 * term) / 255),
-# read only by screen_shadow_soften.frag; every consumer of 'a' sees > 247.5 / 255 (handles its own shadow), as with a = 1.0.
+# read only by screen_shadow_soften.frag.slang; every consumer of 'a' sees > 247.5 / 255 (handles its own shadow), as with a = 1.0.
 shaders/vulkan/terrain_overlay_tier1.frag::GBuffer1 = vec4(0.5, 0.5, 1.0, (248.0 + 7.0 * shadow) / 255.0);
 shaders/vulkan/terrain_decal_tier1.frag::GBuffer1 = vec4(0.5, 0.5, 1.0, (248.0 + 7.0 * decalTerm) / 255.0);
 
