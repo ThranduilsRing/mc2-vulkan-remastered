@@ -23,6 +23,7 @@ import sys
 import time
 import argparse
 import json
+import contextlib
 from contextlib import contextmanager
 from pathlib import Path
 
@@ -249,7 +250,15 @@ def _quiet_wait(label, timeout_s):
         from smoke_lib import quiet_lease
     except ImportError:
         return 0.0
-    return quiet_lease.wait_clear(label, timeout_s=timeout_s)
+    # A deploy_payload phase clock (tree cook 900 s, deploy 1800 s) must not burn while a cook waits behind the lease:
+    # the wait is queueing, not work, and a timeout there os._exit()s the deploy and half-deploys the install.
+    paused = None
+    for modname in ("deploy_payload", "__main__"):
+        paused = getattr(sys.modules.get(modname), "phase_paused", None)
+        if paused:
+            break
+    with (paused() if paused else contextlib.nullcontext()):
+        return quiet_lease.wait_clear(label, timeout_s=timeout_s)
 
 
 def _take(directory, total, limit):
