@@ -13,7 +13,7 @@ spirv-cross; `shader_common.find_tool`). Minimum version pinned in `tools/slang/
    Both slangc and spirv-cross are required when Slang sources exist; the version pin applies.
 2. Add a pilot to `tools/shader_offline_build/pilots.json` pointing the stage at the `.slang`
    file (see `scripts/tests/fixtures/slang/pilots.json`). Optional keys: `entries`
-   (`{"frag": "myEntry"}`), `spirv` (profile, default `spirv_1_0`).
+   (`{"frag": "myEntry"}`), `spirv` (profile, default `spirv_1_5`).
    Stages can share one source file with different entries. For multiple entries of the same
    stage, use separate program records pointing at that file (unique program names).
    Variant `defines` are passed as `-DNAME` / `-DNAME=value`, without shell expansion.
@@ -23,7 +23,8 @@ spirv-cross; `shader_common.find_tool`). Minimum version pinned in `tools/slang/
    `scripts/check_shader_interface.py` (contract row `shader_interface`) detects stale artifacts.
 
 ## Conventions shared with the GLSL
-- Target is Vulkan SPIR-V 1.0, same as `glslangValidator -V` (`tools/check_vk_shaders.py`).
+- Target is SPIR-V 1.5 (`-profile spirv_1_5`, `tools/shader_offline_build/slang_compile.py`),
+  matching `glslangValidator -V --target-env vulkan1.2`.
 - Always give explicit `[[vk::binding(binding, set)]]` on every resource. Use set 0 unless the
   pipeline layout (`scripts/check-vk-pipeline-layout.py`, `docs/render-binding-registry.md`)
   says otherwise. Do not rely on slangc's inferred bindings.
@@ -31,8 +32,11 @@ spirv-cross; `shader_common.find_tool`). Minimum version pinned in `tools/slang/
   (std430). Keep C++ mirrors in sync through `gpu_abi` (`tools/gpu_abi_gen.py`) like GLSL
   blocks. Prefer float4 / explicit pad fields and verify reflected layout; do not assume
   float3 has a 16-byte size. Compilation explicitly requests column-major matrices.
-- Texture + sampler are separate objects (`Texture2D` + `SamplerState`), reflected as
+- Texture + sampler may be a combined sampler (`Sampler2D<float4>`), preserving a GLSL
+  `sampler2D` descriptor, or separate objects (`Texture2D` + `SamplerState`), reflected as
   `texture2D` / `sampler` entries in the sidecar `samplers` list with `set` and `binding`.
+  GLSL `noperspective` varyings are spelled `noperspective` in Slang (`nointerpolation`
+  would emit SPIR-V `Flat`, a different decoration).
 - Bake, variant build and artifact checks reject implicit or duplicate descriptors and check
   set-0 UBO/SSBO slots against `binding-slot-occupancy.json`. Slots are multiplexed per pass;
   a registered slot alone does not establish pipeline compatibility. Other sets retain their

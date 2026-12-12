@@ -71,6 +71,11 @@ def main():
         ap.error("--shader must be one filename")
     live = install / "shaders/vulkan" / (args.shader + ".spv")
     source = (args.source or ROOT / "shaders/vulkan" / args.shader).resolve()
+    if not source.is_file():
+        # Converted-entry canonical source: <name>.<stage>.slang (SLANG-CONVERT).
+        slang_source = source.with_name(source.name + ".slang")
+        if slang_source.is_file():
+            source = slang_source
     candidate = live.with_suffix(".reload.spv")
     try:
         tools = reflect._find_tools()
