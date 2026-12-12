@@ -11,7 +11,7 @@ RECEIVERS = {
     "terrain_tier1.frag": "terrainDynamicShadow",
     "terrain_overlay_tier1.frag": "terrainDynamicShadow",
     "terrain_decal_tier1.frag": "terrainDynamicShadow",
-    "vfx_vegetation.frag": "terrainDynamicShadow",
+    "vfx_vegetation.frag.slang": "terrainDynamicShadow",
     "screen_shadow_csm.frag": "moverVisibilityEx",
 }
 

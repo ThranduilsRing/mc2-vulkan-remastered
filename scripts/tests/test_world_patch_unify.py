@@ -25,15 +25,17 @@ def _palette():
 
 
 def test_both_shaders_use_the_shared_field():
-    for name in ("terrain_tier1.frag", "vfx_vegetation.frag"):
+    # terrain_tier1.frag is still GLSL; vfx_vegetation.frag.slang includes the Slang twin.
+    for name, inc in (("terrain_tier1.frag", '#include "include/world_patch_noise.glsl"'),
+                      ("vfx_vegetation.frag.slang", '#include "terrain/world_patch_noise.slang"')):
         src = _src(name)
-        assert '#include "include/world_patch_noise.glsl"' in src, name
+        assert inc in src, name
         assert "worldPatchField(" in src, name
         assert "worldPatchColor(" in src, name
 
 
 def test_vegetation_has_no_private_patch_palette():
-    src = _src("vfx_vegetation.frag")
+    src = _src("vfx_vegetation.frag.slang")
     for stale in ("worldSwardPatch", "vegPatchNoise", "kOlive", "kYellowGreen", "kStraw"):
         assert stale not in src, stale
 
@@ -59,13 +61,13 @@ def test_fringe_roles_preserve_the_capped_interior_survivor_list():
     # Both the frustum radius and projected-height test must treat every field
     # role as the original upright card, even when draw rejects that card.
     role = "(i.atlasFrame & 8u) != 0u ? 0u : (i.atlasFrame >> 4u) & 3u"
-    for name in ("include/vegetation_cull_common.glsl", "include/vegetation_structs.glsl"):
+    for name in ("include/vegetation_cull_common.slang", "include/vegetation_structs.slang"):
         assert role in _src(name), name
     # 6ba5ef1da: the rejected-fringe role (frame&56==40) now early-outs in the vertex stage (off-screen position)
     # instead of zeroing shrink; the slot still stays in the capped list.
-    vert = _src("vfx_vegetation.vert")
+    vert = _src("vfx_vegetation.vert.slang")
     assert "if ((i.atlasFrame & 56u) == 40u) {" in vert
-    assert "gl_Position = vec4(2.0, 2.0, 2.0, 1.0);" in vert
+    assert "o.position = float4(2.0, 2.0, 2.0, 1.0);" in vert
     adapter = (ROOT / "GameAdapters/VegetationAdapter.cpp").read_text(encoding="utf-8")
     assert "inst.atlasFrame |= fieldEdgeRole(" in adapter
     assert "if (hashf(bx+71.0f,by-137.0f)>=edgeProbability) continue;" not in adapter

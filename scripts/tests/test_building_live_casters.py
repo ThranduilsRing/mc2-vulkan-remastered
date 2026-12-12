@@ -200,7 +200,7 @@ def test_footprint_is_the_most_magnified_direction_at_any_azimuth():
 
 def test_every_cache_receiver_reports_its_pixel_footprint():
     for rel in ("shaders/vulkan/terrain_tier1.frag", "shaders/vulkan/terrain_decal_tier1.frag",
-                "shaders/vulkan/terrain_overlay_tier1.frag", "shaders/vulkan/vfx_vegetation.frag",
+                "shaders/vulkan/terrain_overlay_tier1.frag", "shaders/vulkan/vfx_vegetation.frag.slang",
                 "shaders/vulkan/water_geom.frag"):
         # The Jacobian's smallest singular value of continuous world.xy derivatives (never a fract()ed chunk coordinate).
-        assert re.search(r"rtSunPixelWorld = rtSunFinestPixelWorld\((dFdx\((v_)?[Ww]orldPos\.xy\)|cdWpDx|shoreDx)", _code(rel)), rel
+        assert re.search(r"rtSunPixelWorld = rtSunFinestPixelWorld\((dFdx\((v_)?[Ww]orldPos\.xy\)|ddx\((v_)?[Ww]orldPos\.xy\)|cdWpDx|shoreDx)", _code(rel)), rel

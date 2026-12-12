@@ -418,7 +418,12 @@ if(MC2_VULKAN)
     # SLANG-CONVERT batch 06: hzb_reduce, hzb_cull, color_prop_cull, atmosphere_luts
     # and volumetric_fog are Slang-produced the same way (hzb_cull opts into the
     # spirv_1_3 wave-op profile in-source; no GLSL target-env override remains).
-    set(MC2_VK_SHADER_BASENAMES valley_fog water_geom shadow_mech color_prop_tier1 terrain_tier1 terrain_tier1_skirt mech_tier1 mech_depth terrain_overlay_tier1 terrain_decal_tier1 shoreline screen_shadow_csm screen_shadow_soften postprocess vfx_particle)
+    # SLANG-CONVERT batch 07: vegetation_region, vegetation_cull, vegetation_compact,
+    # vfx_vegetation, vfx_particle, vfx_indexed, vfx_vegetation_shade and
+    # vfx_vegetation_shade_rt are Slang-produced the same way (thin variant wrappers
+    # carry the VFX_INDEXED / VEGETATION_SHADE_EARLY_TESTS / MC2_RT_SUN_SHADOWS defines;
+    # the shade_rt wrapper keeps the rt_sun_shadow -allow-glsl bridge).
+    set(MC2_VK_SHADER_BASENAMES valley_fog water_geom shadow_mech color_prop_tier1 terrain_tier1 terrain_tier1_skirt mech_tier1 mech_depth terrain_overlay_tier1 terrain_decal_tier1 shoreline screen_shadow_csm screen_shadow_soften postprocess)
     set(MC2_VK_SPV_OUTPUTS "")
     list(APPEND MC2_VK_SHADER_BASENAMES terrain_tier1_rt screen_shadow_rt)
     set(MC2_VK_SHADER_SRC_ALIAS_terrain_tier1_rt_frag terrain_tier1)
@@ -444,18 +449,6 @@ if(MC2_VULKAN)
     list(APPEND MC2_VK_SHADER_BASENAMES water_geom_early)
     set(MC2_VK_SHADER_SRC_ALIAS_water_geom_early_frag water_geom)
     set(MC2_VK_SHADER_DEFINES_water_geom_early_frag -DWATER_EARLY_TESTS=1)
-    list(APPEND MC2_VK_SHADER_BASENAMES vfx_indexed)
-    set(MC2_VK_SHADER_SRC_ALIAS_vfx_indexed_vert vfx_particle)
-    set(MC2_VK_SHADER_SRC_ALIAS_vfx_indexed_frag vfx_particle)
-    set(MC2_VK_SHADER_DEFINES_vfx_indexed_vert -DVFX_INDEXED=1)
-    set(MC2_VK_SHADER_DEFINES_vfx_indexed_frag -DVFX_INDEXED=1)
-    list(APPEND MC2_VK_SHADER_BASENAMES vegetation_region vegetation_cull vegetation_compact vfx_vegetation)
-    list(APPEND MC2_VK_SHADER_BASENAMES vfx_vegetation_shade)
-    set(MC2_VK_SHADER_SRC_ALIAS_vfx_vegetation_shade_frag vfx_vegetation)
-    set(MC2_VK_SHADER_DEFINES_vfx_vegetation_shade_frag -DVEGETATION_SHADE_EARLY_TESTS=1)
-    list(APPEND MC2_VK_SHADER_BASENAMES vfx_vegetation_shade_rt)
-    set(MC2_VK_SHADER_SRC_ALIAS_vfx_vegetation_shade_rt_frag vfx_vegetation)
-    set(MC2_VK_SHADER_DEFINES_vfx_vegetation_shade_rt_frag -DVEGETATION_SHADE_EARLY_TESTS=1 -DMC2_RT_SUN_SHADOWS=1 -DMC2_SUN_TLAS_SET=4)
     list(APPEND MC2_VK_SHADER_BASENAMES mech_skin)
     list(APPEND MC2_VK_SHADER_BASENAMES rt_terrain_sun_bake)
     # Output stages that bake from another basename's source: the skirt pipeline needs its
