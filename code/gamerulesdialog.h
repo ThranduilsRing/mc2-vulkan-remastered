@@ -21,8 +21,10 @@ public:
 	static bool init();
 
 	// Rows are filled from `start`; status is RUNNING until LAUNCH (YES) or BACK (NO).
+	// campaignStart: the New Campaign dialog (LAUNCH). inCampaign: opened from a running campaign's bay (the mods apply to it on APPLY, parts that
+	// no longer fit are removed). Neither: Solo Missions. Mod rows and the AI are editable in every mode (owner 12-11: no grey-outs).
 	// stagedMod: a cross-mod campaign picked but not yet mounted (its base is shown instead of the mounted one; "" = stock).
-	void begin( const mc2::rules::GameRules& start, bool campaignStart = false, const std::optional<std::string>& stagedMod = std::nullopt );
+	void begin( const mc2::rules::GameRules& start, bool campaignStart = false, bool inCampaign = false, const std::optional<std::string>& stagedMod = std::nullopt );
 	virtual void update();
 	virtual void render();
 	virtual int handleMessage( unsigned long, unsigned long );
@@ -70,6 +72,8 @@ private:
 	bool aiOpen = false;			// the TechBrain level list is dropped down
 	bool ammoUnlimited = true;		// the AMMUNITION row: written to the UnlimitedAmmo preference when the dialog is accepted
 	bool editMods = false;
+	bool inCampaign = false;		// the dialog edits a running campaign: its mod rows warn that APPLY rebuilds the loadouts
+	bool stockCampaign = true;		// the campaign edited is the stock one (a staged pick's mod, else the mounted one): DEFAULTS = vanilla, else the Magic AI
 	bool showFocus = false;			// the focus outline appears only after keyboard use
 	bool advancedOpen = false;		// the modal Advanced panel is up: it takes all input, the page behind is drawn but idle
 	std::string advancedNotice;		// result line of the last Save / Load ruleset

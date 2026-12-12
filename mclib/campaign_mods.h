@@ -48,6 +48,15 @@ inline std::string conflict(const Addon& candidate, const std::vector<Addon>& ad
     }
     return {};
 }
+// True when two selections mount different layers: only catalogue add-ons count, the "@" built-ins are live rules that need no remount.
+inline bool layerSelectionDiffers(std::string_view a, std::string_view b) {
+    auto layers = [](std::string_view ids) {
+        std::set<std::string> out;
+        for (auto& id : split(ids)) if (!id.starts_with('@')) out.insert(std::move(id));
+        return out;
+    };
+    return layers(a) != layers(b);
+}
 inline bool compatBase(std::string_view id) { return id == "mc2x-compat" || id == "mco-compat"; }
 // Add-ons an older build auto-mounted for a save or mission with no recorded Mods selection (legacyCampaignMods). The per-campaign
 // compat bases are not, and the art add-ons that arrived after selection existed (remastered-buildings: off by default, opt-in only)
