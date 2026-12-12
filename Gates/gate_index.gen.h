@@ -10,7 +10,7 @@
 
 namespace mc2::gate::detail {
 
-inline constexpr std::size_t kGateCount = 422;
+inline constexpr std::size_t kGateCount = 427;
 
 inline constexpr IndexEntry kIndex[kGateCount] = {
     {"MC2_ABL_ARG_GUARD", Kind::Bool, Rule::Lead1, {}},
@@ -268,6 +268,9 @@ inline constexpr IndexEntry kIndex[kGateCount] = {
     {"MC2_RES_ASSERT", Kind::String, Rule::Std, {}},
     {"MC2_RES_DIAG", Kind::Bool, Rule::Presence, {}},
     {"MC2_RNG_SEED", Kind::String, Rule::Std, {}},
+    {"MC2_RT_TREE_DIAG", Kind::Int, Rule::Prefix, {}},
+    {"MC2_RT_TREE_PAD_TIGHT", Kind::Bool, Rule::Lead0Kill, {}},
+    {"MC2_RT_TREE_PAD_ZERO", Kind::Bool, Rule::Std, {}},
     {"MC2_RUN_ID", Kind::String, Rule::Std, {}},
     {"MC2_SAVE_DIR", Kind::String, Rule::Std, {}},
     {"MC2_SCRATCH", Kind::Bool, Rule::Lead0Kill, {}},
@@ -336,6 +339,8 @@ inline constexpr IndexEntry kIndex[kGateCount] = {
     {"MC2_TERRAIN_OVERLAY_V2", Kind::Bool, Rule::Lead0, {}},
     {"MC2_TERRAIN_OVERLAY_V2_DECAL_SUPPRESS", Kind::Bool, Rule::Lead0Kill, {}},
     {"MC2_TERRAIN_OVERLAY_V2_FILE", Kind::String, Rule::Std, {}},
+    {"MC2_TERRAIN_SHADOW_CEIL_FIRST", Kind::Bool, Rule::Lead0Kill, {}},
+    {"MC2_TERRAIN_SHADOW_EXTRA_SKIPS", Kind::Bool, Rule::Lead0Kill, {}},
     {"MC2_TERRAIN_SHORELINE", Kind::Bool, Rule::Lead0Kill, {}},
     {"MC2_TERRAIN_SHORELINE_EDGE_JITTER", Kind::Float, Rule::Prefix, {}},
     {"MC2_TERRAIN_SHORELINE_FILE", Kind::String, Rule::Std, {}},

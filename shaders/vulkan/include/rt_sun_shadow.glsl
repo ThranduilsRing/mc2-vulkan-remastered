@@ -44,13 +44,17 @@ float sunAlphaAt(int layer, vec2 st, bool alphaOn) {   // PROP-ARRAY-BUCKETS: a 
     if (alphaOn) return b == 1 ? textureLod(sunAlphaOn1, tc, 0.0).a : b == 2 ? textureLod(sunAlphaOn2, tc, 0.0).a : b == 3 ? textureLod(sunAlphaOn3, tc, 0.0).a : textureLod(sunAlphaOn0, tc, 0.0).a;
     return b == 1 ? textureLod(sunAlphaOff1, tc, 0.0).a : b == 2 ? textureLod(sunAlphaOff2, tc, 0.0).a : b == 3 ? textureLod(sunAlphaOff3, tc, 0.0).a : textureLod(sunAlphaOff0, tc, 0.0).a;
 }
+// The cut for a loaded row and the triangle's three vertex indices (the tree path already holds both: PERF-52 S0 removes the second sunRows / sunUvIndex read).
+bool sunCutoutKeepsLoaded(SunMaterialRow m, uint v0, uint v1, uint v2, vec2 bary) {
+    vec2 uv = sunVertexUv(v0) * (1.0 - bary.x - bary.y) + sunVertexUv(v1) * bary.x + sunVertexUv(v2) * bary.y;
+    return sunAlphaAt(m.albedoLayer, fract(uv) * vec2(m.uvScaleX, m.uvScaleY), (m.flags & 1u) != 0u) >= m.alphaCut;   // kMatAlphaOn
+}
 bool sunCutoutKeeps(uint row, uint prim, vec2 bary) {
     if (row >= uint(sunRows.length())) return true;
     SunMaterialRow m = sunRows[row];
     if ((m.flags & 2u) == 0u || m.albedoLayer < 0) return true;   // kMatCutout
     uint i = m.firstIndex + 3u * prim;
-    vec2 uv = sunVertexUv(sunUvIndex[i]) * (1.0 - bary.x - bary.y) + sunVertexUv(sunUvIndex[i + 1u]) * bary.x + sunVertexUv(sunUvIndex[i + 2u]) * bary.y;
-    return sunAlphaAt(m.albedoLayer, fract(uv) * vec2(m.uvScaleX, m.uvScaleY), (m.flags & 1u) != 0u) >= m.alphaCut;   // kMatAlphaOn
+    return sunCutoutKeepsLoaded(m, sunUvIndex[i], sunUvIndex[i + 1u], sunUvIndex[i + 2u], bary);
 }
 // A ray query cannot be a function parameter: the cutout-aware proceed loop is a macro.
 #define SUN_QUERY_OCCLUDED(q)     while (rayQueryProceedEXT(q))         if (sunCutoutKeeps(rayQueryGetIntersectionInstanceShaderBindingTableRecordOffsetEXT(q, false) + uint(rayQueryGetIntersectionGeometryIndexEXT(q, false)),                            uint(rayQueryGetIntersectionPrimitiveIndexEXT(q, false)), rayQueryGetIntersectionBarycentricsEXT(q, false)))             rayQueryConfirmIntersectionEXT(q);
@@ -164,19 +168,21 @@ float rtSunVisibilityRing(SunRing g, float floorFactor, float ceiling) {
 #ifndef MC2_RT_SUN_BAKE
 #include "tree_sway.glsl"
 
-vec3 sunTreeVertex(uint i, mat4x3 objectToWorld, vec3 canopy) {
-    uint at = sunUvIndex[i] * sunVboStride / 4u;
+vec3 sunTreeVertex(uint vertexIndex, mat4x3 objectToWorld, vec3 canopy) {
+    uint at = vertexIndex * sunVboStride / 4u;
     vec3 p = vec3(SUN_VBO_F(at), SUN_VBO_F(at + 1u), SUN_VBO_F(at + 2u));
     return swayTreeVertex(objectToWorld * vec4(p, 1.0), p.y, canopy, sunTreeSwayTime);
 }
 
 // A procedural leaf candidate has a conservative rest-pose bound. Intersect the exact displaced triangle.
 bool sunTreeIntersection(uint row, uint prim, mat4x3 objectToWorld, vec3 origin, vec3 dir, float rayEnd, out float t) {
-    uint i = sunRows[row].firstIndex + prim * 3u;
-    vec3 canopy = sunRows[row].canopy.xyz;
-    vec3 a = sunTreeVertex(i, objectToWorld, canopy);
-    vec3 ab = sunTreeVertex(i + 1u, objectToWorld, canopy) - a;
-    vec3 ac = sunTreeVertex(i + 2u, objectToWorld, canopy) - a;
+    SunMaterialRow m = sunRows[row];
+    uint i = m.firstIndex + prim * 3u;
+    uint v0 = sunUvIndex[i], v1 = sunUvIndex[i + 1u], v2 = sunUvIndex[i + 2u];
+    vec3 canopy = m.canopy.xyz;
+    vec3 a = sunTreeVertex(v0, objectToWorld, canopy);
+    vec3 ab = sunTreeVertex(v1, objectToWorld, canopy) - a;
+    vec3 ac = sunTreeVertex(v2, objectToWorld, canopy) - a;
     vec3 p = cross(dir, ac);
     float det = dot(ab, p);
     if (abs(det) < 1e-8) return false;
@@ -184,8 +190,9 @@ bool sunTreeIntersection(uint row, uint prim, mat4x3 objectToWorld, vec3 origin,
     vec3 q = cross(oa, ab);
     vec2 bary = vec2(dot(oa, p), dot(dir, q)) / det;
     t = dot(ac, q) / det;
+    // The cut applies to cutout rows only (the same test sunCutoutKeeps makes on its own load of the row).
     return all(greaterThanEqual(bary, vec2(0.0))) && bary.x + bary.y <= 1.0 &&
-        t >= 0.5 && t <= rayEnd && sunCutoutKeeps(row, prim, bary);
+        t >= 0.5 && t <= rayEnd && (((m.flags & 2u) == 0u || m.albedoLayer < 0) || sunCutoutKeepsLoaded(m, v0, v1, v2, bary));
 }
 
 float rtSunTreeVisibility(vec3 origin, vec3 dir, float rayEnd) {
@@ -194,7 +201,8 @@ float rtSunTreeVisibility(vec3 origin, vec3 dir, float rayEnd) {
     if (dvHidden(DV_TREES)) return 1.0;
 #endif
     rayQueryEXT query;
-    rayQueryInitializeEXT(query, sunPropTlas, gl_RayFlagsTerminateOnFirstHitEXT, 0x10, origin, 0.5, dir, rayEnd);
+    // PERF-52 diagnostic arm (MC2_RT_TREE_DIAG=2): the same ray with instance mask 0, read at run time so the compiled shader is unchanged. Nothing is hit.
+    rayQueryInitializeEXT(query, sunPropTlas, gl_RayFlagsTerminateOnFirstHitEXT, (sunTreesPresent & 2u) != 0u ? 0x00u : 0x10u, origin, 0.5, dir, rayEnd);
     while (rayQueryProceedEXT(query)) {
         uint row = rayQueryGetIntersectionInstanceShaderBindingTableRecordOffsetEXT(query, false) +
                    rayQueryGetIntersectionGeometryIndexEXT(query, false);
@@ -210,6 +218,9 @@ float rtSunTreeVisibility(vec3 origin, vec3 dir, float rayEnd) {
     return rayQueryGetIntersectionTypeEXT(query, true) == gl_RayQueryCommittedIntersectionNoneEXT ? 1.0 : 0.0;
 }
 
+// sunTreesPresent is a flag word: bit 0 trees traced, bit 1 ray mask zero (arm), bit 2 legacy terrain ray order, bit 3 no extra exact skips (kill switches).
+bool rtSunCeilFirst() { return (sunTreesPresent & 5u) == 1u; }
+bool rtSunExtraSkips() { return (sunTreesPresent & 8u) == 0u; }
 float rtSunTreeWeight(vec2 xy, float maskTexel) {
     float footprint = max(length(dFdx(xy)), length(dFdy(xy)));
     return 1.0 - smoothstep(maskTexel, 2.0 * maskTexel, footprint);
@@ -234,9 +245,11 @@ float rtSunTerrainTreeShadow(vec3 worldPos, vec3 N, float baked, float weight, f
     float rayEnd = max(512.0, 2.0 * span / max(length(sun.xy), 0.01));
     // The tree term is mix(floor, 1, hit) >= floor, so where the ground and props are already at the floor it cannot lower the minimum: no ray.
     float nearShadow = terrainAndProps;
-    // Also no ray where the caller takes min(.., dynCeil) with the mover term at or under the floor (weight 1: the result stays >= floor >= dynCeil).
-    if (terrainAndProps > sunShadowFloor(0.4) && !(weight >= 1.0 && dynCeil <= sunShadowFloor(0.4))) nearShadow = min(terrainAndProps, rtSunTreeShadow(worldPos, N, rayEnd));
     float under = smoothstep(0.0, TERRAIN_WATER_SHADOW_DEPTH, uT.shorelineWaterElev - worldPos.z);
+    // Also no ray where the caller takes min(.., dynCeil) with the mover term at or under the floor (weight 1: the result stays >= floor >= dynCeil).
+    // PERF-52 S0: nor where the receiver is fully submerged (under 1: mix(nearShadow, 1, 1) is 1 whatever the ray says).
+    if (terrainAndProps > sunShadowFloor(0.4) && !(weight >= 1.0 && dynCeil <= sunShadowFloor(0.4)) && !(rtSunExtraSkips() && under >= 1.0))
+        nearShadow = min(terrainAndProps, rtSunTreeShadow(worldPos, N, rayEnd));
     return mix(baked, mix(nearShadow, 1.0, under), weight);
 }
 #endif

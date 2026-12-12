@@ -261,6 +261,7 @@ public:
     std::vector<AccelStructure> propBlas;           // by typeID; empty: no geometry (or not built yet)
     std::vector<uint8_t> propTried;                 // by typeID: a build was attempted with the current VBO
     std::vector<float> swayPadding;                // by typeID: conservative local-space padding of procedural leaf bounds
+    std::vector<std::array<float, 3>> swayPadAxis;   // by typeID: the same padding per local axis (PERF-52 tight bounds)
     std::vector<AccelStructure> terrainBlas;        // by chunk
     AccelStructure tlas;
     std::vector<GpuStaticPropInstance> instances;   // the registry snapshot the records point into
@@ -1094,8 +1095,17 @@ bool writeSunCutouts(RayQuerySet& set) {
     const float sway = mc2::animationsFrozen() ? 0.0f : std::max(0.0f, clock.scenarioTime - (1.0f - clock.alpha) * mc2::sim::kTickSecondsF);
     const uint32_t treesPresent = s.tlas && s.treesPresent && mc2::options::current().rtTreeShadows &&
         !mc2_static_prop_has_gpu_tree_lods() ? 1u : 0u;
+    // sunTreesPresent is a flag word (rt_sun_shadow.glsl): 1 = trees traced, 2 = ray mask zero (PERF-52 arm), 4 = legacy terrain ray order, 8 = no extra exact skips.
+    // 0 (also the tree-ray-off arm) leaves the whole tree path out.
+    const int treeDiag = mc2::gate::get<"MC2_RT_TREE_DIAG">();
+    uint32_t treeFlags = treeDiag == 1 ? 0u : treesPresent;
+    if (treeFlags) {
+        if (treeDiag == 2) treeFlags |= 2u;
+        if (!mc2::gate::get<"MC2_TERRAIN_SHADOW_CEIL_FIRST">()) treeFlags |= 4u;
+        if (!mc2::gate::get<"MC2_TERRAIN_SHADOW_EXTRA_SKIPS">()) treeFlags |= 8u;
+    }
     const std::array<uint32_t, 8> params = {static_cast<uint32_t>(s.propVbo), static_cast<uint32_t>(s.propVbo >> 32), s.propStride, moversPresent,
-        std::bit_cast<uint32_t>(sway), treesPresent, lampShadows ? 1u : 0u, lampMoverMask};
+        std::bit_cast<uint32_t>(sway), treeFlags, lampShadows ? 1u : 0u, lampMoverMask};
     const auto existing = std::find_if(s.sunParams.begin(), s.sunParams.end(),
         [&](const State::SunParamsSlice& entry) { return entry.params == params; });
     FrameAlloc slice;
@@ -1586,11 +1596,14 @@ static void updatePropsNow(uint64_t propVbo) {
         s.propBlas.resize(feed.typeCount);
         s.propTried.resize(feed.typeCount, 0);
         s.swayPadding.resize(feed.typeCount, 0.0f);
+        s.swayPadAxis.resize(feed.typeCount, {0.0f, 0.0f, 0.0f});
     }
     const uint32_t vertexCount = static_cast<uint32_t>(feed.vboBytes / feed.vertexStride);
     const std::span<const uint32_t> ibo(static_cast<const uint32_t*>(iboCpu), static_cast<size_t>(iboBytes / 4));
     std::vector<uint32_t> types, indices, firstIndex;
     std::vector<float> swayPadding(feed.typeCount);
+    std::vector<std::array<float, 3>> padAxis(feed.typeCount, {0.0f, 0.0f, 0.0f});   // PERF-52: per local axis, max over the type's instances
+    const bool padTight = mc2::gate::get<"MC2_RT_TREE_PAD_TIGHT">(), padZero = mc2::gate::get<"MC2_RT_TREE_PAD_ZERO">();
     for (const auto* list : {&inst, &warm}) for (const GpuStaticPropInstance& g : *list) {
         if (g.typeID >= feed.typeCount || (g.flags & 6u) != 4u) continue;
         float canopy[3];
@@ -1608,13 +1621,16 @@ static void updatePropsNow(uint64_t propVbo) {
         }
         const float det = std::abs(m[0] * cof[0][0] + m[4] * cof[0][1] + m[8] * cof[0][2]);
         if (det <= 0.0f) continue;
-        for (const auto& row : cof)
-            swayPadding[g.typeID] = std::max(swayPadding[g.typeID], (1.5f * std::abs(row[0]) + 0.9f * std::abs(row[1])) / det);
+        for (int i = 0; i < 3; ++i) {
+            const float axisPad = (1.5f * std::abs(cof[i][0]) + 0.9f * std::abs(cof[i][1])) / det;
+            swayPadding[g.typeID] = std::max(swayPadding[g.typeID], axisPad);
+            padAxis[g.typeID][i] = std::max(padAxis[g.typeID][i], axisPad);
+        }
     }
     bool warmAdded = false;   // the warm list put a type into this build: only then can dropping it make the build smaller
     for (const auto* list : {&inst, &warm}) for (const GpuStaticPropInstance& g : *list) {
         const uint32_t ty = g.typeID;
-        if (ty >= feed.typeCount || (s.propTried[ty] && swayPadding[ty] <= s.swayPadding[ty]) ||
+        if (ty >= feed.typeCount || (s.propTried[ty] && swayPadding[ty] <= s.swayPadding[ty] && (!padTight || (padAxis[ty][0] <= s.swayPadAxis[ty][0] && padAxis[ty][1] <= s.swayPadAxis[ty][1] && padAxis[ty][2] <= s.swayPadAxis[ty][2]))) ||
             std::find(types.begin(), types.end(), ty) != types.end()) continue;
         types.push_back(ty);
         warmAdded |= list == &warm;   // the scene's own instances come first: a type pushed from the warm list is one only the warm list asked for
@@ -1814,20 +1830,43 @@ static void updatePropsNow(uint64_t propVbo) {
     std::vector<std::vector<size_t>> boundsOffsets(types.size());
     for (size_t i = 0; i < types.size(); ++i) {
         const float padding = swayPadding[types[i]];
-        if (padding <= 0.0f) continue;
+        if (padding <= 0.0f || padZero) continue;   // padZero: PERF-52 diagnostic arm, the leaves stay rest-pose hardware triangles
+        // PERF-52 S0 tight bounds. swayTreeVertex moves a vertex by at most h^2 * amp * (1.0, 0.6) in world XY (h = its canopy height fraction, amp =
+        // min(canopy.y * 0.025, 1.5)), nothing in Z: the displaced triangle is the hull of its displaced vertices, so the box of (vertex +- h^2 * the
+        // per-axis local padding) holds it. h is read with a margin (+1e-3) so a GPU/CPU rounding difference cannot undercut it.
+        float canopy[3]{};
+        const bool tight = padTight && mc2PeekStaticPropTreeCanopy(types[i], canopy) && canopy[2] != 0.0f && std::isfinite(canopy[0]) && std::isfinite(canopy[1]) && std::isfinite(canopy[2]);
+        const float ampScale = tight ? std::min(canopy[1] * 0.025f, 1.5f) / 1.5f : 1.0f;
         for (const Geo& pg : perType[i]) {
             boundsOffsets[i].push_back(bounds.size());
             for (uint32_t t = 0; t < pg.triangles; ++t) {
-                float v[3][3];
-                for (uint32_t corner = 0; corner < 3; ++corner)
-                    position(indices[pg.firstIndex + 3 * t + corner], v[corner]);
-                const float pad = padding + 0.01f;
-                bounds.push_back({std::min({v[0][0], v[1][0], v[2][0]}) - pad,
-                                  std::min({v[0][1], v[1][1], v[2][1]}) - pad,
-                                  std::min({v[0][2], v[1][2], v[2][2]}) - pad,
-                                  std::max({v[0][0], v[1][0], v[2][0]}) + pad,
-                                  std::max({v[0][1], v[1][1], v[2][1]}) + pad,
-                                  std::max({v[0][2], v[1][2], v[2][2]}) + pad});
+                VkAabbPositionsKHR box{};
+                if (tight) {
+                    box = {1e30f, 1e30f, 1e30f, -1e30f, -1e30f, -1e30f};
+                    for (uint32_t corner = 0; corner < 3; ++corner) {
+                        float v[3];
+                        position(indices[pg.firstIndex + 3 * t + corner], v);
+                        const float raw = 0.5f + (canopy[2] > 0.0f ? 1.0f : -1.0f) * (v[1] - canopy[0]) / (2.0f * std::abs(canopy[2]));
+                        const float h = std::clamp(raw + 1e-3f, 0.0f, 1.0f);
+                        const float w = h * h * ampScale;
+                        const float pad[3] = {w * padAxis[types[i]][0] + 0.01f, w * padAxis[types[i]][1] + 0.01f, w * padAxis[types[i]][2] + 0.01f};
+                        box.minX = std::min(box.minX, v[0] - pad[0]); box.maxX = std::max(box.maxX, v[0] + pad[0]);
+                        box.minY = std::min(box.minY, v[1] - pad[1]); box.maxY = std::max(box.maxY, v[1] + pad[1]);
+                        box.minZ = std::min(box.minZ, v[2] - pad[2]); box.maxZ = std::max(box.maxZ, v[2] + pad[2]);
+                    }
+                } else {
+                    float v[3][3];
+                    for (uint32_t corner = 0; corner < 3; ++corner)
+                        position(indices[pg.firstIndex + 3 * t + corner], v[corner]);
+                    const float pad = padding + 0.01f;
+                    box = {std::min({v[0][0], v[1][0], v[2][0]}) - pad,
+                           std::min({v[0][1], v[1][1], v[2][1]}) - pad,
+                           std::min({v[0][2], v[1][2], v[2][2]}) - pad,
+                           std::max({v[0][0], v[1][0], v[2][0]}) + pad,
+                           std::max({v[0][1], v[1][1], v[2][1]}) + pad,
+                           std::max({v[0][2], v[1][2], v[2][2]}) + pad};
+                }
+                bounds.push_back(box);
             }
         }
     }
@@ -1938,6 +1977,7 @@ static void updatePropsNow(uint64_t propVbo) {
     for (uint32_t ty : types) {
         s.propTried[ty] = 1;
         s.swayPadding[ty] = swayPadding[ty];
+        s.swayPadAxis[ty] = padAxis[ty];
     }
     s.propGen = gen;
     s.propGenFailed = kNone;
@@ -2014,6 +2054,7 @@ void invalidateProps() {
     s.liveTypesWanted.clear();
     s.liveAsked.clear();
     s.swayPadding.clear();
+    s.swayPadAxis.clear();
     s.instances.clear();
     s.objectIds.clear();
     s.propVbo = 0;

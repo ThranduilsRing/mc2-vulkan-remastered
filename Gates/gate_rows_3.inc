@@ -149,6 +149,8 @@ L(Lead0, "MC2_TERRAIN_OVERLAY_V2", Bool, false, "terrain", "", "TERRAIN-OVERLAY-
 L(Lead0Kill, "MC2_TERRAIN_OVERLAY_V2_DECAL_SUPPRESS", Bool, true, "terrain", "", "TERRAIN-OVERLAY-V2-DECAL-SUPPRESS-1: in the static decal bake, skip legacy runway/road/cement decals for tiles fully inside the armed OVERLAY_V2 sidecar...", registry(Feature, "MC2_TERRAIN_OVERLAY_V2_DECAL_SUPPRESS", -1, true) | verified),
 // history: docs/gate-history.md#MC2_TERRAIN_OVERLAY_V2_FILE
 G("MC2_TERRAIN_OVERLAY_V2_FILE", String, "", "terrain", "", "TERRAIN-OVERLAY-V2-PARITY-1: override the overlay_v2 sidecar path (default data/missions/<stem>.beauty/overlay_v2.png).", passthrough | registry(Feature, "MC2_TERRAIN_OVERLAY_V2_FILE", -1, false) | verified),
+L(Lead0Kill, "MC2_TERRAIN_SHADOW_CEIL_FIRST", Bool, true, "terrain", "", "PERF-52 S0: terrain prop/mover sun ray runs before the tree ray so the tree ray skip sees it (exact); =0 restores the legacy order.", verified),
+L(Lead0Kill, "MC2_TERRAIN_SHADOW_EXTRA_SKIPS", Bool, true, "terrain", "", "PERF-52 S0: skip the terrain sun rays where the result cannot change (fully submerged; fully unlit cliff) (exact); =0 disables.", verified),
 // TERRAIN-CHUNK-POM-1: real view-vector parallax occlusion mapping on the
 // LIVE LOD-chunk terrain path (gos_terrain_lod_chunk.cpp uploads,
 // terrain_lod_chunk.frag chunkParallaxView). Gate OFF preserves the legacy
