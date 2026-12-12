@@ -175,7 +175,7 @@ _SPELLING = [(r"\bvec([234])\b", r"float\1"), (r"\bivec([234])\b", r"int\1"), (r
              (r"sampler2D u_localShadowAtlas", "Sampler2D<float4> u_localShadowAtlas"),
              (r"float4 g = textureGather\(u_localShadowAtlas, uv, 0\);",
               "#ifdef MC2_OBJECT_TERRAIN_GRID float4 g = u_localShadowAtlas.GatherRed(uv); "
-              "#else float4 g = u_localShadowAtlas.Gather(uv, 0);")]
+              "#else float4 g = terrainGatherRed(u_localShadowAtlas, uv);")]
 
 
 def _code(text, spell):

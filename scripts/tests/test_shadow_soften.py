@@ -21,8 +21,13 @@ def test_terrain_class_band_matches_the_reader_and_clears_other_classes():
 
 
 def test_overlay_and_decal_carry_the_same_band():
-    for name, var in (("terrain_overlay_tier1.frag", "shadow"), ("terrain_decal_tier1.frag", "decalTerm")):
-        assert f"GBuffer1  = vec4(0.5, 0.5, 1.0, (248.0 + 7.0 * {var}) / 255.0);" in (SHADERS / name).read_text(encoding="utf-8"), name
+    overlay = (SHADERS / "terrain_overlay_tier1.frag.slang").read_text(encoding="utf-8")
+    assert "GBuffer1 = float4(0.5, 0.5, 1.0, 1.0);" in overlay  # unlit mine sprites
+    for name, var in (("terrain_overlay_tier1.frag.slang", "shadow"), ("terrain_decal_tier1.frag.slang", "decalTerm")):
+        text = (SHADERS / name).read_text(encoding="utf-8")
+        assert "out float4 GBuffer1 : SV_Target1" in text
+        assert len(re.findall(r"\bGBuffer1\s*=", text)) == (2 if var == "shadow" else 1)
+        assert f"GBuffer1  = float4(0.5, 0.5, 1.0, (248.0 + 7.0 * {var}) / 255.0);" in text, name
 
 
 def test_pass_is_spatial_and_the_option_is_not_an_env_gate():

@@ -10,9 +10,14 @@ const uint kTerrainSunHeader = 7u; // half-map, chunk side, sun.xyzw, max texel 
 #else
 #define TERRAIN_SUN_ACCESS readonly
 #endif
+#ifdef TERRAIN_OVERLAY_RECEIVER
+// Preserve the runtime descriptor length even on the Slang ray-query bridge.
+[[vk::binding(13, 2)]] StructuredBuffer<uint> terrainSun;
+#else
 layout(std430, set=MC2_SUN_TLAS_SET, binding=13) TERRAIN_SUN_ACCESS buffer TerrainSunCache {
     uint terrainSun[];
 };
+#endif
 
 // Layout after the header: one ready flag per chunk, then one 32-bit CELL WORD per cell of every chunk, then one chunk of raw samples
 // (the bake's scratch: only the chunk being baked uses it, the cell pass reduces it to words).
@@ -61,7 +66,11 @@ int rtSunPath = 0;
 
 float terrainSunVisibility(vec3 world, vec4 sun) {
     rtSunPath = 4;
+#ifdef TERRAIN_OVERLAY_RECEIVER
+    if (bufLength(terrainSun) <= int(kTerrainSunHeader)) return -1.0;
+#else
     if (terrainSun.length() <= int(kTerrainSunHeader)) return -1.0;
+#endif
     rtSunPath = 2;
     if (rtSunPixelWorld <= 0.0 || kTerrainSunTexelWorld > uintBitsToFloat(terrainSun[6]) * rtSunPixelWorld) return -1.0;
     rtSunPath = 4;

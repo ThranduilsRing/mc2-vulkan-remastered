@@ -398,6 +398,11 @@ def generate_all(root):
             slang = re.sub(r"\bmat4\b", "float4x4", slang)
             slang = slang.replace("} uT;", "};\n[[vk::binding(0, 0)]] ConstantBuffer<TerrainFrameUBO> uT;")
             results.append((glsl_rel.replace(".glsl", ".slang"), slang))
+            # Patch and overlay stages need GLSL ColMajor storage at set 0.
+            # Keep the baked fragment's original Slang matrix convention separate.
+            slang_set0 = slang.replace("_GEN_SLANG", "_GEN_SLANG_SET0")
+            slang_set0 = re.sub(r"\bfloat4x4\b", "row_major float4x4", slang_set0)
+            results.append((glsl_rel.replace(".glsl", "_set0.slang"), slang_set0))
             # Set-1 twin (SLANG-CONVERT batch 06, volumetric_fog.*.slang via TERRAIN_RESOURCE_SET 1):
             # same struct/offsets at binding (0, 1); matrices carry `row_major` so SPIR-V
             # storage is ColMajor like the GLSL block (the set-0 slang twin stays plain for
@@ -510,12 +515,6 @@ def verify_mirrors(root):
 _SHADER_EXTS = (".vert", ".frag", ".comp", ".geom", ".glsl", ".hglsl")
 
 
-# Deliberate prefix declarations: the overlay/decal vertex stages read only the leading
-# worldToClipGL mat4 of the terrain block, whose offset 0 is pinned by the generated
-# offsetof assert, so a one-member prefix block cannot stride-drift.
-_REDECL_ALLOW = {("shaders/vulkan/include/terrain_overlay_vs.glsl", "TerrainFrameUBO")}
-
-
 def find_redeclarations(root, results):
     """Shader files (other than the generated ones) that re-declare a generated GLSL
     struct or block. A private copy is an independent stride contract that nothing
@@ -539,7 +538,7 @@ def find_redeclarations(root, results):
                 continue
             text = re.sub(r"//[^\n]*", "", _read(path) or "")
             for name, pat in pats:
-                if pat.search(text) and (rel, name) not in _REDECL_ALLOW:
+                if pat.search(text):
                     bad.append((rel, name))
     return sorted(bad)
 
