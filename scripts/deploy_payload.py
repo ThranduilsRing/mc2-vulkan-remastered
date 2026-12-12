@@ -4735,7 +4735,9 @@ def _run_deploy(args, src_root, build_dir, target, exe_name, pdb_name):
     backfill_pilot_portraits(src_root, target)
     if not reuse and (Path(target) / "data/model_overrides/models.json").is_file():
         try:
-            with deploy_phase("tree cook", 900):
+            # Resumable: models publish to the per-model shared cache, so a rerun after a timeout continues. Under heavy
+            # box/XTX load 900 s can be too short; MC2_TREE_COOK_TIMEOUT_S raises it for that deploy.
+            with deploy_phase("tree cook", float(os.environ.get("MC2_TREE_COOK_TIMEOUT_S") or 900)):
                 kit_tool = kit_payload.build_importer(src_root)
                 kit_payload.finish_trees(target, kit_tool,
                     importer_key=kit_payload.importer_source_key(src_root, Path(kit_tool).parent))
