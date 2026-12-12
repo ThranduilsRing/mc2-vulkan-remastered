@@ -1,6 +1,6 @@
 # PERF-55 S0 results: water mode 0 vs mode 4 at 60 deg (mc2_01, 4096x2160, XTX)
 
-Tag for every number: [sha 0b26c2237b (branch claude/perf-55, profiling-only GPU scope VKIsl.Water.Absorb), G:/mc2-tmp/slot03/s0a.log + G:/mc2-proofs/perf-55/s0/mc2_01/pair{0,1,2}/{base,m4}/frames.jsonl, MEASURED].
+Tag for every number: [sha 0b26c2237b (branch claude/perf-55, profiling-only GPU scope VKIsl.Water.Absorb), G:/mc2-proofs/perf-55/s0/s0a.log + pose-medians.txt (from frames.jsonl; raw captures deleted afterwards), MEASURED].
 Install: G:/mc2-installs/pc-lane-03 redeployed with scripts/deploy_payload.py --ninja --allow-new-target (exe built 19:23 from 0b26c2237b); 3 interleaved pairs (base=MC2_WATER_DEBUG_MODE=0, m4=MC2_WATER_DEBUG_MODE=4), quiet gate passed 3/3.
 Method: median per-pass GPU ms per pose, first 30 records per pose skipped. Pose 60 deg = alt 6000.
 
