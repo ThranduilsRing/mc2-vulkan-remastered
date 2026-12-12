@@ -353,7 +353,7 @@ float3 mv_lampPoolNormal(float3 wp, float3 macroN, float lod) {
 float2 terrainCacheNearDetail(float4 w, float macroNz, float2 uv, float2 wpDx, float2 wpDy, float2 uvDx, float2 uvDy, inout float ao) {
     const float texel = uCache.level[0].x;
     const float2 lenW = float2(length(wpDx), length(wpDy));
-    if (uCache.level[0].w <= 0.0 || TS_bakedDetail == 0 || min(lenW.x, lenW.y) >= texel) return float2(0.0);
+    if (uCache.level[0].w != 1.0 || TS_bakedDetail == 0 || min(lenW.x, lenW.y) >= texel) return float2(0.0);
     const float2 coarse = max(float2(1.0), texel / max(lenW, float2(1e-4)));
     const float forestRock = smoothstep(0.75, 0.95, macroNz);
     const float natural = 1.0 - mv_forestMix;
@@ -822,7 +822,10 @@ void main() {
             float3 dN    = float3(0.0);
             if ((uT.groundRockLook & 4) != 0 && !TS_authoredMaterialsOnly && !TERRAIN_CUT_DETAIL && TS_detailReady != 0 && detailW.x > 0.02)
                 mv_groundPomShift = mv_groundParallax(v_worldPos.xy + seabedOffset, max(log2(max(mv_detailTexelGM, 1e-6)), 0.0)) * detailW.x;
+            float liveShare = 0.0;   // mode 2: share of the live detail normal and material AO over the cached ones
             if (cached && !TERRAIN_CUT_DETAIL && TS_detailReady != 0) {
+                if (uCache.level[0].w > 1.5 && uT.detailStrength != 0.0)   // full once a texel spans 2 pixels on the finer axis, none at 1
+                    liveShare = saturate(uCache.level[0].x / max(min(length(tcDx), length(tcDy)), 1e-4) - 1.0);
                 float2 n2 = tc.detail.rg;
                 if (any(mv_groundPomShift != float2(0.0)))   // the parallax shift moves the normal lookup only
                     n2 = terrainCacheSample(v_worldPos.xy + seabedOffset + mv_groundPomShift, tcDx, tcDy).detail.rg;
@@ -833,9 +836,15 @@ void main() {
             if (!cached && TS_authoredMaterialsOnly && uT.reserved220 > 1.0 && TS_detailReady != 0 &&
                 !TERRAIN_CUT_DETAIL && uT.detailStrength != 0.0)
                 dN = mv_authoredDetailNormal(v_worldPos.xy, detailUvDx, detailUvDy);
-            if (!cached && !TS_authoredMaterialsOnly && !TERRAIN_CUT_DETAIL && TS_detailReady != 0 && uT.detailStrength != 0.0) {
-                if (TS_aoMatOn || mv_needDetail(baseN, lightDir, detailW, materialSnow, v_worldPos, normalLightFloor)) {
-                    dN = mv_detailNormal(detailW, materialSnow, v_worldPos.xy + seabedOffset + mv_groundPomShift, baseN.z, detailUvDx, detailUvDy);
+            if ((!cached || liveShare > 0.0) && !TS_authoredMaterialsOnly && !TERRAIN_CUT_DETAIL && TS_detailReady != 0 && uT.detailStrength != 0.0) {
+                if (cached || TS_aoMatOn || mv_needDetail(baseN, lightDir, detailW, materialSnow, v_worldPos, normalLightFloor)) {
+                    float3 live = mv_detailNormal(detailW, materialSnow, v_worldPos.xy + seabedOffset + mv_groundPomShift, baseN.z, detailUvDx, detailUvDy);
+                    if (cached) {
+                        float liveAo = 1.0 - 0.45 * clamp(length(mv_cavityNormal.xy * uT.detailStrength) * 1.2, 0.0, 1.0);
+                        liveAo = lerp(liveAo, lerp(liveAo, mv_srcAoSum / max(mv_srcAoW, 1e-4), clamp(mv_srcAoW, 0.0, 1.0)), uT.groundAoSource);
+                        cacheAo = lerp(cacheAo, liveAo, liveShare);
+                        dN = lerp(dN, live, liveShare);
+                    } else dN = live;
                 } else {
                     resolveLampNormal = true;
                 }
