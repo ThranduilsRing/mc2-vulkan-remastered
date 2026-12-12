@@ -498,6 +498,7 @@ void terrain_fill_pipeline(TerrainPipelineBuild& B, const TerrainPipelineRecipe&
         B.data[n++] = value;
     };
     if (!r.skirt) add(0, r.csmDebug);
+    if (!r.skirt && !r.planar) add(81, mc2::gate::get<"MC2_TERRAIN_CACHE_SURROGATE">());   // TERRAIN-CACHE-SURROGATE-1: diagnostic timing ablation, never shipped
     if (r.planar) {
         add(10, 1);
         // Metal (KosmicKrisp / MoltenVK) draws a garbage polygon over water from the shoreline wet/foam band in this pass; other drivers keep it.
