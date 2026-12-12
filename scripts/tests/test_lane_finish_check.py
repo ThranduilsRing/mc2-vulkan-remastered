@@ -335,3 +335,17 @@ def test_build_phase_reruns_per_target_only_when_the_combined_call_fails(tmp_pat
     monkeypatch.setattr(finish, 'run', run)
     finish.build_phase(tmp_path, tmp_path / 'proof')
     assert sum(any('ninja_build.py' in p for p in c) for c in calls) == 1 + len(finish.NINJA_KINDS)
+
+
+def test_scripts_tests_failures_are_named_by_node_id_not_by_the_whole_pytest_tail():
+    """The scripts_tests detail holds durations and counts that differ on every run; the failure id must be the module's node id."""
+    def log(seconds):
+        return ('--- scripts_tests ---\n'
+                'FAIL: scripts/tests/test_a.py (rc=1) scripts/tests/test_a.py::test_x\n'
+                f'FAILED scripts/tests/test_a.py::test_x\n1 failed, 5 passed in {seconds}s\n'
+                'FAIL: scripts/tests/test_b.py (rc=1)\n'
+                '=====\n  CONTRACT CHECK RESULTS\n  scripts_tests  9.00s  FAIL  <---  why> x\n')
+    first, second = finish.failures('contracts', 1, log('14.79')), finish.failures('contracts', 1, log('135.13'))
+    assert first == second == ['scripts_tests\nscripts/tests/test_a.py::test_x', 'scripts_tests\nscripts/tests/test_b.py']
+    assert finish.inherited(first, second, Path('.'), Path('.'))
+    assert finish.failures('contracts', 1, log('1').replace('FAIL: ', 'x: ')) == ['<runner>']

@@ -24,6 +24,7 @@ sys.path.append(str(ROOT / "scripts"))
 import console_child  # noqa: E402  (no console window for the bash children)
 
 BASH = shutil.which("bash") or "bash"
+needs_live_box = pytest.mark.skipif(box_run.box_retired(), reason="the box is retired (BOX retired=1): bash lock-library timing tests only cover the retired box and are load-sensitive on the PC")
 
 
 def run_sem(tmp_path, body, cpus="8-35", extra_env=None, timeout=60):
@@ -67,6 +68,7 @@ echo $$ > "$BQ/2102.lane-w2.$$"
 '''
 
 
+@needs_live_box
 def test_a_merge_ticket_queued_after_two_lane_tickets_is_granted_first(tmp_path):
     # R10: before, the queue was plain FIFO: a merge build waited behind every lane build
     tail = 'bq_acquire; echo "TK=$(basename "$TK")"; ls "$BQ" | cut -d. -f2 | tr "\\n" " "'
@@ -308,6 +310,7 @@ MC2_BOX_NOW=1700000123 bq_now
     assert out[:4] == ["599:ok", "600:stalled", "30s-at-29:ok", "1700000123"], r.stdout + r.stderr
 
 
+@needs_live_box
 def test_guard_reports_stalled_with_last_log_line_and_ends_only_its_own_child(tmp_path):
     body = r"""
 LOG="$BQ.log"; MARK="$BQ.mark"; mkdir -p "$BQ"; echo "compiling a.o" > "$LOG"
