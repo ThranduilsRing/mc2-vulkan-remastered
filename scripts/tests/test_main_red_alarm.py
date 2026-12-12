@@ -8,6 +8,13 @@ sys.path.insert(0, os.path.join(ROOT, "tools"))
 sys.path.insert(0, os.path.join(ROOT, "scripts"))
 import console_child  # noqa: E402
 import main_red_alarm as mra  # noqa: E402
+import pytest  # noqa: E402
+
+
+@pytest.fixture(autouse=True)
+def _box_live(monkeypatch):
+    """The real BOX file must not decide a test: a retired box would claim a real pool root."""
+    monkeypatch.setenv("MC2_BOX_RETIRED", "0")
 
 
 def _git(repo, *args):
@@ -153,3 +160,29 @@ def test_reset_infra_demotes_only_exit_77_fails(tmp_path):
     assert mra.main(["--record-file", rec, "reset-infra"]) == 0
     d = mra.load(rec)
     assert d["a" * 40]["status"] == "NO_VERDICT" and d["b" * 40]["status"] == "FAIL"
+
+
+def test_retired_box_default_verify_runs_in_a_claimed_pool_root_at_the_tip(tmp_path, monkeypatch):
+    import make_wt
+    work, gated = _clone_pair(tmp_path)
+    calls, ran = [], []
+    pool = str(tmp_path / "wt-pool-09")
+    monkeypatch.setenv("MC2_BOX_RETIRED", "1")
+    monkeypatch.setattr(make_wt, "claim", lambda name, base=None: calls.append(("claim", base)) or pool)
+    monkeypatch.setattr(make_wt, "release", lambda path: calls.append(("release", path)))
+    monkeypatch.setattr(mra, "run_gate", lambda cmd, cwd: ran.append((cmd, cwd)) or 0)
+    rec = str(tmp_path / "rec.json")
+    assert mra.main(["--root", str(work), "--record-file", rec, "verify"]) == 0
+    assert ran == [(mra.default_gate(), pool)] and calls == [("claim", gated), ("release", pool)]
+    assert mra.load(rec)[gated]["status"] == "PASS"
+
+
+def test_retired_box_with_no_free_pool_root_is_no_verdict(tmp_path, monkeypatch):
+    import make_wt
+    work, gated = _clone_pair(tmp_path)
+    monkeypatch.setenv("MC2_BOX_RETIRED", "1")
+    monkeypatch.setattr(make_wt, "claim", lambda name, base=None: sys.exit("claim: all pool roots are busy"))
+    monkeypatch.setattr(mra, "run_gate", lambda cmd, cwd: (_ for _ in ()).throw(AssertionError("gate must not run")))
+    rec = str(tmp_path / "rec.json")
+    assert mra.main(["--root", str(work), "--record-file", rec, "verify"]) == mra.INFRA_RC
+    assert mra.load(rec)[gated]["status"] == "NO_VERDICT"
