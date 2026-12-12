@@ -49,6 +49,20 @@ import os as _os, sys as _sys  # noqa: E401
 _sys.path.append(_os.path.join(_os.path.dirname(_os.path.abspath(__file__)), "..", "scripts"))
 import console_child  # noqa: E402  (windowless console children without a conhost each; scripts/console_child.py)
 
+def _cc_kw(redirected=False):
+    """Console-child rule (scripts/console_child.py): no console window from a consoleless parent."""
+    try:
+        import os as _os, sys as _sys
+        from pathlib import Path as _P
+        for _d in [_P(__file__).resolve().parent, *_P(__file__).resolve().parents, _P("A:/Games/mc2-maintools")]:
+            if (_d / "scripts" / "console_child.py").is_file():
+                _sys.path.insert(0, str(_d / "scripts")); break
+        import console_child
+        return console_child.child_kwargs(redirected=redirected)
+    except Exception:
+        return {"creationflags": 0x08000000} if __import__("os").name == "nt" else {}
+
+
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SDK_DEFAULT = r"C:\VulkanSDK\1.4.350.0"
 
@@ -338,7 +352,7 @@ def reflect_shader(glslc, cross, src, outdir, incdir, defines=(), alias=None):
     r = subprocess.run([glslc, "-I", incdir, src, "-o", spv] + ["-D" + define for define in defines], capture_output=True, text=True, **console_child.child_kwargs(redirected=True))
     if r.returncode != 0:
         return base, None, "glslc failed: " + r.stderr.strip().splitlines()[0] if r.stderr.strip() else "glslc failed"
-    r = subprocess.run([cross, spv, "--reflect"], capture_output=True, text=True)
+    r = subprocess.run([cross, spv, "--reflect"], capture_output=True, text=True, **_cc_kw(True))
     if r.returncode != 0:
         return base, None, "spirv-cross failed"
     d = json.loads(r.stdout)

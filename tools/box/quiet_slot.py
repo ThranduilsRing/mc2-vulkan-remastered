@@ -16,6 +16,20 @@ import argparse, json, os, subprocess, sys, time
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
 import box_supervisor as sup   # noqa: E402
 
+def _cc_kw(redirected=False):
+    """Console-child rule (scripts/console_child.py): no console window from a consoleless parent."""
+    try:
+        import os as _os, sys as _sys
+        from pathlib import Path as _P
+        for _d in [_P(__file__).resolve().parent, *_P(__file__).resolve().parents, _P("A:/Games/mc2-maintools")]:
+            if (_d / "scripts" / "console_child.py").is_file():
+                _sys.path.insert(0, str(_d / "scripts")); break
+        import console_child
+        return console_child.child_kwargs(redirected=redirected)
+    except Exception:
+        return {"creationflags": 0x08000000} if __import__("os").name == "nt" else {}
+
+
 RC_NOT_QUIET = 75
 CGROUP = os.environ.get("MC2_BOX_CGROUP", "/sys/fs/cgroup")
 
@@ -147,7 +161,7 @@ def main(argv=None):
         bus = (buses or {}).get(gpu)
         own = next((o for o in (sup.read_pidfile(f"{sup.LOCKS}/{nm}.owner") for nm in sup.status.owner_names(gpu)) if o and sup.alive(o)), None)
         load0, st0, t0 = os.getloadavg(), cpu_stat(), time.time()
-        rc = subprocess.run(cmd).returncode  # background-launch: allow runs on the Linux box only (wraps the quiet-slot command); never this desktop
+        rc = subprocess.run(cmd, **_cc_kw()).returncode  # background-launch: allow runs on the Linux box only (wraps the quiet-slot command); never this desktop
         wall = time.time() - t0
         load1, st1 = os.getloadavg(), cpu_stat()
         buses2, apps2 = sup.nvidia_query()

@@ -10,6 +10,20 @@ from pathlib import Path
 import numpy as np
 from PIL import Image
 
+def _cc_kw(redirected=False):
+    """Console-child rule (scripts/console_child.py): no console window from a consoleless parent."""
+    try:
+        import os as _os, sys as _sys
+        from pathlib import Path as _P
+        for _d in [_P(__file__).resolve().parent, *_P(__file__).resolve().parents, _P("A:/Games/mc2-maintools")]:
+            if (_d / "scripts" / "console_child.py").is_file():
+                _sys.path.insert(0, str(_d / "scripts")); break
+        import console_child
+        return console_child.child_kwargs(redirected=redirected)
+    except Exception:
+        return {"creationflags": 0x08000000} if __import__("os").name == "nt" else {}
+
+
 def rd(p):
     b = p.read_bytes(); w, h = struct.unpack_from("<HH", b, 12); d, desc = b[16], b[17]; n = d // 8
     return np.frombuffer(b, np.uint8, w * h * n, 18 + b[0]).reshape(h, w, n), desc
@@ -30,7 +44,7 @@ def main():
         px, desc = rd(src); meta[i] = (src, sub, px[..., 3] if px.shape[2] == 4 else None, desc)
         Image.fromarray(px[..., [2, 1, 0]]).save(tin / f"{i}.png")
     subprocess.run([a.ncnn, "-i", str(tin), "-o", str(tout), "-n", "realesrgan-x4plus", "-s", "4", "-f", "png"], check=True,  # background-launch: allow offline realesrgan upscaler, never the game
-                   cwd=Path(a.ncnn).parent)
+                   cwd=Path(a.ncnn).parent, **_cc_kw())
     for i, (src, sub, alpha, desc) in meta.items():
         big = Image.open(tout / f"{i}.png").convert("RGB")
         for edge in (1024, 512):

@@ -29,6 +29,20 @@ from PIL import Image
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from content_pipeline import texcook  # noqa: E402
 
+def _cc_kw(redirected=False):
+    """Console-child rule (scripts/console_child.py): no console window from a consoleless parent."""
+    try:
+        import os as _os, sys as _sys
+        from pathlib import Path as _P
+        for _d in [_P(__file__).resolve().parent, *_P(__file__).resolve().parents, _P("A:/Games/mc2-maintools")]:
+            if (_d / "scripts" / "console_child.py").is_file():
+                _sys.path.insert(0, str(_d / "scripts")); break
+        import console_child
+        return console_child.child_kwargs(redirected=redirected)
+    except Exception:
+        return {"creationflags": 0x08000000} if __import__("os").name == "nt" else {}
+
+
 EXCLUDE = re.compile(r"(^|[\\/_.-])(ui|hud|gui|atlas|font|fonts|icon|icons|mechicon|cursor|cement|colormap|ctrl|control|"
                      r"terrain|tersec|water|loading|logo|splash|bitmap|bmp)([\\/_.-]|$)", re.I)
 ROLE_SUFFIX = ((re.compile(r"(_n|_normal|_nrm|_normalgl)$", re.I), "normal"),
@@ -55,7 +69,7 @@ def encode_level(bc7enc: Path, level: np.ndarray, role: str, workdir: Path) -> b
     out.unlink(missing_ok=True)
     Image.fromarray(level, "RGBA").save(src)
     mode = ["-5"] if texcook.ROLES[role].vk_format == texcook.VK_BC5_UNORM else ["-u4"]
-    r = subprocess.run([str(bc7enc), "-f", "-g", "-q", *mode, str(src)], cwd=workdir, capture_output=True, text=True)
+    r = subprocess.run([str(bc7enc), "-f", "-g", "-q", *mode, str(src)], cwd=workdir, capture_output=True, text=True, **_cc_kw(True))
     if r.returncode or not out.is_file():
         raise RuntimeError(f"bc7enc failed for {w}x{h}: {r.stdout[-300:]} {r.stderr[-300:]}")
     data = out.read_bytes()

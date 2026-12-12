@@ -1536,6 +1536,12 @@ Profiler::Profiler()
     {
         m_userPort = atoi( userPort );
     }
+    else
+    {
+        // MC2: MC2_TRACY=1 is the plain opt-in (loopback, default port 8086); without TRACY_PORT or MC2_TRACY no socket is opened.
+        const char* mc2Tracy = GetEnvVar( "MC2_TRACY" );
+        if( mc2Tracy && mc2Tracy[0] == '1' ) m_userPort = 8086;
+    }
 
     m_safeSendBuffer = (char*)tracy_malloc( SafeSendBufferSize );
 

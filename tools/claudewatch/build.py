@@ -6,6 +6,20 @@
 import argparse, json, os, shutil, subprocess, sys, tempfile
 from pathlib import Path
 
+def _cc_kw(redirected=False):
+    """Console-child rule (scripts/console_child.py): no console window from a consoleless parent."""
+    try:
+        import os as _os, sys as _sys
+        from pathlib import Path as _P
+        for _d in [_P(__file__).resolve().parent, *_P(__file__).resolve().parents, _P("A:/Games/mc2-maintools")]:
+            if (_d / "scripts" / "console_child.py").is_file():
+                _sys.path.insert(0, str(_d / "scripts")); break
+        import console_child
+        return console_child.child_kwargs(redirected=redirected)
+    except Exception:
+        return {"creationflags": 0x08000000} if __import__("os").name == "nt" else {}
+
+
 HERE = Path(__file__).resolve().parent
 SVC_KEY = "C:/ProgramData/claudewatch/mc2farm_ed25519"  # drive-path: ok system service key location under ProgramData (read-only reference, nothing written)
 OUT = "A:/Games/mc2-ops/claudewatch"  # drive-path: ok
@@ -38,7 +52,7 @@ def main():
         cmd = [sys.executable, "-m", "PyInstaller", "--noconfirm", "--onefile", "--console", "--name", "claudewatch", "--distpath", work + "/dist",
                "--workpath", work + "/work", "--specpath", work, "--paths", str(HERE.parent / "ops"), "--hidden-import", "win32timezone",
                "--hidden-import", "servicemanager", "--hidden-import", "win32ts", str(HERE / "claudewatch.py")]
-        subprocess.run(cmd, check=True, stdin=subprocess.DEVNULL)  # background-launch: allow operator-run offline PyInstaller build; never launches the game
+        subprocess.run(cmd, check=True, stdin=subprocess.DEVNULL, **_cc_kw(True))  # background-launch: allow operator-run offline PyInstaller build; never launches the game
         os.makedirs(a.out, exist_ok=True)
         shutil.copy2(work + "/dist/claudewatch.exe", Path(a.out) / "claudewatch.exe")
         cfg_path = Path(a.out) / "claudewatch.json"

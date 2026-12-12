@@ -26,6 +26,20 @@ sys.path[:0] = [os.path.dirname(os.path.realpath(__file__)),
                 os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "..", "scripts")]
 import console_child  # noqa: E402
 
+def _cc_kw(redirected=False):
+    """Console-child rule (scripts/console_child.py): no console window from a consoleless parent."""
+    try:
+        import os as _os, sys as _sys
+        from pathlib import Path as _P
+        for _d in [_P(__file__).resolve().parent, *_P(__file__).resolve().parents, _P("A:/Games/mc2-maintools")]:
+            if (_d / "scripts" / "console_child.py").is_file():
+                _sys.path.insert(0, str(_d / "scripts")); break
+        import console_child
+        return console_child.child_kwargs(redirected=redirected)
+    except Exception:
+        return {"creationflags": 0x08000000} if __import__("os").name == "nt" else {}
+
+
 W = os.environ.get("MC2_BOX_W", "/workspace")
 LOCKS = os.environ.get("MC2_BOX_LOCKS", W + "/locks")
 FILLER = os.environ.get("MC2_BOX_FILLER", W + "/filler")
@@ -154,7 +168,7 @@ def start_worker(g):
     os.makedirs(f"{FILLER}/logs", exist_ok=True)
     with open(f"{FILLER}/logs/worker{g}.log", "ab") as lg:
         p = subprocess.Popen(["bash", f"{FILLER}/worker.sh", str(g)], stdin=subprocess.DEVNULL, stdout=lg, stderr=subprocess.STDOUT,  # background-launch: allow runs on the Linux box only (supervisor child: filler worker/pueue/git); never this desktop
-                             cwd=FILLER, start_new_session=True, close_fds=True)
+                             cwd=FILLER, start_new_session=True, close_fds=True, **_cc_kw(True))
     with open(f"{FILLER}/worker{g}.pid", "w") as f:
         f.write(str(p.pid))
     return p.pid
@@ -270,9 +284,9 @@ def reap(now, holders=None):
 def nvidia_query():
     """({index: bus}, [(bus, pid, name, mem_mb)]) or (None, None) when nvidia-smi fails"""
     try:
-        a = subprocess.run(["nvidia-smi", "--query-gpu=index,pci.bus_id", "--format=csv,noheader"], capture_output=True, text=True, timeout=20)  # background-launch: allow runs on the Linux box only (supervisor child: nvidia-smi); never this desktop
+        a = subprocess.run(["nvidia-smi", "--query-gpu=index,pci.bus_id", "--format=csv,noheader"], capture_output=True, text=True, timeout=20, **_cc_kw(True))  # background-launch: allow runs on the Linux box only (supervisor child: nvidia-smi); never this desktop
         b = subprocess.run(["nvidia-smi", "--query-compute-apps=gpu_bus_id,pid,process_name,used_memory", "--format=csv,noheader,nounits"],
-                           capture_output=True, text=True, timeout=20)
+                           capture_output=True, text=True, timeout=20, **_cc_kw(True))
     except (OSError, subprocess.TimeoutExpired):
         return None, None
     if a.returncode or b.returncode:
@@ -449,7 +463,7 @@ def repin():
     for pid in all_pids():
         c = cmdline(pid)
         if c and any(k in c for k in REPIN):
-            subprocess.run(["taskset", "-apc", bc, str(pid)], capture_output=True, timeout=10)  # background-launch: allow runs on the Linux box only (supervisor child: taskset); never this desktop
+            subprocess.run(["taskset", "-apc", bc, str(pid)], capture_output=True, timeout=10, **_cc_kw(True))  # background-launch: allow runs on the Linux box only (supervisor child: taskset); never this desktop
 
 
 def cores_env():
@@ -581,7 +595,7 @@ def autosync(state, now, holders=None):
     except OSError:
         pass
     r = subprocess.run([PUEUE, "add", "-g", "build", "-l", f"filler_sync:auto:{tip[:8]}", "--", "bash", f"{FILLER}/sync.sh", "--mirror"],  # background-launch: allow runs on the Linux box only (supervisor child: filler worker/pueue/git); never this desktop
-                       capture_output=True, text=True, timeout=30)
+                       capture_output=True, text=True, timeout=30, **_cc_kw(True))
     state["synced_tried"] = (state["synced_tried"] + [tip])[-20:]
     a["last_try"] = now
     log(f"autosync: filler {cur[:9] or 'none'} -> mirror main {tip[:9]}: pueue add rc={r.returncode} {r.stdout.strip()[-80:]}")
@@ -599,7 +613,7 @@ def lanes_du(state, now):
     sizes = {}
     if dirs:
         try:
-            r = subprocess.run(["nice", "-n", "19", "du", "-sm", *dirs], capture_output=True, text=True, timeout=120)
+            r = subprocess.run(["nice", "-n", "19", "du", "-sm", *dirs], capture_output=True, text=True, timeout=120, **_cc_kw(True))
             for ln in r.stdout.splitlines():
                 mb, _, p = ln.partition("\t")
                 if mb.isdigit():

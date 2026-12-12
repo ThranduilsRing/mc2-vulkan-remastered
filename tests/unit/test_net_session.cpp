@@ -88,7 +88,7 @@ TEST_CASE("net unilateral protocol failure disconnects with reliable traffic out
 TEST_CASE("net listener survives incompatible joins and closes a normal session cleanly") {
     net::Session host;
     const net::Identity identity{{}, {}, "mc2_01", 7};
-    host.open(true, "0.0.0.0:23477", identity);
+    host.open(true, "127.0.0.1:23477", identity);  // loopback: an all-interfaces bind makes Windows Firewall prompt
     {
         RawPeer incompatible(23477, net::protocolVersion - 1);
         bool disconnected = false;
@@ -963,11 +963,7 @@ TEST_CASE("net session honours the typed host address instead of binding every i
         loopback.open(true, "127.0.0.1:23492", identity);
         CHECK(loopback.localEndpoint() == "127.0.0.1:23492");
     }
-    {
-        net::Session everywhere;
-        everywhere.open(true, net::allInterfacesEndpoint("127.0.0.1:23493"), identity);
-        CHECK(everywhere.localEndpoint() == "0.0.0.0:23493");
-    }
+    // The all-interfaces mapping is covered by the allInterfacesEndpoint CHECKs above; binding 0.0.0.0 here would trigger a Windows Firewall prompt.
     {
         net::Session joining;
         joining.open(false, "127.0.0.1:23494", identity);

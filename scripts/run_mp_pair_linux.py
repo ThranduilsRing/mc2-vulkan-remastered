@@ -16,6 +16,20 @@ import time
 from run_mp_loopback_proof import ClientShim, LobbyDriver, arguments, compare_traces, fixture_orders, read_trace
 from smoke_lib.runner import FORCED_ENV, SOFT_ENV, POPPED_ENV, unregistered_ambient
 
+def _cc_kw(redirected=False):
+    """Console-child rule (scripts/console_child.py): no console window from a consoleless parent."""
+    try:
+        import os as _os, sys as _sys
+        from pathlib import Path as _P
+        for _d in [_P(__file__).resolve().parent, *_P(__file__).resolve().parents, _P("A:/Games/mc2-maintools")]:
+            if (_d / "scripts" / "console_child.py").is_file():
+                _sys.path.insert(0, str(_d / "scripts")); break
+        import console_child
+        return console_child.child_kwargs(redirected=redirected)
+    except Exception:
+        return {"creationflags": 0x08000000} if __import__("os").name == "nt" else {}
+
+
 
 def peer_command(args, root, slot):
     env = os.environ.copy()
@@ -214,7 +228,7 @@ def run_pair(args):
                 log = logs.enter_context((peer / "launcher.log").open("w", encoding="utf-8"))
                 err = logs.enter_context((peer / "launcher.err.log").open("w", encoding="utf-8"))
                 # background-launch: allow Linux headless peers under slot.sh --game; only owned PIDs are stopped
-                processes.append(subprocess.Popen(argv, cwd=args.install, env=env, stdout=log, stderr=err))
+                processes.append(subprocess.Popen(argv, cwd=args.install, env=env, stdout=log, stderr=err, **_cc_kw(True)))
             while True:
                 if lobby:
                     lobby.pump()

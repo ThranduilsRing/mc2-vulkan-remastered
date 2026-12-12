@@ -22,6 +22,20 @@ Usage:
 import argparse, glob, io, json, os, subprocess, sys
 from pygltflib import GLTF2
 
+def _cc_kw(redirected=False):
+    """Console-child rule (scripts/console_child.py): no console window from a consoleless parent."""
+    try:
+        import os as _os, sys as _sys
+        from pathlib import Path as _P
+        for _d in [_P(__file__).resolve().parent, *_P(__file__).resolve().parents, _P("A:/Games/mc2-maintools")]:
+            if (_d / "scripts" / "console_child.py").is_file():
+                _sys.path.insert(0, str(_d / "scripts")); break
+        import console_child
+        return console_child.child_kwargs(redirected=redirected)
+    except Exception:
+        return {"creationflags": 0x08000000} if __import__("os").name == "nt" else {}
+
+
 DEFAULT_KTX = r"A:/Games/mc2-tools/ktx/ktx.exe"
 
 
@@ -36,11 +50,11 @@ def cook_one_png(ktx, png_path, out_ktx2, tmp_uastc):
     r1 = subprocess.run([ktx, "create", "--encode", "uastc",
                          "--format", "R8G8B8A8_UNORM", "--assign-tf", "linear",
                          "--levels", "1", png_path, tmp_uastc],
-                        stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+                        stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, **_cc_kw(True))
     if r1.returncode != 0:
         print(f"   ktx create FAIL: {r1.stdout.strip()[:160]}"); return False
     r2 = subprocess.run([ktx, "transcode", "--target", "bc7", tmp_uastc, out_ktx2],
-                        stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+                        stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, **_cc_kw(True))
     if r2.returncode != 0:
         print(f"   ktx transcode FAIL: {r2.stdout.strip()[:160]}"); return False
     return True

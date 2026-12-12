@@ -20,6 +20,20 @@ import stage_root as stages
 import run_visual_capture as capture
 from smoke_lib import deploy_lease, fingerprint, host_lease, render_options_pin, runner
 
+def _cc_kw(redirected=False):
+    """Console-child rule (scripts/console_child.py): no console window from a consoleless parent."""
+    try:
+        import os as _os, sys as _sys
+        from pathlib import Path as _P
+        for _d in [_P(__file__).resolve().parent, *_P(__file__).resolve().parents, _P("A:/Games/mc2-maintools")]:
+            if (_d / "scripts" / "console_child.py").is_file():
+                _sys.path.insert(0, str(_d / "scripts")); break
+        import console_child
+        return console_child.child_kwargs(redirected=redirected)
+    except Exception:
+        return {"creationflags": 0x08000000} if __import__("os").name == "nt" else {}
+
+
 ROOT = Path(__file__).resolve().parents[1]
 SCENARIO = ROOT / "tests/visual/bookmarks/battle_bench_v1.json"
 DEFAULT_EXE = Path("G:/mc2-installs/mc2-win64-mapgen/mc2.exe")
@@ -500,7 +514,7 @@ def compare_with_baseline(args, out):
     import subprocess
     base_out = out.with_name(out.name + "-baseline")
     print(f"[battle-bench] BASELINE run: {args.baseline_exe} -> {base_out}", flush=True)
-    rc = subprocess.call(baseline_command(args, base_out))  # background-launch: allow re-runs this same bench script (python child); it launches the game through its own offscreen path
+    rc = subprocess.call(baseline_command(args, base_out), **_cc_kw())  # background-launch: allow re-runs this same bench script (python child); it launches the game through its own offscreen path
     if rc:
         print(f"[battle-bench] baseline run failed rc={rc}", flush=True)
         return rc

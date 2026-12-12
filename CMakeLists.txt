@@ -247,6 +247,9 @@ add_definitions(-DLINUX_BUILD)
 if(NOT MC2_ASAN)
     # Tracy profiler (always-on, ~1ns overhead when not connected)
     add_definitions(-DTRACY_ENABLE)
+    # Loopback only, no UDP broadcast: any exe (game, mc2_tests, tools) in any lane path would otherwise
+    # listen on all interfaces and trigger a Windows Firewall prompt. Local profiling still works.
+    add_definitions(-DTRACY_ONLY_LOCALHOST -DTRACY_NO_BROADCAST)
     # On-demand mode: only enqueue events while a profiler is actively connected.
     # Without this, the client's in-process event queue grows unbounded until a profiler
     # attaches, which looks like a memory leak that "stops" when Tracy is launched.

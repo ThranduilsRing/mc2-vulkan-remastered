@@ -40,6 +40,20 @@ import pixel_hist  # noqa: E402
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import cooked_outputs  # noqa: E402  (tools/cooked_outputs.py: the PC-cooked output manifest)
 
+def _cc_kw(redirected=False):
+    """Console-child rule (scripts/console_child.py): no console window from a consoleless parent."""
+    try:
+        import os as _os, sys as _sys
+        from pathlib import Path as _P
+        for _d in [_P(__file__).resolve().parent, *_P(__file__).resolve().parents, _P("A:/Games/mc2-maintools")]:
+            if (_d / "scripts" / "console_child.py").is_file():
+                _sys.path.insert(0, str(_d / "scripts")); break
+        import console_child
+        return console_child.child_kwargs(redirected=redirected)
+    except Exception:
+        return {"creationflags": 0x08000000} if __import__("os").name == "nt" else {}
+
+
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 DEFAULT_INSTALL = str(paths.OWNER_INSTALL)
@@ -558,7 +572,7 @@ def run_capture(install, bookmarks, out, env_extra, hud=False, allow_asset_drift
             return
     print("[ab] " + " ".join(map(str, cmd)), flush=True)
     # background-launch: allow streams capture.py progress to the caller's console; inherits it (no new window when the parent has one)
-    proc = subprocess.Popen(cmd, env=dict(os.environ, MC2_CURSOR_NO_PARK="1"))  # background-launch: allow same console stream as the subprocess.call it replaces
+    proc = subprocess.Popen(cmd, env=dict(os.environ, MC2_CURSOR_NO_PARK="1"), **_cc_kw())  # background-launch: allow same console stream as the subprocess.call it replaces
     try:
         rc = proc.wait()
     except BaseException:

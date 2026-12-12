@@ -33,6 +33,20 @@ import os as _os, sys as _sys  # noqa: E401
 _sys.path.append(_os.path.join(_os.path.dirname(_os.path.abspath(__file__)), "..", "..", "scripts"))
 import console_child  # noqa: E402  (windowless console children without a conhost each; scripts/console_child.py)
 
+def _cc_kw(redirected=False):
+    """Console-child rule (scripts/console_child.py): no console window from a consoleless parent."""
+    try:
+        import os as _os, sys as _sys
+        from pathlib import Path as _P
+        for _d in [_P(__file__).resolve().parent, *_P(__file__).resolve().parents, _P("A:/Games/mc2-maintools")]:
+            if (_d / "scripts" / "console_child.py").is_file():
+                _sys.path.insert(0, str(_d / "scripts")); break
+        import console_child
+        return console_child.child_kwargs(redirected=redirected)
+    except Exception:
+        return {"creationflags": 0x08000000} if __import__("os").name == "nt" else {}
+
+
 EXPECTED_DIR = _REFLECT_DIR / "expected"
 
 # Push-constant contracts are opt-in to preserve the existing descriptor-only
@@ -209,7 +223,7 @@ def _print_tool_versions(glslang: str, spirv_cross: str) -> None:
     """Log tool versions to stdout (not included in goldens)."""
     for label, tool in (("glslangValidator", glslang), ("spirv-cross", spirv_cross)):
         try:
-            r = subprocess.run([tool, "--version"], capture_output=True)
+            r = subprocess.run([tool, "--version"], capture_output=True, **_cc_kw(True))
             ver = (_decode(r.stdout) + _decode(r.stderr)).strip().splitlines()
             print(f"  {label}: {ver[0] if ver else 'unknown'}")
         except OSError:
@@ -298,7 +312,7 @@ def reflect_spv(spv_path: Path, spirv_cross: str) -> tuple[bool, str, dict]:
         # Input file first, then --reflect flag (standard spirv-cross CLI shape).
         proc = subprocess.run(
             [spirv_cross, str(spv_path), "--reflect"],
-            capture_output=True,
+            capture_output=True, **_cc_kw(True),
         )
     except OSError as e:
         return False, f"spirv-cross exec error: {e}", {}

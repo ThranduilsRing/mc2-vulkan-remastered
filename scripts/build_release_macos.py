@@ -29,6 +29,20 @@ import tempfile
 import zipfile
 from pathlib import Path
 
+def _cc_kw(redirected=False):
+    """Console-child rule (scripts/console_child.py): no console window from a consoleless parent."""
+    try:
+        import os as _os, sys as _sys
+        from pathlib import Path as _P
+        for _d in [_P(__file__).resolve().parent, *_P(__file__).resolve().parents, _P("A:/Games/mc2-maintools")]:
+            if (_d / "scripts" / "console_child.py").is_file():
+                _sys.path.insert(0, str(_d / "scripts")); break
+        import console_child
+        return console_child.child_kwargs(redirected=redirected)
+    except Exception:
+        return {"creationflags": 0x08000000} if __import__("os").name == "nt" else {}
+
+
 REPO = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO / "scripts"))
 
@@ -90,7 +104,7 @@ def copy_zip(archive: Path, stage: Path, skip) -> int:
 
 def run(*cmd: str) -> str:
     # background-launch: allow macOS-only bundler (otool/install_name_tool/codesign); no Windows console or game is involved
-    return subprocess.run(cmd, check=True, capture_output=True, text=True).stdout
+    return subprocess.run(cmd, check=True, capture_output=True, text=True, **_cc_kw(True)).stdout
 
 
 def is_system(dep: str) -> bool:
