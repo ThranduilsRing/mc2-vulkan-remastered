@@ -49,7 +49,7 @@ _LOCK_STALE_SECS = 30
 # Store location
 # ---------------------------------------------------------------------------
 
-def store_path(repo_root: Path) -> Path:
+def store_path(repo_root: Path, *, strict=False) -> Path:
     """Resolve the shared registry path (env override > git common dir > local)."""
     env = os.environ.get("MC2_LANE_REGISTRY_PATH")
     if env:
@@ -67,7 +67,10 @@ def store_path(repo_root: Path) -> Path:
             main_root = common_p.parent  # parent of .git = main repo root
             return main_root / ".claude" / "lane_registry.json"
     except Exception:
-        pass
+        if strict:
+            raise
+    if strict:
+        raise RuntimeError("cannot locate shared git directory for lane registry")
     return Path(repo_root) / ".claude" / "lane_registry.json"
 
 
@@ -103,13 +106,18 @@ def _is_stale(entry: dict) -> bool:
 # Registry I/O (atomic, locked)
 # ---------------------------------------------------------------------------
 
-def _read(path: Path) -> dict:
+def _read(path: Path, *, strict=False) -> dict:
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
         if isinstance(data, dict) and isinstance(data.get("lanes"), dict):
             return data
-    except (FileNotFoundError, json.JSONDecodeError, OSError):
-        pass
+        if strict:
+            raise ValueError(f"invalid lane registry: {path}")
+    except FileNotFoundError:
+        pass  # First use of a repository.
+    except (json.JSONDecodeError, OSError):
+        if strict:
+            raise
     return {"schema": "mc2-lane-registry/1", "lanes": {}}
 
 
@@ -302,10 +310,10 @@ def _fresh_lanes(repo_root: Path) -> dict:
     return {n: e for n, e in data["lanes"].items() if not _is_stale(e)}
 
 
-def list_lanes(repo_root: Path) -> dict:
+def list_lanes(repo_root: Path, *, strict=False) -> dict:
     """All lanes with age + stale flag (stale entries are kept but flagged)."""
-    path = store_path(repo_root)
-    data = _read(path)
+    path = store_path(repo_root, strict=strict)
+    data = _read(path, strict=strict)
     lanes = []
     for name, e in sorted(data["lanes"].items()):
         age = _age_secs(e.get("last_touch_utc", ""))

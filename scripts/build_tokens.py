@@ -326,6 +326,8 @@ def _width_of(command):
     for i, a in enumerate(command):
         if a in ("--parallel", "-j") and i + 1 < len(command) and command[i + 1].lstrip("j").isdigit():
             width = i + 1, int(command[i + 1].lstrip("j")), "parallel"
+        elif a in ("--parallel", "-j"):
+            width = i, MAX_JOBS, "bare"
         elif re.fullmatch(r"-j\d+", a):
             width = i, int(a[2:]), "j"
         else:
@@ -367,7 +369,10 @@ def pooled_command(command, owner=False, label="build"):
     def apply(width):
         out = list(command)
         i, _, form = found
-        out[i] = str(width) if form == "parallel" else f"-j{width}"
+        if form == "bare":
+            out.insert(i + 1, str(width))
+        else:
+            out[i] = str(width) if form == "parallel" else f"-j{width}"
         return out
 
     if os.environ.get("MC2_BUILD_TOKENS", "1") == "0":
