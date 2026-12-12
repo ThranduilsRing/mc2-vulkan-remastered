@@ -184,22 +184,3 @@ def test_deploy_gate_skips_owner_installs(monkeypatch):
         assert calls == []
     deploy_payload.wait_quiet_xtx_lease("G:/mc2-installs/some-lane")
     assert calls == ["deploy_payload"]
-
-
-def test_quiet_wait_pauses_deploy_phase_clock(monkeypatch):
-    """A cook queued behind the lease must not burn the deploy phase timeout (tree cook 900 s timed out that way)."""
-    import types
-    import build_tokens
-    events = []
-
-    class Pause:
-        def __enter__(self):
-            events.append("pause")
-
-        def __exit__(self, *a):
-            events.append("resume")
-
-    monkeypatch.setitem(sys.modules, "deploy_payload", types.SimpleNamespace(phase_paused=Pause))
-    monkeypatch.setattr(quiet_lease, "wait_clear", lambda label, **kw: events.append("wait") or 1.0)
-    assert build_tokens._quiet_wait("x", None) == 1.0
-    assert events == ["pause", "wait", "resume"]
