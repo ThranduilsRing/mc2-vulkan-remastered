@@ -368,7 +368,7 @@ struct TerrainIsland : mc2vk::IslandState {
     // pass-end). Gated + fail-soft inside init(); no-op unless MC2_VK_GPU_TIMESTAMPS set.
     mc2vkts::GpuTimer gpuTimer;
 
-    // TERRAIN-CACHE-PROTO: world-space material cache (bindings 27-29; stand-ins while MC2_TERRAIN_CACHE is 0).
+    // TERRAIN-CACHE-PROTO: world-space material cache (bindings 27-29 only when available).
     std::shared_ptr<TerrainCache> materialCache;
 
     // The overlay / decal pass built on this island's pool and shared state; declared last, so it is released first.
@@ -456,6 +456,7 @@ struct TerrainPipelineRecipe {
     int32_t csmDebug;
     bool planar = false, skirt = false;
     uint64_t frame = UINT64_MAX;
+    bool cache = false;
 };
 mc2vk::OwnedPipeline build_terrain_pipeline(const TerrainPipelineRecipe& recipe,
     const mc2::terrain::TerrainSpecKey* key = nullptr);

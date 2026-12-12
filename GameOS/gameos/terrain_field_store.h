@@ -70,6 +70,7 @@ public:
 
     const std::vector<float>& height() const { return height_; }
     int mapSide() const { return mapSide_; }
+    uint64_t heightGeneration() const { return heightGeneration_; }
     uint64_t heightVersion() const { return heightVersion_; }
 
     // Valley-fog floor: the regional low ground under each vertex (the height field's minimum over a 8-cell radius, then a
@@ -147,6 +148,7 @@ private:
     mutable float fogFloorMax_ = 0.0f;
     mutable uint64_t fogFloorVersion_ = 0;
     int mapSide_ = 0;
+    uint64_t heightGeneration_ = 0;   // whole-field replacements, including save restores
     uint64_t heightVersion_ = 0;
     std::vector<uint32_t> cement_;
     uint64_t cementVersion_ = 0;

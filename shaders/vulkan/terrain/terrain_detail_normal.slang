@@ -74,7 +74,7 @@ float3 mv_detailNormal(float4 w, float snowWeight, float2 worldXY, float macroNz
     float atsDirt  = lerp(0.0, 3.0, clamp((MATV_TILING.z - 1.0) / 3.0, 0.0, 1.0));
     float atsConc  = lerp(0.0, 3.0, clamp((MATV_TILING.w - 1.0) / 3.0, 0.0, 1.0));
 
-    bool needAo = TS_aoMatOn;
+    bool needAo = kTerrainCache == 2 || TS_aoMatOn;
     float3 dN = float3(0.0);
     // rock: boost/3 (GL parity — rock detail was too dense/strong). GL :392-397.
     if (w.x > 0.01 && (fwRock != 0.0 || needAo) && (dfRock > 0.0 || needAo)) {

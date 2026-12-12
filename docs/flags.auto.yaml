@@ -2485,10 +2485,10 @@ flags:
     verified: true
   - name: MC2_TERRAIN_CACHE
     kind: Int
-    default: 0
+    default: 1
     rule: Prefix
     owner: terrain
-    doc: "TERRAIN-CACHE-PROTO: world-space terrain material cache (1 on, 2 on with a level tint)."
+    doc: "World-space terrain material cache (0 off, 1 on, 2 on with a level tint)."
     range: {lo: 0, hi: 2, style: clamp}
     smoke_passthrough: true
     verified: true
