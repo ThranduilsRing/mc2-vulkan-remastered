@@ -123,6 +123,8 @@ L(DefOnAtoiNZ, "MC2_TACTIC_WEIGHTS", Bool, true, "code", "", "TACTIC-WEIGHTS-A: 
 // array is the always-loaded legacy terrain normal array, so this needs no
 // albedo path. Default OFF -> uploads useTriplanarCliff=0 -> frag block no-op
 // (byte-identical).
+// TERRAIN-CACHE-SURROGATE-1: diagnostic timing ablation only, never shipped (0 production, 1 cache-surrogate shader, 2 surrogate + page-table indirection).
+P("MC2_TERRAIN_CACHE_SURROGATE", Int, 0, "terrain", "", "Diagnostic only, never shipped: 1 cache-surrogate terrain material taps, 2 plus page-table indirection.", clampRange(0, 2) | passthrough | verified),
 // GATE-REGISTRATION-BACKFILL-1 (terrain-V2 catch-up): register terrain-V2
 // arc gates flagged UNREGISTERED by check-new-gates / check-env-registry.
 // TERRAIN-CONTROLMAP-SAMPLE-1: authored RGBA control-map override replacing

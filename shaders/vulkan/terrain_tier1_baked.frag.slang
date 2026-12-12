@@ -13,6 +13,12 @@ import terrain_baked_detail;
 #ifndef PREC
 #define PREC highp
 #endif
+// TERRAIN-CACHE-SURROGATE-1 (diagnostic timing ablation, never shipped): 0 production; 1 the stable material composition (cement/road, night
+// correction, tint, mottle, sand, turf, baked detail normal, material AO) is replaced by three dependency-free taps standing in for cached
+// surface pages (albedo, weights, normal+AO); 2 adds a page-table indirection ahead of those taps. Position, macro normal, rays, lamps, shoreline,
+// POM/cliffs and the outputs stay live. Specialised at pipeline creation, so the compiler register-allocates each arm separately.
+[[vk::constant_id(81)]] const int kSurr = 0;
+#define TERRAIN_SURR (kSurr != 0)
 [[vk::constant_id(10)]] const int kPlanarReflection = 0;
 // Prototype cuts: set a feature to 0 to restore it in the reflected pass.
 [[vk::constant_id(11)]] const int kReflectCutPom = 1;   // used by the cliff parallax (terrain_cliff_material.glsl)
@@ -262,6 +268,7 @@ float3 colormapMeanColor(float2 worldXY, float footprintWU) {
 }
 
 static float mv_cliffRefLuma = 0.0;
+static float mv_surrAo = 1.0;   // TERRAIN-CACHE-SURROGATE-1: material AO from the cached normal+AO page stand-in
 
 #include "terrain/terrain_cliff_material.slang"   // MATV_CLIFF_*, mv_cliffMaterial, crApply
 
@@ -352,8 +359,9 @@ void main() {
         if (dot(n * sign(n.z), mc2ToRender(uT.cameraPosMC2.xyz) - v_worldPos) < 0.0) discard;
     }
     if (kPlanarReflection != 0 && v_worldPos.z < uT.shorelineWaterElev) discard;
-    float3 roadAlbedo; bool roadPad;
-    float roadCoverage = shadeRoadArtTile(roadAlbedo, roadPad);
+    float3 roadAlbedo = float3(0.0); bool roadPad = false;
+    float roadCoverage = 0.0;
+    if (!TERRAIN_SURR) roadCoverage = shadeRoadArtTile(roadAlbedo, roadPad);
     float cdRoad = 0.0;   // CONCRETE-ROAD-PBR-DETAIL: the cement atlas texel is asphalt (roads, runway)
     float3 base;
     float cookedBreakup = 0.5;
@@ -384,6 +392,7 @@ void main() {
         float2 uv = float2((v_worldPos.x - uT.atlasTopLeftX) * uT.atlasOneOverWorldUnits,
                        (uT.atlasTopLeftY - v_worldPos.y) * uT.atlasOneOverWorldUnits);
         float2 refractedUV = uv + seabedOffset * float2(1.0, -1.0) * uT.atlasOneOverWorldUnits;
+        if (kSurr == 2) refractedUV += float2(u_forestMask.SampleLevel(uv, 0.0).r * 1.0e-7);   // arm C: page-table fetch the albedo tap depends on
         float4 macro = u_colormap.SampleGrad(refractedUV, ddx(refractedUV), ddy(refractedUV));   // mip chain; the weights below stay LOD 0
         base = macro.rgb;
         cookedBreakup = macro.a;
@@ -404,7 +413,7 @@ void main() {
     // colormap base only, byte-identical to the colormap-only frame.
     uint dbgCw = 0u;
     float3 seabedBase = base;   // colormap look before any cement/road override
-    if (TS_useCement != 0) {
+    if (TS_useCement != 0 && !TERRAIN_SURR) {
         // CEMENT-MIP-EDGE-1: the road "outline". Derivatives come from the CONTINUOUS tile UV in uniform
         // control flow (a frac()ed UV would blow them up at every tile wrap).
         float2  cCont    = float2(v_worldPos.x, -v_worldPos.y) / uT.cementWUPT;
@@ -543,17 +552,17 @@ void main() {
     float3 baseNormal = mv_smoothTerrainNormal(v_worldPos.xy);
     float3 prelitBase = base;
     float delitShare = (1.0 - pureConcrete) * (1.0 - smoothstep(0.55, 0.85, abs(baseNormal.z)));
-    if (!TS_authoredMaterialsOnly && TS_colormapReady != 0 &&
+    if (!TERRAIN_SURR && !TS_authoredMaterialsOnly && TS_colormapReady != 0 &&
         (delitShare > 0.0 || (TS_lightingEnabled != 0 && TS_detailEnabled != 0 && pureConcrete < 1.0 &&
                              (TS_concreteDetail & 2) != 0 && cliffRockWeight(abs(baseNormal.z)) > 0.01)))
         mv_cliffRefLuma = cliffReferenceLuma(v_worldPos.xy);
-    if (!TS_authoredMaterialsOnly && delitShare > 0.0 && TS_colormapReady != 0) {
+    if (!TERRAIN_SURR && !TS_authoredMaterialsOnly && delitShare > 0.0 && TS_colormapReady != 0) {
         float gain = cliffDelightGain(dot(base, float3(0.299, 0.587, 0.114)), mv_cliffRefLuma);
         base *= lerp(1.0, gain, delitShare);
     }
     // The stock colormap carries sun-cast shadows baked into the burn-in (broad dark blotches). At night the sun is gone, so
     // flat natural ground relaxes those toward the wide neighbourhood brightness; hue and the bounded gain are the cliff delight's.
-    if (!TS_authoredMaterialsOnly && TS_colormapReady != 0 && moverFrame.light.x > 0.0) {
+    if (!TERRAIN_SURR && !TS_authoredMaterialsOnly && TS_colormapReady != 0 && moverFrame.light.x > 0.0) {
         float nightShare = (1.0 - pureConcrete) * moverFrame.light.x * (1.0 - delitShare);
         // The baked sun shadow is a broad, hue-neutral darkening: the gain is the wide neighbourhood mean over the ~200 wu mean
         // (not over the texel), so it flattens only what is dark at blotch scale and leaves tracks, burns and rocks their own
@@ -566,7 +575,7 @@ void main() {
     }
     float3 baseColor = base;
     float F3pc = pureConcrete;
-    if (!TS_authoredMaterialsOnly) {
+    if (!TS_authoredMaterialsOnly && !TERRAIN_SURR) {
         float4 f3W = materialW; float f3Snow = materialSnow;
         f3W = lerp(f3W, float4(0.0, 0.0, 0.0, 1.0), F3pc);
         f3Snow *= (1.0 - F3pc);
@@ -632,7 +641,7 @@ void main() {
 
     // SHORELINE-SAND-1: the beach is sand, a ground material of its own blended in toward the waterline (see terrain_tier1.frag).
     float sandW = 0.0, sandWet = 0.0;
-    if (TS_shorelineOn > 1 && kPlanarReflection == 0 && !TS_authoredMaterialsOnly) {
+    if (TS_shorelineOn > 1 && kPlanarReflection == 0 && !TS_authoredMaterialsOnly && !TERRAIN_SURR) {
         float aboveS = v_worldPos.z - uT.shorelineWaterElev;
         if (aboveS < 8.0 && aboveS > -40.0) {
             float tanS = length(mv_coarseGradient);
@@ -652,7 +661,7 @@ void main() {
     }
     if (texSize3D(u_matNormalArray).z > MAT_LAYER_SAND) mv_sandW = sandW;
 
-    if (uT.groundMottleOn != 0) {
+    if (uT.groundMottleOn != 0 && !TERRAIN_SURR) {
         float natural = materialW.y + materialW.z;   // grass + dirt: the natural-ground weight
         float slopeClean = smoothstep(0.80, 0.92, abs(baseNormal.z));   // steep ground keeps the cliff/rock look
         // uT.vegetationEnabled carries the vegetation switch (see vulkan_terrain_island_run.cpp): the mottle is vegetation, off with it.
@@ -697,7 +706,7 @@ void main() {
     float2 detailUv = (v_worldPos.xy + seabedOffset) * (uT.detailTiling / MATV_WU_PER_TILE);
     float2 detailUvDx = ddx(detailUv), detailUvDy = ddy(detailUv);
     mv_detailTexelGM = sqrt(abs(detailUvDx.x * detailUvDy.y - detailUvDx.y * detailUvDy.x)) * float(texSize2D(u_matNormalArray).x);
-    if (!TS_authoredMaterialsOnly && !TERRAIN_CUT_DETAIL && TS_lightingEnabled != 0 &&
+    if (!TERRAIN_SURR && !TS_authoredMaterialsOnly && !TERRAIN_CUT_DETAIL && TS_lightingEnabled != 0 &&
         TS_detailEnabled != 0 && TS_detailReady != 0 && uT.detailStrength != 0.0 && pureConcrete < 1.0) {
         // The canopy mask shares the colormap atlas UVs and the forest normal layer's availability.
         if (TS_colormapReady != 0 && texSize3D(u_matNormalArray).z > MAT_LAYER_FOREST)
@@ -747,7 +756,12 @@ void main() {
                 !TERRAIN_CUT_DETAIL && uT.detailStrength != 0.0)
                 dN = mv_authoredDetailNormal(v_worldPos.xy, detailUvDx, detailUvDy);
             if (!TS_authoredMaterialsOnly && !TERRAIN_CUT_DETAIL && TS_detailReady != 0 && uT.detailStrength != 0.0) {
-                if (TS_aoMatOn || mv_needDetail(baseN, lightDir, detailW, materialSnow, v_worldPos, normalLightFloor)) {
+                if (TERRAIN_SURR) {
+                    // Cached normal+AO page stand-in: one dependency-free tap in place of the baked-detail composition; .b is the material AO.
+                    float4 surrN = u_matNormalArray.SampleGrad(float3(detailUv * MATV_TILING.y, float(MAT_LAYER_GRASS)), detailUvDx * MATV_TILING.y, detailUvDy * MATV_TILING.y);
+                    dN = float3(mv_detailDecode(surrN.rgb).xy, 0.0);
+                    mv_surrAo = surrN.b;
+                } else if (TS_aoMatOn || mv_needDetail(baseN, lightDir, detailW, materialSnow, v_worldPos, normalLightFloor)) {
                     dN = mv_detailNormal(detailW, materialSnow, v_worldPos.xy + seabedOffset + mv_groundPomShift, baseN.z, detailUvDx, detailUvDy);
                 } else {
                     resolveLampNormal = true;
@@ -856,12 +870,15 @@ void main() {
         // material = the cooked source AO where the layer carries it (grass turf, normal-texel B), else a cavity proxy from the detail-normal tilt (the stock sets have no AO map).
         if (TS_aoShapeOn || TS_aoMatOn) {
             float aoShape = mv_macroGradientB;
-            float aoMat = 1.0 - 0.45 * clamp(length(mv_cavityNormal.xy * uT.detailStrength) * 1.2, 0.0, 1.0);
-            aoMat = lerp(aoMat, lerp(aoMat, mv_srcAoSum / max(mv_srcAoW, 1e-4), clamp(mv_srcAoW, 0.0, 1.0)), uT.groundAoSource);
+            float aoMat = mv_surrAo;
+            if (!TERRAIN_SURR) {
+                float aoMat = 1.0 - 0.45 * clamp(length(mv_cavityNormal.xy * uT.detailStrength) * 1.2, 0.0, 1.0);
+                aoMat = lerp(aoMat, lerp(aoMat, mv_srcAoSum / max(mv_srcAoW, 1e-4), clamp(mv_srcAoW, 0.0, 1.0)), uT.groundAoSource);
+            }
             // The turf's AO lattice (a hex-untiled texture stretched over ~100 m) is only resolved near: as it is minified
             // it relaxes to the texture's mean (same average darkness) instead of drawing a polka lattice of dark dots.
             float aoFade = 1.0 - smoothstep(0.0, 2.0, log2(max(mv_detailTexelGM * MATV_TILING.y, 1e-6)));
-            if (aoFade < 1.0) {
+            if (!TERRAIN_SURR && aoFade < 1.0) {
                 float srcMean = u_matNormalArray.SampleLevel(float3(0.5, 0.5, float(MAT_LAYER_GRASS)), 12.0).b;
                 aoMat = lerp(lerp(0.9, srcMean, clamp(mv_srcAoW, 0.0, 1.0) * uT.groundAoSource), aoMat, aoFade);
             }
