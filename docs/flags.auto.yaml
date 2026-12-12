@@ -3,9 +3,9 @@
 # Where each gate is read, what the smoke runner forwards and what tier1_env_vars.md says are not here: ask
 # tools/repo_intel (env_var, gate_status), which scan the sources.
 generator_version: "3.0.0"
-gate_count: 422
+gate_count: 423
 registry_entry_count: 120
-verified_count: 409
+verified_count: 410
 flags:
   - name: MC2_ABL_ARG_GUARD
     kind: Bool
@@ -2393,6 +2393,14 @@ flags:
     rule: Presence
     owner: props
     doc: ""
+    verified: true
+  - name: MC2_STATIC_PRESENT_COMMIT
+    kind: Bool
+    default: true
+    rule: Std
+    owner: code
+    doc: "ENGINE-ARCH-01.5: tick-originated draw writes of static appearances are recorded and applied by presentation; 0 = legacy direct write."
+    smoke_passthrough: true
     verified: true
   - name: MC2_STATIC_PROP_BUILDING_SHADOW_REBAKE_TEST_DESTROY_AT_FRAME
     kind: Int
