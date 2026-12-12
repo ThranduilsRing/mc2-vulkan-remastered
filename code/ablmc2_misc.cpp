@@ -15,12 +15,12 @@ void execIsGateOpen (void) {
 	//		RETURN: BOOL				Open
 
 
-	ABLi_pokeBoolean(false);
-#ifdef USE_GATES
+	const long objectId = ABLi_popInteger();
+	bool opened = false;
 	GameObjectPtr obj = getObject(objectId);
-	if (obj && (obj->getObjectClass() == GATE))	{
-		ABLi_pokeBoolean((static_cast<GatePtr>(object))->opened);
-#endif
+	if (obj && (obj->getObjectClass() == GATE))
+		opened = (static_cast<GatePtr>(obj))->opened;
+	ABLi_pushBoolean(opened);
 }
 
 void execGetUnitStatus (void) {
