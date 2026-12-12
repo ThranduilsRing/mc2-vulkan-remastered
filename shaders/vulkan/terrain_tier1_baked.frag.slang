@@ -346,31 +346,34 @@ float3 mv_lampPoolNormal(float3 wp, float3 macroN, float lod) {
 #include "terrain/terrain_cement_art.slang"   // cCutLt, shadeRoadArt, shadeRoadArtTile
 #include "terrain/terrain_cache.slang"   // TERRAIN-CACHE-PROTO: kTerrainCache, terrainCacheSample
 
-// TERRAIN-CACHE-PROTO near detail: the frequencies the finest cache texel cannot hold, as one live high-pass of the strongest
-// ground layer (the tap at the pixel footprint minus the same tap at the cache texel footprint). Returns slope to add to the
-// cached detail normal; ao gets the same high-pass of the turf's source AO. Nothing once a pixel covers a texel.
-float2 terrainCacheNearDetail(float4 w, float2 wpDx, float2 wpDy, float2 uv, float2 uvDx, float2 uvDy, inout float ao) {
+// TERRAIN-CACHE-PROTO near detail: the frequencies the finest cache texel cannot hold, as a live high-pass of the baked high band
+// (the tap at the pixel footprint minus the same tap at the cache texel footprint), blended by the same material weights as
+// mv_detailNormal. Returns slope to add to the cached detail normal; ao gets the high-pass of the source AO. Nothing once a
+// pixel covers a texel, or without the baked array.
+float2 terrainCacheNearDetail(float4 w, float macroNz, float2 uv, float2 wpDx, float2 wpDy, float2 uvDx, float2 uvDy, inout float ao) {
     const float texel = uCache.level[0].x;
     const float2 lenW = float2(length(wpDx), length(wpDy));
-    const float share = w.x + w.y + w.z;
-    if (uCache.level[0].w <= 0.0 || share <= 0.01 || min(lenW.x, lenW.y) >= texel) return float2(0.0);
-    int layer = MAT_LAYER_GRASS;
-    float tiling = MATV_TILING.y, boost = MATV_NORMAL_BOOST.y;
-    if (w.x > w.y && w.x > w.z) {
-        layer = MAT_LAYER_ROCK; tiling = MATV_TILING.x / 3.0; boost = MATV_NORMAL_BOOST.x / 3.0;
-    } else if (mv_forestMix > 0.5 && texSize3D(u_matNormalArray).z > MAT_LAYER_FOREST) {
-        layer = MAT_LAYER_FOREST; tiling = MATV_TILING.y * 0.8; boost = MATV_NORMAL_BOOST.y * 1.2;
-    } else if (w.z > w.y) {
-        layer = MAT_LAYER_DIRT; tiling = MATV_TILING.z; boost = MATV_NORMAL_BOOST.z;
-    }
-    const float fade = mv_detailFade(mv_detailTexelGM * tiling);
-    if (fade <= 0.0) return float2(0.0);
+    if (uCache.level[0].w <= 0.0 || TS_bakedDetail == 0 || min(lenW.x, lenW.y) >= texel) return float2(0.0);
     const float2 coarse = max(float2(1.0), texel / max(lenW, float2(1e-4)));
-    const float3 uvL = float3(uv * tiling, float(layer));
-    const float4 fine = u_matNormalArray.SampleGrad(uvL, uvDx * tiling, uvDy * tiling);
-    const float4 base = u_matNormalArray.SampleGrad(uvL, uvDx * tiling * coarse.x, uvDy * tiling * coarse.y);
-    if (layer == MAT_LAYER_GRASS) ao = saturate(ao + (fine.b - base.b) * w.y * uT.groundAoSource);
-    return (mv_detailDecode(fine.rgb).xy - mv_detailDecode(base.rgb).xy) * (boost * share * fade);
+    const float forestRock = smoothstep(0.75, 0.95, macroNz);
+    const float natural = 1.0 - mv_forestMix;
+    const float sandKeep = 1.0 - mv_sandW;
+    BakedCommon c;
+    c.uv = uv; c.uvDx = uvDx; c.uvDy = uvDy; c.texelGM = mv_detailTexelGM; c.needAo = false;
+    float3 acc = float3(0.0);
+    BakedLayer l;
+    l.weight = w.x * (1.0 - mv_forestMix * forestRock) * sandKeep;
+    l.tiling = MATV_TILING.x / 3.0; l.boost = MATV_NORMAL_BOOST.x / 3.0;
+    accumulateBakedHighPass<RockMaterial>(acc, c, l, coarse);
+    l.weight = mv_forestMix * (w.y + w.z + w.x * forestRock) * sandKeep;
+    l.tiling = MATV_TILING.y * 0.8; l.boost = MATV_NORMAL_BOOST.y * 1.2;
+    accumulateBakedHighPass<ForestMaterial>(acc, c, l, coarse);
+    l.weight = w.y * natural * sandKeep; l.tiling = MATV_TILING.y; l.boost = MATV_NORMAL_BOOST.y;
+    accumulateBakedHighPass<GrassMaterial>(acc, c, l, coarse);
+    l.weight = w.z * natural * sandKeep; l.tiling = MATV_TILING.z; l.boost = MATV_NORMAL_BOOST.z;
+    accumulateBakedHighPass<DirtMaterial>(acc, c, l, coarse);
+    ao = saturate(ao + acc.z * uT.groundAoSource);
+    return acc.xy;
 }
 
 [shader("fragment")]
@@ -824,8 +827,8 @@ void main() {
                 if (any(mv_groundPomShift != float2(0.0)))   // the parallax shift moves the normal lookup only
                     n2 = terrainCacheSample(v_worldPos.xy + seabedOffset + mv_groundPomShift, tcDx, tcDy).detail.rg;
                 dN = float3((n2 * 2.0 - 1.0) * kCacheSlopeRange, 0.0);
-                dN.xy += terrainCacheNearDetail(detailW, tcDx, tcDy, detailUv + mv_groundPomShift * (uT.detailTiling / MATV_WU_PER_TILE),
-                                                detailUvDx, detailUvDy, cacheAo);
+                dN.xy += terrainCacheNearDetail(detailW, baseN.z, detailUv + mv_groundPomShift * (uT.detailTiling / MATV_WU_PER_TILE),
+                                                tcDx, tcDy, detailUvDx, detailUvDy, cacheAo);
             }
             if (!cached && TS_authoredMaterialsOnly && uT.reserved220 > 1.0 && TS_detailReady != 0 &&
                 !TERRAIN_CUT_DETAIL && uT.detailStrength != 0.0)
