@@ -1855,11 +1855,12 @@ void	MechLabScreen::setComponent( LogisticsComponent* pComponent, bool bMessageF
 			rects[20].setHelpID( 0 );
 
 		}
-		else if ( pCurComponent->getType() == COMPONENT_FORM_ENGINE )
+		else if ( !pCurComponent->isWeapon() )
 		{
-			// XL engine upgrade: not a weapon — show a minimal safe panel and do
-			// NOT fall into the weapon branch (which indexes rangeColors[] by
-			// getRangeType(), == NO_RANGE(3) for an engine => out of bounds).
+			// Engine upgrade, sensors, ECM, probes and every other non-weapon form (#57):
+			// show a minimal safe panel and do NOT fall into the weapon branch (which
+			// indexes rangeColors[] by getRangeType(), == NO_RANGE(3) for a non-weapon;
+			// the hardened STL fast-fails on it and bypasses crashpad).
 			showJumpJetItems( 1 );
 			attributeMeters[4].showGUIWindow( 0 );
 			textObjects[7].setText( "" );
@@ -1883,7 +1884,7 @@ void	MechLabScreen::setComponent( LogisticsComponent* pComponent, bool bMessageF
 
 			showJumpJetItems( 0 );
 			textObjects[7].setText( weaponRangeNumbers( pCurComponent->getRangeType(), pCurComponent->getID() ).c_str() );
-			textObjects[7].setColor( rangeColors[pCurComponent->getRangeType()] );
+			textObjects[7].setColor( rangeColors[std::clamp<int>( pCurComponent->getRangeType(), 0, 2 )] );
 
 
 			attributeMeters[0].showGUIWindow( true );
