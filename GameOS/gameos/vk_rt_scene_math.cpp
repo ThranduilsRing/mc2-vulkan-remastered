@@ -5,7 +5,9 @@
 #include "terrain_diagonal.h"
 
 #include <algorithm>
+#include <array>
 #include <bit>
+#include <cmath>
 #include <cstring>
 #include <map>
 
@@ -49,6 +51,71 @@ bool moverAnchor(const void* instances64, const void* bones64, uint32_t instance
     std::memcpy(t, bones + static_cast<size_t>(baseBone) * 64 + 12 * sizeof(float), sizeof(t));
     stuffToWorld(t, out);
     return true;
+}
+
+std::vector<uint32_t> sunCasterOccupancy(std::span<const SunCasterBox> casters, const float (&sun)[4], float floorZ) {
+    constexpr float kReach = 512.0f, kCell = 64.0f, kMargin = 1.0f;   // kReach: rtSunRayBlocked's tMax
+    constexpr uint64_t kMaxCells = 1u << 18;
+    const float len = std::sqrt(sun[0] * sun[0] + sun[1] * sun[1] + sun[2] * sun[2]);
+    if (!(len > 0.0f)) return {};
+    // A ring ray is normalize(L + e), |e| <= tanT: its points are p + s * (L + e) with s <= kReach.
+    const float l[3] = {sun[0] / len, sun[1] / len, sun[2] / len}, tanT = std::abs(sun[3]);
+    const float rise = l[2] - tanT;
+    if (!(rise > 0.01f)) return {};
+    std::vector<std::array<float, 4>> boxes;   // receiver min x, min y, max x, max y
+    float lo[2] = {INFINITY, INFINITY}, hi[2] = {-INFINITY, -INFINITY};
+    for (const SunCasterBox& c : casters) {
+        for (int i = 0; i < 3; ++i)
+            if (!std::isfinite(c.min[i]) || !std::isfinite(c.max[i])) return {};
+        if (c.max[2] < floorZ) continue;   // rays only climb
+        const float reach = std::min(kReach, (c.max[2] - floorZ) / rise);
+        const int steps = std::max(1, static_cast<int>(std::ceil(reach / kCell)));
+        for (int k = 0; k < steps; ++k) {
+            const float s0 = reach * static_cast<float>(k) / static_cast<float>(steps);
+            const float s1 = reach * static_cast<float>(k + 1) / static_cast<float>(steps);
+            std::array<float, 4> b{};
+            for (int a = 0; a < 2; ++a) {
+                const float down = std::min(s0 * (l[a] - tanT), s1 * (l[a] - tanT));
+                const float up = std::max(s0 * (l[a] + tanT), s1 * (l[a] + tanT));
+                b[a] = c.min[a] - up - kMargin;
+                b[a + 2] = c.max[a] - down + kMargin;
+                lo[a] = std::min(lo[a], b[a]);
+                hi[a] = std::max(hi[a], b[a + 2]);
+            }
+            boxes.push_back(b);
+        }
+    }
+    float cell = kCell;
+    uint32_t n[2] = {0, 0};
+    if (boxes.empty()) {
+        lo[0] = lo[1] = 0.0f;
+    } else {
+        for (;; cell *= 2.0f) {
+            for (int a = 0; a < 2; ++a) n[a] = static_cast<uint32_t>((hi[a] - lo[a]) / cell) + 1u;
+            if (static_cast<uint64_t>(n[0]) * n[1] <= kMaxCells) break;
+        }
+    }
+    std::vector<uint32_t> out(10 + (static_cast<size_t>(n[0]) * n[1] + 31) / 32, 0u);
+    for (int i = 0; i < 4; ++i) out[i] = std::bit_cast<uint32_t>(sun[i]);
+    out[4] = std::bit_cast<uint32_t>(lo[0]);
+    out[5] = std::bit_cast<uint32_t>(lo[1]);
+    out[6] = std::bit_cast<uint32_t>(1.0f / cell);
+    out[7] = n[0];
+    out[8] = n[1];
+    out[9] = std::bit_cast<uint32_t>(floorZ);
+    for (const auto& b : boxes) {
+        uint32_t i0[2], i1[2];
+        for (int a = 0; a < 2; ++a) {
+            i0[a] = static_cast<uint32_t>((b[a] - lo[a]) / cell);
+            i1[a] = std::min(static_cast<uint32_t>((b[a + 2] - lo[a]) / cell), n[a] - 1u);
+        }
+        for (uint32_t y = i0[1]; y <= i1[1]; ++y)
+            for (uint32_t x = i0[0]; x <= i1[0]; ++x) {
+                const size_t bit = static_cast<size_t>(x) + static_cast<size_t>(y) * n[0];
+                out[10 + bit / 32] |= 1u << (bit % 32);
+            }
+    }
+    return out;
 }
 
 std::vector<Record> buildRecords(std::span<const PropPlacement> props, uint32_t terrainChunks, uint32_t* dropped) {
