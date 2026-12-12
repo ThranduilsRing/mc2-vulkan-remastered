@@ -303,6 +303,7 @@ struct TerrainIsland : mc2vk::IslandState {
     uint64_t      matNormalVersionRejected = 0;      // rejected source version, logged once
     uint64_t      matNormalCookedVersion = 0;        // field-store version of the cooked BC7 layers last tried
     uint32_t      matNormalLayers = 0;               // layer count of the imported array
+    bool          cliffDisplacementFlat = false;     // the imported array's layer 5 alpha is constant 255
     bool          matNormalReady = false;            // set once the real array is live
     // TERRAIN-BAKE: binding 23, the baked ground-detail array (tools/mc2texcook/bake_terrain_detail.py); UBO bakedDetail gates the shader.
     mc2vk::ResidentTextureRef bakedDetailTexture;

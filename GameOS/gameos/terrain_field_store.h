@@ -42,6 +42,7 @@ struct MaterialNormalArray {
     uint32_t layers = 0;
     uint64_t version = 0;
     bool grassSourceAo = false;   // grass layer is the cooked turf, whose normal-texel B channel holds source AO
+    bool cliffDisplacementFlat = false;   // layer 5 (cliff) alpha is 255 in every texel of every mip: the cliff march and height normal do nothing
 };
 
 enum class WaterShoreHeightKind : int32_t {

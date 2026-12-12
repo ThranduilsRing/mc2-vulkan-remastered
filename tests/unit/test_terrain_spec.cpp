@@ -23,6 +23,9 @@ TEST_CASE("terrain_spec/mission-fixed quality states key the pipeline") {
     auto v = u; v.bakedDetail = 15; CHECK(terrainSpecKey(v) != base); CHECK(terrainSpecKey(v).qualityValues()[0] == 1);
     v = u; v.groundAoShape = 0.5f; CHECK(terrainSpecKey(v) != base); CHECK(terrainSpecKey(v).qualityValues()[1] == 1);
     v = u; v.groundAoMaterial = 0.5f; CHECK(terrainSpecKey(v) != base); CHECK(terrainSpecKey(v).qualityValues()[2] == 1);
+    v = u; v.concreteDetail = 3; auto f = v; f.concreteDetail = 3 | 32;   // flat cliff displacement: own quality bit, key stays valid
+    CHECK(terrainSpecKey(f).valid()); CHECK(terrainSpecKey(f) != terrainSpecKey(v)); CHECK(terrainSpecKey(f).cliffFlat() == 1); CHECK(terrainSpecKey(v).cliffFlat() == 0);
+    CHECK(terrainSpecKey(f).values() == terrainSpecKey(v).values());
     v = u; v.bakedDetail = 15; auto w = v; w.bakedDetail = 3; CHECK(terrainSpecKey(v) == terrainSpecKey(w));
 }
 TEST_CASE("terrain_spec/key separates every shader state and round trips") {

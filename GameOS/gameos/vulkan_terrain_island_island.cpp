@@ -515,6 +515,7 @@ void terrain_fill_pipeline(TerrainPipelineBuild& B, const TerrainPipelineRecipe&
         for (unsigned i = 0; i < values.size(); ++i) add(20 + i, values[i]);
         const auto quality = key->qualityValues();
         for (unsigned i = 0; i < quality.size(); ++i) add(32 + i, quality[i]);
+        add(37, key->cliffFlat());
     }
     B.spec = VkSpecializationInfo{n, B.entries.data(), n * sizeof(int32_t), B.data.data()};
     B.stages[1].pSpecializationInfo = n ? &B.spec : nullptr;
