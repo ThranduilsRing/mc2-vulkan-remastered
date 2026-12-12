@@ -123,6 +123,9 @@ L(DefOnAtoiNZ, "MC2_TACTIC_WEIGHTS", Bool, true, "code", "", "TACTIC-WEIGHTS-A: 
 // array is the always-loaded legacy terrain normal array, so this needs no
 // albedo path. Default OFF -> uploads useTriplanarCliff=0 -> frag block no-op
 // (byte-identical).
+// TERRAIN-CACHE-PROTO: prototype under A/B review, default off (GameOS/gameos/vulkan_terrain_cache.h).
+P("MC2_TERRAIN_CACHE", Int, 0, "terrain", "", "TERRAIN-CACHE-PROTO: world-space terrain material cache (1 on, 2 on with a level tint).", clampRange(0, 2) | passthrough | verified),
+P("MC2_TERRAIN_CACHE_TEXEL", Int, 50, "terrain", "", "TERRAIN-CACHE-PROTO: finest cache texel in 1/100 world unit.", clampRange(12, 400) | passthrough | verified),
 // GATE-REGISTRATION-BACKFILL-1 (terrain-V2 catch-up): register terrain-V2
 // arc gates flagged UNREGISTERED by check-new-gates / check-env-registry.
 // TERRAIN-CONTROLMAP-SAMPLE-1: authored RGBA control-map override replacing
