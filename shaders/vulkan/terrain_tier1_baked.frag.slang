@@ -809,10 +809,21 @@ void main() {
         float dynS=kPlanarReflection != 0 && kReflectCutMovers != 0 ? 1.0 : terrainDynamicShadow(v_worldPos,shadowN);
 #ifdef MC2_RT_SUN_SHADOWS
         // The ray result only matters below min(staticS, dynS) (shadow = min(M(staticS), dynS), M(x) >= x): that is its ceiling.
-        if (TS_enableShadows!=0)
-            staticS=rtSunTerrainTreeShadow(v_worldPos,shadowN,staticS,1.0,dynS);   // sun weight is world-fixed (a29940ac6): no screen-footprint fade
-        if (TS_enableShadows!=0 && v_worldPos.z>=uT.shorelineWaterElev)
-            staticS=min(staticS,rtSunShadowFactorCeil(v_worldPos,shadowN,moverFrame.sun.xyz,false,min(staticS,dynS)));
+        // PERF-52 S0 (exact; kill switches MC2_TERRAIN_SHADOW_CEIL_FIRST, MC2_TERRAIN_SHADOW_EXTRA_SKIPS). A fully unlit cliff (cliffShare 1, cliffSun 0) makes
+        // shadow = min(1, dynS): staticS is never read, so no ray. Otherwise the prop/mover ray runs first (its ceiling is dynS: the tree term replaces the baked
+        // value, which is not a ceiling), so the tree ray's skip test sees a mover or prop shadow already at the floor; the result is min(tree, prop, dynS) as before.
+        bool rtStaticDead = rtSunExtraSkips() && kCsmDebugMode == 0 && cliffShare >= 1.0 && cliffSun == 0.0;
+        if (TS_enableShadows!=0 && !rtStaticDead) {
+            if (rtSunCeilFirst()) {
+                float propF = v_worldPos.z>=uT.shorelineWaterElev ? rtSunShadowFactorCeil(v_worldPos,shadowN,moverFrame.sun.xyz,false,dynS) : 1.0;
+                staticS=rtSunTerrainTreeShadow(v_worldPos,shadowN,staticS,1.0,min(dynS,propF));   // sun weight is world-fixed (a29940ac6): no screen-footprint fade
+                staticS=min(staticS,propF);
+            } else {
+                staticS=rtSunTerrainTreeShadow(v_worldPos,shadowN,staticS,1.0,dynS);
+                if (v_worldPos.z>=uT.shorelineWaterElev)
+                    staticS=min(staticS,rtSunShadowFactorCeil(v_worldPos,shadowN,moverFrame.sun.xyz,false,min(staticS,dynS)));
+            }
+        }
 #endif
         float shadow = min(lerp(staticS, lerp(1.0, staticS, cliffSun), cliffShare), dynS);
         gbufShadow = shadow;

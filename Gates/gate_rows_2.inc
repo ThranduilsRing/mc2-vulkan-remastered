@@ -104,6 +104,9 @@ G("MC2_RESOLVE_TRACE_FILE", String, "", "code", "", "META-FIX design E tier 3 (m
 G("MC2_RES_ASSERT", String, "", "code", "", "META-FIX design D runtime tier (RenderCore/ResolutionContract.h): audit mode, unset/0 = off, fatal = abort, anything else = log.", passthrough | registry(Trace, "MC2_TRACE_RES_ASSERT", -1, false) | verified),
 L(Presence, "MC2_RES_DIAG", Bool, false, "post", "", "[RES_DIAG v1] One-shot dump of the resolution split: scene FBO size (this object's width_/height_) vs the HUD canvas (Environment.screenWidth) vs the native...", passthrough | verified),
 G("MC2_RNG_SEED", String, "", "mech", "", "DETERMINISTIC-RNG-1: seed text (decimal, 0x hex, leading-0 octal; strtoul base 0 at the reader); empty = the fixed or mission-hash seed.", passthrough | verified),
+P("MC2_RT_TREE_DIAG", Int, 0, "vk", "", "PERF-52 profiling arm on one compiled shader: 1 = tree sun ray off (sunTreesPresent 0), 2 = tree ray mask 0 (traversal runs, no instance hit); 0 = normal.", clampRange(0, 2) | verified),
+L(Lead0Kill, "MC2_RT_TREE_PAD_TIGHT", Bool, true, "vk", "", "PERF-52 S0: tree sway AABBs padded per local axis and per vertex by height^2 (exact); =0 restores the isotropic legacy padding.", verified),
+G("MC2_RT_TREE_PAD_ZERO", Bool, false, "vk", "", "PERF-52 diagnostic (inexact, profiling only): build the tree leaf BLAS as rest-pose hardware triangles, no sway AABBs.", verified),
 // RUNWAY-EDGE-BLEND-1 (MASTER-FAIL #6): feather solid cement pad/runway edges
 // that abut bare terrain on the indirect terrain path (gos_terrain.frag).
 G("MC2_RUN_ID", String, "", "harness", "", "Harness-owned box wrapper metadata; ignored by the engine.", passthrough),
