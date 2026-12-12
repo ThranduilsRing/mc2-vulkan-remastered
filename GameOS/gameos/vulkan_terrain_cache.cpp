@@ -29,7 +29,6 @@ constexpr uint32_t kSide = kTilePx * kTiles;         // 4096
 constexpr uint32_t kMips = 5;
 constexpr uint32_t kTilesPerFrame = 8;               // levels 0 and 1, and stale level 2 tiles
 constexpr VkFormat kFormat = VK_FORMAT_R8G8B8A8_UNORM;
-constexpr uint64_t kSettleFrames = 30;               // tiles drawn in the first frames of a map come out black
 
 struct CacheInfo { float level[kLevels][4]; float rect[kLevels][4]; };   // LOCKSTEP with TerrainCacheInfo (terrain_cache.slang)
 
@@ -57,8 +56,7 @@ struct TerrainCache {
     uint64_t hardKey = 0, inputKey = 0;
     float texel[kLevels]{};
     float rect[kLevels][4]{};
-    uint64_t baked = 0, stale = 0, flushFrame = 0;
-    bool settled = true;
+    uint64_t baked = 0, stale = 0;
 };
 
 int terrainCacheMode() {
@@ -231,8 +229,6 @@ std::optional<TerrainCacheBake> terrainCacheUpdate(TerrainIsland* s, const Mc2Te
         c->texel[0] = std::clamp(static_cast<int>(mc2::gate::get<"MC2_TERRAIN_CACHE_TEXEL">()), 12, 400) / 100.0f;
         c->texel[1] = c->texel[0] * 4.0f;
         c->texel[2] = std::max(c->texel[1], 2.0f * u.halfMap / static_cast<float>(kSide - 16));
-        c->flushFrame = rctx.tracker().frameNo();
-        c->settled = false;
     }
     if (flush || soft.v != c->inputKey) {
         vlog("[TERRAIN_CACHE] %s frame=%llu key=%016llx baked=%llu texel=%.3f,%.3f,%.3f", flush ? "flush" : "stale",
@@ -241,8 +237,6 @@ std::optional<TerrainCacheBake> terrainCacheUpdate(TerrainIsland* s, const Mc2Te
         c->inputKey = soft.v;
         ++c->stale;
     }
-    // Once per flush, rebake everything in place: what the first frames drew is not trustworthy.
-    if (!c->settled && rctx.tracker().frameNo() >= c->flushFrame + kSettleFrames) { c->settled = true; ++c->stale; }
     const uint64_t stamp = c->stale;
 
     // The ground point the near levels are centred on: ahead of the camera along its view, less so as it looks down.
@@ -318,6 +312,7 @@ std::optional<TerrainCacheBake> terrainCacheUpdate(TerrainIsland* s, const Mc2Te
         info.level[l][0] = c->texel[l];
         info.level[l][1] = 1.0f / (c->texel[l] * kSide);
         info.level[l][2] = l == 0 ? c->texel[l] * 192.0f : c->texel[l] * 128.0f;
+        info.level[l][3] = mc2::gate::get<"MC2_TERRAIN_CACHE_DETAIL">() ? 1.0f : 0.0f;
         if (any) {   // world space: x as is, y negated (min/max swap), shrunk by a filter border
             const float border = c->texel[l] * 16.0f;
             info.rect[l][0] = x0 * tileWu + border; info.rect[l][2] = x1 * tileWu - border;
