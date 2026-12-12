@@ -2,6 +2,7 @@
 #include "gos_particle_bridge_internal.h"
 #include "vulkan_vfx_geometry.h"
 #include "beam_vfx.h"
+#include "hitch_stats.h"
 #include "../../mclib/fx/fx_render.h"
 #include "mc2fmt.h"
 #include "mlr/mlrtexturepool.hpp"
@@ -133,6 +134,7 @@ extern "C" void gos_tube_ribbon_flush_deferred() {
     if (ribbons.empty()) return;
     mc2::ScopedFlushTimer timer(2, "tube_deferred");
     ZoneScopedN("gos.TubeRibbon.FlushDeferred");
+    mc2_hitch2::Scope zTube("tube.expand");
     vertices.clear(); elementIndices.clear(); draws.clear(); resolved.clear();
     // Enqueue carries MLR pool indices, not GOS handles. Resolve after the
     // camera's ResolveTextures/ForceLoadImages, just like card groups.
@@ -151,6 +153,6 @@ extern "C" void gos_tube_ribbon_flush_deferred() {
         appendRibbon(vertices, draws, pos, pos + static_cast<size_t>(r.numVerts) * 3, pos + static_cast<size_t>(r.numVerts) * 7,
             r.numVerts, ribbonIndices.data() + r.indexAt, r.numIndices, entryIt->texture, r.mlrHandle == 0, r.blendMode);
     } }
-    submit(vertices, draws);
+    { mc2_hitch2::Scope zSub("tube.submit"); submit(vertices, draws); }
     ribbons.clear(); ribbonFloats.clear(); ribbonIndices.clear();
 }
