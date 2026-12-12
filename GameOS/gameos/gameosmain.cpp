@@ -1139,8 +1139,12 @@ int gameos_main(int argc, char** argv)
         graphics::show_window(win);
         startup_phase("splash_presented");
     }
-    try { Environment.InitializeGameEngine(); }
-    catch (const mc2::net::SessionStopped&) { g_exit = true; }
+    {
+        // Startup engine init (VFS index, model cache) is a load: give the hang watchdog the load allowance, not the 12 s frame timeout.
+        const graphics::HangLoadScope startupLoad;
+        try { Environment.InitializeGameEngine(); }
+        catch (const mc2::net::SessionStopped&) { g_exit = true; }
+    }
     if (!headless) { graphics::set_loading_draw(nullptr); graphics::show_window(win); }
     if (!headless) {
         if (graphics::loading_phase().empty()) graphics::begin_loading_events();   // the main menu's begin() closes a load it finds open
