@@ -879,6 +879,9 @@ def verify_merged(root: str, mode: str, runner=None, base=None) -> tuple[str, li
                 log.write(r.stdout)
             print(r.stdout, end="", flush=True)
         tail = failure_summary(r.stdout)
+        if r.returncode == 5 and label in ("scripts_tests", "tools_tests"):
+            # pytest exit 5 = nothing was collected: the mapped modules proved nothing. A FAIL with its reason, never a quiet pass.
+            tail = f"pytest collected no tests (exit 5) for the mapped modules; fix the selection\n{tail}"
         return label, r.returncode, tail
     steps = VERIFY_STEPS[mode]
     if mode == "stage-build" and runner is None:

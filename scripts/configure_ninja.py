@@ -52,7 +52,7 @@ WT_POOL_DIR = "G:/mc2-tmp"  # drive-path: ok fixed PC pool identity
 WT_POOL_ROOTS = [f"{WT_POOL_DIR}/wt-pool-{n:02d}" for n in range(1, WT_POOL_COUNT + 1)]
 from smoke_lib.paths import INSTALL_ROOT
 
-SCCACHE_FIXED_ROOTS = (["A:/Games/mc2-main", "A:/Games/mc2-nightly"] + [f"A:/Games/mc2-slot{n:02d}" for n in range(1, SLOT_COUNT + 1)]  # drive-path: ok fixed PC cache identities
+SCCACHE_FIXED_ROOTS = (["A:/Games/mc2-main", "A:/Games/mc2-nightly", "A:/Games/mc2-maintools"] + [f"A:/Games/mc2-slot{n:02d}" for n in range(1, SLOT_COUNT + 1)]  # drive-path: ok fixed PC cache identities
                        + [(INSTALL_ROOT + '/_precheck/tree')] + WT_POOL_ROOTS)
 
 
