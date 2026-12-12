@@ -23,6 +23,7 @@
 #endif
 
 #include "bdactor_internal.h"
+#include "sim_overlap.h"
 #include "gameobj.h"
 #include "appearance_rng.h"
 #include "../RenderCore/axis_convert.h"
@@ -728,6 +729,7 @@ void BldgAppearance::setGesture (unsigned long gestureId)
 		} else if (!naturalStaticExempt) {
 			// It keeps its recipe, so it never re-enters the bake path: queue its light row for the one rebake once mission lighting is final.
 			extern void mc2DeferStaticLightRebake(void* owner);
+			mc2::overlap::assertOwner(mc2::overlap::Owner::Main, "static-registry:BldgAppearance::setGesture defer-rebake");
 			mc2DeferStaticLightRebake(this);
 		}
 	}

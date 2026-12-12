@@ -4,6 +4,7 @@
 #include <utility>
 extern uint32_t mc2LightSlotBakedHighWater();
 #include "bdactor_internal.h"
+#include "sim_overlap.h"
 #include "gos_static_prop_registry.h"
 #include "../RenderCore/axis_convert.h"
 #include "mc2fmt.h"
@@ -854,6 +855,7 @@ void BldgAppearance::touchSerialCommit()
 // Recipe invalidation queues the old leaves for incremental shadow updates.
 void BldgAppearance::invalidateStaticRegistration()
 {
+	mc2::overlap::assertOwner(mc2::overlap::Owner::Main, "static-registry:BldgAppearance::invalidateStaticRegistration");
 	markTerrainPresentationDirty();
 	if (staticReg.registered && staticReg.recipeIndex >= 0) {
 		mc2shadow::staticCasterSet().ownerInvalidated(static_cast<const Appearance*>(this), staticReg.recipeIndex);
