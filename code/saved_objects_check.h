@@ -125,6 +125,18 @@ inline bool plausibleHeader(const HeaderCounts& h)
 	return total > 0 && total < kMaxSlots;
 }
 
+// Active mover counts against the declared pool capacities and the global mover list. The loader's
+// buildMoverLists() indexes the pools by the active counts and appends numMechs + numVehicles entries
+// to fixed MAX_MOVERS lists, so an inconsistent header must be refused before teardown.
+inline bool moverCountsConsistent(int32_t numMechs, int32_t numVehicles, int32_t maxMechs, int32_t maxVehicles, int64_t maxMovers)
+{
+	if (numMechs < 0 || numVehicles < 0 || maxMechs < 0 || maxVehicles < 0)
+		return false;
+	if (numMechs > maxMechs || numVehicles > maxVehicles)
+		return false;
+	return static_cast<int64_t>(numMechs) + numVehicles <= maxMovers;
+}
+
 // A packet of this size is a base record, which must never be saved on its own.
 inline bool isBaseRecord(const RecordSizes& r, uint32_t size)
 {
