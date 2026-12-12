@@ -535,3 +535,59 @@ def test_gc_missing_archive_destination_preserves_evidence(slot, gc_setup, monke
     with pytest.raises(FileNotFoundError, match="destination"):
         lane_slot.gc()
     assert evidence.read_bytes() == b"evidence"
+
+
+def test_gc_slow_delete_does_not_hold_registry_lock(slot, gc_setup, monkeypatch):
+    """gc-lock-1212: a long rmtree must run OUTSIDE the registry lock (status/release/acquire used to hang for the whole delete)."""
+    import threading
+    install = gc_setup / "lane-x"
+    install.mkdir()
+    (install / "f.bin").write_bytes(b"x")
+    os.utime(install, (time.time() - 100 * 3600,) * 2)
+    rmtree = lane_slot.shutil.rmtree
+    started, release = threading.Event(), threading.Event()
+
+    def slow(path, *a, **k):
+        started.set()
+        assert release.wait(30)
+        rmtree(path, *a, **k)
+
+    monkeypatch.setattr(lane_slot.shutil, "rmtree", slow)
+    out = []
+    t = threading.Thread(target=lambda: out.append(lane_slot.gc()))
+    t.start()
+    try:
+        assert started.wait(30)
+        t0 = time.time()
+        lane_registry.register_lane(Path(slot), "late-claim", worktree="other-slot2")   # needs the registry lock
+        with lane_registry._lock(lane_registry.store_path(Path(slot))):
+            pass
+        assert time.time() - t0 < 3
+    finally:
+        release.set()
+        t.join(30)
+    assert not install.exists() and not list(gc_setup.glob("*gc-deleting*"))
+
+
+def test_gc_claim_after_plan_keeps_install(slot, gc_setup, monkeypatch):
+    """A claim that lands between the plan and the reservation wins: the install is kept, never renamed or deleted."""
+    install = gc_setup / "lane-late"
+    install.mkdir()
+    os.utime(install, (time.time() - 100 * 3600,) * 2)
+    real = lane_slot.install_gc.holders
+
+    def claim_during_plan(path, inv):   # runs after the plan decided to delete, before the reservation
+        lane_registry.register_lane(Path(slot), "lane-late", worktree="other-slot3")
+        return real(path, inv)
+
+    monkeypatch.setattr(lane_slot.install_gc, "holders", claim_during_plan)
+    lane_slot.gc()
+    assert install.exists() and not list(gc_setup.glob("*gc-deleting*"))
+
+
+def test_gc_finishes_interrupted_reservation(slot, gc_setup):
+    left = gc_setup / "lane-old.gc-deleting-123"
+    left.mkdir()
+    (left / "f").write_bytes(b"x")
+    lane_slot.gc()
+    assert not left.exists()

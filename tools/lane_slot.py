@@ -710,15 +710,40 @@ def gc(hours=install_gc.LANE_TTL_H, dry_run=False):
         sys.exit("gc: --hours must be non-negative")
     import lane_registry  # noqa: PLC0415
     store = lane_registry.store_path(Path(MAIN_ROOT))
-    with lane_registry._lock(store):
+
+    def read_entries():
         # list_lanes treats unreadable/corrupt data as empty, which is unsafe for GC.
         data = json.loads(store.read_text(encoding="utf-8"))
         if not isinstance(data.get("lanes"), dict):
             sys.exit("gc: invalid registry; nothing deleted")
-        return _gc(list(data["lanes"].values()), hours, dry_run)
+        return list(data["lanes"].values())
+
+    def reserve(d, branch, root):
+        """Short critical section per victim: re-read the registry, re-check the claim, and atomically rename the tree to <name>.gc-deleting-<ns>.
+        Returns the renamed path (the caller deletes it OUTSIDE the lock) or None to keep it. A claim made after the plan phase wins."""
+        with lane_registry._lock(store):
+            held2, names2, protected2 = _protection(read_entries())
+            base = os.path.basename(d)
+            if norm(d) in protected2 or (root == INSTALLS and branch in names2):
+                return None
+            if root == SCRATCH and any(base.startswith(os.path.basename(h) + "-") for h in held2):
+                return None
+            target = f"{d}.gc-deleting-{time.time_ns()}"
+            try:
+                os.rename(d, target)
+            except OSError as exc:   # open handle / race: keep it, a later gc retries
+                print(f"[lane_slot] gc keep {d} (cannot reserve: {exc})")
+                return None
+            return Path(target)
+
+    # The registry lock is held only to snapshot the claims (and, per victim, to reserve it): a long directory delete never blocks status/release/acquire.
+    with lane_registry._lock(store):
+        entries = read_entries()
+    return _gc(entries, hours, dry_run, reserve=reserve)
 
 
-def _gc(entries, hours, dry_run=False, inventory=None):
+def _protection(entries):
+    """(held worktrees, protected lane/branch names, protected install paths) for a registry snapshot."""
     held = {norm(e.get("worktree", "")) for e in entries}
     names = {NIFTY} | {e.get("name", "") for e in entries} | {e.get("deploy_lane") or "" for e in entries}
     for p in held:
@@ -730,6 +755,12 @@ def _gc(entries, hours, dry_run=False, inventory=None):
             names.add(git(p, "symbolic-ref", "--short", "-q", "HEAD")[1])
     protected_paths = {norm(d) for name in names for d in install_dirs(name)}
     protected_paths.update(norm(slot_install(p)) for p in SLOT_PATHS if norm(p) in held)
+    return held, names, protected_paths
+
+
+def _gc(entries, hours, dry_run=False, inventory=None, reserve=None):
+    """reserve(d, branch, root) -> renamed Path | None: when given, each victim is claimed (renamed) under a short lock and deleted outside it."""
+    held, names, protected_paths = _protection(entries)
     rc, refs, err = git(MAIN_ROOT, "for-each-ref", "--format=%(refname:short)", "refs/heads/claude/")
     if rc:
         sys.exit("gc: cannot enumerate branches: " + err)
@@ -783,6 +814,8 @@ def _gc(entries, hours, dry_run=False, inventory=None):
             # retained slot installs: under hard pressure (<30 GB) as before; also when G: < 80 GB and idle for the lane TTL
             if not (low_disk or (free_gb < install_gc.PRESSURE_FREE_GB and aged)):
                 continue
+        elif ".gc-deleting-" in path.name:
+            pass   # reserved by an earlier gc run that was interrupted mid-delete: finish it
         elif not (merged or aged or low_disk):
             continue
         if root == INSTALLS:
@@ -801,25 +834,39 @@ def _gc(entries, hours, dry_run=False, inventory=None):
             deleted.append(d)
             print(f"[lane_slot] gc WOULD delete {d}  {install_gc.gb(private)}  idle {(time.time() - newest) / 3600:.1f} h  ttl {ttl:g} h")
             continue
-        tree = [path]
-        for parent, dirs, files in os.walk(path, followlinks=False):
-            tree.extend(Path(parent) / n for n in dirs + files)
-        evidence = [p for p in tree if p.is_file() and
-                    (any("crash" in part.lower() for part in p.relative_to(path).parts)
-                     or p.suffix.lower() in (".dmp", ".mdmp", ".wer", ".pdb"))]
-        keep_ev = set(map(str, _pdbs_only_with_dump(evidence)))
-        evidence = [p for p in evidence if str(p) in keep_ev]
-        if evidence:
-            archive = Path(CRASH_ARCHIVE) / branch / "crashes" / (path.name + "-" + str(time.time_ns()))
-            for p in evidence:
-                dst = archive / p.relative_to(path)
-                dst.parent.mkdir(parents=True, exist_ok=True)
+        orig = None
+        if reserve is not None and ".gc-deleting-" not in path.name:
+            orig = path
+            path = reserve(d, branch, root)
+            if path is None:
+                continue
+        try:
+            tree = [path]
+            for parent, dirs, files in os.walk(path, followlinks=False):
+                tree.extend(Path(parent) / n for n in dirs + files)
+            evidence = [p for p in tree if p.is_file() and
+                        (any("crash" in part.lower() for part in p.relative_to(path).parts)
+                         or p.suffix.lower() in (".dmp", ".mdmp", ".wer", ".pdb"))]
+            keep_ev = set(map(str, _pdbs_only_with_dump(evidence)))
+            evidence = [p for p in evidence if str(p) in keep_ev]
+            if evidence:
+                archive = Path(CRASH_ARCHIVE) / branch / "crashes" / (path.name + "-" + str(time.time_ns()))
+                for p in evidence:
+                    dst = archive / p.relative_to(path)
+                    dst.parent.mkdir(parents=True, exist_ok=True)
+                    try:
+                        shutil.move(str(p), str(dst))
+                    except FileNotFoundError:
+                        if p.exists():
+                            raise  # destination failure: preserve the install and its evidence
+                        print(f"[lane_slot] gc evidence disappeared: {p}")
+        except BaseException:
+            if orig is not None and not orig.exists():
                 try:
-                    shutil.move(str(p), str(dst))
-                except FileNotFoundError:
-                    if p.exists():
-                        raise  # destination failure: preserve the install and its evidence
-                    print(f"[lane_slot] gc evidence disappeared: {p}")
+                    os.rename(path, orig)   # archive failed: hand the install back under its own name
+                except OSError:
+                    pass
+            raise
         shutil.rmtree(path)
         freed += private
         deleted.append(d)
