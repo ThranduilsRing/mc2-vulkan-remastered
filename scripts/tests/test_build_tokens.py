@@ -493,3 +493,15 @@ def test_status_lists_holder_and_ordered_waiters(queued_builds, tmp_path, monkey
     assert f"Holder pid={os.getpid()} worktree={os.getcwd()} tokens=3 held for " in result.stdout
     for index, (process, _, _) in enumerate(children, 1):
         assert f"Waiter {index} pid={process.pid} worktree={os.getcwd()} requested=3 waiting for " in result.stdout
+
+
+@pytest.mark.parametrize("flag", ["--parallel", "-j"])
+def test_bare_cmake_parallel_is_bounded(monkeypatch, flag):
+    command = ["cmake", "--build", "tree", flag]
+    monkeypatch.setenv("MC2_BUILD_TOKENS", "0")
+    with build_tokens.pooled_command(command) as cmd:
+        assert cmd == command + ["29"]
+    monkeypatch.setenv("MC2_BUILD_TOKENS", "1")
+    monkeypatch.setenv(build_tokens.GRANT_ENV, "3")
+    with build_tokens.pooled_command(command + ["--target", "t"]) as cmd:
+        assert cmd == command + ["3", "--target", "t"]

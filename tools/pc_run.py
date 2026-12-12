@@ -48,6 +48,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
+from build_tokens import MAX_JOBS  # noqa: E402
 import console_child  # noqa: E402
 import deploy_coherence_gate  # noqa: E402
 import pc_profile  # noqa: E402
@@ -72,6 +73,9 @@ class Ctx:
     jobs: int
     sha: str = ""
     nonce: str = ""
+
+    def __post_init__(self):
+        self.jobs = max(1, min(self.jobs, MAX_JOBS))
 
     @property
     def exe(self) -> str:

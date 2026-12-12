@@ -27,6 +27,7 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO / "scripts"))
+from build_tokens import MAX_JOBS  # noqa: E402
 import console_child  # noqa: E402
 
 DISTRO = os.environ.get("MC2_SAN_DISTRO", "Ubuntu-24.04")
@@ -83,6 +84,7 @@ def sync_source(ref: str) -> int:
 
 
 def build_run_script(mode: str, fault: str, jobs: int, out_dir: str) -> str:
+    jobs = max(1, min(jobs, MAX_JOBS))
     flags = FLAGS[mode]
     b = f"{WORK}/b-{mode}"
     env = ('export ASAN_OPTIONS=detect_leaks=0:halt_on_error=0:log_path=$OUT/asan UBSAN_OPTIONS=print_stacktrace=1:suppressions=$HOME/mc2-san/src/tests/unit/ubsan.supp:log_path=$OUT/ubsan'

@@ -142,24 +142,21 @@ def norm(p):
 
 
 def registry_lanes():
-    """All lane registry entries (stale ones included, flagged); [] with a warning when the registry is unreadable."""
+    import lane_registry  # noqa: PLC0415
     try:
-        import lane_registry  # noqa: PLC0415
-        from pathlib import Path  # noqa: PLC0415
-        return lane_registry.list_lanes(Path(MAIN_ROOT))["lanes"]
-    except Exception:  # noqa: BLE001 -- registry unreadable: treat nothing as claimed but say so
-        print("[lane_slot] WARNING: lane registry unreadable; claims not checked", file=sys.stderr)
-        return []
+        return lane_registry.list_lanes(Path(MAIN_ROOT), strict=True)["lanes"]
+    except Exception as exc:
+        sys.exit(f"cannot check claims: lane registry unreadable: {exc}")
 
 
 def claims():
-    """{normalised worktree: (lane name, age_secs)} for fresh (non-stale) registry lanes."""
-    return {norm(e.get("worktree", "")): (e.get("name") or e.get("lane") or "?", e.get("age_secs"))
-            for e in registry_lanes() if not e.get("stale")}
+    """Fresh claims and stale claims whose registering process is still alive."""
+    from proc import pid_alive
+    return {norm(e.get("worktree") or ""): (e.get("name") or e.get("lane") or "?", e.get("age_secs"))
+            for e in registry_lanes() if not e.get("stale") or (e.get("pid") and pid_alive(e["pid"]))}
 
 
 def claimed_worktrees():
-    """Normalised worktree paths of fresh (non-stale) lanes in the lane registry."""
     return set(claims())
 
 
@@ -216,8 +213,35 @@ class BrokenSlot(RuntimeError):
     pass
 
 
+def _build_blocker(path):
+    from build_tokens import _lock_file
+    from proc import pid_alive
+    for tree in Path(path).glob("build*"):
+        pid = tree / "warm.pid"
+        if pid.is_file() and pid_alive(int(pid.read_text().strip())):
+            return f"{tree} warm build is live"
+        log = tree / "warm.log"
+        if os.name == "nt" and log.is_file():
+            import ctypes
+            kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+            kernel.CreateFileW.restype = ctypes.c_void_p
+            handle = kernel.CreateFileW(str(log), 0x80000000, 0, None, 3, 0, None)
+            if handle == ctypes.c_void_p(-1).value:
+                return f"{log} is live or unreadable"
+            kernel.CloseHandle.argtypes = [ctypes.c_void_p]
+            kernel.CloseHandle(handle)
+        lock = tree / ".build.lock"
+        if lock.is_file():
+            probe = _lock_file(lock)
+            if probe is None:
+                return f"{tree} ninja lock is live"
+            probe.close()
+    return None
+
+
 def slot_info(path, claimed):
     info = {"path": path, "exists": os.path.isdir(path), "clean": False, "branch": None, "claimed": norm(path) in claimed, "merged": False}
+    info["running"] = bool(_build_blocker(path)) if info["exists"] else False
     if not info["exists"]:
         return info
     rc, status, err = git(path, "status", "--porcelain", "--", ".", f":(exclude){HOOK_SEEDED_FILE}")
@@ -287,7 +311,7 @@ def slot_stale(info, claim_age_s=None, idle_secs=None, warm_live=False, stale_se
     """(stale, text): a BUSY slot whose lane shows no life: no live warm build, a registry claim/registration older than the window (or none),
     and no file activity inside the window. Free slots are never stale. Pure: the caller supplies the readings."""
     limit = STALE_SECS if stale_secs is None else stale_secs
-    if not info.get("exists") or is_free(info) or warm_live:
+    if not info.get("exists") or is_free(info) or warm_live or info.get("running"):
         return False, ""
     if claim_age_s is not None and claim_age_s < limit:
         return False, ""
@@ -297,7 +321,7 @@ def slot_stale(info, claim_age_s=None, idle_secs=None, warm_live=False, stale_se
 
 
 def is_free(info):
-    return info["exists"] and info["clean"] and not info["claimed"] and info["merged"]
+    return info["exists"] and info["clean"] and not info["claimed"] and info["merged"] and not info.get("running")
 
 
 def _build_rank(path, revision):
@@ -338,6 +362,10 @@ def _build_rank(path, revision):
     return (tier, broad, sources)
 
 
+def can_create(info):
+    return not info["exists"] and not info["claimed"] and not info.get("running")
+
+
 def pick_slot(infos, start=None):
     """Prefer compatible warm builds among free slots. Stable ties retain pool order."""
     free = [i["path"] for i in infos if is_free(i)]
@@ -348,7 +376,7 @@ def pick_slot(infos, start=None):
                 return min(free, key=lambda p: _build_rank(p, revision)), False
         return free[0], False
     for i in infos:
-        if not i["exists"]:
+        if can_create(i):
             return i["path"], True
     return None
 
@@ -535,6 +563,8 @@ def _continuation_slot(infos, branch):
     slot used to fail with 'already checked out'. None when no slot holds the branch."""
     for i in infos:
         if i["exists"] and i.get("branch") == branch:
+            if i.get("running"):
+                sys.exit(f"acquire: {branch} has a running build in {i['path']}")
             if i["claimed"]:
                 sys.exit(f"acquire: {branch} is checked out in {i['path']}, which another lane claims (`lane_slot.py status`)")
             if not i["clean"]:
@@ -548,8 +578,8 @@ def _claim_slot(branch, base, reset_branch):
     claimed = claimed_worktrees()
     infos = [slot_info(p, claimed) for p in SLOT_PATHS]
     picked = _continuation_slot(infos, branch)
-    if not picked and all(i["exists"] and not is_free(i) for i in infos):
-        sys.exit(f"acquire: all {MAX_SLOTS} slots are busy (dirty, claimed or unmerged); run `lane_slot.py status`")
+    if not picked and not any(is_free(i) or can_create(i) for i in infos):
+        sys.exit(f"acquire: all {MAX_SLOTS} slots are busy (dirty, claimed, building or unmerged); run `lane_slot.py status`")
     switch_args, start = branch_plan(branch, base, reset_branch)
     path, create = picked or pick_slot(infos, start)
     warning = base_warning(base)
@@ -653,7 +683,7 @@ def retire(path):
     path = slot_path(path)
     if norm(path) in {norm(p) for p in SLOT_PATHS} or path not in known_slots():
         sys.exit(f"retire: {path} is not a retiring slot")
-    # Unlike status/acquire, destructive retirement must fail closed on registry errors or stale claims.
+    # Retirement refuses even inactive stale claims.
     import lane_registry
     try:
         lanes = lane_registry.list_lanes(Path(MAIN_ROOT))["lanes"]
@@ -661,28 +691,9 @@ def retire(path):
         sys.exit(f"retire: cannot check claims: {e}")
     if any(norm(e.get("worktree") or "") == norm(path) for e in lanes):
         sys.exit(f"retire: {path} is claimed")
-    from build_tokens import _lock_file
-    from proc import pid_alive
-    for tree in Path(path).glob("build*"):
-        pid = tree / "warm.pid"
-        if pid.is_file() and pid_alive(int(pid.read_text().strip())):
-            sys.exit(f"retire: {tree} warm build is live")
-        log = tree / "warm.log"
-        if os.name == "nt" and log.is_file():
-            import ctypes
-            kernel = ctypes.WinDLL("kernel32", use_last_error=True)
-            kernel.CreateFileW.restype = ctypes.c_void_p
-            handle = kernel.CreateFileW(str(log), 0x80000000, 0, None, 3, 0, None)
-            if handle == ctypes.c_void_p(-1).value:
-                sys.exit(f"retire: {log} is live or unreadable")
-            kernel.CloseHandle.argtypes = [ctypes.c_void_p]
-            kernel.CloseHandle(handle)
-        lock = tree / ".build.lock"
-        if lock.is_file():
-            probe = _lock_file(lock)
-            if probe is None:
-                sys.exit(f"retire: {tree} ninja lock is live")
-            probe.close()
+    blocker = _build_blocker(path)
+    if blocker:
+        sys.exit(f"retire: {blocker}")
     rc, dirty, err = git(path, "status", "--porcelain", "--untracked-files=all")
     if rc or dirty:
         sys.exit(f"retire: {path} is dirty or unreadable: {err}")

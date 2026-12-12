@@ -291,3 +291,62 @@ def test_status_marks_stale_busy_slot_without_moving_columns_or_freeing(monkeypa
     lines = [ln for ln in capsys.readouterr().out.splitlines() if ln.startswith("slot0")]
     assert "STALE: no activity for 5h00m" in lines[0] and lines[0][75:81].strip() == "no" and lines[0][81:].split()[0] == "w1-cliff-s1"
     assert "STALE" not in lines[1] and lines[1][75:81].strip() == "yes"
+
+
+@pytest.mark.parametrize("contents", ["broken", '{"lanes": []}', None])
+def test_claims_refuse_unreadable_registry(tmp_path, monkeypatch, contents):
+    registry = tmp_path / "registry.json"
+    monkeypatch.setenv("MC2_LANE_REGISTRY_PATH", str(registry))
+    if contents is None:
+        registry.mkdir()
+    else:
+        registry.write_text(contents)
+    with pytest.raises(SystemExit, match="registry unreadable"):
+        lane_slot.claimed_worktrees()
+
+
+def test_stale_claim_checks_process(monkeypatch):
+    import proc
+    entry = {"worktree": "held", "name": "owner", "stale": True, "pid": os.getpid()}
+    monkeypatch.setattr(lane_slot, "registry_lanes", lambda: [entry])
+    assert lane_slot.claimed_worktrees() == {lane_slot.norm("held")}
+    monkeypatch.setattr(proc, "pid_alive", lambda pid: False)
+    assert not lane_slot.claimed_worktrees()
+
+
+def test_claimed_missing_slot_is_never_created(monkeypatch):
+    import make_wt
+    missing = info(1, exists=False, claimed=True)
+    assert lane_slot.pick_slot([missing]) is None
+    assert lane_slot.pick_slot([missing, info(2, exists=False)]) == (info(2)["path"], True)
+    monkeypatch.setattr(make_wt, "POOL", [missing["path"]])
+    held = {lane_slot.norm(missing["path"]): ("lane", 0)}
+    with pytest.raises(SystemExit, match="missing"):
+        make_wt._pick([missing], held, "lane", None, "topic")
+
+
+@pytest.mark.parametrize("marker", ["warm", "ninja"])
+def test_running_slot_excluded_before_ranking_and_continuation(tmp_path, monkeypatch, marker):
+    import build_tokens
+    import make_wt
+    from contextlib import ExitStack
+    tree = tmp_path / "build64-ninja"
+    tree.mkdir()
+    path = str(tmp_path)
+    monkeypatch.setattr(make_wt, "POOL", [path])
+    monkeypatch.setattr(lane_slot, "git", lambda *args: (0, "", ""))
+    with ExitStack() as stack:
+        if marker == "warm":
+            (tree / "warm.pid").write_text(str(os.getpid()))
+        else:
+            stack.enter_context(build_tokens._lock_file(tree / ".build.lock"))
+        busy = lane_slot.slot_info(path, set())
+        assert busy["running"] and busy["clean"] and busy["merged"]
+        assert lane_slot.pick_slot([busy, info(2)], "topic") == (info(2)["path"], False)
+        busy["branch"] = "topic"
+        with pytest.raises(SystemExit, match="running"):
+            lane_slot._continuation_slot([busy], "topic")
+        with pytest.raises(SystemExit, match="running"):
+            make_wt._pick([busy], {lane_slot.norm(path): ("lane", 0)}, "lane", None, "topic")
+    if marker == "ninja":
+        assert lane_slot.is_free(lane_slot.slot_info(path, set()))

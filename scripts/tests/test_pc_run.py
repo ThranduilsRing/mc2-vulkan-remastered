@@ -170,3 +170,13 @@ def test_ab_cleanup_removes_the_before_install_and_only_a_worktree_it_made(tmp_p
     assert not ainst.exists() and other.exists() and calls == []
     pc_run._ab_cleanup(ctx(tmp_path), io.BytesIO(), other, other, made_wt=True)             # not an -abbefore install: kept
     assert other.exists()
+
+
+def test_sanitizer_width_bounded_in_plan_and_direct_script(tmp_path):
+    import unit_san
+    for jobs, expected in [(99, 29), (4, 4), (0, 1), (-1, 1)]:
+        context = pc_run.Ctx(tmp_path, tmp_path, tmp_path, jobs)
+        cmd = pc_run.plan("unit-san:tsan", context).cmds[0]
+        assert cmd[cmd.index("--jobs") + 1] == str(expected)
+        script = unit_san.build_run_script("tsan", "", jobs, "out")
+        assert f" -j{expected} " in script

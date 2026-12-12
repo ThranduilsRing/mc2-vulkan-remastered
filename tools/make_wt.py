@@ -47,6 +47,9 @@ def _own_claim(name, held):
 def _pick(infos, held, name, branch, start):
     own = _own_claim(name, held)
     if own:
+        info = next(i for i in infos if i["path"] == own)
+        if info.get("running") or not info["exists"]:
+            sys.exit(f"claim: {own} has a running build or is missing")
         return own, False
     cont = lane_slot._continuation_slot(infos, branch) if branch else None
     if cont:
@@ -72,7 +75,7 @@ def claim(name, branch=None, base=None, reset_branch=False):
             switch_args = ["switch", "--detach", start]
         picked = _pick(infos, held, name, branch, start)
         if not picked:
-            sys.exit(f"claim: all {len(POOL)} pool roots are busy (dirty, claimed or unmerged); run `make_wt.py status`")
+            sys.exit(f"claim: all {len(POOL)} pool roots are busy (dirty, claimed, building or unmerged); run `make_wt.py status`")
         path, create = picked
         if create or not os.path.isdir(path) or not infos[POOL.index(path)]["exists"]:
             rc, _, err = lane_slot.git(lane_slot.MAIN_ROOT, "worktree", "add", "--detach", path, start)
