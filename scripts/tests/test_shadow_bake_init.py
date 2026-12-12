@@ -129,8 +129,11 @@ template<class F> bool create(OwnedQueryPool& pool, int, F call) {
     pool.valid = ok; return ok;
 }
 static void blog(const char*) {}
+namespace mc2vk { static constexpr uint32_t kMaxFramesInFlight = 3; }
 struct ShadowBake {
     int allocator_ = 1, device_ = 1;
+    std::vector<float> heights_;   // empty here: ensureIncremental then skips the per-parity height copies
+    bool uploadIncHeights(uint32_t) { return true; }
     uint32_t incInstanceCap_ = 0;
     OwnedBuffer incParams_, incCasterUbo_, incPass_, incInstances_;
     OwnedBuffer incHeights_[kMaxFramesInFlight];

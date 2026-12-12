@@ -221,6 +221,12 @@ def lines(text: str) -> list[str]:
     return [ln for ln in text.splitlines() if ln]
 
 
+def selected_modules(listing: str, root: str) -> list[str]:
+    """Test modules out of a runner's --list output. It also prints notes such as "UNMAPPED (nightly): scripts/x.py", which end in .py
+    but are not modules: handing one to pytest gives 'no tests ran' (exit 5). Keep single-token lines that name an existing file."""
+    return [m for m in lines(listing) if m.endswith(".py") and " " not in m.strip() and os.path.isfile(os.path.join(root, m.strip()))]
+
+
 def status_entries(root: str) -> list[tuple[str, str]]:
     return _git_util.status_entries(root)
 
@@ -857,7 +863,7 @@ def verify_merged(root: str, mode: str, runner=None, base=None) -> tuple[str, li
             if selection.returncode:
                 print(selection.stdout + selection.stderr, flush=True)
                 return label, selection.returncode, selection.stdout + selection.stderr
-            modules = [m for m in lines(selection.stdout) if m.endswith(".py")]  # --list also prints ROW INPUTS / UNMAPPED notes
+            modules = selected_modules(selection.stdout, root)
             if not modules:
                 return label, 0, "no tests mapped to diff"
             cmd = [sys.executable, "-B", "-m", "pytest", "-q", "-p", "no:cacheprovider",
@@ -879,6 +885,9 @@ def verify_merged(root: str, mode: str, runner=None, base=None) -> tuple[str, li
                 log.write(r.stdout)
             print(r.stdout, end="", flush=True)
         tail = failure_summary(r.stdout)
+        if r.returncode == 5 and label in ("scripts_tests", "tools_tests"):
+            # pytest exit 5 = nothing was collected: the mapped modules proved nothing. A FAIL with its reason, never a quiet pass.
+            tail = f"pytest collected no tests (exit 5) for the mapped modules; fix the selection\n{tail}"
         return label, r.returncode, tail
     steps = VERIFY_STEPS[mode]
     if mode == "stage-build" and runner is None:
