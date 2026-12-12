@@ -347,6 +347,7 @@ void write_descriptors(TerrainIsland* s, int parity) {
     w[n].dstBinding = 23; w[n].descriptorCount = 1;
     w[n].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER; w[n].pImageInfo = &bakedInfo; ++n;
     vkUpdateDescriptorSets(s->device, n, w, 0, nullptr);
+    terrainCacheWriteDescriptors(s, i);
     s->setRev[i] = mc2vk::nextDescRevision();   // ground-lighting copies of this set are stale
     }   // per-parity set loop
 }
@@ -380,7 +381,7 @@ void sync_ring_bindings(TerrainIsland* s, uint32_t par, const mc2vk::FrameAlloc&
     s->groundFrameNo = mc2vk::getOrCreateEngineVulkanContext().tracker().frameNo();
 }
 
-void terrain_set_bindings(VkDescriptorSetLayoutBinding (&b)[23]) {
+void terrain_set_bindings(VkDescriptorSetLayoutBinding (&b)[26]) {
     b[0].binding = 0; b[0].descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC;
     b[0].descriptorCount = 1; b[0].stageFlags = VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT;
     // VK-TERRAIN-DETAIL: binding 1 (height SSBO) is now ALSO read by the FS
@@ -441,6 +442,11 @@ void terrain_set_bindings(VkDescriptorSetLayoutBinding (&b)[23]) {
     b[20] = b[19]; b[20].binding = 21;
     b[21] = b[13]; b[21].binding = 22;
     b[22] = b[13]; b[22].binding = 23;   // TERRAIN-BAKE: baked ground-detail array
+    // TERRAIN-CACHE-PROTO: 27 = cache rectangles (UBO), 28/29 = cache albedo / detail arrays (FS).
+    b[23].binding = 27; b[23].descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
+    b[23].descriptorCount = 1; b[23].stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
+    b[24] = b[13]; b[24].binding = 28;
+    b[25] = b[13]; b[25].binding = 29;
 }
 
 bool terrain_use_slang(bool shaderInt64) { return mc2::gate::get<"MC2_TERRAIN_SLANG">() && shaderInt64; }
@@ -509,6 +515,8 @@ void terrain_fill_pipeline(TerrainPipelineBuild& B, const TerrainPipelineRecipe&
         if (!mc2::options::terrainLadder(4)) add(17, 1);
         if (!mc2::options::terrainLadder(2)) add(18, 1);
     }
+    // TERRAIN-CACHE-PROTO: the main patches sample the material cache; skirts and the reflected pass keep the live material.
+    if (!r.planar && !r.skirt && terrainCacheMode() != 0) add(35, terrainCacheMode() == 2 ? 3 : 1);
     if (key) {
         const auto values = key->values();
         for (unsigned i = 0; i < values.size(); ++i) add(20 + i, values[i]);
@@ -680,11 +688,11 @@ bool init_island(TerrainIsland* s, int w, int h) {
 
     // ---- Descriptor layout: binding0 dynamic UBO (VS+FS), binding1 height SSBO (VS). ----
     {
-        VkDescriptorSetLayoutBinding b[23]{};
+        VkDescriptorSetLayoutBinding b[26]{};
         terrain_set_bindings(b);
         VkDescriptorSetLayoutCreateInfo lci{};
         lci.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO;
-        lci.bindingCount = 23; lci.pBindings = b;
+        lci.bindingCount = 26; lci.pBindings = b;
         if (!mc2vk::create(s->dsl, s->device, [&](auto* h) { return vkCreateDescriptorSetLayout(s->device, &lci, nullptr, h); })) {
             vlog("vkCreateDescriptorSetLayout failed."); return false;
         }
@@ -694,9 +702,9 @@ bool init_island(TerrainIsland* s, int w, int h) {
         sizes[1].type = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;          sizes[1].descriptorCount = 3 * mc2vk::kMaxFramesInFlight;  // (height + cement + visual-height) x2
         // Image samplers per set: colormap, cement, static shadow, matNormalArray, dyn shadow, csm array, csm full map,
         // shoreline mask, shore field; two sets.
-        sizes[2].type = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;  sizes[2].descriptorCount = 17 * mc2vk::kMaxFramesInFlight;
+        sizes[2].type = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;  sizes[2].descriptorCount = 19 * mc2vk::kMaxFramesInFlight;
         sizes[3].type = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER_DYNAMIC;  sizes[3].descriptorCount = 3 * mc2vk::kMaxFramesInFlight;  // light pool + grid header + grid indices, x2
-        sizes[4].type = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER; sizes[4].descriptorCount = 2 * mc2vk::kMaxFramesInFlight;   // mover shadow frame (25) + environment (26)
+        sizes[4].type = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER; sizes[4].descriptorCount = 3 * mc2vk::kMaxFramesInFlight;   // mover shadow frame (25) + environment (26) + terrain cache (27)
         VkDescriptorPoolCreateInfo pci{};
         pci.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO;
         pci.maxSets = mc2vk::kMaxFramesInFlight; pci.poolSizeCount = 5; pci.pPoolSizes = sizes;
@@ -710,6 +718,7 @@ bool init_island(TerrainIsland* s, int w, int h) {
         if (MC2_VK_ALLOC_SETS(s->device, &dsai, s->set) != VK_SUCCESS) {
             vlog("vkAllocateDescriptorSets failed."); return false;
         }
+        if (!terrainCacheInit(s)) { setFallback("material_cache_init_failed"); return false; }
         write_descriptors(s);
     }
 
@@ -738,7 +747,8 @@ bool init_island(TerrainIsland* s, int w, int h) {
             setLayouts[1] = s->sunSets[0].setLayout();
         }
         plci.setLayoutCount = setLayouts[1] ? 2u : 1u; plci.pSetLayouts = setLayouts;
-        const VkPushConstantRange patchRange{VK_SHADER_STAGE_VERTEX_BIT, 0, sizeof(uint64_t)};   // device address of the run's first TerrainPatchConstants record
+        // Device address of the run's first TerrainPatchConstants record (8 B); the material cache bake pushes its tile (16 B).
+        const VkPushConstantRange patchRange{VK_SHADER_STAGE_VERTEX_BIT, 0, 16};
         plci.pushConstantRangeCount = 1;
         plci.pPushConstantRanges = &patchRange;
         if (!mc2vk::create(s->playout, s->device, [&](auto* h) { return vkCreatePipelineLayout(s->device, &plci, nullptr, h); })) {
@@ -817,10 +827,10 @@ void mc2vk::pipereg::enumerateTerrain(const Environment& env, const warm::Shader
         if (!sunFrag) sunFrag = load("terrain_tier1_rt.frag.spv");
     }
 
-    VkDescriptorSetLayoutBinding b[23]{};
+    VkDescriptorSetLayoutBinding b[26]{};
     terrain_set_bindings(b);
     VkDescriptorSetLayoutCreateInfo lci{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO};
-    lci.bindingCount = 23; lci.pBindings = b;
+    lci.bindingCount = 26; lci.pBindings = b;
     VkDescriptorSetLayout set0 = VK_NULL_HANDLE, set1 = VK_NULL_HANDLE; VkPipelineLayout pl = VK_NULL_HANDLE;
     if (vkCreateDescriptorSetLayout(dev, &lci, nullptr, &set0) == VK_SUCCESS) {
         std::vector<VkDescriptorSetLayoutBinding> sun;
@@ -835,7 +845,7 @@ void mc2vk::pipereg::enumerateTerrain(const Environment& env, const warm::Shader
             VkPipelineLayoutCreateInfo plci{VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO};
             VkDescriptorSetLayout setLayouts[2] = {set0, set1};
             plci.setLayoutCount = set1 ? 2u : 1u; plci.pSetLayouts = setLayouts;
-            const VkPushConstantRange patchRange{VK_SHADER_STAGE_VERTEX_BIT, 0, sizeof(uint64_t)};
+            const VkPushConstantRange patchRange{VK_SHADER_STAGE_VERTEX_BIT, 0, 16};
             plci.pushConstantRangeCount = 1; plci.pPushConstantRanges = &patchRange;
             if (vkCreatePipelineLayout(dev, &plci, nullptr, &pl) != VK_SUCCESS) pl = VK_NULL_HANDLE;
         }
