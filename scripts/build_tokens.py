@@ -29,6 +29,7 @@ from pathlib import Path
 OPS = "A:/Games/mc2-ops"
 OWNER_WORKTREE = Path("A:/Games/mc2-main")  # drive-path: ok canonical PC worktree identity
 OWNER_TOKENS = 6
+MAX_JOBS = 29  # Per invocation, independent of the host-wide pool size.
 FULL_WAIT_S = 60.0       # the head waits this long for its full width, then starts with what is free
 BACKFILL_AGE_S = 300.0   # a head older than this blocks every backfill
 GRANT_ENV = "MC2_POOL_GRANT"   # set while a parent holds one grant for several builds; children use that width instead of queueing again
@@ -267,7 +268,7 @@ def acquire(want: int, total: int | None = None, directory: str | None = None, p
     backfill_age_s = BACKFILL_AGE_S if backfill_age_s is None else backfill_age_s
     os.makedirs(directory, exist_ok=True)
     ceiling = min(total, OWNER_TOKENS) if owner else total
-    want = max(1, min(want, ceiling))
+    want = max(1, min(want, ceiling, MAX_JOBS))
     if edges == 0:   # LOWER BOUND only: ninja -n misses edges dirtied after restat/generator steps (2 reported with 100+ dirty, W135 13:36 -j2); never cap width by it
         want = 1
     floor = min(want, build_floor() if minimum is None else minimum)
@@ -321,12 +322,18 @@ def acquire(want: int, total: int | None = None, directory: str | None = None, p
 
 def _width_of(command):
     """(index of the width token, requested width, form) in a build command line, or None."""
+    found = None
     for i, a in enumerate(command):
-        if a == "--parallel" and i + 1 < len(command) and command[i + 1].lstrip("j").isdigit():
-            return i + 1, int(command[i + 1].lstrip("j")), "parallel"
-        if re.fullmatch(r"-j\d+", a):
-            return i, int(a[2:]), "j"
-    return None
+        if a in ("--parallel", "-j") and i + 1 < len(command) and command[i + 1].lstrip("j").isdigit():
+            width = i + 1, int(command[i + 1].lstrip("j")), "parallel"
+        elif re.fullmatch(r"-j\d+", a):
+            width = i, int(a[2:]), "j"
+        else:
+            continue
+        if found:
+            raise ValueError("multiple build widths in one command")
+        found = width
+    return found
 
 
 def _build_tree_and_targets(command):
@@ -349,16 +356,13 @@ def _build_tree_and_targets(command):
 @contextmanager
 def pooled_command(command, owner=False, label="build"):
     """Run one build command line (cmake --build or ninja) inside the host pool. Yields the command with its width set to the grant,
-    or unchanged when the pool is off or the build is a no-op. Under a parent's grant it only caps the width."""
+    or just bounded when the pool is off or the build is a no-op. Under a parent's grant it only caps the width."""
     command = list(command)
-    if os.environ.get("MC2_BUILD_TOKENS", "1") == "0":
-        yield command
-        return
     found = _width_of(command)
     if found is None:   # no width asked for: the multi-config (MSBuild) trees, which the pool does not size
         yield command
         return
-    want = found[1]
+    want = max(1, min(found[1], MAX_JOBS))
 
     def apply(width):
         out = list(command)
@@ -366,6 +370,9 @@ def pooled_command(command, owner=False, label="build"):
         out[i] = str(width) if form == "parallel" else f"-j{width}"
         return out
 
+    if os.environ.get("MC2_BUILD_TOKENS", "1") == "0":
+        yield apply(want)
+        return
     held = os.environ.get(GRANT_ENV)
     if held and held.isdigit():
         yield apply(max(1, min(want, int(held))))
@@ -373,7 +380,7 @@ def pooled_command(command, owner=False, label="build"):
     tree, targets = _build_tree_and_targets(command)
     edges = count_edges(tree, targets) if tree else None
     if edges == 0:
-        yield command
+        yield apply(want)
         return
     with acquire(want, owner=owner, edges=edges, tree=tree,
                  on_wait=lambda total: print(f"[build-tokens] host pool of {total} jobs is busy; queued for {label}", flush=True)) as tokens:

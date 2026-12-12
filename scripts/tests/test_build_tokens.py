@@ -282,6 +282,37 @@ def test_status_lanes_columns(tmp_path, monkeypatch, capsys):
     assert "claim=NONE" in out and "branch=" in out and "ninja_log_age=" in out
 
 
+def test_configured_width_and_overrides(monkeypatch):
+    import ninja_build
+    import pc_profile
+    monkeypatch.delenv("MC2_BUILD_JOBS", raising=False)
+    monkeypatch.setattr(pc_profile, "jobs", lambda: 8)
+    assert ninja_build.configured_jobs(["mc2"], False) == ["-j8", "mc2"]
+    assert ninja_build.configured_jobs([], True) == [f"-j{build_tokens.OWNER_TOKENS}"]
+    monkeypatch.setenv("MC2_BUILD_JOBS", "11")
+    assert ninja_build.configured_jobs([], False) == ["-j11"]
+    assert ninja_build.configured_jobs(["-j", "4"], False) == ["-j4"]
+    monkeypatch.setenv("MC2_BUILD_JOBS", "64")
+    assert ninja_build.configured_jobs([], False) == ["-j29"]
+    assert ninja_build.configured_jobs(["-j0"], False) == ["-j1"]
+    with pytest.raises(SystemExit):
+        ninja_build.configured_jobs(["-j2", "-j64"], False)
+
+
+def test_width_bound_including_noop_and_unpooled(tmp_path, monkeypatch):
+    monkeypatch.delenv(build_tokens.GRANT_ENV, raising=False)
+    monkeypatch.setattr(build_tokens, "count_edges", lambda *args: 0)
+    for enabled in ("0", "1"):
+        monkeypatch.setenv("MC2_BUILD_TOKENS", enabled)
+        with build_tokens.pooled_command(["ninja", "-C", "tree", "-j", "64"]) as cmd:
+            assert cmd[-1] == "29"
+        with pytest.raises(ValueError, match="multiple build widths"):
+            with build_tokens.pooled_command(["ninja", "-j1", "-j64"]):
+                pass
+    with build_tokens.acquire(48, total=48, directory=str(tmp_path)) as grant:
+        assert len(grant) == 29
+
+
 def test_ninja_j_space_form_is_one_width():
     import ninja_build
     assert ninja_build.normalize_jobs(["-j", "4", "mc2"]) == ["-j4", "mc2"]

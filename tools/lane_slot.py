@@ -30,6 +30,7 @@ import sys
 import time
 from pathlib import Path
 import tarfile
+import mmap
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, "..", "scripts"))
@@ -299,11 +300,53 @@ def is_free(info):
     return info["exists"] and info["clean"] and not info["claimed"] and info["merged"]
 
 
-def pick_slot(infos):
-    """Return (path, create) for the first free slot; create=True when a new slot worktree must be made; None when full."""
-    for i in infos:
-        if is_free(i):
-            return i["path"], False
+def _build_rank(path, revision):
+    """Lower is better. Read the linked fingerprint, never HEAD or a pre-link generated header."""
+    from exe_fingerprint import parse_literal, sha_agrees
+
+    tree = configure_ninja.DEFAULT_TREE
+    build = Path(path) / tree
+    try:
+        if not (build / "build.ninja").is_file() or not (build / ".ninja_log").stat().st_size:
+            return (3, 0, 0)
+    except OSError:
+        return (3, 0, 0)
+    try:
+        compatible = (configure_ninja.tree_uses_cache(path, tree)
+                      and configure_ninja.tree_cache_current(path, tree)
+                      and (build / ".ninja_deps").stat().st_size > 0)
+    except OSError:
+        compatible = False
+    tier = 1 if compatible else 2
+    unknown = (tier, float("inf"), 0)
+    try:
+        with (build / "mc2.exe").open("rb") as exe, mmap.mmap(exe.fileno(), 0, access=mmap.ACCESS_READ) as blob:
+            fp = parse_literal(blob)
+    except (OSError, ValueError):
+        return unknown
+    if not fp or fp["dirty"] or fp["sha"] == "unknown":
+        return unknown
+    if sha_agrees(fp["sha"], revision):
+        return (0 if compatible else tier, 0, 0)
+    # Count build inputs, preferring a source-only delta to header or configuration churn.
+    rc, names, _ = git(path, "diff", "--name-only", "--no-renames", fp["sha"], revision, "--")
+    if rc:
+        return unknown
+    files = names.lower().splitlines()
+    broad = sum(f.endswith((".h", ".hpp", ".inl", ".cmake", "cmakelists.txt")) for f in files)
+    sources = sum(f.endswith((".cpp", ".c", ".cc", ".vert", ".frag", ".comp")) for f in files)
+    return (tier, broad, sources)
+
+
+def pick_slot(infos, start=None):
+    """Prefer compatible warm builds among free slots. Stable ties retain pool order."""
+    free = [i["path"] for i in infos if is_free(i)]
+    if free:
+        if start and len(free) > 1:
+            rc, revision, _ = git(free[0], "rev-parse", "--verify", f"{start}^{{commit}}")
+            if not rc:
+                return min(free, key=lambda p: _build_rank(p, revision)), False
+        return free[0], False
     for i in infos:
         if not i["exists"]:
             return i["path"], True
@@ -504,11 +547,11 @@ def _claim_slot(branch, base, reset_branch):
     strip_stale_excludes()
     claimed = claimed_worktrees()
     infos = [slot_info(p, claimed) for p in SLOT_PATHS]
-    picked = _continuation_slot(infos, branch) or pick_slot(infos)
-    if not picked:
+    picked = _continuation_slot(infos, branch)
+    if not picked and all(i["exists"] and not is_free(i) for i in infos):
         sys.exit(f"acquire: all {MAX_SLOTS} slots are busy (dirty, claimed or unmerged); run `lane_slot.py status`")
-    path, create = picked
     switch_args, start = branch_plan(branch, base, reset_branch)
+    path, create = picked or pick_slot(infos, start)
     warning = base_warning(base)
     if warning:
         print("[lane_slot] " + warning, file=sys.stderr)

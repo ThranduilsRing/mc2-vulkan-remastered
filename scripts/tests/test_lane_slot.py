@@ -49,6 +49,43 @@ def test_status_and_doctor_report_corrupt_linked_worktree(tmp_path, monkeypatch,
     assert f"BROKEN  {repo.as_posix()}" not in report and corrupt.read_bytes() == bytes(41)
 
 
+def test_warm_selection_uses_linked_revision_and_cache(tmp_path, monkeypatch):
+    import make_wt
+    tip = "a" * 40
+    def slot(n, sha, dirty=0, current=True):
+        root = tmp_path / str(n)
+        build = root / configure_ninja.DEFAULT_TREE
+        build.mkdir(parents=True)
+        for name in ("build.ninja", ".ninja_log", ".ninja_deps"):
+            (build / name).write_bytes(b"data")
+        rev = configure_ninja.launcher_rev() if current else "obsolete"
+        (build / "CMakeCache.txt").write_text(f"MC2_COMPILE_CACHE:BOOL=ON\nMC2_CC_LAUNCHER_REV:STRING={rev}\n")
+        (build / "mc2.exe").write_bytes(f"MC2FP1|{sha}|{dirty}|lane|unknown|src|FP1END".encode())
+        return dict(info(n), path=str(root))
+
+    def git(root, cmd, *args):
+        if cmd == "rev-parse":
+            assert args[-1] == "topic^{commit}"
+            return 0, tip, ""
+        assert cmd == "diff" and args[-2] == tip
+        return 0, {"b" * 40: "common.h", "c" * 40: "one.cpp"}[args[-3]], ""
+
+    monkeypatch.setattr(lane_slot, "git", git)
+    stale, dirty = slot(1, tip, current=False), slot(2, tip, dirty=1)
+    header, source, exact = slot(3, "b" * 40), slot(4, "c" * 40), slot(5, tip[:12])
+    cold = dict(info(6), path=str(tmp_path))
+    slots = [cold, stale, dirty, header, source, exact]
+    assert lane_slot.pick_slot(slots, "topic") == (exact["path"], False)
+    assert make_wt._pick(slots, {}, "lane", None, "topic") == (exact["path"], False)
+    header["branch"] = "topic"
+    assert make_wt._pick(slots, {}, "lane", "topic", "topic") == (header["path"], False)
+    exact["claimed"] = True
+    assert lane_slot.pick_slot(slots, "topic") == (source["path"], False)
+    source["clean"] = False
+    assert lane_slot.pick_slot(slots, "topic") == (header["path"], False)
+    assert lane_slot.pick_slot([cold, stale], "topic") == (stale["path"], False)
+
+
 def test_picks_first_free_skipping_dirty_claimed_unmerged():
     infos = [info(1, clean=False), info(2, claimed=True), info(3, merged=False, branch="x"), info(4)] + [info(n, exists=False) for n in range(5, lane_slot.MAX_SLOTS + 1)]
     assert lane_slot.pick_slot(infos) == (lane_slot.SLOT_PATHS[3], False)

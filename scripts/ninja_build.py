@@ -190,6 +190,23 @@ def normalize_jobs(argv):
     return out
 
 
+def configured_jobs(argv, owner):
+    """Set one bounded request before dry runs, inherited grants or token bypasses."""
+    import build_tokens
+    import pc_profile
+
+    argv = normalize_jobs(argv)
+    widths = [a for a in argv if a.startswith("-j")]
+    if len(widths) > 1:
+        sys.exit("ninja_build: specify only one -j width")
+    if not widths or widths == ["-j"]:
+        default = os.environ.get("MC2_BUILD_JOBS") or (build_tokens.OWNER_TOKENS if owner else pc_profile.jobs())
+        argv = ["-j" + str(default)] + [a for a in argv if a != "-j"]
+    idx, want = job_width(argv)
+    argv[idx] = f"-j{max(1, min(want, build_tokens.MAX_JOBS))}"
+    return argv
+
+
 def job_width(argv):
     """(index, requested width) of the -jN argument; a bare -j means the default 2."""
     idx = next(i for i, a in enumerate(argv) if a.startswith("-j"))
@@ -332,7 +349,7 @@ def ninja_outputs(root, tree):
 
 
 def main():
-    from build_tokens import OWNER_TOKENS, OWNER_WORKTREE
+    from build_tokens import OWNER_WORKTREE
 
     if "-n" not in sys.argv:
         from provision_deps import provision
@@ -359,12 +376,9 @@ def main():
             print('warm: skipped for gate window', flush=True)
             return
         started = time.monotonic()
-    argv = normalize_jobs(argv)
+    argv = configured_jobs(argv, owner)
     if not any(not a.startswith("-") for a in argv):
         argv += DEFAULT_TARGETS
-    # MC2_BUILD_JOBS overrides the default width when the caller omits -j.
-    if not any(a.startswith("-j") for a in argv):
-        argv.insert(0, "-j" + os.environ.get("MC2_BUILD_JOBS", str(OWNER_TOKENS) if owner else "2"))
     # MC2_NINJA_TREE names another tree under the repo root (merge verification deliberately uses build64-ninja/ so deploy reuses the verified
     # build); it is configured on first use.
     dry_run = "-n" in argv
