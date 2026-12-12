@@ -11,6 +11,7 @@
 #include "../GameOS/gameos/beam_vfx.h"
 #include "../GameOS/gameos/ppc_arcs.h"
 #include <array>
+#include <optional>
 #include <cstdio>
 #include <cstdlib>
 #include "../GameOS/gameos/gos_particle_bridge.h"
@@ -23,6 +24,7 @@
 #include "../GameOS/gameos/gos_particle_bridge.h"
 #include "../mclib/terrain.h"
 #include "mc2fmt.h"
+#include "../GameOS/gameos/hitch_stats.h"
 #include "../mclib/particles/spec_library.h"
 #include <cstdlib>
 #include <unordered_set>
@@ -157,6 +159,7 @@ void WeaponBolt::drawPacket (const mc2::render_view::FxPacket& view, const mc2::
 	auto* const hitEffect = list.effect(view.effects[2]);
 	auto* const missEffect = list.effect(view.effects[3]);
 	auto* const waterMissEffect = list.effect(view.effects[4]);
+	mc2_hitch2::Scope zBolt("fx.bolt");
 	if (view.has(mc2::render_view::Visible))
 	{
 		// Extract copies under the member names, so the draw body below reads the view.
@@ -330,6 +333,7 @@ void WeaponBolt::drawPacket (const mc2::render_view::FxPacket& view, const mc2::
 					// 1) the rocket bodies: stock texture albedo and their own form shading baked into vertex colours (the island adds
 					//    the scene light, shadows and fog). Opaque with depth write; back faces and sub-pixel bodies are skipped.
 					const float half = len * 0.5f;
+					std::optional<mc2_hitch2::Scope> zPart; zPart.emplace("fx.salvo.body");
 					if (!landed)
 						for (int r = 0; r < n && room(model.mesh.tris.size()); ++r)
 						{
@@ -358,6 +362,7 @@ void WeaponBolt::drawPacket (const mc2::render_view::FxPacket& view, const mc2::
 							}
 						}
 					submit(3);
+					zPart.emplace("fx.salvo.exhaust");
 
 					// 2) exhaust: a white-hot core in an orange glow no wider than the rocket, and a short streak back along the flight. Additive
 					//    (it feeds bloom), so it fades by colour. A rocket younger than 0.09 s adds a muzzle bloom at the rack mouth.
@@ -430,6 +435,7 @@ void WeaponBolt::drawPacket (const mc2::render_view::FxPacket& view, const mc2::
 							}
 						}
 					submit(2);
+					zPart.emplace("fx.salvo.ribbon");
 
 					// 3) smoke trail, no stored history: a thin bright white ribbon over the first 0.06 s of each rocket's own flight, under a
 					//    rope of soft puffs (missile_model_core.h) born where the rocket passed and left there: two rocket diameters across at
@@ -507,6 +513,7 @@ void WeaponBolt::drawPacket (const mc2::render_view::FxPacket& view, const mc2::
 						}
 						tri(centre, prev, first);
 					};
+					zPart.emplace("fx.salvo.puffs");
 					mm::Puff puffs[3 + mm::kMaxPuffs];
 					for (int r = 0; r < n; ++r)
 					{
@@ -520,6 +527,7 @@ void WeaponBolt::drawPacket (const mc2::render_view::FxPacket& view, const mc2::
 						for (int k = m + t - 1; k >= m; --k) puffDisc(puffs[k], widen);   // oldest first
 						for (int k = 0; k < m; ++k) puffDisc(puffs[k], 1.0f);
 					}
+					zPart.emplace("fx.salvo.enqueue");
 					submit(0 | 2048);   // 2048: smoke puffs (the shader erodes their edge up close)
 
 				}
@@ -705,7 +713,7 @@ void WeaponBolt::drawPacket (const mc2::render_view::FxPacket& view, const mc2::
 				drawInfo.m_parentToWorld = &localResult;
 		 
 				if (!MLRVertexLimitReached)
-					gosEffect->Draw(&drawInfo);
+					{ mc2_hitch2::Scope zFx("fx.gosfx"); gosEffect->Draw(&drawInfo); }
 			}
 		}
 		else if (gosEffect)
@@ -729,7 +737,7 @@ void WeaponBolt::drawPacket (const mc2::render_view::FxPacket& view, const mc2::
 	 
 			const bool ppcOwn = rvType->ppcArcs && mc2::options::current().proceduralBeams && mc2_vk_vfx_island_enabled();   // the procedural-beams option: the accepted tube replaces the stock tube trail
 			if (!MLRVertexLimitReached && !ppcOwn)
-				gosEffect->Draw(&drawInfo);
+				{ mc2_hitch2::Scope zFx("fx.gosfx"); gosEffect->Draw(&drawInfo); }
 
 			// Procedural PPC (ProceduralBeams option): blue-white HDR core and lightning arcs around the bolt, from its own head/tail (no history).
 			if (ppcOwn)
@@ -772,7 +780,7 @@ void WeaponBolt::drawPacket (const mc2::render_view::FxPacket& view, const mc2::
  			drawInfo.m_parentToWorld = &localResult;
 	 
 			if (!MLRVertexLimitReached)
-				muzzleEffect->Draw(&drawInfo);
+				{ mc2_hitch2::Scope zFx("fx.gosfx"); muzzleEffect->Draw(&drawInfo); }
 		}
 
 		if (hitEffect && hitTarget && view.executed(2))
@@ -791,7 +799,7 @@ void WeaponBolt::drawPacket (const mc2::render_view::FxPacket& view, const mc2::
 			drawInfo.m_parentToWorld = &shapeOrigin;
 	 
 			if (!MLRVertexLimitReached)
-				hitEffect->Draw(&drawInfo);
+				{ mc2_hitch2::Scope zFx("fx.gosfx"); hitEffect->Draw(&drawInfo); }
 		}
 
 		if (missEffect && hitTarget && view.executed(3))
@@ -810,7 +818,7 @@ void WeaponBolt::drawPacket (const mc2::render_view::FxPacket& view, const mc2::
 			drawInfo.m_parentToWorld = &shapeOrigin;
 	 
 			if (!MLRVertexLimitReached)
-				missEffect->Draw(&drawInfo);
+				{ mc2_hitch2::Scope zFx("fx.gosfx"); missEffect->Draw(&drawInfo); }
 		}
 
 		if (waterMissEffect && hitTarget && view.executed(4))
@@ -831,7 +839,7 @@ void WeaponBolt::drawPacket (const mc2::render_view::FxPacket& view, const mc2::
 			drawInfo.m_parentToWorld = &shapeOrigin;
 	 
 			if (!MLRVertexLimitReached)
-				waterMissEffect->Draw(&drawInfo);
+				{ mc2_hitch2::Scope zFx("fx.gosfx"); waterMissEffect->Draw(&drawInfo); }
 		}
 	}
 }
