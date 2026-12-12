@@ -479,8 +479,9 @@ bool load_bookmarks(mc2::czstring path, std::string& missionOut,
     fclose(f);
     txt.resize(rd);
 
-    if (const char* t = strstr(txt.c_str(), "\"triggerSimFrame\""))
-        if ((t = strchr(t, ':')) != nullptr) g_triggerSimFrame = strtol(t + 1, nullptr, 10);
+    if (const size_t key = txt.find("\"triggerSimFrame\""); key != std::string::npos)
+        if (const size_t colon = txt.find(':', key); colon != std::string::npos)
+            g_triggerSimFrame = strtol(txt.c_str() + colon + 1, nullptr, 10);
 
     // mission
     const char* m = strstr(txt.c_str(), "\"mission\"");
