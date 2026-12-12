@@ -370,7 +370,7 @@ inline int salvoRockets(const SalvoInput& in, Rocket* out, int maxOut) {
 struct Puff { glm::vec3 pos{0.0f}; glm::vec3 drift{0.0f}; float radius = 0.0f; float alpha = 0.0f; float warm = 0.0f; uint32_t id = 0u; };
 
 // The puffs behind a rocket of age seconds (its own flight time, plus the time since it landed): newest first, every
-// stride-th of them, at most maxOut.
+// stride-th of them, at most maxOut. out == nullptr only counts them (the draw's budget pass: no puff is built).
 inline int trailPuffs(const SalvoInput& in, const Rocket& r, float age, float diameter, int stride, Puff* out, int maxOut, float smoke = kSmokeSeconds, float growth = kPuffGrowth) {
     if (r.flight <= 0.0f || age < 0.0f) return 0;
     const float flown = std::min(age, r.flight);
@@ -380,6 +380,7 @@ inline int trailPuffs(const SalvoInput& in, const Rocket& r, float age, float di
     for (; j >= 0 && n < maxOut; j -= stride) {
         const float since = age - puffAgeAt(j);
         if (since >= smoke) break;
+        if (!out) { ++n; continue; }
         const uint32_t k = in.seed * 7919u + static_cast<uint32_t>(r.index) * 613u + static_cast<uint32_t>(j) * 31u;
         const uint32_t g = in.seed * 7919u + static_cast<uint32_t>(r.index) * 613u + static_cast<uint32_t>(j / 5) * 131u;   // five puffs in a row billow together
         const glm::vec3 h(hash01(k), hash01(g + 104729u), hash01(g + 1299709u));

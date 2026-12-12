@@ -136,6 +136,8 @@ TEST_CASE("missile model: the smoke trail is stateless: each puff is born where 
     CHECK(p[0].warm > 0.5f); CHECK(p[a - 1].warm == 0.0f);  // warm at the exhaust, grey-white further back
     CHECK(mm::trailPuffs(in, r[0], r[0].flight + mm::kSmokeSeconds + 0.05f, 1.4f, 1, p, mm::kMaxPuffs) == 0);   // gone: the salvo landed kSmokeSeconds ago
     CHECK(mm::trailPuffs(in, r[0], 2.6f, 1.4f, 1, p, 8) == 8);                                       // never more than asked
+    for (const float age : {0.0f, 1.2f, 2.6f, r[0].flight + 0.5f})   // the draw's budget pass counts without building (PERF-03)
+        for (const int stride : {1, 3}) CHECK(mm::trailPuffs(in, r[0], age, 1.4f, stride, nullptr, mm::kMaxPuffs) == mm::trailPuffs(in, r[0], age, 1.4f, stride, p, mm::kMaxPuffs));
     CHECK(mm::trailPuffs(in, r[0], 1.2f, 1.4f, 3, p, mm::kMaxPuffs) == (bornBy(1.2f) + 2) / 3);   // a tight budget keeps every third puff
     CHECK(mm::muzzlePuffs(in, r[0], mm::kMuzzleSeconds, 1.4f, p, 3) == 0);
     CHECK(mm::muzzlePuffs(in, r[0], 0.0f, 1.4f, p, 3) == 3);
