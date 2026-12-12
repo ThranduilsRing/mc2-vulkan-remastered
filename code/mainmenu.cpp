@@ -507,9 +507,7 @@ bool MainMenu::beginCampaignRules( std::string_view campaignFile )
 	// Owner 12-11: the stock campaign (no campaign mod mounted) starts vanilla, any mod campaign on the Magic AI, so the AI is the campaign
 	// kind's default, never the last campaign's pick. The mods stay the player's remembered choice.
 	const bool stockCampaign = PlayerFrontEnd::activeModId().empty();
-	mc2::rules::GameRules start = prefs.gameRules.mods.empty() ? mc2::rules::newCampaignDefaults( stockCampaign ) : prefs.gameRules;
-	start.ai = mc2::rules::newCampaignDefaults( stockCampaign ).ai;
-	GameRulesDialog::instance()->begin( start, true );
+	GameRulesDialog::instance()->begin( mc2::rules::newCampaignStart( prefs.gameRules, stockCampaign ), true );
 	return true;
 }
 

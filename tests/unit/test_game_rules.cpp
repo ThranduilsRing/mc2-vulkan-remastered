@@ -1267,3 +1267,19 @@ TEST_CASE("game rules: only a changed add-on layer needs a remount (rules switch
     CHECK(mc2::mods::layerSelectionDiffers("magic-gamesys-tweaks,compat-core", "compat-core"));
     CHECK_FALSE(mc2::mods::layerSelectionDiffers("", "-"));
 }
+
+TEST_CASE("game rules: New Campaign opens vanilla for the stock campaign and on the Magic AI for a mod campaign") {
+    const GameRules never;   // a player who never chose: no remembered mods
+    const GameRules stockStart = newCampaignStart(never, true), modStart = newCampaignStart(never, false);
+    CHECK(stockStart.ai == 0);
+    CHECK_FALSE(mc2::mods::selected(stockStart.mods, "magic-ballistic-weapons"));
+    CHECK_FALSE(mc2::mods::selected(stockStart.mods, "magic-gamesys-tweaks"));
+    CHECK(modStart.ai == 1);
+    CHECK_FALSE(mc2::mods::selected(modStart.mods, "magic-ballistic-weapons"));   // the campaign's own mod brings what it needs
+    // A remembered choice keeps its mods but never carries the AI from the last campaign into the other kind.
+    GameRules chosen; chosen.mods = "magic-ballistic-weapons,compat-core"; chosen.ai = 1;
+    CHECK(newCampaignStart(chosen, true).ai == 0);
+    CHECK(mc2::mods::selected(newCampaignStart(chosen, true).mods, "magic-ballistic-weapons"));
+    chosen.ai = 0;
+    CHECK(newCampaignStart(chosen, false).ai == 1);
+}
