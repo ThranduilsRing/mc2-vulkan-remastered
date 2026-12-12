@@ -221,10 +221,14 @@ float2 mv_hash22(float2 p) {
     return frac((p3.xx + p3.yz) * p3.zy);
 }
 float4 mv_sampleAntiTileArr(int layer, float2 uv, float scale, float2 dx, float2 dy, float fw) {
-    float4 s0 = u_matNormalArray.SampleGrad(float3(uv,        float(layer)), dx, dy);
     // Hex-tiling (Mikkelsen 2022) replaces the cell-offset blend on natural layers; concrete keeps its grid-aligned slabs.
-    if (layer != MAT_LAYER_CONCRETE)
-        return lerp(s0, hexTileGrad(u_matNormalArray, float(layer), uv, dx, dy, 1.0, true, float4(0.5)), smoothstep(0.4, 0.6, fw));
+    if (layer != MAT_LAYER_CONCRETE) {
+        float wHex = smoothstep(0.4, 0.6, fw);
+        float4 hex = hexTileGrad(u_matNormalArray, float(layer), uv, dx, dy, 1.0, true, float4(0.5));
+        if (kTerrainTapCull != 0 && wHex >= 1.0) return hex;   // lerp(s0, hex, 1) == hex: the plain tap is not needed
+        return lerp(u_matNormalArray.SampleGrad(float3(uv, float(layer)), dx, dy), hex, wHex);
+    }
+    float4 s0 = u_matNormalArray.SampleGrad(float3(uv,        float(layer)), dx, dy);
     float2 f = frac(uv / scale);
     float w1 = smoothstep(0.2, 0.5, f.x) * smoothstep(0.2, 0.5, f.y);
     float w2 = smoothstep(0.2, 0.5, 1.0 - f.x) * smoothstep(0.2, 0.5, 1.0 - f.y);
@@ -555,14 +559,16 @@ void main() {
     // flat natural ground relaxes those toward the wide neighbourhood brightness; hue and the bounded gain are the cliff delight's.
     if (!TS_authoredMaterialsOnly && TS_colormapReady != 0 && moverFrame.light.x > 0.0) {
         float nightShare = (1.0 - pureConcrete) * moverFrame.light.x * (1.0 - delitShare);
-        // The baked sun shadow is a broad, hue-neutral darkening: the gain is the wide neighbourhood mean over the ~200 wu mean
-        // (not over the texel), so it flattens only what is dark at blotch scale and leaves tracks, burns and rocks their own
-        // contrast; a patch whose hue differs from its surroundings (dark soil) is not a shadow and is left alone.
-        float3 meanMid = colormapMeanColor(v_worldPos.xy, 192.0), meanWide = colormapMeanColor(v_worldPos.xy, 1536.0);
-        float lumMid = dot(meanMid, float3(0.299, 0.587, 0.114)), lumWide = dot(meanWide, float3(0.299, 0.587, 0.114));
-        float hueMatch = 1.0 - smoothstep(0.08, 0.25, length(meanMid / max(lumMid, 0.012) - meanWide / max(lumWide, 0.012)));
-        float gainN = lerp(1.0, clamp(lumWide / max(lumMid, 0.012), 1.0, 3.0), hueMatch);
-        base *= lerp(1.0, gainN, nightShare);
+        if (kTerrainTapCull == 0 || nightShare > 0.0) {
+            // The baked sun shadow is a broad, hue-neutral darkening: the gain is the wide neighbourhood mean over the ~200 wu mean
+            // (not over the texel), so it flattens only what is dark at blotch scale and leaves tracks, burns and rocks their own
+            // contrast; a patch whose hue differs from its surroundings (dark soil) is not a shadow and is left alone.
+            float3 meanMid = colormapMeanColor(v_worldPos.xy, 192.0), meanWide = colormapMeanColor(v_worldPos.xy, 1536.0);
+            float lumMid = dot(meanMid, float3(0.299, 0.587, 0.114)), lumWide = dot(meanWide, float3(0.299, 0.587, 0.114));
+            float hueMatch = 1.0 - smoothstep(0.08, 0.25, length(meanMid / max(lumMid, 0.012) - meanWide / max(lumWide, 0.012)));
+            float gainN = lerp(1.0, clamp(lumWide / max(lumMid, 0.012), 1.0, 3.0), hueMatch);
+            base *= lerp(1.0, gainN, nightShare);
+        }
     }
     float3 baseColor = base;
     float F3pc = pureConcrete;
@@ -757,7 +763,9 @@ void main() {
             float3 pert = macroPert + float3(dN.xy * uT.detailStrength * (((uT.groundRockLook & 16) != 0) ? lerp(1.0, 0.45, detailW.x) : 1.0), 0.0);
             N = normalize(pert);
             if (!TS_authoredMaterialsOnly) {
-                float blocked = crTerrainCliff(v_worldPos.xy);
+                // TERRAIN-TAP-CULL: every reader of `blocked` returns early without rock or navigable weight (desert uses it on flats).
+                bool cliffRead = kTerrainTapCull == 0 || (TS_concreteDetail & 4) != 0 || detailW.x > 0.01 || cliffRockWeight(abs(baseN.z)) > 0.01;
+                float blocked = cliffRead ? crTerrainCliff(v_worldPos.xy) : 0.0;
                 if ((TS_concreteDetail & 2) != 0) crApply(baseN, cliffDx * MATV_CLIFF_TS, cliffDy * MATV_CLIFF_TS, cliffLod, blocked, N, baseColor);
                 else if (TS_detailReady >= 2) mv_cliffMaterial(baseN, cliffLod, blocked, N, baseColor);
                 if (TS_detailReady != 0) crNavigable(baseN, cliffDx * MATV_CLIFF_TS, cliffDy * MATV_CLIFF_TS,
@@ -862,7 +870,8 @@ void main() {
             // it relaxes to the texture's mean (same average darkness) instead of drawing a polka lattice of dark dots.
             float aoFade = 1.0 - smoothstep(0.0, 2.0, log2(max(mv_detailTexelGM * MATV_TILING.y, 1e-6)));
             if (aoFade < 1.0) {
-                float srcMean = u_matNormalArray.SampleLevel(float3(0.5, 0.5, float(MAT_LAYER_GRASS)), 12.0).b;
+                // TERRAIN-TAP-CULL: the texture mean is read only when its lerp weight is nonzero (grass source AO).
+                float srcMean = kTerrainTapCull == 0 || mv_srcAoW * uT.groundAoSource > 0.0 ? u_matNormalArray.SampleLevel(float3(0.5, 0.5, float(MAT_LAYER_GRASS)), 12.0).b : 0.0;
                 aoMat = lerp(lerp(0.9, srcMean, clamp(mv_srcAoW, 0.0, 1.0) * uT.groundAoSource), aoMat, aoFade);
             }
             float aoAll = clamp(lerp(1.0, aoShape, uT.groundAoShape), 0.0, 1.0) * clamp(lerp(1.0, aoMat, uT.groundAoMaterial), 0.0, 1.0);
