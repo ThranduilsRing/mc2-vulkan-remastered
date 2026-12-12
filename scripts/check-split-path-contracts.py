@@ -154,8 +154,8 @@ ISLANDS = {
     "shaders/vulkan/aa_experiment_rcas.frag": "Dev-only spatial AA comparison; Vulkan-only prototype, no shipping GL sibling. Evidence: docs/temporal-ab-decision.md.",
     "shaders/vulkan/aa_experiment_taa.frag": "Dev-only temporal AA comparison; Vulkan-only prototype, no shipping GL sibling. Evidence: docs/temporal-ab-decision.md.",
     "shaders/vulkan/motion_vectors.frag.slang": "Native Vulkan velocity prerequisite; no GL consumer or sibling. Default-path parity is checked by the merge gate day/night captures.",
-    "shaders/vulkan/edge_fog.frag": "Native Vulkan fog; the GL twin was retired in s63.",
-    "shaders/vulkan/fog_oob.frag": "Native Vulkan fog; the GL twin was retired in s63.",
+    "shaders/vulkan/edge_fog.frag.slang": "Native Vulkan fog; the GL twin was retired in s63.",
+    "shaders/vulkan/fog_oob.frag.slang": "Native Vulkan fog; the GL twin was retired in s63.",
     "shaders/vulkan/atmosphere_luts.comp": "Vulkan compute generation of daylight atmosphere LUTs and the cloud layer.",
     "shaders/vulkan/atmosphere_luts.frag": "Vulkan atmosphere LUT composite over scene color and depth.",
     "shaders/vulkan/valley_fog.frag": "Native Vulkan valley fog banks (ground-fog-4), drawn before edge_fog.frag in the fog pass; no GL twin, GL is being deleted.",
@@ -163,10 +163,10 @@ ISLANDS = {
     "shaders/vulkan/volumetric_fog.frag": "Native Vulkan per-pixel lamp in-scatter through the night fog, composited at scene depth.",
     "shaders/vulkan/fullscreen_tri.vert.slang": "Shared VK fullscreen-triangle VS for every fullscreen pass (composite, AA, fog, shadow resolve, cloud shadow, shoreline); GL passes have no dedicated .vert sibling",
     "shaders/vulkan/hzb_reduce.comp": "Native Vulkan single-pass depth-pyramid (HZB) build; structural rewrite of the GL per-level pass, no text-lockstep sibling. Proof is identical cull counts and visible set on fixed poses plus viewed A/B captures.",
-    "shaders/vulkan/impact_decal.vert": "Native Vulkan weapon impact box decals (docs/impact-damage-design.md); no GL twin, GL is being deleted.",
-    "shaders/vulkan/impact_decal.frag": "Native Vulkan weapon impact box decals (docs/impact-damage-design.md); no GL twin, GL is being deleted.",
+    "shaders/vulkan/impact_decal.vert.slang": "Native Vulkan weapon impact box decals (docs/impact-damage-design.md); no GL twin, GL is being deleted.",
+    "shaders/vulkan/impact_decal.frag.slang": "Native Vulkan weapon impact box decals (docs/impact-damage-design.md); no GL twin, GL is being deleted.",
     # --- Native VK tier-1 islands. One shared reason.
-    "shaders/vulkan/cloud_shadow.frag":
+    "shaders/vulkan/cloud_shadow.frag.slang":
         "native VK tier-1 island (VULKAN-BACKEND-L6/P-ladder): structural rewrite of the GL pass (Vulkan bindings/push-constants/SPIR-V), NOT a text-lockstep sibling. Parity is enforced at runtime pixel level per RendererFeatureRegistry convention (VK arc GL/VK visual capture pairs, VFX-9 2026-07-16 + tier1 smoke), not by RULE4 hash lockstep. Declared island-only at MERGE-WAVE-2 checker reconcile 2026-07-22.",
     "shaders/vulkan/color_prop_tier1.vert":
         "native VK tier-1 island (VULKAN-BACKEND-L6/P-ladder): structural rewrite of the GL pass (Vulkan bindings/push-constants/SPIR-V), NOT a text-lockstep sibling. Parity is enforced at runtime pixel level per RendererFeatureRegistry convention (VK arc GL/VK visual capture pairs, VFX-9 2026-07-16 + tier1 smoke), not by RULE4 hash lockstep. Declared island-only at MERGE-WAVE-2 checker reconcile 2026-07-22.",
@@ -196,9 +196,9 @@ ISLANDS = {
         "Native Vulkan mech pre-skin compute (perf-hotspot d81e20c81): skins each skinnable mech instance once per frame for the depth, colour, shadow and preview stages; no GL shader pair. Proof is the viewed tier1 captures with mechs on screen and the Tracy mech-skin before/after (RGP owed per the lane report).",
     "shaders/vulkan/hzb_cull.comp":
         "Native Vulkan render-only static-prop culling from same-frame depth; no GL shader pair. Required proof: on/off captures including a horizon pose, plus a frame-time pair.",
-    "shaders/vulkan/legacy_shape_tier1.vert":
+    "shaders/vulkan/legacy_shape_tier1.vert.slang":
         "native VK tier-1 island (VK-PARITY-F1): the legacy MLR gos_VERTEX object loops (ground vehicles, blob shadows, alpha nodes, additive spotlight cones) had no VK owner. Structural port of shaders/gos_tex_vertex.{vert,frag} (pre-transformed screen vertices) into the shared-GBuffer co-write pipeline, NOT a text-lockstep sibling. Parity is enforced at runtime pixel level (GL/VK capture pair tests/visual/captures/parF1-units-*), not by RULE4 hash lockstep.",
-    "shaders/vulkan/legacy_shape_tier1.frag":
+    "shaders/vulkan/legacy_shape_tier1.frag.slang":
         "native VK tier-1 island (VK-PARITY-F1): the legacy MLR gos_VERTEX object loops (ground vehicles, blob shadows, alpha nodes, additive spotlight cones) had no VK owner. Structural port of shaders/gos_tex_vertex.{vert,frag} (pre-transformed screen vertices) into the shared-GBuffer co-write pipeline, NOT a text-lockstep sibling. Parity is enforced at runtime pixel level (GL/VK capture pair tests/visual/captures/parF1-units-*), not by RULE4 hash lockstep.",
     "shaders/vulkan/hdri_sky.vert.slang":
         "native VK tier-1 island (VK-PARITY-F3): the HDRI equirect sky had no VK owner (VK cleared color0 to a flat 0.55/0.62/0.72). Structural port of shaders/hdri_skybox.{vert,frag} (frameFix==0 matrix path) as a fullscreen reverse-Z-far triangle in the shared-GBuffer LOAD pass, NOT a text-lockstep sibling. Parity is enforced at runtime pixel level (GL/VK capture pairs tests/visual/captures/parF3-*: sky band MAD 0.0 on mc2_01), not by RULE4 hash lockstep.",
