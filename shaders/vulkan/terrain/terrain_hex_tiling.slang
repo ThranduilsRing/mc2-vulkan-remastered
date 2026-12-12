@@ -22,6 +22,9 @@ float2x2 hexRot(float2 v, float strength) {
     a = (a > 3.14159265 ? a - 6.2831853 : a) * strength;
     return glsl_mat2(cos(a), sin(a), -sin(a), cos(a));
 }
+// TERRAIN-TAP-CULL (gate MC2_TERRAIN_TAP_CULL; 0 = every tap as before): terrain texture reads whose result cannot reach the pixel are skipped.
+// Only reads that are provably unused are skipped (exact: no weight threshold; hex cells are always sampled, the 1/512 cell cull was approximate).
+[[vk::constant_id(36)]] const int kTerrainTapCull = 1;
 // lowLod >= 0: the alpha (height) keeps only detail finer than that mip. A scan's low-frequency alpha differs between the random per-cell
 // offsets, which painted a visible cell lattice onto flat ground wherever alpha scales the albedo (crNavigable); `mean.a` is the alpha
 // level the high-passed result is centred on.

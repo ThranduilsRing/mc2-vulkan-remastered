@@ -5,6 +5,9 @@
 #ifndef TS_detailReady
 #define TS_detailReady uT.detailReady
 #endif
+// TERRAIN-READS-3: cliff displacement constant 1 (UBO concreteDetail bit 32; spec 37 in specialized pipelines).
+[[vk::constant_id(37)]] const int kSp_cliffFlat = -1;
+#define TS_cliffFlat (kSp_cliffFlat < 0 ? (uT.concreteDetail & 32) != 0 : kSp_cliffFlat != 0)
 // Cliff material (triplanar POM + CC0 rock layer) split out of terrain_tier1.frag to keep it under the shader line ratchet.
 // Included mid-file: depends on mv_sampleAntiTileArr, the set-0 resources and uT from terrain_frame_vk.glsl.
 // Cliff faces: triplanar parallax-occlusion march of ONE world plane (GL terrain_lod_chunk.frag cliffParallaxPlane). viewPlane is the view
@@ -49,9 +52,16 @@ float2 mv_cliffParallaxPlane(float2 uv, float2 viewPlane, float depth, float ste
 void mv_cliffMaterial(float3 macroN, float3 planeLod, float blocked, inout float3 N, inout float3 baseColor) {
     float cb = cliffRockWeight(abs(macroN.z)) * blocked;
     if (cb <= 0.01) return;
+    float3 wn = abs(macroN); wn /= (wn.x + wn.y + wn.z + 1e-5);
+    // Constant-one heights give zero tilt, but the normalization epsilon still affects groove darkening.
+    if (TS_cliffFlat) {
+        if (!TERRAIN_CUT_DETAIL) N = normalize(lerp(N, normalize(macroN), cb));
+        float disp = wn.x + wn.y + wn.z;
+        baseColor *= lerp(1.0, 0.62 + 0.38 * disp, cb);
+        return;
+    }
     float ts = MATV_CLIFF_TS;
     float3 wp = v_worldPos;
-    float3 wn = abs(macroN); wn /= (wn.x + wn.y + wn.z + 1e-5);
     float2 uvX = wp.yz / ts;   // YZ plane
     float2 uvY = wp.xz / ts;   // XZ plane
     float2 uvZ = wp.xy / ts;   // XY plane
