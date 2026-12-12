@@ -344,7 +344,7 @@ def compile_slang(exe, src: Path, stage: str, out: Path, entry="main",
         except (OSError, ValueError, struct.error) as e:
             out.unlink(missing_ok=True)
             return False, str(e)
-    if ok and src.name in ("mech_depth.vert.slang", "mech_tier1.vert.slang"):
+    if ok and src.name in ("mech_depth.vert.slang", "mech_tier1.vert.slang", "terrain_tier1.vert.slang", "terrain_tier1_skirt.vert.slang"):
         if not _invariant_position(out):
             out.unlink()
             return False, f"{src}: expected one standalone SPIR-V BuiltIn Position"
