@@ -51,7 +51,22 @@ struct Decision {
     std::size_t index = 0;   // into the candidates; meaningful unless Dropped
 };
 
-inline bool packAgrees(const Candidate& c, const Saved& s) { return !s.pack || s.pack->empty() || sameText(c.pack, *s.pack); }
+// The MC2X/MCO compat kits and the release's shared layer under them (compat-core) provide one chassis set: the release dedupe moves a chassis
+// file from mc2x-compat/mco-compat into compat-core, so a save that names the kit finds the chassis under the shared layer's name.
+inline bool compatPack(std::string_view p) { return sameText(p, "mc2x-compat") || sameText(p, "mco-compat") || sameText(p, "compat-core"); }
+inline bool samePack(std::string_view a, std::string_view b) { return sameText(a, b) || (compatPack(a) && compatPack(b)); }
+
+// The chassis stems a save names (inventory entries and player variants), each once, lower case. The catalog must offer every one of them.
+inline std::vector<std::string> savedChassisStems(const std::vector<std::string>& chassisPaths) {
+    std::vector<std::string> out;
+    for (const auto& path : chassisPaths) {
+        auto stem = chassisStem(path);
+        if (!stem.empty() && std::find(out.begin(), out.end(), stem) == out.end()) out.push_back(std::move(stem));
+    }
+    return out;
+}
+
+inline bool packAgrees(const Candidate& c, const Saved& s) { return !s.pack || s.pack->empty() || samePack(c.pack, *s.pack); }
 
 // 1. the saved variant of the saved chassis (pack and designer flag preferred, neither required);
 // 2. the saved variant name alone when the entry names no chassis (older files);
