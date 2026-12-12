@@ -705,6 +705,13 @@ void graphics::redraw_loading_screen()
     // Only explicit safe checkpoints enter here: no world update, input or resource-loading callback.
     mc2vk::present_thread::waitSealed();
     auto* pp = getGosPostProcess();
+    // Match the scene targets to the drawable as draw_screen does. A load can run before the first draw_screen (--mission), with targets still at the
+    // window's point size; on a HiDPI drawable the composite then declines every loading present and the 240-frame budget ends the session.
+    if (pp) {
+        int drawW = 0, drawH = 0;
+        graphics::get_drawable_size(g_loadingWindow, &drawW, &drawH);
+        pp->resize(drawW, drawH);
+    }
     // The startup splash stays off the scene begin: it would decode the 4K menu sky before the first image, a multi-second wait.
     const bool splash = (g_loadingDraw == startupSplashDraw);
     if (pp && !splash) pp->beginScene();
