@@ -144,7 +144,9 @@ shaders/vulkan/vfx_particle.frag::o_normal = vec4(0.0);
 # (render_contract.hglsl:27-29, gos_tex_vertex.frag:`GBuffer1 = rc_gbuffer1_screenShadowEligible`).
 # The SOLID pipeline writes it; the ALPHA/SHADOW/ADD pipelines set cba[1].colorWriteMask = 0
 # (vulkan_legacy_shape_island.cpp) so blended passes never touch MRT1.
-shaders/vulkan/legacy_shape_tier1.frag::oGBuffer1 = vec4(0.5, 0.5, 1.0, 0.0);
+# SLANG-CONVERT batch 04: legacy_shape_tier1.frag is now
+# shaders/vulkan/legacy_shape_tier1.frag.slang, outside this census's *.frag glob
+# (batch-03 precedent for converted writers) -- entry removed as stale.
 
 # NATIVE VEGETATION. Matches rc_gbuffer1_shadowHandled_flatUp() in
 # shaders/include/render_contract.hglsl:122 and gos_vegetation_card.frag's
@@ -156,20 +158,19 @@ shaders/vulkan/legacy_shape_tier1.frag::oGBuffer1 = vec4(0.5, 0.5, 1.0, 0.0);
 # `cba[1].colorWriteMask = 0` for the backdrop pipeline, so attachment 1 is write-masked
 # off; the declaration exists only because the preview renderpass has two colour
 # attachments and the FS must declare both. vec4(0.0) is the inert placeholder; it never
-# reaches the GBuffer. RISK IF THE MASK CHANGES: re-adjudicate this entry, do not carry it.
-shaders/vulkan/mech_backdrop.frag::oGBuffer1 = vec4(0.0);
+# reaches the GBuffer. RISK IF THE MASK CHANGES: re-adjudicate, do not carry.
+# SLANG-CONVERT batch 03: mech_backdrop.frag is now .frag.slang (outside this
+# census's *.frag glob) -- entry removed as stale.
 
 # NOT GBUFFER1 AT ALL: TAA MOTION-VECTOR PASS (motion_vectors.frag, w125). Its own render
 # pass has two colour attachments, the RG16F motion target and the R8 FSR reactive mask
 # (vulkan_motion_vectors.cpp:84-86 `scene.reactiveMask`, attachment 1 at :134); the scene
 # GBuffer is never bound there. 0.0 = "opaque, no reactivity" for FSR 3.1; no
-# render_contract.hglsl class applies. RISK: if this pass ever binds the scene GBuffer as
-# attachment 1, this write becomes a live GBuffer1 writer and must be re-adjudicated.
-shaders/vulkan/motion_vectors.frag::Reactive = 0.0;
-
-# MOTION PASS (not a GBuffer1 writer). Output location 1 here is the upscaler Reactive R8 mask, not the
-# GBuffer1 shadow-class attachment; the census discovers "attachment 1" by location only. It READS the
-# water class (0.875) from GBuffer1 and marks reactive=0.5; no shadow-class value is written.
-shaders/vulkan/motion_vectors.frag::Reactive = max(Reactive, 0.5);
-# Moving units (811477619) write reactive=1.0 so their history is rejected; same R8 upscaler mask, not a GBuffer1 class.
-shaders/vulkan/motion_vectors.frag::Reactive = 1.0;
+# render_contract.hglsl class applies. Output location 1 here is the upscaler Reactive
+# R8 mask, not the GBuffer1 shadow-class attachment; the census discovers "attachment 1"
+# by location only. It READS the water class (0.875) from GBuffer1 and marks
+# reactive=0.5; moving units write reactive=1.0; no shadow-class value is written.
+# RISK: if this pass ever binds the scene GBuffer as attachment 1, this write becomes a
+# live GBuffer1 writer and must be re-adjudicated.
+# SLANG-CONVERT batch 03: motion_vectors.frag is now .frag.slang (outside this
+# census's *.frag glob) -- entries removed as stale.

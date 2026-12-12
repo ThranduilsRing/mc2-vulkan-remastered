@@ -397,6 +397,19 @@ def generate_all(root):
             slang = re.sub(r"\bfloat4x4\b", "row_major float4x4", slang)
             slang = slang.replace("} uFrame;", "};\n[[vk::binding(0, 0)]] ConstantBuffer<MechFrameUBO> uFrame;")
             results.append((glsl_rel.replace(".glsl", ".slang"), slang))
+        if info["cpp"] == "LegacyFrameUBO":
+            # Legacy-shape Slang vertex/fragment (legacy_shape_tier1.*.slang):
+            # same std140 offsets, matrices stay column-major. The vertex stage
+            # computes the GLSL transpose(proj) * v, which under the row_major
+            # storage below is plain mul(proj, v) (see docs/shaders-slang.md).
+            slang = out["glsl"].replace("_GEN_GLSL", "_GEN_SLANG")
+            slang = re.sub(r"layout\([^\n]+\) uniform LegacyFrameUBO", "struct LegacyFrameUBO", slang)
+            slang = re.sub(r"\bvec([234])\b", r"float\1", slang)
+            slang = re.sub(r"\bivec([234])\b", r"int\1", slang)
+            slang = re.sub(r"\bmat4\b", "float4x4", slang)
+            slang = re.sub(r"\bfloat4x4\b", "row_major float4x4", slang)
+            slang = slang.replace("} uFrame;", "};\n[[vk::binding(0, 0)]] ConstantBuffer<LegacyFrameUBO> uFrame;")
+            results.append((glsl_rel.replace(".glsl", ".slang"), slang))
     return results
 
 

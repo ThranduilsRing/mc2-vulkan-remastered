@@ -59,6 +59,19 @@ spirv-cross; `shader_common.find_tool`). Minimum version pinned in `tools/slang/
   `SV_Position` fragment input; `texelFetch(s, px, 0)` is `s.Load(int3(px, 0))` on
   the combined sampler; `textureGrad` is `SampleGrad`; `dFdx`/`dFdy` are
   `ddx`/`ddy`; `fract` is `frac`.
+- Fixed-size arrays inside buffer structs (and `StructuredBuffer<T>` elements) are
+  emitted by slangc as a wrapper struct `_Array_* { data[N] }` around the SPIR-V
+  array type, where glslang puts the array type directly on the member. Offsets,
+  strides and block sizes are identical; `spirv-cross --reflect` nesting differs,
+  so an `abi()` compare across the two front ends must flatten the wrapper
+  (batch 04: impact SSBO `float4 v[8]`, cloud `fowCircles[64]`).
+- Slang prunes entry inputs and globals the body never reads; glslang retains an
+  unused `uniform` block through `spirv-opt` (batch 04: legacy_shape frag's
+  LegacyFrameUBO binding 0). Keep such a dead descriptor identical by naming it
+  through an exact identity -- `(x < x || y < y) ? 0.0 : 1.0` is 1.0 for every
+  float including NaN, so multiplying by it cannot change a pixel. Unused entry
+  inputs need no retention: the shipping `spirv-opt` step drops them from the
+  GLSL baseline too, so the optimized artifacts still compare equal.
 - Bake, variant build and artifact checks reject implicit or duplicate descriptors and check
   set-0 UBO/SSBO slots against `binding-slot-occupancy.json`. Slots are multiplexed per pass;
   a registered slot alone does not establish pipeline compatibility. Other sets retain their
