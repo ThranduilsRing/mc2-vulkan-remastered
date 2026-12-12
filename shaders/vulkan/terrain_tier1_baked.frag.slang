@@ -13,6 +13,9 @@ import terrain_baked_detail;
 #ifndef PREC
 #define PREC highp
 #endif
+// PERF-54 S0 diagnostic (never merged): ablation mask from MC2_SHADOW_DEBUG_MODE=5000+mask. 1 tree ray, 2 static-prop/ring ray, 4 mover shadow, 8 pool lights, 16 ground AO, 32 detail+POM cuts, 64 fat arm (extra live VGPRs).
+[[vk::constant_id(80)]] const int kAbl = 0;
+#define ABL(b) ((kAbl & (b)) != 0)
 [[vk::constant_id(10)]] const int kPlanarReflection = 0;
 // Prototype cuts: set a feature to 0 to restore it in the reflected pass.
 [[vk::constant_id(11)]] const int kReflectCutPom = 1;   // used by the cliff parallax (terrain_cliff_material.glsl)
@@ -25,9 +28,9 @@ import terrain_baked_detail;
 [[vk::constant_id(16)]] const int kReflectNoShore = 0;   // Metal only: no shoreline wet/foam band or coast-dry mottle in the planar-reflection pass
 [[vk::constant_id(17)]] const int kLadderCutPom = 0;
 [[vk::constant_id(18)]] const int kLadderCutDetail = 0;
-#define TERRAIN_CUT_POM (((kPlanarReflection != 0 || kLowTerrain != 0) && kReflectCutPom != 0) || kLadderCutPom != 0)
-#define TERRAIN_CUT_DETAIL (((kPlanarReflection != 0 || kLowTerrain != 0) && kReflectCutDetail != 0) || kLadderCutDetail != 0)
-#define GROUND_POOL_ENABLED (kPlanarReflection == 0 || kReflectCutPools == 0 || uEnv.sceneLight.x < 1.0)
+#define TERRAIN_CUT_POM (((kPlanarReflection != 0 || kLowTerrain != 0) && kReflectCutPom != 0) || kLadderCutPom != 0 || ABL(32))
+#define TERRAIN_CUT_DETAIL (((kPlanarReflection != 0 || kLowTerrain != 0) && kReflectCutDetail != 0) || kLadderCutDetail != 0 || ABL(32))
+#define GROUND_POOL_ENABLED ((kPlanarReflection == 0 || kReflectCutPools == 0 || uEnv.sceneLight.x < 1.0) && !ABL(8))
 #define GROUND_MOVER_CONTACT (kPlanarReflection != 0 && kReflectCutMovers != 0 ? 0.0 : uT.moverContactShadow)
 #include "terrain/noise.slang"   // VK-PARITY-F3: fbm() for the GL colour break-up (terrain_lod_chunk.frag:1839)
 float3 mv_lampPoolNormal(float3 wp, float3 macroN, float lod);
@@ -347,6 +350,9 @@ float3 mv_lampPoolNormal(float3 wp, float3 macroN, float lod) {
 [shader("fragment")]
 void main() {
     if (dvHidden(DV_TERRAIN)) discard;   // scene debug view: terrain hidden
+    float fatPad[16];
+    [unroll] for (int fi = 0; fi < 16; ++fi) fatPad[fi] = 0.0;
+    if (ABL(64)) { [unroll] for (int fi = 0; fi < 4; ++fi) { float4 fp = u_materialWeights.SampleLevel(v_worldPos.xy * (0.0007 + 0.00031 * float(fi)), 0.0); fatPad[fi*4+0] = fp.x; fatPad[fi*4+1] = fp.y; fatPad[fi*4+2] = fp.z; fatPad[fi*4+3] = fp.w; } }
     if (kPlanarReflection != 0) {
         float3 n = cross(ddx(v_worldPos), ddy(v_worldPos));
         if (dot(n * sign(n.z), mc2ToRender(uT.cameraPosMC2.xyz) - v_worldPos) < 0.0) discard;
@@ -806,12 +812,12 @@ void main() {
         // floor. Cement receives both, exactly like the surrounding terrain.
         float3 shadowN=baseNormal;
         float staticS=TS_enableShadows!=0?terrainStaticShadow(v_worldPos):1.0;
-        float dynS=kPlanarReflection != 0 && kReflectCutMovers != 0 ? 1.0 : terrainDynamicShadow(v_worldPos,shadowN);
+        float dynS=((kPlanarReflection != 0 && kReflectCutMovers != 0) || ABL(4)) ? 1.0 : terrainDynamicShadow(v_worldPos,shadowN);
 #ifdef MC2_RT_SUN_SHADOWS
         // The ray result only matters below min(staticS, dynS) (shadow = min(M(staticS), dynS), M(x) >= x): that is its ceiling.
-        if (TS_enableShadows!=0)
+        if (TS_enableShadows!=0 && !ABL(1))
             staticS=rtSunTerrainTreeShadow(v_worldPos,shadowN,staticS,1.0);   // sun weight is world-fixed (a29940ac6): no screen-footprint fade
-        if (TS_enableShadows!=0 && v_worldPos.z>=uT.shorelineWaterElev)
+        if (TS_enableShadows!=0 && !ABL(2) && v_worldPos.z>=uT.shorelineWaterElev)
             staticS=min(staticS,rtSunShadowFactorCeil(v_worldPos,shadowN,moverFrame.sun.xyz,false,min(staticS,dynS)));
 #endif
         float shadow = min(lerp(staticS, lerp(1.0, staticS, cliffSun), cliffShare), dynS);
@@ -854,7 +860,7 @@ void main() {
         // GROUND-AO-1: occlusion of the ambient/sky share only. The prelit colour carries ambient and sun together, so the sun's
         // share (the cliff split, zero in shadow) is exempt. Shape = the per-mission baked horizon AO (macro-gradient texture, .b);
         // material = the cooked source AO where the layer carries it (grass turf, normal-texel B), else a cavity proxy from the detail-normal tilt (the stock sets have no AO map).
-        if (TS_aoShapeOn || TS_aoMatOn) {
+        if ((TS_aoShapeOn || TS_aoMatOn) && !ABL(16)) {
             float aoShape = mv_macroGradientB;
             float aoMat = 1.0 - 0.45 * clamp(length(mv_cavityNormal.xy * uT.detailStrength) * 1.2, 0.0, 1.0);
             aoMat = lerp(aoMat, lerp(aoMat, mv_srcAoSum / max(mv_srcAoW, 1e-4), clamp(mv_srcAoW, 0.0, 1.0)), uT.groundAoSource);
@@ -994,7 +1000,9 @@ void main() {
 
     float3 dvRgb;
     if (dvUnlit(dvSrcAlbedo, gbufN, dvRgb)) lit = dvRgb;
+    if (ABL(64)) { float padS = 0.0; [unroll] for (int pi = 0; pi < 16; ++pi) padS += fatPad[pi]; if (padS > 1.0e30) lit = float3(0.0); }
     fragColor = float4(lit, 1.0);   // opaque in-place (a=1, NOT premult)
+    if (kCsmDebugMode == 40) fragColor = float4(1.0, 0.0, 1.0, 1.0);   // PERF-54 S0: survivor census colour
 
     // ★TERRAIN GBuffer1: the real shading normal in rgb (guide buffer for temporal/denoise consumers) and
     // a=1.0 (handles own shadow, the class every consumer keys on; screen_shadow skips a>0.5 before reading rgb).
