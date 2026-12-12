@@ -19,6 +19,7 @@ Usage:
                                                         the build + doctest verify (step e) once at the end
   --message   merge commit subject (default: "merge lane: <subject of the lane tip>"); with --batch a template with {subject} and {n}
   --trailer   commit trailer line (default $MC2_COMMIT_TRAILER (or $MC2_MERGE_TRAILER), else none)
+  --reviewed TIP=SHA  (repeatable) refuse a tip whose branch/ref no longer resolves to the SHA it was reviewed at (tools/merge_receipt_check.py)
   --dry-run   print the plan (base, file counts, overlap, predicted conflicts); change nothing
   --conflict-dir DIR  (--batch --dry-run only) per tip in batch order, virtually merged against the running virtual head:
               DIR/<NN>-<tip>/<path> = the conflicted file with markers, plus summary.txt (sha, paths, hunk counts, earlier tips
@@ -1359,6 +1360,32 @@ def missing_receipts(root: str, refs: list[str]) -> list[str]:
     return out
 
 
+def require_merge_receipts(root, refs, reviewed_specs):
+    """--reviewed TIP=SHA (a bare SHA for a single tip): each named tip must resolve to exactly the SHA it was reviewed at
+    (compaction audit 12-11: a stale SHA in a summary let VEG-06.2 merge without its reviewed fixes). Identity only; the post-merge
+    `git cherry` half is tools/merge_receipt_check.py --phase post."""
+    import merge_receipt_check as mrc
+    if not reviewed_specs:
+        return
+    wanted = {}
+    for spec in reviewed_specs:
+        tip, sep, sha = spec.rpartition("=")
+        if not sep:
+            if len(refs) != 1:
+                raise Stop(5, f"--reviewed {spec!r}: with several tips use TIP=SHA")
+            tip = refs[0]
+        wanted[tip] = sha
+    for tip in refs:
+        if tip not in wanted:
+            raise Stop(5, f"MERGE RECEIPT MISSING: no --reviewed SHA for {tip}")
+        try:
+            rc = mrc.check(root, wanted[tip], item=tip, branch=tip, phase="pre")
+        except mrc.RefError as e:
+            raise Stop(5, f"MERGE RECEIPT REFUSED: {e}")
+        if not rc.ok:
+            raise Stop(5, "MERGE RECEIPT REFUSED: " + "; ".join(rc.problems))
+
+
 def require_finish_receipts(root, refs, owner_skip=""):
     if owner_skip.strip():
         print(f"lane_merge: finish receipts SKIPPED by owner: {owner_skip.strip()}", flush=True)
@@ -1753,6 +1780,8 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument("--no-receipt-check", action="store_true", help="compatibility no-op; precheck receipts are informational")
     ap.add_argument("--owner-skip-finish-receipts", metavar="OWNER_QUOTE", default="",
                     help="skip the per-tip lane_finish_check receipt requirement for this batch; needs the owner's dated words (the merge gate on the merged candidate stays the proof)")
+    ap.add_argument("--reviewed", action="append", default=[], metavar="TIP=SHA",
+                    help="the SHA each tip was CHECKED at (bare SHA for a single tip); refuses a tip that no longer resolves to it. See tools/merge_receipt_check.py")
     ap.add_argument("--no-link", action="store_true", help="with --precheck: skip the link even when the tip changes compiled inputs")
     ap.add_argument("--no-sim-rows", action="store_true", help="compatibility no-op; precheck never runs games")
     ap.add_argument("--sim-install", help="compatibility no-op; precheck never runs games")
@@ -1960,6 +1989,7 @@ def main(argv: list[str] | None = None) -> int:
                     raise Stop(5, "resolution paths must be predicted conflicts at this HEAD")
             return resolutions
 
+        require_merge_receipts(root, refs, args.reviewed)
         if batch:
             require_finish_receipts(root, refs, args.owner_skip_finish_receipts)
         if args.dry_run:
