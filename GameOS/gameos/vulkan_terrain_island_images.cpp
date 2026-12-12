@@ -613,6 +613,7 @@ void import_matnormal(TerrainIsland* s, const Mc2TerrainTier1Feed& feed) {
         } else if (auto tex = mc2vk::getOrCreateEngineVulkanContext().textures().acquire(key, cooked.image, {side, side, side, side}, cooked.layers, true)) {
             s->matNormalTexture = std::move(tex);
             s->matNormalLayers = cooked.layers;
+            s->cliffDisplacementFlat = cooked.cliffDisplacementFlat;
             s->matNormalReady = true;
             s->matNormalVersionImported = 0;   // a later map without the cooked layers imports its slot textures again
             write_descriptors(s);
@@ -666,6 +667,8 @@ void import_matnormal(TerrainIsland* s, const Mc2TerrainTier1Feed& feed) {
         s->matNormalTexture = std::move(tex);
         s->matNormalVersionImported = version;
         s->matNormalLayers = kSlots;
+        s->cliffDisplacementFlat = true;
+        for (size_t t = 5 * layerBytes + 3; t < px.size() && s->cliffDisplacementFlat; t += 4) s->cliffDisplacementFlat = px[t] == 255;
         s->matNormalReady = true;
         write_descriptors(s);
         vlog("VK-TERRAIN-DETAIL: imported the detail-normal array %ux%u x%u layers from the slot textures.", w, h, kSlots);
