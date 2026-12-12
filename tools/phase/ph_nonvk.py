@@ -6,8 +6,22 @@ import subprocess
 import sys
 sys.path.insert(0, 'scripts')
 from configure_ninja import NINJA, under_vcvars, DEFAULT_TREE
+
+def _cc_kw(redirected=False):
+    """Console-child rule (scripts/console_child.py): no console window from a consoleless parent."""
+    try:
+        import os as _os, sys as _sys
+        from pathlib import Path as _P
+        for _d in [_P(__file__).resolve().parent, *_P(__file__).resolve().parents, _P("A:/Games/mc2-maintools")]:
+            if (_d / "scripts" / "console_child.py").is_file():
+                _sys.path.insert(0, str(_d / "scripts")); break
+        import console_child
+        return console_child.child_kwargs(redirected=redirected)
+    except Exception:
+        return {"creationflags": 0x08000000} if __import__("os").name == "nt" else {}
+
 target, src = sys.argv[1], sys.argv[2]
-out = subprocess.check_output([NINJA, '-C', DEFAULT_TREE, '-t', 'commands', target], text=True)
+out = subprocess.check_output([NINJA, '-C', DEFAULT_TREE, '-t', 'commands', target], text=True, **_cc_kw(True))
 cmd = [l for l in out.splitlines() if src in l][-1]
 cmd = cmd.replace('-DMC2_VULKAN_ISLAND ', '')
 cmd = re.sub(r' -c ', ' /Zs -c ', cmd, 1) if ' -c ' in cmd else cmd + ' /Zs'
