@@ -29,6 +29,7 @@ from PIL import Image
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
 # OWNER RULE: no window for any child process (hidden_kwargs: CREATE_NO_WINDOW + SW_HIDE).
 from smoke_lib import nofocus  # noqa: E402
+from smoke_lib import render_options_pin  # noqa: E402
 import mc2_env_pin as env_pin  # noqa: E402
 import console_child  # noqa: E402  (windowless console children; scripts/console_child.py)
 from proc import kill_tree as _kill_tree  # noqa: E402
@@ -1577,6 +1578,11 @@ def main(argv=None):
             print("[ab] WARNING: " + base_line, flush=True)
         width, height = (3840, 2160) if a.res == "4k" else (1920, 1080)
         env = ["MC2_RENDER_BACKEND=vulkan", "MC2_VK_SHARED_GBUFFER=1", f"MC2_WIDTH={width}", f"MC2_HEIGHT={height}"] + pin_stock_overlay_concrete(a.env) + env_pin.focus_declarations(a.focus, a.focus_zoom)
+        declared = env_pin.parse_declarations(env)
+        try:
+            render_options_pin.require_same(render_options_pin.record(ia, declared), render_options_pin.record(ib, declared))
+        except render_options_pin.OptionsMismatch as exc:
+            sys.exit(f"ab.py: refusing capture: {exc}")
         exe_recs = [arm_exe_record("A", game_executable(ia))]
         run_capture(ia, a.bookmarks, out / "a", env, hud=a.hud, allow_asset_drift=a.allow_asset_drift, reuse=True)
         stamp_identity(out / "a", identities[0])

@@ -395,7 +395,8 @@ def perf_run(exe, directory, scenario, phase, size, duration, expected_sha):
     load_after = machine_load()
     (directory / "engine.log").write_text(result.stdout_text, encoding="utf-8")
     (directory / "environment.json").write_text(json.dumps(record, indent=2), encoding="utf-8")
-    verify_runtime(result.stdout_text, expected_sha)
+    if expected_sha is not None:  # exploratory profiles can omit --sha
+        verify_runtime(result.stdout_text, expected_sha)
     violation = next((line.strip() for line in result.stdout_text.splitlines() if "[SIM_OVERLAP v1] VIOLATION" in line), "")
     if violation:   # the G7b overlap audit caught a cross-thread touch: RED whatever the timings say
         print(f"[battle_bench] RED overlap audit violation: {violation}", file=sys.stderr)

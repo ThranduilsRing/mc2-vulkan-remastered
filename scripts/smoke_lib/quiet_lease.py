@@ -144,7 +144,7 @@ def acquire(tag: str, *, ttl_s: Optional[float] = None, max_total_s: Optional[fl
         if clock() - start >= wait_s:
             raise QuietLeaseBusy(f"quiet-XTX lease held by {cur.get('tag')} pid {cur.get('pid')} until {cur.get('expires')}")
         log(f"[quiet-lease] held by {cur.get('tag')} pid {cur.get('pid')}; waiting")
-        sleep(POLL_S)
+        sleep(min(POLL_S, max(0, wait_s - (clock() - start))))
 
 
 def renew(ttl_s: Optional[float] = None, clock: Callable[[], float] = time.time) -> Optional[dict]:
@@ -211,7 +211,7 @@ def wait_clear(label: str, *, timeout_s: Optional[float] = None, log: Callable[[
             log(f"[quiet-lease] {label} waits: XTX timing run '{rec.get('tag')}' (pid {rec.get('pid')}) holds the quiet lease, "
                 f"expires in {max(0, float(rec['expires']) - now):.0f}s")
             announced, last = True, now
-        sleep(POLL_S)
+        sleep(POLL_S if timeout_s is None else min(POLL_S, timeout_s - (now - start)))
 
 
 def main(argv=None) -> int:

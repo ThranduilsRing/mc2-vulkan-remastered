@@ -250,7 +250,7 @@ def test_capture_lease_drain_retries_release_the_lease_between_attempts():
 
 def test_profile_run_has_no_whole_run_hold():
     src = open(profile_4k.__file__, encoding="utf-8").read()
-    assert "quiet_lease.held(" not in src
+    assert "quiet_lease.held(" not in src.split("def run(args):")[1]
 
 
 def test_run_one_holds_the_lease_per_run_and_not_while_waiting_on_the_gate(tmp_path, monkeypatch):
@@ -279,4 +279,67 @@ def test_run_one_holds_the_lease_per_run_and_not_while_waiting_on_the_gate(tmp_p
         assert quiet_lease.active() is None                 # released between runs
     ok = [("gate", False), ("recheck", True), ("run", True)]
     assert seen == [("gate", False), ("recheck", True)] + ok + ok
+    assert 0 < gate.pop("remaining") < args.quiet_wait_s
     assert gate == {"runs": 2, "passed": 2}
+
+
+def profile_request(tmp_path, monkeypatch, *extra):
+    monkeypatch.setattr(sys, "argv", ["profile_4k.py", "run", "--gpu", "2070", "--quiet-pct", "50",
+                                    "--out", str(tmp_path), "--scenes", "mc2_10,mc2_01", *extra])
+    monkeypatch.setenv("MC2_HARNESS_GPU", "2070")
+    return profile_4k.main()
+
+
+@pytest.mark.parametrize("sha", ["a" * 10, "a" * 40])
+def test_bad_sha_or_wrong_second_exe_blocks_first_launch(tmp_path, monkeypatch, capsys, sha):
+    def identity(exe):
+        return {"sha256": "f" * 64, "embedded_fingerprint": {
+            "present": True, "dirty": False, "sha": exe.stem * 12}}
+
+    monkeypatch.setattr(profile_4k.rbb.ms, "exe_block", identity)
+    monkeypatch.setattr(profile_4k, "run_one", lambda *a, **kw: pytest.fail("started a capture"))
+    assert profile_request(tmp_path, monkeypatch, "--sha", sha, "--arm", "A:exe=a.exe", "--arm", "B:exe=b.exe") == 1
+    assert ("40-digit" if len(sha) < 40 else "b.exe") in capsys.readouterr().out
+
+
+def test_admission_budget_spans_scenes_but_excludes_capture(tmp_path, monkeypatch, capsys):
+    import contextlib
+    from types import SimpleNamespace
+    now, waits = [0], []
+
+    def wait(cores, pct, timeout):
+        waits.append(timeout)
+        now[0] += min(timeout, 210)
+        return timeout >= 210
+
+    def capture(*args, **kwargs):
+        now[0] += 400
+
+    monkeypatch.setattr(profile_4k, "time", SimpleNamespace(monotonic=lambda: now[0]))
+    monkeypatch.setattr(profile_4k, "wait_quiet", wait)
+    monkeypatch.setattr(profile_4k, "stock_scene", capture)
+    monkeypatch.setattr(profile_4k.rbb.ms, "exe_block", lambda exe: {"sha256": "f" * 64})
+    monkeypatch.setattr(profile_4k.rbb.host_lease, "acquire", lambda *a, **k: None)
+    monkeypatch.setattr(profile_4k.rbb, "hold_install", lambda d: contextlib.nullcontext())
+    monkeypatch.setattr(profile_4k.rbb, "machine_load", lambda: {})
+    assert profile_request(tmp_path, monkeypatch, "--exe", "a.exe") == 1
+    assert waits == [300, 90]
+    assert "NOT RUN" in capsys.readouterr().out
+
+
+def test_contended_quiet_lease_respects_fractional_budget():
+    foreign_lease()
+    now = [0.0]
+    with pytest.raises(quiet_lease.QuietLeaseBusy):
+        quiet_lease.acquire("profile", wait_s=0.25, clock=lambda: now[0],
+                            sleep=lambda seconds: now.__setitem__(0, now[0] + seconds))
+    assert now[0] == 0.25
+
+
+def test_arm_option_drift_prevents_launch(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(profile_4k.rbb.ms, "exe_block", lambda exe: {"sha256": "f" * 64})
+    monkeypatch.setattr(profile_4k, "run_one", lambda *a, **kw: pytest.fail("started a capture"))
+    assert profile_request(tmp_path, monkeypatch, "--exe", "a.exe",
+                           "--arm", "A:MC2_OPTIONS_OVERRIDE=StockOverlayConcrete=0",
+                           "--arm", "B:MC2_OPTIONS_OVERRIDE=StockOverlayConcrete=1") == 1
+    assert "render options differ" in capsys.readouterr().out
