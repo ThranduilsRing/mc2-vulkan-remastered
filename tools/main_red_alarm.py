@@ -157,6 +157,30 @@ def reset_infra(shas: list[str], path: str = RECORD) -> list[str]:
     return done
 
 
+def accept_candidate(candidate, base, proof, seal):
+    """After remote guard, consume only evidence pinned by the live writer's journal."""
+    import integration_gate
+    integration_gate.validate(proof, candidate, base, seal)
+    if load().get(candidate, {}).get("status") == "FAIL":
+        raise integration_gate.Red("newer main red")
+    record(candidate, "PASS", f"exact gate {proof} sha256={seal}")
+
+
+def observed_at(root, tip, path):
+    """Prefer the local fetch/push reflog. Persist first observation if reflogs are disabled."""
+    rc, line = git(root, "reflog", "show", "-1", "--date=unix", "--format=%H %gD", "origin/main")
+    if not rc and line.startswith(tip + " ") and "@{" in line:
+        return float(line.split("@{")[-1].rstrip("}\n "))
+    marker = path + ".observed"
+    seen = load(marker)
+    if seen.get("tip") != tip:
+        seen = dict(tip=tip, when=time.time())
+        os.makedirs(os.path.dirname(os.path.abspath(marker)), exist_ok=True)
+        with open(marker, "w", encoding="utf-8") as stream:
+            json.dump(seen, stream)
+    return seen["when"]
+
+
 def state_of(tip: str, commit_time: float, data: dict, now: float, max_age_min: float) -> tuple[str, str]:
     """('RED'|'UNVERIFIED'|'OK'|'PENDING', message) for main's tip."""
     rec = data.get(tip)
@@ -165,7 +189,7 @@ def state_of(tip: str, commit_time: float, data: dict, now: float, max_age_min: 
     if rec and rec.get("status") == "PASS":
         return "OK", f"main {tip[:9]} verified green"
     if now - commit_time >= max_age_min * 60:
-        return "UNVERIFIED", f"main {tip[:9]} has no gate record {int((now - commit_time) / 60)} min after its commit; run `main_red_alarm.py verify`"
+        return "UNVERIFIED", f"main {tip[:9]} has no gate record {int((now - commit_time) / 60)} min after observation; run `main_red_alarm.py verify`"
     return "PENDING", f"main {tip[:9]} not verified yet (under {max_age_min:g} min old)"
 
 
@@ -219,8 +243,7 @@ def main(argv: list[str] | None = None) -> int:
         record(tip, "PASS" if rc == 0 else "FAIL", "" if rc == 0 else f"gate `{' '.join(cmd)}` exited {rc}", args.record_file)
         print(f"main_red_alarm: {tip[:9]} {'PASS' if rc == 0 else 'FAIL'}")
         return 0 if rc == 0 else 1
-    _, ct = git(args.root, "log", "-1", "--format=%ct", tip)
-    state, msg = state_of(tip, float(ct or 0), load(args.record_file), time.time(), args.max_age_min)
+    state, msg = state_of(tip, observed_at(args.root, tip, args.record_file), load(args.record_file), time.time(), args.max_age_min)
     print(f"main_red_alarm: {state}: {msg}")
     return 1 if state in ("RED", "UNVERIFIED") else 0
 

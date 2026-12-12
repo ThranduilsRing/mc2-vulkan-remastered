@@ -217,6 +217,23 @@ def git_out(root: str, *args: str) -> str:
     return r.stdout.strip()
 
 
+def prepare_candidate(root, slot, reviewed, base):
+    """Replay only in our detached slot. Never repair or rewrite a reviewed branch."""
+    if not Path(slot).exists():
+        git_out(root, "worktree", "add", "--detach", str(slot), reviewed)
+    if (git_out(slot, "rev-parse", "--show-toplevel") != Path(slot).resolve().as_posix()
+            or git_out(slot, "rev-parse", "--abbrev-ref", "HEAD") != "HEAD"
+            or git_out(slot, "status", "--porcelain")):
+        raise Stop(2, "candidate slot must be detached and clean")
+    tree = git_out(root, "merge-tree", "--write-tree", base, reviewed)
+    git_out(slot, "switch", "--detach", reviewed)
+    git_out(slot, "rebase", "--no-update-refs", "--no-autostash", "--no-rerere-autoupdate", base)
+    if git_out(slot, "rev-parse", "HEAD^{tree}") != tree:
+        raise Stop(2, "candidate differs from clean merge tree")
+    git_out(slot, "diff", "--check", base, "HEAD")
+    return git_out(slot, "rev-parse", "HEAD")
+
+
 def lines(text: str) -> list[str]:
     return [ln for ln in text.splitlines() if ln]
 
