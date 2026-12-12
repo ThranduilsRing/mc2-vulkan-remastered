@@ -1,0 +1,9 @@
+teleport 513 -2700 5600
+at +40 select-object 32289
+at +100 walk-unit-offscreen 513 -3500,6300
+at +900 select-object 34439
+at +1500 select-object 35169
+at +2100 select-object 32289
+at +2400 select lance
+at +2420 order move -3000 5800 run
+at +3000 select-object off
