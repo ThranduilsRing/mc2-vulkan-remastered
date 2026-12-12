@@ -62,3 +62,9 @@ def test_wait_claim_waits_out_a_busy_pool_but_not_other_failures(monkeypatch):
     monkeypatch.setattr(make_wt, 'claim', lambda *a, **k: (_ for _ in ()).throw(SystemExit('claim: cannot locate the shared git directory')))
     with pytest.raises(SystemExit):
         make_wt.wait_claim('n', 'b' * 40)
+
+
+def test_maintools_is_a_cache_covered_root():
+    import configure_ninja
+    assert configure_ninja.root_in_fixed_list("A:/Games/mc2-maintools")      # lane_merge verify builds there; it must not be a cold rebuild
+    assert not configure_ninja.root_in_fixed_list("G:/mc2-tmp/ad-hoc-worktree")
