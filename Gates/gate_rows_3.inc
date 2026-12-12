@@ -87,6 +87,7 @@ G("MC2_STABLE_LIGHT_SKIP", Bool, true, "props", "", "Std Bool row: any text othe
 // history: docs/gate-history.md#MC2_STATICPROP_MATERIAL_PBR_SLOTS
 L(Lead0Kill, "MC2_STATICPROP_RECIPE_SPOTLIGHT_SKIP", Bool, true, "props", "", "", passthrough | verified),
 L(Presence, "MC2_STATIC_POP_SPLIT", Bool, false, "props", "", "", verified),
+G("MC2_STATIC_PRESENT_COMMIT", Bool, true, "code", "", "ENGINE-ARCH-01.5: tick-originated draw writes of static appearances are recorded and applied by presentation; 0 = legacy direct write.", passthrough | verified),
 // history: docs/gate-history.md#MC2_STATIC_PROP_BUILDING_SHADOW_REBAKE_TEST_DESTROY_AT_FRAME
 P("MC2_STATIC_PROP_BUILDING_SHADOW_REBAKE_TEST_DESTROY_AT_FRAME", Int, -1, "code", "", "STATIC-BLDG-SHADOW-REBAKE-1: deterministic repro hook (test-only, no production callers).", passthrough | registry(Trace, "MC2_STATIC_PROP_BUILDING_SHADOW_REBAKE_TEST_DESTROY_AT_FRAME", -1, false) | verified),
 // SPFLUSH-COST-SPLIT-1: RDTSC decomposition of StaticPropRegistryFlush hot zone.
