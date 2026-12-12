@@ -255,6 +255,7 @@ def test_verified_clangcl_evidence(monkeypatch, capsys):
 @pytest.mark.parametrize("layout", ["config", "flat", "missing"])
 def test_preset_run_uses_only_selected_corpus_tree(monkeypatch, layout):
     record_runs(monkeypatch, bch)
+    monkeypatch.setattr(bch, "matched_case_count", lambda *args: 1)
     tree = ROOT / bd.tree_name("build64-tests", "clang-cl-dev")
     binary = "mc2_tests_selected" + (".exe" if bch.os.name == "nt" else "")
     selected = tree / "RelWithDebInfo" / binary if layout == "config" else tree / binary
@@ -352,6 +353,19 @@ def test_external_build_root_reaches_every_output_without_moving_sources(monkeyp
     child = children[0]
     assert Path(child[child.index("--seam-tree") + 1]) == external / bat.TREE
     assert Path(child[child.index("--build-root") + 1]) == external
+
+
+def test_cached_header_only_units_share_configure_but_build_distinct_targets(monkeypatch, tmp_path):
+    monkeypatch.setattr(bch.cn, "cache_cmake_args", lambda root: ([], {}))
+    calls = record_runs(monkeypatch, bch)
+    for name in ("test_vk_rt_scene", "test_missile_model_core", "test_part_archive"):
+        args = ["--unit-only", "--compile-cache", "--build-root", str(tmp_path), "--only", name]
+        assert bch.main(args) == 0
+    assert calls[0][0] == calls[2][0]
+    assert "mc2_test_vk_rt_scene" in calls[1][0]
+    assert "mc2_test_missile_model_core" in calls[3][0]
+    assert "-DMC2_UNIT_ONLY_SOURCES=test_part_archive.cpp" in calls[4][0]
+    assert "mc2_tests_selected" in calls[5][0]
 
 
 def test_external_doctest_output_uses_source_checkout(monkeypatch, tmp_path):
