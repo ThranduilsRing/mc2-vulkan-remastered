@@ -599,6 +599,13 @@ def _folders_held_here() -> List[str]:
     return held
 
 
+def exclusive_demand() -> bool:
+    """Read-only check for queued or active exclusive captures, ignoring dead owners."""
+    tickets = (_read(lease_path().with_suffix(".queue.json")) or {}).get("tickets", [])
+    return (any(t.get("exclusive") and _holder_alive(t) for t in tickets)
+            or any(r and r.get("exclusive") and _holder_alive(r) for _, r in _records()))
+
+
 def waiting_ticket(pid: int) -> Optional[dict]:
     """The live slot-queue ticket of `pid` (it is waiting for a host slot), else None."""
     tickets = (_read(lease_path().with_suffix(".queue.json")) or {}).get("tickets", [])

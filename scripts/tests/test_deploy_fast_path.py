@@ -411,3 +411,54 @@ def test_installed_exe_refuses_before_manifest_even_if_copy_retains_it(tmp_path,
                               full_verify=False,allow_stale_pdb=False,preserve=[])
     with pytest.raises(SystemExit):
         dp.run_deploy(args,str(tmp_path),str(build),str(target),"mc2.exe","mc2.pdb")
+
+def test_pack_cache_depends_on_assets_not_game_binary(tmp_path):
+    pytest.importorskip("compression.zstd")
+    pytest.importorskip("numpy")
+    pytest.importorskip("PIL")
+    root = Path(__file__).resolve().parents[2]
+    pa, _ = dp.pack_tools(root)
+    (tmp_path / "data").mkdir()
+    texture = tmp_path / "data/scene.tga"
+    texture.write_bytes(b"art")
+    exe = tmp_path / "mc2.exe"
+    exe.write_bytes(b"first")
+    key = dp.pack_input_hash(root, tmp_path, pa, {})
+    exe.write_bytes(b"second")
+    assert dp.pack_input_hash(root, tmp_path, pa, {}) == key
+    texture.write_bytes(b"new")
+    assert dp.pack_input_hash(root, tmp_path, pa, {}) != key
+
+
+def test_incomplete_receipt_never_reused(recorded_payload):
+    target, inputs, _, _ = recorded_payload
+    path = target / dp.REUSE_NAME
+    evidence = json.loads(path.read_text())
+    evidence["sources"] = {}
+    path.write_text(json.dumps(evidence))
+    assert not dp.reusable_payload(None, target, inputs)[0]
+
+def test_lane_reuses_verified_pack_until_new_loose_asset_appears(recorded_payload):
+    pytest.importorskip("compression.zstd")
+    pytest.importorskip("numpy")
+    pytest.importorskip("PIL")
+    root = Path(__file__).resolve().parents[2]
+    pa, _ = dp.pack_tools(root)
+    target, inputs, output, source = recorded_payload
+    inputs["stock_pak"] = "stock-key"
+    rel = output.relative_to(target).as_posix()
+    packed = {"units": {dp.PAK_REL: {}}, "remove": {}}
+    (target / "paks").mkdir()
+    (target / dp.PAK_REL).write_bytes(b"stock")
+    (target / "paks/pack-manifest.json").write_text(json.dumps(packed))
+    parts = {name: dp.sha256_file(target / name) for name in (dp.PAK_REL, "paks/pack-manifest.json")}
+    key = dp.pack_input_hash(root, target, pa, packed, stock_key=inputs["stock_pak"])
+    (target / ".pack-inputs.json").write_text(json.dumps({"inputs": key, "outputs": parts}))
+    hashes = {name: (digest, (target / name).stat().st_size) for name, digest in parts.items()}
+    hashes[rel] = (dp.sha256_file(output), 3)
+    dp.write_manifest(target, hashes, "a" * 40)
+    dp.record_deploy_inputs(target, inputs, hashes, [(str(source), rel, "kit")])
+    assert dp.reusable_payload(root, target, inputs)[0]
+    (target / "data").mkdir()
+    (target / "data/new.tga").write_bytes(b"art")
+    assert not dp.reusable_payload(root, target, inputs)[0]

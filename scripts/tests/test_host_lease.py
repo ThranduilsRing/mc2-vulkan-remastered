@@ -551,6 +551,13 @@ h.release()
             proc.communicate(timeout=10)
 
 
+def test_exclusive_demand_ignores_dead_tickets(lease):
+    queue = lease.with_suffix(".queue.json")
+    for pid, exclusive, expected in [(os.getpid(), False, False), (os.getpid(), True, True), (2**22 + 12345, True, False)]:
+        queue.write_text(json.dumps({"tickets": [{"pid": pid, "exclusive": exclusive}]}))
+        assert host_lease.exclusive_demand() is expected
+
+
 def test_dead_ticket_and_holder_do_not_block_queue(lease):
     dead = {"pid": 2 ** 22 + 12345, "created": None}
     lease.write_text(json.dumps(dead))
@@ -667,6 +674,7 @@ def test_slot_affinity_reaches_child_process(lease, monkeypatch, width, exclusiv
 def test_exclusive_window_holds_all_slots_only_inside(lease):
     host_lease.acquire("load", scan=lambda: [], log=lambda m: None)
     with host_lease.exclusive_window("measured", scan=lambda: [], log=lambda m: None):
+        assert host_lease.exclusive_demand()
         assert all(host_lease._ours(host_lease._read(host_lease.slot_path(i))) for i in range(host_lease.slot_count()))
     assert not any(host_lease.slot_path(i).exists() for i in range(6)) and not host_lease.holds()
 

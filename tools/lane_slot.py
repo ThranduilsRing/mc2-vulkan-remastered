@@ -45,7 +45,7 @@ MAX_SLOTS = configure_ninja.SLOT_COUNT
 SLOT_PATHS = [f"A:/Games/mc2-slot{n:02d}" for n in range(1, MAX_SLOTS + 1)]
 RETIRING_SLOTS = [f"A:/Games/mc2-slot{n:02d}" for n in configure_ninja.RETIRING_SLOT_NUMBERS]
 assert not set(SLOT_PATHS) & set(RETIRING_SLOTS), "a slot cannot be both pooled and retiring"
-MAIN_ROOT = "A:/Games/mc2-main"
+MAIN_ROOT = "A:/Games/mc2-maintools"
 from smoke_lib.paths import CRASH_ROOT, INSTALL_ROOT, PROTECTED_PREFIXES, SCRATCH_ROOT, STRAY_ROOT, is_protected_install
 
 INSTALLS = INSTALL_ROOT
@@ -692,13 +692,8 @@ def release(path, discard=False, warm=False):
             print(f"[lane_slot] pruned from the slot tree: {', '.join(pruned) or 'nothing'}")
         except Exception as e:  # noqa: BLE001 -- a failed prune never blocks a release
             print(f"[lane_slot] WARNING: slot tree prune failed: {e}", file=sys.stderr)
-    if warm and norm(path) in {norm(p) for p in SLOT_PATHS} and host_busy():
-        print("[lane_slot] host is building (ninja/cl/link running): no warm build started; the next acquire or build warms this tree")
-    elif warm and norm(path) in {norm(p) for p in SLOT_PATHS}:
-        try:
-            _start_warm(path)
-        except Exception as e:  # noqa: BLE001 -- a failed warm never blocks a release
-            print(f"[lane_slot] WARNING: warm build not started: {e}", file=sys.stderr)
+    # Keep the tree for the next branch. Even an idle host can receive a timing
+    # request just after release. The legacy warm argument is intentionally inert.
     return []
 
 
@@ -866,6 +861,12 @@ def _status():
     strip_stale_excludes()
     held = _registry_claims_bounded(8)
     _INTEGRATION_CACHE[:] = [integration(MAIN_ROOT)]
+    try:
+        check_disk_budget()
+    except SystemExit as exc:
+        print(f"disk admission blocked: {exc}")
+    else:
+        print("disk admission: allowed")
     print(f"integration ref: {integration()} (merged = ancestor of it)")
     print(f"{'slot':<8}{'branch':<44}{'clean':<7}{'claimed':<9}{'merged':<7}{'free':<6}claim")
     slots = known_slots()
@@ -923,7 +924,7 @@ def main(argv=None):
     r = sub.add_parser("release")
     r.add_argument("slot")
     r.add_argument("--discard", action="store_true", help="drop uncommitted changes after saving their diff to " + STRAY_DIR)
-    r.add_argument("--no-warm", action="store_true", help="do not start the background warm build at the detached tip")
+    r.add_argument("--no-warm", action="store_true", help="compatibility option (release never starts a build)")
     sub.add_parser("status")
     sub.add_parser("doctor", help="inspect broken slot refs and show the last HEAD reflog entry")
     t = sub.add_parser("retire", help="remove a free, detached retiring slot whose HEAD is contained in play")
@@ -937,7 +938,7 @@ def main(argv=None):
     if args.cmd == "acquire":
         acquire(args.branch, args.base, args.reset_branch, args.no_warm)
     elif args.cmd == "release":
-        release(args.slot, args.discard, warm=not args.no_warm)
+        release(args.slot, args.discard)
     elif args.cmd == "gc":
         gc(args.hours, args.dry_run)
     elif args.cmd == "retire":

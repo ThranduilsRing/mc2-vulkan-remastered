@@ -90,7 +90,7 @@ class Step:
     kind: str = "cpu"                    # cpu: holds nothing | game: a 2070 game (a self-leasing harness, or the toy exe under the host lease slot) | unsupported
     cmds: list = field(default_factory=list)   # each: argv list, or {"argv": [...], "env": {...}, "cwd": path, "shell": "bash cmd"}
     timeout: int = 1800
-    needs_build: bool = True             # the lane install must hold HEAD's exe first
+    needs_build: bool = True             # compile HEAD first (only consumers need the install)
     needs_toy: bool = False              # mc2_toy_scene must be built
     note: str = ""
     prep: str = ""                       # python hook name run before cmds (scratch worktree for ab:)
@@ -151,7 +151,11 @@ def plan(row: str, ctx: Ctx) -> Step:
     if r == "contracts":
         return Step(r, name, "cpu", [{"shell": "bash scripts/check-contracts.sh --quiet"}], 3600, needs_build=False)
     if r == "pytest" or r.startswith("pytest:"):
-        args = r.partition(":")[2].split() or ["scripts/tests/"]
+        args = r.partition(":")[2].split()
+        if args and all(re.fullmatch(r"(?:scripts/tests/)?test_\w+(?:\.py)?", a)
+                        and (ctx.repo / "scripts/tests" / (Path(a).stem + ".py")).is_file() for a in args):
+            return Step(r, name, "cpu", [[PY, "-B", "scripts/run_scripts_tests.py", *args]], 3600, needs_build=False)
+        args = args or ["scripts/tests/"]
         return Step(r, name, "cpu", [[PY, "-B", "-m", "pytest", *args, "-q", "-p", "no:cacheprovider", "-n", str(pc_profile.pytest_workers())]], 3600, needs_build=False)
     if r == "unit" or r.startswith("unit:"):
         only = r.partition(":")[2]
@@ -371,16 +375,17 @@ def bootstrap_cmds(install: Path, seed: Path = None) -> tuple:
     return [], ["--bootstrap-from", str(seed)]
 
 
-def ensure_built(ctx: Ctx, need_toy: bool, dry: bool) -> int:
-    """Build HEAD (ninja_build) and deploy it to the lane install (deploy_payload). 3 on failure."""
+def ensure_built(ctx: Ctx, need_toy: bool, dry: bool, *, deploy: bool) -> int:
+    """Build HEAD (ninja_build) and prepare a lane install only for rows that consume one. 3 on failure."""
     ctx.out.mkdir(parents=True, exist_ok=True)
     with open(ctx.out / "build.log", "ab") as log:
         steps = [[PY, "scripts/ninja_build.py", f"-j{ctx.jobs}"]]
         if need_toy:
             steps.append([PY, "scripts/ninja_build.py", "mc2_toy_scene", f"-j{ctx.jobs}"])
-        pre, extra = bootstrap_cmds(ctx.install)
-        steps += pre
-        steps.append([PY, "scripts/deploy_payload.py", str(ctx.install), "--ninja", "--allow-new-target", *extra])
+        if deploy:
+            pre, extra = bootstrap_cmds(ctx.install)
+            steps += pre
+            steps.append([PY, "scripts/deploy_payload.py", str(ctx.install), "--ninja", "--allow-new-target", *extra])
         for s in steps:
             if dry:
                 print("  would run: " + " ".join(s))
@@ -482,6 +487,9 @@ def run_rows(rows: list, repo: Path, *, install: Path | None = None, jobs: int |
     out = PROOFS / re.sub(r"[^A-Za-z0-9._-]", "_", repo.name) / sha[:8] / nonce
     ctx = Ctx(repo, Path(install) if install else INSTALL_ROOT / leaf, out, jobs or int(os.environ.get("MC2_BUILD_JOBS") or pc_profile.jobs()), sha, nonce)
     steps = [plan(r, ctx) for r in rows]
+    builds = [s for s in steps if s.needs_build and s.kind != "unsupported"]
+    deploy = any(s.row != "build" for s in builds)
+    need_toy = any(s.needs_toy for s in builds)
     print(f"[pc_run] repo={repo.name} branch={branch} sha={sha[:12]} install={ctx.install} jobs={ctx.jobs} reports={out}", flush=True)
     if dry_run:
         for s in steps:
@@ -491,8 +499,8 @@ def run_rows(rows: list, repo: Path, *, install: Path | None = None, jobs: int |
                 print("    " + (" ".join(map(str, spec["argv"])) if "argv" in spec else "bash -c " + spec["shell"]) + (f"  env {spec['env']}" if spec.get("env") else ""))
             if s.prep:
                 print(f"    (prep: {s.prep})")
-        if any(s.needs_build for s in steps):
-            ensure_built(ctx, any(s.needs_toy for s in steps), True)
+        if builds and not no_build:
+            ensure_built(ctx, need_toy, True, deploy=deploy)
         return 0
     out.mkdir(parents=True, exist_ok=True)
     dirty = git(repo, "status", "--porcelain", "--untracked-files=no")
@@ -500,8 +508,8 @@ def run_rows(rows: list, repo: Path, *, install: Path | None = None, jobs: int |
         print("[pc_run] note: uncommitted changes are built and tested as-is; the exe fingerprint is tagged -dirty", flush=True)
     t0 = time.monotonic()
     results = []
-    if any(s.needs_build for s in steps) and not no_build and not any(s.kind == "unsupported" for s in steps if len(steps) == 1):
-        rc = ensure_built(ctx, any(s.needs_toy for s in steps), False)
+    if builds and not no_build:
+        rc = ensure_built(ctx, need_toy, False, deploy=deploy)
         if rc:
             print("[pc_run] BUILD/DEPLOY FAILED (see build.log)", flush=True)
             (out / "rows.tsv").write_text("build\t3\n")

@@ -226,6 +226,16 @@ def run_all(mods: list[str], jobs: int, tier: str, no_cache: bool = False, repor
     cache = mtc.ModuleTestCache(ROOT, tier, enabled=not no_cache)
     if cache.enabled:
         cache.tree_key()          # computed once, before anything runs: the pre-run state of the tree
+    signature = ""
+    if cache.enabled and tier == "scripts-named":
+        # A focused lane proof is local to this revision, tree and execution
+        # environment. Never populate the aggregate gate from a named run.
+        import hashlib
+        import json
+        context = cache.extras_now()
+        env = {k: v for k, v in os.environ.items() if k not in ("OUT", "MC2_HOST_LEASE_PATH")}
+        signature = ":" + hashlib.sha256(json.dumps(
+            [ROOT, context["head"], context["tree"], PYTEST, jobs, env], sort_keys=True).encode()).hexdigest()
     infos: dict[str, dict] = {}
 
     def one(mod):
@@ -234,7 +244,7 @@ def run_all(mods: list[str], jobs: int, tier: str, no_cache: bool = False, repor
             env.pop("MC2_GATE_BASE", None)  # selection belongs to this runner, not pytest's fixture repositories
             res = run_module(mod, env)
             return res[1], res[3], res
-        res, hit, info = mtc.run_with_cache(cache, mod, "pytest:" + mod, run)
+        res, hit, info = mtc.run_with_cache(cache, mod, "pytest:" + mod + signature, run)
         if hit:
             return (mod, 0, [], "")
         infos[mod] = info

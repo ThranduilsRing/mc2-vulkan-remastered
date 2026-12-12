@@ -167,13 +167,27 @@ def deploy_inputs(src_root):
     for directory in ("mclib", "GameOS"):
         names.update(p.relative_to(src_root).as_posix()
                      for p in (Path(src_root) / directory).rglob("*") if p.suffix in (".h", ".hpp"))
-    return {name: sha256_file(Path(src_root) / name) for name in sorted(names)} | {
-        "environment": [os.environ.get(k, "") for k in ("MC2_KIT_STORE", "MC2_REF_ROOT")]}
+    # Ignored art and external converter inputs can appear between deploys.
+    for tree in ("data/art", "data/defs", *GAME_LOOSE_ART_TREES):
+        names.update(p.relative_to(src_root).as_posix() for p in (Path(src_root) / tree).rglob("*")
+                     if p.is_file() and "__pycache__" not in p.parts)
+    if srcdata := find_srcdata(src_root):
+        for pattern in ("art/buildings.csv", "objects/*.csv", "objects/*.fit", "tgl/*.ini"):
+            names.update(str(p) for p in Path(srcdata).glob(pattern))
+    from concurrent.futures import ThreadPoolExecutor
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        paths = sorted(names)
+        result = dict(zip(paths, pool.map(sha256_file, (Path(src_root) / name for name in paths))))
+    result["environment"] = [os.environ.get(k, "") for k in (
+        "MC2_KIT_STORE", "MC2_REF_ROOT", "MC2_SRCDATA", "MC2_BAKED_DETAIL_SRC", "MC2_LEAN_SEED",
+        "MC2_GOLDEN_MATERIAL_ROOT", "MC2_ASSET_STORE")]
+    result["tree_pack"] = str(tree_maker_pack_dir(src_root))
+    return result
 
 
 def reusable_payload(src_root, target, inputs):
-    """Fail closed on missing inputs, manifests, outputs or sampled byte drift."""
-    import random
+    """Verify every recorded file, including same-size edits with restored timestamps."""
+    from concurrent.futures import ThreadPoolExecutor
     from kit_payload import contained_path
     try:
         parents = {}
@@ -185,8 +199,24 @@ def reusable_payload(src_root, target, inputs):
         manifest = read_manifest(target)
         if not manifest or not saved["outputs"]:
             return False, "missing payload manifest or output inventory"
+        if (not saved["sources"] or set(saved["outputs"]) != set(saved["hashes"])
+                or any(saved["hashes"].get(rel) != row[0] for rel, row in manifest.items())):
+            return False, "incomplete payload inventory"
+        if "stock_pak" in inputs:
+            # Include newly appeared loose assets and converter changes even if
+            # all previously recorded files still match.
+            packed = json.loads((Path(target) / "paks/pack-manifest.json").read_text(encoding="utf-8"))
+            pack = json.loads((Path(target) / ".pack-inputs.json").read_text(encoding="utf-8"))
+            pa, _ = pack_tools(src_root)
+            if (not inputs["stock_pak"] or PAK_REL not in manifest
+                    or set(pack["outputs"]) != {*packed["units"], "paks/pack-manifest.json"}
+                    or any(saved["hashes"].get(rel) != digest for rel, digest in pack["outputs"].items())
+                    or pack["inputs"] != pack_input_hash(src_root, target, pa, packed, stock_key=inputs["stock_pak"])):
+                return False, "pack inputs or inventory changed"
+        checks = {}
         for rel, stamp in saved["outputs"].items():
             p = contained_path(target, rel, parents=parents)
+            checks[p] = saved["hashes"][rel]
             s = p.stat()
             if [s.st_size, s.st_mtime_ns, s.st_ctime_ns] != stamp:
                 return False, f"output missing or changed: {rel}"
@@ -194,29 +224,17 @@ def reusable_payload(src_root, target, inputs):
             s = Path(src).stat()
             if [s.st_size, s.st_mtime_ns, s.st_ctime_ns] != stamp:
                 return False, f"kit source changed: {src}"
-        for src in random.SystemRandom().sample(list(saved["sources"]), min(6, len(saved["sources"]))):
-            content = Path(src).read_bytes()
-            if src.endswith(".mcasset.json"):
-                content = content.replace(b"\r\n", b"\n")
-            if hashlib.sha256(content).hexdigest() != saved["sources"][src][1]:
-                return False, f"sampled kit source mismatch: {src}"
-        # Always include both kit packages and their native recipes. Rotate the
-        # sample so repeated deploys don't leave the same files unchecked.
-        groups = {}
-        for rel in saved["outputs"]:
-            group = rel.split("/", 2)[:2] if rel.startswith("mods/") else rel.split("/")[:1]
-            groups.setdefault("/".join(group), []).append(rel)
-        for paths in groups.values():
-            for rel in random.SystemRandom().sample(paths, min(3, len(paths))):
-                expected = saved["hashes"][rel]
-                if sha256_file(contained_path(target, rel, parents=parents)) != expected:
-                    return False, f"sampled hash mismatch: {rel}"
-        return True, "authored input hashes and recorded payload match; output samples verified"
+            checks[Path(src)] = expected
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            for path, digest in zip(checks, pool.map(sha256_file, checks)):
+                if digest != checks[path]:
+                    return False, f"hash mismatch: {path}"
+        return True, "authored inputs, sources and deployed bytes verified"
     except (OSError, ValueError, KeyError, TypeError, AttributeError):
         return False, "missing or invalid reuse/manifest evidence"
 
 
-def record_deploy_inputs(target, inputs, hashes, items):
+def record_deploy_inputs(target, inputs, hashes, items, prior_sources=None):
     """Publish reuse evidence only after the full deploy and all cooks succeed."""
     from kit_payload import contained_path
     inventory = {rel: row[0] for rel, row in hashes.items()}
@@ -231,11 +249,11 @@ def record_deploy_inputs(target, inputs, hashes, items):
     for rel in inventory:
         s = contained_path(target, rel, parents=parents).stat()
         outputs[rel] = [s.st_size, s.st_mtime_ns, s.st_ctime_ns]
-    sources = {}
+    sources = dict(prior_sources or {})
     for src, rel, kind in items:
         if kind not in ("exe", "pdb", "shader", "dll"):
             s = Path(src).stat()
-            digest = hashes[rel][0] if rel in hashes else sha256_file(src)
+            digest = sha256_file(src)  # source bytes can differ from normalized or cooked output
             sources[str(src)] = [[s.st_size, s.st_mtime_ns, s.st_ctime_ns], digest]
     value = dict(inputs=inputs, manifest=sha256_file(Path(target) / MANIFEST_NAME),
                  outputs=outputs, hashes=inventory, sources=sources)
@@ -1145,7 +1163,8 @@ def magic_brain_payload(src_root, target):
         # Refresh unchanged warriors too: an earlier profile may have trimmed their stock arguments.
         dest = generated / key
         dest.parent.mkdir(parents=True, exist_ok=True)
-        dest.write_bytes(fixed)
+        if not dest.is_file() or dest.read_bytes() != fixed:
+            dest.write_bytes(fixed)
         items.append((str(dest), "mods/magic-brain-1.45/" + key, "support"))
     return items
 
@@ -4361,7 +4380,8 @@ def pack_tools(src_root):
     return pack_assets, apply_pack
 
 
-def pack_input_hash(src_root, target, pa, manifest):
+def pack_input_hash(src_root, target, pa, manifest, *, stock_key=None):
+    """Only assets, registered archives and conversion tools participate. Never hash the game binary."""
     inputs = dict(manifest.get("remove", {}))
     for rel in inputs:
         if (Path(target) / rel).is_file():
@@ -4369,7 +4389,7 @@ def pack_input_hash(src_root, target, pa, manifest):
     for files in pa.pack_units(Path(target)).values():
         for rel, _ in files:
             inputs[rel] = sha256_file(Path(target) / rel)
-    return hashlib.sha256(json.dumps([pa.converter_fingerprint(), stock_pak_key(src_root, target),
+    return hashlib.sha256(json.dumps([pa.converter_fingerprint(), stock_key or stock_pak_key(src_root, target),
                                      inputs], sort_keys=True).encode()).hexdigest()
 
 
@@ -4504,7 +4524,7 @@ def _ensure_stock_pak(src_root, target, hashes):
             manifest = json.loads((Path(target) / 'paks/pack-manifest.json').read_text(encoding='utf-8'))
             pa, _ = pack_tools(src_root)
             dst = Path(target) / PAK_REL
-            if (saved['inputs'] == pack_input_hash(src_root, target, pa, manifest)
+            if (saved['inputs'] == pack_input_hash(src_root, target, pa, manifest, stock_key=key)
                     and sha256_file(dst) == saved['outputs'][PAK_REL]):
                 digest, size, stamp = hash_with_stamp(dst, sha256_file)
                 hashes[PAK_REL] = (digest, size, None, stamp)
@@ -4646,15 +4666,29 @@ def _run_deploy(args, src_root, build_dir, target, exe_name, pdb_name):
 
     with deploy_phase("input comparison", 120):
         inputs = None
-        reuse, reason = False, "explicit full verification or asset override"
-        if not args.classic_assets and not getattr(args, "skip_kit", False):
+        reuse = False
+        receipt = Path(target) / REUSE_NAME
+        if getattr(args, "skip_kit", False):
+            log("kit skipped explicitly (--skip-kit)")
+        elif (args.classic_assets or args.full_verify or args.target or args.no_pack or args.preserve
+              or exe_name.lower() != "mc2.exe" or not getattr(args, "allow_new_target", False)
+              or not Path(target).resolve().is_relative_to(Path(INSTALL_ROOT).resolve())):
+            log("kit full deploy: non-lane target or explicit override")
+        else:
             inputs = deploy_inputs(src_root)
-            if getattr(args, "no_example_mods", False):
-                inputs["no_example_mods"] = True
-            reuse, reason = reusable_payload(src_root, target, inputs)
-            if getattr(args, "full_verify", False):
-                reuse, reason = False, "explicit full verification"
-        log(f"kit {'skipped automatically' if reuse else 'full deploy'}: {reason}")
+            inputs["asset_store"] = str(getattr(args, "asset_store", None))
+            inputs["no_example_mods"] = bool(getattr(args, "no_example_mods", False))
+            if not receipt.is_file():
+                log("kit full deploy: cold (no reuse receipt)")
+            else:
+                inputs["stock_pak"] = stock_pak_key(src_root, target)
+                reuse, reason = reusable_payload(src_root, target, inputs)
+                if reuse:
+                    try:
+                        require_pak_ok(target)
+                    except ValueError as exc:
+                        reuse, reason = False, str(exc)
+                log(f"kit {'skipped automatically' if reuse else 'full deploy (cache invalidated)'}: {reason}")
         previous = read_manifest(target)
         old_reuse = json.loads((Path(target) / REUSE_NAME).read_text()) if reuse else None
         # A failed copy/cook must not leave valid-looking evidence for a retry.
@@ -4784,13 +4818,16 @@ def _run_deploy(args, src_root, build_dir, target, exe_name, pdb_name):
     hashes = {rel: row for rel, row in hashes.items() if not asset_parity.is_deploy_artifact(rel)}
     restamp_rewritten(target, hashes)  # kit cook, asset sync, tree cook and DLL fixes ran after the hashes were taken
     if reuse:
-        require_pak_ok(target)  # the reuse receipt already checked the pack's recorded stamp and sampled bytes
+        require_pak_ok(target)
+        log("[PACK_DEPLOY] OK verified automatic reuse")
     else:
         ensure_stock_pak(src_root, target, hashes)  # editor deploys too: retire_unowned would prune the pak otherwise
     if not reuse and not args.no_pack and exe_name.lower() != EDITOR_EXE:
         with deploy_phase("pack assets", 3600):
             pack_status = pack_target(src_root, target, hashes)
         log(f"[PACK_DEPLOY] {pack_status}")
+        if pack_status.startswith("FAIL"):
+            inputs = None
         if pack_status.startswith("FAIL") and args.target == "game":
             fail(f"pack step failed on the game target: {pack_status}", 8)
     gone = remove_stale_leftovers(target, keep=hashes)
@@ -4799,11 +4836,9 @@ def _run_deploy(args, src_root, build_dir, target, exe_name, pdb_name):
     write_manifest(target, hashes, src_commit)
     if reuse:
         # Preserve the verified external source inventory across code-only deploys.
-        record_deploy_inputs(target, inputs, hashes, [])
-        value = json.loads((Path(target) / REUSE_NAME).read_text())
-        value["sources"] = old_reuse["sources"]
-        (Path(target) / REUSE_NAME).write_text(json.dumps(value, sort_keys=True), encoding="utf-8")
+        record_deploy_inputs(target, inputs, hashes, [], old_reuse["sources"])
     elif inputs is not None:
+        inputs["stock_pak"] = stock_pak_key(src_root, target)
         record_deploy_inputs(target, inputs, hashes, items)
     log("deploy COMPLETE â€” payload verified, manifest written")
 

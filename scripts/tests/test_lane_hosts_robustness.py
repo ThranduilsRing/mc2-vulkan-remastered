@@ -74,7 +74,7 @@ def test_merged_means_ancestor_of_the_integration_ref_not_the_stale_pin(pool):
     assert lane_slot.git(pool.root, "merge-base", "--is-ancestor", "claude/merged-lane", lane_slot.PLAY)[0] != 0   # the old rule said False
 
 
-def test_release_detaches_at_the_integration_tip_and_skips_warm_on_a_busy_host(pool, monkeypatch):
+def test_release_detaches_at_the_integration_tip_and_never_warms(pool, monkeypatch):
     warmed = []
     monkeypatch.setattr(lane_slot, "_start_warm", lambda p: warmed.append(p))
     monkeypatch.setattr(lane_slot, "host_busy", lambda: True)
@@ -84,7 +84,7 @@ def test_release_detaches_at_the_integration_tip_and_skips_warm_on_a_busy_host(p
     assert warmed == []
     monkeypatch.setattr(lane_slot, "host_busy", lambda: False)
     lane_slot.release(pool.slots[0], warm=True)
-    assert warmed == [pool.slots[0]]
+    assert warmed == []
 
 
 def test_continuing_a_branch_checked_out_in_its_old_slot_reuses_that_slot(pool, monkeypatch):
@@ -112,10 +112,12 @@ def test_new_branch_starts_at_the_integration_ref(pool):
     assert lane_slot.git(path, "rev-parse", "HEAD")[1] == pool.sha("integ")
 
 
-def test_status_prints_the_integration_ref(pool, capsys):
+def test_status_prints_the_integration_ref(pool, capsys, monkeypatch):
+    monkeypatch.setenv("MC2_MIN_FREE_GB", "999999,999999,999999")
     lane_slot.status()
     out = capsys.readouterr().out
     assert "integration ref: integ" in out
+    assert "disk admission blocked" in out and "floor" in out
 
 
 # ---- tools/make_wt.py: the cache-covered pool ------------------------------------------------------------------------------------------

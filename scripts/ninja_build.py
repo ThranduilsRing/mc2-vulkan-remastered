@@ -251,17 +251,14 @@ def pool_jobs(argv, owner=False, edges=None, tree=None):
 
 
 def warm_should_yield(start=False):
-    """True when a pre-warm must not run: a gate window, or (while it runs) a foreground build waiting for tokens or its tree.
-    At start only the gate window counts: the warm queues in the pool behind foreground waiters instead of skipping."""
-    from smoke_lib import host_lease
+    """Keep background builds out of gate windows, timing leases and foreground queues."""
+    from smoke_lib import host_lease, quiet_lease
     import build_tokens
-    if host_lease.gate_window_blocks():
+    if host_lease.gate_window_blocks() or quiet_lease.active() or host_lease.exclusive_demand():
         return True
-    if start:
-        return False
     snapshot = build_tokens.status()
     return any(row['pid'] != os.getpid() and not row.get('warm')
-               for row in snapshot['waiters'] + snapshot.get('demand', []))
+               for row in snapshot['waiters'] + snapshot.get('demand', []) + (snapshot['holders'] if start else []))
 
 
 def build_warning(root, tree):
@@ -356,7 +353,7 @@ def main():
         argv.remove("--warm-run")
         os.environ['_MC2_WARM_BUILD'] = '1'
         if warm_should_yield(start=True):
-            print('warm: skipped for gate window', flush=True)
+            print('warm: skipped for gate, timing or foreground work', flush=True)
             return
         started = time.monotonic()
     argv = normalize_jobs(argv)

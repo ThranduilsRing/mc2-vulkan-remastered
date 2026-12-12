@@ -83,7 +83,8 @@ def test_record_roundtrip_and_check_exit_codes(tmp_path):
     assert mra.main(args + ["check"]) == 0
 
 
-def test_verify_records_the_gate_result(tmp_path):
+def test_verify_records_the_gate_result(tmp_path, monkeypatch):
+    monkeypatch.setenv("MC2_VERIFY_TMP", str(tmp_path))
     work, _ = _clone_pair(tmp_path)
     rec = str(tmp_path / "v.json")
     args = ["--root", str(work), "--record-file", rec]
@@ -112,7 +113,7 @@ def test_failed_fetch_also_stops_verify(tmp_path, monkeypatch):
     assert not (tmp_path / "r.json").exists()
 
 
-def test_default_verify_is_box_build_unit_smoke_lite_recorded_per_sha(tmp_path, monkeypatch):
+def test_default_verify_is_pc_build_unit_smoke_lite_recorded_per_sha(tmp_path, monkeypatch):
     work, gated = _clone_pair(tmp_path)
     ran = []
     monkeypatch.setattr(mra, "run_gate", lambda cmd, cwd: ran.append((cmd, cwd)) or 0)
@@ -120,7 +121,7 @@ def test_default_verify_is_box_build_unit_smoke_lite_recorded_per_sha(tmp_path, 
     rec = tmp_path / "rec.json"
     assert mra.main(["--root", str(work), "--record-file", str(rec), "verify"]) == 0
     cmd, cwd = ran[0]
-    assert cmd[1:] == ["tools/box_run.py", "--gpu", "auto", "--", "build", "unit", "smoke-lite"]
+    assert cmd[1:] == ["tools/pc_run.py", "build", "unit", "smoke-lite"]
     assert gated[:8] in cwd and not os.path.exists(cwd), "gate runs in a detached worktree of the tip, removed afterwards"
     assert mra.load(str(rec))[gated]["status"] == "PASS"
 
@@ -153,3 +154,15 @@ def test_reset_infra_demotes_only_exit_77_fails(tmp_path):
     assert mra.main(["--record-file", rec, "reset-infra"]) == 0
     d = mra.load(rec)
     assert d["a" * 40]["status"] == "NO_VERDICT" and d["b" * 40]["status"] == "FAIL"
+
+def test_default_verify_claims_cache_covered_tip_and_releases_on_failure(monkeypatch):
+    import make_wt
+    monkeypatch.delenv("MC2_VERIFY_TMP", raising=False)
+    events = []
+    monkeypatch.setattr(make_wt.lane_slot, "check_disk_budget", lambda: events.append("budget"))
+    monkeypatch.setattr(make_wt, "claim", lambda name, base: events.append(base) or make_wt.POOL[0])
+    monkeypatch.setattr(make_wt, "release", lambda wt: events.append(wt))
+    monkeypatch.setattr(mra, "rev", lambda wt, ref: "tip")
+    monkeypatch.setattr(mra, "run_gate", lambda cmd, wt: events.append(wt) or 1)
+    assert mra.gate_in_tip_worktree(".", "tip", None)[0] == 1
+    assert events == ["budget", "tip", make_wt.POOL[0], make_wt.POOL[0]]
