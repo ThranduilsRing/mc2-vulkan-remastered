@@ -92,12 +92,30 @@ spirv-cross; `shader_common.find_tool`). Minimum version pinned in `tools/slang/
   `(0, 1)` / `(26, 1)`, set-1 matrices `row_major` for ColMajor GLSL storage) because the
   bake checker requires numeric `[[vk::binding(b, s)]]` literals -- never a set macro.
   `include/terrain_frame_vk_set1.slang` carries the rest of the set-1 terrain resources;
-  the mover-shadow seam stays set 0, exactly as `mover_shadow.glsl` declares it.
+  the mover-shadow seam stays set 0, exactly as `mover_shadow.glsl` declares it. Batch 07 adds
+  the set-3 twins the same way (`terrain_frame_ubo_vk_set3.slang` / `environment_ubo_vk_set3.slang`
+  generated, `include/terrain_frame_vk_set3.slang` with the full mover port at `row_major`).
+- GLSL define-variant aliases (`-DVFX_INDEXED=1`, `-DVEGETATION_SHADE_EARLY_TESTS=1`, RT):
+  thin Slang wrappers (`vfx_indexed.vert.slang` etc.) `#define` the macro and `#include` the
+  base `.slang`, so the CMake Slang glob emits the same `.spv` names with no define plumbing
+  (batch 07). `[earlydepthstencil]` on `main` emits `EarlyFragmentTests`. A wrapper that needs
+  the RT bridge carries the `// slang-allow-glsl` marker (as `terrain_tier1_baked_rt.frag.slang`
+  does); non-RT variants stay fully native. The bridge's `sunVboLoad` can be spelled in the
+  wrapper with the `rt_scene_probe` `OpBitcast` form to avoid an `Int64` capability the GLSL
+  `buffer_reference` baseline does not carry (batch 07).
 - Wave/subgroup ops (batch 06): a `// slang-profile: spirv_1_3` line opts the shader in;
   `WaveActiveSum(flag)` / `WaveIsFirstLane()` emit the same `OpGroupNonUniformIAdd` Reduce
   and `OpGroupNonUniformElect` as GLSL `subgroupAdd` / `subgroupElect`. GLSL `barrier()` is
   `GroupMemoryBarrierWithGroupSync()`; GLSL device-scope `memoryBarrier()` is
   `AllMemoryBarrier()` (both carry the following group sync where the GLSL paired them).
+- Wave ballots (batch 07): `WaveActiveBallot(pred)` returns the 128-bit mask; count and
+  exclusive rank come from `countbits` over the mask words below the lane (`vegetation_
+  cull_common.slang` helpers). There is no slangc spelling for GLSL `subgroupInclusiveAdd`:
+  the inclusive scan is the exact integer sum of `WaveReadLaneAt` over lower lanes plus own.
+  `gl_SubgroupID` / `gl_NumSubgroups` are `lid / WaveGetLaneCount()` and the ceiling form.
+  GLSL `inversesqrt` is `rsqrt` (same `OpFrsqrt`). `memoryBarrierBuffer()` is
+  `DeviceMemoryBarrier()`; a device-scope acquire-release `atomicAdd` ports as
+  `InterlockedAdd` between the same device barriers (slangc has no scoped spelling).
 - A GLSL SSBO `{ uint culled; uint visible[]; }` ports as `RWStructuredBuffer<uint>` with
   word 0 = culled and `visible[i]` at word `1 + i` (batch 06): slangc rejects a
   trailing-runtime-array struct in a StructuredBuffer as non-addressable, and the word

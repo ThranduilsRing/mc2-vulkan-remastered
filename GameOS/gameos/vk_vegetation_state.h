@@ -24,12 +24,12 @@ namespace mc2vk { class VulkanContext; }
 
 namespace mc2veg {
 
-// LOCKSTEP with PackedVegInstance / VegRegion in vegetation_structs.glsl.
+// LOCKSTEP with PackedVegInstance / VegRegion in vegetation_structs.slang.
 using GpuInstance = mc2::vegetation::PackedInstance;
 using GpuRegion = mc2::vegetation::PopulationRegion;
 static_assert(sizeof(GpuRegion) == 32);
 
-// LOCKSTEP with VegParams in vegetation_cull_common.glsl (std140, 176 B).
+// LOCKSTEP with VegParams in vegetation_cull_common.slang (std140, 176 B).
 struct CullParams {
     float plane[4][4];
     float planeLen[4];

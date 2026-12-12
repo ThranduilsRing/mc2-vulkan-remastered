@@ -51,7 +51,7 @@ REGISTRY = [
     ("watervs", "GameOS/gameos/vulkan_water_island.h", "WaterVsParams",
      "shaders/vulkan/water_geom.vert", "WaterVsParams"),
     ("vfxvs", "GameOS/gameos/vulkan_vfx_island.cpp", "VfxVsParams",
-     "shaders/vulkan/vfx_particle.vert", "VfxVsParams"),
+     "shaders/vulkan/vfx_particle.vert.slang", "VfxVsParams"),
     ("shadow_live", "GameOS/gameos/vulkan_shadow_island_live.cpp", "ShadowFrameUBO",
      "shaders/vulkan/shadow_prop.vert.slang", "ShadowFrameUBO"),
 ]
