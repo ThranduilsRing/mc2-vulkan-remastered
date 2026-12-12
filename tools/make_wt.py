@@ -54,6 +54,21 @@ def _pick(infos, held, name, branch):
     return lane_slot.pick_slot(infos)
 
 
+def wait_claim(name, base, seconds=600):
+    """claim(), but a fully busy pool is waited out (bounded) instead of failing the caller: a busy pool is not a red tree."""
+    import time
+    end = time.monotonic() + seconds
+    while True:
+        try:
+            return claim(name, base=base)
+        except SystemExit as exc:
+            left = end - time.monotonic()
+            if left <= 0 or not re.match(r"claim: all [0-9]+ pool roots are busy\b", str(exc)):
+                raise
+            print(f"{name}: waiting for pool ({left:.0f}s left)", flush=True)
+            time.sleep(min(10, left))
+
+
 def claim(name, branch=None, base=None, reset_branch=False):
     """-> the claimed root. Holds the same kind of process lock as lane_slot.acquire across pick, switch and registration."""
     from build_tokens import _queue_lock

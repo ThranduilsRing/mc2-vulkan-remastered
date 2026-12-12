@@ -11,7 +11,7 @@ sys.path.append(os.path.join(HERE, "..", "scripts"))
 import console_child  # noqa: E402  (windowless console children without a conhost each)
 
 #: The tree whose tools/lane_merge.py grades candidates. Override: $MC2_TRUSTED_ROOT.
-TRUSTED_ROOT = "A:/Games/mc2-main"
+TRUSTED_ROOT = "A:/Games/mc2-maintools"  # drive-path: ok PC grading checkout (detached origin/main)
 OWN_SCRIPT = os.path.join(HERE, "lane_merge.py")
 
 
