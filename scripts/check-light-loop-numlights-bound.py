@@ -17,7 +17,7 @@ loop to use the bare cap".
 
 SCOPE (native per-object lighting consumers):
   shaders/vulkan/mech_tier1.vert        -- calc_light
-  shaders/vulkan/color_prop_tier1.vert  -- prop ambient/sun scan
+  shaders/vulkan/color_prop_tier1.vert.slang  -- prop ambient/sun scan
 
 Both consume ObjectLights records and must respect the populated count.
 
@@ -44,7 +44,7 @@ CONSUMERS = [
     # Same ObjectLights record, same slot range, same failure
     # mode. Correctly bounded on entry; in scope so a rewrite cannot go quiet.
     "shaders/vulkan/mech_tier1.vert",
-    "shaders/vulkan/color_prop_tier1.vert",
+    "shaders/vulkan/color_prop_tier1.vert.slang",
 ]
 
 LIGHT_ARRAY_RE = re.compile(r"light_(dir|color|falloff|to_world)\s*\[")

@@ -25,7 +25,7 @@ EMITTED literals and tests the prose against it.
 WHAT IT ENFORCES -- three censuses
 ----------------------------------
 A. EMITTED CLASS TABLE, GL vs VK. The alpha literal each rc_gbuffer1_* helper
-   returns is parsed out of the header. shaders/vulkan/color_prop_tier1.frag
+   returns is parsed out of the header. shaders/vulkan/color_prop_tier1.frag.slang
    cannot #include the header (no GLSL include in the VK toolchain), so it
    INLINES the same two prop constants (5efd553e0). Those inlined values must
    equal the GL helpers' values exactly. A divergence here is the VK-GBUFFER1-
@@ -85,14 +85,14 @@ SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(SCRIPT_DIR)
 
 HEADER = "shaders/include/render_contract.hglsl"
-VK_PROP = "shaders/vulkan/color_prop_tier1.frag"
+VK_PROP = "shaders/vulkan/color_prop_tier1.frag.slang"
 
 # The GBuffer1 alpha-class contract file set: the header that DEFINES the
 # classes, the reader that branches on them, the two producers that emit them,
 # and the two shoreline shaders that read the same channel continuously.
 CONTRACT_FILES = [
     HEADER,
-    "shaders/vulkan/screen_shadow_csm.frag",
+    "shaders/vulkan/screen_shadow_csm.frag.slang",
     VK_PROP,
     "shaders/vulkan/shoreline.frag",
 ]
@@ -192,7 +192,7 @@ def emitted_classes(header_code: str) -> dict:
 
 
 _VK_PROP_EMIT = re.compile(
-    r"oGBuffer1\s*=\s*vec4\([^;]*\?\s*([\d.]+)\s*:\s*([\d.]+)\s*\)\s*;")
+    r"oGBuffer1\s*=\s*(?:vec4|float4)\([^;]*\?\s*([\d.]+)\s*:\s*([\d.]+)\s*\)\s*;")
 
 
 # ---------------------------------------------------------------------------
@@ -421,7 +421,7 @@ def selftest() -> int:
 
     ck("VK inline prop pair is parsed",
        _VK_PROP_EMIT.search(
-           "oGBuffer1 = vec4(normalize(v) * 0.5 + 0.5, "
+           "oGBuffer1 = float4(normalize(v) * 0.5 + 0.5, "
            "alphaTestClass ? 0.1875 : 0.25);").groups() == ("0.1875", "0.25"))
 
     ck("a version-like token is not read as a decimal",

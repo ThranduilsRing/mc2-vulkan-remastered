@@ -1,11 +1,11 @@
-"""The ShadowSoften pass (owner 12-08): ground receivers write their shadow term into GBuffer1.a, object receivers into the resolve's term target, and screen_shadow_soften.frag reads both back."""
+"""The ShadowSoften pass (owner 12-08): ground receivers write their shadow term into GBuffer1.a, object receivers into the resolve's term target, and screen_shadow_soften.frag.slang reads both back."""
 import re
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 SHADERS = ROOT / "shaders" / "vulkan"
-SOFTEN = (SHADERS / "screen_shadow_soften.frag").read_text(encoding="utf-8")
-TREE_CLASS, WATER_CLASS = 0.96875, 0.875   # color_prop_tier1.frag, water_geom.frag: the classes the terrain band must stay clear of
+SOFTEN = (SHADERS / "screen_shadow_soften.frag.slang").read_text(encoding="utf-8")
+TREE_CLASS, WATER_CLASS = 0.96875, 0.875   # color_prop_tier1.frag.slang, water_geom.frag: the classes the terrain band must stay clear of
 
 
 def test_terrain_class_band_matches_the_reader_and_clears_other_classes():
@@ -26,8 +26,8 @@ def test_overlay_and_decal_carry_the_same_band():
 
 
 def test_pass_is_spatial_and_the_option_is_not_an_env_gate():
-    assert SOFTEN.count("sampler2D ") == 3   # depth, normal and the object term of this frame: no history image
-    assert "uniform sampler2D objTermTex" in SOFTEN
+    assert SOFTEN.count("Sampler2D<float4> ") == 3   # depth, normal and the object term of this frame: no history image
+    assert "[[vk::binding(0, 1)]] Sampler2D<float4> objTermTex" in SOFTEN
     assert "MC2_" not in SOFTEN
     cpp = (ROOT / "GameOS" / "gameos" / "vulkan_post_screenfx_native.cpp").read_text(encoding="utf-8")
     assert "options::current().shadowSoften" in cpp and 'gate::get<"MC2_SHADOW_SOFTEN' not in cpp

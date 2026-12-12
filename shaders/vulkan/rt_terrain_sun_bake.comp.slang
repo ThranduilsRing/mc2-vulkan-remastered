@@ -1,0 +1,109 @@
+#define MC2_SUN_TLAS_SET 0
+#define MC2_RT_SUN_BAKE
+#include "include/retain_bindings.slang"
+#include "include/rt_sun_shadow.slang"
+
+[[vk::binding(14, 0)]] StructuredBuffer<float> heights;
+[[vk::binding(15, 0)]] StructuredBuffer<float> heightsFine;
+struct BakeChunk {
+    float4 sun;
+    float halfMap;
+    float visualBlend;
+    int mapSide;
+    int visualSide;
+    uint side;
+    uint chunk;
+    uint firstRow;
+    uint pass;   // 0: trace the strip's samples into the scratch chunk; 1: reduce the finished scratch chunk to cell words
+};
+[[vk::push_constant]] BakeChunk pc;
+
+#define uT pc
+#include "terrain/terrain_cliff_surface.slang"
+#undef uT
+
+float heightAt(float2 grid, int side, bool fine) {
+    float2 p = clamp(grid, float2(0.0), float2(side - 1));
+    int2 a = int2(p);
+    int2 b = min(a + 1, int2(side - 1));
+    int4 ix = int4(a.x, b.x, a.x, b.x) + side * int4(a.y, a.y, b.y, b.y);
+    float4 h = fine ? float4(cliffVisualHeight(a), cliffVisualHeight(int2(b.x, a.y)),
+                         cliffVisualHeight(int2(a.x, b.y)), cliffVisualHeight(b))
+                  : float4(heights[ix.x], heights[ix.y], heights[ix.z], heights[ix.w]);
+    float2 f = frac(p);
+    // Terrain patch quads are split on the northwest/southeast diagonal.
+    return h.x + (h.y - h.x) * max(f.x - f.y, 0.0) + (h.z - h.x) * max(f.y - f.x, 0.0)
+               + (h.w - h.x) * min(f.x, f.y);
+}
+
+float receiverHeight(float2 p) {
+    float h = heightAt(p, pc.mapSide, false);
+    if (pc.visualSide <= 1) return h;
+    float2 edge = min(p, float2(pc.mapSide - 1) - p);
+    float edgeWeight = clamp(0.5 * min(edge.x, edge.y), 0.0, 1.0);
+    return lerp(h, heightAt(p * 4.0, pc.visualSide, true), pc.visualBlend * edgeWeight);
+}
+
+// A cell's word from the 4x4 samples around it (the cell's corners and the eight neighbours' samples must agree) and its corner heights.
+void bakeCell(uint2 ij) {
+    uint cells = terrainSunCellBase(pc.side * pc.side, pc.chunk);
+    uint scratch = terrainSunScratchBase(pc.side * pc.side);
+    uint word = 0u;
+    if (all(ij > uint2(0u)) && all(ij < uint2(kTerrainSunIntervals - 1u))) {
+        bool lit = true, dark = true;
+        float heightMin = 1.0e30, heightMax = -1.0e30;
+        for (uint y = ij.y - 1u; y <= ij.y + 2u; ++y)
+            for (uint x = ij.x - 1u; x <= ij.x + 2u; ++x) {
+                uint packed = terrainSun[scratch + x + y * kTerrainSunSide];
+                float2 v = spirv_asm { result : $$float2 = OpExtInst glsl450 UnpackHalf2x16 $packed };
+                lit = lit && v.x > 0.999;
+                dark = dark && v.x < 0.001;
+                if (x >= ij.x && x <= ij.x + 1u && y >= ij.y && y <= ij.y + 1u) {
+                    heightMin = min(heightMin, v.y);
+                    heightMax = max(heightMax, v.y);
+                }
+            }
+        if (lit || dark) word = terrainSunCellWord(lit, heightMin, heightMax);
+    }
+    terrainSun[cells + ij.x + ij.y * kTerrainSunIntervals] = word;
+}
+
+[shader("compute")]
+[numthreads(8, 8, 1)]
+void main(uint3 dispatchID : SV_DispatchThreadID) {
+    // The shared set includes the mover TLAS. Keep its declaration without tracing it.
+    if (retainUnusedBindings()) {
+        RayDesc ray = { 0.0, 0.5, pc.sun.xyz, 1.0 };
+        RayQuery<RAY_FLAG_NONE> unused;
+        unused.TraceRayInline(sunMoverTlas, RAY_FLAG_NONE, 0u, ray);
+    }
+    uint2 xy = dispatchID.xy + uint2(0, pc.firstRow);
+    if (pc.pass == 1u) {
+        if (all(xy < uint2(kTerrainSunIntervals))) bakeCell(xy);
+        return;
+    }
+    if (any(xy >= uint2(kTerrainSunSide))) return;
+    uint2 chunkXY = uint2(pc.chunk % pc.side, pc.chunk / pc.side);
+    float2 grid = (float2(chunkXY) + float2(xy) / float(kTerrainSunIntervals)) * (kTerrainSunChunkWorld / 128.0);
+    float h = receiverHeight(grid);
+    float2 dh = float2(receiverHeight(grid + float2(0.125, 0.0)) - receiverHeight(grid - float2(0.125, 0.0)),
+                   receiverHeight(grid + float2(0.0, 0.125)) - receiverHeight(grid - float2(0.0, 0.125)));
+    float3 normal = normalize(float3(-dh.x, dh.y, 32.0));
+    float3 world = float3((grid * 128.0 - pc.halfMap) * float2(1.0, -1.0), h);
+    SunRing ring = rtSunRing(world, normal, pc.sun.xyz, 0.0, pc.sun.w);
+    float visibility = rtSunVisibilityRing(ring, 0.0, 1.0);
+    // Conservative sub-texel coverage: a caster or a gap narrower than a texel can slip between the texel samples, and the receiver, which
+    // answers uniform cells at every zoom, would then lose its shadow. Sixteen hard rays over the texel's own footprint (0.625 wu apart); any
+    // disagreement with the texel's uniform answer stores 0.5, which the uniform 4x4 test in bakeCell rejects, so the receiver traces there.
+    if (visibility > 0.999 || visibility < 0.001) {
+        bool wantBlocked = visibility < 0.001;
+        for (int s = 0; s < 16; ++s) {
+            float2 g2 = grid + (float2(float(s & 3), float(s >> 2)) - 1.5) * (0.625 / 128.0);
+            float3 o = float3((g2 * 128.0 - pc.halfMap) * float2(1.0, -1.0), receiverHeight(g2)) + normal * 0.5;
+            if (rtSunRayBlocked(o, ring.L) != wantBlocked) { visibility = 0.5; break; }
+        }
+    }
+    uint index = terrainSunScratchBase(pc.side * pc.side) + xy.x + xy.y * kTerrainSunSide;
+    float2 sample = float2(visibility, h);
+    terrainSun[index] = spirv_asm { result : $$uint = OpExtInst glsl450 PackHalf2x16 $sample };
+}

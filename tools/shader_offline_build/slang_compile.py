@@ -8,6 +8,7 @@ See docs/shaders-slang.md.
 from __future__ import annotations
 import re
 import json
+import struct
 import subprocess
 import sys
 from pathlib import Path
@@ -108,7 +109,7 @@ def source_bundle(src: Path):
 
 RESOURCE_RE = re.compile(
     r'(?:\[\[\s*vk::binding\s*\(\s*(\d+)\s*,\s*(\d+)\s*\)\s*\]\]\s*)?'
-    r'\b(ConstantBuffer|(?:RW)?StructuredBuffer|(?:RW)?ByteAddressBuffer|'
+    r'(?:readonly\s+)?\b(ConstantBuffer|GLSLShaderStorageBuffer|RaytracingAccelerationStructure|(?:RW)?StructuredBuffer|(?:RW)?ByteAddressBuffer|'
     r'(?:RW)?Texture\w*|Sampler\d\w*|SamplerState|SamplerComparisonState)'
     r'\s*(?:<([^;]+?)>)?\s+(\w+)\s*(?:\[[^]]*\])?\s*;')
 
@@ -116,7 +117,8 @@ RESOURCE_RE = re.compile(
 def resource_bindings(text):
     for m in RESOURCE_RE.finditer(uncomment(text)):
         binding, desc_set, kind, typ, name = m.groups()
-        ns = ('ubo' if kind == 'ConstantBuffer' else 'ssbo' if 'Buffer' in kind
+        ns = ('acceleration_structure' if kind == 'RaytracingAccelerationStructure' else
+              'ubo' if kind == 'ConstantBuffer' else 'ssbo' if 'Buffer' in kind
               else 'image' if kind.startswith('RWTexture') else 'sampler' if kind.startswith('Sampler') and not kind[7:8].isdigit() else 'texture')  # SamplerND = combined image sampler
         yield {'binding': int(binding) if binding is not None else None,
                'set': int(desc_set) if desc_set is not None else None,
@@ -135,11 +137,16 @@ def allows_glsl(src: Path) -> bool:
 
 def validate_reflection(raw, src, root=ROOT, allow_glsl=False):
     """Reject implicit/duplicate descriptors, buffer type mismatches and ABI drift."""
-    declarations = [r for t in dependencies(src).values() for r in resource_bindings(t)]
+    sources = dependencies(src).values()
+    # RT wrappers select a literal TLAS set for the shared sun bindings.
+    sets = re.findall(r'^#define\s+MC2_SUN_TLAS_SET\s+(\d+)\b', uncomment('\n'.join(sources)), re.M)
+    if len(sets) == 1:
+        sources = [t.replace('MC2_SUN_TLAS_SET', sets[0]) for t in sources]
+    declarations = [r for t in sources for r in resource_bindings(t)]
     errors = [f"{r['name']}: explicit vk::binding required" for r in declarations
               if r['binding'] is None]
     seen = set()
-    for group in ('ubos', 'ssbos', 'textures', 'separate_images', 'separate_samplers', 'images', 'samplers'):
+    for group in ('ubos', 'ssbos', 'textures', 'separate_images', 'separate_samplers', 'images', 'samplers', 'acceleration_structures'):
         for r in raw.get(group, []):
             slot = (r.get('set'), r.get('binding'))
             if None in slot or slot in seen:
@@ -151,7 +158,7 @@ def validate_reflection(raw, src, root=ROOT, allow_glsl=False):
             seen.add(slot)
             ns = {'ubos': 'ubo', 'ssbos': 'ssbo', 'images': 'image',
                   'textures': 'texture', 'separate_images': 'texture',
-                  'separate_samplers': 'sampler'}.get(group)
+                  'separate_samplers': 'sampler', 'acceleration_structures': 'acceleration_structure'}.get(group)
             if group == 'samplers':
                 ns = 'sampler' if r.get('type') == 'sampler' else 'texture'
             if (slot[0], slot[1], ns) not in {
@@ -222,6 +229,45 @@ def validate_abi(raw, root=ROOT, check_bindings=False):
     return errors
 
 
+def _prop_decorations(out: Path, stage: str):
+    """Restore Vulkan annotations lost by slangc on the prop entry points.
+
+    Slang drops Invariant on SV_Position and marks descriptor access chains
+    NonUniform but not their loaded sampled images. Keep the instruction stream
+    intact and add only the missing annotations, before reflection/spirv-opt.
+    """
+    data = out.read_bytes()
+    words = struct.unpack(f'<{len(data) // 4}I', data)
+    annotations, capabilities, loads = set(), set(), []
+    pos = 5  # SPIR-V header
+    first_decorate = None
+    while pos < len(words):
+        size, op = words[pos] >> 16, words[pos] & 0xffff
+        if not size or pos + size > len(words):
+            raise ValueError('invalid SPIR-V instruction')
+        if op == 17:  # OpCapability
+            capabilities.add(words[pos + 1])
+        elif op == 71:  # OpDecorate
+            first_decorate = first_decorate or pos
+            annotations.add(words[pos + 1:pos + size])
+        elif op == 61:  # OpLoad
+            loads.append((words[pos + 2], words[pos + 3]))
+        pos += size
+    if stage == 'vert':
+        # BuiltIn Position, Invariant (depth EQUAL prepass).
+        wanted = {(a[0], 18) for a in annotations if a[1:] == (11, 0)}
+    else:
+        # Vulkan requires NonUniform on the sampled object itself.
+        wanted = {(result, 5300) for result, ptr in loads if (ptr, 5300) in annotations}
+    if not wanted or first_decorate is None:
+        raise ValueError('missing prop position or nonuniform texture access')
+    extra = b''.join(struct.pack('<3I', (3 << 16) | 71, *a) for a in sorted(wanted - annotations))
+    at = first_decorate * 4
+    # SampledImageArrayNonUniformIndexing, already required by the GLSL path.
+    cap = struct.pack('<2I', (2 << 16) | 17, 5307) if stage == 'frag' and 5307 not in capabilities else b''
+    out.write_bytes(data[:20] + cap + data[20:at] + extra + data[at:])
+
+
 def compile_slang(exe, src: Path, stage: str, out: Path, entry="main",
                   profile=DEFAULT_PROFILE, defines=(), allow_glsl=False):
     """Return (ok, diagnostics). Never leaves a partial `out` behind on failure."""
@@ -243,6 +289,13 @@ def compile_slang(exe, src: Path, stage: str, out: Path, entry="main",
         out.unlink(missing_ok=True)
         return False, str(e)
     ok = r.returncode == 0 and out.exists()
+    if ok and src.name in ('color_prop_tier1.vert.slang', 'color_prop_tier1.frag.slang',
+                           'color_prop_tier1_rt.frag.slang'):
+        try:
+            _prop_decorations(out, stage)
+        except (OSError, ValueError, struct.error) as e:
+            out.unlink(missing_ok=True)
+            return False, str(e)
     if not ok and out.exists():
         out.unlink()
     return ok, (r.stdout + r.stderr).strip()
