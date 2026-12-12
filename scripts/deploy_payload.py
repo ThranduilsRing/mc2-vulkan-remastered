@@ -4738,7 +4738,10 @@ def _run_deploy(args, src_root, build_dir, target, exe_name, pdb_name):
             # Resumable: models publish to the per-model shared cache, so a rerun after a timeout continues. Under heavy
             # box/XTX load 900 s can be too short; MC2_TREE_COOK_TIMEOUT_S raises it for that deploy.
             with deploy_phase("tree cook", float(os.environ.get("MC2_TREE_COOK_TIMEOUT_S") or 900)):
-                kit_tool = kit_payload.build_importer(src_root)
+                # The importer build is a ninja_build child that queues behind the XTX quiet lease (minutes to hours while
+                # perf lanes renew it); queueing is not work, so the phase clocks are paused for it.
+                with phase_paused():
+                    kit_tool = kit_payload.build_importer(src_root)
                 kit_payload.finish_trees(target, kit_tool,
                     importer_key=kit_payload.importer_source_key(src_root, Path(kit_tool).parent))
         except (OSError, ValueError, KeyError, subprocess.SubprocessError) as exc:
