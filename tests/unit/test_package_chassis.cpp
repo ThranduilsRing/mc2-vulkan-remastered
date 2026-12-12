@@ -201,15 +201,8 @@ TEST_CASE("package chassis: bone-name parsing and GLB node lookup") {
 
 TEST_CASE("package chassis: every weapon_* name maps to a bone present in the GLB (needs the install data)") {
     using namespace stockscan;
-    if (installDataRoot().empty()) { MESSAGE("SKIPPED: FXTEST_INSTALL_DATA not found: package scan not run"); return; }
     const fs::path tgl = installDataRoot() / "tgl";
-    {   // A data root that carries *.package.json but no model GLBs (a lean/laptop seed): the scan cannot run, which is NOT a failure.
-        int glbs = 0;
-        std::error_code ec;
-        for (const auto& e : fs::directory_iterator(tgl, ec))
-            if (e.path().extension() == ".glb") ++glbs;
-        if (glbs == 0) { MESSAGE("SKIPPED: " << tgl.string() << " has no .glb files (point FXTEST_INSTALL_DATA at a data root with the model GLBs): package scan not run"); return; }
-    }
+    if (installDataRoot().empty()) { MESSAGE("FXTEST_INSTALL_DATA not found: package scan skipped"); return; }
     int packages = 0;
     for (const auto& e : fs::directory_iterator(tgl)) {
         const std::string fn = e.path().filename().string();

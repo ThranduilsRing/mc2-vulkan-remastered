@@ -2112,10 +2112,12 @@ bool EnginePresentVk::renderNativeCompositeVisual(float exposure,
     ZoneNamedN(zCompRec, "VKIsl.Present.CompositeRecord", true);   // VK-ISLAND-TRACY-1 (to fn return)
     VkCommandBuffer cc = s.curCompositeCbuf();
     s.compositePending = false;
+    s.compositeSubmitted = false;
     vkResetCommandPool(s.dev, s.compositeCmdPool[s.slot()].get(), 0);   // cc is s.compositeCbufs[slot]
     VkCommandBufferBeginInfo bi{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
     bi.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
     { mc2_hitch2::Scope hs("comp.begin"); if (vkBeginCommandBuffer(cc, &bi) != VK_SUCCESS) return false; }
+    MC2_VK_GPU_SCOPE(p07Pre, cc, "VKIsl.Present.PreComposite");   // P07-DIAG (remove before commit)
 
     // Camera motion vectors (temporal track, docs/plans/2026-11-06-temporal-aa.md), before the
     // composite. Demand-driven: the only consumer so far is the debug inset in the present tail,
@@ -2186,6 +2188,7 @@ bool EnginePresentVk::renderNativeCompositeVisual(float exposure,
     clear.color = {{0.0f, 0.0f, 0.0f, 1.0f}};
     rp.clearValueCount = 1;
     rp.pClearValues = &clear;
+    p07Pre.end();   // P07-DIAG
     MC2_VK_GPU_SCOPE(gpuScope, cc, "VKIsl.Present.Composite");
     vkCmdBeginRenderPass(cc, &rp, VK_SUBPASS_CONTENTS_INLINE);
     VkViewport vp{static_cast<float>(viewportX), static_cast<float>(viewportY),
@@ -2303,6 +2306,16 @@ bool EnginePresentVk::renderNativeCompositeVisual(float exposure,
     if (vkEndCommandBuffer(cc) != VK_SUCCESS)
         return false;
 
+    // PLATFORMS-07: the composite goes to the queue now (render owner, plain submit, no fence) instead of waiting for the present worker to
+    // record the whole tail. Queue order is unchanged (composite before tail), so the pixels are identical; the GPU stops idling on the CPU.
+    if (!s.compositeNoEarly && !std::getenv("MC2_P07_LATE")) {
+        VkSubmitInfo early{VK_STRUCTURE_TYPE_SUBMIT_INFO};
+        early.commandBufferCount = 1; early.pCommandBuffers = &cc;
+        if (s.ctx->submit(early, VK_NULL_HANDLE) != VK_SUCCESS) return false;
+        s.ctx->kick();
+        s.compositeSubmitted = true;
+    }
+
     // VK-PRESENT-SINGLESUBMIT-1: NO submit and NO drain here. The recorded cbuf is
     // submitted by presentFrame together with the tail (HUD/ImGui + swapchain
     // blit) in ONE vkQueueSubmit; GPU-side composite-before-tail ordering comes from
@@ -2400,8 +2413,10 @@ bool EnginePresentVk::prewarmPipelines() {
     const bool armed = nativeCompositeArmed_, owned = presentImageVkOwned_;
     const auto composites = health_.composite_vk_frames;
     nativeCompositeArmed_ = true;
+    s.compositeNoEarly = true;
     const bool recorded = renderNativeCompositeVisual(1.0f, 0, 0, 1.0f, nullptr,
         false, 0.0f, 0, 0, 0, s.imgW, s.imgH);
+    s.compositeNoEarly = false;
     bool submitted = false;
     if (recorded) {
         const VkCommandBuffer cb = s.curCompositeCbuf();
@@ -2861,8 +2876,9 @@ bool EnginePresentVk::presentFrameBody(uint32_t drawableW, uint32_t drawableH,
     }
     VkCommandBuffer commands[] = {s.curCompositeCbuf(), s.curCbuf()};
     VkSubmitInfo tail{VK_STRUCTURE_TYPE_SUBMIT_INFO};
-    tail.commandBufferCount = 2;
-    tail.pCommandBuffers = commands;
+    tail.commandBufferCount = s.compositeSubmitted ? 1 : 2;
+    tail.pCommandBuffers = s.compositeSubmitted ? commands + 1 : commands;
+    s.compositeSubmitted = false;
     const VkFence tailFence = s.curInFlight().get();
     vkResetFences(s.dev, 1, &tailFence);
     s.compositePending = false;

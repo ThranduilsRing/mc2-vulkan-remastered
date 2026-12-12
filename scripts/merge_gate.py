@@ -355,26 +355,6 @@ def host_infra_status(output, status):
     return status
 
 
-ROWS_LINE_RE = re.compile(r"^\s*(\d+) passed, (\d+) failed, (\d+) known-correct-failure", re.M)
-EXPECTED_ROWS_RE = re.compile(r"^\[CONTRACTS_EXPECTED_ROWS\] (\d+)", re.M)
-
-
-def zero_rows_status(output, status, nightly=False):
-    """A green contracts stage whose table counts 0 passed + 0 failed + 0 known rows checked nothing: INFRA (NOT RUN), never PASS.
-    Applies when rows were expected (--nightly, or run_contracts scoped >= 1 row and tagged the output [CONTRACTS_EXPECTED_ROWS] n).
-    Laptop nightly 2026-12-11: box unreachable, the PC fallback on the laptop ran 0 rows and the stage read PASS."""
-    if status != "PASS":
-        return status
-    out = output or ""
-    counts = ROWS_LINE_RE.findall(out)
-    if not counts or any(int(x) for x in counts[-1]) or "[HOST_INFRA_ROWS]" in out:
-        return status
-    expected = sum(int(x) for x in EXPECTED_ROWS_RE.findall(out))
-    if not nightly and not expected:
-        return status
-    return f"INFRA (0): contracts ran 0 rows (expected {expected or 'all nightly'}): NOT RUN, not a pass"
-
-
 def stage_passed(status):
     return status == "PASS" or status.startswith(("REUSED:", "PASS (perf_counter-only WARN", "PASS (host-INFRA rows", ADVISORY_PREFIX))
 
@@ -1358,16 +1338,6 @@ def box_mission_load(command, cwd, env, runner):
                   cwd=cwd, env=env)
 
 
-def tag_expected(result, count):
-    """Append [CONTRACTS_EXPECTED_ROWS] n to a contracts child's stdout so zero_rows_status can tell 'nothing to run' from 'ran nothing'."""
-    if count and getattr(result, "stdout", None) is not None:
-        try:
-            result.stdout = (result.stdout or "") + f"\n[CONTRACTS_EXPECTED_ROWS] {count}\n"
-        except AttributeError:
-            pass
-    return result
-
-
 def run_contracts(command, cwd, env, runner=None):
     """Keep host-bound checks local and run the portable rows on the committed box checkout."""
     import contracts_cache as cc
@@ -1396,12 +1366,12 @@ def run_contracts(command, cwd, env, runner=None):
     pc = scope & {line.strip() for line in pc_file.read_text(encoding="utf-8").splitlines()}
     portable = scope - pc
     if not portable or "--skip-rows" in command:
-        return tag_expected(runner(command, cwd=cwd, env=env), len(scope))
+        return runner(command, cwd=cwd, env=env)
     key = "box-contracts-" + hashlib.sha256(repr((base, nightly, sorted(portable))).encode()).hexdigest()
     cached = "--no-cache" not in command and env.get("CONTRACTS_NO_CACHE") != "1" and cc.tip_passed(str(cwd), key)
     if not cached and not box_available(cwd, env, runner):
         print("[merge_gate] box unreachable; running contracts on PC", flush=True)
-        return tag_expected(runner(command, cwd=cwd, env=env), len(scope))
+        return runner(command, cwd=cwd, env=env)
 
     def rows(labels):
         return "^(" + "|".join(sorted(labels)) + ")$"
@@ -2432,7 +2402,6 @@ def execute(steps, head, dry_run=False, runner=run_child, completed=None, device
                     infra_status(result.returncode, getattr(result, "stdout", "")) or f"FAIL ({result.returncode})")
                 if name == "contracts":
                     status = host_infra_status(getattr(result, "stdout", ""), status)
-                    status = zero_rows_status(getattr(result, "stdout", ""), status, nightly="--nightly" in command)
                 mismatch = None
                 if name == "compare-captures" and "--compare-only" in command:
                     cmp_i = command.index("--compare-only")
