@@ -24,7 +24,7 @@ COPIED = ["shaders", "tools/shader_offline_build/pilots.json", "tools/shader_ref
 SPV = "shaders/spv"
 VEG = "GameOS/gameos/gos_vegetation.cpp"
 VEG_H = "GameOS/gameos/vk_vegetation_state.h"
-VEG_GLSL = "shaders/vulkan/include/vegetation_structs.glsl"
+VEG_GLSL = "shaders/vulkan/include/vegetation_structs.slang"
 
 
 def build_tree(dst: Path) -> None:
@@ -173,14 +173,14 @@ CASES = [
     ("v cullparams members", "rules", _veg_members, True, True),
     ("v cullparams size", "rules", lambda r: _sub(r, VEG_H, "sizeof(CullParams) == 176", "sizeof(CullParams) == 192"), True, True),
     ("v glsl members", "rules", lambda r: _sub(r, VEG_GLSL, "planeLen", "planeLenX"), True, True),
-    ("v include dropped", "rules", lambda r: _sub(r, "shaders/vulkan/vfx_vegetation.vert", "vegetation_structs.glsl", "vegetation_other.glsl", 99), True, True),
+    ("v include dropped", "rules", lambda r: _sub(r, "shaders/vulkan/vfx_vegetation.vert.slang", "vegetation_structs.slang", "vegetation_other.slang", 99), True, True),
     ("v not baked", "rules", lambda r: _sub(r, "GameOS/gameos/CMakeLists.txt", "vegetation_compact", "vegetation_kompact", 99), True, True),
     ("v source missing", "rules", lambda r: [p.unlink() for p in (r / "shaders/vulkan").glob("vegetation_region.*")], True, True),
     ("v clean", "rules", lambda r: None, False, False),
     ("v shade selection", "rules", lambda r: _sub(r, "GameOS/gameos/vulkan_vfx_island.cpp", "depthOnly ? s->vegFrag.get() : sunShadow ? s->vegShadeSunFrag.get() : s->vegShadeFrag.get()", "s->vegShadeFrag.get()"), True, False),
-    ("v shade alpha", "rules", lambda r: _sub(r, "shaders/vulkan/vfx_vegetation.frag", "if (kFringe ? (coverage <= 0.02 || coverage >= 1.0) : coverage < 1.0) discard;", ""), True, False),
-    ("v shade spatial", "rules", lambda r: _sub(r, "shaders/vulkan/vfx_vegetation.frag", "if (v_atlasLayer >= 4u && v_vegAux.x <= coverageRank) discard;", ""), True, False),
-    ("v early depth writes", "rules", lambda r: _sub(r, "shaders/vulkan/vfx_vegetation.frag", "#ifdef VEGETATION_SHADE_EARLY_TESTS", "#if 1"), True, False),
+    ("v shade alpha", "rules", lambda r: _sub(r, "shaders/vulkan/vfx_vegetation.frag.slang", "if (kFringe ? (coverage <= 0.02 || coverage >= 1.0) : coverage < 1.0) discard;", ""), True, False),
+    ("v shade spatial", "rules", lambda r: _sub(r, "shaders/vulkan/vfx_vegetation.frag.slang", "if (v_atlasLayer >= 4u && v_vegAux.x <= coverageRank) discard;", ""), True, False),
+    ("v early depth writes", "rules", lambda r: _sub(r, "shaders/vulkan/vfx_vegetation.frag.slang", "#ifdef VEGETATION_SHADE_EARLY_TESTS", "#if 1"), True, False),
 ]
 
 
