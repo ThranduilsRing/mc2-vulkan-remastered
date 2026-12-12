@@ -366,7 +366,7 @@ def release_pak_index(install: Path) -> tuple[set[str], set[str]]:
 def compare(install: Path | str, ref: Path | str, sample: int = SAMPLE_FILES,
             sample_bytes: int = SAMPLE_BYTES, skip: "set[str] | None" = None,
             payload: dict[str, str] | None = None, declared: dict[str, str] | None = None,
-            *, release: bool = False) -> Result:
+            *, release: bool = False, repack: bool = False) -> Result:
     """Missing, size-different and (sampled) content-different parity files of `install` against `ref`.
 
     `skip` holds casefolded relpaths this deploy itself owns (the payload): those are shipped on purpose and
@@ -384,8 +384,9 @@ def compare(install: Path | str, ref: Path | str, sample: int = SAMPLE_FILES,
             del index[_norm(rel)]
     # A packed install (deploy_payload pack_target) holds these files inside paks/loose.mc2pak and mods/*/mod.mc2pak: the loose
     # copies the packs supersede, and the lossy BC7 sidecars they drop, are not missing and must not be synced back from v0.4.
-    for rel in packed_superseded(install):
-        index.pop(_norm(rel), None)
+    if not repack:  # A full repack needs the current reference files loose again.
+        for rel in packed_superseded(install):
+            index.pop(_norm(rel), None)
     sources, members = release_pak_index(install) if release else (set(), set())
     external_sidecars = json.loads(RELEASE_SIDECARS.read_text(encoding="utf-8"))["sha256"] if release else {}
     result = Result(total=len(index))
@@ -517,7 +518,8 @@ def sync(install: Path | str, ref: Path | str, result: Result, jobs: int = 4) ->
 
 def enforce(install: Path | str, ref: Path | str | None = None, sync_missing: bool = True,
             jobs: int = 4, skip: "set[str] | None" = None,
-            payload: dict[str, str] | None = None, declared: dict[str, str] | None = None) -> Result | None:
+            payload: dict[str, str] | None = None, declared: dict[str, str] | None = None,
+            *, repack: bool = False) -> Result | None:
     """Check (and unless sync_missing is False, sync) one lane install; None when exempt or no reference."""
     ref = Path(ref) if ref is not None else default_ref()
     if is_exempt(install, ref) or not ref.is_dir():
@@ -538,7 +540,7 @@ def enforce(install: Path | str, ref: Path | str | None = None, sync_missing: bo
                     raise ValueError(f"invalid owned payload path/hash: {rel}")
                 _copy(source, dst)
                 repaired.append(rel)
-    result = compare(install, ref, skip=skip, payload=payload, declared=declared)
+    result = compare(install, ref, skip=skip, payload=payload, declared=declared, repack=repack)
     if sync_missing and not result.ok:
         result = sync(install, ref, result, jobs)
     result.synced += len(repaired)

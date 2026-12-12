@@ -211,7 +211,7 @@ def reusable_payload(src_root, target, inputs):
             if (not inputs["stock_pak"] or PAK_REL not in manifest
                     or set(pack["outputs"]) != {*packed["units"], "paks/pack-manifest.json"}
                     or any(saved["hashes"].get(rel) != digest for rel, digest in pack["outputs"].items())
-                    or pack["inputs"] != pack_input_hash(src_root, target, pa, packed, stock_key=inputs["stock_pak"])):
+                    or pack["inputs"] != pack_input_hash(src_root, target, pa, packed=packed, stock_key=inputs["stock_pak"])):
                 return False, "pack inputs or inventory changed"
         checks = {}
         for rel, stamp in saved["outputs"].items():
@@ -3939,7 +3939,7 @@ def require_head_exe(exe, head, root=None):
 
 def viewer_payload(build_dir, build64_root, head, root=None, require_clean=True):
     """Ship the rebuilt viewer and its complete runtime closure, never an install's old exe. A dirty viewer is refused only
-    under require_clean (v0.4 / the gate); a lane diag deploy only warns, like the main exe, so it needs no commit."""
+    under require_clean (lane, verification and v0.4 deploys)."""
     b64 = find_build_root(build_dir, build64_root)
     cfg = "" if is_single_config(build_dir, b64) else os.path.basename(build_dir)
     directory = os.path.join(b64, "out", "tools", "asset_viewer", cfg)
@@ -4380,12 +4380,9 @@ def pack_tools(src_root):
     return pack_assets, apply_pack
 
 
-def pack_input_hash(src_root, target, pa, manifest, *, stock_key=None):
-    """Only assets, registered archives and conversion tools participate. Never hash the game binary."""
-    inputs = dict(manifest.get("remove", {}))
-    for rel in inputs:
-        if (Path(target) / rel).is_file():
-            inputs[rel] = sha256_file(Path(target) / rel)
+def pack_input_hash(src_root, target, pa, *, packed=None, stock_key=None):
+    """Full deploys restore loose inputs. Only after packing do removed files stand in for them."""
+    inputs = dict(packed["remove"]) if packed is not None else {}
     for files in pa.pack_units(Path(target)).values():
         for rel, _ in files:
             inputs[rel] = sha256_file(Path(target) / rel)
@@ -4424,10 +4421,12 @@ def pack_target(src_root, target, hashes):
     pa, ap = pack_tools(src_root)
     receipt = Path(target) / ".pack-inputs.json"
     manifest_path = Path(target) / "paks/pack-manifest.json"
+    old_loose = None
     try:
         previous = json.loads(manifest_path.read_text(encoding="utf-8"))
+        old_loose = previous["units"].get("paks/loose.mc2pak", {}).get("sha256")
         saved = json.loads(receipt.read_text(encoding="utf-8"))
-        key = pack_input_hash(src_root, target, pa, previous)
+        key = pack_input_hash(src_root, target, pa)
         if (set(saved["outputs"]) == {*previous["units"], "paks/pack-manifest.json"}
                 and saved["inputs"] == key and all(sha256_file(Path(target) / rel) == digest
                                                   for rel, digest in saved["outputs"].items())):
@@ -4438,7 +4437,7 @@ def pack_target(src_root, target, hashes):
                 digest, size, stamp = hash_with_stamp(Path(target) / rel, sha256_file)
                 hashes[rel] = (digest, size, None, stamp)
             return "OK unchanged packed inputs (repack skipped)"
-    except (OSError, ValueError, KeyError):
+    except (OSError, ValueError, KeyError, AttributeError, TypeError):
         pass
     from smoke_lib.paths import SCRATCH_ROOT
     root = Path(os.environ.get('MC2_LANE_SCRATCH') or SCRATCH_ROOT)
@@ -4446,22 +4445,30 @@ def pack_target(src_root, target, hashes):
     scratch = Path(tempfile.mkdtemp(prefix=f'deploy-packs-{os.getpid()}-', dir=root))
     atexit.register(cleanup_deploy_packs, scratch)
     try:
-        if pa.gate(target) == 0:
+        if not old_loose and pa.gate(target) == 0:
             return "OK already packed"
         jobs = max(1, min(kit_payload_jobs(), 8))
-        pa.build(target, scratch, jobs, None, PAK_CACHE_ROOT / "pack-convert")  # unchanged stock FST key / loose inputs reuse the converted packs
+        pa.build(target, scratch, jobs, None, PAK_CACHE_ROOT / "pack-convert", incremental=False)
         if pa.verify(target, scratch, jobs) != 0:
             return "FAIL pack round trip mismatch (target left loose)"
         manifest = json.loads((scratch / "pack-manifest.json").read_text(encoding="utf-8"))
+        # With no remaining members the builder emits no replacement archive.
+        loose = Path(target) / "paks/loose.mc2pak"
+        retire = old_loose and "paks/loose.mc2pak" not in manifest["units"] and loose.is_file()
+        if retire and sha256_file(loose) != old_loose:
+            return "FAIL refusing to retire modified loose pack"
         if ap.main([str(target), str(scratch)]) != 0:
             return "FAIL apply_pack (target may be partly packed; rerun the deploy)"
+        if retire:
+            loose.unlink()
+            hashes.pop("paks/loose.mc2pak", None)
         ap.atomic_copy(scratch / "pack-manifest.json", manifest_path)
         for rel in manifest["remove"]:
             hashes.pop(rel, None)
         for rel in [*manifest["units"], "paks/pack-manifest.json"]:
             digest, size, stamp = hash_with_stamp(Path(target) / rel, sha256_file)
             hashes[rel] = (digest, size, None, stamp)
-        receipt.write_text(json.dumps({"inputs": pack_input_hash(src_root, target, pa, manifest),
+        receipt.write_text(json.dumps({"inputs": pack_input_hash(src_root, target, pa, packed=manifest),
                                        "outputs": {rel: hashes[rel][0] for rel in
                                                    [*manifest["units"], "paks/pack-manifest.json"]}}, sort_keys=True),
                            encoding="utf-8")
@@ -4521,10 +4528,9 @@ def _ensure_stock_pak(src_root, target, hashes):
         # it with the raw FST pack would invalidate the loose-pack receipt and repack.
         try:
             saved = json.loads((Path(target) / '.pack-inputs.json').read_text(encoding='utf-8'))
-            manifest = json.loads((Path(target) / 'paks/pack-manifest.json').read_text(encoding='utf-8'))
             pa, _ = pack_tools(src_root)
             dst = Path(target) / PAK_REL
-            if (saved['inputs'] == pack_input_hash(src_root, target, pa, manifest, stock_key=key)
+            if (saved['inputs'] == pack_input_hash(src_root, target, pa, stock_key=key)
                     and sha256_file(dst) == saved['outputs'][PAK_REL]):
                 digest, size, stamp = hash_with_stamp(dst, sha256_file)
                 hashes[PAK_REL] = (digest, size, None, stamp)
@@ -4641,7 +4647,8 @@ def _run_deploy(args, src_root, build_dir, target, exe_name, pdb_name):
             os.unlink(unverified_marker)
         except OSError:
             pass
-    if v04:
+    # Lane deploys may reuse automatically. Even a matching SHA cannot identify uncommitted bytes.
+    if v04 or getattr(args, "full_verify", False) or getattr(args, "allow_new_target", False):
         args.require_clean = True
     seed_build_dlls(build_dir, src_root)
     check_exe_fresh(os.path.join(build_dir, exe_name), build_dir, args.allow_stale_exe,
@@ -4756,6 +4763,7 @@ def _run_deploy(args, src_root, build_dir, target, exe_name, pdb_name):
     # The manifest written below and captures use the same exact, hash-verified payload inventory.
     # Code-only deploy() retains the prior manifest's data rows in hashes.
     drift = asset_parity.enforce(target, sync_missing=not args.no_asset_sync, jobs=asset_parity.jobs(),
+                                 repack=not reuse and not args.no_pack and exe_name.lower() != EDITOR_EXE,
                                  payload={rel: row[0] for rel, row in hashes.items()},
                                  declared=asset_parity.intentional_changes(source_head, Path(src_root)))
     if drift is None:

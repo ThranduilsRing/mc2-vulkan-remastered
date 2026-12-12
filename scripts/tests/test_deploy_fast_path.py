@@ -16,6 +16,7 @@ import sys
 from pathlib import Path
 import types
 import json
+import zipfile
 import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -29,7 +30,7 @@ import console_child  # noqa: E402
 def test_pack_scratch_unique_and_cleaned_on_failure(tmp_path, monkeypatch, failure):
     monkeypatch.setenv('MC2_LANE_SCRATCH', str(tmp_path))
     scratch = []
-    def build(target, out, *args):
+    def build(target, out, *args, **kwargs):
         scratch.append(out)
         (out / 'partial').write_text('unfinished pack')
         raise failure('interrupted')
@@ -392,7 +393,7 @@ def test_preserved_executable_must_match_source(tmp_path, monkeypatch, full_veri
 
 
 @pytest.mark.parametrize("bad_target", ["sha", "bytes"])
-def test_installed_exe_refuses_before_manifest_even_if_copy_retains_it(tmp_path, monkeypatch, bad_target):
+def test_installed_exe_refuses_before_manifest_even_if_copy_retains_it(tmp_path, monkeypatch, bad_target, capsys):
     head="a"*40
     def image(sha):
         return ("MC2FP1|"+sha+"|0|claude/test|2026-10-24T12:00:00|A:/Games/test|FP1END").encode()
@@ -400,6 +401,14 @@ def test_installed_exe_refuses_before_manifest_even_if_copy_retains_it(tmp_path,
     target=tmp_path/"target"; target.mkdir()
     (build/"mc2.exe").write_bytes(image(head[:12]))
     (target/"mc2.exe").write_bytes(image("b"*12) if bad_target=="sha" else image(head[:12])+b"tampered")
+    monkeypatch.setattr(dp, "_last_failure", [])
+    monkeypatch.setenv("MC2_NO_SYMBOL_ARCHIVE", "1")
+    import asset_parity
+    monkeypatch.setattr(asset_parity, "enforce", lambda *a, **kw: None)
+    monkeypatch.setattr(asset_parity, "intentional_changes", lambda *a: {})
+    for name in ("viewer_payload", "magic_brain_payload", "intentional_payload",
+                 "cook_mod_visual_heights", "backfill_pilot_portraits"):
+        monkeypatch.setattr(dp, name, lambda *a, **kw: [])
     monkeypatch.setattr(dp,"check_exe_fresh",lambda *a,**k: None)
     monkeypatch.setattr(dp,"git_head",lambda *a: head)
     monkeypatch.setattr(dp,"enumerate_payload",lambda *a,**k: [])
@@ -408,9 +417,74 @@ def test_installed_exe_refuses_before_manifest_even_if_copy_retains_it(tmp_path,
     monkeypatch.setattr(dp,"deploy",lambda *a,**k: {})
     monkeypatch.setattr(dp,"write_manifest",lambda *a: pytest.fail("published success for wrong installed exe"))
     args=types.SimpleNamespace(allow_stale_exe=False,build64_root=None,require_clean=True,classic_assets=True,
-                              full_verify=False,allow_stale_pdb=False,preserve=[])
+                              full_verify=False,allow_stale_pdb=False,preserve=[],no_example_mods=True,
+                              no_asset_sync=True,no_pack=False)
     with pytest.raises(SystemExit):
         dp.run_deploy(args,str(tmp_path),str(build),str(target),"mc2.exe","mc2.pdb")
+    output = capsys.readouterr()
+    expected = "stale/unattributable executable" if bad_target == "sha" else "installed executable differs"
+    assert expected in output.out + output.err
+
+@pytest.mark.parametrize("lane,full_verify", [(True, False), (False, True)])
+def test_dirty_same_head_refused_before_reuse(tmp_path, monkeypatch, capsys, lane, full_verify):
+    head = "a" * 40
+    (tmp_path / "mc2.exe").write_bytes(
+        f"MC2FP1|{head[:12]}|1|claude/test|2026-10-24T12:00:00|A:/Games/test|FP1END".encode())
+    monkeypatch.setattr(dp, "git_head", lambda *a: head)
+    monkeypatch.setattr(dp, "check_exe_fresh", lambda *a, **kw: None)
+    monkeypatch.setattr(dp, "_last_failure", [])
+    monkeypatch.setenv("MC2_NO_SYMBOL_ARCHIVE", "1")
+    args = types.SimpleNamespace(allow_stale_exe=True, build64_root=None, require_clean=False,
+                                 allow_new_target=lane, full_verify=full_verify)
+    with pytest.raises(SystemExit):
+        dp.run_deploy(args, str(ROOT), str(tmp_path), str(tmp_path / "target"), "mc2.exe", "mc2.pdb")
+    output = capsys.readouterr()
+    assert "dirty build" in output.out + output.err
+
+
+def test_full_repack_restores_only_current_reference_members(tmp_path):
+    import asset_parity
+    target, ref = tmp_path / "install", tmp_path / "ref"
+    (target / "paks").mkdir(parents=True)
+    (ref / "data").mkdir(parents=True)
+    (ref / "data/keep.tga").write_bytes(b"current")
+    (target / "paks/pack-manifest.json").write_text(json.dumps({
+        "remove": {"data/keep.tga": "old", "data/gone.tga": "old"}}))
+    assert asset_parity.compare(target, ref, skip=set()).ok
+    assert asset_parity.enforce(target, ref, payload={}, declared={}, repack=True).ok
+    assert (target / "data/keep.tga").read_bytes() == b"current"
+    assert not (target / "data/gone.tga").exists()
+
+
+def test_full_deploy_retires_removed_pack_members(tmp_path, monkeypatch):
+    pytest.importorskip("compression.zstd")
+    pytest.importorskip("numpy")
+    image = pytest.importorskip("PIL.Image")
+    monkeypatch.setenv("MC2_LANE_SCRATCH", str(tmp_path))
+    monkeypatch.setattr(dp, "PAK_CACHE_ROOT", tmp_path / "cache")
+    monkeypatch.setattr(dp, "kit_payload_jobs", lambda: 1)
+    target = tmp_path / "install"
+    archive = target / "paks/loose.mc2pak"
+
+    def deploy(names):
+        (target / "data").mkdir(parents=True, exist_ok=True)
+        for name in names:
+            image.new("RGBA", (8, 8), name).save(target / f"data/{name}.tga")
+        status = dp.pack_target(ROOT, target, {})
+        assert status.startswith("OK"), status
+        return status
+
+    deploy(["red", "blue"])
+    with zipfile.ZipFile(archive) as pak:
+        assert "data/red.tga.ktx2" in pak.namelist()
+    assert "repack skipped" in deploy(["red", "blue"])
+    deploy(["blue"])
+    with zipfile.ZipFile(archive) as pak:
+        assert "data/blue.tga.ktx2" in pak.namelist()
+        assert "data/red.tga.ktx2" not in pak.namelist()
+    deploy([])
+    assert not archive.exists()
+
 
 def test_pack_cache_depends_on_assets_not_game_binary(tmp_path):
     pytest.importorskip("compression.zstd")
@@ -423,11 +497,11 @@ def test_pack_cache_depends_on_assets_not_game_binary(tmp_path):
     texture.write_bytes(b"art")
     exe = tmp_path / "mc2.exe"
     exe.write_bytes(b"first")
-    key = dp.pack_input_hash(root, tmp_path, pa, {})
+    key = dp.pack_input_hash(root, tmp_path, pa)
     exe.write_bytes(b"second")
-    assert dp.pack_input_hash(root, tmp_path, pa, {}) == key
+    assert dp.pack_input_hash(root, tmp_path, pa) == key
     texture.write_bytes(b"new")
-    assert dp.pack_input_hash(root, tmp_path, pa, {}) != key
+    assert dp.pack_input_hash(root, tmp_path, pa) != key
 
 
 def test_incomplete_receipt_never_reused(recorded_payload):
@@ -452,7 +526,7 @@ def test_lane_reuses_verified_pack_until_new_loose_asset_appears(recorded_payloa
     (target / dp.PAK_REL).write_bytes(b"stock")
     (target / "paks/pack-manifest.json").write_text(json.dumps(packed))
     parts = {name: dp.sha256_file(target / name) for name in (dp.PAK_REL, "paks/pack-manifest.json")}
-    key = dp.pack_input_hash(root, target, pa, packed, stock_key=inputs["stock_pak"])
+    key = dp.pack_input_hash(root, target, pa, packed=packed, stock_key=inputs["stock_pak"])
     (target / ".pack-inputs.json").write_text(json.dumps({"inputs": key, "outputs": parts}))
     hashes = {name: (digest, (target / name).stat().st_size) for name, digest in parts.items()}
     hashes[rel] = (dp.sha256_file(output), 3)
