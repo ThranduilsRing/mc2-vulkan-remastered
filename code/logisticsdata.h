@@ -188,6 +188,8 @@ public:
 	std::vector<LayoutNote>	takeLayoutNotes() { return std::move( layoutNotes ); }
 	// The one-line notice of a load that restored mechs with changes (stock loadout, or a mech that could not come back), handed out once.
 	std::string				takeLoadNotice() { return std::exchange( loadNotice, std::string() ); }
+	// A mission start that could not deploy some force-group mechs: the mech bay shows this line once when the player is back.
+	void					setLoadNotice( std::string notice ) { loadNotice = std::move( notice ); }
 
 	void				setMissionCompleted();
 	long				updateAvailability();
