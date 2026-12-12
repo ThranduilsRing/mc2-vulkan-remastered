@@ -109,7 +109,7 @@ def test_legacy_selection_and_exclusions_are_preserved():
     assert 'g.mods.empty()' in rules
     for mod in ("magic-brain-1.45", "mw5_mechs", "mw5-vehicles", "bt2018_mechs", "sample_"):
         assert mod in catalogue
-    defaults = rules.split("inline GameRules newCampaignDefaults()", 1)[1].split("enum class Kind", 1)[0]
+    defaults = rules.split("inline GameRules newCampaignDefaults(bool stockCampaign = true)", 1)[1].split("enum class Kind", 1)[0]
     assert 'stockCampaign ? 0 : 1' in defaults   # stock campaign: stock AI; mod campaigns: Magic Enhanced AI (owner 12-11).
     assert 'magic-ballistic-weapons' not in defaults # the weapon rebalance is opt-in (owner 12-11)
     assert 'r.mods = "compat-core"' in defaults
@@ -127,7 +127,7 @@ def test_shared_launch_and_separate_defaults():
     dialog = _text("code/gamerulesdialog.cpp")
     assert 'modsPanel.setDefsElementVisible("game.mcl_gamerules.button.accept", false)' in dialog
     assert 'modsPanel.setDefsElementVisible("game.mcl_gamerules.button.back", false)' in dialog
-    assert 'owner->working.mods = mc2::rules::newCampaignDefaults().mods;' in dialog
+    assert 'owner->working.mods = mc2::rules::newCampaignDefaults( PlayerFrontEnd::activeModId().empty() ).mods;' in dialog
     defaults = dialog.split('else if ( who == kDefaults )', 1)[1].split('else if ( who == kPreset )', 1)[0]
     assert 'working.mods = std::move(mods);' in defaults
     page = _text("data/defs/ui/packages/default/game/mcl_gamerules.fit")
