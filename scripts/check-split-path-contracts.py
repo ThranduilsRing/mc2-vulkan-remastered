@@ -216,21 +216,21 @@ ISLANDS = {
         "native VK tier-1 island (VULKAN-BACKEND-L6/P-ladder): structural rewrite of the GL pass (Vulkan bindings/push-constants/SPIR-V), NOT a text-lockstep sibling. Parity is enforced at runtime pixel level per RendererFeatureRegistry convention (VK arc GL/VK visual capture pairs, VFX-9 2026-07-16 + tier1 smoke), not by RULE4 hash lockstep. Declared island-only at MERGE-WAVE-2 checker reconcile 2026-07-22.",
     "shaders/vulkan/mech_tier1.frag":
         "native VK tier-1 island (VULKAN-BACKEND-L6/P-ladder): structural rewrite of the GL pass (Vulkan bindings/push-constants/SPIR-V), NOT a text-lockstep sibling. Parity is enforced at runtime pixel level per RendererFeatureRegistry convention (VK arc GL/VK visual capture pairs, VFX-9 2026-07-16 + tier1 smoke), not by RULE4 hash lockstep. Declared island-only at MERGE-WAVE-2 checker reconcile 2026-07-22.",
-    "shaders/vulkan/postprocess_visual.frag":
+    "shaders/vulkan/postprocess_visual.frag.slang":
         "native VK tier-1 island (VULKAN-BACKEND-L6/P-ladder): structural rewrite of the GL pass (Vulkan bindings/push-constants/SPIR-V), NOT a text-lockstep sibling. Parity is enforced at runtime pixel level per RendererFeatureRegistry convention (VK arc GL/VK visual capture pairs, VFX-9 2026-07-16 + tier1 smoke), not by RULE4 hash lockstep. Declared island-only at MERGE-WAVE-2 checker reconcile 2026-07-22.",
-    "shaders/vulkan/present_encode.frag":
+    "shaders/vulkan/present_encode.frag.slang":
         "Vulkan-only HDR10/scRGB present encoding; SDR keeps its original blit. H3 transfer doctests and forced-HDR F16 proof cover the display seam.",
     "shaders/vulkan/motion_vectors.frag":
         "Vulkan-only camera motion vectors by depth reprojection (temporal track, docs/plans/2026-11-06-temporal-aa.md); no GL counterpart. Graded by the Graphics Options motion-vector debug view and pan captures.",
     "shaders/vulkan/motion_vectors_debug.frag":
         "Vulkan-only debug inset of the motion-vector target (Graphics Options checkbox); no GL counterpart.",
-    "shaders/vulkan/aa_fxaa.frag":
+    "shaders/vulkan/aa_fxaa.frag.slang":
         "Vulkan-only spatial AA after output and before HUD. Matched off/SMAA/FXAA/CMAA2 day/night captures and GPU timestamps grade this pass.",
-    "shaders/vulkan/aa_smaa_edges.frag":
+    "shaders/vulkan/aa_smaa_edges.frag.slang":
         "Vulkan-only reference SMAA 1x, display-encoded edge detection. Matched day/night readability captures grade the three-pass chain.",
-    "shaders/vulkan/aa_smaa_weights.frag":
+    "shaders/vulkan/aa_smaa_weights.frag.slang":
         "Vulkan-only reference SMAA 1x weights with upstream area/search lookups; no GL AA counterpart. Matched day/night readability captures grade the chain.",
-    "shaders/vulkan/aa_smaa_blend.frag":
+    "shaders/vulkan/aa_smaa_blend.frag.slang":
         "Vulkan-only reference SMAA 1x neighborhood blending before HUD; no history or GL AA counterpart. Matched day/night readability captures grade the chain.",
     "shaders/vulkan/screen_shadow_soften.frag":
         "Vulkan-only screen-space shadow softening (owner 12-08); no GL counterpart. Graded on night/day low-angle captures of a shadow edge near and far.",

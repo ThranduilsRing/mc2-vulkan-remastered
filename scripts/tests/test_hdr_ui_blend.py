@@ -71,5 +71,6 @@ def test_hdr_ui_blend_inventory():
         assert re.findall(rf"color_attachment\[0\]\.{field}BlendFactor = (\w+);", imgui) == ["VK_BLEND_FACTOR_" + factor]
     for field in ("colorBlendOp", "alphaBlendOp"):
         assert re.findall(rf"color_attachment\[0\]\.{field} = (\w+);", imgui) == ["VK_BLEND_OP_ADD"]
-    encode = (ROOT / "shaders/vulkan/present_encode.frag").read_text()
+    encode_src = ROOT / "shaders/vulkan/present_encode.frag.slang"
+    encode = (encode_src if encode_src.is_file() else ROOT / "shaders/vulkan/present_encode.frag").read_text()
     assert encode.count("hdrUiComposite(scene.") == 3

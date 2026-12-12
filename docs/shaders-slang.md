@@ -37,6 +37,17 @@ spirv-cross; `shader_common.find_tool`). Minimum version pinned in `tools/slang/
   `texture2D` / `sampler` entries in the sidecar `samplers` list with `set` and `binding`.
   GLSL `noperspective` varyings are spelled `noperspective` in Slang (`nointerpolation`
   would emit SPIR-V `Flat`, a different decoration).
+- GLSL `mix(a, b, t)` is `lerp(a, b, t)` in Slang; a GLSL bool-vector `mix` select is spelled
+  with per-component ternaries. Integer textures are combined samplers too:
+  `Sampler2D<uint4>` preserves a GLSL `usampler2D` descriptor.
+- Matrix constructors differ: GLSL `mat3(a,b,c, d,e,f, g,h,i)` fills columns, Slang's
+  `float3x3(...)` fills rows. Transpose the scalar order (`float3x3(a,d,g, b,e,h, c,f,i)`) to
+  keep the same matrix; `-matrix-layout-column-major` covers buffer storage only. Verify the
+  multiply in disassembly (Slang may emit `OpVectorTimesMatrix` over transposed storage where
+  glslang emits `OpMatrixTimesVector`; per-component results must agree).
+- Third-party dual-language headers (e.g. `3rdparty/smaa/SMAA.hlsl`) are consumed unchanged
+  through their custom-shading-language porting layer (`SMAA_CUSTOM_SL` plus local
+  `SMAATexture2D`/`SMAASample*` macros over `Sampler2D<float4>`), not through `-allow-glsl`.
 - Bake, variant build and artifact checks reject implicit or duplicate descriptors and check
   set-0 UBO/SSBO slots against `binding-slot-occupancy.json`. Slots are multiplexed per pass;
   a registered slot alone does not establish pipeline compatibility. Other sets retain their
