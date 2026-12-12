@@ -44,14 +44,14 @@ def _own_claim(name, held):
     return None
 
 
-def _pick(infos, held, name, branch):
+def _pick(infos, held, name, branch, start):
     own = _own_claim(name, held)
     if own:
         return own, False
     cont = lane_slot._continuation_slot(infos, branch) if branch else None
     if cont:
         return cont
-    return lane_slot.pick_slot(infos)
+    return lane_slot.pick_slot(infos, start)
 
 
 def claim(name, branch=None, base=None, reset_branch=False):
@@ -65,15 +65,15 @@ def claim(name, branch=None, base=None, reset_branch=False):
     with _queue_lock(directory):
         held = lane_slot.claims()
         infos = [lane_slot.slot_info(p, set(held)) for p in POOL]
-        picked = _pick(infos, held, name, branch)
-        if not picked:
-            sys.exit(f"claim: all {len(POOL)} pool roots are busy (dirty, claimed or unmerged); run `make_wt.py status`")
-        path, create = picked
         if branch:
             switch_args, start = lane_slot.branch_plan(branch, base, reset_branch)
         else:
             start = base or lane_slot.integration()
             switch_args = ["switch", "--detach", start]
+        picked = _pick(infos, held, name, branch, start)
+        if not picked:
+            sys.exit(f"claim: all {len(POOL)} pool roots are busy (dirty, claimed or unmerged); run `make_wt.py status`")
+        path, create = picked
         if create or not os.path.isdir(path) or not infos[POOL.index(path)]["exists"]:
             rc, _, err = lane_slot.git(lane_slot.MAIN_ROOT, "worktree", "add", "--detach", path, start)
             if rc:

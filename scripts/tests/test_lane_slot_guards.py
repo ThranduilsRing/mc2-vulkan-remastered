@@ -89,8 +89,9 @@ def test_slot_claim_covers_selection_switch_and_registration(tmp_path, monkeypat
         assert held, "slot selection must hold the acquisition lock"
         return set()
     monkeypatch.setattr(lane_slot, "claimed_worktrees", claims)
-    monkeypatch.setattr(lane_slot, "pick_slot", lambda slots: (str(tmp_path), False))
-    monkeypatch.setattr(lane_slot, "SLOT_PATHS", [])
+    monkeypatch.setattr(lane_slot, "SLOT_PATHS", [str(tmp_path)])
+    monkeypatch.setattr(lane_slot, "slot_info", lambda path, claimed: dict(
+        path=path, exists=True, clean=True, claimed=False, merged=True))
     monkeypatch.setattr(lane_slot, "branch_plan", lambda *a: (["switch", "b"], "b"))
     def git(*args):
         if args[1:] == ("rev-parse", "--git-common-dir"):
