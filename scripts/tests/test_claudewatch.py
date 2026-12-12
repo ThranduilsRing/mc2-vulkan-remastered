@@ -7,6 +7,7 @@ ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 for d in ("tools/ops", "tools/claudewatch", "tools/box", "scripts"):
     sys.path.insert(0, os.path.join(ROOT, d))
 sys.path.insert(0, os.path.join(ROOT, "tools"))
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))   # sibling test_watchdog under --import-mode=importlib (scoped runner)
 import box_qc  # noqa: E402
 import claudewatch as cw  # noqa: E402
 import watchdog as wd  # noqa: E402
