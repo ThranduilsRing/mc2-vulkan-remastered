@@ -198,6 +198,7 @@ def run(cmd, log, **kw):
 def gate_env():
     return dict(os.environ, TEMP=G + "/tmp", TMP=G + "/tmp", TMPDIR=G + "/tmp", PYTHONUTF8="1",
                 MC2_BUILD_JOBS="3", MC2_BUILD_TOKENS="0", MC2_COMPILE_CACHE="0", MC2_GATE_EROOT=G + "/drv/E",
+                MC2_ALLOW_COLD="1",   # the gate tree sits outside the sccache-covered roots by design; the harnesses stage (--compile-cache) would otherwise exit "[sccache] REFUSED"
                 MC2_NO_CPU_PIN="1",   # CPU_SPLIT is the PC's 16-CPU split; on the 8-thread laptop it would pin 7 jobs to 4 CPUs
                 # the laptop's only fixed drive is C: (its E: is a card reader): every E:-rooted gate path lives under drv/E
                 MC2_GATE_REUSE_ROOT=G + "/drv/E/mc2-installs/_gate-reuse", MC2_STAGE_BASE=G + "/drv/E/mc2-installs",
