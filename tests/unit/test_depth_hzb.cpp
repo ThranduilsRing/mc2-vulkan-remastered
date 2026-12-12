@@ -27,6 +27,7 @@
 // MUST reproduce these exact rules; if a reusable helper is later promoted
 // into RenderCore, port these tests to call it instead of the locals here.
 #include "doctest.h"
+#include "../../RenderCore/water_hzb.h"
 
 #include <algorithm>
 #include <cstdint>
@@ -133,6 +134,37 @@ uint32_t hzbMipCount2D(uint32_t w, uint32_t h) {
 } // namespace
 
 TEST_SUITE("DepthHZB") {
+
+TEST_CASE("Water HZB needs a matching submitted frame, generation and extent") {
+    using mc2::water_hzb::Stamp;
+    constexpr Stamp stamp{8, 3, 5, 3};
+    CHECK(stamp.matches(8, 3, 5, 3));
+    CHECK_FALSE(stamp.matches(10, 3, 5, 3));
+    CHECK_FALSE(stamp.matches(8, 4, 5, 3));
+    CHECK_FALSE(stamp.matches(8, 3, 6, 3));
+    CHECK_FALSE(Stamp{}.matches(0, 0, 5, 3));
+}
+
+TEST_CASE("Water HZB keeps uncertain tiles and requires strict separation at every cell") {
+    using namespace mc2::water_hzb;
+    float cells[] = {.75f, .75f, .75f, .75f, .75f, .75f};
+    Footprint tile{1, 1, 4, 2, .5f, true};
+    const auto hidden = [&] { return occluded(tile, 5, 3, 1, cells, .125f); };
+    CHECK(hidden());
+    cells[5] = .625f;
+    CHECK_FALSE(hidden());
+    cells[5] = .5f;
+    CHECK_FALSE(occluded(tile, 5, 3, 1, cells, 0));
+    cells[5] = .75f;
+    cells[1] = 0;
+    CHECK_FALSE(hidden());
+    cells[1] = .75f;
+    tile.bounded = false;
+    CHECK_FALSE(hidden());
+    tile.bounded = true;
+    tile.left = -1;
+    CHECK_FALSE(hidden());
+}
 
 // --- Depth convention ------------------------------------------------------
 

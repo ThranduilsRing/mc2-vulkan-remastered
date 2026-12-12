@@ -290,6 +290,18 @@ static int run_water(
 
     // Lazy init / rebuild on size change.
     mc2vk::VulkanContext& slotCtx = mc2vk::getOrCreateEngineVulkanContext();
+    static const bool probeHzb = mc2::gate::get<"MC2_PERF_WATER_HZB">();
+    if (probeHzb) {
+        ZoneScopedN("VKIsl.Water.HzbAvailability");
+        const auto* pp = getGosPostProcess();
+        [[maybe_unused]] const bool ready = pp && pp->hasWaterHzb(slotCtx.frameContext().frame, w, h);
+        TracyPlot("Water.HZB.Available", static_cast<int64_t>(ready));
+        TracyPlot("Water.HZB.Fallback", static_cast<int64_t>(!ready));
+        // TODO(PERF-57): bind same-view levels for diagnostics after bounding shoreline,
+        // FFT and swell XY with flat-plane Z. Compare against water_hzb::occluded.
+        // TODO(PERF-57): compact only proven rejects before coverage. Preserve reflection
+        // mask dilation and never cull reflected casters with main-view depth.
+    }
     if (WaterIsland* parked = parkedIsland(); parked && parked->lowQuality != (mc2::options::current().baseQuality < 2))
         slotCtx.retireIsland(mc2vk::IslandSlot::Water);
     if (WaterIsland* parked = parkedIsland(); parked && (parked->w != w || parked->h != h || parked->sceneGen != mc2SharedSceneColorGeneration()) && !resize_keep(parked, w, h)) {

@@ -4,6 +4,7 @@
 #include "vulkan_shadow_island_live.h"
 #include "vulkan_color_prop_island.h"
 #include "../../RenderCore/hzb_prop_bounds.h"
+#include "../../RenderCore/water_hzb.h"
 #include <bit>
 #include <array>
 #include <algorithm>
@@ -98,6 +99,7 @@ const VkFormat kLevelFmt = VK_FORMAT_R32_SFLOAT;
 } // namespace
 
 struct gosPostProcess::VkPostHzbNative {
+    mc2::water_hzb::Stamp waterStamp;
     bool disabled = false;
     bool inited = false;
     int  width = 0, height = 0, mipCount = 0;
@@ -649,8 +651,17 @@ void gosPostProcess::prewarmVkHzb(uint32_t propGeneration) {
     if(!build_prop_cull(*s,1024)) destroy_state(s);
 }
 
+bool gosPostProcess::hasWaterHzb(uint64_t frame, int w, int h) const
+{
+    const auto* s = vkPostHzbNative_.get();
+    return s && s->inited && !s->disabled && s->depthRes == mc2SharedSceneDepthGetResource() &&
+           s->waterStamp.matches(frame, mc2SharedSceneColorGeneration(), w, h);
+}
+
 bool gosPostProcess::runVkPostHzbNative(const Mc2ColorPropFeed& feed, uint32_t generation, void* instancesBuffer, void** maskBuffer, uint64_t* maskGeneration)
 {
+    static const bool probeWater = mc2::gate::get<"MC2_PERF_WATER_HZB">();
+    if (probeWater && vkPostHzbNative_) vkPostHzbNative_->waterStamp = {};
     g_health.runtimeGate = hzbEnabled_ ? 1 : 0;
     if (maskBuffer) *maskBuffer = nullptr;
     if (maskGeneration) *maskGeneration = 0;
@@ -931,6 +942,8 @@ bool gosPostProcess::runVkPostHzbNative(const Mc2ColorPropFeed& feed, uint32_t g
     s->previousCount = feed.count;
     *maskBuffer = reinterpret_cast<void*>(s->visibility.get());
     *maskGeneration = s->visibilityGeneration;
+    if (probeWater)
+        s->waterStamp = {ctx.frameContext().frame, mc2SharedSceneColorGeneration(), s->width, s->height};
     ++hzbBuildCount_;
     g_health.copyDepthOps = 0;
     g_health.readbackOps = 0;
