@@ -2493,11 +2493,12 @@ flags:
     smoke_passthrough: true
     verified: true
   - name: MC2_TERRAIN_CACHE_DETAIL
-    kind: Bool
-    default: true
-    rule: Lead0Kill
+    kind: Int
+    default: 2
+    rule: Prefix
     owner: terrain
-    doc: "TERRAIN-CACHE-PROTO: one live high-pass detail tap on top of the cached normal and material AO, near the camera (0 off)."
+    doc: "TERRAIN-CACHE-PROTO: near detail: 0 cached only, 1 live high-pass, 2 live normal and material AO."
+    range: {lo: 0, hi: 2, style: clamp}
     smoke_passthrough: true
     verified: true
   - name: MC2_TERRAIN_CACHE_TEXEL

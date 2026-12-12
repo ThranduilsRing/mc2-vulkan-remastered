@@ -312,7 +312,7 @@ std::optional<TerrainCacheBake> terrainCacheUpdate(TerrainIsland* s, const Mc2Te
         info.level[l][0] = c->texel[l];
         info.level[l][1] = 1.0f / (c->texel[l] * kSide);
         info.level[l][2] = l == 0 ? c->texel[l] * 192.0f : c->texel[l] * 128.0f;
-        info.level[l][3] = mc2::gate::get<"MC2_TERRAIN_CACHE_DETAIL">() ? 1.0f : 0.0f;
+        info.level[l][3] = static_cast<float>(mc2::gate::get<"MC2_TERRAIN_CACHE_DETAIL">());
         if (any) {   // world space: x as is, y negated (min/max swap), shrunk by a filter border
             const float border = c->texel[l] * 16.0f;
             info.rect[l][0] = x0 * tileWu + border; info.rect[l][2] = x1 * tileWu - border;
