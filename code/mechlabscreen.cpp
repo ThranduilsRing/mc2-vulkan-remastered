@@ -2163,6 +2163,14 @@ void MechLabScreen::endDrag( )
 	
 }
 
+// The dedicated Classic slot of the n-th installed electronics part (sensor, ECM, probe): upper-left corner of the mech preview.
+// Electronics are stored off-grid as (-3, -3-id) (logisticsvariant.cpp), so this is the only place they have a screen position.
+static void electronicsSlot( int n, long& x, long& y )
+{
+	x = static_cast<long>( ml::kPreview.x ) + 8 + n * ( 2 * static_cast<long>( ml::kCellW ) + 6 );
+	y = static_cast<long>( ml::kPreview.y ) + 4;
+}
+
 void MechLabScreen::getMouseDiagramCoords( long& x, long& y )
 {
 
@@ -2189,6 +2197,29 @@ void MechLabScreen::getMouseDiagramCoords( long screenX, long screenY, long& x, 
 
 	long mouseX = screenX;
 	long mouseY = screenY;
+
+	// over an installed sensor / ECM / probe in its dedicated slot: address it by its off-grid key so it can be picked up or inspected
+	{
+		long ids[128], xs[128], ys[128];
+		long count = 128;
+		pVariant->getComponentsWithLocation( count, ids, xs, ys );
+		int shown = 0;
+		for ( int i = 0; i < count; i++ )
+		{
+			LogisticsComponent* pc = LogisticsData::instance->getComponent( ids[i] ).transform([](auto ref) { return &ref.get(); }).value_or(nullptr);
+			if ( !pc || !pc->isElectronics() )
+				continue;
+			long slotX, slotY;
+			electronicsSlot( shown++, slotX, slotY );
+			if ( mouseX >= slotX && mouseX < slotX + pc->getComponentWidth() * static_cast<long>( ml::kCellW )
+				&& mouseY >= slotY && mouseY < slotY + pc->getComponentHeight() * LogisticsComponent::YICON_FACTOR )
+			{
+				x = -3;
+				y = -3 - pc->getID();
+				return;
+			}
+		}
+	}
 
 	// are we in the right area?
 	if ( mouseX >= rects[6].left() 
@@ -2259,6 +2290,7 @@ void MechLabScreen::updateDiagram()
 
 
 	pVariant->getComponentsWithLocation(  componentCount, IDArray, xLocs, yLocs );
+	int electronicsShown = 0;
 	for ( int i = 0; i < componentCount; i++ )
 	{
 		LogisticsComponent* pComponent = LogisticsData::instance->getComponent( IDArray[i] ).transform([](auto ref) { return &ref.get(); }).value_or(nullptr);
@@ -2270,7 +2302,13 @@ void MechLabScreen::updateDiagram()
 		{
 			xLoc =	rects[6].left();
 			yLoc = rects[6].top();
-			 
+
+		}
+		else if ( pComponent->isElectronics() )
+		{
+			// Sensors, ECM and probes are stored off-grid ((-3, -3-id), logisticsvariant.cpp) and have a dedicated slot in the
+			// upper-left corner of the preview, like the original sensor indicators. The grid maths above would put them off screen.
+			electronicsSlot( electronicsShown++, xLoc, yLoc );
 		}
 
 		int sizeX = pComponent->getComponentWidth();
