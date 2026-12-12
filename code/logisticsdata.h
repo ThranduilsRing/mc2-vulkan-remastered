@@ -402,6 +402,7 @@ private:
 	mc2::prewarm::Job m_phaseBJob;
 	bool m_phaseAComplete = false;
 	bool m_phaseBComplete = false;
+	std::vector<std::string> savedChassisWanted;	// chassis stems a loading save owns: the catalog offers them even without Purchase All
 
 	void addVehicle( long fitID, PacketFile& objectFile, float scale, long nameID = 0, std::string_view csvName = {}, std::string_view freeName = {} );
 	bool openLooseChassisFit( FitIniFile& file, std::string_view csvName ) const;
