@@ -282,7 +282,12 @@ bool TerrainFieldStore::setMaterialNormals(std::span<const RenderCore::KtxImage>
             array->pixels.insert(array->pixels.end(), begin, begin + static_cast<ptrdiff_t>(bytes));
         }
     }
+    // TERRAIN-READS-3: a constant cliff displacement lets the shader drop every read of it. BC7 is not decoded here, so it stays false.
+    bool flat = rgba8 && layers.size() > 5;
+    if (flat)
+        for (size_t t = 3; t < layers[5].pixels.size() && flat; t += 4) flat = layers[5].pixels[t] == 255;
     materialNormals_ = {std::move(array), static_cast<uint32_t>(layers.size()), nextVersion()};
+    materialNormals_.cliffDisplacementFlat = flat;
     return true;
 }
 
