@@ -17,15 +17,14 @@
 // Convention matches ssao.frag: reverse-Z, far=0 (sky ~0.0), TexCoord is the
 // interpolated [0,1] screen UV from the fullscreen triangle (ssao.vert shape),
 // no Y-flip needed (shared images are the very texels GL samples).
-#version 450
-#extension GL_GOOGLE_include_directive : require
+// Slang port of cloud_shadow.frag -- interface preserved exactly (location 0
+// in/out, set 0 bindings 0/1) -- see SLANG-CONVERT batch 04. The `row_major`
+// spelling on invViewProj emits the same ColMajor SPIR-V storage as GLSL's
+// default mat4; Slang then reads the matrix as the GLSL transpose, so the
+// reconstruction is mul(transpose(u.invViewProj), v) (docs/shaders-slang.md).
+#include "include/cloud_field.slang"
 
-#define PREC highp
-
-layout(location = 0) in  vec2 TexCoord;
-layout(location = 0) out PREC vec4 FragColor;
-
-layout(set = 0, binding = 0) uniform sampler2D sceneDepthTex;
+[[vk::binding(0, 0)]] Sampler2D<float4> sceneDepthTex;
 
 // std140 offsets (cross-checked offline by tools/check_ubo_layout.py label
 // screenfx_cloud against the CPU POD in vulkan_post_screenfx_native.cpp):
@@ -39,10 +38,10 @@ layout(set = 0, binding = 0) uniform sampler2D sceneDepthTex;
 //   cloudEnable    @ 96  (int)
 //   cloudWaterElev @100  cloudWaterScale @104 (floats)
 //   sunDirCloudH   @112  (vec4: xyz unit vector toward sun, Z-up; w cloud-base height wu)
-layout(set = 0, binding = 1, std140) uniform CloudFxParams {
-    mat4  invViewProj;
-    vec2  cloudScroll;
-    vec2  cloudThreshold;
+struct CloudFxParams {
+    row_major float4x4 invViewProj;
+    float2  cloudScroll;
+    float2  cloudThreshold;
     float timeSec;
     float cloudScale;
     float cloudStrength;
@@ -50,76 +49,66 @@ layout(set = 0, binding = 1, std140) uniform CloudFxParams {
     int   cloudEnable;
     float cloudWaterElev;
     float cloudWaterScale;
-    vec4  sunDirCloudH;
-    vec4  fowParams;       // @128 x = circle count, y = strength, z = feather
-    vec4  fowCircles[64];  // @144 xy = world centre, z = radius (wu)
-} u;
+    float4  sunDirCloudH;
+    float4  fowParams;       // @128 x = circle count, y = strength, z = feather
+    float4  fowCircles[64];  // @144 xy = world centre, z = radius (wu)
+};
 
-// Aliases so the ported GL block below stays textually VERBATIM.
-#define inverseViewProj  u.invViewProj
-#define u_time           u.timeSec
-#define u_cloudScale     u.cloudScale
-#define u_cloudScroll    u.cloudScroll
-#define u_cloudStrength  u.cloudStrength
-#define u_cloudThreshold u.cloudThreshold
-#define u_cloudOctaves   u.cloudOctaves
-#define u_cloudEnable    u.cloudEnable
-#define u_sunDirCloudH   u.sunDirCloudH
+[[vk::binding(1, 0)]]
+ConstantBuffer<CloudFxParams> u;
 
-#include "include/cloud_field.glsl"
-
-vec3 reconstructWorldPos(vec2 uv, float depth)
+float3 reconstructWorldPos(float2 uv, float depth)
 {
-    vec2 ndc_xy = uv * 2.0 - 1.0;
+    float2 ndc_xy = uv * 2.0 - 1.0;
     // glClipControl(ZERO_TO_ONE): window depth and NDC z share [0,1]; pass through.
-    vec4 worldPos4 = inverseViewProj * vec4(ndc_xy, depth, 1.0);
+    float4 worldPos4 = mul(transpose(u.invViewProj), float4(ndc_xy, depth, 1.0));
     return worldPos4.xyz / worldPos4.w;
 }
 
 // Part-d contract: shafts call cloudCover(sunProject(p)) at marched points.
 // sunProject: ground-plane position of the cloud-layer point on the ray from wp toward the sun.
-vec2 sunProject(vec3 wp)
+float2 sunProject(float3 wp)
 {
-    float minSun = u_cloudEnable == 2 ? 0.03 : 0.2588;
-    return wp.xy + u_sunDirCloudH.xy * ((cloudCenter - wp.z) / max(u_sunDirCloudH.z, minSun));
+    float minSun = u.cloudEnable == 2 ? 0.03 : 0.2588;
+    return wp.xy + u.sunDirCloudH.xy * ((cloudCenter - wp.z) / max(u.sunDirCloudH.z, minSun));
 }
 
 // 0 clear .. 1 covered. Reads only the UBO.
-float cloudCover(vec2 groundXY)
+float cloudCover(float2 groundXY)
 {
-    vec2 uv = groundXY * u_cloudScale + u_time * u_cloudScroll;
-    return cloudCoverage(uv, u_cloudThreshold, u_cloudOctaves);
+    float2 uv = groundXY * u.cloudScale + u.timeSec * u.cloudScroll;
+    return cloudCoverage(uv, u.cloudThreshold, u.cloudOctaves);
 }
 
-void main()
+[shader("fragment")]
+float4 main([[vk::location(0)]] float2 TexCoord) : SV_Target0
 {
-    float depth = texture(sceneDepthTex, TexCoord).r;
+    float depth = sceneDepthTex.Sample(TexCoord).r;
     // reverse-Z: far/cleared depth ~0.0 (sky/background). Leave it untouched.
     if (depth <= 0.0001) {
-        FragColor = vec4(1.0);
-        return;
+        return float4(1.0);
     }
 
-    vec3 worldPos = reconstructWorldPos(TexCoord, depth);
+    float3 worldPos = reconstructWorldPos(TexCoord, depth);
 
     // Water pixels (depth-reconstructed z at the water plane) get the darkening scaled by cloudWaterScale.
     float factor = 1.0;
-    if (u_cloudEnable != 0) {
+    if (u.cloudEnable != 0) {
         float k = worldPos.z < u.cloudWaterElev + 0.5 ? u.cloudWaterScale : 1.0;
-        float sunWeight = u_cloudEnable == 2 ? smoothstep(0.02, 0.12, u_sunDirCloudH.z)
+        float sunWeight = u.cloudEnable == 2 ? smoothstep(0.02, 0.12, u.sunDirCloudH.z)
             * (1.0 - smoothstep(cloudCenter - cloudHalfHeight, cloudCenter + cloudHalfHeight, worldPos.z)) : 1.0;
-        factor = 1.0 - k * u_cloudStrength * sunWeight * cloudCover(sunProject(worldPos));
+        factor = 1.0 - k * u.cloudStrength * sunWeight * cloudCover(sunProject(worldPos));
     }
     // Fog of war: darken outside every home unit's visual range (sky skipped above).
     int fowN = int(u.fowParams.x);
     if (fowN >= 0 && u.fowParams.y > 0.0) {
         float cov = 0.0;
         for (int i = 0; i < fowN; ++i) {
-            vec4 c = u.fowCircles[i];
+            float4 c = u.fowCircles[i];
             cov = max(cov, 1.0 - smoothstep(c.z * (1.0 - u.fowParams.z), c.z, distance(worldPos.xy, c.xy)));
         }
         factor *= 1.0 - u.fowParams.y * (1.0 - cov);
     }
 
-    FragColor = vec4(vec3(factor), 1.0);
+    return float4(float3(factor), 1.0);
 }
