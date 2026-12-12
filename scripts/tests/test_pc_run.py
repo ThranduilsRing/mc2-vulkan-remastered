@@ -18,6 +18,12 @@ def flat(step):
     return [" ".join(map(str, (c["argv"] if isinstance(c, dict) and "argv" in c else c.get("shell") if isinstance(c, dict) else c))) for c in step.cmds]
 
 
+def test_unit_rows_use_direct_builders_default_tree(tmp_path):
+    for row in ("unit", "unit:test_vk_rt_scene"):
+        cmd = pc_run.plan(row, ctx(tmp_path)).cmds[0]
+        assert "--compile-cache" in cmd and "--build-root" not in cmd
+
+
 def test_profile_8_and_16_cores():
     p8, p16 = pc_profile.profile(8), pc_profile.profile(16)
     assert (p8["jobs"], p8["build_pool"], p8["pytest_workers"]) == (4, 12, 3)

@@ -155,7 +155,7 @@ def plan(row: str, ctx: Ctx) -> Step:
         return Step(r, name, "cpu", [[PY, "-B", "-m", "pytest", *args, "-q", "-p", "no:cacheprovider", "-n", str(pc_profile.pytest_workers())]], 3600, needs_build=False)
     if r == "unit" or r.startswith("unit:"):
         only = r.partition(":")[2]
-        cmd = [PY, "tools/build_contract_harnesses.py", "--run", "--unit", "--unit-only", "--compile-cache", j, "--build-root", str(ctx.repo / "build-cc-tests")]
+        cmd = [PY, "tools/build_contract_harnesses.py", "--run", "--unit", "--unit-only", "--compile-cache", j]
         if only:
             cmd += ["--only", only]
         return Step(r, name, "cpu", [cmd], 3600, needs_build=False)
