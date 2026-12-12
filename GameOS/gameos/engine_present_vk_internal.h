@@ -83,6 +83,8 @@ struct EnginePresentVk::Impl {
     // declined presents keep the fence signaled until a submit can signal it.
     VkCommandBuffer compositeCbufs[mc2vk::kMaxFramesInFlight] = {};
     bool            compositePending = false;
+    bool            compositeSubmitted = false;   // the composite cbuf already went to the queue (recordComposite); the tail submit must not repeat it
+    bool            compositeNoEarly = false;     // the warm record submits and waits for its own composite cbuf
     bool frameFinished = false;
     uint32_t captureFrame = 0, captureFireFrame = 0;
     VkResult lastWsiResult = VK_SUCCESS;
