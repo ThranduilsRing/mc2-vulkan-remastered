@@ -1390,7 +1390,7 @@ def run_contracts(command, cwd, env, runner=None):
         scope = {r for r in re.findall(row_pattern, board, re.M)
                  if re.search(command[command.index("--rows") + 1], r)}
     else:
-        paths = git_output("diff", "--name-only", "-z", base, head).split("\0")
+        paths = [p for p in git_output("diff", "--name-only", "-z", base, head).split("\0") if p]   # an empty diff splits to [""], which matches wildcard declarations and invented "expected 2" rows (nightly 2026-12-12)
         scope = cc.affected_rows(str(cwd), paths) & set(re.findall(row_pattern, board, re.M))
     pc_file = Path(cwd, "scripts/box_contracts_pc_only.txt")
     pc = scope & {line.strip() for line in pc_file.read_text(encoding="utf-8").splitlines()}
