@@ -6,6 +6,7 @@
 #include <string>
 extern uint32_t mc2LightSlotBakedHighWater();
 #include "bdactor_internal.h"
+#include "sim_overlap.h"
 #include "../GameOS/gameos/load_scope.h"
 #include "../RenderCore/axis_convert.h"
 #include "mc2fmt.h"
@@ -165,6 +166,7 @@ void TreeAppearance::touchSerialCommit()
 
 void TreeAppearance::invalidateStaticRegistration()
 {
+	mc2::overlap::assertOwner(mc2::overlap::Owner::Main, "static-registry:TreeAppearance::invalidateStaticRegistration");
 	markTerrainPresentationDirty();
 	// TREE-OVERRIDE-LOD-MVP Task 2: tear down every registered LOD recipe.
 	for (long lod = 0; lod < MAX_LODS; ++lod) {
