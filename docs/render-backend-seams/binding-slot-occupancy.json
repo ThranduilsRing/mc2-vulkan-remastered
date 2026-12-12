@@ -1,6 +1,6 @@
 {
   "summary": {
-    "glsl_blocks_with_binding": 455,
+    "glsl_blocks_with_binding": 497,
     "native_pairs": 4,
     "fails": 0,
     "warns": 1
@@ -53,8 +53,18 @@
       },
       {
         "side": "glsl",
+        "file": "shaders/vulkan/atmosphere_luts.frag",
+        "line": 7,
+        "role": "depthTex",
+        "std": null,
+        "type": "sampler2D",
+        "source": "shaders/vulkan/atmosphere_luts.frag",
+        "branch": {}
+      },
+      {
+        "side": "glsl",
         "file": "shaders/vulkan/cloud_shadow.frag",
-        "line": 31,
+        "line": 28,
         "role": "sceneDepthTex",
         "std": null,
         "type": "sampler2D",
@@ -137,12 +147,12 @@
       },
       {
         "side": "glsl",
-        "file": "shaders/vulkan/hzb_reduce.frag",
-        "line": 5,
-        "role": "uSrc",
+        "file": "shaders/vulkan/hzb_reduce.comp",
+        "line": 12,
+        "role": "uDepth",
         "std": null,
         "type": "sampler2D",
-        "source": "shaders/vulkan/hzb_reduce.frag",
+        "source": "shaders/vulkan/hzb_reduce.comp",
         "branch": {}
       },
       {
@@ -311,6 +321,16 @@
       },
       {
         "side": "glsl",
+        "file": "shaders/vulkan/screen_shadow_soften.frag",
+        "line": 16,
+        "role": "sceneDepthTex",
+        "std": null,
+        "type": "sampler2D",
+        "source": "shaders/vulkan/screen_shadow_soften.frag",
+        "branch": {}
+      },
+      {
+        "side": "glsl",
         "file": "shaders/vulkan/shadow_bake_bc4.comp",
         "line": 7,
         "role": "Bc4Level",
@@ -440,8 +460,8 @@
         "type": "uniform",
         "source": "shaders/vulkan/include/terrain_frame_ubo_vk.glsl",
         "branch": {
-          "8": 0,
-          "10": 0
+          "9": 0,
+          "11": 0
         }
       },
       {
@@ -563,6 +583,16 @@
       },
       {
         "side": "glsl",
+        "file": "shaders/vulkan/volumetric_fog.frag",
+        "line": 14,
+        "role": "depthTex",
+        "std": null,
+        "type": "sampler2D",
+        "source": "shaders/vulkan/volumetric_fog.frag",
+        "branch": {}
+      },
+      {
+        "side": "glsl",
         "file": "shaders/vulkan/water_geom.vert",
         "line": 56,
         "role": "WaterVsParams",
@@ -605,8 +635,28 @@
       },
       {
         "side": "glsl",
+        "file": "shaders/vulkan/atmosphere_luts.comp",
+        "line": 2,
+        "role": "AtmosphereView",
+        "std": "std140",
+        "type": "uniform",
+        "source": "shaders/vulkan/include/atmosphere.glsl",
+        "branch": {}
+      },
+      {
+        "side": "glsl",
+        "file": "shaders/vulkan/atmosphere_luts.frag",
+        "line": 2,
+        "role": "AtmosphereView",
+        "std": "std140",
+        "type": "uniform",
+        "source": "shaders/vulkan/include/atmosphere.glsl",
+        "branch": {}
+      },
+      {
+        "side": "glsl",
         "file": "shaders/vulkan/cloud_shadow.frag",
-        "line": 45,
+        "line": 42,
         "role": "CloudFxParams",
         "std": "std140",
         "type": "uniform",
@@ -626,13 +676,13 @@
       {
         "side": "glsl",
         "file": "shaders/vulkan/edge_fog.frag",
-        "line": 79,
+        "line": 136,
         "role": "EdgeFogParams",
         "std": "std140",
         "type": "uniform",
         "source": "shaders/include/fog_policy.hglsl",
         "branch": {
-          "4": 0
+          "5": 0
         }
       },
       {
@@ -667,12 +717,12 @@
       },
       {
         "side": "glsl",
-        "file": "shaders/vulkan/hzb_reduce.frag",
-        "line": 6,
-        "role": "HzbParams",
-        "std": "std140",
-        "type": "uniform",
-        "source": "shaders/vulkan/hzb_reduce.frag",
+        "file": "shaders/vulkan/hzb_reduce.comp",
+        "line": 14,
+        "role": "uLevel",
+        "std": null,
+        "type": "image2D",
+        "source": "shaders/vulkan/hzb_reduce.comp",
         "branch": {}
       },
       {
@@ -777,6 +827,16 @@
       },
       {
         "side": "glsl",
+        "file": "shaders/vulkan/screen_shadow_soften.frag",
+        "line": 17,
+        "role": "sceneNormalTex",
+        "std": null,
+        "type": "sampler2D",
+        "source": "shaders/vulkan/screen_shadow_soften.frag",
+        "branch": {}
+      },
+      {
+        "side": "glsl",
         "file": "shaders/vulkan/shadow_bake_bc4.comp",
         "line": 8,
         "role": "u_src",
@@ -857,7 +917,7 @@
       {
         "side": "glsl",
         "file": "shaders/vulkan/terrain_tier1.frag",
-        "line": 83,
+        "line": 84,
         "role": "TerrainHeightBuf",
         "std": "std430",
         "type": "buffer",
@@ -936,8 +996,32 @@
       },
       {
         "side": "glsl",
+        "file": "shaders/vulkan/volumetric_fog.comp",
+        "line": 11,
+        "role": "FroxelParams",
+        "std": "std140",
+        "type": "uniform",
+        "source": "shaders/vulkan/include/fog_froxel.glsl",
+        "branch": {
+          "17": 0
+        }
+      },
+      {
+        "side": "glsl",
+        "file": "shaders/vulkan/volumetric_fog.frag",
+        "line": 11,
+        "role": "FroxelParams",
+        "std": "std140",
+        "type": "uniform",
+        "source": "shaders/vulkan/include/fog_froxel.glsl",
+        "branch": {
+          "17": 0
+        }
+      },
+      {
+        "side": "glsl",
         "file": "shaders/vulkan/water_geom.frag",
-        "line": 177,
+        "line": 180,
         "role": "WaterFsParams",
         "std": "std140",
         "type": "uniform",
@@ -979,7 +1063,7 @@
       {
         "side": "glsl",
         "file": "shaders/vulkan/rt_terrain_sun_bake.comp",
-        "line": 24,
+        "line": 26,
         "role": "sunAlphaOn2",
         "std": null,
         "type": "sampler2DArray",
@@ -989,7 +1073,7 @@
       {
         "side": "glsl",
         "file": "shaders/vulkan/terrain_tier1.frag",
-        "line": 118,
+        "line": 137,
         "role": "TerrainVisualHeightBuf",
         "std": "std430",
         "type": "buffer",
@@ -1061,7 +1145,7 @@
       {
         "side": "glsl",
         "file": "shaders/vulkan/rt_terrain_sun_bake.comp",
-        "line": 25,
+        "line": 27,
         "role": "sunAlphaOn3",
         "std": null,
         "type": "sampler2DArray",
@@ -1089,7 +1173,7 @@
         "type": "buffer",
         "source": "shaders/vulkan/include/terrain_frame_vk.glsl",
         "branch": {
-          "8": 0
+          "9": 0
         }
       },
       {
@@ -1119,7 +1203,7 @@
       {
         "side": "glsl",
         "file": "shaders/vulkan/rt_terrain_sun_bake.comp",
-        "line": 26,
+        "line": 28,
         "role": "sunMoverTlas",
         "std": null,
         "type": "accelerationStructureEXT",
@@ -1147,7 +1231,7 @@
         "type": "buffer",
         "source": "shaders/vulkan/include/terrain_frame_vk.glsl",
         "branch": {
-          "8": 0
+          "9": 0
         }
       },
       {
@@ -1195,7 +1279,7 @@
         "type": "buffer",
         "source": "shaders/vulkan/include/terrain_frame_vk.glsl",
         "branch": {
-          "8": 0
+          "9": 0
         }
       },
       {
@@ -1213,7 +1297,7 @@
       {
         "side": "glsl",
         "file": "shaders/vulkan/water_geom.frag",
-        "line": 333,
+        "line": 355,
         "role": "WaterReactive",
         "std": "std430",
         "type": "buffer",
@@ -1245,7 +1329,7 @@
       {
         "side": "glsl",
         "file": "shaders/vulkan/terrain_tier1.frag",
-        "line": 87,
+        "line": 88,
         "role": "u_shorelineMask",
         "std": null,
         "type": "sampler2D",
@@ -1255,7 +1339,7 @@
       {
         "side": "glsl",
         "file": "shaders/vulkan/water_geom.frag",
-        "line": 52,
+        "line": 55,
         "role": "WaterShoreSurface",
         "std": "std430",
         "type": "buffer",
@@ -1287,7 +1371,7 @@
       {
         "side": "glsl",
         "file": "shaders/vulkan/terrain_tier1.frag",
-        "line": 77,
+        "line": 78,
         "role": "u_materialWeights",
         "std": null,
         "type": "sampler2D",
@@ -1309,7 +1393,7 @@
       {
         "side": "glsl",
         "file": "shaders/vulkan/terrain_tier1.frag",
-        "line": 76,
+        "line": 77,
         "role": "u_macroGradient",
         "std": null,
         "type": "sampler2D",
@@ -1348,8 +1432,8 @@
         "source": "shaders/vulkan/include/ground_shadow.glsl",
         "branch": {
           "3": 0,
-          "14": 0,
-          "15": 0
+          "17": 0,
+          "18": 0
         }
       },
       {
@@ -1361,9 +1445,9 @@
         "type": "sampler2D",
         "source": "shaders/vulkan/include/ground_shadow.glsl",
         "branch": {
-          "8": 0,
-          "19": 0,
-          "20": 0
+          "9": 0,
+          "23": 0,
+          "24": 0
         }
       },
       {
@@ -1376,8 +1460,8 @@
         "source": "shaders/vulkan/include/ground_shadow.glsl",
         "branch": {
           "4": 0,
-          "15": 0,
-          "16": 0
+          "18": 0,
+          "19": 0
         }
       },
       {
@@ -1390,8 +1474,8 @@
         "source": "shaders/vulkan/include/ground_shadow.glsl",
         "branch": {
           "1": 0,
-          "12": 0,
-          "13": 0
+          "15": 0,
+          "16": 0
         }
       },
       {
@@ -1404,14 +1488,14 @@
         "source": "shaders/vulkan/include/ground_shadow.glsl",
         "branch": {
           "4": 0,
-          "15": 0,
-          "16": 0
+          "18": 0,
+          "19": 0
         }
       },
       {
         "side": "glsl",
         "file": "shaders/vulkan/water_geom.frag",
-        "line": 214,
+        "line": 224,
         "role": "u_wavePackets",
         "std": null,
         "type": "sampler2DArray",
@@ -1439,7 +1523,7 @@
         "type": "sampler2DArray",
         "source": "shaders/vulkan/include/concrete_detail_vk.glsl",
         "branch": {
-          "30": 0
+          "36": 0
         }
       },
       {
@@ -1451,13 +1535,13 @@
         "type": "sampler2DArray",
         "source": "shaders/vulkan/include/concrete_detail_vk.glsl",
         "branch": {
-          "29": 0
+          "34": 0
         }
       },
       {
         "side": "glsl",
         "file": "shaders/vulkan/water_geom.frag",
-        "line": 215,
+        "line": 225,
         "role": "u_shoreFoam",
         "std": null,
         "type": "sampler2D",
@@ -1487,7 +1571,7 @@
         "type": "sampler2D",
         "source": "shaders/vulkan/include/terrain_frame_vk.glsl",
         "branch": {
-          "8": 0
+          "9": 0
         }
       },
       {
@@ -1536,6 +1620,42 @@
       },
       {
         "side": "glsl",
+        "file": "shaders/vulkan/atmosphere_luts.comp",
+        "line": 27,
+        "role": "AtmosphereLuts",
+        "std": "std430",
+        "type": "buffer",
+        "source": "shaders/vulkan/include/atmosphere.glsl",
+        "branch": {
+          "1": 0
+        }
+      },
+      {
+        "side": "glsl",
+        "file": "shaders/vulkan/atmosphere_luts.frag",
+        "line": 27,
+        "role": "AtmosphereLuts",
+        "std": "std430",
+        "type": "buffer",
+        "source": "shaders/vulkan/include/atmosphere.glsl",
+        "branch": {
+          "1": 0
+        }
+      },
+      {
+        "side": "glsl",
+        "file": "shaders/vulkan/atmosphere_luts.frag",
+        "line": 29,
+        "role": "AtmosphereLuts",
+        "std": "std430",
+        "type": "buffer",
+        "source": "shaders/vulkan/include/atmosphere.glsl",
+        "branch": {
+          "1": 1
+        }
+      },
+      {
+        "side": "glsl",
         "file": "shaders/vulkan/color_prop_tier1.vert",
         "line": 66,
         "role": "TypeAlbedoLayer",
@@ -1562,6 +1682,16 @@
         "std": "std430",
         "type": "buffer",
         "source": "shaders/vulkan/hzb_cull.comp",
+        "branch": {}
+      },
+      {
+        "side": "glsl",
+        "file": "shaders/vulkan/hzb_reduce.comp",
+        "line": 15,
+        "role": "Counter",
+        "std": "std430",
+        "type": "buffer",
+        "source": "shaders/vulkan/hzb_reduce.comp",
         "branch": {}
       },
       {
@@ -1724,7 +1854,7 @@
         "type": "sampler2D",
         "source": "shaders/vulkan/include/terrain_frame_vk.glsl",
         "branch": {
-          "8": 0
+          "9": 0
         }
       },
       {
@@ -1782,7 +1912,7 @@
       {
         "side": "glsl",
         "file": "shaders/vulkan/water_geom.frag",
-        "line": 203,
+        "line": 213,
         "role": "u_hdri",
         "std": null,
         "type": "sampler2D",
@@ -1804,7 +1934,7 @@
       {
         "side": "glsl",
         "file": "shaders/vulkan/terrain_tier1.frag",
-        "line": 88,
+        "line": 89,
         "role": "u_forestMask",
         "std": null,
         "type": "sampler2D",
@@ -1816,7 +1946,7 @@
       {
         "side": "glsl",
         "file": "shaders/vulkan/terrain_tier1.frag",
-        "line": 89,
+        "line": 90,
         "role": "u_grassAlbedo",
         "std": null,
         "type": "sampler2DArray",
@@ -1828,113 +1958,113 @@
       {
         "side": "glsl",
         "file": "shaders/vulkan/color_prop_tier1.frag",
-        "line": 172,
+        "line": 223,
         "role": "treeFreeGroundMask",
         "std": null,
         "type": "sampler2D",
         "source": "shaders/vulkan/include/rt_sun_shadow.glsl",
         "branch": {
-          "23": 0,
-          "28": 0,
-          "30": 0
+          "26": 0,
+          "33": 0,
+          "35": 0
         }
       },
       {
         "side": "glsl",
         "file": "shaders/vulkan/screen_shadow_csm.frag",
-        "line": 172,
+        "line": 223,
         "role": "treeFreeGroundMask",
         "std": null,
         "type": "sampler2D",
         "source": "shaders/vulkan/include/rt_sun_shadow.glsl",
         "branch": {
           "4": 0,
-          "9": 0,
-          "11": 0
+          "11": 0,
+          "13": 0
         }
       },
       {
         "side": "glsl",
         "file": "shaders/vulkan/terrain_decal_tier1.frag",
-        "line": 172,
+        "line": 223,
         "role": "treeFreeGroundMask",
         "std": null,
         "type": "sampler2D",
         "source": "shaders/vulkan/include/rt_sun_shadow.glsl",
         "branch": {
-          "17": 0,
-          "22": 0,
-          "24": 0
-        }
-      },
-      {
-        "side": "glsl",
-        "file": "shaders/vulkan/terrain_overlay_tier1.frag",
-        "line": 172,
-        "role": "treeFreeGroundMask",
-        "std": null,
-        "type": "sampler2D",
-        "source": "shaders/vulkan/include/rt_sun_shadow.glsl",
-        "branch": {
-          "22": 0,
+          "20": 0,
           "27": 0,
           "29": 0
         }
       },
       {
         "side": "glsl",
-        "file": "shaders/vulkan/terrain_tier1.frag",
-        "line": 172,
+        "file": "shaders/vulkan/terrain_overlay_tier1.frag",
+        "line": 223,
         "role": "treeFreeGroundMask",
         "std": null,
         "type": "sampler2D",
         "source": "shaders/vulkan/include/rt_sun_shadow.glsl",
         "branch": {
-          "18": 0,
-          "23": 0,
-          "25": 0
+          "26": 0,
+          "33": 0,
+          "35": 0
+        }
+      },
+      {
+        "side": "glsl",
+        "file": "shaders/vulkan/terrain_tier1.frag",
+        "line": 223,
+        "role": "treeFreeGroundMask",
+        "std": null,
+        "type": "sampler2D",
+        "source": "shaders/vulkan/include/rt_sun_shadow.glsl",
+        "branch": {
+          "21": 0,
+          "28": 0,
+          "30": 0
         }
       },
       {
         "side": "glsl",
         "file": "shaders/vulkan/valley_fog.frag",
-        "line": 172,
-        "role": "treeFreeGroundMask",
-        "std": null,
-        "type": "sampler2D",
-        "source": "shaders/vulkan/include/rt_sun_shadow.glsl",
-        "branch": {
-          "15": 0,
-          "20": 0,
-          "22": 0
-        }
-      },
-      {
-        "side": "glsl",
-        "file": "shaders/vulkan/vfx_vegetation.frag",
-        "line": 172,
+        "line": 223,
         "role": "treeFreeGroundMask",
         "std": null,
         "type": "sampler2D",
         "source": "shaders/vulkan/include/rt_sun_shadow.glsl",
         "branch": {
           "18": 0,
-          "23": 0,
-          "25": 0
+          "25": 0,
+          "27": 0
         }
       },
       {
         "side": "glsl",
-        "file": "shaders/vulkan/water_geom.frag",
-        "line": 172,
+        "file": "shaders/vulkan/vfx_vegetation.frag",
+        "line": 223,
         "role": "treeFreeGroundMask",
         "std": null,
         "type": "sampler2D",
         "source": "shaders/vulkan/include/rt_sun_shadow.glsl",
         "branch": {
-          "17": 0,
-          "22": 0,
-          "24": 0
+          "21": 0,
+          "28": 0,
+          "30": 0
+        }
+      },
+      {
+        "side": "glsl",
+        "file": "shaders/vulkan/water_geom.frag",
+        "line": 223,
+        "role": "treeFreeGroundMask",
+        "std": null,
+        "type": "sampler2D",
+        "source": "shaders/vulkan/include/rt_sun_shadow.glsl",
+        "branch": {
+          "20": 0,
+          "27": 0,
+          "29": 0
         }
       }
     ],
@@ -1980,6 +2110,18 @@
       },
       {
         "side": "glsl",
+        "file": "shaders/vulkan/screen_shadow_soften.frag",
+        "line": 5,
+        "role": "moverShadowMap",
+        "std": null,
+        "type": "sampler2D",
+        "source": "shaders/vulkan/include/mover_shadow.glsl",
+        "branch": {
+          "1": 0
+        }
+      },
+      {
+        "side": "glsl",
         "file": "shaders/vulkan/terrain_decal_tier1.frag",
         "line": 5,
         "role": "moverShadowMap",
@@ -2000,8 +2142,8 @@
         "type": "sampler2D",
         "source": "shaders/vulkan/include/mover_shadow.glsl",
         "branch": {
-          "8": 0,
-          "14": 0
+          "9": 0,
+          "15": 0
         }
       },
       {
@@ -2054,6 +2196,32 @@
         "branch": {
           "4": 0,
           "10": 0
+        }
+      },
+      {
+        "side": "glsl",
+        "file": "shaders/vulkan/volumetric_fog.comp",
+        "line": 5,
+        "role": "moverShadowMap",
+        "std": null,
+        "type": "sampler2D",
+        "source": "shaders/vulkan/include/mover_shadow.glsl",
+        "branch": {
+          "1": 0,
+          "7": 0
+        }
+      },
+      {
+        "side": "glsl",
+        "file": "shaders/vulkan/volumetric_fog.frag",
+        "line": 5,
+        "role": "moverShadowMap",
+        "std": null,
+        "type": "sampler2D",
+        "source": "shaders/vulkan/include/mover_shadow.glsl",
+        "branch": {
+          "1": 0,
+          "7": 0
         }
       },
       {
@@ -2112,6 +2280,18 @@
       },
       {
         "side": "glsl",
+        "file": "shaders/vulkan/screen_shadow_soften.frag",
+        "line": 6,
+        "role": "MoverShadowFrame",
+        "std": "std140",
+        "type": "uniform",
+        "source": "shaders/vulkan/include/mover_shadow.glsl",
+        "branch": {
+          "1": 0
+        }
+      },
+      {
+        "side": "glsl",
         "file": "shaders/vulkan/terrain_decal_tier1.frag",
         "line": 6,
         "role": "MoverShadowFrame",
@@ -2132,8 +2312,8 @@
         "type": "uniform",
         "source": "shaders/vulkan/include/mover_shadow.glsl",
         "branch": {
-          "8": 0,
-          "14": 0
+          "9": 0,
+          "15": 0
         }
       },
       {
@@ -2186,6 +2366,32 @@
         "branch": {
           "4": 0,
           "10": 0
+        }
+      },
+      {
+        "side": "glsl",
+        "file": "shaders/vulkan/volumetric_fog.comp",
+        "line": 6,
+        "role": "MoverShadowFrame",
+        "std": "std140",
+        "type": "uniform",
+        "source": "shaders/vulkan/include/mover_shadow.glsl",
+        "branch": {
+          "1": 0,
+          "7": 0
+        }
+      },
+      {
+        "side": "glsl",
+        "file": "shaders/vulkan/volumetric_fog.frag",
+        "line": 6,
+        "role": "MoverShadowFrame",
+        "std": "std140",
+        "type": "uniform",
+        "source": "shaders/vulkan/include/mover_shadow.glsl",
+        "branch": {
+          "1": 0,
+          "7": 0
         }
       },
       {
@@ -2249,8 +2455,8 @@
         "type": "uniform",
         "source": "shaders/vulkan/include/environment_ubo_vk.glsl",
         "branch": {
-          "8": 0,
-          "12": 0
+          "9": 0,
+          "13": 0
         }
       },
       {
@@ -2271,13 +2477,13 @@
       {
         "side": "glsl",
         "file": "shaders/vulkan/vfx_particle.frag",
-        "line": 79,
+        "line": 136,
         "role": "EdgeFogParams",
         "std": "std140",
         "type": "uniform",
         "source": "shaders/include/fog_policy.hglsl",
         "branch": {
-          "17": 0
+          "21": 0
         }
       }
     ],
@@ -2344,6 +2550,16 @@
       },
       {
         "side": "glsl",
+        "file": "shaders/vulkan/screen_shadow_soften.frag",
+        "line": 18,
+        "role": "ScreenShadowParams",
+        "std": "std140",
+        "type": "uniform",
+        "source": "shaders/vulkan/screen_shadow_soften.frag",
+        "branch": {}
+      },
+      {
+        "side": "glsl",
         "file": "shaders/vulkan/shadow_bake_pcss.comp",
         "line": 42,
         "role": "BakeHeights",
@@ -2402,7 +2618,7 @@
         "type": "sampler2DArray",
         "source": "shaders/vulkan/include/terrain_frame_vk.glsl",
         "branch": {
-          "8": 0
+          "9": 0
         }
       },
       {
@@ -2460,7 +2676,7 @@
       {
         "side": "glsl",
         "file": "shaders/vulkan/water_geom.frag",
-        "line": 207,
+        "line": 217,
         "role": "u_shoreHeightTex",
         "std": null,
         "type": "sampler2D",
@@ -2502,7 +2718,7 @@
       {
         "side": "glsl",
         "file": "shaders/vulkan/rt_terrain_sun_bake.comp",
-        "line": 18,
+        "line": 20,
         "role": "sunAlphaOff0",
         "std": null,
         "type": "sampler2DArray",
@@ -2518,7 +2734,7 @@
         "type": "sampler2DShadow",
         "source": "shaders/vulkan/screen_shadow_csm.frag",
         "branch": {
-          "12": 0
+          "14": 0
         }
       },
       {
@@ -2581,7 +2797,7 @@
         "type": "buffer",
         "source": "shaders/vulkan/include/terrain_frame_vk.glsl",
         "branch": {
-          "8": 0
+          "9": 0
         }
       },
       {
@@ -2598,8 +2814,18 @@
       },
       {
         "side": "glsl",
+        "file": "shaders/vulkan/volumetric_fog.comp",
+        "line": 14,
+        "role": "scattering",
+        "std": null,
+        "type": "image3D",
+        "source": "shaders/vulkan/volumetric_fog.comp",
+        "branch": {}
+      },
+      {
+        "side": "glsl",
         "file": "shaders/vulkan/water_geom.frag",
-        "line": 208,
+        "line": 218,
         "role": "u_shoreMask",
         "std": null,
         "type": "sampler2D",
@@ -2641,7 +2867,7 @@
       {
         "side": "glsl",
         "file": "shaders/vulkan/rt_terrain_sun_bake.comp",
-        "line": 19,
+        "line": 21,
         "role": "sunAlphaOff1",
         "std": null,
         "type": "sampler2DArray",
@@ -2719,6 +2945,16 @@
       },
       {
         "side": "glsl",
+        "file": "shaders/vulkan/volumetric_fog.frag",
+        "line": 15,
+        "role": "scattering",
+        "std": null,
+        "type": "sampler3D",
+        "source": "shaders/vulkan/volumetric_fog.frag",
+        "branch": {}
+      },
+      {
+        "side": "glsl",
         "file": "shaders/vulkan/water_geom.vert",
         "line": 37,
         "role": "WaterRecipeBuf",
@@ -2742,7 +2978,7 @@
       {
         "side": "glsl",
         "file": "shaders/vulkan/rt_terrain_sun_bake.comp",
-        "line": 20,
+        "line": 22,
         "role": "sunAlphaOff2",
         "std": null,
         "type": "sampler2DArray",
@@ -2791,7 +3027,7 @@
       {
         "side": "glsl",
         "file": "shaders/vulkan/terrain_tier1.frag",
-        "line": 82,
+        "line": 83,
         "role": "u_matNormalArray",
         "std": null,
         "type": "sampler2DArray",
@@ -2853,7 +3089,7 @@
       {
         "side": "glsl",
         "file": "shaders/vulkan/rt_terrain_sun_bake.comp",
-        "line": 21,
+        "line": 23,
         "role": "sunAlphaOff3",
         "std": null,
         "type": "sampler2DArray",
@@ -2932,7 +3168,7 @@
       {
         "side": "glsl",
         "file": "shaders/vulkan/water_geom.frag",
-        "line": 211,
+        "line": 221,
         "role": "u_staticMask",
         "std": null,
         "type": "sampler2D",
@@ -2944,7 +3180,7 @@
       {
         "side": "glsl",
         "file": "shaders/vulkan/rt_terrain_sun_bake.comp",
-        "line": 22,
+        "line": 24,
         "role": "sunAlphaOn0",
         "std": null,
         "type": "sampler2DArray",
@@ -3023,7 +3259,7 @@
       {
         "side": "glsl",
         "file": "shaders/vulkan/water_geom.frag",
-        "line": 212,
+        "line": 222,
         "role": "u_waterReflection",
         "std": null,
         "type": "sampler2D",
@@ -3045,7 +3281,7 @@
       {
         "side": "glsl",
         "file": "shaders/vulkan/rt_terrain_sun_bake.comp",
-        "line": 23,
+        "line": 25,
         "role": "sunAlphaOn1",
         "std": null,
         "type": "sampler2DArray",
@@ -3124,7 +3360,7 @@
       {
         "side": "glsl",
         "file": "shaders/vulkan/water_geom.frag",
-        "line": 213,
+        "line": 223,
         "role": "u_waterReflectHeight",
         "std": null,
         "type": "sampler2D",
@@ -3174,6 +3410,16 @@
       },
       {
         "side": "glsl",
+        "file": "shaders/vulkan/screen_shadow_soften.frag",
+        "line": 30,
+        "role": "objTermTex",
+        "std": null,
+        "type": "sampler2D",
+        "source": "shaders/vulkan/screen_shadow_soften.frag",
+        "branch": {}
+      },
+      {
+        "side": "glsl",
         "file": "shaders/vulkan/shadow_prop_alpha.frag",
         "line": 11,
         "role": "uAlbedo",
@@ -3211,7 +3457,7 @@
         "type": "accelerationStructureEXT",
         "source": "shaders/vulkan/include/rt_sun_shadow.glsl",
         "branch": {
-          "18": 0
+          "21": 0
         }
       },
       {
@@ -3236,7 +3482,7 @@
         "type": "sampler2D",
         "source": "shaders/vulkan/vfx_particle.frag",
         "branch": {
-          "18": 0
+          "22": 0
         }
       },
       {
@@ -3248,18 +3494,44 @@
         "type": "sampler2D",
         "source": "shaders/vulkan/vfx_particle.frag",
         "branch": {
-          "18": 1
+          "22": 1
         }
       },
       {
         "side": "glsl",
         "file": "shaders/vulkan/vfx_vegetation.frag",
-        "line": 23,
+        "line": 25,
         "role": "uAtlas",
         "std": null,
         "type": "sampler2DArray",
         "source": "shaders/vulkan/vfx_vegetation.frag",
         "branch": {}
+      },
+      {
+        "side": "glsl",
+        "file": "shaders/vulkan/volumetric_fog.comp",
+        "line": 9,
+        "role": "TerrainFrameUBO",
+        "std": "std140",
+        "type": "uniform",
+        "source": "shaders/vulkan/include/terrain_frame_ubo_vk.glsl",
+        "branch": {
+          "1": 0,
+          "3": 0
+        }
+      },
+      {
+        "side": "glsl",
+        "file": "shaders/vulkan/volumetric_fog.frag",
+        "line": 9,
+        "role": "TerrainFrameUBO",
+        "std": "std140",
+        "type": "uniform",
+        "source": "shaders/vulkan/include/terrain_frame_ubo_vk.glsl",
+        "branch": {
+          "1": 0,
+          "3": 0
+        }
       },
       {
         "side": "glsl",
@@ -3297,7 +3569,7 @@
         "type": "buffer",
         "source": "shaders/vulkan/include/rt_sun_shadow.glsl",
         "branch": {
-          "18": 0
+          "21": 0
         }
       },
       {
@@ -3314,8 +3586,32 @@
       },
       {
         "side": "glsl",
+        "file": "shaders/vulkan/volumetric_fog.comp",
+        "line": 6,
+        "role": "TerrainHeight",
+        "std": "std430",
+        "type": "buffer",
+        "source": "shaders/vulkan/include/fog_medium.glsl",
+        "branch": {
+          "18": 0
+        }
+      },
+      {
+        "side": "glsl",
+        "file": "shaders/vulkan/volumetric_fog.frag",
+        "line": 6,
+        "role": "TerrainHeight",
+        "std": "std430",
+        "type": "buffer",
+        "source": "shaders/vulkan/include/fog_medium.glsl",
+        "branch": {
+          "18": 0
+        }
+      },
+      {
+        "side": "glsl",
         "file": "shaders/vulkan/water_geom.frag",
-        "line": 46,
+        "line": 49,
         "role": "TerrainHeightBuf",
         "std": "std430",
         "type": "buffer",
@@ -3327,7 +3623,7 @@
       {
         "side": "glsl",
         "file": "shaders/vulkan/screen_shadow_csm.frag",
-        "line": 24,
+        "line": 26,
         "role": "sunAlphaOn2",
         "std": null,
         "type": "sampler2DArray",
@@ -3339,19 +3635,19 @@
       {
         "side": "glsl",
         "file": "shaders/vulkan/terrain_tier1.frag",
-        "line": 24,
+        "line": 26,
         "role": "sunAlphaOn2",
         "std": null,
         "type": "sampler2DArray",
         "source": "shaders/vulkan/include/rt_sun_shadow.glsl",
         "branch": {
-          "18": 0
+          "21": 0
         }
       },
       {
         "side": "glsl",
         "file": "shaders/vulkan/water_geom.frag",
-        "line": 47,
+        "line": 50,
         "role": "TerrainVisualHeightBuf",
         "std": "std430",
         "type": "buffer",
@@ -3388,7 +3684,7 @@
       {
         "side": "glsl",
         "file": "shaders/vulkan/screen_shadow_csm.frag",
-        "line": 25,
+        "line": 27,
         "role": "sunAlphaOn3",
         "std": null,
         "type": "sampler2DArray",
@@ -3400,13 +3696,13 @@
       {
         "side": "glsl",
         "file": "shaders/vulkan/terrain_tier1.frag",
-        "line": 25,
+        "line": 27,
         "role": "sunAlphaOn3",
         "std": null,
         "type": "sampler2DArray",
         "source": "shaders/vulkan/include/rt_sun_shadow.glsl",
         "branch": {
-          "18": 0
+          "21": 0
         }
       },
       {
@@ -3419,6 +3715,30 @@
         "source": "shaders/vulkan/include/terrain_frame_vk.glsl",
         "branch": {
           "2": 0
+        }
+      },
+      {
+        "side": "glsl",
+        "file": "shaders/vulkan/volumetric_fog.comp",
+        "line": 40,
+        "role": "TerrainLightPoolVK",
+        "std": "std430",
+        "type": "buffer",
+        "source": "shaders/vulkan/include/terrain_frame_vk.glsl",
+        "branch": {
+          "1": 0
+        }
+      },
+      {
+        "side": "glsl",
+        "file": "shaders/vulkan/volumetric_fog.frag",
+        "line": 40,
+        "role": "TerrainLightPoolVK",
+        "std": "std430",
+        "type": "buffer",
+        "source": "shaders/vulkan/include/terrain_frame_vk.glsl",
+        "branch": {
+          "1": 0
         }
       },
       {
@@ -3463,7 +3783,7 @@
       {
         "side": "glsl",
         "file": "shaders/vulkan/screen_shadow_csm.frag",
-        "line": 26,
+        "line": 28,
         "role": "sunMoverTlas",
         "std": null,
         "type": "accelerationStructureEXT",
@@ -3475,13 +3795,13 @@
       {
         "side": "glsl",
         "file": "shaders/vulkan/terrain_tier1.frag",
-        "line": 26,
+        "line": 28,
         "role": "sunMoverTlas",
         "std": null,
         "type": "accelerationStructureEXT",
         "source": "shaders/vulkan/include/rt_sun_shadow.glsl",
         "branch": {
-          "18": 0
+          "21": 0
         }
       },
       {
@@ -3494,6 +3814,30 @@
         "source": "shaders/vulkan/include/terrain_frame_vk.glsl",
         "branch": {
           "2": 0
+        }
+      },
+      {
+        "side": "glsl",
+        "file": "shaders/vulkan/volumetric_fog.comp",
+        "line": 43,
+        "role": "TerrainLightGridHeaderVK",
+        "std": "std430",
+        "type": "buffer",
+        "source": "shaders/vulkan/include/terrain_frame_vk.glsl",
+        "branch": {
+          "1": 0
+        }
+      },
+      {
+        "side": "glsl",
+        "file": "shaders/vulkan/volumetric_fog.frag",
+        "line": 43,
+        "role": "TerrainLightGridHeaderVK",
+        "std": "std430",
+        "type": "buffer",
+        "source": "shaders/vulkan/include/terrain_frame_vk.glsl",
+        "branch": {
+          "1": 0
         }
       },
       {
@@ -3549,6 +3893,30 @@
       },
       {
         "side": "glsl",
+        "file": "shaders/vulkan/volumetric_fog.comp",
+        "line": 46,
+        "role": "TerrainLightGridIndicesVK",
+        "std": "std430",
+        "type": "buffer",
+        "source": "shaders/vulkan/include/terrain_frame_vk.glsl",
+        "branch": {
+          "1": 0
+        }
+      },
+      {
+        "side": "glsl",
+        "file": "shaders/vulkan/volumetric_fog.frag",
+        "line": 46,
+        "role": "TerrainLightGridIndicesVK",
+        "std": "std430",
+        "type": "buffer",
+        "source": "shaders/vulkan/include/terrain_frame_vk.glsl",
+        "branch": {
+          "1": 0
+        }
+      },
+      {
+        "side": "glsl",
         "file": "shaders/vulkan/water_geom.frag",
         "line": 46,
         "role": "TerrainLightGridIndicesVK",
@@ -3596,6 +3964,30 @@
         "source": "shaders/vulkan/include/terrain_frame_vk.glsl",
         "branch": {
           "2": 0
+        }
+      },
+      {
+        "side": "glsl",
+        "file": "shaders/vulkan/volumetric_fog.comp",
+        "line": 50,
+        "role": "u_localShadowAtlas",
+        "std": null,
+        "type": "sampler2D",
+        "source": "shaders/vulkan/include/terrain_frame_vk.glsl",
+        "branch": {
+          "1": 0
+        }
+      },
+      {
+        "side": "glsl",
+        "file": "shaders/vulkan/volumetric_fog.frag",
+        "line": 50,
+        "role": "u_localShadowAtlas",
+        "std": null,
+        "type": "sampler2D",
+        "source": "shaders/vulkan/include/terrain_frame_vk.glsl",
+        "branch": {
+          "1": 0
         }
       },
       {
@@ -3658,7 +4050,7 @@
         "type": "buffer",
         "source": "shaders/vulkan/include/rt_sun_shadow.glsl",
         "branch": {
-          "18": 0
+          "21": 0
         }
       },
       {
@@ -3671,6 +4063,30 @@
         "source": "shaders/vulkan/include/terrain_frame_vk.glsl",
         "branch": {
           "2": 0
+        }
+      },
+      {
+        "side": "glsl",
+        "file": "shaders/vulkan/volumetric_fog.comp",
+        "line": 18,
+        "role": "u_colormap",
+        "std": null,
+        "type": "sampler2D",
+        "source": "shaders/vulkan/include/terrain_frame_vk.glsl",
+        "branch": {
+          "1": 0
+        }
+      },
+      {
+        "side": "glsl",
+        "file": "shaders/vulkan/volumetric_fog.frag",
+        "line": 18,
+        "role": "u_colormap",
+        "std": null,
+        "type": "sampler2D",
+        "source": "shaders/vulkan/include/terrain_frame_vk.glsl",
+        "branch": {
+          "1": 0
         }
       },
       {
@@ -3723,6 +4139,32 @@
         "branch": {
           "2": 0,
           "6": 0
+        }
+      },
+      {
+        "side": "glsl",
+        "file": "shaders/vulkan/volumetric_fog.comp",
+        "line": 11,
+        "role": "EnvironmentUBO",
+        "std": "std140",
+        "type": "uniform",
+        "source": "shaders/vulkan/include/environment_ubo_vk.glsl",
+        "branch": {
+          "1": 0,
+          "5": 0
+        }
+      },
+      {
+        "side": "glsl",
+        "file": "shaders/vulkan/volumetric_fog.frag",
+        "line": 11,
+        "role": "EnvironmentUBO",
+        "std": "std140",
+        "type": "uniform",
+        "source": "shaders/vulkan/include/environment_ubo_vk.glsl",
+        "branch": {
+          "1": 0,
+          "5": 0
         }
       },
       {
@@ -3786,7 +4228,7 @@
         "type": "buffer",
         "source": "shaders/vulkan/include/rt_sun_shadow.glsl",
         "branch": {
-          "18": 0
+          "21": 0
         }
       },
       {
@@ -3799,6 +4241,30 @@
         "source": "shaders/vulkan/include/terrain_frame_vk.glsl",
         "branch": {
           "2": 0
+        }
+      },
+      {
+        "side": "glsl",
+        "file": "shaders/vulkan/volumetric_fog.comp",
+        "line": 21,
+        "role": "u_cementArt",
+        "std": null,
+        "type": "sampler2DArray",
+        "source": "shaders/vulkan/include/terrain_frame_vk.glsl",
+        "branch": {
+          "1": 0
+        }
+      },
+      {
+        "side": "glsl",
+        "file": "shaders/vulkan/volumetric_fog.frag",
+        "line": 21,
+        "role": "u_cementArt",
+        "std": null,
+        "type": "sampler2DArray",
+        "source": "shaders/vulkan/include/terrain_frame_vk.glsl",
+        "branch": {
+          "1": 0
         }
       },
       {
@@ -3843,7 +4309,7 @@
       {
         "side": "glsl",
         "file": "shaders/vulkan/screen_shadow_csm.frag",
-        "line": 18,
+        "line": 20,
         "role": "sunAlphaOff0",
         "std": null,
         "type": "sampler2DArray",
@@ -3855,13 +4321,13 @@
       {
         "side": "glsl",
         "file": "shaders/vulkan/terrain_tier1.frag",
-        "line": 18,
+        "line": 20,
         "role": "sunAlphaOff0",
         "std": null,
         "type": "sampler2DArray",
         "source": "shaders/vulkan/include/rt_sun_shadow.glsl",
         "branch": {
-          "18": 0
+          "21": 0
         }
       },
       {
@@ -3874,6 +4340,30 @@
         "source": "shaders/vulkan/include/terrain_frame_vk.glsl",
         "branch": {
           "2": 0
+        }
+      },
+      {
+        "side": "glsl",
+        "file": "shaders/vulkan/volumetric_fog.comp",
+        "line": 22,
+        "role": "TerrainCementBuf",
+        "std": "std430",
+        "type": "buffer",
+        "source": "shaders/vulkan/include/terrain_frame_vk.glsl",
+        "branch": {
+          "1": 0
+        }
+      },
+      {
+        "side": "glsl",
+        "file": "shaders/vulkan/volumetric_fog.frag",
+        "line": 22,
+        "role": "TerrainCementBuf",
+        "std": "std430",
+        "type": "buffer",
+        "source": "shaders/vulkan/include/terrain_frame_vk.glsl",
+        "branch": {
+          "1": 0
         }
       },
       {
@@ -3893,7 +4383,7 @@
       {
         "side": "glsl",
         "file": "shaders/vulkan/screen_shadow_csm.frag",
-        "line": 19,
+        "line": 21,
         "role": "sunAlphaOff1",
         "std": null,
         "type": "sampler2DArray",
@@ -3905,13 +4395,13 @@
       {
         "side": "glsl",
         "file": "shaders/vulkan/terrain_tier1.frag",
-        "line": 19,
+        "line": 21,
         "role": "sunAlphaOff1",
         "std": null,
         "type": "sampler2DArray",
         "source": "shaders/vulkan/include/rt_sun_shadow.glsl",
         "branch": {
-          "18": 0
+          "21": 0
         }
       }
     ],
@@ -3919,7 +4409,7 @@
       {
         "side": "glsl",
         "file": "shaders/vulkan/screen_shadow_csm.frag",
-        "line": 20,
+        "line": 22,
         "role": "sunAlphaOff2",
         "std": null,
         "type": "sampler2DArray",
@@ -3931,13 +4421,13 @@
       {
         "side": "glsl",
         "file": "shaders/vulkan/terrain_tier1.frag",
-        "line": 20,
+        "line": 22,
         "role": "sunAlphaOff2",
         "std": null,
         "type": "sampler2DArray",
         "source": "shaders/vulkan/include/rt_sun_shadow.glsl",
         "branch": {
-          "18": 0
+          "21": 0
         }
       }
     ],
@@ -3945,7 +4435,7 @@
       {
         "side": "glsl",
         "file": "shaders/vulkan/screen_shadow_csm.frag",
-        "line": 21,
+        "line": 23,
         "role": "sunAlphaOff3",
         "std": null,
         "type": "sampler2DArray",
@@ -3957,13 +4447,13 @@
       {
         "side": "glsl",
         "file": "shaders/vulkan/terrain_tier1.frag",
-        "line": 21,
+        "line": 23,
         "role": "sunAlphaOff3",
         "std": null,
         "type": "sampler2DArray",
         "source": "shaders/vulkan/include/rt_sun_shadow.glsl",
         "branch": {
-          "18": 0
+          "21": 0
         }
       }
     ],
@@ -3971,7 +4461,7 @@
       {
         "side": "glsl",
         "file": "shaders/vulkan/screen_shadow_csm.frag",
-        "line": 22,
+        "line": 24,
         "role": "sunAlphaOn0",
         "std": null,
         "type": "sampler2DArray",
@@ -3983,13 +4473,13 @@
       {
         "side": "glsl",
         "file": "shaders/vulkan/terrain_tier1.frag",
-        "line": 22,
+        "line": 24,
         "role": "sunAlphaOn0",
         "std": null,
         "type": "sampler2DArray",
         "source": "shaders/vulkan/include/rt_sun_shadow.glsl",
         "branch": {
-          "18": 0
+          "21": 0
         }
       }
     ],
@@ -3997,7 +4487,7 @@
       {
         "side": "glsl",
         "file": "shaders/vulkan/screen_shadow_csm.frag",
-        "line": 23,
+        "line": 25,
         "role": "sunAlphaOn1",
         "std": null,
         "type": "sampler2DArray",
@@ -4009,13 +4499,13 @@
       {
         "side": "glsl",
         "file": "shaders/vulkan/terrain_tier1.frag",
-        "line": 23,
+        "line": 25,
         "role": "sunAlphaOn1",
         "std": null,
         "type": "sampler2DArray",
         "source": "shaders/vulkan/include/rt_sun_shadow.glsl",
         "branch": {
-          "18": 0
+          "21": 0
         }
       }
     ],
@@ -4029,7 +4519,7 @@
         "type": "accelerationStructureEXT",
         "source": "shaders/vulkan/include/rt_sun_shadow.glsl",
         "branch": {
-          "23": 0
+          "26": 0
         }
       },
       {
@@ -4065,7 +4555,7 @@
         "type": "accelerationStructureEXT",
         "source": "shaders/vulkan/include/rt_sun_shadow.glsl",
         "branch": {
-          "17": 0
+          "20": 0
         }
       },
       {
@@ -4077,7 +4567,7 @@
         "type": "accelerationStructureEXT",
         "source": "shaders/vulkan/include/rt_sun_shadow.glsl",
         "branch": {
-          "22": 0
+          "26": 0
         }
       },
       {
@@ -4089,7 +4579,7 @@
         "type": "accelerationStructureEXT",
         "source": "shaders/vulkan/include/rt_sun_shadow.glsl",
         "branch": {
-          "15": 0
+          "18": 0
         }
       },
       {
@@ -4111,7 +4601,7 @@
         "type": "accelerationStructureEXT",
         "source": "shaders/vulkan/include/rt_sun_shadow.glsl",
         "branch": {
-          "17": 0
+          "20": 0
         }
       }
     ],
@@ -4125,7 +4615,7 @@
         "type": "buffer",
         "source": "shaders/vulkan/include/rt_sun_shadow.glsl",
         "branch": {
-          "23": 0
+          "26": 0
         }
       },
       {
@@ -4161,7 +4651,7 @@
         "type": "buffer",
         "source": "shaders/vulkan/include/rt_sun_shadow.glsl",
         "branch": {
-          "17": 0
+          "20": 0
         }
       },
       {
@@ -4173,7 +4663,7 @@
         "type": "buffer",
         "source": "shaders/vulkan/include/rt_sun_shadow.glsl",
         "branch": {
-          "22": 0
+          "26": 0
         }
       },
       {
@@ -4185,7 +4675,7 @@
         "type": "buffer",
         "source": "shaders/vulkan/include/rt_sun_shadow.glsl",
         "branch": {
-          "15": 0
+          "18": 0
         }
       },
       {
@@ -4207,7 +4697,7 @@
         "type": "buffer",
         "source": "shaders/vulkan/include/rt_sun_shadow.glsl",
         "branch": {
-          "17": 0
+          "20": 0
         }
       }
     ],
@@ -4215,61 +4705,61 @@
       {
         "side": "glsl",
         "file": "shaders/vulkan/color_prop_tier1.frag",
-        "line": 24,
+        "line": 26,
         "role": "sunAlphaOn2",
         "std": null,
         "type": "sampler2DArray",
         "source": "shaders/vulkan/include/rt_sun_shadow.glsl",
         "branch": {
-          "23": 0
+          "26": 0
         }
       },
       {
         "side": "glsl",
         "file": "shaders/vulkan/terrain_decal_tier1.frag",
-        "line": 24,
+        "line": 26,
         "role": "sunAlphaOn2",
         "std": null,
         "type": "sampler2DArray",
         "source": "shaders/vulkan/include/rt_sun_shadow.glsl",
         "branch": {
-          "17": 0
+          "20": 0
         }
       },
       {
         "side": "glsl",
         "file": "shaders/vulkan/terrain_overlay_tier1.frag",
-        "line": 24,
+        "line": 26,
         "role": "sunAlphaOn2",
         "std": null,
         "type": "sampler2DArray",
         "source": "shaders/vulkan/include/rt_sun_shadow.glsl",
         "branch": {
-          "22": 0
+          "26": 0
         }
       },
       {
         "side": "glsl",
         "file": "shaders/vulkan/valley_fog.frag",
-        "line": 24,
+        "line": 26,
         "role": "sunAlphaOn2",
         "std": null,
         "type": "sampler2DArray",
         "source": "shaders/vulkan/include/rt_sun_shadow.glsl",
         "branch": {
-          "15": 0
+          "18": 0
         }
       },
       {
         "side": "glsl",
         "file": "shaders/vulkan/water_geom.frag",
-        "line": 24,
+        "line": 26,
         "role": "sunAlphaOn2",
         "std": null,
         "type": "sampler2DArray",
         "source": "shaders/vulkan/include/rt_sun_shadow.glsl",
         "branch": {
-          "17": 0
+          "20": 0
         }
       }
     ],
@@ -4277,61 +4767,61 @@
       {
         "side": "glsl",
         "file": "shaders/vulkan/color_prop_tier1.frag",
-        "line": 25,
+        "line": 27,
         "role": "sunAlphaOn3",
         "std": null,
         "type": "sampler2DArray",
         "source": "shaders/vulkan/include/rt_sun_shadow.glsl",
         "branch": {
-          "23": 0
+          "26": 0
         }
       },
       {
         "side": "glsl",
         "file": "shaders/vulkan/terrain_decal_tier1.frag",
-        "line": 25,
+        "line": 27,
         "role": "sunAlphaOn3",
         "std": null,
         "type": "sampler2DArray",
         "source": "shaders/vulkan/include/rt_sun_shadow.glsl",
         "branch": {
-          "17": 0
+          "20": 0
         }
       },
       {
         "side": "glsl",
         "file": "shaders/vulkan/terrain_overlay_tier1.frag",
-        "line": 25,
+        "line": 27,
         "role": "sunAlphaOn3",
         "std": null,
         "type": "sampler2DArray",
         "source": "shaders/vulkan/include/rt_sun_shadow.glsl",
         "branch": {
-          "22": 0
+          "26": 0
         }
       },
       {
         "side": "glsl",
         "file": "shaders/vulkan/valley_fog.frag",
-        "line": 25,
+        "line": 27,
         "role": "sunAlphaOn3",
         "std": null,
         "type": "sampler2DArray",
         "source": "shaders/vulkan/include/rt_sun_shadow.glsl",
         "branch": {
-          "15": 0
+          "18": 0
         }
       },
       {
         "side": "glsl",
         "file": "shaders/vulkan/water_geom.frag",
-        "line": 25,
+        "line": 27,
         "role": "sunAlphaOn3",
         "std": null,
         "type": "sampler2DArray",
         "source": "shaders/vulkan/include/rt_sun_shadow.glsl",
         "branch": {
-          "17": 0
+          "20": 0
         }
       }
     ],
@@ -4339,61 +4829,61 @@
       {
         "side": "glsl",
         "file": "shaders/vulkan/color_prop_tier1.frag",
-        "line": 26,
+        "line": 28,
         "role": "sunMoverTlas",
         "std": null,
         "type": "accelerationStructureEXT",
         "source": "shaders/vulkan/include/rt_sun_shadow.glsl",
         "branch": {
-          "23": 0
+          "26": 0
         }
       },
       {
         "side": "glsl",
         "file": "shaders/vulkan/terrain_decal_tier1.frag",
-        "line": 26,
+        "line": 28,
         "role": "sunMoverTlas",
         "std": null,
         "type": "accelerationStructureEXT",
         "source": "shaders/vulkan/include/rt_sun_shadow.glsl",
         "branch": {
-          "17": 0
+          "20": 0
         }
       },
       {
         "side": "glsl",
         "file": "shaders/vulkan/terrain_overlay_tier1.frag",
-        "line": 26,
+        "line": 28,
         "role": "sunMoverTlas",
         "std": null,
         "type": "accelerationStructureEXT",
         "source": "shaders/vulkan/include/rt_sun_shadow.glsl",
         "branch": {
-          "22": 0
+          "26": 0
         }
       },
       {
         "side": "glsl",
         "file": "shaders/vulkan/valley_fog.frag",
-        "line": 26,
+        "line": 28,
         "role": "sunMoverTlas",
         "std": null,
         "type": "accelerationStructureEXT",
         "source": "shaders/vulkan/include/rt_sun_shadow.glsl",
         "branch": {
-          "15": 0
+          "18": 0
         }
       },
       {
         "side": "glsl",
         "file": "shaders/vulkan/water_geom.frag",
-        "line": 26,
+        "line": 28,
         "role": "sunMoverTlas",
         "std": null,
         "type": "accelerationStructureEXT",
         "source": "shaders/vulkan/include/rt_sun_shadow.glsl",
         "branch": {
-          "17": 0
+          "20": 0
         }
       }
     ],
@@ -4407,7 +4897,7 @@
         "type": "buffer",
         "source": "shaders/vulkan/include/rt_sun_shadow.glsl",
         "branch": {
-          "23": 0
+          "26": 0
         }
       },
       {
@@ -4443,7 +4933,7 @@
         "type": "buffer",
         "source": "shaders/vulkan/include/rt_sun_shadow.glsl",
         "branch": {
-          "17": 0
+          "20": 0
         }
       },
       {
@@ -4455,7 +4945,7 @@
         "type": "buffer",
         "source": "shaders/vulkan/include/rt_sun_shadow.glsl",
         "branch": {
-          "22": 0
+          "26": 0
         }
       },
       {
@@ -4467,7 +4957,7 @@
         "type": "buffer",
         "source": "shaders/vulkan/include/rt_sun_shadow.glsl",
         "branch": {
-          "15": 0
+          "18": 0
         }
       },
       {
@@ -4489,7 +4979,7 @@
         "type": "buffer",
         "source": "shaders/vulkan/include/rt_sun_shadow.glsl",
         "branch": {
-          "17": 0
+          "20": 0
         }
       }
     ],
@@ -4503,7 +4993,7 @@
         "type": "buffer",
         "source": "shaders/vulkan/include/rt_sun_shadow.glsl",
         "branch": {
-          "23": 0
+          "26": 0
         }
       },
       {
@@ -4515,7 +5005,7 @@
         "type": "buffer",
         "source": "shaders/vulkan/include/rt_sun_shadow.glsl",
         "branch": {
-          "17": 0
+          "20": 0
         }
       },
       {
@@ -4527,7 +5017,7 @@
         "type": "buffer",
         "source": "shaders/vulkan/include/rt_sun_shadow.glsl",
         "branch": {
-          "22": 0
+          "26": 0
         }
       },
       {
@@ -4539,7 +5029,7 @@
         "type": "buffer",
         "source": "shaders/vulkan/include/rt_sun_shadow.glsl",
         "branch": {
-          "15": 0
+          "18": 0
         }
       },
       {
@@ -4561,7 +5051,7 @@
         "type": "buffer",
         "source": "shaders/vulkan/include/rt_sun_shadow.glsl",
         "branch": {
-          "17": 0
+          "20": 0
         }
       }
     ],
@@ -4569,61 +5059,61 @@
       {
         "side": "glsl",
         "file": "shaders/vulkan/color_prop_tier1.frag",
-        "line": 18,
+        "line": 20,
         "role": "sunAlphaOff0",
         "std": null,
         "type": "sampler2DArray",
         "source": "shaders/vulkan/include/rt_sun_shadow.glsl",
         "branch": {
-          "23": 0
+          "26": 0
         }
       },
       {
         "side": "glsl",
         "file": "shaders/vulkan/terrain_decal_tier1.frag",
-        "line": 18,
+        "line": 20,
         "role": "sunAlphaOff0",
         "std": null,
         "type": "sampler2DArray",
         "source": "shaders/vulkan/include/rt_sun_shadow.glsl",
         "branch": {
-          "17": 0
+          "20": 0
         }
       },
       {
         "side": "glsl",
         "file": "shaders/vulkan/terrain_overlay_tier1.frag",
-        "line": 18,
+        "line": 20,
         "role": "sunAlphaOff0",
         "std": null,
         "type": "sampler2DArray",
         "source": "shaders/vulkan/include/rt_sun_shadow.glsl",
         "branch": {
-          "22": 0
+          "26": 0
         }
       },
       {
         "side": "glsl",
         "file": "shaders/vulkan/valley_fog.frag",
-        "line": 18,
+        "line": 20,
         "role": "sunAlphaOff0",
         "std": null,
         "type": "sampler2DArray",
         "source": "shaders/vulkan/include/rt_sun_shadow.glsl",
         "branch": {
-          "15": 0
+          "18": 0
         }
       },
       {
         "side": "glsl",
         "file": "shaders/vulkan/water_geom.frag",
-        "line": 18,
+        "line": 20,
         "role": "sunAlphaOff0",
         "std": null,
         "type": "sampler2DArray",
         "source": "shaders/vulkan/include/rt_sun_shadow.glsl",
         "branch": {
-          "17": 0
+          "20": 0
         }
       }
     ],
@@ -4631,61 +5121,61 @@
       {
         "side": "glsl",
         "file": "shaders/vulkan/color_prop_tier1.frag",
-        "line": 19,
+        "line": 21,
         "role": "sunAlphaOff1",
         "std": null,
         "type": "sampler2DArray",
         "source": "shaders/vulkan/include/rt_sun_shadow.glsl",
         "branch": {
-          "23": 0
+          "26": 0
         }
       },
       {
         "side": "glsl",
         "file": "shaders/vulkan/terrain_decal_tier1.frag",
-        "line": 19,
+        "line": 21,
         "role": "sunAlphaOff1",
         "std": null,
         "type": "sampler2DArray",
         "source": "shaders/vulkan/include/rt_sun_shadow.glsl",
         "branch": {
-          "17": 0
+          "20": 0
         }
       },
       {
         "side": "glsl",
         "file": "shaders/vulkan/terrain_overlay_tier1.frag",
-        "line": 19,
+        "line": 21,
         "role": "sunAlphaOff1",
         "std": null,
         "type": "sampler2DArray",
         "source": "shaders/vulkan/include/rt_sun_shadow.glsl",
         "branch": {
-          "22": 0
+          "26": 0
         }
       },
       {
         "side": "glsl",
         "file": "shaders/vulkan/valley_fog.frag",
-        "line": 19,
+        "line": 21,
         "role": "sunAlphaOff1",
         "std": null,
         "type": "sampler2DArray",
         "source": "shaders/vulkan/include/rt_sun_shadow.glsl",
         "branch": {
-          "15": 0
+          "18": 0
         }
       },
       {
         "side": "glsl",
         "file": "shaders/vulkan/water_geom.frag",
-        "line": 19,
+        "line": 21,
         "role": "sunAlphaOff1",
         "std": null,
         "type": "sampler2DArray",
         "source": "shaders/vulkan/include/rt_sun_shadow.glsl",
         "branch": {
-          "17": 0
+          "20": 0
         }
       }
     ],
@@ -4693,61 +5183,61 @@
       {
         "side": "glsl",
         "file": "shaders/vulkan/color_prop_tier1.frag",
-        "line": 20,
+        "line": 22,
         "role": "sunAlphaOff2",
         "std": null,
         "type": "sampler2DArray",
         "source": "shaders/vulkan/include/rt_sun_shadow.glsl",
         "branch": {
-          "23": 0
+          "26": 0
         }
       },
       {
         "side": "glsl",
         "file": "shaders/vulkan/terrain_decal_tier1.frag",
-        "line": 20,
+        "line": 22,
         "role": "sunAlphaOff2",
         "std": null,
         "type": "sampler2DArray",
         "source": "shaders/vulkan/include/rt_sun_shadow.glsl",
         "branch": {
-          "17": 0
+          "20": 0
         }
       },
       {
         "side": "glsl",
         "file": "shaders/vulkan/terrain_overlay_tier1.frag",
-        "line": 20,
+        "line": 22,
         "role": "sunAlphaOff2",
         "std": null,
         "type": "sampler2DArray",
         "source": "shaders/vulkan/include/rt_sun_shadow.glsl",
         "branch": {
-          "22": 0
+          "26": 0
         }
       },
       {
         "side": "glsl",
         "file": "shaders/vulkan/valley_fog.frag",
-        "line": 20,
+        "line": 22,
         "role": "sunAlphaOff2",
         "std": null,
         "type": "sampler2DArray",
         "source": "shaders/vulkan/include/rt_sun_shadow.glsl",
         "branch": {
-          "15": 0
+          "18": 0
         }
       },
       {
         "side": "glsl",
         "file": "shaders/vulkan/water_geom.frag",
-        "line": 20,
+        "line": 22,
         "role": "sunAlphaOff2",
         "std": null,
         "type": "sampler2DArray",
         "source": "shaders/vulkan/include/rt_sun_shadow.glsl",
         "branch": {
-          "17": 0
+          "20": 0
         }
       }
     ],
@@ -4755,61 +5245,61 @@
       {
         "side": "glsl",
         "file": "shaders/vulkan/color_prop_tier1.frag",
-        "line": 21,
+        "line": 23,
         "role": "sunAlphaOff3",
         "std": null,
         "type": "sampler2DArray",
         "source": "shaders/vulkan/include/rt_sun_shadow.glsl",
         "branch": {
-          "23": 0
+          "26": 0
         }
       },
       {
         "side": "glsl",
         "file": "shaders/vulkan/terrain_decal_tier1.frag",
-        "line": 21,
+        "line": 23,
         "role": "sunAlphaOff3",
         "std": null,
         "type": "sampler2DArray",
         "source": "shaders/vulkan/include/rt_sun_shadow.glsl",
         "branch": {
-          "17": 0
+          "20": 0
         }
       },
       {
         "side": "glsl",
         "file": "shaders/vulkan/terrain_overlay_tier1.frag",
-        "line": 21,
+        "line": 23,
         "role": "sunAlphaOff3",
         "std": null,
         "type": "sampler2DArray",
         "source": "shaders/vulkan/include/rt_sun_shadow.glsl",
         "branch": {
-          "22": 0
+          "26": 0
         }
       },
       {
         "side": "glsl",
         "file": "shaders/vulkan/valley_fog.frag",
-        "line": 21,
+        "line": 23,
         "role": "sunAlphaOff3",
         "std": null,
         "type": "sampler2DArray",
         "source": "shaders/vulkan/include/rt_sun_shadow.glsl",
         "branch": {
-          "15": 0
+          "18": 0
         }
       },
       {
         "side": "glsl",
         "file": "shaders/vulkan/water_geom.frag",
-        "line": 21,
+        "line": 23,
         "role": "sunAlphaOff3",
         "std": null,
         "type": "sampler2DArray",
         "source": "shaders/vulkan/include/rt_sun_shadow.glsl",
         "branch": {
-          "17": 0
+          "20": 0
         }
       }
     ],
@@ -4817,61 +5307,61 @@
       {
         "side": "glsl",
         "file": "shaders/vulkan/color_prop_tier1.frag",
-        "line": 22,
+        "line": 24,
         "role": "sunAlphaOn0",
         "std": null,
         "type": "sampler2DArray",
         "source": "shaders/vulkan/include/rt_sun_shadow.glsl",
         "branch": {
-          "23": 0
+          "26": 0
         }
       },
       {
         "side": "glsl",
         "file": "shaders/vulkan/terrain_decal_tier1.frag",
-        "line": 22,
+        "line": 24,
         "role": "sunAlphaOn0",
         "std": null,
         "type": "sampler2DArray",
         "source": "shaders/vulkan/include/rt_sun_shadow.glsl",
         "branch": {
-          "17": 0
+          "20": 0
         }
       },
       {
         "side": "glsl",
         "file": "shaders/vulkan/terrain_overlay_tier1.frag",
-        "line": 22,
+        "line": 24,
         "role": "sunAlphaOn0",
         "std": null,
         "type": "sampler2DArray",
         "source": "shaders/vulkan/include/rt_sun_shadow.glsl",
         "branch": {
-          "22": 0
+          "26": 0
         }
       },
       {
         "side": "glsl",
         "file": "shaders/vulkan/valley_fog.frag",
-        "line": 22,
+        "line": 24,
         "role": "sunAlphaOn0",
         "std": null,
         "type": "sampler2DArray",
         "source": "shaders/vulkan/include/rt_sun_shadow.glsl",
         "branch": {
-          "15": 0
+          "18": 0
         }
       },
       {
         "side": "glsl",
         "file": "shaders/vulkan/water_geom.frag",
-        "line": 22,
+        "line": 24,
         "role": "sunAlphaOn0",
         "std": null,
         "type": "sampler2DArray",
         "source": "shaders/vulkan/include/rt_sun_shadow.glsl",
         "branch": {
-          "17": 0
+          "20": 0
         }
       }
     ],
@@ -4879,61 +5369,61 @@
       {
         "side": "glsl",
         "file": "shaders/vulkan/color_prop_tier1.frag",
-        "line": 23,
+        "line": 25,
         "role": "sunAlphaOn1",
         "std": null,
         "type": "sampler2DArray",
         "source": "shaders/vulkan/include/rt_sun_shadow.glsl",
         "branch": {
-          "23": 0
+          "26": 0
         }
       },
       {
         "side": "glsl",
         "file": "shaders/vulkan/terrain_decal_tier1.frag",
-        "line": 23,
+        "line": 25,
         "role": "sunAlphaOn1",
         "std": null,
         "type": "sampler2DArray",
         "source": "shaders/vulkan/include/rt_sun_shadow.glsl",
         "branch": {
-          "17": 0
+          "20": 0
         }
       },
       {
         "side": "glsl",
         "file": "shaders/vulkan/terrain_overlay_tier1.frag",
-        "line": 23,
+        "line": 25,
         "role": "sunAlphaOn1",
         "std": null,
         "type": "sampler2DArray",
         "source": "shaders/vulkan/include/rt_sun_shadow.glsl",
         "branch": {
-          "22": 0
+          "26": 0
         }
       },
       {
         "side": "glsl",
         "file": "shaders/vulkan/valley_fog.frag",
-        "line": 23,
+        "line": 25,
         "role": "sunAlphaOn1",
         "std": null,
         "type": "sampler2DArray",
         "source": "shaders/vulkan/include/rt_sun_shadow.glsl",
         "branch": {
-          "15": 0
+          "18": 0
         }
       },
       {
         "side": "glsl",
         "file": "shaders/vulkan/water_geom.frag",
-        "line": 23,
+        "line": 25,
         "role": "sunAlphaOn1",
         "std": null,
         "type": "sampler2DArray",
         "source": "shaders/vulkan/include/rt_sun_shadow.glsl",
         "branch": {
-          "17": 0
+          "20": 0
         }
       }
     ],
@@ -5047,7 +5537,7 @@
       {
         "side": "glsl",
         "file": "shaders/vulkan/vfx_vegetation.frag",
-        "line": 24,
+        "line": 26,
         "role": "u_macroGradient",
         "std": null,
         "type": "sampler2D",
@@ -5197,7 +5687,7 @@
         "type": "accelerationStructureEXT",
         "source": "shaders/vulkan/include/rt_sun_shadow.glsl",
         "branch": {
-          "18": 0
+          "21": 0
         }
       }
     ],
@@ -5211,7 +5701,7 @@
         "type": "buffer",
         "source": "shaders/vulkan/include/rt_sun_shadow.glsl",
         "branch": {
-          "18": 0
+          "21": 0
         }
       }
     ],
@@ -5219,13 +5709,13 @@
       {
         "side": "glsl",
         "file": "shaders/vulkan/vfx_vegetation.frag",
-        "line": 24,
+        "line": 26,
         "role": "sunAlphaOn2",
         "std": null,
         "type": "sampler2DArray",
         "source": "shaders/vulkan/include/rt_sun_shadow.glsl",
         "branch": {
-          "18": 0
+          "21": 0
         }
       }
     ],
@@ -5233,13 +5723,13 @@
       {
         "side": "glsl",
         "file": "shaders/vulkan/vfx_vegetation.frag",
-        "line": 25,
+        "line": 27,
         "role": "sunAlphaOn3",
         "std": null,
         "type": "sampler2DArray",
         "source": "shaders/vulkan/include/rt_sun_shadow.glsl",
         "branch": {
-          "18": 0
+          "21": 0
         }
       }
     ],
@@ -5247,13 +5737,13 @@
       {
         "side": "glsl",
         "file": "shaders/vulkan/vfx_vegetation.frag",
-        "line": 26,
+        "line": 28,
         "role": "sunMoverTlas",
         "std": null,
         "type": "accelerationStructureEXT",
         "source": "shaders/vulkan/include/rt_sun_shadow.glsl",
         "branch": {
-          "18": 0
+          "21": 0
         }
       }
     ],
@@ -5267,7 +5757,7 @@
         "type": "buffer",
         "source": "shaders/vulkan/include/rt_sun_shadow.glsl",
         "branch": {
-          "18": 0
+          "21": 0
         }
       }
     ],
@@ -5281,7 +5771,7 @@
         "type": "buffer",
         "source": "shaders/vulkan/include/rt_sun_shadow.glsl",
         "branch": {
-          "18": 0
+          "21": 0
         }
       }
     ],
@@ -5289,13 +5779,13 @@
       {
         "side": "glsl",
         "file": "shaders/vulkan/vfx_vegetation.frag",
-        "line": 18,
+        "line": 20,
         "role": "sunAlphaOff0",
         "std": null,
         "type": "sampler2DArray",
         "source": "shaders/vulkan/include/rt_sun_shadow.glsl",
         "branch": {
-          "18": 0
+          "21": 0
         }
       }
     ],
@@ -5303,13 +5793,13 @@
       {
         "side": "glsl",
         "file": "shaders/vulkan/vfx_vegetation.frag",
-        "line": 19,
+        "line": 21,
         "role": "sunAlphaOff1",
         "std": null,
         "type": "sampler2DArray",
         "source": "shaders/vulkan/include/rt_sun_shadow.glsl",
         "branch": {
-          "18": 0
+          "21": 0
         }
       }
     ],
@@ -5317,13 +5807,13 @@
       {
         "side": "glsl",
         "file": "shaders/vulkan/vfx_vegetation.frag",
-        "line": 20,
+        "line": 22,
         "role": "sunAlphaOff2",
         "std": null,
         "type": "sampler2DArray",
         "source": "shaders/vulkan/include/rt_sun_shadow.glsl",
         "branch": {
-          "18": 0
+          "21": 0
         }
       }
     ],
@@ -5331,13 +5821,13 @@
       {
         "side": "glsl",
         "file": "shaders/vulkan/vfx_vegetation.frag",
-        "line": 21,
+        "line": 23,
         "role": "sunAlphaOff3",
         "std": null,
         "type": "sampler2DArray",
         "source": "shaders/vulkan/include/rt_sun_shadow.glsl",
         "branch": {
-          "18": 0
+          "21": 0
         }
       }
     ],
@@ -5345,13 +5835,13 @@
       {
         "side": "glsl",
         "file": "shaders/vulkan/vfx_vegetation.frag",
-        "line": 22,
+        "line": 24,
         "role": "sunAlphaOn0",
         "std": null,
         "type": "sampler2DArray",
         "source": "shaders/vulkan/include/rt_sun_shadow.glsl",
         "branch": {
-          "18": 0
+          "21": 0
         }
       }
     ],
@@ -5359,13 +5849,13 @@
       {
         "side": "glsl",
         "file": "shaders/vulkan/vfx_vegetation.frag",
-        "line": 23,
+        "line": 25,
         "role": "sunAlphaOn1",
         "std": null,
         "type": "sampler2DArray",
         "source": "shaders/vulkan/include/rt_sun_shadow.glsl",
         "branch": {
-          "18": 0
+          "21": 0
         }
       }
     ]
@@ -5375,15 +5865,15 @@
     "shaders/vulkan/aa_smaa_blend.frag",
     "shaders/vulkan/aa_smaa_edges.frag",
     "shaders/vulkan/aa_smaa_weights.frag",
+    "shaders/vulkan/atmosphere_luts.comp",
+    "shaders/vulkan/atmosphere_luts.frag",
     "shaders/vulkan/cloud_shadow.frag",
-    "shaders/vulkan/cloud_shadow.vert",
     "shaders/vulkan/color_prop_cull.comp",
     "shaders/vulkan/color_prop_tier1.frag",
     "shaders/vulkan/color_prop_tier1.vert",
     "shaders/vulkan/edge_fog.frag",
-    "shaders/vulkan/edge_fog.vert",
     "shaders/vulkan/fog_oob.frag",
-    "shaders/vulkan/fog_oob.vert",
+    "shaders/vulkan/fullscreen_tri.vert",
     "shaders/vulkan/hdri_sky.frag",
     "shaders/vulkan/hdri_sky.vert",
     "shaders/vulkan/hud_color.frag",
@@ -5391,8 +5881,7 @@
     "shaders/vulkan/hud_tex.frag",
     "shaders/vulkan/hud_tex.vert",
     "shaders/vulkan/hzb_cull.comp",
-    "shaders/vulkan/hzb_reduce.frag",
-    "shaders/vulkan/hzb_reduce.vert",
+    "shaders/vulkan/hzb_reduce.comp",
     "shaders/vulkan/impact_decal.frag",
     "shaders/vulkan/impact_decal.vert",
     "shaders/vulkan/legacy_shape_tier1.frag",
@@ -5406,26 +5895,21 @@
     "shaders/vulkan/mech_tier1.vert",
     "shaders/vulkan/motion_vectors.frag",
     "shaders/vulkan/motion_vectors_debug.frag",
-    "shaders/vulkan/postprocess.vert",
     "shaders/vulkan/postprocess_visual.frag",
     "shaders/vulkan/present_encode.frag",
     "shaders/vulkan/rt_terrain_sun_bake.comp",
     "shaders/vulkan/screen_shadow_csm.frag",
-    "shaders/vulkan/screen_shadow_csm.vert",
+    "shaders/vulkan/screen_shadow_soften.frag",
     "shaders/vulkan/shadow_bake_bc4.comp",
     "shaders/vulkan/shadow_bake_pcss.comp",
     "shaders/vulkan/shadow_bake_resolve.comp",
     "shaders/vulkan/shadow_bake_terrain_march.comp",
     "shaders/vulkan/shadow_debug_overlay.frag",
-    "shaders/vulkan/shadow_debug_overlay.vert",
-    "shaders/vulkan/shadow_mech.frag",
     "shaders/vulkan/shadow_mech.vert",
-    "shaders/vulkan/shadow_prop.frag",
     "shaders/vulkan/shadow_prop.vert",
     "shaders/vulkan/shadow_prop_alpha.frag",
     "shaders/vulkan/shadow_terrain_static.vert",
     "shaders/vulkan/shoreline.frag",
-    "shaders/vulkan/shoreline.vert",
     "shaders/vulkan/terrain_decal_tier1.frag",
     "shaders/vulkan/terrain_decal_tier1.vert",
     "shaders/vulkan/terrain_overlay_tier1.frag",
@@ -5441,6 +5925,8 @@
     "shaders/vulkan/vfx_particle.vert",
     "shaders/vulkan/vfx_vegetation.frag",
     "shaders/vulkan/vfx_vegetation.vert",
+    "shaders/vulkan/volumetric_fog.comp",
+    "shaders/vulkan/volumetric_fog.frag",
     "shaders/vulkan/water_geom.frag",
     "shaders/vulkan/water_geom.vert",
     "shaders/vulkan/water_reflection_mask.comp"

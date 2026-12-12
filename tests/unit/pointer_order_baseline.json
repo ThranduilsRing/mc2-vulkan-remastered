@@ -37,6 +37,12 @@
   "code/game_editor.cpp": {
    "pointer_key": 1
   },
+  "code/render_view.h": {
+   "pointer_key": 2
+  },
+  "code/render_view_store.cpp": {
+   "pointer_key": 2
+  },
   "mclib/ablrtn.cpp": {
    "pointer_key": 2
   },
@@ -50,6 +56,9 @@
    "pointer_key": 1
   },
   "mclib/fx/fx_render.h": {
+   "pointer_key": 1
+  },
+  "mclib/fx_def_registry.cpp": {
    "pointer_key": 1
   },
   "mclib/mech3d_geometry.cpp": {
