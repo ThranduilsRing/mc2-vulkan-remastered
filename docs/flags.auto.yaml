@@ -1744,6 +1744,14 @@ flags:
     doc: "Temporary kill-switch: MC2_PAK=0 forces the FST archives (no pak mount). Default ON. Remove at M5."
     smoke_passthrough: true
     verified: true
+  - name: MC2_PERF_TREE_TLAS
+    kind: Bool
+    default: false
+    rule: Std
+    owner: vk
+    doc: "PERF-52 structural control: build a tree-only rest-pose TLAS alongside the animated scene."
+    smoke_passthrough: true
+    verified: true
   - name: MC2_PILOT_MODE
     kind: Bool
     default: false

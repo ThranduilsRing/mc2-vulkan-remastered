@@ -93,6 +93,24 @@ constexpr uint8_t sunPropMask(bool eligible, bool hasCutoutGeometry) {
     return eligible ? static_cast<uint8_t>(hasCutoutGeometry ? kMaskCutout : kMaskSunProp) : 0;
 }
 
+// PERF-52: copy the published transform, custom index and material row as one unit.
+// A missing rest BLAS invalidates the whole candidate, never silently drop a caster.
+template<class Instance, class RestAddress>
+bool collectTreeInstances(const std::vector<Instance>& scene, RestAddress address, std::vector<Instance>& trees) {
+    trees.clear();
+    for (auto inst : scene) {
+        if (!(inst.mask & kMaskTree)) continue;
+        inst.mask = kMaskTree;
+        inst.accelerationStructureReference = address(inst.accelerationStructureReference);
+        if (!inst.accelerationStructureReference) {
+            trees.clear();
+            return false;
+        }
+        trees.push_back(inst);
+    }
+    return true;
+}
+
 // A TLAS built for the sun ray alone keeps only the instances that ray can hit; any other consumer (the self-test) keeps every instance.
 constexpr bool tlasKeepsInstance(uint8_t mask, bool sunOnly) { return !sunOnly || (mask & (kMaskSunTrace | kMaskTree)) != 0; }
 
