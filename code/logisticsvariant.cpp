@@ -578,12 +578,13 @@ mc2pkg::LayoutComponent layoutComponent(const LogisticsComponent& c) {
 	result.id = c.getID(); result.weight = c.getWeight(); result.heat = c.getHeat();
 	result.size = c.getCriticalSize();
 	result.width = c.getComponentWidth(); result.height = c.getComponentHeight();
+	// The mission mounts a weapon's ammo in a second slot; read it from the compbas row so the lab agrees without the master list.
+	result.implicitAmmo = c.getAmmoMasterId() != 0;
 	if (MasterComponent::masterList && result.id >= 0 && result.id < MasterComponent::numComponents) {
 		auto& master = MasterComponent::masterList[result.id];
 		result.size = static_cast<int>(master.getSize()); result.allowed = 0;
 		for (int loc = 0; loc < 8; ++loc)
 			if (master.getCriticalSpacesReq(loc) >= 0) result.allowed |= 1u << loc;
-		result.implicitAmmo = master.getWeaponAmmoMasterId() != 0;
 	}
 	using K = mc2pkg::EquipmentKind;
 	switch (c.getType()) {

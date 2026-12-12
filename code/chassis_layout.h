@@ -10,6 +10,7 @@
 // Slots are a free component-size budget, NOT a rectangle or inventory count.
 // Slot indices identify items (0..11), as in the sim's criticalSpaces table.
 #include "package_chassis.h"
+#include "mech_location_table.h"
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -191,6 +192,15 @@ inline PlaceResult checkPlace(const ChassisLayout& layout, const std::vector<Loc
     if (jump > 1) return {PlaceVerdict::OneJumpJet};
     if (xl > 1) return {PlaceVerdict::OneXLEngine};
     if (electronics > 3) return {PlaceVerdict::TooManyElectronics};
+    // resetComponents mounts weapons and their ammo in the placed location's table slots; more than that location holds
+    // makes the mission remove the mech. Same capacity table the mission uses.
+    {
+        int inLocation = 0;
+        for (const auto& p : all) if (p.location == location &&
+            (p.component.kind == EquipmentKind::Weapon || p.component.kind == EquipmentKind::Ammo))
+            inLocation += 1 + static_cast<int>(p.component.implicitAmmo);
+        if (inLocation > mc2::loadout::weaponAmmoCapacity(location)) return {PlaceVerdict::NoFreeSlots};
+    }
     // resetComponents starts weapon/ammo insertion at 17 and permits 54 entries.
     if (inventory > 72 || weaponsAmmo > 54) return {PlaceVerdict::InventoryLimit};
     const auto keys = matchLocationMounts(layout, all, location);

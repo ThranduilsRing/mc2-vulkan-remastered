@@ -84,4 +84,17 @@ inline constexpr LocationTableEntry kLogisticsTable[kTableSize] = {
     {true, LTORSO, 11},
     {true, RTORSO, 11},
 };
+
+// BattleMech::resetComponents mounts a weapon or ammo entry in the location the lab placed it in: first from table index
+// kFirstWeaponAmmoSlot, then (when that location is full) from index 0, where only the head's free electronics slots 12-15
+// are still empty. This is how many weapon+ammo entries a body location can take, so the lab can refuse what the mission rejects.
+inline constexpr int kFirstWeaponAmmoSlot = 17;
+inline constexpr int kHeadFreeSlotFirst = 12, kHeadFreeSlotLast = 15;
+inline constexpr int weaponAmmoCapacity(long location) {
+    int n = 0;
+    for (int t = kFirstWeaponAmmoSlot; t < kTableSize; ++t)
+        if (kLogisticsTable[t].bodyLocation == location) ++n;
+    if (location == HEAD) n += kHeadFreeSlotLast - kHeadFreeSlotFirst + 1;
+    return n;
+}
 }

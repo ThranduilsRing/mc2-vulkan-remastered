@@ -775,3 +775,54 @@ TEST_CASE("chassis_layout: machine gun uses the anti-personnel hardpoint and a f
     CHECK(record.grandfatherReason.item == -1);
     CHECK(canSaveLocationVariant(record));
 }
+
+// MECH-NO-DROP: the lab must refuse exactly what BattleMech::resetComponents (mech_loadout.cpp mountWeaponAmmo) cannot mount.
+// The mission side is simulated with the engine's own pickWeaponAmmoSlot over the real kLogisticsTable.
+#include "component_rules.h"
+#include "mech_location_table.h"
+namespace {
+// Weapons (each with implicit ammo when `ammo`) the mission can mount in one location, fixed slots 0-11 and 16 taken, 12-15 free.
+int missionCapacity(long location, bool ammo) {
+    const auto& table = mc2::loadout::kLogisticsTable;
+    bool used[mc2::loadout::kTableSize] = {};
+    for (int t = 0; t < 12; ++t) used[t] = true;
+    used[16] = true;
+    auto mount = [&]() {
+        auto picked = mc2::components::pickWeaponAmmoSlot(table, 17, used, location);
+        if (!picked) picked = mc2::components::pickWeaponAmmoSlot(table, 0, used, location);
+        if (!picked) return false;
+        used[*picked] = true; return true;
+    };
+    int weapons = 0;
+    while (mount() && (!ammo || mount())) ++weapons;
+    return weapons;
+}
+int labCapacity(long location, bool ammo) {
+    auto l = roomy();
+    for (auto& loc : l.locations) loc.slots = 4096;
+    std::vector<LocationItem> placed;
+    auto w = weapon(); w.implicitAmmo = ammo; w.mountMask = 0; w.allowed = 255; w.size = 0;
+    int fits = 0;
+    for (int n = 0; n < 40; ++n) {
+        std::vector<LocationItem> test = placed;
+        LocationItem cand{w, static_cast<int>(location), -1, 0};
+        l.fixedInventory.fill(0);
+        // slots are bookkeeping for the lab's 12-slot cap; give each placed item its own free slot when it fits
+        const auto r = checkPlace(l, placed, cand, static_cast<int>(location));
+        if (r.verdict != PlaceVerdict::Legal) break;
+        cand.slot = r.slot; placed.push_back(cand); ++fits;
+    }
+    return fits;
+}
+}
+TEST_CASE("chassis_layout: lab weapon+ammo capacity equals the mission's per-location mount capacity") {
+    for (int location = 2; location < 8; ++location)   // torsos, arms, legs (head weapons are not stocked)
+        for (bool ammo : {false, true}) {
+            INFO("location " << location << " ammo " << ammo);
+            CHECK(labCapacity(location, ammo) == missionCapacity(location, ammo));
+        }
+    // An arm holds 8 table slots from index 17+: 3 SRM packs with their ammo (6 entries) fit, 5 packs (10 entries) never do.
+    CHECK(missionCapacity(mc2::loadout::LARM, true) == 4);
+    CHECK(labCapacity(mc2::loadout::LARM, true) == 4);
+    CHECK(labCapacity(mc2::loadout::LARM, false) == 8);
+}
