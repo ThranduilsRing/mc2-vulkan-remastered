@@ -6,15 +6,15 @@
 // sun/moon, which lit one face of every building like daylight and left the rest black. Most of
 // that light becomes a soft overhead fill, matching the faded shadows. Authored non-tag vertex
 // light (near-white on hangars and terminals) is environment light and dims with the night.
-const float kNightDiffuseShare  = 0.8;    // share of the sun/moon term that turns into the fill
-const float kNightAuthoredLight = 0.2;    // encoded scale of authored vertex light at full night
+static const float kNightDiffuseShare  = 0.8;    // share of the sun/moon term that turns into the fill
+static const float kNightAuthoredLight = 0.2;    // encoded scale of authored vertex light at full night
 
 // 1 by day; the share of the light that still has a direction at night.
 float propNightDirectShare() { return 1.0 - kNightDiffuseShare * uEnv.nightState.z; }
 
 // Weight of the sun/moon colour for a surface: its directional N.L share plus the overhead fill
 // (full on roofs, half on walls, none underneath). By day this is exactly ndl.
-float propNightSunWeight(float ndl, vec3 nMC2) {
+float propNightSunWeight(float ndl, float3 nMC2) {
     float fill = kNightDiffuseShare * uEnv.nightState.z * (0.5 + 0.5 * nMC2.z);
     return ndl * propNightDirectShare() + fill;
 }
