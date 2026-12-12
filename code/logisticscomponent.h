@@ -39,6 +39,8 @@ class LogisticsComponent
 		inline float getDamage() const { return damage; }
 		inline float getRecycleTime() const { return recycleTime; }
 		inline int getAmmo() const { return Ammo; }
+		// The compbas ammo-row ordinal the mission mounts beside this weapon (0: none). Read from the row itself, never from the master list.
+		inline int getAmmoMasterId() const { return AmmoMasterId; }
 		// Missiles one volley lands (a streak rack lands whole, other racks half rounded up); 1 for every other weapon.
 		inline float getMissilesOnHit() const { return missilesOnHit; }
 		void		setAmmo(int newAmmo) { Ammo = newAmmo; }
@@ -109,6 +111,7 @@ class LogisticsComponent
 		float damage;
 		float recycleTime;
 		int Ammo;
+		int AmmoMasterId = 0;
 		float missilesOnHit = 1.0f;
 		float weight;
 		int cost;

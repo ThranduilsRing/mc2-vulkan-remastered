@@ -282,6 +282,9 @@ void LogisticsData::reloadForModLayers()
 	vehicles.clear();
 	buildings.clear();
 	components.clear();
+	// A master list built under the old layers would make the next mission run the old component table while the lab used the new one.
+	if ( MasterComponent::masterList )
+		MasterComponent::freeMasterList();
 	vehiclePilot.reset();
 	vehiclePilotTried = false;
 	missionInfo.reset();

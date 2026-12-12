@@ -196,6 +196,7 @@ std::expected<int, int> LogisticsComponent::init( char* dataLine )
 	}
 
 	Ammo = extractInt( pLine );
+	AmmoMasterId = isWeapon() ? static_cast<char>( Ammo ) : 0;   // same narrowing as MasterComponent's compbas parse
 	if ( Type == COMPONENT_FORM_WEAPON_MISSILE )
 	{
 		const int rack = mc2::components::rackSize( authoredName );
