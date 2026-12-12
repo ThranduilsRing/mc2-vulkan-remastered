@@ -1136,6 +1136,13 @@ void MechLabScreen::updateDiagramInput()
 
 
 }
+// True when the variant carries jump jets (they live at the (-2,-2) slot sentinel).
+static bool installedJumpJets( LogisticsVariant* variant )
+{
+	long realX, realY;
+	return variant->getCompAtLocation( -2, -2, realX, realY ).has_value();
+}
+
 void MechLabScreen::render(int xOffset, int yOffset)
 {
 
@@ -1197,7 +1204,7 @@ void MechLabScreen::render(int xOffset, int yOffset)
 		if (i < staticCount) statics[i].showGUIWindow(false);
 	LogisticsScreen::render(xOffset, yOffset );
 	// #58: the jump-jet slot stays visible while empty (the legacy outline static is hidden above), drawn where the hit rect and the installed jets are.
-	if ( !locationViewActive() && pVariant && pVariant->getChassis()->jumpJetsAllowed() && !pVariant->hasJumpJets() )
+	if ( !locationViewActive() && pVariant && pVariant->getChassis()->jumpJetsAllowed() && !installedJumpJets( pVariant ) )
 	{
 		const float l = rects[6].left(), t = rects[6].top(), w = rects[6].width(), h = rects[6].height();
 		const std::uint32_t c = 0xff5a7a96;
