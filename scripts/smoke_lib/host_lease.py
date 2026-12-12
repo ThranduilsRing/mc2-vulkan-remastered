@@ -918,6 +918,7 @@ def acquire(label: str, *, wait: bool = True, timeout_s: Optional[float] = None,
         return
     if any(_batch_member(rec) and _holder_alive(rec) for _, rec in _records()):
         return
+    deadline = clock() + timeout_s if timeout_s is not None else None
     if not holds():
         _wait_quiet_lease(label, timeout_s, log)
     check_gate_quiet(log)
@@ -936,7 +937,8 @@ def acquire(label: str, *, wait: bool = True, timeout_s: Optional[float] = None,
     if timeout_s is None:
         timeout_s = float(os.environ.get(TIMEOUT_ENV) or DEFAULT_TIMEOUT_S)
     path = lease_path().with_suffix(".queue.json")
-    deadline = clock() + timeout_s
+    if deadline is None:
+        deadline = clock() + timeout_s
     last_report = -REPORT_EVERY_S
     # Merge-gate stages and exclusive holds queue ahead of pass/fail runs; an exclusive at the head admits nobody behind it.
     priority = 0 if exclusive or os.environ.get("MC2_IN_GATE") == "1" else 1
@@ -1029,7 +1031,7 @@ def acquire(label: str, *, wait: bool = True, timeout_s: Optional[float] = None,
             if clock() - last_report >= REPORT_EVERY_S:
                 last_report = clock()
                 log(bounded_wait.countdown_line("host game lease", why, deadline - clock(), timeout_s))
-            sleep(POLL_S)
+            sleep(min(POLL_S, max(0, deadline - clock())))
     finally:
         with _queue_lock():
             if not granted:
