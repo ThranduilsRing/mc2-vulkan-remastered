@@ -1,0 +1,187 @@
+"""dispatch: slot + READY brief -> launch/wake decisions. Nothing here starts a process, claims a real slot or touches the real ops dir."""
+import os
+import sys
+
+ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
+sys.path.insert(0, os.path.join(ROOT, "tools", "ops"))
+import dispatch as dp  # noqa: E402
+
+NOW = 1_800_000_000.0
+STATUS = """integration ref: origin/main (merged = ancestor of it)
+slot    branch                                      clean  claimed  merged free  claim
+slot01  claude/cw-dispatch-1212                     True   True     True   no    claude/cw-dispatch-1212 (0m)
+slot02  claude/perf-51                              True   False    False  no    STALE: no activity for 12h02m
+slot03  (detached)                                  True   False    True   yes
+slot04  claude/ui-stretch-1212                      True   True     False  no    claude/ui-stretch-1212 (57m)
+slot05  (detached)                                  True   False    True   yes
+slot06  claude/rules-vanilla-rel014                 True   False    False  no
+slot07  claude/tcache-ship-1212                     True   True     False  no    claude/tcache-ship-1212 (1h03m)
+slot11  RETIRING (detached)                         True   False    True   no
+"""
+
+
+def slots(free=("slot03", "slot05"), busy=("slot01", "slot04", "slot06"), stale=("slot02",)):
+    return ([{"slot": s, "free": True, "retiring": False, "stale": False} for s in free]
+            + [{"slot": s, "free": False, "retiring": False, "stale": False} for s in busy]
+            + [{"slot": s, "free": False, "retiring": False, "stale": True} for s in stale]
+            + [{"slot": "slot11", "free": False, "retiring": True, "stale": False}])
+
+
+def brief(ops, name, status="READY", cls="impl", extra="", branch="claude/x"):
+    d = ops / "queue" / "ready"
+    d.mkdir(parents=True, exist_ok=True)
+    (d / f"{name}.md").write_text(f"status: {status}\nclass: {cls}\nbranch: {branch}\n{extra}\nDo the work.\n", encoding="utf-8")
+
+
+def decide(ops, sl=None, blocked=False, inventory=0, refused=False, alive=lambda p: True):
+    q = dp.Q(ops)
+    return dp.decide(dp.read_queue(q, q.ready), dp.read_queue(q, q.running), slots() if sl is None else sl, blocked, inventory, refused, alive)
+
+
+def test_parse_slots_reads_the_real_lane_slot_table():
+    rows = {r["slot"]: r for r in dp.parse_slots(STATUS)}
+    assert [s for s, r in rows.items() if r["free"]] == ["slot03", "slot05"]
+    assert rows["slot02"]["stale"] and rows["slot11"]["retiring"] and not rows["slot11"]["free"]
+
+
+def test_launches_lowest_prefix_ready_brief_when_slot_free(tmp_path):
+    brief(tmp_path, "20-late")
+    brief(tmp_path, "05-head")
+    d = decide(tmp_path)
+    assert d["action"] == "launch" and d["brief"]["name"] == "05-head" and d["free"] == ["slot03", "slot05"]
+
+
+def test_never_launches_look_awaiting_draft_or_unready(tmp_path):
+    brief(tmp_path, "01-look", cls="look")
+    brief(tmp_path, "02-owner", extra="look: yes")
+    brief(tmp_path, "03-await", status="AWAIT-OWNER")
+    brief(tmp_path, "04-draft", status="DRAFT")
+    brief(tmp_path, "05-nobranch", branch="")
+    d = decide(tmp_path)
+    assert d["action"] == "idle" and len(d["skipped"]) == 5
+
+
+def test_no_free_slot_or_cap_or_unreadable(tmp_path):
+    brief(tmp_path, "01-a")
+    assert decide(tmp_path, sl=slots(free=()))["why"] == "no free slot"
+    six = slots(free=("slot03",), busy=("a", "b", "c", "d", "e", "f"), stale=())
+    assert "cap 6" in decide(tmp_path, sl=six)["why"]
+    assert decide(tmp_path, sl=[])["action"] == "idle"
+    assert dp.decide([], [], None, False, 0, False)["why"] == "lane_slot status unreadable"
+
+
+def test_stale_slots_do_not_count_toward_the_cap(tmp_path):
+    brief(tmp_path, "01-a")
+    sl = slots(free=("slot03",), busy=("a", "b", "c", "d", "e"), stale=("z",))   # 5 live busy + 1 stale = still room
+    assert decide(tmp_path, sl=sl)["action"] == "idle"   # 5 impl lanes busy is over the impl+flex limit of 4
+    sl = slots(free=("slot03",), busy=("a", "b"), stale=("z",))
+    assert decide(tmp_path, sl=sl)["action"] == "launch"
+
+
+def test_wip_limits_unaccounted_busy_slots_count_as_impl(tmp_path):
+    brief(tmp_path, "01-impl")
+    brief(tmp_path, "02-integ", cls="integration")
+    sl = slots(free=("slot03",), busy=("a", "b", "c"), stale=())   # orchestrator runs 3 impl: at the limit, flex takes a 4th
+    assert decide(tmp_path, sl=sl)["brief"]["name"] == "01-impl"
+    sl = slots(free=("slot03",), busy=("a", "b", "c", "d"), stale=())   # 4 impl: impl and flex are full; integration still goes
+    d = decide(tmp_path, sl=sl)
+    assert d["brief"]["name"] == "02-integ" and "impl at WIP limit" in d["skipped"][0]
+
+
+def test_running_integration_blocks_a_second_integration_but_dead_pid_does_not(tmp_path):
+    brief(tmp_path, "02-integ", cls="integration")
+    run = tmp_path / "queue" / "running"
+    run.mkdir(parents=True)
+    (run / "01-merge.md").write_text("class: integration\nslot: slot01\npid: 4242\n\nx\n", encoding="utf-8")
+    sl = slots(free=("slot03",), busy=("slot01",), stale=())
+    assert decide(tmp_path, sl=sl, alive=lambda p: True)["action"] == "idle"
+    assert decide(tmp_path, sl=sl, alive=lambda p: False)["action"] == "launch"
+
+
+def test_main_red_and_merge_inventory_hold_impl_but_not_integration_or_urgent(tmp_path):
+    brief(tmp_path, "01-impl")
+    brief(tmp_path, "02-urgent", cls="urgent")
+    assert decide(tmp_path, blocked=True)["brief"]["name"] == "02-urgent"
+    assert decide(tmp_path, inventory=3)["brief"]["name"] == "02-urgent"
+    brief(tmp_path, "03-flex", cls="flex")
+    assert decide(tmp_path, inventory=2)["brief"]["name"] == "01-impl"
+
+
+def test_refused_file_stops_everything(tmp_path):
+    brief(tmp_path, "01-a")
+    assert "REFUSED" in decide(tmp_path, refused=True)["why"]
+
+
+def test_dry_run_only_logs(tmp_path):
+    brief(tmp_path, "01-a")
+    ok, txt = dp.step(tmp_path, "dry", NOW, slots(), False, claim=lambda b: (_ for _ in ()).throw(AssertionError("claimed")))
+    assert ok and "would launch 01-a" in txt
+    assert (tmp_path / "queue" / "ready" / "01-a.md").exists() and not (tmp_path / "state" / "DISPATCH-WAKE.md").exists()
+    assert "DISPATCH DRY-RUN would launch 01-a" in (tmp_path / "W135-queue.txt").read_text()
+
+
+def test_wake_writes_file_once_and_clears_it_when_no_longer_needed(tmp_path):
+    brief(tmp_path, "01-a")
+    ok, txt = dp.step(tmp_path, "wake", NOW, slots(), False)
+    wake = tmp_path / "state" / "DISPATCH-WAKE.md"
+    assert ok and wake.read_text().startswith("!SLOT FREE + READY: ") and "01-a.md" in wake.read_text()
+    assert dp.step(tmp_path, "wake", NOW + 300, slots(), False) == (None, "")   # same brief: no second W135 line
+    assert (tmp_path / "W135-queue.txt").read_text().count("DISPATCH WAKE") == 1
+    dp.step(tmp_path, "wake", NOW + 600, slots(free=()), False)
+    assert not wake.exists()
+
+
+def test_auto_wakes_without_a_cli_login_and_launches_with_one(tmp_path):
+    brief(tmp_path, "01-a")
+    ok, txt = dp.step(tmp_path, "auto", NOW, slots(), False, logged_in=lambda: False, claim=lambda b: (_ for _ in ()).throw(AssertionError("claimed")))
+    assert txt.startswith("wake")
+    slot = tmp_path / "slot03"
+    calls = []
+    ok, txt = dp.step(tmp_path, "auto", NOW + 1, slots(), False, logged_in=lambda: True, claim=lambda b: (True, str(slot)),
+                      start=lambda argv, cwd, log: calls.append((argv, cwd)) or 777)
+    assert ok and "pid 777" in txt
+    argv, cwd = calls[0]
+    assert argv[1:6] == ["-p", "--model", "sonnet", "--permission-mode", "auto"] and cwd == str(slot)
+    assert "queue/running/01-a.md" in argv[-1]
+    r = (tmp_path / "queue" / "running" / "01-a.md").read_text()
+    assert r.startswith("slot: slot03\npid: 777\n") and not (tmp_path / "queue" / "ready" / "01-a.md").exists()
+    assert "DISPATCH LAUNCHED 01-a slot slot03 pid 777" in (tmp_path / "W135-queue.txt").read_text()
+
+
+def test_failed_claim_or_start_writes_refused_and_keeps_the_brief_ready(tmp_path):
+    brief(tmp_path, "01-a")
+    ok, txt = dp.step(tmp_path, "launch", NOW, slots(), False, claim=lambda b: (False, "nope"))
+    assert ok is False and (tmp_path / "state" / "DISPATCH-REFUSED").exists() and (tmp_path / "queue" / "ready" / "01-a.md").exists()
+    (tmp_path / "state" / "DISPATCH-REFUSED").unlink()
+
+    def boom(argv, cwd, log):
+        raise OSError("denied")
+    ok, txt = dp.step(tmp_path, "launch", NOW, slots(), False, claim=lambda b: (True, str(tmp_path / "slot03")), start=boom)
+    assert ok is False and (tmp_path / "queue" / "ready" / "01-a.md").exists() and (tmp_path / "state" / "DISPATCH-REFUSED").exists()
+    assert dp.step(tmp_path, "launch", NOW, slots(), False) == (None, "")   # a refusal is final until the file is removed
+
+
+def test_off_mode_does_nothing_and_cli_started_finish_move_briefs(tmp_path, monkeypatch):
+    brief(tmp_path, "01-a")
+    assert dp.step(tmp_path, "0", NOW, slots(), False) == (None, "")
+    assert dp.main(["--ops-dir", str(tmp_path), "started", "01-a", "--slot", "slot03"]) == 0
+    assert (tmp_path / "queue" / "running" / "01-a.md").read_text().startswith("slot: slot03\npid: manual\n")
+    assert dp.main(["--ops-dir", str(tmp_path), "finish", "01-a"]) == 0
+    assert (tmp_path / "queue" / "done" / "01-a.md").exists() and not (tmp_path / "queue" / "running" / "01-a.md").exists()
+
+
+def test_watchdog_act_dispatch_reuses_its_slot_reading_and_honours_the_switch(tmp_path, monkeypatch):
+    sys.path.insert(0, os.path.join(ROOT, "scripts"))
+    sys.path.insert(0, os.path.join(ROOT, "tools"))
+    import watchdog as wd  # noqa: PLC0415
+    seen = []
+    rd = {"slots": {"slots": [{"slot": "slot03", "free": True, "stale": False}, {"slot": "slot11", "free": False, "stale": False, "retiring": True}]}}
+    step = lambda ops, mode, now, slots: seen.append((mode, slots)) or (True, "wake: x")   # noqa: E731
+    monkeypatch.delenv("MC2_CW_DISPATCH", raising=False)
+    assert wd.act_dispatch(wd.Paths(tmp_path), NOW, rd, step) == (True, "wake: x")
+    assert seen[0][0] == "auto" and seen[0][1][0] == {"slot": "slot03", "free": True, "stale": False, "retiring": False} and seen[0][1][1]["retiring"]
+    monkeypatch.setenv("MC2_CW_DISPATCH", "0")
+    assert wd.act_dispatch(wd.Paths(tmp_path), NOW, rd, step) == (None, "") and len(seen) == 1
+    monkeypatch.setenv("MC2_CW_DISPATCH", "dry")
+    ok, txt = wd.act_dispatch(wd.Paths(tmp_path), NOW, rd, lambda *a, **k: 1 / 0)   # a dispatcher fault never stops the watchdog
+    assert ok is False and "dispatch failed" in txt

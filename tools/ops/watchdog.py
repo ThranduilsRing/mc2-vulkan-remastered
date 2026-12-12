@@ -186,7 +186,7 @@ def collect_slots(timeout=90) -> dict:
         if re.match(r"slot\d", ln):   # not the header row
             free = ln[75:81].strip() == "yes"
             claim = ln[81:].strip()
-            slots.append({"slot": ln[:8].strip(), "free": free, "stale": "STALE:" in claim})   # lane_slot marks a busy slot with no lane activity
+            slots.append({"slot": ln[:8].strip(), "free": free, "stale": "STALE:" in claim, "retiring": "RETIRING" in ln[8:75]})   # lane_slot marks a busy slot with no lane activity
             claim = claim.split("STALE:")[0].strip()
             if claim:
                 claims.append(claim.split()[0])
@@ -814,6 +814,22 @@ def act_proof_gc(p=None, now=None, launch=None):
     return (True, txt) if txt else (None, "")
 
 
+def act_dispatch(p, now=None, rd=None, step=None):
+    """OPERATING-MODEL queue dispatcher (tools/ops/dispatch.py), gated by MC2_CW_DISPATCH (unset/auto = launch when the claude CLI has its own login,
+    else write state/DISPATCH-WAKE.md for the NOW.md hook; dry = log only; 0 = off). Reuses this pass's lane_slot reading. -> (None, '') when idle."""
+    mode = (os.environ.get("MC2_CW_DISPATCH") or "auto").lower()
+    if mode in ("0", "off", "no"):
+        return None, ""
+    try:
+        if step is None:
+            import dispatch  # noqa: PLC0415
+            step = dispatch.step
+        rows = ((rd or {}).get("slots") or {}).get("slots") or []
+        return step(p.ops, mode, now, slots=[{"slot": s["slot"], "free": bool(s.get("free")), "stale": bool(s.get("stale")), "retiring": bool(s.get("retiring"))} for s in rows])
+    except Exception as ex:  # noqa: BLE001 - a dispatcher fault must never stop the watchdog
+        return False, f"dispatch failed: {type(ex).__name__}: {ex}"[:200]
+
+
 def pid_alive(pid: int) -> bool:
     """True while pid exists. ctypes on Windows: the frozen service exe has neither psutil nor scripts/proc.py."""
     if pid <= 0:
@@ -877,7 +893,7 @@ def pass_once(p: Paths, now=None, readings=None, inject=None, actions=None, noti
     now = now or now_s()
     p.state.mkdir(parents=True, exist_ok=True)
     st = load_state(p)
-    acts = {"filler_restart": act_filler_restart, "main_verify": lambda: act_main_verify(p), "box_evict": lambda: act_box_evict(p, now), "install_gc": lambda: act_install_gc(p, now), "proof_gc": lambda: act_proof_gc(p, now)} if actions is None else actions
+    acts = {"filler_restart": act_filler_restart, "main_verify": lambda: act_main_verify(p), "box_evict": lambda: act_box_evict(p, now), "install_gc": lambda: act_install_gc(p, now), "proof_gc": lambda: act_proof_gc(p, now), "dispatch": lambda: act_dispatch(p, now, readings)} if actions is None else actions
     poll_line = None
     if readings is None:
         readings = collect_all(p, now)
@@ -918,6 +934,10 @@ def pass_once(p: Paths, now=None, readings=None, inject=None, actions=None, noti
         ok, txt = acts["proof_gc"]()
         if ok is not None:
             lines.append(f"AUTO {txt}")
+    if acts.get("dispatch"):
+        ok, txt = acts["dispatch"]()
+        if ok is not None:
+            lines.append(f"AUTO dispatch {txt}")
     save_state(p, st)
     if lines:
         with p.w135.open("ab") as f:
