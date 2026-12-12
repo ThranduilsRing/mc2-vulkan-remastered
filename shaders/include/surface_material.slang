@@ -1,7 +1,11 @@
-#ifndef MC2_SURFACE_MATERIAL
-#define MC2_SURFACE_MATERIAL
+// Native Slang twin of surface_material.hglsl (kept for its remaining GLSL
+// consumers) -- SLANG-CONVERT batch 09. Body-for-body identical math:
+// vec3 -> float3, mix -> lerp (same argument order), and the GLSL bool-vector
+// mix selects become vector selects (selects, no arithmetic change).
+#ifndef MC2_SURFACE_MATERIAL_SLANG
+#define MC2_SURFACE_MATERIAL_SLANG
 // The one runtime material schema (GLSL side of RenderCore/SurfaceMaterial.h).
-// Material INPUT evaluators (prop_material_vk.glsl, mech_material_vk.glsl) fill it;
+// Material INPUT evaluators (prop_material_vk, mech_material_vk) fill it;
 // lighting composition consumes it and never re-derives material properties.
 //   baseColor  linear              normal     render space, normalized
 //   roughness  0..1                metallic   0..1 (only metal classes are ever > 0)

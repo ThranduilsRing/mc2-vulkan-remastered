@@ -76,12 +76,12 @@ def test_native_lockstep_fails(side, source, monkeypatch):
                'b[3].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER_DYNAMIC',
                'b[3].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE')
     elif side == 'type':
-        change(source, 'shaders/vulkan/mech_tier1.vert',
-               'readonly buffer LightsData', 'uniform LightsData')
+        change(source, 'shaders/vulkan/mech_tier1.vert.slang',
+               'StructuredBuffer<ObjectLights> uLights', 'ConstantBuffer<ObjectLights> uLights')
     else:
-        change(source, 'shaders/vulkan/mech_tier1.vert',
-               'set = 0, binding = 4', 'set = 0, binding = 42' if side == 'glsl'
-               else 'set = 2, binding = 4')
+        change(source, 'shaders/vulkan/mech_tier1.vert.slang',
+               '[[vk::binding(4, 0)]]', '[[vk::binding(42, 0)]]' if side == 'glsl'
+               else '[[vk::binding(4, 2)]]')
     assert run('binding-slots', source, monkeypatch) == 1
 
 

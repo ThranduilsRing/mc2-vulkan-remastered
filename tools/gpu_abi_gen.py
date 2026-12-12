@@ -453,6 +453,20 @@ def generate_all(root):
             slang = re.sub(r"\bvec4\b", "float4", slang)
             slang = re.sub(r"\bmat4\b", "row_major float4x4", slang)
             results.append((glsl_rel.replace(".gen.hglsl", ".gen.slang"), slang))
+        if info["cpp"] in ("GpuMechInstance", "GpuObjectLights"):
+            # Native mech buffers keep the std430 records and declare their bindings at use.
+            slang = out["glsl"].replace("_GEN_HGLSL", "_GEN_SLANG")
+            slang = slang.replace(
+                "// `layout(...) buffer` wrapper (GL and VK binding syntax differ).",
+                f"// `StructuredBuffer<{info['glsl']}>` wrapper; binding in the shader.")
+            slang = re.sub(r"\bvec4\b", "float4", slang)
+            slang = re.sub(r"\bivec4\b", "int4", slang)
+            # slangc loses row_major on an array element. Wrap each mat4 so
+            # reflection keeps ColMajor / MatrixStride 16 / ArrayStride 64.
+            slang = slang.replace("struct ObjectLights {",
+                                  "struct LightTransform { row_major float4x4 value; };\nstruct ObjectLights {")
+            slang = re.sub(r"\bmat4\b", "LightTransform", slang)
+            results.append((glsl_rel.replace(".gen.hglsl", ".gen.slang"), slang))
     return results
 
 

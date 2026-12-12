@@ -6,8 +6,8 @@
       "program": "mech",
       "note": "Active native Vulkan stages; explicit descriptor bindings and no GL specialization path.",
       "stages": {
-        "vert": "shaders/vulkan/mech_tier1.vert",
-        "frag": "shaders/vulkan/mech_tier1.frag"
+        "vert": "shaders/vulkan/mech_tier1.vert.slang",
+        "frag": "shaders/vulkan/mech_tier1.frag.slang"
       },
       "variants": [
         {

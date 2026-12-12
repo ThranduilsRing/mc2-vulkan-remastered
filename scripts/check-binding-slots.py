@@ -223,6 +223,34 @@ def scan_glsl(root):
     return defines, blocks
 
 
+RE_SLANG_BINDING = re.compile(
+    r"\[\[\s*vk::binding\s*\(\s*(\d+)\s*,\s*(\d+)\s*\)\s*\]\]\s*"
+    r"(ConstantBuffer|RWStructuredBuffer|StructuredBuffer)\s*<\s*(\w+)\s*>")
+# Slang element type -> the GLSL block role the C++ layout census names.
+SLANG_MECH_ROLES = {"MechFrameUBO": "MechFrameUBO", "GpuMechInstance": "InstanceBuffer",
+                    "GpuMechBone": "BoneBuffer", "ObjectLights": "LightsData"}
+
+
+def mech_slang_sites(root):
+    """Binding sites for the native mech tier-1 pair (batch 09 Slang), in the
+    same entry shape scan_glsl produces for the retired GLSL pair."""
+    entries = []
+    for rel in ("shaders/vulkan/mech_tier1.vert.slang", "shaders/vulkan/mech_tier1.frag.slang"):
+        path = os.path.join(root, rel)
+        if not os.path.exists(path):
+            continue
+        lines = shader_lines(path)
+        text = "\n".join(line for line, _, _ in lines)
+        for m in RE_SLANG_BINDING.finditer(text):
+            binding, desc_set, kind, elem = m.groups()
+            if elem not in SLANG_MECH_ROLES:
+                continue
+            entries.append({"file": rel, "block": SLANG_MECH_ROLES[elem],
+                            "type": "uniform" if kind == "ConstantBuffer" else "buffer",
+                            "binding_token": binding, "set": int(desc_set)})
+    return entries
+
+
 def native_lockstep(root, blocks):
     """Compare four live mech buffers to the actual C++ layout assignments.
 
@@ -235,12 +263,14 @@ def native_lockstep(root, blocks):
     sets = [item.strip() for item in layout.group(1).split(",")] if layout else []
     descriptor_set = sets.index("s->dsl.get()") if "s->dsl.get()" in sets else None
     pairs = {0: "MechFrameUBO", 1: "InstanceBuffer", 2: "BoneBuffer", 3: "LightsData"}
+    blocks = list(blocks) + mech_slang_sites(root)
     fails = []
     for index, role in pairs.items():
         match = re.search(rf'\bb\[{index}\]\.binding\s*=\s*(\d+)\s*;\s*'
                           rf'b\[{index}\]\.descriptorType\s*=\s*VK_DESCRIPTOR_TYPE_(\w+)', source)
         sites = [b for b in blocks if b["file"] in
-                 ("shaders/vulkan/mech_tier1.vert", "shaders/vulkan/mech_tier1.frag")
+                 ("shaders/vulkan/mech_tier1.vert", "shaders/vulkan/mech_tier1.frag",
+                  "shaders/vulkan/mech_tier1.vert.slang", "shaders/vulkan/mech_tier1.frag.slang")
                  and b["block"] == role]
         expected_type = {"UNIFORM_BUFFER_DYNAMIC": "uniform",
                          "STORAGE_BUFFER_DYNAMIC": "buffer",

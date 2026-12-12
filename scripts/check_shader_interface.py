@@ -127,7 +127,9 @@ def check_artifacts(m: Manifest):
 def _elems(meta, kind):
     b, i = meta.get("bindings", {}), meta.get("interface", {})
     if kind in ("outputs", "inputs"):
-        return {x["name"]: x.get("location") for x in i.get(kind, [])}
+        # Slang sidecars prefix vertex outputs with the entry-point param
+        # (entryPointParam_main.<name>); the fragment inputs are unprefixed.
+        return {x["name"].removeprefix("entryPointParam_main."): x.get("location") for x in i.get(kind, [])}
     return {x["name"]: (x.get("set", 0), x.get("binding")) for x in b.get(kind, [])}
 
 

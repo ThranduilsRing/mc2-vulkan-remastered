@@ -117,7 +117,7 @@ BIAS_APPLICATION_PINS = [
     ("shaders/vulkan/terrain_tier1.vert", r"clip\.z \+= 2\.0 \* TERRAIN_DEPTH_FUDGE \* clip\.w"),
     ("shaders/vulkan/terrain_tier1_skirt.vert", r"clip\.z \+= 2\.0 \* TERRAIN_DEPTH_FUDGE \* clip\.w"),
     # Layer biases are relative (distance-proportional): still applied to the clip z before the divide.
-    ("shaders/vulkan/mech_tier1.vert", r"clip\.z \+= uFrame\.objectDepthBias \* clip\.z"),
+    ("shaders/vulkan/mech_tier1.vert.slang", r"clip\.z \+= uFrame\.objectDepthBias \* clip\.z"),
     ("shaders/vulkan/color_prop_tier1.vert.slang", r"clip\.z \+= uFrame\.objectDepthBias \* clip\.z"),
     ("shaders/vulkan/include/terrain_overlay_vs.glsl", r"clip4\.z \+= OVERLAY_DEPTH_BIAS_REL \* clip4\.z"),
 ]
@@ -192,7 +192,7 @@ ISLANDS = {
         "Native Vulkan vegetation GPU cull (packet V2/V3 of the 2026-10-20 VK optimization design); no GL shader pair. Replaces the CPU per-instance walk; proof is the CPU/GPU survivor comparison, viewed A/B captures and the Tracy vegetationFlush before/after.",
     "shaders/vulkan/color_prop_cull.comp.slang":
         "Native Vulkan static-prop instance compaction (vk-gpu-props): an ordered prefix-scan pass over the HZB visibility words that feeds vkCmdDrawIndexedIndirectCount; no GL shader pair. Proof is the viewed day and night A/B captures (night glows) against the per-packet draw loop it replaces.",
-    "shaders/vulkan/mech_skin.comp":
+    "shaders/vulkan/mech_skin.comp.slang":
         "Native Vulkan mech pre-skin compute (perf-hotspot d81e20c81): skins each skinnable mech instance once per frame for the depth, colour, shadow and preview stages; no GL shader pair. Proof is the viewed tier1 captures with mechs on screen and the Tracy mech-skin before/after (RGP owed per the lane report).",
     "shaders/vulkan/hzb_cull.comp.slang":
         "Native Vulkan render-only static-prop culling from same-frame depth; no GL shader pair. Required proof: on/off captures including a horizon pose, plus a frame-time pair.",
@@ -208,13 +208,13 @@ ISLANDS = {
         "Native Vulkan mech-lab panel backdrop (fullscreen triangle in the MECH_PREVIEW pass only); no GL equivalent and no world-path use.",
     "shaders/vulkan/mech_backdrop.frag.slang":
         "Native Vulkan mech-lab panel backdrop (gradient, vignette, contact shadow) in the MECH_PREVIEW pass only; no GL equivalent and no world-path use.",
-    "shaders/vulkan/mech_depth.vert":
+    "shaders/vulkan/mech_depth.vert.slang":
         "Native Vulkan mech visibility prepass, using the color pass skinning and invariant position; no separate GL depth shader. Viewed day/night pixel parity: E:/mc2-archive-2026-10/proofs/perf-gpu/ab-depth (mc2_01_saved_205644 and mc2_10_saved_204523, MAD 0.00); validation errors 0.",
-    "shaders/vulkan/mech_depth.frag":
+    "shaders/vulkan/mech_depth.frag.slang":
         "Native Vulkan mech visibility prepass with the same albedo alpha cutoff as the color pass; no separate GL depth shader. Viewed day/night pixel parity: E:/mc2-archive-2026-10/proofs/perf-gpu/ab-depth (mc2_01_saved_205644 and mc2_10_saved_204523, MAD 0.00); validation errors 0.",
-    "shaders/vulkan/mech_tier1.vert":
+    "shaders/vulkan/mech_tier1.vert.slang":
         "native VK tier-1 island (VULKAN-BACKEND-L6/P-ladder): structural rewrite of the GL pass (Vulkan bindings/push-constants/SPIR-V), NOT a text-lockstep sibling. Parity is enforced at runtime pixel level per RendererFeatureRegistry convention (VK arc GL/VK visual capture pairs, VFX-9 2026-07-16 + tier1 smoke), not by RULE4 hash lockstep. Declared island-only at MERGE-WAVE-2 checker reconcile 2026-07-22.",
-    "shaders/vulkan/mech_tier1.frag":
+    "shaders/vulkan/mech_tier1.frag.slang":
         "native VK tier-1 island (VULKAN-BACKEND-L6/P-ladder): structural rewrite of the GL pass (Vulkan bindings/push-constants/SPIR-V), NOT a text-lockstep sibling. Parity is enforced at runtime pixel level per RendererFeatureRegistry convention (VK arc GL/VK visual capture pairs, VFX-9 2026-07-16 + tier1 smoke), not by RULE4 hash lockstep. Declared island-only at MERGE-WAVE-2 checker reconcile 2026-07-22.",
     "shaders/vulkan/postprocess_visual.frag.slang":
         "native VK tier-1 island (VULKAN-BACKEND-L6/P-ladder): structural rewrite of the GL pass (Vulkan bindings/push-constants/SPIR-V), NOT a text-lockstep sibling. Parity is enforced at runtime pixel level per RendererFeatureRegistry convention (VK arc GL/VK visual capture pairs, VFX-9 2026-07-16 + tier1 smoke), not by RULE4 hash lockstep. Declared island-only at MERGE-WAVE-2 checker reconcile 2026-07-22.",
@@ -252,7 +252,7 @@ ISLANDS = {
         "native VK tier-1 island (VULKAN-BACKEND-L6/P-ladder): structural rewrite of the GL pass (Vulkan bindings/push-constants/SPIR-V), NOT a text-lockstep sibling. Parity is enforced at runtime pixel level per RendererFeatureRegistry convention (VK arc GL/VK visual capture pairs, VFX-9 2026-07-16 + tier1 smoke), not by RULE4 hash lockstep. Declared island-only at MERGE-WAVE-2 checker reconcile 2026-07-22.",
     "shaders/vulkan/shadow_prop_alpha.frag.slang":
         "native VK tier-1 island (VULKAN-BACKEND-L6/P-ladder): structural rewrite of the GL pass (Vulkan bindings/push-constants/SPIR-V), NOT a text-lockstep sibling. Parity is enforced at runtime pixel level per RendererFeatureRegistry convention (VK arc GL/VK visual capture pairs, VFX-9 2026-07-16 + tier1 smoke), not by RULE4 hash lockstep. Declared island-only at MERGE-WAVE-2 checker reconcile 2026-07-22.",
-    "shaders/vulkan/shadow_mech.vert":
+    "shaders/vulkan/shadow_mech.vert.slang":
         "native VK tier-1 island (VULKAN-BACKEND-L6/P-ladder): structural rewrite of the GL pass (Vulkan bindings/push-constants/SPIR-V), NOT a text-lockstep sibling. Parity is enforced at runtime pixel level per RendererFeatureRegistry convention (VK arc GL/VK visual capture pairs, VFX-9 2026-07-16 + tier1 smoke), not by RULE4 hash lockstep. Declared island-only at MERGE-WAVE-2 checker reconcile 2026-07-22.",
     "shaders/vulkan/shadow_terrain_static.vert.slang":
         "native VK island (static sun shadow map, VK-PARITY-GAPS row 17): untessellated port of the GL static pre-pass (shadow_terrain.vert/tesc/tese), NOT a text-lockstep sibling. Parity is enforced by the GL-vs-VK static depth dump (MC2_VK_SHADOW_MATRIX_DIAG) and runtime capture pairs.",
