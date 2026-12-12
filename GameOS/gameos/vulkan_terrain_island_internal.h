@@ -21,6 +21,7 @@
 #include "vulkan_context.h"
 #include "vk_light_lists.h"
 #include "vulkan_terrain_island.h"
+#include "vulkan_terrain_cache.h"
 #include "vulkan_ground_lighting.h"
 #include "Gates/gate_cold.h"   // gate::get<>() and str<>()
 #include "vk_shared_gbuffer_gate.h"     // VK-P14 GATE-CONSOLIDATION-1 umbrella resolver
@@ -367,6 +368,9 @@ struct TerrainIsland : mc2vk::IslandState {
     // pass-end). Gated + fail-soft inside init(); no-op unless MC2_VK_GPU_TIMESTAMPS set.
     mc2vkts::GpuTimer gpuTimer;
 
+    // TERRAIN-CACHE-PROTO: world-space material cache (bindings 27-29; stand-ins while MC2_TERRAIN_CACHE is 0).
+    std::shared_ptr<TerrainCache> materialCache;
+
     // The overlay / decal pass built on this island's pool and shared state; declared last, so it is released first.
     std::unique_ptr<OvlState> ovl;
 
@@ -484,7 +488,7 @@ struct TerrainPipelineBuild {
 };
 void terrain_fill_pipeline(TerrainPipelineBuild& b, const TerrainPipelineRecipe& recipe, const mc2::terrain::TerrainSpecKey* key = nullptr);
 // The terrain descriptor set (23 bindings), written once for the island and the registry.
-void terrain_set_bindings(VkDescriptorSetLayoutBinding (&b)[23]);
+void terrain_set_bindings(VkDescriptorSetLayoutBinding (&b)[26]);
 // True when the Slang (baked ground detail) terrain shaders are the first choice on this device.
 bool terrain_use_slang(bool shaderInt64);
 
