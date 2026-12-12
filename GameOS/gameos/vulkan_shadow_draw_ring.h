@@ -82,7 +82,7 @@ public:
         const VkBuffer buf = cmd_[parity_].get();
         uint32_t calls = 0;
         if (nOpaque) {
-            // shadow_prop.vert reads pc.packetBase in both pipelines (VUID-vkCmdDrawIndexedIndirect-None-08601 without a push); the opaque frag ignores v_row.
+            // shadow_prop.vert.slang reads pc.packetBase in both pipelines (VUID-vkCmdDrawIndexedIndirect-None-08601 without a push); the opaque frag ignores v_row.
             const ShadowDrawPush push{rows_[parity_].deviceAddress(), base, 0};
             vkCmdPushConstants(cb, layout, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(push), &push);
             mc2::battlebench::add(mc2::battlebench::DrawShadow);

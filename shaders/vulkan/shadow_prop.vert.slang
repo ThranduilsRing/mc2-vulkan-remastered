@@ -18,61 +18,77 @@
 // as 16 linear floats; GLSL loads it column-major, and the GL VS applies it as
 // `lightSpaceMatrix * v` (matrix * column vector) — reproduced identically here.
 //
-// The whole file compiles to SPIR-V at build time (glslang/glslc). Vulkan reverse-Z
+// The whole file compiles to SPIR-V at build time (slangc). Vulkan reverse-Z
 // is NOT used for shadows — the GL dynamic shadow map is forward-Z [0,1] GL_LESS, so
 // the pipeline uses depthCompareOp=LESS and z stays [0,1]. Vulkan's clip space is
 // already y-down/z[0,1]; gl_Position here is the light-space clip position and the
 // depth written is gl_Position.z/w, matching GL calcShadow's stored convention.
-#version 450
-#extension GL_GOOGLE_include_directive : require
-#extension GL_ARB_shader_draw_parameters : require
+// Native Slang port of shadow_prop.vert -- interface preserved exactly (locations
+// 0/2 in, 0..2 out, set 0 bindings 0/1, 16-byte push constant, DrawIndex built-in)
+// -- see SLANG-CONVERT batch 05. Buffer matrices carry `row_major` so their SPIR-V
+// storage is ColMajor, byte-identical to the GLSL mat4 CPU upload; the GLSL
+// `M * v` / `v * M` uses become mul(transpose(M), v) / mul(v, transpose(M))
+// (docs/shaders-slang.md; per-component constituents verified in disassembly).
 
-// Shared static-prop VBO: position at location 0 (kVertexStride, offset 0). The
-// GL path also forwards a_uv at location 2 for the foliage alpha-test program;
-// P8a is OPAQUE-ONLY (empty frag), so only position is consumed here.
-layout(location = 0) in vec3 a_position;
-// The UV rides along for the alpha-tested pipeline (shadow_prop_alpha.frag cuts the leaf silhouette from it); the opaque pipeline ignores it.
-layout(location = 2) in vec2 a_uv;
-layout(location = 0) out vec2 v_uv;
-// Alpha multi-draw: this draw's row in the per-draw alpha rows (packetBase + draw id). The rows' device address is read by the fragment stage only.
-layout(location = 1) flat out uint v_row;
-layout(location = 2) flat out uint v_foliage;
-layout(push_constant) uniform DrawPush {
-    uvec2 rowsAddr;
+#include "../include/gpu_abi_static_prop_instance.gen.slang"
+#include "../include/axis.slang"
+
+struct DrawPush {
+    uint2 rowsAddr;
     uint  packetBase;
     uint  _pad;
-} pc;
+};
+
+[[vk::push_constant]]
+DrawPush pc;
 
 // Per-frame UBO: the dynamic light-space matrix (16 linear floats, GL_FALSE upload)
 // + the per-type instance-base offset (mirrors the GL u_instBase uniform, since the
 // caller sorts instances by typeID and draws each type-run with a base offset).
-layout(set = 0, binding = 0, std140) uniform ShadowFrameUBO {
-    mat4 lightSpaceMatrix;   // getDynamicLightSpaceMatrix() — GL_FALSE (column-major load)
+struct ShadowFrameUBO {
+    row_major float4x4 lightSpaceMatrix;   // getDynamicLightSpaceMatrix() — GL_FALSE (column-major load)
     int  instBase;           // per-type-run base index into the instance SSBO
     int  _pad0;
     int  _pad1;
     int  _pad2;
-} uFrame;
+};
+
+[[vk::binding(0, 0)]]
+ConstantBuffer<ShadowFrameUBO> uFrame;
 
 // Instance SSBO (set 0 binding 1 — same single descriptor set as the UBO, matching
 // the C++ one-set / two-binding layout). Byte-identical to C++ GpuStaticPropInstance
 // (112B, alignas(16)).
 // Only modelMatrix is read (the shadow VS ignores the rest), but the FULL 112-byte
-// layout is kept so gl_InstanceIndex strides match the memcpy'd POD exactly.
-#include "../include/gpu_abi_static_prop_instance.gen.hglsl"
-#include "../include/axis.hglsl"
-layout(set = 0, binding = 1, std430) readonly buffer Instances {
-    GpuStaticPropInstance i[];
-} uInstances;
+// layout is kept so instance strides match the memcpy'd POD exactly.
+[[vk::binding(1, 0)]]
+StructuredBuffer<GpuStaticPropInstance> uInstances;
 
-void main() {
-    GpuStaticPropInstance inst = uInstances.i[uFrame.instBase + gl_InstanceIndex];
+struct VSOut
+{
+    float4 position : SV_Position;
+    [[vk::location(0)]] float2 v_uv;
+    [[vk::location(1)]] nointerpolation uint v_row;
+    [[vk::location(2)]] nointerpolation uint v_foliage;
+};
+
+[shader("vertex")]
+VSOut main([[vk::location(0)]] float3 a_position,
+           [[vk::location(2)]] float2 a_uv,
+           uint instanceID : SV_InstanceID)
+{
+    VSOut output;
+    // gl_DrawIDARB: slangc has no SV_DrawID semantic; the SPIR-V DrawIndex built-in
+    // (DrawParameters capability, already in the GLSL module) is loaded directly.
+    uint drawID = spirv_asm { result : $$uint = OpLoad builtin(DrawIndex:uint) };
+    GpuStaticPropInstance inst = uInstances[uFrame.instBase + int(instanceID)];
     // Row-vector * M — identical to the GL VS (Stuff std430 column-major convention).
-    vec4 worldStuff = vec4(a_position, 1.0) * inst.modelMatrix;
+    float4 worldStuff = mul(float4(a_position, 1.0), transpose(inst.modelMatrix));
     // Stuff -> MC2 frame swizzle — identical to the GL VS.
-    vec3 worldMC2 = mc2ToRender(worldStuff.xyz);
-    gl_Position = uFrame.lightSpaceMatrix * vec4(worldMC2, 1.0);
-    v_uv = a_uv;
-    v_row = pc.packetBase + uint(gl_DrawIDARB);
-    v_foliage = (inst.flags & 4u) == 0u ? 0u : (inst.flags >> 8u) != 0u ? 2u : 1u;
+    float3 worldMC2 = mc2ToRender(worldStuff.xyz);
+    output.position = mul(transpose(uFrame.lightSpaceMatrix), float4(worldMC2, 1.0));
+    output.v_uv = a_uv;
+    output.v_row = pc.packetBase + drawID;
+    output.v_foliage = (inst.flags & 4u) == 0u ? 0u : (inst.flags >> 8u) != 0u ? 2u : 1u;
+    return output;
 }

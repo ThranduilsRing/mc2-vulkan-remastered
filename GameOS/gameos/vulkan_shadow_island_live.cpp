@@ -82,13 +82,13 @@ VkShaderModule load_spv(VkDevice device, std::string_view path) {
     return vk_island_util::loadSpv(device, path, vlog);
 }
 
-// std140 per-frame UBO (LOCKSTEP with shadow_prop.vert ShadowFrameUBO).
+// std140 per-frame UBO (LOCKSTEP with shadow_prop.vert.slang ShadowFrameUBO).
 struct ShadowFrameUBO {
     float lightSpaceMatrix[16]; // getDynamicLightSpaceMatrix() — GL_FALSE   (off 0)
     int32_t instBase;           //                                            (off 64)
     int32_t _pad0, _pad1, _pad2;
 };
-static_assert(sizeof(ShadowFrameUBO) == 80, "ShadowFrameUBO std140 size (shadow_prop.vert)");
+static_assert(sizeof(ShadowFrameUBO) == 80, "ShadowFrameUBO std140 size (shadow_prop.vert.slang)");
 static_assert(offsetof(ShadowFrameUBO, instBase) == 64, "ShadowFrameUBO instBase offset");
 
 // Per-type packet (subset of GpuStaticPropPacket the draw loop needs). Copied once
@@ -319,7 +319,7 @@ bool ensure_inst_capacity(ShadowIsland* s, uint32_t parity, VkDeviceSize bytes) 
 constexpr VkPushConstantRange kCasterPushRange{VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, 16};
 
 // The static-prop caster shaders. Loaded above the pipeline builder so the offline layout checker, which pairs a vertex binding with the shader names named
-// before it in the file, checks the prop caster stride and attributes against shadow_prop.vert.
+// before it in the file, checks the prop caster stride and attributes against shadow_prop.vert.slang.
 static bool load_caster_modules(ShadowIsland* s) {
     s->vert = mc2vk::OwnedShaderModule(s->device, load_spv(s->device, spv_dir() + "shadow_prop.vert.spv"));
     s->alphaFrag = mc2vk::OwnedShaderModule(s->device, load_spv(s->device, spv_dir() + "shadow_prop_alpha.frag.spv"));
@@ -1449,8 +1449,8 @@ extern "C" void* mc2_vk_shadow_island_get_mover_debug_view() {
 
 
 // Shadow matrix diagnostics: public entries.
-// Matrix qualifiers (all verified by grep: NO row_major/column_major anywhere in the shadow-related VK
-// shaders): shadow_prop.vert ShadowFrameUBO std140 default (column-major) mat4 lightSpaceMatrix fed RAW
+// Matrix qualifiers: shadow_prop.vert.slang ShadowFrameUBO std140 mat4 lightSpaceMatrix (Slang
+// `row_major` spelling = ColMajor SPIR-V storage, the GLSL column-major upload) fed RAW
 // (same as GL's glUniformMatrix4fv GL_FALSE); terrain_tier1.frag UBO dynamicLightSpaceMatrix /
 // csmCascadeMatrices[3] std140 default column-major, fed RAW memcpy of the same GL arrays.
 
