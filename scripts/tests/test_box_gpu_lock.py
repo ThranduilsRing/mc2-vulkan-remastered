@@ -19,7 +19,9 @@ import box_run  # noqa: E402
 import console_child  # noqa: E402
 
 BASH = shutil.which("bash")
-pytestmark = pytest.mark.skipif(BASH is None, reason="needs bash")
+pytestmark = pytest.mark.skipif(BASH is None or box_run.box_retired(),
+                                reason="needs bash, and a live box: "
+                                       + "the box is retired (BOX retired=1): bash lock-library timing tests only cover the retired box and are load-sensitive on the PC")
 
 PRELUDE = r'''
 set -uo pipefail

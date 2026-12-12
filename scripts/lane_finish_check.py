@@ -80,6 +80,13 @@ def failures(kind, rc, output):
                 for violation in violations:
                     match = re.fullmatch(r'(\S+): NEW failure \(not in the ledger\)', violation)
                     failures.append(name + '\n' + match[1] if match else '<runner>')
+            elif name == 'scripts_tests':
+                # The detail is the failing modules' whole pytest output (durations, counts, tmp paths): it never matches the base run,
+                # so every red classified NEW. The runner's own `FAIL: <module> (rc=N) <node id>` lines name the failures.
+                fails = re.findall(r'^FAIL: (\S+) \(rc=-?\d+\)(?: (\S+))?\s*$', detail[1], re.M)
+                if not fails:
+                    return ['<runner>']
+                failures.extend(name + '\n' + (node or module) for module, node in fails)
             else:
                 failures.append('\n'.join([name, reason.strip(), detail[1].strip()]))
         return sorted(set(failures))
