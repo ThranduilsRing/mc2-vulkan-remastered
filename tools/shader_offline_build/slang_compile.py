@@ -197,7 +197,11 @@ def validate_abi(raw, root=ROOT, check_bindings=False):
             continue
         info = abi.parse_source(path.read_text(encoding='utf-8'), header)
         for type_id, reflected in types.items():
-            if reflected.get('name') not in (info['glsl'], info['cpp']):
+            # Also validate the native mech pilot's physical Slang buffer types.
+            name = reflected.get('name') or ''
+            if info['cpp'] in ('GpuMechInstance', 'GpuObjectLights', 'MechFrameUBO'):
+                name = re.sub(r'_std(?:140|430)$', '', name)
+            if name not in (info['glsl'], info['cpp']):
                 continue
             # SPIR-V also contains undecorated function-local copies of structs.
             if (physical and type_id not in physical) or (not physical and
@@ -214,11 +218,25 @@ def validate_abi(raw, root=ROOT, check_bindings=False):
             for (name, typ), (_, offset) in zip(info['fields'], offsets):
                 base, arr = abi.glsl_type_str(typ)
                 expected.append((name, base, offset, [] if not arr else [typ[2]]))
-            got = [(m['name'], m['type'], m.get('offset'), m.get('array', []))
-                   for m in reflected.get('members', [])]
+
+            # Slang wraps fixed arrays and the light transform in zero-offset
+            # structs. Preserve the outer member's offset, array and stride.
+            eff = []
+            for m in reflected.get('members', []):
+                for _ in range(2):
+                    t = types.get(m['type'], {})
+                    if not (t.get('name', '').startswith('_Array_') or
+                            t.get('name') == 'LightTransform_std430'):
+                        break
+                    fields = t.get('members', [])
+                    if len(fields) != 1 or fields[0].get('offset') != 0:
+                        break
+                    m = {**m, **fields[0], 'name': m['name'], 'offset': m['offset']}
+                eff.append(m)
+            got = [(m['name'], m['type'], m.get('offset'), m.get('array', [])) for m in eff]
             if got != expected:
                 errors.append(f"gpu_abi: {reflected['name']} member type/offset/array drift")
-            for m, (_, typ) in zip(reflected.get('members', []), info['fields']):
+            for m, (_, typ) in zip(eff, info['fields']):
                 if isinstance(typ, tuple):
                     stride = abi.align_size(typ, info['rules'])[1] // typ[2]
                     if m.get('array_stride') != stride:
@@ -266,6 +284,36 @@ def _prop_decorations(out: Path, stage: str):
     # SampledImageArrayNonUniformIndexing, already required by the GLSL path.
     cap = struct.pack('<2I', (2 << 16) | 17, 5307) if stage == 'frag' and 5307 not in capabilities else b''
     out.write_bytes(data[:20] + cap + data[20:at] + extra + data[at:])
+def _invariant_position(out: Path):
+    """Preserve GLSL invariant gl_Position for the matched depth/color passes.
+
+    The pinned slangc emits a standalone BuiltIn Position without Invariant.
+    Add only that decoration, before reflection and optimization. No new IDs.
+    """
+    data = out.read_bytes()
+    if len(data) % 4 or data[:4] != struct.pack("<I", 0x07230203):
+        return False
+    words = struct.unpack(f"<{len(data) // 4}I", data)
+    decorate, builtin, position, invariant = 71, 11, 0, 18
+    targets, marked = [], set()
+    i = 5  # SPIR-V header
+    while i < len(words):
+        size, op = words[i] >> 16, words[i] & 0xffff
+        if not size or i + size > len(words):
+            return False
+        if op == decorate:
+            if words[i + 2:i + size] == (builtin, position):
+                targets.append((i, words[i + 1]))
+            elif words[i + 2:i + size] == (invariant,):
+                marked.add(words[i + 1])
+        i += size
+    if len(targets) != 1:
+        return False
+    offset, target = targets[0]
+    if target not in marked:
+        annotation = struct.pack("<3I", (3 << 16) | decorate, target, invariant)
+        out.write_bytes(data[:4 * offset] + annotation + data[4 * offset:])
+    return True
 
 
 def compile_slang(exe, src: Path, stage: str, out: Path, entry="main",
@@ -296,6 +344,10 @@ def compile_slang(exe, src: Path, stage: str, out: Path, entry="main",
         except (OSError, ValueError, struct.error) as e:
             out.unlink(missing_ok=True)
             return False, str(e)
+    if ok and src.name in ("mech_depth.vert.slang", "mech_tier1.vert.slang"):
+        if not _invariant_position(out):
+            out.unlink()
+            return False, f"{src}: expected one standalone SPIR-V BuiltIn Position"
     if not ok and out.exists():
         out.unlink()
     return ok, (r.stdout + r.stderr).strip()

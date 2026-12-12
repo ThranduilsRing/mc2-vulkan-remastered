@@ -6,7 +6,9 @@
   "tools": {
     "glslangValidator": "Glslang Version: 11:16.2.0",
     "spirv_cross": "Git commit: vulkan-sdk-1.4.341.0-67-g1a616956 Timestamp: 2026-05-11T10:55:23",
-    "compile_flags": "-V --target-env vulkan1.3 --auto-map-locations (explicit descriptor bindings)"
+    "compile_flags": "-V --target-env vulkan1.3 --auto-map-locations (explicit descriptor bindings)",
+    "slangc": "2026.8",
+    "slang_compile_flags": "-target spirv -profile spirv_1_5 -matrix-layout-column-major (-entry/-D/profile per sidecar)"
   },
   "runtime": {
     "env_gate": "none; offline verification subset of the native Vulkan shaders",
@@ -38,7 +40,7 @@
   ],
   "hashes": {
     "spirv_index_sha256": "fa906a2f33f70510d4a389d1128fd9d43f2f43de6e1f4dbdeb128c1c2dfa93a0",
-    "sidecars_sha256": "bdcad0c73e9f7ed866a4260e6119ec5a83eaefa1942469ef6a63dfabb60965fe",
-    "source_set_sha256": "fd109b85fb6becf9778eede749826f2422670db79c383d7f43429995e8b92aa6"
+    "sidecars_sha256": "a87c7ccb9d52ca5f6d551a12f22836034775df7d7d1c6b2a48e2cd18b20073f9",
+    "source_set_sha256": "54161abdb79ce22e1a9fc984543a05cc2988e502fc0168963269422b1214ace8"
   }
 }

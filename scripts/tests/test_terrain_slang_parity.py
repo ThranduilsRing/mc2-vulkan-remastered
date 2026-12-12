@@ -173,7 +173,9 @@ def test_deploy_copies_baked_set_only_when_it_matches_the_pins(tmp_path, monkeyp
 _SPELLING = [(r"\bvec([234])\b", r"float\1"), (r"\bivec([234])\b", r"int\1"), (r"\buvec([234])\b", r"uint\1"),
              (r"\bmix\(", "lerp("), (r"\bfract\(", "frac("),
              (r"sampler2D u_localShadowAtlas", "Sampler2D<float4> u_localShadowAtlas"),
-             (r"textureGather\(u_localShadowAtlas, uv, 0\)", "u_localShadowAtlas.Gather(uv, 0)")]
+             (r"float4 g = textureGather\(u_localShadowAtlas, uv, 0\);",
+              "#ifdef MC2_OBJECT_TERRAIN_GRID float4 g = u_localShadowAtlas.GatherRed(uv); "
+              "#else float4 g = u_localShadowAtlas.Gather(uv, 0);")]
 
 
 def _code(text, spell):

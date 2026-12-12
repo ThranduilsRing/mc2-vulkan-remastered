@@ -103,6 +103,7 @@ def numbered(stripped: str):
 # be if the scanner only ever looked where floors already exist.
 # ---------------------------------------------------------------------------
 SHADER_GLOBS = ("shaders/**/*.vert", "shaders/**/*.frag", "shaders/**/*.hglsl",
+                "shaders/vulkan/mech_tier1.vert.slang",
                 "shaders/**/*.comp", "shaders/**/*.glsl", "shaders/**/*.tese",
                 "shaders/**/*.tesc", "shaders/**/*.geom", "shaders/vulkan/valley_fog.frag.slang")
 
@@ -171,7 +172,7 @@ RE_LIGHT_TYPE_FIELD = re.compile(r"light_dir\s*\[[^\]]*\]\s*\.w")
 
 # --- Category D: who calls the SHARED light kernel -------------------------
 RE_CALC_LIGHT_CALL = re.compile(r"(?<![\w:])(?:mv_)?calc_light\s*\(")
-RE_CALC_LIGHT_DEF = re.compile(r"\bvec3\s+(?:mv_)?calc_light\s*\(")
+RE_CALC_LIGHT_DEF = re.compile(r"\b(?:vec3|float3)\s+(?:mv_)?calc_light\s*\(")
 
 # --- Category E: who forks calc_light's no-lights semantics -----------------
 RE_SPL_DEFINE = re.compile(r"if\s*\(\s*ld\.numLights\.x\s*==\s*0\s*\)\s*return\s+base_light\s*;")
@@ -254,16 +255,16 @@ def scan(verbose_sink=None):
 BASELINE = {'ambient_floor_scalar': [('shaders/vulkan/water_geom.frag', 'SKY_AMBIENT', 'uEnv.cementSky.w')],
  'ambient_fill_vec3': [],
  'inline_light_floor': [('0.25+0.55', 'add:ndl', 'shaders/vulkan/valley_fog.frag.slang')],   # INTENTIONAL: docs/lighting-divergence-map.md
- 'light_type_dispatch': (('shaders/vulkan/mech_tier1.vert',
+ 'light_type_dispatch': (('shaders/vulkan/mech_tier1.vert.slang',
                           ('AMBIENT',
                            'INFINITE',
                            'INFINITEWITHFALLOFF',
                            'POINT',
                            'SPOT',
                            'TERRAIN')),),
- 'calc_light_definition': ['shaders/vulkan/mech_tier1.vert'],
- 'calc_light_callers': ['shaders/vulkan/mech_tier1.vert'],
- 'native_zero_light_returns_base': ['shaders/vulkan/mech_tier1.vert'],
+ 'calc_light_definition': ['shaders/vulkan/mech_tier1.vert.slang'],
+ 'calc_light_callers': ['shaders/vulkan/mech_tier1.vert.slang'],
+ 'native_zero_light_returns_base': ['shaders/vulkan/mech_tier1.vert.slang'],
  'cpp_floor_gate_readers': [('mclib/camera.cpp', 'MC2_NIGHT_AMBIENT_FLOOR', 'present')]}
 
 # ---------------------------------------------------------------------------

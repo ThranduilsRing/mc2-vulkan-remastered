@@ -6,7 +6,10 @@
 #include "../terrain/lighting.slang"
 
 #include "terrain_frame_ubo_vk_set1.slang"
+// Mech includes the environment at set 0 before selecting terrain set 1.
+#ifndef GPU_ABI_ENVIRONMENTUBO_GEN_SLANG
 #include "environment_ubo_vk_set1.slang"   // uEnv: the per-frame mission environment block (binding 26, set 1)
+#endif
 
 #include "mover_shadow.slang"
 

@@ -128,7 +128,7 @@ trap 'rm -f "$vk_hits_file" "$vk_keys_file" "$vk_allow_file"' EXIT
 vk_files_scanned=0
 
 if [ -d "$VK_DIR" ]; then
-    for src in "$VK_DIR"/*.frag "$VK_DIR"/color_prop_tier1.frag.slang; do
+    for src in "$VK_DIR"/*.frag "$VK_DIR"/color_prop_tier1.frag.slang "$VK_DIR"/mech_tier1.frag.slang; do
         [ -f "$src" ] || continue
         vk_files_scanned=$((vk_files_scanned + 1))
         rel="shaders/vulkan/$(basename "$src")"
@@ -141,6 +141,9 @@ if [ -d "$VK_DIR" ]; then
             -e 's/.*[[:space:]]\([A-Za-z_][A-Za-z0-9_]*\)[[:space:]]*:[[:space:]]*SV_Target1[[:space:]]*;.*/\1/p' \
             -e 's/.*location[[:space:]]*=[[:space:]]*1[[:space:]]*)[[:space:]]*out[[:space:]].*[[:space:]]\([A-Za-z_][A-Za-z0-9_]*\)[[:space:]]*;.*/\1/p' \
             | head -n 1)"
+        if [ "$rel" = "shaders/vulkan/mech_tier1.frag.slang" ]; then
+            outname="$(printf '%s\n' "$stripped" | sed -n 's/.*float4[[:space:]]*\([A-Za-z0-9_]*\)[[:space:]]*:[[:space:]]*SV_Target1[[:space:]]*;.*/\1/p')"
+        fi
         [ -n "$outname" ] || continue   # shader has no attachment-1 output
 
         # 3. census assignments to it (skip `==` comparisons via the [^=] guard).

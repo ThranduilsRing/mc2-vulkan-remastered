@@ -55,7 +55,7 @@
           "alternatives": [
             {
               "kind": "file",
-              "path": "shaders/vulkan/mech_tier1.frag",
+              "path": "shaders/vulkan/mech_tier1.frag.slang",
               "needle": "rgb += tex_color.rgb * olp_objectPoolLight("
             }
           ]
