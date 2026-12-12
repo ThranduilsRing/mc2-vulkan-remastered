@@ -68,3 +68,10 @@ def test_maintools_is_a_cache_covered_root():
     import configure_ninja
     assert configure_ninja.root_in_fixed_list("A:/Games/mc2-maintools")      # lane_merge verify builds there; it must not be a cold rebuild
     assert not configure_ninja.root_in_fixed_list("G:/mc2-tmp/ad-hoc-worktree")
+
+
+def test_verify_module_selection_drops_list_notes(tmp_path):
+    import lane_merge
+    (tmp_path / "t.py").write_text("")
+    listing = "ROW INPUTS: x\nUNMAPPED (nightly): scripts/configure_ninja.py\nt.py\nmissing.py\n"
+    assert lane_merge.selected_modules(listing, str(tmp_path)) == ["t.py"]
