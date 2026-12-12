@@ -498,6 +498,7 @@ void terrain_fill_pipeline(TerrainPipelineBuild& B, const TerrainPipelineRecipe&
         B.data[n++] = value;
     };
     if (!r.skirt) add(0, r.csmDebug);
+    if (!r.skirt && !r.planar && r.csmDebug >= 5000) add(80, r.csmDebug - 5000);   // PERF-54 S0 diagnostic (never merged): ablation mask in MC2_SHADOW_DEBUG_MODE=5000+mask
     if (r.planar) {
         add(10, 1);
         // Metal (KosmicKrisp / MoltenVK) draws a garbage polygon over water from the shoreline wet/foam band in this pass; other drivers keep it.
