@@ -139,7 +139,7 @@ struct FogOobParams {
 };
 static_assert(sizeof(FogOobParams) == 96, "FogOobParams std140 offsets drifted");
 
-// Matches atmosphere.glsl. Each frame slot owns its LUTs until its ticket completes.
+// Matches atmosphere.slang. Each frame slot owns its LUTs until its ticket completes.
 struct AtmosphereParams {
     float sun[4], sunlight[4], ambient[4], cloud[4];
     float threshold[2];
@@ -163,7 +163,7 @@ constexpr float kValleyNoiseScale = 900.0f;   // bank size (wu)
 constexpr float kValleyRelief = 90.0f;        // rolling of the lit top (wu)
 constexpr float kValleySoftTop = 60.0f;       // density ramp under the top (wu)
 
-// std140 POD of shaders/vulkan/include/fog_froxel.glsl FroxelParams.
+// std140 POD of shaders/vulkan/include/fog_froxel.slang FroxelParams.
 constexpr uint32_t kMaxShaftLights = 32;
 // Per listed shaft light, computed once per frame instead of once per pixel (volumetric_fog.frag lampInScatter reads it).
 struct ShaftCone {

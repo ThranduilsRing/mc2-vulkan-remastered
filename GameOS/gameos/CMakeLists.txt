@@ -415,10 +415,12 @@ if(MC2_VULKAN)
     # SLANG-CONVERT batch 05: shadow_bake_bc4, shadow_bake_pcss, shadow_bake_resolve,
     # shadow_bake_terrain_march, shadow_prop, shadow_prop_alpha and shadow_terrain_static
     # are Slang-produced the same way.
-    set(MC2_VK_SHADER_BASENAMES valley_fog hzb_reduce hzb_cull color_prop_cull water_geom shadow_mech color_prop_tier1 terrain_tier1 terrain_tier1_skirt mech_tier1 mech_depth terrain_overlay_tier1 terrain_decal_tier1 shoreline screen_shadow_csm screen_shadow_soften postprocess vfx_particle)
+    # SLANG-CONVERT batch 06: hzb_reduce, hzb_cull, color_prop_cull, atmosphere_luts
+    # and volumetric_fog are Slang-produced the same way (hzb_cull opts into the
+    # spirv_1_3 wave-op profile in-source; no GLSL target-env override remains).
+    set(MC2_VK_SHADER_BASENAMES valley_fog water_geom shadow_mech color_prop_tier1 terrain_tier1 terrain_tier1_skirt mech_tier1 mech_depth terrain_overlay_tier1 terrain_decal_tier1 shoreline screen_shadow_csm screen_shadow_soften postprocess vfx_particle)
     set(MC2_VK_SPV_OUTPUTS "")
     list(APPEND MC2_VK_SHADER_BASENAMES terrain_tier1_rt screen_shadow_rt)
-    list(APPEND MC2_VK_SHADER_BASENAMES volumetric_fog)
     set(MC2_VK_SHADER_SRC_ALIAS_terrain_tier1_rt_frag terrain_tier1)
     set(MC2_VK_SHADER_DEFINES_terrain_tier1_rt_frag -DMC2_RT_SUN_SHADOWS=1)
     set(MC2_VK_SHADER_SRC_ALIAS_screen_shadow_rt_frag screen_shadow_csm)
@@ -456,7 +458,6 @@ if(MC2_VULKAN)
     set(MC2_VK_SHADER_DEFINES_vfx_vegetation_shade_rt_frag -DVEGETATION_SHADE_EARLY_TESTS=1 -DMC2_RT_SUN_SHADOWS=1 -DMC2_SUN_TLAS_SET=4)
     list(APPEND MC2_VK_SHADER_BASENAMES mech_skin)
     list(APPEND MC2_VK_SHADER_BASENAMES rt_terrain_sun_bake)
-    list(APPEND MC2_VK_SHADER_BASENAMES atmosphere_luts)
     # Output stages that bake from another basename's source: the skirt pipeline needs its
     # own .frag.spv name but runs the main-patch fragment program, so one source feeds both.
     # check-vk-pipeline-layout.py carries the same alias.
@@ -466,8 +467,6 @@ if(MC2_VULKAN)
     list(APPEND MC2_VK_SHADER_BASENAMES mech_preview)
     set(MC2_VK_SHADER_SRC_ALIAS_mech_preview_frag mech_tier1)
     set(MC2_VK_SHADER_DEFINES_mech_preview_frag -DMECH_PREVIEW=1)
-    # hzb_cull.comp uses subgroup arithmetic (SPIR-V 1.3); glslang defaults to Vulkan 1.0 / SPIR-V 1.0. Engine floor is Vulkan 1.2.
-    set(MC2_VK_SHADER_DEFINES_hzb_cull_comp --target-env vulkan1.1)
     # VK-PARITY-TERRAIN-2: shaders #include files from shaders/vulkan/include and the
     # shared GL/VK shaders/include/*.hglsl (e.g. terrain_light_pool.hglsl); list them as
     # DEPENDS so editing an include re-bakes the SPIR-V (the bake step has no depfile).
