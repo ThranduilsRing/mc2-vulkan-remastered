@@ -463,6 +463,10 @@ std::optional<float> read_scalar(mc2::czstring obj, mc2::czstring key) {
     return v;
 }
 
+// Bookmark file key "triggerSimFrame": fire the sweep at this fixed-clock sim frame instead of a render frame. Render frames include
+// loading, so two launches reach render frame N at different mission times; an A/B needs the same sim frame.
+long g_triggerSimFrame = 0;
+
 bool load_bookmarks(mc2::czstring path, std::string& missionOut,
                     std::vector<Bookmark>& out) {
     FILE* f = fopen(path, "rb");
@@ -474,6 +478,9 @@ bool load_bookmarks(mc2::czstring path, std::string& missionOut,
     size_t rd = fread(&txt[0], 1, static_cast<size_t>(len), f);
     fclose(f);
     txt.resize(rd);
+
+    if (const char* t = strstr(txt.c_str(), "\"triggerSimFrame\""))
+        if ((t = strchr(t, ':')) != nullptr) g_triggerSimFrame = strtol(t + 1, nullptr, 10);
 
     // mission
     const char* m = strstr(txt.c_str(), "\"mission\"");
@@ -935,7 +942,8 @@ void onPostRenderFrame(unsigned int frame, int sceneW, int sceneH) {
         // (and all shader clocks) for the whole sweep, so every animated source
         // is held at the same frozen phase across bookmarks AND across runs.
         if (!g_replay.triggered) {
-            if (static_cast<long>(frame) < g_replay.triggerFrame) return;
+            if (g_triggerSimFrame > 0 ? SmokeMode::fixedClockSeconds() * 30.0 + 0.5 < static_cast<double>(g_triggerSimFrame)
+                                      : static_cast<long>(frame) < g_replay.triggerFrame) return;
             g_replay.triggered = true;
             // Save + freeze the sim BEFORE the first settle window. From here on
             // scenarioTime and all unit/sensor/collision updates are frozen, so
