@@ -406,7 +406,9 @@ if(MC2_VULKAN)
     # is baked from shaders/vulkan/valley_fog.frag (the fullscreen triangle comes from fullscreen_tri.vert.spv, shared by every fullscreen pass).
     # SLANG-CONVERT batch 01: fullscreen_tri, hud_color and hud_tex are Slang-produced
     # (discovered by the *.slang glob below); their .spv output names are unchanged.
-    set(MC2_VK_SHADER_BASENAMES edge_fog fog_oob valley_fog hzb_reduce hzb_cull color_prop_cull shadow_debug_overlay water_geom shadow_prop shadow_prop_alpha shadow_mech shadow_terrain_static color_prop_tier1 terrain_tier1 terrain_tier1_skirt mech_tier1 mech_depth legacy_shape_tier1 terrain_overlay_tier1 terrain_decal_tier1 hdri_sky cloud_shadow shoreline screen_shadow_csm screen_shadow_soften impact_decal postprocess postprocess_visual vfx_particle)
+    # SLANG-CONVERT batch 02: aa_fxaa, aa_smaa_edges, aa_smaa_weights, aa_smaa_blend,
+    # postprocess_visual and present_encode are Slang-produced the same way.
+    set(MC2_VK_SHADER_BASENAMES edge_fog fog_oob valley_fog hzb_reduce hzb_cull color_prop_cull shadow_debug_overlay water_geom shadow_prop shadow_prop_alpha shadow_mech shadow_terrain_static color_prop_tier1 terrain_tier1 terrain_tier1_skirt mech_tier1 mech_depth legacy_shape_tier1 terrain_overlay_tier1 terrain_decal_tier1 hdri_sky cloud_shadow shoreline screen_shadow_csm screen_shadow_soften impact_decal postprocess vfx_particle)
     set(MC2_VK_SPV_OUTPUTS "")
     list(APPEND MC2_VK_SHADER_BASENAMES terrain_tier1_rt screen_shadow_rt)
     list(APPEND MC2_VK_SHADER_BASENAMES volumetric_fog)
@@ -429,7 +431,7 @@ if(MC2_VULKAN)
     set(MC2_VK_SHADER_DEFINES_water_geom_rt_frag -DMC2_RT_SUN_SHADOWS=1 -DMC2_SUN_TLAS_SET=2)
     set(MC2_VK_SHADER_SRC_ALIAS_water_geom_early_rt_frag water_geom)
     set(MC2_VK_SHADER_DEFINES_water_geom_early_rt_frag -DWATER_EARLY_TESTS=1 -DMC2_RT_SUN_SHADOWS=1 -DMC2_SUN_TLAS_SET=2)
-    list(APPEND MC2_VK_SHADER_BASENAMES water_reflection_mask water_reflection_mask_fast present_encode)
+    list(APPEND MC2_VK_SHADER_BASENAMES water_reflection_mask water_reflection_mask_fast)
     list(APPEND MC2_VK_SHADER_BASENAMES water_geom_early)
     set(MC2_VK_SHADER_SRC_ALIAS_water_geom_early_frag water_geom)
     set(MC2_VK_SHADER_DEFINES_water_geom_early_frag -DWATER_EARLY_TESTS=1)
@@ -438,7 +440,6 @@ if(MC2_VULKAN)
     set(MC2_VK_SHADER_SRC_ALIAS_vfx_indexed_frag vfx_particle)
     set(MC2_VK_SHADER_DEFINES_vfx_indexed_vert -DVFX_INDEXED=1)
     set(MC2_VK_SHADER_DEFINES_vfx_indexed_frag -DVFX_INDEXED=1)
-    list(APPEND MC2_VK_SHADER_BASENAMES aa_smaa_edges aa_smaa_weights aa_smaa_blend aa_fxaa)
     list(APPEND MC2_VK_SHADER_BASENAMES motion_vectors motion_vectors_debug)
     list(APPEND MC2_VK_SHADER_BASENAMES vegetation_region vegetation_cull vegetation_compact vfx_vegetation)
     list(APPEND MC2_VK_SHADER_BASENAMES vfx_vegetation_shade)
