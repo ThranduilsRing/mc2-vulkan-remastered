@@ -27,6 +27,20 @@ SAVE_DIR = os.path.join(ROOT, "tests", "saveload", "baselines")
 from smoke_lib.paths import MERGE_GATE_INSTALL
 import console_child  # noqa: E402
 
+def _cc_kw(redirected=False):
+    """Console-child rule (scripts/console_child.py): no console window from a consoleless parent."""
+    try:
+        import os as _os, sys as _sys
+        from pathlib import Path as _P
+        for _d in [_P(__file__).resolve().parent, *_P(__file__).resolve().parents, _P("A:/Games/mc2-maintools")]:
+            if (_d / "scripts" / "console_child.py").is_file():
+                _sys.path.insert(0, str(_d / "scripts")); break
+        import console_child
+        return console_child.child_kwargs(redirected=redirected)
+    except Exception:
+        return {"creationflags": 0x08000000} if __import__("os").name == "nt" else {}
+
+
 GATE_INSTALL = os.environ.get("MC2_GATE_INSTALL", MERGE_GATE_INSTALL)
 
 
@@ -161,7 +175,7 @@ def gate_check(row: dict, install: str, tmp: str, phase: str) -> int:
         raise ValueError(f"the merge gate has no row {name}")
     _, cmd, env = merge_gate.install_plan(steps, Path(install))[0]
     try:
-        return subprocess.call(cmd, cwd=ROOT, env=dict(os.environ, **env), timeout=600)  # background-launch: allow gate's baseline check harness
+        return subprocess.call(cmd, cwd=ROOT, env=dict(os.environ, **env), timeout=600, **_cc_kw())  # background-launch: allow gate's baseline check harness
     except subprocess.TimeoutExpired:
         print(f"  {name}: gate check timed out after 600s")
         return 124
@@ -189,7 +203,7 @@ def repin(row: dict, install: str, det_duration: int, tmp: str) -> bool:
                     return False
                 cmd = [logs[0] if c == "@LOG@" else c for c in cmd]
             print("  " + " ".join(cmd[2:]))
-            if subprocess.call(cmd, cwd=ROOT) != 0:  # background-launch: allow runs the repo baseline tools (saveload_roundtrip/run_smoke) printed above
+            if subprocess.call(cmd, cwd=ROOT, **_cc_kw()) != 0:  # background-launch: allow runs the repo baseline tools (saveload_roundtrip/run_smoke) printed above
                 return False
         keep_unknown_keys(row)
         accepted = gate_check(row, install, tmp, "after") == 0

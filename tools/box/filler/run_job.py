@@ -11,6 +11,20 @@ F = Path("/workspace/filler")
 # console_child.py ships beside filler/ in every deployed release, so the filler runs with NO src checkout (a wiped filler/src must not stop it)
 sys.path[:0] = [str(Path(__file__).resolve().parents[1]), str(F / "src" / "scripts"), str(Path(__file__).resolve().parents[3] / "scripts")]
 import console_child  # noqa: E402  (windowless console children; a no-op on Linux)
+
+def _cc_kw(redirected=False):
+    """Console-child rule (scripts/console_child.py): no console window from a consoleless parent."""
+    try:
+        import os as _os, sys as _sys
+        from pathlib import Path as _P
+        for _d in [_P(__file__).resolve().parent, *_P(__file__).resolve().parents, _P("A:/Games/mc2-maintools")]:
+            if (_d / "scripts" / "console_child.py").is_file():
+                _sys.path.insert(0, str(_d / "scripts")); break
+        import console_child
+        return console_child.child_kwargs(redirected=redirected)
+    except Exception:
+        return {"creationflags": 0x08000000} if __import__("os").name == "nt" else {}
+
 # key -> (mission, bookmark file, bookmark name); the survey poses (A:/Games/mc2-ops/studies/perf-survey-2026-11-04.md)
 POSES = {
     "mc2_01-cross_map_view": ("mc2_01", "mc2_01", "cross_map_view"),
@@ -129,7 +143,7 @@ def main():
     with open(d / "engine.log", "wb") as lg:
         rc = subprocess.run(["bash", "-c", script], env=env, stdout=lg, stderr=subprocess.STDOUT, **console_child.child_kwargs(redirected=True)).returncode
     wall = time.time() - t0
-    overlap = subprocess.run(["flock", "-n", str(F / "sync.lock"), "true"]).returncode != 0   # a sync/build was running during the job
+    overlap = subprocess.run(["flock", "-n", str(F / "sync.lock"), "true"], **_cc_kw()).returncode != 0   # a sync/build was running during the job
     rows = []
     fj = d / "frames.jsonl"
     if fj.exists():

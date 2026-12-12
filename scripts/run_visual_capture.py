@@ -54,6 +54,20 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import asset_parity  # noqa: E402  (ASSET-PARITY-1: a capture refuses an install whose assets drifted from v0.4)
 import mc2_env_pin as env_pin  # noqa: E402
 
+def _cc_kw(redirected=False):
+    """Console-child rule (scripts/console_child.py): no console window from a consoleless parent."""
+    try:
+        import os as _os, sys as _sys
+        from pathlib import Path as _P
+        for _d in [_P(__file__).resolve().parent, *_P(__file__).resolve().parents, _P("A:/Games/mc2-maintools")]:
+            if (_d / "scripts" / "console_child.py").is_file():
+                _sys.path.insert(0, str(_d / "scripts")); break
+        import console_child
+        return console_child.child_kwargs(redirected=redirected)
+    except Exception:
+        return {"creationflags": 0x08000000} if __import__("os").name == "nt" else {}
+
+
 # WATER-VISUAL-GATE-1 concurrent-safety:
 #   _SKIP_KILL  — when True, do NOT taskkill foreign mc2.exe (set by --no-kill).
 #   _ORIG_CURSOR — saved desktop cursor pos, restored at exit so the harness
@@ -191,7 +205,7 @@ def _disk_guard_advisory(path, need_gb: float, label: str) -> None:
         # background-launch: allow disk-guard advisory prints its verdict to the caller's console; inherits it (no new window when the parent has one)
         subprocess.run([sys.executable, str(guard), "--path", str(path),
                         "--need-gb", str(need_gb), "--label", label],
-                       timeout=60)
+                       timeout=60, **_cc_kw())
     except Exception as e:  # noqa: BLE001 -- advisory only
         print(f"[visual_capture] disk guard skipped ({e})", file=sys.stderr)
 

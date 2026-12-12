@@ -50,6 +50,20 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 # OWNER RULE: no window for any child process (hidden_kwargs: CREATE_NO_WINDOW + SW_HIDE).
 from smoke_lib import nofocus  # noqa: E402
 
+def _cc_kw(redirected=False):
+    """Console-child rule (scripts/console_child.py): no console window from a consoleless parent."""
+    try:
+        import os as _os, sys as _sys
+        from pathlib import Path as _P
+        for _d in [_P(__file__).resolve().parent, *_P(__file__).resolve().parents, _P("A:/Games/mc2-maintools")]:
+            if (_d / "scripts" / "console_child.py").is_file():
+                _sys.path.insert(0, str(_d / "scripts")); break
+        import console_child
+        return console_child.child_kwargs(redirected=redirected)
+    except Exception:
+        return {"creationflags": 0x08000000} if __import__("os").name == "nt" else {}
+
+
 SCRIPT_DIR = Path(__file__).resolve().parent
 WORKTREE_ROOT = SCRIPT_DIR.parent
 RUN_SMOKE = SCRIPT_DIR / "run_smoke.py"
@@ -127,7 +141,7 @@ def run_entry(
     env = os.environ.copy()
     env.update(env_overrides)
     # background-launch: allow streams run_smoke.py output to the caller's console; inherits it (no new window when the parent has one)
-    result = subprocess.run(smoke_args, env=env)
+    result = subprocess.run(smoke_args, env=env, **_cc_kw())
     rc = result.returncode
     print(f"[MATRIX] exit:  {rc}  ({'PASS' if rc == 0 else 'FAIL'})")
     return rc

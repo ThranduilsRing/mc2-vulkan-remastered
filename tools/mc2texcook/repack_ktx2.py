@@ -22,6 +22,20 @@ sys.path.insert(0, str(ROOT / "tools" / "mc2texcook"))
 from tools.content_pipeline import texcook  # noqa: E402
 import check_ktx2_valid  # noqa: E402
 
+def _cc_kw(redirected=False):
+    """Console-child rule (scripts/console_child.py): no console window from a consoleless parent."""
+    try:
+        import os as _os, sys as _sys
+        from pathlib import Path as _P
+        for _d in [_P(__file__).resolve().parent, *_P(__file__).resolve().parents, _P("A:/Games/mc2-maintools")]:
+            if (_d / "scripts" / "console_child.py").is_file():
+                _sys.path.insert(0, str(_d / "scripts")); break
+        import console_child
+        return console_child.child_kwargs(redirected=redirected)
+    except Exception:
+        return {"creationflags": 0x08000000} if __import__("os").name == "nt" else {}
+
+
 
 def main() -> int:
     ap = argparse.ArgumentParser()
@@ -36,7 +50,7 @@ def main() -> int:
     for f in sorted(Path(args.dir).rglob("*.ktx2")):
         if "_aoktxtmp" in f.parts:
             continue
-        if subprocess.run([ktx, "validate", str(f)], capture_output=True).returncode == 0:
+        if subprocess.run([ktx, "validate", str(f)], capture_output=True, **_cc_kw(True)).returncode == 0:
             continue
         try:
             vk, w, h, levels = texcook.read_ktx2(f.read_bytes())

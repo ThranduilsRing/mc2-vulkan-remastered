@@ -17,6 +17,20 @@ BOX_DIR = Path(__file__).resolve().parent
 sys.path[:0] = [str(BOX_DIR), str(BOX_DIR.parent.parent / "scripts")]
 import console_child  # noqa: E402
 
+def _cc_kw(redirected=False):
+    """Console-child rule (scripts/console_child.py): no console window from a consoleless parent."""
+    try:
+        import os as _os, sys as _sys
+        from pathlib import Path as _P
+        for _d in [_P(__file__).resolve().parent, *_P(__file__).resolve().parents, _P("A:/Games/mc2-maintools")]:
+            if (_d / "scripts" / "console_child.py").is_file():
+                _sys.path.insert(0, str(_d / "scripts")); break
+        import console_child
+        return console_child.child_kwargs(redirected=redirected)
+    except Exception:
+        return {"creationflags": 0x08000000} if __import__("os").name == "nt" else {}
+
+
 W = os.environ.get("MC2_BOX_W", "/workspace")
 STATE_DIR = os.environ.get("MC2_BOX_QC_DIR", W + "/state")
 FILLER = os.environ.get("MC2_BOX_FILLER", W + "/filler")
@@ -323,7 +337,7 @@ def previous_sample():
 def gpu_util():
     try:
         out = subprocess.run(["nvidia-smi", "--query-gpu=index,utilization.gpu,pci.bus_id", "--format=csv,noheader,nounits"],
-                             capture_output=True, text=True, timeout=20, stdin=subprocess.DEVNULL).stdout
+                             capture_output=True, text=True, timeout=20, stdin=subprocess.DEVNULL, **_cc_kw(True)).stdout
     except (OSError, subprocess.TimeoutExpired):
         return None
     res = {}
@@ -337,7 +351,7 @@ def gpu_util():
 def apps_by_pid():
     try:
         out = subprocess.run(["nvidia-smi", "--query-compute-apps=pid,gpu_bus_id", "--format=csv,noheader"], capture_output=True, text=True,
-                             timeout=20, stdin=subprocess.DEVNULL).stdout
+                             timeout=20, stdin=subprocess.DEVNULL, **_cc_kw(True)).stdout
     except (OSError, subprocess.TimeoutExpired):
         return {}
     res = {}
