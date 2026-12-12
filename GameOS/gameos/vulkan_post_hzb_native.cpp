@@ -45,7 +45,7 @@ using mc2hzb::ProjectedProp;
 
 namespace {
 
-constexpr uint32_t kCullMaxLevels = 16;   // hzb_cull.comp levelDepth[] size
+constexpr uint32_t kCullMaxLevels = 16;   // hzb_cull.comp.slang levelDepth[] size
 
 void vlog(const char* fmt, ...) {
     va_list ap; va_start(ap, fmt);
@@ -85,13 +85,13 @@ VkShaderModule load_spv(VkDevice device, std::string_view path) {
     return vk_island_util::loadSpv(device, path, vlog);
 }
 
-// Push constants of shaders/vulkan/hzb_reduce.comp.
+// Push constants of shaders/vulkan/hzb_reduce.comp.slang.
 struct HzbBuildPush {
     int      depthSize[2];
     uint32_t levels;
     uint32_t groupCount;
 };
-static_assert(sizeof(HzbBuildPush) == 16, "HzbBuildPush layout drifted from hzb_reduce.comp");
+static_assert(sizeof(HzbBuildPush) == 16, "HzbBuildPush layout drifted from hzb_reduce.comp.slang");
 
 const VkFormat kLevelFmt = VK_FORMAT_R32_SFLOAT;
 
@@ -379,7 +379,7 @@ bool build_state(gosPostProcess::VkPostHzbNative* s, int w, int h, int mipCount)
         return false;
     }
     s->phys = ctx.physicalDevice();
-    {   // hzb_cull.comp uses subgroupElect + subgroupAdd in the compute stage
+    {   // hzb_cull.comp.slang uses WaveIsFirstLane + WaveActiveSum in the compute stage
         VkPhysicalDeviceSubgroupProperties sg{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SUBGROUP_PROPERTIES};
         VkPhysicalDeviceProperties2 p2{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2, &sg};
         vkGetPhysicalDeviceProperties2(s->phys, &p2);

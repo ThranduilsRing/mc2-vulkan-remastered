@@ -145,7 +145,7 @@ add_executable(mc2_tests
     test_rendercore.cpp     # RENDERCORE-UNIT-TESTS-1: GL-free substrate invariants
     test_frame_arena.cpp    # FRAME-ARENA-1: FrameArena typed L2 allocator invariants
     test_depth_hzb.cpp      # HZB-DEPTH-CONVENTION-TESTS-1: reverse-Z / HZB reduction contract
-    test_hzb_cull_reference.cpp  # CPU reference of hzb_cull.comp (RenderCore/hzb_prop_bounds.h): keep-bit cases
+    test_hzb_cull_reference.cpp  # CPU reference of hzb_cull.comp.slang (RenderCore/hzb_prop_bounds.h): keep-bit cases
     test_prop_light_contract.cpp
     test_water_planar.cpp
     test_water_chunk_frustum.cpp

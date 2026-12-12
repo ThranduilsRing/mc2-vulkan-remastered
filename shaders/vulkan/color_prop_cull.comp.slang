@@ -5,55 +5,66 @@
 // (one command per packet per draw list: opaque core, alpha core, fringe, late fringe, each single- and double-sided). The vertex shader reads
 // compact[gl_InstanceIndex]. Ordered: a prefix scan, not atomics, so the draw order and the depth-test
 // outcome are identical to the old uncompacted draw.
-#version 450
-layout(local_size_x = 64) in;
+// Native Slang port of color_prop_cull.comp -- interface preserved exactly (64 threads, push
+// constants, set 0 bindings 9/16/17/18) -- see SLANG-CONVERT batch 06. The HZB visibility block
+// (culled word 0, visible[] from word 1) is one StructuredBuffer<uint> indexed at word 1 + slot,
+// the vk_actor_cull.comp.slang result[] spelling for a counter-plus-array block.
 
-layout(push_constant) uniform CullPC {
+struct CullPC {
     uint hzbEnabled;
-} pc;
+};
+
+[[vk::push_constant]]
+CullPC pc;
 
 // The HZB pass's visibility words, indexed by instance slot; a placeholder buffer is bound when HZB is off.
-layout(set = 0, binding = 9, std430) readonly buffer HzbVisibility {
-    uint culled;
-    uint visible[];
-} uHzb;
+[[vk::binding(9, 0)]]
+StructuredBuffer<uint> uHzb;
 
 // 8 lists, each {start, n} indexing the command array: opaque, opaque double-sided, core, core double-sided, fringe, fringe double-sided,
 // late, late double-sided. a = {first, count, r0}, b = {r1, r2}, c = {r3, r4}, d = {r5, r6}, e = {r7, typeId, hasLeaves}.
-struct PropRun { uvec4 a; uvec4 b; uvec4 c; uvec4 d; uvec4 e; };
-layout(set = 0, binding = 16, std430) readonly buffer Runs { PropRun r[]; } uRuns;
-layout(set = 0, binding = 17, std430) buffer Compact { uint c[]; } uCompact;
+struct PropRun { uint4 a; uint4 b; uint4 c; uint4 d; uint4 e; };
+[[vk::binding(16, 0)]]
+StructuredBuffer<PropRun> uRuns;
+[[vk::binding(17, 0)]]
+RWStructuredBuffer<uint> uCompact;
 // Words 0..7 are the eight list draw counts (CPU-written); VkDrawIndexedIndirectCommand i is words 8+5i..12+5i
 // {indexCount, instanceCount, firstIndex, baseVertex, firstInstance}.
-layout(set = 0, binding = 18, std430) buffer Cmds { uint w[]; } uCmds;
+[[vk::binding(18, 0)]]
+RWStructuredBuffer<uint> uCmds;
 
-shared uint sScan[64];
+groupshared uint sScan[64];
 
-void main() {
-    const PropRun run = uRuns.r[gl_WorkGroupID.x];
+[shader("compute")]
+[numthreads(64, 1, 1)]
+void main(uint3 groupId : SV_GroupID, uint3 threadId : SV_GroupThreadID)
+{
+    const PropRun run = uRuns[groupId.x];
     const uint first = run.a.x;
     const uint count = run.a.y;
-    const uint lid = gl_LocalInvocationID.x;
+    const uint lid = threadId.x;
     uint base = 0u;
     for (uint off = 0u; off < count; off += 64u) {
         const uint k = off + lid;
         uint flag = 0u;
-        if (k < count) flag = (pc.hzbEnabled == 0u || uHzb.visible[first + k] != 0u) ? 1u : 0u;
+        if (k < count) flag = (pc.hzbEnabled == 0u || uHzb[1u + first + k] != 0u) ? 1u : 0u;
         sScan[lid] = flag;
-        barrier();
+        GroupMemoryBarrierWithGroupSync();
         for (uint d = 1u; d < 64u; d <<= 1u) {
             const uint v = lid >= d ? sScan[lid - d] : 0u;
-            barrier();
+            GroupMemoryBarrierWithGroupSync();
             sScan[lid] += v;
-            barrier();
+            GroupMemoryBarrierWithGroupSync();
         }
-        if (flag != 0u) uCompact.c[first + base + sScan[lid] - 1u] = first + k;
+        if (flag != 0u) uCompact[first + base + sScan[lid] - 1u] = first + k;
         const uint total = sScan[63];
-        barrier();
+        GroupMemoryBarrierWithGroupSync();
         base += total;
     }
-    const uvec2 ranges[8] = uvec2[8](run.a.zw, run.b.xy, run.b.zw, run.c.xy, run.c.zw, run.d.xy, run.d.zw, run.e.xy);
+    const uint2 ranges[8] = { uint2(run.a.z, run.a.w), uint2(run.b.x, run.b.y), uint2(run.b.z, run.b.w),
+                              uint2(run.c.x, run.c.y), uint2(run.c.z, run.c.w), uint2(run.d.x, run.d.y),
+                              uint2(run.d.z, run.d.w), uint2(run.e.x, run.e.y) };
     for (uint list = 0u; list < 8u; ++list) {
-        for (uint c = lid; c < ranges[list].y; c += 64u) uCmds.w[8u + (ranges[list].x + c) * 5u + 1u] = base;
+        for (uint c = lid; c < ranges[list].y; c += 64u) uCmds[8u + (ranges[list].x + c) * 5u + 1u] = base;
     }
 }

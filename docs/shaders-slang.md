@@ -87,6 +87,21 @@ spirv-cross; `shader_common.find_tool`). Minimum version pinned in `tools/slang/
   reflects the member nesting differently from glslang's runtime-array wrapper, with identical
   offsets/stride. There is no `SV_DrawID` semantic; load the SPIR-V `DrawIndex` built-in with
   `spirv_asm { result : $$uint = OpLoad builtin(DrawIndex:uint) }` (DrawParameters, as in GLSL).
+- Nonzero descriptor sets need generated explicit twins (batch 06): `tools/gpu_abi_gen.py`
+  emits `terrain_frame_ubo_vk_set1.slang` / `environment_ubo_vk_set1.slang` (bindings
+  `(0, 1)` / `(26, 1)`, set-1 matrices `row_major` for ColMajor GLSL storage) because the
+  bake checker requires numeric `[[vk::binding(b, s)]]` literals -- never a set macro.
+  `include/terrain_frame_vk_set1.slang` carries the rest of the set-1 terrain resources;
+  the mover-shadow seam stays set 0, exactly as `mover_shadow.glsl` declares it.
+- Wave/subgroup ops (batch 06): a `// slang-profile: spirv_1_3` line opts the shader in;
+  `WaveActiveSum(flag)` / `WaveIsFirstLane()` emit the same `OpGroupNonUniformIAdd` Reduce
+  and `OpGroupNonUniformElect` as GLSL `subgroupAdd` / `subgroupElect`. GLSL `barrier()` is
+  `GroupMemoryBarrierWithGroupSync()`; GLSL device-scope `memoryBarrier()` is
+  `AllMemoryBarrier()` (both carry the following group sync where the GLSL paired them).
+- A GLSL SSBO `{ uint culled; uint visible[]; }` ports as `RWStructuredBuffer<uint>` with
+  word 0 = culled and `visible[i]` at word `1 + i` (batch 06): slangc rejects a
+  trailing-runtime-array struct in a StructuredBuffer as non-addressable, and the word
+  layout is byte-identical either way.
 - Bake, variant build and artifact checks reject implicit or duplicate descriptors and check
   set-0 UBO/SSBO slots against `binding-slot-occupancy.json`. Slots are multiplexed per pass;
   a registered slot alone does not establish pipeline compatibility. Other sets retain their
