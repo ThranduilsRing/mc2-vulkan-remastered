@@ -51,3 +51,18 @@ def test_run_contracts_pc_fallback_tags_expected_rows(tmp_path, monkeypatch):
                               {"MC2_GATE_BASE": "b", "CONTRACTS_NO_CACHE": "1"}, runner)
     assert "[CONTRACTS_EXPECTED_ROWS] 2" in result.stdout
     assert mg.zero_rows_status(result.stdout, "PASS", nightly=True).startswith("INFRA")
+
+
+def test_empty_diff_scope_expects_no_rows(tmp_path, monkeypatch):
+    import contracts_cache as cc
+    (tmp_path / "scripts").mkdir()
+    (tmp_path / "tools").mkdir()
+    (tmp_path / "scripts/check-contracts.sh").write_text('run_check "row_a" "true"\n', encoding="utf-8")
+    (tmp_path / "scripts/box_contracts_pc_only.txt").write_text("", encoding="utf-8")
+    seen = []
+    monkeypatch.setattr(cc, "clean_tip", lambda repo: "h")
+    monkeypatch.setattr(cc, "affected_rows", lambda repo, paths: (seen.append(list(paths)) or {"row_a"}) if paths else set())
+    monkeypatch.setattr(mg.console_child, "run_console", lambda fn, argv, **k: "" if "diff" in argv else "b")
+    result = mg.run_contracts(["bash", "scripts/check-contracts.sh"], tmp_path, {"MC2_GATE_BASE": "b"},
+                              lambda command, cwd=None, env=None: subprocess.CompletedProcess(command, 0, ZERO))
+    assert "[CONTRACTS_EXPECTED_ROWS]" not in result.stdout and seen == []
