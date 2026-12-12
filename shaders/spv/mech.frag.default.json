@@ -6,34 +6,34 @@
   "specializationParams": [],
   "artifact": "mech.frag.default.dbbae7d3.spv",
   "spv_dir": "shaders/spv",
-  "source_sha256": "cf4db65285ab24b7a7ad6d6b56df908d10f3c08ba40a6916c695b603936d9884",
-  "spirv_sha256": "b0dc943a2bc190c31cb658611c6bc61f29e5680296478de4240f5a63dfa842cd",
+  "source_sha256": "60265caa7946d57952e0e7564b6e24d8b86f65dc693e9cf3f7cb7d00f8c8fc89",
+  "spirv_sha256": "deede3aacd9923638a4938c2e902e291dce477d7c5d713248cc3eecb3009e8fd",
   "bindings": {
     "ubos": [
       {
-        "type": "_1038",
-        "name": "TerrainFrameUBO",
-        "block_size": 580,
-        "set": 1,
-        "binding": 0
-      },
-      {
-        "type": "_1434",
-        "name": "MechFrameUBO",
+        "type": "_105",
+        "name": "MechFrameUBO_std140",
         "block_size": 272,
         "set": 0,
         "binding": 0
       },
       {
-        "type": "_1498",
-        "name": "EnvironmentUBO",
+        "type": "_232",
+        "name": "EnvironmentUBO_std140",
         "block_size": 416,
         "set": 0,
         "binding": 26
       },
       {
-        "type": "_2106",
-        "name": "MoverShadowFrame",
+        "type": "_875",
+        "name": "TerrainFrameUBO_std140",
+        "block_size": 580,
+        "set": 1,
+        "binding": 0
+      },
+      {
+        "type": "_1957",
+        "name": "MoverShadowFrame_std140",
         "block_size": 14544,
         "set": 0,
         "binding": 25
@@ -41,32 +41,32 @@
     ],
     "ssbos": [
       {
-        "type": "_907",
-        "name": "TerrainLightPoolVK",
-        "readonly": true,
-        "block_size": 0,
-        "set": 1,
-        "binding": 11
-      },
-      {
-        "type": "_1094",
-        "name": "TerrainLightGridHeaderVK",
+        "type": "_928",
+        "name": "lightGridCells",
         "readonly": true,
         "block_size": 0,
         "set": 1,
         "binding": 12
       },
       {
-        "type": "_1133",
-        "name": "TerrainLightGridIndicesVK",
+        "type": "_957",
+        "name": "lightGridIndices",
         "readonly": true,
         "block_size": 0,
         "set": 1,
         "binding": 13
       },
       {
-        "type": "_2114",
-        "name": "TerrainCementBuf",
+        "type": "_1021",
+        "name": "poolLights",
+        "readonly": true,
+        "block_size": 0,
+        "set": 1,
+        "binding": 11
+      },
+      {
+        "type": "_957",
+        "name": "uC_cementWordsF",
         "readonly": true,
         "block_size": 0,
         "set": 1,
@@ -82,13 +82,6 @@
         "set": 1
       },
       {
-        "name": "moverShadowMap",
-        "type": "sampler2D",
-        "location": null,
-        "binding": 24,
-        "set": 0
-      },
-      {
         "name": "u_colormap",
         "type": "sampler2D",
         "location": null,
@@ -101,6 +94,13 @@
         "location": null,
         "binding": 3,
         "set": 1
+      },
+      {
+        "name": "moverShadowMap",
+        "type": "sampler2D",
+        "location": null,
+        "binding": 24,
+        "set": 0
       },
       {
         "name": "gTex",
@@ -127,156 +127,234 @@
     "images": []
   },
   "types": {
-    "_61": {
-      "name": "LpaShadowBasis",
+    "_105": {
+      "name": "MechFrameUBO_std140",
       "members": [
         {
-          "name": "lightPos",
-          "type": "vec3"
+          "name": "worldToClipGL",
+          "type": "mat4",
+          "offset": 0,
+          "matrix_stride": 16
         },
         {
-          "name": "f",
-          "type": "vec3"
+          "name": "objectDepthBias",
+          "type": "float",
+          "offset": 64
         },
         {
-          "name": "r",
-          "type": "vec3"
+          "name": "materialReady",
+          "type": "int",
+          "offset": 68
         },
         {
-          "name": "u",
-          "type": "vec3"
+          "name": "lightingReady",
+          "type": "int",
+          "offset": 72
         },
         {
-          "name": "tanHalf",
-          "type": "float"
+          "name": "sunAxisMc2Fix",
+          "type": "int",
+          "offset": 76
         },
         {
-          "name": "kNear",
-          "type": "float"
+          "name": "fogColorRGB",
+          "type": "vec4",
+          "offset": 80
         },
         {
-          "name": "A",
-          "type": "float"
+          "name": "cameraWorldPos",
+          "type": "vec4",
+          "offset": 96
         },
         {
-          "name": "B",
-          "type": "float"
+          "name": "shadeA",
+          "type": "vec4",
+          "offset": 112
         },
         {
-          "name": "tileOrigin",
-          "type": "vec2"
+          "name": "shadeB",
+          "type": "vec4",
+          "offset": 128
         },
         {
-          "name": "tile1",
-          "type": "uint"
+          "name": "shadeC",
+          "type": "vec4",
+          "offset": 144
         },
         {
-          "name": "contact",
-          "type": "bool"
+          "name": "poolF",
+          "type": "vec4",
+          "offset": 160
+        },
+        {
+          "name": "poolI",
+          "type": "ivec4",
+          "offset": 176
+        },
+        {
+          "name": "miscI",
+          "type": "ivec4",
+          "offset": 192
+        },
+        {
+          "name": "prevFromCurClip",
+          "type": "mat4",
+          "offset": 208,
+          "matrix_stride": 16
         }
       ]
     },
-    "_157": {
-      "name": "SurfaceMaterial",
+    "_118": {
+      "name": "MechRunPC_std430",
       "members": [
         {
-          "name": "baseColor",
-          "type": "vec3"
-        },
-        {
-          "name": "normal",
-          "type": "vec3"
-        },
-        {
-          "name": "roughness",
-          "type": "float"
-        },
-        {
-          "name": "metallic",
-          "type": "float"
-        },
-        {
-          "name": "ao",
-          "type": "float"
-        },
-        {
-          "name": "emission",
-          "type": "vec3"
-        },
-        {
-          "name": "alphaMode",
-          "type": "uint"
-        },
-        {
-          "name": "materialClass",
-          "type": "uint"
-        }
-      ]
-    },
-    "_905": {
-      "name": "PoolLight",
-      "members": [
-        {
-          "name": "position",
-          "type": "vec3",
+          "name": "materialFlags",
+          "type": "uint",
           "offset": 0
         },
         {
-          "name": "lightType",
+          "name": "poolFirst",
+          "type": "uint",
+          "offset": 4
+        },
+        {
+          "name": "poolCount",
+          "type": "uint",
+          "offset": 8
+        },
+        {
+          "name": "albedoAo",
           "type": "uint",
           "offset": 12
         },
         {
-          "name": "color",
-          "type": "vec3",
+          "name": "normal",
+          "type": "uint",
           "offset": 16
-        },
-        {
-          "name": "closeDistance",
-          "type": "float",
-          "offset": 28
-        },
-        {
-          "name": "farDistance",
-          "type": "float",
-          "offset": 32
-        },
-        {
-          "name": "oneOverDistance",
-          "type": "float",
-          "offset": 36
-        },
-        {
-          "name": "_plPad1",
-          "type": "float",
-          "offset": 40
-        },
-        {
-          "name": "intensity",
-          "type": "float",
-          "offset": 44
         }
       ]
     },
-    "_907": {
-      "name": "TerrainLightPoolVK",
+    "_233": {
+      "name": "_Array_std140_vector<float,4>9",
       "members": [
         {
-          "name": "poolLights",
-          "type": "_905",
+          "name": "data",
+          "type": "vec4",
           "array": [
-            0
+            9
           ],
           "array_size_is_literal": [
             true
           ],
           "offset": 0,
-          "array_stride": 48
+          "array_stride": 16
         }
       ]
     },
-    "_1038": {
-      "name": "TerrainFrameUBO",
+    "_236": {
+      "name": "_Array_std140_vector<float,4>3",
+      "members": [
+        {
+          "name": "data",
+          "type": "vec4",
+          "array": [
+            3
+          ],
+          "array_size_is_literal": [
+            true
+          ],
+          "offset": 0,
+          "array_stride": 16
+        }
+      ]
+    },
+    "_232": {
+      "name": "EnvironmentUBO_std140",
+      "members": [
+        {
+          "name": "shDiffuse",
+          "type": "_233",
+          "offset": 0
+        },
+        {
+          "name": "hemiSky",
+          "type": "vec4",
+          "offset": 144
+        },
+        {
+          "name": "sceneLight",
+          "type": "vec4",
+          "offset": 160
+        },
+        {
+          "name": "sunDirLive",
+          "type": "vec4",
+          "offset": 176
+        },
+        {
+          "name": "sunAuthFromLive",
+          "type": "_236",
+          "offset": 192
+        },
+        {
+          "name": "pitchUndo",
+          "type": "vec4",
+          "offset": 240
+        },
+        {
+          "name": "ambRelight",
+          "type": "vec4",
+          "offset": 256
+        },
+        {
+          "name": "sunRelight",
+          "type": "vec4",
+          "offset": 272
+        },
+        {
+          "name": "sunLive",
+          "type": "vec4",
+          "offset": 288
+        },
+        {
+          "name": "sunLiveDir",
+          "type": "vec4",
+          "offset": 304
+        },
+        {
+          "name": "ambLive",
+          "type": "vec4",
+          "offset": 320
+        },
+        {
+          "name": "fog",
+          "type": "vec4",
+          "offset": 336
+        },
+        {
+          "name": "cementSky",
+          "type": "vec4",
+          "offset": 352
+        },
+        {
+          "name": "lightingParams",
+          "type": "vec4",
+          "offset": 368
+        },
+        {
+          "name": "nightState",
+          "type": "vec4",
+          "offset": 384
+        },
+        {
+          "name": "debugView",
+          "type": "vec4",
+          "offset": 400
+        }
+      ]
+    },
+    "_875": {
+      "name": "TerrainFrameUBO_std140",
       "members": [
         {
           "name": "worldToClipGL",
@@ -842,11 +920,11 @@
         }
       ]
     },
-    "_1094": {
-      "name": "TerrainLightGridHeaderVK",
+    "_928": {
+      "name": "StructuredBuffer",
       "members": [
         {
-          "name": "lightGridCells",
+          "name": "__member0",
           "type": "uvec2",
           "array": [
             0
@@ -859,11 +937,11 @@
         }
       ]
     },
-    "_1133": {
-      "name": "TerrainLightGridIndicesVK",
+    "_957": {
+      "name": "StructuredBuffer",
       "members": [
         {
-          "name": "lightGridIndices",
+          "name": "__member0",
           "type": "uint",
           "array": [
             0
@@ -876,214 +954,87 @@
         }
       ]
     },
-    "_1380": {
-      "name": "MechRunPC",
+    "_1018": {
+      "name": "PoolLight_std430",
       "members": [
         {
-          "name": "materialFlags",
-          "type": "uint",
+          "name": "position",
+          "type": "vec3",
           "offset": 0
         },
         {
-          "name": "poolFirst",
-          "type": "uint",
-          "offset": 4
-        },
-        {
-          "name": "poolCount",
-          "type": "uint",
-          "offset": 8
-        },
-        {
-          "name": "albedoAo",
+          "name": "lightType",
           "type": "uint",
           "offset": 12
         },
         {
-          "name": "normal",
-          "type": "uint",
+          "name": "color",
+          "type": "vec3",
           "offset": 16
-        }
-      ]
-    },
-    "_1434": {
-      "name": "MechFrameUBO",
-      "members": [
-        {
-          "name": "worldToClipGL",
-          "type": "mat4",
-          "offset": 0,
-          "matrix_stride": 16
         },
         {
-          "name": "objectDepthBias",
+          "name": "closeDistance",
           "type": "float",
-          "offset": 64
+          "offset": 28
         },
         {
-          "name": "materialReady",
-          "type": "int",
-          "offset": 68
+          "name": "farDistance",
+          "type": "float",
+          "offset": 32
         },
         {
-          "name": "lightingReady",
-          "type": "int",
-          "offset": 72
+          "name": "oneOverDistance",
+          "type": "float",
+          "offset": 36
         },
         {
-          "name": "sunAxisMc2Fix",
-          "type": "int",
-          "offset": 76
+          "name": "_plPad1",
+          "type": "float",
+          "offset": 40
         },
         {
-          "name": "fogColorRGB",
-          "type": "vec4",
-          "offset": 80
-        },
-        {
-          "name": "cameraWorldPos",
-          "type": "vec4",
-          "offset": 96
-        },
-        {
-          "name": "shadeA",
-          "type": "vec4",
-          "offset": 112
-        },
-        {
-          "name": "shadeB",
-          "type": "vec4",
-          "offset": 128
-        },
-        {
-          "name": "shadeC",
-          "type": "vec4",
-          "offset": 144
-        },
-        {
-          "name": "poolF",
-          "type": "vec4",
-          "offset": 160
-        },
-        {
-          "name": "poolI",
-          "type": "ivec4",
-          "offset": 176
-        },
-        {
-          "name": "miscI",
-          "type": "ivec4",
-          "offset": 192
-        },
-        {
-          "name": "prevFromCurClip",
-          "type": "mat4",
-          "offset": 208,
-          "matrix_stride": 16
+          "name": "intensity",
+          "type": "float",
+          "offset": 44
         }
       ]
     },
-    "_1498": {
-      "name": "EnvironmentUBO",
+    "_1021": {
+      "name": "StructuredBuffer",
       "members": [
         {
-          "name": "shDiffuse",
-          "type": "vec4",
+          "name": "__member0",
+          "type": "_1018",
           "array": [
-            9
+            0
+          ],
+          "array_size_is_literal": [
+            true
+          ],
+          "offset": 0,
+          "array_stride": 48
+        }
+      ]
+    },
+    "_1958": {
+      "name": "_Array_std140_vector<uint,4>900",
+      "members": [
+        {
+          "name": "data",
+          "type": "uvec4",
+          "array": [
+            900
           ],
           "array_size_is_literal": [
             true
           ],
           "offset": 0,
           "array_stride": 16
-        },
-        {
-          "name": "hemiSky",
-          "type": "vec4",
-          "offset": 144
-        },
-        {
-          "name": "sceneLight",
-          "type": "vec4",
-          "offset": 160
-        },
-        {
-          "name": "sunDirLive",
-          "type": "vec4",
-          "offset": 176
-        },
-        {
-          "name": "sunAuthFromLive",
-          "type": "vec4",
-          "array": [
-            3
-          ],
-          "array_size_is_literal": [
-            true
-          ],
-          "offset": 192,
-          "array_stride": 16
-        },
-        {
-          "name": "pitchUndo",
-          "type": "vec4",
-          "offset": 240
-        },
-        {
-          "name": "ambRelight",
-          "type": "vec4",
-          "offset": 256
-        },
-        {
-          "name": "sunRelight",
-          "type": "vec4",
-          "offset": 272
-        },
-        {
-          "name": "sunLive",
-          "type": "vec4",
-          "offset": 288
-        },
-        {
-          "name": "sunLiveDir",
-          "type": "vec4",
-          "offset": 304
-        },
-        {
-          "name": "ambLive",
-          "type": "vec4",
-          "offset": 320
-        },
-        {
-          "name": "fog",
-          "type": "vec4",
-          "offset": 336
-        },
-        {
-          "name": "cementSky",
-          "type": "vec4",
-          "offset": 352
-        },
-        {
-          "name": "lightingParams",
-          "type": "vec4",
-          "offset": 368
-        },
-        {
-          "name": "nightState",
-          "type": "vec4",
-          "offset": 384
-        },
-        {
-          "name": "debugView",
-          "type": "vec4",
-          "offset": 400
         }
       ]
     },
-    "_2106": {
-      "name": "MoverShadowFrame",
+    "_1957": {
+      "name": "MoverShadowFrame_std140",
       "members": [
         {
           "name": "matrix",
@@ -1118,32 +1069,8 @@
         },
         {
           "name": "coverage",
-          "type": "uvec4",
-          "array": [
-            900
-          ],
-          "array_size_is_literal": [
-            true
-          ],
-          "offset": 144,
-          "array_stride": 16
-        }
-      ]
-    },
-    "_2114": {
-      "name": "TerrainCementBuf",
-      "members": [
-        {
-          "name": "cementWordsF",
-          "type": "uint",
-          "array": [
-            0
-          ],
-          "array_size_is_literal": [
-            true
-          ],
-          "offset": 0,
-          "array_stride": 4
+          "type": "_1958",
+          "offset": 144
         }
       ]
     }
@@ -1151,8 +1078,16 @@
   "interface": {
     "inputs": [
       {
+        "name": "vNormalGL",
+        "location": 1
+      },
+      {
         "name": "vUv",
         "location": 0
+      },
+      {
+        "name": "vImportedMech",
+        "location": 9
       },
       {
         "name": "vTangentGL",
@@ -1163,14 +1098,6 @@
         "location": 11
       },
       {
-        "name": "vNormalGL",
-        "location": 1
-      },
-      {
-        "name": "vImportedMech",
-        "location": 9
-      },
-      {
         "name": "vLitColor",
         "location": 2
       },
@@ -1179,12 +1106,12 @@
         "location": 3
       },
       {
-        "name": "vLegacyVehicle",
-        "location": 10
-      },
-      {
         "name": "vMechSunFound",
         "location": 7
+      },
+      {
+        "name": "vLegacyVehicle",
+        "location": 10
       },
       {
         "name": "vWorldPos",
@@ -1205,20 +1132,21 @@
     ],
     "outputs": [
       {
-        "name": "oColor",
+        "name": "entryPointParam_main.oColor",
         "location": 0
       },
       {
-        "name": "oGBuffer1",
+        "name": "entryPointParam_main.oGBuffer1",
         "location": 1
       },
       {
-        "name": "oMotion",
+        "name": "entryPointParam_main.oMotion",
         "location": 2
       }
     ]
   },
   "shaderVariantId": "dbbae7d3535c",
-  "language": "glsl",
-  "targetEnv": "vulkan1.3"
+  "language": "slang",
+  "entry": "main",
+  "spirvProfile": "spirv_1_5"
 }

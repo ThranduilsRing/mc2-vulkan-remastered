@@ -95,6 +95,14 @@ spirv-cross; `shader_common.find_tool`). Minimum version pinned in `tools/slang/
   the mover-shadow seam stays set 0, exactly as `mover_shadow.glsl` declares it. Batch 07 adds
   the set-3 twins the same way (`terrain_frame_ubo_vk_set3.slang` / `environment_ubo_vk_set3.slang`
   generated, `include/terrain_frame_vk_set3.slang` with the full mover port at `row_major`).
+  Batch 09 uses the set-1 terrain declarations after including the set-0 environment
+  (binding 26), matching GLSL include order. The generated mech instance and object light
+  records preserve std430 layout. Each light transform wraps one row_major matrix so
+  slangc emits ColMajor even in an array. The mech set-2 table retains the runtime image
+  array, 16 separate samplers and the unused single array texture reflected by glslang.
+  The preview wrapper defines MECH_PREVIEW and omits terrain and motion.
+  For mech_depth and mech_tier1 vertices the compiler wrapper restores Invariant
+  on BuiltIn Position before optimization. The pinned slangc omits it on SV_Position.
 - GLSL define-variant aliases (`-DVFX_INDEXED=1`, `-DVEGETATION_SHADE_EARLY_TESTS=1`, RT):
   thin Slang wrappers (`vfx_indexed.vert.slang` etc.) `#define` the macro and `#include` the
   base `.slang`, so the CMake Slang glob emits the same `.spv` names with no define plumbing

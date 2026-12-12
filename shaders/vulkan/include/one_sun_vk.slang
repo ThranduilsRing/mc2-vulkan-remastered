@@ -1,11 +1,10 @@
-#ifndef MC2_ONE_SUN_VK_GLSL
-#define MC2_ONE_SUN_VK_GLSL
-// One sun (S4). Needs uEnv (include/environment_ubo_vk_set1.slang) in scope.
-//   Live sun (uEnv.sunDirLive): shadow maps, cloud shadows, water glint position.
-//   Authored sun (sunDirLive rotated by sunAuthFromLive, plus pitchUndo / ambRelight / sunRelight): the shading of props,
-//   crowns, mechs and vehicles, so they move by the same colour ratio as the ground. A pitch key changes shadows, not
-//   face shading, until the ground can be unbaked (S6).
-// With no keys, at night and with no mission every term is exact identity / 1.0, so no shader branches on it.
+#ifndef MC2_ONE_SUN_VK_SLANG
+#define MC2_ONE_SUN_VK_SLANG
+// Native Slang twin of one_sun_vk.glsl -- SLANG-CONVERT batch 09.
+// Needs uEnv (environment UBO at the pipeline-specific set) in scope, as the GLSL.
+// GLSL mat3(c0, c1, c2) fills columns; Slang's float3x3(c0, c1, c2) fills
+// rows, so transposing yields the GLSL matrix and mul(M, v) keeps the
+// per-component sums of the GLSL M * v. See the header for the one-sun rule.
 float3x3 oneSunAuthFromLive() {
     return transpose(float3x3(uEnv.sunAuthFromLive[0].xyz, uEnv.sunAuthFromLive[1].xyz, uEnv.sunAuthFromLive[2].xyz));
 }
