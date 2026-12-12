@@ -1720,12 +1720,13 @@ def archive_prior_verdict(proof):
     return target
 
 
-def write_verdict(paths, *, head, branch, verdict, steps, skipped, artifacts, timings, cleanup_errors, tier=0, window=None):
+def write_verdict(paths, *, head, branch, verdict, steps, skipped, artifacts, timings, cleanup_errors, tier=0, window=None,
+                  base=None, full=False, promoted=()):
     """The durable structured verdict (schema 1). Written atomically; written BEFORE cleanup and again after it with the same verdict."""
     reasons = {n: e["MC2_GATE_SKIP_REASON"] for n, _, e in steps if e.get("MC2_GATE_SKIP_REASON")}
     reasons.update({n: r["status"][len("SKIP: "):] for n, r in ROW_RESULTS.items() if r["status"].startswith("SKIP: ")})
     data = dict(schema=1, head=head, branch=branch, window=window, tier=tier, verdict=verdict, complete=verdict == "PASS",
-                wall_s=round(timings.get("wall", 0.0), 1),
+                base=base, full=full, promoted=sorted(promoted), wall_s=round(timings.get("wall", 0.0), 1),
                 host_lease_wait_s=round(timings.get("host_lease_wait", 0.0), 1),
                 stage_reasons={n: e.get("MC2_GATE_REASON", "scheduled tier") for n, _, e in steps},
                 required=[n for n, _, _ in steps],
@@ -2854,7 +2855,8 @@ def main(argv=None):
                     if not args.dry_run:
                         write_verdict(verdict_paths, head=head, branch=git("branch", "--show-current"), verdict=v, steps=steps,
                                       skipped=s, artifacts=artifacts, timings=TIMINGS, cleanup_errors=CLEANUP_ERRORS,
-                                      tier=2 if args.weekly else 1 if args.nightly else 0, window=window_name)
+                                      tier=2 if args.weekly else 1 if args.nightly else 0, window=window_name,
+                                      base=base, full=args.full and not args.stages and not args.skip, promoted=promoted)
                     return v
                 if execute_gate is execute_window:
                     scheduling["on_result"] = durable
