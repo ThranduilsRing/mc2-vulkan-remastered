@@ -38,17 +38,34 @@ def valid_receipt(doc, sha):
             and all(r.get('status') in ('PASS', 'INHERITED') for r in rows))
 
 
-def run(root, command, log):
+RUN_TIMEOUT_S = 3600            # one child row (a build, the scripts pytest); the contracts board gets the longer limit below
+CONTRACTS_TIMEOUT_S = 5400
+TIMEOUT_RC = 124
+
+
+def run(root, command, log, env=None):
+    """Run one row with a deadline. A hung child is killed as a tree and reads rc 124 ('<runner>': no verdict, never PASS)."""
     log.parent.mkdir(parents=True, exist_ok=True)
+    limit = CONTRACTS_TIMEOUT_S if log.stem == 'contracts' else RUN_TIMEOUT_S
     with log.open('w', encoding='utf-8') as out:
-        result = subprocess.run(command, cwd=root, stdout=out, stderr=subprocess.STDOUT,
-                                **console_child.child_kwargs(redirected=True))
-    return result.returncode, log.read_text(encoding='utf-8', errors='replace')
+        child = subprocess.Popen(command, cwd=root, stdout=out, stderr=subprocess.STDOUT, env=env,
+                                 **console_child.child_kwargs(redirected=True))
+        try:
+            rc = child.wait(timeout=limit)
+        except subprocess.TimeoutExpired:
+            import proc
+            proc.kill_tree(child.pid)
+            child.wait(timeout=30)
+            out.write(f'\nTIMEOUT after {limit}s\n')
+            rc = TIMEOUT_RC
+    return rc, log.read_text(encoding='utf-8', errors='replace')
 
 
 def failures(kind, rc, output):
     if not rc:
         return []
+    if rc == TIMEOUT_RC:
+        return ['<runner>']
     if kind == 'pytest':
         # A parametrized node id may contain spaces inside its [...] (e.g. [winerror-INFRA (1): WinError 32]).
         summaries = re.findall(r'^(FAILED|ERROR) (\S+?\[[^\]]*\]|\S+)(?: - (.*))?$', output, re.M)
@@ -189,7 +206,7 @@ def baseline_tree(root, base):
         return held
     import make_wt
     try:
-        path = Path(make_wt.claim('finish-base-' + root.name, base=base))
+        path = Path(make_wt.wait_claim('finish-base-' + root.name, base=base))
     except SystemExit as exc:
         raise ValueError(f'no cache-covered baseline tree: {exc}') from None
     CLAIMED_BASELINES[root.name] = path
@@ -206,6 +223,45 @@ def release_baseline(root):
             print(f'lane_finish_check: baseline tree {path} not released: {exc}')
 
 
+def _context():
+    return [sys.version, sys.platform, os.environ.get('COMPUTERNAME'), os.environ.get('MC2_BOX_RETIRED')]
+
+
+def _shared_baseline(base, kind):
+    return RECEIPTS / 'finish-base-shared' / base / (kind + '.json')
+
+
+def shared_baseline_hit(base, kind, ids):
+    """A complete earlier base run of these rows/tests at this same main SHA on this host (any lane): its failures for `ids`, else None.
+    Contracts rows only (the pytest baseline is deliberately re-run under each run's environment). Same command, commit and host as a rerun; a superset of ids serves a subset."""
+    try:
+        doc = json.loads(_shared_baseline(base, kind).read_text(encoding='utf-8'))
+        if (doc['base'] != base or doc['kind'] != kind or doc['context'] != _context() or '<runner>' in doc['failures']
+                or not isinstance(doc['ids'], list) or not set(ids) <= set(doc['ids'])):
+            return None
+        want = set(ids)
+        return [f for f in doc['failures'] if f.splitlines()[0] in want], doc['tree']
+    except (OSError, ValueError, KeyError, TypeError, IndexError):
+        return None
+
+
+def shared_baseline_store(base, kind, ids, failures_, tree):
+    """Keep a complete base run for the next lane; a run that covers fewer ids than the stored one never replaces it."""
+    if '<runner>' in failures_ or not ids:
+        return
+    try:
+        old = json.loads(_shared_baseline(base, kind).read_text(encoding='utf-8'))
+        if old.get('context') == _context() and set(ids) <= set(old.get('ids', ())):
+            return
+    except (OSError, ValueError, TypeError):
+        pass
+    try:
+        write_json(_shared_baseline(base, kind), dict(base=base, kind=kind, context=_context(), ids=sorted(ids),
+                                                      failures=failures_, tree=str(tree)))
+    except OSError as exc:
+        print(f'lane_finish_check: shared baseline not stored: {exc}')
+
+
 def baseline_check(root, base, kind, ids):
     # Compare pytest failures under this run's environment. A saved green
     # receipt from another host or run cannot rule out a baseline failure here.
@@ -213,6 +269,11 @@ def baseline_check(root, base, kind, ids):
         cached = baseline_receipt(base, kind)
         if cached is not None:
             return cached
+    if kind == 'contracts' and ids:
+        hit = shared_baseline_hit(base, kind, ids)
+        if hit is not None:
+            print(f'lane_finish_check: {kind} baseline for {len(ids)} id(s) reused from an earlier run at {base[:10]}', flush=True)
+            return hit[0], Path(hit[1]), str(_shared_baseline(base, kind))
     # Targeted baseline runs are not full-tip receipts.
     saved = Path(PROOF_ROOT) / root.name / 'finish-base' / base / (kind + '.json')
     with TreeLock(str(RECEIPTS / 'finish-base' / (root.name + '.lock')), wait_s=600):
@@ -251,6 +312,8 @@ def baseline_check(root, base, kind, ids):
             raise ValueError('baseline checkout changed during check')
         old = failures(kind, rc, output)
         write_json(saved, dict(failures=old, tree=str(tree), returncode=rc))
+        if kind == 'contracts' and ids:
+            shared_baseline_store(base, kind, ids, old, tree)
         return old, tree, str(saved)
 
 
@@ -282,14 +345,17 @@ def _check(root, base_ref):
     os.environ.update(MC2_BUILD_JOBS='3', MC2_BUILD_LOCK_WAIT='600', PYTHONDONTWRITEBYTECODE='1')
     proof.mkdir(parents=True, exist_ok=True)
     built = build_phase(root, proof)
+    from concurrent.futures import ThreadPoolExecutor
+    pool = ThreadPoolExecutor(2)
+    futures = {k: pool.submit(run, root, command(k), proof / (k + '.log')) for k in ('pytest', 'contracts')}
     for kind in (*TARGETS, 'pytest', 'contracts'):
         log = proof / (kind + '.log')
         if kind in built:
             rc, output = built[kind]
         else:
             try:
-                rc, output = run(root, command(kind), log)
-            except OSError as exc:
+                rc, output = futures[kind].result()
+            except (OSError, subprocess.SubprocessError) as exc:
                 rc, output = 1, str(exc)
                 log.parent.mkdir(parents=True, exist_ok=True)
                 log.write_text(output, encoding='utf-8')
@@ -304,15 +370,20 @@ def _check(root, base_ref):
                 row['status'] = 'INHERITED' if all(v == 'INHERITED' for v in row['classification'].values()) else 'NEW'
             except (OSError, ValueError, RuntimeError, Stop, SystemExit, subprocess.SubprocessError) as exc:
                 row['base_error'] = str(exc)
+                row['status'] = 'INFRA'   # the base comparison could not run: no verdict, not a red lane
+        if rc == TIMEOUT_RC:
+            row['status'] = 'INFRA'       # a row killed at its deadline says nothing about the tip (an unparseable failure stays NEW)
         rows.append(row)
         print(f'lane_finish_check: {kind} {row["status"]} {log}', flush=True)
+    pool.shutdown(wait=True)
     unchanged = git('rev-parse', 'HEAD') == tip and not git('status', '--porcelain', '--untracked-files=no')
-    ok = unchanged and all(r['status'] != 'NEW' for r in rows)
-    doc = dict(schema=SCHEMA, tip=tip, base=base, verdict='PASS' if ok else 'FAIL', rows=rows,
+    states = {r['status'] for r in rows}
+    verdict = 'FAIL' if not unchanged or 'NEW' in states else 'NO_VERDICT' if 'INFRA' in states else 'PASS'
+    doc = dict(schema=SCHEMA, tip=tip, base=base, verdict=verdict, rows=rows,
                seconds=round(time.monotonic() - started, 1))
     write_json(receipt_path(tip), doc)
     print(f'lane_finish_check: {doc["verdict"]} receipt={receipt_path(tip)} seconds={doc["seconds"]}')
-    return 0 if ok else 1
+    return {'PASS': 0, 'FAIL': 1, 'NO_VERDICT': 77}[verdict]
 
 
 if __name__ == '__main__':

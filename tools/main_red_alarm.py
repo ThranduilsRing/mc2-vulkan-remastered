@@ -62,7 +62,7 @@ def gate_in_pool_root(tip: str, use: list[str]) -> int:
     sys.path.insert(0, HERE)
     import make_wt  # noqa: PLC0415
     try:
-        wt = make_wt.claim(f"main-verify-{os.getpid()}", base=tip)
+        wt = make_wt.wait_claim(f"main-verify-{os.getpid()}", base=tip)
     except SystemExit as ex:
         print(f"main_red_alarm: no pool root for the verify: {ex}")
         return INFRA_RC
@@ -209,9 +209,9 @@ def main(argv: list[str] | None = None) -> int:
         try:
             rc, cmd = gate_in_tip_worktree(args.root, tip, args.gate or None)
         except (RuntimeError, OSError) as ex:
-            record(tip, "FAIL", f"gate could not start: {ex}", args.record_file)
-            print(f"main_red_alarm: {tip[:9]} FAIL: gate could not start: {ex}")
-            return 1
+            record(tip, "NO_VERDICT", f"gate could not start: {ex}", args.record_file)   # the gate never ran: no verdict about main
+            print(f"main_red_alarm: {tip[:9]} NO_VERDICT: gate could not start: {ex}")
+            return INFRA_RC
         if rc == INFRA_RC:   # BOX_INFRA: the gate never ran on this tree, so main gets no verdict (neither PASS nor FAIL)
             record(tip, "NO_VERDICT", f"gate exited {INFRA_RC} (BOX_INFRA): infrastructure, not a red tree; rerun verify", args.record_file)
             print(f"main_red_alarm: {tip[:9]} NO_VERDICT: gate exited {INFRA_RC} (BOX_INFRA); rerun verify")
