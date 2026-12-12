@@ -141,9 +141,9 @@ float lpa_localShadowEval(LpaShadowBasis b, float3 wp)
     float2 tileUV = clamp(ndc * 0.5 + 0.5, float2(1.0 / 512.0), float2(1.0 - 1.0 / 512.0));
     float2 uv = (b.tileOrigin + tileUV) * float2(0.25, 0.5);
 #ifdef MC2_OBJECT_TERRAIN_GRID
-    // The prop pipeline has no ImageGatherExtended requirement.
-    int component = 0;
-    float4 g = spirv_asm { result : $$float4 = OpImageGather $u_localShadowAtlas $uv $component };
+    // Mech uses a red gather with no offset. Passing a zero offset to
+    // slangc would add ImageGatherExtended to this pipeline.
+    float4 g = u_localShadowAtlas.GatherRed(uv);
 #else
     float4 g = u_localShadowAtlas.Gather(uv, 0);
 #endif

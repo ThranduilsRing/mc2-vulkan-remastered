@@ -156,3 +156,360 @@ float propCoverage(float a, float lod) {
 #include "../include/axis.slang"
 
 // Night light pools: CPU copy of the GL binding-28 pool array (GpuTerrainLight, 48B), the same set GL static_prop.frag reads.
+#define MC2_OBJECT_TERRAIN_GRID 1
+#define MC2_OBJECT_SHORT_POOL (kBaseQuality == 2)
+#include "include/terrain_frame_vk_set1.slang"
+#include "include/one_sun_vk.slang"
+[[vk::constant_id(20)]] const int kDebugViewSpec = 1;
+#define DV_ENABLED (kDebugViewSpec != 0)
+#include "terrain/debug_view.slang"   // before rt_sun_shadow.slang: a hidden category drops out of the sun ray's instance mask
+#ifdef MC2_RT_SUN_SHADOWS
+#define MC2_SUN_TLAS_SET 2
+#include "include/rt_sun_shadow.slang"   // mechs are not in the raster mover map: the sun ray traces them, as on the terrain
+#endif
+[[vk::binding(14, 0)]] Sampler2DShadow uTreeObjectMap;
+#include "../include/object_light_pool.slang"
+
+// GL static_prop.frag's pool term: albedo-modulated additive pool light at the MC2-frame world position.
+float3 propPoolLight(float3 albedo) {
+    if ((kPlanarReflection != 0 && kReflectCutPools != 0 && uEnv.nightState.z <= 0.0) || uFrame.poolI.x <= 0) return float3(0.0);
+    float3 olpNormal = normalize(vNormalStuff + float3(1e-6));
+    return albedo * olp_objectPoolLight(vWorldPos, uFrame.poolI.x, uFrame.poolI.y,
+                                        uFrame.poolF.x, uFrame.poolF.y,
+                                        uFrame.poolI.z, uFrame.poolI.w,
+                                        uFrame.poolF.z, olpNormal);
+}
+
+#include "include/prop_sh_l2.slang"
+#include "include/prop_material_vk.slang"
+#include "include/prop_lighting_compat_vk.slang"
+
+float treeVisibility(float3 N) {
+    float visibility = kPlanarReflection != 0 && kReflectCutMovers != 0 ? 1.0 : moverVisibility(vWorldPos, N);
+    if (uFrame.poolF.w > 1.0 && uT.enableShadows != 0) {
+        float4 p = mul(transpose(uT.staticLightSpaceMatrix), float4(vWorldPos + N * 0.25, 1.0));
+        float3 q = p.xyz / p.w; q.xy = q.xy * 0.5 + 0.5;
+        if (all(q == clamp(q,0.0,1.0))) {
+            float4 taps = shadowGather(uTreeObjectMap, q.xy, q.z - 3.0/65535.0);
+            float2 f = frac(q.xy * float2(shadowMapSize(uTreeObjectMap)) - 0.5);
+            visibility = min(visibility, lerp(lerp(taps.w,taps.z,f.x),lerp(taps.x,taps.y,f.x),f.y));
+        }
+    }
+#ifdef MC2_RT_SUN_SHADOWS
+    if (kPlanarReflection == 0 && uT.enableShadows != 0) visibility = min(visibility, rtMoverSunVisibility(vWorldPos, N, moverFrame.sun.xyz));
+#endif
+    return visibility;
+}
+// Isotropic mip level (texels) of a UV footprint: the coverage cut must follow the box-filtered alpha the footprint averages,
+// not the finer level an anisotropic sampler picks along the short axis (that kept minified fences opaque: slabs).
+float propIsoLod(float2 gx, float2 gy, float2 ts) {
+    gx *= ts; gy *= ts;
+    return max(0.5 * log2(max(max(dot(gx, gx), dot(gy, gy)), 1e-12)), 0.0);
+}
+// Gradients with the same isotropic footprint: an anisotropic sampler then filters exactly like trilinear (tree canopy alpha).
+void propIsoGrad(inout float2 gx, inout float2 gy, float2 ts) {
+    float rho = exp2(propIsoLod(gx, gy, ts));
+    gx = float2(rho / ts.x, 0.0); gy = float2(0.0, rho / ts.y);
+}
+[shader("fragment")]
+StageOutput main(StageInput input, bool isFront : SV_IsFrontFace) {
+    StageOutput output = {};
+    vUv = input.vUv;
+    vFrontNormalStuff = input.vFrontNormalStuff;
+    vBackNormalStuff = input.vBackNormalStuff;
+    vBackArgb = input.vBackArgb;
+    vLodBlend = input.vLodBlend;
+    vLodOrigin = input.vLodOrigin;
+    vLayer = input.vLayer;
+    vFrontArgb = input.vFrontArgb;
+    vLayerOn = input.vLayerOn;
+    vUvScale = input.vUvScale;
+    vWorldPos = input.vWorldPos;
+    vSunColor = input.vSunColor;
+    vHighlight = input.vHighlight;
+    vMaterialSeed = input.vMaterialSeed;
+    vMaterialSun = input.vMaterialSun;
+    vMaterialFlags = input.vMaterialFlags;
+    vTree = input.vTree;
+    vWindow = input.vWindow;
+    vTeam = input.vTeam;
+    frontFacing = isFront;
+    // Preserve the shared terrain cement slots, never sampled by a prop.
+    if (retainUnusedBindings()) {
+        output.oColor = u_cementArt.Load(int4(0)) + float(uC_cementWordsF[0]);
+        return output;
+    }
+    // Every derivative before the first discard, in uniform control flow.
+    float2 uvGradX = ddx(vUv * vUvScale), uvGradY = ddy(vUv * vUvScale);
+    // Specular AA (player option PropSpecularAA, bit 8 of cameraWorldPos.w clears it): screen-space normal variance for propAuthoredColor.
+    float3 geomN = normalize(vNormalStuff + float3(1e-6));
+    float3 dNx = ddx(geomN), dNy = ddy(geomN);
+    float kernelVar = (int(uFrame.cameraWorldPos.w) & 256) != 0 ? 0.0 : 0.25 * (dot(dNx, dNx) + dot(dNy, dNy));
+    if (abs(vLodBlend) >= 2.0) {
+        // Pixel-sized cells anchored to the instance's projected origin. A pan
+        // translates both ends equally; both LODs share the origin and seed.
+        float4 p = mul(transpose(uFrame.worldToClipGL), float4(vWorldPos, 1.0));
+        float4 anchor = mul(transpose(uFrame.worldToClipGL), float4(vLodOrigin, 1.0));
+        float2 ndc = p.xy / p.w;
+        float2 key = floor((ndc - anchor.xy / anchor.w) / max(fwidth(ndc), float2(1e-7)));
+        key += float2(vWindow.y & 65535u, vWindow.y >> 16);
+        float rank = frac(52.9829189 * frac(dot(key, float2(0.06711056, 0.00583715))));
+        float blend = abs(vLodBlend) - 2.0;
+        if (vLodBlend > 0.0 ? rank >= blend : rank < blend) discard;
+    }
+    if (kPlanarReflection != 0 && vWorldPos.z < uT.shorelineWaterElev) discard;
+    if (dvHidden(vTree.y > 0.5 ? DV_TREES : DV_PROPS)) discard;   // scene debug view: trees / props hidden
+    int4 packet = packetHalf(input.vPacketIdx, 1u);
+    uPacket.packetAlphaTest = packet.x;
+    uPacket.coverageFringePass = packet.y;
+    uPacket.materialId = packet.z;
+    uPacket.objectId = packet.w;
+
+    float3 rgb;
+    float3 materialAlbedo = float3(0);
+    float3 poolLight = float3(0);
+    bool haveAlbedo = false;
+    float materialAO = 1.0;
+    float3 outputNormalStuff = vNormalStuff;
+    // VK-GBUFFER1-CENSUS-1: which GBuffer1 shadow CLASS this fragment belongs to.
+    // Set true by the alpha-ON branch below -- see the output.oGBuffer1 write at the end
+    // of main() for why the distinction exists and what its granularity is.
+    bool alphaTestClass = false;
+    float cover = 1.0;   // PROP-COVERAGE-1 blend alpha (1 in the core pass)
+    if (uFrame.materialReadyOn != 0 && vLayerOn >= 0) {
+        alphaTestClass = true;
+        // ALPHA-ON group (alpha-MIXED buildings): sample the alpha-ON array and apply the
+        // SAME 0.5 alpha-test discard the GL producer uses (static_prop.frag:236:
+        // (materialFlags & ALPHA_TEST_BIT) && tex_color.a < 0.5 -> discard). A discarded
+        // fragment leaves the LOADed terrain GBuffer pixel untouched (in-place co-write).
+        // Explicit LOD from the sub-region-scaled UV gradients, not clamped above: GL samples the deep box-filtered mips too, whose averaged alpha
+        // the Bayer dither below turns into the see-through stipple of thin lattices (hex props, fences) at distance; a level-1 clamp
+        // kept the lattice bars opaque and dark where GL reads see-through.
+        // FENCE-UVSCALE-1: the crop to this packet's sub-region of the group's max-dims layer mirrors GL's
+        // `frac(v_uv) * float2(uvScaleX, uvScaleY)`.
+        float2  uvSampledOn = frac(vUv) * vUvScale;
+        const int bucketOn = propBucketOf(vLayerOn);
+        float2  tsOn = float2(texSize2D(uAlbedoOn[NonUniformResourceIndex(bucketOn)]).xy);
+        float lodOn = propIsoLod(uvGradX, uvGradY, tsOn);
+        // Gradient sampling so the player's prop anisotropy applies; tree cards keep the isotropic footprint (canopy alpha unchanged).
+        float2 gxOn = uvGradX, gyOn = uvGradY;
+        if (vTree.y > 0.5) propIsoGrad(gxOn, gyOn, tsOn);
+        float4 texc = uAlbedoOn[NonUniformResourceIndex(bucketOn)].SampleGrad(float3(uvSampledOn, float(propBucketLayer(vLayerOn))), gxOn, gyOn);
+        // kOpaqueOnly: an opaque packet of an alpha-mixed type (a trunk): same sample, light floor and class, no cut.
+        // An opaque packet routed to the alpha core list for ordering (after an alpha-tested one) samples uncut too.
+        if (kOpaqueOnly == 0 && uPacket.packetAlphaTest != 0) cover = propCoverage(texc.a, lodOn);   // PROP-COVERAGE-1 (replaces the Bayer screen-door dither)
+        // ★VK-FLIP-FIELD-REPORT-1 BLACK-FENCE FIX: the alpha-ON group is the ALPHA_TEST
+        // class (tree cards / fences / foliage). GL static_prop.frag:339 floors their lit
+        // color at max(litRgb, float3(0.5)) so the dark, light-facing-falloff side doesn't
+        // read pure black. VK omitted this -> alpha-test fences/cards rendered BLACK. Apply
+        // the SAME floor verbatim before multiplying the albedo.
+        materialAlbedo = dvAlbedo(texc.rgb); haveAlbedo = true;
+        rgb = materialAlbedo * max(vArgb, float3(lerp(0.5, 0.33, uEnv.nightState.z)));   // night: one dim floor shared with every static prop (below)
+        rgb += vHighlight.rgb * vHighlight.a;
+    } else if (uFrame.materialReady != 0 && (vLayer >= 0 || propHasObjectAlbedo(uPacket.materialId))) {
+        // ALPHA-OFF group. Real albedo texture (GL_REPEAT restored via frac, then
+        // cropped to this packet's sub-region -- FENCE-UVSCALE-1, mirrors GL's
+        // static_prop.frag:206 `frac(v_uv) * float2(uvScaleX, uvScaleY)` verbatim;
+        // uvScale defaults to 1.0 for the common single-texture types so this is a
+        // no-op there).
+        const int bucketOff = vLayer >= 0 ? propBucketOf(vLayer) : 0;
+        const float2 tsOff = float2(texSize2D(uAlbedo[NonUniformResourceIndex(bucketOff)]).xy);
+        float2 gxOff = uvGradX, gyOff = uvGradY;
+        if (vTree.y > 0.5) propIsoGrad(gxOff, gyOff, tsOff);   // tree cards: isotropic, as for the alpha-ON group
+        float4 texOff = vLayer >= 0 ? uAlbedo[NonUniformResourceIndex(bucketOff)].SampleGrad(float3(frac(vUv) * vUvScale, float(propBucketLayer(vLayer))),
+                                               gxOff, gyOff) : float4(1.0);
+        float3 albedo = texOff.rgb;
+        float3 objectAlbedo;
+        if (propAlbedoOverride(uPacket.materialId, objectAlbedo)) albedo = objectAlbedo;
+        albedo = dvAlbedo(propTeamTint(uPacket.materialId, albedo, vTeam));
+        materialAlbedo = albedo; haveAlbedo = true;
+
+        // GL DEFAULT PROP MODEL (static_prop.frag:346): tex_color * v_argb, where v_argb
+        // is the VERTEX-BAKED lit color (base_light seed + ambient + sun*NdotL). NOT PBR.
+        // Night lift: buildings and pads read instead of going pitch black. The lift fades out by twice its own size
+        // (smoothly, not a flat max floor), so the dark sides keep their gradient and the form they had.
+        float3 nightLift = float3(0.2 * uEnv.nightState.z);
+        rgb = albedo * (vArgb + nightLift * (float3(1.0) - smoothstep(float3(0.0), 2.0 * nightLift + 1e-5, vArgb)));
+        // A packet GL alpha-tests although its type sits in the alpha-OFF group (its texture's alpha flag is set after the arrays
+        // were built, e.g. the hex lattice props): GL's dither discard, its alpha-test light floor and its alpha-test shadow class.
+        if (kOpaqueOnly == 0 && uPacket.packetAlphaTest != 0) {
+            cover = propCoverage(texOff.a, vLayer >= 0 ? propIsoLod(uvGradX, uvGradY, tsOff) : 0.0);   // PROP-COVERAGE-1
+            rgb = albedo * max(vArgb, float3(lerp(0.5, 0.33, uEnv.nightState.z)));
+            alphaTestClass = true;
+        }
+        rgb += vHighlight.rgb * vHighlight.a;
+    } else {
+        // Fail-soft flat teal placeholder. IN-PLACE opaque write.
+        rgb = float3(0.35, 0.62, 0.68) * (0.6 + 0.4 * vUv.x);
+    }
+    // PROP-COVERAGE-1: an opaque (non-alpha-tested) fragment belongs to the core pass only.
+    if (kOpaqueOnly == 0 && uPacket.coverageFringePass != 0 && !alphaTestClass) discard;
+    if (kDepthOnly != 0) return output;
+    // One pool walk for both albedo groups (was inlined once per branch), after the fringe discard:
+    // halves the shader's code and skips the walk for fragments the fringe pass drops.
+    if (haveAlbedo) {
+        poolLight = propPoolLight(float3(1));
+        rgb += materialAlbedo * poolLight;
+    }
+    bool treeMaterial = haveAlbedo && vTree.y > 0.5;
+    // Low/Potato reuse the VS's existing SH + sun + authored-light result.
+    // Re-evaluating diffuse material lighting per fragment wastes the 24-EU budget.
+    if (haveAlbedo && uPacket.materialId >= 0 && uPacket.materialId < propMaterialCount()) {
+        if (kBaseQuality == 2) {
+            float materialCoverage;
+            SurfaceMaterial surface = propSurface(uPacket.materialId, materialAlbedo, materialCoverage, !treeMaterial);
+            if (materialCoverage > 0.0) {
+                materialAO = lerp(1.0, surface.ao, materialCoverage);
+                if (!treeMaterial) rgb = lerp(rgb, propAuthoredColor(surface, alphaTestClass,
+                              propHasAuthoredOrm(uPacket.materialId), poolLight, kernelVar), materialCoverage);
+                outputNormalStuff = lerp(vNormalStuff, renderToMc2(surface.normal), materialCoverage);
+            }
+        }
+        // Detail-map coverage cannot turn off an authored lamp surface.
+        if (uPropMaterials[uPacket.materialId].metadata.x == SURF_CLASS_EMISSIVE && (vMaterialFlags & 3u) == 0u)
+            rgb = propAddWindowEmission(rgb, propDecodeColor(materialAlbedo) * uEnv.nightState.z);
+    }
+    // Self-lit card: the albedo itself is the light (marker set by the vertex shader), whatever the material pass did.
+    if (haveAlbedo && vMaterialSeed.r > 1.5) rgb = materialAlbedo * 1.5;
+    if (treeMaterial) {
+        bool foliage = uPacket.packetAlphaTest != 0;
+        float baseBlend = clamp((1.0 - vTree.y) * 2.5, 0.0, 1.0);   // root plate / flare: see color_prop_tier1.vert
+        // The ground plate's authored normals do not face the sky: light it as the ground it lies on.
+        outputNormalStuff = normalize(lerp(outputNormalStuff, renderToMc2(float3(0.0, 0.0, 1.0)), baseBlend));
+        float3 N = normalize(mc2ToRender(outputNormalStuff));
+        float3 Lauth = mul(oneSunAuthFromLive(), uEnv.sunDirLive.xyz);   // authored sun direction (one-sun rule)
+        float3 L = Lauth / max(length(Lauth),1e-6);
+        float2 uv = float2((vWorldPos.x-uT.atlasTopLeftX)*uT.atlasOneOverWorldUnits,
+                       (uT.atlasTopLeftY-vWorldPos.y)*uT.atlasOneOverWorldUnits);
+        float3 macro = u_colormap.SampleLevel(uv,0.0).rgb;
+        float3 tint = macro / max(dot(macro,float3(0.299,0.587,0.114)),0.01);
+        float3 treeAlbedo = lerp(materialAlbedo, macro * 0.85, 0.85 * baseBlend);
+        float3 albedo = propDecodeColor(treeAlbedo * lerp(float3(1),tint,0.25));
+        float3 sh[9]; for (int k=0;k<9;++k) sh[k]=uEnv.shDiffuse[k].xyz;
+        // The environment carries the unrotated probe. Evaluate it in the sun's
+        // frame so its strong directional sky fill agrees with the shadow map.
+        float3 skyNormal = normalize(outputNormalStuff);
+        float2 sunAxis = float2(-L.x, L.y), probeAxis = float2(sh[3].r, sh[2].r);
+        if (dot(sunAxis,sunAxis) > 1e-8 && dot(probeAxis,probeAxis) > 1e-8) {
+            // Relative unit axes give the same rotation without per-fragment trigonometry.
+            float invLengths = rsqrt(dot(sunAxis,sunAxis) * dot(probeAxis,probeAxis));
+            float c = dot(sunAxis,probeAxis) * invLengths;
+            float s = (sunAxis.y*probeAxis.x - sunAxis.x*probeAxis.y) * invLengths;
+            skyNormal.xz = mul(glsl_mat2(c,-s,s,c), skyNormal.xz);
+        }
+        float3 ambient = uFrame.iblShStrength > 0.0 ? evalShL2(skyNormal,sh)*uFrame.iblShStrength : float3(0);
+        // Thin leaves scatter sky irradiance from both sides. Keep the front
+        // lobe dominant so crown normals still describe the canopy's shape.
+        if (foliage && uFrame.iblShStrength > 0.0)
+            ambient = (max(ambient, float3(0)) + 0.25 * max(evalShL2(-skyNormal,sh), float3(0)) * uFrame.iblShStrength) / 1.25;
+        // Crown normals describe the canopy volume: keep the terrain sun's side.
+        // Backlit leaves receive transmission and sky fill below.
+        float wrap = foliage ? max((dot(N,L)+0.5)/1.5,0.0) : max(dot(N,L),0.0);
+        float transmission = foliage ? 0.25*max(dot(-N,L),0.0) : 0.0;
+        float3 direct = propDecodeColor(vMaterialSun) * (propNightSunWeight(wrap, N) + transmission * propNightDirectShare());
+        // SH contains irradiance. Apply the same diffuse BRDF as other props;
+        // clamping to albedo flattened every sufficiently lit leaf to one colour.
+        // The root plate sits on the ground: it takes the terrain's lighting (full sky, real sun visibility, no forest
+        // bake floor) so it matches the ground around it instead of reading as a black patch under the canopy.
+        float forestSky = lerp(vTree.z, 1.0, baseBlend);
+        float vis = (vTree.w < 1.0 || baseBlend > 0.0) ? treeVisibility(N) : 1.0;
+        float sunFactor = lerp(vTree.w*lerp(vis, 1.0, vTree.w), vis, baseBlend); // above the baked shadow line the crown is lit
+        float3 irradiance = incidentLight(max(ambient,float3(0))*vTree.x*materialAO*forestSky, direct, float3(1), sunFactor);
+        // Mission SH already carries the night sky. A second fixed fill overwhelms
+        // that dim ambient on lighter foliage, independently of the mission light.
+        rgb = propEncodeColor(albedo * (irradiance / 3.14159265));
+        float3 treePoolLight = float3(0);
+        if (any(poolLight != float3(0))) treePoolLight = propEncodeColor(albedo) * poolLight;
+        rgb += treePoolLight + vHighlight.rgb*vHighlight.a;
+    }
+    if (vWindow.x != 0u && uEnv.nightState.z > 0.0 && (vMaterialFlags & 1u) == 0u) {
+        uint h = vWindow.x ^ vWindow.y;
+        h ^= h >> 16; h *= 0x7feb352du;
+        h ^= h >> 15; h *= 0x846ca68bu; h ^= h >> 16;
+        if (float(h & 0xffffu) < 0.35 * 65536.0) {
+            float warmth = float(h >> 16) / 65535.0;
+            float3 emission = uEnv.nightState.z * propDecodeColor(
+                lerp(float3(0.72, 0.36, 0.12), float3(1.0, 0.70, 0.34), warmth));
+            // Compose radiance before the scene fog/tonemap passes. Keep coverage in output.oColor.a.
+            rgb = propAddWindowEmission(rgb, emission);
+        }
+    }
+
+    if ((vMaterialFlags & 128u) != 0u) rgb *= asfloat(vTeam);
+    // Material inputs only: bypass prop lighting, windows and ORM coverage for inspection.
+    // Missing maps use the same class scalars and geometric normal as normal rendering.
+    int debugView = int(uFrame.cameraWorldPos.w) & 255;
+    if (debugView != 0 && haveAlbedo) {
+        float3 debugNormal = normalize(mc2ToRender(vNormalStuff));
+        float3 rawNormal = float3(0.5, 0.5, 1.0);
+        float roughness = 1.0, metallic = 0.0, ao = 1.0;
+        bool validMaterial = uPacket.materialId >= 0 && uPacket.materialId < propMaterialCount();
+        if (validMaterial) {
+            SurfaceMaterial surface = propSurface(uPacket.materialId, materialAlbedo);
+            debugNormal = surface.normal;
+            roughness = surface.roughness; metallic = surface.metallic; ao = surface.ao;
+            PropMaterialGpu row = uPropMaterials[uPacket.materialId];
+            if (row.material.normalTex != 0xffffffffu) {
+                float2 uv = vUv * row.uvScale;
+                rawNormal = kPerTexMaps && (row.material.flags & kMatFlagPerTexture) != 0u
+                    ? uPropTex[NonUniformResourceIndex(row.material.normalTex)].Sample(uv).rgb
+                    : uPropNormal.Sample(float3(uv, float(row.material.normalTex))).rgb;
+            }
+        }
+        if (debugView == 1) rgb = materialAlbedo;
+        else if (debugView == 2) rgb = debugNormal * 0.5 + 0.5;
+        else if (debugView == 3) rgb = rawNormal;
+        else if (debugView == 4) rgb = float3(roughness);
+        else if (debugView == 5) rgb = float3(metallic);
+        else if (debugView == 6) rgb = float3(ao);
+        else if (debugView == 7) {
+            uint h = uint(uPacket.materialId) + 1u;
+            h ^= h >> 16; h *= 0x7feb352du; h ^= h >> 15; h *= 0x846ca68bu; h ^= h >> 16;
+            rgb = validMaterial ? float3(h & 255u, (h >> 8) & 255u, (h >> 16) & 255u) / 255.0 : float3(0);
+        }
+    }
+    float3 dvRgb;
+    rgb *= 1.0 - uEnv.lightingParams.w * (0.10 + 0.12 * max(outputNormalStuff.z, 0.0));
+    rgb = lerp(rgb, uEnv.hemiSky.rgb * float3(0.72, 0.79, 0.88),
+              uEnv.nightState.w * smoothstep(0.5, 0.95, outputNormalStuff.z) * 0.55);
+    if (haveAlbedo && dvUnlit(materialAlbedo, mc2ToRender(outputNormalStuff), dvRgb)) rgb = dvRgb;
+    output.oColor = float4(rgb, cover);
+    // location 1: GBuffer1 — bit-adjacent to static_prop.frag:657-661, which selects
+    // between TWO shadow classes off the packet's alpha-test bit:
+    //   solid prop      -> rc_gbuffer1_screenShadowEligible_noSelfShadow()          a=0.25
+    //   alpha-test prop -> rc_gbuffer1_screenShadowEligible_noSelfShadow_alphaTest() a=0.1875
+    // (values inlined; VK has no include of shaders/include/render_contract.hglsl --
+    // same convention as vulkan/water_geom.frag:13. The inlined constants are pinned
+    // by scripts/check-render-contract-gbuffer1.allowlist, which fails if either
+    // number is edited here without re-adjudicating the class.)
+    //
+    // VK-GBUFFER1-CENSUS-1 CONFORMANCE FIX: this used to emit a FLAT 0.25 for every
+    // prop, including the alpha-ON group -- which IS the GL ALPHA_TEST class (tree
+    // cards, foliage, chain-link fences; see the alpha-ON branch above, which already
+    // applies both the GL 0.5 alpha-test discard and the GL alpha-test light floor).
+    // A flat 0.25 therefore misclassified every VK-drawn tree and fence as a solid
+    // prop. GL is canonical; VK conforms.
+    //
+    // GRANULARITY CAVEAT (stated, not hidden). GL selects PER PACKET
+    // (PerDrawEntry.materialFlags, gos_static_prop_batcher.cpp:5234-5242). The VK
+    // island's material feed carries only a PER TYPE alpha class
+    // (Mc2ColorPropMaterialFeed::typeAlphaClass; packetLayerOn[] is filled for every
+    // packet of a class-1 type -- vulkan_color_prop_island.cpp:1426-1432), so an
+    // ALPHA-MIXED type's opaque packets take this branch too. That makes the VK
+    // alpha-test set a strict SUPERSET of GL's at packet granularity. It is inert for
+    // every consumer that exists today: 0.1875 and 0.25 are both inside
+    // rc_isStaticPropNoSelfShadow's (0.1, 0.5] and both inside the shoreline water
+    // band (0.15, 0.35) that shoreline.frag:22 / vulkan/shoreline.frag:102 select on.
+    // The ONLY reader that separates them is rc_isAlphaTestProp, used solely by
+    // shadow_screen.frag under MC2_PROP_SHADOW_RECEIVE (default OFF) -- and the VK
+    // screen-shadow ports (vulkan/screen_shadow_csm.frag, screen_shadow_static.frag)
+    // inline only rc_pixelHandlesOwnShadow / rc_isStaticPropNoSelfShadow and have no
+    // RECEIVE opt-in at all. Closing the granularity gap needs a per-packet alpha bit
+    // on the feed; it is not required for class correctness and is NOT done here.
+    // Trees handle their own shadow, but must occlude ground HUD separately from terrain (1.0).
+    output.oGBuffer1 = float4(normalize(treeMaterial ? mc2ToRender(outputNormalStuff) : outputNormalStuff) * 0.5 + 0.5, treeMaterial ? 0.96875 : alphaTestClass ? 0.1875 : 0.25);
+    // A self-lit card is a light source: it takes no screen shadow (the generator's Coil turns inside its own housing's shadow).
+    if (haveAlbedo && vMaterialSeed.r > 1.5) output.oGBuffer1.a = 0.96875;
+    output.oObjectId = uint(uPacket.objectId);
+    return output;
+}

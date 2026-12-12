@@ -13,7 +13,7 @@ def test_definition_and_call_in_same_native_shader_are_both_counted(tmp_path, mo
     shader = tmp_path / 'mech.vert'
     shader.write_text('vec3 calc_light(int i) { return vec3(1); }\n'
                       'void main() { vec3 c = calc_light(0); }\n')
-    key = 'shaders/vulkan/mech_tier1.vert'
+    key = 'shaders/vulkan/mech_tier1.vert.slang'
     monkeypatch.setattr(checker, 'shader_files', lambda: {key: shader})
     monkeypatch.setattr(checker, 'CPP_FLOOR_GATES', ())
     live = checker.scan()

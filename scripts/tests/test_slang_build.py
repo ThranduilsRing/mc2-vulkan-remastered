@@ -161,6 +161,21 @@ void second(uint3 id : SV_DispatchThreadID) { result[id.x] = VALUE + 1; }
     assert {m['entry'] for m in meta} == {'first', 'second'}
 
 
+def test_mech_invariant_position(tmp_path):
+    import struct
+    out = tmp_path / "position.spv"
+    header = struct.pack("<5I", 0x07230203, 0x10500, 0, 10, 0)
+    instance = struct.pack("<4I", (4 << 16) | 71, 5, 11, 43)
+    position = struct.pack("<4I", (4 << 16) | 71, 7, 11, 0)
+    invariant = struct.pack("<3I", (3 << 16) | 71, 7, 18)
+    out.write_bytes(header + instance)
+    assert not slang_compile._invariant_position(out)
+    out.write_bytes(header + instance + position)
+    for _ in range(2):
+        assert slang_compile._invariant_position(out)
+        assert out.read_bytes() == header + instance + invariant + position
+
+
 def test_defines_entries_and_column_major_reach_slangc(tmp_path, monkeypatch):
     src, out = tmp_path / 'probe.slang', tmp_path / 'out.spv'
     out.write_bytes(b'stale')

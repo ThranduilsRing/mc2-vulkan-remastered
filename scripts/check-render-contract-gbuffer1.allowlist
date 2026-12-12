@@ -77,7 +77,7 @@ shaders/vulkan/color_prop_tier1.frag.slang::oGBuffer1 = float4(normalize(treeMat
 # is no per-fragment selection to get wrong here.
 # VK-PARITY-MECH-1: N is now the shading normal Nshade (== GL N_gbuf with
 # StandardLit off: the geometric normal, normal-mapped for imported mechs).
-shaders/vulkan/mech_tier1.frag::oGBuffer1 = vec4(Nshade * 0.5 + 0.5, 0.0);
+shaders/vulkan/mech_tier1.frag.slang::oGBuffer1 = float4(Nshade * 0.5 + 0.5, 0.0);
 
 # TERRAIN, main pass: the encoded terrain normal with a = (248 + 7 * the shadow term) / 255 (255/255 unshadowed; 8-bit levels, so deep shadow stays apart from trees at 247). Terrain handles its
 # own shadow in-shader, hence a > 0.5 (the rc_pixelHandlesOwnShadow threshold); screen_shadow_soften.frag.slang reads the term back.

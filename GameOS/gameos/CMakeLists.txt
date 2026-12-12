@@ -425,7 +425,9 @@ if(MC2_VULKAN)
     # the shade_rt wrapper keeps the rt_sun_shadow -allow-glsl bridge).
     # Batch 08 uses the Slang glob, including the screen_shadow_rt, valley_fog_rt
     # and color_prop_tier1_rt fragment wrappers (same output names and TLAS sets).
-    set(MC2_VK_SHADER_BASENAMES water_geom shadow_mech terrain_tier1 terrain_tier1_skirt mech_tier1 mech_depth terrain_overlay_tier1 terrain_decal_tier1 shoreline postprocess)
+    # SLANG-CONVERT batch 09: mech_skin, shadow_mech, mech_depth and mech_tier1
+    # (plus the mech_preview variant wrapper) are Slang-produced the same way.
+    set(MC2_VK_SHADER_BASENAMES water_geom terrain_tier1 terrain_tier1_skirt terrain_overlay_tier1 terrain_decal_tier1 shoreline postprocess)
     set(MC2_VK_SPV_OUTPUTS "")
     list(APPEND MC2_VK_SHADER_BASENAMES terrain_tier1_rt)
     set(MC2_VK_SHADER_SRC_ALIAS_terrain_tier1_rt_frag terrain_tier1)
@@ -444,16 +446,12 @@ if(MC2_VULKAN)
     list(APPEND MC2_VK_SHADER_BASENAMES water_geom_early)
     set(MC2_VK_SHADER_SRC_ALIAS_water_geom_early_frag water_geom)
     set(MC2_VK_SHADER_DEFINES_water_geom_early_frag -DWATER_EARLY_TESTS=1)
-    list(APPEND MC2_VK_SHADER_BASENAMES mech_skin)
     # Output stages that bake from another basename's source: the skirt pipeline needs its
     # own .frag.spv name but runs the main-patch fragment program, so one source feeds both.
     # check-vk-pipeline-layout.py carries the same alias.
     set(MC2_VK_SHADER_SRC_ALIAS_terrain_tier1_skirt_frag terrain_tier1)
-    # Mech-lab panel pass: mech_tier1.frag baked with -DMECH_PREVIEW=1 (no terrain set 1,
-    # in-shader exposure/tonemap for the RGBA8 preview target). Loaded by vulkan_mech_island.cpp.
-    list(APPEND MC2_VK_SHADER_BASENAMES mech_preview)
-    set(MC2_VK_SHADER_SRC_ALIAS_mech_preview_frag mech_tier1)
-    set(MC2_VK_SHADER_DEFINES_mech_preview_frag -DMECH_PREVIEW=1)
+    # Mech-lab panel pass: mech_preview.frag.slang is a thin MECH_PREVIEW=1 wrapper
+    # over mech_tier1.frag.slang emitted by the Slang glob (batch 09). Loaded by vulkan_mech_island.cpp.
     # VK-PARITY-TERRAIN-2: shaders #include files from shaders/vulkan/include and the
     # shared GL/VK shaders/include/*.hglsl (e.g. terrain_light_pool.hglsl); list them as
     # DEPENDS so editing an include re-bakes the SPIR-V (the bake step has no depfile).
