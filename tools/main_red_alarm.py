@@ -7,7 +7,9 @@ diff the gate tested. Three checks, one record file (A:/Games/mc2-ops/state/main
   guard  --gated <sha> [--ref origin/main] [--remote]   the ref's tree must equal the gated tip's tree (the diff merged IS the diff gated);
                                                           --remote also needs `git ls-remote origin main` to equal the ref (the push landed)
   verify [-- <cmd> <args>...]                  run the gate on main's tip and record PASS/FAIL for that sha. DEFAULT = box build + unit + smoke-lite
-                                                          (`py -3 tools/box_run.py --gpu auto -- build unit smoke-lite`) in a detached worktree of the tip
+                                                          (`py -3 tools/box_run.py --gpu auto -- build unit smoke-lite`) in a detached worktree of the tip.
+                                                          Box retired (BOX file retired=1): box_run runs those rows on this PC, so the default gate's tip
+                                                          goes into a claimed make_wt pool root (the compile cache refuses a build anywhere else)
   check  [--max-age-min 30]                             tick/nightly: RED when the tip's record is FAIL, UNVERIFIED when the tip has no
                                                           record and is older than --max-age-min OR when `git fetch` failed (the tip could not be
                                                           refreshed, so nothing about it is known); exit 0 = ok or still pending, 1 = flagged
@@ -48,9 +50,37 @@ def run_gate(cmd: list[str], cwd: str) -> int:
     return console_child.run_console(subprocess.run, cmd, cwd=cwd, stdin=subprocess.DEVNULL).returncode
 
 
+def box_retired() -> bool:
+    sys.path.insert(0, HERE)
+    import box_run  # noqa: PLC0415
+    return box_run.box_retired()
+
+
+def gate_in_pool_root(tip: str, use: list[str]) -> int:
+    """Run the gate with the tip checked out in a make_wt pool root: a cache-covered path with a warm build tree, unlike a mkdtemp worktree.
+    INFRA_RC when no root could be claimed (the gate never ran, so no verdict about main)."""
+    sys.path.insert(0, HERE)
+    import make_wt  # noqa: PLC0415
+    try:
+        wt = make_wt.claim(f"main-verify-{os.getpid()}", base=tip)
+    except SystemExit as ex:
+        print(f"main_red_alarm: no pool root for the verify: {ex}")
+        return INFRA_RC
+    try:
+        return run_gate(use, wt)
+    finally:
+        try:
+            make_wt.release(wt)
+        except SystemExit as ex:   # a dirty root stays claimed for a human to look at; the gate's verdict stands
+            print(f"main_red_alarm: pool root {wt} not released: {ex}")
+
+
 def gate_in_tip_worktree(root: str, tip: str, cmd: list[str] | None) -> tuple[int, list[str]]:
     """Run the gate on a detached checkout of the tip (box_run bundles the worktree HEAD), then remove the checkout."""
     import tempfile  # noqa: PLC0415
+    if cmd is None and box_retired():
+        use = default_gate()
+        return gate_in_pool_root(tip, use), use
     wt = tempfile.mkdtemp(prefix=f"main-verify-{tip[:8]}-", dir=os.environ.get("MC2_VERIFY_TMP"))
     os.rmdir(wt)
     rc, out = git(root, "worktree", "add", "--detach", wt, tip, timeout=300)
