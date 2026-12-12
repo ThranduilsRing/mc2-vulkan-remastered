@@ -17,22 +17,42 @@ static const float MATV_CLIFF_HEIGHT_NORMAL_STRENGTH = 2.0;
 float mv_cliffHeight(float2 uv, float lod) {
     return u_matNormalArray.SampleLevel(float3(uv, float(MAT_LAYER_MARBLE_CLIFF)), lod).a;
 }
-float2 mv_cliffParallaxPlane(float2 uv, float2 viewPlane, float depth, float steps, float lod) {
+[[vk::constant_id(19)]] const int kPomShort = 0;
+static float3 pomDx, pomDy;
+static int pomSteps = 0;
+float2 mv_cliffParallaxPlane(float2 uv, float2 viewPlane, float depth, float steps, float lod, float2 dx, float2 dy) {
     if (TERRAIN_CUT_POM || depth <= 0.0) return uv;
+    // PERF-59: invert the projected UV Jacobian using derivatives taken before divergence.
+    // Compare squared lengths without dividing. Degenerate planes keep the full march.
+    float marchLod = lod;
     float nSteps = clamp(steps, 8.0, 32.0);
+    if (kPomShort != 0 && kCsmDebugMode != 24) {
+        float2 offset = -viewPlane * depth;
+        float det = dx.x * dy.y - dx.y * dy.x;
+        float2 pixels = float2(offset.x * dy.y - offset.y * dy.x, dx.x * offset.y - dx.y * offset.x);
+        float dist2 = dot(pixels, pixels);
+        if (dist2 < det * det) return uv;
+        // Only approximate short rays. Filter alpha one mip coarser and keep first-hit exit.
+        // TODO(PERF-59): validate motion before keeping the bypass. Test conservative bounds for longer rays.
+        if (dist2 < 4.0 * det * det) {
+            marchLod += 1.0;
+            nSteps = max(8.0, nSteps * 0.5);
+        }
+    }
     float layerDepth = 1.0 / nSteps;
     float2 P = -viewPlane * depth;   // negative: the parallax shifts toward the eye
     float2 deltaUV = P * layerDepth;
     float curDepth = 0.0;
     float2  curUV    = uv;
-    float curH = 1.0 - mv_cliffHeight(curUV, lod);
+    float curH = 1.0 - mv_cliffHeight(curUV, marchLod);
     float prevH = curH;
     for (int i = 0; i < 32; ++i) {
         if (float(i) >= nSteps || curDepth >= curH) break;
         prevH = curH;
         curUV   += deltaUV;
         curDepth += layerDepth;
-        curH = 1.0 - mv_cliffHeight(curUV, lod);
+        curH = 1.0 - mv_cliffHeight(curUV, marchLod);
+        if (kPomShort != 0 && (kCsmDebugMode == 24 || kCsmDebugMode == 25)) ++pomSteps;
     }
     float2  prevUV = curUV - deltaUV;
     float afterH = curH - curDepth;
@@ -64,9 +84,9 @@ void mv_cliffMaterial(float3 macroN, float3 planeLod, float blocked, inout float
     float2 vpX = Vw.yz / max(abs(Vw.x), 0.30);
     float2 vpY = Vw.xz / max(abs(Vw.y), 0.30);
     float2 vpZ = Vw.xy / max(abs(Vw.z), 0.30);
-    uvX = lerp(uvX, mv_cliffParallaxPlane(uvX, vpX, depth, steps, planeLod.x), clamp(wn.x * 1.5, 0.0, 1.0));
-    uvY = lerp(uvY, mv_cliffParallaxPlane(uvY, vpY, depth, steps, planeLod.y), clamp(wn.y * 1.5, 0.0, 1.0));
-    uvZ = lerp(uvZ, mv_cliffParallaxPlane(uvZ, vpZ, depth, steps, planeLod.z), clamp(wn.z * 1.5, 0.0, 1.0));
+    uvX = lerp(uvX, mv_cliffParallaxPlane(uvX, vpX, depth, steps, planeLod.x, pomDx.yz, pomDy.yz), clamp(wn.x * 1.5, 0.0, 1.0));
+    uvY = lerp(uvY, mv_cliffParallaxPlane(uvY, vpY, depth, steps, planeLod.y, pomDx.xz, pomDy.xz), clamp(wn.y * 1.5, 0.0, 1.0));
+    uvZ = lerp(uvZ, mv_cliffParallaxPlane(uvZ, vpZ, depth, steps, planeLod.z, pomDx.xy, pomDy.xy), clamp(wn.z * 1.5, 0.0, 1.0));
 
     float hX0 = mv_cliffHeight(uvX, planeLod.x), hY0 = mv_cliffHeight(uvY, planeLod.y), hZ0 = mv_cliffHeight(uvZ, planeLod.z);
     if (!TERRAIN_CUT_DETAIL) {

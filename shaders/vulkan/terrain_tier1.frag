@@ -673,6 +673,8 @@ void main() {
     // Continuous world derivatives, before any divergent material branch or POM.
     vec3 cliffDx = dFdx(v_worldPos) / MATV_CLIFF_TS;
     vec3 cliffDy = dFdy(v_worldPos) / MATV_CLIFF_TS;
+    pomDx = cliffDx;
+    pomDy = cliffDy;
     float cliffSize = float(textureSize(u_matNormalArray, 0).x);
     vec3 cliffLod = max(vec3(0.0), 0.5 * log2(max(vec3(1e-12), cliffSize * cliffSize * vec3(
         max(dot(cliffDx.yz, cliffDx.yz), dot(cliffDy.yz, cliffDy.yz)),
@@ -772,6 +774,13 @@ void main() {
         // CSM-BLACKOUT-RECON-1: one-shot debug viz (env MC2_SHADOW_DEBUG_MODE=N).
         // Resolve before local lighting so the debug inputs do not stay live through its loop. Bypasses the normal composite so each channel can be inspected in
         // isolation on a live capture. No effect when kCsmDebugMode==0.
+        // PERF-59: raw red channel before post = summed cliff advances / 128 (24 reference, 25 short).
+        // TODO(PERF-59): reduce the counter for Tracy readback and attribute ground-rock separately.
+        if (kPomShort != 0 && (kCsmDebugMode == 24 || kCsmDebugMode == 25)) {
+            fragColor = vec4(float(pomSteps) / 128.0, 0.0, 0.0, 1.0);
+            GBuffer1 = vec4(0.5,0.5,1.0,1.0);
+            return;
+        }
         if (kCsmDebugMode == 1)      { fragColor = vec4(vec3(normalLight), 1.0); GBuffer1 = vec4(0.5,0.5,1.0,1.0); return; }
         else if (kCsmDebugMode == 2) { fragColor = vec4(lightDir * 0.5 + 0.5, 1.0); GBuffer1 = vec4(0.5,0.5,1.0,1.0); return; }
         else if (kCsmDebugMode == 3) { fragColor = vec4(vec3(staticS), 1.0); GBuffer1 = vec4(0.5,0.5,1.0,1.0); return; }
