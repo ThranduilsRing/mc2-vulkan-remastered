@@ -44,9 +44,13 @@ def test_screenfx_dst_alpha_stays_alpha_channel_only():
 def test_post_shaders_read_scene_rgb_only():
     offenders = []
     for name in ("postprocess_visual.frag", "aa_fxaa.frag", "aa_smaa_blend.frag"):
-        text = (ROOT / "shaders/vulkan" / name).read_text(encoding="utf-8", errors="replace")
-        for match in re.finditer(r"texture\(\s*sceneTex", text):
-            depth, i = 0, match.start() + len("texture")
+        slang_path = ROOT / "shaders/vulkan" / (name + ".slang")
+        path = slang_path if slang_path.is_file() else ROOT / "shaders/vulkan" / name
+        text = path.read_text(encoding="utf-8", errors="replace")
+        # GLSL texture(sceneTex, ...) and Slang sceneTex.Sample(...) spellings.
+        for match in re.finditer(r"texture\(\s*sceneTex|sceneTex\.Sample\(", text):
+            open_paren = text.index("(", match.start())
+            depth, i = 0, open_paren
             while True:
                 depth += text[i] == "("
                 depth -= text[i] == ")"
