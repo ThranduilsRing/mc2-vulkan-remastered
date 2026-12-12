@@ -115,6 +115,9 @@ TEST_CASE("purchase_catalog/installed assets mount without selecting a campaign"
     CHECK_FALSE(mc2purchase::identityMatches("pack-b", "Atlas", std::string("pack-a"), "Atlas"));
     CHECK_FALSE(mc2purchase::identityMatches("pack-a", "Atlas", std::string("missing"), "Atlas"));
     CHECK_FALSE(mc2purchase::identityMatches("pack-a", "Atlas", std::string(""), "Atlas"));
+    // A save naming mc2x-compat finds the chassis the release moved into compat-core (a custom variant of a compat chassis must still load).
+    CHECK(mc2purchase::identityMatches("compat-core", "data/objects/madcatmkiii.csv", std::string("mc2x-compat"), "data/objects/madcatmkiii.csv"));
+    CHECK_FALSE(mc2purchase::identityMatches("compat-core", "data/objects/madcatmkiii.csv", std::string("mw5_mechs"), "data/objects/madcatmkiii.csv"));
 }
 
 TEST_CASE("purchase_catalog/availability preserves stock progression") {
