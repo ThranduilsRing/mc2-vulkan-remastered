@@ -461,6 +461,37 @@ def drain_background(timeout_s, poll_s=5.0, probe=None, since=0.0, sleep=time.sl
         sleep(poll_s)
 
 
+def host_lease_priority_env():
+    return rbb.host_lease.TIMING_PRIORITY_ENV
+
+
+DRAIN_ATTEMPT_S = 45.0   # one lease hold waits at most this long for in-flight lane work; then it lets the queue through and retries
+RETRY_PAUSE_S = 20.0
+
+
+@contextlib.contextmanager
+def capture_lease(tag, total_wait_s, *, attempt_s=DRAIN_ATTEMPT_S, pause_s=RETRY_PAUSE_S, probe=None, sleep=time.sleep, clock=time.monotonic):
+    """Owner rule 12-11: nothing holds the GPU/host more than a couple of minutes. Take the quiet lease for ONE capture (pose / arm / pair),
+    drain in-flight lane work for at most `attempt_s` per hold (release and retry so queued builds and launches interleave), and release on exit.
+    A hold never exceeds quiet_lease.MAX_HOLD_S. After `total_wait_s` of failed drains the capture proceeds anyway with a warning."""
+    t0 = clock()
+    os.environ[host_lease_priority_env()] = "ABOVE_NORMAL"   # the timing capture's game (a child) runs above the BELOW_NORMAL builds; lane games unaffected
+    while True:
+        quiet_lease.acquire(tag, wait_s=600)
+        if drain_background(attempt_s, probe=probe, since=time.time(), sleep=sleep):
+            break
+        if clock() - t0 >= total_wait_s:
+            print(f"[profile-4k] {tag}: in-flight lane work did not drain in {total_wait_s:.0f}s; capturing anyway", flush=True)
+            break
+        quiet_lease.release()
+        sleep(pause_s)
+    try:
+        yield
+    finally:
+        quiet_lease.release()
+        os.environ.pop(host_lease_priority_env(), None)
+
+
 def wait_quiet(cores, max_pct, timeout_s):
     """Wait for three consecutive quiet samples on the game CPUs."""
     import psutil
@@ -510,41 +541,41 @@ def run_one(args, name, d, exe, arm_env, label, *, out, scenario, size, cores, q
     if (d / "frames.jsonl").exists() or (d / "commands.txt.ack").exists():
         raise RuntimeError(f"{d}: incomplete previous measurement, use a fresh output directory")
     print(f"[profile-4k] {tag} {size}", flush=True)
-    if timing:
-        quiet_lease.renew()
-    quiet = wait_quiet(cores, quiet_pct, args.quiet_wait_s) if quiet_pct else None
-    print(f"[profile-4k] {tag} logical CPUs {cores} quiet gate (<{quiet_pct}% CPU): {quiet}", flush=True)
-    if quiet is not None:
-        gate["runs"] += 1
-        gate["passed"] += bool(quiet)
-    if quiet is False:
-        raise RuntimeError("game CPU partition did not become quiet")
-    with (OnscreenLock() if args.onscreen else contextlib.nullcontext()):
-        window = lease.exclusive_window("profile-4k XTX timing", timeout_s=600) if timing else lease.shared_window()
-        with window:
-            if timing:
-                probe = subprocess.run([sys.executable, str(WHOSE_MC2), "--json"], capture_output=True,
-                                       text=True, **console_child.child_kwargs(redirected=True))
-                state = json.loads(probe.stdout)
-                if state["processes"] or any(h["pid"] != os.getpid() for h in state["lease_holds"]) or not lease.holds():
-                    raise RuntimeError(f"XTX timing lease could not be verified: {probe.stdout}")
-                if quiet_pct and not wait_quiet(cores, quiet_pct, 30):
-                    raise RuntimeError("game CPU partition is busy after lease acquisition")
-            else:
-                lease.acquire("profile-4k")
-            d.mkdir(parents=True, exist_ok=True)
-            with timing_clocks(stable_clocks, d), rbb.hold_install(exe.parent), arm_environ(name, arm_env):
-                load_before = rbb.machine_load()
-                if name.startswith("battle-"):
-                    rbb.verify_runtime = lambda log, sha: None   # exe sha is recorded, not forced to HEAD
-                    seconds = args.soak_s if name.endswith("-soak") else args.duration
-                    rbb.perf_run(exe, d, scenario, name.split("-")[1], size, seconds, "0" * 40)
+    # PERF-40 / owner rule 12-11: the quiet lease is per CAPTURE (this call), capped at quiet_lease.MAX_HOLD_S; it is released between captures.
+    with (capture_lease(f"profile-4k {out.name} {tag}", args.drain_wait_s) if timing else contextlib.nullcontext()):
+        quiet = wait_quiet(cores, quiet_pct, min(args.quiet_wait_s, DRAIN_ATTEMPT_S) if timing else args.quiet_wait_s) if quiet_pct else None
+        print(f"[profile-4k] {tag} logical CPUs {cores} quiet gate (<{quiet_pct}% CPU): {quiet}", flush=True)
+        if quiet is not None:
+            gate["runs"] += 1
+            gate["passed"] += bool(quiet)
+        if quiet is False:
+            raise RuntimeError("game CPU partition did not become quiet")
+        with (OnscreenLock() if args.onscreen else contextlib.nullcontext()):
+            window = lease.exclusive_window("profile-4k XTX timing", timeout_s=max(30.0, min(600.0, quiet_lease.remaining_s() - 60.0))) if timing else lease.shared_window()
+            with window:
+                if timing:
+                    probe = subprocess.run([sys.executable, str(WHOSE_MC2), "--json"], capture_output=True,
+                                           text=True, **console_child.child_kwargs(redirected=True))
+                    state = json.loads(probe.stdout)
+                    if state["processes"] or any(h["pid"] != os.getpid() for h in state["lease_holds"]) or not lease.holds():
+                        raise RuntimeError(f"XTX timing lease could not be verified: {probe.stdout}")
+                    if quiet_pct and not wait_quiet(cores, quiet_pct, 30):
+                        raise RuntimeError("game CPU partition is busy after lease acquisition")
                 else:
-                    stock_scene(exe, d, name.removesuffix("-sweep"), size, args.dwell,
-                                sweep=name.endswith("-sweep"), sha=args.sha, gpu=args.gpu, arm_env=arm_env)
-            (d / "machine-load.json").write_text(json.dumps({"quiet_gate_passed": quiet, "game_cpus": cores,
-                "clock_mode": "stable" if stable_clocks else None, "arm": label, "arm_env": arm_env, "exe": str(exe),
-                "before": load_before, "after": rbb.machine_load()}, indent=1), encoding="utf-8")
+                    lease.acquire("profile-4k")
+                d.mkdir(parents=True, exist_ok=True)
+                with timing_clocks(stable_clocks, d), rbb.hold_install(exe.parent), arm_environ(name, arm_env):
+                    load_before = rbb.machine_load()
+                    if name.startswith("battle-"):
+                        rbb.verify_runtime = lambda log, sha: None   # exe sha is recorded, not forced to HEAD
+                        seconds = args.soak_s if name.endswith("-soak") else args.duration
+                        rbb.perf_run(exe, d, scenario, name.split("-")[1], size, seconds, "0" * 40)
+                    else:
+                        stock_scene(exe, d, name.removesuffix("-sweep"), size, args.dwell,
+                                    sweep=name.endswith("-sweep"), sha=args.sha, gpu=args.gpu, arm_env=arm_env)
+                (d / "machine-load.json").write_text(json.dumps({"quiet_gate_passed": quiet, "game_cpus": cores,
+                    "clock_mode": "stable" if stable_clocks else None, "arm": label, "arm_env": arm_env, "exe": str(exe),
+                    "before": load_before, "after": rbb.machine_load()}, indent=1), encoding="utf-8")
 
 
 @contextlib.contextmanager
@@ -611,14 +642,9 @@ def run(args):
                     raise RuntimeError(f"arm {label}: no exe (give --exe or {label}:exe=PATH)")
                 plan.append((name, out / name / f"pair{k}" / label, arm_exe.resolve(), spec[label][1], label))
     gate = {"runs": 0, "passed": 0}
-    stack = contextlib.ExitStack()
-    if timing:   # PERF-40: hold the quiet lease for the whole run: lane builds and game launches wait, the owner is never blocked
-        stack.enter_context(quiet_lease.held(f"profile-4k {out.name}"))
-        drain_background(args.drain_wait_s, since=time.time())
-    with stack:
-        for name, d, run_exe, arm_env, label in plan:
-            run_one(args, name, d, run_exe, arm_env, label, out=out, scenario=scenario, size=size, cores=cores, quiet_pct=quiet_pct,
-                    timing=timing, stable_clocks=stable_clocks, lease=lease, gate=gate)
+    for name, d, run_exe, arm_env, label in plan:   # the quiet lease is taken and released inside run_one, per capture
+        run_one(args, name, d, run_exe, arm_env, label, out=out, scenario=scenario, size=size, cores=cores, quiet_pct=quiet_pct,
+                timing=timing, stable_clocks=stable_clocks, lease=lease, gate=gate)
     if gate["runs"]:
         print(f"[profile-4k] quiet gate passed {gate['passed']}/{gate['runs']} runs", flush=True)
     for name in names if arms else ():
@@ -666,7 +692,7 @@ def main():
         s.add_argument("--soak-s", type=int, default=120, help="seconds for battle-day-soak / battle-night-soak scenes")
         s.add_argument("--quiet-pct", type=float, help="limit for game CPU load (XTX timing defaults to 50 percent)")
         s.add_argument("--quiet-wait-s", type=float, default=600, help="fail if the game CPU partition stays busy this long")
-        s.add_argument("--drain-wait-s", type=float, default=1500, help="XTX timing: wait this long for lane builds/deploys already running to finish after taking the quiet lease")
+        s.add_argument("--drain-wait-s", type=float, default=1500, help="XTX timing: per capture, retry up to this long (45 s holds, released between) for lane builds/deploys already running to finish")
         s.add_argument("--sha", help="main sha the exe was built from, recorded in the report")
         s.add_argument("--arm", action="append", metavar="LABEL:K=V[,K=V][,exe=PATH]",
                        help="PERF-41: twice (A then B) for paired A/B runs interleaved AB/BA in one quiet window; arm env overrides one game gate set")

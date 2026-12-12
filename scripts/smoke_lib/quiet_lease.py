@@ -1,13 +1,19 @@
 # scripts/smoke_lib/quiet_lease.py
 """PERF-40: the quiet-XTX timing lease.
 
-An XTX timing run (scripts/profile_4k.py) needs game CPUs 0-3 quiet for the whole run, but other lanes keep building and
+An XTX timing run (scripts/profile_4k.py) needs game CPUs 0-3 quiet for one capture, but other lanes keep building and
 deploying (file churn wakes Windows Defender, WMI, deploy copies: all unpinned, so they spill onto the game CPUs). While this
-lease is live, `build_tokens.acquire` (every lane build, via ninja_build) and `host_lease.acquire` (every lane game launch) wait.
+lease is live, `host_lease.acquire` (every lane game launch) waits. Builds and deploys do NOT wait (owner 12-11 22:50: builds run
+BELOW_NORMAL on the CPU_SPLIT compile cores 4-15, never on the game cores 0-3, so they cannot disturb a capture).
+
+Owner rule 12-11: nothing holds the GPU/host more than a couple of minutes at a time. So the lease is per CAPTURE (profile_4k
+takes and releases it around each pose/arm/pair, letting queued builds and launches through in between), never per run.
 
 Bounds, so a stale lease can never wedge the host:
   * it expires TTL_S after the last renew (the holder renews per scene);
-  * it never outlives the hard deadline (MAX_TOTAL_S, default 2 h) whatever the renewals;
+  * HARD CAP: it never outlives MAX_HOLD_S (180 s, env MC2_QUIET_LEASE_MAX_S) after acquisition whatever the renewals;
+    renew() past the cap refuses (returns None) and logs loudly;
+  * waiters treat a lease older than MAX_HOLD_S + GRACE_S as stale whatever its recorded deadline (old/foreign records too);
   * a holder whose process is gone drops the lease at once.
 It never gates the owner: owner games do not go through host_lease or build_tokens, owner builds (owner=True) are not
 gated, and the OFF switch of host_lease (owner only) bypasses it. The holder and its children pass through (MC2_QUIET_LEASE_ID).
@@ -37,7 +43,9 @@ if sys.platform != "win32":
 PATH_ENV = "MC2_QUIET_LEASE_PATH"         # tests only: a private lease file
 ID_ENV = "MC2_QUIET_LEASE_ID"             # set in the holder; children inherit it and pass the lease
 TTL_S = float(os.environ.get("MC2_QUIET_LEASE_TTL_S") or 900)            # lifetime after the last renew
-MAX_TOTAL_S = float(os.environ.get("MC2_QUIET_LEASE_MAX_S") or 7200)     # hard deadline from acquisition
+MAX_HOLD_S = float(os.environ.get("MC2_QUIET_LEASE_MAX_S") or 180)       # hard cap on one acquisition
+MAX_TOTAL_S = MAX_HOLD_S                                                 # old name
+GRACE_S = 15.0                                                           # waiters wait this much past the cap before calling a lease stale
 POLL_S = 5.0
 REPORT_EVERY_S = 60.0
 
@@ -79,6 +87,8 @@ def _live(rec: Optional[dict], now: float) -> bool:
     if not rec:
         return False
     try:
+        if now >= float(rec["acquired"]) + MAX_HOLD_S + GRACE_S:     # stale-after-cap, whatever deadline the record claims
+            return False
         return now < float(rec["expires"]) and now < float(rec["deadline"]) and _alive(int(rec["pid"]), rec.get("created"))
     except (KeyError, TypeError, ValueError):
         return False
@@ -125,7 +135,7 @@ def acquire(tag: str, *, ttl_s: Optional[float] = None, max_total_s: Optional[fl
             cur = _read()
             if not _live(cur, now) or is_holder(cur):
                 rec = {"id": (cur or {}).get("id") if is_holder(cur) and _live(cur, now) else uuid.uuid4().hex, "pid": os.getpid(),
-                       "created": _created(os.getpid()), "tag": tag, "acquired": now, "expires": now + ttl, "deadline": now + total}
+                       "created": _created(os.getpid()), "tag": tag, "acquired": now, "expires": now + min(ttl, total, MAX_HOLD_S), "deadline": now + min(total, MAX_HOLD_S)}
                 if is_holder(cur) and _live(cur, now):
                     rec["acquired"], rec["deadline"] = cur["acquired"], cur["deadline"]
                 _write(rec)
@@ -143,11 +153,20 @@ def renew(ttl_s: Optional[float] = None, clock: Callable[[], float] = time.time)
     with _lock():
         now = clock()
         rec = _read()
+        if rec and is_holder(rec) and _alive(int(rec["pid"]), rec.get("created")) and now >= min(float(rec["deadline"]), float(rec["acquired"]) + MAX_HOLD_S):
+            print(f"[quiet-lease] REFUSED renew: '{rec.get('tag')}' hit the {MAX_HOLD_S:.0f}s hard cap; release and re-acquire per capture", flush=True)
+            return None
         if not _live(rec, now) or not is_holder(rec):
             return None
-        rec["expires"] = min(now + ttl, float(rec["deadline"]))
+        rec["expires"] = min(now + ttl, float(rec["deadline"]), float(rec["acquired"]) + MAX_HOLD_S)
         _write(rec)
         return rec
+
+
+def remaining_s(clock: Callable[[], float] = time.time) -> float:
+    """Seconds left of the hold cap for the live lease (0 when none)."""
+    rec = active(clock())
+    return max(0.0, min(float(rec["deadline"]), float(rec["acquired"]) + MAX_HOLD_S) - clock()) if rec else 0.0
 
 
 def release() -> bool:
