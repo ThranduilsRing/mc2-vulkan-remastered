@@ -626,7 +626,7 @@ void MechLabScreen::update()
 		const bool isJump   = ( t == COMPONENT_FORM_JUMPJET );
 		const bool isHeat   = ( t == COMPONENT_FORM_HEATSINK );
 		const bool isArmor  = ( t == COMPONENT_FORM_BULK );
-		const bool isWeapon = ( pCurComponent && !isJump && !isHeat && !isArmor );
+		const bool isWeapon = ( pCurComponent && pCurComponent->isWeapon() );   // sensors, ECM, probes and engines are not weapons (#57)
 
 		setDefsElementVisible( "game.mcl_mc.image.icon_for_weapon_range", isWeapon );
 		setDefsElementVisible( "game.mcl_mc.image.icon_for_damage", isWeapon );
@@ -1221,13 +1221,15 @@ void MechLabScreen::render(int xOffset, int yOffset)
 		line(76, value, 0xffffd060);
 		if (pCurComponent->getType() == COMPONENT_FORM_HEATSINK)
 			mc2::fmt::to_buf(value, "Cooling +{:.1f}", pCurComponent->getDamage());
+		else if (!pCurComponent->isWeapon() && pCurComponent->getType() != COMPONENT_FORM_JUMPJET && pCurComponent->getType() != COMPONENT_FORM_BULK)
+			value[0] = '\0';   // sensors, ECM, probes and engines carry no weapon statistics (#57)
 		else
 			mc2::fmt::to_buf(value, "Heat {:.1f}  Damage {:.1f}", pCurComponent->getHeat(), pCurComponent->getDamage());
 		line(92, value, 0xffe8eef4);
 		// LogisticsComponent::range is never loaded (garbage); the CSV carries only short/medium/long
 		static constexpr const char* kRange[] = { "Short", "Medium", "Long", "-" };
 		mc2::fmt::to_buf(value, "Range {} ({})  Cycle {:.1f}s", kRange[std::clamp<int>(pCurComponent->getRangeType(), 0, 3)], weaponRangeNumbers(pCurComponent->getRangeType(), pCurComponent->getID()), pCurComponent->getRecycleTime());
-		line(110, pCurComponent->getType() == COMPONENT_FORM_HEATSINK ? "" : value, 0xffa0c8e0);
+		line(110, ( pCurComponent->getType() == COMPONENT_FORM_HEATSINK || !pCurComponent->isWeapon() ) ? "" : value, 0xffa0c8e0);
 		auto meter = [&](float x, float y, float fraction, std::uint32_t color) {
 			x += infoX;
 			const float width = (infoW - 5) * .5f;
@@ -1238,7 +1240,7 @@ void MechLabScreen::render(int xOffset, int yOffset)
 		};
 		meter(0, 104, pCurComponent->getHeat() / LogisticsComponent::MAX_HEAT, 0xffff6040);
 		meter((infoW + 5) * .5f, 104, pCurComponent->getDamage() / LogisticsComponent::MAX_DAMAGE, 0xff80c8ff);
-		if (pCurComponent->getType() != COMPONENT_FORM_HEATSINK)
+		if (pCurComponent->isWeapon())
 			meter(0, 122, (std::min<int>(pCurComponent->getRangeType(), 2) + 1) / 3.f, 0xff80c8ff);
 	}
 
