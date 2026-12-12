@@ -381,6 +381,22 @@ def generate_all(root):
             slang = re.sub(r"\bmat4\b", "float4x4", slang)
             slang = slang.replace("} uT;", "};\n[[vk::binding(0, 0)]] ConstantBuffer<TerrainFrameUBO> uT;")
             results.append((glsl_rel.replace(".glsl", ".slang"), slang))
+        if info["cpp"] == "MechFrameUBO":
+            # Mech-backdrop Slang fragment (mech_backdrop.frag.slang): same std140 offsets, matrices stay column-major.
+            slang = out["glsl"].replace("_GEN_GLSL", "_GEN_SLANG")
+            slang = re.sub(r"layout\([^\n]+\) uniform MechFrameUBO", "struct MechFrameUBO", slang)
+            slang = re.sub(r"\bvec([234])\b", r"float\1", slang)
+            slang = re.sub(r"\bivec([234])\b", r"int\1", slang)
+            slang = re.sub(r"\bmat4\b", "float4x4", slang)
+            # Slang's HLSL `row_major` modifier emits SPIR-V ColMajor storage for
+            # buffer matrices -- the GLSL mat4 layout the CPU upload uses. Slang
+            # reads the HLSL matrix value as the transpose of the GLSL matrix, so
+            # a Slang consumer transposes it back at the use site (the two mech
+            # matrices are unused by mech_backdrop.frag; see
+            # docs/shaders-slang.md).
+            slang = re.sub(r"\bfloat4x4\b", "row_major float4x4", slang)
+            slang = slang.replace("} uFrame;", "};\n[[vk::binding(0, 0)]] ConstantBuffer<MechFrameUBO> uFrame;")
+            results.append((glsl_rel.replace(".glsl", ".slang"), slang))
     return results
 
 
