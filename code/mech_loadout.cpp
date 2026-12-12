@@ -881,6 +881,14 @@ bool BattleMech::resetComponents (long totalComponents, long *componentList, boo
 		auto picked = mc2::components::pickWeaponAmmoSlot(logisticsTable, WEAPONAMMO_SLOT, slotUsed, location);
 		if (!picked && location >= 0)
 			picked = mc2::components::pickWeaponAmmoSlot(logisticsTable, 0, slotUsed, location);
+		// Spillover: the placed location is full (a saved loadout the lab accepted), so mount in any free weapon/ammo slot
+		// instead of removing the mech from the mission (MECH-NO-DROP).
+		if (!picked && location >= 0)
+		{
+			picked = mc2::components::pickWeaponAmmoSlot(logisticsTable, WEAPONAMMO_SLOT, slotUsed, -1);
+			if (picked)
+				mc2::content::error(mc2::content::Kind::WeaponAmmo, name, "location full; weapon/ammo mounted in another location");
+		}
 		if (!picked || numWeaponSlots + numAmmoSlots >= 54)
 			return false;
 		const long slot = static_cast<long>(*picked);
