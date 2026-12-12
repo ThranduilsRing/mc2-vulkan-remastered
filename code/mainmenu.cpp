@@ -517,9 +517,7 @@ bool MainMenu::beginCampaignRules( std::string_view campaignFile )
 	// last campaign's pick. The mods stay the player's remembered choice. A staged cross-mod pick is not mounted yet: its own mod decides.
 	const std::optional<std::string> stagedMod = stagedCampaign.layers ? std::optional<std::string>( stagedCampaign.layers->mod ) : std::nullopt;
 	const bool stockCampaign = stagedMod ? stagedMod->empty() : PlayerFrontEnd::activeModId().empty();
-	mc2::rules::GameRules start = prefs.gameRules.mods.empty() ? mc2::rules::newCampaignDefaults( stockCampaign ) : prefs.gameRules;
-	start.ai = mc2::rules::newCampaignDefaults( stockCampaign ).ai;
-	GameRulesDialog::instance()->begin( start, true, false, stagedMod );
+	GameRulesDialog::instance()->begin( mc2::rules::newCampaignStart( prefs.gameRules, stockCampaign ), true, false, stagedMod );
 	return true;
 }
 
