@@ -6,14 +6,14 @@
   "specializationParams": [],
   "artifact": "mech.frag.default.dbbae7d3.spv",
   "spv_dir": "shaders/spv",
-  "source_sha256": "2c91483bbe5358cfe95ad9c9f873458342ee0808a4472880def238dbd502d23d",
-  "spirv_sha256": "f4c561dd99c4b87f7f77f085578d17693f3f7269093284f80c1876eeaa09c4de",
+  "source_sha256": "cf4db65285ab24b7a7ad6d6b56df908d10f3c08ba40a6916c695b603936d9884",
+  "spirv_sha256": "b0dc943a2bc190c31cb658611c6bc61f29e5680296478de4240f5a63dfa842cd",
   "bindings": {
     "ubos": [
       {
         "type": "_1038",
         "name": "TerrainFrameUBO",
-        "block_size": 576,
+        "block_size": 580,
         "set": 1,
         "binding": 0
       },
@@ -32,7 +32,7 @@
         "binding": 26
       },
       {
-        "type": "_2072",
+        "type": "_2106",
         "name": "MoverShadowFrame",
         "block_size": 14544,
         "set": 0,
@@ -65,7 +65,7 @@
         "binding": 13
       },
       {
-        "type": "_2080",
+        "type": "_2114",
         "name": "TerrainCementBuf",
         "readonly": true,
         "block_size": 0,
@@ -834,6 +834,11 @@
           "name": "bakedDetail",
           "type": "int",
           "offset": 572
+        },
+        {
+          "name": "groundRockLook",
+          "type": "int",
+          "offset": 576
         }
       ]
     },
@@ -1077,7 +1082,7 @@
         }
       ]
     },
-    "_2072": {
+    "_2106": {
       "name": "MoverShadowFrame",
       "members": [
         {
@@ -1125,7 +1130,7 @@
         }
       ]
     },
-    "_2080": {
+    "_2114": {
       "name": "TerrainCementBuf",
       "members": [
         {

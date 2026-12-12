@@ -13492,6 +13492,18 @@
    "count": 1
   },
   {
+   "tag": "VEG_MODULE",
+   "ver": 1,
+   "stream": "stderr",
+   "keys": [
+    "state",
+    "cover",
+    "rocks",
+    "instances"
+   ],
+   "count": 1
+  },
+  {
    "tag": "VEG_REG",
    "ver": 1,
    "stream": "stderr",
@@ -16440,6 +16452,7 @@
   "CONTENT",
   "CONTENT_COOK",
   "CONTENT_SUMMARY",
+  "CONTRACTS_EXPECTED_ROWS",
   "COOP_UI",
   "CRASH",
   "CRASHBUNDLE",

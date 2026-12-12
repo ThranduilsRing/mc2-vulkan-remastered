@@ -54,7 +54,7 @@
    "LG05": 80,
    "LG06": 130,
    "LG07": 0,
-   "LG08": 15,
+   "LG08": 12,
    "LG09": 6,
    "LG10": 13,
    "LG11": 26,
@@ -146,7 +146,7 @@
    "LG05": 120,
    "LG06": 79,
    "LG07": 2,
-   "LG08": 3,
+   "LG08": 6,
    "LG09": 3,
    "LG10": 23,
    "LG11": 18,
@@ -275,6 +275,9 @@
    "LG04": 1
   },
   "EditorBridge/EditorRenderBridge.h": {},
+  "GameAdapters/GroundScatter.cpp": {},
+  "GameAdapters/GroundScatter.h": {},
+  "GameAdapters/GroundScatterConfig.cpp": {},
   "GameAdapters/MechRenderAdapter.cpp": {
    "LG05": 3
   },
@@ -283,6 +286,8 @@
   "GameAdapters/MissionEnvironmentAdapter.h": {},
   "GameAdapters/SkyRenderAdapter.cpp": {},
   "GameAdapters/SkyRenderAdapter.h": {},
+  "GameAdapters/SkyWeatherModule.cpp": {},
+  "GameAdapters/SkyWeatherModule.h": {},
   "GameAdapters/StaticPropRenderAdapter.cpp": {
    "LG05": 4,
    "LG06": 1
@@ -293,6 +298,7 @@
   },
   "GameAdapters/VegetationAdapter.cpp": {},
   "GameAdapters/VegetationAdapter.h": {},
+  "GameAdapters/WeatherPrecipitation.cpp": {},
   "GameAdapters/vegetation_budget.h": {},
   "GameAdapters/vegetation_clumps.h": {},
   "GameAdapters/vegetation_hardsurface.h": {},
@@ -785,6 +791,7 @@
    "LG11": 3
   },
   "GameOS/gameos/utils/file_utils.h": {},
+  "GameOS/gameos/utils/json_escape.h": {},
   "GameOS/gameos/utils/mc2log.cpp": {},
   "GameOS/gameos/utils/mc2log.h": {},
   "GameOS/gameos/utils/stream.cpp": {
@@ -883,17 +890,18 @@
   "GameOS/gameos/vk_owned.h": {
    "LG06": 1
   },
+  "GameOS/gameos/vk_pipeline_registry.cpp": {},
+  "GameOS/gameos/vk_pipeline_registry.h": {},
   "GameOS/gameos/vk_pipeline_warm.cpp": {
    "LG03": 8,
-   "LG06": 1,
-   "LG08": 8
+   "LG08": 4
   },
   "GameOS/gameos/vk_pipeline_warm.h": {},
   "GameOS/gameos/vk_readback.cpp": {},
   "GameOS/gameos/vk_readback.h": {},
   "GameOS/gameos/vk_record_pools.h": {},
   "GameOS/gameos/vk_render_infra.cpp": {
-   "LG08": 3,
+   "LG08": 4,
    "LG11": 1
   },
   "GameOS/gameos/vk_render_infra.h": {},
@@ -1032,7 +1040,8 @@
    "LG06": 1
   },
   "GameOS/gameos/vulkan_terrain_island_island.cpp": {
-   "LG05": 7
+   "LG05": 7,
+   "LG06": 1
   },
   "GameOS/gameos/vulkan_terrain_island_overlay.cpp": {},
   "GameOS/gameos/vulkan_terrain_island_run.cpp": {},
@@ -1241,6 +1250,7 @@
    "LG14": 1
   },
   "RenderCore/MissionEnvironment.h": {},
+  "RenderCore/MissionWeather.h": {},
   "RenderCore/PipelineDesc.h": {},
   "RenderCore/PipelineRegistry.cpp": {
    "LG06": 1
@@ -2039,7 +2049,10 @@
   "code/missiongui_uicmd_fixture.cpp": {
    "LG10": 1
   },
-  "code/missiongui_uicmd_probe.cpp": {},
+  "code/missiongui_uicmd_probe.cpp": {
+   "LG08": 3
+  },
+  "code/missiongui_uicmd_verbs.cpp": {},
   "code/missiongui_update.cpp": {
    "LG10": 2,
    "LG20": 1
@@ -2382,6 +2395,7 @@
    "LG06": 2
   },
   "code/ui_profile_registry.h": {},
+  "code/uicmd_verb_args.h": {},
   "code/unit_action.h": {},
   "code/unit_definition.h": {},
   "code/unit_display_name.h": {},
@@ -2580,6 +2594,7 @@
   "mclib/authored_sun.h": {},
   "mclib/battle_bench_sink.h": {},
   "mclib/battle_bench_wait.h": {},
+  "mclib/battle_bench_zones.h": {},
   "mclib/bdactor.cpp": {
    "LG05": 1
   },
@@ -3586,7 +3601,7 @@
    "LG20": 1
   }
  },
- "head": "a679a8795",
+ "head": "eb854ee40f",
  "idioms": {
   "LG01": "NULL",
   "LG02": "typedef",

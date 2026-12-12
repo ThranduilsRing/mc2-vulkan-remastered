@@ -11,7 +11,7 @@
           "matrix_stride": null,
           "name": "sunRows",
           "offset": 0,
-          "type": "_256"
+          "type": "_311"
         }
       ],
       "name": "SunMaterialRows"
@@ -65,6 +65,20 @@
           "matrix_stride": null,
           "name": "sunTreesPresent",
           "offset": 20,
+          "type": "uint"
+        },
+        {
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "sunLampShadows",
+          "offset": 24,
+          "type": "uint"
+        },
+        {
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "sunLampMoverMask",
+          "offset": 28,
           "type": "uint"
         }
       ],

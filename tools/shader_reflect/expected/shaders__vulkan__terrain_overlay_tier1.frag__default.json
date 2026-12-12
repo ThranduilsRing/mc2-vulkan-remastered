@@ -35,7 +35,7 @@
           "matrix_stride": null,
           "name": "poolLights",
           "offset": 0,
-          "type": "_1336"
+          "type": "_1496"
         }
       ],
       "name": "TerrainLightPoolVK"
@@ -841,6 +841,20 @@
           "name": "shoreSwashRunAmp",
           "offset": 568,
           "type": "float"
+        },
+        {
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "bakedDetail",
+          "offset": 572,
+          "type": "int"
+        },
+        {
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "groundRockLook",
+          "offset": 576,
+          "type": "int"
         }
       ],
       "name": "TerrainFrameUBO"

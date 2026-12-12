@@ -1039,6 +1039,18 @@
     ""
    ]
   },
+  "Device": {
+   "delete": 0,
+   "delete_array": 0,
+   "files": {
+    "GameOS/gameos/vk_pipeline_warm.cpp": {
+     "new": 1
+    }
+   },
+   "new": 1,
+   "new_array": 0,
+   "owners": []
+  },
   "DragTool": {
    "delete": 0,
    "delete_array": 0,
@@ -1147,6 +1159,18 @@
     }
    },
    "new": 1,
+   "new_array": 0,
+   "owners": []
+  },
+  "Entry": {
+   "delete": 0,
+   "delete_array": 0,
+   "files": {
+    "GameOS/gameos/vk_pipeline_warm.cpp": {
+     "new": 3
+    }
+   },
+   "new": 3,
    "new_array": 0,
    "owners": []
   },
@@ -1433,6 +1457,18 @@
    "owners": [
     "EnginePresentVk"
    ]
+  },
+  "LayoutTables": {
+   "delete": 0,
+   "delete_array": 0,
+   "files": {
+    "GameOS/gameos/vk_pipeline_warm.cpp": {
+     "new": 1
+    }
+   },
+   "new": 1,
+   "new_array": 0,
+   "owners": []
   },
   "Light": {
    "delete": 0,
@@ -2540,6 +2576,23 @@
    "new_array": 0,
    "owners": []
   },
+  "Pool": {
+   "delete": 1,
+   "delete_array": 0,
+   "files": {
+    "GameOS/gameos/vk_pipeline_warm.cpp": {
+     "new": 1
+    },
+    "code/job_system.cpp": {
+     "delete": 1
+    }
+   },
+   "new": 1,
+   "new_array": 0,
+   "owners": [
+    ""
+   ]
+  },
   "Radio": {
    "delete": 2,
    "delete_array": 0,
@@ -2646,6 +2699,18 @@
    "owners": [
     "EditorInterface"
    ]
+  },
+  "ShaderStore": {
+   "delete": 0,
+   "delete_array": 0,
+   "files": {
+    "GameOS/gameos/vk_pipeline_warm.cpp": {
+     "new": 1
+    }
+   },
+   "new": 1,
+   "new_array": 0,
+   "owners": []
   },
   "SortAlpha": {
    "delete": 1,
@@ -3774,13 +3839,13 @@
   "GameOS/gameos/gameos_graphics_renderer_internal.h": 1,
   "GameOS/gameos/gameos_sound.cpp": 2,
   "GameOS/gameos/utils/stream.cpp": 1,
+  "GameOS/gameos/vk_pipeline_warm.cpp": 1,
   "GameOS/gameos/vulkan_post_fog_native.cpp": 1,
   "GameOS/gameos/vulkan_post_hzb_native.cpp": 1,
   "GameOS/gameos/vulkan_post_screenfx_native.cpp": 1,
   "code/forcegroupbar.cpp": 3,
   "code/gamesound.cpp": 1,
   "code/infowindow.cpp": 1,
-  "code/job_system.cpp": 1,
   "code/logistics.cpp": 1,
   "code/logisticsvariant.cpp": 1,
   "code/mainmenu.cpp": 2,

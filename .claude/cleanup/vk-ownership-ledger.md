@@ -23,35 +23,37 @@ code and the proof of a finished conversion, not a leak detector.
 | post_ssao | 0 | 0 | 0 | +0 | 0 | - |
 | shadow | 2 | 0 | 0 | +0 | 0 | - |
 | sky | 2 | 0 | 0 | +0 | 0 | - |
-| terrain | 6 | 0 | 0 | +0 | 0 | - |
+| terrain | 6 | 3 | 3 | +0 | 6 | - |
 | vfx | 2 | 0 | 0 | +0 | 0 | - |
-| water | 4 | 0 | 0 | +0 | 0 | - |
-| present | 3 | 1 | 0 | +1 | 1 | Memory 1/0 |
+| water | 5 | 0 | 0 | +0 | 0 | - |
+| present | 3 | 2 | 0 | +2 | 2 | Memory 2/0 |
 | image_resource | 2 | 0 | 0 | +0 | 0 | - |
 | shared_scene | 6 | 0 | 0 | +0 | 0 | - |
 | light_feed | 2 | 0 | 0 | +0 | 0 | - |
-| context | 2 | 5 | 4 | +1 | 9 | CommandPool 1/0 |
+| context | 2 | 6 | 4 | +2 | 10 | CommandPool 2/0 |
 | textures | 2 | 0 | 0 | +0 | 0 | - |
 | render_infra | 2 | 12 | 10 | +2 | 22 | PipelineCache 2/1, Sampler 1/0 |
 
-Total over all islands: created 19, released 14, imbalance +5.
+Total over all islands: created 24, released 17, imbalance +7.
 
 ## Files
 
 | File | Created | Released | Imbalance |
 |---|---:|---:|---:|
 | `vulkan_color_prop_island.cpp` | 1 | 0 | +1 |
-| `engine_present_vk_imgui.cpp` | 1 | 0 | +1 |
-| `vulkan_context.cpp` | 5 | 4 | +1 |
+| `vulkan_terrain_island_island.cpp` | 3 | 3 | +0 |
+| `engine_present_vk_imgui.cpp` | 2 | 0 | +2 |
+| `vulkan_context.cpp` | 6 | 4 | +2 |
 | `vk_render_infra.cpp` | 12 | 10 | +2 |
 
 ## Conversion order
 
-Converted (the shared context is the root owner of the instance, device and allocator and is not an island): image_resource, legacy_shape, light_feed, mech, post_fog, post_hzb, post_screenfx, post_ssao, shadow, shared_scene, sky, terrain, textures, vfx, water. Remaining, smallest hand-written footprint first (the batch list of the ownership rewrite):
+Converted (the shared context is the root owner of the instance, device and allocator and is not an island): image_resource, legacy_shape, light_feed, mech, post_fog, post_hzb, post_screenfx, post_ssao, shadow, shared_scene, sky, textures, vfx, water. Remaining, smallest hand-written footprint first (the batch list of the ownership rewrite):
 
 1. color_prop (1 manual tokens)
-2. present (1 manual tokens)
-3. render_infra (22 manual tokens)
+2. present (2 manual tokens)
+3. terrain (6 manual tokens)
+4. render_infra (22 manual tokens)
 
 ## Owner types (`vk_owned.h/.cpp`)
 
@@ -89,13 +91,13 @@ Release tokens inside the destructors of the owner types: every one runs once, f
 | post_screenfx | CommandBuffers | 1 | 0 |
 | shadow | CommandBuffers | 1 | 0 |
 | sky | CommandBuffers | 1 | 0 |
-| terrain | CommandBuffers | 3 | 1 |
+| terrain | CommandBuffers | 4 | 1 |
 | vfx | CommandBuffers | 1 | 0 |
 | water | CommandBuffers | 1 | 0 |
 | water | DescriptorSets | 1 | 0 |
 | present | CommandBuffers | 4 | 0 |
 | present | DescriptorSets | 0 | 2 |
 | context | Allocator | 1 | 1 |
-| context | CommandBuffers | 1 | 0 |
+| context | CommandBuffers | 2 | 0 |
 | context | Device | 2 | 1 |
 | context | Instance | 2 | 2 |
