@@ -404,7 +404,9 @@ if(MC2_VULKAN)
     # vulkan_vfx_island.cpp via load_spv(spv_dir()+"vfx_particle.*.spv").
     # VALLEY-FOG (ground-fog-4): the valley fog banks' fragment stage
     # is baked from shaders/vulkan/valley_fog.frag (the fullscreen triangle comes from fullscreen_tri.vert.spv, shared by every fullscreen pass).
-    set(MC2_VK_SHADER_BASENAMES fullscreen_tri edge_fog fog_oob valley_fog hzb_reduce hzb_cull color_prop_cull shadow_debug_overlay water_geom shadow_prop shadow_prop_alpha shadow_mech shadow_terrain_static color_prop_tier1 terrain_tier1 terrain_tier1_skirt mech_tier1 mech_depth legacy_shape_tier1 terrain_overlay_tier1 terrain_decal_tier1 hdri_sky cloud_shadow shoreline screen_shadow_csm screen_shadow_soften impact_decal postprocess postprocess_visual hud_color hud_tex vfx_particle)
+    # SLANG-CONVERT batch 01: fullscreen_tri, hud_color and hud_tex are Slang-produced
+    # (discovered by the *.slang glob below); their .spv output names are unchanged.
+    set(MC2_VK_SHADER_BASENAMES edge_fog fog_oob valley_fog hzb_reduce hzb_cull color_prop_cull shadow_debug_overlay water_geom shadow_prop shadow_prop_alpha shadow_mech shadow_terrain_static color_prop_tier1 terrain_tier1 terrain_tier1_skirt mech_tier1 mech_depth legacy_shape_tier1 terrain_overlay_tier1 terrain_decal_tier1 hdri_sky cloud_shadow shoreline screen_shadow_csm screen_shadow_soften impact_decal postprocess postprocess_visual vfx_particle)
     set(MC2_VK_SPV_OUTPUTS "")
     list(APPEND MC2_VK_SHADER_BASENAMES terrain_tier1_rt screen_shadow_rt)
     list(APPEND MC2_VK_SHADER_BASENAMES volumetric_fog)
