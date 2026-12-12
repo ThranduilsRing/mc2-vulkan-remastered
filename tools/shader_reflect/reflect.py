@@ -38,7 +38,7 @@ def _cc_kw(redirected=False):
     try:
         import os as _os, sys as _sys
         from pathlib import Path as _P
-        for _d in [_P(__file__).resolve().parent, *_P(__file__).resolve().parents, _P("A:/Games/mc2-maintools")]:
+        for _d in [_P(__file__).resolve().parent, *_P(__file__).resolve().parents, _P("A:/Games/mc2-maintools")]:  # drive-path: ok PC-only maintools fallback
             if (_d / "scripts" / "console_child.py").is_file():
                 _sys.path.insert(0, str(_d / "scripts")); break
         import console_child
