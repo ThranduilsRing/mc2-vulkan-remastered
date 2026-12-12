@@ -13,6 +13,8 @@
 #include <cmath>  // before any other include: which sqrt/pow overload a call binds must not depend on include order
 #include "texture_assets.h"
 #include "genactor_internal.h"
+#include "Gates/gate.h"
+#include "timing.h"
 #include "appearance_rng.h"
 #include "mc2fmt.h"
 
@@ -233,6 +235,7 @@ void GenericAppearance::init (AppearanceTypePtr tree, GameObjectPtr obj)
 	actualRotation = rotation;
 
     status = OBJECT_STATUS_NORMAL; // sebi: init to not contain garbage
+	simStatus_ = OBJECT_STATUS_NORMAL;
 
 	OBBRadius = -1.0f;
 	
@@ -340,8 +343,22 @@ void GenericAppearance::init (AppearanceTypePtr tree, GameObjectPtr obj)
 }
 
 //-----------------------------------------------------------------------------
+// The tick's view of the status: the draw copy (status) lags it and is presentation-owned.
+long GenericAppearance::simStatusView() const
+{
+	return (simulationOwned() && mc2::gate::get<"MC2_STATIC_PRESENT_COMMIT">()) ? simStatus_ : status;
+}
+
 void GenericAppearance::setObjStatus (long oStatus)
 {
+	// Tick-originated status changes swap genShape, which draw reads: record it; flushSimEvents applies it in the presentation walk.
+	if (simulationOwned() && !simPresentationPass && mc2::gate::get<"MC2_STATIC_PRESENT_COMMIT">())
+	{
+		simStatus_ = oStatus;
+		recordSimStatus(oStatus);
+		return;
+	}
+	simStatus_ = oStatus;
 	if (status != oStatus)
 	{
 		if ((oStatus == OBJECT_STATUS_DESTROYED) || (oStatus == OBJECT_STATUS_DISABLED))
@@ -394,7 +411,8 @@ void GenericAppearance::setGesture (unsigned long gestureId)
 
 	//------------------------------------------------------------
 	// Check if object destroyed.  If so, no animation!
-	if ((status == OBJECT_STATUS_DESTROYED) || (status == OBJECT_STATUS_DISABLED))
+	const long animationStatus = simPresentationPass ? status : simStatusView();
+	if ((animationStatus == OBJECT_STATUS_DESTROYED) || (animationStatus == OBJECT_STATUS_DISABLED))
 		return;
 		
 	//----------------------------------------------------------------------

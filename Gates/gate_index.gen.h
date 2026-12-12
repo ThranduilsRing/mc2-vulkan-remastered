@@ -10,7 +10,7 @@
 
 namespace mc2::gate::detail {
 
-inline constexpr std::size_t kGateCount = 422;
+inline constexpr std::size_t kGateCount = 423;
 
 inline constexpr IndexEntry kIndex[kGateCount] = {
     {"MC2_ABL_ARG_GUARD", Kind::Bool, Rule::Lead1, {}},
@@ -312,6 +312,7 @@ inline constexpr IndexEntry kIndex[kGateCount] = {
     {"MC2_STABLE_LIGHT_SKIP", Kind::Bool, Rule::Std, {}},
     {"MC2_STATICPROP_RECIPE_SPOTLIGHT_SKIP", Kind::Bool, Rule::Lead0Kill, {}},
     {"MC2_STATIC_POP_SPLIT", Kind::Bool, Rule::Presence, {}},
+    {"MC2_STATIC_PRESENT_COMMIT", Kind::Bool, Rule::Std, {}},
     {"MC2_STATIC_PROP_BUILDING_SHADOW_REBAKE_TEST_DESTROY_AT_FRAME", Kind::Int, Rule::Prefix, {}},
     {"MC2_STATIC_PROP_GLOBAL_CAP", Kind::Int, Rule::Prefix, {}},
     {"MC2_STATIC_PROP_GLOBAL_POOL_LEGACY", Kind::Bool, Rule::Lead0P, {}},
