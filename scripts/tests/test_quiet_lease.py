@@ -177,7 +177,10 @@ def test_deploy_gate_skips_owner_installs(monkeypatch):
     foreign_lease()
     calls = []
     monkeypatch.setattr(quiet_lease, "wait_clear", lambda label, **kw: calls.append(label) or 0)
-    deploy_payload.wait_quiet_xtx_lease("A:/Games/mc2-opengl/mc2-win64-v0.4")
-    assert calls == []
+    # The owner-install guard is a Windows drive path; on Linux abspath() prefixes the cwd and the box has no owner
+    # installs, so the owner half only runs on win32.
+    if sys.platform == "win32":
+        deploy_payload.wait_quiet_xtx_lease("A:/Games/mc2-opengl/mc2-win64-v0.4")
+        assert calls == []
     deploy_payload.wait_quiet_xtx_lease("G:/mc2-installs/some-lane")
     assert calls == ["deploy_payload"]
