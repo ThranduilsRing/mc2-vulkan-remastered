@@ -38,12 +38,12 @@ REGISTRY = [
     ("postfog_edge", "GameOS/gameos/gos_postprocess.h", "EdgeFogParams",
      "shaders/include/fog_policy.hglsl", "EdgeFogParams"),
     ("postfog_oob", "GameOS/gameos/vulkan_post_fog_native.cpp", "FogOobParams",
-     "shaders/vulkan/fog_oob.frag", "FogOobParams"),
+     "shaders/vulkan/fog_oob.frag.slang", "FogOobParams"),
     ("postfog_valley", "GameOS/gameos/vulkan_post_fog_native.cpp", "ValleyFogParams",
      "shaders/vulkan/valley_fog.frag", "ValleyFogParams"),
     # Native cloud-shadow + shoreline UBOs.
     ("screenfx_cloud", "GameOS/gameos/vulkan_post_screenfx_native.cpp", "ScreenFxCloudParams",
-     "shaders/vulkan/cloud_shadow.frag", "CloudFxParams"),
+     "shaders/vulkan/cloud_shadow.frag.slang", "CloudFxParams"),
     ("screenfx_shore", "GameOS/gameos/vulkan_post_screenfx_native.cpp", "ScreenFxShoreParams",
      "shaders/vulkan/shoreline.frag", "ShorelineFxParams"),
     # UBO mirrors that previously had neither static_asserts
@@ -61,16 +61,23 @@ STD140_BASE_ALIGN = {
     "vec2": 8,
     "vec3": 16, "vec4": 16,
     "mat4": 16,
+    # Native Slang spellings of the vec/mat types above (SLANG-CONVERT batch 04:
+    # fog_oob/cloud_shadow declare plain Slang structs for ConstantBuffer).
+    "float2": 8, "float3": 16, "float4": 16, "float4x4": 16,
 }
 STD140_BASE_SIZE = {
     "float": 4, "int": 4, "int32_t": 4, "uint": 4, "uint32_t": 4, "bool": 4,
     "vec2": 8,
     "vec3": 12, "vec4": 16,
     "mat4": 64,  # 4 columns * vec4(16B each), column-aligned to 16
+    "float2": 8, "float3": 12, "float4": 16, "float4x4": 64,
 }
 # std140 array/struct rule: base alignment rounds up to 16B multiple. Arrays of
 # scalars/vec2/vec3 also get element stride rounded to 16.
 GLSL_DECL_RE = re.compile(r"^(mat4|vec4|vec3|vec2|float|int|uint|bool)\s+(.+)$")
+# Slang struct members: HLSL types, with an optional `row_major` storage
+# modifier (emits the same ColMajor SPIR-V storage/offsets as GLSL mat4).
+SLANG_DECL_RE = re.compile(r"^(float4x4|float4|float3|float2|float|int|uint|bool)\s+(.+)$")
 GLSL_DECLARATOR_RE = re.compile(r"^(\w+)(\[(\d+)\])?$")
 CPP_FIELD_RE = re.compile(
     r"^\s*(float|int32_t|uint32_t|uint64_t)\s+(\w+)(\[(\d+)\])?(\[(\d+)\])?\s*;\s*(//.*)?$")
@@ -85,6 +92,14 @@ def parse_glsl_block(path, block_name):
     with open(path, "r", encoding="utf-8") as f:
         text = f.read()
     m = re.search(r"uniform\s+" + re.escape(block_name) + r"\s*\{", text)
+    decl_re = GLSL_DECL_RE
+    strict_types = True
+    if not m:
+        # Native Slang form (SLANG-CONVERT): `struct <Block> { ... };` feeding a
+        # ConstantBuffer<>. Same std140 member list, HLSL type spellings.
+        m = re.search(r"struct\s+" + re.escape(block_name) + r"\s*\{", text)
+        decl_re = SLANG_DECL_RE
+        strict_types = False
     if not m:
         return None
     start = m.end()
@@ -110,7 +125,9 @@ def parse_glsl_block(path, block_name):
         stmt = " ".join(stmt.split())
         if not stmt:
             continue
-        mm = GLSL_DECL_RE.match(stmt)
+        if not strict_types and stmt.startswith("row_major "):
+            stmt = stmt[len("row_major "):]
+        mm = decl_re.match(stmt)
         if not mm:
             raise ValueError(f"UNKNOWN-TYPE/unparsed std140 member {stmt!r} in {block_name} ({path})")
         typ, declarators = mm.groups()
