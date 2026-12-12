@@ -10,24 +10,15 @@
 #include <string>
 #include <string_view>
 #include <vector>
-#ifdef _WIN32
-#define WIN32_LEAN_AND_MEAN
-#define NOMINMAX
-#include <windows.h>
-#endif
 
 namespace mc2cache {
 
-// True for symlinks and Windows reparse points (junctions, mount points). is_directory() follows both, so a link must be
+// True for symlinks and Windows junctions/mount points (MSVC reports reparse points as symlink or file_type::junction). is_directory() follows both, so a link must be
 // recognised before any traversal or remove_all: the sweep never enters, measures or deletes through a link.
 inline bool isLinkOrReparse(const std::filesystem::path& p) {
     std::error_code ec;
     const auto st = std::filesystem::symlink_status(p, ec);
     if (std::filesystem::is_symlink(st) || st.type() == std::filesystem::file_type::junction) return true;
-#ifdef _WIN32
-    const DWORD a = GetFileAttributesW(p.c_str());
-    if (a != INVALID_FILE_ATTRIBUTES && (a & FILE_ATTRIBUTE_REPARSE_POINT)) return true;
-#endif
     return false;
 }
 
