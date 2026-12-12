@@ -332,10 +332,17 @@ TEST_CASE("bounded WSI call: a parked driver call returns to the caller at the b
 TEST_CASE("bounded WSI call: destroying it while the driver still holds the call does not block") {
     auto release = std::make_shared<std::atomic<bool>>(false);
     auto exited = std::make_shared<std::atomic<bool>>(false);
-    const auto t0 = d::Clock::now();
+    auto started = std::make_shared<std::atomic<bool>>(false);
+    d::Clock::time_point t0;
     {
         d::BoundedCall call;
-        CHECK(call.run([release, exited] { while (!release->load()) std::this_thread::yield(); *exited = true; }, 20ms) == d::BoundedCall::Result::Pending);
+        CHECK(call.run([release, exited, started] { *started = true; while (!release->load()) std::this_thread::yield(); *exited = true; }, 20ms) == d::BoundedCall::Result::Pending);
+        // The bound can elapse before the worker thread is scheduled (loaded machine); a job still queued when the object dies never runs
+        // by design, so wait until the driver call is really held before destroying it.
+        const auto up = d::Clock::now() + 10s;
+        while (!started->load() && d::Clock::now() < up) std::this_thread::yield();
+        REQUIRE(started->load());
+        t0 = d::Clock::now();   // the destructor at the closing brace is what must not block
     }
     CHECK(d::Clock::now() - t0 < 1s);
     *release = true;   // let the detached thread finish before the process exits
