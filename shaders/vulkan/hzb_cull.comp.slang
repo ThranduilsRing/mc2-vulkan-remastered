@@ -1,39 +1,54 @@
+// slang-profile: spirv_1_3
 // Render-only static-prop occlusion. Bounds are projected with this draw's matrix.
 // One dispatch: each prop projects locally, picks its pyramid level and samples it
 // through a literal-index switch (a non-uniform index into a sampler array is undefined on AMD).
-#version 450
-#extension GL_GOOGLE_include_directive : require
-#extension GL_KHR_shader_subgroup_basic : require
-#extension GL_KHR_shader_subgroup_arithmetic : require
-#include "../include/gpu_abi_static_prop_instance.gen.hglsl"
-#include "../include/axis.hglsl"
-layout(local_size_x = 64) in;
+// Native Slang port of hzb_cull.comp -- interface preserved exactly (64 threads, set 0
+// bindings 0..3, push constants, subgroup reduce+elect) -- see SLANG-CONVERT batch 06.
+// Push/SSBO matrices carry `row_major` (SPIR-V ColMajor, the GLSL CPU upload); the Slang
+// value is the transpose of the GLSL matrix, so GLSL [col][row] index spellings keep their
+// text under HLSL [row][col] indexing (see docs/shaders-slang.md). The Visibility block
+// (culled word 0, visible[] from word 1) is one RWStructuredBuffer<uint> (vk_actor_cull
+// result[] spelling); slangc cannot address a trailing-array struct in a StructuredBuffer.
+
+#include "../include/gpu_abi_static_prop_instance.gen.slang"
+#include "../include/axis.slang"
+
 // Slots past the real mip count repeat the last level; lod is clamped below mipCount.
-layout(set = 0, binding = 0) uniform sampler2D levelDepth[16];
-layout(std430, set = 0, binding = 1) buffer Visibility { uint culled; uint visible[]; };
-layout(std430, set = 0, binding = 2) readonly buffer Instances { GpuStaticPropInstance instances[]; };
-struct LocalBounds { vec4 lo; vec4 hi; };
-layout(std430, set = 0, binding = 3) readonly buffer TypeBounds { LocalBounds types[]; };
-layout(push_constant) uniform Params {
+[[vk::binding(0, 0)]]
+Sampler2D<float4> levelDepth[16];
+[[vk::binding(1, 0)]]
+RWStructuredBuffer<uint> uVisibility;
+[[vk::binding(2, 0)]]
+StructuredBuffer<GpuStaticPropInstance> instances;
+struct LocalBounds { float4 lo; float4 hi; };
+[[vk::binding(3, 0)]]
+StructuredBuffer<LocalBounds> types;
+
+struct Params {
     uint count; uint reserved; uint typeCount; uint levels;
-    mat4 worldToClip;
-    vec4 viewportDepth;
-} params;
+    row_major float4x4 worldToClip;
+    float4 viewportDepth;
+};
+
+[[vk::push_constant]]
+Params params;
 
 // Ceil ladder uses exact integer 2x2 footprints, including odd extents.
-float farthestIn(sampler2D level, vec4 pixels, uint lod) {
+float farthestIn(Sampler2D<float4> level, float4 pixels, uint lod) {
     float scale = float(1u << lod);
-    ivec2 hi = textureSize(level, 0) - 1;
-    ivec2 p0 = clamp(ivec2(floor(pixels.xy / scale)), ivec2(0), hi);
-    ivec2 p1 = clamp(ivec2(floor(pixels.zw / scale)), ivec2(0), hi);
+    uint tw, th;
+    level.GetDimensions(tw, th);
+    int2 hi = int2(int(tw), int(th)) - 1;
+    int2 p0 = clamp(int2(floor(pixels.xy / scale)), int2(0), hi);
+    int2 p1 = clamp(int2(floor(pixels.zw / scale)), int2(0), hi);
     float farthest = 1.0;
     for (int y = p0.y; y <= p1.y; ++y)
         for (int x = p0.x; x <= p1.x; ++x)
-            farthest = min(farthest, texelFetch(level, ivec2(x, y), 0).r);
+            farthest = min(farthest, level.Load(int3(x, y, 0)).r);
     return farthest;
 }
 
-float farthestAtLod(vec4 pixels, uint lod) {
+float farthestAtLod(float4 pixels, uint lod) {
     switch (lod) {
         case 0u:  return farthestIn(levelDepth[0],  pixels, 0u);
         case 1u:  return farthestIn(levelDepth[1],  pixels, 1u);
@@ -58,14 +73,14 @@ float farthestAtLod(vec4 pixels, uint lod) {
 // pixel centre (k+0.5, half-open [lo,hi)) in either axis cannot rasterize a fragment. Sub-pixel boxes that straddle a centre are kept.
 // Evaluated on a fixed 1080p reference grid: lo/hi are scaled by 1080/render height (capped at 1, same both axes) so 4K culls the same
 // props as 1080 (twin: mc2hzb::ref_scale). Colour/depth static-prop path only; this shader is not used for shadow casters.
-const float kRefHeight = 1080.0;
-bool tinyBox(vec2 lo, vec2 hi) {
+static const float kRefHeight = 1080.0;
+bool tinyBox(float2 lo, float2 hi) {
     float refScale = params.viewportDepth.y > kRefHeight ? kRefHeight / params.viewportDepth.y : 1.0;
     lo *= refScale; hi *= refScale;
-    vec2 slo = floor(lo * 256.0) / 256.0;
-    vec2 shi = ceil(hi * 256.0) / 256.0;
-    vec2 ext = shi - slo;
-    bvec2 covers = lessThan(ceil(slo - 0.5) + 0.5, shi);
+    float2 slo = floor(lo * 256.0) / 256.0;
+    float2 shi = ceil(hi * 256.0) / 256.0;
+    float2 ext = shi - slo;
+    bool2 covers = (ceil(slo - 0.5) + 0.5) < shi;
     return ext.x <= 0.0 || ext.y <= 0.0 || !covers.x || !covers.y;
 }
 
@@ -74,59 +89,59 @@ bool propHidden(uint id) {
     GpuStaticPropInstance inst = instances[id];
     if (inst.typeID >= params.typeCount || types[inst.typeID].lo.w == 0) return false;
     LocalBounds local = types[inst.typeID];
-    vec2 lo = vec2(3.402823466e+38), hi = -lo;
+    float2 lo = float2(3.402823466e+38), hi = -lo;
     float nearest = 0;
     // Only wholly off-screen bounds are rejected; retain edge intersections for the HZB keep rule.
     // Leaf sway is bounded by (1.5, 0.9) world units; add two pixels for jitter/rounding.
-    vec2 viewLo = lo, viewHi = hi;
+    float2 viewLo = lo, viewHi = hi;
     bool occlusionSafe = true;
     bool projectable = true;
-    vec3 maxClip = vec3(-3.402823466e+38);
-    vec4 maxSide = vec4(-3.402823466e+38); // per side plane: max over corners of the padded inside-distance (w+x, w-x, w+y, w-y)
-    vec4 swayPad = (inst.flags & 4u) != 0u ? 1.5 * (abs(params.worldToClip[0]) + 0.6 * abs(params.worldToClip[1])) : vec4(0);
+    float3 maxClip = float3(-3.402823466e+38);
+    float4 maxSide = float4(-3.402823466e+38); // per side plane: max over corners of the padded inside-distance (w+x, w-x, w+y, w-y)
+    float4 swayPad = (inst.flags & 4u) != 0u ? 1.5 * (abs(params.worldToClip[0]) + 0.6 * abs(params.worldToClip[1])) : float4(0.0);
     for (int corner = 0; corner < 8; ++corner) {
-        vec4 p = vec4((corner & 1) != 0 ? local.hi.x : local.lo.x,
-                      (corner & 2) != 0 ? local.hi.y : local.lo.y,
-                      (corner & 4) != 0 ? local.hi.z : local.lo.z, 1);
-        precise vec3 stuff = vec3(0);
+        float4 p = float4((corner & 1) != 0 ? local.hi.x : local.lo.x,
+                          (corner & 2) != 0 ? local.hi.y : local.lo.y,
+                          (corner & 4) != 0 ? local.hi.z : local.lo.z, 1);
+        precise float3 stuff = float3(0);
         for (int a = 0; a < 3; ++a)
             for (int k = 0; k < 4; ++k) stuff[a] += p[k] * inst.modelMatrix[a][k];
-        vec4 world = vec4(mc2ToRender(stuff), 1);
-        precise vec4 clip = vec4(0);
+        float4 world = float4(mc2ToRender(stuff), 1);
+        precise float4 clip = float4(0);
         for (int a = 0; a < 4; ++a)
             for (int k = 0; k < 4; ++k) clip[a] += params.worldToClip[k][a] * world[k];
         if (any(isnan(clip)) || any(isinf(clip))) return false;
         float biasedZ = clip.z * (1.0 + params.viewportDepth.z);
         float padZ = swayPad.z * (1.0 + abs(params.viewportDepth.z));
-        maxClip = max(maxClip, vec3(clip.w + swayPad.w, biasedZ + padZ, clip.w - biasedZ + swayPad.w + padZ));
+        maxClip = max(maxClip, float3(clip.w + swayPad.w, biasedZ + padZ, clip.w - biasedZ + swayPad.w + padZ));
         {   // Side planes run before the near-plane keep: a box with every corner outside ONE side plane cannot rasterize, even when
             // a corner is behind the eye (a near-straddling ground-level box under the camera). Pad by leaf sway and 4 px.
             float pw = abs(clip.w) + swayPad.w;
-            vec2 pad = swayPad.xy + pw * 4.0 / params.viewportDepth.xy;
-            maxSide = max(maxSide, vec4(clip.w + clip.x + pad.x + swayPad.w, clip.w - clip.x + pad.x + swayPad.w,
-                                        clip.w + clip.y + pad.y + swayPad.w, clip.w - clip.y + pad.y + swayPad.w));
+            float2 pad = swayPad.xy + pw * 4.0 / params.viewportDepth.xy;
+            maxSide = max(maxSide, float4(clip.w + clip.x + pad.x + swayPad.w, clip.w - clip.x + pad.x + swayPad.w,
+                                          clip.w + clip.y + pad.y + swayPad.w, clip.w - clip.y + pad.y + swayPad.w));
         }
         if (!(clip.w > 1e-5)) { projectable = false; continue; }
-        vec3 ndc = clip.xyz / clip.w;
+        float3 ndc = clip.xyz / clip.w;
         ndc.z *= 1.0 + params.viewportDepth.z;
         if (any(isnan(ndc)) || any(isinf(ndc)) || ndc.z < 0 || ndc.z >= 1) { projectable = false; continue; }
         if (clip.w > swayPad.w + 1e-5) {
-            vec2 margin = (swayPad.xy + abs(ndc.xy) * swayPad.w) / (clip.w - swayPad.w) + 4.0 / params.viewportDepth.xy;
+            float2 margin = (swayPad.xy + abs(ndc.xy) * swayPad.w) / (clip.w - swayPad.w) + 4.0 / params.viewportDepth.xy;
             viewLo = min(viewLo, ndc.xy - margin); viewHi = max(viewHi, ndc.xy + margin);
-        } else { viewLo = vec2(-3.402823466e+38); viewHi = -viewLo; }
-        if (any(lessThanEqual(ndc.xy, vec2(-1))) || any(greaterThanEqual(ndc.xy, vec2(1)))) occlusionSafe = false;
-        vec2 pixels = (ndc.xy + 1) * 0.5 * params.viewportDepth.xy;
+        } else { viewLo = float2(-3.402823466e+38); viewHi = -viewLo; }
+        if (any(ndc.xy <= float2(-1.0)) || any(ndc.xy >= float2(1.0))) occlusionSafe = false;
+        float2 pixels = (ndc.xy + 1) * 0.5 * params.viewportDepth.xy;
         lo = min(lo, pixels); hi = max(hi, pixels);
         nearest = max(nearest, ndc.z);
     }
-    if (any(lessThan(maxClip, vec3(-1e-5))) || any(lessThan(maxSide, vec4(-1e-5)))) return true;
+    if (any(maxClip < float3(-1e-5)) || any(maxSide < float4(-1e-5))) return true;
     if (!projectable) return false;
-    if (any(lessThan(viewHi, vec2(-1))) || any(greaterThan(viewLo, vec2(1)))) return true;
+    if (any(viewHi < float2(-1.0)) || any(viewLo > float2(1.0))) return true;
     if (!occlusionSafe) return false;
     if (tinyBox(lo, hi)) return true;
     // The pyramid was built from depth drawn with the frame's sub-pixel TAA jitter (<= 0.5 px) while this
     // projection is unjittered: widen the box by that jitter plus the one texel of conservatism.
-    vec4 box = vec4(max(vec2(0), floor(lo - 0.5) - 1), min(params.viewportDepth.xy - 1, ceil(hi + 0.5) + 1));
+    float4 box = float4(max(float2(0.0), floor(lo - 0.5) - 1.0), min(params.viewportDepth.xy - 1.0, ceil(hi + 0.5) + 1.0));
     float extent = max(box.z - box.x, box.w - box.y);
     // Level 0 (a 1:1 copy of scene depth) is not built: start at 1; a coarser level only keeps more props.
     uint lod = min(1u, params.levels - 1);
@@ -134,12 +149,16 @@ bool propHidden(uint id) {
     return nearest < farthestAtLod(box, lod) - 0.00002;
 }
 
-void main() {
-    uint id = gl_GlobalInvocationID.x;
+[shader("compute")]
+[numthreads(64, 1, 1)]
+void main(uint3 tid : SV_DispatchThreadID)
+{
+    uint id = tid.x;
     // No early return: out-of-range lanes must still reach the subgroup op.
     bool inRange = id < params.count;
     bool hidden = inRange && propHidden(id);
-    if (inRange) visible[id] = hidden ? 0u : 1u;
-    uint n = subgroupAdd(hidden ? 1u : 0u);
-    if (subgroupElect() && n != 0u) atomicAdd(culled, n);
+    if (inRange) uVisibility[1u + id] = hidden ? 0u : 1u;
+    uint flag = hidden ? 1u : 0u;
+    uint n = WaveActiveSum(flag);
+    if (WaveIsFirstLane() && n != 0u) { uint old; InterlockedAdd(uVisibility[0], n, old); }
 }

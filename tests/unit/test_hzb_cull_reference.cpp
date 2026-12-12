@@ -1,5 +1,5 @@
 // tests/unit/test_hzb_cull_reference.cpp
-// Pins the CPU reference of shaders/vulkan/hzb_cull.comp (RenderCore/hzb_prop_bounds.h: project_prop + hzb_hidden)
+// Pins the CPU reference of shaders/vulkan/hzb_cull.comp.slang (RenderCore/hzb_prop_bounds.h: project_prop + hzb_hidden)
 // on synthetic reverse-Z pyramids. Every case states the expected keep bit (keep = drawn, hidden = culled).
 // The runtime [CULL_PARITY v1] check compares the GPU mask with this same reference, so these cases are its oracle.
 #include "doctest.h"
