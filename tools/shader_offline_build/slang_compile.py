@@ -157,6 +157,7 @@ def validate_reflection(raw, src, root=ROOT, allow_glsl=False):
                 errors.append(f"{r.get('name')}: descriptor {slot} has no explicit source binding")
             seen.add(slot)
             ns = {'ubos': 'ubo', 'ssbos': 'ssbo', 'images': 'image',
+                  'acceleration_structures': 'acceleration_structure',
                   'textures': 'texture', 'separate_images': 'texture',
                   'separate_samplers': 'sampler', 'acceleration_structures': 'acceleration_structure'}.get(group)
             if group == 'samplers':

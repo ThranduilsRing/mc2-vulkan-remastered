@@ -11,7 +11,7 @@ def defines(path):
 
 
 def test_frag_normal_layer_indices_match_header():
-    frag = defines(ROOT / "shaders/vulkan/terrain_tier1.frag")
+    frag = defines(ROOT / "shaders/vulkan/terrain_tier1.frag.slang")
     header = defines(ROOT / "shaders/include/terrain_mat_layers.hglsl")
     assert "MAT_LAYER_FOREST" in header and "MAT_LAYER_FOREST" in frag
     for name, idx in frag.items():

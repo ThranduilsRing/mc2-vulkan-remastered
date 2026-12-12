@@ -5,7 +5,7 @@
 // without changing terrain, water, object, overlay or vegetation callers.
 [[vk::binding(24, 0)]] Sampler2D<float4> moverShadowMap;
 struct MoverShadowFrame {
-#ifdef TERRAIN_OVERLAY_RECEIVER
+#if defined(TERRAIN_OVERLAY_RECEIVER) || defined(TERRAIN_COMPATIBILITY)
     row_major float4x4 matrix; // SPIR-V ColMajor, same bytes as the GLSL receiver.
 #else
     float4x4 matrix;
@@ -26,7 +26,11 @@ float sunShadowFloor(float dayFloor) { return lerp(dayFloor, 1.0, moverFrame.lig
 float moverShadowFloor(float dayFloor) { return lerp(dayFloor, 1.0, moverFrame.light.z); }
 
 float moverCompare(float2 uv, float depth) {
+#ifdef TERRAIN_COMPATIBILITY
+    float4 taps = step(float4(depth), moverShadowMap.Gather(uv));
+#else
     float4 taps = step(float4(depth), terrainGatherRed(moverShadowMap, uv));
+#endif
     float2 f = frac(uv / moverFrame.params.w - 0.5);
     return lerp(lerp(taps.w, taps.z, f.x), lerp(taps.x, taps.y, f.x), f.y);
 }
@@ -41,6 +45,8 @@ float moverVisibilityEx(float3 worldPos, float3 N, float slopeBias) {
     float3 samplePos = worldPos + N * moverFrame.params.z * (1.0 + slope);
 #ifdef TERRAIN_OVERLAY_RECEIVER
     float4 light = mul(transpose(moverFrame.matrix), float4(samplePos, 1.0));
+#elif defined(TERRAIN_COMPATIBILITY)
+    float4 light = mul(float4(samplePos, 1.0), moverFrame.matrix);
 #else
     float4 light = mul(moverFrame.matrix, float4(samplePos, 1.0));
 #endif
@@ -67,14 +73,18 @@ float moverVisibilityEx(float3 worldPos, float3 N, float slopeBias) {
     for (int y = -1; y <= 1; ++y) {
         for (int x = -1; x <= 1; ++x) {
             float2 offset = float2(x, y) * search;
+#ifdef TERRAIN_COMPATIBILITY
+            float4 depths = moverShadowMap.Gather(pc.xy + offset * worldToUV);
+#else
             float4 depths = terrainGatherRed(moverShadowMap, pc.xy + offset * worldToUV);
+#endif
             // Mask the gathered vector instead of looping over dynamic components.
             // Keep the scalar accumulation order so blocker depth and count agree.
             float4 d = (float4(pc.z) - depths) / moverFrame.params.y;
             bool4 near = ((depths) < (float4(pc.z - bias)));
             bool4 reach = ((d * tanT) >= (float4(length(offset) - moverFrame.params.x)));
             bool4 accept = bool4(near.x && reach.x, near.y && reach.y, near.z && reach.z, near.w && reach.w);
-#ifdef TERRAIN_OVERLAY_RECEIVER
+#if defined(TERRAIN_OVERLAY_RECEIVER) || defined(TERRAIN_COMPATIBILITY)
             // GLSL mix with a bvec4 mask selects components without arithmetic.
             float4 ds = select(accept, d, float4(0.0));
             float4 ns = select(accept, float4(1.0), float4(0.0));

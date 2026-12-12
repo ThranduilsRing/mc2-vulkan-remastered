@@ -1,0 +1,116 @@
+#ifndef __WATER_SHORE_EDGE_HGLSL__
+#define __WATER_SHORE_EDGE_HGLSL__
+
+// VK-PARITY-WATER-SHORE-1: WATER-SHORE-EDGE-1 / WATER-SHORE-MASK-1 shore-alpha
+// feather, shared VERBATIM by the GL water FS (shaders/gos_terrain_water_mdi.frag)
+// and the VK water FS (shaders/vulkan/water_geom.frag). One body, two backends.
+//
+// Modes (resolved once engine-wide by gos_WaterShoreMode()):
+//   0 = legacy per-vertex ramp only, 1 = smoothed shoreline-mask feather,
+//   2 = per-fragment signed-height feather vs the hi-res visual_height_4x
+//       sidecar (default). Missing data degrades 2 -> 1 -> 0 (has* flags).
+// heightTex: R32F, sampled with the half-texel remap so texel centres land on
+// grid vertices. maskTex: RGBA8 (R = signed dist, 0.5 = waterline, A = valid).
+// hB/mB: topLeftX, topLeftY(=maxY), spanX, spanY in world units.
+//
+// NOTE: bare float/vec types only -- no PREC qualifier (highp is a no-op in
+// desktop GL; VK declares the same).
+
+// Catmull-Rom bicubic over the R32F height grid (texel centres == grid verts).
+float wse_catmull(float t, float p0, float p1, float p2, float p3)
+{
+    return 0.5 * ((2.0 * p1) + (-p0 + p2) * t
+                + (2.0 * p0 - 5.0 * p1 + 4.0 * p2 - p3) * t * t
+                + (-p0 + 3.0 * p1 - 3.0 * p2 + p3) * t * t * t);
+}
+float wse_bicubicHeight(Sampler2D<float4> tex, float2 hn)
+{
+    int2 ts = texSize2D(tex);
+    float2 p = hn * float2(ts - int2(1));
+    int2 i = int2(floor(p));
+    float2 f = p - float2(i);
+    float col[4];
+    for (int y = 0; y < 4; ++y) {
+        int yy = clamp(i.y - 1 + y, 0, ts.y - 1);
+        float r[4];
+        for (int x = 0; x < 4; ++x) {
+            int xx = clamp(i.x - 1 + x, 0, ts.x - 1);
+            r[x] = tex.Load(int3(xx, yy, 0)).r;
+        }
+        col[y] = wse_catmull(f.x, r[0], r[1], r[2], r[3]);
+    }
+    return wse_catmull(f.y, col[0], col[1], col[2], col[3]);
+}
+
+// SHORE-FIELD-1: water thickness (waterElev - field) at this fragment from the SAME smooth field
+// mode 3 cuts the edge from (the cooked shore_field.r16f, else visual_height_4x). The depth tint
+// reads it instead of the coarse per-vertex WaterThickness, whose bilinear interpolation across
+// 128 wu triangles drew a deep-water diamond around every lone low vertex. Returns false (thick
+// untouched) outside mode 3, without the field, or outside its bounds.
+bool wse_fieldThickness(int shoreMode, int hasHeight, Sampler2D<float4> heightTex, float4 hB,
+                        float2 worldXY, float waterElev, out float thick)
+{
+    thick = 0.0;
+    if (shoreMode != 3 || hasHeight == 0) return false;
+    float2 hn;
+    hn.x = (worldXY.x - hB.x) / max(hB.z, 1e-5);
+    hn.y = (hB.y - worldXY.y) / max(hB.w, 1e-5);
+    if (hn.x < 0.0 || hn.x > 1.0 || hn.y < 0.0 || hn.y > 1.0) return false;
+    thick = waterElev - wse_bicubicHeight(heightTex, hn);
+    return true;
+}
+
+float wse_shoreFeather(float shore, int shoreMode, int hasHeight, int hasMask,
+                       Sampler2D<float4> heightTex, Sampler2D<float4> maskTex,
+                       float4 hB, float4 mB, float featherWu,
+                       float2 worldXY, float waterElev)
+{
+    int shoreModeEff = shoreMode;
+    if (shoreModeEff == 3 && hasHeight == 0) shoreModeEff = 2;   // sidecar missing -> mode 2 (-> 1 -> 0)
+    if (shoreModeEff == 3) {
+        float2 hn3;
+        hn3.x = (worldXY.x - hB.x) / max(hB.z, 1e-5);
+        hn3.y = (hB.y - worldXY.y) / max(hB.w, 1e-5);
+        if (hn3.x >= 0.0 && hn3.x <= 1.0 && hn3.y >= 0.0 && hn3.y <= 1.0) {
+            float thick = waterElev - wse_bicubicHeight(heightTex, hn3);
+            if (thick <= -0.01) return 0.0;
+            return smoothstep(0.0, max(featherWu, 0.5), thick);
+        }
+        return shore;
+    }
+    if (shoreModeEff == 2 && hasHeight == 0) shoreModeEff = 1;
+    if (shoreModeEff == 1 && hasMask   == 0) shoreModeEff = 0;
+    if (shoreModeEff == 2) {
+        // Per-fragment signed height vs the hi-res bilinear heightfield.
+        float2 hn;
+        hn.x = (worldXY.x - hB.x) / max(hB.z, 1e-5);
+        hn.y = (hB.y - worldXY.y) / max(hB.w, 1e-5);
+        if (hn.x >= 0.0 && hn.x <= 1.0 && hn.y >= 0.0 && hn.y <= 1.0) {
+            // Half-texel remap: hn spans (V-1) grid intervals; texel
+            // centres must land on grid vertices.
+            float2 ts = float2(texSize2D(heightTex));
+            float2 huv = (hn * (ts - 1.0) + 0.5) / ts;
+            float hTerr = heightTex.Sample(huv).r;
+            float shoreDist = waterElev - hTerr;   // + = underwater
+            float K = max(featherWu, 0.5);
+            float shoreH = smoothstep(-K, K * 0.5, shoreDist);
+            shore = min(shore, shoreH);
+        }
+    } else if (shoreModeEff == 1) {
+        float2 slUV;
+        slUV.x = (worldXY.x - mB.x) / max(mB.z, 1e-5);
+        slUV.y = (mB.y - worldXY.y) / max(mB.w, 1e-5);
+        if (slUV.x >= 0.0 && slUV.x <= 1.0 && slUV.y >= 0.0 && slUV.y <= 1.0) {
+            float4 sl = maskTex.Sample(slUV);
+            if (sl.a > 0.5) {
+                float maskDistWu = (sl.r - 0.5) * 256.0;   // +land / -water
+                float shoreM = 1.0 - smoothstep(-12.0, 6.0, maskDistWu);
+                shore = min(shore, shoreM);
+            }
+        }
+    }
+    // shoreModeEff == 0: legacy per-vertex ramp only (no extra term).
+    return shore;
+}
+
+#endif

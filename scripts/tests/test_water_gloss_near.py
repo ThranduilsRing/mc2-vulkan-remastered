@@ -10,15 +10,15 @@ import struct
 import math
 
 ROOT = Path(__file__).resolve().parents[2]
-SRC = (ROOT / "shaders/vulkan/water_geom.frag").read_text(encoding="utf-8")
+SRC = (ROOT / "shaders/vulkan/water_geom.frag.slang").read_text(encoding="utf-8")
 
 
 def test_foamfirst_absorbs_without_reflection_or_foam():
     block = SRC.split("if (kWaterAbsorption != 0) {", 1)[1].split("// Recover horizontal shore", 1)[0]
     assert "u_waterReflStrength" not in block and "foamMix" not in block
-    assert "exp(-vec3(0.07, 0.022, 0.024) * tintThick" in block
+    assert "exp(-float3(0.07, 0.022, 0.024) * tintThick" in block
     assert "* (1.0 + 1.0 / max(abs(eye.z), 0.25))" in block
-    assert "FragColor = vec4(transmission, 1.0 - min(transmission.r, min(transmission.g, transmission.b)))" in block
+    assert "FragColor = float4(transmission, 1.0 - min(transmission.r, min(transmission.g, transmission.b)))" in block
     assert "if (tintThick <= 0.0) discard;" in block
     previous = 0.0
     for depth in (0.0, 1.0, 10.0, 90.0):
@@ -34,8 +34,25 @@ def test_foamfirst_absorbs_without_reflection_or_foam():
     assert "dstColorBlendFactor = VK_BLEND_FACTOR_SRC_COLOR;" in absorption
     run = (ROOT / "GameOS/gameos/vulkan_water_island_run.cpp").read_text(encoding="utf-8")
     assert run.index("s->absorption.get()") < run.index("mc2::battlebench::add(mc2::battlebench::DrawWater)")
-    terrain = (ROOT / "shaders/vulkan/terrain_tier1.frag").read_text(encoding="utf-8")
-    assert "exp(-vec3(0.07, 0.022, 0.024)" not in terrain
+    terrain = (ROOT / "shaders/vulkan/terrain_tier1.frag.slang").read_text(encoding="utf-8")
+    assert "exp(-float3(0.07, 0.022, 0.024)" not in terrain
+
+
+def test_coarse_row_shares_only_identical_height_taps():
+    row = SRC.split("float4 waterSurfaceRow(", 1)[1].split("void waterSurfaceCache(", 1)[0]
+    assert "int first = min(p.x / 4, uT.mapSide - 2);" in row
+    assert "int last = min((p.x + 3) / 4, uT.mapSide - 2);" in row
+    assert "float2 a = cx == first ? left : middle;" in row
+    assert "float2 b = cx == first ? middle : right;" in row
+    # All four subcell phases, including rows reaching beyond the far edge.
+    for side in (2, 3, 128):
+        for start in range(4 * (side - 1)):
+            first, last = (min(x // 4, side - 2) for x in (start, start + 3))
+            left, middle, right = first, first + 1, last + 1
+            for x in range(start, start + 4):
+                cx = min(x // 4, side - 2)
+                pair = (left, middle) if cx == first else (middle, right)
+                assert pair == (cx, cx + 1)
 
 
 def test_water_cache_binary32_rounded_tap_escape():
@@ -58,13 +75,13 @@ def test_water_cache_binary32_rounded_tap_escape():
     cached = f32((origin + min(k, 2) + f32(grid(taps[2]) - cells[2])) / 8.0)
     assert original == 64.125 and cached == 64.0
     body = SRC.split("float waterCachedHeight(", 1)[1].split("float waterFineHeight(", 1)[0]
-    guard = "if (any(lessThan(k, ivec2(0))) || any(greaterThan(k, ivec2(3)))"
+    guard = "if (any(k < int2(0)) || any(k > int2(3))"
     fallback = "return waterFineHeight(worldXY);"
     assert guard in body and fallback in body
     assert body.index(guard) < body.index(fallback) < body.index("waterCell(raw, k)")
     assert "(k.x == 3 && t.x != 0.0)" in body
     assert "(k.y == 3 && t.y != 0.0)" in body
-    assert "if (k.x == 3) return vec4(top.ww, bottom.ww);" in SRC
+    assert "if (k.x == 3) return float4(top.ww, bottom.ww);" in SRC
 
 
 def _const(name):
@@ -129,7 +146,7 @@ def test_night_water_is_unchanged():
 def test_shader_wiring_keeps_lean_and_specular_aa():
     assert "(1.0 - clamp((0.6 * uEnv.nightState.z) / 0.6, 0.0, 1.0))" in SRC
     assert "fres = max(fres, NEAR_REFL_FLOOR * nearGloss);" in SRC
-    assert "float alpha0 = mix(WATER_ALPHA0, NEAR_ALPHA0, nearGloss);" in SRC
+    assert "float alpha0 = lerp(WATER_ALPHA0, NEAR_ALPHA0, nearGloss);" in SRC
     assert re.search(r"specAlpha2 = clamp\(alpha0 \* alpha0\s*\n\s*\+ 2\.0 \* \(waveVar", SRC)
     assert "min(2.0 * kernelVar, 0.18)" in SRC
     assert 0.0 < _const("NEAR_ALPHA0") <= _const("WATER_ALPHA0")

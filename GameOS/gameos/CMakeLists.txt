@@ -423,32 +423,10 @@ if(MC2_VULKAN)
     # vfx_vegetation_shade_rt are Slang-produced the same way (thin variant wrappers
     # carry the VFX_INDEXED / VEGETATION_SHADE_EARLY_TESTS / MC2_RT_SUN_SHADOWS defines;
     # the shade_rt wrapper keeps the rt_sun_shadow -allow-glsl bridge).
-    # Batch 08 uses the Slang glob, including the screen_shadow_rt, valley_fog_rt
-    # and color_prop_tier1_rt fragment wrappers (same output names and TLAS sets).
-    # SLANG-CONVERT batch 09: mech_skin, shadow_mech, mech_depth and mech_tier1
-    # (plus the mech_preview variant wrapper) are Slang-produced the same way.
-    # Batch 10: the Slang glob supplies overlay/decal (including both RT wrappers)
-    # and both patch vertices. Keep terrain_tier1 and its skirt fragment alias here.
-    set(MC2_VK_SHADER_BASENAMES water_geom terrain_tier1 terrain_tier1_skirt shoreline postprocess)
+    # Batches 08-11 also use the Slang glob, including every RT, preview,
+    # skirt, early-test and water reflection variant. The new fast mask is ported in S1b.
+    set(MC2_VK_SHADER_BASENAMES water_reflection_mask_fast)
     set(MC2_VK_SPV_OUTPUTS "")
-    list(APPEND MC2_VK_SHADER_BASENAMES terrain_tier1_rt)
-    set(MC2_VK_SHADER_SRC_ALIAS_terrain_tier1_rt_frag terrain_tier1)
-    set(MC2_VK_SHADER_DEFINES_terrain_tier1_rt_frag -DMC2_RT_SUN_SHADOWS=1)
-    list(APPEND MC2_VK_SHADER_BASENAMES water_geom_rt water_geom_early_rt)
-    set(MC2_VK_SHADER_SRC_ALIAS_water_geom_rt_frag water_geom)
-    set(MC2_VK_SHADER_DEFINES_water_geom_rt_frag -DMC2_RT_SUN_SHADOWS=1 -DMC2_SUN_TLAS_SET=2)
-    set(MC2_VK_SHADER_SRC_ALIAS_water_geom_early_rt_frag water_geom)
-    set(MC2_VK_SHADER_DEFINES_water_geom_early_rt_frag -DWATER_EARLY_TESTS=1 -DMC2_RT_SUN_SHADOWS=1 -DMC2_SUN_TLAS_SET=2)
-    list(APPEND MC2_VK_SHADER_BASENAMES water_reflection_mask water_reflection_mask_fast)
-    list(APPEND MC2_VK_SHADER_BASENAMES water_geom_early)
-    set(MC2_VK_SHADER_SRC_ALIAS_water_geom_early_frag water_geom)
-    set(MC2_VK_SHADER_DEFINES_water_geom_early_frag -DWATER_EARLY_TESTS=1)
-    # Output stages that bake from another basename's source: the skirt pipeline needs its
-    # own .frag.spv name but runs the main-patch fragment program, so one source feeds both.
-    # check-vk-pipeline-layout.py carries the same alias.
-    set(MC2_VK_SHADER_SRC_ALIAS_terrain_tier1_skirt_frag terrain_tier1)
-    # Mech-lab panel pass: mech_preview.frag.slang is a thin MECH_PREVIEW=1 wrapper
-    # over mech_tier1.frag.slang emitted by the Slang glob (batch 09). Loaded by vulkan_mech_island.cpp.
     # VK-PARITY-TERRAIN-2: shaders #include files from shaders/vulkan/include and the
     # shared GL/VK shaders/include/*.hglsl (e.g. terrain_light_pool.hglsl); list them as
     # DEPENDS so editing an include re-bakes the SPIR-V (the bake step has no depfile).
