@@ -21,6 +21,7 @@ L(Lead1, "MC2_ASSET_SCALE_TRACE", Bool, false, "gameos", "", "", verified),
 // history: docs/gate-history.md#MC2_ASSIMP_MECH_IMPORT
 L(Lead0Kill, "MC2_ASSIMP_MECH_IMPORT", Bool, true, "mech", "", "BT2018 mech import 1A: route mech geometry through the Assimp GLTF/FBX importer instead of the legacy MSL loader.", registry(Feature, "MC2_FEATURE_ASSIMP_MECH_IMPORT", -1, true) | verified),
 // TRACKV-CI-GATE-RESTORE-1 diagnostic trace vars
+P("MC2_BAKED_GI", Int, 0, "gameos", "", "Terrain GI prototype with lighting.mc2gi. 0 off, 1 restrained, 2 stronger bounce.", passthrough | verified),
 L(Lead0Kill, "MC2_BG_PIPELINE_COMPILE", Bool, true, "gameos", "2027-03-31", "Kill switch: =0 stops the background workers that replay last run's pipelines into the Vulkan pipeline cache at startup (mission load then compiles inline).", passthrough | verified),
 G("MC2_BG_PIPELINE_TEST_NO_RT", Bool, false, "gameos", "", "Test hook: the pipeline warm-up judges recipes as on a device without ray query (RT recipes are dropped, nothing else changes).", passthrough | verified),
 L(Lead0Kill, "MC2_BLDG_TYPE_ANIM_STATIC_ELIGIBLE", Bool, true, "props", "", "", passthrough | verified),

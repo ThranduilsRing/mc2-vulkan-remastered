@@ -66,6 +66,10 @@ float3 mv_lampPoolNormal(float3 wp, float3 macroN, float lod);
 [[vk::constant_id(31)]] const int kSp_shorelineHasMask = -1;
 #define TS_shorelineHasMask (kSp_shorelineHasMask < 0 ? uT.shorelineHasMask : kSp_shorelineHasMask)
 #undef TLP_LAMP_NORMAL
+[[vk::constant_id(19)]] const int kBakedGi = 0;
+[[vk::binding(27, 0)]] Sampler2D<float4> u_bakedGi;
+static float3 g_groundBounce = float3(0.0);
+#define TERRAIN_BAKED_GI
 #include "terrain/ground_lighting.slang"
 #include "terrain/concrete_detail.slang"
 #include "terrain/world_patch_noise.slang"   // GROUND-MOTTLE-REF3: shared world patch field (vegetation colours from it too)
@@ -856,6 +860,17 @@ void main() {
         // material = the cooked source AO where the layer carries it (grass turf, normal-texel B), else a cavity proxy from the detail-normal tilt (the stock sets have no AO map).
         if (TS_aoShapeOn || TS_aoMatOn) {
             float aoShape = mv_macroGradientB;
+            // A 1x1 descriptor denotes missing or invalid transport.
+            float3 bounce = float3(0.0);
+            if (kBakedGi != 0 && texSize2D(u_bakedGi).x > 1) {
+                float2 giUv = float2(v_worldPos.x + uT.halfMap, uT.halfMap - v_worldPos.y)
+                           / (128.0 * float(uT.mapSide - 1));
+                if (all(giUv >= float2(0.0)) && all(giUv <= float2(1.0))) {
+                    float4 transfer = u_bakedGi.SampleLevel(giUv, 0.0);
+                    aoShape = transfer.a;
+                    bounce = transfer.rgb;
+                }
+            }
             float aoMat = 1.0 - 0.45 * clamp(length(mv_cavityNormal.xy * uT.detailStrength) * 1.2, 0.0, 1.0);
             aoMat = lerp(aoMat, lerp(aoMat, mv_srcAoSum / max(mv_srcAoW, 1e-4), clamp(mv_srcAoW, 0.0, 1.0)), uT.groundAoSource);
             // The turf's AO lattice (a hex-untiled texture stretched over ~100 m) is only resolved near: as it is minified
@@ -866,6 +881,10 @@ void main() {
                 aoMat = lerp(lerp(0.9, srcMean, clamp(mv_srcAoW, 0.0, 1.0) * uT.groundAoSource), aoMat, aoFade);
             }
             float aoAll = clamp(lerp(1.0, aoShape, uT.groundAoShape), 0.0, 1.0) * clamp(lerp(1.0, aoMat, uT.groundAoMaterial), 0.0, 1.0);
+            if (kBakedGi != 0)
+                g_groundBounce = bounce * ((kBakedGi == 2 ? 1.0 : 0.5) * clamp(uT.groundAoShape, 0.0, 1.0)
+                                          * clamp(lerp(1.0, aoMat, uT.groundAoMaterial), 0.0, 1.0)
+                                          * (1.0 - cliffSun * shadow));
             g_groundAoMul = lerp(1.0, aoAll, 1.0 - cliffSun * shadow);
         }
         if (kCsmDebugMode == 14) { fragColor = float4(float3(g_groundAoMul), 1.0); GBuffer1 = float4(0.5,0.5,1.0,1.0); return; }   // ground AO multiplier

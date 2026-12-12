@@ -241,7 +241,7 @@ struct TerrainIsland : mc2vk::IslandState {
     // (g_atlasGLTex). Sampled image + view + sampler; binding 2. Keyed by the GL tex
     // name so a re-built atlas (per-mission) re-imports.
     bool descriptorsDirty[mc2vk::kMaxFramesInFlight] = {};
-    std::array<VkImageView,7> boundTextures[mc2vk::kMaxFramesInFlight]{};
+    std::array<VkImageView,8> boundTextures[mc2vk::kMaxFramesInFlight]{};
     mc2vk::ResidentTextureRef colormapTexture;
     mc2vk::OwnedSampler     colormapSamp;
     float                   sampBias = 0.0f;   // mip bias the colormap / cement / matNormal / concreteDetail samplers were built with
@@ -250,7 +250,7 @@ struct TerrainIsland : mc2vk::IslandState {
     std::array<float, 9> colormapCookParams{};
     bool          colormapReady = false;     // set once the sampled image is live
     bool          colormapBreakup = false;
-    mc2vk::ResidentTextureRef macroGradientTexture;
+    mc2vk::ResidentTextureRef macroGradientTexture, giTexture;
 
     // CEMENT/ROAD atlas sub-slice: VK-owned copy-once import of the GL cement atlas
     // (g_cementAtlasGLTex, runtime RGBA8). Sampled image + view + REPEAT sampler; binding
@@ -483,8 +483,8 @@ struct TerrainPipelineBuild {
     VkGraphicsPipelineCreateInfo gp{};
 };
 void terrain_fill_pipeline(TerrainPipelineBuild& b, const TerrainPipelineRecipe& recipe, const mc2::terrain::TerrainSpecKey* key = nullptr);
-// The terrain descriptor set (23 bindings), written once for the island and the registry.
-void terrain_set_bindings(VkDescriptorSetLayoutBinding (&b)[23]);
+// The terrain descriptor set (24 bindings), written once for the island and the registry.
+void terrain_set_bindings(VkDescriptorSetLayoutBinding (&b)[24]);
 // True when the Slang (baked ground detail) terrain shaders are the first choice on this device.
 bool terrain_use_slang(bool shaderInt64);
 

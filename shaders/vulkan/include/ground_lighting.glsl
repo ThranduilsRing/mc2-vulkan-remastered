@@ -43,6 +43,10 @@ vec3 shadeGround(vec3 baseColor, vec3 N, float normalLight, float shadow,
         // Cached burnins need the mission profile; live-lit cement already
         // received it through missionFlatLight. Applying it twice blacks pads.
         lit *= mix(uEnv.sceneLight.x * uEnv.sceneLight.yzw, vec3(1.0), flatLitShare);   // .yzw: the sun keys' live/authored flat-light ratio (1 without keys)
+#ifdef TERRAIN_BAKED_GI
+        if (kBakedGi != 0) lit *= g_groundAoMul + g_groundBounce;
+        else
+#endif
         lit *= g_groundAoMul;
         lit += poolAdd;
         // The burnin already contains mission ambient; no second ambient floor.

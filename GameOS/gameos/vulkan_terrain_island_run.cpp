@@ -701,6 +701,7 @@ static bool borrow_terrain_images(TerrainIsland* s) {
     };
     borrow(s->colormapTexture, main->colormapTexture);
     borrow(s->macroGradientTexture, main->macroGradientTexture);
+    borrow(s->giTexture, main->giTexture);
     borrow(s->cementTexture, main->cementTexture);
     borrow(s->shoreMaskTexture, main->shoreMaskTexture);
     borrow(s->materialTexture, main->materialTexture);
@@ -864,7 +865,7 @@ static int run_terrain(int w, int h, TerrainIsland* supplied = nullptr,
     { ZoneScopedN("VKIsl.Terrain.BindMoverShadow"); mc2_hitch2::Scope hs("terrain.bind_mover_shadow"); moverBound = mc2vk::bindMoverShadowDescriptors(s->device,s->set[par],&s->moverStamp[par]); }
     if (!moverBound) { setFallback("mover_receiver_unavailable"); s->disabled=true; return 0; }
     if (!bind_environment(s,par)) { setFallback("environment_slice_unavailable"); s->disabled=true; return 0; }
-    const std::array<VkImageView,7> views{s->colormapTexture.view(),s->cementTexture.view(),s->shoreMaskTexture.view(),s->matNormalTexture.view(),s->materialTexture.view(),s->macroGradientTexture.view(),s->staticVisibilityDummy.view()};
+    const std::array<VkImageView,8> views{s->colormapTexture.view(),s->cementTexture.view(),s->shoreMaskTexture.view(),s->matNormalTexture.view(),s->materialTexture.view(),s->macroGradientTexture.view(),s->staticVisibilityDummy.view(),s->giTexture.view()};
     if (s->descriptorsDirty[par] || s->boundTextures[par]!=views) {
         ZoneScopedN("VKIsl.Terrain.WriteDescriptors"); mc2_hitch2::Scope hs("terrain.write_descriptors");
         write_descriptors(s,static_cast<int>(par)); s->boundTextures[par]=views;

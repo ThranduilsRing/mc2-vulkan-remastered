@@ -41,3 +41,25 @@ def test_known_vector():
 def test_cpp_fixture():
     elev = np.array([[0, 1.5, -2.25], [100, 3.75, 0.125], [7, 8, 9.5]])
     assert height_sig(elev) == "3 08878b3b0a6edae3"
+
+
+def test_gi_hook_stages_gameplay_grid_and_loose_sidecar(tmp_path, monkeypatch):
+    import subprocess
+    import mission_sidecar
+    import mission_terrain_analyzer
+
+    heights = grid(4)
+    pak = tmp_path / "mc2_01.pak"
+    monkeypatch.setattr(mission_sidecar, "read_packets", lambda path: [path])
+    monkeypatch.setattr(mission_sidecar, "locate_mapdata", lambda packets: (0, 4, b""))
+    monkeypatch.setattr(mission_terrain_analyzer, "extract_layers", lambda *args: {"elev": heights})
+    calls = []
+    monkeypatch.setattr(subprocess, "run", lambda args, check: calls.append((args, check)))
+    output = mission_sidecar.cook_terrain_gi(Path("terrain_cook"), pak, Path("atlas.rgba"), 8, 8,
+                                             (-256, 256), 384, tmp_path)
+    assert output == tmp_path / "data/missions/mc2_01.beauty/lighting.mc2gi"
+    [(args, checked)] = calls
+    assert checked and args[1:10] == ["atlas.rgba", "8", "8", "384", str(output),
+                                      "--origin", "-256", "256", "--gi"]
+    assert args[11] == "4"
+    assert Path(args[10]).read_bytes() == heights.astype("<f4").tobytes()
