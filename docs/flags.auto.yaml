@@ -2659,7 +2659,7 @@ flags:
     default: true
     rule: Lead0Kill
     owner: terrain
-    doc: "TERRAIN-READS-2: skip terrain texture reads that cannot reach the pixel (hex cells under 1/512 weight, unused cliff flag and means); 0 = every read."
+    doc: "Skip unused terrain taps and bypass cliff sampling when displacement is uniformly one. Set to 0 to keep all reads."
     smoke_passthrough: true
     verified: true
   - name: MC2_TERRAIN_VISUAL_DISPLACE

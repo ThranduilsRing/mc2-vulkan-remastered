@@ -51,15 +51,16 @@ vec2 mv_cliffParallaxPlane(vec2 uv, vec2 viewPlane, float depth, float steps, fl
 void mv_cliffMaterial(vec3 macroN, vec3 planeLod, float blocked, inout vec3 N, inout vec3 baseColor) {
     float cb = cliffRockWeight(abs(macroN.z)) * blocked;
     if (cb <= 0.01) return;
-    // TERRAIN-READS-3 (TS_cliffFlat): the cliff displacement is 1.0 everywhere, so the march returns its start uv, the height normal is
-    // zero (it replaces the normal-map tilt) and the groove factor is 1. What is left is the blend to the macro normal; nothing is read.
+    vec3 wn = abs(macroN); wn /= (wn.x + wn.y + wn.z + 1e-5);
+    // Constant-one heights give zero tilt, but the normalization epsilon still affects groove darkening.
     if (TS_cliffFlat) {
         if (!TERRAIN_CUT_DETAIL) N = normalize(mix(N, normalize(macroN), cb));
+        float disp = wn.x + wn.y + wn.z;
+        baseColor *= mix(1.0, 0.62 + 0.38 * disp, cb);
         return;
     }
     float ts = MATV_CLIFF_TS;
     vec3 wp = v_worldPos;
-    vec3 wn = abs(macroN); wn /= (wn.x + wn.y + wn.z + 1e-5);
     vec2 uvX = wp.yz / ts;   // YZ plane
     vec2 uvY = wp.xz / ts;   // XZ plane
     vec2 uvZ = wp.xy / ts;   // XY plane
