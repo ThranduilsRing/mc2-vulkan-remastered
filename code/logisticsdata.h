@@ -188,6 +188,8 @@ public:
 	std::vector<LayoutNote>	takeLayoutNotes() { return std::move( layoutNotes ); }
 	// The one-line notice of a load that restored mechs with changes (stock loadout, or a mech that could not come back), handed out once.
 	std::string				takeLoadNotice() { return std::exchange( loadNotice, std::string() ); }
+	// After a rules-switch load (rules_switch.h): the player-visible line for what the switch removed, moved and refunded.
+	void					noteRulesSwitch();
 
 	void				setMissionCompleted();
 	long				updateAvailability();

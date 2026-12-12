@@ -2,6 +2,7 @@
 // LogisticsData: removeMechsInForceGroup, pilot ranking, save / load, setMissionCompleted and the mech / pilot / variant lookups.
 // Declared in the class headers; shared names in logisticsdata_internal.h.
 #include "pilot_pick.h"
+#include "rules_switch.h"
 #include "career_archive.h"
 #include "logistics_save_version.h"
 #include "mechlab_loc_layout.h"
@@ -269,6 +270,34 @@ void LogisticsData::resetCampaignRoster()
 	initPilots();
 	clearVariants();
 	MC2_LOG(Io, Info, "logistics: roster reset pilots={} variants={} inventory={}", std::ssize( pilots ), std::ssize( variants ), std::ssize( inventory ));
+}
+
+void LogisticsData::noteRulesSwitch()
+{
+	long removed = 0, moved = 0, refund = 0;
+	std::string names;
+	int shown = 0;
+	for ( const LayoutNote& n : layoutNotes )
+	{
+		moved += n.report.moved;
+		refund += n.refund;
+		for ( const LogisticsVariant::DroppedComponent& d : n.report.dropped )
+		{
+			++removed;
+			if ( shown < 3 && names.find( d.name ) == std::string::npos )
+			{
+				names += ( shown++ ? ", " : "" ) + d.name;
+			}
+		}
+	}
+	if ( !removed && !moved )
+		loadNotice = "Rules changed. Every mech still fits its loadout.";
+	else
+		loadNotice = std::format( "Rules changed. {} part(s) no longer fit or exist and were removed{}{}{}{}.", removed,
+			names.empty() ? "" : " (", names, names.empty() ? "" : ")",
+			moved ? std::format( "; {} part(s) were moved to free cells", moved ) : std::string() ) +
+			( refund ? std::format( " {} C-bills refunded.", refund ) : std::string() );
+	MC2_LOG( Io, Info, "rules switch: {}", loadNotice );
 }
 
 void LogisticsData::reloadForModLayers()
@@ -604,17 +633,31 @@ std::expected<void, long> LogisticsData::readSavedVariant(
 	if (!record) {
 		return std::unexpected(INVALID_FILE_NAME);
 	}
-	for (const auto& item : record->items) {
-		if (!getComponent(item.id)) {
-			return std::unexpected(INVALID_FILE_NAME);
+	LogisticsVariant::LoadoutReport report;
+	// A rules switch in a running campaign (owner 12-11: "if it would push it out, just remove it"): a part the new rules no longer have is
+	// removed from the variant and a part that no longer fits is moved or removed (setLoadout), never a rejected save. Every loaded save
+	// outside the switch keeps the strict check: an unknown part is a missing mod.
+	const bool repair = mc2::rules_switch::tolerantLoad();
+	if (repair) {
+		std::erase_if(record->items, [&](const auto& item) {
+			if (getComponent(item.id)) return false;
+			report.dropped.push_back({std::format("part #{}", item.id), item.id, 0, "no-longer-exists"});
+			return true;
+		});
+	} else {
+		for (const auto& item : record->items) {
+			if (!getComponent(item.id)) {
+				return std::unexpected(INVALID_FILE_NAME);
+			}
 		}
 	}
-	LogisticsVariant::LoadoutReport report;
-	if (package && layoutAction == mc2::mechlab_loc::SavedLayoutAction::Migrate) {
+	if ((package && layoutAction == mc2::mechlab_loc::SavedLayoutAction::Migrate) || repair) {
 		std::vector<LogisticsVariant::SavedComponent> saved;
 		for (const auto& item : record->items)
 			saved.push_back({item.id, item.x, item.y});
+		auto dropped = std::move(report.dropped);   // the parts that no longer exist, found above
 		pVariant->setLoadout(saved, &report);
+		report.dropped.insert(report.dropped.begin(), dropped.begin(), dropped.end());
 		auto migrated = pVariant->locationRecord();
 		migrated.armor = record->armor;
 		migrated.armorExplicit = record->armorExplicit;
