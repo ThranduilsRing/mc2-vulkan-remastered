@@ -6,6 +6,7 @@
 #include <string_view>
 #include <vector>
 #include "objective_text.h"
+#include "inventory_restore.h"
 
 namespace mc2purchase {
 inline bool mountInstalled(std::string_view type, bool campaign, bool units) {
@@ -44,7 +45,7 @@ inline bool identityMatches(std::string_view pack, std::string_view name,
             return lower(x) == lower(y);
         });
     };
-    return same(name, savedName) && (!savedPack || same(pack, *savedPack));
+    return same(name, savedName) && (!savedPack || same(pack, *savedPack) || mc2::inventory_restore::samePack(pack, *savedPack));
 }
 
 template<class File>

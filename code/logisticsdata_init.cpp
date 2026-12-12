@@ -570,7 +570,9 @@ mc2::prewarm::Sequence LogisticsData::loadVariants()
 	// Purchase All with an MC2X/MCO compat kit on a stock campaign: the kit's mech chassis the stock table does not own
 	// (vfs mounts their CSVs beside the kit's art) join as extra chassis. They need no table row: a fitID past the pak is
 	// a CSV-stub object type, and the mission spawns the chosen CSV (mission_movers.cpp). Without Purchase All nothing is added.
-	if ( !mc2::gate::isNonEmpty<"MC2_ACTIVE_MOD">() && mc2::rules::campaignToggle( "@purchase-all", mc2::gate::get<"MC2_PURCHASE_ALL">() ) )
+	const bool purchaseAllCompat = mc2::rules::campaignToggle( "@purchase-all", mc2::gate::get<"MC2_PURCHASE_ALL">() );
+	// A loading save that owns a compat-kit chassis needs it in the catalog without Purchase All: only those stems join (savedChassisWanted).
+	if ( !mc2::gate::isNonEmpty<"MC2_ACTIVE_MOD">() && (purchaseAllCompat || !savedChassisWanted.empty()) )
 	{
 		std::vector<std::string> candidates, taken;
 		for ( const auto& job : mechJobs )
@@ -585,6 +587,8 @@ mc2::prewarm::Sequence LogisticsData::loadVariants()
 			nextType = std::max( nextType, pc.objTypeNum + 1 );
 		for ( const std::string& stem : mc2purchase::compatOnlyStems( candidates, taken ) )
 		{
+			if ( !purchaseAllCompat && std::none_of( savedChassisWanted.begin(), savedChassisWanted.end(), [&]( const std::string& want ) { return mc2purchase::sameStem( stem, want ); } ) )
+				continue;
 			if ( stem.empty() || nextType >= mc2pkg::kPackageTypeLimit )
 				continue;
 			mechJobs.push_back({ std::string(objectPath) + stem + ".csv", nextType++, 1.0f, chassisID++ });

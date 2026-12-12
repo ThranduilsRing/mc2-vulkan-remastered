@@ -23,6 +23,7 @@
 #include <optional>
 #include <algorithm>
 #include <climits>
+#include <filesystem>
 #include <format>
 
 
@@ -345,6 +346,41 @@ std::expected<void, long> LogisticsData::load( FitIniFile& file )
 	if (auto validated = validateCampaignSave(file); !validated)
 		return validated;
 
+	// A save keeps the chassis it owns (a compat-kit mech bought under Purchase All) whatever the rules say now: the catalog must offer every
+	// chassis the file names, so one the catalog lacks makes it rebuild with those stems added (loadVariants).
+	{
+		std::vector<std::string> named;
+		long count = 0;
+		file.seekBlock("General");
+		file.readIdLong("InventoryCount", count);
+		for (long i = 0; i < count; ++i)
+			if (file.seekBlock(std::format("Inventory{}", i).c_str()) == NO_ERR)
+				if (const auto chassis = objective_text::readPlain(file, "Chassis"))
+					named.push_back(*chassis);
+		count = 0;
+		file.seekBlock("General");
+		file.readIdLong("VariantCount", count);
+		for (long i = 0; i < count; ++i)
+			if (file.seekBlock(std::format("Variant{}", i).c_str()) == NO_ERR)
+			{
+				auto chassis = objective_text::readPlain(file, "Chassis");
+				if (!chassis) chassis = objective_text::readPlain(file, "LayoutChassis");
+				if (chassis) named.push_back(*chassis);
+			}
+		savedChassisWanted = mc2::inventory_restore::savedChassisStems(named);
+		ensureMechBayDataLoaded("save-load");   // finishes a catalog build already under way, so the check below sees the whole catalog
+		if (m_phaseBComplete)
+		{
+			const bool missing = std::ranges::any_of(savedChassisWanted, [&](const std::string& stem) {
+				return std::ranges::none_of(variants, [&](const auto& v) { return mc2purchase::sameStem(std::filesystem::path(v->getFileName()).stem().string(), stem); });
+			});
+			if (missing)
+			{
+				MC2_LOG(Core, Info, "logistics: the save names a chassis the catalog lacks; rebuilding the catalog with the saved chassis");
+				reloadForModLayers();
+			}
+		}
+	}
 	ensureMechBayDataLoaded("save-load");
 	VARIANT_LIST savedVariants;
 	std::vector<LayoutNote> savedNotes;
