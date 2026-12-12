@@ -1,11 +1,13 @@
 // TERRAIN-CACHE-PROTO: the world-space terrain material cache (camera-centred toroidal clipmap).
 // The terrain fragment shader itself bakes it (kTerrainCache 2) and samples it (1, or 3 with a level tint), so the two cannot drift.
 // Albedo target: rgb = base colour after the whole material composite; a = 0.5 + 0.5*concrete - 0.5*sand.
-// Detail target: rg = detail-normal xy * 0.5 + 0.5; b = material AO; a = asphalt flag (concrete detail layer and road relief).
+// Detail target: rg = detail-normal xy * 0.5 / kCacheSlopeRange + 0.5; b = material AO, not yet faded by distance; a = asphalt flag
+// (concrete detail layer and road relief).
 [[vk::constant_id(35)]] const int kTerrainCache = 0;   // 0 off (production), 1 sample, 2 bake, 3 sample + level tint
+static const float kCacheSlopeRange = 2.0;   // the layer sum can pass 1 at its peaks
 
 struct TerrainCacheInfo {
-    float4 level[3];   // x: texel wu; y: 1 / (window wu); z: cross-fade width wu
+    float4 level[3];   // x: texel wu; y: 1 / (window wu); z: cross-fade width wu; w: 1 = live near detail (level 0 entry)
     float4 rect[3];    // resident world rectangle min.xy, max.xy (min > max: level not usable)
 };
 [[vk::binding(27, 0)]] ConstantBuffer<TerrainCacheInfo> uCache;

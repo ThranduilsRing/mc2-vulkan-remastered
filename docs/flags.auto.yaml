@@ -3,9 +3,9 @@
 # Where each gate is read, what the smoke runner forwards and what tier1_env_vars.md says are not here: ask
 # tools/repo_intel (env_var, gate_status), which scan the sources.
 generator_version: "3.0.0"
-gate_count: 424
+gate_count: 425
 registry_entry_count: 120
-verified_count: 411
+verified_count: 412
 flags:
   - name: MC2_ABL_ARG_GUARD
     kind: Bool
@@ -2490,6 +2490,14 @@ flags:
     owner: terrain
     doc: "TERRAIN-CACHE-PROTO: world-space terrain material cache (1 on, 2 on with a level tint)."
     range: {lo: 0, hi: 2, style: clamp}
+    smoke_passthrough: true
+    verified: true
+  - name: MC2_TERRAIN_CACHE_DETAIL
+    kind: Bool
+    default: true
+    rule: Lead0Kill
+    owner: terrain
+    doc: "TERRAIN-CACHE-PROTO: one live high-pass detail tap on top of the cached normal and material AO, near the camera (0 off)."
     smoke_passthrough: true
     verified: true
   - name: MC2_TERRAIN_CACHE_TEXEL

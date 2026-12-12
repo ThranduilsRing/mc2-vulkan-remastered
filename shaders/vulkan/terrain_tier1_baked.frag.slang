@@ -292,7 +292,8 @@ float3 mv_detailNormal(float4 w, float snowWeight, float2 worldXY, float macroNz
     c.texelGM = mv_detailTexelGM;
     // The material AO proxy only reads these taps while aoFade (main(), 0 once the turf is 4+ texels per pixel) is above zero; past it the
     // result is a constant, so the fully faded far ground skips the taps it used to force (exact: same pixels as before).
-    c.needAo = TS_aoMatOn && log2(max(mv_detailTexelGM * MATV_TILING.y, 1e-6)) < 2.0;
+    // The cache bake always takes them: its footprint is the cache texel, and the distance fade is applied when the tile is read.
+    c.needAo = TS_aoMatOn && (kTerrainCache == 2 || log2(max(mv_detailTexelGM * MATV_TILING.y, 1e-6)) < 2.0);
     BakedAcc acc;
     acc.dN = float2(0.0); acc.cav = float2(0.0); acc.aoSum = 0.0; acc.aoW = 0.0;
     BakedLayer l;
@@ -344,6 +345,33 @@ float3 mv_lampPoolNormal(float3 wp, float3 macroN, float lod) {
 
 #include "terrain/terrain_cement_art.slang"   // cCutLt, shadeRoadArt, shadeRoadArtTile
 #include "terrain/terrain_cache.slang"   // TERRAIN-CACHE-PROTO: kTerrainCache, terrainCacheSample
+
+// TERRAIN-CACHE-PROTO near detail: the frequencies the finest cache texel cannot hold, as one live high-pass of the strongest
+// ground layer (the tap at the pixel footprint minus the same tap at the cache texel footprint). Returns slope to add to the
+// cached detail normal; ao gets the same high-pass of the turf's source AO. Nothing once a pixel covers a texel.
+float2 terrainCacheNearDetail(float4 w, float2 wpDx, float2 wpDy, float2 uv, float2 uvDx, float2 uvDy, inout float ao) {
+    const float texel = uCache.level[0].x;
+    const float2 lenW = float2(length(wpDx), length(wpDy));
+    const float share = w.x + w.y + w.z;
+    if (uCache.level[0].w <= 0.0 || share <= 0.01 || min(lenW.x, lenW.y) >= texel) return float2(0.0);
+    int layer = MAT_LAYER_GRASS;
+    float tiling = MATV_TILING.y, boost = MATV_NORMAL_BOOST.y;
+    if (w.x > w.y && w.x > w.z) {
+        layer = MAT_LAYER_ROCK; tiling = MATV_TILING.x / 3.0; boost = MATV_NORMAL_BOOST.x / 3.0;
+    } else if (mv_forestMix > 0.5 && texSize3D(u_matNormalArray).z > MAT_LAYER_FOREST) {
+        layer = MAT_LAYER_FOREST; tiling = MATV_TILING.y * 0.8; boost = MATV_NORMAL_BOOST.y * 1.2;
+    } else if (w.z > w.y) {
+        layer = MAT_LAYER_DIRT; tiling = MATV_TILING.z; boost = MATV_NORMAL_BOOST.z;
+    }
+    const float fade = mv_detailFade(mv_detailTexelGM * tiling);
+    if (fade <= 0.0) return float2(0.0);
+    const float2 coarse = max(float2(1.0), texel / max(lenW, float2(1e-4)));
+    const float3 uvL = float3(uv * tiling, float(layer));
+    const float4 fine = u_matNormalArray.SampleGrad(uvL, uvDx * tiling, uvDy * tiling);
+    const float4 base = u_matNormalArray.SampleGrad(uvL, uvDx * tiling * coarse.x, uvDy * tiling * coarse.y);
+    if (layer == MAT_LAYER_GRASS) ao = saturate(ao + (fine.b - base.b) * w.y * uT.groundAoSource);
+    return (mv_detailDecode(fine.rgb).xy - mv_detailDecode(base.rgb).xy) * (boost * share * fade);
+}
 
 [shader("fragment")]
 void main() {
@@ -759,7 +787,7 @@ void main() {
             baseColor *= 1.0 + mv_sandGrain * SAND_GRAIN * mv_sandW;
         }
         fragColor = float4(saturate(baseColor), 0.5 + 0.5 * saturate(pureConcrete) - 0.5 * saturate(sandW));
-        GBuffer1 = float4(saturate(bakeN * 0.5 + 0.5), saturate(bakeAo), saturate(cdRoad));
+        GBuffer1 = float4(saturate(bakeN * (0.5 / kCacheSlopeRange) + 0.5), saturate(bakeAo), saturate(cdRoad));
         return;
     }
     // Continuous world derivatives, before any divergent material branch or POM.
@@ -784,6 +812,7 @@ void main() {
         float3 N = float3(0.0, 0.0, 1.0);                            // flat-up terrain normal (default)
         bool resolveLampNormal = false;
         float3 dbgBaseN = float3(0.0, 0.0, 1.0); float3 dbgDN = float3(0.0);  // CSM-BLACKOUT-RECON-1 taps
+        float cacheAo = cached ? tc.detail.b : 1.0;   // TERRAIN-CACHE-PROTO: cached material AO, plus the near high-pass below
         if (TS_detailEnabled != 0 && pureConcrete < 1.0) {
             float3 baseN = baseNormal;
             float4 detailW = mv_groundDetailWeights(materialW, baseN.z);
@@ -794,7 +823,9 @@ void main() {
                 float2 n2 = tc.detail.rg;
                 if (any(mv_groundPomShift != float2(0.0)))   // the parallax shift moves the normal lookup only
                     n2 = terrainCacheSample(v_worldPos.xy + seabedOffset + mv_groundPomShift, tcDx, tcDy).detail.rg;
-                dN = float3(n2 * 2.0 - 1.0, 0.0);
+                dN = float3((n2 * 2.0 - 1.0) * kCacheSlopeRange, 0.0);
+                dN.xy += terrainCacheNearDetail(detailW, tcDx, tcDy, detailUv + mv_groundPomShift * (uT.detailTiling / MATV_WU_PER_TILE),
+                                                detailUvDx, detailUvDy, cacheAo);
             }
             if (!cached && TS_authoredMaterialsOnly && uT.reserved220 > 1.0 && TS_detailReady != 0 &&
                 !TERRAIN_CUT_DETAIL && uT.detailStrength != 0.0)
@@ -914,10 +945,11 @@ void main() {
             // The turf's AO lattice (a hex-untiled texture stretched over ~100 m) is only resolved near: as it is minified
             // it relaxes to the texture's mean (same average darkness) instead of drawing a polka lattice of dark dots.
             float aoFade = 1.0 - smoothstep(0.0, 2.0, log2(max(mv_detailTexelGM * MATV_TILING.y, 1e-6)));
-            if (cached) aoMat = tc.detail.b;   // prefiltered by the cache mips
-            else if (aoFade < 1.0) {
+            if (cached) aoMat = cacheAo;   // baked unfaded: the same distance relaxation applies here
+            if (aoFade < 1.0) {
                 float srcMean = u_matNormalArray.SampleLevel(float3(0.5, 0.5, float(MAT_LAYER_GRASS)), 12.0).b;
-                aoMat = lerp(lerp(0.9, srcMean, clamp(mv_srcAoW, 0.0, 1.0) * uT.groundAoSource), aoMat, aoFade);
+                float srcShare = cached ? 1.0 : clamp(mv_srcAoW, 0.0, 1.0);
+                aoMat = lerp(lerp(0.9, srcMean, srcShare * uT.groundAoSource), aoMat, aoFade);
             }
             float aoAll = clamp(lerp(1.0, aoShape, uT.groundAoShape), 0.0, 1.0) * clamp(lerp(1.0, aoMat, uT.groundAoMaterial), 0.0, 1.0);
             g_groundAoMul = lerp(1.0, aoAll, 1.0 - cliffSun * shadow);
