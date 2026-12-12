@@ -190,6 +190,8 @@ public:
 	std::string				takeLoadNotice() { return std::exchange( loadNotice, std::string() ); }
 	// A mission start that could not deploy some force-group mechs: the mech bay shows this line once when the player is back.
 	void					setLoadNotice( std::string notice ) { loadNotice = std::move( notice ); }
+	// After a rules-switch load (rules_switch.h): the player-visible line for what the switch removed, moved and refunded.
+	void					noteRulesSwitch();
 
 	void				setMissionCompleted();
 	long				updateAvailability();
