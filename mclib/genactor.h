@@ -172,6 +172,9 @@ class GenericAppearance : public ObjectAppearance
 		float										pitch;
 		
 		long										status;
+		// Tick-owned status (MC2_STATIC_PRESENT_COMMIT): the sim worker records it, presentation applies it via flushSimEvents.
+		long										simStatus_ = OBJECT_STATUS_NORMAL;
+		long simStatusView() const;
 			
 		float										OBBRadius;
 		
