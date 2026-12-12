@@ -1,3 +1,4 @@
+#include "../GameOS/gameos/hitch_stats.h"
 #include "tick_commit.h"
 //***************************************************************************
 //
@@ -882,7 +883,7 @@ void Carnage::drawPacket (const mc2::render_view::FxPacket& view, const mc2::ren
 			drawInfo.m_parentToWorld = &shapeOrigin;
 
 			if (!MLRVertexLimitReached)
-				gosEffect->Draw(&drawInfo);
+				{ mc2_hitch2::Scope zFx("fx.carnage"); gosEffect->Draw(&drawInfo); }
 		}
 	}
 }
