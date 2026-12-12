@@ -780,6 +780,8 @@ def test_verify_scoped_pytest_overlaps_build(tmp_path, monkeypatch):
     (tmp_path / "build64-ninja/build.ninja").touch()
     for name in ("ninja_build", "run_scripts_tests", "run_tools_tests"):
         (tmp_path / f"scripts/{name}.py").touch()
+    (tmp_path / "tests").mkdir()
+    (tmp_path / "tests/test_scoped.py").touch()   # verify keeps only listed modules that exist
     barrier = threading.Barrier(3)
     commands = []
     def listed(cmd, **kw):
