@@ -11,6 +11,7 @@
 #include "visual_tuning_profile.h"
 #include "vk_dynamic_rendering.h"
 #include "vk_gpu_profile.h"
+#include "terrain_field_store.h"
 
 #include <algorithm>
 #include <cmath>
@@ -45,7 +46,6 @@ struct Hash {
 }  // namespace
 
 struct TerrainCache {
-    bool live = false;   // real images and a bake pipeline (gate on, main island)
     mc2vk::OwnedImage albedo, detail;
     mc2vk::OwnedImageView albedoArray, detailArray, albedoLayer[kLevels], detailLayer[kLevels];
     mc2vk::OwnedSampler sampler;
@@ -74,6 +74,7 @@ bool makeArray(TerrainIsland* s, TerrainCache& c, mc2vk::OwnedImage& img, mc2vk:
     ici.tiling = VK_IMAGE_TILING_OPTIMAL;
     ici.usage = VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT;
     VmaAllocationCreateInfo aci{};
+    aci.flags = VMA_ALLOCATION_CREATE_WITHIN_BUDGET_BIT;
     aci.usage = VMA_MEMORY_USAGE_AUTO_PREFER_DEVICE;
     if (!img.create(s->allocator, s->device, ici, aci, name)) return false;
     VkImageViewCreateInfo vci{VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO};
@@ -156,19 +157,42 @@ bool buildBakePipeline(TerrainIsland* s, TerrainCache& c) {
 
 }  // namespace
 
+bool terrainCacheSupported(VkPhysicalDevice phys) {
+    if (!phys || !terrainCacheMode()) return false;
+    VkFormatProperties fmt{};
+    vkGetPhysicalDeviceFormatProperties(phys, kFormat, &fmt);
+    constexpr auto required = VK_FORMAT_FEATURE_BLIT_SRC_BIT | VK_FORMAT_FEATURE_BLIT_DST_BIT |
+                              VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT;
+    if ((fmt.optimalTilingFeatures & required) != required) return false;
+    VkImageFormatProperties image{};
+    if (vkGetPhysicalDeviceImageFormatProperties(phys, kFormat, VK_IMAGE_TYPE_2D, VK_IMAGE_TILING_OPTIMAL,
+            VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT |
+            VK_IMAGE_USAGE_TRANSFER_DST_BIT, 0, &image) != VK_SUCCESS ||
+        image.maxExtent.width < kSide || image.maxExtent.height < kSide ||
+        image.maxMipLevels < kMips || image.maxArrayLayers < kLevels) return false;
+
+    uint64_t budget, usage, allocated;
+    constexpr uint64_t reserve = 512ull << 20;   // two 4096-square RGBA8 arrays with five mips
+    return mc2vk::getOrCreateEngineVulkanContext().deviceLocalMemory(budget, usage, allocated) &&
+           budget > usage && budget - usage >= reserve;
+}
+
 bool terrainCacheInit(TerrainIsland* s) {
     auto c = std::make_shared<TerrainCache>();
-    c->live = terrainCacheMode() != 0 && !s->planar;
-    const uint32_t side = c->live ? kSide : 1, mips = c->live ? kMips : 1;
+    if (!buildBakePipeline(s, *c)) return false;
+    constexpr uint32_t side = kSide, mips = kMips;
     if (!makeArray(s, *c, c->albedo, c->albedoArray, c->albedoLayer, side, mips, "terrain.cache.albedo") ||
         !makeArray(s, *c, c->detail, c->detailArray, c->detailLayer, side, mips, "terrain.cache.detail")) {
-        vlog("terrain cache: image creation failed."); return false;
+        return false;
     }
     VkSamplerCreateInfo sci{VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO};
     sci.magFilter = sci.minFilter = VK_FILTER_LINEAR;
     sci.mipmapMode = VK_SAMPLER_MIPMAP_MODE_LINEAR;
     sci.addressModeU = sci.addressModeV = sci.addressModeW = VK_SAMPLER_ADDRESS_MODE_REPEAT;   // toroidal windows
-    sci.anisotropyEnable = VK_TRUE; sci.maxAnisotropy = 8.0f;
+    VkPhysicalDeviceProperties props{};
+    vkGetPhysicalDeviceProperties(s->phys, &props);
+    sci.anisotropyEnable = mc2vk::profile::featureEnabled(mc2vk::getOrCreateEngineVulkanContext().profile(), "samplerAnisotropy");
+    sci.maxAnisotropy = std::min(8.0f, props.limits.maxSamplerAnisotropy);
     sci.maxLod = VK_LOD_CLAMP_NONE;
     if (!mc2vk::create(c->sampler, s->device, [&](auto* h) { return vkCreateSampler(s->device, &sci, nullptr, h); })) return false;
     if (!make_buffer(s, c->zeroInfo, sizeof(CacheInfo), VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT, true, "terrain.cache.zeroInfo")) return false;
@@ -193,25 +217,34 @@ void terrainCacheWriteDescriptors(TerrainIsland* s, int parity) {
     vkUpdateDescriptorSets(s->device, 3, w, 0, nullptr);
 }
 
-std::optional<TerrainCacheBake> terrainCacheUpdate(TerrainIsland* s, const Mc2TerrainTier1Feed& feed, const TerrainFrameUBO& u, uint32_t parity) {
+TerrainCacheBake terrainCacheUpdate(TerrainIsland* s, const Mc2TerrainTier1Feed& feed, const TerrainFrameUBO& u, uint32_t parity) {
     TerrainCacheBake out{};
     TerrainCache* c = s->materialCache.get();
     // Authored-only materials (moon biome) keep the live shader: the bake does not carry their detail normal.
-    if (!c || !c->live || u.reserved220 != 0.0f) return out;
-    if (!c->bakePipe && !buildBakePipeline(s, *c)) { vlog("terrain cache: bake pipeline failed."); return std::nullopt; }
+    if (!c || u.reserved220 != 0.0f) return out;
     auto& rctx = mc2vk::getOrCreateEngineVulkanContext();
+    // Reserve before publishing residency. Zero texel size selects live shading for this slot.
+    const mc2vk::FrameAlloc slice = rctx.frameAlloc(sizeof(CacheInfo));
+    if (!slice) {
+        terrainCacheWriteDescriptors(s, parity);
+        return out;
+    }
 
     // Keys. Hard: the cache content is meaningless (new map, colormap arriving). Soft: it is out of date and gets rebaked in place.
     Hash hard;
     hard.add(u.mapSide, u.halfMap, u.colormapReady, u.atlasTopLeftX, u.atlasTopLeftY, u.atlasOneOverWorldUnits);
+    if (const auto* fields = gos_TerrainFieldStore()) hard.add(fields->heightGeneration());
+    hard.add(s->colormapVersionImported, s->colormapShoreVersionImported, s->colormapCookParams,
+             s->colormapBreakup, s->shoreMaskVersionImported, s->grassAlbedoTexture.view(),
+             s->concreteDetailTexture.view(), u.groundAoMaterial, u.groundAoSource);
     Hash soft;
     soft.add(u.useCement, u.cementLayerCount, u.cementWUPT, u.useTransitionMask, u.cementDiagConnect, u.lightingEnabled, u.detailEnabled,
              u.detailReady, u.reserved220, u.nfhStrength, u.detailTiling, u.detailStrength, u.visualSide, u.missionFlatR, u.missionFlatG,
              u.missionFlatB, u.tintRock, u.tintGrass, u.tintDirt, u.tintConcrete, u.tintSnow, u.tintStrengthScale, u.snowBrightnessDampen,
              u.vegetationEnabled, u.groundMottleOn, u.groundRockLook, u.shorelineOn, u.shorelineWaterElev, u.concreteDetail,
-             u.groundAoSource, u.bakedDetail, u.normalFlatPeriod, u.normalFlatStrength, u.normalSlopePeriod, u.normalSlopeStrength,
+             u.bakedDetail, u.normalFlatPeriod, u.normalFlatStrength, u.normalSlopePeriod, u.normalSlopeStrength,
              u.normalCliffPeriod, u.normalCliffStrength, u.normalCementPeriod, u.normalCementStrength);
-    soft.add(s->heightVersionCopied, s->cementVersionCopied, s->visualHeightVersionCopied, s->colormapVersionImported,
+    soft.add(s->heightVersionCopied, s->cementVersionCopied, s->visualHeightVersionCopied,
              s->cementVersionImported, s->materialSurfaceVersion, s->materialTypesVersion, s->materialControlVersion,
              s->materialCoverageVersion, s->matNormalVersionImported, s->bakedDetailVersion, s->forestTreeVersionImported);
     {
@@ -321,8 +354,6 @@ std::optional<TerrainCacheBake> terrainCacheUpdate(TerrainIsland* s, const Mc2Te
             info.rect[l][0] = info.rect[l][1] = 1.0e9f; info.rect[l][2] = info.rect[l][3] = -1.0e9f;
         }
     }
-    const mc2vk::FrameAlloc slice = rctx.frameAlloc(sizeof(CacheInfo));
-    if (!slice) return std::nullopt;
     std::memcpy(slice.ptr, &info, sizeof(info));
     const VkDescriptorBufferInfo bi{slice.buffer, slice.offset, sizeof(CacheInfo)};
     VkWriteDescriptorSet w{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};

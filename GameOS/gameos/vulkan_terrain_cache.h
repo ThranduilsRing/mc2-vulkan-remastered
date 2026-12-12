@@ -1,4 +1,4 @@
-// TERRAIN-CACHE-PROTO (gate MC2_TERRAIN_CACHE, default off): world-space terrain material cache, a camera-centred toroidal
+// TERRAIN-CACHE-PROTO (gate MC2_TERRAIN_CACHE, default on): world-space terrain material cache, a camera-centred toroidal
 // clipmap of the composited terrain material. Baked by the terrain fragment shader itself (shaders/vulkan/terrain/terrain_cache.slang).
 #ifndef VULKAN_TERRAIN_CACHE_H
 #define VULKAN_TERRAIN_CACHE_H
@@ -7,7 +7,6 @@
 
 #include <cstdint>
 #include <memory>
-#include <optional>
 #include <vector>
 
 struct Mc2TerrainTier1Feed;
@@ -32,12 +31,12 @@ struct TerrainCacheBake {
     explicit operator bool() const { return !tiles.empty(); }
 };
 
-// Creates the set-0 resources of bindings 27-29 (stand-ins while the gate is off or on the reflection island). False: the island cannot run.
+// Warm-up and runtime share the device checks. Only runtime allocates the cache.
+bool terrainCacheSupported(VkPhysicalDevice phys);
 bool terrainCacheInit(TerrainIsland* s);
 void terrainCacheWriteDescriptors(TerrainIsland* s, int parity);
 // After the slot wait: pick this frame's tiles and publish the resident rectangles in set[parity] binding 27.
-// Empty result: a failure. A result with no pipe: the cache is off, nothing to record.
-std::optional<TerrainCacheBake> terrainCacheUpdate(TerrainIsland* s, const Mc2TerrainTier1Feed& feed, const TerrainFrameUBO& frame, uint32_t parity);
+TerrainCacheBake terrainCacheUpdate(TerrainIsland* s, const Mc2TerrainTier1Feed& feed, const TerrainFrameUBO& frame, uint32_t parity);
 // Outside a render pass, before the terrain pass that samples the cache.
 void terrainCacheRecord(mc2vk::VulkanContext& ctx, VkCommandBuffer cb, const TerrainCacheBake& bake, VkPipelineLayout layout,
                         VkDescriptorSet set, const uint32_t (&dynOffs)[4]);
