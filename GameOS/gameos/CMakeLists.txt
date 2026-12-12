@@ -427,16 +427,13 @@ if(MC2_VULKAN)
     # and color_prop_tier1_rt fragment wrappers (same output names and TLAS sets).
     # SLANG-CONVERT batch 09: mech_skin, shadow_mech, mech_depth and mech_tier1
     # (plus the mech_preview variant wrapper) are Slang-produced the same way.
-    set(MC2_VK_SHADER_BASENAMES water_geom terrain_tier1 terrain_tier1_skirt terrain_overlay_tier1 terrain_decal_tier1 shoreline postprocess)
+    # Batch 10: the Slang glob supplies overlay/decal (including both RT wrappers)
+    # and both patch vertices. Keep terrain_tier1 and its skirt fragment alias here.
+    set(MC2_VK_SHADER_BASENAMES water_geom terrain_tier1 terrain_tier1_skirt shoreline postprocess)
     set(MC2_VK_SPV_OUTPUTS "")
     list(APPEND MC2_VK_SHADER_BASENAMES terrain_tier1_rt)
     set(MC2_VK_SHADER_SRC_ALIAS_terrain_tier1_rt_frag terrain_tier1)
     set(MC2_VK_SHADER_DEFINES_terrain_tier1_rt_frag -DMC2_RT_SUN_SHADOWS=1)
-    list(APPEND MC2_VK_SHADER_BASENAMES terrain_overlay_tier1_rt terrain_decal_tier1_rt)
-    set(MC2_VK_SHADER_SRC_ALIAS_terrain_overlay_tier1_rt_frag terrain_overlay_tier1)
-    set(MC2_VK_SHADER_DEFINES_terrain_overlay_tier1_rt_frag -DMC2_RT_SUN_SHADOWS=1 -DMC2_SUN_TLAS_SET=2)
-    set(MC2_VK_SHADER_SRC_ALIAS_terrain_decal_tier1_rt_frag terrain_decal_tier1)
-    set(MC2_VK_SHADER_DEFINES_terrain_decal_tier1_rt_frag -DMC2_RT_SUN_SHADOWS=1 -DMC2_SUN_TLAS_SET=2)
     list(APPEND MC2_VK_SHADER_BASENAMES water_geom_rt water_geom_early_rt)
     set(MC2_VK_SHADER_SRC_ALIAS_water_geom_rt_frag water_geom)
     set(MC2_VK_SHADER_DEFINES_water_geom_rt_frag -DMC2_RT_SUN_SHADOWS=1 -DMC2_SUN_TLAS_SET=2)

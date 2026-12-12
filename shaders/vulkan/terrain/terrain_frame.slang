@@ -1,18 +1,15 @@
 #include "glsl_compat.slang"
-// terrain_frame_vk.glsl -- VK-PARITY-OVERLAY-1: the terrain island's set-0 resource
-// declarations + lighting/shadow helpers, shared by the VK terrain OVERLAY / DECAL
-// fragment shaders (terrain_overlay_tier1.frag, terrain_decal_tier1.frag). The overlay
-// pass reuses the terrain island's descriptor set 0 (same TerrainFrameUBO slot layout,
-// cement atlas/words, light pool, static/dynamic/CSM shadow maps) so overlays see the
-// SAME lighting inputs as the terrain they sit on.
-// The fragment-side set-0 resources and shadow helpers live here; the UBO block itself is in
-// terrain_frame_ubo_vk.glsl so vertex stages share the same declaration.
-// The INCLUDER must enable GL_GOOGLE_include_directive and define PREC.
+// Set 0 is shared by the baked terrain, overlay and decal passes. The latter
+// two mirror GLSL matrix storage and have no baked-quality specializations.
 #ifndef TERRAIN_FRAME_VK_GLSL
 #define TERRAIN_FRAME_VK_GLSL
 #include "lighting.slang"
 
+#ifdef TERRAIN_OVERLAY_RECEIVER
+#include "../include/terrain_frame_ubo_vk_set0.slang"
+#else
 #include "../include/terrain_frame_ubo_vk.slang"
+#endif
 #include "../include/environment_ubo_vk.slang"   // uEnv: the per-frame mission environment block (binding 26)
 #include "mover_shadow.slang"
 
@@ -43,6 +40,7 @@ struct PoolLight {
 [[vk::binding(19, 0)]] Sampler2D<float4> u_localShadowAtlas;
 #define MC2_LOCAL_SHADOW_ATLAS 1
 #define TLP_CEMENT_WORD(i) uC_cementWordsF[i]
+#ifndef TERRAIN_OVERLAY_RECEIVER
 // Quality states that are fixed for a mission (TerrainSpecKey::quality): specialised so a lean pipeline carries none of the dead branches (VGPR/ICache);
 // -1 keeps the uniform path for generic pipelines.
 [[vk::constant_id(32)]] const int kSp_bakedDetail = -1;
@@ -51,6 +49,7 @@ struct PoolLight {
 #define TS_aoShapeOn (kSp_aoShape < 0 ? (uT.groundAoShape > 0.0) : (kSp_aoShape != 0))
 [[vk::constant_id(34)]] const int kSp_aoMat = -1;
 #define TS_aoMatOn (kSp_aoMat < 0 ? (uT.groundAoMaterial > 0.0) : (kSp_aoMat != 0))
+#endif
 #define TLP_POOL_BUDGET uT._lightPad0   // per-cell pool light cap, 0 = unlimited
 #include "terrain_light_pool.slang"
 // Night ground uses a prelit receiver scale; the weather-dimmed camera ambient

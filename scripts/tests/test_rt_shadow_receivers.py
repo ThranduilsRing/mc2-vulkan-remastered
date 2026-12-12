@@ -9,8 +9,8 @@ from pathlib import Path
 SHADERS = Path(__file__).resolve().parents[2] / "shaders" / "vulkan"
 RECEIVERS = {
     "terrain_tier1.frag": "terrainDynamicShadow",
-    "terrain_overlay_tier1.frag": "terrainDynamicShadow",
-    "terrain_decal_tier1.frag": "terrainDynamicShadow",
+    "terrain_overlay_tier1.frag.slang": "terrainDynamicShadow",
+    "terrain_decal_tier1.frag.slang": "terrainDynamicShadow",
     "vfx_vegetation.frag.slang": "terrainDynamicShadow",
     "screen_shadow_csm.frag.slang": "moverVisibilityEx",
 }
