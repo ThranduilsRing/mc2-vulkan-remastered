@@ -8,6 +8,32 @@ Recipe: `tools/box/tsan_run.sh` on the box (clang-20 + libc++ `-DMC2_TSAN=ON`, `
 - separation-3 (`scenarioTime` in ControlGui::renderChatText; `TG_Shape::lastTurnTransformed` via Tree render Touch): 56373d79c0 (draw reads the render clock, static draw records).
 - linux-imgui-tsan-1: 3b8441537d. race-fix-1 (renderView reads view.position): 35853b9199. sidecar-race-1 (File::lastError, VFS counters): c3a10d0c15.
 
-## Current main 065c991be7
-- mc2_01, early kick ON, TSan: 900 frames, 0 data-race reports. mc2_24: not covered (lavapipe SEGV at frame 2, reproduces without TSan; NVIDIA ICD cannot run under TSan). Residual pairs: none observed.
-- Audit census (AUDIT=2, plain lavapipe): no `[SIM_OVERLAP v1] VIOLATION` sites on mc2_01 (540 frames). Bldg draw-record audit field sites seen (log tag BLDG_DRAW_AUDIT, counted by hand from the game logs, not by the tool): rotation (Nav1), position (S_LightWall, Shack, LookoutTower), teamId and homeTeamRelationship (LookoutTower): draw record versus live Bldg field differs; mc2_10 stopped at frame 5 after its lavapipe SEGV.
+## Current main 4904ddad2e: valid mc2_24 coverage (ENGINE-ARCH-01.2 rerun)
+Evidence dir G:/mc2-proofs/engine-arch-01-2/ (copies of the box reports; generated table tsan-pairs.md).
+- Cause of the earlier "lavapipe SEGV at frame 2": a cold Vulkan pipeline cache. Plain (no TSan) lavapipe control, identical config, 3 attempts: attempt 1 cold (`VK_PIPECACHE status=rejected`) died at frame 2 with "Vulkan present worker hung: no seal for 30 s" (rc=3); attempts 2 and 3 (`status=warm`) ran clean, rc=0, 600 and 410 frames [4904ddad, tsan-ctl/game-mc2_24-{1,2,3}.log, MEASURED]. Recipe: warm the cache with one throwaway attempt first; never count a cold attempt.
+- TSan run (clang-20 + libc++, -DMC2_TSAN=ON; 12 `__tsan_read*` symbols in mc2-tsan, 0 in the plain exe), MC2_SIM_OVERLAP=1 MC2_SIM_EARLY_KICK=1, LP_NUM_THREADS=4, warm cache, mc2_24 1500 s: 6480 frames (shutdown frames=6515), 0 `WARNING: ThreadSanitizer`, 0 DEADLYSIGNAL, 0 present stalls, 0 VIOLATION, rc=0 [4904ddad, tsan-k1/game-mc2_24-1.log, MEASURED]. Coverage is bounded by what mc2_24 smoke exercises (no selection, no player orders).
+- Census (plain, AUDIT=2, early kick): 0 `[SIM_OVERLAP v1] VIOLATION` lines on mc2_01 (101 frames) and mc2_24; BLDG_DRAW_AUDIT (draw record vs live Bldg field, a staleness audit, not a race): mc2_01 rotation Nav1 x2, mc2_24 position S_LightWall x5 [tsan-cen/, MEASURED]. The mc2_24 census attempt hit the row timeout while sharing the box with the TSan run (partial coverage).
+
+## Cross-thread read/write audit (sim worker vs main/render under early kick)
+Classes: snapshot-owned (draw reads an extract-time record or render-view copy), guarded (an owner assert reports a violation; Main-only by contract), benign (gated off or read-only), race-candidate (live read the smoke does not exercise).
+| Site (file:line) | Reads / writes | Class |
+|---|---|---|
+| code/gameobj.h:412,546 `assertLiveSimRead` getAppearance/getPosition | live GameObject read inside the render fence | guarded (fence at AUDIT>=2; 0 hits) |
+| mclib/bdactor_render.cpp:77, :597; mclib/genactor_frame.cpp:53 | Bldg/Tree/Generic draw from the extract record | snapshot-owned (DRAW_RECORD fallback=0 in census) |
+| mclib/gosfx/effect.cpp:795 | gosFX effect draw | snapshot-owned (effect clones staged, render_view_store.cpp:48) |
+| mclib/bdactor_render.cpp:819; mclib/genactor_frame.cpp:144 | selection bars/brackets read LIVE bounds (drawBars/drawSelectBrackets) | RACE-CANDIDATE: only when an actor is selected; not exercised by mc2_24/mc2_01 smoke |
+| code/missiongui.cpp:559 | pilot HUD reads possessed mech live | guarded: drawKickEarly defers the tick past DrawScreen while the HUD is up (sim_overlap.cpp:249) |
+| mclib/terrain_render.cpp:130,157 | legacy mine cells / debug cell overlays read live cell flags | benign by default (MC2_TERRAIN_INDIRECT_MINE=0 / debug toggles only) |
+| code/impact_presentation.cpp:246; GameOS/gameos/gameosmain.cpp:1218,1235; code/job_system.cpp:315 | extract and sim-domain jobs on Main | guarded (tick quiescent by construction) |
+| code/mission_update.cpp:344, code/pilot_drive.cpp:681,1265, code/tick_commit.cpp:60, GameOS/gameos/gameos.cpp:251, mclib/appearance_rng.cpp:50,56 | Main logic phase touching sim-owned state | guarded (assertSimQuiescent) |
+| Main-only entries (assertMainThread / Owner::Main): code/render_view_store.cpp:28-70, tick_commit.cpp:38-82, weather.cpp:196-250, mclib/camera_update.cpp:184, camera.h:1313-1413, soundsys.cpp:552-1018, bdactor_update.cpp:565, bdactor_tree.cpp:353, genactor_frame.cpp:448, gvactor_update.cpp:87,581, mech3d_update.cpp:396, mech3d_geometry.cpp:229, texture_assets.cpp:522-545, prewarm.h:60-109, code/radio.cpp:188, forcegroupbar.cpp:791, objmgr_misc.cpp:157, objtype.cpp:587, mclib/stuff/random.cpp:113, appearance_rng.cpp:22,31 | presentation writes, queues, RNG | guarded (owner asserts; zero violations in census) |
+| Render/Present-owner entries: mclib/tgl.cpp:80-104, vk_object_lights.cpp:495,541, GameOS/gameos/gameos_graphics_capi.cpp:47-654, vulkan_context.cpp (init..retire), engine_present_vk.cpp:2059,2562,3386, present_thread.cpp:203, vk_deferred_destroy.h | GPU mutation | guarded (requireOwner aborts) |
+| mclib/apprtype.cpp:243,350 | numUsers / registry on Sim only | guarded |
+
+Residual TSan races observed: none. Historical pairs: above (all fixed).
+
+## Ranked proposals (nothing applied; each needs its own slice)
+1. Selection overlays (bdactor_render.cpp:819, genactor_frame.cpp:144): draw bars/brackets from an extract-time bounds record (ENGINE-ARCH-01.5 selected-overlay slice). Until then a selected static actor under early kick is the one known live read.
+2. Add a scripted selection and move order to the TSan mission recipe so selection/order reads are exercised, then rerun TSan.
+3. Warm-up attempt in tools/box/tsan_run.sh (or a longer present-worker seal timeout on software ICDs) so a cold pipeline cache cannot abort an attempt.
+4. mc2_10 (night) TSan coverage; explain the BLDG_DRAW_AUDIT record-vs-live diffs (S_LightWall position, Nav1 rotation) before 01.8.
