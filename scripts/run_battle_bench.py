@@ -196,6 +196,7 @@ def sha_file(path):
 def content_identity(install):
     # Stock is pinned: inactive mod payloads do not participate in file resolution.
     files = set(install.glob("*.fst"))
+    files.update(p for p in (install / "paks").rglob("*.mc2pak") if p.is_file())
     for directory in ("data", "assets", "shaders"):
         files.update(p for p in (install / directory).rglob("*") if p.is_file()
                      and not any(x.lower() in {"cache", ".cache", "debug_state"} for x in p.parts)

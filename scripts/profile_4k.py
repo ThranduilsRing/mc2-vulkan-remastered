@@ -556,11 +556,15 @@ def timing_clocks(enabled, directory):
 QUIET_RECHECK_S = 10.0   # under the lease three quiet samples must arrive within this, else the lease goes back
 
 
+class ExecutableChanged(RuntimeError):
+    """The install changed while waiting for capture admission."""
+
+
 class QuietLost(RuntimeError):
     """Admission failed before the game started."""
 
 
-def run_one(args, name, d, exe, arm_env, label, *, out, scenario, size, cores, quiet_pct, timing, stable_clocks, lease, gate):
+def run_one(args, name, d, exe, arm_env, label, *, exe_hash, out, scenario, size, cores, quiet_pct, timing, stable_clocks, lease, gate):
     """One game run of one scene (and arm): quiet gate, exclusive XTX window, machine-load receipt.
     Owner rule 12-11: the quiet lease covers this one run only and is never held while waiting on the quiet gate."""
     tag = f"{name}" + (f" arm {label}" if label else "")
@@ -586,7 +590,7 @@ def run_one(args, name, d, exe, arm_env, label, *, out, scenario, size, cores, q
             raise QuietLost(f"{tag}: CPUs {cores} still busy (need <{quiet_pct}%)")
         try:
             with (capture_lease(f"profile-4k {out.name} {tag}", args.drain_wait_s, remaining=remaining) if timing else contextlib.nullcontext()):
-                capture_one(args, name, d, exe, arm_env, label, remaining=remaining, gate=gate, quiet=quiet, scenario=scenario, size=size, cores=cores,
+                capture_one(args, name, d, exe, arm_env, label, exe_hash=exe_hash, remaining=remaining, gate=gate, quiet=quiet, scenario=scenario, size=size, cores=cores,
                             quiet_pct=quiet_pct, timing=timing, stable_clocks=stable_clocks, lease=lease)
             break
         except QuietLost as e:
@@ -600,7 +604,7 @@ def run_one(args, name, d, exe, arm_env, label, *, out, scenario, size, cores, q
         gate["passed"] += 1
 
 
-def capture_one(args, name, d, exe, arm_env, label, *, remaining, gate, quiet, scenario, size, cores, quiet_pct, timing, stable_clocks, lease):
+def capture_one(args, name, d, exe, arm_env, label, *, exe_hash, remaining, gate, quiet, scenario, size, cores, quiet_pct, timing, stable_clocks, lease):
     """The game run itself; a timing run is called under the quiet lease."""
     with (OnscreenLock(remaining) if args.onscreen else contextlib.nullcontext()):
         window = lease.exclusive_window("profile-4k XTX timing", timeout_s=min(remaining(), max(30.0, quiet_lease.remaining_s() - 60.0))) if timing else lease.shared_window()
@@ -618,6 +622,8 @@ def capture_one(args, name, d, exe, arm_env, label, *, remaining, gate, quiet, s
             d.mkdir(parents=True, exist_ok=True)
             with timing_clocks(stable_clocks, d), rbb.hold_install(exe.parent), arm_environ(name, arm_env):
                 load_before = rbb.machine_load()
+                if rbb.ms.exe_block(exe)["sha256"] != exe_hash:
+                    raise ExecutableChanged(f"{exe} changed or became unreadable after preflight")
                 if name.startswith("battle-"):
                     seconds = args.soak_s if name.endswith("-soak") else args.duration
                     rbb.perf_run(exe, d, scenario, name.split("-")[1], size, seconds, args.sha)
@@ -671,14 +677,19 @@ def preflight(plan, sha):
     if options:
         render_options_pin.require_same(*options.values())
         roots = {exe.parent for exe in identities}
-        if len(roots) > 1 and len({rbb.content_identity(root)["sha256"] for root in roots}) > 1:
-            raise ValueError("A/B install assets differ")
+        if len(roots) > 1:
+            assets = (rbb.content_identity(root) for root in roots)
+            if len({(a["sha256"], a["shaders_sha256"]) for a in assets}) > 1:
+                raise ValueError("A/B install assets differ")
     return identities
 
 
 def run(args):
     os.environ["MC2_HARNESS_GPU"] = args.gpu
     timing = sys.platform == "win32" and args.gpu == "xtx"
+    if timing and args.quiet_pct is not None and not 0 < args.quiet_pct <= 50:
+        print("[profile-4k] NOT RUN: XTX timing requires 0 < --quiet-pct <= 50", flush=True)
+        return 1
     stable_clocks = timing and shutil.which("RadeonDeveloperPanelCLI.exe") is not None
     lease = rbb.host_lease
     cores = lease.game_cores()
@@ -726,8 +737,11 @@ def run(args):
     gate = {"runs": 0, "passed": 0}
     for name, d, run_exe, arm_env, label in plan:
         try:
-            run_one(args, name, d, run_exe, arm_env, label, out=out, scenario=scenario, size=size, cores=cores,
+            run_one(args, name, d, run_exe, arm_env, label, exe_hash=identities[run_exe], out=out, scenario=scenario, size=size, cores=cores,
                     quiet_pct=quiet_pct, timing=timing, stable_clocks=stable_clocks, lease=lease, gate=gate)
+        except ExecutableChanged as exc:
+            print(f"[profile-4k] NOT RUN: {exc}", flush=True)
+            return 1
         except (QuietLost, quiet_lease.QuietLeaseBusy, rbb.host_lease.HostLeaseBusy) as exc:
             poses = scenario.get("bookmarks") if name.startswith("battle-") else CAMERA_SET
             print(f"[profile-4k] NOT RUN: {d}: {exc}. Timing pending, retry when idle. "
@@ -779,7 +793,7 @@ def main():
         s.add_argument("--gpu", default="xtx", choices=("xtx", "2070"))
         s.add_argument("--onscreen", action="store_true", help="fullscreen on the real monitor (owner-approved overnight; holds the cross-lane onscreen.lock)")
         s.add_argument("--soak-s", type=int, default=120, help="seconds for battle-day-soak / battle-night-soak scenes")
-        s.add_argument("--quiet-pct", type=float, help="limit for game CPU load (XTX timing defaults to 50 percent)")
+        s.add_argument("--quiet-pct", type=float, help="game CPU load limit (XTX timing requires >0 and <=50 percent, default 50)")
         s.add_argument("--quiet-wait-s", type=float, default=300, help="total admission seconds across all scenes and arms, excluding capture time")
         s.add_argument("--drain-wait-s", type=float, default=1500, help="XTX timing: per capture, retry up to this long (45 s holds, released between) for lane builds/deploys already running to finish")
         s.add_argument("--sha", help="full 40-digit build commit expected for every exe")
