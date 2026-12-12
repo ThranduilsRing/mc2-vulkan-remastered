@@ -721,9 +721,9 @@ def run_smoke(exe: Path, output: Path, mode: str, duration: int, campaign=None, 
         if problem := loading_screen_problem(menu_trace):
             log(f"FAIL: {problem}")
             return 1
-        policy = "[BRAIN_POLICY] mission=mc2_01 policy=legacy reason=player-smarter-magic-1.45"
+        policy = "[BRAIN_POLICY] mission=mc2_01 policy=legacy reason=player-stock"
         if not any(line.endswith(policy) for line in menu_trace.splitlines()):
-            log("FAIL: the first stock mission did not activate the Magic Enhanced profile")
+            log("FAIL: the first stock mission did not run stock vanilla AI")
             return 1
         rows = json.loads((exe.parent / "mods/.release-campaigns.json").read_text(encoding="utf-8"))["campaigns"]             if bundled_campaigns else []
         discovered = {line.partition("[release-campaign] ")[2].strip()
