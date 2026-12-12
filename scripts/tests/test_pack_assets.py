@@ -246,7 +246,7 @@ def test_deploy_skips_repack_only_for_identical_inputs(tmp_path, monkeypatch, ch
     if change == 'none':
         monkeypatch.setattr(dp, '_mc2pak_python', lambda: pytest.fail('seeded stock pack was rebuilt'))
         assert 'repack skipped' in dp._ensure_stock_pak(str(inst), inst, hashes)
-    def build(*a):
+    def build(*a, **kwargs):
         if change == 'none':
             pytest.fail('unchanged install repacked')
         raise ValueError('repack required')

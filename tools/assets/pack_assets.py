@@ -1997,16 +1997,18 @@ def converter_fingerprint():
         h.update(b'|bc|' + bc_cook_module().cache_id().encode())
     return h.hexdigest()
 
-def loose_cache_key(root, units, srcindex):
+def loose_cache_key(root, units, srcindex, *, incremental=True):
     """Everything the loose packs are made from: each unit member's bytes, the earlier pack a re-pack keeps, the converter and the source index."""
     h = hashlib.sha256(converter_fingerprint().encode())
+    if not incremental:
+        h.update(b'|full-deploy|')
     h.update(str(srcindex).encode() + (b'|' + Path(srcindex).read_bytes() if srcindex and Path(srcindex).is_file() else b''))
     for (name, pakrel), files in sorted(units.items()):
         h.update(f'\n{name}|{pakrel}'.encode())
         for rel, key in sorted(files):
             h.update(f'\n{rel}|{key}|{sha256_file(root / rel)}'.encode())
         old = root / pakrel   # only what an earlier pack holds beyond the loose files matters: the rest is rebuilt from them
-        if old.is_file():
+        if incremental and old.is_file():
             mine = {k.lower() for _r, k in files}
             with zipfile.ZipFile(old) as oz:
                 for i in sorted(oz.infolist(), key=lambda i: i.filename):
@@ -2015,10 +2017,11 @@ def loose_cache_key(root, units, srcindex):
                         h.update(f'|old|{i.filename}|{i.CRC}|{i.file_size}'.encode())
     return h.hexdigest()[:32]
 
-def build(root, out_root, jobs=4, srcindex=None, cache=None, bc=False):
+def build(root, out_root, jobs=4, srcindex=None, cache=None, bc=False, *, incremental=True):
     """cache: a directory that keeps the converted loose packs (keyed by their inputs) and the converted stock pak (keyed by its FST
     manifest), so a deploy whose inputs did not change reuses them instead of re-converting. bc: textures that meet the quality bar
-    are packed as BC7 / BC5 instead of RGBA8 (needs the bcenc binary)."""
+    are packed as BC7 / BC5 instead of RGBA8 (needs the bcenc binary). Full deployments set incremental=False
+    because their loose inventory replaces every member of the previous loose pack."""
     global BC_ON
     BC_ON = bool(bc)
     root, out_root = Path(root), Path(out_root)
@@ -2026,11 +2029,11 @@ def build(root, out_root, jobs=4, srcindex=None, cache=None, bc=False):
     idx = load_srcindex(srcindex)
     units = pack_units(root)
     manifest = {'schema': 'mc2-pack-manifest/2', 'units': {}, 'converted': {}, 'lossy_only': [], 'skipped': [], 'dropped': {}, 'remove': {}}
-    loose_dir = cache / 'loose' / loose_cache_key(root, units, srcindex) if cache else None
+    loose_dir = cache / 'loose' / loose_cache_key(root, units, srcindex, incremental=incremental) if cache else None
     with pak_cache_entry(loose_dir) if loose_dir else nullcontext(None) as reserve:
-        return _build_loose(root, out_root, jobs, srcindex, cache, idx, units, manifest, loose_dir, reserve)
+        return _build_loose(root, out_root, jobs, srcindex, cache, idx, units, manifest, loose_dir, reserve, incremental)
 
-def _build_loose(root, out_root, jobs, srcindex, cache, idx, units, manifest, loose_dir, reserve):
+def _build_loose(root, out_root, jobs, srcindex, cache, idx, units, manifest, loose_dir, reserve, incremental):
     if loose_dir and (loose_dir / 'part.json').is_file():
         manifest = json.loads((loose_dir / 'part.json').read_text(encoding='utf-8'))
         for pakrel in manifest['units']:
@@ -2129,7 +2132,7 @@ def _build_loose(root, out_root, jobs, srcindex, cache, idx, units, manifest, lo
             else:
                 members.append((key, root / rel, None))
         old = root / pakrel   # a re-pack keeps what an earlier pack of this unit holds; files still loose override it
-        if old.is_file():
+        if incremental and old.is_file():
             have = {m[0].lower() for m in members}
             with zipfile.ZipFile(old) as oz:
                 names = [i.filename for i in oz.infolist() if not i.filename.startswith('mc2pak.')]

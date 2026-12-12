@@ -260,7 +260,13 @@ def test_run_deploy_logs_copy_phases(tmp_path, monkeypatch, capsys, kit_enabled,
     build, target = tmp_path / "build", tmp_path / "target"
     build.mkdir()
     target.mkdir()
-    (build / "mc2").write_bytes(b"exe")
+    (build / "mc2.exe").write_bytes(b"exe")
+    # Exercise a receipt-eligible lane deploy, including the pack phase.
+    monkeypatch.setattr(dp, "_last_failure", [])
+    monkeypatch.setenv("MC2_NO_SYMBOL_ARCHIVE", "1")
+    monkeypatch.setattr(dp, "INSTALL_ROOT", tmp_path)
+    monkeypatch.setattr(dp, "viewer_payload", lambda *a, **kw: [])
+    monkeypatch.setattr(dp, "pack_target", lambda *a: "OK packed")
     for name in ("seed_build_dlls", "check_exe_fresh", "check_free_space_for_payload", "check_hardlink_isolation",
                  "ensure_engine_normal_cooks", "cook_mod_visual_heights", "write_manifest"):
         monkeypatch.setattr(dp, name, lambda *a, **kw: None)
@@ -271,7 +277,7 @@ def test_run_deploy_logs_copy_phases(tmp_path, monkeypatch, capsys, kit_enabled,
     monkeypatch.setattr(dp, "require_head_exe", lambda *a: {"dirty": False})
     monkeypatch.setattr(dp, "check_install_complete", lambda *a: [])
     monkeypatch.setattr(dp, "ensure_terrain_materials", lambda *a: {})
-    monkeypatch.setattr(dp, "enumerate_payload", lambda *a, **kw: [(str(build / "mc2"), "mc2", "exe")])
+    monkeypatch.setattr(dp, "enumerate_payload", lambda *a, **kw: [(str(build / "mc2.exe"), "mc2.exe", "exe")])
     monkeypatch.setattr(kit_payload, "build_importer", lambda *a: "importer")
     registry = target / "data/model_overrides/models.json"
     registry.parent.mkdir(parents=True)
@@ -281,8 +287,9 @@ def test_run_deploy_logs_copy_phases(tmp_path, monkeypatch, capsys, kit_enabled,
     # This synthetic deploy tests phase logging, independently of the host's stock assets.
     monkeypatch.setattr(asset_parity, "enforce", lambda *a, **kw: None)
     monkeypatch.setattr(dp.subprocess, "run", lambda *a, **kw: SimpleNamespace(stdout=b"" if "ls-files" in a[0] else ""))
-    args = SimpleNamespace(target=target_name, allow_new_target=True, allow_stale_exe=False, build64_root=None, classic_assets=False, skip_kit=False,
-                           require_clean=False, full_verify=False, allow_stale_pdb=False, preserve=[], no_asset_sync=False, no_pack=True)
+    args = SimpleNamespace(target=None if target_name == "lane" else target_name, allow_new_target=True,
+                           allow_stale_exe=False, build64_root=None, classic_assets=False, skip_kit=False,
+                           require_clean=False, full_verify=False, allow_stale_pdb=False, preserve=[], no_asset_sync=False, no_pack=False)
     probes = ("mc2.private-99999999", ".deployed_manifest.csv.private-99999999", "owner.private",
               "mods/custom/model.private-12345", "savegame/owner.fit", "crashes/owner.dmp")
     for rel in probes:
@@ -291,10 +298,10 @@ def test_run_deploy_logs_copy_phases(tmp_path, monkeypatch, capsys, kit_enabled,
         path.write_bytes(b"owner bytes")
     if target_name == "game":  # a failed precook fails the v0.4 deploy
         with pytest.raises(SystemExit):
-            dp.run_deploy(args, str(tmp_path), str(build), str(target), "mc2", "mc2.pdb")
+            dp.run_deploy(args, str(tmp_path), str(build), str(target), "mc2.exe", "mc2.pdb")
         assert "FAIL: tree model precook failed: bad tree" in capsys.readouterr().err
         return
-    dp.run_deploy(args, str(tmp_path), str(build), str(target), "mc2", "mc2.pdb")
+    dp.run_deploy(args, str(tmp_path), str(build), str(target), "mc2.exe", "mc2.pdb")
     assert all((target / rel).read_bytes() == b"owner bytes" for rel in probes)
     out = capsys.readouterr().out
     assert ("WARN: tree model precook failed: bad tree" in out) == kit_enabled
