@@ -251,3 +251,32 @@ def test_capture_lease_drain_retries_release_the_lease_between_attempts():
 def test_profile_run_has_no_whole_run_hold():
     src = open(profile_4k.__file__, encoding="utf-8").read()
     assert "quiet_lease.held(" not in src
+
+
+def test_run_one_holds_the_lease_per_run_and_not_while_waiting_on_the_gate(tmp_path, monkeypatch):
+    import contextlib
+    from types import SimpleNamespace
+    seen = []                                               # (step, lease held)
+    answers = iter([True, False, True, True, True, True])   # run 0: gate, busy recheck, gate, recheck; run 1: gate, recheck
+
+    def fake_wait_quiet(cores, max_pct, timeout_s):
+        seen.append(("recheck" if timeout_s == profile_4k.QUIET_RECHECK_S else "gate", quiet_lease.active() is not None))
+        return next(answers)
+
+    monkeypatch.setattr(profile_4k, "wait_quiet", fake_wait_quiet)
+    monkeypatch.setattr(profile_4k, "drain_background", lambda *a, **k: True)
+    monkeypatch.setattr(profile_4k, "stock_scene", lambda *a, **k: seen.append(("run", quiet_lease.active() is not None)))
+    monkeypatch.setattr(profile_4k, "RETRY_PAUSE_S", 0.0)
+    monkeypatch.setattr(profile_4k.subprocess, "run", lambda *a, **k: SimpleNamespace(stdout='{"processes": [], "lease_holds": []}'))
+    monkeypatch.setattr(profile_4k.rbb, "hold_install", lambda d: contextlib.nullcontext())
+    monkeypatch.setattr(profile_4k.rbb, "machine_load", lambda: {})
+    lease = SimpleNamespace(exclusive_window=lambda *a, **k: contextlib.nullcontext(), holds=lambda: True)
+    args = SimpleNamespace(quiet_wait_s=600, drain_wait_s=10, onscreen=False, dwell=1.0, sha="x", gpu="xtx")
+    gate = {"runs": 0, "passed": 0}
+    for k in range(2):
+        profile_4k.run_one(args, "mc2_10", tmp_path / f"run{k}", tmp_path / "mc2.exe", {}, None, out=tmp_path, scenario={},
+                           size=(1, 1), cores=[0], quiet_pct=50, timing=True, stable_clocks=False, lease=lease, gate=gate)
+        assert quiet_lease.active() is None                 # released between runs
+    ok = [("gate", False), ("recheck", True), ("run", True)]
+    assert seen == [("gate", False), ("recheck", True)] + ok + ok
+    assert gate == {"runs": 2, "passed": 2}

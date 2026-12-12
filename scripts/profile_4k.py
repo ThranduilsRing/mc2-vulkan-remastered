@@ -532,8 +532,16 @@ def timing_clocks(enabled, directory):
             set_mode("normal")
 
 
+QUIET_RECHECK_S = 10.0   # under the lease three quiet samples must arrive within this, else the lease goes back
+
+
+class QuietLost(RuntimeError):
+    """The game CPUs were busy once the lease was held: nothing was captured."""
+
+
 def run_one(args, name, d, exe, arm_env, label, *, out, scenario, size, cores, quiet_pct, timing, stable_clocks, lease, gate):
-    """One game run of one scene (and arm): quiet gate, exclusive XTX window, machine-load receipt."""
+    """One game run of one scene (and arm): quiet gate, exclusive XTX window, machine-load receipt.
+    Owner rule 12-11: the quiet lease covers this one run only and is never held while waiting on the quiet gate."""
     tag = f"{name}" + (f" arm {label}" if label else "")
     if (d / "machine-load.json").exists():
         print(f"[profile-4k] {tag}: kept", flush=True)
@@ -541,41 +549,57 @@ def run_one(args, name, d, exe, arm_env, label, *, out, scenario, size, cores, q
     if (d / "frames.jsonl").exists() or (d / "commands.txt.ack").exists():
         raise RuntimeError(f"{d}: incomplete previous measurement, use a fresh output directory")
     print(f"[profile-4k] {tag} {size}", flush=True)
-    # PERF-40 / owner rule 12-11: the quiet lease is per CAPTURE (this call), capped at quiet_lease.MAX_HOLD_S; it is released between captures.
-    with (capture_lease(f"profile-4k {out.name} {tag}", args.drain_wait_s) if timing else contextlib.nullcontext()):
-        quiet = wait_quiet(cores, quiet_pct, min(args.quiet_wait_s, DRAIN_ATTEMPT_S) if timing else args.quiet_wait_s) if quiet_pct else None
+    t0 = time.monotonic()
+    while True:
+        quiet = wait_quiet(cores, quiet_pct, max(0.0, args.quiet_wait_s - (time.monotonic() - t0))) if quiet_pct else None
         print(f"[profile-4k] {tag} logical CPUs {cores} quiet gate (<{quiet_pct}% CPU): {quiet}", flush=True)
-        if quiet is not None:
-            gate["runs"] += 1
-            gate["passed"] += bool(quiet)
         if quiet is False:
+            gate["runs"] += 1
             raise RuntimeError("game CPU partition did not become quiet")
-        with (OnscreenLock() if args.onscreen else contextlib.nullcontext()):
-            window = lease.exclusive_window("profile-4k XTX timing", timeout_s=max(30.0, min(600.0, quiet_lease.remaining_s() - 60.0))) if timing else lease.shared_window()
-            with window:
-                if timing:
-                    probe = subprocess.run([sys.executable, str(WHOSE_MC2), "--json"], capture_output=True,
-                                           text=True, **console_child.child_kwargs(redirected=True))
-                    state = json.loads(probe.stdout)
-                    if state["processes"] or any(h["pid"] != os.getpid() for h in state["lease_holds"]) or not lease.holds():
-                        raise RuntimeError(f"XTX timing lease could not be verified: {probe.stdout}")
-                    if quiet_pct and not wait_quiet(cores, quiet_pct, 30):
-                        raise RuntimeError("game CPU partition is busy after lease acquisition")
+        try:
+            with (capture_lease(f"profile-4k {out.name} {tag}", args.drain_wait_s) if timing else contextlib.nullcontext()):
+                capture_one(args, name, d, exe, arm_env, label, quiet=quiet, scenario=scenario, size=size, cores=cores,
+                            quiet_pct=quiet_pct, timing=timing, stable_clocks=stable_clocks, lease=lease)
+            break
+        except QuietLost as e:
+            if time.monotonic() - t0 >= args.quiet_wait_s:
+                gate["runs"] += 1
+                raise
+            print(f"[profile-4k] {tag}: {e}; lease released, waiting on the gate again", flush=True)
+            time.sleep(RETRY_PAUSE_S)
+    if quiet is not None:
+        gate["runs"] += 1
+        gate["passed"] += 1
+
+
+def capture_one(args, name, d, exe, arm_env, label, *, quiet, scenario, size, cores, quiet_pct, timing, stable_clocks, lease):
+    """The game run itself; a timing run is called under the quiet lease."""
+    with (OnscreenLock() if args.onscreen else contextlib.nullcontext()):
+        window = lease.exclusive_window("profile-4k XTX timing", timeout_s=max(30.0, min(600.0, quiet_lease.remaining_s() - 60.0))) if timing else lease.shared_window()
+        with window:
+            if timing:
+                probe = subprocess.run([sys.executable, str(WHOSE_MC2), "--json"], capture_output=True,
+                                       text=True, **console_child.child_kwargs(redirected=True))
+                state = json.loads(probe.stdout)
+                if state["processes"] or any(h["pid"] != os.getpid() for h in state["lease_holds"]) or not lease.holds():
+                    raise RuntimeError(f"XTX timing lease could not be verified: {probe.stdout}")
+                if quiet_pct and not wait_quiet(cores, quiet_pct, QUIET_RECHECK_S):
+                    raise QuietLost("game CPU partition is busy after lease acquisition")
+            else:
+                lease.acquire("profile-4k")
+            d.mkdir(parents=True, exist_ok=True)
+            with timing_clocks(stable_clocks, d), rbb.hold_install(exe.parent), arm_environ(name, arm_env):
+                load_before = rbb.machine_load()
+                if name.startswith("battle-"):
+                    rbb.verify_runtime = lambda log, sha: None   # exe sha is recorded, not forced to HEAD
+                    seconds = args.soak_s if name.endswith("-soak") else args.duration
+                    rbb.perf_run(exe, d, scenario, name.split("-")[1], size, seconds, "0" * 40)
                 else:
-                    lease.acquire("profile-4k")
-                d.mkdir(parents=True, exist_ok=True)
-                with timing_clocks(stable_clocks, d), rbb.hold_install(exe.parent), arm_environ(name, arm_env):
-                    load_before = rbb.machine_load()
-                    if name.startswith("battle-"):
-                        rbb.verify_runtime = lambda log, sha: None   # exe sha is recorded, not forced to HEAD
-                        seconds = args.soak_s if name.endswith("-soak") else args.duration
-                        rbb.perf_run(exe, d, scenario, name.split("-")[1], size, seconds, "0" * 40)
-                    else:
-                        stock_scene(exe, d, name.removesuffix("-sweep"), size, args.dwell,
-                                    sweep=name.endswith("-sweep"), sha=args.sha, gpu=args.gpu, arm_env=arm_env)
-                (d / "machine-load.json").write_text(json.dumps({"quiet_gate_passed": quiet, "game_cpus": cores,
-                    "clock_mode": "stable" if stable_clocks else None, "arm": label, "arm_env": arm_env, "exe": str(exe),
-                    "before": load_before, "after": rbb.machine_load()}, indent=1), encoding="utf-8")
+                    stock_scene(exe, d, name.removesuffix("-sweep"), size, args.dwell,
+                                sweep=name.endswith("-sweep"), sha=args.sha, gpu=args.gpu, arm_env=arm_env)
+            (d / "machine-load.json").write_text(json.dumps({"quiet_gate_passed": quiet, "game_cpus": cores,
+                "clock_mode": "stable" if stable_clocks else None, "arm": label, "arm_env": arm_env, "exe": str(exe),
+                "before": load_before, "after": rbb.machine_load()}, indent=1), encoding="utf-8")
 
 
 @contextlib.contextmanager
