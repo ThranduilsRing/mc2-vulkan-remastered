@@ -120,6 +120,57 @@ TEST_CASE("user cache sweep removes unknown families and bounds the total, only 
     fs::remove_all(root);
 }
 
+// Create a directory link (symlink, else a Windows junction via mklink /J); false if neither is possible here.
+static bool makeDirLink(const std::filesystem::path& link, const std::filesystem::path& target) {
+    namespace fs = std::filesystem;
+    std::error_code ec;
+    fs::create_directory_symlink(target, link, ec);
+    if (!ec) return true;
+#ifdef _WIN32
+    const std::string cmd = "cmd /c mklink /J \"" + link.string() + "\" \"" + target.string() + "\" >nul 2>&1";
+    return std::system(cmd.c_str()) == 0 && fs::exists(link);
+#else
+    return false;
+#endif
+}
+
+TEST_CASE("user cache sweep never deletes through a link or junction") {
+    namespace fs = std::filesystem;
+    const fs::path root = fs::temp_directory_path() / "mc2_user_cache_sweep_link_test";
+    std::error_code ec;
+    fs::remove_all(root);
+    auto put = [&](const char* rel, size_t n) {
+        fs::create_directories((root / rel).parent_path());
+        std::ofstream(root / rel, std::ios::binary) << std::string(n, 'x');
+    };
+    // Case 1: cache/terrain is a link to an outside tree whose subdirectory would be an orphan.
+    put("outside/sentinel_dir/keep.bin", 10);
+    fs::create_directories(root / "cache");
+    const bool l1 = makeDirLink(root / "cache/terrain", root / "outside");
+    REQUIRE(l1);
+    mc2cache::sweepUserCache(root, 1);
+    CHECK(fs::exists(root / "outside/sentinel_dir/keep.bin"));
+    fs::remove(root / "cache/terrain", ec);
+    CHECK(fs::exists(root / "outside/sentinel_dir/keep.bin"));
+    fs::remove_all(root / "cache");
+    // Case 2: cache itself is a link.
+    put("outside2/oldfamily/keep.bin", 10);
+    REQUIRE(makeDirLink(root / "cache", root / "outside2"));
+    mc2cache::sweepUserCache(root, 1);
+    CHECK(fs::exists(root / "outside2/oldfamily/keep.bin"));
+    fs::remove(root / "cache", ec);
+    // Case 3: links inside cache and inside cache/terrain.
+    put("outside3/sentinel_dir/keep.bin", 10);
+    put("cache/terrain/macro-1.tsf", 5);
+    REQUIRE(makeDirLink(root / "cache/terrain/linked", root / "outside3"));
+    REQUIRE(makeDirLink(root / "cache/linkedfamily", root / "outside3"));
+    mc2cache::sweepUserCache(root, 1);
+    CHECK(fs::exists(root / "outside3/sentinel_dir/keep.bin"));
+    fs::remove(root / "cache/terrain/linked", ec);
+    fs::remove(root / "cache/linkedfamily", ec);
+    fs::remove_all(root);
+}
+
 TEST_CASE("prop mesh key is content-only and a write burst scans the directory once") {
     struct V { struct { float x, y, z; } position, normal; uint32_t aRGBLight; };
     struct T { uint32_t Vertices[3]; uint32_t localTextureHandle; struct { float u0, v0, u1, v1, u2, v2; } uvdata; };
