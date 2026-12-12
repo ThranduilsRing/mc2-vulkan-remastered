@@ -373,6 +373,11 @@ def generate_all(root):
             slang = re.sub(r"\bvec4\b", "float4", slang)
             slang = slang.replace("} uEnv;", "};\n[[vk::binding(26, 0)]] ConstantBuffer<EnvironmentUBO> uEnv;")
             results.append((glsl_rel.replace(".glsl", ".slang"), slang))
+            # Set-1 twin (SLANG-CONVERT batch 06, volumetric_fog.*.slang via TERRAIN_RESOURCE_SET 1):
+            # same struct/offsets, explicit set-1 binding (the checker requires numeric literals).
+            slang_set1 = slang.replace("_GEN_SLANG", "_GEN_SLANG_SET1")
+            slang_set1 = slang_set1.replace("[[vk::binding(26, 0)]]", "[[vk::binding(26, 1)]]")
+            results.append((glsl_rel.replace(".glsl", "_set1.slang"), slang_set1))
         if info["cpp"] == "TerrainFrameUBO":
             # Terrain-baked Slang fragment (terrain_tier1_baked.frag.slang): same std140 offsets, matrices stay column-major.
             slang = out["glsl"].replace("_GEN_GLSL", "_GEN_SLANG")
@@ -381,6 +386,14 @@ def generate_all(root):
             slang = re.sub(r"\bmat4\b", "float4x4", slang)
             slang = slang.replace("} uT;", "};\n[[vk::binding(0, 0)]] ConstantBuffer<TerrainFrameUBO> uT;")
             results.append((glsl_rel.replace(".glsl", ".slang"), slang))
+            # Set-1 twin (SLANG-CONVERT batch 06, volumetric_fog.*.slang via TERRAIN_RESOURCE_SET 1):
+            # same struct/offsets at binding (0, 1); matrices carry `row_major` so SPIR-V
+            # storage is ColMajor like the GLSL block (the set-0 slang twin stays plain for
+            # the baked-terrain upload; volumetric uses only scalar uT fields).
+            slang_set1 = slang.replace("_GEN_SLANG", "_GEN_SLANG_SET1")
+            slang_set1 = slang_set1.replace("[[vk::binding(0, 0)]]", "[[vk::binding(0, 1)]]")
+            slang_set1 = re.sub(r"\bfloat4x4\b", "row_major float4x4", slang_set1)
+            results.append((glsl_rel.replace(".glsl", "_set1.slang"), slang_set1))
         if info["cpp"] == "MechFrameUBO":
             # Mech-backdrop Slang fragment (mech_backdrop.frag.slang): same std140 offsets, matrices stay column-major.
             slang = out["glsl"].replace("_GEN_GLSL", "_GEN_SLANG")

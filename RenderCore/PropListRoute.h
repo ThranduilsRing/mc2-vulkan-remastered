@@ -2,7 +2,7 @@
 #include <cstdint>
 
 // Static-prop colour island draw lists: the single source of the eight-list layout (vulkan_color_prop_island.cpp,
-// color_prop_cull.comp read the same slots). Command-buffer order is opaque, core, fringe, late; each stage has a
+// color_prop_cull.comp.slang read the same slots). Command-buffer order is opaque, core, fringe, late; each stage has a
 // single-sided list followed by a double-sided one (+kDouble: cull none, back-face lighting).
 namespace PropList {
 constexpr uint32_t kOpaque = 0, kCore = 2, kFringe = 4, kLate = 6, kDouble = 1, kCount = 8;

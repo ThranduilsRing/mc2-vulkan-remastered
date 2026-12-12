@@ -8,14 +8,14 @@
 #include <span>
 
 namespace mc2hzb {
-// Small-instance rejection (mirrors hzb_cull.comp): the unwidened screen box is snapped outward to a 1/256 px grid; a box that covers
+// Small-instance rejection (mirrors hzb_cull.comp.slang): the unwidened screen box is snapped outward to a 1/256 px grid; a box that covers
 // no pixel centre (centres at k+0.5, half-open [lo,hi)) in either axis cannot rasterize a fragment and is culled without a pyramid
 // fetch. A sub-pixel box that does straddle a centre is kept (it still draws), so far props no longer blink on the 1 px threshold.
 constexpr float kSnapGrid = 256.0f;
 inline bool covers_pixel_centre(float lo, float hi) {
     return std::ceil(lo - 0.5f) + 0.5f < hi;
 }
-// The tiny test is evaluated on a fixed 1080p reference grid (hzb_cull.comp kRefHeight twin): boxes are scaled by refScale
+// The tiny test is evaluated on a fixed 1080p reference grid (hzb_cull.comp.slang kRefHeight twin): boxes are scaled by refScale
 // (1080/render height, capped at 1) so a 4K render culls the same sub-reference-pixel props as 1080. At <=1080 the scale is 1.
 constexpr float kRefHeight = 1080.0f;
 inline float ref_scale(int renderHeight) { return renderHeight > 1080 ? kRefHeight / static_cast<float>(renderHeight) : 1.0f; }
@@ -41,7 +41,7 @@ inline ProjectedProp project_prop(const GpuStaticPropInstance& inst, const float
     bool occlusionSafe = true;
     bool projectable = true;
     float maxClipW = -FLT_MAX, maxClipZ = -FLT_MAX, maxClipFar = -FLT_MAX;
-    float maxSide[4] = {-FLT_MAX, -FLT_MAX, -FLT_MAX, -FLT_MAX}; // w+x, w-x, w+y, w-y, padded (mirrors hzb_cull.comp)
+    float maxSide[4] = {-FLT_MAX, -FLT_MAX, -FLT_MAX, -FLT_MAX}; // w+x, w-x, w+y, w-y, padded (mirrors hzb_cull.comp.slang)
     if ((inst.flags & 4u) != 0u)
         for (int a = 0; a < 4; ++a) swayPad[a] = 1.5f * (std::abs(worldToClip[a]) + 0.6f * std::abs(worldToClip[4+a]));
     for (int corner = 0; corner < 8; ++corner) {
@@ -61,7 +61,7 @@ inline ProjectedProp project_prop(const GpuStaticPropInstance& inst, const float
         maxClipW = (std::max)(maxClipW, clip[3] + swayPad[3]);
         maxClipZ = (std::max)(maxClipZ, biasedZ + padZ);
         maxClipFar = (std::max)(maxClipFar, clip[3] - biasedZ + swayPad[3] + padZ);
-        {   // side planes before the near-plane keep (mirrors hzb_cull.comp): all corners outside one side plane => cannot rasterize
+        {   // side planes before the near-plane keep (mirrors hzb_cull.comp.slang): all corners outside one side plane => cannot rasterize
             const float pw = std::abs(clip[3]) + swayPad[3];
             const float padX = swayPad[0] + pw * 4.0f / w + swayPad[3], padY = swayPad[1] + pw * 4.0f / h + swayPad[3];
             maxSide[0] = (std::max)(maxSide[0], clip[3] + clip[0] + padX); maxSide[1] = (std::max)(maxSide[1], clip[3] - clip[0] + padX);
@@ -87,18 +87,18 @@ inline ProjectedProp project_prop(const GpuStaticPropInstance& inst, const float
     if (viewHi[0] < -1 || viewHi[1] < -1 || viewLo[0] > 1 || viewLo[1] > 1) { out.keep = 0; out.tiny = 1; return out; }
     if (!occlusionSafe) return out;
     out.tiny = tiny_box(x0, y0, x1, y1, ref_scale(h)) ? 1u : 0u;
-    // +-0.5 px: the pyramid depth was drawn with sub-pixel TAA jitter (mirrors hzb_cull.comp).
+    // +-0.5 px: the pyramid depth was drawn with sub-pixel TAA jitter (mirrors hzb_cull.comp.slang).
     out.pixels[0] = (std::max)(0.0f, std::floor(x0-0.5f)-1); out.pixels[1] = (std::max)(0.0f, std::floor(y0-0.5f)-1);
     out.pixels[2] = (std::min)(static_cast<float>(w-1), std::ceil(x1+0.5f)+1); out.pixels[3] = (std::min)(static_cast<float>(h-1), std::ceil(y1+0.5f)+1);
     const float extent = (std::max)(out.pixels[2]-out.pixels[0], out.pixels[3]-out.pixels[1]);
-    out.lod = (std::min)(1u, static_cast<uint32_t>(levels) - 1);   // level 0 is not built (mirrors hzb_cull.comp)
+    out.lod = (std::min)(1u, static_cast<uint32_t>(levels) - 1);   // level 0 is not built (mirrors hzb_cull.comp.slang)
     while (out.lod+1 < static_cast<uint32_t>(levels) && static_cast<float>(1u << out.lod) < extent) ++out.lod;
     out.nearest = nearest;
     out.keep = 0;
     return out;
 }
 
-// CPU reference of the per-instance mip test in shaders/vulkan/hzb_cull.comp (same constants, same clamps).
+// CPU reference of the per-instance mip test in shaders/vulkan/hzb_cull.comp.slang (same constants, same clamps).
 // `fetch(level, x, y)` returns the reverse-Z HZB texel (a MIN reduction: the farthest occluder in the footprint).
 // Level n is the n-th halving (rounded up) of baseW x baseH. Returns true when the prop is occluded (GPU keep bit 0).
 template <class Fetch>

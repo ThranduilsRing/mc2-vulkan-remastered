@@ -171,7 +171,7 @@ struct TypeRun {
     uint32_t packetCount;
 };
 
-// GPU-driven props, CPU mirrors of the shader tables (color_prop_cull.comp, prop_packet_vk.glsl). One packet row and one indirect command exist per
+// GPU-driven props, CPU mirrors of the shader tables (color_prop_cull.comp.slang, prop_packet_vk.glsl). One packet row and one indirect command exist per
 // (type run, packet, list); the compute pass writes each command's instanceCount.
 struct PropPacketRow {
     int32_t layerOff, layerOn; float uvScaleX, uvScaleY; int32_t alphaTest, fringe, materialId, objectId;

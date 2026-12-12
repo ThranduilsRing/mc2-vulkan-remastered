@@ -156,13 +156,13 @@ ISLANDS = {
     "shaders/vulkan/motion_vectors.frag.slang": "Native Vulkan velocity prerequisite; no GL consumer or sibling. Default-path parity is checked by the merge gate day/night captures.",
     "shaders/vulkan/edge_fog.frag.slang": "Native Vulkan fog; the GL twin was retired in s63.",
     "shaders/vulkan/fog_oob.frag.slang": "Native Vulkan fog; the GL twin was retired in s63.",
-    "shaders/vulkan/atmosphere_luts.comp": "Vulkan compute generation of daylight atmosphere LUTs and the cloud layer.",
-    "shaders/vulkan/atmosphere_luts.frag": "Vulkan atmosphere LUT composite over scene color and depth.",
+    "shaders/vulkan/atmosphere_luts.comp.slang": "Vulkan compute generation of daylight atmosphere LUTs and the cloud layer.",
+    "shaders/vulkan/atmosphere_luts.frag.slang": "Vulkan atmosphere LUT composite over scene color and depth.",
     "shaders/vulkan/valley_fog.frag": "Native Vulkan valley fog banks (ground-fog-4), drawn before edge_fog.frag in the fog pass; no GL twin, GL is being deleted.",
-    "shaders/vulkan/volumetric_fog.comp": "Native Vulkan integration of the night fog's extinction into the frustum volume.",
-    "shaders/vulkan/volumetric_fog.frag": "Native Vulkan per-pixel lamp in-scatter through the night fog, composited at scene depth.",
+    "shaders/vulkan/volumetric_fog.comp.slang": "Native Vulkan integration of the night fog's extinction into the frustum volume.",
+    "shaders/vulkan/volumetric_fog.frag.slang": "Native Vulkan per-pixel lamp in-scatter through the night fog, composited at scene depth.",
     "shaders/vulkan/fullscreen_tri.vert.slang": "Shared VK fullscreen-triangle VS for every fullscreen pass (composite, AA, fog, shadow resolve, cloud shadow, shoreline); GL passes have no dedicated .vert sibling",
-    "shaders/vulkan/hzb_reduce.comp": "Native Vulkan single-pass depth-pyramid (HZB) build; structural rewrite of the GL per-level pass, no text-lockstep sibling. Proof is identical cull counts and visible set on fixed poses plus viewed A/B captures.",
+    "shaders/vulkan/hzb_reduce.comp.slang": "Native Vulkan single-pass depth-pyramid (HZB) build; structural rewrite of the GL per-level pass, no text-lockstep sibling. Proof is identical cull counts and visible set on fixed poses plus viewed A/B captures.",
     "shaders/vulkan/impact_decal.vert.slang": "Native Vulkan weapon impact box decals (docs/impact-damage-design.md); no GL twin, GL is being deleted.",
     "shaders/vulkan/impact_decal.frag.slang": "Native Vulkan weapon impact box decals (docs/impact-damage-design.md); no GL twin, GL is being deleted.",
     # --- Native VK tier-1 islands. One shared reason.
@@ -190,11 +190,11 @@ ISLANDS = {
         "native Vulkan vegetation cutout, coverage mips and depth-writing geometry; runtime day/night montage parity verifies the split from generic particles.",
     "shaders/vulkan/vfx_vegetation.vert":
         "Native Vulkan vegetation GPU cull (packet V2/V3 of the 2026-10-20 VK optimization design); no GL shader pair. Replaces the CPU per-instance walk; proof is the CPU/GPU survivor comparison, viewed A/B captures and the Tracy vegetationFlush before/after.",
-    "shaders/vulkan/color_prop_cull.comp":
+    "shaders/vulkan/color_prop_cull.comp.slang":
         "Native Vulkan static-prop instance compaction (vk-gpu-props): an ordered prefix-scan pass over the HZB visibility words that feeds vkCmdDrawIndexedIndirectCount; no GL shader pair. Proof is the viewed day and night A/B captures (night glows) against the per-packet draw loop it replaces.",
     "shaders/vulkan/mech_skin.comp":
         "Native Vulkan mech pre-skin compute (perf-hotspot d81e20c81): skins each skinnable mech instance once per frame for the depth, colour, shadow and preview stages; no GL shader pair. Proof is the viewed tier1 captures with mechs on screen and the Tracy mech-skin before/after (RGP owed per the lane report).",
-    "shaders/vulkan/hzb_cull.comp":
+    "shaders/vulkan/hzb_cull.comp.slang":
         "Native Vulkan render-only static-prop culling from same-frame depth; no GL shader pair. Required proof: on/off captures including a horizon pose, plus a frame-time pair.",
     "shaders/vulkan/legacy_shape_tier1.vert.slang":
         "native VK tier-1 island (VK-PARITY-F1): the legacy MLR gos_VERTEX object loops (ground vehicles, blob shadows, alpha nodes, additive spotlight cones) had no VK owner. Structural port of shaders/gos_tex_vertex.{vert,frag} (pre-transformed screen vertices) into the shared-GBuffer co-write pipeline, NOT a text-lockstep sibling. Parity is enforced at runtime pixel level (GL/VK capture pair tests/visual/captures/parF1-units-*), not by RULE4 hash lockstep.",
