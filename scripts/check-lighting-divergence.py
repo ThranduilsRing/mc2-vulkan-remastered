@@ -105,7 +105,8 @@ def numbered(stripped: str):
 SHADER_GLOBS = ("shaders/**/*.vert", "shaders/**/*.frag", "shaders/**/*.hglsl",
                 "shaders/vulkan/mech_tier1.vert.slang",
                 "shaders/**/*.comp", "shaders/**/*.glsl", "shaders/**/*.tese",
-                "shaders/**/*.tesc", "shaders/**/*.geom", "shaders/vulkan/valley_fog.frag.slang")
+                "shaders/**/*.tesc", "shaders/**/*.geom",
+                "shaders/vulkan/valley_fog.frag.slang", "shaders/vulkan/terrain_tier1.frag.slang", "shaders/vulkan/water_geom.frag.slang")
 
 # Directories excluded from the shader sweep: contract FIXTURES exist to be
 # compiled, not to ship pixels.
@@ -145,7 +146,7 @@ RE_VEC3_FILL = re.compile(
 # different values across five classes. Deliberately narrow: anchored on the
 # NdotL / shadow term so it cannot drag in unrelated mix() calls.
 RE_INLINE_MIX = re.compile(
-    r"mix\(\s*([0-9]*\.?[0-9]+)\s*,\s*([0-9]*\.?[0-9]+)\s*,\s*(?:clamp\()?\s*"
+    r"(?:mix|lerp)\(\s*([0-9]*\.?[0-9]+)\s*,\s*([0-9]*\.?[0-9]+)\s*,\s*(?:clamp\()?\s*"
     r"(NdotL|ndl|ndotl|nDotL|NdL|shadow|moverShadow)\b")
 RE_INLINE_ADD = re.compile(
     r"\(\s*([0-9]*\.?[0-9]+)\s*\+\s*([0-9]*\.?[0-9]+)\s*\*\s*"
@@ -252,7 +253,7 @@ def scan(verbose_sink=None):
 # PINNED BASELINE -- the deliberate current state.
 # Each entry was read from the shader / C++ reader itself, not from docs.
 # ---------------------------------------------------------------------------
-BASELINE = {'ambient_floor_scalar': [('shaders/vulkan/water_geom.frag', 'SKY_AMBIENT', 'uEnv.cementSky.w')],
+BASELINE = {'ambient_floor_scalar': [('shaders/vulkan/water_geom.frag.slang', 'SKY_AMBIENT', 'uEnv.cementSky.w')],
  'ambient_fill_vec3': [],
  'inline_light_floor': [('0.25+0.55', 'add:ndl', 'shaders/vulkan/valley_fog.frag.slang')],   # INTENTIONAL: docs/lighting-divergence-map.md
  'light_type_dispatch': (('shaders/vulkan/mech_tier1.vert.slang',
@@ -272,7 +273,7 @@ BASELINE = {'ambient_floor_scalar': [('shaders/vulkan/water_geom.frag', 'SKY_AMB
 # true if the scanner is actually working. They fail exit 2 (broken check),
 # distinct from exit 1 (real divergence), so the two are never confused.
 # ---------------------------------------------------------------------------
-WITNESS_DECOY_FILE = "shaders/vulkan/water_geom.frag"
+WITNESS_DECOY_FILE = "shaders/vulkan/water_geom.frag.slang"
 WITNESS_DECOY_EXPECT = 1   # One actual native ambient-floor declaration.
 MIN_NONEMPTY = ("ambient_floor_scalar",
                 "calc_light_definition", "calc_light_callers",

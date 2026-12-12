@@ -10,6 +10,7 @@ struct SunVboParams {
     uint sunTreesPresent;
     uint sunLampShadows;     // night and the player's ray-traced lamp shadow option (lpa_rtLampVisibility)
     uint sunLampMoverMask;   // movers a lamp ray traces (mechs included at night), 0 without a mover TLAS
+    uint sunWaterOcc[];      // water-only runtime occupancy tail, empty for other receivers
 };
 [[vk::binding(0, MC2_SUN_TLAS_SET)]] RaytracingAccelerationStructure sunPropTlas;
 [[vk::binding(1, MC2_SUN_TLAS_SET)]] StructuredBuffer<SunMaterialRow> sunRows;

@@ -1,50 +1,47 @@
-"""GLSL <-> Slang terrain shader parity guard (the GLSL path stays the fallback: MC2_TERRAIN_SLANG=0 or a device without shaderInt64).
-Structural only: set-0 bindings, material layer indices, debug-view ids, and the baked-set file list across loader, deploy and pin file."""
+"""Compatibility vs baked terrain. Pin the set-0 bindings, layer indices,
+debug-view IDs and baked-set file list across loader, deploy and pins."""
 import json
 import re
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 VK = ROOT / "shaders/vulkan"
-GLSL_FILES = [VK / "terrain_tier1.frag", *sorted((VK / "include").glob("*.glsl"))]
-SLANG_FILES = [VK / "terrain_tier1_baked.frag.slang", VK / "terrain_baked_detail.slang", *sorted((VK / "terrain").glob("*.slang")),
-               VK / "include/terrain_frame_ubo_vk.slang", VK / "include/environment_ubo_vk.slang"]
-BAKED_ONLY_BINDINGS = {23, 27, 28, 29}   # baked detail, cache UBO and two cache arrays
+COMPAT = VK / "terrain_tier1.frag.slang"
+BAKED = VK / "terrain_tier1_baked.frag.slang"
+BAKED_ONLY_BINDINGS = {23, 27, 28, 29}
 GAME = ROOT / "GameOS/gameos"
 
 
-def read(paths):
-    return "\n".join(p.read_text(encoding="utf-8") for p in paths)
-
-
 def with_includes(path, seen=None):
-    """The file's text plus every shaders/vulkan/include/*.glsl it pulls in, transitively."""
+    """Follow each entry's real include tree, including optional RT declarations."""
     seen = set() if seen is None else seen
+    path = path.resolve()
     if path in seen or not path.exists():
         return ""
     seen.add(path)
     text = path.read_text(encoding="utf-8")
-    for name in re.findall(r'#include "(?:[./]*include/)?([\w.]+)"', text):
-        text += chr(10) + with_includes(VK / "include" / name, seen)
+    for name in re.findall(r'#include "([^"]+)"', text):
+        text += "\n" + with_includes(path.parent / name, seen)
+    for name in re.findall(r"^import (\w+);", text, re.M):
+        text += "\n" + with_includes(VK / f"{name}.slang", seen)
     return text
 
 
-def glsl_text():
-    return with_includes(VK / "terrain_tier1.frag")
-
-
 def slang_text():
-    # the Slang frag also #includes the shared GLSL helpers (rt_sun_shadow.glsl, ...), which declare their own bindings
-    return read(SLANG_FILES) + chr(10) + with_includes(VK / "terrain_tier1_baked.frag.slang")
+    return with_includes(BAKED)
+
+
+def set0(path):
+    text = with_includes(path)
+    # The baked RT shader still includes GLSL for treeFreeGroundMask.
+    bindings = {int(b) for b in re.findall(r"set\s*=\s*0\s*,\s*binding\s*=\s*(\d+)", text)}
+    return bindings | {int(b) for b in re.findall(r"vk::binding\(\s*(\d+)\s*,\s*0\s*\)", text)}
 
 
 def test_set0_bindings_match():
-    glsl = {int(b) for s, b in re.findall(r"set\s*=\s*(\w+)\s*,\s*binding\s*=\s*(\d+)", glsl_text()) if s in ("0", "TERRAIN_RESOURCE_SET")}
-    slang = {int(b) for s, b in re.findall(r"set\s*=\s*(\w+)\s*,\s*binding\s*=\s*(\d+)", slang_text()) if s in ("0", "TERRAIN_RESOURCE_SET")}
-    slang |= {int(b) for b, s in re.findall(r"vk::binding\(\s*(\d+)\s*,\s*(\d+)\s*\)", slang_text()) if s == "0"}
-    assert glsl, "no GLSL set-0 bindings parsed"
-    assert glsl <= slang, f"GLSL binds {sorted(glsl - slang)} that the Slang port does not"
-    assert slang - glsl <= BAKED_ONLY_BINDINGS, f"Slang binds {sorted(slang - glsl - BAKED_ONLY_BINDINGS)} that the GLSL path lacks"
+    compat, baked = set0(COMPAT), set0(BAKED)
+    assert compat and not compat & BAKED_ONLY_BINDINGS
+    assert baked == compat | BAKED_ONLY_BINDINGS
 
 
 def test_cache_descriptor_contract():
@@ -125,17 +122,18 @@ def test_cache_default_gates():
 
 def test_material_layer_indices_match():
     header = {m[0]: int(m[1]) for m in re.findall(r"^#define\s+(MAT_LAYER_\w+)\s+(\d+)", (ROOT / "shaders/include/terrain_mat_layers.hglsl").read_text(encoding="utf-8"), re.M)}
-    slang = {m[0]: int(m[1]) for m in re.findall(r"^#define\s+(MAT_LAYER_\w+)\s+(\d+)", (VK / "terrain_tier1_baked.frag.slang").read_text(encoding="utf-8"), re.M)}
-    assert header and slang
-    for name, idx in slang.items():
-        assert header.get(name) == idx, f"{name}: slang {idx} vs header {header.get(name)}"
+    for entry in (COMPAT, BAKED):
+        layers = {m[0]: int(m[1]) for m in re.findall(r"^#define\s+(MAT_LAYER_\w+)\s+(\d+)", entry.read_text(encoding="utf-8"), re.M)}
+        assert header and layers
+        for name, idx in layers.items():
+            assert header.get(name) == idx, f"{entry.name} {name} {idx} vs header {header.get(name)}"
 
 
 def test_debug_view_ids_present_in_slang():
-    glsl = {int(n) for n in re.findall(r"kCsmDebugMode\s*==\s*(\d+)", glsl_text())}
-    slang = {int(n) for n in re.findall(r"kCsmDebugMode\s*==\s*(\d+)", slang_text())}
-    assert glsl, "no GLSL debug ids parsed"
-    assert glsl <= slang, f"debug views {sorted(glsl - slang)} exist in GLSL only"
+    def modes(entry):
+        return {int(n) for n in re.findall(r"kCsmDebugMode\s*==\s*(\d+)", with_includes(entry))}
+    compat, baked = modes(COMPAT), modes(BAKED)
+    assert compat and compat <= baked
 
 
 def test_baked_set_names_agree_across_loader_deploy_and_pins():
@@ -191,7 +189,12 @@ def _code(text, spell):
 def test_light_pool_attenuation_slang_matches_glsl():
     glsl = (ROOT / "shaders/include/light_pool_attenuation.hglsl").read_text(encoding="utf-8")
     slang = (VK / "terrain/light_pool_attenuation.slang").read_text(encoding="utf-8")
-    assert _code(slang, False) == _code(glsl, True), "light_pool_attenuation.slang drifted from shaders/include/light_pool_attenuation.hglsl: diff the two"
+    for branch in (1, 2):
+        source = re.sub(r"#ifdef TERRAIN_COMPATIBILITY\n(.*?)#else\n(.*?)#endif\n",
+                        lambda match: match[branch], slang, flags=re.S)
+        # Slang's single-argument Gather reads red without requesting an offset capability.
+        source = source.replace("u_localShadowAtlas.Gather(uv)", "u_localShadowAtlas.Gather(uv, 0)")
+        assert _code(source, False) == _code(glsl, True)
 
 
 def test_terrain_light_pool_slang_carries_main_light_logic():

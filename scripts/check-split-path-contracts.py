@@ -80,7 +80,7 @@ STAMPS_PATH = "scripts/split-path-stamps.json"
 #   fs-raw:     active reads are raw (the paired VS pre-swizzles)
 #   fs-dead:    declares Color but has no active read
 FS_CONVENTIONS = {
-    "shaders/vulkan/water_geom.frag": "fs-swizzle",
+    "shaders/vulkan/water_geom.frag.slang": "fs-swizzle",
     "shaders/vulkan/terrain_decal_tier1.frag.slang": "fs-raw",
     "shaders/vulkan/terrain_overlay_tier1.frag.slang": "fs-dead",
 }
@@ -256,7 +256,7 @@ ISLANDS = {
         "native VK tier-1 island (VULKAN-BACKEND-L6/P-ladder): structural rewrite of the GL pass (Vulkan bindings/push-constants/SPIR-V), NOT a text-lockstep sibling. Parity is enforced at runtime pixel level per RendererFeatureRegistry convention (VK arc GL/VK visual capture pairs, VFX-9 2026-07-16 + tier1 smoke), not by RULE4 hash lockstep. Declared island-only at MERGE-WAVE-2 checker reconcile 2026-07-22.",
     "shaders/vulkan/shadow_terrain_static.vert.slang":
         "native VK island (static sun shadow map, VK-PARITY-GAPS row 17): untessellated port of the GL static pre-pass (shadow_terrain.vert/tesc/tese), NOT a text-lockstep sibling. Parity is enforced by the GL-vs-VK static depth dump (MC2_VK_SHADOW_MATRIX_DIAG) and runtime capture pairs.",
-    "shaders/vulkan/shoreline.frag":
+    "shaders/vulkan/shoreline.frag.slang":
         "native VK tier-1 island (VULKAN-BACKEND-L6/P-ladder): structural rewrite of the GL pass (Vulkan bindings/push-constants/SPIR-V), NOT a text-lockstep sibling. Parity is enforced at runtime pixel level per RendererFeatureRegistry convention (VK arc GL/VK visual capture pairs, VFX-9 2026-07-16 + tier1 smoke), not by RULE4 hash lockstep. Declared island-only at MERGE-WAVE-2 checker reconcile 2026-07-22.",
     "shaders/vulkan/terrain_overlay_tier1.vert.slang":
         "native VK tier-1 island (VK-PARITY-OVERLAY-1): the GL world-space overlay draw groups (mission-static cement/pad/runway/road overlay bake + decals) flushed into the VK-discarded GL scene FBO and were invisible under VK. Structural port of shaders/terrain_overlay.{vert,frag} / decal.frag into the shared-GBuffer co-write pipeline sharing the terrain island descriptor set, NOT a text-lockstep sibling. Parity is enforced at runtime pixel level (GL/VK capture pair tests/visual/captures/parOV-*), not by RULE4 hash lockstep.",
@@ -272,7 +272,7 @@ ISLANDS = {
         "RT sun variant of the terrain decal receiver, with the TLAS at set 2.",
     "shaders/vulkan/terrain_tier1.vert.slang":
         "native VK tier-1 island (VULKAN-BACKEND-L6/P-ladder): structural rewrite of the GL pass (Vulkan bindings/push-constants/SPIR-V), NOT a text-lockstep sibling. Parity is enforced at runtime pixel level per RendererFeatureRegistry convention (VK arc GL/VK visual capture pairs, VFX-9 2026-07-16 + tier1 smoke), not by RULE4 hash lockstep. Declared island-only at MERGE-WAVE-2 checker reconcile 2026-07-22.",
-    "shaders/vulkan/terrain_tier1.frag":
+    "shaders/vulkan/terrain_tier1.frag.slang":
         "native VK tier-1 island (VULKAN-BACKEND-L6/P-ladder): structural rewrite of the GL pass (Vulkan bindings/push-constants/SPIR-V), NOT a text-lockstep sibling. Parity is enforced at runtime pixel level per RendererFeatureRegistry convention (VK arc GL/VK visual capture pairs, VFX-9 2026-07-16 + tier1 smoke), not by RULE4 hash lockstep. Declared island-only at MERGE-WAVE-2 checker reconcile 2026-07-22.",
     "shaders/vulkan/terrain_tier1_skirt.vert.slang":
         "native VK tier-1 island (VULKAN-BACKEND-L6/P-ladder): structural rewrite of the GL pass (Vulkan bindings/push-constants/SPIR-V), NOT a text-lockstep sibling. Parity is enforced at runtime pixel level per RendererFeatureRegistry convention (VK arc GL/VK visual capture pairs, VFX-9 2026-07-16 + tier1 smoke), not by RULE4 hash lockstep. Declared island-only at MERGE-WAVE-2 checker reconcile 2026-07-22.",
@@ -280,11 +280,11 @@ ISLANDS = {
         "native VK tier-1 island (VULKAN-BACKEND-L6/P-ladder): structural rewrite of the GL pass (Vulkan bindings/push-constants/SPIR-V), NOT a text-lockstep sibling. Parity is enforced at runtime pixel level per RendererFeatureRegistry convention (VK arc GL/VK visual capture pairs, VFX-9 2026-07-16 + tier1 smoke), not by RULE4 hash lockstep. Declared island-only at MERGE-WAVE-2 checker reconcile 2026-07-22.",
     "shaders/vulkan/vfx_particle.frag.slang":
         "native VK tier-1 island (VULKAN-BACKEND-L6/P-ladder): structural rewrite of the GL pass (Vulkan bindings/push-constants/SPIR-V), NOT a text-lockstep sibling. Parity is enforced at runtime pixel level per RendererFeatureRegistry convention (VK arc GL/VK visual capture pairs, VFX-9 2026-07-16 + tier1 smoke), not by RULE4 hash lockstep. Declared island-only at MERGE-WAVE-2 checker reconcile 2026-07-22.",
-    "shaders/vulkan/water_geom.vert":
+    "shaders/vulkan/water_geom.vert.slang":
         "native VK tier-1 island (VULKAN-BACKEND-L6/P-ladder): structural rewrite of the GL pass (Vulkan bindings/push-constants/SPIR-V), NOT a text-lockstep sibling. Parity is enforced at runtime pixel level per RendererFeatureRegistry convention (VK arc GL/VK visual capture pairs, VFX-9 2026-07-16 + tier1 smoke), not by RULE4 hash lockstep. Declared island-only at MERGE-WAVE-2 checker reconcile 2026-07-22.",
-    "shaders/vulkan/water_geom.frag":
+    "shaders/vulkan/water_geom.frag.slang":
         "native VK tier-1 island (VULKAN-BACKEND-L6/P-ladder): structural rewrite of the GL pass (Vulkan bindings/push-constants/SPIR-V), NOT a text-lockstep sibling. Parity is enforced at runtime pixel level per RendererFeatureRegistry convention (VK arc GL/VK visual capture pairs, VFX-9 2026-07-16 + tier1 smoke), not by RULE4 hash lockstep. Declared island-only at MERGE-WAVE-2 checker reconcile 2026-07-22.",
-    "shaders/vulkan/water_reflection_mask.comp":
+    "shaders/vulkan/water_reflection_mask.comp.slang":
         "Vulkan-only still-reflection mask for the spatial water SSR producer (water_reflection.comp, 896339063 hold still reflections); no GL equivalent, GL is removed, no temporal history.",
     "shaders/vulkan/water_reflection_mask_fast.comp":
         "Vulkan-only exact fast path of water_reflection_mask.comp (PERF-51); no GL equivalent, GL is removed, no temporal history.",
@@ -339,7 +339,7 @@ class Ctx:
         return sorted(seen)
 
 
-_COLOR_DECL_RE = re.compile(r"(?:\bin\s+(?:\w+\s+)?vec4\s+Color\s*;|\[\[vk::location\(3\)\]\]\s+float4\s+Color\s*,)")
+_COLOR_DECL_RE = re.compile(r"(?:\bin\s+(?:\w+\s+)?vec4\s+Color\s*;|vk::location\([03]\)\]\]\s+float4\s+Color\b)")
 _COLOR_TOKEN_RE = re.compile(r"(?<![A-Za-z0-9_])Color(?![A-Za-z0-9_])")
 _VS_WRITE_RE = re.compile(r"(?<![A-Za-z0-9_])Color\s*=\s*([^;]+);", re.S)
 
@@ -739,10 +739,10 @@ def self_test() -> int:
         return EXIT_VIOLATION
 
     # RULE1: strip the .bgra off the untextured quad FS — the exact regression.
-    t = checklib.read_text("shaders/vulkan/water_geom.frag").replace(
+    t = checklib.read_text("shaders/vulkan/water_geom.frag.slang").replace(
         "Color.bgra", "Color")
     failures.append(("RULE1 #24 swizzle-drop",
-                     run_all(Ctx({"shaders/vulkan/water_geom.frag": t}), True)))
+                     run_all(Ctx({"shaders/vulkan/water_geom.frag.slang": t}), True)))
 
     # RULE2: local mirror drifts from the canonical header value.
     t = checklib.read_text("shaders/vulkan/terrain_tier1.vert.slang").replace(

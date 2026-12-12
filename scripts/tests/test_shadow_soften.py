@@ -10,7 +10,7 @@ TREE_CLASS, WATER_CLASS = 0.96875, 0.875   # color_prop_tier1.frag.slang, water_
 
 def test_terrain_class_band_matches_the_reader_and_clears_other_classes():
     # a = (248 + 7 * term) / 255 on an 8-bit target: the lowest level (248) stays above trees (247 / 255) and water.
-    for name in ("terrain_tier1.frag", "terrain_tier1_baked.frag.slang"):
+    for name in ("terrain_tier1.frag.slang", "terrain_tier1_baked.frag.slang"):
         m = re.search(r"GBuffer1 = (?:vec4|float4)\(gbufN \* 0\.5 \+ 0\.5, \(([0-9.]+) \+ ([0-9.]+) \* gbufShadow\) / 255\.0\)", (SHADERS / name).read_text(encoding="utf-8"))
         assert m, name
         base, span = float(m.group(1)), float(m.group(2))

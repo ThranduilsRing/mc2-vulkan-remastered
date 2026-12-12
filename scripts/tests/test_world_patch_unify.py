@@ -25,9 +25,8 @@ def _palette():
 
 
 def test_both_shaders_use_the_shared_field():
-    # terrain_tier1.frag is still GLSL; vfx_vegetation.frag.slang includes the Slang twin.
-    for name, inc in (("terrain_tier1.frag", '#include "include/world_patch_noise.glsl"'),
-                      ("vfx_vegetation.frag.slang", '#include "terrain/world_patch_noise.slang"')):
+    for name in ("terrain_tier1.frag.slang", "vfx_vegetation.frag.slang"):
+        inc = '#include "terrain/world_patch_noise.slang"'
         src = _src(name)
         assert inc in src, name
         assert "worldPatchField(" in src, name

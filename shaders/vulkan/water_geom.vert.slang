@@ -21,79 +21,72 @@
 //
 // Everything below mirrors the GL VS math VERBATIM. Any single index/stride
 // drift = geometry garbage; this file is the load-bearing parity surface.
-#version 450
-#extension GL_GOOGLE_include_directive : require
-#include "../include/water_fft.hglsl"
-layout(constant_id = 12) const int kWaterDbgPhysical = 0;
+#include "include/water_fft.slang"
+[[vk::constant_id(12)]] const int kWaterDbgPhysical = 0;
 
 // --- Recipe SSBO (mission-static). std430 layout mirrors WaterRecipe (64B).
 //     GL binding 5; here set0/binding5 for descriptor-set clarity. ---
 struct WaterRecipe {
-    vec4  v01;   // (v0x,v0y, v1x,v1y)
-    vec4  v23;   // (v2x,v2y, v3x,v3y)
-    vec4  elev;  // (v0e,v1e,v2e,v3e)
-    uvec4 ctrl;  // (quadIdx, flags, terrainTypes, waterBits)
+    float4  v01;   // (v0x,v0y, v1x,v1y)
+    float4  v23;   // (v2x,v2y, v3x,v3y)
+    float4  elev;  // (v0e,v1e,v2e,v3e)
+    uint4 ctrl;  // (quadIdx, flags, terrainTypes, waterBits)
 };
-layout(std430, set = 0, binding = 5) readonly buffer WaterRecipeBuf {
-    WaterRecipe recipes[];
-};
+[[vk::binding(5, 0)]] StructuredBuffer<WaterRecipe> recipes;
 
 // --- Per-frame thin record SSBO (48B). GL binding 6 -> set0/binding6. ---
 struct WaterThinRecord {
-    uvec4 ctrl;      // (recipeIdx, flags, _pad, _pad)
-    uvec4 lightRGB;  // corner0..3 ARGB
-    uvec4 fogRGB;    // corner0..3 fogRGB; .w byte = FogValue
+    uint4 ctrl;      // (recipeIdx, flags, _pad, _pad)
+    uint4 lightRGB;  // corner0..3 ARGB
+    uint4 fogRGB;    // corner0..3 fogRGB; .w byte = FogValue
 };
-layout(std430, set = 0, binding = 6) readonly buffer WaterThinBuf {
-    WaterThinRecord thinRecs[];
-};
-const uint kPzTri1ValidBit = 0x1u;
-const uint kPzTri2ValidBit = 0x2u;
+[[vk::binding(6, 0)]] StructuredBuffer<WaterThinRecord> thinRecs;
+static const uint kPzTri1ValidBit = 0x1u;
+static const uint kPzTri2ValidBit = 0x2u;
 
 // --- Uniforms (were flat GL uniforms; here one std140 UBO at set0/binding0).
 //     worldToClipGL: column_major (std140 default) -- SAME raw 16 floats as GL
 //     GL_FALSE upload (WATER-MVP-ORACLE-1). ---
-layout(set = 0, binding = 0, std140) uniform WaterVsParams {
-    mat4  worldToClipGL;
-    vec4  p0;   // (waterElevation, alphaDepth, mapTopLeftX, mapTopLeftY)
-    vec4  p1;   // (frameCos, maxMinUV, uvScale, uvOffsetX)
-    vec4  p2;   // (uvOffsetY, waterDepthFudgeFast, alphaEdgeByte, alphaMiddleByte)
-    vec4  p3;   // (alphaDeepByte, shoreFlat (visual terrain flat plane, 0/1), shoreDepthK, _pad)
-} U;
+struct WaterVsParams {
+    row_major float4x4 worldToClipGL;
+    float4  p0;   // (waterElevation, alphaDepth, mapTopLeftX, mapTopLeftY)
+    float4  p1;   // (frameCos, maxMinUV, uvScale, uvOffsetX)
+    float4  p2;   // (uvOffsetY, waterDepthFudgeFast, alphaEdgeByte, alphaMiddleByte)
+    float4  p3;   // (alphaDeepByte, shoreFlat (visual terrain flat plane, 0/1), shoreDepthK, _pad)
+};
+[[vk::binding(0, 0)]] ConstantBuffer<WaterVsParams> U;
 
 // HORIZON-WAVE-1: the vertex stage reads the camera position (f0.yzw, MC2 world, the same space as
 // WorldPos) from the FS parameter block; only its leading vec4s are declared here (std140 prefix).
-layout(set = 0, binding = 1, std140) uniform WaterFsParams {
-    vec4 fog_color;
-    vec4 f0;    // (time, cameraPosX, cameraPosY, cameraPosZ)
-    vec4 f1;
-    vec4 f2;
-    vec4 f3;
-    vec4 DEEP_COLOR;
-    vec4 SHALLOW_COLOR;
-    vec4 f4;
-    vec4 f5;
-    vec4 f6;
-    vec4 f7;
-    vec4 swash;           // tune-mode shoreline: (phase speed, front base (wu), front amplitude (wu), pulse width (wu))
-    vec4 foam;            // tune-mode shore foam: (strength, 0 = off (owner 11-28), waterline gain, wash gain, unused)
-} F;
-layout(set=0,binding=14,std430) readonly buffer WaterShoreSurface { float shoreSurface[]; };
-float shoreBed(vec2 p) {
+struct WaterFsParams {
+    float4 fog_color;
+    float4 f0;    // (time, cameraPosX, cameraPosY, cameraPosZ)
+    float4 f1;
+    float4 f2;
+    float4 f3;
+    float4 DEEP_COLOR;
+    float4 SHALLOW_COLOR;
+    float4 f4;
+    float4 f5;
+    float4 f6;
+    float4 f7;
+    float4 swash;           // tune-mode shoreline: (phase speed, front base (wu), front amplitude (wu), pulse width (wu))
+    float4 foam;            // tune-mode shore foam: (strength, 0 = off (owner 11-28), waterline gain, wash gain, unused)
+};
+[[vk::binding(1, 0)]] ConstantBuffer<WaterFsParams> F;
+[[vk::binding(14, 0)]] StructuredBuffer<float> shoreSurface;
+float shoreBed(float2 p) {
     int side=int(U.p3.z);
-    vec2 q=clamp(vec2(p.x+F.f7.w,F.f7.w-p.y)/32.0,vec2(0),vec2(side-1));
-    ivec2 a=min(ivec2(floor(q)),ivec2(side-2)); vec2 f=q-vec2(a);
+    float2 q=clamp(float2(p.x+F.f7.w,F.f7.w-p.y)/32.0,float2(0),float2(side-1));
+    int2 a=min(int2(floor(q)),int2(side-2)); float2 f=q-float2(a);
     int i=a.x+a.y*side;
-    return mix(mix(shoreSurface[i],shoreSurface[i+1],f.x),
-               mix(shoreSurface[i+side],shoreSurface[i+side+1],f.x),f.y);
+    return lerp(lerp(shoreSurface[i],shoreSurface[i+1],f.x),
+               lerp(shoreSurface[i+side],shoreSurface[i+side+1],f.x),f.y);
 }
 
 // Output varyings -> water_geom.frag (base-layer subset of gos_terrain_water_mdi.frag).
-layout(location = 0) out vec4  Color;
-layout(location = 3) out float WaterThickness;
-layout(location = 4) out vec3  WorldPos;
 
-vec2 cornerXY(WaterRecipe r, uint c) {
+float2 cornerXY(WaterRecipe r, uint c) {
     if (c == 0u) return r.v01.xy;
     if (c == 1u) return r.v01.zw;
     if (c == 2u) return r.v23.xy;
@@ -117,8 +110,8 @@ uint cornerFogRGB(WaterThinRecord t, uint c) {
     if (c == 2u) return t.fogRGB.z;
     return t.fogRGB.w;
 }
-vec4 unpackARGB(uint bits) {
-    return vec4(float((bits >> 16u) & 0xFFu) / 255.0,
+float4 unpackARGB(uint bits) {
+    return float4(float((bits >> 16u) & 0xFFu) / 255.0,
                 float((bits >>  8u) & 0xFFu) / 255.0,
                 float((bits       ) & 0xFFu) / 255.0,
                 float((bits >> 24u) & 0xFFu) / 255.0);
@@ -128,30 +121,36 @@ vec4 unpackARGB(uint bits) {
 // dispersion and phase as kWaveTrain[0..1], so height and normal agree in phase). The mesh is one terrain cell (128 wu)
 // per vertex, so only wavelengths of 2.5 cells and up are carried; the shorter trains stay normal-only. Heights are
 // 0.9 wu total at most. Faded to zero in shallow water (the shore keeps its depth fudge and cannot z-fight) and at grazing views.
-const int   SWELL_TRAINS = 2;
-const vec4  kSwell[SWELL_TRAINS] = vec4[SWELL_TRAINS](
-    vec4(0.985, 0.174, 420.0, 0.5),    // dir x, y, wavelength wu, height amplitude wu
-    vec4(0.857, 0.515, 640.0, 0.4));
-const float SWELL_G = 30.0;            // keep equal to WAVE_G in water_geom.frag
-float swellHeight(vec2 p, float t) {
+static const int   SWELL_TRAINS = 2;
+static const float4  kSwell[SWELL_TRAINS] = {
+    float4(0.985, 0.174, 420.0, 0.5),    // dir x, y, wavelength wu, height amplitude wu
+    float4(0.857, 0.515, 640.0, 0.4)};
+static const float SWELL_G = 30.0;            // keep equal to WAVE_G in water_geom.frag
+float swellHeight(float2 p, float t) {
     float h = 0.0;
     for (int i = 0; i < SWELL_TRAINS; ++i) {
-        vec4  w = kSwell[i];
+        float4  w = kSwell[i];
         float k = 6.2831853 / w.z;
         h += w.w * sin(k * dot(w.xy, p) - sqrt(SWELL_G * k) * t + float(i) * 2.39996);
     }
     return h;
 }
 
-void main() {
+// row_major emits SPIR-V ColMajor. The HLSL matrix value is the transpose.
+[shader("vertex")]
+void main(uint vertexIndex : SV_VulkanVertexID,
+          out float4 position : SV_Position,
+          [[vk::location(0)]] out float4 Color,
+          [[vk::location(3)]] out float WaterThickness,
+          [[vk::location(4)]] out float3 WorldPos) {
     float waterElevation = U.p0.x;
     float alphaDepth     = U.p0.y;
-    vec2  mapTopLeft     = U.p0.zw;
+    float2  mapTopLeft     = U.p0.zw;
     float maxMinUV       = U.p1.y;
     float uvScale        = U.p1.z;
-    vec2  uvOffset       = vec2(U.p1.w, U.p2.x);
+    float2  uvOffset       = float2(U.p1.w, U.p2.x);
 
-    uint vid          = uint(gl_VertexIndex);
+    uint vid          = vertexIndex;
     uint divisions = U.p3.w == 2.0 ? 64u : 1u;
     uint subTriangle = (vid / 3u) % divisions;
     uint vertInRecord = (vid / (divisions * 3u)) % 2u * 3u + vid % 3u;
@@ -166,10 +165,10 @@ void main() {
 
     // Preserve the original triangles offshore, including their interpolation.
     if (divisions > 1u && U.p3.z > 1.0) {
-        vec2 diagonal = cornerXY(rec, 2u) - cornerXY(rec, 0u);
-        vec2 center = cornerXY(rec, 0u) + diagonal * 0.5;
-        vec2 gradient = vec2(shoreBed(center+vec2(32,0))-shoreBed(center-vec2(32,0)),
-                             shoreBed(center+vec2(0,32))-shoreBed(center-vec2(0,32))) / 64.0;
+        float2 diagonal = cornerXY(rec, 2u) - cornerXY(rec, 0u);
+        float2 center = cornerXY(rec, 0u) + diagonal * 0.5;
+        float2 gradient = float2(shoreBed(center+float2(32,0))-shoreBed(center-float2(32,0)),
+                             shoreBed(center+float2(0,32))-shoreBed(center-float2(0,32))) / 64.0;
         float distance = max(waterElevation-shoreBed(center), 0.0) / max(length(gradient), 0.08);
         if (distance > 100.0 + length(diagonal)) divisions = 1u;
     }
@@ -177,10 +176,10 @@ void main() {
     uint pzValid = (triIdx == 0u) ? (thinFlags & kPzTri1ValidBit)
                                   : (thinFlags & kPzTri2ValidBit);
     if (pzValid == 0u || (divisions == 1u && subTriangle != 0u)) {
-        gl_Position    = vec4(0.0, 0.0, -2.0, 1.0);
-        Color          = vec4(0.0);
+        position    = float4(0.0, 0.0, -2.0, 1.0);
+        Color          = float4(0.0);
         WaterThickness = 0.0;
-        WorldPos       = vec3(0.0);
+        WorldPos       = float3(0.0);
         return;
     }
 
@@ -196,9 +195,9 @@ void main() {
         else              cornerIdx = (id == 0u) ? 1u : (id == 1u) ? 2u : 3u;
     }
 
-    vec2  vxy       = cornerXY(rec, cornerIdx);
+    float2  vxy       = cornerXY(rec, cornerIdx);
     float velev     = cornerElev(rec, cornerIdx);
-    vec4 light = unpackARGB(cornerLightRGB(trec, cornerIdx));
+    float4 light = unpackARGB(cornerLightRGB(trec, cornerIdx));
     float fog = float((cornerFogRGB(trec, cornerIdx) >> 24u) & 255u) / 255.0;
     if (divisions > 1u) {
         uint a = uvMode == 0u || triIdx == 0u ? 0u : 1u;
@@ -207,7 +206,7 @@ void main() {
         if (uvMode == 0u && triIdx == 1u) b = 2u;
         uint row = uint(sqrt(float(subTriangle)));
         uint j = (subTriangle - row * row) / 2u;
-        vec2 uv = vec2(j, row - j);
+        float2 uv = float2(j, row - j);
         if ((subTriangle & 1u) == (row & 1u)) {
             if (id == 1u) uv.x += 1.0;
             if (id == 2u) uv.y += 1.0;
@@ -217,12 +216,12 @@ void main() {
             if (id == 2u) uv.y -= 1.0;
         }
         uv *= 0.125;
-        vec3 weights = vec3(1.0 - uv.x - uv.y, uv.x, uv.y);
+        float3 weights = float3(1.0 - uv.x - uv.y, uv.x, uv.y);
         vxy = cornerXY(rec,a)*weights.x + cornerXY(rec,b)*weights.y + cornerXY(rec,c)*weights.z;
-        velev = dot(vec3(cornerElev(rec,a),cornerElev(rec,b),cornerElev(rec,c)), weights);
+        velev = dot(float3(cornerElev(rec,a),cornerElev(rec,b),cornerElev(rec,c)), weights);
         light = unpackARGB(cornerLightRGB(trec,a))*weights.x + unpackARGB(cornerLightRGB(trec,b))*weights.y
               + unpackARGB(cornerLightRGB(trec,c))*weights.z;
-        fog = dot(vec3(cornerFogRGB(trec,a)>>24u,cornerFogRGB(trec,b)>>24u,cornerFogRGB(trec,c)>>24u),weights)/255.0;
+        fog = dot(float3(cornerFogRGB(trec,a)>>24u,cornerFogRGB(trec,b)>>24u,cornerFogRGB(trec,c)>>24u),weights)/255.0;
     }
 
     WaterThickness = waterElevation - velev;   // negative = above waterline
@@ -237,20 +236,20 @@ void main() {
     float swell = shoreFlat ? 0.0 : swellHeight(vxy, F.f0.x) * smoothstep(8.0, 40.0, WaterThickness);
     float swellApplied = 0.0;
     if (shoreFlat || WaterThickness >= 0.0) {
-        vec3  toV = vec3(vxy, waterElevation) - F.f0.yzw;
+        float3  toV = float3(vxy, waterElevation) - F.f0.yzw;
         swell *= smoothstep(0.03, 0.12, abs(toV.z) / max(length(toV), 1.0));
         wz += swell;
         swellApplied = swell;
     }
-    vec3 worldPos = vec3(vxy, kWaterDbgPhysical != 0 ? waterElevation : wz);
+    float3 worldPos = float3(vxy, kWaterDbgPhysical != 0 ? waterElevation : wz);
     if (divisions > 1u && U.p3.z > 1.0) {
         float bed=shoreBed(vxy);
-        vec2 gradient=vec2(shoreBed(vxy+vec2(32,0))-shoreBed(vxy-vec2(32,0)),
-                           shoreBed(vxy+vec2(0,32))-shoreBed(vxy-vec2(0,32)))/64.0;
+        float2 gradient=float2(shoreBed(vxy+float2(32,0))-shoreBed(vxy-float2(32,0)),
+                           shoreBed(vxy+float2(0,32))-shoreBed(vxy-float2(0,32)))/64.0;
         float depth = waterElevation-bed;
         float distance = max(depth,0.0)/max(length(gradient),0.08);
         float weight = (1.0-smoothstep(36.0,100.0,distance))*smoothstep(0.04,0.08,length(gradient));
-        vec3 displacement = fftShore(vxy,depth)*weight;
+        float3 displacement = fftShore(vxy,depth)*weight;
         worldPos += displacement;
     }
     WorldPos = worldPos;
@@ -268,9 +267,9 @@ void main() {
             if (triIdx == 0u) { c0=0u; c1=1u; c2=3u; }
             else              { c0=1u; c1=2u; c2=3u; }
         }
-        vec2 p0 = cornerXY(rec, c0);
-        vec2 p1 = cornerXY(rec, c1);
-        vec2 p2 = cornerXY(rec, c2);
+        float2 p0 = cornerXY(rec, c0);
+        float2 p1 = cornerXY(rec, c1);
+        float2 p2 = cornerXY(rec, c2);
         float u0 = (p0.x - mapTopLeft.x) * uvScale + uvOffset.x;
         float u1 = (p1.x - mapTopLeft.x) * uvScale + uvOffset.x;
         float u2 = (p2.x - mapTopLeft.x) * uvScale + uvOffset.x;
@@ -287,14 +286,14 @@ void main() {
 
     // BASE layer (detailMode==0): alpha owned by FS shore term; opaque sentinel.
 
-    Color    = vec4(light.rgb,1.0).bgra;
+    Color    = float4(light.rgb,1.0).bgra;
 
-    vec4 clip = U.worldToClipGL * vec4(worldPos, 1.0);
+    float4 clip = mul(float4(worldPos, 1.0), U.worldToClipGL);
     // Test the water surface at its physical depth. A tile-dependent lift
     // occludes rocks above the waterline and exposes straight tile edges.
     // The swell moves the surface on screen but not in depth: a unit standing or hovering at the waterline would otherwise
     // flip above and below the moving swell (+/-0.9 wu) every frame. Its depth stays on the flat plane at this vertex.
-    vec4 clipFlat = U.worldToClipGL * vec4(worldPos - vec3(0.0, 0.0, swellApplied), 1.0);
+    float4 clipFlat = mul(float4(worldPos - float3(0.0, 0.0, swellApplied), 1.0), U.worldToClipGL);
     clip.z = clipFlat.z / clipFlat.w * clip.w;
-    gl_Position = clip;
+    position = clip;
 }

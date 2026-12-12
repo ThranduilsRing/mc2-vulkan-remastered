@@ -144,6 +144,8 @@ float lpa_localShadowEval(LpaShadowBasis b, float3 wp)
     // Object shading uses a red gather with no offset. Passing a zero offset to
     // slangc would add ImageGatherExtended to this pipeline.
     float4 g = u_localShadowAtlas.GatherRed(uv);
+#elif defined(TERRAIN_COMPATIBILITY)
+    float4 g = u_localShadowAtlas.Gather(uv);
 #else
     float4 g = terrainGatherRed(u_localShadowAtlas, uv);
 #endif

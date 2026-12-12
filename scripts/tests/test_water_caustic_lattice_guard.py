@@ -7,8 +7,8 @@ import re
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-WATER = (ROOT / "shaders/vulkan/water_geom.frag").read_text(encoding="utf-8")
-TERRAIN = (ROOT / "shaders/vulkan/terrain_tier1.frag").read_text(encoding="utf-8")
+WATER = (ROOT / "shaders/vulkan/water_geom.frag.slang").read_text(encoding="utf-8")
+TERRAIN = (ROOT / "shaders/vulkan/terrain_tier1.frag.slang").read_text(encoding="utf-8")
 
 
 def test_water_has_no_caustic_filament():
