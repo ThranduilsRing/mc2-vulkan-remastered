@@ -101,3 +101,49 @@ TEST_CASE("inventory_restore/the Gulag 0.5.1 save names 11 inventory chassis, al
     }
     CHECK(inv == 11);
 }
+
+// after_mc2_01 (Nov 29 save, Carver V campaign, mc2x-compat mounted, no @purchase-all in its rules): the 0.1.4 release dropped this Mad Cat MKIII
+// ("matches no chassis in the catalog") because the compat-only chassis joined the catalog only under Purchase All, and the release dedupe
+// moved madcatmkiii.csv from mc2x-compat into compat-core.
+static ir::Saved madcatMkiiiRecord() {
+    // [Inventory0] Chassis = "data/objects/madcatmkiii.csv", PurchasePack = "mc2x-compat", Variant = "Mad Cat MKIII Prime", Pilot = "pmwtwitch", Designer = TRUE
+    return {"data/objects/madcatmkiii.csv", std::string("mc2x-compat"), "Mad Cat MKIII Prime", true};
+}
+
+TEST_CASE("inventory_restore/after_mc2_01 Mad Cat MKIII restores from the mc2x-compat pack") {
+    const std::vector<ir::Candidate> cat = {{"", "data/objects/madcat.csv", "Mad Cat Prime", true},
+                                            {"mc2x-compat", "data/objects/madcatmkiii.csv", "Mad Cat MKIII Prime", true}};
+    const auto d = ir::decide(madcatMkiiiRecord(), cat);
+    CHECK(d.kind == ir::Match::Exact);
+    CHECK(d.index == 1);
+}
+
+TEST_CASE("inventory_restore/after_mc2_01 Mad Cat MKIII restores when the release moved it to compat-core") {
+    const std::vector<ir::Candidate> cat = {{"", "data/objects/madcat.csv", "Mad Cat Prime", true},
+                                            {"compat-core", "data/objects/madcatmkiii.csv", "Mad Cat MKIII Prime", true},
+                                            {"compat-core", "data/objects/madcatmkiii.csv", "Mad Cat MKIII B", false}};
+    const auto d = ir::decide(madcatMkiiiRecord(), cat);
+    CHECK(d.kind == ir::Match::Exact);
+    CHECK(d.index == 1);
+    // A renamed loadout of the same chassis still keeps the mech on the compat-core stock loadout, never drops it.
+    auto renamed = madcatMkiiiRecord();
+    renamed.variant = "Gone Variant";
+    const auto s = ir::decide(renamed, cat);
+    CHECK(s.kind == ir::Match::StockFallback);
+    CHECK(s.index == 1);
+}
+
+TEST_CASE("inventory_restore/old pack names resolve to the shared compat layer, others do not") {
+    CHECK(ir::samePack("MC2X-Compat", "compat-core"));
+    CHECK(ir::samePack("mco-compat", "compat-core"));
+    CHECK(ir::samePack("compat-core", "mc2x-compat"));
+    CHECK_FALSE(ir::samePack("mw5_mechs", "compat-core"));
+    CHECK_FALSE(ir::samePack("", "compat-core"));
+}
+
+TEST_CASE("inventory_restore/a save asks the catalog for each chassis it names once") {
+    const auto stems = ir::savedChassisStems({"data/objects/madcatmkiii.csv", "DATA\\OBJECTS\\MadCatMkIII.CSV", "data/objects/atlas.csv", ""});
+    REQUIRE(stems.size() == 2);
+    CHECK(stems[0] == "madcatmkiii");
+    CHECK(stems[1] == "atlas");
+}
