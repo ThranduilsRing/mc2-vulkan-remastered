@@ -293,7 +293,7 @@ float3 mv_detailNormal(float4 w, float snowWeight, float2 worldXY, float macroNz
     // The material AO proxy only reads these taps while aoFade (main(), 0 once the turf is 4+ texels per pixel) is above zero; past it the
     // result is a constant, so the fully faded far ground skips the taps it used to force (exact: same pixels as before).
     // The cache bake always takes them: its footprint is the cache texel, and the distance fade is applied when the tile is read.
-    c.needAo = TS_aoMatOn && (kTerrainCache == 2 || log2(max(mv_detailTexelGM * MATV_TILING.y, 1e-6)) < 2.0);
+    c.needAo = kTerrainCache == 2 || (TS_aoMatOn && log2(max(mv_detailTexelGM * MATV_TILING.y, 1e-6)) < 2.0);
     BakedAcc acc;
     acc.dN = float2(0.0); acc.cav = float2(0.0); acc.aoSum = 0.0; acc.aoW = 0.0;
     BakedLayer l;
@@ -385,7 +385,7 @@ void main() {
     }
     if (kPlanarReflection != 0 && v_worldPos.z < uT.shorelineWaterElev) discard;
     // TERRAIN-CACHE-PROTO: both are spec-constant conditions, so the unused half of the shader is compiled out.
-    const bool cached = !TS_authoredMaterialsOnly && (kTerrainCache == 1 || kTerrainCache == 3);
+    const bool cached = !TS_authoredMaterialsOnly && (kTerrainCache == 1 || kTerrainCache == 3) && uCache.level[0].x > 0.0;
     const bool baking = kTerrainCache == 2;
     float3 roadAlbedo = float3(0.0); bool roadPad = false;
     float roadCoverage = 0.0;
@@ -815,6 +815,7 @@ void main() {
         float3 N = float3(0.0, 0.0, 1.0);                            // flat-up terrain normal (default)
         bool resolveLampNormal = false;
         float3 dbgBaseN = float3(0.0, 0.0, 1.0); float3 dbgDN = float3(0.0);  // CSM-BLACKOUT-RECON-1 taps
+        float cacheSrcAoW = 0.0;
         float cacheAo = cached ? tc.detail.b : 1.0;   // TERRAIN-CACHE-PROTO: cached material AO, plus the near high-pass below
         if (TS_detailEnabled != 0 && pureConcrete < 1.0) {
             float3 baseN = baseNormal;
@@ -824,6 +825,9 @@ void main() {
                 mv_groundPomShift = mv_groundParallax(v_worldPos.xy + seabedOffset, max(log2(max(mv_detailTexelGM, 1e-6)), 0.0)) * detailW.x;
             float liveShare = 0.0;   // mode 2: share of the live detail normal and material AO over the cached ones
             if (cached && !TERRAIN_CUT_DETAIL && TS_detailReady != 0) {
+                // Both detail paths take source AO only from turf above the layer cutoff.
+                float turf = detailW.y * (1.0 - mv_forestMix) * (1.0 - mv_sandW);
+                if (uT.detailStrength != 0.0 && turf > 0.01) cacheSrcAoW = turf;
                 if (uCache.level[0].w > 1.5 && uT.detailStrength != 0.0)   // full once a texel spans 2 pixels on the finer axis, none at 1
                     liveShare = saturate(uCache.level[0].x / max(min(length(tcDx), length(tcDy)), 1e-4) - 1.0);
                 float2 n2 = tc.detail.rg;
@@ -960,7 +964,7 @@ void main() {
             if (cached) aoMat = cacheAo;   // baked unfaded: the same distance relaxation applies here
             if (aoFade < 1.0) {
                 float srcMean = u_matNormalArray.SampleLevel(float3(0.5, 0.5, float(MAT_LAYER_GRASS)), 12.0).b;
-                float srcShare = cached ? 1.0 : clamp(mv_srcAoW, 0.0, 1.0);
+                float srcShare = clamp(cached ? cacheSrcAoW : mv_srcAoW, 0.0, 1.0);
                 aoMat = lerp(lerp(0.9, srcMean, srcShare * uT.groundAoSource), aoMat, aoFade);
             }
             float aoAll = clamp(lerp(1.0, aoShape, uT.groundAoShape), 0.0, 1.0) * clamp(lerp(1.0, aoMat, uT.groundAoMaterial), 0.0, 1.0);

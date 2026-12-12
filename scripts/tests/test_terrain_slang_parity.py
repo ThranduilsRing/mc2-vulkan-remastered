@@ -1,5 +1,6 @@
 """GLSL <-> Slang terrain shader parity guard (the GLSL path stays the fallback: MC2_TERRAIN_SLANG=0 or a device without shaderInt64).
 Structural only: set-0 bindings, material layer indices, debug-view ids, and the baked-set file list across loader, deploy and pin file."""
+import json
 import re
 from pathlib import Path
 
@@ -8,7 +9,8 @@ VK = ROOT / "shaders/vulkan"
 GLSL_FILES = [VK / "terrain_tier1.frag", *sorted((VK / "include").glob("*.glsl"))]
 SLANG_FILES = [VK / "terrain_tier1_baked.frag.slang", VK / "terrain_baked_detail.slang", *sorted((VK / "terrain").glob("*.slang")),
                VK / "include/terrain_frame_ubo_vk.slang", VK / "include/environment_ubo_vk.slang"]
-BAKED_ONLY_BINDINGS = {23}   # the baked ground-detail array exists only on the Slang path
+BAKED_ONLY_BINDINGS = {23, 27, 28, 29}   # baked detail, cache UBO and two cache arrays
+GAME = ROOT / "GameOS/gameos"
 
 
 def read(paths):
@@ -43,6 +45,82 @@ def test_set0_bindings_match():
     assert glsl, "no GLSL set-0 bindings parsed"
     assert glsl <= slang, f"GLSL binds {sorted(glsl - slang)} that the Slang port does not"
     assert slang - glsl <= BAKED_ONLY_BINDINGS, f"Slang binds {sorted(slang - glsl - BAKED_ONLY_BINDINGS)} that the GLSL path lacks"
+
+
+def test_cache_descriptor_contract():
+    shader = slang_text()
+    for slot, kind in [(27, "ConstantBuffer<TerrainCacheInfo>"), (28, "Sampler2DArray<float4>"),
+                       (29, "Sampler2DArray<float4>")]:
+        assert f"[[vk::binding({slot}, 0)]] {kind}" in shader
+    assert "[[vk::constant_id(35)]] const int kTerrainCache = 0" in shader
+    cache = (GAME / "vulkan_terrain_cache.cpp").read_text(encoding="utf-8")
+    assert "VkSpecializationMapEntry entry{35," in cache
+    assert "w[0].descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;" in cache
+    assert "w[1 + i].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;" in cache
+
+
+def test_cache_generation_and_dependencies():
+    store = (GAME / "terrain_field_store.cpp").read_text(encoding="utf-8")
+    replace, patch = store.split("bool TerrainFieldStore::patchHeight")
+    assert "heightGeneration_ = heightVersion_ = nextVersion()" in replace
+    assert "heightGeneration_" not in patch.split("bool TerrainFieldStore::setCementWords")[0]
+    cache = (GAME / "vulkan_terrain_cache.cpp").read_text(encoding="utf-8")
+    hard = cache.split("Hash hard;")[1].split("Hash soft;")[0]
+    for key in ("heightGeneration()", "colormapVersionImported", "colormapShoreVersionImported",
+                "colormapCookParams", "shoreMaskVersionImported", "grassAlbedoTexture.view()", "groundAoMaterial"):
+        assert key in hard
+    assert "soft.add(s->heightVersionCopied" in cache
+
+
+def test_cache_falls_back_locally_and_glsl_never_bakes():
+    island = (GAME / "vulkan_terrain_island_island.cpp").read_text(encoding="utf-8")
+    cache = (GAME / "vulkan_terrain_cache.cpp").read_text(encoding="utf-8")
+    run = (GAME / "vulkan_terrain_island_run.cpp").read_text(encoding="utf-8")
+    choose = island.split("bool terrain_fragments(")[1].split("void terrain_set_bindings")[0]
+    assert "if (slang && tryCache)" in choose
+    assert "if (frag && (!sun || sunFrag)) return true;" in choose
+    assert choose.count("return true;") == 1
+    assert choose.index("terrain_tier1.frag.spv") < choose.index("return false;")
+    assert "requested && slang && terrainCacheSupported(s->phys)" in island
+    assert 'slang && terrainCacheSupported(env.physical) && load("terrain_cache_bake.vert.spv")' in island
+    assert island.count("bindingCount = cache ? 26 : 23") == 2
+    assert island.count("cache ? 16u : 8u") == 2
+    assert island.count("recipe.cache = cache;") == 2
+    assert "!r.skirt && r.cache) add(35," in island
+    assert "if (cache && (!makeLayout() || !terrainCacheInit(s)))" in island
+    assert "terrain_fragments(load, slang, sun, false," in island
+    assert "if (!target && s->materialCache)" in run and "material_cache_failed" not in run
+    for guard in ("deviceLocalMemory(", "WITHIN_BUDGET_BIT", "VK_FORMAT_FEATURE_BLIT_DST_BIT",
+                  "maxSamplerAnisotropy", '"samplerAnisotropy"', "if (!buildBakePipeline(s, *c)) return false;"):
+        assert guard in cache
+    for suffix in ("", "_rt"):
+        assert "#define TERRAIN_LIVE_ONLY 1" in (VK / f"terrain_tier1_live{suffix}.frag.slang").read_text()
+
+
+def test_coarse_bake_ao_and_relaxation_weights():
+    shader = slang_text()
+    assert "c.needAo = kTerrainCache == 2 || (TS_aoMatOn &&" in shader
+    assert "bool needAo = kTerrainCache == 2 || TS_aoMatOn;" in shader
+    assert "clamp(cached ? cacheSrcAoW : mv_srcAoW, 0.0, 1.0)" in shader
+    assert "float turf = detailW.y * (1.0 - mv_forestMix) * (1.0 - mv_sandW);" in shader
+    cutoff = float(re.search(r"turf > ([\d.]+)\) cacheSrcAoW = turf", shader)[1])
+    assert f"if (p.weight <= {cutoff}) return;" in shader
+    # Rock, grass, dirt, concrete weights after slope adjustment.
+    for weights, forest, sand, expected in [
+        ((1, 0, 0, 0), 0, 0, 0), ((0, 1, 0, 0), 0, 0, 1), ((0, 0, 0, 1), 0, 0, 0),
+        ((.25, .5, 0, .25), .5, .5, .125), ((.99, .01, 0, 0), 0, 0, 0),
+    ]:
+        turf = weights[1] * (1 - forest) * (1 - sand)
+        assert (turf if turf > cutoff else 0) == expected
+
+
+def test_cache_default_gates():
+    table = json.loads((ROOT / "Gates/gate_table.json").read_text(encoding="utf-8"))
+    rows = (ROOT / "Gates/gate_rows_3.inc").read_text(encoding="utf-8")
+    for suffix, default in [("", 1), ("_DETAIL", 2), ("_TEXEL", 50)]:
+        name = "MC2_TERRAIN_CACHE" + suffix
+        assert f'P("{name}", Int, {default},' in rows
+        assert next(row["default"] for row in table["gates"] if row["name"] == name) == default
 
 
 def test_material_layer_indices_match():

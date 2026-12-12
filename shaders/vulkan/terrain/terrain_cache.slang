@@ -3,7 +3,11 @@
 // Albedo target: rgb = base colour after the whole material composite; a = 0.5 + 0.5*concrete - 0.5*sand.
 // Detail target: rg = detail-normal xy * 0.5 / kCacheSlopeRange + 0.5; b = material AO, not yet faded by distance; a = asphalt flag
 // (concrete detail layer and road relief).
-[[vk::constant_id(35)]] const int kTerrainCache = 0;   // 0 off (production), 1 sample, 2 bake, 3 sample + level tint
+#ifdef TERRAIN_LIVE_ONLY
+static const int kTerrainCache = 0;
+#else
+[[vk::constant_id(35)]] const int kTerrainCache = 0;   // 0 live, 1 sample, 2 bake, 3 sample + level tint
+#endif
 static const float kCacheSlopeRange = 2.0;   // the layer sum can pass 1 at its peaks
 
 struct TerrainCacheInfo {

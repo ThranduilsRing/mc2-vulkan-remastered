@@ -897,7 +897,8 @@ static int run_terrain(int w, int h, TerrainIsland* supplied = nullptr,
         s->sunSet = s->sunSets[par].set();
     }
     const TerrainPipelineRecipe specRecipe{s->device, s->vert.get(), useSun ? s->sunFrag.get() : s->frag.get(), s->playout.get(),
-        s->colorRes->format, s->normalRes->format, s->depthRes->format, common.csmDebugMode, target != nullptr, false, rctx.tracker().frameNo()};
+        s->colorRes->format, s->normalRes->format, s->depthRes->format, common.csmDebugMode, target != nullptr, false, rctx.tracker().frameNo(),
+        s->materialCache != nullptr};
     auto& variants = useSun ? s->sunVariants : s->specVariants;
     const auto* variant = variants.select(specKey, mc2::gate::get<"MC2_TERRAIN_SPEC">(),
         [specRecipe, specKey] {
@@ -950,11 +951,7 @@ static int run_terrain(int w, int h, TerrainIsland* supplied = nullptr,
     // (BeginFrame x3 + glInteropSignalToVk x3 + vk2gl signal sems + glInteropWaitFromVk)
     // was deleted. VK-TERRAIN-FENCE-DEFER-1: beginFrame is HOISTED above the UBO fill.
     TerrainCacheBake cacheBake;
-    if (!target) {
-        auto bake = terrainCacheUpdate(s, feed, common, par);
-        if (!bake) { setFallback("material_cache_failed"); s->disabled = true; return 0; }
-        cacheBake = std::move(*bake);
-    }
+    if (!target && s->materialCache) cacheBake = terrainCacheUpdate(s, feed, common, par);
     const clk::time_point tRender0 = clk::now();
     ZoneNamedN(zTerrRec, "VK-terrain-record-submit", true);   // VK-FLIP-FIELD-REPORT-1: CPU record+queue-submit (to fn return)
     // TERRAIN-HIRES-NEAR-DIAG: diagonal-fitted mode-1 meshes are keyed to one bake; a rebake (rare) drops them.
