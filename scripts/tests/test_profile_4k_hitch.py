@@ -7,14 +7,14 @@ import profile_4k as p  # noqa: E402
 
 
 def test_union_criterion_boundaries():
-    assert not p.is_hitch(20.0, 10.0)       # exactly 2x median is not a hitch, and below the floor
-    assert p.is_hitch(20.1, 10.0)           # just above 2x median (below the floor)
+    assert not p.is_hitch(10.0, 5.0)        # exactly 2x median and below the floor
+    assert p.is_hitch(10.1, 5.0)            # just above 2x median (below the floor)
     assert p.is_hitch(16.8, 12.0)           # above the floor, below 2x median
     assert not p.is_hitch(16.7, 12.0)       # exactly on the floor
 
 
 def test_strict_needs_both():
-    assert not p.is_strict_hitch(20.1, 10.0)   # 2x only
+    assert not p.is_strict_hitch(10.1, 5.0)    # 2x only
     assert not p.is_strict_hitch(16.8, 12.0)   # floor only
     assert p.is_strict_hitch(40.0, 10.0)
 
