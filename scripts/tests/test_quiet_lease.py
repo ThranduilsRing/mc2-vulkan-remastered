@@ -272,10 +272,11 @@ def test_run_one_holds_the_lease_per_run_and_not_while_waiting_on_the_gate(tmp_p
     monkeypatch.setattr(profile_4k.rbb, "machine_load", lambda: {})
     lease = SimpleNamespace(exclusive_window=lambda *a, **k: contextlib.nullcontext(), holds=lambda: True)
     args = SimpleNamespace(quiet_wait_s=600, drain_wait_s=10, onscreen=False, dwell=1.0, sha="x", gpu="xtx")
+    monkeypatch.setattr(profile_4k.rbb.ms, "exe_block", lambda exe: {"sha256": "f" * 64})
     gate = {"runs": 0, "passed": 0}
     for k in range(2):
         profile_4k.run_one(args, "mc2_10", tmp_path / f"run{k}", tmp_path / "mc2.exe", {}, None, out=tmp_path, scenario={},
-                           size=(1, 1), cores=[0], quiet_pct=50, timing=True, stable_clocks=False, lease=lease, gate=gate)
+                           exe_hash="f" * 64, size=(1, 1), cores=[0], quiet_pct=50, timing=True, stable_clocks=False, lease=lease, gate=gate)
         assert quiet_lease.active() is None                 # released between runs
     ok = [("gate", False), ("recheck", True), ("run", True)]
     assert seen == [("gate", False), ("recheck", True)] + ok + ok
@@ -288,6 +289,48 @@ def profile_request(tmp_path, monkeypatch, *extra):
                                     "--out", str(tmp_path), "--scenes", "mc2_10,mc2_01", *extra])
     monkeypatch.setenv("MC2_HARNESS_GPU", "2070")
     return profile_4k.main()
+
+
+@pytest.mark.parametrize("pct", ["0", "-1", "50.01", "nan", "inf"])
+def test_xtx_rejects_relaxed_quiet_limit(tmp_path, monkeypatch, capsys, pct):
+    monkeypatch.setattr(sys, "platform", "win32")
+    assert profile_request(tmp_path, monkeypatch, "--gpu", "xtx", "--quiet-pct", pct) == 1
+    assert "0 < --quiet-pct <= 50" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("asset", ["paks/loose.mc2pak", "shaders/test.spv"])
+def test_preflight_compares_runtime_assets(tmp_path, asset):
+    plan = []
+    for label in ("A", "B"):
+        root = tmp_path / label
+        path = root / asset
+        path.parent.mkdir(parents=True)
+        path.write_bytes(b"one")
+        exe = root / "mc2.exe"
+        exe.write_bytes(b"exe")
+        plan.append(("mc2_01", None, exe, {}, label))
+    assert len(profile_4k.preflight(plan, None)) == 2
+    (tmp_path / "B" / asset).write_bytes(b"two")
+    with pytest.raises(ValueError, match="assets differ"):
+        profile_4k.preflight(plan, None)
+
+
+def test_redeploy_at_install_lock_blocks_launch(tmp_path, monkeypatch, capsys):
+    import contextlib
+    exe = tmp_path / "mc2.exe"
+    exe.write_bytes(b"before")
+
+    @contextlib.contextmanager
+    def redeploy(root):
+        (root / "mc2.exe").write_bytes(b"after")
+        yield
+
+    monkeypatch.setattr(profile_4k.rbb, "hold_install", redeploy)
+    monkeypatch.setattr(profile_4k.rbb.host_lease, "acquire", lambda *a, **k: None)
+    monkeypatch.setattr(profile_4k.rbb, "machine_load", lambda: {})
+    monkeypatch.setattr(profile_4k, "stock_scene", lambda *a, **k: pytest.fail("launched changed exe"))
+    assert profile_request(tmp_path, monkeypatch, "--exe", str(exe), "--quiet-pct", "0") == 1
+    assert "after preflight" in capsys.readouterr().out
 
 
 @pytest.mark.parametrize("sha", ["a" * 10, "a" * 40])
