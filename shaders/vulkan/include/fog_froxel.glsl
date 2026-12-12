@@ -2,7 +2,7 @@
 #define MC2_FOG_FROXEL_GLSL
 // Slice boundaries are quadratic in distance from the near plane. A stores one minus transmittance from the eye;
 // RGB is unused (the lamps' in-scatter is integrated per pixel by the composite).
-// std140, lockstep with vulkan_post_fog_native.cpp FroxelParams (1776 B).
+// std140, lockstep with vulkan_post_fog_native.cpp FroxelParams (10480 B).
 struct ShaftCone {
     vec4 aimEdge;   // xyz aim, w cos of the cone half angle
     vec4 lens;      // x core angle, y lens back distance
@@ -15,6 +15,7 @@ layout(set = 0, binding = 1, std140) uniform FroxelParams {
     ivec4 shaft; // x = coned pool lights listed in shaftLights
     uvec4 shaftLights[8]; // pool indices of the coned lights in view, nearest first, four per vector
     ShaftCone cone[32];   // per listed light, same order
+    uvec4 tileMask[544];  // PERF-53: 64x34 NDC tiles, bit k = lamp k's rect may cover the tile
 } volume;
 
 vec3 fogWorldAt(vec2 ndc, float depth) {

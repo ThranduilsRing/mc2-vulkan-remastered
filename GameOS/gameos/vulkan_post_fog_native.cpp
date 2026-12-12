@@ -164,6 +164,7 @@ constexpr float kValleySoftTop = 60.0f;       // density ramp under the top (wu)
 
 // std140 POD of shaders/vulkan/include/fog_froxel.glsl FroxelParams.
 constexpr uint32_t kMaxShaftLights = 32;
+constexpr uint32_t kShaftTilesX = 64, kShaftTilesY = 34;   // PERF-53: NDC tile grid of the per-tile lamp bitmask (a multiple of 4 words: uvec4[544])
 // Per listed shaft light, computed once per frame instead of once per pixel (volumetric_fog.frag lampInScatter reads it).
 struct ShaftCone {
     float aimEdge[4];   // xyz aim (quantised octahedral aim plus residual), w cos of the cone half angle
@@ -178,8 +179,9 @@ struct FroxelParams {
     int32_t shaft[4];                      // x = lights in shaftLights
     uint32_t shaftLights[kMaxShaftLights];  // uvec4[8]
     ShaftCone cone[kMaxShaftLights];       // per listed light, same order as shaftLights
+    uint32_t tileMask[kShaftTilesX * kShaftTilesY];   // PERF-53: per NDC tile, bit k set when cone[k].rect may cover a pixel of the tile
 };
-static_assert(sizeof(FroxelParams) == 240 + 48 * kMaxShaftLights, "FroxelParams std140 offsets drifted");
+static_assert(sizeof(FroxelParams) == 240 + 48 * kMaxShaftLights + 4 * kShaftTilesX * kShaftTilesY, "FroxelParams std140 offsets drifted");
 constexpr VkExtent3D kFroxelExtent{96, 54, 25};
 
 // The coned pool lights whose reach meets the view, nearest first: the composite integrates each one along every
@@ -260,6 +262,25 @@ void buildShaftCone(const gos_terrain_lighting::GpuTerrainLight& L, const float 
     }
     const float pad = 0.02f;
     out.rect[0] = lo[0] - pad; out.rect[1] = lo[1] - pad; out.rect[2] = hi[0] + pad; out.rect[3] = hi[1] + pad;
+}
+
+// PERF-53: the tiles (NDC, resolution independent) each lamp's rect can cover. The shader derives a pixel's tile from the same
+// ndc it tests against the rect, so every pixel the rect test keeps lies in a tile whose bit is set (the margin absorbs rounding).
+void buildShaftTileMask(const ShaftCone* cone, uint32_t count, uint32_t* mask) {
+    std::memset(mask, 0, sizeof(uint32_t) * kShaftTilesX * kShaftTilesY);
+    for (uint32_t k = 0; k < count; ++k) {
+        const float* r = cone[k].rect;
+        const float margin = 1e-3f;
+        const float fx0 = (r[0] - margin) * 0.5f + 0.5f, fy0 = (r[1] - margin) * 0.5f + 0.5f;
+        const float fx1 = (r[2] + margin) * 0.5f + 0.5f, fy1 = (r[3] + margin) * 0.5f + 0.5f;
+        if (fx1 < 0.0f || fy1 < 0.0f || fx0 > 1.0f || fy0 > 1.0f) continue;   // off screen: the rect test rejects every pixel
+        const int x0 = std::clamp(static_cast<int>(std::floor(fx0 * kShaftTilesX)) - 1, 0, static_cast<int>(kShaftTilesX) - 1);
+        const int x1 = std::clamp(static_cast<int>(std::floor(fx1 * kShaftTilesX)) + 1, 0, static_cast<int>(kShaftTilesX) - 1);
+        const int y0 = std::clamp(static_cast<int>(std::floor(fy0 * kShaftTilesY)) - 1, 0, static_cast<int>(kShaftTilesY) - 1);
+        const int y1 = std::clamp(static_cast<int>(std::floor(fy1 * kShaftTilesY)) + 1, 0, static_cast<int>(kShaftTilesY) - 1);
+        for (int y = y0; y <= y1; ++y)
+            for (int x = x0; x <= x1; ++x) mask[y * kShaftTilesX + x] |= 1u << k;
+    }
 }
 
 uint32_t pickShaftLights(const float viewProj[16], const float eye[3], uint32_t out[kMaxShaftLights]) {
@@ -1039,11 +1060,13 @@ bool gosPostProcess::runVkPostFogNative(bool injectOnly)
         const float eyeW = iv[11] + iv[15];
         const float eye[3] = {(iv[8] + iv[12]) / eyeW, (iv[9] + iv[13]) / eyeW, (iv[10] + iv[14]) / eyeW};
         froxel.shaft[0] = static_cast<int32_t>(pickShaftLights(viewProj_, eye, froxel.shaftLights));
+        { static const bool s0 = std::getenv("MC2_PERF53_NOLOOP") != nullptr; if (s0) froxel.shaft[0] = 0; }   // PERF-53 S0 ablation (temporary)
         {
             uint32_t poolCount = 0;
             const auto* pool = gos_terrain_lighting::GetLightPoolCpu(&poolCount);
             for (int32_t k = 0; pool && k < froxel.shaft[0]; ++k)
                 if (froxel.shaftLights[k] < poolCount) buildShaftCone(pool[froxel.shaftLights[k]], viewProj_, froxel.cone[k]);
+            buildShaftTileMask(froxel.cone, static_cast<uint32_t>(froxel.shaft[0]), froxel.tileMask);
         }
         if (void* mapped = frame.froxelUbo.map()) {
             std::memcpy(mapped, &froxel, sizeof(froxel));

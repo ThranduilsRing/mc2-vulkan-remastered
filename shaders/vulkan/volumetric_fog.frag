@@ -148,7 +148,14 @@ void main() {
     // become fine grain instead of bands. Spatial only, the same every frame.
     float jitter = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
     vec3 inScatter = vec3(0.0);
-    for (int k = 0; k < volume.shaft.x; ++k) {
+    // PERF-53: only the lamps whose rect may cover this pixel's NDC tile, in ascending k (the order of the old 0..shaft.x scan).
+    ivec2 tile = clamp(ivec2(floor((ndc * 0.5 + 0.5) * vec2(64.0, 34.0))), ivec2(0), ivec2(63, 33));
+    int tileWord = tile.y * 64 + tile.x;
+    uint lampMask = volume.tileMask[tileWord >> 2][tileWord & 3];
+    while (lampMask != 0u) {
+        int k = findLSB(lampMask);
+        lampMask &= lampMask - 1u;
+        if (k >= volume.shaft.x) break;
         uint i = volume.shaftLights[k >> 2][k & 3];
         if (int(i) >= uT.numPoolLights) continue;
         // Outside the lamp's projected cone: nothing of it reaches this pixel.
