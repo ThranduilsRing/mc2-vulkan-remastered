@@ -226,6 +226,9 @@ public:
     uint64_t queuedVbo = 0;
     // Movers (part 2). The mover TLAS is rebuilt in the mech frame command buffer every frame over the static instances + every live mover.
     std::vector<VkAccelerationStructureInstanceKHR> pendingInst, staticInst;   // the static TLAS's instances (built / published)
+    // One rest copy per procedural type/LOD. Rigid trees already have triangle BLASes.
+    std::map<VkDeviceAddress, AccelStructure> treeRest;
+    AccelStructure treeTlas;
     bool treesPresent = false;
     std::map<VkDeviceAddress, std::array<float, 6>> sunCasterBounds;
     std::vector<Mover> movers;                      // sorted by key
@@ -406,6 +409,80 @@ void publishMaterials(VulkanContext& ctx, State& s) {
     s.pendingMaterialBytes = 0;
 }
 
+std::optional<AccelStructure> buildInstanceTlas(VulkanContext& ctx, State& s,
+        const std::vector<VkAccelerationStructureInstanceKHR>& inst, std::string_view name) {
+    AccelStructure tlas;
+    if (inst.empty()) return tlas;   // an empty scene: nothing to trace, still a valid (empty) snapshot
+
+    mc2_hitch2::Scope hsInst("rt.tlas.instbuf");
+    OwnedBuffer buf;
+    if (!buf.createFilled(ctx.allocator(), ctx.device(), inst.data(), inst.size() * sizeof(inst[0]), kBuildInput, "rt_scene.instances", kInstanceAddressAlignment)) {
+        g_failStage = "instance_buffer";
+        return std::nullopt;
+    }
+    // Membership changes always use BUILD, including the static publish on mover-less frames.
+    BuildFlags flags;
+    flags.preferFastTrace = true;   // built once per membership change and traced every frame; the per-frame mover TLAS is the fast-build one
+    hsInst.end();
+    mc2_hitch2::Scope hsTlas("rt.tlas.record");
+    bool ok = false;
+    auto record = [&](VkCommandBuffer cmd) {
+        recordBarrier(ctx, cmd, Phase::Upload, Phase::Tlas);
+        if (!recordTlasBuild(ctx, cmd, buf.deviceAddress(), static_cast<uint32_t>(inst.size()), flags, name, tlas, s.scratch)) { g_failStage = "tlas_record"; g_failWhy = takeLastRecordFailure(); return; }
+        recordBarrier(ctx, cmd, Phase::Tlas, Phase::Consumer);
+        ok = true;
+    };
+    bool submitted = true;
+    if (s.frameCmd) { s.frameWork = true; record(s.frameCmd); }
+    else submitted = submitOneShot(ctx, record, "rt_scene tlas");
+    s.scratch.retireStale(ctx);
+    ctx.retire(std::move(buf));
+    if (!submitted || !ok) {
+        if (!submitted) g_failStage = "tlas_submit";
+        if (tlas) ctx.retire(std::move(tlas));
+        return std::nullopt;
+    }
+    return tlas;
+}
+
+bool treeControl() {
+    static const bool enabled = mc2::gate::get<"MC2_PERF_TREE_TLAS">();
+    return enabled;
+}
+
+// PERF-52 structural control only. Keep the animated TLAS bound until static visibility
+// is validated. TODO(PERF-52): bind treeTlas only at rtSunTreeVisibility's query,
+// falling back to sunPropTlas. Compare with sway disabled in both arms before testing
+// affine motion (which cannot reproduce per-vertex sway exactly).
+void publishTreeControl(VulkanContext& ctx, State& s) {
+    ZoneScopedN("RT.Tree.RestTLAS");
+    if (s.treeTlas) ctx.retire(std::move(s.treeTlas));
+    std::vector<VkAccelerationStructureInstanceKHR> trees;
+    std::set<VkDeviceAddress> unique;
+    auto rest = [&](VkDeviceAddress source) -> VkDeviceAddress {
+        auto it = s.treeRest.find(source);
+        if (it == s.treeRest.end()) return source;
+        return it->second ? it->second.address() : 0;
+    };
+    if (!collectTreeInstances(s.staticInst, rest, trees)) {
+        MC2_EVENT(Vk, "VK_RT_SCENE", 1, "PERF-52 missing rest BLAS");
+        return;
+    }
+    for (const auto& tree : trees) unique.insert(tree.accelerationStructureReference);
+    // Serialize reuse of the static build scratch arena after the scene TLAS.
+    if (s.frameCmd && !trees.empty()) recordBarrier(ctx, s.frameCmd, frameRebuildBarrier());
+    auto result = buildInstanceTlas(ctx, s, trees, "rt_scene.tree_tlas");
+    if (!result) {
+        MC2_EVENT(Vk, "VK_RT_SCENE", 1, "PERF-52 tree TLAS failed stage={}", g_failStage);
+        return;
+    }
+    s.treeTlas = std::move(*result);
+    TracyPlot("RT.Tree.RestBLAS.Active", static_cast<int64_t>(unique.size()));
+    TracyPlot("RT.Tree.Instances", static_cast<int64_t>(trees.size()));
+    MC2_EVENT(Vk, "VK_RT_SCENE", 1, "PERF-52 rest_blas={} tree_instances={} tlas_bytes={}",
+              unique.size(), trees.size(), s.treeTlas ? s.treeTlas.size() : 0);
+}
+
 std::optional<AccelStructure> buildTlas(VulkanContext& ctx, State& s, const std::vector<AccelStructure>& terrain,
                                         const std::vector<std::pair<uint32_t, AccelStructure>>& added, const std::vector<MaterialRow>& propRows,
                                         const std::vector<uint32_t>& typeRowBase, const std::vector<uint32_t>& uv, uint32_t& instanceCount,
@@ -494,40 +571,10 @@ std::optional<AccelStructure> buildTlas(VulkanContext& ctx, State& s, const std:
     s.deadInstances = deadSkipped;
     instanceCount = static_cast<uint32_t>(inst.size());
     s.pendingInst = inst;   // the per-frame mover TLAS carries the same static instances once this snapshot publishes
-    AccelStructure tlas;
-    if (inst.empty()) return tlas;   // an empty scene: nothing to trace, still a valid (empty) snapshot
-    hsRec.end();
-    mc2_hitch2::Scope hsInst("rt.tlas.instbuf");
-    OwnedBuffer buf;
-    if (!buf.createFilled(ctx.allocator(), ctx.device(), inst.data(), inst.size() * sizeof(inst[0]), kBuildInput, "rt_scene.instances", kInstanceAddressAlignment)) {
-        g_failStage = "instance_buffer";
-        retirePending(ctx, s);
-        return std::nullopt;
-    }
-    // Membership changes always use BUILD, including the static publish on mover-less frames.
-    BuildFlags flags;
-    flags.preferFastTrace = true;   // built once per membership change and traced every frame; the per-frame mover TLAS is the fast-build one
-    hsInst.end();
-    mc2_hitch2::Scope hsTlas("rt.tlas.record");
-    bool ok = false;
-    auto record = [&](VkCommandBuffer cmd) {
-        recordBarrier(ctx, cmd, Phase::Upload, Phase::Tlas);
-        if (!recordTlasBuild(ctx, cmd, buf.deviceAddress(), instanceCount, flags, "rt_scene.tlas", tlas, s.scratch)) { g_failStage = "tlas_record"; g_failWhy = takeLastRecordFailure(); return; }
-        recordBarrier(ctx, cmd, Phase::Tlas, Phase::Consumer);
-        ok = true;
-    };
-    bool submitted = true;
-    if (s.frameCmd) { s.frameWork = true; record(s.frameCmd); }
-    else submitted = submitOneShot(ctx, record, "rt_scene tlas");
-    s.scratch.retireStale(ctx);
-    ctx.retire(std::move(buf));
-    if (!submitted || !ok) {
-        if (!submitted) g_failStage = "tlas_submit";
-        if (tlas) ctx.retire(std::move(tlas));
-        retirePending(ctx, s);
-        return std::nullopt;
-    }
-    return tlas;
+    if (!inst.empty()) hsRec.end();
+    auto result = buildInstanceTlas(ctx, s, inst, "rt_scene.tlas");
+    if (!result) retirePending(ctx, s);
+    return result;
 }
 
 void logPublish(const State& s, std::string_view why, const BuildStats& st, double ms) {
@@ -1507,6 +1554,7 @@ void noteTerrain(const TerrainSource& t) {
     s.treesPresent = std::any_of(s.staticInst.begin(), s.staticInst.end(), [](const auto& inst) { return (inst.mask & kMaskTree) != 0; });
     s.moverTlasDirty = true;
     publishMaterials(*ctx, s);
+    if (treeControl()) publishTreeControl(*ctx, s);
     retireEach(*ctx, s.terrainBlas);
     s.terrainBlas = std::move(built);
     s.terrainKeyLive = key;
@@ -1812,6 +1860,8 @@ static void updatePropsNow(uint64_t propVbo) {
     OwnedBuffer boundsBuffer;
     std::vector<VkAabbPositionsKHR> bounds;
     std::vector<std::vector<size_t>> boundsOffsets(types.size());
+    std::vector<std::vector<TriangleGeometry>> restGeos;
+    if (treeControl()) restGeos.resize(types.size());
     for (size_t i = 0; i < types.size(); ++i) {
         const float padding = swayPadding[types[i]];
         if (padding <= 0.0f) continue;
@@ -1859,6 +1909,8 @@ static void updatePropsNow(uint64_t propVbo) {
                     g.triangleCount = pg.triangles;
                     g.opaque = pg.opaque;
                     if (!boundsOffsets[i].empty()) {
+                        // Same rebased indices, primitive order and per-part opacity as the material rows.
+                        if (!restGeos.empty()) restGeos[i].push_back(g);
                         g.proceduralBounds = true;
                         g.vertices = boundsAddress + boundsOffsets[i][geos[i].size()] * sizeof(VkAabbPositionsKHR);
                     }
@@ -1866,6 +1918,15 @@ static void updatePropsNow(uint64_t propVbo) {
                 }
             ok = buildStatic(*ctx, s, geos, "rt_scene.prop", built, st, &s.propPool);
         }
+    }
+    std::vector<AccelStructure> restBuilt;
+    if (ok && !restGeos.empty() && !bounds.empty()) {
+        ZoneScopedN("RT.Tree.RestBLAS");
+        BuildStats restStats;
+        // buildStatic ends with the scratch reuse barrier. Failure leaves empty
+        // entries in treeRest so no procedural address can enter the triangle TLAS.
+        buildStatic(*ctx, s, restGeos, "rt_scene.tree_rest", restBuilt, restStats);
+        TracyPlot("RT.Tree.RestBLAS.BuiltBytes", static_cast<int64_t>(restStats.builtBytes));
     }
     if (ib) ctx->retire(std::move(ib));
     if (boundsBuffer) ctx->retire(std::move(boundsBuffer));
@@ -1882,6 +1943,7 @@ static void updatePropsNow(uint64_t propVbo) {
     if (!tlas) {
         std::swap(s.instances, inst);
         std::swap(s.objectIds, ids);
+        retireEach(*ctx, restBuilt);
         for (auto& [ty, a] : added)
             if (a) ctx->retire(std::move(a));
         MC2_EVENT(Vk, "VK_RT_SCENE", 1, "FAIL prop build gen={} types={} instances={} stage={} why={}; {}", gen, types.size(), inst.size(), g_failStage, g_failWhy,
@@ -1903,6 +1965,20 @@ static void updatePropsNow(uint64_t propVbo) {
     s.treesPresent = std::any_of(s.staticInst.begin(), s.staticInst.end(), [](const auto& inst) { return (inst.mask & kMaskTree) != 0; });
     s.moverTlasDirty = true;
     { mc2_hitch2::Scope hs("rt.publishMat"); publishMaterials(*ctx, s); }
+    if (treeControl()) {
+        if (s.treeTlas) ctx->retire(std::move(s.treeTlas));
+        for (size_t i = 0; i < added.size(); ++i) {
+            auto& [ty, blas] = added[i];
+            if (s.propBlas[ty]) {
+                auto old = s.treeRest.extract(s.propBlas[ty].address());
+                if (old && old.mapped()) ctx->retire(std::move(old.mapped()));
+            }
+            if (blas && !restGeos[i].empty()) {
+                auto& entry = s.treeRest[blas.address()];
+                if (!restBuilt.empty()) entry = std::move(restBuilt[i]);
+            }
+        }
+    }
     for (auto& [ty, a] : added) {
         if (s.propBlas[ty]) {
             s.sunCasterBounds.erase(s.propBlas[ty].address());
@@ -1947,6 +2023,7 @@ static void updatePropsNow(uint64_t propVbo) {
     s.tlasProps = props;
     s.dropped = dropped;
     s.probed = s.matProbed = false;
+    if (treeControl()) publishTreeControl(*ctx, s);
     logPublish(s, haveMat || types.empty() ? "props" : "props_untextured", st, msSince(t0));
     if (!s.frameCmd) {
         probe(*ctx, s);
@@ -2008,6 +2085,10 @@ void invalidateProps() {
     s.staticInst.clear();
     s.pendingInst.clear();
     s.sunCasterBounds.clear();
+    if (s.treeTlas) ctx.retire(std::move(s.treeTlas));
+    for (auto& [source, rest] : s.treeRest)
+        if (rest) ctx.retire(std::move(rest));
+    s.treeRest.clear();
     retireEach(ctx, s.propBlas);
     s.propPool.retireAll(ctx);   // every structure above holds its own reference to a pool buffer, so a pool outlives the GPU's use of its last structure
     s.propTried.clear();
