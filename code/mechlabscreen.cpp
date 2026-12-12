@@ -1196,6 +1196,16 @@ void MechLabScreen::render(int xOffset, int yOffset)
 	for (int i : {16, 22, 23, 24, 26, 29, 30, 31, 34, 47, 48, 49, 50, 51, 52, 53, 54, 55})
 		if (i < staticCount) statics[i].showGUIWindow(false);
 	LogisticsScreen::render(xOffset, yOffset );
+	// #58: the jump-jet slot stays visible while empty (the legacy outline static is hidden above), drawn where the hit rect and the installed jets are.
+	if ( !locationViewActive() && pVariant && pVariant->getChassis()->jumpJetsAllowed() && !pVariant->hasJumpJets() )
+	{
+		const float l = rects[6].left(), t = rects[6].top(), w = rects[6].width(), h = rects[6].height();
+		const std::uint32_t c = 0xff5a7a96;
+		auto edge = [&](float x, float y, float ew, float eh) {
+			GuiRuntime::DrawUiRect((x + xOffset) * tbSx + tbOx, (y + yOffset) * tbSy + tbOy, ew * tbSx, eh * tbSy, c, true);
+		};
+		edge(l, t, w, 1); edge(l, t + h - 1, w, 1); edge(l, t, 1, h); edge(l + w - 1, t, 1, h);
+	}
 	if ( locationViewActive() )
 		mc2::logistics_blank::blankRects( mc2::logistics_blank::kLab, tbSx, tbSy, tbOx, tbOy, xOffset, yOffset );
 	if (pCurComponent) {
