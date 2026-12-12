@@ -69,6 +69,8 @@ def _log_hb_failure(rc, out) -> None:
 def collect_qc(now: float) -> dict:
     """/workspace/state/qc.json over ssh (the box companion's heartbeat) and push the PC heartbeat back. -> {qc_age, qc_alarms, qc_err}"""
     # box_run runs in the configured python child, never imported here: the frozen exe has no stdlib for it (shlex ...) and the child inherits MC2_BOX_KEY
+    if wd.box_retired():   # BOX retired=1: no ssh, no heartbeat write on the retired box
+        return {"qc_age": None, "qc_err": None}
     td = str(wd.tools_dir()).replace("\\", "/")
 
     def ssh(cmd: str) -> tuple[int | None, str]:

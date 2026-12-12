@@ -514,3 +514,23 @@ def test_collect_slots_parses_stale_suffix_without_changing_free_or_claim(monkey
     s = wd.collect_slots()
     assert [x["stale"] for x in s["slots"]] == [True, True, False] and [x["free"] for x in s["slots"]] == [False, False, True]
     assert s["claims"] == ["w1-cliff-s1"]
+
+
+def test_box_retired_no_box_alarms_and_no_box_probes(tmp_path, monkeypatch):
+    """BOX retired=1: collectors never touch ssh/box_health, and no box_* check is UNKNOWN/ALARM."""
+    ops = tmp_path / "ops"
+    ops.mkdir()
+    (ops / "BOX").write_text("host=x\nretired=1\n")
+    monkeypatch.delenv("MC2_BOX_RETIRED", raising=False)
+    monkeypatch.setattr(wd, "OPS_DEFAULT", str(ops))
+    assert wd.box_retired()
+    monkeypatch.setattr(wd, "run", lambda *a, **k: (_ for _ in ()).throw(AssertionError("box probed")))
+    box = wd.collect_box()
+    assert box["retired"] and box["doc"] is None
+    assert wd.collect_lease()["retired"]
+    r = run_pass(tmp_path, readings(box=box, lease=wd.collect_lease(), qc_expected=True))
+    for c, e in r["state"]["checks"].items():
+        if c.startswith("box_") or c in ("filler_stop", "filler_dead"):
+            assert e["status"] == "OK", (c, e)
+    monkeypatch.setenv("MC2_BOX_RETIRED", "0")
+    assert not wd.box_retired()

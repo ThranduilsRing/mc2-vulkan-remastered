@@ -149,7 +149,24 @@ def tools_dir() -> Path:
 
 
 # ---------------------------------------------------------------------------------------------- collectors
+def box_retired() -> bool:
+    """The build box is retired (BOX file `retired=1`, or MC2_BOX_RETIRED=0/1). Read directly (no box_run import: the frozen ClaudeWatch exe has no stdlib for it)."""
+    forced = os.environ.get("MC2_BOX_RETIRED")
+    if forced in ("0", "1"):
+        return forced == "1"
+    try:
+        for ln in (Path(OPS_DEFAULT) / "BOX").read_text(encoding="utf-8", errors="replace").splitlines():
+            k, sep, v = ln.partition("=")
+            if sep and not ln.lstrip().startswith("#") and k.strip() == "retired":
+                return v.strip().lower() in ("1", "true", "yes")
+    except OSError:
+        pass
+    return False
+
+
 def collect_box(timeout=60) -> dict:
+    if box_retired():
+        return {"doc": None, "err": "box retired", "retired": True}
     rc, out = run(PY + [str(tools_dir() / "box_health.py"), "--json"], timeout)
     if rc is None or rc == 3:
         return {"doc": None, "err": f"box unreachable: {out.strip()[:160]}"}
@@ -162,6 +179,8 @@ def collect_box(timeout=60) -> dict:
 
 def collect_lease(timeout=30) -> dict:
     """Box-side STOP.until + STOP mtime + box clock, and the PC-side lease file."""
+    if box_retired():
+        return {"err": None, "retired": True, "box_until": None, "stop_mtime": None, "box_now": None, "filler_log_mtime": None}
     sys.path.insert(0, str(tools_dir()))
     try:
         import box_run  # noqa: PLC0415
@@ -396,7 +415,9 @@ def evaluate(rd: dict, st: dict, now: float, inject=None) -> list[Result]:
     open_items = open_merge_items(rd.get("merge_lines"))
 
     # ---- box reachability / freshness / disk / supervisor
-    if doc is None:
+    if box.get("retired"):
+        R.append(Result("box_unreachable"))
+    elif doc is None:
         R.append(Result("box_unreachable", "UNKNOWN", box.get("err") or "no box reading", probes=2))
     else:
         age = None
@@ -494,7 +515,10 @@ def evaluate(rd: dict, st: dict, now: float, inject=None) -> list[Result]:
                             f"written for {'ever' if fl_age is None else str(int(fl_age / 60)) + ' min'} (> {CFG['filler_log_s'] // 60} min): it is running no jobs", probes=2))
     else:
         for c in ("box_disk", "box_supervisor", "box_ninja_width", "box_affinity", "box_cores_drift", "box_game_pins", "box_release", "filler_stop", "box_idle", "filler_dead"):
-            R.append(Result(c, "UNKNOWN", "no fresh box reading", probes=2))
+            if box.get("retired"):
+                R.append(Result(c))   # BOX retired=1: no box readings, no box alarms
+            else:
+                R.append(Result(c, "UNKNOWN", "no fresh box reading", probes=2))
 
     # ---- PC slot free while a backlog waits
     sl = rd["slots"]
@@ -616,7 +640,9 @@ def evaluate(rd: dict, st: dict, now: float, inject=None) -> list[Result]:
 
     # ---- the box companion heartbeat (written by the box qc sampler; its absence is only an alarm once the box side is deployed)
     qa = rd.get("qc_age")
-    if rd.get("qc_expected") and (qa is None or qa > CFG["qc_hb_s"]):
+    if box.get("retired"):
+        R.append(Result("box_qc_heartbeat"))
+    elif rd.get("qc_expected") and (qa is None or qa > CFG["qc_hb_s"]):
         R.append(Result("box_qc_heartbeat", "UNKNOWN", f"/workspace/state/qc.json heartbeat {qa}s old (> {CFG['qc_hb_s']}s)", probes=2))
     elif rd.get("qc_expected"):
         R.append(Result("box_qc_heartbeat"))
