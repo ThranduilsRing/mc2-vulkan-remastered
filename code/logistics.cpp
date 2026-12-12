@@ -466,7 +466,12 @@ void Logistics::render (void)
 	else if ( active )
 	{
 		if ( logisticsState == log_RESULTS )
+		{
+			// After-action screens (salvage, pilot promotion) are 800x600-era art: draw them on the centred 16:9 UI
+			// canvas like every other front-end screen, not stretched over the full drawable (21:9).
+			gos_SetUiCanvasActive( true );
 			missionResults->render();
+		}
 		else if ( logisticsState == log_SPLASH && missionBegin )
 			missionBegin->render();
 	}
