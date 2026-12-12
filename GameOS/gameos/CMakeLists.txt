@@ -412,7 +412,10 @@ if(MC2_VULKAN)
     # hdri_sky and mech_backdrop are Slang-produced the same way.
     # SLANG-CONVERT batch 04: impact_decal, legacy_shape_tier1, edge_fog, fog_oob and
     # cloud_shadow are Slang-produced the same way.
-    set(MC2_VK_SHADER_BASENAMES valley_fog hzb_reduce hzb_cull color_prop_cull water_geom shadow_prop shadow_prop_alpha shadow_mech shadow_terrain_static color_prop_tier1 terrain_tier1 terrain_tier1_skirt mech_tier1 mech_depth terrain_overlay_tier1 terrain_decal_tier1 shoreline screen_shadow_csm screen_shadow_soften postprocess vfx_particle)
+    # SLANG-CONVERT batch 05: shadow_bake_bc4, shadow_bake_pcss, shadow_bake_resolve,
+    # shadow_bake_terrain_march, shadow_prop, shadow_prop_alpha and shadow_terrain_static
+    # are Slang-produced the same way.
+    set(MC2_VK_SHADER_BASENAMES valley_fog hzb_reduce hzb_cull color_prop_cull water_geom shadow_mech color_prop_tier1 terrain_tier1 terrain_tier1_skirt mech_tier1 mech_depth terrain_overlay_tier1 terrain_decal_tier1 shoreline screen_shadow_csm screen_shadow_soften postprocess vfx_particle)
     set(MC2_VK_SPV_OUTPUTS "")
     list(APPEND MC2_VK_SHADER_BASENAMES terrain_tier1_rt screen_shadow_rt)
     list(APPEND MC2_VK_SHADER_BASENAMES volumetric_fog)
@@ -452,7 +455,7 @@ if(MC2_VULKAN)
     set(MC2_VK_SHADER_SRC_ALIAS_vfx_vegetation_shade_rt_frag vfx_vegetation)
     set(MC2_VK_SHADER_DEFINES_vfx_vegetation_shade_rt_frag -DVEGETATION_SHADE_EARLY_TESTS=1 -DMC2_RT_SUN_SHADOWS=1 -DMC2_SUN_TLAS_SET=4)
     list(APPEND MC2_VK_SHADER_BASENAMES mech_skin)
-    list(APPEND MC2_VK_SHADER_BASENAMES shadow_bake_pcss shadow_bake_terrain_march shadow_bake_resolve shadow_bake_bc4 rt_terrain_sun_bake)
+    list(APPEND MC2_VK_SHADER_BASENAMES rt_terrain_sun_bake)
     list(APPEND MC2_VK_SHADER_BASENAMES atmosphere_luts)
     # Output stages that bake from another basename's source: the skirt pipeline needs its
     # own .frag.spv name but runs the main-patch fragment program, so one source feeds both.
