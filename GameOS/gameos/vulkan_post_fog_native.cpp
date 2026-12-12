@@ -345,6 +345,7 @@ struct gosPostProcess::VkPostFogNative {
     mc2vk::OwnedShaderModule edgeVert, edgeFrag;
     mc2vk::OwnedShaderModule oobVert, oobFrag;
     mc2vk::OwnedPipelineLayout playout;
+    mc2vk::OwnedPipeline   pairPipe;
     mc2vk::OwnedPipeline   edgePipe;
     mc2vk::OwnedPipeline   oobPipe;
     mc2vk::OwnedShaderModule valleyFrag, valleySunFrag;
@@ -588,7 +589,7 @@ bool build_state(gosPostProcess::VkPostFogNative* s, int w, int h) {
         VkDescriptorBufferInfo oobUboInfo { frame.oobUbo.get(), 0, VK_WHOLE_SIZE };
         VkDescriptorBufferInfo valleyUboInfo { frame.valleyUbo.get(), 0, VK_WHOLE_SIZE };
         VkDescriptorBufferInfo lutInfo{frame.atmosphereLuts.get(), 0, VK_WHOLE_SIZE};
-        VkWriteDescriptorSet writes[11]{};
+        VkWriteDescriptorSet writes[12]{};
         writes[0].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
         writes[0].dstSet = frame.edgeSet; writes[0].dstBinding = 0; writes[0].descriptorCount = 1;
         writes[0].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
@@ -623,7 +624,14 @@ bool build_state(gosPostProcess::VkPostFogNative* s, int w, int h) {
         writes[9] = {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, frame.froxelSet, 5, 0, 1, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, &sampled};
         writes[10] = {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, frame.oobSet, 2, 0, 1,
                       VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, nullptr, &lutInfo, nullptr};
-        vkUpdateDescriptorSets(s->device, 11, writes, 0, nullptr);
+        // Binding 25 is the sun cache on valleySet and unused on edgeSet.
+        const bool pairEnabled = mc2::gate::get<"MC2_PERF_POST_FUSE">();
+        if (pairEnabled) {
+            writes[11] = writes[3];
+            writes[11].dstSet = frame.edgeSet;
+            writes[11].dstBinding = 25;
+        }
+        vkUpdateDescriptorSets(s->device, pairEnabled ? 12 : 11, writes, 0, nullptr);
     }
 
     // Pipelines over one fullscreen-triangle vertex shader (edge_fog.vert) — fixed-function state IDENTICAL to the subgraph's
@@ -715,6 +723,11 @@ bool build_state(gosPostProcess::VkPostFogNative* s, int w, int h) {
         };
         if (!make_pipeline(s->edgeVert.get(), s->edgeFrag.get(), s->edgePipe, "postfog.edgePipe")) return false;
         if (!make_pipeline(s->oobVert.get(), s->oobFrag.get(), s->oobPipe, "postfog.oobPipe")) return false;
+        if (mc2::gate::get<"MC2_PERF_POST_FUSE">()) {
+            mc2vk::OwnedShaderModule pair(s->device, load_spv(s->device, spv_dir() + "fog_pair.frag.spv"));
+            if (!pair || !make_pipeline(s->edgeVert.get(), pair.get(), s->pairPipe, "postfog.pairPipe"))
+                vlog("Fog pair unavailable, retaining separate draws.");
+        }
         if (!make_pipeline(s->edgeVert.get(), s->valleyFrag.get(), s->valleyPipe, "postfog.valleyPipe")) return false;
         if (setLayouts[2]) {
             s->valleySunFrag = mc2vk::OwnedShaderModule(s->device, load_spv(s->device, spv_dir() + "valley_fog_rt.frag.spv"));
@@ -1151,6 +1164,13 @@ bool gosPostProcess::runVkPostFogNative(bool injectOnly)
         vkCmdBindDescriptorSets(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, s->playout.get(), 0, 2, sets, 4, ground->offsets.data());
         vkCmdDraw(cb, 3, 1, 0, 0);
     }
+    // Both UBOs have been populated. Keep valley, froxels and atmosphere in place.
+    // TODO(PERF-58): prove intermediate rounding for cloud/shore before combining
+    // them. Audit SMAA neighborhood reads before moving any display transform.
+    const bool paired = fog.fusePair(s->pairPipe.get() != VK_NULL_HANDLE);
+    if (s->pairPipe) {
+        TracyPlot("Post.Fog.DrawsSaved", static_cast<int64_t>(paired));
+    }
     const auto fogDraws = fog.record([&](RenderCore::vulkan::PostprocessSubPassId pass) {
         if (pass==RenderCore::vulkan::PostprocessSubPassId::ValleyFog) {
             MC2_VK_GPU_SCOPE(valleyScope, cb, "VKIsl.Post.ValleyFog");
@@ -1162,6 +1182,13 @@ bool gosPostProcess::runVkPostFogNative(bool injectOnly)
                 const VkDescriptorSet sunSet = frame.sunSet.set();
                 vkCmdBindDescriptorSets(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, s->playout.get(), 2, 1, &sunSet, 0, nullptr);
             }
+            vkCmdDraw(cb, 3, 1, 0, 0);
+            return;
+        }
+        if (paired) {
+            MC2_VK_GPU_SCOPE(pairScope, cb, "VKIsl.Post.FogPair");
+            mc2vk::infra::bind(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, s->pairPipe.get());
+            vkCmdBindDescriptorSets(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, s->playout.get(), 0, 1, &frame.edgeSet, 0, nullptr);
             vkCmdDraw(cb, 3, 1, 0, 0);
             return;
         }

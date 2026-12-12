@@ -46,6 +46,12 @@ enum class PostprocessSubPassId : uint8_t {
 
 struct FogPassSelection {
     bool valley, edge, oob;
+    // A paired pipeline at the edge slot also covers cleared depth.
+    constexpr bool fusePair(bool available) {
+        if (!available || !edge || !oob) return false;
+        oob = false;
+        return true;
+    }
     template<class Draw> unsigned record(Draw draw) const {
         unsigned count=0;
         if (valley) { draw(PostprocessSubPassId::ValleyFog); ++count; }
