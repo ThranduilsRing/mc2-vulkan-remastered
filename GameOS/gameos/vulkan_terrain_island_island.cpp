@@ -509,6 +509,7 @@ void terrain_fill_pipeline(TerrainPipelineBuild& B, const TerrainPipelineRecipe&
         if (!mc2::options::terrainLadder(4)) add(17, 1);
         if (!mc2::options::terrainLadder(2)) add(18, 1);
     }
+    if (!mc2::gate::get<"MC2_TERRAIN_TAP_CULL">()) add(36, 0);   // TERRAIN-READS-2: every terrain texture read, as before
     if (key) {
         const auto values = key->values();
         for (unsigned i = 0; i < values.size(); ++i) add(20 + i, values[i]);

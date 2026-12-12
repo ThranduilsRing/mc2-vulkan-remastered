@@ -22,6 +22,10 @@ mat2 hexRot(vec2 v, float strength) {
     a = (a > 3.14159265 ? a - 6.2831853 : a) * strength;
     return mat2(cos(a), sin(a), -sin(a), cos(a));
 }
+// TERRAIN-TAP-CULL (gate MC2_TERRAIN_TAP_CULL; 0 = every tap as before): terrain texture reads whose result cannot reach the pixel are skipped.
+// Here: a hex cell under HEX_MIN_WEIGHT counts as the mean instead of being sampled (worst change below one 8-bit code).
+layout(constant_id = 36) const int kTerrainTapCull = 1;
+const float HEX_MIN_WEIGHT = 1.0 / 512.0;
 // lowLod >= 0: the alpha (height) keeps only detail finer than that mip. A scan's low-frequency alpha differs between the random per-cell
 // offsets, which painted a visible cell lattice onto flat ground wherever alpha scales the albedo (crNavigable); `mean.a` is the alpha
 // level the high-passed result is centred on.
@@ -35,6 +39,7 @@ vec4 hexTileGrad(sampler2DArray tex, float layer, vec2 uv, vec2 dx, vec2 dy, flo
     vec2 v[3] = vec2[3](base + vec2(s, s), base + vec2(s, 1.0 - s), base + vec2(1.0 - s, s));
     vec4 acc = vec4(0.0);
     for (int i = 0; i < 3; ++i) {
+        if (kTerrainTapCull != 0 && w[i] < HEX_MIN_WEIGHT) { acc += w[i] * mean; continue; }
         vec2 cen = hexCen(v[i]); mat2 R = hexRot(v[i], rotStrength);
         vec3 tuv = vec3(R * (uv - cen) + cen + hexHash(v[i]), layer);
         vec4 c = textureGrad(tex, tuv, R * dx, R * dy);
