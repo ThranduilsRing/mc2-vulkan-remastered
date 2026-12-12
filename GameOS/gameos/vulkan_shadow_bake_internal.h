@@ -32,7 +32,7 @@ constexpr uint32_t kQueriesPerTile = 6;           // stage boundaries 0..4, plus
 // Waiting this many frames for a late alpha-ON array, the bake goes ahead with those casters opaque (a solid canopy shadow) and says so.
 constexpr uint32_t kMaxAlphaWaitFrames = 600;
 
-// LOCKSTEP with shadow_prop.vert / shadow_terrain_static.vert ShadowFrameUBO (std140).
+// LOCKSTEP with shadow_prop.vert.slang / shadow_terrain_static.vert.slang ShadowFrameUBO (std140).
 struct CasterUBO {
     float lightSpace[16];
     int32_t instBase;
@@ -40,7 +40,7 @@ struct CasterUBO {
 };
 static_assert(sizeof(CasterUBO) == 80, "ShadowFrameUBO std140 size");
 
-static_assert(sizeof(ShadowBakeTileParams) == 176, "BakeTile std140 size (shadow_bake_common.glsl)");
+static_assert(sizeof(ShadowBakeTileParams) == 176, "BakeTile std140 size (shadow_bake_common.slang)");
 
 inline void blog(std::string_view what) { mc2::fmt::print_err("[SHADOW_BAKE] {}\n", what); }
 

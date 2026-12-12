@@ -60,7 +60,7 @@ struct ShadowBakeInputs {
     bool alphaAbsent = false;   // the map has no alpha-ON group, so there is nothing to wait for
 };
 
-// LOCKSTEP with shaders/vulkan/include/shadow_bake_common.glsl BakeTile (std140).
+// LOCKSTEP with shaders/vulkan/include/shadow_bake_common.slang BakeTile (std140).
 struct ShadowBakeTileParams {
     float window[16];
     float region[4];

@@ -1,7 +1,7 @@
 #pragma once
 // PROP-ARRAY-BUCKETS: each static-prop albedo group (alpha-OFF and alpha-ON) is split into up to kMaxBuckets texture
 // arrays by size class, so one 1024 atlas no longer makes every 128 layer of the group 1024 (one array is sized to its
-// largest member). A packet's layer int carries (bucket, layer-in-bucket); bucket 0 encodes as the plain layer. Shaders decode with shaders/vulkan/include/prop_array_bucket.glsl.
+// largest member). A packet's layer int carries (bucket, layer-in-bucket); bucket 0 encodes as the plain layer. Shaders decode with shaders/vulkan/include/prop_array_bucket.glsl (GLSL) / prop_array_bucket.slang (Slang).
 #include <algorithm>
 #include <cstdint>
 #include <span>
@@ -9,8 +9,8 @@
 
 namespace mc2::prop_buckets {
 
-inline constexpr uint32_t kMaxBuckets = 4;   // PROP_ALPHA_ON_BUCKETS in prop_array_bucket.glsl
-inline constexpr uint32_t kLayerBits = 16;   // PROP_BUCKET_LAYER_BITS in prop_array_bucket.glsl
+inline constexpr uint32_t kMaxBuckets = 4;   // PROP_ALPHA_ON_BUCKETS in prop_array_bucket.glsl/.slang
+inline constexpr uint32_t kLayerBits = 16;   // PROP_BUCKET_LAYER_BITS in prop_array_bucket.glsl/.slang
 
 constexpr int32_t encodeLayer(uint32_t bucket, int32_t layer) {
     return layer < 0 ? -1 : static_cast<int32_t>((bucket << kLayerBits) | static_cast<uint32_t>(layer));
