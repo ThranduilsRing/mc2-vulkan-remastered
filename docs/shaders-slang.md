@@ -48,6 +48,17 @@ spirv-cross; `shader_common.find_tool`). Minimum version pinned in `tools/slang/
 - Third-party dual-language headers (e.g. `3rdparty/smaa/SMAA.hlsl`) are consumed unchanged
   through their custom-shading-language porting layer (`SMAA_CUSTOM_SL` plus local
   `SMAATexture2D`/`SMAASample*` macros over `Sampler2D<float4>`), not through `-allow-glsl`.
+- Buffer/push-constant matrices: plain `float4x4` emits SPIR-V `RowMajor` storage.
+  Spell the member `row_major float4x4` to emit `ColMajor`, matching the GLSL `mat4`
+  CPU upload byte-for-byte; Slang then reads the HLSL matrix value as the transpose
+  of the GLSL matrix, so transpose it back at the use site (`mul(transpose(m), v)`;
+  a GLSL `transpose(m) * v` becomes plain `mul(m, v)`). Verify per-component
+  constituents in disassembly against the GLSL `OpMatrixTimesVector` form.
+- Multi-target fragment outputs are a return struct with `SV_Target0`/`SV_Target1`
+  members (locations follow the target index). GLSL `gl_FragCoord` is an
+  `SV_Position` fragment input; `texelFetch(s, px, 0)` is `s.Load(int3(px, 0))` on
+  the combined sampler; `textureGrad` is `SampleGrad`; `dFdx`/`dFdy` are
+  `ddx`/`ddy`; `fract` is `frac`.
 - Bake, variant build and artifact checks reject implicit or duplicate descriptors and check
   set-0 UBO/SSBO slots against `binding-slot-occupancy.json`. Slots are multiplexed per pass;
   a registered slot alone does not establish pipeline compatibility. Other sets retain their

@@ -408,7 +408,9 @@ if(MC2_VULKAN)
     # (discovered by the *.slang glob below); their .spv output names are unchanged.
     # SLANG-CONVERT batch 02: aa_fxaa, aa_smaa_edges, aa_smaa_weights, aa_smaa_blend,
     # postprocess_visual and present_encode are Slang-produced the same way.
-    set(MC2_VK_SHADER_BASENAMES edge_fog fog_oob valley_fog hzb_reduce hzb_cull color_prop_cull shadow_debug_overlay water_geom shadow_prop shadow_prop_alpha shadow_mech shadow_terrain_static color_prop_tier1 terrain_tier1 terrain_tier1_skirt mech_tier1 mech_depth legacy_shape_tier1 terrain_overlay_tier1 terrain_decal_tier1 hdri_sky cloud_shadow shoreline screen_shadow_csm screen_shadow_soften impact_decal postprocess vfx_particle)
+    # SLANG-CONVERT batch 03: motion_vectors, motion_vectors_debug, shadow_debug_overlay,
+    # hdri_sky and mech_backdrop are Slang-produced the same way.
+    set(MC2_VK_SHADER_BASENAMES edge_fog fog_oob valley_fog hzb_reduce hzb_cull color_prop_cull water_geom shadow_prop shadow_prop_alpha shadow_mech shadow_terrain_static color_prop_tier1 terrain_tier1 terrain_tier1_skirt mech_tier1 mech_depth legacy_shape_tier1 terrain_overlay_tier1 terrain_decal_tier1 cloud_shadow shoreline screen_shadow_csm screen_shadow_soften impact_decal postprocess vfx_particle)
     set(MC2_VK_SPV_OUTPUTS "")
     list(APPEND MC2_VK_SHADER_BASENAMES terrain_tier1_rt screen_shadow_rt)
     list(APPEND MC2_VK_SHADER_BASENAMES volumetric_fog)
@@ -440,7 +442,6 @@ if(MC2_VULKAN)
     set(MC2_VK_SHADER_SRC_ALIAS_vfx_indexed_frag vfx_particle)
     set(MC2_VK_SHADER_DEFINES_vfx_indexed_vert -DVFX_INDEXED=1)
     set(MC2_VK_SHADER_DEFINES_vfx_indexed_frag -DVFX_INDEXED=1)
-    list(APPEND MC2_VK_SHADER_BASENAMES motion_vectors motion_vectors_debug)
     list(APPEND MC2_VK_SHADER_BASENAMES vegetation_region vegetation_cull vegetation_compact vfx_vegetation)
     list(APPEND MC2_VK_SHADER_BASENAMES vfx_vegetation_shade)
     set(MC2_VK_SHADER_SRC_ALIAS_vfx_vegetation_shade_frag vfx_vegetation)
@@ -457,7 +458,7 @@ if(MC2_VULKAN)
     set(MC2_VK_SHADER_SRC_ALIAS_terrain_tier1_skirt_frag terrain_tier1)
     # Mech-lab panel pass: mech_tier1.frag baked with -DMECH_PREVIEW=1 (no terrain set 1,
     # in-shader exposure/tonemap for the RGBA8 preview target). Loaded by vulkan_mech_island.cpp.
-    list(APPEND MC2_VK_SHADER_BASENAMES mech_preview mech_backdrop)
+    list(APPEND MC2_VK_SHADER_BASENAMES mech_preview)
     set(MC2_VK_SHADER_SRC_ALIAS_mech_preview_frag mech_tier1)
     set(MC2_VK_SHADER_DEFINES_mech_preview_frag -DMECH_PREVIEW=1)
     # hzb_cull.comp uses subgroup arithmetic (SPIR-V 1.3); glslang defaults to Vulkan 1.0 / SPIR-V 1.0. Engine floor is Vulkan 1.2.
