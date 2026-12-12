@@ -354,7 +354,7 @@ void main() {
     }
     if (kPlanarReflection != 0 && v_worldPos.z < uT.shorelineWaterElev) discard;
     // TERRAIN-CACHE-PROTO: both are spec-constant conditions, so the unused half of the shader is compiled out.
-    const bool cached = kTerrainCache == 1 || kTerrainCache == 3;
+    const bool cached = !TS_authoredMaterialsOnly && (kTerrainCache == 1 || kTerrainCache == 3);
     const bool baking = kTerrainCache == 2;
     float3 roadAlbedo = float3(0.0); bool roadPad = false;
     float roadCoverage = 0.0;

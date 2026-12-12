@@ -950,7 +950,11 @@ static int run_terrain(int w, int h, TerrainIsland* supplied = nullptr,
     // (BeginFrame x3 + glInteropSignalToVk x3 + vk2gl signal sems + glInteropWaitFromVk)
     // was deleted. VK-TERRAIN-FENCE-DEFER-1: beginFrame is HOISTED above the UBO fill.
     TerrainCacheBake cacheBake;
-    if (!target && !terrainCacheUpdate(s, feed, common, par, cacheBake)) { setFallback("material_cache_failed"); s->disabled = true; return 0; }
+    if (!target) {
+        auto bake = terrainCacheUpdate(s, feed, common, par);
+        if (!bake) { setFallback("material_cache_failed"); s->disabled = true; return 0; }
+        cacheBake = std::move(*bake);
+    }
     const clk::time_point tRender0 = clk::now();
     ZoneNamedN(zTerrRec, "VK-terrain-record-submit", true);   // VK-FLIP-FIELD-REPORT-1: CPU record+queue-submit (to fn return)
     // TERRAIN-HIRES-NEAR-DIAG: diagonal-fitted mode-1 meshes are keyed to one bake; a rebake (rare) drops them.

@@ -193,10 +193,12 @@ void terrainCacheWriteDescriptors(TerrainIsland* s, int parity) {
     vkUpdateDescriptorSets(s->device, 3, w, 0, nullptr);
 }
 
-bool terrainCacheUpdate(TerrainIsland* s, const Mc2TerrainTier1Feed& feed, const TerrainFrameUBO& u, uint32_t parity, TerrainCacheBake& out) {
+std::optional<TerrainCacheBake> terrainCacheUpdate(TerrainIsland* s, const Mc2TerrainTier1Feed& feed, const TerrainFrameUBO& u, uint32_t parity) {
+    TerrainCacheBake out{};
     TerrainCache* c = s->materialCache.get();
-    if (!c || !c->live) return true;
-    if (!c->bakePipe && !buildBakePipeline(s, *c)) { vlog("terrain cache: bake pipeline failed."); return false; }
+    // Authored-only materials (moon biome) keep the live shader: the bake does not carry their detail normal.
+    if (!c || !c->live || u.reserved220 != 0.0f) return out;
+    if (!c->bakePipe && !buildBakePipeline(s, *c)) { vlog("terrain cache: bake pipeline failed."); return std::nullopt; }
     auto& rctx = mc2vk::getOrCreateEngineVulkanContext();
 
     // Keys. Hard: the cache content is meaningless (new map, colormap arriving). Soft: it is out of date and gets rebaked in place.
@@ -319,7 +321,7 @@ bool terrainCacheUpdate(TerrainIsland* s, const Mc2TerrainTier1Feed& feed, const
         }
     }
     const mc2vk::FrameAlloc slice = rctx.frameAlloc(sizeof(CacheInfo));
-    if (!slice) return false;
+    if (!slice) return std::nullopt;
     std::memcpy(slice.ptr, &info, sizeof(info));
     const VkDescriptorBufferInfo bi{slice.buffer, slice.offset, sizeof(CacheInfo)};
     VkWriteDescriptorSet w{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};
@@ -330,7 +332,7 @@ bool terrainCacheUpdate(TerrainIsland* s, const Mc2TerrainTier1Feed& feed, const
     out.pipe = c->bakePipe.get();
     out.albedo = c->albedo.get(); out.detail = c->detail.get();
     for (uint32_t l = 0; l < kLevels; ++l) { out.albedoLayer[l] = c->albedoLayer[l].get(); out.detailLayer[l] = c->detailLayer[l].get(); }
-    return true;
+    return out;
 }
 
 void terrainCacheRecord(mc2vk::VulkanContext& ctx, VkCommandBuffer cb, const TerrainCacheBake& bake, VkPipelineLayout layout,
