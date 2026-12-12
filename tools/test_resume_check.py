@@ -8,12 +8,14 @@ import pytest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
+sys.path.insert(0, os.path.join(HERE, "..", "scripts"))
+import console_child  # noqa: E402
 import resume_check as rc  # noqa: E402
 
 
 def g(root, *a):
-    return subprocess.run(["git", "-C", str(root), "-c", "user.name=t", "-c", "user.email=t@t", *a], check=True,
-                          capture_output=True, text=True).stdout.strip()
+    return console_child.run_console(subprocess.run, ["git", "-C", str(root), "-c", "user.name=t", "-c", "user.email=t@t", *a], check=True,
+                                     capture_output=True, text=True).stdout.strip()
 
 
 def commit(root, name):

@@ -7,14 +7,16 @@ import pytest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
+sys.path.insert(0, os.path.join(HERE, "..", "scripts"))
+import console_child  # noqa: E402
 import merge_receipt_check as mrc  # noqa: E402
 
 REPO = os.path.abspath(os.path.join(HERE, ".."))
 
 
 def g(root, *a):
-    return subprocess.run(["git", "-C", str(root), "-c", "user.name=t", "-c", "user.email=t@t", *a], check=True,
-                          capture_output=True, text=True).stdout.strip()
+    return console_child.run_console(subprocess.run, ["git", "-C", str(root), "-c", "user.name=t", "-c", "user.email=t@t", *a], check=True,
+                                     capture_output=True, text=True).stdout.strip()
 
 
 def commit(root, name, text="x"):
@@ -92,7 +94,8 @@ def test_cli_exit_codes_and_final_line(repo, capsys):
 
 
 def _have(*shas):
-    return all(subprocess.run(["git", "-C", REPO, "cat-file", "-e", s + "^{commit}"], capture_output=True).returncode == 0 for s in shas)
+    return all(console_child.run_console(subprocess.run, ["git", "-C", REPO, "cat-file", "-e", s + "^{commit}"], capture_output=True).returncode == 0
+               for s in shas)
 
 
 @pytest.mark.skipif(not _have("49f414558b", "9e522a3896", "4904ddad2e"), reason="VEG-06.2 objects not in this clone")
