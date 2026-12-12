@@ -94,6 +94,13 @@ inline GameRules newCampaignDefaults(bool stockCampaign = true) {
     r.ai = stockCampaign ? 0 : 1;   // Original (stock) AI for stock; Magic Enhanced (Magic ABL 1.45) for mod campaigns
     return r;
 }
+// The rules the New Campaign dialog opens with: the player's remembered mods (the defaults when none were ever chosen), and always the AI
+// default of this campaign kind, never the previous campaign's AI (stock vanilla, mod campaign Magic).
+inline GameRules newCampaignStart(const GameRules& remembered, bool stockCampaign) {
+    GameRules start = remembered.mods.empty() ? newCampaignDefaults(stockCampaign) : remembered;
+    start.ai = newCampaignDefaults(stockCampaign).ai;
+    return start;
+}
 
 enum class Kind { Bool, Enum, Int, Percent };
 
