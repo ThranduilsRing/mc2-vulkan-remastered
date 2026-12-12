@@ -16,6 +16,9 @@ sys.path.insert(0, str(ART))
 analyze = pytest.importorskip('analyze')
 if not analyze.STOCK.is_dir():
     pytest.skip('stock mesh dump not available on this machine', allow_module_level=True)
+import counts  # noqa: E402
+if not counts.CATALOG.is_file():   # the object catalog is a local, gitignored file (the E: archive copy is retired): without it the stock-model mapping falls back to the file name
+    pytest.skip('stock object catalog not available on this machine', allow_module_level=True)
 import archetypes  # noqa: E402
 import arch_props  # noqa: E402
 import batch  # noqa: E402
