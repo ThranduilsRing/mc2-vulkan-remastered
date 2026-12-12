@@ -297,6 +297,27 @@ def _configure_and_build(commands, cache, preset, log_dir, jobs, keep_going, cac
     return None
 
 
+def install_data_with_glbs(environ=None):
+    """A data root whose tgl/ carries the model .glb files the package-chassis scan reads (FXTEST_INSTALL_DATA), or None.
+    The published v0.4 install and the laptop's C:/mc2gate/install hold *.package.json but no .glb (they are not in the deploy
+    manifest); the lean seed keeps them. An explicit FXTEST_INSTALL_DATA wins; the nightly otherwise looks in the gate's E root
+    (MC2_GATE_EROOT on the laptop, E: on the PC)."""
+    environ = os.environ if environ is None else environ
+    if environ.get("FXTEST_INSTALL_DATA"):
+        return None
+    roots = []
+    if environ.get("MC2_GATE_EROOT"):
+        roots.append(Path(environ["MC2_GATE_EROOT"]) / "mc2-installs/_lean-seed/data")
+    roots += [Path("E:/mc2-installs/_lean-seed/data"), Path("G:/mc2-installs/_lean-seed/data")]
+    for root in roots:
+        try:
+            if next((root / "tgl").glob("*.glb"), None):
+                return str(root)
+        except OSError:
+            continue
+    return None
+
+
 def _run_unit_exe(bdir, config, preset, only, asan, started, target="mc2_tests"):
     suffix = ".exe" if os.name == "nt" else ""
     exe = bdir / config / (target + suffix)
@@ -308,6 +329,9 @@ def _run_unit_exe(bdir, config, preset, only, asan, started, target="mc2_tests")
     # Tests own their MC2_* settings, including strict-config fault injection.
     # Ambient launcher/player options can otherwise terminate the suite with 78.
     env = {key: value for key, value in os.environ.items() if not key.upper().startswith("MC2_")}
+    glb_root = install_data_with_glbs()
+    if glb_root:
+        env["FXTEST_INSTALL_DATA"] = glb_root
     if not only and os.environ.get("MC2_GATE_NIGHTLY") != "1":
         command += ["--test-case-exclude=vfx_frozen/*,fx_playback/*oracle*,vfx_oracle/*,package chassis:*,present mailbox stress:*"]
     if only:

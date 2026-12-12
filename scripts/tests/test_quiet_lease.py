@@ -85,15 +85,6 @@ def test_stale_lease_is_taken_over():
     assert quiet_lease.acquire("me")["tag"] == "me"
 
 
-def test_build_tokens_waits_for_the_lease_but_owner_builds_do_not(tmp_path):
-    foreign_lease()
-    tokens = build_tokens.acquire(2, total=4, directory=str(tmp_path / "tok"), timeout_s=0.1)
-    assert len(tokens) == 0   # held off by the lease until the timeout
-    tokens = build_tokens.acquire(2, total=4, directory=str(tmp_path / "tok"), owner=True, timeout_s=5)
-    assert len(tokens) == 2
-    tokens.close()
-
-
 def test_build_tokens_runs_without_a_lease(tmp_path):
     tokens = build_tokens.acquire(2, total=4, directory=str(tmp_path / "tok"), timeout_s=5)
     assert len(tokens) == 2
@@ -172,12 +163,91 @@ def test_drain_waits_for_inflight_work_then_stops_at_the_bound():
     assert not profile_4k.drain_background(3, probe=lambda: ["deploy pid 2"], sleep=lambda s: None, clock=iter(range(0, 99)).__next__)
 
 
-def test_deploy_gate_skips_owner_installs(monkeypatch):
+def test_builds_and_deploys_never_wait_on_the_lease(tmp_path):
     import deploy_payload
     foreign_lease()
-    calls = []
-    monkeypatch.setattr(quiet_lease, "wait_clear", lambda label, **kw: calls.append(label) or 0)
-    deploy_payload.wait_quiet_xtx_lease("A:/Games/mc2-opengl/mc2-win64-v0.4")
-    assert calls == []
-    deploy_payload.wait_quiet_xtx_lease("G:/mc2-installs/some-lane")
-    assert calls == ["deploy_payload"]
+    assert not hasattr(deploy_payload, "wait_quiet_xtx_lease")
+    tokens = build_tokens.acquire(2, total=4, directory=str(tmp_path / "tok2"), timeout_s=5)
+    assert len(tokens) == 2          # a live foreign lease no longer holds a build
+    tokens.close()
+
+
+def test_compile_cores_never_overlap_game_cores():
+    from smoke_lib import host_lease
+    games = sum(host_lease.game_masks())                       # CPU_SPLIT game0 | game1 (the pinned game cores), independent of MC2_NO_CPU_PIN
+    compile_mask = host_lease.CPU_SPLIT_DEFAULT["compile"]
+    assert games == 0xF                                        # logical CPUs 0-3 = physical cores 0 and 1
+    assert games & compile_mask == 0
+    assert compile_mask & 0xF == 0   # cores 0/1 (logical 0-3) are never a build core
+
+
+def test_timing_priority_is_opt_in_and_above_the_lane_default():
+    from smoke_lib import host_lease
+    assert host_lease.TIMING_PRIORITY_CLASSES["ABOVE_NORMAL"] == 0x8000 and host_lease.TIMING_PRIORITY_CLASSES["NORMAL"] == 0x20
+    assert host_lease.TIMING_PRIORITY_ENV not in os.environ     # lane functional games stay BELOW_NORMAL
+    with profile_4k.capture_lease("cap", 10, probe=lambda: []):
+        assert os.environ[host_lease.TIMING_PRIORITY_ENV] == "ABOVE_NORMAL"
+    assert host_lease.TIMING_PRIORITY_ENV not in os.environ
+
+
+# --- owner rule 12-11: per-capture holds, hard 180 s cap ---
+
+def test_cap_default_is_180s_and_acquire_clamps_deadline():
+    assert quiet_lease.MAX_HOLD_S == 180
+    rec = quiet_lease.acquire("me", max_total_s=7200, ttl_s=900)
+    assert rec["deadline"] - rec["acquired"] <= 180 + 1e-6
+    assert rec["expires"] - rec["acquired"] <= 180 + 1e-6
+    assert 170 < quiet_lease.remaining_s() <= 180
+
+
+def test_renew_past_the_cap_refuses_and_logs(capsys):
+    t0 = quiet_lease.time.time()
+    rec = quiet_lease.acquire("me", clock=lambda: t0)
+    assert quiet_lease.renew(clock=lambda: t0 + 100)["expires"] <= rec["acquired"] + 180 + 1e-6
+    assert quiet_lease.renew(clock=lambda: t0 + 181) is None
+    assert "REFUSED renew" in capsys.readouterr().out
+
+
+def test_lease_older_than_cap_plus_grace_is_stale_even_with_a_long_deadline():
+    now = quiet_lease.time.time()
+    foreign_lease(expires=now + 5000, deadline=now + 7200)          # an old-style record: 2 h deadline, live holder
+    rec = json.loads(quiet_lease.path().read_text())
+    rec["acquired"] = now - (quiet_lease.MAX_HOLD_S + quiet_lease.GRACE_S - 5)
+    quiet_lease.path().write_text(json.dumps(rec))
+    assert quiet_lease.active(now) is not None                       # inside cap + grace: still held
+    rec["acquired"] = now - (quiet_lease.MAX_HOLD_S + quiet_lease.GRACE_S + 5)
+    quiet_lease.path().write_text(json.dumps(rec))
+    assert quiet_lease.active(now) is None                           # past cap + grace: stale, waiters go through
+    assert quiet_lease.wait_clear("build", timeout_s=0) < 1
+
+
+def test_capture_lease_releases_between_captures_so_waiters_interleave():
+    seen = []
+    for k in range(3):
+        with profile_4k.capture_lease(f"cap{k}", 10, probe=lambda: []):
+            assert quiet_lease.is_holder(quiet_lease.active())
+            seen.append(quiet_lease.active()["tag"])
+        assert quiet_lease.active() is None                          # released: a queued build/launch gets through here
+        assert quiet_lease.wait_clear("queued", timeout_s=0) < 1
+    assert seen == ["cap0", "cap1", "cap2"]
+
+
+def test_capture_lease_releases_on_error():
+    with pytest.raises(ValueError):
+        with profile_4k.capture_lease("boom", 10, probe=lambda: []):
+            raise ValueError
+    assert quiet_lease.active() is None
+
+
+def test_capture_lease_drain_retries_release_the_lease_between_attempts():
+    busy = iter([["build pid 1"], ["build pid 1"], []])
+    held_during_pause = []
+    with profile_4k.capture_lease("cap", 1000, attempt_s=0, pause_s=1, probe=lambda: next(busy),
+                                  sleep=lambda s: held_during_pause.append(quiet_lease.active())):
+        assert quiet_lease.active() is not None
+    assert held_during_pause and all(h is None for h in held_during_pause)   # builds could run while we waited
+
+
+def test_profile_run_has_no_whole_run_hold():
+    src = open(profile_4k.__file__, encoding="utf-8").read()
+    assert "quiet_lease.held(" not in src

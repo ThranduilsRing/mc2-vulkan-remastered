@@ -1247,6 +1247,22 @@ FFMPEG_DLLS = [
     "swresample-5.dll",
 ]
 RUNTIME_DLLS = Path(__file__).with_name("release-dlls.txt").read_text().splitlines()
+MFC_RUNTIME_DLLS = ("mfc140.dll",)   # imported only by the MFC editor; a host that cannot build it (gate_hosts.json mfc=false) never has it
+
+
+def runtime_dlls(environ=None):
+    """RUNTIME_DLLS for THIS host: MFC runtime DLLs drop out where tools/gate_hosts.json says mfc=false (the farm laptop gate,
+    MC2_GATE_HOST=laptop: no afxwin.h, so no editor build and no mfc140.dll in the build tree). The PC (default host) keeps all."""
+    environ = os.environ if environ is None else environ
+    try:
+        sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
+        import gate_hosts
+        table = gate_hosts.load()
+        if gate_hosts.capability("mfc", gate_hosts.current_host(environ, table), table):
+            return list(RUNTIME_DLLS)
+    except (OSError, ValueError, KeyError, ImportError):
+        return list(RUNTIME_DLLS)   # unreadable host table: fail closed, keep requiring every DLL
+    return [d for d in RUNTIME_DLLS if d.lower() not in MFC_RUNTIME_DLLS]
 
 
 def log(msg):
@@ -2080,7 +2096,7 @@ def enumerate_payload(src_root, build_dir, exe_name, pdb_name,
         stripped = os.path.join(build_dir, stripped_pdb_name(pdb_name))
         items.append((stripped if os.path.isfile(stripped) else pdb_src, pdb_name, "pdb"))  # presence checked later
 
-    for dll in (() if native else RUNTIME_DLLS):
+    for dll in (() if native else runtime_dlls()):
         p = os.path.join(build_dir, dll)
         if os.path.isfile(p):
             items.append((p, dll, "dll"))
@@ -3003,7 +3019,7 @@ def check_install_complete(target, exe_name, build_dir, fix=True):
                 missing.append(name + "/")
         return sorted(missing)
     sysdirs = [os.path.join(os.environ.get("SystemRoot", "C:/Windows"), d) for d in ("System32", "SysWOW64")]
-    runtimes = {d.lower() for d in RUNTIME_DLLS}
+    runtimes = {d.lower() for d in runtime_dlls()}
 
     def is_system(n):
         return n not in runtimes and (n.startswith(("api-ms-", "ext-ms-")) or any(os.path.exists(os.path.join(d, n)) for d in sysdirs))
@@ -3109,17 +3125,6 @@ DEPLOY_ALLOWLIST = {
     "mc2-win64-lane2",
     "mc2-win64-lane3",
 }
-
-
-def wait_quiet_xtx_lease(target):
-    """PERF-40: a lane deploy (heavy file churn, so Defender work on the game CPUs) waits while an XTX timing run holds the quiet
-    lease. Bounded by the lease expiry. The owner's installs under A:/Games/mc2-opengl are never held back."""
-    from smoke_lib import quiet_lease
-    if target:
-        norm = Path(os.path.abspath(str(target))).as_posix().casefold().rstrip("/") + "/"
-        if norm.startswith("a:/games/mc2-opengl/"):
-            return
-    quiet_lease.wait_clear("deploy_payload")
 
 
 def refuse_golden_target(target):
@@ -3737,7 +3742,6 @@ def main():
         ap.error("--shaders-only requires an existing lane install and cannot combine with other deploy modes")
     preset_target = TARGET_PRESETS.get(args.target, {}).get("target_dir")
     refuse_golden_target(args.target_dir or preset_target)
-    wait_quiet_xtx_lease(args.target_dir or preset_target)
     import quiet_output
     if quiet_output.wanted(args):
         quiet_output.install_quiet(name="deploy_payload")
@@ -3984,7 +3988,7 @@ def seed_build_dlls(build_dir, src_root, names=None):
             dirs.insert(0, os.path.join(sdk[1].strip(), "x64-windows", "bin"))
     dirs += dll_source_dirs(src_root)
     copied = []
-    for name in (RUNTIME_DLLS if names is None else names):
+    for name in (runtime_dlls() if names is None else names):
         dst = os.path.join(build_dir, name)
         if os.path.isfile(dst):
             continue
@@ -4735,8 +4739,13 @@ def _run_deploy(args, src_root, build_dir, target, exe_name, pdb_name):
     backfill_pilot_portraits(src_root, target)
     if not reuse and (Path(target) / "data/model_overrides/models.json").is_file():
         try:
-            with deploy_phase("tree cook", 900):
-                kit_tool = kit_payload.build_importer(src_root)
+            # Resumable: models publish to the per-model shared cache, so a rerun after a timeout continues. Under heavy
+            # box/XTX load 900 s can be too short; MC2_TREE_COOK_TIMEOUT_S raises it for that deploy.
+            with deploy_phase("tree cook", float(os.environ.get("MC2_TREE_COOK_TIMEOUT_S") or 900)):
+                # The importer build is a ninja_build child that queues behind the XTX quiet lease (minutes to hours while
+                # perf lanes renew it); queueing is not work, so the phase clocks are paused for it.
+                with phase_paused():
+                    kit_tool = kit_payload.build_importer(src_root)
                 kit_payload.finish_trees(target, kit_tool,
                     importer_key=kit_payload.importer_source_key(src_root, Path(kit_tool).parent))
         except (OSError, ValueError, KeyError, subprocess.SubprocessError) as exc:

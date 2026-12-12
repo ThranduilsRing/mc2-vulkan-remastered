@@ -198,11 +198,13 @@ def run(cmd, log, **kw):
 def gate_env():
     return dict(os.environ, TEMP=G + "/tmp", TMP=G + "/tmp", TMPDIR=G + "/tmp", PYTHONUTF8="1",
                 MC2_BUILD_JOBS="3", MC2_BUILD_TOKENS="0", MC2_COMPILE_CACHE="0", MC2_GATE_EROOT=G + "/drv/E",
+                MC2_ALLOW_COLD="1",   # the gate tree sits outside the sccache-covered roots by design; the harnesses stage (--compile-cache) would otherwise exit "[sccache] REFUSED"
                 MC2_NO_CPU_PIN="1",   # CPU_SPLIT is the PC's 16-CPU split; on the 8-thread laptop it would pin 7 jobs to 4 CPUs
                 # the laptop's only fixed drive is C: (its E: is a card reader): every E:-rooted gate path lives under drv/E
                 MC2_GATE_REUSE_ROOT=G + "/drv/E/mc2-installs/_gate-reuse", MC2_STAGE_BASE=G + "/drv/E/mc2-installs",
                 MC2_ISO_ALLOW_SYSTEM_DRIVE="1", MC2_STOCK_MISSIONS_DIR=STOCK_MISSIONS,
                 MC2_GATE_HOST="laptop",   # tools/gate_hosts.json: mfc=no (CMake leaves EditRel out of the default build, the editor stage is SKIPPED)
+                FXTEST_INSTALL_DATA=INSTALL + "/data",   # the seeded install's data/ carries the package .glb files (seed_glbs); the nightly package-chassis scan reads them
                 MC2_HOST_INFRA_OK="1",   # check-contracts.sh: a row whose tool/data cannot exist here is reported INFRA (never PASS), not red
                 # Git's usr/bin is not on the laptop PATH; bin/bash.exe is the wrapper that puts coreutils on it
                 MC2_BASH=GIT_BASH)
@@ -718,6 +720,57 @@ def seed():
     print(f"seeded in {time.time() - t:.0f}s, mc2.exe sha256 {want}")
 
 
+def needed_glbs(tgl):
+    """name -> bytes of every model .glb a *.package.json in `tgl` names as its sourceGlb (tests/unit/test_package_chassis.cpp reads them).
+    The deploy manifest does not list these, so seed() never ships them; the nightly's harnesses stage needs them (FXTEST_INSTALL_DATA)."""
+    out = {}
+    for pj in sorted(Path(tgl).glob("*.package.json")):
+        try:
+            name = json.loads(pj.read_text(encoding="utf-8")).get("sourceGlb")
+        except (OSError, ValueError):
+            continue
+        if name and (Path(tgl) / name).is_file():
+            out[name] = (Path(tgl) / name).stat().st_size
+    return out
+
+
+def glb_delta(mine, theirs):
+    """Names in `mine` (name -> bytes) that the laptop lacks or holds at another size."""
+    return sorted(n for n, size in mine.items() if theirs.get(n) != size)
+
+
+def remote_glb_sizes():
+    """name -> bytes of the .glb files already in the laptop install's data/tgl ({} when none)."""
+    out = ssh(f'cmd /c "dir /-c /a-d {INSTALL.replace("/", chr(92))}\\data\\tgl\\*.glb"', check=False)[1]
+    sizes = {}
+    for line in out.splitlines():
+        parts = line.split(None, 3)
+        if len(parts) == 4 and parts[2].isdigit() and parts[3].lower().endswith(".glb"):
+            sizes[parts[3].strip()] = int(parts[2])
+    return sizes
+
+
+def seed_glbs():
+    """Ship the package .glb files that the deploy manifest omits (the laptop nightly's package-chassis scan: 4532/4533 until then)."""
+    mine = needed_glbs(PC_SEED / "data/tgl")
+    delta = glb_delta(mine, remote_glb_sizes())
+    if not delta:
+        print(f"laptop glbs: {len(mine)} package model(s) present"); return
+    size = sum(mine[n] for n in delta)
+    print(f"seeding {len(delta)} package glb(s), {size >> 20} MB", flush=True)
+    PC_TMP.mkdir(parents=True, exist_ok=True)
+    local, listing = PC_TMP / "mc2gate-glb.tar", PC_TMP / "mc2gate-glb.lst"
+    try:
+        listing.write_text("\n".join("data/tgl/" + n for n in delta) + "\n", encoding="utf-8")
+        if subprocess.run(["tar", "-cf", str(local), "-C", str(PC_SEED), "-T", str(listing)], **console_child.child_kwargs()).returncode:
+            sys.exit("glb tar failed")
+        scp(local, f"{HOST}:{G}/tmp/glb.tar")
+        ssh(f"tar -xf {G}/tmp/glb.tar -C {INSTALL} && del {G.replace('/', chr(92))}\\tmp\\glb.tar")
+    finally:
+        local.unlink(missing_ok=True)
+        listing.unlink(missing_ok=True)
+
+
 def battery_inputs(root):
     """Read only the six battery mods' overlay inputs; leave PC installs untouched."""
     import mod_smoke
@@ -960,6 +1013,7 @@ def pc_main(args):
     ssh(remote_py("init"), stream=True)
     provision()   # the remote preflight verifies PROVISION.sha256
     seed()
+    seed_glbs()
     sync_mods()
     if scheduled(w):
         seed_battery()

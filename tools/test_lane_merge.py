@@ -1645,3 +1645,16 @@ def test_drop_tip_and_reverted_merge_plan(env, monkeypatch):
     git(repo, "revert", "-m", "1", "--no-edit", cand)
     plan = lm.plan(str(repo), "lane_a")
     assert plan["reverted"] and not plan["contained"]
+
+
+def test_reviewed_sha_mismatch_refuses_merge(env, capsys):
+    repo, tools = env
+    _branch(repo, "lane_r", "r.txt", "r\n", "lane r")
+    head = git(repo, "rev-parse", "HEAD")
+    tip = git(repo, "rev-parse", "lane_r")
+    lm = _load_module()
+    assert lm.main(["lane_r", "--reviewed", head, "--dry-run", "--root", str(repo), "--tools-dir", str(tools)]) == 5
+    assert "MERGE RECEIPT REFUSED" in capsys.readouterr().err
+    assert lm.main(["--batch", "lane_r", "--reviewed", "other=" + tip, "--dry-run", "--root", str(repo), "--tools-dir", str(tools)]) == 5
+    assert "MERGE RECEIPT MISSING" in capsys.readouterr().err
+    assert lm.main(["lane_r", "--reviewed", tip, "--dry-run", "--root", str(repo), "--tools-dir", str(tools)]) == 0
