@@ -275,9 +275,10 @@ TEST_CASE("Preferences/fresh options.cfg writes no GameRules key until one diffe
     } restore{originalDirectory, directory, originalRuntime, originalPrefs};
     fs::current_path(directory);
     CPrefs fresh; REQUIRE(fresh.load() == 0);   // no options.cfg: the create path
-    CHECK(mc2::mods::selected(fresh.gameRules.mods, "magic-ballistic-weapons"));   // new campaigns default to the Magic packs
-    CHECK(mc2::mods::selected(fresh.gameRules.mods, "magic-gamesys-tweaks"));
-    CHECK(fresh.gameRules.ai == 1);   // and the Magic Enhanced AI (owner 12-03)
+    CHECK(!mc2::mods::selected(fresh.gameRules.mods, "magic-ballistic-weapons"));   // vanilla component table by default (owner 12-11)
+    CHECK(!mc2::mods::selected(fresh.gameRules.mods, "magic-gamesys-tweaks"));
+    CHECK(mc2::mods::selected(fresh.gameRules.mods, "compat-core"));   // models only, no compbas
+    CHECK(fresh.gameRules.ai == 0);   // the stock AI: fully vanilla (owner 12-11; mod campaigns pick Magic at New Campaign)
     REQUIRE(fresh.save().has_value());
     CHECK(mc2::options::cfg::readTextFile("options.cfg").find("GameRules") == std::string::npos);
     fresh.gameRules.heat = mc2::rules::kHeatHarsh;
@@ -311,12 +312,12 @@ TEST_CASE("Preferences/fresh options.cfg writes no GameRules key until one diffe
     CHECK(mc2::mods::selected(preselected.gameRules.mods, "@infinite-money"));
     CHECK_FALSE(mc2::mods::selected(preselected.gameRules.mods, "@purchase-all"));
     fresh.gameRules.mods = "-";
-    fresh.gameRules.ai = 0; // Explicit Stock survives the new-campaign baseline.
+    fresh.gameRules.ai = 1; // An explicit Magic AI survives the new-campaign baseline.
     REQUIRE(fresh.save().has_value());
     CPrefs stockChoice; REQUIRE(stockChoice.load() == 0);
-    CHECK(stockChoice.gameRules.ai == 0);
+    CHECK(stockChoice.gameRules.ai == 1);
 
-    CHECK(mc2::mods::selected(preselected.gameRules.mods, "magic-gamesys-tweaks"));   // the preselection adds to the defaults
+    CHECK(mc2::mods::selected(preselected.gameRules.mods, "compat-core"));   // the preselection adds to the defaults
 }
 
 TEST_CASE("Preferences/explicit empty indexed names override the legacy fallback") {

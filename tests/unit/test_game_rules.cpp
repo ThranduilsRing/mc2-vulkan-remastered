@@ -496,8 +496,10 @@ TEST_CASE("game rules: campaign mods persist and override launcher choices") {
 TEST_CASE("game rules: new campaigns default to the Magic packs and old saves keep theirs") {
     const Unpublished unpublished;   // the save stamps a running mission's AI; none runs here
     const GameRules fresh = newCampaignDefaults();
-    CHECK(mc2::mods::split(fresh.mods) == std::vector<std::string>({"magic-ballistic-weapons", "magic-gamesys-tweaks", "compat-core"}));
-    CHECK(fresh.ai == 1);
+    CHECK(mc2::mods::split(fresh.mods) == std::vector<std::string>({"compat-core"}));
+    CHECK(fresh.ai == 0);   // fully vanilla (owner 12-11)
+    CHECK(newCampaignDefaults(false).ai == 1);   // a mod campaign starts on the Magic AI
+    CHECK(newCampaignDefaults(false).mods == fresh.mods);   // and still no rebalance pack
     GameRules stock = fresh;
     stock.mods.clear();
     stock.ai = 0;
@@ -717,12 +719,11 @@ TEST_CASE("game rules: new-campaign defaults, legacy add-on migration and the ad
     const Unpublished unpublished;
     // newCampaignDefaults differs in Mods and AI (Magic, owner 12-03): old saves, an absent key and networked games stay on stock.
     auto stock = newCampaignDefaults();
-    CHECK(stock.ai == 1);
+    CHECK(stock.ai == 0);
     stock.mods.clear();
-    stock.ai = 0;
     CHECK(stock == GameRules{});
-    CHECK(mc2::mods::selected(newCampaignDefaults().mods, "magic-ballistic-weapons"));
-    CHECK(mc2::mods::selected(newCampaignDefaults().mods, "magic-gamesys-tweaks"));
+    CHECK(!mc2::mods::selected(newCampaignDefaults().mods, "magic-ballistic-weapons"));   // owner 12-11: the weapon rebalance is opt-in
+    CHECK(!mc2::mods::selected(newCampaignDefaults().mods, "magic-gamesys-tweaks"));
     CHECK(rulesToPublish(true, newCampaignDefaults()) == GameRules{});
     // A default save writes no block.
     LogisticsMissionInfo info;
@@ -1256,4 +1257,13 @@ TEST_CASE("weapon ranges: reset to stock clears every range and a stock key set 
     for (int s = 0; s < kRangeSlots; ++s) { const auto key = rangeSlotKey(s); CHECK(findRangeSlot(key) == s); CHECK(findRangeSlot("GameRules" + key) == std::nullopt); }
     CHECK(findRangeSlot("rangelaserShort") == 0);   // keys are case-insensitive
     CHECK(findRangeSlot("RangeScale") == std::nullopt);
+}
+
+TEST_CASE("game rules: only a changed add-on layer needs a remount (rules switch in a running campaign)") {
+    CHECK_FALSE(mc2::mods::layerSelectionDiffers("compat-core", "compat-core"));
+    CHECK_FALSE(mc2::mods::layerSelectionDiffers("compat-core,magic-gamesys-tweaks", "magic-gamesys-tweaks,compat-core"));   // order is not a change
+    CHECK_FALSE(mc2::mods::layerSelectionDiffers("compat-core", "compat-core,@faster-weapons,@infinite-money"));   // built-in rows are live
+    CHECK(mc2::mods::layerSelectionDiffers("compat-core", "compat-core,magic-ballistic-weapons"));
+    CHECK(mc2::mods::layerSelectionDiffers("magic-gamesys-tweaks,compat-core", "compat-core"));
+    CHECK_FALSE(mc2::mods::layerSelectionDiffers("", "-"));
 }
