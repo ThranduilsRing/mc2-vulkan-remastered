@@ -241,6 +241,16 @@ bool TerrainFieldStore::setColormapAtlas(std::span<const uint8_t> bytes, int wid
     return true;
 }
 
+static bool allHeightsOne(std::span<const uint8_t> rgba) {
+    for (size_t t = 3; t < rgba.size(); t += 4)
+        if (rgba[t] != 255) return false;
+    return true;
+}
+
+bool flatCliffSlots(std::span<const uint8_t> pixels, size_t layerBytes) {
+    return allHeightsOne(pixels.subspan(5 * layerBytes, layerBytes));
+}
+
 bool TerrainFieldStore::setMaterialNormals(std::span<const RenderCore::KtxImage> layers) {
     materialNormals_ = {};
     if (layers.empty() || layers.size() > 16) return false;
@@ -283,9 +293,7 @@ bool TerrainFieldStore::setMaterialNormals(std::span<const RenderCore::KtxImage>
         }
     }
     // TERRAIN-READS-3: a constant cliff displacement lets the shader drop every read of it. BC7 is not decoded here, so it stays false.
-    bool flat = rgba8 && layers.size() > 5;
-    if (flat)
-        for (size_t t = 3; t < layers[5].pixels.size() && flat; t += 4) flat = layers[5].pixels[t] == 255;
+    const bool flat = rgba8 && layers.size() > 5 && allHeightsOne(layers[5].pixels);
     materialNormals_ = {std::move(array), static_cast<uint32_t>(layers.size()), nextVersion()};
     materialNormals_.cliffDisplacementFlat = flat;
     return true;

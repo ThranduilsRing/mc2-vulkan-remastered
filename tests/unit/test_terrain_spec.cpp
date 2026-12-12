@@ -1,4 +1,5 @@
 #include "doctest.h"
+#include "../../GameOS/gameos/terrain_field_store.h"
 #include "../../GameOS/gameos/vulkan_terrain_spec_key.h"
 #include "../../RenderCore/gpu_abi/GpuTerrainFrameUBO.h"
 #include <atomic>
@@ -9,6 +10,50 @@
 using namespace mc2::terrain;
 using Pipe = std::unique_ptr<int>;
 using Table = TerrainSpecVariants<Pipe>;
+
+TEST_CASE("terrain_spec/cooked cliff displacement requires white alpha through the final mip") {
+    mc2terrain::TerrainFieldStore store;
+    RenderCore::KtxImage layer;
+    layer.width = layer.height = 2;
+    layer.vkFormat = mc2terrain::ColormapAtlas::kRgba8;
+    layer.mipCount = 2;
+    layer.mipByteOffsets = {0, 16};
+    layer.pixels.resize(20, 0);
+    std::vector<RenderCore::KtxImage> layers(6, layer);
+    for (size_t i = 3; i < layers[5].pixels.size(); i += 4) layers[5].pixels[i] = 255;
+    REQUIRE(store.setMaterialNormals(layers));
+    CHECK(store.materialNormals().cliffDisplacementFlat);
+    const auto version = store.materialNormals().version;
+
+    layers[5].pixels.back() = 254;
+    REQUIRE(store.setMaterialNormals(layers));
+    CHECK(store.materialNormals().version != version);
+    CHECK_FALSE(store.materialNormals().cliffDisplacementFlat);
+
+    layer.pixels.assign(20, 255);
+    layers.assign(5, layer);
+    REQUIRE(store.setMaterialNormals(layers));
+    CHECK_FALSE(store.materialNormals().cliffDisplacementFlat);
+
+    layer.vkFormat = mc2terrain::ColormapAtlas::kBc7Unorm;
+    layer.isCompressed = true;
+    layer.blockSizeBytes = 16;
+    layer.pixels.assign(32, 255); // one block per mip
+    layers.assign(6, layer);
+    REQUIRE(store.setMaterialNormals(layers));
+    CHECK_FALSE(store.materialNormals().cliffDisplacementFlat);
+}
+
+TEST_CASE("terrain_spec/fallback checks only the uploaded cliff slot") {
+    constexpr size_t layerBytes = 8;
+    std::vector<uint8_t> pixels(5 * layerBytes, 0);
+    // An absent sixth slot is uploaded as flat normals.
+    pixels.insert(pixels.end(), {128, 128, 255, 255, 128, 128, 255, 255});
+    CHECK(mc2terrain::flatCliffSlots(pixels, layerBytes));
+    pixels.back() = 254;
+    CHECK_FALSE(mc2terrain::flatCliffSlots(pixels, layerBytes));
+}
+
 static TerrainFrameUBO shipping() {
     TerrainFrameUBO u{};
     u.colormapReady = u.detailReady = u.visualMode = 2;

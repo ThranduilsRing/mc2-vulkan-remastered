@@ -35,7 +35,10 @@ struct ColormapAtlas {
     uint64_t version = 0;
 };
 
-// Cooked detail-normal layers: one BC7 linear image holding every layer, level-major (level 0 of all layers, then level 1, ...),
+// Validated RGBA8 slot upload, including the synthesized normal for an absent cliff slot.
+bool flatCliffSlots(std::span<const uint8_t> pixels, size_t layerBytes);
+
+// Cooked detail-normal layers: one BC7 or RGBA8 linear image holding every layer, level-major (level 0 of all layers, then level 1, ...),
 // with its full mip chain. Absent (null image) when any used layer has no cooked sidecar; the renderer then imports the TGA slots.
 struct MaterialNormalArray {
     std::shared_ptr<const RenderCore::KtxImage> image;

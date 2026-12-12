@@ -600,8 +600,7 @@ void import_matnormal(TerrainIsland* s, const Mc2TerrainTier1Feed& feed) {
         const auto& cooked = fields->materialNormals();
         // Latch the version once tried, but keep falling through to the slot-texture import when the cooked array is not the live one
         // (refused, or the fallback is still Pending): returning here would leave the placeholder bound for good.
-        const bool cookedLive = s->matNormalReady && s->matNormalVersionImported == 0;
-        if (cooked.version == s->matNormalCookedVersion && cookedLive) return;
+        if (s->matNormalReady && cooked.version == s->matNormalCookedImported) return;
         const bool cookedTried = cooked.version == s->matNormalCookedVersion;
         s->matNormalCookedVersion = cooked.version;
         const uint32_t side = static_cast<uint32_t>(cooked.image->width);
@@ -612,6 +611,7 @@ void import_matnormal(TerrainIsland* s, const Mc2TerrainTier1Feed& feed) {
             // already refused at this version: straight to the slot-texture import below
         } else if (auto tex = mc2vk::getOrCreateEngineVulkanContext().textures().acquire(key, cooked.image, {side, side, side, side}, cooked.layers, true)) {
             s->matNormalTexture = std::move(tex);
+            s->matNormalCookedImported = cooked.version;
             s->matNormalLayers = cooked.layers;
             s->cliffDisplacementFlat = cooked.cliffDisplacementFlat;
             s->matNormalReady = true;
@@ -625,6 +625,7 @@ void import_matnormal(TerrainIsland* s, const Mc2TerrainTier1Feed& feed) {
             vlog("VK-TERRAIN-DETAIL: the cooked detail-normal array was refused; importing the slot textures.");
     } else {
         s->matNormalCookedVersion = 0;
+        s->matNormalCookedImported = 0;
     }
     const uint64_t version = feed.matNormalVersion;
     if (version == 0) return;                        // array not built yet -> macro-slope only
@@ -667,8 +668,8 @@ void import_matnormal(TerrainIsland* s, const Mc2TerrainTier1Feed& feed) {
         s->matNormalTexture = std::move(tex);
         s->matNormalVersionImported = version;
         s->matNormalLayers = kSlots;
-        s->cliffDisplacementFlat = true;
-        for (size_t t = 5 * layerBytes + 3; t < px.size() && s->cliffDisplacementFlat; t += 4) s->cliffDisplacementFlat = px[t] == 255;
+        s->matNormalCookedImported = 0;
+        s->cliffDisplacementFlat = mc2terrain::flatCliffSlots(px, layerBytes);
         s->matNormalReady = true;
         write_descriptors(s);
         vlog("VK-TERRAIN-DETAIL: imported the detail-normal array %ux%u x%u layers from the slot textures.", w, h, kSlots);
