@@ -125,7 +125,7 @@ L(DefOnAtoiNZ, "MC2_TACTIC_WEIGHTS", Bool, true, "code", "", "TACTIC-WEIGHTS-A: 
 // (byte-identical).
 // TERRAIN-CACHE-PROTO: prototype under A/B review, default off (GameOS/gameos/vulkan_terrain_cache.h).
 P("MC2_TERRAIN_CACHE", Int, 0, "terrain", "", "TERRAIN-CACHE-PROTO: world-space terrain material cache (1 on, 2 on with a level tint).", clampRange(0, 2) | passthrough | verified),
-L(Lead0Kill, "MC2_TERRAIN_CACHE_DETAIL", Bool, true, "terrain", "", "TERRAIN-CACHE-PROTO: one live high-pass detail tap on top of the cached normal and material AO, near the camera (0 off).", passthrough | verified),
+P("MC2_TERRAIN_CACHE_DETAIL", Int, 2, "terrain", "", "TERRAIN-CACHE-PROTO: near detail: 0 cached only, 1 live high-pass, 2 live normal and material AO.", clampRange(0, 2) | passthrough | verified),
 P("MC2_TERRAIN_CACHE_TEXEL", Int, 50, "terrain", "", "TERRAIN-CACHE-PROTO: finest cache texel in 1/100 world unit.", clampRange(12, 400) | passthrough | verified),
 // GATE-REGISTRATION-BACKFILL-1 (terrain-V2 catch-up): register terrain-V2
 // arc gates flagged UNREGISTERED by check-new-gates / check-env-registry.

@@ -7,7 +7,7 @@
 static const float kCacheSlopeRange = 2.0;   // the layer sum can pass 1 at its peaks
 
 struct TerrainCacheInfo {
-    float4 level[3];   // x: texel wu; y: 1 / (window wu); z: cross-fade width wu; w: 1 = live near detail (level 0 entry)
+    float4 level[3];   // x: texel wu; y: 1 / (window wu); z: cross-fade width wu; w: near detail mode (level 0 entry; MC2_TERRAIN_CACHE_DETAIL)
     float4 rect[3];    // resident world rectangle min.xy, max.xy (min > max: level not usable)
 };
 [[vk::binding(27, 0)]] ConstantBuffer<TerrainCacheInfo> uCache;
