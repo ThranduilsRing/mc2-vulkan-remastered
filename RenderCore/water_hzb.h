@@ -32,11 +32,13 @@ constexpr bool occluded(Footprint box, int width, int height, unsigned level,
     const auto stride = std::size_t{1} + ((width - 1) >> level);
     const auto rows = std::size_t{1} + ((height - 1) >> level);
     if (minima.size() != stride * rows) return false;
-    for (int y = box.top >> level; y <= (box.bottom >> level); ++y)
-        for (int x = box.left >> level; x <= (box.right >> level); ++x) {
-            const float z = minima[y * stride + x];
+    const int first = box.left >> level;
+    const int count = (box.right >> level) - first + 1;
+    for (int y = box.top >> level; y <= (box.bottom >> level); ++y) {
+        const auto row = minima.subspan(y * stride, stride);
+        for (float z : row.subspan(first, count))
             if (!(z <= 1 && z > box.nearest + margin)) return false;
-        }
+    }
     return true;
 }
 } // namespace mc2::water_hzb
