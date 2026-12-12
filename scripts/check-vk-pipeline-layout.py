@@ -7,7 +7,8 @@ stride 12 while the shared static-prop VBO stride is 40 (fixed in c26b1eb2a via
 mc2_static_prop_vertex_stride()).
 
 Pipeline:
-  1. Compile shaders/vulkan/*.{vert,frag} with glslc (SDK) into a temp dir and
+  1. Compile shaders/vulkan/*.{vert,frag} with glslc (SDK) and *.{vert,frag}.slang
+     with slangc (tools/shader_offline_build/slang_compile.py) into a temp dir and
      reflect them with spirv-cross --reflect (inputs, ubos/ssbos/images, push).
   2. Scrape GameOS/gameos/vulkan_*.cpp for, per pipeline:
         VkVertexInputBindingDescription / VkVertexInputAttributeDescription,
@@ -45,6 +46,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+from pathlib import Path
 import os as _os, sys as _sys  # noqa: E401
 _sys.path.append(_os.path.join(_os.path.dirname(_os.path.abspath(__file__)), "..", "scripts"))
 import console_child  # noqa: E402  (windowless console children without a conhost each; scripts/console_child.py)
@@ -346,12 +348,7 @@ def type_size(types, tname, base_scalar):
     return None
 
 
-def reflect_shader(glslc, cross, src, outdir, incdir, defines=(), alias=None):
-    base = alias or os.path.basename(src)
-    spv = os.path.join(outdir, base + ".spv")
-    r = subprocess.run([glslc, "-I", incdir, src, "-o", spv] + ["-D" + define for define in defines], capture_output=True, text=True, **console_child.child_kwargs(redirected=True))
-    if r.returncode != 0:
-        return base, None, "glslc failed: " + r.stderr.strip().splitlines()[0] if r.stderr.strip() else "glslc failed"
+def info_from_spv(cross, spv, base):
     r = subprocess.run([cross, spv, "--reflect"], capture_output=True, text=True, **_cc_kw(True))
     if r.returncode != 0:
         return base, None, "spirv-cross failed"
@@ -381,15 +378,38 @@ def reflect_shader(glslc, cross, src, outdir, incdir, defines=(), alias=None):
     return base, info, None
 
 
+def reflect_shader(glslc, cross, src, outdir, incdir, defines=(), alias=None):
+    base = alias or os.path.basename(src)
+    spv = os.path.join(outdir, base + ".spv")
+    r = subprocess.run([glslc, "-I", incdir, src, "-o", spv] + ["-D" + define for define in defines], capture_output=True, text=True, **console_child.child_kwargs(redirected=True))
+    if r.returncode != 0:
+        return base, None, "glslc failed: " + r.stderr.strip().splitlines()[0] if r.stderr.strip() else "glslc failed"
+    return info_from_spv(cross, spv, base)
+
+
+def reflect_shader_slang(cross, src, outdir):
+    # <name>.<stage>.slang -> same <name>.<stage> base as the shipped .spv name.
+    base = os.path.basename(src)[:-len(".slang")]
+    spv = os.path.join(outdir, base + ".spv")
+    sys.path.insert(0, os.path.join(ROOT, "tools", "shader_offline_build"))
+    import slang_compile
+    ok, diag = slang_compile.bake(Path(src), Path(spv))
+    if not ok:
+        return base, None, "slangc failed: " + (diag or "unknown").strip().splitlines()[0]
+    return info_from_spv(cross, spv, base)
+
+
 def compile_all(shader_dir, sdk, tmp):
     glslc, cross = find_tool(sdk, "glslc"), find_tool(sdk, "spirv-cross")
     if not glslc or not cross:
         return None, "glslc/spirv-cross not found (set --sdk or VULKAN_SDK)"
     incdir = os.path.join(shader_dir, "include")
-    files = sorted(glob.glob(os.path.join(shader_dir, "*.vert")) + glob.glob(os.path.join(shader_dir, "*.frag")))
+    files = sorted(glob.glob(os.path.join(shader_dir, "*.vert")) + glob.glob(os.path.join(shader_dir, "*.frag"))
+                   + glob.glob(os.path.join(shader_dir, "*.vert.slang")) + glob.glob(os.path.join(shader_dir, "*.frag.slang")))
     out, errs = {}, {}
     with concurrent.futures.ThreadPoolExecutor(max_workers=8) as ex:
-        for base, info, err in ex.map(lambda f: reflect_shader(glslc, cross, f, tmp, incdir), files):
+        for base, info, err in ex.map(lambda f: reflect_shader_slang(cross, f, tmp) if f.endswith(".slang")
+                                      else reflect_shader(glslc, cross, f, tmp, incdir), files):
             if info is not None:
                 out[base] = info
             else:
