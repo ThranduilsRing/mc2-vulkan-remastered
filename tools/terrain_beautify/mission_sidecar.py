@@ -39,6 +39,30 @@ from mission_terrain_analyzer import (  # noqa: E402
 )
 
 
+def cook_terrain_gi(cooker: Path, pak: Path, atlas_rgba: Path, width: int, height: int,
+                    origin: tuple[float, float], span: float, staging: Path) -> Path:
+    """Optional pre-pack hook. Supply the resolved, decoded runtime atlas and its world bounds.
+
+    Stage under data/missions before pack_assets groups each .beauty directory.
+    Leave extraction of the selected atlas to the caller. Never edit the mission pak.
+    """
+    import subprocess
+    from mission_terrain_analyzer import extract_layers
+
+    md = locate_mapdata(read_packets(pak))
+    if md is None:
+        raise ValueError(f"No terrain MapData in {pak}")
+    _, side, blocks = md
+    elev = extract_layers(side, blocks, 0.0)["elev"]
+    grid = staging / (pak.stem + ".heights.f32")
+    output = staging / "data" / "missions" / (pak.stem + ".beauty") / "lighting.mc2gi"
+    output.parent.mkdir(parents=True, exist_ok=True)
+    np.asarray(elev, dtype="<f4").tofile(grid)
+    subprocess.run([str(cooker), str(atlas_rgba), str(width), str(height), str(span), str(output),
+                    "--origin", str(origin[0]), str(origin[1]), "--gi", str(grid), str(side)], check=True)
+    return output
+
+
 def sha256_file(path: Path) -> str:
     h = hashlib.sha256()
     h.update(Path(path).read_bytes())

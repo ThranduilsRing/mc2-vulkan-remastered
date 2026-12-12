@@ -18,6 +18,7 @@
 #include <string_view>
 #include <vector>
 #include "../GameOS/gameos/terrain_field_store.h"
+#include "../GameOS/gameos/terrain_gi.h"
 #include "../GameOS/gameos/height_sig.h"
 #include "../GameOS/gameos/terrain_visual_smooth.h"
 #include "../GameOS/gameos/load_scope.h"
@@ -1431,6 +1432,20 @@ long Terrain::init( unsigned long verticesPerMapSide, PacketFile* pakFile, unsig
 		const auto slash = stem.find_last_of("/\\");
 		if (slash != std::string::npos) stem.erase(0, slash + 1);
 		if (const auto dot = stem.find_last_of('.'); dot != std::string::npos) stem.erase(dot);
+		mc2terrain::gi::setMission({});
+		const auto giMode = mc2::gate::get<"MC2_BAKED_GI">();
+		if ((giMode == 1 || giMode == 2) && s_beautySig.state != 2) {
+			const std::string lighting = "data/missions/" + stem + ".beauty/lighting.mc2gi";
+			File gi;
+			if (gi.open(lighting.c_str()) == NO_ERR) {
+				const auto length = gi.getLength();
+				if (length > 0 && static_cast<uint64_t>(length) <= mc2terrain::gi::maxBytes) {
+					std::vector<uint8_t> bytes(static_cast<size_t>(length));
+					if (gi.read(bytes.data(), length) == static_cast<long>(length))
+						mc2terrain::gi::setMission(std::move(bytes));
+				}
+			}
+		}
 		const std::string path = "data/missions/" + stem + ".beauty/macro_color.tsf";
 		File cache;
 		if (cache.open(path.c_str()) == NO_ERR) {

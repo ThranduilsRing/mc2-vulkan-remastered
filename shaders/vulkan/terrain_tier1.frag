@@ -62,6 +62,10 @@ layout(constant_id = 30) const int kSp_shorelineOn = -1;
 layout(constant_id = 31) const int kSp_shorelineHasMask = -1;
 #define TS_shorelineHasMask (kSp_shorelineHasMask < 0 ? uT.shorelineHasMask : kSp_shorelineHasMask)
 #undef TLP_LAMP_NORMAL
+layout(constant_id = 19) const int kBakedGi = 0;
+layout(set = 0, binding = 27) uniform sampler2D u_bakedGi;
+vec3 g_groundBounce = vec3(0.0);
+#define TERRAIN_BAKED_GI
 #include "include/ground_lighting.glsl"
 #include "include/concrete_detail_vk.glsl"
 #include "include/world_patch_noise.glsl"   // GROUND-MOTTLE-REF3: shared world patch field (vegetation colours from it too)
@@ -809,6 +813,17 @@ void main() {
         // material = the cooked source AO where the layer carries it (grass turf, normal-texel B), else a cavity proxy from the detail-normal tilt (the stock sets have no AO map).
         if (uT.groundAoShape > 0.0 || uT.groundAoMaterial > 0.0) {
             float aoShape = mv_macroGradientB;
+            // A 1x1 descriptor denotes missing or invalid transport.
+            vec3 bounce = vec3(0.0);
+            if (kBakedGi != 0 && textureSize(u_bakedGi, 0).x > 1) {
+                vec2 giUv = vec2(v_worldPos.x + uT.halfMap, uT.halfMap - v_worldPos.y)
+                           / (128.0 * float(uT.mapSide - 1));
+                if (all(greaterThanEqual(giUv, vec2(0.0))) && all(lessThanEqual(giUv, vec2(1.0)))) {
+                    vec4 transfer = textureLod(u_bakedGi, giUv, 0.0);
+                    aoShape = transfer.a;
+                    bounce = transfer.rgb;
+                }
+            }
             float aoMat = 1.0 - 0.45 * clamp(length(mv_cavityNormal.xy * uT.detailStrength) * 1.2, 0.0, 1.0);
             aoMat = mix(aoMat, mix(aoMat, mv_srcAoSum / max(mv_srcAoW, 1e-4), clamp(mv_srcAoW, 0.0, 1.0)), uT.groundAoSource);
             // The turf's AO lattice (a hex-untiled texture stretched over ~100 m) is only resolved near: as it is minified
@@ -819,6 +834,10 @@ void main() {
                 aoMat = mix(mix(0.9, srcMean, clamp(mv_srcAoW, 0.0, 1.0) * uT.groundAoSource), aoMat, aoFade);
             }
             float aoAll = clamp(mix(1.0, aoShape, uT.groundAoShape), 0.0, 1.0) * clamp(mix(1.0, aoMat, uT.groundAoMaterial), 0.0, 1.0);
+            if (kBakedGi != 0)
+                g_groundBounce = bounce * ((kBakedGi == 2 ? 1.0 : 0.5) * clamp(uT.groundAoShape, 0.0, 1.0)
+                                          * clamp(mix(1.0, aoMat, uT.groundAoMaterial), 0.0, 1.0)
+                                          * (1.0 - cliffSun * shadow));
             g_groundAoMul = mix(1.0, aoAll, 1.0 - cliffSun * shadow);
         }
         baseColor *= 1.0 + mv_sandGrain * SAND_GRAIN * mv_sandW;   // SHORELINE-SAND-1: the sand layer's own grain

@@ -6,6 +6,7 @@
 #include "texture_decode.h"
 #include "load_scope.h"
 #include "terrain_field_store.h"
+#include "terrain_gi.h"
 #include "terrain_forest_mask.h"
 #include "cement_layers.h"
 #include "terrain_fine_height_bake.h"
@@ -183,6 +184,7 @@ void import_colormap(TerrainIsland* s, const Mc2TerrainTier1Feed& feed) {
         feed.shoreFieldVersion == s->colormapShoreVersionImported && params == s->colormapCookParams) return;
     s->colormapReady = false; // a failed mission replacement must never reuse the previous mission's color
     s->colormapBreakup = false;
+    s->giTexture = {};
 
     // Consume exactly the atlas selected by the existing stock/mod import path. The cache is optional;
     // missing/stale cooks regenerate from these same bytes, including BC7's original sampling space.
@@ -225,13 +227,26 @@ void import_colormap(TerrainIsland* s, const Mc2TerrainTier1Feed& feed) {
         auto cooked = packed ? std::optional<mc2terrain::SurfaceAsset>{std::move(packed->materials)} :
             std::optional<mc2terrain::SurfaceAsset>{};
         std::vector<uint8_t> decoded;
-        if (!packed) {
+        const auto gi = mc2terrain::gi::mission();
+        if (!packed || !gi.empty()) {
             input.rgba = atlas.bytes;
             if (atlas.vkFormat == mc2terrain::ColormapAtlas::kBc7Unorm || atlas.vkFormat == mc2terrain::ColormapAtlas::kBc7Srgb) {
                 MC2_LOAD_SCOPE("decode.terrain.macroAtlas");
                 decoded = mc2tex::decodeBc7(atlas.bytes, input.colorWidth, input.colorHeight);
                 input.rgba = decoded;
             }
+            if (!gi.empty() && feed.heightCpu && !input.rgba.empty()) {
+                const mc2terrain::gi::Source source{
+                    {feed.heightCpu, size_t(feed.heightBytes)/sizeof(float)}, uint32_t(feed.mapSide), feed.halfMap,
+                    input.rgba, input.colorWidth, input.colorHeight, input.topLeftX, input.topLeftY, input.worldSpan};
+                if (const auto edge = mc2terrain::gi::validatedSide(gi, source)) {
+                    const auto pixels = gi.subspan(sizeof(mc2terrain::gi::Header));
+                    upload_sampled_image(s, s->giTexture, VK_FORMAT_R16G16B16A16_SFLOAT,
+                                         edge, edge, pixels.data(), pixels.size());
+                }
+            }
+        }
+        if (!packed) {
             graphics::loading_work([&] {
                 MC2_LOAD_SCOPE("cook.terrain.macroSurface");
                 cooked = mc2terrain::resolveSurfaceAsset(input, mc2terrain::surfaceMissionCook(), cacheDir, &cookOrigin);

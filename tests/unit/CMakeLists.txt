@@ -356,6 +356,8 @@ add_executable(mc2_tests
     test_shadow_mask_asset.cpp  # the shadow mask cook: header/payload validation, BC4 block packing, cold/warm/changed/healed cache
     ${MC2_WORKTREE_ROOT}/GameOS/gameos/shadow_mask_asset.cpp
     test_terrain_surface_cook.cpp
+    test_terrain_gi.cpp
+    ${MC2_WORKTREE_ROOT}/tools/terrain_cook/terrain_gi.cpp
     test_terrain_forest_mask.cpp  # tree-canopy density splat for the forest-floor layer; header-only (terrain_forest_mask.h)
     test_terrain_lod_rules.cpp  # stitch stride pairs crack-free, cull z range; header-only (mclib/terrain_lod_rules.h)
     ${MC2_WORKTREE_ROOT}/GameOS/gameos/terrain_surface_cook.cpp

@@ -1,4 +1,5 @@
 #include "terrain_surface_asset.h"
+#include "terrain_gi.h"
 #include "terrain_surface_cook.h"
 
 #include "cook_cache.h"
@@ -14,7 +15,7 @@ namespace {
 constexpr uint32_t kMagic = 0x31465354; // TSF1
 constexpr size_t kHeaderBytes = 48;
 constexpr uint64_t kPixelBytes = 16;
-std::vector<uint8_t> missionCook;
+std::vector<uint8_t> missionCook, missionGi;
 
 bool validSize(uint32_t w, uint32_t h) {
     return w > 0 && h > 0 && w <= SurfaceAsset::kMaxSide && h <= SurfaceAsset::kMaxSide;
@@ -180,6 +181,9 @@ std::optional<PackedSurfaceAsset> loadCachedPackedSurface(std::string_view dir, 
     result.rgba.assign(data.begin() + kHeaderBytes, data.begin() + kHeaderBytes + static_cast<size_t>(rgbaSize));
     return result;
 }
+
+void gi::setMission(std::vector<uint8_t> bytes) { missionGi = std::move(bytes); }
+std::span<const uint8_t> gi::mission() { return missionGi; }
 
 void setSurfaceMissionCook(std::vector<uint8_t> candidate) {
     missionCook = candidate.size() <= SurfaceAsset::kMaxBytes ? std::move(candidate) : std::vector<uint8_t>{};
