@@ -12,6 +12,25 @@ using namespace RenderCore::vulkan;
 
 TEST_SUITE("SubgraphContiguity") {
 
+TEST_CASE("PERF-58 only replaces adjacent edge and OOB draws with an available pair") {
+    for (unsigned mask = 0; mask < 64; ++mask) {
+        const bool terrain = mask & 1, edge = mask & 2, oob = mask & 4;
+        const bool valley = mask & 8, extent = mask & 16, available = mask & 32;
+        auto fog = selectFogPasses(terrain, edge, oob, extent ? 100.f : 0.f, valley);
+        const auto original = fog;
+        const bool paired = fog.fusePair(available);
+        CHECK(paired == (available && terrain && edge && oob && extent));
+        unsigned index = 0;
+        const auto count = fog.record([&](PostprocessSubPassId id) {
+            if (original.valley && index == 0) CHECK(id == PostprocessSubPassId::ValleyFog);
+            else if (original.edge && index == unsigned(original.valley)) CHECK(id == PostprocessSubPassId::EdgeFog);
+            else CHECK(id == PostprocessSubPassId::OobFog);
+            ++index;
+        });
+        CHECK(count + unsigned(paired) == original.record([](PostprocessSubPassId) {}));
+    }
+}
+
 TEST_CASE("native fog records each independently enabled pass in canonical order") {
     for (int edge=0;edge<2;++edge) for (int oob=0;oob<2;++oob) for (int valley=0;valley<2;++valley) {
         const auto fog=selectFogPasses(true,edge!=0,oob!=0,100.0f,valley!=0);

@@ -3,9 +3,9 @@
 # Where each gate is read, what the smoke runner forwards and what tier1_env_vars.md says are not here: ask
 # tools/repo_intel (env_var, gate_status), which scan the sources.
 generator_version: "3.0.0"
-gate_count: 422
+gate_count: 423
 registry_entry_count: 120
-verified_count: 409
+verified_count: 410
 flags:
   - name: MC2_ABL_ARG_GUARD
     kind: Bool
@@ -1742,6 +1742,14 @@ flags:
     owner: code
     retire_by: 2026-12-31
     doc: "Temporary kill-switch: MC2_PAK=0 forces the FST archives (no pak mount). Default ON. Remove at M5."
+    smoke_passthrough: true
+    verified: true
+  - name: MC2_PERF_POST_FUSE
+    kind: Bool
+    default: false
+    rule: Std
+    owner: vk
+    doc: "PERF-58 experiment. Combine adjacent Vulkan edge and out-of-bounds fog draws when both are active."
     smoke_passthrough: true
     verified: true
   - name: MC2_PILOT_MODE
