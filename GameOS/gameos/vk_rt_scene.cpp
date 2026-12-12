@@ -462,7 +462,8 @@ void publishTreeControl(VulkanContext& ctx, State& s) {
     auto rest = [&](VkDeviceAddress source) -> VkDeviceAddress {
         auto it = s.treeRest.find(source);
         if (it == s.treeRest.end()) return source;
-        return it->second ? it->second.address() : 0;
+        const auto& [key, blas] = *it;
+        return blas ? blas.address() : 0;
     };
     if (!collectTreeInstances(s.staticInst, rest, trees)) {
         MC2_EVENT(Vk, "VK_RT_SCENE", 1, "PERF-52 missing rest BLAS");
