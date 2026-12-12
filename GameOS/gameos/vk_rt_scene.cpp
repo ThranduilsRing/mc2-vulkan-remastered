@@ -1621,6 +1621,13 @@ static void updatePropsNow(uint64_t propVbo) {
     }
     for (uint32_t ty : s.liveTypesWanted)
         if (ty < feed.typeCount && !s.propTried[ty] && std::find(types.begin(), types.end(), ty) == types.end()) types.push_back(ty);
+    // Every other type of the mission (the geometry is final at load), once per map: a type that first appears mid-mission then finds its BLAS
+    // (one such build stalled 35-45 ms inside the driver's vkCmdBuildAccelerationStructuresKHR). Given up with the warm types.
+    for (uint32_t ty = 0; !s.warmSkip && !s.warmDone && ty < feed.typeCount; ++ty) {
+        if (s.propTried[ty] || std::find(types.begin(), types.end(), ty) != types.end()) continue;
+        types.push_back(ty);
+        warmAdded = true;
+    }
     bool sameInstances = ids == s.objectIds && inst.size() == s.instances.size();
     for (size_t i = 0; sameInstances && i < inst.size(); ++i)
         sameInstances = ((inst[i].flags ^ s.instances[i].flags) & (2u | 4u)) == 0 && samePlacement({inst[i].typeID, ids[i], inst[i].modelMatrix},

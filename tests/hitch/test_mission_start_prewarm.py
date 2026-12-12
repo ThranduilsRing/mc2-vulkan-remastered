@@ -189,3 +189,10 @@ def test_the_last_warm_frame_is_sampled_as_a_warm_frame_and_first60_is_per_proce
     smoke = src("gos_smoke.cpp")
     assert "void markMissionReady() {\n    if (!g_missionReadyT) {" in smoke
     assert smoke.count("uint64_t g_missionReadyT = 0;") == 1 and smoke.count("g_missionReadyT = ") == 2   # the initializer and the one set
+
+
+def test_rt_prop_blases_cover_every_mission_type_at_load():
+    """A type first drawn mid-mission must find its BLAS: the load-time build takes the whole feed, droppable with the warm types."""
+    fn = body(src("vk_rt_scene.cpp"), "static void updatePropsNow(")
+    loop = fn[fn.index("for (uint32_t ty = 0; !s.warmSkip && !s.warmDone && ty < feed.typeCount; ++ty)"):fn.index("bool sameInstances")]
+    assert "types.push_back(ty);" in loop and "warmAdded = true;" in loop
