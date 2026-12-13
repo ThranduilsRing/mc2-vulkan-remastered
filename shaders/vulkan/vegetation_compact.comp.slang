@@ -32,7 +32,7 @@ bool nearFoot(VegInstance i) {
 }
 [shader("compute")]
 [numthreads(64, 1, 1)]
-void main(uint3 gid : SV_GroupID, uint3 gtid : SV_GroupThreadID)
+void main(uint3 gid : SV_GroupID, uint lid : SV_GroupIndex)
 {
     // Indirect dispatch over the visible regions: w is the position in visList, which also indexes counts[] and offsets[].
     uint w = gid.x;
@@ -42,13 +42,13 @@ void main(uint3 gid : SV_GroupID, uint3 gtid : SV_GroupThreadID)
     if (end <= start) return;
     uint quota = end - start, n = counts[w];
     VegRegion R = region[visList[w]];
-    uint lid = gtid.x, kept = 0u;
+    uint kept = 0u;
     // Under the cap keep the survivors whose fixed priority is below a threshold set ~3 sigma under quota/n, so the kept count
     // almost never exceeds the quota (no sequential cut-off of the tail); unfilled slots take the no-geometry marker below.
     // Uncapped (quota == n) every survivor is kept in order, as before.
     float thr = quota >= n ? 2.0 : float(quota) / float(n) * max(0.5, 1.0 - 3.0 * rsqrt(float(quota)));
-    uint subgroupId = vegSubgroupId(lid);
-    uint numSubgroups = vegNumSubgroups(64u);
+    uint subgroupId = vegSubgroupId();
+    uint numSubgroups = vegNumSubgroups();
     uint lane = WaveGetLaneIndex();
     for (uint c = R.first; c < R.last; c += 64u) {
         uint id = c + lid;

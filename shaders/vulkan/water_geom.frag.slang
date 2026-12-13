@@ -292,7 +292,7 @@ float gsElevation(float2 p, float t, float4 w) {
 }
 float gsSmallWaves(float2 p, float t, float fineKeep) {
     float2 q = p + float2(0.13 * sin(0.91 * p.y + 0.52 * t), 0.11 * sin(1.23 * p.x));
-    float primary = gs_terrain(q * float2(3.3, 6.8) - float2(0.67, 1.0) * 0.66 * t);
+    float primary = gs_terrain(q * float2(3.3, 6.8) - float2(0.4422, 0.66) * t);
     float fine = gs_noise2(q * float2(12.4, 17.2) + float2(0.85 * t, -1.9 * t));
     return 0.045 * primary + 0.009 * fine * fineKeep;
 }
@@ -417,16 +417,18 @@ static const float GRAZE_SKY_PULL  = 0.70;
 static const float GRAZE_SKY_EXP   = 4.0;
 
 //PORT-BEGIN:waterSkyShCoeffs
+// GLSL sky SH coefficients with their basis scales folded by glslang.
+// The constant term includes c4 * SH[0] - c5 * SH[6].
 static const float3 kWaterSkySh[9] = {
-    float3( 1.713250528,   1.773145394,   1.652499519  ),
-    float3( 0.5869951003,  0.5782034038,  0.5179309118 ),
-    float3( 0.01179062044, 0.001345766309,-0.008740967483),
-    float3( 1.966354845,   1.856721003,   1.505876116  ),
-    float3( 1.334658751,   1.287703421,   1.077505997  ),
-    float3( 0.01688171049, 0.01641851255, 0.01176750778),
-    float3(-1.016652552,  -0.9684202893, -0.7816944278 ),
-    float3( 0.05064675817, 0.04545421310, 0.03281146747),
-    float3( 1.962057200,   1.850144657,   1.499676879  )
+    float3(1.77016187, 1.81129479, 1.65812171),
+    float3(0.600688517, 0.591691732, 0.530013204),
+    float3(0.0120656723, 0.00137716031, -0.00894487649),
+    float3(2.01222587, 1.90003455, 1.54100513),
+    float3(1.14525199, 1.10496032, 0.924592793),
+    float3(0.014485959, 0.0140884956, 0.0100975335),
+    float3(-0.755499899, -0.719657302, -0.580896676),
+    float3(0.0434592739, 0.0390036255, 0.0281550605),
+    float3(0.841806889, 0.793791592, 0.643425882)
 };
 //PORT-END:waterSkyShCoeffs
 
@@ -448,17 +450,15 @@ float3 waterEvalHdri(float3 rdir) {
 
 //PORT-BEGIN:waterEvalSkySh
 float3 waterEvalSkySh(float3 n){
-    const float c1 = 0.429043, c2 = 0.511664, c3 = 0.743125, c4 = 0.886227, c5 = 0.247708;
-    return (  c1 * kWaterSkySh[8] * (n.x*n.x - n.z*n.z)
-            + c3 * kWaterSkySh[6] * (n.y*n.y)
-            + c4 * kWaterSkySh[0]
-            - c5 * kWaterSkySh[6]
-            + 2.0*c1 * kWaterSkySh[4] * (n.x*n.y)
-            + 2.0*c1 * kWaterSkySh[5] * (n.y*n.z)
-            + 2.0*c1 * kWaterSkySh[7] * (n.x*n.z)
-            + 2.0*c2 * kWaterSkySh[3] *  n.x
-            + 2.0*c2 * kWaterSkySh[1] *  n.y
-            + 2.0*c2 * kWaterSkySh[2] *  n.z );
+    return (  kWaterSkySh[8] * (n.x*n.x - n.z*n.z)
+            + kWaterSkySh[6] * (n.y*n.y)
+            + kWaterSkySh[0]
+            + kWaterSkySh[4] * (n.x*n.y)
+            + kWaterSkySh[5] * (n.y*n.z)
+            + kWaterSkySh[7] * (n.x*n.z)
+            + kWaterSkySh[3] *  n.x
+            + kWaterSkySh[1] *  n.y
+            + kWaterSkySh[2] *  n.z );
 }
 //PORT-END:waterEvalSkySh
 
@@ -868,7 +868,7 @@ void main([[vk::location(0)]] float4 Color,
                 land = max(land, smoothstep(0.0, 4.0, waterFineHeight(WorldPos.xy + nin * reach) - F.f7.x));   // soft: a step drew the flow patch's edge
             }
             float2 tang = float2(-nin.y, nin.x);
-            float along = dot(tang, normalize(float2(0.55, -0.84)));
+            float along = dot(tang, float2(0.547785938, -0.836618543));
             // The near bank must be dry land too: over a submerged shoal the depth gradient points at no shore, and the
             // flow fired as a speckled patch in open water (owner paradise 11-29 "speckled dark blob").
             float nearBank = smoothstep(0.0, 4.0, waterFineHeight(WorldPos.xy - nin * (shoreDistance + 16.0)) - F.f7.x);

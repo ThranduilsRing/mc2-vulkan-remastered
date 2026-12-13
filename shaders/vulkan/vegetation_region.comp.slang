@@ -12,29 +12,7 @@ groupshared uint s_bin[128];      // this chunk's region bins (0xffffffff = not 
 groupshared uint s_start[128];    // first write position per distance bin
 groupshared uint s_reg[128];      // this chunk's visible regions, compacted in lane order
 groupshared uint s_sub[128];      // visible count per subgroup
-// Retention: this pass reads only region/P/visList/args, but glslang keeps every
-// vegetation_cull_common binding in the module (the C++ layout binds the full set for
-// all three cull passes). Name the rest through an exact identity -- (x < x) is false
-// for every float including NaN, so keep is always 1.0 and multiplying the (small,
-// float-exact) args words by it cannot change a value (batch-04/05/06 convention).
-// Loads are length-guarded element-0 reads, in bounds for every population state.
-float vegRegionKeepUnused()
-{
-    uint n1, s1, n2, s2, n5, s5, n6, s6, n7, s7, n10, s10;
-    blockVis.GetDimensions(n1, s1);
-    inst.GetDimensions(n2, s2);
-    counts.GetDimensions(n5, s5);
-    offsets.GetDimensions(n6, s6);
-    dense.GetDimensions(n7, s7);
-    surviveBits.GetDimensions(n10, s10);
-    float a = n1 > 0u ? float(blockVis[0]) : 0.0;
-    float b = n2 > 0u ? inst[0].xy.x : 0.0;
-    float c = n5 > 0u ? float(counts[0]) : 0.0;
-    float d = n6 > 0u ? float(offsets[0]) : 0.0;
-    float e = n7 > 0u ? float(dense[0]) : 0.0;
-    float f = n10 > 0u ? float(surviveBits[0]) : 0.0;
-    return (a < a || b < b || c < c || d < d || e < e || f < f) ? 0.0 : 1.0;
-}
+#include "include/retain_bindings.slang"
 // Visible regions are written NEAR TO FAR (128 bins, finer near the camera, stable region order inside a bin): the depth pre-pass (GREATER)
 // then rejects far overdraw at the early depth test. The result (nearest cutout wins) is order independent, counts[]/offsets[] are
 // indexed by position in visList, so only the draw order changes. Deterministic: no atomics decide the order.
@@ -52,9 +30,9 @@ uint regionBin(uint r, bool force) {
 }
 [shader("compute")]
 [numthreads(128, 1, 1)]
-void main(uint3 gtid : SV_GroupThreadID)
+void main(uint lid : SV_GroupIndex)
 {
-    uint lid = gtid.x, regions = P.counts.x;
+    uint regions = P.counts.x;
     bool force = P.flags.x != 0u;
     s_start[lid] = 0u;
     GroupMemoryBarrierWithGroupSync();
@@ -79,8 +57,8 @@ void main(uint3 gtid : SV_GroupThreadID)
     // Each chunk's visible regions are ballot-compacted into s_bin/s_reg, then thread lid (the owner of bin lid) walks only
     // the visible entries and appends its bin's regions, without a 128-wide scan per chunk.
     uint pos = s_start[lid];
-    uint subgroupId = vegSubgroupId(lid);
-    uint numSubgroups = vegNumSubgroups(128u);
+    uint subgroupId = vegSubgroupId();
+    uint numSubgroups = vegNumSubgroups();
     uint lane = WaveGetLaneIndex();
     for (uint c = 0u; c < regions; c += 128u) {
         uint r = c + lid;
@@ -98,8 +76,11 @@ void main(uint3 gtid : SV_GroupThreadID)
         GroupMemoryBarrierWithGroupSync();
     }
     if (lid == 0u) {
-        float keep = vegRegionKeepUnused();
-        args[0] = uint(float(8u) * keep); args[1] = 0u; args[2] = 0u; args[3] = 0u;
+        // Keep all descriptor slots in the raw module. The optimizer drops these reads.
+        args[0] = 8u;
+        if (retainUnusedBindings())
+            args[0] = blockVis[0] + asuint(inst[0].xy.x) + counts[0] + offsets[0] + dense[0] + surviveBits[0];
+        args[1] = 0u; args[2] = 0u; args[3] = 0u;
         args[4] = 8u; args[5] = 0u; args[6] = 8u; args[7] = 0u;
         args[8] = 0u; args[9] = 0u; args[10] = 0u;
         // VkDispatchIndirectCommand at byte 48; x is also the visible region count read by cull and compact. 65535 is the guaranteed

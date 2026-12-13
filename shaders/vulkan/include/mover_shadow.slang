@@ -84,7 +84,7 @@ float moverVisibilityEx(float3 worldPos, float3 N, float slopeBias) {
     // Rotate the same Vogel direction by its constant step; evaluate the
     // pixel's sine/cosine once instead of once for every filter sample.
     float2 direction = float2(cos(rotation), sin(rotation));
-    const float2 turn = float2(cos(2.39996323), sin(2.39996323));
+    const float2 turn = float2(-0.737368882, 0.67549032); // glslang-folded cos/sin of 2.39996323
     for (int i = 0; i < count; ++i) {
         float r = sqrt((float(i) + 0.5) / float(count)) * radius;
         visibility += moverCompare(pc.xy + r * direction * worldToUV, pc.z - bias);

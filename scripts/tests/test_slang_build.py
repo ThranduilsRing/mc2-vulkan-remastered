@@ -161,6 +161,22 @@ void second(uint3 id : SV_DispatchThreadID) { result[id.x] = VALUE + 1; }
     assert {m['entry'] for m in meta} == {'first', 'second'}
 
 
+def test_absolute_vulkan_indices_and_specialization_abi():
+    from vk_shader_reload import abi
+
+    for path in (Path(ROOT) / "shaders/vulkan").rglob("*.slang"):
+        assert not re.search(r"\bSV_(Vertex|Instance)ID\b", path.read_text(encoding="utf-8"), re.I), path
+
+    def spec(**changes):
+        record = dict(id=3, variable_id=14, type="uint", default_value=1)
+        return abi({"specialization_constants": [dict(record, **changes)]})
+
+    assert spec() == spec(variable_id=101)
+    assert spec() != spec(id=4)
+    assert spec() != spec(type="int")
+    assert spec() != spec(default_value=0)
+
+
 def test_mech_invariant_position(tmp_path):
     import struct
     out = tmp_path / "position.spv"
