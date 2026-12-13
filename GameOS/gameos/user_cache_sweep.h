@@ -18,7 +18,10 @@ namespace mc2cache {
 inline bool isLinkOrReparse(const std::filesystem::path& p) {
     std::error_code ec;
     const auto st = std::filesystem::symlink_status(p, ec);
-    if (std::filesystem::is_symlink(st) || st.type() == std::filesystem::file_type::junction) return true;
+    if (std::filesystem::is_symlink(st)) return true;
+#ifdef _WIN32
+    if (st.type() == std::filesystem::file_type::junction) return true;  // MSVC STL extension; absent in libc++/libstdc++
+#endif
     return false;
 }
 
