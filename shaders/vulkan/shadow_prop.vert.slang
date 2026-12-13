@@ -75,7 +75,7 @@ struct VSOut
 [shader("vertex")]
 VSOut main([[vk::location(0)]] float3 a_position,
            [[vk::location(2)]] float2 a_uv,
-           uint instanceID : SV_InstanceID)
+           uint instanceID : SV_VulkanInstanceID)
 {
     VSOut output;
     // gl_DrawIDARB: slangc has no SV_DrawID semantic; the SPIR-V DrawIndex built-in

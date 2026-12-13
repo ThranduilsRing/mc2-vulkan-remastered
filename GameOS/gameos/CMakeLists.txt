@@ -530,6 +530,7 @@ if(MC2_VULKAN)
                     "${_src}" -o "${_spv}"
                     --slangc "${MC2_SLANGC}" --spirv-cross "${MC2_SPIRV_CROSS}" ${_optargs}
                 DEPENDS ${MC2_SLANG_DEPENDS}
+                    "${CMAKE_SOURCE_DIR}/3rdparty/smaa/SMAA.hlsl"
                     "${CMAKE_SOURCE_DIR}/tools/shader_offline_build/slang_compile.py"
                     "${CMAKE_SOURCE_DIR}/tools/gpu_abi_gen.py"
                     "${CMAKE_SOURCE_DIR}/tools/slang/SLANG_VERSION"
