@@ -24,7 +24,7 @@
           "matrix_stride": null,
           "name": "__member0",
           "offset": 0,
-          "type": "_608"
+          "type": "_561"
         }
       ],
       "name": "inst"
@@ -37,7 +37,7 @@
           "matrix_stride": null,
           "name": "__member0",
           "offset": 0,
-          "type": "_165"
+          "type": "_170"
         }
       ],
       "name": "region"
@@ -131,7 +131,7 @@
           "matrix_stride": null,
           "name": "P",
           "offset": 0,
-          "type": "_90"
+          "type": "_92"
         }
       ],
       "name": "VegParams_std140"

@@ -3,7 +3,6 @@
 Vectors are the GLSL spec rules (OpenGL 4.6 sec 7.6.2.2), written out by hand so
 the generator's layout engine is checked against something other than itself.
 """
-import importlib.util
 import os
 import shutil
 import sys
@@ -11,11 +10,10 @@ import sys
 import pytest
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-_spec = importlib.util.spec_from_file_location(
-    "gpu_abi_gen", os.path.join(ROOT, "tools", "gpu_abi_gen.py"))
-g = importlib.util.module_from_spec(_spec)
-sys.modules["gpu_abi_gen"] = g
-_spec.loader.exec_module(g)
+# Share the module used by slang_compile.validate_abi and the SPIR-V fixtures.
+# Replacing sys.modules here left their monkeypatches on a stale generator.
+sys.path.insert(0, os.path.join(ROOT, "tools"))
+import gpu_abi_gen as g
 
 
 def offs(fields, rules):

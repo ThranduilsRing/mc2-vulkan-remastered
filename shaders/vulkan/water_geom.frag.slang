@@ -1,3 +1,4 @@
+#include "include/retain_bindings.slang"
 #define PREC
 // VK-P9a WATER-INTEROP -- Vulkan port of the MC2 armed water FS
 // (shaders/gos_terrain_water_mdi.frag), BASE-LAYER (o_isWater==1) subset with
@@ -660,11 +661,12 @@ void main([[vk::location(0)]] float4 Color,
           float4 fragCoord : SV_Position,
           out float4 FragColor : SV_Target0, out float4 GBuffer1 : SV_Target1)
 {
-    // Keep the unused GLSL descriptors visible without reading their contents.
-    uint count, stride;
-    uC_cementWordsF.GetDimensions(count, stride);
-    int sizes = texSize2D(u_colormap).x | texSize3D(u_cementArt).x | int(count);
-    if (sizes != sizes) WorldPos = 0.0;
+    if (retainUnusedBindings()) {
+        uint count, stride;
+        uC_cementWordsF.GetDimensions(count, stride);
+        int sizes = texSize2D(u_colormap).x | texSize3D(u_cementArt).x | int(count);
+        if (sizes == 0) WorldPos = 0.0;
+    }
     int debugMode = int(F.debug.x);
     if (debugMode == 7) { FragColor = float4(kWaterAbsorption != 0 ? 1.0 : 0.0); GBuffer1 = float4(0.0); return; }   // hidden: the absorption multiply passes 1
     // o_isWater==1 base-water branch (reflection/HDRI OFF -> skipped).

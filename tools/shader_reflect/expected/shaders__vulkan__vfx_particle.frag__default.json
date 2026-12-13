@@ -936,7 +936,7 @@
           "matrix_stride": null,
           "name": "coverage",
           "offset": 144,
-          "type": "_1545"
+          "type": "_1548"
         }
       ],
       "name": "MoverShadowFrame_std140"

@@ -33,14 +33,11 @@ static const float kMechLampScale = 0.45;
 // Peak of the rolled-off shaft: luminance L maps to L / (1 + L / kShaftShoulder), so the sum can never pass kShaftShoulder.
 static const float kShaftShoulder = 0.55;
 
-// Retention: this pass reads volume, uT, heights, poolLights, u_localShadowAtlas, depthTex and
-// scattering, but glslang keeps every terrain_frame_vk binding in the module (the C++ layout
-// binds the same set-1 terrain set for both fog passes). Name the rest through an exact
-// identity -- (x < x) is false for every float including NaN, so keep is always 1.0 and
-// shaft *= keep cannot change a pixel (the batch-04/05 convention; docs/shaders-slang.md).
-// Loads sit at texel/element 0 or read UBO fields / array lengths, in bounds for every resource.
+#include "include/retain_bindings.slang"
+// Preserve the raw descriptor layout. Fold away the reads before shipping.
 float fogFragKeepUnused()
 {
+    if (!retainUnusedBindings()) return 1.0;
     float a = uEnv.sceneLight.x;
     float b = moverFrame.light.x;
     float c = moverShadowMap.Load(int3(0, 0, 0)).x;

@@ -51,14 +51,11 @@ struct FOut {
     float4 normal : SV_Target1;
 };
 
-// Retention: this pass never reads the terrain colormap/cement atlas/cement words
-// (set 3 bindings 2/3/4 -- the pool-light cement branch is dead for particles), but
-// glslang keeps every terrain_frame_vk binding in the module and the C++ layout binds
-// the full terrain set. Name them through an exact identity -- (x < x) is false for
-// every float including NaN, so keep is always 1.0 and multiplying samples/outputs by
-// it cannot change a value (batch-04/05/06 convention; docs/shaders-slang.md).
+#include "include/retain_bindings.slang"
+// Preserve the raw descriptor layout. Fold away the reads before shipping.
 float particleKeepUnused()
 {
+    if (!retainUnusedBindings()) return 1.0;
     float a = u_colormap.Load(int3(0, 0, 0)).x;
     float b = u_cementArt.Load(int4(0, 0, 0, 0)).x;
     uint n4, s4;

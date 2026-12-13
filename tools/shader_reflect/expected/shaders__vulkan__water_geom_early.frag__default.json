@@ -61,7 +61,7 @@
           "matrix_stride": null,
           "name": "__member0",
           "offset": 0,
-          "type": "_7756"
+          "type": "_7752"
         }
       ],
       "name": "poolLights"
@@ -100,21 +100,21 @@
           "matrix_stride": null,
           "name": "stamps",
           "offset": 0,
-          "type": "_4508"
+          "type": "_4522"
         },
         {
           "array_stride": null,
           "matrix_stride": null,
           "name": "counts",
           "offset": 4096,
-          "type": "_4512"
+          "type": "_4526"
         },
         {
           "array_stride": null,
           "matrix_stride": null,
           "name": "indices",
           "offset": 8192,
-          "type": "_4515"
+          "type": "_4529"
         }
       ],
       "name": "reactiveBuffer"
@@ -1155,7 +1155,7 @@
           "matrix_stride": null,
           "name": "coverage",
           "offset": 144,
-          "type": "_5879"
+          "type": "_5893"
         }
       ],
       "name": "MoverShadowFrame_std140"
@@ -1168,7 +1168,7 @@
           "matrix_stride": null,
           "name": "shDiffuse",
           "offset": 0,
-          "type": "_3875"
+          "type": "_3889"
         },
         {
           "array_stride": null,
@@ -1196,7 +1196,7 @@
           "matrix_stride": null,
           "name": "sunAuthFromLive",
           "offset": 192,
-          "type": "_3878"
+          "type": "_3892"
         },
         {
           "array_stride": null,
