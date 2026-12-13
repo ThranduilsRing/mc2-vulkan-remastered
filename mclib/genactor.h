@@ -254,7 +254,7 @@ class GenericAppearance : public ObjectAppearance
 		
 		virtual void setObjStatus (long oStatus);
 		
-		virtual void markTerrain (_ScenarioMapCellInfo* pInfo, int type, int counter);
+		void markTerrain (const mc2::movegrid::MoveCellGrid& grid, int type, int counter) override;
 		
 		virtual void markMoveMap (bool passable);
 

@@ -509,7 +509,7 @@ class BldgAppearance : public ObjectAppearance
 		
 		virtual long calcCellsCovered (glm::vec3& pos, short* cellList);
 
-		virtual void markTerrain(_ScenarioMapCellInfo* pInfo, int type, int counter);
+		void markTerrain(const mc2::movegrid::MoveCellGrid& grid, int type, int counter) override;
 		
 		virtual long markMoveMap (bool passable, long* lineOfSightRect, bool useheight = false, short* cellList = nullptr);
 
@@ -939,7 +939,7 @@ class TreeAppearance : public ObjectAppearance
 			return appearType->isForestClump;
 		}
 		
-		virtual void markTerrain(_ScenarioMapCellInfo* pInfo, int type, int counter);
+		void markTerrain(const mc2::movegrid::MoveCellGrid& grid, int type, int counter) override;
 
  		virtual glm::vec3 getRootNodeCenter (void)
 		{
