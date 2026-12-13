@@ -37,11 +37,21 @@ float4 hexTileGrad(Sampler2DArray<float4> tex, float layer, float2 uv, float2 dx
     w = w * w * w; w /= (w.x + w.y + w.z);   // narrow blend seams: the linear blend averaged crisp ledges away (cliff bar); the cube keeps most of each cell pure
     float2 v[3] = float2[3](base + float2(s, s), base + float2(s, 1.0 - s), base + float2(1.0 - s, s));
     float4 acc = float4(0.0);
+    // A footprint whose finer axis spans >= 2^(lowLod+1) texels samples a mip at least one above lowLod: the alpha high-pass (c.a - level lowLod) is then 1-2 LSB
+    // of its centre, so the second read is skipped and the alpha stays at `mean.a`. R only rotates, so the lengths of dx / dy are R-independent.
+    bool lowPass = lowLod >= 0.0;
+    if (lowPass) {
+        float2 texels = float2(texSize2D(tex));
+        lowPass = log2(min(length(dx * texels), length(dy * texels))) < lowLod + 1.0;
+    }
     for (int i = 0; i < 3; ++i) {
         float2 cen = hexCen(v[i]); float2x2 R = hexRot(v[i], rotStrength);
         float3 tuv = float3(mul(R, uv - cen) + cen + hexHash(v[i]), layer);
         float4 c = tex.SampleGrad(tuv, mul(R, dx), mul(R, dy));
-        if (lowLod >= 0.0) c.a = clamp(c.a - tex.SampleLevel(tuv, lowLod).a + mean.a, 0.0, 1.0);
+        if (lowLod >= 0.0) {
+            if (lowPass) c.a = clamp(c.a - tex.SampleLevel(tuv, lowLod).a + mean.a, 0.0, 1.0);
+            else c.a = mean.a;
+        }
         // Rotate in row-down UV space, then restore the authored NormalGL basis.
         if (isNormal) c.rg = (float2(1.0, -1.0) * mul(transpose(R), (c.rg * 2.0 - 1.0) * float2(1.0, -1.0))) * 0.5 + 0.5;
         acc += w[i] * c;
