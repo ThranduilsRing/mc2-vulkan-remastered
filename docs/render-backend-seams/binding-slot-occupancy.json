@@ -1,6 +1,6 @@
 {
   "summary": {
-    "glsl_blocks_with_binding": 497,
+    "glsl_blocks_with_binding": 503,
     "native_pairs": 4,
     "fails": 0,
     "warns": 1
@@ -610,6 +610,16 @@
         "type": "image2D",
         "source": "shaders/vulkan/water_reflection_mask.comp",
         "branch": {}
+      },
+      {
+        "side": "glsl",
+        "file": "shaders/vulkan/water_reflection_mask_fast.comp",
+        "line": 12,
+        "role": "coverage",
+        "std": null,
+        "type": "image2D",
+        "source": "shaders/vulkan/water_reflection_mask_fast.comp",
+        "branch": {}
       }
     ],
     "set0:binding1": [
@@ -1046,6 +1056,16 @@
         "std": "std430",
         "type": "buffer",
         "source": "shaders/vulkan/water_reflection_mask.comp",
+        "branch": {}
+      },
+      {
+        "side": "glsl",
+        "file": "shaders/vulkan/water_reflection_mask_fast.comp",
+        "line": 13,
+        "role": "Horizontal",
+        "std": "std430",
+        "type": "buffer",
+        "source": "shaders/vulkan/water_reflection_mask_fast.comp",
         "branch": {}
       }
     ],
@@ -1928,6 +1948,16 @@
         "type": "buffer",
         "source": "shaders/vulkan/water_reflection_mask.comp",
         "branch": {}
+      },
+      {
+        "side": "glsl",
+        "file": "shaders/vulkan/water_reflection_mask_fast.comp",
+        "line": 14,
+        "role": "Depth",
+        "std": "std430",
+        "type": "buffer",
+        "source": "shaders/vulkan/water_reflection_mask_fast.comp",
+        "branch": {}
       }
     ],
     "set0:binding20": [
@@ -2682,6 +2712,16 @@
         "type": "sampler2D",
         "source": "shaders/vulkan/water_geom.frag",
         "branch": {}
+      },
+      {
+        "side": "glsl",
+        "file": "shaders/vulkan/water_reflection_mask_fast.comp",
+        "line": 16,
+        "role": "HorizontalRef",
+        "std": "std430",
+        "type": "buffer",
+        "source": "shaders/vulkan/water_reflection_mask_fast.comp",
+        "branch": {}
       }
     ],
     "set0:binding4": [
@@ -2831,6 +2871,16 @@
         "type": "sampler2D",
         "source": "shaders/vulkan/water_geom.frag",
         "branch": {}
+      },
+      {
+        "side": "glsl",
+        "file": "shaders/vulkan/water_reflection_mask_fast.comp",
+        "line": 17,
+        "role": "DepthRef",
+        "std": "std430",
+        "type": "buffer",
+        "source": "shaders/vulkan/water_reflection_mask_fast.comp",
+        "branch": {}
       }
     ],
     "set0:binding5": [
@@ -2961,6 +3011,16 @@
         "std": "std430",
         "type": "buffer",
         "source": "shaders/vulkan/water_geom.vert",
+        "branch": {}
+      },
+      {
+        "side": "glsl",
+        "file": "shaders/vulkan/water_reflection_mask_fast.comp",
+        "line": 18,
+        "role": "Counters",
+        "std": "std430",
+        "type": "buffer",
+        "source": "shaders/vulkan/water_reflection_mask_fast.comp",
         "branch": {}
       }
     ],
@@ -5929,6 +5989,7 @@
     "shaders/vulkan/volumetric_fog.frag",
     "shaders/vulkan/water_geom.frag",
     "shaders/vulkan/water_geom.vert",
-    "shaders/vulkan/water_reflection_mask.comp"
+    "shaders/vulkan/water_reflection_mask.comp",
+    "shaders/vulkan/water_reflection_mask_fast.comp"
   ]
 }
