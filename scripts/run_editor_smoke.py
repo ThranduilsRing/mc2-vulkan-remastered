@@ -868,6 +868,10 @@ def run_case(name: str, exe: Path, deploy: Path, exit_sec: int, timeout: int,
     for flag in extra_flags:
         if flag.startswith("-smoke-save="):
             destinations.append(flag.split("=", 1)[1].replace("\\", "/"))
+    for flag in extra_flags:
+        if flag.startswith("-smoke-move-rebuild="):
+            base = flag.split("=", 1)[1].replace("\\", "/")
+            destinations += [f"{base}_a.pak", f"{base}_b.pak"]
     if "-smoke-workflows" in extra_flags:
         destinations += ["terrain_gen_out/e0_authored.pak", "terrain_gen_out/e0_objectives.fit", "terrain_gen_out/e0_campaign.fit"]
     if "-smoke-catalog-reference" in extra_flags:
@@ -1126,6 +1130,36 @@ def rand_gen_flag():
     size = seed % 2            # 0..1 (keep the save/load smoke fast; big maps crawl)
     terrain = (seed // 2) % 16  # 0..15 (random terrain type, incl. mountains/snow/etc.)
     return f"-gen-map={size},{terrain}", size, terrain
+
+
+MOVE_REBUILD_MISSIONS = ("mc2_01", "mc2_02")
+
+
+def grade_move_rebuild(first: Path, second: Path, fresh: Path) -> str:
+    """Empty string when two MOVE rebuilds in one process and one in a fresh process wrote the same packets.
+
+    The last packet is the CoCreateGuid and is excluded; every packet before it (terrain, objects, MOVE) must match.
+    """
+    def read_packets(data: bytes) -> list:
+        magic, first_offset = struct.unpack_from("<II", data, 0)
+        if magic != 0xFEEDFACE:
+            raise ValueError("not a PacketFile")
+        offsets = [struct.unpack_from("<I", data, 8 + 4 * i)[0] & 0x1FFFFFFF for i in range(first_offset // 4 - 2)]
+        return [(i, 0, data[start:(offsets[i + 1] if i + 1 < len(offsets) else len(data))]) for i, start in enumerate(offsets)]
+
+    tables = []
+    for path in (first, second, fresh):
+        try:
+            tables.append(read_packets(path.read_bytes()))
+        except (OSError, ValueError, struct.error) as error:
+            return f"{path.name}: unreadable ({error})"
+    if len({len(table) for table in tables}) != 1:
+        return f"packet counts differ: {[len(table) for table in tables]}"
+    for index in range(len(tables[0]) - 1):
+        payloads = {table[index][2] for table in tables}
+        if len(payloads) != 1:
+            return f"packet {index} differs between saves ({[len(table[index][2]) for table in tables]} bytes)"
+    return ""
 
 
 def build_suite(deploy: Path):
@@ -1845,7 +1879,7 @@ def main() -> int:
         print(f"[STOCK_SCRATCH] cloned the install into {deploy}; the install itself is not modified")
 
     suite = build_suite(deploy)
-    ALL = ["stock_roundtrip", "workflows", "legacy_catalog_reference"] + list(suite.keys()) + ["gen_save_load", "new_model"] + list(PANEL_OPERATIONS) + list(FILE_CASES)
+    ALL = ["stock_roundtrip", "workflows", "legacy_catalog_reference", "move_rebuild_determinism"] + list(suite.keys()) + ["gen_save_load", "new_model"] + list(PANEL_OPERATIONS) + list(FILE_CASES)
     single_stock = {f"stock_roundtrip:{mission}": mission for mission in STOCK_MISSIONS}
     selected = args.case or ALL
     for c in selected:
@@ -1967,6 +2001,21 @@ def main() -> int:
                 except (OSError, ValueError, KeyError, struct.error) as error:
                     row.update(passed=False, bucket="legacy_reference_failed", detail=str(error))
             results.append(row)
+        elif c == "move_rebuild_determinism":
+            for mission in MOVE_REBUILD_MISSIONS:
+                name = f"move_rebuild_determinism:{mission}"
+                bases = [f"terrain_gen_out/e0_moverebuild/{mission}_run{n}" for n in (1, 2)]
+                rows = [run_case_with_retry(name, exe, deploy, args.exit_sec, args.timeout,
+                                            [f"-mission=data/missions/{mission}.pak", f"-smoke-move-rebuild={base}"], "saved")
+                        for base in bases]
+                row = next((r for r in rows if not r["passed"]), rows[0])
+                if row["passed"]:
+                    problem = grade_move_rebuild(deploy / f"{bases[0]}_a.pak", deploy / f"{bases[0]}_b.pak", deploy / f"{bases[1]}_a.pak")
+                    if problem:
+                        row.update(passed=False, bucket="move_rebuild_nondeterministic", detail=problem)
+                    else:
+                        row["detail"] = "MOVE rebuilt twice in one process and once in a fresh process: packets before the GUID are byte-identical"
+                results.append(row)
         elif c == "workflows":
             row = run_case_with_retry("workflows", exe, deploy, args.exit_sec, args.timeout,
                                      ["-mission=data/missions/mc2_01.pak", "-smoke-workflows", "-smoke-save=terrain_gen_out/e0_workflows.pak"], "workflows")

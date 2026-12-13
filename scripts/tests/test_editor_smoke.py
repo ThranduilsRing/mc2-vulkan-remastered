@@ -42,6 +42,31 @@ class EditorCpuPickResizeTests(unittest.TestCase):
             self.assertIn("vmx = viewMulX, vmy = viewMulY, vax = viewAddX, vay = viewAddY", projection)
 
 
+def raw_pak(*payloads):
+    """A PacketFile of raw packets: magic, first offset, offset table, payloads."""
+    first = 8 + 4 * len(payloads)
+    offsets, body = [], b""
+    for payload in payloads:
+        offsets.append(first + len(body))
+        body += payload
+    return struct.pack("<II", 0xFEEDFACE, first) + b"".join(struct.pack("<I", o) for o in offsets) + body
+
+
+class MoveRebuildGradingTests(unittest.TestCase):
+    def test_equal_packets_pass_and_only_the_last_packet_may_differ(self):
+        root = TEMP_ROOT / "move-rebuild"
+        root.mkdir(parents=True, exist_ok=True)
+        files = {}
+        for name, last in (("a", b"guid-1"), ("b", b"guid-2"), ("c", b"guid-3")):
+            files[name] = root / (name + ".pak")
+            files[name].write_bytes(raw_pak(b"terrain", b"move-data", last))
+        self.assertEqual(smoke.grade_move_rebuild(files["a"], files["b"], files["c"]), "")
+        files["c"].write_bytes(raw_pak(b"terrain", b"move-DATA", b"guid-3"))
+        self.assertIn("packet 1 differs", smoke.grade_move_rebuild(files["a"], files["b"], files["c"]))
+        files["c"].write_bytes(raw_pak(b"terrain", b"move-data"))
+        self.assertIn("packet counts differ", smoke.grade_move_rebuild(files["a"], files["b"], files["c"]))
+
+
 class ShadowEditGradingTests(unittest.TestCase):
     def test_population_requires_unique_actors_in_the_live_union_fit(self):
         proof="[EDITOR_CLI v1] event=mover_population count=100 ok=1 frame=120\n[VK_SHADOW_ISLAND] movers actors_feed=110 actors_visible=100 rigid_leaves=3 map=4096 format=D16"
