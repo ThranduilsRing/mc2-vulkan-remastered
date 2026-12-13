@@ -4,7 +4,6 @@
 // Header-only on purpose: doctest tests/unit/test_fx_packet_parity.cpp links nothing but glm and beam_vfx.h.
 #include "../GameOS/gameos/beam_vfx.h"
 #include "math/glm_config.h"
-#include <glm/glm.hpp>
 #include <algorithm>
 #include <string_view>
 
