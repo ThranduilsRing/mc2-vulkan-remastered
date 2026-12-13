@@ -19,11 +19,14 @@ NIGHTLY_ROOT = os.environ.get("MC2_NIGHTLY_ROOT", "A:/Games/mc2-nightly")   # me
 ROOT = NIGHTLY_ROOT   # where merge_gate.py / gate_wait.py / the build run
 sys.path.insert(0, HERE)
 import console_child  # noqa: E402  (BELOW_NORMAL + CREATE_NO_WINDOW for every child)
+import integration_ref  # noqa: E402  (the one place that names the integration ref: origin/main)
 
 from smoke_lib.paths import INSTALL_ROOT, PROOF_ROOT
 
 PROOF_ROOT = (PROOF_ROOT + '/merge-gate')
-NIFTY = "claude/play-1113"
+# The ref the nightly tests. It WAS the pin "claude/play-1113" (= 12eec0e499, Dec 3): the 12-13 07:05 PC fallback checked that out
+# while the tool tree ran from origin/main, so merge_gate.py rejected the stage list. Now the integration ref (origin/main).
+NIFTY = integration_ref.name()
 TMP_DIR = "G:/mc2-tmp"
 LEASE_WAIT_S = 10 * 60
 CPU_ROWS = ("deploy", "contracts", "harnesses")   # no game launch: these still run when the host lease stays held
@@ -64,6 +67,9 @@ def run_child(cmd, label):
 def prepare_worktree():
     """Create (once), move to nifty, configure (first use) and build (keeps the tree warm). -> reason string on failure, else None."""
     py = [sys.executable]
+    target = git("rev-parse", "--verify", "--quiet", NIFTY + "^{commit}", cwd=ROOT if os.path.isdir(ROOT) else None)   # worktrees share refs
+    if not target:
+        return f"{NIFTY} does not resolve to a commit in {MAIN_ROOT}"
     if not os.path.isdir(ROOT):
         out = console_child.run_console(subprocess.run, ["git", "-C", MAIN_ROOT, "worktree", "add", "--detach", ROOT, NIFTY], capture_output=True, text=True, env=child_env())
         if out.returncode:
@@ -73,6 +79,10 @@ def prepare_worktree():
             return f"git reset failed in {ROOT}"
         if run_child(["git", "checkout", "--detach", "--force", NIFTY], "git checkout --detach"):
             return f"git checkout --detach {NIFTY} failed in {ROOT}"
+    head = git("rev-parse", "HEAD", cwd=ROOT)
+    print(f"[nightly_gate] testing {NIFTY} = {target[:10]}; {ROOT} HEAD = {head[:10]}", flush=True)
+    if head != target:
+        return f"{ROOT} is at {head[:10]} but the nightly was asked to test {NIFTY} = {target[:10]}"
     if git("status", "--porcelain", "--untracked-files=all", cwd=ROOT):
         return f"{ROOT} is not clean after nightly reset (untracked inputs must be removed by the owner)"
     if run_child(py + ["scripts/provision_deps.py"], "provision_deps"):
@@ -208,6 +218,34 @@ def stage_names(weekly):
     tier = 2 if weekly else 1
     return [n for n, _c, _e in merge_gate.plan(1)
             if merge_gate.tier_includes(n, tier)]
+
+
+def missing_stages(names, root=None):
+    """The stages in `names` that the merge_gate.py in `root` (the tree under test; default ROOT) does not know, or None when that tree's
+    stage list could not be read. The tool tree builds `names` from its own merge_gate; a tested tree from another commit can lack some
+    ("unknown stages: determinism-mc2_10-stock", 12-13 07:05): that is a hard error, not a run with 0 rows."""
+    import json
+    code = ("import json, sys; sys.path.insert(0, 'scripts'); import merge_gate; "
+            "print(json.dumps([s[0] for s in merge_gate.plan(1)]))")
+    r = console_child.run_console(subprocess.run, [sys.executable, "-c", code], cwd=root or ROOT, capture_output=True, text=True,
+                                  env=child_env())
+    try:
+        available = set(json.loads(r.stdout.strip().splitlines()[-1]))
+    except (IndexError, ValueError):
+        return None
+    return [n for n in names if n not in available]
+
+
+def stage_mismatch_reason(names, root=None):
+    """None when every stage in `names` exists in the tested tree; else a one-line reason naming the stages and the tree."""
+    missing = missing_stages(names, root)
+    root = root or ROOT
+    if missing is None:
+        return f"could not read the stage list of {root}/scripts/merge_gate.py"
+    if missing:
+        return (f"stage list mismatch: {root} (HEAD {git('rev-parse', '--short', 'HEAD', cwd=root)}) has no stage(s) {', '.join(missing)}; "
+                f"the stage names came from {MAIN_ROOT}. Nothing was run.")
+    return None
 
 
 def required_stages(names):
