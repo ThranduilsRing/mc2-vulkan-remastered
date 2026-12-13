@@ -76,6 +76,9 @@ struct BrainOrderIntent {
 // UNITQUERY-SETTARGETPRIORITY-1: raised 4→8. carver issues up to ~3-4 TARGET_POLICY
 // writes (priority-list slots) per body, possibly alongside another order intent.
 static constexpr int kBrainIntentCap = 8;
+// HUNT-022-01: valid UnitQuery.SetTargetpriority slots are [0, kBrainTargetPrioritySlots); must equal
+// MAX_TARGET_PRIORITIES (static_assert in warrior_core_orders.cpp).
+static constexpr int kBrainTargetPrioritySlots = 20;
 
 // ---------------------------------------------------------------------------
 // Accessor for the monotonic brain tick counter defined in warrior.cpp.
