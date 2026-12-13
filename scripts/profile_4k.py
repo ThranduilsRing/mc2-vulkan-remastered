@@ -25,7 +25,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import console_child  # noqa: E402
 import run_battle_bench as rbb  # noqa: E402
-from smoke_lib import quiet_lease  # noqa: E402
+from smoke_lib import build_freeze, quiet_lease  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
 BOOKMARKS = ROOT / "tests/visual/bookmarks"
@@ -476,8 +476,18 @@ def capture_lease(tag, total_wait_s, *, attempt_s=DRAIN_ATTEMPT_S, pause_s=RETRY
     A hold never exceeds quiet_lease.MAX_HOLD_S. After `total_wait_s` of failed drains the capture proceeds anyway with a warning."""
     t0 = clock()
     os.environ[host_lease_priority_env()] = "ABOVE_NORMAL"   # the timing capture's game (a child) runs above the BELOW_NORMAL builds; lane games unaffected
+    freeze, fz_cm = None, None
     while True:
         quiet_lease.acquire(tag, wait_s=600)
+        # BUILD FREEZE (owner 12-12): suspend lane build trees for this capture (hard cap, record + ClaudeWatch resume); nothing to drain then
+        if probe is None:
+            fz_cm = build_freeze.build_freeze(tag, cap_s=max(5.0, quiet_lease.remaining_s() - 5.0), wait_s=60.0)
+            freeze = fz_cm.__enter__()
+            if freeze is not None:
+                print(f"[profile-4k] {tag}: build freeze on, {len(freeze.frozen)} lane build pids suspended", flush=True)
+                break
+            fz_cm.__exit__(None, None, None)
+            fz_cm = None
         if drain_background(attempt_s, probe=probe, since=time.time(), sleep=sleep):
             break
         if clock() - t0 >= total_wait_s:
@@ -488,6 +498,8 @@ def capture_lease(tag, total_wait_s, *, attempt_s=DRAIN_ATTEMPT_S, pause_s=RETRY
     try:
         yield
     finally:
+        if fz_cm is not None:
+            fz_cm.__exit__(None, None, None)
         quiet_lease.release()
         os.environ.pop(host_lease_priority_env(), None)
 
@@ -532,6 +544,7 @@ def timing_clocks(enabled, directory):
             set_mode("normal")
 
 
+FROZEN_RECHECK_S = 30.0   # under a build freeze the cores need a few seconds to drain after the suspend
 QUIET_RECHECK_S = 10.0   # under the lease three quiet samples must arrive within this, else the lease goes back
 
 
@@ -551,7 +564,14 @@ def run_one(args, name, d, exe, arm_env, label, *, out, scenario, size, cores, q
     print(f"[profile-4k] {tag} {size}", flush=True)
     t0 = time.monotonic()
     while True:
-        quiet = wait_quiet(cores, quiet_pct, max(0.0, args.quiet_wait_s - (time.monotonic() - t0))) if quiet_pct else None
+        pre_s = max(0.0, args.quiet_wait_s - (time.monotonic() - t0))
+        freezable = bool(quiet_pct and timing and build_freeze.disabled_reason() is None)
+        if freezable:
+            pre_s = min(pre_s, 15.0)   # builds can be frozen under the lease: do not wait minutes for them to finish first
+        quiet = wait_quiet(cores, quiet_pct, pre_s) if quiet_pct else None
+        if quiet is False and freezable:
+            print(f"[profile-4k] {tag}: cores busy before the lease; retrying the gate under the build freeze", flush=True)
+            quiet = None
         print(f"[profile-4k] {tag} logical CPUs {cores} quiet gate (<{quiet_pct}% CPU): {quiet}", flush=True)
         if quiet is False:
             gate["runs"] += 1
@@ -560,6 +580,8 @@ def run_one(args, name, d, exe, arm_env, label, *, out, scenario, size, cores, q
             with (capture_lease(f"profile-4k {out.name} {tag}", args.drain_wait_s) if timing else contextlib.nullcontext()):
                 capture_one(args, name, d, exe, arm_env, label, quiet=quiet, scenario=scenario, size=size, cores=cores,
                             quiet_pct=quiet_pct, timing=timing, stable_clocks=stable_clocks, lease=lease)
+            if quiet is None and quiet_pct and timing:
+                quiet = True   # passed under the lease and freeze (capture_one raises QuietLost otherwise)
             break
         except QuietLost as e:
             if time.monotonic() - t0 >= args.quiet_wait_s:
@@ -583,8 +605,16 @@ def capture_one(args, name, d, exe, arm_env, label, *, quiet, scenario, size, co
                 state = json.loads(probe.stdout)
                 if state["processes"] or any(h["pid"] != os.getpid() for h in state["lease_holds"]) or not lease.holds():
                     raise RuntimeError(f"XTX timing lease could not be verified: {probe.stdout}")
-                if quiet_pct and not wait_quiet(cores, quiet_pct, QUIET_RECHECK_S):
-                    raise QuietLost("game CPU partition is busy after lease acquisition")
+                if quiet_pct:
+                    frozen = build_freeze.active_record() is not None
+                    if not wait_quiet(cores, quiet_pct, FROZEN_RECHECK_S if frozen else QUIET_RECHECK_S):
+                        try:
+                            why = build_freeze.loading_report(cores)
+                        except Exception as ex:  # noqa: BLE001 report only
+                            why = f"load report failed: {ex}"
+                        print(f"[profile-4k] quiet gate failed{' under build freeze' if frozen else ''}: {why}", flush=True)
+                        raise QuietLost("game CPU partition is busy after lease acquisition")
+                    quiet = True
             else:
                 lease.acquire("profile-4k")
             d.mkdir(parents=True, exist_ok=True)

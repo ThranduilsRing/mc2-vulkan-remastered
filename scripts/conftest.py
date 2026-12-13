@@ -17,3 +17,9 @@ if os.environ.get("PYTEST_XDIST_WORKER") or not os.environ.get("MC2_HOST_LEASE_P
 
 # A private quiet-XTX lease file (scripts/smoke_lib/quiet_lease.py): a test must never see or hold the real one.
 os.environ["MC2_QUIET_LEASE_PATH"] = os.path.join(tempfile.gettempdir(), f"mc2-quiet-lease-test-{os.getpid()}.json")
+
+# BUILD FREEZE (scripts/smoke_lib/build_freeze.py): a test never suspends a real build, writes the real record or the real W135 log.
+os.environ.setdefault("MC2_BUILD_FREEZE", "0")
+os.environ["MC2_BUILD_FREEZE_PATH"] = os.path.join(tempfile.gettempdir(), f"mc2-build-freeze-test-{os.getpid()}.json")
+os.environ["MC2_BUILD_FREEZE_REFUSED"] = os.path.join(tempfile.gettempdir(), f"mc2-build-freeze-refused-test-{os.getpid()}")
+os.environ["MC2_BUILD_FREEZE_W135"] = os.path.join(tempfile.gettempdir(), f"mc2-build-freeze-w135-test-{os.getpid()}.txt")
