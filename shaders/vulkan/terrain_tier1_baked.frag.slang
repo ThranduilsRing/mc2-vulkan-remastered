@@ -33,6 +33,8 @@ import terrain_baked_detail;
 float3 mv_lampPoolNormal(float3 wp, float3 macroN, float lod);
 #define TLP_LAMP_NORMAL mv_lampPoolNormal
 #include "terrain/terrain_frame.slang"   // TerrainFrameUBO + set-0 resources + CSM shadow helpers
+[[vk::constant_id(38)]] const int kSp_debugView = 1;   // 0 = the scene debug views compiled out (host sets it while no debug view is active); the generic pipeline keeps them
+#define DV_ENABLED (kSp_debugView != 0)
 #include "terrain/debug_view.slang"
 #ifdef MC2_RT_SUN_SHADOWS
 #define MC2_TERRAIN_RT_TREE_RECEIVER 1

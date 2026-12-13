@@ -99,6 +99,9 @@ TEST_CASE("terrain_spec/key separates every shader state and round trips") {
         &TerrainFrameUBO::shorelineOn, &TerrainFrameUBO::shorelineHasMask, &TerrainFrameUBO::csmDebugMode};
     for (auto field : fields) { auto changed = u; changed.*field ^= 1; CHECK(terrainSpecKey(changed) != key); }
     CHECK(terrainSpecKey(u, true) != key);
+    CHECK(terrainSpecKey(u, false, {}, true) != key);   // an active scene debug view selects the debug-on variant
+    CHECK(terrainSpecKey(u, false, {}, true).debugView() == 1);
+    CHECK(key.debugView() == 0);
     for (unsigned i = 0; i < 3; ++i) {
         std::array<uint32_t, 3> formats{}; formats[i] = 1;
         CHECK(terrainSpecKey(u, false, formats) != key);

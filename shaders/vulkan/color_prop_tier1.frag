@@ -143,6 +143,8 @@ float propCoverage(float a, float lod) {
 #include "include/terrain_frame_vk.glsl"
 #include "include/one_sun_vk.glsl"
 #include "include/ground_lighting.glsl"
+layout(constant_id = 20) const int kDebugViewSpec = 1;   // 0 = the scene debug views compiled out (host sets it while no debug view is active)
+#define DV_ENABLED (kDebugViewSpec != 0)
 #include "include/debug_view_vk.glsl"   // before rt_sun_shadow.glsl: a hidden category drops out of the sun ray's instance mask
 #ifdef MC2_RT_SUN_SHADOWS
 #include "include/rt_sun_shadow.glsl"   // mechs are not in the raster mover map: the sun ray traces them, as on the terrain
