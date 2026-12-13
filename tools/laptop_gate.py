@@ -1405,6 +1405,10 @@ def pc_nightly(w, weekly, dry_run=False):
     if why:
         print(f"nightly gate not prepared on the PC: {why}", flush=True)
         return settle_nightly(dest, dict(infra, reason=why), run_rc=1)
+    why = nightly_gate.stage_mismatch_reason(names)
+    if why:
+        print(f"NIGHTLY INFRA: {why}", flush=True)
+        return settle_nightly(dest, dict(infra, reason=why), run_rc=1)
     game = []
     if not nightly_gate.wait_for_lease():
         cpu, game = nightly_gate.cpu_only(names)

@@ -669,6 +669,7 @@ def pc(monkeypatch, tmp_path):
     monkeypatch.setattr(laptop_gate, "PROOFS", tmp_path / "laptop-gate")
     for name, value in (("ROOT", str(tmp_path)), ("TMP_DIR", str(tmp_path)), ("nightly_base", lambda: "b" * 40),
                         ("git", lambda *a, **kw: ""), ("prepare_worktree", lambda: calls.append("prepared")),
+                        ("stage_mismatch_reason", lambda names, root=None: None),
                         ("wait_for_lease", lambda: True)):
         monkeypatch.setattr(nightly_gate, name, value)
     return _Children, calls
@@ -752,6 +753,20 @@ def test_pc_nightly_runs_the_rows_under_console_child_and_the_verdict_decides_rc
         assert child.kw["creationflags"] & laptop_gate.subprocess.BELOW_NORMAL_PRIORITY_CLASS
     assert v["verdict"] == ("INFRA" if mode == "no-verdict" else "PARTIAL")
     assert ("NOT RUN" in out) == (mode == "lease-held")
+
+
+def test_pc_nightly_stage_list_mismatch_is_a_clear_infra_error_with_no_gate_run(pc, capsys, monkeypatch):
+    """12-13 07:05: the tested tree lacked 'determinism-mc2_10-stock', merge_gate exited 2 and the night ran 0 rows with no explanation."""
+    import nightly_gate
+    children, calls = pc
+    why = "stage list mismatch: X has no stage(s) determinism-mc2_10-stock"
+    monkeypatch.setattr(nightly_gate, "stage_mismatch_reason", lambda names, root=None: why)
+    dest = laptop_gate.PROOFS.parent / "merge-gate" / "nightly-2026-11-27"
+    assert laptop_gate.pc_nightly("nightly-2026-11-27", False) == 1
+    assert "NIGHTLY INFRA: " + why in capsys.readouterr().out
+    assert not [c for c in children.spawned if c.argv[0] != "ssh"]   # gate_wait / merge_gate never started
+    v = json.loads((dest / "gate-verdict.json").read_text())
+    assert v["verdict"] == "INFRA" and why in v["reason"]
 
 
 def test_nightly_cli_dry_run_prints_the_host_plan_without_detaching(pc, monkeypatch, capsys):
