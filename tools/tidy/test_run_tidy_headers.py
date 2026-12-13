@@ -119,3 +119,30 @@ def test_a_full_set_that_passes_is_built_once(tmp_path, monkeypatch):
     proof.bad_objects = lambda: builds.append(1) or real()
     kept, rejected = proof.solve()
     assert sorted(kept) == ["a.h", "b.h"] and not rejected and len(builds) == 1
+
+
+def _git(repo, *a):
+    subprocess.run(["git", "-C", str(repo), *a], check=True, capture_output=True)
+
+
+def test_guard_tu_keeps_uncommitted_edit_of_a_dirty_driver_tu(tmp_path, monkeypatch):
+    monkeypatch.setattr(rth, "ROOT", str(tmp_path))
+    _git(tmp_path, "init", "-q")
+    (tmp_path / "a.cpp").write_bytes(b"committed\n")
+    _git(tmp_path, "add", "a.cpp")
+    _git(tmp_path, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "x")
+    (tmp_path / "a.cpp").write_bytes(b"user wip\n")                       # dirty before the run
+    before, mt = b"user wip\n", os.stat(tmp_path / "a.cpp").st_mtime_ns
+    rth.guard_tu("a.cpp", before, mt)                                      # tidy changed nothing
+    assert (tmp_path / "a.cpp").read_bytes() == b"user wip\n"
+    (tmp_path / "a.cpp").write_bytes(b"user wip\ntidy edit\n")             # tidy edited it
+    rth.guard_tu("a.cpp", before, mt)
+    assert (tmp_path / "a.cpp").read_bytes() == b"user wip\n"
+    assert os.stat(tmp_path / "a.cpp").st_mtime_ns == mt
+
+
+def test_guard_tu_reverts_a_tidy_edit_of_a_clean_tu(tmp_path, monkeypatch):
+    monkeypatch.setattr(rth, "ROOT", str(tmp_path))
+    (tmp_path / "b.cpp").write_bytes(b"clean\n")
+    rth.guard_tu("b.cpp", b"clean\n", 1)
+    assert (tmp_path / "b.cpp").read_bytes() == b"clean\n"
