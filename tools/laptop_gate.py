@@ -33,7 +33,7 @@ Every run (and --sim) also mirrors the PC's E:/mc2-ref/campaign-mods (MechComman
   mods and of merge_gate's MC2_GATE_MODS_SOURCE default) into the laptop's drv/E/mc2-ref/campaign-mods, size+mtime-synced and idempotent.
   It only reads the PC folder; nothing is written under A:/Games/mc2-opengl.
 """
-import argparse, csv, hashlib, json, os, re, shutil, subprocess, sys, tarfile, time
+import argparse, csv, hashlib, importlib.util, json, os, re, shutil, subprocess, sys, tarfile, time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
@@ -256,6 +256,39 @@ def r_run(window, extra):
         return _r_run(window, extra)
 
 
+def isolate_install(install, repo=None):
+    """Break every hardlink the guard would count in `install` (mutated-class files with st_nlink > 1) so deploy_payload's
+    LINK_GUARD passes. gate_reuse.save_deployed snapshots the deployed install into _gate-reuse/deployed with hardlinks, so
+    the next night's deploy into the same install saw 972 shared mods files (2026-12-13 nightly). Each shared file is copied
+    to a sibling temp and os.replace()d over the entry: the new inode is private and the peer keeps the old one untouched.
+    The guard is not weakened. Returns the number of files detached."""
+    install = Path(install)
+    if not install.is_dir():
+        return 0
+    spec = importlib.util.spec_from_file_location("check_hardlink_isolation",
+                                                  Path(repo or REPO, "scripts", "check-hardlink-isolation.py"))
+    guard = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(guard)
+    n = 0
+    rels = set(guard.iter_mutated_relpaths(install, deep=True))
+    # deploy payload rels beyond the classifier roots count too (the failing run named mods/magic-brain-1.45/*): all of mods/
+    if (install / "mods").is_dir():
+        rels.update(p.relative_to(install).as_posix() for p in (install / "mods").rglob("*") if p.is_file())
+    for rel in sorted(rels):
+        f = install / rel
+        try:
+            if f.is_symlink() or not f.is_file() or f.stat().st_nlink <= 1:
+                continue
+            tmp = f.with_name(f.name + ".isolate-tmp")
+            shutil.copy2(f, tmp)
+            os.replace(tmp, f)
+            n += 1
+        except OSError as exc:
+            print(f"isolate_install: could not detach {rel}: {exc}", flush=True)
+    print(f"isolate_install: {install}: detached {n} hardlinked file(s)", flush=True)
+    return n
+
+
 def _r_run(window, extra):
     r_subst()
     out = Path(G, "out", window)
@@ -292,6 +325,8 @@ def _r_run(window, extra):
             sm["error"] = "fast red: " + "; ".join(sm["fast_red"])
     if "error" not in sm:
         proof =G + "/drv/E/mc2-archive-2026-10/proofs/merge-gate/" + window
+        if scheduled(window):
+            isolate_install(G + "/drv/E/mc2-installs/merge-gate", REPO)   # the previous night's gate-reuse snapshot hardlinks it
         cmd = [sys.executable, "scripts/merge_gate.py", "--full",
                "--proofs-dir", proof, "--expect-head", head]
         if scheduled(window):
