@@ -271,8 +271,20 @@ def move_brief(q: Q, b: dict, dest: Path, extra: dict | None = None) -> Path:
     return out
 
 
+def branch_base_args(branch: str, runner=None) -> list[str]:
+    """--base args for lane_slot acquire. A branch that already exists (local: lane_slot checks it out at its own tip, so no --base, which
+    would be refused when it differs from origin/main; origin only: --base origin/<branch> creates the local branch at that tip) keeps its
+    commits. Only a brand-new branch is cut from origin/main. Never --reset-branch."""
+    runner = runner or run
+    if runner(["git", "rev-parse", "--verify", "-q", f"refs/heads/{branch}"], 60, cwd=str(MAIN_ROOT))[0] == 0:
+        return []
+    if runner(["git", "rev-parse", "--verify", "-q", f"refs/remotes/origin/{branch}"], 60, cwd=str(MAIN_ROOT))[0] == 0:
+        return ["--base", f"origin/{branch}"]
+    return ["--base", "origin/main"]
+
+
 def real_claim(branch: str) -> tuple[bool, str]:
-    rc, out = run(PY + [str(MAIN_ROOT / "tools" / "lane_slot.py"), "acquire", "--branch", branch, "--base", "origin/main", "--no-warm"], 900, cwd=str(MAIN_ROOT))
+    rc, out = run(PY + [str(MAIN_ROOT / "tools" / "lane_slot.py"), "acquire", "--branch", branch, *branch_base_args(branch), "--no-warm"], 900, cwd=str(MAIN_ROOT))
     lines = [x.strip() for x in (out or "").splitlines() if x.strip()]
     return rc == 0 and bool(lines), (lines[-1] if lines else (out or "no output")[-160:])
 
