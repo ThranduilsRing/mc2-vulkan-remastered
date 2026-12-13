@@ -1,3 +1,4 @@
+#include <filesystem>
 #include "steady_ticks.h"
 #include "save_archive.h"
 #include "../GameOS/gameos/crash_content.h"
@@ -135,9 +136,11 @@ void Mission::save (mc2::czstring saveFileName)
 		~SimulationPhase() { simPresentationPass = previous; }
 	} simulationPhase;
 	saveloadTrace("save", saveFileName, missionFileName);
+	// The room that matters is the volume the save is written to, which need not be the install's.
 	char currentPath[1024];
 	gos_GetCurrentPath( currentPath, 1023 );
-	__int64 driveSpace = gos_GetDriveFreeSpace(currentPath);
+	std::string saveDir = std::filesystem::path( saveFileName ).parent_path().string();
+	__int64 driveSpace = gos_GetDriveFreeSpace(saveDir.empty() ? currentPath : saveDir.data());
 	if (driveSpace < (5 * 1024 * 1024))
 	{
 		soundSystem->playDigitalSample(INVALID_GUI);
@@ -1156,6 +1159,16 @@ void Mission::load (mc2::czstring loadFileName)
 	loadWeatherCamera(f);
 	loadInterface(f);
 	loadLogistics(f);
+	if (f.incompatibleSave) {
+		extern bool g_resaveAfterQuickload;
+		g_resaveAfterQuickload = false;
+		loadRestoreInput(f);
+		showIncompatibleSave();
+		destroy();
+		logistics->start(log_SPLASH);
+		logistics->getMissionBegin()->beginSplash();
+		return;
+	}
 	loadActivateAndFinalize();
 	loadRestoreInput(f);
 }

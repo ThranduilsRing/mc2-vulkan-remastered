@@ -1,4 +1,5 @@
 #include "Platform/FileSystem.hpp"
+#include "Platform/NativeFile.hpp"
 #define MAINMENU_CPP
 /*************************************************************************************************\
 MainMenu.cpp			: Implementation of the MainMenu component.
@@ -992,15 +993,19 @@ void MainMenu::update()
 			
 			char name[1024];
 			const std::string& picked = LogisticsSaveDialog::instance()->getExternalPath();
+			bool nameFits = true;
 			if ( !picked.empty() && picked.size() < sizeof(name) )
 				strcpy( name, picked.c_str() );	// LOAD FROM FILE: in place, never copied into the save folder
 			else
 			{
-				strcpy( name, savePath );
-				strcat( name, LogisticsSaveDialog::instance()->getFileName().c_str() );
-				int index = strlen( name ) - 4;
-				if ( S_stricmp( &name[index], ".fit" ) !=0 ) 
-					strcat( name, ".fit" );
+				std::string typed = std::string( savePath ) + LogisticsSaveDialog::instance()->getFileName();
+				if ( typed.size() < 4 || S_stricmp( typed.c_str() + typed.size() - 4, ".fit" ) != 0 )
+					typed += ".fit";
+				nameFits = typed.size() < sizeof(name);
+				if ( nameFits )
+					strcpy( name, typed.c_str() );
+				else
+					name[0] = 0;
 			}
 
 			
@@ -1010,7 +1015,11 @@ void MainMenu::update()
 				// make sure the save game directory exists, if not create it
 				mc2::platform::CreateSaveDirectory( savePath );
 
-				if ( NO_ERR != file.createWithCase( name ) )
+				// Written beside the target and moved over it only when complete: a failed write never costs the player the save it replaces.
+				const std::string scratchName = std::string( name ) + ".tmp";
+				if ( !nameFits )
+					MC2_LOG(Io, Error, "save: the file name is too long, nothing was saved");
+				else if ( NO_ERR != file.createWithCase( scratchName.c_str() ) )
 				{
 					char errorStr[1024];
 					(*std::format_to_n( errorStr, sizeof(errorStr) - 1, "couldn't open the file {}", mc2::fmt::safe(name) ).out = '\0');
@@ -1018,10 +1027,15 @@ void MainMenu::update()
 				}
 				else
 				{
-					LogisticsData::instance->save( file );
-					LogisticsSaveDialog::instance()->end();
+					const long saved = LogisticsData::instance->save( file );
 					file.close();
+					if ( saved != 0 || !mc2::platform::ReplaceNativeFile( scratchName, name ) )
+					{
+						MC2_LOG(Io, Error, "save: writing {} failed (code {}); the previous save is untouched", mc2::fmt::safe(name), saved);
+						mc2::platform::RemovePath( scratchName.c_str() );
+					}
 				}
+				LogisticsSaveDialog::instance()->end();
 				bSave = bLoad = 0;
 				status = NEXT;
 				
