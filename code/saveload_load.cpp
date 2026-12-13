@@ -652,15 +652,17 @@ void Mission::loadLogistics(MissionLoadFrame& f) {
 	if (result != NO_ERR)
 		STOP(("Logistics Data missing from IN-Mission Save 2"));
 
-	// A v2 save's campaign is probed in openSaveFile before teardown; this is a v1 save or a post-probe failure. The mission is
-	// already rebuilt and STOP is a no-op in RelWithDebInfo, so a missing campaign aborts with a bundle instead of continuing on
-	// the old campaign's roster. Any other failure (version, a variant whose chassis pack is absent) keeps the old behaviour: log and continue.
+	// A v2 save's campaign is probed in openSaveFile before teardown; this is a v1 save or a post-probe failure. Any failed restore
+	// (campaign, version, a variant whose chassis pack is absent) fails the load: Mission::load tears the half-built mission down and
+	// returns to the splash, instead of playing on a partly restored roster.
 	if (const auto restored = LogisticsData::instance->load(logisticsFile); !restored) {
-		if (restored.error() == CAMPAIGN_FILE_UNAVAILABLE) {
-			crashbundle_fatal("In-mission save: the campaign file this save names is missing or broken, the save cannot be loaded");
-			std::abort();
-		}
-		MC2_LOG(Io, Error, "in-mission save: the logistics data could not be fully restored (code {}), continuing", restored.error());
+		MC2_LOG(Io, Error, "in-mission save: the logistics data could not be restored (code {}), the load is abandoned", restored.error());
+		f.incompatibleSave = true;
+		f.campaignRefused = true;
+		logisticsFile.close();
+		removeSaveScratchFile(tmpName);
+		loadFile.close();
+		return;
 	}
 	LogisticsData::instance->setResourcePoints(rps);
 	LogisticsData::instance->publishRules(); // first point the saved rules are read: they replace the old mission's snapshot (current() is stale until here)
