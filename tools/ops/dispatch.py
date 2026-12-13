@@ -225,6 +225,40 @@ def write_wake(q: Q, d: dict):
                       f"Launch it (lane_slot acquire, Agent), then `py -3 tools/ops/dispatch.py started {b['name']} --slot slotNN`.\n", encoding="utf-8")
 
 
+def load_meta(q: Q) -> dict:
+    try:
+        m = json.loads(q.meta.read_text(encoding="utf-8"))
+        return m if isinstance(m, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def save_meta(q: Q, **kv) -> None:
+    q.state.mkdir(parents=True, exist_ok=True)
+    q.meta.write_text(json.dumps({**load_meta(q), **kv}), encoding="utf-8")
+
+
+def skip_note(q: Q, d: dict, have_ready: bool, now=None) -> tuple[bool | None, str]:
+    """A silent stall (12-13: the service never reached the dispatcher for a day, and idle looked the same as broken) must be visible: when briefs
+    wait and the pass is idle for any reason other than 'no launchable READY brief' (AWAIT/DRAFT/LOOK are normal), report the reason ONCE per change.
+    -> (None, '') when nothing is new, else (True, 'skipped: <why>')."""
+    why = d["why"]
+    gated = [x for x in d["skipped"] if not re.search(r": (status=|LOOK/owner|no branch|unknown class)", x)]   # WIP / RED / merge-inventory holds
+    if not have_ready or (why.startswith("no launchable READY brief") and not gated):
+        reason = ""
+    elif why.startswith("no launchable READY brief"):
+        reason = "; ".join(gated)
+    else:
+        reason = why
+    if load_meta(q).get("skip", "") == reason:
+        return None, ""
+    save_meta(q, skip=reason)
+    if not reason:
+        return None, ""
+    w135(q, f"SKIPPED: {reason}", now)
+    return True, f"skipped: {reason}"
+
+
 def move_brief(q: Q, b: dict, dest: Path, extra: dict | None = None) -> Path:
     dest.mkdir(parents=True, exist_ok=True)
     text = "".join(f"{k}: {v}\n" for k, v in (extra or {}).items()) + b["text"]
@@ -293,7 +327,7 @@ def step(ops=OPS_DEFAULT, mode=None, now=None, slots=None, blocked=None, alive=p
     if d["action"] != "launch":
         if q.wake.exists():
             q.wake.unlink()
-        return None, ""
+        return skip_note(q, d, bool(q.ready.is_dir() and any(q.ready.glob("*.md"))), now)
     b = d["brief"]
     if mode == "auto":
         mode = "launch" if logged_in() else "wake"
@@ -302,12 +336,9 @@ def step(ops=OPS_DEFAULT, mode=None, now=None, slots=None, blocked=None, alive=p
         return True, f"dry-run: would launch {b['name']}"
     if mode == "wake":
         write_wake(q, d)
-        try:
-            seen = json.loads(q.meta.read_text(encoding="utf-8")).get("woke")
-        except (OSError, ValueError):
-            seen = None
+        seen = load_meta(q).get("woke")
         if seen != b["name"]:   # one W135 line per brief, not per pass
-            q.meta.write_text(json.dumps({"woke": b["name"], "at": now}), encoding="utf-8")
+            save_meta(q, woke=b["name"], at=now)
             w135(q, f"WAKE slot free ({','.join(d['free'])}) + READY {b['name']}: wrote state/DISPATCH-WAKE.md for the orchestrator", now)
             return True, f"wake: {b['name']} ready, slot free"
         return None, ""

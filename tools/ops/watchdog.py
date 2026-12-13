@@ -849,9 +849,11 @@ def act_dispatch(p, now=None, rd=None, step=None):
     try:
         if step is None:
             import dispatch  # noqa: PLC0415
+            dispatch.PY = PY   # the service's pinned python (a SYSTEM service has no `py` launcher; a frozen exe's sys.executable is the exe)
             step = dispatch.step
         rows = ((rd or {}).get("slots") or {}).get("slots") or []
-        return step(p.ops, mode, now, slots=[{"slot": s["slot"], "free": bool(s.get("free")), "stale": bool(s.get("stale")), "retiring": bool(s.get("retiring"))} for s in rows])
+        # no slot reading (missing/failed/empty): None makes the dispatcher read lane_slot itself; [] would mean "no slot is free" and idle silently
+        return step(p.ops, mode, now, slots=[{"slot": s["slot"], "free": bool(s.get("free")), "stale": bool(s.get("stale")), "retiring": bool(s.get("retiring"))} for s in rows] or None)
     except Exception as ex:  # noqa: BLE001 - a dispatcher fault must never stop the watchdog
         return False, f"dispatch failed: {type(ex).__name__}: {ex}"[:200]
 

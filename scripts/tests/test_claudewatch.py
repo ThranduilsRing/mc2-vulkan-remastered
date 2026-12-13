@@ -247,3 +247,15 @@ def test_failed_heartbeat_write_is_logged_to_the_ops_state_file(tmp_path, monkey
     r = cw.collect_qc(NOW)
     assert r["qc_age"] is None
     assert "timed out after 90s" in (tmp_path / "state" / "claudewatch.log").read_text(encoding="utf-8")
+
+
+def test_tick_runs_the_dispatch_action_with_this_passes_readings(tmp_path, monkeypatch):
+    """12-13: Watch.tick passed its own actions dict without 'dispatch', so the service never reached the dispatcher (0 DISPATCH lines ever)."""
+    seen = []
+    monkeypatch.setattr(wd, "act_dispatch", lambda p, now, rd: seen.append(rd) or (True, "dry-run: would launch 01-a"))
+    w = cw.Watch(str(tmp_path), notifier=lambda l: None)
+    rd = readings(now=NOW)
+    monkeypatch.setattr(w, "readings", lambda now: rd)
+    w.tick(now=NOW)
+    assert seen == [rd]
+    assert "WATCHDOG AUTO dispatch dry-run: would launch 01-a" in (tmp_path / "W135-queue.txt").read_text(encoding="utf-8")
