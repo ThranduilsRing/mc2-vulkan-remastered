@@ -273,6 +273,41 @@ def device_on_host(label: str, names: Optional[List[str]] = None) -> Optional[bo
     return any(t in n for n in names for t in tokens)
 
 
+GATE_DEFAULT_GPU = "2070"   # the PC gate card (the XTXs are reserved for timing/owner games); override per host with MC2_GATE_GPU
+_NOT_A_GATE_GPU = ("microsoft basic", "remote display", "virtual", "parsec", "indirect display", "displaylink", "vnc")
+_INTEGRATED = ("intel", "uhd graphics", "hd graphics", "iris")
+_VENDORS = ("nvidia", "amd", "radeon", "intel")
+
+
+def gate_device(names: Optional[List[str]] = None, env: Optional[dict] = None) -> tuple:
+    """(MC2_VK_DEVICE selector, adapter name) for the gate's game rows, chosen by detection, not by a hardcoded card.
+
+    Order: MC2_GATE_GPU (substring) when set, else GATE_DEFAULT_GPU ("2070": the PC behaviour) when this host has it; else
+    the host's own discrete GPU (the single GPU of a one-card host; a discrete card beats an iGPU); the selector is then the
+    vendor token when it is unique among the adapters, else the full adapter name. An explicit MC2_GATE_GPU that is absent
+    is an error (the owner asked for that card). Unreadable host GPU list = (selector, None): unverified, callers decide.
+    Raises RuntimeError when the host has no usable GPU or the explicit card is missing."""
+    env = os.environ if env is None else env
+    explicit = (env.get("MC2_GATE_GPU") or "").strip()
+    want = explicit or GATE_DEFAULT_GPU
+    names = host_gpu_names() if names is None else names
+    if not names:
+        return want, None
+    real = [n for n in names if not any(t in n.lower() for t in _NOT_A_GATE_GPU)]
+    if not real:
+        raise RuntimeError(f"no usable GPU on this host (adapters: {', '.join(names)})")
+    hit = [n for n in real if device_on_host(want, [n.lower()])]
+    if hit:
+        return want, hit[0]
+    if explicit:
+        raise RuntimeError(f"host gate GPU {explicit!r} (MC2_GATE_GPU) missing; adapters: {', '.join(names)}")
+    discrete = [n for n in real if not any(t in n.lower() for t in _INTEGRATED)] or real
+    name = discrete[0]
+    token = next((v for v in _VENDORS if v in name.lower()), None)
+    unique = token and sum(token in n.lower() for n in real) == 1
+    return ("NVIDIA" if token == "nvidia" else "AMD" if token in ("amd", "radeon") else token) if unique else name, name
+
+
 def host_lane_device(devices: Optional[tuple] = None, names: Optional[List[str]] = None) -> Optional[str]:
     """First configured device present on this host, with the merge laptop detected separately."""
     devices = lane_devices() if devices is None else devices

@@ -233,13 +233,27 @@ def gate_scratch():
 def gate_env(name, device=None):
     if name in OFFLINE_STAGES or name == "deploy" or name.startswith("compare-captures"):
         return {}
-    return {"MC2_IN_GATE": "1", "MC2_LANE_SCRATCH": gate_scratch(), "MC2_VK_DEVICE": "2070"}
+    return {"MC2_IN_GATE": "1", "MC2_LANE_SCRATCH": gate_scratch(), "MC2_VK_DEVICE": gate_gpu_selector()}
+
+
+GATE_GPU = {}   # {"selector", "name"} of the detected gate card; write_verdict records it
+
+
+def gate_gpu_selector():
+    """MC2_VK_DEVICE for gate game rows: detected per host (host_lease.gate_device); an unreadable or failing detection keeps the PC default."""
+    from smoke_lib import host_lease
+    try:
+        return host_lease.gate_device()[0]
+    except RuntimeError:
+        return host_lease.GATE_DEFAULT_GPU
 
 
 def require_gate_gpu():
     from smoke_lib import host_lease
-    if host_lease.device_on_host("2070") is not True:
-        raise RuntimeError("host gate GPU RTX 2070 missing or could not be verified")
+    selector, name = host_lease.gate_device()   # raises with the adapter list when the host has no usable / the requested GPU
+    if name is None:
+        raise RuntimeError("host gate GPU could not be verified (adapter list unreadable)")
+    GATE_GPU.update(selector=selector, name=name)
 
 
 # Last-measured stage seconds (W112) for worker balancing when no journal exists yet.
@@ -1725,6 +1739,7 @@ def write_verdict(paths, *, head, branch, verdict, steps, skipped, artifacts, ti
     reasons = {n: e["MC2_GATE_SKIP_REASON"] for n, _, e in steps if e.get("MC2_GATE_SKIP_REASON")}
     reasons.update({n: r["status"][len("SKIP: "):] for n, r in ROW_RESULTS.items() if r["status"].startswith("SKIP: ")})
     data = dict(schema=1, head=head, branch=branch, window=window, tier=tier, verdict=verdict, complete=verdict == "PASS",
+                gate_gpu=dict(GATE_GPU) or None,
                 wall_s=round(timings.get("wall", 0.0), 1),
                 host_lease_wait_s=round(timings.get("host_lease_wait", 0.0), 1),
                 stage_reasons={n: e.get("MC2_GATE_REASON", "scheduled tier") for n, _, e in steps},

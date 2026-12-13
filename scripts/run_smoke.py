@@ -735,10 +735,12 @@ def main():
                          "shader_error, deploy fingerprint, ...). "
                          "Reduced soak coverage: run full --tier tier1 before "
                          "milestones/landing.")
-    ap.add_argument("--gpu", choices=("auto", "xtx", "2070"), default=None,
+    ap.add_argument("--gpu", choices=("auto", "gate", "xtx", "2070"), default=None,
                     help="GPU routing: dual-XTX PCs use the acquired slot's runtime UUID; "
                          "PC auto uses either XTX lease slot (owner games reserve the display slot); "
-                         "on other hosts xtx/2070 request AMD/NVIDIA")
+                         "on other hosts xtx/2070 request AMD/NVIDIA; gate = the host's detected gate GPU "
+                         "(host_lease.gate_device: MC2_GATE_GPU, else the 2070 on the PC, else the host's own discrete GPU); "
+                         "xtx/2070 stay as PC aliases")
     ap.add_argument("--profile", default="stock")
     ap.add_argument("--editor", action="store_true", help="start the game in editor mode")
     ap.add_argument("--content-error-budget", type=int, default=0,
@@ -863,7 +865,16 @@ def main():
         if _t.returncode != 0:
             sys.exit(f"--legacy-env: no Gates/gate_table.json at {_legacy_ref} (pass --ref-commit SHA of the older exe's commit)")
         _smoke_runner.set_legacy_gates(_smoke_runner.legacy_gate_names(_t.stdout))
-    if args.gpu:
+    if args.gpu == "gate":
+        from smoke_lib import host_lease as _hl
+        try:
+            _sel, _name = _hl.gate_device()
+        except RuntimeError as _exc:
+            sys.exit(f"--gpu gate: {_exc}")
+        os.environ.setdefault("MC2_VK_DEVICE", _sel)
+        os.environ["MC2_HARNESS_GPU"] = "auto"
+        print(f"[run_smoke] --gpu gate -> MC2_VK_DEVICE={os.environ['MC2_VK_DEVICE']} (adapter: {_name})", flush=True)
+    elif args.gpu:
         os.environ["MC2_HARNESS_GPU"] = args.gpu
     if args.capture_bookmark and not args.capture_out:
         ap.error("--capture-bookmark requires --capture-out")
