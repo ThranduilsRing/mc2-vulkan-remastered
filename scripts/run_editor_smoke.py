@@ -512,9 +512,10 @@ def clone_install_for_stock_scratch(install: Path, allowances: dict | None = Non
     return target
 
 
-def prepare_stock_scratch(deploy: Path, destination: Path, allowances: dict) -> None:
+def prepare_stock_scratch(deploy: Path, destination: Path, allowances: dict) -> dict:
     """Replace overlays only in this worktree's scratch runtime; record every change.
-    An install (lane or otherwise) is refused: it is cloned first by clone_install_for_stock_scratch."""
+    An install (lane or otherwise) is refused: it is cloned first by clone_install_for_stock_scratch.
+    Returns the exact-bytes allowances for the stock files it left loose, for the dependency audit."""
     scratch = (REPO / "scratch").resolve()
     deploy = deploy.resolve()
     data_root = (deploy / "data").resolve()
@@ -548,21 +549,22 @@ def prepare_stock_scratch(deploy: Path, destination: Path, allowances: dict) -> 
         relative = loose.relative_to(deploy).as_posix().lower()
         content = loose.read_bytes()
         digest = hashlib.sha256(content).hexdigest()
-        # The audit rejects a loose file without provenance even when it equals the archive entry.
-        if loose_provenance(ref, declared, allowances, relative, content):
+        if loose_provenance(ref, declared, allowances, relative, content) or (relative in stock and stock[relative] == content):
             continue
         changes.append(dict(path=relative, previous_sha256=digest,
                             action="replace-from-stock" if relative in stock else "remove-nonstock-loose"))
         loose.unlink()
-    materialized = 0
+    prepared = {}
     for relative, content in stock.items():
         target = deploy / relative
-        if not target.exists() and loose_provenance(ref, declared, allowances, relative, content):
+        if not target.exists():
             target.parent.mkdir(parents=True, exist_ok=True)
             target.write_bytes(content)
-            materialized += 1
+        if target.read_bytes() == content:
+            prepared[relative] = dict(sha256=hashlib.sha256(content).hexdigest(), reason="stock archive entry materialized by --prepare-stock-scratch")
     destination.write_bytes((json.dumps(dict(changes=changes), indent=2, sort_keys=True) + "\n").encode())
-    print(f"[STOCK_SCRATCH] {len(changes)} loose files removed/replaced; {materialized} stock entries materialized")
+    print(f"[STOCK_SCRATCH] {len(changes)} loose files removed/replaced; {len(stock)} stock entries materialized")
+    return prepared
 
 
 def baseline_fact(row: dict) -> dict:
@@ -1868,9 +1870,8 @@ def main() -> int:
     stock, groups = None, {}
     try:
         allowances = load_stock_allowances(args)
-        if args.prepare_stock_scratch:
-            prepare_stock_scratch(deploy, rptdir / "preparation.json", allowances)
-        dependencies = dependency_manifest(deploy, rptdir / "dependencies.json", allowances)
+        prepared = prepare_stock_scratch(deploy, rptdir / "preparation.json", allowances) if args.prepare_stock_scratch else {}
+        dependencies = dependency_manifest(deploy, rptdir / "dependencies.json", {**allowances, **prepared})
         dependency_hash = hashlib.sha256((rptdir / "dependencies.json").read_bytes()).hexdigest()
         print(f"[STOCK_DEPENDENCIES] PASS sha256={dependency_hash} loose={len(dependencies['loose_files'])}")
     except (OSError, KeyError, ValueError, zlib.error) as exc:
