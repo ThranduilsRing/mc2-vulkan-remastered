@@ -231,6 +231,7 @@ add_executable(mc2_tests
     test_msl_node_walk.cpp  # MSL-NODE-WALK-1: keyed node rebuild equals a full rebuild bit for bit (header-only, mclib/msl_node_walk.h)
     test_vulkan_contract.cpp  # VULKAN-CONTRACT-COVERAGE-1: descriptor-class coverage/consistency (offline)
     test_veg_hardsurface.cpp  # VEG-CEMENT-1: cement coverage -> vegetation falloff curve, crack weeds, class-3 union (offline)
+    test_move_grid.cpp  # editor MOVE pitch and footprint helpers (offline)
     test_veg_preset.cpp  # ground-cover presets: parse bounds, neutral look bytes, rock frame marker (offline)
     test_veg_groundscatter.cpp  # VEGETATION-06.2: GroundScatter reconfigure + deriveActive tables (offline)
     ${MC2_WORKTREE_ROOT}/GameAdapters/GroundScatterConfig.cpp
