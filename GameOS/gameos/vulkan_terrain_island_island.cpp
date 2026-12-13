@@ -705,7 +705,7 @@ bool init_island(TerrainIsland* s, int w, int h) {
     // stay false until MC2_VK_TERRAIN_CSM is armed AND GL CSM is actually built -> FS
     // csmEnabled=0 -> falls back to the legacy single-map path, no hole).
 
-    const auto load = [&](const char* name) { return load_spv(s->device, spv_dir() + name); };
+    const auto load = [&](std::string_view name) { return load_spv(s->device, spv_dir() + std::string(name)); };
     s->vert = load("terrain_tier1.vert.spv");
     if (!s->vert) { setFallback("spv_load_failed"); return false; }
     const bool sun = ctx.rt().rayQuery && !s->planar;
