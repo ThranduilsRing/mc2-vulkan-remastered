@@ -146,7 +146,7 @@ float3 tmAgx(float3 c)
     const float hi = 4.026069;
     c = mul(m, max(c, float3(0.0)));
     c = clamp(log2(max(c, float3(1e-10))), lo, hi);
-    c = (c - lo) / (hi - lo);
+    c = (c - lo) / 16.4999981; // glslang folded hi - lo before rounding to float32.
     c = tmAgxContrast(c);
     return clamp(mul(mi, c), 0.0, 1.0);
 }
@@ -158,8 +158,9 @@ float3 tmHableP(float3 x)
     const float C = 0.10;
     const float D = 0.20;
     const float E = 0.02;
-    const float F = 0.30;
-    return ((x * (A * x + C * B) + D * E) / (x * (A * x + B) + D * F)) - E / F;
+    // Match glslang's float32 constants for D * F and E / F (F = 0.30).
+    const float df = 0.0599999987, ef = 0.0666666701;
+    return ((x * (A * x + C * B) + D * E) / (x * (A * x + B) + df)) - ef;
 }
 
 float3 tmHable(float3 c)

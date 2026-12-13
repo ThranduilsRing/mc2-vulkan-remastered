@@ -16,7 +16,7 @@ static const int kFace[24] = { 1, 3, 7, 5,   0, 4, 6, 2,   2, 6, 7, 3,   0, 1, 5
 static const int kTri[6] = { 0, 1, 2, 0, 2, 3 };
 
 [shader("vertex")]
-VSOut main(uint vertexID : SV_VertexID, uint instanceID : SV_InstanceID)
+VSOut main(uint vertexID : SV_VulkanVertexID, uint instanceID : SV_VulkanInstanceID)
 {
     VSOut output;
     ImpactDecal D = decals[instanceID];

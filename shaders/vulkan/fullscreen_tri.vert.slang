@@ -3,7 +3,7 @@
 // every fullscreen pass (composite, motion vectors, SMAA/AA, edge fog, OOB fog,
 // valley fog, shadow resolve and debug overlay, cloud shadow, shoreline.)
 // Slang port of fullscreen_tri.vert -- interface preserved exactly
-// (location 0 vec2 out, SV_VertexID built-in).
+// (location 0 vec2 out, SV_VulkanVertexID built-in).
 
 struct VSOut
 {
@@ -12,7 +12,7 @@ struct VSOut
 };
 
 [shader("vertex")]
-VSOut main(uint vertexID : SV_VertexID)
+VSOut main(uint vertexID : SV_VulkanVertexID)
 {
     VSOut output;
     output.TexCoord = float2(float((vertexID << 1) & 2u), float(vertexID & 2u));
