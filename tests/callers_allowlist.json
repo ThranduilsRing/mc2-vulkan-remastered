@@ -389,5 +389,6 @@
   "tools/resume_check.py": "Operator/orchestrator-run after compaction or session resume (py -3 tools/resume_check.py; exit 1 lists findings; usage in its docstring and lane-rules.md); no in-repo caller by design.",
   "tools/owner_approval.py": "Operator/orchestrator-run permission receipt (py -3 tools/owner_approval.py check \"<action>\"; lane-rules.md); no in-repo caller by design.",
   "tools/summary_diff.py": "Operator-run compaction-summary diff (py -3 tools/summary_diff.py FILE; usage in its docstring); no in-repo caller by design.",
-  "scripts/smoke_lib/build_freeze.py": "Imported by scripts/profile_4k.py (from smoke_lib import build_freeze) for the timing-lease build freeze; also operator CLI (scan/status/resume/load); the inventory does not parse package imports."
+  "scripts/smoke_lib/build_freeze.py": "Imported by scripts/profile_4k.py (from smoke_lib import build_freeze) for the timing-lease build freeze; also operator CLI (scan/status/resume/load); the inventory does not parse package imports.",
+  "scripts/smoke_lib/lane_pin.py": "Imported (from smoke_lib import lane_pin) by pc_run, box_run, deploy_payload, lane_finish_check and build_variants (pin_self) and run by ClaudeWatch as `lane_pin.py repin` (tools/ops/watchdog.py act_lane_repin); operator CLI scan/repin; the inventory does not parse package imports."
 }
