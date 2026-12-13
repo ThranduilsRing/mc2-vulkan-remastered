@@ -1,0 +1,203 @@
+{
+  "defines": [],
+  "outputs": [],
+  "shader": "shaders/vulkan/terrain_lighting.comp",
+  "ssbos": [
+    {
+      "binding": 0,
+      "members": [
+        {
+          "array_stride": 32,
+          "matrix_stride": null,
+          "name": "__member0",
+          "offset": 0,
+          "type": "_98"
+        }
+      ],
+      "name": "StructuredBuffer"
+    },
+    {
+      "binding": 1,
+      "members": [
+        {
+          "array_stride": 8,
+          "matrix_stride": null,
+          "name": "__member0",
+          "offset": 0,
+          "type": "_309"
+        }
+      ],
+      "name": "RWStructuredBuffer"
+    }
+  ],
+  "stage": "comp",
+  "ubos": [
+    {
+      "binding": 2,
+      "members": [
+        {
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "counts",
+          "offset": 0,
+          "type": "ivec4"
+        },
+        {
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "baseRgb",
+          "offset": 16,
+          "type": "ivec4"
+        },
+        {
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "weather",
+          "offset": 32,
+          "type": "vec4"
+        },
+        {
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "fogHaze",
+          "offset": 48,
+          "type": "vec4"
+        },
+        {
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "playArea",
+          "offset": 64,
+          "type": "vec4"
+        },
+        {
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "camDist",
+          "offset": 80,
+          "type": "vec4"
+        }
+      ],
+      "name": "LightingParams_std140"
+    },
+    {
+      "binding": 26,
+      "members": [
+        {
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "shDiffuse",
+          "offset": 0,
+          "type": "_121"
+        },
+        {
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "hemiSky",
+          "offset": 144,
+          "type": "vec4"
+        },
+        {
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "sceneLight",
+          "offset": 160,
+          "type": "vec4"
+        },
+        {
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "sunDirLive",
+          "offset": 176,
+          "type": "vec4"
+        },
+        {
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "sunAuthFromLive",
+          "offset": 192,
+          "type": "_124"
+        },
+        {
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "pitchUndo",
+          "offset": 240,
+          "type": "vec4"
+        },
+        {
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "ambRelight",
+          "offset": 256,
+          "type": "vec4"
+        },
+        {
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "sunRelight",
+          "offset": 272,
+          "type": "vec4"
+        },
+        {
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "sunLive",
+          "offset": 288,
+          "type": "vec4"
+        },
+        {
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "sunLiveDir",
+          "offset": 304,
+          "type": "vec4"
+        },
+        {
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "ambLive",
+          "offset": 320,
+          "type": "vec4"
+        },
+        {
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "fog",
+          "offset": 336,
+          "type": "vec4"
+        },
+        {
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "cementSky",
+          "offset": 352,
+          "type": "vec4"
+        },
+        {
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "lightingParams",
+          "offset": 368,
+          "type": "vec4"
+        },
+        {
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "nightState",
+          "offset": 384,
+          "type": "vec4"
+        },
+        {
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "debugView",
+          "offset": 400,
+          "type": "vec4"
+        }
+      ],
+      "name": "EnvironmentUBO_std140"
+    }
+  ],
+  "variant": "default"
+}

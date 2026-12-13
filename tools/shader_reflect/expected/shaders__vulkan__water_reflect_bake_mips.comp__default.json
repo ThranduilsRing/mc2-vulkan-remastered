@@ -1,0 +1,37 @@
+{
+  "defines": [],
+  "outputs": [],
+  "shader": "shaders/vulkan/water_reflect_bake_mips.comp",
+  "ssbos": [],
+  "stage": "comp",
+  "ubos": [
+    {
+      "binding": 2,
+      "members": [
+        {
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "size",
+          "offset": 0,
+          "type": "ivec2"
+        },
+        {
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "fromDepth",
+          "offset": 8,
+          "type": "int"
+        },
+        {
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "heightRange",
+          "offset": 12,
+          "type": "float"
+        }
+      ],
+      "name": "Params_std140"
+    }
+  ],
+  "variant": "default"
+}

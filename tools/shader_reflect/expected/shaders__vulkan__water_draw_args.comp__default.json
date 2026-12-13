@@ -1,0 +1,50 @@
+{
+  "defines": [],
+  "outputs": [],
+  "shader": "shaders/vulkan/water_draw_args.comp",
+  "ssbos": [
+    {
+      "binding": 0,
+      "members": [
+        {
+          "array_stride": 4,
+          "matrix_stride": null,
+          "name": "__member0",
+          "offset": 0,
+          "type": "uint"
+        }
+      ],
+      "name": "StructuredBuffer"
+    },
+    {
+      "binding": 1,
+      "members": [
+        {
+          "array_stride": 4,
+          "matrix_stride": null,
+          "name": "__member0",
+          "offset": 0,
+          "type": "uint"
+        }
+      ],
+      "name": "RWStructuredBuffer"
+    }
+  ],
+  "stage": "comp",
+  "ubos": [
+    {
+      "binding": 2,
+      "members": [
+        {
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "v",
+          "offset": 0,
+          "type": "ivec4"
+        }
+      ],
+      "name": "DrawArgsParams_std140"
+    }
+  ],
+  "variant": "default"
+}

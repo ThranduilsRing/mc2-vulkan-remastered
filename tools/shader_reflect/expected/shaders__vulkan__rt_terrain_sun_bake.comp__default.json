@@ -9,12 +9,12 @@
         {
           "array_stride": 48,
           "matrix_stride": null,
-          "name": "sunRows",
+          "name": "__member0",
           "offset": 0,
-          "type": "_311"
+          "type": "_949"
         }
       ],
-      "name": "SunMaterialRows"
+      "name": "sunRows"
     },
     {
       "binding": 2,
@@ -22,12 +22,12 @@
         {
           "array_stride": 4,
           "matrix_stride": null,
-          "name": "sunUvIndex",
+          "name": "__member0",
           "offset": 0,
           "type": "uint"
         }
       ],
-      "name": "SunUvIndex"
+      "name": "sunUvIndex"
     },
     {
       "binding": 3,
@@ -82,7 +82,7 @@
           "type": "uint"
         }
       ],
-      "name": "SunVboParams"
+      "name": "sunParams"
     },
     {
       "binding": 13,
@@ -90,12 +90,12 @@
         {
           "array_stride": 4,
           "matrix_stride": null,
-          "name": "terrainSun",
+          "name": "__member0",
           "offset": 0,
           "type": "uint"
         }
       ],
-      "name": "TerrainSunCache"
+      "name": "terrainSun"
     },
     {
       "binding": 14,
@@ -103,12 +103,12 @@
         {
           "array_stride": 4,
           "matrix_stride": null,
-          "name": "heights",
+          "name": "__member0",
           "offset": 0,
           "type": "float"
         }
       ],
-      "name": "Height"
+      "name": "heights"
     },
     {
       "binding": 15,
@@ -116,12 +116,12 @@
         {
           "array_stride": 4,
           "matrix_stride": null,
-          "name": "heightsFine",
+          "name": "__member0",
           "offset": 0,
           "type": "float"
         }
       ],
-      "name": "FineHeight"
+      "name": "heightsFine"
     }
   ],
   "stage": "comp",

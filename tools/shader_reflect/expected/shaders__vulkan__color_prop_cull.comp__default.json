@@ -7,21 +7,14 @@
       "binding": 9,
       "members": [
         {
-          "array_stride": null,
-          "matrix_stride": null,
-          "name": "culled",
-          "offset": 0,
-          "type": "uint"
-        },
-        {
           "array_stride": 4,
           "matrix_stride": null,
-          "name": "visible",
-          "offset": 4,
+          "name": "__member0",
+          "offset": 0,
           "type": "uint"
         }
       ],
-      "name": "HzbVisibility"
+      "name": "uHzb"
     },
     {
       "binding": 16,
@@ -29,12 +22,12 @@
         {
           "array_stride": 80,
           "matrix_stride": null,
-          "name": "r",
+          "name": "__member0",
           "offset": 0,
-          "type": "_11"
+          "type": "_85"
         }
       ],
-      "name": "Runs"
+      "name": "uRuns"
     },
     {
       "binding": 17,
@@ -42,12 +35,12 @@
         {
           "array_stride": 4,
           "matrix_stride": null,
-          "name": "c",
+          "name": "__member0",
           "offset": 0,
           "type": "uint"
         }
       ],
-      "name": "Compact"
+      "name": "uCompact"
     },
     {
       "binding": 18,
@@ -55,12 +48,12 @@
         {
           "array_stride": 4,
           "matrix_stride": null,
-          "name": "w",
+          "name": "__member0",
           "offset": 0,
           "type": "uint"
         }
       ],
-      "name": "Cmds"
+      "name": "uCmds"
     }
   ],
   "stage": "comp",

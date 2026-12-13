@@ -1,0 +1,36 @@
+{
+  "defines": [],
+  "outputs": [],
+  "shader": "shaders/vulkan/rt_smoke.comp",
+  "ssbos": [
+    {
+      "binding": 1,
+      "members": [
+        {
+          "array_stride": 16,
+          "matrix_stride": null,
+          "name": "__member0",
+          "offset": 0,
+          "type": "vec4"
+        }
+      ],
+      "name": "StructuredBuffer"
+    },
+    {
+      "binding": 2,
+      "members": [
+        {
+          "array_stride": 16,
+          "matrix_stride": null,
+          "name": "__member0",
+          "offset": 0,
+          "type": "vec4"
+        }
+      ],
+      "name": "RWStructuredBuffer"
+    }
+  ],
+  "stage": "comp",
+  "ubos": [],
+  "variant": "default"
+}

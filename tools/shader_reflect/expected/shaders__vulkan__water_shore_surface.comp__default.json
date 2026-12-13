@@ -1,0 +1,71 @@
+{
+  "defines": [],
+  "outputs": [],
+  "shader": "shaders/vulkan/water_shore_surface.comp",
+  "ssbos": [
+    {
+      "binding": 0,
+      "members": [
+        {
+          "array_stride": 4,
+          "matrix_stride": null,
+          "name": "__member0",
+          "offset": 0,
+          "type": "float"
+        }
+      ],
+      "name": "StructuredBuffer"
+    },
+    {
+      "binding": 1,
+      "members": [
+        {
+          "array_stride": 4,
+          "matrix_stride": null,
+          "name": "__member0",
+          "offset": 0,
+          "type": "float"
+        }
+      ],
+      "name": "RWStructuredBuffer"
+    }
+  ],
+  "stage": "comp",
+  "ubos": [
+    {
+      "binding": 2,
+      "members": [
+        {
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "side",
+          "offset": 0,
+          "type": "int"
+        },
+        {
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "pad0",
+          "offset": 4,
+          "type": "int"
+        },
+        {
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "pad1",
+          "offset": 8,
+          "type": "int"
+        },
+        {
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "pad2",
+          "offset": 12,
+          "type": "int"
+        }
+      ],
+      "name": "Params_std140"
+    }
+  ],
+  "variant": "default"
+}

@@ -3,7 +3,7 @@
   "outputs": [
     {
       "location": 0,
-      "name": "FragColor",
+      "name": "entryPointParam_main",
       "type": "vec4"
     }
   ],
@@ -99,14 +99,14 @@
           "type": "vec4"
         },
         {
-          "array_stride": 16,
+          "array_stride": null,
           "matrix_stride": null,
           "name": "fowCircles",
           "offset": 144,
-          "type": "vec4"
+          "type": "_77"
         }
       ],
-      "name": "CloudFxParams"
+      "name": "CloudFxParams_std140"
     }
   ],
   "variant": "default"

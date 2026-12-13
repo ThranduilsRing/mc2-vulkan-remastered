@@ -261,7 +261,7 @@ def main():
     else:
         scanner = import_module("check-binding-slots")
         _, blocks = scanner.scan_glsl(args.root)
-        stages_seen = {rel for _, rel in scanner.walk(args.root, [scanner.GLSL_DIR], scanner.GLSL_EXT)}
+        stages_seen = {rel for _, rel in scanner.stages(args.root)}
         occupancy = {}
         for b in blocks:
             occupancy.setdefault(f"set{b['set']}:binding{b['binding_token']}", []).append(

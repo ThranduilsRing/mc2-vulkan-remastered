@@ -7,21 +7,14 @@
       "binding": 1,
       "members": [
         {
-          "array_stride": null,
-          "matrix_stride": null,
-          "name": "culled",
-          "offset": 0,
-          "type": "uint"
-        },
-        {
           "array_stride": 4,
           "matrix_stride": null,
-          "name": "visible",
-          "offset": 4,
+          "name": "__member0",
+          "offset": 0,
           "type": "uint"
         }
       ],
-      "name": "Visibility"
+      "name": "RWStructuredBuffer"
     },
     {
       "binding": 2,
@@ -29,12 +22,12 @@
         {
           "array_stride": 112,
           "matrix_stride": null,
-          "name": "instances",
+          "name": "__member0",
           "offset": 0,
-          "type": "_367"
+          "type": "_220"
         }
       ],
-      "name": "Instances"
+      "name": "StructuredBuffer"
     },
     {
       "binding": 3,
@@ -42,12 +35,12 @@
         {
           "array_stride": 32,
           "matrix_stride": null,
-          "name": "types",
+          "name": "__member0",
           "offset": 0,
-          "type": "_400"
+          "type": "_271"
         }
       ],
-      "name": "TypeBounds"
+      "name": "StructuredBuffer"
     }
   ],
   "stage": "comp",

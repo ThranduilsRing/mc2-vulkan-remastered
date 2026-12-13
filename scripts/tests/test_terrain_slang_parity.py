@@ -173,6 +173,7 @@ _SPELLING = [(r"\bvec([234])\b", r"float\1"), (r"\bivec([234])\b", r"int\1"), (r
              (r"sampler2D u_localShadowAtlas", "Sampler2D<float4> u_localShadowAtlas"),
              (r"float4 g = textureGather\(u_localShadowAtlas, uv, 0\);",
               "#ifdef MC2_OBJECT_TERRAIN_GRID float4 g = u_localShadowAtlas.GatherRed(uv); "
+              "#elif defined(TERRAIN_COMPATIBILITY) float4 g = u_localShadowAtlas.Gather(uv); "
               "#else float4 g = terrainGatherRed(u_localShadowAtlas, uv);")]
 
 
@@ -189,12 +190,7 @@ def _code(text, spell):
 def test_light_pool_attenuation_slang_matches_glsl():
     glsl = (ROOT / "shaders/include/light_pool_attenuation.hglsl").read_text(encoding="utf-8")
     slang = (VK / "terrain/light_pool_attenuation.slang").read_text(encoding="utf-8")
-    for branch in (1, 2):
-        source = re.sub(r"#ifdef TERRAIN_COMPATIBILITY\n(.*?)#else\n(.*?)#endif\n",
-                        lambda match: match[branch], slang, flags=re.S)
-        # Slang's single-argument Gather reads red without requesting an offset capability.
-        source = source.replace("u_localShadowAtlas.Gather(uv)", "u_localShadowAtlas.Gather(uv, 0)")
-        assert _code(source, False) == _code(glsl, True)
+    assert _code(slang, False) == _code(glsl, True)
 
 
 def test_terrain_light_pool_slang_carries_main_light_logic():
