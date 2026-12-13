@@ -23,7 +23,7 @@
           "type": "vec4"
         }
       ],
-      "name": "LegacyFrameUBO"
+      "name": "LegacyFrameUBO_std140"
     }
   ],
   "variant": "default"

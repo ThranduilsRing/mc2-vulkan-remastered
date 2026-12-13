@@ -80,7 +80,10 @@ VSOut main([[vk::location(0)]] float3 a_position,
     VSOut output;
     // gl_DrawIDARB: slangc has no SV_DrawID semantic; the SPIR-V DrawIndex built-in
     // (DrawParameters capability, already in the GLSL module) is loaded directly.
-    uint drawID = spirv_asm { result : $$uint = OpLoad builtin(DrawIndex:uint) };
+    uint drawID = spirv_asm {
+        OpCapability DrawParameters;
+        result : $$uint = OpLoad builtin(DrawIndex:uint)
+    };
     GpuStaticPropInstance inst = uInstances[uFrame.instBase + int(instanceID)];
     // Row-vector * M — identical to the GL VS (Stuff std430 column-major convention).
     float4 worldStuff = mul(float4(a_position, 1.0), transpose(inst.modelMatrix));

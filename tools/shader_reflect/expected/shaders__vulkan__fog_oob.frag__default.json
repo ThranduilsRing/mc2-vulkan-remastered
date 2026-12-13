@@ -3,7 +3,7 @@
   "outputs": [
     {
       "location": 0,
-      "name": "outFog",
+      "name": "entryPointParam_main",
       "type": "vec4"
     }
   ],
@@ -64,7 +64,7 @@
           "type": "float"
         }
       ],
-      "name": "FogOobParams"
+      "name": "FogOobParams_std140"
     }
   ],
   "variant": "default"

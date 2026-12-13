@@ -1,0 +1,111 @@
+{
+  "defines": [],
+  "outputs": [],
+  "shader": "shaders/vulkan/water_cull_pack.comp",
+  "ssbos": [
+    {
+      "binding": 0,
+      "members": [
+        {
+          "array_stride": 64,
+          "matrix_stride": null,
+          "name": "__member0",
+          "offset": 0,
+          "type": "_91"
+        }
+      ],
+      "name": "StructuredBuffer"
+    },
+    {
+      "binding": 1,
+      "members": [
+        {
+          "array_stride": 8,
+          "matrix_stride": null,
+          "name": "__member0",
+          "offset": 0,
+          "type": "_539"
+        }
+      ],
+      "name": "StructuredBuffer"
+    },
+    {
+      "binding": 2,
+      "members": [
+        {
+          "array_stride": 48,
+          "matrix_stride": null,
+          "name": "__member0",
+          "offset": 0,
+          "type": "_609"
+        }
+      ],
+      "name": "RWStructuredBuffer"
+    },
+    {
+      "binding": 4,
+      "members": [
+        {
+          "array_stride": 4,
+          "matrix_stride": null,
+          "name": "__member0",
+          "offset": 0,
+          "type": "uint"
+        }
+      ],
+      "name": "RWStructuredBuffer"
+    }
+  ],
+  "stage": "comp",
+  "ubos": [
+    {
+      "binding": 3,
+      "members": [
+        {
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "c0",
+          "offset": 0,
+          "type": "vec4"
+        },
+        {
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "c1",
+          "offset": 16,
+          "type": "vec4"
+        },
+        {
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "c2",
+          "offset": 32,
+          "type": "vec4"
+        },
+        {
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "c3",
+          "offset": 48,
+          "type": "vec4"
+        },
+        {
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "misc0",
+          "offset": 64,
+          "type": "vec4"
+        },
+        {
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "misc1",
+          "offset": 80,
+          "type": "ivec4"
+        }
+      ],
+      "name": "WaterCullParams_std140"
+    }
+  ],
+  "variant": "default"
+}

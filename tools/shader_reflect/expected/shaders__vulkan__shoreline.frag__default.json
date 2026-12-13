@@ -29,7 +29,7 @@
           "type": "float"
         }
       ],
-      "name": "ShorelineFxParams"
+      "name": "ShorelineFxParams_std140"
     }
   ],
   "variant": "default"

@@ -1,0 +1,62 @@
+{
+  "defines": [],
+  "outputs": [],
+  "shader": "shaders/vulkan/rt_scene_probe.comp",
+  "ssbos": [
+    {
+      "binding": 1,
+      "members": [
+        {
+          "array_stride": 16,
+          "matrix_stride": null,
+          "name": "__member0",
+          "offset": 0,
+          "type": "vec4"
+        }
+      ],
+      "name": "StructuredBuffer"
+    },
+    {
+      "binding": 2,
+      "members": [
+        {
+          "array_stride": 16,
+          "matrix_stride": null,
+          "name": "__member0",
+          "offset": 0,
+          "type": "vec4"
+        }
+      ],
+      "name": "RWStructuredBuffer"
+    },
+    {
+      "binding": 3,
+      "members": [
+        {
+          "array_stride": 48,
+          "matrix_stride": null,
+          "name": "__member0",
+          "offset": 0,
+          "type": "_70"
+        }
+      ],
+      "name": "StructuredBuffer"
+    },
+    {
+      "binding": 4,
+      "members": [
+        {
+          "array_stride": 4,
+          "matrix_stride": null,
+          "name": "__member0",
+          "offset": 0,
+          "type": "uint"
+        }
+      ],
+      "name": "StructuredBuffer"
+    }
+  ],
+  "stage": "comp",
+  "ubos": [],
+  "variant": "default"
+}

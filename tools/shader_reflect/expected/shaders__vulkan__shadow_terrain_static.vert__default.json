@@ -44,7 +44,7 @@
           "type": "int"
         }
       ],
-      "name": "ShadowFrameUBO"
+      "name": "ShadowFrameUBO_std140"
     }
   ],
   "variant": "default"

@@ -17,7 +17,6 @@
 #include "mover_shadow.slang"
 #endif
 
-#endif
 [[vk::binding(2, 1)]] Sampler2D<float4> u_colormap;
 // CEMENT/ROAD: the VK-owned copy-once import of the GL cement atlas (REPEAT sampler) +
 // the map-load snapshot of the GL per-vertex cement-word SSBO (GL binding 25).
