@@ -1,6 +1,7 @@
 // Editor objects: DropZone, Brain and Pilot construction, copy, save / load and pilot initialisation (and the pilot data-loss warning).
 // Declared in the class headers; shared names in EditorObjects_internal.h.
 #include "EditorObjects_internal.h"
+#include "EditorBounds.h"
 
 
 // loud, unconditional data-loss warning (rare;
@@ -420,6 +421,14 @@ void Pilot::initPilots()
 				// Pilot .fit missing — skip rather than crash.  The editor's pilot
 				// assignment dialog will just have fewer options.
 				continue;
+			}
+
+			// 043-C1: a mod catalog with more than MAX_PILOT pilots used to write past the
+			// array (the old check ran after the increment, on goodCount only).
+			if ( !EditorBounds::HasRoom( *counter, MAX_PILOT ) )
+			{
+				pilotFile.close();
+				break;
 			}
 
 			infos[*counter].fileName = new char[strlen( pilotFileName ) + 1];

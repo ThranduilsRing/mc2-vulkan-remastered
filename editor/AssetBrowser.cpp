@@ -132,7 +132,7 @@ void AssetBrowser::Draw()
 
         // Gather this group's object names once.
         const char* names[512] = { 0 };
-        int n = 0;
+        int n = 512;   // capacity of names[] (041-C5)
         mgr->getBuildingNamesInGroup(g, names, n);
         const int cap = (count <= 512) ? count : 512;
         if (n > cap) n = cap;
