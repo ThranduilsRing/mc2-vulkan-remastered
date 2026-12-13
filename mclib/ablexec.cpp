@@ -412,6 +412,7 @@ void pushByte (char value) {
 	if (g_ablExec->tos + 1 >= g_ablExec->stackLimit)
 		runtimeError(ABL_ERR_RUNTIME_STACK_OVERFLOW);
 	StackItemPtr valuePtr = ++g_ablExec->tos;
+	valuePtr->address = nullptr;  // clear the upper bytes: Boolean/Char items are also read through .integer
 	valuePtr->byte = value;
 }
 
