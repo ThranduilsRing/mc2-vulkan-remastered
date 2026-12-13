@@ -24,7 +24,11 @@ if [ $BRC -ne 0 ]; then echo "$S FAIL build=$BRC" > $W/last-result.txt; exit 1; 
 B=$W/build; R=$W/run; rm -rf $R; mkdir -p $R/shaders/vulkan
 cp $B/mc2 $B/crashpad_handler $R/; cp $B/shaders/vulkan/*.spv $R/shaders/vulkan/
 for d in assets data lib paks vulkan; do ln -s $G/$d $R/$d; done
-for f in hiprefs.cfg minprefs.cfg orgprefs.cfg prefs.cfg system.cfg; do cp $SEED/$f $R/ 2>/dev/null; done
+# SEED-PREFS-BEGIN (tests extract this block): the seed run dir can vanish; fall back to the stock install's cfg files
+PSRC=$SEED
+if [ ! -d "$SEED" ]; then PSRC=$G; echo "mac_farm_job: seed dir $SEED missing, seeding prefs from stock install $G" | tee -a $RES/build.log; fi
+for f in hiprefs.cfg minprefs.cfg orgprefs.cfg prefs.cfg system.cfg; do cp "$PSRC/$f" $R/ 2>/dev/null || echo "mac_farm_job: no $f in $PSRC" | tee -a $RES/build.log; done
+# SEED-PREFS-END
 mkdir -p $R/mods
 export DYLD_LIBRARY_PATH=$R/lib VK_DRIVER_FILES=$R/vulkan/icd.d/libkosmickrisp_icd.json SDL_VULKAN_LIBRARY=$R/lib/libvulkan.1.dylib SDL_MAC_BACKGROUND_APP=1
 cd $R
