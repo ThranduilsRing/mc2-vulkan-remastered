@@ -192,7 +192,7 @@ bool GameRulesDialog::init()
 	return true;
 }
 
-void GameRulesDialog::begin( const mc2::rules::GameRules& start, bool campaignStart )
+void GameRulesDialog::begin( const mc2::rules::GameRules& start, bool campaignStart, const std::optional<std::string>& stagedMod )
 {
 	working = start;
 	editMods = campaignStart;
@@ -208,8 +208,8 @@ void GameRulesDialog::begin( const mc2::rules::GameRules& start, bool campaignSt
 	aiHold = 0;
 	ammoUnlimited = prefs.useUnlimitedAmmo;
 	// The compatibility base is picked from the campaign's manifest; shown read-only (upper case: see the value buttons).
-	std::string base = PlayerFrontEnd::activeBase();
-	campaignBase = PlayerFrontEnd::activeModId().empty() ? std::string{} : base;
+	std::string base = stagedMod ? PlayerFrontEnd::baseOfCampaign( *stagedMod ) : PlayerFrontEnd::activeBase();
+	campaignBase = ( stagedMod ? stagedMod->empty() : PlayerFrontEnd::activeModId().empty() ) ? std::string{} : base;
 	for (char& c : base) c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
 	modsTitle = "MODS - BASE: " + (base.empty() ? std::string("NONE") : base);
 	status = RUNNING;
