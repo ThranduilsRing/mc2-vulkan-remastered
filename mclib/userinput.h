@@ -594,7 +594,7 @@ class UserInput
 		void setMouseFrame (long frameNum)
 		{
 			mouseFrame = frameNum;
-			syncNativeCursor();
+			nativeCursorDirty = true;	// recorded like setMouseCursor: the frame's final state reaches the OS once, in presentNativeCursor
 		}
 
 		void syncNativeCursor();
