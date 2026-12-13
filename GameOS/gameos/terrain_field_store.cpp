@@ -75,7 +75,7 @@ bool TerrainFieldStore::setHeight(const float* elevations, int mapSide) {
     height_.assign(elevations, elevations + static_cast<size_t>(mapSide) * static_cast<size_t>(mapSide));
     mapSide_ = mapSide;
     patches_.clear();   // a whole new field is a new bake, not a patch
-    heightVersion_ = nextVersion();
+    heightGeneration_ = heightVersion_ = nextVersion();
     return true;
 }
 

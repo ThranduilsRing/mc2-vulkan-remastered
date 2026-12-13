@@ -207,6 +207,7 @@ if(MC2_VULKAN)
         list(APPEND SOURCES vulkan_terrain_island_images.cpp)
         list(APPEND SOURCES vulkan_terrain_island_run.cpp)
         list(APPEND SOURCES vulkan_terrain_island_overlay.cpp)
+        list(APPEND SOURCES vulkan_terrain_cache.cpp)
         # VK-P14 MECH TIER-1: the mech island — the FIRST VK-native SKINNED region.
         # Co-writes the GL mech batcher's visible instances IN-PLACE into the SHARED
         # scene GBuffer (color MRT0 + normal MRT1 a=0.0 + shared depth), VK-skinned

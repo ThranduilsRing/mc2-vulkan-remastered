@@ -3,9 +3,9 @@
 # Where each gate is read, what the smoke runner forwards and what tier1_env_vars.md says are not here: ask
 # tools/repo_intel (env_var, gate_status), which scan the sources.
 generator_version: "3.0.0"
-gate_count: 425
+gate_count: 428
 registry_entry_count: 120
-verified_count: 412
+verified_count: 415
 flags:
   - name: MC2_ABL_ARG_GUARD
     kind: Bool
@@ -2490,6 +2490,33 @@ flags:
     rule: DefOnAtoiNZ
     owner: code
     doc: "TACTIC-WEIGHTS-A: load [Tactics] block from <missionName>_ai.fit into tacticWeights[]."
+    verified: true
+  - name: MC2_TERRAIN_CACHE
+    kind: Int
+    default: 1
+    rule: Prefix
+    owner: terrain
+    doc: "World-space terrain material cache (0 off, 1 on, 2 on with a level tint)."
+    range: {lo: 0, hi: 2, style: clamp}
+    smoke_passthrough: true
+    verified: true
+  - name: MC2_TERRAIN_CACHE_DETAIL
+    kind: Int
+    default: 2
+    rule: Prefix
+    owner: terrain
+    doc: "TERRAIN-CACHE-PROTO: near detail: 0 cached only, 1 live high-pass, 2 live normal and material AO."
+    range: {lo: 0, hi: 2, style: clamp}
+    smoke_passthrough: true
+    verified: true
+  - name: MC2_TERRAIN_CACHE_TEXEL
+    kind: Int
+    default: 50
+    rule: Prefix
+    owner: terrain
+    doc: "TERRAIN-CACHE-PROTO: finest cache texel in 1/100 world unit."
+    range: {lo: 12, hi: 400, style: clamp}
+    smoke_passthrough: true
     verified: true
   - name: MC2_TERRAIN_CONTROLMAP
     kind: Bool

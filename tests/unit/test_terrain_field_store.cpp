@@ -123,6 +123,19 @@ TEST_CASE("terrain fields: a height patch lands row by row and changes the versi
     CHECK(store.height()[0] == 0);
 }
 
+TEST_CASE("terrain fields: a whole-field replacement changes the generation, a patch keeps it (terrain material cache key)") {
+    mc2terrain::TerrainFieldStore store;
+    std::vector<float> map(4 * 4, 0.0f);
+    REQUIRE(store.setHeight(map.data(), 4));
+    const uint64_t g0 = store.heightGeneration();
+    const float block[] = {1, 2, 3, 4};
+    REQUIRE(store.patchHeight(block, 2, 1, 1, 1, 4));
+    CHECK(store.heightGeneration() == g0);
+    // Another mission of the same size: identical dimensions, new content.
+    REQUIRE(store.setHeight(map.data(), 4));
+    CHECK(store.heightGeneration() != g0);
+}
+
 TEST_CASE("terrain fields: malformed writes are rejected and keep the previous field") {
     mc2terrain::TerrainFieldStore store;
     std::vector<float> map(3 * 3, 5.0f);
