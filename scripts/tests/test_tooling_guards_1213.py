@@ -17,7 +17,7 @@ import lane_slot  # noqa: E402
 
 
 def _git(cwd, *a):
-    r = subprocess.run(["git", "-C", str(cwd), *a], capture_output=True, text=True)
+    r = subprocess.run(["git", "-C", str(cwd), *a], capture_output=True, text=True)  # background-launch: allow git helper on temp fixture repos; captured stdio, no game, no window
     assert r.returncode == 0, r.stdout + r.stderr
     return r.stdout.strip()
 
