@@ -1651,15 +1651,20 @@ int	LogisticsSaveDialog::handleMessage( unsigned long what, unsigned long who )
 			}
 			else
 				tmpName = edits[0].entry();
+			bool found = false;
 			for ( int i = 0; i < gameListBox.GetItemCount(); i++ )
 			{
 				const char* pFileName = (static_cast<aLocalizedListItem*>(gameListBox.GetItem(i)))->getHiddenText();
 				if ( mc2::str::iequals( tmpName, mc2::str::from_c( pFileName ) ) )
 				{
 					selectedName = mc2::str::from_c( pFileName );
+					found = true;
 					break;
 				}
 			}
+			// The prompt names the typed entry and the YES branch deletes selectedName: they must be the same save, never a stale selection.
+			if ( !found )
+				return 0;
 			const std::string promptString = mc2msg::message<IDS_DIALOG_DELETE_PROMPT>( tmpName );
 
 			LogisticsOKDialog::instance()->setText( IDS_DIALOG_QUIT_PROMPT,
