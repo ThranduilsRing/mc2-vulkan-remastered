@@ -54,19 +54,34 @@ TEST_CASE("contact visibility: resolved quality and visual overrides share one t
     CHECK(state.sensorLevel() == 0);
 }
 
-TEST_CASE("contact visibility: display holds visual contact for one second without altering LOS")
+TEST_CASE("contact visibility: display holds visual contact for kModelHold without altering LOS")
 {
     mc2::DisplayContactHold hold;
     const auto none = mc2::contactVisibility(CONTACT_NONE);
     CHECK_FALSE(hold.update(none, 0.0f).model);
     CHECK(hold.update(mc2::contactVisibility(CONTACT_VISUAL), 2.0f).model);
-    CHECK(hold.update(none, 2.99f).model);
+    CHECK(hold.update(none, 3.99f).model);
     CHECK_FALSE(none.model);
-    CHECK_FALSE(hold.update(none, 3.0f).model);
-    CHECK(hold.update(mc2::contactVisibility(CONTACT_VISUAL), 4.0f).model);
-    CHECK(hold.update(mc2::contactVisibility(CONTACT_VISUAL), 4.9f).model);
-    CHECK(hold.update(none, 5.8f).shadow);
+    CHECK_FALSE(hold.update(none, 4.0f).model);
+    CHECK(hold.update(mc2::contactVisibility(CONTACT_VISUAL), 5.0f).model);
+    CHECK(hold.update(mc2::contactVisibility(CONTACT_VISUAL), 5.9f).model);
+    CHECK(hold.update(none, 6.8f).shadow);
     CHECK_FALSE(hold.update(none, 0.0f).model); // mission clock reset
+}
+
+TEST_CASE("contact visibility: LOS that flips faster than the model hold never pops the model after acquisition")
+{
+    mc2::DisplayContactHold hold;
+    const auto visual = mc2::contactVisibility(CONTACT_VISUAL), none = mc2::contactVisibility(CONTACT_NONE);
+    int changes = 0, last = 0;
+    for (int frame = 0; frame < 60 * 40; ++frame) {
+        const float t = frame / 60.0f;
+        // mc2_01 contacts 715-722: LOS flips every 0.06-1 s (here: 0.1 s on every 0.7 s).
+        const auto shown = hold.update(std::fmod(t, 0.7f) < 0.1f ? visual : none, t);
+        const int level = shown.model ? 2 : shown.blip ? 1 : 0;
+        if (level != last) { ++changes; last = level; }
+    }
+    CHECK(changes == 1); // the single acquisition
 }
 
 TEST_CASE("contact visibility: sensor edge lingers without granting visual identification")

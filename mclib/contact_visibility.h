@@ -23,18 +23,21 @@ constexpr ContactVisibility contactVisibility(int quality, bool visualOverride =
 // pop between model and icon.
 struct DisplayContactHold {
     static constexpr float kHold = 1.0f;
-    float lastSeen = -2.0f;
+    // A model that was in view stays in view this long after the last LOS frame (GAMEPLAY-04.1): mc2_01 contacts under canopy and at
+    // ridges flip LOS every 0.06-1 s for tens of seconds, so a 1 s hold still popped the model once per second.
+    static constexpr float kModelHold = 2.0f;
+    float lastSeen = -100.0f;
     float lastDetected = -2.0f;
     float lastChange = -2.0f;
     int shownLevel = 0; // 0 nothing, 1 sensor icon, 2 model
     ContactVisibility detected, shown;
     ContactVisibility update(ContactVisibility contact, float now) {
-        if (now < lastSeen) lastSeen = -2.0f;
+        if (now < lastSeen) lastSeen = -100.0f;
         if (now < lastDetected) lastDetected = -2.0f;
         if (now < lastChange) { lastChange = -2.0f; shownLevel = 0; shown = {}; }
         if (contact.blip) { lastDetected = now; detected = contact; }
         if (contact.model) lastSeen = now;
-        const ContactVisibility want = now - lastSeen < kHold ? contactVisibility(CONTACT_VISUAL)
+        const ContactVisibility want = now - lastSeen < kModelHold ? contactVisibility(CONTACT_VISUAL)
             : !contact.blip && now - lastDetected < kHold ? detected : contact;
         const int level = want.model ? 2 : want.blip ? 1 : 0;
         if (level != shownLevel) {
