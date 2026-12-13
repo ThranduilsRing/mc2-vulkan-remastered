@@ -145,6 +145,8 @@ bool Unit::save( FitIniFile* file, int WarriorNumber )
 	int playerNum = appearance()->teamId;
 	file->writeIdBoolean( "PlayerPart", playerNum == EDITOR_TEAM1 ? true : false );
 	file->writeIdChar( "MyIcon", 0 );
+	if (playerNum < 0 || playerNum >= 8)
+		return false;   // no commander slot: never index m_playerArray out of range
 	int teamNum = EditorData::instance->PlayersRef().PlayerRef(playerNum).DefaultTeam();
 	file->writeIdChar( "TeamID", teamNum );
 	file->writeIdChar( "CommanderID",playerNum );

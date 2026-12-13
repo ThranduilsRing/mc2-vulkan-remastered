@@ -10,6 +10,9 @@ float CliffTerrainAngle = 45.0f;
 // MOVE dirty/rebuild helpers
 //-------------------------------------------------------------------------------------------------
 static bool s_moveDirty = false;
+// Set when the last MOVE rebuild failed because the mission itself cannot be represented (not a size limit):
+// save() refuses before touching the files on disk.
+static bool s_moveInvalid = false;
 
 /*static*/ void EditorData::MarkMoveDataDirty()
 {
@@ -57,6 +60,7 @@ static bool s_moveDirty = false;
 //-------------------------------------------------------------------------------------------------
 /*static*/ bool EditorData::RebuildMoveFromCurrentTerrain(std::string* errorOut)
 {
+	s_moveInvalid = false;
 	auto SetError = [&](const char* msg) {
 		if (errorOut) *errorOut = msg;
 		printf("[MOVE_REBUILD] FAIL: %s\n", msg); fflush(stdout);
@@ -78,6 +82,7 @@ static bool s_moveDirty = false;
 		char buf[128];
 		snprintf(buf, sizeof(buf), "Terrain side %d is not whole 20-vertex blocks (20k or 20k+1 vertices).", vertexSide);
 		SetError(buf);
+		s_moveInvalid = true;
 		return false;
 	}
 	gosASSERT((moveSide % SECTOR_DIM) == 0);          // MOVE global-map sector contract
@@ -247,6 +252,7 @@ static bool s_moveDirty = false;
 		char buf[160];
 		snprintf(buf, sizeof(buf), "Too many gates, walls and bridges for MOVE: %ld > %d.", numSpecials, (int)MAX_SPECIAL_AREAS);
 		SetError(buf);
+		s_moveInvalid = true;
 		return false;
 	}
 	std::vector<GameObjectFootPrint> footPrintStore((size_t)numSpecials);   // zero-initialised
@@ -342,6 +348,33 @@ bool EditorData::save( const char* fileName, bool quickSave )
 {
 	EditorInterface::instance()->SetBusyMode();
 
+	// Pre-flight: refuse before any file is renamed or written, so a refused save leaves the mission on disk untouched.
+	// A map too large for MOVE keeps the old behaviour (saved without MOVE); an unrepresentable one is refused.
+	if (!quickSave)
+	{
+		std::string moveErr;
+		if (EditorObjectMgr::instance() && EditorObjectMgr::instance()->firstUnitWithInvalidCommander())
+		{
+			const char* msg = "A unit has no commander (team must be 0-7). Set its team in the inspector, then save again.";
+			EditorDataTrace("EditorData::save: refused, %s", msg);
+			printf("[SAVE_REFUSED v1] reason=unit_no_commander\n");
+			fflush(stdout);
+			if (!g_cliSuppressModals) AfxMessageBox(msg);
+			EditorInterface::instance()->UnsetBusyMode();
+			return false;
+		}
+		RebuildMoveIfDirty(&moveErr);
+		if (s_moveInvalid)
+		{
+			EditorDataTrace("EditorData::save: refused, MOVE cannot be built: %s", moveErr.c_str());
+			printf("[SAVE_REFUSED v1] reason=move_invalid detail=%s\n", moveErr.c_str());
+			fflush(stdout);
+			if (!g_cliSuppressModals) AfxMessageBox(moveErr.c_str());
+			EditorInterface::instance()->UnsetBusyMode();
+			return false;
+		}
+	}
+
 	setMapName( fileName );
 	
 	char path[256];
@@ -417,12 +450,7 @@ bool EditorData::save( const char* fileName, bool quickSave )
 	bool moveRebuildOk = false;
 	if (!quickSave)
 	{
-		std::string moveErr;
-		RebuildMoveIfDirty(&moveErr);
-		if (!moveErr.empty()) {
-			// Rebuild was attempted and failed -- save proceeds without MOVE data.
-			EditorDataTrace("EditorData::save: MOVE rebuild failed: %s", moveErr.c_str());
-		}
+		// The pre-flight at the top of save() already rebuilt MOVE if it was dirty.
 		// True if MOVE was loaded from disk, or if dirty rebuild just succeeded.
 		moveRebuildOk = IsMoveDataReadyForFullSave();
 		EditorDataTrace("EditorData::save: after MOVE block: moveRebuildOk=%d GameMap=%p",
@@ -785,7 +813,7 @@ bool EditorData::saveMissionFitFileStuff( FitIniFile &fitFile )
 	bRetVal = land->save( &fitFile ) && bRetVal;
 
 	EditorDataTrace("EditorData::saveMissionFitFileStuff: saveMechs");
-	EditorObjectMgr::instance()->saveMechs( fitFile );
+	bRetVal = EditorObjectMgr::instance()->saveMechs( fitFile ) && bRetVal;
 	EditorDataTrace("EditorData::saveMissionFitFileStuff: saveDropZones");
 	EditorObjectMgr::instance()->saveDropZones( fitFile );
 	EditorDataTrace("EditorData::saveMissionFitFileStuff: saveForests");

@@ -338,25 +338,43 @@ bool  EditorObjectMgr::loadMechs( FitIniFile& file )
 	
 }
 
+const Unit* EditorObjectMgr::firstUnitWithInvalidCommander() const
+{
+	for ( UNIT_LIST::const_iterator iter = units.begin(); iter != units.end(); iter++ )
+	{
+		const int alignment = (*iter)->getAlignment();
+		if (alignment < 0 || alignment >= 8/*max players*/)
+			return *iter;
+	}
+	return nullptr;
+}
+
 bool		EditorObjectMgr::saveMechs( FitIniFile& file )
 {
 	EditorObjMgrTrace("EditorObjectMgr::saveMechs: enter units.Count=%d", static_cast<int>(units.size()));
 	file.writeBlock( "Warriors" );
+	bool invalidCommander = false;
 
 	UNIT_LIST unitsByPlayer[8/*max players*/];
 	{
 		for ( UNIT_LIST::iterator iter = units.begin(); iter != units.end(); iter++ )
 		{
 			int alignment = (*iter)->getAlignment();
-			if (8/*max players*/ > alignment)
+			if (alignment >= 0 && 8/*max players*/ > alignment)
 			{
 				unitsByPlayer[alignment].push_back((*iter));
 			}
 			else 
 			{
-				assert(false);
+				// A Neutral (-1) or out-of-range unit has no commander slot; the game expects 0..7.
+				invalidCommander = true;
 			}
 		}
+	}
+	if (invalidCommander)
+	{
+		EditorObjMgrTrace("EditorObjectMgr::saveMechs: refused, a unit alignment is outside [0,8)");
+		return false;
 	}
 
 	UNIT_LIST reorderedUnits;
