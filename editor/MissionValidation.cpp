@@ -366,7 +366,7 @@ std::vector<MissionCheck> MissionValidator::ValidateForPakSave() {
             badAlignCount);
         push("invalid_alignment",
              "All unit alignments are valid (0-7)",
-             MissionCheckSeverity::Warning,
+             MissionCheckSeverity::Blocking,
              alignOk,
              ChecklistAction::None,
              ldetails);

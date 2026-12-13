@@ -180,6 +180,10 @@ bool EditorInterface::applyObjectAlignment( EditorObject* obj, int newTeam )
 	if ( newTeam < -1 || newTeam > 7 )
 		return false;
 
+	// A unit needs a commander slot (0..7); only buildings may be Neutral.
+	if ( newTeam < 0 && dynamic_cast<Unit*>(obj) )
+		return false;
+
 	// No-op if unchanged -- never push an empty undo entry.
 	if ( obj->getAlignment() == newTeam )
 		return false;
