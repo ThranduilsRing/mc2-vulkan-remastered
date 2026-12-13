@@ -251,6 +251,16 @@ def build_parser() -> argparse.ArgumentParser:
     return ap
 
 
+def guard_tu(tu, before, mtime_ns):
+    """Never keep a clang-tidy edit to a driver TU: put back the bytes it had BEFORE the run (never `git checkout`, which
+    would also throw away the user's uncommitted edits to a TU that was already dirty)."""
+    if read_bytes(tu) != before:
+        path = os.path.join(ROOT, tu)
+        with open(path, "wb") as fh:
+            fh.write(before)
+        os.utime(path, ns=(mtime_ns, mtime_ns))
+
+
 def run_batch(args):
     """One batch. -> (exit code, True when no candidate header is left)."""
     tree_abs = os.path.join(ROOT, args.tree)
@@ -322,9 +332,9 @@ def run_batch(args):
             cmd = rts.tidy_command(exe, args.tree, tu, checks=checks, fix=True)
             cmd.insert(-1, "--line-filter=" + line_filter([h]))
             cmd = [c for c in cmd if not c.startswith("--header-filter")] + ["--header-filter=.*"]
+            tu_before, tu_mtime = read_bytes(tu), os.stat(os.path.join(ROOT, tu)).st_mtime_ns
             subprocess.run(cmd, cwd=ROOT, capture_output=True, text=True, **console_child.child_kwargs(redirected=True))
-            if rts.git("diff", "--numstat", "--", tu).strip():        # the line filter should prevent this; never keep a TU edit
-                rts.restore_file(tu, os.stat(os.path.join(ROOT, tu)).st_mtime_ns)
+            guard_tu(tu, tu_before, tu_mtime)
             if read_bytes(h) != orig[h]:
                 edited[h] = read_bytes(h)
                 break
