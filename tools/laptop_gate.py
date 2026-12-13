@@ -914,6 +914,17 @@ def cooked_source(repo, rel, kind):
     return next((root / rel for root in roots if (root / rel).is_file()), roots[0] / rel)
 
 
+def golden_material_files():
+    """The 14 golden terrain material files (scripts/terrain_materials.json, sha1-pinned), read-only from the PC's golden install,
+    to the laptop's A: drive at the path deploy_payload.GOLDEN_MATERIAL_ROOT expects (12-12: the laptop nightly deploy failed on the
+    missing mat0_normal.tga)."""
+    root = Path("A:/Games/mc2-opengl/mc2-win64-v0.4c")
+    path = next((r / "scripts/terrain_materials.json" for r in (Path(__file__).resolve().parents[1], PC_REPO)
+                 if (r / "scripts/terrain_materials.json").is_file()), None)
+    manifest = json.loads(path.read_text(encoding="utf-8")) if path else {}
+    return [("drv/A/Games/mc2-opengl/mc2-win64-v0.4c/" + rel, root / rel) for rel in sorted(manifest)]
+
+
 def provision_files():
     """Map laptop paths to PC helpers and generated deploy inputs from current sources."""
     repo = Path(__file__).resolve().parents[1]
@@ -924,6 +935,7 @@ def provision_files():
 
     return ([("bin/laptop_gate.py", Path(__file__).resolve())] + [("bin/" + Path(h).name, repo / h) for h in HELPERS]
             + [(CATALOG_DST, source(CATALOG, repo, PC_REPO, PC_SEED, PC_V04))]
+            + golden_material_files()
             + [(f"{clone}/{rel}", cooked_source(repo, rel, kind))
                for kind in ("published", "worktree") for rel in cooked_extra(kind, repo)])
 
