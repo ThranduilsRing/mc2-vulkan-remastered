@@ -35,7 +35,8 @@ import gate_reuse
 ROOT = Path(__file__).resolve().parents[1]
 #: Drive holding installs and proofs. The laptop gate overrides this with a local folder.
 from smoke_lib.paths import ASSET_STORE_ROOT, WRITE_DRIVE
-from smoke_lib import crash_delta, timed_row
+from smoke_lib import crash_delta
+from smoke_lib import timed_row
 EROOT = os.environ.get("MC2_GATE_EROOT", WRITE_DRIVE).rstrip("/\\")
 #: The one determinism row that keeps a window and a GPU (a guard for the windowed path); the others run headless.
 WINDOWED_DETERMINISM = "mc2_10"
