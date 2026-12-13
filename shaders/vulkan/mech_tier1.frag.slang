@@ -151,9 +151,10 @@ FSOut main([[vk::location(0)]] float2 vUv,
             float nr = max(dot(Nshade, Lr), 0.0);
             float hemi = 0.5 + 0.5 * Nshade.z;
             float3 amb = lerp(float3(0.16), float3(0.42, 0.44, 0.48), hemi) * 0.65;
-            float3 diff = amb + float3(1.00, 0.98, 0.95) * 0.85 * nk
+            // glslang folded the key and rim RGB scales before float32 conversion.
+            float3 diff = amb + float3(0.85, 0.833, 0.8075) * nk
                             + float3(0.75, 0.80, 0.90) * 0.50 * nf
-                            + float3(0.90, 0.95, 1.00) * 0.35 * nr;
+                            + float3(0.315, 0.3325, 0.35) * nr;
             rgb = albedo * diff;
             rgb += vHighlight.rgb * vHighlight.a;
             if ((vImportedMech & 2u) != 0u)

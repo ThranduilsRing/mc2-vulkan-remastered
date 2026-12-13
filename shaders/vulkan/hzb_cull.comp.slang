@@ -85,6 +85,18 @@ bool tinyBox(float2 lo, float2 hi) {
 }
 
 // Reject wholly clipped bounds before the conservative HZB projection keep rules.
+// slangc drops precise on indexed vector updates. The two projection loops
+// require separate, ordered float32 multiply and add as in GLSL.
+float accumulatePrecise(float sum, float a, float b) {
+    return spirv_asm {
+        %product : $$float = OpFMul $a $b;
+        OpDecorate %product NoContraction;
+        %total : $$float = OpFAdd $sum %product;
+        OpDecorate %total NoContraction;
+        result : $$float = OpCopyObject %total;
+    };
+}
+
 bool propHidden(uint id) {
     GpuStaticPropInstance inst = instances[id];
     if (inst.typeID >= params.typeCount || types[inst.typeID].lo.w == 0) return false;
@@ -105,11 +117,11 @@ bool propHidden(uint id) {
                           (corner & 4) != 0 ? local.hi.z : local.lo.z, 1);
         precise float3 stuff = float3(0);
         for (int a = 0; a < 3; ++a)
-            for (int k = 0; k < 4; ++k) stuff[a] += p[k] * inst.modelMatrix[a][k];
+            for (int k = 0; k < 4; ++k) stuff[a] = accumulatePrecise(stuff[a], p[k], inst.modelMatrix[a][k]);
         float4 world = float4(mc2ToRender(stuff), 1);
         precise float4 clip = float4(0);
         for (int a = 0; a < 4; ++a)
-            for (int k = 0; k < 4; ++k) clip[a] += params.worldToClip[k][a] * world[k];
+            for (int k = 0; k < 4; ++k) clip[a] = accumulatePrecise(clip[a], params.worldToClip[k][a], world[k]);
         if (any(isnan(clip)) || any(isinf(clip))) return false;
         float biasedZ = clip.z * (1.0 + params.viewportDepth.z);
         float padZ = swayPad.z * (1.0 + abs(params.viewportDepth.z));

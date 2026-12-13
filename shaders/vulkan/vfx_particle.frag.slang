@@ -108,7 +108,7 @@ static const float3 kBeamTint[4] = {
     float3(0.30, 0.90, 1.05),   // 03 heavy lasers: blue with a cyan lean (MW5 and BT2018 both draw large lasers cyan-blue)
     float3(1.23, 0.52, 0.14) };  // 04 orange glow
 static const float kTubeSpan = 2.6;    // = mc2::beam_vfx::kTubeSpan: laser tube ribbons are this many tube radii half-wide (the halo reaches their edge)
-static const float kHaloSigma = 1.05;  // halo: gaussian falloff sigma in tube radii
+static const float kHaloVariance = 1.1025;  // halo: gaussian falloff sigma in tube radii
 
 // Beam body (own code; the MW5 laser's technique): brightness along the beam is a 3D gradient noise on an integer lattice, read
 // as turbulence (|noise| summed, four lump octaves and two slow octaves), in the beam's own frame: x = metres from the muzzle,
@@ -119,7 +119,7 @@ static const float kHaloSigma = 1.05;  // halo: gaussian falloff sigma in tube r
 //   slow octaves: cells 16.6 / 8.3 m, fixed to the muzzle: the slow bright and dim stretches and the occasional dark gap.
 // An octave whose cell falls under ~1.5 px gives way to the mean |noise|: a thin or distant beam keeps its energy as one
 // continuous line instead of breaking into dashes or shimmering.
-static const float kUnitsPerMetre = 5.01;
+static const float kMetresPerUnit = 0.199600801; // glslang folded 1 / 5.01
 static const float kLumpCellM = 2.07, kSlowCellM = 16.6, kLumpAcross = 0.35;
 static const uint kLumpPeriod = 8u;
 static const float kNoiseMean = 0.249;   // mean |noise| of the lattice noise below
@@ -196,8 +196,8 @@ float4 ppcColor(uint pid, float2 v_uv, float4 v_color, float2 fragCoordXY, float
         a = clamp(c * 0.6 + g * 0.25, 0.0, 1.0);
     } else {
         // round tube: blue body with soft cylindrical falloff, a modest pale core line, no blown-out white
-        float cyl = sqrt(max(1.0 - (d * d) / (0.42 * 0.42), 0.0));
-        float c = exp(-(d * d) / (0.05 * 0.05)), g = exp(-(d * d) / (0.3 * 0.3));
+        float cyl = sqrt(max(1.0 - (d * d) / 0.1764, 0.0));
+        float c = exp(-(d * d) / 0.0025), g = exp(-(d * d) / (0.3 * 0.3));
         rgb = blue * cyl * 3.0 * (0.8 + 0.4 * crackle) + cyan * g * 1.0 + white * c * 1.2;
         a = clamp(cyl * 0.8 + c * 0.4, 0.0, 1.0);
     }
@@ -225,7 +225,7 @@ float4 beamColor(uint v_flags, float2 v_uv, float4 v_color, float2 fragCoordXY, 
     float slice = float((v_flags >> 10u) & 3u) + frac(period * 0.618034) + 0.5;
     // Energy flows muzzle to target; the pulse lasers' stock phase runs the other way.
     float scrollPhase = pid == 2u ? 1.0 - phase : phase;
-    float alongM = v_uv.x * (1.0 / kUnitsPerMetre);
+    float alongM = v_uv.x * kMetresPerUnit;
     float turb = beamTurbulence(alongM, rs * kLumpAcross, slice, scrollPhase, fwidth(alongM) / kLumpCellM);
     float flick = 0.94 + 0.12 * grainHash(float2(floor(phase * 32.0), 11.0));
     float surge = 1.0;
@@ -242,7 +242,7 @@ float4 beamColor(uint v_flags, float2 v_uv, float4 v_color, float2 fragCoordXY, 
     float3 tint = kBeamTint[clamp(pid, 1u, 4u) - 1u] * v_color.rgb;
     float cover = sect * (0.15 + 0.85 * seam);
     float3 col = (tint * 1.25 * (1.0 - hot) + float3(2.5) * hot) * surge;
-    float halo = exp(-(r * r) / (kHaloSigma * kHaloSigma)) * (1.0 - smoothstep(0.7 * kTubeSpan, kTubeSpan, r));
+    float halo = exp(-(r * r) / kHaloVariance) * (1.0 - smoothstep(1.82, kTubeSpan, r));
     float3 add = tint * halo * (0.45 + 0.55 * seam) * (0.85 + 0.45 * hot) * surge;
     return beamFog(float4((col * cover + add) * fade * flick, cover * fade), fragCoordXY, v_worldPos);
 }
