@@ -32,6 +32,21 @@ def test_isolate_install_detaches_hardlinked_mutated_files_and_leaves_the_peer(t
     assert laptop_gate.isolate_install(inst, ROOT) == 0   # idempotent
 
 
+def test_isolate_install_detaches_small_payload_files_outside_the_class_roots(tmp_path, monkeypatch):
+    # the second 12-13 rerun: data/tgl/128/cook.json (deploy payload, "data" class) was still shared
+    inst, peer = tmp_path / "merge-gate", tmp_path / "peer"
+    for d in (inst / "data/tgl/128", peer):
+        d.mkdir(parents=True)
+    (peer / "cook.json").write_bytes(b"{}")
+    (peer / "big.bin").write_bytes(b"x" * 64)
+    os.link(peer / "cook.json", inst / "data/tgl/128/cook.json")
+    os.link(peer / "big.bin", inst / "data/tgl/128/big.bin")
+    monkeypatch.setattr(laptop_gate, "ISOLATE_MAX_BYTES", 16)
+    assert laptop_gate.isolate_install(inst, ROOT) == 1
+    assert (inst / "data/tgl/128/cook.json").stat().st_nlink == 1
+    assert (inst / "data/tgl/128/big.bin").stat().st_nlink == 2   # over the cap: the read-only bulk stays shared
+
+
 def test_isolate_install_missing_dir_is_a_noop(tmp_path):
     assert laptop_gate.isolate_install(tmp_path / "nope", ROOT) == 0
 
