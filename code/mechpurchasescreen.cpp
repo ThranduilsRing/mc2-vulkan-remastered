@@ -371,6 +371,9 @@ void MechPurchaseScreen::end()
 		auto list = LogisticsData::instance->getInventory();
 		for ( auto iter = list.rbegin(); iter != list.rend(); ++iter )
 		{
+			// A deployed unit is not part of this purchase; selling it by variant would destroy another snapshot entry (HUNT-027 04).
+			if ( (*iter)->getForceGroup() )
+				continue;
 			LogisticsData::instance->sellMech( (*iter) );
 		}
 
