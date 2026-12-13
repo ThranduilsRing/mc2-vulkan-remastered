@@ -6,6 +6,7 @@
 
 #include "mc2_czstring.h"
 #include <atomic>
+#include "sim_overlap.h"
 #include <optional>
 #include <bit>
 #include <cstdint>
@@ -687,6 +688,30 @@ bool BldgAppearance::PerPolySelect (long mouseX, long mouseY)
 	return false;	// picked through the unified pick bounds; no per-face CPU geometry
 }
 
+// WHAT: the idle-to-gesture reaction on the static registry. flags are the eligibility verdicts the tick took before bdAnimationState changed.
+void BldgAppearance::applyGestureStart (long /*gestureId*/, unsigned flags)
+{
+	mc2::overlap::assertOwner(mc2::overlap::Owner::Main, "static-registry:Bldg::applyGestureStart");
+	if (!staticReg.registered) return;
+	const bool naturalStaticExempt = (flags & kGestureNaturalExempt) != 0;
+	// Some natural props are authored as BUILDING appearances and receive a
+	// dummy gesture=0 startup state even though there is no real animation
+	// payload. Keep their static registration intact so pure render-static
+	// trees/rocks remain skippable, while real animated/service buildings
+	// still invalidate and wake normally.
+	// A gesture with no animation data leaves the building drawing its static pose: the recipe stays valid and its baked shadow stays in the mask.
+	const bool gestureKeepsStatic = (flags & kGestureKeepsStatic) != 0;
+	if (!naturalStaticExempt && !gestureKeepsStatic) {
+		invalidateStaticRegistration();
+		++s_animStartInvalidated;
+	} else if (!naturalStaticExempt) {
+		// It keeps its recipe, so it never re-enters the bake path: queue its light row for the one rebake once mission lighting is final.
+		extern void mc2DeferStaticLightRebake(void* owner);
+		mc2::overlap::assertOwner(mc2::overlap::Owner::Main, "static-registry:BldgAppearance::setGesture defer-rebake");
+		mc2DeferStaticLightRebake(this);
+	}
+}
+
 void BldgAppearance::setGesture (unsigned long gestureId)
 {
 	// Check if state is possible.
@@ -703,9 +728,6 @@ void BldgAppearance::setGesture (unsigned long gestureId)
 	if (gestureId == static_cast<const Appearance&>(*this).unitAnim().bdAnimationState)
 		return;
 
-	const bool naturalStaticExempt =
-		appearType && staticRegIsNaturalBuildingName(appearType->name) && isStaticEligible();
-
 	// BLDG-TYPE-ANIM-GATE-FIX-1: invalidate static registration on idle→animated.
 	// When an idle building (bdAnimationState == -1) that is registered as a
 	// static prop receives its first gesture, the GPU registry holds a stale
@@ -715,23 +737,16 @@ void BldgAppearance::setGesture (unsigned long gestureId)
 	// false, and the next update() runs the full bake naturally.
 	// State-to-state (bdAnimationState != -1 → new state): already dynamic,
 	// not registered, no action needed.
-	if (unitAnim().bdAnimationState == -1 && staticReg.registered) {
-		// Some natural props are authored as BUILDING appearances and receive a
-		// dummy gesture=0 startup state even though there is no real animation
-		// payload. Keep their static registration intact so pure render-static
-		// trees/rocks remain skippable, while real animated/service buildings
-		// still invalidate and wake normally.
-		// A gesture with no animation data leaves the building drawing its static pose: the recipe stays valid and its baked shadow stays in the mask.
-		const bool gestureKeepsStatic = isStaticEligibleInState(static_cast<long>(gestureId));
-		if (!naturalStaticExempt && !gestureKeepsStatic) {
-			invalidateStaticRegistration();
-			++s_animStartInvalidated;
-		} else if (!naturalStaticExempt) {
-			// It keeps its recipe, so it never re-enters the bake path: queue its light row for the one rebake once mission lighting is final.
-			extern void mc2DeferStaticLightRebake(void* owner);
-			mc2::overlap::assertOwner(mc2::overlap::Owner::Main, "static-registry:BldgAppearance::setGesture defer-rebake");
-			mc2DeferStaticLightRebake(this);
-		}
+	if (unitAnim().bdAnimationState == -1) {
+		// The registry is render-owned (Main): the tick records the idle-to-gesture edge, the presentation flush reacts.
+		// Eligibility is read here, before bdAnimationState changes, exactly as the serial path did; the flush only reacts.
+		const unsigned flags =
+			((appearType && staticRegIsNaturalBuildingName(appearType->name) && isStaticEligible()) ? kGestureNaturalExempt : 0u) |
+			(isStaticEligibleInState(static_cast<long>(gestureId)) ? kGestureKeepsStatic : 0u);
+		if (simulationOwned() && !simPresentationPass)
+			recordSimGestureStart(static_cast<long>(gestureId), flags);
+		else
+			applyGestureStart(static_cast<long>(gestureId), flags);
 	}
 	// Count all setGesture calls while already in a non-idle state.
 	// Not an animation-end counter — bdAnimationState never returns to -1 after
