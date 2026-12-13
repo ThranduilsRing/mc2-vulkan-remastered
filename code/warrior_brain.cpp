@@ -914,6 +914,12 @@ long MechWarrior::loadBrainParameters (FitIniFile* brainFile, long warriorId) {
 		result = brainFile->readIdLong("MemType", memType);
 		if (result != NO_ERR)
 			return(result);
+		if (!isValidBrainMemoryCell(cell)) {
+			if (mc2_diag::tagRequested("BRAIN_CELL_OUT_OF_RANGE"))
+				std::fprintf(stderr, "[BRAIN_CELL_OUT_OF_RANGE] warrior=%s block=%s cell=%ld max=%d (ignored)\n",
+					warriorName, blockName, cell, NUM_MEMORY_CELLS - 1);
+			continue;
+		}
 		switch (memType) {
 			case 0: {
 				// Integer Memory

@@ -2,6 +2,7 @@
 #include "ObjectCatalog.h"
 #include "../../mclib/mission_codec.h"
 #include "../../code/unitdesg.h"
+#include "../../code/brain_memory_limits.h"
 
 #include <algorithm>
 #include <bit>
@@ -144,7 +145,7 @@ std::expected<EntityId, LoadError> CommandHistory::insertUnit(const UnitPlacemen
         unit.damage < 0 || unit.variant > 15 || unit.staticVars < 0 || unit.cells.size() > 255) return reject("invalid_unit");
     std::unordered_set<std::int32_t> cells;
     for (const auto& cell : unit.cells) {
-        if (cell.number < 0 || (cell.type != 0 && cell.type != 1) || !std::isfinite(cell.value) ||
+        if (!isValidBrainMemoryCell(cell.number) || (cell.type != 0 && cell.type != 1) || !std::isfinite(cell.value) ||
             std::abs(cell.value) > std::numeric_limits<float>::max() || !cells.insert(cell.number).second)
             return reject("invalid_brain_cell");
     }
