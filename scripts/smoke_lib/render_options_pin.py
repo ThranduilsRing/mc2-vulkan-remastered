@@ -241,10 +241,28 @@ def require_same(rec_a, rec_b, vary: Iterable[str] = (), a_name: str = "A", b_na
             "differ on purpose with --vary Key[,Key].")
 
 
-def check_engine(declared: Mapping[str, object], engine: Optional[Mapping[str, object]]) -> "list[str]":
-    """Disagreements between this module's reading of the install and what the engine reported (empty when it did not report)."""
+# Options the engine forces off when the device has no ray queries (Gates/render_options.h clampToDevice; the saved value stays in options.cfg).
+RT_GATED_KEYS = ("RtSunShadows", "RtTreeShadows")
+_VK_RT_RAY_QUERY = re.compile(r"\[VK_RT v1\][^\n]*?\bray_query=([01])")
+
+
+def rt_supported_from_log(log_text: str) -> "Optional[bool]":
+    """Whether the engine's own capability line (`[VK_RT v1] tier=... ray_query=0|1`, vk_device_profile.h) says ray queries work; None when absent."""
+    m = _VK_RT_RAY_QUERY.search(log_text or "")
+    return None if not m else m.group(1) == "1"
+
+
+def check_engine(declared: Mapping[str, object], engine: Optional[Mapping[str, object]], rt_supported: "Optional[bool]" = None) -> "list[str]":
+    """Disagreements between this module's reading of the install and what the engine reported (empty when it did not report).
+    rt_supported=False (the engine says this device has no ray queries): the RT-gated options are expected off, because the engine clamps them;
+    any other key still has to agree, and an engine reporting an RT option ON on a non-RT device is still a mismatch."""
     if not engine:
         return []
+    if rt_supported is False:
+        declared = dict(declared)
+        for key in RT_GATED_KEYS:
+            if key in declared:
+                declared[key] = False
     return differences(declared, engine)
 
 

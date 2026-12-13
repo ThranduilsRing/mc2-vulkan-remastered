@@ -10,7 +10,7 @@
   "MC2_BOOT_QUICKLOAD_AT": "1100"
  },
  "exe": {
-  "sha": "a5f88b743ca8",
+  "sha": "bdd76e3639b1",
   "dirty": 0
  },
  "comparison": {
@@ -51,7 +51,7 @@
  "judged": "first-save-only",
  "resave_present": true,
  "packets": 20000,
- "overall": "17a9c282a705caf8",
+ "overall": "380f09a7bf253a85",
  "resave_identical": true,
  "resave_matches_policy": true,
  "runs": [
@@ -74,7 +74,7 @@
    3,
    256,
    796860,
-   "40422f0d73571bfd"
+   "56f6bdcb93f7b1e2"
   ],
   [
    "data",
@@ -116,21 +116,21 @@
    1539,
    256,
    33168,
-   "451cf1484530fc8e"
+   "1a2a309ca1cca138"
   ],
   [
    "data",
    1795,
    256,
    35676,
-   "5f7bd7ccadf31c93"
+   "fb2803f9f4aea5cb"
   ],
   [
    "data",
    2051,
    256,
    34136,
-   "c81f6cc62c98012b"
+   "c2451e79f3500c1e"
   ],
   [
    "data",
@@ -255,8 +255,8 @@
    "data",
    6659,
    100,
-   105270,
-   "4ce475f665126fab"
+   105194,
+   "b7af42837c43eb7d"
   ],
   [
    "StaticMechWarriorData",
@@ -269,8 +269,8 @@
    "MechWarriorData",
    6760,
    256,
-   4844786,
-   "67b9b76d36aed92a"
+   4844836,
+   "7509de1d749c2cf1"
   ],
   [
    "TeamStaticData",
@@ -304,8 +304,8 @@
    "data",
    7022,
    174,
-   635574,
-   "096e1da6ee4211ba"
+   635748,
+   "3cd646cb2247a66a"
   ],
   [
    "GroundVehicleData",
@@ -326,7 +326,7 @@
    7362,
    4,
    2200,
-   "fe332d31096dfcb6"
+   "290de7cd3141d892"
   ],
   [
    "BuildingData",
@@ -389,7 +389,7 @@
    7554,
    4,
    2200,
-   "a38be496a89b1d07"
+   "7a00fec2a00051e7"
   ],
   [
    "BuildingData",
@@ -410,7 +410,7 @@
    7562,
    6,
    3300,
-   "981088da124829ac"
+   "a4839d705ca57e6e"
   ],
   [
    "BuildingData",
@@ -508,7 +508,7 @@
    8365,
    3,
    1650,
-   "7eeda7176bec57b8"
+   "6b7c76ae65b3034c"
   ],
   [
    "BuildingData",
@@ -522,7 +522,7 @@
    8369,
    1,
    550,
-   "f3c26ce8244704ae"
+   "5bc63d4b4147f3f1"
   ],
   [
    "TerrainObjectData",
@@ -543,7 +543,7 @@
    8434,
    4,
    2200,
-   "2b566e4a6c1f56c1"
+   "0d228f9f0e0b0405"
   ],
   [
    "TerrainObjectData",
@@ -592,7 +592,7 @@
    8947,
    4,
    2200,
-   "52921fbd8e7abd00"
+   "841ed0670b5505e0"
   ],
   [
    "BuildingData",
@@ -620,7 +620,7 @@
    8996,
    2,
    1100,
-   "6501a80735b58011"
+   "c8e913aea29d3d66"
   ],
   [
    "BuildingData",
@@ -641,7 +641,7 @@
    9044,
    2,
    1100,
-   "6afa0914e8b8545e"
+   "231318f90909189a"
   ],
   [
    "TerrainObjectData",
@@ -676,7 +676,7 @@
    10025,
    100,
    57700,
-   "3950af904e7e161a"
+   "91e1f4af72b6df92"
   ],
   [
    "CarnageData",
@@ -717,8 +717,8 @@
    "text",
    10310,
    1,
-   68166,
-   "f6bce1e3e44bdbe8"
+   68188,
+   "472d6f02b3738d8c"
   ],
   [
    "data",
@@ -732,7 +732,7 @@
    10313,
    1,
    655097,
-   "971f9ca63595bce4"
+   "c1df13919338e00a"
   ],
   [
    "empty",

@@ -37,3 +37,21 @@ def test_existing_compat_core_and_packs_leave_nothing_to_ship(tmp_path):
     for pack in ("compat-core", "mc2x-compat", "mco-compat"):
         (target / "mods" / pack).mkdir(parents=True)
     assert dp.compat_core_items(_built(tmp_path), target) == []
+
+
+def test_untouched_compat_packs_keep_their_manifest_rows(tmp_path):
+    """A deploy that skips compat-core (folders already in the target) must not drop their rows from the manifest: before and after captures on one
+    target would otherwise disagree on mods/compat-core in ab.py's identity compare."""
+    target = tmp_path / "install"
+    present = target / "mods" / "compat-core" / "data" / "a.csv"
+    present.parent.mkdir(parents=True)
+    present.write_bytes(b"abc")
+    other = target / "mods" / "compat-core" / "data" / "changed.csv"
+    other.write_bytes(b"longer than recorded")
+    dp.write_manifest(str(target), {"mods/compat-core/data/a.csv": ("d1", 3), "mods/compat-core/data/changed.csv": ("d2", 4),
+                                    "mods/compat-core/data/gone.csv": ("d3", 5), "mods/other-mod/x.txt": ("d4", 1)}, "0" * 40)
+    keep = {}
+    dp.retire_unowned(str(target), keep)
+    assert list(keep) == ["mods/compat-core/data/a.csv"]       # present with the recorded size; changed/gone rows and other mods are not claimed
+    assert present.exists() and other.exists()                  # nothing is deleted
+
