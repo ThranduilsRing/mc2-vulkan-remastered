@@ -93,6 +93,18 @@ TEST_CASE("B4/brain module cells definition and absence are reversible") {
     REQUIRE(history.undo()); CHECK(doc.brainAssignment(*id)->definition.has_value());
 }
 
+TEST_CASE("B4/brain cell 60 is rejected without history change, cell 59 accepted") {
+    auto doc = fixture(); CommandHistory history(doc);
+    const auto id = history.insertUnit(unit()); REQUIRE(id);
+    auto brain = doc.brainAssignment(*id); REQUIRE(brain);
+    const auto before = doc.fitBytes(); const auto revision = doc.revision();
+    brain->cells = std::vector<BrainCell>{{60, 0, 1}};
+    CHECK_FALSE(history.setBrainAssignment(*brain));
+    CHECK(doc.fitBytes() == before); CHECK(doc.revision() == revision);
+    brain->cells = std::vector<BrainCell>{{59, 0, 1}};
+    CHECK(history.setBrainAssignment(*brain));
+}
+
 TEST_CASE("B4/cell value edits preserve optional syntax and integer types") {
     auto doc = fixture(); CommandHistory initial(doc); const auto id = initial.insertUnit(unit()); REQUIRE(id);
     auto brain = doc.brainAssignment(*id); REQUIRE(brain);
