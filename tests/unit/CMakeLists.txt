@@ -721,6 +721,8 @@ target_sources(mc2_tests PRIVATE
     test_abl_outarrays.cpp
 )
 target_sources(mc2_tests PRIVATE test_editor_mission_reader.cpp)
+target_sources(mc2_tests PRIVATE test_editor_bounds.cpp)  # EDITOR-PLAYTEST-1213 043-C1/C2 041-C4/C5 bounded-copy kernels
+target_sources(mc2_tests PRIVATE test_playtest_bridge.cpp)  # EDITOR-PLAYTEST-1213 043-C4: playtest bridge never overwrites stock missions
 target_sources(mc2_tests PRIVATE test_combat_retirement.cpp)
 target_sources(mc2_tests PRIVATE test_brain_memory_limits.cpp)
 include("${MC2_WORKTREE_ROOT}/tools/vfx_oracle/CMakeLists.txt")

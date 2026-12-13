@@ -12,6 +12,7 @@
 #include "Gates/gate.h"
 #include "../GameOS/gameos/static_caster_set.h"
 #include "object_packet_identity.h"
+#include "EditorBounds.h"
 
 void EditorObjMgrTrace(const char* fmt, ...)
 {
@@ -179,7 +180,7 @@ void EditorObjectMgr::init( const char* bldgListFileName, const char* objectFile
 
 	lstFile.open( const_cast< char* >(bldgListFileName) );
 
-	unsigned char buffer[512];
+	unsigned char buffer[513];   // File::readLine(buf, 512) can write buf[512] (the NUL)
 
 	lstFile.readLine( buffer, 512 );
 	PacketFile objectFile;
@@ -432,27 +433,12 @@ void EditorObjectMgr::init( const char* bldgListFileName, const char* objectFile
 
 int EditorObjectMgr::ExtractNextString( unsigned char*& pFileLine, char* pBuffer, int bufferLength )
 {
-	int i = 0;
-	for ( ; i < 512; ++i )
-	{
-		if ( pFileLine[i] == '\n' )
-			break;
-		else if ( pFileLine[i] == ',' )
-			break;
-		else if ( pFileLine[i] == NULL )
-			break;
-	}
-
-	if ( i == 512 )
-		return false;
-
-	gosASSERT( i < bufferLength );
-	memcpy( pBuffer, pFileLine, i );
-	pBuffer[i] = NULL;
-	bufferLength = i + 1;
-	pFileLine += i + 1;
-
-	return i;
+	// 043-C2: bounded in release too (the old gosASSERT was compiled out): truncates to the
+	// destination, and a missing column no longer advances past the line's NUL.
+	const unsigned char* p = pFileLine;
+	int n = EditorBounds::ExtractField( p, pBuffer, bufferLength );
+	pFileLine = const_cast<unsigned char*>( p );
+	return n;
 
 }
 
@@ -863,8 +849,9 @@ void EditorObjectMgr::getBuildingNamesInGroup( int group, const char** names, in
 
 	const Group* pGroup = &groups[group];
 	
-	if ( NumberOfNames < static_cast<int>(pGroup->buildings.size()) )
-		NumberOfNames = static_cast<int>(pGroup->buildings.size());
+	// 041-C5: NumberOfNames is the caller array's CAPACITY on entry (never raised to the group
+	// size, which overflowed fixed stack arrays); on return it is the count actually copied.
+	NumberOfNames = EditorBounds::NamesToCopy( NumberOfNames, pGroup->buildings.size() );
 
 	int i = 0;
 	for ( auto iter = pGroup->buildings.begin(); iter != pGroup->buildings.end(); iter++, i++ )
