@@ -204,7 +204,10 @@ class Real:
                               "--cwd", str(MAIN_ROOT), "--"] + self.py + [str(MAIN_ROOT / "tools" / "laptop_gate.py"), "nightly"]
             rc, out = self._run(argv, 60, cwd=str(MAIN_ROOT))
             return rc == 0, f"laptop_gate nightly via detached_job {name}" if rc == 0 else f"detached_job start rc={rc}: {' '.join((out or '').split())[-150:]}", name
-        argv = self.py + [str(MAIN_ROOT / "tools" / "ops" / "farm_feeder.py"), "mac-start", sha]
+        script = MAIN_ROOT / "tools" / "ops" / "farm_feeder.py"
+        if not (script.is_file() and (MAIN_ROOT / "tools" / "farm" / "mac_farm_job.sh").is_file()):
+            return False, f"mac job files missing in {MAIN_ROOT} (refresh the maintools checkout)", None
+        argv = self.py + [str(script), "mac-start", sha]
         try:
             log = open(Path(OPS_DEFAULT) / "state" / "farm-mac-start.log", "ab")
             kw = dict(cwd=str(MAIN_ROOT), stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT, creationflags=NT_FLAGS if os.name == "nt" else 0)
