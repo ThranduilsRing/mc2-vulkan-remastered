@@ -638,7 +638,7 @@ def run_one(args, name, d, exe, arm_env, label, *, exe_hash, out, scenario, size
         return left
 
     while True:
-        pre_s = max(0.0, args.quiet_wait_s - (time.monotonic() - t0))
+        pre_s = remaining()
         freezable = bool(quiet_pct and timing and build_freeze.disabled_reason() is None)
         if freezable:
             pre_s = min(pre_s, 15.0)   # builds can be frozen under the lease: do not wait minutes for them to finish first
