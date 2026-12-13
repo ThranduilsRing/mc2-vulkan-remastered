@@ -39,7 +39,7 @@ struct VSOut {
 #include "include/vegetation_vk.slang"
 
 [shader("vertex")]
-VSOut main(uint vertexID : SV_VertexID, uint instanceID : SV_InstanceID)
+VSOut main(uint vertexID : SV_VulkanVertexID, uint instanceID : SV_VulkanInstanceID)
 {
     VSOut o;
     o.position = float4(0.0);

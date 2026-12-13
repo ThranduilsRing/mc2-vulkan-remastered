@@ -93,7 +93,7 @@ struct VSOut {
     [[vk::location(7)]] float3 worldPos;
 };
 [shader("vertex")]
-VSOut main(uint vertexID : SV_VertexID)
+VSOut main(uint vertexID : SV_VulkanVertexID)
 {
     VSOut o;
     o.position = float4(0.0);

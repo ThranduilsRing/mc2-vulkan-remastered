@@ -46,8 +46,8 @@ float3 fxaaFilter(float2 uv, float2 rcp)
     dir = clamp(dir * rcpDirMin, float2(-SPAN_MAX), float2(SPAN_MAX)) * rcp;
 
     float3 rgbA = 0.5 * (
-        sceneTex.Sample(uv + dir * (1.0 / 3.0 - 0.5)).rgb +
-        sceneTex.Sample(uv + dir * (2.0 / 3.0 - 0.5)).rgb);
+        sceneTex.Sample(uv + dir * (-1.0 / 6.0)).rgb +
+        sceneTex.Sample(uv + dir * ( 1.0 / 6.0)).rgb);
     float3 rgbB = rgbA * 0.5 + 0.25 * (
         sceneTex.Sample(uv + dir * -0.5).rgb +
         sceneTex.Sample(uv + dir *  0.5).rgb);
