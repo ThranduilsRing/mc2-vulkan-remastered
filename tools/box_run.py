@@ -1777,6 +1777,11 @@ def resolve_repo(repo_arg, cwd=None, script_root=None):
 
 def main():
     global SSH_REPO
+    try:   # lane builds run BELOW_NORMAL off the game cores from birth; children inherit (scripts/smoke_lib/lane_pin.py)
+        from smoke_lib import lane_pin
+        lane_pin.pin_self(__file__)
+    except Exception:  # noqa: BLE001 a pin failure never fails a build
+        pass
     ap =argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--gpu", default="auto", help="existing GPU index, or auto (discover GPUs with nvidia-smi -L; queue when busy)")
     ap.add_argument("--capture-any-gpu", action="store_true", help="allow capture and smoke rows on any discovered GPU (requires headless-present support)")

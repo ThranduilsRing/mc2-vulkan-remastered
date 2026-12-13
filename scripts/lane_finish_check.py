@@ -324,6 +324,11 @@ def default_base(root):
 
 
 def check(root=ROOT, base_ref=None):
+    try:   # lane builds run BELOW_NORMAL off the game cores from birth; children inherit (scripts/smoke_lib/lane_pin.py)
+        from smoke_lib import lane_pin
+        lane_pin.pin_self(str(root))
+    except Exception:  # noqa: BLE001 a pin failure never fails a check
+        pass
     try:
         return _check(root, base_ref)
     finally:
