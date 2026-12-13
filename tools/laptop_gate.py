@@ -256,6 +256,9 @@ def r_run(window, extra):
         return _r_run(window, extra)
 
 
+ISOLATE_MAX_BYTES = 8 << 20
+
+
 def isolate_install(install, repo=None):
     """Break every hardlink the guard would count in `install` (mutated-class files with st_nlink > 1) so deploy_payload's
     LINK_GUARD passes. gate_reuse.save_deployed snapshots the deployed install into _gate-reuse/deployed with hardlinks, so
@@ -271,9 +274,18 @@ def isolate_install(install, repo=None):
     spec.loader.exec_module(guard)
     n = 0
     rels = set(guard.iter_mutated_relpaths(install, deep=True))
-    # deploy payload rels beyond the classifier roots count too (the failing run named mods/magic-brain-1.45/*): all of mods/
-    if (install / "mods").is_dir():
-        rels.update(p.relative_to(install).as_posix() for p in (install / "mods").rglob("*") if p.is_file())
+    # The guard also counts the deploy's own payload rels (mods/*, data/tgl/*/cook.json ...), which no static class list covers
+    # (2026-12-13 reruns named mods/magic-brain-1.45/* then data/tgl/128/cook.json): detach every shared file up to
+    # ISOLATE_MAX_BYTES; the big read-only assets stay shared (the guard never counts them).
+    for dirpath, _dirs, files in os.walk(install):
+        for fn in files:
+            f = Path(dirpath, fn)
+            try:
+                st = f.lstat()
+            except OSError:
+                continue
+            if st.st_nlink > 1 and st.st_size <= ISOLATE_MAX_BYTES:
+                rels.add(f.relative_to(install).as_posix())
     for rel in sorted(rels):
         f = install / rel
         try:
