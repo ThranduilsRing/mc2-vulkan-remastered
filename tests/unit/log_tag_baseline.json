@@ -948,6 +948,18 @@
    "count": 1
   },
   {
+   "tag": "BRAIN_CELL_OUT_OF_RANGE",
+   "ver": -1,
+   "stream": "stderr",
+   "keys": [
+    "warrior",
+    "block",
+    "cell",
+    "max"
+   ],
+   "count": 1
+  },
+  {
    "tag": "BRAIN_CLEARMOVE_NO_QUEUE",
    "ver": -1,
    "stream": "stderr",
