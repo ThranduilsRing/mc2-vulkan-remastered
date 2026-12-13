@@ -1,0 +1,44 @@
+{
+  "defines": [],
+  "outputs": [],
+  "shader": "shaders/vulkan/water_wave_packets.comp",
+  "ssbos": [],
+  "stage": "comp",
+  "ubos": [
+    {
+      "binding": 1,
+      "members": [
+        {
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "span",
+          "offset": 0,
+          "type": "float"
+        },
+        {
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "halfMap",
+          "offset": 4,
+          "type": "float"
+        },
+        {
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "size",
+          "offset": 8,
+          "type": "uint"
+        },
+        {
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "pad",
+          "offset": 12,
+          "type": "uint"
+        }
+      ],
+      "name": "Params_std140"
+    }
+  ],
+  "variant": "default"
+}

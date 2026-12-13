@@ -25,12 +25,12 @@
         {
           "array_stride": 4,
           "matrix_stride": null,
-          "name": "cementWordsF",
+          "name": "__member0",
           "offset": 0,
           "type": "uint"
         }
       ],
-      "name": "TerrainCementBuf"
+      "name": "uC_cementWordsF"
     },
     {
       "binding": 11,
@@ -38,25 +38,12 @@
         {
           "array_stride": 48,
           "matrix_stride": null,
-          "name": "poolLights",
+          "name": "__member0",
           "offset": 0,
-          "type": "_1656"
+          "type": "_1961"
         }
       ],
-      "name": "TerrainLightPoolVK"
-    },
-    {
-      "binding": 12,
-      "members": [
-        {
-          "array_stride": 64,
-          "matrix_stride": null,
-          "name": "materials",
-          "offset": 0,
-          "type": "_2333"
-        }
-      ],
-      "name": "PropMaterials"
+      "name": "poolLights"
     },
     {
       "binding": 12,
@@ -64,12 +51,25 @@
         {
           "array_stride": 8,
           "matrix_stride": null,
-          "name": "lightGridCells",
+          "name": "__member0",
           "offset": 0,
           "type": "uvec2"
         }
       ],
-      "name": "TerrainLightGridHeaderVK"
+      "name": "lightGridCells"
+    },
+    {
+      "binding": 12,
+      "members": [
+        {
+          "array_stride": 64,
+          "matrix_stride": null,
+          "name": "__member0",
+          "offset": 0,
+          "type": "_1085"
+        }
+      ],
+      "name": "uPropMaterials"
     },
     {
       "binding": 13,
@@ -77,12 +77,12 @@
         {
           "array_stride": 4,
           "matrix_stride": null,
-          "name": "lightGridIndices",
+          "name": "__member0",
           "offset": 0,
           "type": "uint"
         }
       ],
-      "name": "TerrainLightGridIndicesVK"
+      "name": "lightGridIndices"
     }
   ],
   "stage": "frag",
@@ -182,7 +182,7 @@
           "type": "ivec4"
         }
       ],
-      "name": "ColorFrameUBO"
+      "name": "ColorFrameUBO_std140"
     },
     {
       "binding": 0,
@@ -972,7 +972,7 @@
           "type": "int"
         }
       ],
-      "name": "TerrainFrameUBO"
+      "name": "TerrainFrameUBO_std140"
     },
     {
       "binding": 25,
@@ -1020,24 +1020,24 @@
           "type": "vec4"
         },
         {
-          "array_stride": 16,
+          "array_stride": null,
           "matrix_stride": null,
           "name": "coverage",
           "offset": 144,
-          "type": "uvec4"
+          "type": "_4260"
         }
       ],
-      "name": "MoverShadowFrame"
+      "name": "MoverShadowFrame_std140"
     },
     {
       "binding": 26,
       "members": [
         {
-          "array_stride": 16,
+          "array_stride": null,
           "matrix_stride": null,
           "name": "shDiffuse",
           "offset": 0,
-          "type": "vec4"
+          "type": "_695"
         },
         {
           "array_stride": null,
@@ -1061,11 +1061,11 @@
           "type": "vec4"
         },
         {
-          "array_stride": 16,
+          "array_stride": null,
           "matrix_stride": null,
           "name": "sunAuthFromLive",
           "offset": 192,
-          "type": "vec4"
+          "type": "_697"
         },
         {
           "array_stride": null,
@@ -1145,7 +1145,7 @@
           "type": "vec4"
         }
       ],
-      "name": "EnvironmentUBO"
+      "name": "EnvironmentUBO_std140"
     }
   ],
   "variant": "default"

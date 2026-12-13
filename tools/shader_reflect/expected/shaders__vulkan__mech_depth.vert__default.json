@@ -9,12 +9,12 @@
         {
           "array_stride": 64,
           "matrix_stride": null,
-          "name": "instances",
+          "name": "__member0",
           "offset": 0,
-          "type": "_32"
+          "type": "_56"
         }
       ],
-      "name": "InstanceBuffer"
+      "name": "StructuredBuffer"
     },
     {
       "binding": 2,
@@ -22,12 +22,12 @@
         {
           "array_stride": 64,
           "matrix_stride": null,
-          "name": "bones",
+          "name": "__member0",
           "offset": 0,
-          "type": "_95"
+          "type": "_123"
         }
       ],
-      "name": "BoneBuffer"
+      "name": "StructuredBuffer"
     }
   ],
   "stage": "vert",
@@ -134,7 +134,7 @@
           "type": "mat4"
         }
       ],
-      "name": "MechFrameUBO"
+      "name": "MechFrameUBO_std140"
     }
   ],
   "variant": "default"

@@ -9,12 +9,12 @@
         {
           "array_stride": 4,
           "matrix_stride": null,
-          "name": "w",
+          "name": "__member0",
           "offset": 0,
           "type": "uint"
         }
       ],
-      "name": "SrcVertices"
+      "name": "StructuredBuffer"
     },
     {
       "binding": 1,
@@ -22,12 +22,12 @@
         {
           "array_stride": 64,
           "matrix_stride": null,
-          "name": "bones",
+          "name": "__member0",
           "offset": 0,
-          "type": "_263"
+          "type": "_225"
         }
       ],
-      "name": "BonePalette"
+      "name": "StructuredBuffer"
     },
     {
       "binding": 2,
@@ -35,12 +35,12 @@
         {
           "array_stride": 16,
           "matrix_stride": null,
-          "name": "jobs",
+          "name": "__member0",
           "offset": 0,
-          "type": "_122"
+          "type": "_76"
         }
       ],
-      "name": "Jobs"
+      "name": "StructuredBuffer"
     },
     {
       "binding": 3,
@@ -48,12 +48,12 @@
         {
           "array_stride": 4,
           "matrix_stride": null,
-          "name": "w",
+          "name": "__member0",
           "offset": 0,
           "type": "uint"
         }
       ],
-      "name": "DstVertices"
+      "name": "RWStructuredBuffer"
     }
   ],
   "stage": "comp",

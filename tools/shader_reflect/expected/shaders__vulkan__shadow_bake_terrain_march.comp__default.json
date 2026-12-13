@@ -9,12 +9,12 @@
         {
           "array_stride": 4,
           "matrix_stride": null,
-          "name": "h",
+          "name": "__member0",
           "offset": 0,
           "type": "float"
         }
       ],
-      "name": "BakeHeights"
+      "name": "StructuredBuffer"
     },
     {
       "binding": 8,
@@ -22,12 +22,12 @@
         {
           "array_stride": 4,
           "matrix_stride": null,
-          "name": "texels",
+          "name": "__member0",
           "offset": 0,
           "type": "uint"
         }
       ],
-      "name": "BakeMaskOut"
+      "name": "RWStructuredBuffer"
     }
   ],
   "stage": "comp",
@@ -92,7 +92,7 @@
           "type": "vec4"
         }
       ],
-      "name": "BakeTile"
+      "name": "BakeTile_std140"
     },
     {
       "binding": 9,
@@ -105,7 +105,7 @@
           "type": "ivec4"
         }
       ],
-      "name": "BakePass"
+      "name": "BakePass_std140"
     }
   ],
   "variant": "default"

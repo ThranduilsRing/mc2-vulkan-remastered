@@ -1,0 +1,1196 @@
+{
+  "defines": [],
+  "outputs": [
+    {
+      "location": 0,
+      "name": "color",
+      "type": "vec4"
+    },
+    {
+      "location": 1,
+      "name": "normal",
+      "type": "vec4"
+    }
+  ],
+  "shader": "shaders/vulkan/vfx_indexed.frag",
+  "ssbos": [
+    {
+      "binding": 4,
+      "members": [
+        {
+          "array_stride": 4,
+          "matrix_stride": null,
+          "name": "__member0",
+          "offset": 0,
+          "type": "uint"
+        }
+      ],
+      "name": "uC_cementWordsF"
+    },
+    {
+      "binding": 11,
+      "members": [
+        {
+          "array_stride": 48,
+          "matrix_stride": null,
+          "name": "__member0",
+          "offset": 0,
+          "type": "_2378"
+        }
+      ],
+      "name": "poolLights"
+    },
+    {
+      "binding": 12,
+      "members": [
+        {
+          "array_stride": 8,
+          "matrix_stride": null,
+          "name": "__member0",
+          "offset": 0,
+          "type": "uvec2"
+        }
+      ],
+      "name": "lightGridCells"
+    },
+    {
+      "binding": 13,
+      "members": [
+        {
+          "array_stride": 4,
+          "matrix_stride": null,
+          "name": "__member0",
+          "offset": 0,
+          "type": "uint"
+        }
+      ],
+      "name": "lightGridIndices"
+    }
+  ],
+  "stage": "frag",
+  "ubos": [
+    {
+      "binding": 0,
+      "members": [
+        {
+          "array_stride": null,
+          "matrix_stride": 16,
+          "name": "worldToClipGL",
+          "offset": 0,
+          "type": "mat4"
+        },
+        {
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "mapSide",
+          "offset": 64,
+          "type": "int"
+        },
+        {
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "halfMap",
+          "offset": 68,
+          "type": "float"
+        },
+        {
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "blockOriginX",
+          "offset": 72,
+          "type": "int"
+        },
+        {
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "blockOriginY",
+          "offset": 76,
+          "type": "int"
+        },
+        {
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "atlasTopLeftX",
+          "offset": 80,
+          "type": "float"
+        },
+        {
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "atlasTopLeftY",
+          "offset": 84,
+          "type": "float"
+        },
+        {
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "atlasOneOverWorldUnits",
+          "offset": 88,
+          "type": "float"
+        },
+        {
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "colormapReady",
+          "offset": 92,
+          "type": "int"
+        },
+        {
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "useCement",
+          "offset": 96,
+          "type": "int"
+        },
+        {
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "cementLayerCount",
+          "offset": 100,
+          "type": "int"
+        },
+        {
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "cementWUPT",
+          "offset": 104,
+          "type": "float"
+        },
+        {
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "useTransitionMask",
+          "offset": 108,
+          "type": "int"
+        },
+        {
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "cementDiagConnect",
+          "offset": 112,
+          "type": "int"
+        },
+        {
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "_lightPad0",
+          "offset": 116,
+          "type": "int"
+        },
+        {
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "_lightPad1",
+          "offset": 120,
+          "type": "int"
+        },
+        {
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "_lightPad2",
+          "offset": 124,
+          "type": "int"
+        },
+        {
+          "array_stride": null,
+          "matrix_stride": 16,
+          "name": "staticLightSpaceMatrix",
+          "offset": 128,
+          "type": "mat4"
+        },
+        {
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "lightingEnabled",
+          "offset": 192,
+          "type": "int"
+        },
+        {
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "enableShadows",
+          "offset": 196,
+          "type": "int"
+        },
+        {
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "reserved220",
+          "offset": 200,
+          "type": "float"
+        },
+        {
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "detailEnabled",
+          "offset": 204,
+          "type": "int"
+        },
+        {
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "detailReady",
+          "offset": 208,
+          "type": "int"
+        },
+        {
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "nfhStrength",
+          "offset": 212,
+          "type": "float"
+        },
+        {
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "detailTiling",
+          "offset": 216,
+          "type": "float"
+        },
+        {
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "detailStrength",
+          "offset": 220,
+          "type": "float"
+        },
+        {
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "cameraPosMC2",
+          "offset": 224,
+          "type": "vec4"
+        },
+        {
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "lodFadeEnabled",
+          "offset": 240,
+          "type": "int"
+        },
+        {
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "skirtDepth",
+          "offset": 244,
+          "type": "float"
+        },
+        {
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "_csmPad0",
+          "offset": 248,
+          "type": "int"
+        },
+        {
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "_csmPad1",
+          "offset": 252,
+          "type": "int"
+        },
+        {
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "csmDebugMode",
+          "offset": 256,
+          "type": "int"
+        },
+        {
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "visualSide",
+          "offset": 260,
+          "type": "int"
+        },
+        {
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "visualDisplaceFar",
+          "offset": 264,
+          "type": "float"
+        },
+        {
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "visualMode",
+          "offset": 268,
+          "type": "int"
+        },
+        {
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "edgeStitch",
+          "offset": 272,
+          "type": "int"
+        },
+        {
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "quadCountX",
+          "offset": 276,
+          "type": "int"
+        },
+        {
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "quadCountY",
+          "offset": 280,
+          "type": "int"
+        },
+        {
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "ambientDayGate",
+          "offset": 284,
+          "type": "float"
+        },
+        {
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "missionFlatR",
+          "offset": 288,
+          "type": "float"
+        },
+        {
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "missionFlatG",
+          "offset": 292,
+          "type": "float"
+        },
+        {
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "missionFlatB",
+          "offset": 296,
+          "type": "float"
+        },
+        {
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "numPoolLights",
+          "offset": 300,
+          "type": "int"
+        },
+        {
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "lightGridDim",
+          "offset": 304,
+          "type": "int"
+        },
+        {
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "lightGridMinX",
+          "offset": 308,
+          "type": "float"
+        },
+        {
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "lightGridMinY",
+          "offset": 312,
+          "type": "float"
+        },
+        {
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "lightGridInvCellX",
+          "offset": 316,
+          "type": "float"
+        },
+        {
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "lightGridInvCellY",
+          "offset": 320,
+          "type": "float"
+        },
+        {
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "lightPoolSoft",
+          "offset": 324,
+          "type": "int"
+        },
+        {
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "lightPoolMoverDim",
+          "offset": 328,
+          "type": "float"
+        },
+        {
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "lightPoolMoverScale",
+          "offset": 332,
+          "type": "float"
+        },
+        {
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "lightPoolMoverMax",
+          "offset": 336,
+          "type": "int"
+        },
+        {
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "lightPoolCompress",
+          "offset": 340,
+          "type": "int"
+        },
+        {
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "moverContactShadow",
+          "offset": 344,
+          "type": "float"
+        },
+        {
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "shadowMinSunSin",
+          "offset": 348,
+          "type": "float"
+        },
+        {
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "tintRockR",
+          "offset": 352,
+          "type": "float"
+        },
+        {
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "tintRockG",
+          "offset": 356,
+          "type": "float"
+        },
+        {
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "tintRockB",
+          "offset": 360,
+          "type": "float"
+        },
+        {
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "tintGrassR",
+          "offset": 364,
+          "type": "float"
+        },
+        {
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "tintGrassG",
+          "offset": 368,
+          "type": "float"
+        },
+        {
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "tintGrassB",
+          "offset": 372,
+          "type": "float"
+        },
+        {
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "tintDirtR",
+          "offset": 376,
+          "type": "float"
+        },
+        {
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "tintDirtG",
+          "offset": 380,
+          "type": "float"
+        },
+        {
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "tintDirtB",
+          "offset": 384,
+          "type": "float"
+        },
+        {
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "tintConcreteR",
+          "offset": 388,
+          "type": "float"
+        },
+        {
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "tintConcreteG",
+          "offset": 392,
+          "type": "float"
+        },
+        {
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "tintConcreteB",
+          "offset": 396,
+          "type": "float"
+        },
+        {
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "tintSnowR",
+          "offset": 400,
+          "type": "float"
+        },
+        {
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "tintSnowG",
+          "offset": 404,
+          "type": "float"
+        },
+        {
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "tintSnowB",
+          "offset": 408,
+          "type": "float"
+        },
+        {
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "tintStrengthScale",
+          "offset": 412,
+          "type": "float"
+        },
+        {
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "snowBrightnessDampen",
+          "offset": 416,
+          "type": "float"
+        },
+        {
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "edgeFeatherStrength",
+          "offset": 420,
+          "type": "float"
+        },
+        {
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "vegetationEnabled",
+          "offset": 424,
+          "type": "int"
+        },
+        {
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "shorelineOn",
+          "offset": 428,
+          "type": "int"
+        },
+        {
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "shorelineHasMask",
+          "offset": 432,
+          "type": "int"
+        },
+        {
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "shorelineWaterElev",
+          "offset": 436,
+          "type": "float"
+        },
+        {
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "shorelineTime",
+          "offset": 440,
+          "type": "float"
+        },
+        {
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "shorelineStrength",
+          "offset": 444,
+          "type": "float"
+        },
+        {
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "shorelineFoamStrength",
+          "offset": 448,
+          "type": "float"
+        },
+        {
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "shorelineWetRun",
+          "offset": 452,
+          "type": "float"
+        },
+        {
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "shorelineFoamRun",
+          "offset": 456,
+          "type": "float"
+        },
+        {
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "shorelineEdgeJitter",
+          "offset": 460,
+          "type": "float"
+        },
+        {
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "shorelineBoundsX",
+          "offset": 464,
+          "type": "float"
+        },
+        {
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "shorelineBoundsY",
+          "offset": 468,
+          "type": "float"
+        },
+        {
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "shorelineBoundsW",
+          "offset": 472,
+          "type": "float"
+        },
+        {
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "shorelineBoundsH",
+          "offset": 476,
+          "type": "float"
+        },
+        {
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "shoreFieldOn",
+          "offset": 480,
+          "type": "int"
+        },
+        {
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "shoreFieldIsSdf",
+          "offset": 484,
+          "type": "int"
+        },
+        {
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "shoreFieldBoundsX",
+          "offset": 488,
+          "type": "float"
+        },
+        {
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "shoreFieldBoundsY",
+          "offset": 492,
+          "type": "float"
+        },
+        {
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "shoreFieldBoundsW",
+          "offset": 496,
+          "type": "float"
+        },
+        {
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "shoreFieldBoundsH",
+          "offset": 500,
+          "type": "float"
+        },
+        {
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "concreteDetail",
+          "offset": 504,
+          "type": "int"
+        },
+        {
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "concreteDetailStrength",
+          "offset": 508,
+          "type": "float"
+        },
+        {
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "groundMottleOn",
+          "offset": 512,
+          "type": "int"
+        },
+        {
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "normalFlatPeriod",
+          "offset": 516,
+          "type": "float"
+        },
+        {
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "normalFlatStrength",
+          "offset": 520,
+          "type": "float"
+        },
+        {
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "normalSlopePeriod",
+          "offset": 524,
+          "type": "float"
+        },
+        {
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "normalSlopeStrength",
+          "offset": 528,
+          "type": "float"
+        },
+        {
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "normalCliffPeriod",
+          "offset": 532,
+          "type": "float"
+        },
+        {
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "normalCliffStrength",
+          "offset": 536,
+          "type": "float"
+        },
+        {
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "normalCementPeriod",
+          "offset": 540,
+          "type": "float"
+        },
+        {
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "normalCementStrength",
+          "offset": 544,
+          "type": "float"
+        },
+        {
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "groundAoShape",
+          "offset": 548,
+          "type": "float"
+        },
+        {
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "groundAoMaterial",
+          "offset": 552,
+          "type": "float"
+        },
+        {
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "groundAoSource",
+          "offset": 556,
+          "type": "float"
+        },
+        {
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "shoreSwashSpeed",
+          "offset": 560,
+          "type": "float"
+        },
+        {
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "shoreSwashRun",
+          "offset": 564,
+          "type": "float"
+        },
+        {
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "shoreSwashRunAmp",
+          "offset": 568,
+          "type": "float"
+        },
+        {
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "bakedDetail",
+          "offset": 572,
+          "type": "int"
+        },
+        {
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "groundRockLook",
+          "offset": 576,
+          "type": "int"
+        }
+      ],
+      "name": "TerrainFrameUBO_std140"
+    },
+    {
+      "binding": 0,
+      "members": [
+        {
+          "array_stride": null,
+          "matrix_stride": 16,
+          "name": "worldToClipGL",
+          "offset": 0,
+          "type": "mat4"
+        },
+        {
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "camRight",
+          "offset": 64,
+          "type": "vec4"
+        },
+        {
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "camUp",
+          "offset": 80,
+          "type": "vec4"
+        }
+      ],
+      "name": "VfxVsParams_std140"
+    },
+    {
+      "binding": 25,
+      "members": [
+        {
+          "array_stride": null,
+          "matrix_stride": 16,
+          "name": "matrix",
+          "offset": 0,
+          "type": "mat4"
+        },
+        {
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "params",
+          "offset": 64,
+          "type": "vec4"
+        },
+        {
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "sun",
+          "offset": 80,
+          "type": "vec4"
+        },
+        {
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "mask",
+          "offset": 96,
+          "type": "vec4"
+        },
+        {
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "flags",
+          "offset": 112,
+          "type": "ivec4"
+        },
+        {
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "light",
+          "offset": 128,
+          "type": "vec4"
+        },
+        {
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "coverage",
+          "offset": 144,
+          "type": "_1622"
+        }
+      ],
+      "name": "MoverShadowFrame_std140"
+    },
+    {
+      "binding": 26,
+      "members": [
+        {
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "shDiffuse",
+          "offset": 0,
+          "type": "_2114"
+        },
+        {
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "hemiSky",
+          "offset": 144,
+          "type": "vec4"
+        },
+        {
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "sceneLight",
+          "offset": 160,
+          "type": "vec4"
+        },
+        {
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "sunDirLive",
+          "offset": 176,
+          "type": "vec4"
+        },
+        {
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "sunAuthFromLive",
+          "offset": 192,
+          "type": "_2116"
+        },
+        {
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "pitchUndo",
+          "offset": 240,
+          "type": "vec4"
+        },
+        {
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "ambRelight",
+          "offset": 256,
+          "type": "vec4"
+        },
+        {
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "sunRelight",
+          "offset": 272,
+          "type": "vec4"
+        },
+        {
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "sunLive",
+          "offset": 288,
+          "type": "vec4"
+        },
+        {
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "sunLiveDir",
+          "offset": 304,
+          "type": "vec4"
+        },
+        {
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "ambLive",
+          "offset": 320,
+          "type": "vec4"
+        },
+        {
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "fog",
+          "offset": 336,
+          "type": "vec4"
+        },
+        {
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "cementSky",
+          "offset": 352,
+          "type": "vec4"
+        },
+        {
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "lightingParams",
+          "offset": 368,
+          "type": "vec4"
+        },
+        {
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "nightState",
+          "offset": 384,
+          "type": "vec4"
+        },
+        {
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "debugView",
+          "offset": 400,
+          "type": "vec4"
+        }
+      ],
+      "name": "EnvironmentUBO_std140"
+    },
+    {
+      "binding": 27,
+      "members": [
+        {
+          "array_stride": null,
+          "matrix_stride": 16,
+          "name": "invViewProj",
+          "offset": 0,
+          "type": "mat4"
+        },
+        {
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "u_fogColor",
+          "offset": 64,
+          "type": "vec3"
+        },
+        {
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "_pad0",
+          "offset": 76,
+          "type": "float"
+        },
+        {
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "u_halfExtent",
+          "offset": 80,
+          "type": "float"
+        },
+        {
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "u_fogStart",
+          "offset": 84,
+          "type": "float"
+        },
+        {
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "u_fogHeight",
+          "offset": 88,
+          "type": "float"
+        },
+        {
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "u_fogMax",
+          "offset": 92,
+          "type": "float"
+        },
+        {
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "u_waterElevation",
+          "offset": 96,
+          "type": "float"
+        },
+        {
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "u_horizonClampEnabled",
+          "offset": 100,
+          "type": "int"
+        },
+        {
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "u_horizonFadeStartSin",
+          "offset": 104,
+          "type": "float"
+        },
+        {
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "u_horizonFadeEndSin",
+          "offset": 108,
+          "type": "float"
+        },
+        {
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "u_hazeStart",
+          "offset": 112,
+          "type": "float"
+        },
+        {
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "u_hazeFull",
+          "offset": 116,
+          "type": "float"
+        },
+        {
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "u_fogProfile",
+          "offset": 120,
+          "type": "int"
+        },
+        {
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "_pad1",
+          "offset": 124,
+          "type": "float"
+        },
+        {
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "u_atmoParams",
+          "offset": 128,
+          "type": "vec4"
+        },
+        {
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "u_atmoSun",
+          "offset": 144,
+          "type": "vec4"
+        },
+        {
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "u_atmoColor",
+          "offset": 160,
+          "type": "vec4"
+        }
+      ],
+      "name": "EdgeFogParams_std140"
+    }
+  ],
+  "variant": "default"
+}

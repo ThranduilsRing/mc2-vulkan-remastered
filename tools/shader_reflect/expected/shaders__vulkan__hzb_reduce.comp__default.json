@@ -7,14 +7,14 @@
       "binding": 2,
       "members": [
         {
-          "array_stride": null,
+          "array_stride": 4,
           "matrix_stride": null,
-          "name": "doneGroups",
+          "name": "__member0",
           "offset": 0,
           "type": "uint"
         }
       ],
-      "name": "Counter"
+      "name": "RWStructuredBuffer"
     }
   ],
   "stage": "comp",

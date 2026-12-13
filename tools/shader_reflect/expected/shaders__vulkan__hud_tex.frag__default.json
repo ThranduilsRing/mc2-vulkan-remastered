@@ -3,7 +3,7 @@
   "outputs": [
     {
       "location": 0,
-      "name": "outColor",
+      "name": "entryPointParam_main",
       "type": "vec4"
     }
   ],
@@ -15,12 +15,12 @@
         {
           "array_stride": 4,
           "matrix_stride": null,
-          "name": "texels",
+          "name": "__member0",
           "offset": 0,
           "type": "uint"
         }
       ],
-      "name": "HudTexels"
+      "name": "StructuredBuffer"
     }
   ],
   "stage": "frag",

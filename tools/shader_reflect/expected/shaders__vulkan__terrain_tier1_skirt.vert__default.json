@@ -9,12 +9,12 @@
         {
           "array_stride": 4,
           "matrix_stride": null,
-          "name": "heights",
+          "name": "__member0",
           "offset": 0,
           "type": "float"
         }
       ],
-      "name": "TerrainHeightBuf"
+      "name": "heights"
     },
     {
       "binding": 10,
@@ -22,12 +22,12 @@
         {
           "array_stride": 4,
           "matrix_stride": null,
-          "name": "heightsFine",
+          "name": "__member0",
           "offset": 0,
           "type": "float"
         }
       ],
-      "name": "TerrainVisualHeightBuf"
+      "name": "heightsFine"
     }
   ],
   "stage": "vert",
@@ -820,7 +820,7 @@
           "type": "int"
         }
       ],
-      "name": "TerrainFrameUBO"
+      "name": "TerrainFrameUBO_std140"
     }
   ],
   "variant": "default"

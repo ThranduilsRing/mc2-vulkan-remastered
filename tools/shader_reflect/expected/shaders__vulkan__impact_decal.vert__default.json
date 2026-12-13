@@ -9,12 +9,12 @@
         {
           "array_stride": 128,
           "matrix_stride": null,
-          "name": "d",
+          "name": "__member0",
           "offset": 0,
-          "type": "_15"
+          "type": "_52"
         }
       ],
-      "name": "Decals"
+      "name": "StructuredBuffer"
     }
   ],
   "stage": "vert",
@@ -58,7 +58,7 @@
           "type": "vec4"
         }
       ],
-      "name": "ImpactFrame"
+      "name": "ImpactFrame_std140"
     }
   ],
   "variant": "default"

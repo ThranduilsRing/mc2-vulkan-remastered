@@ -9,12 +9,12 @@
         {
           "array_stride": 4,
           "matrix_stride": null,
-          "name": "words",
+          "name": "__member0",
           "offset": 0,
           "type": "uint"
         }
       ],
-      "name": "Particles"
+      "name": "StructuredBuffer"
     }
   ],
   "stage": "vert",
@@ -44,7 +44,7 @@
           "type": "vec4"
         }
       ],
-      "name": "VfxVsParams"
+      "name": "VfxVsParams_std140"
     }
   ],
   "variant": "default"

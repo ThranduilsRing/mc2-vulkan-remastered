@@ -3,7 +3,7 @@
   "outputs": [
     {
       "location": 0,
-      "name": "FragColor",
+      "name": "entryPointParam_main",
       "type": "vec4"
     }
   ],

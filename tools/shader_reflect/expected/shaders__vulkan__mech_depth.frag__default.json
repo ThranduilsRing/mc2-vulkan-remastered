@@ -107,7 +107,7 @@
           "type": "mat4"
         }
       ],
-      "name": "MechFrameUBO"
+      "name": "MechFrameUBO_std140"
     }
   ],
   "variant": "default"
