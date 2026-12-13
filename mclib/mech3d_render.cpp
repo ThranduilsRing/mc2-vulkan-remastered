@@ -6,6 +6,7 @@
 #include <cmath>  // before any other include: which sqrt/pow overload a call binds must not depend on include order
 #include <utility>
 #include <atomic>
+#include "../GameOS/gameos/hitch_stats.h"
 #include <string>
 #include "../3rdparty/glm/glm/gtc/matrix_transform.hpp"
 #include "utils/mc2log.h"
@@ -1302,5 +1303,5 @@ void mc2::render_view::drawGosEffect(const mc2::render_view::FxPacket& view, con
 	mc2::math::buildRotation(origin, mc2::math::Euler(0.0f, 0.0f, 0.0f));
 	mc2::math::buildTranslation(origin, renderPosition);
 	drawInfo.m_parentToWorld = &origin;
-	effect->Draw(&drawInfo);
+	{ mc2_hitch2::Scope zFx("fx.gosfx"); effect->Draw(&drawInfo); }
 }
