@@ -323,7 +323,7 @@ def test_gc_corrupt_registry_fails_closed(slot, gc_setup):
     install = gc_setup / "lane-x"
     install.mkdir()
     lane_registry.store_path(Path(slot)).write_text("broken")
-    with pytest.raises(ValueError):
+    with pytest.raises(SystemExit, match="nothing deleted"):
         lane_slot.gc()
     assert install.exists()
 

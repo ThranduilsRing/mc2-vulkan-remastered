@@ -137,8 +137,13 @@ GENERATED_REGENERATORS = (
 )
 
 
+# Regenerated after a merge, but hand-authored in part (feature_only_rows.json rows, the RendererFeature enum order in the
+# registry header): a conflict there is never resolved to --ours; the merge stops for manual resolution (090-05).
+MANUAL_ON_CONFLICT = {"Gates/feature_only_rows.json", "RenderCore/RendererFeatureRegistry.h"}
+
+
 def is_generated(path):
-    return path in GENERATED
+    return path in GENERATED and path not in MANUAL_ON_CONFLICT
 
 
 def test_gate_only_floor(root: str, sha: str, head_ref: str = "HEAD") -> bool:
@@ -235,10 +240,16 @@ def merge_in_progress(root: str) -> bool:
     return _git_util.merge_in_progress(root)
 
 
+REVIEWED_PINS: dict[str, str] = {}   # tip ref -> the SHA it was reviewed at (set by require_merge_receipts; 090-04)
+
+
 def plan(root: str, ref: str, head_ref: str = "HEAD") -> dict:
     """Facts that decide whether the merge may proceed (head_ref: the commit to merge into; a dry-run batch passes a virtual one).
     Raises Stop on a refusal."""
     sha = git_out(root, "rev-parse", "--verify", "--quiet", ref + "^{commit}")
+    pinned = REVIEWED_PINS.get(ref)
+    if pinned and sha != pinned:
+        raise Stop(5, f"MERGE RECEIPT REFUSED: {ref} moved to {sha[:10]} after review at {pinned[:10]}; nothing merged")
     if merge_in_progress(root):
         raise Stop(3, "a merge is already in progress; finish or abort it first")
     entries = status_entries(root)
@@ -1393,6 +1404,7 @@ def require_merge_receipts(root, refs, reviewed_specs):
             raise Stop(5, f"MERGE RECEIPT REFUSED: {e}")
         if not rc.ok:
             raise Stop(5, "MERGE RECEIPT REFUSED: " + "; ".join(rc.problems))
+        REVIEWED_PINS[tip] = rc.reviewed   # plan() merges exactly this sha and refuses if the branch moved since this check
 
 
 def require_finish_receipts(root, refs, owner_skip=""):
