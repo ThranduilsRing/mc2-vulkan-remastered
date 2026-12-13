@@ -1071,7 +1071,7 @@ def main(argv=None) -> int:
             record = dict(mission=args.mission, frames=frames, chain_schema=2,
                           chain=chain(a, frames), full=full_chain(a, frames), visible_chain=visible_chain(a, frames),
                           sha=_build_sha(la) or _git_sha(), seed=_seed(la), data_fingerprint=data_fingerprint(args.install),
-                          gates=GATES, env=dict(kv.split("=", 1) for kv in args.env))
+                          gates=GATES, env=both)   # the fixture env the runs had (the pin's own env plus --env): mc2_10-stock's GameRulesAI=0 was lost here
             proposed = os.path.join(out, "proposed-pins", os.path.basename(base))
             os.makedirs(os.path.dirname(proposed), exist_ok=True)
             with open(proposed, "w", encoding="utf-8") as fh:

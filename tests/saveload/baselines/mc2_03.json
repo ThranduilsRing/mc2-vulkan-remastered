@@ -10,7 +10,7 @@
   "MC2_BOOT_QUICKLOAD_AT": "1400"
  },
  "exe": {
-  "sha": "a5f88b743ca8",
+  "sha": "bdd76e3639b1",
   "dirty": 0
  },
  "comparison": {
@@ -51,7 +51,7 @@
  "judged": "first-save-only",
  "resave_present": true,
  "packets": 20000,
- "overall": "bab6ef36d11c4e2a",
+ "overall": "2046143f314071bb",
  "resave_identical": false,
  "resave_matches_policy": false,
  "runs": [
@@ -206,8 +206,8 @@
    "data",
    2923,
    193,
-   65519,
-   "0f7f971d908bea85"
+   65443,
+   "54836bd33597ca46"
   ],
   [
    "StaticMechWarriorData",
@@ -221,7 +221,7 @@
    3117,
    256,
    4843540,
-   "1e09cea98ea71ec5"
+   "6512583f6433b84a"
   ],
   [
    "TeamStaticData",
@@ -255,8 +255,8 @@
    "data",
    3378,
    147,
-   536295,
-   "238dbfab3919d4d4"
+   536442,
+   "a7eaa057cf8230a2"
   ],
   [
    "GroundVehicleData",
@@ -570,8 +570,8 @@
    "text",
    6516,
    1,
-   68166,
-   "f6bce1e3e44bdbe8"
+   68188,
+   "472d6f02b3738d8c"
   ],
   [
    "data",
@@ -585,7 +585,7 @@
    6519,
    1,
    616282,
-   "2b6149e96e1fe920"
+   "80d97180bbaae126"
   ],
   [
    "empty",

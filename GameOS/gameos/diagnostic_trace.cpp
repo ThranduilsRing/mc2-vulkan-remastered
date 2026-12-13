@@ -53,6 +53,12 @@ const std::unordered_set<std::string>& knownTags() {
         "MECH_PREWARM", // [MECH_PREWARM v1]: movers prewarmed at load and the one-shot guard trip line (objmgr_io.cpp, gos_mech_batcher_flush.cpp). Opt-in.
         "GRAVEYARD", // [GRAVEYARD v1]: graveyard drain/command counter every 10th non-empty drain (tick_commit.cpp). Opt-in; the video_decode graveyard row sets it.
         "HITCHSLOW", // [HITCH v2] frames over 15 ms only (gos_smoke.cpp), no sampler thread. Opt-in.
+        "LOAD_GAP",   // [LOAD_GAP v1] a >=1 s loading-screen present gap and its longest scope (gos_render.cpp). Opt-in.
+        "LOAD_SCOPES", // [LOAD_SCOPES v1] per-scope own-time totals of a mission load (gameosmain.cpp). Opt-in.
+        "LOAD_TOP",   // [LOAD_TOP v1] the heaviest load scopes (gameosmain.cpp). Opt-in.
+        "UI_CHROME",  // [UI_CHROME v1] hi-res UI sheet manifest/re-pack decisions (texture_assets.cpp). Opt-in.
+        "VK_WATER_MISSION", // [VK_WATER_MISSION v1] water recipe counts at mission prepare (vulkan_water_island_run.cpp). Opt-in.
+        "SIM_HOOKS",  // [SIM_HOOKS v1] one-shot sim hook table install (sim_render_hooks_install.cpp). Opt-in.
         "WARMUP",    // [WARMUP v1] mission warm-up frame report (gameosmain.cpp). Opt-in.
         "HITCH",    // [HITCH v2]: one line per frame over 2x the running median (worst scopes, waitIdle/pipeline/upload/bake/sim-join deltas) plus the first waitIdle callers after mission_ready. Opt-in.
         "BUILD",

@@ -164,6 +164,22 @@ def test_engine_report_must_agree_with_the_harness_reading():
     assert rop.check_engine(values(), values(CpuPhongRetire=False)) == ["CpuPhongRetire: A=True B=False"]
 
 
+def test_non_rt_device_expects_the_rt_options_off():
+    """The engine clamps RtSunShadows/RtTreeShadows off without ray queries (GTX 1050 Ti); the harness reads that from the [VK_RT v1] line."""
+    log = "x\n[VK_RT v1] tier=none reason=no_accel accel=0 ray_query=0 ray_pipeline=0 max_instances=0\n"
+    assert rop.rt_supported_from_log(log) is False
+    assert rop.rt_supported_from_log("[VK_RT v1] tier=query accel=1 ray_query=1 ray_pipeline=0") is True
+    assert rop.rt_supported_from_log("no capability line") is None
+    declared = values(RtSunShadows=True, RtTreeShadows=True)
+    engine = values(RtSunShadows=False, RtTreeShadows=False)
+    assert rop.check_engine(declared, engine, False) == []
+    assert rop.check_engine(declared, engine, True) == ["RtSunShadows: A=True B=False", "RtTreeShadows: A=True B=False"]
+    assert rop.check_engine(declared, engine, None) == ["RtSunShadows: A=True B=False", "RtTreeShadows: A=True B=False"]
+    # a different option mismatch still fails on a non-RT device, and an RT option ON in the engine report on a non-RT device is still wrong
+    assert rop.check_engine(declared, values(RtSunShadows=False, RtTreeShadows=False, CpuPhongRetire=False), False) == ["CpuPhongRetire: A=True B=False"]
+    assert rop.check_engine(values(), values(), False) == ["RtSunShadows: A=False B=True", "RtTreeShadows: A=False B=True"]
+
+
 def test_capture_ab_refuses_sets_with_different_options(tmp_path):
     sys.path.insert(0, str(ROOT / "tools" / "visual_verify"))
     sys.path.insert(0, str(ROOT / "scripts"))

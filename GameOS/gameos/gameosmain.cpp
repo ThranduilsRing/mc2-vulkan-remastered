@@ -871,9 +871,9 @@ extern "C" void mission_phase_report()
             pumpScope.maxGap, pumpScope.worst, pumpScope.attempted ? "attempted-pump" : "actual-service", pumpScope.services);
     {
         const auto scopes = mc2::load::report();
-        std::printf("[LOAD_SCOPES v1]%s\n", scopes.scopes.c_str());
-        std::printf("[LOAD_SPLIT v1]%s phase_delta_ms=%.3f\n", scopes.split.c_str(), scopes.total / 1e6 - total_ms);
-        std::printf("[LOAD_TOP v1]%s\n", scopes.top.c_str());
+        if (mc2_diag::tagRequested("LOAD_SCOPES")) std::printf("[LOAD_SCOPES v1]%s\n", scopes.scopes.c_str());
+        std::printf("[LOAD_SPLIT v1]%s phase_delta_ms=%.3f\n", scopes.split.c_str(), scopes.total / 1e6 - total_ms);   // parsed by smoke_lib/logparse.py (load split)
+        if (mc2_diag::tagRequested("LOAD_TOP")) std::printf("[LOAD_TOP v1]%s\n", scopes.top.c_str());
     }
     fflush(stdout);
     // Mission load is over: the GPU memory every later frame starts from (the smoke report's load-end VRAM line).
@@ -1374,7 +1374,7 @@ int gameos_main(int argc, char** argv)
 			const bool hadOverlay = mc2::warmup::g_overlay != nullptr;
 			const bool drew = !g_sdl_window || (SDL_GetWindowFlags(g_sdl_window) & (SDL_WINDOW_MINIMIZED | SDL_WINDOW_HIDDEN)) == 0;   // a minimized window presents nothing
 			if (mc2::warmup::frameDone(dt, wallMs / 1000.0, drew)) {
-				mc2::fmt::print_out("[WARMUP v1] frames={} last_ms={:.2f} best_ms={:.2f} wall_ms={:.1f} overlay={}\n", mc2::warmup::g_frames, mc2::warmup::g_lastMs, mc2::warmup::g_frames ? mc2::warmup::g_minMs : 0.0, wallMs, hadOverlay ? 1 : 0);
+				if (mc2_diag::tagRequested("WARMUP")) mc2::fmt::print_out("[WARMUP v1] frames={} last_ms={:.2f} best_ms={:.2f} wall_ms={:.1f} overlay={}\n", mc2::warmup::g_frames, mc2::warmup::g_lastMs, mc2::warmup::g_frames ? mc2::warmup::g_minMs : 0.0, wallMs, hadOverlay ? 1 : 0);
 				mc2::warmup::finish();
 				warmupProbe("finish");
 			}
