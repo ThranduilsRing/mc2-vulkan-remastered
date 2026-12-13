@@ -364,11 +364,11 @@ void main() {
         float vis = (vTree.w < 1.0 || baseBlend > 0.0) ? treeVisibility(N) : 1.0;
         float sunFactor = mix(vTree.w*mix(vis, 1.0, vTree.w), vis, baseBlend); // above the baked shadow line the crown is lit
         vec3 irradiance = incidentLight(max(ambient,vec3(0))*vTree.x*materialAO*forestSky, direct, vec3(1), sunFactor);
-        // Night floor: forest-interior bake and low mission ambient left trees at exact 0. A small share of the
-        // unbaked mission ambient keeps them dark silhouettes below the ground. Zero by day (nightState.z == 0).
-        const float kTreeNightFloor = 0.35;
+        // Night floor: forest-interior bake and low mission ambient left trees at exact 0. A small constant
+        // irradiance (mission ambient is ~0 at night) keeps them dark silhouettes below the ground. Zero by day (nightState.z == 0).
+        const float kTreeNightFloor = 0.4;
         if (uEnv.nightState.z > 0.0)
-            irradiance = max(irradiance, max(ambient,vec3(0)) * (kTreeNightFloor * uEnv.nightState.z));
+            irradiance = max(irradiance, vec3(kTreeNightFloor * uEnv.nightState.z));
         // Mission SH already carries the night sky. A second fixed fill overwhelms
         // that dim ambient on lighter foliage, independently of the mission light.
         rgb = propEncodeColor(albedo * (irradiance / 3.14159265));
