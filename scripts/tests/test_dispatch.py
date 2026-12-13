@@ -213,3 +213,36 @@ def test_wip_limit_hold_is_reported(tmp_path):
     brief(tmp_path, "01-a")
     ok, txt = dp.step(tmp_path, "dry", NOW, slots(free=("slot03",), busy=("slot01", "slot04", "slot06", "slot07")), False, alive=lambda p: True)
     assert ok and ("WIP limit" in txt or "cap" in txt)
+
+
+def _refs(local=False, remote=False):
+    def r(argv, timeout, cwd=None):
+        ref = argv[-1]
+        return (0 if (ref.startswith("refs/heads/") and local) or (ref.startswith("refs/remotes/origin/") and remote) else 1), ""
+    return r
+
+
+def test_existing_local_branch_is_acquired_without_base():
+    assert dp.branch_base_args("claude/x", _refs(local=True, remote=True)) == []
+
+
+def test_origin_only_branch_is_based_on_its_own_remote_tip():
+    assert dp.branch_base_args("claude/x", _refs(remote=True)) == ["--base", "origin/claude/x"]
+
+
+def test_new_branch_is_cut_from_origin_main_and_never_resets():
+    assert dp.branch_base_args("claude/x", _refs()) == ["--base", "origin/main"]
+    for r in (_refs(), _refs(local=True), _refs(remote=True)):
+        assert "--reset-branch" not in dp.branch_base_args("claude/x", r)
+
+
+def test_real_claim_passes_no_base_for_existing_branch(monkeypatch):
+    calls = []
+
+    def fake(argv, timeout, cwd=None):
+        calls.append(argv)
+        return 0, "A:/Games/mc2-slot03\n"   # rc 0 for the ref check = branch exists
+    monkeypatch.setattr(dp, "run", fake)
+    ok, _ = dp.real_claim("claude/x")
+    acq = [c for c in calls if "acquire" in c][0]
+    assert ok and "--base" not in acq and "--reset-branch" not in acq
