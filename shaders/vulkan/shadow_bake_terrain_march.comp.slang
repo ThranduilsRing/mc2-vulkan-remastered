@@ -7,14 +7,11 @@
 
 static const float kTerrainConeScale = 2.5;   // LOCKSTEP with mc2shadow::kTerrainConeScale
 
-// Retention: this pass never reads uP (9), u_windowDepth (1), u_windowCompare (2), u_props (4),
-// u_blur (6), u_combined (7) or uM (8), but glslang keeps all ten common bindings in the module
-// and the C++ layout binds all ten for every pass. Name them through an exact identity --
-// (x < x) is false for every float including NaN, so keep is always 1.0 and vis *= keep cannot
-// change a texel (the legacy_shape batch-04 convention; docs/shaders-slang.md). Loads sit at
-// texel (0,0) / element 0, in bounds for every resource.
+#include "include/retain_bindings.slang"
+// Preserve the raw descriptor layout. Fold away the reads before shipping.
 float bakeMarchKeepUnused()
 {
+    if (!retainUnusedBindings()) return 1.0;
     float a = float(uP.mode.x);
     float b = u_windowDepth.Load(int3(0, 0, 0)).x;
     float c = u_windowCompare.SampleCmpLevelZero(float2(0.0, 0.0), 0.0);

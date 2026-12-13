@@ -1,3 +1,4 @@
+#include "include/retain_bindings.slang"
 // VK-POST-SCREENFX-NATIVE-1 (rung 8.3) -- Vulkan port of shaders/shoreline.frag
 // (fullscreen shoreline-foam pass, multiplicative DST_COLOR/ZERO -- values >1
 // BRIGHTEN water pixels at the land/water boundary).
@@ -87,10 +88,11 @@ float fbm(float2 p, int octaves) {
 [shader("fragment")]
 void main([[vk::location(0)]] float2 TexCoord, out float4 FragColor : SV_Target0)
 {
-    // Keep the unused GLSL descriptors visible without reading their contents.
-    uint width, height;
-    sceneDepthTex.GetDimensions(width, height);
-    if (width != width) TexCoord = 0.0;
+    if (retainUnusedBindings()) {
+        uint width, height;
+        sceneDepthTex.GetDimensions(width, height);
+        if (width == 0) TexCoord = 0.0;
+    }
     float4 normalData = sceneNormalTex.Sample(TexCoord);
     float myAlpha = normalData.a;
 
