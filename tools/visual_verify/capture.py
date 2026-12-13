@@ -468,6 +468,11 @@ def main(argv=None) -> int:
         print(f"[vv-capture] ERROR {e}", file=sys.stderr)
         return 4
 
+    if "MC2_FREEZE_MOVERS_AT" in declared_env:
+        print("[vv-capture] ERROR MC2_FREEZE_MOVERS_AT is retired and ignored by the exe; use MC2_UI_COMMAND_FILE with "
+              "'freeze_movers on <frame>' (re-written per arm) instead", file=sys.stderr)
+        logf.close()
+        return 4
     flag_keys = ({"MC2_VISUAL_CAPTURE_CLEAN"} if args.clean else set()) | (
         {"MC2_VISUAL_LIVE_SETTLE_SEC"} if args.live_settle_sec > 0 else set()) | (
         {"MC2_CAPTURE_FOCUS"} if args.focus is not None else set())
