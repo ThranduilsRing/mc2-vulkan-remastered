@@ -3,7 +3,7 @@
 
     py -3 tools/toy_scene/compare.py game.json toy.json [--tol 15] [--optional VKIsl.Water]
 
-Both inputs are measure.py JSON. The delta is taken on two numbers: the pass that owns the toggle (terrain.patches, shadow, post, water, ...) and the
+Both inputs are measure.py JSON (toggle runs, or --ab output compared on its terrain delta). The delta is taken on two numbers: the pass that owns the toggle (terrain.patches, shadow, post, water, ...) and the
 frame total (GPU span). A toggle MATCHES when the toy delta is within --tol percent of the game delta (or within 0.05 ms of it for tiny deltas).
 
 STRICT (PERF-17.1): anything that cannot be compared FAILS (exit 1); nothing is skipped. A pose, toggle or scope present on one side only, or a scope
@@ -72,6 +72,40 @@ def compare(g, t, tol=15.0, abs_tol=0.05, scopes=SCOPES, optional=()):
     return rows, bad
 
 
+def compare_ab(g, t, tol=15.0, abs_tol=0.05):
+    """Compare two measure.py --ab documents (per pose: A, B, delta_ms, significant, terrain_A_ms). Fails closed: a pose, a pair name or a
+    delta missing on either side, or a pair that differs between the sides, is a MISSING/MISMATCH row; a game delta inside its own noise cannot certify."""
+    rows, bad = [], 0
+    for pose, gp in g["poses"].items():
+        tp = t["poses"].get(pose)
+        if not tp:
+            rows.append(dict(pose=pose, toggle="-", scope="-", verdict="MISSING pose in toy"))
+            bad += 1
+            continue
+        absent = [side for side, p in (("game", gp), ("toy", tp)) if not isinstance(p.get("delta_ms"), (int, float))]
+        if absent:
+            rows.append(dict(pose=pose, toggle="-", scope="-", verdict="MISSING delta_ms in " + "+".join(absent)))
+            bad += 1
+            continue
+        if (gp.get("A"), gp.get("B")) != (tp.get("A"), tp.get("B")):
+            rows.append(dict(pose=pose, toggle="-", scope="-", verdict=f"MISMATCH pair game={gp.get('A')}/{gp.get('B')} toy={tp.get('A')}/{tp.get('B')}"))
+            bad += 1
+            continue
+        if not gp.get("significant"):
+            rows.append(dict(pose=pose, toggle=str(gp["B"]), scope="terrain", verdict="NO GAME SIGNAL (game delta within its noise)"))
+            bad += 1
+            continue
+        gd, td = gp["delta_ms"], tp["delta_ms"]
+        ok = abs(td - gd) <= max(abs(gd) * tol / 100.0, abs_tol)
+        bad += not ok
+        rows.append(dict(pose=pose, toggle=str(gp["B"]), scope="terrain", gb=gp["terrain_A_ms"], gd=gd, tb=tp["terrain_A_ms"], td=td,
+                         ratio=td / gd if abs(gd) > 1e-6 else float("nan"), verdict="match" if ok else "MISMATCH"))
+    if not rows:
+        rows.append(dict(pose="-", toggle="-", scope="-", verdict="NOTHING COMPARED"))
+        bad += 1
+    return rows, bad
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("game")
@@ -85,7 +119,8 @@ def main():
         g = json.load(f)
     with open(a.toy) as f:
         t = json.load(f)
-    rows, bad = compare(g, t, a.tol, a.abs, optional=a.optional)
+    ab = any("delta_ms" in p for p in list(g["poses"].values()) + list(t["poses"].values()))   # measure.py --ab output
+    rows, bad = compare_ab(g, t, a.tol, a.abs) if ab else compare(g, t, a.tol, a.abs, optional=a.optional)
     print(f"{'pose':<11}{'toggle':<14}{'scope':<26}{'game base':>10}{'game d':>9}{'toy base':>10}{'toy d':>9}{'toy/game':>9}  verdict")
     for r in rows:
         if "gb" in r:

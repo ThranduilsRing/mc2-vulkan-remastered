@@ -117,3 +117,31 @@ def test_cli_exit_codes(tmp_path, capsys):
     finally:
         sys.argv = argv
     assert "MISSING scope in toy" in capsys.readouterr().out
+
+
+def ab(delta, significant=True, pair=("base", "rt_sun_off")):
+    """One measure.py --ab pose record (flat summary, as written by measure.py)."""
+    return {"A": pair[0], "B": pair[1], "terrain_A_ms": 3.0, "terrain_B_ms": 3.0 + delta, "delta_ms": delta, "noise_ms": 0.02, "significant": significant}
+
+
+def test_ab_documents_compare_on_the_terrain_delta():
+    rows, bad = cmp.compare_ab({"poses": {"p": ab(-1.0)}}, {"poses": {"p": ab(-1.1)}})
+    assert bad == 0 and rows[0]["verdict"] == "match"
+    rows, bad = cmp.compare_ab({"poses": {"p": ab(-1.0)}}, {"poses": {"p": ab(-0.26)}})
+    assert bad == 1 and rows[0]["verdict"] == "MISMATCH"
+
+
+@pytest.mark.parametrize("toy,why", [
+    ({"poses": {}}, "MISSING pose"),
+    ({"poses": {"p": {"A": "base", "B": "rt_sun_off"}}}, "MISSING delta_ms"),
+    ({"poses": {"p": ab(-1.0, pair=("base", "hex_off"))}}, "MISMATCH pair"),
+])
+def test_ab_fails_closed(toy, why):
+    rows, bad = cmp.compare_ab({"poses": {"p": ab(-1.0)}}, toy)
+    assert bad == 1 and rows[0]["verdict"].startswith(why)
+
+
+def test_ab_game_delta_inside_noise_cannot_certify():
+    rows, bad = cmp.compare_ab({"poses": {"p": ab(-0.01, significant=False)}}, {"poses": {"p": ab(-0.01)}})
+    assert bad == 1 and rows[0]["verdict"].startswith("NO GAME SIGNAL")
+    assert cmp.compare_ab({"poses": {}}, {"poses": {}})[1] == 1
