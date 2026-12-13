@@ -108,7 +108,42 @@ def package_ktx2(pkg):
     return [k for slot in ("albedo", "ao", "normal") if (k := pkg.get("materials", {}).get(slot, {}).get("ktx2"))]
 
 
+def swap_dir(new: Path, out: Path):
+    """Replace `out` with the finished `new` dir: old -> .bak, new -> out, delete .bak.
+    A failed rename puts the old dir back; `out` is never left deleted or half-written."""
+    bak = out.parent / f".{out.name}.bak"
+    if bak.exists():
+        shutil.rmtree(bak)
+    had_old = out.exists()
+    if had_old:
+        out.rename(bak)
+    try:
+        new.rename(out)
+    except BaseException:
+        if had_old:
+            bak.rename(out)
+        raise
+    if had_old:
+        shutil.rmtree(bak, ignore_errors=True)
+
+
 def build(args, out: Path):
+    """Build into a sibling temp dir, validate, then swap it in; on any failure `out` is untouched."""
+    if out.exists() and (not out.is_dir() or (any(out.iterdir()) and not (out / "content" / "report.json").is_file())):
+        sys.exit(f"refusing to replace {out}: not a bt2018 pack (no content/report.json)")
+    stage = out.parent / f".{out.name}.new"
+    if stage.exists():
+        shutil.rmtree(stage)
+    try:
+        report = _build_into(args, stage)
+    except BaseException:           # includes the sys.exit() validation failures
+        shutil.rmtree(stage, ignore_errors=True)
+        raise
+    swap_dir(stage, out)
+    return report
+
+
+def _build_into(args, out: Path):
     wm, bp = C.load_tables()
     from tools.bt2018_mechs import roster
     recipes = roster.recipes(Path(args.conversions))
@@ -122,8 +157,6 @@ def build(args, out: Path):
     conv = Path(args.conversions)
     tex_src = Path(args.texture_source) if args.texture_source else install / "data" / "tgl"
     missing_ktx2 = []
-    if out.exists():
-        shutil.rmtree(out)
     out.mkdir(parents=True)
 
     profiles, recipes_loaded = [], []
