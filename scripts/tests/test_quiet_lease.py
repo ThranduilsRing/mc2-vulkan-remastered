@@ -275,7 +275,8 @@ def test_run_one_holds_the_lease_per_run_and_not_while_waiting_on_the_gate(tmp_p
     monkeypatch.setattr(profile_4k.subprocess, "run", lambda *a, **k: SimpleNamespace(stdout='{"processes": [], "lease_holds": []}'))
     monkeypatch.setattr(profile_4k.rbb, "hold_install", lambda d: contextlib.nullcontext())
     monkeypatch.setattr(profile_4k.rbb, "machine_load", lambda: {})
-    lease = SimpleNamespace(exclusive_window=lambda *a, **k: contextlib.nullcontext(), holds=lambda: True)
+    monkeypatch.setattr(profile_4k, "drain_host_lease", lambda *a, **k: None)   # the host drain has its own tests (test_timing_reservation.py)
+    lease = SimpleNamespace(exclusive_window=lambda *a, **k: contextlib.nullcontext(), holds=lambda: True, holds_xtx_timing=lambda: False)
     args = SimpleNamespace(quiet_wait_s=600, drain_wait_s=10, onscreen=False, dwell=1.0, sha="x", gpu="xtx")
     gate = {"runs": 0, "passed": 0}
     for k in range(2):

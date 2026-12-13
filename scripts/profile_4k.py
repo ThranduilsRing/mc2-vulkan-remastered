@@ -467,40 +467,81 @@ def host_lease_priority_env():
 
 DRAIN_ATTEMPT_S = 45.0   # one lease hold waits at most this long for in-flight lane work; then it lets the queue through and retries
 RETRY_PAUSE_S = 20.0
+TIMING_LABEL = "profile-4k XTX timing"
+RESERVE_GRACE_S = 10.0   # between two reservation cycles the host queue gets this long to admit what waited
+
+
+def drain_host_lease(tag, total_wait_s, lease, *, sleep=time.sleep, clock=time.monotonic):
+    """Take the EXCLUSIVE host lease for a timing capture by RESERVING the host first (owner 12-12): while the reservation is live new
+    game leases wait and the holders already running finish (they take 2-3 min). A reservation lives at most lease.RESERVE_TTL_S;
+    when it ran out the queue is let through for RESERVE_GRACE_S and the reservation is posted again, until `total_wait_s` is used up
+    (--drain-wait-s). The wait is NOT bounded by the quiet lease (180 s cap): that cap only covers the measured window, taken afterwards.
+    Returns with the exclusive lease held (the reservation is dropped; the lease itself keeps everyone out)."""
+    t0 = clock()
+    lease.release()
+    while True:
+        left = total_wait_s - (clock() - t0)
+        if left <= 0:
+            raise lease.HostLeaseBusy(f"{tag}: the host did not drain for the XTX timing window in {total_wait_s:.0f} s (--drain-wait-s)")
+        if not lease.reserve_timing(TIMING_LABEL, ttl_s=lease.RESERVE_TTL_S):
+            print(f"[profile-4k] {tag}: another XTX timing reservation is pending; waiting ({left:.0f} s left)", flush=True)
+            sleep(5.0)
+            continue
+        print(f"[profile-4k] {tag}: XTX timing reservation posted; new game leases pause, running ones finish ({left:.0f} s left)", flush=True)
+        try:
+            lease.acquire(TIMING_LABEL, exclusive=True, timeout_s=max(5.0, min(left, lease.RESERVE_TTL_S - 15.0)))
+            return
+        except lease.HostLeaseBusy as e:
+            print(f"[profile-4k] {tag}: host still busy ({e}); releasing the reservation for {RESERVE_GRACE_S:.0f} s so queued runs proceed", flush=True)
+        finally:
+            lease.release_timing_reservation()
+        sleep(RESERVE_GRACE_S)
 
 
 @contextlib.contextmanager
-def capture_lease(tag, total_wait_s, *, attempt_s=DRAIN_ATTEMPT_S, pause_s=RETRY_PAUSE_S, probe=None, sleep=time.sleep, clock=time.monotonic):
-    """Owner rule 12-11: nothing holds the GPU/host more than a couple of minutes. Take the quiet lease for ONE capture (pose / arm / pair),
-    drain in-flight lane work for at most `attempt_s` per hold (release and retry so queued builds and launches interleave), and release on exit.
-    A hold never exceeds quiet_lease.MAX_HOLD_S. After `total_wait_s` of failed drains the capture proceeds anyway with a warning."""
+def capture_lease(tag, total_wait_s, *, attempt_s=DRAIN_ATTEMPT_S, pause_s=RETRY_PAUSE_S, probe=None, sleep=time.sleep, clock=time.monotonic, lease=None):
+    """Owner rule 12-11: nothing holds the GPU/host more than a couple of minutes. For ONE capture (pose / arm / pair): reserve the host and take
+    the exclusive host lease (drain_host_lease, waits up to `total_wait_s`), THEN the quiet lease and the build freeze (the 180 s hold cap starts
+    here, not during the drain), and release all of it on exit. In-flight builds the freeze cannot suspend are drained for at most `attempt_s` per
+    hold (everything is released and retried); after `total_wait_s` of failed drains the capture proceeds anyway with a warning.
+    `probe` (tests): skip the host lease and the freeze, drain with this probe."""
     t0 = clock()
+    lease = lease or rbb.host_lease
     os.environ[host_lease_priority_env()] = "ABOVE_NORMAL"   # the timing capture's game (a child) runs above the BELOW_NORMAL builds; lane games unaffected
-    freeze, fz_cm = None, None
-    while True:
-        quiet_lease.acquire(tag, wait_s=600)
-        # BUILD FREEZE (owner 12-12): suspend lane build trees for this capture (hard cap, record + ClaudeWatch resume); nothing to drain then
-        if probe is None:
-            fz_cm = build_freeze.build_freeze(tag, cap_s=max(5.0, quiet_lease.remaining_s() - 5.0), wait_s=60.0)
-            freeze = fz_cm.__enter__()
-            if freeze is not None:
-                print(f"[profile-4k] {tag}: build freeze on, {len(freeze.frozen)} lane build pids suspended", flush=True)
-                break
-            fz_cm.__exit__(None, None, None)
-            fz_cm = None
-        if drain_background(attempt_s, probe=probe, since=time.time(), sleep=sleep):
-            break
-        if clock() - t0 >= total_wait_s:
-            print(f"[profile-4k] {tag}: in-flight lane work did not drain in {total_wait_s:.0f}s; capturing anyway", flush=True)
-            break
-        quiet_lease.release()
-        sleep(pause_s)
+    freeze, fz_cm, host_held = None, None, False
     try:
+        while True:
+            if probe is None:
+                drain_host_lease(tag, max(5.0, total_wait_s - (clock() - t0)), lease, sleep=sleep, clock=clock)
+                host_held = True
+            quiet_lease.acquire(tag, wait_s=600)
+            # BUILD FREEZE (owner 12-12): suspend lane build trees for this capture (hard cap, record + ClaudeWatch resume); nothing to drain then
+            if probe is None:
+                fz_cm = build_freeze.build_freeze(tag, cap_s=max(5.0, quiet_lease.remaining_s() - 5.0), wait_s=60.0)
+                freeze = fz_cm.__enter__()
+                if freeze is not None:
+                    print(f"[profile-4k] {tag}: build freeze on, {len(freeze.frozen)} lane build pids suspended", flush=True)
+                    break
+                fz_cm.__exit__(None, None, None)
+                fz_cm = None
+            if drain_background(attempt_s, probe=probe, since=time.time(), sleep=sleep):
+                break
+            if clock() - t0 >= total_wait_s:
+                print(f"[profile-4k] {tag}: in-flight lane work did not drain in {total_wait_s:.0f}s; capturing anyway", flush=True)
+                break
+            quiet_lease.release()
+            if host_held:
+                lease.release()
+                host_held = False
+            sleep(pause_s)
         yield
     finally:
         if fz_cm is not None:
             fz_cm.__exit__(None, None, None)
         quiet_lease.release()
+        if host_held:
+            lease.release()
+        lease.release_timing_reservation()
         os.environ.pop(host_lease_priority_env(), None)
 
 
@@ -594,17 +635,33 @@ def run_one(args, name, d, exe, arm_env, label, *, out, scenario, size, cores, q
         gate["passed"] += 1
 
 
+def timing_window_problem(state, own_pid, holds):
+    """What stops a whose_mc2 state from being this process's own clean exclusive window (None = fine). Our own holds (an exclusive window is one
+    record per GPU, all ours) are never foreign; a lane engine running without any lease record, or another process's hold, is named."""
+    if state.get("processes"):
+        return "engines running: " + ", ".join(f"{p.get('image')} pid {p.get('pid')} ({p.get('exe')}, {p.get('gpu')})" for p in state["processes"])
+    other = [h for h in state.get("lease_holds", []) if h.get("pid") != own_pid]
+    if other:
+        return "leases held by others: " + ", ".join(f"{h.get('label')} pid {h.get('pid')}" for h in other)
+    if not holds:
+        return "this process holds no lease"
+    return None
+
+
 def capture_one(args, name, d, exe, arm_env, label, *, quiet, scenario, size, cores, quiet_pct, timing, stable_clocks, lease):
     """The game run itself; a timing run is called under the quiet lease."""
     with (OnscreenLock() if args.onscreen else contextlib.nullcontext()):
-        window = lease.exclusive_window("profile-4k XTX timing", timeout_s=max(30.0, min(600.0, quiet_lease.remaining_s() - 60.0))) if timing else lease.shared_window()
+        # capture_lease already took the exclusive window after the reservation drain; a bare call (tests, other drivers) takes it here
+        window = (contextlib.nullcontext() if lease.holds_xtx_timing() else
+                  lease.exclusive_window(TIMING_LABEL, timeout_s=max(30.0, min(600.0, quiet_lease.remaining_s() - 60.0)))) if timing else lease.shared_window()
         with window:
             if timing:
                 probe = subprocess.run([sys.executable, str(WHOSE_MC2), "--json"], capture_output=True,
                                        text=True, **console_child.child_kwargs(redirected=True))
                 state = json.loads(probe.stdout)
-                if state["processes"] or any(h["pid"] != os.getpid() for h in state["lease_holds"]) or not lease.holds():
-                    raise RuntimeError(f"XTX timing lease could not be verified: {probe.stdout}")
+                problem = timing_window_problem(state, os.getpid(), lease.holds())
+                if problem:
+                    raise RuntimeError(f"XTX timing lease could not be verified: {problem}: {probe.stdout}")
                 if quiet_pct:
                     frozen = build_freeze.active_record() is not None
                     if not wait_quiet(cores, quiet_pct, FROZEN_RECHECK_S if frozen else QUIET_RECHECK_S):

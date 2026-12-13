@@ -35,7 +35,7 @@ import gate_reuse
 ROOT = Path(__file__).resolve().parents[1]
 #: Drive holding installs and proofs. The laptop gate overrides this with a local folder.
 from smoke_lib.paths import ASSET_STORE_ROOT, WRITE_DRIVE
-from smoke_lib import crash_delta
+from smoke_lib import crash_delta, timed_row
 EROOT = os.environ.get("MC2_GATE_EROOT", WRITE_DRIVE).rstrip("/\\")
 #: The one determinism row that keeps a window and a GPU (a guard for the windowed path); the others run headless.
 WINDOWED_DETERMINISM = "mc2_10"
@@ -2481,7 +2481,8 @@ def execute(steps, head, dry_run=False, runner=run_child, completed=None, device
                     if gate_env(name, device):
                         require_gate_gpu()
                     # A game-launching row waits here (not in the host lease queue) while the gate's own exclusive batch is held.
-                    with game_row(name, command):
+                    # Timed rows (playpath: SLOW_LOAD 2000 ms) also reserve the host and freeze lane builds, so they measure on a quiet PC.
+                    with timed_row.timed_row(name), game_row(name, command):
                         result = runner(command, cwd=ROOT, env=dict(os.environ, **overrides, **gate_env(name, device)))
                 if name in ("capture-before", "capture-after") and result.returncode == 0 and not reused_capture:
                     import capture_reuse
