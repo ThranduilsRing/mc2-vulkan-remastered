@@ -807,6 +807,21 @@ def _batch_member(rec: Optional[dict]) -> bool:
     return bool(rec and tag and rec.get("batch") == tag)
 
 
+def _ancestor_pids() -> set:
+    """Pids of this process's ancestors (empty when psutil or the chain is unavailable)."""
+    try:
+        import psutil
+        return {p.pid for p in psutil.Process(os.getpid()).parents()}
+    except Exception:
+        return set()
+
+
+def _parent_batch(rec: Optional[dict]) -> bool:
+    """True when `rec` is a live batch owned by an ancestor of this process that this process is not a member of."""
+    owner = rec.get("owner_pid") if rec else None
+    return bool(rec and rec.get("batch") and owner and not _batch_member(rec) and owner in _ancestor_pids())
+
+
 def _describe(rec: Optional[dict]) -> str:
     rec = rec or {}
     now = time.time()
@@ -1023,6 +1038,10 @@ def acquire(label: str, *, wait: bool = True, timeout_s: Optional[float] = None,
                        if foreign else "the host game lease is held by " + _describe(live[0][1] if live else (queue[0] if queue and queue[0] != ticket else None)))
             if not wait:
                 raise HostLeaseBusy(why + "; queued behind another lane")
+            own = next((r for _, r in live if _parent_batch(r)), None)
+            if own:   # about to wait behind the batch its own ancestor (the gate) holds: it can never be granted, fail now
+                raise HostLeaseBusy(f"SELF-DEADLOCK: {label} would wait on the lease batch {_holder_tag(own)} held by its own parent "
+                                    f"(owner pid {own.get('owner_pid')}); run it inside that batch ({BATCH_ENV}) or serialize it")
             if clock() >= deadline:
                 raise HostLeaseBusy(f"gave up after {timeout_s:.0f} s: {why}" if not foreign else
                                     f"gave up after {timeout_s:.0f} s: {_describe(holder)}; {why}")
