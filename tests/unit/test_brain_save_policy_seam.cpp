@@ -344,3 +344,22 @@ TEST_CASE("BrainSavePolicy/Legacy drops BRN1 without parsing or changing the fix
     g_policy = Policy::TechBrain;
     CHECK_FALSE(mc2::save::restoreBrainSection({})); // The active reader still validates its payload.
 }
+
+#include "brain_special_internal.h"
+
+TEST_CASE("HUNT-022-01: target-priority slots outside [0, 20) are rejected before intent and setter") {
+    MechBrainRuntime rt{};
+    for (long bad : {-1L, 20L, 1000000L})
+        CHECK_FALSE(emitBrainTargetPolicyIntent(&rt, 1, bad, 2, 0, 200, 97));
+    CHECK(rt.pendingIntentCount == 0);
+    for (long ok : {0L, 19L}) {
+        CHECK(emitBrainTargetPolicyIntent(&rt, 1, ok, 2, 0, 200, 97));
+    }
+    CHECK(rt.pendingIntentCount == 2);
+
+    auto w = std::make_unique<MechWarrior>();
+    for (long bad : {-1L, 20L, 1000000L})
+        CHECK(w->setTargetPriority(bad, 2, 0, 200, 97) == -1);
+    CHECK(w->setTargetPriority(0, 2, 0, 200, 97) == 0);
+    CHECK(w->setTargetPriority(19, 2, 0, 200, 97) == 0);
+}
