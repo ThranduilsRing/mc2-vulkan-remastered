@@ -4,6 +4,7 @@
 #include "vulkan_water_island_internal.h"
 #include "vk_rt_scene.h"
 #include "load_scope.h"
+#include "diagnostic_trace.h"
 #include "vk_render_pass_timer.h"
 #include "vk_gpu_profile.h"   // VK-GPU-ZONES: MC2_VK_GPU_SCOPE
 #include "vk_one_shot.h"
@@ -229,7 +230,7 @@ extern "C" int mc2_vk_water_island_prewarm(int w,int h) {
     if(!s->native) s->native=std::make_unique<mc2vk::NativeProducers>();
     if (![&] { MC2_LOAD_SCOPE("water.pipelines"); return s->native->prewarmPipelines(ctx); }()) return 0;
     if (![&] { MC2_LOAD_SCOPE("water.native"); return prepareNative(s, ctx); }()) return 0;
-    vlog("[VK_WATER_MISSION v1] recipes=%u cpu_recipes=%u", g_health.recipeCount, WaterStream::GetRecipeCount());
+    if (mc2_diag::tagRequested("VK_WATER_MISSION")) vlog("[VK_WATER_MISSION v1] recipes=%u cpu_recipes=%u", g_health.recipeCount, WaterStream::GetRecipeCount());
     // The live planar islands are otherwise created inside the first drawn frame (prepareProps/prepareTerrain create them on first need, e.g. after a
     // reflection-quality switch); dry maps and Off/Low/baked reflections never record them, so they are not compiled at load.
     if (s->mapHasWater && reflect_live_active()) {

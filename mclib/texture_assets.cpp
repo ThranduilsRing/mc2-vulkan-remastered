@@ -24,6 +24,7 @@
 #include "model_override_registry.h"
 #include "ui_chrome_sheets.h"
 #include "mc2fmt.h"
+#include "../GameOS/gameos/diagnostic_trace.h"
 #include "mc2str.h"
 #include <format>
 #include <algorithm>
@@ -141,7 +142,7 @@ std::shared_ptr<const Bytes> uiChromeSheetBytes(mc2::czstring path, std::string_
         if (!bytes) return;
         std::string err;
         if (!ui_chrome::parseManifest(std::string_view(reinterpret_cast<const char*>(bytes->data()), bytes->size()), manifest, &err))
-            mc2::fmt::print_out("[UI_CHROME v1] manifest rejected, sheets load as authored: {}\n", err.c_str());
+            if (mc2_diag::tagRequested("UI_CHROME")) mc2::fmt::print_out("[UI_CHROME v1] manifest rejected, sheets load as authored: {}\n", err.c_str());
     });
     const auto found = manifest.find(key);
     if (!found) return {};
@@ -155,7 +156,7 @@ std::shared_ptr<const Bytes> uiChromeSheetBytes(mc2::czstring path, std::string_
     };
     if (!modOwner.empty()) {
         if (firstTime("mod:" + key))
-            mc2::fmt::print_out("[UI_CHROME v1] sheet {} comes from mod {}: loading it as authored (FIT rects)\n", key.c_str(), std::string(modOwner).c_str());
+            if (mc2_diag::tagRequested("UI_CHROME")) mc2::fmt::print_out("[UI_CHROME v1] sheet {} comes from mod {}: loading it as authored (FIT rects)\n", key.c_str(), std::string(modOwner).c_str());
         return {};
     }
     ui_chrome::Pixels packed;
@@ -184,19 +185,19 @@ std::shared_ptr<const Bytes> uiChromeSheetBytes(mc2::czstring path, std::string_
         if (ui_chrome::composeSheet(hi, loader, packed, &err)) {
             packedOk = true;
             if (firstTime("hires:" + key))
-                mc2::fmt::print_out("[UI_CHROME v1] sheet {} re-packed at {}x from the hires widget set\n", key.c_str(), hi.hires);
+                if (mc2_diag::tagRequested("UI_CHROME")) mc2::fmt::print_out("[UI_CHROME v1] sheet {} re-packed at {}x from the hires widget set\n", key.c_str(), hi.hires);
         } else if (firstTime("hiresfail:" + key))
-            mc2::fmt::print_out("[UI_CHROME v1] sheet {} hires set incomplete ({}): using the 1x widgets\n", key.c_str(), err.c_str());
+            if (mc2_diag::tagRequested("UI_CHROME")) mc2::fmt::print_out("[UI_CHROME v1] sheet {} hires set incomplete ({}): using the 1x widgets\n", key.c_str(), err.c_str());
     }
     if (!packedOk && !ui_chrome::composeSheet(*sheet, loader, packed, &err)) {
         if (firstTime("fail:" + key))
-            mc2::fmt::print_out("[UI_CHROME v1] sheet {} not re-packed ({}): loading it as authored\n", key.c_str(), err.c_str());
+            if (mc2_diag::tagRequested("UI_CHROME")) mc2::fmt::print_out("[UI_CHROME v1] sheet {} not re-packed ({}): loading it as authored\n", key.c_str(), err.c_str());
         return {};
     }
     auto png = ui_chrome::encodePngStored(packed);
     if (png.empty()) return {};
     if (firstTime("ok:" + key))
-        mc2::fmt::print_out("[UI_CHROME v1] sheet {} re-packed from {} widgets\n", key.c_str(), static_cast<unsigned>(sheet->widgets.size()));
+        if (mc2_diag::tagRequested("UI_CHROME")) mc2::fmt::print_out("[UI_CHROME v1] sheet {} re-packed from {} widgets\n", key.c_str(), static_cast<unsigned>(sheet->widgets.size()));
     return std::make_shared<const Bytes>(std::move(png));
 }
 static bool tryReadTgaLogicalSize(File& textureFile, mc2::czstring name, DWORD& uvScale, DWORD& logicalWidth, DWORD& logicalHeight)

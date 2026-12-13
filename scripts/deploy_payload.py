@@ -2658,6 +2658,9 @@ def remove_stale_leftovers(target_dir, keep=()):
     return removed
 
 
+COMPAT_PACK_ROOTS = (["mods", "compat-core"], ["mods", "mc2x-compat"], ["mods", "mco-compat"])
+
+
 def retire_unowned(target_dir, keep, preserve=(), own_shaders=False, deploying_target="game"):
     """Retire files the new payload (`keep`, its relpaths) no longer carries.
 
@@ -2692,7 +2695,20 @@ def retire_unowned(target_dir, keep, preserve=(), own_shaders=False, deploying_t
         return False
 
     for rel, (digest, size, _mtime) in previous.items():
-        if rel in keep or protected(rel):
+        if rel in keep:
+            continue
+        if rel.replace("\\", "/").split("/")[:2] in COMPAT_PACK_ROOTS:
+            # compat_core_payload leaves an existing pack folder untouched (the owner's), so its files are not in this payload. Their rows from the
+            # earlier deploy stay in the manifest while the file is still there with the recorded size: dropping them made a capture-before and a
+            # capture-after install on one target disagree about mods/compat-core (ab.py "mismatched capture identities: only in A").
+            try:
+                present = (root / rel).is_file() and (root / rel).stat().st_size == size
+            except OSError:
+                present = False
+            if present:
+                keep[rel] = (digest, size, None, stamps.get(rel))
+            continue
+        if protected(rel):
             continue
         retired = root / rel
         resolved = retired.resolve()

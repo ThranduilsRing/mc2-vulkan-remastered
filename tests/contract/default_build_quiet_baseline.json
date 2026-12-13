@@ -168,6 +168,26 @@
     "LOADOUT_MIGRATE": {
       "status": "keep",
       "reason": "code/logisticsdata_save.cpp: printed only when a loaded save's loadout changed because the chassis layout moved on (moved/dropped components, C-bill refund, replaced variant); a current-layout save prints none. It is the receipt for refunded C-bills, so it must not hide behind MC2_DIAG_VERBOSE; tools/campaign_save_roundtrip.py proofs read it."
+    },
+    "LOAD_PHASES": {
+      "status": "keep",
+      "reason": "GameOS/gameos/gameosmain.cpp: one consolidated per-mission phase line; scripts/test_release_zip_install.py parses it (release-zip load gate) and scripts/tests/test_release_payload.py pins the format."
+    },
+    "LOAD_PRESENT": {
+      "status": "keep",
+      "reason": "GameOS/gameos/gos_render.cpp: one summary per mission load of loading-screen presents; scripts/test_release_zip_install.py parses live/presents/max_gap_ms and fails a release zip whose loading screen never presented."
+    },
+    "LOAD_SPLIT": {
+      "status": "keep",
+      "reason": "GameOS/gameos/gameosmain.cpp: one load-time split line per mission; scripts/smoke_lib/logparse.py parses it into the smoke report's load split (io/decode/cook/upload/gpu_wait/sim/pump/other, bytes_coverage)."
+    },
+    "PAK_IO": {
+      "status": "keep",
+      "reason": "mclib/pak_zip.cpp: pak/FST read accounting per scope; scripts/smoke_lib/pak_gate.py requires the final line's fst_opens=0 on an install that mounts the pak (blind without it)."
+    },
+    "VK_RT": {
+      "status": "keep",
+      "reason": "GameOS/gameos/vk_device_profile.h: the one RT capability line (tier/ray_query) per run; scripts/smoke_lib/render_options_pin.py reads ray_query from it so the harness expects the RT options clamped off on a non-RT GPU."
     }
   }
 }

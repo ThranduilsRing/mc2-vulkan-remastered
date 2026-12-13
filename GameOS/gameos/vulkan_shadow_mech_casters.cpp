@@ -188,9 +188,14 @@ void ShadowMechCasters::stage(uint64_t epoch) {
             geomGen_ = gen;
             geomUploaded_ = true;
             iboIndexCount_ = feed.iboBytes / sizeof(uint32_t);
-            VkBufferDeviceAddressInfo address{VK_STRUCTURE_TYPE_BUFFER_DEVICE_ADDRESS_INFO};
-            address.buffer = indexBuf_;
-            indexAddress_ = vkGetBufferDeviceAddress(device_, &address);
+            // mech.ibo carries SHADER_DEVICE_ADDRESS only when rt().accel (vulkan_mech_island.cpp); asking for the address of a buffer without the
+            // bit is VUID-VkBufferDeviceAddressInfo-buffer-02601 on every non-RT GPU. The address is only used by the RT sun mover path (0 disables it).
+            indexAddress_ = 0;
+            if (getOrCreateEngineVulkanContext().rt().accel) {
+                VkBufferDeviceAddressInfo address{VK_STRUCTURE_TYPE_BUFFER_DEVICE_ADDRESS_INFO};
+                address.buffer = indexBuf_;
+                indexAddress_ = vkGetBufferDeviceAddress(device_, &address);
+            }
             if (mc2_diag::tagRequested("VK_SHADOW_MECH")) mc2::fmt::print_err("[VK_SHADOW_MECH] mech casters share the island geometry: {} vertices, {} indices (generation {}).\n", mc2::fmt::as_u64(feed.vboBytes / vertexStride_),
                                 mc2::fmt::as_u64(iboIndexCount_), geomGen_);
         }
