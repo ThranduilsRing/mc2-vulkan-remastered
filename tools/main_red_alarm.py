@@ -21,6 +21,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import subprocess
 import sys
 import time
@@ -157,6 +158,40 @@ def reset_infra(shas: list[str], path: str = RECORD) -> list[str]:
     return done
 
 
+#: The watchdog writes this file with main_red_alarm's own output line as its content (see tools/ops/watchdog.py).
+_BLOCK_RE = re.compile(r"main_red_alarm: (?:(?:RED|UNVERIFIED): main ([0-9a-f]{7,40}) |UNVERIFIED: fetch failed)")
+
+
+def block_path(record_file: str) -> str:
+    return os.environ.get("MC2_MERGE_BLOCKED_FILE") or os.path.join(os.path.dirname(os.path.abspath(record_file)), "MERGE_BLOCKED")
+
+
+def clear_block(root: str, tip: str, record_file: str) -> str | None:
+    """Main is verified green at `tip`: remove state/MERGE_BLOCKED, but only a block this tool's RED/UNVERIFIED output wrote, for `tip` or an
+    older sha (or a fetch-failed UNVERIFIED). Any other content (another tool's reason, a newer/unknown sha) is left alone. Returns a note or None."""
+    path = block_path(record_file)
+    try:
+        with open(path, encoding="utf-8") as f:
+            text = f.read()
+    except OSError:
+        return None
+    m = _BLOCK_RE.search(text)
+    if not m:
+        return f"left {path}: not written for RED/UNVERIFIED"
+    sha = m.group(1)
+    if sha:
+        full = rev(root, sha)
+        if not full:
+            return f"left {path}: block sha {sha} unknown here"
+        if full != tip and git(root, "merge-base", "--is-ancestor", full, tip)[0] != 0:
+            return f"left {path}: block sha {sha} is not {tip[:9]} or older"
+    try:
+        os.remove(path)
+    except OSError as ex:
+        return f"could not remove {path}: {ex}"
+    return f"removed {path}"
+
+
 def state_of(tip: str, commit_time: float, data: dict, now: float, max_age_min: float) -> tuple[str, str]:
     """('RED'|'UNVERIFIED'|'OK'|'PENDING', message) for main's tip."""
     rec = data.get(tip)
@@ -218,10 +253,18 @@ def main(argv: list[str] | None = None) -> int:
             return INFRA_RC
         record(tip, "PASS" if rc == 0 else "FAIL", "" if rc == 0 else f"gate `{' '.join(cmd)}` exited {rc}", args.record_file)
         print(f"main_red_alarm: {tip[:9]} {'PASS' if rc == 0 else 'FAIL'}")
+        if rc == 0:
+            note = clear_block(args.root, tip, args.record_file)
+            if note:
+                print(f"main_red_alarm: {note}")
         return 0 if rc == 0 else 1
     _, ct = git(args.root, "log", "-1", "--format=%ct", tip)
     state, msg = state_of(tip, float(ct or 0), load(args.record_file), time.time(), args.max_age_min)
     print(f"main_red_alarm: {state}: {msg}")
+    if state == "OK":
+        note = clear_block(args.root, tip, args.record_file)
+        if note:
+            print(f"main_red_alarm: {note}")
     return 1 if state in ("RED", "UNVERIFIED") else 0
 
 

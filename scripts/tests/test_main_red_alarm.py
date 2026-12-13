@@ -186,3 +186,72 @@ def test_retired_box_with_no_free_pool_root_is_no_verdict(tmp_path, monkeypatch)
     rec = str(tmp_path / "rec.json")
     assert mra.main(["--root", str(work), "--record-file", rec, "verify"]) == mra.INFRA_RC
     assert mra.load(rec)[gated]["status"] == "NO_VERDICT"
+
+
+# ---- MERGE_BLOCKED is cleared when the reason that wrote it clears ----
+def _args(work, tmp_path):
+    return ["--root", str(work), "--record-file", str(tmp_path / "state" / "main-verify.json")]
+
+
+def _block(tmp_path, text):
+    (tmp_path / "state").mkdir(exist_ok=True)
+    p = tmp_path / "state" / "MERGE_BLOCKED"
+    p.write_text(text, encoding="utf-8")
+    return p
+
+
+def _pass_verify(work, tmp_path, monkeypatch):
+    monkeypatch.setattr(mra, "run_gate", lambda cmd, cwd: 0)
+    monkeypatch.setenv("MC2_VERIFY_TMP", str(tmp_path))
+    monkeypatch.delenv("MC2_MERGE_BLOCKED_FILE", raising=False)
+    return mra.main(_args(work, tmp_path) + ["verify"])
+
+
+def test_verify_pass_removes_unverified_block_for_same_sha(tmp_path, monkeypatch):
+    work, gated = _clone_pair(tmp_path)
+    p = _block(tmp_path, f"main_red_alarm: UNVERIFIED: main {gated[:9]} has no gate record 40 min after its commit (merges blocked: state/MERGE_BLOCKED)")
+    assert _pass_verify(work, tmp_path, monkeypatch) == 0
+    assert not p.exists()
+
+
+def test_verify_pass_removes_red_block_for_older_sha(tmp_path, monkeypatch):
+    work, old = _clone_pair(tmp_path)
+    _commit(work, "n.txt", "new")
+    _git(work, "push", "-q", "origin", "main")
+    p = _block(tmp_path, f"main_red_alarm: RED: main {old[:9]} is RED: gate failed; block the next merge")
+    assert _pass_verify(work, tmp_path, monkeypatch) == 0
+    assert not p.exists()
+
+
+def test_check_ok_removes_block_and_fetch_failed_block(tmp_path, monkeypatch):
+    work, gated = _clone_pair(tmp_path)
+    mra.record(gated, "PASS", "", str(tmp_path / "state" / "main-verify.json"))
+    monkeypatch.delenv("MC2_MERGE_BLOCKED_FILE", raising=False)
+    p = _block(tmp_path, "main_red_alarm: UNVERIFIED: fetch failed")
+    assert mra.main(_args(work, tmp_path) + ["check"]) == 0
+    assert not p.exists()
+
+
+def test_block_for_newer_unknown_sha_is_kept(tmp_path, monkeypatch):
+    work, gated = _clone_pair(tmp_path)
+    p = _block(tmp_path, "main_red_alarm: RED: main deadbeef1 is RED: gate failed")
+    assert _pass_verify(work, tmp_path, monkeypatch) == 0
+    assert p.exists()
+
+
+def test_block_for_a_sha_newer_than_the_verified_tip_is_kept(tmp_path, monkeypatch):
+    work, gated = _clone_pair(tmp_path)
+    newer = _commit(work, "n.txt", "new")   # local only: origin/main stays at gated
+    p = _block(tmp_path, f"main_red_alarm: RED: main {newer[:9]} is RED: gate failed")
+    assert _pass_verify(work, tmp_path, monkeypatch) == 0
+    assert p.exists()
+
+
+def test_block_written_by_another_tool_is_never_removed(tmp_path, monkeypatch):
+    work, gated = _clone_pair(tmp_path)
+    p = _block(tmp_path, "owner freeze: hold all merges until 18:00")
+    assert _pass_verify(work, tmp_path, monkeypatch) == 0
+    assert p.exists()
+    mra.record(gated, "PASS", "", str(tmp_path / "state" / "main-verify.json"))
+    assert mra.main(_args(work, tmp_path) + ["check"]) == 0
+    assert p.exists()
