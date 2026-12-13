@@ -147,6 +147,8 @@ public:
 	bool		load( PacketFile&  file, int whichPacket );
 
 	bool		saveMechs( FitIniFile& file );
+	// First unit whose alignment is outside [0,8) (no commander slot to save under), or nullptr.
+	const Unit*	firstUnitWithInvalidCommander() const;
 	bool		loadMechs( FitIniFile& file ); // need to implement this
 
 	bool		saveDropZones( FitIniFile& file );

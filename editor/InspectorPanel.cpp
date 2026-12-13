@@ -333,10 +333,13 @@ void InspectorPanel::Draw()
             "Team 4", "Team 5", "Team 6", "Team 7"
         };
         const int curTeam = obj->getAlignment();
-        int comboIdx = (curTeam < 0 || curTeam > 7) ? 0 : (curTeam + 1);
-        if (ImGui::Combo("Team##align", &comboIdx, kTeamItems, IM_ARRAYSIZE(kTeamItems)))
+        // Units need a commander slot, so they get Team 0..7 only; buildings keep Neutral.
+        const bool isUnit = dynamic_cast<Unit*>(obj) != nullptr;
+        const int firstItem = isUnit ? 1 : 0;
+        int comboIdx = (curTeam < 0 || curTeam > 7) ? 0 : (curTeam + 1 - firstItem);
+        if (ImGui::Combo("Team##align", &comboIdx, kTeamItems + firstItem, IM_ARRAYSIZE(kTeamItems) - firstItem))
         {
-            const int newTeam = (comboIdx == 0) ? -1 : (comboIdx - 1);
+            const int newTeam = comboIdx + firstItem - 1;
             if (EditorInterface* ei = EditorInterface::instance())
                 ei->applyObjectAlignment(obj, newTeam);
         }

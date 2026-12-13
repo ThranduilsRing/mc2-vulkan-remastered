@@ -181,7 +181,7 @@ int main(int argc, char** argv) {
         run(fixture(header, mutated), 'wrong-numbering', False)
         print(f'Objective fixture artifacts: {output}')
 
-    def save_order_fixture(self, name, main, mutation):
+    def save_order_fixture(self, name, main, mutation, current_only=False):
         root = Path(__file__).resolve().parents[2]
         output = Path(tempfile.gettempdir()) / ('mc2-' + name) / uuid.uuid4().hex
         output.mkdir(parents=True)
@@ -290,8 +290,19 @@ class EditorObjectMgr { public:
             (output / (label + '.fit')).write_bytes(result.stdout)
             return result.stdout
 
-        before = run(source(True), 'old')
         current = source(False)
+        if current_only:
+            # Behaviour that did not exist in the frozen source: the current text must refuse, the mutation must not.
+            refused = run(current, 'current')
+            changed = mutation(current)
+            self.assertNotEqual(current, changed)
+            try:
+                self.assertNotEqual(refused, run(changed, 'mutated'))
+            except AssertionError as error:
+                if 'Assertion failed' not in str(error) and 'is not different' not in str(error) and '!=' not in str(error):
+                    raise   # the mutated build must be caught (output differs, or the engine assert trips)
+            return refused
+        before = run(source(True), 'old')
         self.assertEqual(before, run(current, 'current'))
         changed = mutation(current)
         self.assertNotEqual(current, changed)
@@ -311,6 +322,19 @@ int main() {
                                'if (unitsByPlayer[alignment].Count()) unitsByPlayer[alignment].Insert((*iter), 0UL); else unitsByPlayer[alignment].Append((*iter));').replace(
                                'unitsByPlayer[alignment].push_back((*iter));',
                                'unitsByPlayer[alignment].insert(unitsByPlayer[alignment].begin(), (*iter));'))
+
+    @unittest.skipUnless(sys.platform == "win32", "Frozen Windows editor uses the MSVC _strlwr runtime")
+    def test_save_refuses_a_unit_without_a_commander(self):
+        out = self.save_order_fixture('saveMechs', r'''
+int main() {
+    EditorObjectMgr mgr; Unit a{10,1,2}, b{11,-1,3};
+    for (auto* u : {&a,&b}) mgr.units.APPEND(u);
+    FitIniFile file; bool ok = mgr.saveMechs(file);
+    printf("saveMechs=%d NumWarriors=%d\n", ok ? 1 : 0, file.bytes.find("NumWarriors") != std::string::npos ? 1 : 0);
+}
+''', lambda text: text.replace('invalidCommander = true;', ';').replace('if (alignment >= 0 && 8/*max players*/ > alignment)', 'if (alignment < 8)'),
+            current_only=True)
+        self.assertEqual(out.decode().strip(), 'saveMechs=0 NumWarriors=0')
 
     @unittest.skipUnless(sys.platform == "win32", "Frozen Windows editor uses the MSVC _alloca intrinsic")
     def test_nav_export_preserves_custom_swap_permutation(self):
