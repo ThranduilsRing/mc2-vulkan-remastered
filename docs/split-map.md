@@ -503,7 +503,7 @@ Split commit: `de0dbab39`.
 | `mech3d_diag.cpp` | Mech3DAppearance: debugUpdate. |
 | `mech3d_geometry.cpp` | Mech3DAppearance: setObjStatus, updateGeometry and the arm recalculations. |
 | `mech3d_init.cpp` | Mech3DAppearance: Mech3DAppearance::init, initFX, hit reactions, paint schemata and paint scheme. |
-| `mech3d_render.cpp` | Mech3DAppearance: bounds recalculation, render and renderShadows, with the MLR draw / light-row / FX-count counters they feed. |
+| `mech3d_render.cpp` | (no description comment) |
 | `mech3d_type.cpp` | Mech3DAppearance: Mech3DAppearanceType init/destroy/setAnimation and the weapon-node lookups. |
 | `mech3d_update.cpp` | Mech3DAppearance: Mech3DAppearance::update, arm destruction, smoke, water wake and ejection. |
 | `mech3d_internal.h` | shared include bundle, extern globals and declarations of the pieces |
