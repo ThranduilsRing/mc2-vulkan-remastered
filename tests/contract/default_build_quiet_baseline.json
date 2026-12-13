@@ -188,6 +188,10 @@
     "VK_RT": {
       "status": "keep",
       "reason": "GameOS/gameos/vk_device_profile.h: the one RT capability line (tier/ray_query) per run; scripts/smoke_lib/render_options_pin.py reads ray_query from it so the harness expects the RT options clamped off on a non-RT GPU."
+    },
+    "UI_CHROME": {
+      "status": "keep",
+      "reason": "mclib/texture_assets.cpp: error-only, printed only when data/art/ui/manifest.json is rejected (the UI sheets then load as authored); a user-facing data error, never in a healthy run. The sheet re-pack decision lines are opt-in via MC2_DIAG_TAGS=UI_CHROME."
     }
   }
 }

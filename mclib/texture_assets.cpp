@@ -142,7 +142,7 @@ std::shared_ptr<const Bytes> uiChromeSheetBytes(mc2::czstring path, std::string_
         if (!bytes) return;
         std::string err;
         if (!ui_chrome::parseManifest(std::string_view(reinterpret_cast<const char*>(bytes->data()), bytes->size()), manifest, &err))
-            if (mc2_diag::tagRequested("UI_CHROME")) mc2::fmt::print_out("[UI_CHROME v1] manifest rejected, sheets load as authored: {}\n", err.c_str());
+            mc2::fmt::print_out("[UI_CHROME v1] manifest rejected, sheets load as authored: {}\n", err.c_str());
     });
     const auto found = manifest.find(key);
     if (!found) return {};
