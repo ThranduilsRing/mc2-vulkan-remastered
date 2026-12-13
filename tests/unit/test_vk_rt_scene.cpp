@@ -12,6 +12,34 @@
 
 using namespace mc2vk::rt::scene;
 
+TEST_CASE("PERF-52 tree snapshot shares geometry and preserves placement and material rows") {
+    struct Instance {
+        uint8_t mask;
+        uint64_t accelerationStructureReference;
+        int translation, customIndex, firstRow;
+    };
+    const std::vector<Instance> scene{{kMaskMover, 1}, {kMaskStatic, 2},
+        {kMaskTree, 3, 10, 11, 12}, {kMaskTree, 3, -10, 13, 12},
+        {kMaskTree | kMaskCutout, 4, 20, 14, 21}};
+    std::vector<Instance> trees;
+    auto rest = [](uint64_t a) { return a == 3 ? 30 : a; };
+    REQUIRE(collectTreeInstances(scene, rest, trees));
+    REQUIRE(trees.size() == 3);
+    CHECK(trees[0].accelerationStructureReference == 30);
+    CHECK(trees[1].accelerationStructureReference == 30);
+    CHECK(trees[1].translation == -10);
+    CHECK(trees[1].customIndex == 13);
+    CHECK(trees[1].firstRow == 12);
+    CHECK(trees[2].mask == kMaskTree);
+    CHECK(trees[2].firstRow == 21);
+    CHECK(trees[2].accelerationStructureReference == 4);
+    CHECK_FALSE(collectTreeInstances(scene, [](uint64_t a) { return a == 4 ? 0 : a; }, trees));
+    CHECK(trees.empty());
+    REQUIRE(collectTreeInstances(scene, rest, trees));
+    CHECK(collectTreeInstances({}, rest, trees));
+    CHECK(trees.empty());
+}
+
 namespace {
 void model(float tx, float ty, float tz, float out[16]) {
     for (int i = 0; i < 16; ++i) out[i] = (i % 5 == 0) ? 1.0f : 0.0f;

@@ -55,6 +55,7 @@ L(Presence, "MC2_OS_CURSOR", Bool, false, "unclassified", "", "Hide the OS curso
 // history: docs/gate-history.md#MC2_OVERLAY_TILE_HIRES
 G("MC2_OVERLAY_TILE_HIRES", String, "256", "terrain", "", "OVERLAY-TILE-HIRES-1: honor the overlay tile TGA's actual dimensions instead of the legacy hard-assumed 64px (initOverlay header resync mirrors...", passthrough | registry(Feature, "MC2_OVERLAY_TILE_HIRES", -1, true) | verified),
 L(Lead0Kill, "MC2_PAK", Bool, true, "code", "2026-12-31", "Temporary kill-switch: MC2_PAK=0 forces the FST archives (no pak mount). Default ON. Remove at M5.", passthrough | verified),
+G("MC2_PERF_TREE_TLAS", Bool, false, "vk", "", "PERF-52 structural control: build a tree-only rest-pose TLAS alongside the animated scene.", passthrough | verified),
 G("MC2_PILOT_MODE", Bool, false, "code", "", "MECH-PILOT-1 dev toggle: ON enables the MW-style pilot mode hotkeys (possess a lance mech, chase/cockpit view); OFF is byte-identical to stock.", passthrough | verified),
 G("MC2_PIPELINE_CACHE_DISCARD", Bool, false, "gameos", "", "Recovery: ignore the on-disk Vulkan pipeline cache at startup and rebuild it. Set if draws go missing after a driver or shader change.", passthrough | verified),
 G("MC2_PLAYTEST_EXE", String, "", "editor", "", "", verified),
