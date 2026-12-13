@@ -375,7 +375,7 @@ void terrainCacheRecord(mc2vk::VulkanContext& ctx, VkCommandBuffer cb, const Ter
     d::memoryBarrier(ctx, cb, VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT | VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT,
                      VK_ACCESS_2_TRANSFER_WRITE_BIT, VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
                      VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT | VK_ACCESS_2_COLOR_ATTACHMENT_READ_BIT);
-    vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, bake.pipe);
+    mc2vk::infra::bind(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, bake.pipe);
     vkCmdBindDescriptorSets(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, layout, 0, 1, &set, 4, dynOffs);
     for (uint32_t l = 0; l < kLevels; ++l) {
         if (std::none_of(bake.tiles.begin(), bake.tiles.end(), [l](const auto& t) { return t.level == l; })) continue;
