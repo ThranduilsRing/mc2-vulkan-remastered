@@ -2872,7 +2872,8 @@
     "t",
     "state",
     "frame",
-    "visible"
+    "visible",
+    "native"
    ],
    "count": 1
   },
@@ -4172,6 +4173,17 @@
     "status"
    ],
    "count": 2
+  },
+  {
+   "tag": "ESMOKE",
+   "ver": 1,
+   "stream": "stderr",
+   "keys": [
+    "event",
+    "saved",
+    "base"
+   ],
+   "count": 1
   },
   {
    "tag": "EXIT",
@@ -7850,6 +7862,19 @@
    "count": 1
   },
   {
+   "tag": "MOVE_REBUILD",
+   "ver": 1,
+   "stream": "stdout",
+   "keys": [
+    "vertexSide",
+    "moveSide",
+    "specials",
+    "truncatedCells",
+    "badIds"
+   ],
+   "count": 1
+  },
+  {
    "tag": "MOVE_RECON",
    "ver": 1,
    "stream": "stdout",
@@ -10764,6 +10789,25 @@
     "op",
     "file",
     "mission"
+   ],
+   "count": 1
+  },
+  {
+   "tag": "SAVE_REFUSED",
+   "ver": 1,
+   "stream": "stdout",
+   "keys": [
+    "reason"
+   ],
+   "count": 1
+  },
+  {
+   "tag": "SAVE_REFUSED",
+   "ver": 1,
+   "stream": "stdout",
+   "keys": [
+    "reason",
+    "detail"
    ],
    "count": 1
   },
@@ -16516,6 +16560,7 @@
   "ESMOKE",
   "EXIT",
   "FIRST60",
+  "FX_FORCE_SPAWN",
   "GAME_RULES",
   "GLP",
   "GPUPROPS",
