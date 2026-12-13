@@ -72,6 +72,7 @@ class Appearance
     float pendingFlash_[2] = {0.0f, 0.0f};
     DWORD pendingFlashColor_ = 0;
     bool hasPendingStatus_ = false, hasPendingFlash_ = false;
+    bool hasPendingGestureStart_ = false; long pendingGestureStart_ = 0; unsigned pendingGestureFlags_ = 0;
     // True while renderAnim_ and appliedEffects_ already hold what presentAnimation(sim) + presentEffects() would leave.
     // Every mutable path to either animation copy clears it (sim worker and presentation may both write: relaxed atomic).
     mutable std::atomic<bool> animSettled_{false};
@@ -114,7 +115,11 @@ public:
         markTerrainPresentationDirty();
         pendingFlash_[0] = duration; pendingFlash_[1] = flashDuration; pendingFlashColor_ = color; hasPendingFlash_ = true;
     }
+    // First gesture out of idle: the tick records it; the static-registry reaction (render-owned, Main only) runs in flushSimEvents.
+    void recordSimGestureStart(long gestureId, unsigned flags) { markTerrainPresentationDirty(); pendingGestureStart_ = gestureId; pendingGestureFlags_ = flags; hasPendingGestureStart_ = true; }
+    virtual void applyGestureStart(long /*gestureId*/, unsigned /*flags*/) {}
     void flushSimEvents() {
+        if (hasPendingGestureStart_) { hasPendingGestureStart_ = false; applyGestureStart(pendingGestureStart_, pendingGestureFlags_); }
         if (hasPendingStatus_) { hasPendingStatus_ = false; setObjStatus(pendingStatus_); }
         if (hasPendingFlash_) { hasPendingFlash_ = false; flashBuilding(pendingFlash_[0], pendingFlash_[1], pendingFlashColor_); }
     }
