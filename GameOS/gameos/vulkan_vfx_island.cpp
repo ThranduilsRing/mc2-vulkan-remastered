@@ -2,6 +2,7 @@
 #include "hitch_stats.h"
 #include "visual_tuning_profile.h"
 #include "../../mclib/camera.h"
+#include "../../RenderCore/EngineView.h"
 // vulkan_vfx_island.cpp â€” VK-FIELD-VFX-1.
 //
 // Renders the GPU-particle billboard stream into the SHARED scene GBuffer color0
@@ -192,6 +193,7 @@ struct VfxIsland : mc2vk::IslandState {
     mc2vk::OwnedPipeline alphaPipe;
     mc2vk::OwnedPipeline addPipe;
     mc2vk::OwnedPipeline vegetationPipe;
+    bool debugViewBuilt = false;   // a scene debug view was active when the vegetation pipelines were built (vfx_vegetation.frag kDebugViewSpec); a change rebuilds the island
     mc2vk::OwnedPipeline vegetationDepthPipe;   // depth pre-pass of the same draw (vfx_vegetation.frag kDepthOnly)
     mc2vk::OwnedPipeline vegetationFringePipe;
     // RT prop sun shadow variants of the two shading pipelines (set 4 = TLAS); null without ray query
@@ -391,9 +393,9 @@ mc2vk::OwnedPipeline make_pipeline(VfxIsland* s, int w, int h, bool additive, bo
     stages[1].sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
     stages[1].stage = VK_SHADER_STAGE_FRAGMENT_BIT; stages[1].module = vegetation ? (depthOnly ? s->vegFrag.get() : sunShadow ? s->vegShadeSunFrag.get() : s->vegShadeFrag.get()) : s->frag.get(); stages[1].pName = "main";
     if (indexed) { stages[0].module = s->indexedVert.get(); stages[1].module = s->indexedFrag.get(); }
-    const VkBool32 vegetationModes[]{depthOnly ? VK_TRUE : VK_FALSE, fringe ? VK_TRUE : VK_FALSE};
-    const VkSpecializationMapEntry vegetationEntries[]{{0, 0, sizeof(VkBool32)}, {1, sizeof(VkBool32), sizeof(VkBool32)}};
-    const VkSpecializationInfo vegetationSpec{2, vegetationEntries, sizeof(vegetationModes), vegetationModes};
+    const VkBool32 vegetationModes[]{depthOnly ? VK_TRUE : VK_FALSE, fringe ? VK_TRUE : VK_FALSE, s->debugViewBuilt ? VK_TRUE : VK_FALSE};
+    const VkSpecializationMapEntry vegetationEntries[]{{0, 0, sizeof(VkBool32)}, {1, sizeof(VkBool32), sizeof(VkBool32)}, {2, 2 * sizeof(VkBool32), sizeof(VkBool32)}};
+    const VkSpecializationInfo vegetationSpec{3, vegetationEntries, sizeof(vegetationModes), vegetationModes};
     if (vegetation) stages[1].pSpecializationInfo = &vegetationSpec;
     VkGraphicsPipelineCreateInfo gp{};
     gp.sType = VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO;
@@ -578,6 +580,7 @@ bool init_island(VfxIsland* s, int w, int h) {
             vlci.setLayoutCount = s->sunReady ? 5u : 4u; vlci.pSetLayouts = vegHandles;
             if (!mc2vk::create(s->vegLayout, s->device, [&](VkPipelineLayout* o) { return vkCreatePipelineLayout(s->device, &vlci, nullptr, o); })) { vlog("vkCreatePipelineLayout(vegetation) failed."); return false; }
         }
+        s->debugViewBuilt = RenderCore::sceneDebugShaderActive();
         if (GosVegetation::isEnabled()) {
             s->vegetationPipe = make_pipeline(s, w, h, false, false, true);
             s->vegetationDepthPipe = make_pipeline(s, w, h, false, false, true, 0, false, true);
@@ -657,7 +660,8 @@ VfxIsland* acquire_island(int w, int h) {
     std::unique_ptr<mc2vk::IslandState>& slot = slotCtx.islandSlot(mc2vk::IslandSlot::Vfx);
     if (slot) {
         const VfxIsland* parked = static_cast<const VfxIsland*>(slot.get());
-        if (parked->w != w || parked->h != h || parked->sceneGen != mc2SharedSceneColorGeneration()) slotCtx.retireIsland(mc2vk::IslandSlot::Vfx);
+        if (parked->w != w || parked->h != h || parked->sceneGen != mc2SharedSceneColorGeneration() ||
+            parked->debugViewBuilt != RenderCore::sceneDebugShaderActive()) slotCtx.retireIsland(mc2vk::IslandSlot::Vfx);
     }
     if (!slot) {
         auto fresh = std::make_unique<VfxIsland>();

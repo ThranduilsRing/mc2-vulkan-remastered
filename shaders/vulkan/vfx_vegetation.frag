@@ -14,6 +14,8 @@ layout(early_fragment_tests) in;
 #define TERRAIN_RESOURCE_SET 3
 #include "../include/render_contract.hglsl"
 #include "include/terrain_frame_vk.glsl"
+layout(constant_id = 2) const bool kDebugViewSpec = true;   // false = the scene debug views compiled out (host sets it while no debug view is active)
+#define DV_ENABLED kDebugViewSpec
 #include "include/debug_view_vk.glsl"
 #ifdef MC2_RT_SUN_SHADOWS
 #include "include/rt_sun_shadow.glsl"

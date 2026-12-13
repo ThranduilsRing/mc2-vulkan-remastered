@@ -14,6 +14,7 @@ struct TerrainSpecKey {
     // Mission-fixed quality states: bit 0 baked ground detail, 1 ground-AO shape, 2 ground-AO material, the pool light cap (_lightPad0) is read by no terrain shader, so it is not keyed.
     // Bit 3: flat cliff displacement (UBO concreteDetail bit 32, spec constant 37); kept out of the 0..3 concreteDetail field.
     // Bits 4..6: concreteDetail bits 4 (arid), 8 (authored-only biome cliff), 16 (no talus) that do not fit the 2-bit field; values() reassembles them into spec ID 28.
+    // Bit 7: a scene debug view is active (spec ID 38 = 1); clear compiles the debug_view helpers out of the lit pipeline.
     uint32_t quality = 0;
     bool valid() const { return !(bits & (uint64_t{1} << 25)); }
     std::array<int32_t, 12> values() const {
@@ -26,10 +27,11 @@ struct TerrainSpecKey {
         return {{static_cast<int32_t>(quality & 1u), static_cast<int32_t>((quality >> 1) & 1u), static_cast<int32_t>((quality >> 2) & 1u)}};
     }
     int32_t cliffFlat() const { return static_cast<int32_t>((quality >> 3) & 1u); }
+    int32_t debugView() const { return static_cast<int32_t>((quality >> 7) & 1u); }
     bool operator==(TerrainSpecKey b) const { return bits == b.bits && formats == b.formats && quality == b.quality; }
     bool operator!=(TerrainSpecKey b) const { return !(*this == b); }
 };
-template<class Ubo> TerrainSpecKey terrainSpecKey(const Ubo& u, bool planar = false, std::array<uint32_t, 3> formats = {}) {
+template<class Ubo> TerrainSpecKey terrainSpecKey(const Ubo& u, bool planar = false, std::array<uint32_t, 3> formats = {}, bool debugView = false) {
     std::array<int32_t, 12> v{{u.colormapReady, u.useCement, u.useTransitionMask,
         u.cementDiagConnect, u.lightingEnabled, u.enableShadows, u.detailEnabled,
         u.detailReady, u.concreteDetail & ~32 & 3, u.visualMode, u.shorelineOn, u.shorelineHasMask}};
@@ -39,7 +41,7 @@ template<class Ubo> TerrainSpecKey terrainSpecKey(const Ubo& u, bool planar = fa
         if (v[i] < 0 || v[i] > 3) return {uint64_t{1} << 25}; // generic preserves unsupported values
         key.bits |= static_cast<uint64_t>(v[i]) << (2 * i);
     }
-    key.quality = (u.bakedDetail != 0 ? 1u : 0u) | (u.groundAoShape > 0.0f ? 2u : 0u) | (u.groundAoMaterial > 0.0f ? 4u : 0u) | ((u.concreteDetail & 32) != 0 ? 8u : 0u) | (static_cast<uint32_t>((u.concreteDetail >> 2) & 7) << 4);
+    key.quality = (u.bakedDetail != 0 ? 1u : 0u) | (u.groundAoShape > 0.0f ? 2u : 0u) | (u.groundAoMaterial > 0.0f ? 4u : 0u) | ((u.concreteDetail & 32) != 0 ? 8u : 0u) | (static_cast<uint32_t>((u.concreteDetail >> 2) & 7) << 4) | (debugView ? 128u : 0u);
     return key;
 }
 
