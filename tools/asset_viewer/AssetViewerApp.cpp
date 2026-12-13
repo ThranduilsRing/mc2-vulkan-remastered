@@ -824,7 +824,8 @@ int AssetViewerApp::runSmokeWorkbenchValidate(const char* fixtureDir){
 
 int AssetViewerApp::runSmokeWorkbenchExport(const char* fixtureDir, const char* tmpDir){
     namespace fs=std::filesystem;
-    std::string root=std::string(tmpDir)+"/model_overrides"; fs::remove_all(root);
+    // hunt 095-01: never touch <tmpDir>/model_overrides (tmpDir defaults to "."): clear only our own scratch subdir.
+    std::string root=std::string(tmpDir)+"/_smoke_export_scratch_model_overrides"; fs::remove_all(root);
     std::string glb=std::string(fixtureDir)+"/unit_tri.gltf";
     WorkbenchOverride rec; rec.overrideClass="staticProp"; rec.appearanceName="example_name";
     rec.appearanceVerified=true; rec.scale=1.0f; rec.renderOnly=true; rec.fallback="stock";

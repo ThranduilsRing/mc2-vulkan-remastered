@@ -758,6 +758,33 @@ def _protection(entries):
     return held, names, protected_paths
 
 
+OWNER_PROTECTED_ROOTS = ("A:/Games/mc2-opengl", "A:/Games/test", "A:/backups", "A:/llm")   # never an ancestor-or-equal of a gc victim
+
+
+def gc_target_unsafe(d, root, protected_paths=()):
+    """Hard guard (hunt 090-01): a gc victim must be a STRICT descendant of its gc root and must never be a parent of
+    (or contain) a protected install, an owner path or any protected-named directory. Returns a reason string or ''."""
+    nd, nroot = norm(os.path.abspath(d)), norm(os.path.abspath(root))
+    if nd == nroot or not nd.startswith(nroot + "/"):
+        return "not strictly under gc root"
+    if ".." in Path(d).parts:
+        return "path traversal"
+    for prot in list(protected_paths) + list(OWNER_PROTECTED_ROOTS):
+        np_ = norm(os.path.abspath(prot))
+        if np_ == nd or np_.startswith(nd + "/") or nd.startswith(np_ + "/"):
+            return f"is or contains protected path {prot}"
+    try:
+        for parent, dirs, _ in os.walk(d, followlinks=False):
+            if len(Path(parent).relative_to(d).parts) >= 2:
+                dirs[:] = []
+                continue
+            if any(is_protected_install(n) for n in dirs):
+                return "contains a protected-named directory"
+    except OSError as exc:
+        return f"cannot scan: {exc}"
+    return ""
+
+
 def _gc(entries, hours, dry_run=False, inventory=None, reserve=None):
     """reserve(d, branch, root) -> renamed Path | None: when given, each victim is claimed (renamed) under a short lock and deleted outside it."""
     held, names, protected_paths = _protection(entries)
@@ -796,6 +823,10 @@ def _gc(entries, hours, dry_run=False, inventory=None, reserve=None):
         if not path.is_dir() or norm(d) in protected_paths:
             continue
         if root == INSTALLS and is_protected_install(path.name):
+            continue
+        why = gc_target_unsafe(d, root, protected_paths)
+        if why:
+            print(f"[lane_slot] gc keep {d} (hard guard: {why})")
             continue
         relative = path.relative_to(Path(root))
         resolved_relative = path.resolve().relative_to(Path(root).resolve())

@@ -591,3 +591,29 @@ def test_gc_finishes_interrupted_reservation(slot, gc_setup):
     (left / "f").write_bytes(b"x")
     lane_slot.gc()
     assert not left.exists()
+
+
+def test_gc_never_deletes_parent_of_protected_install(slot, gc_setup, monkeypatch):
+    """hunt 090-01: an aged namespace dir holding a protected install is kept whole (temp dirs only)."""
+    ns = gc_setup / "cx"
+    (ns / "owner-test-keep").mkdir(parents=True)
+    (ns / "owner-test-keep" / "mc2.exe").write_bytes(b"x")
+    (ns / "lane-old").mkdir()
+    for p in (ns, ns / "lane-old", ns / "owner-test-keep"):
+        os.utime(p, (time.time() - 500 * 3600,) * 2)
+    monkeypatch.setattr(lane_slot.install_gc, "process_inventory", lambda: [])
+    lane_slot.gc(hours=1)
+    assert (ns / "owner-test-keep" / "mc2.exe").exists()
+    assert ns.exists()
+
+
+def test_gc_target_guard_unit(tmp_path):
+    root = tmp_path / "inst"
+    (root / "pc-lane-01").mkdir(parents=True)
+    (root / "ns" / "v0.4c-golden").mkdir(parents=True)
+    assert lane_slot.gc_target_unsafe(str(root), str(root))                       # the root itself
+    assert lane_slot.gc_target_unsafe(str(tmp_path), str(root))                   # a parent of the root
+    assert lane_slot.gc_target_unsafe(str(root / "ns"), str(root))                # contains a protected install
+    assert lane_slot.gc_target_unsafe(str(root / "pc-lane-01"), str(root), [str(root / "pc-lane-01" / "x")])
+    assert lane_slot.gc_target_unsafe("A:/Games/mc2-opengl", "A:/Games")          # owner path
+    assert not lane_slot.gc_target_unsafe(str(root / "pc-lane-01"), str(root))    # plain lane install is fine
