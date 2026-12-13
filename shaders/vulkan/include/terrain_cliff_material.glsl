@@ -73,19 +73,13 @@ void mv_cliffMaterial(vec3 macroN, vec3 planeLod, float blocked, inout vec3 N, i
     vec2 vpX = Vw.yz / max(abs(Vw.x), 0.30);
     vec2 vpY = Vw.xz / max(abs(Vw.y), 0.30);
     vec2 vpZ = Vw.xy / max(abs(Vw.z), 0.30);
-    uvX = mix(uvX, mv_cliffParallaxPlane(uvX, vpX, depth, steps, planeLod.x), clamp(wn.x * 1.5, 0.0, 1.0));
-    uvY = mix(uvY, mv_cliffParallaxPlane(uvY, vpY, depth, steps, planeLod.y), clamp(wn.y * 1.5, 0.0, 1.0));
-    uvZ = mix(uvZ, mv_cliffParallaxPlane(uvZ, vpZ, depth, steps, planeLod.z), clamp(wn.z * 1.5, 0.0, 1.0));
+    // A plane whose weight is exactly zero keeps its UV (mix weight 0): skip its march.
+    if (wn.x > 0.0) uvX = mix(uvX, mv_cliffParallaxPlane(uvX, vpX, depth, steps, planeLod.x), clamp(wn.x * 1.5, 0.0, 1.0));
+    if (wn.y > 0.0) uvY = mix(uvY, mv_cliffParallaxPlane(uvY, vpY, depth, steps, planeLod.y), clamp(wn.y * 1.5, 0.0, 1.0));
+    if (wn.z > 0.0) uvZ = mix(uvZ, mv_cliffParallaxPlane(uvZ, vpZ, depth, steps, planeLod.z), clamp(wn.z * 1.5, 0.0, 1.0));
 
     float hX0 = mv_cliffHeight(uvX, planeLod.x), hY0 = mv_cliffHeight(uvY, planeLod.y), hZ0 = mv_cliffHeight(uvZ, planeLod.z);
     if (!TERRAIN_CUT_DETAIL) {
-    vec3 nX = textureLod(u_matNormalArray, vec3(uvX, float(MAT_LAYER_MARBLE_CLIFF)), planeLod.x).rgb * 2.0 - 1.0;
-    vec3 nY = textureLod(u_matNormalArray, vec3(uvY, float(MAT_LAYER_MARBLE_CLIFF)), planeLod.y).rgb * 2.0 - 1.0;
-    vec3 nZ = textureLod(u_matNormalArray, vec3(uvZ, float(MAT_LAYER_MARBLE_CLIFF)), planeLod.z).rgb * 2.0 - 1.0;
-    vec3 triTilt = vec3(0.0, nX.x, nX.y) * wn.x
-                 + vec3(nY.x, 0.0, nY.y) * wn.y
-                 + vec3(nZ.x, nZ.y, 0.0) * wn.z;
-
     // Difference one texel at each plane's filtered mip, including non-2048 maps.
     vec3 hEps = exp2(planeLod) / float(textureSize(u_matNormalArray, 0).x);
     float hXu = mv_cliffHeight(uvX + vec2(hEps.x, 0.0), planeLod.x), hXv = mv_cliffHeight(uvX + vec2(0.0, hEps.x), planeLod.x);
@@ -98,8 +92,8 @@ void mv_cliffMaterial(vec3 macroN, vec3 planeLod, float blocked, inout vec3 N, i
     vec3 htTilt = vec3(0.0, hnX.x, hnX.y) * wn.x
                 + vec3(hnY.x, 0.0, hnY.y) * wn.y
                 + vec3(hnZ.x, hnZ.y, 0.0) * wn.z;
-    float hMix = clamp(MATV_CLIFF_HEIGHT_NORMAL_STRENGTH * 0.5, 0.0, 1.0);
-    triTilt = mix(triTilt, htTilt, hMix);
+    // The normal-map tilt of the three planes mixed in at weight (1 - hMix) with hMix = clamp(STRENGTH * 0.5, 0, 1) = 1: only the height gradient remains.
+    vec3 triTilt = htTilt;
 
     vec3 triN = normalize(macroN + triTilt * relief * uT.normalCliffStrength);
     N = normalize(mix(N, triN, cb));
