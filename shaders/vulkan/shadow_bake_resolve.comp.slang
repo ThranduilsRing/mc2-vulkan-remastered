@@ -19,13 +19,11 @@ groupshared float2 sBlur[42 * 10];    // mode 1: (8 + 2 halo + 32 blur) rows x 1
 groupshared float sComb[100];         // mode 1: the combined visibility over the 8x8 block plus a one-texel halo
 groupshared uint sByte[64];
 
-// Retention: this pass never reads u_windowDepth (1), u_windowCompare (2), uH (3) or u_combined (7),
-// but glslang keeps all ten common bindings in the module and the C++ layout binds all ten for every
-// pass. Name them through an exact identity -- (x < x) is false for every float including NaN, so
-// keep is always 1.0 and multiplying an output by it cannot change a texel (the legacy_shape
-// batch-04 convention; docs/shaders-slang.md). Loads sit at texel (0,0) / element 0, in bounds.
+#include "include/retain_bindings.slang"
+// Preserve the raw descriptor layout. Fold away the reads before shipping.
 float bakeResolveKeepUnused()
 {
+    if (!retainUnusedBindings()) return 1.0;
     float a = u_windowDepth.Load(int3(0, 0, 0)).x;
     float b = u_windowCompare.SampleCmpLevelZero(float2(0.0, 0.0), 0.0);
     float c = uH[0];
