@@ -68,9 +68,9 @@ public:
 
 	const glm::vec3&	getPosition() const { return appearance()->position; }
 	
-	void 				markTerrain (_ScenarioMapCellInfo* pInfo, int type, int counter)
+	void 				markTerrain (const mc2::movegrid::MoveCellGrid& grid, int type, int counter)
 	{
-		appearInfo->appearance->markTerrain(pInfo,type, counter);
+		appearInfo->appearance->markTerrain(grid,type, counter);
 	}
 
 	void setAppearance( int Group, int indexInGroup );

@@ -13,6 +13,7 @@
 #include <algorithm>
 #include <optional>
 #include <atomic>
+#include "move_grid.h"
 #ifndef DAPPEAR_H
 #include"dappear.h"
 #endif
@@ -732,7 +733,7 @@ public:
 			return(0);
 		}
 
-		virtual void markTerrain (_ScenarioMapCellInfo* pInfo, int type, int counter)
+		virtual void markTerrain (const mc2::movegrid::MoveCellGrid& grid, int type, int counter)
 		{
 		}
 		

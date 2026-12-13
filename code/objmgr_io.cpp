@@ -1616,7 +1616,7 @@ void mc2EmitTreeBoundsDump(std::string_view stageView)
 			TerrainObjectPtr obj = ObjectManager->getTerrainObject(i);
 			auto* ta = obj && obj->getSubType() == TERROBJ_TREE ? dynamic_cast<TreeAppearance*>(obj->getAppearance()) : nullptr;
 			if (!ta) continue;
-			ta->markTerrain(cells.data(), SPECIAL_FOREST, 0); ++marked;
+			ta->markTerrain({cells.data(), static_cast<long>(side)}, SPECIAL_FOREST, 0); ++marked;
 		}
 		std::vector<uint8_t> bytes;
 		long forest = 0;
