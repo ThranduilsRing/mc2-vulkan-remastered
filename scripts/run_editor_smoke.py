@@ -399,6 +399,19 @@ def reference_data_hash(ref: Path, relative: str, size: int):
     return cached[1]
 
 
+def loose_provenance(ref: Path, declared: dict, allowlist: dict, relative: str, data: bytes):
+    """Why a loose data file may exist (exact bytes), or None. The audit and the scratch preparation share it."""
+    digest = hashlib.sha256(data).hexdigest()
+    allowance = allowlist.get(relative, {})
+    if allowance.get("sha256") == digest and allowance.get("reason", "").strip():
+        return allowance["reason"]
+    if reference_data_hash(ref, relative, len(data)) == digest:
+        return "v0.4 reference sha256"
+    if declared.get(relative) == digest:
+        return "intentional-asset-changes.json sha256"
+    return None
+
+
 def dependency_manifest(deploy: Path, destination: Path, allowlist: dict | None = None) -> dict:
     """Audit the complete VFS namespace, including shadows outside mission.fst.
 
@@ -442,13 +455,8 @@ def dependency_manifest(deploy: Path, destination: Path, allowlist: dict | None 
         data = loose.read_bytes()
         digest = hashlib.sha256(data).hexdigest()
         archived = resolved.get(relative)
-        allowance = allowlist.get(relative, {})
-        allowed = allowance.get("sha256") == digest and bool(allowance.get("reason", "").strip())
-        reason = allowance.get("reason") if allowed else None
-        if not allowed and reference_data_hash(ref, relative, len(data)) == digest:
-            allowed, reason = True, "v0.4 reference sha256"
-        if not allowed and declared.get(relative) == digest:
-            allowed, reason = True, "intentional-asset-changes.json sha256"
+        reason = loose_provenance(ref, declared, allowlist, relative, data)
+        allowed = reason is not None
         stock = archived is not None and archived["sha256"] == digest
         fact = dict(path=relative, sha256=digest, source="loose",
                     archive=archived["archive"] if archived else None,
@@ -515,6 +523,7 @@ def prepare_stock_scratch(deploy: Path, destination: Path, allowances: dict) -> 
                          "is cloned into scratch/stock-runtime by the caller and never rewritten")
     system = fit_fields((deploy / "system.cfg").read_bytes())
     count = int(system["FastFiles/NumFastFiles"][0].split(" ", 1)[1])
+    ref, declared = seed_parity.DEFAULT_REF.resolve(), read_json_object(REPO / "intentional-asset-changes.json")
     stock, changes = {}, []
     for index in range(count):
         name = system[f"FastFiles/File{index}"][0].split(" ", 1)[1].strip('"')
@@ -539,21 +548,21 @@ def prepare_stock_scratch(deploy: Path, destination: Path, allowances: dict) -> 
         relative = loose.relative_to(deploy).as_posix().lower()
         content = loose.read_bytes()
         digest = hashlib.sha256(content).hexdigest()
-        waiver = allowances.get(relative, {})
-        if waiver.get("sha256") == digest and waiver.get("reason", "").strip():
-            continue
-        if relative in stock and stock[relative] == content:
+        # The audit rejects a loose file without provenance even when it equals the archive entry.
+        if loose_provenance(ref, declared, allowances, relative, content):
             continue
         changes.append(dict(path=relative, previous_sha256=digest,
                             action="replace-from-stock" if relative in stock else "remove-nonstock-loose"))
         loose.unlink()
+    materialized = 0
     for relative, content in stock.items():
         target = deploy / relative
-        if not target.exists():
+        if not target.exists() and loose_provenance(ref, declared, allowances, relative, content):
             target.parent.mkdir(parents=True, exist_ok=True)
             target.write_bytes(content)
+            materialized += 1
     destination.write_bytes((json.dumps(dict(changes=changes), indent=2, sort_keys=True) + "\n").encode())
-    print(f"[STOCK_SCRATCH] {len(changes)} loose files removed/replaced; {len(stock)} stock entries materialized")
+    print(f"[STOCK_SCRATCH] {len(changes)} loose files removed/replaced; {materialized} stock entries materialized")
 
 
 def baseline_fact(row: dict) -> dict:
