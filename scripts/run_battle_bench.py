@@ -377,7 +377,8 @@ def summarize(directory, log, scenario):
 
 def verify_runtime(log, expected_sha):
     observed = fingerprint.parse_fingerprint(log)
-    if not observed or observed["dirty"] or not expected_sha.startswith(observed["sha"]):
+    # either side may be the abbreviation (a lane passes 10 chars, the fingerprint prints 12)
+    if not observed or observed["dirty"] or not (expected_sha.startswith(observed["sha"]) or observed["sha"].startswith(expected_sha)):
         raise ValueError(f"runtime build mismatch: expected {expected_sha}, observed {observed}")
 
 

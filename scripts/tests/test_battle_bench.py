@@ -150,6 +150,14 @@ def test_runtime_build_substitution_is_rejected(sha, dirty):
         bench.verify_runtime(log, "a" * 40)
 
 
+def test_runtime_build_accepts_a_short_expected_sha_and_rejects_a_wrong_one():
+    log = "[BUILD_FINGERPRINT v1] sha=4f2d11f978e2 dirty=0 branch=test built=2026-10-22 src=A:/test"
+    bench.verify_runtime(log, "4f2d11f978")          # the 10-char sha a lane passes is a prefix of the 12-char fingerprint
+    bench.verify_runtime(log, "4f2d11f978e2" + "0" * 28)
+    with pytest.raises(ValueError, match="runtime build mismatch"):
+        bench.verify_runtime(log, "4f2d11f979")
+
+
 def test_bench_defaults_are_the_iteration_shape_until_acceptance():
     assert bench.resolve_lengths(None, None, False) == (1, 20)
     assert bench.resolve_lengths(None, None, True) == (2, 30)
