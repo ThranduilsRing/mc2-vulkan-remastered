@@ -5,6 +5,7 @@
 #include <filesystem>
 #include <fstream>
 #include <set>
+#include <vector>
 
 namespace {
 namespace fs = std::filesystem;
@@ -359,4 +360,38 @@ TEST_CASE("campaign menu/a campaign whose declared packs are missing is listed a
         }
     }
     fs::remove_all(root.parent_path().parent_path());
+}
+
+// Trigger: code/mainmenu.cpp mountCampaign/beginCampaignRules, GuiRuntime/PlayerFrontEnd.h StagedCampaign. HUNT-028 C01.
+namespace {
+struct FakeMenu {   // mirrors the menu: the mounted layers and a roster that every layer switch rebuilds (reloadForModLayers)
+    PlayerFrontEnd::ModLayers mounted{"", "hd-textures"};
+    std::vector<std::string> roster{"Ace", "Bolt", "Cinder"};
+    PlayerFrontEnd::StagedCampaign staged;
+    void switchLayers(const PlayerFrontEnd::ModLayers& l) { if (l == mounted) return; mounted = l; roster = {"StockPilot"}; }
+    void pickCrossMod() { staged.stage({"MechCommanderOmnitech", "mco-compat"}); }   // mountCampaign
+};
+}
+TEST_CASE("campaign menu/cancelling the Game Rules of a cross-mod campaign keeps the roster and the mounted layers") {
+    FakeMenu menu;
+    const auto before = menu;
+    menu.pickCrossMod();
+    CHECK(menu.mounted == before.mounted);   // staged: nothing mounted while the dialog is open
+    CHECK(menu.roster == before.roster);
+    menu.staged.cancel();                    // dialog cancelled
+    CHECK(menu.mounted == before.mounted);
+    CHECK(menu.roster == before.roster);
+    CHECK_FALSE(menu.staged.layers);
+    CHECK_FALSE(menu.staged.commit([&](const auto& l) { menu.switchLayers(l); }));   // nothing left to mount
+    CHECK(menu.roster == before.roster);
+}
+TEST_CASE("campaign menu/accepting or skipping the Game Rules of a cross-mod campaign mounts its layers once") {
+    FakeMenu menu;
+    menu.pickCrossMod();
+    int switches = 0;
+    CHECK(menu.staged.commit([&](const auto& l) { ++switches; menu.switchLayers(l); }));   // ACCEPT, or no dialog (multiplayer)
+    CHECK(switches == 1);
+    CHECK(menu.mounted == PlayerFrontEnd::ModLayers{"MechCommanderOmnitech", "mco-compat"});
+    CHECK(menu.roster == std::vector<std::string>{"StockPilot"});   // the new campaign starts with its own roster
+    CHECK_FALSE(menu.staged.layers);
 }

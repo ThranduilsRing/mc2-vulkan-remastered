@@ -7,6 +7,8 @@
 // a numeric row is a snapping slider (drag, click, left/right); LAUNCH / DEFAULTS / BATTLETECH PRESET / BACK.
 // The ADVANCED panel has two pages: the percent knobs, and WEAPON RANGES (per weapon class Short / Medium / Long reach in meters, code/weapon_range_rules.h).
 #include <memory>
+#include <optional>
+#include <string>
 #include "logisticsdialog.h"
 #include "game_rules.h"
 #include "ascroll.h"
@@ -19,7 +21,8 @@ public:
 	static bool init();
 
 	// Rows are filled from `start`; status is RUNNING until LAUNCH (YES) or BACK (NO).
-	void begin( const mc2::rules::GameRules& start, bool campaignStart = false );
+	// stagedMod: a cross-mod campaign picked but not yet mounted (its base is shown instead of the mounted one; "" = stock).
+	void begin( const mc2::rules::GameRules& start, bool campaignStart = false, const std::optional<std::string>& stagedMod = std::nullopt );
 	virtual void update();
 	virtual void render();
 	virtual int handleMessage( unsigned long, unsigned long );

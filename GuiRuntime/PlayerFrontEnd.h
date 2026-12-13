@@ -3,6 +3,7 @@
 #include "../code/game_rules.h"
 #include <algorithm>
 #include <future>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -98,4 +99,14 @@ ModLayers rulesLayers(const mc2::rules::GameRules& rules, const ModLayers& from)
 // campaign pick gets; a stock row (empty pack) or the session's own mod plays on the session's layers.
 ModLayers soloLayers(std::string_view pack, const ModLayers& session);
 inline ModLayers rulesStart(bool crossModKey, const ModLayers& mounted, const ModLayers& session) { return crossModKey ? mounted : session; }
+// A cross-mod campaign pick is only STAGED while its Game Rules dialog is open: nothing is mounted and no roster is rebuilt until ACCEPT.
+// cancel() discards it; commit(switchFn) mounts the staged layers (no Rules dialog) and says whether anything was staged.
+struct StagedCampaign {
+    std::optional<ModLayers> layers;
+    void stage(ModLayers l) { layers = std::move(l); }
+    void cancel() { layers.reset(); }
+    template<class Switch> bool commit(Switch&& switchLayers) { if (!layers) return false; switchLayers(*layers); layers.reset(); return true; }
+};
+// The compatibility base a campaign mod asks for ("" = none), for the Game Rules dialog's read-only row before the mod is mounted.
+std::string baseOfCampaign(std::string_view mod);
 }

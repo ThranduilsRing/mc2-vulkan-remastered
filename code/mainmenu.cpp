@@ -145,7 +145,9 @@ PlayerFrontEnd::ModLayers soloLayers(std::string_view pack) { return PlayerFront
 // A Game List row of other layers ("<mod>::<fit>") mounts them in this session and becomes its campaign FIT; false = an unusable key.
 // The layers the picked campaign's Game Rules ACCEPT starts from (unset: the mounted ones, for a boot-started campaign).
 std::optional<PlayerFrontEnd::ModLayers> rulesFrom;
+PlayerFrontEnd::StagedCampaign stagedCampaign;   // a cross-mod pick awaiting its Game Rules ACCEPT (not mounted yet)
 bool mountCampaign(std::string& campaignFile, Mechlopedia*& mechlopedia) {
+    stagedCampaign.cancel();
     const bool crossMod = PlayerFrontEnd::isCrossModKey(campaignFile);
     // A row of the session's own campaign plays on the session's layers: a Solo Missions pack mounted since then does not stay.
     rulesFrom = PlayerFrontEnd::rulesStart(crossMod, {PlayerFrontEnd::activeModId(), PlayerFrontEnd::activeModDeps()}, PlayerFrontEnd::sessionLayers());
@@ -153,7 +155,9 @@ bool mountCampaign(std::string& campaignFile, Mechlopedia*& mechlopedia) {
     PlayerFrontEnd::ModLayers layers;
     std::string fit;
     if (!PlayerFrontEnd::campaignLayers(campaignFile, layers, fit)) return false;
-    switchModLayers(layers, mechlopedia);
+    // Staged only: switching now would rebuild logistics (roster, variants) before the Game Rules dialog is accepted. The dialog's ACCEPT
+    // mounts it; with no dialog beginCampaignRules commits it; a cancelled dialog discards it.
+    stagedCampaign.stage(layers);
     rulesFrom = layers;
     campaignFile = std::move(fit);
     return true;
@@ -495,7 +499,10 @@ static void showCampaignRefusal( bool& dialogFlag, mc2::czstring text )
 bool MainMenu::beginCampaignRules( std::string_view campaignFile )
 {
 	if ( MPlayer || mc2::net::active() || !GameRulesDialog::init() )
+	{
+		stagedCampaign.commit( [this]( const PlayerFrontEnd::ModLayers& layers ) { switchModLayers( layers, mechlopedia ); } );	// no dialog: the pick mounts now
 		return false;
+	}
 	rulesCampaign = campaignFile;
 	introOver = true; // a boot-started campaign may open Rules before the splash animation finishes
 	// Rules returns before the normal menu update: bind its background art before the first render.
@@ -503,7 +510,8 @@ bool MainMenu::beginCampaignRules( std::string_view campaignFile )
 	bLoadCampaign = false;
 	bRulesDlg = true;
 	// A player who has never chosen starts a campaign from newCampaignDefaults (code/game_rules.h).
-	GameRulesDialog::instance()->begin( prefs.gameRules.mods.empty() ? mc2::rules::newCampaignDefaults() : prefs.gameRules, true );
+	GameRulesDialog::instance()->begin( prefs.gameRules.mods.empty() ? mc2::rules::newCampaignDefaults() : prefs.gameRules, true,
+		stagedCampaign.layers ? std::optional<std::string>( stagedCampaign.layers->mod ) : std::nullopt );
 	return true;
 }
 
@@ -947,7 +955,8 @@ void MainMenu::update()
 				(void)prefs.save();
 				const PlayerFrontEnd::ModLayers mounted{ PlayerFrontEnd::activeModId(), PlayerFrontEnd::activeModDeps() };
 				const ModSwitchLoad load( "campaign_start.mount" );
-				switchModLayers( PlayerFrontEnd::rulesLayers( chosen, std::exchange( rulesFrom, std::nullopt ).value_or( mounted ) ), mechlopedia );	// + the MODS rows' add-ons
+				switchModLayers( PlayerFrontEnd::rulesLayers( chosen, std::exchange( rulesFrom, std::nullopt ).value_or( mounted ) ), mechlopedia );	// + the MODS rows' add-ons; also mounts a staged cross-mod pick
+				stagedCampaign.cancel();
 				modSwitchStage( "campaign_start.catalog" );
 				if ( LogisticsData::instance->startNewCampaign( rulesCampaign.c_str() ) )
 				{
@@ -963,6 +972,9 @@ void MainMenu::update()
 			}
 			else
 			{
+				// Cancelled: the staged cross-mod pick is dropped; the mounted layers and the roster were never touched.
+				stagedCampaign.cancel();
+				rulesFrom.reset();
 				endAnim.end();
 				beginAnim.begin();
 			}
