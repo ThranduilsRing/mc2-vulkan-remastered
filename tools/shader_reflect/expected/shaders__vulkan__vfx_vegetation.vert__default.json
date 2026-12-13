@@ -9,12 +9,12 @@
         {
           "array_stride": 16,
           "matrix_stride": null,
-          "name": "inst",
+          "name": "__member0",
           "offset": 0,
-          "type": "_1298"
+          "type": "_140"
         }
       ],
-      "name": "VegInst"
+      "name": "inst"
     },
     {
       "binding": 1,
@@ -22,12 +22,12 @@
         {
           "array_stride": 4,
           "matrix_stride": null,
-          "name": "dense",
+          "name": "__member0",
           "offset": 0,
           "type": "uint"
         }
       ],
-      "name": "VegDense"
+      "name": "dense"
     },
     {
       "binding": 3,
@@ -35,12 +35,12 @@
         {
           "array_stride": 4,
           "matrix_stride": null,
-          "name": "footprintWords",
+          "name": "__member0",
           "offset": 0,
           "type": "uint"
         }
       ],
-      "name": "VegFootprints"
+      "name": "footprintWords"
     }
   ],
   "stage": "vert",
@@ -70,7 +70,7 @@
           "type": "vec4"
         }
       ],
-      "name": "VfxVsParams"
+      "name": "VfxVsParams_std140"
     },
     {
       "binding": 2,
@@ -80,10 +80,10 @@
           "matrix_stride": null,
           "name": "D",
           "offset": 0,
-          "type": "_383"
+          "type": "_311"
         }
       ],
-      "name": "VegDrawParams"
+      "name": "VegDrawParams_std140"
     }
   ],
   "variant": "default"

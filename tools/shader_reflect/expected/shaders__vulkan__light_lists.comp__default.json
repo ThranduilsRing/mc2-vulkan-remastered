@@ -1,0 +1,70 @@
+{
+  "defines": [],
+  "outputs": [],
+  "shader": "shaders/vulkan/light_lists.comp",
+  "ssbos": [
+    {
+      "binding": 1,
+      "members": [
+        {
+          "array_stride": 48,
+          "matrix_stride": null,
+          "name": "__member0",
+          "offset": 0,
+          "type": "_176"
+        }
+      ],
+      "name": "StructuredBuffer"
+    },
+    {
+      "binding": 2,
+      "members": [
+        {
+          "array_stride": 8,
+          "matrix_stride": null,
+          "name": "__member0",
+          "offset": 0,
+          "type": "uvec2"
+        }
+      ],
+      "name": "RWStructuredBuffer"
+    },
+    {
+      "binding": 3,
+      "members": [
+        {
+          "array_stride": 4,
+          "matrix_stride": null,
+          "name": "__member0",
+          "offset": 0,
+          "type": "uint"
+        }
+      ],
+      "name": "RWStructuredBuffer"
+    }
+  ],
+  "stage": "comp",
+  "ubos": [
+    {
+      "binding": 0,
+      "members": [
+        {
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "minInv",
+          "offset": 0,
+          "type": "vec4"
+        },
+        {
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "info",
+          "offset": 16,
+          "type": "uvec4"
+        }
+      ],
+      "name": "GridParams_std140"
+    }
+  ],
+  "variant": "default"
+}

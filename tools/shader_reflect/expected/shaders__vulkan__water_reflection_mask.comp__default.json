@@ -9,12 +9,12 @@
         {
           "array_stride": 4,
           "matrix_stride": null,
-          "name": "horizontal",
+          "name": "__member0",
           "offset": 0,
           "type": "float"
         }
       ],
-      "name": "Horizontal"
+      "name": "horizontal"
     },
     {
       "binding": 2,
@@ -22,12 +22,12 @@
         {
           "array_stride": 4,
           "matrix_stride": null,
-          "name": "depth",
+          "name": "__member0",
           "offset": 0,
           "type": "float"
         }
       ],
-      "name": "Depth"
+      "name": "depth"
     }
   ],
   "stage": "comp",

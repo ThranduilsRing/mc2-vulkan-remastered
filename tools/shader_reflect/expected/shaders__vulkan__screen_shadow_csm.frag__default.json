@@ -3,7 +3,7 @@
   "outputs": [
     {
       "location": 0,
-      "name": "FragColor",
+      "name": "entryPointParam_main",
       "type": "vec4"
     }
   ],
@@ -85,7 +85,7 @@
           "type": "vec4"
         }
       ],
-      "name": "ScreenShadowParams"
+      "name": "ScreenShadowParams_std140"
     },
     {
       "binding": 25,
@@ -133,14 +133,14 @@
           "type": "vec4"
         },
         {
-          "array_stride": 16,
+          "array_stride": null,
           "matrix_stride": null,
           "name": "coverage",
           "offset": 144,
-          "type": "uvec4"
+          "type": "_557"
         }
       ],
-      "name": "MoverShadowFrame"
+      "name": "MoverShadowFrame_std140"
     }
   ],
   "variant": "default"

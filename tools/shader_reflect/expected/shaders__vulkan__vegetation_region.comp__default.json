@@ -9,12 +9,12 @@
         {
           "array_stride": 4,
           "matrix_stride": null,
-          "name": "blockVis",
+          "name": "__member0",
           "offset": 0,
           "type": "uint"
         }
       ],
-      "name": "VegVis"
+      "name": "blockVis"
     },
     {
       "binding": 2,
@@ -22,12 +22,12 @@
         {
           "array_stride": 16,
           "matrix_stride": null,
-          "name": "inst",
+          "name": "__member0",
           "offset": 0,
-          "type": "_404"
+          "type": "_608"
         }
       ],
-      "name": "VegInst"
+      "name": "inst"
     },
     {
       "binding": 3,
@@ -35,12 +35,12 @@
         {
           "array_stride": 32,
           "matrix_stride": null,
-          "name": "region",
+          "name": "__member0",
           "offset": 0,
-          "type": "_20"
+          "type": "_165"
         }
       ],
-      "name": "VegReg"
+      "name": "region"
     },
     {
       "binding": 5,
@@ -48,12 +48,12 @@
         {
           "array_stride": 4,
           "matrix_stride": null,
-          "name": "counts",
+          "name": "__member0",
           "offset": 0,
           "type": "uint"
         }
       ],
-      "name": "VegCounts"
+      "name": "counts"
     },
     {
       "binding": 6,
@@ -61,12 +61,12 @@
         {
           "array_stride": 4,
           "matrix_stride": null,
-          "name": "offsets",
+          "name": "__member0",
           "offset": 0,
           "type": "uint"
         }
       ],
-      "name": "VegOffsets"
+      "name": "offsets"
     },
     {
       "binding": 7,
@@ -74,12 +74,12 @@
         {
           "array_stride": 4,
           "matrix_stride": null,
-          "name": "dense",
+          "name": "__member0",
           "offset": 0,
           "type": "uint"
         }
       ],
-      "name": "VegDense"
+      "name": "dense"
     },
     {
       "binding": 8,
@@ -87,12 +87,12 @@
         {
           "array_stride": 4,
           "matrix_stride": null,
-          "name": "args",
+          "name": "__member0",
           "offset": 0,
           "type": "uint"
         }
       ],
-      "name": "VegArgs"
+      "name": "args"
     },
     {
       "binding": 9,
@@ -100,12 +100,12 @@
         {
           "array_stride": 4,
           "matrix_stride": null,
-          "name": "visList",
+          "name": "__member0",
           "offset": 0,
           "type": "uint"
         }
       ],
-      "name": "VegVisList"
+      "name": "visList"
     },
     {
       "binding": 10,
@@ -113,12 +113,12 @@
         {
           "array_stride": 4,
           "matrix_stride": null,
-          "name": "surviveBits",
+          "name": "__member0",
           "offset": 0,
           "type": "uint"
         }
       ],
-      "name": "VegSurvive"
+      "name": "surviveBits"
     }
   ],
   "stage": "comp",
@@ -131,10 +131,10 @@
           "matrix_stride": null,
           "name": "P",
           "offset": 0,
-          "type": "_55"
+          "type": "_90"
         }
       ],
-      "name": "VegParams"
+      "name": "VegParams_std140"
     }
   ],
   "variant": "default"

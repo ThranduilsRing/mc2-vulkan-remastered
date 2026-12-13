@@ -9,12 +9,12 @@
         {
           "array_stride": 64,
           "matrix_stride": null,
-          "name": "recipes",
+          "name": "__member0",
           "offset": 0,
-          "type": "_570"
+          "type": "_223"
         }
       ],
-      "name": "WaterRecipeBuf"
+      "name": "StructuredBuffer"
     },
     {
       "binding": 6,
@@ -22,12 +22,12 @@
         {
           "array_stride": 48,
           "matrix_stride": null,
-          "name": "thinRecs",
+          "name": "__member0",
           "offset": 0,
-          "type": "_553"
+          "type": "_208"
         }
       ],
-      "name": "WaterThinBuf"
+      "name": "StructuredBuffer"
     },
     {
       "binding": 14,
@@ -35,12 +35,12 @@
         {
           "array_stride": 4,
           "matrix_stride": null,
-          "name": "shoreSurface",
+          "name": "__member0",
           "offset": 0,
           "type": "float"
         }
       ],
-      "name": "WaterShoreSurface"
+      "name": "StructuredBuffer"
     },
     {
       "binding": 19,
@@ -48,12 +48,12 @@
         {
           "array_stride": 16,
           "matrix_stride": null,
-          "name": "shoreFFT",
+          "name": "__member0",
           "offset": 0,
           "type": "vec4"
         }
       ],
-      "name": "ShoreFFT"
+      "name": "StructuredBuffer"
     }
   ],
   "stage": "vert",
@@ -97,7 +97,7 @@
           "type": "vec4"
         }
       ],
-      "name": "WaterVsParams"
+      "name": "WaterVsParams_std140"
     },
     {
       "binding": 1,
@@ -194,7 +194,7 @@
           "type": "vec4"
         }
       ],
-      "name": "WaterFsParams"
+      "name": "WaterFsParams_std140"
     }
   ],
   "variant": "default"

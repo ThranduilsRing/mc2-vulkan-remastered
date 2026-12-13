@@ -1,5 +1,5 @@
 {
-  "_doc": "Live Vulkan GLSL stages by pipeline. Local includes are expanded by the census, so entries belong to their including stage. Alternate skirt and alpha pipelines are separate layouts. Slang descriptors are covered by the Slang contracts.",
+  "_doc": "Vulkan stages (without the .slang source suffix) by pipeline. Local includes are expanded by the census, so entries belong to their including stage. Alternate skirt and alpha pipelines are separate layouts.",
   "pipelines": {
     "aa_experiment_rcas": {"stages": ["shaders/vulkan/aa_experiment_rcas.frag"], "includes": []},
     "aa_experiment_taa": {"stages": ["shaders/vulkan/aa_experiment_taa.frag"], "includes": []},
@@ -58,6 +58,33 @@
     "water_geom": {"stages": ["shaders/vulkan/water_geom.frag", "shaders/vulkan/water_geom.vert"], "includes": []},
     "water_reflection_mask": {"stages": ["shaders/vulkan/water_reflection_mask.comp"], "includes": []},
     "water_reflection_mask_fast": {"stages": ["shaders/vulkan/water_reflection_mask_fast.comp"], "includes": []},
-    "water_reflection": {"stages": ["shaders/vulkan/water_reflection.comp"], "includes": []}
+    "water_reflection": {"stages": ["shaders/vulkan/water_reflection.comp"], "includes": []},
+    "color_prop_tier1_rt": {"stages": ["shaders/vulkan/color_prop_tier1_rt.frag", "shaders/vulkan/color_prop_tier1.vert"], "includes": []},
+    "light_lists": {"stages": ["shaders/vulkan/light_lists.comp"], "includes": []},
+    "mech_preview": {"stages": ["shaders/vulkan/mech_preview.frag", "shaders/vulkan/mech_tier1.vert"], "includes": []},
+    "rt_scene_probe": {"stages": ["shaders/vulkan/rt_scene_probe.comp"], "includes": []},
+    "rt_smoke": {"stages": ["shaders/vulkan/rt_smoke.comp"], "includes": []},
+    "screen_shadow_rt": {"stages": ["shaders/vulkan/screen_shadow_rt.frag", "shaders/vulkan/fullscreen_tri.vert"], "includes": []},
+    "terrain_decal_tier1_rt": {"stages": ["shaders/vulkan/terrain_decal_tier1_rt.frag", "shaders/vulkan/terrain_decal_tier1.vert"], "includes": []},
+    "terrain_lighting": {"stages": ["shaders/vulkan/terrain_lighting.comp"], "includes": []},
+    "terrain_overlay_tier1_rt": {"stages": ["shaders/vulkan/terrain_overlay_tier1_rt.frag", "shaders/vulkan/terrain_overlay_tier1.vert"], "includes": []},
+    "terrain_tier1_baked": {"stages": ["shaders/vulkan/terrain_tier1_baked.frag", "shaders/vulkan/terrain_tier1.vert"], "includes": []},
+    "terrain_tier1_baked_rt": {"stages": ["shaders/vulkan/terrain_tier1_baked_rt.frag", "shaders/vulkan/terrain_tier1.vert"], "includes": []},
+    "terrain_tier1_rt": {"stages": ["shaders/vulkan/terrain_tier1_rt.frag", "shaders/vulkan/terrain_tier1.vert"], "includes": []},
+    "terrain_tier1_skirt": {"stages": ["shaders/vulkan/terrain_tier1_skirt.frag", "shaders/vulkan/terrain_tier1_skirt.vert"], "includes": []},
+    "valley_fog_rt": {"stages": ["shaders/vulkan/valley_fog_rt.frag", "shaders/vulkan/fullscreen_tri.vert"], "includes": []},
+    "vfx_indexed": {"stages": ["shaders/vulkan/vfx_indexed.frag", "shaders/vulkan/vfx_indexed.vert"], "includes": []},
+    "vfx_vegetation_shade": {"stages": ["shaders/vulkan/vfx_vegetation_shade.frag", "shaders/vulkan/vfx_vegetation.vert"], "includes": []},
+    "vfx_vegetation_shade_rt": {"stages": ["shaders/vulkan/vfx_vegetation_shade_rt.frag", "shaders/vulkan/vfx_vegetation.vert"], "includes": []},
+    "vk_actor_cull": {"stages": ["shaders/vulkan/vk_actor_cull.comp"], "includes": []},
+    "water_cull_pack": {"stages": ["shaders/vulkan/water_cull_pack.comp"], "includes": []},
+    "water_draw_args": {"stages": ["shaders/vulkan/water_draw_args.comp"], "includes": []},
+    "water_fft": {"stages": ["shaders/vulkan/water_fft.comp"], "includes": []},
+    "water_geom_early": {"stages": ["shaders/vulkan/water_geom_early.frag", "shaders/vulkan/water_geom.vert"], "includes": []},
+    "water_geom_early_rt": {"stages": ["shaders/vulkan/water_geom_early_rt.frag", "shaders/vulkan/water_geom.vert"], "includes": []},
+    "water_geom_rt": {"stages": ["shaders/vulkan/water_geom_rt.frag", "shaders/vulkan/water_geom.vert"], "includes": []},
+    "water_reflect_bake_mips": {"stages": ["shaders/vulkan/water_reflect_bake_mips.comp"], "includes": []},
+    "water_shore_surface": {"stages": ["shaders/vulkan/water_shore_surface.comp"], "includes": []},
+    "water_wave_packets": {"stages": ["shaders/vulkan/water_wave_packets.comp"], "includes": []}
   }
 }

@@ -9,12 +9,12 @@
         {
           "array_stride": 112,
           "matrix_stride": null,
-          "name": "i",
+          "name": "__member0",
           "offset": 0,
-          "type": "_491"
+          "type": "_332"
         }
       ],
-      "name": "Instances"
+      "name": "uInstances"
     },
     {
       "binding": 2,
@@ -22,12 +22,12 @@
         {
           "array_stride": 4,
           "matrix_stride": null,
-          "name": "layer",
+          "name": "__member0",
           "offset": 0,
           "type": "int"
         }
       ],
-      "name": "TypeAlbedoLayer"
+      "name": "uTypeLayer"
     },
     {
       "binding": 5,
@@ -35,12 +35,12 @@
         {
           "array_stride": 4,
           "matrix_stride": null,
-          "name": "layer",
+          "name": "__member0",
           "offset": 0,
           "type": "int"
         }
       ],
-      "name": "TypeAlbedoLayerOn"
+      "name": "uTypeLayerOn"
     },
     {
       "binding": 7,
@@ -48,12 +48,12 @@
         {
           "array_stride": 16,
           "matrix_stride": null,
-          "name": "c",
+          "name": "__member0",
           "offset": 0,
           "type": "vec4"
         }
       ],
-      "name": "TypeHotColors"
+      "name": "uTypeHot"
     },
     {
       "binding": 17,
@@ -61,12 +61,12 @@
         {
           "array_stride": 4,
           "matrix_stride": null,
-          "name": "c",
+          "name": "__member0",
           "offset": 0,
           "type": "uint"
         }
       ],
-      "name": "Compact"
+      "name": "uCompact"
     }
   ],
   "stage": "vert",
@@ -166,17 +166,17 @@
           "type": "ivec4"
         }
       ],
-      "name": "ColorFrameUBO"
+      "name": "ColorFrameUBO_std140"
     },
     {
       "binding": 26,
       "members": [
         {
-          "array_stride": 16,
+          "array_stride": null,
           "matrix_stride": null,
           "name": "shDiffuse",
           "offset": 0,
-          "type": "vec4"
+          "type": "_1099"
         },
         {
           "array_stride": null,
@@ -200,11 +200,11 @@
           "type": "vec4"
         },
         {
-          "array_stride": 16,
+          "array_stride": null,
           "matrix_stride": null,
           "name": "sunAuthFromLive",
           "offset": 192,
-          "type": "vec4"
+          "type": "_1101"
         },
         {
           "array_stride": null,
@@ -284,7 +284,7 @@
           "type": "vec4"
         }
       ],
-      "name": "EnvironmentUBO"
+      "name": "EnvironmentUBO_std140"
     }
   ],
   "variant": "default"

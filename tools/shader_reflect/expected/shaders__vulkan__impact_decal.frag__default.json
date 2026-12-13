@@ -3,7 +3,7 @@
   "outputs": [
     {
       "location": 0,
-      "name": "oColor",
+      "name": "entryPointParam_main",
       "type": "vec4"
     }
   ],
@@ -15,12 +15,12 @@
         {
           "array_stride": 128,
           "matrix_stride": null,
-          "name": "d",
+          "name": "__member0",
           "offset": 0,
-          "type": "_89"
+          "type": "_63"
         }
       ],
-      "name": "Decals"
+      "name": "StructuredBuffer"
     }
   ],
   "stage": "frag",
@@ -64,7 +64,7 @@
           "type": "vec4"
         }
       ],
-      "name": "ImpactFrame"
+      "name": "ImpactFrame_std140"
     }
   ],
   "variant": "default"

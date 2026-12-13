@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """tools/shader_reflect/reflect.py — Shader contract reflection CI (Tier 1.2).
 
-Compiles each shader+variant to SPIR-V via glslangValidator, runs
+Compiles each shader+variant to SPIR-V via glslangValidator or the Slang bake wrapper, runs
 spirv-cross --reflect, normalizes the output, and compares against
 expected/<golden_key>.json files.
 
@@ -29,6 +29,8 @@ _REFLECT_DIR = Path(__file__).resolve().parent
 ROOT = _REFLECT_DIR.parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 import shader_common
+sys.path.insert(0, str(ROOT / "tools/shader_offline_build"))
+import slang_compile
 import os as _os, sys as _sys  # noqa: E401
 _sys.path.append(_os.path.join(_os.path.dirname(_os.path.abspath(__file__)), "..", "..", "scripts"))
 import console_child  # noqa: E402  (windowless console children without a conhost each; scripts/console_child.py)
@@ -230,6 +232,10 @@ def _print_tool_versions(glslang: str, spirv_cross: str) -> None:
             print(f"  {label}: version check failed")
 
 
+def stage_suffix(shader: Path) -> str:
+    return shader.with_suffix("").suffix if shader.suffix == ".slang" else shader.suffix
+
+
 def compile_to_spv(
     shader: Path,
     extra_defines: list[str],
@@ -240,9 +246,16 @@ def compile_to_spv(
     """Compile shader to SPIR-V. Returns (ok, diagnostic, spv_path_or_None).
 
     spv_path is a temp file the caller must delete. On failure, spv_path is None.
-    reflect.py invokes glslangValidator only to obtain SPIR-V for spirv-cross.
+    Use the same compiler and decoration fixes as the Vulkan build.
     tools/check_vk_shaders.py (row vk_shaders_compile) remains the authoritative compile gate.
     """
+    if shader.suffix == ".slang":
+        fd, name = tempfile.mkstemp(suffix=".spv", prefix="_reflect_")
+        os.close(fd)
+        spv = Path(name)
+        ok, diag = slang_compile.bake(shader, spv, defines=extra_defines)
+        return ok, diag, spv if ok else None
+
     stage = shader_common.STAGE_BY_EXT[shader.suffix]
     try:
         if shader.is_relative_to(ROOT / "shaders/vulkan"):
@@ -373,7 +386,7 @@ def _norm_block(raw: dict, b: dict) -> dict:
 def _norm_output(o: dict) -> dict:
     return {
         "location": int(o["location"]),
-        "name": o["name"],
+        "name": o["name"].removeprefix("entryPointParam_main."),
         "type": _norm_type(o.get("type", "unknown")),
     }
 
@@ -708,11 +721,13 @@ def main() -> int:
     if args.shader:
         targets = [Path(s).resolve() for s in args.shader]
         for t in targets:
-            if t.suffix not in shader_common.STAGE_BY_EXT:
+            if stage_suffix(t) not in shader_common.STAGE_BY_EXT:
                 print(f"reflect: unknown stage for {t}", file=sys.stderr)
                 return 1
     else:
         targets = shader_common.discover_shaders()
+        targets.extend(sorted(f for f in (ROOT / "shaders/vulkan").glob("*.slang")
+                              if stage_suffix(f) in shader_common.STAGE_BY_EXT))
 
     passed = skipped = compile_errors = drifted = new_goldens = warnings = 0
     all_diffs: list[str] = []
@@ -725,7 +740,8 @@ def main() -> int:
     pending_updates: list[tuple[str, str, dict]] = []
 
     for shader in targets:
-        shader_rel = shader.relative_to(ROOT).as_posix()
+        # Key contracts by the shipped stage basename across source-language changes.
+        shader_rel = shader.relative_to(ROOT).as_posix().removesuffix(".slang")
         skip_reason = shader_common.SKIP_SHADERS.get(shader.name)
         if skip_reason:
             skipped += 1
@@ -782,7 +798,7 @@ def main() -> int:
                 all_diffs.append(f"--- {label} (REFLECT_ERROR) ---\n{diag2}\n")
                 continue
 
-            stage = shader_common.STAGE_BY_EXT[shader.suffix]
+            stage = shader_common.STAGE_BY_EXT[stage_suffix(shader)]
             contract = normalize(raw, shader_rel, stage, variant_name, extra_defines)
             key = f"{shader_rel}/{variant_name}"
             reflected[key] = contract

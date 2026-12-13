@@ -9,12 +9,12 @@
         {
           "array_stride": 112,
           "matrix_stride": null,
-          "name": "i",
+          "name": "__member0",
           "offset": 0,
-          "type": "_33"
+          "type": "_42"
         }
       ],
-      "name": "Instances"
+      "name": "StructuredBuffer"
     }
   ],
   "stage": "vert",
@@ -58,7 +58,7 @@
           "type": "int"
         }
       ],
-      "name": "ShadowFrameUBO"
+      "name": "ShadowFrameUBO_std140"
     }
   ],
   "variant": "default"
