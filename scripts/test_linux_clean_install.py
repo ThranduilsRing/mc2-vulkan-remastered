@@ -85,6 +85,12 @@ def launch(root: Path, env: dict, args: list[str], marker: str, timeout: int, lo
     return False, f"no {marker!r} in {log.name} (exit {code}); last lines: " + " | ".join(text.splitlines()[-6:])
 
 
+def refuse_foreign_work(work: "Path | None") -> None:
+    """--work must be absent or empty: the finally block deletes it, so a non-empty operator directory is never touched (074)."""
+    if work and work.exists() and (not work.is_dir() or any(work.iterdir())):
+        fail(f"{work} is not empty: refusing to use (or delete) a directory this check did not create")
+
+
 def run_local(zip_dir: Path, work: Path, zips: list[str], timeout: int) -> int:
     if work.exists() and any(work.iterdir()):
         fail(f"{work} is not empty: a clean install starts from an empty folder")
@@ -176,6 +182,7 @@ def main() -> int:
     parser.add_argument("--box", action="store_true", help="run on the build box instead of this machine")
     parser.add_argument("--keep", action="store_true", help="keep the work folder")
     args = parser.parse_args()
+    refuse_foreign_work(args.work)
     if args.box:
         return run_on_box(args.zip_dir, args.zips, args.timeout, args.keep)
     if not sys.platform.startswith("linux"):

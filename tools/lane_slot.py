@@ -713,8 +713,11 @@ def gc(hours=install_gc.LANE_TTL_H, dry_run=False):
 
     def read_entries():
         # list_lanes treats unreadable/corrupt data as empty, which is unsafe for GC.
-        data = json.loads(store.read_text(encoding="utf-8"))
-        if not isinstance(data.get("lanes"), dict):
+        try:
+            data = json.loads(store.read_text(encoding="utf-8"))
+        except (OSError, ValueError) as e:
+            sys.exit(f"gc: registry unreadable or corrupt ({e}); nothing deleted")
+        if not isinstance(data, dict) or not isinstance(data.get("lanes"), dict):
             sys.exit("gc: invalid registry; nothing deleted")
         return list(data["lanes"].values())
 

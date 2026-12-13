@@ -103,14 +103,24 @@ def _is_stale(entry: dict) -> bool:
 # Registry I/O (atomic, locked)
 # ---------------------------------------------------------------------------
 
+class RegistryCorrupt(RuntimeError):
+    """The registry file exists but cannot be parsed: callers must fail closed, never treat it as empty (090-06)."""
+
+
 def _read(path: Path) -> dict:
     try:
-        data = json.loads(path.read_text(encoding="utf-8"))
-        if isinstance(data, dict) and isinstance(data.get("lanes"), dict):
-            return data
-    except (FileNotFoundError, json.JSONDecodeError, OSError):
-        pass
-    return {"schema": "mc2-lane-registry/1", "lanes": {}}
+        text = path.read_text(encoding="utf-8")
+    except FileNotFoundError:
+        return {"schema": "mc2-lane-registry/1", "lanes": {}}
+    except OSError as e:
+        raise RegistryCorrupt(f"lane registry {path} unreadable: {e}") from e
+    try:
+        data = json.loads(text)
+    except ValueError as e:
+        raise RegistryCorrupt(f"lane registry {path} is corrupt: {e}") from e
+    if not (isinstance(data, dict) and isinstance(data.get("lanes"), dict)):
+        raise RegistryCorrupt(f"lane registry {path} has an invalid shape")
+    return data
 
 
 def _write(path: Path, data: dict) -> None:
