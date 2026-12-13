@@ -90,6 +90,7 @@ float mc2NightLightFactor();   // mclib/camera.cpp: 0 day/evening .. 1 full nigh
 #include "mc2fmt.h"
 #include "vk_island_fail_policy.h"
 #include "prop_array_buckets.h"
+#include "../../RenderCore/EngineView.h"
 const float* gos_GetObjectFixBMVPMat4();
 
 
@@ -379,6 +380,7 @@ struct ColorPropIsland : mc2vk::IslandState {
     VkDescriptorSet sunSetNow = VK_NULL_HANDLE;   // this frame's TLAS + cutout set, or null (the plain pipelines draw)
     mc2vk::OwnedPipelineLayout playout;
     mc2vk::OwnedPipeline t1_pipe;         // colour pass at depth EQUAL, no depth write (after the core depth pre-pass), 2 outputs, no blend
+    bool debugViewBuilt = false;   // a scene debug view was active when the tier-1 pipelines were built (color_prop_tier1.frag kDebugViewSpec)
     mc2vk::OwnedPipeline t1_opaquePipe;   // t1_pipe with the FS discards compiled out (kOpaqueOnly), so early Z runs
     mc2vk::OwnedPipeline t1_fringePipe;   // PROP-COVERAGE-1: depth test only, MRT0 alpha-blended, MRT1 masked
     mc2vk::OwnedPipeline t1_depthPipe, t1_depthDblPipe;   // core depth pre-pass (kDepthOnly: colour masked, depth write); t1_pipe/t1_dblPipe are the colour pass at depth EQUAL
@@ -1318,11 +1320,13 @@ bool init_island(ColorPropIsland* s, int w, int h) {
         // Compile the small-EU preset without material detail/specular and long light walks.
         // Constant 2 (kOpaqueOnly) is 0 here; the opaque pipeline below sets it to 1.
         // Constant 11 (kTwoSided) is 0 for the single-sided pipelines, 1 for the double-sided variants; both stages read it.
-        int specData[5] = {mc2::options::lowCost() ? (mc2::options::current().baseQuality == 0 ? 0 : 1) : 2,
-                           static_cast<int>(s->propTexSlots), 0, 0, 0};
+        s->debugViewBuilt = RenderCore::sceneDebugShaderActive();
+        int specData[6] = {mc2::options::lowCost() ? (mc2::options::current().baseQuality == 0 ? 0 : 1) : 2,
+                           static_cast<int>(s->propTexSlots), 0, 0, 0, s->debugViewBuilt ? 1 : 0};
         // Constant 15 (kDepthOnly) is 1 only for the core depth pre-pass pipelines.
-        const VkSpecializationMapEntry qualityEntry[5] = {{0, 0, sizeof(int)}, {1, sizeof(int), sizeof(int)}, {2, 2 * sizeof(int), sizeof(int)}, {11, 3 * sizeof(int), sizeof(int)}, {15, 4 * sizeof(int), sizeof(int)}};
-        const VkSpecializationInfo qualityInfo{5, qualityEntry, sizeof(specData), specData};
+        // Constant 20 (kDebugViewSpec) is 1 only while a scene debug view is active; a change rebuilds the island (acquire).
+        const VkSpecializationMapEntry qualityEntry[6] = {{0, 0, sizeof(int)}, {1, sizeof(int), sizeof(int)}, {2, 2 * sizeof(int), sizeof(int)}, {11, 3 * sizeof(int), sizeof(int)}, {15, 4 * sizeof(int), sizeof(int)}, {20, 5 * sizeof(int), sizeof(int)}};
+        const VkSpecializationInfo qualityInfo{6, qualityEntry, sizeof(specData), specData};
         stages[0].pSpecializationInfo = &qualityInfo;
         stages[1].pSpecializationInfo = &qualityInfo;
         VkGraphicsPipelineCreateInfo gp{};
@@ -2213,6 +2217,7 @@ static int run_props(int w, int h, ColorPropIsland* supplied = nullptr,
         } else {
             incompatible = parked->w != w || parked->h != h;
         }
+        if (parked->debugViewBuilt != RenderCore::sceneDebugShaderActive()) incompatible = true;   // debug view toggled: rebuild the specialized pipelines
         if (incompatible) {
             // An attachment format change still requires compatible pipelines.
             slotCtx.retireIsland(mc2vk::IslandSlot::Water);

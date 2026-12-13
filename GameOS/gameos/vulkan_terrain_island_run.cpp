@@ -25,6 +25,7 @@ extern bool g_terrainBiomeArid;   // mclib/terrain_init.cpp: the mission biome a
 #include "../../mclib/battle_bench_wait.h"
 #include "vk_island_fail_policy.h"
 #include "vk_rt_scene.h"
+#include "../../RenderCore/EngineView.h"
 #include "vk_dynamic_rendering.h"
 
 #include "visual_tuning_profile.h"
@@ -885,7 +886,8 @@ static int run_terrain(int w, int h, TerrainIsland* supplied = nullptr,
     const auto specBegin = std::chrono::steady_clock::now();
     mc2_hitch2::Scope specScope("terrain.spec");
     const auto specKey = mc2::terrain::terrainSpecKey(common, target != nullptr,
-        {static_cast<uint32_t>(s->colorRes->format), static_cast<uint32_t>(s->normalRes->format), static_cast<uint32_t>(s->depthRes->format)});
+        {static_cast<uint32_t>(s->colorRes->format), static_cast<uint32_t>(s->normalRes->format), static_cast<uint32_t>(s->depthRes->format)},
+        RenderCore::sceneDebugShaderActive());
     const auto sunTlas = target ? nullptr : mc2vk::rt::scene::sunShadowTlas();
     if (sunTlas && s->sunPipe && feed.shadowsEnabled) {
         mc2_hitch2::Scope bakeSunScope("terrain.bakeSun");
