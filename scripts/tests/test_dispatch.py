@@ -158,7 +158,8 @@ def test_failed_claim_or_start_writes_refused_and_keeps_the_brief_ready(tmp_path
         raise OSError("denied")
     ok, txt = dp.step(tmp_path, "launch", NOW, slots(), False, claim=lambda b: (True, str(tmp_path / "slot03")), start=boom)
     assert ok is False and (tmp_path / "queue" / "ready" / "01-a.md").exists() and (tmp_path / "state" / "DISPATCH-REFUSED").exists()
-    assert dp.step(tmp_path, "launch", NOW, slots(), False) == (None, "")   # a refusal is final until the file is removed
+    ok, txt = dp.step(tmp_path, "launch", NOW, slots(), False)   # a refusal is final until the file is removed, and said once
+    assert ok and "DISPATCH-REFUSED" in txt and dp.step(tmp_path, "launch", NOW, slots(), False) == (None, "")
 
 
 def test_off_mode_does_nothing_and_cli_started_finish_move_briefs(tmp_path, monkeypatch):
@@ -185,3 +186,30 @@ def test_watchdog_act_dispatch_reuses_its_slot_reading_and_honours_the_switch(tm
     monkeypatch.setenv("MC2_CW_DISPATCH", "dry")
     ok, txt = wd.act_dispatch(wd.Paths(tmp_path), NOW, rd, lambda *a, **k: 1 / 0)   # a dispatcher fault never stops the watchdog
     assert ok is False and "dispatch failed" in txt
+
+
+def test_empty_slot_reading_falls_back_to_the_dispatchers_own_read_and_idle_reasons_are_logged_once(tmp_path, monkeypatch):
+    sys.path.insert(0, os.path.join(ROOT, "scripts"))
+    sys.path.insert(0, os.path.join(ROOT, "tools"))
+    import watchdog as wd  # noqa: PLC0415
+    seen = []
+    step = lambda ops, mode, now, slots: seen.append(slots) or (None, "")   # noqa: E731
+    monkeypatch.delenv("MC2_CW_DISPATCH", raising=False)
+    wd.act_dispatch(wd.Paths(tmp_path), NOW, {"slots": {"slots": None, "err": "boom"}}, step)
+    wd.act_dispatch(wd.Paths(tmp_path), NOW, {}, step)
+    assert seen == [None, None]                                   # [] would have meant "no slot free" and stalled silently
+    brief(tmp_path, "01-a")
+    no_slot = [{"slot": "slot01", "free": False, "retiring": False, "stale": False}]
+    ok, txt = dp.step(tmp_path, "dry", NOW, no_slot, False)
+    assert ok and txt == "skipped: no free slot"
+    assert dp.step(tmp_path, "dry", NOW, no_slot, False) == (None, "")   # same reason: no repeat line
+    assert (tmp_path / "W135-queue.txt").read_text().count("DISPATCH SKIPPED: no free slot") == 1
+    brief(tmp_path, "02-b", status="AWAIT-OWNER")
+    (tmp_path / "queue" / "ready" / "01-a.md").unlink()
+    assert dp.step(tmp_path, "dry", NOW, slots(), False) == (None, "")   # only non-READY briefs: normal, silent
+
+
+def test_wip_limit_hold_is_reported(tmp_path):
+    brief(tmp_path, "01-a")
+    ok, txt = dp.step(tmp_path, "dry", NOW, slots(free=("slot03",), busy=("slot01", "slot04", "slot06", "slot07")), False, alive=lambda p: True)
+    assert ok and ("WIP limit" in txt or "cap" in txt)
