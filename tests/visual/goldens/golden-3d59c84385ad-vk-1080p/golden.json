@@ -1,0 +1,1368 @@
+{
+  "kind": "visual-verify-golden",
+  "schema_v": 3,
+  "golden_id": "golden-3d59c84385ad-vk-1080p",
+  "blessed_at": "2026-12-13T17:35:29Z",
+  "source_capture": "G:\\mc2-tmp\\rebless-1213\\r1\\capture_run.json",
+  "source_captures": [
+    "G:\\mc2-tmp\\rebless-1213\\r1\\capture_run.json",
+    "G:\\mc2-tmp\\rebless-1213\\r2\\capture_run.json",
+    "G:\\mc2-tmp\\rebless-1213\\r3\\capture_run.json"
+  ],
+  "install": "G:\\mc2-installs\\rebless-1213",
+  "exe": "G:\\mc2-installs\\rebless-1213\\mc2.exe",
+  "exe_mtime": "2026-12-13T16:21:43Z",
+  "exe_sha256": "c6596ca9cf221d3096f58fce07aea41fd5ef398b875c002d6477539a15879660",
+  "frame": 431,
+  "deterministic_clock": true,
+  "n_regions": 35,
+  "n_refused": 1,
+  "total_crop_bytes": 6390681,
+  "refused": [
+    {
+      "bookmark": "mc2_10_saved_205952",
+      "region": "map_edge_skirt",
+      "reason": "degenerate crop: only 2 unique colour(s) (floor 8) -- luma mean 0.1511, 9301 bytes. A flat crop cannot fail a diff, so blessing it manufactures coverage. Re-author the region rect to frame real geometry, or drop the region.",
+      "severity": "low",
+      "stats": {
+        "unique_colors": 2,
+        "luma_mean": 0.1511,
+        "luma_stddev": 0.3582,
+        "pixels": 521856,
+        "bytes": 9301
+      },
+      "rule": "DEGENERATE-CROP-REFUSAL-1",
+      "subject_protected": "KNOWN class: pale blue-grey skirt/slab wraps the front corner (terrain feathers into a smooth extruded wall). Prominent purely due to corner framing; identical across builds. Not a new artifact."
+    }
+  ],
+  "members": [
+    {
+      "bookmark": "mc2_01_saved_205644",
+      "region": "horizon_waterline",
+      "path": "mc2_01_saved_205644/horizon_waterline.png",
+      "size": "1536x108",
+      "sha256": "17116ec980a732bccac44b0c9a164918710c56eba6861bb13cc6b1ac1c648c25",
+      "severity": "medium",
+      "thresholds": {
+        "mean_delta": 4.0,
+        "changed_pct": 2.5,
+        "struct": 10.0
+      },
+      "check": "Far water meets distant land with a natural waterline; NO unnatural dark band across open water/sky. Distant-land silhouette may show mild tile-stepping (marginal, watch).",
+      "reproducibility": {
+        "r1_vs_r2_changed_pct": 0.0,
+        "r1_vs_r3_changed_pct": 0.0,
+        "r2_vs_r3_changed_pct": 0.0,
+        "worst_changed_pct": 0.0,
+        "worst_pair": null,
+        "pairs_graded": 3,
+        "runs": 3
+      },
+      "crop_stats": {
+        "unique_colors": 22914,
+        "luma_mean": 112.0379,
+        "luma_stddev": 30.8827,
+        "pixels": 165888,
+        "bytes": 256344
+      }
+    },
+    {
+      "bookmark": "mc2_01_saved_205644",
+      "region": "shore_left",
+      "path": "mc2_01_saved_205644/shore_left.png",
+      "size": "576x259",
+      "sha256": "043d65e7d98c93e70da7df4915ba9e797692c216d40e52062ff1a5dca1d1fae0",
+      "severity": "medium",
+      "thresholds": {
+        "mean_delta": 4.0,
+        "changed_pct": 2.5,
+        "struct": 10.0
+      },
+      "check": "Smooth curved waterline with soft teal shallow blend; no tile-staircase, no white sliver.",
+      "reproducibility": {
+        "r1_vs_r2_changed_pct": 0.0,
+        "r1_vs_r3_changed_pct": 0.0,
+        "r2_vs_r3_changed_pct": 0.0,
+        "worst_changed_pct": 0.0,
+        "worst_pair": null,
+        "pairs_graded": 3,
+        "runs": 3
+      },
+      "crop_stats": {
+        "unique_colors": 11401,
+        "luma_mean": 80.3795,
+        "luma_stddev": 15.9345,
+        "pixels": 149184,
+        "bytes": 193917
+      }
+    },
+    {
+      "bookmark": "mc2_01_saved_205644",
+      "region": "shore_central",
+      "path": "mc2_01_saved_205644/shore_central.png",
+      "size": "576x260",
+      "sha256": "7c8c5d483661629bc47cb05ef0013df9bd32b8adf3dbcbc4e00f100acd9edecb",
+      "severity": "medium",
+      "thresholds": {
+        "mean_delta": 4.0,
+        "changed_pct": 2.5,
+        "struct": 10.0
+      },
+      "check": "Central shore segment: smooth waterline, no staircase/white sliver, no z-fight shimmer.",
+      "reproducibility": {
+        "r1_vs_r2_changed_pct": 0.0,
+        "r1_vs_r3_changed_pct": 0.0,
+        "r2_vs_r3_changed_pct": 0.0,
+        "worst_changed_pct": 0.0,
+        "worst_pair": null,
+        "pairs_graded": 3,
+        "runs": 3
+      },
+      "crop_stats": {
+        "unique_colors": 14109,
+        "luma_mean": 82.556,
+        "luma_stddev": 22.5233,
+        "pixels": 149760,
+        "bytes": 203335
+      }
+    },
+    {
+      "bookmark": "mc2_01_saved_205644",
+      "region": "shore_botright",
+      "path": "mc2_01_saved_205644/shore_botright.png",
+      "size": "634x281",
+      "sha256": "1067345da66fc547e82f8ff2d9c49d43c11bb971742d4cfbafd169157d2ea6d5",
+      "severity": "medium",
+      "thresholds": {
+        "mean_delta": 5.0,
+        "changed_pct": 3.0,
+        "struct": 12.0
+      },
+      "check": "Bottom-right shore: smooth curved waterline; watch for screen-door dither stipple bleeding onto sand.",
+      "reproducibility": {
+        "r1_vs_r2_changed_pct": 0.0,
+        "r1_vs_r3_changed_pct": 0.0,
+        "r2_vs_r3_changed_pct": 0.0,
+        "worst_changed_pct": 0.0,
+        "worst_pair": null,
+        "pairs_graded": 3,
+        "runs": 3
+      },
+      "crop_stats": {
+        "unique_colors": 3297,
+        "luma_mean": 59.5898,
+        "luma_stddev": 18.8494,
+        "pixels": 178154,
+        "bytes": 165298
+      }
+    },
+    {
+      "bookmark": "mc2_01_saved_205644",
+      "region": "tree_shadows_palm",
+      "path": "mc2_01_saved_205644/tree_shadows_palm.png",
+      "size": "614x346",
+      "sha256": "1a7da01c6bc46673350a0ff707d9c5cdf506a4c2ef5ef2c417bac618f671ff97",
+      "severity": "high",
+      "thresholds": {
+        "mean_delta": 6.0,
+        "changed_pct": 4.0,
+        "struct": 14.0
+      },
+      "check": "KNOWN FAIL: palm shadows render as screen-door dithered stipple blotches (diffuse dark-pixel cloud, no solid core) cast down-left. Should be crisp/short. Regression watch = does it get worse/better.",
+      "reproducibility": {
+        "r1_vs_r2_changed_pct": 0.0,
+        "r1_vs_r3_changed_pct": 0.0,
+        "r2_vs_r3_changed_pct": 0.0,
+        "worst_changed_pct": 0.0,
+        "worst_pair": null,
+        "pairs_graded": 3,
+        "runs": 3
+      },
+      "crop_stats": {
+        "unique_colors": 13745,
+        "luma_mean": 67.1856,
+        "luma_stddev": 19.8291,
+        "pixels": 212444,
+        "bytes": 235020
+      }
+    },
+    {
+      "bookmark": "mc2_01_saved_205644",
+      "region": "pad_edge",
+      "path": "mc2_01_saved_205644/pad_edge.png",
+      "size": "614x238",
+      "sha256": "5e5a4e14664d6ab756ccbf388dc1fac1095fa18ca5afaa52dfafdf21ba4e49ed",
+      "severity": "low",
+      "thresholds": {
+        "mean_delta": 5.0,
+        "changed_pct": 3.0,
+        "struct": 12.0
+      },
+      "check": "Pad edge is a clean straight diagonal, outline continuous; road/runway meets apron continuously; no cement tile-seam grid on the pad interior.",
+      "reproducibility": {
+        "r1_vs_r2_changed_pct": 0.0,
+        "r1_vs_r3_changed_pct": 0.0,
+        "r2_vs_r3_changed_pct": 0.0,
+        "worst_changed_pct": 0.0,
+        "worst_pair": null,
+        "pairs_graded": 3,
+        "runs": 3
+      },
+      "crop_stats": {
+        "unique_colors": 14059,
+        "luma_mean": 94.5182,
+        "luma_stddev": 18.3814,
+        "pixels": 146132,
+        "bytes": 204415
+      }
+    },
+    {
+      "bookmark": "mc2_01_saved_205644",
+      "region": "mech_drop_shadows",
+      "path": "mc2_01_saved_205644/mech_drop_shadows.png",
+      "size": "499x238",
+      "sha256": "78ee178bd76442cef82cc1ef19c0a4425864006e386900df4e0406df25b5c5b1",
+      "severity": "low",
+      "thresholds": {
+        "mean_delta": 6.0,
+        "changed_pct": 4.0,
+        "struct": 14.0
+      },
+      "check": "Mech drop shadows: coherent, correctly placed, solid dark core; soft edge falls off via the same screen-door dither (marginal). No steps, no detached blotch.",
+      "reproducibility": {
+        "r1_vs_r2_changed_pct": 0.0,
+        "r1_vs_r3_changed_pct": 0.0,
+        "r2_vs_r3_changed_pct": 0.0,
+        "worst_changed_pct": 0.0,
+        "worst_pair": null,
+        "pairs_graded": 3,
+        "runs": 3
+      },
+      "crop_stats": {
+        "unique_colors": 9952,
+        "luma_mean": 102.3732,
+        "luma_stddev": 15.394,
+        "pixels": 118762,
+        "bytes": 174853
+      }
+    },
+    {
+      "bookmark": "mc2_05_saved_205843",
+      "region": "cement_pads_dark",
+      "path": "mc2_05_saved_205843/cement_pads_dark.png",
+      "size": "576x238",
+      "sha256": "cc081b03ba9aa65908665b49ff1f6b2b7e05df71fa11d36083400bcee755a8f0",
+      "severity": "medium",
+      "thresholds": {
+        "mean_delta": 4.0,
+        "changed_pct": 2.5,
+        "struct": 10.0
+      },
+      "check": "Cement pads/runway strip stay DARK (pad mean ~[12,15,14], not floodlit). Night-correct.",
+      "reproducibility": {
+        "r1_vs_r2_changed_pct": 0.0,
+        "r1_vs_r3_changed_pct": 0.0,
+        "r2_vs_r3_changed_pct": 0.0,
+        "worst_changed_pct": 0.0,
+        "worst_pair": null,
+        "pairs_graded": 3,
+        "runs": 3
+      },
+      "crop_stats": {
+        "unique_colors": 180,
+        "luma_mean": 2.6032,
+        "luma_stddev": 3.6659,
+        "pixels": 137088,
+        "bytes": 32756
+      }
+    },
+    {
+      "bookmark": "mc2_05_saved_205843",
+      "region": "light_pools_feathered",
+      "path": "mc2_05_saved_205843/light_pools_feathered.png",
+      "size": "576x302",
+      "sha256": "237a03c7a7e2d8d9465dcb3ce973e094b7857f833a1f49c0a79c7891bf6c2533",
+      "severity": "medium",
+      "thresholds": {
+        "mean_delta": 4.5,
+        "changed_pct": 3.0,
+        "struct": 11.0
+      },
+      "check": "Glow pools soft/feathered, no hard-edged discs/eggs/washes; every glow has a visible emitter (no ghost lights).",
+      "reproducibility": {
+        "r1_vs_r2_changed_pct": 0.0,
+        "r1_vs_r3_changed_pct": 0.0,
+        "r2_vs_r3_changed_pct": 0.0,
+        "worst_changed_pct": 0.0,
+        "worst_pair": null,
+        "pairs_graded": 3,
+        "runs": 3
+      },
+      "crop_stats": {
+        "unique_colors": 2019,
+        "luma_mean": 10.6779,
+        "luma_stddev": 5.0449,
+        "pixels": 173952,
+        "bytes": 118860
+      }
+    },
+    {
+      "bookmark": "mc2_05_saved_205843",
+      "region": "mech_night_shadow_fan",
+      "path": "mc2_05_saved_205843/mech_night_shadow_fan.png",
+      "size": "538x302",
+      "sha256": "88049590cd09fa8982302d18bb06e0d7ede98c13291ccbc0fbe83afa519a01a2",
+      "severity": "medium",
+      "thresholds": {
+        "mean_delta": 5.0,
+        "changed_pct": 3.0,
+        "struct": 12.0
+      },
+      "check": "KNOWN FAIL: mech ground shadow renders as a light-grey triangular FAN ~2x BRIGHTER than the night terrain it sits on (fan ~[22,24,18] vs terrain ~[9,11,11]). Should darken, not lighten.",
+      "reproducibility": {
+        "r1_vs_r2_changed_pct": 0.0,
+        "r1_vs_r3_changed_pct": 0.0,
+        "r2_vs_r3_changed_pct": 0.0,
+        "worst_changed_pct": 0.0,
+        "worst_pair": null,
+        "pairs_graded": 3,
+        "runs": 3
+      },
+      "crop_stats": {
+        "unique_colors": 141,
+        "luma_mean": 1.2781,
+        "luma_stddev": 2.4475,
+        "pixels": 162476,
+        "bytes": 22866
+      }
+    },
+    {
+      "bookmark": "mc2_05_saved_205843",
+      "region": "shoreline_dark_water",
+      "path": "mc2_05_saved_205843/shoreline_dark_water.png",
+      "size": "768x302",
+      "sha256": "ccd79a7e8bdb0946687545d0bd6200ffa23abbaa4f5a66d66f55e401cc03fad9",
+      "severity": "low",
+      "thresholds": {
+        "mean_delta": 5.0,
+        "changed_pct": 3.5,
+        "struct": 12.0
+      },
+      "check": "Dark water, lamp-lit causeway; perimeter-wall lamps sourced. No orphan glow.",
+      "reproducibility": {
+        "r1_vs_r2_changed_pct": 0.0,
+        "r1_vs_r3_changed_pct": 0.0,
+        "r2_vs_r3_changed_pct": 0.0,
+        "worst_changed_pct": 0.0,
+        "worst_pair": null,
+        "pairs_graded": 3,
+        "runs": 3
+      },
+      "crop_stats": {
+        "unique_colors": 86,
+        "luma_mean": 0.4828,
+        "luma_stddev": 1.2081,
+        "pixels": 231936,
+        "bytes": 15612
+      }
+    },
+    {
+      "bookmark": "mc2_10_saved_204523",
+      "region": "shore_upperright_inlet",
+      "path": "mc2_10_saved_204523/shore_upperright_inlet.png",
+      "size": "100x145",
+      "sha256": "f960ace958907106f41f4e14adf5322710ef94251255f5c2e5f1d1db132122dc",
+      "severity": "critical",
+      "thresholds": {
+        "mean_delta": 2.5,
+        "changed_pct": 1.0,
+        "struct": 6.0
+      },
+      "check": "HEADLINE FAIL: water outline snaps to terrain tile grid \u2014 one giant ~137-148px axis-aligned step, dead-vertical risers (x varies <=3px over 138px). Fix = subdivide/displace the water-edge isoline. Worst offender.",
+      "reproducibility": {
+        "r1_vs_r2_changed_pct": 0.0,
+        "r1_vs_r3_changed_pct": 0.0,
+        "r2_vs_r3_changed_pct": 0.0,
+        "worst_changed_pct": 0.0,
+        "worst_pair": null,
+        "pairs_graded": 3,
+        "runs": 3
+      },
+      "crop_stats": {
+        "unique_colors": 557,
+        "luma_mean": 19.7343,
+        "luma_stddev": 8.3672,
+        "pixels": 14500,
+        "bytes": 15460
+      }
+    },
+    {
+      "bookmark": "mc2_10_saved_204523",
+      "region": "shore_right_landmass",
+      "path": "mc2_10_saved_204523/shore_right_landmass.png",
+      "size": "672x486",
+      "sha256": "23adc72dcb4ba226ad543ac64edf5cdd01c49a1c7342f3b4ecdd5e5a5d890490",
+      "severity": "critical",
+      "thresholds": {
+        "mean_delta": 2.5,
+        "changed_pct": 1.0,
+        "struct": 6.0
+      },
+      "check": "Right land-mass shore: repeated 90-degree tile steps; far-right kite has crisp straight angular edges meeting at hard vertices.",
+      "reproducibility": {
+        "r1_vs_r2_changed_pct": 0.0,
+        "r1_vs_r3_changed_pct": 0.0,
+        "r2_vs_r3_changed_pct": 0.0,
+        "worst_changed_pct": 0.0,
+        "worst_pair": null,
+        "pairs_graded": 3,
+        "runs": 3
+      },
+      "crop_stats": {
+        "unique_colors": 1830,
+        "luma_mean": 14.4142,
+        "luma_stddev": 10.093,
+        "pixels": 326592,
+        "bytes": 233442
+      }
+    },
+    {
+      "bookmark": "mc2_10_saved_204523",
+      "region": "compound_light_wedges",
+      "path": "mc2_10_saved_204523/compound_light_wedges.png",
+      "size": "480x270",
+      "sha256": "2b7274b664cb4f06686d39abf40ff3ae740a1f160a69a4d7f39bee430b807b71",
+      "severity": "low",
+      "thresholds": {
+        "mean_delta": 5.0,
+        "changed_pct": 3.5,
+        "struct": 12.0
+      },
+      "check": "Lit compound pool coherent + centered; directional yellow wedge/kite light-decal quads persist as hard-edged flat translucent polygons (anchored at fixtures, cosmetic).",
+      "reproducibility": {
+        "r1_vs_r2_changed_pct": 0.0,
+        "r1_vs_r3_changed_pct": 0.0,
+        "r2_vs_r3_changed_pct": 0.0,
+        "worst_changed_pct": 0.0,
+        "worst_pair": null,
+        "pairs_graded": 3,
+        "runs": 3
+      },
+      "crop_stats": {
+        "unique_colors": 3047,
+        "luma_mean": 23.662,
+        "luma_stddev": 13.747,
+        "pixels": 129600,
+        "bytes": 130168
+      }
+    },
+    {
+      "bookmark": "mc2_10_saved_204523",
+      "region": "ghost_light_right",
+      "path": "mc2_10_saved_204523/ghost_light_right.png",
+      "size": "180x150",
+      "sha256": "a209a9ba49e0ab535aefb88207f69a322bbcd37e8bf7f1770a634e51d547648b",
+      "severity": "low",
+      "thresholds": {
+        "mean_delta": 5.0,
+        "changed_pct": 3.5,
+        "struct": 12.0
+      },
+      "check": "PASS (identified): isolated glow is a real lit building prop (bunker/turret + tree + soft ground pool), NOT a stray light. Watch it stays a legit prop.",
+      "reproducibility": {
+        "r1_vs_r2_changed_pct": 0.0,
+        "r1_vs_r3_changed_pct": 0.0,
+        "r2_vs_r3_changed_pct": 0.0,
+        "worst_changed_pct": 0.0,
+        "worst_pair": null,
+        "pairs_graded": 3,
+        "runs": 3
+      },
+      "crop_stats": {
+        "unique_colors": 1183,
+        "luma_mean": 28.7063,
+        "luma_stddev": 7.6225,
+        "pixels": 27000,
+        "bytes": 32946
+      }
+    },
+    {
+      "bookmark": "mc2_10_saved_204611",
+      "region": "far_water_surface",
+      "path": "mc2_10_saved_204611/far_water_surface.png",
+      "size": "1152x151",
+      "sha256": "fbeee10adaf790dcbe6f304feeb74f8657b08e4e97fb13ea80f23fc9f04177e5",
+      "severity": "medium",
+      "thresholds": {
+        "mean_delta": 4.5,
+        "changed_pct": 3.0,
+        "struct": 11.0
+      },
+      "check": "Teal far water; no z-fight shimmer or hard tonal banding. Mild alpha-dither stipple on the bright fog-blend horizon band is expected (minor).",
+      "reproducibility": {
+        "r1_vs_r2_changed_pct": 0.0,
+        "r1_vs_r3_changed_pct": 0.0,
+        "r2_vs_r3_changed_pct": 0.0,
+        "worst_changed_pct": 0.0,
+        "worst_pair": null,
+        "pairs_graded": 3,
+        "runs": 3
+      },
+      "crop_stats": {
+        "unique_colors": 2176,
+        "luma_mean": 9.9595,
+        "luma_stddev": 10.0742,
+        "pixels": 173952,
+        "bytes": 96944
+      }
+    },
+    {
+      "bookmark": "mc2_10_saved_204611",
+      "region": "near_shore_peninsula",
+      "path": "mc2_10_saved_204611/near_shore_peninsula.png",
+      "size": "768x270",
+      "sha256": "378abc4b569d2bc300bab6ab272536b2867e1f0db3cf50a22ce00ea0d74a751f",
+      "severity": "low",
+      "thresholds": {
+        "mean_delta": 4.0,
+        "changed_pct": 2.5,
+        "struct": 10.0
+      },
+      "check": "Base peninsula waterline smooth; no staircase outline, sliver, or glow ring.",
+      "reproducibility": {
+        "r1_vs_r2_changed_pct": 0.0,
+        "r1_vs_r3_changed_pct": 0.0,
+        "r2_vs_r3_changed_pct": 0.0,
+        "worst_changed_pct": 0.0,
+        "worst_pair": null,
+        "pairs_graded": 3,
+        "runs": 3
+      },
+      "crop_stats": {
+        "unique_colors": 466,
+        "luma_mean": 28.6924,
+        "luma_stddev": 5.6279,
+        "pixels": 207360,
+        "bytes": 132373
+      }
+    },
+    {
+      "bookmark": "mc2_10_saved_204611",
+      "region": "night_base_lighting",
+      "path": "mc2_10_saved_204611/night_base_lighting.png",
+      "size": "672x324",
+      "sha256": "17c7b442ef7b4eb77c5d09edf9ba91fed0450539da9d4138e8354af851f209d4",
+      "severity": "low",
+      "thresholds": {
+        "mean_delta": 4.5,
+        "changed_pct": 3.0,
+        "struct": 11.0
+      },
+      "check": "Coherent night base: warm building interiors, spotlight pools, runway/perimeter lights; sources visible and sanely placed.",
+      "reproducibility": {
+        "r1_vs_r2_changed_pct": 0.0,
+        "r1_vs_r3_changed_pct": 0.0,
+        "r2_vs_r3_changed_pct": 0.0,
+        "worst_changed_pct": 0.0,
+        "worst_pair": null,
+        "pairs_graded": 3,
+        "runs": 3
+      },
+      "crop_stats": {
+        "unique_colors": 387,
+        "luma_mean": 29.1667,
+        "luma_stddev": 4.8333,
+        "pixels": 217728,
+        "bytes": 133855
+      }
+    },
+    {
+      "bookmark": "mc2_10_saved_204753",
+      "region": "light_clusters_census",
+      "path": "mc2_10_saved_204753/light_clusters_census.png",
+      "size": "1152x540",
+      "sha256": "35cb6b04e13b7d5e2a0bf75b08c298bd0421c18065608de813c7826a8a1ba7ae",
+      "severity": "medium",
+      "thresholds": {
+        "mean_delta": 4.0,
+        "changed_pct": 2.5,
+        "struct": 10.0
+      },
+      "check": "Airbase lit-cluster census (hangar/cooling compound, command tower + fuel domes, walled barracks, tank farm, quonset + cooling tower, striped-roof pads). All should stay lit and consistent with angle B (204907).",
+      "reproducibility": {
+        "r1_vs_r2_changed_pct": 0.0,
+        "r1_vs_r3_changed_pct": 0.0,
+        "r2_vs_r3_changed_pct": 0.0,
+        "worst_changed_pct": 0.0,
+        "worst_pair": null,
+        "pairs_graded": 3,
+        "runs": 3
+      },
+      "crop_stats": {
+        "unique_colors": 7134,
+        "luma_mean": 25.545,
+        "luma_stddev": 11.1517,
+        "pixels": 622080,
+        "bytes": 567872
+      }
+    },
+    {
+      "bookmark": "mc2_10_saved_204753",
+      "region": "runway_edge_lights",
+      "path": "mc2_10_saved_204753/runway_edge_lights.png",
+      "size": "960x324",
+      "sha256": "8b4e57b61730f04144ed5247613420d4280b6f020bd4da4579ef4b766fb2ec5c",
+      "severity": "medium",
+      "thresholds": {
+        "mean_delta": 4.5,
+        "changed_pct": 3.0,
+        "struct": 11.0
+      },
+      "check": "Runway/taxiway flat inlaid slabs, crisp flat edge (not elevation cliff), soft AO seam; green/red/amber edge-light sprites line the strips. NOTE edge-light sprites are camera-angle-dependent (vanish near top-down).",
+      "reproducibility": {
+        "r1_vs_r2_changed_pct": 0.0,
+        "r1_vs_r3_changed_pct": 0.0,
+        "r2_vs_r3_changed_pct": 0.0,
+        "worst_changed_pct": 0.0,
+        "worst_pair": null,
+        "pairs_graded": 3,
+        "runs": 3
+      },
+      "crop_stats": {
+        "unique_colors": 6601,
+        "luma_mean": 25.2984,
+        "luma_stddev": 14.0325,
+        "pixels": 311040,
+        "bytes": 273253
+      }
+    },
+    {
+      "bookmark": "mc2_10_saved_204753",
+      "region": "lamp_cones",
+      "path": "mc2_10_saved_204753/lamp_cones.png",
+      "size": "480x324",
+      "sha256": "c68c1d7edf0e5d7157c7b347171889cc5a755360dd4c72983c819b5098aba96c",
+      "severity": "low",
+      "thresholds": {
+        "mean_delta": 4.5,
+        "changed_pct": 3.0,
+        "struct": 11.0
+      },
+      "check": "Light pools feather smoothly to dark; lamp-post ground cones anchored at each fixture base; rooftop beacon wedge traces to source. No ghost lights.",
+      "reproducibility": {
+        "r1_vs_r2_changed_pct": 0.0,
+        "r1_vs_r3_changed_pct": 0.0,
+        "r2_vs_r3_changed_pct": 0.0,
+        "worst_changed_pct": 0.0,
+        "worst_pair": null,
+        "pairs_graded": 3,
+        "runs": 3
+      },
+      "crop_stats": {
+        "unique_colors": 5791,
+        "luma_mean": 28.0855,
+        "luma_stddev": 12.7745,
+        "pixels": 155520,
+        "bytes": 158982
+      }
+    },
+    {
+      "bookmark": "mc2_10_saved_204907",
+      "region": "distant_ridge_base",
+      "path": "mc2_10_saved_204907/distant_ridge_base.png",
+      "size": "150x50",
+      "sha256": "d8352bc3843eaa3db940876c6db81f6e5ea273fc89c0c08e220d3273e02b2071",
+      "severity": "critical",
+      "thresholds": {
+        "mean_delta": 3.0,
+        "changed_pct": 1.5,
+        "struct": 8.0
+      },
+      "check": "Distant ridge-top base must be LIT (buildings, warm interiors, road, tower). On nifty this is correct; on deferred-sweep it regressed to PURE BLACK (max=0). Historically all-dark-at-angle-B symptom \u2014 key regression sentinel.",
+      "reproducibility": {
+        "r1_vs_r2_changed_pct": 0.0,
+        "r1_vs_r3_changed_pct": 0.0,
+        "r2_vs_r3_changed_pct": 0.0,
+        "worst_changed_pct": 0.0,
+        "worst_pair": null,
+        "pairs_graded": 3,
+        "runs": 3
+      },
+      "crop_stats": {
+        "unique_colors": 401,
+        "luma_mean": 83.567,
+        "luma_stddev": 9.2928,
+        "pixels": 7500,
+        "bytes": 6731
+      }
+    },
+    {
+      "bookmark": "mc2_10_saved_204907",
+      "region": "spotlight_towers",
+      "path": "mc2_10_saved_204907/spotlight_towers.png",
+      "size": "672x432",
+      "sha256": "ffd6a3c7ef4cc9dd4dfe017d97f7ef78c18d7c9cc2475627efc88015272b405a",
+      "severity": "medium",
+      "thresholds": {
+        "mean_delta": 4.5,
+        "changed_pct": 3.0,
+        "struct": 11.0
+      },
+      "check": "Near stepped tower casts two symmetric warm fans, apex at fixture widening to ground (anchor correct); standalone hillside pedestal tower visible/lit.",
+      "reproducibility": {
+        "r1_vs_r2_changed_pct": 0.0,
+        "r1_vs_r3_changed_pct": 0.0,
+        "r2_vs_r3_changed_pct": 0.0,
+        "worst_changed_pct": 0.0,
+        "worst_pair": null,
+        "pairs_graded": 3,
+        "runs": 3
+      },
+      "crop_stats": {
+        "unique_colors": 3491,
+        "luma_mean": 18.3065,
+        "luma_stddev": 7.3015,
+        "pixels": 290304,
+        "bytes": 222435
+      }
+    },
+    {
+      "bookmark": "mc2_10_saved_204907",
+      "region": "near_base_lighting",
+      "path": "mc2_10_saved_204907/near_base_lighting.png",
+      "size": "768x378",
+      "sha256": "fe2964726db58c3ee5816dfa0cb12d8a36a162cd1aefb1d7acbe7e96c197cf9d",
+      "severity": "low",
+      "thresholds": {
+        "mean_delta": 4.5,
+        "changed_pct": 3.0,
+        "struct": 11.0
+      },
+      "check": "Near base: pools feathered, every glow sourced to a building/tower, no ghosts. Warm interiors (nifty) vs cooler/dimmer (deferred) = build tone difference.",
+      "reproducibility": {
+        "r1_vs_r2_changed_pct": 0.0,
+        "r1_vs_r3_changed_pct": 0.0,
+        "r2_vs_r3_changed_pct": 0.0,
+        "worst_changed_pct": 0.0,
+        "worst_pair": null,
+        "pairs_graded": 3,
+        "runs": 3
+      },
+      "crop_stats": {
+        "unique_colors": 1316,
+        "luma_mean": 12.6872,
+        "luma_stddev": 7.74,
+        "pixels": 290304,
+        "bytes": 138701
+      }
+    },
+    {
+      "bookmark": "mc2_10_saved_205952",
+      "region": "distant_terrain_horizon_band",
+      "path": "mc2_10_saved_205952/distant_terrain_horizon_band.png",
+      "size": "1700x100",
+      "sha256": "90d79ca053f217bc0513579461836785f0011438b32a095aa7b5054a524a43ca",
+      "severity": "critical",
+      "thresholds": {
+        "mean_delta": 3.0,
+        "changed_pct": 1.5,
+        "struct": 8.0
+      },
+      "check": "SENTINEL: distant terrain below the horizon must render graded terrain + trees + soft fog skirt (nifty). On deferred-sweep it collapses to PURE BLACK below a razor-hard horizontal seam at screen-y~=323 (black-px count 153186 vs 553). Do not ship a build where this region goes black.",
+      "reproducibility": {
+        "r1_vs_r2_changed_pct": 0.0,
+        "r1_vs_r3_changed_pct": 0.0,
+        "r2_vs_r3_changed_pct": 0.0,
+        "worst_changed_pct": 0.0,
+        "worst_pair": null,
+        "pairs_graded": 3,
+        "runs": 3
+      },
+      "crop_stats": {
+        "unique_colors": 1481,
+        "luma_mean": 62.8086,
+        "luma_stddev": 12.0346,
+        "pixels": 170000,
+        "bytes": 130022
+      }
+    },
+    {
+      "bookmark": "mc2_10_saved_205952",
+      "region": "water_shore_grazing",
+      "path": "mc2_10_saved_205952/water_shore_grazing.png",
+      "size": "960x108",
+      "sha256": "9618e2bebd01b6d22bba7a7f9b9ccd24a805ed6d4f89d1da5b2a8482fe92f450",
+      "severity": "medium",
+      "thresholds": {
+        "mean_delta": 5.0,
+        "changed_pct": 3.5,
+        "struct": 12.0
+      },
+      "check": "KNOWN WEAKNESS: at grazing/horizon angle the water collapses to a flat dull blue sheet \u2014 no shore gradient, and (despite WATER_SKYTINT) it does NOT reflect the bright dusk overcast. Watch for regression/improvement. RE-AIMED 2026-07-24: the old rect (y 0.42 h 0.25) covered the pale off-map slab, not the lake, so it read ~0 delta and passed regardless of water state (missed master-FAIL #9). Lake band measured on the blessed frame: water y 0.30-0.39, x 0.10-0.60.",
+      "reproducibility": {
+        "r1_vs_r2_changed_pct": 0.0,
+        "r1_vs_r3_changed_pct": 0.0,
+        "r2_vs_r3_changed_pct": 0.0,
+        "worst_changed_pct": 0.0,
+        "worst_pair": null,
+        "pairs_graded": 3,
+        "runs": 3
+      },
+      "crop_stats": {
+        "unique_colors": 908,
+        "luma_mean": 10.7402,
+        "luma_stddev": 8.3951,
+        "pixels": 103680,
+        "bytes": 75280
+      }
+    },
+    {
+      "bookmark": "mc2_10_saved_212019",
+      "region": "ghost_wedge_over_road",
+      "path": "mc2_10_saved_212019/ghost_wedge_over_road.png",
+      "size": "384x238",
+      "sha256": "2a8f805b8d5c534df88491b854d0b77dc4326a736dc30850a3be56ac9d69fa30",
+      "severity": "high",
+      "thresholds": {
+        "mean_delta": 4.0,
+        "changed_pct": 2.5,
+        "struct": 10.0
+      },
+      "check": "HEADLINE FAIL: bright solid OPAQUE tan/cream 3D wedge (folded-plane mesh: lit top facet + shadowed bottom facet) floats in mid-air above the road between the two foreground guard towers \u2014 no support, no caster, empty terrain below. Root cause = searchlight light-cone rendering as opaque geometry.",
+      "reproducibility": {
+        "r1_vs_r2_changed_pct": 0.0,
+        "r1_vs_r3_changed_pct": 0.0,
+        "r2_vs_r3_changed_pct": 0.0,
+        "worst_changed_pct": 0.0,
+        "worst_pair": null,
+        "pairs_graded": 3,
+        "runs": 3
+      },
+      "crop_stats": {
+        "unique_colors": 802,
+        "luma_mean": 18.2506,
+        "luma_stddev": 7.7817,
+        "pixels": 91392,
+        "bytes": 75661
+      }
+    },
+    {
+      "bookmark": "mc2_10_saved_212019",
+      "region": "searchlight_cones_compound",
+      "path": "mc2_10_saved_212019/searchlight_cones_compound.png",
+      "size": "768x324",
+      "sha256": "0f235713f5bf977d2806a2dbed66bfa5c97c885f9016c527ad88224480f850ed",
+      "severity": "medium",
+      "thresholds": {
+        "mean_delta": 4.5,
+        "changed_pct": 3.0,
+        "struct": 11.0
+      },
+      "check": "Compound guard-tower searchlights show the same bug at smaller scale: a little opaque tan wedge at each housing instead of a translucent additive cone.",
+      "reproducibility": {
+        "r1_vs_r2_changed_pct": 0.0,
+        "r1_vs_r3_changed_pct": 0.0,
+        "r2_vs_r3_changed_pct": 0.0,
+        "worst_changed_pct": 0.0,
+        "worst_pair": null,
+        "pairs_graded": 3,
+        "runs": 3
+      },
+      "crop_stats": {
+        "unique_colors": 2137,
+        "luma_mean": 18.3787,
+        "luma_stddev": 7.6922,
+        "pixels": 248832,
+        "bytes": 216307
+      }
+    },
+    {
+      "bookmark": "mc2_10_saved_212019",
+      "region": "light_pools_road",
+      "path": "mc2_10_saved_212019/light_pools_road.png",
+      "size": "768x324",
+      "sha256": "78c0aae6b009ce195e08d0ff008a555d574acf9c96a05dd5d46437c2353b9afb",
+      "severity": "low",
+      "thresholds": {
+        "mean_delta": 4.5,
+        "changed_pct": 3.0,
+        "struct": 11.0
+      },
+      "check": "Ground pools around tower bases + along the road: soft/feathered radial falloff, no hard discs, no saturation clipping. Real searchlight beam (if framed) traces back to its tower.",
+      "reproducibility": {
+        "r1_vs_r2_changed_pct": 0.0,
+        "r1_vs_r3_changed_pct": 0.0,
+        "r2_vs_r3_changed_pct": 0.0,
+        "worst_changed_pct": 0.0,
+        "worst_pair": null,
+        "pairs_graded": 3,
+        "runs": 3
+      },
+      "crop_stats": {
+        "unique_colors": 803,
+        "luma_mean": 20.516,
+        "luma_stddev": 6.3328,
+        "pixels": 248832,
+        "bytes": 161697
+      }
+    },
+    {
+      "bookmark": "mc2_10_saved_212140",
+      "region": "tree_shadows_directional",
+      "path": "mc2_10_saved_212140/tree_shadows_directional.png",
+      "size": "864x432",
+      "sha256": "4de4d4dcac4d55b210f81a8c27101ce414d7f269279095d058efe9b3e31190a0",
+      "severity": "high",
+      "thresholds": {
+        "mean_delta": 5.0,
+        "changed_pct": 3.5,
+        "struct": 12.0
+      },
+      "check": "Tree shadows must read as intentional directional long shadows from a low sun: PARALLEL (not fanning from a point), crisp/dark at trunk-contact, continuously softening toward the far end. No donut/hollow-center, no hard near/far seam, no ordered dither-step. Length ~2-3x tree height, consistent frame-wide. Currently PASS.",
+      "reproducibility": {
+        "r1_vs_r2_changed_pct": 0.0,
+        "r1_vs_r3_changed_pct": 0.0,
+        "r2_vs_r3_changed_pct": 0.0,
+        "worst_changed_pct": 0.0,
+        "worst_pair": null,
+        "pairs_graded": 3,
+        "runs": 3
+      },
+      "crop_stats": {
+        "unique_colors": 3906,
+        "luma_mean": 40.3208,
+        "luma_stddev": 18.0236,
+        "pixels": 373248,
+        "bytes": 405694
+      }
+    },
+    {
+      "bookmark": "mc2_10_saved_212140",
+      "region": "snow_shadow_crossings",
+      "path": "mc2_10_saved_212140/snow_shadow_crossings.png",
+      "size": "672x324",
+      "sha256": "065a36f6817bb342e03075557afd08450662acfac91ea81b008cdad796f39b66",
+      "severity": "medium",
+      "thresholds": {
+        "mean_delta": 5.0,
+        "changed_pct": 3.5,
+        "struct": 12.0
+      },
+      "check": "High-albedo snow is the harshest test: tree-base shadows landing on snow stay crisp at contact and fade smoothly; the contrast must NOT expose streak/banding/hard edge.",
+      "reproducibility": {
+        "r1_vs_r2_changed_pct": 0.0,
+        "r1_vs_r3_changed_pct": 0.0,
+        "r2_vs_r3_changed_pct": 0.0,
+        "worst_changed_pct": 0.0,
+        "worst_pair": null,
+        "pairs_graded": 3,
+        "runs": 3
+      },
+      "crop_stats": {
+        "unique_colors": 2869,
+        "luma_mean": 40.2994,
+        "luma_stddev": 20.9077,
+        "pixels": 217728,
+        "bytes": 220833
+      }
+    },
+    {
+      "bookmark": "mc2_10_saved_212140",
+      "region": "snow_terrain_seams",
+      "path": "mc2_10_saved_212140/snow_terrain_seams.png",
+      "size": "672x378",
+      "sha256": "03f18f5e138ea34b39172a3a3f6cbe0f122f0d7e354baa2bb8abc57f47ea406e",
+      "severity": "low",
+      "thresholds": {
+        "mean_delta": 5.0,
+        "changed_pct": 3.5,
+        "struct": 12.0
+      },
+      "check": "Snow renders as smooth wind-ripple texture with soft fog gradients \u2014 no stair-step luminance banding, no straight tile-seam lines. Scattered dark ovals = terrain microrelief/rocks (not casterless shadows).",
+      "reproducibility": {
+        "r1_vs_r2_changed_pct": 0.0,
+        "r1_vs_r3_changed_pct": 0.0,
+        "r2_vs_r3_changed_pct": 0.0,
+        "worst_changed_pct": 0.0,
+        "worst_pair": null,
+        "pairs_graded": 3,
+        "runs": 3
+      },
+      "crop_stats": {
+        "unique_colors": 2276,
+        "luma_mean": 37.4831,
+        "luma_stddev": 12.3243,
+        "pixels": 254016,
+        "bytes": 230719
+      }
+    },
+    {
+      "bookmark": "mc2_10_saved_212258",
+      "region": "runway_pad_edges_blend",
+      "path": "mc2_10_saved_212258/runway_pad_edges_blend.png",
+      "size": "864x324",
+      "sha256": "ce0db3b033ceee8b9f6f6077e5248dd1ee5ca5fc8e8ec93b067a4200e53dc418",
+      "severity": "high",
+      "thresholds": {
+        "mean_delta": 4.0,
+        "changed_pct": 2.5,
+        "struct": 10.0
+      },
+      "check": "HEADLINE FAIL: asphalt/cement meets terrain as a HARD, blocky, stairstepped tile boundary with only a 1px stochastic dither \u2014 no transition/blend. Matches user complaint 'doesn't blend'. Fix target.",
+      "reproducibility": {
+        "r1_vs_r2_changed_pct": 0.0,
+        "r1_vs_r3_changed_pct": 0.0,
+        "r2_vs_r3_changed_pct": 0.0,
+        "worst_changed_pct": 0.0,
+        "worst_pair": null,
+        "pairs_graded": 3,
+        "runs": 3
+      },
+      "crop_stats": {
+        "unique_colors": 2257,
+        "luma_mean": 28.9753,
+        "luma_stddev": 8.0733,
+        "pixels": 279936,
+        "bytes": 256812
+      }
+    },
+    {
+      "bookmark": "mc2_10_saved_212258",
+      "region": "runway_grid_complete",
+      "path": "mc2_10_saved_212258/runway_grid_complete.png",
+      "size": "1152x594",
+      "sha256": "bddc272f681833961e0b87bd31d68e5de5c3a2b2b827763c2f91ebf6a29afc58",
+      "severity": "medium",
+      "thresholds": {
+        "mean_delta": 4.5,
+        "changed_pct": 3.0,
+        "struct": 11.0
+      },
+      "check": "Full interconnected runway grid (2 parallel horizontals + 1 vertical crossing); every terminus has threshold number + piano-key bar + end marker; no missing segments at ends or intersections.",
+      "reproducibility": {
+        "r1_vs_r2_changed_pct": 0.0,
+        "r1_vs_r3_changed_pct": 0.0,
+        "r2_vs_r3_changed_pct": 0.0,
+        "worst_changed_pct": 0.0,
+        "worst_pair": null,
+        "pairs_graded": 3,
+        "runs": 3
+      },
+      "crop_stats": {
+        "unique_colors": 5978,
+        "luma_mean": 30.2919,
+        "luma_stddev": 9.2111,
+        "pixels": 684288,
+        "bytes": 632559
+      }
+    },
+    {
+      "bookmark": "mc2_10_saved_212258",
+      "region": "light_pools_sourcing",
+      "path": "mc2_10_saved_212258/light_pools_sourcing.png",
+      "size": "672x324",
+      "sha256": "b67d36425119e23d4ba7b76f9ae3c73668bb43766d0cafc897b6487147aa115b",
+      "severity": "low",
+      "thresholds": {
+        "mean_delta": 4.5,
+        "changed_pct": 3.0,
+        "struct": 11.0
+      },
+      "check": "Pools soft/warm/non-saturated, no hard discs. NOTE two large central compound floor-pools have no visible lamp fixture (sourceless floodlight glow); edge-marker dots present but non-glowing (deferred feature).",
+      "reproducibility": {
+        "r1_vs_r2_changed_pct": 0.0,
+        "r1_vs_r3_changed_pct": 0.0,
+        "r2_vs_r3_changed_pct": 0.0,
+        "worst_changed_pct": 0.0,
+        "worst_pair": null,
+        "pairs_graded": 3,
+        "runs": 3
+      },
+      "crop_stats": {
+        "unique_colors": 4850,
+        "luma_mean": 34.8991,
+        "luma_stddev": 10.1719,
+        "pixels": 217728,
+        "bytes": 218659
+      }
+    }
+  ],
+  "identity": {
+    "schema": "mc2-manifest/1",
+    "generator": "visual_verify_bless",
+    "generated_utc": "2026-12-13T17:35:29Z",
+    "host": "DESKTOP-P1N69B5",
+    "binary_provenance": {
+      "commit": "3d59c84385ad",
+      "commit_source": "exe-embedded-build-fingerprint",
+      "available": true,
+      "dirty": false,
+      "shader_dirty": null,
+      "dirty_describes": "uncommitted TRACKED modifications in the worktree the BINARY was compiled from, at compile time",
+      "branch": "claude/rebless-1213",
+      "built_utc": "2026-12-13T10:18:30",
+      "built_from_worktree": "G:/mc2-tmp/wt-pool-03",
+      "method": "mc2fp1-literal/v1",
+      "verdict": "reconciled",
+      "source_head_matches_binary": true,
+      "source_head_commit": "3d59c84385add7dd5263ea51cd4219436f4a028c",
+      "note": "Read out of the binary's own compiled-in build fingerprint (.rdata string literals stamped by cmake/GenerateBuildFingerprint.cmake). This is the only commit in this manifest that describes the code that ran."
+    },
+    "source_worktree_head_at_capture": {
+      "commit": "3d59c84385add7dd5263ea51cd4219436f4a028c",
+      "commit_short": "3d59c84385ad",
+      "branch": "claude/rebless-1213",
+      "dirty": false,
+      "describe": "vulkan-0.1.2-1617-g3d59c84385",
+      "worktree": "G:\\mc2-tmp\\wt-pool-03",
+      "describes": "source_worktree_head_at_capture",
+      "describes_binary": false,
+      "dirty_describes": "'dirty' here = uncommitted TRACKED modifications in the SOURCE WORKTREE at capture time. It says nothing about whether the measured binary was built from a clean tree; that is identity.binary_provenance.dirty.",
+      "note": "SOURCE WORKTREE HEAD at the moment this artifact was written. It does NOT describe the binary that was measured -- the tool's worktree and the worktree that compiled the exe are frequently different lanes. For the commit that was actually exercised, read identity.binary_provenance."
+    },
+    "git": {
+      "commit": "3d59c84385add7dd5263ea51cd4219436f4a028c",
+      "commit_short": "3d59c84385ad",
+      "branch": "claude/rebless-1213",
+      "dirty": false,
+      "describe": "vulkan-0.1.2-1617-g3d59c84385",
+      "worktree": "G:\\mc2-tmp\\wt-pool-03",
+      "describes": "source_worktree_head_at_capture",
+      "describes_binary": false,
+      "dirty_describes": "'dirty' here = uncommitted TRACKED modifications in the SOURCE WORKTREE at capture time. It says nothing about whether the measured binary was built from a clean tree; that is identity.binary_provenance.dirty.",
+      "note": "SOURCE WORKTREE HEAD at the moment this artifact was written. It does NOT describe the binary that was measured -- the tool's worktree and the worktree that compiled the exe are frequently different lanes. For the commit that was actually exercised, read identity.binary_provenance."
+    },
+    "exe": {
+      "path": "G:\\mc2-installs\\rebless-1213\\mc2.exe",
+      "sha256": "c6596ca9cf221d3096f58fce07aea41fd5ef398b875c002d6477539a15879660",
+      "mtime_iso": "2026-12-13T16:21:43Z",
+      "size_bytes": 18035200,
+      "embedded_fingerprint": {
+        "present": true,
+        "sha": "3d59c84385ad",
+        "sha12": "3d59c84385ad",
+        "dirty": false,
+        "branch": "claude/rebless-1213",
+        "built": "2026-12-13T10:18:30",
+        "src": "G:/mc2-tmp/wt-pool-03",
+        "method": "mc2fp1-literal/v1",
+        "exe_sha256_at_scan": "c6596ca9cf221d3096f58fce07aea41fd5ef398b875c002d6477539a15879660"
+      },
+      "shader_dirty": null
+    },
+    "deploy_target": "G:\\mc2-installs\\rebless-1213",
+    "env_delta": {
+      "MC2_HOST_CORES_PER_SLOT": "2",
+      "MC2_HOST_GAME_SLOTS": "2",
+      "MC2_LAPTOP_HOST": "Kaitlyn@192.168.68.81"
+    },
+    "zip_set": null,
+    "binary_identity_established": {
+      "level": "VERIFIED-LIVE",
+      "checked_by": "scripts/provenance_gate.py (GOLDEN-PROVENANCE-TRUTH-1)",
+      "runs_agree_on_binary": true,
+      "detail": "binary still on disk byte-identical; live re-read of its own stamp agrees: commit 3d59c84385ad (branch claude/rebless-1213, dirty=False)."
+    },
+    "binary_corroboration": {
+      "emitted_by": "tools/visual_verify/bless.py (PROVENANCE-FORGERY-CLOSE-1)",
+      "witnesses": [
+        {
+          "path": "G:\\mc2-tmp\\rebless-1213\\r1\\capture_run.json",
+          "artifact_sha256": "ea893f74619cb84e662e1788bf85fca61c8e0b64653265c44feb384360894ded",
+          "records_exe_sha256": "c6596ca9cf221d3096f58fce07aea41fd5ef398b875c002d6477539a15879660",
+          "kind": "source-capture-manifest"
+        },
+        {
+          "path": "G:\\mc2-tmp\\rebless-1213\\r2\\capture_run.json",
+          "artifact_sha256": "7d1d78138550c6ff45af9a2f7d4886a8972021285c11361bcff10fe6e9443648",
+          "records_exe_sha256": "c6596ca9cf221d3096f58fce07aea41fd5ef398b875c002d6477539a15879660",
+          "kind": "source-capture-manifest"
+        },
+        {
+          "path": "G:\\mc2-tmp\\rebless-1213\\r3\\capture_run.json",
+          "artifact_sha256": "1814e22850595657601112d251f04fe0aa292dae9ff413f6dc6e4d9047629155",
+          "records_exe_sha256": "c6596ca9cf221d3096f58fce07aea41fd5ef398b875c002d6477539a15879660",
+          "kind": "source-capture-manifest"
+        }
+      ],
+      "note": "Independent artifacts that record the SAME exe digest as identity.exe.sha256. Consumed by provenance_gate.establish() as W-ARTIFACT: each must still exist, still hash to `artifact_sha256`, and still name that digest. They are a convenience, not the only arm -- if these capture trees are pruned, W-REPO-COMMIT still corroborates from the git object database, which outlives every install."
+    }
+  },
+  "source_worktree_head_at_bless": {
+    "commit": "3d59c84385add7dd5263ea51cd4219436f4a028c",
+    "branch": "claude/rebless-1213",
+    "dirty": false,
+    "worktree": "G:\\mc2-tmp\\wt-pool-03",
+    "describes": "source_worktree_head_at_bless",
+    "describes_binary": false,
+    "dirty_describes": "'dirty' here = uncommitted TRACKED modifications in the SOURCE WORKTREE at capture time. It says nothing about whether the measured binary was built from a clean tree; that is identity.binary_provenance.dirty.",
+    "note": "SOURCE WORKTREE HEAD of whoever ran bless.py. It does NOT describe the binary that rendered these crops -- the blessing worktree and the worktree that compiled the exe are routinely different lanes, and blessing can happen days after capture. For the commit that was actually exercised, read identity.binary_provenance.commit. This block exists only to find the lane that made the blessing decision."
+  },
+  "provenance_emitted_by": "tools/visual_verify/bless.py (PROVENANCE-EMIT-1)",
+  "capture_env": {
+    "resolution": "1920x1080",
+    "runs": 3,
+    "min_runs_rule": 3,
+    "trigger_frame": 431,
+    "settle": 30,
+    "deterministic_clock": true,
+    "effective_mc2_env": [
+      "MC2_DETERMINISTIC_RNG",
+      "MC2_DEV",
+      "MC2_HEARTBEAT",
+      "MC2_HEIGHT",
+      "MC2_LAUNCHER_ENV_JSON",
+      "MC2_LOG",
+      "MC2_NO_CURSOR_GRAB",
+      "MC2_NO_LAUNCHER",
+      "MC2_RENDER_BACKEND",
+      "MC2_SMOKE_FIXED_TIMESTEP",
+      "MC2_SMOKE_FREEZE_ANIM",
+      "MC2_SMOKE_MODE",
+      "MC2_SMOKE_SEED",
+      "MC2_VISUAL_BOOKMARK_CAPTURE",
+      "MC2_VISUAL_CAPTURE_CLEAN",
+      "MC2_VISUAL_CAPTURE_DIR",
+      "MC2_VISUAL_CAPTURE_FRAME",
+      "MC2_VISUAL_SETTLE",
+      "MC2_VK_SHARED_GBUFFER",
+      "MC2_WIDTH",
+      "MC2_WINDOWED",
+      "MC2_WINDOW_OFFSCREEN",
+      "SDL_AUDIODRIVER"
+    ],
+    "render_options": {
+      "FrameRateLimit": 0,
+      "VSync": 2,
+      "BackgroundMode": 0,
+      "RemasteredBuildings": false,
+      "PostCAS": false,
+      "PostCASSharpness": 0.5,
+      "TonemapMode": 0,
+      "HdrOutput": 0,
+      "HdrPaperWhiteNits": 200,
+      "HdrPeakNits": 0,
+      "SpatialAA": 1,
+      "ShadowQuality": 2,
+      "RtSunShadows": true,
+      "RtTreeShadows": true,
+      "RtLampShadows": true,
+      "ShadowSoften": false,
+      "BaseQuality": 2,
+      "WaterReflections": 2,
+      "ReflectionQuality": 3,
+      "WaterDetail": 1,
+      "ShorelineLook": 1,
+      "ShorelineLegacySuppress": true,
+      "CpuPhongRetire": true,
+      "StaticPropAmbient": true,
+      "StaticPropIblSh": true,
+      "StaticPropIblSunRotate": false,
+      "StaticPropIblSunRotateFloor": 0.45,
+      "StaticPropPbr": false,
+      "SunAxisFix": false,
+      "SunElevationFix": false,
+      "VfxSoftParticles": false,
+      "VfxLitParticles": false,
+      "ImpactDecals": 2,
+      "WasdLayout": true,
+      "PilotMode": false,
+      "PilotAimAssist": 0,
+      "PilotCamera": 1,
+      "MissileModels": true,
+      "MissileTrail": 2,
+      "MissileArc": 1,
+      "PilotSteering": 0,
+      "StockOverlayConcrete": false,
+      "TextureQuality": -1,
+      "MechLabLocations": false,
+      "MechBayExperimental": false,
+      "DrawDistance": 4,
+      "AtmosphereQuality": 2,
+      "ValleyFog": 2,
+      "CameraView": 2,
+      "CameraFov": 0,
+      "PilotHealthBar": true,
+      "GroundRockLook": 0,
+      "GroundAo": true,
+      "GroundPebbles": false,
+      "SkyWeather": false,
+      "FogOfWarDarkening": false,
+      "UiScale": 1,
+      "CursorSize": 0,
+      "TexAnisoTerrain": 4,
+      "TexAnisoProps": 4,
+      "TexAnisoMechs": 4,
+      "TexMipBias": 0,
+      "PropSpecularAA": true,
+      "RenderScale": 1,
+      "UpdatedTrees": false,
+      "BeamLighting": true,
+      "ProceduralBeams": true,
+      "TerrainLadder": 63,
+      "TerrainLowKeep": 0,
+      "ScreenBrightness": 0,
+      "ScreenGamma": 1
+    },
+    "declared_env": {
+      "MC2_SMOKE_FREEZE_ANIM": "1",
+      "MC2_RENDER_BACKEND": "vulkan",
+      "MC2_VK_SHARED_GBUFFER": "1",
+      "MC2_VISUAL_CAPTURE_CLEAN": "1"
+    },
+    "harness_env": {
+      "MC2_DETERMINISTIC_RNG": "1",
+      "MC2_DEV": "1",
+      "MC2_HEARTBEAT": "1",
+      "MC2_HEIGHT": "1080",
+      "MC2_LAUNCHER_ENV_JSON": "0",
+      "MC2_LOG": "1",
+      "MC2_NO_CURSOR_GRAB": "1",
+      "MC2_NO_LAUNCHER": "1",
+      "MC2_SMOKE_FIXED_TIMESTEP": "1",
+      "MC2_SMOKE_MODE": "1",
+      "MC2_SMOKE_SEED": "0xC0FFEE",
+      "MC2_VISUAL_CAPTURE_FRAME": "431",
+      "MC2_VISUAL_SETTLE": "30",
+      "MC2_WIDTH": "1920",
+      "MC2_WINDOWED": "1",
+      "MC2_WINDOW_OFFSCREEN": "1",
+      "SDL_AUDIODRIVER": "dummy"
+    },
+    "backend": {
+      "requested": "vulkan",
+      "drew": [
+        "vulkan"
+      ]
+    }
+  },
+  "backend": "vulkan",
+  "gate_state": {
+    "source": "capture manifests",
+    "effective_mc2_env": [
+      "MC2_DETERMINISTIC_RNG",
+      "MC2_DEV",
+      "MC2_HEARTBEAT",
+      "MC2_HEIGHT",
+      "MC2_LAUNCHER_ENV_JSON",
+      "MC2_LOG",
+      "MC2_NO_CURSOR_GRAB",
+      "MC2_NO_LAUNCHER",
+      "MC2_RENDER_BACKEND",
+      "MC2_SMOKE_FIXED_TIMESTEP",
+      "MC2_SMOKE_FREEZE_ANIM",
+      "MC2_SMOKE_MODE",
+      "MC2_SMOKE_SEED",
+      "MC2_VISUAL_BOOKMARK_CAPTURE",
+      "MC2_VISUAL_CAPTURE_CLEAN",
+      "MC2_VISUAL_CAPTURE_DIR",
+      "MC2_VISUAL_CAPTURE_FRAME",
+      "MC2_VISUAL_SETTLE",
+      "MC2_VK_SHARED_GBUFFER",
+      "MC2_WIDTH",
+      "MC2_WINDOWED",
+      "MC2_WINDOW_OFFSCREEN",
+      "SDL_AUDIODRIVER"
+    ]
+  }
+}
