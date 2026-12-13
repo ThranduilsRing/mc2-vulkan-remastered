@@ -69,12 +69,17 @@ static bool s_moveDirty = false;
 	}
 
 	const int vertexSide = land->realVerticesMapSide;
-	const int cellSide   = vertexSide - 1;  // quads per side (gameplay layer)
-	const int moveSide   = cellSide * 3;    // MOVE grid dimension (pathfinding layer)
+	// MOVE grid = whole 20-vertex blocks * 3 cells (shipped missions: width == vertexSide*3 for 20k
+	// sides, e.g. 120 -> 360). The writers (markTerrain) index with this same pitch.
+	const int moveSide   = (int)mc2::movegrid::moveSideForVertexSide(vertexSide);
+	const int cellSide   = moveSide / MAPCELL_DIM;  // quads per side (gameplay layer)
 
-	// ── System-boundary assertions (see docstring above) ──────────────────────────────
-	gosASSERT(vertexSide > 1);                        // terrain must have at least one cell
-	gosASSERT((cellSide % 20) == 0);                  // terrain block contract
+	if (moveSide == 0) {
+		char buf[128];
+		snprintf(buf, sizeof(buf), "Terrain side %d is not whole 20-vertex blocks (20k or 20k+1 vertices).", vertexSide);
+		SetError(buf);
+		return false;
+	}
 	gosASSERT((moveSide % SECTOR_DIM) == 0);          // MOVE global-map sector contract
 
 	// Diagnostic: always print so crash logs show all three dimensions.
@@ -111,6 +116,7 @@ static bool s_moveDirty = false;
 		sizeof(_ScenarioMapCellInfo) * moveSide * moveSide);
 	memset(pInfo, 0, sizeof(_ScenarioMapCellInfo) * moveSide * moveSide);
 	MissionMapCellInfo* pTmp = pInfo;
+	const mc2::movegrid::MoveCellGrid grid{pInfo, moveSide};
 
 	// Iterate over CELLS (quads), not vertices.  Each cell (i,j) has 3×3 MOVE sub-cells.
 	for ( int i = 0; i < cellSide; ++i )
@@ -217,7 +223,6 @@ static bool s_moveDirty = false;
 	}
 
 	// Mark impassability from placed objects (gates, walls, bridges, forests, etc.)
-	GameObjectFootPrint specialAreaFootPrints[MAX_SPECIAL_AREAS];
 	long wallTotalCount = 0;
 	long gateTotalCount = 0;
 	long landBridgeTotalCount = 0;
@@ -236,6 +241,16 @@ static bool s_moveDirty = false;
 			it++;
 		}
 	}
+	const long numSpecials = gateTotalCount + wallTotalCount + landBridgeTotalCount;
+	if (numSpecials > MAX_SPECIAL_AREAS) {
+		free(pInfo);
+		char buf[160];
+		snprintf(buf, sizeof(buf), "Too many gates, walls and bridges for MOVE: %ld > %d.", numSpecials, (int)MAX_SPECIAL_AREAS);
+		SetError(buf);
+		return false;
+	}
+	std::vector<GameObjectFootPrint> footPrintStore((size_t)numSpecials);   // zero-initialised
+	GameObjectFootPrint* specialAreaFootPrints = footPrintStore.empty() ? nullptr : footPrintStore.data();
 	long wallCount = 0;
 	long gateCount = 0;
 	long landBridgeCount = 0;
@@ -249,7 +264,7 @@ static bool s_moveDirty = false;
 			{
 				if ((*it)->getSpecialType() == EditorObjectMgr::EDITOR_GATE)
 				{
-					(*it)->markTerrain( pInfo, SPECIAL_GATE, gateCount );
+					(*it)->markTerrain( grid, SPECIAL_GATE, gateCount );
 					glm::vec3 pos = (*it)->appearance()->position;
 					int r, c;
 					land->worldToCell(pos, r, c);
@@ -259,7 +274,7 @@ static bool s_moveDirty = false;
 				}
 				else if ((*it)->getSpecialType() == EditorObjectMgr::WALL)
 				{
-					(*it)->markTerrain( pInfo, SPECIAL_WALL, gateTotalCount + wallCount);
+					(*it)->markTerrain( grid, SPECIAL_WALL, gateTotalCount + wallCount);
 					glm::vec3 pos = (*it)->appearance()->position;
 					int r, c;
 					land->worldToCell(pos, r, c);
@@ -269,7 +284,7 @@ static bool s_moveDirty = false;
 				}
 				else if ((*it)->getSpecialType() == EditorObjectMgr::EDITOR_BRIDGE)
 				{
-					(*it)->markTerrain( pInfo, SPECIAL_LAND_BRIDGE, gateTotalCount + wallTotalCount + landBridgeCount);
+					(*it)->markTerrain( grid, SPECIAL_LAND_BRIDGE, gateTotalCount + wallTotalCount + landBridgeCount);
 					glm::vec3 pos = (*it)->appearance()->position;
 					int r, c;
 					land->worldToCell(pos, r, c);
@@ -278,33 +293,26 @@ static bool s_moveDirty = false;
 					landBridgeCount++;
 				}
 				else if ((*it)->appearance()->isForestClump() || (*it)->getForestID() != -1 )
-					(*it)->markTerrain( pInfo, SPECIAL_FOREST, 0);
+					(*it)->markTerrain( grid, SPECIAL_FOREST, 0);
 				else if (EditorData::instance && !EditorData::instance->IsSinglePlayer()
 				      && (*it)->getSpecialType() == EditorObjectMgr::RESOURCE_BUILDING)
-					(*it)->markTerrain( pInfo, EditorObjectMgr::RESOURCE_BUILDING, 0);
+					(*it)->markTerrain( grid, EditorObjectMgr::RESOURCE_BUILDING, 0);
 				else
-					(*it)->markTerrain(pInfo, SPECIAL_NONE, 0);
+					(*it)->markTerrain(grid, SPECIAL_NONE, 0);
 			}
 			it++;
 		}
 	}
 
-	for (long i = 0; i < gateCount + wallCount + landBridgeCount; i++) {
-		specialAreaFootPrints[i].preNumCells = specialAreaFootPrints[i].numCells;
-		specialAreaFootPrints[i].numCells = 0;
-	}
-	pTmp = pInfo;
-	for (long r = 0; r < moveSide; r++)
-		for (long c = 0; c < moveSide; c++) {
-			if (pTmp->specialType != SPECIAL_NONE) {
-				if (pTmp->passable) {
-					specialAreaFootPrints[pTmp->specialID].cells[specialAreaFootPrints[pTmp->specialID].numCells][0] = r;
-					specialAreaFootPrints[pTmp->specialID].cells[specialAreaFootPrints[pTmp->specialID].numCells][1] = c;
-					specialAreaFootPrints[pTmp->specialID].numCells++;
-				}
-			}
-			pTmp++;
-		}
+	mc2::movegrid::FootprintStats fpStats;
+	mc2::movegrid::accumulateSpecialFootprints<_ScenarioMapCellInfo, GameObjectFootPrint, MAX_GAME_OBJECT_CELLS>(
+		pInfo, moveSide, specialAreaFootPrints, numSpecials, SPECIAL_NONE, fpStats);
+	printf("[MOVE_REBUILD v1] vertexSide=%d moveSide=%d specials=%ld truncatedCells=%ld badIds=%ld\n",
+	       vertexSide, moveSide, numSpecials, fpStats.truncatedCells, fpStats.badSpecialIds);
+	fflush(stdout);
+	if (fpStats.truncatedCells > 0 || fpStats.badSpecialIds > 0)
+		EditorDataTrace("EditorData::RebuildMoveFromCurrentTerrain: footprint warning truncatedCells=%ld badIds=%ld",
+			fpStats.truncatedCells, fpStats.badSpecialIds);
 
 	printf("[MOVE_REBUILD] MOVE_buildData moveSide=%d specials=%ld\n",
 	       moveSide, gateCount + wallCount + landBridgeCount);
@@ -312,8 +320,7 @@ static bool s_moveDirty = false;
 	EditorDataTrace("EditorData::RebuildMoveFromCurrentTerrain: MOVE_buildData moveSide=%d specials=%ld",
 		moveSide, gateCount + wallCount + landBridgeCount);
 
-	MOVE_buildData(moveSide, moveSide, pInfo,
-		gateCount + wallCount + landBridgeCount, specialAreaFootPrints);
+	MOVE_buildData(moveSide, moveSide, pInfo, numSpecials, specialAreaFootPrints);
 
 	free(pInfo);
 

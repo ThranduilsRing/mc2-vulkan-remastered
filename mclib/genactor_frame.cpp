@@ -494,7 +494,7 @@ void GenericAppearance::destroy (void)
 
 inline constexpr float HEIGHT_THRESHOLD = 10.0f;
 //-----------------------------------------------------------------------------
-void GenericAppearance::markTerrain (_ScenarioMapCellInfo* pInfo, int type, int counter)
+void GenericAppearance::markTerrain (const mc2::movegrid::MoveCellGrid& grid, int type, int counter)
 {
 }
 

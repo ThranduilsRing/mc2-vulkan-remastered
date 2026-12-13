@@ -88,7 +88,7 @@ long BldgAppearance::calcCellsCovered (glm::vec3& pos, short* cellList) {
 	return(numCoords);
 }
 
-void BldgAppearance::markTerrain (_ScenarioMapCellInfo* pInfo, int type, int counter)
+void BldgAppearance::markTerrain (const mc2::movegrid::MoveCellGrid& grid, int type, int counter)
 {
 	if (appearType->spinMe)			//We are a marker
 		return;						//Do not mark impassable
@@ -136,13 +136,13 @@ void BldgAppearance::markTerrain (_ScenarioMapCellInfo* pInfo, int type, int cou
 		
 					int cellR, cellC;
 					land->worldToCell(worldPos,cellR,cellC);
-					if ((0 > cellR) || (Terrain::realVerticesMapSide * MAPCELL_DIM <= cellR) || 
-						(0 > cellC) || (Terrain::realVerticesMapSide * MAPCELL_DIM <= cellC))
+					const long cellIdx = mc2::movegrid::cellIndex(cellR, cellC, grid.side);
+					if (cellIdx < 0)
 					{
 						continue;
 					}
 					
-					_ScenarioMapCellInfo*pTmp = &(pInfo[cellR * Terrain::realVerticesMapSide * MAPCELL_DIM + cellC]);
+					_ScenarioMapCellInfo* pTmp = &grid.cells[cellIdx];
 	
 					if (vertexPos.z <= 1.0f)
 					{
@@ -192,12 +192,12 @@ void BldgAppearance::markTerrain (_ScenarioMapCellInfo* pInfo, int type, int cou
 		
 					int cellR, cellC;
 					land->worldToCell(worldPos,cellR,cellC);
-					if ((0 > cellR) || (Terrain::realVerticesMapSide * MAPCELL_DIM <= cellR) || 
-						(0 > cellC) || (Terrain::realVerticesMapSide * MAPCELL_DIM <= cellC))
+					const long cellIdx = mc2::movegrid::cellIndex(cellR, cellC, grid.side);
+					if (cellIdx < 0)
 					{
 						continue;
 					}
-					_ScenarioMapCellInfo*pTmp = &(pInfo[cellR * Terrain::realVerticesMapSide * MAPCELL_DIM + cellC]);
+					_ScenarioMapCellInfo* pTmp = &grid.cells[cellIdx];
 	
 					if (vertexPos.z >= 1.0f)
 					{
@@ -274,12 +274,12 @@ void BldgAppearance::markTerrain (_ScenarioMapCellInfo* pInfo, int type, int cou
 		
 					int cellR, cellC;
 					land->worldToCell(worldPos,cellR,cellC);
-					if ((0 > cellR) || (Terrain::realVerticesMapSide * MAPCELL_DIM <= cellR) || 
-						(0 > cellC) || (Terrain::realVerticesMapSide * MAPCELL_DIM <= cellC))
+					const long cellIdx = mc2::movegrid::cellIndex(cellR, cellC, grid.side);
+					if (cellIdx < 0)
 					{
 						continue;
 					}
-					_ScenarioMapCellInfo*pTmp = &(pInfo[cellR * Terrain::realVerticesMapSide * MAPCELL_DIM + cellC]);
+					_ScenarioMapCellInfo* pTmp = &grid.cells[cellIdx];
 	
 					if (vertexPos.z >= 1.0f)
 					{
