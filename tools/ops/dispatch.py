@@ -19,7 +19,7 @@ impl/flex, main not RED (state/MERGE_BLOCKED blocks everything except urgent/int
 
 Modes: dry = log only. wake = write state/DISPATCH-WAKE.md ("!SLOT FREE + READY: <brief>"; now.py prints it at the top of NOW.md) and nothing else.
 launch = claim the slot (lane_slot acquire), start `claude -p --model M --permission-mode PM <brief>` detached in the slot, move the brief to
-running/, append to W135. auto = launch when the claude CLI has its own login (`claude auth status` loggedIn) else wake. Every action is one
+running/, append to W135. auto = launch when the claude CLI has its own login (`claude auth status` loggedIn), else run the on-demand user task `mc2-dispatch` (schtasks /Run, max once per 2 min, W135 TRIGGERED), else wake. Every action is one
 W135 line `HH:MM DISPATCH ...`. A refused or failed launch writes state/DISPATCH-REFUSED and stops launching until the file is removed.
 """
 from __future__ import annotations
@@ -169,6 +169,16 @@ def cli_logged_in() -> bool:
         return rc == 0 and bool(json.loads(out[out.index("{"):]).get("loggedIn"))
     except (ValueError, TypeError):
         return False
+
+
+TASK_NAME = "mc2-dispatch"
+TRIGGER_GAP_S = 120
+
+
+def real_trigger() -> tuple[bool, str]:
+    """Start the on-demand per-user scheduled task `mc2-dispatch` (tools/ops/install_dispatch_task.py), whose `once --mode launch` runs logged in."""
+    rc, out = run(["schtasks", "/Run", "/TN", TASK_NAME], 30)
+    return rc == 0, (out or "").strip()[:200]
 
 
 # ------------------------------------------------------------------------------------------------------------- decision (pure)
@@ -325,7 +335,7 @@ def do_launch(q: Q, d: dict, now: float, claim=real_claim, start=real_start) -> 
     return True, f"launched {b['name']} in {Path(slot_path).name} pid {pid}"
 
 
-def step(ops=OPS_DEFAULT, mode=None, now=None, slots=None, blocked=None, alive=pid_alive, claim=real_claim, start=real_start, logged_in=cli_logged_in) -> tuple[bool | None, str]:
+def step(ops=OPS_DEFAULT, mode=None, now=None, slots=None, blocked=None, alive=pid_alive, claim=real_claim, start=real_start, logged_in=cli_logged_in, trigger=real_trigger) -> tuple[bool | None, str]:
     """One dispatcher pass. -> (None, '') when nothing worth reporting (idle, or the same wake already announced), else (ok, text)."""
     now = now or time.time()
     mode = (mode or os.environ.get("MC2_CW_DISPATCH") or "auto").lower()
@@ -342,7 +352,19 @@ def step(ops=OPS_DEFAULT, mode=None, now=None, slots=None, blocked=None, alive=p
         return skip_note(q, d, bool(q.ready.is_dir() and any(q.ready.glob("*.md"))), now)
     b = d["brief"]
     if mode == "auto":
-        mode = "launch" if logged_in() else "wake"
+        if logged_in():
+            mode = "launch"
+        else:   # service context (SYSTEM, no CLI login): ask the per-user task to run `once --mode launch`; it re-checks every gate, so a repeat is harmless
+            if now - load_meta(q).get("trig_at", 0) < TRIGGER_GAP_S:
+                return None, ""
+            ok, why = trigger()
+            if ok:
+                save_meta(q, trig_at=now)
+                if q.wake.exists():
+                    q.wake.unlink()
+                w135(q, f"TRIGGERED {b['name']}: schtasks /Run {TASK_NAME} (slot free {','.join(d['free'])}; CLI not logged in here)", now)
+                return True, f"triggered {TASK_NAME}: {b['name']}"
+            mode = "wake"   # task missing or /Run failed: the orchestrator picks it up from the wake file
     if mode == "dry":
         w135(q, f"DRY-RUN would launch {b['name']} (class {b['class']}, branch {b['header'].get('branch')}, free {','.join(d['free'])})", now)
         return True, f"dry-run: would launch {b['name']}"
@@ -363,6 +385,7 @@ def step(ops=OPS_DEFAULT, mode=None, now=None, slots=None, blocked=None, alive=p
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--ops-dir", default=OPS_DEFAULT)
+    ap.add_argument("--log", help="append stdout/stderr here (the windowless scheduled task has no console)")
     sub = ap.add_subparsers(dest="cmd", required=True)
     sub.add_parser("status")
     o = sub.add_parser("once")
@@ -374,6 +397,10 @@ def main(argv=None) -> int:
             s.add_argument("--slot", required=True)
             s.add_argument("--pid", default="")
     a = ap.parse_args(argv)
+    if a.log:
+        Path(a.log).parent.mkdir(parents=True, exist_ok=True)
+        sys.stdout = sys.stderr = open(a.log, "a", encoding="utf-8", buffering=1)
+        print(f"--- {datetime.now().isoformat(timespec='seconds')} {os.environ.get('USERNAME', '?')} dispatch {' '.join(argv if argv is not None else sys.argv[1:])}")
     q = Q(a.ops_dir)
     if a.cmd == "status":
         slots = read_slots()

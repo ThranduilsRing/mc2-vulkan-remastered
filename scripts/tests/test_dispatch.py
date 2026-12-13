@@ -246,3 +246,37 @@ def test_real_claim_passes_no_base_for_existing_branch(monkeypatch):
     ok, _ = dp.real_claim("claude/x")
     acq = [c for c in calls if "acquire" in c][0]
     assert ok and "--base" not in acq and "--reset-branch" not in acq
+
+
+def test_auto_without_login_triggers_the_user_task_rate_limited_and_falls_back_to_wake(tmp_path):
+    brief(tmp_path, "01-a")
+    runs = []
+    noclaim = lambda b: (_ for _ in ()).throw(AssertionError("claimed"))  # noqa: E731
+    ok, txt = dp.step(tmp_path, "auto", NOW, slots(), False, logged_in=lambda: False, claim=noclaim, trigger=lambda: runs.append(1) or (True, "ok"))
+    assert ok and txt.startswith("triggered mc2-dispatch") and len(runs) == 1 and not (tmp_path / "state" / "DISPATCH-WAKE.md").exists()
+    assert "DISPATCH TRIGGERED 01-a" in (tmp_path / "W135-queue.txt").read_text()
+    assert dp.step(tmp_path, "auto", NOW + 60, slots(), False, logged_in=lambda: False, claim=noclaim, trigger=lambda: runs.append(1) or (True, "ok")) == (None, "")
+    assert len(runs) == 1   # inside the 2 min gap
+    dp.step(tmp_path, "auto", NOW + 130, slots(), False, logged_in=lambda: False, claim=noclaim, trigger=lambda: runs.append(1) or (True, "ok"))
+    assert len(runs) == 2
+    ok, txt = dp.step(tmp_path, "auto", NOW + 400, slots(), False, logged_in=lambda: False, claim=noclaim, trigger=lambda: (False, "ERROR: not found"))
+    assert txt.startswith("wake") and (tmp_path / "state" / "DISPATCH-WAKE.md").exists()
+
+
+def test_trigger_not_used_when_logged_in_or_nothing_to_launch(tmp_path):
+    boom = lambda: (_ for _ in ()).throw(AssertionError("triggered"))  # noqa: E731
+    brief(tmp_path, "01-a")
+    dp.step(tmp_path, "auto", NOW, slots(free=()), False, logged_in=lambda: False, trigger=boom)   # no free slot: never triggers
+    ok, txt = dp.step(tmp_path, "auto", NOW, slots(), False, logged_in=lambda: True, claim=lambda b: (False, "x"), trigger=boom)
+    assert ok is False
+    assert dp.step(tmp_path, "dry", NOW, slots(), False, logged_in=lambda: False, trigger=boom)[0]
+
+
+def test_install_task_xml_has_no_trigger_and_runs_as_interactive_user():
+    import install_dispatch_task as it
+    x = it.task_xml(["once", "--mode", "launch"], "PC\\Joe", "C:/py/pyw.exe")
+    assert "<Triggers/>" in x and "InteractiveToken" in x and "<Hidden>true</Hidden>" in x and "<Password" not in x
+    assert "dispatch.py --log G:/mc2-tmp/dispatch-task.log once --mode launch" in x and "<WorkingDirectory>A:/Games/mc2-maintools" in x
+    seen = []
+    rc = it.install(["status"], run=lambda argv, **k: seen.append(argv) or type("R", (), {"returncode": 0, "stdout": "ok", "stderr": ""})())
+    assert rc == 0 and seen[0][:5] == ["schtasks", "/Create", "/F", "/TN", "mc2-dispatch"]
