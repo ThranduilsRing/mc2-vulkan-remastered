@@ -90,6 +90,9 @@ void EditorMoverPopulationSmokeTick(long frame);
 bool         g_cliSmokeCatalogReference = false;
 std::string  g_cliSmokeSavePath;
 int          g_cliSmokeSaveOk     = -1;    // -1 = not attempted, 0/1 = save() result
+// -smoke-move-rebuild=<base>: after the mission loads, mark MOVE dirty and do two FULL saves (<base>_a.pak, <base>_b.pak).
+// MOVE is rebuilt from the terrain each time, so both files must carry identical MOVE packets (run_editor_smoke move_rebuild_determinism).
+std::string  g_cliSmokeMoveRebuildBase;
 
 // -smoke-outliner: after the map auto-loads, exercise the read-only Scene
 // Outliner Lite: open the panel, enumerate placed objects (counts), and select
@@ -425,6 +428,11 @@ static void s_cli_parse(const char* cmd)
 			g_cliSmokeSave = true;
 			g_cliSmokeSavePath = rest;
 		}
+		else if (s_cli_starts_with(tok, "-smoke-move-rebuild=", &rest) ||
+		         s_cli_starts_with(tok, "--smoke-move-rebuild=", &rest))
+		{
+			g_cliSmokeMoveRebuildBase = rest;
+		}
 		else if (s_cli_flag_match(tok, "-smoke-outliner", "--smoke-outliner"))
 		{
 			g_cliSmokeOutliner = true;
@@ -509,7 +517,7 @@ static void s_cli_parse(const char* cmd)
 	}
 
 	// Any smoke flag implies headless -> suppress the auto-run-path failure modals.
-	g_cliSuppressModals = (g_cliExitAfterSec > 0) || g_cliSmokeFoliage || g_cliSmokeSave
+	g_cliSuppressModals = (g_cliExitAfterSec > 0) || g_cliSmokeFoliage || g_cliSmokeSave || !g_cliSmokeMoveRebuildBase.empty()
 	                      || g_cliSmokeOutliner || g_cliSmokeInspector || g_cliSmokeValidate
 	                      || g_cliSmokeInspectorEdit || g_cliSmokeAssetBrowser
 	                      || g_cliSmokeGameplayDbgr || g_cliSmokeUndoHistory
@@ -1183,6 +1191,20 @@ BOOL EditorMFCApp::OnIdle(LONG lCount)
 				saved ? 1 : 0, g_cliSmokeSavePath.c_str());
 			fflush(stderr);
 			EarlyTrace(saved ? "OnIdle: smoke-save OK" : "OnIdle: smoke-save FAILED");
+		}
+
+		if (!g_cliSmokeMoveRebuildBase.empty() && ok && EditorData::instance)
+		{
+			int savedCount = 0;
+			for (const char* tag : {"_a", "_b"})
+			{
+				const std::string target = g_cliSmokeMoveRebuildBase + tag + ".pak";
+				EditorData::MarkMoveDataDirty();
+				if (EditorData::instance->save((char*)target.c_str(), false)) ++savedCount;
+			}
+			g_cliSmokeSaveOk = (savedCount == 2) ? 1 : 0;
+			fprintf(stderr, "[ESMOKE v1] event=move_rebuild saved=%d base=\"%s\"\n", savedCount, g_cliSmokeMoveRebuildBase.c_str());
+			fflush(stderr);
 		}
 
 		// -camera-pose=x,y,rot,proj,alt: the game's bookmark pose (gos_visual_capture apply_bookmark), so an editor
