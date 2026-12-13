@@ -267,10 +267,9 @@ long LogisticsPilot::update( MechWarrior* pWarrior )
 
 	missionsCompleted++;
 	long missionJustPlayed = LogisticsData::instance->getCurrentMissionId();
-	if ((missionJustPlayed < 0) || (missionJustPlayed > MAX_MISSIONS))
-		STOP(("Logistics thinks last mission played was %d",missionJustPlayed));
-
-	missionsPlayed[missionJustPlayed] = 1;
+	// Index MAX_MISSIONS is one past the array (HUNT-027 05): unsupported ids skip the history write instead of corrupting memory.
+	if ((missionJustPlayed >= 0) && (missionJustPlayed < MAX_MISSIONS))
+		missionsPlayed[missionJustPlayed] = 1;
 
 	if ( pWarrior->getStatus() == WARRIOR_STATUS_DEAD )
 	{

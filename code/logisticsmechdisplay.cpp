@@ -14,6 +14,7 @@ LogisticsMechDisplay.cpp			: Implementation of the LogisticsMechDisplay componen
 #include "mc2fmt.h"
 #include "mc2str.h"
 #include "mc2_czstring.h"
+#include "bounded_text.h"
 
 LogisticsMechDisplay::LogisticsMechDisplay(  )
 {
@@ -144,7 +145,7 @@ void LogisticsMechDisplay::setMech( LogisticsMech* pMech, bool bFromLB )
 				char text[64];
 				char tmpStr[64];
 				cLoadString( IDS_MB_MECH_WEIGHT, tmpStr, 63 );
-				sprintf( text, tmpStr, pCurMech->getMaxWeight(), pCurMech->getMechClass().c_str() );
+				mc2::text::formatTruncated( text, tmpStr, pCurMech->getMaxWeight(), pCurMech->getMechClass().c_str() );
 				textObjects[3].setText( text );
 				setDefsElementText( "game.mcl_mechinfo.text.for_mech_weight", text );
 

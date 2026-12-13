@@ -10,6 +10,7 @@
 #include "../GameOS/gameos/diagnostic_trace.h"
 #include <chrono>
 #include <filesystem>
+#include "bounded_text.h"
 
 
 
@@ -563,7 +564,7 @@ long Mission::addMover (MoverInitData* moveSpec, LogisticsMech* mechData)
 		return moverHandle;
 	}
 
-	strcpy( (static_cast<BattleMech*>(mMech))->variantName, mechData->getName().c_str() );
+	mc2::text::copyTruncated( (static_cast<BattleMech*>(mMech))->variantName, mechData->getName().c_str() );
 		
 	long totalComponents = mechData->getComponentCount();
 
