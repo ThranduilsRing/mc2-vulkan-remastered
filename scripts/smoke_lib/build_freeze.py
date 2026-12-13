@@ -42,7 +42,7 @@ DEFAULT_MAX_S = 180.0
 ABS_MAX_S = 240.0
 SWEEP_S = 2.0                               # re-scan while frozen: a live parent may start a new compiler
 
-BUILD_NAMES = {"cl.exe", "link.exe", "lib.exe", "ninja.exe", "cmake.exe", "slangc.exe", "dxc.exe", "rc.exe", "mt.exe", "glslangvalidator.exe"}
+BUILD_NAMES = {"cl.exe", "link.exe", "lib.exe", "ninja.exe", "cmake.exe", "slangc.exe", "dxc.exe", "rc.exe", "mt.exe", "glslangvalidator.exe", "msbuild.exe", "tracker.exe"}
 BUILD_PREFIXES = ("clang", "glslang")
 #: never frozen, whatever their command line says (also stops the descendant walk)
 PROTECTED_PREFIXES = ("claudewatch", "git", "ssh", "scp", "claude", "codex", "mc2", "msmpeng", "mpdefender", "system", "svchost", "explorer",

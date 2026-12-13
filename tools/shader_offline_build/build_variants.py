@@ -257,6 +257,11 @@ def _emit_record(args, fails, built, index, cfg, spv_dir, base, stage, vname,
 
 
 def main():
+    try:   # lane builds run BELOW_NORMAL off the game cores from birth; children inherit (scripts/smoke_lib/lane_pin.py)
+        from smoke_lib import lane_pin
+        lane_pin.pin_self(__file__)
+    except Exception:  # noqa: BLE001 a pin failure never fails a build
+        pass
     ap = argparse.ArgumentParser()
     ap.add_argument("--root", default=None)
     ap.add_argument("--check", action="store_true",

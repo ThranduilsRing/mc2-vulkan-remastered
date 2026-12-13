@@ -957,6 +957,37 @@ def act_build_freeze_resume(p: Paths, now=None, created=None, resume=None, alive
     return True, f"build-freeze '{rec.get('tag')}' {'past its deadline' if past else 'holder gone'}: resumed {n}/{len(procs)} pids, record cleared"
 
 
+LANE_REPIN_EVERY_S = 30.0
+
+
+def act_lane_repin(p: Paths, now=None, runner=None):
+    """LANE BUILD AFFINITY backstop (scripts/smoke_lib/lane_pin.py): at most every 30 s run `lane_pin.py repin`, which moves every lane-owned build
+    process (cmake ninja MSBuild Tracker cl link ... lane pytest) found on a game core off it and lowers it to BELOW_NORMAL. Same lane-owned rule as the
+    build freeze: never the owner's builds, Defender, firefox, the game or system processes. -> (None, '') when nothing changed, else (True, text)."""
+    now = now or now_s()
+    stamp = p.state / "lane-repin.at"
+    try:
+        if now - float(stamp.read_text().strip()) < LANE_REPIN_EVERY_S:
+            return None, ""
+    except (OSError, ValueError):
+        pass
+    try:
+        p.state.mkdir(parents=True, exist_ok=True)
+        stamp.write_text(str(now))
+    except OSError:
+        pass
+    script = MAIN_ROOT / "scripts" / "smoke_lib" / "lane_pin.py"
+    if not script.exists():
+        return None, ""
+    rc, out = (runner or run)(PY + [str(script), "repin"], 60, cwd=str(MAIN_ROOT))
+    if rc is None:
+        return False, f"lane repin failed: {out}"[:200]
+    lines = [ln.strip() for ln in out.splitlines()[1:] if ln.strip()]
+    if not lines:
+        return None, ""
+    return True, f"lane build affinity: re-pinned {len(lines)} stray process(es) off the game cores: " + "; ".join(lines[:8])
+
+
 def act_main_verify(p: Paths) -> tuple:
     """Start `main_red_alarm.py verify` on main's tip, detached and single-flight. -> (None, '') when one already runs (nothing to report),
     (True, text) when started, (False, text) when it could not start. The gate runs on the box (box_run.py build unit smoke-lite)."""
@@ -1002,7 +1033,7 @@ def pass_once(p: Paths, now=None, readings=None, inject=None, actions=None, noti
     now = now or now_s()
     p.state.mkdir(parents=True, exist_ok=True)
     st = load_state(p)
-    acts = {"filler_restart": act_filler_restart, "main_verify": lambda: act_main_verify(p), "box_evict": lambda: act_box_evict(p, now), "install_gc": lambda: act_install_gc(p, now), "proof_gc": lambda: act_proof_gc(p, now), "dispatch": lambda: act_dispatch(p, now, readings), "farm": lambda: act_farm(p, now)} if actions is None else actions
+    acts = {"filler_restart": act_filler_restart, "main_verify": lambda: act_main_verify(p), "box_evict": lambda: act_box_evict(p, now), "install_gc": lambda: act_install_gc(p, now), "proof_gc": lambda: act_proof_gc(p, now), "dispatch": lambda: act_dispatch(p, now, readings), "farm": lambda: act_farm(p, now), "lane_repin": lambda: act_lane_repin(p, now)} if actions is None else actions
     poll_line = None
     if readings is None:
         readings = collect_all(p, now)
@@ -1039,6 +1070,12 @@ def pass_once(p: Paths, now=None, readings=None, inject=None, actions=None, noti
         ok, txt = acts.get("freeze_resume", lambda: act_build_freeze_resume(p, now))()   # always: a stuck freeze starves every lane
     except Exception as ex:  # noqa: BLE001 - fault-isolated like the other feeders
         ok, txt = False, f"build-freeze resume failed: {type(ex).__name__}: {ex}"[:200]
+    if ok is not None:
+        lines.append(f"AUTO {txt}")
+    try:
+        ok, txt = acts["lane_repin"]() if acts.get("lane_repin") else (None, "")   # a lane build on a game core fails every timing gate
+    except Exception as ex:  # noqa: BLE001 - fault-isolated like the other feeders
+        ok, txt = False, f"lane repin failed: {type(ex).__name__}: {ex}"[:200]
     if ok is not None:
         lines.append(f"AUTO {txt}")
     if acts.get("install_gc"):

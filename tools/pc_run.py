@@ -561,6 +561,11 @@ def run_rows(rows: list, repo: Path, *, install: Path | None = None, jobs: int |
 
 
 def main(argv=None) -> int:
+    try:   # lane builds run BELOW_NORMAL off the game cores from birth; children inherit (scripts/smoke_lib/lane_pin.py)
+        from smoke_lib import lane_pin
+        lane_pin.pin_self(__file__)
+    except Exception:  # noqa: BLE001 a pin failure never fails a build
+        pass
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--repo", default=str(ROOT))
     ap.add_argument("--install", help="lane install (default: INSTALL_ROOT/<branch leaf>)")
