@@ -12,6 +12,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tools"))
 sys.path.insert(0, str(ROOT / "scripts"))
 
+import console_child  # noqa: E402
 import laptop_gate  # noqa: E402
 
 
@@ -66,7 +67,7 @@ def test_mac_job_falls_back_to_stock_install_when_seed_dir_missing(tmp_path):
     for f in "hiprefs.cfg minprefs.cfg orgprefs.cfg prefs.cfg system.cfg".split():
         (g / f).write_text(f)
     script = f'G="{g.as_posix()}"; R="{r.as_posix()}"; RES="{res.as_posix()}"; SEED="{(tmp_path / "gone").as_posix()}"\n' + _seed_block()
-    out = subprocess.run([BASH, "-c", script], capture_output=True, text=True)
+    out = subprocess.run([BASH, "-c", script], capture_output=True, text=True, **console_child.child_kwargs(redirected=True))
     assert out.returncode == 0, out.stderr
     assert "seed dir" in out.stdout and "missing" in out.stdout and "stock install" in out.stdout
     assert sorted(p.name for p in r.iterdir()) == sorted(p.name for p in g.iterdir())
@@ -80,6 +81,6 @@ def test_mac_job_prefers_the_seed_dir_when_present(tmp_path):
     (g / "system.cfg").write_text("stock")
     (s / "system.cfg").write_text("seed")
     script = f'G="{g.as_posix()}"; R="{r.as_posix()}"; RES="{res.as_posix()}"; SEED="{s.as_posix()}"\n' + _seed_block()
-    out = subprocess.run([BASH, "-c", script], capture_output=True, text=True)
+    out = subprocess.run([BASH, "-c", script], capture_output=True, text=True, **console_child.child_kwargs(redirected=True))
     assert (r / "system.cfg").read_text() == "seed"
     assert "missing" not in out.stdout
