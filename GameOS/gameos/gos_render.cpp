@@ -157,7 +157,7 @@ void note_loading_present()
 {
     const Uint64 now = SDL_GetTicks();
     const Uint64 gap = s_loadPresents.last ? now - s_loadPresents.last : 0;
-    if (gap >= 1000)   // what the screen was blocked on: the longest own-time load scope that ended inside the gap
+    if (gap >= 1000 && mc2_diag::tagRequested("LOAD_GAP"))   // what the screen was blocked on: the longest own-time load scope that ended inside the gap
         mc2::fmt::print_out("[LOAD_GAP v1] gap_ms={} phase={} longest_scope={} scope_ms={}\n", gap, s_loadPumps.phase,
             mc2::load::g_gapCulprit.name.empty() ? std::string_view("none") : mc2::load::g_gapCulprit.name, mc2::load::g_gapCulprit.ns / 1000000);
     mc2::load::g_gapCulprit = {};

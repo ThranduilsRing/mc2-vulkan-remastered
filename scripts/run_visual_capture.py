@@ -767,7 +767,7 @@ def run_one(exe: Path, mission: str, bookmarks_path: Path, out_dir: Path,
     # The engine's own report of the options is the record; this module's reading of the install must agree with it (a disagreement means the
     # grammar port or the launch environment is wrong, and the capture cannot be attributed).
     engine_opts = next((b["render_options"] for b in bm_results if b.get("render_options")), None)
-    options_disagree = render_options_pin.check_engine(options_rec["values"], engine_opts)
+    options_disagree = render_options_pin.check_engine(options_rec["values"], engine_opts, render_options_pin.rt_supported_from_log(logtxt))
     for line in options_disagree:
         print(f"[viscap] FAIL render options: harness reading and engine report disagree: {line}", file=sys.stderr)
 
