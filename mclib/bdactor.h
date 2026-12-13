@@ -483,6 +483,8 @@ class BldgAppearance : public ObjectAppearance
 		}
 
 		virtual void setGesture (unsigned long gestureId);
+		static constexpr unsigned kGestureNaturalExempt = 1u, kGestureKeepsStatic = 2u;
+		void applyGestureStart (long gestureId, unsigned flags) override;
 		
 		virtual long getCurrentGestureId (void)
 		{
