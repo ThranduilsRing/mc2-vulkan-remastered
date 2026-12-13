@@ -1,4 +1,5 @@
 {
+  "tools/farm/mac_farm_job.sh": "Uploaded over ssh and started nohup on the farm Mac by tools/ops/farm_feeder.py mac_start (the script text is read from this path); not a PC caller edge.",
   "tools/local_canary.py": "Operator-run box-exit row (docs/box-exit.md); reached from tools/pc_run.py by command string, which the caller inventory does not parse.",
   "tools/local_syncval.py": "Operator-run box-exit row (docs/box-exit.md); reached from tools/pc_run.py by command string, which the caller inventory does not parse.",
   "tools/unit_san.py": "Operator-run box-exit row (docs/box-exit.md); reached from tools/pc_run.py by command string, which the caller inventory does not parse.",

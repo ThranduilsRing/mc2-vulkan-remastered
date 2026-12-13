@@ -44,6 +44,7 @@
     "tools/box/pick_repro.py": "GAMEPLAY-04.2 pick repro, runs ONLY on the Linux box as a gpu: row: launches ./mc2 under xvfb-run in its own process group (no console or desktop window exists there), own-pgid kill on teardown.",
     "tools/claudewatch/build.py": "Operator-run offline PyInstaller build of claudewatch.exe to completion; never launches the game.",
     "tools/ops/dispatch.py": "Queue dispatcher: lane_slot status/acquire to completion, and (only with a claude CLI login, MC2_CW_DISPATCH launch/auto) one detached windowless `claude -p` lane in a claimed slot; never launches the game.",
+    "tools/ops/farm_feeder.py": "ClaudeWatch farm feeder: ssh/scp/git/detached_job run to completion through console_child (plain subprocess only if it is missing) plus one detached windowless python `mac-start` transfer child; never launches the game.",
     "tools/ops/watchdog.py": "Runs ssh/git/python health tools to completion through console_child (plain subprocess only if console_child is missing); never launches the game.",
     "tools/proof_gc.py": "Starts its own `proof_gc.py --apply --symbols` as a detached background python through console_child (no window); never launches the game.",
     "tools/record_pipeline_seed.py": "Runs scripts/run_smoke.py (python) through console_child; the harness launches the game off-screen through nofocus itself.",

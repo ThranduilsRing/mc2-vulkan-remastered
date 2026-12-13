@@ -856,6 +856,20 @@ def act_dispatch(p, now=None, rd=None, step=None):
         return False, f"dispatch failed: {type(ex).__name__}: {ex}"[:200]
 
 
+def act_farm(p, now=None, step=None):
+    """Farm feeder (tools/ops/farm_feeder.py): at most every 10 min probe the laptop and the Mac over ssh and, for an idle reachable host that has not run
+    origin/main's tip yet, start its job detached; also keeps the Mac's `caffeinate -dimsu` alive. MC2_CW_FARM=0 or state/FARM-REFUSED disables it.
+    -> (None, '') when nothing to report. Fault-isolated: a feeder error is one AUTO line, never a stopped watchdog."""
+    try:
+        if step is None:
+            import farm_feeder  # noqa: PLC0415
+            ff = farm_feeder.Real(console_child=console_child, py=PY, pid_alive=pid_alive)
+            step = lambda ops, now: farm_feeder.step(ops, now, io=ff)  # noqa: E731
+        return step(p.ops, now)
+    except Exception as ex:  # noqa: BLE001 - a feeder fault must never stop the watchdog
+        return False, f"farm feeder failed: {type(ex).__name__}: {ex}"[:200]
+
+
 def pid_alive(pid: int) -> bool:
     """True while pid exists. ctypes on Windows: the frozen service exe has neither psutil nor scripts/proc.py."""
     if pid <= 0:
@@ -919,7 +933,7 @@ def pass_once(p: Paths, now=None, readings=None, inject=None, actions=None, noti
     now = now or now_s()
     p.state.mkdir(parents=True, exist_ok=True)
     st = load_state(p)
-    acts = {"filler_restart": act_filler_restart, "main_verify": lambda: act_main_verify(p), "box_evict": lambda: act_box_evict(p, now), "install_gc": lambda: act_install_gc(p, now), "proof_gc": lambda: act_proof_gc(p, now), "dispatch": lambda: act_dispatch(p, now, readings)} if actions is None else actions
+    acts = {"filler_restart": act_filler_restart, "main_verify": lambda: act_main_verify(p), "box_evict": lambda: act_box_evict(p, now), "install_gc": lambda: act_install_gc(p, now), "proof_gc": lambda: act_proof_gc(p, now), "dispatch": lambda: act_dispatch(p, now, readings), "farm": lambda: act_farm(p, now)} if actions is None else actions
     poll_line = None
     if readings is None:
         readings = collect_all(p, now)
@@ -964,6 +978,13 @@ def pass_once(p: Paths, now=None, readings=None, inject=None, actions=None, noti
         ok, txt = acts["dispatch"]()
         if ok is not None:
             lines.append(f"AUTO dispatch {txt}")
+    if acts.get("farm"):
+        try:
+            ok, txt = acts["farm"]()
+        except Exception as ex:  # noqa: BLE001 - injected/odd actions are fault-isolated too
+            ok, txt = False, f"farm feeder failed: {type(ex).__name__}: {ex}"[:200]
+        if ok is not None:
+            lines.extend(f"AUTO farm {ln}" for ln in (txt or "").split("\n") if ln)
     save_state(p, st)
     if lines:
         with p.w135.open("ab") as f:
