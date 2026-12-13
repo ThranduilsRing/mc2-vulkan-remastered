@@ -319,9 +319,16 @@ def battletech(game, install, work, env, names, report):
     target = install / "mods/bt2018_mechs"
     if target.exists():
         pack = merge_bt_pack(pack, target)
-    if target.exists():
-        shutil.rmtree(target)
-    shutil.copytree(pack, target)
+    from tools.bt2018_mechs.build_pack import swap_dir
+    stage = target.parent / f".{target.name}.new"
+    if stage.exists():
+        shutil.rmtree(stage)
+    try:
+        shutil.copytree(pack, stage)
+    except BaseException:
+        shutil.rmtree(stage, ignore_errors=True)
+        raise
+    swap_dir(stage, target)
     built = {row["btname"] for row in rows}
     for name in names:
         if not any(r[:2] == ("bt", name) for r in report):
