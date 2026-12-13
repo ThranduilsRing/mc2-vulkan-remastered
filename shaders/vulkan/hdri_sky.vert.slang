@@ -2,7 +2,7 @@
 // NDC passed through (the VK shared GBuffer uses the same NDC->memory mapping as
 // the GL scene FBO, so no flip is needed -- see fog_oob.vert).
 // Slang port of hdri_sky.vert -- interface preserved exactly (location 0 vec2
-// out, SV_VertexID built-in) -- see SLANG-CONVERT batch 03.
+// out, SV_VulkanVertexID built-in) -- see SLANG-CONVERT batch 03.
 
 struct VSOut
 {
@@ -11,7 +11,7 @@ struct VSOut
 };
 
 [shader("vertex")]
-VSOut main(uint vertexID : SV_VertexID)
+VSOut main(uint vertexID : SV_VulkanVertexID)
 {
     VSOut output;
     float2 ndc = float2(vertexID == 1u ? 3.0 : -1.0,

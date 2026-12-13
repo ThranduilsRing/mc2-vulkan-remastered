@@ -46,6 +46,9 @@ def abi(raw):
     for key, value in raw.items():
         if key == "types":
             continue
+        if key == "specialization_constants":
+            # Result IDs vary with the compiler. The SpecId, type and default are ABI.
+            value = [{k: v for k, v in item.items() if k != "variable_id"} for item in value]
         value = canonical(value)
         if isinstance(value, list):
             value = sorted(value, key=lambda v: json.dumps(v, sort_keys=True))
