@@ -5,6 +5,8 @@
 #include "mc2fmt.h"
 #include "Gates/gate.h"
 
+static_assert(MAX_TARGET_PRIORITIES == 20, "keep kBrainTargetPrioritySlots (brain_order_intent.h) in sync");
+
 
 void MechWarrior::setDebugFlag (unsigned long flag, bool on) {
 
@@ -131,6 +133,8 @@ void MechWarrior::initTargetPriorities (void) {
 
 long MechWarrior::setTargetPriority (long index, long type, long param1, long param2, long param3) {
 
+	if (index < 0 || index >= MAX_TARGET_PRIORITIES)
+		return(-1);	// HUNT-022-01: list[] has MAX_TARGET_PRIORITIES entries
 	targetPriorityList.list[index].type = type;
 	targetPriorityList.list[index].params[0] = param1;
 	targetPriorityList.list[index].params[1] = param2;
