@@ -41,6 +41,7 @@
 #include "EditorTaskRunner.h"
 #include "EditorData.h"
 #include "EditorModProject.h"
+#include "PlaytestBridge.h"
 
 #include <cstdio>
 #include <cstring>
@@ -70,6 +71,9 @@ std::string  s_runStamp;     // shared timestamp for this run's archive subdir
 // after IsIdle() goes true). Written on the main thread by OnFinished.
 int          s_lastExitCode = -1;
 std::string  s_lastLogPath;
+// Files the single-mission bridge placed in <install>\data\missions (043-C4); Restore()d when
+// the playtest ends so a stock mission with the same stem is never lost.
+std::vector<PlaytestBridge::Record> s_bridgeRecords;
 
 // Smoke-child mode (set by SetSmokeChildEnv before Start()): when true the
 // launched game gets MC2_SMOKE_MODE=1 + `--mission <stem> --duration <sec>` so
@@ -500,6 +504,7 @@ void OnFinished(const EditorTaskRunner::TaskResult& res)
 {
 	s_state = State::Idle;
 	s_task  = EditorTaskRunner::kInvalidTask;
+	PlaytestBridge::Restore(s_bridgeRecords);
 
 	const bool pass = (res.exitCode == 0);
 
@@ -549,6 +554,7 @@ void OnCancelled()
 {
 	s_state = State::Idle;
 	s_task  = EditorTaskRunner::kInvalidTask;
+	PlaytestBridge::Restore(s_bridgeRecords);
 
 	const char* missionPath = EditorData::instance ? EditorData::instance->getMapName() : nullptr;
 	(void)missionPath;
@@ -844,6 +850,19 @@ void Start()
 	{
 		// Non-mod mission (or a mod already living under the game install): just bridge the
 		// single mission's pak + fit into the game's mission dir (the original behaviour).
+		// 043-C4: a mod that lives under the game install is already mounted by the engine
+		// (MC2_ACTIVE_MOD -> mods\<id>\data\missions), so a mission that lives inside that mod
+		// needs no bridge at all. Anything else is bridged with backup/restore, never overwrite.
+		const std::string srcAbsLow = [&] {
+			std::string s = AbsPath(srcPak);
+			for (char& c : s) c = (char)tolower((unsigned char)c);
+			return s;
+		}();
+		const bool srcInsideMod = modUnderExe &&
+			srcAbsLow.size() > modRootAbsLow.size() &&
+			srcAbsLow.compare(0, modRootAbsLow.size(), modRootAbsLow) == 0 &&
+			(srcAbsLow[modRootAbsLow.size()] == '\\' || srcAbsLow[modRootAbsLow.size()] == '/');
+
 		MakeDirTree(dstDir);
 
 		// Normalize all four paths to absolute so the same-file check is reliable (the mission
@@ -856,19 +875,26 @@ void Start()
 
 		// Per-file: if src and dst resolve to the same file, it is already in place -- skip the
 		// copy silently (copying a file onto itself fails with sharing-violation err 32).
-		if (!SamePath(srcPak, dstPak) && !CopyFileA(srcPak.c_str(), dstPak.c_str(), FALSE))
+		if (!srcInsideMod)
 		{
-			snprintf(s_status, sizeof(s_status),
-				"Failed to copy pak into game (%s -> %s), err %lu; aborting.",
-				srcPak.c_str(), dstPak.c_str(), GetLastError());
-			return;
-		}
-		if (!SamePath(srcFit, dstFit) && !CopyFileA(srcFit.c_str(), dstFit.c_str(), FALSE))
-		{
-			snprintf(s_status, sizeof(s_status),
-				"Failed to copy fit into game (%s -> %s), err %lu; aborting.",
-				srcFit.c_str(), dstFit.c_str(), GetLastError());
-			return;
+			PlaytestBridge::Restore(s_bridgeRecords);   // defensive: nothing should be pending here
+			std::string bridgeErr;
+			if (!SamePath(srcPak, dstPak) &&
+				!PlaytestBridge::BridgeFile(srcPak, dstPak, s_bridgeRecords, bridgeErr))
+			{
+				PlaytestBridge::Restore(s_bridgeRecords);
+				snprintf(s_status, sizeof(s_status),
+					"Failed to bridge pak into game (%s); aborting.", bridgeErr.c_str());
+				return;
+			}
+			if (!SamePath(srcFit, dstFit) &&
+				!PlaytestBridge::BridgeFile(srcFit, dstFit, s_bridgeRecords, bridgeErr))
+			{
+				PlaytestBridge::Restore(s_bridgeRecords);
+				snprintf(s_status, sizeof(s_status),
+					"Failed to bridge fit into game (%s); aborting.", bridgeErr.c_str());
+				return;
+			}
 		}
 	}
 
@@ -953,6 +979,7 @@ void Start()
 	if (s_task == EditorTaskRunner::kInvalidTask)
 	{
 		s_state = State::Idle;
+		PlaytestBridge::Restore(s_bridgeRecords);
 		snprintf(s_status, sizeof(s_status), "Failed to launch game process.");
 		return;
 	}

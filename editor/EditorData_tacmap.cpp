@@ -1,6 +1,7 @@
 // EditorData: tactical map drawing/save/load, and the teams/players mission data.
 // Declared in the class headers; shared names in EditorData_internal.h.
 #include "EditorData_internal.h"
+#include "EditorBounds.h"
 
 
 bool EditorData::saveHeightMap( File* file )
@@ -368,9 +369,8 @@ void EditorData::drawTacMap( BYTE* pDest, long dataSize, int tacMapSize )
 				BYTE nb = nBlue,ng = nGreen,nr = nRed;
 				DWORD nColor = (nr << 16) + (ng << 8) + (nb);
 
-				if (i && j && 
-					(i < ((land->realVerticesMapSide * MAPCELL_DIM) - 1)) &&
-					(j < ((land->realVerticesMapSide * MAPCELL_DIM) - 1)))
+				// 041-C4: the marker writes rows i+1..i+3 / cols j-1..j+3 (was guarded for +1 only).
+				if (EditorBounds::MarkerFits(i, j, land->realVerticesMapSide * MAPCELL_DIM))
 				{
 					unsigned long *tmptBMP = tBMP + (land->realVerticesMapSide * MAPCELL_DIM);
 					tmptBMP -= 1;

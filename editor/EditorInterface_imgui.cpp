@@ -650,7 +650,7 @@ void EditorInterface::renderObjectCompanionPanel()
 	if (count > 0)
 	{
 		const char* names[512] = { 0 };
-		int n = 0;
+		int n = 512;   // capacity of names[] (041-C5)
 		const int cap = (count <= 512) ? count : 512;
 		pMgr->getBuildingNamesInGroup(group, names, n);
 		if (n > cap) n = cap;
@@ -767,7 +767,7 @@ void EditorInterface::renderObjectCompanionPanel()
 				continue;
 
 			const char* rnames[512] = { 0 };
-			int rn = 0;
+			int rn = 512;   // capacity of rnames[] (041-C5)
 			pMgr->getBuildingNamesInGroup(r.group, rnames, rn);
 			const char* nm = (r.indexInGroup < rn && rnames[r.indexInGroup]) ? rnames[r.indexInGroup] : "?";
 
