@@ -15297,6 +15297,13 @@
    "tag": "VK_RT_SCENE",
    "ver": 1,
    "stream": "stderr",
+   "keys": [],
+   "count": 1
+  },
+  {
+   "tag": "VK_RT_SCENE",
+   "ver": 1,
+   "stream": "stderr",
    "keys": [
     "count",
     "cap",
@@ -15542,6 +15549,17 @@
    "ver": 1,
    "stream": "stderr",
    "keys": [
+    "rest_blas",
+    "tree_instances",
+    "tlas_bytes"
+   ],
+   "count": 1
+  },
+  {
+   "tag": "VK_RT_SCENE",
+   "ver": 1,
+   "stream": "stderr",
+   "keys": [
     "result",
     "props",
     "vegetation",
@@ -15579,6 +15597,15 @@
     "reason",
     "rays",
     "rows"
+   ],
+   "count": 1
+  },
+  {
+   "tag": "VK_RT_SCENE",
+   "ver": 1,
+   "stream": "stderr",
+   "keys": [
+    "stage"
    ],
    "count": 1
   },
