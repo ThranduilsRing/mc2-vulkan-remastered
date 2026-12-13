@@ -107,6 +107,11 @@ struct SceneDebugView {
 };
 inline SceneDebugView& sceneDebugView() { static SceneDebugView s; return s; }
 inline bool sceneCategoryVisible(uint32_t category) { return (sceneDebugView().visible & category) != 0; }
+// True while any shader-side debug view is needed (a mode other than lit, or a hidden category). Pipelines specialized on it compile the debug_view helpers out otherwise.
+inline bool sceneDebugShaderActive() {
+    const SceneDebugView& dv = sceneDebugView();
+    return sceneDebugShaderCode(dv.mode) != 0 || (dv.visible & kSceneAllCategories) != kSceneAllCategories;
+}
 
 // The one list of view modes and category toggles. The editor's View dropdown and the game's
 // Renderer Features window (dev ImGui) both read it: same labels, same keys, same order.

@@ -5,10 +5,15 @@
 // the line-fill pipelines do the rest (RenderCore::ViewMode::Wireframe). Requires uEnv.
 #ifndef DEBUG_VIEW_VK_GLSL
 #define DEBUG_VIEW_VK_GLSL
-int dvMode() { return int(uEnv.debugView.x); }
+// A shader that wants the helpers compiled out of its lit pipelines defines DV_ENABLED (a spec-constant test) before this include; the host
+// builds the debug-on variant while a debug view is active. Default: always on.
+#ifndef DV_ENABLED
+#define DV_ENABLED true
+#endif
+int dvMode() { return DV_ENABLED ? int(uEnv.debugView.x) : 0; }
 // Hidden scene categories (RenderCore::kScene* category bits, set = hidden).
 static const uint DV_TERRAIN = 1u, DV_PROPS = 4u, DV_TREES = 8u, DV_MECHS = 16u;
-bool dvHidden(uint category) { return (uint(uEnv.debugView.y) & category) != 0u; }
+bool dvHidden(uint category) { return DV_ENABLED && (uint(uEnv.debugView.y) & category) != 0u; }
 // Albedo the lit path shades with: neutral grey for clay, middle grey for lighting only, so the
 // lighting term takes the same exposure / tonemap as a lit surface instead of blowing out.
 float3 dvAlbedo(float3 albedo) {
@@ -17,6 +22,7 @@ float3 dvAlbedo(float3 albedo) {
 }
 // The unlit views replace the final colour with the albedo or the world normal.
 bool dvUnlit(float3 albedo, float3 n, out float3 rgb) {
+    if (!DV_ENABLED) { rgb = albedo; return false; }
     int m = dvMode();
     rgb = m == 2 ? albedo : normalize(n) * 0.5 + 0.5;
     return m == 2 || m == 3;
