@@ -30,8 +30,13 @@ MergeResult MergeIntoCentralManifest(const std::string& manifestPath,
         try { f >> root; }
         catch (...) { out.message = "central models.json is not valid JSON — refusing to overwrite"; return out; }
     }
-    if (!root.is_object() || !root.contains("overrides") || !root["overrides"].is_array())
+    // hunt 095-02: an existing manifest whose shape we do not understand is never replaced by an empty one.
+    const bool preExistedEarly = fs::exists(manifestPath);
+    if (!root.is_object() || !root.contains("overrides") || !root["overrides"].is_array()) {
+        if (preExistedEarly) { out.message = "central models.json has no 'overrides' array - refusing to overwrite"; return out; }
         root = json{{"overrides", json::array()}};
+    }
+    const size_t countBefore = root["overrides"].size();
 
     // 3. Serialize this record via the existing serializer, take its single object.
     json oneRoot;
@@ -55,11 +60,18 @@ MergeResult MergeIntoCentralManifest(const std::string& manifestPath,
     }
     if (!replaced) root["overrides"].push_back(newObj);
 
-    // 5. .bak (if a file exists), then atomic temp -> rename.
+    // hunt 095-02: refuse an empty or shrunk result (a merge only replaces or appends).
+    if (root["overrides"].empty() || root["overrides"].size() < countBefore) {
+        out.message = "merge would empty or shrink the central manifest - refusing"; return out;
+    }
+
+    // 5. .bak (if a file exists; a failed backup aborts), then atomic temp -> rename.
     std::error_code ec;
     const bool preExisted = fs::exists(manifestPath);
-    if (preExisted) fs::copy_file(manifestPath, manifestPath + ".bak",
-                                  fs::copy_options::overwrite_existing, ec);
+    if (preExisted) {
+        fs::copy_file(manifestPath, manifestPath + ".bak", fs::copy_options::overwrite_existing, ec);
+        if (ec) { out.message = "cannot write .bak backup - refusing to overwrite"; return out; }
+    }
     std::string tmp = manifestPath + ".tmp";
     { std::ofstream o(tmp, std::ios::binary);
       if (!o) { out.message = "cannot open temp for write"; return out; }
