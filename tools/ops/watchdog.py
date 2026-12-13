@@ -888,6 +888,75 @@ def pid_alive(pid: int) -> bool:
     return Path(f"/proc/{pid}").exists()   # not os.kill(pid, 0): that is TerminateProcess on Windows (background-launch lint)
 
 
+def _win_proc_created(pid: int):
+    """Process create time (epoch s) via ctypes, None when the pid is gone. The frozen service exe has no psutil."""
+    import ctypes  # noqa: PLC0415
+    from ctypes import wintypes  # noqa: PLC0415
+    k = ctypes.windll.kernel32
+    k.OpenProcess.restype = ctypes.c_void_p
+    h = k.OpenProcess(0x1000, False, pid)
+    if not h:
+        return None
+    try:
+        c, e, ke, u = (wintypes.FILETIME() for _ in range(4))
+        if not k.GetProcessTimes(ctypes.c_void_p(h), ctypes.byref(c), ctypes.byref(e), ctypes.byref(ke), ctypes.byref(u)):
+            return None
+        return ((c.dwHighDateTime << 32 | c.dwLowDateTime) - 116444736000000000) / 1e7
+    finally:
+        k.CloseHandle(ctypes.c_void_p(h))
+
+
+def _win_resume(pid: int) -> bool:
+    import ctypes  # noqa: PLC0415
+    k = ctypes.windll.kernel32
+    k.OpenProcess.restype = ctypes.c_void_p
+    h = k.OpenProcess(0x0800, False, pid)   # PROCESS_SUSPEND_RESUME
+    if not h:
+        return False
+    try:
+        return ctypes.windll.ntdll.NtResumeProcess(ctypes.c_void_p(h)) == 0
+    finally:
+        k.CloseHandle(ctypes.c_void_p(h))
+
+
+def act_build_freeze_resume(p: Paths, now=None, created=None, resume=None, alive=None):
+    """BUILD FREEZE backstop (scripts/smoke_lib/build_freeze.py): every pass, a freeze record past its deadline (+5 s), or whose holder died (crash,
+    reboot), has its recorded processes resumed (pid AND create time must still match, so a reused pid is never touched) and is deleted. -> (None, '')
+    when there is nothing to do, else (True, text)."""
+    now = now or now_s()
+    rec_path = p.state / "build-freeze.json"
+    try:
+        rec = json.loads(rec_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None, ""
+    if not isinstance(rec, dict):
+        return None, ""
+    created = created or _win_proc_created
+    resume = resume or _win_resume
+    alive = alive or (lambda pid, cr: pid_alive(pid) and (cr is None or (created(pid) is not None and abs(created(pid) - float(cr)) < 2.0)))
+    try:
+        past = now >= float(rec.get("deadline", 0)) + 5.0
+        owner_gone = not alive(int(rec.get("owner_pid", 0) or 0), rec.get("owner_created"))
+    except (TypeError, ValueError):
+        past, owner_gone = True, True
+    if not (past or owner_gone):
+        return None, ""
+    n = 0
+    procs = rec.get("procs") or []
+    for e in procs:
+        try:
+            pid, cr = int(e["pid"]), e.get("created")
+            if alive(pid, cr) and resume(pid):
+                n += 1
+        except (KeyError, TypeError, ValueError, OSError):
+            pass
+    try:
+        rec_path.unlink()
+    except OSError:
+        pass
+    return True, f"build-freeze '{rec.get('tag')}' {'past its deadline' if past else 'holder gone'}: resumed {n}/{len(procs)} pids, record cleared"
+
+
 def act_main_verify(p: Paths) -> tuple:
     """Start `main_red_alarm.py verify` on main's tip, detached and single-flight. -> (None, '') when one already runs (nothing to report),
     (True, text) when started, (False, text) when it could not start. The gate runs on the box (box_run.py build unit smoke-lite)."""
@@ -966,6 +1035,12 @@ def pass_once(p: Paths, now=None, readings=None, inject=None, actions=None, noti
         ok, txt = acts["box_evict"]()
         if ok is not None:
             lines.append(f"AUTO box_disk {txt}")
+    try:
+        ok, txt = acts.get("freeze_resume", lambda: act_build_freeze_resume(p, now))()   # always: a stuck freeze starves every lane
+    except Exception as ex:  # noqa: BLE001 - fault-isolated like the other feeders
+        ok, txt = False, f"build-freeze resume failed: {type(ex).__name__}: {ex}"[:200]
+    if ok is not None:
+        lines.append(f"AUTO {txt}")
     if acts.get("install_gc"):
         ok, txt = acts["install_gc"]()
         if ok is not None:
