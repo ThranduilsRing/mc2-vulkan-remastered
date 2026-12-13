@@ -1,4 +1,5 @@
 #include "CommandHistory.h"
+#include "../../code/brain_memory_limits.h"
 
 #include <algorithm>
 #include <cmath>
@@ -202,7 +203,7 @@ std::expected<void, LoadError> CommandHistory::setBrainAssignment(const BrainAss
         (assignment.cells && assignment.cells->size() > 1024)) return reject("invalid_brain_assignment");
     std::set<std::uint32_t> numbers;
     if (before->cells != assignment.cells && assignment.cells) for (const auto& cell : *assignment.cells)
-        if (cell.number >= 1024 || cell.type > 1 || !finite(cell.value) || !numbers.insert(cell.number).second ||
+        if (!isValidBrainMemoryCell(cell.number) || cell.type > 1 || !finite(cell.value) || !numbers.insert(cell.number).second ||
             (cell.type == 0 && (std::trunc(cell.value) != cell.value || cell.value < INT32_MIN || cell.value > INT32_MAX))) return reject("invalid_cell");
     if (assignment.definition) {
         auto definition = decodeFit("FITini\n[Warrior1]\n" + *assignment.definition + "\nFITend\n");
