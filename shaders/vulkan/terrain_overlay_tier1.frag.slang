@@ -8,6 +8,7 @@
 #endif
 #include "terrain/concrete_detail.slang"
 
+#include "include/retain_bindings.slang"
 [[vk::binding(0, 1)]] Sampler2D<float4> tex1;
 
 // GL overlayCementWord(): this fragment's own 128wu cement word, 0 when the adopt path is
@@ -103,8 +104,10 @@ void main([[vk::location(0)]] float3 WorldPos,
     // The impossible branch preserves GLSL's inactive descriptors in SPIR-V.
     // No texture, buffer or size reads execute on their behalf.
     int mode = dvMode();
-    if (mode == 1 || mode >= 3 || dvHidden(DV_TERRAIN) ||
-        (mode < mode && texSize2D(u_colormap).x == 0)) discard;
+    if (mode == 1 || mode >= 3 || dvHidden(DV_TERRAIN)) discard;
+    if (retainUnusedBindings()) {
+        if (texSize2D(u_colormap).x == 0) discard;
+    }
     FragColor = c;
     GBuffer1  = float4(0.5, 0.5, 1.0, (248.0 + 7.0 * shadow) / 255.0);   // shadowHandled flat-up; the shadow term rides the terrain class band (248..255 of 255) for ShadowSoften
 }

@@ -13,14 +13,11 @@
 [[vk::binding(4, 0)]]
 RWTexture3D<float4> scattering;
 
-// Retention: this pass reads only volume, uT, heights and scattering, but glslang keeps
-// every terrain_frame_vk binding in the module (the C++ layout binds the same set-1
-// terrain set for both fog passes). Name the rest through an exact identity -- (x < x)
-// is false for every float including NaN, so keep is always 1.0 and opacity *= keep
-// cannot change a texel (the batch-04/05 convention; docs/shaders-slang.md). Loads sit
-// at texel/element 0 or read UBO fields / array lengths, in bounds for every resource.
+#include "include/retain_bindings.slang"
+// Preserve the raw descriptor layout. Fold away the reads before shipping.
 float fogCompKeepUnused()
 {
+    if (!retainUnusedBindings()) return 1.0;
     float a = uEnv.sceneLight.x;
     float b = moverFrame.light.x;
     float c = moverShadowMap.Load(int3(0, 0, 0)).x;

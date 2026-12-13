@@ -43,7 +43,7 @@
           "matrix_stride": null,
           "name": "__member0",
           "offset": 0,
-          "type": "_388"
+          "type": "_401"
         }
       ],
       "name": "poolLights"
@@ -903,14 +903,14 @@
           "matrix_stride": null,
           "name": "shaftLights",
           "offset": 112,
-          "type": "_246"
+          "type": "_259"
         },
         {
           "array_stride": null,
           "matrix_stride": null,
           "name": "cone",
           "offset": 240,
-          "type": "_249"
+          "type": "_262"
         }
       ],
       "name": "FroxelParams_std140"
@@ -965,7 +965,7 @@
           "matrix_stride": null,
           "name": "coverage",
           "offset": 144,
-          "type": "_97"
+          "type": "_111"
         }
       ],
       "name": "MoverShadowFrame_std140"
@@ -978,7 +978,7 @@
           "matrix_stride": null,
           "name": "shDiffuse",
           "offset": 0,
-          "type": "_80"
+          "type": "_94"
         },
         {
           "array_stride": null,
@@ -1006,7 +1006,7 @@
           "matrix_stride": null,
           "name": "sunAuthFromLive",
           "offset": 192,
-          "type": "_84"
+          "type": "_98"
         },
         {
           "array_stride": null,

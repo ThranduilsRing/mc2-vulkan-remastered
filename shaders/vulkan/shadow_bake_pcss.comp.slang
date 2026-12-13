@@ -9,13 +9,11 @@
 
 #include "include/shadow_bake_common.slang"
 
-// Retention: this pass never reads u_terrain (5), u_blur (6) or u_combined (7), but glslang keeps
-// all ten common bindings in the module and the C++ layout binds all ten for every pass. Name the
-// three through an exact identity -- (x < x) is false for every float including NaN, so keep is
-// always 1.0 and multiplying a stored visibility by it cannot change a texel (the legacy_shape
-// batch-04 convention; docs/shaders-slang.md). Loads sit at texel (0,0), in bounds for every image.
+#include "include/retain_bindings.slang"
+// Preserve the raw descriptor layout. Fold away the reads before shipping.
 float bakePcssKeepUnused()
 {
+    if (!retainUnusedBindings()) return 1.0;
     float a = u_terrain[int2(0, 0)];
     float4 b = u_blur[int2(0, 0)];
     float c = u_combined[int2(0, 0)];

@@ -7,6 +7,7 @@
 #include "include/rt_sun_shadow.glsl"
 #endif
 
+#include "include/retain_bindings.slang"
 [[vk::binding(0, 1)]] Sampler2D<float4> tex1;
 
 // The terrain set is shared with the overlay pass. Keep even the unused
@@ -54,8 +55,10 @@ void main([[vk::location(0)]] float3 WorldPos,
     // The impossible branch preserves GLSL's inactive descriptors in SPIR-V.
     // No texture, buffer or size reads execute on their behalf.
     int mode = dvMode();
-    if (mode == 1 || mode >= 3 || dvHidden(DV_TERRAIN) ||
-        (mode < mode && unusedDecalBindings())) discard;
+    if (mode == 1 || mode >= 3 || dvHidden(DV_TERRAIN)) discard;
+    if (retainUnusedBindings()) {
+        if (unusedDecalBindings()) discard;
+    }
     FragColor = c;
     GBuffer1  = float4(0.5, 0.5, 1.0, (248.0 + 7.0 * decalTerm) / 255.0);   // shadowHandled flat-up; the shadow term rides the terrain class band (248..255 of 255) for ShadowSoften
 }

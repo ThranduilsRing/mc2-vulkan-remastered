@@ -22,7 +22,7 @@
           "matrix_stride": null,
           "name": "__member0",
           "offset": 0,
-          "type": "_10282"
+          "type": "_10265"
         }
       ],
       "name": "sunRows"
@@ -142,7 +142,7 @@
           "matrix_stride": null,
           "name": "__member0",
           "offset": 0,
-          "type": "_12383"
+          "type": "_12367"
         }
       ],
       "name": "poolLights"
