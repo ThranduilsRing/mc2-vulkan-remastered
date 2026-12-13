@@ -875,6 +875,12 @@ bool emitBrainClearMoveIntent(MechBrainRuntime* runtime, int warriorId) {
 bool emitBrainTargetPolicyIntent(MechBrainRuntime* runtime, int warriorId,
                                  long slot, long type, long p1, long p2, long p3) {
     if (!runtime) return false;
+    if (slot < 0 || slot >= kBrainTargetPrioritySlots) {
+        std::fprintf(stderr, "[BRAIN_INTENT_TARGETPRIORITY_SLOT_REJECT] wid=%d slot=%ld max=%d\n",
+                     warriorId, slot, kBrainTargetPrioritySlots);
+        std::fflush(stderr);
+        return false;
+    }
     if (runtime->pendingIntentCount >= kBrainIntentCap) {
         std::fprintf(stderr, "[BRAIN_INTENT_EMIT_OVERFLOW] wid=%d order=TARGET_POLICY cap=%d\n",
                      warriorId, kBrainIntentCap);
