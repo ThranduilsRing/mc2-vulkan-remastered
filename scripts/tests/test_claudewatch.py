@@ -215,6 +215,19 @@ def test_pass_once_logs_install_gc_to_w135(tmp_path):
     assert any("install gc freed" in ln for ln in r["lines"])
 
 
+def test_pass_once_logs_farm_starts_and_survives_a_farm_fault(tmp_path):
+    p = wd.Paths(tmp_path)
+    r = wd.pass_once(p, now=NOW, readings=readings(), actions={"farm": lambda: (True, "laptop started X on origin/main abc\nmac started Y on origin/main abc")})
+    w = p.w135.read_text(encoding="utf-8")
+    assert "WATCHDOG AUTO farm laptop started X" in w and "WATCHDOG AUTO farm mac started Y" in w
+    p2 = wd.Paths(tmp_path / "b")
+
+    def boom():
+        raise RuntimeError("farm exploded")
+    r = wd.pass_once(p2, now=NOW, readings=readings(), actions={"farm": boom})   # the pass finishes and says so
+    assert "AUTO farm farm feeder failed: RuntimeError: farm exploded" in p2.w135.read_text(encoding="utf-8")
+
+
 def test_ssh_pool_never_waits_on_the_quiet_xtx_lease(tmp_path, monkeypatch):
     """12-11 16:45-17:26: every box ssh call sat out an XTX timing run's quiet lease (build_tokens.acquire), the 90 s child timeout killed the heartbeat write.
     Since 12-11 22:50 no build waits on the lease at all (builds are BELOW_NORMAL on the compile cores)."""
