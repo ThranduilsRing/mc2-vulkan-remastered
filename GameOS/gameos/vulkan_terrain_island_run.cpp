@@ -503,6 +503,7 @@ struct TerrainRecPlan {
     VkBuffer drawBuf = VK_NULL_HANDLE; VkDeviceAddress recBase = 0; VkDeviceSize cmdBase = 0;
     std::vector<Run> patchRuns, skirtRuns;
     mc2vk::LightLists::Pending lightLists;
+    TerrainCacheBake cacheBake;   // TERRAIN-CACHE-PROTO: tiles drawn before the terrain pass
     VkQueryPool timerPool = VK_NULL_HANDLE; uint32_t timerCount = 0;
 };
 // Pure vkCmd half of the terrain pass; runs on a Render-pool worker via VulkanContext::submitRecorded.
@@ -516,6 +517,7 @@ static bool record_terrain_cmds(const TerrainRecPlan& p, VkCommandBuffer cb) {
         MC2_VK_GPU_SCOPE(listsScope, cb, "VKIsl.LightLists");
         p.lightLists.recordCmds(cb);
     }
+    if (p.cacheBake) terrainCacheRecord(*p.ctx, cb, p.cacheBake, p.playout, p.set, p.dynOffs);
     if (!p.embedded) vk_render_pass_timer::Begin(cb, gos_render_pass_timer::Pass_TerrainChunk);
 
     // VK-DRAW-PERF-1: reset the query pool (outside the render pass) + stamp pass-start.
@@ -577,10 +579,11 @@ static bool record_terrain_cmds(const TerrainRecPlan& p, VkCommandBuffer cb) {
 static bool record_terrain(TerrainIsland* s, mc2vk::VulkanContext& rctx, uint32_t par, int w, int h,
                            const uint32_t (&dynOffs)[4], TerrainRecordState& st,
                            unsigned long& drawnOut, unsigned long& skirtDrawnOut, mc2vk::VulkanContext::RecordFn& recordOut,
-                           const mc2::waterplanar::Target* reflected = nullptr) {
+                           const mc2::waterplanar::Target* reflected = nullptr, TerrainCacheBake cacheBake = {}) {
     // Prepare half (main): the record cache, the draw-buffer growth and upload, the light-list descriptors and the gpu-timer pool claim. The recording is
     // returned as a callback over copied handles (VulkanContext::submitRecorded): it touches nothing of the island.
     TerrainRecPlan plan;
+    plan.cacheBake = std::move(cacheBake);
     { mc2_hitch2::Scope c("terrain.rt.lightLists"); plan.lightLists = s->lightLists.claim(rctx, par); }
     if (!reflected) { plan.timerCount = s->gpuTimer.count; plan.timerPool = s->gpuTimer.claim(); }
     std::copy_n(g_prefixClearColor, 4, plan.clearColor);
@@ -895,7 +898,8 @@ static int run_terrain(int w, int h, TerrainIsland* supplied = nullptr,
         s->sunSet = s->sunSets[par].set();
     }
     const TerrainPipelineRecipe specRecipe{s->device, s->vert.get(), useSun ? s->sunFrag.get() : s->frag.get(), s->playout.get(),
-        s->colorRes->format, s->normalRes->format, s->depthRes->format, common.csmDebugMode, target != nullptr, false, rctx.tracker().frameNo()};
+        s->colorRes->format, s->normalRes->format, s->depthRes->format, common.csmDebugMode, target != nullptr, false, rctx.tracker().frameNo(),
+        s->materialCache != nullptr};
     auto& variants = useSun ? s->sunVariants : s->specVariants;
     const auto* variant = variants.select(specKey, mc2::gate::get<"MC2_TERRAIN_SPEC">(),
         [specRecipe, specKey] {
@@ -947,6 +951,8 @@ static int run_terrain(int w, int h, TerrainIsland* supplied = nullptr,
     // downstream native islands chain Vulkan-owned). The old hybrid arm
     // (BeginFrame x3 + glInteropSignalToVk x3 + vk2gl signal sems + glInteropWaitFromVk)
     // was deleted. VK-TERRAIN-FENCE-DEFER-1: beginFrame is HOISTED above the UBO fill.
+    TerrainCacheBake cacheBake;
+    if (!target && s->materialCache) cacheBake = terrainCacheUpdate(s, feed, common, par);
     const clk::time_point tRender0 = clk::now();
     ZoneNamedN(zTerrRec, "VK-terrain-record-submit", true);   // VK-FLIP-FIELD-REPORT-1: CPU record+queue-submit (to fn return)
     // TERRAIN-HIRES-NEAR-DIAG: diagonal-fitted mode-1 meshes are keyed to one bake; a rebake (rare) drops them.
@@ -999,7 +1005,7 @@ static int run_terrain(int w, int h, TerrainIsland* supplied = nullptr,
     unsigned long drawn = 0, skirtDrawn = 0;
     mc2vk::VulkanContext::RecordFn record;
     { mc2_hitch2::Scope recordScope("terrain.recordTerrain");
-    if (!record_terrain(s, rctx, par, w, h, dynOffs, rec, drawn, skirtDrawn, record, target)) { setFallback("record_failed"); s->disabled = true; return 0; } }
+    if (!record_terrain(s, rctx, par, w, h, dynOffs, rec, drawn, skirtDrawn, record, target, std::move(cacheBake))) { setFallback("record_failed"); s->disabled = true; return 0; } }
     if (target) {
         target->ground = s->groundFrame;
         *reflectedRecord = std::move(record);

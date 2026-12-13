@@ -463,6 +463,10 @@ std::optional<float> read_scalar(mc2::czstring obj, mc2::czstring key) {
     return v;
 }
 
+// Bookmark file key "triggerSimFrame": fire the sweep at this fixed-clock sim frame instead of a render frame. Render frames include
+// loading, so two launches reach render frame N at different mission times; an A/B needs the same sim frame.
+long g_triggerSimFrame = 0;
+
 bool load_bookmarks(mc2::czstring path, std::string& missionOut,
                     std::vector<Bookmark>& out) {
     FILE* f = fopen(path, "rb");
@@ -474,6 +478,10 @@ bool load_bookmarks(mc2::czstring path, std::string& missionOut,
     size_t rd = fread(&txt[0], 1, static_cast<size_t>(len), f);
     fclose(f);
     txt.resize(rd);
+
+    if (const size_t key = txt.find("\"triggerSimFrame\""); key != std::string::npos)
+        if (const size_t colon = txt.find(':', key); colon != std::string::npos)
+            g_triggerSimFrame = strtol(txt.c_str() + colon + 1, nullptr, 10);
 
     // mission
     const char* m = strstr(txt.c_str(), "\"mission\"");
@@ -939,14 +947,17 @@ void onPostRenderFrame(unsigned int frame, int sceneW, int sceneH) {
             // counter. Render frames also tick through the mission load (its length varies with async streaming:
             // 27 s vs 51 s loads), so "render frame 431" was sim tick 105..247 run to run and every animated
             // source (water, units, mech gestures) sat at a different phase. Sim tick N is the same state every run.
-            const long trigNow = SmokeMode::fixedTimestepEnabled()
+            // A bookmark file key "triggerSimFrame" (g_triggerSimFrame > 0) pins the sweep to that sim tick explicitly.
+            const bool simPin = g_triggerSimFrame > 0;
+            const long trigTarget = simPin ? g_triggerSimFrame : g_replay.triggerFrame;
+            const long trigNow = (simPin || SmokeMode::fixedTimestepEnabled())
                 ? static_cast<long>(SmokeMode::fixedClockSeconds() * 30.0 + 0.5)
                 : static_cast<long>(frame);
             constexpr long kSimStallFrames = 3000;   // a mission whose sim never ticks must still capture, loudly
-            const bool simStalled = static_cast<long>(frame) >= g_replay.triggerFrame + kSimStallFrames;
-            if (trigNow < g_replay.triggerFrame && !simStalled) return;
-            if (simStalled && trigNow < g_replay.triggerFrame)
-                mc2::fmt::print_err("[VISUAL_CAPTURE v1.5] WARN sim stalled at tick {:d} (< trigger {:d}) after {:d} render frames; capturing anyway, NOT deterministic\n", mc2::fmt::as_i32(trigNow), mc2::fmt::as_i32(g_replay.triggerFrame), mc2::fmt::as_i32(static_cast<long>(frame)));
+            const bool simStalled = static_cast<long>(frame) >= trigTarget + kSimStallFrames;
+            if (trigNow < trigTarget && !simStalled) return;
+            if (simStalled && trigNow < trigTarget)
+                mc2::fmt::print_err("[VISUAL_CAPTURE v1.5] WARN sim stalled at tick {:d} (< trigger {:d}) after {:d} render frames; capturing anyway, NOT deterministic\n", mc2::fmt::as_i32(trigNow), mc2::fmt::as_i32(trigTarget), mc2::fmt::as_i32(static_cast<long>(frame)));
             g_replay.triggered = true;
             // Save + freeze the sim BEFORE the first settle window. From here on
             // scenarioTime and all unit/sensor/collision updates are frozen, so
