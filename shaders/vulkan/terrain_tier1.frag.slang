@@ -1,4 +1,5 @@
 #define PREC
+#define TERRAIN_COMPATIBILITY 1
 // LOD terrain patches co-write the shared scene GBuffer in place.
 // MRT0: opaque colormap with cement, material detail, shadows and local lighting.
 // MRT1: flat-up normal plus alpha=1, the terrain's self-shadowed receiver class.
@@ -19,7 +20,6 @@
 #include "terrain/noise.slang"   // VK-PARITY-F3: fbm() for the GL colour break-up (terrain_lod_chunk.frag:1839)
 float3 mv_lampPoolNormal(float3 wp, float3 macroN, float lod);
 #define TLP_LAMP_NORMAL mv_lampPoolNormal
-#define TERRAIN_COMPATIBILITY 1
 #include "terrain/terrain_frame.slang"   // TerrainFrameUBO + set-0 resources + CSM shadow helpers
 [[vk::constant_id(38)]] const int kSp_debugView = 1;
 #define DV_ENABLED (kSp_debugView != 0)
@@ -634,7 +634,7 @@ void main([[vk::location(0)]] float3 worldPos,
         // The map's own ground colour at this spot, lifted and pulled toward the sand hue: a warm tropical, a grey northern or a
         // desert beach each keeps its own cast, and the colormap's detail survives (it is not replaced by a constant).
         float3 cmChroma = baseColor / max(lbS, 0.02);
-        float3 sandChroma = SAND_HUE / dot(SAND_HUE, float3(0.299, 0.587, 0.114));
+        float3 sandChroma = float3(1.10309517, 0.997552097, 0.742205977); // GLSL SAND_HUE / luma
         float3 sandCol = lS * lerp(clamp(cmChroma, float3(0.5), float3(1.7)), sandChroma, 0.5);
 #else
         float3 sandCol = SAND_HUE * (lS / dot(SAND_HUE, float3(0.299, 0.587, 0.114)));
@@ -907,7 +907,7 @@ void main([[vk::location(0)]] float3 worldPos,
                         slFoam *= lerp(1.0, clamp(sl.b, 0.0, 1.0), sl.a);
                     }
                 }
-                float slopeAtten = clamp((N.z - 0.940) / (0.978 - 0.940), 0.0, 1.0);   // full at 12 deg, zero at 20 deg
+                float slopeAtten = clamp((N.z - 0.940) / 0.038, 0.0, 1.0);   // full at 12 deg, zero at 20 deg
                 float4 slW = materialW; float slSnow = materialSnow;
                 slW = lerp(slW, float4(0.0, 0.0, 0.0, 1.0), F3pc);
                 slSnow *= (1.0 - F3pc);

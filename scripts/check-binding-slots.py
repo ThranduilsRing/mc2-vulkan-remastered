@@ -252,7 +252,7 @@ def scan_glsl(root):
 
 RE_SLANG_BINDING = re.compile(
     r"\[\[\s*vk::binding\s*\(\s*(\w+)\s*,\s*(\w+)\s*\)\s*\]\]\s*"
-    r"(?:readonly\s+)?(\w+)\s*(?:<\s*([^;]+?)\s*>)?\s+(\w+)\s*(?:\[[^]]*\])?\s*;")
+    r"(?:(?:readonly|globallycoherent)\s+)?(\w+)\s*(?:<\s*([^;]+?)\s*>)?\s+(\w+)\s*(?:\[[^]]*\])?\s*;")
 # Slang element type -> the GLSL block role the C++ layout census names.
 SLANG_BUFFER_ROLES = {"OverlayFrame": "TerrainFrameUBO", "MechFrameUBO": "MechFrameUBO", "GpuMechInstance": "InstanceBuffer",
                     "GpuMechBone": "BoneBuffer", "ObjectLights": "LightsData"}

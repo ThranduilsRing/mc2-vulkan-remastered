@@ -4,8 +4,7 @@
 // fade, light z, time) come from the cull parameters; its own fragment stage writes opaque cutout depth and normals.
 // Native Slang port of vfx_vegetation.vert -- interface preserved exactly (locations 0..9,
 // set 0 binding 0, set 2 bindings 0..3) -- see SLANG-CONVERT batch 07. The GLSL
-// `invariant gl_Position` emits no Invariance decoration in the baseline (verified in
-// disassembly), so none is spelled here; depth/shade equality comes from identical code.
+// `invariant gl_Position` decoration for depth/shade equality is restored by slang_compile.
 // Early-out slots (unfilled/fringe) zero-init the other outputs (GLSL leaves them
 // unwritten; the position is off-clip so no fragment reads them).
 struct VfxVsParams {

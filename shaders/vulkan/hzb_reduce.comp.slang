@@ -7,16 +7,16 @@
 // Phase 2: the LAST group to finish (global atomic counter) reduces level 6 down to the 1x1 level.
 // Native Slang port of hzb_reduce.comp -- interface preserved exactly (16x16 workgroup, set 0
 // bindings 0/1/2, push constants) -- see SLANG-CONVERT batch 06. GLSL memoryBarrier() (device
-// scope) is AllMemoryBarrier(); barrier() is GroupMemoryBarrierWithGroupSync().
+// scope) keeps the full GLSL storage mask; barrier() is GroupMemoryBarrierWithGroupSync().
 
 [[vk::binding(0, 0)]]
 Sampler2D<float4> uDepth;
 // Slot i is level i (slot 0 unused). Constant indices only: dynamic image-array indexing is not an enabled device feature.
 [[vk::image_format("r32f")]]
 [[vk::binding(1, 0)]]
-RWTexture2D<float> uLevel[16];
+globallycoherent RWTexture2D<float> uLevel[16];
 [[vk::binding(2, 0)]]
-RWStructuredBuffer<uint> uCounter;   // Counter.doneGroups at word 0 (GLSL std430 block, 4 bytes)
+globallycoherent RWStructuredBuffer<uint> uCounter;   // Counter.doneGroups at word 0 (GLSL std430 block, 4 bytes)
 
 struct Params {
     int2  depthSize;   // level-0 extent
@@ -88,6 +88,11 @@ float depthAt(int2 p) {
     return uDepth.Load(int3(min(p, params.depthSize - 1), 0)).r;
 }
 
+void deviceBarrier() {
+    uint device = 1u, allMemory = 0xd48u; // AcquireRelease | Uniform | Workgroup | AtomicCounter | Image
+    spirv_asm { OpMemoryBarrier $device $allMemory };
+}
+
 [shader("compute")]
 [numthreads(16, 16, 1)]
 void main(uint3 groupThreadId : SV_GroupThreadID, uint3 groupId : SV_GroupID, uint tid : SV_GroupIndex)
@@ -143,7 +148,7 @@ void main(uint3 groupThreadId : SV_GroupThreadID, uint3 groupId : SV_GroupID, ui
 
     // Phase 2 hand-off: the last group to arrive owns the levels above 6. Every group's level-6 texel is published first.
     if (params.levels <= 7u) return;
-    AllMemoryBarrier();
+    deviceBarrier();
     GroupMemoryBarrierWithGroupSync();
     if (tid == 0u) {
         uint arrived;
@@ -153,7 +158,7 @@ void main(uint3 groupThreadId : SV_GroupThreadID, uint3 groupId : SV_GroupID, ui
     }
     GroupMemoryBarrierWithGroupSync();
     if (lastGroup == 0u) return;
-    AllMemoryBarrier();
+    deviceBarrier();
 
     for (uint lvl = 7u; lvl < params.levels; ++lvl) {
         const int2 dst = levelSize(lvl);
@@ -168,7 +173,7 @@ void main(uint3 groupThreadId : SV_GroupThreadID, uint3 groupId : SV_GroupID, ui
             v = min(v, loadLevel(lvl - 1u, min(s + int2(1, 1), srcHi)));
             storeLevel(lvl, p, v);
         }
-        AllMemoryBarrier();
+        deviceBarrier();
         GroupMemoryBarrierWithGroupSync();
     }
 }

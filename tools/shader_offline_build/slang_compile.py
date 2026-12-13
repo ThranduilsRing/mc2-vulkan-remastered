@@ -109,7 +109,7 @@ def source_bundle(src: Path):
 
 RESOURCE_RE = re.compile(
     r'(?:\[\[\s*vk::binding\s*\(\s*(\d+)\s*,\s*(\d+)\s*\)\s*\]\]\s*)?'
-    r'(?:readonly\s+)?\b(ConstantBuffer|GLSLShaderStorageBuffer|RaytracingAccelerationStructure|(?:RW)?StructuredBuffer|(?:RW)?ByteAddressBuffer|'
+    r'(?:(?:readonly|globallycoherent)\s+)?\b(ConstantBuffer|GLSLShaderStorageBuffer|RaytracingAccelerationStructure|(?:RW)?StructuredBuffer|(?:RW)?ByteAddressBuffer|'
     r'(?:RW)?Texture\w*|Sampler\d\w*|SamplerState|SamplerComparisonState)'
     r'\s*(?:<([^;]+?)>)?\s+(\w+)\s*(?:\[[^]]*\])?\s*;')
 
@@ -248,8 +248,8 @@ def validate_abi(raw, root=ROOT, check_bindings=False):
     return errors
 
 
-def _prop_decorations(out: Path, stage: str):
-    """Restore Vulkan annotations lost by slangc on the prop entry points.
+def _graphics_decorations(out: Path, stage: str):
+    """Restore Vulkan annotations lost by slangc on the graphics entry points.
 
     Slang drops Invariant on SV_Position and marks descriptor access chains
     NonUniform but not their loaded sampled images. Keep the instruction stream
@@ -279,12 +279,14 @@ def _prop_decorations(out: Path, stage: str):
         # Vulkan requires NonUniform on the sampled object itself.
         wanted = {(result, 5300) for result, ptr in loads if (ptr, 5300) in annotations}
     if not wanted or first_decorate is None:
-        raise ValueError('missing prop position or nonuniform texture access')
+        raise ValueError('missing position or nonuniform texture access')
     extra = b''.join(struct.pack('<3I', (3 << 16) | 71, *a) for a in sorted(wanted - annotations))
     at = first_decorate * 4
     # SampledImageArrayNonUniformIndexing, already required by the GLSL path.
     cap = struct.pack('<2I', (2 << 16) | 17, 5307) if stage == 'frag' and 5307 not in capabilities else b''
     out.write_bytes(data[:20] + cap + data[20:at] + extra + data[at:])
+
+
 def _invariant_position(out: Path):
     """Preserve GLSL invariant gl_Position for the matched depth/color passes.
 
@@ -339,13 +341,14 @@ def compile_slang(exe, src: Path, stage: str, out: Path, entry="main",
         return False, str(e)
     ok = r.returncode == 0 and out.exists()
     if ok and src.name in ('color_prop_tier1.vert.slang', 'color_prop_tier1.frag.slang',
-                           'color_prop_tier1_rt.frag.slang'):
+                           'color_prop_tier1_rt.frag.slang', 'shadow_prop_alpha.frag.slang',
+                           'vfx_indexed.frag.slang'):
         try:
-            _prop_decorations(out, stage)
+            _graphics_decorations(out, stage)
         except (OSError, ValueError, struct.error) as e:
             out.unlink(missing_ok=True)
             return False, str(e)
-    if ok and src.name in ("mech_depth.vert.slang", "mech_tier1.vert.slang", "terrain_tier1.vert.slang", "terrain_tier1_skirt.vert.slang"):
+    if ok and src.name in ("mech_depth.vert.slang", "mech_tier1.vert.slang", "vfx_vegetation.vert.slang", "terrain_tier1.vert.slang", "terrain_tier1_skirt.vert.slang"):
         if not _invariant_position(out):
             out.unlink()
             return False, f"{src}: expected one standalone SPIR-V BuiltIn Position"

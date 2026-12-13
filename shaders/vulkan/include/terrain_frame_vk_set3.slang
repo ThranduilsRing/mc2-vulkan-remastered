@@ -37,7 +37,7 @@ float sunShadowFloor(float dayFloor) { return lerp(dayFloor, 1.0, moverFrame.lig
 float moverShadowFloor(float dayFloor) { return lerp(dayFloor, 1.0, moverFrame.light.z); }
 
 float moverCompare(float2 uv, float depth) {
-    float4 taps = step(float4(depth), moverShadowMap.Gather(uv, 0));
+    float4 taps = step(float4(depth), moverShadowMap.GatherRed(uv));
     float2 f = frac(uv / moverFrame.params.w - 0.5);
     return lerp(lerp(taps.w, taps.z, f.x), lerp(taps.x, taps.y, f.x), f.y);
 }
@@ -68,7 +68,7 @@ float moverVisibilityEx(float3 worldPos, float3 N, float slopeBias) {
     for (int y = -1; y <= 1; ++y) {
         for (int x = -1; x <= 1; ++x) {
             float2 offset = float2(x, y) * search;
-            float4 depths = moverShadowMap.Gather(pc.xy + offset * worldToUV, 0);
+            float4 depths = moverShadowMap.GatherRed(pc.xy + offset * worldToUV);
             // Mask the gathered vector instead of looping over dynamic components.
             // Keep the scalar accumulation order so blocker depth and count agree.
             float4 d = (float4(pc.z) - depths) / moverFrame.params.y;
@@ -94,7 +94,7 @@ float moverVisibilityEx(float3 worldPos, float3 N, float slopeBias) {
     // Rotate the same Vogel direction by its constant step; evaluate the
     // pixel's sine/cosine once instead of once for every filter sample.
     float2 direction = float2(cos(rotation), sin(rotation));
-    const float2 turn = float2(cos(2.39996323), sin(2.39996323));
+    const float2 turn = float2(-0.737368882, 0.67549032); // glslang-folded cos/sin of 2.39996323
     for (int i = 0; i < count; ++i) {
         float r = sqrt((float(i) + 0.5) / float(count)) * radius;
         visibility += moverCompare(pc.xy + r * direction * worldToUV, pc.z - bias);

@@ -73,7 +73,11 @@ float2 worldPatchField(float2 worldXY, float footprintWU) {
     // 512x512 spatial samples over 128x128 value-noise cells: threshold means
     // 0.20043 (dry) and 0.20630 (green). Keep their asymmetric contribution.
     float speckFade = wpnFade(footprintWU, WPN_SPECK_WU);
+#if defined(TERRAIN_COMPATIBILITY) || defined(MC2_TERRAIN_FRAME_VK_SET3_SLANG)
+    float speckMean = 0.120258 * (1.0 - dry) - 0.35 * 0.20630 * dry; // folded before rounding in GLSL
+#else
     float speckMean = 0.60 * 0.20043 * (1.0 - dry) - 0.35 * 0.20630 * dry;
+#endif
     float speckTerm = speckMean;
     if (speckFade > 0.0) {
         float speck = wpn_value(mul(glsl_mat2(0.60, -0.80, 0.80, 0.60), worldXY) / WPN_SPECK_WU + float2(-7.7, 29.3));

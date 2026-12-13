@@ -2,7 +2,14 @@
 // WHY: the terrain shader family was ported from GLSL; these keep the ported arithmetic identical (mod() sign rule, texture size queries).
 #ifndef MC2_GLSL_COMPAT_SLANG
 #define MC2_GLSL_COMPAT_SLANG
+#if defined(TERRAIN_COMPATIBILITY) || defined(MC2_TERRAIN_FRAME_VK_SET3_SLANG)
+// Preserve GLSL mod at cell boundaries. A reciprocal multiply can cross a seam.
+float glsl_mod(float x, float y) {
+    return spirv_asm { result : $$float = OpFMod $x $y };
+}
+#else
 float  glsl_mod(float x, float y) { return x - y * floor(x / y); }
+#endif
 float2 glsl_mod(float2 x, float y) { return x - y * floor(x / y); }
 float2 glsl_mod(float2 x, float2 y) { return x - y * floor(x / y); }
 float3 glsl_mod(float3 x, float y) { return x - y * floor(x / y); }
@@ -16,7 +23,7 @@ int bufLength(StructuredBuffer<uint> b) { uint n, stride; b.GetDimensions(n, str
 // Plain component-zero gather, with no offset operand or ImageGatherExtended
 // requirement on the compatibility path.
 float4 terrainGatherRed(Sampler2D<float4> source, float2 uv) {
-#ifdef TERRAIN_OVERLAY_RECEIVER
+#if defined(TERRAIN_OVERLAY_RECEIVER) || defined(MC2_TERRAIN_FRAME_VK_SET1_SLANG) || defined(MC2_TERRAIN_FRAME_VK_SET3_SLANG)
     int component = 0;
     return spirv_asm { result : $$float4 = OpImageGather $source $uv $component };
 #else

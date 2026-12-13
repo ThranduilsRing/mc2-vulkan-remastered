@@ -89,7 +89,7 @@ void main(uint3 tid : SV_DispatchThreadID, uint3 groupID : SV_GroupID, uint lane
             float2 o = ((float2(i, j) + 0.5 + 0.5 * (jitter - 0.5)) / float2(8.0, float(searchRows)) * 2.0 - 1.0) * search;
             // GLSL textureGather and Slang Gather both lower to OpImageGather on the same
             // component; every use below sums all four texels, so component order cannot matter.
-            float4 g = u_windowDepth.Gather(uv + o / extent, 0);
+            float4 g = u_windowDepth.GatherRed(uv + o / extent);
             float reach = length(o) - uB.windowInfo.z;
             for (int k = 0; k < 4; ++k) {
                 total += 1.0;
@@ -99,7 +99,7 @@ void main(uint3 tid : SV_DispatchThreadID, uint3 groupID : SV_GroupID, uint lane
         }
     }
     {   // the texel under P itself, so a thin caster between search taps is never missed
-        float4 g = u_windowDepth.Gather(uv, 0);
+        float4 g = u_windowDepth.GatherRed(uv);
         for (int k = 0; k < 4; ++k) {
             total += 1.0;
             if (g[k] < zr - bias) { found += 1.0; sumD += (zr - g[k]) * range; }
