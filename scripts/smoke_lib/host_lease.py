@@ -910,6 +910,77 @@ def _reclaim_idle(live, engines, log):
     return keep
 
 
+# ---------------------------------------------------------------- XTX timing reservation (owner 12-12)
+# WHY: an exclusive timing window needs every slot free at once, and lanes keep taking new slots, so the timing run starved (2 attempts,
+# both NOT RUN). A timing run posts ONE reservation first; while it is live NEW leases (any acquire: run_smoke, nofocus launches, gate rows,
+# batch holds) wait, existing holders finish normally, then the timing run takes the exclusive window and drops the reservation (the
+# exclusive lease itself keeps the rest out). Stale-safe: the record dies with its process and expires after RESERVE_TTL_S.
+RESERVE_TTL_S = float(os.environ.get("MC2_TIMING_RESERVE_TTL_S") or 300)
+
+
+def reserve_path() -> Path:
+    return lease_path().with_suffix(".timing_reserve.json")
+
+
+def timing_reservation(now: Optional[float] = None) -> Optional[dict]:
+    """The live timing reservation (any process), else None. Dead owner or past expiry = no reservation."""
+    rec = _read(reserve_path())
+    now = time.time() if now is None else now
+    if rec and _holder_alive(rec) and now < float(rec.get("expires", 0)):
+        return rec
+    return None
+
+
+def reserved_by_other() -> Optional[dict]:
+    """The live reservation of another lane. Its own process and its descendants (a timed gate row's game launcher) are not 'other'."""
+    rec = timing_reservation()
+    return rec if rec and rec.get("pid") != os.getpid() and rec.get("pid") not in _ancestor_pids() else None
+
+
+def reserve_timing(label: str, ttl_s: Optional[float] = None) -> bool:
+    """Post the reservation (one at a time, host wide). True when this process holds it afterwards."""
+    ttl = RESERVE_TTL_S if ttl_s is None else ttl_s
+    with _queue_lock():
+        cur = timing_reservation()
+        if cur and cur.get("pid") != os.getpid():
+            return False
+        now = time.time()
+        _write_record(reserve_path(), {"pid": os.getpid(), "created": child_registry.process_create_time(os.getpid()),
+                                       "label": label, "since": (cur or {}).get("since", now), "expires": now + ttl})
+        return True
+
+
+def release_timing_reservation() -> None:
+    with _queue_lock():
+        rec = _read(reserve_path())
+        if rec and rec.get("pid") == os.getpid():
+            _retry_file_change(reserve_path().unlink, missing_ok=True)
+
+
+def busy_holders() -> list:
+    """Live lease records this process does not own (not itself, not its own batch / ancestor's batch): who a timed run must wait out."""
+    return [r for _, r in _records() if r and _holder_alive(r) and not _ours(r) and not _parent_batch(r)]
+
+
+def unleased_lane_engines(holders: list) -> List[Tuple[int, str]]:
+    """Lane engines (not headless) running with no live lease record behind them: a batch that hit its cap, a reclaimed holder or an
+    orphan outlives its record. They hold the GPU invisibly, so an exclusive (timing) window waits for them like for a holder."""
+    if redirected():
+        return []
+    out = []
+    for pid, image in child_registry.engine_processes():
+        if not host_os.is_lane_image(child_registry.image_path(pid)) or _managed_engine(pid, holders):
+            continue
+        try:
+            import psutil
+            if "--headless" in psutil.Process(pid).cmdline():
+                continue
+        except Exception:  # noqa: BLE001 unreadable: still counts
+            pass
+        out.append((pid, image))
+    return out
+
+
 def _wait_quiet_lease(label: str, timeout_s: Optional[float], log: Callable[[str], None]) -> None:
     """PERF-40: a lane game launch waits while an XTX timing run holds the quiet lease (bounded; the owner's games never get here)."""
     try:
@@ -955,6 +1026,9 @@ def acquire(label: str, *, wait: bool = True, timeout_s: Optional[float] = None,
     last_report = -REPORT_EVERY_S
     # Merge-gate stages and exclusive holds queue ahead of pass/fail runs; an exclusive at the head admits nobody behind it.
     priority = 0 if exclusive or os.environ.get("MC2_IN_GATE") == "1" else 1
+    if (timing_reservation() or {}).get("pid") == os.getpid():
+        priority = -1          # the timing run that posted the reservation goes first
+    res_logged = False
     ticket = {"pid": os.getpid(), "created": child_registry.process_create_time(os.getpid()), "exclusive": exclusive,
               "priority": priority, "label": label, "argv": sys.argv[:3], "cwd": os.getcwd()}
     granted = False
@@ -1002,7 +1076,9 @@ def acquire(label: str, *, wait: bool = True, timeout_s: Optional[float] = None,
                 if pc_adapter:
                     free = order_free_slots(free, slot_device, vram_usage_by_selector(), secondary)
                 legacy = any("slot" not in rec for _, rec in live) or (lease_path().exists() and _read(lease_path()) is None)
-                eligible = queue[0] == ticket and not (foreign and (not pc_adapter or exclusive)) and not legacy and not (priority == 1 and gate_window_blocks()) and (not live if exclusive else
+                reservation = reserved_by_other()
+                unleased = unleased_lane_engines([r for _, r in live]) if exclusive and queue[0] == ticket and not live and not reservation else []
+                eligible = queue[0] == ticket and not reservation and not unleased and not (foreign and (not pc_adapter or exclusive)) and not legacy and not (priority == 1 and gate_window_blocks()) and (not live if exclusive else
                             bool(free) and not any(r.get("exclusive") for _, r in live))
                 if eligible:
                     allocated = []
@@ -1034,7 +1110,13 @@ def acquire(label: str, *, wait: bool = True, timeout_s: Optional[float] = None,
                         _registered = True
                     return
                 holder = live[0][1] if live else (queue[0] if queue[0] != ticket else None)
-                why = ("a game this process did not start is running: " + ", ".join(f"{img} pid {pid}" for pid, img in foreign)
+                if reservation and not res_logged:
+                    res_logged = True
+                    log(f"[host-lease] {label}: new game leases pause while an XTX timing reservation is pending "
+                        f"({reservation.get('label')} pid {reservation.get('pid')}, expires in {max(0, float(reservation['expires']) - time.time()):.0f} s); existing holders finish first")
+                why = (f"an XTX timing reservation is pending ({reservation.get('label')} pid {reservation.get('pid')}); new leases wait" if reservation
+                       else "a lane engine runs with no lease record: " + ", ".join(f"{img} pid {pid}" for pid, img in unleased) if unleased
+                       else "a game this process did not start is running: " + ", ".join(f"{img} pid {pid}" for pid, img in foreign)
                        if foreign else "the host game lease is held by " + _describe(live[0][1] if live else (queue[0] if queue and queue[0] != ticket else None)))
             if not wait:
                 raise HostLeaseBusy(why + "; queued behind another lane")
