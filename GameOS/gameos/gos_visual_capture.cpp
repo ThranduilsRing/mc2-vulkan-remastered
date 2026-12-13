@@ -935,7 +935,18 @@ void onPostRenderFrame(unsigned int frame, int sceneW, int sceneH) {
         // (and all shader clocks) for the whole sweep, so every animated source
         // is held at the same frozen phase across bookmarks AND across runs.
         if (!g_replay.triggered) {
-            if (static_cast<long>(frame) < g_replay.triggerFrame) return;
+            // CAPTURE-DETERMINISM-2: under the fixed clock the trigger is a SIM tick count, not the render frame
+            // counter. Render frames also tick through the mission load (its length varies with async streaming:
+            // 27 s vs 51 s loads), so "render frame 431" was sim tick 105..247 run to run and every animated
+            // source (water, units, mech gestures) sat at a different phase. Sim tick N is the same state every run.
+            const long trigNow = SmokeMode::fixedTimestepEnabled()
+                ? static_cast<long>(SmokeMode::fixedClockSeconds() * 30.0 + 0.5)
+                : static_cast<long>(frame);
+            constexpr long kSimStallFrames = 3000;   // a mission whose sim never ticks must still capture, loudly
+            const bool simStalled = static_cast<long>(frame) >= g_replay.triggerFrame + kSimStallFrames;
+            if (trigNow < g_replay.triggerFrame && !simStalled) return;
+            if (simStalled && trigNow < g_replay.triggerFrame)
+                mc2::fmt::print_err("[VISUAL_CAPTURE v1.5] WARN sim stalled at tick {:d} (< trigger {:d}) after {:d} render frames; capturing anyway, NOT deterministic\n", mc2::fmt::as_i32(trigNow), mc2::fmt::as_i32(g_replay.triggerFrame), mc2::fmt::as_i32(static_cast<long>(frame)));
             g_replay.triggered = true;
             // Save + freeze the sim BEFORE the first settle window. From here on
             // scenarioTime and all unit/sensor/collision updates are frozen, so
