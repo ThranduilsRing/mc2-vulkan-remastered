@@ -392,7 +392,7 @@ struct _RoleOrders {
 
 //------------------------------------------------------------------------------------------
 
-inline constexpr int NUM_MEMORY_CELLS = 60;
+#include "brain_memory_limits.h"
 
 union _MemoryCell {
 	float						real;
@@ -1225,10 +1225,14 @@ class MechWarrior {
 		}
 
 		void setIntegerMemory (long index, long val) {
+			if (!isValidBrainMemoryCell(index))
+				return;	// out-of-range cell: reject, never write (loader fails the load and logs)
 			memory[index].integer = val;
 		}
 
 		void setRealMemory (long index, float val) {
+			if (!isValidBrainMemoryCell(index))
+				return;
 			memory[index].real = val;
 		}
 
