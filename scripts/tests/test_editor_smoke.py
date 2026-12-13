@@ -686,6 +686,7 @@ class EditorSmokeTests(unittest.TestCase):
                 self.assertFalse(smoke.dependency_manifest(temp, destination)["violations"])
 
     def test_stock_preparation_is_scratch_only_and_records_overlay_removal(self):
+        self.audit.stop()
         with scratch_directory() as temp:
             (temp / "system.cfg").write_bytes(b'[FastFiles]\nl NumFastFiles = 1\nst File0 = "art.fst"\n')
             (temp / "art.fst").write_bytes(b"archive")
@@ -698,13 +699,20 @@ class EditorSmokeTests(unittest.TestCase):
             allowed.write_bytes(b"derived")
             entry = (0, 5, 5, "data/art/buildings.csv", False, b"stock")
             allowance = {"data/stock-derived.pak": dict(sha256=smoke.hashlib.sha256(b"derived").hexdigest(), reason="stock packets")}
-            with patch.object(smoke, "fst_entries", return_value=[entry]), patch("builtins.print"):
+            reference = {"data/art/buildings.csv": smoke.hashlib.sha256(b"stock").hexdigest()}
+            with patch.object(smoke, "fst_entries", return_value=[entry]), patch("builtins.print"), patch.object(
+                    smoke, "reference_data_hash", side_effect=lambda ref, rel, size: reference.get(rel)):
                 smoke.prepare_stock_scratch(temp, temp / "preparation.json", allowance)
+                self.assertEqual(smoke.dependency_manifest(temp, temp / "dependencies.json", allowance)["violations"], [])
             self.assertEqual(catalog.read_bytes(), b"stock")
             self.assertFalse(cache.exists())
             self.assertEqual(allowed.read_bytes(), b"derived")
             changes = json.loads((temp / "preparation.json").read_text())["changes"]
             self.assertEqual({c["action"] for c in changes}, {"remove-nonstock-loose", "replace-from-stock"})
+            with patch.object(smoke, "fst_entries", return_value=[entry]), patch("builtins.print"), patch.object(
+                    smoke, "reference_data_hash", return_value=None):
+                smoke.prepare_stock_scratch(temp, temp / "preparation.json", allowance)
+            self.assertFalse(catalog.exists())   # stock bytes without provenance are not left loose: the audit would reject them
         with self.assertRaisesRegex(ValueError, "restricted"):
             smoke.prepare_stock_scratch(smoke.REPO.parent / "mc2-opengl/mc2-win64-v0.4c", smoke.REPO / "unused.json", {})
         with self.assertRaisesRegex(ValueError, "restricted"):  # a lane install is an install too
