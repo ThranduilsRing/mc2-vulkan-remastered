@@ -55,7 +55,7 @@ TEST_CASE("move grid: footprints ignore stale memory and clamp")
 		std::vector<MockFp> fps(2);
 		std::memset(fps.data(), fill, fps.size() * sizeof(MockFp));
 		FootprintStats st;
-		accumulateSpecialFootprints<MockCell, MockFp, 64>(grid.data(), side, fps.data(), 2, kNone, st);
+		accumulateSpecialFootprints<MockCell, MockFp, 64>(grid, side, fps, kNone, st);
 		CHECK(st.badSpecialIds == 2);
 		CHECK(st.truncatedCells == 0);
 		CHECK(fps[0].preNumCells == 0);
@@ -78,7 +78,7 @@ TEST_CASE("move grid: a 65-cell special truncates at 64")
 	for (int i = 0; i < 65; ++i) grid[i] = {1, 0, true};
 	std::vector<MockFp> fps(1);
 	FootprintStats st;
-	accumulateSpecialFootprints<MockCell, MockFp, 64>(grid.data(), side, fps.data(), 1, kNone, st);
+	accumulateSpecialFootprints<MockCell, MockFp, 64>(grid, side, fps, kNone, st);
 	CHECK(fps[0].numCells == 64);
 	CHECK(st.truncatedCells == 1);
 }

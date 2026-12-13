@@ -312,7 +312,7 @@ static bool s_moveInvalid = false;
 
 	mc2::movegrid::FootprintStats fpStats;
 	mc2::movegrid::accumulateSpecialFootprints<_ScenarioMapCellInfo, GameObjectFootPrint, MAX_GAME_OBJECT_CELLS>(
-		pInfo, moveSide, specialAreaFootPrints, numSpecials, SPECIAL_NONE, fpStats);
+		std::span<const _ScenarioMapCellInfo>(pInfo, (size_t)moveSide * moveSide), moveSide, std::span<GameObjectFootPrint>(footPrintStore), SPECIAL_NONE, fpStats);
 	printf("[MOVE_REBUILD v1] vertexSide=%d moveSide=%d specials=%ld truncatedCells=%ld badIds=%ld\n",
 	       vertexSide, moveSide, numSpecials, fpStats.truncatedCells, fpStats.badSpecialIds);
 	fflush(stdout);
