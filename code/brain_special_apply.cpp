@@ -265,11 +265,8 @@ void applySetTargetPriority(int wid, MechBrainRuntime* runtime, BrainVerbFrame& 
         mc2::fmt::print_err("[BRAIN_DISPATCH_TARGETPRIORITY_PARSE_FAIL] verb={} wid={:d}\n", mc2::fmt::safe(vp), mc2::fmt::as_i32(wid));
         std::fflush(stderr);
     } else if (runtime) {
-        if (!emitBrainTargetPolicyIntent(runtime, wid, args5[0], args5[1], args5[2], args5[3], args5[4])) {   // HUNT-022-01: out-of-range slot (or queue full)
-            mc2::fmt::print_err("[BRAIN_DISPATCH_TARGETPRIORITY_PARSE_FAIL] verb={} wid={:d}\n", mc2::fmt::safe(vp), mc2::fmt::as_i32(wid));
-            std::fflush(stderr);
-            return;
-        }
+        // HUNT-022-01: an out-of-range slot (or a full queue) emits nothing, so no EMIT line either.
+        if (!emitBrainTargetPolicyIntent(runtime, wid, args5[0], args5[1], args5[2], args5[3], args5[4])) return;
         mc2::fmt::print_err("[BRAIN_INTENT_EMIT] verb=UnitQuery.SetTargetpriority order=TARGET_POLICY slot={:d} type={:d} p1={:d} p2={:d} crit={:d} tick={:d} wid={:d}\n", mc2::fmt::as_i32(args5[0]), mc2::fmt::as_i32(args5[1]), mc2::fmt::as_i32(args5[2]), mc2::fmt::as_i32(args5[3]), mc2::fmt::as_i32(args5[4]), mc2::fmt::as_u32(getBrainTickIndex()), mc2::fmt::as_i32(wid));
         std::fflush(stderr);
     } else {
