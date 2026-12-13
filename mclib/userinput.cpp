@@ -278,7 +278,7 @@ void UserInput::syncNativeCursor()
 		static bool s_lastVis = false;
 		if (native != s_last || drawMouse != s_lastVis) {
 			s_last = native; s_lastVis = drawMouse;
-			MC2_LOG(Ui, Info, "[CURSOR_SHAPE] t={:d} state={:d} frame={:d} visible={:d}", mc2::fmt::as_i32(static_cast<long>(SDL_GetTicks() & 0x7fffffff)), mc2::fmt::as_i32(mouseState), mc2::fmt::as_i32(mouseFrame), mc2::fmt::as_i32(drawMouse ? 1 : 0));
+			MC2_LOG(Ui, Info, "[CURSOR_SHAPE] t={:d} state={:d} frame={:d} visible={:d} native={:d}", mc2::fmt::as_i32(static_cast<long>(SDL_GetTicks() & 0x7fffffff)), mc2::fmt::as_i32(mouseState), mc2::fmt::as_i32(mouseFrame), mc2::fmt::as_i32(drawMouse ? 1 : 0), mc2::fmt::as_i32(native ? 1 : 0));
 		}
 	}
 	graphics::set_native_cursor(native, drawMouse);
