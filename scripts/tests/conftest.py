@@ -120,7 +120,7 @@ def local_gate_host(monkeypatch):
     import merge_gate
     from smoke_lib import host_lease
 
-    monkeypatch.setattr(host_lease, "device_on_host", lambda name: name == "2070")
+    monkeypatch.setattr(host_lease, "gate_device", lambda *a, **k: ("2070", "nvidia geforce rtx 2070"))
     monkeypatch.setattr(merge_gate, "box_available", lambda *args: False)
 
 
