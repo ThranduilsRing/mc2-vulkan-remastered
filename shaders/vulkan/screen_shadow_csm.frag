@@ -98,7 +98,8 @@ void main() {
     float treeWeight = prop ? 1.0 : rtSunTreeWeight(worldPos.xy, u.terrainMaskTexel);
     if (u.terrainMaskTexel > 0.0 && u.enableShadows != 0 && sunTreesPresent != 0u && treeWeight > 0.0 && sunShadowFloor(0.4) < 0.999) {
         float baseShadow = prop ? 1.0 : objectStaticVisibility(treeFreeShadowMap,u.treeFreeLightMatrix,worldPos);
-        shadow = mix(shadow, min(baseShadow, rtSunTreeShadow(worldPos, N, 512.0)), treeWeight);
+        // The tree ray's result is never below the sun floor, so a tree-free shadow already at the floor is the minimum: no ray.
+        shadow = mix(shadow, baseShadow <= sunShadowFloor(0.4) ? baseShadow : min(baseShadow, rtSunTreeShadow(worldPos, N, 512.0)), treeWeight);
     }
     // Object receivers trace from their own surface, including at ground contact.
     // A mech is in the movers TLAS itself: its mover ray leaves the facet and fades in over the facet's terminator (the mechSoft fade the
@@ -110,7 +111,8 @@ void main() {
     // such a face sunlit (fog-shadow-fix-3: the compound walls read lit with the sun behind them).
     if (prop && dot(N, moverFrame.sun.xyz) <= 0.0) shadow = min(shadow, sunShadowFloor(0.4));
 #endif
-    if (u.enableDynamicShadows!=0) {
+    // The mover term is never below its floor: a result already at or under it cannot be lowered, so the gather is skipped.
+    if (u.enableDynamicShadows!=0 && shadow > moverShadowFloor(prop ? 0.4 : 0.55)) {
         float v=moverVisibilityEx(worldPos,N,prop?1.0:0.0);
         if (!prop && u.mechSoft>0.0)
             v=mix(1.0,v,smoothstep(0.0,0.15+0.30*u.mechSoft,max(dot(N,moverFrame.sun.xyz),0.0)));
