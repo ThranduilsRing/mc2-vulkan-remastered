@@ -326,6 +326,11 @@ bool campaignLayers(std::string_view key, ModLayers& layers, std::string& fit) {
     return true;
 }
 
+std::string baseOfCampaign(std::string_view mod) {
+    scan();
+    return baseFor(mod);
+}
+
 std::string activeBase() {
     scan();
     return base;
