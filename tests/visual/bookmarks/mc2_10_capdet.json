@@ -1,0 +1,9 @@
+{
+  "schema_v": 1,
+  "mission": "mc2_10",
+  "_note": "CAPTURE-DETERMINISM A/A poses: mc2_10 shore site at 12 and 25 deg pitch (copied from the PERF-51 water poses).",
+  "bookmarks": [
+    {"name": "capdet_w12", "pos": [-4416.0, -1984.0, 0.0], "rot": 73.75, "proj": 12.0, "alt": 850.0, "covers": ["water", "shoreline"]},
+    {"name": "capdet_w25", "pos": [-4416.0, -1984.0, 0.0], "rot": 73.75, "proj": 25.0, "alt": 850.0, "covers": ["water", "shoreline"]}
+  ]
+}

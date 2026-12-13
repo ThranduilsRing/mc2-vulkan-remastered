@@ -362,6 +362,9 @@ def main(argv=None) -> int:
     ap.add_argument("--duration", type=int, default=None,
                     help="per-bookmark timeout in seconds (default: trigger-aware launcher budget; "
                          "ends early when every PNG and sidecar is complete)")
+    ap.add_argument("--aa-check", action="store_true",
+                    help="CAPTURE-DETERMINISM-2: after the sweep, capture the same poses again from the same exe into <out>_aa and FAIL "
+                         "(exit 1) unless every PNG is byte-identical. The A/A guard for any pixel-identity proof.")
     ap.add_argument("--clean", action="store_true",
                     help="VISUAL-CAPTURE-CLEAN-1: declare MC2_VISUAL_CAPTURE_CLEAN=1 "
                          "(suppress HUD + movie-mode letterbox/fade on BOTH backends) "
@@ -465,6 +468,11 @@ def main(argv=None) -> int:
         print(f"[vv-capture] ERROR {e}", file=sys.stderr)
         return 4
 
+    if "MC2_FREEZE_MOVERS_AT" in declared_env:
+        print("[vv-capture] ERROR MC2_FREEZE_MOVERS_AT is retired and ignored by the exe; use MC2_UI_COMMAND_FILE with "
+              "'freeze_movers on <frame>' (re-written per arm) instead", file=sys.stderr)
+        logf.close()
+        return 4
     flag_keys = ({"MC2_VISUAL_CAPTURE_CLEAN"} if args.clean else set()) | (
         {"MC2_VISUAL_LIVE_SETTLE_SEC"} if args.live_settle_sec > 0 else set()) | (
         {"MC2_CAPTURE_FOCUS"} if args.focus is not None else set())
@@ -510,7 +518,42 @@ def main(argv=None) -> int:
     if any(p.get("render_options_disagree") for p in manifest["poses"]):
         print("[vv-capture] FAIL: the engine's render options differ from the harness reading of the install (see the log above)")
         return 1
-    return 0 if manifest["n_captured"] == manifest["n_requested"] else 1
+    rc = 0 if manifest["n_captured"] == manifest["n_requested"] else 1
+    if rc == 0 and args.aa_check:
+        rc = aa_check(manifest, install, files, out_dir, args, declared_env)
+    return rc
+
+
+def aa_check(manifest: dict, install: Path, files, out_dir: Path, args, declared_env) -> int:
+    """CAPTURE-DETERMINISM-2: re-run the sweep into <out>_aa and compare every PNG byte for byte against the first sweep."""
+    import shutil
+    aa_dir = out_dir.with_name(out_dir.name + "_aa")
+    if aa_dir.exists():
+        shutil.rmtree(aa_dir)
+    with open(out_dir / "capture_run_aa.log", "w", encoding="utf-8", errors="replace") as logf2:
+        capture_sweep(install, files, aa_dir, frame=args.frame, settle=args.settle, duration=args.duration,
+                      det_clock=not args.no_fixed_clock, show_window=args.show_window, logf=logf2,
+                      declared_env=declared_env or None)
+    first = {p.relative_to(out_dir).as_posix(): p for p in out_dir.rglob("*.png")}
+    second = {p.relative_to(aa_dir).as_posix(): p for p in aa_dir.rglob("*.png")}
+    bad = []
+    for name, p in sorted(first.items()):
+        q = second.get(name)
+        if q is None:
+            bad.append(f"{name}: missing from the second sweep")
+        elif p.read_bytes() != q.read_bytes():
+            bad.append(f"{name}: PNG differs run to run")
+    if not first:
+        bad.append("no PNGs to compare")
+    if bad:
+        for m in bad:
+            print(f"[vv-capture] FAIL A/A: {m}")
+        print(f"[vv-capture] FAIL A/A: two captures of the same exe and settings differ ({len(bad)} PNG(s)); a pixel-identity A/B on this "
+              f"setup proves nothing. Second sweep kept in {aa_dir}")
+        return 1
+    shutil.rmtree(aa_dir, ignore_errors=True)
+    print(f"[vv-capture] A/A PASS: {len(first)} PNG(s) byte-identical across two sweeps")
+    return 0
 
 
 if __name__ == "__main__":
