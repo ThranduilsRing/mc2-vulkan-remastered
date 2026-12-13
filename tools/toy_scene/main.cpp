@@ -19,6 +19,8 @@
 #include "vulkan_color_prop_island.h"
 #include "vulkan_mech_island.h"
 #include "vulkan_shadow_island_live.h"
+#include "static_caster_set.h"
+#include "gos_terrain_lod_chunk.h"
 #include "vulkan_water_island.h"
 #include "visual_tuning_profile.h"
 #include "mclib/msl.h"
@@ -976,6 +978,7 @@ int main(int argc, char** argv) {
         int32_t recipe = -1;
     };
     std::vector<RegisteredProp> registered;
+    bool staticBakeFed = false;
     std::vector<std::unique_ptr<TG_MultiShape>> forestShapes;
     uint32_t forestRng = 0x9e3779b9u;   // fixed seed: two runs place the same trees
     const auto forestNext = [&forestRng]() { forestRng ^= forestRng << 13; forestRng ^= forestRng >> 17; forestRng ^= forestRng << 5; return forestRng; };
@@ -1392,6 +1395,33 @@ int main(int argc, char** argv) {
                 if (entry.recipe >= 0) GpuStaticPropRegistry::setRecipePopulation(entry.recipe, entry.population);
             }
             GpuStaticPropRegistry::flush();
+            // The mission's static shadow preparation (Mission::init): the caster set of the registered props and the heights through the shared upload, so the
+            // game's bake runs and terrain shadowReady turns on. The shared grid puts vertex i at i * 128 - halfMap with halfMap = side * 64; the patch has its
+            // vertices at i * 128 - gHalf, so the field is the patch padded by one vertex on the top and left (edges replicated): side + 1, halfMap + 128 = side * 64 + 64.
+            if (!staticBakeFed && frameOne == false && gStep == 128.f && !registered.empty()) {
+                staticBakeFed = true;
+                const int padded = gSide + 1;
+                std::vector<float> field(size_t(padded) * padded);
+                for (int j = 0; j < padded; ++j)
+                    for (int i = 0; i < padded; ++i)
+                        field[size_t(j) * padded + i] = heights[size_t(std::max(j - 1, 0)) * gSide + std::max(i - 1, 0)];
+                gos_TerrainLodChunk_UploadHeightFull(field.data(), padded);
+                auto& set = mc2shadow::staticCasterSet();
+                set.beginRebuild();
+                uint32_t handle = 1;
+                for (const auto& entry : registered) {
+                    if (entry.recipe < 0) continue;
+                    mc2shadow::StaticCasterEntry e;
+                    e.owner = entry.shape;
+                    e.gameHandle = handle++;
+                    e.recipeIndex = entry.recipe;
+                    e.kind = mc2shadow::CasterKind::TerrainObject;
+                    e.objectClass = entry.population == GpuStaticPropPopulation::Tree ? mc2shadow::kObjectClassTree : -1;
+                    set.add(e);
+                }
+                set.endRebuild();
+                std::printf("toy_scene static_bake_fed casters=%zu field_side=%d\n", set.entries().size(), padded);
+            }
         }
         auto* post = getGosPostProcess();
         post->setMapHalfExtent(options.fogExtent >= 0.f ? options.fogExtent : gHalf);   // the patch is the map: fog and out-of-bounds shading key off its edge
