@@ -73,6 +73,21 @@ TEST_CASE("terrain_spec/mission-fixed quality states key the pipeline") {
     CHECK(terrainSpecKey(f).values() == terrainSpecKey(v).values());
     v = u; v.bakedDetail = 15; auto w = v; w.bakedDetail = 3; CHECK(terrainSpecKey(v) == terrainSpecKey(w));
 }
+TEST_CASE("terrain_spec/every concrete flag combination is valid and round trips") {
+    auto u = shipping();
+    std::set<std::pair<uint64_t, uint32_t>> seen;
+    for (int cd = 0; cd < 64; ++cd) {
+        u.concreteDetail = cd;
+        const auto k = terrainSpecKey(u);
+        REQUIRE(k.valid());
+        CHECK(k.values()[8] == (cd & ~32));      // spec ID 28 gets the full value
+        CHECK(k.cliffFlat() == ((cd >> 5) & 1)); // spec ID 37 stays independent
+        seen.insert({k.bits, k.quality});
+    }
+    CHECK(seen.size() == 64);
+    u.concreteDetail = 64; CHECK_FALSE(terrainSpecKey(u).valid());
+    u.concreteDetail = -1; CHECK_FALSE(terrainSpecKey(u).valid());
+}
 TEST_CASE("terrain_spec/key separates every shader state and round trips") {
     auto u = shipping();
     const auto key = terrainSpecKey(u);
@@ -96,6 +111,7 @@ TEST_CASE("terrain_spec/key separates every shader state and round trips") {
     }
     for (auto field : fields) for (int value : {-1,4}) {
         if (field == &TerrainFrameUBO::csmDebugMode) continue; // full signed 32-bit domain
+        if (field == &TerrainFrameUBO::concreteDetail && value == 4) continue; // 4 is the arid flag, valid since the extra bits are carried in quality
         v = u; v.*field = value; CHECK_FALSE(terrainSpecKey(v).valid());
     }
     v = u; v.csmDebugMode = -1; CHECK(terrainSpecKey(v).valid()); CHECK(terrainSpecKey(v) != key);
