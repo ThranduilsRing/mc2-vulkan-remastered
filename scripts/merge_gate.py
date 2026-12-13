@@ -2204,6 +2204,63 @@ def first_row_error(output):
                  and "EXPECTED-ABORT" not in line), "")
 
 
+class _BatchGate:
+    """Writer/reader gate between the gate's exclusive host batch (writer: game_batch) and its other game-launching rows
+    (readers: game_row). A reader that ran while the batch was held would queue behind the gate's own lease for the full
+    lease timeout (self-deadlock, merge-gate-df78e32). Readers overlap each other; a writer waits for them, then excludes all."""
+    def __init__(self):
+        self.cond = threading.Condition()
+        self.readers = 0
+        self.writer = False
+        self.writers_waiting = 0
+
+    @contextmanager
+    def write(self):
+        with self.cond:
+            self.writers_waiting += 1
+            self.cond.wait_for(lambda: not self.writer and self.readers == 0)
+            self.writers_waiting -= 1
+            self.writer = True
+        try:
+            yield
+        finally:
+            with self.cond:
+                self.writer = False
+                self.cond.notify_all()
+
+    @contextmanager
+    def read(self):
+        with self.cond:
+            self.cond.wait_for(lambda: not self.writer and not self.writers_waiting)
+            self.readers += 1
+        try:
+            yield
+        finally:
+            with self.cond:
+                self.readers -= 1
+                self.cond.notify_all()
+
+
+BATCH_GATE = _BatchGate()
+GAME_ROW_SCRIPTS = ("run_smoke.py", "run_player_path.py", "video_decode_smoke.py", "check-default-build-quiet.py")
+
+
+def launches_game(name, command):
+    """True for a gate row whose child takes the host game lease itself (a harness that starts an engine)."""
+    return (name.startswith(("determinism-", "saveload-", "mods")) or
+            any(Path(str(arg)).name in GAME_ROW_SCRIPTS for arg in command))
+
+
+@contextmanager
+def game_row(name, command):
+    """Run a lease-taking row only while the gate holds no exclusive batch of its own (see _BatchGate)."""
+    if not launches_game(name, command) or os.environ.get("MC2_HOST_LEASE_BATCH"):
+        yield
+        return
+    with BATCH_GATE.read():
+        yield
+
+
 @contextmanager
 def game_batch(timeout_s=600):
     """Reserve the existing host lease once for the serial game proof chain."""
@@ -2212,25 +2269,30 @@ def game_batch(timeout_s=600):
         yield {}
         return
     tag = f"merge-gate-{os.getpid()}"
-    started = time.monotonic()
-    try:
-        pid = host_lease.hold(tag, ttl_s=EXCLUSIVE_TTL_S, timeout_s=timeout_s, exclusive=True)   # the PC fallback takes both lane GPUs
-    finally:   # a hold that times out raises: that wait is lease wait too
-        TIMINGS["host_lease_wait"] = TIMINGS.get("host_lease_wait", 0.0) + time.monotonic() - started
-    try:
-        yield {host_lease.BATCH_ENV: tag}
-    finally:
-        host_lease.release_batch(tag)
-        import psutil
+    with BATCH_GATE.write():
+        started = time.monotonic()
         try:
-            holder = psutil.Process(pid)
-            try:
-                holder.wait(timeout=5)
-            except psutil.TimeoutExpired:
-                holder.terminate()   # exactly the holder process this invocation started
-                holder.wait(timeout=3)
-        except psutil.NoSuchProcess:
-            pass
+            pid = host_lease.hold(tag, ttl_s=EXCLUSIVE_TTL_S, timeout_s=timeout_s, exclusive=True)   # the PC fallback takes both lane GPUs
+        finally:   # a hold that times out raises: that wait is lease wait too
+            TIMINGS["host_lease_wait"] = TIMINGS.get("host_lease_wait", 0.0) + time.monotonic() - started
+        try:
+            yield {host_lease.BATCH_ENV: tag}
+        finally:
+            _release_game_batch(host_lease, tag, pid)
+
+
+def _release_game_batch(host_lease, tag, pid):
+    host_lease.release_batch(tag)
+    import psutil
+    try:
+        holder = psutil.Process(pid)
+        try:
+            holder.wait(timeout=5)
+        except psutil.TimeoutExpired:
+            holder.terminate()   # exactly the holder process this invocation started
+            holder.wait(timeout=3)
+    except psutil.NoSuchProcess:
+        pass
 
 
 def check_capture_commit(name, command, head):
@@ -2398,7 +2460,8 @@ def execute(steps, head, dry_run=False, runner=run_child, completed=None, device
                 elif name in BOX_SMOKE_ROWS or name.startswith(EXCLUSIVE_PREFIXES):
                     require_gate_gpu()
                     if name in BOX_SMOKE_ROWS:
-                        result = runner(command, cwd=ROOT, env=dict(os.environ, **overrides, **gate_env(name, device)))
+                        with game_row(name, command):
+                            result = runner(command, cwd=ROOT, env=dict(os.environ, **overrides, **gate_env(name, device)))
                     else:
                         lease_started = time.monotonic()
                         from smoke_lib import host_lease
@@ -2417,7 +2480,9 @@ def execute(steps, head, dry_run=False, runner=run_child, completed=None, device
                 else:
                     if gate_env(name, device):
                         require_gate_gpu()
-                    result = runner(command, cwd=ROOT, env=dict(os.environ, **overrides, **gate_env(name, device)))
+                    # A game-launching row waits here (not in the host lease queue) while the gate's own exclusive batch is held.
+                    with game_row(name, command):
+                        result = runner(command, cwd=ROOT, env=dict(os.environ, **overrides, **gate_env(name, device)))
                 if name in ("capture-before", "capture-after") and result.returncode == 0 and not reused_capture:
                     import capture_reuse
                     capture_reuse.store(command, ROOT, env=capture_env(name, overrides, device))
