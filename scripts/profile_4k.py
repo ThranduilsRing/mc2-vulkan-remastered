@@ -654,6 +654,11 @@ def arm_environ(name, arm_env):
 
 
 def run(args):
+    if args.gpu == "xtx" and sys.platform == "win32":
+        names = rbb.host_lease.host_gpu_names()
+        if names is not None and not any("7900 xtx" in n for n in names):
+            raise RuntimeError("profile_4k is a PC/XTX-only tool (the 3 ms target is defined on the RX 7900 XTX); "
+                               f"this host has no RX 7900 XTX (adapters: {', '.join(names)}). Use --gpu 2070 for a non-timing run.")
     os.environ["MC2_HARNESS_GPU"] = args.gpu
     timing = sys.platform == "win32" and args.gpu == "xtx"
     stable_clocks = timing and shutil.which("RadeonDeveloperPanelCLI.exe") is not None
