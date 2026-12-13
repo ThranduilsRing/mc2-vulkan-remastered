@@ -1175,7 +1175,7 @@ target_sources(mc2_tests PRIVATE
 )
 
 mc2_height_slice(review_save code/saveload_load.cpp
-    "\tLogisticsData::instance->publishRules(); // first point" "\tlogisticsFile.close();")
+    "\tLogisticsData::instance->publishRules(); // first point" "\n\tlogisticsFile.close();")
 mc2_height_slice(review_launch code/mission_init.cpp
     "\tif (loadType == MISSION_LOAD_SP_QUICKSTART" "\tf.missionFileView =")
 mc2_height_slice(review_beacon GameOS/gameos/gos_terrain_lighting.cpp
