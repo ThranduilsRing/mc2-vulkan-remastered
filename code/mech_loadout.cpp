@@ -4,6 +4,7 @@
 #include "content_error.h"
 #include "Gates/gate.h"
 #include "mc2fmt.h"
+#include "bounded_text.h"
 #include "package_chassis.h"
 #include "component_rules.h"
 #include "mech_location_table.h"
@@ -156,7 +157,7 @@ long BattleMech::initFromChassis(DWORD variantNum, std::string_view chassis)
 
 	char tmp[256];
 	cLoadString( IDS_MFDMCH_PRINTSTRING, tmp, 256 );
-	sprintf( longName, tmp, thisMechName, tonnage );
+	mc2::text::formatTruncated( longName, tmp, thisMechName, tonnage );
 
 	mechFile.readInt( 12, 2, iconPictureIndex );
 

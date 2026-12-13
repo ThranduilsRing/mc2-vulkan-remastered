@@ -1097,12 +1097,17 @@ void BattleMech::Load (MechData *data)
 		static_cast<Mech3DAppearance *>(appearance)->copyFrom(&(data->apData));
 
 	sensorSystem = SensorManager->newSensor();
-	sensorSystem->setOwner(this);
-	sensorSystem->setRange(MasterComponent::masterList[inventory[sensor].masterID].getSensorRange());
-	SensorManager->addTeamSensor(teamId, sensorSystem);
+	if (sensorSystem)
+	{
+		sensorSystem->setOwner(this);
+		// An edited loadout may carry no sensor (index 255, 72-entry inventory): zero range, never inventory[255] (HUNT-028 C04).
+		sensorSystem->setRange((sensor < MAX_MOVER_INVENTORY_ITEMS)
+			? MasterComponent::masterList[inventory[sensor].masterID].getSensorRange() : 0.0f);
+		SensorManager->addTeamSensor(teamId, sensorSystem);
 
-	if (!data->sensorOK)
-		sensorSystem->broken = true;
+		if (!data->sensorOK)
+			sensorSystem->broken = true;
+	}
 
 	// UNITPROFILE-TYPELOAD-SOURCE-1: numJumpJets is authoritative only after Load;
 	// fold it into the type baseline + this instance's runtime via the single owner.
