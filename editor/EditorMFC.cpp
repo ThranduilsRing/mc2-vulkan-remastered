@@ -1196,12 +1196,17 @@ BOOL EditorMFCApp::OnIdle(LONG lCount)
 		if (!g_cliSmokeMoveRebuildBase.empty() && ok && EditorData::instance)
 		{
 			int savedCount = 0;
+			// The re-save mode skips the interactive "no enemy units" / objective prompts, which would block a headless run.
+			extern bool justResaveAllMaps;
+			const bool previousResave = justResaveAllMaps;
+			justResaveAllMaps = true;
 			for (const char* tag : {"_a", "_b"})
 			{
 				const std::string target = g_cliSmokeMoveRebuildBase + tag + ".pak";
 				EditorData::MarkMoveDataDirty();
 				if (EditorData::instance->save((char*)target.c_str(), false)) ++savedCount;
 			}
+			justResaveAllMaps = previousResave;
 			g_cliSmokeSaveOk = (savedCount == 2) ? 1 : 0;
 			fprintf(stderr, "[ESMOKE v1] event=move_rebuild saved=%d base=\"%s\"\n", savedCount, g_cliSmokeMoveRebuildBase.c_str());
 			fflush(stderr);
