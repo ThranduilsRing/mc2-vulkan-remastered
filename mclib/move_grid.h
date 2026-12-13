@@ -1,6 +1,7 @@
 #pragma once
 // MOVE grid pitch and special-area footprint helpers shared by the editor save and the object markers.
 #include <cstdint>
+#include <span>
 
 struct _ScenarioMapCellInfo;
 
@@ -33,9 +34,10 @@ struct FootprintStats {
 // Rebuild each footprint's cell list from the marked grid. preNumCells and numCells start at 0;
 // a special with more than MaxCells passable cells is truncated, an id outside [0, numSpecials) is skipped.
 template <class Cell, class FootPrint, int MaxCells>
-void accumulateSpecialFootprints(const Cell* grid, long side, FootPrint* fps, long numSpecials,
+void accumulateSpecialFootprints(std::span<const Cell> grid, long side, std::span<FootPrint> fps,
                                  int specialNone, FootprintStats& st)
 {
+	const long numSpecials = static_cast<long>(fps.size());
 	for (long i = 0; i < numSpecials; ++i) {
 		fps[i].preNumCells = 0;
 		fps[i].numCells = 0;
@@ -46,7 +48,7 @@ void accumulateSpecialFootprints(const Cell* grid, long side, FootPrint* fps, lo
 	}
 	for (long r = 0; r < side; ++r) {
 		for (long c = 0; c < side; ++c) {
-			const Cell& cell = grid[r * side + c];
+			const Cell& cell = grid[static_cast<size_t>(cellIndex(r, c, side))];
 			if (cell.specialType == specialNone || !cell.passable)
 				continue;
 			if (cell.specialID < 0 || cell.specialID >= numSpecials) {
