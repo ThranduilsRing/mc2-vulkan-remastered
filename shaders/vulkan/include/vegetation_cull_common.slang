@@ -1,7 +1,6 @@
 // Shared declarations for the vegetation GPU cull (vegetation_cull / vegetation_compact .comp).
 // Native Slang twin of vegetation_cull_common.glsl -- see SLANG-CONVERT batch 07. Set 0 bindings
-// 0..3, 5..10 exactly as GLSL (binding 5 coherent there; slang RWStructuredBuffer carries no
-// Coherent decoration -- descriptor/layout identical, batch-06 precedent).
+// 0..3, 5..10 exactly as GLSL. Counts are shared across workgroups.
 #ifndef MC2_VEGETATION_CULL_COMMON_SLANG
 #define MC2_VEGETATION_CULL_COMMON_SLANG
 #include "vegetation_structs.slang"
@@ -11,7 +10,7 @@ struct VegParams { VegParamsData P; };
 [[vk::binding(1, 0)]] StructuredBuffer<uint> blockVis;
 [[vk::binding(2, 0)]] StructuredBuffer<PackedVegInstance> inst;
 [[vk::binding(3, 0)]] StructuredBuffer<VegRegion> region;
-[[vk::binding(5, 0)]] RWStructuredBuffer<uint> counts; // survivors per region
+[[vk::binding(5, 0)]] globallycoherent RWStructuredBuffer<uint> counts; // survivors per region
 [[vk::binding(6, 0)]] RWStructuredBuffer<uint> offsets;   // exclusive prefix of counts
 [[vk::binding(7, 0)]] RWStructuredBuffer<uint> dense;       // the compact survivor id list, population order
 [[vk::binding(8, 0)]] RWStructuredBuffer<uint> args;         // 2 x VkDrawIndirectCommand, drawn, survivor total, cull done counter, pad, VkDispatchIndirectCommand (x = visible region count)
@@ -46,6 +45,7 @@ uint vegBallotExclusive(uint4 ballot, uint lane) {
     n += countbits(ballot[word] & below);
     return n;
 }
-uint vegSubgroupId(uint lid) { return lid / WaveGetLaneCount(); }
-uint vegNumSubgroups(uint threads) { uint lanes = WaveGetLaneCount(); return (threads + lanes - 1u) / lanes; }
+// Do not infer subgroup membership from the local invocation index.
+uint vegSubgroupId() { return spirv_asm { result : $$uint = OpLoad builtin(SubgroupId:uint) }; }
+uint vegNumSubgroups() { return spirv_asm { result : $$uint = OpLoad builtin(NumSubgroups:uint) }; }
 #endif
