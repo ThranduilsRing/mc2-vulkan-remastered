@@ -13,11 +13,13 @@ struct TerrainSpecKey {
     std::array<uint32_t, 3> formats{};
     // Mission-fixed quality states: bit 0 baked ground detail, 1 ground-AO shape, 2 ground-AO material, the pool light cap (_lightPad0) is read by no terrain shader, so it is not keyed.
     // Bit 3: flat cliff displacement (UBO concreteDetail bit 32, spec constant 37); kept out of the 0..3 concreteDetail field.
+    // Bits 4..6: concreteDetail bits 4 (arid), 8 (authored-only biome cliff), 16 (no talus) that do not fit the 2-bit field; values() reassembles them into spec ID 28.
     uint32_t quality = 0;
     bool valid() const { return !(bits & (uint64_t{1} << 25)); }
     std::array<int32_t, 12> values() const {
         std::array<int32_t, 12> out{};
         for (unsigned i = 0; i < out.size(); ++i) out[i] = (bits >> (2 * i)) & 3u;
+        out[8] |= static_cast<int32_t>((quality >> 4) & 7u) << 2;
         return out;
     }
     std::array<int32_t, 3> qualityValues() const {
@@ -30,13 +32,14 @@ struct TerrainSpecKey {
 template<class Ubo> TerrainSpecKey terrainSpecKey(const Ubo& u, bool planar = false, std::array<uint32_t, 3> formats = {}) {
     std::array<int32_t, 12> v{{u.colormapReady, u.useCement, u.useTransitionMask,
         u.cementDiagConnect, u.lightingEnabled, u.enableShadows, u.detailEnabled,
-        u.detailReady, u.concreteDetail & ~32, u.visualMode, u.shorelineOn, u.shorelineHasMask}};
+        u.detailReady, u.concreteDetail & ~32 & 3, u.visualMode, u.shorelineOn, u.shorelineHasMask}};
     TerrainSpecKey key{(uint64_t{static_cast<uint32_t>(u.csmDebugMode)} << 32) | (uint64_t{planar} << 24), formats};
+    if (u.concreteDetail < 0 || (u.concreteDetail & ~32) > 31) return {uint64_t{1} << 25}; // only the known concrete flag bits are carried
     for (unsigned i = 0; i < v.size(); ++i) {
         if (v[i] < 0 || v[i] > 3) return {uint64_t{1} << 25}; // generic preserves unsupported values
         key.bits |= static_cast<uint64_t>(v[i]) << (2 * i);
     }
-    key.quality = (u.bakedDetail != 0 ? 1u : 0u) | (u.groundAoShape > 0.0f ? 2u : 0u) | (u.groundAoMaterial > 0.0f ? 4u : 0u) | ((u.concreteDetail & 32) != 0 ? 8u : 0u);
+    key.quality = (u.bakedDetail != 0 ? 1u : 0u) | (u.groundAoShape > 0.0f ? 2u : 0u) | (u.groundAoMaterial > 0.0f ? 4u : 0u) | ((u.concreteDetail & 32) != 0 ? 8u : 0u) | (static_cast<uint32_t>((u.concreteDetail >> 2) & 7) << 4);
     return key;
 }
 
