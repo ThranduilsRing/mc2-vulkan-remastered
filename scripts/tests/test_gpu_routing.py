@@ -103,18 +103,17 @@ def test_host_lane_device_follows_the_gpus_the_host_has():
     assert host_lease.host_lane_device(split, []) == "AMD"          # unknown host: slot 0, as before
 
 
-@pytest.mark.parametrize("available", [True, False, None])
-def test_gate_gpu_must_be_verified(monkeypatch, available):
+@pytest.mark.parametrize("names,ok", [(["nvidia geforce rtx 2070", "amd radeon rx 7900 xtx"], True),
+                                      (["nvidia geforce gtx 1050 ti", "intel(r) hd graphics 630"], True),
+                                      (["microsoft basic display adapter"], False), (None, False)])
+def test_gate_gpu_must_be_verified(monkeypatch, names, ok):
     import merge_gate as gate
     from smoke_lib import host_lease
 
-    def detect(name):
-        assert name == "2070"
-        return available
-
-    monkeypatch.setattr(host_lease, "device_on_host", detect)
-    if available:
+    monkeypatch.setattr(host_lease, "host_gpu_names", lambda: names)
+    monkeypatch.delenv("MC2_GATE_GPU", raising=False)
+    if ok:
         gate.require_gate_gpu()
     else:
-        with pytest.raises(RuntimeError, match="RTX 2070 missing or could not be verified"):
+        with pytest.raises(RuntimeError, match="no usable GPU|could not be verified"):
             gate.require_gate_gpu()
