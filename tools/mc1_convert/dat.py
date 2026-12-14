@@ -95,8 +95,7 @@ def read_dat(data: bytes) -> DatMap:
     """Parse the contents of a ``.dat`` file.
 
     Raises:
-        ConvertError: If the file is too short for its header or body,
-            or if the header's third word is not 1.
+        ConvertError: If the file is too short for its header or body.
     """
     if len(data) < _HEADER_STRUCT.size:
         raise ConvertError(
@@ -104,11 +103,8 @@ def read_dat(data: bytes) -> DatMap:
             f"bytes for header, got {len(data)}"
         )
 
-    width, height, third = _HEADER_STRUCT.unpack_from(data, 0)
-    if third != 1:
-        raise ConvertError(
-            f"invalid .dat header: third word must be 1, got {third}"
-        )
+    # The third header word varies per map (1, 2, 4, 7, 13); the body size below is the check.
+    width, height, _ = _HEADER_STRUCT.unpack_from(data, 0)
 
     vertex_count = width * height
     expected_size = _HEADER_STRUCT.size + vertex_count * _PAIR_STRUCT.size

@@ -34,11 +34,27 @@ def test_tile_full_drops_with_warning():
     assert len(p) == 9 and len(warns) == 1
 
 
-def test_missing_anchor_and_wrong_class_are_errors():
+def test_wrong_class_anchor_is_an_error_without_a_fallback():
+    bare = {k: v for k, v in STAND_INS.items() if k != "anchor_fallback_type"}
     with pytest.raises(ConvertError):
-        place([], 120, STAND_INS, {(15, 183)}, RANK)
-    with pytest.raises(ConvertError):
-        place([rec(269, 15, 183)], 120, STAND_INS, {(15, 183)}, RANK)
+        place([rec(269, 15, 183)], 120, bare, {(15, 183)}, RANK)
+
+
+def test_dangling_anchor_keeps_the_cell_part_id_and_warns():
+    p, anchors, warns = place([], 120, STAND_INS, {(15, 183)}, RANK)
+    assert p == [] and anchors[(15, 183)].mc1_id == -1
+    assert anchors[(15, 183)].part_id == 110846 and "dangling" in warns[0]
+
+
+def test_prop_anchor_becomes_a_building():
+    p, anchors, warns = place([rec(269, 15, 183)], 120, STAND_INS, {(15, 183)}, RANK)
+    assert p[0].mc2_type == STAND_INS["anchor_fallback_type"] and "replaced" in warns[0]
+
+
+def test_every_gate_is_an_anchor_class_building():
+    gates = [k for k, n in STAND_INS["object_names"].items() if n[1] == 22]
+    assert gates and all(str(STAND_INS["objects"][k]) for k in gates)
+    assert 22 in __import__("tools.mc1_convert.placement", fromlist=["x"]).ANCHOR_CLASSES
 
 
 def test_m0101_anchors():

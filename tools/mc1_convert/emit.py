@@ -129,6 +129,10 @@ def convert_mission(mc1_root: Path, scenario: str, template_root: Path, out_miss
     refs = abl_rewrite.literal_anchor_refs(mission_src)
     for s in inc.values():
         refs |= abl_rewrite.literal_anchor_refs(s)
+    brain_src = {b: _read_text(mfst, f"data/missions/warriors/{b}.abl")
+                 for b in sorted({w.brain.lower() for w in mission.warriors}) if naming.brain_name(b) != b}
+    for s in brain_src.values():
+        refs |= abl_rewrite.literal_anchor_refs(s)
 
     plan = water.plan_water(dat)
     rank = {int(k): v for k, v in stand_ins["class_rank"].items()}
@@ -144,12 +148,9 @@ def convert_mission(mc1_root: Path, scenario: str, template_root: Path, out_miss
         out, rep = abl_rewrite.rewrite_include(src, anchors, {})
         report_abl["includes"][low] = rep
         (out_missions / naming.include_name(low)).write_text(out, encoding="latin-1", newline="\n")
-    brains = sorted({w.brain.lower() for w in mission.warriors})
-    for b in brains:
+    for b, src in brain_src.items():   # stock brains (pbrain) are not rewritten
         new = naming.brain_name(b)
-        if new == b:
-            continue   # stock brain (pbrain)
-        out, rep = abl_rewrite.rewrite_brain(_read_text(mfst, f"data/missions/warriors/{b}.abl"), {})
+        out, rep = abl_rewrite.rewrite_brain(src, {}, anchors)
         report_abl["brains"][b] = rep
         (out_missions / "warriors" / f"{new}.abl").write_text(out, encoding="latin-1", newline="\n")
 

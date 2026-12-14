@@ -92,10 +92,10 @@ def test_read_dat_short_file() -> None:
         read_dat(struct.pack("<III", 2, 2, 1) + b"\x00" * 8)
 
 
-def test_read_dat_rejects_bad_third_header_word() -> None:
-    data = _make_dat(1, 1, [(0, 0)], third_word=2)
-    with pytest.raises(ConvertError):
-        read_dat(data)
+def test_read_dat_accepts_any_third_header_word() -> None:
+    # MIS0204/0303/0503/0505 carry 4, 7, 13, 2 here; the body length is the real check
+    for word in (2, 4, 7, 13):
+        assert read_dat(_make_dat(1, 1, [(0, 0)], third_word=word)).width == 1
 
 
 def test_read_dat_decodes_overlay() -> None:
