@@ -1,0 +1,8 @@
+shader,stage,vgpr,sgpr,spill,lds,isa,occupancy_est
+terrain_tier1_baked_rt.frag.spv,frag,146,106,0,4096,175452,10
+terrain_tier1_live_rt.frag.spv,frag,146,106,0,4096,175200,10
+terrain_tier1.frag.spv,frag,142,106,0,0,159728,10
+terrain_tier1_skirt.frag.spv,frag,142,106,0,0,159728,10
+terrain_tier1_baked.frag.spv,frag,141,106,0,0,136904,10
+terrain_tier1_live.frag.spv,frag,141,106,0,0,133236,10
+terrain_tier1_rt.frag.spv,frag,141,106,0,4096,181152,10
