@@ -641,6 +641,7 @@ bool init_island(TerrainIsland* s, int w, int h) {
             if (vkAllocateCommandBuffers(s->device, &cai, &s->cbuf[i]) != VK_SUCCESS) {
                 vlog("vkAllocateCommandBuffers failed."); return false;
             }
+            mc2vk::nameCommandPoolAndBuffer(s->device, s->slotPool[i].get(), s->cbuf[i], "terrain.slot" + std::to_string(i));
         }
     }
 
