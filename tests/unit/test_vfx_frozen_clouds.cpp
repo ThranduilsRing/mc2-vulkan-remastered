@@ -953,3 +953,80 @@ TEST_CASE("vfx_frozen/Event copy constructor copies m_localToParent")
     CHECK(copy.m_localToParent[3][0] == 1.0f);
     CHECK(copy.m_localToParent[3][2] == 3.0f);
 }
+
+// ---- gosfx bounds guards (lane 101-gosfx-bounds-1213) ----
+
+TEST_CASE_FIXTURE(FrozenPlatform, "vfx_bounds/ComplexCurve InsertKey on an empty curve or ahead of key 0 and DeleteKey out of range stay in bounds")
+{
+    gosFX::ComplexCurve empty;
+    CHECK(empty.GetKeyCount() == 0);
+    CHECK(empty.InsertKey(0.5f) == 0);
+    REQUIRE(empty.GetKeyCount() == 1);
+    CHECK(empty[0].m_time == 0.5f);
+    CHECK(empty[0].m_value == 0.0f);
+
+    // Ahead of the first key: becomes key 0 and meets the old first key's value.
+    CHECK(empty.InsertKey(0.25f) == 0);
+    REQUIRE(empty.GetKeyCount() == 2);
+    CHECK(empty[0].m_time == 0.25f);
+    CHECK(empty[1].m_time == 0.5f);
+    CHECK(empty[0].ComputeValue(0.5f - 0.25f) == doctest::Approx(empty[1].m_value));
+
+    // Append and middle insert keep their old results.
+    CHECK(empty.InsertKey(0.75f) == 2);
+    CHECK(empty.InsertKey(0.6f) == 2);
+    CHECK(empty.GetKeyCount() == 4);
+
+    empty.DeleteKey(0);
+    empty.DeleteKey(-1);
+    empty.DeleteKey(4);
+    CHECK(empty.GetKeyCount() == 4);
+    empty.DeleteKey(3);
+    CHECK(empty.GetKeyCount() == 3);
+}
+
+TEST_CASE_FIXTURE(FrozenPlatform, "vfx_bounds/Card and CardCloud SetWidth never produce a zero or overflowing column count")
+{
+    gosFX::Card__Specification card;
+    card.BuildDefaults();
+    gosFX::CardCloud__Specification cloud;
+    cloud.BuildDefaults();
+    const float nan = std::nanf("");
+    const struct { float u; int width; } cases[] = {
+        {0.25f, 4}, {1.0f, 1}, {0.5f, 2}, {2.0f, 1}, {0.0f, 1}, {-1.0f, 1}, {nan, 1}, {1.0f / 256.0f, 1}, {0.0039f, 1},
+    };
+    for (const auto& c : cases) {
+        card.m_USize.SetCurve(c.u);
+        card.SetWidth();
+        CHECK(static_cast<int>(card.m_width) == c.width);
+        cloud.m_USize.SetCurve(c.u);
+        cloud.SetWidth();
+        CHECK(static_cast<int>(cloud.m_width) == c.width);
+    }
+}
+
+TEST_CASE_FIXTURE(FrozenPlatform, "vfx_bounds/PertCloud specification clamps its side count to the particle's vertex array")
+{
+    using MidLevelRenderer::Limits::Max_Number_Of_NGon_Vertices;
+    for (unsigned sides : {0u, 1u, 3u, 6u, 7u, 8u, 100u, 0xFFFFFFFFu}) {
+        gosFX::PertCloud__Specification spec(sides);
+        CHECK(spec.m_vertices >= 5u);
+        CHECK(spec.m_vertices <= static_cast<unsigned>(Max_Number_Of_NGon_Vertices));
+        if (sides >= 3u && sides <= 7u)
+            CHECK(spec.m_vertices == sides + 2u);
+    }
+    gosFX::PertCloud__Specification shorter(3u), longer(7u);
+    shorter.Copy(&longer);
+    CHECK(shorter.m_totalParticleSize == longer.m_totalParticleSize);
+}
+
+TEST_CASE_FIXTURE(FrozenPlatform, "vfx_bounds/PointLight that was never started destroys and kills without touching the light manager")
+{
+    gosFX::PointLight__Specification spec;
+    spec.BuildDefaults();
+    auto* light = gosFX::PointLight::Make(&spec, 0);
+    REQUIRE(light != nullptr);
+    light->Kill();
+    light->Kill();
+    delete light;
+}

@@ -190,9 +190,12 @@ void
 			ExecuteFlag|DynamicWorldSpaceSimulationMode
 		).release();
 	Effect *effect = particle->m_effect;
+	particle->m_radius = 0.0f;
+	// MakeEffect returns null for an unknown particleEffectID; AnimateParticle then retires the particle
+	if (!effect)
+		return;
 	Check_Object(effect);
 	effect->m_isChild = true;
-	particle->m_radius = 0.0f;
 
 	//
 	//-------------------------------------------------------------
@@ -242,6 +245,11 @@ bool
 	//---------------------------------
 	//
 	Effect *effect = particle->m_effect;
+	if (!effect)
+	{
+		particle->m_radius = 0.0f;
+		return false;
+	}
 	Check_Object(effect);
 	mc2::math::buildTranslation(effect->m_localToParent, particle->m_localTranslation);
 	mc2::math::buildRotation(effect->m_localToParent, particle->m_localRotation);

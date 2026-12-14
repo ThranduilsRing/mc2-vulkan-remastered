@@ -53,6 +53,8 @@ gosFX::ParticleCloud__Specification::ParticleCloud__Specification(
 	m_pAlpha.Load(stream, gfx_version);
 
 	*stream >> m_maxParticleCount;
+	// A corrupt count would overflow the int product in ParticleCloud's block size; no stock effect nears the cap
+	m_maxParticleCount = std::clamp(m_maxParticleCount, 0, 65536);
 }
 
 //------------------------------------------------------------------------------
@@ -316,7 +318,10 @@ gosFX::ParticleCloud::ParticleCloud(
 	// Set up the data pointers into the channel block
 	//------------------------------------------------
 	//
-	m_data.resize(spec->m_maxParticleCount*spec->m_totalParticleSize);
+	// Floor of one slot so the derived clouds' &m_data[0] is valid for a zero-capacity spec
+	// (Execute never births at count 0); size_t math so a huge count cannot overflow int.
+	m_data.resize(std::max<size_t>(1, static_cast<size_t>(std::max(spec->m_maxParticleCount, 0)))
+		* static_cast<size_t>(std::max(spec->m_totalParticleSize, 0)));
 
 	// Zero the raw channel block so every particle slot starts cleared — in
 	// particular each slot's m_effect pointer is NULL until CreateNewParticle
@@ -630,5 +635,6 @@ void gosFX::ParticleCloud::CopyDrawState(const Effect& src)
 	const auto& from = static_cast<const ParticleCloud&>(src);
 	m_activeParticleCount = from.m_activeParticleCount;
 	m_birthAccumulator = from.m_birthAccumulator;
-	std::memcpy(m_data.data(), from.m_data.data(), std::min(m_data.size(), from.m_data.size()));
+	if (!m_data.empty() && !from.m_data.empty())
+		std::memcpy(m_data.data(), from.m_data.data(), std::min(m_data.size(), from.m_data.size()));
 }

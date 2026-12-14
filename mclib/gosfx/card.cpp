@@ -247,8 +247,9 @@ void
 void
 	gosFX::Card__Specification::SetWidth()
 {
-	m_width =
-		static_cast<BYTE>(1.0f / m_USize.ComputeValue(0.0f, 0.0f));
+	// width is the atlas column count; a non-positive, NaN or sub-1/256 U size would be UB in the cast
+	const float u = m_USize.ComputeValue(0.0f, 0.0f);
+	m_width = (u > 1.0f / 256.0f && u <= 1.0f) ? static_cast<BYTE>(1.0f / u) : static_cast<BYTE>(1);
 }
 
 //############################################################################

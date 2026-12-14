@@ -30,6 +30,7 @@ gosFX::PertCloud__Specification::PertCloud__Specification(
 	m_particleClassSize = sizeof(gosFX::PertCloud::Particle);
 	Verify(gfx_version > 5);
 	*stream >> m_vertices;
+	m_vertices = std::clamp(m_vertices, 5u, static_cast<unsigned>(MidLevelRenderer::Limits::Max_Number_Of_NGon_Vertices));
 	m_totalParticleSize =
 		sizeof(gosFX::PertCloud::Particle)
 		 + m_vertices * sizeof(glm::vec3)
@@ -43,6 +44,8 @@ gosFX::PertCloud__Specification::PertCloud__Specification(unsigned sides):
 {
 	Check_Pointer(this);
 	m_particleClassSize = sizeof(gosFX::PertCloud::Particle);
+	// Particle::m_vertices holds MidLevelRenderer::Limits::Max_Number_Of_NGon_Vertices points; 3..7 sides is the valid range
+	sides = std::clamp(sides, 3u, static_cast<unsigned>(MidLevelRenderer::Limits::Max_Number_Of_NGon_Vertices) - 2u);
 	m_vertices = sides+2;
 	m_totalParticleSize =
 		sizeof(gosFX::PertCloud::Particle)
@@ -174,6 +177,10 @@ void
 	m_pCenterBlue = spec->m_pCenterBlue;
 	m_pCenterAlpha = spec->m_pCenterAlpha;
 	m_vertices = spec->m_vertices;
+	m_totalParticleSize =
+		sizeof(gosFX::PertCloud::Particle)
+		 + m_vertices * sizeof(glm::vec3)
+		 + 2 * sizeof(Stuff::RGBAColor);
 }
 
 //############################################################################
