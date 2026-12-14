@@ -2655,7 +2655,8 @@ def build_parser():
     ap.add_argument("--full", action="store_true", help="all domains; orchestrator runs at least daily")
     ap.add_argument("--nightly", action="store_true", help="implies --full; adds determinism (all maps), saveload (all maps) and player-path to the per-merge set")
     ap.add_argument("--weekly", action="store_true", help="implies --nightly; adds mods and video-decode")
-    ap.add_argument("--resume", action="store_true", help="reuse successful stages with matching HEAD and executable SHA")
+    ap.add_argument("--resume", action="store_true", help="reuse successful stages with matching HEAD and executable SHA (the default; kept so old command lines work)")
+    ap.add_argument("--fresh", action="store_true", help="disable stage reuse: rerun every stage (a stage that FAILED is never reused either way)")
     ap.add_argument("--clean-output", action="store_true", help="with --preflight --resume, remove only failed determinism output; preserve receipts and passing evidence")
     ap.add_argument("--farm-determinism", action=argparse.BooleanOptionalAction, default=False, help="offer determinism to the farm (default OFF; --no-farm-determinism keeps it local); an unreachable farm or a job no live worker claims within the probe window runs on this PC, and each row logs its host")
     ap.add_argument("--publish", action="store_true", help="after viewing the montage: deploy the verified build to v0.4 (needs a complete green gate for HEAD)")
@@ -2724,6 +2725,8 @@ def main(argv=None):
     if "MC2_IN_GATE" in os.environ:
         ap.error("MC2_IN_GATE is set: nested merge gates are forbidden")
     args = ap.parse_args(argv)
+    explicit_resume = args.resume
+    args.resume = not args.fresh  # reuse of matching stages is the default; only --fresh opts out
     if (sys.platform == "linux" and not args.dry_run and args.install and args.stages
             and not (args.skip or args.publish or args.preflight or args.full or args.nightly or args.weekly)
             and set(",".join(args.stages).split(",")) <= set(BOX_SMOKE_ROWS)):
@@ -2759,7 +2762,7 @@ def main(argv=None):
             return 1
         return publish(head_now, args.dry_run)
     if args.clean_output:
-        if not (args.preflight and args.resume and args.proofs_dir):
+        if not (args.preflight and explicit_resume and args.proofs_dir):
             ap.error('--clean-output requires --preflight --resume --proofs-dir')
         state_path = ROOT / 'build64-ninja/gate-state.json'
         if not state_path.is_file():
