@@ -244,15 +244,40 @@ long FastFile::open (mc2::czstring fName)
 		return lastError;
 	}
 
+	// A damaged or hostile header can claim more entries than the archive holds;
+	// the index must fit inside the file or the open fails before any allocation.
+	if (numFiles > (length > static_cast<DWORD>(FASTFILE_ENTRY_TABLE_START) ? (length - FASTFILE_ENTRY_TABLE_START) / sizeof(FILEENTRY) : 0))
+	{
+		numFiles = 0;
+		return READ_PAST_EOF_ERR;
+	}
+
 	files = static_cast<FILE_HANDLE*>(malloc(sizeof(FILE_HANDLE) * numFiles));
+	if (!files && numFiles)
+	{
+		numFiles = 0;
+		return NO_RAM_FOR_SEEK_TABLE;
+	}
 
 	for (DWORD i=0;i<numFiles;i++)
 	{
 		files[i].pfe = static_cast<FILEENTRY *>(malloc(sizeof(FILEENTRY)));
+		if (!files[i].pfe)
+		{
+			numFiles = i;
+			return NO_RAM_FOR_SEEK_TABLE;
+		}
 		memset(files[i].pfe,0,sizeof(FILEENTRY));
 
 		unsigned long result = 0;
 		result = static_cast<unsigned long>(fread(files[i].pfe,1,sizeof(FILEENTRY),handle));
+		if (result != sizeof(FILEENTRY))
+		{
+			free(files[i].pfe);
+			files[i].pfe = nullptr;
+			numFiles = i;
+			return READ_PAST_EOF_ERR;
+		}
 
 		// Legacy mods pack backslash and mixed-case names. The lookup side
 		// uses canonical keys; normalize this in-memory index to match it.
@@ -391,7 +416,7 @@ long FastFile::openFast (DWORD hash, mc2::czstring fName)
 	//-- In order to use this, the file name must be part of the index.
 	for (DWORD i=0;i<numFiles;i++)
 	{
-		if ((hash == files[i].pfe->hash) && (S_stricmp(files[i].pfe->name,fName) == 0))
+		if (files[i].pfe && (hash == files[i].pfe->hash) && (S_stricmp(files[i].pfe->name,fName) == 0))
 		{
 			files[i].inuse = TRUE;
 			files[i].pos = 0;

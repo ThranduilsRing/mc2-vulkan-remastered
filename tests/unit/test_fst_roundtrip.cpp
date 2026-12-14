@@ -326,3 +326,27 @@ TEST_CASE("explicit archive teardown follows borrower close and permits reinitia
 }
 
 } // TEST_SUITE("FstRoundtrip")
+
+// A header whose entry count exceeds what the file can hold is refused before any index allocation.
+TEST_CASE("an FST header claiming more entries than the file holds fails to open")
+{
+	const std::string fstPath = scratchPath("archive4.fst");
+	authorFst(fstPath, kFstEntryName, kFstPayload, (int)strlen(kFstPayload));
+	remove(kFstEntryName);
+
+	const DWORD lyingCount = 0x7FFFFFFFu;
+	{
+		FILE *fp = fopen(fstPath.c_str(), "r+b");
+		REQUIRE(fp != nullptr);
+		REQUIRE(fseek(fp, FASTFILE_VERSION_BYTESIZE, SEEK_SET) == 0);
+		REQUIRE(fwrite(&lyingCount, 1, sizeof(lyingCount), fp) == sizeof(lyingCount));
+		fclose(fp);
+	}
+
+	FastFile ff;
+	CHECK(ff.open(fstPath.c_str()) != NO_ERR);
+	CHECK(ff.getNumFiles() == 0);
+	ff.close();
+
+	remove(fstPath.c_str());
+}
