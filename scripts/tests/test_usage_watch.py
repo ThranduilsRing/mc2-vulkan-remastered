@@ -94,6 +94,17 @@ def test_tick_writes_usage_line_and_csv(tmp_path, monkeypatch):
     assert "window peak" in line
 
 
+def test_service_env_gives_scripts_coreutils_and_the_python(monkeypatch):
+    """12-13: under the SYSTEM service `find` was find.exe (codex timed out) and `py` did not exist (glm_usage.sh rc=127): both readings were n/a."""
+    seen = []
+    run = lambda argv, timeout, env=None: seen.append(env) or (0, "")  # noqa: E731
+    uw.glm_reading(run, "C:/py/python.exe")
+    uw.codex_reading(run, "C:/py/python.exe")
+    for env in seen:
+        assert env["PATH"].startswith(uw.GIT_USR_BIN) and env["MC2_PYTHON"] == "C:/py/python.exe"
+    assert seen[0]["USAGE_RAW"] == "1"
+
+
 def test_tick_glm_unused_alarms_in_offpeak_window(tmp_path, monkeypatch):
     results, _ = _tick(tmp_path, monkeypatch, alive=True, now=NOW_OFF)
     r = dict((c, (b, d)) for c, b, d in results)

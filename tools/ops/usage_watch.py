@@ -28,6 +28,15 @@ EFFORT = {"minimal": 1, "low": 2, "medium": 3, "high": 4, "max": 5}
 EFFORT_MAX_AVG = EFFORT["medium"]
 EMBER = Path(os.environ.get("MC2_EMBER_DIR", "G:/mc2-tmp/ember"))
 BASH = "C:/Program Files/Git/bin/bash.exe"
+GIT_USR_BIN = "C:/Program Files/Git/usr/bin"   # the ClaudeWatch service (SYSTEM) has no coreutils on PATH: `find` resolved to find.exe and codex_usage.sh timed out
+
+
+def script_env(py=None, **extra):
+    """Env overlay for the ops shell scripts: Git's coreutils first on PATH, the service's python named for scripts that call it (MC2_PYTHON)."""
+    env = {"PATH": GIT_USR_BIN + os.pathsep + os.environ.get("PATH", ""), **extra}
+    if py:
+        env["MC2_PYTHON"] = py
+    return env
 
 
 # ---------------------------------------------------------------------------------------------- pure rules
@@ -216,8 +225,8 @@ def ember_reading(now, ember=None, pid_alive=None):
     return {"alive": alive, "sent": sent, "req30": req30, "queued": count("queue"), "running": count("running"), "last": last}
 
 
-def glm_reading(run):
-    rc, out = run([BASH, "A:/Games/mc2-ops/glm_usage.sh"], 40, env={"USAGE_RAW": "1"})  # drive-path: ok PC-only ops script (ClaudeWatch runs on the PC)
+def glm_reading(run, py=None):
+    rc, out = run([BASH, "A:/Games/mc2-ops/glm_usage.sh"], 40, env=script_env(py, USAGE_RAW="1"))  # drive-path: ok PC-only ops script (ClaudeWatch runs on the PC)
     rows = {}
     for ln in (out or "").splitlines():
         p = ln.split("\t")
@@ -229,8 +238,8 @@ def glm_reading(run):
     return {"week": rows["weekly"], "five": rows.get("5-hour")}
 
 
-def codex_reading(run):
-    rc, out = run([BASH, "A:/Games/mc2-ops/codex_usage.sh"], 40)  # drive-path: ok PC-only ops script (ClaudeWatch runs on the PC)
+def codex_reading(run, py=None):
+    rc, out = run([BASH, "A:/Games/mc2-ops/codex_usage.sh"], 40, env=script_env(py))  # drive-path: ok PC-only ops script (ClaudeWatch runs on the PC)
     m = re.search(r'"used_percent":([\d.]+),"window_minutes":(\d+),"resets_at":(\d+)', out or "")
     if rc != 0 or not m:
         return {"err": (out or "no rate_limits row").strip()[:100]}
@@ -238,7 +247,7 @@ def codex_reading(run):
 
 
 # ---------------------------------------------------------------------------------------------- the tick
-def step(ops, now, run, pid_alive, spawn_runner=None, ember_dir=None, calls=None):
+def step(ops, now, run, pid_alive, spawn_runner=None, ember_dir=None, calls=None, py=None):
     """One pass: read, record, write USAGE.txt, return (results, auto_lines). results: [(check, 'ALARM'|None, detail)]."""
     state = Path(ops) / "state"
     state.mkdir(parents=True, exist_ok=True)
@@ -248,7 +257,7 @@ def step(ops, now, run, pid_alive, spawn_runner=None, ember_dir=None, calls=None
     except (OSError, ValueError):
         pass
     if now - cache.get("at", 0) >= CACHE_S or "glm" not in cache:
-        cache = {"at": now, "glm": glm_reading(run), "codex": codex_reading(run), "restart_at": cache.get("restart_at", 0)}
+        cache = {"at": now, "glm": glm_reading(run, py), "codex": codex_reading(run, py), "restart_at": cache.get("restart_at", 0)}
     glm, codex = cache["glm"], cache["codex"]
     e = ember_reading(now, ember_dir, pid_alive)
     auto, results = [], []
