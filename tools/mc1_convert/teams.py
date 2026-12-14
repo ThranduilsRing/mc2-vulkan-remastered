@@ -23,15 +23,16 @@ __all__ = [
 ]
 
 OBJECT_STATUS: dict[str, int] = {
+    # misconst.abi OBJECT_STATUS_* (identical in MC1 and MC2; S3 verified 12-14)
     "NORMAL": 0,
-    "STARTING_UP": 1,
-    "SHUTTING_DOWN": 2,
-    "SHUTDOWN": 3,
-    "DESTROYED": 4,
-    "NONEXIST": 5,
-    "INACTIVE": 6,
-    "WITHDRAWN": 7,
-    "DISABLED": 8,
+    "DISABLED": 1,
+    "DESTROYED": 2,
+    "STARTING_UP": 3,
+    "SHUTTING_DOWN": 4,
+    "SHUTDOWN": 5,
+    "WITHDRAWN": 6,
+    "INACTIVE": 7,
+    "NONEXIST": 8,
 }
 
 # The stock library isdeadorfled counts these statuses as alive.
