@@ -2,6 +2,7 @@
 #include <string_view>
 #include <cstddef>
 #include <cstdint>
+#include <cstdlib>
 #include <optional>
 #include <span>
 #include <utility>
@@ -219,5 +220,17 @@ namespace mc2::components {
 inline bool mountedByLocation(std::span<const int> locations) {
     for (const int location : locations) if (location >= 0) return true;
     return false;
+}
+
+// A compbase row's first field is the master ID. It indexes the string table (name base + id, abbreviation base + id,
+// 1000 apart), so a missing, non-numeric or out-of-range field must reject the row instead of wrapping into another range.
+inline constexpr long kMaxMasterComponentId = 999;
+inline bool parseMasterId(const char* field, long& out) {
+    if (!field) return false;
+    char* end = nullptr;
+    const long v = std::strtol(field, &end, 10);
+    if (end == field || v < 0 || v > kMaxMasterComponentId) return false;
+    out = v;
+    return true;
 }
 }

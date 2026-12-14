@@ -94,7 +94,10 @@ long MasterComponent::initEXCEL (char* dataLine, float baseSensorRange) {
 
 	health = 1;
 
-	masterID = atoi(field);
+	long parsedId = -1;
+	if (!mc2::components::parseMasterId(field, parsedId))
+		return(-1);
+	masterID = parsedId;
 
 	cLoadString(COMPONENT_NAME_START+masterID,name,MAXLEN_COMPONENT_NAME);
 	cLoadString(COMPONENT_ABBR_START+masterID,abbreviation,MAXLEN_COMPONENT_ABBREV);
