@@ -837,10 +837,10 @@ bool EditorData::reassignHeightsFromTGA( const char* fileName, int min, int max 
 		}
 
 		BYTE* pLine = pTmp;
-		for ( int j = 0; j < header->height, j < land->realVerticesMapSide; ++j )
+		for ( int j = 0; j < header->height && j < land->realVerticesMapSide; ++j )
 		{
 			pTmp = pLine + linePreAdd;
-			for ( int i = 0; i < header->width, i < land->realVerticesMapSide; ++i )
+			for ( int i = 0; i < header->width && i < land->realVerticesMapSide; ++i )
 			{
 				float val = (float)(*pTmp);
 				pTmp += countIncrement;
