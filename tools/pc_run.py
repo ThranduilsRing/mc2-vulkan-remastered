@@ -335,10 +335,16 @@ def merge_jobs() -> int | None:
     return max(1, int(build_tokens.pool_size()))
 
 
+def overlappable(s: Step) -> bool:
+    """Only the allowlisted independent rows (lint, unit[:name]) may run beside the game rows: they read the source tree, write only their own logs and
+    hold no GPU lease. Every other cpu row (pytest, contracts, cpu:/sh: commands ...) may depend on, or be consumed by, an earlier or later row, so it
+    stays an ordering barrier on the main thread until it declares its dependencies."""
+    return s.kind == "cpu" and not s.needs_build and not s.prep and bool(s.cmds) and (s.row == "lint" or s.row == "unit" or s.row.startswith("unit:"))
+
+
 def overlap_split(steps: list) -> tuple:
-    """-> (cpu_steps, main_steps): headless build-free rows (lint, unit, pytest ...) run beside the game rows on their own thread, since they
-    hold no GPU lease and compile on the compile mask; everything else keeps its order on the main thread."""
-    side = [s for s in steps if s.kind == "cpu" and not s.needs_build and not s.prep and s.cmds]
+    """-> (cpu_steps, main_steps): the allowlisted independent rows (lint, unit) run beside the game rows on their own thread; everything else keeps its order."""
+    side = [s for s in steps if overlappable(s)]
     return side, [s for s in steps if s not in side]
 
 
@@ -682,6 +688,16 @@ def run_rows(rows: list, repo: Path, *, install: Path | None = None, jobs: int |
             rp.write_text(json.dumps({"row": s.row, "rc": 0, "tree": tree, "sha": sha, "secs": time.monotonic() - t1, "log": str(logpath)}), encoding="utf-8")
 
     import threading
+
+    def guarded(group: list) -> None:
+        """A worker thread that dies must not leave its rows without a verdict (the main thread would KeyError past them): record RC_INFRA for every
+        row that never finished, so the run ends as an infrastructure failure instead of a missing result."""
+        for x in group:
+            try:
+                run_step(x)
+            except Exception as ex:  # noqa: BLE001 - recorded as the row's infra verdict
+                print(f"[pc_run] row={x.row} worker crashed: {type(ex).__name__}: {ex}", flush=True)
+                done.setdefault(id(x), RC_INFRA)
     # Clones cost ~140 s each (parallel, disk-bound; MEASURED 12-14): worth it only beside game rows to overlap with, else serial is faster.
     sim, rest = sim_row_split(steps) if merge_jobs() and any(s.kind == "game" for s in steps) else ([], steps)
     clones = []
@@ -692,7 +708,7 @@ def run_rows(rows: list, repo: Path, *, install: Path | None = None, jobs: int |
                 made = clone_install_for(s, ctx, clog)
             if made:
                 clones.append(made)
-            run_step(s)
+            guarded([s])
         for s in sim:
             t = threading.Thread(target=run_sim, args=(s,), name=f"pc_run-sim-{s.name}")
             t.start()
@@ -702,7 +718,7 @@ def run_rows(rows: list, repo: Path, *, install: Path | None = None, jobs: int |
     try:
         side, main_steps = overlap_split(rest)
         if len(side) and any(m.kind == "game" for m in main_steps):
-            t = threading.Thread(target=lambda: [run_step(x) for x in side], name="pc_run-cpu-rows")
+            t = threading.Thread(target=lambda: guarded(side), name="pc_run-cpu-rows")
             t.start()
             for s in main_steps:
                 run_step(s)

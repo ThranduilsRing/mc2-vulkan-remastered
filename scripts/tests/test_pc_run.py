@@ -227,3 +227,11 @@ def test_ensure_built_compile_failure_is_a_red_tree_and_deploy_failure_is_infra(
     assert pc_run.ensure_built(c, False, False) == 1                     # the tree does not compile: main_red_alarm records FAIL
     monkeypatch.setattr(pc_run, "run_cmd", lambda cmd, *a, **k: 1 if "deploy_payload.py" in cmd["argv"][1] else 0)
     assert pc_run.ensure_built(c, False, False) == pc_run.RC_INFRA == 3  # the deploy broke: infra, no verdict about the tree
+
+
+def test_only_allowlisted_independent_rows_overlap_the_game_rows(tmp_path):
+    c = ctx(tmp_path)
+    rows = ("cpu:echo setup", "lint", "sh:make fixture", "pytest:scripts/tests/test_x.py", "contracts", "unit:test_paths_mod", "smoke-lite", "unit-san")
+    side, main = pc_run.overlap_split([pc_run.plan(r, c) for r in rows])
+    assert [s.row for s in side] == ["lint", "unit:test_paths_mod"]
+    assert [s.row for s in main] == ["cpu:echo setup", "sh:make fixture", "pytest:scripts/tests/test_x.py", "contracts", "smoke-lite", "unit-san"]
