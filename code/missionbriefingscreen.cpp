@@ -761,7 +761,8 @@ void MissionBriefingScreen::begin()
 				{
 					if ( !mc2::caps::hasRoom( count, MAX_OBJECTIVES ) )
 					{
-						mc2::fmt::print_err( "[MISSION] briefing objective table full ({}), extra objective skipped\n", MAX_OBJECTIVES );
+						if ( mc2_diag::tagRequested( "MISSION" ) )
+							mc2::fmt::print_err( "[MISSION] briefing objective table full ({}), extra objective skipped\n", MAX_OBJECTIVES );
 						continue;
 					}
 					addObjectiveButton( pObjective->MarkerX(), pObjective->MarkerY(), buttonCount,pObjective->Priority(), fabs(terrainExtentX),

@@ -4,6 +4,7 @@
 #include "mission_init_frame.h"
 #include "mission_init_caps.h"
 #include "mc2fmt.h"
+#include "../GameOS/gameos/diagnostic_trace.h"
 
 using enum MissionLoadType;
 
@@ -99,7 +100,8 @@ void Mission::initPartsLoad(MissionLoadType loadType, long dropZoneID, glm::vec3
 			if (squadIndex == numSquads)
 			{
 				if (!mc2::caps::hasRoom(numSquads, MAX_SQUADS)) {
-					mc2::fmt::print_err("[MISSION_INIT] [{}] squad table full ({}), part ignored for alternatives\n", partName, MAX_SQUADS);
+					if (mc2_diag::tagRequested("MISSION_INIT"))
+						mc2::fmt::print_err("[MISSION_INIT] [{}] squad table full ({}), part ignored for alternatives\n", partName, MAX_SQUADS);
 					continue;
 				}
 				squadMap[numSquads++] = squadNum;
@@ -278,7 +280,7 @@ void Mission::initPartsLoad(MissionLoadType loadType, long dropZoneID, glm::vec3
 			if (dropZoneList && (dropZoneID == parts[i].teamId)) {
 				if (mc2::caps::hasRoom(numDropZonePositions, MAX_DROP_ZONE_POSITIONS))
 					dropZoneList[numDropZonePositions++] = parts[i].position;
-				else
+				else if (mc2_diag::tagRequested("MISSION_INIT"))
 					mc2::fmt::print_err("[MISSION_INIT] drop zone list full ({}), part {} position skipped\n", MAX_DROP_ZONE_POSITIONS, i);
 			}
 
