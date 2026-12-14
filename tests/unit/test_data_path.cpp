@@ -20,6 +20,7 @@ struct TempTree {
         root = fs::temp_directory_path() / (std::string("mc2-datapath-") + tag + std::to_string(++serial));
         fs::remove_all(root);
         fs::create_directories(root);
+        root = fs::canonical(root);   // on-disk spelling: the index returns it, and a service temp dir differs in case (C:\WINDOWS vs C:\Windows)
     }
     ~TempTree() { std::error_code ec; fs::remove_all(root, ec); }
     void File(const char* rel, const char* text = "x") const

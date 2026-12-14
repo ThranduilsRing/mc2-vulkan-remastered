@@ -36,6 +36,7 @@ def child_env():
     """Scheduled tasks do not inherit Git Bash's coreutils PATH."""
     env = {k: v for k, v in os.environ.items() if not k.upper().startswith("MC2_")}
     env.update(TMP=TMP_DIR, TEMP=TMP_DIR, TMPDIR=TMP_DIR)
+    env["PATH"] = os.path.dirname(sys.executable) + os.pathsep + env.get("PATH", "")   # python/python3 for check-contracts.sh rows
     if os.name == "nt":
         usr_bin = os.path.join(os.environ.get("ProgramFiles", "C:/Program Files"), "Git", "usr", "bin")
         env["PATH"] = usr_bin + os.pathsep + env.get("PATH", "")
