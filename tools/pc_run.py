@@ -34,7 +34,7 @@ Reuse (default): a PASS writes a receipt under <proofs>/_receipts/<worktree>/ ke
 the exe sha (rows that need the build), the row string, its commands + env and its declared inputs. A rerun of the SAME tree runs only rows with no
 matching PASS receipt and logs `reused ... saved=Ns` per reused row. A changed tree or exe changes every key (all rows rerun). A FAIL, LOCK_TIMEOUT or
 infra rc is never written, so it is never reused. `--fresh` ignores receipts and reruns every row.
-Exit: 0 all rows PASS, 1 a row FAILed, 2 usage / unsupported row, 3 infra (build or deploy failed), 4 NO_BASELINE, 76 LOCK_TIMEOUT.
+Exit: 0 all rows PASS, 1 a row FAILed or the compile failed (a red tree), 2 usage / unsupported row, 3 infra (the deploy failed: not a verdict about the tree), 4 NO_BASELINE, 76 LOCK_TIMEOUT.
 """
 from __future__ import annotations
 
@@ -453,7 +453,8 @@ def bootstrap_cmds(install: Path, seed: Path = None) -> tuple:
 
 
 def ensure_built(ctx: Ctx, need_toy: bool, dry: bool) -> int:
-    """Build HEAD (ninja_build) and deploy it to the lane install (deploy_payload). 3 on failure."""
+    """Build HEAD (ninja_build) and deploy it to the lane install (deploy_payload). 1 when a ninja_build step fails (the tree does not compile: a red tree,
+    never infra), RC_INFRA (3) when anything else fails (deploy, bootstrap)."""
     ctx.out.mkdir(parents=True, exist_ok=True)
     with open(ctx.out / "build.log", "ab") as log:
         steps = [[PY, "scripts/ninja_build.py", f"-j{ctx.jobs}"]]
@@ -470,7 +471,7 @@ def ensure_built(ctx: Ctx, need_toy: bool, dry: bool) -> int:
             rc = run_cmd({"argv": s}, ctx, log, 7200)
             print(f"[pc_run] {' '.join(Path(s[1]).name if i == 1 else a for i, a in enumerate(s))[:100]} rc={rc} secs={time.monotonic() - t0:.0f}", flush=True)
             if rc:
-                return RC_INFRA
+                return 1 if Path(s[1]).name == "ninja_build.py" else RC_INFRA
     if not dry and merge_jobs():
         snapshot_for_gate(ctx)
     return 0
@@ -615,9 +616,9 @@ def run_rows(rows: list, repo: Path, *, install: Path | None = None, jobs: int |
     if any(s.needs_build and id(s) not in reused for s in steps) and not no_build and not any(s.kind == "unsupported" for s in steps if len(steps) == 1):
         rc = ensure_built(ctx, any(s.needs_toy and id(s) not in reused for s in steps), False)
         if rc:
-            print("[pc_run] BUILD/DEPLOY FAILED (see build.log)", flush=True)
-            (out / "rows.tsv").write_text("build\t3\n")
-            return RC_INFRA
+            print(f"[pc_run] {'BUILD' if rc == 1 else 'DEPLOY'} FAILED (see build.log)", flush=True)
+            (out / "rows.tsv").write_text(f"build\t{rc}\n")
+            return rc
         find_reuse([s for s in steps if id(s) not in reused])   # the build may have produced the exe a receipt was keyed on
     announced = False
     done = {}

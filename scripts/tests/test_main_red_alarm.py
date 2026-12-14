@@ -134,7 +134,7 @@ def test_default_verify_is_box_build_unit_smoke_lite_recorded_per_sha(tmp_path, 
 
 def test_failing_verify_records_fail_for_that_sha(tmp_path, monkeypatch):
     work, gated = _clone_pair(tmp_path)
-    monkeypatch.setattr(mra, "run_gate", lambda cmd, cwd: 3)
+    monkeypatch.setattr(mra, "run_gate", lambda cmd, cwd: 2)   # (3 is pc_run's deploy-infra exit, 76 its lock timeout: see test_infra_exits_*)
     monkeypatch.setenv("MC2_VERIFY_TMP", str(tmp_path))
     rec = tmp_path / "rec.json"
     assert mra.main(["--root", str(work), "--record-file", str(rec), "verify"]) == 1
@@ -325,3 +325,50 @@ def test_tooling_only_waiver(tmp_path):
     assert mra.tooling_only(str(work))[0]
     _commit(work, "src.cpp", "1")
     assert not mra.tooling_only(str(work))[0]
+
+
+@pytest.mark.parametrize("rc", [3, 76, 77])
+def test_infra_exits_are_no_verdict_not_fail(tmp_path, monkeypatch, rc):
+    work, gated = _clone_pair(tmp_path)
+    monkeypatch.setattr(mra, "run_gate", lambda cmd, cwd: rc)
+    monkeypatch.setenv("MC2_VERIFY_TMP", str(tmp_path))
+    rec = tmp_path / "rec.json"
+    assert mra.main(["--root", str(work), "--record-file", str(rec), "verify"]) == mra.INFRA_RC
+    assert mra.load(str(rec))[gated]["status"] == "NO_VERDICT"
+
+
+def test_failed_gate_exit_1_is_fail(tmp_path, monkeypatch):
+    work, gated = _clone_pair(tmp_path)
+    monkeypatch.setattr(mra, "run_gate", lambda cmd, cwd: 1)
+    monkeypatch.setenv("MC2_VERIFY_TMP", str(tmp_path))
+    rec = tmp_path / "rec.json"
+    assert mra.main(["--root", str(work), "--record-file", str(rec), "verify"]) == 1
+    assert mra.load(str(rec))[gated]["status"] == "FAIL"
+
+
+def test_verify_is_single_flight_per_sha(tmp_path, monkeypatch):
+    work, gated = _clone_pair(tmp_path)
+    rec = tmp_path / "rec.json"
+    ran = []
+    monkeypatch.setattr(mra, "run_gate", lambda cmd, cwd: ran.append(1) or 0)
+    monkeypatch.setenv("MC2_VERIFY_TMP", str(tmp_path))
+    args = ["--root", str(work), "--record-file", str(rec), "verify"]
+    lock = f"{rec}.verify-{gated[:12]}.lock"
+    assert mra.take_lock(lock) is None          # a verify of this sha is "running" (this live process holds the lock)
+    assert mra.main(args) == mra.RC_VERIFY_RUNNING and not ran and not rec.exists()
+    mra.drop_lock(lock)
+    assert mra.main(args) == 0 and ran and not os.path.exists(lock)
+
+
+def test_a_dead_owners_verify_lock_is_broken(tmp_path):
+    (tmp_path / "x.lock").write_text("999999 12345")   # no such pid
+    assert mra.take_lock(str(tmp_path / "x.lock")) is None
+
+
+def test_concurrent_records_keep_every_entry(tmp_path):
+    import threading
+    rec = str(tmp_path / "rec.json")
+    ts = [threading.Thread(target=mra.record, args=(f"{i:040x}", "PASS", "", rec)) for i in range(12)]
+    [t.start() for t in ts]
+    [t.join() for t in ts]
+    assert len(mra.load(rec)) == 12
