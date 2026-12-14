@@ -4,7 +4,9 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-import pc_run
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
+import console_child  # noqa: E402
+import pc_run  # noqa: E402
 
 N = 5
 ROWS = [f"r{i}" for i in range(1, N + 1)]
@@ -15,7 +17,7 @@ PROG = ("import sys, pathlib\n"
 
 
 def git(repo, *a):
-    subprocess.run(["git", "-C", str(repo), *a], check=True, capture_output=True)
+    console_child.run_console(subprocess.run, ["git", "-C", str(repo), *a], check=True, capture_output=True)
 
 
 def setup(tmp_path, monkeypatch):

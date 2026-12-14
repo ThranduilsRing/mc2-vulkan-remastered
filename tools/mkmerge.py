@@ -56,7 +56,7 @@ def continuation(n, root):
     lines += [f'Next stage: {next_stage}', 'Open refusals:']
     lines += [f'- {reason}' for reason in refusals] or ['- none']
     lines += [f"Proofs: {state['artefact_dir']}",
-              f'First run `py -3 scripts/merge_gate.py --preflight --window {n}`, then continue in mc2-main with `py -3 scripts/merge_gate.py --resume --window {n}`; retain the original window clock.',
+              f'First run `py -3 scripts/merge_gate.py --preflight --window {n}`, then continue in mc2-main with `py -3 scripts/merge_gate.py --window {n}` (matching passed stages are reused by default; `--fresh` reruns all); retain the original window clock.',
               'Do not remerge landed tips or start a second gate. The gate owns its stage leases.']
     return '\n'.join(lines) + '\n'
 
