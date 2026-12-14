@@ -16,6 +16,12 @@ struct ArtilleryRecord {
         auto& s = v.info.strike;
         a(s.timeToImpact, s.timeToLaunch, s.sensorRange, s.timeToBlind,
           s.sensorSystemIndex, s.contactUpdate);
+        // Active slots index Team::teams, Commander::commanders and the sensor pool from these;
+        // unused slots hold uninitialized teamId/commanderId (objectTypeNum 0), so they stay unchecked.
+        if (v.objectTypeNum != 0 && (v.teamId < -1 || v.teamId >= MAX_TEAMS ||
+            v.commanderId < -1 || v.commanderId >= MAX_COMMANDERS ||
+            s.sensorSystemIndex < -1 || s.sensorSystemIndex >= MAX_SENSORS))
+            a.reject("artillery_indices");
         for (auto& character : s.timeString) a(character);
         bool inView = false; // Camera-derived; preserve the wire slot, rebuild after load.
         a(s.explosionOffFlags, v.effectId, v.bombRunStarted, inView,
