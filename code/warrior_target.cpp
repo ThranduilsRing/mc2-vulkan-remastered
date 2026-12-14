@@ -265,7 +265,7 @@ int32_t TargetPriorityList::calcTarget (MechWarriorPtr pilot, glm::vec3 location
 				GameObjectPtr closestTurret = nullptr;
 				for (int turretIndex = 0; turretIndex < ObjectManager->getNumTurrets(); turretIndex++) {
 					GameObjectPtr turret = static_cast<GameObjectPtr>(ObjectManager->getTurret(turretIndex));
-					if (!turret->getTeam()->isFriendly(pilot->getTeam())/* && turret->isCaptureable(pilot->getTeam()->getId())*/) {
+					if (turret->getTeam() && !turret->getTeam()->isFriendly(pilot->getTeam())/* && turret->isCaptureable(pilot->getTeam()->getId())*/) {
 						float distance = pilot->getVehicle()->distanceFrom(turret->getPosition());
 						if (distance < shortestDistance) {
 							shortestDistance = distance;
