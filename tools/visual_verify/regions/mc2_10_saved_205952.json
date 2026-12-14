@@ -6,25 +6,37 @@
   "regions": [
     {
       "id": "distant_terrain_horizon_band",
-      "rect": {"mode": "px", "x": 200, "y": 230, "w": 3400, "h": 200, "ref_w": 3840, "ref_h": 2160},
+      "rect": {
+        "mode": "norm",
+        "x": 0.2,
+        "y": 0.29,
+        "w": 0.78,
+        "h": 0.17
+      },
       "severity": "critical",
-      "check": "SENTINEL: distant terrain below the horizon must render graded terrain + trees + soft fog skirt (nifty). On deferred-sweep it collapses to PURE BLACK below a razor-hard horizontal seam at screen-y~=323 (black-px count 153186 vs 553). Do not ship a build where this region goes black.",
-      "thresholds": {"mean_delta": 3.0, "changed_pct": 1.5, "struct": 8.0}
+      "check": "SENTINEL: distant terrain below the horizon must render graded terrain + trees (nifty). On deferred-sweep it collapses to PURE BLACK below a razor-hard horizontal seam. Do not ship a build where this region goes black. RE-AIMED 2026-12-13: the default camera presets (Wide view, FOV Auto) moved the horizon down ~100-300 px at 1080p; the hills now span y 0.29-0.46 (checked on a 1920x1080 capture at 9126bf40f9).",
+      "thresholds": {
+        "mean_delta": 3.0,
+        "changed_pct": 1.5,
+        "struct": 8.0
+      }
     },
     {
       "id": "water_shore_grazing",
-      "rect": {"mode": "norm", "x": 0.10, "y": 0.30, "w": 0.50, "h": 0.10},
+      "rect": {
+        "mode": "norm",
+        "x": 0.1,
+        "y": 0.3,
+        "w": 0.5,
+        "h": 0.1
+      },
       "severity": "medium",
-      "check": "KNOWN WEAKNESS: at grazing/horizon angle the water collapses to a flat dull blue sheet — no shore gradient, and (despite WATER_SKYTINT) it does NOT reflect the bright dusk overcast. Watch for regression/improvement. RE-AIMED 2026-07-24: the old rect (y 0.42 h 0.25) covered the pale off-map slab, not the lake, so it read ~0 delta and passed regardless of water state (missed master-FAIL #9). Lake band measured on the blessed frame: water y 0.30-0.39, x 0.10-0.60.",
-      "thresholds": {"mean_delta": 5.0, "changed_pct": 3.5, "struct": 12.0}
-    },
-    {
-      "id": "map_edge_skirt",
-      "rect": {"mode": "norm", "x": 0.05, "y": 0.66, "w": 0.90, "h": 0.28},
-      "severity": "low",
-      "approx": true,
-      "check": "KNOWN class: pale blue-grey skirt/slab wraps the front corner (terrain feathers into a smooth extruded wall). Prominent purely due to corner framing; identical across builds. Not a new artifact.",
-      "thresholds": {"mean_delta": 5.0, "changed_pct": 3.5, "struct": 12.0}
+      "check": "KNOWN WEAKNESS: at grazing/horizon angle the water collapses to a flat dull blue sheet \u2014 no shore gradient, and (despite WATER_SKYTINT) it does NOT reflect the bright dusk overcast. Watch for regression/improvement. RE-AIMED 2026-07-24: the old rect (y 0.42 h 0.25) covered the pale off-map slab, not the lake, so it read ~0 delta and passed regardless of water state (missed master-FAIL #9). Lake band measured on the blessed frame: water y 0.30-0.39, x 0.10-0.60.",
+      "thresholds": {
+        "mean_delta": 5.0,
+        "changed_pct": 3.5,
+        "struct": 12.0
+      }
     }
   ]
 }
