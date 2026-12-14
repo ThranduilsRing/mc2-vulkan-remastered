@@ -30,14 +30,14 @@ class TestMc1ConvertTeams(unittest.TestCase):
             OBJECT_STATUS,
             {
                 "NORMAL": 0,
-                "STARTING_UP": 1,
-                "SHUTTING_DOWN": 2,
-                "SHUTDOWN": 3,
-                "DESTROYED": 4,
-                "NONEXIST": 5,
-                "INACTIVE": 6,
-                "WITHDRAWN": 7,
-                "DISABLED": 8,
+                "DISABLED": 1,
+                "DESTROYED": 2,
+                "STARTING_UP": 3,
+                "SHUTTING_DOWN": 4,
+                "SHUTDOWN": 5,
+                "WITHDRAWN": 6,
+                "INACTIVE": 7,
+                "NONEXIST": 8,
             },
         )
 
