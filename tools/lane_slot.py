@@ -55,7 +55,7 @@ PROTECTED = PROTECTED_PREFIXES   # ONE shared list (scripts/smoke_lib/paths.py);
 CRASH_ARCHIVE = CRASH_ROOT
 # Disk budget (owner 12-09 "shrink our lane sizes"): acquire refuses a new slot when the installs drive (G:) or the worktree drive (A:) is
 # under these GiB free (env MC2_MIN_FREE_GB="G,A" overrides); the standing floor for every drive is 30 GB.
-MIN_FREE_GB = (50, 40, 40)   # G: installs, A: worktrees, C: system (ordered G,A,C)
+MIN_FREE_GB = (50, 40, 30)   # G: installs, A: worktrees, C: system (ordered G,A,C); C at the 30 GB standing floor (owner 12-10: C: free space is not a launch blocker; lanes write nothing to C:)
 STALE_SECS = 3600            # status marks a busy slot STALE when nothing in it moved for this long and no warm build runs (report only: nothing is freed)
 RECENT_SECS = 600            # release leaves a scratch folder alone when any file in it changed this recently (an agent may still run)
 # Slot-local, git-ignored scratch and build trees that are NOT the warm pool (build64-ninja, build-cc-tests, build-cc-tgdump stay):
