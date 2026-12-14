@@ -45,5 +45,6 @@ V=PASS; [ $DRC -ne 0 -o $MRC -ne 0 ] && V=FAIL
 echo "$S $V build=0 direct=$DRC menu=$MRC$PERF" > $W/last-result.txt
 # DISK-HYGIENE (owner 12-13: the farm leaked ~12 GB on the Mac): drop the consumed bundle, prune fetched history, keep only the last 5 results.
 rm -f $W/in.bundle
+rm -rf ~/.local/share/mechcommander2/cache ~/.cache/mechcommander2   # game shader/shadow caches regrow ~3 GB per run
 cd $W/src && git reflog expire --expire=now --all && git gc -q --prune=now
 cd $W/results && ls -1t | tail -n +6 | while read d; do rm -rf "$W/results/$d"; done
