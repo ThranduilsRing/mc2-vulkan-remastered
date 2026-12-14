@@ -648,6 +648,7 @@ target_sources(mc2_tests PRIVATE
     test_render_pass_table_harness.cpp
     test_logistics_csv_harness.cpp
     test_bounded_text.cpp
+    test_mission_init_caps.cpp
     test_camera_frustum_harness.cpp
     test_mech_texname_harness.cpp
     test_icon_atlas_harness.cpp
