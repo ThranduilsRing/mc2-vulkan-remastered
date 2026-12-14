@@ -280,3 +280,48 @@ def test_accept_refuses_a_failed_incomplete_or_other_tree_receipt(tmp_path):
     _git(work, "push", "-q", "origin", "main")   # main moved past the gated tree: the receipt no longer covers it
     assert mra.main(["--root", str(work), "--record-file", rec, "accept", "--verdict", _verdict(tmp_path, gated)]) == 1
     assert mra.load(rec) == {}
+
+
+def _pass_verdict(tmp_path, head, **kw):
+    import json
+    d = dict(head=head, verdict="PASS", complete=True, not_run=[], failed=[])
+    d.update(kw)
+    p = tmp_path / "v.json"
+    p.write_text(json.dumps(d), encoding="utf-8")
+    return str(p)
+
+
+def test_push_receipt_needs_a_pass_for_the_exact_tree(tmp_path):
+    work, gated = _clone_pair(tmp_path)
+    assert mra.receipt_covers(str(work), _pass_verdict(tmp_path, gated), "HEAD") == (True, gated)
+    _commit(work, "b.txt", "survivor differs")          # surviving stack after a drop: new tree, old verdict
+    ok, msg = mra.receipt_covers(str(work), _pass_verdict(tmp_path, gated), "HEAD")
+    assert not ok and "no PASS of its own" in msg
+    new = _git(work, "rev-parse", "HEAD")
+    assert mra.receipt_covers(str(work), _pass_verdict(tmp_path, new), "HEAD")[0]
+
+
+def test_push_receipt_refuses_partial_or_failed_verdicts(tmp_path):
+    work, gated = _clone_pair(tmp_path)
+    assert not mra.receipt_covers(str(work), _pass_verdict(tmp_path, gated, verdict="PARTIAL", complete=False))[0]
+    assert not mra.receipt_covers(str(work), _pass_verdict(tmp_path, gated, not_run=["det"]))[0]
+    assert not mra.receipt_covers(str(work), _pass_verdict(tmp_path, gated, failed=[{"name": "unit"}]))[0]
+    assert not mra.receipt_covers(str(work), str(tmp_path / "missing.json"))[0]
+
+
+def test_push_command_refuses_without_receipt_and_pushes_with_one(tmp_path):
+    work, gated = _clone_pair(tmp_path)
+    new = _commit(work, "b.txt", "x")
+    assert mra.main(["--root", str(work), "push"]) == 1
+    assert mra.main(["--root", str(work), "push", "--verdict", _pass_verdict(tmp_path, gated)]) == 1
+    assert mra.main(["--root", str(work), "push", "--verdict", _pass_verdict(tmp_path, new)]) == 0
+    assert _git(work, "ls-remote", "origin", "main").split()[0] == new
+
+
+def test_tooling_only_waiver(tmp_path):
+    work, gated = _clone_pair(tmp_path)
+    os.makedirs(work / "tools")
+    _commit(work, "tools/x.py", "1")
+    assert mra.tooling_only(str(work))[0]
+    _commit(work, "src.cpp", "1")
+    assert not mra.tooling_only(str(work))[0]
