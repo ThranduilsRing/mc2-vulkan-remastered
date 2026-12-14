@@ -307,6 +307,16 @@ def real_start(argv: list[str], cwd: str, log: Path) -> int:
     return p.pid
 
 
+def lane_prompt(run_path: Path, branch: str, name: str) -> str:
+    """The headless lane's only instruction. A `claude -p` lane has no parent to read its final report, so the hand-back step is spelled out here: lanes 11, 84 and
+    90 (12-13) committed locally and exited with no READY line, and nothing in their briefs or lane-rules.md told them to write one (root cause, merge-1213h)."""
+    return (f"Your lane brief is the file {run_path.as_posix()}. Read it fully, then execute it exactly; follow lane-rules.md in the ops dir. "
+            f"HAND-BACK (mandatory, whatever the brief says; nobody reads your final message): commit by explicit path on branch {branch} (never push, never open a PR), "
+            f"then append exactly one line to {(run_path.parent.parent.parent / 'merge-queue.txt').as_posix()} "
+            f"(`echo \"READY <MM-DD> {name} {branch} <tip sha> (<summary; proofs as ABSOLUTE log path + [sha, MEASURED|ESTIMATE|NOT RUN]>)\" >> <that file>`; use HOLD-OWNER-LOOK instead of READY for a look change), "
+            f"release your slot, and end with the report. A lane that exits without that line is treated as failed.")
+
+
 def do_launch(q: Q, d: dict, now: float, claim=real_claim, start=real_start) -> tuple[bool, str]:
     b = d["brief"]
     h = b["header"]
@@ -322,7 +332,7 @@ def do_launch(q: Q, d: dict, now: float, claim=real_claim, start=real_start) -> 
     scratch = Path(os.environ.get("MC2_DISPATCH_LOGS", "G:/mc2-tmp/dispatch"))  # drive-path: ok
     started = datetime.fromtimestamp(now).isoformat(timespec="seconds")
     run_path = move_brief(q, b, q.running, {"slot": Path(slot_path).name, "pid": "starting", "started": started})   # the lane reads it from here
-    prompt = f"Your lane brief is the file {run_path.as_posix()}. Read it fully, then execute it exactly; follow lane-rules.md in the ops dir."
+    prompt = lane_prompt(run_path, h["branch"], b["name"])
     try:
         pid = start([exe, "-p", "--model", model, "--permission-mode", pm, prompt], slot_path, scratch / f"{b['name']}.log")
     except OSError as ex:

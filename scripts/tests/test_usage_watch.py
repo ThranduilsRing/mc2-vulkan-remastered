@@ -2,14 +2,15 @@
 import os
 import sys
 import time
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 sys.path.insert(0, os.path.join(ROOT, "tools", "ops"))
 import usage_watch as uw  # noqa: E402
 
 WEEK = 604800
-NOW = datetime(2026, 12, 13, 10, 0, 0, tzinfo=timezone.utc).timestamp()   # 14 h left in the UTC day
+NOW = datetime(2026, 12, 13, 10, 0, 0, tzinfo=timezone.utc).timestamp()   # 14 h left in the UTC day; 04:00 CST = GLM peak
+NOW_OFF = datetime(2026, 12, 13, 18, 0, 0, tzinfo=timezone.utc).timestamp()   # 12:00 CST = GLM off-peak
 
 
 def ember(**kw):
@@ -57,18 +58,18 @@ def test_ember_starved_needs_empty_queue_low_use_and_time_left():
     assert uw.ember_rules(dict(e, queued=1), NOW)[0] is None
 
 
-def _tick(tmp_path, monkeypatch, alive=False, spawned=None):
+def _tick(tmp_path, monkeypatch, alive=False, spawned=None, now=NOW, calls=None):
     em = tmp_path / "ember"
     (em / "queue").mkdir(parents=True)
     (em / "queue" / "a.md").write_text("x")
     log = tmp_path / "rate.log"
     log.write_text("time,kind,name,http,secs,total_tokens,note\n")
     monkeypatch.setenv("MC2_EMBER_RATE_LOG", str(log))
-    glm = "RAW\t5-hour\t1\t11925\t12000\t%d\nRAW\tweekly\t19\t48512\t60000\t%d\n" % (NOW + 3600, NOW + 2 * 86400)
-    cdx = '"used_percent":79.0,"window_minutes":10080,"resets_at":%d' % (NOW + 3 * 86400)
+    glm = "RAW\t5-hour\t1\t11925\t12000\t%d\nRAW\tweekly\t19\t48512\t60000\t%d\n" % (now + 3600, now + 2 * 86400)
+    cdx = '"used_percent":79.0,"window_minutes":10080,"resets_at":%d' % (now + 3 * 86400)
     run = lambda argv, timeout, env=None: (0, glm if "glm" in argv[1] else cdx)  # noqa: E731
     sp = (lambda: (spawned.append(1) or (True, "started"))) if spawned is not None else None
-    return uw.step(tmp_path, NOW, run, lambda pid: alive, sp, ember_dir=em)
+    return uw.step(tmp_path, now, run, lambda pid: alive, sp, ember_dir=em, calls=calls)
 
 
 def test_tick_restarts_dead_runner_once_then_alarms(tmp_path, monkeypatch):
@@ -88,5 +89,75 @@ def test_tick_writes_usage_line_and_csv(tmp_path, monkeypatch):
     rows = (tmp_path / "state" / "usage-history.csv").read_text().splitlines()
     assert rows[0] == "ts,provider,window,used,cap,resets_at" and len(rows) == 5
     assert rows[1].startswith("2026-12-13T10:00:00Z,ember,utc-day,0,850,2026-12-14T00:00:00Z")
-    assert dict((c, b) for c, b, _ in results)["glm_unused"] == "ALARM"       # 19% used vs 71% elapsed
+    assert dict((c, b) for c, b, _ in results)["glm_unused"] is None          # behind pace, but 04:00 CST is GLM peak: no alarm
     assert dict((c, b) for c, b, _ in results)["codex_unused"] is None
+    assert "window peak" in line
+
+
+def test_tick_glm_unused_alarms_in_offpeak_window(tmp_path, monkeypatch):
+    results, _ = _tick(tmp_path, monkeypatch, alive=True, now=NOW_OFF)
+    r = dict((c, (b, d)) for c, b, d in results)
+    assert r["glm_unused"][0] == "ALARM" and "off-peak window elapsed" in r["glm_unused"][1] and "off-peak h to reset" in r["glm_unused"][1]
+    assert "window off-peak" in (tmp_path / "state" / "USAGE.txt").read_text()
+
+
+def test_offpeak_seconds_and_window_edges():
+    day = datetime(2026, 12, 13, 0, 0, 0, tzinfo=timezone(timedelta(hours=-6))).timestamp()   # 00:00 CST
+    assert uw.offpeak_seconds(day, day + 86400) == 10 * 3600
+    assert uw.offpeak_seconds(day, day + 8 * 3600) == 0 and uw.offpeak_seconds(day + 12 * 3600, day + 13 * 3600) == 3600
+    assert uw.offpeak_seconds(day, day + 7 * 86400) == 70 * 3600
+    assert uw.in_offpeak(day + 8 * 3600) and uw.in_offpeak(day + 18 * 3600 - 1) and not uw.in_offpeak(day + 18 * 3600) and not uw.in_offpeak(day + 3600)
+
+
+def test_pace_offpeak_counts_offpeak_hours_not_wall_hours():
+    start = datetime(2026, 12, 7, 0, 0, 0, tzinfo=timezone(timedelta(hours=-6))).timestamp()
+    reset = start + WEEK
+    now = start + 3 * 86400 + 23 * 3600          # 3 d 23 h in: wall 56%, off-peak 3.0 days x 10 h + 10 h = 40 of 70 h
+    el, proj, left = uw.pace_offpeak(20, reset, WEEK, now)
+    assert uw.pace_offpeak(20, reset, WEEK, start + 8 * 3600)[0] == 0   # peak hours do not move the off-peak clock
+    assert round(el, 1) == round(100 * 40 / 70, 1) and round(left) == 30 and round(proj) == round(20 / el * 100)
+
+
+def test_unused_alarm_offpeak_silent_in_peak_and_when_on_pace():
+    start = datetime(2026, 12, 7, 0, 0, 0, tzinfo=timezone(timedelta(hours=-6))).timestamp()
+    w = {"used_pct": 10, "resets_at": start + WEEK, "window_s": WEEK, "remaining": 5}
+    noon, night = start + 3 * 86400 + 12 * 3600, start + 3 * 86400 + 2 * 3600
+    assert "feed GLM" in uw.unused_alarm("GLM", w, noon, offpeak=True)
+    assert uw.unused_alarm("GLM", w, night, offpeak=True) is None            # 02:00 CST peak
+    assert uw.unused_alarm("GLM", dict(w, used_pct=45), noon, offpeak=True) is None
+
+
+def _calls(tmp_path, rows):
+    f = tmp_path / "usage-calls.csv"
+    f.write_text("ts_start,ts_end,provider,model,variant,name,rc\n" + "".join(r + "\n" for r in rows))
+    return f
+
+
+def test_effort_stats_mix_average_minutes_and_ember_excluded(tmp_path):
+    f = _calls(tmp_path, [
+        "2026-12-13T16:00:00Z,2026-12-13T16:10:00Z,zai,m,medium,a,0",
+        "2026-12-13T16:20:00Z,2026-12-13T16:40:00Z,zai,m,high,b,0",
+        "2026-12-13T16:30:00Z,2026-12-13T16:31:00Z,ember,m,-,e,200",
+        "2026-12-13T17:00:00Z,garbage,zai,m,low,c,0",
+        "2026-12-10T10:00:00Z,2026-12-10T10:10:00Z,zai,m,max,old,0"])
+    st = uw.effort_stats(uw.read_calls(f), NOW_OFF)
+    assert st["runs_today"] == 3 and st["mix"] == {"medium": 1, "high": 1, "low": 1}
+    assert round(st["avg_today"], 2) == 3.0 and round(st["avg_min"], 1) == 15.0   # (10 + 20) / 2 timed runs
+    assert st["n_24h"] == 3 and uw.effort_high(st) is None                       # exactly medium is fine
+
+
+def test_effort_high_alarm_over_medium_in_24h_only(tmp_path):
+    hi = ["2026-12-13T16:00:00Z,2026-12-13T16:10:00Z,zai,m,high,a,0", "2026-12-13T16:20:00Z,2026-12-13T16:30:00Z,zai,m,medium,b,0",
+          "2026-12-13T16:40:00Z,2026-12-13T16:50:00Z,zai,m,high,c,0"]
+    st = uw.effort_stats(uw.read_calls(_calls(tmp_path, hi)), NOW_OFF)
+    assert "GLM effort high" in uw.effort_high(st)
+    assert uw.effort_high(uw.effort_stats(uw.read_calls(_calls(tmp_path, hi)), NOW_OFF + 30 * 3600)) is None   # all older than 24 h
+    assert uw.effort_high(uw.effort_stats([], NOW_OFF)) is None and uw.read_calls(tmp_path / "missing.csv") == []
+
+
+def test_tick_shows_glm_effort_and_raises_alarm(tmp_path, monkeypatch):
+    f = _calls(tmp_path, ["2026-12-13T16:00:00Z,2026-12-13T16:12:00Z,zai,m,high,a,0", "2026-12-13T16:20:00Z,2026-12-13T16:30:00Z,zai,m,max,b,0"])
+    results, _ = _tick(tmp_path, monkeypatch, alive=True, now=NOW_OFF, calls=f)
+    line = (tmp_path / "state" / "USAGE.txt").read_text()
+    assert "glm runs today 2 (high x1 max x1; avg effort 4.5; 11.0 min/run; 24h avg 4.5)" in line
+    assert dict((c, b) for c, b, _ in results)["glm_effort_high"] == "ALARM"
