@@ -30,7 +30,7 @@ def test_every_lazily_imported_ops_module_is_a_pyinstaller_hidden_import():
     from pathlib import Path
     root = Path(__file__).resolve().parents[2]
     build = (root / "tools" / "claudewatch" / "build.py").read_text(encoding="utf-8")
-    lazy = set(re.findall(r"^\s+import (dispatch|farm_feeder|usage_watch)\b", (root / "tools" / "ops" / "watchdog.py").read_text(encoding="utf-8"), re.M))
-    assert lazy >= {"dispatch", "farm_feeder", "usage_watch"}
+    lazy = set(re.findall(r"^\s+import (dispatch|farm_feeder|usage_watch|merge_latency)\b", (root / "tools" / "ops" / "watchdog.py").read_text(encoding="utf-8"), re.M))
+    assert lazy >= {"dispatch", "farm_feeder", "usage_watch", "merge_latency"}
     for m in lazy:
         assert f'"--hidden-import", "{m}"' in build, m
