@@ -5,6 +5,7 @@
 #include <atomic>
 #include "effect_resources.h"
 #include "render_submissions.h"
+#include "objective_script_bridge.h"
 //******************************************************************************************
 //	mission.cpp - This file contains the mission class code
 //		Missions are what scenarios were in MechCommander 1.
@@ -1349,6 +1350,10 @@ float Mission::checkObjectiveTimer (long objectiveNum)
 //----------------------------------------------------------------------------------
 long Mission::setObjectiveStatus (long objectiveNum, ObjectiveStatus status)
 {
+	// A script-held objective (MC1 port) takes its result from the script; every other objective keeps the legacy path below.
+	if (Team::home && objective_script_bridge::applyScriptStatus(Team::home->objectives, objectiveNum, status))
+		return(NO_ERR);
+
 	gosASSERT((objectiveNum >= 0) && objectiveNum < static_cast<long>(numObjectives));
 	
 	if (objectives)

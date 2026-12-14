@@ -603,6 +603,7 @@ set(SOURCES
     "code/sim_world_trace.cpp"
     "code/objective.cpp"
     "code/objective_flags.cpp"
+    "code/objective_script_bridge.cpp"
     "code/objective_text.cpp"
     "code/saveload.cpp"
     "code/saveload_load.cpp"
