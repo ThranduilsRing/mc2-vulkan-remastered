@@ -54,6 +54,10 @@ set -euo pipefail
 export MC2_CURSOR_GUARD_OFF=1
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
+# A scheduled task has no `py` launcher on PATH (nightly 12-13: rc=127). Rows call `py -3 ...`; fall back to python.
+if ! command -v py >/dev/null 2>&1; then
+    py() { if [ "${1:-}" = "-3" ]; then shift; fi; if command -v python3 >/dev/null 2>&1; then python3 "$@"; else python "$@"; fi; }
+fi
 WORKTREE_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 
 # ---------------------------------------------------------------------------

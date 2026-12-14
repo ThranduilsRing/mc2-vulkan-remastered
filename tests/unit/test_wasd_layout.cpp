@@ -46,7 +46,7 @@ Table stockTable() {
 	std::string line;
 	std::getline(lines, line);
 	while (std::getline(lines, line)) {
-		const auto first = line.find_first_not_of(" \t");
+		const auto first = line.find_first_not_of(" \t\r");
 		if (first == std::string::npos || line.compare(first, 2, "//") == 0) continue;
 		const auto comma = line.find(',', first);
 		REQUIRE(comma != std::string::npos);
