@@ -153,6 +153,7 @@
     {"module": "scripts/tests/test_sim_include_firewall.py", "owners": ["sim_include_firewall"]},
     {"module": "scripts/tests/test_check_boundaries.py", "owners": ["boundaries"]},
     {"module": "scripts/tests/test_check_shader_interface.py", "owners": ["shader_interface"]},
+    {"module": "scripts/tests/test_terrain_slang_parity.py", "owners": ["terrain_slang_parity"]},
     {"module": "scripts/tests/test_slang_build.py", "owners": ["slang_build"]},
     {"module": "scripts/tests/test_terrain_feed_compare.py", "owners": ["scripts_tests"]},
     {"module": "scripts/tests/test_terrain_perf_report.py", "owners": ["scripts_tests"]},

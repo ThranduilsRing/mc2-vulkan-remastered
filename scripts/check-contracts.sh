@@ -1633,6 +1633,7 @@ run_check "scripts_tests"              "py -3 scripts/run_scripts_tests.py --bas
 run_check_tri "tools_tests"            "py -3 scripts/run_tools_tests.py --timeout-s 900 --base \"$_ART_BASE\""
 run_nightly "anim_parity"                 "py -3 -B -m pytest tools/anim_parity/test_audit.py tools/content_pipeline/tests -q -p no:cacheprovider"
 run_nightly "ktx2_valid"                  "py -3 -B tools/mc2texcook/check_ktx2_valid.py"
+run_check "terrain_slang_parity"        "py -3 -B -m pytest scripts/tests/test_terrain_slang_parity.py -q -p no:cacheprovider"   # Slang ports must match the shared GLSL includes (a shader-only diff once shipped red)
 run_check "sim_include_firewall"        "py -3 -B scripts/tests/test_sim_include_firewall.py && py -3 scripts/check_sim_include_firewall.py"
 fi   # end of the real board (skipped under --selftest-render, above)
 if [ "$PARALLEL" -eq 1 ]; then _drain_queue; fi
