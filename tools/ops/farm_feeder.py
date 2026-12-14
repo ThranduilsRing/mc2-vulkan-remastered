@@ -202,7 +202,7 @@ class Real:
             log = str(self.jobs_dir().parent / "farm" / f"{name}.log")
             os.makedirs(os.path.dirname(log), exist_ok=True)
             argv = self.py + [str(MAIN_ROOT / "tools" / "detached_job.py"), "start", "--name", name, "--log", log, "--timeout", "7200",
-                              "--cwd", str(MAIN_ROOT), "--"] + self.py + [str(MAIN_ROOT / "tools" / "laptop_gate.py"), "nightly"]
+                              "--cwd", str(MAIN_ROOT), "--"] + self.py + [str(MAIN_ROOT / "tools" / "laptop_gate.py"), "nightly", "--laptop-only"]
             rc, out = self._run(argv, 60, cwd=str(MAIN_ROOT))
             return rc == 0, f"laptop_gate nightly via detached_job {name}" if rc == 0 else f"detached_job start rc={rc}: {' '.join((out or '').split())[-150:]}", name
         script = MAIN_ROOT / "tools" / "ops" / "farm_feeder.py"
