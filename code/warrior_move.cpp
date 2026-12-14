@@ -347,6 +347,8 @@ if (InitWayPath) {
 
 void MechWarrior::addMoveWayPoint (glm::vec3 wayPt, bool patrol) {
 
+	if (moveOrders.numWayPts < 0 || moveOrders.numWayPts >= MAX_WAYPTS)
+		return;	// path full: drop extra waypoints
 	moveOrders.wayPath[moveOrders.numWayPts] = wayPt;
 	moveOrders.numWayPts++;
 	if (moveOrders.numWayPts == 1) {
