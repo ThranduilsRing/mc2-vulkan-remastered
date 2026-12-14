@@ -625,7 +625,7 @@ def run_rows(rows: list, repo: Path, *, install: Path | None = None, jobs: int |
             print(f"[pc_run] {'BUILD' if rc == 1 else 'DEPLOY'} FAILED (see build.log)", flush=True)
             (out / "rows.tsv").write_text(f"build\t{rc}\n")
             return rc
-        find_reuse([s for s in steps if id(s) not in reused])   # the build may have produced the exe a receipt was keyed on
+    find_reuse([s for s in steps if id(s) not in reused])   # the build may have produced the exe a receipt was keyed on
     announced = False
     done = {}
     saved = []
