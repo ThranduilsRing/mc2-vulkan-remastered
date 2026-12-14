@@ -11,7 +11,7 @@ def text(rel):
 
 
 MAINMENU_NAME = r"std::string typed = std::string\( savePath \) \+ .*nameFits = typed\.size\(\) < sizeof\(name\)"
-MAINMENU_SAVE = r"scratchName.*const long saved = LogisticsData::instance->save\( file \);.*saved != 0 \|\| !mc2::platform::ReplaceNativeFile\( scratchName, name \)"
+MAINMENU_SAVE = r"scratchName.*const long saved = LogisticsData::instance->save\( file \);.*saved == 0 && mc2::platform::ReplaceNativeFile\( scratchName, name \)"
 DELETE_PROMPT = r"save_delete::resolve\( tmpName, listed \);\s*if \( !resolved \)\s*return 0;.*deleteTargetName = \*resolved;.*const std::string promptString"
 LOAD_FAILS = r"!restored\) \{.*f\.incompatibleSave = true;.*return;"
 LOAD_CALLER = r"loadLogistics\(f\);\s*if \(f\.incompatibleSave\) \{.*destroy\(\);"
