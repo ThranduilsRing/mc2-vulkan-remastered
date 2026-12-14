@@ -1190,6 +1190,7 @@ static int pre_island_scene_clear(int w, int h) {
             cai.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO;
             cai.commandPool = e.pool[i].get(); cai.level = VK_COMMAND_BUFFER_LEVEL_PRIMARY; cai.commandBufferCount = 1;
             if (vkAllocateCommandBuffers(device, &cai, &e.cb[i]) != VK_SUCCESS) { e.disabled = true; return 0; }
+            mc2vk::nameCommandPoolAndBuffer(device, e.pool[i].get(), e.cb[i], "terrain.ext" + std::to_string(i));
         }
         e.built = true;
     }

@@ -205,6 +205,7 @@ bool ovl_init(TerrainIsland* s, OvlState* o, int w, int h) {
             cbi.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO;
             cbi.commandPool = o->cpool[i].get(); cbi.level = VK_COMMAND_BUFFER_LEVEL_PRIMARY; cbi.commandBufferCount = 1;
             if (vkAllocateCommandBuffers(s->device, &cbi, &o->cbuf[i]) != VK_SUCCESS) return false;
+            mc2vk::nameCommandPoolAndBuffer(s->device, o->cpool[i].get(), o->cbuf[i], "terrain.overlay" + std::to_string(i));
         }
     }
 
