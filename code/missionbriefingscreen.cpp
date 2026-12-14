@@ -608,7 +608,7 @@ static long pakThumbnail( std::string_view pakFile, std::string_view missionName
 						"[MISSION] skipping thumbnail for '{}': {:d}x{:d}x{:d} exceeds packet3 size={:d}",
 						mc2::fmt::safe(std::string(missionName).c_str()), mc2::fmt::as_i32(bmpWidth), mc2::fmt::as_i32(bmpHeight),
 						mc2::fmt::as_i32(pHeader->pixel_depth), mc2::fmt::as_i32(size));
-					puts(_cbbuf); fflush(stdout); crashbundle_append(_cbbuf);
+					mc2::fmt::print_err("{}\n", _cbbuf); crashbundle_append(_cbbuf);
 				}
 				mem.reset();
 				return 0;
