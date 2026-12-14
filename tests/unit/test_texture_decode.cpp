@@ -983,3 +983,41 @@ TEST_CASE("json escape: quotes, backslash, control bytes and null") {
     CHECK(mc2::json::escape("\x01\x1f") == "\\u0001\\u001f");
     CHECK(mc2::json::escape("\xc3\xa9") == "\xc3\xa9");   // UTF-8 bytes pass through
 }
+
+TEST_CASE("Image loaders fail cleanly on truncated, zero-size and short-read TGA/BMP buffers") {
+    Image img;
+    const std::vector<uint8_t> px(2 * 2 * 3, 0x40);
+    const auto good = tga(2, 2, 24, px);
+    CHECK(img.loadTGA(good.data(), good.size()));
+
+    // Pixel data shorter than the header claims: formerly an assert (release: over-read).
+    auto shortPx = tga(2, 2, 24, std::vector<uint8_t>(5, 0));
+    CHECK_FALSE(img.loadTGA(shortPx.data(), shortPx.size()));
+    // Zero dimension, unsupported depth, and a description longer than the buffer.
+    CHECK_FALSE(img.loadTGA(tga(0, 2, 24, px).data(), good.size()));
+    CHECK_FALSE(img.loadTGA(tga(2, 2, 12, px).data(), good.size()));
+    auto longDesc = good;
+    longDesc[0] = 255;
+    CHECK_FALSE(img.loadTGA(longDesc.data(), longDesc.size()));
+
+    // FILE path: header-only file (fread of the pixels fails) and an empty file.
+    for (const auto& bytes : {std::vector<uint8_t>(tga(4, 4, 24, {})), std::vector<uint8_t>{}}) {
+        FILE* f = std::tmpfile();
+        REQUIRE(f != nullptr);
+        if (!bytes.empty()) std::fwrite(bytes.data(), 1, bytes.size(), f);
+        std::rewind(f);
+        CHECK_FALSE(img.loadTGA(f));  // closes f
+    }
+
+    // 8-bit BMP whose palette and rows are missing.
+    std::vector<uint8_t> bmp(54, 0);
+    bmp[0] = 'B'; bmp[1] = 'M';
+    bmp[10] = 54;
+    bmp[18] = 4; bmp[22] = 4;
+    bmp[28] = 8;
+    FILE* f = std::tmpfile();
+    REQUIRE(f != nullptr);
+    std::fwrite(bmp.data(), 1, bmp.size(), f);
+    std::rewind(f);
+    CHECK_FALSE(img.loadBMP(f));  // closes f
+}
