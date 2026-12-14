@@ -243,3 +243,14 @@ TEST_CASE("GlobalMap packed reachability decodes every slot and preserves other 
 		for (long col = 0; col < 7; ++col)
 			CHECK(table.map.getPathExists(row, col) == GLOBALPATH_EXISTS_FALSE);
 }
+
+TEST_CASE("appendSpecialAreaCell stops at MAX_CELLS_PER_SUB_AREA instead of overrunning the array")
+{
+	GlobalSpecialAreaInfo area{};
+	for (int i = 0; i < MAX_CELLS_PER_SUB_AREA; ++i)
+		CHECK(appendSpecialAreaCell(area, i, i + 1));
+	CHECK(area.numCells == MAX_CELLS_PER_SUB_AREA);
+	CHECK(area.cells[MAX_CELLS_PER_SUB_AREA - 1][1] == MAX_CELLS_PER_SUB_AREA);
+	CHECK_FALSE(appendSpecialAreaCell(area, 99, 99));
+	CHECK(area.numCells == MAX_CELLS_PER_SUB_AREA);
+}
