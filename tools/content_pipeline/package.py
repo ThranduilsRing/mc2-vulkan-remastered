@@ -20,10 +20,13 @@ import json
 import re
 import shutil
 import copy
+import sys
 from pathlib import Path
 
 import numpy as np
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
+import safe_rmtree  # noqa: E402
 from . import cache, gltf_io, ir, texcook, validate, provenance
 
 PACKAGE_VERSION = "mc2-content-package/1"
@@ -307,7 +310,7 @@ def build_package(assets: list[ir.Asset], out, *, mod_id, name=None, description
     if out.exists():
         if not overwrite:
             raise FileExistsError(f"refusing to overwrite package {out}")
-        shutil.rmtree(out)
+        safe_rmtree.safe_rmtree(out, accept=("mod.json", "content/report.json"))
     report = {"version": PACKAGE_VERSION, "cooker": COOKER_VERSION, "contract": texcook.CONTRACT_VERSION, "mod": mod_id}
     records = [cook_asset(a, out, compress=compress, max_triangles=max_triangles, report=report) for a in assets]
     records = [r for r in records if r is not None]
