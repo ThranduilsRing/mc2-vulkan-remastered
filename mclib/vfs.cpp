@@ -711,7 +711,13 @@ static std::optional<ModJson> ReadModJson(const char* jsonPath) {
 std::string ModDisplayName(std::string_view modId) {
     if (modId.empty()) return "MechCommander 2";
     if (modId == "compat-core") return "MCO/MC2X";   // the pack on disk may still carry its old name
-    const std::string path = (std::filesystem::path(g_modsAbsRoot) / std::string(modId) / "mod.json").generic_string();
+    // InitModSearchPaths swaps the root under the layer lock: copy it there, read the manifest after releasing.
+    std::string modsRoot;
+    {
+        const auto lock = mc2::vfs::internal::lockModLayers();
+        modsRoot = g_modsAbsRoot;
+    }
+    const std::string path = (std::filesystem::path(modsRoot) / std::string(modId) / "mod.json").generic_string();
     const auto manifest = ReadModJson(path.c_str());
     return manifest && !manifest->name.empty() ? manifest->name : std::string(modId);
 }
@@ -846,24 +852,30 @@ void EnumerateModFiles(std::string_view keyPrefix, ModFitCallback cb, void* user
     if (keyPrefix.empty() || !cb) return;
     const std::string prefix = NormalizeKey(keyPrefix);
     std::vector<std::string> keys;
-    for (const auto& [key, entry] : g_modIndex)
-        if (key.compare(0, prefix.size(), prefix) == 0) keys.push_back(key);
+    {
+        const auto lock = mc2::vfs::internal::lockModLayers();   // snapshot under the lock, call back after releasing it
+        for (const auto& [key, entry] : g_modIndex)
+            if (key.compare(0, prefix.size(), prefix) == 0) keys.push_back(key);
+    }
     std::sort(keys.begin(), keys.end());
     for (const auto& key : keys) cb(key.c_str(), userData);
 }
 
 void EnumerateModFitFiles(mc2::czstring keyPrefix, ModFitCallback cb, void* userData) {
-    if (g_modIndex.empty() || !keyPrefix || !cb) return;
+    if (!keyPrefix || !cb) return;
     std::string prefix = NormalizeKey(keyPrefix);
     static const std::string ext = ".fit";
     // Collect matching absolute paths, keyed by filename for sort stability.
     std::vector<std::pair<std::string, std::string>> hits; // (filename, absPath)
-    for (auto& [key, entry] : g_modIndex) {
-        if (key.compare(0, prefix.size(), prefix) != 0) continue;
-        if (key.size() < ext.size()) continue;
-        if (key.compare(key.size() - ext.size(), ext.size(), ext) != 0) continue;
-        std::string fname = key.substr(prefix.size());
-        hits.push_back({ fname, entry.path });
+    {
+        const auto lock = mc2::vfs::internal::lockModLayers();   // snapshot under the lock, call back after releasing it
+        for (auto& [key, entry] : g_modIndex) {
+            if (key.compare(0, prefix.size(), prefix) != 0) continue;
+            if (key.size() < ext.size()) continue;
+            if (key.compare(key.size() - ext.size(), ext.size(), ext) != 0) continue;
+            std::string fname = key.substr(prefix.size());
+            hits.push_back({ fname, entry.path });
+        }
     }
     std::sort(hits.begin(), hits.end()); // sort by filename
     for (auto& [filename, path] : hits)
