@@ -1,6 +1,7 @@
 #include "Platform/FileSystem.hpp"
 #include "Platform/NativeFile.hpp"
 #include "logistics_save_version.h"
+#include "save_delete_target.h"
 #include "Platform/Dialog.hpp"
 #include <array>
 #include <atomic>
@@ -1144,14 +1145,18 @@ void LogisticsSaveDialog::update()
 			FullPathFileName name;
 			if ( bCampaign )
 			{
-				name.init( campaignPath, selectedName.c_str(), ".fit" );
+				name.init( campaignPath, deleteTargetName.c_str(), ".fit" );
 			}
 			else
 			{
-				name.init( savePath, selectedName.c_str(), ".fit" );
+				name.init( savePath, deleteTargetName.c_str(), ".fit" );
 			}
+			if ( !deleteTargetName.empty() )
+			{
 				// delete the file
 				mc2::platform::RemovePath( name );
+			}
+			deleteTargetName.clear();
 
 				initDialog(bCampaign ? campaignPath : savePath, bCampaign ? 1 : 0 );
 				bDeletePrompt = 0;
@@ -1186,6 +1191,7 @@ void LogisticsSaveDialog::update()
 		else if ( NO == LogisticsOKDialog::instance()->getStatus() )
 		{
 			bDeletePrompt = 0;
+			deleteTargetName.clear();
 		}
 	
 	}
@@ -1651,21 +1657,19 @@ int	LogisticsSaveDialog::handleMessage( unsigned long what, unsigned long who )
 			}
 			else
 				tmpName = edits[0].entry();
-			bool found = false;
+			std::vector<std::string> listed;
 			for ( int i = 0; i < gameListBox.GetItemCount(); i++ )
 			{
 				const char* pFileName = (static_cast<aLocalizedListItem*>(gameListBox.GetItem(i)))->getHiddenText();
-				if ( mc2::str::iequals( tmpName, mc2::str::from_c( pFileName ) ) )
-				{
-					selectedName = mc2::str::from_c( pFileName );
-					found = true;
-					break;
-				}
+				listed.push_back( mc2::str::from_c( pFileName ) );
 			}
-			// The prompt names the typed entry and the YES branch deletes selectedName: they must be the same save, never a stale selection.
-			if ( !found )
+			// An unresolved name deletes nothing. The prompt and the YES branch share deleteTargetName.
+			const std::optional<std::string> resolved = mc2::save_delete::resolve( tmpName, listed );
+			if ( !resolved )
 				return 0;
-			const std::string promptString = mc2msg::message<IDS_DIALOG_DELETE_PROMPT>( tmpName );
+			selectedName = *resolved;
+			deleteTargetName = *resolved;
+			const std::string promptString = mc2msg::message<IDS_DIALOG_DELETE_PROMPT>( deleteTargetName );
 
 			LogisticsOKDialog::instance()->setText( IDS_DIALOG_QUIT_PROMPT,
 						IDS_DIALOG_NO, IDS_DIALOG_YES );

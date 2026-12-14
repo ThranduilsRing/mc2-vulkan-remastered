@@ -211,6 +211,7 @@ class LogisticsSaveDialog : public LogisticsDialog
         bool toggleClickedGroup( long row );   // the row is a group header: toggle it, rebuild, true
 
 		std::string	selectedName;
+		std::string	deleteTargetName;	// the save the confirmed Delete removes; set when the prompt opens
 		std::string	externalPath;
 		std::string	loadFileError;
 		struct ButtonRect { float x, y, w, h; };
