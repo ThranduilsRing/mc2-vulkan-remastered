@@ -747,7 +747,8 @@ void BattleMech::startShutDown (void)
 	shutDownThisFrame = false;
 	startUpThisFrame = false;
 	setStatus(OBJECT_STATUS_SHUTDOWN);
-	sensorSystem->setShutdown(true);
+	if (sensorSystem)
+		sensorSystem->setShutdown(true);
 }
 
 // The possessed mech's control settings come from the pilot's held input instead of the path follower; everything after
@@ -828,7 +829,8 @@ void BattleMech::updateMovement (void) {
 		startUpThisFrame = false;
 		setStatus(OBJECT_STATUS_SHUTDOWN);
 		control.settings.mech.throttle = maxThrottle;
-		sensorSystem->setShutdown(true);
+		if (sensorSystem)
+			sensorSystem->setShutdown(true);
 		return;
 	}
 
@@ -858,7 +860,8 @@ void BattleMech::updateMovement (void) {
 		control.settings.mech.throttle = maxThrottle;
 		if (useSound && !MPlayer && Team::home->isEnemy(getTeam()) && (getMoveType() != MOVETYPE_AIR))
 			soundSystem->playBettySample(BETTY_POWERUP);
-		sensorSystem->setShutdown(false);
+		if (sensorSystem)
+			sensorSystem->setShutdown(false);
 		return;
 	}
 

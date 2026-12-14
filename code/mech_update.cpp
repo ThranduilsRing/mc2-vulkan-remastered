@@ -885,11 +885,13 @@ void BattleMech::renderView (const mc2::render_view::RenderView& view)
 
 	// Debug-only path overlay: still reads the pilot's live move path (MC2 debug key; not on in normal play).
 
-	if (drawTerrainGrid)
+	if (drawTerrainGrid && pilot)
 	{
-		MovePathPtr path = pilot->getMovePath();
-		gosASSERT(path != nullptr);
-		if (path->numSteps)
+		// Pure accessors: the zero-arg getMovePath() swaps and clears the live path pair, which a debug overlay must not do.
+		MovePathPtr path = pilot->getMovePath(0);
+		if (!path || !path->numSteps)
+			path = pilot->getMovePath(1);
+		if (path && path->numSteps)
 		{
 			Stuff::Vector4D lineStart, lineEnd;
 			for (long i=0;i<path->numSteps;i++)
@@ -1044,6 +1046,8 @@ long BattleMech::calcHitLocation (GameObjectPtr attacker, long weaponIndex, long
 	}
 	if (attackSource == ATTACKSOURCE_WEAPONFIRE && mc2::pilot::forcedSection() >= 0)
 		mc2::fmt::print_out("[PILOT v1] event=hit part={} section={} arc={} loc={}\n", getPartId(), section, arc, armorLocation);
+	if (armorLocation >= NUM_MECH_ARMOR_LOCATIONS)
+		return(-1); // table row totals under 100: no hit location (callers already treat -1 as no hit)
 	return(armorLocation);
 }
 

@@ -688,6 +688,10 @@ TEST_CASE("save fields: MechData inherited census and legacy values") {
         hitGestureId, currentFrame, currentLOD, nodeUsed, nodeRecycle,
         jumpDestination, jumpVelocity, baseRootNodeHeight, isSmoking, isWaking,
         isDusting, fallDust, isHelicopter);
+    // Pattern bytes in the count fields are not decodable; the decoder now bounds them.
+    sample.numOther = sample.numWeapons = sample.numAmmos = 8;
+    sample.numAmmoTypes = 3; sample.numAntiMissileSystems = 2;
+    sample.numBodyLocations = 8; sample.numArmorLocations = 11;
     const auto bytes = mc2::save::encodeTaggedRecord(mc2::save::MechRecord{sample}, mc2::save::mechTag);
     mc2::save::MechRecord decoded;
     REQUIRE(mc2::save::decodeTaggedRecord(bytes, decoded, mc2::save::mechTag));
@@ -1143,6 +1147,33 @@ TEST_CASE("save fields: WeaponBoltData independent inherited census") {
         "floathitLeft;DWORDmcTextureHandle;DWORDgosTextureHandle;floatstartUV;floatgoalHeight;"
         "std::uint64_tretireDeadlineTick;mc2::combat::SavedDeadlineStateretireDeadlineState;};")
         != std::string::npos);
+}
+
+TEST_CASE("mech save decode rejects counts that would index past the fixed arrays") {
+    using namespace mc2::save;
+    MechRecord sample;
+    sample.value.screenPos = Stuff::Vector4D(0, 0, 0, 0);
+    sample.value.objectClass = BATTLEMECH; sample.value.handle = 1;
+    MechRecord decoded;
+    REQUIRE(decodeTaggedRecord(encodeTaggedRecord(sample, mechTag), decoded, mechTag));
+    auto rejects = [&](auto mutate) {
+        MechRecord bad = sample;
+        mutate(bad.value);
+        MechRecord out; out.value.numOther = 7;
+        const auto bytes = encodeTaggedRecord(bad, mechTag);
+        return !bytes.empty() && !decodeTaggedRecord(bytes, out, mechTag) && out.value.numOther == 7;
+    };
+    CHECK(rejects([](MechData& v) { v.numOther = 40; v.numWeapons = 40; v.numAmmos = 40; }));
+    CHECK(rejects([](MechData& v) { v.numAmmoTypes = 11; }));
+    CHECK(rejects([](MechData& v) { v.numAmmoTypes = -1; }));
+    CHECK(rejects([](MechData& v) { v.numAntiMissileSystems = 17; }));
+    CHECK(rejects([](MechData& v) { v.numBodyLocations = 9; }));
+    CHECK(rejects([](MechData& v) { v.numArmorLocations = 12; }));
+    sample.value.numOther = 24; sample.value.numWeapons = 24; sample.value.numAmmos = 24;
+    sample.value.numAmmoTypes = 10; sample.value.numAntiMissileSystems = 16;
+    sample.value.numBodyLocations = 8; sample.value.numArmorLocations = 11;
+    sample.value.sensor = 255;
+    CHECK(decodeTaggedRecord(encodeTaggedRecord(sample, mechTag), decoded, mechTag));
 }
 
 #undef BOLT_MEMBERS
