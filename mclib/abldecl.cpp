@@ -550,8 +550,17 @@ long arraySize (TypePtr typePtr) {
 		// open arrays must be open at the end...
 		typePtr->size = typePtr->info.array.elementTypePtr->size;
 		}
-	else
-		typePtr->size = typePtr->info.array.elementCount * typePtr->info.array.elementTypePtr->size;
+	else {
+		//-----------------------------------------------------------------
+		// size is a long: reject a declaration whose total overflows it...
+		const long long total = static_cast<long long>(typePtr->info.array.elementCount) * typePtr->info.array.elementTypePtr->size;
+		if (total < 0 || total > 0x7fffffffLL) {
+			syntaxError(ABL_ERR_SYNTAX_INVALID_INDEX_TYPE);
+			typePtr->size = 0;
+			return(0);
+		}
+		typePtr->size = static_cast<long>(total);
+	}
 	return(typePtr->size);
 }
 
