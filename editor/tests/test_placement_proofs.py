@@ -488,6 +488,8 @@ int main() {
             source = ('#include <cassert>\n#include <cstdlib>\n#include <cstring>\n'
                       '#include <new>\n#include <deque>\n#include <vector>\n'
                       '#define gosASSERT(x) assert(x)\n')
+            if not legacy:   # current EditorObjectMgr.cpp calls EditorBounds::NamesToCopy (header-only, std-only)
+                source += (root / 'editor' / 'EditorBounds.h').read_text(encoding='utf-8') + '\n'
             if legacy:
                 source += ('struct Heap { void* Malloc(size_t n) { return malloc(n); } '
                            'void Free(void* p) { free(p); } }; Heap heap; Heap* systemHeap = &heap;\n')
@@ -528,7 +530,7 @@ int main() {
     count = 4096; mgr.getBuildingGroupNames(names, count);
     assert(!strcmp(names[0], "structures") && !strcmp(names[1], "mixed") && !strcmp(names[2], "movers"));
     const char* groupName = names[0];
-    count = 0; mgr.getBuildingNamesInGroup(0, names, count);
+    count = 4096; mgr.getBuildingNamesInGroup(0, names, count);
     assert(count == 1 && !strcmp(names[0], "first")); const char* buildingName = names[0];
     unsigned long g = 99, b = 99;
     assert(mgr.getBuildingFromID(7, g, b, true) && g == 0 && b == 0);
