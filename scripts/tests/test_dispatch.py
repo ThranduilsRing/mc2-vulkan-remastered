@@ -281,3 +281,13 @@ def test_install_task_xml_has_no_trigger_and_runs_as_interactive_user():
     seen = []
     rc = it.install(["status"], run=lambda argv, **k: seen.append(argv) or type("R", (), {"returncode": 0, "stdout": "ok", "stderr": ""})())
     assert rc == 0 and seen[0][:5] == ["schtasks", "/Create", "/F", "/TN", "mc2-dispatch"]
+
+
+def test_duplicate_blank_header_keys_do_not_erase_dispatcher_pid(tmp_path):
+    p = tmp_path / "93-x.md"
+    p.write_text("slot: mc2-slot01\npid: 65912\nstarted: t\nslot:\npid:\nstarted:\nstatus: READY\nbranch: claude/x\n\nbody\n", encoding="utf-8")
+    h = dp.parse_brief(p)["header"]
+    assert h["pid"] == "65912" and h["slot"] == "mc2-slot01" and h["status"] == "READY"
+    b = {"header": h, "class": "impl", "name": "93-x", "path": p}
+    r = dp.decide([], [b, dict(b), dict(b), dict(b)], slots(), False, 0, False, alive=lambda pid: False)   # dead pid: not live
+    assert r["action"] == "idle" and "WIP" not in r["why"]
