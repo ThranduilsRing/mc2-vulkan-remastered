@@ -11,6 +11,10 @@ from a broken install, and it caused a crash. A warning was not enough.
 OVERRIDE: MC2_ALLOW_INCOHERENT_DEPLOY=1 for a deliberate test (for example a hidden shader for a repro). The override is
 printed in the run output every time it is used.
 An install with no manifest (never deployed through deploy_payload) is unknowable, not incoherent: it is reported, not stopped.
+DEPLOY MARKER: deploy_payload writes <install>/.deploy_in_progress (durably) before its first write and removes it only after the manifest, the
+completeness checks and this gate passed. A killed or failed deploy leaves it, and then every entry point that calls enforce() (run_smoke, pilot sequence,
+pc_run/box_run game rows, merge proofs) refuses the install; MC2_ALLOW_INCOHERENT_DEPLOY does NOT override it (the bytes are a mix of two builds). The next
+full deploy_payload run on that install recovers it (it forces full verification) and clears the marker.
 
   py -3 scripts/deploy_coherence_gate.py <install_dir> [--exe-name mc2.exe]
 """
@@ -27,6 +31,7 @@ ROOT = HERE.parent
 OVERRIDE_ENV = "MC2_ALLOW_INCOHERENT_DEPLOY"
 PREFIX = "[DEPLOY_COHERENCE]"
 EXIT_INCOHERENT = 2
+MARKER_NAME = ".deploy_in_progress"
 _HEX = re.compile(r"^[0-9a-fA-F]{7,40}")
 
 
@@ -49,6 +54,33 @@ def _manifest_commits(manifest_path: str) -> dict:
                 if m:
                     out[row[0]] = m.group(0).lower()
     return out
+
+
+def marker_path(install) -> Path:
+    return Path(install) / MARKER_NAME
+
+
+def in_progress(install) -> str | None:
+    """The marker's text when a deploy started on this install and never finished, else None."""
+    try:
+        return marker_path(install).read_text(encoding="utf-8", errors="replace") or "(empty marker)"
+    except OSError:
+        return None
+
+
+def write_marker(install, note: str = "") -> None:
+    """Durable (fsync'd) marker, written before the deploy's first mutation of the install."""
+    import json
+    import time
+    p = marker_path(install)
+    with open(p, "w", encoding="utf-8") as f:
+        f.write(json.dumps({"pid": os.getpid(), "started": time.time(), "note": note}))
+        f.flush()
+        os.fsync(f.fileno())
+
+
+def clear_marker(install) -> None:
+    marker_path(install).unlink(missing_ok=True)
 
 
 def fix_command(install, exe_name: str | None = None) -> str:
@@ -100,6 +132,11 @@ def problems(install, exe_name: str | None = None, repo_root=ROOT) -> list[str]:
 def enforce(install, label: str, exe_name: str | None = None, out=None, repo_root=ROOT) -> bool:
     """Stop (SystemExit 2) when the install is incoherent; return True when it ran under the override."""
     out = out or sys.stderr
+    marked = in_progress(install)
+    if marked is not None:   # no override: an interrupted deploy leaves a mix of two builds, not a deliberate test install
+        print(f"{PREFIX} HARD STOP: {label} refused, a deploy to {install} started and never finished ({MARKER_NAME}: {marked[:160]}).\n"
+              f"  fix: {fix_command(install, exe_name)}   (the next deploy re-verifies the whole install and clears the marker)", file=out, flush=True)
+        raise SystemExit(EXIT_INCOHERENT)
     try:
         found = problems(install, exe_name, repo_root)
     except SystemExit:

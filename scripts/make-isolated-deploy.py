@@ -873,6 +873,8 @@ def main(argv=None) -> int:
 
     if not src.is_dir():
         fail(f"--from is not a directory: {src}", 2)
+    if (src / ".deploy_in_progress").exists():   # an interrupted deploy left a mix of two builds: never clone it (scripts/deploy_coherence_gate.py)
+        fail(f"--from {src} carries .deploy_in_progress (a deploy to it was interrupted): re-run deploy_payload on it first", 2)
 
     # FIRST of the destination checks, deliberately. Every check
     # below also refuses a bad C: path, but each does so for an incidental
