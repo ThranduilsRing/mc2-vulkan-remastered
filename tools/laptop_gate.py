@@ -106,16 +106,31 @@ def ssh(cmd, check=True, stream=False):
     return r.returncode, out
 
 
+def laptop_probe(timeout_s=10, tries=1, pause_s=5, sleep=time.sleep):
+    """Bounded ssh probe -> (ok, detail). detail keeps ssh's own stderr (or the OSError) of the last failed try, so an unreachable
+    laptop is diagnosed from the log instead of a bare 'laptop-unreachable' (RCA 12-14 fix 1)."""
+    argv = ["ssh", *SSH_OPTS, "-o", f"ConnectTimeout={timeout_s}", HOST, "exit 0"]
+    detail = ""
+    for i in range(max(1, tries)):
+        if i:
+            sleep(pause_s)
+        try:
+            r = subprocess.run(argv, env=env(), capture_output=True, text=True, **console_child.child_kwargs(redirected=True))
+        except OSError as exc:
+            detail = f"{type(exc).__name__}: {exc}"
+            continue
+        if r.returncode == 0:
+            return True, ""
+        detail = f"ssh rc={r.returncode}: {' '.join((r.stderr or r.stdout or '').split())[-300:]}"
+    return False, detail
+
+
 def laptop_reachable(timeout_s=10):
     """One bounded ssh probe: a laptop that is off, away or refuses the key costs the schedule 10 s, not ssh's own connect timeout."""
-    argv = ["ssh", *SSH_OPTS, "-o", f"ConnectTimeout={timeout_s}", HOST, "exit 0"]
-    try:
-        r = subprocess.run(argv, env=env(), capture_output=True, text=True, **console_child.child_kwargs(redirected=True))
-    except OSError:
-        return False
-    if r.returncode:
-        print(f"laptop not reachable at {HOST}; set MC2_LAPTOP_HOST", file=sys.stderr)
-    return r.returncode == 0
+    ok, detail = laptop_probe(timeout_s)
+    if not ok:
+        print(f"laptop not reachable at {HOST} ({detail}); set MC2_LAPTOP_HOST", file=sys.stderr)
+    return ok
 
 
 def scp(src, dst, recursive=False):
@@ -367,6 +382,122 @@ def _r_run(window, extra):
             sm["verdict"], sm["timings"] = v.get("verdict"), v.get("timings")
     (out / "summary.json").write_text(json.dumps(sm, indent=1))
     print(json.dumps({k: v for k, v in sm.items() if k != "timings"}))
+
+
+# ---------------------------------------------------------------- port-smoke profile (RCA 12-14 section 4)
+# One question: can this revision build and run the stock control mission (and one converted MC1 mission) on the 1050 Ti?
+# No contracts, editor, dual-GPU, pixel history, mission sweeps, determinism or save matrices (those stay in the nightly gate).
+PORT_GPU = "1050"
+PORT_CONTROL = "mc2_01"
+PORT_BOOKMARK = "mc2_01_saved_205644"
+PORT_INSTALL = G + "/port-install"
+VALIDATION_RX = re.compile(r"VUID-|Validation Error|vk_validation_error", re.I)
+
+
+def png_nonblank(path, min_std=2.0):
+    """(ok, why): the screenshot exists, is not tiny, and is not one flat colour (a black/white frame has ~0 deviation)."""
+    p = Path(path)
+    if not p.is_file() or p.stat().st_size < 10_000:
+        return False, f"{p} missing or under 10 KB"
+    from PIL import Image, ImageStat
+    with Image.open(p) as im:
+        sd = max(ImageStat.Stat(im.convert("RGB")).stddev)
+    return (sd >= min_std), f"stddev {sd:.1f} (min {min_std})"
+
+
+def port_smoke_verdict(rows):
+    """rows: [(name, ok, detail)] -> verdict dict. Any failed row is FAIL; when every failed row is 'infra:*' it is INFRA, not FAIL."""
+    failed = [(n, d) for n, ok, d in rows if not ok]
+    infra = [(n, d) for n, d in failed if n.startswith("infra:")]
+    verdict = "PASS" if not failed else "INFRA" if len(infra) == len(failed) else "FAIL"
+    return dict(verdict=verdict, rows=[dict(name=n, ok=ok, detail=d) for n, ok, d in rows], failed=[n for n, _ in failed])
+
+
+def r_port_smoke(window, tokens):
+    """Remote `port-smoke` step: tokens = BRANCH HEAD [--mission STEM]... Runs under the farm queue lock; writes out/<window>/port-smoke.json."""
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    import queue_lock   # uploaded next to this file by provision()
+    with queue_lock.hold(FARM_QUEUE_LOCK, timeout=1200, log=lambda m: print("laptop_gate: " + m, flush=True)):
+        return _r_port_smoke(window, tokens)
+
+
+def _r_port_smoke(window, tokens):
+    r_subst()
+    branch, expected = tokens[0], tokens[1]
+    missions = [tokens[i + 1] for i, t in enumerate(tokens) if t == "--mission" and i + 1 < len(tokens)]
+    out = Path(G, "out", window)
+    shutil.rmtree(out, ignore_errors=True)
+    out.mkdir(parents=True, exist_ok=True)
+    e = gate_env()
+    e.update(MC2_VULKAN_VALIDATION="1", MC2_SMOKE_ARTIFACT_ROOT=str(out / "smoke"))
+    rows, sm = [], dict(window=window, host="laptop", branch=branch, expected_head=expected)
+    git = lambda *a: console_child.run_console(subprocess.run, ["git", "-C", REPO, *a], capture_output=True, text=True, env=e)
+
+    def row(name, ok, detail=""):
+        rows.append((name, bool(ok), str(detail)[:300]))
+        print(f"port-smoke {'PASS' if ok else 'FAIL'} {name}: {detail}", flush=True)
+        return ok
+
+    def finish():
+        v = port_smoke_verdict(rows)
+        v.update(sm, written=time.time())
+        (out / "port-smoke.json").write_text(json.dumps(v, indent=1))
+        print(json.dumps({k: v.get(k) for k in ("verdict", "failed", "head")}))
+        return 0 if v["verdict"] == "PASS" else 1
+
+    # 1. identity: the clone is at the staged tip, the GPU is the 1050 Ti, the seeded content is present
+    ok = git("checkout", "-q", "-f", branch).returncode == 0 and git("clean", "-fdq").returncode == 0
+    head = git("rev-parse", "HEAD").stdout.strip()
+    sm["head"] = head
+    if not row("infra:identity", ok and head == expected, f"head {head[:9]} expected {expected[:9]}"):
+        return finish()
+    gpus = subprocess.run(["wmic", "path", "win32_VideoController", "get", "name"], capture_output=True, text=True,
+                          **console_child.child_kwargs(redirected=True)).stdout
+    row("infra:gpu", PORT_GPU in gpus, " ".join(gpus.split())[:120])
+    row("infra:content", Path(INSTALL, "data").is_dir(), f"{INSTALL}/data")
+    if not all(ok for _, ok, _ in rows):
+        return finish()
+    # 2. build (warm tree; cold the first time)
+    blog = out / "build.log"
+    cold = not Path(REPO, "build64-ninja/build.ninja").exists()
+    sm["cold_build"] = cold
+    if cold:
+        rc, _ = run([sys.executable, "scripts/configure_ninja.py", "--no-compile-cache"], blog, env=e)
+        if not row("configure", rc == 0, f"rc={rc}"):
+            return finish()
+    rc, secs = run([sys.executable, "scripts/ninja_build.py"], blog, env=e)
+    sm["build_seconds"] = secs
+    if not row("build", rc == 0, f"rc={rc} {secs}s cold={cold}"):
+        return finish()
+    # 3. deploy into the isolated port install (never the gate's v0.4 or the owner's installs)
+    if not Path(PORT_INSTALL, "data").is_dir():
+        rc, _ = run([sys.executable, "scripts/make-isolated-deploy.py", "--from", INSTALL, "--to", PORT_INSTALL], blog, env=e)
+        if not row("install", rc == 0, f"rc={rc}"):
+            return finish()
+    rc, _ = run([sys.executable, "scripts/deploy_payload.py", PORT_INSTALL, "--ninja", "--allow-new-target"], blog, env=e)
+    if not row("deploy", rc == 0, f"rc={rc}"):
+        return finish()
+    # 4. missions (stock control first, then any converted one): mission ready, clean exit; the harness fails the row on validation errors
+    for stem in [PORT_CONTROL, *missions]:
+        slog = out / f"smoke-{stem}.log"
+        rc, secs = run([sys.executable, "scripts/run_smoke.py", "--exe", PORT_INSTALL + "/mc2.exe", "--mission", stem,
+                        "--duration", "20", "--keep-logs", "--allow-any-mission"], slog, env=e)
+        row(f"mission:{stem}", rc == 0, f"run_smoke rc={rc} {secs}s log={slog}")
+    bad = [f.name for f in (out / "smoke").rglob("*") if f.is_file() and f.suffix in (".log", ".txt")
+           and VALIDATION_RX.search(f.read_text(errors="replace"))] if (out / "smoke").is_dir() else []
+    row("validation", not bad, "clean" if not bad else "validation text in " + ", ".join(sorted(set(bad))[:5]))
+    # 5. fresh nonblank gameplay screenshot from the stock control view
+    shots = out / "shots"
+    rc, _ = run([sys.executable, "tools/visual_verify/capture.py", "--install", PORT_INSTALL, "--bookmarks", PORT_BOOKMARK,
+                 "--clean", "--out", str(shots)], blog, env=e)
+    pngs = sorted(shots.rglob("*.png"), key=lambda f: f.stat().st_mtime) if shots.is_dir() else []
+    ok, why = png_nonblank(pngs[-1]) if pngs else (False, "no png")
+    row("screenshot", rc == 0 and ok, f"capture rc={rc}; {why}")
+    # 6. clean shutdown: nothing of ours left running
+    left = subprocess.run(["tasklist", "/FI", "IMAGENAME eq mc2.exe", "/FO", "CSV", "/NH"], capture_output=True, text=True,
+                          **console_child.child_kwargs(redirected=True)).stdout
+    row("shutdown", "mc2.exe" not in left, "no mc2.exe left" if "mc2.exe" not in left else left.strip()[:100])
+    return finish()
 
 
 def r_sim(window, tokens):
@@ -1375,14 +1506,40 @@ def settle_nightly(dest, v, run_rc=0, missing=()):
     return 0 if ok else 1
 
 
+INFRA_RC = 3   # laptop-only run that could not reach the laptop: infrastructure failure, not a gate FAIL
+
+
+def laptop_only(args):
+    """Farm and port runs never move to the PC (their evidence must come from the 1050 Ti): --laptop-only or MC2_LAPTOP_ONLY=1."""
+    return bool(getattr(args, "laptop_only", False)) or os.environ.get("MC2_LAPTOP_ONLY") == "1"
+
+
 def nightly(args, dry_run=False):
-    """The scheduled nightly/weekly tier: on the laptop when it answers one ssh probe, else the same rows on the PC."""
-    if not laptop_reachable():
+    """The scheduled nightly/weekly tier: on the laptop when it answers the ssh probe, else the same rows on the PC
+    (never in laptop-only mode: bounded retry, then an INFRA verdict carrying ssh's error and exit INFRA_RC)."""
+    if laptop_only(args):
+        ok, detail = laptop_probe(tries=3)
+        if not ok:
+            return laptop_infra(args.window, detail, dry_run)
+    elif not laptop_reachable():
         return pc_nightly(args.window, "--weekly" in args.gate_args, dry_run)
     if dry_run:
         print("NIGHTLY host=laptop reason=reachable\nNIGHTLY plan: " + remote_run_cmd(args.window, args.gate_args), flush=True)
         return 0
     return pc_main(args)
+
+
+def laptop_infra(w, detail, dry_run=False):
+    """Laptop-only and unreachable after the retries: no PC gate starts; the INFRA verdict names ssh's error."""
+    print(f"NIGHTLY host=none reason=laptop-unreachable (laptop-only; no PC fallback): {detail}", flush=True)
+    if dry_run:
+        return INFRA_RC
+    dest = PROOFS.parent / "merge-gate" / w
+    dest.mkdir(parents=True, exist_ok=True)
+    (dest / "gate-verdict.json").write_text(json.dumps(dict(
+        verdict="INFRA", tier=1, failed=[], written=time.time(), complete=False,
+        reason=f"laptop unreachable at {HOST} after 3 tries (infrastructure, not a gate FAIL): {detail}")), encoding="utf-8")
+    return INFRA_RC
 
 
 def pc_nightly(w, weekly, dry_run=False):
@@ -1426,6 +1583,35 @@ def pc_nightly(w, weekly, dry_run=False):
     return settle_nightly(dest, v, run_rc=0 if v.get("head") else 1)
 
 
+def port_smoke_main(a):
+    """PC half of `laptop_gate.py port-smoke --branch B [--mission STEM]...`: laptop-only (3 ssh tries, else INFRA exit 3), stage the
+    branch to the laptop clone, run the remote profile under the farm lock, pull port-smoke.json + logs to <proofs>/port-smoke/<sha8>/."""
+    branch = a.branch
+    head = console_child.run_console(subprocess.check_output, ["git", "rev-parse", branch], text=True).strip()
+    w = "port-" + head[:8]
+    ok, detail = laptop_probe(tries=3)
+    if not ok:
+        print(f"port-smoke INFRA: laptop unreachable at {HOST}: {detail}", flush=True)
+        return INFRA_RC
+    provision(bin_only=True)
+    ssh(remote_py("init"), stream=True)
+    provision()
+    genv = dict(env(), GIT_SSH_COMMAND="ssh " + " ".join(SSH_OPTS))
+    r = console_child.run_console(subprocess.run, ["git", "push", "-q", "-f", f"--receive-pack={G}/bin/rp.cmd", f"ssh://{HOST}/{REPO}",
+                                   f"{branch}:refs/heads/{branch}"], env=genv)
+    if r.returncode:
+        print("port-smoke INFRA: push to the laptop clone failed", flush=True)
+        return INFRA_RC
+    toks = [branch, head] + [x for m in a.mission for x in ("--mission", m)]
+    rc, _ = ssh(remote_py("port-smoke", w, *toks), check=False, stream=True)
+    dest = PROOFS.parent / "port-smoke" / head[:8]
+    shutil.rmtree(dest, ignore_errors=True)
+    dest.mkdir(parents=True, exist_ok=True)
+    pulled = pull_one(f"{G}/out/{w}", dest, recursive=True)
+    print(f"port-smoke rc={rc} evidence={dest} pulled={pulled}", flush=True)
+    return rc if pulled else INFRA_RC
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("window", nargs="?")
@@ -1437,6 +1623,10 @@ def main():
     ap.add_argument("--sim-pair", action="store_true", help="a/b pair for mc2_03 determinism, as on --weekly or a sim-sensitive diff")
     ap.add_argument("--dry-run", action="store_true",
                     help="with --sim: print the command list; with a scheduled run: print the host and its plan; runs nothing")
+    ap.add_argument("--laptop-only", action="store_true",
+                    help="scheduled run: never fall back to the PC; 3 ssh tries, then an INFRA verdict with ssh's error, exit 3")
+    ap.add_argument("--branch", help="port-smoke: the lane branch to stage and test")
+    ap.add_argument("--mission", action="append", default=[], help="port-smoke: converted mission stem (repeatable)")
     ap.add_argument("--no-sim", action="store_true", help="gate only: skip diff-triggered sim rows after a PASS")
     ap.add_argument("--attached", action="store_true", help=argparse.SUPPRESS)   # set on the detached child: run in this process
     ap.add_argument("--base", help="merge_gate --base ref (declared here so its value keeps its place: as an unknown option it went to "
@@ -1458,6 +1648,7 @@ def main():
                 "tree": lambda: r_tree(*(a.gate_args + rest)[:1]), "apply": lambda: r_apply((a.gate_args + rest)[0]),
                 "mods-tree": lambda: r_tree((a.gate_args + rest)[0], MODS_DST, "mods.tree.txt"),
                 "mods-apply": lambda: r_apply((a.gate_args + rest)[0], MODS_DST),
+                "port-smoke": lambda: r_port_smoke(a.window, [x for x in a.gate_args + rest if x != "--"]),
                 "sim": lambda: r_sim(a.window, [x for x in a.gate_args + rest if x != "--"]),"preflight": lambda: r_preflight(a.window, *(a.gate_args + rest)[:1])}[step]() or 0
     if a.reseed and (a.preflight or a.sim or not a.window or a.window == "nightly" or scheduled(a.window)
                      or any(x in a.gate_args + rest for x in ("--nightly", "--weekly"))):
@@ -1470,6 +1661,10 @@ def main():
         provision()
         rc = ssh(remote_py("preflight", a.window or "-", published_sha()), check=False, stream=True)[0]
         return rc or int(bool(stale))
+    if a.window == "port-smoke":
+        if not a.branch:
+            ap.error("port-smoke needs --branch")
+        return port_smoke_main(a)
     if not a.window:
         ap.error("window required")
     a.gate_args += rest
@@ -1515,7 +1710,7 @@ def detach_self(a):
     except OSError:
         pass
     print(detached_job.verdict_line(st), flush=True)
-    return 0 if rc == 0 else 1
+    return rc if rc == INFRA_RC else 0 if rc == 0 else 1
 
 
 if __name__ == "__main__":
