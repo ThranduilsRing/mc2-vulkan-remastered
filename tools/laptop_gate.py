@@ -333,8 +333,6 @@ def _r_run(window, extra):
             sys.exit("remote git failed: " + r.stderr)
     head = git("rev-parse", "HEAD").stdout.strip()
     sm["head"] = head
-    if "--clean-build" in tokens:
-        shutil.rmtree(Path(REPO, "build64-ninja"), ignore_errors=True)
     cold = not Path(REPO, "build64-ninja/build.ninja").exists()
     sm["cold_build"] = cold
     blog = out / "build.log"
