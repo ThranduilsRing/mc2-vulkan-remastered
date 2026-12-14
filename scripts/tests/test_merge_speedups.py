@@ -1496,3 +1496,19 @@ def test_serial_batch_path_holds_exe_rows_after_failed_deploy(monkeypatch):
     for n in names[2:]:
         status = gate.ROW_RESULTS[n]["status"]
         assert "NOT_RUN(deploy failed)" in status and not gate.stage_passed(status), (n, status)
+
+
+def test_gate_rerun_at_the_same_head_resumes_automatically_but_never_nightly_or_dry():
+    import argparse
+
+    import merge_gate as gate
+    def args(**kw):
+        base = dict(resume=False, install=None, isolated_verdict=False, dry_run=False, preflight=False)
+        return argparse.Namespace(**{**base, **kw})
+    prev = {"head": "abc", "artefact_dir": "x"}
+    assert gate.should_auto_resume(prev, "abc", args())                                   # failed gate, same head: resume (reusable() still checks every stage)
+    assert not gate.should_auto_resume(prev, "def", args())                               # new head: a fresh run
+    assert not gate.should_auto_resume(None, "abc", args())
+    assert not gate.should_auto_resume(prev, "abc", args(resume=True))                    # already resuming
+    for kw in ({"install": "I"}, {"isolated_verdict": True}, {"dry_run": True}, {"preflight": True}):
+        assert not gate.should_auto_resume(prev, "abc", args(**kw))                       # nightly / dry / preflight keep their own semantics
