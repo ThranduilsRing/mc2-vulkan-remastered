@@ -613,6 +613,13 @@ long ABLModule::init (int moduleHandle) {
 		return(-1);
 	}
 
+	//---------------------------------------------------------------------
+	// Both the id counter and the instance registry hold MaxModules entries.
+	if (NumModules >= MaxModules || NumModuleInstances >= MaxModules) {
+		ABL_Fatal(0, " ABL: too many module instances ");
+		return(-1);
+	}
+
 	id = NumModules++;
 	handle = moduleHandle;
 	staticData = nullptr;
@@ -738,6 +745,10 @@ void ABLModule::read (ABLFile* moduleFile, bool values) {
 		}
 		std::memcpy(name, record.name.c_str(), record.name.size() + 1);
 		if (fresh) {
+			if (NumModules >= MaxModules || NumModuleInstances >= MaxModules) {
+				failAblValueRead("ABL: too many module instances");
+				return;
+			}
 			id = NumModules++;
 			handle = record.handle;
 			staticData = nullptr;
@@ -750,6 +761,10 @@ void ABLModule::read (ABLFile* moduleFile, bool values) {
 		}
 	}
 	else if (fresh) {
+		if (NumModules >= MaxModules || NumModuleInstances >= MaxModules) {
+			failAblValueRead("ABL: too many module instances");
+			return;
+		}
 		id = NumModules++;
 		if (moduleFile->readString(reinterpret_cast<unsigned char*>(name), sizeof(name)) < 0)
 			return;
@@ -1103,7 +1118,8 @@ long ABLModule::execute (ABLParamPtr paramList) try {
 					}
 					char* src = g_ablExec->tos->address;
 					char* savePtr = dest;
-					memcpy(dest, src, size);
+					if (src && size > 0)
+						memcpy(dest, src, size);
 					g_ablExec->tos->address = savePtr;
 				}
 				}
@@ -1253,7 +1269,8 @@ long ABLModule::execute (ABLParamPtr moduleParamList, SymTableNodePtr functionId
 					}
 					char* src = g_ablExec->tos->address;
 					char* savePtr = dest;
-					memcpy(dest, src, size);
+					if (src && size > 0)
+						memcpy(dest, src, size);
 					g_ablExec->tos->address = savePtr;
 				}
 				}
@@ -1460,6 +1477,13 @@ int ABLModule::setStaticIntegerArray (char* name, int numValues, int* values) {
 	if (symbol->defn.info.data.varType != VAR_TYPE_STATIC)
 		return(3);
 
+	//-----------------------------------------------------------------------
+	// Reject a count that does not fit the declared array (4 = not an array).
+	if (!symbol->typePtr || symbol->typePtr->form != FRM_ARRAY)
+		return(4);
+	if (numValues < 0 || static_cast<long>(sizeof(values[0])) * numValues > symbol->typePtr->size)
+		return(4);
+
 	StackItemPtr dataPtr = staticData + symbol->defn.info.data.offset;
 	memcpy(dataPtr->address, values, sizeof(values[0]) * numValues);
 	
@@ -1504,6 +1528,13 @@ int ABLModule::setStaticRealArray (char* name, int numValues, float* values) {
 
 	if (symbol->defn.info.data.varType != VAR_TYPE_STATIC)
 		return(3);
+
+	//-----------------------------------------------------------------------
+	// Reject a count that does not fit the declared array (4 = not an array).
+	if (!symbol->typePtr || symbol->typePtr->form != FRM_ARRAY)
+		return(4);
+	if (numValues < 0 || static_cast<long>(sizeof(values[0])) * numValues > symbol->typePtr->size)
+		return(4);
 
 	StackItemPtr dataPtr = staticData + symbol->defn.info.data.offset;
 	memcpy(dataPtr->address, values, sizeof(values[0]) * numValues);
