@@ -4,7 +4,7 @@
 
 #include "doctest.h"
 
-#include "rect_count_clamp.h"
+#include "../../gui/rect_count_clamp.h"
 
 TEST_CASE("dropdown Rectcount: stock values pass through")
 {
