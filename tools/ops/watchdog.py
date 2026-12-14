@@ -1155,7 +1155,7 @@ def pass_once(p: Paths, now=None, readings=None, inject=None, actions=None, noti
     mr = st["checks"].get("main_red", {}).get("status")
     if mr in ("ALARM", "ACKED"):
         p.merge_block.write_text(st["checks"]["main_red"].get("detail", "main red"), encoding="utf-8")
-    elif p.merge_block.exists():
+    elif p.merge_block.exists() and mr == "OK":   # UNKNOWN / missing keeps the block until a positive verify (main_red_alarm check/accept/verify)
         p.merge_block.unlink()
     new = [ln for ln in lines if ln.startswith("ALARM")]
     if notify and new:
