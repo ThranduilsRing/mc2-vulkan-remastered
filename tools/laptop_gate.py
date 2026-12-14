@@ -1651,7 +1651,7 @@ def main():
                 "tree": lambda: r_tree(*(a.gate_args + rest)[:1]), "apply": lambda: r_apply((a.gate_args + rest)[0]),
                 "mods-tree": lambda: r_tree((a.gate_args + rest)[0], MODS_DST, "mods.tree.txt"),
                 "mods-apply": lambda: r_apply((a.gate_args + rest)[0], MODS_DST),
-                "port-smoke": lambda: r_port_smoke(a.window, [x for x in a.gate_args + rest if x != "--"] + (["--clean-build"] if a.clean_build else [])),
+                "port-smoke": lambda: r_port_smoke(a.window, [x for x in a.gate_args + rest if x != "--"] + [x for m in a.mission for x in ("--mission", m)] + (["--clean-build"] if a.clean_build else [])),
                 "sim": lambda: r_sim(a.window, [x for x in a.gate_args + rest if x != "--"]),"preflight": lambda: r_preflight(a.window, *(a.gate_args + rest)[:1])}[step]() or 0
     if a.reseed and (a.preflight or a.sim or not a.window or a.window == "nightly" or scheduled(a.window)
                      or any(x in a.gate_args + rest for x in ("--nightly", "--weekly"))):
