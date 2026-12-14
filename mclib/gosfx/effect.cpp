@@ -652,6 +652,12 @@ bool gosFX::Effect::Execute(ExecuteInfo *info)
 				flags
 			)};
 		Effect* effect = owned.get();
+		// Unknown event effect id: skip the spawn but still consume the event so it does not refire
+		if (!effect)
+		{
+			++m_event;
+			continue;
+		}
 		effect->m_isChild = true;
 		Register_Object(effect);
 		m_children.push_back(std::move(owned));

@@ -96,6 +96,9 @@ gosFX::EffectPtr
 {
 	gosFX::Effect::Specification *spec =
 		mc2::particles::SpecLibrary::Instance()->At(index);
+	// Unknown index (corrupt event/particle effect id): no effect, callers skip
+	if (!spec)
+		return EffectPtr{};
 	Check_Object(spec);
 
 	// B1 Stage 2' C8: unconditional legacy construction. The GPU pipeline
@@ -104,11 +107,17 @@ gosFX::EffectPtr
 	// top-level MakeEffect returns AND composite-children via the
 	// EffectCloud parent that iterates and calls child Start. The C7
 	// EffectAdapter-at-this-boundary approach is retired.
+	const auto class_id = spec->GetClassID();
+	if (static_cast<unsigned>(class_id) >= Stuff::ClassIDCount)
+		return EffectPtr{};
 	gosFX::Effect::ClassData *data =
 		Cast_Pointer(
 			gosFX::Effect::ClassData*,
-			Stuff::RegisteredClass::FindClassData(spec->GetClassID())
+			Stuff::RegisteredClass::FindClassData(class_id)
 		);
+	// Out-of-range class id or an abstract class (no factory)
+	if (!data || !data->effectFactory)
+		return EffectPtr{};
 	Check_Object(data);
 	Check_Pointer(data->effectFactory);
 	// The class registry factories return the new object; this is the one place it gets its owner.

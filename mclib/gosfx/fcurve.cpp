@@ -1728,6 +1728,24 @@ gosFX::ComplexCurve::InsertKey(Stuff::Scalar m_time)
 	//
 	int before = GetKeyIndex(m_time);
 	int key_count = static_cast<int>(m_keys.size());
+	//
+	// GetKeyIndex() is -1 for an empty curve or a time ahead of the first key; the
+	// shift loop and key lookup below would index m_keys[-1]. Those two cases
+	// create key 0 here instead.
+	//
+	if (before < 0)
+	{
+		CurveKey first;
+		if (key_count > 0)
+		{
+			const Stuff::Scalar v = m_keys[0].m_value;
+			first.SetLinearKey(m_time, v, v, m_keys[0].m_time - m_time);
+		}
+		else
+			first.SetConstantKey(m_time, 0.0f);
+		m_keys.insert(m_keys.begin(), first);
+		return 0;
+	}
 	m_keys.resize(key_count+1);
 	for (int i=key_count-1; i>=before; --i)
 		m_keys[i+1] = m_keys[i];
@@ -1793,6 +1811,8 @@ gosFX::ComplexCurve::DeleteKey(int index)
 {
 	Check_Object(this);
 	Verify(index>0 && index<m_keys.size());
+	if (index <= 0 || index >= static_cast<int>(m_keys.size()))
+		return;
 	
 	//
 	//---------------------------------------------------

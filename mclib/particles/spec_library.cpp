@@ -167,7 +167,7 @@ gosFX::Effect::Specification* SpecLibrary::CloneAs(mc2::czstring srcName, mc2::c
 
 gosFX::Effect::Specification* SpecLibrary::At(unsigned index)
 {
-    return m_effects[index].get();
+    return index < m_effects.size() ? m_effects[index].get() : nullptr;
 }
 
 unsigned SpecLibrary::Count() const

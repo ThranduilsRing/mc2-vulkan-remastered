@@ -83,9 +83,15 @@ gosFX::Tube__Specification::Tube__Specification(
 
 	int type;
 	*stream >> m_maxProfileCount >> type >> m_insideOut;
-	m_profileType = static_cast<ProfileType>(type);
-	CalculateUBias(true);
+	// An unknown type leaves BuildTemplate with no vertices; fall back to the plain ribbon.
+	m_profileType = (type >= 0 && type <= static_cast<int>(e_VerticalRibbon))
+		? static_cast<ProfileType>(type) : e_Ribbon;
 	BuildTemplate();
+	// Profile count: >= 2 (UBias divides by count-1, Execute writes profile 1) and <= 65536/verts
+	// so the 16-bit mesh indices stay valid. BuildTemplate does not read the count, so it runs first.
+	const int max_count = 65536 / static_cast<int>(m_vertices.size());
+	m_maxProfileCount = std::clamp(m_maxProfileCount, 2, max_count);
+	CalculateUBias(true);
 }
 
 //------------------------------------------------------------------------------
@@ -476,7 +482,13 @@ bool
 	//----------------------------------
 	//
 	int max_index = m_maxProfileCount-1;
+	if (max_index <= 0)
+	{
+		m_UBias = 0.0f;
+		return true;
+	}
 	Stuff::Scalar max_scale, min_scale;
+	int repairs = 0;
 Retry:
 	m_pUSize.ExpensiveComputeRange(&min_scale, &max_scale);
 	Stuff::Scalar lower = min_scale * max_index;
@@ -497,7 +509,21 @@ Retry:
 		if (!adjust)
 			return false;
 		lower = max_offset - min_offset;
+		// Repair converges in one pass for ordinary data. Exactly 198, an unseeded seed curve
+		// that still scales, or an offset span >= 198 never did (endless loop): step the scale
+		// down, then zero it with a unit seed curve, then give up with no bias.
 		Stuff::Scalar scale = static_cast<Stuff::Scalar>(floor((198.0f-lower)/max_index));
+		if (repairs >= 1)
+		{
+			m_pUSize.m_seedCurve.SetCurve(1.0f);
+			scale = (repairs == 1) ? std::max(scale - 1.0f, 0.0f) : 0.0f;
+		}
+		if (repairs >= 3)
+		{
+			m_UBias = 0.0f;
+			return false;
+		}
+		++repairs;
 		m_pUSize.m_ageCurve.SetCurve(scale);
 		m_pUSize.m_seeded = false;
 		goto Retry;
@@ -831,7 +857,7 @@ bool gosFX::Tube::Execute(ExecuteInfo *info)
 			CreateNewProfile(m_headProfile, local_to_world);
 			m_birthAccumulator -= static_cast<Stuff::Scalar>(floor(m_birthAccumulator));
 		}
-		else
+		else if (m_headProfile >= 0)
 			m_profiles[m_headProfile].m_profileToWorld = local_to_world;
 	}
 

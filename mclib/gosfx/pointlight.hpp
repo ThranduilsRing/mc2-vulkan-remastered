@@ -115,7 +115,7 @@ namespace gosFX
 		);
 
 		Light
-			*m_light;
+			*m_light = nullptr;
 
 	//----------------------------------------------------------------------------
 	// Class Data Support
