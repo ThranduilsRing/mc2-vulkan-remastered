@@ -72,8 +72,14 @@ class gosRenderer {
             if(it != fontList_.end())
             {
                 gosFont* font = *it;
+                const bool wasCurrent = (curTextAttribs_.FontHandle == font);
                 if(0 == gosFont::destroy(font))
+                {
                     fontList_.erase(it);
+                    // the current text font must not dangle: drawText / TextStringLength treat null as "no font"
+                    if(wasCurrent)
+                        curTextAttribs_.FontHandle = nullptr;
+                }
             }
         }
 
@@ -122,7 +128,11 @@ class gosRenderer {
                 gosASSERT(0 && "Should not be requested");
                 return nullptr;
             }
-            gosASSERT(textureList_.size() > texture_id);
+            // gosASSERT is compiled out in release: an out-of-range handle must not index past the list
+            if(texture_id >= textureList_.size()) {
+                gosASSERT(0 && "texture handle out of range");
+                return nullptr;
+            }
             gosASSERT(textureList_[texture_id] != 0);
             return textureList_[texture_id];
         }
@@ -136,7 +146,10 @@ class gosRenderer {
         void deleteTexture(DWORD texture_id) {
             // FIXME: bad use object list, with stable ids
             // to not waste space
-            gosASSERT(textureList_.size() > texture_id);
+            if(texture_id >= textureList_.size()) {
+                gosASSERT(0 && "texture handle out of range");
+                return;
+            }
             delete textureList_[texture_id];
             textureList_[texture_id] = nullptr;
         }

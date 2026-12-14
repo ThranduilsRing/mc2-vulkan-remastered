@@ -29,11 +29,11 @@ void _splitpath (const char* path, char* drive, char* dir, char* fname, char* ex
         strcat(dir, "/"); // looks like this is what Windows version does
     }
     if(fname) {
-        strcpy(fname, b);
-        char* dot = strrchr(fname, '.');
-        if(dot) {
-            *dot='\0';
-        }
+        // copy only the stem so a long extension cannot overflow a short fname buffer
+        const char* dot = strrchr(b, '.');
+        const size_t stem_len = dot ? static_cast<size_t>(dot - b) : strlen(b);
+        memcpy(fname, b, stem_len);
+        fname[stem_len] = '\0';
     }
 
     if(drive) {

@@ -478,7 +478,11 @@ HANDLE WINAPI FindFirstFileA( LPCTSTR lpFileName, LPWIN32_FIND_DATAA lpFindFileD
 
 BOOL WINAPI FindNextFileA(HANDLE hFindFile, LPWIN32_FIND_DATAA lpFindFileData)
 {
-    assert(hFindFile!=0);
+    // a failed FindFirstFileA returns INVALID_HANDLE_VALUE; callers that loop on do/while reach here with it
+    if(hFindFile == nullptr || hFindFile == INVALID_HANDLE_VALUE) {
+        gGetLastError = ERROR_NO_MORE_FILES;
+        return FALSE;
+    }
 
     FindFileData* ffd = static_cast<FindFileData*>(hFindFile);
     assert(ffd->initialized);
@@ -497,9 +501,7 @@ BOOL WINAPI FindNextFileA(HANDLE hFindFile, LPWIN32_FIND_DATAA lpFindFileData)
 
 BOOL WINAPI FindClose(HANDLE hFindFile)
 {
-    assert(hFindFile!=0);
-
-    if(hFindFile == INVALID_HANDLE_VALUE)
+    if(hFindFile == nullptr || hFindFile == INVALID_HANDLE_VALUE)
         return TRUE;
 
     FindFileData* ffd = static_cast<FindFileData*>(hFindFile);

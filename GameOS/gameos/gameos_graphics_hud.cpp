@@ -181,6 +181,7 @@ void gosRenderer::drawText(mc2::czstring text, bool singleLine) {
 
     const DWORD tex_id = font->getTextureId();
     const gosTexture* tex = getTexture(tex_id);
+    if(!tex) return;   // font texture handle no longer valid (getTexture rejects it): draw nothing
     gosTextureInfo ti;
     tex->getTextureInfo(&ti);
     const float oo_tex_width = 1.0f / static_cast<float>(ti.width_);

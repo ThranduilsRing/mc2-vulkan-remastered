@@ -22,12 +22,31 @@ bool gos_load_glyphs(mc2::czstring glyphFile, gosGlyphInfo& gi)
         return false;
     }
 
-    fread(&gi.num_glyphs_, sizeof(gi.num_glyphs_), 1, glyph_info);
-    fread(&gi.start_glyph_, sizeof(gi.start_glyph_), 1, glyph_info);
-
-    fread(&gi.max_advance_, sizeof(gi.max_advance_), 1, glyph_info);
-    fread(&gi.font_ascent_, sizeof(gi.font_ascent_), 1, glyph_info);
-    fread(&gi.font_line_skip_, sizeof(gi.font_line_skip_), 1, glyph_info);
+    // A short header or a bogus glyph count must fail the load: a zero count would hand back a
+    // zero-length table that getGlyphMetrics indexes, a huge one would throw out of make_unique.
+    const bool header_ok =
+        fread(&gi.num_glyphs_, sizeof(gi.num_glyphs_), 1, glyph_info) == 1 &&
+        fread(&gi.start_glyph_, sizeof(gi.start_glyph_), 1, glyph_info) == 1 &&
+        fread(&gi.max_advance_, sizeof(gi.max_advance_), 1, glyph_info) == 1 &&
+        fread(&gi.font_ascent_, sizeof(gi.font_ascent_), 1, glyph_info) == 1 &&
+        fread(&gi.font_line_skip_, sizeof(gi.font_line_skip_), 1, glyph_info) == 1;
+    bool count_ok = false;
+    if(header_ok && gi.num_glyphs_ != 0) {
+        const long body_pos = ftell(glyph_info);
+        if(body_pos >= 0 && fseek(glyph_info, 0, SEEK_END) == 0) {
+            const long end_pos = ftell(glyph_info);
+            count_ok = end_pos >= body_pos &&
+                static_cast<uint64_t>(gi.num_glyphs_) * sizeof(gosGlyphMetrics) <= static_cast<uint64_t>(end_pos - body_pos) &&
+                fseek(glyph_info, body_pos, SEEK_SET) == 0;
+        }
+    }
+    if(!count_ok) {
+        MC2_LOG(Core, Debug, "gos_load_glyphs: bad header in {} (num_glyphs {:d})",
+              mc2::fmt::safe(glyphFile), mc2::fmt::as_u32(gi.num_glyphs_));
+        fclose(glyph_info);
+        gi.num_glyphs_ = 0;
+        return false;
+    }
 
     size_t num_structs_read = 0;
 
