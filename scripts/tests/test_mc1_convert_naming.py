@@ -82,9 +82,9 @@ class TestIncludeName(unittest.TestCase):
         self.assertEqual(include_name("1_1INIT.ABI"), "mc1_1_1init.abi")
 
     def test_stock_include_is_not_reused(self):
-        self.assertEqual(include_name("OConst.abi"), "mc1_oconst.abi")
-        self.assertEqual(include_name("UNITCONST.ABI"), "mc1_unitconst.abi")
-        self.assertEqual(include_name("ubinit.abi"), "mc1_ubinit.abi")
+        self.assertEqual(include_name("OConst.abi"), "oconst.abi")
+        self.assertEqual(include_name("UNITCONST.ABI"), "unitconst.abi")
+        self.assertEqual(include_name("ubinit.abi"), "ubinit.abi")
 
 
 class TestCheckCollision(unittest.TestCase):

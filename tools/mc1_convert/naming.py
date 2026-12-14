@@ -59,6 +59,10 @@ def brain_name(mc1_brain: str) -> str:
     return "mc1_" + mc1_brain.lower()
 
 
+# S3 (12-14): MIS0101's brains use only what the stock copies define, so these four map to stock.
+_STOCK_INCLUDES = frozenset({"misconst.abi", "oconst.abi", "unitconst.abi", "ubinit.abi"})
+
+
 def include_name(mc1_include: str) -> str:
     """Return the converted MC2 include name for an MC1 include.
 
@@ -67,8 +71,8 @@ def include_name(mc1_include: str) -> str:
     lower-cased so that it cannot collide with a stock include such as
     ``oconst.abi``.
     """
-    if mc1_include.lower() == "misconst.abi":
-        return "misconst.abi"
+    if mc1_include.lower() in _STOCK_INCLUDES:
+        return mc1_include.lower()
     return "mc1_" + mc1_include.lower()
 
 
