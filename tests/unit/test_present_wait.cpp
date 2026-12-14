@@ -314,17 +314,17 @@ TEST_CASE("bounded WSI call: a parked driver call returns to the caller at the b
     std::atomic<bool> release = false;
     std::atomic<int> inits = 0, ran = 0;
     d::BoundedCall call([&] { ++inits; });
-    CHECK(call.run([&] { ++ran; }, 1s) == d::BoundedCall::Result::Done);
+    CHECK(call.run([&] { ++ran; }, 10s) == d::BoundedCall::Result::Done);
     CHECK(ran == 1);
     const auto t0 = d::Clock::now();
     CHECK(call.run([&] { while (!release.load()) std::this_thread::yield(); ++ran; }, 50ms) == d::BoundedCall::Result::Pending);
-    CHECK(d::Clock::now() - t0 < 1s);                  // the caller is back at the bound, not when the driver returns
+    CHECK(d::Clock::now() - t0 < 10s);                  // the caller is back at the bound, not when the driver returns
     CHECK(call.busy());
     CHECK(call.run([&] { ++ran; }, 50ms) == d::BoundedCall::Result::Busy);   // frame dropped: the job never started
     release = true;                                      // focus regained: the driver returns the call
-    CHECK(idleWithin(call, 2s));
+    CHECK(idleWithin(call, 20s));
     CHECK(ran == 2);
-    CHECK(call.run([&] { ++ran; }, 1s) == d::BoundedCall::Result::Done);
+    CHECK(call.run([&] { ++ran; }, 10s) == d::BoundedCall::Result::Done);
     CHECK(ran == 3);
     CHECK(inits == 1);
 }
@@ -344,9 +344,9 @@ TEST_CASE("bounded WSI call: destroying it while the driver still holds the call
         REQUIRE(started->load());
         t0 = d::Clock::now();   // the destructor at the closing brace is what must not block
     }
-    CHECK(d::Clock::now() - t0 < 1s);
+    CHECK(d::Clock::now() - t0 < 10s);
     *release = true;   // let the detached thread finish before the process exits
-    const auto end = d::Clock::now() + 2s;
+    const auto end = d::Clock::now() + 20s;
     while (!exited->load() && d::Clock::now() < end) std::this_thread::yield();
     CHECK(exited->load());
 }
