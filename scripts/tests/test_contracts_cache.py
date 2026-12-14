@@ -69,7 +69,7 @@ def test_1122m_selection_is_small_and_includes_campaign_marker():
                            check=True, stdout=subprocess.PIPE).stdout.splitlines()
     modules = rtt.discover() + rst.discover()
     selected = rtt.scoped_modules(modules, paths)
-    assert len(selected) == 10
+    assert len(selected) == 11
     assert "scripts/tests/test_campaign_marker_selection.py" in selected
 
 
