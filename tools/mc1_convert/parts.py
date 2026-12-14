@@ -43,6 +43,12 @@ def warrior_part_blocks(m: Mc1Mission, stand_ins: dict) -> list[FitBlock]:
             ("st", "CSVFile", si["csv"]),
             ("ul", "VariantNumber", 0),
             ("b", "Captureable", False),
+            # keys the loader reads unconditionally (mission_init_parts.cpp:91-100, 296-319)
+            ("f", "Damage", 0.0),
+            ("ul", "BaseColor", -16711936), ("ul", "HighlightColor1", -16760832), ("ul", "HighlightColor2", -16760832),
+            ("ul", "SelfRepairBehavior", 1),
+            ("ul", "SquadNum", p.index), ("ul", "NumAlternatives", 0), ("ul", "AlternativeStartIndex", 0),
+            ("l", "IndicesOfAlternatives", [-1] * 15),
         ]))
     return blocks
 
