@@ -869,7 +869,7 @@ def act_usage(p, now=None, step=None):
 
         def spawn():
             return dispatch.real_start(PY + ["ember_runner.py"], str(p.ops), usage_watch.EMBER / "runner.out")
-        return (step or usage_watch.step)(p.ops, now, run, pid_alive, lambda: usage_watch.spawn_ember_runner(spawn))
+        return (step or usage_watch.step)(p.ops, now, run, pid_alive, lambda: usage_watch.spawn_ember_runner(spawn), py=" ".join(PY))
     except Exception as ex:  # noqa: BLE001 - a usage fault must never stop the watchdog
         return [], [f"usage failed: {type(ex).__name__}: {ex}"[:200]]
 
