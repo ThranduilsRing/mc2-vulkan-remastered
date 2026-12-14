@@ -394,5 +394,6 @@
   "scripts/smoke_lib/lane_pin.py": "Imported (from smoke_lib import lane_pin) by pc_run, box_run, deploy_payload, lane_finish_check and build_variants (pin_self) and run by ClaudeWatch as `lane_pin.py repin` (tools/ops/watchdog.py act_lane_repin); operator CLI scan/repin; the inventory does not parse package imports.",
   "tools/toy_scene/fx_ages.py": "Operator-run: time since the last forced fire of a live-sim capture dir (usage in docs/toy-fx-loop.md).",
   "tools/toy_scene/fx_parity.py": "Operator-run: toy-vs-game effect delta metrics and pick sheet (usage in docs/toy-fx-loop.md).",
+  "tools/ops/test_merge_latency.py": "Unit tests for tools/ops/merge_latency.py; collected by pytest (tools/ops), not called from a script.",
   "tools/toy_scene/fx_toy_batch.py": "Run from a box gpu: row naming a jobs file under tools/toy_scene/parity_jobs; the row text is built by hand."
 }
