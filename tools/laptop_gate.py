@@ -1597,8 +1597,8 @@ def port_smoke_main(a):
     ssh(remote_py("init"), stream=True)
     provision()
     genv = dict(env(), GIT_SSH_COMMAND="ssh " + " ".join(SSH_OPTS))
-    r = console_child.run_console(subprocess.run, ["git", "push", "-q", "-f", f"--receive-pack={G}/bin/rp.cmd", f"ssh://{HOST}/{REPO}",
-                                   f"{branch}:refs/heads/{branch}"], env=genv)
+    r = console_child.run_console(subprocess.run, ["git", "-c", f"lfs.https://{HOST.split('@')[1]}/{REPO}.git/info/lfs.locksverify=false", "push", "-q", "-f",
+                                   f"--receive-pack={G}/bin/rp.cmd", f"ssh://{HOST}/{REPO}", f"{branch}:refs/heads/{branch}"], env=genv)
     if r.returncode:
         print("port-smoke INFRA: push to the laptop clone failed", flush=True)
         return INFRA_RC
