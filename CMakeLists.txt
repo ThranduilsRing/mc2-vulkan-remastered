@@ -1155,6 +1155,7 @@ if(MC2_BUILD_TESTS)
         tests/unit/test_combat_retirement_seam.cpp tests/unit/test_movepath_save_padding.cpp
         tests/unit/test_brain_save_policy_seam.cpp
         tests/unit/test_warrior_pilot_codec.cpp
+        tests/unit/test_mission_input_guard.cpp
         tests/unit/test_object_texture_tier.cpp
         tests/unit/test_objtype_init_failure.cpp
         tests/unit/test_abl_magic_compat.cpp tests/unit/test_mech_loadout_stock.cpp

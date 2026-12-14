@@ -74,6 +74,8 @@ void MissionResults::begin()
 				char error[256];
 				mc2::fmt::to_buf(error, "couldn't open file {}", mc2::fmt::safe(path));
 				Assert( 0, 0, error );
+				pSalvageScreen.reset();	// absent screen is the update()/render() contract; an un-init'd one is not
+				bDone = true;
 				return;
 			}
 			pSalvageScreen->init( &file );
@@ -93,6 +95,8 @@ void MissionResults::begin()
 				char error[256];
 				mc2::fmt::to_buf(error, "couldn't open file {}", mc2::fmt::safe(path));
 				Assert( 0, 0, error );
+				pPilotScreen.reset();
+				bDone = true;
 				return;
 			}
 			pPilotScreen->init( &file );

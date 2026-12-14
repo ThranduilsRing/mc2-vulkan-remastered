@@ -76,12 +76,15 @@ void MissionSelectionScreen::init( FitIniFile* file )
 
 	missionDescriptionListBox.setOrange(true);
 
-	getButton( MN_MSG_PLAY )->setPressFX( LOG_VIDEOBUTTONS );
-	getButton( MN_MSG_STOP )->setPressFX( LOG_VIDEOBUTTONS );
-	getButton( MN_MSG_PAUSE )->setPressFX( LOG_VIDEOBUTTONS );
-	getButton( MN_MSG_PLAY )->setHighlightFX( LOG_DIGITALHIGHLIGHT );
-	getButton( MN_MSG_STOP )->setHighlightFX( LOG_DIGITALHIGHLIGHT );
-	getButton( MN_MSG_PAUSE )->setHighlightFX( LOG_DIGITALHIGHLIGHT );
+	// getButton() returns nullptr when a mod layout lacks the id.
+	for ( int msg : { MN_MSG_PLAY, MN_MSG_STOP, MN_MSG_PAUSE } )
+	{
+		if ( aButton* b = getButton( msg ) )
+		{
+			b->setPressFX( LOG_VIDEOBUTTONS );
+			b->setHighlightFX( LOG_DIGITALHIGHLIGHT );
+		}
+	}
 
 
 }
