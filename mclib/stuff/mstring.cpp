@@ -464,12 +464,14 @@ MemoryStream&
    uint32_t string_length;
 
 	Read(stream, &string_length);
-	if (string_length > 0)
+	// The length is file data: reject one that is zero-wrapping (+1) or larger than the bytes left in the stream.
+	if (string_length > 0 && string_length < stream->GetBytesRemaining())
 	{
-		auto ptrOwner = std::make_unique_for_overwrite<char[]>(string_length + 1);
+		auto ptrOwner = std::make_unique<char[]>(static_cast<size_t>(string_length) + 1);
 		char *ptr = ptrOwner.get();
 		Register_Pointer(ptr);
 		stream->ReadBytes(ptr, string_length + 1);
+		ptr[string_length] = 0;
 
 		*str = ptr;
 
