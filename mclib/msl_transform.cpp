@@ -2,6 +2,7 @@
 // Declared in the class headers; shared names in msl_internal.h.
 #include <atomic>
 #include "msl_internal.h"
+#include "msl_text.h"
 #include "sim_overlap.h"
 #include "msl_node_walk.h"
 //-------------------------------------------------------------------------------
@@ -46,9 +47,10 @@ long TG_MultiShape::TransformMultiShape_BuildRecipe (glm::vec3 *pos, glm::quat *
             if (rec.currentAnimation)
             {
                 in.animated = true;
+                const long animFrame = mc2::msl::clampFrameIndex(fNum, rec.currentAnimation->numFrames);
                 if (rec.currentAnimation->quat)
-                    in.animation = rec.currentAnimation->quat[fNum];
-                in.translation = rec.currentAnimation->pos ? rec.currentAnimation->pos[fNum]
+                    in.animation = rec.currentAnimation->quat[animFrame];
+                in.translation = rec.currentAnimation->pos ? rec.currentAnimation->pos[animFrame]
                     : (isRoot ? rec.node->myType->GetNodeCenter() : rec.node->myType->GetRelativeNodeCenter());
             }
             else
