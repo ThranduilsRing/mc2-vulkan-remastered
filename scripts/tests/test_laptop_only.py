@@ -101,3 +101,9 @@ def test_run_child_passes_full_output_for_ab(monkeypatch):
     seen.clear()
     merge_gate.run_child(["py", "scripts/run_smoke.py"], ".", {})
     assert seen["full"] is False
+
+
+def test_validation_regex_ignores_the_canary():
+    rx = laptop_gate.VALIDATION_RX
+    assert not rx.search('[VK_VALIDATION v1] severity=info id=canary_fired text="VUID-VkBufferCreateInfo-size-00912"')
+    assert rx.search('[VK_VALIDATION v1] severity=error id=VUID-vkResetCommandPool-commandPool-00040 text="x"')
