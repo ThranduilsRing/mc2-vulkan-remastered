@@ -106,15 +106,17 @@ inline unsigned long textToULong (mc2::czstring num)
 		long power = 0;
 		for (long count = numDigits;count >= 0;count--,power++)
 		{
+			if (power >= 8)
+				break;	// a 32-bit field holds 8 hex digits; shifting further is undefined, so the high digits are ignored
 			unsigned char currentDigit = toupper(hexOffset[count]);
 
 			if (currentDigit >= 'A' && currentDigit <= 'F')
 			{
-				result += (currentDigit - 'A' + 10)<<(4*power);
+				result += static_cast<unsigned long>(currentDigit - 'A' + 10)<<(4*power);
 			}
 			else if (currentDigit >= '0' && currentDigit <= '9')
 			{
-				result += (currentDigit - '0')<<(4*power);
+				result += static_cast<unsigned long>(currentDigit - '0')<<(4*power);
 			}
 			else
 			{

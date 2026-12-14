@@ -74,4 +74,22 @@ TEST_CASE("FitIniFile reads every pinned case as the shared readers do")
 	}
 }
 
+TEST_CASE("hex values with the top bit set or more than 8 digits parse without an overshift, in lockstep")
+{
+	FitProbe fit;
+	const char* cases[] = { "0x80000000", "0xFFFFFFFF", "0x100000001", "0x123456789ABCDEF" };
+	for (const char* c : cases)
+	{
+		char a[40], b[40];
+		strcpy(a, c); strcpy(b, c);
+		CHECK(fit.textToULong(a) == mc2::fit::textToULong(b));
+	}
+	char top[] = "0x80000000";
+	CHECK(static_cast<unsigned long>(mc2::fit::textToULong(top) & 0xFFFFFFFFul) == 0x80000000ul);
+	char ones[] = "0xFFFFFFFF";
+	CHECK(static_cast<unsigned long>(mc2::fit::textToULong(ones) & 0xFFFFFFFFul) == 0xFFFFFFFFul);
+	char wide[] = "0x100000001";
+	CHECK(static_cast<unsigned long>(mc2::fit::textToULong(wide) & 0xFFFFFFFFul) == 0x00000001ul);
+}
+
 } // TEST_SUITE("FitNumber")
