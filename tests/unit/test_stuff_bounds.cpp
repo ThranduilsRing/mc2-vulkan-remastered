@@ -1,0 +1,125 @@
+// tests/unit/test_stuff_bounds.cpp
+//
+// Bounds fixes from the stuff/mlr/msl memory-safety batch. Each case feeds the malformed input that overran before;
+// valid data is checked to be unchanged.
+
+#include "doctest.h"
+
+#include <stuff/stuff.hpp>
+#include <stuff/mstring.hpp>
+#include <msl_text.h>
+
+#include <cstdint>
+#include <string>
+#include <cstring>
+#include <vector>
+
+TEST_SUITE("StuffBounds")
+{
+
+TEST_CASE("MemoryStream: RewindPointer cannot go before the start of the stream")
+{
+	Stuff::RegisteredClass::InitializeClass();
+	Stuff::MemoryStream::InitializeClass();
+	{
+		unsigned char src[2] = {1, 2};
+		Stuff::MemoryStream ms(src, sizeof(src));
+		ms.RewindPointer(4);
+		CHECK(ms.GetBytesUsed() == 0);
+		ms.AdvancePointer(2);
+		ms.RewindPointer(1);
+		CHECK(ms.GetBytesUsed() == 1);
+	}
+	Stuff::MemoryStream::TerminateClass();
+	Stuff::RegisteredClass::TerminateClass();
+}
+
+TEST_CASE("MemoryStream: SetPointer(index) clamps to the stream size")
+{
+	Stuff::RegisteredClass::InitializeClass();
+	Stuff::MemoryStream::InitializeClass();
+	{
+		unsigned char src[8] = {0};
+		Stuff::MemoryStream ms(src, sizeof(src));
+		ms.SetPointer(static_cast<DWORD>(100));
+		CHECK(ms.GetBytesRemaining() == 0);
+		ms.SetPointer(static_cast<DWORD>(3));
+		CHECK(ms.GetBytesUsed() == 3);
+	}
+	Stuff::MemoryStream::TerminateClass();
+	Stuff::RegisteredClass::TerminateClass();
+}
+
+TEST_CASE("MemoryStream: a write that does not fit a fixed buffer is dropped, a fitting one lands")
+{
+	Stuff::RegisteredClass::InitializeClass();
+	Stuff::MemoryStream::InitializeClass();
+	{
+		unsigned char buf[8 + 4];
+		std::memset(buf, 0xCD, sizeof(buf));
+		Stuff::MemoryStream ms(buf, 8);             // canary: bytes 8..11 are not part of the stream
+		const unsigned char data[6] = {1, 2, 3, 4, 5, 6};
+		ms.WriteBytes(data, 6);
+		CHECK(ms.GetBytesUsed() == 6);
+		ms.WriteBytes(data, 6);                      // only 2 left
+		CHECK(ms.GetBytesUsed() == 6);
+		for (int i = 8; i < 12; ++i)
+			CHECK(buf[i] == 0xCD);
+		ms.WriteBytes(data, 2);                      // exactly what is left
+		CHECK(ms.GetBytesRemaining() == 0);
+		CHECK(buf[6] == 1);
+		CHECK(buf[7] == 2);
+	}
+	Stuff::MemoryStream::TerminateClass();
+	Stuff::RegisteredClass::TerminateClass();
+}
+
+TEST_CASE("MString read: a length that exceeds the stream leaves the string untouched; a valid one reads")
+{
+	Stuff::RegisteredClass::InitializeClass();
+	Stuff::MemoryStream::InitializeClass();
+	{
+		auto roundtrip = [](uint32_t length, const char* text, size_t textBytes, const char* initial)
+		{
+			std::vector<unsigned char> bytes(sizeof(uint32_t) + textBytes);
+			std::memcpy(bytes.data(), &length, sizeof(length));
+			if (textBytes)
+				std::memcpy(bytes.data() + sizeof(length), text, textBytes);
+			Stuff::MemoryStream ms(bytes.data(), bytes.size());
+			Stuff::MString s(initial);
+			ms >> s;
+			return std::string(static_cast<const char*>(s));
+		};
+		CHECK(roundtrip(3, "abc", 4, "keep") == "abc");          // valid: 3 chars + NUL
+		CHECK(roundtrip(0xFFFFFFFFu, "", 0, "keep") == "keep");  // length+1 wraps to 0
+		CHECK(roundtrip(64, "ab", 3, "keep") == "keep");         // longer than the data that follows
+	}
+	Stuff::MemoryStream::TerminateClass();
+	Stuff::RegisteredClass::TerminateClass();
+}
+
+TEST_CASE("ASE nextLineAfterFirstNewline: missing newline, long line, valid line")
+{
+	char out[16];
+	std::memset(out, 'x', sizeof(out));
+	mc2::msl::nextLineAfterFirstNewline("no newline here", out, sizeof(out));
+	CHECK(out[0] == 0);
+
+	mc2::msl::nextLineAfterFirstNewline("head\nbody\ntail", out, sizeof(out));
+	CHECK(std::strcmp(out, "body") == 0);
+
+	mc2::msl::nextLineAfterFirstNewline("head\nlast line without newline", out, sizeof(out));   // 25 chars, 15 fit
+	CHECK(std::strlen(out) == 15);
+	CHECK(std::strncmp(out, "last line witho", 15) == 0);
+}
+
+TEST_CASE("clampFrameIndex: valid frames unchanged, out-of-range clamp to the track")
+{
+	CHECK(mc2::msl::clampFrameIndex(0, 10) == 0);
+	CHECK(mc2::msl::clampFrameIndex(9, 10) == 9);
+	CHECK(mc2::msl::clampFrameIndex(10, 10) == 9);
+	CHECK(mc2::msl::clampFrameIndex(-3, 10) == 0);
+	CHECK(mc2::msl::clampFrameIndex(5, 0) == 0);
+}
+
+}

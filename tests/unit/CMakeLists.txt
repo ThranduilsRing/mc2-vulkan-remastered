@@ -292,6 +292,7 @@ add_executable(mc2_tests
     test_prewarm.cpp
     test_deferred_steps.cpp # startup: deferred logistics-screen build (sliced behind the movie, finished at every entry point)
     test_memorystream.cpp   # Stuff::MemoryStream::ReadBytes bounds check (truncated mod .fx)
+    test_stuff_bounds.cpp   # mclib stuff/msl bounds batch: MString read, MemoryStream write/rewind/SetPointer, ASE line scan, frame clamp
     test_objective_text.cpp # objective text reader/writer + boolean flag table (step 4 B1.1)
     test_score_sort_ties.cpp    # step 4 B2.4: the CRT qsort tie table recorded from the old SortList (golden/sortlist_ties.h) against the new rule
     test_score_sort.cpp         # step 4 B2.4: mc2::sort_scored, the ordering rule that replaces SortList (SS1-SS7)
