@@ -592,6 +592,60 @@ TEST_CASE("mod-index cache: a cache whose count line is negative is a miss, not 
 	removeJsonTree();
 	_putenv_s(kEnvRebuildCache, "");
 }
+TEST_CASE("mod-index cache: a truncated cache (short count or torn last row) is a miss and the walk recovers every file")
+{
+	for (const bool torn : {false, true}) {
+		removeJsonTree();
+		_mkdir(kJsonModsRoot);
+		_mkdir(jsonBase().c_str());
+		_mkdir((jsonBase() + "/data").c_str());
+		_mkdir((jsonBase() + "/data/mvh_scratch_data").c_str());
+		writeFile(jsonBase() + "/" + kModRelPath, "FROM-TRUNC-CACHE-MOD");
+
+		_putenv_s(kEnvModDeps, "");
+		_putenv_s(kEnvRebuildCache, "1");
+		setActiveMod(kJsonFolder);
+		InitModSearchPaths(kJsonModsRoot);             // miss: writes a valid cache
+		REQUIRE(LookupModOwner(kModRelPath) != nullptr);
+
+		const std::string cachePath = jsonBase() + "/.modindex-cache";
+		std::string all;
+		{
+			FILE *fp = fopen(cachePath.c_str(), "rb");
+			REQUIRE(fp != nullptr);
+			char buf[512];
+			size_t n;
+			while ((n = fread(buf, 1, sizeof buf, fp)) > 0) all.append(buf, n);
+			fclose(fp);
+		}
+		const size_t countAt = all.find("count ");
+		REQUIRE(countAt != std::string::npos);
+		if (torn) {
+			REQUIRE(!all.empty());
+			all.pop_back();                            // drop the final newline: a torn last row
+		} else {
+			all.replace(countAt, all.find('
+', countAt) - countAt, "count 9");   // declares more rows than exist
+		}
+		{
+			FILE *fp = fopen(cachePath.c_str(), "wb");
+			REQUIRE(fp != nullptr);
+			fwrite(all.data(), 1, all.size(), fp);
+			fclose(fp);
+		}
+		_putenv_s(kEnvRebuildCache, "");
+		const std::string out = captureStdout([] { InitModSearchPaths(kJsonModsRoot); });
+		CHECK(out.find("[mod-cache] miss") != std::string::npos);
+		REQUIRE(LookupModOwner(kModRelPath) != nullptr);
+		CHECK(std::string(LookupModOwner(kModRelPath)) == std::string(kJsonFolder));
+
+		setActiveMod(nullptr);
+		InitModSearchPaths(kJsonModsRoot);
+		_putenv_s(kEnvModDeps, "");
+		removeJsonTree();
+		_putenv_s(kEnvRebuildCache, "");
+	}
+}
 TEST_CASE("mod VFS layer 0: a .scratch override wins; a planted duplicate is reported on fresh walk and on cache hit")
 {
 	const char* tracePath = "mvh_scratch_trace.jsonl";
