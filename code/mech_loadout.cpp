@@ -549,9 +549,12 @@ long BattleMech::initFromChassis(DWORD variantNum, std::string_view chassis)
 
 					case COMPONENT_FORM_SENSOR:
 						sensor = spaceData;
-						sensorSystem = SensorManager->newSensor();
-						sensorSystem->setOwner(this);
-						sensorSystem->setRange(MasterComponent::masterList[inventory[sensor].masterID].getSensorRange());
+						sensorSystem = SensorManager->newSensor(); // nullptr when the sensor pool is exhausted
+						if (sensorSystem)
+						{
+							sensorSystem->setOwner(this);
+							sensorSystem->setRange(MasterComponent::masterList[inventory[sensor].masterID].getSensorRange());
+						}
 						break;
 
 					case COMPONENT_FORM_HEATSINK:
@@ -635,6 +638,8 @@ long BattleMech::initFromChassis(DWORD variantNum, std::string_view chassis)
 			continue;
 		sensor = item;
 		sensorSystem = SensorManager->newSensor();
+		if (!sensorSystem)
+			break; // pool exhausted
 		sensorSystem->setOwner(this);
 		sensorSystem->setRange(MasterComponent::masterList[inventory[sensor].masterID].getSensorRange());
 	}
@@ -1287,9 +1292,11 @@ bool BattleMech::resetComponents (long totalComponents, long *componentList, boo
 						if (replaceElectronics) {
 							if (!sensorSystem) {
 								sensorSystem = SensorManager->newSensor();
-								sensorSystem->setOwner(this);
+								if (sensorSystem)
+									sensorSystem->setOwner(this);
 							}
-							sensorSystem->setRange(MasterComponent::masterList[inventory[sensor].masterID].getSensorRange());
+							if (sensorSystem)
+								sensorSystem->setRange(MasterComponent::masterList[inventory[sensor].masterID].getSensorRange());
 						}
 						break;
 

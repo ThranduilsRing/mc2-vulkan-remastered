@@ -7,8 +7,11 @@
 #include "warrior.h"
 #include "mech_value_codec.h"
 #include "mech_location_table.h"
+#include <cstring>
 #include <memory>
 #include <vector>
+
+extern char MechHitLocationTable[NUM_MECH_HIT_SECTIONS * NUM_MECH_HIT_ARCS * NUM_MECH_ARMOR_LOCATIONS]; // mech_internal.h clashes with mech_location_table.h
 
 namespace loadout_stock_test {
 template <class Tag, auto Member> struct Peek { friend constexpr decltype(Member) peek(Tag) { return Member; } };
@@ -167,4 +170,33 @@ TEST_CASE("mech loadout/destroyBodyLocation: stock keeps the per-item hit, locat
         CHECK_FALSE(mech.inventory[armBin].disabled);
         CHECK(mech.inventory[armBin].health == 5);
     }
+}
+
+TEST_CASE("mech loadout/a one-leg loss with no pilot yet reports the status and keeps the radio call pending") {
+    using namespace loadout_stock_test;
+    Fixture fixture;
+    Mech mech;
+    mech.start();
+    mech.pilot = nullptr;
+    mech.body[MECH_BODY_LOCATION_RLEG].damageState = IS_DAMAGE_DESTROYED;
+    CHECK(mech.calcLegStatus() == LEG_STATUS_IMPAIRED_RIGHT);
+    CHECK_FALSE(mech.sentCrippledMsg);
+    mech.legStatus = LEG_STATUS_NORMAL;
+    mech.body[MECH_BODY_LOCATION_RLEG].damageState = IS_DAMAGE_NONE;
+    mech.body[MECH_BODY_LOCATION_LLEG].damageState = IS_DAMAGE_DESTROYED;
+    CHECK(mech.calcLegStatus() == LEG_STATUS_IMPAIRED_LEFT);
+    CHECK_FALSE(mech.sentCrippledMsg);
+}
+
+TEST_CASE("mech loadout/a hit table row that totals under 100 yields no hit location, not index 11") {
+    using namespace loadout_stock_test;
+    Fixture fixture;
+    Mech mech;
+    mech.start();
+    char saved[sizeof(MechHitLocationTable)];
+    std::memcpy(saved, MechHitLocationTable, sizeof(saved));
+    std::memset(MechHitLocationTable, 0, sizeof(MechHitLocationTable));
+    const long hit = mech.calcHitLocation(nullptr, -1, ATTACKSOURCE_WEAPONFIRE, 0);
+    std::memcpy(MechHitLocationTable, saved, sizeof(saved));
+    CHECK(hit == -1);
 }

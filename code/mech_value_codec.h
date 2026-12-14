@@ -101,6 +101,14 @@ inline Bytes encodeTaggedRecord(MechRecord record, std::uint32_t tag) {
     a(tag, record.version, record);
     return a.good() && tag == mechTag && record.version >= 1 && record.version <= 3 ? a.bytes() : Bytes{};
 }
+// Decode-side bounds: counts that later index fixed arrays (inventory, ammo, anti-missile, body, armor).
+inline bool validCounts(const MechData& v) {
+    return int(v.numOther) + int(v.numWeapons) + int(v.numAmmos) <= MAX_MOVER_INVENTORY_ITEMS &&
+        v.numAmmoTypes >= 0 && v.numAmmoTypes <= MAX_AMMO_TYPES &&
+        v.numAntiMissileSystems >= 0 && v.numAntiMissileSystems <= MAX_ANTI_MISSILE_SYSTEMS &&
+        v.numBodyLocations >= 0 && v.numBodyLocations <= MAX_MOVER_BODY_LOCATIONS &&
+        v.numArmorLocations >= 0 && v.numArmorLocations <= MAX_MOVER_ARMOR_LOCATIONS;
+}
 inline bool decodeTaggedRecord(std::span<const std::uint8_t> bytes, MechRecord& record, std::uint32_t expected) {
     Archive a(bytes);
     std::uint32_t tag = 0;
@@ -109,6 +117,7 @@ inline bool decodeTaggedRecord(std::span<const std::uint8_t> bytes, MechRecord& 
     if (!a.good() || tag != mechTag || tag != expected || staged.version < 1 || staged.version > 3) return false;
     a(staged);
     if (!a.finish()) return false;
+    if (!validCounts(staged.value)) return false;
     record = std::move(staged);
     return true;
 }
