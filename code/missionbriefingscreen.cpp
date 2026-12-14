@@ -26,6 +26,7 @@
 #include"chatwindow.h"
 #include"gamesound.h"
 #include "mc2fmt.h"
+#include "mission_init_caps.h"
 
 
 constexpr int MAP_INDEX = 32;
@@ -599,6 +600,20 @@ static long pakThumbnail( std::string_view pakFile, std::string_view missionName
 				return 0;
 			}
 
+			if ( !mc2::caps::pixelsFit( size - static_cast<long>( sizeof( TGAFileHeader ) ), bmpWidth, bmpHeight, pHeader->pixel_depth ) )
+			{
+				{
+					char _cbbuf[256];
+					mc2::fmt::to_buf(_cbbuf,
+						"[MISSION] skipping thumbnail for '{}': {:d}x{:d}x{:d} exceeds packet3 size={:d}",
+						mc2::fmt::safe(std::string(missionName).c_str()), mc2::fmt::as_i32(bmpWidth), mc2::fmt::as_i32(bmpHeight),
+						mc2::fmt::as_i32(pHeader->pixel_depth), mc2::fmt::as_i32(size));
+					puts(_cbbuf); fflush(stdout); crashbundle_append(_cbbuf);
+				}
+				mem.reset();
+				return 0;
+			}
+
 			flipTopToBottom( reinterpret_cast<BYTE*>((pHeader + 1)), pHeader->pixel_depth, bmpWidth, bmpHeight );
 
 			// MERGE-CONFLICT-UI-PHASE1: both sides independently added alpha-opaque
@@ -744,6 +759,11 @@ void MissionBriefingScreen::begin()
 
 				if ( pObjective->Priority() == j )
 				{
+					if ( !mc2::caps::hasRoom( count, MAX_OBJECTIVES ) )
+					{
+						mc2::fmt::print_err( "[MISSION] briefing objective table full ({}), extra objective skipped\n", MAX_OBJECTIVES );
+						continue;
+					}
 					addObjectiveButton( pObjective->MarkerX(), pObjective->MarkerY(), buttonCount,pObjective->Priority(), fabs(terrainExtentX),
 									fabs(terrainExtentY), pObjective->DisplayMarker());
 

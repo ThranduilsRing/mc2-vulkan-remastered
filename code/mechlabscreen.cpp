@@ -259,6 +259,7 @@ int MechLabScreen::init( FitIniFile& file )
 		char errorStr[255];
 		mc2::fmt::to_buf(errorStr, "couldn't open file {}", mc2::fmt::safe(static_cast<const char*>(path)));
 		Assert( 0, 0, errorStr );
+		return -1; // Assert is compiled out in release: do not read the unopened file
 	}
 
 
@@ -1555,6 +1556,8 @@ int	MechLabScreen::handleMessage( unsigned long msg, unsigned long who)
 	{
 		case MB_MSG_NEXT: // actuall accept
 			{
+				if ( !pVariant )
+					break; // no variant selected: nothing to accept
 				if (!LogisticsData::instance->settleWeaponSupply(pVariant, false)) {
 					LogisticsOneButtonDialog::instance()->setText("Weapon supply exhausted. Strip weapons from recovered mechs or wait until the next mission.");
 					LogisticsOneButtonDialog::instance()->begin();
