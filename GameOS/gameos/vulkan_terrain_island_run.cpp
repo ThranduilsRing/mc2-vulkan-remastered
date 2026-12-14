@@ -173,6 +173,16 @@ static bool record_scene_clear(mc2vk::VulkanContext& cctx, VkCommandBuffer cb, i
                                const VkImageResource* normalRes, const VkImageResource* depthRes);
 // The scene clear's first use of each slot also costs ~3 ms of driver work on the shared images; submitting one real clear per slot pays it here.
 static void warm_command_buffers(TerrainIsland* s, int w, int h) {
+    // A reload reuses the parked island: its slot pools may still hold a pending submission from the previous mission's last frames
+    // (VUID-vkResetCommandPool-commandPool-00040). Retire each slot's terrain, overlay and scene-clear tickets before resetting its pool.
+    {
+        mc2vk::VulkanContext& rctx = mc2vk::getOrCreateEngineVulkanContext();
+        for (uint32_t i = 0; i < mc2vk::kMaxFramesInFlight; ++i) {
+            const auto t = mc2vk::GpuTicket::both(mc2vk::GpuTicket::both(s->submitted[i], s->ovlSubmitted[i]), s->clearSubmitted[i]);
+            if (!rctx.wait(t, 5000000000ull, "terrain prewarm pool retire"))
+                vlog("[VK_TERRAIN_ISLAND] LOUD: prewarm pool retire wait timed out (5 s) for slot %u; pools %u/%u", i, i, mc2vk::kMaxFramesInFlight + i);
+        }
+    }
     for (uint32_t i = 0; i < 2 * mc2vk::kMaxFramesInFlight; ++i) {
         if (!s->cbuf[i] || !s->slotPool[i]) continue;
         vkResetCommandPool(s->device, s->slotPool[i].get(), 0);
