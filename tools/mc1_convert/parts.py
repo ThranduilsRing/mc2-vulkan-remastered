@@ -1,0 +1,52 @@
+"""MC2 Warrior, Part and commander-group blocks from an MC1 mission (T20)."""
+
+from __future__ import annotations
+
+from .errors import ConvertError
+from .fit import FitBlock
+from .mission_src import Mc1Mission
+from .naming import brain_name
+
+
+def _profile(stand_ins: dict, profile: str) -> dict:
+    table = {k.upper(): v for k, v in stand_ins["profiles"].items()}
+    try:
+        return table[profile.upper()]
+    except KeyError:
+        raise ConvertError(f"no stand-in for MC1 object profile {profile!r}") from None
+
+
+def warrior_part_blocks(m: Mc1Mission, stand_ins: dict) -> list[FitBlock]:
+    pilots = stand_ins["pilots"]
+    blocks: list[FitBlock] = [("Warriors", [("ul", "NumWarriors", len(m.warriors))])]
+    for w in m.warriors:
+        blocks.append((f"Warrior{w.index}", [
+            ("st", "Profile", pilots.get(w.profile, pilots["*"])),
+            ("st", "Brain", brain_name(w.brain)),
+            ("l", "NumCells", 0), ("l", "NumStaticVars", 0),
+        ]))
+    blocks.append(("Parts", [("ul", "NumParts", len(m.parts))]))
+    for p in m.parts:
+        si = _profile(stand_ins, p.profile)
+        blocks.append((f"Part{p.index}", [
+            ("ul", "ObjectNumber", si["object_number"]),
+            ("ul", "ControlType", p.control_type),
+            ("b", "PlayerPart", p.player_part),
+            ("c", "MyIcon", 0),
+            ("c", "TeamID", p.team_id),
+            ("c", "CommanderID", p.commander_id),
+            ("ul", "Pilot", p.pilot),
+            ("f", "PositionX", p.x), ("f", "PositionY", p.y), ("f", "Rotation", p.rotation),
+            ("l", "Active", p.active), ("l", "Exists", p.exists),
+            ("ul", "ControlDataType", 1 if si["profile"].upper().startswith("PM") else 2),
+            ("st", "ObjectProfile", si["profile"]),
+            ("st", "CSVFile", si["csv"]),
+            ("ul", "VariantNumber", 0),
+            ("b", "Captureable", False),
+        ]))
+    return blocks
+
+
+def group_blocks(m: Mc1Mission) -> list[FitBlock]:
+    """Passed through unchanged: empty groups would make isdead(ClanStar(n)) true at once (M4)."""
+    return [(f"Commander{g.commander}Group:{g.group}", [("l", "Mates", list(g.mates))]) for g in m.groups]

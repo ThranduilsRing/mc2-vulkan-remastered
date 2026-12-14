@@ -1,0 +1,72 @@
+"""Tests for tools.mc1_convert objectives and parts (T19, T20)."""
+
+import json
+import os
+from pathlib import Path
+
+import pytest
+
+from tools.mc1_convert import objectives, parts
+from tools.mc1_convert.errors import ConvertError
+from tools.mc1_convert.fit import parse_fit, write_fit
+from tools.mc1_convert.mission_src import Mc1Objective, read_mission
+from tools.mc1_convert.placement import Anchor
+
+SAMPLES = Path(os.environ.get("MC1_SAMPLES", "G:/mc2-tmp/mc1-convert/samples"))
+STAND_INS = json.loads((Path(__file__).parents[2] / "tools/mc1_convert/stand_ins.json").read_text())
+
+
+def test_objective_blocks_synthetic():
+    objs = [Mc1Objective(0, "A", 0, 0.0, 0, 100), Mc1Objective(1, "B", 1, 0.0, 0, 50)]
+    doc = parse_fit(write_fit(objectives.objective_blocks(objs, {0: (1.0, 2.0)})))
+    assert doc.get("Objectives Version", "Version") == 3
+    assert doc.get("Team0Objective0", "Priority") == 1
+    assert doc.get("Team0Objective1", "Priority") == 2
+    assert doc.get("Team0Objective0", "DisplayMarker") is True
+    assert doc.get("Team0Objective1", "DisplayMarker") is False
+    c = doc.get("Team0Objective1Condition0", "FlagID")
+    assert c == objectives.HOLD_FLAG
+    assert doc.get("Team0Objective1Condition0", "ConditionSpecies") == 22
+
+
+def test_static_markers_last_wins():
+    src = ("x = getterrainobjectpartid(1,2); setObjectivePos(0,a,b,c);"
+           "x = getterrainobjectpartid(3,4); setObjectivePos(0,a,b,c); setObjectivePos(1,a,b,c);")
+    anchors = {(1, 2): Anchor(1, 2, (0, 0), 0, 0, 10.0, 20.0), (3, 4): Anchor(3, 4, (0, 0), 0, 0, 30.0, 40.0)}
+    assert objectives.static_markers([src], anchors) == {0: (30.0, 40.0), 1: (30.0, 40.0)}
+
+
+@pytest.fixture(scope="module")
+def mission():
+    p = SAMPLES / "missions" / "MIS0101.FIT"
+    if not p.exists():
+        pytest.skip(f"missing {p}")
+    return read_mission(parse_fit(p.read_text(encoding="latin-1")))
+
+
+def test_m0101_objectives(mission):
+    blocks = objectives.objective_blocks(mission.objectives, {0: (448.0, 1344.0)})
+    doc = parse_fit(write_fit(blocks))
+    assert doc.get("Team0Objectives", "NumObjectives") == 3
+    assert [o.points for o in mission.objectives] == [3000, 3000, 4000]
+    assert doc.get("Team0Objective0", "Title").startswith("Destroy Camp Alpha HQ")
+    assert doc.get("Team0Objective0", "MarkerX") == 448.0
+
+
+def test_m0101_parts(mission):
+    doc = parse_fit(write_fit(parts.warrior_part_blocks(mission, STAND_INS) + parts.group_blocks(mission)))
+    assert doc.get("Warriors", "NumWarriors") == 20 and doc.get("Parts", "NumParts") == 20
+    assert doc.get("Warrior1", "Brain") == "mc1_m0101uller"
+    assert doc.get("Warrior18", "Brain") == "pbrain"
+    assert doc.get("Warrior1", "Profile") == "pmwregular"
+    p = doc.block("Part18")
+    assert p["playerpart"].value is True and p["teamid"].value == 0
+    assert (p["positionx"].value, p["positiony"].value) == (-3450.0, 2900.0)
+    assert p["objectprofile"].value == "PM207300" and p["controldatatype"].value == 1
+    assert list(doc.get("Commander0Group:0", "Mates")) == [18, 19, 20] + [0] * 9
+    assert doc.get("Commander1Group:0", "Mates")[0] == 1
+
+
+def test_unknown_profile_is_error(mission):
+    with pytest.raises(ConvertError):
+        parts.warrior_part_blocks(mission, {"profiles": {}, "pilots": {"*": "x"}})
