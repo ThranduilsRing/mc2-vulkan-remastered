@@ -316,7 +316,7 @@ def merge_prompt(window: str, ops: Path) -> str:
     return (f"You are merge window {window}. Follow your agent definition (mc2-merge) exactly. Take ALL open READY lines of "
             f"{(ops / 'merge-queue.txt').as_posix()} that are present now as ONE stack (batch gate once, bisect only on a failure). Write the heartbeat "
             f"(`py -3 A:/Games/mc2-ops/lanes.py hb {window} \"<note>\"`) at EVERY step. After the push log READY->pushed latency per lane with "
-            f"`py -3 tools/ops/merge_latency.py record --item <item> --sha <push sha>`. Before exiting re-read the queue and take any READY lines that "
+            f"`py -3 A:/Games/mc2-maintools/tools/ops/merge_latency.py finish --sha <push sha> <item>...` (it also flips your READY lines to DONE). Re-read the queue again just before the stacked build starts; before exiting re-read the queue and take any READY lines that "
             f"arrived meanwhile in the same window; `lanes.py hb {window} done` when finished.")
 
 

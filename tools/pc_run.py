@@ -300,6 +300,29 @@ def overlap_split(steps: list) -> tuple:
     return side, [s for s in steps if s not in side]
 
 
+SIM_ROWS = ("determinism:", "saveload")
+
+
+def sim_row_split(steps: list) -> tuple:
+    """-> (sim_steps, rest): headless determinism / saveload rows. One install holds ONE smoke run at a time (smoke.<token>.lock), so in a merge
+    each of these gets its own hardlinked clone of the install and they run in parallel with each other and with the game rows."""
+    sim = [s for s in steps if s.kind == "cpu" and s.needs_build and s.row.startswith(SIM_ROWS) and s.cmds]
+    return sim, [s for s in steps if s not in sim]
+
+
+def clone_install_for(step: Step, ctx: Ctx, log) -> Path | None:
+    """Snapshot ctx.install beside it as <install>-sim-<row> (make-isolated-deploy hardlinks the read-only data) and point the step at it.
+    None (step stays on the shared install, serialised by the smoke lock) when the clone fails."""
+    dest = ctx.install.with_name(f"{ctx.install.name}-sim-{row_name(step.row)}")
+    shutil.rmtree(dest, ignore_errors=True)
+    if run_cmd([PY, "scripts/make-isolated-deploy.py", "--from", str(ctx.install), "--to", str(dest), "--snapshot"], ctx, log, 1800):
+        shutil.rmtree(dest, ignore_errors=True)
+        return None
+    old, new = str(ctx.install), str(dest)
+    step.cmds = [dict(c, argv=[new if a == old else a for a in c["argv"]]) for c in step.cmds]
+    return dest
+
+
 def git(repo: Path, *a: str) -> str:
     return console_child.run_console(subprocess.run, ["git", "-C", str(repo), *a], capture_output=True, text=True, check=True).stdout.strip()
 
@@ -406,7 +429,19 @@ def ensure_built(ctx: Ctx, need_toy: bool, dry: bool) -> int:
             print(f"[pc_run] {' '.join(Path(s[1]).name if i == 1 else a for i, a in enumerate(s))[:100]} rc={rc} secs={time.monotonic() - t0:.0f}", flush=True)
             if rc:
                 return RC_INFRA
+    if not dry and merge_jobs():
+        snapshot_for_gate(ctx)
     return 0
+
+
+def snapshot_for_gate(ctx: Ctx) -> None:
+    """Merge only: right after the deploy (install still pristine) save it as merge_gate's deployed seed, so the gate's own deploy stage hits
+    gate_reuse.deployed_seed instead of redeploying the same HEAD payload (825 s measured 12-14). Best effort: a miss only costs the redeploy."""
+    try:
+        import gate_reuse  # noqa: PLC0415
+        gate_reuse.save_deployed(ctx.install, ctx.repo, ctx.sha)
+    except Exception as ex:  # noqa: BLE001 - never fail the rows over a cache write
+        print(f"[pc_run] gate seed not saved: {ex}", flush=True)
 
 
 def prep_valsum(ctx: Ctx, log, wait_s: int) -> int:
@@ -572,17 +607,39 @@ def run_rows(rows: list, repo: Path, *, install: Path | None = None, jobs: int |
             print("    " + ln[:200], flush=True)
         done[id(s)] = rc
 
-    side, main_steps = overlap_split(steps)
-    if len(side) and any(m.kind == "game" for m in main_steps):
-        import threading
-        t = threading.Thread(target=lambda: [run_step(x) for x in side], name="pc_run-cpu-rows")
-        t.start()
-        for s in main_steps:
-            run_step(s)
-        t.join()
+    import threading
+    sim, rest = sim_row_split(steps) if merge_jobs() else ([], steps)
+    clones = []
+    sim_threads = []
+    if len(sim) >= 2:   # a single sim row gains nothing from a clone
+        with open(out / "sim-clones.log", "ab") as clog:
+            for s in sim:
+                made = clone_install_for(s, ctx, clog)
+                if made:
+                    clones.append(made)
+        for s in sim:
+            t = threading.Thread(target=run_step, args=(s,), name=f"pc_run-sim-{s.name}")
+            t.start()
+            sim_threads.append(t)
     else:
-        for s in steps:
-            run_step(s)
+        rest = steps
+    try:
+        side, main_steps = overlap_split(rest)
+        if len(side) and any(m.kind == "game" for m in main_steps):
+            t = threading.Thread(target=lambda: [run_step(x) for x in side], name="pc_run-cpu-rows")
+            t.start()
+            for s in main_steps:
+                run_step(s)
+            t.join()
+        else:
+            for s in rest:
+                run_step(s)
+        for t in sim_threads:
+            t.join()
+    finally:   # our own scratch clones (hardlinks into the install): always removed, never the install itself
+        for d in clones:
+            if d.name.startswith(ctx.install.name + "-sim-") and d != ctx.install:
+                shutil.rmtree(d, ignore_errors=True)
     results = [(s.row, done[id(s)]) for s in steps]
     (out / "rows.tsv").write_text("".join(f"{r}\t{c}\n" for r, c in results))
     bad = [c for _, c in results if c]
