@@ -352,6 +352,19 @@ def collect_hb(p: Paths, now=None) -> list:
     return out
 
 
+def collect_merge_latency(p: Paths, mq, now):
+    """READY -> pushed latency (tools/ops/merge_latency.py): today's median/max + open READY waits. -> {"line", "slow"} or None when unreadable."""
+    try:
+        if str(HERE) not in sys.path:
+            sys.path.insert(0, str(HERE))
+        import merge_latency  # noqa: PLC0415
+        ready = [x.strip() for x in (mq or []) if x.strip().startswith("READY") and not DONE_SKIP.search(x) and not OWNER_HOLD.search(x)]
+        line, slow = merge_latency.summary_line(p.ops, ready, now)
+        return {"line": line, "slow": slow}
+    except Exception as ex:  # noqa: BLE001 - a latency reading must never stop the watchdog
+        return {"line": f"MERGE latency unreadable ({type(ex).__name__})", "slow": False, "err": True}
+
+
 def collect_all(p: Paths, now=None) -> dict:
     now = now or now_s()
     mq = read_lines(p.merge_queue)
@@ -367,6 +380,7 @@ def collect_all(p: Paths, now=None) -> dict:
         "merge_lines": mq, "merge_hb": hb, "launch_backlog": len([x for x in lq if x.strip() and not x.lstrip().startswith("#")]),
         "jobs": collect_jobs(p, now=now), "w135": (read_lines(p.w135) or [])[-600:], "drives": collect_drives(),
         "main_red": collect_main_red(), "orch": collect_orch(p, now=now), "hb": collect_hb(p, now=now),
+        "merge_latency": collect_merge_latency(p, mq, now),
     }
 
 
@@ -606,6 +620,11 @@ def evaluate(rd: dict, st: dict, now: float, inject=None) -> list[Result]:
         if CFG["hb_stall_s"] < h["age_s"] <= CFG["hb_max_age_s"]:
             R.append(Result(f"agent_stall:{h['name']}", "ALARM", f"agent heartbeat {int(h['age_s'] / 60)} min old (last note: {h.get('note', '')[:60] or 'none'}); "
                             "a stopped agent needs a SendMessage from its orchestrator"))
+
+    # ---- merge latency (owner 12-14: READY -> origin/main within 30 min; ALARM = a lane pushed today took longer, or an open READY has waited longer)
+    ml = rd.get("merge_latency")
+    if ml is not None:
+        R.append(Result("merge_slow", "ALARM" if ml.get("slow") else None, "MERGE_SLOW: " + ml.get("line", "")))
 
     # ---- drives
     low = {d: round(v, 1) for d, v in rd["drives"].items() if v < CFG["drive_floor_gb"]}
@@ -1061,6 +1080,11 @@ def pass_once(p: Paths, now=None, readings=None, inject=None, actions=None, noti
                 poll_line = f"AUTO lanes_poll collected: {txt}"
             readings["jobs"] = collect_jobs(p, now=now)  # re-read after the poll
     results = evaluate(readings, st, now, inject)
+    if (readings.get("merge_latency") or {}).get("line"):   # NOW.md reads this one line (now.py r_merge_latency)
+        try:
+            (p.state / "MERGE-LATENCY.txt").write_text(readings["merge_latency"]["line"] + "\n", encoding="utf-8")
+        except OSError:
+            pass
     usage_lines = []
     if acts.get("usage"):   # state/USAGE.txt + the free-capacity alarms (usage_watch.py)
         urs, ulines = acts["usage"]()

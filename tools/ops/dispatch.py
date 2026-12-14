@@ -25,6 +25,7 @@ W135 line `HH:MM DISPATCH ...`. A refused or failed launch writes state/DISPATCH
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
 import re
@@ -41,6 +42,10 @@ MAIN_ROOT = Path(os.environ.get("MC2_WD_MAIN", "A:/Games/mc2-maintools"))  # dri
 LIMITS = {"impl": 3, "integration": 1, "urgent": 1, "flex": 1}
 CAP = 6
 MERGE_INVENTORY_MAX = 3
+MERGE_READY_AGE_S = 300     # a READY line this old with no live merge starts one (owner 12-14 07:40, fast merges)
+MERGE_HB_LIVE_S = 900       # a merge heartbeat younger than this means a merge session is alive
+READY_LINE = re.compile(r"^\s*READY\b")
+INVENTORY_CAPPED = ("impl", "flex")   # urgent and integration lanes are never held by the ready-to-merge cap (they drain the queue / fix main)
 NEVER = re.compile(r"^(await|draft|look|hold)", re.I)
 DONE_SKIP = re.compile(r"\b(DONE|SKIP|MERGED)\b")
 OWNER_HOLD = re.compile(r"\bLOOK\b")
@@ -85,6 +90,13 @@ def parse_brief(path: Path) -> dict:
     m = re.match(r"(\d+)", path.name)
     return {"path": path, "name": path.stem, "num": int(m[1]) if m else 10**9, "header": h, "text": text,
             "class": (h.get("class") or "impl").lower()}
+
+
+def is_tooling(b: dict) -> bool:
+    """A tooling lane (header `tooling: yes` or `kind: tooling`) changes only tools/ops, gate scripts or agent definitions and is what speeds
+    the merge up, so the ready-to-merge cap must not hold it (its tips ride the same batch)."""
+    h = b["header"]
+    return (h.get("tooling") or "").lower() in ("yes", "true", "1") or (h.get("kind") or "").lower() == "tooling"
 
 
 def launchable(b: dict) -> tuple[bool, str]:
@@ -217,11 +229,121 @@ def decide(ready: list[dict], running: list[dict], slots: list[dict] | None, blo
             skipped.append(f"{b['name']}: {c} at WIP limit")
         elif blocked and c not in ("urgent", "integration"):
             skipped.append(f"{b['name']}: main RED (MERGE_BLOCKED)")
-        elif inventory >= MERGE_INVENTORY_MAX and c in ("impl", "flex"):
+        elif inventory >= MERGE_INVENTORY_MAX and c in INVENTORY_CAPPED and not is_tooling(b):
             skipped.append(f"{b['name']}: {inventory} tips ready to merge (max {MERGE_INVENTORY_MAX}); feed the merge agent first")
         else:
             return {"action": "launch", "brief": b, "why": "slot free + READY brief", "free": free, "skipped": skipped}
     return idle("no launchable READY brief" + (f" ({'; '.join(skipped)})" if skipped else ""), free, skipped)
+
+
+# ------------------------------------------------------------------------------------------------------------- auto-start merge
+def merge_ready_lines(q: Q) -> list[str]:
+    """Open `READY ...` lines of merge-queue.txt (not DONE/SKIP/MERGED, not LOOK/HOLD-OWNER)."""
+    try:
+        lines = q.mq.read_text(encoding="utf-8-sig", errors="replace").splitlines()
+    except OSError:
+        return []
+    return [x.strip() for x in lines if READY_LINE.match(x) and not DONE_SKIP.search(x) and not OWNER_HOLD.search(x)]
+
+
+def line_key(line: str) -> str:
+    return hashlib.sha1(line.encode("utf-8", "replace")).hexdigest()[:12]
+
+
+def line_item(line: str) -> str:
+    t = line.split()
+    return t[2] if len(t) > 2 else ""
+
+
+def track_ready(q: Q, lines: list[str], now: float) -> dict:
+    """state/dispatch.json `ready_seen`: first time this dispatcher saw each READY line ({key: {item, first, line}}). Queue lines carry no time
+    of day, so first-seen is the READY time for the latency log. Entries that left the queue are kept 1 day (merge_latency.py reads them).
+    -> only the entries still open."""
+    old = load_meta(q).get("ready_seen") or {}
+    seen = dict(old)
+    keys = set()
+    for ln in lines:
+        k = line_key(ln)
+        keys.add(k)
+        seen.setdefault(k, {"item": line_item(ln), "first": now, "line": ln[:120]})
+    seen = {k: v for k, v in seen.items() if k in keys or now - float(v.get("first", now)) < 86400}
+    if seen != old:
+        save_meta(q, ready_seen=seen)
+    return {k: v for k, v in seen.items() if k in keys}
+
+
+def merge_hb_age(q: Q, now: float) -> float | None:
+    """Seconds since the newest merge heartbeat (state/hb/merge-* or the legacy state/merge.heartbeat); None when there is none."""
+    ts = []
+    for f in [q.state / "merge.heartbeat", *(q.state / "hb").glob("merge*")]:
+        try:
+            ts.append(f.stat().st_mtime)
+        except OSError:
+            pass
+    return now - max(ts) if ts else None
+
+
+def decide_merge(open_seen: dict, hb_age: float | None, merge_pid_live: bool, running: list[dict], slots: list[dict] | None, refused: bool,
+                 now: float, alive=pid_alive) -> dict:
+    """Pure. -> {"action": "launch"|"idle", "why": str, "free": [...]}. One merge session at a time (class integration, the 1 integration slot)."""
+    def idle(why, free=()):
+        return {"action": "idle", "why": why, "free": list(free)}
+    if not open_seen:
+        return idle("no open READY lines")
+    if refused:
+        return idle("DISPATCH-REFUSED present")
+    oldest = max(now - float(v["first"]) for v in open_seen.values())
+    if oldest < MERGE_READY_AGE_S:
+        return idle(f"oldest READY {int(oldest)}s < {MERGE_READY_AGE_S}s")
+    if merge_pid_live:
+        return idle("dispatcher-started merge session still running")
+    if hb_age is not None and hb_age < MERGE_HB_LIVE_S:
+        return idle(f"merge heartbeat {int(hb_age)}s old: a merge is live")
+    if any(r["class"] == "integration" and (not str(r["header"].get("pid") or "").isdigit() or alive(int(r["header"]["pid"]))) for r in running):
+        return idle("an integration lane is running")
+    if slots is None:
+        return idle("lane_slot status unreadable")
+    free = [s["slot"] for s in slots if s["free"]]
+    busy = [s for s in slots if not s["free"] and not s["retiring"] and not s["stale"]]
+    if not free:
+        return idle("no free slot for the merge session")
+    if len(busy) >= CAP:
+        return idle(f"{len(busy)} live busy slots >= cap {CAP}", free)
+    return {"action": "launch", "why": f"{len(open_seen)} READY line(s), oldest {int(oldest / 60)} min, no live merge", "free": free}
+
+
+def merge_prompt(window: str, ops: Path) -> str:
+    return (f"You are merge window {window}. Follow your agent definition (mc2-merge) exactly. Take ALL open READY lines of "
+            f"{(ops / 'merge-queue.txt').as_posix()} that are present now as ONE stack (batch gate once, bisect only on a failure). Write the heartbeat "
+            f"(`py -3 A:/Games/mc2-ops/lanes.py hb {window} \"<note>\"`) at EVERY step. After the push log READY->pushed latency per lane with "
+            f"`py -3 tools/ops/merge_latency.py record --item <item> --sha <push sha>`. Before exiting re-read the queue and take any READY lines that "
+            f"arrived meanwhile in the same window; `lanes.py hb {window} done` when finished.")
+
+
+def do_merge_launch(q: Q, now: float, claim=None, start=None) -> tuple[bool, str]:
+    claim, start = claim or real_claim, start or real_start
+    window = "merge-" + datetime.fromtimestamp(now).strftime("%m%d-%H%M")
+    ok, slot_path = claim("claude/" + window)
+    if not ok:
+        q.refused.write_text(f"claim failed for {window}: {slot_path}\n", encoding="utf-8")
+        w135(q, f"REFUSED {window}: slot claim failed: {slot_path[:120]}", now)
+        return False, f"merge claim failed: {slot_path}"
+    exe = shutil.which("claude") or "claude"
+    pm = os.environ.get("MC2_DISPATCH_PERMISSION_MODE") or "auto"
+    scratch = Path(os.environ.get("MC2_DISPATCH_LOGS", "G:/mc2-tmp/dispatch"))  # drive-path: ok
+    try:
+        pid = start([exe, "-p", "--model", "sonnet", "--permission-mode", pm, "--agent", "mc2-merge", merge_prompt(window, q.ops)], slot_path, scratch / f"{window}.log")
+    except OSError as ex:
+        q.refused.write_text(f"merge launch failed: {ex}\n", encoding="utf-8")
+        w135(q, f"REFUSED {window}: launch failed: {str(ex)[:120]}; slot {slot_path} claimed, release it", now)
+        return False, f"merge launch failed: {ex}"
+    hbd = q.state / "hb"
+    hbd.mkdir(parents=True, exist_ok=True)   # first heartbeat from the dispatcher: a second pass cannot double-launch before the agent writes its own
+    (hbd / window).write_text(json.dumps({"at": datetime.fromtimestamp(now).astimezone().isoformat(), "note": "launched by dispatch"}), encoding="utf-8")
+    save_meta(q, merge_pid=pid, merge_window=window, merge_at=now)
+    with q.w135.open("ab") as f:
+        f.write(f"{hhmm(now)} MERGE LAUNCHED {window} slot {Path(slot_path).name} pid {pid} (auto-start: READY waiting, no live merge)\n".encode("utf-8"))
+    return True, f"launched {window} in {Path(slot_path).name} pid {pid}"
 
 
 # ------------------------------------------------------------------------------------------------------------- actions
@@ -348,6 +470,35 @@ def do_launch(q: Q, d: dict, now: float, claim=real_claim, start=real_start) -> 
     return True, f"launched {b['name']} in {Path(slot_path).name} pid {pid}"
 
 
+def merge_step(q: Q, mode: str, now: float, slots, alive, claim, start, logged_in, trigger):
+    """Auto-start merge pass (before lane dispatch; the merge is the integration slot, never held by lane WIP). -> a step() result when it acted, else None."""
+    open_seen = track_ready(q, merge_ready_lines(q), now)
+    meta = load_meta(q)
+    pid = meta.get("merge_pid")
+    live = bool(isinstance(pid, int) and alive(pid))
+    d = decide_merge(open_seen, merge_hb_age(q, now), live, read_queue(q, q.running), slots, q.refused.exists(), now, alive)
+    if d["action"] != "launch":
+        return None
+    if mode == "auto":
+        if logged_in():
+            mode = "launch"
+        else:
+            if now - meta.get("trig_at", 0) < TRIGGER_GAP_S:
+                return None, ""
+            ok, why = trigger()
+            if ok:
+                save_meta(q, trig_at=now)
+                w135(q, f"TRIGGERED merge: schtasks /Run {TASK_NAME} ({d['why']}; CLI not logged in here)", now)
+                return True, f"triggered {TASK_NAME}: merge"
+            return None
+    if mode == "dry":
+        w135(q, f"DRY-RUN would launch a merge session ({d['why']})", now)
+        return True, "dry-run: would launch a merge session"
+    if mode == "launch":
+        return do_merge_launch(q, now, claim, start)
+    return None
+
+
 def step(ops=OPS_DEFAULT, mode=None, now=None, slots=None, blocked=None, alive=pid_alive, claim=real_claim, start=real_start, logged_in=cli_logged_in, trigger=real_trigger) -> tuple[bool | None, str]:
     """One dispatcher pass. -> (None, '') when nothing worth reporting (idle, or the same wake already announced), else (ok, text)."""
     now = now or time.time()
@@ -357,6 +508,9 @@ def step(ops=OPS_DEFAULT, mode=None, now=None, slots=None, blocked=None, alive=p
     mode = {"1": "auto", "on": "auto"}.get(mode, mode)
     q = Q(ops)
     slots = read_slots() if slots is None else slots
+    mres = merge_step(q, mode, now, slots, alive, claim, start, logged_in, trigger)
+    if mres is not None:
+        return mres
     d = decide(read_queue(q, q.ready), read_queue(q, q.running), slots, q.blocked.exists() if blocked is None else blocked, merge_inventory(q),
                q.refused.exists(), alive)
     if d["action"] != "launch":
