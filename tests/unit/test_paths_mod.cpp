@@ -31,6 +31,7 @@
 #include "Gates/gate_name.h"
 
 #include <atomic>
+#include <chrono>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -281,6 +282,15 @@ TEST_CASE("a worker's lookups stay consistent while the main thread remounts mod
 		}
 	});
 	constexpr int kMounts = 12;
+	// The worker must complete lookups while the mounts run, not only before or after them: on a starved scheduler all twelve mounts can finish
+	// before its first pass, and the test would prove nothing (a false RED on the merge gate, 12-14). Wait for its first completed lookup before the
+	// mount loop and for one more after every mount (generous deadline; the wait is for scheduling, never for a timing assertion).
+	const auto waitForLookups = [&](int atLeast) {
+		const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(30);
+		while (lookups.load() < atLeast && std::chrono::steady_clock::now() < deadline) std::this_thread::yield();
+		return lookups.load() >= atLeast;
+	};
+	bool workerProgressed = waitForLookups(1);
 	// The worker's own index rebuilds bump the generation too: each mount advances it by at least one, and with one invalidation
 	// per mount the worker rebuilds at most once per mount (plus once for the layer set already published).
 	bool eachMountBumps = true;
@@ -290,6 +300,7 @@ TEST_CASE("a worker's lookups stay consistent while the main thread remounts mod
 		const auto before = mc2::vfs::generation();
 		InitModSearchPaths(kModsRoot);
 		eachMountBumps = eachMountBumps && mc2::vfs::generation() >= before + 1;
+		workerProgressed = waitForLookups(lookups.load() + 1) && workerProgressed;
 	}
 	stop.store(true);
 	worker.join();
@@ -298,6 +309,7 @@ TEST_CASE("a worker's lookups stay consistent while the main thread remounts mod
 	CHECK(eachMountBumps);
 	CHECK(total >= static_cast<uint64_t>(kMounts));
 	CHECK(total <= static_cast<uint64_t>(2 * kMounts + 1));
+	CHECK(workerProgressed);
 	CHECK(lookups.load() > 0);
 	CHECK(torn.load() == 0);
 	setActiveMod(nullptr);
