@@ -294,7 +294,7 @@ void GameObjectManager::loadTerrainObjects (PacketFile* terrainFile,
 		if (mc2::mission::parentCell(turrets[i]->parentId).has_value())
 		{
 			BuildingPtr controlBuilding = static_cast<BuildingPtr>(ObjectManager->findByCellPosition((turrets[i]->parentId>>16),(turrets[i]->parentId & 0x0000ffff)));
-			if (controlBuilding && !controlBuilding->getFlag(OBJECT_FLAG_CONTROLBUILDING)) 
+			if (controlBuilding && !controlBuilding->getFlag(OBJECT_FLAG_CONTROLBUILDING) && numTurretControls < MAX_TURRET_CONTROLS) 
 			{
 				controlBuilding->setFlag(OBJECT_FLAG_CAPTURABLE, true);
 				controlBuilding->setFlag(OBJECT_FLAG_CONTROLBUILDING, true);
@@ -1371,7 +1371,7 @@ long GameObjectManager::Load (PacketFilePtr file, long packetNum, bool managerVa
 		if (mc2::mission::parentCell(turrets[i]->parentId).has_value())
 		{
 			BuildingPtr controlBuilding = static_cast<BuildingPtr>(ObjectManager->findByCellPosition((turrets[i]->parentId>>16),(turrets[i]->parentId & 0x0000ffff)));
-			if (controlBuilding && !controlBuilding->getFlag(OBJECT_FLAG_CONTROLBUILDING)) 
+			if (controlBuilding && !controlBuilding->getFlag(OBJECT_FLAG_CONTROLBUILDING) && numTurretControls < MAX_TURRET_CONTROLS) 
 			{
 				controlBuilding->setFlag(OBJECT_FLAG_CAPTURABLE, true);
 				controlBuilding->setFlag(OBJECT_FLAG_CONTROLBUILDING, true);

@@ -22,6 +22,10 @@
 #include"turret.h"
 #endif
 
+static inline bool validWeaponMasterId (long id) {
+	return id >= 0 && id < MasterComponent::numComponents;
+}
+
 #ifndef GAMESOUND_H
 #include"gamesound.h"
 #endif
@@ -197,6 +201,8 @@ long TurretType::init (FilePtr objFile, unsigned long fileSize) {
 	result = bldgFile.readIdLong("WeaponType", weaponMasterId[0]);
 	if (result != NO_ERR)
 		return(result);
+	if (!validWeaponMasterId(weaponMasterId[0]))
+		weaponMasterId[0] = -1;
 
 	//SPOTLIGHTS!!!!
 	if (weaponMasterId[0] != -1)
@@ -205,21 +211,21 @@ long TurretType::init (FilePtr objFile, unsigned long fileSize) {
 		punch = 0.0f;
 		
 	result = bldgFile.readIdLong("WeaponType1", weaponMasterId[1]);
-	if (result != NO_ERR)
+	if (result != NO_ERR || !validWeaponMasterId(weaponMasterId[1]))
 		weaponMasterId[1] = -1;
-	else
+	else if (weaponMasterId[1] != -1)
 		punch += MasterComponent::masterList[weaponMasterId[1]].getCV();
 
 	result = bldgFile.readIdLong("WeaponType2", weaponMasterId[2]);
-	if (result != NO_ERR)
+	if (result != NO_ERR || !validWeaponMasterId(weaponMasterId[2]))
 		weaponMasterId[2] = -1;
-	else
+	else if (weaponMasterId[2] != -1)
 		punch += MasterComponent::masterList[weaponMasterId[2]].getCV();
 	
 	result = bldgFile.readIdLong("WeaponType3", weaponMasterId[3]);
-	if (result != NO_ERR)
+	if (result != NO_ERR || !validWeaponMasterId(weaponMasterId[3]))
 		weaponMasterId[3] = -1;
-	else
+	else if (weaponMasterId[3] != -1)
 		punch += MasterComponent::masterList[weaponMasterId[3]].getCV();
 
 	result = bldgFile.readIdLong("PilotSkill", pilotSkill);
@@ -640,16 +646,17 @@ long Turret::update (void)
 	}
 
 	bool active = getAwake();
+	GameObjectPtr parentObj = parent ? ObjectManager->getByWatchID(parent) : nullptr;
 
 	//-----------------------------------------------------------------------------------
 	// Old linkage code set awake in ABL.  MUST still support this and new linkage code!
-	if (active && parent && 
-		(ObjectManager->getByWatchID(parent)->isDestroyed() || 
-		 ObjectManager->getByWatchID(parent)->isDisabled() || 
-		 !ObjectManager->getByWatchID(parent)->getAwake()))
+	if (active && parentObj && 
+		(parentObj->isDestroyed() || 
+		 parentObj->isDisabled() || 
+		 !parentObj->getAwake()))
 	{
 
-		ObjectType* parentClass = ObjectManager->getByWatchID(parent)->getObjectType();
+		ObjectType* parentClass = parentObj->getObjectType();
 		if ( active ) // play this sound regardless of wether its a turret control or generator
 		{
 			soundSystem->playBettySample( BETTY_GENERATOR_DESTROYED );
@@ -662,21 +669,22 @@ long Turret::update (void)
 
 	//-----------------------------------------------------------------
 	// Must also check if parent alive and on same side now internally
-	if (active && parent && 
-		!ObjectManager->getByWatchID(parent)->isDestroyed() && 
-		!ObjectManager->getByWatchID(parent)->isDisabled() && 
-		(ObjectManager->getByWatchID(parent)->getTeamId() != getTeamId()))
+	if (active && parentObj && 
+		!parentObj->isDestroyed() && 
+		!parentObj->isDisabled() && 
+		(parentObj->getTeamId() != getTeamId()))
 	{
 		// if building recaptured play a sound
-		if ((ObjectManager->getByWatchID(parent)->getTeamId() != Team::home->getId()) && (turn > 5) && (getTeamId() != -1))
+		if ((parentObj->getTeamId() != Team::home->getId()) && (turn > 5) && (getTeamId() != -1))
 			soundSystem->playBettySample(BETTY_BUILDING_RECAPTURED);
 
-		setTeamId(ObjectManager->getByWatchID(parent)->getTeam()->getId(),false);
+		if (parentObj->getTeam())
+			setTeamId(parentObj->getTeam()->getId(),false);
 	}
 
-	if ( parent && 
-		 (!ObjectManager->getByWatchID(parent)->isDisabled()) && 
-		 ObjectManager->getByWatchID(parent)->getTargeted() )
+	if ( parentObj && 
+		 (!parentObj->isDisabled()) && 
+		 parentObj->getTargeted() )
 	{
 		setTargeted( true );
 	}
@@ -934,6 +942,8 @@ bool Turret::isWeaponReady (long weaponId)
 
 bool Turret::isWeaponMissile (long weaponId) 
 {
+	if (weaponId < 0 || weaponId >= MAX_TURRET_WEAPONS)
+		return false;
 	if ((static_cast<TurretTypePtr>(getObjectType()))->weaponMasterId[weaponId] == -1)
 		return false;
 		
@@ -944,6 +954,8 @@ bool Turret::isWeaponMissile (long weaponId)
 
 bool Turret::isWeaponStreak (long weaponId) 
 {
+	if (weaponId < 0 || weaponId >= MAX_TURRET_WEAPONS)
+		return false;
 	if ((static_cast<TurretTypePtr>(getObjectType()))->weaponMasterId[weaponId] == -1)
 		return false;
 		
@@ -1422,7 +1434,7 @@ void Turret::fireWeapon (GameObjectPtr target, long weaponId) {
 				if (target) {
 					if (aimLocation == -1)
 						hitLocation = target->calcHitLocation(this, weaponMasterId, ATTACKSOURCE_WEAPONFIRE, ATTACK_TO_DESTROY);
-					if (target->getObjectClass() == BATTLEMECH)
+					if (target->getObjectClass() == BATTLEMECH && hitLocation >= 0 && hitLocation < MAX_MOVER_BODY_LOCATIONS)
 						targetHotSpot = (static_cast<BattleMechPtr>(target))->body[hitLocation].hotSpotNumber;
 					}
 				else
@@ -1545,7 +1557,7 @@ void Turret::fireWeapon (GameObjectPtr target, long weaponId) {
 			unsigned long targetHotSpot = 0;
 
 			if (target) {
-				if (target->getObjectClass() == BATTLEMECH)
+				if (target->getObjectClass() == BATTLEMECH && hitLocation >= 0 && hitLocation < MAX_MOVER_BODY_LOCATIONS)
 					targetHotSpot = (static_cast<BattleMechPtr>(target))->body[hitLocation].hotSpotNumber;
 				weaponFX->connect(this, target, &shotInfo, sourceHotSpot, targetHotSpot);
 				printFireWeaponDebugInfo(target, nullptr, attackChance, hitRoll, &shotInfo);
@@ -1819,7 +1831,7 @@ long Turret::handleWeaponFire (long weaponIndex,
 	
 				Assert(hitLocation != -2, 0, " Turret.handleWeaponFire: Bad Hit Location ");
 				unsigned long targetHotSpot = 0;
-				if (target && (target->getObjectClass() == BATTLEMECH))
+				if (target && (target->getObjectClass() == BATTLEMECH) && hitLocation >= 0 && hitLocation < MAX_MOVER_BODY_LOCATIONS)
 					targetHotSpot = (static_cast<BattleMechPtr>(target))->body[hitLocation].hotSpotNumber;
 	
 				WeaponShotInfo curShotInfo;
@@ -1863,7 +1875,7 @@ long Turret::handleWeaponFire (long weaponIndex,
 
 			if (target) {
 				unsigned long targetHotSpot = 0;
-				if (target->getObjectClass() == BATTLEMECH)
+				if (target->getObjectClass() == BATTLEMECH && hitLocation >= 0 && hitLocation < MAX_MOVER_BODY_LOCATIONS)
 					targetHotSpot = (static_cast<BattleMechPtr>(target))->body[hitLocation].hotSpotNumber;
 				weaponFX->connect(this, target, &shotInfo, 0, targetHotSpot);
 				}
