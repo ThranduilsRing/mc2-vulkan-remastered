@@ -1,0 +1,13 @@
+{
+ "_doc": "S1 (12-14). MC2 cell flags per MC1 .dat sub-cell; evidence from m0101.dat statistics (sub histogram {0:75243, 3:32657, 2:21700}; value 1 never occurs). MC2 encoding from tools/mapgen/mission_writer.py: blocked=2, open=0x402, water|=0x08000000, border|=0x200, roads|=0x02000000.",
+ "sub": {
+  "0": {"flags": 2, "why": "off-map/void: only class 0 (65880 of 75243), plus 9-cell edge slivers on classes 2,3,8,10-16,43,44,55,58. Treated as blocked terrain, not border."},
+  "2": {"flags": 134217730, "why": "water: 21700 sub-cells, 17514 on class 43 (level-1 water body) and all of 41/42. flags = 0x08000000|2 (blocked, as mission_writer 'water'). Painted (non-body) water is also blocked and has no plane."},
+  "3": {"flags": 1026, "why": "open ground: 32657 sub-cells, all dry classes 1-40. flags = 0x402."}
+ },
+ "class0": {"flags": 2, "border_ring_extra": 512, "why": "7320 vertices, 476 on the outer ring and 6844 interior: interior class 0 is void (impassable); the outer ring also gets 0x200 (MC2 border bit)."},
+ "flag24": "ignore",
+ "flag24_why": "74 vertices, no consistent class (14,10,42,1,30,40,3) and overlay types 0/59/64; no passability signal found.",
+ "roads": "not decided (overlay types 59/62 are the frequent non-zero overlays; cosmetic speed bit 0x02000000 deferred).",
+ "cross_check": "NOT AVAILABLE: m0101.map is design-block FIT text, m0101.gmm is a 120x120-headed 51692-byte file with no decoded passability meaning, m0101.log.tga is a 283x283 paletted overview. Table rests on class/sub statistics and the MC2 encoding only; verify visually in T24 proof (player parts on dry cells)."
+}
