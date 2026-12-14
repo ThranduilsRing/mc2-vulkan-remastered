@@ -261,6 +261,7 @@ void crDesert(float3 macroN, float px, float wpxy, float rippleMask, bool noBloc
             float2 g = wp.xy / cs + float(s) * 17.3;
             float2 gi = floor(g), gf = frac(g) - 0.5;
             float h = crHash(gi + float(s) * 5.0);
+            if (h < 0.45) continue;   // step(0.45, h) = 0 makes m = 0: this scale adds no bump and no tone (exact skip)
             float2 off = (float2(crHash(gi + 3.1), crHash(gi + 9.7)) - 0.5) * 0.5;
             float a = crHash(gi + 21.0) * 6.2831853;
             float2 q = gf - off;
@@ -289,6 +290,7 @@ void crDesert(float3 macroN, float px, float wpxy, float rippleMask, bool noBloc
             float seed = float(l) * 13.7;
             float wl = l == 0 ? 21.0 : 37.0;
             float fade = 1.0 - smoothstep(wl * 0.06, wl * 0.22, wpxy);
+            if (fade <= 0.0) continue;   // fade * dune would be 0 anyway (exact skip of the dune noise)
             float dune = smoothstep(0.52, 0.74, wpn_value(wp.xy / 330.0 + seed)) * (l == 0 ? 1.0 : 0.7);
             if (fade * dune <= 0.001) continue;
             float ang = 0.9 + float(l) * 0.7 + 1.5 * (wpn_value(wp.xy / 850.0 + seed + 3.0) - 0.5);
