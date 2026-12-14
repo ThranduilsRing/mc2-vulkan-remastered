@@ -120,8 +120,21 @@ void CObjectives::Observation::Begin(FitIniFile& file) {
 		return read;
 	};
 	File pak;
-	const auto pakPath = std::filesystem::path(file.getFilename() ? file.getFilename() : "").replace_extension(".pak").string();
-	if (!append(file) || pak.open(pakPath.c_str()) != NO_ERR || !append(pak)) {
+	File authored;
+	auto fitPath = std::filesystem::path(file.getFilename() ? file.getFilename() : "");
+	File* fitInput = &file;
+	if (fitPath.extension() == ".fti" && mission) {
+		// Quickload hands over the save's temp .fti copy with no .pak beside it: hash the authored files,
+		// which gives the same mission hash as the original run.
+		FullPathFileName authoredName;
+		authoredName.init(missionPath, mission->getMissionFileName(), ".fit");
+		if (authored.open(authoredName) == NO_ERR) {
+			fitInput = &authored;
+			fitPath = std::filesystem::path(static_cast<const char*>(authoredName));
+		}
+	}
+	const auto pakPath = fitPath.replace_extension(".pak").string();
+	if (!append(*fitInput) || pak.open(pakPath.c_str()) != NO_ERR || !append(pak)) {
 		rejected = true;
 		mc2::fmt::print_err("[OBJECTIVES] rejected: exact FIT/PAK inputs unavailable\n");
 		return;
