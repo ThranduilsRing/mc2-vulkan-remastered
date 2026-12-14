@@ -100,7 +100,7 @@ def test_cache_falls_back_locally_and_glsl_never_bakes():
 def test_coarse_bake_ao_and_relaxation_weights():
     shader = slang_text()
     assert "c.needAo = kTerrainCache == 2 || (TS_aoMatOn &&" in shader
-    assert "bool needAo = kTerrainCache == 2 || TS_aoMatOn;" in shader
+    assert "bool needAo = kTerrainCache == 2 || (TS_aoMatOn && log2(max(mv_detailTexelGM * MATV_TILING.y, 1e-6)) < 2.0);" in shader
     assert "clamp(cached ? cacheSrcAoW : mv_srcAoW, 0.0, 1.0)" in shader
     assert "float turf = detailW.y * (1.0 - mv_forestMix) * (1.0 - mv_sandW);" in shader
     cutoff = float(re.search(r"turf > ([\d.]+)\) cacheSrcAoW = turf", shader)[1])
