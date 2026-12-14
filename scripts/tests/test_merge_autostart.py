@@ -33,12 +33,10 @@ def step(tmp, now, claims=None, starts=None, slots=None, **kw):
     return dp.step(tmp, "launch", now, td.slots() if slots is None else slots, False, alive=kw.pop("alive", lambda p: False), claim=claim, start=start, **kw)
 
 
-def test_ready_line_younger_than_5_min_does_not_launch_then_older_does(tmp_path):
+def test_first_ready_line_starts_a_merge_at_once_when_idle_no_fixed_delay(tmp_path):
     mq(tmp_path, READY)
     claims, starts = [], []
-    assert step(tmp_path, NOW, claims, starts) == (None, "") and not claims            # first seen now
-    assert step(tmp_path, NOW + 299, claims, starts) == (None, "") and not claims
-    ok, txt = step(tmp_path, NOW + 301, claims, starts)
+    ok, txt = step(tmp_path, NOW, claims, starts)                                       # first seen now: no 5-minute wait (12-14 hardening)
     assert ok and txt.startswith("launched merge-") and len(claims) == 1
     argv = starts[0]
     assert "--agent" in argv and argv[argv.index("--agent") + 1] == "mc2-merge" and argv[argv.index("--model") + 1] == "sonnet"
@@ -105,10 +103,8 @@ def test_failed_claim_writes_refused_and_does_not_launch(tmp_path):
 def test_auto_without_cli_login_triggers_the_task_for_the_merge(tmp_path):
     mq(tmp_path, READY)
     runs = []
-    dp.step(tmp_path, "auto", NOW, td.slots(), False, logged_in=lambda: False, trigger=lambda: runs.append(1) or (True, "ok"))
-    assert not runs
-    ok, txt = dp.step(tmp_path, "auto", NOW + 400, td.slots(), False, logged_in=lambda: False, trigger=lambda: runs.append(1) or (True, "ok"))
-    assert ok and "triggered" in txt and len(runs) == 1 and "TRIGGERED merge" in (tmp_path / "W135-queue.txt").read_text()
+    ok, txt = dp.step(tmp_path, "auto", NOW, td.slots(), False, logged_in=lambda: False, trigger=lambda: runs.append(1) or (True, "ok"))
+    assert ok and "triggered" in txt and len(runs) == 1                                  # at once: no fixed delay and "TRIGGERED merge" in (tmp_path / "W135-queue.txt").read_text()
 
 
 def test_ready_cap_never_holds_urgent_integration_or_tooling_lanes(tmp_path):
