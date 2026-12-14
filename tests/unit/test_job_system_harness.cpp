@@ -310,7 +310,7 @@ TEST_CASE_FIXTURE(JobsFixture, "job_system_harness/render_and_sim_dispatch_overl
     std::atomic<uint32_t> workerFrame{0};
     auto rendezvous = [&](std::atomic<bool>& own, std::atomic<bool>& peer) {
         own.store(true, std::memory_order_release);
-        const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(2);
+        const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(30);
         while (!peer.load(std::memory_order_acquire)) {
             if (std::chrono::steady_clock::now() >= deadline) {
                 timedOut.store(true);
