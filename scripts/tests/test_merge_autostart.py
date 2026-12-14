@@ -1,0 +1,153 @@
+"""Fast merges (owner 12-14): auto-start merge session, ready-to-merge cap exemptions, READY->pushed latency log + MERGE_SLOW."""
+import json
+import os
+import sys
+
+ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
+sys.path.insert(0, os.path.join(ROOT, "tools", "ops"))
+sys.path.insert(0, os.path.dirname(__file__))
+import dispatch as dp  # noqa: E402
+import merge_latency as ml  # noqa: E402
+import test_dispatch as td  # noqa: E402
+import test_watchdog as tw  # noqa: E402
+
+NOW = 1_800_000_000.0
+READY = "READY 12-14 lane-a claude/lane-a abc123 (summary)"
+READY2 = "READY 12-14 lane-b claude/lane-b def456 (summary)"
+
+
+def mq(tmp, *lines):
+    tmp.mkdir(parents=True, exist_ok=True)
+    (tmp / "merge-queue.txt").write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+
+def step(tmp, now, claims=None, starts=None, slots=None, **kw):
+    claims = [] if claims is None else claims
+    starts = [] if starts is None else starts
+    def claim(b):
+        claims.append(b)
+        return True, str(tmp / "slotX")
+    def start(argv, cwd, log):
+        starts.append(argv)
+        return 4242
+    return dp.step(tmp, "launch", now, td.slots() if slots is None else slots, False, alive=kw.pop("alive", lambda p: False), claim=claim, start=start, **kw)
+
+
+def test_ready_line_younger_than_5_min_does_not_launch_then_older_does(tmp_path):
+    mq(tmp_path, READY)
+    claims, starts = [], []
+    assert step(tmp_path, NOW, claims, starts) == (None, "") and not claims            # first seen now
+    assert step(tmp_path, NOW + 299, claims, starts) == (None, "") and not claims
+    ok, txt = step(tmp_path, NOW + 301, claims, starts)
+    assert ok and txt.startswith("launched merge-") and len(claims) == 1
+    argv = starts[0]
+    assert "--agent" in argv and argv[argv.index("--agent") + 1] == "mc2-merge" and argv[argv.index("--model") + 1] == "sonnet"
+    assert "merge-queue.txt" in argv[-1] and "ALL open READY" in argv[-1] and "merge_latency.py record" in argv[-1]
+    w = (tmp_path / "W135-queue.txt").read_text()
+    assert "MERGE LAUNCHED merge-" in w and "pid 4242" in w
+    meta = json.loads((tmp_path / "state" / "dispatch.json").read_text())
+    assert meta["merge_pid"] == 4242
+
+
+def test_one_merge_at_a_time_pid_alive_or_fresh_heartbeat_or_no_slot_or_done_lines(tmp_path):
+    mq(tmp_path, READY)
+    step(tmp_path, NOW)
+    claims = []
+    step(tmp_path, NOW + 400, claims)
+    assert len(claims) == 1
+    # the launched merge is alive (pid) and has a fresh dispatcher heartbeat: no second launch even 20 min later while its pid lives
+    assert step(tmp_path, NOW + 1500, claims, alive=lambda p: p == 4242) == (None, "") and len(claims) == 1
+    # a live manual merge (fresh merge.heartbeat) blocks too
+    t = tmp_path / "b"
+    mq(t, READY)
+    step(t, NOW)
+    (t / "state").mkdir(parents=True, exist_ok=True)
+    hb = t / "state" / "merge.heartbeat"
+    hb.write_text("{}")
+    os.utime(hb, (NOW + 390, NOW + 390))
+    c2 = []
+    assert step(t, NOW + 400, c2) == (None, "") and not c2
+    # stale heartbeat (>15 min) allows it
+    os.utime(hb, (NOW - 100, NOW - 100))
+    step(t, NOW + 1200, c2)
+    assert len(c2) == 1
+    # no free slot / MERGED line: nothing
+    t2 = tmp_path / "c"
+    mq(t2, READY)
+    step(t2, NOW)
+    c3 = []
+    assert step(t2, NOW + 400, c3, slots=td.slots(free=())) == (None, "") and not c3
+    mq(t2, READY + " MERGED aaa")
+    assert step(t2, NOW + 900, c3) == (None, "") and not c3
+
+
+def test_decide_merge_pure_cases():
+    seen = {"k": {"item": "a", "first": NOW - 400}}
+    sl = td.slots()
+    assert dp.decide_merge(seen, None, False, [], sl, False, NOW)["action"] == "launch"
+    assert dp.decide_merge({}, None, False, [], sl, False, NOW)["action"] == "idle"
+    assert dp.decide_merge(seen, 899, False, [], sl, False, NOW)["action"] == "idle"
+    assert dp.decide_merge(seen, 901, False, [], sl, False, NOW)["action"] == "launch"
+    assert dp.decide_merge(seen, None, False, [], sl, True, NOW)["action"] == "idle"          # DISPATCH-REFUSED
+    integ = {"header": {"pid": "7"}, "class": "integration", "name": "m", "path": None}
+    assert dp.decide_merge(seen, None, False, [integ], sl, False, NOW, alive=lambda p: True)["action"] == "idle"
+    assert dp.decide_merge(seen, None, False, [integ], sl, False, NOW, alive=lambda p: False)["action"] == "launch"
+
+
+def test_failed_claim_writes_refused_and_does_not_launch(tmp_path):
+    mq(tmp_path, READY)
+    step(tmp_path, NOW)
+    ok, txt = dp.step(tmp_path, "launch", NOW + 400, td.slots(), False, alive=lambda p: False, claim=lambda b: (False, "no"),
+                      start=lambda *a: (_ for _ in ()).throw(AssertionError("started")))
+    assert ok is False and (tmp_path / "state" / "DISPATCH-REFUSED").exists()
+
+
+def test_auto_without_cli_login_triggers_the_task_for_the_merge(tmp_path):
+    mq(tmp_path, READY)
+    runs = []
+    dp.step(tmp_path, "auto", NOW, td.slots(), False, logged_in=lambda: False, trigger=lambda: runs.append(1) or (True, "ok"))
+    assert not runs
+    ok, txt = dp.step(tmp_path, "auto", NOW + 400, td.slots(), False, logged_in=lambda: False, trigger=lambda: runs.append(1) or (True, "ok"))
+    assert ok and "triggered" in txt and len(runs) == 1 and "TRIGGERED merge" in (tmp_path / "W135-queue.txt").read_text()
+
+
+def test_ready_cap_never_holds_urgent_integration_or_tooling_lanes(tmp_path):
+    td.brief(tmp_path, "01-impl", cls="impl")
+    assert td.decide(tmp_path, inventory=3)["action"] == "idle"
+    td.brief(tmp_path, "02-tool", cls="impl", extra="tooling: yes")
+    assert td.decide(tmp_path, inventory=3)["brief"]["name"] == "02-tool"
+    (tmp_path / "queue" / "ready" / "02-tool.md").unlink()
+    td.brief(tmp_path, "03-tool2", cls="impl", extra="kind: tooling")
+    assert td.decide(tmp_path, inventory=5)["brief"]["name"] == "03-tool2"
+    (tmp_path / "queue" / "ready" / "03-tool2.md").unlink()
+    td.brief(tmp_path, "04-urgent", cls="urgent")
+    assert td.decide(tmp_path, inventory=9)["brief"]["name"] == "04-urgent"
+
+
+def test_latency_record_uses_dispatcher_first_seen_and_stats(tmp_path):
+    mq(tmp_path, READY, READY2)
+    step(tmp_path, NOW)
+    row = ml.record(tmp_path, "lane-a", "abcdef1234567890", now=NOW + 12 * 60)
+    assert row["minutes"] == "12.0" and row["sha"] == "abcdef123456"
+    row2 = ml.record(tmp_path, "lane-b", "fff", now=NOW + 45 * 60)
+    assert row2["minutes"] == "45.0"
+    ml.record(tmp_path, "unknown", "e", now=NOW + 60)                       # no first-seen: blank minutes, ignored by stats
+    st = ml.stats(tmp_path, NOW + 3600)
+    assert st["n"] == 2 and st["median"] == 28.5 and st["max"] == 45.0 and st["slow"] == ["lane-b"]
+    assert (tmp_path / "state" / "merge-latency.csv").read_text().splitlines()[0] == "date,item,ready_ts,pushed_ts,minutes,sha"
+    line, slow = ml.summary_line(tmp_path, [READY], NOW + 3600)
+    assert slow and "n=2" in line and "max 45m" in line and "lane-a" in line
+
+
+def test_open_ready_waiting_over_30_min_is_slow_and_watchdog_alarms_merge_slow(tmp_path):
+    mq(tmp_path, READY)
+    step(tmp_path, NOW)
+    line, slow = ml.summary_line(tmp_path, [READY], NOW + 20 * 60)
+    assert not slow
+    line, slow = ml.summary_line(tmp_path, [READY], NOW + 31 * 60)
+    assert slow
+    r = tw.run_pass(tmp_path, tw.readings(merge_latency={"line": line, "slow": True}))
+    assert tw.status(r, "merge_slow") == "ALARM" and "MERGE_SLOW" in r["alarms"]
+    r = tw.run_pass(tmp_path / "ok", tw.readings(merge_latency={"line": "MERGE latency today n=0", "slow": False}))
+    assert tw.status(r, "merge_slow") == "OK"
+    assert (tmp_path / "state" / "MERGE-LATENCY.txt").read_text().startswith("MERGE latency")
