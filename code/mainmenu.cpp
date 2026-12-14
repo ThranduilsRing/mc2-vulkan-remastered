@@ -1017,19 +1017,17 @@ void MainMenu::update()
 
 				// Written beside the target and moved over it only when complete: a failed write never costs the player the save it replaces.
 				const std::string scratchName = std::string( name ) + ".tmp";
+				bool saveOk = false;
 				if ( !nameFits )
 					MC2_LOG(Io, Error, "save: the file name is too long, nothing was saved");
 				else if ( NO_ERR != file.createWithCase( scratchName.c_str() ) )
-				{
-					char errorStr[1024];
-					(*std::format_to_n( errorStr, sizeof(errorStr) - 1, "couldn't open the file {}", mc2::fmt::safe(name) ).out = '\0');
-					Assert( 0, 0, errorStr );
-				}
+					MC2_LOG(Io, Error, "save: couldn't open {}; the previous save is untouched", mc2::fmt::safe(scratchName.c_str()));
 				else
 				{
 					const long saved = LogisticsData::instance->save( file );
 					file.close();
-					if ( saved != 0 || !mc2::platform::ReplaceNativeFile( scratchName, name ) )
+					saveOk = saved == 0 && mc2::platform::ReplaceNativeFile( scratchName, name );
+					if ( !saveOk )
 					{
 						MC2_LOG(Io, Error, "save: writing {} failed (code {}); the previous save is untouched", mc2::fmt::safe(name), saved);
 						mc2::platform::RemovePath( scratchName.c_str() );
@@ -1037,7 +1035,15 @@ void MainMenu::update()
 				}
 				LogisticsSaveDialog::instance()->end();
 				bSave = bLoad = 0;
-				status = NEXT;
+				if ( saveOk )
+					status = NEXT;
+				else
+				{
+					// a failed save is not a successful one: stay on the menu and tell the player
+					endAnim.end();
+					beginAnim.begin();
+					showCampaignRefusal( bHostLeftDlg, "The game could not be saved. Any earlier save is unchanged." );
+				}
 				
 
 			}
