@@ -72,7 +72,9 @@ BOOL EditorInterface::PreCreateWindow(CREATESTRUCT& cs)
 
 void EditorInterface::OnKeyUp(UINT nChar, UINT nRepCnt, UINT nFlags) 
 {
-	if ( nChar == KEY_SPACE )
+	// Restore only when the space key-down installed the drag tool; an unmatched key-up would
+	// otherwise leave curBrush null (prevBrush was never saved) and crash the next click.
+	if ( nChar == KEY_SPACE && dynamic_cast<DragTool*>( curBrush ) )
 	{
 		KillCurBrush();
 		curBrush = prevBrush;

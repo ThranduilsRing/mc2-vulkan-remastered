@@ -479,7 +479,10 @@ void EditorInterface::renderToolbarImGui()
 			if (sactive)
 				ImGui::PushStyleColor(ImGuiCol_Button, ImGui::GetStyleColorVec4(ImGuiCol_HeaderActive));
 			if (ImGui::Button(sm[i].label, ImVec2(-1.f, 0.f)))
+			{
 				setSculptBrush(sm[i].mode);
+				hb = dynamic_cast<HeightBrush*>(curBrush);   // setActiveBrush deleted the old brush
+			}
 			if (sactive)
 				ImGui::PopStyleColor();
 		}
@@ -501,7 +504,10 @@ void EditorInterface::renderToolbarImGui()
 			if (sactive)
 				ImGui::PushStyleColor(ImGuiCol_Button, ImGui::GetStyleColorVec4(ImGuiCol_HeaderActive));
 			if (ImGui::Button(sd[i].label, ImVec2(-1.f, 0.f)))
+			{
 				setStampBrush(sd[i].type);
+				st = dynamic_cast<StampBrush*>(curBrush);
+			}
 			if (sactive)
 				ImGui::PopStyleColor();
 		}
@@ -532,7 +538,10 @@ void EditorInterface::renderToolbarImGui()
 			if (pactive)
 				ImGui::PushStyleColor(ImGuiCol_Button, ImGui::GetStyleColorVec4(ImGuiCol_HeaderActive));
 			if (ImGui::Button(pm[i].label, ImVec2(-1.f, 0.f)))
+			{
 				setPaintMaterialBrush(pm[i].type);
+				tb = dynamic_cast<TerrainBrush*>(curBrush);
+			}
 			if (pactive)
 				ImGui::PopStyleColor();
 		}

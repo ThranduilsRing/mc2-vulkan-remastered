@@ -66,3 +66,40 @@ TEST_CASE("041-C4 tac-map marker: rows/cols i+1..i+3 and j-1..j+3 stay inside S 
     CHECK_FALSE(EditorBounds::MarkerFits(0, 10, S));
     CHECK_FALSE(EditorBounds::MarkerFits(10, 0, S));
 }
+
+TEST_CASE("109 command line: argv room, bounded mission name, chop on empty")
+{
+    CHECK(EditorBounds::ArgvHasRoom(29, 30));
+    CHECK_FALSE(EditorBounds::ArgvHasRoom(30, 30));   // old tokenizer wrote argv[30]
+    char buf[16 + 8];
+    memset(buf, 0x7f, sizeof buf);
+    buf[0] = 0;
+    for (int i = 0; i < 10; ++i)
+    {
+        EditorBounds::AppendBounded(buf, 16, " ");
+        EditorBounds::AppendBounded(buf, 16, "word");
+    }
+    CHECK(strlen(buf) == 15);
+    for (int i = 16; i < 24; ++i) CHECK(buf[i] == 0x7f);
+    char empty[4] = "";
+    EditorBounds::ChopLast(empty);                    // old code wrote empty[-1]
+    CHECK(empty[0] == '\0');
+}
+
+TEST_CASE("109 brain cell and waypoint counts from a file are bounded")
+{
+    CHECK(EditorBounds::BrainCellCountOk(0));
+    CHECK(EditorBounds::BrainCellCountOk(EditorBounds::kMaxBrainCells));
+    CHECK_FALSE(EditorBounds::BrainCellCountOk(-1));
+    CHECK_FALSE(EditorBounds::BrainCellCountOk(0x7fffffff));
+    CHECK(EditorBounds::ClampWaypointCount(5) == 5);
+    CHECK(EditorBounds::ClampWaypointCount(0xffffffffUL) == EditorBounds::kMaxWaypoints);
+}
+
+TEST_CASE("109 off-map drag: CellOnMap rejects negative and past-edge cells")
+{
+    CHECK(EditorBounds::CellOnMap(0, 0, 101));
+    CHECK(EditorBounds::CellOnMap(299, 299, 101));
+    CHECK_FALSE(EditorBounds::CellOnMap(300, 0, 101));
+    CHECK_FALSE(EditorBounds::CellOnMap(0, -1, 101));
+}

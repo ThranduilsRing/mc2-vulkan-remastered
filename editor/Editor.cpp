@@ -35,6 +35,7 @@ gosRenderer* getGosRenderer();
 #include "resource.h"
 #include "EditorResourceFallback.h"
 #include "EditorVersion.h"
+#include "EditorBounds.h"
 extern void InitWLib(void);
 
 
@@ -839,6 +840,8 @@ void ParseCommandLine(char *command_line)
 
 	while (tempCommandLine[index] != '\0')  // until we null out
 	{
+		if (!EditorBounds::ArgvHasRoom(n_args, 30))
+			break;		// argv[] is full; ignore the remaining tokens
 		argv[n_args] = tempCommandLine + index;
 		n_args++;
 		while (tempCommandLine[index] != ' ' && tempCommandLine[index] != '\0')
@@ -874,20 +877,21 @@ void ParseCommandLine(char *command_line)
 			{
 				if (argv[i][0] == '"')
 				{
-					strcpy(missionName,&(argv[i][1]));
+					missionName[0] = 0;
+					EditorBounds::AppendBounded(missionName, sizeof(missionName), &(argv[i][1]));
 					bool scanName = true;
 					while (scanName && (i < n_args))
 					{
 						i++;
 						if (i < n_args)
 						{
-							strcat(missionName," ");
-							strcat(missionName,argv[i]);
+							EditorBounds::AppendBounded(missionName, sizeof(missionName), " ");
+							EditorBounds::AppendBounded(missionName, sizeof(missionName), argv[i]);
 
 							if (strstr(argv[i],"\"") != nullptr)
 							{
 								scanName = false;
-								missionName[strlen(missionName)-1] = 0;
+								EditorBounds::ChopLast(missionName);
 							}
 						}
 						else
@@ -895,12 +899,15 @@ void ParseCommandLine(char *command_line)
 							//They put a quote on the line with no space.
 							//
 							scanName = false;
-							missionName[strlen(missionName)-1] = 0;
+							EditorBounds::ChopLast(missionName);
 						}
 					}
 				}
 				else
-					strcpy(missionName,argv[i]);
+				{
+					missionName[0] = 0;
+					EditorBounds::AppendBounded(missionName, sizeof(missionName), argv[i]);
+				}
 			}
 		}
 		
