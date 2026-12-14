@@ -1323,6 +1323,16 @@ struct _GlobalSpecialAreaInfo {
 	short					cells[MAX_CELLS_PER_SUB_AREA][2];
 }; using GlobalSpecialAreaInfo = _GlobalSpecialAreaInfo;
 
+// Appends a cell to a special area; false (cell dropped) once the fixed array is full.
+inline bool appendSpecialAreaCell(GlobalSpecialAreaInfo& area, long r, long c) {
+	if (area.numCells < 0 || area.numCells >= MAX_CELLS_PER_SUB_AREA)
+		return false;
+	area.cells[area.numCells][0] = static_cast<short>(r);
+	area.cells[area.numCells][1] = static_cast<short>(c);
+	area.numCells++;
+	return true;
+}
+
 using DoorInfoLinksPtr = DoorLinkPtr[2];
 class GlobalMap {
 
