@@ -13,6 +13,7 @@
 #include "mc2fmt.h"
 #include "unit_stance.h"
 #include "net/runtime.h"
+#include "bounded_text.h"
 
 
 
@@ -462,7 +463,7 @@ long MechWarrior::init (FitIniFile* warriorFile) {
 		unit_icons::registerPilotName( name, stem );
 	}
 
-	strcpy( callsign, name );
+	mc2::text::copyTruncated( callsign, name );
 	if (callsign[0] != '\0')
 		CharUpper( callsign );
 		
