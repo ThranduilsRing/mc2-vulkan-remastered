@@ -44,10 +44,13 @@ int aAnimObject::init( FitIniFile* file, const char* blockName, DWORD neverFlush
 	else
 		setColor( 0xffffffff );
 
-	char animName[256];
-	file->readIdString( "Animation", animName, 255 );
+	// readIdString leaves the buffer untouched on a missing key and unterminated on overflow
+	char animName[256] = {};
+	if ( NO_ERR != file->readIdString( "Animation", animName, 255 ) )
+		animName[0] = 0;
+	animName[255] = 0;
 
-	if ( NO_ERR == file->seekBlock( animName ) )
+	if ( animName[0] && NO_ERR == file->seekBlock( animName ) )
 		animInfo.init( file, "" );
 
 	animInfo.begin();
