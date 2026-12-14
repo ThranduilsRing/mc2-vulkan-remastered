@@ -284,6 +284,22 @@ def plan(row: str, ctx: Ctx) -> Step:
 
 # ---------------------------------------------------------------------------------------------------------------- execution
 
+def merge_jobs() -> int | None:
+    """Merge-window build width: the whole host build pool (12 at 8 cores; ninja_build still takes tokens from it, and the compile mask keeps
+    cores 0/1 free), not the 4 a lane build gets. None outside a merge (MC2_IN_GATE / MC2_BOX_MERGE)."""
+    if not (os.environ.get("MC2_IN_GATE") == "1" or os.environ.get("MC2_BOX_MERGE") == "1"):
+        return None
+    import build_tokens
+    return max(1, int(build_tokens.pool_size()))
+
+
+def overlap_split(steps: list) -> tuple:
+    """-> (cpu_steps, main_steps): headless build-free rows (lint, unit, pytest ...) run beside the game rows on their own thread, since they
+    hold no GPU lease and compile on the compile mask; everything else keeps its order on the main thread."""
+    side = [s for s in steps if s.kind == "cpu" and not s.needs_build and not s.prep and s.cmds]
+    return side, [s for s in steps if s not in side]
+
+
 def git(repo: Path, *a: str) -> str:
     return console_child.run_console(subprocess.run, ["git", "-C", str(repo), *a], capture_output=True, text=True, check=True).stdout.strip()
 
@@ -480,7 +496,7 @@ def run_rows(rows: list, repo: Path, *, install: Path | None = None, jobs: int |
     leaf = branch.split("/")[-1] if branch not in ("", "HEAD") else (re.sub(r"[^A-Za-z0-9._-]", "_", repo.name).strip("._") or f"detached-{sha[:8]}")
     nonce = uuid.uuid4().hex
     out = PROOFS / re.sub(r"[^A-Za-z0-9._-]", "_", repo.name) / sha[:8] / nonce
-    ctx = Ctx(repo, Path(install) if install else INSTALL_ROOT / leaf, out, jobs or int(os.environ.get("MC2_BUILD_JOBS") or pc_profile.jobs()), sha, nonce)
+    ctx = Ctx(repo, Path(install) if install else INSTALL_ROOT / leaf, out, jobs or int(os.environ.get("MC2_BUILD_JOBS") or merge_jobs() or pc_profile.jobs()), sha, nonce)
     steps = [plan(r, ctx) for r in rows]
     print(f"[pc_run] repo={repo.name} branch={branch} sha={sha[:12]} install={ctx.install} jobs={ctx.jobs} reports={out}", flush=True)
     if dry_run:
@@ -507,19 +523,22 @@ def run_rows(rows: list, repo: Path, *, install: Path | None = None, jobs: int |
             (out / "rows.tsv").write_text("build\t3\n")
             return RC_INFRA
     announced = False
-    for s in steps:
+    done = {}
+
+    def run_step(s) -> None:
+        nonlocal announced
         t1 = time.monotonic()
         rc = 0
         if s.kind == "unsupported":
             print(f"[pc_run] row={s.row} NOT SUPPORTED on the PC: {s.note}", flush=True)
-            results.append((s.row, RC_UNSUPPORTED))
-            continue
+            done[id(s)] = RC_UNSUPPORTED
+            return
         if s.kind == "game" and not s.needs_toy:
             try:   # HARD STOP: exe vs shaders/data from different commits (MC2_ALLOW_INCOHERENT_DEPLOY=1 overrides, logged)
                 deploy_coherence_gate.enforce(ctx.install, f"pc_run row {s.row}", None)
             except SystemExit as e:
-                results.append((s.row, int(e.code or 2)))
-                continue
+                done[id(s)] = int(e.code or 2)
+                return
         if s.kind == "game" and not announced:
             whose_mc2()
             announced = True
@@ -551,7 +570,20 @@ def run_rows(rows: list, repo: Path, *, install: Path | None = None, jobs: int |
         print(f"[pc_run] row={s.row} rc={rc} secs={time.monotonic() - t1:.0f} log={logpath}", flush=True)
         for ln in tailsel:
             print("    " + ln[:200], flush=True)
-        results.append((s.row, rc))
+        done[id(s)] = rc
+
+    side, main_steps = overlap_split(steps)
+    if len(side) and any(m.kind == "game" for m in main_steps):
+        import threading
+        t = threading.Thread(target=lambda: [run_step(x) for x in side], name="pc_run-cpu-rows")
+        t.start()
+        for s in main_steps:
+            run_step(s)
+        t.join()
+    else:
+        for s in steps:
+            run_step(s)
+    results = [(s.row, done[id(s)]) for s in steps]
     (out / "rows.tsv").write_text("".join(f"{r}\t{c}\n" for r, c in results))
     bad = [c for _, c in results if c]
     final = RC_UNSUPPORTED if any(c == RC_UNSUPPORTED for _, c in results) and len(bad) == sum(c == RC_UNSUPPORTED for _, c in results) else \

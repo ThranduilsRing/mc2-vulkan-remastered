@@ -176,3 +176,15 @@ def test_ab_cleanup_removes_the_before_install_and_only_a_worktree_it_made(tmp_p
     assert not ainst.exists() and other.exists() and calls == []
     pc_run._ab_cleanup(ctx(tmp_path), io.BytesIO(), other, other, made_wt=True)             # not an -abbefore install: kept
     assert other.exists()
+
+
+def test_merge_build_width_and_cpu_row_overlap(tmp_path, monkeypatch):
+    monkeypatch.delenv("MC2_IN_GATE", raising=False)
+    monkeypatch.delenv("MC2_BOX_MERGE", raising=False)
+    assert pc_run.merge_jobs() is None
+    monkeypatch.setenv("MC2_IN_GATE", "1")
+    assert pc_run.merge_jobs() >= 4
+    c = ctx(tmp_path)
+    side, main = pc_run.overlap_split([pc_run.plan(r, c) for r in ("build", "lint", "unit", "smoke-lite", "determinism:mc2_10")])
+    assert [s.row for s in side] == ["lint", "unit"]
+    assert [s.row for s in main] == ["build", "smoke-lite", "determinism:mc2_10"]
