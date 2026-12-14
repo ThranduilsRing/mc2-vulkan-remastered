@@ -168,6 +168,16 @@ bool Image::loadPNG(const unsigned char* mem, size_t len)
 	return loadWICFromMemory(mem, len);
 }
 
+// Pixel bytes a TGA header claims; false for a header the loaders cannot decode safely
+// (zero dimension, unsupported depth, or an image over the 1 GiB allocation cap).
+static bool tgaPixelBytes(const TGAHeader& header, size_t& bytes)
+{
+	if (header.width == 0 || header.height == 0) return false;
+	if (header.bpp != 8 && header.bpp != 16 && header.bpp != 24 && header.bpp != 32) return false;
+	bytes = static_cast<size_t>(header.width) * header.height * (header.bpp / 8);
+	return bytes <= (size_t{1} << 30);
+}
+
 bool Image::loadTGA(mc2::czstring fileName){
 	clear();
 
@@ -181,11 +191,13 @@ bool Image::loadTGA(FILE* file)
 {
 	TGAHeader header;
 
-	fread(&header, sizeof(header), 1, file);
+	size_t claimedBytes = 0;
+	if (fread(&header, sizeof(header), 1, file) != 1 || !tgaPixelBytes(header, claimedBytes)) {
+		fclose(file);
+		return false;
+	}
 	// Skip past the description if there's any
 	if (header.descLen) fseek(file, header.descLen, SEEK_CUR);
-
-	int pixelSize = header.bpp / 8;
 
 	bool rv = false;
 	std::unique_ptr<unsigned char[]> readPixelsOwner;
@@ -193,12 +205,10 @@ bool Image::loadTGA(FILE* file)
 
 	if (header.imageType == static_cast<unsigned char>(TGADataType::kUncompressedRGB)) {
 
-		int size = header.width * header.height * pixelSize;
-		readPixelsOwner = std::make_unique_for_overwrite<unsigned char[]>(size);
+		readPixelsOwner = std::make_unique_for_overwrite<unsigned char[]>(claimedBytes);
 		readPixels = readPixelsOwner.get();
-		fread(readPixels, size, 1, file);
-
-		rv = loadTGA(&header, readPixels);
+		if (fread(readPixels, claimedBytes, 1, file) == 1)
+			rv = loadTGA(&header, readPixels);
 	}
 	else if(header.imageType == static_cast<unsigned char>(TGADataType::kRLERGB)) {
 
@@ -209,9 +219,8 @@ bool Image::loadTGA(FILE* file)
 
 		readPixelsOwner = std::make_unique_for_overwrite<unsigned char[]>(fsize);
 		readPixels = readPixelsOwner.get();
-		fread(readPixels, fsize, 1, file);
-
-		rv = loadCompressedTGA(&header, readPixels, fsize);
+		if (fread(readPixels, fsize, 1, file) == 1)
+			rv = loadCompressedTGA(&header, readPixels, fsize);
 	}
 
 	fclose(file);
@@ -222,8 +231,7 @@ bool Image::loadTGA(FILE* file)
 
 bool Image::loadTGA(const unsigned char* mem, size_t len)
 {
-    assert(mem);
-    assert(len > sizeof(TGAHeader));
+    if (!mem || len <= sizeof(TGAHeader)) return false;
 
 	TGAHeader header;
 
@@ -233,12 +241,13 @@ bool Image::loadTGA(const unsigned char* mem, size_t len)
 
 	// Skip past the description if there's any
 	if (header.descLen) {
+        if (len < header.descLen) return false;
         mem += header.descLen;
         len -= header.descLen;
     }
 
-	unsigned int pixelSize = header.bpp / 8;
-	int size = header.width * header.height * pixelSize;
+	size_t size = 0;
+	if (!tgaPixelBytes(header, size)) return false;
 
 	std::unique_ptr<unsigned char[]> readPixelsOwner;
 	unsigned char *readPixels = nullptr;
@@ -246,7 +255,7 @@ bool Image::loadTGA(const unsigned char* mem, size_t len)
 
 
 	if (header.imageType == static_cast<unsigned char>(TGADataType::kUncompressedRGB)) {
-		assert(len >= header.width * header.height * pixelSize);
+		if (len < size) return false;
 		readPixelsOwner = std::make_unique_for_overwrite<unsigned char[]>(size);
 		readPixels = readPixelsOwner.get();
 		memcpy(readPixels, mem, size);
@@ -433,8 +442,7 @@ bool Image::loadBMP(FILE* file)
 {
 	// Read the header
 	BMPHeader header;
-	fread(&header, sizeof(header), 1, file);
-	if (header.bfType != 0x4D42){
+	if (fread(&header, sizeof(header), 1, file) != 1 || header.bfType != 0x4D42){
 		fclose(file);
 		return false;
 	}
@@ -446,6 +454,12 @@ bool Image::loadBMP(FILE* file)
 	// and the palette expand are do/while on a zero count). The fields are
 	// unsigned, so a negative (top-down) height also lands in the reject range.
 	if (header.biWidth == 0 || header.biHeight == 0 || header.biWidth > 65536 || header.biHeight > 65536){
+		fclose(file);
+		return false;
+	}
+
+	// width * height * channels must stay inside the 1 GiB cap (and out of int overflow).
+	if (static_cast<unsigned long long>(header.biWidth) * header.biHeight * 4 > (1ull << 30)){
 		fclose(file);
 		return false;
 	}
@@ -464,14 +478,22 @@ bool Image::loadBMP(FILE* file)
 			pixels = std::make_unique_for_overwrite<unsigned char[]>(width * height * 3);
 
 			unsigned char palette[1024];
-			fread(palette, sizeof(palette), 1, file);
+			if (fread(palette, sizeof(palette), 1, file) != 1){
+				clear();
+				fclose(file);
+				return false;
+			}
 
 			// 8-bit paletted bitmap
 			auto tmpOwner = std::make_unique_for_overwrite<unsigned char[]>(width);
 			unsigned char *tmp = tmpOwner.get();
 			for (int i = height - 1; i >= 0; i--){
 				unsigned char *dest = pixels.get() + i * width * 3;
-				fread(tmp, width, 1, file);
+				if (fread(tmp, width, 1, file) != 1){
+					clear();
+					fclose(file);
+					return false;
+				}
 				int len = width;
 				do {
 					unsigned char *src = palette + ((*tmp++) << 2);
@@ -497,7 +519,11 @@ bool Image::loadBMP(FILE* file)
 			pixels = std::make_unique_for_overwrite<unsigned char[]>(width * height * nChannels);
 			for (int i = height - 1; i >= 0; i--){
 				unsigned char *dest = pixels.get() + i * width * nChannels;
-				fread(dest, width * nChannels, 1, file);
+				if (fread(dest, width * nChannels, 1, file) != 1){
+					clear();
+					fclose(file);
+					return false;
+				}
 				swapChannels(dest, width, nChannels, 0, 2);
 			}
 			break;
