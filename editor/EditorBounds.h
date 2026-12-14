@@ -51,4 +51,52 @@ inline int ExtractField(const unsigned char*& pLine, char* pBuf, int bufLen)
 	return copy;
 }
 
+// 109: command-line tokenizer slot check (argv[] has `cap` entries).
+inline bool ArgvHasRoom(int nArgs, int cap)
+{
+	return HasRoom(nArgs, cap);
+}
+
+// 109: bounded strcat. Appends src to the NUL-terminated dst (capacity cap) truncating at the
+// end; returns the resulting length. dst stays NUL-terminated.
+inline size_t AppendBounded(char* dst, size_t cap, const char* src)
+{
+	if (cap == 0)
+		return 0;
+	size_t len = strnlen(dst, cap - 1);
+	while (*src && len + 1 < cap)
+		dst[len++] = *src++;
+	dst[len] = '\0';
+	return len;
+}
+
+// 109: removes a trailing character (the closing quote) only when the string is not empty.
+inline void ChopLast(char* s)
+{
+	const size_t n = strlen(s);
+	if (n > 0)
+		s[n - 1] = '\0';
+}
+
+// 109: a brain/cell count read from a mission file is usable only in [0, kMaxBrainCells].
+constexpr long kMaxBrainCells = 65536;
+inline bool BrainCellCountOk(long n)
+{
+	return n >= 0 && n <= kMaxBrainCells;
+}
+
+// 109: waypoint count read from a mission file is clamped so a bogus value cannot loop ~4e9 times.
+constexpr unsigned long kMaxWaypoints = 4096;
+inline unsigned long ClampWaypointCount(unsigned long n)
+{
+	return n < kMaxWaypoints ? n : kMaxWaypoints;
+}
+
+// 109: a cell is on the map when 0 <= row,col < (realVerticesMapSide-1)*3.
+inline bool CellOnMap(long row, long col, long realVerticesMapSide)
+{
+	const long side = (realVerticesMapSide - 1) * 3;
+	return row >= 0 && col >= 0 && row < side && col < side;
+}
+
 } // namespace EditorBounds

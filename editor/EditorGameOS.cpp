@@ -406,13 +406,15 @@ LRESULT CALLBACK GameOSWinProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lPara
     case WM_SYSKEYDOWN:
     case WM_SYSKEYUP:
     {
-        SDL_Event ev;
+        SDL_Event ev{};
         ev.type = (uMsg == WM_KEYDOWN || uMsg == WM_SYSKEYDOWN)
                       ? SDL_EVENT_KEY_DOWN : SDL_EVENT_KEY_UP;
         ev.key.scancode = static_cast<SDL_Scancode>(MapVirtualKey(
             static_cast<UINT>(wParam), MAPVK_VK_TO_VSC));
         ev.key.key      = SDL_GetKeyFromScancode(ev.key.scancode, SDL_KMOD_NONE, false);
         ev.key.mod      = SDL_KMOD_NONE;
+        ev.key.down     = (ev.type == SDL_EVENT_KEY_DOWN);
+        ev.key.repeat   = false;
         SDL_PushEvent(&ev);
         break;
     }
