@@ -101,3 +101,9 @@ def test_brain_patrol_calls_use_the_module_local_copy():
     assert rep.renamed_calls == {"patrol": 1}
     assert "function mc1Patrol(path thisPath" in out and "= mc1Patrol(P,3,1,5)" in out
     assert out.index("function mc1Patrol(") < out.index("function Init")
+
+
+def test_settrainspeed_becomes_noop_helper():
+    src = "module M : integer;\nfunction f;\ncode\n  SetTrainSpeed(512000,8.0);\nendfunction;\ncode\nendmodule.\n"
+    out, rep = abl_rewrite.rewrite_mission(src, {}, {})
+    assert "mc1SetTrainSpeed(512000,8.0)" in out and "function mc1SetTrainSpeed" in out
