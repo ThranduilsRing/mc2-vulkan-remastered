@@ -133,7 +133,7 @@ def test_wake_writes_file_once_and_clears_it_when_no_longer_needed(tmp_path):
 
 def test_auto_wakes_without_a_cli_login_and_launches_with_one(tmp_path):
     brief(tmp_path, "01-a")
-    ok, txt = dp.step(tmp_path, "auto", NOW, slots(), False, logged_in=lambda: False, claim=lambda b: (_ for _ in ()).throw(AssertionError("claimed")))
+    ok, txt = dp.step(tmp_path, "auto", NOW, slots(), False, logged_in=lambda: False, claim=lambda b: (_ for _ in ()).throw(AssertionError("claimed")), trigger=lambda: (False, "no schtasks in tests"))
     assert txt.startswith("wake")
     slot = tmp_path / "slot03"
     calls = []
@@ -143,6 +143,7 @@ def test_auto_wakes_without_a_cli_login_and_launches_with_one(tmp_path):
     argv, cwd = calls[0]
     assert argv[1:6] == ["-p", "--model", "sonnet", "--permission-mode", "auto"] and cwd == str(slot)
     assert "queue/running/01-a.md" in argv[-1]
+    assert "HAND-BACK" in argv[-1] and "merge-queue.txt" in argv[-1] and " 01-a " in argv[-1] and "READY <MM-DD>" in argv[-1]   # lanes 11/84/90 exited with no READY line
     r = (tmp_path / "queue" / "running" / "01-a.md").read_text()
     assert r.startswith("slot: slot03\npid: 777\n") and not (tmp_path / "queue" / "ready" / "01-a.md").exists()
     assert "DISPATCH LAUNCHED 01-a slot slot03 pid 777" in (tmp_path / "W135-queue.txt").read_text()

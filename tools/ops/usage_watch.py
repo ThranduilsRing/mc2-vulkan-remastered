@@ -7,6 +7,9 @@ one-line state/USAGE.txt (now.py prints it) and returns the alarm Results the wa
   EMBER_IDLE     runner down, or no request for 30 min under SOFT_CAP with a non-empty queue (we restart the runner once, alarm if still down)
   EMBER_STARVED  runner up, queue empty, under 50% of SOFT_CAP, more than 6 h left in the UTC day: feed Ember
   GLM_UNUSED / CODEX_UNUSED  weekly used% behind elapsed% of the window by more than 15 points: feed it (never alarms on a high number)
+                 GLM: owner 12-13 22:20, China off-peak (50% cheaper) = our 08:00-18:00 CST: the alarm fires only in that window and the pace
+                 math counts off-peak hours of the week, not wall hours
+  GLM_EFFORT_HIGH  the 24 h average GLM effort (state/usage-calls.csv, written by ds_lane.sh; minimal=1 .. max=5) is above medium (owner 12-13 22:22)
 Claude's own usage has no cheap local source and is omitted.
 """
 from __future__ import annotations
@@ -20,6 +23,9 @@ from pathlib import Path
 
 SOFT_CAP, HARD_CAP, AGENT_REQS = 850, 1000, 4   # mirror ember_runner.py
 IDLE_S, STARVE_FRAC, STARVE_HOURS, BEHIND_PTS, CACHE_S, REGRACE_S = 1800, 0.5, 6.0, 15.0, 600, 180
+OFFPEAK_TZ, OFFPEAK_HOURS = timezone(timedelta(hours=-6), "CST"), (8, 18)   # owner 12-13 22:20: GLM off-peak = our daytime, 08:00-18:00 CST
+EFFORT = {"minimal": 1, "low": 2, "medium": 3, "high": 4, "max": 5}
+EFFORT_MAX_AVG = EFFORT["medium"]
 EMBER = Path(os.environ.get("MC2_EMBER_DIR", "G:/mc2-tmp/ember"))
 BASH = "C:/Program Files/Git/bin/bash.exe"
 
@@ -29,6 +35,33 @@ def pace(used_pct, resets_at, window_s, now):
     """(elapsed_pct, projected_end_pct) of a usage window; projected is None until 2% of the window has elapsed."""
     elapsed = min(100.0, max(0.0, 100.0 * (1 - (resets_at - now) / window_s)))
     return elapsed, (used_pct / elapsed * 100.0 if elapsed >= 2.0 else None)
+
+
+def offpeak_seconds(t0, t1):
+    """Seconds of [t0, t1] inside the daily 08:00-18:00 CST GLM off-peak window."""
+    if t1 <= t0:
+        return 0.0
+    d = datetime.fromtimestamp(t0, OFFPEAK_TZ).replace(hour=0, minute=0, second=0, microsecond=0)
+    total = 0.0
+    while d.timestamp() < t1:
+        a = d.replace(hour=OFFPEAK_HOURS[0]).timestamp()
+        b = d.replace(hour=OFFPEAK_HOURS[1]).timestamp()
+        total += max(0.0, min(b, t1) - max(a, t0))
+        d += timedelta(days=1)
+    return total
+
+
+def in_offpeak(now):
+    return OFFPEAK_HOURS[0] <= datetime.fromtimestamp(now, OFFPEAK_TZ).hour < OFFPEAK_HOURS[1]
+
+
+def pace_offpeak(used_pct, resets_at, window_s, now):
+    """Like pace() but the clock is off-peak hours of the window: (elapsed_pct, projected_end_pct, offpeak_hours_left)."""
+    start = resets_at - window_s
+    full = offpeak_seconds(start, resets_at)
+    done = offpeak_seconds(start, min(now, resets_at))
+    elapsed = 100.0 * done / full if full else 0.0
+    return elapsed, (used_pct / elapsed * 100.0 if elapsed >= 2.0 else None), (full - done) / 3600.0
 
 
 def behind_pace(used_pct, elapsed_pct):
@@ -53,17 +86,70 @@ def ember_rules(e, now):
     return None, ""
 
 
-def unused_alarm(name, w, now):
-    """Weekly window dict {used_pct, resets_at, window_s, remaining?} -> alarm detail or None (alarms only when behind pace)."""
-    elapsed, _ = pace(w["used_pct"], w["resets_at"], w["window_s"], now)
+def unused_alarm(name, w, now, offpeak=False):
+    """Weekly window dict {used_pct, resets_at, window_s, remaining?} -> alarm detail or None (alarms only when behind pace).
+    offpeak=True (GLM): pace is measured in off-peak hours and the alarm fires only while the off-peak window (08:00-18:00 CST) is open."""
+    if offpeak:
+        if not in_offpeak(now):
+            return None
+        elapsed, _, hrs = pace_offpeak(w["used_pct"], w["resets_at"], w["window_s"], now)
+        tail = f"{hrs:.0f} off-peak h to reset"
+    else:
+        elapsed, _ = pace(w["used_pct"], w["resets_at"], w["window_s"], now)
+        tail = ""
     if not behind_pace(w["used_pct"], elapsed):
         return None
     rem = f"{w['remaining']} units, " if w.get("remaining") is not None else ""
-    return (f"feed {name}: weekly {w['used_pct']:.0f}% used vs {elapsed:.0f}% of the window elapsed; "
-            f"{rem}{(w['resets_at'] - now) / 86400:.1f} days to reset")
+    return (f"feed {name}: weekly {w['used_pct']:.0f}% used vs {elapsed:.0f}% of the {'off-peak ' if offpeak else ''}window elapsed; "
+            f"{rem}{(w['resets_at'] - now) / 86400:.1f} days to reset" + (f" ({tail})" if tail else ""))
 
 
-def usage_line(ember, glm, codex, now):
+def _ts(v):
+    try:
+        return datetime.strptime(v.strip(), "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc).timestamp()
+    except (ValueError, AttributeError):
+        return None
+
+
+def read_calls(path):
+    """state/usage-calls.csv rows (ts_start,ts_end,provider,model,variant,name,rc) -> [{t0, t1, provider, variant}]; bad rows skipped."""
+    out = []
+    try:
+        with Path(path).open(encoding="utf-8", newline="") as f:
+            for r in csv.DictReader(f):
+                t0, t1 = _ts(r.get("ts_start") or ""), _ts(r.get("ts_end") or "")
+                if t0 is not None:
+                    out.append({"t0": t0, "t1": t1, "provider": (r.get("provider") or "").strip(), "variant": (r.get("variant") or "").strip()})
+    except OSError:
+        pass
+    return out
+
+
+def effort_stats(calls, now):
+    """GLM (every provider but ember) runs: today's count/mix/average effort/average minutes (CST day) and the 24 h average effort."""
+    glm = [c for c in calls if c["provider"] != "ember"]
+    day0 = datetime.fromtimestamp(now, OFFPEAK_TZ).replace(hour=0, minute=0, second=0, microsecond=0).timestamp()
+    today = [c for c in glm if c["t0"] >= day0]
+    avg = lambda rows: (sum(EFFORT[c["variant"]] for c in rows) / len(rows)) if rows else None  # noqa: E731
+    known = lambda rows: [c for c in rows if c["variant"] in EFFORT]  # noqa: E731
+    mins = [(c["t1"] - c["t0"]) / 60 for c in today if c["t1"] is not None and c["t1"] >= c["t0"]]
+    mix = {}
+    for c in today:
+        mix[c["variant"] or "?"] = mix.get(c["variant"] or "?", 0) + 1
+    last24 = known([c for c in glm if c["t0"] >= now - 86400])
+    return {"runs_today": len(today), "mix": mix, "avg_today": avg(known(today)), "avg_min": (sum(mins) / len(mins)) if mins else None,
+            "avg_24h": avg(last24), "n_24h": len(last24)}
+
+
+def effort_high(st):
+    """-> alarm detail when the 24 h average GLM effort is above medium, else None."""
+    if st["avg_24h"] is not None and st["avg_24h"] > EFFORT_MAX_AVG:
+        return (f"GLM effort high: 24 h average {st['avg_24h']:.1f} over {st['n_24h']} runs (medium = {EFFORT_MAX_AVG}); "
+                "run GLM lanes at medium (GLM_VARIANT=medium) unless the task needs more")
+    return None
+
+
+def usage_line(ember, glm, codex, now, effort=None):
     def when(t, fmt="%a"):
         return datetime.fromtimestamp(t).strftime(fmt)
     parts = []
@@ -74,11 +160,18 @@ def usage_line(ember, glm, codex, now):
         parts.append("ember n/a")
     if glm and glm.get("week"):
         w, h = glm["week"], glm.get("five")
-        _, proj = pace(w["used_pct"], w["resets_at"], w["window_s"], now)
+        _, proj, _h = pace_offpeak(w["used_pct"], w["resets_at"], w["window_s"], now)
         parts.append(f"glm 5h {h['used_pct']:.0f}% " if h else "glm ")
-        parts[-1] += f"wk {w['used_pct']:.0f}%" + (f" proj {proj:.0f}%" if proj is not None else "") + f" (resets {when(w['resets_at'])})"
+        parts[-1] += (f"wk {w['used_pct']:.0f}%" + (f" proj {proj:.0f}%" if proj is not None else "") + f" (resets {when(w['resets_at'])})"
+                      + f" window {'off-peak' if in_offpeak(now) else 'peak'}")
     else:
-        parts.append("glm n/a")
+        parts.append(f"glm n/a window {'off-peak' if in_offpeak(now) else 'peak'}")
+    if effort is not None:
+        mix = " ".join(f"{k} x{v}" for k, v in sorted(effort["mix"].items(), key=lambda kv: (EFFORT.get(kv[0], 9), kv[0])))
+        bits = ([mix] if mix else []) + ([f"avg effort {effort['avg_today']:.1f}"] if effort["avg_today"] is not None else []) \
+            + ([f"{effort['avg_min']:.1f} min/run"] if effort["avg_min"] is not None else []) \
+            + ([f"24h avg {effort['avg_24h']:.1f}"] if effort["avg_24h"] is not None else [])
+        parts[-1] += f" | glm runs today {effort['runs_today']}" + (f" ({'; '.join(bits)})" if bits else "")
     if codex:
         _, proj = pace(codex["used_pct"], codex["resets_at"], codex["window_s"], now)
         parts.append(f"codex wk {codex['used_pct']:.0f}%" + (f" proj {proj:.0f}%" if proj is not None else "")
@@ -124,7 +217,7 @@ def ember_reading(now, ember=None, pid_alive=None):
 
 
 def glm_reading(run):
-    rc, out = run([BASH, "A:/Games/mc2-ops/glm_usage.sh"], 40, env={"USAGE_RAW": "1"})
+    rc, out = run([BASH, "A:/Games/mc2-ops/glm_usage.sh"], 40, env={"USAGE_RAW": "1"})  # drive-path: ok PC-only ops script (ClaudeWatch runs on the PC)
     rows = {}
     for ln in (out or "").splitlines():
         p = ln.split("\t")
@@ -137,7 +230,7 @@ def glm_reading(run):
 
 
 def codex_reading(run):
-    rc, out = run([BASH, "A:/Games/mc2-ops/codex_usage.sh"], 40)
+    rc, out = run([BASH, "A:/Games/mc2-ops/codex_usage.sh"], 40)  # drive-path: ok PC-only ops script (ClaudeWatch runs on the PC)
     m = re.search(r'"used_percent":([\d.]+),"window_minutes":(\d+),"resets_at":(\d+)', out or "")
     if rc != 0 or not m:
         return {"err": (out or "no rate_limits row").strip()[:100]}
@@ -145,7 +238,7 @@ def codex_reading(run):
 
 
 # ---------------------------------------------------------------------------------------------- the tick
-def step(ops, now, run, pid_alive, spawn_runner=None, ember_dir=None):
+def step(ops, now, run, pid_alive, spawn_runner=None, ember_dir=None, calls=None):
     """One pass: read, record, write USAGE.txt, return (results, auto_lines). results: [(check, 'ALARM'|None, detail)]."""
     state = Path(ops) / "state"
     state.mkdir(parents=True, exist_ok=True)
@@ -171,11 +264,14 @@ def step(ops, now, run, pid_alive, spawn_runner=None, ember_dir=None):
             kind = None
     results.append(("ember_idle", "ALARM" if kind == "IDLE" else None, detail))
     results.append(("ember_starved", "ALARM" if kind == "STARVED" else None, detail))
-    for name, w, chk in (("GLM", glm.get("week"), "glm_unused"), ("Codex", codex if "used_pct" in codex else None, "codex_unused")):
-        d = unused_alarm(name, w, now) if w else None
+    for name, w, chk, off in (("GLM", glm.get("week"), "glm_unused", True), ("Codex", codex if "used_pct" in codex else None, "codex_unused", False)):
+        d = unused_alarm(name, w, now, offpeak=off) if w else None
         results.append((chk, "ALARM" if d else None, d or ""))
+    eff = effort_stats(read_calls(Path(calls) if calls else state / "usage-calls.csv"), now)
+    d = effort_high(eff)
+    results.append(("glm_effort_high", "ALARM" if d else None, d or ""))
     cache_f.write_text(json.dumps(cache), encoding="utf-8")
-    (state / "USAGE.txt").write_text(usage_line(e, glm if "week" in glm else None, codex if "used_pct" in codex else None, now) + "\n", encoding="utf-8")
+    (state / "USAGE.txt").write_text(usage_line(e, glm if "week" in glm else None, codex if "used_pct" in codex else None, now, eff) + "\n", encoding="utf-8")
     hist = state / "usage-history.csv"
     new = not hist.exists()
     ts = datetime.fromtimestamp(now, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
