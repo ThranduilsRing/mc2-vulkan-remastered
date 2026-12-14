@@ -758,6 +758,8 @@ def _protection(entries):
             names.add(git(p, "symbolic-ref", "--short", "-q", "HEAD")[1])
     protected_paths = {norm(d) for name in names for d in install_dirs(name)}
     protected_paths.update(norm(slot_install(p)) for p in SLOT_PATHS if norm(p) in held)
+    # A registered absolute deploy path (possibly nested, e.g. <installs>/cx/live) is protected as written; gc_target_unsafe then keeps its parents.
+    protected_paths.update(norm(e["deploy_lane"]) for e in entries if os.path.isabs(e.get("deploy_lane") or ""))
     return held, names, protected_paths
 
 

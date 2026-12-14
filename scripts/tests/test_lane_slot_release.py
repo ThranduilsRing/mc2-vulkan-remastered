@@ -617,3 +617,17 @@ def test_gc_target_guard_unit(tmp_path):
     assert lane_slot.gc_target_unsafe(str(root / "pc-lane-01"), str(root), [str(root / "pc-lane-01" / "x")])
     assert lane_slot.gc_target_unsafe("A:/Games/mc2-opengl", "A:/Games")          # owner path
     assert not lane_slot.gc_target_unsafe(str(root / "pc-lane-01"), str(root))    # plain lane install is fine
+
+
+def test_protection_keeps_registered_absolute_nested_deploy_path(tmp_path):
+    """hunt 090-01: an absolute deploy_lane path is protected as written, so its enclosing dir is kept; an unclaimed sibling still ages out."""
+    root = tmp_path / "inst"
+    live = root / "cx" / "live"
+    live.mkdir(parents=True)
+    (root / "cx" / "stale").mkdir()
+    entries = [{"name": "some-lane", "worktree": "", "deploy_lane": str(live).replace("\\", "/")}]
+    _, _, prot = lane_slot._protection(entries)
+    assert lane_slot.norm(str(live)) in prot
+    assert lane_slot.gc_target_unsafe(str(root / "cx"), str(root), prot)
+    assert lane_slot.gc_target_unsafe(str(live), str(root), prot)
+    assert not lane_slot.gc_target_unsafe(str(root / "cx" / "stale"), str(root), prot)
