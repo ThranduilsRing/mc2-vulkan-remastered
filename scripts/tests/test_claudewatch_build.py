@@ -21,3 +21,16 @@ def test_rebuild_keeps_hand_added_env_and_box_key():
     assert cfg["env"]["MY_VAR"] == "kept" and cfg["env"]["MC2_WD_MAIN"] == "A:/Games/mc2-maintools"
     assert cfg["env"]["MC2_BOX_KEY"] == build.SVC_KEY and cfg["env"]["GIT_CONFIG_VALUE_0"] == "*"
     assert old["env"]["MC2_WD_MAIN"] == "wrong"   # the input is not mutated
+
+
+def test_every_lazily_imported_ops_module_is_a_pyinstaller_hidden_import():
+    """watchdog imports dispatch / farm_feeder / usage_watch inside functions; PyInstaller cannot see that, so a frozen exe without the --hidden-import
+    silently loses the feature (12-13: no USAGE line from the deployed ClaudeWatch because usage_watch was not bundled)."""
+    import re
+    from pathlib import Path
+    root = Path(__file__).resolve().parents[2]
+    build = (root / "tools" / "claudewatch" / "build.py").read_text(encoding="utf-8")
+    lazy = set(re.findall(r"^\s+import (dispatch|farm_feeder|usage_watch)\b", (root / "tools" / "ops" / "watchdog.py").read_text(encoding="utf-8"), re.M))
+    assert lazy >= {"dispatch", "farm_feeder", "usage_watch"}
+    for m in lazy:
+        assert f'"--hidden-import", "{m}"' in build, m
