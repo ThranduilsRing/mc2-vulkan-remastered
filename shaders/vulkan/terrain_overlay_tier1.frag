@@ -92,13 +92,13 @@ void main() {
 
     vec4 c;
     c.a = tex_color.a;                                         // shape always from the decal texture
+    if (c.a < 0.5) discard;                                    // before the cement albedo fetch (textureGrad: no implicit derivatives)
     if (ovAdoptAlbedo) {
         c.rgb = overlayCementAlbedo(ovCw, WorldPos.xy, cdWpDx, cdWpDy);
     } else {
         c.rgb = (pc.cementAdopt != 0) ? tex_color.rgb : tex_color.rgb * vec3(0.82, 0.80, 0.76);
         c.rgb *= mix(missionFlat, vec3(1.0), pc.artFlatExempt);   // RUNWAY-CLOSE-1 arm
     }
-    if (c.a < 0.5) discard;
 
     vec3 lightDir3 = normalize(uEnv.sunDirLive.xyz);
     const vec3 shadowN = vec3(0.0, 0.0, 1.0);                  // flat-up, matches GL overlay

@@ -33,7 +33,7 @@ float moverCompare(float2 uv, float depth) {
 float moverVisibilityEx(float3 worldPos, float3 N, float slopeBias) {
     if (moverFrame.flags.x == 0) return 1.0;
     float ndl = clamp(dot(N, moverFrame.sun.xyz), 0.0, 1.0);
-    float slope = slopeBias * min(sqrt(max(1.0 - ndl * ndl, 0.0)) / max(ndl, 0.2), 4.0);
+    float slope = slopeBias != 0.0 ? slopeBias * min(sqrt(max(1.0 - ndl * ndl, 0.0)) / max(ndl, 0.2), 4.0) : 0.0;   // ground and mover receivers pass 0: skip the sqrt and divide (exact)
     float3 samplePos = worldPos + N * moverFrame.params.z * (1.0 + slope);
     float4 light = mul(moverFrame.matrix, float4(samplePos, 1.0));
     float3 pc = light.xyz / light.w;
