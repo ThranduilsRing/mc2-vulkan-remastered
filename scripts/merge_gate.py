@@ -1181,9 +1181,13 @@ def nightly_capture_baseline(steps, head):
             for n, c, e in steps]
 
 
+#: Commands whose whole output is the verdict: mad_flags reads every ab.py --compare-only row (an 8-line tail lost the first bookmark).
+FULL_OUTPUT_COMMANDS = frozenset({"box_run.py", "check-contracts.sh", "ab.py"})
+
+
 def run_child(command, cwd, env):
     return run_logged(cwd, command, env=env,
-                      full_output=any(Path(arg).name in {"box_run.py", "check-contracts.sh"} for arg in command[:2]))
+                      full_output=any(Path(arg).name in FULL_OUTPUT_COMMANDS for arg in command[:2]))
 
 
 @contextmanager
