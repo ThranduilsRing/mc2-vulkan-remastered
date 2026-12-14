@@ -837,7 +837,8 @@ void Camera::getPropLightContract (int S[3], int A[3], int &F, float D[3])
 	A[0] = live.amb[0]; A[1] = live.amb[1]; A[2] = live.amb[2];
 	F = static_cast<int>(mc2NightAmbientFloor());
 	D[0] = D[1] = D[2] = 0.0f;
-	if (worldLights[0])
+	// worldLights is null until Camera::init(FitIniFile): the editor generate-map path never runs it (see the ctor's class invariant), and D stays 0.
+	if (worldLights && worldLights[0])
 	{
 		const glm::vec3 d = mc2::math::localForwardInWorld(worldLights[0]->lightToWorld);
 		D[0] = d.x; D[1] = d.y; D[2] = d.z;
