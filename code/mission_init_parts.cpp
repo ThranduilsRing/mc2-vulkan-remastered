@@ -2,6 +2,7 @@
 #include <algorithm>
 
 #include "mission_init_frame.h"
+#include "mission_init_caps.h"
 #include "mc2fmt.h"
 
 using enum MissionLoadType;
@@ -17,6 +18,8 @@ void Mission::diagnoseAuthoredRoute(std::uint32_t original, std::uint32_t select
 
 constexpr auto MAX_SQUADS = 256;
 constexpr auto MAX_ALTERNATIVES = 15;
+// Mission::init callers size dropZoneList at 255 (logistics_begin.cpp).
+constexpr auto MAX_DROP_ZONE_POSITIONS = 255;
 
 // Read the parts block header.
 void Mission::initPartsHeader(MissionInitFrame& f) {
@@ -94,10 +97,19 @@ void Mission::initPartsLoad(MissionLoadType loadType, long dropZoneID, glm::vec3
 				if (squadMap[squadIndex] == squadNum)
 					break;
 			if (squadIndex == numSquads)
+			{
+				if (!mc2::caps::hasRoom(numSquads, MAX_SQUADS)) {
+					mc2::fmt::print_err("[MISSION_INIT] [{}] squad table full ({}), part ignored for alternatives\n", partName, MAX_SQUADS);
+					continue;
+				}
 				squadMap[numSquads++] = squadNum;
+			}
 
 			long alternatives[MAX_ALTERNATIVES];
+			std::fill(std::begin(alternatives), std::end(alternatives), -1L);
 			result = missionFile->readIdLongArray("IndicesOfAlternatives", alternatives, MAX_ALTERNATIVES);
+			if (result != NO_ERR)
+				std::fill(std::begin(alternatives), std::end(alternatives), -1L);
 			long numAlternatives = 0;
 			for (numAlternatives = 0; numAlternatives < MAX_ALTERNATIVES; numAlternatives++)
 				if (alternatives[numAlternatives] == -1)
@@ -166,10 +178,11 @@ void Mission::initPartsLoad(MissionLoadType loadType, long dropZoneID, glm::vec3
 					break;
 
 			long alternatives[MAX_ALTERNATIVES];
+			std::fill(std::begin(alternatives), std::end(alternatives), -1L);
 			result = missionFile->readIdLongArray("IndicesOfAlternatives", alternatives, MAX_ALTERNATIVES);
 			// MC2_VERIFY reclassified from gosASSERT (slice MISSION-DATA-DEREF-HARDEN-1)
 			MC2_VERIFY(result == NO_ERR, "Mission::init: [%s] missing IndicesOfAlternatives", partName);
-			if (maxAlternatives[squadIndex])
+			if (squadIndex < numSquads && maxAlternatives[squadIndex])
 			{
 				long partId = i;
 				if (randomAlternative[squadIndex] > 0)
@@ -262,8 +275,12 @@ void Mission::initPartsLoad(MissionLoadType loadType, long dropZoneID, glm::vec3
 			if (!MPlayer && (parts[i].teamId == 2))
 				parts[i].teamId = 0;
 
-			if (dropZoneList && (dropZoneID == parts[i].teamId))
-				dropZoneList[numDropZonePositions++] = parts[i].position;
+			if (dropZoneList && (dropZoneID == parts[i].teamId)) {
+				if (mc2::caps::hasRoom(numDropZonePositions, MAX_DROP_ZONE_POSITIONS))
+					dropZoneList[numDropZonePositions++] = parts[i].position;
+				else
+					mc2::fmt::print_err("[MISSION_INIT] drop zone list full ({}), part {} position skipped\n", MAX_DROP_ZONE_POSITIONS, i);
+			}
 
 			char cmdId = 0;
 			result = missionFile->readIdChar("CommanderId", cmdId);

@@ -175,7 +175,8 @@ void MissionInterfaceManager::updateVTol()
 						}
 					else if (reinforcement)
 					{
-						reinforcement->getPilot()->orderPowerUp(true, ORDER_ORIGIN_SELF);
+						if (reinforcement->getPilot())
+							reinforcement->getPilot()->orderPowerUp(true, ORDER_ORIGIN_SELF);
 						reinforcement = nullptr;
 					}
 
@@ -1418,7 +1419,7 @@ int MissionInterfaceManager::update( bool leftClickedClick, bool rightClickedCli
 					tacOrder.pack(nullptr, nullptr);					
 					MPlayer->sendPlayerOrder(&tacOrder, false, 1, &pMover);
 					}
-				else {
+				else if (pMover->getPilot()) {
 					pMover->getPilot()->setExecutingQueue(true);
 					pMover->getPilot()->executeTacOrderQueue();
 				}
