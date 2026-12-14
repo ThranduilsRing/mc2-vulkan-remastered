@@ -115,6 +115,22 @@ mc2.exe >stderr.log 2>&1
 
 Load mission 1.
 
+### C. Make a colour variant
+
+A colour mod is the same recipe with only the colours of the preset changed. Keep the seed, sizes, triangle targets and every other field the same, so the two variants differ in colour alone. Change `species` so the output folders do not collide.
+
+| Variant | `species` | `leaf_card_set.color` | `bark_material.color` | Look |
+|---|---|---|---|---|
+| A (recommended) | `autumn_oak` | `[214, 120, 30]` | `[96, 78, 60]` | autumn orange, the example above |
+| B | `dark_oak` | `[38, 92, 40]` | `[70, 56, 44]` | dark forest green |
+
+Run steps 2 to 5 again with the new preset and a new mod folder name. Two things to know before you pick a colour:
+
+- The example replaces the stock palm geometry as well as the colour: the mod swaps `palm1` and `palms` for a broadleaf mesh. It is not a palette change on the palms. A colour-only mod that keeps the palm shape needs its own palm mesh and is not covered here.
+- Keep foliage in natural greens, yellows, oranges and browns. Bright lime or teal leaves read as artificial in the low-angle game camera and were rejected in review.
+
+The mod only applies as the active mod (`MC2_ACTIVE_MOD=<mod>`, step 5). When it is mounted from the MODS column of a stock campaign instead, the stock-props guard keeps the stock `data/tgl/` props and buildings and drops pack overrides of them; mechs and vehicles are exempt. The guard is covered by `MODDING-12.5/stock props guard` in `tests/unit/test_mission_environment.cpp`, for loose and packed stock, active and dependency mounts, and fresh and cached indexes.
+
 ## How it works
 
 At start-up the game reads every `data/model_overrides/models.json` of the mounted mods and checks each record. A record is kept only if `type` is `"model"`, `renderOnly` is `true`, `fallback` is `"stock"`, `scale` is `1.0` (or left out) and `replaces` is `<class>:<name>` with the class `tree`, `staticProp` or `vehicle`. Anything else is dropped with a `[MODOVERRIDE] dropped '<key>': <reason>` line.

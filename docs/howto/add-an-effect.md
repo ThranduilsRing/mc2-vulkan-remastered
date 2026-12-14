@@ -144,6 +144,17 @@ With the mod on, the end of the Burst Laser beam shows a green burst where the s
 
 The effect is in the first column, so it plays at the end of the beam on hits and misses alike. The third column (`Generic_hit`) plays only when the shot hits a unit.
 
+### Colour variants
+
+A colour mod changes only the `curves` colour of the `cloneOf` effect. Keep `cloneOf`, `blend`, `alpha`, timing and the weapon row the same, so the variants differ in colour alone.
+
+| Variant | `red` | `green` | `blue` | Look |
+|---|---|---|---|---|
+| A (recommended) | 0.2 | 1.0 | 0.3 | green plasma, the example above |
+| B | 1.0 | 0.1 | 0.9 | magenta plasma |
+
+Use a colour-capable class (`Fireball` here); `Lrg_ER_hit` ignores colour. Definitions load only from the active mod (`MC2_ACTIVE_MOD`), so a variant mounted as a dependency or from the MODS column changes nothing. Pair a green plasma with orange or brown tree variants rather than lime or teal foliage, which looks artificial in the low-angle camera.
+
 ## Best practices
 
 **Do**
