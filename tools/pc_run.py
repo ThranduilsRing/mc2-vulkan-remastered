@@ -612,13 +612,14 @@ def run_rows(rows: list, repo: Path, *, install: Path | None = None, jobs: int |
     clones = []
     sim_threads = []
     if len(sim) >= 2:   # a single sim row gains nothing from a clone
-        with open(out / "sim-clones.log", "ab") as clog:
-            for s in sim:
+        def run_sim(s) -> None:   # clone (about 70 s of hardlinking) and run in the row's own thread: the clones overlap each other and the game rows
+            with open(out / f"{s.name}.clone.log", "ab") as clog:
                 made = clone_install_for(s, ctx, clog)
-                if made:
-                    clones.append(made)
+            if made:
+                clones.append(made)
+            run_step(s)
         for s in sim:
-            t = threading.Thread(target=run_step, args=(s,), name=f"pc_run-sim-{s.name}")
+            t = threading.Thread(target=run_sim, args=(s,), name=f"pc_run-sim-{s.name}")
             t.start()
             sim_threads.append(t)
     else:
