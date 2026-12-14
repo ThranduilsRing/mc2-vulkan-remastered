@@ -7166,6 +7166,13 @@
    "keys": [
     "size"
    ],
+   "count": 2
+  },
+  {
+   "tag": "MISSION",
+   "ver": -1,
+   "stream": "stderr",
+   "keys": [],
    "count": 1
   },
   {
@@ -7277,6 +7284,13 @@
     "disabled"
    ],
    "count": 1
+  },
+  {
+   "tag": "MISSION_INIT",
+   "ver": -1,
+   "stream": "stderr",
+   "keys": [],
+   "count": 2
   },
   {
    "tag": "MISSION_LIGHT",
