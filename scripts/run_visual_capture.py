@@ -1064,6 +1064,149 @@ def capture_path_timing(args) -> int:
     return 0 if len(cpu) >= 1800 and result["tick"] and result["path"] and result["wait_worker"] else 1
 
 
+# --- TERRAIN-06 whole-map pilot ------------------------------------------------------------------------------------
+WM_HFOV = 40.0                 # stock horizontal FOV (Camera::DefaultFov); render_matched.py documents it as horizontal
+WM_ASPECT = 16 / 9
+WM_FILL = 0.95                 # target fraction of the limiting frame axis (accept 0.90-0.98)
+WM_PITCHES = (30, 60)
+WM_NORMAL_ALT = 1200.0         # gameplay-range orbit distance for the "before" frames
+WM_SIZE = (3840, 2160)
+
+
+def whole_map_project(corners, ty, tz, dist, pitch, hfov=WM_HFOV, aspect=WM_ASPECT):
+    """NDC (x, y) of world points for an orbit camera: yaw 0 looks along +y, aim point (0, ty, tz), pitch deg above the horizon."""
+    import math
+    p = math.radians(pitch)
+    th = math.tan(math.radians(hfov) / 2)
+    tv = th / aspect
+    dy, dz = math.cos(p), -math.sin(p)
+    cy, cz = ty - dist * dy, tz - dist * dz
+    out = []
+    for x, y, z in corners:
+        vy, vz = y - cy, z - cz
+        zc = vy * dy + vz * dz
+        if zc <= 0:
+            raise ValueError("bounding volume is behind the camera")
+        out.append((x / (zc * th), (-vy * dz + vz * dy) / (zc * tv)))
+    return out
+
+
+def whole_map_corners(half_x, half_y, zmin, zmax):
+    return [(sx * half_x, sy * half_y, z) for sx in (-1, 1) for sy in (-1, 1) for z in (zmin, zmax)]
+
+
+def whole_map_frame_stats(proj):
+    """(longest-dimension fraction of the frame, max |ndc| over all points)."""
+    xs, ys = [p[0] for p in proj], [p[1] for p in proj]
+    return max((max(xs) - min(xs)) / 2, (max(ys) - min(ys)) / 2), max(max(abs(v) for v in xs), max(abs(v) for v in ys))
+
+
+def fit_whole_map(half_x, half_y, zmin, zmax, pitch, tz=None, fill=WM_FILL):
+    """Fit the terrain bounding box INCLUDING elevation: returns (aim_y, distance). The aim point is moved along y until the
+    box is vertically centred, then the distance is bisected so the longest projected dimension fills `fill` of the frame.
+    `tz` is the terrain height under the aim point (default box mid-height; refit with the sidecar's cap_pos z)."""
+    if not (0 < fill < 1) or half_x <= 0 or half_y <= 0 or zmax < zmin or not 0 < pitch < 90:
+        raise ValueError("bad whole-map fit inputs")
+    corners = whole_map_corners(half_x, half_y, zmin, zmax)
+    tz = (zmin + zmax) / 2 if tz is None else tz
+
+    def centre_ty(dist):
+        lo, hi = -4 * half_y, 4 * half_y
+        for _ in range(60):
+            mid = (lo + hi) / 2
+            ys = [p[1] for p in whole_map_project(corners, mid, tz, dist, pitch)]
+            lo, hi = (mid, hi) if max(ys) + min(ys) > 0 else (lo, mid)    # aiming further forward lowers the box in frame
+        return (lo + hi) / 2
+
+    lo, hi = 2 * max(half_x, half_y), 20 * max(half_x, half_y)
+    for _ in range(60):
+        dist = (lo + hi) / 2
+        try:
+            frac = whole_map_frame_stats(whole_map_project(corners, centre_ty(dist), tz, dist, pitch))[0]
+        except ValueError:
+            frac = 9.0
+        lo, hi = (dist, hi) if frac > fill else (lo, dist)
+    dist = (lo + hi) / 2
+    return centre_ty(dist), dist
+
+
+def whole_map_check(side, want, tol_dist=0.01, tol_pitch=0.5):
+    """Sidecar vs request: (ok, reasons). Distance error <=1 percent, pitch error <=0.5 deg."""
+    reasons = []
+    if abs(side["cap_alt"] - want["alt"]) > tol_dist * want["alt"]:
+        reasons.append(f"distance {side['cap_alt']:.1f} vs {want['alt']:.1f}")
+    if abs(side["cap_proj"] - want["proj"]) > tol_pitch:
+        reasons.append(f"pitch {side['cap_proj']:.2f} vs {want['proj']:.2f}")
+    return not reasons, reasons
+
+
+def whole_map_pilot(exe, mission, out, declared=None):
+    """TERRAIN-06 pilot: normal-distance vs whole-map frames at 30 and 60 deg, 3840x2160, off-screen."""
+    sys.path.insert(0, str(ROOT / "tools" / "mc2data"))
+    sys.path.insert(0, str(ROOT / "tools" / "repo_intel"))
+    import stock_missions as stock
+    import mission_facts
+    if mission not in stock.stock_mission_stems(stock.load_manifest()):
+        raise ValueError(f"{mission} is not a stock mission in tools/mc2data/stock_missions.md5")
+    out = Path(out).resolve()
+    out.mkdir(parents=True, exist_ok=True)
+    fst = exe.parent / "mission.fst"
+    if not fst.is_file():
+        raise ValueError(f"no mission.fst next to {exe}")
+    data = stock.materialize_from_fst(fst, out / "stock-data")
+    stock.resolve_missions_dir(explicit=data, missions=[mission])      # refuses bytes that differ from the manifest
+    fit = (data / f"{mission}.fit").read_text(errors="replace")
+    half = [abs(float(re.search(rf"TerrainMin{axis}\s*=\s*([-\d.]+)", fit)[1])) for axis in "XY"]
+    facts = mission_facts.parse_pak(data / f"{mission}.pak")
+    if facts["elev_min"] is None:
+        raise ValueError(f"cannot read terrain elevation: {facts['note']}")
+    water = mission_facts.read_water_elevation(data / f"{mission}.fit")
+    zmin, zmax = min(facts["elev_min"], water if water is not None else facts["elev_min"]), facts["elev_max"]
+    env = dict(declared or {}, MC2_WIDTH=str(WM_SIZE[0]), MC2_HEIGHT=str(WM_SIZE[1]), MC2_VISUAL_CAPTURE_CLEAN="1")
+    rows = []
+
+    def launch(tag, pose, view=None):
+        poses = out / f"{mission}_{tag}_poses.json"
+        # the engine's single-pose iterator needs a duplicate pose to finish reliably
+        poses.write_text(json.dumps({"schema_v": 1, "mission": mission, "bookmarks": [pose, dict(pose, name=pose["name"] + "_dup")]}),
+                         encoding="utf-8")
+        e = dict(env)
+        if view:
+            vf = out / f"{mission}_{tag}_view.txt"
+            vf.write_text(f"X=0 Y={view[0]} Z=0 ROT=0 ANGLE={pose['proj']} ALT={view[1]}", encoding="utf-8")
+            e["MC2_HZB_VIEW_FILE"] = str(vf)
+        result = run_one(exe, mission, poses, out / tag, 180, 30, None, True, declared_env=e)
+        write_manifest(result, exe)
+        png = out / tag / f"{mission}_{pose['name']}.png"
+        side = json.loads(png.with_suffix(".json").read_text(encoding="utf-8")) if png.with_suffix(".json").exists() else None
+        return result, png, side
+
+    for pitch in WM_PITCHES:
+        normal = {"name": f"normal_p{pitch}", "pos": [0, 0, 0], "rot": 0, "proj": pitch, "alt": WM_NORMAL_ALT}
+        result, png, side = launch(f"normal_p{pitch}", normal)
+        ok, why = whole_map_check(side, normal) if side else (False, ["no sidecar"])
+        rows.append({"png": str(png), "kind": "normal", "pitch": pitch, "present": png.exists(), "fail": fail_reasons(result),
+                     "side": side, "want": normal, "check_ok": ok, "check_why": why})
+        tz = None
+        for _ in range(2):      # the aim height is terrain-driven: refit once with the sidecar's cap_pos z
+            ty, dist = fit_whole_map(half[0], half[1], zmin, zmax, pitch, tz)
+            whole = {"name": f"whole_p{pitch}", "pos": [0, ty, 0], "rot": 0, "proj": pitch, "alt": dist}
+            result, png, side = launch(f"whole_p{pitch}", whole, view=(ty, dist))
+            if side is None or abs(side["cap_pos"][2] - (tz if tz is not None else (zmin + zmax) / 2)) < 5:
+                break
+            tz = side["cap_pos"][2]
+        tz_used = side["cap_pos"][2] if side else (zmin + zmax) / 2
+        frac, worst = whole_map_frame_stats(whole_map_project(whole_map_corners(half[0], half[1], zmin, zmax), ty, tz_used, dist, pitch))
+        ok, why = whole_map_check(side, whole) if side else (False, ["no sidecar"])
+        rows.append({"png": str(png), "kind": "whole", "pitch": pitch, "present": png.exists(), "fail": fail_reasons(result),
+                     "side": side, "want": whole, "longest_dim_frac": round(frac, 4), "max_abs_ndc": round(worst, 4),
+                     "check_ok": ok and 0.90 <= frac <= 0.98 and worst <= 0.98, "check_why": why})
+    summary = {"mission": mission, "half_extent": half, "zmin": zmin, "zmax": zmax, "rows": rows}
+    (out / f"{mission}_pilot.json").write_text(json.dumps(summary, indent=1), encoding="utf-8")
+    print(f"[viscap] whole-map pilot: {out / (mission + '_pilot.json')}")
+    return 0 if all(r["present"] and not r["fail"] and r["check_ok"] for r in rows) else 1
+
+
 def main() -> int:
     global _EDITOR_MODE
     ap = argparse.ArgumentParser()
@@ -1137,6 +1280,8 @@ def main() -> int:
                     help="WATER-VISUAL-GATE-1: do NOT taskkill foreign mc2.exe "
                          "(concurrent-safe). The capture still launches its own "
                          "child exe; only the global taskkill is skipped.")
+    ap.add_argument("--whole-map-pilot", default=None, metavar="MISSION",
+                    help="TERRAIN-06 pilot: normal-distance vs whole-map frames at 30 and 60 deg (3840x2160) for one stock mission")
     ap.add_argument("--screen", default=None, metavar="ID[@N]",
                     help="SCREEN-SETTLE-SHOT-1: screenshot a front-end screen (logistics, campaign_missions, mechbay, ...) after N settled "
                          "frames instead of a mission bookmark sweep; delegates to scripts/screen_shot.py")
@@ -1209,6 +1354,13 @@ def main() -> int:
         (base_out / "capture_batch.json").write_text(json.dumps(summary, indent=2), encoding="utf-8")
         print(f"[viscap] plan: {summary}")
         return int(any(fail_reasons(r) for r in results))
+    if args.whole_map_pilot:
+        try:
+            return whole_map_pilot(Path(args.exe), args.whole_map_pilot, args.out_dir or DEFAULT_OUT / "whole-map-pilot",
+                                   env_pin.parse_declarations(args.env_declare))
+        except ValueError as e:
+            print(f"[viscap] ERROR {e}", file=sys.stderr)
+            return 4
     bookmarks_path, searched = resolve_bookmarks(args.bookmarks, args.mission, exe)
     if bookmarks_path is None:
         print(f"[viscap] ERROR bookmarks missing: {args.bookmarks or args.mission}", file=sys.stderr)
