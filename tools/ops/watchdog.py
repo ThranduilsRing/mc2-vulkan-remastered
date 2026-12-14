@@ -358,7 +358,8 @@ def collect_merge_latency(p: Paths, mq, now):
         if str(HERE) not in sys.path:
             sys.path.insert(0, str(HERE))
         import merge_latency  # noqa: PLC0415
-        ready = [x.strip() for x in (mq or []) if x.strip().startswith("READY") and not DONE_SKIP.search(x) and not OWNER_HOLD.search(x)]
+        import merge_queue  # noqa: PLC0415
+        ready = [e.raw for e in map(merge_queue.parse_line, mq or []) if e and e.launchable]
         line, slow = merge_latency.summary_line(p.ops, ready, now)
         return {"line": line, "slow": slow}
     except Exception as ex:  # noqa: BLE001 - a latency reading must never stop the watchdog
@@ -386,7 +387,9 @@ def collect_all(p: Paths, now=None) -> dict:
 
 # ---------------------------------------------------------------------------------------------- evaluation (pure)
 def open_merge_items(lines):
-    return [x for x in (lines or []) if x.strip() and not x.lstrip().startswith("#") and not DONE_SKIP.search(x) and not OWNER_HOLD.search(x)]
+    """Open merge-queue lines (READY or CLAIMED): the one parser is tools/ops/merge_queue.py."""
+    import merge_queue  # noqa: PLC0415
+    return [e.raw for e in map(merge_queue.parse_line, lines or []) if e and e.open]
 
 
 def merge_hb_mtime(p: Paths):
