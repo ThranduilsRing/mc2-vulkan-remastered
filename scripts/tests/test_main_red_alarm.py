@@ -255,3 +255,28 @@ def test_block_written_by_another_tool_is_never_removed(tmp_path, monkeypatch):
     mra.record(gated, "PASS", "", str(tmp_path / "state" / "main-verify.json"))
     assert mra.main(_args(work, tmp_path) + ["check"]) == 0
     assert p.exists()
+
+
+def _verdict(tmp_path, head, verdict="PASS", complete=True):
+    import json
+    p = tmp_path / "gate-verdict.json"
+    p.write_text(json.dumps({"head": head, "verdict": verdict, "complete": complete}), encoding="utf-8")
+    return str(p)
+
+
+def test_accept_records_pass_from_the_merges_own_gate_receipt(tmp_path):
+    work, gated = _clone_pair(tmp_path)
+    rec = str(tmp_path / "rec.json")
+    assert mra.main(["--root", str(work), "--record-file", rec, "accept", "--verdict", _verdict(tmp_path, gated)]) == 0
+    assert mra.load(rec)[gated]["status"] == "PASS"
+
+
+def test_accept_refuses_a_failed_incomplete_or_other_tree_receipt(tmp_path):
+    work, gated = _clone_pair(tmp_path)
+    rec = str(tmp_path / "rec.json")
+    for bad in (_verdict(tmp_path, gated, "FAIL"), _verdict(tmp_path, gated, complete=False), str(tmp_path / "missing.json")):
+        assert mra.main(["--root", str(work), "--record-file", rec, "accept", "--verdict", bad]) == 1
+    _commit(work, "b.txt", "2")
+    _git(work, "push", "-q", "origin", "main")   # main moved past the gated tree: the receipt no longer covers it
+    assert mra.main(["--root", str(work), "--record-file", rec, "accept", "--verdict", _verdict(tmp_path, gated)]) == 1
+    assert mra.load(rec) == {}
