@@ -34,6 +34,7 @@ ROOT = os.path.abspath(os.path.join(HERE, ".."))
 sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.join(ROOT, "scripts"))
 import save_inspect as si  # noqa: E402
+import safe_rmtree  # noqa: E402
 from smoke_lib import host_lease, nofocus  # noqa: E402
 
 DEFAULT_DEPLOY = "A:/Games/mc2-opengl/mc2-win64-v0.4"
@@ -110,6 +111,9 @@ def compare(a: str, b: str, show: int = 40) -> int:
         print(f"logistics text: DIFFERENT ({len(la)} vs {len(lb)} bytes)" if la and lb else "logistics text: MISSING in one save")
         for ln in list(difflib.unified_diff(la.splitlines(), lb.splitlines(), lineterm="", n=0))[:show]:
             print("  " + ln[:160])
+    if len(pa) != len(pb):
+        bad += 1
+        print(f"packet count: DIFFERENT ({len(pa)} vs {len(pb)})")
     head = [(x, y) for x, y in zip(pa[:2], pb[:2])]
     same_head = len(head) == 2 and all(x == y for x, y in head)
     print("packets 0-1 (version, campaign name): " + ("identical" if same_head else "DIFFERENT"))
@@ -167,8 +171,12 @@ def capture(args) -> int:
     if not os.path.isfile(exe):
         sys.exit(f"exe not found: {exe}")
     out = os.path.abspath(args.out)
-    shutil.rmtree(out, ignore_errors=True)
+    try:
+        safe_rmtree.safe_rmtree(out, force=args.force, ignore_errors=True)
+    except safe_rmtree.RefusedDelete as e:
+        sys.exit(str(e))
     os.makedirs(out)
+    safe_rmtree.mark(out)
     sdir = os.path.join(out, "savegame")   # private engine save dir (MC2_SAVE_DIR), never the owner's folder
     os.makedirs(sdir)
     first_src, second_src = (os.path.join(sdir, n) for n in ("testgame.ims", "testgame_resave.ims"))
@@ -209,6 +217,7 @@ def main(argv=None) -> int:
     sub = ap.add_subparsers(dest="cmd", required=True)
     c = sub.add_parser("capture")
     c.add_argument("--out", required=True)
+    c.add_argument("--force", action="store_true", help="delete a non-empty --out that this tool did not create")
     c.add_argument("--deploy", default=DEFAULT_DEPLOY)
     c.add_argument("--campaign", default="campaign")
     c.add_argument("--save-at", type=int, default=2400, help="render frame of the quicksave")
