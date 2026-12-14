@@ -1502,8 +1502,7 @@ long TerrainObject::getLineOfSightNodes (long eyeCellRow, long eyeCellCol, long*
 
 void TerrainObject::calcSubAreas (long numCells, short cells[MAX_GAME_OBJECT_CELLS][2]) {
 
-	if (numCells < 0) numCells = 0;
-	if (numCells > MAX_GAME_OBJECT_CELLS) numCells = MAX_GAME_OBJECT_CELLS;	// callee capacity
+	numCells = std::clamp<long>(numCells, 0, MAX_GAME_OBJECT_CELLS);	// callee capacity
 	numCellsCovered = numCells;
 	if (numCellsCovered) {
 		cellsCovered = static_cast<short*>(std::malloc(4 * numCellsCovered));
