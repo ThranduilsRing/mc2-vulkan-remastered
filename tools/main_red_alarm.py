@@ -13,6 +13,9 @@ diff the gate tested. Three checks, one record file (A:/Games/mc2-ops/state/main
   accept --verdict <gate-verdict.json>                   the merge's own gate receipt (scripts/merge_gate.py verdict: PASS, complete, head = the gated tip) counts as
                                                           main's verification when guard proves origin/main's tree equals that head's tree and the push landed
                                                           (owner 12-14: no separate re-verify of a tree the gate already ran on); records PASS, clears the block
+  push   --verdict <gate-verdict.json> [--tooling-only]  the ONLY sanctioned push: refuses unless the verdict is a complete PASS whose head TREE equals the
+                                                          tree about to be pushed (HEAD). After a bisect or a dropped item the surviving stack needs its own PASS;
+                                                          --tooling-only waives the verdict when every changed path vs origin/main is tools/scripts/docs/.claude
   check  [--max-age-min 30]                             tick/nightly: RED when the tip's record is FAIL, UNVERIFIED when the tip has no
                                                           record and is older than --max-age-min OR when `git fetch` failed (the tip could not be
                                                           refreshed, so nothing about it is known); exit 0 = ok or still pending, 1 = flagged
@@ -150,6 +153,41 @@ def accept_verdict(root: str, verdict_file: str, ref: str = "origin/main") -> tu
     return True, head
 
 
+#: Paths a stack may touch and still push without a merge_gate verdict (the same set the merge agent skips build/smoke/det for).
+TOOLING_PREFIXES = ("tools/", "scripts/", "docs/", ".claude/")
+
+
+def tree_of(root: str, ref: str) -> str | None:
+    rc, out = git(root, "rev-parse", "--verify", "-q", ref + "^{tree}")
+    return out if rc == 0 else None
+
+
+def receipt_covers(root: str, verdict_file: str, ref: str = "HEAD") -> tuple[bool, str]:
+    """(ok, message): the gate verdict is a complete PASS for exactly `ref`'s tree (machine-readable push receipt)."""
+    try:
+        with open(verdict_file, encoding="utf-8") as f:
+            v = json.load(f)
+    except (OSError, ValueError) as ex:
+        return False, f"cannot read gate verdict {verdict_file}: {ex}"
+    head = str(v.get("head") or "")
+    if v.get("verdict") != "PASS" or not v.get("complete") or v.get("not_run") or v.get("failed") or not re.fullmatch(r"[0-9a-f]{40}", head):
+        return False, f"gate verdict {verdict_file} is not a complete PASS (verdict={v.get('verdict')}, complete={v.get('complete')}, not_run={v.get('not_run')})"
+    want, have = tree_of(root, ref), tree_of(root, head)
+    if not want or not have:
+        return False, f"cannot resolve the tree of {ref if not want else head}"
+    if want != have:
+        return False, f"gate verdict head {head[:9]} tree {have[:9]} is not the tree to push ({ref} {want[:9]}): the surviving stack has no PASS of its own"
+    return True, head
+
+
+def tooling_only(root: str, ref: str = "HEAD", base: str = "origin/main") -> tuple[bool, str]:
+    rc, out = git(root, "diff", "--name-only", base, ref)
+    if rc:
+        return False, f"git diff {base} {ref} failed"
+    other = [p for p in out.splitlines() if p and not p.startswith(TOOLING_PREFIXES)]
+    return (not other), ("" if not other else "runtime paths changed: " + ", ".join(other[:6]))
+
+
 def load(path: str = RECORD) -> dict:
     try:
         with open(path, encoding="utf-8") as f:
@@ -236,6 +274,10 @@ def main(argv: list[str] | None = None) -> int:
     v.add_argument("gate", nargs="*", help="gate command and arguments after `--` (default: box build + unit + smoke-lite on the tip)")
     a = sub.add_parser("accept", help="record PASS for origin/main from the merge's own complete PASS gate verdict (tree must equal the gated head)")
     a.add_argument("--verdict", required=True)
+    pu = sub.add_parser("push", help="refuse unless a complete PASS verdict covers HEAD's tree, then `git push origin HEAD:main`")
+    pu.add_argument("--verdict")
+    pu.add_argument("--tooling-only", action="store_true")
+    pu.add_argument("--dry-run", action="store_true")
     r = sub.add_parser("reset-infra", help="demote FAIL records that only say the gate exited 77 (BOX_INFRA) to NO_VERDICT")
     r.add_argument("shas", nargs="*", help="sha prefixes (default: every such record)")
     c = sub.add_parser("check")
@@ -248,6 +290,20 @@ def main(argv: list[str] | None = None) -> int:
         if not problems:
             print(f"main_red_alarm: guard ok: {args.ref} tree equals gated {args.gated}")
         return 1 if problems else 0
+    if args.cmd == "push":
+        ok, info = receipt_covers(args.root, args.verdict, "HEAD") if args.verdict else (False, "no --verdict")
+        if not ok and args.tooling_only:
+            ok, info = tooling_only(args.root)
+            info = info or "tooling-only stack (no runtime path changed)"
+        if not ok:
+            print(f"main_red_alarm: PUSH REFUSED: {info}")
+            return 1
+        print(f"main_red_alarm: push receipt ok ({info[:60]})")
+        if args.dry_run:
+            return 0
+        rc, out = git(args.root, "push", "origin", "HEAD:main", timeout=300)
+        print(out)
+        return 0 if rc == 0 else 1
     if args.cmd == "reset-infra":
         for sha in reset_infra(args.shas, args.record_file):
             print(f"main_red_alarm: {sha[:9]} FAIL -> NO_VERDICT (gate exited {INFRA_RC}: infrastructure, not a red tree)")
