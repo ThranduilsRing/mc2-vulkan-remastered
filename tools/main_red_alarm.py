@@ -41,6 +41,11 @@ RECORD = os.environ.get("MC2_MAIN_VERIFY_FILE", "A:/Games/mc2-ops/state/main-ver
 VERIFY_ROWS = ["build", "unit", "smoke-lite"]
 #: box_run's exit code for BOX_INFRA (lane admission refused, host down...): the gate never ran on the tree, so there is no verdict about main.
 INFRA_RC = 77
+#: Every gate exit that says "the gate never judged the tree": 77 BOX_INFRA, 76 LOCK_TIMEOUT (a GPU lock wait ran out), 3 pc_run's deploy failure (the
+#: retired-box path returns pc_run's codes directly; a compile failure is 1 there, so a genuinely red tree stays FAIL).
+INFRA_RCS = (INFRA_RC, 76, 3)
+#: `verify` exit when another verify of the same sha is already running (single-flight): nothing was judged by THIS call.
+RC_VERIFY_RUNNING = 78
 
 
 def default_gate() -> list[str]:
@@ -188,6 +193,59 @@ def tooling_only(root: str, ref: str = "HEAD", base: str = "origin/main") -> tup
     return (not other), ("" if not other else "runtime paths changed: " + ", ".join(other[:6]))
 
 
+def _pid_start(pid: int):
+    sys.path.insert(0, os.path.join(HERE, "ops"))
+    import merge_lease  # noqa: PLC0415
+    return merge_lease.pid_start(pid)
+
+
+def take_lock(path: str, wait_s: float = 0.0, stale_s: float = 7200.0) -> int | None:
+    """Exclusive lock file holding `pid start`; breaks the lock of a dead owner (pid gone or start time differs) or one older than stale_s. -> the holding pid
+    when someone else holds it (None = we hold it now)."""
+    os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
+    deadline = time.time() + wait_s
+    while True:
+        try:
+            fd = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+            os.write(fd, f"{os.getpid()} {_pid_start(os.getpid())}".encode())
+            os.close(fd)
+            return None
+        except FileExistsError:
+            try:
+                with open(path, encoding="utf-8") as f:
+                    txt = f.read().split()
+                age = time.time() - os.path.getmtime(path)
+                if not txt:   # the owner created the file and has not written its pid yet
+                    alive, pid = age < 5.0, 0
+                else:
+                    pid, start = int(txt[0]), (txt[1] if len(txt) > 1 else "None")
+                    alive = str(_pid_start(pid)) == start and age < stale_s
+            except (OSError, ValueError):
+                pid, alive = 0, False
+            if not alive:
+                gone = f"{path}.stale-{os.getpid()}-{time.time_ns()}"
+                try:   # one contender wins the rename; all retry the exclusive create
+                    os.rename(path, gone)
+                    os.remove(gone)
+                except OSError:
+                    pass
+                continue
+            if time.time() >= deadline:
+                return pid
+            time.sleep(0.2)
+
+
+def drop_lock(path: str) -> None:
+    for _ in range(50):   # Windows refuses to delete a file a contender is reading at that instant
+        try:
+            os.remove(path)
+            return
+        except FileNotFoundError:
+            return
+        except OSError:
+            time.sleep(0.05)
+
+
 def load(path: str = RECORD) -> dict:
     try:
         with open(path, encoding="utf-8") as f:
@@ -197,13 +255,20 @@ def load(path: str = RECORD) -> dict:
 
 
 def record(sha: str, status: str, note: str = "", path: str = RECORD) -> None:
-    data = load(path)
-    data[sha] = {"status": status, "when": time.time(), "note": note}
+    """Read-modify-write of the record file under its own lock (concurrent verify/accept/reset-infra writers lost each other's entries and raced one .tmp)."""
     os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
-    tmp = path + ".tmp"
-    with open(tmp, "w", encoding="utf-8") as f:
-        json.dump(data, f, indent=1)
-    os.replace(tmp, path)
+    lock = path + ".lock"
+    held = take_lock(lock, wait_s=30.0, stale_s=60.0) is None   # a record write takes milliseconds: after 30 s of waiting write anyway rather than lose the verdict
+    try:
+        data = load(path)
+        data[sha] = {"status": status, "when": time.time(), "note": note}
+        tmp = f"{path}.{os.getpid()}.tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(data, f, indent=1)
+        os.replace(tmp, path)
+    finally:
+        if held:
+            drop_lock(lock)
 
 
 def reset_infra(shas: list[str], path: str = RECORD) -> list[str]:
@@ -329,23 +394,15 @@ def main(argv: list[str] | None = None) -> int:
             print(f"main_red_alarm: {note}")
         return 0
     if args.cmd == "verify":
+        vlock = f"{args.record_file}.verify-{tip[:12]}.lock"   # single-flight per sha, whoever calls (watchdog, merge agent, a hand run)
+        holder = take_lock(vlock)
+        if holder is not None:
+            print(f"main_red_alarm: {tip[:9]} verify already running (pid {holder}); not starting a second one")
+            return RC_VERIFY_RUNNING
         try:
-            rc, cmd = gate_in_tip_worktree(args.root, tip, args.gate or None)
-        except (RuntimeError, OSError) as ex:
-            record(tip, "NO_VERDICT", f"gate could not start: {ex}", args.record_file)   # the gate never ran: no verdict about main
-            print(f"main_red_alarm: {tip[:9]} NO_VERDICT: gate could not start: {ex}")
-            return INFRA_RC
-        if rc == INFRA_RC:   # BOX_INFRA: the gate never ran on this tree, so main gets no verdict (neither PASS nor FAIL)
-            record(tip, "NO_VERDICT", f"gate exited {INFRA_RC} (BOX_INFRA): infrastructure, not a red tree; rerun verify", args.record_file)
-            print(f"main_red_alarm: {tip[:9]} NO_VERDICT: gate exited {INFRA_RC} (BOX_INFRA); rerun verify")
-            return INFRA_RC
-        record(tip, "PASS" if rc == 0 else "FAIL", "" if rc == 0 else f"gate `{' '.join(cmd)}` exited {rc}", args.record_file)
-        print(f"main_red_alarm: {tip[:9]} {'PASS' if rc == 0 else 'FAIL'}")
-        if rc == 0:
-            note = clear_block(args.root, tip, args.record_file)
-            if note:
-                print(f"main_red_alarm: {note}")
-        return 0 if rc == 0 else 1
+            return verify_tip(args, tip)
+        finally:
+            drop_lock(vlock)
     _, ct = git(args.root, "log", "-1", "--format=%ct", tip)
     state, msg = state_of(tip, float(ct or 0), load(args.record_file), time.time(), args.max_age_min)
     print(f"main_red_alarm: {state}: {msg}")
@@ -354,6 +411,26 @@ def main(argv: list[str] | None = None) -> int:
         if note:
             print(f"main_red_alarm: {note}")
     return 1 if state in ("RED", "UNVERIFIED") else 0
+
+
+def verify_tip(args, tip: str) -> int:
+    try:
+        rc, cmd = gate_in_tip_worktree(args.root, tip, args.gate or None)
+    except (RuntimeError, OSError) as ex:
+        record(tip, "NO_VERDICT", f"gate could not start: {ex}", args.record_file)   # the gate never ran: no verdict about main
+        print(f"main_red_alarm: {tip[:9]} NO_VERDICT: gate could not start: {ex}")
+        return INFRA_RC
+    if rc in (INFRA_RCS if not args.gate else (INFRA_RC,)):   # (a custom gate command's own 3/76 are its verdicts) the gate never judged this tree (box infra, lock timeout, deploy failure): main gets no verdict (neither PASS nor FAIL)
+        record(tip, "NO_VERDICT", f"gate exited {rc} (infrastructure, not a red tree; rerun verify)", args.record_file)
+        print(f"main_red_alarm: {tip[:9]} NO_VERDICT: gate exited {rc} (infrastructure); rerun verify")
+        return INFRA_RC
+    record(tip, "PASS" if rc == 0 else "FAIL", "" if rc == 0 else f"gate `{' '.join(cmd)}` exited {rc}", args.record_file)
+    print(f"main_red_alarm: {tip[:9]} {'PASS' if rc == 0 else 'FAIL'}")
+    if rc == 0:
+        note = clear_block(args.root, tip, args.record_file)
+        if note:
+            print(f"main_red_alarm: {note}")
+    return 0 if rc == 0 else 1
 
 
 if __name__ == "__main__":

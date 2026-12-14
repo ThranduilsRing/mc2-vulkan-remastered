@@ -218,3 +218,12 @@ def test_merge_sim_rows_get_their_own_install_clone(tmp_path, monkeypatch):
     assert str(made) in argv and str(c.install) not in argv
     monkeypatch.setattr(pc_run, "run_cmd", lambda *a, **k: 1)
     assert pc_run.clone_install_for(sim[1], c, None) is None and str(c.install) in sim[1].cmds[0]["argv"]
+
+
+def test_ensure_built_compile_failure_is_a_red_tree_and_deploy_failure_is_infra(tmp_path, monkeypatch):
+    monkeypatch.delenv("MC2_BOX_MERGE", raising=False)
+    c = ctx(tmp_path)
+    monkeypatch.setattr(pc_run, "run_cmd", lambda cmd, *a, **k: 1 if "ninja_build.py" in cmd["argv"][1] else 0)
+    assert pc_run.ensure_built(c, False, False) == 1                     # the tree does not compile: main_red_alarm records FAIL
+    monkeypatch.setattr(pc_run, "run_cmd", lambda cmd, *a, **k: 1 if "deploy_payload.py" in cmd["argv"][1] else 0)
+    assert pc_run.ensure_built(c, False, False) == pc_run.RC_INFRA == 3  # the deploy broke: infra, no verdict about the tree
