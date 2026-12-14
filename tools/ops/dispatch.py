@@ -46,7 +46,8 @@ LIMITS = {"impl": 3, "integration": 1, "urgent": 1, "flex": 1}
 CAP = 6
 FARM_HOSTS = ("laptop", "mac")   # owner 12-14 13:10: lanes whose work runs on the laptop or the Mac (`host:` header) do not count against the PC cap
 MERGE_INVENTORY_MAX = 15    # owner 12-14 12:31: merges are the bottleneck, idle lanes are not OK (was 3)
-MERGE_READY_AGE_S = 300     # a READY line this old with no live merge starts one (owner 12-14 07:40, fast merges)
+MERGE_READY_AGE_S = 0       # no fixed wait: an idle pipeline starts a merge on the first READY line (12-14 hardening; was 300 s). The batch still takes every READY line
+                            # that arrives until its stacked build starts (mc2-merge agent), so a second tip costs no extra window.
 MERGE_HB_LIVE_S = 900       # a merge heartbeat younger than this means a merge session is alive
 READY_LINE = re.compile(r"^\s*READY\b")
 RECOVERY_LINE = re.compile(r"\brecovery\b", re.I)   # a READY line naming recovery work (the fix for a RED main) is the only merge a MERGE_BLOCKED main admits
