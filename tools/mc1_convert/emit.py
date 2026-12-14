@@ -1,0 +1,217 @@
+"""Assemble one converted MC1 scenario as an MC2 mission (T21): pak, fit, abl, includes, brains.
+
+The template tree (a stock MC2 data root such as A:/Games/mc2-srcdata, never v0.4) supplies the
+terrain vertex sample and the camera, sky, weather and music FIT blocks.
+"""
+
+from __future__ import annotations
+
+import io
+import json
+import struct
+from pathlib import Path
+
+import numpy as np
+from PIL import Image
+
+from . import abl_rewrite, abl_text, heights, move, naming, objectives, parts, water
+from .dat import read_dat
+from .elv import read_elv
+from .errors import ConvertError
+from .fit import parse_fit, write_fit
+from .fst import Mc1Fst
+from .geom import world_to_cell
+from .mission_src import read_mission
+from .obj import read_obj
+from .placement import ANCHOR_CLASSES, place
+
+STAND_INS_PATH = Path(__file__).with_name("stand_ins.json")
+KEEP_BLOCKS = ("cameras", "water", "terrain", "artillery", "missionsettings", "weather", "thesky", "music")
+STOCK_INCLUDES = frozenset({"misconst.abi", "oconst.abi", "unitconst.abi", "ubinit.abi"})
+
+
+def _template_pak_vertex(template_pak: bytes) -> np.void:
+    from tools.mapgen.extract import VERTEX
+    from tools.mission_codec import packet
+    source = np.frombuffer(packet(template_pak, 0), VERTEX)
+    choices = source[(source["type"] == 2) & ((source["texture"] >> 16) == 65535) & ((source["water"] & 1) == 0)]
+    if not len(choices):
+        raise ConvertError("template has no stock grass vertex sample")
+    return choices[0]
+
+
+def terrain_packet(side: int, vertex_heights: list[float], body: list[bool], sample: np.void) -> bytes:
+    from tools.mapgen.extract import VERTEX
+    v = np.empty((side, side), VERTEX)
+    v[:] = sample
+    h = np.asarray(vertex_heights, dtype=np.float32).reshape(side, side)
+    v["height"] = h
+    # z-up normals; the engine recomputes normals and water flags on load.
+    v["normal"] = (0, 0, 1)
+    for f in ("selected", "shadow", "highlight"):
+        v[f] = 0
+    v["water"] = np.asarray(body, dtype=np.uint8).reshape(side, side)
+    return v.tobytes()
+
+
+def tacmap_packet(side: int, body: list[bool], placements) -> bytes:
+    px = np.zeros((128, 128, 3), np.uint8)
+    px[:] = (85, 105, 58)
+    w = np.asarray(body, dtype=bool).reshape(side, side)
+    ys, xs = np.mgrid[0:128, 0:128]
+    px[w[(ys * side // 128), (xs * side // 128)]] = (45, 80, 130)
+    for p in placements:
+        if p.anchored:
+            r, c = p.cell[0] // 3 * 128 // side, p.cell[1] // 3 * 128 // side
+            px[max(r - 1, 0):r + 2, max(c - 1, 0):c + 2] = (160, 55, 40)
+    stream = io.BytesIO()
+    Image.fromarray(px).save(stream, format="TGA")
+    return stream.getvalue()
+
+
+def _read_text(fst: Mc1Fst, name: str) -> str:
+    return fst.read(name).decode("latin-1")
+
+
+def _collect_includes(fst: Mc1Fst, src: str, seen: dict[str, str]) -> None:
+    for _s, _e, name in abl_text.includes(src):
+        low = name.lower()
+        if low in STOCK_INCLUDES or low in seen:
+            continue
+        key = f"data/missions/{low}"
+        if not fst.has(key):
+            raise ConvertError(f"include {name!r} not found in MC1 MISSION.FST")
+        seen[low] = _read_text(fst, key)
+        _collect_includes(fst, seen[low], seen)
+
+
+def _mission_fit(template_fit: bytes, mission, m_blocks, side: int, wblock, stem: str, start) -> bytes:
+    from tools.mapgen.mission_writer import blocks, set_field
+    original = blocks(template_fit)
+    sel = {k: original[k] for k in KEEP_BLOCKS}
+    x, y = start
+    for k, v in (("PositionX", x), ("PositionY", y), ("StartRotation", 0), ("NewScale", 0.6)):
+        sel["cameras"] = set_field(sel["cameras"], k, v)
+    half = side * 64
+    for k, v in (("TerrainMinX", -half), ("TerrainMinY", half)):
+        sel["terrain"] = set_field(sel["terrain"], k, v)
+    sel["water"] = set_field(sel["water"], "Elevation", wblock["Elevation"] if wblock else -10000)
+    if wblock:
+        sel["water"] = set_field(sel["water"], "ShallowDepth", wblock["ShallowDepth"])
+    for k, v in (("MissionName", f'"{stem}"'), ("MissionNameUseResourceString", "FALSE"),
+                 ("BlurbUseResourceString", "FALSE"), ("Blurb2UseResourceString", "FALSE")):
+        sel["missionsettings"] = set_field(sel["missionsettings"], k, v)
+    text = "FITini\r\n" + "\n".join(sel.values()).replace("\n", "\r\n")
+    body = write_fit(m_blocks)[len("FITini\r\n\r\n"):-len("FITend\r\n")]
+    return (text + "\r\n" + body + "FITend\r\n").encode("latin-1")
+
+
+def convert_mission(mc1_root: Path, scenario: str, template_root: Path, out_missions: Path,
+                    stand_ins: dict | None = None) -> dict:
+    """Write mc1_<nnnn>.{fit,pak,abl}, mc1_*.abi and warriors/mc1_*.abl under out_missions."""
+    stand_ins = stand_ins or json.loads(STAND_INS_PATH.read_text(encoding="utf-8"))
+    mfst = Mc1Fst.open(mc1_root / "MISSION.FST")
+    tfst = Mc1Fst.open(mc1_root / "TERRAIN.FST")
+    stem = naming.mission_stem(scenario)
+    mission = read_mission(parse_fit(_read_text(mfst, f"data/missions/{scenario.lower()}.fit")))
+    terrain = mission.map_file.lower()
+    dat = read_dat(tfst.read(f"data/terrain/{terrain}.dat"))
+    elv = read_elv(tfst.read(f"data/terrain/{terrain}.elv"))
+    records = read_obj(tfst.read(f"data/terrain/{terrain}.obj"))
+    side = dat.width
+    if dat.height != side:
+        raise ConvertError("non-square MC1 map")
+
+    # ABL: collect then rewrite (mission module, its includes, its brains)
+    mission_src = _read_text(mfst, f"data/missions/{mission.script.lower()}.abl")
+    inc: dict[str, str] = {}
+    _collect_includes(mfst, mission_src, inc)
+    refs = abl_rewrite.literal_anchor_refs(mission_src)
+    for s in inc.values():
+        refs |= abl_rewrite.literal_anchor_refs(s)
+
+    plan = water.plan_water(dat)
+    rank = {int(k): v for k, v in stand_ins["class_rank"].items()}
+    placements, anchors, warnings = place(records, side, stand_ins, refs, rank)
+
+    out_missions.mkdir(parents=True, exist_ok=True)
+    (out_missions / "warriors").mkdir(exist_ok=True)
+    report_abl = {"mission": None, "includes": {}, "brains": {}}
+    new_mission, rep = abl_rewrite.rewrite_mission(mission_src, anchors, {})
+    report_abl["mission"] = rep
+    (out_missions / f"{stem}.abl").write_text(new_mission, encoding="latin-1", newline="\n")
+    for low, src in inc.items():
+        out, rep = abl_rewrite.rewrite_include(src, anchors, {})
+        report_abl["includes"][low] = rep
+        (out_missions / naming.include_name(low)).write_text(out, encoding="latin-1", newline="\n")
+    brains = sorted({w.brain.lower() for w in mission.warriors})
+    for b in brains:
+        new = naming.brain_name(b)
+        if new == b:
+            continue   # stock brain (pbrain)
+        out, rep = abl_rewrite.rewrite_brain(_read_text(mfst, f"data/missions/warriors/{b}.abl"), {})
+        report_abl["brains"][b] = rep
+        (out_missions / "warriors" / f"{new}.abl").write_text(out, encoding="latin-1", newline="\n")
+
+    # terrain, objects, movement
+    vh = heights.vertex_heights(elv, plan)
+    wblock = heights.water_block(plan)
+    cell_w = 3 * side
+    flags = np.asarray(move.cell_flags(dat, plan, move.load_table()), dtype="<u4").reshape(cell_w, cell_w)
+    for p in placements:
+        if stand_ins.get("object_names", {}).get(str(p.mc1_id), [None, -1])[1] in ANCHOR_CLASSES:
+            flags[p.cell] = 2
+    from tools.mapgen.move_writer import build_move, validate_move
+    movement = build_move(flags)
+    move_summary = validate_move(movement, cell_w)
+    from tools.mission_codec import encode_objects, packet
+    obj_records = []
+    for p in placements:
+        z = vh[(p.cell[0] // 3) * side + p.cell[1] // 3]
+        obj_records.append((p.mc2_type, p.x, p.y, z, p.rotation, p.damage, -1, -1, 0, 0))
+    template_pak = (template_root / "missions" / "mc2_01.pak").read_bytes()
+    packets = [terrain_packet(side, vh, plan.body, _template_pak_vertex(template_pak)),
+               encode_objects(obj_records), struct.pack("<i", 0),
+               tacmap_packet(side, plan.body, placements), *movement]
+    from tools.pak_append import PacketRecord, make_zlib_payload, write_pak
+    write_pak([PacketRecord(i, 4, make_zlib_payload(p)) for i, p in enumerate(packets)],
+              out_missions / f"{stem}.pak")
+    raw = (out_missions / f"{stem}.pak").read_bytes()
+    for i, p in enumerate(packets):
+        if packet(raw, i) != p:
+            raise ConvertError(f"pak roundtrip failed at packet {i}")
+
+    # FIT
+    fit_blocks = (parts.warrior_part_blocks(mission, stand_ins)
+                  + [("Teams", [])] + parts.group_blocks(mission)
+                  + objectives.objective_blocks(mission.objectives,
+                                                objectives.static_markers(list(inc.values()), anchors))
+                  + [(f"Team{t}Objectives", [("ul", "NumObjectives", 0)]) for t in range(1, 8)]
+                  + [(f"Player{t}", [("l", "DefaultTeam", 1 if t == 1 else 0)]) for t in range(8)]
+                  + [("Script", [("st", "ScenarioScript", stem)])])
+    player = next(p for p in mission.parts if p.player_part)
+    fit = _mission_fit((template_root / "missions" / "mc2_01.fit").read_bytes(), mission, fit_blocks,
+                       side, wblock, stem, (player.x, player.y))
+    (out_missions / f"{stem}.fit").write_bytes(fit)
+
+    # static checks
+    stock = {p.name.lower() for p in (template_root / "missions").iterdir()}
+    stock |= {p.name.lower() for p in (template_root / "missions" / "warriors").iterdir()}
+    written = [p.name for p in out_missions.iterdir() if p.is_file()] + \
+              [p.name for p in (out_missions / "warriors").iterdir()]
+    for n in written:
+        naming.check_collision(n, stock)
+    unresolved = [u for r in [report_abl["mission"], *report_abl["includes"].values(),
+                              *report_abl["brains"].values()] for u in r.unresolved]
+    if unresolved:
+        raise ConvertError(f"unresolved ABL rewrites: {unresolved}")
+    pilot = stand_ins["pilots"]["*"]
+    if not (template_root / "missions" / "warriors" / f"{pilot}.fit").exists():
+        raise ConvertError(f"template lacks pilot {pilot}")
+    sx, sy = player.x, player.y
+    pr, pc = world_to_cell(sx, sy, side)
+    return {"stem": stem, "side": side, "objects": len(obj_records), "warnings": warnings,
+            "anchors_rewritten": report_abl["mission"].anchors_rewritten
+            + sum(r.anchors_rewritten for r in report_abl["includes"].values()),
+            "move": move_summary, "water_body": sum(plan.body), "player_cell": [pr, pc],
+            "player_flags": int(flags[pr, pc]), "files": sorted(written)}
