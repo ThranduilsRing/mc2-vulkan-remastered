@@ -83,6 +83,7 @@ float lpa_spotCone(vec3 delta, uint packed, float aimRes, float len, float farD,
     if (c == 0u) return omniFalloff;
     float outer = lpa_acos01(float(c) * (1.0 / 255.0));
     float cd = dot(delta, lpa_spotAimFine(packed, aimRes)) / max(len, 1e-3);
+    if (cd <= float(c) * (1.0 / 255.0) && outer >= 1e-3) return 0.0;   // outside the cone: t = 0 so angular = 0 (exact; skips the second acos)
     float t = clamp(1.0 - lpa_acos01(cd) / max(outer, 1e-3), 0.0, 1.0);
     float angular = t * t * (3.0 - 2.0 * t) * t;
     float d0 = 0.35 * farD;
