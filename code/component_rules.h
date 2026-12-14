@@ -1,4 +1,5 @@
 #pragma once
+#include <string>
 #include <string_view>
 #include <cstddef>
 #include <cstdint>
@@ -225,12 +226,12 @@ inline bool mountedByLocation(std::span<const int> locations) {
 // A compbase row's first field is the master ID. It indexes the string table (name base + id, abbreviation base + id,
 // 1000 apart), so a missing, non-numeric or out-of-range field must reject the row instead of wrapping into another range.
 inline constexpr long kMaxMasterComponentId = 999;
-inline bool parseMasterId(const char* field, long& out) {
-    if (!field) return false;
+inline std::optional<long> parseMasterId(std::string_view field) {
+    if (field.empty()) return std::nullopt;
+    const std::string text(field);  // strtol needs a terminator
     char* end = nullptr;
-    const long v = std::strtol(field, &end, 10);
-    if (end == field || v < 0 || v > kMaxMasterComponentId) return false;
-    out = v;
-    return true;
+    const long v = std::strtol(text.c_str(), &end, 10);
+    if (end == text.c_str() || v < 0 || v > kMaxMasterComponentId) return std::nullopt;
+    return v;
 }
 }
