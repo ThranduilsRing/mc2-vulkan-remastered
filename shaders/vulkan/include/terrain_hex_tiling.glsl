@@ -37,21 +37,11 @@ vec4 hexTileGrad(sampler2DArray tex, float layer, vec2 uv, vec2 dx, vec2 dy, flo
     w = w * w * w; w /= (w.x + w.y + w.z);   // narrow blend seams: the linear blend averaged crisp ledges away (cliff bar); the cube keeps most of each cell pure
     vec2 v[3] = vec2[3](base + vec2(s, s), base + vec2(s, 1.0 - s), base + vec2(1.0 - s, s));
     vec4 acc = vec4(0.0);
-    // A footprint whose finer axis spans >= 2^(lowLod+1) texels samples a mip at least one above lowLod: the alpha high-pass (c.a - level lowLod) is then 1-2 LSB
-    // of its centre, so the second read is skipped and the alpha stays at `mean.a`. R only rotates, so the lengths of dx / dy are R-independent.
-    bool lowPass = lowLod >= 0.0;
-    if (lowPass) {
-        vec2 texels = vec2(textureSize(tex, 0).xy);
-        lowPass = log2(min(length(dx * texels), length(dy * texels))) < lowLod + 1.0;
-    }
     for (int i = 0; i < 3; ++i) {
         vec2 cen = hexCen(v[i]); mat2 R = hexRot(v[i], rotStrength);
         vec3 tuv = vec3(R * (uv - cen) + cen + hexHash(v[i]), layer);
         vec4 c = textureGrad(tex, tuv, R * dx, R * dy);
-        if (lowLod >= 0.0) {
-            if (lowPass) c.a = clamp(c.a - textureLod(tex, tuv, lowLod).a + mean.a, 0.0, 1.0);
-            else c.a = mean.a;
-        }
+        if (lowLod >= 0.0) c.a = clamp(c.a - textureLod(tex, tuv, lowLod).a + mean.a, 0.0, 1.0);
         // Rotate in row-down UV space, then restore the authored NormalGL basis.
         if (isNormal) c.rg = (vec2(1.0, -1.0) * (transpose(R) * ((c.rg * 2.0 - 1.0) * vec2(1.0, -1.0)))) * 0.5 + 0.5;
         acc += w[i] * c;
