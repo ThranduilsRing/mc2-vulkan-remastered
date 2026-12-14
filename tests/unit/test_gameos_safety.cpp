@@ -39,17 +39,16 @@ TEST_CASE("gosFileStream: a stream whose open failed is inert, not a null FILE c
     g_mc2TestStopFatal = true;
 }
 
-TEST_CASE("indexedTrisValid: null, partial triangle and out-of-range index are rejected")
+TEST_CASE("indexedTrisValid: null vertices, partial triangle and out-of-range index are rejected")
 {
     float verts[3] = {};
     const uint16_t good[3] = {0, 1, 2};
     const uint16_t bad[3] = {0, 1, 3};
-    CHECK(indexedTrisValid(verts, 3, good, 3));
-    CHECK(indexedTrisValid(verts, 3, good, 0));
-    CHECK_FALSE(indexedTrisValid(verts, 3, bad, 3));
-    CHECK_FALSE(indexedTrisValid(verts, 3, good, 2));
-    CHECK_FALSE(indexedTrisValid(nullptr, 3, good, 3));
-    CHECK_FALSE(indexedTrisValid(verts, 3, nullptr, 3));
+    CHECK(indexedTrisValid(verts, 3, std::span<const uint16_t>(good, 3)));
+    CHECK(indexedTrisValid(verts, 3, std::span<const uint16_t>(good, 0)));
+    CHECK_FALSE(indexedTrisValid(verts, 3, std::span<const uint16_t>(bad, 3)));
+    CHECK_FALSE(indexedTrisValid(verts, 3, std::span<const uint16_t>(good, 2)));
+    CHECK_FALSE(indexedTrisValid(nullptr, 3, std::span<const uint16_t>(good, 3)));
 }
 
 TEST_CASE("gos_load_glyphs: short header, zero count and an oversized count fail the load")
