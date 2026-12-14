@@ -259,3 +259,17 @@ def test_tick_runs_the_dispatch_action_with_this_passes_readings(tmp_path, monke
     w.tick(now=NOW)
     assert seen == [rd]
     assert "WATCHDOG AUTO dispatch dry-run: would launch 01-a" in (tmp_path / "W135-queue.txt").read_text(encoding="utf-8")
+
+
+def test_service_action_table_covers_every_watchdog_default_action():
+    """The service passes its own actions dict to pass_once; an action added to watchdog.pass_once but not here never runs in the deployed service
+    (dispatch 12-13 morning, usage 12-13 night: NOW.md showed `USAGE UNKNOWN ... usage pass not running?`)."""
+    import re
+    from pathlib import Path
+    root = Path(__file__).resolve().parents[2]
+    wd_src = (root / "tools" / "ops" / "watchdog.py").read_text(encoding="utf-8")
+    cw_src = (root / "tools" / "claudewatch" / "claudewatch.py").read_text(encoding="utf-8")
+    default = re.search(r"acts = \{(.*?)\} if actions is None", wd_src, re.S).group(1)
+    service = re.search(r"actions=\{(.*?)\}, notify=", cw_src, re.S).group(1)
+    keys = lambda text: set(re.findall(r'"(\w+)":\s*(?:lambda|wd\.act_|act_)', text))  # noqa: E731
+    assert keys(default) and keys(default) <= keys(service), keys(default) - keys(service)
