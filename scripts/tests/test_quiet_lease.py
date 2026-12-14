@@ -136,7 +136,7 @@ def test_paired_stats_detect_known_shift_and_not_null():
 def test_paired_report_skips_noisy_and_incomplete_pairs(tmp_path, monkeypatch):
     def fake(name, d, meta):
         base = 10.0 + (0.3 if d.name == "B" else 0.0) + int(d.parent.name[4:]) * 0.001
-        return {"gpu_frame": {"median_ms": base}, "cpu_busy": {"median_ms": 2.0}, "cpu_frame": {"median_ms": 3.0}}
+        return {"gpu_frame": {"p50_ms": base}, "cpu_busy": {"p50_ms": 2.0}, "cpu_frame": {"p50_ms": 3.0}}
     monkeypatch.setattr(profile_4k, "analyze_scene", fake)
     for k in range(4):
         for label in "AB":

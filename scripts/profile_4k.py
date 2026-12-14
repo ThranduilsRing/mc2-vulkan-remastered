@@ -11,8 +11,10 @@ every pass). Output: <out>/profile-4k.json (per-frame lists kept), profile-4k.md
 from __future__ import annotations
 
 import argparse
+import collections
 import contextlib
 import json
+import math
 import os
 import re
 import shutil
@@ -33,7 +35,13 @@ BOOKMARKS = ROOT / "tests/visual/bookmarks"
 # Play-condition camera set per mission: mid oblique, the owner's pulled-back wolfman, two low cinematic angles.
 CAMERA_SET = ("oblique_default", "wolfman", "low_horizon_0", "sun_facing_low")
 STOCK_SCENES = ("mc2_01", "mc2_10", "mc2_24")
-ALL_SCENES = ("battle-day", "battle-night") + STOCK_SCENES
+# The owner's parked 4K poses (tools/box_gpu_passes.py OWNER_POSES): scene -> (mission, (x, y, yaw, pitch, altitude), park frame).
+# The stock path settles through SKIP_S instead of parking the camera at the frame, so the park frame is recorded, not replayed.
+OWNER_SCENES = {"owner_100933": ("mc2_01", (3604.4360, 648.5728, -174.5, 20.375, 1729.8385), 30000),
+                "owner_wolfman": ("mc2_10", (-2880.0, 2752.0, 0.0, 60.0, 6000.0), 30000)}
+ALL_SCENES = ("battle-day", "battle-night") + STOCK_SCENES + tuple(OWNER_SCENES)
+MIN_SAMPLES = 1000         # valid frames per scene and metric below which a scene is rejected (PERF-03.1 plan thresholds)
+MAX_MISSING_GPU = 0.01     # share of CPU frames without a complete GPU row
 HITCH_FLOOR_MS = 16.7
 SKIP_S = 5.0               # seconds of CPU frame time after the clock row dropped: mission start streaming is hitch-5's (mission-start-hitch-4)
 CPU_PARTS = {"wait_sealed_ms": ("wait_sealed_ms",), "wait_sim_ms": ("wait_sim_ms",), "wait_gpu_main_ms": ("wait_gpu_main_ms",),
@@ -41,6 +49,11 @@ CPU_PARTS = {"wait_sealed_ms": ("wait_sealed_ms",), "wait_sim_ms": ("wait_sim_ms
              "walk.draw_record_ms": ("walk", "draw_record_ms"), "tick_total_ms": ("tick_total_ms",)}
 for _k in ("acquire_ms", "tail_ms", "hud_ms", "imgui_ms", "blit_ms", "submit_ms", "collect_ms", "boundary_ms", "composite_wait_ms", "queue_present_ms"):
     CPU_PARTS["pres." + _k] = ("pres", _k)
+
+
+def owner_pose(scene):
+    mission, (x, y, rot, proj, alt), park = OWNER_SCENES[scene]
+    return mission, {"name": scene, "pos": [x, y, 0], "rot": rot, "proj": proj, "alt": alt, "park_frame": park}
 
 
 def camera_poses(mission):
@@ -59,9 +72,9 @@ def sweep_pose(base, u):
                    "pos": [base["pos"][0], base["pos"][1] + 800.0 * u, 0]}
 
 
-def stock_scene(exe, directory, mission, size, dwell_s, sweep=False, sha=None, gpu=None, arm_env=None):
+def stock_scene(exe, directory, mission, size, dwell_s, sweep=False, sha=None, gpu=None, arm_env=None, pose=None):
     """Live mission (native lighting, sim running), camera cycling the CAMERA_SET, 4K; sweep=True: one continuous moving-camera sweep instead."""
-    poses = camera_poses(mission)
+    poses = [pose] if pose else camera_poses(mission)
     if sweep:
         base = next(p for p in poses if p["name"] == "low_horizon_0")
         poses = [sweep_pose(base, i / SWEEP_FRAMES) for i in range(SWEEP_FRAMES)]
@@ -81,7 +94,7 @@ def stock_scene(exe, directory, mission, size, dwell_s, sweep=False, sha=None, g
     env, record = rbb.capture.build_capture_env(rbb.SCENARIO, directory, 0, 30, False, declared)
     for key in ("MC2_VISUAL_BOOKMARK_CAPTURE", "MC2_VISUAL_CAPTURE_DIR", "MC2_VISUAL_CAPTURE_FRAME", "MC2_VISUAL_SETTLE"):
         env.pop(key, None)
-    duration = 24 if sweep else int(dwell_s * len(poses)) + 4
+    duration = 24 if sweep else max(int(dwell_s * len(poses)) + 4, 24 if pose else 0)   # a parked owner pose needs >= 1000 frames after the skip
     scenario = {"bookmarks": poses}
     done, errors = threading.Event(), []
     ack = channel.with_suffix(channel.suffix + ".ack")
@@ -126,9 +139,21 @@ def stock_scene(exe, directory, mission, size, dwell_s, sweep=False, sha=None, g
     return scenario
 
 
+def nearest_rank(values, p):
+    """Nearest-rank percentile (ceil(p/100*n)-th smallest): the one definition both reports and the soak table use."""
+    ordered = sorted(values)
+    if not ordered or not 0 < p <= 100:
+        raise ValueError(f"nearest_rank: need values and 0 < p <= 100 (got n={len(ordered)}, p={p})")
+    return ordered[math.ceil(p / 100 * len(ordered)) - 1]
+
+
 def dist(values):
     d = rbb.distribution(values)
-    return {k: (round(v, 4) if isinstance(v, float) else v) for k, v in d.items()} if d else None
+    if not d:
+        return None
+    d = {k: (round(v, 4) if isinstance(v, float) else v) for k, v in d.items()}
+    d["p50_ms"] = round(nearest_rank(values, 50), 4)   # reports print this; median_ms (interpolated) stays for the hitch rule
+    return d
 
 
 def dig(row, path):
@@ -138,7 +163,15 @@ def dig(row, path):
 
 
 def load_scene(directory, sweep=False):
+    return load_scene_full(directory, sweep)[:3]
+
+
+def load_scene_full(directory, sweep=False):
+    """-> cpu, gpu, views, counts; counts names every frame dropped on the way (incomplete GPU rows are rejected here, never silent)."""
     rows = rbb.read_frames(directory)
+    dup = collections.Counter(r["frame"] for r in rows if r["type"] == "cpu")
+    if any(n > 1 for n in dup.values()):
+        raise ValueError(f"{directory}: duplicate cpu frame ids {sorted(f for f, n in dup.items() if n > 1)[:5]} (mixed or appended frames.jsonl)")
     views = [r for r in rows if r["type"] == "view"]
     if sweep:
         views = views[1:]  # initial static pose and warmup precede the scheduled sweep
@@ -155,7 +188,7 @@ def load_scene(directory, sweep=False):
         print(f"[profile-4k] {directory.name}: {len(views)} view rows, {coverage:.1%} moving", flush=True)
         if coverage < 0.90:
             raise ValueError(f"{directory}: {moving}/{hi - lo + 1} moving frames, need 90%")
-        return cpu, gpu, views
+        return cpu, gpu, views, reject_counts(cpu, [r for r in rows if r["type"] == "gpu"], gpu)
     clock = next((r["frame"] for r in rows if r["type"] == "clock"), None)
     first = clock if clock is not None else rows[0].get("frame", 0)
     cpu, elapsed = {}, 0.0
@@ -166,7 +199,25 @@ def load_scene(directory, sweep=False):
                 cpu[r["frame"]] = r
     start = min(cpu) if cpu else 0
     gpu = {r["frame"]: r for r in rows if r["type"] == "gpu" and r["frame"] >= start and r.get("recorded") == r.get("valid")}
-    return cpu, gpu, views
+    return cpu, gpu, views, reject_counts(cpu, [r for r in rows if r["type"] == "gpu" and r["frame"] >= start], gpu)
+
+
+def reject_counts(cpu, gpu_rows, gpu):
+    frames = [r["frame"] for r in gpu_rows if r["frame"] in cpu]
+    return {"cpu_frames": len(cpu), "gpu_rows_in_range": len(frames), "gpu_rejected_incomplete": len(frames) - len(gpu),
+            "cpu_frames_without_gpu": len(cpu) - len(gpu)}
+
+
+def check_scene(name, cpu_ms, gpu_ms, counts, min_samples=MIN_SAMPLES):
+    """Coverage and sanity: enough valid samples, finite values, bounded GPU gaps. Raises ValueError naming the scene."""
+    for metric, vals in (("cpu", cpu_ms), ("gpu", gpu_ms)):
+        if len(vals) < min_samples:
+            raise ValueError(f"{name}: {len(vals)} valid {metric} samples, need {min_samples}")
+        if not all(math.isfinite(v) and v >= 0 for v in vals):
+            raise ValueError(f"{name}: nonfinite or negative {metric} frame time")
+    missing = counts["cpu_frames_without_gpu"] / max(1, counts["cpu_frames"])
+    if missing > MAX_MISSING_GPU:
+        raise ValueError(f"{name}: {missing:.2%} of CPU frames lack a complete GPU row, limit {MAX_MISSING_GPU:.0%}")
 
 
 def attribute_cpu(row, med):
@@ -179,12 +230,14 @@ def attribute_gpu(row, med):
     return best[1], round(best[0], 3)
 
 
-def analyze_scene(name, directory, meta):
-    cpu, gpu, views = load_scene(directory, sweep=name.endswith("-sweep"))
+def analyze_scene(name, directory, meta, min_samples=0):
+    cpu, gpu, views, counts = load_scene_full(directory, sweep=name.endswith("-sweep"))
     frames = sorted(cpu)
     cpu_ms = [cpu[f]["ms"] for f in frames]
     gpu_frames = sorted(gpu)
     gpu_ms = [gpu[f]["ms"] for f in gpu_frames]
+    if min_samples:
+        check_scene(name, cpu_ms, gpu_ms, counts, min_samples)
     busy = [cpu[f]["ms"] - dig(cpu[f], ("wait_sealed_ms",)) - dig(cpu[f], ("wait_gpu_main_ms",)) for f in frames]
     cpu_med = statistics.median(cpu_ms)
     gpu_med = statistics.median(gpu_ms)
@@ -208,7 +261,7 @@ def analyze_scene(name, directory, meta):
             zone, ex = attribute_gpu(gpu[f], pass_med)
             hitches.append({"scene": name, "frame": f, "kind": "gpu", "ms": g, "median_ms": gpu_med, "excess_ms": g - gpu_med, "zone": zone, "zone_excess_ms": ex,
                             "pose": (lambda v: None if not v else [v["pos"], v["yaw"], v["alt"], v["pitch"], f - v["frame"]])(pose_of(f))})
-    return {"scene": name, "meta": meta, "frames": len(frames), "cpu_frame": dist(cpu_ms), "cpu_busy": dist(busy),
+    return {"scene": name, "meta": meta, "counts": counts, "frames": len(frames), "cpu_frame": dist(cpu_ms), "cpu_busy": dist(busy),
             "gpu_frame": dist(gpu_ms), "passes": pass_tbl,
             "cpu_over_16_7": sum(v > 16.7 for v in cpu_ms), "gpu_over_16_7": sum(v > 16.7 for v in gpu_ms),
             "per_frame": {"frame": frames, "cpu_ms": [round(v, 4) for v in cpu_ms],
@@ -237,12 +290,12 @@ def write_reports(out, sha, scenes, note):
           "|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|"]
     for s in scenes:
         c, g = s["cpu_frame"], s["gpu_frame"]
-        md.append(f"| {s['scene']} | {s['frames']} | {s['cpu_busy']['median_ms']:.3f} | {c['median_ms']:.2f} | {c['p99_ms']:.2f} | {c['max_ms']:.2f} | {g['median_ms']:.2f} | {g['p99_ms']:.2f} | {g['max_ms']:.2f} | {s['cpu_over_16_7']} | {s['gpu_over_16_7']} |")
+        md.append(f"| {s['scene']} | {s['frames']} | {s['cpu_busy']['p50_ms']:.3f} | {c['p50_ms']:.2f} | {c['p99_ms']:.2f} | {c['max_ms']:.2f} | {g['p50_ms']:.2f} | {g['p99_ms']:.2f} | {g['max_ms']:.2f} | {s['cpu_over_16_7']} | {s['gpu_over_16_7']} |")
     md += ["", "## GPU passes per scene (top-level scopes, p50 / p99 / max ms)", ""]
     for s in scenes:
         md += [f"### {s['scene']}", "", "| pass | p50 | p99 | max |", "|---|---:|---:|---:|"]
-        rows = sorted(s["passes"].items(), key=lambda kv: kv[1]["median_ms"], reverse=True)
-        md += [f"| {k} | {v['median_ms']:.3f} | {v['p99_ms']:.3f} | {v['max_ms']:.3f} |" for k, v in rows] + [""]
+        rows = sorted(s["passes"].items(), key=lambda kv: kv[1]["p50_ms"], reverse=True)
+        md += [f"| {k} | {v['p50_ms']:.3f} | {v['p99_ms']:.3f} | {v['max_ms']:.3f} |" for k, v in rows] + [""]
     md += ["Per-frame lists: profile-4k.json (`per_frame`); raw rows: <scene>/frames.jsonl."]
     (out / "profile-4k.md").write_text("\n".join(md) + "\n", encoding="utf-8")
     hl = ["# Ranked hitch list", "", "Frames above max(2x scene median, 16.7 ms), CPU and GPU separately, attributed to the phase/pass with the largest excess over its own median; ranked by summed excess ms (= count x excess).",
@@ -327,7 +380,7 @@ def soak_stats(directory):
             c = sorted(x["ms"] for x in acc)
             g = [gpu[x["frame"]] for x in acc if x["frame"] in gpu]
             windows.append({"t_s": round(elapsed / 1000, 1), "frames": len(acc), "cpu_p50": round(statistics.median(c), 3),
-                            "cpu_p99": round(c[int(0.99 * (len(c) - 1))], 3), "cpu_max": round(c[-1], 2),
+                            "cpu_p99": round(nearest_rank(c, 99), 3), "cpu_max": round(c[-1], 2),
                             "gpu_p50": round(statistics.median(g), 3) if g else None})
             elapsed += span
             acc, span = [], 0.0
@@ -418,7 +471,7 @@ def paired_report(out, scene, labels, pairs):
             if not json.loads(ml.read_text(encoding="utf-8")).get("quiet_gate_passed", True):
                 break
             sc = analyze_scene(scene, d, {})
-            res[label] = {"gpu_p50": sc["gpu_frame"]["median_ms"], "cpu_busy_p50": sc["cpu_busy"]["median_ms"], "cpu_p50": sc["cpu_frame"]["median_ms"]}
+            res[label] = {"gpu_p50": sc["gpu_frame"]["p50_ms"], "cpu_busy_p50": sc["cpu_busy"]["p50_ms"], "cpu_p50": sc["cpu_frame"]["p50_ms"]}
         (rows if len(res) == len(labels) else skipped).append(res if len(res) == len(labels) else k)
     a, b = labels
     metrics = {m: paired_stats([r[a][m] for r in rows], [r[b][m] for r in rows]) for m in ("gpu_p50", "cpu_busy_p50", "cpu_p50")} if len(rows) > 1 else {}
@@ -624,6 +677,7 @@ def run_one(args, name, d, exe, arm_env, label, *, exe_hash, out, scenario, size
     Owner rule 12-11: the quiet lease covers this one run only and is never held while waiting on the quiet gate."""
     tag = f"{name}" + (f" arm {label}" if label else "")
     if (d / "machine-load.json").exists():
+        check_receipt(d, exe_hash, args.sha, size)   # a kept scene must be the same exe, sha and size, else it is stale input
         print(f"[profile-4k] {tag}: kept", flush=True)
         return
     if (d / "frames.jsonl").exists() or (d / "commands.txt.ack").exists():
@@ -666,6 +720,26 @@ def run_one(args, name, d, exe, arm_env, label, *, exe_hash, out, scenario, size
     if quiet is not None:
         gate["runs"] += 1
         gate["passed"] += 1
+
+
+def check_receipt(d, exe_hash, sha, size, need_quiet=True):
+    """The machine-load.json of a scene directory must describe this run's exe, sha and size and a passed quiet gate. -> the receipt."""
+    path = d / "machine-load.json"
+    if not path.exists():
+        raise ValueError(f"{d}: no machine-load.json receipt (incomplete or foreign scene)")
+    rec = json.loads(path.read_text(encoding="utf-8"))
+    problems = []
+    if exe_hash and rec.get("exe_sha256") != exe_hash:
+        problems.append(f"exe_sha256 {rec.get('exe_sha256')} != {exe_hash}")
+    if sha and rec.get("expected_sha") != sha:
+        problems.append(f"expected_sha {rec.get('expected_sha')} != {sha}")
+    if size and rec.get("size") != list(size):
+        problems.append(f"size {rec.get('size')} != {list(size)}")
+    if need_quiet and rec.get("quiet_gate_passed") is False:
+        problems.append("quiet gate did not pass")
+    if problems:
+        raise ValueError(f"{d}: stale or mixed input: " + "; ".join(problems))
+    return rec
 
 
 def timing_window_problem(state, own_pid, holds):
@@ -715,11 +789,16 @@ def capture_one(args, name, d, exe, arm_env, label, *, exe_hash, remaining, gate
                 if name.startswith("battle-"):
                     seconds = args.soak_s if name.endswith("-soak") else args.duration
                     rbb.perf_run(exe, d, scenario, name.split("-")[1], size, seconds, args.sha)
+                elif name in OWNER_SCENES:
+                    mission, pose = owner_pose(name)
+                    stock_scene(exe, d, mission, size, args.dwell, sha=args.sha, gpu=args.gpu, arm_env=arm_env, pose=pose)
                 else:
                     stock_scene(exe, d, name.removesuffix("-sweep"), size, args.dwell,
                                 sweep=name.endswith("-sweep"), sha=args.sha, gpu=args.gpu, arm_env=arm_env)
             (d / "machine-load.json").write_text(json.dumps({"quiet_gate_passed": quiet, "game_cpus": cores,
                 "clock_mode": "stable" if stable_clocks else None, "arm": label, "arm_env": arm_env, "exe": str(exe),
+                "exe_sha256": exe_hash, "expected_sha": args.sha, "size": list(size), "gpu": args.gpu,
+                "adapters": rbb.host_lease.host_gpu_names() if sys.platform == "win32" else None,
                 "before": load_before, "after": rbb.machine_load()}, indent=1), encoding="utf-8")
 
 
@@ -847,19 +926,33 @@ def run(args):
         rep = paired_report(out, name, [a[0] for a in arms], args.pairs)
         print(f"[profile-4k] paired {name}: {rep['complete_pairs']}/{args.pairs} complete pairs; "
               f"{json.dumps({m: v['mean_delta'] for m, v in rep['metrics'].items()})}", flush=True)
-    return analyze(args)
+    return 0 if arms else analyze(args)   # arm runs report through paired_report (their scene dirs hold pairN/ subdirs)
 
 
 def analyze(args):
     out = args.out.resolve()
     sha = args.sha or "unknown"
-    scenes = []
+    scenes, hashes = [], {}
     for name in args.scenes.split(","):
         d = out / name
-        if (d / "frames.jsonl").exists():
+        if not (d / "frames.jsonl").exists():
+            print(f"[profile-4k] NOT RUN: scene {name} is missing {d / 'frames.jsonl'}; no report is written for a partial set", flush=True)
+            return 1
+        try:
+            rec = check_receipt(d, None, args.sha, (args.width, args.height))
+            hashes[name] = rec.get("exe_sha256")
             if name.endswith("-soak"):
                 write_soak(out, name, soak_stats(d))
-            scenes.append(analyze_scene(name, d, {"width": args.width, "height": args.height, "dwell_s": args.dwell}))
+            meta = {"width": args.width, "height": args.height, "dwell_s": args.dwell, "gpu": rec.get("gpu"), "adapters": rec.get("adapters"),
+                    "exe_sha256": rec.get("exe_sha256"), "clock_mode": rec.get("clock_mode"), "quiet_gate_passed": rec.get("quiet_gate_passed"),
+                    "game_cpus": rec.get("game_cpus"), "cpu_load_before": (rec.get("before") or {}).get("cpu_percent")}
+            scenes.append(analyze_scene(name, d, meta, min_samples=args.min_samples))
+        except ValueError as exc:
+            print(f"[profile-4k] NOT RUN: {exc}", flush=True)
+            return 1
+    if len(set(hashes.values())) > 1:
+        print(f"[profile-4k] NOT RUN: mixed executables across scenes: {hashes}", flush=True)
+        return 1
     where = (f"{args.width}x{args.height} FULLSCREEN ON-SCREEN on the real monitor, GPU {args.gpu.upper()} (RX 7900 XTX)" if args.onscreen and args.gpu == "xtx"
              else f"{args.width}x{args.height} FULLSCREEN ON-SCREEN, GPU {args.gpu}" if args.onscreen
              else f"{args.width}x{args.height} windowed off-screen on the lane GPU (present excluded from GPU span)")
@@ -889,6 +982,7 @@ def main():
         s.add_argument("--quiet-pct", type=float, help="game CPU load limit (XTX timing requires >0 and <=50 percent, default 50)")
         s.add_argument("--quiet-wait-s", type=float, default=300, help="total admission seconds across all scenes and arms, excluding capture time")
         s.add_argument("--drain-wait-s", type=float, default=1500, help="XTX timing: per capture, retry up to this long (45 s holds, released between) for lane builds/deploys already running to finish")
+        s.add_argument("--min-samples", type=int, default=MIN_SAMPLES, help="valid CPU and GPU frames required per scene (0 disables)")
         s.add_argument("--sha", help="full 40-digit build commit expected for every exe")
         s.add_argument("--arm", action="append", metavar="LABEL:K=V[,K=V][,exe=PATH]",
                        help="PERF-41: twice (A then B) for paired A/B runs interleaved AB/BA in one quiet window; arm env overrides one game gate set")
