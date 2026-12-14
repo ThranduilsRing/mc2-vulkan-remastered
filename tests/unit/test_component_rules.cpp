@@ -285,3 +285,19 @@ TEST_CASE("components/call-in select-cancel refunds once; select-place spends on
     int bad = 7;
     CHECK(mc2::callin::cancel(bad, 2, costOf) == 0);
 }
+
+// Trigger: MasterComponent::initEXCEL master-ID field (corrupt compbase rows).
+TEST_CASE("components/master id parse rejects missing, junk and out-of-range ids") {
+    long id = 7;
+    CHECK_FALSE(mc2::components::parseMasterId(nullptr, id));
+    CHECK_FALSE(mc2::components::parseMasterId("", id));
+    CHECK_FALSE(mc2::components::parseMasterId("abc", id));
+    CHECK_FALSE(mc2::components::parseMasterId("-1", id));
+    CHECK_FALSE(mc2::components::parseMasterId("1000", id));
+    CHECK_FALSE(mc2::components::parseMasterId("99999999999999999999", id));
+    CHECK(id == 7);
+    CHECK(mc2::components::parseMasterId("115", id));
+    CHECK(id == 115);
+    CHECK(mc2::components::parseMasterId("0", id));
+    CHECK(id == 0);
+}
