@@ -112,8 +112,12 @@ gosFileStream::gosFileStream( mc2::czstring FileName, gosEnum_FileWriteStatus fw
 {
     gosASSERT(FileName);
     gosASSERT(strlen(FileName) < MAX_PATH);
+    // gosASSERT is compiled out in release: an over-long name must not overrun m_Filename.
+    if (strlen(FileName) >= MAX_PATH)
+        STOP(("File name too long"));
     m_writeEnabled = fwstatus;
-    strcpy(m_Filename, FileName);
+    strncpy(m_Filename, FileName, MAX_PATH - 1);
+    m_Filename[MAX_PATH - 1] = '\0';
 
     // ???
     pNext = nullptr;
