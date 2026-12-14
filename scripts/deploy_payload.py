@@ -3884,6 +3884,11 @@ def main():
         sweep_asides(target)
     if getattr(args, "verdict", None) and (args.from_payload or not is_v04_game_publish(target, exe_name)):
         print("WARNING: --verdict is ignored (it applies only to a v0.4 game build deploy)", file=sys.stderr)
+    import deploy_coherence_gate
+    if deploy_coherence_gate.in_progress(target) is not None:   # an earlier deploy was killed mid-write: nothing in this install is trusted
+        log(f"[DEPLOY_MARKER] {target} carries {deploy_coherence_gate.MARKER_NAME} from an interrupted deploy: forcing full verification")
+        args.full_verify = True
+    deploy_coherence_gate.write_marker(target, f"deploy_payload {' '.join(sys.argv[1:])}"[:300])   # before the first write into the install
     try:
         if args.from_payload:
             head = args.payload_head or console_child.run_console(subprocess.check_output, ['git', '-C', src_root, 'rev-parse', 'HEAD'],
@@ -3903,7 +3908,7 @@ def main():
             release_folder_lease(target)
 
     # A finished deploy must itself be coherent (exe sha == shaders/data sha); MC2_ALLOW_INCOHERENT_DEPLOY=1 overrides (logged).
-    import deploy_coherence_gate
+    deploy_coherence_gate.clear_marker(target)   # complete and verified: only a deploy that reached here may lift the marker
     deploy_coherence_gate.enforce(target, "deploy_payload", exe_name)
 
     if not args.shaders_only:
