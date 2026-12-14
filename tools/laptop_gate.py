@@ -333,6 +333,8 @@ def _r_run(window, extra):
             sys.exit("remote git failed: " + r.stderr)
     head = git("rev-parse", "HEAD").stdout.strip()
     sm["head"] = head
+    if "--clean-build" in tokens:
+        shutil.rmtree(Path(REPO, "build64-ninja"), ignore_errors=True)
     cold = not Path(REPO, "build64-ninja/build.ninja").exists()
     sm["cold_build"] = cold
     blog = out / "build.log"
@@ -391,7 +393,7 @@ PORT_GPU = "1050"
 PORT_CONTROL = "mc2_01"
 PORT_BOOKMARK = "mc2_01_saved_205644"
 PORT_INSTALL = G + "/port-install"
-VALIDATION_RX = re.compile(r"VUID-|Validation Error|vk_validation_error", re.I)
+VALIDATION_RX = re.compile(r"\[VK_VALIDATION v1\] severity=(error|warn)|Validation Error: \[")   # the canary line is severity=info
 
 
 def png_nonblank(path, min_std=2.0):
@@ -459,6 +461,8 @@ def _r_port_smoke(window, tokens):
         return finish()
     # 2. build (warm tree; cold the first time)
     blog = out / "build.log"
+    if "--clean-build" in tokens:
+        shutil.rmtree(Path(REPO, "build64-ninja"), ignore_errors=True)
     cold = not Path(REPO, "build64-ninja/build.ninja").exists()
     sm["cold_build"] = cold
     if cold:
@@ -1602,7 +1606,7 @@ def port_smoke_main(a):
     if r.returncode:
         print("port-smoke INFRA: push to the laptop clone failed", flush=True)
         return INFRA_RC
-    toks = [branch, head] + [x for m in a.mission for x in ("--mission", m)]
+    toks = [branch, head] + [x for m in a.mission for x in ("--mission", m)] + (["--clean-build"] if a.clean_build else [])
     rc, _ = ssh(remote_py("port-smoke", w, *toks), check=False, stream=True)
     dest = PROOFS.parent / "port-smoke" / head[:8]
     shutil.rmtree(dest, ignore_errors=True)
@@ -1625,6 +1629,7 @@ def main():
                     help="with --sim: print the command list; with a scheduled run: print the host and its plan; runs nothing")
     ap.add_argument("--laptop-only", action="store_true",
                     help="scheduled run: never fall back to the PC; 3 ssh tries, then an INFRA verdict with ssh's error, exit 3")
+    ap.add_argument("--clean-build", action="store_true", help="port-smoke: delete the laptop build tree first (cold build)")
     ap.add_argument("--branch", help="port-smoke: the lane branch to stage and test")
     ap.add_argument("--mission", action="append", default=[], help="port-smoke: converted mission stem (repeatable)")
     ap.add_argument("--no-sim", action="store_true", help="gate only: skip diff-triggered sim rows after a PASS")
