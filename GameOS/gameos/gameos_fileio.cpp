@@ -60,7 +60,9 @@ FILE* openStream(std::string_view path_view, gosEnum_FileWriteStatus status)
 
 DWORD seekStream(FILE* file, int where, gosEnum_FileSeekType seek_type)
 {
-    gosASSERT(file);
+    // openStream returns null when the open failed (STOP only logs in release)
+    if(!file)
+        return 1;
     int whence = 0;
     switch(seek_type) {
         case FROMSTART:
@@ -82,7 +84,8 @@ DWORD seekStream(FILE* file, int where, gosEnum_FileSeekType seek_type)
 
 DWORD readStream(FILE* file, void* buffer, DWORD length)
 {
-    gosASSERT(file);
+    if(!file)
+        return 0;
     size_t size = 1;
     size_t nmemb = length;
     size_t num_items = fread(buffer, size, nmemb, file);
@@ -92,7 +95,8 @@ DWORD readStream(FILE* file, void* buffer, DWORD length)
 
 DWORD writeStream(FILE* file, const void* buffer, DWORD length)
 {
-    gosASSERT(file);
+    if(!file)
+        return 0;
     size_t size = 1;
     size_t nmemb = length;
     size_t num_items = fwrite(buffer, size, nmemb, file);
@@ -102,7 +106,8 @@ DWORD writeStream(FILE* file, const void* buffer, DWORD length)
 
 void closeStream(FILE* file)
 {
-    gosASSERT(file);
+    if(!file)
+        return;
     fclose(file);
 }
 

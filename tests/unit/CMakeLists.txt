@@ -448,6 +448,10 @@ add_executable(mc2_tests
     # Disk-only: archive/mod resolution lives above this layer.
     test_gos_file_stream.cpp
     ${MC2_WORKTREE_ROOT}/GameOS/gameos/gameos_fileio.cpp
+
+    # gameos safety batch: failed-open stream, indexed-tri check, glyph header validation.
+    test_gameos_safety.cpp
+    ${MC2_WORKTREE_ROOT}/GameOS/gameos/gos_font.cpp
 )
 mc2_link_gate(mc2_tests)
 add_dependencies(mc2_tests mc2_bv_calibration)

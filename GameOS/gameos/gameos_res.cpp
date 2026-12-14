@@ -87,15 +87,17 @@ HSTRRES __stdcall gos_OpenResourceDLL(mc2::czstring FileName, const char** strin
 
     /* Get symbol */
     fptr = reinterpret_cast<get_string_by_id_fptr>(DL_LoadFunction(module, "getStringById"));
-    if ((error = DL_GetError())) {
-        mc2::fmt::print_err("Couldn't load function getStringById in {} (not exported?): {}\n", mc2::fmt::safe(FileName), mc2::fmt::safe(error));
+    if ((error = DL_GetError()) || !fptr) {
+        mc2::fmt::print_err("Couldn't load function getStringById in {} (not exported?): {}\n", mc2::fmt::safe(FileName), mc2::fmt::safe(error ? error : "symbol is null"));
+        DL_Close(module);
         return nullptr;
     }
 
     init_string_resources_fptr init_fptr;
     init_fptr = reinterpret_cast<init_string_resources_fptr>(DL_LoadFunction(module, "initStringResources"));
-    if ((error = DL_GetError())) {
-        mc2::fmt::print_err("Couldn't load function initStringResources in {} (not exported?): {}\n", mc2::fmt::safe(FileName), mc2::fmt::safe(error));
+    if ((error = DL_GetError()) || !init_fptr) {
+        mc2::fmt::print_err("Couldn't load function initStringResources in {} (not exported?): {}\n", mc2::fmt::safe(FileName), mc2::fmt::safe(error ? error : "symbol is null"));
+        DL_Close(module);
         return nullptr;
     }
     init_fptr();
