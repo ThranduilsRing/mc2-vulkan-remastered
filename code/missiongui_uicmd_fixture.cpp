@@ -21,6 +21,7 @@
 #include "package_chassis.h"
 #include "logistics.h"
 #include "missionbegin.h"
+#include "mission_input_guard.h"
 #include "../GuiRuntime/PlayerFrontEnd.h"
 
 extern bool justStartMission;
@@ -516,7 +517,7 @@ bool MissionInterfaceManager::uiCmdFixture(UiCmdCtx& c)
 		Mover* unit = nullptr;
 		if (!mc2::gate::get<"MC2_TEST_SPAWN">()) {
 			c.result = "blocked"; c.note = "needs MC2_TEST_SPAWN=1";
-		} else if (!ObjectManager || sscanf(c.line.c_str() + (wound ? 6 : 5), "%ld %f", &pid, &amount) != 2 || amount < 0.0f ||
+		} else if (!ObjectManager || sscanf(c.line.c_str() + (wound ? 6 : 5), "%ld %f", &pid, &amount) != 2 || !mc2::mission_input::fixtureAmountOk(amount, wound ? 6.0f : 100000.0f) ||
 		           !(unit = dynamic_cast<Mover*>(ObjectManager->findByPartId(pid))) || !unit->getPilot()) {
 			c.result = "blocked"; c.note = "wound <partId> <0..6> | hurt <partId> <damage>, on a unit with a pilot";
 		} else if (wound) {
@@ -823,7 +824,7 @@ bool MissionInterfaceManager::uiCmdFixture(UiCmdCtx& c)
 			char kind[40] = {0}, pilotProfile[50] = {0}; float x = 0, y = 0; int team = -1, variant = 0;
 			const int nf = sscanf(line.c_str() + 6, "%39s %f %f %d %d %49s",
 				kind, &x, &y, &team, &variant, pilotProfile);
-			if (nf < 3) {
+			if (nf < 3 || !mc2::mission_input::fixtureTeamOk(team, MAX_TEAMS)) {
 				note = "spawn <clone|vehicle|infantry|objNum> <x> <y> [team] [variant] [pilotProfile]";
 			} else {
 				const long homeCmdr = Commander::home ? Commander::home->getId() : 0;
