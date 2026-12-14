@@ -175,3 +175,13 @@ def test_act_farm_wrapper_never_raises(tmp_path):
     ok, txt = wd.act_farm(p, NOW, step=bad)
     assert ok is False and "farm feeder failed" in txt
     assert wd.act_farm(p, NOW, step=lambda ops, now: (None, "")) == (None, "")
+
+
+def test_reserved_host_is_skipped(tmp_path):
+    (tmp_path / "state").mkdir(parents=True, exist_ok=True)
+    (tmp_path / "state" / "farm-laptop.reserved").write_text("mc1-port (owner 12-14)", encoding="utf-8")
+    io = FakeIO()
+    ok, txt = run(tmp_path, io)
+    assert io.started == [("mac", SHA)]
+    s = (tmp_path / "state" / "farm-status.txt").read_text()
+    assert "laptop reserved (mc1-port (owner 12-14))" in s and "mac busy" in s
