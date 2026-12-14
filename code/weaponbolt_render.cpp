@@ -143,7 +143,9 @@ void WeaponBolt::extractFxPacket (mc2::render_view::RenderList& list)
 		const auto kind = mc2::missile_model::kindForMissileWeapon(master.getName());
 		if (kind != mc2::missile_model::Kind::None && mc2::missile_model::load(kind))
 		{
-			const long count = mc2::missile_model::rocketCountForName(master.getName());
+			// splitSalvo launches one bolt per rack slot, so each bolt is exactly one rocket (the rack total is the sibling count;
+			// counting the rack size per bolt as well drew min(rack^2, 24) rockets: LRM5 24, SRM4 16).
+			const long count = 1;
 			// A missile bolt travels at twice the type's velocity: its flight time paces the ripple fire.
 			// The packet carries where it left the launcher: the live hard point moves on with the firing unit.
 			view.missileLaunch = glm::dot(launchPoint, launchPoint) > 0.0f ? launchPoint : position;

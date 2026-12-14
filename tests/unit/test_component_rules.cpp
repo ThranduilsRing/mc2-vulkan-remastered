@@ -1,6 +1,7 @@
 // Trigger: component_rules.h and the mech/loadout/projectile component consumers.
 #include "doctest.h"
 #include "component_rules.h"
+#include "missile_model_core.h"
 
 // Trigger: mechlabscreen.cpp and component_rules.h (same-grid drag completion).
 TEST_CASE("components/drag cancellation restores origin and inventory drop removes") {
@@ -145,6 +146,23 @@ TEST_CASE("components/missile hit damage is the damage column; rack size only se
         CHECK(m.ammoAmount == 1);
         CHECK(missileHitDamage(m.ammoAmount, r.damage, r.streak) == r.hit);
         CHECK(m.rackSize == r.visual);
+    }
+}
+
+// Trigger: WeaponBolt::splitSalvo spawns rackSize bolts per pull; the render draws one rocket per bolt. The launcher's
+// own number is the bolt count, and the rocket-count helper (used for name display) must agree with it.
+TEST_CASE("components/bolts per salvo equal the rack size for every stock launcher") {
+    using namespace mc2::components;
+    struct Row { const char* name; int bolts; };
+    const Row rows[] = {
+        {"SRM2 Pack", 2}, {"SRM4 Pack", 4}, {"SRM6 Pack", 6}, {"Streak SRM2 Pack", 2}, {"Clan Streak SRM6 Pack", 6},
+        {"LRM5 Rack", 5}, {"LRM10 Rack", 10}, {"LRM15 Rack", 15}, {"LRM20 Rack", 20},
+        {"Swarm LRM5 Rack", 5}, {"Clan LRM5 Rack", 5}, {"Thunderbolt Missile", 1},
+    };
+    for (const auto& r : rows) {
+        CHECK(rackSize(r.name) == r.bolts);
+        CHECK(mc2::missile_model::rocketCountForName(r.name) == r.bolts);
+        CHECK(missileRow(r.name).rackSize == r.bolts);
     }
 }
 

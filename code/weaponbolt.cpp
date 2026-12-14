@@ -427,6 +427,8 @@ void WeaponBolt::splitSalvo(GameObjectPtr source, GameObjectPtr dest, long sourc
 		if (!bolt) break;
 		extra[launched++ - 1] = bolt;
 	}
+	if (mc2_diag::tagRequested("SALVO_COUNT"))
+		mc2::fmt::print_err("[SALVO_COUNT v1] weapon={} rack={} spawned={}\n", component.getName(), count, launched);
 	weaponShot.damage = mc2::components::salvoShare(weaponShot.damage, static_cast<int>(launched));
 	for (long i = 0; i < launched - 1; ++i) {
 		if (dest) extra[i]->connect(source, dest, &weaponShot, sourceHS, targetHS, false);
