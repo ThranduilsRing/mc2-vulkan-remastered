@@ -113,15 +113,15 @@ def test_auto_without_cli_login_triggers_the_task_for_the_merge(tmp_path):
 
 def test_ready_cap_never_holds_urgent_integration_or_tooling_lanes(tmp_path):
     td.brief(tmp_path, "01-impl", cls="impl")
-    assert td.decide(tmp_path, inventory=3)["action"] == "idle"
+    assert td.decide(tmp_path, inventory=dp.MERGE_INVENTORY_MAX)["action"] == "idle"
     td.brief(tmp_path, "02-tool", cls="impl", extra="tooling: yes")
-    assert td.decide(tmp_path, inventory=3)["brief"]["name"] == "02-tool"
+    assert td.decide(tmp_path, inventory=dp.MERGE_INVENTORY_MAX)["brief"]["name"] == "02-tool"
     (tmp_path / "queue" / "ready" / "02-tool.md").unlink()
     td.brief(tmp_path, "03-tool2", cls="impl", extra="kind: tooling")
-    assert td.decide(tmp_path, inventory=5)["brief"]["name"] == "03-tool2"
+    assert td.decide(tmp_path, inventory=dp.MERGE_INVENTORY_MAX + 2)["brief"]["name"] == "03-tool2"
     (tmp_path / "queue" / "ready" / "03-tool2.md").unlink()
     td.brief(tmp_path, "04-urgent", cls="urgent")
-    assert td.decide(tmp_path, inventory=9)["brief"]["name"] == "04-urgent"
+    assert td.decide(tmp_path, inventory=dp.MERGE_INVENTORY_MAX + 6)["brief"]["name"] == "04-urgent"
 
 
 def test_latency_record_uses_dispatcher_first_seen_and_stats(tmp_path):

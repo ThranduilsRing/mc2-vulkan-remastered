@@ -102,9 +102,9 @@ def test_main_red_and_merge_inventory_hold_impl_but_not_integration_or_urgent(tm
     brief(tmp_path, "01-impl")
     brief(tmp_path, "02-urgent", cls="urgent")
     assert decide(tmp_path, blocked=True)["brief"]["name"] == "02-urgent"
-    assert decide(tmp_path, inventory=10)["brief"]["name"] == "02-urgent"
+    assert decide(tmp_path, inventory=dp.MERGE_INVENTORY_MAX)["brief"]["name"] == "02-urgent"
     brief(tmp_path, "03-flex", cls="flex")
-    assert decide(tmp_path, inventory=9)["brief"]["name"] == "01-impl"
+    assert decide(tmp_path, inventory=dp.MERGE_INVENTORY_MAX - 1)["brief"]["name"] == "01-impl"
 
 
 def test_refused_file_stops_everything(tmp_path):
