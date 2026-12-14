@@ -108,9 +108,8 @@ def test_merge_autostart_respects_merge_blocked_but_not_recovery_work(tmp_path):
     step(NOW)
     assert step(NOW + 400) == (None, "") and not claims                                    # blocked: the normal tip waits
     tma.mq(tmp_path, tma.READY, "READY 12-14 main-recovery claude/main-recovery abc999 (fix main)")
-    step(NOW + 500)
-    ok, txt = step(NOW + 900)
-    assert ok and len(claims) == 1                                                         # recovery work is admitted
+    ok, txt = step(NOW + 500)
+    assert ok and len(claims) == 1                                                         # recovery work is admitted at once (no fixed delay)
     (tmp_path / "state" / "MERGE_BLOCKED").unlink()
 
 
