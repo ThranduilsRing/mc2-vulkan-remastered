@@ -188,3 +188,33 @@ def test_merge_build_width_and_cpu_row_overlap(tmp_path, monkeypatch):
     side, main = pc_run.overlap_split([pc_run.plan(r, c) for r in ("build", "lint", "unit", "smoke-lite", "determinism:mc2_10")])
     assert [s.row for s in side] == ["lint", "unit"]
     assert [s.row for s in main] == ["build", "smoke-lite", "determinism:mc2_10"]
+
+
+def test_merge_deploy_is_saved_as_the_gates_deployed_seed(tmp_path, monkeypatch):
+    import gate_reuse
+    saved = []
+    monkeypatch.setattr(gate_reuse, "save_deployed", lambda *a: saved.append(a))
+    monkeypatch.setattr(pc_run, "run_cmd", lambda *a, **k: 0)
+    c = ctx(tmp_path)
+    monkeypatch.delenv("MC2_IN_GATE", raising=False)
+    monkeypatch.delenv("MC2_BOX_MERGE", raising=False)
+    assert pc_run.ensure_built(c, False, False) == 0 and saved == []   # a lane build never snapshots
+    monkeypatch.setenv("MC2_BOX_MERGE", "1")
+    assert pc_run.ensure_built(c, False, False) == 0
+    assert saved == [(c.install, c.repo, c.sha)]
+
+
+def test_merge_sim_rows_get_their_own_install_clone(tmp_path, monkeypatch):
+    c = ctx(tmp_path)
+    steps = [pc_run.plan(r, c) for r in ("build", "lint", "smoke-lite", "determinism:mc2_10", "determinism:mc2_01", "saveload:mc2_10")]
+    sim, rest = pc_run.sim_row_split(steps)
+    assert [s.row for s in sim] == ["determinism:mc2_10", "determinism:mc2_01", "saveload:mc2_10"]
+    assert [s.row for s in rest] == ["build", "lint", "smoke-lite"]
+    ran = []
+    monkeypatch.setattr(pc_run, "run_cmd", lambda cmd, *a, **k: ran.append(cmd) or 0)
+    made = pc_run.clone_install_for(sim[0], c, None)
+    assert made == tmp_path / "inst-sim-determinism_mc2_10" and "--snapshot" in ran[0]
+    argv = sim[0].cmds[0]["argv"]
+    assert str(made) in argv and str(c.install) not in argv
+    monkeypatch.setattr(pc_run, "run_cmd", lambda *a, **k: 1)
+    assert pc_run.clone_install_for(sim[1], c, None) is None and str(c.install) in sim[1].cmds[0]["argv"]
