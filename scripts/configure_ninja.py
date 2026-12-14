@@ -45,7 +45,7 @@ LAUNCHER_SCRIPT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "cc_l
 # The permanent checkout roots: main, nightly, the lane slot pool and the scratch worktree pool. Nothing else shares the compile cache
 # (a root outside this list builds cold: see ensure_cache_server). The list is constant so the cache server never needs a restart while
 # lanes build (it used to be rebuilt from every registered worktree: 39 roots wanted, 37 on the server, and a restart only ever happens idle).
-SLOT_COUNT = 7                      # tools/lane_slot.py pool: A:/Games/mc2-slot01..07
+SLOT_COUNT = 9                      # tools/lane_slot.py pool: A:/Games/mc2-slot01..09
 RETIRING_SLOT_NUMBERS = (11,)       # still on disk, never handed out; tools/lane_slot.py retire removes them
 WT_POOL_COUNT = 8                   # tools/make_wt.py pool of cache-covered scratch worktrees: G:/mc2-tmp/wt-pool-01..08
 WT_POOL_DIR = "G:/mc2-tmp"  # drive-path: ok fixed PC pool identity
