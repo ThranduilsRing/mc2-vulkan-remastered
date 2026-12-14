@@ -10,6 +10,9 @@ diff the gate tested. Three checks, one record file (A:/Games/mc2-ops/state/main
                                                           (`py -3 tools/box_run.py --gpu auto -- build unit smoke-lite`) in a detached worktree of the tip.
                                                           Box retired (BOX file retired=1): box_run runs those rows on this PC, so the default gate's tip
                                                           goes into a claimed make_wt pool root (the compile cache refuses a build anywhere else)
+  accept --verdict <gate-verdict.json>                   the merge's own gate receipt (scripts/merge_gate.py verdict: PASS, complete, head = the gated tip) counts as
+                                                          main's verification when guard proves origin/main's tree equals that head's tree and the push landed
+                                                          (owner 12-14: no separate re-verify of a tree the gate already ran on); records PASS, clears the block
   check  [--max-age-min 30]                             tick/nightly: RED when the tip's record is FAIL, UNVERIFIED when the tip has no
                                                           record and is older than --max-age-min OR when `git fetch` failed (the tip could not be
                                                           refreshed, so nothing about it is known); exit 0 = ok or still pending, 1 = flagged
@@ -131,6 +134,22 @@ def guard(root: str, gated: str, ref: str, remote: bool = False) -> list[str]:
     return problems
 
 
+def accept_verdict(root: str, verdict_file: str, ref: str = "origin/main") -> tuple[bool, str]:
+    """(ok, message): record PASS for `ref`'s sha when the merge gate's own verdict covers exactly that tree. Never records anything else."""
+    try:
+        with open(verdict_file, encoding="utf-8") as f:
+            v = json.load(f)
+    except (OSError, ValueError) as ex:
+        return False, f"cannot read gate verdict {verdict_file}: {ex}"
+    head = str(v.get("head") or "")
+    if v.get("verdict") != "PASS" or not v.get("complete") or not re.fullmatch(r"[0-9a-f]{40}", head):
+        return False, f"gate verdict {verdict_file} is not a complete PASS with a head sha (verdict={v.get('verdict')}, complete={v.get('complete')})"
+    problems = guard(root, head, ref, remote=True)
+    if problems:
+        return False, "gate receipt does not cover the pushed tree: " + "; ".join(problems)
+    return True, head
+
+
 def load(path: str = RECORD) -> dict:
     try:
         with open(path, encoding="utf-8") as f:
@@ -215,6 +234,8 @@ def main(argv: list[str] | None = None) -> int:
     g.add_argument("--remote", action="store_true")
     v = sub.add_parser("verify")
     v.add_argument("gate", nargs="*", help="gate command and arguments after `--` (default: box build + unit + smoke-lite on the tip)")
+    a = sub.add_parser("accept", help="record PASS for origin/main from the merge's own complete PASS gate verdict (tree must equal the gated head)")
+    a.add_argument("--verdict", required=True)
     r = sub.add_parser("reset-infra", help="demote FAIL records that only say the gate exited 77 (BOX_INFRA) to NO_VERDICT")
     r.add_argument("shas", nargs="*", help="sha prefixes (default: every such record)")
     c = sub.add_parser("check")
@@ -240,6 +261,17 @@ def main(argv: list[str] | None = None) -> int:
     if not tip:
         print("main_red_alarm: origin/main does not resolve", file=sys.stderr)
         return 2
+    if args.cmd == "accept":
+        ok, info = accept_verdict(args.root, args.verdict)
+        if not ok:
+            print(f"main_red_alarm: ACCEPT REFUSED: {info}")
+            return 1
+        record(tip, "PASS", f"merge gate receipt {args.verdict} (head {info[:9]}, tree identical)", args.record_file)
+        print(f"main_red_alarm: {tip[:9]} PASS (merge gate receipt for {info[:9]}, identical tree)")
+        note = clear_block(args.root, tip, args.record_file)
+        if note:
+            print(f"main_red_alarm: {note}")
+        return 0
     if args.cmd == "verify":
         try:
             rc, cmd = gate_in_tip_worktree(args.root, tip, args.gate or None)
