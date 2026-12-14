@@ -92,3 +92,12 @@ def test_setsalvage_becomes_noop_helper():
     out, rep = abl_rewrite.rewrite_mission(src, {}, {})
     assert "mc1SetSalvage(x,120,2)" in out and "function mc1SetSalvage" in out
     assert rep.renamed_calls == {"setsalvage": 1}
+
+
+def test_brain_patrol_calls_use_the_module_local_copy():
+    # corebrain's lower-case "patrol" shadows the orders library Patrol, so the call must not stay Patrol(
+    from tools.mc1_convert.abl_rewrite import rewrite_brain
+    out, rep = rewrite_brain("module M : integer;\nfunction Init;\ncode\nendfunction;\ncode\n  x = Patrol(P,3,1,5);\nendmodule.\n", {})
+    assert rep.renamed_calls == {"patrol": 1}
+    assert "function mc1Patrol(path thisPath" in out and "= mc1Patrol(P,3,1,5)" in out
+    assert out.index("function mc1Patrol(") < out.index("function Init")
