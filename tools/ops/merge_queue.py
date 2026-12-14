@@ -23,6 +23,8 @@ import sys
 from dataclasses import dataclass
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
+import console_child  # noqa: E402  (windowless console children; scripts/console_child.py)
 OPS_DEFAULT = os.environ.get("MC2_OPS_DIR", "A:/Games/mc2-ops")  # drive-path: ok
 _STATE = re.compile(r"^([A-Za-z]+)(?:\(([^)]*)\))?")
 OWNER_HOLD = re.compile(r"\bLOOK\b")
@@ -136,10 +138,10 @@ def handback(ops, reason: str, specs: list[str]) -> list[Entry]:
 def on_main(sha: str, root: str | None = None) -> str | None:
     """The origin/main sha when the reviewed `sha` is already an ancestor of it (the merge landed but nobody flipped the line), else None."""
     root = root or os.environ.get("MC2_WD_MAIN", "A:/Games/mc2-maintools")  # drive-path: ok
-    r = subprocess.run(["git", "-C", root, "merge-base", "--is-ancestor", sha, "origin/main"], capture_output=True, text=True, stdin=subprocess.DEVNULL)
+    r = subprocess.run(["git", "-C", root, "merge-base", "--is-ancestor", sha, "origin/main"], **console_child.child_kwargs(capture_output=True, text=True, stdin=subprocess.DEVNULL))
     if r.returncode != 0:
         return None
-    return subprocess.run(["git", "-C", root, "rev-parse", "origin/main"], capture_output=True, text=True, stdin=subprocess.DEVNULL).stdout.strip() or None
+    return subprocess.run(["git", "-C", root, "rev-parse", "origin/main"], **console_child.child_kwargs(capture_output=True, text=True, stdin=subprocess.DEVNULL)).stdout.strip() or None
 
 
 def reconcile(ops, window_live, landed=on_main) -> list[str]:
