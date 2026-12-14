@@ -102,9 +102,9 @@ def test_main_red_and_merge_inventory_hold_impl_but_not_integration_or_urgent(tm
     brief(tmp_path, "01-impl")
     brief(tmp_path, "02-urgent", cls="urgent")
     assert decide(tmp_path, blocked=True)["brief"]["name"] == "02-urgent"
-    assert decide(tmp_path, inventory=3)["brief"]["name"] == "02-urgent"
+    assert decide(tmp_path, inventory=10)["brief"]["name"] == "02-urgent"
     brief(tmp_path, "03-flex", cls="flex")
-    assert decide(tmp_path, inventory=2)["brief"]["name"] == "01-impl"
+    assert decide(tmp_path, inventory=9)["brief"]["name"] == "01-impl"
 
 
 def test_refused_file_stops_everything(tmp_path):
@@ -291,3 +291,23 @@ def test_duplicate_blank_header_keys_do_not_erase_dispatcher_pid(tmp_path):
     b = {"header": h, "class": "impl", "name": "93-x", "path": p}
     r = dp.decide([], [b, dict(b), dict(b), dict(b)], slots(), False, 0, False, alive=lambda pid: False)   # dead pid: not live
     assert r["action"] == "idle" and "WIP" not in r["why"]
+
+
+def test_farm_host_lane_is_outside_the_pc_cap(tmp_path):
+    six = slots(free=("slot07",), busy=("slot01", "slot02", "slot03", "slot04", "slot05", "slot06"), stale=())
+    brief(tmp_path, "01-impl")
+    brief(tmp_path, "02-port", cls="flex", extra="host: laptop")
+    d = decide(tmp_path, sl=six, inventory=99, blocked=True)
+    assert d["action"] == "launch" and d["brief"]["name"] == "02-port"
+    assert any("cap 6" in x for x in d["skipped"])
+    # a second laptop lane waits while one is live; the live one does not use up a PC lane
+    run = tmp_path / "queue" / "running"
+    run.mkdir(parents=True, exist_ok=True)
+    (tmp_path / "queue" / "ready" / "02-port.md").rename(run / "02-port.md")
+    brief(tmp_path, "03-port2", cls="flex", extra="host: laptop")
+    five_plus_port = slots(free=("slot07",), busy=("slot01", "slot02", "slot03", "slot04", "slot05", "slot06"), stale=())
+    d = decide(tmp_path, sl=five_plus_port)
+    assert any("laptop already has a live lane" in x for x in d["skipped"])
+    brief(tmp_path, "00-urgent", cls="urgent")
+    d = decide(tmp_path, sl=five_plus_port)
+    assert d["action"] == "launch" and d["brief"]["name"] == "00-urgent"    # 6 busy slots, one of them the laptop lane: 5 PC lanes < cap
