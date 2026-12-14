@@ -15,7 +15,8 @@ Also: the Mac keeps `caffeinate -dimsu` (re-asserted when missing, even while it
 Busy = a game / build / harness process, a queued or running farm-runner job, the farm queue lock held (laptop), a PC-side laptop-gate job, a log
 touched in the last 5 min under ~/mc2-lanes (Mac: the farm agent works there), or Mac disk < 6 GB. A farm agent's job is therefore never doubled.
 One W135 line per start (`AUTO farm ...`), state in state/farm.json, per-host text in state/farm-status.txt (now.py prints it).
-state/FARM-REFUSED (written when a start cannot launch at all) or MC2_CW_FARM=0 disables it. Never touches the PC's XTX or lane slots.
+state/FARM-REFUSED (written when a start cannot launch at all) or MC2_CW_FARM=0 disables it; state/farm-<host>.reserved
+(text = who it is dedicated to) skips that one host. Never touches the PC's XTX or lane slots.
 """
 from __future__ import annotations
 
@@ -284,10 +285,23 @@ def host_pass(host, st, now, io, sha, dry=False):
     return "busy", f"{host} started {txt} on origin/main {sha[:9]}"
 
 
-def status_text(st, sha, now):
+def OPS_STATE_RESERVED(host, ops=None):
+    """Text of state/farm-<host>.reserved (who the host is dedicated to), or None."""
+    f = Path(ops or OPS_DEFAULT) / "state" / f"farm-{host}.reserved"
+    try:
+        return f.read_text(encoding="utf-8").strip()[:80] or "reserved"
+    except OSError:
+        return None
+
+
+def status_text(st, sha, now, ops=None):
     rows = [f"# farm status {hhmm(now)} (ClaudeWatch farm feeder; origin/main {(sha or '?')[:7]})"]
     for host in HOSTS:
         h = st.get(host) or {}
+        res = OPS_STATE_RESERVED(host, ops)
+        if res is not None:
+            rows.append(f"{host} reserved ({res})")
+            continue
         if not h.get("probed"):
             rows.append(f"{host} unknown")
             continue
@@ -321,6 +335,8 @@ def step(ops, now=None, io=None, dry=False, force=False):
     sha = io.origin_sha()
     lines = []
     for host in HOSTS:
+        if (state / f"farm-{host}.reserved").exists():   # owner 12-14 12:51: a host can be dedicated to one lane; the feeder starts nothing there
+            continue
         try:
             word, line = host_pass(host, st, now, io, sha, dry)
         except Exception as ex:  # noqa: BLE001 - one host's fault never stops the other or the watchdog
@@ -334,7 +350,7 @@ def step(ops, now=None, io=None, dry=False, force=False):
             break
     if not dry:
         save(state / "farm.json", st)
-    (state / "farm-status.txt").write_text(status_text(st, sha, now), encoding="utf-8")
+    (state / "farm-status.txt").write_text(status_text(st, sha, now, ops), encoding="utf-8")
     return (True, "\n".join(l[:240] for l in lines)) if lines else (None, "")
 
 
