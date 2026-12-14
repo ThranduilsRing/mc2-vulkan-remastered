@@ -681,7 +681,8 @@ def run_rows(rows: list, repo: Path, *, install: Path | None = None, jobs: int |
             rp.write_text(json.dumps({"row": s.row, "rc": 0, "tree": tree, "sha": sha, "secs": time.monotonic() - t1, "log": str(logpath)}), encoding="utf-8")
 
     import threading
-    sim, rest = sim_row_split(steps) if merge_jobs() else ([], steps)
+    # Clones cost ~140 s each (parallel, disk-bound; MEASURED 12-14): worth it only beside game rows to overlap with, else serial is faster.
+    sim, rest = sim_row_split(steps) if merge_jobs() and any(s.kind == "game" for s in steps) else ([], steps)
     clones = []
     sim_threads = []
     if len(sim) >= 2:   # a single sim row gains nothing from a clone
