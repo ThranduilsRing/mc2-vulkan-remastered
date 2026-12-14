@@ -46,6 +46,7 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
 sys.path.insert(0, str(ROOT / "scripts"))
 import console_child  # noqa: E402  (windowless console children that still print)
+import safe_rmtree  # noqa: E402
 import stage_root as stages  # noqa: E402  (default staging roots on G:, free-space preflight)
 from configure_ninja import NINJA, find_cmake, under_vcvars  # noqa: E402
 from bootstrap_worktree_build import cache_args  # noqa: E402
@@ -230,8 +231,12 @@ def stage_if_needed(args):
             return stage, 0
         log(f"staged exe differs from the proof exe; restaging {stage}")
     if stage.exists():
-        shutil.rmtree(stage)
+        try:
+            safe_rmtree.safe_rmtree(stage)
+        except safe_rmtree.RefusedDelete as e:
+            return None, fail(str(e))
     stage_install(install, stage, proof_exe)
+    safe_rmtree.mark(stage)
     return stage, 0
 
 

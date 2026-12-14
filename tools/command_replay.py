@@ -39,6 +39,8 @@ def inspect(path: Path) -> dict:
     if not lines or not lines[0].startswith("MC2REPLAY "):
         raise ValueError("invalid replay header")
     fields = lines[0].split()
+    if len(fields) < 2:
+        raise ValueError("invalid replay header")
     version = fields[1]
     if version != "3":
         raise ValueError(f"unsupported replay format version {version}; expected 3")

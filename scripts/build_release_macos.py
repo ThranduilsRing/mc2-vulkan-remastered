@@ -29,6 +29,8 @@ import tempfile
 import zipfile
 from pathlib import Path
 
+import safe_rmtree
+
 def _cc_kw(redirected=False):
     """Console-child rule (scripts/console_child.py): no console window from a consoleless parent."""
     try:
@@ -170,9 +172,13 @@ def bundle(args: argparse.Namespace) -> int:
         raise SystemExit("[macos-release] bundle needs a Mac (otool, install_name_tool, codesign)")
     out: Path = args.out
     if out.exists():
-        shutil.rmtree(out)
+        try:
+            safe_rmtree.safe_rmtree(out, force=args.force)
+        except safe_rmtree.RefusedDelete as e:
+            raise SystemExit(f"[macos-release] {e}")
     lib_out = out / "lib"
     lib_out.mkdir(parents=True)
+    safe_rmtree.mark(out)
     lib_dirs = [d.resolve() for d in args.lib_dir]
     for name in ("mc2", "crashpad_handler"):
         source = args.install / name
@@ -316,6 +322,7 @@ def main() -> int:
     b.add_argument("--lib-dir", type=Path, action="append", required=True, help="where to find the non-system dylibs (searched in order)")
     b.add_argument("--vulkan-sdk", type=Path, required=True, help="LunarG SDK macOS directory (lib/libvulkan.1.dylib, KosmicKrisp)")
     b.add_argument("--out", type=Path, required=True)
+    b.add_argument("--force", action="store_true", help="delete a non-empty --out that this tool did not create")
     p = sub.add_parser("package")
     p.add_argument("--runtime", type=Path, required=True, help="the bundle step's output")
     source = p.add_mutually_exclusive_group(required=True)
