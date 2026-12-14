@@ -218,3 +218,12 @@ def test_the_deterministic_clock_also_seeds_the_simulation_stream(tmp_path):
     assert env.get("MC2_DETERMINISTIC_RNG") == "1"
     env, _ = rvc.build_capture_env(tmp_path / "bm.json", tmp_path, 431, 30, False, None)
     assert "MC2_DETERMINISTIC_RNG" not in env
+
+
+def test_freeze_movers_is_written_per_launch_and_off_by_default(tmp_path):
+    rvc = _load("scripts/run_visual_capture.py", "run_visual_capture_freeze_under_test")
+    env, _ = rvc.build_capture_env(tmp_path / "bm.json", tmp_path, 431, 30, True, None)
+    assert "MC2_UI_COMMAND_FILE" not in env
+    env, _ = rvc.build_capture_env(tmp_path / "bm.json", tmp_path, 431, 30, True, None, 400)
+    assert Path(env["MC2_UI_COMMAND_FILE"]).read_text(encoding="utf-8") == "freeze_movers on 400\n"
+    assert env["MC2_TEST_SPAWN"] == "1"
