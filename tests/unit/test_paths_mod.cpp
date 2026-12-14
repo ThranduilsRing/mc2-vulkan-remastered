@@ -624,8 +624,7 @@ TEST_CASE("mod-index cache: a truncated cache (short count or torn last row) is 
 			REQUIRE(!all.empty());
 			all.pop_back();                            // drop the final newline: a torn last row
 		} else {
-			all.replace(countAt, all.find('
-', countAt) - countAt, "count 9");   // declares more rows than exist
+			all.replace(countAt, all.find('\n', countAt) - countAt, "count 9");   // declares more rows than exist
 		}
 		{
 			FILE *fp = fopen(cachePath.c_str(), "wb");
@@ -645,6 +644,36 @@ TEST_CASE("mod-index cache: a truncated cache (short count or torn last row) is 
 		removeJsonTree();
 		_putenv_s(kEnvRebuildCache, "");
 	}
+}
+TEST_CASE("mod VFS: Enumerate/ModDisplayName snapshot under the layer lock and callbacks may look up owners")
+{
+	removeJsonTree();
+	_mkdir(kJsonModsRoot);
+	_mkdir(jsonBase().c_str());
+	_mkdir((jsonBase() + "/data").c_str());
+	_mkdir((jsonBase() + "/data/mvh_scratch_data").c_str());
+	writeFile(jsonBase() + "/" + kModRelPath, "FROM-ENUM-MOD");
+
+	_putenv_s(kEnvModDeps, "");
+	_putenv_s(kEnvRebuildCache, "1");
+	setActiveMod(kJsonFolder);
+	InitModSearchPaths(kJsonModsRoot);
+	_putenv_s(kEnvRebuildCache, "");
+
+	struct Seen { int calls = 0; bool owned = true; } seen;
+	EnumerateModFiles("data/mvh_scratch_data/", [](const char* key, void* u) {
+		auto* s = static_cast<Seen*>(u);
+		++s->calls;
+		s->owned = s->owned && LookupModOwner(key) != nullptr;   // re-enters the layer lock: must not deadlock
+	}, &seen);
+	CHECK(seen.calls >= 1);
+	CHECK(seen.owned);
+	CHECK(ModDisplayName(kJsonFolder) == std::string(kJsonFolder));   // no mod.json: falls back to the id
+
+	setActiveMod(nullptr);
+	InitModSearchPaths(kJsonModsRoot);
+	_putenv_s(kEnvModDeps, "");
+	removeJsonTree();
 }
 TEST_CASE("mod VFS layer 0: a .scratch override wins; a planted duplicate is reported on fresh walk and on cache hit")
 {
