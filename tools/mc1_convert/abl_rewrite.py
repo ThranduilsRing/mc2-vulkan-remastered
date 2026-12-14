@@ -68,6 +68,18 @@ function mc1SetSalvage(integer Obj, integer Component, integer Count);
 
 endfunction;
 
+function mc1SetTrainSpeed(integer Obj, real Speed);
+
+	var
+
+		integer Unused;
+
+	code
+
+		Unused = Obj;
+
+endfunction;
+
 """
 
 # Verbatim port of the orders library Patrol, renamed: the stock corebrain library also defines "patrol"
@@ -177,7 +189,8 @@ endfunction;
 """
 
 _RENAMES = {"patrol": "mc1Patrol", "setcaptureable": "setCapturable", "isdeadorfled": "mc1IsDeadOrFled",
-            "setpotentialcontact": "mc1SetPotentialContact", "setsalvage": "mc1SetSalvage"}
+            "setpotentialcontact": "mc1SetPotentialContact", "setsalvage": "mc1SetSalvage",
+            "settrainspeed": "mc1SetTrainSpeed"}
 _INT = re.compile(r"^\s*(\d+)\s*$")
 
 
@@ -262,7 +275,7 @@ def rewrite_mission(src: str, anchors: dict, includes: dict[str, str]) -> tuple[
 
 def rewrite_brain(src: str, includes: dict[str, str], anchors: dict | None = None) -> tuple[str, RewriteReport]:
     out, report = _rewrite(src, anchors or {}, False)
-    if {"isdeadorfled", "setpotentialcontact", "setsalvage"} & set(report.renamed_calls):
+    if {"isdeadorfled", "setpotentialcontact", "setsalvage", "settrainspeed"} & set(report.renamed_calls):
         out = _inject_helpers(out)
     if "patrol" in report.renamed_calls:
         out = _inject_helpers(out, MC1_PATROL)
