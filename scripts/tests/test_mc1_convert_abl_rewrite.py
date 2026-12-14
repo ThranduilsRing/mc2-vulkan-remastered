@@ -85,3 +85,10 @@ def test_real_1_1init():
     assert "getterrainobjectpartid(148,190)" in out
     assert rep.renamed_calls["setcaptureable"] == 2
     assert rep.renamed_calls["setpotentialcontact"] == 8
+
+
+def test_setsalvage_becomes_noop_helper():
+    src = "module M : integer;\nfunction f;\ncode\n  setSalvage(x,120,2);\nendfunction;\ncode\nendmodule.\n"
+    out, rep = abl_rewrite.rewrite_mission(src, {}, {})
+    assert "mc1SetSalvage(x,120,2)" in out and "function mc1SetSalvage" in out
+    assert rep.renamed_calls == {"setsalvage": 1}

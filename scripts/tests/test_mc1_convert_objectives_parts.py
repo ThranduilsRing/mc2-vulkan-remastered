@@ -63,6 +63,7 @@ def test_m0101_parts(mission):
     assert p["playerpart"].value is True and p["teamid"].value == 0
     assert (p["positionx"].value, p["positiony"].value) == (-3450.0, 2900.0)
     assert p["objectprofile"].value == "PM207300" and p["controldatatype"].value == 1
+    assert p["squadnum"].value == 18 and list(p["indicesofalternatives"].value) == [-1] * 15
     assert list(doc.get("Commander0Group:0", "Mates")) == [18, 19, 20] + [0] * 9
     assert doc.get("Commander1Group:0", "Mates")[0] == 1
 

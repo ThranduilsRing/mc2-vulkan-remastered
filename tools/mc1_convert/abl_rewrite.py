@@ -3,7 +3,8 @@
 Rules: getTerrainObjectPartID(block, vertex) -> (cell row, cell col) through the anchor
 manifest; isDeadOrFled -> mc1IsDeadOrFled (module-local port of the stock library function);
 setCaptureable -> setCapturable; setPotentialContact -> mc1SetPotentialContact (MC2 has no
-such native, the helper is a no-op); #include_ names -> naming.include_name.
+such native, the helper is a no-op); setSalvage -> no-op helper (the native's stub unbalances the
+ABL stack at runtime; salvage is out of v1 scope); #include_ names -> naming.include_name.
 """
 
 from __future__ import annotations
@@ -55,10 +56,22 @@ function mc1SetPotentialContact(integer Obj, integer Value);
 
 endfunction;
 
+function mc1SetSalvage(integer Obj, integer Component, integer Count);
+
+	var
+
+		integer Unused;
+
+	code
+
+		Unused = Obj + Component + Count;
+
+endfunction;
+
 """
 
 _RENAMES = {"setcaptureable": "setCapturable", "isdeadorfled": "mc1IsDeadOrFled",
-            "setpotentialcontact": "mc1SetPotentialContact"}
+            "setpotentialcontact": "mc1SetPotentialContact", "setsalvage": "mc1SetSalvage"}
 _INT = re.compile(r"^\s*(\d+)\s*$")
 
 
@@ -143,7 +156,7 @@ def rewrite_mission(src: str, anchors: dict, includes: dict[str, str]) -> tuple[
 
 def rewrite_brain(src: str, includes: dict[str, str]) -> tuple[str, RewriteReport]:
     out, report = _rewrite(src, {}, False)
-    if {"isdeadorfled", "setpotentialcontact"} & set(report.renamed_calls):
+    if {"isdeadorfled", "setpotentialcontact", "setsalvage"} & set(report.renamed_calls):
         out = _inject_helpers(out)
     return out, report
 
