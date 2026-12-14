@@ -37,6 +37,8 @@ from datetime import datetime
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+import merge_lease  # noqa: E402
 OPS_DEFAULT = os.environ.get("MC2_OPS_DIR", "A:/Games/mc2-ops")  # drive-path: ok
 MAIN_ROOT = Path(os.environ.get("MC2_WD_MAIN", "A:/Games/mc2-maintools"))  # drive-path: ok
 LIMITS = {"impl": 3, "integration": 1, "urgent": 1, "flex": 1}
@@ -45,6 +47,7 @@ MERGE_INVENTORY_MAX = 3
 MERGE_READY_AGE_S = 300     # a READY line this old with no live merge starts one (owner 12-14 07:40, fast merges)
 MERGE_HB_LIVE_S = 900       # a merge heartbeat younger than this means a merge session is alive
 READY_LINE = re.compile(r"^\s*READY\b")
+RECOVERY_LINE = re.compile(r"\brecovery\b", re.I)   # a READY line naming recovery work (the fix for a RED main) is the only merge a MERGE_BLOCKED main admits
 INVENTORY_CAPPED = ("impl", "flex")   # urgent and integration lanes are never held by the ready-to-merge cap (they drain the queue / fix main)
 NEVER = re.compile(r"^(await|draft|look|hold)", re.I)
 DONE_SKIP = re.compile(r"\b(DONE|SKIP|MERGED)\b")
@@ -198,7 +201,7 @@ def real_trigger() -> tuple[bool, str]:
 
 # ------------------------------------------------------------------------------------------------------------- decision (pure)
 def decide(ready: list[dict], running: list[dict], slots: list[dict] | None, blocked: bool, inventory: int, refused: bool,
-           alive=pid_alive) -> dict:
+           alive=pid_alive, merge_leased: bool = False) -> dict:
     """-> {"action": "launch"|"idle", "brief": b|None, "why": str, "free": [...], "skipped": [...]}. Never touches the disk."""
     def idle(why, free=(), skipped=()):
         return {"action": "idle", "brief": None, "why": why, "free": list(free), "skipped": list(skipped)}
@@ -210,7 +213,9 @@ def decide(ready: list[dict], running: list[dict], slots: list[dict] | None, blo
     busy = [s for s in slots if not s["free"] and not s["retiring"] and not s["stale"]]
     live = [r for r in running if not str(r["header"].get("pid") or "").isdigit() or alive(int(r["header"]["pid"]))]   # hand-started (pid "manual") counts until `finish`
     by_class = {c: sum(1 for r in live if r["class"] == c) for c in LIMITS}
-    by_class["impl"] += max(0, len(busy) - len(live))   # busy slots the dispatcher did not start are the orchestrator's impl lanes
+    by_class["impl"] += max(0, len(busy) - len(live) - (1 if merge_leased else 0))   # busy slots the dispatcher did not start are the orchestrator's impl lanes (the merge session's slot is not)
+    if merge_leased and not by_class["integration"]:
+        by_class["integration"] = 1   # an automated or hand-started merge holds the integration slot even though it has no running brief
     if not free:
         return idle("no free slot")
     if len(busy) >= CAP:
@@ -237,13 +242,14 @@ def decide(ready: list[dict], running: list[dict], slots: list[dict] | None, blo
 
 
 # ------------------------------------------------------------------------------------------------------------- auto-start merge
-def merge_ready_lines(q: Q) -> list[str]:
-    """Open `READY ...` lines of merge-queue.txt (not DONE/SKIP/MERGED, not LOOK/HOLD-OWNER)."""
+def merge_ready_lines(q: Q, blocked: bool = False) -> list[str]:
+    """Open `READY ...` lines of merge-queue.txt (not DONE/SKIP/MERGED, not LOOK/HOLD-OWNER). While main is RED/UNVERIFIED (`blocked`) only recovery work counts."""
     try:
         lines = q.mq.read_text(encoding="utf-8-sig", errors="replace").splitlines()
     except OSError:
         return []
-    return [x.strip() for x in lines if READY_LINE.match(x) and not DONE_SKIP.search(x) and not OWNER_HOLD.search(x)]
+    return [x.strip() for x in lines if READY_LINE.match(x) and not DONE_SKIP.search(x) and not OWNER_HOLD.search(x)
+            and (not blocked or RECOVERY_LINE.search(x))]
 
 
 def line_key(line: str) -> str:
@@ -320,11 +326,19 @@ def merge_prompt(window: str, ops: Path) -> str:
             f"arrived meanwhile in the same window; `lanes.py hb {window} done` when finished.")
 
 
-def do_merge_launch(q: Q, now: float, claim=None, start=None) -> tuple[bool, str]:
-    claim, start = claim or real_claim, start or real_start
-    window = "merge-" + datetime.fromtimestamp(now).strftime("%m%d-%H%M")
+def real_release(slot: str) -> None:
+    run(PY + [str(MAIN_ROOT / "tools" / "lane_slot.py"), "release", slot], 300, cwd=str(MAIN_ROOT))
+
+
+def do_merge_launch(q: Q, now: float, claim=None, start=None, release=None) -> tuple[bool, str]:
+    claim, start, release = claim or real_claim, start or real_start, release or real_release
+    window = "merge-" + datetime.fromtimestamp(now).strftime("%m%d-%H%M%S")   # seconds: two launches in one minute never share a window name
+    got, lease = merge_lease.acquire(str(q.ops), window, now=now)   # BEFORE the slot claim (up to 15 min): a second pass must see this one
+    if not got:
+        return False, f"merge lease held by {lease.get('window') or lease.get('session')}: not launching a second merge"
     ok, slot_path = claim("claude/" + window)
     if not ok:
+        merge_lease.release(str(q.ops), lease["session"])
         q.refused.write_text(f"claim failed for {window}: {slot_path}\n", encoding="utf-8")
         w135(q, f"REFUSED {window}: slot claim failed: {slot_path[:120]}", now)
         return False, f"merge claim failed: {slot_path}"
@@ -334,9 +348,12 @@ def do_merge_launch(q: Q, now: float, claim=None, start=None) -> tuple[bool, str
     try:
         pid = start([exe, "-p", "--model", "sonnet", "--permission-mode", pm, "--agent", "mc2-merge", merge_prompt(window, q.ops)], slot_path, scratch / f"{window}.log")
     except OSError as ex:
+        release(Path(slot_path).name)   # the failed launch must not strand the slot or the lease
+        merge_lease.release(str(q.ops), lease["session"])
         q.refused.write_text(f"merge launch failed: {ex}\n", encoding="utf-8")
-        w135(q, f"REFUSED {window}: launch failed: {str(ex)[:120]}; slot {slot_path} claimed, release it", now)
+        w135(q, f"REFUSED {window}: launch failed: {str(ex)[:120]}; slot {Path(slot_path).name} released", now)
         return False, f"merge launch failed: {ex}"
+    merge_lease.handoff(str(q.ops), lease["session"], pid, window, now)
     hbd = q.state / "hb"
     hbd.mkdir(parents=True, exist_ok=True)   # first heartbeat from the dispatcher: a second pass cannot double-launch before the agent writes its own
     (hbd / window).write_text(json.dumps({"at": datetime.fromtimestamp(now).astimezone().isoformat(), "note": "launched by dispatch"}), encoding="utf-8")
@@ -470,12 +487,13 @@ def do_launch(q: Q, d: dict, now: float, claim=real_claim, start=real_start) -> 
     return True, f"launched {b['name']} in {Path(slot_path).name} pid {pid}"
 
 
-def merge_step(q: Q, mode: str, now: float, slots, alive, claim, start, logged_in, trigger):
-    """Auto-start merge pass (before lane dispatch; the merge is the integration slot, never held by lane WIP). -> a step() result when it acted, else None."""
-    open_seen = track_ready(q, merge_ready_lines(q), now)
+def merge_step(q: Q, mode: str, now: float, slots, alive, claim, start, logged_in, trigger, blocked: bool = False):
+    """Auto-start merge pass (before lane dispatch; the merge is the integration slot, never held by lane WIP). -> a step() result when it acted, else None.
+    A RED/UNVERIFIED main (`blocked`) admits only recovery READY lines."""
+    open_seen = track_ready(q, merge_ready_lines(q, blocked), now)
     meta = load_meta(q)
     pid = meta.get("merge_pid")
-    live = bool(isinstance(pid, int) and alive(pid))
+    live = bool(isinstance(pid, int) and alive(pid)) or merge_lease.held(str(q.ops), now) is not None
     d = decide_merge(open_seen, merge_hb_age(q, now), live, read_queue(q, q.running), slots, q.refused.exists(), now, alive)
     if d["action"] != "launch":
         return None
@@ -508,11 +526,12 @@ def step(ops=OPS_DEFAULT, mode=None, now=None, slots=None, blocked=None, alive=p
     mode = {"1": "auto", "on": "auto"}.get(mode, mode)
     q = Q(ops)
     slots = read_slots() if slots is None else slots
-    mres = merge_step(q, mode, now, slots, alive, claim, start, logged_in, trigger)
+    blocked = q.blocked.exists() if blocked is None else blocked
+    mres = merge_step(q, mode, now, slots, alive, claim, start, logged_in, trigger, blocked)
     if mres is not None:
         return mres
-    d = decide(read_queue(q, q.ready), read_queue(q, q.running), slots, q.blocked.exists() if blocked is None else blocked, merge_inventory(q),
-               q.refused.exists(), alive)
+    d = decide(read_queue(q, q.ready), read_queue(q, q.running), slots, blocked, merge_inventory(q),
+               q.refused.exists(), alive, merge_lease.held(str(q.ops), now) is not None)
     if d["action"] != "launch":
         if q.wake.exists():
             q.wake.unlink()
@@ -571,7 +590,8 @@ def main(argv=None) -> int:
     q = Q(a.ops_dir)
     if a.cmd == "status":
         slots = read_slots()
-        d = decide(read_queue(q, q.ready), read_queue(q, q.running), slots, q.blocked.exists(), merge_inventory(q), q.refused.exists())
+        d = decide(read_queue(q, q.ready), read_queue(q, q.running), slots, q.blocked.exists(), merge_inventory(q), q.refused.exists(),
+                   merge_leased=merge_lease.held(str(q.ops)) is not None)
         print(f"{d['action']}: {d['why']}" + (f" -> {d['brief']['name']}" if d["brief"] else ""))
         for s in d["skipped"]:
             print("  skipped " + s)
@@ -585,6 +605,11 @@ def main(argv=None) -> int:
         print(f"no such brief: {a.brief}")
         return 1
     if a.cmd == "started":
+        if src["class"] == "integration":
+            lease = merge_lease.held(str(q.ops))
+            if lease:
+                print(f"merge lease held by {lease.get('window') or lease.get('session')}: not starting a second integration lane")
+                return 1
         move_brief(q, src, q.running, {"slot": a.slot, "pid": a.pid or "manual", "started": datetime.now().isoformat(timespec="seconds")})
         w135(q, f"STARTED {src['name']} slot {a.slot} (by the orchestrator)")
         if q.wake.exists():
