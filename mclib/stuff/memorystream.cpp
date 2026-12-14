@@ -278,6 +278,9 @@ MemoryStream&
 	Check_Pointer(ptr);
 	Verify(number_of_bytes > 0);
 
+	// A fixed-buffer stream cannot grow: a write that does not fit is dropped instead of running past the buffer.
+	if (number_of_bytes > GetBytesRemaining())
+		return *this;
 	Mem_Copy(GetPointer(), ptr, number_of_bytes, GetBytesRemaining());
 	AdvancePointer(static_cast<DWORD>(number_of_bytes));
 	return *this;
