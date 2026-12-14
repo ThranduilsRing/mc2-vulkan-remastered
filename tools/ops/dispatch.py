@@ -13,7 +13,7 @@ Queue layout (A:/Games/mc2-ops/queue/; lane-queue.md stays the human view and na
                          `class: look`, `look: yes` and `status:` AWAIT* / DRAFT are NEVER launched (OPERATING-MODEL: owner items, LOOK).
   running/<NN>-<name>.md the brief plus `slot:`, `pid:`, `started:` header lines.   done/  finished briefs.
 
-Gates (OPERATING-MODEL section 3), all must hold: a free slot (lane_slot status), live busy slots < cap 6, class limits (3 impl / 1 integration /
+Gates (OPERATING-MODEL section 3), all must hold: a free slot (lane_slot status), live busy PC slots < cap 6 (a `host: laptop|mac` lane is outside the cap, WIP limits and inventory; one per host), class limits (3 impl / 1 integration /
 1 urgent / 1 flex; busy slots the dispatcher did not start count as impl, the orchestrator launches those), ready-to-merge inventory < 3 for
 impl/flex, main not RED (state/MERGE_BLOCKED blocks everything except urgent/integration).
 
@@ -41,7 +41,8 @@ OPS_DEFAULT = os.environ.get("MC2_OPS_DIR", "A:/Games/mc2-ops")  # drive-path: o
 MAIN_ROOT = Path(os.environ.get("MC2_WD_MAIN", "A:/Games/mc2-maintools"))  # drive-path: ok
 LIMITS = {"impl": 3, "integration": 1, "urgent": 1, "flex": 1}
 CAP = 6
-MERGE_INVENTORY_MAX = 3
+FARM_HOSTS = ("laptop", "mac")   # owner 12-14 13:10: lanes whose work runs on the laptop or the Mac (`host:` header) do not count against the PC cap
+MERGE_INVENTORY_MAX = 10    # owner 12-14 12:31: merges are the bottleneck, idle lanes are not OK (was 3)
 MERGE_READY_AGE_S = 300     # a READY line this old with no live merge starts one (owner 12-14 07:40, fast merges)
 MERGE_HB_LIVE_S = 900       # a merge heartbeat younger than this means a merge session is alive
 READY_LINE = re.compile(r"^\s*READY\b")
@@ -97,6 +98,12 @@ def is_tooling(b: dict) -> bool:
     the merge up, so the ready-to-merge cap must not hold it (its tips ride the same batch)."""
     h = b["header"]
     return (h.get("tooling") or "").lower() in ("yes", "true", "1") or (h.get("kind") or "").lower() == "tooling"
+
+
+def farm_host(b: dict) -> str:
+    """`host: laptop|mac` header -> that host (the lane's work runs there, so it is outside the PC cap), else ''."""
+    h = (b["header"].get("host") or "").strip().lower()
+    return h if h in FARM_HOSTS else ""
 
 
 def launchable(b: dict) -> tuple[bool, str]:
@@ -209,17 +216,27 @@ def decide(ready: list[dict], running: list[dict], slots: list[dict] | None, blo
     free = [s["slot"] for s in slots if s["free"]]
     busy = [s for s in slots if not s["free"] and not s["retiring"] and not s["stale"]]
     live = [r for r in running if not str(r["header"].get("pid") or "").isdigit() or alive(int(r["header"]["pid"]))]   # hand-started (pid "manual") counts until `finish`
-    by_class = {c: sum(1 for r in live if r["class"] == c) for c in LIMITS}
-    by_class["impl"] += max(0, len(busy) - len(live))   # busy slots the dispatcher did not start are the orchestrator's impl lanes
+    farm_live = {farm_host(r) for r in live if farm_host(r)}
+    pc_live = [r for r in live if not farm_host(r)]
+    pc_busy = len(busy) - sum(1 for r in live if farm_host(r))
+    by_class = {c: sum(1 for r in pc_live if r["class"] == c) for c in LIMITS}
+    by_class["impl"] += max(0, pc_busy - len(pc_live))   # busy slots the dispatcher did not start are the orchestrator's impl lanes
     if not free:
         return idle("no free slot")
-    if len(busy) >= CAP:
-        return idle(f"{len(busy)} live busy slots >= cap {CAP}", free)
     skipped = []
     for b in ready:
         ok, why = launchable(b)
         if not ok:
             skipped.append(f"{b['name']}: {why}")
+            continue
+        host = farm_host(b)
+        if host:   # farm lane: outside the PC cap, WIP limits and merge inventory; one live lane per host
+            if host in farm_live:
+                skipped.append(f"{b['name']}: {host} already has a live lane")
+                continue
+            return {"action": "launch", "brief": b, "why": f"slot free + READY {host} lane (outside the PC cap)", "free": free, "skipped": skipped}
+        if pc_busy >= CAP:
+            skipped.append(f"{b['name']}: {pc_busy} live PC lanes >= cap {CAP}")
             continue
         c = b["class"]
         over = by_class[c] >= LIMITS[c]
