@@ -759,6 +759,7 @@ void GlobalMap::calcSpecialAreas (MissionMapCellInfo* mapData) {
 
 	bool areaLogged[64000];
 	memset(areaLogged, false, 64000);
+	std::vector<bool> areaFullLogged(64000, false);
 	long biggestID = -1;
 	long smallestID = 99999;
 	std::mdspan<short, std::dextents<std::size_t, 2>> areaView(areaMap, static_cast<std::size_t>(height), static_cast<std::size_t>(width));
@@ -779,9 +780,10 @@ void GlobalMap::calcSpecialAreas (MissionMapCellInfo* mapData) {
 						}
 						areaView[r, c] = ID;
 						GameMap->setBuildGate(r, c, true);
-						specialAreas[ID].cells[specialAreas[ID].numCells][0] = r;
-						specialAreas[ID].cells[specialAreas[ID].numCells][1] = c;
-						specialAreas[ID].numCells++;
+						if (!appendSpecialAreaCell(specialAreas[ID], r, c) && !areaFullLogged[ID]) {
+							areaFullLogged[ID] = true;
+							MC2_LOG(Io, Warn, "move: special area {} has more than {} cells; extra cells are not recorded", ID, MAX_CELLS_PER_SUB_AREA);
+						}
 						break;
 					case SPECIAL_WALL:
 						if (!areaLogged[ID]) {
@@ -792,9 +794,10 @@ void GlobalMap::calcSpecialAreas (MissionMapCellInfo* mapData) {
 						}
 						areaView[r, c] = ID;
 						GameMap->setBuildWall(r, c, true);
-						specialAreas[ID].cells[specialAreas[ID].numCells][0] = r;
-						specialAreas[ID].cells[specialAreas[ID].numCells][1] = c;
-						specialAreas[ID].numCells++;
+						if (!appendSpecialAreaCell(specialAreas[ID], r, c) && !areaFullLogged[ID]) {
+							areaFullLogged[ID] = true;
+							MC2_LOG(Io, Warn, "move: special area {} has more than {} cells; extra cells are not recorded", ID, MAX_CELLS_PER_SUB_AREA);
+						}
 						break;
 					case SPECIAL_LAND_BRIDGE:
 						if (!areaLogged[ID]) {
@@ -805,9 +808,10 @@ void GlobalMap::calcSpecialAreas (MissionMapCellInfo* mapData) {
 						}
 						areaView[r, c] = ID;
 						GameMap->setBuildLandBridge(r, c, true);
-						specialAreas[ID].cells[specialAreas[ID].numCells][0] = r;
-						specialAreas[ID].cells[specialAreas[ID].numCells][1] = c;
-						specialAreas[ID].numCells++;
+						if (!appendSpecialAreaCell(specialAreas[ID], r, c) && !areaFullLogged[ID]) {
+							areaFullLogged[ID] = true;
+							MC2_LOG(Io, Warn, "move: special area {} has more than {} cells; extra cells are not recorded", ID, MAX_CELLS_PER_SUB_AREA);
+						}
 						break;
 				}
 			}
