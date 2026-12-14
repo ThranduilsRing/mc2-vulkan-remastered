@@ -2,13 +2,13 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from .errors import ConvertError
 from .geom import anchor_cell, cell_center_world, terrain_part_id, vertex_of
 from .obj import ObjRecord
 
-ANCHOR_CLASSES = frozenset({1, 18, 21})
+ANCHOR_CLASSES = frozenset({1, 18, 21, 22})
 # free-cell order within a 3x3 tile, relative to the tile origin (the centre is the anchor cell)
 _FREE_ORDER = ((0, 0), (0, 1), (0, 2), (1, 0), (1, 2), (2, 0), (2, 1), (2, 2))
 
@@ -68,12 +68,26 @@ def place(records: list[ObjRecord], side: int, stand_ins: dict, referenced: set[
             if anchored:
                 anchors[key] = Anchor(block, vertex, cell, pid, r.obj_id, x, y)
 
+    fallback = stand_ins.get("anchor_fallback_type")
     for key in sorted(referenced):
         a = anchors.get(key)
         if a is None:
-            raise ConvertError(f"referenced anchor {key} has no placeable record")
+            # No object at the tile: the script asks about an empty cell. Keep the cell's part id (the engine
+            # finds no object there, as MC1 did) so the module still compiles, and report it.
+            block, vertex = key
+            ar, ac = anchor_cell(*vertex_of(block, vertex, bps))
+            x, y = cell_center_world(ar, ac, side)
+            anchors[key] = Anchor(block, vertex, (ar, ac), terrain_part_id(ar, ac, cell_width), -1, x, y)
+            warnings.append(f"dangling anchor {key}: no object at the tile")
+            continue
         if _class_of(stand_ins, a.mc1_id) not in ANCHOR_CLASSES:
-            raise ConvertError(
-                f"anchor {key}: winner object {a.mc1_id} has class {_class_of(stand_ins, a.mc1_id)}, "
-                f"not a building or turret")
+            if fallback is None:
+                raise ConvertError(
+                    f"anchor {key}: winner object {a.mc1_id} has class {_class_of(stand_ins, a.mc1_id)}, "
+                    f"not a building or turret")
+            # an objective on a prop (lamp post): make it a destructible building so it can be met
+            warnings.append(f"anchor {key}: prop {a.mc1_id} replaced by building type {fallback}")
+            for i, p in enumerate(placements):
+                if p.mc1_id == a.mc1_id and p.cell == a.cell:
+                    placements[i] = replace(p, mc2_type=fallback)
     return placements, anchors, warnings

@@ -10,10 +10,13 @@ from .naming import brain_name
 
 def _profile(stand_ins: dict, profile: str) -> dict:
     table = {k.upper(): v for k, v in stand_ins["profiles"].items()}
-    try:
-        return table[profile.upper()]
-    except KeyError:
-        raise ConvertError(f"no stand-in for MC1 object profile {profile!r}") from None
+    hit = table.get(profile.upper())
+    if hit is not None:
+        return hit
+    fallback = stand_ins.get("profile_fallback")
+    if not fallback:
+        raise ConvertError(f"no stand-in for MC1 object profile {profile!r}")
+    return fallback.get(profile.upper()[:2], fallback["*"])
 
 
 def warrior_part_blocks(m: Mc1Mission, stand_ins: dict) -> list[FitBlock]:

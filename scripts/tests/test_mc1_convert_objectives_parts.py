@@ -71,3 +71,13 @@ def test_m0101_parts(mission):
 def test_unknown_profile_is_error(mission):
     with pytest.raises(ConvertError):
         parts.warrior_part_blocks(mission, {"profiles": {}, "pilots": {"*": "x"}})
+
+
+def test_unlisted_profiles_fall_back_by_prefix():
+    import json
+    from pathlib import Path
+    from tools.mc1_convert.parts import _profile
+    si = json.loads((Path(__file__).parents[2] / "tools/mc1_convert/stand_ins.json").read_text())
+    assert _profile(si, "PM999900")["csv"] == "Werewolf"
+    for name in ("PV99900", "PE000003", "trainone", "engine"):
+        assert _profile(si, name)["profile"].lower() == "pv20500"

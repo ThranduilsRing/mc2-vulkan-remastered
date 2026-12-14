@@ -154,8 +154,8 @@ def rewrite_mission(src: str, anchors: dict, includes: dict[str, str]) -> tuple[
     return _rewrite(src, anchors, True)
 
 
-def rewrite_brain(src: str, includes: dict[str, str]) -> tuple[str, RewriteReport]:
-    out, report = _rewrite(src, {}, False)
+def rewrite_brain(src: str, includes: dict[str, str], anchors: dict | None = None) -> tuple[str, RewriteReport]:
+    out, report = _rewrite(src, anchors or {}, False)
     if {"isdeadorfled", "setpotentialcontact", "setsalvage"} & set(report.renamed_calls):
         out = _inject_helpers(out)
     return out, report
