@@ -1,6 +1,16 @@
 #include "doctest.h"
 #include "mission.h"
 #include "weaponbolt.h"
+
+TEST_CASE("weapon bolt master id is bounded above and below before indexing the master list")
+{
+    CHECK(weaponBoltMasterIdInRange(0, 5));
+    CHECK(weaponBoltMasterIdInRange(4, 5));
+    CHECK_FALSE(weaponBoltMasterIdInRange(5, 5));
+    CHECK_FALSE(weaponBoltMasterIdInRange(-1, 5));
+    CHECK_FALSE(weaponBoltMasterIdInRange(2147483647, 5));
+    CHECK_FALSE(weaponBoltMasterIdInRange(0, 0)); // offline decoders: empty master list
+}
 #include "carnage.h"
 #include "collsn.h"
 #include "weaponfx.h"

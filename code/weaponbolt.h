@@ -189,6 +189,12 @@ struct _WeaponBoltData : public GameObjectData
 };
 using WeaponBoltData = _WeaponBoltData;
 
+// A bolt record accepts any int32 masterId on read; bound it before indexing MasterComponent::masterList.
+inline bool weaponBoltMasterIdInRange(long masterId, long numComponents)
+{
+	return masterId >= 0 && masterId < numComponents;
+}
+
 class WeaponBolt : public GameObject
 {
 	//Data Members
@@ -376,7 +382,7 @@ class WeaponBolt : public GameObject
 				glm::vec3 targetLoc;
 				targetLoc = ObjectManager->getByWatchID(targetWID)->getPosition();
 				setTargetPosition(targetLoc);
-				if (weaponShot.masterId < 0 || MasterComponent::masterList[weaponShot.masterId].getForm() != COMPONENT_FORM_WEAPON_MISSILE)
+				if (!isMissileMaster())
 					targetWID = 0;
 			}
 
@@ -430,6 +436,12 @@ class WeaponBolt : public GameObject
 		void CopyTo (WeaponBoltData *data);
 
 		void finishNow (void);
+
+		bool isMissileMaster (void) const
+		{
+			return weaponBoltMasterIdInRange(weaponShot.masterId, MasterComponent::numComponents) &&
+				MasterComponent::masterList[weaponShot.masterId].getForm() == COMPONENT_FORM_WEAPON_MISSILE;
+		}
 
         // Slot generations distinguish pool reuse without changing combat or save records.
         mc2::CombatTrace combatTrace;

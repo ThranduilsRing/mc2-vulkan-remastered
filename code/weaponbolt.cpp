@@ -414,7 +414,7 @@ void WeaponBolt::armRetireDeadline()
 // Each projectile owns its share of the rack damage and can be intercepted independently.
 void WeaponBolt::splitSalvo(GameObjectPtr source, GameObjectPtr dest, long sourceHS, long targetHS)
 {
-	if (weaponShot.masterId < 0) return;
+	if (!weaponBoltMasterIdInRange(weaponShot.masterId, MasterComponent::numComponents)) return;
 	auto& component = MasterComponent::masterList[weaponShot.masterId];
 	if (component.getForm() != COMPONENT_FORM_WEAPON_MISSILE || component.isDefensiveWeapon()) return;
 	const long count = std::min<long>(component.getWeaponRackSize(), mc2::components::kMaxRack);
@@ -452,7 +452,7 @@ void WeaponBolt::submitDamage(GameObjectPtr target)
 void WeaponBolt::applySoftSplash(const glm::vec3& at, GameObjectWatchID directWID)
 {
     const auto* type = static_cast<WeaponBoltType*>(getObjectType());
-    if ((MPlayer && !MPlayer->isServer()) || weaponShot.masterId < 0 ||
+    if ((MPlayer && !MPlayer->isServer()) || !weaponBoltMasterIdInRange(weaponShot.masterId, MasterComponent::numComponents) ||
         !soft_splash::eligible(MasterComponent::masterList[weaponShot.masterId].getForm() ==
             COMPONENT_FORM_WEAPON_MISSILE, type->isBeam, type->areaEffectDmg, type->areaEffectRad)) return;
     auto* attacker = ObjectManager->getByWatchID(ownerWID);
@@ -746,13 +746,13 @@ void WeaponBolt::finishNow (void)
 			((static_cast<WeaponBoltTypePtr>(getObjectType()))->areaEffectRad > 0.0f))
 		{
 			// The located target takes one hit; the explosion still damages neighbours.
-			float areaDmg = weaponShot.masterId >= 0 && MasterComponent::masterList[weaponShot.masterId].getForm() == COMPONENT_FORM_WEAPON_MISSILE
-				? weaponShot.damage : (static_cast<WeaponBoltTypePtr>(getObjectType()))->areaEffectDmg;
+			float areaDmg = isMissileMaster()
+				?weaponShot.damage : (static_cast<WeaponBoltTypePtr>(getObjectType()))->areaEffectDmg;
 
 			//Create the explosion here.  HIT or MISS, its the same one!!
 			// Damage is done by explosion NOT by hit!
 			auto* explosion = ObjectManager->createExplosion((static_cast<WeaponBoltTypePtr>(getObjectType()))->hitEffectObjNum,
-											nullptr,*targetPosition,
+											nullptr,(targetPosition ? *targetPosition : position),
 											areaDmg,
 											(static_cast<WeaponBoltTypePtr>(getObjectType()))->areaEffectRad);
 			deliverAimedAreaHit(explosion);
