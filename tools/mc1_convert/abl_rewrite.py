@@ -70,7 +70,113 @@ endfunction;
 
 """
 
-_RENAMES = {"setcaptureable": "setCapturable", "isdeadorfled": "mc1IsDeadOrFled",
+# Verbatim port of the orders library Patrol, renamed: the stock corebrain library also defines "patrol"
+# (case-insensitive) with another signature and shadows it, so MC1 Patrol calls fail to compile.
+MC1_PATROL = """\
+function mc1Patrol(path thisPath, integer Steps, integer PatrolType, integer Cycles) : integer;
+
+	var
+
+		integer	PathStep;
+		position	MovePoint;
+		integer	MoveResult;
+		integer	CompleteCycles;
+		integer Direction;
+
+	code
+
+		PathStep = getIntegerMemory(I_PATH_STEP);
+		Direction = getIntegerMemory(I_DIRECTION);
+		CompleteCycles = getIntegerMemory(I_PATH_CYCLES);
+
+		MovePoint[0] = thisPath[PathStep,0];
+		MovePoint[1] = thisPath[PathStep,1];
+		MovePoint[2] = 0.0;
+
+		if (getIntegerMemory(I_MOVE_AND_FIRE) == NO) then
+			if (fight) then // patrol isn't complete until you stop fighting
+				return(INCOMPLETE);
+			endif;
+		else
+			FireAtWill;
+		endif;
+
+		MoveResult = Move(MovePoint);
+		if (MoveResult == FAILED) then
+			ResetPath;
+			return(FAILED);
+		else
+			if (MoveResult == SUCCESS) then
+
+				if (Direction == FORWARD) then
+					if (PathStep < (Steps - 1)) then
+						PathStep = PathStep + 1;
+					else						
+						CompleteCycles = CompleteCycles + 1;
+						if (CompleteCycles >= Cycles) then
+							ResetPath;
+							return(SUCCESS);
+						else
+							switch (PatrolType)
+								case PATROL_CIRCLE:
+									PathStep = 0;
+									endcase;
+								case PATROL_BACK_AND_FORTH:
+									PathStep = Steps - 2;
+									Direction = REVERSE;
+									endcase;
+								case PATROL_AND_STOP:
+									ResetPath;
+									return(SUCCESS);
+									endcase;
+							endSwitch;
+						endif;
+					endif;						
+				else // REVERSE
+					if (PathStep > 0) then
+						PathStep = PathStep - 1;
+					else
+						CompleteCycles = CompleteCycles + 1;
+						if (CompleteCycles >= Cycles) then
+							ResetPath;
+							return(SUCCESS);
+						else
+							switch (PatrolType)
+								case PATROL_CIRCLE:
+									PathStep = Steps - 1;
+									endcase;
+								case PATROL_BACK_AND_FORTH:
+									PathStep = 1;
+									Direction = FORWARD;
+									endcase;
+								case PATROL_AND_STOP:
+									ResetPath;
+									return(SUCCESS);
+									endcase;
+							endSwitch;
+						endif;
+					endif;	
+				endif;
+
+				// Successful Move Result means New PathStep
+				setIntegerMemory(I_PATH_STEP,PathStep);
+				setIntegerMemory(I_DIRECTION,Direction);
+				setIntegerMemory(I_PATH_CYCLES,CompleteCycles);
+				MovePoint[0] = thisPath[PathStep,0];
+				MovePoint[1] = thisPath[PathStep,1];
+				Move(MovePoint); // Don't test this time, just get moving
+				return(INCOMPLETE);
+
+			endif;
+		endif;
+			
+		return(INCOMPLETE); // cause I'm fighting
+			
+endfunction;
+
+"""
+
+_RENAMES = {"patrol": "mc1Patrol", "setcaptureable": "setCapturable", "isdeadorfled": "mc1IsDeadOrFled",
             "setpotentialcontact": "mc1SetPotentialContact", "setsalvage": "mc1SetSalvage"}
 _INT = re.compile(r"^\s*(\d+)\s*$")
 
@@ -131,13 +237,13 @@ def _apply(src: str, edits: list[tuple[int, int, str]]) -> str:
     return src
 
 
-def _inject_helpers(src: str) -> str:
+def _inject_helpers(src: str, helpers: str = MC1_HELPERS) -> str:
     toks = [t for t in abl_text.tokenize(src) if t.kind == "ident"]
     for want in ("function", "code"):
         for t in toks:
             if t.text.lower() == want:
                 line_start = src.rfind("\n", 0, t.start) + 1
-                return src[:line_start] + MC1_HELPERS + src[line_start:]
+                return src[:line_start] + helpers + src[line_start:]
     raise ValueError("no function or code section to inject helpers before")
 
 
@@ -158,6 +264,8 @@ def rewrite_brain(src: str, includes: dict[str, str], anchors: dict | None = Non
     out, report = _rewrite(src, anchors or {}, False)
     if {"isdeadorfled", "setpotentialcontact", "setsalvage"} & set(report.renamed_calls):
         out = _inject_helpers(out)
+    if "patrol" in report.renamed_calls:
+        out = _inject_helpers(out, MC1_PATROL)
     return out, report
 
 
