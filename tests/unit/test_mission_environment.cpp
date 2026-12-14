@@ -6,6 +6,8 @@
 #include "Gates/gate_cold.h"
 #include "Gates/render_options.h"
 #include "file.h"
+#include "ffile.h"
+#include "fastfile.h"
 #include "inifile.h"
 #include "vfs.h"
 #include "../../GameAdapters/MissionEnvironmentAdapter.h"
@@ -510,6 +512,53 @@ TEST_CASE("MissionEnvironment/legacy kit mounts only when declared and loses to 
         InitModSearchPaths("mods");
         // Stock campaign + add-ons: the stock-props guard keeps the stock (loose) building over a pack override.
         CHECK(LookupModOwner(key) == nullptr);
+    }
+}
+
+// MODDING-12.5: stock-props guard over loose/packed stock x active/dependency mount x fresh/cached index.
+// A pack mounted as a dependency of a stock campaign never re-skins a stock prop (hangar) but keeps a mover
+// (atlas, which the pack ships a leftarm for); the same pack as the ACTIVE mod keeps both overrides.
+TEST_CASE("MODDING-12.5/stock props guard: loose and packed stock, active and dependency, fresh and cached") {
+    for (const bool packed : {false, true})
+    for (const bool active : {false, true})
+    for (const bool cached : {false, true}) {
+        CAPTURE(packed); CAPTURE(active); CAPTURE(cached);
+        MountedProfiles files;
+        const char* const stockKeys[] = {"data/tgl/hangar.tgl", "data/tgl/atlas.tgl"};
+        const std::string fst = "stock_props.fst";
+        if (packed) {
+            FastFile ff;
+            REQUIRE(ff.create(fst.c_str(), true) == NO_ERR);
+            REQUIRE(ff.reserve(2) == NO_ERR);
+            char payload[] = "stock";
+            for (const char* key : stockKeys) REQUIRE(ff.writeFast(key, payload, 5) == NO_ERR);
+            ff.close();
+            maxFastFiles = 2; numFastFiles = 0;
+            fastFiles = static_cast<FastFile**>(malloc(sizeof(FastFile*) * maxFastFiles));
+            for (long i = 0; i < maxFastFiles; ++i) fastFiles[i] = nullptr;
+            REQUIRE(FastFileInit(fst.c_str()));
+        } else {
+            for (const char* key : stockKeys) files.put(key, "stock");
+        }
+        files.put("mods/prop-pack/mod.json", R"({"id":"prop-pack","type":"assets"})");
+        for (const char* key : {"data/tgl/hangar.tgl", "data/tgl/atlas.tgl", "data/tgl/atlasleftarm.tgl"})
+            files.put(std::string("mods/prop-pack/") + key, "pack");
+        mc2::gate::ScopedOverride<"MC2_ACTIVE_MOD"> activeMod(active ? "prop-pack" : nullptr);
+        mc2::gate::ScopedOverride<"MC2_MOD_DEPS"> deps(active ? nullptr : "prop-pack");
+        {
+            mc2::gate::ScopedOverride<"MC2_REBUILD_MOD_CACHE"> rebuild("1");
+            InitModSearchPaths("mods");   // fresh index; writes the cache
+        }
+        if (cached) InitModSearchPaths("mods");   // cache load, no rebuild
+        const char* hangar = LookupModOwner("data/tgl/hangar.tgl");
+        const char* atlas = LookupModOwner("data/tgl/atlas.tgl");
+        if (active) {
+            REQUIRE(hangar); CHECK(std::string(hangar) == "prop-pack");
+        } else {
+            CHECK(hangar == nullptr);                       // stock prop protected, loose or packed
+        }
+        REQUIRE(atlas); CHECK(std::string(atlas) == "prop-pack");   // mover exception preserved
+        if (packed) FastFileFini();
     }
 }
 
