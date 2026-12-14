@@ -30,12 +30,18 @@ run through tools/local_syncval.py / tools/local_canary.py (docs/box-exit.md).
   tools/box_run.py routes to this runner whenever the box is retired, so these are the only rows that still end in a non-zero exit.
 
 Output: G:/mc2-proofs/pc-run/<worktree>/<sha8>/<nonce>/ (MC2_PC_RUN_PROOFS overrides) with rows.tsv, one <row>.log per row, run.log.
+Reuse (default): a PASS writes a receipt under <proofs>/_receipts/<worktree>/ keyed by the tested tree (HEAD tree + a hash of any uncommitted diff),
+the exe sha (rows that need the build), the row string, its commands + env and its declared inputs. A rerun of the SAME tree runs only rows with no
+matching PASS receipt and logs `reused ... saved=Ns` per reused row. A changed tree or exe changes every key (all rows rerun). A FAIL, LOCK_TIMEOUT or
+infra rc is never written, so it is never reused. `--fresh` ignores receipts and reruns every row.
 Exit: 0 all rows PASS, 1 a row FAILed, 2 usage / unsupported row, 3 infra (build or deploy failed), 4 NO_BASELINE, 76 LOCK_TIMEOUT.
 """
 from __future__ import annotations
 
 import argparse
 import contextlib
+import hashlib
+import json
 import os
 import re
 import shutil
@@ -94,6 +100,42 @@ class Step:
     needs_toy: bool = False              # mc2_toy_scene must be built
     note: str = ""
     prep: str = ""                       # python hook name run before cmds (scratch worktree for ab:)
+
+
+def _sha(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
+
+
+def tree_key(repo: Path) -> str:
+    """Identity of the tested tree: HEAD's tree object plus a hash of the uncommitted tracked diff (empty when clean)."""
+    tree = git(repo, "rev-parse", "HEAD^{tree}")
+    diff = console_child.run_console(subprocess.run, ["git", "-C", str(repo), "diff", "HEAD", "--binary"], capture_output=True, check=True).stdout
+    return tree + ("-dirty" + _sha(diff)[:16] if diff else "")
+
+
+def exe_sha(path: str) -> str:
+    p = Path(path)
+    return _sha(p.read_bytes()) if p.is_file() else "no-exe"
+
+
+def row_inputs(row: str, repo: Path) -> str:
+    """Declared inputs beyond the tree: the repo-tracked baselines/bookmarks a row reads are inside the tree key; what is left is files outside it
+    (a bookmark given as a G:/... path) which are hashed by content."""
+    h = hashlib.sha256()
+    for m in re.findall(r"[A-Za-z]:[/\\][^:@+\s]+", row):
+        p = Path(m)
+        if p.is_file():
+            h.update(p.read_bytes())
+    return h.hexdigest()[:16]
+
+
+def step_key(s: "Step", ctx: Ctx, tree: str, exe: str) -> str:
+    cmds = json.dumps(s.cmds, sort_keys=True, default=str).replace(str(ctx.out), "<out>").replace(ctx.nonce, "<nonce>")
+    return _sha("|".join([tree, exe if s.needs_build else "", s.row, s.kind, s.prep, cmds, row_inputs(s.row, ctx.repo)]).encode())
+
+
+def receipt_path(ctx: Ctx, key: str) -> Path:
+    return PROOFS / "_receipts" / re.sub(r"[^A-Za-z0-9._-]", "_", ctx.repo.name) / f"{key}.json"
 
 
 def row_name(row: str) -> str:
@@ -487,7 +529,7 @@ def verdict_code(row: str, rc: int, logtext: str) -> int:
 
 
 def run_rows(rows: list, repo: Path, *, install: Path | None = None, jobs: int | None = None, dry_run: bool = False, lock_wait: int = 600,
-             no_build: bool = False) -> int:
+             no_build: bool = False, fresh: bool = False) -> int:
     repo = Path(repo)
     sha = git(repo, "rev-parse", "HEAD")
     branch = git(repo, "rev-parse", "--abbrev-ref", "HEAD")
@@ -516,19 +558,46 @@ def run_rows(rows: list, repo: Path, *, install: Path | None = None, jobs: int |
         print("[pc_run] note: uncommitted changes are built and tested as-is; the exe fingerprint is tagged -dirty", flush=True)
     t0 = time.monotonic()
     results = []
-    if any(s.needs_build for s in steps) and not no_build and not any(s.kind == "unsupported" for s in steps if len(steps) == 1):
-        rc = ensure_built(ctx, any(s.needs_toy for s in steps), False)
+    tree = tree_key(repo)
+    reused = {}   # id(step) -> receipt
+
+    def find_reuse(pending: list) -> None:
+        if fresh:
+            return
+        exe = exe_sha(ctx.exe)
+        for s in pending:
+            if s.kind == "unsupported" or id(s) in reused:
+                continue
+            rp = receipt_path(ctx, step_key(s, ctx, tree, exe))
+            try:
+                rec = json.loads(rp.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                continue
+            if rec.get("rc") == 0 and rec.get("row") == s.row and rec.get("tree") == tree:
+                reused[id(s)] = rec
+
+    find_reuse(steps)   # before the build: an unchanged exe + tree can skip the build when every row that needs it is reused
+    if any(s.needs_build and id(s) not in reused for s in steps) and not no_build and not any(s.kind == "unsupported" for s in steps if len(steps) == 1):
+        rc = ensure_built(ctx, any(s.needs_toy and id(s) not in reused for s in steps), False)
         if rc:
             print("[pc_run] BUILD/DEPLOY FAILED (see build.log)", flush=True)
             (out / "rows.tsv").write_text("build\t3\n")
             return RC_INFRA
+        find_reuse([s for s in steps if id(s) not in reused])   # the build may have produced the exe a receipt was keyed on
     announced = False
     done = {}
+    saved = []
 
     def run_step(s) -> None:
         nonlocal announced
         t1 = time.monotonic()
         rc = 0
+        if id(s) in reused:
+            rec = reused[id(s)]
+            print(f"[pc_run] row={s.row} reused PASS receipt (same tree {tree[:12]}) saved={rec.get('secs', 0):.0f}s log={rec.get('log')}", flush=True)
+            done[id(s)] = 0
+            saved.append(rec.get("secs", 0))
+            return
         if s.kind == "unsupported":
             print(f"[pc_run] row={s.row} NOT SUPPORTED on the PC: {s.note}", flush=True)
             done[id(s)] = RC_UNSUPPORTED
@@ -571,6 +640,10 @@ def run_rows(rows: list, repo: Path, *, install: Path | None = None, jobs: int |
         for ln in tailsel:
             print("    " + ln[:200], flush=True)
         done[id(s)] = rc
+        if rc == 0 and s.kind != "unsupported":
+            rp = receipt_path(ctx, step_key(s, ctx, tree, exe_sha(ctx.exe)))
+            rp.parent.mkdir(parents=True, exist_ok=True)
+            rp.write_text(json.dumps({"row": s.row, "rc": 0, "tree": tree, "sha": sha, "secs": time.monotonic() - t1, "log": str(logpath)}), encoding="utf-8")
 
     side, main_steps = overlap_split(steps)
     if len(side) and any(m.kind == "game" for m in main_steps):
@@ -588,6 +661,8 @@ def run_rows(rows: list, repo: Path, *, install: Path | None = None, jobs: int |
     bad = [c for _, c in results if c]
     final = RC_UNSUPPORTED if any(c == RC_UNSUPPORTED for _, c in results) and len(bad) == sum(c == RC_UNSUPPORTED for _, c in results) else \
         (RC_LOCK_TIMEOUT if RC_LOCK_TIMEOUT in bad else RC_NO_BASELINE if RC_NO_BASELINE in bad else 1 if bad else 0)
+    if saved:
+        print(f"[pc_run] reused {len(saved)}/{len(results)} rows, saved ~{sum(saved):.0f}s", flush=True)
     print(f"[pc_run] verdict={'PASS' if not bad else 'FAIL'} rows={len(results)} total={time.monotonic() - t0:.0f}s reports={out}", flush=True)
     return final
 
@@ -605,9 +680,10 @@ def main(argv=None) -> int:
     ap.add_argument("--dry-run", action="store_true", help="print each row's commands and the build steps, run nothing")
     ap.add_argument("--no-build", action="store_true", help="the install already holds HEAD's exe")
     ap.add_argument("--lock-wait", type=int, default=600, help="seconds to wait for the 2070 before a row ends as LOCK_TIMEOUT (10 min lane rule)")
+    ap.add_argument("--fresh", action="store_true", help="ignore PASS receipts: rerun every row (default reuses a PASS from the same tree)")
     ap.add_argument("rows", nargs="+")
     a = ap.parse_args([x for x in (argv if argv is not None else sys.argv[1:]) if x != "--"])
-    return run_rows(a.rows, Path(a.repo), install=Path(a.install) if a.install else None, jobs=a.jobs, dry_run=a.dry_run, lock_wait=a.lock_wait, no_build=a.no_build)
+    return run_rows(a.rows, Path(a.repo), install=Path(a.install) if a.install else None, jobs=a.jobs, dry_run=a.dry_run, lock_wait=a.lock_wait, no_build=a.no_build, fresh=a.fresh)
 
 
 if __name__ == "__main__":
