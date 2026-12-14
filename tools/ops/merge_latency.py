@@ -20,6 +20,9 @@ import time
 from datetime import datetime
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import merge_queue  # noqa: E402
+
 OPS_DEFAULT = os.environ.get("MC2_OPS_DIR", "A:/Games/mc2-ops")  # drive-path: ok
 SLA_MIN = 30
 HEADER = ["date", "item", "ready_ts", "pushed_ts", "minutes", "sha"]
@@ -55,29 +58,10 @@ def record(ops, item: str, sha: str, now: float | None = None, ready_ts: float |
     return row
 
 
-def flip_done(ops, items: list[str], sha: str, tries: int = 5) -> list[str]:
-    """Rewrite the open `READY <date> <item> ...` line of each item in merge-queue.txt to `DONE(<sha12>) <date> <item> ...` (same format as the
-    hand-written DONE lines). Re-reads and retries when a lane appended between our read and write. -> items flipped."""
-    path = Path(ops) / "merge-queue.txt"
-    for _ in range(tries):
-        raw = path.read_bytes()
-        text = raw.decode("utf-8", errors="replace")
-        flipped, out = [], []
-        for ln in text.splitlines():
-            t = ln.split()
-            if len(t) > 2 and t[0] == "READY" and t[2] in items and t[2] not in flipped:
-                ln = ln.replace("READY", f"DONE({sha[:12]})", 1)
-                flipped.append(t[2])
-            out.append(ln)
-        if not flipped:
-            return []
-        tmp = path.with_name(path.name + ".tmp")
-        tmp.write_bytes(("\n".join(out) + "\n").encode("utf-8"))
-        if path.read_bytes() == raw:   # nobody appended meanwhile
-            os.replace(tmp, path)
-            return flipped
-        tmp.unlink()
-    raise OSError(f"{path} kept changing; flip not applied")
+def flip_done(ops, items: list[str], sha: str) -> list[str]:
+    """Flip the open READY or CLAIMED line of each item (`<item>` or `<item>:<reviewed sha>`; the sha keys the entry when an item was re-queued) in
+    merge-queue.txt to `DONE(<sha12>)`; the transition and its parser are merge_queue.py's. -> items flipped."""
+    return [e.item for e in merge_queue.done(ops, sha, items)]
 
 
 def rows(ops) -> list[dict]:

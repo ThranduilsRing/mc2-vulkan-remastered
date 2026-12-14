@@ -39,6 +39,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import merge_lease  # noqa: E402
+import merge_queue  # noqa: E402
 OPS_DEFAULT = os.environ.get("MC2_OPS_DIR", "A:/Games/mc2-ops")  # drive-path: ok
 MAIN_ROOT = Path(os.environ.get("MC2_WD_MAIN", "A:/Games/mc2-maintools"))  # drive-path: ok
 LIMITS = {"impl": 3, "integration": 1, "urgent": 1, "flex": 1}
@@ -177,11 +178,8 @@ def pid_alive(pid: int) -> bool:
 
 
 def merge_inventory(q: Q) -> int:
-    try:
-        lines = q.mq.read_text(encoding="utf-8-sig", errors="replace").splitlines()
-    except OSError:
-        return 0
-    return len([x for x in lines if x.strip() and not x.lstrip().startswith("#") and not DONE_SKIP.search(x) and not OWNER_HOLD.search(x)])
+    """Tips waiting for or inside a merge session (READY + CLAIMED lines; the one parser is merge_queue.py)."""
+    return merge_queue.inventory(q.ops)
 
 
 def cli_logged_in() -> bool:
@@ -261,12 +259,7 @@ def decide(ready: list[dict], running: list[dict], slots: list[dict] | None, blo
 # ------------------------------------------------------------------------------------------------------------- auto-start merge
 def merge_ready_lines(q: Q, blocked: bool = False) -> list[str]:
     """Open `READY ...` lines of merge-queue.txt (not DONE/SKIP/MERGED, not LOOK/HOLD-OWNER). While main is RED/UNVERIFIED (`blocked`) only recovery work counts."""
-    try:
-        lines = q.mq.read_text(encoding="utf-8-sig", errors="replace").splitlines()
-    except OSError:
-        return []
-    return [x.strip() for x in lines if READY_LINE.match(x) and not DONE_SKIP.search(x) and not OWNER_HOLD.search(x)
-            and (not blocked or RECOVERY_LINE.search(x))]
+    return [e.raw for e in merge_queue.open_ready(q.ops) if not blocked or RECOVERY_LINE.search(e.raw)]
 
 
 def line_key(line: str) -> str:
