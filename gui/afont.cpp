@@ -154,7 +154,8 @@ unsigned long aFont::height( const char* st, int areaWidth ) const
 				bHasSpaces = false;
 		}
 
-		while( *pTmp != '\0')
+		// stop before pLine can overflow (strlen < 2048 is only asserted in debug builds)
+		while( *pTmp != '\0' && pTmpLine < pLine + sizeof( pLine ) - 2 )
 		{
 			if ( *pTmp == '\n' )
 			{
@@ -177,7 +178,9 @@ unsigned long aFont::height( const char* st, int areaWidth ) const
 						if ( curLineWidth > areaWidth )
 						{
 							lineCount++;
-							pTmp--;
+							// a single glyph wider than the area: keep it, else the same glyph is re-measured forever
+							if ( pTmpLine > pLine + 1 )
+								pTmp--;
 							lineStart = pTmpLine - pLine;
 							pTmpLine = pLine;
 							curLineWidth = 0;

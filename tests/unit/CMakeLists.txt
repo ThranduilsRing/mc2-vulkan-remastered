@@ -296,6 +296,7 @@ add_executable(mc2_tests
     test_score_sort_ties.cpp    # step 4 B2.4: the CRT qsort tie table recorded from the old SortList (golden/sortlist_ties.h) against the new rule
     test_score_sort.cpp         # step 4 B2.4: mc2::sort_scored, the ordering rule that replaces SortList (SS1-SS7)
     test_pqueue_contract.cpp    # step 4 B2.0/B2.5: the open list (mc2::OpenHeap) against the 2000 golden scripts of the removed PriorityQueue (golden/pqueue_golden.h)
+    test_dropdown_rect_count.cpp # drop list / combo box Rectcount clamp (gui/rect_count_clamp.h)
     test_gui_bridge.cpp     # widget text bridge: setText / setEntry overload resolution (compile-time, step 4 B1)
     test_ui_script.cpp
     test_game_editor_input.cpp  # in-exe editor viewport wheel guard + exit-confirm rule
