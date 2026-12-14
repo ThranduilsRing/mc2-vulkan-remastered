@@ -349,6 +349,8 @@ namespace Stuff {
 			SetPointer(DWORD index)
 				{
 					Check_Pointer(this);
+					if (index > streamSize)
+						index = static_cast<DWORD>(streamSize);
 					currentPosition = streamStart + index;
 					Check_Object(this);
 				}
@@ -387,6 +389,9 @@ namespace Stuff {
 			RewindPointer(DWORD count)
 				{
 					Check_Object(this);
+					// never rewind before the start of the stream
+					if (count > static_cast<DWORD>(currentPosition - streamStart))
+						count = static_cast<DWORD>(currentPosition - streamStart);
 					currentPosition -= count;
 
 					Verify(currentPosition >= streamStart);
