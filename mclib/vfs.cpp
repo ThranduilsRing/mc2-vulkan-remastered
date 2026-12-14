@@ -390,19 +390,23 @@ static std::optional<int> LoadModIndexCache(
     int count = atoi(line + 6);
     if (count < 0) { fclose(f); return std::nullopt; }
 
-    int loaded = 0;
+    // Stage every row and publish only a complete cache: a truncated file (short count, torn row, read error) is a
+    // clean miss. Publishing a prefix would silently drop mod files and invent shadow losers.
+    struct Row { std::string key, path, modid; };
+    std::vector<Row> rows;
     while (fgets(line, sizeof(line), f)) {
+        if (!strchr(line, '\n')) { fclose(f); return std::nullopt; }   // WriteModIndexCache terminates every row
         line[strcspn(line, "\r\n")] = '\0';
         if (!line[0]) continue;
         char* tab1 = strchr(line, '\t');
-        if (!tab1) continue;
+        if (!tab1) { fclose(f); return std::nullopt; }
         *tab1 = '\0';
         char* tab2 = strchr(tab1+1, '\t');
-        if (!tab2) continue;
+        if (!tab2) { fclose(f); return std::nullopt; }
         *tab2 = '\0';
         std::string key    = line;
         std::string path   = tab1 + 1;
-        if (loaded == 0) {
+        if (rows.empty()) {
             // A cache copied from another install (deploy/clone) carries that install's absolute paths and
             // still matches the signature; every _open would then fail silently. Rebuild instead.
             const size_t n = dataDir.size();
@@ -414,7 +418,14 @@ static std::optional<int> LoadModIndexCache(
             }
             if (!same) { fclose(f); return std::nullopt; }
         }
-        std::string modid  = tab2 + 1;
+        rows.push_back(Row{ std::move(key), std::move(path), tab2 + 1 });
+    }
+    const bool readFailed = ferror(f) != 0;
+    fclose(f);
+    if (readFailed || rows.size() != static_cast<size_t>(count)) return std::nullopt;
+
+    int loaded = 0;
+    for (auto& [key, path, modid] : rows) {
         auto existing = idx.find(key);
         if (existing == idx.end()) {
             idx[key] = { path, modid };
@@ -431,7 +442,6 @@ static std::optional<int> LoadModIndexCache(
         }
         loaded++;
     }
-    fclose(f);
     return loaded;
 }
 
