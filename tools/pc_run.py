@@ -30,7 +30,7 @@ run through tools/local_syncval.py / tools/local_canary.py (docs/box-exit.md).
   tools/box_run.py routes to this runner whenever the box is retired, so these are the only rows that still end in a non-zero exit.
 
 Output: G:/mc2-proofs/pc-run/<worktree>/<sha8>/<nonce>/ (MC2_PC_RUN_PROOFS overrides) with rows.tsv, one <row>.log per row, run.log.
-Exit: 0 all rows PASS, 1 a row FAILed, 2 usage / unsupported row, 3 infra (build or deploy failed), 4 NO_BASELINE, 76 LOCK_TIMEOUT.
+Exit: 0 all rows PASS, 1 a row FAILed or the compile failed (a red tree), 2 usage / unsupported row, 3 infra (the deploy failed: not a verdict about the tree), 4 NO_BASELINE, 76 LOCK_TIMEOUT.
 """
 from __future__ import annotations
 
@@ -411,7 +411,8 @@ def bootstrap_cmds(install: Path, seed: Path = None) -> tuple:
 
 
 def ensure_built(ctx: Ctx, need_toy: bool, dry: bool) -> int:
-    """Build HEAD (ninja_build) and deploy it to the lane install (deploy_payload). 3 on failure."""
+    """Build HEAD (ninja_build) and deploy it to the lane install (deploy_payload). 1 when a ninja_build step fails (the tree does not compile: a red tree,
+    never infra), RC_INFRA (3) when anything else fails (deploy, bootstrap)."""
     ctx.out.mkdir(parents=True, exist_ok=True)
     with open(ctx.out / "build.log", "ab") as log:
         steps = [[PY, "scripts/ninja_build.py", f"-j{ctx.jobs}"]]
@@ -428,7 +429,7 @@ def ensure_built(ctx: Ctx, need_toy: bool, dry: bool) -> int:
             rc = run_cmd({"argv": s}, ctx, log, 7200)
             print(f"[pc_run] {' '.join(Path(s[1]).name if i == 1 else a for i, a in enumerate(s))[:100]} rc={rc} secs={time.monotonic() - t0:.0f}", flush=True)
             if rc:
-                return RC_INFRA
+                return 1 if Path(s[1]).name == "ninja_build.py" else RC_INFRA
     if not dry and merge_jobs():
         snapshot_for_gate(ctx)
     return 0
@@ -554,9 +555,9 @@ def run_rows(rows: list, repo: Path, *, install: Path | None = None, jobs: int |
     if any(s.needs_build for s in steps) and not no_build and not any(s.kind == "unsupported" for s in steps if len(steps) == 1):
         rc = ensure_built(ctx, any(s.needs_toy for s in steps), False)
         if rc:
-            print("[pc_run] BUILD/DEPLOY FAILED (see build.log)", flush=True)
-            (out / "rows.tsv").write_text("build\t3\n")
-            return RC_INFRA
+            print(f"[pc_run] {'BUILD' if rc == 1 else 'DEPLOY'} FAILED (see build.log)", flush=True)
+            (out / "rows.tsv").write_text(f"build\t{rc}\n")
+            return rc
     announced = False
     done = {}
 
