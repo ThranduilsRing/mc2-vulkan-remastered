@@ -281,7 +281,12 @@ void TG_MultiShape::StopUsing (mc2::czstring nodeName)
 		{
 			curChild++;
 
-			gosASSERT(curChild < MAX_NODES);
+			// parent links are model data: a self-parent or cycle must not run past childChain
+			if (curChild >= MAX_NODES)
+			{
+				curChild = MAX_NODES - 1;
+				break;
+			}
 
 			childChain[curChild] = childChain[curChild-1]->parentNode;
 		}
@@ -333,7 +338,12 @@ TG_MultiShapePtr TG_MultiShape::Detach (mc2::czstring nodeName)
 		{
 			curChild++;
 
-			gosASSERT(curChild < MAX_NODES);
+			// parent links are model data: a self-parent or cycle must not run past childChain
+			if (curChild >= MAX_NODES)
+			{
+				curChild = MAX_NODES - 1;
+				break;
+			}
 
 			childChain[curChild] = childChain[curChild-1]->parentNode;
 		}
@@ -440,7 +450,12 @@ bool TG_MultiShape::isChildOf (mc2::czstring nodeName, mc2::czstring parentName)
 		{
 			curChild++;
 
-			gosASSERT(curChild < MAX_NODES);
+			// parent links are model data: a self-parent or cycle must not run past childChain
+			if (curChild >= MAX_NODES)
+			{
+				curChild = MAX_NODES - 1;
+				break;
+			}
 
 			childChain[curChild] = childChain[curChild-1]->parentNode;
 		}
