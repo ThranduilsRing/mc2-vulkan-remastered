@@ -142,30 +142,7 @@ SunRing rtSunRing(vec3 worldPos, vec3 N, vec3 sun, float rot, float tanT) {
     g.tanT = tanT;
     return g;
 }
-// (radius, cos, sin) of ray i's disk offset for a ring with rot = 0 (every surface receiver): constants of the index, so a pixel's rays pay no
-// sqrt/cos/sin. The generic expression below remains for a rotated ring (the valley fog's per-cell rotation).
-const vec3 kSunRayDisk[16] = vec3[16](
-    vec3(0.176776692, 1, 0),
-    vec3(0.306186229, -0.737368822, 0.675490379),
-    vec3(0.395284712, 0.0874255449, -0.996171057),
-    vec3(0.467707187, 0.608439267, 0.79360044),
-    vec3(0.530330062, -0.984713554, -0.174181595),
-    vec3(0.586301982, 0.843755186, -0.536728203),
-    vec3(0.637377441, -0.259603322, 0.965715349),
-    vec3(0.684653223, -0.460907787, -0.887448013),
-    vec3(0.728868961, 0.939321518, 0.343037963),
-    vec3(0.770551741, -0.924345315, 0.381556928),
-    vec3(0.810092568, 0.423845619, -0.90573442),
-    vec3(0.847791255, 0.29928413, 0.954164028),
-    vec3(0.883883476, -0.865212202, -0.501405835),
-    vec3(0.918558657, 0.976675391, -0.214721262),
-    vec3(0.95197165, -0.575128019, 0.818063438),
-    vec3(0.984250963, -0.128512248, -0.991707921));
 vec3 rtSunRayDir(SunRing g, int i) {
-    if (g.rot == 0.0) {
-        vec3 d = kSunRayDisk[i];
-        return normalize(g.L + g.tanT * d.x * (d.y * g.T + d.z * g.B));
-    }
     float a = g.rot + 2.39996323 * float(i);
     float r = sqrt((float(i) + 0.5) / float(kSunRays));
     return normalize(g.L + g.tanT * r * (cos(a) * g.T + sin(a) * g.B));
