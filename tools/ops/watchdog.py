@@ -126,10 +126,12 @@ def save_state(p: Paths, st: dict) -> None:
 
 
 # ---------------------------------------------------------------------------------------------- running things
-def run(argv, timeout, cwd=None):
+def run(argv, timeout, cwd=None, env=None):
     """(rc, stdout+stderr) of a child; rc None on timeout/launch failure. Console-child rules: no window, no focus."""
     try:
         kw = dict(capture_output=True, text=True, encoding="utf-8", errors="replace", stdin=subprocess.DEVNULL, timeout=timeout, cwd=cwd)
+        if env:
+            kw["env"] = {**os.environ, **env}
         r = console_child.run_console(subprocess.run, argv, **kw) if console_child else subprocess.run(argv, **kw)  # background-launch: allow fallback only when console_child is unavailable; watchdog children are ssh/git/python tools, never the game
         return r.returncode, (r.stdout or "") + (r.stderr or "")
     except subprocess.TimeoutExpired:
@@ -858,6 +860,20 @@ def act_dispatch(p, now=None, rd=None, step=None):
         return False, f"dispatch failed: {type(ex).__name__}: {ex}"[:200]
 
 
+def act_usage(p, now=None, step=None):
+    """Free-capacity counter (tools/ops/usage_watch.py): writes state/USAGE.txt + usage-history.csv each tick, restarts a dead Ember runner once.
+    -> ([(check, 'ALARM'|None, detail)], [AUTO lines]); fault-isolated like the other feeders."""
+    try:
+        import usage_watch  # noqa: PLC0415
+        import dispatch  # noqa: PLC0415
+
+        def spawn():
+            return dispatch.real_start(PY + ["ember_runner.py"], str(p.ops), usage_watch.EMBER / "runner.out")
+        return (step or usage_watch.step)(p.ops, now, run, pid_alive, lambda: usage_watch.spawn_ember_runner(spawn))
+    except Exception as ex:  # noqa: BLE001 - a usage fault must never stop the watchdog
+        return [], [f"usage failed: {type(ex).__name__}: {ex}"[:200]]
+
+
 def act_farm(p, now=None, step=None):
     """Farm feeder (tools/ops/farm_feeder.py): at most every 10 min probe the laptop and the Mac over ssh and, for an idle reachable host that has not run
     origin/main's tip yet, start its job detached; also keeps the Mac's `caffeinate -dimsu` alive. MC2_CW_FARM=0 or state/FARM-REFUSED disables it.
@@ -1035,7 +1051,7 @@ def pass_once(p: Paths, now=None, readings=None, inject=None, actions=None, noti
     now = now or now_s()
     p.state.mkdir(parents=True, exist_ok=True)
     st = load_state(p)
-    acts = {"filler_restart": act_filler_restart, "main_verify": lambda: act_main_verify(p), "box_evict": lambda: act_box_evict(p, now), "install_gc": lambda: act_install_gc(p, now), "proof_gc": lambda: act_proof_gc(p, now), "dispatch": lambda: act_dispatch(p, now, readings), "farm": lambda: act_farm(p, now), "lane_repin": lambda: act_lane_repin(p, now)} if actions is None else actions
+    acts = {"filler_restart": act_filler_restart, "main_verify": lambda: act_main_verify(p), "box_evict": lambda: act_box_evict(p, now), "install_gc": lambda: act_install_gc(p, now), "proof_gc": lambda: act_proof_gc(p, now), "dispatch": lambda: act_dispatch(p, now, readings), "farm": lambda: act_farm(p, now), "usage": lambda: act_usage(p, now), "lane_repin": lambda: act_lane_repin(p, now)} if actions is None else actions
     poll_line = None
     if readings is None:
         readings = collect_all(p, now)
@@ -1045,7 +1061,13 @@ def pass_once(p: Paths, now=None, readings=None, inject=None, actions=None, noti
                 poll_line = f"AUTO lanes_poll collected: {txt}"
             readings["jobs"] = collect_jobs(p, now=now)  # re-read after the poll
     results = evaluate(readings, st, now, inject)
+    usage_lines = []
+    if acts.get("usage"):   # state/USAGE.txt + the free-capacity alarms (usage_watch.py)
+        urs, ulines = acts["usage"]()
+        usage_lines = [f"AUTO {x}" for x in ulines]
+        results += [Result(c, bad, d) for c, bad, d in urs]
     lines, new_alarm = apply(st, results, now, acts)
+    lines.extend(usage_lines)
     if poll_line:
         lines.insert(0, poll_line)
     kick = next((r.kick for r in results if r.check == "main_red" and r.kick), None)
