@@ -121,10 +121,10 @@ class ArtilleryType : public ObjectType {
 		float				fontYOffset;
 		unsigned long		fontColor;
 
-		long				numExplosions;
-		float*				explosionOffsetX;
-		float*				explosionOffsetY;
-		float*				explosionDelay;
+		long				numExplosions = 0;
+		float*				explosionOffsetX = nullptr;
+		float*				explosionOffsetY = nullptr;
+		float*				explosionDelay = nullptr;
 
 		long				numExplosionsPerExplosion;
 		long				explosionRandomX;

@@ -1020,6 +1020,22 @@ TEST_CASE("save fields: CarnageData inherited declaration census") {
         "floatchunkSize;}explosion;};") != std::string::npos);
 }
 
+TEST_CASE("save fields: ArtilleryData active slot rejects out-of-range indices") {
+    ArtilleryData good{};
+    good.objectTypeNum = 7; good.objectClass = ARTILLERY;
+    good.teamId = 1; good.commanderId = 1; good.info.strike.sensorSystemIndex = -1;
+    const auto accepts = [](const ArtilleryData& v) {
+        const auto bytes = mc2::save::encodeTaggedRecord(mc2::save::ArtilleryRecord{v}, mc2::save::artilleryTag);
+        mc2::save::ArtilleryRecord out;
+        return mc2::save::decodeTaggedRecord(bytes, out, mc2::save::artilleryTag);
+    };
+    CHECK(accepts(good));
+    auto bad = good; bad.teamId = MAX_TEAMS;                      CHECK_FALSE(accepts(bad));
+    bad = good; bad.commanderId = MAX_COMMANDERS;                 CHECK_FALSE(accepts(bad));
+    bad = good; bad.info.strike.sensorSystemIndex = MAX_SENSORS;  CHECK_FALSE(accepts(bad));
+    bad = good; bad.teamId = 99; bad.objectTypeNum = 0;           CHECK(accepts(bad)); // unused slot: uninitialized ids are not checked
+}
+
 #define ARTILLERY_MEMBERS &T::artilleryType, &T::teamId, &T::commanderId, \
     &T::info, &T::effectId, &T::bombRunStarted, &T::inView, &T::iFacePosition
 
@@ -1028,6 +1044,7 @@ TEST_CASE("save fields: ArtilleryData independent inherited census") {
     auto sample = save_probe::patterned<T>(BASE_MEMBERS, ARTILLERY_MEMBERS);
     sample.objectClass = ARTILLERY;
     sample.windowsVisible = 0;
+    sample.teamId = 3; sample.commanderId = 5; sample.info.strike.sensorSystemIndex = 77; // in-domain indices
     sample.inView = false;
     SAVE_FIELD_SHAPE(sample.info.strike, timeToImpact, timeToLaunch,
         sensorRange, timeToBlind, sensorSystemIndex, contactUpdate,
