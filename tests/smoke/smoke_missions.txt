@@ -66,6 +66,7 @@ tier3 poar_01 allow_asset_oob=1 mod=PicturesOfARebeliion deps=mc2x-compat reason
 tier3 torrin allow_asset_oob=1 mod=DarkRain deps=mc2x-compat reason="DarkRain campaign mod"
 tier3 clearwater allow_asset_oob=1 mod=TangoMaster deps=mc2x-compat reason="TangoMaster campaign mod"
 tier3 ruins allow_asset_oob=1 mod=TangoMaster deps=mc2x-compat reason="TangoMaster campaign mod"
+tier3 mc1_0101 reason="MC1 port MIS0101 (converted; install claude-mc1-port)"
 tier3 area16 allow_asset_oob=1 mod=DarkRain deps=mc2x-compat reason="DarkRain campaign mod"
 tier3 coldstone allow_asset_oob=1 mod=DarkRain deps=mc2x-compat reason="DarkRain campaign mod"
 tier3 cfv2_mission1_escort allow_asset_oob=1 mod=MCO-ClanEagle deps=mco-compat reason="MCO-ClanEagle AI behavior measurement"
