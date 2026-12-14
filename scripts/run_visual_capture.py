@@ -260,7 +260,7 @@ def guard_exe(exe: Path) -> bool:
 
 
 def build_capture_env(bookmarks_path: Path, out_dir: Path, trigger_frame: int, settle: int, deterministic_clock: bool,
-                      declared_env: "dict | None") -> "tuple[dict, dict]":
+                      declared_env: "dict | None", freeze_movers_at: "int | None" = None) -> "tuple[dict, dict]":
     """The environment a capture launches the engine under, and its record: the harness's own settings, the pinned drawable size, the declared
     variables, nothing else from the shell. Split out of run_one so the pinned size is testable without an engine."""
     # CAPTURE-ENV-PIN-1: do NOT inherit the ambient MC2_* environment.
@@ -281,6 +281,14 @@ def build_capture_env(bookmarks_path: Path, out_dir: Path, trigger_frame: int, s
         "MC2_VISUAL_CAPTURE_FRAME": str(trigger_frame),
         "MC2_VISUAL_SETTLE": str(settle),
     }
+    if freeze_movers_at is not None:
+        # Movers, mech gait and tree sway advance on render frame length unless frozen, so full frames differ run to run (rebless-rca-1213
+        # symptom 5). The engine reads `freeze_movers on <mission frame>` from the command file (consumed once, so written per launch).
+        channel = Path(out_dir) / "freeze_movers.commands.txt"
+        channel.parent.mkdir(parents=True, exist_ok=True)
+        channel.write_text(f"freeze_movers on {int(freeze_movers_at)}\n", encoding="utf-8")
+        harness_sets["MC2_TEST_SPAWN"] = "1"
+        harness_sets["MC2_UI_COMMAND_FILE"] = str(channel.resolve())
     if deterministic_clock:
         harness_sets["MC2_SMOKE_FIXED_TIMESTEP"] = "1"
         # The simulation stream is wall-clock seeded in play; the night turret searchlights pick their sweep targets from it, so without the
@@ -551,7 +559,7 @@ def incomplete_reasons(log_text: str, missing: "list[str]", trigger_frame: int, 
 def run_one(exe: Path, mission: str, bookmarks_path: Path, out_dir: Path,
             trigger_frame: int, settle: int, duration: int | None,
             deterministic_clock: bool, show_window: bool = False,
-            declared_env: dict | None = None, classic_assets: bool = False) -> dict:
+            declared_env: dict | None = None, classic_assets: bool = False, freeze_movers_at: int | None = None) -> dict:
     """Launch one capture sweep; return a result dict (never raises on engine
     failure -- records it instead)."""
     install_identity = payload_identity(exe.parent)
@@ -598,7 +606,8 @@ def run_one(exe: Path, mission: str, bookmarks_path: Path, out_dir: Path,
             if f.exists():
                 f.unlink()
 
-    env, env_record = build_capture_env(bookmarks_path, out_dir, trigger_frame, settle, deterministic_clock, declared_env)
+    env, env_record = build_capture_env(bookmarks_path, out_dir, trigger_frame, settle, deterministic_clock, declared_env,
+                                         freeze_movers_at)
 
     _kill_existing_mc2()
     park_cursor_center()   # before launch: no edge-scroll from a stray cursor

@@ -200,7 +200,7 @@ def run_pose(log=print, retries: int = 1, run_one=None, **kw) -> dict:
 def capture_sweep(install: Path, bookmark_files: "list[Path]", out_dir: Path,
                   frame: int, settle: int, duration: int | None,
                   det_clock: bool, show_window: bool,
-                  logf, declared_env: "dict | None" = None) -> dict:
+                  logf, declared_env: "dict | None" = None, freeze_movers_at: "int | None" = None) -> dict:
     from ab import game_executable, payload_identity
     exe = game_executable(install)
     install_identity = payload_identity(install)
@@ -219,7 +219,7 @@ def capture_sweep(install: Path, bookmark_files: "list[Path]", out_dir: Path,
     results = rvc.batch_capture(
         bookmark_files, out_dir, exe=exe, trigger_frame=frame, settle=settle,
         duration=duration, deterministic_clock=det_clock, show_window=show_window,
-        declared_env=declared_env)
+        declared_env=declared_env, freeze_movers_at=freeze_movers_at)
     poses: list[dict] = []
     for i, bmk in enumerate(bookmark_files, 1):
         stem = bmk.stem
@@ -365,6 +365,9 @@ def main(argv=None) -> int:
     ap.add_argument("--aa-check", action="store_true",
                     help="CAPTURE-DETERMINISM-2: after the sweep, capture the same poses again from the same exe into <out>_aa and FAIL "
                          "(exit 1) unless every PNG is byte-identical. The A/A guard for any pixel-identity proof.")
+    ap.add_argument("--freeze-movers-at", type=int, default=400, metavar="FRAME",
+                    help="freeze movers, gait and tree sway at this mission frame (MC2_UI_COMMAND_FILE 'freeze_movers on N', written per launch) so "
+                         "full frames are A/A identical; below 0 disables. Default 400, before the 431 trigger.")
     ap.add_argument("--clean", action="store_true",
                     help="VISUAL-CAPTURE-CLEAN-1: declare MC2_VISUAL_CAPTURE_CLEAN=1 "
                          "(suppress HUD + movie-mode letterbox/fade on BOTH backends) "
@@ -489,11 +492,12 @@ def main(argv=None) -> int:
         logf.close()
         return 4
 
+    freeze_at = args.freeze_movers_at if args.freeze_movers_at >= 0 else None
     manifest = capture_sweep(
         install, files, out_dir,
         frame=args.frame, settle=args.settle, duration=args.duration,
         det_clock=not args.no_fixed_clock, show_window=args.show_window, logf=logf,
-        declared_env=declared_env or None)
+        declared_env=declared_env or None, freeze_movers_at=freeze_at)
     logf.close()
 
     print(f"\n[vv-capture] captured {manifest['n_captured']}/{manifest['n_requested']} "
@@ -533,7 +537,7 @@ def aa_check(manifest: dict, install: Path, files, out_dir: Path, args, declared
     with open(out_dir / "capture_run_aa.log", "w", encoding="utf-8", errors="replace") as logf2:
         capture_sweep(install, files, aa_dir, frame=args.frame, settle=args.settle, duration=args.duration,
                       det_clock=not args.no_fixed_clock, show_window=args.show_window, logf=logf2,
-                      declared_env=declared_env or None)
+                      declared_env=declared_env or None, freeze_movers_at=args.freeze_movers_at if args.freeze_movers_at >= 0 else None)
     first = {p.relative_to(out_dir).as_posix(): p for p in out_dir.rglob("*.png")}
     second = {p.relative_to(aa_dir).as_posix(): p for p in aa_dir.rglob("*.png")}
     bad = []
