@@ -78,7 +78,10 @@ def parse_brief(path: Path) -> dict:
         m = re.match(r"^([A-Za-z][\w-]*):\s*(.*)$", ln)
         if not m:
             break
-        h[m[1].lower()] = m[2].strip()
+        k = m[1].lower()
+        if k in h and (h[k] or not m[2].strip()):
+            continue   # duplicate key: first non-empty value wins (a blank `pid:` template line must not erase the dispatcher's real pid)
+        h[k] = m[2].strip()
     m = re.match(r"(\d+)", path.name)
     return {"path": path, "name": path.stem, "num": int(m[1]) if m else 10**9, "header": h, "text": text,
             "class": (h.get("class") or "impl").lower()}
