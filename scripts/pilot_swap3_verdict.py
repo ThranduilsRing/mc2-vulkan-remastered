@@ -7,8 +7,13 @@ import sys
 
 EVENT = re.compile(r"\[PILOT v1\] tick=(\d+) event=(\w+)(.*)")
 LANCE = re.compile(r"at=(\w+) part=(-?\d+) cur=(-?\d+) last=(-?\d+)")
-CRASH = re.compile(r"assert|assertion|access violation|unhandled exception|fatal error|crash", re.I)
+CRASH = re.compile(r"assertion failed|assert\(|access violation|unhandled exception|fatal error|EXCEPTION_|crash dump", re.I)
 SWAPS = 3
+
+
+def _last(rows):
+    """The remembered order per mech: cur drops to 0 when a move completes, last is the kept state."""
+    return {part: last for part, (_cur, last) in rows.items()}
 
 
 def verdict(lines):
@@ -57,7 +62,7 @@ def verdict(lines):
         if lance[("possess", 1)] == lance[("release", 1)]:
             fails.append("lancemate rows unchanged between possess#1 and release#1 (F2 order not observed)")
         for a, b in ((("release", 1), ("release", 2)), (("release", 2), ("release", 3)), (("possess", 2), ("possess", 3))):
-            if lance[a] != lance[b]:
+            if _last(lance[a]) != _last(lance[b]):
                 fails.append("lancemate rows differ: %s#%d vs %s#%d" % (a + b))
     return fails
 

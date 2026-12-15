@@ -9221,8 +9221,13 @@
    "keys": [
     "tick",
     "event",
-    "pos",
-    "speed"
+    "part",
+    "jets",
+    "canRun",
+    "maxMps",
+    "walkMps",
+    "runMps",
+    "wupm"
    ],
    "count": 1
   },
@@ -9233,13 +9238,8 @@
    "keys": [
     "tick",
     "event",
-    "possesspart",
-    "jets",
-    "canRun",
-    "maxMps",
-    "walkMps",
-    "runMps",
-    "wupm"
+    "pos",
+    "speed"
    ],
    "count": 1
   },
