@@ -367,9 +367,9 @@ constexpr VkObjectType objectTypeOf(VkBuffer)   { return VK_OBJECT_TYPE_BUFFER; 
 constexpr VkObjectType objectTypeOf(VkPipeline) { return VK_OBJECT_TYPE_PIPELINE; }
 
 // Names a command pool and its one buffer ("<base>.pool" / "<base>.cb") so a VUID-vkResetCommandPool message names the pool.
-inline void nameCommandPoolAndBuffer(VkDevice device, VkCommandPool pool, VkCommandBuffer cb, const std::string& base) {
-    setObjectName(device, VK_OBJECT_TYPE_COMMAND_POOL, reinterpret_cast<uint64_t>(pool), base + ".pool");
-    setObjectName(device, VK_OBJECT_TYPE_COMMAND_BUFFER, reinterpret_cast<uint64_t>(cb), base + ".cb");
+inline void nameCommandPoolAndBuffer(VkDevice device, VkCommandPool pool, VkCommandBuffer cb, std::string_view base) {
+    setObjectName(device, VK_OBJECT_TYPE_COMMAND_POOL, reinterpret_cast<uint64_t>(pool), std::string(base) + ".pool");
+    setObjectName(device, VK_OBJECT_TYPE_COMMAND_BUFFER, reinterpret_cast<uint64_t>(cb), std::string(base) + ".cb");
 }
 
 // `nameObject(device, image, "terrain.normal")`.
