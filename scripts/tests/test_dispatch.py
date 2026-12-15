@@ -402,3 +402,50 @@ def test_night_admits_a_4th_impl_beyond_the_day_limit(tmp_path):
     day = dp.decide(dp.read_queue(q, q.ready), dp.read_queue(q, q.running), sl, False, 0, False, lambda p: True, now=NOON)
     night = dp.decide(dp.read_queue(q, q.ready), dp.read_queue(q, q.running), sl, False, 0, False, lambda p: True, now=MIDNIGHT)
     assert day["action"] == "idle" and night["action"] == "launch"
+
+
+def _died_setup(tmp_path, lines, window="merge-1215-102955", pid=7520, age=3600):
+    (tmp_path / "merge-queue.txt").write_text("".join(lines), encoding="utf-8")
+    q = dp.Q(tmp_path)
+    dp.save_meta(q, merge_pid=pid, merge_window=window, merge_at=NOW - age)
+    return q
+
+
+def test_dead_merge_reaped_after_max_age_requeues_lands_and_frees_lease_and_slot(tmp_path):
+    w = "merge-1215-102955"
+    q = _died_setup(tmp_path, [f"CLAIMED({w}) 12-15 01-a claude/01-a aaa111 (x)\n", f"CLAIMED({w}) 12-15 02-b claude/02-b bbb222 (x)\n",
+                               "CLAIMED(merge-other) 12-15 03-c claude/03-c ccc333 (x)\n"])
+    (tmp_path / "state").mkdir(exist_ok=True)
+    (tmp_path / "state" / "hb").mkdir()
+    (tmp_path / "state" / "hb" / w).write_text("{}", encoding="utf-8")
+    freed, killed = [], []
+    dp.merge_lease.acquire(str(tmp_path), w, pid=7520, now=NOW - 3600)
+    sl = [merge_slot("slot07", w, merged=False)]
+    txt = dp.expire_merge(q, NOW, alive=lambda p: False, kill=killed.append, release=freed.append, slots=sl, in_main=lambda sha: sha == "aaa111")
+    assert txt and "MERGE DIED" in txt and killed == []   # never kills
+    mq = (tmp_path / "merge-queue.txt").read_text()
+    assert "DONE(aaa111) 12-15 01-a" in mq and "READY 12-15 02-b claude/02-b bbb222 (x) (merge died unpushed)" in mq
+    assert "CLAIMED(merge-other)" in mq   # another window's lines stay
+    assert freed == ["slot07"] and sl[0]["free"] and not (tmp_path / "state" / "merge.lease").exists() and not (tmp_path / "state" / "hb" / w).exists()
+    assert "MERGE DIED" in (tmp_path / "W135-queue.txt").read_text()
+    assert dp.expire_merge(q, NOW + 1, alive=lambda p: False, in_main=lambda s: False) is None   # once only
+
+
+def test_dead_merge_young_waits_five_minutes_then_is_reaped(tmp_path):
+    w = "merge-1215-102955"
+    q = _died_setup(tmp_path, [f"CLAIMED({w}) 12-15 01-a claude/01-a aaa111 (x)\n"], age=600)
+    assert dp.expire_merge(q, NOW, alive=lambda p: False, in_main=lambda s: False) is None   # first sight of the dead pid: grace starts
+    assert "CLAIMED(" in (tmp_path / "merge-queue.txt").read_text()
+    assert dp.expire_merge(q, NOW + dp.MERGE_DEAD_GRACE_S - 1, alive=lambda p: False, in_main=lambda s: False) is None
+    assert dp.expire_merge(q, NOW + dp.MERGE_DEAD_GRACE_S, alive=lambda p: False, in_main=lambda s: False)
+    assert "READY 12-15 01-a" in (tmp_path / "merge-queue.txt").read_text()
+
+
+def test_live_young_merge_is_left_alone_and_other_windows_lease_is_kept(tmp_path):
+    w = "merge-1215-102955"
+    q = _died_setup(tmp_path, [f"CLAIMED({w}) 12-15 01-a claude/01-a aaa111 (x)\n"], age=60)
+    assert dp.expire_merge(q, NOW, alive=lambda p: True, in_main=lambda s: False) is None
+    q = _died_setup(tmp_path, [f"CLAIMED({w}) 12-15 01-a claude/01-a aaa111 (x)\n"], age=3600)
+    dp.merge_lease.acquire(str(tmp_path), "merge-1215-new", pid=os.getpid(), now=NOW)   # a fresh merge already holds the lease
+    assert dp.expire_merge(q, NOW, alive=lambda p: False, in_main=lambda s: False)
+    assert (tmp_path / "state" / "merge.lease").exists() and "READY 12-15 01-a" in (tmp_path / "merge-queue.txt").read_text()
