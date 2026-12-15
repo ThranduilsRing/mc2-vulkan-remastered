@@ -1,12 +1,13 @@
 """dispatch: slot + READY brief -> launch/wake decisions. Nothing here starts a process, claims a real slot or touches the real ops dir."""
 import os
+from datetime import datetime
 import sys
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 sys.path.insert(0, os.path.join(ROOT, "tools", "ops"))
 import dispatch as dp  # noqa: E402
 
-NOW = 1_800_000_000.0
+NOW = datetime(2027, 1, 15, 12, 0).timestamp()   # local noon: the day WIP limits (night is 22:00-08:00)
 STATUS = """integration ref: origin/main (merged = ancestor of it)
 slot    branch                                      clean  claimed  merged free  claim
 slot01  claude/cw-dispatch-1212                     True   True     True   no    claude/cw-dispatch-1212 (0m)
@@ -33,9 +34,13 @@ def brief(ops, name, status="READY", cls="impl", extra="", branch="claude/x"):
     (d / f"{name}.md").write_text(f"status: {status}\nclass: {cls}\nbranch: {branch}\n{extra}\nDo the work.\n", encoding="utf-8")
 
 
+NOON = datetime(2026, 12, 15, 12, 0).timestamp()
+MIDNIGHT = datetime(2026, 12, 15, 23, 30).timestamp()
+
+
 def decide(ops, sl=None, blocked=False, inventory=0, refused=False, alive=lambda p: True):
     q = dp.Q(ops)
-    return dp.decide(dp.read_queue(q, q.ready), dp.read_queue(q, q.running), slots() if sl is None else sl, blocked, inventory, refused, alive)
+    return dp.decide(dp.read_queue(q, q.ready), dp.read_queue(q, q.running), slots() if sl is None else sl, blocked, inventory, refused, alive, now=NOON)
 
 
 def test_parse_slots_reads_the_real_lane_slot_table():
@@ -381,3 +386,19 @@ def test_farm_lane_takes_a_pool_worktree_and_no_pc_slot(tmp_path):
     assert ok and claimed == {"b": "claude/mac-x", "n": "14-mac"} and "slot: wt-pool-03" in (tmp_path / "queue" / "running" / "14-mac.md").read_text()
     six = slots(free=("slot07",), busy=("slot01", "slot02", "slot03", "slot04", "slot05", "slot06"), stale=())
     assert decide(tmp_path, sl=six)["action"] == "idle"   # the pool-root lane made no room: 6 live PC lanes
+
+
+def test_impl_wip_is_4_between_22_and_08_local_else_3():
+    assert dp.class_limits(NOON)["impl"] == 3 and dp.class_limits(MIDNIGHT)["impl"] == 4
+    assert dp.class_limits(datetime(2026, 12, 15, 7, 59).timestamp())["impl"] == 4 and dp.class_limits(datetime(2026, 12, 15, 8, 0).timestamp())["impl"] == 3
+    assert dp.class_limits(datetime(2026, 12, 15, 22, 0).timestamp())["impl"] == 4 and dp.class_limits(datetime(2026, 12, 15, 21, 59).timestamp())["impl"] == 3
+    assert dp.CAP == 6
+
+
+def test_night_admits_a_4th_impl_beyond_the_day_limit(tmp_path):
+    brief(tmp_path, "01-impl")
+    q = dp.Q(tmp_path)
+    sl = slots(free=("slot03",), busy=("a", "b", "c", "d"), stale=())   # 4 unaccounted impl lanes
+    day = dp.decide(dp.read_queue(q, q.ready), dp.read_queue(q, q.running), sl, False, 0, False, lambda p: True, now=NOON)
+    night = dp.decide(dp.read_queue(q, q.ready), dp.read_queue(q, q.running), sl, False, 0, False, lambda p: True, now=MIDNIGHT)
+    assert day["action"] == "idle" and night["action"] == "launch"
