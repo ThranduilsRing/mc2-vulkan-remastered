@@ -1,7 +1,7 @@
 """MC1 -> MC2 ABL source rewrite (T18).
 
 Rules: getTerrainObjectPartID(block, vertex) -> (cell row, cell col) through the anchor
-manifest; isDeadOrFled -> mc1IsDeadOrFled (module-local port of the stock library function);
+manifest; isDeadOrFled/NumAlive/NumDead -> mc1* (module-local ports; ALLIED_FORCE sums the allied groups, since MC2 folds team 2 into 0);
 setCaptureable -> setCapturable; setPotentialContact -> mc1SetPotentialContact (MC2 has no
 such native, the helper is a no-op); setSalvage -> no-op helper (the native's stub unbalances the
 ABL stack at runtime; salvage is out of v1 scope); NumVehicleType -> mc1NumVehicleType (counts
@@ -16,28 +16,84 @@ from dataclasses import dataclass, field
 from . import abl_text
 from .naming import include_name
 
-# Verbatim port of library isdeadorfled (stock miscfunc.abx), renamed; plus the no-op contact helper.
+# Ports of library isdeadorfled/NumAlive/NumDead (stock miscfunc.abx) that also count the allied groups; plus the no-op contact helper.
 MC1_HELPERS = """\
-function mc1IsDeadOrFled(integer Unit) : boolean;
+function mc1NumAlive(integer Unit) : integer;
 
 	var
 
+		integer x;
 		integer NAlive;
+		integer First;
+		integer Last;
 		integer[9] tallyList;
 
 	code
 
-		tallyList[OBJECT_STATUS_NORMAL] = 0;
-		tallyList[OBJECT_STATUS_STARTING_UP] = 0;
-		tallyList[OBJECT_STATUS_SHUTTING_DOWN] = 0;
-		tallyList[OBJECT_STATUS_SHUTDOWN] = 0;
-		tallyList[OBJECT_STATUS_NONEXIST] = 0;
-		tallyList[OBJECT_STATUS_INACTIVE] = 0;
+		// MC2 folds MC1 team 2 into team 0 (mission_init_parts.cpp), so the ALLIED_FORCE team is
+		// empty; the allied units live in commander 2's groups ALLIED_LANCE0..+15.
+		First = Unit;
+		Last = Unit;
+		if (Unit == ALLIED_FORCE) then
+			First = ALLIED_LANCE0;
+			Last = ALLIED_LANCE0 + 15;
+		endif;
 
-		objectStatusCount(Unit, tallyList);
-		NAlive = tallyList[OBJECT_STATUS_NORMAL] + tallyList[OBJECT_STATUS_STARTING_UP] + tallyList[OBJECT_STATUS_SHUTTING_DOWN] + tallyList[OBJECT_STATUS_SHUTDOWN];
-		NAlive = NAlive + tallyList[OBJECT_STATUS_NONEXIST] + tallyList[OBJECT_STATUS_INACTIVE];
-		if (NAlive > 0) then
+		NAlive = 0;
+		for x = First to Last do
+			tallyList[OBJECT_STATUS_NORMAL] = 0;
+			tallyList[OBJECT_STATUS_STARTING_UP] = 0;
+			tallyList[OBJECT_STATUS_SHUTTING_DOWN] = 0;
+			tallyList[OBJECT_STATUS_SHUTDOWN] = 0;
+			tallyList[OBJECT_STATUS_NONEXIST] = 0;
+			tallyList[OBJECT_STATUS_INACTIVE] = 0;
+
+			objectStatusCount(x, tallyList);
+			NAlive = NAlive + tallyList[OBJECT_STATUS_NORMAL] + tallyList[OBJECT_STATUS_STARTING_UP] + tallyList[OBJECT_STATUS_SHUTTING_DOWN] + tallyList[OBJECT_STATUS_SHUTDOWN];
+			NAlive = NAlive + tallyList[OBJECT_STATUS_NONEXIST] + tallyList[OBJECT_STATUS_INACTIVE];
+		endfor;
+
+		return(NAlive);
+
+endfunction;
+
+function mc1NumDead(integer Unit) : integer;
+
+	var
+
+		integer x;
+		integer NDead;
+		integer First;
+		integer Last;
+		integer[9] tallyList;
+
+	code
+
+		First = Unit;
+		Last = Unit;
+		if (Unit == ALLIED_FORCE) then
+			First = ALLIED_LANCE0;
+			Last = ALLIED_LANCE0 + 15;
+		endif;
+
+		NDead = 0;
+		for x = First to Last do
+			tallyList[OBJECT_STATUS_DISABLED] = 0;
+			tallyList[OBJECT_STATUS_DESTROYED] = 0;
+
+			objectStatusCount(x, tallyList);
+			NDead = NDead + tallyList[OBJECT_STATUS_DISABLED] + tallyList[OBJECT_STATUS_DESTROYED];
+		endfor;
+
+		return(NDead);
+
+endfunction;
+
+function mc1IsDeadOrFled(integer Unit) : boolean;
+
+	code
+
+		if (mc1NumAlive(Unit) > 0) then
 			return(FALSE);
 		else
 			return(TRUE);
@@ -224,7 +280,9 @@ endfunction;
 
 _RENAMES = {"patrol": "mc1Patrol", "setcaptureable": "setCapturable", "isdeadorfled": "mc1IsDeadOrFled",
             "setpotentialcontact": "mc1SetPotentialContact", "setsalvage": "mc1SetSalvage",
-            "settrainspeed": "mc1SetTrainSpeed", "numvehicletype": "mc1NumVehicleType"}
+            "settrainspeed": "mc1SetTrainSpeed", "numvehicletype": "mc1NumVehicleType",
+            "numalive": "mc1NumAlive", "numdead": "mc1NumDead"}
+_MISSION_ONLY = frozenset({"numalive", "numdead", "numvehicletype"})
 _INT = re.compile(r"^\s*(\d+)\s*$")
 
 
@@ -247,7 +305,7 @@ def literal_anchor_refs(src: str) -> set[tuple[int, int]]:
     return refs
 
 
-def _edits(src: str, anchors: dict, report: RewriteReport) -> list[tuple[int, int, str]]:
+def _edits(src: str, anchors: dict, report: RewriteReport, skip: frozenset = frozenset()) -> list[tuple[int, int, str]]:
     edits: list[tuple[int, int, str]] = []
     for call in abl_text.find_calls(src):
         low = call.name.lower()
@@ -263,7 +321,7 @@ def _edits(src: str, anchors: dict, report: RewriteReport) -> list[tuple[int, in
                 continue
             edits.append((call.open_paren + 1, call.close_paren, f"{anchor.cell[0]},{anchor.cell[1]}"))
             report.anchors_rewritten += 1
-        elif low in _RENAMES:
+        elif low in _RENAMES and low not in skip:
             edits.append((call.name_start, call.name_start + len(call.name), _RENAMES[low]))
             report.renamed_calls[low] = report.renamed_calls.get(low, 0) + 1
     for tok in abl_text.tokenize(src):
@@ -294,9 +352,9 @@ def _inject_helpers(src: str, helpers: str = MC1_HELPERS) -> str:
     raise ValueError("no function or code section to inject helpers before")
 
 
-def _rewrite(src: str, anchors: dict, inject: bool) -> tuple[str, RewriteReport]:
+def _rewrite(src: str, anchors: dict, inject: bool, skip: frozenset = frozenset()) -> tuple[str, RewriteReport]:
     report = RewriteReport()
-    out = _apply(src, _edits(src, anchors, report))
+    out = _apply(src, _edits(src, anchors, report, skip))
     if inject:
         out = _inject_helpers(out)
     return out, report
@@ -308,7 +366,8 @@ def rewrite_mission(src: str, anchors: dict, includes: dict[str, str]) -> tuple[
 
 
 def rewrite_brain(src: str, includes: dict[str, str], anchors: dict | None = None) -> tuple[str, RewriteReport]:
-    out, report = _rewrite(src, anchors or {}, False)
+    # brains keep the library NumAlive/NumDead/NumVehicleType (no helper injection for them)
+    out, report = _rewrite(src, anchors or {}, False, _MISSION_ONLY)
     if {"isdeadorfled", "setpotentialcontact", "setsalvage", "settrainspeed"} & set(report.renamed_calls):
         out = _inject_helpers(out)
     if "patrol" in report.renamed_calls:
