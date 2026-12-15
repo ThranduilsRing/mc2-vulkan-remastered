@@ -21,6 +21,23 @@ mpprefs.cpp			: Implementation of the mpprefs component.ef
 #include"chatwindow.h"
 #include "mc2fmt.h"
 
+// Bounded insignia copy: null-safe, truncates (logged once) instead of overrunning insigniaFile[MAXLEN_INSIGNIA_FILE].
+static void copyInsigniaFile( MC2Player* pInfo, const char* pName )
+{
+	if ( !pInfo || !pName )
+		return;
+	if ( strlen( pName ) >= sizeof( pInfo->insigniaFile ) )
+	{
+		static bool logged = false;
+		if ( !logged )
+			SPEWALWAYS(( nullptr, "mpprefs: insignia file name truncated to %d chars\n", (int)sizeof( pInfo->insigniaFile ) - 1 ));
+		logged = true;
+	}
+	strncpy( pInfo->insigniaFile, pName, sizeof( pInfo->insigniaFile ) - 1 );
+	pInfo->insigniaFile[sizeof( pInfo->insigniaFile ) - 1] = 0;
+}
+
+
 constexpr int MP_PREFS_BASE = 200;
 constexpr int MP_PREFS_STRIPE = 201;
 constexpr int FIRST_COLOR_RECT = 3;
@@ -297,7 +314,7 @@ void MPPrefs::update()
 
 		MC2Player* pInfo = MPlayer->getPlayerInfo( MPlayer->commanderID );
 
-		strcpy( pInfo->insigniaFile, pName );
+		copyInsigniaFile( pInfo, pName );
 
 		MPlayer->sendPlayerUpdate( nullptr, 5, -1 );
 
@@ -614,7 +631,7 @@ void MPPrefs::saveSettings()
 		{
 			const char* pName = pItem->getBmp();
 			strcpy( prefs.insigniaFile, pName );
-			strcpy( pInfo->insigniaFile, pName );
+			copyInsigniaFile( pInfo, pName );
 		}
 	}
 

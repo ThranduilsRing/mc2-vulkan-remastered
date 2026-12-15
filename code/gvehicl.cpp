@@ -7,6 +7,7 @@
 
 #include <cmath>  // before any other include: which sqrt/pow overload a call binds must not depend on include order
 #include "gvehicl_internal.h"
+#include "target_move_row.h"
 #include "mc2fmt.h"
 #include "world/visibility_input.h"
 
@@ -1045,10 +1046,7 @@ long GroundVehicle::calcCV (bool calcMax) {
 
 	//-------------------
 	// Movement Factor...
-    int i = 0;
-	for (; i < 5; i++)
-		if (maxMoveSpeed <= TargetMoveModifierTable[i][0])
-			break;
+	const int i = targetMoveModifierRow(TargetMoveModifierTable, maxMoveSpeed);
 	defensiveBR += (TargetMoveModifierTable[i][1] * 10);
 
 
