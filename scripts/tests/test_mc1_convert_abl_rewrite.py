@@ -113,7 +113,7 @@ def test_force_count_calls_use_group_aware_helpers():
     src = "function f;\ncode\n  x = NumAlive(ALLIED_FORCE);\n  y = NumVehicleType(APC_TYPE, PLAYER_FORCE, z);\n  w = NumDead(CLAN_FORCE);\nendfunction;\ncode\n  f;\nendmodule.\n"
     out, rep = abl_rewrite.rewrite_mission(src, {}, {})
     assert "mc1NumAlive(ALLIED_FORCE)" in out and "mc1NumVehicleType(APC_TYPE" in out and "mc1NumDead(CLAN_FORCE)" in out
-    assert "ALLIED_LANCE0 + 15" in out
+    assert "mc1NumAlive" in out
     brain, brep = abl_rewrite.rewrite_brain(src, {})
     assert "NumAlive(ALLIED_FORCE)" in brain and "mc1NumAlive" not in brain
 
@@ -123,3 +123,11 @@ def test_undeclared_scratch_integers_get_declared():
     out, _ = abl_rewrite.rewrite_mission(src, {}, {})
     assert out.index("static integer TimeDead;") < out.index("function f")
     assert "ThatNumber" not in out
+
+
+def test_no_allied_commander_counts_zero_without_group_walk():
+    src = "function f;\ncode\n  x = NumAlive(ALLIED_FORCE);\nendfunction;\ncode\n  f;\nendmodule.\n"
+    out, _ = abl_rewrite.rewrite_mission(src, {}, {})
+    assert "ALLIED_LANCE0 + 15" not in out and "MC1_ALLIED_RANGE" not in out
+    with_allies, _ = abl_rewrite.rewrite_mission(src, {}, {}, allied=True)
+    assert "ALLIED_LANCE0 + 15" in with_allies
