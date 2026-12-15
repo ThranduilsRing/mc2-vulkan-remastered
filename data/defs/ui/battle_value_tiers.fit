@@ -11,13 +11,14 @@ FITini
 // Regenerate Mech rows from tools/battle_value.py mechs.csv, Mission rows from missions.csv (side=total) and the legacy table in difficulty_estimate.h.
 
 [Table]
-l TableVersion = 1
+l TableVersion = 2
 l ReferenceMechs = 4
 l ReferenceMech = 3
 f ReferenceSkill = 50
 f EngagementShare = 0.22
 f SkillFloor = 0.8
 f SkillSpan = 0.4
+f CbillsPerBv = 46.640324
 f AiMultiplier0 = 1.0
 f AiMultiplier1 = 1.1
 f AiMultiplier2 = 1.1

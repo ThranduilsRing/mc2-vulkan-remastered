@@ -162,7 +162,7 @@ std::optional<Table> readTable(std::istream& input) {
     const Section& head = sections.at("Table");
     // Exact key counts: a section carrying an unknown key has the wrong size, and one missing
     // a required key fails its field fetch below (the same trick as readProfile).
-    if (head.size() != 16) return std::nullopt;
+    if (head.size() != 17) return std::nullopt;
     const auto version = longField(head, "TableVersion");
     const auto referenceMechs = longField(head, "ReferenceMechs");
     const auto referenceMech = longField(head, "ReferenceMech");
@@ -170,20 +170,21 @@ std::optional<Table> readTable(std::istream& input) {
     const auto engagementShare = doubleField(head, "EngagementShare");
     const auto skillFloor = doubleField(head, "SkillFloor");
     const auto skillSpan = doubleField(head, "SkillSpan");
+    const auto cbillsPerBv = doubleField(head, "CbillsPerBv");
     std::optional<double> ai[6];
     for (int i = 0; i < 6; ++i) ai[i] = doubleField(head, "AiMultiplier" + std::to_string(i));
     const auto tierCount = longField(head, "TierCount");
     const auto mechCount = longField(head, "MechCount");
     const auto missionCount = longField(head, "MissionCount");
     if (!version || !referenceMechs || !referenceMech || !referenceSkill || !engagementShare ||
-        !skillFloor || !skillSpan || !tierCount || !mechCount || !missionCount)
+        !skillFloor || !skillSpan || !cbillsPerBv || !tierCount || !mechCount || !missionCount)
         return std::nullopt;
     for (const auto& m : ai)
         if (!m) return std::nullopt;
-    // Version 1 only; counts and the reference lance are at least one; the engagement share and
-    // every AI multiplier are positive (the ratio divides by them).
+    // Version 2 only; counts and the reference lance are at least one; the engagement share,
+    // every AI multiplier and the C-bills per BV rate are positive (the ratio divides by them).
     const auto fitsInt = [](long v) { return v >= 0 && v <= std::numeric_limits<int>::max(); };
-    if (*version != 1 || !fitsInt(*referenceMechs) || !fitsInt(*referenceMech) ||
+    if (*version != 2 || *cbillsPerBv <= 0 ||!fitsInt(*referenceMechs) || !fitsInt(*referenceMech) ||
         !fitsInt(*tierCount) || !fitsInt(*mechCount) || !fitsInt(*missionCount) ||
         *referenceMechs < 1 || *tierCount < 1 || *mechCount < 1 || *missionCount < 1 ||
         *referenceMech >= *mechCount || *referenceSkill < 0 || *skillFloor < 0 || *skillSpan < 0 ||
@@ -220,6 +221,7 @@ std::optional<Table> readTable(std::istream& input) {
     table.engagementShare = *engagementShare;
     table.skillFloor = *skillFloor;
     table.skillSpan = *skillSpan;
+    table.cbillsPerBv = *cbillsPerBv;
     for (int i = 0; i < 6; ++i) table.aiMultiplier[i] = *ai[i];
 
     for (long i = 0; i < *mechCount; ++i) {
@@ -293,6 +295,11 @@ double referenceRatio(const Table& table, const Mission& mission, long ai) {
     const double divisor = static_cast<double>(mission.legacyBv) * table.engagementShare *
                            table.aiMultiplier[std::clamp(ai, 0L, 5L)];
     return mission.legacyBv > 0 && divisor > 0.0 ? referenceLanceStrength(table) / divisor : 0.0;
+}
+
+long long estimatedCbills(const Table& table, const Mission& mission) {
+    const double bv = mission.mobileBv + mission.staticBv + mission.waveBv;
+    return table.cbillsPerBv > 0.0 && bv > 0.0 ? std::llround(bv * table.cbillsPerBv) : 0LL;
 }
 
 std::optional<std::size_t> tierFor(const Table& table, double ratio) {

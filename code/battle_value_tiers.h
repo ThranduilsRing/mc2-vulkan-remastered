@@ -40,6 +40,7 @@ struct Table {
     double referenceSkill{}; // gunnery and piloting of every reference-lance pilot (0..100 scale)
     double engagementShare{}, skillFloor{}, skillSpan{};
     double aiMultiplier[6]{}; // per AI rule value, as in mc2::difficulty::kAiMultiplier
+    double cbillsPerBv{};     // median stock purchase C-bills per offline-model BV (tools/battle_value.py); not the RP economy rate
     std::vector<Mech> mechs;
     std::vector<Tier> tiers;    // easiest first, strictly descending MinRatio, last row 0
     std::vector<Mission> missions;
@@ -59,6 +60,10 @@ double referenceLanceStrength(const Table&);
 
 // Lance over mission; 0 when the mission carries no legacy BV to rate against.
 double referenceRatio(const Table&, const Mission&, long ai);
+
+// Estimated C-bills to field the mission's hostiles: llround((mobileBv + staticBv + waveBv) * cbillsPerBv);
+// 0 when the rate or the BV sum is <= 0. Offline-model basis; the tier basis stays LegacyBv.
+long long estimatedCbills(const Table&, const Mission&);
 
 // Index into Table::tiers of the first tier whose MinRatio the ratio reaches; nullopt when ratio <= 0.
 std::optional<std::size_t> tierFor(const Table&, double ratio);
