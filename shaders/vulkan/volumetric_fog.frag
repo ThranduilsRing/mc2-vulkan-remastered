@@ -14,6 +14,10 @@ layout(location = 0) out vec4 outFog;
 layout(set = 0, binding = 0) uniform sampler2D depthTex;
 layout(set = 0, binding = 5) uniform sampler3D scattering;
 
+// Per 16x16-pixel tile: bit k set when lamp slot k's NDC rect can reach the tile (CPU conservative superset of the per-pixel
+// rect test below, so the lamps a pixel integrates and their order are unchanged). shaft.y = tiles per row.
+layout(set = 0, binding = 2, std430) readonly buffer ShaftTileMasks { uint tileMask[]; };
+
 const int kShaftSamples = 12;
 // Beam shape, tuned at mc2_05 night on the 2070 (searchlight site, lamp side view, owner bookmark 144534):
 // the core keeps the receiver cone's peak (a flux gain clipped the shafts white), a Gaussian cross-section
@@ -148,7 +152,11 @@ void main() {
     // become fine grain instead of bands. Spatial only, the same every frame.
     float jitter = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
     vec3 inScatter = vec3(0.0);
-    for (int k = 0; k < volume.shaft.x; ++k) {
+    uvec2 tile = uvec2(gl_FragCoord.xy) >> 4;
+    uint tileBits = tileMask[tile.y * uint(volume.shaft.y) + tile.x];
+    while (tileBits != 0u) {
+        int k = findLSB(tileBits);
+        tileBits &= tileBits - 1u;
         uint i = volume.shaftLights[k >> 2][k & 3];
         if (int(i) >= uT.numPoolLights) continue;
         // Outside the lamp's projected cone: nothing of it reaches this pixel.
