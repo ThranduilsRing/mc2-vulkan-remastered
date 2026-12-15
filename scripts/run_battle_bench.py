@@ -199,6 +199,31 @@ def distribution(values):
             **{f"p{p}_ms": values[math.ceil(p / 100 * len(values)) - 1] for p in (50, 95, 99)}}
 
 
+# Frame-time budget (ms) for the non-blocking FRAME BUDGET row. The owner has NOT decided these numbers.
+# Old proposal: no frame over 15 ms in a 5 min 4K battle (max). None = unset (row says UNSET until the owner picks).
+FRAME_BUDGET_MS = {"p99_ms": None, "max_ms": 15.0}
+
+
+def frame_budget_verdict(dist, budget=None):
+    """(p99, max, verdict) from a CPU frame distribution: FAIL if a set budget is exceeded, UNSET if any budget is None, else PASS."""
+    budget = FRAME_BUDGET_MS if budget is None else budget
+    got = {k: dist[k] for k in ("p99_ms", "max_ms")}
+    if any(budget[k] is not None and got[k] > budget[k] for k in got):
+        return got["p99_ms"], got["max_ms"], "FAIL"
+    return got["p99_ms"], got["max_ms"], "UNSET" if any(v is None for v in budget.values()) else "PASS"
+
+
+def frame_budget_rows(report, budget=None):
+    budget = FRAME_BUDGET_MS if budget is None else budget
+    shown = " ".join(f"{k[:-3]}<={'unset' if v is None else format(v, '.1f')}" for k, v in budget.items())
+    rows = []
+    for run in report["runs"]:
+        for scene, row in run["perf"].items():
+            p99, mx, verdict = frame_budget_verdict(row["cpu_frame"], budget)
+            rows.append(f"FRAME BUDGET p99={p99:.3f} max={mx:.3f} vs {shown} : {verdict} (non-blocking; CPU frame ms, run {run['index']} {scene})")
+    return rows
+
+
 def sha_file(path):
     h = hashlib.sha256()
     with path.open("rb") as stream:
@@ -487,7 +512,7 @@ def write_report(report, out):
                 cells = " | ".join(f"{t[f'p{p}_ms']:.3f}" if t else "unmeasured" for p in (50,95,99))
                 lines.append(f"| {run['index']} / {scene} | {name} | {cells} |")
             notes.append(f"{run['index']}/{scene}: {len(row['tick_spikes_over_1ms'])} ticks >1ms; {len(row['catch_up_bursts'])} catch-up bursts; max {row['max_ticks_per_frame']} ticks/frame; {row['world']['new_destructions']} destructions; {row['world']['movers_peak']} movers.")
-    lines += ["", *notes, "", "Load policy: first launch vs repeated launch; OS/driver disk caches uncontrolled. CPU frame is elapsed work before the FPS cap, including driver waits. GPU frame is the first-to-last timestamped scope span, excluding present/vsync; pass sum excludes nested Vfx.Vegetation and Props.Trees. Host load is sampled before and after each process, not continuously; every mc2 PID in these snapshots belongs to another run. Remaining scopes are in JSON. VRAM is sampled, working set is OS lifetime peak.", "", "Variance (p95 max-min / mean):", "", "```json", json.dumps(report.get("variance", {}), indent=2), "```", "", "Budget overruns (ms above p95 ceiling):", "", "```json", json.dumps(report.get("budget_violations", []), indent=2), "```", "", f"Montage: {out / 'montage.png'}"]
+    lines += ["", *notes, "", "Load policy: first launch vs repeated launch; OS/driver disk caches uncontrolled. CPU frame is elapsed work before the FPS cap, including driver waits. GPU frame is the first-to-last timestamped scope span, excluding present/vsync; pass sum excludes nested Vfx.Vegetation and Props.Trees. Host load is sampled before and after each process, not continuously; every mc2 PID in these snapshots belongs to another run. Remaining scopes are in JSON. VRAM is sampled, working set is OS lifetime peak.", "", "Variance (p95 max-min / mean):", "", "```json", json.dumps(report.get("variance", {}), indent=2), "```", "", "Frame budget (p99/max CPU frame ms; informational, never changes the exit status):", "", *frame_budget_rows(report), "", "Budget overruns (ms above p95 ceiling):", "", "```json", json.dumps(report.get("budget_violations", []), indent=2), "```", "", f"Montage: {out / 'montage.png'}"]
     (out / "battle-bench.json").write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
     (out / "battle-bench.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
 

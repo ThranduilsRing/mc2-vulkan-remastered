@@ -237,3 +237,31 @@ def test_every_bench_scope_name_exists_in_gameos_source():
     text = "".join(p.read_text(encoding="utf-8", errors="replace") for p in (Path(__file__).resolve().parents[2] / "GameOS/gameos").glob("*.cpp"))
     names = {n for prefixes in bench.PASSES.values() for n in prefixes if not n.endswith(".")} | set(bench.NESTED_GPU_SCOPES)
     assert [n for n in sorted(names) if f'"{n}"' not in text] == []
+
+
+def _budget_report(p99, mx):
+    cpu = {"n": 10, "p50_ms": 1.0, "p95_ms": 1.0, "p99_ms": p99, "max_ms": mx}
+    return {"sha": "0" * 40, "runs": [{"index": 1, "perf": {"day-4k": {"cpu_frame": cpu}}}]}
+
+
+@pytest.mark.parametrize("budget,p99,mx,verdict", [
+    ({"p99_ms": 5.0, "max_ms": 15.0}, 4.0, 14.0, "PASS"),
+    ({"p99_ms": 5.0, "max_ms": 15.0}, 4.0, 16.0, "FAIL"),
+    ({"p99_ms": None, "max_ms": 15.0}, 4.0, 14.0, "UNSET"),
+    ({"p99_ms": None, "max_ms": 15.0}, 4.0, 16.0, "FAIL"),
+])
+def test_frame_budget_row_verdicts(budget, p99, mx, verdict):
+    row = bench.frame_budget_rows(_budget_report(p99, mx), budget)[0]
+    assert row.startswith("FRAME BUDGET p99=") and f": {verdict} (non-blocking" in row
+
+
+def test_frame_budget_default_is_unset_and_fail_does_not_change_exit_status(tmp_path):
+    assert bench.FRAME_BUDGET_MS["p99_ms"] is None
+    report = _budget_report(40.0, 90.0)
+    assert ": FAIL (non-blocking" in bench.frame_budget_rows(report)[0]
+    report.update(variance={}, budget_violations=[])
+    run = report["runs"][0]["perf"]["day-4k"]
+    run.update(gpu_frame=run["cpu_frame"], gpu_pass_sum=None, sim_tick=run["cpu_frame"], gpu_passes={}, memory={"vram_peak_mib": 0},
+               load_ms=0, tick_spikes_over_1ms=[], catch_up_bursts=[], max_ticks_per_frame=1, world={"new_destructions": 0, "movers_peak": 0})
+    assert bench.write_report(report, tmp_path) is None  # no SystemExit, nothing returned to main()
+    assert "FRAME BUDGET" in (tmp_path / "battle-bench.md").read_text(encoding="utf-8")
