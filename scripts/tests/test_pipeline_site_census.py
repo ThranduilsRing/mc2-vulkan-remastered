@@ -22,7 +22,7 @@ RAW_SITES = {
     "vk_compute_pipeline.cpp": 1, "vk_pipeline_warm.cpp": 2, "vk_render_infra.cpp": 5,
     "vulkan_color_prop_island.cpp": 2, "vulkan_post_fog_native.cpp": 1, "vulkan_post_hzb_native.cpp": 1,
     "vulkan_post_screenfx_native.cpp": 1, "vulkan_shadow_island_live.cpp": 1,
-    "vulkan_terrain_island_island.cpp": 3, "vulkan_water_island_init.cpp": 3,
+    "vulkan_terrain_island_island.cpp": 4, "vulkan_water_island_init.cpp": 3,
 }
 
 
