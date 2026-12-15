@@ -1415,16 +1415,6 @@ def require_merge_receipts(root, refs, reviewed_specs):
         REVIEWED_PINS[tip] = rc.reviewed   # plan() merges exactly this sha and refuses if the branch moved since this check
 
 
-def require_finish_receipts(root, refs, owner_skip=""):
-    if owner_skip.strip():
-        print(f"lane_merge: finish receipts SKIPPED by owner: {owner_skip.strip()}", flush=True)
-        return
-    missing = missing_receipts(root, refs)
-    if missing:
-        raise Stop(5, 'BATCH REFUSED: missing, failed or stale lane_finish_check receipt for '
-                   + ', '.join(missing) + '; run py -3 scripts/lane_finish_check.py at each final tip')
-
-
 def precheck(root: str, tip: str, with_link: bool | None = None, sim_rows: bool = True, sim_install: str | None = None,
              sim_runner=None, sim_quiet=None, base: str | None = None) -> int:
     """Grade the virtual nifty merge, including Python suites, without merging it.
@@ -1808,7 +1798,7 @@ def build_parser() -> argparse.ArgumentParser:
                          "($MC2_PRECHECK_TREE, default G:/mc2-installs/_precheck/tree; first use is a one-time cold build)")
     ap.add_argument("--no-receipt-check", action="store_true", help="compatibility no-op; precheck receipts are informational")
     ap.add_argument("--owner-skip-finish-receipts", metavar="OWNER_QUOTE", default="",
-                    help="skip the per-tip lane_finish_check receipt requirement for this batch; needs the owner's dated words (the merge gate on the merged candidate stays the proof)")
+                    help="compatibility no-op; lane_finish_check receipts are not required (owner 12-03)")
     ap.add_argument("--reviewed", action="append", default=[], metavar="TIP=SHA",
                     help="the SHA each tip was CHECKED at (bare SHA for a single tip); refuses a tip that no longer resolves to it. See tools/merge_receipt_check.py")
     ap.add_argument("--no-link", action="store_true", help="with --precheck: skip the link even when the tip changes compiled inputs")
@@ -1976,7 +1966,6 @@ def main(argv: list[str] | None = None) -> int:
             if not args.batch:
                 ap.error("--stage needs --batch TIP ...")
             if not args.dry_run:
-                require_finish_receipts(args.root, args.batch, args.owner_skip_finish_receipts)
                 stage(args.root, args.stage, args.batch)
     except Stop as e:
         print(f"lane_merge: {e}", file=sys.stderr)
@@ -2019,8 +2008,6 @@ def main(argv: list[str] | None = None) -> int:
             return resolutions
 
         require_merge_receipts(root, refs, args.reviewed)
-        if batch:
-            require_finish_receipts(root, refs, args.owner_skip_finish_receipts)
         if args.dry_run:
             if args.conflict_dir and not batch:
                 ap.error("--conflict-dir needs --batch")

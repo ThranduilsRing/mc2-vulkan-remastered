@@ -20,7 +20,6 @@ Other tools: `tools/menu_oracle.py` (needs the user's visible desktop), `tools/l
 (free compbas ordinals), `tools/mc2x_import/fst.py` (FST extraction).
 
 Rules: RelWithDebInfo only. Features ship default-ON or not at all (gates are temporary kill-switches).
-Before any merge, pass [CONTRIBUTING.md](CONTRIBUTING.md) "Before you merge": `py -3 scripts/lane_finish_check.py`
-(all targets, full `scripts/tests` pytest, `scripts/check-contracts.sh`) PASS at your final commit; fix any test
-your change makes stale in the same change.
+Before handing back, pass SLIM PROOF (A:/Games/mc2-ops/lane-rules.md §7) and `py -3 tools/lane_merge.py --lint HEAD`;
+fix any test your change makes stale in the same change.
 Mod installs in `A:/Games/mc2-opengl/` must keep working.

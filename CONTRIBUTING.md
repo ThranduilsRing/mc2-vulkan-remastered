@@ -40,30 +40,24 @@ Visual Studio generator: [BUILD-WIN.md](BUILD-WIN.md). Native Linux:
 
 ## Before you merge
 
-A change merges only when all of the following pass at its final commit.
-Running them is the author's job, not the merge gate's: the gate is the last
-line of defence, and a red found there costs a whole gate run.
+Done = SLIM PROOF at the final tip (one build + the one cheapest check that
+shows the change, `proved at <sha>`) plus `py -3 tools/lane_merge.py --lint HEAD`.
+The merge runs the slim box gate (build, unit, lint, smoke-lite; determinism
+for sim paths) on the merged HEAD. Full contracts, full pytest and every-target
+builds run nightly on origin/main.
 
-### 1. Offline checks (every code, tooling or test change)
+### 1. What the merge runs and what you run
 
-Run these at the final commit, with a clean tree:
+- Lanes: one build + the cheapest covering check + lint, at the final commit
+  with a clean tree.
+- Merge: the slim box gate on the merged HEAD.
+- Nightly on origin/main: every target (`tools/build_all_targets.py`), full
+  `scripts/tests`, full `scripts/check-contracts.sh`.
 
-1. Build every shipped target, not only the game: `mc2`, `mc2_asset_viewer`,
-   `mc2_tests`, `mc2_authored_order_seam`, `EditRel` (Mission Editor) and the
-   standalone `build-cc-tgdump` importer tree.
-2. Run the full Python suite: `py -3 -B -m pytest scripts/tests -n 3 -p no:cacheprovider`.
-3. Run the contract board: `bash scripts/check-contracts.sh`.
-
-On the maintainer machine one command runs all three and writes a receipt for
-the commit:
-
-```bash
-py -3 scripts/lane_finish_check.py
-```
-
-It must end `lane_finish_check: PASS`. A failure that is equally red at the
-merge base is reported as INHERITED and does not block. Name it in your
-hand-off instead of fixing it in an unrelated change.
+`scripts/lane_finish_check.py` is an optional local tool (no receipt is
+required): `py -3 scripts/lane_finish_check.py` runs all targets, the full
+pytest suite and the contract board. A failure that is equally red at the
+merge base is reported as INHERITED and does not block.
 
 **Stale tests are yours.** If your change makes an existing test wrong,
 update that test in the same change and say why in the commit message. Never
