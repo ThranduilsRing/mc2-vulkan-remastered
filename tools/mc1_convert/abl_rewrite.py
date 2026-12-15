@@ -82,15 +82,16 @@ endfunction;
 
 """
 
-# Verbatim port of the orders library Patrol, renamed: the stock corebrain library also defines "patrol"
+# Port of the orders library Patrol, renamed: the stock corebrain library also defines "patrol"
 # (case-insensitive) with another signature and shadows it, so MC1 Patrol calls fail to compile.
+# Move(position) is replaced by MoveTo(x, y): miscfunc redefines "position", so a brain cannot build an
+# argument of the library Move's type.
 MC1_PATROL = """\
 function mc1Patrol(path thisPath, integer Steps, integer PatrolType, integer Cycles) : integer;
 
 	var
 
 		integer	PathStep;
-		position	MovePoint;
 		integer	MoveResult;
 		integer	CompleteCycles;
 		integer Direction;
@@ -101,10 +102,6 @@ function mc1Patrol(path thisPath, integer Steps, integer PatrolType, integer Cyc
 		Direction = getIntegerMemory(I_DIRECTION);
 		CompleteCycles = getIntegerMemory(I_PATH_CYCLES);
 
-		MovePoint[0] = thisPath[PathStep,0];
-		MovePoint[1] = thisPath[PathStep,1];
-		MovePoint[2] = 0.0;
-
 		if (getIntegerMemory(I_MOVE_AND_FIRE) == NO) then
 			if (fight) then // patrol isn't complete until you stop fighting
 				return(INCOMPLETE);
@@ -113,7 +110,7 @@ function mc1Patrol(path thisPath, integer Steps, integer PatrolType, integer Cyc
 			FireAtWill;
 		endif;
 
-		MoveResult = Move(MovePoint);
+		MoveResult = MoveTo(thisPath[PathStep,0], thisPath[PathStep,1]);
 		if (MoveResult == FAILED) then
 			ResetPath;
 			return(FAILED);
@@ -174,9 +171,7 @@ function mc1Patrol(path thisPath, integer Steps, integer PatrolType, integer Cyc
 				setIntegerMemory(I_PATH_STEP,PathStep);
 				setIntegerMemory(I_DIRECTION,Direction);
 				setIntegerMemory(I_PATH_CYCLES,CompleteCycles);
-				MovePoint[0] = thisPath[PathStep,0];
-				MovePoint[1] = thisPath[PathStep,1];
-				Move(MovePoint); // Don't test this time, just get moving
+				MoveTo(thisPath[PathStep,0], thisPath[PathStep,1]); // Don't test this time, just get moving
 				return(INCOMPLETE);
 
 			endif;
