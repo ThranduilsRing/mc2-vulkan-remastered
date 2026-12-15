@@ -111,3 +111,64 @@ def test_owner_scenes_use_the_owner_poses():
     assert mission == "mc2_01" and pose["alt"] == 1729.8385 and pose["park_frame"] == 30000
     assert profile_4k.owner_pose("owner_wolfman")[0] == "mc2_10"
     assert {"owner_100933", "owner_wolfman"} <= set(profile_4k.ALL_SCENES)
+
+
+def hitch_scene(monkeypatch, tmp_path, cpu_base, spikes, name="s"):
+    """2000 frames at cpu_base ms (gpu 2 ms, pass A 1 + pass B 1); spikes = {frame: (cpu_ms, gpu_ms, passA, passB)}."""
+    rows = [{"type": "clock", "frame": 0}]
+    for f in range(2000):
+        c, g, a, b = spikes.get(f, (cpu_base, 2.0, 1.0, 1.0))
+        rows.append({"type": "cpu", "frame": f, "ms": c})
+        rows.append({"type": "gpu", "frame": f, "ms": g, "passes": {"A": a, "B": b}, "recorded": 3, "valid": 3})
+    monkeypatch.setattr(bench, "read_frames", lambda _: rows)
+    return profile_4k.analyze_scene(name, tmp_path, {})
+
+
+def test_threshold_is_or_not_max(monkeypatch, tmp_path):
+    # median 4: threshold min(8, 16.7) = 8, so 9 ms flags and 7.9 does not (old max() rule needed 16.7)
+    s = hitch_scene(monkeypatch, tmp_path, 4.0, {1500: (9.0, 2.0, 1.0, 1.0), 1501: (7.9, 2.0, 1.0, 1.0)})
+    assert s["hitch_threshold_ms"]["cpu"] == 8.0
+    assert [h["frame"] for h in s["hitches"] if h["kind"] == "cpu"] == [1500]
+    # median 10: threshold min(20, 16.7) = 16.7, so 17 flags and 16.0 does not (old max() rule needed 20)
+    s = hitch_scene(monkeypatch, tmp_path, 10.0, {1500: (17.0, 2.0, 1.0, 1.0), 1501: (16.0, 2.0, 1.0, 1.0)})
+    assert s["hitch_threshold_ms"]["cpu"] == 16.7
+    assert [h["frame"] for h in s["hitches"] if h["kind"] == "cpu"] == [1500]
+    assert s["hitches"][0]["threshold_ms"] == 16.7 and s["hitches"][0]["excess_ms"] == 7.0
+
+
+def test_gpu_attribution_and_tie_break(monkeypatch, tmp_path):
+    # gpu median 2 -> threshold 4; frame 1500 spikes A by 3, frame 1501 spikes A and B equally: tie breaks to the lower zone name
+    s = hitch_scene(monkeypatch, tmp_path, 10.0, {1500: (10.0, 5.0, 4.0, 1.0), 1501: (10.0, 5.0, 2.5, 2.5)})
+    gpu = {h["frame"]: h["zone"] for h in s["hitches"] if h["kind"] == "gpu"}
+    assert gpu == {1500: "A", 1501: "A"}
+
+
+def test_ranking_order_and_per_scene_groups():
+    def h(scene, zone, ms, ex, frame, kind="gpu"):
+        return {"scene": scene, "frame": frame, "kind": kind, "ms": ms, "excess_ms": ex, "zone": zone, "threshold_ms": 4.0, "pose": None}
+    scenes = [{"hitches": [h("s1", "Z", 9, 7, 10), h("s1", "Z", 12, 10, 11), h("s2", "Z", 8, 6, 5), h("s2", "Y", 8, 6, 6), h("s1", "X", 30, 17, 3)]}]
+    r = profile_4k.rank_hitches(scenes)
+    # excess: s1/Z 17, s1/X 17 (tie -> zone X first), s2/Y 6 and s2/Z 6 (tie -> zone Y first)
+    assert [(g["scene"], g["zone"]) for g in r] == [("s1", "X"), ("s1", "Z"), ("s2", "Y"), ("s2", "Z")]
+    z = r[1]
+    assert z["count"] == 2 and z["excess"] == 17 and z["max_ms"] == 12 and z["worst_frame"] == 11 and "s1 frame 11" in z["repro"]
+
+
+def test_audit_identity_and_seed_rows(monkeypatch, tmp_path):
+    s = hitch_scene(monkeypatch, tmp_path, 10.0, {1500: (17.0, 5.0, 4.0, 1.0), 1501: (30.0, 2.0, 1.0, 1.0)}, name="battle-night")
+    audit = profile_4k.hitch_audit([s])
+    cpu = next(a for a in audit if a["kind"] == "cpu")
+    # both cpu spikes have no phase counter excess: unattributed, still counted
+    assert (cpu["flagged"], cpu["grouped"], cpu["unattributed"], cpu["ok"]) == (2, 0, 2, True)
+    gpu = next(a for a in audit if a["kind"] == "gpu")
+    assert (gpu["flagged"], gpu["grouped"], gpu["unattributed"]) == (1, 1, 0)
+    ranked = profile_4k.rank_hitches([s])
+    seeds = {a: b for a, b, _ in profile_4k.seed_table([s], ranked)}
+    assert seeds["night-battle spikes"] == "RECONCILED"
+    assert seeds["mc2_m05 p99 89 ms (box-sweep-1)"] == "NOT IN PROFILE SET"
+    assert seeds["separateOverlappingPlacement 3.4 ms (tree-hitch-1)"] == "NOT IN PROFILE SET"
+    out = tmp_path / "out"
+    out.mkdir()
+    profile_4k.write_reports(out, "abc", [s], "note")
+    text = (out / "HITCHES.md").read_text(encoding="utf-8")
+    assert "min(2 x median" in text and "suspected lever" in text and "Seed reconciliation" in text and "MISMATCH" not in text
