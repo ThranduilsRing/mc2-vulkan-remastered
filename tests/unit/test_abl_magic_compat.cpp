@@ -158,6 +158,13 @@ TEST_CASE("ABLCompile/source line beyond the legacy 2048 byte limit compiles") {
 	CHECK(compile(fixture, "longline.abl", false).empty());
 }
 
+TEST_CASE("ABLCompile/a type that names itself is a compile error, not a null dereference") {
+	Sources sources;
+	sources["selftype.abl"] = "module selftype;\ntype\nt = t;\ncode\nendmodule.\n";
+	Fixture fixture(sources);
+	CHECK_FALSE(compile(fixture, "selftype.abl", false).empty());
+}
+
 TEST_CASE("MagicBrain/every campaign warrior compiles FixABL'd against the Magic library with the real compiler") {
 	namespace fs = std::filesystem;
 	const fs::path install = fs::is_regular_file("mission.fst") ? fs::current_path() : fs::path("A:/Games/mc2-opengl/mc2-win64-v0.4c");

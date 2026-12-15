@@ -372,6 +372,9 @@ TypePtr doType (void) {
 				//----------------------------------------------------------
 				// NOTE: Array types should be parsed in this case if a left
 				// bracket follows the type identifier.
+				// A type still being defined (type t = t;) has no typePtr yet.
+				if (!idPtr->typePtr)
+					syntaxError(ABL_ERR_SYNTAX_INVALID_TYPE);
 				TypePtr elementType = setType(identifierType(idPtr));
 				if (curToken == TKN_LBRACKET) {
 					//--------------
