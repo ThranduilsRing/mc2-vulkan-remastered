@@ -179,6 +179,7 @@ REQUIRED_FILES = [
     "orgprefs.cfg",
     "prefs.cfg",      # engine preferences are read separately from options.cfg
     "system.cfg",
+    "shaders/vulkan/pipeline_recipes.seed",   # first-launch pipeline warm-up seed (tools/make_pipeline_seed.py)
 ]
 # Every downloadable zip carries the distribution terms and the full licence text of the shipped DLLs.
 ARCHIVE_LICENSE_FILES = (
@@ -364,6 +365,50 @@ def verify_shader_inventory(install: Path) -> list[str]:
     return failures
 
 
+PIPELINE_SEED = "shaders/vulkan/pipeline_recipes.seed"
+SEED_MAGIC, SEED_VERSION = 0x57324D43, 2   # GameOS/gameos/vk_pipeline_warm.cpp kMagic / kVersion
+SEED_HEADER = struct.Struct("<IIQQII")    # magic, version, build id, caps hash, shader count, entry count
+
+
+def fnv1a64(data: bytes) -> int:
+    """FNV-1a 64 as vk_render_infra.cpp hashBytes()."""
+    h = 14695981039346656037
+    for b in data:
+        h = ((h ^ b) * 1099511628211) & 0xFFFFFFFFFFFFFFFF
+    return h
+
+
+def verify_pipeline_seed(install: Path) -> list[str]:
+    """The pipeline seed is present, has a valid header and carries only shaders this install ships (entry bodies are not parsed)."""
+    seed = install / PIPELINE_SEED
+    if not seed.is_file():
+        return [f"{PIPELINE_SEED} missing"]
+    data = seed.read_bytes()
+    if len(data) < 24:
+        return [f"{PIPELINE_SEED} truncated: {len(data)} bytes, header needs 24"]
+    magic, version = struct.unpack_from("<II", data, 0)
+    if magic != SEED_MAGIC or version != SEED_VERSION:
+        return [f"{PIPELINE_SEED} is not a version-{SEED_VERSION} recipe manifest (magic {magic:#x}, version {version})"]
+    if len(data) < SEED_HEADER.size:
+        return [f"{PIPELINE_SEED} truncated: {len(data)} bytes, header needs {SEED_HEADER.size}"]
+    n_shaders = SEED_HEADER.unpack_from(data, 0)[4]
+    shipped = {fnv1a64(p.read_bytes()) for p in (install / "shaders" / "vulkan").glob("*.spv")}
+    pos = SEED_HEADER.size
+    for i in range(n_shaders):
+        if pos + 12 > len(data):
+            return [f"{PIPELINE_SEED} truncated inside shader record {i}"]
+        digest, words = struct.unpack_from("<QI", data, pos)
+        pos += 12
+        if pos + 4 * words > len(data):
+            return [f"{PIPELINE_SEED} truncated inside shader record {i}"]
+        if digest not in shipped:
+            return [f"{PIPELINE_SEED} shader record {i} ({digest:016x}) matches no shipped .spv: the seed is from another build"]
+        if fnv1a64(data[pos:pos + 4 * words]) != digest:
+            return [f"{PIPELINE_SEED} shader record {i} bytes do not hash to {digest:016x}"]
+        pos += 4 * words
+    return []
+
+
 def missing_parts(zip_dir: Path) -> list[str]:
     """Zips SHA256SUMS.txt lists that are absent, so a lost last part cannot look like a complete set."""
     sums = zip_dir / "SHA256SUMS.txt"
@@ -454,6 +499,8 @@ def verify_tree(install: Path) -> list[str]:
     # Vulkan runtime consumes baked SPIR-V, not the GLSL sources alone.
     shaders = install / "shaders"
     failures.extend(verify_shader_inventory(install))
+    if (install / PIPELINE_SEED).is_file():   # a missing seed is already reported by REQUIRED_FILES
+        failures.extend(verify_pipeline_seed(install))
     if shaders.is_dir():
         if not any(shaders.glob("**/*.vert")):
             failures.append("shaders/ contains no .vert files")

@@ -185,7 +185,7 @@ def _manifest(shaders, **blobs):
 
 
 def _shader_failures(root):
-    return [f for f in release.verify_tree(root) if "shaders/vulkan" in f or "SPV-MANIFEST" in f]
+    return [f for f in release.verify_tree(root) if ("shaders/vulkan" in f or "SPV-MANIFEST" in f) and release.PIPELINE_SEED not in f]   # the seed has its own tests
 
 
 def test_source_shaders_cannot_replace_baked_spirv(tmp_path):
@@ -339,6 +339,8 @@ def test_release_requires_baked_shaders(tmp_path, monkeypatch):
         path = tmp_path / name
         path.parent.mkdir(parents=True, exist_ok=True)
         path.touch()
+    (tmp_path / release.PIPELINE_SEED).write_bytes(
+        release.SEED_HEADER.pack(release.SEED_MAGIC, release.SEED_VERSION, 1, 0, 0, 1) + b"\0" * 8)   # valid header, no shader records
     for name in release.REQUIRED_DIRS:
         (tmp_path / name).mkdir(exist_ok=True)
         (tmp_path / name / "fixture").touch()
@@ -349,7 +351,7 @@ def test_release_requires_baked_shaders(tmp_path, monkeypatch):
     monkeypatch.setattr(release.release_packer, "ui_remaster_pins", lambda: {})   # so does the loading-screen remaster
     assert release.verify_tree(tmp_path) == [
         "shaders/vulkan/SPV-MANIFEST.txt missing: the build's shader list is unknown"]
-    (tmp_path / "shaders/vulkan").mkdir()
+    (tmp_path / "shaders/vulkan").mkdir(exist_ok=True)
     (tmp_path / "shaders/vulkan/test.vert.spv").write_bytes(b"\x03\x02\x23\x07")
     _manifest(tmp_path / "shaders/vulkan", **{"test.vert.spv": b"\x03\x02\x23\x07"})
     assert release.verify_tree(tmp_path) == []
