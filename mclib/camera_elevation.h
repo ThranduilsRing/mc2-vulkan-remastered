@@ -73,7 +73,8 @@ inline SavedView parseSavedView(std::string_view view) {
 
 // Ceiling handed to easeElevation: the per-angle gameplay maximum, or (capture opt-in) whatever altitude the pose asks for.
 inline float altitudeCeiling(bool clamp, float angleMax, float lo, float desired) {
-    return std::max(std::max(lo, angleMax), clamp ? lo : desired);
+    if (clamp) return std::max(lo, angleMax);
+    return std::max({lo, angleMax, desired});
 }
 
 // Exact critically damped spring for a constant target over dt (seconds).
