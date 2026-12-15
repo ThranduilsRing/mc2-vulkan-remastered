@@ -515,6 +515,12 @@ void terrain_fill_pipeline(TerrainPipelineBuild& B, const TerrainPipelineRecipe&
     B.stages[1].sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
     B.stages[1].stage = VK_SHADER_STAGE_FRAGMENT_BIT; B.stages[1].module = r.frag; B.stages[1].pName = "main";
     if (r.planar) B.cba[1].colorWriteMask = 0;
+    if (r.depthOnly) {   // PERF-54 A1: same vertex module and data as the colour pipeline, no fragment stage, every colour output masked
+        for (auto& a : B.cba) a.colorWriteMask = 0;
+        B.stages[1] = {};
+    } else if (r.depthEqual) {   // the colour pass keeps only the fragment that won the pre-pass depth
+        B.ds.depthWriteEnable = VK_FALSE; B.ds.depthCompareOp = VK_COMPARE_OP_EQUAL;
+    }
     unsigned n = 0;
     const auto add = [&](uint32_t id, int32_t value) {
         B.entries[n] = {id, static_cast<uint32_t>(n * sizeof(int32_t)), sizeof(int32_t)};
@@ -546,7 +552,7 @@ void terrain_fill_pipeline(TerrainPipelineBuild& B, const TerrainPipelineRecipe&
     B.spec = VkSpecializationInfo{n, B.entries.data(), n * sizeof(int32_t), B.data.data()};
     B.stages[1].pSpecializationInfo = n ? &B.spec : nullptr;
     B.gp.sType = VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO;
-    B.gp.stageCount = 2; B.gp.pStages = B.stages;
+    B.gp.stageCount = r.depthOnly ? 1 : 2; B.gp.pStages = B.stages;
     B.gp.pVertexInputState = &B.vin; B.gp.pInputAssemblyState = &B.ia;
     B.gp.pViewportState = &B.vps; B.gp.pRasterizationState = &B.rs;
     B.gp.pMultisampleState = &B.ms; B.gp.pDepthStencilState = &B.ds; B.gp.pColorBlendState = &B.cb;
@@ -784,6 +790,8 @@ bool init_island(TerrainIsland* s, int w, int h) {
         TerrainPipelineRecipe recipe{s->device, s->vert.get(), s->frag.get(), s->playout.get(),
             s->colorRes->format, s->normalRes->format, s->depthRes->format, csmDebugSpec};
         recipe.cache = cache;
+        const bool prepass = !s->planar && mc2::gate::get<"MC2_TERRAIN_DEPTH_PREPASS">();   // PERF-54 A1
+        recipe.depthEqual = prepass;
         // The reflection island records only planarPipe (no RT sun, no skirt); the main island never records planarPipe.
         if (!s->planar) s->pipe = build_terrain_pipeline(recipe);
         if (!s->planar && !s->pipe) { vlog("vkCreateGraphicsPipelines failed."); setFallback("pipeline_failed"); return false; }
@@ -793,6 +801,7 @@ bool init_island(TerrainIsland* s, int w, int h) {
             s->sunPipe = build_terrain_pipeline(sunRecipe);
             if (!s->sunPipe) return false;
         }
+        recipe.depthEqual = false;
         recipe.planar = true;
         if (s->planar) s->planarPipe = build_terrain_pipeline(recipe);
         if (s->planar && !s->planarPipe) { vlog("vkCreateGraphicsPipelines (planar) failed."); setFallback("pipeline_failed"); return false; }
@@ -808,10 +817,19 @@ bool init_island(TerrainIsland* s, int w, int h) {
         }
 
         recipe.vert = s->skirtVert.get(); recipe.frag = s->frag.get();   // the skirt fragment program is the main patch's (one source, byte-identical SPIR-V)
-        recipe.planar = false; recipe.skirt = true;
+        recipe.planar = false; recipe.skirt = true; recipe.depthEqual = prepass;
         if (!s->planar) s->skirtPipe = build_terrain_pipeline(recipe);
         if (!s->planar && !s->skirtPipe) { vlog("vkCreateGraphicsPipelines (skirt) failed."); setFallback("pipeline_failed"); return false; }
         if (!s->planar) mc2vk::nameObject(s->device, s->skirtPipe.get(), "terrain.skirtPipe");
+        if (prepass) {
+            recipe.depthEqual = false; recipe.depthOnly = true;
+            s->skirtDepthPipe = build_terrain_pipeline(recipe);
+            recipe.vert = s->vert.get(); recipe.skirt = false;
+            s->depthPipe = build_terrain_pipeline(recipe);
+            if (!s->depthPipe || !s->skirtDepthPipe) { vlog("vkCreateGraphicsPipelines (depth prepass) failed."); setFallback("pipeline_failed"); return false; }
+            mc2vk::nameObject(s->device, s->depthPipe.get(), "terrain.depthPipe");
+            mc2vk::nameObject(s->device, s->skirtDepthPipe.get(), "terrain.skirtDepthPipe");
+        }
     }
 
     s->inited = true;

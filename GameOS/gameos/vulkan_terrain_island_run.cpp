@@ -509,6 +509,7 @@ struct TerrainRecPlan {
     mc2vk::VulkanContext* ctx = nullptr;   // const entry-point table only (cmdBeginRendering/cmdEndRendering/cmdPipelineBarrier2)
     VkImageView colorView = VK_NULL_HANDLE, normalView = VK_NULL_HANDLE, depthView = VK_NULL_HANDLE; VkFormat depthFormat = VK_FORMAT_UNDEFINED;
     VkPipeline pipe = VK_NULL_HANDLE, skirtPipe = VK_NULL_HANDLE;
+    VkPipeline depthPipe = VK_NULL_HANDLE, skirtDepthPipe = VK_NULL_HANDLE;   // PERF-54 A1: set only with MC2_TERRAIN_DEPTH_PREPASS on the main view
     VkPipelineLayout playout = VK_NULL_HANDLE; VkDescriptorSet set = VK_NULL_HANDLE, sunSet = VK_NULL_HANDLE; uint32_t dynOffs[4]{};
     int w = 0, h = 0; float jx = 0, jy = 0, clearColor[4]{};
     VkBuffer drawBuf = VK_NULL_HANDLE; VkDeviceAddress recBase = 0; VkDeviceSize cmdBase = 0;
@@ -545,7 +546,7 @@ static bool record_terrain_cmds(const TerrainRecPlan& p, VkCommandBuffer cb) {
     VkRect2D scissor = p.scissor;
     vkCmdSetViewport(cb, 0, 1, &vp);
     vkCmdSetScissor(cb, 0, 1, &scissor);
-    mc2vk::infra::bind(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, p.pipe);
+    mc2vk::infra::bind(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, p.depthPipe ? p.depthPipe : p.pipe);
 
     // VK-DRAW-PERF-1: stamp draws-start (gap 0->1 = setup + clear/load).
     mc2vkts::GpuTimer::cmdWrite(cb, p.timerPool, p.timerCount, 1);
@@ -570,6 +571,12 @@ static bool record_terrain_cmds(const TerrainRecPlan& p, VkCommandBuffer cb) {
             }
         }
     };
+    if (p.depthPipe) {   // PERF-54 A1: depth-only over the same runs (patches, then skirts), then the colour pass below at depth EQUAL
+        MC2_VK_GPU_SCOPE(prepassScope, cb, "VKIsl.Terrain.DepthPrepass");
+        drawRuns(p.patchRuns);
+        if (!p.skirtRuns.empty()) { mc2vk::infra::bind(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, p.skirtDepthPipe); drawRuns(p.skirtRuns); }
+        mc2vk::infra::bind(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, p.pipe);
+    }
     {
         MC2_VK_GPU_SCOPE_TRIS(patchScope, cb, p.embedded ? "VKIsl.Terrain.Refl.Patches" : "VKIsl.Terrain.Patches");
         drawRuns(p.patchRuns);
@@ -602,6 +609,7 @@ static bool record_terrain(TerrainIsland* s, mc2vk::VulkanContext& rctx, uint32_
     plan.ctx = &rctx; plan.colorView = s->colorRes->view.get(); plan.normalView = s->normalRes->view.get(); plan.depthView = s->depthRes->view.get();
     plan.depthFormat = s->depthRes->format;
     plan.pipe = s->specSelected; plan.skirtPipe = s->skirtPipe.get();
+    if (!reflected && s->depthPipe) { plan.depthPipe = s->depthPipe.get(); plan.skirtDepthPipe = s->skirtDepthPipe.get(); }
     plan.sunSet = s->sunSet;
     plan.playout = s->playout.get(); plan.set = s->set[par]; plan.w = w; plan.h = h;
     plan.scissor={{0,0},{static_cast<uint32_t>(w),static_cast<uint32_t>(h)}};
@@ -911,7 +919,7 @@ static int run_terrain(int w, int h, TerrainIsland* supplied = nullptr,
     }
     const TerrainPipelineRecipe specRecipe{s->device, s->vert.get(), useSun ? s->sunFrag.get() : s->frag.get(), s->playout.get(),
         s->colorRes->format, s->normalRes->format, s->depthRes->format, common.csmDebugMode, target != nullptr, false, rctx.tracker().frameNo(),
-        s->materialCache != nullptr};
+        s->materialCache != nullptr, false, target == nullptr && static_cast<bool>(s->depthPipe)};
     auto& variants = useSun ? s->sunVariants : s->specVariants;
     const auto* variant = variants.select(specKey, mc2::gate::get<"MC2_TERRAIN_SPEC">(),
         [specRecipe, specKey] {
