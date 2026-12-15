@@ -1301,6 +1301,7 @@ bool ShadowBake::updateIncremental(VkCommandBuffer cb, uint64_t epoch, const Sha
     std::vector<uint8_t> tp(batch.size() * kSlice, 0), ubo(batch.size() * kSlice, 0);
     {
     ZoneScopedN("ShadowBake.Dirty.Plan");
+    mc2_hitch2::Scope planRegionsScope("shadow.inc.planRegions");
     for (size_t i = 0; i < batch.size(); ++i) {
         ShadowBakeTileParams p{};
         planRegion(mc2shadow::subTileRegionWorld(layout_, batch[i]), batch[i].x * mc2shadow::kSubTileTexels, batch[i].y * mc2shadow::kSubTileTexels,
@@ -1319,10 +1320,13 @@ bool ShadowBake::updateIncremental(VkCommandBuffer cb, uint64_t epoch, const Sha
     const VkDeviceSize parBase = static_cast<VkDeviceSize>(par) * kSubTilesPerFrame * kSlice;
     const VkDeviceSize instBase = static_cast<VkDeviceSize>(par) * incInstanceCap_ * sizeof(GpuStaticPropInstance);
     for (InstRun& r : runs) r.firstInstance += static_cast<uint32_t>(par * incInstanceCap_);
+    {
+    mc2_hitch2::Scope uploadScope("shadow.inc.upload");
     if (!incParams_.upload(tp.data(), tp.size(), parBase) || !incCasterUbo_.upload(ubo.data(), ubo.size(), parBase) ||
         (!inst.empty() && !incInstances_.upload(inst.data(), inst.size() * sizeof(GpuStaticPropInstance), instBase))) return false;
     if (incHeightsGen_[par] != heightsGen_ && !uploadIncHeights(par)) return false;
     writeIncrementalSets(par);
+    }
     pendingBatch.commit();
 
     MC2_VK_GPU_SCOPE(gpuScope, cb, "VKIsl.Shadow.BakeDirty");
