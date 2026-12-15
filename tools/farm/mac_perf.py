@@ -29,10 +29,7 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 sys.path.insert(0, str(ROOT / "tools"))
-try:
-    import console_child  # noqa: E402
-except ImportError:  # pragma: no cover
-    console_child = None
+import console_child  # noqa: E402
 import box_gpu_passes  # noqa: E402  (parse_log: {scope: [window mean ms]})
 
 OPS = Path(os.environ.get("MC2_OPS", "A:/Games/mc2-ops"))
@@ -68,10 +65,8 @@ REGRESS_FLOOR_PCT = 3.0
 # ------------------------------------------------------------------------------------------------ ssh
 def run(argv, timeout, input=None):
     kw = dict(capture_output=True, timeout=timeout, input=input.encode() if input is not None else None)
-    if console_child:
-        kw.update(console_child.child_kwargs(redirected=True))  # ssh/git tools only, never the game
     try:
-        r = subprocess.run(argv, **kw)
+        r = subprocess.run(argv, **kw, **console_child.child_kwargs(redirected=True))  # ssh/git tools only, never the game
     except subprocess.TimeoutExpired:
         return None, f"timed out after {timeout}s"
     return r.returncode, (r.stdout + r.stderr).decode("utf-8", "replace")
