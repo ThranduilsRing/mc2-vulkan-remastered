@@ -1,0 +1,54 @@
+# GAMEPLAY-04.3: pilot-view shots at the mc2_01 hangar (part 116641, team 1, pos 3221,-277). hangar_hit_commands.txt teleports mech 512 (faces +y; x-35 so the 7 m shoulder-offset ray crosses the 7 m pick sphere)
+# 300 units south of it (--commands lands ~f=865); possess after that, then fire the alpha strike at four pointer pitches. Frames are render frames.
+wait 1250
+keydown F8
+wait 2
+keyup F8
+wait 20
+move 400 450
+wait 5
+move 400 450
+wait 10
+move 400 440
+wait 1
+wait 40
+keydown F
+wait 6
+keyup F
+wait 130
+move 400 430
+wait 1
+move 400 420
+wait 1
+move 400 410
+wait 1
+move 400 400
+wait 1
+wait 40
+keydown F
+wait 6
+keyup F
+wait 130
+move 400 390
+wait 1
+move 400 380
+wait 1
+move 400 370
+wait 1
+wait 40
+keydown F
+wait 6
+keyup F
+wait 130
+move 400 360
+wait 1
+move 400 350
+wait 1
+move 400 340
+wait 1
+wait 40
+keydown F
+wait 6
+keyup F
+wait 130
+wait 100
