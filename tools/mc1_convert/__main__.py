@@ -15,7 +15,7 @@ def main() -> None:
     ap.add_argument("--mc1", type=Path, required=True, help="MC1 install holding MISSION.FST and TERRAIN.FST")
     ap.add_argument("--scenario", help="e.g. mis0101")
     ap.add_argument("--campaign", choices=("dm",), help="convert a whole campaign: dm = Desperate Measures (xmechcmdr1.fit, stems mc1dm_<nn>)")
-    ap.add_argument("--template", type=Path, default=Path("A:/Games/mc2-srcdata"),
+    ap.add_argument("--template", type=Path, default=Path("A:/Games/mc2-srcdata"),  # drive-path: ok operator CLI on the PC; --template overrides
                     help="stock MC2 data root with missions/mc2_01.pak (never v0.4)")
     ap.add_argument("--out", type=Path, required=True, help="the target install's data/missions")
     args = ap.parse_args()
