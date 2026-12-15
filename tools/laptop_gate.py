@@ -408,7 +408,7 @@ def png_nonblank(path, min_std=2.0):
 
 
 def port_stage_files(src, specs):
-    """Names under src to stage for the converted MC1 missions: every <stem>.* file plus the shared mc1_*.abi scripts.
+    """Names under src to stage for the converted MC1 missions: every <stem>.* file plus the shared mc1_*.abi scripts and warriors/mc1_* brains.
     specs: stems and/or 'all' (every mc1_* stem that has a .fit). A stem with no .fit raises SystemExit."""
     src = Path(src)
     have = {p.stem for p in src.glob("mc1_*.fit")}
@@ -416,20 +416,22 @@ def port_stage_files(src, specs):
     for st in stems:
         if st not in have:
             sys.exit(f"port-smoke: no converted mission {st}.fit in {src}")
-    names = {p.name for p in src.glob("mc1_*.abi")}
+    names = {p.name for p in src.glob("mc1_*.abi")} | {"warriors/" + p.name for p in (src / "warriors").glob("mc1_*")}
     for st in stems:
         names |= {p.name for p in src.glob(st + ".*")}
     return stems, sorted(names)
 
 
 def port_stage_extract(tar_path, dest):
-    """Extract the staged mission tar into dest (flat names only); returns the file count. Replaces, never rewrites in place."""
+    """Extract the staged mission tar into dest (flat names or warriors/<name> only); returns the file count. Replaces, never rewrites in place."""
     n = 0
     with tarfile.open(tar_path) as t:
         for m in t.getmembers():
-            if not m.isfile() or "/" in m.name or "\\" in m.name or m.name.startswith("."):
+            parts = m.name.split("/")
+            if not m.isfile() or len(parts) > 2 or (len(parts) == 2 and parts[0] != "warriors") or any(x.startswith(".") or "\\" in x or ":" in x for x in parts):
                 continue
             target = Path(dest, m.name)
+            target.parent.mkdir(exist_ok=True)
             target.unlink(missing_ok=True)
             with t.extractfile(m) as f, open(target, "wb") as o:
                 shutil.copyfileobj(f, o)
