@@ -61,7 +61,7 @@ def test_creates_next_slot_when_none_free():
 
 def test_count_source_of_truth():
     import scratch_reap
-    assert configure_ninja.SLOT_COUNT == lane_slot.MAX_SLOTS == scratch_reap.SLOT_COUNT == 7
+    assert configure_ninja.SLOT_COUNT == lane_slot.MAX_SLOTS == scratch_reap.SLOT_COUNT == 9
     assert lane_slot.pick_slot([info(n, claimed=True) for n in range(1, lane_slot.MAX_SLOTS + 1)]) is None
 
 
@@ -74,22 +74,22 @@ def test_acquire_never_inspects_or_recreates_retiring_slots(monkeypatch):
         return dict(path=path, exists=True, clean=True, claimed=True, merged=True)
     monkeypatch.setattr(lane_slot, "slot_info", inspect)
     monkeypatch.setattr(lane_slot, "git", lambda *a: pytest.fail("must not create a worktree"))
-    with pytest.raises(SystemExit, match="all 7 slots are busy"):
+    with pytest.raises(SystemExit, match=f"all {lane_slot.MAX_SLOTS} slots are busy"):
         lane_slot._claim_slot("claude/test", None, False)
-    assert seen == [f"A:/Games/mc2-slot{n:02d}" for n in range(1, 8)]
+    assert seen == [f"A:/Games/mc2-slot{n:02d}" for n in range(1, lane_slot.MAX_SLOTS + 1)]
 
 
 def test_status_discovers_retiring_worktrees(monkeypatch, capsys):
     monkeypatch.setattr(lane_slot, "strip_stale_excludes", lambda: None)
     monkeypatch.setattr(lane_slot, "claims", lambda: {})
-    monkeypatch.setattr(lane_slot.glob, "glob", lambda p: ["A:/Games/mc2-slot08"])
-    monkeypatch.setattr(lane_slot, "git", lambda *a: (0, "worktree A:/Games/mc2-slot09", ""))
+    monkeypatch.setattr(lane_slot.glob, "glob", lambda p: ["A:/Games/mc2-slot11"])
+    monkeypatch.setattr(lane_slot, "git", lambda *a: (0, "worktree A:/Games/mc2-slot12", ""))
     monkeypatch.setattr(lane_slot, "slot_info", lambda p, c: dict(
-        path=p, exists=p.endswith("08"), clean=True, claimed=False, merged=True, branch=None))
+        path=p, exists=p.endswith("11"), clean=True, claimed=False, merged=True, branch=None))
     lane_slot.status()
     lines = capsys.readouterr().out.splitlines()
-    assert any("slot08" in line and "RETIRING" in line for line in lines)
-    assert any("slot09" in line and "gone" in line for line in lines)
+    assert any("slot11" in line and "RETIRING" in line for line in lines)
+    assert any("slot12" in line and "gone" in line for line in lines)
 
 
 def test_release_refuses_dirty_and_non_slot(monkeypatch):
