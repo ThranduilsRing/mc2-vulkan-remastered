@@ -9,6 +9,7 @@
 #include "mc2str.h"
 #include "objective_text.h"
 #include "package_chassis.h"
+#include "logistics_component_cap.h"
 #include "logistics_save_version.h"
 #include "purchase_catalog.h"
 
@@ -792,27 +793,24 @@ void LogisticsVehicle::init( FitIniFile& file )
 	file.readIdUChar( "NumWeapons", pts );
 
 	char blockName[256];
-	for (int i = 4; i < 4 + pts; i++ )
+	bool truncated = false;
+	componentCount = mc2::logistics_cap::appendInventoryItems( static_cast<int>( componentCount ), 4, pts, [&]( int i )
 	{
 		mc2::fmt::to_buf(blockName, "Item:{:d}", mc2::fmt::as_i32(i));
-		if ( NO_ERR == file.seekBlock( blockName ) )
-		{
-			
-			unsigned char fitID;
-			file.readIdUChar( "MasterID", fitID );
-
-			LogisticsComponent* pComponent = LogisticsData::instance->getComponent( fitID ).transform([](auto ref) { return &ref.get(); }).value_or(nullptr);
-			if ( pComponent )
-			{
-			
-				components[componentCount].component = pComponent;
-				components[componentCount].xCoord = 0;
-				components[componentCount].yCoord = 0;
-				componentCount++;
-			}
-		
-		}
-	}
+		if ( NO_ERR != file.seekBlock( blockName ) )
+			return false;
+		unsigned char fitID;
+		file.readIdUChar( "MasterID", fitID );
+		LogisticsComponent* pComponent = LogisticsData::instance->getComponent( fitID ).transform([](auto ref) { return &ref.get(); }).value_or(nullptr);
+		if ( !pComponent )
+			return false;
+		components[componentCount].component = pComponent;
+		components[componentCount].xCoord = 0;
+		components[componentCount].yCoord = 0;
+		return true;
+	}, truncated );
+	if ( truncated )
+		SPEWALWAYS(( nullptr, "LogisticsVehicle: more than %d components in FIT, extras ignored\n", mc2::logistics_cap::kMaxComponents ));
 }
 
 int LogisticsVehicle::getComponents( long& count, LogisticsComponent** array )
@@ -845,7 +843,7 @@ bool LogisticsVariant::addFitWeapons( FitIniFile& file )
 	file.readIdUChar( "NumWeapons", numWeapons );
 	bool added = false;
 	char blockName[64];
-	for ( int i = 4; i < 4 + numWeapons && componentCount < 54; i++ )
+	for ( int i = 4; i < 4 + numWeapons && componentCount < mc2::logistics_cap::kMaxComponents; i++ )
 	{
 		mc2::fmt::to_buf( blockName, "Item:{:d}", mc2::fmt::as_i32( i ) );
 		unsigned char fitID = 0;
