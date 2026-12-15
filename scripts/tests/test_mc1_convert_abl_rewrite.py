@@ -118,11 +118,10 @@ def test_force_count_calls_use_group_aware_helpers():
     assert "NumAlive(ALLIED_FORCE)" in brain and "mc1NumAlive" not in brain
 
 
-def test_undeclared_scratch_integers_get_declared():
-    src = "module M : integer;\nvar\n  static integer a;\nfunction f;\ncode\n  TimeDead = 3;\nendfunction;\ncode\n  f;\nendmodule.\n"
+def test_trunc_of_integer_random_is_dropped():
+    src = "function f;\ncode\n  x = trunc(random(35));\n  y = trunc(r);\nendfunction;\ncode\n  f;\nendmodule.\n"
     out, _ = abl_rewrite.rewrite_mission(src, {}, {})
-    assert out.index("static integer TimeDead;") < out.index("function f")
-    assert "ThatNumber" not in out
+    assert "x = random(35);" in out and "y = trunc(r);" in out
 
 
 def test_no_allied_commander_counts_zero_without_group_walk():
