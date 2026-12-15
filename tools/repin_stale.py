@@ -244,10 +244,19 @@ def main(argv: list[str] | None = None) -> int:
     mode.add_argument("--repin", action="store_true", help="re-record the stale baselines now (needs --install: an install deployed from HEAD)")
     mode.add_argument("--check-valid", action="store_true", help="check every stale row with the gate harness without rewriting baselines (needs --install)")
     ap.add_argument("--only", help="comma-separated missions to restrict the listing / re-pin to")
+    ap.add_argument("--declared", metavar="REV_RANGE", help="limit --only to the missions Repin-Sim trailers in REV_RANGE declare; an undeclared --only mission is refused")
     ap.add_argument("--install", help="install name or dir for --repin / --check-valid")
     ap.add_argument("--det-duration", type=int, default=30, help="seconds per determinism re-pin run (default 30)")
     ap.add_argument("--out-root", help="parent of the re-pin run dirs (default: a fresh dir under $MC2_LANE_SCRATCH, else a tempdir)")
     args = ap.parse_args(argv)
+    if args.declared:
+        import _git_util
+        declared = _git_util.declared_repins(ROOT, args.declared)
+        asked = {m.strip() for m in args.only.split(",")} if args.only else declared
+        if asked - declared:
+            print(f"repin_stale: REFUSED: not declared by a Repin-Sim trailer in {args.declared}: {', '.join(sorted(asked - declared))}")
+            return 2
+        args.only = ",".join(sorted(asked)) or "-none-"
     rows = scan()
     if args.only:
         keep = {s.strip() for s in args.only.split(",")}

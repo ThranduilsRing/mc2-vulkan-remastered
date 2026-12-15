@@ -1658,3 +1658,49 @@ def test_reviewed_sha_mismatch_refuses_merge(env, capsys):
     assert lm.main(["--batch", "lane_r", "--reviewed", "other=" + tip, "--dry-run", "--root", str(repo), "--tools-dir", str(tools)]) == 5
     assert "MERGE RECEIPT MISSING" in capsys.readouterr().err
     assert lm.main(["lane_r", "--reviewed", tip, "--dry-run", "--root", str(repo), "--tools-dir", str(tools)]) == 0
+
+
+PIN = "tests/smoke/sim_determinism/mc2_10.json"
+
+
+def _pin_lane(env_, edits, trailer=None, extra_trailer_commit=None):
+    repo, _ = env_
+    git(repo, "checkout", "-q", "-b", "lane")
+    for rel, content in edits.items():
+        write(repo, rel, content)
+    git(repo, "add", "-A")
+    if extra_trailer_commit:   # the declaring commit is separate from the edit
+        git(repo, "commit", "-q", "-m", "edit")
+        git(repo, "commit", "-q", "--allow-empty", "-m", "declare", "--trailer", extra_trailer_commit)
+    else:
+        git(repo, "commit", "-q", "-m", "edit", *(["--trailer", trailer] if trailer else []))
+    git(repo, "checkout", "-q", "main")
+
+
+def test_repin_undeclared_is_refused(env):
+    _pin_lane(env, {PIN: "{}\n"})
+    with pytest.raises(lm.Stop) as e:
+        lm.plan(str(env[0]), "lane")
+    assert e.value.code == 5 and "UNDECLARED SIM RE-PIN" in str(e.value) and "mc2_10" in str(e.value)
+
+
+def test_repin_declared_passes(env):
+    _pin_lane(env, {PIN: "{}\n", "tests/saveload/baselines/mc2_10.text.txt": "x\n"}, trailer="Repin-Sim: mc2_10 -- AI change")
+    assert lm.plan(str(env[0]), "lane")["declared"] == ["mc2_10"]
+
+
+def test_repin_trailer_naming_another_mission_is_refused(env):
+    _pin_lane(env, {PIN: "{}\n"}, trailer="Repin-Sim: mc2_24 -- AI change")
+    with pytest.raises(lm.Stop) as e:
+        lm.plan(str(env[0]), "lane")
+    assert e.value.code == 5 and "mc2_10" in str(e.value)
+
+
+def test_repin_trailer_on_another_commit_in_range_passes(env):
+    _pin_lane(env, {PIN: "{}\n"}, extra_trailer_commit="Repin-Sim: mc2_01,mc2_10 -- AI change")
+    assert lm.plan(str(env[0]), "lane")["declared"] == ["mc2_01", "mc2_10"]
+
+
+def test_non_pin_test_edit_needs_no_trailer(env):
+    _pin_lane(env, {"tests/smoke/sim_determinism/README.md": "x\n", "tools/test_x.py": "x\n"})
+    assert lm.plan(str(env[0]), "lane")["declared"] == []

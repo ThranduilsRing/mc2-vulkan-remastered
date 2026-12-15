@@ -124,7 +124,34 @@ def tree_diff(root: str, gated: str, ref: str) -> list[str]:
     return [p for p in out.splitlines() if p]
 
 
-def guard(root: str, gated: str, ref: str, remote: bool = False) -> list[str]:
+def undeclared_repins(root: str, since: str, ref: str) -> list[str]:
+    """Problem lines for non-merge commits in since..ref that change sim/save pin files without their own Repin-Sim trailer covering them."""
+    sys.path.insert(0, HERE)
+    import _git_util
+    rc, out = git(root, "rev-list", "--no-merges", f"{since}..{ref}")
+    problems = []
+    for sha in (out.split() if rc == 0 else []):
+        rc, files = git(root, "diff-tree", "--root", "--no-commit-id", "--name-only", "-r", sha)
+        touched = _git_util.pin_missions(files.splitlines()) if rc == 0 else set()
+        if not touched:
+            continue
+        rc, vals = git(root, "log", "-1", "--format=%(trailers:key=Repin-Sim,valueonly,separator=%x1f)", sha)
+        missing = touched - _git_util.parse_repin_trailers(vals if rc == 0 else "")
+        if missing:
+            problems.append(f"undeclared sim re-pin in {sha[:9]}: {', '.join(sorted(missing))}")
+    return problems
+
+
+def default_since(root: str, ref: str, record_file: str = RECORD) -> str | None:
+    """Newest PASS sha in the verify record that is an ancestor of ref (None when there is none)."""
+    best = sorted(((rec.get("when", 0), sha) for sha, rec in load(record_file).items() if rec.get("status") == "PASS"), reverse=True)
+    for _, sha in best:
+        if git(root, "merge-base", "--is-ancestor", sha, ref)[0] == 0:
+            return sha
+    return None
+
+
+def guard(root: str, gated: str, ref: str, remote: bool = False, since: str | None = None) -> list[str]:
     """Problems found (empty = the pushed main is exactly what was gated)."""
     problems = []
     gsha, rsha = rev(root, gated), rev(root, ref)
@@ -139,6 +166,8 @@ def guard(root: str, gated: str, ref: str, remote: bool = False) -> list[str]:
         remote_sha = out.split()[0] if rc == 0 and out else None
         if remote_sha != rsha:
             problems.append(f"origin main is {str(remote_sha)[:9]} but {ref} is {rsha[:9]}: the push did not land or the ref is stale")
+    if since:
+        problems += undeclared_repins(root, since, rsha)
     return problems
 
 
@@ -335,6 +364,7 @@ def main(argv: list[str] | None = None) -> int:
     g.add_argument("--gated", required=True)
     g.add_argument("--ref", default="origin/main")
     g.add_argument("--remote", action="store_true")
+    g.add_argument("--since", help="check pin commits in <since>..<ref> for Repin-Sim trailers (default: newest PASS in the verify record that is an ancestor of ref, else the last 50 commits)")
     v = sub.add_parser("verify")
     v.add_argument("gate", nargs="*", help="gate command and arguments after `--` (default: box build + unit + smoke-lite on the tip)")
     a = sub.add_parser("accept", help="record PASS for origin/main from the merge's own complete PASS gate verdict (tree must equal the gated head)")
@@ -349,7 +379,11 @@ def main(argv: list[str] | None = None) -> int:
     c.add_argument("--max-age-min", type=float, default=30.0)
     args = ap.parse_args(argv)
     if args.cmd == "guard":
-        problems = guard(args.root, args.gated, args.ref, args.remote)
+        since = args.since or default_since(args.root, args.ref, args.record_file)
+        if not since:
+            since = f"{args.ref}~50"
+            print(f"main_red_alarm: no PASS ancestor of {args.ref} in {args.record_file}; re-pin trailer check covers the last 50 commits")
+        problems = guard(args.root, args.gated, args.ref, args.remote, since)
         for p in problems:
             print(f"main_red_alarm: GUARD FAIL: {p}")
         if not problems:
