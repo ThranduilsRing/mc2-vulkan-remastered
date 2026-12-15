@@ -26,6 +26,7 @@ void RepairFullscreenRect(SDL_Window* window) {
     RECT current{};
     const auto& r = monitor.rcMonitor;
     if (::GetWindowRect(hwnd, &current) && EqualRect(&current, &r)) return;
+    NoteWindowRequest(WindowRequest::Position);
     SetWindowPos(hwnd, nullptr, r.left, r.top, r.right - r.left, r.bottom - r.top,
         SWP_NOACTIVATE | SWP_NOZORDER | SWP_NOOWNERZORDER);
 }
@@ -86,6 +87,7 @@ bool ResizeTopLevelWindow(SDL_Window* window, int width, int height)
 {
     const auto hwnd = static_cast<HWND>(NativeWindowHandle(window));
     if (!hwnd) return false;
+    NoteWindowRequest(WindowRequest::Size);
     return ::SetWindowPos(::GetAncestor(hwnd, GA_ROOT), nullptr, 0, 0, width, height,
                           SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE) != 0;
 }

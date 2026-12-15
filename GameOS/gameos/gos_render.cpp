@@ -247,6 +247,17 @@ void note_window_pumped() { s_lastWindowPumpMs.store(SDL_GetTicks(), std::memory
 #ifdef PLATFORM_WINDOWS
 static std::atomic<void*> s_watchHwnd{nullptr};   // set on the window thread: native handle lookup stays on the window thread
 #endif
+// WINDOW_REQ v1: per-kind window requests issued by the game, one line per 5 s, only when MC2_DIAG_TAGS asks for WINDOW_REQ.
+static void trace_window_requests(Uint64 now)
+{
+    static const bool on = mc2_diag::tagRequested("WINDOW_REQ");
+    static Uint64 next = 0;
+    if (!on || now < next) return;
+    next = now + 5000;
+    const auto c = mc2::platform::WindowRequestSnapshot();
+    MC2_LOG(Render, Info, "[WINDOW_REQ] v1 fullscreen={} size={} position={} grab={}", mc2::fmt::as_i32(static_cast<int>(c.fullscreen)),
+        mc2::fmt::as_i32(static_cast<int>(c.size)), mc2::fmt::as_i32(static_cast<int>(c.position)), mc2::fmt::as_i32(static_cast<int>(c.grab)));
+}
 void note_real_pump() {
 #ifdef PLATFORM_WINDOWS
     if (!s_watchHwnd.load(std::memory_order_relaxed) && g_sdl_window) {
@@ -256,6 +267,7 @@ void note_real_pump() {
     const Uint64 now = SDL_GetTicks();
     s_lastRealPumpMs.store(now, std::memory_order_relaxed);
     s_lastWindowPumpMs.store(now, std::memory_order_relaxed);
+    trace_window_requests(now);
 }
 // HUNG v1: Windows' own "not responding" verdict on our window, sampled every watchdog tick; MAIN_STALL kind=watchdog_late when the
 // watchdog itself ran late (a process-wide freeze, e.g. paging). Rows only, never a dump.
@@ -393,6 +405,7 @@ static void apply_offscreen_position(SDL_Window* w)
 {
     if (!w || !window_offscreen_requested())
         return;
+    mc2::platform::NoteWindowRequest(mc2::platform::WindowRequest::Position);
     SDL_SetWindowPosition(w, kOffscreenWindowX, kOffscreenWindowY);
 }
 
@@ -592,7 +605,7 @@ RenderWindow* create_window(const char* pwinname, int width, int height, bool wi
             winFlags |= SDL_WINDOW_FULLSCREEN;
         g_show_deferred = playerBoot;
         window = SDL_CreateWindow(pwinname ? pwinname : "--", width, height, winFlags | SDL_WINDOW_HIDDEN)
-        ; if (window) SDL_SetWindowPosition(window, winX, winY);
+        ; if (window) { mc2::platform::NoteWindowRequest(mc2::platform::WindowRequest::Position); SDL_SetWindowPosition(window, winX, winY); }
 #ifndef PLATFORM_WINDOWS
         // Windows takes the icon from mc2.exe's resource (res/mc2.rc.in); the Linux tarball ships icons/mc2.png beside the binary.
         if (window) {
@@ -691,7 +704,10 @@ bool resize_window(RenderWindowHandle rw_handle, int width, int height)
 
     // A logical/video canvas change must not resize the desktop fullscreen surface.
     if (!(SDL_GetWindowFlags(rw->window_) & SDL_WINDOW_FULLSCREEN))
+    {
+        mc2::platform::NoteWindowRequest(mc2::platform::WindowRequest::Size);
         SDL_SetWindowSize(rw->window_, width, height);
+    }
     rw->width_ = width;
     rw->height_ = height;
     // NOFOCUS-HARDEN-1: SDL re-centres on resize. Re-assert SYNCHRONOUSLY here
@@ -726,10 +742,7 @@ bool set_window_fullscreen(RenderWindowHandle rw_handle, bool fullscreen)
     if (g_fullscreen_pending)
         return true;
 
-    Uint32 flags = fullscreen ? SDL_WINDOW_FULLSCREEN : 0;
-
-    const Uint32 current = SDL_GetWindowFlags(rw->window_) & SDL_WINDOW_FULLSCREEN;
-    if (current != flags && !mc2::platform::SetWindowFullscreen(rw->window_, flags != 0)) {
+    if (needs_fullscreen_change((SDL_GetWindowFlags(rw->window_) & SDL_WINDOW_FULLSCREEN) != 0, fullscreen) && !mc2::platform::SetWindowFullscreen(rw->window_, fullscreen)) {
         MC2_LOG(Render, Error, "SDL_SetWindowFullscreen: {}", mc2::fmt::safe(SDL_GetError()));
         return false;
     }
@@ -751,6 +764,7 @@ void apply_pending_fullscreen(SDL_Window* window)
 {
     if (!g_fullscreen_pending || !mc2::platform::WindowOwnsForeground(window)) return;
     g_fullscreen_pending = false;
+    if (!needs_fullscreen_change((SDL_GetWindowFlags(window) & SDL_WINDOW_FULLSCREEN) != 0, true)) return;
     if (!mc2::platform::SetWindowFullscreen(window, true))
         MC2_LOG(Render, Error, "SDL_SetWindowFullscreen: {}", mc2::fmt::safe(SDL_GetError()));
 }
