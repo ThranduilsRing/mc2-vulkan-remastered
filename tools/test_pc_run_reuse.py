@@ -79,3 +79,19 @@ def test_fresh_and_changed_tree_rerun_all(tmp_path, monkeypatch):
     assert executed(runs) == ROWS
     assert pc_run.run_rows(ROWS, repo) == 0      # same tree again: reused
     assert executed(runs) == []
+
+
+def test_tree_key_folds_untracked_files_but_not_ignored_ones(tmp_path, monkeypatch):
+    repo, runs, gate = setup(tmp_path, monkeypatch)
+    assert pc_run.tree_key(repo) == pc_run.git(repo, "rev-parse", "HEAD^{tree}")   # a clean tree keeps the old key format
+    (repo / ".gitignore").write_text("ign.txt\n")
+    git(repo, "add", ".gitignore")
+    git(repo, "commit", "-qm", "ignore")
+    clean = pc_run.tree_key(repo)
+    (repo / "ign.txt").write_text("x")
+    assert pc_run.tree_key(repo) == clean                          # ignored: not an input
+    (repo / "new_test.py").write_text("a")
+    k1 = pc_run.tree_key(repo)
+    assert k1 != clean and "-dirty" in k1
+    (repo / "new_test.py").write_text("b")
+    assert pc_run.tree_key(repo) != k1                             # content change of an untracked file changes the key

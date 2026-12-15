@@ -33,6 +33,7 @@ import shutil
 import subprocess
 import sys
 import time
+import uuid
 from datetime import datetime
 from pathlib import Path
 
@@ -624,7 +625,9 @@ def move_brief(q: Q, b: dict, dest: Path, extra: dict | None = None) -> Path:
     try:
         b["path"].unlink()
     except OSError:
-        pass
+        if b["path"].exists():   # never leave the brief in two queues
+            out.unlink(missing_ok=True)
+        raise
     return out
 
 
@@ -677,6 +680,42 @@ def lane_prompt(run_path: Path, branch: str, name: str) -> str:
             f"DON'T use Bash run_in_background for them.")
 
 
+def take_pass_lock(q: Q, now: float) -> dict | None:
+    """Exclusive dispatch.pass.lock around the launch branch (two passes must not launch one brief twice). None when a live pass holds it."""
+    path = q.state / "dispatch.pass.lock"
+    q.state.mkdir(parents=True, exist_ok=True)
+    pid = os.getpid()
+    mine = {"pid": pid, "pid_start": merge_lease.pid_start(pid), "at": now, "session": uuid.uuid4().hex[:12]}
+    for _ in range(3):
+        try:
+            fd = os.open(str(path), os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+        except FileExistsError:
+            try:
+                d = json.loads(path.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                d = None
+            if isinstance(d, dict) and not merge_lease.stale_reason(d, str(q.ops), now):
+                return None
+            try:   # stale or unreadable: one contender wins the rename, then everyone retries the exclusive create
+                os.rename(path, path.with_name(f"dispatch.pass.lock.stale-{uuid.uuid4().hex[:8]}"))
+            except OSError:
+                pass
+            continue
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            json.dump(mine, f)
+        return mine
+    return None
+
+
+def release_pass_lock(q: Q, mine: dict) -> None:
+    path = q.state / "dispatch.pass.lock"
+    try:
+        if json.loads(path.read_text(encoding="utf-8")).get("session") == mine["session"]:
+            path.unlink()
+    except (OSError, ValueError):
+        pass
+
+
 def do_launch(q: Q, d: dict, now: float, claim=real_claim, start=real_start, claim_pool=real_claim_pool) -> tuple[bool, str]:
     b = d["brief"]
     h = b["header"]
@@ -691,7 +730,12 @@ def do_launch(q: Q, d: dict, now: float, claim=real_claim, start=real_start, cla
     exe = shutil.which("claude") or "claude"
     scratch = Path(os.environ.get("MC2_DISPATCH_LOGS", "G:/mc2-tmp/dispatch"))  # drive-path: ok
     started = datetime.fromtimestamp(now).isoformat(timespec="seconds")
-    run_path = move_brief(q, b, q.running, {"slot": Path(slot_path).name, "pid": "starting", "started": started})   # the lane reads it from here
+    try:
+        run_path = move_brief(q, b, q.running, {"slot": Path(slot_path).name, "pid": "starting", "started": started})   # the lane reads it from here
+    except OSError as ex:
+        q.refused.write_text(f"brief move failed for {b['name']}: {ex}\n", encoding="utf-8")
+        w135(q, f"REFUSED {b['name']}: brief move failed: {str(ex)[:120]}; slot {slot_path} claimed, release it", now)
+        return False, "brief move failed"
     prompt = lane_prompt(run_path, h["branch"], b["name"])
     try:
         pid = start([exe, "-p", "--model", model, "--permission-mode", pm, prompt], slot_path, scratch / f"{b['name']}.log")
@@ -785,8 +829,16 @@ def step(ops=OPS_DEFAULT, mode=None, now=None, slots=None, blocked=None, alive=p
             return True, f"wake: {b['name']} ready, slot free"
         return None, ""
     if mode == "launch":
-        ok, txt = do_launch(q, d, now, claim, start, claim_pool)
-        return ok, txt
+        lock = take_pass_lock(q, now)
+        if lock is None:
+            return None, "pass in progress"
+        try:
+            if not b["path"].exists():   # another pass moved it between our read and the lock
+                return None, ""
+            ok, txt = do_launch(q, d, now, claim, start, claim_pool)
+            return ok, txt
+        finally:
+            release_pass_lock(q, lock)
     return False, f"unknown mode {mode}"
 
 
@@ -838,12 +890,20 @@ def main(argv=None) -> int:
             if lease:
                 print(f"merge lease held by {lease.get('window') or lease.get('session')}: not starting a second integration lane")
                 return 1
-        move_brief(q, src, q.running, {"slot": a.slot, "pid": a.pid or "manual", "started": datetime.now().isoformat(timespec="seconds")})
+        try:
+            move_brief(q, src, q.running, {"slot": a.slot, "pid": a.pid or "manual", "started": datetime.now().isoformat(timespec="seconds")})
+        except OSError as ex:
+            print(f"{a.cmd} failed: {ex}")
+            return 1
         w135(q, f"STARTED {src['name']} slot {a.slot} (by the orchestrator)")
         if q.wake.exists():
             q.wake.unlink()
     else:
-        move_brief(q, src, q.done)
+        try:
+            move_brief(q, src, q.done)
+        except OSError as ex:
+            print(f"{a.cmd} failed: {ex}")
+            return 1
         w135(q, f"FINISHED {src['name']}")
         print(f"FINISHED {src['name']}")
     return 0
