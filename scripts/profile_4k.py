@@ -56,6 +56,19 @@ def owner_pose(scene):
     return mission, {"name": scene, "pos": [x, y, 0], "rot": rot, "proj": proj, "alt": alt, "park_frame": park}
 
 
+ELEVATION_POSES = {"p12": ("low_horizon_0", {"proj": 12}), "p25": ("oblique_default", {"proj": 25, "alt": 500}),
+                   "p35": ("oblique_default", {}), "p60": ("wolfman", {})}   # PERF-03.10: one pose per scene, same position
+
+
+def elevation_scene(name):
+    """'<mission>@p12|p25|p35|p60[+night]' -> (mission, pose, night)."""
+    mission, _, rest = name.partition("@")
+    key, _, phase = rest.partition("+")
+    base, over = ELEVATION_POSES[key]
+    pose = next(p for p in camera_poses(mission) if p["name"] == base) | over | {"name": key}
+    return mission, pose, phase == "night"
+
+
 def camera_poses(mission):
     data = json.loads((BOOKMARKS / f"{mission}_camera.json").read_text(encoding="utf-8"))
     by = {b["name"]: b for b in data["bookmarks"]}
@@ -72,7 +85,7 @@ def sweep_pose(base, u):
                    "pos": [base["pos"][0], base["pos"][1] + 800.0 * u, 0]}
 
 
-def stock_scene(exe, directory, mission, size, dwell_s, sweep=False, sha=None, gpu=None, arm_env=None, pose=None):
+def stock_scene(exe, directory, mission, size, dwell_s, sweep=False, sha=None, gpu=None, arm_env=None, pose=None, night=False):
     """Live mission (native lighting, sim running), camera cycling the CAMERA_SET, 4K; sweep=True: one continuous moving-camera sweep instead."""
     poses = [pose] if pose else camera_poses(mission)
     if sweep:
@@ -80,7 +93,7 @@ def stock_scene(exe, directory, mission, size, dwell_s, sweep=False, sha=None, g
         poses = [sweep_pose(base, i / SWEEP_FRAMES) for i in range(SWEEP_FRAMES)]
     directory.mkdir(parents=True, exist_ok=True)
     channel = directory / "commands.txt"
-    commands = [f"bench_output {directory / 'frames.jsonl'}", rbb.view_command(poses[0])]
+    commands = [f"bench_output {directory / 'frames.jsonl'}"] + (["set_light night"] if night else []) + [rbb.view_command(poses[0])]
     if sweep:
         commands.extend(f"at +{i} {rbb.view_command(pose)}"
                         for i, pose in enumerate(poses, SWEEP_LEAD_FRAMES))
@@ -851,6 +864,9 @@ def capture_one(args, name, d, exe, arm_env, label, *, exe_hash, remaining, gate
                 if name.startswith("battle-"):
                     seconds = args.soak_s if name.endswith("-soak") else args.duration
                     rbb.perf_run(exe, d, scenario, name.split("-")[1], size, seconds, args.sha)
+                elif "@" in name:
+                    mission, pose, night = elevation_scene(name)
+                    stock_scene(exe, d, mission, size, args.dwell, sha=args.sha, gpu=args.gpu, arm_env=arm_env, pose=pose, night=night)
                 elif name in OWNER_SCENES:
                     mission, pose = owner_pose(name)
                     stock_scene(exe, d, mission, size, args.dwell, sha=args.sha, gpu=args.gpu, arm_env=arm_env, pose=pose)
