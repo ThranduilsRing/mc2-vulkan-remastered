@@ -31,12 +31,12 @@ function mc1NumAlive(integer Unit) : integer;
 	code
 
 		// MC2 folds MC1 team 2 into team 0 (mission_init_parts.cpp), so the ALLIED_FORCE team is
-		// empty; the allied units live in commander 2's groups ALLIED_LANCE0..+15.
+		// empty; the allied units live in commander 2's groups ALLIED_LANCE0..+15. A mission with no
+		// commander 2 has none (getGroup on the missing commander crashes), so it counts 0.
 		First = Unit;
 		Last = Unit;
 		if (Unit == ALLIED_FORCE) then
-			First = ALLIED_LANCE0;
-			Last = ALLIED_LANCE0 + 15;
+			MC1_ALLIED_RANGE
 		endif;
 
 		NAlive = 0;
@@ -72,8 +72,7 @@ function mc1NumDead(integer Unit) : integer;
 		First = Unit;
 		Last = Unit;
 		if (Unit == ALLIED_FORCE) then
-			First = ALLIED_LANCE0;
-			Last = ALLIED_LANCE0 + 15;
+			MC1_ALLIED_RANGE
 		endif;
 
 		NDead = 0;
@@ -278,6 +277,8 @@ endfunction;
 
 """
 
+_ALLIED_RANGE = "\t\t\tFirst = ALLIED_LANCE0;\n\t\t\tLast = ALLIED_LANCE0 + 15;\n"
+_NO_ALLIES = "\t\t\treturn(0);\n"
 _RENAMES = {"patrol": "mc1Patrol", "setcaptureable": "setCapturable", "isdeadorfled": "mc1IsDeadOrFled",
             "setpotentialcontact": "mc1SetPotentialContact", "setsalvage": "mc1SetSalvage",
             "settrainspeed": "mc1SetTrainSpeed", "numvehicletype": "mc1NumVehicleType",
@@ -342,7 +343,8 @@ def _apply(src: str, edits: list[tuple[int, int, str]]) -> str:
     return src
 
 
-def _inject_helpers(src: str, helpers: str = MC1_HELPERS) -> str:
+def _inject_helpers(src: str, helpers: str = MC1_HELPERS, allied: bool = False) -> str:
+    helpers = helpers.replace("\t\t\tMC1_ALLIED_RANGE\n", _ALLIED_RANGE if allied else _NO_ALLIES)
     toks = [t for t in abl_text.tokenize(src) if t.kind == "ident"]
     for want in ("function", "code"):
         for t in toks:
@@ -352,11 +354,11 @@ def _inject_helpers(src: str, helpers: str = MC1_HELPERS) -> str:
     raise ValueError("no function or code section to inject helpers before")
 
 
-def _rewrite(src: str, anchors: dict, inject: bool, skip: frozenset = frozenset()) -> tuple[str, RewriteReport]:
+def _rewrite(src: str, anchors: dict, inject: bool, skip: frozenset = frozenset(), allied: bool = False) -> tuple[str, RewriteReport]:
     report = RewriteReport()
     out = _apply(src, _edits(src, anchors, report, skip))
     if inject:
-        out = _inject_helpers(out)
+        out = _inject_helpers(out, allied=allied)
     return out, report
 
 
@@ -377,9 +379,9 @@ def _declare_undeclared(src: str) -> str:
     return src[:var.end] + decl + src[var.end:]
 
 
-def rewrite_mission(src: str, anchors: dict, includes: dict[str, str]) -> tuple[str, RewriteReport]:
+def rewrite_mission(src: str, anchors: dict, includes: dict[str, str], allied: bool = False) -> tuple[str, RewriteReport]:
     """The mission module always gets the helpers: its includes call them."""
-    out, report = _rewrite(src, anchors, True)
+    out, report = _rewrite(src, anchors, True, allied=allied)
     return _declare_undeclared(out), report
 
 
