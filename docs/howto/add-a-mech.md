@@ -180,7 +180,7 @@ It prints `wrote data/tgl/howto_walk.agl (8 node tracks, 31 frames); the .ini na
 st WalkClip = "howto_walk"
 ```
 
-`WalkClip` and `IdleClip` name a clip file in `data/tgl/` (`<name>.agl` or `<name>.ase`), no path. They replace the walk (and reverse) or idle gesture; every other gesture keeps the host's clip. A name that is not a bare file name, or a file that is not there, prints one `[MODCLIP] mech '<stem>': WalkClip '<name>' ...; keeping the stock clip` line to `stderr.log` and the host clip plays. The frame count must match what the `.ini`'s gesture block expects (31 for `Walk`). To remap one gesture of an existing mech, use `anims.json` ([modding-animations.md](https://github.com/ThranduilsRing/mc2-vulkan-remastered/blob/main/docs/modding-animations.md), source repository).
+`WalkClip` and `IdleClip` name a clip file in `data/tgl/` (`<name>.agl` or `<name>.ase`), no path. They replace the walk (and reverse) or idle gesture; every other gesture keeps the host's clip. A name that is not a bare file name, or a file that is not there, is reported once as a content error on the mech (`[MODCLIP] WalkClip '<name>' ...; keeping the stock clip`) and the host clip plays. The frame count must match what the `.ini`'s gesture block expects (31 for `Walk`). To remap one gesture of an existing mech, use `anims.json` ([modding-animations.md](https://github.com/ThranduilsRing/mc2-vulkan-remastered/blob/main/docs/modding-animations.md), source repository).
 
 ## How it works
 
