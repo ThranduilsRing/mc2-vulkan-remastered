@@ -1,6 +1,8 @@
 #pragma once
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
+#include <cstring>
 
 namespace mc2cam {
 // Wheel notches are events, so use the legacy 60 Hz step independent of frame time.
@@ -51,6 +53,24 @@ inline float scriptedAltitude(float scripted, float desired, float& velocity, bo
 // The far-zoom scale approaches zero; a stalled frame must not fling the camera.
 inline float panStep(float increment, float scale, float dt, float baseFrameLength) {
     return increment / std::max(scale, 0.1f) * std::clamp(dt, 0.0f, 0.05f) / baseFrameLength;
+}
+
+// MC2_HZB_VIEW_FILE text: "X= Y= Z= ROT= ANGLE= ALT=" plus an optional trailing NOCLAMP=1 (capture-only opt-in: the replayed
+// altitude is not limited to the per-angle gameplay maximum). Absent token -> clamp stays true (byte-identical replay).
+struct SavedView { float x = 0, y = 0, z = 0, rot = 0, angle = 0, alt = 0; bool valid = false, clamp = true; };
+inline SavedView parseSavedView(const char* text) {
+    SavedView v;
+    if (!text) return v;
+    v.valid = std::sscanf(text, "X=%f Y=%f Z=%f ROT=%f ANGLE=%f ALT=%f", &v.x, &v.y, &v.z, &v.rot, &v.angle, &v.alt) == 6;
+    int noclamp = 0;
+    const char* tok = std::strstr(text, "NOCLAMP=");
+    if (v.valid && tok && std::sscanf(tok, "NOCLAMP=%d", &noclamp) == 1 && noclamp == 1) v.clamp = false;
+    return v;
+}
+
+// Ceiling handed to easeElevation: the per-angle gameplay maximum, or (capture opt-in) whatever altitude the pose asks for.
+inline float altitudeCeiling(bool clamp, float angleMax, float lo, float desired) {
+    return clamp ? std::max(lo, angleMax) : std::max({lo, angleMax, desired});
 }
 
 // Exact critically damped spring for a constant target over dt (seconds).

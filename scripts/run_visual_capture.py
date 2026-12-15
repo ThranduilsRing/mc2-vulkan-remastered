@@ -1130,6 +1130,11 @@ def fit_whole_map(half_x, half_y, zmin, zmax, pitch, tz=None, fill=WM_FILL):
     return centre_ty(dist), dist
 
 
+def whole_map_view_text(ty, dist, pitch):
+    """MC2_HZB_VIEW_FILE text for the whole-map frame; NOCLAMP=1 lets the replay exceed the gameplay altitude ceiling."""
+    return f"X=0 Y={ty} Z=0 ROT=0 ANGLE={pitch} ALT={dist} NOCLAMP=1"
+
+
 def whole_map_check(side, want, tol_dist=0.01, tol_pitch=0.5):
     """Sidecar vs request: (ok, reasons). Distance error <=1 percent, pitch error <=0.5 deg."""
     reasons = []
@@ -1173,7 +1178,7 @@ def whole_map_pilot(exe, mission, out, declared=None):
         e = dict(env)
         if view:
             vf = out / f"{mission}_{tag}_view.txt"
-            vf.write_text(f"X=0 Y={view[0]} Z=0 ROT=0 ANGLE={pose['proj']} ALT={view[1]}", encoding="utf-8")
+            vf.write_text(whole_map_view_text(view[0], view[1], pose["proj"]), encoding="utf-8")
             e["MC2_HZB_VIEW_FILE"] = str(vf)
         result = run_one(exe, mission, poses, out / tag, 180, 30, None, True, declared_env=e)
         write_manifest(result, exe)

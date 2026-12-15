@@ -440,7 +440,8 @@ long Camera::update (void)
 		float _tm = AltitudeMaximumLo + ((AltitudeMaximumHi - AltitudeMaximumLo) * _ap);
 		if (cameraAltitude != altitudeLast) altitudeVelocity = 0.0f;
 		cameraAltitude = mc2cam::easeElevation(cameraAltitude, cameraAltitudeDesired, altitudeVelocity,
-			frameLength, AltitudeMinimum, std::max(AltitudeMinimum, _tm));
+			frameLength, AltitudeMinimum,
+			mc2cam::altitudeCeiling(!altitudeNoClamp, _tm, AltitudeMinimum, cameraAltitudeDesired));
 		altitudeLast = cameraAltitude;
 		if (_tm > 0.0f)
 			newScaleFactor = 1.0f - ((cameraAltitude - AltitudeMinimum) / _tm);

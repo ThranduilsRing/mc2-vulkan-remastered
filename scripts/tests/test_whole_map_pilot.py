@@ -53,3 +53,9 @@ def test_check_tolerances():
 def test_pilot_refuses_a_non_stock_mission(tmp_path):
     with pytest.raises(ValueError):
         rvc.whole_map_pilot(tmp_path / "mc2.exe", "not_a_stock_map", tmp_path / "out")
+
+
+def test_whole_frame_view_file_carries_noclamp_token():
+    text = rvc.whole_map_view_text(120.5, 27000.0, 30)
+    assert text.endswith(" NOCLAMP=1")
+    assert text.startswith("X=0 Y=120.5 Z=0 ROT=0 ANGLE=30 ALT=27000.0")
