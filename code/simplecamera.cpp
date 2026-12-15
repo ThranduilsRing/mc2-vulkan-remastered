@@ -561,8 +561,8 @@ void SimpleCamera::drawPreviewToPanel( float panelX, float panelY, float panelW,
 		const int size = std::max(16, static_cast<int>(panelH * 0.052f));
 		std::vector<std::string> lines;
 		GuiRuntime::CalcUiTextWrapLines(modelCredit_.c_str(), panelW - 16.f, size, "", lines);
-		const float height = (static_cast<float>(lines.size()) + 0.5f) * size * 1.3f;
-		const float y = panelY + panelH - height;
+		const ModelCreditStrip strip = modelCreditStrip(panelY, static_cast<int>(lines.size()), size);
+		const float y = strip.y, height = strip.height;
 		GuiRuntime::DrawUiRect(panelX, y, panelW, height, 0xee000000, true);
 		GuiRuntime::DrawUiText(panelX + 8.f, y + 2.f, panelW - 16.f, height,
 			modelCredit_.c_str(), 0xffffff40, size, 0, "");
