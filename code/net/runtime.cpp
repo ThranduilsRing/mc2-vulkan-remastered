@@ -68,6 +68,8 @@ struct ScriptOrder { sim::Tick tick; std::uint32_t mover; std::string verb; floa
 std::vector<ScriptOrder> scripted;
 std::size_t nextScript = 0;
 std::uint64_t forcedDesyncTick = 0;
+std::uint64_t lastHashTick = 0;
+bool terminalWritten = false;
 std::uint32_t delayMs = 0;
 struct DelayedPacket { std::chrono::steady_clock::time_point due; save::Bytes bytes; };
 std::deque<DelayedPacket> delayed;
@@ -346,6 +348,7 @@ void endMission() {
     lobbyBegan = began = lastProgress = {};
     scripted.clear();
     nextScript = forcedDesyncTick = delayMs = 0;
+    lastHashTick = 0; terminalWritten = false;
     if (trace.is_open()) trace.close();
     trace.clear();
     coopOpen = missionRunning = false;
@@ -496,6 +499,7 @@ void beginMission(std::string_view mission, std::uint32_t seed) {
     if (!enabled) { origin = MissionOrigin::SinglePlayer; missionRunning = true; return; }
     if (missionRunning) fail("MP mission already active");
     missionRunning = true;
+    lastHashTick = 0; terminalWritten = false;
     if (!fromLobby) origin = MissionOrigin::CommandLine;
     // One overall rendezvous cap, including local cold loading and identity work.
     began = lastProgress = std::chrono::steady_clock::now();
@@ -685,6 +689,12 @@ void stateHashes(std::uint64_t tick, const StateHash& values) {
         << " jitter_ms=" << session->jitter() << '\n' << std::flush;
     flushOutgoing();
     checkError();
+}
+void missionEnded(bool won) {
+    if (!enabled || !trace.is_open() || terminalWritten || lastHashTick == 0) return;
+    terminalWritten = true;
+    trace << "T " << lastHashTick << (won ? " Won" : " Lost") << '
+' << std::flush;
 }
 #ifdef MC2_NET_RUNTIME_TESTS
 namespace {
@@ -935,6 +945,47 @@ void testUserDirectoryLifecycle() {
         CHECK_THROWS_AS(stop("explicit directory failure"), SessionStopped);
         CHECK(userDirectory == explicitDir);
     }
+}
+void testTerminalRow() {
+    const auto previous = userDirectory;
+    userDirectory = std::filesystem::temp_directory_path() / "mc2-mp-terminal-row-test";
+    std::filesystem::create_directories(userDirectory);
+    struct Cleanup {
+        std::filesystem::path previous;
+        ~Cleanup() { endMission(); std::filesystem::remove_all(userDirectory); userDirectory = previous; }
+    } cleanup{previous};
+    const auto rows = [] {
+        std::ifstream in(userFile("session.trace")); std::vector<std::string> out;
+        for (std::string line; std::getline(in, line);) if (line.starts_with("H ") || line.starts_with("T ")) out.push_back(line);
+        return out;
+    };
+    std::vector<save::Bytes> sent;
+    const auto open = [&] {
+        origin = MissionOrigin::CommandLine; enabled = true; missionRunning = true;
+        lastHashTick = 0; terminalWritten = false;
+        trace.open(userFile("session.trace"), std::ios::trunc);
+        session = std::make_unique<RecordedSession>(sent);
+        gate = std::make_unique<Lockstep>(0);
+    };
+    open();
+    missionEnded(true); CHECK(rows().empty()); // No hash row yet: no T row.
+    stateHashes(1, {}); stateHashes(2, {});
+    missionEnded(false); missionEnded(true); // Second call is ignored.
+    stateHashes(3, {}); // The gate advances but the trace gets no H row after T.
+    CHECK(gate->completed() == 3);
+    const auto first = rows();
+    REQUIRE(first.size() == 3);
+    CHECK(first[2] == "T 2 Lost");
+    endMission();
+    open(); // A new mission starts clean.
+    stateHashes(1, {}); missionEnded(true);
+    const auto second = rows();
+    REQUIRE(second.size() == 2);
+    CHECK(second[1] == "T 1 Won");
+    endMission();
+    enabled = false; // Not enabled: nothing is written.
+    missionEnded(true);
+    CHECK_FALSE(trace.is_open());
 }
 void testMissionLifecycle() {
     const auto previousDirectory = userDirectory;

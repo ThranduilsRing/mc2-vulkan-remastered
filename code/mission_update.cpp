@@ -1261,6 +1261,8 @@ bool Mission::updatePass(bool tickMode, bool runFrame, bool runSim, bool advance
 		{ ZoneScopedN("GameLogic.Mission.RenderSnapshots"); mc2::diagnostic::SimPhaseSpan _ph(mc2::diagnostic::SimPhase::RenderSnapshots); ObjectManager->extractRenderSnapshots(); }
 		updateTraceHooks();
 		updateTermination();
+		if (scenarioResult != mis_PLAYING && scenarioResult != mis_PLAYER_DRAW)
+			mc2::net::missionEnded(scenarioResult == mis_PLAYER_WIN_BIG || scenarioResult == mis_PLAYER_WIN_SMALL);
 	}
 	if (runFrame)
 	{
