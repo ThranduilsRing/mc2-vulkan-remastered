@@ -38,7 +38,7 @@ Owner rule: GPL removal = REWRITE ONLY; no contact with alariq about relicensing
 
 ## Initial-import boundary (verified, not assumed)
 
-`305ad8746` is the root commit by sebi (alariq), 2016-09-19, 858 files. The checker treats everything attributed to it as Microsoft. That is NOT clean: the same commit already contains port code, e.g. `GameOS/src/stdlib_win.cpp` (libgen.h/dirname POSIX path handling, lines 3-18), and 102 `LINUX_BUILD` occurrences across 36 files; 43 files carry port markers at the commit, 24 of them still exist at HEAD. Lines from those files attributed to 305ad8746 are NOT counted in the 26147 total, so the total is a lower bound. The Microsoft shared-source release is not in this repo; resolving each marker line needs that reference or a rewrite-all treatment. Rows below with class INIT-BOUNDARY are the unresolved rows.
+`305ad8746` is the root commit by sebi (alariq), 2016-09-19, 858 files. The checker treats everything attributed to it as Microsoft. That is NOT clean: the same commit already contains port code, e.g. GameOS/src/stdlib_win.cpp (at 305ad8746; the file is gone from the tree) (libgen.h/dirname POSIX path handling, lines 3-18), and 102 `LINUX_BUILD` occurrences across 36 files; 43 files carry port markers at the commit, 24 of them still exist at HEAD. Lines from those files attributed to 305ad8746 are NOT counted in the 26147 total, so the total is a lower bound. The Microsoft shared-source release is not in this repo; resolving each marker line needs that reference or a rewrite-all treatment. Rows below with class INIT-BOUNDARY are the unresolved rows.
 
 ## Unresolved provenance rows and actions
 
