@@ -300,8 +300,43 @@ def step(ops, now, run, pid_alive, spawn_runner=None, ember_dir=None, calls=None
     return results, auto
 
 
-def spawn_ember_runner(spawn):
-    """Start ember_runner.py detached from the ops dir (the documented start: `py -3 ember_runner.py` with output to runner.out)."""
+def ember_runner_pids(self_pid=None):
+    """PIDs of live python processes whose command line contains ember_runner.py (cmdline scan, not the pidfile)."""
+    out = []
+    try:
+        import psutil  # noqa: PLC0415
+        for pr in psutil.process_iter(["pid", "name", "cmdline"]):
+            cl = " ".join(pr.info.get("cmdline") or [])
+            nm = (pr.info.get("name") or "").lower()
+            if "ember_runner.py" in cl and (nm.startswith("python") or nm.startswith("py")):
+                out.append(pr.info["pid"])
+    except ImportError:
+        import subprocess  # noqa: PLC0415
+        ps = ("Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -match 'ember_runner\\.py' -and $_.Name -match '^py' } "
+              "| ForEach-Object { $_.ProcessId }")
+        r = subprocess.run(["powershell", "-NoProfile", "-Command", ps], capture_output=True, text=True, timeout=30)
+        out = [int(x) for x in r.stdout.split() if x.isdigit()]
+    return [p for p in out if p != (self_pid or os.getpid())]
+
+
+def ember_hold(ember=None):
+    """Name of the file that forbids (re)starting the runner (STOP or DAILY_STOP present), else ''."""
+    ember = Path(ember or EMBER)
+    for n in ("STOP", "DAILY_STOP"):
+        if (ember / n).exists():
+            return n
+    return ""
+
+
+def spawn_ember_runner(spawn, procs=None, ember=None):
+    """Start ember_runner.py detached from the ops dir (the documented start: `py -3 ember_runner.py` with output to runner.out).
+    Never starts a second one: refuses when any python process has ember_runner.py on its command line, or STOP/DAILY_STOP exists."""
+    hold = ember_hold(ember)
+    if hold:
+        return False, f"not started: {hold} file present"
+    live = (procs or ember_runner_pids)()
+    if live:
+        return False, f"not started: ember_runner.py already running pid {live}"
     try:
         pid = spawn()
         return True, f"started ember_runner.py pid {pid}"
