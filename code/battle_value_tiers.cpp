@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cerrno>
+#include <charconv>
 #include <cstddef>
 #include <cstdlib>
 #include <limits>
@@ -54,10 +55,11 @@ std::optional<long> parseLong(std::string_view token) {
 
 std::optional<double> parseDouble(std::string_view token) {
     if (token.empty()) return std::nullopt;
-    const std::string copy(token);
-    char* end = nullptr;
-    const double value = std::strtod(copy.c_str(), &end);
-    if (end != copy.c_str() + copy.size() || !std::isfinite(value)) return std::nullopt;
+    // from_chars is locale-independent (strtod follows LC_NUMERIC and stops at the '.' under a comma locale).
+    double value = 0.0;
+    const char* last = token.data() + token.size();
+    const auto [end, ec] = std::from_chars(token.data(), last, value);
+    if (ec != std::errc() || end != last || !std::isfinite(value)) return std::nullopt;
     return value;
 }
 
@@ -252,6 +254,16 @@ std::optional<Table> readTable(std::istream& input) {
             !fitsInt(*units) || *legacyBv < 0 || *mobileBv < 0 || *staticBv < 0 || *waveBv < 0)
             return std::nullopt;
         table.missions.push_back({*id, static_cast<int>(*units), *legacyBv, *mobileBv, *staticBv, *waveBv, *tier});
+    }
+
+    // Mission ids are lookup keys and each Tier must name a table tier.
+    for (std::size_t i = 0; i < table.missions.size(); ++i) {
+        const auto& mission = table.missions[i];
+        for (std::size_t j = 0; j < i; ++j)
+            if (table.missions[j].id == mission.id) return std::nullopt;
+        const bool known = std::any_of(table.tiers.begin(), table.tiers.end(),
+                                       [&](const auto& tier) { return tier.name == mission.tier; });
+        if (!known) return std::nullopt;
     }
 
     // Strictly descending: an equal adjacent MinRatio would leave the later tier unreachable.
