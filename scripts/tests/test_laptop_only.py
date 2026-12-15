@@ -108,3 +108,28 @@ def test_validation_regex_ignores_the_canary():
     assert not rx.search('[VK_VALIDATION v1] severity=info id=canary_fired text="VUID-VkBufferCreateInfo-size-00912"')
     assert not rx.search('[VK_VALIDATION v1] severity=warning id=WARNING-Shader-OutputNotConsumed text="x"')
     assert rx.search('[VK_VALIDATION v1] severity=error id=VUID-vkResetCommandPool-commandPool-00040 text="x"')
+
+
+def test_port_stage_files_and_extract(tmp_path):
+    import tarfile
+    src, dst = tmp_path / "src", tmp_path / "dst"
+    src.mkdir(); dst.mkdir()
+    for n in ("mc1_0101.fit", "mc1_0101.pak", "mc1_0101.abl", "mc1_0102.fit", "mc1_1_1act.abi", "mc2_01.fit"):
+        (src / n).write_bytes(b"x" + n.encode())
+    stems, names = laptop_gate.port_stage_files(src, ["mc1_0101"])
+    assert stems == ["mc1_0101"]
+    assert names == ["mc1_0101.abl", "mc1_0101.fit", "mc1_0101.pak", "mc1_1_1act.abi"]
+    assert laptop_gate.port_stage_files(src, ["all"])[0] == ["mc1_0101", "mc1_0102"]
+    try:
+        laptop_gate.port_stage_files(src, ["mc1_9999"])
+        raise AssertionError("missing stem must exit")
+    except SystemExit:
+        pass
+    tar = tmp_path / "s.tar"
+    with tarfile.open(tar, "w") as t:
+        for n in names:
+            t.add(src / n, arcname=n)
+        t.add(src / "mc2_01.fit", arcname="sub/../evil.fit")
+    (dst / "mc1_0101.fit").write_bytes(b"old")
+    assert laptop_gate.port_stage_extract(tar, dst) == 4
+    assert (dst / "mc1_0101.fit").read_bytes() == b"xmc1_0101.fit" and not (dst / "evil.fit").exists()
