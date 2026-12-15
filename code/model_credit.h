@@ -14,4 +14,11 @@ inline std::string readModelCredit(FitIniFile& manifest)
         return {};
     return std::string("Model by: ") + author + " (" + source + ")";
 }
+
+// Credit strip at the preview top: height for the wrapped line count and its y (owner 12-14: provenance at the top).
+struct ModelCreditStrip { float y, height; };
+inline ModelCreditStrip modelCreditStrip(float panelY, int lineCount, int fontSize)
+{
+    return { panelY, (static_cast<float>(lineCount) + 0.5f) * fontSize * 1.3f };
+}
 #endif
