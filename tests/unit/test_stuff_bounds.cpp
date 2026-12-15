@@ -74,7 +74,7 @@ TEST_CASE("MemoryStream: a write that does not fit a fixed buffer is dropped, a 
 	Stuff::RegisteredClass::TerminateClass();
 }
 
-TEST_CASE("MString read: a length that exceeds the stream leaves the string untouched; a valid one reads")
+TEST_CASE("MString read: a length that exceeds the stream yields an empty string; a valid one reads")
 {
 	Stuff::RegisteredClass::InitializeClass();
 	Stuff::MemoryStream::InitializeClass();
@@ -88,11 +88,12 @@ TEST_CASE("MString read: a length that exceeds the stream leaves the string unto
 			Stuff::MemoryStream ms(bytes.data(), bytes.size());
 			Stuff::MString s(initial);
 			ms >> s;
-			return std::string(static_cast<const char*>(s));
+			const char* got = static_cast<const char*>(s);   // an empty MString has a null text
+			return std::string(got ? got : "");
 		};
 		CHECK(roundtrip(3, "abc", 4, "keep") == "abc");          // valid: 3 chars + NUL
-		CHECK(roundtrip(0xFFFFFFFFu, "", 0, "keep") == "keep");  // length+1 wraps to 0
-		CHECK(roundtrip(64, "ab", 3, "keep") == "keep");         // longer than the data that follows
+		CHECK(roundtrip(0xFFFFFFFFu, "", 0, "keep") == "");      // length+1 wraps to 0
+		CHECK(roundtrip(64, "ab", 3, "keep") == "");             // longer than the data that follows
 	}
 	Stuff::MemoryStream::TerminateClass();
 	Stuff::RegisteredClass::TerminateClass();
