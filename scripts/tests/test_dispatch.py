@@ -502,3 +502,37 @@ def test_timed_out_merge_with_no_claimed_lines_is_finished_not_killed(tmp_path):
     txt = dp.expire_merge(q, NOW, alive=lambda p: True, kill=killed.append, release=freed.append, slots=sl, in_main=lambda s: True)
     assert txt and "MERGE FINISHED" in txt and "TIMEOUT" not in txt and killed == [] and freed == ["slot07"]
     assert not (tmp_path / "state" / "merge.lease").exists() and not (tmp_path / "state" / "frozen-stack.json").exists()
+
+
+def test_pass_lock_blocks_a_second_launch_pass(tmp_path):
+    import json
+    brief(tmp_path, "01-a")
+    (tmp_path / "state").mkdir(exist_ok=True)
+    pid = os.getpid()
+    (tmp_path / "state" / "dispatch.pass.lock").write_text(
+        json.dumps({"pid": pid, "pid_start": dp.merge_lease.pid_start(pid), "at": NOW, "session": "abc"}), encoding="utf-8")
+    noclaim = lambda b: (_ for _ in ()).throw(AssertionError("claimed"))  # noqa: E731
+    assert dp.step(tmp_path, "launch", NOW, slots(), False, claim=noclaim) == (None, "pass in progress")
+    assert not (tmp_path / "state" / "DISPATCH-REFUSED").exists()
+
+
+def test_pass_lock_released_after_launch(tmp_path):
+    brief(tmp_path, "01-a")
+    ok, txt = dp.step(tmp_path, "launch", NOW, slots(), False, claim=lambda b: (True, str(tmp_path / "slot03")), start=lambda a, c, l: 5)
+    assert ok and not (tmp_path / "state" / "dispatch.pass.lock").exists()
+
+
+def test_failed_unlink_does_not_leave_a_running_copy(tmp_path, monkeypatch):
+    from pathlib import Path
+    brief(tmp_path, "01-a")
+    real = Path.unlink
+
+    def deny(self, *a, **k):
+        if self.parent.name == "ready":
+            raise PermissionError("denied")
+        return real(self, *a, **k)
+    monkeypatch.setattr(Path, "unlink", deny)
+    ok, txt = dp.step(tmp_path, "launch", NOW, slots(), False, claim=lambda b: (True, str(tmp_path / "slot03")), start=lambda a, c, l: 5)
+    assert ok is False and "brief move failed" in txt
+    assert not (tmp_path / "queue" / "running" / "01-a.md").exists() and (tmp_path / "queue" / "ready" / "01-a.md").exists()
+    assert (tmp_path / "state" / "DISPATCH-REFUSED").exists()

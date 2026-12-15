@@ -108,11 +108,32 @@ def _sha(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
 
+UNTRACKED_BIG = 8 << 20   # an untracked file over this is keyed by size + mtime_ns, not content
+
+
+def untracked_key(repo: Path) -> bytes:
+    """Paths + content of untracked, non-ignored files (b'' when none): a new or edited test file is an input a receipt must not outlive."""
+    out = console_child.run_console(subprocess.run, ["git", "-C", str(repo), "ls-files", "-o", "--exclude-standard", "-z"], capture_output=True, check=True).stdout
+    h = hashlib.sha256()
+    n = 0
+    for rel in sorted(x for x in out.split(b"\0") if x):
+        p = repo / rel.decode("utf-8", "surrogateescape")
+        try:
+            st = p.stat()
+            body = f"{st.st_size}:{st.st_mtime_ns}".encode() if st.st_size > UNTRACKED_BIG else p.read_bytes()
+        except OSError:
+            body = b"unreadable"
+        h.update(rel + b"\0" + _sha(body).encode() + b"\0")
+        n += 1
+    return h.digest() if n else b""
+
+
 def tree_key(repo: Path) -> str:
-    """Identity of the tested tree: HEAD's tree object plus a hash of the uncommitted tracked diff (empty when clean)."""
+    """Identity of the tested tree: HEAD's tree object plus a hash of the uncommitted tracked diff and the untracked (non-ignored) files (empty when clean)."""
     tree = git(repo, "rev-parse", "HEAD^{tree}")
     diff = console_child.run_console(subprocess.run, ["git", "-C", str(repo), "diff", "HEAD", "--binary"], capture_output=True, check=True).stdout
-    return tree + ("-dirty" + _sha(diff)[:16] if diff else "")
+    extra = untracked_key(repo)
+    return tree + ("-dirty" + _sha(diff + extra)[:16] if diff or extra else "")
 
 
 def exe_sha(path: str) -> str:
@@ -655,7 +676,7 @@ def run_rows(rows: list, repo: Path, *, install: Path | None = None, jobs: int |
     out.mkdir(parents=True, exist_ok=True)
     dirty = git(repo, "status", "--porcelain", "--untracked-files=no")
     if dirty:
-        print("[pc_run] note: uncommitted changes are built and tested as-is; the exe fingerprint is tagged -dirty", flush=True)
+        print("[pc_run] note: uncommitted changes are built and tested as-is; the exe fingerprint is tagged -dirty (untracked files enter the receipt key too)", flush=True)
     t0 = time.monotonic()
     results = []
     tree = tree_key(repo)
