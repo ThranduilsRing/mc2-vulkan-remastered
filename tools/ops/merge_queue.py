@@ -142,10 +142,10 @@ def handback(ops, reason: str, specs: list[str]) -> list[Entry]:
 def on_main(sha: str, root: str | None = None) -> str | None:
     """The origin/main sha when the reviewed `sha` is already an ancestor of it (the merge landed but nobody flipped the line), else None."""
     root = root or os.environ.get("MC2_WD_MAIN", "A:/Games/mc2-maintools")  # drive-path: ok
-    r = subprocess.run(["git", "-C", root, "merge-base", "--is-ancestor", sha, "origin/main"], **console_child.child_kwargs(capture_output=True, text=True, stdin=subprocess.DEVNULL))
+    r = console_child.run_console(subprocess.run, ["git", "-C", root, "merge-base", "--is-ancestor", sha, "origin/main"], capture_output=True, text=True, stdin=subprocess.DEVNULL)
     if r.returncode != 0:
         return None
-    return subprocess.run(["git", "-C", root, "rev-parse", "origin/main"], **console_child.child_kwargs(capture_output=True, text=True, stdin=subprocess.DEVNULL)).stdout.strip() or None
+    return console_child.run_console(subprocess.run, ["git", "-C", root, "rev-parse", "origin/main"], capture_output=True, text=True, stdin=subprocess.DEVNULL).stdout.strip() or None
 
 
 def reconcile(ops, window_live, landed=on_main) -> list[str]:
@@ -171,7 +171,7 @@ HOLD_BRANCH = re.compile(r"^(?:claude/)?mc1-port")
 
 
 def _git(wt: str, *args: str) -> tuple[int, str]:
-    r = subprocess.run(["git", "-C", wt, *args], **console_child.child_kwargs(capture_output=True, text=True, stdin=subprocess.DEVNULL))
+    r = console_child.run_console(subprocess.run, ["git", "-C", wt, *args], capture_output=True, text=True, stdin=subprocess.DEVNULL)
     return r.returncode, (r.stdout or "").strip()
 
 
