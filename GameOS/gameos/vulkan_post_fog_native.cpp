@@ -74,6 +74,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <span>
 #include <chrono>
 #include <optional>
 #include <string>
@@ -188,8 +189,9 @@ inline uint32_t shaftTileCount(int w, int h) { return shaftTilesX(w) * static_ca
 // Bit k of a tile's word is set when lamp slot k's NDC rect (minx, miny, maxx, maxy) can contain a pixel of the tile.
 // Conservative: the tile is widened by 2 px and a NaN bound counts as overlapping, so every pixel the shader's own
 // rect test passes lies in a tile whose bit is set (the shader keeps that test; the mask only skips lamps it would reject).
-void buildShaftTileMasks(const ShaftCone* cones, int count, int w, int h, uint32_t* out) {
+void buildShaftTileMasks(std::span<const ShaftCone> cones, int w, int h, std::span<uint32_t> out) {
     const uint32_t tx = shaftTilesX(w), ty = static_cast<uint32_t>((h + kShaftTilePx - 1) / kShaftTilePx);
+    size_t word = 0;
     for (uint32_t y = 0; y < ty; ++y) {
         const float y0 = (static_cast<float>(y * kShaftTilePx) - 2.0f) / static_cast<float>(h) * 2.0f - 1.0f;
         const float y1 = (static_cast<float>((y + 1) * kShaftTilePx) + 2.0f) / static_cast<float>(h) * 2.0f - 1.0f;
@@ -197,12 +199,12 @@ void buildShaftTileMasks(const ShaftCone* cones, int count, int w, int h, uint32
             const float x0 = (static_cast<float>(x * kShaftTilePx) - 2.0f) / static_cast<float>(w) * 2.0f - 1.0f;
             const float x1 = (static_cast<float>((x + 1) * kShaftTilePx) + 2.0f) / static_cast<float>(w) * 2.0f - 1.0f;
             uint32_t bits = 0;
-            for (int k = 0; k < count; ++k) {
+            for (size_t k = 0; k < cones.size(); ++k) {
                 const float* r = cones[k].rect;
                 const bool outside = r[2] < x0 || r[0] > x1 || r[3] < y0 || r[1] > y1;
                 if (!outside) bits |= 1u << k;
             }
-            out[y * tx + x] = bits;
+            out[word++] = bits;
         }
     }
 }
@@ -1079,7 +1081,7 @@ bool gosPostProcess::runVkPostFogNative(bool injectOnly)
         froxel.shaft[1] = static_cast<int32_t>(shaftTilesX(s->width));
         if (void* tiles = frame.shaftTileMasks.map()) {
             auto* words = static_cast<uint32_t*>(tiles);
-            buildShaftTileMasks(froxel.cone, froxel.shaft[0], s->width, s->height, words);
+            buildShaftTileMasks(std::span<const ShaftCone>(froxel.cone, static_cast<size_t>(froxel.shaft[0])), s->width, s->height, std::span<uint32_t>(words, shaftTileCount(s->width, s->height)));
             frame.shaftTileMasks.unmap();
         }
         if (void* mapped = frame.froxelUbo.map()) {
