@@ -44,7 +44,7 @@ def warrior_part_blocks(m: Mc1Mission, stand_ins: dict) -> list[FitBlock]:
             ("ul", "ControlDataType", 1 if si["profile"].upper().startswith("PM") else 2),
             ("st", "ObjectProfile", si["profile"]),
             ("st", "CSVFile", si["csv"]),
-            ("ul", "VariantNumber", 0),
+            ("ul", "VariantNumber", si.get("variant", 0)),
             ("b", "Captureable", False),
             # keys the loader reads unconditionally (mission_init_parts.cpp:91-100, 296-319)
             ("f", "Damage", 0.0),
