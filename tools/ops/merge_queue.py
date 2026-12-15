@@ -166,7 +166,7 @@ def reconcile(ops, window_live, landed=on_main) -> list[str]:
 
 # ------------------------------------------------------------------------------------------------------------- lane hand-back
 PROOFS_DEFAULT = os.environ.get("MC2_PC_RUN_PROOFS", "G:/mc2-proofs/pc-run")  # drive-path: ok
-NOT_FOR_MAIN = re.compile(r"NOT FOR MAIN", re.I)
+NOT_FOR_MAIN = re.compile(r"^\s*(?:[-*>#]+\s*)?\**NOT FOR MAIN\b", re.I | re.M)   # a directive line, not a brief that merely mentions the phrase
 HOLD_BRANCH = re.compile(r"^(?:claude/)?mc1-port")
 
 

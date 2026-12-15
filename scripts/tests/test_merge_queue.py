@@ -153,3 +153,9 @@ def test_ready_holds_not_for_main_briefs_and_mc1_port_branches(tmp_path):
     _report(tmp_path, wt2)
     assert mq.ready(ops2, "mc1", "s", str(wt2), proofs=str(tmp_path / "proofs"), finish=lambda o, i: None)[0] == 0
     assert mq.parse_line(lines(ops2)[-1]).state == "HOLD-OWNER-LOOK"
+
+
+def test_not_for_main_must_be_a_directive_line_not_a_mention():
+    assert mq.NOT_FOR_MAIN.search("status: READY\n\nNOT FOR MAIN: look sheet only\n")
+    assert mq.NOT_FOR_MAIN.search("- **NOT FOR MAIN** (owner look)")
+    assert not mq.NOT_FOR_MAIN.search("writes HOLD-OWNER-LOOK for a branch whose brief says NOT FOR MAIN")
