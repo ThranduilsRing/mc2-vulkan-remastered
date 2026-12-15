@@ -52,6 +52,7 @@ add_executable(mc2_tests
     test_career.cpp
     test_battle_value.cpp
     test_battle_value_tiers.cpp
+    test_canon_variants.cpp
     test_mech_feed_ready.cpp
     test_cloud_threshold_band.cpp
     test_sdr_output.cpp
@@ -60,6 +61,7 @@ add_executable(mc2_tests
     test_mech_motion_history.cpp
     ../../code/battle_value.cpp
     ../../code/battle_value_tiers.cpp
+    ../../code/canon_variants.cpp
     test_chassis_layout.cpp
     test_classic_grid.cpp
     ${MC2_WORKTREE_ROOT}/code/chassis_layout.cpp
