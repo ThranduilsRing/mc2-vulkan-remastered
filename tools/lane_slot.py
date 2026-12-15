@@ -38,6 +38,7 @@ import configure_ninja  # noqa: E402
 import console_child  # noqa: E402  (BELOW_NORMAL + CREATE_NO_WINDOW for every child)
 import integration_ref  # noqa: E402
 import install_gc  # noqa: E402  (TTL policy, live-process check, sizes)
+import seed_restamp  # noqa: E402  (re-stamp the lean seed receipts after install deletes)
 
 NIFTY = "claude/nifty-mendeleev"   # legacy: only the fallback for a repo whose integration ref does not resolve (fixtures)
 PLAY = "claude/play-1113"          # legacy: dead pin (12eec0e49), fallback only
@@ -908,6 +909,8 @@ def _gc(entries, hours, dry_run=False, inventory=None, reserve=None):
         deleted.append(d)
         print(f"[lane_slot] gc deleted {d} ({install_gc.gb(private)}); crash evidence archived first")
     print(f"[lane_slot] gc {'would free' if dry_run else 'freed'} {freed / 2**30:.2f} GB in {len(deleted)} dirs")
+    if deleted and not dry_run:
+        seed_restamp.restamp()  # deleted installs were hardlinked to the lean seed: re-stamp its receipts, never re-hash 18 GB
     return deleted
 
 
