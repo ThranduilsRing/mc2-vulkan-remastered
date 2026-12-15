@@ -57,6 +57,8 @@ IMPL_NIGHT_WIP = 4          # owner 12-15 07:58: impl limit 4 between 22:00 and 
 NIGHT_START_H, NIGHT_END_H = 22, 8
 MERGE_MAX_AGE_S = 45 * 60   # owner 12-15 07:58 ("No merge should take that long"): a dispatcher-started merge session older than this is killed (own pid/tree) and restarted
 MERGE_TIMEOUT_NOTE = "(merge timeout 45m)"
+MERGE_DEAD_GRACE_S = 5 * 60   # a merge pid seen dead this long (or a merge older than MERGE_MAX_AGE_S) has its CLAIMED lines, lease and slot reaped
+MERGE_DIED_NOTE = "(merge died unpushed)"
 
 
 def class_limits(now: float | None = None) -> dict:
@@ -413,7 +415,57 @@ def real_kill(pid: int) -> bool:
     return rc == 0
 
 
-def expire_merge(q: Q, now: float, alive=pid_alive, kill=None, release=None, slots: list[dict] | None = None) -> str | None:
+def real_in_main(sha: str) -> bool:
+    """True when every commit of `sha` is already in origin/main (`git cherry origin/main <sha>`: all lines start with '-', or no output)."""
+    rc, out = run(["git", "cherry", "origin/main", sha], 60, cwd=str(MAIN_ROOT))
+    return rc == 0 and all(ln.startswith("-") for ln in out.splitlines() if ln.strip())
+
+
+def reap_dead_merge(q: Q, now: float, pid: int, window: str, at: float, lease: dict, release, slots, in_main=None) -> str | None:
+    """The dispatcher-started merge session DIED (pid gone or reused) without finishing: its CLAIMED(<window>) lines, its lease and its slot would stay
+    stuck forever (12-15 merge-1215-102955: "no free slot", no new merge). Once the merge is older than MERGE_MAX_AGE_S or its pid has been seen dead for
+    MERGE_DEAD_GRACE_S: lines already in origin/main (git cherry all '-') -> DONE, the rest -> READY `(merge died unpushed)`; lease (when it still
+    names this window), heartbeat and slot freed; W135 line. Never kills anything. -> the W135 text, None while waiting out the grace."""
+    in_main = in_main or real_in_main
+    meta = load_meta(q)
+    if meta.get("merge_dead_window") != window:
+        save_meta(q, merge_dead_window=window, merge_dead_at=now)   # first pass that saw it dead
+        dead_since = now
+    else:
+        dead_since = meta.get("merge_dead_at", now)
+    if now - at <= MERGE_MAX_AGE_S and now - dead_since < MERGE_DEAD_GRACE_S:
+        return None
+    save_meta(q, merge_expired=window)
+    back, landed = [], []
+    for e in merge_queue.entries(q.ops):
+        if e.state == "CLAIMED" and e.detail == window:
+            spec = [f"{e.item}:{e.sha}"]
+            try:
+                merged = bool(e.sha) and in_main(e.sha)
+            except Exception:   # noqa: BLE001  unknown = not provably landed: back to READY
+                merged = False
+            if merged:
+                if merge_queue.transition(q.ops, ("CLAIMED",), f"DONE({e.sha[:12]})", spec, suffix="(merge died; already in origin/main)"):
+                    landed.append(e.item)
+            elif merge_queue.transition(q.ops, ("CLAIMED",), "READY", spec, suffix=MERGE_DIED_NOTE):
+                back.append(e.item)
+    if lease.get("session") and (lease.get("window") == window or lease.get("pid") == pid):
+        merge_lease.release(str(q.ops), lease["session"])
+    try:
+        (q.state / "hb" / window).unlink()
+    except OSError:
+        pass
+    for s in slots or []:
+        if not s.get("free") and window in f"{s.get('claim', '')} {s.get('branch', '')}":
+            release(s["slot"])
+            s["free"] = True
+    txt = (f"MERGE DIED {window} pid {pid} gone (dead {int((now - dead_since) // 60)} min, merge age {int((now - at) // 60)} min): {len(back)} CLAIMED line(s) back to READY "
+           f"{MERGE_DIED_NOTE} ({', '.join(back) or 'none'}), {len(landed)} already in origin/main -> DONE ({', '.join(landed) or 'none'}); lease and slot released; starting a fresh merge")
+    w135(q, txt, now)
+    return txt
+
+
+def expire_merge(q: Q, now: float, alive=pid_alive, kill=None, release=None, slots: list[dict] | None = None, in_main=None) -> str | None:
     """Merge time cap (owner 12-15): the dispatcher-started merge session recorded in state/dispatch.json (merge_pid/merge_at) that is older than
     MERGE_MAX_AGE_S while alive AND still holding the merge lease under that same pid (never a reused pid) is killed (its own process tree), its
     CLAIMED lines go back to READY with `(merge timeout 45m)`, its lease, heartbeat and slot are freed and a W135 line is written; the same pass then
@@ -421,11 +473,14 @@ def expire_merge(q: Q, now: float, alive=pid_alive, kill=None, release=None, slo
     kill, release = kill or real_kill, release or real_release
     meta = load_meta(q)
     pid, window, at = meta.get("merge_pid"), meta.get("merge_window"), meta.get("merge_at")
-    if not (isinstance(pid, int) and isinstance(at, (int, float)) and window) or now - at <= MERGE_MAX_AGE_S or meta.get("merge_expired") == window:
+    if not (isinstance(pid, int) and isinstance(at, (int, float)) and window) or meta.get("merge_expired") == window:
         return None
     lease = merge_lease.read(str(q.ops)) or {}   # raw read: an over-age lease is "hung, fenced" for held() but is exactly the one to kill
-    if not alive(pid) or lease.get("pid") != pid or (lease.get("pid_start") is not None and merge_lease.pid_start(pid) != lease["pid_start"]):
-        return None   # session already over, or the pid is not provably ours (reused)
+    lease_ours = lease.get("pid") == pid and (lease.get("pid_start") is None or merge_lease.pid_start(pid) == lease["pid_start"])
+    if not alive(pid) or (lease.get("pid") == pid and not lease_ours):   # pid gone, or reused by another process (start time differs)
+        return reap_dead_merge(q, now, pid, window, at, lease, release, slots, in_main)
+    if now - at <= MERGE_MAX_AGE_S or not lease_ours:
+        return None   # alive and young, or the pid is not provably ours (reused)
     killed = kill(pid)
     save_meta(q, merge_expired=window)
     back = []
@@ -618,11 +673,11 @@ def do_launch(q: Q, d: dict, now: float, claim=real_claim, start=real_start, cla
     return True, f"launched {b['name']} in {Path(slot_path).name} pid {pid}"
 
 
-def merge_step(q: Q, mode: str, now: float, slots, alive, claim, start, logged_in, trigger, blocked: bool = False, kill=None, release=None):
+def merge_step(q: Q, mode: str, now: float, slots, alive, claim, start, logged_in, trigger, blocked: bool = False, kill=None, release=None, in_main=None):
     """Auto-start merge pass (before lane dispatch; the merge is the integration slot, never held by lane WIP). -> a step() result when it acted, else None.
     A RED/UNVERIFIED main (`blocked`) admits only recovery READY lines."""
     if mode != "dry":
-        expire_merge(q, now, alive, kill, release, slots)   # marks the expired merge's slot free in `slots`
+        expire_merge(q, now, alive, kill, release, slots, in_main)   # marks the expired merge's slot free in `slots`
     open_seen = track_ready(q, merge_ready_lines(q, blocked), now)
     meta = load_meta(q)
     pid = meta.get("merge_pid")
@@ -650,7 +705,7 @@ def merge_step(q: Q, mode: str, now: float, slots, alive, claim, start, logged_i
     return None
 
 
-def step(ops=OPS_DEFAULT, mode=None, now=None, slots=None, blocked=None, alive=pid_alive, claim=real_claim, start=real_start, logged_in=cli_logged_in, trigger=real_trigger, release=real_release, claim_pool=real_claim_pool, kill=real_kill) -> tuple[bool | None, str]:
+def step(ops=OPS_DEFAULT, mode=None, now=None, slots=None, blocked=None, alive=pid_alive, claim=real_claim, start=real_start, logged_in=cli_logged_in, trigger=real_trigger, release=real_release, claim_pool=real_claim_pool, kill=real_kill, in_main=None) -> tuple[bool | None, str]:
     """One dispatcher pass. -> (None, '') when nothing worth reporting (idle, or the same wake already announced), else (ok, text)."""
     now = now or time.time()
     mode = (mode or os.environ.get("MC2_CW_DISPATCH") or "auto").lower()
@@ -662,7 +717,7 @@ def step(ops=OPS_DEFAULT, mode=None, now=None, slots=None, blocked=None, alive=p
     blocked = q.blocked.exists() if blocked is None else blocked
     if mode in ("auto", "launch"):
         slots = release_finished_merges(q, slots, now, alive, release)
-    mres = merge_step(q, mode, now, slots, alive, claim, start, logged_in, trigger, blocked, kill, release)
+    mres = merge_step(q, mode, now, slots, alive, claim, start, logged_in, trigger, blocked, kill, release, in_main)
     if mres is not None:
         return mres
     d = decide(read_queue(q, q.ready), read_queue(q, q.running), slots, blocked, merge_inventory(q),
