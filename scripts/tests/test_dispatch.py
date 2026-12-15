@@ -449,3 +449,20 @@ def test_live_young_merge_is_left_alone_and_other_windows_lease_is_kept(tmp_path
     dp.merge_lease.acquire(str(tmp_path), "merge-1215-new", pid=os.getpid(), now=NOW)   # a fresh merge already holds the lease
     assert dp.expire_merge(q, NOW, alive=lambda p: False, in_main=lambda s: False)
     assert (tmp_path / "state" / "merge.lease").exists() and "READY 12-15 01-a" in (tmp_path / "merge-queue.txt").read_text()
+
+
+def test_dead_merge_keeps_frozen_stack_and_next_prompt_resumes_it(tmp_path):
+    w = "merge-1215-102955"
+    q = _died_setup(tmp_path, [f"CLAIMED({w}) 12-15 02-b claude/02-b bbb222 (x)\n"])
+    dp.merge_queue.freeze(tmp_path, w, "claude/stack-x", "feed1234beef", "G:/mc2-tmp/rep")
+    assert "RESUME" not in dp.merge_prompt("merge-new", tmp_path)   # live / not yet orphaned: today's prompt
+    txt = dp.expire_merge(q, NOW, alive=lambda p: False, in_main=lambda s: False)
+    assert "claude/stack-x@feed1234beef" in txt
+    p = dp.merge_prompt("merge-new", tmp_path)
+    assert "RESUME A FROZEN STACK" in p and "claude/stack-x@feed1234beef" in p and "claim --window merge-new 02-b:bbb222" in p and "NO new tips" in p
+    assert "OLDEST 3" in p and "ALL open READY" not in p
+
+
+def test_merge_prompt_without_frozen_stack_is_the_capped_claim(tmp_path):
+    p = dp.merge_prompt("merge-x", tmp_path)
+    assert "RESUME" not in p and "OLDEST 3 runtime" in p and "Re-read the queue" not in p

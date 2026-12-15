@@ -6,7 +6,13 @@ DONE(<push sha>) (pushed and receipt-checked), HANDBACK(<reason>) (the merge dro
 HOLD / SKIP / MERGED / LOOK / AWAIT lines, which are never open. Transitions are done by the tools, keyed by item AND reviewed sha, so a re-queued item
 with a new sha is a different entry:
 
-  py -3 tools/ops/merge_queue.py claim --window W [<item>:<sha> ...]       READY -> CLAIMED(W) (all open READY lines when none are named); prints the claimed lines
+  py -3 tools/ops/merge_queue.py claim --window W [--max-runtime N] [<item>:<sha> ...]
+                                                                            READY -> CLAIMED(W): the OLDEST N runtime tips (default 3; 0 = all) plus every tooling/docs-only
+                                                                            tip, when no items are named (OPERATING-MODEL: max 3); prints the claimed lines
+  py -3 tools/ops/merge_queue.py freeze --window W --branch B --sha S [--report-dir D] [<item>:<sha> ...]
+                                                                            record the stacked tip a merge built (state/frozen-stack.json); a killed/dead merge's
+                                                                            stack is then gated again as-is by the next window (dispatch marks it orphaned)
+  py -3 tools/ops/merge_queue.py unfreeze                                   clear the record (after the push)
   py -3 tools/ops/merge_queue.py done --sha <push sha> <item>[:<sha>] ...   READY|CLAIMED -> DONE(<push sha>)   (merge_latency.py finish does this too)
   py -3 tools/ops/merge_queue.py handback --reason R <item>[:<sha>] ...     READY|CLAIMED -> HANDBACK(R)
   py -3 tools/ops/merge_queue.py reconcile                                  CLAIMED lines whose window no longer holds the merge lease go back to READY
@@ -126,8 +132,86 @@ def transition(ops, frm: tuple[str, ...], to: str, specs: list[str] | None = Non
     raise OSError(f"{path} kept changing; transition not applied")
 
 
-def claim(ops, window: str, specs: list[str] | None = None) -> list[Entry]:
+MAX_RUNTIME_DEFAULT = 3   # OPERATING-MODEL: max 3 runtime tips per merge stack
+TOOLING_PREFIXES = ("tools/", "scripts/", "docs/", ".claude/", "plans/", "roadmap/")
+
+
+def tip_is_runtime(sha: str, root: str | None = None) -> bool:
+    """True unless every file `origin/main...sha` touches is tooling/docs (tools/, scripts/, docs/, .claude/, plans/, roadmap/, *.md). Unknown = runtime."""
+    rc, out = _git(root or str(Path(__file__).resolve().parents[2]), "diff", "--name-only", f"origin/main...{sha}")
+    files = [f.strip().replace("\\", "/") for f in out.splitlines() if f.strip()]
+    if rc != 0 or not files:
+        return True
+    return any(not (f.startswith(TOOLING_PREFIXES) or f.endswith(".md")) for f in files)
+
+
+def claim(ops, window: str, specs: list[str] | None = None, max_runtime: int | None = None, is_runtime=None) -> list[Entry]:
+    """READY -> CLAIMED(window). Without `specs` and with max_runtime > 0 only the OLDEST (file order) `max_runtime` runtime tips are taken; tooling-only
+    tips ride along. Named specs and max_runtime None/0 take what is named / everything."""
+    if specs is None and max_runtime:
+        is_runtime = is_runtime or (lambda e: tip_is_runtime(e.sha))
+        specs, n = [], 0
+        for e in open_ready(ops):
+            if is_runtime(e):
+                if n >= max_runtime:
+                    continue
+                n += 1
+            specs.append(f"{e.item}:{e.sha}")
+        if not specs:
+            return []
     return transition(ops, ("READY",), f"CLAIMED({window})", specs)
+
+
+def _frozen_path(ops) -> Path:
+    return Path(ops) / "state" / "frozen-stack.json"
+
+
+def freeze(ops, window: str, branch: str, sha: str, report_dir: str = "", specs: list[str] | None = None) -> dict:
+    """Record the stack a merge built so a restart gates exactly that sha (no new tips). specs default to the lines CLAIMED(window)."""
+    import json  # noqa: PLC0415
+    specs = specs or [f"{e.item}:{e.sha}" for e in entries(ops) if e.state == "CLAIMED" and e.detail == window]
+    rec = {"window": window, "branch": branch, "sha": sha, "report_dir": report_dir, "specs": specs, "orphaned": False}
+    p = _frozen_path(ops)
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_text(json.dumps(rec), encoding="utf-8")
+    return rec
+
+
+def unfreeze(ops) -> None:
+    try:
+        _frozen_path(ops).unlink()
+    except OSError:
+        pass
+
+
+def _load_frozen(ops) -> dict | None:
+    import json  # noqa: PLC0415
+    try:
+        rec = json.loads(_frozen_path(ops).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    return rec if isinstance(rec, dict) and rec.get("branch") and rec.get("sha") and isinstance(rec.get("specs"), list) else None
+
+
+def orphan_frozen(ops, window: str) -> dict | None:
+    """The merge `window` died/timed out: mark its frozen stack orphaned (resumable). -> the record, None when it left none."""
+    import json  # noqa: PLC0415
+    rec = _load_frozen(ops)
+    if not rec or rec.get("window") != window:
+        return None
+    rec["orphaned"] = True
+    _frozen_path(ops).write_text(json.dumps(rec), encoding="utf-8")
+    return rec
+
+
+def resumable_frozen(ops) -> dict | None:
+    """An orphaned frozen stack with at least one of its tips back at open READY (-> its still-READY specs), else None (today's behavior: claim fresh)."""
+    rec = _load_frozen(ops)
+    if not rec or not rec.get("orphaned"):
+        return None
+    ready = open_ready(ops)
+    live = [sp for sp in rec["specs"] if any(e.item == sp.split(":", 1)[0] and (":" not in sp or sha_match(e.sha, sp.split(":", 1)[1])) for e in ready)]
+    return dict(rec, specs=live) if live else None
 
 
 def done(ops, sha: str, specs: list[str]) -> list[Entry]:
@@ -247,7 +331,15 @@ def main(argv=None) -> int:
     sub = ap.add_subparsers(dest="cmd", required=True)
     c = sub.add_parser("claim")
     c.add_argument("--window", required=True)
+    c.add_argument("--max-runtime", type=int, default=MAX_RUNTIME_DEFAULT, help="oldest N runtime tips (tooling-only tips ride free); 0 = all; ignored when items are named")
     c.add_argument("specs", nargs="*")
+    f = sub.add_parser("freeze")
+    f.add_argument("--window", required=True)
+    f.add_argument("--branch", required=True)
+    f.add_argument("--sha", required=True)
+    f.add_argument("--report-dir", default="")
+    f.add_argument("specs", nargs="*")
+    sub.add_parser("unfreeze")
     d = sub.add_parser("done")
     d.add_argument("--sha", required=True)
     d.add_argument("specs", nargs="+")
@@ -266,6 +358,12 @@ def main(argv=None) -> int:
         code, txt = ready(a.ops_dir, a.item, a.summary, a.wt, a.kind, a.report)
         print(txt)
         return code
+    if a.cmd == "freeze":
+        print(freeze(a.ops_dir, a.window, a.branch, a.sha, a.report_dir, a.specs or None))
+        return 0
+    if a.cmd == "unfreeze":
+        unfreeze(a.ops_dir)
+        return 0
     if a.cmd == "reconcile":
         sys.path.insert(0, str(Path(__file__).resolve().parent))
         import merge_lease  # noqa: PLC0415
@@ -274,7 +372,7 @@ def main(argv=None) -> int:
         for ln in reconcile(a.ops_dir, lambda w: bool(live_window) and w == live_window) or ["nothing abandoned"]:
             print(ln)
         return 0
-    got = (claim(a.ops_dir, a.window, a.specs or None) if a.cmd == "claim" else done(a.ops_dir, a.sha, a.specs) if a.cmd == "done"
+    got = (claim(a.ops_dir, a.window, a.specs or None, a.max_runtime) if a.cmd == "claim" else done(a.ops_dir, a.sha, a.specs) if a.cmd == "done"
            else handback(a.ops_dir, a.reason, a.specs))
     for e in got:
         print(e.raw)
