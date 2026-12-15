@@ -81,3 +81,11 @@ def test_unlisted_profiles_fall_back_by_prefix():
     assert _profile(si, "PM999900")["csv"] == "Werewolf"
     for name in ("PV99900", "PE000003", "trainone", "engine"):
         assert _profile(si, name)["profile"].lower() == "pv20500"
+
+
+def test_groups_past_the_engine_limit_are_dropped():
+    from types import SimpleNamespace
+    from tools.mc1_convert.mission_src import Mc1Group
+    m = SimpleNamespace(groups=[Mc1Group(1, g, (g + 1,)) for g in range(22)])
+    blocks = parts.group_blocks(m)
+    assert [b[0] for b in blocks][-1] == "Commander1Group:15" and len(blocks) == 16
