@@ -240,7 +240,8 @@ long BattleMech::update (void)
 			velMag *= 0.01f * control.settings.mech.throttle;
 			
 			float velFactor = 1.0;
-				float velAngle = land->getTerrainAngle(position);
+				refreshPositionNormal();
+				float velAngle = getTerrainAngle();
 				velAngle *= DEGREES_TO_RADS;
 				velFactor = mc2::sim::math::cos(velAngle);
 	
