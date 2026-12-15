@@ -360,9 +360,27 @@ def _rewrite(src: str, anchors: dict, inject: bool, skip: frozenset = frozenset(
     return out, report
 
 
+# MC1's compiler tolerated these two undeclared scratch integers (mx0102 sets TimeDead/ThatNumber with no
+# declaration anywhere in the MC1 source); MC2's ABL rejects the assignment, so declare them.
+_UNDECLARED_SCRATCH = ("TimeDead", "ThatNumber")
+
+
+def _declare_undeclared(src: str) -> str:
+    toks = abl_text.tokenize(src)
+    idents = {t.text.lower() for t in toks if t.kind == "ident"}
+    missing = [n for n in _UNDECLARED_SCRATCH if n.lower() in idents
+               and not re.search(r"\binteger\s+" + n + r"\b", src, re.I)]
+    var = next((t for t in toks if t.kind == "ident" and t.text.lower() == "var"), None)
+    if not missing or var is None:
+        return src
+    decl = "".join(f"\n      static integer {n};" for n in missing)
+    return src[:var.end] + decl + src[var.end:]
+
+
 def rewrite_mission(src: str, anchors: dict, includes: dict[str, str]) -> tuple[str, RewriteReport]:
     """The mission module always gets the helpers: its includes call them."""
-    return _rewrite(src, anchors, True)
+    out, report = _rewrite(src, anchors, True)
+    return _declare_undeclared(out), report
 
 
 def rewrite_brain(src: str, includes: dict[str, str], anchors: dict | None = None) -> tuple[str, RewriteReport]:

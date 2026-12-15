@@ -116,3 +116,10 @@ def test_force_count_calls_use_group_aware_helpers():
     assert "ALLIED_LANCE0 + 15" in out
     brain, brep = abl_rewrite.rewrite_brain(src, {})
     assert "NumAlive(ALLIED_FORCE)" in brain and "mc1NumAlive" not in brain
+
+
+def test_undeclared_scratch_integers_get_declared():
+    src = "module M : integer;\nvar\n  static integer a;\nfunction f;\ncode\n  TimeDead = 3;\nendfunction;\ncode\n  f;\nendmodule.\n"
+    out, _ = abl_rewrite.rewrite_mission(src, {}, {})
+    assert out.index("static integer TimeDead;") < out.index("function f")
+    assert "ThatNumber" not in out
