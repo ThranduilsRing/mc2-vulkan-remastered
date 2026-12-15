@@ -6,17 +6,30 @@ import argparse
 import json
 from pathlib import Path
 
+from .campaign import campaign_stems
 from .emit import convert_mission
 
 
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--mc1", type=Path, required=True, help="MC1 install holding MISSION.FST and TERRAIN.FST")
-    ap.add_argument("--scenario", required=True, help="e.g. mis0101")
+    ap.add_argument("--scenario", help="e.g. mis0101")
+    ap.add_argument("--campaign", choices=("dm",), help="convert a whole campaign: dm = Desperate Measures (xmechcmdr1.fit, stems mc1dm_<nn>)")
     ap.add_argument("--template", type=Path, default=Path("A:/Games/mc2-srcdata"),
                     help="stock MC2 data root with missions/mc2_01.pak (never v0.4)")
     ap.add_argument("--out", type=Path, required=True, help="the target install's data/missions")
     args = ap.parse_args()
+    if args.campaign:
+        results = []
+        for stem, scenario in campaign_stems(args.mc1, args.campaign):
+            try:
+                results.append(convert_mission(args.mc1, scenario, args.template, args.out, stem=stem))
+            except Exception as exc:   # one bad mission must not hide the others
+                results.append({"stem": stem, "scenario": scenario, "error": f"{type(exc).__name__}: {exc}"})
+        print(json.dumps(results, indent=1))
+        return
+    if not args.scenario:
+        ap.error("--scenario or --campaign is required")
     print(json.dumps(convert_mission(args.mc1, args.scenario, args.template, args.out), indent=1))
 
 

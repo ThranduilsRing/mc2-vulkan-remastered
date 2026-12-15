@@ -8,7 +8,7 @@ from tools.mc1_convert.fit import parse_fit
 
 from .errors import ConvertError
 
-__all__ = ["Campaign", "Scenario", "Segment", "read_campaign"]
+__all__ = ["CAMPAIGNS", "Campaign", "Scenario", "Segment", "campaign_stems", "read_campaign"]
 
 
 @dataclass(frozen=True)
@@ -124,3 +124,19 @@ def read_campaign(text: str) -> Campaign:
         last_scenario=last_scenario,
         segments=segments,
     )
+
+
+# campaign key -> (campaign FIT inside MISSION.FST, output stem prefix)
+CAMPAIGNS = {"dm": ("data/missions/xmechcmdr1.fit", "mc1dm_")}
+
+
+def campaign_stems(mc1_root, key: str) -> list[tuple[str, str]]:
+    """(output stem, MC1 scenario) in play order for a campaign key such as ``dm``."""
+    from pathlib import Path
+
+    from .fst import Mc1Fst
+
+    fit_name, prefix = CAMPAIGNS[key]
+    fst = Mc1Fst.open(Path(mc1_root) / "MISSION.FST")
+    campaign = read_campaign(fst.read(fit_name).decode("latin-1"))
+    return [(f"{prefix}{i + 1:02d}", name.lower()) for i, name in enumerate(campaign.play_order())]
