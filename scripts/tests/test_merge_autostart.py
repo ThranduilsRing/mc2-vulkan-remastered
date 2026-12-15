@@ -1,6 +1,7 @@
 """Fast merges (owner 12-14): auto-start merge session, ready-to-merge cap exemptions, READY->pushed latency log + MERGE_SLOW."""
 import json
 import os
+from datetime import datetime
 import sys
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
@@ -11,7 +12,7 @@ import merge_latency as ml  # noqa: E402
 import test_dispatch as td  # noqa: E402
 import test_watchdog as tw  # noqa: E402
 
-NOW = 1_800_000_000.0
+NOW = datetime(2027, 1, 15, 12, 0).timestamp()   # local noon: the day WIP limits (night is 22:00-08:00)
 READY = "READY 12-14 lane-a claude/lane-a abc123 (summary)"
 READY2 = "READY 12-14 lane-b claude/lane-b def456 (summary)"
 
@@ -147,3 +148,35 @@ def test_open_ready_waiting_over_30_min_is_slow_and_watchdog_alarms_merge_slow(t
     r = tw.run_pass(tmp_path / "ok", tw.readings(merge_latency={"line": "MERGE latency today n=0", "slow": False}))
     assert tw.status(r, "merge_slow") == "OK"
     assert (tmp_path / "state" / "MERGE-LATENCY.txt").read_text().startswith("MERGE latency")
+
+
+def test_merge_older_than_45_min_is_killed_claims_back_to_ready_and_a_fresh_merge_starts(tmp_path):
+    import merge_lease as lease_mod
+    mq(tmp_path, READY, READY2)
+    step(tmp_path, NOW)                                                    # launches merge window, pid 4242, lease handed to it
+    meta = json.loads((tmp_path / "state" / "dispatch.json").read_text())
+    window = meta["merge_window"]
+    import merge_queue as mqm
+    mqm.claim(tmp_path, window)
+    assert "CLAIMED(" + window + ")" in (tmp_path / "merge-queue.txt").read_text()
+    kills, claims, starts = [], [], []
+    lease = lease_mod.read(str(tmp_path))
+    assert lease and lease["pid"] == 4242
+    # 44 min: untouched
+    assert step(tmp_path, NOW + 44 * 60, claims, starts, alive=lambda p: p == 4242, kill=lambda p: kills.append(p) or True) == (None, "") and not kills
+    ok, txt = step(tmp_path, NOW + 46 * 60, claims, starts, alive=lambda p: p == 4242 and not kills, kill=lambda p: kills.append(p) or True)
+    assert kills == [4242] and ok and txt.startswith("launched merge-") and len(starts) == 1
+    q = (tmp_path / "merge-queue.txt").read_text()
+    assert "CLAIMED" not in q and q.count("READY") == 2 and q.count("(merge timeout 45m)") == 2
+    w = (tmp_path / "W135-queue.txt").read_text()
+    assert "MERGE TIMEOUT " + window in w and "pid 4242" in w and "killed" in w and w.count("MERGE LAUNCHED") == 2
+    assert [e.item for e in mqm.open_ready(tmp_path)] == ["lane-a", "lane-b"]   # still parseable READY lines
+
+
+def test_merge_cap_never_kills_an_unproven_pid(tmp_path):
+    mq(tmp_path, READY)
+    step(tmp_path, NOW)
+    kills = []
+    (tmp_path / "state" / "merge.lease").unlink()                          # no lease under that pid: the pid may be reused, never kill
+    step(tmp_path, NOW + 50 * 60, [], [], alive=lambda p: True, kill=lambda p: kills.append(p) or True)
+    assert kills == []

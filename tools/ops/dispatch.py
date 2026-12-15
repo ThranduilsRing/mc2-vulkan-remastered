@@ -53,6 +53,19 @@ CLASS_LIMITS = {
     "flex":        {"wip": 1, "claim_s": 900},
 }
 LIMITS = {c: v["wip"] for c, v in CLASS_LIMITS.items()}
+IMPL_NIGHT_WIP = 4          # owner 12-15 07:58: impl limit 4 between 22:00 and 08:00 local, 3 otherwise (total PC cap stays 6)
+NIGHT_START_H, NIGHT_END_H = 22, 8
+MERGE_MAX_AGE_S = 45 * 60   # owner 12-15 07:58 ("No merge should take that long"): a dispatcher-started merge session older than this is killed (own pid/tree) and restarted
+MERGE_TIMEOUT_NOTE = "(merge timeout 45m)"
+
+
+def class_limits(now: float | None = None) -> dict:
+    """LIMITS for the local hour of `now`: impl is 4 from 22:00 to 08:00, else CLASS_LIMITS' 3."""
+    lim = dict(LIMITS)
+    h = datetime.fromtimestamp(now if now is not None else time.time()).hour
+    if h >= NIGHT_START_H or h < NIGHT_END_H:
+        lim["impl"] = IMPL_NIGHT_WIP
+    return lim
 HOST_WIP = 1                # port/laptop and mac lanes: one live lane per host (decide())
 CAP = 6
 FARM_HOSTS = ("laptop", "mac")   # owner 12-14 13:10: lanes whose work runs on the laptop or the Mac (`host:` header) do not count against the PC cap
@@ -223,7 +236,7 @@ def real_trigger() -> tuple[bool, str]:
 
 # ------------------------------------------------------------------------------------------------------------- decision (pure)
 def decide(ready: list[dict], running: list[dict], slots: list[dict] | None, blocked: bool, inventory: int, refused: bool,
-           alive=pid_alive, merge_leased: bool = False) -> dict:
+           alive=pid_alive, merge_leased: bool = False, now: float | None = None) -> dict:
     """-> {"action": "launch"|"idle", "brief": b|None, "why": str, "free": [...], "skipped": [...]}. Never touches the disk."""
     def idle(why, free=(), skipped=()):
         return {"action": "idle", "brief": None, "why": why, "free": list(free), "skipped": list(skipped)}
@@ -237,6 +250,7 @@ def decide(ready: list[dict], running: list[dict], slots: list[dict] | None, blo
     farm_live = {farm_host(r) for r in live if farm_host(r)}
     pc_live = [r for r in live if not farm_host(r)]
     pc_busy = len(busy) - sum(1 for r in live if farm_host(r) and not is_pool_root(r["header"].get("slot")))   # a farm lane on a pool root holds no PC slot
+    limits = class_limits(now)
     by_class = {c: sum(1 for r in pc_live if r["class"] == c) for c in LIMITS}
     by_class["impl"] += max(0, pc_busy - len(pc_live) - (1 if merge_leased else 0))   # busy slots the dispatcher did not start are the orchestrator's impl lanes (the merge session's slot is not)
     if merge_leased and not by_class["integration"]:
@@ -260,8 +274,8 @@ def decide(ready: list[dict], running: list[dict], slots: list[dict] | None, blo
             skipped.append(f"{b['name']}: {pc_busy} live PC lanes >= cap {CAP}")
             continue
         c = b["class"]
-        over = by_class[c] >= LIMITS[c]
-        if c == "impl" and over and by_class["impl"] < LIMITS["impl"] + LIMITS["flex"] and by_class["flex"] < LIMITS["flex"]:
+        over = by_class[c] >= limits[c]
+        if c == "impl" and over and by_class["impl"] < limits["impl"] + limits["flex"] and by_class["flex"] < limits["flex"]:
             over = False   # the flexible slot takes a 4th impl lane
         if over:
             skipped.append(f"{b['name']}: {c} at WIP limit")
@@ -385,12 +399,53 @@ def merge_prompt(window: str, ops: Path) -> str:
     return (f"You are merge window {window}. Follow your agent definition (mc2-merge) exactly. Take ALL open READY lines of "
             f"{(ops / 'merge-queue.txt').as_posix()} that are present now as ONE stack (batch gate once, bisect only on a failure). Write the heartbeat "
             f"(`py -3 A:/Games/mc2-ops/lanes.py hb {window} \"<note>\"`) at EVERY step. After the push log READY->pushed latency per lane with "
-            f"`py -3 A:/Games/mc2-maintools/tools/ops/merge_latency.py finish --sha <push sha> <item>...` (it also flips your READY lines to DONE). Re-read the queue again just before the stacked build starts; before exiting re-read the queue and take any READY lines that "
-            f"arrived meanwhile in the same window; `lanes.py hb {window} done` when finished.")
+            f"`py -3 A:/Games/mc2-maintools/tools/ops/merge_latency.py finish --sha <push sha> <item>...` (it also flips your READY lines to DONE). Re-read the queue again just before the stacked build starts (lines arriving later wait for the next window). ONE stack only: push, run the POST-PUSH ORDER "
+            f"including the v0.4 deploy, `lanes.py hb {window} done`, and EXIT. No extra rounds; a session older than 45 min is killed by the dispatcher.")
 
 
 def real_release(slot: str) -> None:
     run(PY + [str(MAIN_ROOT / "tools" / "lane_slot.py"), "release", slot], 300, cwd=str(MAIN_ROOT))
+
+
+def real_kill(pid: int) -> bool:
+    """Kill one process tree by pid (taskkill /T /F). Only ever called with the merge session's own recorded pid."""
+    rc, _ = run(["taskkill", "/PID", str(pid), "/T", "/F"], 60)
+    return rc == 0
+
+
+def expire_merge(q: Q, now: float, alive=pid_alive, kill=None, release=None, slots: list[dict] | None = None) -> str | None:
+    """Merge time cap (owner 12-15): the dispatcher-started merge session recorded in state/dispatch.json (merge_pid/merge_at) that is older than
+    MERGE_MAX_AGE_S while alive AND still holding the merge lease under that same pid (never a reused pid) is killed (its own process tree), its
+    CLAIMED lines go back to READY with `(merge timeout 45m)`, its lease, heartbeat and slot are freed and a W135 line is written; the same pass then
+    starts a fresh merge. -> the W135 text, or None when nothing expired."""
+    kill, release = kill or real_kill, release or real_release
+    meta = load_meta(q)
+    pid, window, at = meta.get("merge_pid"), meta.get("merge_window"), meta.get("merge_at")
+    if not (isinstance(pid, int) and isinstance(at, (int, float)) and window) or now - at <= MERGE_MAX_AGE_S or meta.get("merge_expired") == window:
+        return None
+    lease = merge_lease.read(str(q.ops)) or {}   # raw read: an over-age lease is "hung, fenced" for held() but is exactly the one to kill
+    if not alive(pid) or lease.get("pid") != pid or (lease.get("pid_start") is not None and merge_lease.pid_start(pid) != lease["pid_start"]):
+        return None   # session already over, or the pid is not provably ours (reused)
+    killed = kill(pid)
+    save_meta(q, merge_expired=window)
+    back = []
+    for e in merge_queue.entries(q.ops):
+        if e.state == "CLAIMED" and e.detail == window:
+            if merge_queue.transition(q.ops, ("CLAIMED",), "READY", [f"{e.item}:{e.sha}"], suffix=MERGE_TIMEOUT_NOTE):
+                back.append(e.item)
+    if lease.get("session"):
+        merge_lease.release(str(q.ops), lease["session"])
+    try:
+        (q.state / "hb" / window).unlink()
+    except OSError:
+        pass
+    for s in slots or []:
+        if not s.get("free") and window in f"{s.get('claim', '')} {s.get('branch', '')}":
+            release(s["slot"])
+            s["free"] = True
+    txt = f"MERGE TIMEOUT {window} pid {pid} older than {MERGE_MAX_AGE_S // 60} min: {'killed' if killed else 'kill FAILED'}; {len(back)} CLAIMED line(s) back to READY {MERGE_TIMEOUT_NOTE} ({', '.join(back) or 'none'}); starting a fresh merge"
+    w135(q, txt, now)
+    return txt
 
 
 def do_merge_launch(q: Q, now: float, claim=None, start=None, release=None) -> tuple[bool, str]:
@@ -563,9 +618,11 @@ def do_launch(q: Q, d: dict, now: float, claim=real_claim, start=real_start, cla
     return True, f"launched {b['name']} in {Path(slot_path).name} pid {pid}"
 
 
-def merge_step(q: Q, mode: str, now: float, slots, alive, claim, start, logged_in, trigger, blocked: bool = False):
+def merge_step(q: Q, mode: str, now: float, slots, alive, claim, start, logged_in, trigger, blocked: bool = False, kill=None, release=None):
     """Auto-start merge pass (before lane dispatch; the merge is the integration slot, never held by lane WIP). -> a step() result when it acted, else None.
     A RED/UNVERIFIED main (`blocked`) admits only recovery READY lines."""
+    if mode != "dry":
+        expire_merge(q, now, alive, kill, release, slots)   # marks the expired merge's slot free in `slots`
     open_seen = track_ready(q, merge_ready_lines(q, blocked), now)
     meta = load_meta(q)
     pid = meta.get("merge_pid")
@@ -593,7 +650,7 @@ def merge_step(q: Q, mode: str, now: float, slots, alive, claim, start, logged_i
     return None
 
 
-def step(ops=OPS_DEFAULT, mode=None, now=None, slots=None, blocked=None, alive=pid_alive, claim=real_claim, start=real_start, logged_in=cli_logged_in, trigger=real_trigger, release=real_release, claim_pool=real_claim_pool) -> tuple[bool | None, str]:
+def step(ops=OPS_DEFAULT, mode=None, now=None, slots=None, blocked=None, alive=pid_alive, claim=real_claim, start=real_start, logged_in=cli_logged_in, trigger=real_trigger, release=real_release, claim_pool=real_claim_pool, kill=real_kill) -> tuple[bool | None, str]:
     """One dispatcher pass. -> (None, '') when nothing worth reporting (idle, or the same wake already announced), else (ok, text)."""
     now = now or time.time()
     mode = (mode or os.environ.get("MC2_CW_DISPATCH") or "auto").lower()
@@ -605,11 +662,11 @@ def step(ops=OPS_DEFAULT, mode=None, now=None, slots=None, blocked=None, alive=p
     blocked = q.blocked.exists() if blocked is None else blocked
     if mode in ("auto", "launch"):
         slots = release_finished_merges(q, slots, now, alive, release)
-    mres = merge_step(q, mode, now, slots, alive, claim, start, logged_in, trigger, blocked)
+    mres = merge_step(q, mode, now, slots, alive, claim, start, logged_in, trigger, blocked, kill, release)
     if mres is not None:
         return mres
     d = decide(read_queue(q, q.ready), read_queue(q, q.running), slots, blocked, merge_inventory(q),
-               q.refused.exists(), alive, merge_lease.held(str(q.ops), now) is not None)
+               q.refused.exists(), alive, merge_lease.held(str(q.ops), now) is not None, now)
     if d["action"] != "launch":
         if q.wake.exists():
             q.wake.unlink()

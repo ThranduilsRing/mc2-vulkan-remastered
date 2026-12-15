@@ -14,7 +14,7 @@ DETECT AND ALARM ONLY. The sole automatic actions: (a) `lanes.py poll`, (b) rest
 set without a valid lease (/workspace/filler/STOP.until or state/filler-pause.until) and no merge build ticket is queued, (c) start
 `main_red_alarm.py verify` (box build + unit + smoke-lite, the box's own lane admission; never a wide ninja) when main is UNVERIFIED, the
 box is reachable and no verify runs (single-flight lock state/main-verify.lock, 20 min cooldown between launches).
-This module never kills or stops a process, registers nothing with the OS and never touches Claude settings.
+This module never kills or stops a process, registers nothing with the OS and never touches Claude settings. (One exception, owner 12-15: the dispatcher pass it runs (dispatch.expire_merge) kills a merge session older than 45 min, by that session's own recorded pid.)
 """
 from __future__ import annotations
 

@@ -100,7 +100,7 @@ def _hit(e: Entry, keys: list[tuple[str, str]]) -> bool:
     return any(e.item == i and (not s or sha_match(e.sha, s)) for i, s in keys)
 
 
-def transition(ops, frm: tuple[str, ...], to: str, specs: list[str] | None = None, tries: int = 5) -> list[Entry]:
+def transition(ops, frm: tuple[str, ...], to: str, specs: list[str] | None = None, tries: int = 5, suffix: str = "") -> list[Entry]:
     """Rewrite the state word of every line in `frm` that matches `specs` (item[:sha]; None = all) to `to` (e.g. `DONE(abc)`), one write for the file,
     re-read and retried when a lane appended between our read and write. -> the entries as they were before. One line per key."""
     path = Path(ops) / "merge-queue.txt"
@@ -113,7 +113,7 @@ def transition(ops, frm: tuple[str, ...], to: str, specs: list[str] | None = Non
             if e and e.state in frm and not OWNER_HOLD.search(ln) and (keys is None or (_hit(e, keys) and (e.item, e.sha) not in used)):
                 used.add((e.item, e.sha))
                 hit.append(e)
-                ln = to + ln.lstrip()[len(_STATE.match(ln.lstrip())[0]):]
+                ln = to + ln.lstrip()[len(_STATE.match(ln.lstrip())[0]):] + (f" {suffix}" if suffix else "")
             out.append(ln)
         if not hit:
             return []
