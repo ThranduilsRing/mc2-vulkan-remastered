@@ -235,3 +235,42 @@ def test_only_allowlisted_independent_rows_overlap_the_game_rows(tmp_path):
     side, main = pc_run.overlap_split([pc_run.plan(r, c) for r in rows])
     assert [s.row for s in side] == ["lint", "unit:test_paths_mod"]
     assert [s.row for s in main] == ["cpu:echo setup", "sh:make fixture", "pytest:scripts/tests/test_x.py", "contracts", "smoke-lite", "unit-san"]
+
+
+def _reuse_repo(tmp_path, monkeypatch):
+    import subprocess
+    repo = tmp_path / "wt-reuse"
+    repo.mkdir()
+    for cmd in (["init", "-q"], ["-c", "user.name=t", "-c", "user.email=t@x", "commit", "-q", "--allow-empty", "-m", "a"]):
+        console_child.run_console(subprocess.run, ["git", "-C", str(repo), *cmd], check=True, capture_output=True)  # background-launch: allow git init of a throwaway temp repo in a unit test, never the game
+    monkeypatch.setattr(pc_run, "INSTALL_ROOT", tmp_path / "installs")
+    monkeypatch.setattr(pc_run, "PROOFS", tmp_path / "proofs")
+    calls = []
+
+    def fake_run_cmd(spec, ctx, log, timeout):
+        text = " ".join(map(str, spec["argv"])) if isinstance(spec, dict) and "argv" in spec else str(spec)
+        calls.append(text)
+        return 1 if "exit 1" in text else 0
+    monkeypatch.setattr(pc_run, "run_cmd", fake_run_cmd)
+    return repo, calls
+
+
+def test_same_tree_reuses_pass_rows_and_reruns_only_the_failed_row(tmp_path, monkeypatch, capsys):
+    repo, calls = _reuse_repo(tmp_path, monkeypatch)
+    rows = ["sh:echo ok", "sh:exit 1"]
+    assert pc_run.run_rows(rows, repo) == 1
+    first = len(calls)
+    capsys.readouterr()
+    assert pc_run.run_rows(rows, repo) == 1
+    out = capsys.readouterr().out
+    assert "row=sh:echo ok reused PASS receipt" in out
+    assert "row=sh:exit 1 reused" not in out
+    assert len(calls) == first + 1 and "exit 1" in calls[-1]   # only the failed row ran again
+
+
+def test_fresh_reruns_every_row(tmp_path, monkeypatch, capsys):
+    repo, calls = _reuse_repo(tmp_path, monkeypatch)
+    assert pc_run.run_rows(["sh:echo ok"], repo) == 0
+    assert pc_run.run_rows(["sh:echo ok"], repo, fresh=True) == 0
+    assert len(calls) == 2
+    assert "reused" not in capsys.readouterr().out
