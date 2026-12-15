@@ -56,7 +56,7 @@ std::string tierAt(const mc2bv::tiers::Table& table, double ratio) {
 
 TEST_CASE("battle_value_tiers/loader accepts the shipped stock table") {
     const auto table = loadStock();
-    CHECK(table.version == 1);
+    CHECK(table.version == 2);
     CHECK(table.referenceMechs == 4);
     CHECK(table.referenceMech == 3);
     CHECK(table.referenceSkill == doctest::Approx(50.0));
@@ -101,8 +101,8 @@ TEST_CASE("battle_value_tiers/loader accepts the shipped stock table") {
 TEST_CASE("battle_value_tiers/loader rejects malformed tables") {
     const std::string text = stockText();
     CHECK_FALSE(accepts(""));
-    CHECK_FALSE(accepts(replaced(text, "l TableVersion = 1", "l TableVersion = 1\nl TableVersion = 1")));
-    CHECK_FALSE(accepts(replaced(text, "l TableVersion = 1", "l TableVersion = 1\nf BogusKey = 1")));
+    CHECK_FALSE(accepts(replaced(text, "l TableVersion = 2", "l TableVersion = 2\nl TableVersion = 2")));
+    CHECK_FALSE(accepts(replaced(text, "l TableVersion = 2", "l TableVersion = 2\nf BogusKey = 1")));
     CHECK_FALSE(accepts(replaced(text, "f SkillSpan = 0.4\n", "")));
     CHECK_FALSE(accepts(replaced(text, "l MissionCount = 24", "l MissionCount = 23")));
     CHECK_FALSE(accepts(replaced(text, "f Bv = 692.850493", "f Bv = -692.850493")));
@@ -114,6 +114,43 @@ TEST_CASE("battle_value_tiers/loader rejects malformed tables") {
     unsorted = replaced(unsorted, "f MinRatio = 1.2", "f MinRatio = 1.8");
     unsorted = replaced(unsorted, "f MinRatio = 9.9", "f MinRatio = 1.2");
     CHECK_FALSE(accepts(unsorted));
+}
+
+TEST_CASE("battle_value_tiers/loader gates on version 2 and a positive finite C-bills per BV rate") {
+    const std::string text = stockText();
+    const std::string rate = "f CbillsPerBv = 46.640324";
+    CHECK(accepts(text));
+    CHECK_FALSE(accepts(replaced(text, "l TableVersion = 2", "l TableVersion = 1")));
+    CHECK_FALSE(accepts(replaced(text, rate + "\n", "")));
+    CHECK_FALSE(accepts(replaced(text, rate, "f CbillsPerBv = 0")));
+    CHECK_FALSE(accepts(replaced(text, rate, "f CbillsPerBv = -46.640324")));
+    CHECK_FALSE(accepts(replaced(text, rate, "f CbillsPerBv = nan")));
+}
+
+TEST_CASE("battle_value_tiers/estimatedCbills converts the offline BV split at the table rate") {
+    auto table = loadStock();
+    const auto m = mc2bv::tiers::findMission(table, "mc2_01");
+    REQUIRE(m.has_value());
+    const auto& mission = table.missions[*m];
+    // (12047.847 + 0 + 496) * 46.640324 = 585049.09 (hand computed)
+    CHECK(mc2bv::tiers::estimatedCbills(table, mission) == 585049);
+
+    mc2bv::tiers::Mission probe;
+    probe.mobileBv = 10.0;
+    probe.staticBv = 0.4;
+    probe.waveBv = 0.1;
+    table.cbillsPerBv = 2.0;
+    CHECK(mc2bv::tiers::estimatedCbills(table, probe) == 21); // 10.5 * 2, exact
+    table.cbillsPerBv = 1.0;
+    CHECK(mc2bv::tiers::estimatedCbills(table, probe) == 11); // 10.5 rounds half away from zero
+    probe.mobileBv = 10.0, probe.staticBv = 0.2, probe.waveBv = 0.2;
+    CHECK(mc2bv::tiers::estimatedCbills(table, probe) == 10); // 10.4 rounds down
+
+    table.cbillsPerBv = 0.0;
+    CHECK(mc2bv::tiers::estimatedCbills(table, probe) == 0);
+    table.cbillsPerBv = 46.64;
+    probe.mobileBv = probe.staticBv = probe.waveBv = 0.0;
+    CHECK(mc2bv::tiers::estimatedCbills(table, probe) == 0);
 }
 
 TEST_CASE("battle_value_tiers/loader rejects duplicate mission ids and unknown tiers") {
