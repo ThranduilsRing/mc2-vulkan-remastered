@@ -221,12 +221,14 @@ def check_scene(name, cpu_ms, gpu_ms, counts, min_samples=MIN_SAMPLES):
 
 
 def attribute_cpu(row, med):
-    best = max(((dig(row, p) - med[k], k) for k, p in CPU_PARTS.items()), default=(0, "unattributed"))
+    best = min(((-(dig(row, p) - med[k]), k) for k, p in CPU_PARTS.items()), default=(0, "unattributed"))
+    best = (-best[0], best[1])
     return best[1] if best[0] > 0.25 else "unattributed(main-thread work not in a phase counter)", round(best[0], 3)
 
 
 def attribute_gpu(row, med):
-    best = max(((v - med.get(k, 0), k) for k, v in row["passes"].items() if k not in rbb.NESTED_GPU_SCOPES), default=(0, "unattributed"))
+    best = min(((-(v - med.get(k, 0)), k) for k, v in row["passes"].items() if k not in rbb.NESTED_GPU_SCOPES), default=(0, "unattributed"))
+    best = (-best[0], best[1])
     return best[1], round(best[0], 3)
 
 
@@ -246,23 +248,25 @@ def analyze_scene(name, directory, meta, min_samples=0):
     part_med = {k: statistics.median([dig(cpu[f], p) for f in frames]) for k, p in CPU_PARTS.items()}
     top = [k for k in scopes if k not in rbb.NESTED_GPU_SCOPES]
     pass_tbl = {k: dist([gpu[f]["passes"].get(k, 0) for f in gpu_frames]) for k in top}
+    cpu_thr = min(2 * cpu_med, HITCH_FLOOR_MS)   # "above 2x median OR above 16.7 ms" = above the smaller of the two
+    gpu_thr = min(2 * gpu_med, HITCH_FLOOR_MS)
     hitches = []
     pose_of = lambda fr: next((v for v in reversed(views) if v["frame"] <= fr), None)  # noqa: E731
     for f in frames:
         c = cpu[f]["ms"]
         g = gpu[f]["ms"] if f in gpu else None
-        c_hit = c > max(2 * cpu_med, HITCH_FLOOR_MS)
-        g_hit = g is not None and g > max(2 * gpu_med, HITCH_FLOOR_MS)
+        c_hit = c > cpu_thr
+        g_hit = g is not None and g > gpu_thr
         if c_hit:
             zone, ex = attribute_cpu(cpu[f], part_med)
-            hitches.append({"scene": name, "frame": f, "kind": "cpu", "ms": c, "median_ms": cpu_med, "excess_ms": c - cpu_med, "zone": zone, "zone_excess_ms": ex,
+            hitches.append({"scene": name, "frame": f, "kind": "cpu", "ms": c, "median_ms": cpu_med, "threshold_ms": cpu_thr, "excess_ms": c - cpu_med, "zone": zone, "zone_excess_ms": ex,
                             "ticks": cpu[f].get("ticks"), "pose": (lambda v: None if not v else [v["pos"], v["yaw"], v["alt"], v["pitch"], f - v["frame"]])(pose_of(f))})
         if g_hit:
             zone, ex = attribute_gpu(gpu[f], pass_med)
-            hitches.append({"scene": name, "frame": f, "kind": "gpu", "ms": g, "median_ms": gpu_med, "excess_ms": g - gpu_med, "zone": zone, "zone_excess_ms": ex,
+            hitches.append({"scene": name, "frame": f, "kind": "gpu", "ms": g, "median_ms": gpu_med, "threshold_ms": gpu_thr, "excess_ms": g - gpu_med, "zone": zone, "zone_excess_ms": ex,
                             "pose": (lambda v: None if not v else [v["pos"], v["yaw"], v["alt"], v["pitch"], f - v["frame"]])(pose_of(f))})
     return {"scene": name, "meta": meta, "counts": counts, "frames": len(frames), "cpu_frame": dist(cpu_ms), "cpu_busy": dist(busy),
-            "gpu_frame": dist(gpu_ms), "passes": pass_tbl,
+            "gpu_frame": dist(gpu_ms), "passes": pass_tbl, "hitch_threshold_ms": {"cpu": cpu_thr, "gpu": gpu_thr},
             "cpu_over_16_7": sum(v > 16.7 for v in cpu_ms), "gpu_over_16_7": sum(v > 16.7 for v in gpu_ms),
             "per_frame": {"frame": frames, "cpu_ms": [round(v, 4) for v in cpu_ms],
                           "gpu_ms": [round(gpu[f]["ms"], 4) if f in gpu else None for f in frames]},
@@ -273,18 +277,67 @@ def rank_hitches(scenes):
     groups = {}
     for s in scenes:
         for h in s["hitches"]:
-            g = groups.setdefault((h["kind"], h["zone"]), {"kind": h["kind"], "zone": h["zone"], "count": 0, "excess": 0.0, "max_ms": 0.0, "scenes": {}, "repro": None})
+            g = groups.setdefault((h["kind"], h["zone"], h["scene"]), {"kind": h["kind"], "zone": h["zone"], "scene": h["scene"], "count": 0, "excess": 0.0, "max_ms": 0.0,
+                                                                       "threshold_ms": h["threshold_ms"], "scenes": {}, "repro": None, "worst_frame": None, "worst_pose": None})
             g["count"] += 1
             g["excess"] += h["excess_ms"]
             if h["ms"] > g["max_ms"]:
-                g["max_ms"], g["repro"] = h["ms"], f"{h['scene']} frame {h['frame']} pose {h['pose']}"
+                g["max_ms"], g["worst_frame"], g["worst_pose"] = h["ms"], h["frame"], h["pose"]
+                g["repro"] = f"{h['scene']} frame {h['frame']} pose {h['pose']}"
             g["scenes"][h["scene"]] = g["scenes"].get(h["scene"], 0) + 1
-    return sorted(groups.values(), key=lambda g: g["excess"], reverse=True)
+    return sorted(groups.values(), key=lambda g: (-g["excess"], g["scene"], g["zone"], g["kind"]))
+
+
+def suspected_lever(zone):
+    """HYPOTHESIS text only: where a fix might live. Never evidence."""
+    if zone.startswith("unattributed"):
+        return "unknown: time outside every phase counter (HYPOTHESIS: needs a Tracy corroboration capture)"
+    if zone.startswith(("wait_", "pres.", "gap:")):
+        return "fence/present/GPU-bound wait, not LoD (HYPOTHESIS)"
+    if zone.startswith("VKIsl."):
+        return "LoD candidate: reduce this pass's work, follow-up fix item (HYPOTHESIS)"
+    if zone.startswith("walk.draw_record"):
+        return "CPU draw recording, not LoD (HYPOTHESIS)"
+    return "needs a per-zone look (HYPOTHESIS)"
+
+
+def hitch_audit(scenes):
+    """Per scene and kind: flagged frames (recounted from per_frame) == frames in attributed groups + unattributed frames."""
+    rows = []
+    for s in scenes:
+        for kind in ("cpu", "gpu"):
+            hs = [h for h in s["hitches"] if h["kind"] == kind]
+            flagged = sum(1 for v in s["per_frame"][kind + "_ms"] if v is not None and v > s["hitch_threshold_ms"][kind])
+            unattr = [h for h in hs if h["zone"].startswith("unattributed")]
+            rows.append({"scene": s["scene"], "kind": kind, "flagged": flagged, "grouped": len(hs) - len(unattr), "unattributed": len(unattr),
+                         "unattributed_excess_ms": sum(h["excess_ms"] for h in unattr), "ok": flagged == len(hs),
+                         "rejected_gpu_rows": s["counts"]["gpu_rejected_incomplete"], "cpu_frames_without_gpu": s["counts"]["cpu_frames_without_gpu"]})
+    return rows
+
+
+SEEDS = (("mc2_m05 p99 89 ms (box-sweep-1)", lambda n: n.startswith("mc2_m05")),
+         ("separateOverlappingPlacement 3.4 ms (tree-hitch-1)", lambda n: False),
+         ("night-battle spikes", lambda n: n == "battle-night"))
+
+
+def seed_table(scenes, ranked):
+    rows = []
+    for label, match in SEEDS:
+        if any(match(s["scene"]) for s in scenes):
+            top = [g for g in ranked if match(g["scene"])]
+            what = f"{sum(g['count'] for g in top)} flagged frames, summed excess {sum(g['excess'] for g in top):.1f} ms" if top else "scene present, no flagged frames"
+            rows.append((label, "RECONCILED", what))
+        elif "placement" in label:
+            rows.append((label, "NOT IN PROFILE SET", "no CPU_PARTS key or GPU pass; if load-phase it is inside the excluded first 5 s"))
+        else:
+            rows.append((label, "NOT IN PROFILE SET", "scene not captured in this run"))
+    return rows
 
 
 def write_reports(out, sha, scenes, note):
     ranked = rank_hitches(scenes)
-    (out / "profile-4k.json").write_text(json.dumps({"schema": "profile-4k/1", "sha": sha, "note": note, "scenes": scenes, "ranked_hitches": ranked}, indent=1), encoding="utf-8")
+    audit = hitch_audit(scenes)
+    (out / "profile-4k.json").write_text(json.dumps({"schema": "profile-4k/1", "sha": sha, "note": note, "scenes": scenes, "ranked_hitches": ranked, "hitch_audit": audit}, indent=1), encoding="utf-8")
     md = [f"# 4K profile (main {sha})", "", note, "",
           "| Scene | frames | CPU busy p50 | CPU p50 | CPU p99 | CPU max | GPU p50 | GPU p99 | GPU max | cpu >16.7 | gpu >16.7 |",
           "|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|"]
@@ -298,10 +351,19 @@ def write_reports(out, sha, scenes, note):
         md += [f"| {k} | {v['p50_ms']:.3f} | {v['p99_ms']:.3f} | {v['max_ms']:.3f} |" for k, v in rows] + [""]
     md += ["Per-frame lists: profile-4k.json (`per_frame`); raw rows: <scene>/frames.jsonl."]
     (out / "profile-4k.md").write_text("\n".join(md) + "\n", encoding="utf-8")
-    hl = ["# Ranked hitch list", "", "Frames above max(2x scene median, 16.7 ms), CPU and GPU separately, attributed to the phase/pass with the largest excess over its own median; ranked by summed excess ms (= count x excess).",
-          "", "| rank | kind | zone | count | summed excess ms | worst ms | per scene | repro (worst frame) |", "|---:|---|---|---:|---:|---:|---|---|"]
+    hl = ["# Ranked hitch list", "", f"Build: main {sha}. Scenes: {', '.join(s['scene'] for s in scenes)}.", "",
+          f"- Window: the first {SKIP_S:.0f} s of frame time after the clock row are skipped (mission-start streaming is excluded by design); sweep scenes use the scheduled view frames.",
+          "- Median: interpolated median of the scene's valid frame times, per kind (CPU and GPU separately).",
+          f"- Threshold: a frame is a hitch when it is above 2x the scene median OR above {HITCH_FLOOR_MS} ms, i.e. above min(2 x median, {HITCH_FLOOR_MS}) ms.",
+          "- Excess: frame ms minus the scene median. Rank = summed excess per (kind, zone, scene) = count x mean excess.",
+          "- Attribution: CPU = phase counter with the largest excess over its own median, GPU = top-level pass with the largest excess over its own median; ties break by zone name; CPU excess under 0.25 ms is `unattributed`.",
+          "", "| rank | kind | zone | scene | threshold ms | count | summed excess ms | worst ms | repro (worst frame) | suspected lever (HYPOTHESIS) |", "|---:|---|---|---|---:|---:|---:|---:|---|---|"]
     for i, g in enumerate(ranked, 1):
-        hl.append(f"| {i} | {g['kind']} | {g['zone']} | {g['count']} | {g['excess']:.1f} | {g['max_ms']:.1f} | {g['scenes']} | {g['repro']} |")
+        hl.append(f"| {i} | {g['kind']} | {g['zone']} | {g['scene']} | {g['threshold_ms']:.2f} | {g['count']} | {g['excess']:.1f} | {g['max_ms']:.1f} | {g['repro']} | {suspected_lever(g['zone'])} |")
+    hl += ["", "## Audit (flagged == grouped + unattributed)", "", "| scene | kind | flagged | grouped | unattributed | unattributed excess ms | gpu rows rejected | cpu frames without gpu | identity |", "|---|---|---:|---:|---:|---:|---:|---:|---|"]
+    hl += [f"| {a['scene']} | {a['kind']} | {a['flagged']} | {a['grouped']} | {a['unattributed']} | {a['unattributed_excess_ms']:.1f} | {a['rejected_gpu_rows']} | {a['cpu_frames_without_gpu']} | {'OK' if a['ok'] else 'MISMATCH'} |" for a in audit]
+    hl += ["", "## Seed reconciliation", "", "| seed | status | detail |", "|---|---|---|"]
+    hl += [f"| {a} | {b} | {c} |" for a, b, c in seed_table(scenes, ranked)]
     (out / "HITCHES.md").write_text("\n".join(hl) + "\n", encoding="utf-8")
     return ranked
 
