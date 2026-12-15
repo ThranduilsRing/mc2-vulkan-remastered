@@ -145,8 +145,7 @@ TEST_CASE("CameraElevation/scripted cut opens on the altitude the shot holds; a 
 }
 
 TEST_CASE("CameraElevation/view file NOCLAMP token lifts the altitude ceiling only when present") {
-    const auto writer = mc2cam::parseSavedView("X=0.0000 Y=12.5000 Z=3.0000 ROT=135.0000 ANGLE=30.0000 ALT=1200.0000
-");
+    const auto writer = mc2cam::parseSavedView("X=0.0000 Y=12.5000 Z=3.0000 ROT=135.0000 ANGLE=30.0000 ALT=1200.0000 ");
     CHECK(writer.valid);
     CHECK(writer.clamp);
     CHECK(writer.alt == doctest::Approx(1200.0f));
