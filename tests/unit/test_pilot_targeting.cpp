@@ -142,6 +142,17 @@ TEST_CASE("pilot aim ray hits the nearest sphere, so a building in front of an e
 	CHECK(raySphereHit(eye, dir, behind, 20.0f) < 0.0f);     // behind the eye
 }
 
+TEST_CASE("pilot aim: a non-friendly structure is the target, a friendly one only blocks, the nearest of structure vs terrain wins") {
+	const float eye[3] = {0, 0, 0}, dir[3] = {0, 1, 0}, hangar[3] = {0, 50, 0};
+	const float th = raySphereHit(eye, dir, hangar, 20.0f);          // 30
+	const float terrainNear = 20.0f, terrainFar = 200.0f;
+	CHECK(structureStrike(th, terrainFar, false) == StructureStrike::Target);   // enemy hangar in front of far ground: targeted
+	CHECK(structureStrike(th, terrainFar, true) == StructureStrike::Block);     // own hangar: blocks, never targeted
+	CHECK(structureStrike(th, terrainNear, false) == StructureStrike::None);    // ground (a hill) in front of the hangar wins
+	CHECK(structureStrike(-1.0f, terrainFar, false) == StructureStrike::None);  // a miss
+	CHECK(structureStrike(th, th, false) == StructureStrike::None);             // exact tie keeps the earlier hit
+}
+
 TEST_CASE("missile lock: dwell on the reticle target, hold in the wide cone, survive a grace period, drop when destroyed") {
 	MissileLock s; LockSample on; on.reticleId = 7; on.targetExists = true; on.heldValid = true;
 	for (int i = 0; i < kLockDwellTicks - 1; ++i) { s = lockStep(s, on); CHECK_FALSE(s.locked); }
