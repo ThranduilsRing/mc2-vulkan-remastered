@@ -325,10 +325,14 @@ def save_deployed(install, root, head, cache_root=None):
     sys.path.insert(0, str(Path(root) / "scripts"))
     import console_child  # noqa: WPS433  (windowless console child)
     seed = Path(cache_root or CACHE_ROOT) / "deployed"
+    inst, sd = Path(install).resolve(), seed.resolve()
+    if inst == sd or inst.is_relative_to(sd) or sd.is_relative_to(inst):
+        log(f"install is the seed ({install} vs {seed}): no snapshot")
+        return
     try:
         if not install_current(install, root, head):
             raise ValueError("install is not the HEAD payload")
-        if Path(install).resolve() != seed.resolve() and deployed_seed(root, head, cache_root):
+        if deployed_seed(root, head, cache_root):
             log(f"deployed seed already current {seed} (no second snapshot)")
             return
         shutil.rmtree(seed, ignore_errors=True)

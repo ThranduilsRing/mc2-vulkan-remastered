@@ -631,3 +631,53 @@ def test_protection_keeps_registered_absolute_nested_deploy_path(tmp_path):
     assert lane_slot.gc_target_unsafe(str(root / "cx"), str(root), prot)
     assert lane_slot.gc_target_unsafe(str(live), str(root), prot)
     assert not lane_slot.gc_target_unsafe(str(root / "cx" / "stale"), str(root), prot)
+
+
+def _fake_slot(slot, tmp_path, monkeypatch, name):
+    wt = str(tmp_path / name).replace("\\", "/")
+    _git(slot, "worktree", "add", "--detach", wt, lane_slot.PLAY)
+    monkeypatch.setattr(lane_slot, "known_slots", lambda: [slot, wt])
+    import lane_bg
+    import scratch_reap
+    monkeypatch.setattr(lane_bg, "reap", lambda name: [])
+    monkeypatch.setattr(scratch_reap, "reap_slot", lambda *a, **k: None)
+    return wt
+
+
+def test_release_holds_the_acquire_lock_through_reap_and_prune(slot, tmp_path, monkeypatch):
+    import threading
+    import build_tokens
+    wt = _fake_slot(slot, tmp_path, monkeypatch, "mc2-slot99")
+    in_prune, go = threading.Event(), threading.Event()
+
+    def prune(path):
+        in_prune.set()
+        assert go.wait(10)
+        return []
+    monkeypatch.setattr(lane_slot, "prune_slot_tree", prune)
+    t = threading.Thread(target=lambda: lane_slot.release(wt))
+    t.start()
+    assert in_prune.wait(10)
+    entered = threading.Event()
+
+    def other():
+        with build_tokens._queue_lock(Path(slot) / ".git" / "slot-acquire"):
+            entered.set()
+    o = threading.Thread(target=other)
+    o.start()
+    assert not entered.wait(0.5), "acquire's lock must be held while release prunes"
+    go.set()
+    t.join(10)
+    assert entered.wait(10)
+    o.join(10)
+
+
+def test_release_alone_prunes_an_aged_build_tree(slot, tmp_path, monkeypatch):
+    wt = _fake_slot(slot, tmp_path, monkeypatch, "mc2-slot98")
+    with open(Path(slot) / ".git" / "info" / "exclude", "a", encoding="utf-8") as f:
+        f.write("build-alltargets/\n")
+    tree = Path(wt, "build-alltargets")
+    tree.mkdir()
+    (tree / "x.obj").write_text("o")
+    lane_slot.release(wt)
+    assert not tree.exists()

@@ -472,17 +472,22 @@ def _prune_one(target, root, path):
     return True
 
 
-def acquire(branch, base=None, reset_branch=False, no_warm=False):
-    check_disk_budget()
-    from build_tokens import _queue_lock
-    # A separate process-owned lock avoids nesting register_lane's store lock.
-    # Keep selection, branch switch and registration in one critical section.
+def _slot_lock(who):
+    """The lock acquire() and release() share (looked up at call time). No timeout, so never call it while already holding it."""
+    import build_tokens  # noqa: PLC0415
     rc, common, err = git(MAIN_ROOT, "rev-parse", "--git-common-dir")
     if rc:
-        sys.exit("acquire: cannot locate the shared git directory: " + err)
+        sys.exit(f"{who}: cannot locate the shared git directory: " + err)
     directory = (Path(MAIN_ROOT) / common).resolve() / "slot-acquire"
     directory.mkdir(parents=True, exist_ok=True)
-    with _queue_lock(directory):
+    return build_tokens._queue_lock(directory)
+
+
+def acquire(branch, base=None, reset_branch=False, no_warm=False):
+    check_disk_budget()
+    # A separate process-owned lock avoids nesting register_lane's store lock.
+    # Keep selection, branch switch and registration in one critical section.
+    with _slot_lock("acquire"):
         path = _claim_slot(branch, base, reset_branch)
     return _warm_slot(path, no_warm)
 
@@ -669,30 +674,31 @@ def release(path, discard=False, warm=False):
         if not discard:
             sys.exit(f"release: {path} has uncommitted changes; commit them, or pass --discard to archive the diff under {STRAY_DIR} and drop them")
         print(f"[lane_slot] discarded uncommitted changes, diff saved to {discard_dirty(path)}")
-    target = integration(path)
-    rc, _, err = git(path, "switch", "--detach", target)
-    if rc:
-        sys.exit(f"release: detach at {target} failed: " + err)
-    dropped = drop_claims(path)
-    print(f"released {path} (was {info['branch']}); registry claims dropped: {dropped or 'none'}; install and build tree kept")
-    if re.fullmatch(r"mc2-slot\d\d", os.path.basename(norm(path))):  # the lane's own recorded wait/poll helpers end before its scratch goes
-        try:
-            import lane_bg  # noqa: PLC0415
-            for pid, label, verdict in lane_bg.reap(os.path.basename(norm(path))):
-                print(f"[lane_slot] background helper pid {pid} {label}: {verdict}")
-        except Exception as e:  # noqa: BLE001 -- a failed helper reap never blocks a release
-            print(f"[lane_slot] WARNING: background helper reap failed: {e}", file=sys.stderr)
-    if re.fullmatch(r"mc2-slot\d\d", os.path.basename(norm(path))):  # the slot's own scratch roots go with the release
-        try:
-            import scratch_reap  # noqa: PLC0415
-            scratch_reap.reap_slot(os.path.basename(norm(path)), apply=True, released=True, size=False)
-        except Exception as e:  # noqa: BLE001 -- a failed reap never blocks a release
-            print(f"[lane_slot] WARNING: scratch reap failed: {e}", file=sys.stderr)
-        try:
-            pruned = prune_slot_tree(path)
-            print(f"[lane_slot] pruned from the slot tree: {', '.join(pruned) or 'nothing'}")
-        except Exception as e:  # noqa: BLE001 -- a failed prune never blocks a release
-            print(f"[lane_slot] WARNING: slot tree prune failed: {e}", file=sys.stderr)
+    with _slot_lock("release"):  # detach, claim drop, reap and prune are one critical section with acquire(); the warm build is outside it
+        target = integration(path)
+        rc, _, err = git(path, "switch", "--detach", target)
+        if rc:
+            sys.exit(f"release: detach at {target} failed: " + err)
+        dropped = drop_claims(path)
+        print(f"released {path} (was {info['branch']}); registry claims dropped: {dropped or 'none'}; install and build tree kept")
+        if re.fullmatch(r"mc2-slot\d\d", os.path.basename(norm(path))):  # the lane's own recorded wait/poll helpers end before its scratch goes
+            try:
+                import lane_bg  # noqa: PLC0415
+                for pid, label, verdict in lane_bg.reap(os.path.basename(norm(path))):
+                    print(f"[lane_slot] background helper pid {pid} {label}: {verdict}")
+            except Exception as e:  # noqa: BLE001 -- a failed helper reap never blocks a release
+                print(f"[lane_slot] WARNING: background helper reap failed: {e}", file=sys.stderr)
+        if re.fullmatch(r"mc2-slot\d\d", os.path.basename(norm(path))):  # the slot's own scratch roots go with the release
+            try:
+                import scratch_reap  # noqa: PLC0415
+                scratch_reap.reap_slot(os.path.basename(norm(path)), apply=True, released=True, size=False)
+            except Exception as e:  # noqa: BLE001 -- a failed reap never blocks a release
+                print(f"[lane_slot] WARNING: scratch reap failed: {e}", file=sys.stderr)
+            try:
+                pruned = prune_slot_tree(path)
+                print(f"[lane_slot] pruned from the slot tree: {', '.join(pruned) or 'nothing'}")
+            except Exception as e:  # noqa: BLE001 -- a failed prune never blocks a release
+                print(f"[lane_slot] WARNING: slot tree prune failed: {e}", file=sys.stderr)
     if warm and norm(path) in {norm(p) for p in SLOT_PATHS} and host_busy():
         print("[lane_slot] host is building (ninja/cl/link running): no warm build started; the next acquire or build warms this tree")
     elif warm and norm(path) in {norm(p) for p in SLOT_PATHS}:
