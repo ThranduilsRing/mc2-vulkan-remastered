@@ -59,6 +59,7 @@ struct EnginePresentVk::Impl {
     VkSurfaceTransformFlagBitsKHR scTransform = VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR;   // preTransform the chain was built with
     VkPresentModeKHR         presentMode = VK_PRESENT_MODE_FIFO_KHR;
     int requestedVsync = -1;
+    uint32_t swapchainGeneration = 0;   // bumped by each successful swapchain (re)build; logged by the vsync live apply
     std::vector<VkImage>     scImages;
     std::vector<mc2vk::OwnedSemaphore> renderSems;   // one per image (present-wait target)
 
