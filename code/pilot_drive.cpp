@@ -166,6 +166,19 @@ BattleMech* pickLanceMech() {
 	return found == c + n ? nullptr : mechs[found - c];
 }
 
+// Proof line: the tac-order codes of every own mech but the piloted one, so a swap script can check the lance orders survive.
+void logLanceOrders(const char* at, const BattleMech* skip) {
+	MechCand c[128]; BattleMech* mechs[128];
+	const int n = gatherCands(c, 128, mechs);
+	for (int i = 0; i < n; ++i) {
+		if (!c[i].own || mechs[i] == skip) continue;
+		MechWarriorPtr pilot = mechs[i]->getPilot();
+		const int cur = pilot ? static_cast<int>(pilot->getCurTacOrder()->code) : -1;
+		const int last = pilot ? static_cast<int>(pilot->getLastTacOrder()->code) : -1;
+		mc2::fmt::print_out("[PILOT v1] tick={} event=lance_orders at={} part={} cur={} last={}\n", g.tick, at, c[i].id, cur, last);
+	}
+}
+
 BattleMech* pickSwitchTarget(const BattleMech* cur, int dir) {
 	MechCand c[128]; BattleMech* mechs[128];
 	const int n = gatherCands(c, 128, mechs);
@@ -794,7 +807,8 @@ void possess(BattleMech* m) {
 	g.camValid = false; g.armEased = -1.0f;
 	{ const int pc = std::clamp(mc2::options::current().pilotCamera, 0, 2); g.view = pc == 2 ? View::Cockpit : View::Chase; g.shoulder = pc == 1; g.shoulderSide = 1.0f; }   // the option picks the first view
 	logHuts();
-	mc2::fmt::print_out("[PILOT v1] tick={} event=possess part={} jets={} canRun={} maxMps={:.2f} walkMps={:.2f} runMps={:.2f} wupm={:.2f}\n", g.tick, m->getPartId(), m->canJump() ? 1 : 0, m->canRun() ? 1 : 0, m->calcMaxSpeed(),
+	logLanceOrders("possess", m);
+	mc2::fmt::print_out("[PILOT v1] tick={} event=possesspart={} jets={} canRun={} maxMps={:.2f} walkMps={:.2f} runMps={:.2f} wupm={:.2f}\n", g.tick, m->getPartId(), m->canJump() ? 1 : 0, m->canRun() ? 1 : 0, m->calcMaxSpeed(),
 		m->getAppearance() ? m->getAppearance()->getVelocityOfGesture(GestureWalk) : -1.0f, m->getAppearance() ? m->getAppearance()->getVelocityOfGesture(GestureRun) : -1.0f, worldUnitsPerMeter);
 	for (long i = 0; i < m->numWeapons; ++i) {   // ammo trace: what the weapon table shows against what the sim holds
 		const long w = m->numOther + i;
@@ -856,6 +870,7 @@ void simTickBegin() {
 			// Hand back: the AI takes the mech again with a stop order (it keeps its own targets and the rest of its brain).
 			g.mech->getPilot()->orderStop(false, true);
 			mc2::fmt::print_out("[PILOT v1] tick={} event=release\n", g.tick);
+			logLanceOrders("release", g.mech);
 			saveGroups(g.mech);
 			g.relMech = g.mech; g.relTicks = 200; g.recenter = true; g.recenterPos = g.mech->getPosition();
 			g.mech = nullptr;
