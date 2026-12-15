@@ -362,27 +362,14 @@ def _rewrite(src: str, anchors: dict, inject: bool, skip: frozenset = frozenset(
     return out, report
 
 
-# MC1's compiler tolerated these two undeclared scratch integers (mx0102 sets TimeDead/ThatNumber with no
-# declaration anywhere in the MC1 source); MC2's ABL rejects the assignment, so declare them.
-_UNDECLARED_SCRATCH = ("TimeDead", "ThatNumber")
-
-
-def _declare_undeclared(src: str) -> str:
-    toks = abl_text.tokenize(src)
-    idents = {t.text.lower() for t in toks if t.kind == "ident"}
-    missing = [n for n in _UNDECLARED_SCRATCH if n.lower() in idents
-               and not re.search(r"\binteger\s+" + n + r"\b", src, re.I)]
-    var = next((t for t in toks if t.kind == "ident" and t.text.lower() == "var"), None)
-    if not missing or var is None:
-        return src
-    decl = "".join(f"\n      static integer {n};" for n in missing)
-    return src[:var.end] + decl + src[var.end:]
+# MC1's trunc() accepted the integer random() result; MC2's takes a real (mx0102: TimeDead = trunc(random(35))).
+_TRUNC_RANDOM = re.compile(r"\btrunc\s*\(\s*(random\s*\([^()]*\))\s*\)", re.I)
 
 
 def rewrite_mission(src: str, anchors: dict, includes: dict[str, str], allied: bool = False) -> tuple[str, RewriteReport]:
     """The mission module always gets the helpers: its includes call them."""
     out, report = _rewrite(src, anchors, True, allied=allied)
-    return _declare_undeclared(out), report
+    return _TRUNC_RANDOM.sub(r"\1", out), report
 
 
 def rewrite_brain(src: str, includes: dict[str, str], anchors: dict | None = None) -> tuple[str, RewriteReport]:
