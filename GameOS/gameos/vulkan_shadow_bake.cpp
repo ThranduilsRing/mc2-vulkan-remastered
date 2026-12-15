@@ -1345,6 +1345,8 @@ bool ShadowBake::updateIncremental(VkCommandBuffer cb, uint64_t epoch, const Sha
     // Stamped once everything before the batch has finished, so the span is the batch's own GPU time.
     if (timed_) vkCmdWriteTimestamp(cb, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, incQueries_.get(), par * queryStride);
     ZoneNamedN(zDirtyRec, "ShadowBake.Dirty.Record", true);
+    {
+    mc2_hitch2::Scope regionsScope("shadow.inc.recordRegions");
     for (size_t i = 0; i < batch.size(); ++i) {
         RegionJob job{mc2shadow::kSubTileTexels, mc2shadow::kSubTileTexels + 2 * mc2shadow::kTileApron, batch[i].x * mc2shadow::kSubTileTexels,
                       batch[i].y * mc2shadow::kSubTileTexels};
@@ -1352,8 +1354,9 @@ bool ShadowBake::updateIncremental(VkCommandBuffer cb, uint64_t epoch, const Sha
         recordRegion(cb, in, job, works[i], std::span<const InstRun>(runs.data() + works[i].firstRun, works[i].runCount), incComputeSet_[par],
                      incWindowSet_[par], off, off, 0, kSliceSubTile, timed_ ? static_cast<int>(par * queryStride + 2 + i * kQueriesPerTile) : -1);
     }
-    recordTopLevels(cb);
-    recordMaskToRead(cb, false);
+    }
+    { mc2_hitch2::Scope topScope("shadow.inc.recordTop"); recordTopLevels(cb); }
+    { mc2_hitch2::Scope maskScope("shadow.inc.recordMask"); recordMaskToRead(cb, false); }
     if (timed_) vkCmdWriteTimestamp(cb, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, incQueries_.get(), par * queryStride + 1);
     gpuScope.end();
     incQueryUsed_[par] = true;
