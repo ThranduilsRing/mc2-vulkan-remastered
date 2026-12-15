@@ -44,6 +44,17 @@ FOREIGN_REF_RES = (
     re.compile(r"\bbox[ _-]release(?:[ _-]?id)?\b", re.I),
     re.compile(r"\brelease[ _-]?id\b", re.I),
 )
+#: Lanes never push (the merge does), but a brief that says "push" makes a headless lane do it (12-14 reviews). `never push` is the allowed phrasing.
+PUSH_RE = re.compile(r"(?<!never )\bpush\b", re.I)
+
+
+def is_merge_brief(text: str) -> bool:
+    """A merge brief (`KIND: merge` or `class: integration`) may talk about pushing."""
+    kinds = [v.lower().split()[0] for v in _labelled(text, "KIND")]
+    classes = [v.lower() for v in _labelled(text, "class")]
+    return "merge" in kinds or "integration" in classes
+
+
 FIX_UNDER_TEST_RE = re.compile(r"^\s*(?:[-*]\s*)?\**FIX UNDER TEST\**\s*:\**\s*[0-9a-f]{7,40}\b", re.I | re.M)
 
 
@@ -88,6 +99,8 @@ def refusals(text: str, own_branch: str | None = None) -> list[str]:
     foreign = []
     if names_foreign_work(text, own_branch) and not FIX_UNDER_TEST_RE.search(text):
         foreign = ["names another lane's branch/tip or a box release id but has no `FIX UNDER TEST: <sha>` line (the commit the base must contain)"]
+    if not is_merge_brief(text) and PUSH_RE.search(text):
+        foreign = foreign + ["a non-merge brief says `push` (lanes commit locally and never push): reword it as `never push` or remove it"]
     kind = kind_of(text)
     if kind is None:
         return foreign

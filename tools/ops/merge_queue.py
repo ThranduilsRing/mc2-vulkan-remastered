@@ -11,6 +11,9 @@ with a new sha is a different entry:
   py -3 tools/ops/merge_queue.py handback --reason R <item>[:<sha>] ...     READY|CLAIMED -> HANDBACK(R)
   py -3 tools/ops/merge_queue.py reconcile                                  CLAIMED lines whose window no longer holds the merge lease go back to READY
                                                                             (DONE(<main sha>) when their reviewed sha is already on origin/main)
+  py -3 tools/ops/merge_queue.py ready [--wt DIR] [--kind NO-OP] [--report rows.tsv] --summary TEXT <item>
+                                                                            the lane hand-back: sha from HEAD, clean tree, writes READY (HOLD-OWNER-LOOK for a
+                                                                            NOT FOR MAIN brief or claude/mc1-port*, NO-OP for a 0-commit branch), then `dispatch finish`
 inventory, dispatch and latency all read lines through `parse_line` / `open_ready` here (they used three different eligibility rules before).
 """
 from __future__ import annotations
@@ -20,16 +23,17 @@ import os
 import re
 import subprocess
 import sys
+from datetime import datetime
 from dataclasses import dataclass
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
 import console_child  # noqa: E402  (windowless console children; scripts/console_child.py)
 OPS_DEFAULT = os.environ.get("MC2_OPS_DIR", "A:/Games/mc2-ops")  # drive-path: ok
-_STATE = re.compile(r"^([A-Za-z]+)(?:\(([^)]*)\))?")
+_STATE = re.compile(r"^([A-Za-z][A-Za-z-]*)(?:\(([^)]*)\))?")
 OWNER_HOLD = re.compile(r"\bLOOK\b")
 DONE_SKIP = re.compile(r"\b(DONE|SKIP|MERGED)\b")   # a landed word anywhere on the line (older hand-written lines: `item r 1 MERGED <sha>`)
-CLOSED_STATES = ("DONE", "MERGED", "SKIP", "HOLD", "HANDBACK")
+CLOSED_STATES = ("DONE", "MERGED", "SKIP", "HOLD", "HOLD-OWNER-LOOK", "NO-OP", "HANDBACK")
 
 
 @dataclass
@@ -160,6 +164,82 @@ def reconcile(ops, window_live, landed=on_main) -> list[str]:
             report.append(f"{e.item} {e.sha[:9]}: claim by {e.detail} abandoned -> READY")
     return report
 
+# ------------------------------------------------------------------------------------------------------------- lane hand-back
+PROOFS_DEFAULT = os.environ.get("MC2_PC_RUN_PROOFS", "G:/mc2-proofs/pc-run")  # drive-path: ok
+NOT_FOR_MAIN = re.compile(r"NOT FOR MAIN", re.I)
+HOLD_BRANCH = re.compile(r"^(?:claude/)?mc1-port")
+
+
+def _git(wt: str, *args: str) -> tuple[int, str]:
+    r = subprocess.run(["git", "-C", wt, *args], **console_child.child_kwargs(capture_output=True, text=True, stdin=subprocess.DEVNULL))
+    return r.returncode, (r.stdout or "").strip()
+
+
+def lint_pass(report: str | Path, sha: str) -> bool:
+    """True when a pc_run report (a rows.tsv, or its directory) is a PASS for the `lint` row and its path names the tested sha (.../<sha8>/<nonce>/rows.tsv)."""
+    p = Path(report)
+    p = p / "rows.tsv" if p.is_dir() else p
+    if sha[:8] not in p.as_posix():
+        return False
+    try:
+        rows = [ln.split("\t") for ln in p.read_text(encoding="utf-8", errors="replace").splitlines()]
+    except OSError:
+        return False
+    return any(len(r) >= 2 and r[0] == "lint" and r[1].strip() == "0" for r in rows)
+
+
+def find_lint_report(wt: str, sha: str, proofs: str = PROOFS_DEFAULT) -> Path | None:
+    """Newest pc_run rows.tsv for this worktree and sha with a passing lint row."""
+    base = Path(proofs) / Path(wt).resolve().name / sha[:8]
+    hits = sorted(base.glob("*/rows.tsv"), key=lambda f: f.stat().st_mtime, reverse=True) if base.is_dir() else []
+    return next((h for h in hits if lint_pass(h, sha)), None)
+
+
+def brief_text(ops, item: str) -> str:
+    for d in ("running", "ready", "done"):
+        for f in sorted((Path(ops) / "queue" / d).glob(f"{item}*.md")) if (Path(ops) / "queue" / d).is_dir() else []:
+            try:
+                return f.read_text(encoding="utf-8", errors="replace")
+            except OSError:
+                pass
+    return ""
+
+
+def ready(ops, item: str, summary: str, wt: str = ".", kind: str = "", report: str = "", proofs: str = PROOFS_DEFAULT, base: str = "origin/main",
+          finish=None) -> tuple[int, str]:
+    """The lane hand-back (12-14: three reviews found lanes writing READY lines by hand with a wrong sha, a dirty tree, no lint, an empty branch or a
+    NOT FOR MAIN brief). -> (exit code, the line written or the refusal)."""
+    rc, sha = _git(wt, "rev-parse", "HEAD")
+    rc2, branch = _git(wt, "rev-parse", "--abbrev-ref", "HEAD")
+    if rc or rc2 or branch == "HEAD":
+        return 1, "refused: not on a lane branch (detached HEAD or not a git worktree)"
+    rc, dirty = _git(wt, "status", "--porcelain", "--untracked-files=no")
+    if dirty:
+        return 1, f"refused: dirty tree ({len(dirty.splitlines())} tracked files modified); commit by explicit path first"
+    rc, n = _git(wt, "rev-list", "--count", f"{base}..HEAD")
+    commits = int(n) if rc == 0 and n.isdigit() else -1
+    if commits < 0:
+        return 1, f"refused: cannot count commits {base}..HEAD"
+    date = datetime.now().strftime("%m-%d")
+    if commits == 0 or kind.upper() == "NO-OP":
+        line = f"NO-OP {date} {item} {branch} {sha[:12]} ({summary or 'no commits ahead of ' + base})"
+    else:
+        held = bool(NOT_FOR_MAIN.search(brief_text(ops, item))) or bool(HOLD_BRANCH.match(branch))
+        rep = Path(report) if report else find_lint_report(wt, sha, proofs)
+        if rep is None or not lint_pass(rep, sha):
+            return 1, f"refused: no pc_run lint PASS report for {sha[:8]} (run `py -3 tools/pc_run.py -- lint contracts unit` at this commit, or pass --report <rows.tsv>)"
+        line = f"{'HOLD-OWNER-LOOK' if held else 'READY'} {date} {item} {branch} {sha} ({summary}; pc_run lint PASS {Path(rep).as_posix()} [{sha[:8]}, MEASURED])"
+    with (Path(ops) / "merge-queue.txt").open("ab") as f:
+        f.write((line + "\n").encode("utf-8"))
+    (finish or _finish)(ops, item)
+    return 0, line
+
+
+def _finish(ops, item: str) -> None:
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    import dispatch  # noqa: PLC0415  (dispatch imports this module: import lazily)
+    dispatch.main(["--ops-dir", str(ops), "finish", item])
+
 
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -175,7 +255,17 @@ def main(argv=None) -> int:
     h.add_argument("--reason", required=True)
     h.add_argument("specs", nargs="+")
     sub.add_parser("reconcile")
+    r = sub.add_parser("ready")
+    r.add_argument("--wt", default=".")
+    r.add_argument("--kind", default="", choices=["", "READY", "NO-OP"])
+    r.add_argument("--report", default="")
+    r.add_argument("--summary", default="")
+    r.add_argument("item")
     a = ap.parse_args(argv)
+    if a.cmd == "ready":
+        code, txt = ready(a.ops_dir, a.item, a.summary, a.wt, a.kind, a.report)
+        print(txt)
+        return code
     if a.cmd == "reconcile":
         sys.path.insert(0, str(Path(__file__).resolve().parent))
         import merge_lease  # noqa: PLC0415

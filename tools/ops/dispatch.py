@@ -42,7 +42,18 @@ import merge_lease  # noqa: E402
 import merge_queue  # noqa: E402
 OPS_DEFAULT = os.environ.get("MC2_OPS_DIR", "A:/Games/mc2-ops")  # drive-path: ok
 MAIN_ROOT = Path(os.environ.get("MC2_WD_MAIN", "A:/Games/mc2-maintools"))  # drive-path: ok
-LIMITS = {"impl": 3, "integration": 1, "urgent": 1, "flex": 1}
+# Every dispatcher cap in one place (owner 12-14 22:40: per-job-type limits). `wip` = live lanes of the class, `claim_s` = seconds the slot/worktree claim may
+# take. There is no turn or wall-clock cap on a lane (lane-rules section 3, owner 12-08; the 12-14 reviews say do not re-add one): of 81 launches since 12-11
+# only 3 items were relaunched (editor-smoke-repin x2, engine-arch-01-5 x2, shader-neutral-wins x3), all impl, none because a cap ended the run.
+# `host: laptop|mac` lanes (port/laptop) are limited by `HOST_WIP` instead of a PC slot. Merge = class integration (one session, one lease).
+CLASS_LIMITS = {
+    "impl":        {"wip": 3, "claim_s": 900},
+    "integration": {"wip": 1, "claim_s": 900},   # the merge session
+    "urgent":      {"wip": 1, "claim_s": 900},
+    "flex":        {"wip": 1, "claim_s": 900},
+}
+LIMITS = {c: v["wip"] for c, v in CLASS_LIMITS.items()}
+HOST_WIP = 1                # port/laptop and mac lanes: one live lane per host (decide())
 CAP = 6
 FARM_HOSTS = ("laptop", "mac")   # owner 12-14 13:10: lanes whose work runs on the laptop or the Mac (`host:` header) do not count against the PC cap
 MERGE_INVENTORY_MAX = 15    # owner 12-14 12:31: merges are the bottleneck, idle lanes are not OK (was 3)
@@ -238,7 +249,7 @@ def decide(ready: list[dict], running: list[dict], slots: list[dict] | None, blo
             continue
         host = farm_host(b)
         if host:   # farm lane: outside the PC cap, WIP limits and merge inventory, takes a pool worktree (no PC slot); one live lane per host
-            if host in farm_live:
+            if host in farm_live and sum(1 for r in live if farm_host(r) == host) >= HOST_WIP:
                 skipped.append(f"{b['name']}: {host} already has a live lane")
                 continue
             return {"action": "launch", "brief": b, "why": f"READY {host} lane (pool worktree, no PC slot)", "free": free, "skipped": skipped}
@@ -488,7 +499,7 @@ def branch_base_args(branch: str, runner=None) -> list[str]:
 
 
 def real_claim(branch: str) -> tuple[bool, str]:
-    rc, out = run(PY + [str(MAIN_ROOT / "tools" / "lane_slot.py"), "acquire", "--branch", branch, *branch_base_args(branch), "--no-warm"], 900, cwd=str(MAIN_ROOT))
+    rc, out = run(PY + [str(MAIN_ROOT / "tools" / "lane_slot.py"), "acquire", "--branch", branch, *branch_base_args(branch), "--no-warm"], CLASS_LIMITS["integration" if "/merge-" in branch else "impl"]["claim_s"], cwd=str(MAIN_ROOT))
     lines = [x.strip() for x in (out or "").splitlines() if x.strip()]
     return rc == 0 and bool(lines), (lines[-1] if lines else (out or "no output")[-160:])
 
@@ -496,7 +507,7 @@ def real_claim(branch: str) -> tuple[bool, str]:
 def real_claim_pool(branch: str, name: str = "") -> tuple[bool, str]:
     """A pool worktree (G:/mc2-tmp/wt-pool-NN) for a farm-host lane: its builds and games run on the laptop or Mac, so it takes no PC slot."""
     name = name or branch.split("/")[-1]
-    rc, out = run(PY + [str(MAIN_ROOT / "tools" / "make_wt.py"), "claim", "--name", name, "--branch", branch, *branch_base_args(branch)], 900, cwd=str(MAIN_ROOT))
+    rc, out = run(PY + [str(MAIN_ROOT / "tools" / "make_wt.py"), "claim", "--name", name, "--branch", branch, *branch_base_args(branch)], CLASS_LIMITS["impl"]["claim_s"], cwd=str(MAIN_ROOT))
     lines = [x.strip() for x in (out or "").splitlines() if x.strip()]
     return rc == 0 and bool(lines), (lines[-1] if lines else (out or "no output")[-160:])
 
@@ -515,8 +526,13 @@ def lane_prompt(run_path: Path, branch: str, name: str) -> str:
     return (f"Your lane brief is the file {run_path.as_posix()}. Read it fully, then execute it exactly; follow lane-rules.md in the ops dir. "
             f"HAND-BACK (mandatory, whatever the brief says; nobody reads your final message): commit by explicit path on branch {branch} (never push, never open a PR), "
             f"then append exactly one line to {(run_path.parent.parent.parent / 'merge-queue.txt').as_posix()} "
-            f"(`echo \"READY <MM-DD> {name} {branch} <tip sha> (<summary; proofs as ABSOLUTE log path + [sha, MEASURED|ESTIMATE|NOT RUN]>)\" >> <that file>`; use HOLD-OWNER-LOOK instead of READY for a look change), "
-            f"release your slot, and end with the report. A lane that exits without that line is treated as failed.")
+            f"(`py -3 A:/Games/mc2-maintools/tools/ops/merge_queue.py ready --wt . --summary \"<summary; proofs as ABSOLUTE log path + [sha, MEASURED|ESTIMATE|NOT RUN]>\" {name}` "
+            f"after `py -3 tools/pc_run.py -- lint contracts unit` PASSED at your final commit; it takes the sha from HEAD, refuses a dirty tree, writes NO-OP for a branch with no commits, "
+            f"HOLD-OWNER-LOOK for a look or NOT FOR MAIN brief, else READY, and moves your brief to done/), release your slot, and end with the report. "
+            f"A lane that exits without that line is treated as failed. If the brief says push, ignore it: commit locally, never push. "
+            f"STEP 0: confirm the change is not already on origin/main (cite sha + file:line); if it is, `merge_queue.py ready --kind NO-OP` and stop. "
+            f"Jobs that may run over 8 min (contracts, deploy_payload, merge_gate): `py -3 tools/detached_job.py start ...`, then `detached_job.py wait NAME --timeout 540`, repeated. "
+            f"DON'T use Bash run_in_background for them.")
 
 
 def do_launch(q: Q, d: dict, now: float, claim=real_claim, start=real_start, claim_pool=real_claim_pool) -> tuple[bool, str]:
@@ -662,8 +678,14 @@ def main(argv=None) -> int:
         ok, txt = step(a.ops_dir, a.mode)
         print(txt or "idle")
         return 0 if ok is not False else 1
-    src = next((b for b in read_queue(q, q.ready if a.cmd == "started" else q.running) if a.brief in (b["name"], b["path"].name)), None)
+    want = Path(a.brief).name
+    src = next((b for b in read_queue(q, q.ready if a.cmd == "started" else q.running) if want in (b["name"], b["path"].name)), None)
     if not src:
+        if a.cmd == "finish":
+            done = q.done / (want if want.endswith(".md") else want + ".md")
+            if done.exists():
+                print(f"ALREADY-FINISHED {done.as_posix()}")
+                return 0
         print(f"no such brief: {a.brief}")
         return 1
     if a.cmd == "started":
@@ -679,6 +701,7 @@ def main(argv=None) -> int:
     else:
         move_brief(q, src, q.done)
         w135(q, f"FINISHED {src['name']}")
+        print(f"FINISHED {src['name']}")
     return 0
 
 

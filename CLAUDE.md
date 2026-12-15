@@ -6,7 +6,7 @@ Standing goal (owner 12-02, do not remove): approach the theoretical maximum fra
 ## Integration and tools
 - Integration branch is `origin/main` (name in `A:/Games/mc2-ops/INTEGRATION_REF`). Lanes branch from it; merges push to it.
 - Run tools (`tools/box_run.py`, `lane_slot.py`, `lane_merge.py`) from `A:/Games/mc2-maintools`, a worktree kept at origin/main. `A:/Games/mc2-main` is parked on an old branch: not main, not a source of tools.
-- Lane rules for every agent and model: `A:/Games/mc2-ops/lane-rules.md` (current text only). Models: lanes Sol medium (gpt-6.2-sol), reviews GLM 5.4; Opus only owner-named or RCA-CRASH.
+- Lane rules for every agent and model: `A:/Games/mc2-ops/lane-rules.md` (current text only). Models: lanes Sonnet, reviews GLM 5.4; Opus only owner-named or RCA-CRASH.
 
 ## Invariants
 - One writer per worktree. Lanes commit locally on their own branch, stage by explicit path, never push; merges push. Never touch `README.md`.
@@ -19,8 +19,9 @@ Standing goal (owner 12-02, do not remove): approach the theoretical maximum fra
 ```bash
 py -3 scripts/ninja_build.py                      # dev build (fresh tree: py -3 scripts/configure_ninja.py)
 py -3 tools/lane_slot.py acquire --branch <name>  # lane worktree slot; release <slot> when done
-py -3 scripts/deploy_payload.py <install> --ninja --allow-new-target   # COMMIT FIRST
+py -3 scripts/deploy_payload.py <install> --ninja --allow-new-target
 ```
+ORDER: git commit -> ninja_build.py -> deploy_payload.py (exe sha must equal HEAD). DON'T build, then commit, then deploy.
 
 ## Where things are
 `docs/README.md` index, `docs/tier1_env_vars.md`, `docs/known_issues.md`, `docs/cxx17-coding-rules.md`, `docs/repo-intel.md`, `CONTRIBUTING.md` ("Before you merge"), `docs/merge-queue-v2.md`.
