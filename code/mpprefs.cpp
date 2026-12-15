@@ -20,21 +20,20 @@ mpprefs.cpp			: Implementation of the mpprefs component.ef
 #include"gamesound.h"
 #include"chatwindow.h"
 #include "mc2fmt.h"
+#include "../GameOS/gameos/utils/mc2log.h"
+#include <string_view>
 
-// Bounded insignia copy: null-safe, truncates (logged once) instead of overrunning insigniaFile[MAXLEN_INSIGNIA_FILE].
-static void copyInsigniaFile( MC2Player* pInfo, const char* pName )
+// Bounded insignia copy: truncates (logged once) instead of overrunning insigniaFile[MAXLEN_INSIGNIA_FILE].
+static void copyInsigniaFile( MC2Player* pInfo, std::string_view name )
 {
-	if ( !pInfo || !pName )
+	if ( !pInfo )
 		return;
-	if ( strlen( pName ) >= sizeof( pInfo->insigniaFile ) )
-	{
-		static bool logged = false;
-		if ( !logged )
-			SPEWALWAYS(( nullptr, "mpprefs: insignia file name truncated to %d chars\n", (int)sizeof( pInfo->insigniaFile ) - 1 ));
-		logged = true;
-	}
-	strncpy( pInfo->insigniaFile, pName, sizeof( pInfo->insigniaFile ) - 1 );
-	pInfo->insigniaFile[sizeof( pInfo->insigniaFile ) - 1] = 0;
+	const size_t cap = sizeof( pInfo->insigniaFile ) - 1;
+	if ( name.size() > cap )
+		MC2_LOG_ONCE(Core, Warn, "insignia file name truncated to {} chars", cap);
+	const size_t n = std::min( name.size(), cap );
+	name.copy( pInfo->insigniaFile, n );
+	pInfo->insigniaFile[n] = 0;
 }
 
 
@@ -314,7 +313,7 @@ void MPPrefs::update()
 
 		MC2Player* pInfo = MPlayer->getPlayerInfo( MPlayer->commanderID );
 
-		copyInsigniaFile( pInfo, pName );
+		copyInsigniaFile( pInfo, pName ? std::string_view( pName ) : std::string_view() );
 
 		MPlayer->sendPlayerUpdate( nullptr, 5, -1 );
 
@@ -631,7 +630,7 @@ void MPPrefs::saveSettings()
 		{
 			const char* pName = pItem->getBmp();
 			strcpy( prefs.insigniaFile, pName );
-			copyInsigniaFile( pInfo, pName );
+			copyInsigniaFile( pInfo, pName ? std::string_view( pName ) : std::string_view() );
 		}
 	}
 
