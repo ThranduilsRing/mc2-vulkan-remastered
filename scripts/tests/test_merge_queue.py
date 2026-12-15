@@ -159,3 +159,28 @@ def test_not_for_main_must_be_a_directive_line_not_a_mention():
     assert mq.NOT_FOR_MAIN.search("status: READY\n\nNOT FOR MAIN: look sheet only\n")
     assert mq.NOT_FOR_MAIN.search("- **NOT FOR MAIN** (owner look)")
     assert not mq.NOT_FOR_MAIN.search("writes HOLD-OWNER-LOOK for a branch whose brief says NOT FOR MAIN")
+
+
+def test_claim_cap_takes_oldest_runtime_tips_and_all_tooling_tips(tmp_path):
+    rt = [f"READY 12-15 rt{i} claude/rt{i} aa{i}{i}{i}{i} (r)" for i in range(5)]
+    tool = "READY 12-15 tool claude/tool tttt9999 (t)"
+    put(tmp_path, rt[0], rt[1], tool, rt[2], rt[3], rt[4])
+    got = mq.claim(tmp_path, "w", None, 3, is_runtime=lambda e: e.item.startswith("rt"))
+    assert [e.item for e in got] == ["rt0", "rt1", "tool", "rt2"]
+    assert [e.item for e in mq.open_ready(tmp_path)] == ["rt3", "rt4"]
+    assert len(mq.claim(tmp_path, "w2")) == 2                            # max_runtime None: unchanged, takes everything
+
+
+def test_frozen_stack_round_trip_and_fallbacks(tmp_path):
+    put(tmp_path, "CLAIMED(w) 12-15 a claude/a aaaa1111 (x)", "CLAIMED(w) 12-15 b claude/b bbbb2222 (x)")
+    rec = mq.freeze(tmp_path, "w", "claude/stack-w", "feed1234", "G:/r")
+    assert rec["specs"] == ["a:aaaa1111", "b:bbbb2222"] and mq.resumable_frozen(tmp_path) is None   # live merge: not yet orphaned
+    assert mq.orphan_frozen(tmp_path, "other") is None and mq.orphan_frozen(tmp_path, "w")["orphaned"]
+    assert mq.resumable_frozen(tmp_path) is None                                                    # lines still CLAIMED: nothing back at READY
+    mq.transition(tmp_path, ("CLAIMED",), "READY", ["a:aaaa1111"])
+    assert mq.resumable_frozen(tmp_path)["specs"] == ["a:aaaa1111"]
+    mq.unfreeze(tmp_path)
+    assert mq.resumable_frozen(tmp_path) is None
+    (tmp_path / "state").mkdir(exist_ok=True)
+    (tmp_path / "state" / "frozen-stack.json").write_text("garbage")
+    assert mq.resumable_frozen(tmp_path) is None

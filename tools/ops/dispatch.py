@@ -72,8 +72,7 @@ HOST_WIP = 1                # port/laptop and mac lanes: one live lane per host 
 CAP = 6
 FARM_HOSTS = ("laptop", "mac")   # owner 12-14 13:10: lanes whose work runs on the laptop or the Mac (`host:` header) do not count against the PC cap
 MERGE_INVENTORY_MAX = 15    # owner 12-14 12:31: merges are the bottleneck, idle lanes are not OK (was 3)
-MERGE_READY_AGE_S = 0       # no fixed wait: an idle pipeline starts a merge on the first READY line (12-14 hardening; was 300 s). The batch still takes every READY line
-                            # that arrives until its stacked build starts (mc2-merge agent), so a second tip costs no extra window.
+MERGE_READY_AGE_S = 0       # no fixed wait: an idle pipeline starts a merge on the first READY line (12-14 hardening; was 300 s). The batch takes the oldest 3 runtime tips (+ tooling-only tips).
 MERGE_HB_LIVE_S = 900       # a merge heartbeat younger than this means a merge session is alive
 READY_LINE = re.compile(r"^\s*READY\b")
 RECOVERY_LINE = re.compile(r"\brecovery\b", re.I)   # a READY line naming recovery work (the fix for a RED main) is the only merge a MERGE_BLOCKED main admits
@@ -398,10 +397,19 @@ def release_finished_merges(q: Q, slots: list[dict] | None, now: float, alive, r
 
 
 def merge_prompt(window: str, ops: Path) -> str:
-    return (f"You are merge window {window}. Follow your agent definition (mc2-merge) exactly. Take ALL open READY lines of "
-            f"{(ops / 'merge-queue.txt').as_posix()} that are present now as ONE stack (batch gate once, bisect only on a failure). Write the heartbeat "
+    frozen = merge_queue.resumable_frozen(ops)
+    take = ""
+    if frozen:
+        rd = f" (report dir {frozen['report_dir']})" if frozen.get("report_dir") else ""
+        take = (f"RESUME A FROZEN STACK: a previous merge died or timed out after building stack branch {frozen['branch']}@{frozen['sha']}{rd}. Claim exactly its tips: "
+                f"`py -3 A:/Games/mc2-maintools/tools/ops/merge_queue.py claim --window {window} {' '.join(frozen['specs'])}`; gate exactly that sha FIRST "
+                f"(rebase only if origin/main moved; rerun only failed or invalidated rows, reuse passing rows); add NO new tips (all other READY lines wait for the next window). "
+                f"If the branch or sha no longer resolves, say so and fall back to the oldest-3 claim below. ")
+    return (f"You are merge window {window}. Follow your agent definition (mc2-merge) exactly. {take}{"Otherwise t" if take else "T"}ake the OLDEST 3 runtime READY lines (tooling/docs-only tips ride free) of "
+            f"{(ops / 'merge-queue.txt').as_posix()} as ONE stack: `py -3 A:/Games/mc2-maintools/tools/ops/merge_queue.py claim --window {window}` (its default is the oldest 3 runtime tips; batch gate once, bisect only on a failure). "
+            f"Right after the stack is built record it: `py -3 A:/Games/mc2-maintools/tools/ops/merge_queue.py freeze --window {window} --branch <stack branch> --sha <stack tip> --report-dir <dir>` (and `unfreeze` after the push). Write the heartbeat "
             f"(`py -3 A:/Games/mc2-ops/lanes.py hb {window} \"<note>\"`) at EVERY step. After the push log READY->pushed latency per lane with "
-            f"`py -3 A:/Games/mc2-maintools/tools/ops/merge_latency.py finish --sha <push sha> <item>...` (it also flips your READY lines to DONE). Re-read the queue again just before the stacked build starts (lines arriving later wait for the next window). ONE stack only: push, run the POST-PUSH ORDER "
+            f"`py -3 A:/Games/mc2-maintools/tools/ops/merge_latency.py finish --sha <push sha> <item>...` (it also flips your READY lines to DONE). Do NOT re-read the queue or add tips once claimed (later lines wait for the next window). ONE stack only: push, run the POST-PUSH ORDER "
             f"including the v0.4 deploy, `lanes.py hb {window} done`, and EXIT. No extra rounds; a session older than 45 min is killed by the dispatcher.")
 
 
@@ -461,6 +469,9 @@ def reap_dead_merge(q: Q, now: float, pid: int, window: str, at: float, lease: d
             s["free"] = True
     txt = (f"MERGE DIED {window} pid {pid} gone (dead {int((now - dead_since) // 60)} min, merge age {int((now - at) // 60)} min): {len(back)} CLAIMED line(s) back to READY "
            f"{MERGE_DIED_NOTE} ({', '.join(back) or 'none'}), {len(landed)} already in origin/main -> DONE ({', '.join(landed) or 'none'}); lease and slot released; starting a fresh merge")
+    fz = merge_queue.orphan_frozen(q.ops, window)
+    if fz:
+        txt += f"; frozen stack {fz['branch']}@{fz['sha'][:12]} kept for the next merge to gate as-is"
     w135(q, txt, now)
     return txt
 
@@ -499,6 +510,9 @@ def expire_merge(q: Q, now: float, alive=pid_alive, kill=None, release=None, slo
             release(s["slot"])
             s["free"] = True
     txt = f"MERGE TIMEOUT {window} pid {pid} older than {MERGE_MAX_AGE_S // 60} min: {'killed' if killed else 'kill FAILED'}; {len(back)} CLAIMED line(s) back to READY {MERGE_TIMEOUT_NOTE} ({', '.join(back) or 'none'}); starting a fresh merge"
+    fz = merge_queue.orphan_frozen(q.ops, window)
+    if fz:
+        txt += f"; frozen stack {fz['branch']}@{fz['sha'][:12]} kept for the next merge to gate as-is"
     w135(q, txt, now)
     return txt
 
