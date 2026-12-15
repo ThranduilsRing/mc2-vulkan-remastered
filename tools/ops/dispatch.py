@@ -526,7 +526,7 @@ def lane_prompt(run_path: Path, branch: str, name: str) -> str:
     return (f"Your lane brief is the file {run_path.as_posix()}. Read it fully, then execute it exactly; follow lane-rules.md in the ops dir. "
             f"HAND-BACK (mandatory, whatever the brief says; nobody reads your final message): commit by explicit path on branch {branch} (never push, never open a PR), "
             f"then append exactly one line to {(run_path.parent.parent.parent / 'merge-queue.txt').as_posix()} "
-            f"(`py -3 A:/Games/mc2-maintools/tools/ops/merge_queue.py ready --wt . --summary \"<summary; proofs as ABSOLUTE log path + [sha, MEASURED|ESTIMATE|NOT RUN]>\" {name}` "
+            f"(`py -3 {(MAIN_ROOT / 'tools/ops/merge_queue.py').as_posix()} ready --wt . --summary \"<summary; proofs as ABSOLUTE log path + [sha, MEASURED|ESTIMATE|NOT RUN]>\" {name}` "
             f"after `py -3 tools/pc_run.py -- lint contracts unit` PASSED at your final commit; it takes the sha from HEAD, refuses a dirty tree, writes NO-OP for a branch with no commits, "
             f"HOLD-OWNER-LOOK for a look or NOT FOR MAIN brief, else READY, and moves your brief to done/), release your slot, and end with the report. "
             f"A lane that exits without that line is treated as failed. If the brief says push, ignore it: commit locally, never push. "
