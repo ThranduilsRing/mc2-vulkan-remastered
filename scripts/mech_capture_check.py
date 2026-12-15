@@ -229,6 +229,7 @@ def capture(exe, mission, mech_index, out_dir, runner=None):
             shutil.rmtree(sub)   # this tool's own previous sweep dir: panels must be fresh
         rc = subprocess.run([sys.executable, runner, "--exe", str(exe), "--mission", mission, "--bookmarks", str(bm),
                              "--out-dir", str(sub), "--focus", f"mech:{mech_index}", "--focus-zoom", str(zoom),
+                             "--env-declare", f"MC2_WIDTH={FRAME_SIZE[0]}", "--env-declare", f"MC2_HEIGHT={FRAME_SIZE[1]}",
                              "--no-kill"], **console_child.child_kwargs()).returncode
         if rc:
             problems.append(f"sweep zoom {zoom}: run_visual_capture exit {rc}")
