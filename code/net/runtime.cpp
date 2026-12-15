@@ -137,9 +137,15 @@ std::string matchCacheBase() {
     const auto text = (userDirectory / "cache").generic_u8string();
     return std::string(text.begin(), text.end());
 }
+#ifdef MC2_NET_RUNTIME_TESTS
+// Test-only fault hooks: the mount and mid-batch read catches in pumpLobby cannot be reached with a never-opened Session.
+bool testMountThrows = false, testReadThrows = false;
+const char* const testHookText = "test hook: simulated failure";
+#endif
 void readSimFile(const vfs::Entry& entry, SimFiles& files, std::size_t& total) {
 #ifdef MC2_NET_RUNTIME_TESTS
     (void)total;
+    if (testReadThrows && !files.empty()) throw std::runtime_error(testHookText);
     files.emplace(entry.key, save::Bytes{});
 #else
     graphics::pump_loading_events();
@@ -194,6 +200,7 @@ void useMatchData(Session& transport, Identity& identity) {
     matchDataMounted = true;
 #else
     (void)transport; (void)identity;
+    if (testMountThrows) throw std::runtime_error(testHookText);
 #endif
 }
 void flushOutgoing() {
@@ -399,6 +406,12 @@ void readLobbyBatch(std::chrono::milliseconds budget) {
            (lobbyReadIndex < minimum || std::chrono::steady_clock::now() - began < budget))
         readSimFile(lobbyEntries[lobbyReadIndex++], lobbyFiles, lobbyReadBytes);
 }
+bool lobbyDataReady(const Session& transport) {
+#ifdef MC2_NET_RUNTIME_TESTS
+    if (testMountThrows) return true;
+#endif
+    return transport.dataReady();
+}
 void pumpLobby() {
     if (lobbyReading) {
         try {
@@ -421,7 +434,7 @@ void pumpLobby() {
         }
     }
     if (!lobbyTransport || lobby.started) return;
-    if (!matchDataMounted && lobbyTransport->dataReady()) {
+    if (!matchDataMounted && lobbyDataReady(*lobbyTransport)) {
         // mountMatchData re-hashes the cache and throws when a file changed: a lobby error, not an uncaught exception.
         try { useMatchData(*lobbyTransport, lobbyIdentity); }
         catch (const std::exception& error) {
@@ -744,6 +757,56 @@ void testLobbyPeerLoss() {
     CHECK(vfs::openRead("data/objects/compbas.csv").layer != "match-cache");
     closeLobby();
     lobbyBegan = {};
+}
+void testLobbyMountFailure() {
+    const auto previous = userDirectory;
+    std::vector<save::Bytes> sent;
+    lobbyTransport = std::make_unique<RecordedSession>(sent);
+    lobbyBegan = std::chrono::steady_clock::now();
+    previousUserDirectory = previous;
+    userDirectory = previous / "mp-test-redirect";
+    ownsUserDirectory = true;
+    matchDataMounted = false;
+    testMountThrows = true;
+    pumpLobby();
+    testMountThrows = false;
+    CHECK(lobby.error == testHookText);
+    CHECK_FALSE(lobbyTransport);
+    CHECK_FALSE(lobbyConnected());
+    CHECK_FALSE(lobbyReading);
+    CHECK_FALSE(matchDataMounted);
+    CHECK_FALSE(ownsUserDirectory);
+    CHECK(userDirectory == previous);
+    pumpLobby();
+    CHECK(lobby.error == testHookText);
+    CHECK_FALSE(lobbyTransport);
+    CHECK(userDirectory == previous);
+    closeLobby();
+    lobbyBegan = {};
+    userDirectory = previous;
+}
+void testLobbyReadFailure() {
+    const auto previous = userDirectory;
+    previousUserDirectory = previous;
+    userDirectory = previous / "mp-test-redirect";
+    ownsUserDirectory = true;
+    for (unsigned i = 0; i != 20; ++i) { vfs::Entry e; e.key = "data/objects/file" + std::to_string(i) + ".csv"; lobbyEntries.push_back(e); }
+    lobbyFiles.clear(); lobbyReadIndex = lobbyReadBytes = 0;
+    lobbyReading = true;
+    lobbyBegan = std::chrono::steady_clock::now();
+    testReadThrows = true;
+    pumpLobby();
+    testReadThrows = false;
+    CHECK(lobby.error == testHookText);
+    CHECK_FALSE(lobbyReading);
+    CHECK(lobbyEntries.empty());
+    CHECK(lobbyFiles.empty());
+    CHECK_FALSE(lobbyTransport);
+    CHECK_FALSE(ownsUserDirectory);
+    CHECK(userDirectory == previous);
+    closeLobby();
+    lobbyBegan = {};
+    userDirectory = previous;
 }
 void testUserDirectoryLifecycle() {
     const auto previous = userDirectory;
