@@ -295,11 +295,12 @@ Aim traceAim(BattleMech* m, float maxMeters) {
 		const glm::vec3 p = o->getPosition();
 		const float e[3] = {eye.x, eye.y, eye.z}, d[3] = {dir.x, dir.y, dir.z}, c[3] = {p.x, p.y, p.z + r * 0.5f};
 		const float th = raySphereHit(e, d, c, r);
-		if (th <= 0.0f || th >= tBest) return;
-		tBest = th; hitCenter = p;
 		const bool ours = m->getTeam() && o->getTeam() == m->getTeam();
-		hit = ours ? nullptr : o;
-		a.structureBlock = ours;
+		const StructureStrike ss = structureStrike(th, tBest, ours);
+		if (ss == StructureStrike::None) return;
+		tBest = th; hitCenter = p;
+		hit = ss == StructureStrike::Target ? o : nullptr;
+		a.structureBlock = ss == StructureStrike::Block;
 	};
 	for (long i = 0, n = ObjectManager->getNumBuildings(); i < n; ++i) structure(ObjectManager->getBuilding(i));
 	for (long i = 0, n = ObjectManager->getNumTurrets(); i < n; ++i) structure(ObjectManager->getTurret(i));

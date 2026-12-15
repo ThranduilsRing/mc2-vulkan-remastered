@@ -151,6 +151,14 @@ inline float raySphereHit(const float eye[3], const float dir[3], const float c[
 	return th > 0.0f ? th : -1.0f;
 }
 
+// What a building/turret sphere hit at distance th does to the aim, given the nearest hit so far (terrain or mover) tBest:
+// None = missed or farther than tBest; Target = a non-friendly structure becomes the shot's target; Block = a friendly one only stops the ray.
+enum class StructureStrike { None, Target, Block };
+inline StructureStrike structureStrike(float th, float tBest, bool ours) {
+	if (th <= 0.0f || th >= tBest) return StructureStrike::None;
+	return ours ? StructureStrike::Block : StructureStrike::Target;
+}
+
 // Missile lock (LRM family, Streak SRM): a detected, in-range target inside kLockAcquireDeg of the reticle ray (or struck by
 // it) held for kLockDwellTicks acquires; off the target the dwell fades instead of resetting. A lock holds while its target stays
 // within kLockHoldDeg of the ray, wider than the acquire cone, and survives kLockGraceTicks off target (reticle pushed off, a
