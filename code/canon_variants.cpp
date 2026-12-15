@@ -34,16 +34,14 @@ bool validStem(std::string_view stem) {
     });
 }
 
-// Next non-blank line, trimmed; false at end of input.
-bool nextLine(std::istream& input, std::string& out) {
+// Next non-blank line, trimmed; nullopt at end of input.
+std::optional<std::string> nextLine(std::istream& input) {
     std::string line;
     while (std::getline(input, line)) {
         const auto text = trimmed(line);
-        if (text.empty()) continue;
-        out.assign(text);
-        return true;
+        if (!text.empty()) return std::string(text);
     }
-    return false;
+    return std::nullopt;
 }
 
 } // namespace
@@ -58,16 +56,19 @@ std::string normalizeVariantKey(std::string_view label) {
 }
 
 std::optional<CanonTable> readCanonTable(std::istream& input) {
-    std::string line;
-    if (!nextLine(input, line) || line != "CanonVariants 1") return std::nullopt;
-    if (!nextLine(input, line) || !line.starts_with("Count ")) return std::nullopt;
-    const auto count = parseLong(trimmed(std::string_view(line).substr(6)));
+    const auto header = nextLine(input);
+    if (!header || *header != "CanonVariants 1") return std::nullopt;
+    const auto countLine = nextLine(input);
+    if (!countLine || !countLine->starts_with("Count ")) return std::nullopt;
+    const auto count = parseLong(trimmed(std::string_view(*countLine).substr(6)));
     if (!count || *count < 0 || *count > std::numeric_limits<int>::max()) return std::nullopt;
 
     CanonTable table;
     std::pair<std::string, std::string> previous; // (stem, key) of the last row
     for (long i = 0; i < *count; ++i) {
-        if (!nextLine(input, line)) return std::nullopt;
+        const auto next = nextLine(input);
+        if (!next) return std::nullopt;
+        const std::string& line = *next;
         const auto bar1 = line.find('|');
         if (bar1 == std::string::npos) return std::nullopt;
         const auto bar2 = line.find('|', bar1 + 1);
@@ -88,7 +89,7 @@ std::optional<CanonTable> readCanonTable(std::istream& input) {
         previous = std::move(id);
         table.rows.push_back(std::move(row));
     }
-    if (nextLine(input, line)) return std::nullopt; // trailing junk
+    if (nextLine(input)) return std::nullopt; // trailing junk
     return table;
 }
 
@@ -99,12 +100,12 @@ std::vector<const CanonVariant*> canonForStem(const CanonTable& table, std::stri
     return out;
 }
 
-const CanonVariant* findCanon(const CanonTable& table, std::string_view stem, std::string_view label) {
+std::optional<CanonVariant> findCanon(const CanonTable& table, std::string_view stem, std::string_view label) {
     const std::string key = normalizeVariantKey(label);
-    if (key.empty()) return nullptr;
+    if (key.empty()) return std::nullopt;
     for (const auto& row : table.rows)
-        if (row.stem == stem && normalizeVariantKey(row.label) == key) return &row;
-    return nullptr;
+        if (row.stem == stem && normalizeVariantKey(row.label) == key) return row;
+    return std::nullopt;
 }
 
 std::vector<CanonVariant> buildEntries(const CanonTable& table, std::string_view stem,

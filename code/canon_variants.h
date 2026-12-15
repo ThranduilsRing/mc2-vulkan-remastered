@@ -39,8 +39,8 @@ std::string normalizeVariantKey(std::string_view label);
 // Rows of one chassis stem, in table order (empty when the table does not carry the stem).
 std::vector<const CanonVariant*> canonForStem(const CanonTable&, std::string_view stem);
 
-// The row of this stem whose label normalizes like `label`; nullptr when absent.
-const CanonVariant* findCanon(const CanonTable&, std::string_view stem, std::string_view label);
+// The row of this stem whose label normalizes like `label`; nullopt when absent.
+std::optional<CanonVariant> findCanon(const CanonTable&, std::string_view stem, std::string_view label);
 
 // Canon-only entries for a stem: the stem's rows whose normalized label is not among stockNames.
 std::vector<CanonVariant> buildEntries(const CanonTable&, std::string_view stem,
