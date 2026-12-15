@@ -31,18 +31,22 @@ TEST_CASE("canon_variants: accepts a small table and answers lookups") {
     CHECK(table->rows.size() == 3);
     CHECK(mc2canon::canonForStem(*table, "madcat").size() == 2);
     CHECK(mc2canon::canonForStem(*table, "nope").empty());
-    const auto* prime = mc2canon::findCanon(*table, "madcat", "MadCat prime");
-    REQUIRE(prime != nullptr);
+    const auto prime = mc2canon::findCanon(*table, "madcat", "MadCat prime");
+    REQUIRE(prime.has_value());
     CHECK(prime->bv == 2000);
-    CHECK(mc2canon::findCanon(*table, "owens", "Mad Cat A") == nullptr);
+    CHECK(!mc2canon::findCanon(*table, "owens", "Mad Cat A").has_value());
 }
 
 TEST_CASE("canon_variants: findCanon treats Mad Cat and MadCat alike") {
     const auto table = parse(kSorted);
     REQUIRE(table.has_value());
-    CHECK(mc2canon::findCanon(*table, "madcat", "Mad Cat A") == mc2canon::findCanon(*table, "madcat", "MadCatA"));
-    CHECK(mc2canon::findCanon(*table, "madcat", "mad-cat a") != nullptr);
-    CHECK(mc2canon::findCanon(*table, "madcat", "---") == nullptr);
+    const auto spaced = mc2canon::findCanon(*table, "madcat", "Mad Cat A");
+    const auto joined = mc2canon::findCanon(*table, "madcat", "MadCatA");
+    REQUIRE(spaced.has_value());
+    REQUIRE(joined.has_value());
+    CHECK(spaced->label == joined->label);
+    CHECK(mc2canon::findCanon(*table, "madcat", "mad-cat a").has_value());
+    CHECK_FALSE(mc2canon::findCanon(*table, "madcat", "---").has_value());
     CHECK(mc2canon::normalizeVariantKey("Mad Cat-2") == "madcat2");
 }
 
